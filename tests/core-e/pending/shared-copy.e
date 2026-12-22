@@ -22,27 +22,27 @@ contract script.A.add(Ctx, Path) -> () delta 1 { ok fault stop }
 
 script.A.next(ctx: Ctx) -> (Vector2) {
     seq(
-        op[swapIn static.script.A.made](op[addInt](op[load static.script.A.made]() @L3_4_8, 1) @L3_4_13) @L3_4_13,
-        op[Vector2.new](5.0, 6.0) @L4_11_24
+        op[swapIn static.script.A.made](op[addInt](op[load static.script.A.made]() @L3_1_5, 1) @L3_1_10) @L3_1_10,
+        op[Vector2.new](0x4014000000000000, 0x4018000000000000) @L4_8_21
     )
 }
 
 script.A.add(ctx: Ctx, x: Path) -> () {
     scope s_0 {
-        let (have_0) = case op[load rt.shares.Path.points](x) @L6_4_12 {
-            true() -> op[Full[PackedVector2Array]](op[dispatch slot.Path.points.get](ctx, op[view Unowned[Path]](x) @L6_4_5) @L6_4_12) @L6_4_12
-            false() -> op[Empty[PackedVector2Array]]() @L6_4_12
+        let (have_0) = case op[load rt.shares.Path.points](x) @L6_1_9 {
+            true() -> op[Full[PackedVector2Array]](op[dispatch slot.Path.points.get](ctx, op[view Unowned[Path]](x) @L6_1_2) @L6_1_9) @L6_1_9
+            false() -> op[Empty[PackedVector2Array]]() @L6_1_9
         } in
-        let (v_0) = op[direct script.A.next](ctx) @L6_20_26 in
+        let (v_0) = op[direct script.A.next](ctx) @L6_17_23 in
         case have_0 {
             Full(pts_0) -> seq(
-                op[ask packed.push[PackedVector2Array]](pts_0, v_0) @L6_4_27,
+                op[ask packed.push[PackedVector2Array]](pts_0, v_0) @L6_1_24,
                 values()
             )
-            Empty() -> let (pts_1) = op[dispatch slot.Path.points.get](ctx, op[view Unowned[Path]](x) @L6_4_5) @L6_4_12 in
+            Empty() -> let (pts_1) = op[dispatch slot.Path.points.get](ctx, op[view Unowned[Path]](x) @L6_1_2) @L6_1_9 in
             seq(
-                op[ask packed.push[PackedVector2Array]](pts_1, v_0) @L6_4_27,
-                op[dispatch slot.Path.points.set](ctx, op[view Unowned[Path]](x) @L6_4_5, pts_1) @L6_4_27
+                op[ask packed.push[PackedVector2Array]](pts_1, v_0) @L6_1_24,
+                op[dispatch slot.Path.points.set](ctx, op[view Unowned[Path]](x) @L6_1_2, pts_1) @L6_1_24
             )
         }
     }

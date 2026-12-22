@@ -15,6 +15,7 @@ Every item is a 32-bit little-endian word or a run of them:
     UInt32      a word
     Nat         a word; the encoder refuses 2^32 and more
     Int64       two words, low then high, two's complement
+    UInt64      two words, low then high
     Bool        a word, 0 or 1
     Option T    a word, 0 or 1, then T when 1
     Array T     a word, the count, then the items (List T the same)
@@ -42,7 +43,7 @@ import sys
 ENCODING = "corek-artifact 1"
 MAGIC = 0x4B544550  # "PETK"
 HEADER_WORDS = 10
-PRIMITIVES = ("String", "UInt32", "Nat", "Int64", "Bool")
+PRIMITIVES = ("String", "UInt32", "Nat", "Int64", "UInt64", "Bool")
 CXX_KEYWORDS = {"new", "delete", "case", "default", "class", "int", "bool", "float", "this", "register", "operator", "template", "union", "struct", "public", "private", "switch", "do", "for", "while", "if", "else", "return", "goto", "auto", "char", "const", "void"}
 
 
@@ -264,7 +265,7 @@ def _cxx_type(fmt, t):
             return f"std::optional<{_cxx_type(fmt, t[1])}>"
         return f"std::vector<{_cxx_type(fmt, t[1])}>"
     # Qualified: a constructor's struct may have the name of another type.
-    return {"String": "Str", "UInt32": "uint32_t", "Nat": "uint32_t", "Int64": "int64_t", "Bool": "bool"}.get(t, "k::" + t)
+    return {"String": "Str", "UInt32": "uint32_t", "Nat": "uint32_t", "Int64": "int64_t", "UInt64": "uint64_t", "Bool": "bool"}.get(t, "k::" + t)
 
 
 def _cxx_read(fmt, t, target, indent):
@@ -288,7 +289,7 @@ def _cxx_read(fmt, t, target, indent):
             + _cxx_read(fmt, t[1], item, indent + 2)
             + f"{pad}\t}}\n{pad}}}\n"
         )
-    call = {"String": "str", "UInt32": "word", "Nat": "word", "Int64": "i64", "Bool": "flag"}.get(t)
+    call = {"String": "str", "UInt32": "word", "Nat": "word", "Int64": "i64", "UInt64": "u64", "Bool": "flag"}.get(t)
     if call:
         return f"{pad}if (!r.{call}({target})) {{\n{pad}\treturn false;\n{pad}}}\n"
     return f"{pad}if (!read(r, {target})) {{\n{pad}\treturn false;\n{pad}}}\n"
@@ -540,7 +541,7 @@ def _lean_enc(fmt, t, value):
             return f"(match {value} with | (a, b) => do {_lean_enc(fmt, t[1], 'a')}; {_lean_enc(fmt, t[2], 'b')})"
         fn = {"Option": "opt", "Array": "arr", "List": "lst"}[t[0]]
         return f"({fn} (fun x => {_lean_enc(fmt, t[1], 'x')}) {value})"
-    prim = {"String": "str", "UInt32": "w", "Nat": "nat", "Int64": "i64", "Bool": "flag"}.get(t)
+    prim = {"String": "str", "UInt32": "w", "Nat": "nat", "Int64": "i64", "UInt64": "u64", "Bool": "flag"}.get(t)
     return f"({prim or 'enc' + t} {value})"
 
 
@@ -552,7 +553,7 @@ def _lean_dec(fmt, t):
             return f"(do let a ← {_lean_dec(fmt, t[1])}; let b ← {_lean_dec(fmt, t[2])}; pure (a, b))"
         fn = {"Option": "ropt", "Array": "rarr", "List": "rlst"}[t[0]]
         return f"({fn} {_lean_dec(fmt, t[1])})"
-    prim = {"String": "rstr", "UInt32": "rw", "Nat": "rnat", "Int64": "ri64", "Bool": "rflag"}.get(t)
+    prim = {"String": "rstr", "UInt32": "rw", "Nat": "rnat", "Int64": "ri64", "UInt64": "ru64", "Bool": "rflag"}.get(t)
     return prim or "dec" + t
 
 
@@ -589,9 +590,11 @@ def nat (n : Nat) : EncM Unit :=
 
 def flag (b : Bool) : EncM Unit := w (if b then 1 else 0)
 
-def i64 (v : Int64) : EncM Unit := do
-  w v.toUInt64.toUInt32
-  w (v.toUInt64 >>> 32).toUInt32
+def u64 (v : UInt64) : EncM Unit := do
+  w v.toUInt32
+  w (v >>> 32).toUInt32
+
+def i64 (v : Int64) : EncM Unit := u64 v.toUInt64
 
 def str (x : String) : EncM Unit := do
   let s ← get
@@ -636,10 +639,12 @@ def rflag : DecM Bool := do
   | 1 => pure true
   | x => throw ("a flag is " ++ toString x)
 
-def ri64 : DecM Int64 := do
+def ru64 : DecM UInt64 := do
   let lo ← rw
   let hi ← rw
-  return (lo.toUInt64 ||| (hi.toUInt64 <<< 32)).toInt64
+  return lo.toUInt64 ||| (hi.toUInt64 <<< 32)
+
+def ri64 : DecM Int64 := do return (← ru64).toInt64
 
 def rstr : DecM String := do
   let i ← rw

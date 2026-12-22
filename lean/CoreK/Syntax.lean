@@ -37,7 +37,20 @@ The named types without a declaration, beside the language's own (`int`,
   binding, that neither keeps the object alive nor is a borrow, so it may
   cross a wait: the receiver of a task body and of a method value (§5.3.1,
   §4.2.3 point 1). A slot takes it as a locator where it takes a `C`;
-- `Fault`, `Reason`, `Site`, `Ctx`. -/
+- `Fault`, `Reason`, `Site`, `Ctx`.
+
+No value is converted where it is seen at another type, neither by an upcast
+nor in code with type parameters, so one object can be read at both types and
+keeps its identity:
+- Where `S` goes up to `T` (§2.6.2 point 3), `T` reads the slots that `S`
+  fills. Every reference to an object therefore takes the slots of its object
+  and of a binding, and an engine class leaves the second unread. A type that
+  carries a holding goes up only to types that carry one.
+- A value of a type parameter `X` takes the slots of the type that `X` stands
+  for. Code with type parameters is one entry here, checked once; an executor
+  lays its frame out once for each layout it is entered with (how many slots,
+  and whether `None` has a value of its own among them), and may go on to a
+  copy for each type, in which `Type[X]` is a constant. -/
 inductive TyNode where
   /-- Language value type `T`, type parameter `X`, named type `name[A*]`,
   internal atom (`Nat`, `Ticket`, `V`, ...) and `Entry[λ]`. -/
@@ -68,10 +81,10 @@ inductive TyNode where
 
 inductive Lit where
   | int (v : Int64)
-  /-- Kept as written, with a point or an exponent (`1.5`, `1e-9`); no float
-  arithmetic is defined here. Infinities and NaN have no literal: they are
-  `floatOfBits` of an `int`. -/
-  | float (text : String)
+  /-- The bits of the IEEE 754 binary64 form, so that no reader rounds again;
+  infinities and NaN are literals like any other. Text writes all 16 digits:
+  `0x3ff8000000000000` is 1.5. -/
+  | float (bits : UInt64)
   | bool (b : Bool)
   | none
   /-- `"..."`, `&"..."` and `^"..."`: a `String`, `StringName` or `NodePath`

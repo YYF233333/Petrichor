@@ -17,7 +17,7 @@ open Std
 inductive Tok where
   | ident (s : String)
   | int (v : Int)
-  | float (s : String)
+  | float (bits : UInt64)
   | str (s : String)
   | sym (s : String)
   | eof
@@ -35,10 +35,18 @@ def quote (s : String) : String :=
     | c => if c.val < 0x20 || c.val == 0x7F then "\\u{" ++ String.ofList (Nat.toDigits 16 c.toNat) ++ "}" else String.singleton c
   "\"" ++ String.join (s.toList.map esc) ++ "\""
 
+/-- A float literal: `0x` and the 16 digits of its bits. -/
+def hexBits (b : UInt64) : String :=
+  let ds := Nat.toDigits 16 b.toNat
+  "0x" ++ String.ofList (List.replicate (16 - ds.length) '0' ++ ds)
+
+def hexDigit? (d : Char) : Option Nat :=
+  if d.isDigit then some (d.toNat - 48) else if 'a' ≤ d && d ≤ 'f' then some (d.toNat - 87) else none
+
 def Tok.show : Tok → String
   | .ident s => s!"'{s}'"
   | .int v => s!"'{v}'"
-  | .float s => s!"'{s}'"
+  | .float b => s!"'{hexBits b}'"
   | .str s => quote s
   | .sym s => s!"'{s}'"
   | .eof => "end of input"
@@ -64,9 +72,7 @@ where
       | some '\\', some 'r' => go fuel (i + 2) (out.push '\r')
       | some '\\', some 'u' =>
         let digits := (cs.extract (i + 3) (i + 9)).toList.takeWhile (· != '}')
-        let value := digits.foldlM (init := 0) fun n (d : Char) =>
-          if d.isDigit then some (16 * n + (d.toNat - 48))
-          else if 'a' ≤ d && d ≤ 'f' then some (16 * n + (d.toNat - 87)) else none
+        let value := digits.foldlM (init := 0) fun n d => (16 * n + ·) <$> hexDigit? d
         match cs[i+2]?, cs[i + 3 + digits.length]?, value with
         | some '{', some '}', some v => go fuel (i + 4 + digits.length) (out.push (Char.ofNat v))
         | _, _, _ => .error "a bad \\u{...}"
@@ -99,14 +105,16 @@ def lex (s : String) : Except String (Array (Tok × Nat)) := Id.run do
         isIdChar d || (d == '.' && cs[k+1]?.any isIdStart)
       out := out.push (.ident (String.ofList (cs.extract i j).toList), line)
       i := j
+    else if c == '0' && cs[i+1]? == some 'x' then
+      let j := scan (i + 2) fun d _ => (hexDigit? d).isSome
+      let bits := (cs.extract (i + 2) j).foldl (fun n d => 16 * n + (hexDigit? d).getD 0) 0
+      unless j == i + 18 do return .error s!"line {line}: a float is written 0x and 16 digits"
+      out := out.push (.float (UInt64.ofNat bits), line)
+      i := j
     else if c.isDigit || (c == '-' && cs[i+1]?.any Char.isDigit) then
       let j := digits (i + 1)
-      let k := if cs[j]? == some '.' && cs[j+1]?.any Char.isDigit then digits (j + 1) else j
-      let sign := if cs[k+1]? == some '-' || cs[k+1]? == some '+' then 1 else 0
-      let k := if cs[k]? == some 'e' && cs[k+1+sign]?.any Char.isDigit then digits (k + 1 + sign) else k
-      if j < k then
-        out := out.push (.float (String.ofList (cs.extract i k).toList), line)
-        i := k
+      if cs[j]? == some '.' && cs[j+1]?.any Char.isDigit then
+        return .error s!"line {line}: a float is written by its bits, 0x and 16 digits"
       else
         let text := String.ofList (cs.extract i j).toList
         match text.toInt? with
@@ -356,7 +364,7 @@ def parseLit : P (Option Lit) := do
   | .ident "None", _ => advance; return some .none
   | .ident s, _ => if isLocName s then advance; return some (.loc s) else return none
   | .int v, _ => advance; return some (← int64Lit v)
-  | .float s, _ => advance; return some (.float s)
+  | .float b, _ => advance; return some (.float b)
   | .str s, _ => advance; return some (.str s)
   | .sym "&", .str s => advance; advance; return some (.name s)
   | .sym "^", .str s => advance; advance; return some (.path s)
@@ -967,7 +975,7 @@ end Print
 
 def showLit : Lit → String
   | .int v => toString v.toInt
-  | .float s => s
+  | .float b => hexBits b
   | .bool b => if b then "true" else "false"
   | .none => "None"
   | .str s => quote s
@@ -995,7 +1003,7 @@ where
     | .unit => "()"
     | .empty => "Empty"
     | .full v => s!"Full({go false v})"
-    | .float b => "0x" ++ String.ofList (Nat.toDigits 16 b.toNat)
+    | .float b => hexBits b
     | .text .string s => quote s
     | .text .name s => "&" ++ quote s
     | .text .path s => "^" ++ quote s

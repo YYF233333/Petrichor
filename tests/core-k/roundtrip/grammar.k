@@ -17,7 +17,7 @@ start(x: X, y: Y, f: Entry[walk]):
     old: Empty+Obj = swap member(y, Empty)
     k: %Z. (Z, Entry[leaf]) = pure pack[Z](x)
     s: &Obj = pure borrow(y)
-    g: { Hit(int), Miss() }?? = pure wrap(None, 0.5, ℓ, L1_2_3)
+    g: { Hit(int), Miss() }?? = pure wrap(None, 0x3fe0000000000000, ℓ, L1_2_3)
     jump loop(n)
 loop(i: int):
     r: Empty+Obj = swap member(y, Full(y))
