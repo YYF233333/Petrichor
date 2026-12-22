@@ -1,0 +1,116 @@
+# Chapter 2: ten cases of code that is accepted and code that is refused.
+
+#> 2.1.1.3: a type argument may name the class itself, the base may not lead back to it
+class Keeper[T]:
+	var kept: Array[T] = []
+
+class Self extends Keeper[Self]:
+	pass
+
+class Endless[X] extends Endless[Array[X]]:  #! cycle at `Endless[X]`
+	pass
+
+
+#> 2.1.2.2: a field without a default expression has to be given, whatever its type
+struct Mark:
+	var id: int
+	var text: String = ""
+
+func marks() -> Array[Mark]:
+	return [
+		Mark(id = 1),
+		Mark(text = "a"),  #! missing_fields at `Mark(text = "a")`
+	]
+
+
+#> 2.1.4.1: names with one number are one case for a `match`
+enum Side { LEFT, RIGHT, PORT = 0 }
+
+func turned(s: Side) -> Side:
+	match s:
+		Side.PORT: return Side.RIGHT
+		Side.RIGHT: return Side.LEFT
+
+func half(s: Side) -> int:
+	match s:  #! not_exhaustive at `s`
+		Side.PORT: return 1
+		Side.LEFT: return 2
+	return 0
+
+
+#> 2.2.2: only methods can be declared again in a derived class
+class Animal:
+	var legs := 4
+	func sound() -> String: return ""
+
+class Bird extends Animal:
+	var legs := 2  #! inherited at `legs`
+	func sound() -> String: return "tweet"
+
+
+#> 2.3.3a: a called tool function goes before a method of the same name, `self.` reaches the method
+class Ruler:
+	func len(x: int) -> String:
+		return str(x)
+
+	func measure() -> void:
+		var by_tool: int = len("four")
+		var by_method: String = self.len(4)
+		var not_the_method: String = len("four")  #! mismatch at `len("four")`
+
+
+#> 2.3.4: the nearest declaration is taken, also when it cannot be used there
+static func size() -> int:
+	return 1
+
+class Crate:
+	func size() -> int:
+		return 2
+
+	static func of_outer() -> int:
+		return size()  #! no_self at `size`
+
+
+#> 2.3.7b 2.3.7c 2.3.7f3: a path of types is another name for the type, one that ends at a value a constant
+const Way = Side
+const Port = Side.PORT
+const Ints = Array[int]
+
+func ways() -> void:
+	var a: Way = Way.LEFT
+	var b: Side = Port
+	var c: Ints = [1]
+	print(Ints)  #! no_value at `Ints`
+
+
+#> 2.4.1a: what is not `pub` belongs to its file and to derived classes
+class Savings extends Account:
+	func grow() -> void:
+		balance += secret()
+
+func look(a: Account) -> void:
+	print(a.owner_name, Account.open())
+	print(a.balance)  #! not_pub at `balance`
+	print(Account.secret())  #! not_pub at `secret`
+
+
+#> 2.6.3.1c: an override may give less than was promised and take more, but converts nothing
+class Maker:
+	func make(from: Node2D) -> Node: return from
+	func number(x: int) -> Variant: return x
+
+class Finer extends Maker:
+	func make(from: Node) -> Node2D: return Node2D.new()
+	func number(x: float) -> Variant: return x  #! override at `number`
+
+
+#> 2.7.1.2b2 2.7.1.2c 2.7.3.2b: a generic body may do what its constraints prove
+func highest[T: Ord](xs: Array[T]) -> T:
+	return xs.max()
+
+func first_sorted[T](xs: Array[T]) -> T:
+	xs.sort()  #! lacks at `xs.sort()`
+	return xs[0]
+
+func only[T: int](x: T) -> T:  #! not_bound at `int`
+	return x

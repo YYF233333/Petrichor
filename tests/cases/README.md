@@ -7,7 +7,7 @@ alone. It names no part of the compiler or the run time, so two runs can use it:
 - Lean's semantics of Core-E, on what the checker makes of the program;
 - the compiled script in a headless Godot.
 
-`ch4` and `ch5` follow the chapters of the spec. `lib` holds classes that every
+The directories follow the chapters of the spec. `lib` holds classes that every
 program can use. The spec is the only authority: where a run gives something
 else, the program or the case is wrong only if the text says so.
 
@@ -48,22 +48,12 @@ it is gone.
 
 The piece of the program is the expression or statement whose own operation
 fails, and it stands once in the program. An error matches if its position lies
-in that piece. Its wording is never compared. The spec gives errors no codes, so
-`KIND` is one of the names below.
+in that piece. Its wording is never compared. `KIND` is a name of the list
+"Program errors" in `tests/core-e/pending/methods.txt`.
 
 The spec does not say whether an error is reported before or after the holds of
 the functions it leaves are released. A runner therefore compares the printed
 lines of a step and its errors as two sequences.
-
-| Kind | What was asked for | Rule |
-|---|---|---|
-| `Assert` | the condition of an `assert` | 4.1.1.3 |
-| `BindingTerminated` | the script instance that a reference was made for | 4.2.2.2 |
-| `CallDepth` | a call below the 1024th | 4.1.3.2 |
-| `ElementType` | an item that fits the type asked for | 4.5.2 |
-| `IndexOutOfRange` | an index in the container | 4.5.1 |
-| `IntDivByZero` | a divisor other than 0 | 4.4.1 |
-| `KeyMissing` | a key in the dictionary | 4.5.1 |
 
 ### Steps
 
@@ -76,4 +66,29 @@ Every case is a run of its own, with no class initialized. After its last step
 the host lets go of the object; what is seen then does not count.
 
 A runner adds no code to a program: the host can call the methods marked
-`@reflect`, as any host may.
+`@reflect`, as any host may. A runner that cannot take a step yet leaves out the
+cases with it, and says which and why; it never passes them.
+
+## Code that is accepted or refused
+
+A case of chapters 2 and 3 has no steps. It is the code from its line to the
+next case, and what the checker says of it:
+
+```gdscript
+#> 3.1.1.2c: a String becomes a StringName or a NodePath, these two not each other
+func texts(s: String, n: StringName) -> void:
+	var name: StringName = s
+	var other: NodePath = n  #! mismatch at `n`
+```
+
+- `#! CODE at` and a piece of its line in backquotes: an error of that code is
+  reported there. `CODE` is a code of `lean/Front/Issue.lean`. The error matches
+  if its position lies in the piece, and its wording is never compared.
+- Every error of the program is marked. So code without a mark is accepted, and
+  a second error that follows from a marked one is a failure.
+- Which type was inferred shows where it is passed on: an array's type argument
+  cannot vary, so `func ints(xs: Array[int?])` takes a variable without a
+  written type only if exactly that type was inferred.
+
+A program with marks is never run. What a conversion or a narrowing does to a
+value is a case with steps, whatever its chapter.

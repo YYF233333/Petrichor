@@ -26,9 +26,11 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+KINDS = re.compile(r"^fault (\w+)", re.M).findall((ROOT / "tests" / "core-e" / "pending" / "methods.txt").read_text(encoding="utf-8"))
 STEPS = re.compile(r"new|call \w+\(.*\)")
 ADDRESS = r"\d(?:\.\d+)+(?:[a-z]\d*)*"
 FAILURE = re.compile(r"! (\w+) at `([^`]+)`")
+REFUSAL = re.compile(r"#! ([a-z_]+) at `([^`]+)`")
 
 
 def sha(text):
@@ -113,7 +115,7 @@ def malformed(case, code):
     where = f"{path.relative_to(HERE).as_posix()}:"
     if not named:
         yield f"{where}{number}: no line with rules above this one"
-    if not any(not body.startswith("   ") for _, body in lines):
+    if not lines and path.parent.name in ("ch4", "ch5"):
         yield f"{where}{number}: no step"
     for number, body in lines:
         if not body.startswith("   "):
@@ -127,10 +129,24 @@ def malformed(case, code):
             if not failure:
                 yield f"{where}{number}: not `! KIND at` and a piece in backquotes"
                 continue
-            if not re.search(rf"^\| `{failure[1]}` \|", README, re.M):
-                yield f"{where}{number}: README.md has no kind {failure[1]}"
-            if code.count(failure[2]) != 1:
-                yield f"{where}{number}: `{failure[2]}` stands {code.count(failure[2])} times in the program"
+            if failure[1] not in KINDS:
+                yield f"{where}{number}: methods.txt lists no program error {failure[1]}"
+            times = len(re.findall(rf"(?<!\w){re.escape(failure[2])}(?!\w)", code))
+            if times != 1:
+                yield f"{where}{number}: `{failure[2]}` stands {times} times in the program"
+
+
+def misplaced(path, text):
+    """What is wrong with the marks of refused code in a program."""
+    for number, line in enumerate(text.splitlines(), 1):
+        if "#!" in line:
+            where = f"{path.relative_to(HERE).as_posix()}:{number}"
+            code, _, mark = line.partition("#!")
+            refusal = REFUSAL.fullmatch("#!" + mark)
+            if not refusal:
+                yield f"{where}: not `#! CODE at` and a piece in backquotes"
+            elif len(re.findall(rf"(?<!\w){re.escape(refusal[2])}(?!\w)", code)) != 1:
+                yield f"{where}: `{refusal[2]}` does not stand once in the line"
 
 
 def table(name):
@@ -168,6 +184,7 @@ def main(accept):
         path = case[0]
         if path not in programs:
             text = path.read_text(encoding="utf-8")
+            errors += misplaced(path, text)
             programs[path] = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
         errors += malformed(case, programs[path])
         for a in case[2]:
@@ -189,9 +206,6 @@ def main(accept):
     print(f"{len(found)} cases in {len(programs)} programs")
     print("\n".join(errors) or "no errors")
     return bool(errors)
-
-
-README = (HERE / "README.md").read_text(encoding="utf-8")
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
