@@ -38,7 +38,7 @@ inductive Value where
   /-- By the bits of its IEEE 754 binary64 form. -/
   | float (bits : UInt64)
   | text (k : TextKind) (s : String)
-  /-- An array, dictionary, packed array, function value or signal. -/
+  /-- An array, dictionary, packed array, function value, signal or task. -/
   | handle (id : Nat)
   /-- A value the engine lays out and gives no identity (`Vector2`, `RID`), by its words. -/
   | engine (type : String) (words : List UInt64)
@@ -51,6 +51,24 @@ inductive Value where
   /-- `Type[T]`, by `T`'s text without type parameters. -/
   | type (text : String)
   deriving DecidableEq, Hashable, Repr, Inhabited
+
+/-- The object of this id is `RefCounted`: the engine sets the top bit of its id
+(core/object/object.h:884-888; 6b1d992). -/
+def isCounted (id : UInt64) : Bool := 0x8000000000000000 ≤ id
+
+/-- What the value has to release when it is held, each as itself: a `RefCounted`
+object, a text, whatever has an identity and is no object, and a `Variant`
+whole, as only the host opens one. Any other object is released by nobody, so
+a `Node` seen as an `Object` comes with nothing here, though its type carries a
+holding. A value of parts has what its parts have. -/
+def Value.tokens : Value → List Value
+  | .obj o | .bound o _ => if isCounted o then [.obj o] else []
+  | .text k s => [.text k s]
+  | .handle n => [.handle n]
+  | .variant v => [.variant v]
+  | .full v | .arm _ v => v.tokens
+  | .pair a b => a.tokens ++ b.tokens
+  | _ => []
 
 /-- The object alone, without the binding a reference carries. -/
 def Value.unbind : Value → Value

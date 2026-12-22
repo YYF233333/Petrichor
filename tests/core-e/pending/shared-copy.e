@@ -32,7 +32,7 @@ script.A.func.add(ctx: Ctx, x: script.Shared.Path) -> () {
             false() -> op[Empty[PackedVector2Array]]() @add#func_4
         } in
         let (v_0) = op[direct script.A.func.next](ctx) @add#func_9 in
-        case have_0 {
+        case op[borrow](have_0) @add#func_6 {
             Full(pts_0) -> seq(
                 op[ask packed.push[PackedVector2Array]](pts_0, v_0) @add#func_6,
                 values()

@@ -399,7 +399,7 @@ private theorem fits_state {a : Atom} {ty : TyId} {x : Bool} (h : fits cx a ty s
     t = s := by
   cases a <;> exact (Prod.mk.inj (Except.ok.inj h).symm).2
 
-private theorem lends_state {a : Atom} {ty : TyId} {x : Bool} (h : lends cx a ty s = .ok (x, t)) :
+private theorem lends_state {a : Atom} {ty : TyId} {slot x : Bool} (h : lends cx a ty slot s = .ok (x, t)) :
     t = s := by
   unfold lends at h
   obtain ⟨ok, v, ha, hb⟩ := bind_ok h
@@ -407,8 +407,8 @@ private theorem lends_state {a : Atom} {ty : TyId} {x : Bool} (h : lends cx a ty
   subst v
   cases ok <;> cases a <;> exact (Prod.mk.inj (Except.ok.inj hb).symm).2
 
-private theorem args_ok {ts : List TyId} {lent : List Nat} {what : String}
-    (h : needArgs cx as ts lent what s = .ok ((), t)) : as.length = ts.length ∧ t = s := by
+private theorem args_ok {ts : List TyId} {lent : List Nat} {what : String} {slot : Bool}
+    (h : needArgs cx as ts lent what slot s = .ok ((), t)) : as.length = ts.length ∧ t = s := by
   unfold needArgs at h
   obtain ⟨he, hfor⟩ := need_bind_ok h
   obtain ⟨_, u, loop, endLoop⟩ := bind_ok hfor
@@ -486,6 +486,7 @@ private theorem view_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {ty : TyId}
   have := atom_state ha
   subst v
   obtain ⟨hk, h2⟩ := need_bind_ok h1
+  obtain ⟨-, h2⟩ := need_bind_ok h2
   obtain ⟨held, h3⟩ := need_bind_ok h2
   obtain ⟨x, u, hfr, hbody⟩ := bind_ok h3
   obtain ⟨⟨ss', ed'⟩, z, hgen, hend⟩ := bind_ok hbody

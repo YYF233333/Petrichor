@@ -10,16 +10,16 @@ request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) 
 request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 call direct pre depthOk(@rt.depth()) else CallDepth
-contract script.Plain.var.count(Ctx, script.Plain) -> (int) delta 1 { ok fault stop }
-contract script.Plain.class.new(Ctx, script.Plain) -> () ctx sync final { ok fault }
-contract script.Plain.bump(Ctx, script.Plain, int) -> (int) delta 1 { ok fault stop }
-contract script.Plain.twice(Ctx, script.Plain) -> (int) delta 1 { ok fault stop }
+contract script.Plain.var.count(Ctx, Unowned[script.Plain]) -> (int) delta 1 { ok fault stop }
+contract script.Plain.class.new(Ctx, Unowned[script.Plain]) -> () ctx sync final { ok fault }
+contract script.Plain.bump(Ctx, Unowned[script.Plain], int) -> (int) delta 1 { ok fault stop }
+contract script.Plain.twice(Ctx, Unowned[script.Plain]) -> (int) delta 1 { ok fault stop }
 
-script.Plain.var.count(ctx: Ctx, self: script.Plain) -> (int) {
+script.Plain.var.count(ctx: Ctx, self: Unowned[script.Plain]) -> (int) {
     0
 }
 
-script.Plain.class.new(ctx: Ctx, self: script.Plain) -> () {
+script.Plain.class.new(ctx: Ctx, self: Unowned[script.Plain]) -> () {
     scope s_0 {
         seq(
             op[swapIn member.script.Plain.count](self, op[direct script.Plain.var.count](ctx, self) @count#init_0) @count#init_0,
@@ -28,7 +28,7 @@ script.Plain.class.new(ctx: Ctx, self: script.Plain) -> () {
     }
 }
 
-script.Plain.bump(ctx: Ctx, self: script.Plain, n_0: int) -> (int) {
+script.Plain.bump(ctx: Ctx, self: Unowned[script.Plain], n_0: int) -> (int) {
     seq(
         scope s_0 {
             op[swapIn member.script.Plain.count](self, op[addInt](op[load member.script.Plain.count](self) @bump#func_2, n_0) @bump#func_1_0) @bump#func_1
@@ -39,7 +39,7 @@ script.Plain.bump(ctx: Ctx, self: script.Plain, n_0: int) -> (int) {
     )
 }
 
-script.Plain.twice(ctx: Ctx, self: script.Plain) -> (int) {
+script.Plain.twice(ctx: Ctx, self: Unowned[script.Plain]) -> (int) {
     seq(
         scope s_0 {
             case op[load rt.binding_live.script.Plain](self) @twice#func_4 {

@@ -17,7 +17,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
 order, or hand them on in their original order for a final entry. -/
 theorem exit_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
     (hs : st.status = ks.status) (hstore : st.store = ks.store)
-    {k : ExitKind} {vals : List Value} {given : List UInt64} {rem : List HoldE} {rest : List (Nat × VarId)}
+    {k : ExitKind} {vals : List Value} {given : List Value} {rem : List HoldE} {rest : List (Nat × VarId)}
     (hvals : evalAtoms fr.env as = some vals)
     (hg : given = if k = .ok then ((exitOf cx .ok).map fun _ =>
       pickTokens vals (cx.sig.ownPos cx.c.outputs)).getD [] else [])

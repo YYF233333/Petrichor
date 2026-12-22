@@ -148,20 +148,6 @@ theorem rel_of_getElem {α β : Type} {R : α → β → Prop} {as : List α} {b
       exact .cons (h 0 (by simp) (by simp))
         (ih (by simpa using hlen) fun i ha hb => h (i + 1) (by simpa) (by simpa))
 
--- every step of that search unchanged.
-theorem ownPos_entries (p : Program) (es : Array Entry) :
-    { p with entries := es }.ownPos = p.ownPos := by
-  have go (n : Nat) : Program.chain.go { p with entries := es } n = Program.chain.go p n := by
-    induction n with
-    | zero => rfl
-    | succ n ih =>
-      funext name
-      simp only [Program.chain.go, ih]
-      rfl
-  funext tys
-  simp only [Program.ownPos, Program.owns, Program.chain, go]
-  rfl
-
 end
 
 section
@@ -593,7 +579,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
 
 variable {js : List Nat}
 
-variable {arms : List Arm} {rem : List HoldE} {rest : List (Nat × VarId)} {ids : List UInt64}
+variable {arms : List Arm} {rem : List HoldE} {rest : List (Nat × VarId)} {ids : List Value}
 
 theorem inst_vars {env : Env} (he : evalAtoms env as = some vals) (pr : Pre) :
     (pr.inst as.toArray).vars.all (fun z => (env.get z).isSome) = true := by
@@ -842,7 +828,7 @@ theorem arm_lands (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ 
     (hz : arm.binds.toList = zs) (ha : arm.target.args.toList = zs.map .var)
     (hp : Params ke T arm.target.block.toNat ps) (hzf : ∀ z ∈ zs, z ∉ c.live) (hpf : ∀ p ∈ ps, p ∉ c.live)
     (hzn : zs.Nodup) (hpn : ps.Nodup) (hlz : zs.length = vals.length) (hlp : ps.length = vals.length)
-    (ids acquired : List UInt64) :
+    (ids acquired : List Value) :
     ∃ f, takeArm (kprog cx es) { fr with held := ids } arm vals acquired =
         .ok { f with held := ids ++ acquired } ∧
       f.block = arm.target.block.toNat ∧ f.pc = 0 ∧ Agrees cx ke T W eid σ st c f vs ∧
