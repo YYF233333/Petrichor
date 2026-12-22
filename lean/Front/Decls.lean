@@ -612,6 +612,12 @@ def Item.under : Item → Option DeclId
   | .base c => some c
   | _ => none
 
+def Item.owner : Item → DeclId
+  | .alias k _ => k
+  | .base d | .params d | .cls d | .iface d | .type d _ | .const d | .legal d | .required d => d
+  | .body b => b.owner
+  | .loaded file => ⟨file, 0⟩
+
 @[reducible] def Item.Ans : Item → Type
   | .alias .. => AliasAns
   | .base _ => Option ClassApp

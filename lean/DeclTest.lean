@@ -332,6 +332,174 @@ def reports (v : DeclView) : List Out.Diag :=
 
 end World
 
+/-! ## Texts that no program brings yet
+
+tests/front/texts.py makes a page of every text that a user can read, from real programs. What
+these cannot bring, as no part finds it yet or C++ knows no scenes, comes from here: a line with
+its mark between « and », and the issue. A sample goes when a program brings its text. -/
+
+/-- The declarations that the samples speak of. -/
+def sampleText : String :=
+"class_name Door
+extends Node
+struct Hit:
+	var damage: int
+	var kind: String
+struct Loop:
+	var next: Loop
+enum Mode { OPEN, SHUT }
+interface Named:
+	func title() -> String
+class Stack[T]:
+	pass
+class Key extends Resource:
+	func use():
+var speed: int
+var target: Node?
+const FIRST = 1
+const SECOND = 2
+func open(times: int) -> int:
+func step():
+signal opened
+"
+
+/-- `n` numbers a name of the sample, and `c` finds one of its declarations. -/
+def bodySamples (n : String → NameId) (c : String → DeclId) : List (String × Out.Issue) :=
+  let int : Ty := .builtin .int
+  let float : Ty := .builtin .float
+  let string : Ty := .builtin .string
+  let node : Ty := .cls (.engine (n "Node")) []
+  let key : Ty := .cls (.script (c "Key")) []
+  let hit : Ty := .struct_ (c "Hit") []
+  let mode : Ty := .enum_ (.script (c "Mode")) []
+  let task : Ty := .task int
+  let result : Ty := .result int string
+  [("	print(«speeed»)", .undeclared (n "speeed")),
+   ("	node.«hp» -= 1", .noMember (n "hp") (some node)),
+   ("	x.«title»()    # x: T, and T: Named & Sized", .ambiguousMember (n "title")),
+   ("	door.«speed» = 2", .notPub (n "speed")),
+   ("static func make() -> void: print(«speed»)", .noSelf),
+   ("	«door._init»()", .initCall),
+   ("	«super.title()»", .noBody (n "title")),
+   ("	load(«\"res://no.png\"»)", .noFile "res://no.png"),
+   ("enum Mode { OPEN = «SHUT», SHUT }", .laterCase (n "SHUT")),
+   ("const «FIRST» = SECOND + 1", .cycle [.const (c "FIRST"), .const (c "SECOND")]),
+   ("static var «speed» := other", .cycle [.type (c "speed") .value, .type (c "target") .value]),
+   ("class_name «Door»", .cycle [.loaded (c "Door").file, .loaded 2]),
+   ("	speed = «1.5»", .mismatch float int),
+   ("	mode = «1»", .mismatch int mode),
+   ("	floats = «ints»", .mismatch (.array int) (.array float)),
+   ("	speed = «\"fast\"»", .mismatch string int),
+   ("	print(«step()»)", .noValue),
+   ("	var xs := «[]»", .untyped),
+   ("	var x := «1 if open else \"a\"»", .noCommonType [int, string]),
+   ("	print(speed «+» \"a\")", .noOperator .add int string),
+   ("	print(«-»\"a\")", .noUnary .negate string),
+   ("	if «speed» is Node: pass", .notTestable int node),
+   ("	if target is «Node?»: pass", .badTarget (.option node)),
+   ("	«speed»()", .notCallable int),
+   ("	open«()»", .argCount 1 (some 1) 0),
+   ("	open«(1, 2, 3)»", .argCount 1 (some 2) 3),
+   ("	open«()»", .argCount 1 none 0),
+   ("	open(«times» = 1)", .namedArg (n "times")),
+   ("	var h := Hit(«1», \"a\")", .unnamedField [n "damage", n "kind"]),
+   ("	var h := Hit«(damage = 1)»", .missingFields [n "kind"]),
+   ("	print(max«(1, \"a\")»)", .overload [int, string] false),
+   ("	print(max«(1, 2)»)", .overload [int, int] true),
+   ("	var s := «Stack.new»()", .needsTypeArgs [n "T"]),
+   ("	«Key.new»()", .abstractNew (n "Key")),
+   ("	var g := «f.bind(1)»", .bindLengths),
+   ("func step() -> void: «await wait()»", .awaitPlace),
+   ("	await «speed»", .notAwaitable int),
+   ("var a: int = «find()?»", .tryPlace),
+   ("	print(«speed»?)", .notTryable int),
+   ("	print(«find()»?)    # in a function that returns int", .tryResult (.option int) int),
+   ("	«work()»    # an async function", .dropped task),
+   ("	«save()»    # returns Result[int, String]", .dropped result),
+   ("	print(«speed»)    # declared without a value", .unassigned (n "speed")),
+   ("	print(«target»)    # in _init, before it is set", .emptySlot (n "target")),
+   ("	«FIRST» = 2", .notWritable .const),
+   ("	var f := func(): «count» = 1", .notWritable .captured),
+   ("	«damage» = 1    # in a function of the struct", .notWritable .structSelf),
+   ("	«items.size» = 1", .notWritable .readonly),
+   ("	«make().damage» = 1", .notWritable .temporary),
+   ("	«title[0]» = \"a\"", .notWritable .string),
+   ("	return «1»    # in a function that returns void", .returnsValue),
+   ("	«return»", .returnsNothing int),
+   ("func «open»(times: int) -> int:", .noReturn int),
+   ("	«break»", .outsideLoop),
+   ("	for x in «1.5»: pass", .notIterable float),
+   ("	while true: «f» = func(x = f.call()): return x", .loopTypes [n "f"]),
+   ("const FIRST = «randi()»", .notConst),
+   ("const FIRST = «1 / 0»", .constFails),
+   ("	match «speed»:", .notExhaustive []),
+   ("	match «mode»:", .notExhaustive [n "SHUT"]),
+   ("		«\"a\"»: pass    # in match speed", .badPattern int),
+   ("		«[var a, 1]», [1, var b]: pass", .alternatives (n "a")),
+   ("	print(«$Body»)", .noNode "Body"),
+   ("	door.call(«\"step\"»)", .notByName (n "step")),
+   ("func open[T: Node & «Resource»](x: T) -> void: pass", .boundsExclude),
+   ("class Iron extends «Lock»:    # Lock has a class Lock too", .twoMeanings (n "Lock")),
+   ("enum Last { TOP = 9223372036854775807, «OVER» }", .enumOverflow),
+   ("	«key.amount» = 1", .sharedResource),
+   ("	Input.is_action_pressed(«\"jump\"»)", .textConversion),
+   ("	print(get_node_or_null(«\"Body\"»))", .nodeNowhere "Body"),
+   ("	print(get_node(«\"/root/Music\"»))", .rootPath (n "Music")),
+   ("	var x := «Loop()»", .lacks (.struct_ (c "Loop") []) .finite),
+   ("	var x: Variant = «work()»", .lacks task .data),
+   ("	engine_dictionary[«hit»] = 1", .lacks hit .nativeKey),
+   ("«@onready» class Key:", .annotation (n "onready") .kind),
+   ("func «open»(times: int) -> int:", .internal "calls: not written yet"),
+   ("	var k: Key = «node»", .mismatch node key)]
+
+/-- Of a file with a scene or a resource: what stands there, and what the script says of it. -/
+def savedSamples (n : String → NameId) (c : String → DeclId) :
+    List (String × Out.SavedSpot × Out.Issue × List DeclId) :=
+  let int : Ty := .builtin .int
+  let node : Ty := .cls (.engine (n "Node")) []
+  let node2D : Ty := .cls (.engine (n "Node2D")) []
+  [("«speed = \"fast\"»", .given 1 "speed", .mismatch (.builtin .string) int, []),
+   ("«speed = 5»", .given 1 "speed", .notByName (n "speed"), [c "speed"]),
+   ("[node «name=\"Door\"» type=\"Node\" parent=\".\"]", .object 1, .missingFields [n "target"], [c "target"]),
+   ("[node «name=\"Door\"» type=\"Node\"]", .object 0, .orphanFields [n "target"], [c "target"]),
+   ("[node «name=\"Door\"» type=\"Node\" parent=\".\"]", .object 1, .notBelow node node2D, []),
+   ("[node «name=\"Door\"» type=\"Node\" parent=\".\"]", .object 1, .mount .abstract, []),
+   ("[node «name=\"Door\"» type=\"Node\" parent=\".\"]", .object 1, .mount .generic, []),
+   ("[node «name=\"Door\"» type=\"Timer\" parent=\".\"]", .object 1, .mount .base, []),
+   ("[node «name=\"Door\"» type=\"Node\" parent=\".\"]", .object 1, .mount .init, []),
+   ("[node «name=\"Door\"» type=\"Node\"]", .object 0, .mount .owner, []),
+   ("[node «name=\"Door\"» type=\"Button\" parent=\".\"]", .object 1, .mount (.clash [n "text"]), []),
+   ("«target = NodePath(\"Body\")»", .given 1 "target", .noNode "Body", []),
+   ("[connection signal=\"opened\" from=\".\" to=\"Gone\" «method=\"step\"»]", .method 0, .noNode "", []),
+   ("[connection signal=\"opened\" from=\".\" to=\".\" «method=\"shut\"»]", .method 0, .noMember (n "shut") (some (.cls (.script (c "Door")) [])), []),
+   ("[connection signal=\"opened\" from=\".\" to=\".\" «method=\"step\"»]", .method 0, .notByName (n "step"), [c "step"]),
+   ("[connection «signal=\"opened\"» from=\".\" to=\".\" method=\"step\"]", .signal 0, .notByName (n "opened"), [c "opened"]),
+   ("[connection signal=\"pressed\" from=\".\" to=\".\" «method=\"open\"»]", .method 0, .override (n "open") .count, [c "open"]),
+   ("[connection signal=\"toggled\" from=\".\" to=\".\" «method=\"open\"»]", .method 0, .override (n "open") (.param 0), [c "open"]),
+   ("tracks/0/path = «NodePath(\".:speed\")»", .use 0, .notByName (n "speed"), [c "speed"]),
+   ("tracks/0/path = «NodePath(\"Body:position\")»", .use 0, .animationTarget, [])]
+
+/-- Code, line and text of each sample, at the class of the file or at the declaration that the
+issue is of. -/
+def sampleRows (base : World) : Except String (List String) := do
+  let p ← Toy.read sampleText base.names
+  let made := base.made ++ p.made
+  let extra := ["speeed", "hp", "a", "times", "Music", "onready", "shut", "Node2D", "f", "text", "Lock"]
+  let w : World := { base with
+    made, names := p.names ++ (extra.filter (!p.names.contains ·)).toArray, paths := p.paths ++ [(2, "res://gate.pet")], files := []
+    byId := made.foldl (fun t m => t.insert m.id m) {}
+    under := made.foldr (fun m t => match m.decl.parent with | some q => t.insert q (m.id :: t.getD q []) | none => t) {} }
+  let v := w.view w.known
+  let find (s : String) : DeclId := ((p.made.find? fun m => m.decl.name == some (w.name s)).map (·.id)).getD ⟨1, 0⟩
+  let row (line : String) (d : Out.Diag) : String := s!"{d.issue.code}\u001f{line}\u001f{d.text v}"
+  let place (i : Out.Issue) : Out.Stand :=
+    match i with
+    | .cycle (x :: _) => .code ⟨.decl x.owner, .name 0⟩
+    | _ => .code ⟨.body ⟨find "open", .func⟩, .node 1⟩
+  return (bodySamples w.name find).map (fun (line, i) => row line ⟨i, place i, []⟩) ++
+    (savedSamples w.name find).map fun (line, spot, i, also) =>
+      row line ⟨i, .saved 2 spot, also.map fun d => .code (Out.declPlace v d)⟩
+
 /-! ## The examples -/
 
 /-- Whether each line has the errors that it wants. -/
@@ -381,12 +549,16 @@ def right (base : World) (show_ : Bool) (path : System.FilePath) : IO Bool := do
 def prelude : String :=
   "struct ConversionError:\n\tvar message: String\nenum CancelReason { REQUESTED, OWNER_FREED, AWAITED_FREED }\n"
 
-/-- With the names of examples: only those, and with the texts of the errors. -/
+/-- With the names of examples: only those, and with the texts of the errors. With `--samples`:
+the texts that tests/front/texts.py asks for. -/
 def main (args : List String) : IO UInt32 := do
   let fixed := words.toList ++ ["virtual"]
   let own ← IO.ofExcept (Toy.read prelude fixed.toArray 0)
   let host ← IO.ofExcept (Toy.read (← IO.FS.readFile (dir / "engine.txt")) own.names 0)
   let base : World := { made := own.made, engine := host.made, names := host.names, paths := [] }
+  if args == ["--samples"] then
+    for row in ← IO.ofExcept (sampleRows base) do IO.println row
+    return 0
   let files := ((← dir.readDir).map (·.path)).filter (·.extension == some "pet") |>.qsort (·.toString < ·.toString)
   let files := if args.isEmpty then files else files.filter fun f => args.contains (f.fileStem.getD "")
   let mut bad := 0
