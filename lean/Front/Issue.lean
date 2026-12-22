@@ -409,6 +409,8 @@ def ofWhy (p : Piece) (at_ : UInt32) : Front.DeclView.Why → Diag
   | .undeclared n => ⟨.undeclared n, .code ⟨p, .name at_⟩, []⟩
   | .noMember n => ⟨.noMember n none, .code ⟨p, .name at_⟩, []⟩
   | .notType => ⟨.notType, .code ⟨p, .node at_⟩, []⟩
+  | .notBase => ⟨.notBase, .code ⟨p, .node at_⟩, []⟩
+  | .notBound => ⟨.notBound, .code ⟨p, .node at_⟩, []⟩
   | .arity want got => ⟨.typeArgs want got, .code ⟨p, .node at_⟩, []⟩
   | .void => ⟨.voidPlace, .code ⟨p, .node at_⟩, []⟩
   | .noFile path => ⟨.noFile path, .code ⟨p, .node at_⟩, []⟩
