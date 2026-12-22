@@ -74,6 +74,9 @@ or needs a `self` that is not there, is an error and hides what lies further out
 inductive Scope where
   /-- Locals, parameters and captured ones. -/
   | body
+  /-- In the number of the case `d`: the cases of its enum that stand before it
+  (§2.1.4 point 1). -/
+  | cases (d : DeclId)
   /-- The type parameters of the declaration, and, if it is a class or a struct, its
   members with the inherited ones. -/
   | own (d : DeclId)
@@ -94,7 +97,8 @@ def scopesIn (v : DeclView) : Bool → List DeclId → List Scope
     (if inner then .own d else .outer d) :: scopesIn v (inner && !isOwner) ds
 
 def scopes (v : DeclView) (p : Site) : List Scope :=
-  .body :: scopesIn v true (v.around p.decl) ++ [.project, .builtin]
+  .body :: (if (v.decl? p.decl).any (·.kind == .case) then [.cases p.decl] else []) ++
+    scopesIn v true (v.around p.decl) ++ [.project, .builtin]
 
 /-- `d` belongs to instances: no name for it without one. -/
 def ofInstance (v : DeclView) (d : DeclId) : Bool :=
@@ -316,6 +320,16 @@ def global (n : NameId) : J σ (Option Thing) := do
   | .enum_ bitfield :: _ => return some (.type (DeclView.enumNamed none n bitfield))
   | g :: _ => return some (.global n g)
 
+/-- The case `n` of the enum that the case `d` belongs to, for the number of `d`: `ok`
+for one that stands before it (§2.1.4 point 1), `error` for itself or a later one. -/
+def caseBefore (d : DeclId) (n : NameId) : J σ (Option (Except DeclId DeclId)) := do
+  let some { kind := .case, parent := some t, .. } ← decl? d | return none
+  let mut before := true
+  for m in ← .fact (.members t) do
+    if m == d then before := false
+    if (← decl? m).any (·.name == some n) then return some (if before then .ok m else .error m)
+  return none
+
 /-- A name alone that is no local. `called`: it stands before `(...)`, where a function
 of the language or the engine goes before every member (§2.3 point 3). -/
 def bare (p : Site) (called : Bool) (at_ : UInt32) (n : NameId) : J σ Thing := do
@@ -323,6 +337,10 @@ def bare (p : Site) (called : Bool) (at_ : UInt32) (n : NameId) : J σ Thing := 
     let text ← .fact (.text n)
     if Builtin.functions.contains text then return .language text
     if let .utility f :: _ ← .fact (.global n) then return .global n (.utility f)
+  match ← caseBefore p.decl n with
+  | some (.ok m) => return .decl m ((← paramsAt m).map .param)
+  | some (.error m) => .refuse (.undeclared n) ⟨p.piece, .name at_⟩ [.code ⟨.decl m, .name 0⟩]
+  | none => pure ()
   go true false (← around p.decl)
 where
   go (inner instance_ : Bool) : List DeclId → J σ Thing

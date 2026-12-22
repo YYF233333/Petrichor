@@ -7,13 +7,21 @@ Computing with constants (§3.6.3).
 
 An expression is a constant if all it is made of are constants and its operation runs
 no code of a program or the engine. What it is worth is worked out from the operation
-that was chosen for it, on its `Form`: the primitives are those of `Ops`, which the
-program runs with, so constants follow the rules of run time by construction and
-there is no second statement of them to prove. tests/front/const.txt has cases
-worked out from §4.4.1 and §4.4.2.
+that was chosen for it, on its `Form`. A form is made of two kinds of steps:
 
-`ConstVal.later` is a value that only loading the script gives. A rule that has to
-know the value now (§3.6.3 point 2) asks `Worth.now?`.
+- Primitives. Their meaning here is that of `Ops`, which the program runs with, so
+  constants follow the rules of run time by construction.
+- Requests and entries of the library that compute from their operands alone:
+  `text.concat`, `array.new`, `array.push`, `value.eq`. They have a second meaning
+  here, on `ConstVal` (`Form.pure?` lists them). Nothing in Lean holds the two
+  together. tests/front/const.txt has cases worked out from the spec; they run through
+  `fold`, and as programs against the library once it runs.
+
+Any other request makes the expression no constant.
+
+`ConstVal.later` is a value that only loading the script gives: what a function of the
+engine computes, and what a resource holds (§3.6.3 point 2). A rule that has to know
+the value now asks `Worth.now?`.
 
 Two failures are kept apart. `1 / 0` is a constant expression and certain to fail,
 an error in a `const` and none in a function (§3.6.3 point 2). `f()` is no constant.
@@ -30,6 +38,10 @@ inductive Folded where
   /-- It runs code of the program or the engine. -/
   | never
   deriving Inhabited
+
+/-- The requests and entries of the library that compute from their operands alone, by
+which an expression stays a constant that is known at compile time. -/
+opaque Form.pure? (row : String) : Bool
 
 /-- What the form gives on these operands. -/
 opaque Form.fold (f : Form) (args : List ConstVal) : Folded
