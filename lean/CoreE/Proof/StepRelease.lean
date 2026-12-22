@@ -321,7 +321,7 @@ private structure ReleaseSpec (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : 
   target : W n.toNat = some (afterCfg c x ts sn)
 
 private def askEdge (r : UInt32) (rq : Request) (y : Reply) (n : BlockId) (o : VarId) : Edge :=
-  .ask (opRef rq.name r) #[.var o] "ℓ"
+  .ask (opRef rq.name r) #[.var o] .none
     #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }]
 
 private theorem ask_step {o : VarId}

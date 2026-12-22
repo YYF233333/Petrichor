@@ -298,7 +298,7 @@ private theorem History.stopBlock {base : Cfg} {v w : GS}
   have aw := av.filled (ps := [y]) h fun _ p => ⟨by simp [hp, p.1.2], p.2⟩
   exact aw.map fun _ ⟨⟨⟨p, yt⟩, _⟩, block⟩ => ⟨p, y, freshY, yt, block⟩
 
-variable {q cv : VarId} {l : String} {sid : UInt32} {next : SPlanNext}
+variable {q cv : VarId} {l : Loc} {sid : UInt32} {next : SPlanNext}
 
 private def wakeCfg (cx : LCx) (c : Cfg) (y : VarId) : Cfg :=
   let co := { c with ctl := .ret [.var y] }

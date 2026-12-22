@@ -20,12 +20,12 @@ block spin rel17 uses [z_17]
 
 spin(int) -> (int) {
 start0(k_0: int):
-    ask make(1) @L1_1_9 {
+    ask make(1) @spin#func_1 {
         made(y_1) -> made1(y_1)
         failed(y_18) -> failed18(y_18)
     }
 made1(z_2: Node):
-    ask make(2) @L2_1_9 {
+    ask make(2) @spin#func_2 {
         made(y_3) -> made2(y_3)
         failed(y_16) -> failed16(y_16)
     }
@@ -55,7 +55,7 @@ false9():
     jump done_4(a_7, i_8)
 true10():
     t_10: int = pure addInt(i_8, 10)
-    ask make(t_10) @L5_1_5 {
+    ask make(t_10) @spin#func_5 {
         made(y_11) -> made11(y_11)
         failed(y_14) -> failed13(y_14)
     }

@@ -28,17 +28,17 @@ script.A.Enemy.hit(ctx: Ctx, self: script.A.Enemy, args: { A0(), A1(int), A2(int
             let (r_0) = op[mulInt](amount_0, case crit_0 {
                 true() -> 2
                 false() -> 1
-            }) @L4_8_35 in
-            op[swapIn member.script.A.Enemy.hp](self, op[subInt](op[load member.script.A.Enemy.hp](self) @L4_2_4, r_0) @L4_2_35) @L4_2_35
+            }) @Enemy.hit#func_3_0 in
+            op[swapIn member.script.A.Enemy.hp](self, op[subInt](op[load member.script.A.Enemy.hp](self) @Enemy.hit#func_2, r_0) @Enemy.hit#func_1) @Enemy.hit#func_1
         },
         return(scope s_1 {
-            op[load member.script.A.Enemy.hp](self) @L5_9_11
+            op[load member.script.A.Enemy.hp](self) @Enemy.hit#func_11
         })
     )
 }
 
 script.A.strike(ctx: Ctx, d: Damageable) -> (int) {
     return(scope s_0 {
-        op[addInt](op[dispatch slot.Damageable.hit](ctx, op[view Unowned[Damageable]](d) @L9_8_9, op[make { A0(), A1(int) } A0]() @L9_8_15) @L9_8_15, op[dispatch slot.Damageable.hit](ctx, op[view Unowned[Damageable]](d) @L9_18_19, op[make { A0(), A1(int) } A1](3) @L9_18_26) @L9_18_26) @L9_8_26
+        op[addInt](op[dispatch slot.Damageable.hit](ctx, op[view Unowned[Damageable]](d) @strike#func_4, op[make { A0(), A1(int) } A0]() @strike#func_6) @strike#func_6, op[dispatch slot.Damageable.hit](ctx, op[view Unowned[Damageable]](d) @strike#func_8, op[make { A0(), A1(int) } A1](3) @strike#func_10) @strike#func_10) @strike#func_2_0
     })
 }

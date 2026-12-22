@@ -23,7 +23,7 @@ impl script.Child: slot.script.Parent.hurt = script.Child.hurt
 
 script.Child.hurt(ctx: Ctx, self: script.Child, n: int) -> (int) {
     return(scope s_0 {
-        op[direct script.Parent.hurt](ctx, op[view script.Parent](self) @L4_8_25, op[divInt](n, 2) @L4_19_24) @L4_8_25
+        op[direct script.Parent.hurt](ctx, op[view script.Parent](self) @hurt#func_5, op[divInt](n, 2) @hurt#func_6_0) @hurt#func_5
     })
 }
 
@@ -31,18 +31,18 @@ script.Child.twice(ctx: Ctx, self: script.Child, n: int) -> (int) {
     seq(
         scope s_0 {
             seq(
-                op[dispatch slot.script.Parent.hurt](ctx, op[view script.Parent](self) @L6_1_8, n) @L6_1_8,
+                op[dispatch slot.script.Parent.hurt](ctx, op[view script.Parent](self) @twice#func_4, n) @twice#func_4,
                 values()
             )
         },
         return(scope s_1 {
-            op[load member.script.Parent.hp](op[view script.Parent](self) @L7_8_10) @L7_8_10
+            op[load member.script.Parent.hp](op[view script.Parent](self) @twice#func_7) @twice#func_7
         })
     )
 }
 
 script.Child.Shield.absorb(ctx: Ctx, self: script.Child.Shield, n: int) -> (int) {
     return(scope s_0 {
-        op[subInt](n, op[load member.script.Child.Shield.left](self) @L12_40_44) @L12_36_44
+        op[subInt](n, op[load member.script.Child.Shield.left](self) @Shield.absorb#func_4) @Shield.absorb#func_2_0
     })
 }

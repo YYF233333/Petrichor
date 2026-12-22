@@ -151,7 +151,7 @@ private def request (rel : UInt32) (rq : Request) (y : Reply) (n : BlockId) (a :
     GenM (List Stmt × Edge) := do
   let pt := (rq.params[0]?).getD noRef
   let edge (v : VarId) : Edge :=
-    .ask (opRef rq.name rel) #[.var v] "ℓ" #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }]
+    .ask (opRef rq.name rel) #[.var v] .none #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }]
   if ty == pt then return ([], edge a)
   let v ← fresh "o" pt
   return ([.pure v pt (opRef "view" noRef) #[.var a]], edge v)

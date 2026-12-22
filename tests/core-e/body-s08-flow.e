@@ -31,7 +31,7 @@ script.Flow.var.count(ctx: Ctx, self: script.Flow) -> (int) {
 script.Flow.class.new(ctx: Ctx, self: script.Flow) -> () {
     scope s_0 {
         seq(
-            op[swapIn member.script.Flow.count](self, op[direct script.Flow.var.count](ctx, self) @L0_0_1) @L0_0_1,
+            op[swapIn member.script.Flow.count](self, op[direct script.Flow.var.count](ctx, self) @count#init_0) @count#init_0,
             values()
         )
     }
@@ -40,7 +40,7 @@ script.Flow.class.new(ctx: Ctx, self: script.Flow) -> () {
 script.Flow.bump(ctx: Ctx, self: script.Flow) -> (int) {
     seq(
         scope s_0 {
-            op[swapIn member.script.Flow.count](self, 10) @L0_2_5
+            op[swapIn member.script.Flow.count](self, 10) @bump#func_1
         },
         return(1)
     )
@@ -49,14 +49,14 @@ script.Flow.bump(ctx: Ctx, self: script.Flow) -> (int) {
 script.Flow.add(ctx: Ctx, self: script.Flow) -> (int) {
     seq(
         scope s_0 {
-            let (t_0) = case op[load rt.binding_live.script.Flow](self) @L0_4_7 {
-                false() -> fail @L0_4_7 (op[ask rt.fail.BindingTerminated](L0_4_7) @L0_4_7)
-                true() -> op[direct script.Flow.bump](ctx, self) @L0_4_7
+            let (t_0) = case op[load rt.binding_live.script.Flow](self) @add#func_5 {
+                false() -> fail @add#func_5 (op[ask rt.fail.BindingTerminated](add#func_5) @add#func_5)
+                true() -> op[direct script.Flow.bump](ctx, self) @add#func_5
             } in
-            op[swapIn member.script.Flow.count](self, op[addInt](op[load member.script.Flow.count](self) @L0_2_3, t_0) @L0_2_7) @L0_2_7
+            op[swapIn member.script.Flow.count](self, op[addInt](op[load member.script.Flow.count](self) @add#func_2, t_0) @add#func_1_0) @add#func_1
         },
         return(scope s_1 {
-            op[load member.script.Flow.count](self) @L0_9_10
+            op[load member.script.Flow.count](self) @add#func_7
         })
     )
 }
@@ -66,23 +66,23 @@ script.Flow.chain(ctx: Ctx, self: script.Flow, n_0: int) -> (int) {
     let (b_0) = 0 in
     let (a_3, b_2) = join {
         head(n_1: int, a_1: int, b_1: int) = case scope c_0 {
-            op[ltInt](0, n_1) @L0_15_18
+            op[ltInt](0, n_1) @chain#func_6_0
         } {
             false() -> values(a_1, b_1)
             true() -> let (n_2) = scope s_0 {
-                op[subInt](n_1, 1) @L0_21_24
+                op[subInt](n_1, 1) @chain#func_10_0
             } in
             let (a_2) = scope s_1 {
-                op[addInt](n_2, 1) @L0_27_30
+                op[addInt](n_2, 1) @chain#func_15_0
             } in
             jump head(n_2, a_2, scope s_2 {
-                op[mulInt](a_2, 2) @L0_33_36
+                op[mulInt](a_2, 2) @chain#func_20_0
             })
         }
     } in
     jump head(n_0, a_0, b_0) in
     return(scope s_3 {
-        op[addInt](a_3, b_2) @L0_39_42
+        op[addInt](a_3, b_2) @chain#func_24_0
     })
 }
 
@@ -98,17 +98,17 @@ script.Flow.branch(ctx: Ctx, self: script.Flow, c_0: bool) -> (int) {
         false() -> jump next(x_0, y_0)
         true() -> let (x_1) = 1 in
         jump next(x_1, scope s_0 {
-            op[addInt](x_1, 1) @L0_25_28
+            op[addInt](x_1, 1) @branch#func_14_0
         })
     } in
     return(scope s_1 {
-        op[addInt](x_3, y_2) @L0_31_34
+        op[addInt](x_3, y_2) @branch#func_18_0
     })
 }
 
 script.Flow.early(ctx: Ctx, self: script.Flow, a_0: int) -> (int) {
     case scope c_0 {
-        op[ltInt](0, a_0) @L0_3_6
+        op[ltInt](0, a_0) @early#func_3_0
     } {
         false() -> return(2)
         true() -> return(1)
@@ -117,7 +117,7 @@ script.Flow.early(ctx: Ctx, self: script.Flow, a_0: int) -> (int) {
 
 script.Flow.pick(ctx: Ctx, self: script.Flow, a_0: int) -> (int) {
     case scope c_0 {
-        op[ltInt](0, a_0) @L0_3_6
+        op[ltInt](0, a_0) @pick#func_3_0
     } {
         false() -> return(2)
         true() -> return(1)

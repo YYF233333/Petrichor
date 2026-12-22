@@ -14,12 +14,12 @@ step(n: int) -> (int) {
 }
 
 body(o: Node, k: int) -> (Node) {
-    let (a) = op[ask make](k) @L2_1_2 in
-    let (t) = op[ask wait](a) @L3_1_2 in
-    let (v) = await(t) @L4_1_2 in
+    let (a) = op[ask make](k) @body#func_1 in
+    let (t) = op[ask wait](a) @body#func_2 in
+    let (v) = await(t) @body#func_3 in
     seq(
-        op[ask note](v) @L5_1_2,
-        let (w) = op[direct step](v) @L6_1_2 in
+        op[ask note](v) @body#func_4,
+        let (w) = op[direct step](v) @body#func_5 in
         return(a)
     )
 }

@@ -225,7 +225,7 @@ section
 
 variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
   {es : Array Entry} {h : THost} {c : Cfg} {fr : CoreK.Frame} {blk : Block}
-  {st : State} {σ : Nat → VarId} {vs : List EVar} {q : Prim} {args : List EV} {l : String} {as : List Atom}
+  {st : State} {σ : Nat → VarId} {vs : List EVar} {q : Prim} {args : List EV} {l : Loc} {as : List Atom}
   {s : CoreK.State} {tr : List Event}
 
 theorem impl_exec {ss : List Stmt} {ed : Edge} {o : Op}
@@ -516,7 +516,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {fr : CoreK.Frame} {vs : List EVar} {ks : CoreK.State} {tr : List Event}
   {evs : List EV} {as : List Atom}
 
-variable {wit : Nat → Wit} {f : UInt32} {l : String} {blk : Block} {tail : List CoreK.Frame}
+variable {wit : Nat → Wit} {f : UInt32} {l : Loc} {blk : Block} {tail : List CoreK.Frame}
 
 theorem check_case {p : Program} {ok : VarId} {good bad : BlockId} {b : Bool} {dest : Block}
     (hr : ks.status = .run) (hs : ks.stack = fr :: tail) (hb : fr.blk p = blk)
@@ -544,7 +544,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {fr : CoreK.Frame} {vs : List EVar} {tr : List Event}
   {evs : List EV} {as : List Atom}
   {blk : Block} {ps : List VarId} {vals : List Value} {y : Reply} {rq : Request}
-  {r : UInt32} {l : String} {store : Store}
+  {r : UInt32} {l : Loc} {store : Store}
 
 variable {js : List Nat}
 
@@ -771,7 +771,7 @@ variable {evs : List EV} {as : List Atom} {blk : Block}
 
 /-- A statement's result is a new variable of the frame, which the operands do not read. -/
 theorem bind_result {stmt : Stmt} (hL : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st c fr vs)
-    {o : Op} {l : String} (hc : c.ctl = .exec o l as) (hb : ke.blocks[fr.block]? = some blk)
+    {o : Op} {l : Loc} (hc : c.ctl = .exec o l as) (hb : ke.blocks[fr.block]? = some blk)
     (hm : stmt ∈ blk.stmts.toList) (hx : stmt.dst ∉ c.live) (v : Value) (block pc : Nat) :
     let f := { fr with block, pc, env := Env.bind fr.env [stmt.dst] [v] }
     stmt.dst.toNat < fr.env.size ∧ Agrees cx ke T W eid σ st c f vs ∧

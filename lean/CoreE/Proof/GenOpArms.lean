@@ -419,7 +419,7 @@ private theorem raisers_ok {cs : List (Fact × String)} {rs : List (Raiser cx)}
     obtain ⟨rfl, hrel⟩ := ih ht
     exact ⟨rfl, .cons ⟨rfl, he⟩ hrel⟩
 
-variable {l : String} {o : Op} {as : List Atom}
+variable {l : Loc} {o : Op} {as : List Atom}
 
 private theorem bad_ready (hc : c.ctl = .exec o l as) (hr : c.ctl.rank cx.quiet = 1)
     {r : UInt32} (hq : cx.quiet r = true) :
@@ -443,12 +443,12 @@ private theorem empty_target {b : BlockId} {co : Cfg} {sf : GS}
   obtain rfl := List.length_eq_zero_iff.mp hl
   exact ⟨hp, hw⟩
 
-private def badBlock (cx : LCx) (c : Cfg) (l : String) (q : Raiser cx) : GenM (Fact × BlockId) := do
+private def badBlock (cx : LCx) (c : Cfg) (l : Loc) (q : Raiser cx) : GenM (Fact × BlockId) := do
   let bad ← openBlock cx "bad" c []
   fill bad (raiseCfg c l q.val.2) (← gen cx (raiseCfg c l q.val.2))
   pure (q.val.1, bad.block)
 
-private def BadTargets (cx : LCx) (c : Cfg) (l : String) (cs : List (Fact × String))
+private def BadTargets (cx : LCx) (c : Cfg) (l : Loc) (cs : List (Fact × String))
     (bs : List (Fact × BlockId)) (sf : GS) : Prop :=
   ∀ fb ∈ cs.zip bs, ∃ r, cx.p.failOf fb.1.2 = some r ∧ cx.quiet r = true ∧
     Params (sf.entry cx) sf.T fb.2.2.toNat [] ∧ sf.W fb.2.2.toNat = some (raiseCfg c l r)
@@ -487,7 +487,7 @@ private theorem bads_build (d : Step cx c) (hc : c.ctl = .exec o l as) (hr : c.c
 private def RunOp (cx : LCx) (c : Cfg) (code : Code) (sf : GS) : Prop :=
   OpImpl cx (sf.entry cx) sf.T sf.W c [] code.1 code.2
 
-private def checkedOp (cx : LCx) (c : Cfg) (o : Op) (l : String) (as : List Atom) (run : Code) : GenM Code := do
+private def checkedOp (cx : LCx) (c : Cfg) (o : Op) (l : Loc) (as : List Atom) (run : Code) : GenM Code := do
   let bs ← (← raisers cx (opChecks cx o as)).mapM (badBlock cx c l)
   wrapChecks cx c bs [] run
 

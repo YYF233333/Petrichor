@@ -15,36 +15,36 @@ contract script.A.worth(Ctx, script.A.Order) -> (int) delta 1 { ok fault stop }
 
 script.A.worth(ctx: Ctx, o: script.A.Order) -> (int) {
     join {
-        next1() = case op[borrow](o) @L4_7_8 {
-            Give(i_1, c_1) -> case op[eqInt](c_1, 0) @L7_21_22 {
+        next1() = case op[borrow](o) @worth#func_2 {
+            Give(i_1, c_1) -> case op[eqInt](c_1, 0) @worth#func_23 {
                 true() -> jump zero()
                 false() -> jump next2()
             }
             Idle() -> jump next2()
         }
-        next2() = case op[borrow](o) @L4_7_8 {
+        next2() = case op[borrow](o) @worth#func_2 {
             Idle() -> jump zero()
             Give(i_2, c_2) -> jump next3()
         }
-        next3() = case op[borrow](o) @L4_7_8 {
+        next3() = case op[borrow](o) @worth#func_2 {
             Give(i_3, c_3) -> scope arm_2 {
-                let (item_1) = op[ask value.copy[script.A.Item]](i_3) @L9_13_21 in
+                let (item_1) = op[ask value.copy[script.A.Item]](i_3) @worth#func_36 in
                 return(scope s_2 {
-                    op[load member.script.A.Item.price](item_1) @L10_10_20
+                    op[load member.script.A.Item.price](item_1) @worth#func_42
                 })
             }
-            Idle() -> fail @L4_1_6 (op[ask rt.fail.NoMatch](L4_1_6) @L4_1_6)
+            Idle() -> fail @worth#func_1 (op[ask rt.fail.NoMatch](worth#func_1) @worth#func_1)
         }
         zero() = return(0)
     } in
-    case op[borrow](o) @L4_7_8 {
+    case op[borrow](o) @worth#func_2 {
         Give(i_0, c_0) -> scope arm_0 {
-            let (item_0) = op[ask value.copy[script.A.Item]](i_0) @L5_13_21 in
+            let (item_0) = op[ask value.copy[script.A.Item]](i_0) @worth#func_7 in
             case scope g_0 {
-                op[load member.script.A.Item.rare](item_0) @L5_39_48
+                op[load member.script.A.Item.rare](item_0) @worth#func_11
             } {
                 true() -> return(scope s_1 {
-                    op[mulInt](op[load member.script.A.Item.price](item_0) @L6_10_20, c_0) @L6_10_28
+                    op[mulInt](op[load member.script.A.Item.price](item_0) @worth#func_17, c_0) @worth#func_14_0
                 })
                 false() -> jump next1()
             }

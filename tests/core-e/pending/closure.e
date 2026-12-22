@@ -14,17 +14,17 @@ contract script.A.run(Ctx, Array[int]) -> (int) delta 1 { ok fault stop }
 
 script.A.lambda_0(ctx: Ctx, items: &Array[int], count: int) -> (int) {
     return(scope s_0 {
-        op[addInt](op[load array.size[int]](items) @L3_32_44, count) @L3_32_52
+        op[addInt](op[load array.size[int]](items) @watch#func_13, count) @watch#func_9_0
     })
 }
 
 script.A.watch(ctx: Ctx, items_0: Array[int]) -> (func() -> int) {
     let (count_0) = 1 in
     let (f_0) = scope s_0 {
-        op[ask func.new.script.A.lambda_0](op[ask value.copy[Array[int]]](items_0) @L3_32_37, count_0) @L3_10_52
+        op[ask func.new.script.A.lambda_0](op[ask value.copy[Array[int]]](items_0) @watch#func_11, count_0) @watch#func_4
     } in
     let (items_1) = replace(items_0, scope s_1 {
-        op[ask array.new[int]](op[type int]() @L4_9_11) @L4_9_11
+        op[ask array.new[int]](op[type int]() @watch#func_17) @watch#func_17
     }) in
     let (count_1) = 5 in
     return(f_0)
@@ -32,7 +32,7 @@ script.A.watch(ctx: Ctx, items_0: Array[int]) -> (func() -> int) {
 
 script.A.run(ctx: Ctx, items: Array[int]) -> (int) {
     return(scope s_0 {
-        let (f_0) = op[direct script.A.watch](ctx, op[ask value.copy[Array[int]]](items) @L9_14_19) @L9_8_20 in
-        op[value](ctx, f_0) @L9_8_27
+        let (f_0) = op[direct script.A.watch](ctx, op[ask value.copy[Array[int]]](items) @run#func_5) @run#func_4 in
+        op[value](ctx, f_0) @run#func_7
     })
 }

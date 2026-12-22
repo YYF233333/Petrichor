@@ -13,7 +13,7 @@ describes it, given the blocks that raise each check's error and the code
 of the op itself. It adds only blocks it records no configuration for, and
 leaves the merge records alone. -/
 def GenWrapGoal : Prop :=
-  ∀ (cx : LCx) (c : Cfg) (o : Op) (l : String) (as : List Atom) (cs : List (Fact × String))
+  ∀ (cx : LCx) (c : Cfg) (o : Op) (l : Loc) (as : List Atom) (cs : List (Fact × String))
     (bads : List (Fact × BlockId)) (known : List Fact) (run : List Stmt × Edge) (s : GS) (ss : List Stmt)
     (ed : Edge) (s' : GS),
     c.ctl = .exec o l as → s.Ok → WF c s → wrapChecks cx c bads known run s = .ok ((ss, ed), s') →
@@ -278,21 +278,21 @@ private theorem fill_bad {ob : Opened} {ss : List Stmt} {ed : Edge} (hs : s.Ok)
   · simp [hs.cfgs, hb]
   · simp [hb]
 
-def raiseCfg (c : Cfg) (l : String) (r : UInt32) : Cfg :=
+def raiseCfg (c : Cfg) (l : Loc) (r : UInt32) : Cfg :=
   { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
 
 abbrev Raiser (cx : LCx) := { x : Fact × UInt32 // cx.quiet x.2 = true }
 
-private def makeBad (cx : LCx) (c : Cfg) (l : String) : Raiser cx → GenM (Fact × BlockId) :=
+private def makeBad (cx : LCx) (c : Cfg) (l : Loc) : Raiser cx → GenM (Fact × BlockId) :=
   fun ⟨(f, r), _⟩ => do
     let bad ← openBlock cx "bad" c []
     fill bad (raiseCfg c l r) (← gen cx (raiseCfg c l r))
     pure (f, bad.block)
 
-private def Bad (cx : LCx) (c : Cfg) (l : String) (r : UInt32) (b : BlockId) (sf : GS) : Prop :=
+private def Bad (cx : LCx) (c : Cfg) (l : Loc) (r : UInt32) (b : BlockId) (sf : GS) : Prop :=
   Params (sf.entry cx) sf.T b.toNat [] ∧ sf.W b.toNat = some (raiseCfg c l r)
 
-private theorem wf_raise (hw : WF c s) (l : String) (r : UInt32) : WF (raiseCfg c l r) s := by
+private theorem wf_raise (hw : WF c s) (l : Loc) (r : UInt32) : WF (raiseCfg c l r) s := by
   refine ⟨fun v hv => hw.kept v ?_, hw.joins, hw.held, hw.outs⟩
   simp only [raiseCfg, Cfg.kept, Cfg.live, List.mem_append, List.mem_eraseDups, SCtl.vars] at hv ⊢
   rcases hv with (h | h) | h
@@ -300,7 +300,7 @@ private theorem wf_raise (hw : WF c s) (l : String) (r : UInt32) : WF (raiseCfg 
   · exact absurd h List.not_mem_nil
   · exact .inr h
 
-variable {o : Op} {l : String} {as : List Atom}
+variable {o : Op} {l : Loc} {as : List Atom}
 
 private theorem makeBad_ok (hf : GenFreshGoal) (hc : c.ctl = .exec o l as)
     (rank : (SCtl.exec o l as).rank cx.quiet = 1) (ih : ∀ d, GenLt cx d c → GenOk cx d)
@@ -371,7 +371,7 @@ private theorem raisers_ok {cs : List (Fact × String)} {rs : List (Raiser cx)}
     obtain ⟨rfl, he'⟩ := ih ht
     exact ⟨rfl, by simp only [List.map_cons, he, he']⟩
 
-private def Bads (cx : LCx) (c : Cfg) (l : String) (cs : List (Fact × String))
+private def Bads (cx : LCx) (c : Cfg) (l : Loc) (cs : List (Fact × String))
     (bs : List (Fact × BlockId)) (sf : GS) : Prop :=
   ∀ p ∈ cs.zip bs, ∃ r, cx.p.failOf p.1.2 = some r ∧ cx.quiet r = true ∧ Bad cx c l r p.2.2 sf
 
@@ -414,7 +414,7 @@ private theorem bads_ok (hf : GenFreshGoal) (hc : c.ctl = .exec o l as)
       · exact h2 z hz
 
 /-- For `Full`, `Empty` and `view`, `opChecks` is empty and this reduces to `pure run`. -/
-private def finishOp (cx : LCx) (c : Cfg) (o : Op) (l : String) (as : List Atom)
+private def finishOp (cx : LCx) (c : Cfg) (o : Op) (l : Loc) (as : List Atom)
     (run : List Stmt × Edge) : GenM (List Stmt × Edge) := do
   let bs ← (← raisers cx (opChecks cx o as)).mapM (makeBad cx c l)
   wrapChecks cx c bs [] run

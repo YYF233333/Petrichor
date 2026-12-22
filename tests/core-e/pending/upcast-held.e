@@ -19,13 +19,13 @@ script.A.reload(ctx: Ctx, a: script.A.Ammo) -> (script.A.Ammo) {
 
 script.A.demo(ctx: Ctx, a: script.A.Ammo) -> (bool) {
     let (make_0) = scope s_0 {
-        op[view func(script.A.Ammo) -> Object](op[ask func.new.script.A.reload]() @L6_34_40) @L6_34_40
+        op[view func(script.A.Ammo) -> Object](op[ask func.new.script.A.reload]() @demo#func_7) @demo#func_7
     } in
     let (o_0) = scope s_1 {
-        op[value](ctx, make_0, op[ask value.copy[script.A.Ammo]](a) @L7_20_21) @L7_10_22
+        op[value](ctx, make_0, op[ask value.copy[script.A.Ammo]](a) @demo#func_13) @demo#func_12
     } in
     return(scope s_2 {
-        case op[borrow](op[ask object.as[script.A.Ammo]](o_0) @L8_8_17) @L8_8_17 {
+        case op[borrow](op[ask object.as[script.A.Ammo]](o_0) @demo#func_15) @demo#func_15 {
             None() -> false
             Some(a_1) -> true
         }

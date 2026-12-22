@@ -20,27 +20,27 @@ contract script.A.add(Ctx, Path) -> () delta 1 { ok fault stop }
 
 script.A.next(ctx: Ctx) -> (Vector2) {
     seq(
-        op[swapIn static.script.A.made](op[addInt](op[load static.script.A.made]() @L3_1_5, 1) @L3_1_10) @L3_1_10,
-        op[Vector2.new.float.float](0x4014000000000000, 0x4018000000000000) @L4_8_21
+        op[swapIn static.script.A.made](op[addInt](op[load static.script.A.made]() @next#func_2, 1) @next#func_1) @next#func_1,
+        op[Vector2.new.float.float](0x4014000000000000, 0x4018000000000000) @next#func_7
     )
 }
 
 script.A.add(ctx: Ctx, x: Path) -> () {
     scope s_0 {
-        let (have_0) = case op[load rt.shares.Path.points](x) @L6_1_9 {
-            true() -> op[Full[PackedVector2Array]](op[dispatch slot.Path.points.get](ctx, op[view Unowned[Path]](x) @L6_1_2) @L6_1_9) @L6_1_9
-            false() -> op[Empty[PackedVector2Array]]() @L6_1_9
+        let (have_0) = case op[load rt.shares.Path.points](x) @add#func_4 {
+            true() -> op[Full[PackedVector2Array]](op[dispatch slot.Path.points.get](ctx, op[view Unowned[Path]](x) @add#func_3) @add#func_4) @add#func_4
+            false() -> op[Empty[PackedVector2Array]]() @add#func_4
         } in
-        let (v_0) = op[direct script.A.next](ctx) @L6_17_23 in
+        let (v_0) = op[direct script.A.next](ctx) @add#func_9 in
         case have_0 {
             Full(pts_0) -> seq(
-                op[ask packed.push[PackedVector2Array]](pts_0, v_0) @L6_1_24,
+                op[ask packed.push[PackedVector2Array]](pts_0, v_0) @add#func_6,
                 values()
             )
-            Empty() -> let (pts_1) = op[dispatch slot.Path.points.get](ctx, op[view Unowned[Path]](x) @L6_1_2) @L6_1_9 in
+            Empty() -> let (pts_1) = op[dispatch slot.Path.points.get](ctx, op[view Unowned[Path]](x) @add#func_3) @add#func_4 in
             seq(
-                op[ask packed.push[PackedVector2Array]](pts_1, v_0) @L6_1_24,
-                op[dispatch slot.Path.points.set](ctx, op[view Unowned[Path]](x) @L6_1_2, pts_1) @L6_1_24
+                op[ask packed.push[PackedVector2Array]](pts_1, v_0) @add#func_6,
+                op[dispatch slot.Path.points.set](ctx, op[view Unowned[Path]](x) @add#func_3, pts_1) @add#func_6
             )
         }
     }

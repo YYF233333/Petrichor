@@ -12,7 +12,7 @@ block quot rel6 uses [z_6]
 
 quot(int, int) -> (int) {
 start0(a_0: int, b_1: int):
-    ask make(1) @L1_1_9 {
+    ask make(1) @quot#func_1 {
         made(y_2) -> made1(y_2)
     }
 made1(z_3: Node):
@@ -29,7 +29,7 @@ ok3():
         reply() -> rel2()
     }
 bad4():
-    ask failDiv(L2_8_13) @L2_8_13 {
+    ask failDiv(quot#func_2) @quot#func_2 {
         failed(y_5) -> failed5(y_5)
     }
 failed5(z_6: Fault):

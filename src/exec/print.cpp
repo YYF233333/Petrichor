@@ -136,6 +136,41 @@ struct Printer {
 		return commas(p_list, [this](TyId t) { return ty(t); });
 	}
 
+	std::string role(const Role &p_role) const {
+		switch (p_role.kind()) {
+			case Role::FUNC:
+				return "func";
+			case Role::INIT:
+				return "init";
+			case Role::DEFAULT:
+				return "default" + std::to_string(p_role.as<Role::Default>().param);
+			case Role::GETTER:
+				return "getter";
+			case Role::SETTER:
+				return "setter";
+			case Role::ANNOTATION:
+				return "annotation" + std::to_string(p_role.as<Role::Annotation>().i);
+		}
+		return "";
+	}
+
+	std::string loc(const Loc &p_loc) const {
+		if (p_loc.kind() == Loc::NONE) {
+			return "ℓ";
+		}
+		const Loc::Code &at = p_loc.as<Loc::Code>();
+		std::string out = s(at.decl) + "#" + (at.role ? role(*at.role) : "decl") + "_";
+		switch (at.spot.kind()) {
+			case Spot::NODE:
+				return out + std::to_string(at.spot.as<Spot::Node>().id);
+			case Spot::NAME:
+				return out + std::to_string(at.spot.as<Spot::Name>().id) + "_name";
+			case Spot::OPERATOR:
+				return out + std::to_string(at.spot.as<Spot::Operator>().id) + "_" + std::to_string(at.spot.as<Spot::Operator>().i);
+		}
+		return out;
+	}
+
 	std::string lit(const Lit &p_lit) const {
 		switch (p_lit.kind()) {
 			case Lit::INT:
@@ -153,7 +188,7 @@ struct Printer {
 			case Lit::PATH:
 				return "^" + quote(s(p_lit.as<Lit::Path>().text));
 			case Lit::LOC:
-				return s(p_lit.as<Lit::Loc>().text);
+				return loc(p_lit.as<Lit::Loc>().l);
 		}
 		return "";
 	}
@@ -414,12 +449,12 @@ struct Printer {
 					const Callee::Op *op = x.callee.if_is<Callee::Op>();
 					const Callee::Slot *slot = x.callee.if_is<Callee::Slot>();
 					const std::string callee = op ? opref(op->r) : (slot ? "dispatch " + opref(slot->r) : v(x.callee.as<Callee::Var>().x));
-					out += "    call " + callee + "(" + atoms(x.args) + ") @" + s(x.loc) + arms(x.arms);
+					out += "    call " + callee + "(" + atoms(x.args) + ") @" + loc(x.loc) + arms(x.arms);
 					break;
 				}
 				case Edge::ASK: {
 					const Edge::Ask &x = edge.as<Edge::Ask>();
-					out += "    ask " + opref(x.op) + "(" + atoms(x.args) + ") @" + s(x.loc) + arms(x.arms);
+					out += "    ask " + opref(x.op) + "(" + atoms(x.args) + ") @" + loc(x.loc) + arms(x.arms);
 					break;
 				}
 				case Edge::PARK: {
@@ -451,6 +486,10 @@ std::string print(const Artifact &p_artifact) {
 
 std::string print_type(const Artifact &p_artifact, TyId p_type) {
 	return Printer{ p_artifact }.ty(p_type);
+}
+
+std::string print_loc(const Artifact &p_artifact, const Loc &p_loc) {
+	return Printer{ p_artifact }.loc(p_loc);
 }
 
 std::string print_storage(const Artifact &p_artifact, uint32_t p_storage) {

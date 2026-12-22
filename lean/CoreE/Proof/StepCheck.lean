@@ -35,7 +35,7 @@ private theorem prim_test {q : Prim} {pr : PrimPre} {x : CoreE.Ctx} {args : List
 
 variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
   {es : Array Entry} {h : THost} {c : Cfg} {fr : CoreK.Frame} {blk : Block}
-  {st : State} {σ : Nat → VarId} {vs : List EVar} {q : Prim} {args : List EV} {l : String} {as : List Atom}
+  {st : State} {σ : Nat → VarId} {vs : List EVar} {q : Prim} {args : List EV} {l : Loc} {as : List Atom}
   {s : CoreK.State} {tr : List Event}
 
 private theorem op_prim {ss : List Stmt} {ed : Edge}

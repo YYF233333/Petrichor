@@ -3,10 +3,10 @@
 
 script.NotYet.loop(ctx: Ctx, self: script.NotYet, n_0: int) -> (int) {
     let (s_0) = scope s_0 {
-        hole#0 @L0_6_7
+        hole#0 @loop#func_2
     } in
     seq(
-        hole#1 @L0_8_18,
+        hole#1 @loop#func_3,
         return(n_0)
     )
 }
@@ -15,6 +15,6 @@ script.NotYet.loop(ctx: Ctx, self: script.NotYet, n_0: int) -> (int) {
 
 script.NotYet.parent_class(ctx: Ctx, self: script.NotYet) -> (Node) {
     return(scope s_0 {
-        hole#0 @L0_3_6
+        hole#0 @parent_class#func_4
     })
 }

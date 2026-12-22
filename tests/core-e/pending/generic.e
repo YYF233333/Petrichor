@@ -17,17 +17,17 @@ inst script.A.first[int](Ctx, Type[int], Array[int]) -> (int?)
 
 script.A.first(ctx: Ctx, type_X: Type[X], items: Array[X]) -> (X?) {
     case scope c_0 {
-        op[eqInt](op[load array.size[X]](items) @L2_4_20, 0) @L2_4_20
+        op[eqInt](op[load array.size[X]](items) @first#func_6, 0) @first#func_6
     } {
-        true() -> return(op[make X? None]() @L3_9_13)
-        false() -> return(op[make X? Some](op[ask value.copy[X]](type_X, op[load array.at[X]](items, 0) @L4_8_16) @L4_8_16) @L4_8_16)
+        true() -> return(op[make X? None]() @first#func_9)
+        false() -> return(op[make X? Some](op[ask value.copy[X]](type_X, op[load array.at[X]](items, 0) @first#func_13) @first#func_13) @first#func_13)
     }
 }
 
 script.A.demo(ctx: Ctx, xs: Array[int]) -> (int) {
     return(scope s_0 {
         let (d_0) = -1 in
-        case op[direct script.A.first[int]](ctx, op[type int]() @L7_8_13, op[ask value.copy[Array[int]]](xs) @L7_14_16) @L7_8_17 {
+        case op[direct script.A.first[int]](ctx, op[type int]() @demo#func_3, op[ask value.copy[Array[int]]](xs) @demo#func_5) @demo#func_4 {
             None() -> d_0
             Some(x_0) -> x_0
         }

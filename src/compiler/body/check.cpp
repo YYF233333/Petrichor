@@ -260,11 +260,10 @@ private:
 		return { file_.file, file_.text().fingerprint(), { first.begin, last.end } };
 	}
 	base::Location location(NodeIndex p_node) const { return location(p_node, p_node); }
-	k::Site site(NodeIndex p_first, NodeIndex p_last) const {
-		const uint32_t body = part_of(p_first);
-		return { body, before_[tree_.begin_token(p_first)] - parts_[body].base, before_[tree_.end_token(p_last)] - parts_[body].base };
+	k::Site site(NodeIndex p_node, uint32_t p_operator = k::NONE) const {
+		const NodeKey at = local(p_node);
+		return { at.body, at.local, p_operator };
 	}
-	k::Site site(NodeIndex p_node) const { return site(p_node, p_node); }
 	// Which of the entry's bodies holds `p_node`.
 	uint32_t part_of(NodeIndex p_node) const {
 		for (uint32_t i = 0; i < parts_.size(); i++) {
@@ -379,7 +378,7 @@ private:
 	Value refute(NodeIndex p_first, NodeIndex p_last, const std::string &p_message) {
 		const base::ErrorReported proof = round_->diagnostics().error(location(p_first, p_last), p_message);
 		round_->read(local(p_last), Refuted{ proof });
-		return { code_.hole({ proof, site(p_first, p_last) }), types_.error(proof) };
+		return { code_.hole({ proof, site(p_last) }), types_.error(proof) };
 	}
 	Value refute(NodeIndex p_node, const std::string &p_message) { return refute(p_node, p_node, p_message); }
 	// Where `p_failed`, a value of the error type, leaves the code at `p_node`
@@ -520,7 +519,9 @@ private:
 	Value binary(NodeIndex p_node);
 	Value chain(NodeIndex p_node, std::optional<Callee> *r_signal);
 	Value await_of(NodeIndex p_node);
-	Value operate(const char *p_symbol, const Value &p_left, const Value &p_right, NodeIndex p_first, NodeIndex p_last);
+	// The operator between the nodes `p_first` and `p_last`, which stands at
+	// `p_where`.
+	Value operate(const char *p_symbol, const Value &p_left, const Value &p_right, NodeIndex p_first, NodeIndex p_last, const k::Site &p_where);
 	NodeId term(const ops::Operator &p_row, const std::vector<Value> &p_operands, k::Site p_site);
 	Selected select(NodeIndex p_first, NodeIndex p_name, base::NameId p_member, const std::optional<Value> &p_receiver, bool p_called);
 	Value load_member(NodeIndex p_first, NodeIndex p_last, const Member &p_member, const std::optional<Value> &p_receiver);
@@ -938,7 +939,7 @@ void Checker::assign_statement(NodeIndex p_statement, Sequence &r_sequence) {
 				value = convert(source, value_of(source), at.declared);
 			} else {
 				const Value current = { code_.atom(at.current), at.view };
-				value = convert(source, operate(symbol.c_str(), current, value_of(source), target, source), at.declared);
+				value = convert(source, operate(symbol.c_str(), current, value_of(source), target, source, site(p_statement, 0)), at.declared);
 			}
 			if (holds(at.declared)) {
 				value = refute(p_statement, "Assigning again to a local that holds an object is not checked yet.");
@@ -984,7 +985,7 @@ void Checker::assign_statement(NodeIndex p_statement, Sequence &r_sequence) {
 			const Value given = { keep(right), right.type };
 			const NodeId place = keep(first);
 			const Value old = { storage_op(k::OpKind::Load, *member, { copy(place) }, site(target)), member->type };
-			const Value value = convert(source, operate(symbol.c_str(), old, given, target, source), *member->type);
+			const Value value = convert(source, operate(symbol.c_str(), old, given, target, source, site(p_statement, 0)), *member->type);
 			stored = storage_op(k::OpKind::SwapIn, *member, { place, value.node }, site(p_statement));
 		}
 		for (auto at = bound.rbegin(); at != bound.rend(); ++at) {
@@ -1444,7 +1445,7 @@ Value Checker::binary(NodeIndex p_node) {
 				accumulated.constant = value;
 			}
 		} else {
-			accumulated = operate(symbol, accumulated, right, operands[0], operands[i]);
+			accumulated = operate(symbol, accumulated, right, operands[0], operands[i], site(p_node, uint32_t(i - 1)));
 		}
 	}
 	if (!is_error(accumulated)) {
@@ -1453,7 +1454,7 @@ Value Checker::binary(NodeIndex p_node) {
 	return accumulated;
 }
 
-Value Checker::operate(const char *p_symbol, const Value &p_left, const Value &p_right, NodeIndex p_first, NodeIndex p_last) {
+Value Checker::operate(const char *p_symbol, const Value &p_left, const Value &p_right, NodeIndex p_first, NodeIndex p_last, const k::Site &p_where) {
 	if (is_error(p_left)) {
 		return absorb(p_last, *p_left.type);
 	}
@@ -1470,7 +1471,7 @@ Value Checker::operate(const char *p_symbol, const Value &p_left, const Value &p
 	if (!result) {
 		return refute(p_first, p_last, std::string("An operator that gives ") + row->result + " is not checked yet.");
 	}
-	Value made = { term(*row, { p_left, p_right }, site(p_first, p_last)), *result };
+	Value made = { term(*row, { p_left, p_right }, p_where), *result };
 	made.constant = folded(*row, { p_left, p_right });
 	return made;
 }
@@ -1612,14 +1613,14 @@ Value Checker::load_member(NodeIndex p_first, NodeIndex p_last, const Member &p_
 		// The declaration's error, reported there.
 		return absorb(p_last, *p_member.type);
 	}
-	const Value from = receiver(p_receiver, class_type(p_member.owner), p_first, site(p_first, p_last));
+	const Value from = receiver(p_receiver, class_type(p_member.owner), p_first, site(p_last));
 	if (is_error(from)) {
 		return absorb(p_last, *from.type);
 	}
 	settle(p_last, *p_member.type, { Selection::Kind::Member, p_member.decl });
 	// The slot's content, its type (decision D7 of the interface note): the
 	// lowering checks that the slot is set (ops.txt `empty SlotEmpty`).
-	return { storage_op(k::OpKind::Load, p_member, { from.node }, site(p_first, p_last)), *p_member.type };
+	return { storage_op(k::OpKind::Load, p_member, { from.node }, site(p_last)), *p_member.type };
 }
 
 Selected Checker::select(NodeIndex p_first, NodeIndex p_name, base::NameId p_member, const std::optional<Value> &p_receiver, bool p_called) {
@@ -1774,7 +1775,7 @@ Value Checker::call(const Callee &p_callee, NodeIndex p_first, NodeIndex p_link)
 		}
 		arguments.push_back(argument);
 	}
-	const k::Site where = site(p_first, p_link);
+	const k::Site where = site(p_link);
 	if (p_callee.kind == Callee::Kind::TaskMethod) {
 		const ops::Method &method = *p_callee.task_method;
 		std::vector<types::TypeId> params;
@@ -2129,7 +2130,7 @@ std::variant<ClassEntries, Waiting> class_entries(const syntax::ParsedFile &p_fi
 		}
 		k::Site where = k::Site::none();
 		if (initializer) {
-			where = { body_index, 0, before[p_file.tree.end_token(initializer->root)] - before[p_file.tree.begin_token(initializer->root)] };
+			where = { body_index };
 		}
 		if (p_types.is_error(*member->type)) {
 			// The member's declaration is reported: what its slot holds is

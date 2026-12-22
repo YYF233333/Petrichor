@@ -124,7 +124,7 @@ struct Script {
 struct Checked {
 	// Core-E, or the diagnostics and recovered entries. A diagnostic is
 	// written line:column (after its file's path when there are several
-	// files) and as its body's own position, which a hole shows too.
+	// files) and as the tokens of its body.
 	std::string text;
 	bool clean = false;
 	std::vector<std::string> messages; // of every diagnostic, in the order of the text
@@ -318,7 +318,7 @@ TEST_CASE("what the first step does not check is refused where it is written") {
 	check_input("e02-not-yet");
 }
 
-TEST_CASE("names the compiler makes cannot be written, and no variable prints as a position") {
+TEST_CASE("names the compiler makes cannot be written, and a variable keeps its own") {
 	check_input("s06-names");
 }
 
@@ -447,13 +447,13 @@ TEST_CASE("a read of a local selects its declaration, and a conversion keeps the
 }
 
 TEST_CASE("the creation entry's sites are in the initializers it runs") {
-	// Review finding 18: class.new wrote @L0_0_1 with no body 0.
+	// Review finding 18: class.new wrote a site in a body it did not have.
 	const Checked checked = check_input_checked("counter");
 	const auto create = std::find_if(checked.entries.begin(), checked.entries.end(), [](const core_e::Entry &p_entry) { return p_entry.head().ref.role == core_e::EntryRef::Role::Create; });
 	REQUIRE(create != checked.entries.end());
 	REQUIRE(create->head().bodies.size() == 1);
 	CHECK(create->head().bodies[0].role == base::BodyRole::Initializer);
-	CHECK(contains(checked.text, "op[direct script.Counter.var.count](ctx, self) @L0_0_1"));
+	CHECK(contains(checked.text, "op[direct script.Counter.var.count](ctx, self) @count#init_0"));
 }
 
 TEST_CASE("op= runs its right side before it reads the slot") {
@@ -562,7 +562,7 @@ TEST_CASE("a call of a script function checks the receiver's binding once its op
 	const Checked counter = check_input_checked("counter");
 	REQUIRE(counter.clean);
 	const std::string tick = entry_text(counter.text, "script.Counter.tick");
-	CHECK(contains(tick, "case op[load rt.binding_live.script.Counter](self) @L0_9_13 {\n                    false() -> fail @L0_9_13 (op[ask rt.fail.BindingTerminated](L0_9_13) @L0_9_13)\n                    true() -> op[direct script.Counter.step](ctx, self, 10) @L0_9_13\n"));
+	CHECK(contains(tick, "case op[load rt.binding_live.script.Counter](self) @tick#func_10 {\n                    false() -> fail @tick#func_10 (op[ask rt.fail.BindingTerminated](tick#func_10) @tick#func_10)\n                    true() -> op[direct script.Counter.step](ctx, self, 10) @tick#func_10\n"));
 	CHECK(contains(counter.text, "storage rt.binding_live.script.Counter(script.Counter): bool ro shared empty BindingTerminated\n"));
 	// Another object, of another script: the receiver, a member's content,
 	// and the argument run first.
@@ -571,10 +571,10 @@ TEST_CASE("a call of a script function checks the receiver's binding once its op
 	INFO(other.text);
 	REQUIRE(other.clean);
 	const std::string use = entry_text(other.text, "script.User.use");
-	CHECK(contains(use, "let (t_0) = op[load member.script.User.other](self) @L0_3_4 in\n"));
-	CHECK(contains(use, "let (t_1) = op[addInt](n_0, 1) @L0_7_10 in\n"));
-	CHECK(contains(use, "case op[load rt.binding_live.script.Other](t_0) @L0_3_11 {"));
-	CHECK(contains(use, "true() -> op[direct script.Other.ping](ctx, t_0, t_1) @L0_3_11"));
+	CHECK(contains(use, "let (t_0) = op[load member.script.User.other](self) @use#func_3 in\n"));
+	CHECK(contains(use, "let (t_1) = op[addInt](n_0, 1) @use#func_6_0 in\n"));
+	CHECK(contains(use, "case op[load rt.binding_live.script.Other](t_0) @use#func_5 {"));
+	CHECK(contains(use, "true() -> op[direct script.Other.ping](ctx, t_0, t_1) @use#func_5"));
 }
 
 TEST_CASE("the base of a class without extends is written out as RefCounted") {

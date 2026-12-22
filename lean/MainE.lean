@@ -467,7 +467,7 @@ private def missingReason : EProgram :=
     exits := #[{ kind := .ok }, { kind := .stop }], effects := #[] }
   let e : EEntry := {
     name := "f", params := [(0, 1)], outputs := [],
-    body := .seq (.await (.atom (.var 0)) "ℓ") (.ret []), vars := #["t"], labels := #[] }
+    body := .seq (.await (.atom (.var 0)) .none) (.ret []), vars := #["t"], labels := #[] }
   { sigma := { types := #[.tuple #[], .named "Ticket" #[0]], typeDecls := #[], storages := #[],
                requests := #[], contracts := #[c], entries := #[] }, entries := #[e] }
 
@@ -477,7 +477,7 @@ private def missingFault : EProgram :=
     ctxs := [.sync], delta := none, thread := none, version := none,
     exits := #[{ kind := .ok }, { kind := .fault }], effects := #[] }
   let eg : EEntry := { name := "g", params := [], outputs := [], body := .ret [], vars := #[], labels := #[] }
-  let ef := { eg with name := "f", body := .seq (.op (.direct 0) [] "ℓ") (.ret []) }
+  let ef := { eg with name := "f", body := .seq (.op (.direct 0) [] .none) (.ret []) }
   { sigma := { types := #[], typeDecls := #[], storages := #[], requests := #[],
                contracts := #[g, { g with name := "f" }], entries := #[] }, entries := #[eg, ef] }
 
@@ -515,7 +515,7 @@ private def scalingChain (n : Nat) : EProgram := Id.run do
   for k in [0:n] do
     let i := n - 1 - k
     body := .let_ [UInt32.ofNat (i + 1)]
-      (.op (.prim .addInt) [.atom (.var (UInt32.ofNat i)), .atom (.lit (.int 1))] "ℓ")
+      (.op (.prim .addInt) [.atom (.var (UInt32.ofNat i)), .atom (.lit (.int 1))] .none)
       body
   let vars := (Array.range (n + 1)).map fun i => s!"x{i}"
   let e : EEntry := {

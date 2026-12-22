@@ -25,7 +25,7 @@ impl script.A.Pose: default.tags = script.A.Pose.default.tags
 impl script.A.Pose: default.scale = script.A.Pose.default.scale
 
 script.A.Pose.default.tags(ctx: Ctx) -> (Array[String]) {
-    op[ask array.new[String]](op[type String]() @L3_27_29) @L3_27_29
+    op[ask array.new[String]](op[type String]() @Pose.tags#init_0) @Pose.tags#init_0
 }
 
 script.A.Pose.default.scale(ctx: Ctx) -> (float) {
@@ -34,15 +34,15 @@ script.A.Pose.default.scale(ctx: Ctx) -> (float) {
 
 script.A.grow(ctx: Ctx, p: script.A.Pose) -> (script.A.Pose) {
     let (q_0) = scope s_0 {
-        op[ask value.copy[script.A.Pose]](p) @L6_10_11
+        op[ask value.copy[script.A.Pose]](p) @grow#func_2
     } in
     let (q_1) = replace(q_0, scope s_1 {
-        let (at_0) = op[field at](q_0) @L7_1_5 in
-        op[make script.A.Pose](op[Vector2.with_x](at_0, op[addFloat](op[Vector2.x](at_0) @L7_1_7, 0x3ff8000000000000) @L7_1_14) @L7_1_14, op[ask value.copy[Array[String]]](op[field tags](q_0) @L7_1_14) @L7_1_14, op[field scale](q_0) @L7_1_14) @L7_1_14
+        let (at_0) = op[field at](q_0) @grow#func_6 in
+        op[make script.A.Pose](op[Vector2.with_x](at_0, op[addFloat](op[Vector2.x](at_0) @grow#func_7, 0x3ff8000000000000) @grow#func_3) @grow#func_3, op[ask value.copy[Array[String]]](op[field tags](q_0) @grow#func_3) @grow#func_3, op[field scale](q_0) @grow#func_3) @grow#func_3
     }) in
     seq(
         scope s_2 {
-            op[ask array.push[String]](op[field tags](q_1) @L8_1_7, op[ask value.copy[String]]("big") @L8_15_20) @L8_1_21
+            op[ask array.push[String]](op[field tags](q_1) @grow#func_12, op[ask value.copy[String]]("big") @grow#func_15) @grow#func_14
         },
         return(q_1)
     )
@@ -50,10 +50,10 @@ script.A.grow(ctx: Ctx, p: script.A.Pose) -> (script.A.Pose) {
 
 script.A.demo(ctx: Ctx) -> (float) {
     let (p_0) = scope s_0 {
-        let (at_0) = op[Vector2.new.float.float](op[floatOfInt](1) @L11_28_29, op[floatOfInt](2) @L11_31_32) @L11_20_33 in
-        op[make script.A.Pose](at_0, op[direct script.A.Pose.default.tags](ctx) @L11_10_34, op[direct script.A.Pose.default.scale](ctx) @L11_10_34) @L11_10_34
+        let (at_0) = op[Vector2.new.float.float](op[floatOfInt](1) @demo#func_9, op[floatOfInt](2) @demo#func_10) @demo#func_8 in
+        op[make script.A.Pose](at_0, op[direct script.A.Pose.default.tags](ctx) @demo#func_4, op[direct script.A.Pose.default.scale](ctx) @demo#func_4) @demo#func_4
     } in
     return(scope s_1 {
-        op[Vector2.x](op[field at](op[direct script.A.grow](ctx, op[ask value.copy[script.A.Pose]](p_0) @L12_13_14) @L12_8_15) @L12_8_18) @L12_8_20
+        op[Vector2.x](op[field at](op[direct script.A.grow](ctx, op[ask value.copy[script.A.Pose]](p_0) @demo#func_15) @demo#func_14) @demo#func_16) @demo#func_17
     })
 }

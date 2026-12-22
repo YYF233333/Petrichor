@@ -24,26 +24,26 @@ script.A.lambda_0(ctx: Ctx, e: script.A.Enemy) -> (script.A.Enemy) {
 
 script.A.inside(ctx: Ctx, n: Node) -> (bool) {
     return(scope s_0 {
-        op[ask engine.call.Node.is_inside_tree](n) @L4_8_26
+        op[ask engine.call.Node.is_inside_tree](n) @inside#func_5
     })
 }
 
 script.A.pick(ctx: Ctx, e: script.A.Enemy) -> (bool) {
     let (make_0) = scope s_0 {
-        op[ask func.new.script.A.lambda_0](e) @L6_29_54
+        op[ask func.new.script.A.lambda_0](e) @pick#func_5
     } in
     let (any_0) = scope s_1 {
-        op[ask value.copy[func() -> Node]](op[view func() -> Node](op[borrow](make_0) @L7_27_31) @L7_27_31) @L7_27_31
+        op[ask value.copy[func() -> Node]](op[view func() -> Node](op[borrow](make_0) @pick#func_15) @pick#func_15) @pick#func_15
     } in
     let (test_0) = scope s_2 {
-        op[view func(script.A.Enemy) -> bool](op[ask func.new.script.A.inside]() @L8_33_39) @L8_33_39
+        op[view func(script.A.Enemy) -> bool](op[ask func.new.script.A.inside]() @pick#func_22) @pick#func_22
     } in
     return(scope s_3 {
-        case op[handle.same[func() -> Node]](any_0, op[view func() -> Node](op[borrow](make_0) @L9_15_19) @L9_15_19) @L9_8_19 {
+        case op[handle.same[func() -> Node]](any_0, op[view func() -> Node](op[borrow](make_0) @pick#func_27) @pick#func_27) @pick#func_25_0 {
             false() -> false
-            true() -> case op[value](ctx, test_0, e) @L9_24_36 {
+            true() -> case op[value](ctx, test_0, e) @pick#func_31 {
                 false() -> false
-                true() -> op[ask engine.call.Node.is_inside_tree](op[value](ctx, any_0) @L9_41_51) @L9_41_68
+                true() -> op[ask engine.call.Node.is_inside_tree](op[value](ctx, any_0) @pick#func_36) @pick#func_38
             }
         }
     })

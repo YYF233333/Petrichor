@@ -19,22 +19,22 @@ script.A.spawn(ctx: Ctx, e: script.A.Enemy) -> (script.A.Enemy) {
 
 script.A.first(ctx: Ctx, e: script.A.Enemy) -> (Node) {
     let (t_0) = scope s_0 {
-        op[ask task.start.script.A.spawn](ctx, e) @L6_10_18
+        op[ask task.start.script.A.spawn](ctx, e) @first#func_4
     } in
     let (any_0) = scope s_1 {
-        op[ask value.copy[Task[Node]]](op[view Task[Node]](op[borrow](t_0) @L7_23_24) @L7_23_24) @L7_23_24
+        op[ask value.copy[Task[Node]]](op[view Task[Node]](op[borrow](t_0) @first#func_9) @first#func_9) @first#func_9
     } in
     seq(
         scope s_2 {
-            case await(op[ask task.wait[script.A.Enemy]](t_0) @L8_1_8) @L8_1_8 {
+            case await(op[ask task.wait[script.A.Enemy]](t_0) @first#func_11) @first#func_11 {
                 ok(e_1) -> values()
-                fault(f_0) -> fail @L8_1_8 (f_0)
+                fault(f_0) -> fail @first#func_11 (f_0)
             }
         },
         return(scope s_3 {
-            case await(op[ask task.wait[Node]](any_0) @L9_8_17) @L9_8_17 {
+            case await(op[ask task.wait[Node]](any_0) @first#func_14) @first#func_14 {
                 ok(n_0) -> n_0
-                fault(f_1) -> fail @L9_8_17 (f_1)
+                fault(f_1) -> fail @first#func_14 (f_1)
             }
         })
     )

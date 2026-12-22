@@ -5,21 +5,21 @@
 
 script.Errors.mixed(ctx: Ctx, self: script.Errors, a_0: int) -> (int) {
     let (b_0) = scope s_0 {
-        hole#0 @L0_6_9
+        hole#0 @mixed#func_4
     } in
     let (c_0) = scope s_1 {
-        hole#1 @L0_15_16
+        hole#1 @mixed#func_7
     } in
     seq(
         join {
             next() = values()
         } in
         case scope c_0 {
-            hole#2 @L0_18_19
+            hole#2 @mixed#func_10
         } {
             false() -> jump next()
             true() -> return(scope s_2 {
-                hole#3 @L0_23_24
+                hole#3 @mixed#func_13
             })
         },
         return(b_0)
@@ -32,11 +32,11 @@ script.Errors.mixed(ctx: Ctx, self: script.Errors, a_0: int) -> (int) {
 script.Errors.dropped(ctx: Ctx, self: script.Errors) -> () {
     seq(
         scope s_0 {
-            hole#0 @L0_2_5
+            hole#0 @dropped#func_2
         },
         scope s_1 {
             seq(
-                hole#1 @L0_6_12,
+                hole#1 @dropped#func_6,
                 values()
             )
         }
@@ -47,6 +47,6 @@ script.Errors.dropped(ctx: Ctx, self: script.Errors) -> () {
 
 script.Errors.counter(ctx: Ctx) -> (int) {
     return(scope s_0 {
-        hole#1 @L0_3_4
+        hole#1 @counter#func_2
     })
 }

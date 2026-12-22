@@ -13,7 +13,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
 /-- The arm first binds its payload, then passes it to the block parameter.
 Both writes preserve the variables the waiting frame still needs. -/
 private theorem park_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    {a : Atom} {l : String} (hc : c.ctl = .park a l) (hb : ke.blocks[fr.block]? = some blk)
+    {a : Atom} {l : Loc} (hc : c.ctl = .park a l) (hb : ke.blocks[fr.block]? = some blk)
     {z y : VarId} {t : Target} (hzB : #[z] ∈ blk.edge.armBinds.toList) (ht : t ∈ blk.edge.targets.toList)
     (hz : z ∉ c.live) (hy : y ∉ c.live) (ha : t.args = #[.var z]) (hp : Params ke T t.block.toNat [y])
     (tag : String) (v : Value) :
@@ -52,7 +52,7 @@ private theorem park_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
 variable {ks : CoreK.State} {tr : List Event} {v : Value} {y : VarId}
 
 private theorem deep_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    {a : Atom} {l : String} (hc : c.ctl = .park a l) (hs : st.status = ks.status)
+    {a : Atom} {l : Loc} (hc : c.ctl = .park a l) (hs : st.status = ks.status)
     {pr : Pre} {r : UInt32} {t : Target} (hr : cx.p.failOf pr.fault = some r)
     (ha : t.args = #[]) (hp : Params ke T t.block.toNat [])
     (hw : W t.block.toNat = some { c with ctl := .exec (.ask r) l [.lit (.loc l)] }) (store : Store) :
@@ -75,7 +75,7 @@ private theorem deep_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
           todo := fun _ _ h => by cases h
           ctlTags := by simp [Ctl.evs, EV.Below] }
 
-private theorem impl_park {ss : List Stmt} {ed : Edge} {a : Atom} {l : String}
+private theorem impl_park {ss : List Stmt} {ed : Edge} {a : Atom} {l : Loc}
     (hi : Impl cx ke T W c ss ed) (hc : c.ctl = .park a l) :
     ss = [] ∧ ∃ z t₁ w t₂ deep, ed = .park a z t₁ w t₂ deep ∧
       z ∉ c.live ∧ w ∉ c.live ∧ t₁.args = #[.var z] ∧ t₂.args = #[.var w] ∧

@@ -73,7 +73,7 @@ theorem step_push {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
     rw [hc] at h1; cases h1
 
 variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat} {h : THost} {st : State}
-  {tr : List Event} {y : CoreK.State × List Event} {x b : Expr} {xs : List Expr} {l : String}
+  {tr : List Event} {y : CoreK.State × List Event} {x b : Expr} {xs : List Expr} {l : Loc}
 
 /-- What each case below shows: Core-E's step keeps the relation, and the
 measure falls. -/

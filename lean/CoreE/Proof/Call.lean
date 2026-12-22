@@ -13,7 +13,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {evs : List EV} {as : List Atom}
 
 private theorem suspend (A : Agrees cx ke T W eid σ st c fr vs)
-    {f : UInt32} {l : String} {ce : Contract} {rest : List (Nat × VarId)}
+    {f : UInt32} {l : Loc} {ce : Contract} {rest : List (Nat × VarId)}
     (hc : c.ctl = .exec (.direct f) l as) (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as)
     (ht : takeS c.held as (cx.sig.ownPos ce.inputs).toList = some rest) :
     ∃ he hk, takeAt st.held evs (cx.sig.ownPos ce.inputs).toList = some he ∧
@@ -37,7 +37,7 @@ private theorem suspend (A : Agrees cx ke T W eid σ st c fr vs)
 
 -- Computing ownership follows base classes. Changing the entries leaves
 
-variable {wit : Nat → Wit} {f : UInt32} {l : String} {blk : Block} {tail : List CoreK.Frame}
+variable {wit : Nat → Wit} {f : UInt32} {l : Loc} {blk : Block} {tail : List CoreK.Frame}
 
 /-- Each context argument reads the caller's context variable. The callee
 accepts every context in which the caller runs. -/

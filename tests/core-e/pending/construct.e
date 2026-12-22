@@ -23,7 +23,7 @@ contract script.A.demo(Ctx) -> (int) delta 1 { ok fault stop }
 script.A.Probe.fields(ctx: Ctx, self: Unowned[script.A.Probe]) -> () {
     scope s_0 {
         seq(
-            op[swapIn member.script.A.Probe.size](self, 1) @L2_1_14,
+            op[swapIn member.script.A.Probe.size](self, 1) @size#init_0,
             values()
         )
     }
@@ -32,7 +32,7 @@ script.A.Probe.fields(ctx: Ctx, self: Unowned[script.A.Probe]) -> () {
 script.A.Probe._init(ctx: Ctx, self: Unowned[script.A.Probe], n: int) -> () {
     scope s_0 {
         seq(
-            op[swapIn member.script.A.Probe.size](self, n) @L4_21_29,
+            op[swapIn member.script.A.Probe.size](self, n) @Probe._init#func_1,
             values()
         )
     }
@@ -56,12 +56,12 @@ script.A.Probe.new(ctx: Ctx, n: int) -> (script.A.Probe) {
 script.A.demo(ctx: Ctx) -> (int) {
     return(scope s_0 {
         let (n_0) = 3 in
-        let (target_0) = op[ask test.pick]() @L6_30_36 in
-        let (probe_0) = op[direct script.A.Probe.new](ctx, n_0) @L6_8_37 in
+        let (target_0) = op[ask test.pick]() @demo#func_10 in
+        let (probe_0) = op[direct script.A.Probe.new](ctx, n_0) @demo#func_5 in
         seq(
-            op[swapIn member.script.A.Probe.target](probe_0, target_0) @L6_21_36,
-            let (probe_1) = op[ask object.deliver[script.A.Probe]](probe_0) @L6_8_37 in
-            op[load member.script.A.Probe.size](probe_1) @L6_8_42
+            op[swapIn member.script.A.Probe.target](probe_0, target_0) @demo#func_7,
+            let (probe_1) = op[ask object.deliver[script.A.Probe]](probe_0) @demo#func_5 in
+            op[load member.script.A.Probe.size](probe_1) @demo#func_11
         )
     })
 }

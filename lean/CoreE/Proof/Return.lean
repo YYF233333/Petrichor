@@ -139,7 +139,7 @@ private def ArmFor (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Opt
   ArmTo ke T W c.live a k.tag (exitReply cx ce ⟨k⟩).payload.toList
     (replyCfg cx (callArm cx c as ce k) c.held (exitReply cx ce ⟨k⟩))
 
-private theorem call_arms {f : UInt32} {l : String} {fe : EEntry} {ss : List Stmt} {ed : Edge}
+private theorem call_arms {f : UInt32} {l : Loc} {fe : EEntry} {ss : List Stmt} {ed : Edge}
     (hi : OpImpl cx ke T W c [] ss ed) (hc : c.ctl = .exec (.direct f) l as)
     (he : cx.p.entries[f.toNat]? = some fe) (hcon : cx.sig.contractOf fe.name = some ce)
     (ht : takeS c.held as (cx.sig.ownPos ce.inputs).toList = some hs) :

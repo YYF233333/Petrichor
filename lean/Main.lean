@@ -36,6 +36,11 @@ def expectReject (what code : String) (p : Program) : IO Bool :=
   | .error v => expect what (v.code == code) v.show
   | .ok () => expect what false "accepted"
 
+/-- What may not follow the `#` of a place. -/
+def badSpots : List String :=
+  ["func", "func_", "func_x", "func_1_", "func_1_2_3", "func_1_names", "func_4294967296", "func0_1", "default_1",
+    "default0", "decl0_1", "body_1", "_1", ""]
+
 /-- What the text form cannot express, by count of checks and of failures:
 an edge of an unreachable block to a block that does not exist (the soundness
 theorem does not cover unreachable blocks); a type table that lists a type
@@ -58,6 +63,7 @@ def internalRejects : IO (Nat × Nat) := do
     ← expect "three storage families, bound 4" (stores.oversized 4 == none) s!"{stores.oversized 4}",
     ← expect s!"{e.vars.size} variables, bound {e.vars.size}"
       (one.oversized e.vars.size == some s!"the variables of {e.name}") s!"{one.oversized e.vars.size}",
+    ← expect "texts of no place" (badSpots.all (spotOf? · |>.isNone)) s!"{badSpots}",
     ← expect "builtin primitive names" (firstDup (Prim.all.toList.map Prim.name) == none) "distinct"]
   return (results.length, (results.filter (!·)).length)
 

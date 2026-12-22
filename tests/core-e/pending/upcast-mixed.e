@@ -17,7 +17,7 @@ contract script.A.demo(Ctx, script.A.Enemy) -> (bool) delta 1 { ok fault stop }
 
 script.A.alive(ctx: Ctx, o: Object) -> (bool) {
     return(scope s_0 {
-        op[load rt.object_alive](o) @L4_8_28
+        op[load rt.object_alive](o) @alive#func_4
     })
 }
 
@@ -27,18 +27,18 @@ script.A.same(ctx: Ctx, e: script.A.Enemy) -> (script.A.Enemy) {
 
 script.A.demo(ctx: Ctx, e: script.A.Enemy) -> (bool) {
     let (test_0) = scope s_0 {
-        op[view func(script.A.Enemy) -> bool](op[ask func.new.script.A.alive]() @L8_33_38) @L8_33_38
+        op[view func(script.A.Enemy) -> bool](op[ask func.new.script.A.alive]() @demo#func_7) @demo#func_7
     } in
     let (make_0) = scope s_1 {
-        op[view func(script.A.Enemy) -> Object](op[ask func.new.script.A.same]() @L9_35_39) @L9_35_39
+        op[view func(script.A.Enemy) -> Object](op[ask func.new.script.A.same]() @demo#func_14) @demo#func_14
     } in
     let (o_0) = scope s_2 {
-        op[value](ctx, make_0, e) @L10_10_22
+        op[value](ctx, make_0, e) @demo#func_19
     } in
     return(scope s_3 {
-        case op[value](ctx, test_0, e) @L11_8_20 {
+        case op[value](ctx, test_0, e) @demo#func_26 {
             false() -> false
-            true() -> op[object.same](o_0, op[view Object](e) @L11_30_31) @L11_25_31
+            true() -> op[object.same](o_0, op[view Object](e) @demo#func_30) @demo#func_28_0
         }
     })
 }

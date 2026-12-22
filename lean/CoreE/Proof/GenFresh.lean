@@ -11,7 +11,7 @@ open CoreK
 
 /-- Both paths emit the same statement and check chain: an empty chain
 leaves the continuation's code and state unchanged. -/
-theorem emitStmt_eq (cx : LCx) (c : Cfg) (loc : String) (cs : List (Fact × String)) (stmt : Stmt)
+theorem emitStmt_eq (cx : LCx) (c : Cfg) (loc : Loc) (cs : List (Fact × String)) (stmt : Stmt)
     (next : GenM (List Stmt × Edge)) (onError : ∀ r, cx.quiet r = true → GenM (List Stmt × Edge)) :
     emitStmt cx c loc cs stmt next onError = (do
       let (ss, ed) ← next
@@ -158,7 +158,7 @@ theorem need_bind_ok {α : Type} {b : Bool} {msg : String} {k : Unit → GenM α
 
 variable {cx : LCx} {c d : Cfg} {s t u : GS} {P Q : GS → Prop} {slot : Option Nat} {ob : Opened} {hint : String} {ty : TyId} {x : VarId}
 
-variable {q cv : VarId} {l : String} {sid : UInt32} {next : SPlanNext}
+variable {q cv : VarId} {l : Loc} {sid : UInt32} {next : SPlanNext}
 
 theorem raiser_ok {k : String} {r : { x : UInt32 // cx.quiet x = true }}
     (h : raiser cx k t = .ok (r, u)) : cx.p.failOf k = some r.val ∧ u = t := by
@@ -957,7 +957,7 @@ private theorem releaseS {a : VarId} {ty pt : TyId} {name tag : String} {rel : U
     (hb : P → r.reserved b) :
     r.Spec P (do
       let edge (y : Atom) : Edge :=
-        .ask (opRef name rel) #[y] "ℓ" #[{ tag, binds := #[], target := {block := b, args := #[]} }]
+        .ask (opRef name rel) #[y] .none #[{ tag, binds := #[], target := {block := b, args := #[]} }]
       if ty == pt then return ([], edge (.var a)) else
       let v ← fresh "o" pt
       return ([.pure v pt (opRef "view" noRef) #[.var a]], edge (.var v))) r.body := by
@@ -1046,7 +1046,7 @@ private theorem parkEdge {ok st : BlockId} {t : Atom} {deep : Option Target} {rt
   · exact ⟨h.1.2, h.2⟩
   · exact ⟨Or.inl ho, Or.inl hs, fun d hm => Or.inl (hd d (by simpa using hm))⟩
 
-private theorem genPark {t : Atom} {loc : String} (hc : c.ctl = .park t loc)
+private theorem genPark {t : Atom} {loc : Loc} (hc : c.ctl = .park t loc)
     (ih : r.Recur cx c) : r.Gen cx c := by
   have hpos : 0 < c.msr := by simp only [Cfg.msr, hc, SCtl.sz]; omega
   rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
@@ -1081,7 +1081,7 @@ private theorem genPark {t : Atom} {loc : String} (hc : c.ctl = .park t loc)
         · rw [pure_bind]
           exact parkEdge fun h => ⟨h.1.1.2.1, h.1.2.1, by simpa using h.2.1⟩
 
-private theorem checksS {loc : String} {cs : List (Fact × String)} {code : List Stmt × Edge}
+private theorem checksS {loc : Loc} {cs : List (Fact × String)} {code : List Stmt × Edge}
     (ih : r.Recur cx c) (hsz : c.ctl.sz = 2) (hrank : c.ctl.rank cx.quiet = 1)
     (ok : P → r.scope c ∧ r.body code) :
     r.Spec P (do
@@ -1102,7 +1102,7 @@ private theorem checksS {loc : String} {cs : List (Fact × String)} {code : List
   simp only [SCtl.sz, SCtl.todo, SCtl.rank, hq, ↓reduceIte, true_and]
   omega
 
-private theorem genLoad {s : UInt32} {loc : String} {as : List Atom}
+private theorem genLoad {s : UInt32} {loc : Loc} {as : List Atom}
     (hc : c.ctl = .exec (.load s) loc as) (ih : r.Recur cx c) : r.Gen cx c := by
   rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
   simp only at hc; subst hc
@@ -1143,7 +1143,7 @@ private theorem armS {zs : List VarId} {tag : String} {ob : Opened} {d : Cfg}
   rw [pure_bind]
   exact pureS fun h => ⟨h.1.2, h.2.1⟩
 
-private theorem genAsk {req : UInt32} {loc : String} {as : List Atom}
+private theorem genAsk {req : UInt32} {loc : Loc} {as : List Atom}
     (hc : c.ctl = .exec (.ask req) loc as) (ih : r.Recur cx c) : r.Gen cx c := by
   have hpos : 0 < c.msr := by simp only [Cfg.msr, hc, SCtl.sz]; omega
   rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
@@ -1174,7 +1174,7 @@ private theorem genAsk {req : UInt32} {loc : String} {as : List Atom}
       refine checksS (loc := loc) ih rfl ?_ fun h => ⟨h.1, armsBody rfl rfl h.2⟩
       simp [SCtl.rank, hn]
 
-private theorem genDirect {f : UInt32} {loc : String} {as : List Atom}
+private theorem genDirect {f : UInt32} {loc : Loc} {as : List Atom}
     (hc : c.ctl = .exec (.direct f) loc as) (ih : r.Recur cx c) : r.Gen cx c := by
   have hpos : 0 < c.msr := by simp only [Cfg.msr, hc, SCtl.sz]; omega
   rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
@@ -1214,7 +1214,7 @@ private theorem genDirect {f : UInt32} {loc : String} {as : List Atom}
     · refine nextS needS fun _ => bindS openS fun ob => armS ih (exitLt hpos) ?_
       exact fun h => exitScope (exitCtx.trans (callCtx.trans h.1))
 
-private theorem genExec {o : Op} {loc : String} {as : List Atom}
+private theorem genExec {o : Op} {loc : Loc} {as : List Atom}
     (hc : c.ctl = .exec o loc as) (ih : r.Recur cx c) : r.Gen cx c := by
   rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
   simp only at hc; subst hc

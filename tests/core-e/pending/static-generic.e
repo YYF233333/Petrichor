@@ -12,20 +12,20 @@ script.A.demo(ctx: Ctx) -> (int) {
     seq(
         scope s_0 {
             let (rhs_0) = 1 in
-            let (c_0) = op[type script.A.Cache[int]]() @L4_1_11 in
+            let (c_0) = op[type script.A.Cache[int]]() @demo#func_4 in
             seq(
-                op[ask static.ensure[script.A.Cache[int]]](ctx, c_0) @L4_1_16,
+                op[ask static.ensure[script.A.Cache[int]]](ctx, c_0) @demo#func_6,
                 seq(
-                    op[swapIn static.script.A.Cache.hits[int]](c_0, op[addInt](op[load static.script.A.Cache.hits[int]](c_0) @L4_1_16, rhs_0) @L4_1_21) @L4_1_21,
+                    op[swapIn static.script.A.Cache.hits[int]](c_0, op[addInt](op[load static.script.A.Cache.hits[int]](c_0) @demo#func_6, rhs_0) @demo#func_1) @demo#func_1,
                     values()
                 )
             )
         },
         return(scope s_1 {
-            let (c_1) = op[type script.A.Cache[String]]() @L5_8_21 in
+            let (c_1) = op[type script.A.Cache[String]]() @demo#func_11 in
             seq(
-                op[ask static.ensure[script.A.Cache[String]]](ctx, c_1) @L5_8_26,
-                op[load static.script.A.Cache.hits[String]](c_1) @L5_8_26
+                op[ask static.ensure[script.A.Cache[String]]](ctx, c_1) @demo#func_13,
+                op[load static.script.A.Cache.hits[String]](c_1) @demo#func_13
             )
         })
     )

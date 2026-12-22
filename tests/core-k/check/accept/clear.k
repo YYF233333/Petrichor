@@ -16,11 +16,11 @@ start(o: Node):
         Full(x0) -> drop(x0)
     }
 drop(x: Node):
-    ask release(x) @L1_1_2 {
+    ask release(x) @clear#func_1 {
         reply() -> done(true)
     }
 done(had: bool):
-    ask release(o) @L2_1_2 {
+    ask release(o) @clear#func_2 {
         reply() -> out()
     }
 out():

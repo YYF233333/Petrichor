@@ -7,7 +7,7 @@ block body done uses [k]
 
 inner(Ctx, int) -> (int) {
 start(c: Ctx, k: int):
-    ask wait(k) @L1_1_2 {
+    ask wait(k) @inner#func_1 {
         waiting(t0) -> sleep(t0)
     }
 sleep(t: Ticket[int]):
@@ -24,7 +24,7 @@ halted(r: Reason):
 
 body(Ctx, int) -> (int) {
 start(c: Ctx, k: int):
-    call inner(c, k) @L2_1_2 {
+    call inner(c, k) @body#func_1 {
         ok(n) -> done(n)
         stop(r) -> halted(r)
     }

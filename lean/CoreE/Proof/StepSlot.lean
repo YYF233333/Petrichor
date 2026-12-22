@@ -10,7 +10,7 @@ open CoreK
 variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
   {es : Array Entry} {h : THost} {σ : Nat → VarId} {st : State} {c : Cfg}
   {fr : CoreK.Frame} {vs : List EVar} {tr : List Event} {blk : Block}
-  {o : Op} {l : String} {as : List Atom} {args : List EV} {x : VarId} {v : Value}
+  {o : Op} {l : Loc} {as : List Atom} {args : List EV} {x : VarId} {v : Value}
 
 private def single (fr : CoreK.Frame) (store : Store) (tr : List Event) : CoreK.State × List Event :=
   (⟨[fr], store, .run⟩, tr)

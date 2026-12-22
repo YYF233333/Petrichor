@@ -21,9 +21,8 @@
 #            behind a request, the editor or the tools
 #
 # Beside each program of this directory, NAME.pet is its source, and
-# results.txt what the spec gives for it. A position `L5_1_12` in a program
-# is line 5 of the source, columns 1 to 12: lines from 1, columns from 0, a
-# tab is one.
+# results.txt what the spec gives for it. A place `grow#func_4` in a program
+# is node 4 of the body of `grow` in that source (lean/CoreK/Loc.lean).
 
 2.1.1.1 | a file's class; RefCounted as the default base | type declaration | type ... = class extends ... bound | runs | body-s09-no-extends.e
 2.1.1.2 | class_name | - | - | static | -

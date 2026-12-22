@@ -12,7 +12,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {fr : CoreK.Frame} {vs : List EVar} {tr : List Event}
   {evs : List EV} {as : List Atom}
   {blk : Block} {ps : List VarId} {vals : List Value} {y : Reply} {rq : Request}
-  {r : UInt32} {l : String} {store : Store}
+  {r : UInt32} {l : Loc} {store : Store}
 
 /-! ## Taking the operands -/
 
