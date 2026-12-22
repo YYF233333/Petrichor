@@ -11,8 +11,9 @@ case that names an item with points counts for the item only.
 rules.txt has every address with the fingerprint of its text, as the cases
 were last checked against it. When the text has changed, this lists what is
 new, gone, moved or reads differently, so that the cases for it can be worked
-out again. --accept then writes rules.txt anew, and in the cases renames the
-rules that only moved.
+out again. --accept then writes rules.txt anew, and renames the rules that only
+moved in the cases and in none.txt. So accept a changed text first, and write
+the cases for it with the new numbers afterwards.
 
 A program is a file or a folder of files. Also checks the form of the cases
 (README.md). Exits with 1 if a case is malformed or rules.txt is not for the
@@ -214,6 +215,11 @@ def main(accept):
             swap = lambda m: re.sub(ADDRESS, lambda a: moved.get(a[0], a[0]), m[0])
             if (moved_to := head.sub(swap, text)) != text:
                 path.write_text(moved_to, encoding="utf-8", newline="\n")
+                # A title written after the text had changed has the new numbers already.
+                print(f"{path.relative_to(HERE).as_posix()}: renamed", ", ".join(sorted({a for l in head.findall(text) for a in re.findall(ADDRESS, l) if a in moved})))
+        reasons = (HERE / "none.txt").read_text(encoding="utf-8")
+        reasons = re.sub(rf"^{ADDRESS}(?= )", lambda a: moved.get(a[0], a[0]), reasons, flags=re.M)
+        (HERE / "none.txt").write_text(reasons, encoding="utf-8", newline="\n")
         lines = [f"{a} {now[a]} {brief(text)}" for a, (text, _) in spec.items()]
         first = f"# docs/spec, chapters 1 to 7, fingerprint {sha(''.join(now.values()))}. Made by index.py --accept."
         (HERE / "rules.txt").write_text("\n".join([first, *lines]) + "\n", encoding="utf-8", newline="\n")
