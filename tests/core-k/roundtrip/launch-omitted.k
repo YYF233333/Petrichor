@@ -9,7 +9,7 @@ register():
     q: Nat = load nextTicket()
     next: Nat = pure successor(q)
     prev: Empty+Nat = swap nextTicket(Full(next))
-    l: Link = pure link(z0, p, L10_12_21)
+    l: Link = pure link(z0, p, launch#func_1)
     a: Empty+Link = swap live(q, Full(l))
     b0: Empty+Nat = swap waits(p, Full(q))
     c: Empty+Nat = swap watchers(z0, Full(q))
@@ -20,7 +20,7 @@ register():
 consume(z: Exit[int?]):
     case z {
         ok(v) -> value(v)
-        fault(e) -> pass(e, L10_12_21)
+        fault(e) -> pass(e, launch#func_1)
         stop(r) -> halt(r)
     }
 pass(e: Fault, at: Site):
@@ -41,16 +41,16 @@ present(x: int):
     case state {
         Cold() -> first()
         Ready() -> check()
-        Failed(e) -> pass(e, L10_5_23)
+        Failed(e) -> pass(e, launch#func_2)
     }
 first():
     n: Nat = load nextSync()
     next: Nat = pure successor(n)
     prev: Empty+Nat = swap nextSync(Full(next))
     i: SyncId = pure sync(n)
-    busy: State = pure Running(i, L10_5_23)
+    busy: State = pure Running(i, launch#func_2)
     old: Empty+State = swap state[C](Full(busy))
-    call C._static_init(i) @L10_5_23 {
+    call C._static_init(i) @launch#func_2 {
         ok() -> initialized()
         fault(e) -> failed(e)
     }
@@ -63,7 +63,7 @@ initialized():
 failed(e: Fault):
     failedState: State = pure Failed(e)
     old: Empty+State = swap state[C](Full(failedState))
-    jump pass(e, L10_5_23)
+    jump pass(e, launch#func_2)
 check():
     plan: Empty+Exit[int?] = load planP(p)
     case plan {
@@ -81,9 +81,9 @@ create():
     f: Task[int] = pure task(n)
     who: Owner = pure run(p)
     oldOwner: Empty+Owner = swap owner(f, Full(who))
-    oldSite: Empty+Site = swap launchSite(f, Full(L10_5_23))
+    oldSite: Empty+Site = swap launchSite(f, Full(launch#func_2))
     oldChild: Empty+Task[int] = swap child(p, Full(f))
-    call step_C.send(f, v2) @L10_5_23 {
+    call step_C.send(f, v2) @launch#func_2 {
         ok(z) -> returned(z)
         fault(e) -> rejected(e)
     }
@@ -124,11 +124,11 @@ start(i: SyncId):
         false() -> proceed()
     }
 pause():
-    ask debugBreak(L3_9_19) @L3_9_19 {
+    ask debugBreak(C._static_init#func_1) @C._static_init#func_1 {
         reply() -> proceed()
     }
 proceed():
-    ask random[randi_range](0, 1) @L4_13_30 {
+    ask random[randi_range](0, 1) @C._static_init#func_2 {
         reply(x) -> draw(x)
     }
 draw(v2: int):
@@ -142,10 +142,10 @@ divError():
     next: Nat = pure successor(i0)
     prev: Empty+Nat = swap nextFault(Full(next))
     stack: Stack = load activeStack()
-    err: Fault = pure divZero(i0, L4_9_30, v2, stack)
+    err: Fault = pure divZero(i0, C._static_init#func_3, v2, stack)
     exit: ExitVoid = pure fault(err)
     open: Empty+ExitVoid = swap planI(i, Full(exit))
-    ask report(err) @L4_9_30 {
+    ask report(err) @C._static_init#func_3 {
         reply() -> reported()
     }
 reported():
@@ -172,10 +172,10 @@ divError():
     next: Nat = pure successor(i0)
     prev: Empty+Nat = swap nextFault(Full(next))
     stack: Stack = load activeStack()
-    err: Fault = pure divZero(i0, L6_45_51, z0, stack)
+    err: Fault = pure divZero(i0, step_C.send#func_1, z0, stack)
     exit: Exit[int] = pure fault(err)
     open: Empty+Exit[int] = swap planF(f, Full(exit))
-    ask report(err) @L6_45_51 {
+    ask report(err) @step_C.send#func_1 {
         reply() -> reported()
     }
 reported():

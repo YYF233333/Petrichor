@@ -2,9 +2,9 @@
 encoder and decoder, a Lean program that writes artifacts, and the C++
 decoder that the executor loads them with.
 
-The format is the types of lean/CoreK/Syntax.lean that a Program is made of,
+The format is the types of lean/CoreK/Syntax.lean and its imports that a Program is made of,
 field by field, under the encoding below. This script reads those types from
-Syntax.lean itself, so a change there changes the format with it: the format
+those files, so a change there changes the format with it: the format
 id changes, the C++ structs gain or lose the field, and the generated Lean,
 which builds and takes apart every value by its constructor and all of its
 fields, stops compiling until the two agree again.
@@ -139,9 +139,17 @@ def _fields(text, where):
 
 
 def read_types(path):
-    """The abbreviations, structures and inductives of a Lean file:
+    """The abbreviations, structures and inductives of a Lean file and of
+    those it imports, as lean_files finds them:
     {name: ("alias", type) | ("structure", [(field, type)]) |
     ("inductive", [(ctor, [(field, type)])])}."""
+    types = {}
+    for file in lean_files(path, [os.path.dirname(os.path.dirname(os.path.abspath(path)))]):
+        types.update(_file_types(file))
+    return types
+
+
+def _file_types(path):
     with open(path, encoding="utf-8") as file:
         lines = _strip_comments(file.read().replace("\r\n", "\n")).split("\n")
     types, i = {}, 0

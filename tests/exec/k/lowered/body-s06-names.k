@@ -87,7 +87,7 @@ ok1(z_3: int):
         true() -> ok4()
     }
 bad2():
-    ask rt.fail.BindingTerminated(L0_0_1) @L0_0_1 {
+    ask rt.fail.BindingTerminated(new#init_0) @new#init_0 {
         failed(y_5) -> failed3(y_5)
     }
 failed3(z_6: Fault):
@@ -98,13 +98,13 @@ ok4():
 fault5(z_9: Fault):
     end fault(z_9)
 bad6():
-    ask rt.fail.CallDepth(L0_0_1) @L0_0_1 {
+    ask rt.fail.CallDepth(new#init_0) @new#init_0 {
         failed(y_10) -> failed7(y_10)
     }
 failed7(z_11: Fault):
     end fault(z_11)
 ok8():
-    call script.in.res_3a_2f_2ftest_2epet.var.new(ctx_0, self_1) @L0_0_1 {
+    call script.in.res_3a_2f_2ftest_2epet.var.new(ctx_0, self_1) @new#init_0 {
         ok(y_2) -> ok1(y_2)
         fault(y_8) -> fault5(y_8)
     }
@@ -134,13 +134,13 @@ chk4(z_6: &Task):
         Full(r_8) -> halt2(r_8)
     }
 bad5():
-    ask rt.fail.SlotEmpty(L0_6_7) @L0_6_7 {
+    ask rt.fail.SlotEmpty(create#func_2) @create#func_2 {
         failed(y_11) -> failed6(y_11)
     }
 failed6(z_12: Fault):
     end fault(z_12)
 bad7():
-    ask rt.fail.BindingTerminated(L0_6_7) @L0_6_7 {
+    ask rt.fail.BindingTerminated(create#func_2) @create#func_2 {
         failed(y_14) -> failed8(y_14)
     }
 failed8(z_15: Fault):
@@ -172,7 +172,7 @@ got2(z_3: bool):
         true() -> true5()
     }
 false3():
-    ask rt.fail.BindingTerminated(L0_4_7) @L0_4_7 {
+    ask rt.fail.BindingTerminated(_ready#func_5) @_ready#func_5 {
         failed(y_4) -> failed4(y_4)
     }
 failed4(z_5: Fault):
@@ -203,19 +203,19 @@ fault10(z_15: Fault):
 stop11(z_17: Reason):
     end stop(z_17)
 bad12():
-    ask rt.fail.CallDepth(L0_4_7) @L0_4_7 {
+    ask rt.fail.CallDepth(_ready#func_5) @_ready#func_5 {
         failed(y_18) -> failed13(y_18)
     }
 failed13(z_19: Fault):
     end fault(z_19)
 ok14():
-    call script.in.res_3a_2f_2ftest_2epet.create(ctx_0, self_1) @L0_4_7 {
+    call script.in.res_3a_2f_2ftest_2epet.create(ctx_0, self_1) @_ready#func_5 {
         ok(y_6) -> ok6(y_6)
         fault(y_14) -> fault10(y_14)
         stop(y_16) -> stop11(y_16)
     }
 bad15():
-    ask rt.fail.BindingTerminated(L0_4_7) @L0_4_7 {
+    ask rt.fail.BindingTerminated(_ready#func_5) @_ready#func_5 {
         failed(y_21) -> failed16(y_21)
     }
 failed16(z_22: Fault):
@@ -231,7 +231,7 @@ chk19(z_27: &Task):
         Full(r_29) -> halt17(r_29)
     }
 bad20():
-    ask rt.fail.BindingTerminated(L0_2_7) @L0_2_7 {
+    ask rt.fail.BindingTerminated(_ready#func_1) @_ready#func_1 {
         failed(y_32) -> failed21(y_32)
     }
 failed21(z_33: Fault):

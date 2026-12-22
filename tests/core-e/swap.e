@@ -7,11 +7,11 @@ contract clear(&Node) -> (bool) { ok }
 
 replace(o: Node, n: Node) -> (bool) {
     scope s {
-        let (old) = op[swapIn child](o, n) @L1_1_2 in
+        let (old) = op[swapIn child](o, n) @replace#func_1 in
         case old {
             Empty() -> values(false)
             Full(x) -> seq(
-                op[ask consume](x) @L2_1_2,
+                op[ask consume](x) @replace#func_2,
                 values(true)
             )
         }
@@ -20,7 +20,7 @@ replace(o: Node, n: Node) -> (bool) {
 
 clear(o: &Node) -> (bool) {
     scope s {
-        let (old) = op[swapOut child](o) @L3_1_2 in
+        let (old) = op[swapOut child](o) @clear#func_1 in
         values(true)
     }
 }

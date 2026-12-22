@@ -10,7 +10,7 @@ f(k: int) -> (int) {
         done(n: Node) = return(k)
     } in
     scope s {
-        let (x) = op[ask make](k) @L2_1_2 in
+        let (x) = op[ask make](k) @f#func_1 in
         jump done(x)
     }
 }

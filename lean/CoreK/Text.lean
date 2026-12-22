@@ -343,13 +343,43 @@ def blockRef (name : String) : P BlockId := do
     set { s with blkNames := s.blkNames.push name, blkMap := s.blkMap.insert name b }
     return b
 
-private def isLocName (s : String) : Bool :=
-  s == "ℓ" || match s.toList with
-  | 'L' :: rest =>
-    match (String.ofList rest).splitOn "_" with
-    | [a, b, c] => [a, b, c].all fun p => !p.isEmpty && p.all Char.isDigit
-    | _ => false
-  | _ => false
+/-- `<piece>_<node>`, `<piece>_<node>_name` or `<piece>_<node>_<operator>`. -/
+def spotOf? (s : String) : Option (Option Role × Spot) := do
+  let piece :: rest := s.splitOn "_" | none
+  let kind := (piece.takeWhile fun c : Char => !c.isDigit).copy
+  let role ← match kind, (piece.drop kind.length).copy with
+    | "decl", "" => some none
+    | "func", "" => some (some Role.func)
+    | "init", "" => some (some .init)
+    | "getter", "" => some (some .getter)
+    | "setter", "" => some (some .setter)
+    | "default", i => i.toNat?.map (some <| .default ·)
+    | "annotation", i => i.toNat?.map (some <| .annotation ·)
+    | _, _ => none
+  let u32 (s : String) : Option UInt32 := do
+    let n ← s.toNat?
+    guard (n < UInt32.size)
+    return UInt32.ofNat n
+  match rest with
+  | [id] => return (role, .node (← u32 id))
+  | [id, "name"] => return (role, .name (← u32 id))
+  | [id, i] => return (role, .operator (← u32 id) (← u32 i))
+  | _ => none
+
+/-- The place that comes next, if one does. -/
+def parseLoc? : P (Option Loc) := do
+  match ← peek, ← peekAt 1 with
+  | .ident "ℓ", _ => advance; return some .none
+  | .ident decl, .sym "#" =>
+    advance; advance
+    let s ← ident
+    let some (role, spot) := spotOf? s | P.fail s!"expected a node of {decl}, found '{s}'"
+    return some (.code decl role spot)
+  | _, _ => return none
+
+def parseLoc : P Loc := do
+  if let some l ← parseLoc? then return l
+  P.fail s!"expected a place, found {(← peek).show}"
 
 def int64Lit (v : Int) : P Lit :=
   if -9223372036854775808 ≤ v && v < 9223372036854775808 then
@@ -358,11 +388,11 @@ def int64Lit (v : Int) : P Lit :=
 
 /-- The literal that comes next, if one does. -/
 def parseLit : P (Option Lit) := do
+  if let some l ← parseLoc? then return some (.loc l)
   match ← peek, ← peekAt 1 with
   | .ident "true", _ => advance; return some (.bool true)
   | .ident "false", _ => advance; return some (.bool false)
   | .ident "None", _ => advance; return some .none
-  | .ident s, _ => if isLocName s then advance; return some (.loc s) else return none
   | .int v, _ => advance; return some (← int64Lit v)
   | .float b, _ => advance; return some (.float b)
   | .str s, _ => advance; return some (.str s)
@@ -381,11 +411,6 @@ def parseAtom : P Atom := do
   match ← parseRawAtom with
   | .inl s => return .var (← varRef s)
   | .inr l => return .lit l
-
-def parseLoc : P String := do
-  match ← peek with
-  | .ident s => if isLocName s then advance; return s else P.fail s!"expected a source position, found '{s}'"
-  | t => P.fail s!"expected a source position, found {t.show}"
 
 def parseOpRef : P OpRef := do
   let name ← ident
@@ -973,6 +998,21 @@ where
     | (x, t) => if x.isEmpty then showTy t else x ++ ": " ++ showTy t
 end Print
 
+def Role.show : Role → String
+  | .func => "func"
+  | .init => "init"
+  | .default i => s!"default{i}"
+  | .getter => "getter"
+  | .setter => "setter"
+  | .annotation i => s!"annotation{i}"
+
+def Loc.show : Loc → String
+  | .none => "ℓ"
+  | .code decl role spot => s!"{decl}#{(role.map Role.show).getD "decl"}_" ++ match spot with
+    | .node id => toString id
+    | .name id => s!"{id}_name"
+    | .operator id i => s!"{id}_{i}"
+
 def showLit : Lit → String
   | .int v => toString v.toInt
   | .float b => hexBits b
@@ -981,7 +1021,7 @@ def showLit : Lit → String
   | .str s => quote s
   | .name s => "&" ++ quote s
   | .path s => "^" ++ quote s
-  | .loc s => s
+  | .loc l => l.show
 
 def commas (xs : List String) : String := ", ".intercalate xs
 
@@ -1176,8 +1216,8 @@ def Program.print (p : Program) : String := Id.run do
           | .op o => opref o
           | .slot o => "dispatch " ++ opref o
           | .var x => v x
-        out := out ++ s!"    call {callee}({atoms xs}) @{l}" ++ arms ys
-      | .ask o xs l ys => out := out ++ s!"    ask {opref o}({atoms xs}) @{l}" ++ arms ys
+        out := out ++ s!"    call {callee}({atoms xs}) @{l.show}" ++ arms ys
+      | .ask o xs l ys => out := out ++ s!"    ask {opref o}({atoms xs}) @{l.show}" ++ arms ys
       | .park a z t1 r t2 t3 =>
         let deep := match t3 with
           | some t => s!",\n        deep -> {target t}"

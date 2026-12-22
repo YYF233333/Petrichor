@@ -17,7 +17,7 @@ block f rel8 uses [k_0, r_8]
 f(int) -> (int) {
 start0(k_0: int):
     t_1: Empty+Node = pure Empty()
-    ask find(2) @L2_1_1 {
+    ask find(2) @f#func_2 {
         found(y_2) -> found1(y_2)
     }
 found1(z_3: Empty+Node):

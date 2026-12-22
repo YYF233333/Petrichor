@@ -533,7 +533,7 @@ public:
 				value = lit.as<Lit::Bool>().b;
 				break;
 			case Lit::LOC: {
-				const std::string &text = s(lit.as<Lit::Loc>().text);
+				const std::string text = print_loc(image.source, lit.as<Lit::Loc>().l);
 				auto [it, added] = site_index.try_emplace(text, image.sites.size());
 				if (added) {
 					image.sites.push_back(text);

@@ -35,7 +35,7 @@ contract script.Probe.start_ping(Ctx, script.Probe) -> () delta 1 { ok fault sto
 contract script.Probe.extends.start_ping(Ctx, script.Probe) -> () ctx sync final { ok fault }
 
 script.Probe.tree_of(ctx: Ctx, self: script.Probe) -> (SceneTree) {
-    op[ask engine.call.Node.get_tree](op[view Node](self) @L1_0_1) @L1_0_2
+    op[ask engine.call.Node.get_tree](op[view Node](self) @tree_of#func_1) @tree_of#func_2
 }
 
 script.Probe.extends.tree_of(ctx: Ctx, self: script.Probe) -> (SceneTree) {
@@ -44,11 +44,11 @@ script.Probe.extends.tree_of(ctx: Ctx, self: script.Probe) -> (SceneTree) {
 
 script.Probe.rec(ctx: Ctx, self: script.Probe, n: int) -> (int) {
     case scope c_0 {
-        op[leInt](n, 0) @L2_0_1
+        op[leInt](n, 0) @rec#func_1
     } {
         true() -> 1
         false() -> scope s_0 {
-            op[addInt](op[direct script.Probe.rec](ctx, self, op[subInt](n, 1) @L2_2_3) @L2_2_4, 1) @L2_2_5
+            op[addInt](op[direct script.Probe.rec](ctx, self, op[subInt](n, 1) @rec#func_2) @rec#func_3, 1) @rec#func_4
         }
     }
 }
@@ -59,11 +59,11 @@ script.Probe.extends.main(ctx: Ctx, self: script.Probe, n: int) -> (int) {
 
 script.Probe._notification(ctx: Ctx, self: script.Probe, what: int) -> () {
     case scope c_0 {
-        op[ltInt](100000, what) @L3_0_1
+        op[ltInt](100000, what) @_notification#func_1
     } {
         false() -> values()
         true() -> scope s_0 {
-            op[ask engine.call.Object.notification](op[view Object](self) @L3_2_3, op[subInt](what, 1) @L3_2_4, false) @L3_2_5
+            op[ask engine.call.Object.notification](op[view Object](self) @_notification#func_2, op[subInt](what, 1) @_notification#func_3, false) @_notification#func_4
         }
     }
 }
@@ -75,7 +75,7 @@ script.Probe.extends._notification(ctx: Ctx, self: script.Probe, what: int) -> (
 script.Probe.wait_frame(ctx: Ctx, self: script.Probe) -> (int) {
     seq(
         scope s_0 {
-            await(op[ask task.wait_signal.SceneTree.process_frame](op[view Object](op[ask engine.call.Node.get_tree](op[view Node](self) @L4_0_1) @L4_0_2) @L4_0_3) @L4_0_4) @L4_0_5
+            await(op[ask task.wait_signal.SceneTree.process_frame](op[view Object](op[ask engine.call.Node.get_tree](op[view Node](self) @wait_frame#func_1) @wait_frame#func_2) @wait_frame#func_3) @wait_frame#func_4) @wait_frame#func_5
         },
         1
     )
@@ -83,7 +83,7 @@ script.Probe.wait_frame(ctx: Ctx, self: script.Probe) -> (int) {
 
 script.Probe.start(ctx: Ctx, self: script.Probe) -> () {
     scope s_0 {
-        op[ask task.detach](op[view Task](op[ask task.start.script.Probe.wait_frame](ctx, self) @L5_0_1) @L5_0_2, self) @L5_0_3
+        op[ask task.detach](op[view Task](op[ask task.start.script.Probe.wait_frame](ctx, self) @start#func_1) @start#func_2, self) @start#func_3
     }
 }
 
@@ -93,7 +93,7 @@ script.Probe.extends.start(ctx: Ctx, self: script.Probe) -> () {
 
 script.Probe.start_dropped(ctx: Ctx, self: script.Probe) -> () {
     scope s_0 {
-        let (t_0) = op[view Task](op[ask task.start.script.Probe.wait_frame](ctx, self) @L6_0_1) @L6_0_2 in
+        let (t_0) = op[view Task](op[ask task.start.script.Probe.wait_frame](ctx, self) @start_dropped#func_1) @start_dropped#func_2 in
         values()
     }
 }
@@ -105,7 +105,7 @@ script.Probe.extends.start_dropped(ctx: Ctx, self: script.Probe) -> () {
 script.Probe.wait_ping(ctx: Ctx, self: script.Probe) -> (int) {
     seq(
         scope s_0 {
-            await(op[ask task.wait_signal.Node.renamed](op[view Object](self) @L7_0_1) @L7_0_2) @L7_0_3
+            await(op[ask task.wait_signal.Node.renamed](op[view Object](self) @wait_ping#func_1) @wait_ping#func_2) @wait_ping#func_3
         },
         2
     )
@@ -113,7 +113,7 @@ script.Probe.wait_ping(ctx: Ctx, self: script.Probe) -> (int) {
 
 script.Probe.start_ping(ctx: Ctx, self: script.Probe) -> () {
     scope s_0 {
-        op[ask task.detach](op[view Task](op[ask task.start.script.Probe.wait_ping](ctx, self) @L8_0_1) @L8_0_2, self) @L8_0_3
+        op[ask task.detach](op[view Task](op[ask task.start.script.Probe.wait_ping](ctx, self) @start_ping#func_1) @start_ping#func_2, self) @start_ping#func_3
     }
 }
 

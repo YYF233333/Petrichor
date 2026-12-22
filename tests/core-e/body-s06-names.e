@@ -24,18 +24,18 @@ script.in.res_3a_2f_2ftest_2epet.var.new(ctx: Ctx, self: script.in.res_3a_2f_2ft
 script.in.res_3a_2f_2ftest_2epet.class.new(ctx: Ctx, self: script.in.res_3a_2f_2ftest_2epet) -> () {
     scope s_0 {
         seq(
-            op[swapIn member.script.in.res_3a_2f_2ftest_2epet.new](self, op[direct script.in.res_3a_2f_2ftest_2epet.var.new](ctx, self) @L0_0_1) @L0_0_1,
+            op[swapIn member.script.in.res_3a_2f_2ftest_2epet.new](self, op[direct script.in.res_3a_2f_2ftest_2epet.var.new](ctx, self) @new#init_0) @new#init_0,
             values()
         )
     }
 }
 
 script.in.res_3a_2f_2ftest_2epet.create(ctx: Ctx, self: script.in.res_3a_2f_2ftest_2epet) -> (int) {
-    let (vL0_1_0) = scope s_0 {
-        op[load member.script.in.res_3a_2f_2ftest_2epet.new](self) @L0_6_7
+    let (L0_1_0) = scope s_0 {
+        op[load member.script.in.res_3a_2f_2ftest_2epet.new](self) @create#func_2
     } in
     let (t_0) = scope s_1 {
-        op[addInt](vL0_1_0, 1) @L0_12_15
+        op[addInt](L0_1_0, 1) @create#func_4_0
     } in
     return(t_0)
 }
@@ -43,10 +43,10 @@ script.in.res_3a_2f_2ftest_2epet.create(ctx: Ctx, self: script.in.res_3a_2f_2fte
 script.in.res_3a_2f_2ftest_2epet._ready(ctx: Ctx, self: script.in.res_3a_2f_2ftest_2epet) -> () {
     scope s_0 {
         seq(
-            op[swapIn member.script.in.res_3a_2f_2ftest_2epet.new](self, case op[load rt.binding_live.script.in.res_3a_2f_2ftest_2epet](self) @L0_4_7 {
-                false() -> fail @L0_4_7 (op[ask rt.fail.BindingTerminated](L0_4_7) @L0_4_7)
-                true() -> op[direct script.in.res_3a_2f_2ftest_2epet.create](ctx, self) @L0_4_7
-            }) @L0_2_7,
+            op[swapIn member.script.in.res_3a_2f_2ftest_2epet.new](self, case op[load rt.binding_live.script.in.res_3a_2f_2ftest_2epet](self) @_ready#func_5 {
+                false() -> fail @_ready#func_5 (op[ask rt.fail.BindingTerminated](_ready#func_5) @_ready#func_5)
+                true() -> op[direct script.in.res_3a_2f_2ftest_2epet.create](ctx, self) @_ready#func_5
+            }) @_ready#func_1,
             values()
         )
     }
@@ -54,7 +54,7 @@ script.in.res_3a_2f_2ftest_2epet._ready(ctx: Ctx, self: script.in.res_3a_2f_2fte
 
 script.in.res_3a_2f_2ftest_2epet.words(ctx: Ctx, self: script.in.res_3a_2f_2ftest_2epet, seq_0: int, values_0: int, scope_0: int, op_0: int, join_0: int, case_0: int, let_0: int, fail_0: int, jump_0: int, ctx_0: int) -> (int) {
     return(scope s_0 {
-        op[addInt](op[addInt](op[addInt](op[addInt](op[addInt](op[addInt](op[addInt](op[addInt](op[addInt](seq_0, values_0) @L0_3_6, scope_0) @L0_3_8, op_0) @L0_3_10, join_0) @L0_3_12, case_0) @L0_3_14, let_0) @L0_3_16, fail_0) @L0_3_18, jump_0) @L0_3_20, ctx_0) @L0_3_22
+        op[addInt](op[addInt](op[addInt](op[addInt](op[addInt](op[addInt](op[addInt](op[addInt](op[addInt](seq_0, values_0) @words#func_2_0, scope_0) @words#func_2_1, op_0) @words#func_2_2, join_0) @words#func_2_3, case_0) @words#func_2_4, let_0) @words#func_2_5, fail_0) @words#func_2_6, jump_0) @words#func_2_7, ctx_0) @words#func_2_8
     })
 }
 

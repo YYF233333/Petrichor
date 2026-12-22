@@ -72,128 +72,75 @@ theorem step_push {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
   · obtain ⟨_, _, _, _, _, _, h1, -⟩ := M.next
     rw [hc] at h1; cases h1
 
-theorem step_values {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
-    {h : THost} {st : State} {tr : List Event} {y : CoreK.State × List Event} {x : Expr} {xs : List Expr}
-    (hR : SimRel cx ke T W eid (st, tr) y) (hrun : st.status = .run) (hc : st.ctl = .eval (.values (x :: xs))) :
-    SimRel cx ke T W eid (tE cx.p cx.e h (st, tr)) y ∧ μE (tE cx.p cx.e h (st, tr)) < μE (st, tr) :=
-  step_push (x := x) (f := .values [] xs) (sf := .values [] xs) hR hrun hc
-    (fun _ => by simp [stepE, hrun, hc, evalE])
-    (fun c ss ed hcc hi => by
-      cases hi with
-      | silent hs hi => cases hs <;> simp_all
-      | _ => simp_all)
-    (fun _ => ⟨rfl, .nil⟩)
-    (fun vs ls h => by simpa [Scope.scopeOk, Scope.scopeOks, FrameOk, except_bind_ok, and_comm] using h)
-    (by simp [depth]) rfl (by simp [Expr.sz, Expr.szs, Frame.sz]; omega)
+variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat} {h : THost} {st : State}
+  {tr : List Event} {y : CoreK.State × List Event} {x b : Expr} {xs : List Expr} {l : Loc}
 
-theorem step_let {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
-    {h : THost} {st : State} {tr : List Event} {y : CoreK.State × List Event} {xs : List EVar} {x b : Expr}
-    (hR : SimRel cx ke T W eid (st, tr) y) (hrun : st.status = .run) (hc : st.ctl = .eval (.let_ xs x b)) :
-    SimRel cx ke T W eid (tE cx.p cx.e h (st, tr)) y ∧ μE (tE cx.p cx.e h (st, tr)) < μE (st, tr) :=
-  step_push (x := x) (f := .let_ xs b) (sf := .let_ xs b) hR hrun hc
-    (fun _ => by simp [stepE, hrun, hc, evalE])
-    (fun c ss ed hcc hi => by
-      cases hi with
-      | silent hs hi => cases hs <;> simp_all
-      | _ => simp_all)
-    (fun _ => ⟨rfl, rfl⟩)
-    (fun vs ls h => by
-      simp only [Scope.scopeOk, except_bind_ok] at h
-      obtain ⟨h1, h2⟩ := h
-      cases hb : bindNames cx.e vs xs with
-      | error _ => simp only [hb] at h2; cases h2
-      | ok vs' => simp only [hb] at h2; exact ⟨⟨vs', hb, h2⟩, h1⟩)
-    (by simp [depth]) rfl (by simp [Expr.sz, Frame.sz]; omega)
+/-- What each case below shows: Core-E's step keeps the relation, and the
+measure falls. -/
+private abbrev Pushes (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat) (h : THost)
+    (st : State) (tr : List Event) (y : CoreK.State × List Event) (e : Expr) : Prop :=
+  SimRel cx ke T W eid (st, tr) y → st.status = .run → st.ctl = .eval e →
+    SimRel cx ke T W eid (tE cx.p cx.e h (st, tr)) y ∧ μE (tE cx.p cx.e h (st, tr)) < μE (st, tr)
 
-theorem step_seq {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
-    {h : THost} {st : State} {tr : List Event} {y : CoreK.State × List Event} {a b : Expr}
-    (hR : SimRel cx ke T W eid (st, tr) y) (hrun : st.status = .run) (hc : st.ctl = .eval (.seq a b)) :
-    SimRel cx ke T W eid (tE cx.p cx.e h (st, tr)) y ∧ μE (tE cx.p cx.e h (st, tr)) < μE (st, tr) :=
-  step_push (x := a) (f := .seq b) (sf := .seq b) hR hrun hc
-    (fun _ => by simp [stepE, hrun, hc, evalE])
-    (fun c ss ed hcc hi => by
-      cases hi with
-      | silent hs hi => cases hs <;> simp_all
-      | _ => simp_all)
-    (fun _ => rfl)
-    (fun vs ls h => by simpa [Scope.scopeOk, FrameOk, except_bind_ok, and_comm] using h)
-    (by simp [depth]) rfl (by simp [Expr.sz, Frame.sz]; omega)
+/-- Starts the case of `x` first and the frames `f` and `sf`, leaving how the
+frames relate and what scope check their parts pass. -/
+local macro "push " x:term:max f:term:max sf:term:max : tactic => `(tactic| (
+  intro hR hrun hc
+  refine step_push (x := $x) (f := $f) (sf := $sf) hR hrun hc (fun _ => by simp [stepE, hrun, hc, evalE])
+    (fun c ss ed hcc hi => ?_) (fun _ => ?_) ?_ (by simp [depth]) rfl
+    (by simp [Expr.sz, Expr.szs, Frame.sz] <;> omega)
+  · cases hi with
+    | silent hs hi => cases hs <;> simp_all
+    | _ => simp_all))
 
-theorem step_await {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
-    {h : THost} {st : State} {tr : List Event} {y : CoreK.State × List Event} {x : Expr} {l : String}
-    (hR : SimRel cx ke T W eid (st, tr) y) (hrun : st.status = .run) (hc : st.ctl = .eval (.await x l)) :
-    SimRel cx ke T W eid (tE cx.p cx.e h (st, tr)) y ∧ μE (tE cx.p cx.e h (st, tr)) < μE (st, tr) :=
-  step_push (x := x) (f := .await) (sf := .await l) hR hrun hc
-    (fun _ => by simp [stepE, hrun, hc, evalE])
-    (fun c ss ed hcc hi => by
-      cases hi with
-      | silent hs hi => cases hs <;> simp_all
-      | _ => simp_all)
-    (fun _ => trivial)
-    (fun vs ls h => by simpa [Scope.scopeOk, FrameOk] using h)
-    (by simp [depth]) rfl (by simp [Expr.sz, Frame.sz])
+theorem step_values : Pushes cx ke T W eid h st tr y (.values (x :: xs)) := by
+  push x (.values [] xs) (.values [] xs)
+  · exact ⟨rfl, .nil⟩
+  · exact fun _ _ h => by simpa [Scope.scopeOk, Scope.scopeOks, FrameOk, except_bind_ok, and_comm] using h
 
-theorem step_fail {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
-    {h : THost} {st : State} {tr : List Event} {y : CoreK.State × List Event} {x : Expr} {l : String}
-    (hR : SimRel cx ke T W eid (st, tr) y) (hrun : st.status = .run) (hc : st.ctl = .eval (.fail l x)) :
-    SimRel cx ke T W eid (tE cx.p cx.e h (st, tr)) y ∧ μE (tE cx.p cx.e h (st, tr)) < μE (st, tr) :=
-  step_push (x := x) (f := .fail) (sf := .fail) hR hrun hc
-    (fun _ => by simp [stepE, hrun, hc, evalE])
-    (fun c ss ed hcc hi => by
-      cases hi with
-      | silent hs hi => cases hs <;> simp_all
-      | _ => simp_all)
-    (fun _ => trivial)
-    (fun vs ls h => by simpa [Scope.scopeOk, FrameOk] using h)
-    (by simp [depth]) rfl (by simp [Expr.sz, Frame.sz])
+theorem step_let {ys : List EVar} : Pushes cx ke T W eid h st tr y (.let_ ys x b) := by
+  push x (.let_ ys b) (.let_ ys b)
+  · exact ⟨rfl, rfl⟩
+  · intro vs ls h
+    simp only [Scope.scopeOk, except_bind_ok] at h
+    obtain ⟨h1, h2⟩ := h
+    cases hb : bindNames cx.e vs ys with
+    | error _ => simp only [hb] at h2; cases h2
+    | ok vs' => simp only [hb] at h2; exact ⟨⟨vs', hb, h2⟩, h1⟩
 
-theorem step_op {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
-    {h : THost} {st : State} {tr : List Event} {y : CoreK.State × List Event} {o : Op} {x : Expr}
-    {xs : List Expr} {l : String}
-    (hR : SimRel cx ke T W eid (st, tr) y) (hrun : st.status = .run) (hc : st.ctl = .eval (.op o (x :: xs) l)) :
-    SimRel cx ke T W eid (tE cx.p cx.e h (st, tr)) y ∧ μE (tE cx.p cx.e h (st, tr)) < μE (st, tr) :=
-  step_push (x := x) (f := .op o [] xs) (sf := .op o l [] xs) hR hrun hc
-    (fun _ => by simp [stepE, hrun, hc, evalE])
-    (fun c ss ed hcc hi => by
-      cases hi with
-      | silent hs hi => cases hs <;> simp_all
-      | _ => simp_all)
-    (fun _ => ⟨rfl, rfl, .nil⟩)
-    (fun vs ls h => by simpa [Scope.scopeOk, Scope.scopeOks, FrameOk, except_bind_ok, and_comm] using h)
-    (by simp [depth]) rfl (by simp [Expr.sz, Expr.szs, Frame.sz]; omega)
+theorem step_seq : Pushes cx ke T W eid h st tr y (.seq x b) := by
+  push x (.seq b) (.seq b)
+  · rfl
+  · exact fun _ _ h => by simpa [Scope.scopeOk, FrameOk, except_bind_ok, and_comm] using h
 
-theorem step_jump {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
-    {h : THost} {st : State} {tr : List Event} {y : CoreK.State × List Event} {lb : Label} {x : Expr}
-    {xs : List Expr}
-    (hR : SimRel cx ke T W eid (st, tr) y) (hrun : st.status = .run) (hc : st.ctl = .eval (.jump lb (x :: xs))) :
-    SimRel cx ke T W eid (tE cx.p cx.e h (st, tr)) y ∧ μE (tE cx.p cx.e h (st, tr)) < μE (st, tr) :=
-  step_push (x := x) (f := .jump lb [] xs) (sf := .jump lb [] xs) hR hrun hc
-    (fun _ => by simp [stepE, hrun, hc, evalE])
-    (fun c ss ed hcc hi => by
-      cases hi with
-      | silent hs hi => cases hs <;> simp_all
-      | _ => simp_all)
-    (fun _ => ⟨rfl, rfl, .nil⟩)
-    (fun vs ls h => by
-      by_cases hl : lb ∈ ls
-      · simp [Scope.scopeOk, hl, Scope.scopeOks, except_bind_ok] at h
-        exact ⟨⟨hl, h.2⟩, h.1⟩
-      · simp [Scope.scopeOk, hl] at h
-        cases h)
-    (by simp [depth]) rfl (by simp [Expr.sz, Expr.szs, Frame.sz]; omega)
+theorem step_await : Pushes cx ke T W eid h st tr y (.await x l) := by
+  push x .await (.await l)
+  · trivial
+  · exact fun _ _ h => by simpa [Scope.scopeOk, FrameOk] using h
 
-theorem step_ret {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
-    {h : THost} {st : State} {tr : List Event} {y : CoreK.State × List Event} {x : Expr} {xs : List Expr}
-    (hR : SimRel cx ke T W eid (st, tr) y) (hrun : st.status = .run) (hc : st.ctl = .eval (.ret (x :: xs))) :
-    SimRel cx ke T W eid (tE cx.p cx.e h (st, tr)) y ∧ μE (tE cx.p cx.e h (st, tr)) < μE (st, tr) :=
-  step_push (x := x) (f := .ret [] xs) (sf := .ret [] xs) hR hrun hc
-    (fun _ => by simp [stepE, hrun, hc, evalE])
-    (fun c ss ed hcc hi => by
-      cases hi with
-      | silent hs hi => cases hs <;> simp_all
-      | _ => simp_all)
-    (fun _ => ⟨rfl, .nil⟩)
-    (fun vs ls h => by simpa [Scope.scopeOk, Scope.scopeOks, FrameOk, except_bind_ok, and_comm] using h)
-    (by simp [depth]) rfl (by simp [Expr.sz, Expr.szs, Frame.sz]; omega)
+theorem step_fail : Pushes cx ke T W eid h st tr y (.fail l x) := by
+  push x .fail .fail
+  · trivial
+  · exact fun _ _ h => by simpa [Scope.scopeOk, FrameOk] using h
+
+theorem step_op {o : Op} : Pushes cx ke T W eid h st tr y (.op o (x :: xs) l) := by
+  push x (.op o [] xs) (.op o l [] xs)
+  · exact ⟨rfl, rfl, .nil⟩
+  · exact fun _ _ h => by simpa [Scope.scopeOk, Scope.scopeOks, FrameOk, except_bind_ok, and_comm] using h
+
+theorem step_jump {lb : Label} : Pushes cx ke T W eid h st tr y (.jump lb (x :: xs)) := by
+  push x (.jump lb [] xs) (.jump lb [] xs)
+  · exact ⟨rfl, rfl, .nil⟩
+  · intro vs ls h
+    by_cases hl : lb ∈ ls
+    · simp [Scope.scopeOk, hl, Scope.scopeOks, except_bind_ok] at h
+      exact ⟨⟨hl, h.2⟩, h.1⟩
+    · simp [Scope.scopeOk, hl] at h
+      cases h
+
+theorem step_ret : Pushes cx ke T W eid h st tr y (.ret (x :: xs)) := by
+  push x (.ret [] xs) (.ret [] xs)
+  · exact ⟨rfl, .nil⟩
+  · exact fun _ _ h => by simpa [Scope.scopeOk, Scope.scopeOks, FrameOk, except_bind_ok, and_comm] using h
 
 end CoreE

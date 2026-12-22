@@ -11,12 +11,12 @@ block steal rel6 uses [z_6]
 
 steal(int) -> (int) {
 start0(k_0: int):
-    ask make(1) @L1_1_9 {
+    ask make(1) @steal#func_1 {
         made(y_1) -> made1(y_1)
         failed(y_7) -> failed7(y_7)
     }
 made1(z_2: Node):
-    ask make(2) @L2_1_9 {
+    ask make(2) @steal#func_2 {
         made(y_3) -> made2(y_3)
         failed(y_5) -> failed5(y_5)
     }

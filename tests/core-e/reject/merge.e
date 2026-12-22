@@ -8,7 +8,7 @@ contract f(bool) -> (int) { ok fault }
 f(c: bool) -> (int) {
     scope s {
         case c {
-            false() -> op[ask make](1) @L1_1_2
+            false() -> op[ask make](1) @f#func_1
             true() -> values(2)
         }
     }

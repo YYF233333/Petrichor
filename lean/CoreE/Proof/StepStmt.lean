@@ -49,7 +49,7 @@ theorem stmt_at {blk : Block} {pc : Nat} {s : Stmt} {ss : List Stmt} (h : blk.st
   rwa [List.tail_drop] at h2
 
 theorem impl_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {c : Cfg} {ss : List Stmt}
-    {ed : Edge} {q : Prim} {l : String} {as : List Atom} (h : Impl cx ke T W c ss ed)
+    {ed : Edge} {q : Prim} {l : Loc} {as : List Atom} (h : Impl cx ke T W c ss ed)
     (hc : c.ctl = .exec (.prim q) l as) (hpre : q.pre = none) :
     ∃ x ss', ss = .pure x (cx.sig.findTy q.sig.res) (primRef q) as.toArray :: ss' ∧
       cx.sig.findTy q.sig.res ≠ noRef ∧ x ∉ c.live ∧ T x = cx.sig.findTy q.sig.res ∧

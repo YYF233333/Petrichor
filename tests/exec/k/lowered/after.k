@@ -40,19 +40,19 @@ block drop rel17 uses [z_19]
 
 after(int) -> (int) {
 start0(k_0: int):
-    ask make(1) @L1_1_9 {
+    ask make(1) @after#func_1 {
         made(y_1) -> made1(y_1)
         failed(y_22) -> failed19(y_22)
     }
 made1(z_2: Node):
-    ask make(2) @L2_1_9 {
+    ask make(2) @after#func_2 {
         made(y_3) -> made2(y_3)
         failed(y_20) -> failed17(y_20)
     }
 made2(z_4: Node):
     jump loop_5(z_2, 0)
 out3(r_16: Node, r_17: int):
-    ask use(r_16) @L8_1_9 {
+    ask use(r_16) @after#func_7 {
         used(y_18) -> used14(y_18)
     }
 done_4(a_5: Node, i_6: int):
@@ -69,7 +69,7 @@ false7():
     jump done_4(a_7, i_8)
 true8():
     t_10: int = pure addInt(i_8, 10)
-    ask make(t_10) @L5_1_5 {
+    ask make(t_10) @after#func_5 {
         made(y_11) -> made9(y_11)
         failed(y_14) -> failed11(y_14)
     }
@@ -112,12 +112,12 @@ failed19(z_23: Fault):
 
 drop(int) -> (int) {
 start0(k_0: int):
-    ask make(1) @L1_1_9 {
+    ask make(1) @drop#func_1 {
         made(y_1) -> made1(y_1)
         failed(y_20) -> failed18(y_20)
     }
 made1(z_2: Node):
-    ask make(2) @L2_1_9 {
+    ask make(2) @drop#func_2 {
         made(y_3) -> made2(y_3)
         failed(y_18) -> failed16(y_18)
     }
@@ -141,7 +141,7 @@ false7():
     jump done_4(a_7, i_8)
 true8():
     t_10: int = pure addInt(i_8, 10)
-    ask make(t_10) @L5_1_5 {
+    ask make(t_10) @drop#func_5 {
         made(y_11) -> made9(y_11)
         failed(y_14) -> failed11(y_14)
     }

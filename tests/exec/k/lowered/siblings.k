@@ -20,12 +20,12 @@ block ping rel17 uses [z_18]
 
 ping(int) -> (int) {
 start0(k_0: int):
-    ask make(1) @L1_1_9 {
+    ask make(1) @ping#func_1 {
         made(y_1) -> made1(y_1)
         failed(y_19) -> failed18(y_19)
     }
 made1(z_2: Node):
-    ask make(2) @L2_1_9 {
+    ask make(2) @ping#func_2 {
         made(y_3) -> made2(y_3)
         failed(y_17) -> failed16(y_17)
     }
@@ -41,7 +41,7 @@ even_4(a_5: Node, i_6: int):
     }
 odd_5(a_7: Node, j_8: int):
     t_11: int = pure addInt(j_8, 10)
-    ask make(t_11) @L7_1_5 {
+    ask make(t_11) @ping#func_6 {
         made(y_12) -> made11(y_12)
         failed(y_15) -> failed13(y_15)
     }
