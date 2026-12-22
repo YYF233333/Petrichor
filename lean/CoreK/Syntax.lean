@@ -14,23 +14,50 @@ abbrev BlockId := UInt32
 /-- The `ref` of an op reference that no declaration matched. -/
 def noRef : UInt32 := 0xFFFFFFFF
 
-/-- Type parameter `X` or `X: A` of an entry or contract head. -/
+/-- Type parameter `X` or `X: A & B` of an entry or contract head (Θ, §8.2.2).
+A bound is a class, an interface, or one of the capability names `Default`,
+`Ord`, `Native`, `ToVariant` and `NativeKey` (§2.7.1). -/
 structure TypeParam where
   name : String
-  bound : Option TyId
+  bounds : Array TyId
   deriving Repr, DecidableEq, Inhabited
 
-/-- One node of the type system A. Children are ids into the same table. -/
+/-- One node of the type system A. Children are ids into the same table.
+
+The named types without a declaration, beside the language's own (`int`,
+`float`, `String`, `Vector2`, `Variant`, `Array`, `Array[T]`, `Dictionary[K, V]`,
+`Callable`, ...), which are spelled as in source:
+- `Signal[P]`: a signal with signature, `P` the product of its parameters:
+  `Signal[()]`, `Signal[int]`, `Signal[(x: int, y: int)]`. `Signal` is the bare one;
+- `Task[R]`, `Settled[R]`, `Ticket[A]`: `()` stands for `void` in an argument;
+- `Type[T]`: the run-time description of type `T`, by which code with type
+  parameters handles values of them (§8.2.2: passed as an input, never read
+  off a value's layout). It carries no holding;
+- `Unowned[C]`: a reference to an object of the RefCounted class `C`, with its
+  binding, that neither keeps the object alive nor is a borrow, so it may
+  cross a wait: the receiver of a task body and of a method value (§5.3.1,
+  §4.2.3 point 1). A slot takes it as a locator where it takes a `C`;
+- `Fault`, `Reason`, `Site`, `Ctx`. -/
 inductive TyNode where
   /-- Language value type `T`, type parameter `X`, named type `name[A*]`,
   internal atom (`Nat`, `Ticket`, `V`, ...) and `Entry[λ]`. -/
   | named (name : String) (args : Array TyId)
-  /-- `T?`. -/
+  /-- `T?`, whose tags are `None()` and `Some(T)`. -/
   | option (a : TyId)
   /-- `(A1, A2, ...)`. -/
   | tuple (elems : Array TyId)
-  /-- `{ Tag1(...), Tag2(...) }`. -/
-  | sum (arms : Array (String × Array TyId))
+  /-- `(x: A1, y: A2)`: a struct's fields in declaration order, or the record
+  a signal of two or more parameters gives (§3.4.3). Two records are one type
+  where names and types agree in order. -/
+  | record (fields : Array (String × TyId))
+  /-- `{ Tag1(...), Tag2(x: A, ...) }`. A payload position has its field's
+  name, `""` where the declaration gives none. -/
+  | sum (arms : Array (String × Array (String × TyId)))
+  /-- `func(A, B =, ...C) -> R`: a function value with signature. The last
+  `opt` of `params` may be left out, `rest` is the element type of a variadic
+  tail, `res` is `()` for `void`. An `async func` with completion type `R` has
+  `res = Task[R]`: calling it starts the task. -/
+  | func (params : Array TyId) (opt : UInt32) (rest : Option TyId) (res : TyId)
   /-- `Empty+A`, written short for `{ Empty(), Full(A) }`. -/
   | emptyPlus (a : TyId)
   /-- `&A`. -/
@@ -41,10 +68,18 @@ inductive TyNode where
 
 inductive Lit where
   | int (v : Int64)
-  /-- Kept as written; no float arithmetic is defined here. -/
+  /-- Kept as written, with a point or an exponent (`1.5`, `1e-9`); no float
+  arithmetic is defined here. Infinities and NaN have no literal: they are
+  `floatOfBits` of an `int`. -/
   | float (text : String)
   | bool (b : Bool)
   | none
+  /-- `"..."`, `&"..."` and `^"..."`: a `String`, `StringName` or `NodePath`
+  that the program's image keeps. A use only borrows it, for as long as it
+  likes; a place that takes a holding needs a copy (`value.copy`). -/
+  | str (text : String)
+  | name (text : String)
+  | path (text : String)
   /-- Source position `L<line>_<from>_<to>` or `ℓ`. -/
   | loc (text : String)
   deriving Repr, DecidableEq, Inhabited
@@ -54,9 +89,17 @@ inductive Atom where
   | lit (l : Lit)
   deriving Repr, DecidableEq, Inhabited
 
-/-- `id [ "[" static_args "]" ]`. `ref` is the matched declaration: a builtin
-primitive for `pure`, a storage family for `load` and `swap`, a host request
-for `ask`, an entry for `call`; `noRef` when none matched. -/
+/-- `id [ "[" static_args "]" ]`. `ref` is the matched declaration: a primitive
+for `pure` (its position in `Prim.all`, or `Prim.all.size` and up for the rows
+of `Program.prims`), a storage family for `load` and `swap`, a host request for
+`ask`, an entry for `call`, a slot's contract for `call dispatch`; `noRef` when
+none matched, as for the `pure` forms that no row declares:
+- `make(...)` and `make.Tag(...)` build a value of the declared type, a
+  product or a sum;
+- `field.x(a)` reads field `x`, `field._0(a)` the first of a tuple;
+- `borrow(a)` lends a held value;
+- `type(w...)` describes the `T` of the declared type `Type[T]`, given the
+  descriptions of the type parameters `T` names. -/
 structure OpRef where
   name : String
   args : Array TyId
@@ -65,17 +108,20 @@ structure OpRef where
 
 inductive Callee where
   | op (r : OpRef)
+  /-- A function value: a variable of type `func(...)`, or `Entry[λ]`. -/
   | var (x : VarId)
+  /-- `dispatch k`: the entry that implements slot `k` for the class the
+  receiver's binding records (`Program.impls`). -/
+  | slot (r : OpRef)
   deriving Repr, DecidableEq, Inhabited
 
-/-- Argument of a fact: an input position of a contract (`#i`), a variable of
-the entry, a literal, or the content of the slot `s(locs)` of the storage
-family named `s` (`@s(locs)`), read where the fact is known. -/
+/-- Argument of a fact: a variable of the entry, a literal, or the content of
+the slot `s(locs)` of the storage family with name `s` and type arguments
+`targs` (`@s(locs)`, `@s[A*](locs)`), read where the fact is known. -/
 inductive CArg where
-  | pos (i : UInt32)
   | var (x : VarId)
   | lit (l : Lit)
-  | read (s : String) (locs : Array Atom)
+  | read (s : String) (targs : Array TyId) (locs : Array Atom)
   deriving Repr, DecidableEq, Inhabited
 
 /-- That primitive `pred` gives `true` on `args`; with `pred` empty, that the
@@ -131,6 +177,23 @@ inductive Edge where
   | endStop (a : Atom) (hand : Array VarId)
   deriving Repr, DecidableEq, Inhabited
 
+/-- What a borrow rests on (§8.2.3 point 3), and so what ends it. -/
+inductive Lender where
+  /-- A slot it was read from: the next `swap`, or step that may yield, ends it. -/
+  | slot
+  /-- The holding of `x`, which stays where it is as long as the borrow lives. -/
+  | held (x : VarId)
+  /-- The caller, which lent an input typed `&A` until the entry returns. -/
+  | caller
+  deriving Repr, DecidableEq, Inhabited
+
+/-- A borrow that a block needs on arrival: a parameter or carried variable
+typed `&A` or `Empty+&A`, and what it rests on. -/
+structure Loan where
+  var : VarId
+  lender : Lender
+  deriving Repr, DecidableEq, Inhabited
+
 /-- Σ② block contract: the variables carried over from predecessors, and
 facts and live borrows required on arrival. Stored with its block. Its
 holdings are not written: they are the parameters and carried variables whose
@@ -138,7 +201,7 @@ type carries a holding (`Program.owns`). -/
 structure BlockContract where
   uses : Array VarId := #[]
   facts : Array Fact := #[]
-  borrows : Array VarId := #[]
+  borrows : Array Loan := #[]
   deriving Repr, DecidableEq, Inhabited
 
 def BlockContract.isEmpty (c : BlockContract) : Bool :=
@@ -186,7 +249,37 @@ structure ExitSpec where
   kind : ExitKind
   deriving Repr, DecidableEq, Inhabited
 
-/-- Σ① entry contract λ. -/
+/-- An operand of a precondition term: `#i`, or a literal. -/
+inductive PArg where
+  | arg (i : Nat)
+  | lit (l : Lit)
+  deriving Repr, DecidableEq, Inhabited
+
+/-- An argument of a precondition's check: an operand, or a read `@s(...)` of
+storage family `s` on operands, at type arguments `targs`. -/
+inductive PLeaf where
+  | val (a : PArg)
+  | read (s : String) (targs : Array TyId) (locs : List PArg)
+  deriving Repr, DecidableEq, Inhabited
+
+/-- `pre TERM else K` (Σ③, Σ⑤, `call direct`): TERM is a check primitive
+`check(args)`, or one `bool` leaf (`check` empty, one argument); `K` is the
+program error raised where it is false. -/
+structure Pre where
+  check : String
+  args : List PLeaf
+  fault : String
+  deriving Repr, DecidableEq, Inhabited
+
+/-- Σ① entry contract λ: of an entry of this program, of an entry of another
+unit (`Program.units`), or of a slot.
+
+An entry with type parameters takes one input `Type[X]` for each, after its
+`Ctx`. An entry whose parameters may be left out takes them as one value of
+the sum `Args[G]` (§8.2.1): the tag `Aj` carries the first `j` of them, and the
+last tag also the `Array[C]` of a variadic tail, which the caller makes new.
+The entry starts with a `case` on it, whose arms evaluate the defaults that
+are missing. -/
 structure Contract where
   name : String
   typeParams : Array TypeParam
@@ -202,33 +295,66 @@ structure Contract where
   delta : Option Bool
   thread : Option String
   version : Option String
-  pre : Array Fact
+  /-- A slot: what every implementation of an overridable method, of an
+  accessor or of an interface's requirement takes and gives, seen from a call
+  through the class or interface that declares it. It has no entry of its
+  name; `dispatch` enters the entry that `impls` gives for the receiver. -/
+  slot : Bool := false
+  /-- What a call through a slot needs beside the call key's check, in order:
+  that the receiver's binding still holds. -/
+  pres : List Pre := []
   /-- The entry takes the holding of each input whose type carries one, and
   borrows an input typed `&A` until it returns. -/
   exits : Array ExitSpec
   effects : Array String
   deriving Repr, DecidableEq, Inhabited
 
-/-- An operand of a precondition term: `#i`, or a literal. -/
-inductive PArg where
-  | arg (i : Nat)
-  | lit (l : Lit)
+/-- A contract with type parameters, or a slot of such a contract, at the type
+arguments `targs`: `inputs` and `outputs` are its own with the arguments put
+in. A call names the row, so only the row is ever substituted. -/
+structure Inst where
+  name : String
+  targs : Array TyId
+  inputs : Array TyId
+  outputs : Array TyId
   deriving Repr, DecidableEq, Inhabited
 
-/-- An argument of a precondition's check: an operand, or a read `@s(...)` of
-storage family `s` on operands. -/
-inductive PLeaf where
-  | val (a : PArg)
-  | read (s : String) (locs : List PArg)
+/-- `impl owner: key = entry`. For a class, `entry` implements the slot `key`,
+at the slot's contract with the receiver typed `owner`; where neither the class
+nor a base has a row for a slot, the class is abstract. A lookup takes the
+nearest row up the class's chain. Where `owner` has type parameters, the
+dispatch reads the class's type arguments off the binding and passes a
+`Type[X]` for each. For a struct, the key `default.x` names the entry that
+gives field `x` its default (§5.1.2), which `value.default` and `value.decode`
+enter. -/
+structure Impl where
+  owner : String
+  key : String
+  entry : String
   deriving Repr, DecidableEq, Inhabited
 
-/-- `pre TERM else K` (Σ③, Σ⑤, `call direct`): TERM is a check primitive
-`check(args)`, or one `bool` leaf (`check` empty, one argument); `K` is the
-program error raised where it is false. -/
-structure Pre where
-  check : String
-  args : List PLeaf
-  fault : String
+/-- `unit "path" at "print" [names]`: what this program takes from another
+unit, by the names of its type declarations, contracts and storage families.
+Whatever no row lists is this program's own. The units are the scripts, by
+path, `engine` and `library`. A row listed here says what this program relies
+on. The loader compares it with the unit's own row and refuses the program
+where they differ; `print`, the fingerprint of the unit's rows, lets it skip
+the comparison. -/
+structure UnitRef where
+  name : String
+  print : String
+  names : Array String
+  deriving Repr, DecidableEq, Inhabited
+
+/-- A row of Σ④ that `Prim` does not have: a primitive on scalars, or on the
+engine's values without identity (`Vector2.add`). A result never carries a
+holding, and an operand is only read. -/
+structure PrimDecl where
+  name : String
+  targs : Array TyId := #[]
+  params : Array TyId
+  result : TyId
+  pres : List Pre := []
   deriving Repr, DecidableEq, Inhabited
 
 inductive Access where
@@ -237,15 +363,22 @@ inductive Access where
   deriving Repr, DecidableEq, Inhabited
 
 /-- Σ③ storage family. A slot whose content type carries a holding owns the
-holding of its content. -/
+holding of its content. A row of Σ③, Σ④ or Σ⑤ made for some types lists them
+in `targs`, and name and `targs` together are its key: the types of a row are
+never substituted. -/
 structure Storage where
   name : String
+  targs : Array TyId := #[]
   locators : Array TyId
   content : TyId
   access : Access
   shared : Bool
   /-- What reading or writing a slot needs first, checked in order. -/
   pres : List Pre := []
+  /-- What writing one needs beside, checked after `pres`: that the container
+  is not read-only (§4.4.4), or that a static slot is not of a class that
+  failed to start. -/
+  wpres : List Pre := []
   /-- The program error a read raises when it finds the slot `Empty`. -/
   empty : Option String := none
   deriving Repr, DecidableEq, Inhabited
@@ -264,9 +397,13 @@ structure Reply where
   kind : ReplyKind := .normal
   deriving Repr, DecidableEq, Inhabited
 
-/-- Σ⑤ host request ω. -/
+/-- Σ⑤ host request ω. Where the type arguments of a row name type
+parameters, its parameters start with a `Type[X]` for each of them: a value
+whose type names `X` is released by `(Type[X], ...)`, with the description
+that the entry took. -/
 structure Request where
   name : String
+  targs : Array TyId := #[]
   params : Array TyId
   /-- Argument positions whose holding the request takes. -/
   take : Array UInt32
@@ -280,6 +417,12 @@ structure Request where
   /-- The request raises the program error of this kind (`rt.fail[K]`): it
   takes the site of the error, and its one reply is that error. -/
   fails : Option String := none
+  /-- The contract of the entry that the request runs or wraps: `task.start`
+  runs it as a task's body, `func.new` makes a function value of it, which
+  owns the values captured and lends them to each call, as the first inputs
+  after `Ctx`. The request's parameters and replies follow from that
+  contract. -/
+  enters : Option String := none
   /-- What the request needs before it is asked, checked in order. -/
   pres : List Pre := []
   replies : Array Reply
@@ -288,22 +431,39 @@ structure Request where
 /-- Named types used by `name[A*]`. Not one of Σ's five tables. -/
 inductive TypeDecl where
   /-- A reference class, with its direct base class if it has one, its type
-  parameters (`Task[R]`), and whether its values carry the binding they were
-  formed with (`bound`: a script class or an interface, §8.2.2). -/
+  parameters (`Task[R]`), whether its values carry the binding they were
+  formed with (`bound`: a script class or an interface, §8.2.2), the type
+  arguments its base class is taken at, and the interfaces it lists. -/
   | cls (name : String) (base : Option String) (params : Array String) (bound : Bool)
-  | sum (name : String) (params : Array String) (body : TyId)
+      (baseArgs : Array TyId) (ifaces : Array TyId)
+  /-- An interface and its parents. Its values carry a binding. -/
+  | iface (name : String) (params : Array String) (parents : Array TyId)
+  /-- A struct, whose `body` is a record, or an enum with payloads, `Result`
+  or `Settled`, whose `body` is a sum. -/
+  | data (name : String) (params : Array String) (body : TyId)
+  /-- An enum without payloads, by its distinct numbers, each with the first
+  name declared for it: a `case` on a value has one arm for each. The values
+  of an `isOpen` one, the engine's, may be other numbers too, so no `case`
+  takes it. -/
+  | enum (name : String) (isOpen : Bool) (cases : Array (String × Int64))
   deriving Repr, DecidableEq, Inhabited
 
 def TypeDecl.name : TypeDecl → String
-  | .cls n .. | .sum n .. => n
+  | .cls n .. | .iface n .. | .data n .. | .enum n .. => n
 
-/-- Σ④ is the builtin primitive table in `CoreK.Prim`; it is not written in text. -/
+/-- One unit: the classes of one script file, inner classes included, with
+their entries, or a part of the library. Σ④'s rows of `CoreK.Prim` are not
+written in text; the others are `prims`. -/
 structure Program where
   types : Array TyNode
   typeDecls : Array TypeDecl
+  units : Array UnitRef := #[]
+  prims : Array PrimDecl := #[]
   storages : Array Storage
   requests : Array Request
   contracts : Array Contract
+  insts : Array Inst := #[]
+  impls : Array Impl := #[]
   /-- What every `call` of an entry needs first (`call direct pre ...`), the
   call depth check; its terms use no operand. -/
   callPres : List Pre := []

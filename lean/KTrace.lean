@@ -64,21 +64,7 @@ def parseAnswer (p : Program) (cmd body : String) : Option Input := do
   | "stop", [r] => return .stop (← parseValue r) store
   | _, _ => none
 
-def showV : Value → String
-  | .int v => toString v.toInt
-  | .bool b => toString b
-  | .obj o => s!"obj{o}"
-  | .bound o b => s!"obj{o}@{b}"
-  | .fault n => s!"fault{n}"
-  | .reason n => s!"reason{n}"
-  | .site => "site"
-  | .ticket n => s!"ticket{n}"
-  | .ctx c n => s!"{match c with | .sync => "sync" | .run => "run"}{n}"
-  | .unit => "()"
-  | .empty => "Empty"
-  | .full v => s!"Full({showV v})"
-
-def showVs (vs : List Value) : String := ", ".intercalate (vs.map showV)
+def showVs (vs : List Value) : String := ", ".intercalate (vs.map Value.show)
 
 def showStatus : Status → String
   | .run => "running"
@@ -87,10 +73,10 @@ def showStatus : Status → String
   | .stuck why => s!"stuck {repr why}"
 
 def showEvent (p : Program) : Event → String
-  | .load s key got => s!"load {slot s key}={showV got}"
-  | .swap s key new old => s!"swap {slot s key}:{(new.map showV).getD "Empty"}<-{showV old}"
+  | .load s key got => s!"load {slot s key}={got.show}"
+  | .swap s key new old => s!"swap {slot s key}:{(new.map Value.show).getD "Empty"}<-{old.show}"
   | .ask r args => s!"{(p.requests[r.toNat]?.map (·.name)).getD "?"}({showVs args})"
-  | .park t => s!"await {showV t}"
+  | .park t => s!"await {t.show}"
 where
   slot (s : UInt32) (key : List Value) : String :=
     s!"{(p.storages[s.toNat]?.map (·.name)).getD "?"}[{showVs key}]"
