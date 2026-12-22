@@ -44,6 +44,7 @@ const KEY_A := "mine"
 
 
 #> 2.6.1d: a weak reference does not hold the object, and gives none when it is gone
+#> needs Godot
 #> call weak()
 #>   a
 #>   drop a

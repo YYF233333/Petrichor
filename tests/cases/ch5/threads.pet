@@ -9,6 +9,7 @@ async func wait() -> void:
 
 
 #> 5.3.6.1: another thread cannot stop a task, which goes on unharmed
+#> needs Godot
 #> call start()
 #> call from_thread()
 #>   ! ForeignThread at `kept.unwrap().cancel()`

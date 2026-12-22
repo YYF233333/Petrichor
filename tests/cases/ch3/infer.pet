@@ -76,6 +76,16 @@ func both(x: float, name: StringName) -> String:
 	print(Rect2(0, 0, 1, 2))
 
 
+#> 3.3.2b: a packed array from a literal, and from a bare array that the engine converts
+#> call packed()
+#>   [] [1.0, 2.5]
+#>   [7, 0, 2, 0]
+@reflect func packed() -> void:
+	print(PackedInt32Array([]), " ", PackedFloat32Array([1, 2.5]))
+	var bare: Array = ["7", "a", 2.9, null]
+	print(PackedInt32Array(bare))
+
+
 #> 3.3.1c 3.7.1.3: a function in a `Callable` variable is still called by its signature
 #> call in_callable()
 #>   3

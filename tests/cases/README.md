@@ -70,6 +70,12 @@ says so.
 Every case is a run of its own, with no class initialized. After its last step
 the host lets go of the object; what is seen then does not count.
 
+A line `#> needs Godot` directly below the first one marks a case whose result
+depends on what the engine does by itself, beyond making, holding and freeing
+objects, its values and containers, signals and frames: on its nodes, scenes and
+files, on scripts put on an object, or on calls by name. A runner that has
+neither Godot nor a model of these leaves out the cases with this line.
+
 A runner adds no code to a program: the host can call the methods marked
 `@reflect`, as any host may. A runner that cannot take a step yet leaves out the
 cases with it, and says which and why; it never passes them.

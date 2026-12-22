@@ -31,6 +31,7 @@ var query := ""
 
 
 #> 3.7.1.2b 3.7.1.2c 3.1.3a: `not x is T` with `or` and `continue`, and `as` after `is`
+#> needs Godot
 #> call tests()
 #>   label Title
 #>   control 2
@@ -53,6 +54,7 @@ var query := ""
 
 
 #> 3.7.1.5d 3.2.1f: a value or null by a condition, with a test for two classes
+#> needs Godot
 #> call or_null()
 #>   true
 #>   false

@@ -14,6 +14,7 @@ func hidden() -> void:
 
 
 #> 6.4.1k 6.4.1l: an array without a form in the engine comes back as a plain one, shared or made anew
+#> needs Godot
 #> call there_and_back()
 #>   [1, <null>]
 #>   Ok([Some(1), None])
@@ -29,6 +30,7 @@ func hidden() -> void:
 
 
 #> 6.3.2.1e: an error behind a call by name is reported there, and the caller gets nothing
+#> needs Godot
 #> call goes_on()
 #>   ! IntDivByZero at `1 / zero`
 #>   <null>
@@ -37,6 +39,7 @@ func hidden() -> void:
 
 
 #> 6.3.2.2a 6.3.2.2b: the engine's list of methods has what is published, with the defaults that are constant
+#> needs Godot
 #> call listed()
 #>   true false
 #>   [3, <null>]
@@ -53,6 +56,7 @@ class Ticks extends Node:
 
 
 #> 6.3.1.4: an override of a virtual function has its name, a virtual without one has not
+#> needs Godot
 #> call virtual_by_name()
 #>   process 0.5
 #>   ! CallFailed at `t.call("_physics_process", 0.5)`
@@ -64,6 +68,7 @@ class Ticks extends Node:
 
 
 #> 6.3.4b: a bare signal answers with a code where a typed one fails
+#> needs Godot
 #> call connected_twice()
 #>   0
 #>   31
@@ -79,6 +84,7 @@ func on_told(n: int) -> void:
 
 
 #> 6.3.4b: a deferred call comes later
+#> needs Godot
 #> call deferred()
 #>   emitted
 #> frame
@@ -90,9 +96,10 @@ func on_told(n: int) -> void:
 
 
 #> 6.6.3.1c: a scene packed anew under a view of its old root is asked again when it is used
+#> needs Godot
 #> call packed_anew()
 #>   Node2D
-#>   ! ? at `view.instantiate()`
+#>   ! SceneRoot at `view.instantiate()`
 @reflect func packed_anew() -> void:
 	var scene := PackedScene.new()
 	pack(scene, Node2D.new())

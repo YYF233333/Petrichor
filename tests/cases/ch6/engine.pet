@@ -3,6 +3,7 @@ extends Node
 
 
 #> 6.2.2d: a whole number that the engine would cut off does not go there
+#> needs Godot
 #> call narrow()
 #>   5
 #>   ! NarrowInt at `node.set_process_priority(n)`
@@ -18,6 +19,7 @@ func set_priority(node: Node, n: int) -> void:
 
 
 #> 6.2.2a: what the engine promises and does not give is an error
+#> needs Godot
 #> call no_tree()
 #>   ! NullFromEngine at `node.get_tree()`
 @reflect func no_tree() -> void:
@@ -27,6 +29,7 @@ func set_priority(node: Node, n: int) -> void:
 
 
 #> 6.2.2b: children found by a written class have that class
+#> needs Godot
 #> call by_class()
 #>   1 text
 @reflect func by_class() -> void:
@@ -41,6 +44,7 @@ func set_priority(node: Node, n: int) -> void:
 
 
 #> 6.2.3a: `try_` gives the reason where the engine only gives nothing
+#> needs Godot
 #> call opened()
 #>   None
 #>   Err(7)
@@ -50,6 +54,7 @@ func set_priority(node: Node, n: int) -> void:
 
 
 #> 6.2.3b1: an object that is counted is not freed by hand
+#> needs Godot
 #> call free_counted()
 #>   ! FreeRefused at `o.free()`
 #>   drop a
@@ -61,6 +66,7 @@ func free_any(o: Object) -> void:
 
 
 #> 6.2.3b2: nor one whose method the engine is just calling
+#> needs Godot
 #> call frees_itself()
 #>   ! FreeRefused at `self.free()`
 #> call still_there()
@@ -83,6 +89,7 @@ class Short extends Node:
 
 
 #> 6.2.3c 4.2.2.2a: one that only this language is calling can go, and its method runs on without it
+#> needs Godot
 #> call ends()
 #>   ends
 #>   runs on
@@ -92,6 +99,7 @@ class Short extends Node:
 
 
 #> 6.6.2.2d: a path that leads nowhere is an error, or `None` if that is asked for
+#> needs Godot
 #> call no_child()
 #>   None
 #>   ! NodeMissing at `node.get_node(path)`
@@ -117,6 +125,7 @@ class Needs extends Node:
 
 
 #> 6.6.3.1d: a copy of a node has what is stored, and must not lack anything
+#> needs Godot
 #> call copies()
 #>   5 2
 #>   ! RequiredMissing at `needs.duplicate()`
@@ -134,6 +143,7 @@ class Needs extends Node:
 
 
 #> 6.6.3.2b: what cannot be loaded is `None`
+#> needs Godot
 #> call loaded()
 #>   None
 @reflect func loaded() -> void:

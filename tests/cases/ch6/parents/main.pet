@@ -3,11 +3,12 @@ extends Node
 
 
 #> 6.6.2.3d: they are checked each time that they are read
+#> needs Godot
 #> call read_parent()
 #>   Home
-#>   ! ? at `get_parent()`
+#>   ! ParentType at `get_parent()`
 #> call read_owner()
-#>   ! ? at `self.owner`
+#>   ! ParentType at `self.owner`
 @reflect func read_parent() -> void:
 	var home := Node2D.new()
 	home.name = "Home"

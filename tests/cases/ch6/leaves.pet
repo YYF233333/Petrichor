@@ -26,6 +26,7 @@ static func rolled() -> float:
 
 
 #> 6.5.2.2b 6.5.2.2c: the first field brings in the defaults, and the last one stores the whole
+#> needs Godot
 #> call write("damage", 5)
 #>   default speed
 #>   set 5
@@ -35,6 +36,7 @@ static func rolled() -> float:
 #>   set 6
 
 #> 6.5.2.2a 6.5.2.2c: until it is whole its fields can be read by name, and the struct cannot
+#> needs Godot
 #> call write("speed", 3.0)
 #> call read("speed")
 #>   3.0
@@ -48,6 +50,7 @@ static func rolled() -> float:
 #>   3.0
 
 #> 6.5.2.2a: a value that does not fit takes nothing away
+#> needs Godot
 #> call write("speed", 3.0)
 #> call write("speed", null)
 #> call write("speed", "text")

@@ -11,6 +11,7 @@ func say(text: String, value: int) -> int:
 
 
 #> 4.3.2.2c 4.3.2.3b: a component of a point of a line: the array is read, changed and set as one
+#> needs Godot
 #> call point_of_line()
 #>   index
 #>   [(0.0, 0.0), (5.0, 1.0)]

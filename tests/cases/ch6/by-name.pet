@@ -37,6 +37,7 @@ func hidden() -> int:
 
 
 #> 6.3.1.1 6.3.2.1a 6.3.2.1f 6.1.1b: a method with `@reflect`, which fills in its defaults itself
+#> needs Godot
 #> call calls()
 #>   3
 #>   6
@@ -48,6 +49,7 @@ func hidden() -> int:
 
 
 #> 6.3.1 6.3.2.1d 6.1.1b: any other method, or arguments that do not fit, and the call fails
+#> needs Godot
 #> call not_published()
 #>   ! CallFailed at `call("hidden")`
 #> call wrong_kind()
@@ -70,6 +72,7 @@ func hidden() -> int:
 
 
 #> 6.1.2.2a 6.1.2.2b 6.1.2.2e: an array comes in as itself if its tag is the one asked for
+#> needs Godot
 #> call typed_array()
 #>   3
 #>   [1, 2, 1]
@@ -86,6 +89,7 @@ func hidden() -> int:
 
 
 #> 6.3.2.1b 6.3.1.2: properties by name go through their accessors, others and the struct itself have no name
+#> needs Godot
 #> call properties()
 #>   5 10
 #>   set 6
@@ -101,6 +105,7 @@ func hidden() -> int:
 
 
 #> 6.3.2.1d: a value that does not fit, or has no way in, is turned away
+#> needs Godot
 #> call refused()
 #>   5 10 3
 @reflect func refused() -> void:
@@ -111,6 +116,7 @@ func hidden() -> int:
 
 
 #> 6.5.1.1 6.5.2.1a 6.5.2.1b: an exported struct is read and written field by field
+#> needs Godot
 #> call leaves()
 #>   1 (1, 2)
 #>   Hit(damage = 4, at = (1, 2))
@@ -123,6 +129,7 @@ func hidden() -> int:
 
 
 #> 6.3.2.1b 6.3.3a: a method read by name is a function of this object
+#> needs Godot
 #> call method_by_name()
 #>   5
 #>   true false
@@ -135,6 +142,7 @@ func given(c: Callable) -> Callable:
 
 
 #> 6.3.1.1 6.3.2.2a: a signal with `@reflect` can be connected and emitted by name
+#> needs Godot
 #> call signal_by_name()
 #>   told 3
 @reflect func signal_by_name() -> void:
@@ -152,6 +160,7 @@ class Second extends First:
 
 
 #> 6.3.1: an override is reached by the name and the arguments that its base has published
+#> needs Godot
 #> call as_published()
 #>   1 10
 #>   2 3
@@ -183,6 +192,7 @@ class Deeper extends Dynamic:
 
 
 #> 6.3.2.1c: a name that nothing has goes to `_get` and `_set`, from the derived class to its base
+#> needs Godot
 #> call dynamic()
 #>   asked for extra
 #>   5

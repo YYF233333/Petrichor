@@ -29,6 +29,7 @@ class Unready extends Base:
 
 
 #> 5.1.1.2: `@onready` values come from the base on, before `_ready`, over what was written before, without the setter
+#> needs Godot
 #> call ready_order()
 #>   plain
 #>   made
@@ -47,6 +48,7 @@ class Unready extends Base:
 
 
 #> 5.1.1.2: they are evaluated once, also when `_ready` runs again
+#> needs Godot
 #> call ready_twice()
 #>   plain
 #>   Base a
@@ -67,6 +69,7 @@ class Unready extends Base:
 
 
 #> 5.1.1.2 2.6.3.2: an inherited `_ready` runs after the derived class's values
+#> needs Godot
 #> call inherited_ready()
 #>   plain
 #>   Base a
@@ -79,6 +82,7 @@ class Unready extends Base:
 
 
 #> 5.1.1.2: `_ready` called by the program is a method like others
+#> needs Godot
 #> call called_by_hand()
 #>   plain
 #>   ! SlotEmpty at `print("Base ready ", a)`
@@ -100,6 +104,7 @@ class Armed extends Node:
 
 
 #> 5.1.2.2d4 4.1.3.1b: a node that got its script from outside is asked for its members when it enters the tree, and the error stands at the member
+#> needs Godot
 #> call enters_without_member()
 #>   init
 #>   attached
@@ -115,6 +120,7 @@ class Armed extends Node:
 
 
 #> 5.1.2.2b3 5.1.2.2d3: what a scene does not store and `_init` does not set is missing in its instance
+#> needs Godot
 #> call instance_lacks_member()
 #>   init
 #>   packed
@@ -131,6 +137,7 @@ class Armed extends Node:
 
 
 #> 5.1.2.2b3: the instance of a scene has the first values and `_init` of its class, not the state of the node packed
+#> needs Godot
 #> call instance_is_new()
 #>   plain
 #>   plain

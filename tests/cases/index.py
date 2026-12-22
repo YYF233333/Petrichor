@@ -29,6 +29,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 KINDS = re.compile(r"^fault (\w+)", re.M).findall((ROOT / "tests" / "core-e" / "pending" / "methods.txt").read_text(encoding="utf-8"))
 STEPS = re.compile(r"release build|new|frame|call \w+\(.*\)")
+NEEDS = " needs Godot"
 ADDRESS = r"\d(?:\.\d+)+(?:[a-z]\d*)*"
 FAILURE = re.compile(r"! (\w+|\?) at `([^`]+)`")
 REFUSAL = re.compile(r"([a-z_]+) at `([^`]+)`")
@@ -131,6 +132,8 @@ def malformed(case, code, refused):
     where = f"{path.relative_to(HERE).as_posix()}:"
     if not named:
         yield f"{where}{number}: no line with rules above this one"
+    if lines and lines[0][1] == NEEDS:
+        lines = lines[1:]
     if bool(lines) == refused:
         yield f"{where}{number}: " + ("a step in a program with errors" if lines else "no step")
     for number, body in lines:
@@ -232,7 +235,8 @@ def main(accept):
         for a in bare:
             if a not in reasons:
                 print(f"  {a} {brief(spec[a][0])}")
-    print(f"{len(found)} cases in {len({program(case[0]) for case in found})} programs")
+    godot = sum(bool(case[4]) and case[4][0][1] == NEEDS for case in found)
+    print(f"{len(found)} cases in {len({program(case[0]) for case in found})} programs, {godot} that need Godot")
     print("\n".join(errors) or "no errors")
     return bool(errors)
 
