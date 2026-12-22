@@ -166,6 +166,12 @@ structure Here where
 /-- Where control goes on, with what values, holdings and epoch. `none`: it does not. -/
 abbrev Out := Option (List V × List (Nat × Hold) × Nat)
 
+/-- The class or interface `C` of an `Unowned[C]`. -/
+def unowned? (p : Program) (t : TyId) : Option TyId :=
+  match p.types[t.toNat]? with
+  | some (.named "Unowned" #[c]) => some c
+  | _ => none
+
 structure Cx where
   p        : Program
   own      : TyId → Bool
@@ -209,6 +215,12 @@ def make (h : Here) (t : T) : M (V × List (Nat × Hold)) := do
     let n ← fresh
     return (val t (some n), h.holds ++ [(h.lvl, n)])
   else return (val t, h.holds)
+
+/-- The value rests on nothing that ends, or its type shows what it rests on. An `Unowned`
+rests on a holding that its type does not name, so nobody may keep it: only the operation
+that gets it knows that the holding is there until it is done. -/
+def lasts (v : V) : Bool :=
+  v.lender == .always || match v.ty with | .id t => (unowned? cx.p t).isNone | _ => true
 
 /-! ## Operations -/
 
@@ -311,7 +323,7 @@ def fitsPlace (p : Program) : Way → V → Bool
   | .lend t, v => v.ty == t || v.ty == .ref t
   | .locate t, v => v.ty == t || v.ty == .ref t ||
     match v.ty, t with
-    | .id u, .id t => p.types[u.toNat]? == some (.named "Unowned" #[t])
+    | .id u, .id t => unowned? p u == some t
     | _, _ => false
 
 /-- What the operation takes. -/
@@ -374,13 +386,16 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
     let v ← one
     -- Of two classes the table tells. For the rest it is `Sub` that has to hold.
     let cls (t : TyId) := (cx.p.className t).isSome
-    if let some u := v.ty.row? then need (!(cls u && cls t) || cx.p.sub u t) s!"{what}: the type is not above"
-    -- The receiver of a method (§8.2.1): it has no holding, and rests on that of `v`, or on
-    -- what lends `v`.
-    let receiver : Bool := match v.ty.row? with
-      | some u => cx.p.types[t.toNat]? == some (.named "Unowned" #[u])
-      | none => false
-    if receiver then return some ([val (cx.t t) none (lenderOf v)], h.holds, h.epoch)
+    let above (u t : TyId) : M Unit := need (!(cls u && cls t) || cx.p.sub u t) s!"{what}: the type is not above"
+    let from_ := v.ty.row?.bind (unowned? cx.p)
+    if let some b := unowned? cx.p t then
+      -- The receiver of a method (§8.2.1). It has no holding, and rests on that of `v`, or on
+      -- what `v` rests on itself: a `&C`, or an `Unowned[C]` of a class below.
+      let some c := from_ <|> v.ty.row? | throw s!"{what}: no reference"
+      above c b
+      return some ([val (cx.t t) none (lenderOf v)], h.holds, h.epoch)
+    need from_.isNone s!"{what}: an unowned reference as something that is kept"
+    if let some u := v.ty.row? then above u t
     match v.ty with
     | .ref _ => return some ([{ v with ty := .ref (cx.t t) }], h.holds, h.epoch)
     | _ =>
@@ -398,6 +413,7 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
     let some xs := seg <|> (((tags cx.p t).getD []).lookup (if tag == "" then "fields" else tag))
       | throw s!"{what}: no such tag"
     need (xs.length == vs.length) s!"{what}: another number of parts"
+    need (vs.all cx.lasts) s!"{what}: keeps an unowned reference"
     let holds ← operands cx.p h what ((xs.map fun (_, a) => Way.take (cx.t a)).zip vs)
     if cx.owns (cx.t t) then
       let n ← fresh
@@ -439,6 +455,9 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
     cx.exits (if sure then { s with checks := [] } else s) what
     need ((s.args.zip vs).all fun (_, v) => s.enters.isNone || v.ty != named cx.p "Ctx" || v.run)
       s!"{what}: a call with another context than the run's"
+    match o with
+    | .full _ | .swapIn _ => need (vs.all cx.lasts) s!"{what}: keeps an unowned reference"
+    | _ => pure ()
     if s.raises then return none
     -- Before it runs, the epoch that its results belong to.
     let epoch ← if s.ends then fresh else pure h.epoch
@@ -609,7 +628,7 @@ def expr (h : Here) : Expr → M Out
     | none => return none
     | some (vs, holds, epoch) =>
       need (vs.map (·.ty) == j.params.map (·.1)) "a jump with values of other types"
-      need (vs.all fun v => alive holds epoch v && !v.ty.isRef) "a jump passes a value that has moved, or a borrow"
+      need (vs.all fun v => alive holds epoch v && !v.ty.isRef && cx.lasts v) "a jump passes a value that has moved, or a borrow"
       let args := (j.params.zip vs).map fun ((_, m, k), v) => (m, k, v.hold)
       let moved := vs.filterMap (·.hold)
       need (moved.eraseDups.length == moved.length) "a jump passes one value twice"
@@ -701,6 +720,8 @@ def entry (p : Program) (own : TyId → Bool) (entries : Array String) (e : EEnt
   let some c := p.contractOf e.name | throw "no contract"
   unless e.params.map (·.2) == c.inputs.toList && e.outputs == c.outputs.toList do throw "the head differs from the contract"
   let cx : Cx := { p, own, contract := c, entries }
+  -- The caller could not know what it rests on.
+  if e.outputs.any fun t => (unowned? p t).isSome then throw "it gives back an unowned reference"
   let go : M Unit := do
     let (ins, held) ← e.params.foldlM (init := (([] : List V), ([] : List (Nat × Hold)))) fun (vs, holds) (_, t) => do
       let (v, holds) ← cx.make { holds } (cx.t t)
