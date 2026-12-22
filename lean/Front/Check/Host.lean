@@ -228,9 +228,9 @@ where
   weakRef (N : Names) : Row [.cls (.engine c) []] (.option object) :=
     request N `object.weakref_get [object] [0]
 
-/-- The method `m` that the class `c` of the engine declares: `x.m(...)`, where `x` is seen as
-a `c`, or `C.m(...)` of a static one. `x` is the first operand. -/
-def ofClass (c m : NameId) (f : HostFunc) : Option Entry :=
+/-- The method `m` of the class `c` of the engine with the types that its API says.
+`ofClass` (Check/Scenes.lean) looks first whether the project says more. -/
+def asDeclared (c m : NameId) (f : HostFunc) : Option Entry :=
   (special c m).or <|
     let self : List Ty := if f.static then [] else [.cls (.engine c) []]
     entry self (f.params.map (·.type.ty)) (f.rest.map (·.ty)) f.result.ty (fun _ => some [])

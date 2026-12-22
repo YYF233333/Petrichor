@@ -17,7 +17,6 @@ def hasMethod (t : Ty) (n : NameId) : Bool :=
   match t with
   | .array _ => n == Front.Word.duplicate || n == Front.Word.hash
   | .func .. => n == Front.Word.callv || n == Front.Word.bind
-  | .packedScene _ => n == Front.Word.instantiate || n == Front.Word.pack
   | _ => false
 
 /-- `T.n(...)`: `Task.all`, `int.try_from`. Every type has `try_from` (§6.4.1). -/

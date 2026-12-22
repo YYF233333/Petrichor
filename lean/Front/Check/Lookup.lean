@@ -1,4 +1,4 @@
-import Front.Check.Tasks
+import Front.Check.Scenes
 
 /-
 How the checker finds what the language has under a name, an operator or a type. A name is
@@ -47,6 +47,7 @@ def methods (receiver : Ty) (n : NameId) (around : Around := {}) : List Entry :=
     | .builtin .bareCallable => ofCallable n
     | .signal _ ps => ofSignal ps n around
     | .task r => ofTask r n around
+    | .packedScene t => ofScene t n
     | .func .. => ofFunction receiver n around.argument
     | .builtin b => if b.elem?.isSome then under Table.packedMethods n else []
     | _ => []
@@ -104,7 +105,7 @@ def constant (n : NameId) : Option (Form [] float) :=
   | _ => none
 
 /-- The functions of the language that `n(...)` calls with this many arguments. -/
-def called (n : NameId) (given : Nat) : List Entry :=
+def called (n : NameId) (given : Nat) (around : Around := {}) : List Entry :=
   if !isFunction n then [] else
   match n with
   | Front.Word.str => [onAny given string joined]
@@ -135,6 +136,7 @@ def called (n : NameId) (given : Nat) : List Entry :=
       (floats ++ ints).map fun v => Host.one [.builtin v, .builtin v] (.builtin v) (Host.named v "snapped")
   | Front.Word.snappedi => [snappedInt .int .int, snappedInt .float .int, snappedInt .int .float, snappedInt .float .float].filterMap id
   | Front.Word.range => range
+  | Front.Word.load => [load around.wanted]
   | n => under Table.functions n
 
 /-! ## Operators -/

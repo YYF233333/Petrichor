@@ -335,4 +335,65 @@ def indexed : List (Option String) :=
 #guard rowsOf (Builtin.Host.tried Front.Word.Node 9999 (api [str] (.option nodeTy) true) mode) 1 ==
   ["request engine.try.Node.x9999(String) borrow [0] yields { ok(Result[Node, int]) failed(Fault) fault }"]
 
+/-! ## Nodes, scenes and resources -/
+
+abbrev enemy : Ty := .cls (.script ⟨3, 7⟩) []
+abbrev resource : Ty := .cls (.engine Front.Word.Resource) []
+def wanted (t : Ty) : Builtin.Around := { wanted := some t }
+
+/-- The types that the forms of an entry give, as far as their code keeps the rules. -/
+def keeps (e : Option Builtin.Entry) (given : List Nat) : List (Nat × Ty) :=
+  match e with
+  | none => []
+  | some e => given.filterMap fun n => (e.form [] n).bind fun f => if (unfit f).isNone then some (n, e.result []) else none
+
+/-- A method of a class of the engine with these types, as the project says it. -/
+def ofThe (c m : UInt32) (ps : List Ty) (r : Ty) (around : Builtin.Around := {}) : Option Builtin.Entry :=
+  Builtin.Host.ofClass c m (api ps r) around
+
+abbrev atPath : List Ty := [.builtin .nodePath]
+#guard keeps (ofThe Front.Word.Node Front.Word.get_node atPath nodeTy) [1] == [(1, nodeTy)]
+#guard keeps (ofThe Front.Word.Node Front.Word.get_node atPath nodeTy (wanted enemy)) [1] == [(1, enemy)]
+#guard keeps (ofThe Front.Word.Node Front.Word.get_node_or_null atPath (.option nodeTy) (wanted enemy)) [1] == [(1, .option enemy)]
+#guard keeps (ofThe Front.Word.Node Front.Word.get_parent [] (.option nodeTy)) [0] == [(0, .option nodeTy)]
+#guard keeps (ofThe Front.Word.Node Front.Word.get_parent [] (.option nodeTy) (wanted enemy)) [0] == [(0, enemy)]
+-- `get_owner()` stays loose, and `owner` does not.
+#guard keeps (ofThe Front.Word.Node Front.Word.get_owner [] (.option nodeTy) (wanted enemy)) [0] == [(0, .option nodeTy)]
+#guard [none, some enemy].map (fun t => (Builtin.owner t).1) == [.option nodeTy, enemy]
+#guard [unfit (Builtin.owner none).2, unfit (Builtin.owner (some enemy)).2, unfit (Builtin.nodeAt enemy "%Head/Cam"),
+  unfit (Builtin.parentAs enemy), unfit (Builtin.autoload "Game" enemy), unfit (Builtin.preloaded (.packedScene enemy) "res://e.tscn"),
+  unfit (Builtin.preloaded resource "res://e.tres")] == List.replicate 7 none
+#guard ((codeOf [.plain [nodeTy] _ (Builtin.nodeAt enemy "%Head/Cam")] 1).splitOn "node.get[Script3_7]](x_1, ^\"%Head/Cam\")").length == 2
+
+-- `node.shoot.rpc(3, "a")` and `rpc_id(1, 3, "a")`
+#guard keeps (Builtin.rpcOf false "shoot" [int, str]) [1, 2] == [(2, .void)]
+#guard keeps (Builtin.rpcOf true "shoot" [int, str]) [2, 3] == [(3, .void)]
+#guard keeps (Builtin.rpcOf false "stop" []) [0] == [(0, .void)]
+#guard (rowsOf (Builtin.rpcOf true "shoot" [int]) 2).any
+  (·.startsWith s!"request engine.call.Node.x{Front.Word.rpc_id}(Node, int, StringName, Array) borrow [0, 2, 3] yields")
+
+#guard (Builtin.methods (.packedScene enemy) Front.Word.instantiate).flatMap (fun e => keeps (some e) [0, 1]) == [(0, enemy), (1, enemy)]
+#guard (Builtin.methods (.packedScene enemy) Front.Word.pack).flatMap (fun e => keeps (some e) [1]) == [(1, Builtin.errorTy)]
+-- A `PackedScene` whose root nobody knows gives a `Node`.
+#guard keeps (ofThe Front.Word.PackedScene Front.Word.instantiate [int] (.option nodeTy)) [1] == [(1, nodeTy)]
+#guard (Builtin.called Front.Word.load 1).flatMap (fun e => keeps (some e) [1]) == [(1, .option resource)]
+#guard (Builtin.called Front.Word.load 1 (wanted (.packedScene enemy))).flatMap (fun e => keeps (some e) [1]) ==
+  [(1, .option (.packedScene enemy))]
+
+-- A copy has the type of what is copied, where the flags keep the script.
+#guard keeps (ofThe Front.Word.Node Front.Word.duplicate [int] nodeTy (wanted enemy)) [1] == [(1, enemy)]
+#guard keeps (ofThe Front.Word.Node Front.Word.duplicate [int] (.option nodeTy)) [1] == [(1, nodeTy)]
+#guard keeps (ofThe Front.Word.Resource Front.Word.duplicate [.builtin .bool] resource) [1] == [(1, resource)]
+#guard rowsOf (ofThe Front.Word.Node Front.Word.duplicate [int] nodeTy (wanted enemy)) 1 ==
+  [s!"request engine.call.Node.x{Front.Word.duplicate}(Node, int) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed " ++
+    "{ ok(Node) null(Fault) fault }",
+   "request object.as[Script3_7](Object) borrow [0] { done(Script3_7?) }",
+   "request object.deliver[Script3_7](Script3_7) yields { done(Script3_7) failed(Fault) fault }"]
+
+-- `find_children("*", "Camera2D")`, and without a literal class
+def children (around : Builtin.Around) : Option Builtin.Entry :=
+  Builtin.Host.ofClass Front.Word.Node Front.Word.find_children { api [str, str] (.array nodeTy) with filter := some 1 } around
+#guard keeps (children (wanted enemy)) [2] == [(2, .array enemy)]
+#guard keeps (children {}) [2] == [(2, .array nodeTy)]
+
 end Problems.Table.Builtin
