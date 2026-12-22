@@ -37,12 +37,12 @@ script.A.func.grow(ctx: Ctx, p: script.A.Pose) -> (script.A.Pose) {
         op[ask value.copy[script.A.Pose]](p) @grow#func_2
     } in
     let (q_1) = replace(q_0, scope s_1 {
-        let (at_0) = op[field at](q_0) @grow#func_6 in
-        op[make script.A.Pose](op[Vector2.with_x](at_0, op[addFloat](op[Vector2.x](at_0) @grow#func_7, 0x3ff8000000000000) @grow#func_3) @grow#func_3, op[ask value.copy[Array[String]]](op[field tags](q_0) @grow#func_3) @grow#func_3, op[field scale](q_0) @grow#func_3) @grow#func_3
+        let (at_0) = op[field script.A.Pose at](q_0) @grow#func_6 in
+        op[make script.A.Pose](op[Vector2.with_x](at_0, op[addFloat](op[Vector2.x](at_0) @grow#func_7, 0x3ff8000000000000) @grow#func_3) @grow#func_3, op[ask value.copy[Array[String]]](op[field script.A.Pose tags](q_0) @grow#func_3) @grow#func_3, op[field script.A.Pose scale](q_0) @grow#func_3) @grow#func_3
     }) in
     seq(
         scope s_2 {
-            op[ask array.push[String]](op[field tags](q_1) @grow#func_12, op[ask value.copy[String]]("big") @grow#func_15) @grow#func_14
+            op[ask array.push[String]](op[field script.A.Pose tags](q_1) @grow#func_12, op[ask value.copy[String]]("big") @grow#func_15) @grow#func_14
         },
         return(q_1)
     )
@@ -54,6 +54,6 @@ script.A.func.demo(ctx: Ctx) -> (float) {
         op[make script.A.Pose](at_0, op[direct script.A.Pose.var.tags](ctx) @demo#func_4, op[direct script.A.Pose.var.scale](ctx) @demo#func_4) @demo#func_4
     } in
     return(scope s_1 {
-        op[Vector2.x](op[field at](op[direct script.A.func.grow](ctx, op[ask value.copy[script.A.Pose]](p_0) @demo#func_15) @demo#func_14) @demo#func_16) @demo#func_17
+        op[Vector2.x](op[field script.A.Pose at](op[direct script.A.func.grow](ctx, op[ask value.copy[script.A.Pose]](p_0) @demo#func_15) @demo#func_14) @demo#func_16) @demo#func_17
     })
 }
