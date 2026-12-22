@@ -1,0 +1,12 @@
+config_version=5
+
+[application]
+
+config/name="breakout"
+
+[autoload]
+
+BreakoutManager="*res://scenes/managers/breakout_manager.pet"
+ResourceManager="*res://scenes/managers/resource_manager.pet"
+ValueManager="*res://scenes/managers/value_manager.pet"
+Utility="*res://scenes/utility/utility.pet"

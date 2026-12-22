@@ -3,7 +3,7 @@
 // with it; `lake exe syntax-check` holds them to Lean's account, on the file
 // that PETRICHOR_SYNTAX_BYTES names.
 
-// getenv() and fopen() without MSVC's warnings in favour of its own.
+// getenv() without MSVC's warning in favour of its own.
 #define _CRT_SECURE_NO_WARNINGS
 
 #include "base/support.h"
@@ -11,10 +11,10 @@
 #include "compiler/syntax/cst.h"
 #include "doctest.h"
 #include "syntax/tree_text.h"
+#include "syntax/wire_record.h"
 
 #include <algorithm>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <set>
@@ -27,40 +27,8 @@ using syntax::NodeIndex;
 using syntax::NodeKind;
 using syntax::TokenIndex;
 using syntax::TokenKind;
-using syntax::TreePart;
 
 namespace {
-
-// Where the encoded trees go for `lake exe syntax-check`: each its length in
-// four bytes, then its bytes.
-class Record {
-public:
-	Record() {
-		if (const char *path = std::getenv("PETRICHOR_SYNTAX_BYTES")) {
-			file_ = std::fopen(path, "wb");
-			CHECK_MESSAGE(file_, "cannot write ", path);
-		}
-	}
-	~Record() {
-		if (file_) {
-			std::fclose(file_);
-		}
-	}
-	Record(const Record &) = delete;
-	Record &operator=(const Record &) = delete;
-
-	void add(const std::vector<uint8_t> &p_bytes) {
-		if (file_) {
-			const uint32_t size = uint32_t(p_bytes.size());
-			const uint8_t length[4] = { uint8_t(size), uint8_t(size >> 8), uint8_t(size >> 16), uint8_t(size >> 24) };
-			std::fwrite(length, 1, sizeof(length), file_);
-			std::fwrite(p_bytes.data(), 1, p_bytes.size(), file_);
-		}
-	}
-
-private:
-	std::FILE *file_ = nullptr;
-};
 
 bool keeps_errors(NodeKind p_kind) {
 	return p_kind == NodeKind::Block || p_kind == NodeKind::File;
@@ -114,16 +82,17 @@ TreePart part_of_role(base::BodyRole p_role) {
 
 // Encodes the file, and with `p_parts` each body the outline names, each
 // function and accessor and each written type, and checks the bytes of each.
-void check_wire(const std::string &p_text, bool p_parts, Record &r_record, std::set<NodeKind> *r_kinds = nullptr) {
+void check_wire(const std::string &p_text, bool p_parts, WireRecord &r_record, std::set<NodeKind> *r_kinds = nullptr) {
 	NamedParse parsed(p_text);
 	const syntax::SyntaxTree &tree = parsed.file->tree;
 	const std::vector<NodeIndex> parents = syntax::parents_of(tree);
 	std::vector<uint8_t> bytes;
 	std::string problem;
 	const auto check = [&](NodeIndex p_root, TreePart p_part) {
-		syntax::encode_tree(*parsed.file, parsed.names, p_root, p_part, bytes);
-		r_record.add(bytes);
-		const WireText read = read_wire(bytes, parsed, p_part);
+		bytes.clear();
+		syntax::write_tree(*parsed.file, parsed.names, p_root, p_root, bytes);
+		r_record.tree(p_part, parsed.file->has_errors(), bytes);
+		const WireText read = read_wire(bytes, parsed);
 		std::string found = read.whole ? difference(tree, parsed.file->tokens, parents, p_root, read.rows) : "the bytes are not one tree";
 		if (!found.empty() && problem.empty()) {
 			problem = "of node " + std::to_string(p_root) + ": " + found;
@@ -135,6 +104,7 @@ void check_wire(const std::string &p_text, bool p_parts, Record &r_record, std::
 		}
 	};
 	check(tree.root(), TreePart::File);
+	r_record.inputs(*parsed.file, parsed.names, p_parts);
 	if (p_parts) {
 		for (const compiler::outline::BodyRef &body : compiler::outline::build_outline(*parsed.file, parsed.tables.tables)->bodies) {
 			check(body.root, part_of_role(body.id.role));
@@ -170,7 +140,7 @@ std::string statement(const std::string &p_text) {
 	while (block + 1 < tree.size() && tree.kind(block) != NodeKind::Block) {
 		block++;
 	}
-	return tree_text(parsed, block, TreePart::Block);
+	return tree_text(parsed, block);
 }
 
 } // namespace
@@ -198,10 +168,50 @@ TEST_CASE("the bytes of a tree say its names, literals, operators and what the p
 	CHECK(statement("\"a\x80\xED\xA0\x80z\xE2\x82\"") == "Block(ExprStmt(\"a\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBDz\xEF\xBF\xBD\xEF\xBF\xBD\"))");
 }
 
+// Of the first declaration of `p_kind`, by its position in the file.
+std::string head(const std::string &p_text, NodeKind p_kind) {
+	const NamedParse parsed(p_text);
+	const syntax::SyntaxTree &tree = parsed.file->tree;
+	NodeIndex node = 0;
+	while (node + 1 < tree.size() && tree.kind(node) != p_kind) {
+		node++;
+	}
+	syntax::CallInput input(parsed.file->has_errors());
+	input.head({ *parsed.file, parsed.names, node });
+	const std::vector<uint8_t> bytes = input.bytes();
+	std::string words;
+	const size_t size = 4 + bytes[0];
+	for (size_t at = 4; at < size; at += 4) {
+		words += std::to_string(bytes[at]) + " ";
+	}
+	const WireText trees = read_wire(bytes, parsed, size);
+	std::string ids;
+	for (const WireRow &row : trees.rows) {
+		ids += " " + std::to_string(row.id);
+	}
+	return words + "| " + trees.text + " |" + ids;
+}
+
+// Whether there are errors, then the counts of type parameters, base,
+// interfaces and types with one word for each type, the trees, and their ids,
+// which count from the declaration.
+TEST_CASE("the head of a declaration is its type parameters, its bases and its written types") {
+	CHECK(head("extends A\nclass_name B[T: C, U]\nimplements D, E\nvar x: int\n", NodeKind::File) == "0 2 1 2 0 | TypeParam:T(C) TypeParam:U ExtendsClause(A) D E | 6 7 8 9 1 2 3 11 12 13 14");
+	CHECK(head("var x\nclass B[T] extends \"b.pet\" implements C[T]:\n\tpass\n", NodeKind::ClassDecl) == "0 1 1 1 0 | TypeParam:T ExtendsClause(\"b.pet\") C[T] | 2 3 4 6 7 8 9");
+	CHECK(head("interface I extends J, K:\n\tpass\n", NodeKind::InterfaceDecl) == "0 0 0 2 0 | J K | 2 3 4 5");
+	CHECK(head("func f[T](a: T, b := 1, ...c) -> int:\n\tpass\n", NodeKind::FuncDecl) == "0 1 0 0 4 1 1 0 0 | TypeParam:T int T | 2 10 11 5 6");
+	CHECK(head("signal s(a: int, b)\n", NodeKind::SignalDecl) == "1 0 0 0 2 1 1 | int Missing | 3 4 6");
+	CHECK(head("const X := 1\n", NodeKind::ConstDecl) == "0 0 0 0 1 0 |  |");
+	CHECK(head("enum E[T] { A(v: T) }\n", NodeKind::EnumDecl) == "0 1 0 0 0 | TypeParam:T | 2");
+	CHECK(head("enum E[T] { A(v: T) }\n", NodeKind::Field) == "0 0 0 0 1 1 | T | 1 2");
+	CHECK(head("class B implements A, :\n\tpass\n", NodeKind::ClassDecl) == "1 0 0 2 0 | A Missing | 2 3 4");
+}
+
 // Each source also cut short at, and without, `--fuzz`'s count of its tokens,
 // spread evenly (8 without the flag).
 TEST_CASE("the bytes of every tree of the syntax inputs and the benchmark are the tree's, also of sources cut short or without a token") {
-	Record record;
+	const char *const path = std::getenv("PETRICHOR_SYNTAX_BYTES");
+	WireRecord record(path);
 	std::set<NodeKind> kinds;
 	const uint32_t cuts = fuzz_settings().count ? uint32_t(fuzz_settings().count) : 8;
 	for (const SourceFile &source : real_code_sources()) {
@@ -219,6 +229,12 @@ TEST_CASE("the bytes of every tree of the syntax inputs and the benchmark are th
 	}
 	// What no source above holds.
 	check_wire("@tool\n@owner(A.B)\nextends \"res://a.pet\"\n\"note\"\nconst X := 1\nfunc f[T: Node](d):\n\tmatch d:\n\t\t{\"k\": var v, ..}, [_, ..], A.B(1, c = _):\n\t\t\tbreakpoint\n\t\t\tassert(d[T, T], {k = \"m\"})\n\tawait d\n\tfor i: int in d is not A: continue\n", true, record, &kinds);
+	// Lean goes over a list by recursion (admit/front.h).
+	std::string numbers;
+	for (int i = 0; i < 100000; i++) {
+		numbers += "1,";
+	}
+	check_wire("const X := [" + numbers + "]\n", true, record);
 	check_wire("func f():\n\ty = \n\tx = " + std::string(300, '(') + "1" + std::string(300, ')') + "\n\t\ty = \n", false, record, &kinds);
 	for (uint8_t kind = 0; kind <= uint8_t(NodeKind::TooDeep); kind++) {
 		CHECK_MESSAGE(kinds.count(NodeKind(kind)), "no input has a ", std::string(syntax::node_kind_name(NodeKind(kind))));

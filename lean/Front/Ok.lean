@@ -138,9 +138,7 @@ structure FactsOk (v : DeclView) : Prop where
     v.caseNumber? (v.language "CancelReason") a = some 0 ∧
     v.caseNumber? (v.language "CancelReason") b = some 1 ∧
     v.caseNumber? (v.language "CancelReason") c = some 2
-  /-- Every class of a script is counted, and every struct and enum. C++ rounds
-  both numbers up to a power of two, so that a new declaration seldom changes
-  the answer and what was checked with it stays valid. -/
+  /-- Every class of a script is counted, and every struct and enum. -/
   classes : ∃ ds : List DeclId, ds.length ≤ (v.fact .counts).classes ∧
     ∀ d e, v.decl? d = some e → e.kind = .cls → d ∈ ds
   datas : ∃ ds : List DeclId, ds.length ≤ (v.fact .counts).datas ∧

@@ -41,7 +41,7 @@ theorem substAt_same (d : DeclId) (args : List Ty) : v.substAt d args = w.substA
   simp [DeclView.substAt, around_same f, arity_same f]
 
 theorem classNamed_same (c : ClassRef) : v.classNamed c = w.classNamed c := by
-  simp [DeclView.classNamed, decl_same f]
+  simp [DeclView.classNamed, decl_same f, f]
 
 theorem name_same (s : String) : v.name s = w.name s := by simp [DeclView.name, f]
 
@@ -144,15 +144,24 @@ theorem classMeaning_known (under : Option DeclId) (find : Find) (d : DeclId) (a
   rw [← walkBound_same h.facts]
   exact (ownMeaning_known h ..).orElse (inherited_known h ..)
 
+omit h in
+theorem Known.beside {p a b : Option Meaning} (h : Known a b) :
+    Known (DeclView.beside p a) (DeclView.beside p b) := by
+  rcases h with ⟨r, rfl⟩ | rfl
+  · exact .inl ⟨r, rfl⟩
+  · exact .inr rfl
+
 theorem levelMeaning_known (under : Option DeclId) (find : Find) (n : NameId) (d : DeclId) :
     Known (v.levelMeaning under find n d) (w.levelMeaning under find n d) := by
   unfold DeclView.levelMeaning
   rw [← decl_same h.facts, ← scopeArgs_same h.facts]
   split
   · exact .inr rfl
-  · split
+  · dsimp only
+    split
     · exact .inr rfl
-    · split
+    · refine Known.beside ?_
+      split
       · exact classMeaning_known h ..
       · exact .inr rfl
 
@@ -236,12 +245,18 @@ theorem levelMeaning_none {under : Option DeclId} {find : Find} {n : NameId} {d 
   · unfold DeclView.levelMeaning at e
     split at e
     · simp_all
-    · split at e
-      · cases e
-      · rename_i x hx _ _
-        simp only [hx, Option.any_some] at c
-        simp only [c, ite_true] at e
-        exact classMeaning_none h e
+    · rename_i x hx
+      simp only [hx, Option.any_some] at c
+      simp only [c, ite_true] at e
+      split at e
+      · rename_i p
+        simp [e] at p
+      · refine classMeaning_none h (find := find) (n := n) (args := v.scopeArgs d) ?_
+        unfold DeclView.beside at e
+        split at e
+        · cases e
+        · cases e
+        · exact (orElse_none e).2
   · have c' : (w.decl? d).any (·.kind == .cls) = false := by rw [← decl_same h.facts]; simpa using c
     have c : (v.decl? d).any (·.kind == .cls) = false := by simpa using c
     simp [DeclView.walkBound, DeclView.chain, c, c']
@@ -403,7 +418,12 @@ theorem type_quiet (d : DeclId) (p : Part) (x : Written) :
     (∀ e ∈ (v.solveType d p x).2.errors, e ∈ (w.solveType d p x).2.errors) ∧
     ((v.solveType d p x).1 ≠ none → (v.solveType d p x).1 = (w.solveType d p x).1) := by
   unfold DeclView.solveType
-  rcases typeAt_stays h { decl := d } (p == .result) x with ⟨r, e⟩ | e
+  have rest : v.isRest d p = w.isRest d p := by unfold DeclView.isRest; rw [decl_same h.facts]
+  have stays : Stays (v.partAt d p x) (w.partAt d p x) := by
+    unfold DeclView.partAt
+    rw [← rest]
+    exact (typeAt_stays h { decl := d } (p == .result) x).bind fun _ => .rfl
+  rcases stays with ⟨r, e⟩ | e
   · simp [e, DeclView.Fail.report]
   · simp [e]
 

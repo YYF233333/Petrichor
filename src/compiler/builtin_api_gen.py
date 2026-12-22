@@ -153,14 +153,18 @@ NARROW_INTS = ("int8", "int16", "int32", "uint8", "uint16", "uint32", "char32")
 
 
 def _int_ranges(api):
-    """The engine's integer parameters narrower than int64, as
-    sorted (key, width) pairs: "Class.method:index", and "Class.property" for
-    the value a property's setter takes, its last argument."""
+    """The engine's integers narrower than int64, as sorted (key, width) pairs:
+    "Class.method:index" of a parameter, "Class.property" for the value a
+    property's setter takes, its last argument, and "Class.method" of a result."""
     params = {}
     properties = {}
+    results = {}
     for c in api["classes"]:
         methods = {m["name"]: m for m in c.get("methods", [])}
         for m in methods.values():
+            result = m.get("return_value", {})
+            if result.get("type") == "int" and result.get("meta") in NARROW_INTS:
+                results[f"{c['name']}.{m['name']}"] = result["meta"]
             for i, a in enumerate(m.get("arguments", [])):
                 if a["type"] == "int" and a.get("meta") in NARROW_INTS:
                     params[f"{c['name']}.{m['name']}:{i}"] = a["meta"]
@@ -168,7 +172,7 @@ def _int_ranges(api):
             arguments = methods.get(p.get("setter", ""), {}).get("arguments", [])
             if p["type"] == "int" and arguments and arguments[-1]["type"] == "int" and arguments[-1].get("meta") in NARROW_INTS:
                 properties[f"{c['name']}.{p['name']}"] = arguments[-1]["meta"]
-    return sorted(params.items()), sorted(properties.items())
+    return sorted(params.items()), sorted(properties.items()), sorted(results.items())
 
 
 def _property_indices(api):
@@ -259,6 +263,7 @@ def generate(json_path, metadata_path, out_path, marks_path=None):
             operators.reference(*operator_ref),
             methods.reference(*method_ref),
             constructors.reference(*constructor_ref),
+            _c_string(cls.get("indexing_return_type", "")),
         ]))
 
     utilities = []
@@ -289,7 +294,8 @@ def generate(json_path, metadata_path, out_path, marks_path=None):
         out.write(f"{header['version_full_name']} ({header['precision']} precision). Do not edit.\n\n")
         out.write('#include "compiler/builtin_api.h"\n\n')
         out.write("namespace petrichor::compiler::builtin {\n\n")
-        out.write("const EngineCaps ENGINE_CAPS = { " + ", ".join(map(_bool, caps)) + " };\n\n")
+        out.write("const EngineCaps ENGINE_CAPS = { " + ", ".join(map(_bool, caps)) + " };\n")
+        out.write(f"const bool DOUBLE_PRECISION = {_bool(header['precision'] == 'double')};\n\n")
         for pool in (arguments, members, constants, operators, methods, constructors):
             out.write(pool.define())
             out.write("\n")
@@ -307,7 +313,7 @@ def generate(json_path, metadata_path, out_path, marks_path=None):
         out.write("extern const MemberNameEntry MEMBER_NAMES[];\nextern const size_t MEMBER_NAMES_COUNT;\n")
         out.write("const MemberNameEntry MEMBER_NAMES[] = {\n" + "".join(f"\t{{ {_c_string(key)}, {{ {row} }} }},\n" for key, row in rows) + "};\n")
         out.write(f"const size_t MEMBER_NAMES_COUNT = {len(rows)};\n\n")
-        for name, rows in zip(("INT_PARAMS", "INT_PROPERTIES", "ERROR_GETTERS"), (*_int_ranges(api), metadata[5])):
+        for name, rows in zip(("INT_PARAMS", "INT_PROPERTIES", "INT_RESULTS", "ERROR_GETTERS"), (*_int_ranges(api), metadata[5])):
             out.write(f"extern const Keyed {name}[];\nextern const size_t {name}_COUNT;\n")
             out.write(f"const Keyed {name}[] = {{\n" + "".join(f"\t{{ {_c_string(key)}, {_c_string(value)} }},\n" for key, value in rows) + "};\n")
             out.write(f"const size_t {name}_COUNT = {len(rows)};\n\n")

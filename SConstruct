@@ -304,7 +304,19 @@ if shared_env["SHOBJSUFFIX"] != "$OBJSUFFIX":
 # include paths.
 core_env = shared_env.Clone()
 core_env.Replace(CPPPATH=["src/"])
-compiler_library = core_env.StaticLibrary(build_dir + "/petrichor_compiler" + shared_suffix + core_env["LIBSUFFIX"], Glob(build_dir + "/src/compiler/*.cpp") + Glob(build_dir + "/src/compiler/*/*.cpp") + [builtin_api_source])
+# What crosses to and from the Lean front end, from the Lean types of it.
+sys.path.insert(0, Dir("src/compiler/front").abspath)
+import wire_gen
+
+wire = [build_dir + "/gen/compiler/front/wire.gen." + e for e in ("h", "cpp")]
+env.Command(
+    wire,
+    [File(str(p)) for p in wire_gen.SOURCES + wire_gen.CODECS] + [File("src/compiler/front/wire_gen.py"), File("src/exec/format_gen.py")],
+    Action(lambda target, source, env: wire_gen.generate(str(target[0]), str(target[1])), "Generating the C++ side of the front end's bytes"),
+)
+compiler_env = core_env.Clone()
+compiler_env.Append(CPPPATH=[build_dir + "/gen"])
+compiler_library = compiler_env.StaticLibrary(build_dir + "/petrichor_compiler" + shared_suffix + core_env["LIBSUFFIX"], Glob(build_dir + "/src/compiler/*.cpp") + Glob(build_dir + "/src/compiler/*/*.cpp") + [builtin_api_source, wire[1]])
 
 # The primitives' C alone has lean.h on its include path. What the build
 # compiles of it must refer to nothing of Lean's runtime (prims_c.py).
@@ -570,7 +582,14 @@ tests_env.Append(CPPDEFINES=["DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS"
 # 6b1d992) and Linux and macOS give a main thread. Windows gives 1 MiB otherwise.
 if tests_env.get("is_msvc", False):
     tests_env.Append(LINKFLAGS=["/STACK:8388608"])
+sys.path.insert(0, Dir("tests/compiler/front").abspath)
+import engine_api
+
+engine_api_file = build_dir + "/gen/tests/engine_api.txt"
+env.Command(engine_api_file, [File(api_file), File("tests/compiler/front/engine_api.py")], Action(lambda target, source, env: engine_api.generate(str(source[0]), str(target[0])), "Writing the engine's classes for the tests"))
+tests_env.Append(CPPDEFINES=[("ENGINE_API_FILE", '\\"' + engine_api_file + '\\"')])
 compiler_tests = tests_env.Program(bin_dir + "/compiler_tests", Glob(build_dir + "/tests/compiler/*.cpp") + Glob(build_dir + "/tests/compiler/*/*.cpp") + Glob(build_dir + "/tests/exec/*.cpp"))
 Depends(compiler_tests, exec_gen_dir + "fixtures.gen.inc")
+Depends(compiler_tests, engine_api_file)
 Alias("compiler_tests", compiler_tests)
 Default(compiler_tests)

@@ -26,10 +26,8 @@ enum class DeclKind : uint8_t {
 	Const,
 	Func, // A method of a class, struct or interface; abstract or not.
 	Signal, // Of a class or an interface.
-	Enum, // A named enum, with or without payloads.
-	// A value of an enum: of a named enum under it, of an anonymous enum
-	// directly under the class, as spec §3.7 makes those class constants.
-	EnumValue,
+	Enum, // With or without payloads. One without a name has none here either.
+	EnumValue, // Under its enum.
 	Struct,
 	Interface,
 	// A field of a struct, or a payload field of an enum value (spec §2.4,

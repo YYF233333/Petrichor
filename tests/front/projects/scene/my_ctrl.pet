@@ -1,0 +1,8 @@
+class_name MyCtrl
+extends Control
+
+@export var text: int
+@export var skin: StyleBox?
+
+var align: BoxContainer.AlignmentMode = BoxContainer.ALIGNMENT_BEGIN
+var side: Side = SIDE_LEFT
