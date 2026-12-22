@@ -73,7 +73,7 @@ theorem fact_subst {store : Store} {env env' : Env} {params : Array (VarId × Ty
     intro a _
     cases a with
     | var y => rw [substArg, CArg.value_ofAtom, hsub]; rfl
-    | read s ls =>
+    | read s ts ls =>
       simp only [substArg, CArg.value, Array.toList_map, evalAtoms_mapM, List.mapM_map]
       congr 1
       apply mapM_congr
@@ -311,7 +311,7 @@ theorem kept_ready {eid : Nat} (G : Good p eid) {b : Nat} (hb : b < (p.entry eid
   obtain ⟨hm, hn⟩ := List.mem_filter.mp hm
   obtain ⟨h, hs⟩ := facts_ready G hb hf f hm
   refine ⟨(Fact.test_congr (fun _ _ => rfl) ?_).trans h, hs⟩
-  intro s ls hr
+  intro s ts ls hr
   have : f.reads = true := Array.any_eq_true'.mpr ⟨_, Array.mem_def.mpr hr, rfl⟩
   simp [this] at hn
 

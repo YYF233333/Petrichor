@@ -1,0 +1,5 @@
+static async func axis() -> int:
+	return 0
+
+static async func bump(rows: Array[Vector2i]) -> void:
+	rows[-1][await axis()] += 3

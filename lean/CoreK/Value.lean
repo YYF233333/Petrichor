@@ -8,6 +8,15 @@ import CoreK.Syntax
 
 namespace CoreK
 
+/-- The three types of text. -/
+inductive TextKind where
+  | string | name | path
+  deriving DecidableEq, Hashable, Repr, Inhabited
+
+/-- A value is read by its type, which gives a sum's payload its arity. An enum
+without payloads is its number, an `int`. Values with an identity are that
+identity alone: what an array, a dictionary, a
+function value or a signal holds is in slots and with the host. -/
 inductive Value where
   | int (v : Int64)
   | bool (b : Bool)
@@ -26,6 +35,21 @@ inductive Value where
   | unit
   | empty
   | full (v : Value)
+  /-- By the bits of its IEEE 754 binary64 form. -/
+  | float (bits : UInt64)
+  | text (k : TextKind) (s : String)
+  /-- An array, dictionary, packed array, function value or signal. -/
+  | handle (id : Nat)
+  /-- A value the engine lays out and gives no identity (`Vector2`, `RID`), by its words. -/
+  | engine (type : String) (words : List UInt64)
+  /-- A product is its items in turn, closed by `unit`: `(a, b)` is `pair a (pair b unit)`. -/
+  | pair (head tail : Value)
+  /-- A sum, `T?` included: the tag and the product of its payload. -/
+  | arm (tag : String) (payload : Value)
+  /-- A `Variant` that holds `v`; `NIL` holds `unit`. An enum number in it is an `int`. -/
+  | variant (v : Value)
+  /-- `Type[T]`, by `T`'s text without type parameters. -/
+  | type (text : String)
   deriving DecidableEq, Hashable, Repr, Inhabited
 
 /-- The object alone, without the binding a reference carries. -/

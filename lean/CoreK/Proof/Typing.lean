@@ -190,7 +190,7 @@ theorem mapM_lit (p : Program) (store : Store) (env : Env) : ∀ (l : List CArg)
       | some ws =>
         simp only [hc, hl, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq] at h
         simp [CArg.value, hc, mapM_lit p store env l ws hl, h]
-  | .var _ :: _, _, h | .pos _ :: _, _, h | .read .. :: _, _, h => by simp [CArg.litValue] at h
+  | .var _ :: _, _, h | .read .. :: _, _, h => by simp [CArg.litValue] at h
 
 theorem Prim.byName_name (q : Prim) : Prim.byName q.name = some q := by
   cases q <;> rfl
@@ -234,40 +234,40 @@ theorem factOf_holds_iff {q : Prim} {as : List Atom} (h : (factOf q as).Holds p 
 /-- The direct variables and the slot locators are exactly what a fact reads from the frame. -/
 theorem Fact.mem_vars {f : Fact} {y : VarId} :
     y ∈ f.vars ↔ CArg.var y ∈ f.args.toList ∨
-      ∃ s ls, CArg.read s ls ∈ f.args.toList ∧ Atom.var y ∈ ls.toList := by
+      ∃ s ts ls, CArg.read s ts ls ∈ f.args.toList ∧ Atom.var y ∈ ls.toList := by
   rw [Fact.vars, List.mem_flatMap]
   constructor
   · rintro ⟨a, ha, hy⟩
     cases a with
     | var x => simp only [List.mem_singleton] at hy; exact .inl (hy ▸ ha)
-    | read s ls =>
+    | read s ts ls =>
       obtain ⟨a, hm, he⟩ := List.mem_filterMap.mp hy
       cases a <;> cases he
-      exact .inr ⟨s, ls, ha, hm⟩
+      exact .inr ⟨s, ts, ls, ha, hm⟩
     | _ => simp at hy
-  · rintro (h | ⟨s, ls, h, hy⟩)
+  · rintro (h | ⟨s, ts, ls, h, hy⟩)
     · exact ⟨.var y, h, List.mem_singleton_self _⟩
-    · exact ⟨.read s ls, h, List.mem_filterMap.mpr ⟨.var y, hy, rfl⟩⟩
+    · exact ⟨.read s ts ls, h, List.mem_filterMap.mpr ⟨.var y, hy, rfl⟩⟩
 
 theorem Fact.test_congr {env' : Env} {store' : Store} {f : Fact}
     (he : ∀ y ∈ f.vars, env'.get y = env.get y)
-    (hs : ∀ s ls, CArg.read s ls ∈ f.args.toList → p.readSlot store' s = p.readSlot store s) :
+    (hs : ∀ s ts ls, CArg.read s ts ls ∈ f.args.toList → p.readSlot store' s = p.readSlot store s) :
     f.test p store' env' = f.test p store env := by
   unfold Fact.test
   rw [mapM_congr (g := CArg.value p store env) (fun a ha => ?_)]
   cases a with
   | var y => exact he y (mem_vars.mpr (.inl ha))
-  | read s ls =>
-    simp only [CArg.value, hs s ls ha, evalAtoms_mapM]
+  | read s ts ls =>
+    simp only [CArg.value, hs s ts ls ha, evalAtoms_mapM]
     rw [mapM_congr (g := evalAtom env) (fun a hm => ?_)]
     cases a with
-    | var y => exact he y (mem_vars.mpr (.inr ⟨s, ls, ha, hm⟩))
+    | var y => exact he y (mem_vars.mpr (.inr ⟨s, ts, ls, ha, hm⟩))
     | lit _ => rfl
   | _ => rfl
 
 theorem Fact.holds_congr {env' : Env} {f : Fact} (h : f.Holds p store env)
     (he : ∀ y ∈ f.vars, env'.get y = env.get y) : f.Holds p store env' :=
-  (Fact.test_congr he (fun _ _ _ => rfl)).trans h
+  (Fact.test_congr he (fun _ _ _ _ => rfl)).trans h
 
 /-- Substituting the operands and then testing uses the same values, even inside a read. -/
 theorem Pre.test_inst {as : Array Atom} {vs : List Value} (h : evalAtoms env as.toList = some vs)
@@ -294,12 +294,12 @@ theorem Pre.test_inst {as : Array Atom} {vs : List Value} (h : evalAtoms env as.
   simp only [Pre.inst, Fact.test, List.toList_toArray, List.mapM_map, Pre.holds]
   let leaf : PLeaf → Option Value
     | .val a => arg a
-    | .read s ls => (ls.mapM arg).bind (p.readSlot store s)
+    | .read s _ ls => (ls.mapM arg).bind (p.readSlot store s)
   rw [mapM_congr (g := leaf) (fun a _ => ?_)]
   · rfl
   cases a with
   | val a => exact (CArg.value_ofAtom p store env (atom a)).trans (ha a)
-  | read s ls =>
+  | read s ts ls =>
     change (evalAtoms env (ls.map atom).toArray.toList).bind (p.readSlot store s) =
       (ls.mapM arg).bind (p.readSlot store s)
     simp [evalAtoms_mapM, Function.comp_def, ha]

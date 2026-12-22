@@ -1,0 +1,6 @@
+static func label(n: int) -> String:
+	var s := "hp:\t\""
+	s += str(n)
+	return s
+func known() -> bool:
+	return is_in_group(&"foes") and has_node(^"UI/Bar")

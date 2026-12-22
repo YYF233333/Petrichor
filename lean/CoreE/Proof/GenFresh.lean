@@ -1226,6 +1226,7 @@ private theorem genExec {o : Op} {loc : String} {as : List Atom}
     unfold Gen
     rw [gen.eq_def]
     dsimp only
+  case row | make | field | borrow | rep | via | inst | value => all_goals exact throwS
   case' prim =>
     refine nextS needS fun _ => nextS (forS ?_) fun _ => nextS needS fun _ => ?_
     · rintro ⟨a, t⟩ _

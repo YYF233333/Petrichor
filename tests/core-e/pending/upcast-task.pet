@@ -1,0 +1,9 @@
+class Enemy extends Node:
+	var hp := 3
+static async func spawn(e: Enemy) -> Enemy:
+	return e
+static async func first(e: Enemy) -> Node:
+	var t := spawn(e)
+	var any: Task[Node] = t
+	await t
+	return await any

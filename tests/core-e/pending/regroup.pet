@@ -1,0 +1,7 @@
+static func sum(a: int, b: int = 10, ...more: Array[int]) -> int:
+	return a + b + more.size()
+static func demo() -> int:
+	var f: func(int, int = ..., ...Array[int]) -> int = sum
+	var one: func(int) -> int = f
+	var three: func(int, int, int) -> int = f
+	return one.call(1) + three.call(1, 2, 3)

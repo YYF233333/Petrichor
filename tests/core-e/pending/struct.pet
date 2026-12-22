@@ -1,0 +1,12 @@
+struct Pose:
+	var at: Vector2
+	var tags: Array[String] = []
+	var scale: float = 2.0
+static func grow(p: Pose) -> Pose:
+	var q := p
+	q.at.x += 1.5
+	q.tags.append("big")
+	return q
+static func demo() -> float:
+	var p := Pose(at = Vector2(1, 2))
+	return grow(p).at.x
