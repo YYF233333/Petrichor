@@ -185,7 +185,7 @@ theorem struct_wf (ok : FactsOk v) {d : DeclId} (l : Legal v d) (e : StructEntry
     have : v.hier.fieldTy d n = v.partTy m .value := by
       simp [Hier.fieldTy, DeclView.hier, DeclView.fieldTy?, this]
     simp only [this]
-    exact field_wf ok hm ((parts x hd).1 k _ hm)
+    exact field_wf ok hm ((parts x hd).1 (.inl k) _ hm)
   · cases h
 
 theorem enum_wf (ok : FactsOk v) {d : DeclId} (l : Legal v d) (e : EnumEntry) (h : v.hier.enum? d = some e) :
@@ -226,6 +226,79 @@ theorem legal_wf : LegalWfGoal := by
       struct_ := struct_wf ok l
       plain := fun _ _ h => enum_wf ok l _ h
       payload := fun _ _ h => enum_wf ok l _ h }
+
+theorem kind_of_member {d m : DeclId} {k : DeclKind} {n : NameId} (h : (n, m) ∈ v.membersOf d k) :
+    ∃ e, v.decl? m = some e ∧ e.kind = k :=
+  have ⟨_, e, he, k, _⟩ := mem_membersOf h
+  ⟨e, he, k⟩
+
+/-- A field has no parts of its own that count. -/
+theorem legal_field {d m : DeclId} {n : NameId} (h : (n, m) ∈ v.membersOf d .field) : Legal v m ↔ LegalAlone v m := by
+  obtain ⟨e, he, k⟩ := kind_of_member h
+  refine ⟨(·.1), fun l => ⟨l, fun e' he' => ?_⟩⟩
+  rw [he] at he'; cases he'
+  simp [k]
+
+theorem legal_case {d m : DeclId} {n : NameId} (h : (n, m) ∈ v.membersOf d .case) :
+    Legal v m ↔ LegalAlone v m ∧ ∀ f ∈ v.membersOf m .field, LegalAlone v f.2 := by
+  obtain ⟨e, he, k⟩ := kind_of_member h
+  refine ⟨fun l => ⟨l.1, (l.2 e he).1 (.inr k)⟩, fun l => ⟨l.1, fun e' he' => ?_⟩⟩
+  rw [he] at he'; cases he'
+  exact ⟨fun _ => l.2, by simp [k]⟩
+
+theorem legal_at {d : DeclId} {e : Decl} (hd : v.decl? d = some e) : Legal v d ↔ LegalAlone v d ∧
+    (e.kind = .struct_ ∨ e.kind = .case → ∀ f ∈ v.membersOf d .field, LegalAlone v f.2) ∧
+    (e.kind = .enum_ → v.membersOf d .case ≠ [] ∧ ∀ c ∈ v.membersOf d .case, LegalAlone v c.2 ∧
+      ∀ f ∈ v.membersOf c.2 .field, LegalAlone v f.2) := by
+  unfold Legal
+  constructor
+  · exact fun h => ⟨h.1, h.2 e hd⟩
+  · refine fun h => ⟨h.1, fun e' he => ?_⟩
+    rw [hd] at he; cases he
+    exact h.2
+
+theorem parts_iff {d : DeclId} {e : Decl} (hd : v.decl? d = some e) :
+    (e.kind = .enum_ → v.membersOf d .case ≠ []) ∧ (∀ m ∈ v.legalParts d, Legal v m) ↔
+    (e.kind = .struct_ ∨ e.kind = .case → ∀ f ∈ v.membersOf d .field, LegalAlone v f.2) ∧
+    (e.kind = .enum_ → v.membersOf d .case ≠ [] ∧ ∀ c ∈ v.membersOf d .case, LegalAlone v c.2 ∧
+      ∀ f ∈ v.membersOf c.2 .field, LegalAlone v f.2) := by
+  have fields : (∀ m ∈ (v.membersOf d .field).map (·.2), Legal v m) ↔ ∀ f ∈ v.membersOf d .field, LegalAlone v f.2 := by
+    constructor
+    · exact fun h f m => (legal_field m).mp (h _ (List.mem_map.mpr ⟨f, m, rfl⟩))
+    · intro h m hm
+      obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hm
+      exact (legal_field hf).mpr (h f hf)
+  have cases_ : (∀ m ∈ (v.membersOf d .case).map (·.2), Legal v m) ↔ ∀ c ∈ v.membersOf d .case, LegalAlone v c.2 ∧
+      ∀ f ∈ v.membersOf c.2 .field, LegalAlone v f.2 := by
+    constructor
+    · exact fun h f m => (legal_case m).mp (h _ (List.mem_map.mpr ⟨f, m, rfl⟩))
+    · intro h m hm
+      obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hm
+      exact (legal_case hf).mpr (h f hf)
+  cases k : e.kind <;>
+    simp only [DeclView.legalParts, hd, Option.elim_some, k, reduceCtorEq, false_implies, or_false, or_true, or_self,
+      true_implies, true_and, and_true, fields, cases_, List.not_mem_nil, implies_true]
+
+theorem legal_iff : LegalGoal := by
+  intro v wfTy wfEnv ty env d parts
+  cases hd : v.decl? d with
+  | none => simp [DeclView.legal, hd, Legal, LegalAlone]
+  | some e =>
+    have alone : LegalAlone v d ↔ v.faulty d e = false ∧ WfEnv v.hier (v.env d) ∧
+        ∀ t ∈ v.upperTys d e ++ v.partTys d e, WfTy v.hier (v.env d) t := by
+      constructor
+      · rintro ⟨e', he, h⟩; rw [hd] at he; cases he; exact h
+      · exact fun h => ⟨e, hd, h⟩
+    have all : (v.legalParts d).all (fun m => v.item (.legal m)) = true ↔ ∀ m ∈ v.legalParts d, Legal v m := by
+      rw [List.all_eq_true]
+      exact forall_congr' fun m => forall_congr' fun hm => parts m hm
+    have ne : (e.kind != .enum_ || !(v.membersOf d .case).isEmpty) = true ↔
+        (e.kind = .enum_ → v.membersOf d .case ≠ []) := by
+      by_cases k : e.kind = .enum_ <;> simp [k]
+    rw [legal_at hd, ← parts_iff hd, alone]
+    simp only [DeclView.legal, hd, Option.any_some, Bool.and_eq_true, all, env, List.all_eq_true, ty,
+      Bool.not_eq_true', ne]
+    simp only [and_assoc]
 
 theorem wf_hier : WfHierGoal := by
   intro v ok it l
