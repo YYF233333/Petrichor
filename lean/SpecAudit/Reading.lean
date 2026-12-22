@@ -2,19 +2,20 @@ import SpecAudit.Types
 import Types.Proof.Common
 
 /-
-Programs on which the relations at eb1a0c9c differed from docs/spec, found by
-an independent reading. Generic methods are in SpecAudit/Methods.lean, the
-names of signal parameters in SpecAudit/Examples.lean.
+Programs on which the relations at eb1a0c9c and at 81857755 differed from
+docs/spec, found by two independent readings. Generic methods are in
+SpecAudit/Methods.lean, the names of signal parameters in
+SpecAudit/Examples.lean.
 -/
 
 namespace SpecAudit
 open Types
 
-/-! ## The common type of two scenes (02:170, 03:103)
+/-! ## A type parameter below a class counts as one (03:103)
 
-`func pick[X: A](x: PackedScene[X], y: PackedScene[B]): var items := [x, y]`.
-`X` and `B` are both a `Node` and both an `I`, but no scene has the root `I`, so
-`items` is an `Array[PackedScene[Node]]`. -/
+`func pick[X: A](x: X, b: B): var items := [x, b]`. `X` and `B` are both a `Node`
+and both an `I`. Only classes count between them, so `items` is an
+`Array[Node]`. The same holds of `PackedScene[X]` and `PackedScene[B]`. -/
 
 abbrev BelowA : Env := [⟨X, { uppers := [.cls ⟨.script (did 12), []⟩] }⟩]
 abbrev TX : Ty := .param X
@@ -22,15 +23,6 @@ abbrev TX : Ty := .param X
 theorem x_a : Sub H BelowA TX A := .param (u := .cls ⟨.script (did 12), []⟩) rfl (.head _)
 theorem x_node : Sub H BelowA TX Node := x_a.trans (up rfl rfl rfl)
 theorem b_node {Δ : Env} : Sub H Δ B Node := up rfl rfl rfl
-
-theorem iface_not_node {Δ : Env} : ¬ Sub H Δ I Node := by
-  intro h
-  rcases h.first with e | ⟨_, l, h⟩ | ⟨_, _, e, _⟩
-  · cases e
-  · cases l with
-    | parent c _ m => cases c; cases m
-    | object => cases object_top shaped h
-  · cases e
 
 /-- What is above `A`, and above `B`. -/
 theorem above_ab {Δ : Env} {n : UInt32} (hn : n = 12 ∨ n = 13) {t : Ty} (h : Sub H Δ (scr n) t) :
@@ -69,42 +61,53 @@ theorem not_b : ¬ Sub H BelowA TX B := by
             first | (cases hb; done) | (cases hb; exact ⟨by simp [ClassApp.ty, eng], rfl⟩)
   · cases e
 
-theorem scenes_with_roots :
-    IsLeast (Sub H BelowA)
-      (fun u => RootOk H BelowA u ∧ ∀ s ∈ [.packedScene TX, .packedScene B], Sub H BelowA s u)
-      (.packedScene Node) := by
-  refine ⟨⟨.refl _, by simpa using ⟨.scene x_node, .scene b_node⟩⟩, ?_⟩
-  rintro u ⟨w, h⟩
+theorem nearest : IsLeast (Sub H BelowA)
+    (fun u => u.isClass = true ∧ ∀ s ∈ [TX, B], Sub H BelowA s u) Node := by
+  refine ⟨⟨rfl, by simpa using ⟨x_node, b_node⟩⟩, ?_⟩
+  rintro u ⟨c, h⟩
+  rcases above_ab (.inr rfl) (h _ (.tail _ (.head _))) with rfl | rfl | rfl | n
+  · exact absurd (h _ (.head _)) not_b
+  · cases c
+  · exact up rfl rfl rfl
+  · exact n
+
+theorem nearest_scene : IsLeast (Sub H BelowA)
+    (fun u => u.isClass = true ∧ ∀ s ∈ [.packedScene TX, .packedScene B], Sub H BelowA s u)
+    (.packedScene Node) := by
+  refine ⟨⟨rfl, by simpa using ⟨.scene x_node, .scene b_node⟩⟩, ?_⟩
+  rintro u ⟨c, h⟩
   have ht := h _ (.head _)
-  have hb := h _ (.tail _ (.head _))
-  rcases hb.first with rfl | ⟨_, s, k⟩ | ⟨_, r, e, rfl, k⟩
+  rcases (h _ (.tail _ (.head _))).first with rfl | ⟨_, s, k⟩ | ⟨_, r, e, rfl, k⟩
   · obtain ⟨_, e, l⟩ := below_scene ht _ rfl
     cases e
     exact absurd l not_b
   · cases s
     exact (Sub.bareScene Node).trans k
   · cases e
-    rcases above_ab (.inr rfl) k with rfl | rfl | rfl | n
-    · obtain ⟨_, e, l⟩ := below_scene ht _ rfl
-      cases e
-      exact absurd l not_b
-    · exact absurd w iface_not_node
-    · cases object_top shaped w
-    · exact .scene n
+    obtain ⟨_, e, l⟩ := below_scene ht _ rfl
+    cases e
+    exact .scene (nearest.2 r ⟨c, by simpa using ⟨l, k⟩⟩)
 
-theorem scenes_common :
-    Common H BelowA [.val {} (.packedScene TX), .val {} (.packedScene B)] (.packedScene Node) := by
-  refine .mk (n := 0) (by simp [Src.peel, TyN.peel]) (by simp [Src.peel, TyN.peel])
-    (.nominal (ts := [.packedScene TX, .packedScene B]) rfl ?_ ?_ ?_ scenes_with_roots) ?_
-  · rintro ⟨t, h⟩
-    have := (h _ (.head _)).trans (h _ (.tail _ (.head _))).symm
-    cases this
-  · simp [IsObject]
-  · exact ⟨_, .head _, rfl⟩
+theorem two {s t u : Ty} (hs : s.peel = (0, s)) (ht : t.peel = (0, t)) (ne : s ≠ t)
+    (c : s.classLike BelowA = true ∧ t.classLike BelowA = true) (n : s ≠ .void ∧ t ≠ .void ∧ s ≠ u ∧ t ≠ u)
+    (l : IsLeast (Sub H BelowA) (fun v => v.isClass = true ∧ ∀ x ∈ [s, t], Sub H BelowA x v) u) :
+    Common H BelowA [.val {} s, .val {} t] u := by
+  refine .mk (n := 0) (by simp [Src.peel, hs, ht]) (by simp [Src.peel, hs]) ?_ ?_
+  · simp only [List.filterMap_cons, List.filterMap_nil, Src.peel, hs, ht]
+    refine .classes (ts := [s, t]) rfl ?_ (by simpa using c) l
+    rintro ⟨x, h⟩
+    exact ne ((h _ (.head _)).trans (h _ (.tail _ (.head _))).symm)
   · simp only [Ty.options, List.mem_cons, List.not_mem_nil, or_false]
     rintro g (rfl | rfl)
-    · exact .val (.upcast (by simp) (by simp [eng]) (.sub (.scene x_node)))
-    · exact .val (.upcast (by simp) (by simp [scr, eng]) (.sub (.scene b_node)))
+    · exact .val (.upcast n.1 n.2.2.1 (.sub (l.1.2 _ (.head _))))
+    · exact .val (.upcast n.2.1 n.2.2.2 (.sub (l.1.2 _ (.tail _ (.head _)))))
+
+theorem objects_common : Common H BelowA [.val {} TX, .val {} B] Node :=
+  two rfl rfl (by simp [scr]) ⟨rfl, rfl⟩ (by simp [scr, eng]) nearest
+
+theorem scenes_common :
+    Common H BelowA [.val {} (.packedScene TX), .val {} (.packedScene B)] (.packedScene Node) :=
+  two rfl rfl (by simp [scr]) ⟨rfl, rfl⟩ (by simp [scr, eng]) nearest_scene
 
 /-! ## A signal inside `Some` (06:17, 06:20, 03:245) -/
 
@@ -147,6 +150,35 @@ theorem default_builds : Has H [] .default Loop ∧
   · cases List.mem_singleton.mp hc; exact has_yes (by simp) rfl
   · exact .leaf rfl
   · cases List.mem_singleton.mp hc; exact has_param.mpr ⟨_, rfl, .head _⟩
-  · exact .param ⟨_, rfl, .inr (.head _)⟩
+  · exact .param ⟨_, rfl, .inr (.inl (.head _))⟩
+
+/-- `X: Native` is enough for a value of `X`, so `need[Box[X]]()` is legal in its body
+if the fields of `Box` have defaults (`Satisfies.builds`). -/
+theorem native_builds : Env.builds [⟨X, { caps := [.native] }⟩] X := ⟨_, rfl, by simp⟩
+
+/-- `X: Ord` is not: `Loop` compares by its one field, which is a `Loop`, so nothing
+speaks against its order, but it has no value. -/
+theorem ord_builds_nothing : Has H [] .ord Loop ∧ (∀ Φ, ¬ Finite H Φ Loop) ∧
+    ¬ Env.builds [⟨X, { caps := [.ord] }⟩] X := by
+  refine ⟨fun r n => ?_, loop_not_finite, ?_⟩
+  · generalize hP : Facet.ord = P at n
+    generalize e : (Loop : Ty) = t at n
+    have a : H.asks .ord Loop = .fields [] [] [fun _ => H.fieldTy (did 30) 61] := rfl
+    have f : H.fieldTy (did 30) 61 = Loop := rfl
+    induction n with
+    | never h | part h => subst hP; subst e; rw [a] at h; cases h
+    | param => cases e
+    | field h m _ ih =>
+      subst hP; subst e; rw [a] at h; cases h
+      cases List.mem_singleton.mp m
+      exact ih rfl f.symm
+    | arg h m _ _ ih _ =>
+      subst hP; subst e; rw [a] at h; cases h
+      cases List.mem_singleton.mp m
+      obtain ⟨_, e, _⟩ := ih rfl f.symm
+      cases e
+  · rintro ⟨b, e, h⟩
+    cases e
+    simp at h
 
 end SpecAudit
