@@ -13,7 +13,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
 
 variable {s : UInt32} {t : Nat} {cv z y pl : VarId} {n : PlanNext} {next : SPlanNext} {blk : Block}
 
-private theorem load_plan (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+private theorem load_plan (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .plan cv s next) (hn : PlanRel (Match.ctx σ st c fr) n next)
     (tags : ∀ ev ∈ (Ctl.plan s t n).evs, ev.Below st.tags)
     (hrun : ks.status = .run) (hstore : st.store = ks.store)
@@ -54,7 +54,7 @@ private theorem three_steps {f₁ f₂ : CoreK.Frame} {tr' : List Event} (hlen :
 
 /-- The stop self-check of task `t`. -/
 theorem step_plan : CaseGoal fun _ st => ∃ s t n, st.ctl = .plan s t n := by
-  rintro cx ke T W eid es h ⟨st, tr⟩ ⟨ks, tr'⟩ S ⟨htr, hs, hstore, hm⟩ hrun ⟨s, t, n, he⟩
+  rintro cx ke T W eid es h ⟨st, tr⟩ ⟨ks, tr'⟩ S _ ⟨htr, hs, hstore, hm⟩ hrun ⟨s, t, n, he⟩
   simp only at htr hs hstore hm hrun he
   subst tr'
   obtain ⟨c, fr, hstack, hm⟩ := hm hrun

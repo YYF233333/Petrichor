@@ -1,0 +1,91 @@
+# §2.1.3, §2.6.3.4, §2.1.1.5: interfaces and abstract methods.
+class_name Interfaces
+interface Named:
+	func title() -> String
+interface Sized:
+	var size: int
+	@readonly var fixed: Node
+	signal grown(by: int)
+class Good implements Named, Sized:
+	pub func title() -> String:
+	pub var size: int
+	pub var fixed: Node2D
+	pub signal grown(by: int)
+class None implements Named: #! unimplemented
+	pass
+@abstract class Later implements Named:
+	pass
+class After extends Later: #! unimplemented
+	pass
+class Done extends Later:
+	pub func title() -> String:
+class Private implements Named:
+	func title() -> String: #! override
+class Kinds implements Named, Sized:
+	pub var title: String #! override
+	pub var size: float #! override
+	pub const fixed = 5 #! override
+	pub signal grown(by: float) #! override
+class Static implements Named:
+	pub static func title() -> String: #! override
+class Holder:
+	func title() -> String:
+class FromAbove extends Holder implements Named: #! unimplemented
+	pass
+class Maker:
+	pub func title() -> int:
+class WrongAbove extends Maker implements Named: #! unimplemented
+	pass
+@abstract class Shape:
+	@abstract func area() -> float
+	@abstract func edge() -> float
+class Square extends Shape: #! unimplemented
+	func area() -> float:
+class Whole extends Shape:
+	func area() -> float:
+	func edge() -> float:
+class Forgets: #! unimplemented
+	@abstract func area() -> float
+class BelowForgets extends Forgets:
+	pass
+interface WithName:
+	var name: StringName
+	func hide()
+class OfEngine extends Node2D implements WithName:
+	pass
+interface Alike:
+	func title() -> String
+interface Both extends Named, Alike:
+	pass
+interface A:
+	func get_it(x: Node) -> Node2D
+interface B:
+	func get_it(x: Node2D) -> Node
+interface Fits extends A, B:
+	pass
+interface C:
+	func get_it(x: Button) -> Button
+interface Clash extends B, C: #! parents_clash
+	pass
+interface Restates extends B, C:
+	func get_it(x: Node) -> Button
+interface Wrong extends B, C:
+	func get_it(x: Node2D) -> Node #! override
+interface Of[T]:
+	func take(x: T)
+class TakesInt implements Of[int]:
+	pub func take(x: int):
+class TakesOther implements Of[int]:
+	pub func take(x: String): #! override
+class PublicAbove:
+	pub func title() -> String:
+class StillPublic extends PublicAbove implements Named:
+	func title() -> String:
+interface Broken extends Nowhere: #! undeclared
+	func more()
+class OfBroken implements Broken:
+	pass
+interface Half:
+	func f(x: Missing) #! undeclared
+class OfHalf implements Half:
+	pub func f():

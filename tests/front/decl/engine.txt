@@ -1,0 +1,52 @@
+# The classes of the engine that the examples use, with those of their members that they
+# need, as doc/classes of engine 6b1d992 has them. `@virtual` is the qualifier there.
+class Object:
+	@virtual func _init()
+	@virtual func _notification(what: int)
+	@virtual func _get(property: StringName) -> Variant
+	@virtual func _set(property: StringName, value: Variant) -> bool
+	func free()
+	func get_class() -> String
+	func get_script() -> Variant
+	signal script_changed
+class RefCounted extends Object:
+	func get_reference_count() -> int
+class Resource extends RefCounted:
+	var resource_path: String
+class PackedScene extends Resource:
+	pass
+class Node extends Object:
+	enum ProcessMode { PROCESS_MODE_INHERIT }
+	const NOTIFICATION_READY = 13
+	var name: StringName
+	var process_priority: int
+	signal ready
+	@virtual func _ready()
+	@virtual func _process(delta: float)
+	func get_parent() -> Node?
+	func add_child(node: Node, force_readable_name: bool = false, internal: int = 0)
+class CanvasItem extends Node:
+	var visible: bool
+	func hide()
+class Node2D extends CanvasItem:
+	var position: Vector2
+class Control extends CanvasItem:
+	pass
+class BaseButton extends Control:
+	signal pressed
+	signal toggled(toggled_on: bool)
+class Button extends BaseButton:
+	var text: String
+# Its parents Joint3D and Node3D are left out.
+class PinJoint3D extends Node:
+	var params/bias: float
+# Its parent CollisionObject2D is left out.
+class Area2D extends Node2D:
+	signal area_entered(area: Area2D)
+	signal area_shape_entered(area_rid: RID, area: Area2D, area_shape_index: int, local_shape_index: int)
+class Timer extends Node:
+	func start(time_sec: float = -1)
+class Viewport extends Node:
+	pass
+class Window extends Viewport:
+	pass

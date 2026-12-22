@@ -1,0 +1,171 @@
+import Problems.Table.Calls
+
+/-
+Examples for operators, subscripts, and calls that choose among several signatures
+(docs/spec 03 §3.2.1, §3.3 point 2, §3.5.1), in the project of `Problems.Table.Calls` with a
+few operators and constructors of the engine's `Vector2` and `Color`. `go` works an
+expression out and holds its code to `Check.Fit`.
+-/
+
+namespace Problems.Table.Operators
+open Check Out Types Syntax SyntaxKinds Problems.Table.Walk Problems.Table.Calls
+open Front (Fact)
+
+def vec : View := .builtin .vector2
+def color : View := .builtin .color
+def fn (ps : List View) (r : View) : Front.HostFunc := { params := ps.map fun t => { name := 0, type := t }, result := r }
+
+/-- The project, and what the engine says of its values. -/
+def more : (f : Fact) → f.Ans
+  | .operators false op .vector2 =>
+    if op = BinaryOp.add.code then [(some vec, vec)]
+    else if op = BinaryOp.equal.code || op = BinaryOp.notEqual.code then [(some vec, boolT)]
+    else if op = BinaryOp.multiply.code then [(some vec, vec), (some fltT, vec), (some intT, vec)] else []
+  | .operators false op .float => if op = BinaryOp.multiply.code then [(some vec, vec)] else []
+  | .operators true op .vector2 => if op = UnaryOp.negate.code then [(none, vec)] else []
+  | .builtin .vector2 => { (default : Fact.Ans (.builtin .vector2)) with
+      create := [fn [] vec, fn [vec] vec, fn [.builtin .vector2i] vec, fn [fltT, fltT] vec], index := some fltT }
+  | .builtin .color => { (default : Fact.Ans (.builtin .color)) with create := [fn [color, fltT] color, fn [strT, fltT] color, fn [fltT, fltT, fltT] color] }
+  | f => Calls.fact f
+
+def view : Front.DeclView := ⟨more, Calls.item⟩
+
+def go (e : Expr) (goal : Option View := none) : Is := Calls.go e goal (v := view)
+
+/-- `a op b`, at the nodes 0, 1 and 2. -/
+def op (o : BinaryOp) (a b : Expr) : Expr := .binary (l 0) a [(o, b)]
+def ints (n : Nat) : Expr := .array (l n) [int (n + 1)]
+def vector (n : Nat) (as : List Expr) : Expr := .postfix (l n) (nm (n + 1) "Vector2") [call (n + 2) (as.map arg)]
+def dir : View := .enum_ (.script ⟨2, 19⟩) []
+def up (n : Nat) : Expr := .postfix (l n) (nm (n + 1) "Dir") [dot (n + 2) "Up"]
+
+/-! ## Numbers, texts, enums (§3.5.1) -/
+
+#guard go (op .add (int 1) (int 2)) = .a intT
+#guard go (op .add (int 1) (flt 2)) = .a fltT
+#guard go (op .divide (int 1) (int 2)) = .a intT
+#guard go (op .less (int 1) (flt 2)) = .a boolT
+#guard go (op .equal (int 1) (flt 2)) = .a boolT
+#guard go (op .add (str 1) (str 2)) = .a strT
+#guard go (op .bitAnd (int 1) (flt 2)) = .err [("no_operator", 0)]
+#guard go (op .add (int 1) (str 2)) = .err [("no_operator", 0)]
+#guard go (op .equal (bool 1) (int 2)) = .err [("no_operator", 0)]
+#guard go (.binary (l 0) (int 1) [(.add, int 2), (.subtract, flt 3)]) = .a fltT
+#guard go (.binary (l 0) (int 1) [(.add, int 2), (.subtract, str 3)]) = .err [("no_operator", 0)]
+#guard go (.unary (l 0) .negate (int 1)) = .a intT
+#guard go (.unary (l 0) .negate (.literal (l 1) .twoTo63)) = .a intT
+#guard go (.unary (l 0) .bitNot (flt 1)) = .err [("no_unary", 0)]
+-- An enum without fields counts as its number, and equals only a case of its own.
+#guard go (op .add (up 1) (flt 5)) = .a fltT
+#guard go (op .equal (up 1) (int 5)) = .a boolT
+#guard go (op .equal (up 1) (up 5)) = .a boolT
+#guard go (.unary (l 0) .negate (up 1)) = .a intT
+-- One mistake, one error.
+#guard go (op .add (nm 1 "nowhere") (int 2)) = .err [("undeclared", 1)]
+
+/-! ## Objects, structs, optional values -/
+
+#guard go (op .equal (nm 1 "twin") (.self (l 2))) = .a boolT
+#guard go (op .equal (nm 1 "other") (nm 2 "twin")) = .a boolT
+#guard go (op .less (nm 1 "twin") (nm 2 "twin")) = .err [("no_operator", 0)]
+#guard go (op .equal (.array (l 1) [int 2]) (.array (l 3) [int 4])) = .a boolT
+#guard go (op .equal (nm 1 "maybe") (int 2)) = .a boolT
+#guard go (op .equal (nm 1 "maybe") (str 2)) = .err [("no_operator", 0)]
+
+/-! ## A literal takes the type of the other side (§3.2.1) -/
+
+#guard go (op .equal (nm 1 "floats") (ints 2)) = .a boolT
+#guard go (op .equal (.array (l 1) []) (nm 2 "floats")) = .a boolT
+#guard go (op .equal (nm 1 "floats") (.array (l 2) [str 3])) = .err [("mismatch", 3)]
+#guard go (op .add (nm 1 "floats") (.array (l 2) [])) = .a (.array fltT)
+#guard go (op .add (nm 1 "floats") (ints 2)) = .a (.array fltT)
+#guard go (op .equal (nm 1 "any") (.array (l 2) [int 3, flt 4])) = .a boolT
+#guard go (op .equal (nm 1 "some") (.array (l 2) [])) = .a boolT
+#guard go (op .equal (.array (l 1) []) (.array (l 2) [])) = .err [("untyped", 1), ("untyped", 2)]
+
+/-! ## Layers of `Option`, and `Variant` -/
+
+def opt (n : Nat) (e : Expr) : Expr := .ternary (l n) [(e, bool (n + 1))] (null (n + 2))
+def place (n : Nat) : Expr := .postfix (l n) (nm (n + 1) "Pos") [call (n + 2) [named (n + 3) "x" (int (n + 4))]]
+#guard go (op .equal (nm 1 "maybe") (flt 2)) = .a boolT
+#guard go (op .notEqual (opt 1 (nm 4 "maybe")) (int 5)) = .a boolT
+#guard go (op .equal (nm 1 "maybe") (opt 2 (flt 5))) = .a boolT
+#guard go (op .equal (nm 1 "any") (int 2)) = .a boolT
+#guard go (op .equal (nm 1 "any") (nm 2 "maybe")) = .a boolT
+#guard go (op .equal (nm 1 "any") (place 2)) = .err [("lacks", 0)]
+#guard go (op .equal (nm 1 "any") (nm 2 "any")) = .a boolT
+#guard go (op .equal (place 1) (place 6)) = .a boolT
+#guard go (op .equal (nm 1 "target") (nm 2 "other")) = .a boolT
+#guard go (op .less (nm 1 "any") (int 2)) = .err [("no_operator", 0)]
+
+/-! ## `in` (§3.2.4) -/
+
+def items (n : Nat) (es : List Expr) : Expr := .array (l n) es
+#guard go (op .in_ (int 1) (nm 2 "floats")) = .a boolT
+#guard go (op .notIn (int 1) (nm 2 "floats")) = .a boolT
+#guard go (op .in_ (str 1) (nm 2 "floats")) = .err [("no_operator", 0)]
+#guard go (op .in_ (nm 1 "other") (nm 2 "twins")) = .a boolT
+#guard go (op .in_ (str 1) (nm 2 "ages")) = .a boolT
+#guard go (op .in_ (int 1) (nm 2 "ages")) = .err [("mismatch", 1)]
+#guard go (op .in_ (str 1) (nm 2 "name")) = .a boolT
+#guard go (op .in_ (str 1) (nm 2 "other")) = .a boolT
+#guard go (op .in_ (int 1) (int 2)) = .err [("no_operator", 0)]
+#guard go (op .in_ (nm 1 "any") (items 2 [int 3, str 4, null 5])) = .a boolT
+#guard go (op .in_ (int 1) (items 2 [])) = .a boolT
+#guard go (op .in_ (int 1) (items 2 [int 3, null 4])) = .err [("no_operator", 0)]
+#guard go (op .notIn (up 1) (items 5 [up 6, int 9])) = .a boolT
+#guard go (op .in_ (int 1) (items 2 [int 3, str 4])) = .err [("no_operator", 0)]
+#guard go (op .in_ (nm 1 "floats") (items 2 [nm 3 "floats", items 4 [int 5], items 6 []])) = .a boolT
+#guard go (op .in_ (int 1) (items 2 [nm 3 "nowhere"])) = .err [("undeclared", 3)]
+
+/-! ## `%` on texts -/
+
+#guard go (op .modulo (int 1) (int 2)) = .a intT
+#guard go (op .modulo (str 1) (int 2)) = .a strT
+#guard go (op .modulo (str 1) (place 2)) = .a strT
+#guard go (op .modulo (str 1) (nm 2 "twin")) = .a strT
+#guard go (op .modulo (str 1) (up 2)) = .a strT
+#guard go (op .modulo (str 1) (nm 2 "floats")) = .a strT
+#guard go (op .modulo (str 1) (items 2 [int 3, up 5, nm 8 "maybe", nm 9 "any", place 10])) = .a strT
+#guard go (op .modulo (str 1) (items 2 [])) = .a strT
+#guard go (op .modulo (str 1) (items 2 [null 3])) = .err [("untyped", 3)]
+#guard go (op .modulo (str 1) (vector 2 [flt 5, flt 6])) = .a strT
+#guard go (.binary (l 0) (str 1) [(.modulo, int 2), (.modulo, int 3)]) = .a strT
+
+/-! ## The engine's operators -/
+
+#guard go (op .add (vector 1 [flt 4, flt 5]) (vector 6 [flt 9, flt 10])) = .a vec
+#guard go (op .multiply (vector 1 [flt 4, flt 5]) (int 6)) = .a vec
+#guard go (op .multiply (flt 1) (vector 2 [flt 5, flt 6])) = .a vec
+#guard go (op .add (vector 1 [flt 4, flt 5]) (int 6)) = .err [("no_operator", 0)]
+#guard go (op .notEqual (vector 1 [flt 4, flt 5]) (vector 6 [flt 9, flt 10])) = .a boolT
+#guard go (.unary (l 0) .negate (vector 1 [flt 4, flt 5])) = .a vec
+
+/-! ## Choosing (§3.3 point 2) -/
+
+#guard go (vector 0 [int 3, flt 4]) = .a vec
+#guard go (vector 0 []) = .a vec
+#guard go (vector 0 [vector 3 [int 6, int 7]]) = .a vec
+#guard go (vector 0 [str 3, flt 4]) = .err [("mismatch", 3)]
+#guard go (vector 0 [flt 3]) = .err [("overload", 2)]
+#guard go (.postfix (l 0) (nm 1 "Color") [call 2 [arg (str 3), arg (int 4)]]) = .a color
+#guard go (.postfix (l 0) (nm 1 "min") [call 2 [arg (int 3), arg (int 4)]]) = .a intT
+#guard go (.postfix (l 0) (nm 1 "min") [call 2 [arg (int 3), arg (flt 4)]]) = .a fltT
+#guard go (.postfix (l 0) (nm 1 "min") [call 2 [arg (str 3), arg (flt 4)]]) = .err [("overload", 2)]
+#guard go (.postfix (l 0) (nm 1 "abs") [call 2 [arg (int 3)]]) = .a intT
+-- An argument with an error of its own makes no second one.
+#guard go (.postfix (l 0) (nm 1 "min") [call 2 [arg (nm 3 "nowhere"), arg (flt 4)]]) = .err [("undeclared", 3)]
+
+/-! ## Subscripts -/
+
+#guard go (.postfix (l 0) (nm 1 "floats") [.subscript (l 2) (int 3)]) = .a fltT
+#guard go (.postfix (l 0) (nm 1 "floats") [.subscript (l 2) (up 3)]) = .a fltT
+#guard go (.postfix (l 0) (nm 1 "floats") [.subscript (l 2) (str 3)]) = .err [("mismatch", 3)]
+#guard go (.postfix (l 0) (nm 1 "ages") [.subscript (l 2) (str 3)]) = .a intT
+#guard go (.postfix (l 0) (nm 1 "name") [.subscript (l 2) (int 3)]) = .a strT
+#guard go (.postfix (l 0) (nm 1 "twins") [.subscript (l 2) (int 3), dot 4 "greet", call 5 [arg (str 6)]]) = .a strT
+#guard go (.postfix (l 0) (.paren (l 1) (vector 2 [flt 5, flt 6])) [.subscript (l 7) (int 8)]) = .a fltT
+#guard go (.postfix (l 0) (nm 1 "other") [.subscript (l 2) (int 3)]) = .err [("not_iterable", 1)]
+#guard go (.postfix (l 0) (nm 1 "any") [.subscript (l 2) (int 3)]) = .err [("not_iterable", 1)]
+
+end Problems.Table.Operators

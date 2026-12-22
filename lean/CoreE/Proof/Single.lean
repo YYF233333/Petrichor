@@ -240,11 +240,11 @@ private def NonJoinRet (_ : LCx) (s : State) : Prop :=
   ∃ rs, s.ctl = .ret rs ∧ ∀ defs k, s.kont ≠ .join defs :: k
 
 private theorem pop_ret : PopGoal NonJoinRet := by
-  intro cx ke T W eid es h σ s tr c fr vs y H m hs ht hr hsto he hn hp
+  intro cx ke T W eid es h σ s tr c fr vs y H F m hs ht hr hsto he hn hp
   obtain ⟨rs, hc, nj⟩ := hp
   have quiet {f k} (hk : s.kont = f :: k) (hf : silentFrame f) :=
-    step_silent_pop.1 cx ke T W eid es h σ s tr c fr vs y H m hs ht hr hsto he hn ⟨rs, f, k, hc, hk, hf⟩
-  have held := step_hold_pop.1 cx ke T W eid es h σ s tr c fr vs y H m hs ht hr hsto he hn
+    step_silent_pop.1 cx ke T W eid es h σ s tr c fr vs y H F m hs ht hr hsto he hn ⟨rs, f, k, hc, hk, hf⟩
+  have held := step_hold_pop.1 cx ke T W eid es h σ s tr c fr vs y H F m hs ht hr hsto he hn
   have move {f k} (hk : s.kont = f :: k) (hf : holdingFrame f) :=
     held (Or.inl ⟨rs, f, k, hc, hk, hf⟩)
   cases hk : s.kont with
@@ -260,10 +260,10 @@ private theorem pop_ret : PopGoal NonJoinRet := by
     | join => exact absurd hk (nj _ _)
     | case =>
       obtain ⟨v, rfl⟩ := case_arity m hc hk hn
-      exact step_case_pop cx ke T W eid es h σ s tr c fr vs y H m hs ht hr hsto he hn ⟨v, _, k, hc, hk⟩
+      exact step_case_pop cx ke T W eid es h σ s tr c fr vs y H F m hs ht hr hsto he hn ⟨v, _, k, hc, hk⟩
 
 private theorem merge_then_pop {as l : List Atom}
-    (H : Setting cx ke T W eid es h)
+    (H : Setting cx ke T W eid es) (F : Fair (kprog cx es) h (st, tr))
     (he : s.status = .run) (hp : NonJoinRet cx s)
     (m : Match cx ke T W eid σ s c fr vs) (hs : st.stack = [fr])
     (hr : st.status = .run) (hsto : st.store = s.store)
@@ -275,9 +275,11 @@ private theorem merge_then_pop {as l : List Atom}
     obtain ⟨σ', c', fr', vs', hstep, m'⟩ :=
       step_merge cx ke T W eid es h σ s c fr vs st tr as b l H m hs hr he hc hk nj
     refine prepend_merge hs hstep ?_
+    have F' := F.step
+    rw [hstep] at F'
     obtain ⟨as', _, hc', _, hkr⟩ := ret_info m' hret
     rcases split_out hkr with hn | ⟨b', l', hk'⟩
-    · exact pop_ret cx ke T W eid es h σ' s tr c' fr' vs' _ H m' rfl rfl hr hsto he hn ⟨rs, hret, nj⟩
+    · exact pop_ret cx ke T W eid es h σ' s tr c' fr' vs' _ H F' m' rfl rfl hr hsto he hn ⟨rs, hret, nj⟩
     obtain ⟨blk, hb, hend, _, _, _, hed, hw, hco⟩ := out_code m hc hk
     have hblk : fr.blk (kprog cx es) = blk := by
       simp [CoreK.Frame.blk, Program.entry, m.entry, H.entry, hb]
@@ -285,15 +287,15 @@ private theorem merge_then_pop {as l : List Atom}
     obtain ⟨_, hb', hend', _, _, _, hed', _⟩ := out_code m' hc' hk'
     rw [hblock] at hb'
     rw [hpc, List.drop_zero] at hend'
-    exact ih hw hco hb' hend' hed' m' rfl hr hsto hc' hk'
+    exact ih hw hco hb' hend' hed' F' m' rfl hr hsto hc' hk'
 
 private theorem sim_ret {rs : List EV} {y : CoreK.State × List Event}
-    (H : Setting cx ke T W eid es h) (r : SimRel cx ke T W eid (s, tr) y)
+    (H : Setting cx ke T W eid es) (F : Fair (kprog cx es) h y) (r : SimRel cx ke T W eid (s, tr) y)
     (he : s.status = .run) (hret : s.ctl = .ret rs) :
     SimOne cx ke T W eid es h (s, tr) y := by
   by_cases hj : ∃ defs k, s.kont = .join defs :: k
   · obtain ⟨defs, k, hk⟩ := hj
-    exact step_join_pop cx ke T W eid es h _ _ H r he ⟨rs, defs, k, hret, hk⟩
+    exact step_join_pop cx ke T W eid es h _ _ H F r he ⟨rs, defs, k, hret, hk⟩
   have hp : NonJoinRet cx s := ⟨rs, hret, fun defs k e => hj ⟨defs, k, e⟩⟩
   obtain ⟨st, tr'⟩ := y
   obtain ⟨ht, hr, hsto, hm⟩ := r
@@ -303,8 +305,8 @@ private theorem sim_ret {rs : List EV} {y : CoreK.State × List Event}
   rcases hm with ⟨σ, vs, m⟩ | m
   · obtain ⟨as, _, hc, _, hkr⟩ := ret_info m hret
     rcases split_out hkr with hn | ⟨b, l, hk⟩
-    · exact pop_ret cx ke T W eid es h σ s tr c fr vs _ H m hs rfl (hr.symm.trans he) hsto.symm he hn hp
-    · exact merge_then_pop H he hp m hs (hr.symm.trans he) hsto.symm hc hk
+    · exact pop_ret cx ke T W eid es h σ s tr c fr vs _ H F m hs rfl (hr.symm.trans he) hsto.symm he hn hp
+    · exact merge_then_pop H F he hp m hs (hr.symm.trans he) hsto.symm hc hk
         ((kont_targets H.lowered hkr).1 b l (by simp [hk]))
   · obtain ⟨_, _, _, _, _, _, hc, _⟩ := m.next
     rw [hret] at hc
@@ -312,7 +314,7 @@ private theorem sim_ret {rs : List EV} {y : CoreK.State × List Event}
 
 /-- `gen` refuses a pending op, so no lowered code runs one. -/
 private theorem step_pending : CaseGoal fun _ st => ∃ o args, st.ctl = .exec o args ∧ o.pending.isSome := by
-  rintro cx ke T W eid es h ⟨st, tr⟩ y _ ⟨_, _, _, hm⟩ run ⟨o, args, he, pend⟩
+  rintro cx ke T W eid es h ⟨st, tr⟩ y _ _ ⟨_, _, _, hm⟩ run ⟨o, args, he, pend⟩
   simp only at hm run he
   obtain ⟨c, fr, _, matched⟩ := hm run
   rcases matched with ⟨σ, vs, M⟩ | exit
@@ -340,10 +342,10 @@ private theorem step_pending : CaseGoal fun _ st => ∃ o args, st.ctl = .exec o
 
 /-- Every running Core-E state not at a call steps as the simulation asks. -/
 theorem step_single : CaseGoal fun _ st => ∀ f args, st.ctl ≠ .exec (.direct f) args := by
-  intro cx ke T W eid es h x y H r he noCall
+  intro cx ke T W eid es h x y H F r he noCall
   obtain ⟨s, tr⟩ := x
   have applyCase {P : LCx → State → Prop} (goal : CaseGoal P) :=
-    goal cx ke T W eid es h (s, tr) y H r he
+    goal cx ke T W eid es h (s, tr) y H F r he
   cases hc : s.ctl with
   | eval e =>
     cases e with
@@ -369,7 +371,7 @@ theorem step_single : CaseGoal fun _ st => ∀ f args, st.ctl ≠ .exec (.direct
       cases xs with
       | nil => exact applyCase step_hold_pop.2 (.inl hc)
       | cons => exact Or.inl (step_ret r he hc)
-  | ret => exact sim_ret H r he hc
+  | ret => exact sim_ret H F r he hc
   | exec op args =>
     cases op with
     | direct => exact absurd hc (noCall _ _)
@@ -380,8 +382,9 @@ theorem step_single : CaseGoal fun _ st => ∀ f args, st.ctl ≠ .exec (.direct
         obtain ⟨_, _, hs, _⟩ := r.2.2.2 he
         exact sim_one_step (by rw [hs]; rfl) (step_prim H.lowered H.entry r he hc hp)
     | ask => exact applyCase step_ask ⟨_, args, hc⟩
-    | load | swapIn | swapOut | full | empty | view => exact applyCase step_slot_op ⟨_, args, hc, by simp⟩
-    | row | make | field | borrow | rep | via | inst | value => exact applyCase step_pending ⟨_, args, hc, rfl⟩
+    | load | swapIn | swapOut | full | empty | view | make | field | borrow =>
+      exact applyCase step_slot_op ⟨_, args, hc, trivial⟩
+    | row | rep | via | inst | value => exact applyCase step_pending ⟨_, args, hc, rfl⟩
   | park => exact applyCase step_park ⟨_, hc⟩
   | plan => exact applyCase step_plan ⟨_, _, _, hc⟩
   | clean todo next =>

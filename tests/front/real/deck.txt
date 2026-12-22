@@ -1,0 +1,13 @@
+117 files, 2759 calls, 195 made again
+scenes/card_ui/card_ui.pet:11: modifier at `_set_card`: This function cannot be async.
+scenes/relic_handler/relic_ui.pet:4: modifier at `set_relic`: This function cannot be async.
+scenes/shop/shop_card.pet:6: modifier at `set_card`: This function cannot be async.
+scenes/shop/shop_relic.pet:6: modifier at `set_relic`: This function cannot be async.
+scenes/status_handler/status_ui.pet:4: modifier at `set_status`: This function cannot be async.
+scenes/ui/card_menu_ui.pet:9: modifier at `set_card`: This function cannot be async.
+scenes/ui/card_rewards.pet:8: modifier at `set_rewards`: This function cannot be async.
+scenes/ui/card_visuals.pet:4: modifier at `set_card`: This function cannot be async.
+scenes/ui/mana_ui.pet:4: modifier at `_set_char_stats`: This function cannot be async.
+scenes/ui/reward_button.pet:4: modifier at `set_reward_icon`: This function cannot be async.
+scenes/ui/reward_button.pet:5: modifier at `set_reward_text`: This function cannot be async.
+scenes/ui/status_tooltip.pet:4: modifier at `set_status`: This function cannot be async.

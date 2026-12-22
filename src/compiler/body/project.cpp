@@ -157,9 +157,24 @@ Read<WrittenType> ProjectDeclarations::written_type(base::FileId p_file, syntax:
 		if (!frame.entered) {
 			frame.entered = true;
 			std::vector<syntax::NodeIndex> children;
-			for (syntax::NodeIndex child : tree.children(frame.node)) {
-				if (tree.kind(child) != syntax::NodeKind::Error) {
-					children.push_back(child);
+			const auto add = [&](syntax::NodeIndex p_node) {
+				for (syntax::NodeIndex child : tree.children(p_node)) {
+					if (tree.kind(child) != syntax::NodeKind::Error) {
+						children.push_back(child);
+					}
+				}
+			};
+			add(frame.node);
+			if (kind == syntax::NodeKind::TypeName) {
+				// Of a path's segments only the last takes arguments so far.
+				const std::vector<syntax::NodeIndex> segments = std::move(children);
+				children.clear();
+				for (syntax::NodeIndex segment : segments) {
+					if (!children.empty() || tree.kind(segment) != syntax::NodeKind::TypeSegment) {
+						result.error = "This kind of type is not checked yet.";
+						return result;
+					}
+					add(segment);
 				}
 			}
 			for (auto child = children.rbegin(); child != children.rend(); ++child) {
@@ -174,7 +189,7 @@ Read<WrittenType> ProjectDeclarations::written_type(base::FileId p_file, syntax:
 			type = frame.args.at(0);
 		} else {
 			std::string name;
-			for (syntax::TokenIndex token : syntax::dotted_name(tree, tokens, frame.node)) {
+			for (syntax::TokenIndex token : syntax::dotted_name(tree, frame.node)) {
 				name += (name.empty() ? "" : ".") + std::string(tokens.text(token));
 			}
 			const auto arity = [&](size_t p_count) {

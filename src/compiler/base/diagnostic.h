@@ -33,7 +33,8 @@ struct Location {
 };
 
 // A further place a diagnostic names, such as the other declaration of a
-// duplicate class_name (spec §4.1), with what it is.
+// duplicate class_name (spec §4.1), with what it is. An entry in the project settings
+// has no file here, and the message names it.
 struct Related {
 	Location location;
 	std::string message;
@@ -54,6 +55,9 @@ struct Diagnostic {
 	// A warning's or hint's name, which @warning_ignore takes (spec §2.3);
 	// empty for an error.
 	std::string warning;
+	// What kind of error it is, by which tests name it; empty where the stage
+	// has no names for its errors.
+	std::string code;
 	std::vector<Related> related;
 };
 
@@ -87,7 +91,7 @@ private:
 // not something the type system rules out.
 class DiagnosticSink {
 public:
-	ErrorReported error(Location p_location, std::string p_message, std::vector<Related> p_related = {});
+	ErrorReported error(Location p_location, std::string p_message, std::vector<Related> p_related = {}, std::string p_code = {});
 	void warning(Location p_location, std::string p_name, std::string p_message);
 	void hint(Location p_location, std::string p_name, std::string p_message);
 	// Keeps a diagnostic of an earlier product that is reused.

@@ -1,0 +1,25 @@
+# §2.1.1 point 2: a class_name has no other meaning.
+=== a.pet
+class_name Player #! taken
+=== b.pet
+class_name Player #! taken
+=== c.pet
+class_name Node2D #! taken
+=== d.pet
+class_name Vector2 #! taken
+=== e.pet
+class_name Result #! taken
+=== f.pet
+class_name ConversionError #! taken
+=== g.pet
+class_name Some #! taken
+=== h.pet
+class_name Ord #! taken
+=== i.pet
+class_name Enemy
+class Node:
+	pass
+class Some:
+	pass
+=== j.pet
+class_name PI

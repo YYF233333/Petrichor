@@ -3,9 +3,11 @@ name: Lean
 # The Lean package in lean/, Core-K's checker with its proofs and Core-E's
 # lowering, on the cases in tests/core-k and tests/core-e, and AdmitGate, the
 # gate on every exported entry. The gate imports the artifact format, which
-# src/exec/format_gen.py generates from lean/CoreK. Fast CI builds what of the
-# package the extension takes (SConstruct): the primitives, the artifact
-# format and the Lean library.
+# src/exec/format_gen.py generates from lean/CoreK, and the front end the kinds
+# of node, which src/compiler/syntax/gen_lean_kinds.py reads from the parser's
+# headers. src/compiler/language_gen.py writes what the language itself has. Fast
+# CI builds what of the package the extension takes (SConstruct): the primitives,
+# the artifact format and the Lean library.
 on:
   push:
     branches: [dev, main, rebuild-0.6]
@@ -13,10 +15,19 @@ on:
       - "lean/**"
       - "tests/core-k/**"
       - "tests/core-e/**"
+      - "tests/front/**"
+      - "docs/spec/0[1-7]-*.md"
       - "src/exec/format_gen.py"
+      - "src/compiler/syntax/cst.h"
+      - "src/compiler/syntax/token.h"
+      - "src/compiler/syntax/gen_lean_kinds.py"
+      - "src/compiler/language_gen.py"
+      - "src/fresh.py"
+      - "src/compiler/body/gen_library.py"
       - ".gitattributes"
       - ".github/workflows/lean.yml"
       - ".github/actions/lean/**"
+      - "tests/spec_rules.py"
   pull_request:
     branches: [dev, main]
     paths: *lean
@@ -57,8 +68,29 @@ jobs:
       - name: Generate the artifact format
         working-directory: .
         run: python src/exec/format_gen.py lean/CoreK/Syntax.lean lean/CoreK/Check.lean build/gen/exec/kformat.gen.h build/gen/exec/kformat.gen.cpp build/gen/lean
+      - name: Generate the kinds of syntax node
+        working-directory: .
+        run: python src/compiler/syntax/gen_lean_kinds.py
+      - name: Generate what the language itself has
+        working-directory: .
+        run: python src/compiler/language_gen.py
+      - name: Generate the rows of the library that Core-E calls
+        working-directory: .
+        run: python src/compiler/body/gen_library.py
+      - name: Check that each rule of the spec has its questions and its errors
+        working-directory: .
+        run: python tests/front/coverage.py && python tests/front/diagnostics.py && python tests/front/parts.py
       - run: lean --version
+      - run: python ../tools/check_lean_modules.py
+      # The limit of 1200 MB a module is held on Windows, where the authors build. The
+      # same proofs need more on Linux and macOS: Front.Proof.Sample passes with 1200
+      # there and fails here.
+      - if: matrix.platform != 'windows'
+        run: sed -i.bak 's/-M1200/-M3000/' lakefile.toml
       - run: lake build
       # The test programs read their cases from ../tests.
       - run: lake exe corek-test
       - run: lake exe coree-test
+      - run: lake exe fit-test
+      - run: lake exe front-test
+      - run: lake exe decl-test

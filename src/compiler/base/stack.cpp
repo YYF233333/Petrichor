@@ -21,42 +21,43 @@
 
 namespace petrichor::compiler::base {
 
-namespace {
-
-struct Start {
+struct StackThread::State {
 	void (*work)(void *p_context);
 	void *context;
+#ifdef _WIN32
+	uintptr_t thread;
+	static unsigned __stdcall run(void *p_start) {
+#else
+	pthread_t thread;
+	static void *run(void *p_start) {
+#endif
+		const State *start = static_cast<const State *>(p_start);
+		start->work(start->context);
+		return 0;
+	}
 };
 
-#ifdef _WIN32
-unsigned __stdcall run(void *p_start) {
-	const Start *start = static_cast<const Start *>(p_start);
-	start->work(start->context);
-	return 0;
-}
-#else
-void *run(void *p_start) {
-	const Start *start = static_cast<const Start *>(p_start);
-	start->work(start->context);
-	return nullptr;
-}
-#endif
+StackThread::StackThread() = default;
 
-} // namespace
+StackThread::~StackThread() {
+	join();
+}
 
-bool run_on_stack(size_t p_stack_bytes, void (*p_work)(void *p_context), void *p_context) {
-	Start start = { p_work, p_context };
+bool StackThread::start(size_t p_stack_bytes, void (*p_work)(void *), void *p_context) {
+	if (state_) {
+		return false;
+	}
+	auto state = std::make_unique<State>();
+	state->work = p_work;
+	state->context = p_context;
 #ifdef _WIN32
 	if (p_stack_bytes > UINT_MAX) {
 		return false;
 	}
-	const uintptr_t thread = _beginthreadex(nullptr, unsigned(p_stack_bytes), run, &start, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
-	if (thread == 0) {
+	state->thread = _beginthreadex(nullptr, unsigned(p_stack_bytes), State::run, state.get(), STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+	if (!state->thread) {
 		return false;
 	}
-	WaitForSingleObject(reinterpret_cast<HANDLE>(thread), INFINITE);
-	CloseHandle(reinterpret_cast<HANDLE>(thread));
-	return true;
 #else
 	// macOS takes only whole pages.
 	const size_t page = size_t(sysconf(_SC_PAGESIZE));
@@ -74,14 +75,32 @@ bool run_on_stack(size_t p_stack_bytes, void (*p_work)(void *p_context), void *p
 	if (pthread_attr_init(&attributes) != 0) {
 		return false;
 	}
-	pthread_t thread;
-	const bool made = pthread_attr_setstacksize(&attributes, size) == 0 && pthread_create(&thread, &attributes, run, &start) == 0;
+	const bool made = pthread_attr_setstacksize(&attributes, size) == 0 && pthread_create(&state->thread, &attributes, State::run, state.get()) == 0;
 	pthread_attr_destroy(&attributes);
-	if (made) {
-		pthread_join(thread, nullptr);
+	if (!made) {
+		return false;
 	}
-	return made;
 #endif
+	state_ = std::move(state);
+	return true;
+}
+
+void StackThread::join() {
+	if (!state_) {
+		return;
+	}
+#ifdef _WIN32
+	WaitForSingleObject(reinterpret_cast<HANDLE>(state_->thread), INFINITE);
+	CloseHandle(reinterpret_cast<HANDLE>(state_->thread));
+#else
+	pthread_join(state_->thread, nullptr);
+#endif
+	state_.reset();
+}
+
+bool run_on_stack(size_t p_stack_bytes, void (*p_work)(void *p_context), void *p_context) {
+	StackThread thread;
+	return thread.start(p_stack_bytes, p_work, p_context);
 }
 
 } // namespace petrichor::compiler::base

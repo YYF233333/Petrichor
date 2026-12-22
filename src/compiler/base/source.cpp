@@ -8,6 +8,9 @@ std::shared_ptr<const SourceText> SourceText::make(std::string p_text) {
 	if (p_text.size() > MAX_SOURCE_BYTES) {
 		return nullptr;
 	}
+	if (p_text.compare(0, 3, "\xEF\xBB\xBF") == 0) {
+		p_text.erase(0, 3);
+	}
 	const Fingerprint fingerprint = fingerprint_of(p_text);
 	return std::shared_ptr<const SourceText>(new SourceText(std::move(p_text), fingerprint));
 }
@@ -103,6 +106,29 @@ uint32_t utf16_offset(std::string_view p_text, Utf16Position p_position) {
 		} while (byte < p_text.size() && utf16_units(p_text[byte]) == 0);
 	}
 	return uint32_t(byte);
+}
+
+size_t utf8_character(std::string_view p_text) {
+	const auto byte = [&](size_t p_at) { return p_at < p_text.size() ? uint8_t(p_text[p_at]) : uint8_t(0); };
+	const auto follows = [&](size_t p_at) { return (byte(p_at) & 0xC0) == 0x80; };
+	const uint8_t first = byte(0);
+	if (first < 0x80) {
+		return 1;
+	}
+	if (first >= 0xC2 && first < 0xE0) {
+		return follows(1) ? 2 : 0;
+	}
+	if ((first & 0xF0) == 0xE0) {
+		// Neither a longer form than needed nor a surrogate.
+		const bool fits = first == 0xE0 ? byte(1) >= 0xA0 : (first != 0xED || byte(1) < 0xA0);
+		return fits && follows(1) && follows(2) ? 3 : 0;
+	}
+	if (first >= 0xF0 && first < 0xF5) {
+		// Neither a longer form than needed nor beyond U+10FFFF.
+		const bool fits = first == 0xF0 ? byte(1) >= 0x90 : (first != 0xF4 || byte(1) < 0x90);
+		return fits && follows(1) && follows(2) && follows(3) ? 4 : 0;
+	}
+	return 0;
 }
 
 } // namespace petrichor::compiler::base

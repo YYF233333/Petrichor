@@ -52,6 +52,7 @@ structure SigmaFacts (p : Program) : Prop where
   contracts : ∀ k (hk : k < p.contracts.size), checkContract p p.contracts[k] = .ok ()
   task : p.classBound "Task" = false
   taskBase : p.baseOf "Task" = none
+  taskCls : p.tyIdOf (.named "Task" #[]) ≠ noRef → (p.kindOf (p.tyIdOf (.named "Task" #[]))).isCls = true
   noTask : ∀ k (hk : k < p.typeDecls.size) n b ps bd bas ifs,
     p.typeDecls[k] = .cls n (some b) ps bd bas ifs → b ≠ "Task"
   noIface : ∀ n, p.isIface n = false
@@ -119,14 +120,14 @@ theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
   obtain ⟨htask, hd⟩ := hclasses
   refine ⟨sizes ("the type table", p.types.size) (by simp [Program.tableSizes]),
     sizes ("Σ③", p.storages.size) (by simp [Program.tableSizes]),
-    hctx.1.1, parts_facts fun k hk => ?_, unowned_facts fun k hk => ?_, hctx.1.2, hctx.2, ?_, ?_, ?_, by simpa using htask.1,
-    by simpa using htask.2, ?_, pending_noIface hpend, ?_⟩
+    hctx.1.1, parts_facts fun k hk => ?_, unowned_facts fun k hk => ?_, hctx.1.2, hctx.2, ?_, ?_, ?_, by simpa using htask.1.1,
+    by simpa using htask.1.2, fun hn => by simpa [hn] using htask.2, ?_, pending_noIface hpend, ?_⟩
   · have := forIdx_ok hparts k hk
     simp only [Except.bind_unit_ok, req_ok] at this
-    exact ⟨this.1, this.2.1⟩
+    exact ⟨this.1, this.2.2.1⟩
   · have := forIdx_ok hparts k hk
     simp only [Except.bind_unit_ok, req_ok] at this
-    exact this.2.2
+    exact this.2.2.2
   · intro k hk
     have := forIdx_ok hs k hk
     simp only [Except.bind_unit_ok, req_ok, Array.getElem?_eq_getElem hk, Option.getD_some, Bool.and_eq_true] at this
@@ -210,6 +211,33 @@ theorem declKind_plain (p : Program) (n : String) (args : List TyId) {a : TyId} 
       | (obtain rfl := Option.some.inj hd; unfold Kind.ofProd; split <;> simp)
       | (obtain rfl := Option.some.inj hd; simp)
 
+/-- A product without parts is `()`. -/
+theorem kindOf_prod_cons {t : TyId} {ts : List TyId} (h : p.kindOf t = .prod ts) : ts ≠ [] := by
+  rintro rfl
+  have none (us : List TyId) : Kind.ofProd us ≠ .prod [] := by
+    unfold Kind.ofProd; cases us <;> simp
+  unfold Program.kindOf at h
+  split at h <;> first | (cases h; done) | exact none _ h | skip
+  unfold Program.namedKind at h
+  split at h <;> first | (cases h; done) | skip
+  split at h
+  · rename_i k hb
+    split at h
+    · subst h; unfold builtinKind at hb; split at hb <;> (try split at hb) <;> simp at hb
+    · cases h
+  · unfold Program.declKind at h
+    cases hf : p.typeDecls.findSome? _ with
+    | none => rw [hf] at h; cases h
+    | some k =>
+      obtain ⟨d, -, hd⟩ := Array.exists_of_findSome?_eq_some hf
+      rw [hf, Option.getD_some] at h
+      subst h
+      cases d <;> simp only at hd <;> repeat' split at hd
+      all_goals first
+        | (cases hd; done)
+        | exact none _ (Option.some.inj hd)
+        | (simp at hd; done)
+
 theorem ofProd_not_cls (ts : List TyId) (r : Ref) : Kind.ofProd ts ≠ .cls r := by
   unfold Kind.ofProd; split <;> simp
 
@@ -222,10 +250,10 @@ theorem kindOf_cls {t : TyId} {n : String} {r : Ref} (hk : p.kindOf t = .cls r) 
   · rename_i m args ht
     cases hn
     rw [ht] at hk
-    simp only at hk
+    simp only [Program.namedKind] at hk
     split at hk
     · cases hk
-    split at hk
+    · cases hk
     · cases hk
     · split at hk
       · rename_i k hb
@@ -241,7 +269,11 @@ theorem kindOf_cls {t : TyId} {n : String} {r : Ref} (hk : p.kindOf t = .cls r) 
           obtain ⟨d, -, hd⟩ := Array.exists_of_findSome?_eq_some hf
           cases d with
           | cls | iface => simp only at hd; split at hd <;> simp_all
-          | enum => simp only at hd; split at hd <;> simp at hd
+          | enum =>
+            simp only at hd
+            split at hd
+            · split at hd <;> simp at hd
+            · cases hd
           | data _ _ body =>
             simp only at hd
             split at hd
@@ -327,18 +359,19 @@ theorem SigmaFacts.part (hs : SigmaFacts p) {t a : TyId}
     unfold Program.kindOf at h
     split at h
     · rename_i n args ht
-      have arg {x : TyId} (hargs : args.size = 1) (e : args[0] = x) : p.kindOf x ≠ .ctx :=
-        e ▸ hs.resumes _ (Array.mem_of_getElem? ht) _ (Array.mem_def.mp (Array.getElem_mem (by omega)))
+      have arg {x : TyId} (e : args.toList = [x]) : p.kindOf x ≠ .ctx :=
+        hs.resumes _ (Array.mem_of_getElem? ht) _ (by simp [TyNode.parts, e])
+      simp only [Program.namedKind] at h
       split at h
-      · rename_i hargs
+      · rename_i e
         first
         | (cases h; done)
-        | exact arg (by simpa using (Bool.and_eq_true_iff.mp hargs).2) (Kind.ticket.inj h)
-      split at h
-      · rename_i hargs
+        | exact arg (Kind.ticket.inj h ▸ e)
+      · rename_i e
         first
         | (cases h; done)
-        | exact arg (by simpa using (Bool.and_eq_true_iff.mp hargs).2) (Kind.unowned.inj h)
+        | exact arg (Kind.unowned.inj h ▸ e)
+      · cases h
       · split at h
         · rename_i k hb
           split at h

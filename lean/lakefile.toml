@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "AdmitGate", "corek-test", "coree-test"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Solved", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test", "front-real"]
 
 [leanOptions]
 autoImplicit = false
@@ -17,6 +17,37 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 name = "TestKit"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
+# The types of the language and the relations between them, which the front end
+# and the migration share. The proofs about the functions that decide them are
+# imported by no other module, so the library names every module it has.
+[[lean_lib]]
+name = "Types"
+globs = ["Types.*"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# Which types migration writes where a project has none.
+[[lean_lib]]
+name = "Migrate"
+globs = ["Migrate.*"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# Counterexamples and examples of docs/spec, checked against the relations.
+[[lean_lib]]
+name = "SpecAudit"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# Problems for outside provers: the goals, and tables of examples for the
+# functions asked for. Not a default target, as one that is not solved does not
+# build; tools/accept_problem.py builds one at a time.
+[[lean_lib]]
+name = "Problems"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# The solved ones, so that their goals and tables stay true.
+[[lean_lib]]
+name = "Solved"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
 [[lean_exe]]
 name = "corek-test"
 root = "Main"
@@ -25,6 +56,43 @@ moreLeanArgs = ["-j1", "-M1200"]
 [[lean_exe]]
 name = "coree-test"
 root = "MainE"
+moreLeanArgs = ["-j1", "-M1200"]
+
+# The invariant of the Core-E that the checker writes, beside checkE.
+[[lean_exe]]
+name = "fit-test"
+root = "FitTest"
+moreLeanArgs = ["-j1", "-M1200"]
+
+# The checks on declarations, on the examples of tests/front/decl.
+[[lean_exe]]
+name = "decl-test"
+root = "DeclTest"
+moreLeanArgs = ["-j1", "-M1200"]
+
+# Measures a slice of the checker on the bodies of whole projects, from the transcripts
+# that C++ writes. Not a default target, as those are not in the repository.
+[[lean_lib]]
+name = "Slice"
+srcDir = "../tests/front/speed"
+moreLeanArgs = ["-j1", "-M1200"]
+
+[[lean_exe]]
+name = "front-real"
+srcDir = "../tests/front/speed"
+root = "Real"
+moreLeanArgs = ["-j1", "-M1200"]
+
+# Works sample projects out as C++ does and checks the order of its questions.
+[[lean_exe]]
+name = "front-test"
+root = "FrontTest"
+moreLeanArgs = ["-j1", "-M1200"]
+
+# Holds what C++ answers about projects to what the theorems expect of it.
+[[lean_exe]]
+name = "front-check"
+root = "FrontCheck"
 moreLeanArgs = ["-j1", "-M1200"]
 
 # Lean's Core-K semantics on the runs of tests/exec/runs.txt, the cases the
@@ -48,11 +116,29 @@ moreLeanArgs = ["-j1", "-M1200"]
 
 # The artifact form of Core-K programs, which src/exec/format_gen.py writes
 # into the build tree from CoreK/Syntax.lean, with the C++ decoder: SConstruct
-# generates it, builds it and encodes the test programs with k-artifact.
+# generates it, builds it and encodes the test programs with k-artifact. The
+# files that decide the form are inputs, so that Lake builds the module again
+# when one of them changes; it then says that the script has to run.
+[[input_file]]
+name = "corek_syntax"
+path = "CoreK/Syntax.lean"
+text = true
+
+[[input_file]]
+name = "corek_loc"
+path = "CoreK/Loc.lean"
+text = true
+
+[[input_file]]
+name = "format_gen_py"
+path = "../src/exec/format_gen.py"
+text = true
+
 [[lean_lib]]
 name = "KArtifact"
 roots = ["KArtifact.Codec"]
 srcDir = "../build/gen/lean"
+needs = ["corek_syntax", "corek_loc", "format_gen_py"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 [[lean_exe]]
@@ -76,6 +162,65 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 [[lean_lib]]
 name = "AdmitGate"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# The node kinds, slots, attribute bits and operators of the parser's tree,
+# which src/compiler/syntax/gen_lean_kinds.py writes into the build tree from
+# cst.h and token.h.
+[[lean_lib]]
+name = "SyntaxKinds"
+srcDir = "../build/gen/lean"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# What the language itself has, which src/compiler/language_gen.py writes into the
+# build tree. Its sources are inputs, so that Lake builds the module again when one
+# of them changes; it then says that the script has to run.
+[[input_file]]
+name = "methods_txt"
+path = "../tests/core-e/pending/methods.txt"
+text = true
+
+[[input_file]]
+name = "library_e"
+path = "../tests/core-e/pending/library.e"
+text = true
+
+[[input_file]]
+name = "language_gen_py"
+path = "../src/compiler/language_gen.py"
+text = true
+
+[[input_file]]
+name = "gen_library_py"
+path = "../src/compiler/body/gen_library.py"
+text = true
+
+[[lean_lib]]
+name = "Language"
+srcDir = "../build/gen/lean"
+roots = ["Language.Words", "Language.Table"]
+needs = ["methods_txt", "library_e", "language_gen_py", "gen_library_py"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# The rows of the library that Core-E calls, which src/compiler/body/gen_library.py
+# writes into the build tree from tests/core-e/pending/library.e.
+[[lean_lib]]
+name = "Library"
+roots = ["Library", "LibraryCheck"]
+srcDir = "../build/gen/lean"
+needs = ["library_e", "gen_library_py"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# The front end. Front.Syntax is the parser's tree, Front.TreeWire the bytes in
+# which it crosses from C++, Front.Decls what is asked about declarations.
+[[lean_lib]]
+name = "Front"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# The trees and the inputs of calls that C++ writes, held to lean/Front.
+[[lean_exe]]
+name = "syntax-check"
+root = "SyntaxCheck"
+moreLeanArgs = ["-j1", "-M1200"]
 
 [[lean_exe]]
 name = "admit"

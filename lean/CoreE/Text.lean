@@ -14,6 +14,7 @@ are as `Op` tells. A row made for some types is named with them:
 be entered before its text, as its contract names it. `print` emits one
 canonical layout; `parse` accepts any whitespace.
 -/
+import CoreE.Types
 import CoreK.Text
 import CoreK.Check
 import CoreE.Syntax
@@ -54,7 +55,7 @@ def parseOp (sig : CoreK.Program) : P Op := do
     return .make t (← match ← peek with
       | .ident tag => do advance; pure tag
       | _ => pure "")
-  | "field" => return .field (← ident)
+  | "field" => return .field (← parseTy) (← ident)
   | "borrow" => return .borrow
   | "type" => return .rep (← parseTy)
   | "value" => return .value
@@ -202,14 +203,6 @@ def parseProgramE : P EProgram := do
       sig := next
     else if (← peek) == .eof then break
     else entries := entries.push (← parseEntryE sig)
-  -- The lowering names values of these types; text need not mention them.
-  for n in ["int", "bool", "Fault", "Reason", "Site"] do
-    discard <| intern (.named n #[])
-  for st in sig.storages do
-    discard <| intern (.emptyPlus st.content)
-  -- The stop self-check reads plan(t) with t: &Task (`planned`).
-  if sig.storages.any (·.name == "rt.task_plan") then
-    discard <| intern (.borrow (← intern (.named "Task" #[])))
   return { sigma := { sig with types := (← get).types }, entries }
 
 private theorem body_lt {α β : Type} [SizeOf α] [SizeOf β] {a : α} {b : β}
@@ -270,6 +263,8 @@ def linkDirect (own : UInt32 → Option UInt32) : Expr → Expr
 def parse (text : String) : Except String EProgram := do
   let toks ← lex text
   let (p, _) ← parseProgramE.run { toks }
+  -- The lowering names values of types that text need not mention.
+  let p := p.complete
   let entries := keyIndex (p.entries.map fun e => (e.name, #[]))
   let own (c : UInt32) : Option UInt32 := (p.sigma.contracts[c.toNat]?).bind fun k => entries[(k.name, (#[] : Array TyId))]?
   return { p with entries := p.entries.map fun e => { e with body := linkDirect own (holdsFromTypes p.sigma e.body) } }
@@ -293,7 +288,7 @@ def showOp : Op → String
   | .direct f => "direct " ++ row (p.entries[f.toNat]?.map fun e => (e.name, #[])) f
   | .row q => row (p.sigma.prims[q.toNat]?.map fun q => (q.name, q.targs)) q
   | .make t tag => "make " ++ showTy p.sigma.types t ++ if tag.isEmpty then "" else " " ++ tag
-  | .field x => "field " ++ x
+  | .field t x => "field " ++ showTy p.sigma.types t ++ " " ++ x
   | .borrow => "borrow"
   | .rep t => "type " ++ showTy p.sigma.types t
   | .via c => call (p.sigma.contracts[c.toNat]?.map fun k => (k.name, #[])) c

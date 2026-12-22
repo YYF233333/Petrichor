@@ -66,6 +66,8 @@ theorem impl_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
     | _ => simp_all
   | _ => simp_all
 
+theorem primRef_ne_borrow (q : Prim) : (primRef q).name ≠ "borrow" := by cases q <;> decide
+
 /-- A primitive without a precondition: Core-E returns its value, Core-K runs
 its `pure` statement into a fresh variable; where the primitive is undefined
 on the operands, both are stuck at `badOp`. -/
@@ -117,7 +119,7 @@ theorem step_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
     have e2 : execStmt { cx.sig with entries := es } y1 fr [] (.pure x (cx.sig.findTy q.sig.res) (primRef q)
         as.toArray) = y1.stuck .badOp := by
       rcases Prim.sig_res q with hr | hr <;> simp only [hr] at hres ⊢ <;>
-        simp [execStmt, hvs, hres, primRef_ref, hholds, hq, CoreK.State.stuck]
+        simp [execStmt, show (primRef q).args[0]? = none from rfl, Program.making, hvs, hres, primRef_ref, primRef_ne_borrow, hholds, hq, CoreK.State.stuck]
     rw [e1, e2]
     exact ⟨htr, by simp [State.stuck, CoreK.State.stuck], by simpa [State.stuck, CoreK.State.stuck] using hsto,
       fun h' => by simp [State.stuck] at h'⟩
@@ -128,7 +130,7 @@ theorem step_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
     have e2 : execStmt { cx.sig with entries := es } y1 fr [] (.pure x (cx.sig.findTy q.sig.res) (primRef q)
         as.toArray) = { y1 with stack := [{ fr' with pc := fr'.pc + 1 }] } := by
       rcases Prim.sig_res q with hr | hr <;> simp only [hr] at hres ⊢ <;>
-        simp [execStmt, hvs, hres, primRef_ref, hholds, hq, fr']
+        simp [execStmt, show (primRef q).args[0]? = none from rfl, Program.making, hvs, hres, primRef_ref, primRef_ne_borrow, hholds, hq, fr']
     rw [e1, e2]
     have hmem : Stmt.pure x (cx.sig.findTy q.sig.res) (primRef q) as.toArray ∈ blk.stmts.toList := by
       rw [← hstmt]; exact Array.getElem_mem_toList hpc

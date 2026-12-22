@@ -87,6 +87,9 @@ def counterRt : List Slot :=
 /-- A reference to a `script.Plain` of `body-s09-no-extends.e`, a `RefCounted`. -/
 def plain : Value := .bound (0x8000000000000000 ||| 1) 1
 
+/-- A `Pose` of `parts.e`: the parts `at`, `size` and `name`. -/
+def pose : Value := .product [item 2, .int 5, item 1]
+
 /-- The member slot of `body-s09-no-extends.e`. -/
 def plainSlot : String := "member.script.Plain.count"
 
@@ -346,6 +349,32 @@ def runCases : List RunCase := [
   { file := "unowned.e", entry := "scoped", args := [.int 7]
     script := [reply 0 [plain], reply 0 [.int 3], rel]
     expect := "make(7); use(ref1@1, ref1@1); release(ref1@1) => ok(3) gives []" },
+  -- §8.2.1: a product takes over the holdings of its parts and gives them all away at once.
+  { file := "parts.e", entry := "build", args := [.int 5]
+    script := [reply 0 [item 1], reply 0 [item 2], reply 0 [.int 9]]
+    expect := "make(1); make(2); look((ref2, 5, ref1)) => ok((ref2, 5, ref1)) gives [ref2, ref1]" },
+  { file := "parts.e", entry := "read", args := [pose], script := [reply 0 [.int 4], rel]
+    expect := "use(ref1); drop_pose((ref2, 5, ref1)) => ok(9) gives []" },
+  -- A `case` with the arm `fields` takes it apart: the parts are held in their order and
+  -- released in reverse (§4.3.1 point 4).
+  { file := "parts.e", entry := "apart", args := [pose], script := [reply 0 [.int 4], rel, rel]
+    expect := "use(ref2); release(ref1); release(ref2) => ok(9) gives []" },
+  { file := "parts.e", entry := "carry", args := [.arm "Both" (.product [item 1, item 2])]
+    script := [reply 0 [.int 4], rel, rel]
+    expect := "use(ref2); release(ref2); release(ref1) => ok(4) gives []" },
+  { file := "parts.e", entry := "carry", args := [.arm "Idle" .unit], expect := " => ok(0) gives []" },
+  -- On a borrow it lends the parts, also past a step that yields, and the whole stays held.
+  { file := "parts.e", entry := "peek", args := [.arm "Give" (.product [item 1, .int 3])]
+    script := [reply 0 [.int 4], reply 0 [.int 6], rel]
+    expect := "use(ref1); use(ref1); drop_order(Give(ref1, 3)) => ok(10) gives []" },
+  { file := "parts.e", entry := "flip", args := [.arm "LEFT" .unit], expect := " => ok(RIGHT) gives []" },
+  { file := "parts.e", entry := "boxed", args := [.arm "RIGHT" .unit], script := [rel]
+    expect := "drop_box(Lost(RIGHT)) => ok(2) gives []" },
+  { file := "parts.e", entry := "maybe", args := [.bool true]
+    script := [reply 0 [item 3], reply 0 [.int 7], rel]
+    expect := "make(3); use(ref3); drop_maybe(Some(ref3)) => ok(7) gives []" },
+  { file := "parts.e", entry := "maybe", args := [.bool false], script := [rel]
+    expect := "drop_maybe(None) => ok(0) gives []" },
   -- Reassigned in a loop: each old value goes at once; at the end b, then a.
   { file := "reloop.e", entry := "spin", args := [.int 2]
     script := [reply 0 [item 1], reply 0 [item 2], reply 0 [item 11], rel, reply 0 [item 12], rel, rel, rel]
@@ -469,7 +498,6 @@ def rejectCases : List (String × String) := [
   ("reject/stale.e", "an operand is used after its holding moved"),
   ("reject/stale-join.e", "an operand is used after its holding moved"),
   ("reject/heldat-literal.e", "held at y: it carries no holding"),
-  ("reject/jointy.e", "a join parameter has a type outside the subset"),
   ("reject/literal.e", "literal CoreK.Lit.none outside the subset"),
   ("reject/merge.e", "paths merge with other results or holdings"),
   ("reject/merge-move.e", "paths merge with other results or holdings"),
@@ -742,15 +770,6 @@ private def admissionCases : List AdmissionCase := [
     input := .ok badVars },
   { label := "scaling 500-stmt let chain", accept := true, input := .ok (scalingChain 500) },
   -- Operations without a lowering are refused where they stand, by name.
-  { label := "pending make", expectError := some "make has no lowering yet", input := CoreE.parse "
-    contract f(int) -> (int) { ok }
-    f(n: int) -> (int) { seq(op[make int? Some](n) @ℓ, n) }" },
-  { label := "pending field", expectError := some "field has no lowering yet", input := CoreE.parse "
-    contract f(int) -> (int) { ok }
-    f(n: int) -> (int) { op[field _0](n) @ℓ }" },
-  { label := "pending borrow", expectError := some "borrow has no lowering yet", input := CoreE.parse "
-    contract f(int) -> (int) { ok }
-    f(n: int) -> (int) { seq(op[borrow](n) @ℓ, n) }" },
   { label := "pending type", expectError := some "type has no lowering yet", input := CoreE.parse "
     contract f(int) -> (int) { ok }
     f(n: int) -> (int) { seq(op[type int]() @ℓ, n) }" },
@@ -763,6 +782,18 @@ private def admissionCases : List AdmissionCase := [
     contract f(int) -> (int) { ok }
     f(n: int) -> (int) { op[direct g](n) @ℓ }" }
 ]
+
+/-- A parameter whose type may carry a holding is taken or lent (§8.2.2). In a
+row of the library `T` stands for any type, one with a holding too. -/
+def libraryRows (path : System.FilePath) : IO Bool := do
+  let .ok p := CoreE.parse (← IO.FS.readFile path) | report false path "does not parse"
+  let s := p.sigma
+  for r in s.requests do
+    for (t, j) in r.params.toList.zipIdx do
+      let j := UInt32.ofNat j
+      if s.owns t && !r.take.contains j && !r.borrows.contains j then
+        return ← report false path s!"{r.name} neither takes nor borrows argument {j}"
+  report true path "each argument with a holding is taken or lent"
 
 /-- The programs of `pending/` use what the whole language needs. Until it is
 implemented the check refuses them by the name of the first form it does not
@@ -788,7 +819,7 @@ private def checkAdmission (c : AdmissionCase) : IO Bool := do
 def main (args : List String) : IO UInt32 := do
   if let ["fmt", src, dst] := args then return ← format CoreE.parse CoreE.EProgram.print src dst
   if let ["lower", src] := args then return ← lowerFile src
-  let trips := roundTrip CoreE.parse CoreE.EProgram.print
+  let trips := roundTrip CoreE.parse CoreE.EProgram.print (·.sigma.types)
   let mut total := 0
   let mut failed := 0
   for f in ← files fixtureDir "e" do
@@ -800,6 +831,8 @@ def main (args : List String) : IO UInt32 := do
   for f in ← files (fixtureDir / "pending") "e" do
     total := total + 1
     unless (← trips f) && (← pending f) do failed := failed + 1
+  total := total + 1
+  unless ← libraryRows (fixtureDir / "pending" / "library.e") do failed := failed + 1
   for (f, msg) in rejectCases do
     total := total + 1
     unless ← rejects f msg do failed := failed + 1

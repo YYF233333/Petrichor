@@ -99,7 +99,7 @@ def JoinCfg (c : Cfg) : Prop :=
 def Op1Cfg (c : Cfg) : Prop :=
   match c.ctl with
   | .exec (.prim _) .. | .exec (.full _) .. | .exec (.empty _) .. | .exec (.view _) ..
-  | .exec (.swapIn _) .. | .exec (.swapOut _) .. => True
+  | .exec (.make ..) .. | .exec (.field ..) .. | .exec .borrow .. | .exec (.swapIn _) .. | .exec (.swapOut _) .. => True
   | _ => False
 
 /-- An op that ends its block with arms: a slot read, a request, a call. -/
@@ -434,9 +434,9 @@ private theorem prefix_set {xs ys : Array α} {i : Nat} {x : α}
   exact hp _ hj
 
 private theorem setBlockS {b : BlockId} {ps : List (VarId × TyId)} {vs : List VarId}
-    {code : List Stmt × Edge} {fs : List Fact}
+    {code : List Stmt × Edge} {fs : List Fact} {ls : List Loan}
     (ok : P → r.reserved b ∧ r.params ps ∧ r.body code) :
-    r.Spec P (setBlock b ps vs code fs) (fun _ => True) := by
+    r.Spec P (setBlock b ps vs code fs ls) (fun _ => True) := by
   intro s t a h ht
   simp only [setBlock, modify, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet, pure,
     Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
@@ -777,18 +777,17 @@ private theorem genCasePop {as : List Atom} {arms : List (String × List EVar ×
   split
   · refine nextS varS fun ty => ?_
     split
-    all_goals
-      first | refine nextS pureRuns fun tags => ?_ | refine nextS throwRuns fun tags => ?_
-      refine nextS needS fun _ => nextS needS fun _ => bindS (mapS (R := r.arm) ?_) fun _ =>
-        pureS (fun h => armsBody rfl rfl h.2)
-      rintro ⟨⟨tag, xs, e⟩, hm⟩ _
-      refine nextS needS fun _ => bindS openS fun ob => fillGenS ih ?_ ?_ fun _ =>
-        bindS freshListS fun zs => pureS ?_
-      · apply smaller
-        have hs : e.sz ≤ Expr.armsSz arms := Expr.sz_le_arms hm
-        simp only [Cfg.msr, SCtl.sz, skSz, SFrame.sz]; omega
-      · exact fun h => ⟨h.2, h.1.1, h.1.2.1, fun b l m => h.1.2.2 b l (List.mem_cons_of_mem _ m)⟩
-      · exact fun h => ⟨h.2, h.1.2.1⟩
+    case h_2 => exact throwS
+    refine nextS needS fun _ => nextS needS fun _ => bindS (mapS (R := r.arm) ?_) fun _ =>
+      pureS (fun h => armsBody rfl rfl h.2)
+    rintro ⟨⟨tag, xs, e⟩, hm⟩ _
+    refine nextS needS fun _ => nextS needS fun _ => bindS openS fun ob => fillGenS ih ?_ ?_ fun _ =>
+      bindS freshListS fun zs => pureS ?_
+    · apply smaller
+      have hs : e.sz ≤ Expr.armsSz arms := Expr.sz_le_arms hm
+      simp only [Cfg.msr, armCfg, SCtl.sz, skSz, SFrame.sz]; omega
+    · exact fun h => ⟨h.2, h.1.1, h.1.2.1, fun b l m => h.1.2.2 b l (List.mem_cons_of_mem _ m)⟩
+    · exact fun h => ⟨h.2, h.1.2.1⟩
   · exact throwS
   · exact throwS
 
@@ -1258,7 +1257,7 @@ private theorem genExec {o : Op} {loc : Loc} {as : List Atom}
     unfold Gen
     rw [gen.eq_def]
     dsimp only
-  case row | make | field | borrow | rep | via | inst | value => all_goals exact throwS
+  case row | rep | via | inst | value => all_goals exact throwS
   case' prim =>
     refine nextS needS fun _ => nextS (forS ?_) fun _ => nextS needS fun _ => ?_
     · rintro ⟨a, t⟩ _
@@ -1278,6 +1277,21 @@ private theorem genExec {o : Op} {loc : Loc} {as : List Atom}
     split
     case h_2 => exact throwS
     refine nextS atomS fun _ => nextS needS fun _ => nextS needS fun _ => nextS needS fun _ => ?_
+  case' make =>
+    split
+    case h_2 => exact throwS
+    refine nextS needFitsS fun _ => nextS needS fun _ => ?_
+  case' field =>
+    split
+    case h_2 => exact throwS
+    refine nextS atomS fun _ => ?_
+    split
+    case h_2 => exact throwS
+    refine nextS needS fun _ => nextS needS fun _ => ?_
+  case' borrow =>
+    split
+    case h_2 => exact throwS
+    refine nextS atomS fun _ => nextS needS fun _ => ?_
   case' swapIn =>
     split
     case h_2 => exact throwS
@@ -1293,7 +1307,7 @@ private theorem genExec {o : Op} {loc : Loc} {as : List Atom}
     refine bindS freshS fun x => ?_
     try rw [emitStmt_eq]
     refine bindS (ih _ (smaller ?_) ?_) ?_
-    · simp [Cfg.msr, SCtl.sz, retVar, viewCfg]
+    · simp [Cfg.msr, SCtl.sz, retVar, viewCfg, makeCfg, lentCfg]
     · exact fun h => h.1
     · rintro ⟨ss, ed⟩
       first

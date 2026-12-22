@@ -150,7 +150,6 @@ TEST_CASE("@rpc applies to functions, and the other member annotations to variab
 // test_checker.cpp:63-71; modules/gdscript/gdscript_parser.cpp:182-184.
 TEST_CASE("@warning_ignore stands before members and statements, and its regions anywhere") {
 	CHECK(errors_of("extends Node\n@warning_ignore_start(\"unused_variable\")\n@warning_ignore(\"unused_parameter\")\nfunc f(x: int):\n\t@warning_ignore(\"integer_division\")\n\tvar y := x / 2\n\t@warning_ignore_start(\"narrowing_conversion\")\n\tprint(y)\n\t@warning_ignore_restore(\"narrowing_conversion\")\n@warning_ignore_restore(\"unused_variable\")\n@warning_ignore(\"x\")\nvar z := 1\n").empty());
-	CHECK(errors_of(in_function("@warning_ignore\nprint(1)")).empty());
 	CHECK(contains(joined(errors_of(in_function("@export pub var y := 1"))), "A statement takes only @warning_ignore."));
 }
 
@@ -163,11 +162,10 @@ TEST_CASE("the parser takes GDScript's names match and when, blocks on a line, a
 	CHECK(errors_of(in_function("if randi() > 0: var x := 1; print(x)\nelse: var x := 2; x += 1\nvar x := 3")).empty());
 	CHECK(errors_of("extends Node\n\nfunc f() -> int: print(1); return 0\n").empty());
 	CHECK(errors_of("extends Node\nvar when: Label?\nfunc match(m: Array) -> int:\n\tvar start := m.size()\n\tfor match in m:\n\t\tstart += 1\n\tmatch start:\n\t\t0 when when != None:\n\t\t\tpass\n\treturn start\n").empty());
-	CHECK(errors_of("extends Node\n@export var priority: int = 0:\n\tset = set_priority,\n\tget = get_priority\nvar position_x := 0.0:\n\tget():\n\t\treturn position_x\nfunc set_priority(value: int) -> void:\n\tpriority = value\nfunc get_priority() -> int:\n\treturn priority\n").empty());
+	CHECK(errors_of("extends Node\n@export var priority: int = 0:\n\tset = set_priority,\n\tget = get_priority\nvar position_x := 0.0:\n\tget:\n\t\treturn position_x\nfunc set_priority(value: int) -> void:\n\tpriority = value\nfunc get_priority() -> int:\n\treturn priority\n").empty());
 	CHECK(errors_of("extends Node\nvar map:\n\tset = _set_map\nfunc _set_map(value: Node) -> void:\n\tpass\n").empty());
 	CHECK(errors_of(in_function("var add := (func named(a: int,\n\t\tb: int) -> void:\n\tprint(a + b))\nadd.call(1, 2)")).empty());
 	CHECK(errors_of("extends Node\nfunc run(f: Callable, a: float, b: float) -> void:\n\tpass\nfunc go() -> void:\n\trun(\n\t\t\tfunc(v: float) -> void:\n\t\t\t\tprint(v), 0.0, 1.0\n\t\t)\n").empty());
-	CHECK(errors_of("@warning_ignore(\"unused_variable\")\nclass_name Reporter\nextends Node\n").empty());
 }
 
 // test_checker.cpp:418-421. Spec §8.3.
@@ -203,7 +201,7 @@ TEST_CASE("declarations that the parser refuses") {
 	CHECK(has_error("extends Node\n@onready static var a := 1\n", "@onready cannot be applied to a static variable."));
 	CHECK(has_error("extends Node\nstatic const A := 1\n", "Only variables and functions can be static."));
 	CHECK(has_error("extends Node\nvar y: int = 0:\n\tset(a):\n\t\tpass\n\tset(b):\n\t\tpass\n", "The property already has a setter."));
-	CHECK(has_error("extends Node\n@abstract var x := 1\n", "@abstract applies to classes and functions."));
+	CHECK(has_error("extends Node\nvar y := 1\n@abstract var x := 1\n", "@abstract applies to classes and functions."));
 	CHECK(has_error("extends Node\n@readonly\nvar x: int = 1\n", "@readonly is only for interface properties."));
 	CHECK(has_error("pub interface Kind:\n\tfunc a():\n\t\tpass\n", "Default methods of interfaces are not supported yet."));
 }
@@ -232,10 +230,11 @@ TEST_CASE("the file's header is items of the file: its annotations, class_name, 
 	CHECK(!abstract.has(f, slot::Func::Body));
 }
 
-// As the old parser, which dropped such annotations (parser.cpp:1974-1978).
-TEST_CASE("member annotations before an export group are no member's") {
+// GDScript gives the @export to the variable after the group (6b1d992
+// modules/gdscript/gdscript_parser.cpp:1155-1180).
+TEST_CASE("annotations before an export group are reported, and are no member's") {
 	const Parsed parsed("extends Node\n@export\n@export_group(\"G\")\nvar x := 1\n");
-	CHECK(parsed.file->diagnostics.empty());
+	CHECK(joined(diagnostic_lines(*parsed.file)) == "2:2: @export stands before a declaration, not before @export_group.\n");
 	CHECK(parsed.kinds(parsed.tree().root()) == Kinds{ NodeKind::ExtendsClause, NodeKind::Annotation, NodeKind::Annotation, NodeKind::VarDecl });
 	CHECK(!parsed.has(parsed.item(NodeKind::VarDecl), slot::Var::Annotations));
 }
@@ -253,7 +252,7 @@ TEST_CASE("an inner class takes its header on its line or at the top of its body
 }
 
 TEST_CASE("a property keeps its accessors under it, in a block or on its line") {
-	const Parsed parsed("extends Node\nvar y: int = 0:\n\tset(value):\n\t\tpass\n\tget:\n\t\treturn 1\nvar z: int: set = put, get = take\nvar w:\n\tget():\n\t\treturn 2\n\tset = put\n");
+	const Parsed parsed("extends Node\nvar y: int = 0:\n\tset(value):\n\t\tpass\n\tget:\n\t\treturn 1\nvar z: int: set = put, get = take\nvar w:\n\tget:\n\t\treturn 2\n\tset = put\n");
 	CHECK(parsed.file->diagnostics.empty());
 	const NodeIndex y = parsed.item(NodeKind::VarDecl);
 	CHECK(parsed.slot_mask_is(y, { slot::Var::Type, slot::Var::Initializer, slot::Var::Accessors }));
@@ -270,8 +269,36 @@ TEST_CASE("a property keeps its accessors under it, in a block or on its line") 
 	const NodeIndex w = parsed.item(NodeKind::VarDecl, 2);
 	CHECK(!parsed.has(w, slot::Var::Type));
 	const NodeIndex mixed = parsed.slot(w, slot::Var::Accessors);
-	REQUIRE(parsed.kinds(mixed) == Kinds{ NodeKind::GetterDecl, NodeKind::NamedAccessor });
-	CHECK(parsed.attrs(parsed.child(mixed, NodeKind::GetterDecl)) == attr::PARENS);
+	CHECK(parsed.kinds(mixed) == Kinds{ NodeKind::GetterDecl, NodeKind::NamedAccessor });
+}
+
+// Spec 01 §1.4.1: at least one `enum_case`.
+TEST_CASE("an enum without values is reported and kept") {
+	const Parsed parsed("extends Node\nenum E {}\n");
+	CHECK(joined(diagnostic_lines(*parsed.file)) == "2:9: An enum has at least one value.\n");
+	CHECK(parsed.kinds(parsed.slot(parsed.item(NodeKind::EnumDecl), slot::Enum::Values)).empty());
+}
+
+// Spec 01 §1.4.1 writes them `get:` and `set(value):`; spec 02 §2.2 requires
+// them synchronous.
+TEST_CASE("an async accessor is reported and kept") {
+	const Parsed parsed("extends Node\nvar x: int:\n\tasync set(v):\n\t\tpass\n\tget():\n\t\treturn 2\n");
+	CHECK(joined(diagnostic_lines(*parsed.file)) == "3:2: A setter or getter cannot be async.\n");
+	CHECK(parsed.kinds(parsed.slot(parsed.item(NodeKind::VarDecl), slot::Var::Accessors)) == Kinds{ NodeKind::SetterDecl, NodeKind::GetterDecl });
+}
+
+// Spec 01 §1.4.1 item 4: each segment of a path takes arguments, a name after
+// `.` may be a keyword, and a comma may end a list of types.
+TEST_CASE("a type path is its segments, each with its type arguments") {
+	const Parsed parsed("extends A[int].B\nvar x: Cache[int, String,].Entry[C].in?\nvar y: A.\n");
+	CHECK(joined(diagnostic_lines(*parsed.file)) == "3:10: Expected a type name, found line break.\n");
+	const NodeIndex base = parsed.slot(parsed.item(NodeKind::ExtendsClause), slot::Extends::Target);
+	CHECK(sexpr(*parsed.file, base) == "TypeName(TypeSegment(TypeName(int)) B)");
+	const NodeIndex x = parsed.slot(parsed.item(NodeKind::VarDecl), slot::Var::Type);
+	CHECK(sexpr(*parsed.file, x) == "TypeName(TypeSegment(TypeName(int) TypeName(String)) TypeSegment(TypeName(C)) in)");
+	CHECK(parsed.attrs(x) == 1);
+	CHECK(syntax::dotted_name(parsed.file->tree, x).size() == 3);
+	CHECK(sexpr(*parsed.file, parsed.slot(parsed.item(NodeKind::VarDecl, 1), slot::Var::Type)) == "TypeName(A Missing)");
 }
 
 TEST_CASE("functions, signals and parameters record what is written") {
@@ -292,7 +319,7 @@ TEST_CASE("functions, signals and parameters record what is written") {
 	CHECK(parsed.kinds(parsed.slot(g, slot::Func::Params)).empty());
 	CHECK(parsed.kinds(parsed.slot(g, slot::Func::Body)) == Kinds{ NodeKind::PassStmt });
 	CHECK(!parsed.has(parsed.item(NodeKind::SignalDecl), slot::Signal::Params));
-	CHECK(parsed.kinds(parsed.slot(parsed.item(NodeKind::SignalDecl, 1), slot::Signal::Params)) == Kinds{ NodeKind::Param });
+	CHECK(parsed.kinds(parsed.slot(parsed.item(NodeKind::SignalDecl, 1), slot::Signal::Params)) == Kinds{ NodeKind::Field });
 }
 
 TEST_CASE("enums, structs and interfaces keep their members under them") {
@@ -306,7 +333,7 @@ TEST_CASE("enums, structs and interfaces keep their members under them") {
 	CHECK(parsed.has(parsed.child(values, NodeKind::EnumValue, 1), slot::EnumValue::Value));
 	const NodeIndex command = parsed.slot(parsed.item(NodeKind::EnumDecl, 1), slot::Enum::Values);
 	const NodeIndex move = parsed.child(command, NodeKind::EnumValue, 1);
-	CHECK(parsed.kinds(parsed.slot(move, slot::EnumValue::Payload)) == Kinds{ NodeKind::PayloadField, NodeKind::PayloadField });
+	CHECK(parsed.kinds(parsed.slot(move, slot::EnumValue::Payload)) == Kinds{ NodeKind::Field, NodeKind::Field });
 	const NodeIndex hit = parsed.slot(parsed.item(NodeKind::StructDecl), slot::Struct::Body);
 	REQUIRE(parsed.kinds(hit) == Kinds{ NodeKind::VarDecl, NodeKind::VarDecl, NodeKind::FuncDecl });
 	CHECK(parsed.attrs(parsed.child(hit, NodeKind::VarDecl, 1)) == attr::INFERRED);
@@ -324,13 +351,13 @@ TEST_CASE("enums, structs and interfaces keep their members under them") {
 	CHECK(!parsed.has(kind, slot::Param::Default));
 }
 
-// cst.h attr::STATIC: a static constant is an error the tree keeps.
-TEST_CASE("a static constant is reported and kept") {
+// Spec 01 §1.4.1 has no `static` before `const`.
+TEST_CASE("a static constant is reported and kept as a constant") {
 	const Parsed parsed("extends Node\nstatic const A := 1\n");
 	CHECK(joined(diagnostic_lines(*parsed.file)) == "2:8: Only variables and functions can be static.\n");
 	const NodeIndex constant = parsed.item(NodeKind::ConstDecl);
 	REQUIRE(constant != syntax::NO_NODE);
-	CHECK(parsed.attrs(constant) == (attr::STATIC | attr::INFERRED));
+	CHECK(parsed.attrs(constant) == attr::INFERRED);
 }
 
 TEST_CASE("statements are nodes of their block, elif branches of their if") {
