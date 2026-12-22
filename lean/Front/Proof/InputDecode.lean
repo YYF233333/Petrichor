@@ -402,7 +402,7 @@ theorem pieceSource : (p : Out.Piece) → Law (InputWire.pieceSource p) (Get.pie
   | .body b => body b.role
 
 theorem probe : Law InputWire.probe Get.probe :=
-  (((plain piece).dependent pieceSource).pair (plain Codec.word)).as (fun _ => rfl) (fun _ => rfl)
+  (((plain Wire.piece).dependent pieceSource).pair (plain Codec.word)).as (fun _ => rfl) (fun _ => rfl)
 
 theorem directive : Law InputWire.directive Get.directive :=
   ((plain (Wire.declId.pair Codec.nat)).pair annotation).as (fun _ => rfl) (fun _ => rfl)
