@@ -137,7 +137,7 @@ ok1(z_3: int):
         true() -> ok4()
     }
 bad2():
-    ask rt.fail.BindingTerminated(L1_0_5) @L1_0_5 {
+    ask rt.fail.BindingTerminated(create#func_1) @create#func_1 {
         failed(y_5) -> failed3(y_5)
     }
 failed3(z_6: Fault):
@@ -148,13 +148,13 @@ ok4():
 fault5(z_9: Fault):
     end fault(z_9)
 bad6():
-    ask rt.fail.CallDepth(L1_4_5) @L1_4_5 {
+    ask rt.fail.CallDepth(create#func_2) @create#func_2 {
         failed(y_10) -> failed7(y_10)
     }
 failed7(z_11: Fault):
     end fault(z_11)
 ok8():
-    call script.Counter.init.count(ctx_0, self_1) @L1_4_5 {
+    call script.Counter.init.count(ctx_0, self_1) @create#func_2 {
         ok(y_2) -> ok1(y_2)
         fault(y_8) -> fault5(y_8)
     }
@@ -223,13 +223,13 @@ chk15(z_23: &Task):
         Full(r_25) -> halt13(r_25)
     }
 bad16():
-    ask rt.fail.SlotEmpty(L0_46_47) @L0_46_47 {
+    ask rt.fail.SlotEmpty(step#func_1) @step#func_1 {
         failed(y_28) -> failed17(y_28)
     }
 failed17(z_29: Fault):
     end fault(z_29)
 bad18():
-    ask rt.fail.BindingTerminated(L0_46_47) @L0_46_47 {
+    ask rt.fail.BindingTerminated(step#func_1) @step#func_1 {
         failed(y_31) -> failed19(y_31)
     }
 failed19(z_32: Fault):
@@ -241,7 +241,7 @@ ok20():
         Full(o_30) -> got12(o_30)
     }
 bad21():
-    ask rt.fail.BindingTerminated(L0_41_44) @L0_41_44 {
+    ask rt.fail.BindingTerminated(step#func_2) @step#func_2 {
         failed(y_34) -> failed22(y_34)
     }
 failed22(z_35: Fault):
@@ -254,13 +254,13 @@ ok23():
         true() -> ok20()
     }
 bad24():
-    ask rt.fail.SlotEmpty(L0_41_42) @L0_41_42 {
+    ask rt.fail.SlotEmpty(step#func_3) @step#func_3 {
         failed(y_37) -> failed25(y_37)
     }
 failed25(z_38: Fault):
     end fault(z_38)
 bad26():
-    ask rt.fail.BindingTerminated(L0_41_42) @L0_41_42 {
+    ask rt.fail.BindingTerminated(step#func_3) @step#func_3 {
         failed(y_40) -> failed27(y_40)
     }
 failed27(z_41: Fault):
@@ -335,13 +335,13 @@ fault14(z_27: Fault):
 stop15(z_29: Reason):
     end stop(z_29)
 bad16():
-    ask rt.fail.CallDepth(L0_8_12) @L0_8_12 {
+    ask rt.fail.CallDepth(tick#func_1) @tick#func_1 {
         failed(y_30) -> failed17(y_30)
     }
 failed17(z_31: Fault):
     end fault(z_31)
 ok18():
-    call script.Counter.step(ctx_0, self_1, 10) @L0_8_12 {
+    call script.Counter.step(ctx_0, self_1, 10) @tick#func_1 {
         ok(y_12) -> ok7(y_12)
         fault(y_26) -> fault14(y_26)
         stop(y_28) -> stop15(y_28)
@@ -361,7 +361,7 @@ chk20(z_33: &Task):
 stopped21(z_38: Reason):
     end stop(z_38)
 deep22():
-    ask rt.fail.CallDepth(L0_0_7) @L0_0_7 {
+    ask rt.fail.CallDepth(tick#func_2) @tick#func_2 {
         failed(y_39) -> failed23(y_39)
     }
 failed23(z_40: Fault):
@@ -393,13 +393,13 @@ chk28(z_49: &Task):
 failed29(z_55: Fault):
     end fault(z_55)
 bad30():
-    ask rt.fail.SignalSourceGone(L0_0_7) @L0_0_7 {
+    ask rt.fail.SignalSourceGone(tick#func_2) @tick#func_2 {
         failed(y_56) -> failed31(y_56)
     }
 failed31(z_57: Fault):
     end fault(z_57)
 ok32():
-    ask task.wait_signal.SceneTree.process_frame(t_6) @L0_0_7 {
+    ask task.wait_signal.SceneTree.process_frame(t_6) @tick#func_2 {
         waiting(y_7) -> waiting3(y_7)
         failed(y_54) -> failed29(y_54)
     }
@@ -419,13 +419,13 @@ chk34(z_59: &Task):
 null35(z_65: Fault):
     end fault(z_65)
 bad36():
-    ask rt.fail.ObjectFreed(L0_1_4) @L0_1_4 {
+    ask rt.fail.ObjectFreed(tick#func_3) @tick#func_3 {
         failed(y_66) -> failed37(y_66)
     }
 failed37(z_67: Fault):
     end fault(z_67)
 ok38():
-    ask engine.call.Node.get_tree(t_2) @L0_1_4 {
+    ask engine.call.Node.get_tree(t_2) @tick#func_3 {
         ok(y_3) -> ok1(y_3)
         null(y_64) -> null35(y_64)
     }
@@ -433,7 +433,7 @@ ok38():
 
 script.Counter._ready(Ctx, script.Counter) -> () {
 start0(ctx_0: Ctx, self_1: script.Counter):
-    ask task.start.script.Counter.tick(ctx_0, self_1) @L0_0_3 {
+    ask task.start.script.Counter.tick(ctx_0, self_1) @_ready#func_1 {
         started(y_2) -> started1(y_2)
         failed(y_26) -> failed17(y_26)
     }
@@ -493,7 +493,7 @@ rel14():
     end fault(z_20)
 go15():
     t_6: Task = pure view(z_3)
-    ask task.detach(t_6, self_1) @L0_0_7 {
+    ask task.detach(t_6, self_1) @_ready#func_2 {
         done() -> done4()
         failed(y_19) -> failed13(y_19)
     }
@@ -519,13 +519,13 @@ ok1():
 fault2(z_3: Fault):
     end fault(z_3)
 bad3():
-    ask rt.fail.CallDepth(L0_0_1) @L0_0_1 {
+    ask rt.fail.CallDepth(host._ready#func_1) @host._ready#func_1 {
         failed(y_4) -> failed4(y_4)
     }
 failed4(z_5: Fault):
     end fault(z_5)
 ok5():
-    call script.Counter._ready(ctx_0, self_1) @L0_0_1 {
+    call script.Counter._ready(ctx_0, self_1) @host._ready#func_1 {
         ok() -> ok1()
         fault(y_2) -> fault2(y_2)
     }

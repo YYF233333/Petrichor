@@ -217,13 +217,13 @@ chk23(z_42: &Task):
 failed24(z_48: Fault):
     end fault(z_48)
 bad25():
-    ask rt.fail.SignalSourceGone(L0_18_21) @L0_18_21 {
+    ask rt.fail.SignalSourceGone(wait_frames#func_13) @wait_frames#func_13 {
         failed(y_49) -> failed26(y_49)
     }
 failed26(z_50: Fault):
     end fault(z_50)
 ok27():
-    ask task.wait_signal.SceneTree.process_frame(t_16) @L0_18_21 {
+    ask task.wait_signal.SceneTree.process_frame(t_16) @wait_frames#func_13 {
         waiting(y_17) -> waiting9(y_17)
         failed(y_47) -> failed24(y_47)
     }
@@ -243,13 +243,13 @@ chk29(z_52: &Task):
 null30(z_58: Fault):
     end fault(z_58)
 bad31():
-    ask rt.fail.ObjectFreed(L0_13_16) @L0_13_16 {
+    ask rt.fail.ObjectFreed(wait_frames#func_10) @wait_frames#func_10 {
         failed(y_59) -> failed32(y_59)
     }
 failed32(z_60: Fault):
     end fault(z_60)
 ok33():
-    ask engine.call.Node.get_tree(t_12) @L0_13_16 {
+    ask engine.call.Node.get_tree(t_12) @wait_frames#func_10 {
         ok(y_13) -> ok7(y_13)
         null(y_57) -> null30(y_57)
     }
@@ -295,13 +295,13 @@ chk41(z_76: &Task):
 failed42(z_82: Fault):
     end fault(z_82)
 bad43():
-    ask rt.fail.SignalSourceGone(L0_3_8) @L0_3_8 {
+    ask rt.fail.SignalSourceGone(wait_frames#func_3) @wait_frames#func_3 {
         failed(y_83) -> failed44(y_83)
     }
 failed44(z_84: Fault):
     end fault(z_84)
 ok45():
-    ask task.wait_signal.SceneTree.process_frame(t_6) @L0_3_8 {
+    ask task.wait_signal.SceneTree.process_frame(t_6) @wait_frames#func_3 {
         waiting(y_7) -> waiting3(y_7)
         failed(y_81) -> failed42(y_81)
     }
@@ -321,13 +321,13 @@ chk47(z_86: &Task):
 null48(z_92: Fault):
     end fault(z_92)
 bad49():
-    ask rt.fail.ObjectFreed(L0_3_6) @L0_3_6 {
+    ask rt.fail.ObjectFreed(wait_frames#func_5) @wait_frames#func_5 {
         failed(y_93) -> failed50(y_93)
     }
 failed50(z_94: Fault):
     end fault(z_94)
 ok51():
-    ask engine.call.Node.get_tree(t_2) @L0_3_6 {
+    ask engine.call.Node.get_tree(t_2) @wait_frames#func_5 {
         ok(y_3) -> ok1(y_3)
         null(y_91) -> null48(y_91)
     }
@@ -412,13 +412,13 @@ chk17(z_32: &Task):
 failed18(z_38: Fault):
     end fault(z_38)
 bad19():
-    ask rt.fail.SignalSourceGone(L0_7_12) @L0_7_12 {
+    ask rt.fail.SignalSourceGone(first_node#func_3) @first_node#func_3 {
         failed(y_39) -> failed20(y_39)
     }
 failed20(z_40: Fault):
     end fault(z_40)
 ok21():
-    ask task.wait_signal.SceneTree.node_added(t_6) @L0_7_12 {
+    ask task.wait_signal.SceneTree.node_added(t_6) @first_node#func_3 {
         waiting(y_7) -> waiting3(y_7)
         failed(y_37) -> failed18(y_37)
     }
@@ -438,13 +438,13 @@ chk23(z_42: &Task):
 null24(z_48: Fault):
     end fault(z_48)
 bad25():
-    ask rt.fail.ObjectFreed(L0_7_10) @L0_7_10 {
+    ask rt.fail.ObjectFreed(first_node#func_5) @first_node#func_5 {
         failed(y_49) -> failed26(y_49)
     }
 failed26(z_50: Fault):
     end fault(z_50)
 ok27():
-    ask engine.call.Node.get_tree(t_2) @L0_7_10 {
+    ask engine.call.Node.get_tree(t_2) @first_node#func_5 {
         ok(y_3) -> ok1(y_3)
         null(y_47) -> null24(y_47)
     }
@@ -452,7 +452,7 @@ ok27():
 
 script.Tasks.start(Ctx, script.Tasks) -> () {
 start0(ctx_0: Ctx, self_1: script.Tasks):
-    ask task.start.script.Tasks.wait_frames(ctx_0, self_1) @L0_2_5 {
+    ask task.start.script.Tasks.wait_frames(ctx_0, self_1) @start#func_4 {
         started(y_2) -> started1(y_2)
         failed(y_46) -> failed32(y_46)
     }
@@ -480,7 +480,7 @@ halt5(z_7: Reason):
 rel6():
     end stop(z_7)
 rel7():
-    ask task.start.script.Tasks.first_node(ctx_0, self_1) @L0_14_17 {
+    ask task.start.script.Tasks.first_node(ctx_0, self_1) @start#func_10 {
         started(y_8) -> started8(y_8)
         failed(y_32) -> failed25(y_32)
     }
@@ -544,7 +544,7 @@ rel22():
     end fault(z_26)
 go23():
     t_12: Task = pure view(z_9)
-    ask task.detach(t_12, self_1) @L0_18_23 {
+    ask task.detach(t_12, self_1) @start#func_15 {
         done() -> done11()
         failed(y_25) -> failed21(y_25)
     }
@@ -574,7 +574,7 @@ rel29():
     end fault(z_40)
 go30():
     t_6: Task = pure view(z_3)
-    ask task.detach(t_6, self_1) @L0_2_9 {
+    ask task.detach(t_6, self_1) @start#func_6 {
         done() -> done4()
         failed(y_39) -> failed28(y_39)
     }

@@ -23,14 +23,14 @@ check(v1: int):
         false() -> deep()
     }
 go():
-    call script.Rec.rec(c, n) @L2_5_11 {
+    call script.Rec.rec(c, n) @host.main#func_1 {
         ok(r) -> done(r)
         fault(e) -> failed(e)
     }
 done(r1: int):
     end ok(r1)
 deep():
-    ask rt.fail.CallDepth(L2_5_11) @L2_5_11 {
+    ask rt.fail.CallDepth(host.main#func_1) @host.main#func_1 {
         failed(e2) -> failed(e2)
     }
 failed(f: Fault):
@@ -66,12 +66,12 @@ check(v3: int):
         false() -> deep()
     }
 go():
-    call script.Rec.rec(c, m) @L5_12_20 {
+    call script.Rec.rec(c, m) @rec#func_1 {
         ok(r2) -> fin(r2)
         fault(e) -> failed(e)
     }
 deep():
-    ask rt.fail.CallDepth(L5_12_20) @L5_12_20 {
+    ask rt.fail.CallDepth(rec#func_1) @rec#func_1 {
         failed(e2) -> failed(e2)
     }
 failed(f: Fault):

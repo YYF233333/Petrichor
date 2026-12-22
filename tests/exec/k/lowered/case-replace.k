@@ -15,12 +15,12 @@ block f rel8 uses [k_0]
 
 f(int) -> (int) {
 start0(k_0: int):
-    ask make(1) @L1_1_1 {
+    ask make(1) @f#func_1 {
         made(y_1) -> made1(y_1)
         failed(y_7) -> failed9(y_7)
     }
 made1(z_2: Node):
-    ask find(2) @L2_1_1 {
+    ask find(2) @f#func_2 {
         found(y_3) -> found2(y_3)
     }
 found2(z_4: Empty+Node):

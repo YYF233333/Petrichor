@@ -7,5 +7,5 @@ request rt.fail.Gone(Site) fails Gone pre @up() else Gone { failed(Fault) fault 
 contract get(C) -> (int) { ok fault }
 
 get(c: C) -> (int) {
-    op[load n](c) @L1_0_1
+    op[load n](c) @get#func_1
 }

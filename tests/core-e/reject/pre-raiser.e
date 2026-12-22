@@ -5,5 +5,5 @@ request rt.fail.Unset(Site) fails Unset { failed(Fault) fault }
 contract get(C) -> (int) { ok fault }
 
 get(c: C) -> (int) {
-    op[load n](c) @L1_0_1
+    op[load n](c) @get#func_1
 }

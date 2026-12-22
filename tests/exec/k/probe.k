@@ -206,13 +206,13 @@ chk7(z_12: &Task):
 null8(z_18: Fault):
     end fault(z_18)
 bad9():
-    ask rt.fail.ObjectFreed(L1_0_2) @L1_0_2 {
+    ask rt.fail.ObjectFreed(tree_of#func_2) @tree_of#func_2 {
         failed(y_19) -> failed10(y_19)
     }
 failed10(z_20: Fault):
     end fault(z_20)
 ok11():
-    ask engine.call.Node.get_tree(t_2) @L1_0_2 {
+    ask engine.call.Node.get_tree(t_2) @tree_of#func_2 {
         ok(y_3) -> ok1(y_3)
         null(y_17) -> null8(y_17)
     }
@@ -284,13 +284,13 @@ fault8(z_15: Fault):
 stop9(z_17: Reason):
     end stop(z_17)
 bad10():
-    ask rt.fail.CallDepth(L2_2_4) @L2_2_4 {
+    ask rt.fail.CallDepth(rec#func_3) @rec#func_3 {
         failed(y_18) -> failed11(y_18)
     }
 failed11(z_19: Fault):
     end fault(z_19)
 ok12():
-    call script.Probe.rec(ctx_0, self_1, t_4) @L2_2_4 {
+    call script.Probe.rec(ctx_0, self_1, t_4) @rec#func_3 {
         ok(y_5) -> ok4(y_5)
         fault(y_14) -> fault8(y_14)
         stop(y_16) -> stop9(y_16)
@@ -369,13 +369,13 @@ chk7(z_7: &Task):
         Full(r_9) -> halt5(r_9)
     }
 bad8():
-    ask rt.fail.ObjectFreed(L3_2_5) @L3_2_5 {
+    ask rt.fail.ObjectFreed(_notification#func_4) @_notification#func_4 {
         failed(y_12) -> failed9(y_12)
     }
 failed9(z_13: Fault):
     end fault(z_13)
 ok10():
-    ask engine.call.Object.notification(t_4, t_5, false) @L3_2_5 {
+    ask engine.call.Object.notification(t_4, t_5, false) @_notification#func_4 {
         ok() -> ok4()
     }
 halt11(z_15: Reason):
@@ -467,7 +467,7 @@ chk11(z_18: &Task):
 stopped12(z_23: Reason):
     end stop(z_23)
 deep13():
-    ask rt.fail.CallDepth(L4_0_5) @L4_0_5 {
+    ask rt.fail.CallDepth(wait_frame#func_5) @wait_frame#func_5 {
         failed(y_24) -> failed14(y_24)
     }
 failed14(z_25: Fault):
@@ -500,13 +500,13 @@ chk19(z_34: &Task):
 failed20(z_40: Fault):
     end fault(z_40)
 bad21():
-    ask rt.fail.SignalSourceGone(L4_0_4) @L4_0_4 {
+    ask rt.fail.SignalSourceGone(wait_frame#func_4) @wait_frame#func_4 {
         failed(y_41) -> failed22(y_41)
     }
 failed22(z_42: Fault):
     end fault(z_42)
 ok23():
-    ask task.wait_signal.SceneTree.process_frame(t_6) @L4_0_4 {
+    ask task.wait_signal.SceneTree.process_frame(t_6) @wait_frame#func_4 {
         waiting(y_7) -> waiting3(y_7)
         failed(y_39) -> failed20(y_39)
     }
@@ -526,13 +526,13 @@ chk25(z_44: &Task):
 null26(z_50: Fault):
     end fault(z_50)
 bad27():
-    ask rt.fail.ObjectFreed(L4_0_2) @L4_0_2 {
+    ask rt.fail.ObjectFreed(wait_frame#func_2) @wait_frame#func_2 {
         failed(y_51) -> failed28(y_51)
     }
 failed28(z_52: Fault):
     end fault(z_52)
 ok29():
-    ask engine.call.Node.get_tree(t_2) @L4_0_2 {
+    ask engine.call.Node.get_tree(t_2) @wait_frame#func_2 {
         ok(y_3) -> ok1(y_3)
         null(y_49) -> null26(y_49)
     }
@@ -540,7 +540,7 @@ ok29():
 
 script.Probe.start(Ctx, script.Probe) -> () {
 start0(ctx_0: Ctx, self_1: script.Probe):
-    ask task.start.script.Probe.wait_frame(ctx_0, self_1) @L5_0_1 {
+    ask task.start.script.Probe.wait_frame(ctx_0, self_1) @start#func_1 {
         started(y_2) -> started1(y_2)
         failed(y_26) -> failed17(y_26)
     }
@@ -600,7 +600,7 @@ rel14():
     end fault(z_20)
 go15():
     t_6: Task = pure view(z_3)
-    ask task.detach(t_6, self_1) @L5_0_3 {
+    ask task.detach(t_6, self_1) @start#func_3 {
         done() -> done4()
         failed(y_19) -> failed13(y_19)
     }
@@ -640,7 +640,7 @@ ok5():
 
 script.Probe.start_dropped(Ctx, script.Probe) -> () {
 start0(ctx_0: Ctx, self_1: script.Probe):
-    ask task.start.script.Probe.wait_frame(ctx_0, self_1) @L6_0_1 {
+    ask task.start.script.Probe.wait_frame(ctx_0, self_1) @start_dropped#func_1 {
         started(y_2) -> started1(y_2)
         failed(y_18) -> failed10(y_18)
     }
@@ -756,7 +756,7 @@ chk9(z_14: &Task):
 stopped10(z_19: Reason):
     end stop(z_19)
 deep11():
-    ask rt.fail.CallDepth(L7_0_3) @L7_0_3 {
+    ask rt.fail.CallDepth(wait_ping#func_3) @wait_ping#func_3 {
         failed(y_20) -> failed12(y_20)
     }
 failed12(z_21: Fault):
@@ -789,13 +789,13 @@ chk17(z_30: &Task):
 failed18(z_36: Fault):
     end fault(z_36)
 bad19():
-    ask rt.fail.SignalSourceGone(L7_0_2) @L7_0_2 {
+    ask rt.fail.SignalSourceGone(wait_ping#func_2) @wait_ping#func_2 {
         failed(y_37) -> failed20(y_37)
     }
 failed20(z_38: Fault):
     end fault(z_38)
 ok21():
-    ask task.wait_signal.Node.renamed(t_2) @L7_0_2 {
+    ask task.wait_signal.Node.renamed(t_2) @wait_ping#func_2 {
         waiting(y_3) -> waiting1(y_3)
         failed(y_35) -> failed18(y_35)
     }
@@ -803,7 +803,7 @@ ok21():
 
 script.Probe.start_ping(Ctx, script.Probe) -> () {
 start0(ctx_0: Ctx, self_1: script.Probe):
-    ask task.start.script.Probe.wait_ping(ctx_0, self_1) @L8_0_1 {
+    ask task.start.script.Probe.wait_ping(ctx_0, self_1) @start_ping#func_1 {
         started(y_2) -> started1(y_2)
         failed(y_26) -> failed17(y_26)
     }
@@ -863,7 +863,7 @@ rel14():
     end fault(z_20)
 go15():
     t_6: Task = pure view(z_3)
-    ask task.detach(t_6, self_1) @L8_0_3 {
+    ask task.detach(t_6, self_1) @start_ping#func_3 {
         done() -> done4()
         failed(y_19) -> failed13(y_19)
     }

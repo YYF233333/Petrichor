@@ -320,7 +320,7 @@ ok1(z_3: int):
         true() -> ok4()
     }
 bad2():
-    ask rt.fail.BindingTerminated(L0_0_1) @L0_0_1 {
+    ask rt.fail.BindingTerminated(class#decl_1) @class#decl_1 {
         failed(y_5) -> failed3(y_5)
     }
 failed3(z_6: Fault):
@@ -331,13 +331,13 @@ ok4():
 fault5(z_9: Fault):
     end fault(z_9)
 bad6():
-    ask rt.fail.CallDepth(L0_0_1) @L0_0_1 {
+    ask rt.fail.CallDepth(class#decl_1) @class#decl_1 {
         failed(y_10) -> failed7(y_10)
     }
 failed7(z_11: Fault):
     end fault(z_11)
 ok8():
-    call script.Rebind.var.n(ctx_0, self_1) @L0_0_1 {
+    call script.Rebind.var.n(ctx_0, self_1) @class#decl_1 {
         ok(y_2) -> ok1(y_2)
         fault(y_8) -> fault5(y_8)
     }
@@ -373,13 +373,13 @@ chk6(z_8: &Task):
         Full(r_10) -> halt4(r_10)
     }
 bad7():
-    ask rt.fail.SlotEmpty(L1_0_2) @L1_0_2 {
+    ask rt.fail.SlotEmpty(read_after#func_2) @read_after#func_2 {
         failed(y_13) -> failed8(y_13)
     }
 failed8(z_14: Fault):
     end fault(z_14)
 bad9():
-    ask rt.fail.BindingTerminated(L1_0_2) @L1_0_2 {
+    ask rt.fail.BindingTerminated(read_after#func_2) @read_after#func_2 {
         failed(y_16) -> failed10(y_16)
     }
 failed10(z_17: Fault):
@@ -403,13 +403,13 @@ chk13(z_19: &Task):
         Full(r_21) -> halt2(r_21)
     }
 bad14():
-    ask rt.fail.ObjectFreed(L1_0_1) @L1_0_1 {
+    ask rt.fail.ObjectFreed(read_after#func_1) @read_after#func_1 {
         failed(y_24) -> failed15(y_24)
     }
 failed15(z_25: Fault):
     end fault(z_25)
 ok16():
-    ask engine.call.Object.notification(pinger_2, 77, false) @L1_0_1 {
+    ask engine.call.Object.notification(pinger_2, 77, false) @read_after#func_1 {
         ok() -> ok1()
     }
 }
@@ -463,7 +463,7 @@ chk5(z_7: &Task):
         Full(r_9) -> halt3(r_9)
     }
 bad6():
-    ask rt.fail.BindingTerminated(L2_0_2) @L2_0_2 {
+    ask rt.fail.BindingTerminated(write_after#func_2) @write_after#func_2 {
         failed(y_12) -> failed7(y_12)
     }
 failed7(z_13: Fault):
@@ -487,13 +487,13 @@ chk10(z_15: &Task):
         Full(r_17) -> halt2(r_17)
     }
 bad11():
-    ask rt.fail.ObjectFreed(L2_0_1) @L2_0_1 {
+    ask rt.fail.ObjectFreed(write_after#func_1) @write_after#func_1 {
         failed(y_20) -> failed12(y_20)
     }
 failed12(z_21: Fault):
     end fault(z_21)
 ok13():
-    ask engine.call.Object.notification(pinger_2, 77, false) @L2_0_1 {
+    ask engine.call.Object.notification(pinger_2, 77, false) @write_after#func_1 {
         ok() -> ok1()
     }
 }
@@ -565,7 +565,7 @@ got4(z_6: bool):
         true() -> true7()
     }
 false5():
-    ask rt.fail.BindingTerminated(L3_0_2) @L3_0_2 {
+    ask rt.fail.BindingTerminated(call_after#func_2) @call_after#func_2 {
         failed(y_7) -> failed6(y_7)
     }
 failed6(z_8: Fault):
@@ -596,19 +596,19 @@ fault12(z_18: Fault):
 stop13(z_20: Reason):
     end stop(z_20)
 bad14():
-    ask rt.fail.CallDepth(L3_0_2) @L3_0_2 {
+    ask rt.fail.CallDepth(call_after#func_2) @call_after#func_2 {
         failed(y_21) -> failed15(y_21)
     }
 failed15(z_22: Fault):
     end fault(z_22)
 ok16():
-    call script.Rebind.one(ctx_0, other_3) @L3_0_2 {
+    call script.Rebind.one(ctx_0, other_3) @call_after#func_2 {
         ok(y_9) -> ok8(y_9)
         fault(y_17) -> fault12(y_17)
         stop(y_19) -> stop13(y_19)
     }
 bad17():
-    ask rt.fail.BindingTerminated(L3_0_2) @L3_0_2 {
+    ask rt.fail.BindingTerminated(call_after#func_2) @call_after#func_2 {
         failed(y_24) -> failed18(y_24)
     }
 failed18(z_25: Fault):
@@ -636,13 +636,13 @@ chk23(z_34: &Task):
         Full(r_36) -> halt2(r_36)
     }
 bad24():
-    ask rt.fail.ObjectFreed(L3_0_1) @L3_0_1 {
+    ask rt.fail.ObjectFreed(call_after#func_1) @call_after#func_1 {
         failed(y_39) -> failed25(y_39)
     }
 failed25(z_40: Fault):
     end fault(z_40)
 ok26():
-    ask engine.call.Object.notification(pinger_2, 77, false) @L3_0_1 {
+    ask engine.call.Object.notification(pinger_2, 77, false) @call_after#func_1 {
         ok() -> ok1()
     }
 }
@@ -689,7 +689,7 @@ chk3(z_4: &Task):
         Full(r_6) -> halt1(r_6)
     }
 bad4():
-    ask rt.fail.BindingTerminated(L4_0_1) @L4_0_1 {
+    ask rt.fail.BindingTerminated(mark#func_1) @mark#func_1 {
         failed(y_9) -> failed5(y_9)
     }
 failed5(z_10: Fault):
@@ -776,7 +776,7 @@ rel17():
     end fault(z_23)
 go18():
     t_9: Task = pure view(z_6)
-    ask task.detach(t_9, self_1) @L5_0_4 {
+    ask task.detach(t_9, self_1) @start_after#func_4 {
         done() -> done6()
         failed(y_22) -> failed16(y_22)
     }
@@ -789,7 +789,7 @@ chk19(z_24: &Task):
 failed20(z_30: Fault):
     end fault(z_30)
 go21():
-    ask task.start.script.Rebind.mark(ctx_0, other_3) @L5_0_2 {
+    ask task.start.script.Rebind.mark(ctx_0, other_3) @start_after#func_2 {
         started(y_5) -> started3(y_5)
         failed(y_29) -> failed20(y_29)
     }
@@ -800,13 +800,13 @@ chk22(z_31: &Task):
         Full(r_33) -> halt2(r_33)
     }
 bad23():
-    ask rt.fail.ObjectFreed(L5_0_1) @L5_0_1 {
+    ask rt.fail.ObjectFreed(start_after#func_1) @start_after#func_1 {
         failed(y_36) -> failed24(y_36)
     }
 failed24(z_37: Fault):
     end fault(z_37)
 ok25():
-    ask engine.call.Object.notification(pinger_2, 77, false) @L5_0_1 {
+    ask engine.call.Object.notification(pinger_2, 77, false) @start_after#func_1 {
         ok() -> ok1()
     }
 }
@@ -837,7 +837,7 @@ ok5():
 
 script.Rebind.detach_after(Ctx, script.Rebind, Object, script.Rebind) -> () {
 start0(ctx_0: Ctx, self_1: script.Rebind, pinger_2: Object, other_3: script.Rebind):
-    ask task.start.script.Rebind.mark(ctx_0, self_1) @L6_0_1 {
+    ask task.start.script.Rebind.mark(ctx_0, self_1) @detach_after#func_1 {
         started(y_4) -> started1(y_4)
         failed(y_37) -> failed27(y_37)
     }
@@ -911,7 +911,7 @@ failed17(z_23: Fault):
 rel18():
     end fault(z_23)
 go19():
-    ask task.detach(t_8, other_3) @L6_0_4 {
+    ask task.detach(t_8, other_3) @detach_after#func_4 {
         done() -> done7()
         failed(y_22) -> failed17(y_22)
     }
@@ -922,7 +922,7 @@ chk20(z_24: &Task):
         Full(r_26) -> halt5(r_26)
     }
 bad21():
-    ask rt.fail.ObjectFreed(L6_0_3) @L6_0_3 {
+    ask rt.fail.ObjectFreed(detach_after#func_3) @detach_after#func_3 {
         failed(y_29) -> failed22(y_29)
     }
 failed22(z_30: Fault):
@@ -932,7 +932,7 @@ failed22(z_30: Fault):
 rel23():
     end fault(z_30)
 ok24():
-    ask engine.call.Object.notification(pinger_2, 77, false) @L6_0_3 {
+    ask engine.call.Object.notification(pinger_2, 77, false) @detach_after#func_3 {
         ok() -> ok4()
     }
 go25():
@@ -1013,13 +1013,13 @@ chk8(z_11: &Task):
         Full(r_13) -> halt6(r_13)
     }
 bad9():
-    ask rt.fail.SlotEmpty(L7_0_4) @L7_0_4 {
+    ask rt.fail.SlotEmpty(peek#func_4) @peek#func_4 {
         failed(y_16) -> failed10(y_16)
     }
 failed10(z_17: Fault):
     end fault(z_17)
 bad11():
-    ask rt.fail.BindingTerminated(L7_0_4) @L7_0_4 {
+    ask rt.fail.BindingTerminated(peek#func_4) @peek#func_4 {
         failed(y_19) -> failed12(y_19)
     }
 failed12(z_20: Fault):
@@ -1043,13 +1043,13 @@ chk15(z_22: &Task):
         Full(r_24) -> halt4(r_24)
     }
 bad16():
-    ask rt.fail.ObjectFreed(L7_0_3) @L7_0_3 {
+    ask rt.fail.ObjectFreed(peek#func_3) @peek#func_3 {
         failed(y_27) -> failed17(y_27)
     }
 failed17(z_28: Fault):
     end fault(z_28)
 ok18():
-    ask engine.call.Node.is_inside_tree(t_4) @L7_0_3 {
+    ask engine.call.Node.is_inside_tree(t_4) @peek#func_3 {
         ok(y_5) -> ok3(y_5)
     }
 go19():
@@ -1066,13 +1066,13 @@ chk20(z_30: &Task):
         Full(r_32) -> halt2(r_32)
     }
 bad21():
-    ask rt.fail.ObjectFreed(L7_0_1) @L7_0_1 {
+    ask rt.fail.ObjectFreed(peek#func_1) @peek#func_1 {
         failed(y_35) -> failed22(y_35)
     }
 failed22(z_36: Fault):
     end fault(z_36)
 ok23():
-    ask engine.call.Object.notification(pinger_2, 77, false) @L7_0_1 {
+    ask engine.call.Object.notification(pinger_2, 77, false) @peek#func_1 {
         ok() -> ok1()
     }
 }
@@ -1095,7 +1095,7 @@ got2(z_5: bool):
         true() -> true5()
     }
 false3():
-    ask rt.fail.BindingTerminated(L8_0_1) @L8_0_1 {
+    ask rt.fail.BindingTerminated(peek_other#func_1) @peek_other#func_1 {
         failed(y_6) -> failed4(y_6)
     }
 failed4(z_7: Fault):
@@ -1126,19 +1126,19 @@ fault10(z_17: Fault):
 stop11(z_19: Reason):
     end stop(z_19)
 bad12():
-    ask rt.fail.CallDepth(L8_0_1) @L8_0_1 {
+    ask rt.fail.CallDepth(peek_other#func_1) @peek_other#func_1 {
         failed(y_20) -> failed13(y_20)
     }
 failed13(z_21: Fault):
     end fault(z_21)
 ok14():
-    call script.Rebind.peek(ctx_0, other_3, pinger_2) @L8_0_1 {
+    call script.Rebind.peek(ctx_0, other_3, pinger_2) @peek_other#func_1 {
         ok(y_8) -> ok6(y_8)
         fault(y_16) -> fault10(y_16)
         stop(y_18) -> stop11(y_18)
     }
 bad15():
-    ask rt.fail.BindingTerminated(L8_0_1) @L8_0_1 {
+    ask rt.fail.BindingTerminated(peek_other#func_1) @peek_other#func_1 {
         failed(y_23) -> failed16(y_23)
     }
 failed16(z_24: Fault):
@@ -1215,13 +1215,13 @@ chk7(z_9: &Task):
         Full(r_11) -> halt5(r_11)
     }
 bad8():
-    ask rt.fail.SlotEmpty(L9_0_4) @L9_0_4 {
+    ask rt.fail.SlotEmpty(mate_after#func_3) @mate_after#func_3 {
         failed(y_14) -> failed9(y_14)
     }
 failed9(z_15: Fault):
     end fault(z_15)
 bad10():
-    ask rt.fail.BindingTerminated(L9_0_4) @L9_0_4 {
+    ask rt.fail.BindingTerminated(mate_after#func_3) @mate_after#func_3 {
         failed(y_17) -> failed11(y_17)
     }
 failed11(z_18: Fault):
@@ -1233,13 +1233,13 @@ ok12():
         Full(o_16) -> got4(o_16)
     }
 bad13():
-    ask rt.fail.SlotEmpty(L9_0_3) @L9_0_3 {
+    ask rt.fail.SlotEmpty(mate_after#func_2) @mate_after#func_2 {
         failed(y_20) -> failed14(y_20)
     }
 failed14(z_21: Fault):
     end fault(z_21)
 bad15():
-    ask rt.fail.BindingTerminated(L9_0_3) @L9_0_3 {
+    ask rt.fail.BindingTerminated(mate_after#func_2) @mate_after#func_2 {
         failed(y_23) -> failed16(y_23)
     }
 failed16(z_24: Fault):
@@ -1263,13 +1263,13 @@ chk19(z_26: &Task):
         Full(r_28) -> halt2(r_28)
     }
 bad20():
-    ask rt.fail.ObjectFreed(L9_0_2) @L9_0_2 {
+    ask rt.fail.ObjectFreed(mate_after#func_1) @mate_after#func_1 {
         failed(y_31) -> failed21(y_31)
     }
 failed21(z_32: Fault):
     end fault(z_32)
 ok22():
-    ask engine.call.Object.notification(pinger_2, 77, false) @L9_0_2 {
+    ask engine.call.Object.notification(pinger_2, 77, false) @mate_after#func_1 {
         ok() -> ok1()
     }
 }
@@ -1334,13 +1334,13 @@ chk7(z_11: &Task):
         Full(r_13) -> halt2(r_13)
     }
 bad8():
-    ask rt.fail.ObjectFreed(L10_0_1) @L10_0_1 {
+    ask rt.fail.ObjectFreed(give_after#func_1) @give_after#func_1 {
         failed(y_16) -> failed9(y_16)
     }
 failed9(z_17: Fault):
     end fault(z_17)
 ok10():
-    ask engine.call.Object.notification(pinger_2, 77, false) @L10_0_1 {
+    ask engine.call.Object.notification(pinger_2, 77, false) @give_after#func_1 {
         ok() -> ok1()
     }
 }
@@ -1392,13 +1392,13 @@ chk4(z_6: &Task):
         Full(r_8) -> halt2(r_8)
     }
 bad5():
-    ask rt.fail.SlotEmpty(L11_0_1) @L11_0_1 {
+    ask rt.fail.SlotEmpty(read_now#func_1) @read_now#func_1 {
         failed(y_11) -> failed6(y_11)
     }
 failed6(z_12: Fault):
     end fault(z_12)
 bad7():
-    ask rt.fail.BindingTerminated(L11_0_1) @L11_0_1 {
+    ask rt.fail.BindingTerminated(read_now#func_1) @read_now#func_1 {
         failed(y_14) -> failed8(y_14)
     }
 failed8(z_15: Fault):
@@ -1468,7 +1468,7 @@ chk7(z_10: &Task):
         Full(r_12) -> halt5(r_12)
     }
 bad8():
-    ask rt.fail.BindingTerminated(L12_0_4) @L12_0_4 {
+    ask rt.fail.BindingTerminated(linger#func_4) @linger#func_4 {
         failed(y_15) -> failed9(y_15)
     }
 failed9(z_16: Fault):
@@ -1494,7 +1494,7 @@ chk12(z_18: &Task):
 stopped13(z_23: Reason):
     end stop(z_23)
 deep14():
-    ask rt.fail.CallDepth(L12_0_3) @L12_0_3 {
+    ask rt.fail.CallDepth(linger#func_3) @linger#func_3 {
         failed(y_24) -> failed15(y_24)
     }
 failed15(z_25: Fault):
@@ -1527,13 +1527,13 @@ chk20(z_34: &Task):
 failed21(z_40: Fault):
     end fault(z_40)
 bad22():
-    ask rt.fail.SignalSourceGone(L12_0_2) @L12_0_2 {
+    ask rt.fail.SignalSourceGone(linger#func_2) @linger#func_2 {
         failed(y_41) -> failed23(y_41)
     }
 failed23(z_42: Fault):
     end fault(z_42)
 ok24():
-    ask task.wait_signal.Node.renamed(t_2) @L12_0_2 {
+    ask task.wait_signal.Node.renamed(t_2) @linger#func_2 {
         waiting(y_3) -> waiting1(y_3)
         failed(y_39) -> failed21(y_39)
     }
@@ -1541,7 +1541,7 @@ ok24():
 
 script.Rebind.start_linger(Ctx, script.Rebind, script.Rebind) -> () {
 start0(ctx_0: Ctx, self_1: script.Rebind, other_2: script.Rebind):
-    ask task.start.script.Rebind.linger(ctx_0, other_2) @L13_0_1 {
+    ask task.start.script.Rebind.linger(ctx_0, other_2) @start_linger#func_1 {
         started(y_3) -> started1(y_3)
         failed(y_27) -> failed18(y_27)
     }
@@ -1605,7 +1605,7 @@ rel15():
     end fault(z_21)
 go16():
     t_7: Task = pure view(z_4)
-    ask task.detach(t_7, other_2) @L13_0_3 {
+    ask task.detach(t_7, other_2) @start_linger#func_3 {
         done() -> done4()
         failed(y_20) -> failed14(y_20)
     }

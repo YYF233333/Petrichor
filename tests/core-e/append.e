@@ -6,17 +6,17 @@ contract acc(int) -> (int) { ok fault }
 
 acc(k: int) -> (int) {
     scope s {
-        let (b) = op[ask make](1) @L1_1_9 in
+        let (b) = op[ask make](1) @acc#func_1 in
         let (n) = join {
-            loop(x: Node, i: int) = case op[ltInt](i, k) @L3_1_9 {
+            loop(x: Node, i: int) = case op[ltInt](i, k) @acc#func_2 {
                 false() -> seq(
-                    op[ask use](x) @L4_1_9,
+                    op[ask use](x) @acc#func_3,
                     values(i)
                 )
-                true() -> jump loop(replace(x, op[ask make](op[addInt](i, 10) @L5_1_9) @L5_1_5), op[addInt](i, 1) @L5_1_7)
+                true() -> jump loop(replace(x, op[ask make](op[addInt](i, 10) @acc#func_4) @acc#func_5), op[addInt](i, 1) @acc#func_6)
             }
         } in
-        jump loop(op[ask make](2) @L6_1_9, 0) in
+        jump loop(op[ask make](2) @acc#func_7, 0) in
         values(n)
     }
 }

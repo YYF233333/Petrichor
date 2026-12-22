@@ -15,45 +15,6 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {c co : Cfg} {sE : State} {fr : CoreK.Frame} {σ : Nat → VarId} {vs : List EVar}
   {b : BlockId} {live0 as args : List Atom} {ps V : List VarId}
 
-/-- Where the merge block reads an atom of the arriving frame. Only held
-atoms need a unique destination, but every destination has a unique source. -/
-private inductive MergeAtom (V : List VarId) (args : List Atom) (ps : List VarId) : Atom → Atom → Prop
-  | keep {a : Atom} : (∀ z, a = .var z → z ∈ V) → MergeAtom V args ps a a
-  | param {a : Atom} {y : VarId} : (a, y) ∈ args.zip ps → MergeAtom V args ps a (.var y)
-
-private theorem merge_source (fresh : ∀ y ∈ ps, y ∉ V) (nd : ps.Nodup) {a a' d : Atom}
-    (h : MergeAtom V args ps a d) (h' : MergeAtom V args ps a' d) : a = a' := by
-  cases h with
-  | keep hk =>
-    cases h' with
-    | keep => rfl
-    | param hp => exact absurd (hk _ rfl) (fresh _ (List.of_mem_zip hp).2)
-  | param hp =>
-    cases h' with
-    | keep hk => exact absurd (hk _ rfl) (fresh _ (List.of_mem_zip hp).2)
-    | param hp' =>
-      obtain ⟨i, hi, ei⟩ := List.mem_iff_getElem.mp hp
-      obtain ⟨j, hj, ej⟩ := List.mem_iff_getElem.mp hp'
-      rw [List.getElem_zip, Prod.mk.injEq] at ei ej
-      have e := nd.eq_of_getElem_eq _ _ (ei.2.trans ej.2.symm)
-      subst j
-      exact ei.1.symm.trans ej.1
-
-private theorem merge_eval {env : Env} {ws : List Value} (he : evalAtoms env args = some ws)
-    (bound : ∀ y ∈ ps, y.toNat < env.size) (fresh : ∀ y ∈ ps, y ∉ V) (nd : ps.Nodup)
-    {a d : Atom} (h : MergeAtom V args ps a d) :
-    evalAtom (env.bind ps ws) d = evalAtom env a := by
-  cases h with
-  | keep hk => exact evalAtom_bind_not_mem fun z hz hm => fresh z hm (hk z hz)
-  | param hp =>
-    obtain ⟨i, hi, ei⟩ := List.mem_iff_getElem.mp hp
-    rw [List.getElem_zip, Prod.mk.injEq] at ei
-    obtain ⟨hlen, hval⟩ := evalAtoms_spec he
-    simp only [List.length_zip, Nat.lt_min] at hi
-    have hw : i < ws.length := hlen.symm ▸ hi.1
-    rw [← ei.1, ← ei.2, evalAtom, hval i hi.1 hw]
-    exact Env.get_bind_at hi.2 hw bound fun _ hj => nd.eq_of_getElem_eq hj hi.2
-
 private theorem mapM_mem {α β : Type} {l : List α} {f : α → Option β} (h : l.mapM f ≠ none)
     {a : α} (ha : a ∈ l) : f a ≠ none := by
   induction l with
@@ -105,8 +66,8 @@ private def moved (args : List Atom) (ps : List VarId) (x : VarId) : VarId :=
 private theorem merge_held {held : List (Nat × VarId)} {owned : VarId → Bool} {x : VarId}
     (hp : holdPositions held (outLive owned held live0) args ≠ none)
     (hlen : ps.length = args.length) (hx : held.any (·.2 == x) = true) :
-    MergeAtom (atomVars live0) args ps (.var x) (.var (moved args ps x)) ∧
-      ∀ d, MergeAtom (atomVars live0) args ps (.var x) d → d = .var (moved args ps x) := by
+    Arrives (atomVars live0) args ps (.var x) (.var (moved args ps x)) ∧
+      ∀ d, Arrives (atomVars live0) args ps (.var x) d → d = .var (moved args ps x) := by
   rcases held_position hp hx with ⟨hl, ha⟩ | ⟨hl, hc⟩
   · have hn : (args.zip ps).lookup (.var x) = none := by
       apply List.lookup_eq_none_iff.mpr
@@ -130,15 +91,6 @@ private theorem merge_held {held : List (Nat × VarId)} {owned : VarId → Bool}
       | keep h => exact absurd (h _ rfl) hl
       | param h => rw [moved, lookup_of_unique hc h, Option.getD_some]
 
-private theorem merge_type (ht : VarsTyped T args (ps.map T)) {x y : VarId}
-    (h : MergeAtom V args ps (.var x) (.var y)) : T x = T y := by
-  cases h with
-  | keep => rfl
-  | param hp =>
-    refine ht.2 (.var x, T y) ?_ x rfl
-    rw [List.zip_map_right]
-    exact List.mem_map_of_mem hp
-
 private theorem merge_values {owned : VarId → Bool} {ws : List Value} {fr' : CoreK.Frame}
     (M : Agrees cx ke T W eid σ sE c fr vs) (hco : co.held = outHeld c.held args ps)
     (hp : holdPositions c.held (outLive owned c.held live0) args ≠ none)
@@ -148,7 +100,7 @@ private theorem merge_values {owned : VarId → Bool} {ws : List Value} {fr' : C
     let σ' := moved args ps ∘ σ
     LRel (HoldRel σ') sE.held co.held ∧ Distinct σ' sE.held ∧
     (∀ h ∈ sE.held, evalAtom fr'.env (.var (σ' h.tag)) = some h.val ∧ T (σ' h.tag) = h.ty) ∧
-    ∀ ev a d, MergeAtom (atomVars live0) args ps a d →
+    ∀ ev a d, Arrives (atomVars live0) args ps a d →
       VAgree (Match.ctx σ sE c fr) ev a → VAgree (Match.ctx σ' sE co fr') ev d := by
   intro σ'
   have hr : LRel (HoldRel σ') sE.held co.held := by
@@ -158,19 +110,19 @@ private theorem merge_values {owned : VarId → Bool} {ws : List Value} {fr' : C
   have dest (t : Nat) (hm : sE.held.any (·.tag == t) = true) :=
     merge_held hp hlen (LRel.any_tag M.held hm)
   have image (h : HoldE) (hh : h ∈ sE.held) :
-      MergeAtom (atomVars live0) args ps (.var (σ h.tag)) (.var (σ' h.tag)) :=
+      Arrives (atomVars live0) args ps (.var (σ h.tag)) (.var (σ' h.tag)) :=
     (dest h.tag (List.any_eq_true.mpr ⟨h, hh, by simp⟩)).1
-  have read (a d : Atom) (had : MergeAtom (atomVars live0) args ps a d) :
+  have read (a d : Atom) (had : Arrives (atomVars live0) args ps a d) :
       evalAtom fr'.env d = evalAtom fr.env a := by
-    rw [henv, merge_eval he bound fresh nd had]
+    rw [henv, arrive_eval he bound fresh nd had]
   refine ⟨hr, ?_, ?_, ?_⟩
   · intro h hh h' hh' e
     have hi := image h hh
     rw [e] at hi
-    exact M.distinct h hh h' hh' (Atom.var.inj (merge_source fresh nd hi (image h' hh')))
+    exact M.distinct h hh h' hh' (Atom.var.inj (arrive_source fresh nd hi (image h' hh')))
   · intro h hh
     have hi := image h hh
-    rw [read _ _ hi, ← merge_type ht hi]
+    rw [read _ _ hi, ← arrive_type ht hi]
     exact M.vals h hh
   · intro ev a d had hv
     refine ⟨(read _ _ had).trans hv.1, ?_, ?_⟩
@@ -183,7 +135,7 @@ private theorem merge_values {owned : VarId → Bool} {ws : List Value} {fr' : C
       obtain ⟨h, hh, e⟩ := LRel.any_var hr hm
       have hi := image h hh
       rw [e] at hi
-      have ha := merge_source fresh nd had hi
+      have ha := arrive_source fresh nd had hi
       have hm' := LRel.any_tag (t := h.tag) M.held (List.any_eq_true.mpr ⟨h, hh, by simp⟩)
       obtain ⟨t, ht, hs, hlive⟩ := hv.2.2 _ ha hm'
       exact ⟨t, ht, (congrArg (moved args ps) hs).trans e, hlive⟩

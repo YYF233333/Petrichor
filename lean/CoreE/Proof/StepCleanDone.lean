@@ -89,54 +89,6 @@ variable {base : Cfg} {defs : List (Label × List JParam × Expr)} {b : BlockId}
   {live V ys : List VarId} {atK : List (EVar × VarId)} {plans : List Plan}
   {ps : List JParam} {body : Expr} {pl : Plan} {label : Label} {j : JInfo}
 
-/-- A retained atom is read in place. A parameter reads its argument.
-Fresh, distinct parameters give each destination a unique source. -/
-private inductive JumpAtom (V : List VarId) (as : List Atom) (ys : List VarId) : Atom → Atom → Prop
-  | keep {a : Atom} : (∀ z, a = .var z → z ∈ V) → JumpAtom V as ys a a
-  | param {a : Atom} {y : VarId} : (a, y) ∈ as.zip ys → JumpAtom V as ys a (.var y)
-
-private theorem jump_source (fresh : ∀ y ∈ ys, y ∉ V) (nd : ys.Nodup) {a a' d : Atom}
-    (h : JumpAtom V as ys a d) (h' : JumpAtom V as ys a' d) : a = a' := by
-  cases h with
-  | keep hk =>
-    cases h' with
-    | keep => rfl
-    | param hp => exact absurd (hk _ rfl) (fresh _ (List.of_mem_zip hp).2)
-  | param hp =>
-    cases h' with
-    | keep hk => exact absurd (hk _ rfl) (fresh _ (List.of_mem_zip hp).2)
-    | param hp' =>
-      obtain ⟨i, hi, ei⟩ := List.mem_iff_getElem.mp hp
-      obtain ⟨j, hj, ej⟩ := List.mem_iff_getElem.mp hp'
-      rw [List.getElem_zip, Prod.mk.injEq] at ei ej
-      have e := nd.eq_of_getElem_eq _ _ (ei.2.trans ej.2.symm)
-      subst j
-      exact ei.1.symm.trans ej.1
-
-private theorem jump_eval {env : Env} {ws : List Value} (he : evalAtoms env as = some ws)
-    (bound : ∀ y ∈ ys, y.toNat < env.size) (fresh : ∀ y ∈ ys, y ∉ V) (nd : ys.Nodup)
-    {a d : Atom} (h : JumpAtom V as ys a d) :
-    evalAtom (env.bind ys ws) d = evalAtom env a := by
-  cases h with
-  | keep hk => exact evalAtom_bind_not_mem fun z hz hm => fresh z hm (hk z hz)
-  | param hp =>
-    obtain ⟨i, hi, ei⟩ := List.mem_iff_getElem.mp hp
-    rw [List.getElem_zip, Prod.mk.injEq] at ei
-    obtain ⟨hlen, hval⟩ := evalAtoms_spec he
-    simp only [List.length_zip, Nat.lt_min] at hi
-    have hw : i < ws.length := hlen.symm ▸ hi.1
-    rw [← ei.1, ← ei.2, evalAtom, hval i hi.1 hw]
-    exact Env.get_bind_at hi.2 hw bound fun _ hj => nd.eq_of_getElem_eq hj hi.2
-
-private theorem jump_type (ht : VarsTyped T as (ys.map T)) {x y : VarId}
-    (h : JumpAtom V as ys (.var x) (.var y)) : T x = T y := by
-  cases h with
-  | keep => rfl
-  | param hp =>
-    refine ht.2 (.var x, T y) ?_ x rfl
-    rw [List.zip_map_right]
-    exact List.mem_map_of_mem hp
-
 /-- Every resolved `at` mode refers to a holding at join entry. -/
 private theorem at_entry (J : JoinOk cx ke T W base defs b live atK plans)
     (hd : ((label, ps, body), pl) ∈ defs.zip plans) {x : VarId}
@@ -214,17 +166,17 @@ private def appended (lvl : Nat) (ms : List (KHold × VarId)) : List (Nat × Var
   ms.filterMap fun (m, x) => if m == .append then some (lvl, x) else none
 
 private def JumpHold (V : List VarId) (as : List Atom) (ys : List VarId) (s d : Nat × VarId) : Prop :=
-  s.1 = d.1 ∧ JumpAtom V as ys (.var s.2) (.var d.2)
+  s.1 = d.1 ∧ Arrives V as ys (.var s.2) (.var d.2)
 
 /-- Substituting arguments or parameters into the same mode list selects
 the same positions in both the inherited and the appended holdings. -/
 private theorem substitute (lvl : Nat) {ms : List KHold} {args : List Atom} {zs : List VarId}
     (len : zs.length = args.length)
     (modes : ∀ ma ∈ ms.zip args, heldVar c.held ma.2 = (ma.1 != .none))
-    (paired : ∀ a z, (a, z) ∈ args.zip zs → JumpAtom V as ys a (.var z)) :
+    (paired : ∀ a z, (a, z) ∈ args.zip zs → Arrives V as ys a (.var z)) :
     let src := ms.zip (args.map argVar)
     let dst := ms.zip zs
-    (∀ v ∈ V, JumpAtom V as ys (.var (atVar src v)) (.var (atVar dst v))) ∧
+    (∀ v ∈ V, Arrives V as ys (.var (atVar src v)) (.var (atVar dst v))) ∧
       LRel (JumpHold V as ys) (appended lvl src) (appended lvl dst) := by
   induction ms generalizing args zs with
   | nil => exact ⟨fun v hv => .keep (by simpa [atVar] using hv), .nil⟩
@@ -240,7 +192,7 @@ private theorem substitute (lvl : Nat) {ms : List KHold} {args : List Atom} {zs 
         obtain ⟨ha, ht⟩ := ih (args := args) (zs := zs) (by simpa using len)
           (fun ma hm => modes ma (List.mem_cons_of_mem _ hm))
           (fun b y hy => paired b y (List.mem_cons_of_mem _ hy))
-        have moved (hne : m ≠ .none) : JumpAtom V as ys (.var (argVar a)) (.var z) := by
+        have moved (hne : m ≠ .none) : Arrives V as ys (.var (argVar a)) (.var z) := by
           have h : heldVar c.held a = true := (modes (m, a) (List.mem_cons_self ..)).trans (bne_iff_ne.mpr hne)
           cases a with
           | var => exact paired _ _ (List.mem_cons_self ..)
@@ -282,7 +234,7 @@ private theorem arrival_rel (entry : j.entry = base.held) (lvl : j.lvl = base.lv
 private theorem rename_holds {hs ht : List (Nat × VarId)} {he : List HoldE}
     (hm : LRel (HoldRel σ) he hs) (hn : (he.map (·.tag)).Nodup) (hp : LRel (JumpHold V as ys) hs ht) :
     ∃ τ, LRel (HoldRel τ) he ht ∧
-      ∀ a ∈ he, JumpAtom V as ys (.var (σ a.tag)) (.var (τ a.tag)) := by
+      ∀ a ∈ he, Arrives V as ys (.var (σ a.tag)) (.var (τ a.tag)) := by
   induction hm generalizing ht with
   | nil => cases hp; exact ⟨σ, .nil, by simp⟩
   | @cons a s hE hS ha _ ih =>
@@ -462,14 +414,14 @@ private theorem take_values {co : Cfg} {fr' : CoreK.Frame} {E : Array (Option EV
   generalize (takeOver st evs).1.held = he' at hhe ⊢
   have back (a : HoldE) (ha : a ∈ st.held) : τ (movedTag st.tags evs a.tag) = τ0 a.tag :=
     hτ ▸ backTag_moved (M.tags a ha)
-  have read {a d : Atom} (had : JumpAtom V as ys a d) : evalAtom fr'.env d = evalAtom fr.env a := by
-    rw [henv, jump_eval he bound fresh nd had]
-  have dest {a : Atom} {y : VarId} (had : JumpAtom V as ys a (.var y))
+  have read {a d : Atom} (had : Arrives V as ys a d) : evalAtom fr'.env d = evalAtom fr.env a := by
+    rw [henv, arrive_eval he bound fresh nd had]
+  have dest {a : Atom} {y : VarId} (had : Arrives V as ys a (.var y))
       (hy : co.held.any (·.2 == y) = true) : ∃ h ∈ st.held, a = .var (σ h.tag) ∧ τ0 h.tag = y := by
     obtain ⟨h, hh, e⟩ := LRel.any_var hr hy
     have hi := image h hh
     rw [e] at hi
-    exact ⟨h, hh, jump_source fresh nd had hi, e⟩
+    exact ⟨h, hh, arrive_source fresh nd had hi, e⟩
   have tag {t : Nat} (hm : st.held.any (·.tag == t) = true) : ∃ h ∈ st.held, h.tag = t := by
     simpa using hm
   have src {u : Nat} (hm : he'.any (·.tag == u) = true) :
@@ -524,7 +476,7 @@ private theorem take_values {co : Cfg} {fr' : CoreK.Frame} {E : Array (Option EV
     rw [back b hb, back b' hb'] at e
     have hi := image b hb
     rw [e] at hi
-    rw [M.distinct b hb b' hb' (Atom.var.inj (jump_source fresh nd hi (image b' hb')))]
+    rw [M.distinct b hb b' hb' (Atom.var.inj (arrive_source fresh nd hi (image b' hb')))]
   · rw [hhe, List.map_map]
     simp only [List.Nodup, List.pairwise_map, Function.comp_def]
     refine List.Pairwise.imp_of_mem ?_ (List.pairwise_map.mp M.unique)
@@ -533,11 +485,11 @@ private theorem take_values {co : Cfg} {fr' : CoreK.Frame} {E : Array (Option EV
     rw [hhe] at ha
     obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
     simp only
-    rw [back b hb, read (image b hb), ← jump_type typed (image b hb)]
+    rw [back b hb, read (image b hb), ← arrive_type typed (image b hb)]
     exact M.vals b hb
   · intro ev a hl below' hv
     have hv : evalAtom fr.env a = some ev.v ∧ ValRel σ st.held c.held ev a := hv
-    have had : JumpAtom V as ys a a := .keep fun z hz => sub z (hl z hz)
+    have had : Arrives V as ys a a := .keep fun z hz => sub z (hl z hz)
     refine ⟨(read had).trans hv.1, ?_, ?_⟩
     · intro u hu hm
       obtain ⟨b, hb, e⟩ := src hm
@@ -571,7 +523,7 @@ private theorem take_values {co : Cfg} {fr' : CoreK.Frame} {E : Array (Option EV
       rw [back b hb] at e
       have hi := image b hb
       rw [e] at hi
-      have hσ : σ b.tag = z := Atom.var.inj (jump_source fresh nd hi had)
+      have hσ : σ b.tag = z := Atom.var.inj (arrive_source fresh nd hi had)
       have hzV : z ∈ V := sub z (hl z rfl)
       obtain ⟨t, et, ht, hl'⟩ := hv.2.2 z rfl (hσ ▸ LRel.any_tag M.held (inHeld hb))
       obtain ⟨b'', hb'', rfl⟩ := tag hl'
@@ -586,7 +538,7 @@ private theorem take_values {co : Cfg} {fr' : CoreK.Frame} {E : Array (Option EV
   · refine LRel.ofGet (by simp [takeOver]; omega) fun i hw hy => ?_
     have hi : i < evs.length := by simpa [takeOver] using hw
     obtain ⟨_, hwi⟩ := takeOver_arg st evs i hi
-    have had : JumpAtom V as ys (as[i]'(lenA ▸ hi)) (.var (ys[i]'(by omega))) := .param (zipAt i hi)
+    have had : Arrives V as ys (as[i]'(lenA ▸ hi)) (.var (ys[i]'(by omega))) := .param (zipAt i hi)
     have hv := argAt i hi
     simp only [List.getElem_map]
     rw [hwi]

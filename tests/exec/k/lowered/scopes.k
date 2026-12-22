@@ -36,13 +36,13 @@ block nest rel30 uses [z_23]
 
 nest(Node, int, Fault) -> (int) {
 start0(o_0: Node, k_1: int, f_2: Fault):
-    ask make(k_1) @L1_1_2 {
+    ask make(k_1) @nest#func_1 {
         made(y_3) -> made1(y_3)
         failed(y_22) -> failed29(y_22)
     }
 made1(z_4: Node):
     t_5: int = pure addInt(k_1, 1)
-    ask make(t_5) @L2_1_3 {
+    ask make(t_5) @nest#func_3 {
         made(y_6) -> made2(y_6)
         failed(y_20) -> failed26(y_20)
     }
@@ -57,7 +57,7 @@ out3(r_13: int):
         reply() -> rel14()
     }
 false4():
-    ask use(z_7) @L4_1_2 {
+    ask use(z_7) @nest#func_5 {
         used(y_9) -> used5(y_9)
         failed(y_11) -> failed6(y_11)
     }
@@ -102,7 +102,7 @@ out15(r_19: int):
         reply() -> rel24()
     }
 false16():
-    ask use(z_4) @L6_1_2 {
+    ask use(z_4) @nest#func_7 {
         used(y_15) -> used17(y_15)
         failed(y_17) -> failed18(y_17)
     }

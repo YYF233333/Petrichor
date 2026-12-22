@@ -58,13 +58,14 @@ struct Checker {
 			return false;
 		}
 		if (base == "member") {
-			// member[C.s] of member s of the language's class C, of the type
-			// the program gives it.
-			const size_t dot = p_argument.rfind('.');
-			if (dot == std::string_view::npos || dot + 1 == p_argument.size() || !starts_with(p_argument, "script.") || !class_named(p_argument.substr(0, dot)) || p_types.empty()) {
+			// member[C.s] of member s of the script class C that its locator
+			// has, of the type the program gives it.
+			const std::string cls = p_types.size() == 2 ? image.type_text(p_types[0]) : "";
+			const k::TypeDecl::Cls *c = class_named(cls);
+			if (!c || !c->bound || p_argument.size() <= cls.size() + 1 || !starts_with(p_argument, cls + ".") || p_argument.find('.', cls.size() + 1) != std::string_view::npos) {
 				return false;
 			}
-			r_texts = { std::string(p_argument.substr(0, dot)), image.type_text(p_types.back()) };
+			r_texts = { cls, image.type_text(p_types[1]) };
 			return true;
 		}
 		if (argument == "C") {
@@ -164,7 +165,7 @@ struct Checker {
 		// What the program takes an engine class to derive from.
 		for (const k::TypeDecl &d : p.type_decls) {
 			const k::TypeDecl::Cls *c = d.if_is<k::TypeDecl::Cls>();
-			if (!c || !c->base || starts_with(image.str(c->name), "script.")) {
+			if (!c || !c->base || c->bound) {
 				continue;
 			}
 			const std::string &name = image.str(c->name), &base = image.str(*c->base);
