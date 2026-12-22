@@ -98,11 +98,29 @@ moreLeanArgs = ["-j1", "-M1200"]
 
 # The artifact form of Core-K programs, which src/exec/format_gen.py writes
 # into the build tree from CoreK/Syntax.lean, with the C++ decoder: SConstruct
-# generates it, builds it and encodes the test programs with k-artifact.
+# generates it, builds it and encodes the test programs with k-artifact. The
+# files that decide the form are inputs, so that Lake builds the module again
+# when one of them changes; it then says that the script has to run.
+[[input_file]]
+name = "corek_syntax"
+path = "CoreK/Syntax.lean"
+text = true
+
+[[input_file]]
+name = "corek_loc"
+path = "CoreK/Loc.lean"
+text = true
+
+[[input_file]]
+name = "format_gen_py"
+path = "../src/exec/format_gen.py"
+text = true
+
 [[lean_lib]]
 name = "KArtifact"
 roots = ["KArtifact.Codec"]
 srcDir = "../build/gen/lean"
+needs = ["corek_syntax", "corek_loc", "format_gen_py"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 [[lean_exe]]
