@@ -240,7 +240,7 @@ private theorem case_run {cx : LCx} {c : Cfg} {x : Expr} {arms : List (String ×
         r.tys.mapM (fresh "r") s₁ = .ok (rs, sr) ∧ r.hide.mapM (fresh "h") sr = .ok (hs, sp) ∧
         let co := resume (caseBase c x) r rs hs
         gen cx co sp = .ok (code, t) ∧
-        fill ⟨b, r.uses, (rs ++ hs).map (fun v => (v, sp.T v)), rs ++ hs, []⟩ co code t = .ok ((), s')) := by
+        fill ⟨b, r.uses, (rs ++ hs).map (fun v => (v, sp.T v)), rs ++ hs, [], []⟩ co code t = .ok ((), s')) := by
   rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc; subst hc
   rw [gen.eq_def] at hg

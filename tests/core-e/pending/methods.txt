@@ -368,7 +368,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.3 | clamp(T, T, T) -> T | with v = case ltInt(#0, #1) { true() -> #1, false() -> #0 }, case ltInt(#2, v) { true() -> #2, false() -> v }, or both ltFloat: the upper limit has the last word, unlike in util.clampi; on a vector Vector2.clamp, by the rule | -
 3.5.3 | wrap(T, T, T) -> T | util.wrapi, on 64 bits where the engine's wrap cuts to 32, or util.wrapf | -
 3.5.3 | posmod(int, int) -> int | posmodInt(#0, #1) | IntDivByZero
-3.5.3 | lerp(T, T, float) -> T | util.lerpf; on a vector, color, quaternion, basis or transform Vector2.lerp and alike, by the rule | -
+3.5.3 | lerp(T, T, float) -> T | util.lerpf; by the rule Vector2.lerp and alike on a vector or color, Quaternion.slerp or Basis.slerp, and Transform2D.interpolate_with or Transform3D.interpolate_with | -
 3.5.3 | snapped(float, float) -> float | snapFloat(#0, #1) | -
 3.5.3 | snapped(int, int), snappedi(x, step) -> int | intOfFloat(snapFloat(#0, #1)), both widened first | FloatToInt
 3.5.3 | snapped(Vector2, Vector2), and the other vectors -> Vector2 | Vector2.snapped, by the rule | -

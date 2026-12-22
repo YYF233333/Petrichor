@@ -310,7 +310,8 @@ private theorem list_mapM_ok {α β : Type} {f : α → Except String β} :
     | succ i => exact hf i (by simp at hi; omega) (by simp at hi'; omega)
 
 private theorem array_mapM_ok {α β : Type} {f : α → Except String β} {xs : Array α} {ys : Array β}
-    (h : xs.mapM f = .ok ys) : ∀ i (hi : i < xs.size), ∃ y, ys[i]? = some y ∧ f xs[i] = .ok y := by
+    (h : xs.mapM f = .ok ys) :
+    ys.size = xs.size ∧ ∀ i (hi : i < xs.size), ∃ y, ys[i]? = some y ∧ f xs[i] = .ok y := by
   rw [Array.mapM_eq_mapM_toList] at h
   cases hl : xs.toList.mapM f with
   | error e => rw [hl] at h; cases h
@@ -318,7 +319,7 @@ private theorem array_mapM_ok {α β : Type} {f : α → Except String β} {xs :
     rw [hl] at h
     simp only [Functor.map, Except.map, Except.ok.injEq] at h; subst h
     obtain ⟨hlen, hf⟩ := list_mapM_ok hl
-    intro i hi
+    refine ⟨by simpa using hlen, fun i hi => ?_⟩
     have hi' : i < l'.length := by rw [hlen]; simpa using hi
     refine ⟨l'[i], by simp [hi'], ?_⟩
     have := hf i (by simpa using hi) hi'
@@ -326,7 +327,7 @@ private theorem array_mapM_ok {α β : Type} {f : α → Except String β} {xs :
 
 /-- B5: every program `checkE` accepts has a witness. -/
 theorem witness (p : EProgram) (h : checkE p = .ok ()) :
-    ∃ es wit, lowerE p = { p.sigma with entries := es } ∧ WitOk p es wit := by
+    ∃ es wit, lowerE p = { p.sigma with entries := es } ∧ es.size = p.entries.size ∧ WitOk p es wit := by
   cases hl : lowerChecked p with
   | error v => simp [checkE, hl, Except.map] at h
   | ok k =>
@@ -346,10 +347,10 @@ theorem witness (p : EProgram) (h : checkE p = .ok ()) :
       p.sigma.contractOf p.entries[i].name = some w.cx.c ∧ es[i]? = some w.ke ∧ Lowered w.cx w.ke w.T w.W := by
     intro i
     by_cases hi : i < p.entries.size
-    · obtain ⟨ke, hke, hle⟩ := array_mapM_ok hes i hi
+    · obtain ⟨ke, hke, hle⟩ := (array_mapM_ok hes).2 i hi
       obtain ⟨c, T, W, hc, hL⟩ := lowerEntry_lowered p p.entries[i] ke hs hle
       exact ⟨⟨⟨p, p.entries[i], c⟩, ke, T, W⟩, fun _ => ⟨rfl, rfl, hc, hke, hL⟩⟩
     · exact ⟨⟨⟨p, default, default⟩, default, fun _ => default, fun _ => none⟩, fun h => absurd h hi⟩
-  exact ⟨es, fun i => Classical.choose (hw i), hk, fun i hi => Classical.choose_spec (hw i) hi⟩
+  exact ⟨es, fun i => Classical.choose (hw i), hk, (array_mapM_ok hes).1, fun i hi => Classical.choose_spec (hw i) hi⟩
 
 end CoreE

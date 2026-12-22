@@ -25,6 +25,27 @@ import CoreE.Lower
 namespace CoreE
 open CoreK
 
+/-- A holding that goes over to one variable keeps its place. -/
+theorem refineS_one (held : List (Nat × VarId)) (x z : VarId) :
+    refineS held x [z] = held.map fun (l, y) => (l, if y == x then z else y) := by
+  induction held with
+  | nil => rfl
+  | cons a held ih =>
+    obtain ⟨l, y⟩ := a
+    simp only [refineS, List.flatMap_cons, List.map_cons] at ih ⊢
+    rw [ih]
+    by_cases h : y == x <;> simp [h]
+
+/-- A holding that goes over to nothing is gone. -/
+theorem refineS_nil (held : List (Nat × VarId)) (x : VarId) : refineS held x [] = held.filter (·.2 != x) := by
+  induction held with
+  | nil => rfl
+  | cons a held ih =>
+    obtain ⟨l, y⟩ := a
+    simp only [refineS, List.flatMap_cons] at ih ⊢
+    rw [ih]
+    by_cases h : y == x <;> simp [h, bne]
+
 /-- `a` reads as `a'` under `gam`, as `resolve` reads it. -/
 def Res (gam : Array (Option Atom)) : Atom → Atom → Prop
   | .var x, a' => gam[x.toNat]? = some (some a')
@@ -234,13 +255,6 @@ inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
   | cleanRet {c : Cfg} {as : List Atom} : c.ctl = .clean [] (.ret as) →
       SStep cx ke T W c { c with ctl := .ret as }
 
-/-- The tags of a `case` on a variable of type `t`, with their payload types. -/
-def caseTags (p : Program) (t : TyId) : Option (List (String × List TyId)) :=
-  match p.kindOf t with
-  | .bool => some [("false", []), ("true", [])]
-  | .opt b => some [("Empty", []), ("Full", [b])]
-  | _ => none
-
 /-- A Core-K arm that takes payload names `zs`, each its own, and passes them
 to the block `ob`, which takes them as its parameters `ps` and implements
 `cb`. -/
@@ -274,11 +288,6 @@ def exitReply (cx : LCx) (ce : Contract) (x : ExitSpec) : Reply :=
   | .ok => { tag := "ok", payload := ce.outputs }
   | .fault => { tag := "fault", payload := #[faultTy cx], kind := .fault }
   | .stop => { tag := "stop", payload := #[reasonTy cx], kind := .stop }
-
-/-- The configuration of a `case` arm's block, given its payload parameters. -/
-def armCfg (c : Cfg) (x : VarId) (xs : List EVar) (body : Expr) (k : List SFrame) (ps : List VarId) : Cfg :=
-  { c with ctl := .eval body, sk := k, held := refineS c.held x ps,
-           gam := bindG (forget c.gam (movedVars c.held [.var x])) xs (ps.map .var) }
 
 /-- Held values that no name reaches after a merge carrying `live`, when the
 results are `as`. -/
@@ -365,14 +374,17 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
       W halt.toNat = some (exitBy cx { c with runCtx := some cv } .stop [.var yh] c.held) →
       Impl cx ke T W c [] (.case (.var cv) #[{ tag := "sync", binds := #[i], target := { block := go, args := #[] } },
         { tag := "run", binds := #[t], target := { block := chk, args := #[.var t] } }])
-  /-- `case` on `x`: one arm per tag, in the order of the Core-E arms; each
-  arm's block evaluates the arm body with `x`'s holding moved to the payload. -/
-  | case {c : Cfg} {x : VarId} {arms : List (String × List EVar × Expr)} {k : List SFrame} {tags : List (String × List TyId)}
-      {armsK : List Arm} : c.ctl = .ret [.var x] → c.sk = .case arms :: k → caseTags cx.sig (T x) = some tags →
+  /-- `case` on `x`: one arm per tag, in the order of the Core-E arms; each arm's
+  block evaluates the arm body, with `x`'s holding gone over to the parts or, where
+  the value is only lent, the parts lent like it. -/
+  | case {c : Cfg} {x : VarId} {t : TyId} {whole : Bool} {arms : List (String × List EVar × Expr)} {k : List SFrame}
+      {tags : List (String × List TyId)} {armsK : List Arm} :
+      c.ctl = .ret [.var x] → c.sk = .case arms :: k → cx.sig.opened (T x) = (t, whole) → cx.sig.armsOf t = some tags →
       (∀ tt ∈ tags, (arms.filter (·.1 == tt.1)).length = 1) → (∀ arm ∈ arms, tags.any (·.1 == arm.1)) →
       armsK.length = arms.length →
-      (∀ aa ∈ armsK.zip arms, ∃ tys, tags.lookup aa.2.1 = some tys ∧ aa.2.2.1.length = tys.length ∧
-        ArmTo ke T W c.live aa.1 aa.2.1 tys (armCfg c x aa.2.2.1 aa.2.2.2 k)) →
+      (∀ aa ∈ armsK.zip arms, ∃ parts tys, tags.lookup aa.2.1 = some parts ∧
+        tys = (if whole then parts else parts.map cx.sig.lentTy) ∧ aa.2.2.1.length = tys.length ∧
+        ArmTo ke T W c.live aa.1 aa.2.1 tys (armCfg cx c x whole tys aa.2.2.1 aa.2.2.2 k)) →
       Impl cx ke T W c [] (.case (.var x) armsK.toArray)
   /-- Falling through to a merge block: the results, then the held values no
   name reaches after the merge, become its parameters, of their types, and
@@ -466,6 +478,23 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
       (cx.sig.owns ty = true → heldVar c.held a = true) →
       Impl cx ke T W (viewCfg cx c ty x a) ss ed →
       OpImpl cx ke T W c [] (.pure x ty (opRef "view" noRef) #[a] :: ss) ed
+  /-- `make`: the holdings of the parts go over to the value. -/
+  | make {c : Cfg} {ty : TyId} {tag : String} {tagK : Option String} {tys : List TyId} {l : Loc} {as : List Atom}
+      {x : VarId} {ss : List Stmt} {ed : Edge} :
+      c.ctl = .exec (.make ty tag) l as → cx.sig.making ty (makeName tag) as.length = some (tagK, tys) →
+      as.length = tys.length → partsHeld cx c as tys = true → x ∉ c.live → T x = ty →
+      Impl cx ke T W (makeCfg cx c ty x as) ss ed →
+      OpImpl cx ke T W c [] (.pure x ty (opRef (makeName tag) noRef) as.toArray :: ss) ed
+  /-- A field: a part of the value, lent where its type carries a holding. -/
+  | field {c : Cfg} {t part : TyId} {f : String} {k : Nat} {l : Loc} {a : Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
+      c.ctl = .exec (.field t f) l [a] → cx.sig.fieldAt t (fieldOp f) = some (k, part) → x ∉ c.live →
+      T x = cx.sig.lentTy part → Impl cx ke T W (lentCfg cx c (cx.sig.lentTy part) x a) ss ed →
+      OpImpl cx ke T W c [] (.pure x (cx.sig.lentTy part) { name := fieldOp f, args := #[t], ref := noRef } #[a] :: ss) ed
+  /-- `borrow`: the value itself, lent. -/
+  | borrow {c : Cfg} {ty b : TyId} {l : Loc} {a : Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
+      c.ctl = .exec .borrow l [a] → cx.sig.kindOf ty = .ref b → x ∉ c.live → T x = ty →
+      Impl cx ke T W (lentCfg cx c ty x a) ss ed →
+      OpImpl cx ke T W c [] (.pure x ty (opRef "borrow" noRef) #[a] :: ss) ed
   | swapIn {c : Cfg} {s : UInt32} {sto : Storage} {l : Loc} {as : List Atom} {new : Atom} {x : VarId}
       {ss : List Stmt} {ed : Edge} : c.ctl = .exec (.swapIn s) l as → cx.sig.storages[s.toNat]? = some sto →
       as.getLast? = some new → (cx.sig.owns sto.content = true → heldVar c.held new = true) →

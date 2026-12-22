@@ -5,7 +5,9 @@ From bytes back to a syntax tree, in three passes that each do one thing:
 - `Raw.check` decides the conditions of `Raw.Kept`, going over the nodes once;
 - `Expr.ofRaw?` and its like find the form that each node stands for.
 
-`lake exe syntax-check` runs them on the trees of real sources.
+Front.Proof.TreeRead and Front.Proof.TreeForms show that each undoes what it is
+for and accepts nothing else; `lake exe syntax-check` runs them on the trees of
+real sources.
 -/
 import Front.Read
 import Front.TreeWire

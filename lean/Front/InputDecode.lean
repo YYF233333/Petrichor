@@ -28,7 +28,7 @@ def wordsAt (bytes : ByteArray) : Except Nat (Nat × Nat) :=
   | .refused place => .error place
   | .ok size next =>
     let stop := next + size.toNat
-    if size % 4 = 0 && stop ≤ bytes.size then .ok (next, stop) else .error 0
+    if stop ≤ bytes.size then .ok (next, stop) else .error 0
 
 /-! ## Forms -/
 
@@ -149,7 +149,10 @@ end Get
 /-! ## Inputs -/
 
 /-- Whether the file has errors, and the value; or the place where the bytes stop
-to be such, their end where only the whole of them is not. -/
+to be such, their end where only the whole of them is not. It gives back what
+`encode` was given (`read_encode`), and the trees of the value are those in the
+bytes, to the last one, and keep to the conditions (`read_only`, both in
+Front.Proof.InputDecode). -/
 def read {α : Type} (get : Get α) (bytes : ByteArray) : Except Nat (Bool × α) := do
   let (first, stop) ← wordsAt bytes
   let trees ← readTrees bytes bytes.size stop

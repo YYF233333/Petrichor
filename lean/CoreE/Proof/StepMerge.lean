@@ -209,7 +209,7 @@ theorem step_merge :
     ∀ (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat) (es : Array Entry)
       (h : THost) (σ : Nat → VarId) (sE : State) (c : Cfg) (fr : CoreK.Frame) (vs : List EVar)
       (st : CoreK.State) (tr : List Event) (as : List Atom) (b : BlockId) (live0 : List Atom),
-      Setting cx ke T W eid es h → Match cx ke T W eid σ sE c fr vs → st.stack = [fr] → st.status = .run →
+      Setting cx ke T W eid es → Match cx ke T W eid σ sE c fr vs → st.stack = [fr] → st.status = .run →
       sE.status = .run → c.ctl = .ret as → c.sk = [.out b live0] → (∀ defs k, sE.kont ≠ .join defs :: k) →
       ∃ σ' c' fr' vs', tK (kprog cx es) h (st, tr) = ({ st with stack := [fr'] }, tr) ∧
         Match cx ke T W eid σ' sE c' fr' vs' := by
@@ -309,7 +309,7 @@ private theorem match_ret (M : Match cx ke T W eid σ sE c fr vs) (hret : sE.ctl
 /-- Both kinds of merge resume the continuation of a base configuration.
 Keep the agreement with the original context as well, since another merge
 may precede the jump that pops the join. -/
-private theorem merge_step (H : Setting cx ke T W eid es h) (M : Match cx ke T W eid σ sE c fr vs)
+private theorem merge_step (H : Setting cx ke T W eid es) (M : Match cx ke T W eid σ sE c fr vs)
     (hr : st.status = .run) (hs : st.stack = [fr]) (hret : sE.ctl = .ret evs) (base : Cfg)
     (hsk : c.sk = [.out b (base.live.map .var)])
     (hout : ∀ co, W b.toNat = some co → SameBase co base)
@@ -400,7 +400,7 @@ private theorem merge_step (H : Setting cx ke T W eid es h) (M : Match cx ke T W
 one or more nested cases. Each outCase consumes one jump without changing
 the Core-E stack. The outJoin jump matches the pop. -/
 private theorem follow_join {defs : List (Label × List JParam × Expr)} {kE : List CoreE.Frame}
-    {sk : List SFrame} {js : List JInfo} (H : Setting cx ke T W eid es h)
+    {sk : List SFrame} {js : List JInfo} (H : Setting cx ke T W eid es)
     (hret : sE.ctl = .ret evs) (hjoin : sE.kont = .join defs :: k)
     (kr : KontRel cx ke T W x kE sk js vf) (hkE : kE = sE.kont)
     (M : Match cx ke T W eid σ sE c fr vs) (hsk : c.sk = sk) (hj : c.joins = js)
@@ -454,7 +454,7 @@ private theorem follow_join {defs : List (Label × List JParam × Expr)} {kE : L
 /-- A value returns to a `join` frame: Core-K jumps to its merge block. -/
 theorem step_join_pop :
     CaseGoal fun _ st => ∃ vs defs k, st.ctl = .ret vs ∧ st.kont = .join defs :: k := by
-  rintro cx ke T W eid es h ⟨sE, tr⟩ ⟨st, tr'⟩ H ⟨htr, hst, hsto, hm⟩ hrun ⟨evs, defs, k, hret, hjoin⟩
+  rintro cx ke T W eid es h ⟨sE, tr⟩ ⟨st, tr'⟩ H _ ⟨htr, hst, hsto, hm⟩ hrun ⟨evs, defs, k, hret, hjoin⟩
   simp only at htr hst hsto hm hrun hret hjoin
   subst tr'
   obtain ⟨c, fr, hs, hm⟩ := hm hrun
