@@ -226,11 +226,14 @@ def Diag.text (v : DeclView) (d : Diag) : String :=
   match d.at_, d.issue with
   | .saved .., .override n why => why.savedText (v.text n)
   | .saved _ (.given ..), .notByName n => s!"The engine cannot find \"{v.text n}\" by its name. Mark it @export."
+  | .saved _ (.method _), .noNode _ => "The node that this connection leads to is not there."
+  | .saved .., .noNode path => s!"There is no node \"{path}\" here."
   | _, i => i.text v
 
 def Diag.alsoText (d : Diag) : String :=
   match d.at_, d.issue with
   | .saved .., .override .. => "Declared here."
+  | .saved .., .noNode _ => "Declared here."
   | .saved .., .notBelow .. | .autoload _, .notBelow .. | .code ⟨.body ⟨_, .annotation _⟩, _⟩, .notBelow .. =>
     "This asks for it."
   | _, i => i.alsoText

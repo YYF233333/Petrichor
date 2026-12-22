@@ -98,7 +98,7 @@ const_fails | error | item, body | node | - | -
 not_exhaustive | error | body | node | - | names of the cases without a branch
 bad_pattern | error | body | node | - | type
 alternatives | error | body | node | the other alternative | name
-no_node | error | body | node | the scenes that lack it | path
+no_node | error | body, scene | node | the scenes that lack it | path
 not_by_name | error | body, scene | node | the declaration | name
 mount | error | scene | node | the class, or the members that clash | why
 internal | error | body | node | - | what was being compiled
@@ -424,7 +424,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 6.6.3.2 | 路径须编译期确定且目标存在 | not_const, no_file | the path
 6.6.3.2 | 仍须在编译期核验路径存在与静态类型 | no_file | the path
 6.6.3.2 | 静态已知的必等环报编译错误并列出环链 | cycle | the class of every file of it; `also` has where it waits for the next
-7.1.2 | 静态引用失配和装入必等环 | no_member, mismatch, cycle | what is stored
+7.1.2 | 静态引用失配和装入必等环 | no_member, mismatch, cycle, no_node | what is stored; a path to a node that is not there, and a connection to one: no_node
 7.1.2 | 按 §6.3 核对实际端点 | no_member, not_by_name, override | the name in the scene
 7.1.2 | 等路径逐段核对 | no_member | the string, for a part behind the first that the type before it does not have
 7.1.2 | 共用动画库在某场景找不到目标节点时发警告 | animation_target | the track

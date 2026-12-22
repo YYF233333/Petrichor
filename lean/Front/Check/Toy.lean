@@ -6,7 +6,7 @@ the language to write an example as a script has it, and no more. The parser of 
 language is C++ and reads into the same trees.
 
 A project is one text. `=== a.pet` begins a file. Bodies are left out, but for `pass`.
-An initial value is a literal or `C.new()`.
+An initial value is a literal or `C.new()`. A line `???` is something that the parser has skipped.
 -/
 
 namespace Check.Toy
@@ -429,6 +429,11 @@ def readFile (file : UInt32) (ls : List Line) (names : Array String) : Except St
     open_ := open_.dropWhile fun o => o.deep > l.deep
     let owner := open_.head?.getD ⟨⟨file, 0⟩, .cls, 0⟩
     if owner.deep != l.deep then throw s!"line {l.number}: too deep"
+    if l.toks == [.sign "?", .sign "?", .sign "?"] then
+      let skipped (m : Made) : Made := if m.id == owner.id then { m with decl := { m.decl with skipped := true } } else m
+      top := skipped top
+      made := made.map skipped
+      continue
     let ((ds, o), r) ← run (declaration file owner count l.number) 1
     unless r.toks.isEmpty || r.toks == [.word "pass"] || r.toks == [.sign ":", .word "pass"] do
       throw s!"line {l.number}: more than a declaration: {repr r.toks}"

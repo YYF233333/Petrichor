@@ -183,26 +183,77 @@ def single (k : InFile) (turns : Bool) (t : Ty) (v : ConstVal) : J σ (Option Ty
   -- No file stores these.
   | _, .later | _, .some _ | _, .enum_ .. | _, .ok _ | _, .err _ | _, .fields .. | _, .parts .. => return none
 
-/-- The first part of `v` that does not fit a place of type `t`: what it is, and what is wanted. The
-elements of a container go in as they are (§6.1.2 point 1). -/
-def misfit (k : InFile) (turns : Bool) : Ty → ConstVal → J σ (Option (Ty × Ty))
+/-- Why the first part of `v` that does not fit a place of type `t` does not. The elements of a container
+go in as they are (§6.1.2 point 1). -/
+def misfit (k : InFile) (turns : Bool) : Ty → ConstVal → J σ (Option Issue)
   | .option _, .none => return none
   | .option u, .some v => misfit k turns u v
   | .option u, v => misfit k turns u v
   | .array e, .array of vs => do
     if !sameLabel of e then
-      return some (match of with | some l => .array l.ty | none => .builtin .bareArray, .array e)
+      return some (.mismatch (match of with | some l => .array l.ty | none => .builtin .bareArray) (.array e))
     for v in vs do
       if let some x ← misfit k false e v then return some x
     return none
   | .dict a b, .dict of kvs => do
     if !(sameLabel (of.map (·.1)) a && sameLabel (of.map (·.2)) b) then
-      return some (match of with | some (x, y) => .dict x.ty y.ty | none => .builtin .bareDict, .dict a b)
+      return some (.mismatch (match of with | some (x, y) => .dict x.ty y.ty | none => .builtin .bareDict) (.dict a b))
     for (x, y) in kvs do
       if let some x ← misfit k false a x then return some x
       if let some y ← misfit k false b y then return some y
     return none
-  | t, v => return (← single k turns t v).map (·, t)
+  | t, v => do
+    match v with
+    -- C++ gives the object, if the path leads to a node.
+    | .nodePath path => if isObject t then return if k.whole then some (.noNode path) else none
+    | _ => pure ()
+    return (← single k turns t v).map (.mismatch · t)
+
+/-! ### For the engine's own properties -/
+
+/-- What the setter of a property takes in place of its own kind (engine 6b1d992
+core/variant/variant.cpp:560, asked at core/variant/variant_caster.h:165). -/
+def turnsInto (a b : Builtin) : Bool :=
+  let packed (b : Builtin) : Bool := b.elem?.isSome
+  a == b || match a, b with
+    | .int, .bool | .float, .bool | .bool, .int | .float, .int | .bool, .float | .int, .float
+    | .nodePath, .string | .stringName, .string | .string, .stringName | .string, .nodePath
+    | .vector2i, .vector2 | .vector2, .vector2i | .vector3i, .vector3 | .vector3, .vector3i
+    | .vector4i, .vector4 | .vector4, .vector4i | .rect2i, .rect2 | .rect2, .rect2i
+    | .transform3D, .transform2D | .transform2D, .transform3D | .quaternion, .transform3D | .basis, .transform3D
+    | .projection, .transform3D | .transform3D, .projection | .basis, .quaternion | .quaternion, .basis
+    | .string, .color | .int, .color => true
+    | .bareArray, b => packed b
+    | a, .bareArray => packed a
+    | _, _ => false
+
+/-- The kind of a value in the engine; none for an object, for nothing, and where it is not known. -/
+def kindOf : ConstVal → Option Builtin
+  | .bool _ => some .bool
+  | .int _ => some .int
+  | .float _ => some .float
+  | .string _ => some .string
+  | .stringName _ => some .stringName
+  | .value b => some b
+  | .array .. => some .bareArray
+  | .dict .. => some .bareDict
+  | _ => none
+
+/-- The property of type `t` cannot take `v`, whose kind it is. Of what class an object is, and of what
+type the elements of a container are, the setter itself sees to. -/
+def engineMisfit : Ty → ConstVal → Option Issue
+  | .option t, v => engineMisfit t v
+  | t, v => match kindOf v with
+    | none => none
+    | some a =>
+      let takes : Bool := match t with
+        | .builtin b => turnsInto a b
+        | .enum_ .. => turnsInto a .int
+        | .array _ => turnsInto a .bareArray
+        | .dict .. => a == .bareDict
+        | .cls .. | .packedScene _ => false
+        | _ => true
+      if takes then none else some (.mismatch (.builtin a) t)
 
 /-! ## Members by their names -/
 
@@ -240,10 +291,18 @@ def slotIn (ds : List DeclId) (t : View) : List String → J σ Property
         match ← .item (.type f .value) with
         | none => .stop (.item (.type f .value))
         | some u => return ← slotIn (ds ++ [f]) (u.subst ((← paramsAt d).zip args)) rest
+      if let some r ← hidden [d] then .stop r
     return .lacks n t.ty
 
 def isExport (e : Decl) : J σ Bool := do
   return (← notes e).any fun (s, _, _) => (exports.lookup s).any fun x => !(x matches .button)
+
+/-- There is no signal or method `n` on the object, unless something that has an error hides it. -/
+def noMember (k : InFile) (at_ : Stand) (c : NodeClass) (n : NameId) : J σ Unit := do
+  if !k.whole && c.script.isNone then return
+  if let some (d, _) ← ownClass c then
+    if let some r ← hidden [d] then .stop r
+  .report ⟨.noMember n (some (typeOfClass c)), at_, []⟩
 
 /-- What `key` names on the object (§6.3.1, §6.5.1). A variable that the host does not find leaves the
 name to the engine's class, if that has it. -/
@@ -339,7 +398,7 @@ def isGiven (v : DeclView) (given : List String) : Nat → String → View → B
       | _ => false
 
 /-- The host finds the variable by its name. -/
-def isOpen (v : DeclView) (e : Decl) : Bool :=
+def isShownTo (v : DeclView) (e : Decl) : Bool :=
   e.annotations.any fun a =>
     let s := v.fact (.text a)
     s == "reflect" || (exports.lookup s).any fun x => !(x matches .button)
@@ -350,7 +409,7 @@ def isLacking (v : DeclView) (given : List String) (f : DeclId) : Bool :=
   match v.decl? f, v.item (.type f .value) with
   | some e, some t =>
     let name := v.fact (.text (e.name.getD 0))
-    !(given.contains name || isOpen v e && isGiven v given ((v.fact .counts).datas + 2) name t)
+    !(given.contains name || isShownTo v e && isGiven v given ((v.fact .counts).datas + 2) name t)
   | _, _ => false
 
 def lackingOf (issue : List NameId → Issue) (d : DeclId) (given : List String) (v : DeclView) :
@@ -397,7 +456,7 @@ theorem isLacking_yes {given : List String} {f : DeclId} (k : isLacking v given 
   split at k
   · rename_i e t he ht
     rw [he, Front.type_same h ht]
-    have o : isOpen w e = isOpen v e := by unfold isOpen; rw [h.facts]
+    have o : isShownTo w e = isShownTo v e := by unfold isShownTo; rw [h.facts]
     simp only [Bool.not_eq_true', Bool.or_eq_false_iff, Bool.and_eq_false_iff, o, ← h.facts] at k ⊢
     exact ⟨k.1, k.2.imp id fun k => isGiven_no h _ k⟩
   · cases k
@@ -437,10 +496,11 @@ def filled_6_6_1 (at_ : Stand) (orphan : Bool) (d : DeclId) (given : List String
 def given_6_6_1 (k : InFile) (at_ : Stand) (c : NodeClass) (key : String) (v : ConstVal) : J σ Unit := do
   match ← slotAt c key with
   | .value ds t =>
-    if let some (is, wants) ← misfit k true t.ty v then
-      .report ⟨.mismatch is wants, at_, ← ds.mapM fun d => return Stand.code (← placeOf d)⟩
+    if let some why ← misfit k true t.ty v then
+      .report ⟨why, at_, ← ds.mapM fun d => return Stand.code (← placeOf d)⟩
   | .hidden n d => .report ⟨.notByName n, at_, [.code (← placeOf d)]⟩
   | .lacks n t => .report ⟨.noMember n (some t), at_, []⟩
+  | .host (.prop _ (some t) ..) => if let some why := engineMisfit t.ty v then .report ⟨why, at_, []⟩
   | .host _ | .unknown => return
 
 /-! ## Names of methods and signals -/
@@ -516,16 +576,12 @@ def method_7_1_2 (k : InFile) (at_ : Stand) (c : NodeClass) (n : NameId) (args :
   match ← memberAt c n with
   | some (.script m x as) =>
     let there := [Stand.code (← placeOf m)]
-    if x.kind != .func then lacking
+    if x.kind != .func then noMember k at_ c n
     else match ← openedBy (← walkBound) m x as with
       | some o => takes_7_1_2 k at_ n o there args
       | none => .report ⟨.notByName n, at_, there⟩
   | some (.host (.method f)) => takes_7_1_2 k at_ n (.host f) [] args
-  | _ => lacking
-where
-  lacking : J σ Unit := do
-    if !k.whole && c.script.isNone then return
-    .report ⟨.noMember n (some (typeOfClass c)), at_, []⟩
+  | _ => noMember k at_ c n
 
 /-- What the signal `n` of the object gives, or the report that there is none by this name. -/
 def signalAt (k : InFile) (at_ : Stand) (c : NodeClass) (n : NameId) : J σ (Option (List View)) := do
@@ -546,7 +602,7 @@ def signalAt (k : InFile) (at_ : Stand) (c : NodeClass) (n : NameId) : J σ (Opt
   | _ => lacking
 where
   lacking : J σ (Option (List View)) := do
-    if k.whole || c.script.isSome then .report ⟨.noMember n (some (typeOfClass c)), at_, []⟩
+    noMember k at_ c n
     return none
 
 /-- What arrives at the method of a connection (§7.1.2). The engine adds the source where the
@@ -572,7 +628,9 @@ def connection_7_1_2 (k : InFile) (own : Own) (file : UInt32) (i : Nat) (c : Sav
   let some there := stand (.signal (.ofNat i)) | return
   let some at_ := stand (.method (.ofNat i)) | return
   let gives ← signalAt k there source.cls signal
-  let some target := c.target.bind (k.objects[·]?) | return
+  let some target := c.target.bind (k.objects[·]?) |
+    if k.whole && own.connection i then .report ⟨.noNode "", at_, []⟩
+    return
   let method ← .fact (.name c.method)
   match gives with
   | some ts =>

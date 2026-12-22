@@ -27,6 +27,23 @@ func _ready():
 class_name BelowConnected
 extends Connected
 func one(x: bool, y: int = 1):
+=== gap.pet
+# `???` is something that the parser has skipped, so any name can be there.
+class_name Gap
+extends Node
+struct Hit:
+	var damage: int
+	???
+@export var hit: Hit
+var x: int: get = missing
+???
+=== gap.tscn
+role entry
+node . Node gap.pet
+	hit/damage = 1
+	hit/speed = 1
+connect . nobody . nobody
+method . nobody ()
 === main.tscn
 role entry
 node . Node2D main.pet
@@ -72,7 +89,7 @@ connect . closed . none #! no_member
 connect B toggled L one
 # Calls by name go by what the class above has opened.
 connect B toggled L one binds [1] #! override
-connect B pressed - none
+connect B pressed - none #! no_node
 connect B pressed B hide
 property . "value" #! not_by_name
 property . "hit/damage"
@@ -96,5 +113,6 @@ method . nobody () #! no_member
 role entry partial
 node . Node2D
 connect . missing . none
+connect . missing - none
 property - "position"
 method . nobody ()

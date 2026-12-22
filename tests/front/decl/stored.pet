@@ -126,7 +126,9 @@ node . Node values.pet
 node Again Node values.pet
 	i = true #! mismatch
 	i = 1
-	node = ^"Nowhere" #! mismatch
+	node = ^"Nowhere" #! no_node
+	process_priority = "a" #! mismatch
+	process_priority = 1.5
 === partial.tscn
 role entry partial
 node . Node values.pet

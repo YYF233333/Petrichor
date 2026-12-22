@@ -19,6 +19,7 @@ class Node extends Object:
 	enum ProcessMode { PROCESS_MODE_INHERIT }
 	const NOTIFICATION_READY = 13
 	var name: StringName
+	var process_priority: int
 	signal ready
 	@virtual func _ready()
 	@virtual func _process(delta: float)
