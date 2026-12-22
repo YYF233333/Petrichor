@@ -1,0 +1,61 @@
+# §6.3.1 item 3: remote calls through the name of a method, for the checker.
+extends Node
+
+@rpc func take_damage(n: int, by: String = "") -> void:
+	print(n, by)
+
+@rpc("any_peer") func ask(name: StringName) -> int:
+	return name.length()
+
+func plain(n: int) -> void:
+	print(n)
+
+@reflect func published(n: int) -> void:
+	print(n)
+
+class Enemy extends Node:
+	@rpc func hit(n: int) -> void:
+		print(n)
+
+class Boss extends Enemy:
+	func hit(n: int) -> void:
+		print("boss ", n)
+
+
+#> 6.3.1.3: `.rpc` and `.rpc_id` behind the name of a remote method take the method's arguments
+func sent(e: Enemy, b: Boss) -> void:
+	take_damage.rpc(3)
+	take_damage.rpc(3, "fire")
+	self.take_damage.rpc_id(1, 3)
+	ask.rpc("a")
+	e.hit.rpc(1)
+	b.hit.rpc_id(2, 1)
+	take_damage.rpc("x")  #! mismatch at `"x"`
+	take_damage.rpc()  #! arg_count at `()`
+	take_damage.rpc(1, "a", 2)  #! arg_count at `(1, "a", 2)`
+	take_damage.rpc_id(1)  #! arg_count at `(1)`
+	take_damage.rpc_id("all", 1)  #! mismatch at `"all"`
+	e.hit.rpc(1.5)  #! mismatch at `1.5`
+
+
+#> 6.3.1.3: it has no result, unlike the call by a text, and not that of the method either
+func results() -> void:
+	var state: Error = rpc("take_damage", 3)
+	var id_state: Error = rpc_id(1, "ask", "a")
+	var none := take_damage.rpc(3)  #! no_value at `take_damage.rpc(3)`
+	print(ask.rpc("a"))  #! no_value at `ask.rpc("a")`
+	print(ask("a"))
+
+
+#> 6.3.1.3: a method that is not remote has neither, nor has a function that was stored or made
+func not_remote(c: Callable) -> void:
+	plain.rpc(1)  #! no_member at `rpc`
+	published.rpc_id(1, 1)  #! no_member at `rpc_id`
+	var stored := take_damage
+	stored.rpc(3)  #! no_member at `rpc`
+	stored.call(3)
+	ask.bind("a").rpc()  #! no_member at `rpc`
+	var made := func(n: int): print(n)
+	made.rpc(1)  #! no_member at `rpc`
+	c.rpc(1)
+	c.rpc_id(1, "anything", 2)

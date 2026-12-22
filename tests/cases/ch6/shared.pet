@@ -125,6 +125,12 @@ class Far extends Node:
 	@rpc func elsewhere(n: int) -> void:
 		print("elsewhere ", n)
 
+	@rpc("call_local") func hurt(n: int, by: int = 5) -> void:
+		print("hurt ", n, " ", by)
+
+	func hurt_all() -> void:
+		hurt.rpc(1)
+
 #> 6.3.1.3: a remote call answers whether it was sent, and runs here only if the method says so
 #> needs Godot
 #> call far()
@@ -140,6 +146,27 @@ class Far extends Node:
 	print(n.rpc_id(1, "elsewhere", 1))
 	n.everywhere(2)
 	n.elsewhere(3)
+	n.free()
+
+
+#> 6.3.1.3: the call through the name of the method does the same, also behind an object and as a plain Callable
+#> needs Godot
+#> call far_by_method()
+#>   hurt 3 5
+#>   hurt 3 4
+#>   hurt 2 5
+#>   hurt 1 5
+#>   hurt 9 5
+@reflect func far_by_method() -> void:
+	var n := Far.new()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(n)
+	n.hurt.rpc(3)
+	n.hurt.rpc(3, 4)
+	n.hurt.rpc_id(1, 2)
+	n.elsewhere.rpc(6)
+	n.elsewhere.rpc_id(1, 6)
+	n.hurt_all()
+	Callable(n, "hurt").rpc(9)
 	n.free()
 
 
