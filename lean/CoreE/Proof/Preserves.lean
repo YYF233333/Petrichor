@@ -188,7 +188,7 @@ private theorem sim_step {p : EProgram} {es : Array Entry} {wit : Nat → Wit} {
   by_cases hr : x.1.top.status = .run
   case neg => exact halted rel hr
   by_cases hcall : ∃ f args, x.1.top.ctl = .exec (.direct f) args
-  · exact step_call p es wit h x y H rel hr hcall
+  · exact step_call p es wit h x y H rel F hr hcall
   by_cases hret : x.1.calls ≠ [] ∧ ∃ k vs g a, x.1.top.ctl = .clean [] (.exit k vs g a)
   · exact step_return p es wit h x y H rel hr hret.1 hret.2
   exact lift_top H F rel hr (fun f args eq => hcall ⟨f, args, eq⟩) (fun cs e => hret ⟨cs, e⟩)

@@ -117,7 +117,9 @@ private theorem move_holds (A : Agrees cx ke T W eid σ st c fr vs)
     have hv (z : VarId) : hs.any (·.2 == z) = c.held.any (·.2 == z) := by
       simpa only [List.any_map, Function.comp_def] using pv.symm.any_eq (f := (· == z))
     intro v a r
-    simpa only [x, y, VAgree, Match.ctx, ValRel, ht, hv] using r
+    refine ⟨r.1, fun t h1 h2 => r.2.1 t h1 ((ht t).symm.trans h2), fun z h1 h2 => ?_, r.2.3⟩
+    obtain ⟨t, e, s, m⟩ := r.2.2 z h1 ((hv z).symm.trans h2)
+    exact ⟨t, e, s, (ht t).trans m⟩
   have keep (V : List VarId) : Keeps x y V st.tags vs :=
     ⟨fun v a _ _ => val v a, fun _ _ => rfl, fun v _ ev g t => A.envTags v.toNat ev t g⟩
   have kr {sk js vf} (sub : ∀ v ∈ vf, v ∈ vs) (k : KontRel cx ke T W x st.kont sk js vf) :

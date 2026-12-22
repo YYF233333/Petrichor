@@ -880,7 +880,7 @@ theorem arm_lands (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st
 /-- A value that brings no holding, in a variable the frame no longer reads. -/
 theorem VAgree.plain {x : VarId} {v : Value} (hv : evalAtom fr.env (.var x) = some v) (hx : x ∉ c.live) :
     VAgree (Match.ctx σ st c fr) { v } (.var x) := by
-  refine ⟨hv, (fun _ ht => by cases ht), ?_⟩
+  refine ⟨hv, (fun _ ht => by cases ht), ?_, fun _ h => by cases h⟩
   intro z hz held
   cases hz
   obtain ⟨a, ha, he⟩ := List.any_eq_true.mp held
