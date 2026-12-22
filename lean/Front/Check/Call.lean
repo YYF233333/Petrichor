@@ -16,10 +16,9 @@ namespace Check.Call
 open Types CoreK Out Syntax
 open Front (HostMember)
 
-/-- An argument as the source has it: the node of its value, and its name with the node that
-writes it. -/
-structure Given where
-  node : UInt32
+/-- An argument as the source has it: the node of its value, what it is if it is a literal, and
+its name with the node that writes it. -/
+structure Given extends Engine.Arg where
   name : Option (NameId × UInt32) := none
   deriving Inhabited
 
@@ -94,8 +93,9 @@ def ofEntries (es : List Builtin.Entry) (on : Option Ty) (given : Nat) : Judge S
   | [], _ :: _ | _ :: _, _ => missing c n "calls"
   | [], [] => missing c n "engine"
 
-/-- What the thing `t` is called for with so many arguments. `on` is the node before the dot. -/
-def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (given : Nat) : Judge St Callee := do
+/-- What the thing `t` is called for with these arguments. `on` is the node before the dot. -/
+def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (args : List Engine.Arg) : Judge St Callee := do
+  let given := args.length
   match t with
   | .decl d args =>
     let some e ← decl? d | .stop (.syntax n)
@@ -131,19 +131,23 @@ def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (given : Nat) : Judg
       if !args.isEmpty then missing c n "calls"
       let (params, least, rest) ← takes m args i.params 0
       return { target := .create k, params, least, rest, result }
-  | .host (.cls (.engine k)) x (.method f) => ofEntries c n (Builtin.Host.ofClass k x f).toList none given
+  | .host (.cls (.engine k)) x (.method f) =>
+    let of ← if f.static then pure .void else Engine.receiver c on
+    ofEntries c n (Builtin.Host.ofClass k x f (← Engine.around c n k x f of on.isNone args)).toList none given
   | .host (.builtin b) x (.method f) => ofEntries c n (Builtin.Host.method b (← .fact (.text x)) f).toList (some (.builtin b)) given
   | .global x (.utility f) => ofEntries c n (Builtin.Host.utility (← .fact (.text x)) f given).toList none given
   | .language x => match on with
     | some on => match ← look (.type on) with
       | t => ofEntries c n (Builtin.methods t.ty x) (some t.ty) given
-    | none => ofEntries c n (Builtin.called x given) none given
+    | none =>
+      if x = Front.Word.preload then ofEntries c n (← Engine.preload c args).toList none given
+      else ofEntries c n (Builtin.called x given (← Engine.aroundCalled x args)) none given
   | .host _ _ (.method _) => missing c n "engine"
   | _ => value
 where
   /-- It has a value. A function value is called by its method `call` (§3.3 point 1). -/
   value {α : Type} : Judge St α := do
-    match ← Read.valueOf c n t on.isNone with
+    match ← Read.valueOf c n t on on.isNone with
     | some f => .refuse (.notCallable f.type.ty) (c.at_ n)
     | none => missing c n "calls"
 
@@ -245,7 +249,7 @@ def write (c : Cx) (n : UInt32) (k : Callee) (on : Option Any) (args : List (Giv
 def callee (c : Cx) (n base : UInt32) (on : Option UInt32) (super damaged : Bool) (args : List Given) : Step :=
   Step.calls n do
     let t ← look (.thing base)
-    counted c n (← ofThing c n t on super args.length) args damaged
+    counted c n (← ofThing c n t on super (args.map (·.toArg))) args damaged
 
 /-- The argument `g`, which stands at the place `i` of the call `n`. `m` works it out. -/
 def argument (c : Cx) (n : UInt32) (i : Nat) (g : Given) (m : Step) : Step :=

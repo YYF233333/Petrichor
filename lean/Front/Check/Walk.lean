@@ -27,11 +27,16 @@ structure Base where
 def ofSelf (c : Cx) (self n : UInt32) (x : Types.NameId) (last : Bool) : Step :=
   Step.means n (if c.site.self then member c.site n c.view x else .refuse .noSelf (c.at_ self)) ≫ Read.step c n none true last
 
+def literal? : Expr → Option Literal
+  | .literal _ v => some v
+  | .paren _ e => literal? e
+  | _ => none
+
 /-- The call at `l` of what `b` stands for. `args` works its arguments out. -/
 def call (c : Cx) (l : Loc) (b : Base) (as : List Arg) (args : Step) : Step :=
   let given := as.map fun
-    | .value e => { node := e.id : Call.Given }
-    | .named l x e => { node := e.id, name := some (x.name, l.id) }
+    | .value e => { node := e.id, literal := literal? e : Call.Given }
+    | .named l x e => { node := e.id, literal := literal? e, name := some (x.name, l.id) }
   if b.thing then Call.callee c l.id b.node b.on b.super l.damaged given ≫ args ≫ Call.finish c l.id b.on given
   else args ≫ .refused l.id (do .refuse (.notCallable (← look (.type b.node)).ty) (c.at_ l.id))
 
@@ -48,9 +53,11 @@ def expr (c : Cx) : Expr → Step
   | .self l => Read.self c l.id
   | .super l => .refused l.id (.refuse .superValue (c.at_ l.id))
   | .type l _ => c.unwritten "names" l.id
-  | .getNode l _ => c.unwritten "engine" l.id
+  | .getNode l p => Read.path c l.id p
   | .lambda l .. => c.unwritten "functions" l.id
-  | .postfix l base ls => (match base with
+  | .postfix l base ls =>
+    -- What the place wants is for the last link, which can go by it.
+    (match ls.getLast? with | some last => .want last.id (look (.goal l.id)) | none => .stay) ≫ (match base with
       | .name b x => Read.name c b.id x ≫ Read.step c b.id none true false ≫ links c ⟨b.id, true, none, false⟩ ls
       | .self b => match ls with
         -- A member of `self` is one without anything before it, so no reference is counted for
