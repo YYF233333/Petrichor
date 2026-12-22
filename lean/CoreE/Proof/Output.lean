@@ -263,13 +263,6 @@ def replyCfg (cx : LCx) (c : Cfg) (held1 : List (Nat × VarId)) (y : Reply) (ps 
   | .fault => exitBy cx { c with ctl := .ret [], held := held1 } .fault (ps.map .var) held1
   | .stop => exitBy cx { c with ctl := .ret [], held := held1 } .stop (ps.map .var) held1
 
-/-- After `view T` gives `x` from `a`: where `T` carries a holding, `a`'s
-moves to `x` and `a`'s names retire. -/
-def viewCfg (cx : LCx) (c : Cfg) (ty : TyId) (x : VarId) (a : Atom) : Cfg :=
-  if cx.sig.owns ty then
-    { c with ctl := .ret [.var x], gam := forget c.gam (movedVars c.held [a]), held := fullHeld c.held x a }
-  else { c with ctl := .ret [.var x] }
-
 /-- The exits of entry `f` (contract `ce`) that a `call` of it has arms for:
 all but a stop exit where the caller runs only in sync(i), which never stops. -/
 def callExits (cx : LCx) (ce : Contract) : List ExitSpec :=
@@ -468,7 +461,8 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
   /-- `view T`: the same object, with the binding where `T`'s values carry one;
   where `T` carries a holding, the operand's moves to the result. -/
   | view {c : Cfg} {ty : TyId} {l : Loc} {a : Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
-      c.ctl = .exec (.view ty) l [a] → (cx.sig.kindOf ty).isCls = true → x ∉ c.live → T x = ty →
+      c.ctl = .exec (.view ty) l [a] →
+      ((cx.sig.kindOf ty).isCls = true ∨ ∃ b, cx.sig.kindOf ty = .unowned b) → x ∉ c.live → T x = ty →
       (cx.sig.owns ty = true → heldVar c.held a = true) →
       Impl cx ke T W (viewCfg cx c ty x a) ss ed →
       OpImpl cx ke T W c [] (.pure x ty (opRef "view" noRef) #[a] :: ss) ed

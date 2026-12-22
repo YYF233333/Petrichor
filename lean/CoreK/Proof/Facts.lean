@@ -43,6 +43,7 @@ structure SigmaFacts (p : Program) : Prop where
   storageSize : p.storages.size < noRef.toNat
   resumes : ∀ n ∈ p.types, ∀ t ∈ n.parts, p.kindOf t ≠ .ctx
   parts : PartFacts p
+  unowned : ∀ t c, p.kindOf t = .unowned c → p.owns c = true
   contents : ∀ s ∈ p.storages, p.kindOf s.content ≠ .ctx
   replies : ∀ r ∈ p.requests, ∀ y ∈ r.replies, ∀ t ∈ y.payload, p.kindOf t ≠ .ctx
   storage : ∀ k (hk : k < p.storages.size), (p.kindOf p.storages[k].content).isBase = true
@@ -86,6 +87,19 @@ theorem parts_facts (h : ∀ k, k < p.types.size → (let t := UInt32.ofNat k
   simp only [ho, Bool.false_or, Bool.not_eq_true', List.any_eq_false] at this
   simpa using this u hu
 
+/-- `Unowned[C]` is of a class whose values carry a holding. -/
+theorem unowned_facts (h : ∀ k, k < p.types.size → (match p.kindOf (UInt32.ofNat k) with
+      | .unowned c => (p.kindOf c).isCls && p.owns c
+      | _ => true) = true) (t c : TyId) (hk : p.kindOf t = .unowned c) : p.owns c = true := by
+  have ht : t.toNat < p.types.size := by
+    apply Classical.byContradiction
+    intro hn
+    have : p.types[t.toNat]? = none := Array.getElem?_eq_none (Nat.le_of_not_lt hn)
+    simp [Program.kindOf, this] at hk
+  have := h t.toNat ht
+  simp only [UInt32.ofNat_toNat, hk, Bool.and_eq_true] at this
+  exact this.2
+
 theorem pending_noIface (h : p.pending = none) (n : String) : p.isIface n = false := by
   simp only [Program.pending, List.head?_eq_none_iff, List.append_eq_nil_iff, List.flatMap_eq_nil_iff] at h
   have hd := h.1.1.1.1.2
@@ -105,11 +119,14 @@ theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
   obtain ⟨htask, hd⟩ := hclasses
   refine ⟨sizes ("the type table", p.types.size) (by simp [Program.tableSizes]),
     sizes ("Σ③", p.storages.size) (by simp [Program.tableSizes]),
-    hctx.1.1, parts_facts fun k hk => ?_, hctx.1.2, hctx.2, ?_, ?_, ?_, by simpa using htask.1,
+    hctx.1.1, parts_facts fun k hk => ?_, unowned_facts fun k hk => ?_, hctx.1.2, hctx.2, ?_, ?_, ?_, by simpa using htask.1,
     by simpa using htask.2, ?_, pending_noIface hpend, ?_⟩
   · have := forIdx_ok hparts k hk
     simp only [Except.bind_unit_ok, req_ok] at this
     exact ⟨this.1, this.2.1⟩
+  · have := forIdx_ok hparts k hk
+    simp only [Except.bind_unit_ok, req_ok] at this
+    exact this.2.2
   · intro k hk
     have := forIdx_ok hs k hk
     simp only [Except.bind_unit_ok, req_ok, Array.getElem?_eq_getElem hk, Option.getD_some, Bool.and_eq_true] at this
