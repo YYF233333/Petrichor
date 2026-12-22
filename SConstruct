@@ -2,6 +2,7 @@
 
 import atexit
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -183,6 +184,16 @@ lean_words = env.Command(
     [build_dir + "/gen/compiler/words.gen.h"] + ["build/gen/lean/Language/" + f for f in ("Words.lean", "Table.lean")],
     [File("tests/core-e/pending/" + f) for f in ("methods.txt", "library.e")] + [File("src/" + f) for f in ("compiler/language_gen.py", "compiler/body/gen_library.py", "fresh.py")],
     Action(lambda target, source, env: language_gen.generate(str(target[0]), "build/gen/lean"), "Generating $TARGETS"),
+)
+
+# The rows of the library that Core-E calls, for Lean.
+sys.path.insert(0, Dir("src/compiler/body").abspath)
+import gen_library
+
+lean_rows = env.Command(
+    ["build/gen/lean/Library.lean", "build/gen/lean/LibraryCheck.lean"],
+    [File("tests/core-e/pending/library.e"), File("src/compiler/body/gen_library.py")],
+    Action(lambda target, source, env: gen_library.generate(pathlib.Path(str(source[0])).absolute(), pathlib.Path("build/gen/lean").absolute()), "Generating $TARGETS"),
 )
 
 # The kinds of syntax node as the parser's headers have them, for Lean.
@@ -433,7 +444,7 @@ if {"library", "lean_library"} & set(COMMAND_LINE_TARGETS):
     admit_runtime = env.Command("build/admit/" + platform + "/libleanrt.a", [File("src/admit/lean_library.py"), File("src/admit/runtime_start.cpp"), File("lean/lean-toolchain")], admit_action(build_admit_runtime, "Building Lean's runtime from source"))
     admit_library = env.Command(
         "tests/exec/project/bin/" + admit_name,
-        admit_runtime + [File(f) for f in lean_library.SOURCES + lean_library.HEADERS + ["lean/lakefile.toml", "lean/lean-toolchain", lean_gen[0], lean_kinds[0], lean_words[1]]] + [File(f) for f in admit_lean_files(["lean"])],
+        admit_runtime + [File(f) for f in lean_library.SOURCES + lean_library.HEADERS + ["lean/lakefile.toml", "lean/lean-toolchain", lean_gen[0], lean_kinds[0], lean_words[1], lean_words[2], lean_rows[0]]] + [File(f) for f in admit_lean_files(["lean"])],
         admit_action(build_admit_library, "Linking $TARGET"),
     )
     env.SideEffect(lake_runs, admit_runtime + admit_library)
