@@ -1,0 +1,406 @@
+// The grammar of docs/spec/01, production by production: sources with the tree
+// each makes, written as syntax/tree_text.h says, and sources with the errors
+// each gets. What the parser keeps of a refused source is in
+// test_parse_recovery.cpp and test_parse_decls.cpp.
+
+#include "doctest.h"
+#include "syntax/tree_text.h"
+
+#include <string>
+#include <vector>
+
+using namespace petrichor::tests;
+using petrichor::compiler::syntax::TreePart;
+
+namespace {
+
+struct Case {
+	std::string source;
+	std::string expected; // The tree, or the errors, which begin with a line's number.
+};
+using Cases = std::vector<Case>;
+
+bool refused(const Case &p_case) {
+	return p_case.expected[0] >= '0' && p_case.expected[0] <= '9';
+}
+
+// The file's tree, or its errors, each `line:column: code: message` and a line
+// break.
+std::string read(const std::string &p_text) {
+	const NamedParse parse(p_text);
+	std::string errors;
+	const std::vector<std::string> lines = diagnostic_lines(*parse.file);
+	for (size_t i = 0; i < lines.size(); i++) {
+		const size_t message = lines[i].find(' ');
+		errors += lines[i].substr(0, message) + " " + parse.file->diagnostics[i].code + ":" + lines[i].substr(message) + "\n";
+	}
+	return errors.empty() ? tree_text(parse, 0, TreePart::File) : errors;
+}
+
+// Each source between `p_before` and `p_after` makes the file whose tree is
+// the expected one between `p_tree_before` and `p_tree_after`.
+void check(const Cases &p_cases, const std::string &p_before, const std::string &p_after, const std::string &p_tree_before, const std::string &p_tree_after) {
+	for (const Case &each : p_cases) {
+		const std::string found = read(p_before + each.source + p_after);
+		const std::string wanted = refused(each) ? each.expected : p_tree_before + each.expected + p_tree_after;
+		CHECK_MESSAGE(found == wanted, each.source, "\ngives\n", found, "\nand not\n", wanted);
+	}
+}
+
+void check_members(const Cases &p_cases) {
+	check(p_cases, "", "", "File(", ")");
+}
+
+// Expressions, on the second line of the file.
+void check_values(const Cases &p_cases) {
+	check(p_cases, "var r =\\\n", "\n", "File(VarDecl:r(Initializer=", "))");
+}
+
+} // namespace
+
+TEST_CASE("lines continue over blank and comment lines, which have no indentation") {
+	check_members({
+			{ "extends Node\n  # note\nfunc f():\n\tpass\n", "ExtendsClause(Node) FuncDecl:f(Params=List Body=Block(PassStmt))" },
+			{ "func f():\n   \n\tpass\n  # note\n\treturn\n", "FuncDecl:f(Params=List Body=Block(PassStmt ReturnStmt))" },
+			{ "func f():\n\treturn 1 + \\\n\n  # note\n    2\n", "FuncDecl:f(Params=List Body=Block(ReturnStmt(BinaryChain(1 + 2))))" },
+			{ "var a := 1 \\\n\n# note\n", "1:12: expected: \"\\\" joins the next line to this one, and there is none.\n" },
+			{ "func f():\n\tpass\nfunc g():\n  pass\n", "4:1: indent: Indentation mixes tabs and spaces.\n" },
+			{ "func f():\n \tpass\n", "2:1: indent: Indentation mixes tabs and spaces.\n" },
+			{ "var a := \"\xC3\xA9\" # \xE2\x82\nvar b\xFF := 1\n", "1:16: encoding: The file is not UTF-8 text here.\n" },
+	});
+}
+
+// 01 §1.1 item 4, §1.2 item 3.
+TEST_CASE("semicolons separate statements, of which only the last may be compound, and members") {
+	check_members({
+			{ "func f():\n\treturn;\n", "FuncDecl:f(Params=List Body=Block(ReturnStmt))" },
+			{ "func f(): return;\n", "FuncDecl:f(Params=List Body=Block(ReturnStmt))" },
+			{ "func f():\n\tpass; return 1;\n", "FuncDecl:f(Params=List Body=Block(PassStmt ReturnStmt(1)))" },
+			{ "func f():\n\tif a: if b: c()\n\tpass\n", "FuncDecl:f(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(IfStmt(IfBranch(Condition=b Body=Block(ExprStmt(PostfixChain(c CallLink)))))))) PassStmt))" },
+			{ "func f():\n\ta(); for i in b: c(); d()\n\tpass\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(a CallLink)) ForStmt:i(Iterable=b Body=Block(ExprStmt(PostfixChain(c CallLink)) ExprStmt(PostfixChain(d CallLink)))) PassStmt))" },
+			{ "func f(): pass; while a: pass\nvar b := 1\n", "FuncDecl:f(Params=List Body=Block(PassStmt WhileStmt(Condition=a Body=Block(PassStmt)))) VarDecl:b{INFERRED}(Initializer=1)" },
+			{ "func f():\n\tif a: match b:\n\t\t1: pass\n\telse: pass\n", "FuncDecl:f(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(MatchStmt(Subject=b Branches=List(MatchBranch(Patterns=List(ValuePattern(1)) Body=Block(PassStmt)))))) ElseBranch(Block(PassStmt)))))" },
+			{ "var a := 1; var b := 2;\nsignal s; enum { A };\n", "VarDecl:a{INFERRED}(Initializer=1) VarDecl:b{INFERRED}(Initializer=2) SignalDecl:s EnumDecl:-(Values=List(EnumValue:A))" },
+			{ "struct S:\n\tvar a: int; var b: int;\ninterface I:\n\tvar a: int; func f();\n", "StructDecl:S(Body=Block(VarDecl:a(Type=int) VarDecl:b(Type=int))) InterfaceDecl:I(Body=Block(VarDecl:a(Type=int) FuncDecl:f(Params=List)))" },
+			// To the end of the line it is all the body.
+			{ "func f(): pass; var a := 1\n", "FuncDecl:f(Params=List Body=Block(PassStmt VarDecl:a{INFERRED}(Initializer=1)))" },
+			{ "func f():\n\tif a: b(); return\n\telse: pass;\n", "FuncDecl:f(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(ExprStmt(PostfixChain(b CallLink)) ReturnStmt)) ElseBranch(Block(PassStmt)))))" },
+	});
+}
+
+// 01 §1.2 item 3: the branch goes to the only `if` that can take it.
+TEST_CASE("an elif or else after a body on one line that ends in an if") {
+	const std::string either = " could belong to either \"if\" before it; write the one-line body as an indented block.\n";
+	check_members({
+			{ "func f():\n\tif a: b()\n\telse: if c: d()\n\telif e: g()\n\telse: h()\n", "FuncDecl:f(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(ExprStmt(PostfixChain(b CallLink)))) ElseBranch(Block(IfStmt(IfBranch(Condition=c Body=Block(ExprStmt(PostfixChain(d CallLink)))) IfBranch(Condition=e Body=Block(ExprStmt(PostfixChain(g CallLink)))) ElseBranch(Block(ExprStmt(PostfixChain(h CallLink))))))))))" },
+			{ "func f():\n\tif a:\n\t\tb()\n\telse: if c:\n\t\td()\n\telse:\n\t\te()\n", "FuncDecl:f(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(ExprStmt(PostfixChain(b CallLink)))) ElseBranch(Block(IfStmt(IfBranch(Condition=c Body=Block(ExprStmt(PostfixChain(d CallLink)))) ElseBranch(Block(ExprStmt(PostfixChain(e CallLink))))))))))" },
+			{ "func f():\n\tfor a in b: if c: d()\n\telse: e()\n", "FuncDecl:f(Params=List Body=Block(ForStmt:a(Iterable=b Body=Block(IfStmt(IfBranch(Condition=c Body=Block(ExprStmt(PostfixChain(d CallLink)))) ElseBranch(Block(ExprStmt(PostfixChain(e CallLink)))))))))" },
+			{ "func f(): if a: b()\nelse: c()\n", "FuncDecl:f(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(ExprStmt(PostfixChain(b CallLink)))) ElseBranch(Block(ExprStmt(PostfixChain(c CallLink)))))))" },
+			{ "func f():\n\ta(); if b: c()\n\telse: d()\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(a CallLink)) IfStmt(IfBranch(Condition=b Body=Block(ExprStmt(PostfixChain(c CallLink)))) ElseBranch(Block(ExprStmt(PostfixChain(d CallLink)))))))" },
+			{ "func f():\n\tif a:\n\t\tif b: c()\n\telse: d()\n", "FuncDecl:f(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(IfStmt(IfBranch(Condition=b Body=Block(ExprStmt(PostfixChain(c CallLink))))))) ElseBranch(Block(ExprStmt(PostfixChain(d CallLink)))))))" },
+			{ "func f():\n\tif a: if b: c()\n\telse: d()\n", "3:2: dangling_else: \"else\"" + either },
+			{ "func f():\n\tif a: if b: c()\n\telif d: e()\n", "3:2: dangling_else: \"elif\"" + either },
+			{ "func f():\n\tif a: if b:\n\t\tc()\n\telse: d()\n", "4:2: dangling_else: \"else\"" + either },
+			{ "func f():\n\tif a: b()\n\telif c: if d: e()\n\telse: g()\n", "4:2: dangling_else: \"else\"" + either },
+			{ "func f():\n\tif a: b()\n\telse: if c: if d: e()\n\telse: g()\n", "4:2: dangling_else: \"else\"" + either },
+			{ "func f():\n\tif a: for b in c: if d: e()\n\telse: g()\n", "3:2: dangling_else: \"else\"" + either },
+	});
+}
+
+// What GDScript writes and 01 does not allow keeps its whole tree, from which
+// the migration writes what 01 allows.
+TEST_CASE("what is refused of GDScript is kept") {
+	const auto kept = [](const std::string &p_text, const std::string &p_tree) {
+		const NamedParse parse(p_text);
+		CHECK_MESSAGE(parse.file->has_errors(), p_text);
+		const std::string found = tree_text(parse, 0, TreePart::File);
+		CHECK_MESSAGE(found == "File(" + p_tree + ")", p_text, "\ngives\n", found);
+	};
+	kept("signal died(who, how: int = 1)\n", "SignalDecl:died(Params=List(Field:who(Missing) Field!:how(int)))");
+	kept("@abstract func f(a: int = 1)\n", "FuncDecl:f(Annotations=List(Annotation:abstract) Params=List(Param:a(Type=int Default=1)))");
+	kept("func f(a, b:, c := 1) -> int:\n\treturn a\n", "FuncDecl:f(Params=List(Param:a Param:b(Type=Missing) Param:c{INFERRED}(Default=1)) Return=int Body=Block(ReturnStmt(a)))");
+	kept("func f\n(a): pass\n", "FuncDecl:f(Params=List(Param:a) Body=Block(PassStmt))");
+	kept("func f():\n\t\"doc\"\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(\"doc\")))");
+	kept("func f():\n\tif a: if b: c\n\telse: d\n", "FuncDecl:f(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(IfStmt(IfBranch(Condition=b Body=Block(ExprStmt(c))) ElseBranch(Block(ExprStmt(d)))))))))");
+	kept("enum E {}\nclass X extends Y: pass; var a := 1\nclass Z: func f(): pass\nvar b := 1\n", "EnumDecl:E(Values=List) ClassDecl:X(Extends=ExtendsClause(Y) Body=Block(PassStmt VarDecl:a{INFERRED}(Initializer=1))) ClassDecl:Z(Body=Block(FuncDecl:f(Params=List Body=Block(PassStmt)))) VarDecl:b{INFERRED}(Initializer=1)");
+	kept("var a := 1\n@export\n@export_group(\"x\")\nvar b := 1 \\\n", "VarDecl:a{INFERRED}(Initializer=1) Annotation:export Annotation:export_group{PARENS}(\"x\") VarDecl:b{INFERRED}(Initializer=1)");
+}
+
+// 01 §1.2 item 4.
+TEST_CASE("a lambda ends with its line, its block, or the comma or bracket after it") {
+	check_values({
+			{ "[func(): return 1, func(): pass; return 2]", "ArrayLiteral(Lambda:-(Params=List Body=Block(ReturnStmt(1))) Lambda:-(Params=List Body=Block(PassStmt ReturnStmt(2))))" },
+			{ "f(func(): return g(1,\n\t\t2))", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(ReturnStmt(PostfixChain(g CallLink(1 2)))))))" },
+			{ "[func(): return $A/\n\tB]", "2:20: expected: Expected a node path after \"/\", found line break.\n" },
+			{ "[func(): return 1 +\n\t2]", "2:20: expected: Expected an expression, found line break.\n" },
+			{ "[func(): if a:\n\tb()]", "2:14: expected: Expected an indented block, found line break.\n" },
+			// The line ends the lambda, and the array has another value.
+			{ "[func(): return 1\n\t, 2]", "ArrayLiteral(Lambda:-(Params=List Body=Block(ReturnStmt(1))) 2)" },
+			{ "f(func():\n\t\tpass\n, 2)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(PassStmt)) 2))" },
+			{ "f(func():\n\t\tpass, 2)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(PassStmt)) 2))" },
+			// The block is deeper than the statement's first line, whatever line
+			// the lambda's header ends on, and a comma or bracket ends it anywhere.
+			{ "f(func(a,\n\t\t\tb):\n\t\tpass)", "PostfixChain(f CallLink(Lambda:-(Params=List(Param:a Param:b) Body=Block(PassStmt))))" },
+			{ "f(\n\t\tfunc():\n\t\t\tpass\n\t, 2)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(PassStmt)) 2))" },
+			{ "f(\n\t\tfunc():\n\t\t\tif a:\n\t\t\t\tpass\n\t\t)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(PassStmt)))))))" },
+			{ "f(\n\t\tfunc():\n\tpass)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(PassStmt))))" },
+			{ "f(func():\n, 2)", "2:9: expected: Expected an indented block, found \",\".\n" },
+			{ "f(func():\n\tmatch a:\n\t\t1: g(func():\n\t\t\tpass), 3)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(MatchStmt(Subject=a Branches=List(MatchBranch(Patterns=List(ValuePattern(1)) Body=Block(ExprStmt(PostfixChain(g CallLink(Lambda:-(Params=List Body=Block(PassStmt))))))))))) 3))" },
+			{ "f(func():\n\t\tpass\n\tpass)", "4:1: indent: Indentation does not match any outer block.\n" },
+			// Also in a block of the lambda's block.
+			{ "f(func():\n\t\tif a:\n\t\t\tg(), 2)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(ExprStmt(PostfixChain(g CallLink))))))) 2))" },
+			{ "f(func():\n\t\twhile a:\n\t\t\tif b: g(), 2)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(WhileStmt(Condition=a Body=Block(IfStmt(IfBranch(Condition=b Body=Block(ExprStmt(PostfixChain(g CallLink))))))))) 2))" },
+			// The commas between a branch's patterns end nothing.
+			{ "f(func():\n\t\tmatch a:\n\t\t\t1, 2: g(), 3)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(MatchStmt(Subject=a Branches=List(MatchBranch(Patterns=List(ValuePattern(1) ValuePattern(2)) Body=Block(ExprStmt(PostfixChain(g CallLink)))))))) 3))" },
+			{ "f(func():\n\t\tmatch a:\n\t\t\t1, 2:\n\t\t\t\tg(), 3)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(MatchStmt(Subject=a Branches=List(MatchBranch(Patterns=List(ValuePattern(1) ValuePattern(2)) Body=Block(ExprStmt(PostfixChain(g CallLink)))))))) 3))" },
+	});
+}
+
+TEST_CASE("the words of the grammar that are names elsewhere") {
+	check_members({
+			{ "var match := 1\n", "VarDecl:match{INFERRED}(Initializer=1)" },
+			{ "func f():\n\tmatch(x)\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(match CallLink(x)))))" },
+			{ "func f():\n\tmatch = 1\n\tmatch.x += 1\n\tmatch[0] = 1\n", "FuncDecl:f(Params=List Body=Block(AssignStmt:=(Target=match Value=1) AssignStmt:+=(Target=PostfixChain(match .x) Value=1) AssignStmt:=(Target=PostfixChain(match SubscriptLink(0)) Value=1)))" },
+			{ "func f():\n\tmatch.g = func():\n\t\tpass\n", "FuncDecl:f(Params=List Body=Block(AssignStmt:=(Target=PostfixChain(match .g) Value=Lambda:-(Params=List Body=Block(PassStmt)))))" },
+			{ "func f():\n\tmatch (x):\n\t\t_: pass\n", "FuncDecl:f(Params=List Body=Block(MatchStmt(Subject=Paren(x) Branches=List(MatchBranch(Patterns=List(WildcardPattern) Body=Block(PassStmt))))))" },
+			{ "func f():\n\tmatch [a, b]:\n\t\t_: pass\n", "FuncDecl:f(Params=List Body=Block(MatchStmt(Subject=ArrayLiteral(a b) Branches=List(MatchBranch(Patterns=List(WildcardPattern) Body=Block(PassStmt))))))" },
+			{ "func f():\n\tmatch -x:\n\t\t_: pass\n", "FuncDecl:f(Params=List Body=Block(MatchStmt(Subject=Unary:-(x) Branches=List(MatchBranch(Patterns=List(WildcardPattern) Body=Block(PassStmt))))))" },
+			{ "func f():\n\tmatch x\n", "2:9: expected: Expected \":\", found line break.\n" },
+			// The lambda's own name is a bare name in its body.
+			{ "var f = func None(): pass\n", "1:14: misplaced: None cannot be a function name: a bare None is always the empty Option.\n" },
+	});
+}
+
+TEST_CASE("an underscore in a number stands between two of its digits") {
+	check_values({
+			{ "1_000 + 0x_F", "2:11: number: A \"_\" in a number stands between two digits.\n" },
+			{ "1__0", "2:2: number: A \"_\" in a number stands between two digits.\n" },
+			{ "1_", "2:2: number: A \"_\" in a number stands between two digits.\n" },
+			{ "0b1_", "2:4: number: A \"_\" in a number stands between two digits.\n" },
+			{ "1_.5", "2:2: number: A \"_\" in a number stands between two digits.\n" },
+			{ "1._5", "2:3: number: A \"_\" in a number stands between two digits.\n" },
+			{ "1_e5", "2:2: number: A \"_\" in a number stands between two digits.\n" },
+			{ "[1_0, 0xF_f, 0b1_0, 1_0.2_5e1_0]", "ArrayLiteral(10 255 2 102500000000.000000)" },
+	});
+}
+
+// 01 §1.4.1.
+TEST_CASE("the head of a file") {
+	check_members({
+			{ "class_name A\nextends B\nimplements I, J[int]\n", "ClassNameClause:A ExtendsClause(B) ImplementsClause(I J[int])" },
+			{ "extends B\nclass_name A\nimplements I\n", "ExtendsClause(B) ClassNameClause:A ImplementsClause(I)" },
+			{ "class_name A extends B implements I\n", "ClassNameClause:A ExtendsClause(B) ImplementsClause(I)" },
+			{ "extends B class_name A implements I\n", "ExtendsClause(B) ClassNameClause:A ImplementsClause(I)" },
+			{ "extends \"res://b.pet\" class_name A\n", "ExtendsClause(\"res://b.pet\") ClassNameClause:A" },
+			{ "class_name Cache[K, V: Node & Pool.Item[K],]\nextends Pool[K].Inner[V]\n", "ClassNameClause:Cache(List(TypeParam:K TypeParam:V(Node Pool.Item[K]))) ExtendsClause(Pool[K].Inner[V])" },
+			{ "extends B\npass\n", "ExtendsClause(B) PassStmt" },
+			{ "implements I\nclass_name A\n", "2:1: misplaced: \"class_name\" comes before \"implements\".\n" },
+			{ "implements I\nextends B\n", "2:1: misplaced: \"extends\" comes before \"implements\".\n" },
+			{ "implements I extends B\n", "1:14: misplaced: \"extends\" comes before \"implements\".\n" },
+			{ "class_name A\nclass_name B\n", "2:1: twice: The class already has a name.\n" },
+			{ "pass\nextends B\n", "2:1: misplaced: \"extends\" belongs to the class header, before the members.\n" },
+	});
+}
+
+TEST_CASE("the head of an inner class") {
+	check_members({
+			{ "class X[T] extends Y[T] implements I[T], J:\n\tpass\n", "ClassDecl:X(TypeParams=List(TypeParam:T) Extends=ExtendsClause(Y[T]) Implements=ImplementsClause(I[T] J) Body=Block(PassStmt))" },
+			{ "class X:\n\textends Y implements I\n\tvar a := 1\n", "ClassDecl:X(Body=Block(ExtendsClause(Y) ImplementsClause(I) VarDecl:a{INFERRED}(Initializer=1)))" },
+			{ "class X:\n\textends Y\n\timplements I\n", "ClassDecl:X(Body=Block(ExtendsClause(Y) ImplementsClause(I)))" },
+			{ "class X implements I extends Y:\n\tpass\n", "1:22: misplaced: \"extends\" comes before \"implements\".\n" },
+			{ "class X:\n\timplements I\n\textends Y\n", "3:2: misplaced: \"extends\" comes before \"implements\".\n" },
+			{ "class X extends Y: pass\n", "1:20: expected: Expected a line break, found \"pass\".\n" },
+			{ "struct X: pass\n", "1:11: expected: Expected a line break, found \"pass\".\n" },
+	});
+}
+
+// 01 §1.4.1 item 1: @abstract at the start of a file looks at the next item only.
+TEST_CASE("the annotations at the start of a file are its class's or the first member's") {
+	check_members({
+			{ "@abstract\nvar x := 1\n", "Annotation:abstract VarDecl:x{INFERRED}(Initializer=1)" },
+			{ "@abstract\nenum E { A }\n", "Annotation:abstract EnumDecl:E(Values=List(EnumValue:A))" },
+			{ "@abstract class_name A\n", "Annotation:abstract ClassNameClause:A" },
+			{ "@abstract\n", "Annotation:abstract" },
+			{ "@abstract\n\n# note\nfunc f()\n", "FuncDecl:f(Annotations=List(Annotation:abstract) Params=List)" },
+			{ "@abstract pub async func f()\n", "FuncDecl:f{PUB ASYNC}(Annotations=List(Annotation:abstract) Params=List)" },
+			{ "@abstract\npub class X:\n\tpass\n", "ClassDecl:X{PUB}(Annotations=List(Annotation:abstract) Body=Block(PassStmt))" },
+			{ "@abstract\n@abstract\nfunc f()\n", "Annotation:abstract FuncDecl:f(Annotations=List(Annotation:abstract) Params=List)" },
+			{ "@abstract\n@rpc\nfunc f(): pass\n", "Annotation:abstract FuncDecl:f(Annotations=List(Annotation:rpc) Params=List Body=Block(PassStmt))" },
+			{ "@abstract\n@tool\nfunc f(): pass\n", "Annotation:abstract Annotation:tool FuncDecl:f(Params=List Body=Block(PassStmt))" },
+			{ "@tool\n@abstract\nfunc f()\n", "Annotation:tool FuncDecl:f(Annotations=List(Annotation:abstract) Params=List)" },
+			{ "@tool @icon(\"a.svg\") @static_unload\n@parent(A[int].B)\n@owner(Node)\n@onready\nvar x := 1\n", "Annotation:tool Annotation:icon{PARENS}(\"a.svg\") Annotation:static_unload Annotation:parent{PARENS}(TypeOperand(A[int].B)) Annotation:owner{PARENS}(TypeOperand(Node)) VarDecl:x{INFERRED}(Annotations=List(Annotation:onready) Initializer=1)" },
+	});
+}
+
+TEST_CASE("any member takes annotations, and directives stand alone") {
+	check_members({
+			{ "@reflect signal s\n", "SignalDecl:s(Annotations=List(Annotation:reflect))" },
+			{ "@reflect @export var a := 1\n", "VarDecl:a{INFERRED}(Annotations=List(Annotation:reflect Annotation:export) Initializer=1)" },
+			{ "@reflect func f(): pass\n", "FuncDecl:f(Annotations=List(Annotation:reflect) Params=List Body=Block(PassStmt))" },
+			{ "@warning_ignore(\"x\") const A := 1\n@warning_ignore(\"x\",)\nstruct S:\n\tpass\n", "ConstDecl:A{INFERRED}(Annotations=List(Annotation:warning_ignore{PARENS}(\"x\")) Initializer=1) StructDecl:S(Annotations=List(Annotation:warning_ignore{PARENS}(\"x\")) Body=Block(PassStmt))" },
+			{ "var a := 1\n@export_group(\"x\", \"y\")\n@warning_ignore_start(\"x\")\nvar b := 1\n", "VarDecl:a{INFERRED}(Initializer=1) Annotation:export_group{PARENS}(\"x\" \"y\") Annotation:warning_ignore_start{PARENS}(\"x\") VarDecl:b{INFERRED}(Initializer=1)" },
+			{ "@export_group\nvar b := 1\n", "1:14: expected: Expected \"(\", found line break.\n" },
+			{ "func f():\n\t@warning_ignore_start\n\tpass\n", "2:23: expected: Expected \"(\", found line break.\n" },
+			{ "func f():\n\t@warning_ignore(\"x\") pass\n\t@warning_ignore_restore(\"x\")\n", "FuncDecl:f(Params=List Body=Block(Annotation:warning_ignore{PARENS}(\"x\") PassStmt Annotation:warning_ignore_restore{PARENS}(\"x\")))" },
+			{ "func f():\n\tpass\n\t@warning_ignore(\"x\")\n", "3:3: expected: @warning_ignore is for the statement after it, and none follows.\n" },
+			{ "var a := 1\n@onready @export_group(\"x\") var b := 1\n", "2:11: misplaced: @export_group stands alone, so no annotation comes before it.\n2:29: expected: Expected a line break, found \"var\".\n" },
+			{ "var a := 1\n@export\n", "3:1: expected: Expected a declaration, found end of file.\n" },
+	});
+}
+
+TEST_CASE("functions") {
+	check_members({
+			{ "func first[T: Node, U](items: Array[T], n := 1, ...rest: Array[U]) -> T?: return\n", "FuncDecl:first(TypeParams=List(TypeParam:T(Node) TypeParam:U) Params=List(Param:items(Type=Array[T]) Param:n{INFERRED}(Default=1) Param:rest{REST}(Type=Array[U])) Return=T? Body=Block(ReturnStmt))" },
+			{ "@abstract\nclass X:\n\t@abstract func f[T](a: T, b: int = ...) -> T\n", "ClassDecl:X(Annotations=List(Annotation:abstract) Body=Block(FuncDecl:f(Annotations=List(Annotation:abstract) TypeParams=List(TypeParam:T) Params=List(Param:a(Type=T) Param:b{ELIDED}(Type=int)) Return=T)))" },
+			{ "func f(a = 1, b): pass\n", "1:15: param_order: A parameter after one that may be left out needs a default value too.\n" },
+			{ "func f(...a, b): pass\n", "1:14: param_order: The rest parameter must be the last.\n" },
+			{ "func f(...a = []): pass\n", "1:13: misplaced: The rest parameter cannot have a default value.\n" },
+			{ "func f(a: int = ...): pass\n", "1:17: misplaced: `...` stands for a default value where a function has no body; write the default here.\n" },
+			{ "@abstract func f(a: int = 1)\n", "1:27: misplaced: Without a body, a parameter that may be left out is written `x: T = ...`.\n" },
+			{ "@abstract func f(a := ...)\n", "1:23: misplaced: `...` says nothing of the parameter's type; write `x: T = ...`.\n" },
+			{ "func f()\n", "1:9: expected: Expected \":\", found line break.\n" },
+	});
+}
+
+// 01 §1.4.1 item 2: a string and a directive say nothing that runs.
+TEST_CASE("a function's body has a statement") {
+	check_members({
+			{ "func f():\n\t\"What f does.\"\n\tpass\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(\"What f does.\") PassStmt))" },
+			{ "func f():\n\t\"What f does.\"\n", "2:2: expected: This function has only a comment for its body; write `pass` when it does nothing.\n" },
+			{ "func f(): \"What f does.\"\n", "1:11: expected: This function has only a comment for its body; write `pass` when it does nothing.\n" },
+			{ "struct S:\n\tfunc f():\n\t\t@warning_ignore_start(\"x\")\n", "3:3: expected: This function has only a comment for its body; write `pass` when it does nothing.\n" },
+	});
+}
+
+TEST_CASE("type parameters stand after the names of types and functions") {
+	check_members({
+			{ "enum E[T] { A(value: T, next: E[T]?), B, }\n", "EnumDecl:E(TypeParams=List(TypeParam:T) Values=List(EnumValue:A(Payload=List(Field:value(T) Field:next(E[T]?))) EnumValue:B))" },
+			{ "struct S[T]:\n\tpass\n", "StructDecl:S(TypeParams=List(TypeParam:T) Body=Block(PassStmt))" },
+			{ "interface I[T: A] extends J[T], K:\n\tpass\n", "InterfaceDecl:I(TypeParams=List(TypeParam:T(A)) Extends=List(J[T] K) Body=Block(PassStmt))" },
+			{ "func f[]():\n\tpass\n", "1:8: expected: Expected a type parameter name, found \"]\".\n" },
+			{ "func f[T: ]():\n\tpass\n", "1:11: expected: Expected a type name, found \"]\".\n" },
+			{ "func f[T: int?]():\n\tpass\n", "1:14: expected: Expected \"]\", found \"?\".\n" },
+			{ "func f[T: A & (B)]():\n\tpass\n", "1:15: expected: Expected a type name, found \"(\".\n" },
+			{ "func f[None]():\n\tpass\n", "1:8: misplaced: None cannot be a type parameter name: a bare None is always the empty Option.\n" },
+			{ "signal s[T](a: T)\n", "1:9: expected: Expected a line break, found \"[\".\n" },
+			{ "const C[T] := 1\n", "1:8: expected: Expected \"=\", found \"[\".\n" },
+			{ "enum [T] { A }\n", "1:6: expected: Expected \"{\", found \"[\".\n" },
+			{ "var f = func[T](a: T): pass\n", "1:13: expected: Expected \"(\", found \"[\".\n" },
+	});
+}
+
+TEST_CASE("the members of structs and interfaces") {
+	check_members({
+			{ "struct S:\n\t@warning_ignore_start(\"x\")\n\t\"What S is.\"\n\t@warning_ignore(\"x\")\n\tvar a: int = 1\n\t@warning_ignore(\"x\") static async func f[T](a: T): pass\n\tpass\n\t@warning_ignore_restore(\"x\")\n",
+					"StructDecl:S(Body=Block(Annotation:warning_ignore_start{PARENS}(\"x\") CommentString VarDecl:a(Annotations=List(Annotation:warning_ignore{PARENS}(\"x\")) Type=int Initializer=1) FuncDecl:f{STATIC ASYNC}(Annotations=List(Annotation:warning_ignore{PARENS}(\"x\")) TypeParams=List(TypeParam:T) Params=List(Param:a(Type=T)) Body=Block(PassStmt)) PassStmt Annotation:warning_ignore_restore{PARENS}(\"x\")))" },
+			{ "interface I:\n\t@warning_ignore_start(\"x\")\n\t@readonly @warning_ignore(\"x\")\n\tvar a: int\n\t@warning_ignore(\"x\") signal s(a: int)\n\t@warning_ignore(\"x\")\n\tasync func f[T](a: T, b: int = ..., ...c: Array) -> T\n\tpass\n",
+					"InterfaceDecl:I(Body=Block(Annotation:warning_ignore_start{PARENS}(\"x\") VarDecl:a(Annotations=List(Annotation:readonly Annotation:warning_ignore{PARENS}(\"x\")) Type=int) SignalDecl:s(Annotations=List(Annotation:warning_ignore{PARENS}(\"x\")) Params=List(Field:a(int))) FuncDecl:f{ASYNC}(Annotations=List(Annotation:warning_ignore{PARENS}(\"x\")) TypeParams=List(TypeParam:T) Params=List(Param:a(Type=T) Param:b{ELIDED}(Type=int) Param:c{REST}(Type=Array)) Return=T) PassStmt))" },
+			{ "struct S:\n\t@export_group(\"x\")\n\tvar a: int\n", "2:3: misplaced: @export_group stands among the members of a class.\n" },
+			{ "interface I:\n\t@export_group(\"x\")\n\tvar a: int\n", "2:3: misplaced: @export_group stands among the members of a class.\n" },
+			{ "interface I:\n\t\"What I is.\"\n", "2:2: expected: Expected a property, a signal or a method, found string.\n" },
+			{ "interface I:\n\tfunc f(a: int = 1)\n", "2:18: misplaced: Without a body, a parameter that may be left out is written `x: T = ...`.\n" },
+	});
+}
+
+TEST_CASE("types") {
+	check_members({
+			{ "var x: Cache[int, String,].in[func()].Entry??\n", "VarDecl:x(Type=Cache[int, String].in[FuncType(Params=List)].Entry?\?)" },
+			{ "var x: (func(int, String = ..., ...Array[int]) -> async func() -> int?)?\n", "VarDecl:x(Type=(FuncType(Params=List(FuncTypeParam(int) FuncTypeParam{ELIDED}(String) FuncTypeParam{REST}(Array[int])) Return=FuncType{ASYNC}(Params=List Return=int?)))?)" },
+			{ "var x: func(...Array, int)\n", "1:23: param_order: The rest parameter must be the last.\n" },
+			{ "var x: func(...Array = ...)\n", "1:22: misplaced: The rest parameter cannot have a default value.\n" },
+			{ "var x: A[]\n", "1:10: expected: Expected a type name, found \"]\".\n" },
+			{ "var x: (A,)\n", "1:10: expected: Expected \")\", found \",\".\n" },
+	});
+}
+
+// 01 §1.4.2: what only the grammar of types produces is a type; what can be
+// read either way stays an expression.
+TEST_CASE("types and type arguments in expressions") {
+	check_values({
+			{ "(func(int) -> String)?.try_from(v)", "PostfixChain(TypeOperand((FuncType(Params=List(FuncTypeParam(int)) Return=String))?) .try_from CallLink(v))" },
+			{ "(async func())", "TypeOperand((FuncType{ASYNC}(Params=List)))" },
+			{ "(func(a: int) -> int: return a)", "Paren(Lambda:-(Params=List(Param:a(Type=int)) Return=int Body=Block(ReturnStmt(a))))" },
+			{ "first[func(int) -> bool](fs)", "PostfixChain(first TypeArgsLink(FuncType(Params=List(FuncTypeParam(int)) Return=bool)) CallLink(fs))" },
+			{ "first[async func(...int)](fs)", "PostfixChain(first TypeArgsLink(FuncType{ASYNC}(Params=List(FuncTypeParam{REST}(int)))) CallLink(fs))" },
+			{ "a[func(): return 1]", "PostfixChain(a SubscriptLink(Lambda:-(Params=List Body=Block(ReturnStmt(1)))))" },
+			{ "first[(func() -> int)?](fs)", "PostfixChain(first SubscriptLink(TypeOperand((FuncType(Params=List Return=int))?)) CallLink(fs))" },
+			{ "first[int]([])", "PostfixChain(first SubscriptLink(int) CallLink(ArrayLiteral))" },
+			{ "Stack[int].new()", "PostfixChain(Stack SubscriptLink(int) .new CallLink)" },
+			{ "super.m[int](x)", "PostfixChain(super .m SubscriptLink(int) CallLink(x))" },
+			{ "super[int](x)", "PostfixChain(super SubscriptLink(int) CallLink(x))" },
+			{ "recv.m[int, A[B]?](x)", "PostfixChain(recv .m TypeArgsLink(int A[B]?) CallLink(x))" },
+			{ "first[int,](x)", "PostfixChain(first TypeArgsLink(int) CallLink(x))" },
+			{ "Dictionary[String, int??].try_from(v)", "PostfixChain(Dictionary TypeArgsLink(String int?\?) .try_from CallLink(v))" },
+			{ "int??.try_from(v)", "PostfixChain(int TryLink TryLink .try_from CallLink(v))" },
+			{ "a[1, 2]", "2:3: expected: Expected a type name, found integer.\n" },
+			{ "f()[1, 2]", "2:6: expected: Expected \"]\", found \",\".\n" },
+			// Only what may be type arguments comes before a call.
+			{ "a[0][1](x)", "2:8: expected: Expected a line break, found \"(\".\n" },
+			{ "f()[0](x)", "2:7: expected: Expected a line break, found \"(\".\n" },
+			{ "func(int) -> int", "2:17: expected: Expected \":\", found line break.\n" },
+	});
+}
+
+TEST_CASE("arguments and dictionaries") {
+	check_values({
+			{ "f(1, a = 2,)", "PostfixChain(f CallLink(1 NamedArg:a(2)))" },
+			{ "f(a = 1, 2)", "2:10: param_order: An argument without a name comes before the named ones.\n" },
+			{ "{a = 1, \"b c\" = 2,}", "DictLiteral(NamedEntry:\"a\"(1) NamedEntry:\"b c\"(2))" },
+			{ "{a: 1, \"b\": 2,}", "DictLiteral(DictEntry(Key=a Value=1) DictEntry(Key=\"b\" Value=2))" },
+			{ "{a = 1, b: 2}", "2:10: dict_style: A dictionary is written with \":\" or \"=\" after every key, not both.\n" },
+			{ "{&\"a\" = 1}", "2:2: expected: A key written with \"=\" is a name or a string, as in { key = value }.\n" },
+			{ "(1,)", "2:3: expected: Expected \")\", found \",\".\n" },
+	});
+}
+
+// 01 §1.5: the last rows of the table.
+TEST_CASE("a cast is the left operand of what follows its type") {
+	check_values({
+			{ "a as T is U", "TypeTest(Operand=Cast(Operand=a Type=T) Type=U)" },
+			{ "a + b as T? is not U", "TypeTest{NEGATED}(Operand=Cast(Operand=BinaryChain(a + b) Type=T?) Type=U)" },
+			{ "a as T is U == b", "BinaryChain(TypeTest(Operand=Cast(Operand=a Type=T) Type=U) == b)" },
+			{ "a as T is U as V", "Cast(Operand=TypeTest(Operand=Cast(Operand=a Type=T) Type=U) Type=V)" },
+			{ "a as T ** 2 is U", "BinaryChain(Cast(Operand=a Type=T) ** TypeTest(Operand=2 Type=U))" },
+			{ "a as T if b is U else c", "TernaryChain(Cast(Operand=a Type=T) TypeTest(Operand=b Type=U) c)" },
+			{ "not a as T is U", "TypeTest(Operand=Cast(Operand=Unary:not(a) Type=T) Type=U)" },
+	});
+}
+
+TEST_CASE("variables, their accessors, and enums over lines") {
+	check_members({
+			{ "var a: = 1\nconst B : = 1\nfunc f(c : = 1): pass\n", "VarDecl:a{INFERRED}(Initializer=1) ConstDecl:B{INFERRED}(Initializer=1) FuncDecl:f(Params=List(Param:c{INFERRED}(Default=1)) Body=Block(PassStmt))" },
+			{ "var a: int = 1: set = f, get = g\n", "VarDecl:a(Type=int Initializer=1 Accessors=AccessorList(NamedAccessor:f{SETTER} NamedAccessor:g))" },
+			{ "var a: int:\n\tset = f,\n\tget = g\n", "VarDecl:a(Type=int Accessors=AccessorList(NamedAccessor:f{SETTER} NamedAccessor:g))" },
+			{ "var a: int:\n\tget = g\n\tset = f\n", "VarDecl:a(Type=int Accessors=AccessorList(NamedAccessor:g NamedAccessor:f{SETTER}))" },
+			{ "var a: int:\n\tget = g, set = f,\n", "VarDecl:a(Type=int Accessors=AccessorList(NamedAccessor:g NamedAccessor:f{SETTER}))" },
+			{ "var a: int:\n\tset = f,\n\tget:\n\t\treturn 1\n", "VarDecl:a(Type=int Accessors=AccessorList(NamedAccessor:f{SETTER} GetterDecl(Block(ReturnStmt(1)))))" },
+			{ "var a:\n\tget(): return 1\n\tset(v): pass\n", "VarDecl:a(Accessors=AccessorList(GetterDecl(Block(ReturnStmt(1))) SetterDecl(Params=List(Param:v) Body=Block(PassStmt))))" },
+			{ "enum E\n{ A, B = 2 }\nenum\n\n# note\n{ C }\n", "EnumDecl:E(Values=List(EnumValue:A EnumValue:B(Value=2))) EnumDecl:-(Values=List(EnumValue:C))" },
+			{ "enum E\nvar a := 1\n", "1:7: expected: Expected \"{\", found line break.\n" },
+	});
+}
+
+TEST_CASE("signals") {
+	check_members({
+			{ "signal s\nsignal s()\nsignal s(a: int, b: A[T],)\n", "SignalDecl:s SignalDecl:s(Params=List) SignalDecl:s(Params=List(Field:a(int) Field:b(A[T])))" },
+			{ "signal s(a)\n", "1:10: expected: A signal's parameter needs a type, as in `a: int`.\n" },
+			{ "signal s(a, b: int)\n", "1:10: expected: A signal's parameter needs a type, as in `a: int`.\n" },
+			{ "signal s(a: int = 1)\n", "1:17: misplaced: A signal's parameter cannot have a default value.\n" },
+			{ "signal s(a := 1)\n", "1:13: misplaced: A signal's parameter cannot have a default value.\n" },
+			{ "signal s(...a: Array)\n", "1:10: misplaced: A signal cannot have a rest parameter.\n" },
+	});
+}
+
+// 01 §1.6.
+TEST_CASE("patterns") {
+	const Cases cases = {
+		{ "[1, _, ..]", "ArrayPattern(ValuePattern(1) WildcardPattern RestPattern)" },
+		{ "{\"a\": var a, \"b\", ..}", "DictPattern(DictPatternEntry(Key=\"a\" Value=BindPattern:a) DictPatternEntry(Key=\"b\") RestPattern)" },
+		{ "Cache[int, String].Hit(1, damage = var d, ..,)", "ConstructorPattern(Type=Cache[int, String].Hit Parts=List(ValuePattern(1) FieldPattern:damage(BindPattern:d) RestPattern))" },
+		{ "Some(None), (Some(1)), A.B", "ConstructorPattern(Type=Some Parts=List(ValuePattern(None))) ValuePattern(Paren(PostfixChain(Some CallLink(1)))) ValuePattern(PostfixChain(A .B))" },
+		{ "[.., 1]", "3:4: rest_place: `..` ends an array pattern.\n" },
+		{ "Hit(.., ..)", "3:7: rest_place: `..` ends a constructor pattern.\n" },
+		{ "[1, . .]", "3:7: expected: Expected an expression, found \".\".\n" },
+	};
+	check(cases, "func f():\n\tmatch v:\n\t\t", ": pass\n", "File(FuncDecl:f(Params=List Body=Block(MatchStmt(Subject=v Branches=List(MatchBranch(Patterns=List(", ") Body=Block(PassStmt)))))))");
+}
