@@ -1,0 +1,39 @@
+extends Node
+
+struct Hit:
+	var damage: int
+enum Kind { NONE, FIRE(heat: int) }
+
+@late var a: int = 1
+@onready var b: int
+@late @onready var c := 1
+@export @export var d: int
+@export @export_range(0, 1) var e: int
+@export @onready var f := 1
+@export_range(0, 1) var g: String
+@export_file var h: int
+@export_node_path var i: String
+@export_color_no_alpha var j: int
+@export_enum("A") var k: Color
+@export_tool_button("Run") var l: int
+@export var m: Hit
+@export var n: Kind = Kind.NONE
+@reflect var o: Hit
+@reflect func p[T](x: T) -> void: pass
+@reflect async func q() -> void: pass
+@reflect var script: int
+@export_nothing var r: int
+#---
+extends Resource
+
+@onready var a := 1
+@rpc func b() -> void: pass
+#---
+@parent(Node2D)
+extends Resource
+#---
+@warning_ignore("onready_export")
+var a := 1
+@warning_ignore_restore("onready_export")
+@warning_ignore_start("onready_export")
+@warning_ignore_start("onready_export")

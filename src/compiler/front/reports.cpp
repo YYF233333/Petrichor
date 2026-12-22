@@ -512,8 +512,9 @@ std::vector<Diagnostic> reports_of(uint32_t p_file, const Store &p_store, const 
 	for (Diagnostic &report : all.reports) {
 		show(report);
 	}
-	// Before the file's call nobody knows what has to be ignored.
-	if (file) {
+	// What has to be ignored is known once all of the file has been checked: after its call,
+	// and if that had nothing to leave out.
+	if (file && std::none_of(reports.begin(), reports.end(), [](const Diagnostic &p_report) { return p_report.code == "internal"; })) {
 		for (Diagnostic &hint : directives.unused(reports)) {
 			show(hint);
 		}
