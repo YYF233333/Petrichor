@@ -268,6 +268,7 @@ unused_ignore | hint | show | the argument of the annotation | - | the name of t
 3.2.2 | 无初始化式的 `var` 必须写明类型 | needs_type | the name
 3.2.2 | 均无依据时须显式标注 | needs_type | the parameter
 3.2.2 | 自身未定签名则须显式标注 | untyped | the lambda
+3.2.2 | 变长尾形参标注的类型展开别名后须是 | mismatch | the written type; after `...` in a function type too
 3.2.2 | 裸返回和末端直落均要求 | returns_value, returns_nothing, no_return | the return; the function
 3.2.2 | 若仍有无法解开的类型推断环 | cycle | every declaration of it
 3.2.3.1 | 则因依据不足报编译错误 | untyped | the literal

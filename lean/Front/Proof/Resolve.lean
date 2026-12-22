@@ -731,6 +731,12 @@ theorem solveType_ok (ok : FactsOk v) (nm : NamesOk v) (d : DeclId) (p : Part) (
   unfold DeclView.solveType
   split
   · rename_i t h
+    replace h : v.typeAt { decl := d } (p == .result) w = .ok t := by
+      unfold DeclView.partAt at h
+      obtain ⟨u, a, b⟩ := bind_ok h
+      split at b
+      · obtain ⟨_, _, b⟩ := bind_ok b; cases b; exact a
+      · cases b; exact a
     rcases typeAt_ok ok nm rfl h with ⟨_, s⟩ | ⟨r, rfl⟩
     · exact .inr (by rw [unnamed_ty _ _ s]; exact s)
     · exact .inl ⟨by simpa using r, rfl⟩
