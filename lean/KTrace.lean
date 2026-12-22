@@ -15,15 +15,16 @@ where
     | fuel + 1, s => do
       if let some inner := s.dropPrefix? "Full(" then
         return .full (← go fuel (← inner.dropSuffix? ")"))
-      if let some id := s.dropPrefix? "obj" then
+      if let some n := s.dropPrefix? "#" then return .handle (← n.toNat?)
+      if let some (id, bit) := ((s.dropPrefix? "obj").map (·, 0)) <|> ((s.dropPrefix? "ref").map (·, 0x8000000000000000)) then
         let (id, b) := match id.copy.splitOn "@" with
           | [id, b] => (id, some b)
           | _ => (id.copy, none)
         let n ← id.toNat?
-        guard (n < UInt64.size)
+        guard (n + bit < UInt64.size)
         match b with
-        | some b => return .bound (UInt64.ofNat n) (← b.toNat?)
-        | none => return .obj (UInt64.ofNat n)
+        | some b => return .bound (UInt64.ofNat (n + bit)) (← b.toNat?)
+        | none => return .obj (UInt64.ofNat (n + bit))
       if let some n := s.dropPrefix? "fault" then return .fault (← n.toNat?)
       if let some n := s.dropPrefix? "reason" then return .reason (← n.toNat?)
       if let some n := s.dropPrefix? "ticket" then return .ticket (← n.toNat?)

@@ -182,7 +182,7 @@ private theorem read_need {b : Bool} {msg : String} : Reads (need b msg) :=
 private theorem read_fits {a : Atom} {ty : TyId} : Reads (fits cx a ty) := by
   cases a <;> intro s t x h <;> cases h <;> rfl
 
-private theorem read_lends {a : Atom} {ty : TyId} : Reads (lends cx a ty) := by
+private theorem read_lends {a : Atom} {ty : TyId} {slot : Bool} : Reads (lends cx a ty slot) := by
   unfold lends
   apply read_bind read_fits
   intro b
@@ -202,9 +202,9 @@ private theorem need_build {b : Bool} {msg : String} {f : Unit → GenM α} {P :
   obtain ⟨hb, rfl⟩ := need_ok h1
   exact hf hb hs hw h2
 
-private theorem args_build {as : List Atom} {ts : List TyId} {lent : List Nat} {msg : String}
+private theorem args_build {as : List Atom} {ts : List TyId} {lent : List Nat} {msg : String} {slot : Bool}
     {f : Unit → GenM α} {P : α → GS → Prop} (hf : as.length = ts.length → Builds cx c (f ()) P) :
-    Builds cx c (needArgs cx as ts lent msg >>= f) P := by
+    Builds cx c (needArgs cx as ts lent msg slot >>= f) P := by
   unfold needArgs
   rw [bind_assoc, bind_assoc, pure_bind]
   apply need_build
@@ -625,9 +625,7 @@ private theorem reply_size {r : UInt32} {rq : Request} {y : Reply}
     (hy : y ∈ rq.replies.toList) (hk : y.kind ≠ .normal) : y.payload.toList.length = 1 := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hy
   rw [Array.getElem?_toList] at hi
-  simp only [checkSigma, Except.bind_unit_ok] at hs
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, marks⟩ := hs
-  have hm := forIdx_ok marks _ (Array.getElem?_eq_some_iff.mp hr).choose
+  have hm := forIdx_ok (sigma_rows hs).marks _ (Array.getElem?_eq_some_iff.mp hr).choose
   simp only [hr, Option.getD_some, Except.bind_unit_ok] at hm
   have hw := forIdx_ok hm.1 _ (Array.getElem?_eq_some_iff.mp hi).choose
   simp only [hi, Option.getD_some, req_ok] at hw

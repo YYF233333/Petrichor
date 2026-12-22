@@ -156,6 +156,9 @@ theorem need_bind_ok {α : Type} {b : Bool} {msg : String} {k : Unit → GenM α
   · cases h
   · exact ⟨rfl, h⟩
 
+theorem var_bind_ok {α : Type} {x : VarId} {k : TyId → GenM α} {s : GS} {res : α × GS}
+    (h : (varTyG x >>= k) s = .ok res) : k ((s.tys[x.toNat]?).getD noRef) s = .ok res := h
+
 theorem leave_vars (held : List (Nat × VarId)) (d : Nat) (keep : List VarId) :
     (leaveToS held d keep).1.map Prod.snd = held.map Prod.snd := by
   simp only [leaveToS, List.map_map]
@@ -514,7 +517,7 @@ private theorem fitsS {a : Atom} {t : TyId} : r.runs (fits cx a t) := by
   · exact bindRuns varS fun _ => pureRuns
   · exact pureRuns
 
-private theorem lendsS {a : Atom} {t : TyId} : r.runs (lends cx a t) := by
+private theorem lendsS {a : Atom} {t : TyId} {slot : Bool} : r.runs (lends cx a t slot) := by
   unfold lends
   refine bindRuns fitsS fun _ => ?_
   split
@@ -530,8 +533,8 @@ private theorem needFitsS {as : List Atom} {ts : List TyId} {w : String} :
   rintro ⟨a, t⟩ _
   exact bindRuns fitsS fun _ => bindRuns needS fun _ => pureRuns
 
-private theorem argsS {as : List Atom} {ts : List TyId} {ns : List Nat} {w : String} :
-    r.runs (needArgs cx as ts ns w) := by
+private theorem argsS {as : List Atom} {ts : List TyId} {ns : List Nat} {w : String} {slot : Bool} :
+    r.runs (needArgs cx as ts ns w slot) := by
   unfold needArgs
   refine bindRuns needS fun _ => bindRuns (forS ?_) fun _ => pureRuns
   rintro ⟨⟨a, t⟩, i⟩ _
@@ -805,6 +808,7 @@ private theorem genRet {as : List Atom} (hc : c.ctl = .ret as) (ih : r.Recur cx 
   all_goals
     try exact throwS
     try refine nextS unmovedS fun _ => ?_
+    repeat refine nextS varS fun _ => ?_
     repeat refine nextS needS fun _ => ?_
     try refine nextS checkExitS fun _ => ?_
     try refine nextS checkJumpS fun _ => ?_
@@ -1272,7 +1276,7 @@ private theorem genExec {o : Op} {loc : Loc} {as : List Atom}
   case' view =>
     split
     case h_2 => exact throwS
-    refine nextS atomS fun _ => nextS needS fun _ => nextS needS fun _ => ?_
+    refine nextS atomS fun _ => nextS needS fun _ => nextS needS fun _ => nextS needS fun _ => ?_
   case' swapIn =>
     split
     case h_2 => exact throwS

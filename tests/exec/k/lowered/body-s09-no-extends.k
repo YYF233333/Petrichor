@@ -10,10 +10,10 @@ request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) 
 request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 call direct pre depthOk(@rt.depth()) else CallDepth
-contract script.Plain.var.count(Ctx, script.Plain) -> (int) delta 1 { ok fault stop }
-contract script.Plain.class.new(Ctx, script.Plain) -> () ctx sync final { ok fault }
-contract script.Plain.bump(Ctx, script.Plain, int) -> (int) delta 1 { ok fault stop }
-contract script.Plain.twice(Ctx, script.Plain) -> (int) delta 1 { ok fault stop }
+contract script.Plain.var.count(Ctx, Unowned[script.Plain]) -> (int) delta 1 { ok fault stop }
+contract script.Plain.class.new(Ctx, Unowned[script.Plain]) -> () ctx sync final { ok fault }
+contract script.Plain.bump(Ctx, Unowned[script.Plain], int) -> (int) delta 1 { ok fault stop }
+contract script.Plain.twice(Ctx, Unowned[script.Plain]) -> (int) delta 1 { ok fault stop }
 block script.Plain.var.count halt1 uses [ctx_0] facts [isRun(ctx_0)]
 block script.Plain.var.count go2 uses [ctx_0, self_1]
 block script.Plain.var.count chk3 uses [ctx_0, self_1] facts [isRun(ctx_0)]
@@ -63,8 +63,8 @@ block script.Plain.twice halt33 uses [ctx_0] facts [isRun(ctx_0)]
 block script.Plain.twice go34 uses [ctx_0, self_1, r_47]
 block script.Plain.twice chk35 uses [ctx_0, self_1, r_47] facts [isRun(ctx_0)]
 
-script.Plain.var.count(Ctx, script.Plain) -> (int) {
-start0(ctx_0: Ctx, self_1: script.Plain):
+script.Plain.var.count(Ctx, Unowned[script.Plain]) -> (int) {
+start0(ctx_0: Ctx, self_1: Unowned[script.Plain]):
     case ctx_0 {
         sync(i_6) -> go2()
         run(t_7) -> chk3(t_7)
@@ -81,8 +81,8 @@ chk3(z_3: &Task):
     }
 }
 
-script.Plain.class.new(Ctx, script.Plain) -> () {
-start0(ctx_0: Ctx, self_1: script.Plain):
+script.Plain.class.new(Ctx, Unowned[script.Plain]) -> () {
+start0(ctx_0: Ctx, self_1: Unowned[script.Plain]):
     ok_12: bool = check depthOk(@rt.depth())
     case ok_12 {
         false() -> bad6()
@@ -118,8 +118,8 @@ ok8():
     }
 }
 
-script.Plain.bump(Ctx, script.Plain, int) -> (int) {
-start0(ctx_0: Ctx, self_1: script.Plain, n_0_2: int):
+script.Plain.bump(Ctx, Unowned[script.Plain], int) -> (int) {
+start0(ctx_0: Ctx, self_1: Unowned[script.Plain], n_0_2: int):
     ok_29: bool = check @rt.binding_live.script.Plain(self_1)
     case ok_29 {
         false() -> bad16()
@@ -198,8 +198,8 @@ ok18():
     }
 }
 
-script.Plain.twice(Ctx, script.Plain) -> (int) {
-start0(ctx_0: Ctx, self_1: script.Plain):
+script.Plain.twice(Ctx, Unowned[script.Plain]) -> (int) {
+start0(ctx_0: Ctx, self_1: Unowned[script.Plain]):
     t_2: Empty+bool = load rt.binding_live.script.Plain(self_1)
     case t_2 {
         Empty() -> bad15()

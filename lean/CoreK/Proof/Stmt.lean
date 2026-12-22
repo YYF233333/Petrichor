@@ -138,7 +138,7 @@ theorem valAt_of_not {cx : Ctx} {b i : Nat} {env : Env} {s : Stmt}
 
 /-- Defining the result of statement `i` of block `b`. -/
 theorem rel_define {eid : Nat} (G : Good p eid) {b i : Nat} {S S' : List VarId} {fr : Frame} {x : VarId}
-    {v : Value} {held' : List UInt64}
+    {v : Value} {held' : List Value}
     (hrel : Rel p ec store (ctxOf p eid) b i S fr) (hsite : siteOf (ctxOf p eid).ds x = .stmt b i)
     (hv : p.Fits v ((ctxOf p eid).varTy x)) (hctx : v.inCtx ec = true)
     (hS' : ∀ y ∈ S', y ∈ S ∨ y = x)
@@ -251,7 +251,10 @@ theorem Prim.sig_res (pr : Prim) : pr.sig.res = .int ∨ pr.sig.res = .bool := b
 theorem Value.inCtx_of_kind {v : Value} {k : Kind} (hv : v.ofKind k = true)
     (hk : k ≠ .ctx) (ec : ExecCtx) : v.inCtx ec = true := by
   cases v with
-  | ctx _ _ => cases k <;> simp_all [Value.ofKind]
+  | ctx _ _ =>
+    cases k with
+    | cls r => cases r <;> cases hv
+    | _ => simp_all [Value.ofKind]
   | _ => rfl
 
 theorem atomsKind_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {as : Array Atom} {ks : List Kind}
@@ -335,7 +338,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         rel_define G hrel hsite ?_ rfl ?_ ?_
           (valAt_of_not hsi (by simp)), hstore⟩
       · simp [execStmt, evalAtoms, hk, hn]
-      · rw [hty]; simp [Program.Fits, Program.hasTy, hk]
+      · rw [hty]; exact fits_empty hk
       · intro y hy
         split at hy
         · simpa using hy
@@ -355,12 +358,13 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       | lit _ => simp at harg
       | var z =>
         simp at harg
-        obtain ⟨v, hv, hvt⟩ := hrel.env z harg.1
+        obtain ⟨v, hv, hvt⟩ := hrel.env z harg.1.1
+        obtain ⟨ra, rt, ha, ht, hr⟩ := G.sigma.sub_ref harg.1.2
         refine ⟨{ fr with env := Env.bind fr.env [x] [p.viewVal ty v] }, st.store, ?_, rfl, rfl, rfl,
           rel_define_preserving G hrel hsite ?_ (by rw [viewVal_inCtx]; exact hrel.context z v hv) ?_
             (valAt_of_not hsi (by simp)), hstore⟩
         · simp [execStmt, evalAtoms, evalAtom, hv, hk, hn]
-        · rw [hty]; exact fits_view hk harg.2 (fun h => G.sigma.sub_bound harg.2 (h ▸ hk)) hvt
+        · rw [hty]; exact fits_view ha ht hr harg.2 hvt
         · cases ho : (ctxOf p fr.entry).p.owns ty <;> simp [ho] at hchk
           · exact .inl hchk.symm
           · exact .inr ⟨z, hchk.symm, by simp [hv, viewVal_tokens]⟩
@@ -398,7 +402,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         · rcases pr.sig_res with hr | hr <;>
           · rw [hr] at hk
             simp [execStmt, hvs, hk, hpr, hv, hholds]
-        · rw [hty]; exact hasTy_ofKind (by rw [hk]; exact hvk)
+        · rw [hty]; exact fits_plain hk hvk (by cases pr <;> rfl) (by cases pr <;> rfl)
   | check x ty f =>
     simp only [Stmt.dst, Stmt.ty] at hsite hty
     simp only [checkStmt, Except.bind_unit_ok, req_ok, beq_iff_eq, Except.pure_ok_iff] at hchk
@@ -412,9 +416,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
     refine ⟨{ fr with env := Env.bind fr.env [x] [v] }, st.store, ?_, rfl, rfl, rfl,
       rel_define_preserving G hrel hsite ?_ rfl (.inl rfl) ?_, hstore⟩
     · simp only [execStmt, hvars, ite_true]; rfl
-    · rw [hty]; apply hasTy_ofKind
-      change p.kindOf ty = .bool at hk
-      rw [hk]; rfl
+    · rw [hty]; exact fits_plain hk rfl rfl rfl
     · intro y t g h
       rw [hsi] at h; cases h
       have hx : x.toNat < fr.env.size := by
@@ -467,9 +469,9 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           simp only [hst, Option.map_some, Option.getD_some] at this
           rw [(opt_payload hr hsub).2]
           rcases hkind with href | rfl
-          · rw [Program.Fits, hasTy_ref href]; rwa [hasTy_base hsto] at this
+          · rwa [Program.Fits, hasTy_ref (.inl href) hsto]
           · exact this
-        · simp [Program.Fits, Program.hasTy, hr]
+        · exact fits_empty hr
   | swap x ty op args new =>
     simp only [Stmt.dst, Stmt.ty] at hsite hty
     simp only [checkStmt, Except.bind_unit_ok, req_ok, Stmt.ty] at hchk
@@ -496,7 +498,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           have := hstore _ _ hw
           simp only [hst, Option.map_some, Option.getD_some] at this
           rw [(opt_payload hk hsub).2]; exact this
-        · simp [Program.Fits, Program.hasTy, hk]
+        · exact fits_empty hk
       have hx : x.toNat < fr.env.size := by
         rw [hxsize]; exact site_lt G.entry.back (by rw [hsite]; simp)
       have hflat_x : flat (Env.bind fr.env [x] [old]) [x] = old.tokens := by

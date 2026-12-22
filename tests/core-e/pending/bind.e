@@ -15,7 +15,7 @@ contract script.A.func.demo(Ctx) -> (int) delta 1 { ok fault stop }
 
 script.A.func.mix(ctx: Ctx, args: { A1(int), A2(int, int, Seg[int]) }) -> (int) {
     join {
-        body(a_0: int, b_0: int, more_0: Array[int]) = return(scope s_0 {
+        body(a_0: int, b_0: int, more_0: Array[int] at args) = return(scope s_0 {
             op[subInt](a_0, b_0) @mix#func_2_0
         })
     } in

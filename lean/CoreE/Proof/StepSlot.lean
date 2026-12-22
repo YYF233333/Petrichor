@@ -106,7 +106,7 @@ private theorem keep_held {he : List HoldE} {hs : List (Nat × VarId)}
       List.any_eq_true.mpr ⟨a, ha, by simp⟩⟩
 
 private theorem fresh_result {ty : TyId} {level : Nat} {rem he : List HoldE} {hs : List (Nat × VarId)}
-    {tokens : List UInt64} {gam : Array (Option Atom)}
+    {tokens : List Value} {gam : Array (Option Atom)}
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec o l as) (run : st.status = .run)
     (hx : x ∉ c.live) (hv : evalAtom fr.env (.var x) = some v) (ht : T x = ty)
     (sub : rem.Sublist st.held) (perm : he.Perm (⟨level, st.tags, v, ty⟩ :: rem))
@@ -178,7 +178,7 @@ private theorem snoc_rel {α β : Type} {R : α → β → Prop} {us : List α} 
   | cons h _ ih => exact .cons h ih
 
 private theorem acquired {ty : TyId} {rem : List HoldE} {hs : List (Nat × VarId)}
-    {tokens : List UInt64} {gam : Array (Option Atom)}
+    {tokens : List Value} {gam : Array (Option Atom)}
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec o l as) (run : st.status = .run)
     (hx : x ∉ c.live) (hv : evalAtom fr.env (.var x) = some v) (ht : T x = ty)
     (sub : rem.Sublist st.held) (rel : LRel (HoldRel σ) rem hs) (ledger : tokens.Perm (rem.flatMap (·.val.tokens)))
@@ -420,10 +420,7 @@ private theorem swap_pres (S : Setting cx ke T W eid es h)
     (hs : cx.sig.storages[s.toNat]? = some sto) (len : args.length = sto.locators.size + 1)
     (passed : firstFailure cx st args sto.pres = none) :
     sto.pres.all (·.holds (kprog cx es) st.store (args.dropLast.map EV.v)) = true := by
-  have sig := S.sigma
-  simp only [checkSigma, Except.bind_unit_ok, req_ok] at sig
-  obtain ⟨_, _, _, _, _, _, rows, _⟩ := sig
-  have row := forIdx_ok rows s.toNat (Array.getElem?_eq_some_iff.mp hs).choose
+  have row := forIdx_ok (sigma_rows S.sigma).storages s.toNat (Array.getElem?_eq_some_iff.mp hs).choose
   simp only [Except.bind_unit_ok, req_ok, hs, Option.getD_some] at row
   change sto.pres.all (·.holds cx.sig st.store (args.dropLast.map EV.v)) = true
   apply List.all_eq_true.mpr
@@ -514,15 +511,8 @@ private theorem load_step {k : String} {r : UInt32} {bad : BlockId} {arm : Arm}
     exact .prepend (fun _ => rfl) load (Or.inr (Prod.ext run.symm rfl))
       (.one (fun _ => rfl) (full_arm S A1 hc run hb hend hed hv har))
 
-private theorem owns_kprog (cx : LCx) (es : Array Entry) (ty : TyId) :
-    (kprog cx es).owns ty = cx.sig.owns ty := by
-  have chain (k : Nat) (name : String) :
-      Program.chain.go (kprog cx es) k name = Program.chain.go cx.sig k name := by
-    induction k generalizing name with
-    | zero => rfl
-    | succ n ih => simp only [Program.chain.go, funext ih]; rfl
-  simp only [Program.owns, Program.chain, chain]
-  rfl
+private theorem owns_kprog (cx : LCx) (es : Array Entry) (ty : TyId) : (kprog cx es).owns ty = cx.sig.owns ty :=
+  owns_entries es ty
 
 private theorem swap_out_step {rest : List Stmt}
     (S : Setting cx ke T W eid es h) (run : st.status = .run) (he : st.ctl = .exec (.swapOut s) args)
@@ -594,7 +584,7 @@ private theorem swap_in_step {rest : List Stmt} {a : Atom}
   have eval : evalAtoms fr.env as.dropLast = some (args.dropLast.map EV.v) := evalAtoms_of_lrel locs
   have val : evalAtom fr.env a = some ev.v := arg.1
   obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ := statement (tr := tr) S A hc hb hss hx old
-  have swap (ts : List UInt64)
+  have swap (ts : List Value)
       (take : (if cx.sig.owns sto.content then eraseAll fr.held ev.v.tokens else some fr.held) = some ts) :
       tK (kprog cx es) h (single fr st.store tr) = single
         { f with held := if cx.sig.owns sto.content then ts ++ old.tokens else ts } store' tr' := by
@@ -660,7 +650,7 @@ private theorem execute (S : Setting cx ke T W eid es h) (run : st.status = .run
     | @cons ev _ _ _ arg tail =>
       cases tail
       have val : evalAtom fr.env a = some ev.v := arg.1
-      have hk : (kprog cx es).kindOf ty = .opt b := kind
+      have hk : (kprog cx es).kindOf ty = .opt b := (kindOf_entries es ty).trans kind
       obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ := statement (tr := tr) S A hc hb hss hx (.full ev.v)
       have ha' := args_written hc hx (LRel.cons arg LRel.nil) (.full ev.v)
       cases ha' with
@@ -678,17 +668,17 @@ private theorem execute (S : Setting cx ke T W eid es h) (run : st.status = .run
       cases tail
       have val : evalAtom fr.env a = some ev.v := arg.1
       obtain ⟨bt, hk⟩ : ∃ bt, (kprog cx es).kindOf ty = .cls bt := by
-        change ∃ bt, cx.sig.kindOf ty = .cls bt
+        rw [show (kprog cx es).kindOf ty = cx.sig.kindOf ty from kindOf_entries es ty]
         cases e : cx.sig.kindOf ty <;> simp_all [Kind.isCls]
       obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ :=
-        statement (tr := tr) S A hc hb hss hx ((kprog cx es).viewVal ty ev.v)
-      have ha' := args_written hc hx (LRel.cons arg LRel.nil) ((kprog cx es).viewVal ty ev.v)
+        statement (tr := tr) S A hc hb hss hx (cx.sig.viewVal ty ev.v)
+      have ha' := args_written hc hx (LRel.cons arg LRel.nil) (cx.sig.viewVal ty ev.v)
       cases ha' with
       | cons arg' =>
         refine .one (fun _ => rfl) ?_
         rw [step]
         rw [tE_quiet run (by simp [eventE, run, he, pass]) (by simp [waitsE, he])]
-        simp [eventK, hblk, hp, hq, execStmt, hk, opRef, evalAtoms, val, stepE, run, he, pass]
+        simp [eventK, hblk, hp, hq, execStmt, hk, opRef, evalAtoms, val, stepE, run, he, pass, viewVal_entries]
         rw [← hend] at next
         simp only [execE, viewCfg, LCx.sig] at next ⊢
         by_cases ho : cx.p.sigma.owns ty = true <;> simp only [ho, Bool.false_eq_true, ↓reduceIte] at next ⊢
@@ -697,7 +687,7 @@ private theorem execute (S : Setting cx ke T W eid es h) (run : st.status = .run
   | @empty _ ty b _ x _ _ hc' kind hx ht next =>
     rw [hc] at hc'; cases hc'; subst ed
     cases ha
-    have hk : (kprog cx es).kindOf ty = .opt b := kind
+    have hk : (kprog cx es).kindOf ty = .opt b := (kindOf_entries es ty).trans kind
     obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ := statement (tr := tr) S A hc hb hss hx .empty
     refine .one (fun _ => rfl) ?_
     rw [step]

@@ -13,14 +13,14 @@ theorem Env.bind_nil_right (env : Env) (xs : List VarId) : Env.bind env xs [] = 
 
 theorem flat_nil (env : Env) : flat env [] = [] := rfl
 
-theorem perm_flat_nil {env : Env} {held : List UInt64} (h : held.Perm (flat env [])) : held = [] :=
+theorem perm_flat_nil {env : Env} {held : List Value} (h : held.Perm (flat env [])) : held = [] :=
   List.perm_nil.mp h
 
-theorem findTy_ok (hs : SigmaFacts p) {v : Value} {k : Kind} (hv : v.ofKind k = true) :
+theorem findTy_ok (hs : SigmaFacts p) {v : Value} {k : Kind} (hv : v.ofKind k = true)
+    (hb : k.isBase = true := by rfl) (hc : k.isCls = false := by rfl) :
     p.subsetTy (p.findTy k) = true → p.Fits v (p.findTy k) := by
   intro hsub
-  have hk := findTy_kind (subsetTy_ne_noRef hs.types hsub)
-  exact hasTy_ofKind (by rw [hk]; exact hv)
+  exact fits_plain (findTy_kind (subsetTy_ne_noRef hs.types hsub)) hv hb hc
 
 theorem fault_ty_ok (hs : SigmaFacts p) {v : Value} (hv : v.ofKind .fault = true) :
     p.subsetTy (p.findTy .fault) = true → p.Fits v (p.findTy .fault) :=
@@ -41,24 +41,23 @@ theorem tyIdOf_get (hs : SigmaFacts p) {n : TyNode} (h : p.tyIdOf n ≠ noRef) :
     simp only [Option.map_some, Option.getD_some, UInt32.toNat_ofNat', Nat.mod_eq_of_lt hi',
       Array.getElem?_eq_getElem hi, beq_iff_eq.mp hn]
 
-/-- If the run arm's payload is used at a subset type, that type is a class borrow. -/
-theorem taskRef_ty_ok (hs : SigmaFacts p) (eid : Nat) (o : UInt64)
-    (h : p.subsetTy (ctxOf p eid).taskRefTy = true) : p.Fits (.obj o) (ctxOf p eid).taskRefTy := by
+/-- If the run arm's payload is used at a subset type, that type is a borrowed task. -/
+theorem taskRef_ty_ok (hs : SigmaFacts p) (eid : Nat) (n : Nat)
+    (h : p.subsetTy (ctxOf p eid).taskRefTy = true) : p.Fits (.handle n) (ctxOf p eid).taskRefTy := by
   let t := p.tyIdOf (.named "Task" #[])
   have hn : p.tyIdOf (.borrow t) ≠ noRef := subsetTy_ne_noRef hs.types h
   have hk : p.kindOf (ctxOf p eid).taskRefTy = .ref t := by
     change p.kindOf (p.tyIdOf (.borrow t)) = _
     rw [Program.kindOf, tyIdOf_get hs hn]
-  -- Task is a class whose values carry no binding (`SigmaFacts.task`).
-  have ht : p.kindOf t = .cls false := by
-    have hc : (p.kindOf t).isCls = true := by simpa [Program.subsetTy, hk] using h
-    have htn : t ≠ noRef := by
-      intro e; rw [e, kindOf_noRef hs.types] at hc; cases hc
-    have e : p.types[t.toNat]? = some (.named "Task" #[]) := tyIdOf_get hs htn
-    rw [Program.kindOf, e] at hc ⊢
-    simp only [Array.isEmpty_empty, ite_true] at hc ⊢
-    split at hc <;> by_cases hcl : p.isClass "Task" = true <;> simp_all [Kind.isCls, hs.task]
-  rw [Program.Fits, hasTy_ref hk, ht]; rfl
+  have hc : (p.kindOf t).isCls = true := by simpa [Program.subsetTy, hk] using h
+  obtain ⟨r, ht⟩ : ∃ r, p.kindOf t = .cls r := by cases e : p.kindOf t <;> simp_all [Kind.isCls]
+  have htn : t ≠ noRef := by
+    intro e; rw [e, kindOf_noRef hs.types] at hc; cases hc
+  have name : p.nameOf t = some "Task" := by
+    rw [Program.nameOf, tyIdOf_get hs htn]
+  obtain rfl : r = .task := by rw [kindOf_cls ht name]; rfl
+  rw [Program.Fits, hasTy_ref (.inl hk) (by rw [ht]; rfl)]
+  exact hasTy_ofKind (by rw [ht]; rfl) (by rw [ht]; rfl) rfl
 
 theorem Value.ofKind_fault {v : Value} (h : v.ofKind .fault = true) : ∃ n, v = .fault n := by
   cases v <;> simp_all [Value.ofKind]
@@ -336,7 +335,7 @@ theorem enter_ok {store : Store} (hc : check p = .ok ()) {eid : Nat} (he : eid <
 /-! ## Handing an exit to the caller -/
 
 theorem deliver_ok (hc : check p = .ok ()) {st : State} {rest : List Frame} {callee : Nat} {k : ExitKind}
-    {vs : List Value} {given : List UInt64} (hrun : st.status = .run) (hstore : p.storeOk st.store)
+    {vs : List Value} {given : List Value} (hrun : st.status = .run) (hstore : p.storeOk st.store)
     (hcallers : CallersOk p ec callee rest) {c : Contract}
     (hcon : p.contractOf (p.entry callee).name = some c) {x : ExitSpec} (hx : x ∈ c.exits) (hk : x.kind = k)
     (hstop : k = .stop → ec = .run) (hctx : vs.all (·.inCtx ec) = true)
@@ -344,7 +343,7 @@ theorem deliver_ok (hc : check p = .ok ()) {st : State} {rest : List Frame} {cal
     (hpty : ∀ e j (h1 : j < vs.length) (h2 : j < (exitTys (ctxOf p e) c k).size),
       p.subsetTy (exitTys (ctxOf p e) c k)[j] = true → p.Fits vs[j] (exitTys (ctxOf p e) c k)[j])
     (hgiven : ∀ e, given = pickTokens vs (exitGive (ctxOf p e) c k))
-    {handed : List UInt64} (hhand : c.final = false → handed = []) :
+    {handed : List Value} (hhand : c.final = false → handed = []) :
     Inv p ec (deliver p st rest k vs given handed) := by
   cases rest with
   | nil => simp [deliver, Inv]

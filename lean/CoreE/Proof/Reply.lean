@@ -43,7 +43,7 @@ theorem reply_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ 
     {arm : Arm} {cb : List VarId → Cfg}
     (hzB : arm.binds ∈ blk.edge.armBinds.toList) (ht : arm.target ∈ blk.edge.targets.toList)
     (ha : ArmTo ke T W c.live arm y.tag y.payload.toList cb) (hlen : vals.length = y.payload.size)
-    (ids acquired : List UInt64) :
+    (ids acquired : List Value) :
     ∃ ps f, takeArm (kprog cx es) { fr with held := ids } arm vals acquired =
         .ok { f with held := ids ++ acquired } ∧
       f.pc = 0 ∧ W f.block = some (cb ps) ∧ Agrees cx ke T W eid σ st c f vs ∧
