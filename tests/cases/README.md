@@ -37,8 +37,8 @@ the specification alone, without a result, a title or a mark:
   allowed two results.
 - It refused the same lines, though not always at the same place in them. One
   line more was a mistake of a case, and one was left open by the text.
-- Of 292 mistakes made by `mutants.py` in 30 programs it found all, and nothing
-  else that a case had wrong but that same line.
+- It found all 292 mistakes that `mutants.py` had made in 30 programs, and refused
+  nothing else in them but the line of that same case.
 - The sentences that it had to read twice were then made plainer (`558356b1`).
 
 `python tests/cases/index.py` checks the form of the cases, names the rules
