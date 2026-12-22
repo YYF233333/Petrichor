@@ -76,7 +76,7 @@ storage dict.size[K, V](Dictionary[K, V]): int ro shared
 storage dict.writable[K, V](Dictionary[K, V]): bool ro shared
 request rt.fail.K(Site) fails K { failed(Fault) fault }
 request rt.fail_with.K(Site, String) borrow [1] { failed(Fault) fault }
-request value.copy[T](T) borrow [0] yields { done(T) failed(Fault) fault }
+request value.copy[T](T) borrow [0] { done(T) failed(Fault) fault }
 request value.drop[T](T) take [0] yields releases { done() }
 request object.hold[script.C](Unowned[script.C]) yields { done(script.C) failed(Fault) fault }
 request text.concat(String, String) borrow [0, 1] { done(String) }
