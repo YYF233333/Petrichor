@@ -212,6 +212,7 @@ def items : (i : Item) → i.Ans
   | .type d p => types.lookup (d, p)
   | .const d =>
     if d.file = 0 ∧ 4 ≤ d.path ∧ d.path ≤ 6 then .value (.int (d.path - 4).toNat.toInt64) else .failed
+  | .legal d => d != broken
   | i => (inferInstance : Inhabited i.Ans).default
 
 def legal : DeclView := ⟨facts shared, items⟩

@@ -1,0 +1,383 @@
+import Front.Place
+import Front.Resolve
+
+/-
+What the front end reports: every error and warning of spec chapters 1 to 7
+that Lean finds. tests/front/diagnostics.txt has the rules behind each, together
+with those that C++ finds.
+
+An `Issue` says what is wrong, in names and types and not in words. The text
+that a user reads is made from it in one place, when a tool asks. Tests compare
+its `code` and its place.
+
+Where an error stands, for a rule that does not say it:
+
+1. A value, type or name that is wrong: there, at the smallest node that would
+   have to change. If the name as such is wrong (not declared, declared twice,
+   private), at the name; if an operator does not take its operands, at the
+   operator.
+2. Something that does not fit something else: at what is used, not at what it is
+   used for. Of two declarations that exclude each other, at the later one, or
+   at both if they are in different files. The other one is in `also`.
+3. Something that is missing: at what lacks it. That is the declaration (at its
+   name), the arguments of the call, or the subject of the `match`.
+4. A circle: at every declaration in it.
+-/
+
+namespace Out
+open Syntax SyntaxKinds Types
+open Front (DeclView)
+
+/-- What a type can lack: a capability (§3.6.1), a value that can be built
+(§3.6.2), or the form of an exported property (§6.5). -/
+inductive Ability where
+  | default | ord | native | data | nativeKey | finite | exported
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Why an annotation or a modifier does not fit where it is written
+(§2.5). -/
+inductive Misuse where
+  /-- It is for declarations of another kind. -/
+  | kind
+  /-- It is written twice, or excludes another one of the declaration. -/
+  | clash
+  /-- Only in a class below `Node`. -/
+  | node
+  /-- Only in a file marked `@tool`. -/
+  | tool
+  /-- The variable must have an initial value, or must have none. -/
+  | value
+  /-- Its arguments, by number, kind or value. -/
+  | args
+  /-- The type of the variable. -/
+  | type
+  /-- By name, the host could not tell which type arguments are meant (§6.3.1). -/
+  | generic
+  deriving DecidableEq, Repr, Inhabited
+
+inductive Modifier where
+  | static | async | abstract | typeParams
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Why a member cannot stand for the one above it (§2.6.3). -/
+inductive Mismatch where
+  /-- A method for a property, a static one for one of instances, ... -/
+  | kind
+  | async
+  /-- The numbers of arguments that a call can pass. -/
+  | count
+  | param (i : Nat)
+  | result
+  /-- The type of a property or of a signal's parameters. -/
+  | type
+  /-- Its own type parameters or their constraints. -/
+  | typeParams
+  /-- An interface asks for a `pub` member. -/
+  | pub
+  /-- An interface asks for a property that can be written. -/
+  | write
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Why a place cannot be written (§3.5.5). -/
+inductive Fixed where
+  | const
+  /-- An outer local, in a lambda (§3.3). -/
+  | captured
+  /-- A struct's own fields, in its methods (§2.1.2). -/
+  | structSelf
+  /-- A property without a setter, or one that an interface has as `@readonly`. -/
+  | readonly
+  /-- A part of a value that is not stored anywhere. -/
+  | temporary
+  /-- A character of a string. -/
+  | string
+  deriving DecidableEq, Repr, Inhabited
+
+inductive Issue where
+  -- Names (§2.3, §2.4)
+  | undeclared (name : NameId)
+  /-- `of` is the type that lacks it, if it is one. -/
+  | noMember (name : NameId) (of : Option Ty)
+  /-- The upper bounds of a type parameter give different members (§2.7.3). -/
+  | ambiguousMember (name : NameId)
+  /-- Not `pub`, and used from outside. -/
+  | notPub (name : NameId)
+  /-- Instance state, `self` or `super` where there is no instance. -/
+  | noSelf
+  /-- `super` as anything but a call (§2.6.3). -/
+  | superValue
+  /-- `_init`, but not by `super` in another `_init` (§2.2, §2.6.3). -/
+  | initCall
+  /-- `super` leads to a method without a body (§2.6.3). -/
+  | noBody (name : NameId)
+  /-- A name in a second place of one scope. -/
+  | duplicate (name : NameId)
+  /-- The name of an inherited member that cannot be overridden (§2.2). -/
+  | inherited (name : NameId)
+  /-- A `class_name` that the project, the engine or the language has given
+  another meaning (§2.1.1). -/
+  | taken (name : NameId)
+  /-- `new` for a method (§2.2). -/
+  | reserved (name : NameId)
+  /-- No file is there (§6.3.4). -/
+  | noFile (path : String)
+  -- Types as written (§2.6, §2.7)
+  | notType
+  | typeArgs (want got : Nat)
+  /-- `void` for a value (§2.6.1). -/
+  | voidPlace
+  /-- What `extends` or `implements` cannot name (§2.1.1). -/
+  | notBase
+  /-- What no constraint can name (§2.7.1). -/
+  | notBound
+  /-- Two constraints that no type meets (§2.7.3). -/
+  | boundsExclude
+  /-- A type argument, or the type of `@parent` or `@owner`, that is not below
+  the class or interface asked for. -/
+  | notBelow (is wants : Ty)
+  | lacks (type : Ty) (what : Ability)
+  /-- What is only known through itself (§2.1.1, §2.3, §3.2.2, §3.6.3, §6.6.3). -/
+  | cycle (through : List Front.Item)
+  -- Declarations (§2.1 to §2.6)
+  /-- Neither a type nor anything that tells it. -/
+  | needsType (name : NameId)
+  /-- A type in a public declaration that is not public itself (§2.4). -/
+  | leaks (name : NameId)
+  | annotation (name : NameId) (why : Misuse)
+  | modifier (what : Modifier)
+  /-- A function whose signature a rule fixes: `_init`, `_static_init`, an
+  accessor. -/
+  | signature (is wants : Ty)
+  | override (name : NameId) (why : Mismatch)
+  /-- Members without a body, in a class not marked `@abstract` (§2.1.1). -/
+  | unimplemented (names : List NameId)
+  /-- The interfaces above ask for different things (§2.1.3). -/
+  | parentsClash (name : NameId)
+  /-- The number after the largest `int` (§2.1.4). -/
+  | enumOverflow
+  -- Values and their types (§3.1 to §3.5)
+  | mismatch (is wants : Ty)
+  /-- A `void` call, or a name that stands for no value, where one is needed. -/
+  | noValue
+  /-- Nothing says which type it has: `[]` alone, `None` alone (§3.2.3). -/
+  | untyped
+  | noCommonType (types : List Ty)
+  | noOperator (op : BinaryOp) (left right : Ty)
+  | noUnary (op : UnaryOp) (operand : Ty)
+  | notTestable (is target : Ty)
+  /-- `T?`, `void` or a type parameter after `is` or `as` (§3.1.3). -/
+  | badTarget (type : Ty)
+  -- Calls (§3.3, §3.5.4)
+  | notCallable (type : Ty)
+  | argCount (min : Nat) (max : Option Nat) (got : Nat)
+  /-- `name = value` where arguments have no names, or a place for them that is
+  no field of the class. -/
+  | namedArg (name : NameId)
+  /-- Fields that the construction has to give, and does not (§2.1.2, §5.1.2). -/
+  | missingFields (names : List NameId)
+  /-- No candidate takes the arguments, or several do equally well (§3.3). -/
+  | overload (args : List Ty) (several : Bool)
+  /-- Type parameters that nothing determines (§2.7.2). -/
+  | needsTypeArgs (names : List NameId)
+  | abstractNew (name : NameId)
+  /-- The lengths that a `bind` leaves have no one signature (§3.3). -/
+  | bindLengths
+  -- Tasks, signals, `?` (§3.4)
+  | awaitPlace
+  | notAwaitable (type : Ty)
+  | tryPlace
+  | notTryable (type : Ty)
+  /-- `?` leaves the function with something it does not return. -/
+  | tryResult (is result : Ty)
+  /-- A `Task` or a `Result` that nobody takes (§3.4.2). -/
+  | dropped (type : Ty)
+  -- Flow (§3.7, §5.1.1)
+  | unassigned (name : NameId)
+  /-- A member that certainly has no value yet (§5.1.1). -/
+  | emptySlot (name : NameId)
+  | notWritable (why : Fixed)
+  /-- `return e` in a function that returns `void`. -/
+  | returnsValue
+  | returnsNothing (wants : Ty)
+  /-- The end can be reached without a value. -/
+  | noReturn (wants : Ty)
+  | outsideLoop
+  | notIterable (type : Ty)
+  /-- The types at a loop's head do not settle (§3.7.2). -/
+  | loopTypes (names : List NameId)
+  -- Constants (§3.6.3)
+  | notConst
+  /-- Computing it fails, whenever it is done (§3.6.3). -/
+  | constFails
+  -- Patterns (§3.8)
+  /-- `names` are the cases without a branch; none, if a branch for everything
+  else is missing. -/
+  | notExhaustive (names : List NameId)
+  /-- A pattern of this form matches no value of the type. -/
+  | badPattern (type : Ty)
+  /-- The alternatives of a branch do not bind the same (§3.8). -/
+  | alternatives (name : NameId)
+  -- Scenes (§6.6.2)
+  | noNode (path : String)
+  -- Warnings and hints
+  /-- `@onready` may overwrite what the scene has stored for `@export` (§2.2). -/
+  | onreadyExport
+  /-- It changes a resource that other places share (§7.1.2). -/
+  | sharedResource
+  /-- Text of one kind is made from another where that costs (§7.1.2). -/
+  | textConversion
+  /-- `get_node_or_null` finds nothing in any scene (§6.6.2). -/
+  | nodeNowhere (path : String)
+  /-- `/root/X` finds a node by its name, not the autoload `X` (§6.6.2). -/
+  | rootPath (name : NameId)
+  deriving DecidableEq, Inhabited
+
+/-- For a list of issues, warnings and hints do not count. -/
+inductive Severity where
+  | error | warning | hint
+  deriving DecidableEq, Repr, Inhabited
+
+/-- What kind of place an issue stands at. -/
+inductive Stands where
+  | node | name | operator
+  /-- The name of a declaration, or its node where it has none: the class of a
+  file without `class_name`, a lambda. -/
+  | declaration
+  deriving DecidableEq, Repr, Inhabited
+
+namespace Issue
+
+/-- By which tests, `@warning_ignore` and the tools know it. -/
+def code : Issue → String
+  | .undeclared _ => "undeclared"
+  | .noMember .. => "no_member"
+  | .ambiguousMember _ => "ambiguous_member"
+  | .notPub _ => "not_pub"
+  | .noSelf => "no_self"
+  | .superValue => "super_value"
+  | .initCall => "init_call"
+  | .noBody _ => "no_body"
+  | .duplicate _ => "duplicate"
+  | .inherited _ => "inherited"
+  | .taken _ => "taken"
+  | .reserved _ => "reserved"
+  | .noFile _ => "no_file"
+  | .notType => "not_type"
+  | .typeArgs .. => "type_args"
+  | .voidPlace => "void_place"
+  | .notBase => "not_base"
+  | .notBound => "not_bound"
+  | .boundsExclude => "bounds_exclude"
+  | .notBelow .. => "not_below"
+  | .lacks .. => "lacks"
+  | .cycle _ => "cycle"
+  | .needsType _ => "needs_type"
+  | .leaks _ => "leaks"
+  | .annotation .. => "annotation"
+  | .modifier _ => "modifier"
+  | .signature .. => "signature"
+  | .override .. => "override"
+  | .unimplemented _ => "unimplemented"
+  | .parentsClash _ => "parents_clash"
+  | .enumOverflow => "enum_overflow"
+  | .mismatch .. => "mismatch"
+  | .noValue => "no_value"
+  | .untyped => "untyped"
+  | .noCommonType _ => "no_common_type"
+  | .noOperator .. => "no_operator"
+  | .noUnary .. => "no_unary"
+  | .notTestable .. => "not_testable"
+  | .badTarget _ => "bad_target"
+  | .notCallable _ => "not_callable"
+  | .argCount .. => "arg_count"
+  | .namedArg _ => "named_arg"
+  | .missingFields _ => "missing_fields"
+  | .overload .. => "overload"
+  | .needsTypeArgs _ => "needs_type_args"
+  | .abstractNew _ => "abstract_new"
+  | .bindLengths => "bind_lengths"
+  | .awaitPlace => "await_place"
+  | .notAwaitable _ => "not_awaitable"
+  | .tryPlace => "try_place"
+  | .notTryable _ => "not_tryable"
+  | .tryResult .. => "try_result"
+  | .dropped _ => "dropped"
+  | .unassigned _ => "unassigned"
+  | .emptySlot _ => "empty_slot"
+  | .notWritable _ => "not_writable"
+  | .returnsValue => "returns_value"
+  | .returnsNothing _ => "returns_nothing"
+  | .noReturn _ => "no_return"
+  | .outsideLoop => "outside_loop"
+  | .notIterable _ => "not_iterable"
+  | .loopTypes _ => "loop_types"
+  | .notConst => "not_const"
+  | .constFails => "const_fails"
+  | .notExhaustive _ => "not_exhaustive"
+  | .badPattern _ => "bad_pattern"
+  | .alternatives _ => "alternatives"
+  | .noNode _ => "no_node"
+  | .onreadyExport => "onready_export"
+  | .sharedResource => "shared_resource"
+  | .textConversion => "text_conversion"
+  | .nodeNowhere _ => "node_nowhere"
+  | .rootPath _ => "root_path"
+
+def severity : Issue → Severity
+  | .onreadyExport | .sharedResource => .warning
+  | .textConversion | .nodeNowhere _ | .rootPath _ => .hint
+  | _ => .error
+
+def stands : Issue → Stands
+  | .undeclared _ | .noMember .. | .ambiguousMember _ | .notPub _ | .duplicate _ | .inherited _
+  | .taken _ | .reserved _ | .needsType _ | .annotation .. | .modifier _ | .signature ..
+  | .override .. | .parentsClash _ | .enumOverflow | .namedArg _ | .leaks _ | .onreadyExport => .name
+  | .noOperator .. | .noUnary .. => .operator
+  | .unimplemented _ | .cycle _ | .noReturn _ => .declaration
+  | _ => .node
+
+/-- The place is of the kind that the issue stands at. -/
+def fits (i : Issue) (s : Spot) : Bool :=
+  match i.stands, s with
+  | .node, .node _ | .name, .name _ | .operator, .operator .. | .declaration, .name _
+  | .declaration, .node _ => true
+  | _, _ => false
+
+end Issue
+
+/-- One thing reported. What `also` points to follows from the issue: the other
+declaration, the places that make the circle, the scenes without the node. -/
+structure Diag where
+  issue : Issue
+  at_   : Place
+  also  : List Related := []
+  deriving DecidableEq, Inhabited
+
+namespace Diag
+
+def isError (d : Diag) : Bool := d.issue.severity == .error
+
+/-- By which two reports are the same one: the types and names in it can differ
+between two versions of a declaration that it mentions. -/
+def key (d : Diag) : String × Place := (d.issue.code, d.at_)
+
+/-- Its places are in the trees `rs` of the piece `p`, or known without, and its
+own is of the kind that the issue asks for. -/
+def on (v : DeclView) (p : Piece) (rs : List Raw) (d : Diag) : Bool :=
+  d.at_.on v p rs && d.issue.fits d.at_.spot && d.also.all (·.on v p rs)
+
+end Diag
+
+/-! ## The errors of a written type -/
+
+/-- An error that `Front.Resolve` gives for a type or a header, at the node
+`at_` of the declaration's tree. -/
+def ofWhy (p : Piece) (at_ : UInt32) : Front.DeclView.Why → Diag
+  | .undeclared n => ⟨.undeclared n, ⟨p, .name at_⟩, []⟩
+  | .noMember n => ⟨.noMember n none, ⟨p, .name at_⟩, []⟩
+  | .notType => ⟨.notType, ⟨p, .node at_⟩, []⟩
+  | .arity want got => ⟨.typeArgs want got, ⟨p, .node at_⟩, []⟩
+  | .void => ⟨.voidPlace, ⟨p, .node at_⟩, []⟩
+  | .noFile path => ⟨.noFile path, ⟨p, .node at_⟩, []⟩
+
+end Out

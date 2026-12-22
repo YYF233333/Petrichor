@@ -7,3 +7,6 @@ import Front.Sample
 import Front.Proof.Hier
 import Front.Proof.Resolve
 import Front.Proof.Sample
+import Front.Out
+import Front.OutSample
+import Front.Proof.OutSample
