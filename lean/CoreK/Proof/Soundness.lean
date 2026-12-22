@@ -25,7 +25,7 @@ theorem frame_blk {fr : Frame} (hb : fr.block < (p.entry fr.entry).blocks.size) 
   simp [Frame.blk, hb]
 
 /-- The holdings left after taking positions `pos` of the arguments. -/
-theorem take_args {env : Env} {S S' : List VarId} {held : List UInt64} {args : Array Atom} {vs : List Value}
+theorem take_args {env : Env} {S S' : List VarId} {held : List Value} {args : Array Atom} {vs : List Value}
     {pos : Array UInt32} (hheld : held.Perm (flat env S)) (ht : takeAll S (picks args pos) = some S')
     (hvs : evalAtoms env args.toList = some vs) (hpos : ∀ k ∈ pos.toList, k.toNat < args.size) :
     ∃ h', eraseAll held (pickTokens vs pos) = some h' ∧ h'.Perm (flat env S') ∧ ∀ y ∈ S', y ∈ S := by
@@ -52,7 +52,7 @@ theorem handOf_flat {p : Program} {cx : Ctx} {b i : Nat} {S : List VarId} {fr : 
     exact ⟨v, hv⟩
   simp [handOf, hvs, hf]
 
-theorem eraseAll_self {h l : List UInt64} (hp : h.Perm l) : eraseAll h l = some [] := by
+theorem eraseAll_self {h l : List Value} (hp : h.Perm l) : eraseAll h l = some [] := by
   obtain ⟨h', e, p'⟩ := eraseAll_perm (l := l) (r := []) (by simpa using hp)
   rw [e, List.perm_nil.mp p']
 
@@ -74,10 +74,11 @@ theorem ownPos_lt {ts : Array TyId} {n : Nat} (hlen : n = ts.size) :
   rw [hlen, UInt32.toNat_ofNat']
   exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) (List.mem_range.mp (List.mem_filter.mp hj).1)
 
-/-- A fault or stop hands over no objects with its payload. -/
-theorem pickTokens_plain {v : Value} {k : Kind} (hv : v.ofKind k = true) (hk : k.isCls = false)
+/-- A fault or stop hands over nothing with its payload. -/
+theorem pickTokens_plain {v : Value} {k : Kind} (hv : v.ofKind k = true) (hk : k.isBase = true) (hc : k.isCls = false)
     (pos : Array UInt32) : [] = pickTokens [v] pos := by
-  have ht : v.tokens = [] := by cases v <;> cases k <;> simp_all [Value.ofKind, Value.tokens, Kind.isCls]
+  have ht : v.tokens = [] := by
+    cases v <;> first | rfl | (cases k <;> simp_all [Value.ofKind, Kind.isBase, Kind.isCls])
   symm
   apply List.flatMap_eq_nil_iff.mpr
   intro i _
@@ -336,7 +337,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           obtain ⟨j, hj, rfl⟩ := arm_index hmem
           have hca := forIdx_ok harms j hj
           simp [Array.getElem?_eq_getElem hj, htag] at hca
-          obtain ⟨f, hf, hok, he⟩ := takeArm_one hc hfe hb hrel (hsite j hj) hca (.obj (UInt64.ofNat i))
+          obtain ⟨f, hf, hok, he⟩ := takeArm_one hc hfe hb hrel (hsite j hj) hca (.handle i)
             (taskRef_ty_ok G.sigma fr.entry _) rfl
             ((facts_ready G hb hrel.facts).append (isRunOf_ready hx hv st.store))
           simp only [caseTag, hfind', hf]
@@ -511,7 +512,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
               obtain ⟨f, hf, hok, he⟩ := takeArm_none hc hfe hb hrel hd (kept_ready G hb hrel.facts store')
               simp only [hf, hdeep, Bool.false_eq_true, ↓reduceIte]
               exact inv_of hrun hstore' hok (he ▸ hcallers)
-          have hta := G.sigma.part (t := (ctxOf p fr.entry).varTy q) (a := ta) (.inr (.inr hk))
+          have hta := G.sigma.part (t := (ctxOf p fr.entry).varTy q) (a := ta) (.inr (.inr (.inl hk)))
           obtain ⟨f, hf, hok, he⟩ := takeArm_one hc hfe hb hrel (j := 0)
             (arm := { tag := "resume", binds := #[z], target := t1 })
             (fun k hk => by simp at hk; subst hk; simpa using hz) h1
@@ -556,7 +557,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       (fun e j h1 h2 hs => by
         simp at h1; subst h1
         exact fault_ty_ok G.sigma hvk hs)
-      (fun _ => pickTokens_plain hvk (by decide) _)
+      (fun _ => pickTokens_plain hvk rfl rfl _)
       (fun hf => by rw [hand_empty hfin hf]; rfl)
   | endStop a hand =>
     rw [hedge] at hchk
@@ -573,7 +574,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       (fun e j h1 h2 hs => by
         simp at h1; subst h1
         exact reason_ty_ok G.sigma hvk hs)
-      (fun _ => pickTokens_plain hvk (by decide) _)
+      (fun _ => pickTokens_plain hvk rfl rfl _)
       (fun hf => by rw [hand_empty hfin hf]; rfl)
 
 /-! ## Steps, runs and the theorem -/

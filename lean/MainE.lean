@@ -84,6 +84,12 @@ def counterRt : List Slot :=
   [((liveSlot, [ref 1 1]), .bool true), (("rt.object_alive", [obj 1]), .bool true),
    (("rt.object_alive", [obj 2]), .bool true), (("rt.depth", []), .int 0)]
 
+/-- A reference to a `script.Plain` of `body-s09-no-extends.e`, a `RefCounted`. -/
+def plain : Value := .bound (0x8000000000000000 ||| 1) 1
+
+/-- The member slot of `body-s09-no-extends.e`. -/
+def plainSlot : String := "member.script.Plain.count"
+
 /-- A store of `body-counter.e` by its storages' order: the member slot, then the
 runtime slots. -/
 def counterStore (xs : List Slot) : Store :=
@@ -115,8 +121,8 @@ def depthStore (d : Int64) : Store := ({} : Store).insert (0, []) (.int d)
 /-- Runs of the fixtures, with the outcome the spec gives (§8.2.1, §4.3.1). -/
 def runCases : List RunCase := [
   { file := "merge-move.e", entry := "f", args := [.bool true]
-    script := [reply 0 [obj 9], reply 0 []]
-    expect := "make(1); consume(obj9) => ok(2) gives []" },
+    script := [reply 0 [item 9], reply 0 []]
+    expect := "make(1); consume(ref9) => ok(2) gives []" },
   { file := "prims.e", entry := "prims", args := [.int (-7), .int 2, .bool true]
     expect := " => ok(-1, false) gives []" },
   { file := "prims.e", entry := "prims", args := [.int 7, .int 0, .bool false]
@@ -138,22 +144,22 @@ def runCases : List RunCase := [
   { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, ref 1 1]
     store := counterRt
     script := [replyC 0 [obj 2], replyC 0 [.ticket 5], .resume .unit (counterStore (counterRt ++ [((countSlot, [ref 1 1]), .int 1)]))]
-    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[obj0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty; await ticket5; load rt.task_plan[obj0]=Empty; load rt.binding_live.script.Counter[obj1@1]=Full(true); load member.script.Counter.count[obj1@1]=Full(1); swap member.script.Counter.count[obj1@1]:3<-Full(1); load member.script.Counter.count[obj1@1]=Full(3); load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty => ok() gives []" },
+    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[#0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty; await ticket5; load rt.task_plan[#0]=Empty; load rt.binding_live.script.Counter[obj1@1]=Full(true); load member.script.Counter.count[obj1@1]=Full(1); swap member.script.Counter.count[obj1@1]:3<-Full(1); load member.script.Counter.count[obj1@1]=Full(3); load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty => ok() gives []" },
   { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, ref 1 1]
     store := counterRt, script := [replyC 0 [obj 2], replyC 0 [.ticket 5], .stop (.reason 4) {}]
-    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[obj0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty; await ticket5 => stop(reason4) gives []" },
+    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[#0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty; await ticket5 => stop(reason4) gives []" },
   { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, ref 1 1]
     store := setSlot counterRt ("rt.object_alive", [obj 1]) (.bool false), script := [reply 0 [.fault 6]]
     expect := "rt.fail.ObjectFreed(site) => fault(fault6) gives []" },
   { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, ref 1 1]
     store := counterRt
     script := [replyC 0 [obj 2] (setSlot counterRt ("rt.object_alive", [obj 2]) (.bool false)), reply 0 [.fault 6]]
-    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[obj0]=Empty; rt.fail.SignalSourceGone(site) => fault(fault6) gives []" },
+    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[#0]=Empty; rt.fail.SignalSourceGone(site) => fault(fault6) gives []" },
   { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, ref 1 1]
     store := counterRt
     script := [replyC 0 [obj 2], replyC 0 [.ticket 5],
       .resume .unit (counterStore (setSlot counterRt ("rt.depth", []) (.int 1024))), reply 0 [.fault 8]]
-    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[obj0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty; await ticket5; rt.fail.CallDepth(site) => fault(fault8) gives []" },
+    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[#0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty; await ticket5; rt.fail.CallDepth(site) => fault(fault8) gives []" },
   -- After the script came back to object 1, the reference formed under binding 1 reads,
   -- writes and calls nothing of the new instance; one under binding 2 does (§4.2.2 point 2).
   { file := "body-counter.e", entry := "script.Counter.step", args := [.ctx .sync 0, ref 1 1, .int 4]
@@ -171,79 +177,79 @@ def runCases : List RunCase := [
   { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, ref 1 1]
     store := reattached
     script := [replyC 0 [obj 2] reattached, replyC 0 [.ticket 5] reattached, .resume .unit (counterStore reattached), reply 0 [.fault 6]]
-    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[obj0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty; await ticket5; load rt.task_plan[obj0]=Empty; load rt.binding_live.script.Counter[obj1@1]=Full(false); rt.fail.BindingTerminated(site) => fault(fault6) gives []" },
+    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[#0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty; await ticket5; load rt.task_plan[#0]=Empty; load rt.binding_live.script.Counter[obj1@1]=Full(false); rt.fail.BindingTerminated(site) => fault(fault6) gives []" },
   { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, ref 1 2]
     store := reattached
     script := [replyC 0 [obj 2] reattached, replyC 0 [.ticket 5] reattached, .resume .unit (counterStore reattached)]
-    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[obj0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty; await ticket5; load rt.task_plan[obj0]=Empty; load rt.binding_live.script.Counter[obj1@2]=Full(true); load member.script.Counter.count[obj1@2]=Full(5); swap member.script.Counter.count[obj1@2]:7<-Full(5); load member.script.Counter.count[obj1@2]=Full(7); load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty => ok() gives []" },
+    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[#0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty; await ticket5; load rt.task_plan[#0]=Empty; load rt.binding_live.script.Counter[obj1@2]=Full(true); load member.script.Counter.count[obj1@2]=Full(5); swap member.script.Counter.count[obj1@2]:7<-Full(5); load member.script.Counter.count[obj1@2]=Full(7); load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty => ok() gives []" },
   -- A view to a script class keeps the binding; one to an engine class keeps the object alone.
   { file := "view-binding.e", entry := "views", args := [ref 1 2]
     expect := " => ok(obj1@2, obj1) gives []" },
   -- The stop self-check (§8.2.3 point 5): a planned stop ends a task at its next check, and a
   -- helper called in it; sync(i) does not look.
   { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, ref 1 1]
-    store := counterRt, script := [replyC 0 [obj 2] (counterRt ++ [(("rt.task_plan", [obj 0]), .reason 9)])]
-    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[obj0]=Full(reason9) => stop(reason9) gives []" },
+    store := counterRt, script := [replyC 0 [obj 2] (counterRt ++ [(("rt.task_plan", [.handle 0]), .reason 9)])]
+    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[#0]=Full(reason9) => stop(reason9) gives []" },
   { file := "body-counter.e", entry := "script.Counter.step", args := [.ctx .run 0, ref 1 1, .int 4]
-    store := counterRt ++ [((countSlot, [ref 1 1]), .int 5), (("rt.task_plan", [obj 0]), .reason 9)]
-    expect := "load member.script.Counter.count[obj1@1]=Full(5); swap member.script.Counter.count[obj1@1]:4<-Full(5); load member.script.Counter.count[obj1@1]=Full(4); load rt.task_plan[obj0]=Full(reason9) => stop(reason9) gives []" },
+    store := counterRt ++ [((countSlot, [ref 1 1]), .int 5), (("rt.task_plan", [.handle 0]), .reason 9)]
+    expect := "load member.script.Counter.count[obj1@1]=Full(5); swap member.script.Counter.count[obj1@1]:4<-Full(5); load member.script.Counter.count[obj1@1]=Full(4); load rt.task_plan[#0]=Full(reason9) => stop(reason9) gives []" },
   -- A stop after task.start releases the Task[()] it got through task.release(Task).
   { file := "body-counter.e", entry := "script.Counter._ready", args := [.ctx .run 0, ref 1 1]
-    store := counterRt, script := [replyC 0 [obj 7] (counterRt ++ [(("rt.task_plan", [obj 0]), .reason 9)]), replyC 0 []]
-    expect := "task.start.script.Counter.tick(run0, obj1@1); load rt.task_plan[obj0]=Full(reason9); task.release(obj7) => stop(reason9) gives []" },
+    store := counterRt, script := [replyC 0 [.handle 7] (counterRt ++ [(("rt.task_plan", [.handle 0]), .reason 9)]), replyC 0 []]
+    expect := "task.start.script.Counter.tick(run0, obj1@1); load rt.task_plan[#0]=Full(reason9); task.release(#7) => stop(reason9) gives []" },
   { file := "body-counter.e", entry := "script.Counter.step", args := [.ctx .sync 0, ref 1 1, .int 4]
-    store := counterRt ++ [((countSlot, [ref 1 1]), .int 5), (("rt.task_plan", [obj 0]), .reason 9)]
+    store := counterRt ++ [((countSlot, [ref 1 1]), .int 5), (("rt.task_plan", [.handle 0]), .reason 9)]
     expect := "load member.script.Counter.count[obj1@1]=Full(5); swap member.script.Counter.count[obj1@1]:4<-Full(5); load member.script.Counter.count[obj1@1]=Full(4) => ok(4) gives []" },
   { file := "body-counter.e", entry := "script.Counter.extends._ready", args := [.ctx .sync 0, ref 1 1]
-    store := counterRt, script := [replyC 0 [obj 7], replyC 0 [], replyC 0 []]
-    expect := "task.start.script.Counter.tick(sync0, obj1@1); task.detach(obj7, obj1@1); task.release(obj7) => ok() gives []" },
+    store := counterRt, script := [replyC 0 [.handle 7], replyC 0 [], replyC 0 []]
+    expect := "task.start.script.Counter.tick(sync0, obj1@1); task.detach(#7, obj1@1); task.release(#7) => ok() gives []" },
   { file := "body-counter.e", entry := "script.Counter.extends._ready", args := [.ctx .sync 0, ref 1 1]
-    store := counterRt, script := [replyC 0 [obj 7], replyC 1 [.fault 2], replyC 0 []]
-    expect := "task.start.script.Counter.tick(sync0, obj1@1); task.detach(obj7, obj1@1); task.release(obj7) => fault(fault2) gives []" },
+    store := counterRt, script := [replyC 0 [.handle 7], replyC 1 [.fault 2], replyC 0 []]
+    expect := "task.start.script.Counter.tick(sync0, obj1@1); task.detach(#7, obj1@1); task.release(#7) => fault(fault2) gives []" },
   { file := "body-counter.e", entry := "script.Counter.extends._ready", args := [.ctx .sync 0, ref 1 1]
     store := setSlot counterRt ("rt.depth", []) (.int 1024), script := [reply 0 [.fault 8]]
     expect := "rt.fail.CallDepth(site) => fault(fault8) gives []" },
-  { file := "scopes.e", entry := "nest", args := [obj 1, .int 5, .fault 9]
-    script := [reply 0 [obj 10], reply 0 [obj 11], reply 0 [.int 7], rel, reply 0 [.int 3], rel, rel]
-    expect := "make(5); make(6); use(obj11); release(obj11); use(obj10); release(obj10); release(obj1) => ok(3) gives []" },
-  { file := "scopes.e", entry := "nest", args := [obj 1, .int (-1), .fault 9]
-    script := [reply 0 [obj 10], reply 0 [obj 11], rel, rel, rel]
-    expect := "make(-1); make(0); release(obj11); release(obj10); release(obj1) => ok(-1) gives []" },
-  { file := "scopes.e", entry := "nest", args := [obj 1, .int 5, .fault 9]
-    script := [reply 0 [obj 10], reply 0 [obj 11], reply 0 [.int 0], rel, rel, rel]
-    expect := "make(5); make(6); use(obj11); release(obj11); release(obj10); release(obj1) => fault(fault9) gives []" },
-  { file := "scopes.e", entry := "nest", args := [obj 1, .int 5, .fault 9]
+  { file := "scopes.e", entry := "nest", args := [item 1, .int 5, .fault 9]
+    script := [reply 0 [item 10], reply 0 [item 11], reply 0 [.int 7], rel, reply 0 [.int 3], rel, rel]
+    expect := "make(5); make(6); use(ref11); release(ref11); use(ref10); release(ref10); release(ref1) => ok(3) gives []" },
+  { file := "scopes.e", entry := "nest", args := [item 1, .int (-1), .fault 9]
+    script := [reply 0 [item 10], reply 0 [item 11], rel, rel, rel]
+    expect := "make(-1); make(0); release(ref11); release(ref10); release(ref1) => ok(-1) gives []" },
+  { file := "scopes.e", entry := "nest", args := [item 1, .int 5, .fault 9]
+    script := [reply 0 [item 10], reply 0 [item 11], reply 0 [.int 0], rel, rel, rel]
+    expect := "make(5); make(6); use(ref11); release(ref11); release(ref10); release(ref1) => fault(fault9) gives []" },
+  { file := "scopes.e", entry := "nest", args := [item 1, .int 5, .fault 9]
     script := [reply 1 [.fault 4], rel]
-    expect := "make(5); release(obj1) => fault(fault4) gives []" },
-  { file := "scopes.e", entry := "nest", args := [obj 1, .int 5, .fault 9]
-    script := [reply 0 [obj 10], reply 0 [obj 11], reply 1 [.fault 4], rel, rel, rel]
-    expect := "make(5); make(6); use(obj11); release(obj11); release(obj10); release(obj1) => fault(fault4) gives []" },
-  { file := "loop.e", entry := "count", args := [obj 1, .int 2]
-    script := [reply 0 [obj 20], reply 0 [.int 5], rel, reply 0 [obj 21], reply 0 [.int 0], rel, rel]
-    expect := "make(0); use(obj20); release(obj20); make(1); use(obj21); release(obj21); release(obj1) => ok(5) gives []" },
-  { file := "loop.e", entry := "count", args := [obj 1, .int 0], script := [rel]
-    expect := "release(obj1) => ok(0) gives []" },
-  { file := "await.e", entry := "task", args := [obj 1, .int 3]
-    script := [reply 0 [obj 30], reply 0 [.ticket 7], reply 0 [obj 31], .stop (.reason 2) {}, rel, rel, rel]
-    expect := "make(3); wait(obj30); make(3); await ticket7 => stop(reason2) gives [] hands [1, 30, 31]" },
-  { file := "await.e", entry := "task", args := [obj 1, .int 3]
-    script := [reply 0 [obj 30], reply 0 [.ticket 7], reply 0 [obj 31], .resume (.int 4) {}, reply 0 [.int 6], rel, rel, rel]
-    expect := "make(3); wait(obj30); make(3); await ticket7; use(obj31); release(obj31); release(obj30) => ok(10) gives [] hands [1]" },
-  { file := "swap.e", entry := "replace", args := [obj 1, obj 2], store := [(("child", [obj 1]), obj 9)]
+    expect := "make(5); release(ref1) => fault(fault4) gives []" },
+  { file := "scopes.e", entry := "nest", args := [item 1, .int 5, .fault 9]
+    script := [reply 0 [item 10], reply 0 [item 11], reply 1 [.fault 4], rel, rel, rel]
+    expect := "make(5); make(6); use(ref11); release(ref11); release(ref10); release(ref1) => fault(fault4) gives []" },
+  { file := "loop.e", entry := "count", args := [item 1, .int 2]
+    script := [reply 0 [item 20], reply 0 [.int 5], rel, reply 0 [item 21], reply 0 [.int 0], rel, rel]
+    expect := "make(0); use(ref20); release(ref20); make(1); use(ref21); release(ref21); release(ref1) => ok(5) gives []" },
+  { file := "loop.e", entry := "count", args := [item 1, .int 0], script := [rel]
+    expect := "release(ref1) => ok(0) gives []" },
+  { file := "await.e", entry := "task", args := [item 1, .int 3]
+    script := [reply 0 [item 30], reply 0 [.ticket 7], reply 0 [item 31], .stop (.reason 2) {}, rel, rel, rel]
+    expect := "make(3); wait(ref30); make(3); await ticket7 => stop(reason2) gives [] hands [ref1, ref30, ref31]" },
+  { file := "await.e", entry := "task", args := [item 1, .int 3]
+    script := [reply 0 [item 30], reply 0 [.ticket 7], reply 0 [item 31], .resume (.int 4) {}, reply 0 [.int 6], rel, rel, rel]
+    expect := "make(3); wait(ref30); make(3); await ticket7; use(ref31); release(ref31); release(ref30) => ok(10) gives [] hands [ref1]" },
+  { file := "swap.e", entry := "replace", args := [item 1, item 2], store := [(("child", [item 1]), item 9)]
     script := [reply 0 [], rel]
-    expect := "swap child[obj1]:obj2<-Full(obj9); consume(obj9); release(obj1) => ok(true) gives []" },
-  { file := "swap.e", entry := "replace", args := [obj 1, obj 2], script := [rel]
-    expect := "swap child[obj1]:obj2<-Empty; release(obj1) => ok(false) gives []" },
-  { file := "swap.e", entry := "clear", args := [obj 1], store := [(("child", [obj 1]), obj 5)], script := [rel]
-    expect := "swap child[obj1]:Empty<-Full(obj5); release(obj5) => ok(true) gives []" },
-  { file := "swap.e", entry := "clear", args := [obj 1]
-    expect := "swap child[obj1]:Empty<-Empty => ok(true) gives []" },
+    expect := "swap child[ref1]:ref2<-Full(ref9); consume(ref9); release(ref1) => ok(true) gives []" },
+  { file := "swap.e", entry := "replace", args := [item 1, item 2], script := [rel]
+    expect := "swap child[ref1]:ref2<-Empty; release(ref1) => ok(false) gives []" },
+  { file := "swap.e", entry := "clear", args := [item 1], store := [(("child", [item 1]), item 5)], script := [rel]
+    expect := "swap child[ref1]:Empty<-Full(ref5); release(ref5) => ok(true) gives []" },
+  { file := "swap.e", entry := "clear", args := [item 1]
+    expect := "swap child[ref1]:Empty<-Empty => ok(true) gives []" },
   { file := "keep.e", entry := "keep", args := [.int 3]
-    script := [reply 0 [obj 80], reply 0 [obj 81], rel, reply 0 []]
-    expect := "make(3); make(3); release(obj80); consume(obj81) => ok(3) gives []" },
+    script := [reply 0 [item 80], reply 0 [item 81], rel, reply 0 []]
+    expect := "make(3); make(3); release(ref80); consume(ref81) => ok(3) gives []" },
   { file := "give.e", entry := "f", args := [.int 3]
-    script := [reply 0 [obj 70, obj 71], rel, rel]
-    expect := "two(3); release(obj71); release(obj70) => ok(3) gives []" },
+    script := [reply 0 [item 70, item 71], rel, rel]
+    expect := "two(3); release(ref71); release(ref70) => ok(3) gives []" },
   { file := "order.e", entry := "order", args := [.int 3]
     script := [reply 0 [.int 4, .int 5], reply 0 [.int 1], .reply 0 [.int 2] (({} : Store).insert (0, [.int 3]) (.int 10))]
     expect := "pair(3); tick(4); tick(5); load cell[3]=Full(10); swap cell[3]:5<-Full(10) => ok(5, false) gives []" },
@@ -251,20 +257,20 @@ def runCases : List RunCase := [
     script := [reply 0 [.int 4, .int 5], reply 0 [.int 1], reply 0 [.int 2], reply 0 [.fault 7]]
     expect := "pair(3); tick(4); tick(5); load cell[3]=Empty; rt.fail.CellEmpty(site) => fault(fault7) gives []" },
   { file := "merge.e", entry := "pick", args := [.bool false, .int 2]
-    script := [reply 0 [obj 40], reply 0 [.int 7], rel]
-    expect := "make(2); use(obj40); release(obj40) => ok(7) gives []" },
+    script := [reply 0 [item 40], reply 0 [.int 7], rel]
+    expect := "make(2); use(ref40); release(ref40) => ok(7) gives []" },
   { file := "merge.e", entry := "pick", args := [.bool true, .int 2]
-    script := [reply 0 [obj 41], reply 0 [.int 8], rel]
-    expect := "make(3); use(obj41); release(obj41) => ok(8) gives []" },
+    script := [reply 0 [item 41], reply 0 [.int 8], rel]
+    expect := "make(3); use(ref41); release(ref41) => ok(8) gives []" },
   { file := "merge.e", entry := "pick", args := [.bool true, .int 2]
     script := [reply 1 [.fault 3]]
     expect := "make(3) => fault(fault3) gives []" },
-  { file := "walk.e", entry := "walk", args := [obj 1, .int 1]
-    script := [reply 0 [obj 50], reply 0 [obj 60], rel, reply 0 [obj 61], rel, rel, rel]
-    expect := "make(1); make(0); release(obj60); make(1); release(obj61); release(obj50); release(obj1) => ok(1) gives []" },
-  { file := "walk.e", entry := "walk", args := [obj 1, .int 1]
-    script := [reply 0 [obj 50], reply 0 [obj 60], rel, reply 1 [.fault 5], rel, rel]
-    expect := "make(1); make(0); release(obj60); make(1); release(obj50); release(obj1) => fault(fault5) gives []" },
+  { file := "walk.e", entry := "walk", args := [item 1, .int 1]
+    script := [reply 0 [item 50], reply 0 [item 60], rel, reply 0 [item 61], rel, rel, rel]
+    expect := "make(1); make(0); release(ref60); make(1); release(ref61); release(ref50); release(ref1) => ok(1) gives []" },
+  { file := "walk.e", entry := "walk", args := [item 1, .int 1]
+    script := [reply 0 [item 50], reply 0 [item 60], rel, reply 1 [.fault 5], rel, rel]
+    expect := "make(1); make(0); release(ref60); make(1); release(ref50); release(ref1) => fault(fault5) gives []" },
   -- Σ⑤ marks which reply is an error; a normal reply may carry a Fault as data.
   { file := "data.e", entry := "look", args := [.int 5], script := [reply 0 [.fault 3]]
     expect := "probe(5) => ok(fault3) gives []" },
@@ -272,88 +278,113 @@ def runCases : List RunCase := [
     expect := "probe(5) => fault(fault3) gives []" },
   -- A final entry releases nothing at its exits and hands the rest to the
   -- finisher in establishment order: o, a, c (a and b are one object).
-  { file := "final.e", entry := "body", args := [obj 1, .int 3]
-    script := [reply 0 [obj 9], reply 0 [obj 5], reply 0 [obj 9], reply 0 [.ticket 7], .resume (.int 4) {}]
-    expect := "make(3); make(3); make(3); wait(obj9); await ticket7 => ok(obj9) gives [9] hands [1, 9, 5]" },
-  { file := "final.e", entry := "body", args := [obj 1, .int 3]
-    script := [reply 0 [obj 9], reply 0 [obj 5], reply 0 [obj 9], reply 0 [.ticket 7], .stop (.reason 2) {}]
-    expect := "make(3); make(3); make(3); wait(obj9); await ticket7 => stop(reason2) gives [] hands [1, 9, 5, 9]" },
-  { file := "final.e", entry := "body", args := [obj 1, .int 3]
-    script := [reply 0 [obj 9], reply 1 [.fault 4]]
-    expect := "make(3); make(3) => fault(fault4) gives [] hands [1, 9]" },
+  { file := "final.e", entry := "body", args := [item 1, .int 3]
+    script := [reply 0 [item 9], reply 0 [item 5], reply 0 [item 9], reply 0 [.ticket 7], .resume (.int 4) {}]
+    expect := "make(3); make(3); make(3); wait(ref9); await ticket7 => ok(ref9) gives [ref9] hands [ref1, ref9, ref5]" },
+  { file := "final.e", entry := "body", args := [item 1, .int 3]
+    script := [reply 0 [item 9], reply 0 [item 5], reply 0 [item 9], reply 0 [.ticket 7], .stop (.reason 2) {}]
+    expect := "make(3); make(3); make(3); wait(ref9); await ticket7 => stop(reason2) gives [] hands [ref1, ref9, ref5, ref9]" },
+  { file := "final.e", entry := "body", args := [item 1, .int 3]
+    script := [reply 0 [item 9], reply 1 [.fault 4]]
+    expect := "make(3); make(3) => fault(fault4) gives [] hands [ref1, ref9]" },
   -- §4.1.3 point 2: woken at depth 1024, the task does not resume; it raises CallDepth at
   -- the await, before note, and hands what it holds to its finisher.
-  { file := "deep-wake.e", entry := "body", args := [obj 1, .int 3]
-    script := [reply 0 [obj 9], reply 0 [.ticket 7], .resume (.int 4) (depthStore 1024), reply 0 [.fault 8]]
-    expect := "make(3); wait(obj9); await ticket7; rt.fail.CallDepth(site) => fault(fault8) gives [] hands [1, 9]" },
+  { file := "deep-wake.e", entry := "body", args := [item 1, .int 3]
+    script := [reply 0 [item 9], reply 0 [.ticket 7], .resume (.int 4) (depthStore 1024), reply 0 [.fault 8]]
+    expect := "make(3); wait(ref9); await ticket7; rt.fail.CallDepth(site) => fault(fault8) gives [] hands [ref1, ref9]" },
   -- One layer less resumes, and the call after note enters layer 1024.
-  { file := "deep-wake.e", entry := "body", args := [obj 1, .int 3]
-    script := [reply 0 [obj 9], reply 0 [.ticket 7], .resume (.int 4) (depthStore 1023), .reply 0 [] (depthStore 1023)]
-    expect := "make(3); wait(obj9); await ticket7; note(4) => ok(obj9) gives [9] hands [1]" },
+  { file := "deep-wake.e", entry := "body", args := [item 1, .int 3]
+    script := [reply 0 [item 9], reply 0 [.ticket 7], .resume (.int 4) (depthStore 1023), .reply 0 [] (depthStore 1023)]
+    expect := "make(3); wait(ref9); await ticket7; note(4) => ok(ref9) gives [ref9] hands [ref1]" },
   -- §4.3.1 point 2: var a = v1; var b = v2; a = v3 releases v1 at once, then b, then a.
   { file := "reassign.e", entry := "three", args := [.int 7]
-    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 3], rel, rel, rel]
-    expect := "make(1); make(2); make(3); release(obj1); release(obj2); release(obj3) => ok(7) gives []" },
-  -- var a; var b = v2; a = v3: the placeholder releases nothing, and a still goes after b.
+    script := [reply 0 [item 1], reply 0 [item 2], reply 0 [item 3], rel, rel, rel]
+    expect := "make(1); make(2); make(3); release(ref1); release(ref2); release(ref3) => ok(7) gives []" },
+  -- var a; var b = v2; a = v3; use(a): the placeholder releases nothing, a is read without
+  -- a case, and it still goes after b.
   { file := "reassign.e", entry := "later", args := [.int 7]
-    script := [reply 0 [obj 2], reply 0 [obj 3], rel, rel]
-    expect := "make(2); make(3); release(obj2); release(obj3) => ok(7) gives []" },
+    script := [reply 0 [item 2], reply 0 [item 3], reply 0 [.int 4], rel, rel]
+    expect := "make(2); make(3); use(ref3); release(ref2); release(ref3) => ok(4) gives []" },
+  -- var x; var b = make(100); while i < k: x = make(i); use(x). Each old value goes at
+  -- once, and at the end b, then x.
+  { file := "first-value.e", entry := "looped", args := [.int 2]
+    script := [reply 0 [item 9], reply 0 [item 5], reply 0 [.int 0], reply 0 [item 6], rel, reply 0 [.int 0], rel, rel]
+    expect := "make(100); make(0); use(ref5); make(1); release(ref5); use(ref6); release(ref9); release(ref6) => ok(2) gives []" },
+  { file := "first-value.e", entry := "looped", args := [.int 0]
+    script := [reply 0 [item 9], rel]
+    expect := "make(100); release(ref9) => ok(0) gives []" },
+  -- var x; var c = make(1); if b: x = make(2). x keeps its position before c.
+  { file := "first-value.e", entry := "branched", args := [.bool true]
+    script := [reply 0 [item 1], reply 0 [item 5], reply 0 [.int 3], rel, rel]
+    expect := "make(1); make(2); use(ref5); release(ref1); release(ref5) => ok(3) gives []" },
+  { file := "first-value.e", entry := "branched", args := [.bool false]
+    script := [reply 0 [item 1], rel]
+    expect := "make(1); release(ref1) => ok(0) gives []" },
   -- A final exit hands a (v3) before b.
   { file := "reassign.e", entry := "body", args := [.int 7]
-    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 3], rel]
-    expect := "make(1); make(2); make(3); release(obj1) => ok(7) gives [] hands [3, 2]" },
+    script := [reply 0 [item 1], reply 0 [item 2], reply 0 [item 3], rel]
+    expect := "make(1); make(2); make(3); release(ref1) => ok(7) gives [] hands [ref3, ref2]" },
+  -- §8.2.1: the type carries a holding, but the object is not RefCounted. It is
+  -- released all the same, and there is nothing to hand over.
+  { file := "reassign.e", entry := "body", args := [.int 7]
+    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [item 3], rel]
+    expect := "make(1); make(2); make(3); release(obj1) => ok(7) gives [] hands [ref3]" },
+  -- §4.3.1 point 3: self is an Unowned, so a method ends without releasing it.
+  { file := "body-s09-no-extends.e", entry := "script.Plain.bump", args := [.ctx .sync 0, plain, .int 2]
+    store := [((plainSlot, [plain]), .int 5), (("rt.binding_live.script.Plain", [plain]), .bool true)]
+    expect := "load member.script.Plain.count[ref1@1]=Full(5); swap member.script.Plain.count[ref1@1]:7<-Full(5); load member.script.Plain.count[ref1@1]=Full(7) => ok(7) gives []" },
   -- Reassigned in a loop: each old value goes at once; at the end b, then a.
   { file := "reloop.e", entry := "spin", args := [.int 2]
-    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 11], rel, reply 0 [obj 12], rel, rel, rel]
-    expect := "make(1); make(2); make(10); release(obj1); make(11); release(obj11); release(obj2); release(obj12) => ok(2) gives []" },
+    script := [reply 0 [item 1], reply 0 [item 2], reply 0 [item 11], rel, reply 0 [item 12], rel, rel, rel]
+    expect := "make(1); make(2); make(10); release(ref1); make(11); release(ref11); release(ref2); release(ref12) => ok(2) gives []" },
   -- var t, first assigned in a loop: the placeholder goes without a request, then each old value at once.
   { file := "unset.e", entry := "inloop", args := [.int 3]
-    script := [reply 0 [.full (obj 5)], reply 0 [.full (obj 6)], rel, rel]
-    expect := "find(1); find(2); release(obj5); release(obj6) => ok(3) gives []" },
+    script := [reply 0 [.full (item 5)], reply 0 [.full (item 6)], rel, rel]
+    expect := "find(1); find(2); release(ref5); release(ref6) => ok(3) gives []" },
   { file := "unset.e", entry := "inloop", args := [.int 3]
-    script := [reply 0 [.empty], reply 0 [.full (obj 6)], rel]
-    expect := "find(1); find(2); release(obj6) => ok(3) gives []" },
+    script := [reply 0 [.empty], reply 0 [.full (item 6)], rel]
+    expect := "find(1); find(2); release(ref6) => ok(3) gives []" },
   { file := "unset.e", entry := "inloop", args := [.int 1]
     expect := " => ok(1) gives []" },
   -- var t; var c = make(1); if b: t = find(2). t keeps its position before c.
   { file := "unset.e", entry := "inbranch", args := [.bool true]
-    script := [reply 0 [obj 1], reply 0 [.full (obj 5)], rel, rel]
-    expect := "make(1); find(2); release(obj1); release(obj5) => ok(7) gives []" },
+    script := [reply 0 [item 1], reply 0 [.full (item 5)], rel, rel]
+    expect := "make(1); find(2); release(ref1); release(ref5) => ok(7) gives []" },
   { file := "unset.e", entry := "inbranch", args := [.bool false]
-    script := [reply 0 [obj 1], rel]
-    expect := "make(1); release(obj1) => ok(7) gives []" },
+    script := [reply 0 [item 1], rel]
+    expect := "make(1); release(ref1) => ok(7) gives []" },
   -- var a = find(1); var c = make(2); if b: a = None. The old a goes at once.
   { file := "unset.e", entry := "clear", args := [.bool true]
-    script := [reply 0 [.full (obj 5)], reply 0 [obj 2], rel, rel]
-    expect := "find(1); make(2); release(obj5); release(obj2) => ok(7) gives []" },
+    script := [reply 0 [.full (item 5)], reply 0 [item 2], rel, rel]
+    expect := "find(1); make(2); release(ref5); release(ref2) => ok(7) gives []" },
   { file := "unset.e", entry := "clear", args := [.bool false]
-    script := [reply 0 [.full (obj 5)], reply 0 [obj 2], rel, rel]
-    expect := "find(1); make(2); release(obj2); release(obj5) => ok(7) gives []" },
+    script := [reply 0 [.full (item 5)], reply 0 [item 2], rel, rel]
+    expect := "find(1); make(2); release(ref2); release(ref5) => ok(7) gives []" },
   -- `take [1, 0]`: the entry's holdings are still established in parameter order, a then b,
   -- so the exit releases b, then a (§4.3.1).
-  { file := "take.e", entry := "g", args := [obj 1, obj 2], script := [rel, rel]
-    expect := "release(obj2); release(obj1) => ok(1) gives []" },
+  { file := "take.e", entry := "g", args := [item 1, item 2], script := [rel, rel]
+    expect := "release(ref2); release(ref1) => ok(1) gives []" },
   -- A value with a holding moves to a new place: a join parameter typed Node (jump-take),
   -- one taking over a position (param-at), replace's position (replace-move, from the
   -- case payload in case-replace and replace-case). Each is released once, by its new name.
-  { file := "jump-take.e", entry := "f", args := [.int 3], script := [reply 0 [obj 5], rel]
-    expect := "make(3); release(obj5) => ok(3) gives []" },
-  { file := "param-at.e", entry := "f", args := [.int 3], script := [reply 0 [obj 5], reply 0 [.int 1], rel]
-    expect := "make(1); use(obj5); release(obj5) => ok(3) gives []" },
-  { file := "replace-move.e", entry := "steal", args := [.int 3], script := [reply 0 [obj 1], reply 0 [obj 2], rel, rel]
-    expect := "make(1); make(2); release(obj1); release(obj2) => ok(3) gives []" },
-  { file := "case-replace.e", entry := "f", args := [.int 3], script := [reply 0 [obj 1], reply 0 [.full (obj 5)], rel, rel]
-    expect := "make(1); find(2); release(obj1); release(obj5) => ok(3) gives []" },
-  { file := "replace-case.e", entry := "f", args := [.int 3], script := [reply 0 [.full (obj 5)], rel]
-    expect := "find(2); release(obj5) => ok(3) gives []" },
+  { file := "jump-take.e", entry := "f", args := [.int 3], script := [reply 0 [item 5], rel]
+    expect := "make(3); release(ref5) => ok(3) gives []" },
+  { file := "param-at.e", entry := "f", args := [.int 3], script := [reply 0 [item 5], reply 0 [.int 1], rel]
+    expect := "make(1); use(ref5); release(ref5) => ok(3) gives []" },
+  { file := "replace-move.e", entry := "steal", args := [.int 3], script := [reply 0 [item 1], reply 0 [item 2], rel, rel]
+    expect := "make(1); make(2); release(ref1); release(ref2) => ok(3) gives []" },
+  { file := "case-replace.e", entry := "f", args := [.int 3], script := [reply 0 [item 1], reply 0 [.full (item 5)], rel, rel]
+    expect := "make(1); find(2); release(ref1); release(ref5) => ok(3) gives []" },
+  { file := "replace-case.e", entry := "f", args := [.int 3], script := [reply 0 [.full (item 5)], rel]
+    expect := "find(2); release(ref5) => ok(3) gives []" },
   -- Integer division: where the divisor is 0 the op is the error IntDivByZero at its site,
   -- raised by the request Σ marks for it; leaving by that error releases n.
   { file := "div.e", entry := "quot", args := [.int 7, .int 2]
-    script := [reply 0 [obj 5], rel]
-    expect := "make(1); release(obj5) => ok(3) gives []" },
+    script := [reply 0 [item 5], rel]
+    expect := "make(1); release(ref5) => ok(3) gives []" },
   { file := "div.e", entry := "quot", args := [.int 7, .int 0]
-    script := [reply 0 [obj 5], reply 0 [.fault 4], rel]
-    expect := "make(1); failDiv(site); release(obj5) => fault(fault4) gives []" },
+    script := [reply 0 [item 5], reply 0 [.fault 4], rel]
+    expect := "make(1); failDiv(site); release(ref5) => fault(fault4) gives []" },
   -- A literal divisor that is not 0 needs no check; a literal 0 is still checked.
   { file := "div.e", entry := "quot7", args := [.int 15]
     expect := " => ok(2) gives []" },
@@ -362,28 +393,28 @@ def runCases : List RunCase := [
   -- var t: Node, first assigned in a loop: use borrows the new value n, then Full takes
   -- over its holding.
   { file := "unset.e", entry := "wrap", args := [.int 2]
-    script := [reply 0 [obj 5], reply 0 [.int 1], reply 0 [obj 6], reply 0 [.int 1], rel, rel]
-    expect := "make(0); use(obj5); make(1); use(obj6); release(obj5); release(obj6) => ok(2) gives []" },
+    script := [reply 0 [item 5], reply 0 [.int 1], reply 0 [item 6], reply 0 [.int 1], rel, rel]
+    expect := "make(0); use(ref5); make(1); use(ref6); release(ref5); release(ref6) => ok(2) gives []" },
   -- Out of a loop by falling through its join: the code after it uses the new value, which
   -- keeps the position of a, before b.
   { file := "after.e", entry := "after", args := [.int 1]
-    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 11], rel, reply 0 [.int 5], rel, rel]
-    expect := "make(1); make(2); make(10); release(obj1); use(obj11); release(obj2); release(obj11) => ok(5) gives []" },
+    script := [reply 0 [item 1], reply 0 [item 2], reply 0 [item 11], rel, reply 0 [.int 5], rel, rel]
+    expect := "make(1); make(2); make(10); release(ref1); use(ref11); release(ref2); release(ref11) => ok(5) gives []" },
   { file := "after.e", entry := "after", args := [.int 0]
-    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [.int 5], rel, rel]
-    expect := "make(1); make(2); use(obj1); release(obj2); release(obj1) => ok(5) gives []" },
+    script := [reply 0 [item 1], reply 0 [item 2], reply 0 [.int 5], rel, rel]
+    expect := "make(1); make(2); use(ref1); release(ref2); release(ref1) => ok(5) gives []" },
   -- The same without naming the new value after the join: it is still released in a's position.
   { file := "after.e", entry := "drop", args := [.int 1]
-    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 11], rel, rel, rel]
-    expect := "make(1); make(2); make(10); release(obj1); release(obj2); release(obj11) => ok(1) gives []" },
+    script := [reply 0 [item 1], reply 0 [item 2], reply 0 [item 11], rel, rel, rel]
+    expect := "make(1); make(2); make(10); release(ref1); release(ref2); release(ref11) => ok(1) gives []" },
   -- A parameter marked only held comes after the holdings the join was entered with.
   { file := "append.e", entry := "acc", args := [.int 1]
-    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 10], rel, reply 0 [.int 5], rel, rel]
-    expect := "make(1); make(2); make(10); release(obj2); use(obj10); release(obj10); release(obj1) => ok(1) gives []" },
+    script := [reply 0 [item 1], reply 0 [item 2], reply 0 [item 10], rel, reply 0 [.int 5], rel, rel]
+    expect := "make(1); make(2); make(10); release(ref2); use(ref10); release(ref10); release(ref1) => ok(1) gives []" },
   -- Two definitions of one join jump to each other, both holding a at a0's position.
   { file := "siblings.e", entry := "ping", args := [.int 3]
-    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 11], rel, reply 0 [obj 13], rel, rel, rel]
-    expect := "make(1); make(2); make(11); release(obj1); make(13); release(obj11); release(obj2); release(obj13) => ok(4) gives []" },
+    script := [reply 0 [item 1], reply 0 [item 2], reply 0 [item 11], rel, reply 0 [item 13], rel, rel, rel]
+    expect := "make(1); make(2); make(11); release(ref1); make(13); release(ref11); release(ref2); release(ref13) => ok(4) gives []" },
   -- A host that answers with values of other types than Σ declares: both stop for the same reason.
   { file := "wrongtype.e", entry := "drop", args := [.int 3], script := [reply 0 [.int 5], rel]
     expect := "make(3); release(5) => ok(3) gives []" },
@@ -397,7 +428,7 @@ def runCases : List RunCase := [
     expect := "find(3) => stuck CoreK.Stuck.noArm" },
   { file := "wrongtype.e", entry := "clear", args := [.int 3], script := [reply 0 [.full (.int 5)], rel]
     expect := "find(3); release(5) => ok(3) gives []" },
-  { file := "wrongtype.e", entry := "add", args := [.int 3], script := [reply 0 [obj 5]]
+  { file := "wrongtype.e", entry := "add", args := [.int 3], script := [reply 0 [item 5]]
     expect := "count(3) => stuck CoreK.Stuck.badOp" },
   { file := "wrongtype.e", entry := "pick", args := [.int 3], script := [reply 0 [.int 3]]
     expect := "flag(3) => stuck CoreK.Stuck.badValue" },
@@ -405,8 +436,8 @@ def runCases : List RunCase := [
     expect := "flag(3) => stuck CoreK.Stuck.noArm" },
   { file := "wrongtype.e", entry := "body", args := [.int 3], script := [reply 0 [.int 5], reply 0 [.int 6]]
     expect := "make(3); make(3) => ok(5) gives []" },
-  { file := "wrongtype.e", entry := "tick", args := [.int 3], script := [reply 0 [.int 7], .resume (obj 4) {}]
-    expect := "wait(3); await 7 => ok(obj4) gives []" }
+  { file := "wrongtype.e", entry := "tick", args := [.int 3], script := [reply 0 [.int 7], .resume (item 4) {}]
+    expect := "wait(3); await 7 => ok(ref4) gives []" }
 ]
 
 /-- Programs the Core-E check rejects, with the rule they break. -/
@@ -437,11 +468,14 @@ def rejectCases : List (String × String) := [
   ("reject/moved-case.e", "b is not defined here"),
   ("reject/replace-literal.e", "replace: x carries no holding"),
   ("reject/replace-taken.e", "replace: a0 lost its holding"),
+  ("reject/replace-type.e", "replace: the new value has another type than a0"),
   ("reject/reuse.e", "a0 is not defined here"),
   ("reject/sibling.e", "the jump arrives with other holdings than its join"),
   ("reject/shadow.e", "k shadows a variable in scope"),
   ("reject/take.e", "o is not defined here"),
   ("reject/view.e", "view: the value's class does not derive from it"),
+  ("reject/view-drops.e", "view: the value carries a holding and the class does not"),
+  ("reject/unowned-lend.e", "ask use: a value has the wrong type"),
   ("reject/direct-final.e", "direct body: a final entry is not entered by a call"),
   ("reject/direct-ctx.e", "direct task: it does not accept every context this entry runs in"),
   ("reject/direct-other-ctx.e", "direct task: a context other than the run's"),

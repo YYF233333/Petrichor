@@ -1,6 +1,7 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
 request make(int) { made(Node) failed(Fault) fault }
+request use(Node) borrow [0] { used(int) }
 contract three(int) -> (int) { ok fault }
 contract later(int) -> (int) { ok fault }
 contract body(int) -> (int) ctx run final { ok fault stop }
@@ -18,16 +19,17 @@ block three rel11 uses [z_10]
 block later made1 uses [k_0, t_1]
 block later made2 uses [k_0, t_1, z_3]
 block later rel3 uses [k_0, z_3, z_5]
-block later rel4 uses [k_0, z_5]
-block later rel5 uses [k_0]
-block later rel6 uses [k_0, z_3, z_5]
-block later failed7 uses [t_1, z_3]
-block later rel8 uses [t_1, z_9]
-block later rel9 uses [z_9]
-block later rel10 uses [z_9]
-block later failed11 uses [t_1]
-block later rel12 uses [z_13]
-block later rel13 uses [z_13]
+block later used4 uses [k_0, z_3, z_5]
+block later rel5 uses [k_0, z_5, z_7]
+block later rel6 uses [k_0, z_7]
+block later rel7 uses [k_0, z_3, z_5]
+block later failed8 uses [t_1, z_3]
+block later rel9 uses [t_1, z_11]
+block later rel10 uses [z_11]
+block later rel11 uses [z_11]
+block later failed12 uses [t_1]
+block later rel13 uses [z_15]
+block later rel14 uses [z_15]
 block body made1 uses [k_0]
 block body made2 uses [k_0, z_2]
 block body made3 uses [k_0, z_2, z_4]
@@ -90,57 +92,61 @@ start0(k_0: int):
     t_1: Empty+Node = pure Empty()
     ask make(2) @later#func_2 {
         made(y_2) -> made1(y_2)
-        failed(y_12) -> failed11(y_12)
+        failed(y_14) -> failed12(y_14)
     }
 made1(z_3: Node):
     ask make(3) @later#func_3 {
         made(y_4) -> made2(y_4)
-        failed(y_8) -> failed7(y_8)
+        failed(y_10) -> failed8(y_10)
     }
 made2(z_5: Node):
     case t_1 {
         Empty() -> rel3()
-        Full(o_7) -> rel6(o_7)
+        Full(o_9) -> rel7(o_9)
     }
 rel3():
-    ask release(z_3) @ℓ {
-        reply() -> rel4()
+    ask use(z_5) @later#func_4 {
+        used(y_6) -> used4(y_6)
     }
-rel4():
-    ask release(z_5) @ℓ {
+used4(z_7: int):
+    ask release(z_3) @ℓ {
         reply() -> rel5()
     }
 rel5():
-    end ok(k_0)
-rel6(o_6: Node):
-    ask release(o_6) @ℓ {
+    ask release(z_5) @ℓ {
+        reply() -> rel6()
+    }
+rel6():
+    end ok(z_7)
+rel7(o_8: Node):
+    ask release(o_8) @ℓ {
         reply() -> rel3()
     }
-failed7(z_9: Fault):
+failed8(z_11: Fault):
     ask release(z_3) @ℓ {
-        reply() -> rel8()
-    }
-rel8():
-    case t_1 {
-        Empty() -> rel9()
-        Full(o_11) -> rel10(o_11)
-    }
-rel9():
-    end fault(z_9)
-rel10(o_10: Node):
-    ask release(o_10) @ℓ {
         reply() -> rel9()
     }
-failed11(z_13: Fault):
+rel9():
     case t_1 {
-        Empty() -> rel12()
-        Full(o_15) -> rel13(o_15)
+        Empty() -> rel10()
+        Full(o_13) -> rel11(o_13)
     }
-rel12():
-    end fault(z_13)
-rel13(o_14: Node):
-    ask release(o_14) @ℓ {
-        reply() -> rel12()
+rel10():
+    end fault(z_11)
+rel11(o_12: Node):
+    ask release(o_12) @ℓ {
+        reply() -> rel10()
+    }
+failed12(z_15: Fault):
+    case t_1 {
+        Empty() -> rel13()
+        Full(o_17) -> rel14(o_17)
+    }
+rel13():
+    end fault(z_15)
+rel14(o_16: Node):
+    ask release(o_16) @ℓ {
+        reply() -> rel13()
     }
 }
 

@@ -91,6 +91,15 @@ struct Sequence {
 	std::optional<NodeId> tail;
 };
 
+// The type of a method's self: it keeps no object alive (spec §4.3.1 第 3 点),
+// so where the class's values carry a holding, self is an Unowned of it.
+k::Ty self_ty(k::Builder &p_code, types::TypeId p_class, bool p_holds) {
+	k::TyNode node;
+	node.language = p_class;
+	const k::Ty self = p_code.ty(node);
+	return p_holds ? p_code.ty({ k::TyKind::Unowned, {}, self, {} }) : self;
+}
+
 // The names of locals that code reads anywhere in a subtree, sorted: what
 // decides which locals a join carries (a superset of those read before they
 // are written again).
@@ -612,7 +621,8 @@ NodeId Checker::run() {
 	class_ = types::ClassRef::of_script(outline_.decls[decl.parent].id);
 	ctx_ = code_.own_param(tables_.names.intern("ctx"), special(k::TyKind::Ctx));
 	if (!(decl.flags & outline::STATIC)) {
-		self_ = code_.own_param(tables_.names.intern("self"), lang(class_type(class_)));
+		const types::TypeId self = class_type(class_);
+		self_ = code_.own_param(tables_.names.intern("self"), self_ty(code_, self, holds(self)));
 	}
 	const std::optional<Member> member = member_of(class_, decl.name);
 	NodeId root = k::NONE;
@@ -1809,6 +1819,9 @@ Value Checker::call(const Callee &p_callee, NodeIndex p_first, NodeIndex p_link)
 				return absorb(p_link, *value.type);
 			}
 			unify(request.args[i], *value.type, bound);
+			if (arg.kind == ops::MethodArg::Kind::LEXICAL_SELF) {
+				bound.back().ty = self_ty(code_, *value.type, holds(*value.type));
+			}
 			const ops::TypeTerm &form = *ops::find_type_form(request.args[i])->terms;
 			if (form.kind == ops::TypeTerm::Kind::NAME && !form.arity && std::string_view(form.name) == "Task" && types_.kind(*value.type) == types::TypeKind::Task) {
 				// The row takes a task whose result it does not name.
@@ -1867,7 +1880,7 @@ Value Checker::call(const Callee &p_callee, NodeIndex p_first, NodeIndex p_link)
 		use.row = uint32_t(ops::find_request("task.start[E]") - ops::REQUESTS);
 		use.arg.kind = k::StaticArg::Kind::Entry;
 		use.arg.entry = { member.decl, k::EntryRef::Role::Body };
-		use.types = { { 'C', lang(owner) }, { 'R', lang(*signature.result) } };
+		use.types = { { 'C', self_ty(code_, owner, holds(owner)) }, { 'R', lang(*signature.result) } };
 		// The task's holding is released by its row (ops.txt holds Task).
 		k::RowUse release;
 		release.table = k::RowUse::Table::Request;
@@ -2115,9 +2128,7 @@ std::variant<ClassEntries, Waiting> class_entries(const syntax::ParsedFile &p_fi
 	}
 	k::Builder create({ class_id, k::EntryRef::Role::Create }, independent, create_bodies);
 	const k::Var ctx = create.own_param(ctx_name, create.ty({ k::TyKind::Ctx, {}, {}, {} }));
-	k::TyNode self_node;
-	self_node.language = self_type;
-	const k::Var self = create.own_param(self_name, create.ty(self_node));
+	const k::Var self = create.own_param(self_name, self_ty(create, self_type, facts.holds));
 	if (facts.refused) {
 		// The class's error, reported at its extends: no entry of it is made.
 		result.entries.push_back(std::move(create).finish(create.hole({ *p_types.reported(*facts.refused), k::Site::none() })));
@@ -2163,7 +2174,7 @@ std::variant<ClassEntries, Waiting> class_entries(const syntax::ParsedFile &p_fi
 		use.arg.decl = decl.id;
 		k::TyNode content;
 		content.language = *member->type;
-		use.types = { { 'C', create.ty(self_node) }, { 'T', create.ty(content) } };
+		use.types = { { 'C', create.ty({ k::TyKind::Language, self_type, {}, {} }) }, { 'T', create.ty(content) } };
 		steps.steps.push_back({ {}, create.op({ k::OpKind::SwapIn, create.use_row(use) }, { create.atom(self), value }, where) });
 	}
 	const base::NameId init_name = p_tables.names.intern("_init");
@@ -2278,7 +2289,7 @@ std::variant<ClassEntries, Waiting> class_entries(const syntax::ParsedFile &p_fi
 			result.entries.push_back(std::move(bridge).finish(bridge.hole({ *failed, k::Site::none() })));
 			continue;
 		}
-		std::vector<NodeId> operands = { bridge.atom(bridge.own_param(ctx_name, bridge.ty({ k::TyKind::Ctx, {}, {}, {} }))), bridge.atom(bridge.own_param(self_name, bridge.ty(self_node))) };
+		std::vector<NodeId> operands = { bridge.atom(bridge.own_param(ctx_name, bridge.ty({ k::TyKind::Ctx, {}, {}, {} }))), bridge.atom(bridge.own_param(self_name, self_ty(bridge, self_type, facts.holds))) };
 		for (const Param &param : own->signature.params) {
 			k::TyNode type;
 			type.language = param.type;

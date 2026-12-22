@@ -18,12 +18,12 @@ private theorem load_plan (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W
     (tags : ∀ ev ∈ (Ctl.plan s t n).evs, ev.Below st.tags)
     (hrun : ks.status = .run) (hstore : st.store = ks.store)
     (hb : ke.blocks[fr.block]? = some blk) (hpc : fr.pc = 0)
-    (hy : evalAtom fr.env (.var y) = some (.obj (UInt64.ofNat t)))
+    (hy : evalAtom fr.env (.var y) = some (.handle t))
     {sto : Storage} (hsto : cx.sig.storages[s.toNat]? = some sto) (hpre : sto.pres = [])
     (hss : blk.stmts = #[.load pl (slotTy cx.sig s) (opRef sto.name s) #[.var y]]) (hpl : pl ∉ c.live) :
     let v := oldAt st.store (planKey s t)
     ∃ f, tK (kprog cx es) h ({ ks with stack := [fr] }, tr) =
-        ({ ks with stack := [f] }, tr ++ [.load s [.obj (UInt64.ofNat t)] v]) ∧
+        ({ ks with stack := [f] }, tr ++ [.load s [.handle t] v]) ∧
       f.block = fr.block ∧ ¬ f.pc < blk.stmts.size ∧ Agrees cx ke T W eid σ st c f vs ∧
       PlanRel (Match.ctx σ st c f) n next ∧ evalAtom f.env (.var pl) = some v := by
   let v := oldAt st.store (planKey s t)
@@ -85,7 +85,7 @@ theorem step_plan : CaseGoal fun _ st => ∃ s t n, st.ctl = .plan s t n := by
     have hblk : fr.blk (kprog cx es) = blk := by simp [CoreK.Frame.blk, Program.entry, M.entry, S.entry, hb]
     obtain ⟨f₁, ha, hb₁, hpc₁, A₁, keep, hv₁⟩ := arm_lands_one S M.toAgrees (by simp [hc]) hb
       (t := { block := chk, args := #[.var z] }) (by simp [hed, Edge.armBinds]) (by simp [hed, Edge.targets]) rfl
-      ⟨b, hchk, by simp [hparams]⟩ hz hy "run" (.obj (UInt64.ofNat t))
+      ⟨b, hchk, by simp [hparams]⟩ hz hy "run" (.handle t)
     have hn₁ := hn.keep hc keep tags
     have first := case_step (h := h) (tr := tr) hkr hstack hblk hss hed hcv rfl rfl ha
     rw [← hb₁] at hchk

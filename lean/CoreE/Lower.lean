@@ -35,8 +35,8 @@ Rules beyond the grammar, as this subset reads them:
 - a `jump` arrives with the holdings its `join` was entered with, each
   `held at x` position taken by its argument, then the arguments of `held`
   parameters; other arguments carry no holding;
-- `replace(x, e)`: `x` is held and `e`'s value carries a holding made inside
-  `e`; `x` and its `let` aliases are not used afterwards, nor `y` of
+- `replace(x, e)`: `x` is held and `e`'s value has a holding made inside `e`,
+  and `x`'s type, or `A` where that is `Empty+A`; `x` and its `let` aliases are not used afterwards, nor `y` of
   `held at y` and its aliases in the definitions of its `join` or after it;
 - `await` only in a task body: a `final` entry whose contract has `ctx run`;
 - a primitive with a precondition runs in a block whose contract states it,
@@ -432,18 +432,22 @@ def needFits (cx : LCx) (as : List Atom) (ts : List TyId) (what : String) : GenM
   for (a, t) in as.zip ts do
     need (← fits cx a t) s!"{what}: a value has the wrong type"
 
-/-- `a` where a `t` is only borrowed: a `t`, lent for the step, or a borrow `&t`. -/
-def lends (cx : LCx) (a : Atom) (t : TyId) : GenM Bool := do
+/-- `a` where a `t` is only borrowed: a `t`, lent for the step, or a borrow
+`&t`; as the locator of a slot also an `Unowned[t]` (§8.2.2). -/
+def lends (cx : LCx) (a : Atom) (t : TyId) (slot : Bool := false) : GenM Bool := do
   if ← fits cx a t then return true
   match a with
-  | .var x => return cx.sig.kindOf (← varTyG x) == .ref t
+  | .var x =>
+    let k := cx.sig.kindOf (← varTyG x)
+    return k == .ref t || slot && k == .unowned t
   | .lit _ => return false
 
-/-- `needFits`, where the positions `lent` are only borrowed. -/
-def needArgs (cx : LCx) (as : List Atom) (ts : List TyId) (lent : List Nat) (what : String) : GenM Unit := do
+/-- `needFits`, where the positions `lent` are only borrowed; `slot`: they are the locators of one. -/
+def needArgs (cx : LCx) (as : List Atom) (ts : List TyId) (lent : List Nat) (what : String) (slot : Bool := false) :
+    GenM Unit := do
   need (as.length == ts.length) s!"{what}: {ts.length} values expected, {as.length} given"
   for ((a, t), j) in (as.zip ts).zipIdx do
-    need (← if lent.contains j then lends cx a t else fits cx a t) s!"{what}: a value has the wrong type"
+    need (← if lent.contains j then lends cx a t slot else fits cx a t) s!"{what}: a value has the wrong type"
 
 def kindOfAtom (cx : LCx) (a : Atom) : GenM Kind := do
   match a with
@@ -844,7 +848,8 @@ def raiser (cx : LCx) (k : String) : GenM { r : UInt32 // cx.quiet r = true } :=
   if h : cx.quiet r = true then pure ⟨r, h⟩ else throw s!"the request that raises {k} needs a check first"
 
 /-- Σ checks locator kinds. An instantiated read also needs the exact
-borrow type, or a value of the locator class or one of its subclasses. -/
+borrow type, an `Unowned` of it, or a value of the locator class or one of its
+subclasses. -/
 def checkLocators (p : Program) (tys : Array TyId) (f : Fact) : Bool :=
   f.args.all fun
     | .read name _ args =>
@@ -857,7 +862,7 @@ def checkLocators (p : Program) (tys : Array TyId) (f : Fact) : Bool :=
             | .lit l => l.fits (p.kindOf t)
             | .var x =>
               let u := tys[x.toNat]?.getD noRef
-              u == t || p.kindOf u == .ref t || p.sub u t
+              u == t || p.kindOf u == .ref t || p.kindOf u == .unowned t || p.sub u t
     | _ => true
 
 /-- Each check with the request that raises its error. -/
@@ -1116,7 +1121,9 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     | .replace x xk :: k =>
       match as with
       | [.var r] => do
-        -- Any value with a holding may move to x's position, except x's own (spec §8.2.1).
+        -- A value of x's type, or an `A` where x is an `Empty+A`, moves its holding to x's position (§8.2.1).
+        let (tr, tx) := (← varTyG r, ← varTyG xk)
+        need (tr == tx || cx.sig.kindOf tx == .opt tr) s!"replace: the new value has another type than {cx.e.vars[x.toNat]?.getD "?"}"
         need (heldVar c.held (.var r) && r != xk) "replace: the new value carries no holding"
         need (heldVar c.held (.var xk)) s!"replace: {cx.e.vars[x.toNat]?.getD "?"} lost its holding"
         let lvl := ((c.held.find? (·.2 == xk)).map (·.1)).getD c.lvl
@@ -1172,7 +1179,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     return (.pure x ty (opRef "Empty" noRef) #[] :: ss, ed)
   | .exec (.load s) l as => do
     let some sto := cx.sig.storages[s.toNat]? | throw "no storage"
-    needArgs cx as sto.locators.toList (List.range sto.locators.size) s!"load {sto.name}"
+    needArgs cx as sto.locators.toList (List.range sto.locators.size) s!"load {sto.name}" (slot := true)
     need (!cx.sig.owns sto.content) s!"load {sto.name}: a content that carries a holding is read as a borrow, outside the subset"
     let some k := sto.empty | throw s!"load {sto.name}: Σ③ names no error for an Empty slot"
     let ⟨r, _hq⟩ ← raiser cx k
@@ -1198,6 +1205,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     need ((cx.sig.kindOf ty).isCls && cx.sig.sub at_ ty) "view: the value's class does not derive from it"
     -- Where the class carries a holding, the operand's moves to the result.
     let own := cx.sig.owns ty
+    need (own || !cx.sig.owns at_) "view: the value carries a holding and the class does not"
     need (!own || heldVar c.held a) "view: the value carries no holding"
     let x ← fresh "t" ty
     let gam := if own then forget c.gam (movedVars c.held [a]) else c.gam
@@ -1259,7 +1267,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let some sto := cx.sig.storages[s.toNat]? | throw "no storage"
     need (sto.access == .readWrite) s!"{sto.name} is read-only"
     let some new := as.getLast? | throw "swapIn takes the new content last"
-    needArgs cx as (sto.locators.toList ++ [sto.content]) (List.range sto.locators.size) s!"swapIn {sto.name}"
+    needArgs cx as (sto.locators.toList ++ [sto.content]) (List.range sto.locators.size) s!"swapIn {sto.name}" (slot := true)
     let rt := slotTy cx.sig s
     need (rt != noRef) "Empty+ of the slot content is not declared"
     let own := cx.sig.owns sto.content
@@ -1272,7 +1280,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
   | .exec (.swapOut s) l as => do
     let some sto := cx.sig.storages[s.toNat]? | throw "no storage"
     need (sto.access == .readWrite) s!"{sto.name} is read-only"
-    needArgs cx as sto.locators.toList (List.range sto.locators.size) s!"swapOut {sto.name}"
+    needArgs cx as sto.locators.toList (List.range sto.locators.size) s!"swapOut {sto.name}" (slot := true)
     let rt := slotTy cx.sig s
     need (rt != noRef) "Empty+ of the slot content is not declared"
     let x ← fresh "old" rt
