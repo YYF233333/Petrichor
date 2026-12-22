@@ -1,0 +1,74 @@
+# §7.1.2: names that are written in a call by name.
+extends Node
+
+@reflect signal told(n: int)
+signal secret()
+
+@reflect var hp: int = 5
+@reflect var doubled: int:
+	get:
+		return hp * 2
+var hidden_value := 3
+
+@reflect func add(a: int, b: int = 1) -> int:
+	return a + b
+
+func hidden() -> int:
+	return 1
+
+
+#> 7.1.2c1 7.1.2c2: a method that is there and not published, or takes other arguments, cannot be meant
+func calls() -> void:
+	call("add", 1)
+	call("hidden")  #! not_by_name at `"hidden"`
+	call("add", "x")  #! mismatch at `"x"`
+	call("add", 1, 2, 3)  #! arg_count at `("add", 1, 2, 3)`
+	call_deferred("hidden")  #! not_by_name at `"hidden"`
+	print(Callable(self, "hidden"))  #! not_by_name at `"hidden"`
+
+
+#> 7.1.2c2: nor a property that is not published, cannot be written, or holds something else
+func properties() -> void:
+	print(get("hp"), get("doubled"), get("process_priority"))
+	print(get("hidden_value"))  #! not_by_name at `"hidden_value"`
+	set("hp", 6)
+	set("hp", "text")  #! mismatch at `"text"`
+	set("doubled", 1)  #! not_writable at `"doubled"`
+	set("process_priority", "text")  #! mismatch at `"text"`
+
+
+#> 7.1.2c2: nor a signal that is not published
+func signals() -> void:
+	emit_signal("told", 1)
+	emit_signal("told", "x")  #! mismatch at `"x"`
+	emit_signal("secret")  #! not_by_name at `"secret"`
+
+
+class Base extends Node:
+	func inner() -> void:
+		pass
+
+class Derived extends Base:
+	pass
+
+class Asks extends Node:
+	var stored := 0
+
+	func _get(name: StringName) -> Variant:
+		return stored
+
+	func other() -> void:
+		pass
+
+
+#> 7.1.2c3: a name that nothing here has can come from a class below, from a script on the node, or from `_get`
+func not_certain(node: Node, o: Object, d: Derived, a: Asks, name: String) -> void:
+	call("hook")
+	node.call("take_damage", 5)
+	o.call("anything")
+	d.call("later")
+	d.call("inner")  #! not_by_name at `"inner"`
+	print(a.get("stored"), a.get("unknown"))
+	a.call("other")  #! not_by_name at `"other"`
+	call(name)
+	print(has_method("hidden"))

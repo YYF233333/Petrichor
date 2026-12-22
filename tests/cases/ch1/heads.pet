@@ -71,3 +71,14 @@ class Empty:
 @reflect func shown() -> void: # Behind the colon.
 	if true:
 		print("shown") # At the end.
+
+#> 1.4.1 1.4.1.1b: an annotation without arguments can have its brackets
+#> call shown()
+#>   shown
+@tool()
+extends Node
+
+@onready() var a := 1
+
+@reflect func shown() -> void:
+	print("shown")

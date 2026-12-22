@@ -53,9 +53,12 @@ static func rolled() -> float:
 #> needs Godot
 #> call write("speed", 3.0)
 #> call write("speed", null)
+#>   ! WriteRefused at `set("shot/" + leaf, value)`
 #> call write("speed", "text")
+#>   ! WriteRefused at `set("shot/" + leaf, value)`
 #> call read("speed")
 #>   3.0
 #> call write("damage", null)
+#>   ! WriteRefused at `set("shot/" + leaf, value)`
 #> call damage_of()
 #>   ! SlotEmpty at `self.shot`

@@ -121,13 +121,17 @@ func hidden() -> int:
 	print("hp" in self, " ", "hidden_value" in self)
 
 
-#> 6.3.2.1d: a value that does not fit, or has no way in, is turned away
+#> 6.3.2.1d: a value that does not fit, or has no way in, is turned away with an error, and the writer goes on
 #> needs Godot
 #> call refused()
+#>   ! WriteRefused at `set(name, value)`
+#>   ! WriteRefused at `set(name, value)`
+#>   ! WriteRefused at `set(name, value)`
 #>   5 10 3
 @reflect func refused() -> void:
 	write("hp", "text")
 	write("doubled", 1)
+	write("add", 1)
 	write("hidden_value", 9)
 	print(hp, " ", doubled, " ", hidden_value)
 
@@ -136,6 +140,8 @@ func hidden() -> int:
 #> needs Godot
 #> call leaves()
 #>   1 (1, 2)
+#>   ! WriteRefused at `set(name, value)`
+#>   ! WriteRefused at `set(name, value)`
 #>   Hit(damage = 4, at = (1, 2))
 @reflect func leaves() -> void:
 	print(get("hit/damage"), " ", get("hit/at"))

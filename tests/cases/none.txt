@@ -2,8 +2,6 @@
 1.3.2a every program here uses it
 1.3.2b names a value; the cases for 3.2.1g1 show it
 1.3.3b lists the signs; the cases for 1.5 use them
-1.4.1 is the grammar; its items have the cases
-1.4.1.1b about marks for the engine; the case for 2.5d has two of them
 1.4.1.5a a form; the cases for 2.7 use it
 1.4.1.5b a form; the cases for 2.7.3.1b use it
 1.4.1.5c a form; the cases for 2.7.2.7 use it
@@ -25,7 +23,6 @@
 2.5a about the editor
 2.5b about the editor
 2.5c about when the engine unloads a script, which no program can bring about
-2.5e refers to 2.1.1.5, which has the cases
 2.5f refers to 2.1.3.1, whose cases use it
 2.6.1b names a type; its rules are elsewhere
 2.6.1c names types; their rules are elsewhere
