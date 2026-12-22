@@ -407,6 +407,8 @@ def fits (i : Issue) : Stand → Bool
     match i.stands, s.spot with
     | .node, .node _ | .name, .name _ | .operator, .operator .. | .declaration, .name _
     | .declaration, .node _ | .nodeOrOperator, .node _ | .nodeOrOperator, .operator .. => true
+    -- A member can be named in a string too (§7.1.2).
+    | .name, .node _ => (i matches .noMember ..)
     | _, _ => false
   | .saved .. | .autoload _ => true
 

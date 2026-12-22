@@ -99,6 +99,7 @@ request array.remove[T](Array[T], int) borrow [0] pre @array.writable[T](#0) els
 request array.swap_all[T](Array[T], Array[T]) take [1] borrow [0] pre @array.writable[T](#0) else ReadOnly { done(Array[T]) }
 request array.duplicate[T](Array[T]) borrow [0] { done(Array[T]) }
 request array.rest[T](Array[T], int) borrow [0] { done(Seg[T]) }
+request array.filtered[script.I, script.C](Array[script.I]) take [0] { done(Array[script.C]) failed(Fault) fault }
 request container.bare[T](T) take [0] { done(B) failed(Fault) fault }
 request array.freeze[T](Array[T]) borrow [0] { done() }
 request packed.new[P]() { done(P) }
@@ -131,7 +132,9 @@ request callable.callv(Callable, Array) borrow [0, 1] yields { done(Variant) }
 request signal.of.script.C.signal.s(script.C) borrow [0] { done(Signal[P]) }
 request signal.engine.Class.s(Object) borrow [0] { done(Signal[P]) }
 request signal.connect[P](Signal[P], func(P) -> (), int) take [1] borrow [0] yields { done() failed(Fault) fault }
-request signal.connect_async[P](Signal[P], script.C, func(P) -> Task[()], int) take [2] borrow [0, 1] yields { done() failed(Fault) fault }
+request signal.connect_async[P, script.C](Signal[P], script.C, func(P) -> Task[()], int) take [2] borrow [0, 1] yields { done() failed(Fault) fault }
+request signal.disconnect_async[P](Signal[P], func(P) -> Task[()]) borrow [0, 1] yields { done() failed(Fault) fault }
+request signal.connected_async[P](Signal[P], func(P) -> Task[()]) borrow [0, 1] { done(bool) }
 request signal.disconnect[P](Signal[P], func(P) -> ()) borrow [0, 1] yields { done() failed(Fault) fault }
 request signal.connected[P](Signal[P], func(P) -> ()) borrow [0, 1] { done(bool) }
 request signal.emit[P](Signal[P], P) borrow [0, 1] yields { done() failed(Fault) fault }
@@ -141,8 +144,8 @@ request signal.to_raw[P](Signal[P]) borrow [0] { done(Signal) failed(Fault) faul
 request signal.from_raw[P](Signal) borrow [0] { done(Signal[P]?) }
 request task.start.script.C.func.f(Ctx, T) take [1] yields enters script.C.func.f { started(Task[R]) failed(Fault) fault }
 request task.wait[R](Task[R]) borrow [0] yields { waiting(Ticket[Answer[R]]) failed(Fault) fault }
-request task.detach(Ctx, Task, script.C) borrow [1, 2] { done() failed(Fault) fault }
-request task.cancel(Ctx, Task, script.C?) borrow [1] yields { done() failed(Fault) fault }
+request task.detach[script.C](Ctx, Task, script.C) borrow [1, 2] { done() failed(Fault) fault }
+request task.cancel[script.C](Ctx, Task, script.C?) borrow [1, 2] yields { done() failed(Fault) fault }
 request task.settled[R](Ctx, Task[R]) borrow [1] { started(Task[Settled[R]]) failed(Fault) fault }
 request task.of[P](Ctx, Signal[P]) borrow [1] yields { started(Task[P]) failed(Fault) fault }
 request task.delay(Ctx, float) yields { started(Task[()]) failed(Fault) fault }
@@ -169,10 +172,10 @@ request node.get[script.C](Node, NodePath) borrow [0, 1] yields pre @rt.object_a
 request node.find[script.C](Node, NodePath) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { ok(script.C?) failed(Fault) fault }
 request node.parent[script.C](Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(script.C?) failed(Fault) fault }
 request node.owner[script.C](Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(script.C?) failed(Fault) fault }
-request resource.preloaded[Script](String) borrow [0] { done(Script) }
-request resource.load[Resource](String) borrow [0] yields { done(Resource?) failed(Fault) fault }
+request resource.preloaded[script.C](String) borrow [0] { done(script.C) }
+request resource.load[script.C](String) borrow [0] yields { done(script.C?) failed(Fault) fault }
 request scene.instantiate[script.C](PackedScene[script.C], Array) borrow [0, 1] yields { made(script.C) failed(Fault) fault }
-request scene.pack[script.C](PackedScene[script.C], script.C) borrow [0, 1] yields pre @rt.object_alive(#1) else ObjectFreed { done(int) }
+request scene.pack[script.C](PackedScene[script.C], Node) borrow [0, 1] yields pre @rt.object_alive(#1) else ObjectFreed { done(int) }
 request variant.of[T](T) take [0] { done(Variant) failed(Fault) fault }
 request variant.as[T](Type[T], Variant) borrow [1] yields { done(T?) failed(Fault) fault }
 request variant.accept[T](Type[T], Variant) borrow [1] yields { done(T) refused(CallError) }

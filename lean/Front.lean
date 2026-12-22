@@ -48,6 +48,14 @@ import Front.Check.Form
 import Front.Check.Here
 import Front.Check.Shape
 import Front.Check.Goal
+import Front.Check.Cx
+import Front.Check.Engine
+import Front.Check.ByName
+import Front.Check.Read
+import Front.Check.Choice
+import Front.Check.Operator
+import Front.Check.Call
+import Front.Check.Walk
 import Front.Check.Entry
 import Front.Check.Lookup
 import Front.Check.Host
