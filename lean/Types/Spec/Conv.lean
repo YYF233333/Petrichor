@@ -97,13 +97,15 @@ inductive Conv (H : Hier) (Δ : Env) : Origin → Ty → Ty → ConvKind → Pro
   /-- `s` has `n` layers and `t` has `m ≥ n`: the `n` layers stay, the value
   inside converts, and `m - n` new layers go around it (03:18).
 
-  A parameter `X` that is only known to be `Native` may stand for a type with
-  one more layer, and `X ⇒ Variant?` then keeps that layer (03:21). So a
-  conversion of it to `Variant` inside needs one layer to spare: `X? ⇒
-  Variant?` would press an `int??` into `Variant?`, which 03:19 forbids. -/
+  A parameter `X` that is only known to be `Native` may stand for a type with a
+  layer of its own, and `X ⇒ Variant?` then keeps that layer (03:21). So with
+  layers around `X` already, where the new ones go would depend on the type
+  that `X` stands for, and `X? ⇒ Variant??` is an error; `X? ⇒ Variant?` would
+  even press an `int??` into `Variant?`, which 03:19 forbids. A type that is
+  known always meets this premise (`notNil_known`). -/
   | option {o : Origin} {s t : Ty} {n m : Nat} {k : ConvKind} :
       (∀ u, s ≠ .option u) → (∀ u, t ≠ .option u) → 1 ≤ m → n ≤ m →
-      (t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n < m) →
+      (t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n = 0) →
       ¬ Keeps H Δ (Ty.options n s) (Ty.options m t) →
       Conv H Δ o s t k →
       Conv H Δ o (Ty.options n s) (Ty.options m t) .option
