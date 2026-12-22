@@ -50,6 +50,45 @@ def onAny (n : Nat) (result : Ty) (form : (ts : List Ty) → Option (Form ts res
       (form ts).map (same.symm ▸ ·)
     else none
 
+/-! ## Any number of values for the engine
+
+A method such as `rpc` or `emit_signal` takes what comes after its parameters as one array
+of Variants. -/
+
+/-- The operands from the `first` on, which are Variants, in a new array. -/
+def gathered (Γ : List Ty) (first : Nat) : Option (Form Γ (.builtin .bareArray)) :=
+  have at_ : (Γ ++ [(.array .variant : Ty)])[Γ.length]? = some (.array .variant) := by simp
+  let rec push : List Nat → Option (Form (Γ ++ [.array .variant]) (.builtin .bareArray))
+    | [] => some (of1 (Library.container_bare · (.array .variant) (.builtin .bareArray)) (.arg Γ.length at_))
+    | i :: is =>
+      if h : (Γ ++ [(.array .variant : Ty)])[i]? = some .variant then
+        (push is).map (.seq (of2 (Library.array_push · .variant) (.arg Γ.length at_) (.arg i h)))
+      else none
+  (push ((List.range Γ.length).drop first)).map (.keep (.row (Library.array_new · .variant) .nil))
+
+/-- An operation on `self`, on operands of the types `ps`, and on any number of Variants, which
+`form` gets as an array. -/
+def onRest (self ps : List Ty) (result : Ty) (form : (Γ : List Ty) → Form Γ (.builtin .bareArray) → Option (Form Γ result)) : Entry where
+  receiver := fun _ => self
+  params := fun _ => ps ++ [.variant]
+  rest := true
+  least := ps.length
+  result := fun _ => result
+  form := fun _ given =>
+    if given < ps.length then none else (gathered _ (self.length + ps.length)).bind (form _)
+
+/-! ## Objects -/
+
+def object : Ty := .cls (.engine Front.Word.Object) []
+
+/-- The same object, seen as an `Object` and only lent, so nothing is copied: `op[view
+Object](op[borrow](x))`. Whoever asks for it knows that `t` is a class, an interface, a scene,
+or a parameter below one of them. -/
+def asObject {Γ : List Ty} (t : Ty) (x : Form Γ t) : Form Γ object :=
+  let lent : Row [t] t := { name := `borrow, lent := [0], loads := true, op := fun _ _ => pure .borrow }
+  let seen : Row [t] object := { name := `view, lent := [0], loads := true, op := fun _ r => pure (.view r) }
+  of1 (fun _ => seen) (of1 (fun _ => lent) x)
+
 /-! ## Numbers -/
 
 /-- The one of `a` and `b` that is less, or greater with `max`. `a` stays where neither is. -/

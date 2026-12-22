@@ -39,6 +39,10 @@ inductive Form : (Γ : List Ty) → (t : Ty) → Type where
   /-- `f` on operands that `es` make: an operator on a case of an enum is the one on its
   number. -/
   | on {Γ Δ : List Ty} {t : Ty} (es : Forms Γ Δ) (f : Form Δ t) : Form Γ t
+  /-- The number of a value of an engine's enum, and back. In Core-E it is that number, so
+  neither writes code. -/
+  | number {Γ : List Ty} {o : Option NameId} {n : NameId} (e : Form Γ (.enum_ (.engine o n) [])) : Form Γ (.builtin .int)
+  | openEnum {Γ : List Ty} {o : Option NameId} {n : NameId} (e : Form Γ (.builtin .int)) : Form Γ (.enum_ (.engine o n) [])
   /-- Nothing, as after an operation whose result nobody gets: `xs.clear()` takes the old
   items out, and they go with the statement. -/
   | unit {Γ : List Ty} : Form Γ .void
@@ -108,6 +112,8 @@ def Form.run (N : Names) (loc : Loc) {Γ : List Ty} {t : Ty} : Form Γ t → Val
     let v ← a.run N loc vs
     b.run N loc (vs.append (.cons v .nil))
   | .on es f, vs => do f.run N loc (← es.run N loc vs)
+  | .number e, vs => do return .ofVar' _ (← e.run N loc vs).x
+  | .openEnum e, vs => do return .ofVar' _ (← e.run N loc vs).x
   | .unit, _ => return nothing .void
 
 def Forms.run (N : Names) (loc : Loc) {Γ ts : List Ty} : Forms Γ ts → Vals Γ → W (Vals ts)
