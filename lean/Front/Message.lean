@@ -373,10 +373,8 @@ def Issue.text (v : DeclView) (d : DeclId) (also : List Stand) : Issue → Strin
     "A type parameter can ask for a class, an interface, \"Default\", \"Ord\", \"Native\", \"ToVariant\" or \"NativeKey\", but not for this."
   | .boundsExclude => "No type meets this constraint together with the others."
   | .notBelow is wants =>
-    match wants, is with
-    | .iface .., _ => s!"{typeOf v is} does not implement {typeOf v wants}."
-    | _, .cls .. => s!"{typeOf v is} does not extend {typeOf v wants}."
-    | _, _ => s!"{typeOf v is} is no {typeOf v wants}."
+    let does := if wants matches .iface .. then "implement" else "extend"
+    s!"{typeOf v is} does not {does} {typeOf v wants}."
   | .lacks t what => what.lacking (typeOf v t)
   | .twoMeanings n =>
     s!"{nameOf v n} is another type in \"extends\" than elsewhere in this class, because the class inherits a type of that name. Rename one of them."

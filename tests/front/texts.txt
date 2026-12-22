@@ -495,15 +495,19 @@ A type parameter can ask for a class, an interface, "Default", "Ord", "Native", 
 
 ## bounds_exclude
 
-    func open[T: Node & Resource](x: T) -> void: pass
-                        ^^^^^^^^
+    func m[T: Node & Resource](x: T) -> void: pass
+                     ^^^^^^^^
 No type meets this constraint together with the others.
 
 ## not_below
 
-    [node name="Door" type="Node" parent="."]
-          ^^^^^^^^^^^
-"Node" does not extend "Node2D".
+    var h: Pool[int]? = None
+                ^^^
+"int" does not extend "Node".
+
+    var j: Locks[Node]? = None
+                 ^^^^
+"Node" does not implement "Door.Lockable".
 
 ## lacks
 
@@ -514,6 +518,14 @@ The inspector cannot edit "res://main.pet.Kind", so it cannot be exported.
     @reflect var o: Hit
                     ^^^
 The engine has no type for "res://main.pet.Hit", so it cannot use this.
+
+    var g: Sorted[Node]? = None
+                  ^^^^
+Two values of type "Node" cannot be compared with "<".
+
+    var k: Slots[Loops.Loop]? = None
+                       ^^^^
+"Door.Loops.Loop" has no default value.
 
     var x := Loop()
              ^^^^^^

@@ -200,5 +200,5 @@ TEST_CASE("a type in a header is checked where nothing names the declaration") {
 		return;
 	}
 	ProjectFiles project(FileBytes{ { "a.pet", "class Pool[T: Node]:\n\tpass\nfunc f(x: Pool[int]) -> void:\n\tpass\n" } }, nullptr);
-	CHECK(run_files(project).reports == "a.pet:3: not_below at `int`: int is not Node or anything below it.\n");
+	CHECK(run_files(project).reports == "a.pet:3: not_below at `int`: \"int\" does not extend \"Node\".\n");
 }
