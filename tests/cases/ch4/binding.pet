@@ -63,10 +63,11 @@ func replace_script(n: Node, s: Script) -> void:
 	u.free()
 
 
-#> 4.2.2.2b: a reference of an engine type asks for the object alone
+#> 4.2.2.2b: an engine member asks for the object alone, whatever the type of the reference
 #> call as_node()
 #>   Bob
 #>   None
+#>   0
 #>   ! BindingTerminated at `u.title`
 @reflect func as_node() -> void:
 	var u := Unit.new()
@@ -76,6 +77,7 @@ func replace_script(n: Node, s: Script) -> void:
 	n.set_script(null)
 	print(n.name)
 	print((n as Unit).map(func(x: Unit): return x.hp))
+	print(u.get_child_count())
 	print(u.title)
 
 
@@ -184,8 +186,8 @@ class Dying:
 #> 4.2.2.2c: an object that is being destroyed can read its members but not be held again
 #> call held_while_dying()
 #>   still readable
-#>   0
 #>   ! ? at `keeper.kept.append(self)`
+#>   0
 @reflect func held_while_dying() -> void:
 	var k := Keeper.new()
 	if true:

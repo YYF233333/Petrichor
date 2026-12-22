@@ -244,8 +244,8 @@ class Fussy:
 #> call configuration_fails()
 #>   set
 #>   fails with Some(1)
-#>   drop t
 #>   ! IntDivByZero at `1 / (v - v)`
+#>   drop t
 @reflect func configuration_fails() -> void:
 	Fussy.new(target = Item.new("t"), other = 2)
 	print("not reached")

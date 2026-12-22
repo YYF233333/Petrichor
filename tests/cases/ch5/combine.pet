@@ -38,15 +38,17 @@ func keep(t: Task[int]) -> Task[int]:
 	print("emitted")
 
 
-#> 5.3.4.2e: `any` gives the place of the first to end, `all` waits for the last; neither stops the others
+#> 5.3.4.2e 5.3.4.3: `any` gives the place of the first to end, `all` waits for the last; neither stops the others
 #> call both()
 #> call emit_b(1)
 #>   any 1
 #>   emitted
 #> call emit_a(2)
-#>   all done
 #>   first 2
+#>   all done
 #>   emitted
+# The end of `t1` puts `first` in the queue at once; `all` ends after that, so the
+# one who waits for `all` is behind it.
 @reflect func both() -> void:
 	var t1 := keep(on_a())
 	var t2 := keep(on_b())
@@ -99,8 +101,8 @@ async func report(name: String, t: Task[void]) -> void:
 
 #> 5.3.4.2e 5.3.4.1: and the error is that of the task, reported once
 #> call one_fails()
-#>   end
 #>   ! IntDivByZero at `1 / zero`
+#>   end
 @reflect func one_fails() -> void:
 	var t := keep(fail(0))
 	var other := keep(on_b())

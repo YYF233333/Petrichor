@@ -53,9 +53,10 @@ in that piece. An item that fails in a loop's head is at the whole head, as in
 "Program errors" in `tests/core-e/pending/methods.txt`, or `?` for an error that
 the list has no name for; then the place alone is compared.
 
-The spec does not say whether an error is reported before or after the holds of
-the functions it leaves are released. A runner therefore compares the printed
-lines of a step and its errors as two sequences.
+An error is reported before the holds of the functions that it leaves are
+released (§4.1.3), so it stands in its place among the lines. A runner that
+cannot see that order may compare the lines and the errors as two sequences, and
+says so.
 
 ### Steps
 

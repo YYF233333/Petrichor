@@ -155,8 +155,8 @@ async func with_unfinished() -> int:
 #> 5.3.1b: a task that fails at once is still a task, and the caller goes on
 #> call fails_at_once()
 #>   failing
-#>   after
 #>   ! IntDivByZero at `1 / zero`
+#>   after
 @reflect func fails_at_once() -> void:
 	var t := fail(0)
 	print("after")
@@ -165,9 +165,9 @@ async func with_unfinished() -> int:
 #> 5.3.4.1 5.3.2.2c: waiting for a task that failed fails, without a second report
 #> call awaits_failed()
 #>   failing
+#>   ! IntDivByZero at `1 / zero`
 #>   before
 #>   drop own
-#>   ! IntDivByZero at `1 / zero`
 @reflect func awaits_failed() -> void:
 	await_failed().detach()
 
@@ -181,13 +181,13 @@ async func await_failed() -> void:
 #> 5.3.2.2c: a task fails with a child that failed, although it never waited for it
 #> call child_failed()
 #>   failing
-#>   goes on
 #>   ! IntDivByZero at `1 / zero`
+#>   goes on
 #> call child_failed_detached()
 #>   failing
+#>   ! IntDivByZero at `1 / zero`
 #>   goes on
 #>   5
-#>   ! IntDivByZero at `1 / zero`
 @reflect func child_failed() -> void:
 	show_parent(false).detach()
 
@@ -209,8 +209,8 @@ async func parent_of_failed(let_go: bool) -> int:
 #>   ! IntDivByZero at `1 % zero`
 #> call default_fails()
 #>   default
-#>   after
 #>   ! IntDivByZero at `2 % zero`
+#>   after
 @reflect func argument_fails() -> void:
 	var zero := 0
 	var t := with_default(1 % zero)

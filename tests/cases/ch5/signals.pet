@@ -35,7 +35,7 @@ func argument() -> int:
 #>   lambda 1
 #>   lambda 1
 #> call connected_twice()
-#>   ! ConnectFailed at `hit.connect(on_hit)`
+#>   ! ConnectFailed at `hit.connect(f)`
 #> call emit_hit(2)
 #>   lambda 2
 #>   lambda 2
@@ -47,8 +47,11 @@ func argument() -> int:
 	hit.emit(1)
 
 @reflect func connected_twice() -> void:
-	for i in 2:
-		hit.connect(on_hit)
+	connect_one(on_hit)
+	connect_one(on_hit)
+
+func connect_one(f: func(int) -> void) -> void:
+	hit.connect(f)
 
 
 #> 5.3.5.1a 5.3.5.1b 5.3.5.1c: counted connections are called once, and end when the count is used up

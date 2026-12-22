@@ -123,6 +123,18 @@ func with_defaults(a: Item = Item.new("a"), b: Item = Item.new("b"), ...rest: Ar
 	print("body")
 
 
+#> 4.3.1.1c: what a parameter's default made on the way goes before the next one is evaluated
+#> call default_makes_more()
+#>   drop d1
+#>   drop d2
+#>   body 22
+@reflect func default_makes_more() -> void:
+	with_lengths()
+
+func with_lengths(a: int = len(Item.new("d1").name), b: int = len(Item.new("d2").name)) -> void:
+	print("body ", a, b)
+
+
 #> 4.3.1.1b: what an argument made lives until the end of the statement, not of the call
 #> call arguments()
 #>   use ab
@@ -319,14 +331,14 @@ func add_all(x: int?) -> int?:
 	return len(Item.new("t").name) + x? + len(Item.new("never").name)
 
 
-#> 4.3.1.1b 4.3.1.2d 4.1.3.1d: an error ends every function on its way in the same order
+#> 4.3.1.1b 4.3.1.2d 4.1.3.1b: an error is reported first, then ends every function on its way in the same order
 #> call failed()
 #>   use tu
+#>   ! IntDivByZero at `1 / zero`
 #>   drop c
 #>   drop u
 #>   drop t
 #>   drop a
-#>   ! IntDivByZero at `1 / zero`
 @reflect func failed() -> void:
 	var a := Item.new("a")
 	print("not reached ", use(Item.new("t"), Item.new("u")) + fail(0))
