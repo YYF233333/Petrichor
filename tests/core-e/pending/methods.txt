@@ -64,6 +64,7 @@ fault IndexOutOfRange   | 4.5.1   | an index outside a container or text
 fault IntDivByZero      | 4.4.1   | / or % by zero
 fault IntPowNegative    | 4.4.1   | 0 ** b with b below zero
 fault KeyMissing        | 4.5.1   | d[k] without the key
+fault LoadCycle         | 6.6.3   | a load that would wait for a resource that this thread is still loading
 fault MemberClash       | 6.3.1   | a script attached to an object whose engine class has a member of the name that the script publishes
 fault NarrowInt         | 6.2     | an int that does not fit the engine's parameter
 fault NoDefault         | 4.5.1   | resize grows an array whose element type has no default
@@ -77,6 +78,7 @@ fault Placeholder       | 7.1.1   | script code reached on an editor placeholder
 fault ReadOnly          | 4.4.4   | a change to a container that is read-only
 fault RequiredMissing   | 5.1.2   | a new instance has a required member without a value
 fault ResizeNegative    | 4.5.1   | resize(n) with n below zero
+fault ResourceType      | 6.6.3   | load of a literal path finds a resource of another type than expected
 fault SceneRoot         | 6.6.3   | a PackedScene[T] was packed anew, and its root is no T
 fault ShiftRange        | 4.4.1   | a shift outside 0 to 63
 fault SignalSourceGone  | 5.3.4   | the source of a signal is gone
@@ -416,7 +418,7 @@ fault UnwrapFailed      | 3.5.2   | unwrap() on None or Err
 6.6.2 | get_parent(), $"..", get_node("..") with @parent(T), owner with @owner(T) -> T | the same at T, None raises ParentType | ObjectFreed ParentType
 6.6.2 | an autoload or $/root/X -> T | ask autoload.Name() | AutoloadMissing
 6.6.3 | preload(path) -> T | ask resource.preloaded(#0) | -
-6.6.3 | load(path) -> Resource? | ask resource.load(#0) | -
+6.6.3 | load(path) -> Resource?, or R? where the path is a literal | ask resource.load(#0) | ResourceType LoadCycle
 6.6.3 | obj.duplicate(...), duplicate_deep(...) -> T | ask engine.call.Class.method(#0, ...), ask object.deliver | ObjectFreed RequiredMissing
 6.6.3 | PackedScene[T].pack(T) -> Error | ask scene.pack(#0, #1) | ObjectFreed
 2.1.4 | E as a value -> Dictionary[String, E] | @static.script.C.k() | -
