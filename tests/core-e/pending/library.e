@@ -156,10 +156,10 @@ request object.new[script.C](Type[script.C]) yields { made(script.C) failed(Faul
 request object.deliver[script.C](script.C) take [0] yields { done(script.C) failed(Fault) fault }
 request object.as[script.C](Object) borrow [0] { done(script.C?) }
 request object.recast[script.I, script.C](script.I) borrow [0] { done(script.C?) }
-request object.call(Object, StringName, Array) borrow [0, 1, 2] yields { done(Variant) failed(Fault) fault }
-request object.get(Object, StringName) borrow [0, 1] yields { done(Variant) }
-request object.set(Object, StringName, Variant) borrow [0, 1, 2] yields { done() }
-request object.handles(Object, StringName) borrow [0, 1] yields { done(bool) }
+request object.call(Object, StringName, Array) borrow [0, 1, 2] yields pre @rt.object_alive(#0) else ObjectFreed { done(Variant) failed(Fault) fault }
+request object.get(Object, StringName) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { done(Variant) }
+request object.set(Object, StringName, Variant) borrow [0, 1, 2] yields pre @rt.object_alive(#0) else ObjectFreed { done() }
+request object.handles(Object, StringName) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { done(bool) }
 request object.weakref(Object) borrow [0] { done(WeakRef) failed(Fault) fault }
 request object.weakref_get[script.C](WeakRef) borrow [0] { done(script.C?) }
 request engine.call.Class.method(Object, T) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { ok(R) null(Fault) fault }

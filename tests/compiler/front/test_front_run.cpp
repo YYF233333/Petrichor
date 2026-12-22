@@ -75,6 +75,45 @@ void check_done(const front::Ended &p_ended) {
 	CHECK(std::holds_alternative<front::Done>(p_ended));
 }
 
+// What comes of all files of a project.
+struct Run {
+	size_t files = 0;
+	front::Solver::Counts counts;
+	std::string reports; // Each with its place, but not what no part of the checker does yet.
+	int unwritten = 0;
+};
+
+Run run_files(ProjectFiles &p_project) {
+	const front::ScriptInputs inputs(p_project.decls());
+	std::vector<uint32_t> files;
+	for (const auto &script : p_project.decls().scripts()) {
+		files.push_back(script.outline->file.index());
+	}
+	front::Store store;
+	front::Solver solver(lean_front(), store);
+	CHECK(base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
+		solver.set_state(p_project.facts(), inputs);
+		check_done(solver.files(files, GO));
+	}));
+
+	Run run{ files.size(), solver.counts(), "", 0 };
+	const front::Places places(p_project.tables(), p_project.decls(), nullptr);
+	std::ostringstream text;
+	for (const auto &script : p_project.decls().scripts()) {
+		const std::string_view source = script.tree->text().text();
+		for (const base::Diagnostic &report : front::reports_of(script.outline->file.index(), store, places, p_project.decls())) {
+			if (report.code == "internal" && report.message.find(": not written yet") != std::string::npos) {
+				run.unwritten++;
+				continue;
+			}
+			const std::string_view before = source.substr(0, report.location.span.begin);
+			text << p_project.tables().paths.text(script.outline->file).substr(6) << ':' << 1 + std::count(before.begin(), before.end(), '\n') << ": " << (report.code.empty() ? report.warning : report.code) << " at `" << source.substr(report.location.span.begin, report.location.span.size()) << "`: " << report.message << '\n';
+		}
+	}
+	run.reports = text.str();
+	return run;
+}
+
 } // namespace
 
 TEST_CASE("the solver over Lean gives the answers of the sample projects") {
@@ -139,36 +178,12 @@ TEST_CASE("the solver over Lean goes through the files of real projects") {
 		ProjectOptions options;
 		options.assume_files = true;
 		ProjectFiles project(path, options);
-		const front::ScriptInputs inputs(project.decls());
-		std::vector<uint32_t> files;
-		for (const auto &script : project.decls().scripts()) {
-			files.push_back(script.outline->file.index());
-		}
-		front::Store store;
-		front::Solver solver(lean_front(), store);
-		CHECK(base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
-			solver.set_state(project.facts(), inputs);
-			check_done(solver.files(files, GO));
-		}));
-
-		const front::Solver::Counts &counts = solver.counts();
+		const Run run = run_files(project);
 		std::ostringstream text;
-		text << files.size() << " files, " << counts.calls << " calls, " << counts.given_up << " made again\n";
-		const front::Places places(project.tables(), project.decls(), nullptr);
-		int unwritten = 0;
-		for (const auto &script : project.decls().scripts()) {
-			const std::string_view source = script.tree->text().text();
-			for (const base::Diagnostic &report : front::reports_of(script.outline->file.index(), store, places, project.decls())) {
-				if (report.code == "internal" && report.message.find(": not written yet") != std::string::npos) {
-					unwritten++;
-					continue;
-				}
-				const std::string_view before = source.substr(0, report.location.span.begin);
-				text << project.tables().paths.text(script.outline->file).substr(6) << ':' << 1 + std::count(before.begin(), before.end(), '\n') << ": " << (report.code.empty() ? report.warning : report.code) << " at `" << source.substr(report.location.span.begin, report.location.span.size()) << "`: " << report.message << '\n';
-			}
-		}
+		text << run.files << " files, " << run.counts.calls << " calls, " << run.counts.given_up << " made again\n"
+			 << run.reports;
 		const std::string name = std::filesystem::path(path).filename().string() + ".txt";
-		MESSAGE(name << ": " << counts.questions << " questions, " << unwritten << " not written yet");
+		MESSAGE(name << ": " << run.counts.questions << " questions, " << run.unwritten << " not written yet");
 		const std::filesystem::path expected = "tests/front/real/" + name;
 		const std::filesystem::path found = "build/tests/real/" + name;
 		std::filesystem::create_directories(found.parent_path());
@@ -178,4 +193,12 @@ TEST_CASE("the solver over Lean goes through the files of real projects") {
 			CHECK_MESSAGE(std::string(bytes.begin(), bytes.end()) == text.str(), "compare " << expected.string() << " with " << found.string());
 		}
 	}
+}
+
+TEST_CASE("a type in a header is checked where nothing names the declaration") {
+	if (!lean_front()) {
+		return;
+	}
+	ProjectFiles project(FileBytes{ { "a.pet", "class Pool[T: Node]:\n\tpass\nfunc f(x: Pool[int]) -> void:\n\tpass\n" } }, nullptr);
+	CHECK(run_files(project).reports == "a.pet:3: not_below at `int`: int is not Node or anything below it.\n");
 }

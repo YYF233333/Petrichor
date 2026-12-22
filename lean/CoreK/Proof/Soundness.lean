@@ -200,7 +200,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
     | lit l => simp at hchk
     | var x =>
       simp only [Except.bind_unit_ok, req_ok] at hchk
-      obtain ⟨hx, -, hchk⟩ := hchk
+      obtain ⟨hx, hlive, hchk⟩ := hchk
       obtain ⟨v, hv, hvt⟩ := hrel.env x hx
       have hsite : ∀ j (hj : j < arms.size) k (hk : k < arms[j].binds.size),
           siteOf (ctxOf p fr.entry).ds arms[j].binds[k] = .arm fr.block j k := by
@@ -268,50 +268,6 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
               (fun j hj e => by have := hca arm j hj e; simp only [htag] at this; exact this) ?_
             exact (facts_ready G hb hrel.facts).append (armFact_ok G hrel hv)
         | _ => simp [Value.ofKind] at hvk
-      · -- `Empty+c`.
-        rename_i c hk
-        simp only [Except.bind_unit_ok] at hchk
-        obtain ⟨hcov, harms⟩ := hchk
-        have hk' : p.kindOf ((ctxOf p fr.entry).varTy x) = .opt c := by simpa [Ctx.kind, hcx] using hk
-        rcases fits_opt hk' hvt with rfl | ⟨w, rfl, hw⟩
-        · obtain ⟨arm, hfind⟩ := findArm_of_cover hcov (k := 0) (by simp)
-          have hfind' : findArm arms "Empty" = some arm := hfind
-          have htag := (findArm_mem hfind').2
-          simp only [caseTag, hfind']
-          refine plain _ arm ((ctxOf p fr.entry).facts fr.block).toList hfind' rfl ?_ (facts_ready G hb hrel.facts)
-          intro j hj e
-          simpa [Array.getElem?_eq_getElem hj, e, htag] using forIdx_ok harms j hj
-        · obtain ⟨arm, hfind⟩ := findArm_of_cover hcov (k := 1) (by simp)
-          have hfind' : findArm arms "Full" = some arm := hfind
-          obtain ⟨hmem, htag⟩ := findArm_mem hfind'
-          simp only [caseTag, hfind']
-          obtain ⟨j, hj, hjeq⟩ := arm_index hmem
-          subst hjeq
-          have hca := forIdx_ok harms j hj
-          simp only [Array.getElem?_eq_getElem hj, Option.getD_some, htag] at hca
-          have hbl : arms[j].binds.size = 1 := by
-            have := hca; simp only [checkArm, Except.bind_unit_ok, req_ok, beq_iff_eq] at this
-            simpa using this.1
-          have hz : arms[j].binds[0]? = some arms[j].binds[0] := Array.getElem?_eq_getElem (by omega)
-          simp only [refine, hz] at hca
-          obtain ⟨hget, hkeep⟩ := bind_binds G.entry.back hdssize (hsite j hj) (payload := [w]) (by simp [hbl])
-          obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (hsite j hj) hca
-            (payload := [w]) (acquired := []) (by simp)
-            (fun k h1 _ _ => by
-              simp at h1; subst h1
-              exact hw)
-            hrel.accepts hrel.context (by simp [G.sigma.inCtx hw (G.sigma.part (.inl hk')) ec]) hrel.env
-            (by
-              simp only [pickVars, List.append_nil, List.filterMap_nil]
-              refine hrel.held.trans (List.Perm.of_eq ?_)
-              symm
-              apply flat_move
-              · exact fun y hy => hkeep y (not_arm_of_scope (hrel.scope y hy))
-              · intro _
-                rw [hv, hget 0 (by omega)]; rfl)
-            hrel.size (facts_ready G hb hrel.facts)
-          simp only [hf]
-          exact inv_of hrun hstore hok (he ▸ hcallers)
       · -- A context case keeps the holdings and binds the sync index or the running task.
         rename_i hk
         simp only [Except.bind_unit_ok] at hchk
@@ -342,7 +298,75 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             ((facts_ready G hb hrel.facts).append (isRunOf_ready hx hv st.store))
           simp only [caseTag, hfind', hf]
           exact inv_of hrun hstore hok (he ▸ hcallers)
-      · simp at hchk
+      · -- The parts of a value: they take over its holding, or are lent as it is.
+        rw [hcx] at hchk
+        obtain ⟨t, whole, ho⟩ : ∃ t whole, p.opened ((ctxOf p fr.entry).varTy x) = (t, whole) := ⟨_, _, rfl⟩
+        obtain ⟨hfit, hwhole⟩ := opened_ok ho hvt
+        simp only [ho] at hchk
+        cases ha : p.armsOf t with
+        | none => simp [ha] at hchk
+        | some tags =>
+          simp only [ha, Except.bind_unit_ok] at hchk
+          obtain ⟨hcov, harms⟩ := hchk
+          obtain ⟨tag, ws, ts, hct, hl, hws, htok, hparts⟩ := fits_arms ha hfit
+          obtain ⟨arm, hfind⟩ : ∃ arm, findArm arms tag = some arm := by
+            obtain ⟨a, b, he, -⟩ := List.lookup_eq_some_iff.mp hl
+            obtain ⟨arm, hf⟩ := findArm_of_cover hcov (k := a.length) (by simp [he])
+            exact ⟨arm, by simpa [he] using hf⟩
+          simp only [hct, hfind]
+          obtain ⟨hmem, htag⟩ := findArm_mem hfind
+          obtain ⟨j, hj, hjeq⟩ := arm_index hmem
+          subst hjeq
+          have hca := forIdx_ok harms j hj
+          simp only [Array.getElem?_eq_getElem hj, Option.getD_some, htag, hl] at hca
+          have hwl := hasTys_length hws
+          have hctx : ws.all (·.inCtx ec) = true := by
+            refine List.all_eq_true.mpr fun w hw => ?_
+            obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.mp hw
+            refine G.sigma.inCtx (hasTys_get hws k hk (hwl ▸ hk)) (fun hc => ?_) ec
+            have := G.sigma.parts.ok t _ (hparts _ (List.getElem_mem (hwl ▸ hk)))
+            simp [Program.partOk, hc] at this
+          cases whole with
+          | false =>
+            obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (hsite j hj) hca (payload := ws) (acquired := [])
+              (by simpa using hwl)
+              (fun k h1 h2 hs => by
+                have h3 : k < ts.length := hwl ▸ h1
+                simp only [Bool.false_eq_true, ite_false, List.getElem_toArray, List.getElem_map] at hs ⊢
+                exact fits_lentTy G.sigma hs (hasTys_get hws k h1 h3))
+              hrel.accepts hrel.context hctx hrel.env
+              (by
+                have hbl : ws.length = arms[j].binds.size := by
+                  have := hca; simp only [checkArm, Except.bind_unit_ok, req_ok, beq_iff_eq] at this
+                  simpa [hwl] using this.1.symm
+                exact held_arm G.entry.back hdssize (hsite j hj) hbl hrel.scope hrel.held #[])
+              hrel.size (facts_ready G hb hrel.facts)
+            simp only [hf]
+            exact inv_of hrun hstore hok (he ▸ hcallers)
+          | true =>
+            obtain ⟨rfl, hlent⟩ := hwhole rfl
+            obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (hsite j hj) hca (payload := ws) (acquired := [])
+              (by simpa using hwl) (fun k h1 h2 _ => hasTys_get hws k h1 (hwl ▸ h1))
+              hrel.accepts hrel.context hctx hrel.env
+              (by
+                have hbl : ws.length = arms[j].binds.size := by
+                  have := hca; simp only [checkArm, Except.bind_unit_ok, req_ok, beq_iff_eq] at this
+                  simpa [hwl] using this.1.symm
+                obtain ⟨hget, hkeep⟩ := bind_binds G.entry.back hdssize (hsite j hj) hbl
+                rw [List.append_nil, show pickVars arms[j].binds #[] = [] from rfl, List.append_nil, ite_eq_left rfl, flat_append,
+                  flat_congr fun y hy => hkeep y (not_arm_of_scope (hrel.scope y (List.mem_of_mem_erase hy))),
+                  flat_ownArgs (vs := ws) (ts := ts) (by simpa using hbl) (fun k h1 h2 => by simpa using hget k (by simpa using h1)),
+                  ownArgs_tokens G.sigma.parts hws fun u hu => G.sigma.parts.plain (hparts u hu) hlent, ← htok]
+                refine hrel.held.trans ?_
+                by_cases hx' : x ∈ S
+                · refine (flat_perm (List.perm_cons_erase hx')).trans ?_
+                  simpa [flat, hv] using List.perm_append_comm
+                · have howns : p.owns ((ctxOf p fr.entry).varTy x) = false := by
+                    simpa [Ctx.live, hcx, hx'] using (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hlive).1).1
+                  rw [List.erase_of_not_mem hx', tokens_of_free G.sigma.parts hvt hlent howns, List.append_nil])
+              hrel.size (facts_ready G hb hrel.facts)
+            simp only [hf]
+            exact inv_of hrun hstore hok (he ▸ hcallers)
   | call callee args loc arms =>
     rw [hedge] at hchk
     cases callee with

@@ -75,10 +75,10 @@ def Value.ofKind (v : Value) : Kind → Bool
   | .engine n => match v with
     | .engine n' _ => n' == n
     | _ => false
-  | .enum isOpen numbers => match v with
-    | .int n => isOpen || numbers.contains n
+  | .enum => match v with
+    | .int _ => true
     | _ => false
-  | .prod _ | .sum _ | .opt _ | .ticket _ | .unowned _ | .ref _ | .other => false
+  | .prod _ | .sum _ | .opt _ | .ticket _ | .seg _ | .unowned _ | .ref _ | .other => false
 
 /-- `view(t)` of `v`: the same object, and the binding `v` carries only where
 `t`'s values carry one (§8.2.1). -/
@@ -110,6 +110,9 @@ def Program.hasTy (p : Program) : Value → TyId → Bool
   | .pair v w, t => match p.kindOf (p.deref t) with
     | .prod (u :: us) => p.hasTy v u && p.hasTyAll w us
     | _ => false
+  | .seg w, t => match p.kindOf (p.deref t) with
+    | .seg a => p.hasTyEach w a
+    | _ => false
   | .empty, t => match p.kindOf (p.deref t) with
     | .opt _ => true
     | _ => false
@@ -122,6 +125,12 @@ def Program.hasTy (p : Program) : Value → TyId → Bool
 def Program.hasTyAll (p : Program) : Value → List TyId → Bool
   | .unit, [] => true
   | .pair v w, t :: ts => p.hasTy v t && p.hasTyAll w ts
+  | _, _ => false
+
+/-- `v` is a product of values of type `t`, any number of them. -/
+def Program.hasTyEach (p : Program) : Value → TyId → Bool
+  | .unit, _ => true
+  | .pair v w, t => p.hasTy v t && p.hasTyEach w t
   | _, _ => false
 
 end
@@ -293,6 +302,13 @@ def Fact.vars (f : Fact) : List VarId :=
       | .lit _ => none
     | _ => []
 
+/-- The value that `make` builds of `vs` (`Program.making`). -/
+def Program.made (p : Program) (t : TyId) (tag : Option String) (vs : List Value) : Value :=
+  match tag, p.kindOf t with
+  | some tag, _ => .arm tag (.product vs)
+  | none, .seg _ => .seg (.product vs)
+  | none, _ => .product vs
+
 def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
   let next (fr' : Frame) (store : Store) : State :=
     { st with stack := { fr' with pc := fr'.pc + 1 } :: rest, store }
@@ -301,7 +317,21 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
     match evalAtoms fr.env args.toList with
     | none => st.stuck .undefined
     | some vs =>
-      let r : Option Value :=
+      let next' (r : Option Value) : State := match r with
+        | some v => next { fr with env := Env.bind fr.env [x] [v] } st.store
+        | none => st.stuck .badOp
+      if let some t := op.args[0]? then
+        match vs with
+        | [v] => next' ((p.fieldAt t op.name).bind fun (k, _) => v.items[k]?)
+        | _ => st.stuck .badOp
+      else if let some (tag, tys) := p.making ty op.name vs.length then
+        if vs.length != tys.length then st.stuck .badOp else
+        -- What the parts have to release goes over to the value.
+        let v := p.made ty tag vs
+        match eraseAll fr.held (vs.flatMap Value.tokens) with
+        | some held => next { fr with env := Env.bind fr.env [x] [v], held := held ++ v.tokens } st.store
+        | none => st.stuck .unheld
+      else next' <|
         match p.kindOf ty, op.name, vs with
         | .opt _, "Full", [v] => some (.full v)
         | .opt _, "Empty", [] => some .empty
@@ -311,10 +341,9 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
         | .cls _, "view", _ => none
         | .unowned _, "view", [v] => some (p.viewVal ty v)
         | .unowned _, "view", _ => none
+        | _, "borrow", [v] => some v
+        | _, "borrow", _ => none
         | _, _, _ => (Prim.all[op.ref.toNat]?).bind fun q => if q.holds vs then q.eval vs else none
-      match r with
-      | some v => next { fr with env := Env.bind fr.env [x] [v] } st.store
-      | none => st.stuck .badOp
   | .load x _ op args =>
     match p.storages[op.ref.toNat]?, evalAtoms fr.env args.toList with
     | none, _ => st.stuck .badOp
@@ -391,6 +420,9 @@ def caseTag : Value → Option (String × List Value)
   | .bool b => some (if b then "true" else "false", [])
   | .empty => some ("Empty", [])
   | .full w => some ("Full", [w])
+  | .arm tag w => some (tag, w.items)
+  | .pair v w => some ("fields", v :: w.items)
+  | .unit => some ("fields", [])
   | .ctx .sync i => some ("sync", [.int (Int64.ofNat i)])
   | .ctx .run t => some ("run", [.handle t])
   | _ => none
