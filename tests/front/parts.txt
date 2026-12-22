@@ -44,8 +44,10 @@ scenes | Check/Scene | scenes, resources and autoloads against the scripts
 # goals     3.2.4: a place that has its type keeps its view. After var a := [left] and
 #           a[0] = right, await a[0] has the fields of left. Names never come from a
 #           value that is stored.
-# goals     2.7: a type parameter counts as finite at Some, Ok and the constructors, and
-#           needs a reason only as an argument where Default is asked for.
+# goals     2.7: a type parameter counts as finite at Some, Ok and the constructors. As an
+#           argument where Default is asked for it needs a reason: Default, Native,
+#           NativeKey, or a class or interface as a bound. Ord is none, since
+#           struct Loop: var next: Loop has an order and still no value.
 # calls     4.3.1: a value read from a member, an element or a static variable is a
 #           temporary of the statement: in take(h.item, h.clear()) the old item lives to
 #           its end. It is copied when it is read, not lent from the slot.
