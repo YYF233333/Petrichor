@@ -53,6 +53,7 @@ private theorem checkJump_ok (he : checkJump cx c h as s = .ok (j, t)) :
     obtain ⟨⟨⟩, u, hf, h₁⟩ := bind_ok he
     obtain ⟨ht, hu⟩ := needFits_ok hf
     subst u
+    obtain ⟨-, h₁⟩ := need_bind_ok h₁
     obtain ⟨⟨⟩, v, hl, h₂⟩ := bind_ok h₁
     have hp := loop_ok (P := fun p => heldVar c.held p.2 = (p.1 != .none)) hl (by
       rintro ⟨m, a⟩ r u ha
@@ -264,7 +265,7 @@ private theorem done_args {a : Atom} {done : List Atom} {f : SFrame}
 
 private theorem leave_cases (hl : LeaveCfg c) (hw : WF c s) (hg : gen cx c s = .ok (code, t)) :
     Leaves cx c s code t := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only [LeaveCfg] at hl
   split at hl
   all_goals try contradiction

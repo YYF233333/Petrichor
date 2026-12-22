@@ -221,7 +221,7 @@ private theorem case_gen {as : List Atom} {ss : List Stmt} {ed : Edge}
       (∀ a ∈ arms, tags.any (·.1 == a.1)) ∧
       arms.mapM (genArm cx c x k tags) s = .ok (aks, t) ∧
       ss = [] ∧ ed = .case (.var x) aks.toArray := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   change ctl = _ at hc
   change sk = _ at hk
   subst ctl sk

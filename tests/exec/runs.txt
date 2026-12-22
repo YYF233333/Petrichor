@@ -513,6 +513,27 @@ reply 0 ref3
 reply 0
 expect make(1); make(2); make(3); release(obj1) => ok(7) gives [] hands [ref3]
 
+case exec/k/lowered/unowned.k attack 7
+reply 0 ref1@1
+reply 0
+expect make(7); release(ref1@1) => ok(4) gives []
+
+case exec/k/lowered/unowned.k captured ref1@1
+expect => ok(2) gives []
+
+case exec/k/lowered/unowned.k special ref1@1
+expect => ok(3) gives []
+
+case exec/k/lowered/unowned.k direct ref1@1
+reply 0
+expect release(ref1@1) => ok(5) gives []
+
+case exec/k/lowered/unowned.k scoped 7
+reply 0 ref1@1
+reply 0 3
+reply 0
+expect make(7); use(ref1@1, ref1@1); release(ref1@1) => ok(3) gives []
+
 case exec/k/lowered/body-s09-no-extends.k script.Plain.bump sync0 ref1@1 2
 store member.script.Plain.count[ref1@1]=5
 store rt.binding_live.script.Plain[ref1@1]=true
