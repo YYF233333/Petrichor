@@ -23,6 +23,8 @@
 # Beside each program of this directory, NAME.pet is its source, and
 # results.txt what the spec gives for it. A place `grow#func_4` in a program
 # is node 4 of the body of `grow` in that source (lean/CoreK/Loc.lean).
+# Types, storage and entries have the names that lean/Front/Naming.lean gives
+# them, with one of its pattern that it lacks: C.signal.s, a script's signal.
 
 2.1.1.1 | a file's class; RefCounted as the default base | type declaration | type ... = class extends ... bound | runs | body-s09-no-extends.e
 2.1.1.2 | class_name | - | - | static | -
