@@ -83,7 +83,9 @@ theorem compatible_of_sub {H : Hier} (wf : Shaped H) {Δ : Env} (hΔ : ShapedEnv
     obtain ⟨ks, hks⟩ := L.finite n
     have nf : ∀ w j, Demands H Δ n t w j → ¬ IsFixed w j := fun w j d => nf w j (.inr d)
     refine ⟨ks, ?_, fun q => (hks q).trans ?_⟩
-    · have each {q : MemberKind} (m : q ∈ ks) : ∃ w j, Demands H Δ n t w j ∧ q = j.kind := (hks q).mp m
+    · by_cases un : .unknown ∈ ks
+      · exact .unknown un
+      have each {q : MemberKind} (m : q ∈ ks) : ∃ w j, Demands H Δ n t w j ∧ q = j.kind := (hks q).mp m
       rcases L.one n nf with ⟨F, f, hF, wF, a⟩ | ⟨v, wv, a⟩ | ⟨ps, a⟩
       · have isM : ∀ q ∈ ks, ∃ G, q.method? = some G ∧ G.typeParams = [] ∧
             ShapedTy H Δ G.sig.raw ∧ Replaces H Δ F G := fun q m => by
@@ -93,10 +95,11 @@ theorem compatible_of_sub {H : Hier} (wf : Shaped H) {Δ : Env} (hΔ : ShapedEnv
           | method G g =>
             rw [e] at this
             exact ⟨G, rfl, (L.method n w j G g d e).1, (L.method n w j G g d e).2, this⟩
+          | unknown => exact absurd (e ▸ m) un
           | _ => rw [e] at this; exact this.elim
         obtain ⟨ms, e, hm⟩ : ∃ ms : List MethodSig, ks.map MemberKind.method? = ms.map some ∧
             ∀ G ∈ ms, G.typeParams = [] ∧ ShapedTy H Δ G.sig.raw ∧ Replaces H Δ F G := by
-          clear hks each
+          clear hks each un
           induction ks with
           | nil => exact ⟨[], rfl, by simp⟩
           | cons q ks ih =>
@@ -116,7 +119,7 @@ theorem compatible_of_sub {H : Hier} (wf : Shaped H) {Δ : Env} (hΔ : ShapedEnv
         have k := r.2
         rw [g, List.nil_append, at_nil hF wF, sig_ty_of_shaped sh] at k
         rwa [at_nil g sh]
-      · refine .writable v fun q m => ?_
+      · refine .prop wf hΔ ok (fun _ => wv) fun q m => ?_
         obtain ⟨w, j, d, rfl⟩ := each m
         have := a w j d
         cases e : j.kind with
@@ -129,12 +132,14 @@ theorem compatible_of_sub {H : Hier} (wf : Shaped H) {Δ : Env} (hΔ : ShapedEnv
             obtain ⟨rfl, wr⟩ := L.prop n w j r x d e (nf w j d)
             have e := k.antisymm wf wv wr k'
             exact ⟨r, some r, rfl, k, by rintro _ ⟨⟩; exact ⟨e.symm, e.symm⟩⟩
+        | unknown => exact absurd (e ▸ m) un
         | _ => rw [e] at this; exact this.elim
       · refine .signal ps fun q m => ?_
         obtain ⟨w, j, d, rfl⟩ := each m
         have := a w j d
         cases e : j.kind with
         | signal qs => rw [e] at this; exact congrArg _ this.symm
+        | unknown => exact absurd (e ▸ m) un
         | _ => rw [e] at this; exact this.elim
     · constructor
       · rintro ⟨w, j, d, e⟩; exact ⟨w, j, .inr d, e⟩

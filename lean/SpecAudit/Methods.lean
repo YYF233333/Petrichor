@@ -13,12 +13,13 @@ open Types
 /-! ## What one method for several means -/
 
 theorem oneFor_methods {G : Hier} {Δ : Env} {ks : List MemberKind} (h : OneFor G Δ ks)
-    {M : MethodSig} {f : Bool} (m : .method M f ∈ ks) :
+    (un : .unknown ∉ ks) {M : MethodSig} {f : Bool} (m : .method M f ∈ ks) :
     ∃ ms n Γ, ks.map MemberKind.method? = ms.map some ∧ (∀ m ∈ ms, m.typeParams.length = n) ∧
       Shares G Δ ms n Γ ∧ HasLower G (Γ ++ Δ) (ms.map fun m => (m.at Γ).ty) := by
   cases h with
+  | unknown h => exact absurd h un
   | signal ps h => cases h _ m
-  | writable t h => obtain ⟨_, _, e, _⟩ := h _ m; cases e
+  | writable t _ h => obtain ⟨_, _, e, _⟩ := h _ m; cases e
   | readonly rs e => subst e; simp at m
   | method ms n Γ e l s w => exact ⟨ms, n, Γ, e, l, s, w⟩
 
@@ -142,12 +143,16 @@ theorem served {Δ : Env} {s t : Ty} {F G : MethodSig} (h : Compatible H Δ s t)
   obtain ⟨m, d⟩ := hs
   obtain ⟨m', d'⟩ := ht
   obtain ⟨ks, one, all⟩ := h.open_ 52 s m t m' d d' (.inr i) (by
-    rintro w j (d | d) ⟨_, no⟩
+    rintro w j (d | d) ⟨_, _, no⟩
     · exact no _ (kF _ _ d)
     · exact no _ (kG _ _ d))
   have hF : .method F false ∈ ks := (all _).mpr ⟨_, _, .inl d, (kF _ _ d).symm⟩
   have hG : .method G false ∈ ks := (all _).mpr ⟨_, _, .inr d', (kG _ _ d').symm⟩
-  obtain ⟨ms, n, Γ, e, l, sh, w⟩ := oneFor_methods one hF
+  have un : .unknown ∉ ks := fun h => by
+    obtain ⟨w, j, d | d, e⟩ := (all _).mp h
+    · rw [kF _ _ d] at e; cases e
+    · rw [kG _ _ d] at e; cases e
+  obtain ⟨ms, n, Γ, e, l, sh, w⟩ := oneFor_methods one un hF
   have back {M : MethodSig} (h : .method M false ∈ ks) : M ∈ ms := by
     have : some M ∈ ks.map MemberKind.method? := List.mem_map.mpr ⟨_, h, rfl⟩
     rw [e] at this

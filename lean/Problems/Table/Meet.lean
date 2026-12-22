@@ -45,6 +45,9 @@ def generic (d : UInt32) (caps : List Cap) (uppers : List Upper := []) : MethodS
 #guard fulfils G [] (.signal [int]) (.signal [int])
 #guard !fulfils G [] (.signal [int]) (.signal [flt])
 #guard !fulfils G [] .other (.prop int none)
+#guard fulfils G [] .unknown (.prop int none)
+#guard fulfils G [] (.signal [int]) .unknown
+#guard fulfils G [] .other .unknown
 
 -- 03:46: both can go to func(); one function takes both kinds of call.
 #guard hasUpper G [] [fnOpt [] [int], fnOpt [] [str]]
@@ -117,6 +120,19 @@ def generic (d : UInt32) (caps : List Cap) (uppers : List Upper := []) : MethodS
 #guard !canMeet G [] MakesOwn (Itf 213)
 #guard canMeet G [] MakesOwn (Itf 214)
 #guard canMeet G [] MakesRes (Itf 213)
+-- A third f without a constraint leaves only `Object` in common. If its own type
+-- has an error, the two others do not exclude each other for that (`unknown`).
+#guard canMeet G [] (Itf 240) MakesRes
+#guard canMeet G [] (Itf 242) MakesRes
+#guard canMeet G [] MakesRes (Itf 243)
+#guard !canMeet G [] (Itf 205) (Itf 206)
+#guard canMeet G [] (Itf 244) (Itf 205)
+#guard canMeet G [] (Itf 245) (Itf 244)
+-- Whether a member with an error is fixed is not known, so a private one may
+-- be a method that a class below overrides. A private `var p` is known.
+#guard canMeet G [] (.cls (.script (did 225)) []) (Itf 205)
+#guard canMeet G [] (.cls (.script (did 220)) []) (Itf 244)
+#guard !canMeet G [] (.cls (.script (did 221)) []) (Itf 244)
 
 -- Members that the verdict does not need are not asked for.
 #guard canMeet NoMembers [] MyCtrl Control
