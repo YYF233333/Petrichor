@@ -69,7 +69,7 @@ def hostMember (m : Made) : HostMember :=
   match m.decl.kind with
   | .func => .method
     { params := m.decl.params.zipIdx.map fun (p, i) =>
-        { name := p.name.getD 0, type := type (.param i), optional := p.optional }
+        { name := p.name.getD 0, type := type (.param i), default := if p.optional then some .later else none }
       result := (m.source.type.map w.hostType).getD .void
       static := m.decl.static
       virtual := m.decl.annotations.contains (w.name "virtual") }

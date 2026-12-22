@@ -751,8 +751,12 @@ IntLiteral int_value(const TokenArray &p_tokens, TokenIndex p_token) {
 }
 
 double float_value(const TokenArray &p_tokens, TokenIndex p_token) {
+	return float_value(read_number(p_tokens, p_token).digits);
+}
+
+double float_value(std::string_view p_digits) {
 	// In the classic locale, whatever C locale the host process has set.
-	std::istringstream stream(read_number(p_tokens, p_token).digits);
+	std::istringstream stream{ std::string(p_digits) };
 	stream.imbue(std::locale::classic());
 	double value = 0.0;
 	stream >> value;

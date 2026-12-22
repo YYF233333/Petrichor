@@ -72,8 +72,13 @@ def above_2_2_2 (d : DeclId) (e : Decl) : J σ Unit := do
     if isInstance e && isInstance o then does c n mine ⟨.script p m o, ← argsAt p args⟩ at_ there
     else .refuse (.inherited n) at_ there
   | some (.host _ m) =>
-    if isInstance e && isVirtual m then does c n mine ⟨.host m, []⟩ at_ []
-    else .refuse (.inherited n) at_
+    if !(isInstance e && isVirtual m) then .refuse (.inherited n) at_
+    else if ← named n "_iter_get" then
+      -- The engine takes any value from it.
+      match m, ← .item (.type d .result) with
+      | .method f, some r => does c n mine ⟨.host (.method (if r.ty = .void then f else { f with result := r })), []⟩ at_ []
+      | _, _ => .stop (.item (.type d .result))
+    else does c n mine ⟨.host m, []⟩ at_ []
   | none =>
     if isInstance e then
       let s ← text n
