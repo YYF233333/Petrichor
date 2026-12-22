@@ -48,6 +48,19 @@ func not_a_type_argument() -> void:
 	var a: Array[First]  #! undeclared at `First`
 
 
+#> 2.3.3c: a name that is nowhere is no type in a class's header either
+class NoBase extends Nowhere:  #! undeclared at `Nowhere`
+	pass
+class ValueForBase extends amount:  #! undeclared at `amount`
+	var amount := 1
+class NoArgument extends Stack[Nowhere]:  #! undeclared at `Nowhere`
+	pass
+class NoInterface implements Nowhere:  #! undeclared at `Nowhere`
+	pass
+func no_bound[T: Nowhere](x: T) -> void:  #! undeclared at `Nowhere`
+	pass
+
+
 #> 2.3.7j: an alias does not lead back to itself
 const Round = Other  #! cycle at `Round`
 const Other = Round  #! cycle at `Other`
