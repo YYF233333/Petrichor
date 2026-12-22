@@ -1,0 +1,12 @@
+extends Control
+
+#> 6.6.2.2b: in two scenes, what both have, and as what both have it
+func nodes() -> void:
+	control($Title)
+	label($Title)  #! not_testable at `$Title`
+	$Extra.queue_free()  #! no_node at `$Extra`
+	maybe_label(get_node_or_null("Extra"))
+
+func control(c: Control) -> void: pass
+func label(l: Label) -> void: pass
+func maybe_label(l: Label?) -> void: pass

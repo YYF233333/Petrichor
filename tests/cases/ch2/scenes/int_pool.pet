@@ -1,0 +1,7 @@
+class_name IntPool
+extends Pool[int]
+
+#> 2.1.1.6a 2.1.1.6b 2.1.1.6c 2.1.1.5c: a scene holds neither a generic class nor an abstract one, but a subclass that fixes the type
+func made() -> void:
+	var a := Pool[int].new()
+	a.free()

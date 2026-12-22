@@ -14,8 +14,9 @@ new, gone, moved or reads differently, so that the cases for it can be worked
 out again. --accept then writes rules.txt anew, and in the cases renames the
 rules that only moved.
 
-A program is a file or a folder of files. Also checks the form of the cases (README.md). Exits with 1 if a case is
-malformed or rules.txt is not for the present text.
+A program is a file or a folder of files. Also checks the form of the cases
+(README.md). Exits with 1 if a case is malformed or rules.txt is not for the
+present text.
 """
 
 import collections
@@ -94,6 +95,11 @@ def files():
     return sorted([*HERE.glob("*/*.pet"), *HERE.glob("*/*/*.pet")])
 
 
+def scenes():
+    """The files of the programs that are Godot's, whose comments start with `;`."""
+    return sorted([*HERE.glob("*/*/*.tscn"), *HERE.glob("*/*/project.godot")])
+
+
 def program(path):
     """What a file belongs to: its folder below that of the chapter, or itself."""
     return path if path.parent.parent == HERE else path.parent
@@ -153,16 +159,16 @@ def times(piece, code):
     return len(re.findall(before + re.escape(piece) + after, code))
 
 
-def misplaced(path, text):
-    """What is wrong with the marks of refused code in a program."""
+def misplaced(path, text, sign):
+    """What is wrong with the marks of refused code in a file."""
     for number, line in enumerate(text.splitlines(), 1):
-        if "#!" in line:
+        if sign in line:
             where = f"{path.relative_to(HERE).as_posix()}:{number}"
-            code, *marks = line.split("#!")
+            code, *marks = line.split(sign)
             for mark in marks:
                 refusal = REFUSAL.fullmatch(mark.strip())
                 if not refusal:
-                    yield f"{where}: not `#! CODE at` and a piece in backquotes"
+                    yield f"{where}: not `{sign} CODE at` and a piece in backquotes"
                 elif times(refusal[2], code) != 1:
                     yield f"{where}: `{refusal[2]}` does not stand once in the line"
 
@@ -200,9 +206,13 @@ def main(accept):
     code, refused, found = collections.defaultdict(str), collections.defaultdict(bool), cases()
     for path in files():
         text = path.read_text(encoding="utf-8")
-        errors += misplaced(path, text)
+        errors += misplaced(path, text, "#!")
         refused[program(path)] |= "#!" in text
         code[program(path)] += "".join(l + "\n" for l in text.splitlines() if not l.lstrip().startswith("#"))
+    for path in scenes():
+        text = path.read_text(encoding="utf-8")
+        errors += misplaced(path, text, ";!")
+        refused[program(path)] |= ";!" in text
     for case in found:
         path = case[0]
         errors += malformed(case, code[program(path)], refused[program(path)])

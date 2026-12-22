@@ -19,6 +19,8 @@ class Helper:
 		return v.balance  #! not_pub at `balance`
 
 	func names() -> int:
+		print(OPEN_RATE)
+		print(RATE)  #! not_pub at `RATE`
 		return Vault.RATE  #! not_pub at `RATE`
 
 

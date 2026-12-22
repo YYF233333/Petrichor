@@ -86,3 +86,13 @@ enum Side { LEFT = 1, RIGHT = 2 }
 	var whole := Array[int].try_from(floats).unwrap()
 	floats.clear()
 	print(whole)
+
+
+signal secret()
+
+
+#> 6.4.1d: a signal without `@reflect` is not given to the engine, nor is an array made for it
+#> call hidden_signal()
+#>   ! EncodeFailed at `Variant([secret])`
+@reflect func hidden_signal() -> void:
+	print(Variant([secret]))

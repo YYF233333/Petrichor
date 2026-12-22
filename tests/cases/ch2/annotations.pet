@@ -1,0 +1,55 @@
+# §2.5: annotations in their places and out of them.
+extends Node
+
+const LOW := 0
+const HIGH := 10
+
+struct Plain:
+	var x: int = 0
+
+var own := 5
+
+
+#> 2.5j: a hint is for certain types, and its arguments are constants
+@export_range(LOW, HIGH) var in_range := 1
+@export_range(0, HIGH, 0.5) var in_steps := 1.0
+@export_range(0, 10) var no_number := ""  #! annotation at `export_range`
+@export_range(0, own) var moving := 1  #! not_const at `own`
+@export_file("*.txt") var file := ""
+@export_enum("A", "B") var chosen := 0
+
+
+#> 2.5j: a button in the inspector needs `@tool`
+@export_tool_button("Run") var button: func() -> void = run  #! annotation at `export_tool_button`
+
+func run() -> void:
+	pass
+
+
+#> 2.5k: `@rpc` takes one word of each kind, in any order, and then a channel
+@rpc func plain() -> void: pass
+@rpc("reliable", "any_peer", "call_local", 2) func full() -> void: pass
+@rpc("any_peer", "authority") func two_of_a_kind() -> void: pass  #! annotation at `rpc`
+@rpc("sometimes") func no_such() -> void: pass  #! annotation at `rpc`
+
+
+#> 2.5i: what the engine calls by name has types that the engine has
+@reflect func known(a: int, b: Array[String], c: Node?) -> Vector2: return Vector2()
+@reflect func not_known(a: Plain) -> void: pass  #! lacks at `Plain`
+@reflect func not_given() -> Result[int, int]: return Ok(1)  #! lacks at `Result[int, int]`
+@reflect signal told(what: Plain)  #! lacks at `Plain`
+@reflect var shown: Plain = Plain()  #! lacks at `shown: Plain`
+
+
+#> 2.5g 2.5h: `@late` also for a static variable, `@onready` for none
+@late static var shared: Node
+@onready var child := get_child(0)
+@onready static var early := 1  #! annotation at `onready`
+
+
+#> 2.5l: a warning can be ignored where it would come, and nothing else can
+@warning_ignore("onready_export")
+@onready @export var ignored := 1
+@onready @export var warned := 1  #! onready_export at `warned`
+@warning_ignore("onready_export")  #! unused_ignore at `"onready_export"`
+var without_warning := 1

@@ -55,6 +55,7 @@ class Declares:  #! unimplemented at `Declares`
 func made() -> void:
 	Square.new()
 	Shape.new()  #! abstract_new at `Shape.new()`
+	var later := Shape.new  #! abstract_new at `Shape.new`
 
 
 #> 2.6.3.4a: the member is `pub`, whoever declares it

@@ -153,6 +153,7 @@ func fitting(n: int, e: Event, f: Flags, xs: Array[int], d: Dictionary[String, i
 	match e:
 		Event.Key(code = 1): pass  #! missing_fields at `Event.Key(code = 1)`
 		Event.Key(colour = 1, ..): pass  #! no_member at `colour`
+		Event.Text(None): pass  #! bad_pattern at `Event.Text(None)`
 		Event.Key(code = "a", ..): pass  #! bad_pattern at `"a"`
 		_: pass
 	match f:

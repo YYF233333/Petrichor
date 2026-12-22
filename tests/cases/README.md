@@ -78,8 +78,12 @@ cases with it, and says which and why; it never passes them.
 
 A program that needs more than one file is a folder below that of its chapter.
 The folder is the root of the project (`res://`), and `project.godot` is in it if
-the case depends on a setting. Cases can stand in each of its `.pet` files, those
-with steps in one only: the host makes the object of that file's class.
+the case depends on a setting. A scene has at most three nodes. Cases can stand
+in each of its `.pet` files, those with steps in one only: the host makes the
+object of that file's class.
+
+An error in a scene or in `project.godot` is marked there, after `;!` instead of
+`#!`. Godot's reader takes `;` for the start of a comment.
 
 ## Code that is accepted or refused
 
@@ -98,6 +102,8 @@ func texts(s: String, n: StringName) -> void:
   `tests/front/diagnostics.txt` says at what each rule puts it. The error matches
   if its position lies in the piece, and its wording is never compared. A line
   with several errors has several marks.
+- A warning or a hint is marked the same way where a case is about it. One
+  without a mark is no failure.
 - Every error of the program is marked. So code without a mark is accepted, and
   a second error that follows from a marked one is a failure.
 - Which type was inferred shows where it is passed on: an array's type argument

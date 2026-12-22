@@ -1,0 +1,128 @@
+# §3.3 items 3 and 4 and §3.4.1 for the checker: functions as values, and what a signal can call.
+
+signal hit(what: Node2D)
+
+class Needs:
+	var item: Item
+
+class Takes:
+	var item: Item
+
+	func _init(x: Item) -> void:
+		item = x
+
+func add(a: int, b: int) -> int:
+	return a + b
+
+func gives_sprite(n: Node) -> Sprite2D?:
+	return None
+
+func text(...parts: Array[String]) -> String:
+	return parts[0]
+
+
+#> 3.3.3a 2.6.2.1a: methods and constructors are values with the signature that they have
+func as_values(x: int?, xs: Array[int]) -> void:
+	var made: func(Item) -> Takes = Takes.new
+	var gives: func() -> int = x.unwrap
+	var adds: func(int) -> void = xs.append
+	var same: func(int, int) -> int = add
+	var fewer: func(int) -> int = add  #! mismatch at `add`
+
+
+#> 3.3.3c: a constructor that leaves something to be given by name is no function
+func incomplete() -> void:
+	Needs.new(item = Item.new("a"))
+	var f := Needs.new  #! missing_fields at `new`
+
+
+#> 2.6.2.3c: a function that takes more and gives less stands in for another
+func replaces(f: func(Node) -> Sprite2D, g: func(Node2D) -> Node) -> void:
+	var a: func(Node2D) -> Node = f
+	var b: func(Node) -> Sprite2D = g  #! mismatch at `g`
+	var c: func(Node2D) -> Node? = f  #! mismatch at `f`
+
+
+#> 3.3.4b 3.3.4d: `bind` fills parameters from the back, and its function fits as what is left
+func bound() -> void:
+	var one: func(int) -> int = add.bind(2)
+	var none: func() -> int = add.bind(1, 2)
+	var wrong := add.bind("a")  #! mismatch at `"a"`
+	var two: func(int, int) -> int = add.bind(2)  #! mismatch at `add.bind(2)`
+	var texts: func(String) -> String = text.bind("b", "c")
+	var rest := text.bind("z")
+	rest.call()
+	rest.call("a", "b")
+	rest.call(1)  #! mismatch at `1`
+
+
+#> 3.4.1b: a function connected takes every argument of the signal, none of them narrowed or converted
+func connects() -> void:
+	hit.connect(func(n: Node): print(n))
+	hit.connect(func(n): print(n.position))
+	hit.connect(func(n: Node2D, more: int = 1): print(more))
+	hit.connect(with_two.bind(1))
+	hit.connect(func(n: Sprite2D): print(n))  #! mismatch at `func(n: Sprite2D): print(n)`
+	hit.connect(func(): print("hit"))  #! mismatch at `func(): print("hit")`
+	hit.connect(with_two)  #! mismatch at `with_two`
+	hit.connect(gives_sprite, CONNECT_ONE_SHOT)
+	hit.emit(Node2D.new())
+	hit.emit(Node.new())  #! mismatch at `Node.new()`
+	hit.emit()  #! arg_count at `()`
+
+func with_two(n: Node2D, m: float) -> void:
+	pass
+
+
+#> 3.4.1c: an async method of an object can be connected, no other async function can
+var stored: async func(Node2D) -> void = later
+
+async func later(n: Node2D) -> void:
+	pass
+
+async func later_with(n: Node2D, m: int) -> void:
+	pass
+
+async func later_number(n: Node2D) -> int:
+	return 1
+
+static async func later_static(n: Node2D) -> void:
+	pass
+
+func connects_async() -> void:
+	hit.connect(later)
+	hit.connect(later_with.bind(1))
+	var f := later
+	hit.connect(f)
+	hit.disconnect(f)
+	print(hit.is_connected(self.later))
+	hit.connect(later_number)  #! mismatch at `later_number`
+	hit.connect(later_static)  #! mismatch at `later_static`
+	hit.connect(async func(n: Node2D) -> void: print(n))  #! mismatch at `async func(n: Node2D) -> void: print(n)`
+	hit.connect(stored)  #! mismatch at `stored`
+
+
+#> 3.4.2c 3.2.4f: `Task.all` and `Task.any` take tasks of different results, written side by side
+async func several() -> void:
+	var a := number()
+	var b := word()
+	await Task.all([a, b])
+	var first: int = await Task.any([a, b])
+	await Task.all([a, 1])  #! mismatch at `1`
+	var both := [a, b]  #! no_common_type at `[a, b]`
+
+async func number() -> int:
+	return 1
+
+async func word() -> String:
+	return ""
+
+
+#> 3.2.3.5: of several functions the one signature that takes them all, if one is there
+func chosen(f: func(Node) -> Sprite2D, g: func(Node2D) -> Node, h: func(int) -> int) -> void:
+	var fg := [f, g]
+	general(fg)
+	var fh := [f, h]  #! no_common_type at `[f, h]`
+
+func general(fs: Array[func(Node2D) -> Node]) -> void:
+	pass

@@ -39,7 +39,7 @@ func literals() -> void:
 #> 3.2.4a 3.5.1e2: `in` compares item by item, each as `==` would
 func found(v: Variant, n: int) -> void:
 	print(v in [1, "a", null], n in [], n in [1, 2.5])
-	print(n in [1, null])  #! no_operator at `n in [1, null]`
+	print(n in [1, null])  #! no_operator at `null`
 
 
 #> 3.3.4c: what is left of the lengths after `bind` has to be one range
@@ -90,3 +90,28 @@ func walk(start: Node?, stay: bool) -> void:
 	while stay:
 		print(still.name)
 		at = at.get_parent()  #! no_member at `get_parent`
+
+
+#> 3.2.3.4 2.7.1.2a: a type parameter below a class counts as that class
+class Base:
+	pass
+
+class Left extends Base:
+	pass
+
+class Right extends Base:
+	pass
+
+func nearest[T: Left](a: T, b: Right, c: T) -> void:
+	bases([a, b])
+	var both := [a, b]
+	bases(both)
+	lefts([a, c])
+	var same := [a, c]
+	lefts(same)  #! mismatch at `same`
+
+func bases(xs: Array[Base]) -> void:
+	pass
+
+func lefts(xs: Array[Left]) -> void:
+	pass

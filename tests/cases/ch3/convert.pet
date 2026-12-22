@@ -286,3 +286,27 @@ func read_first(nodes: Array[Node]) -> void:
 	with_nil[1] = None
 	if view != None:
 		print(view.has(node))
+
+
+#> 3.2.1g2 3.2.1f: `Some` around a conditional expression is `Some` on either side
+#> call around_sides(true)
+#>   Some(1)
+#> call around_sides(false)
+#>   Some(2.5)
+@reflect func around_sides(c: bool) -> void:
+	var v: Variant? = Some(1 if c else 2.5)
+	print(v)
+
+
+#> 3.1.3.3h: a function in a `Callable` is seen by the signature it was made with
+#> call signatures()
+#>   true false
+#>   false
+#>   7
+@reflect func signatures() -> void:
+	look(func() -> int: return 7)
+
+func look(c: Callable) -> void:
+	print(c is func() -> int, " ", c is func() -> String)
+	print(c is func() -> Result[int, int])
+	print((c as func() -> int).unwrap().call())
