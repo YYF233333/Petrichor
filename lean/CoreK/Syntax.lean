@@ -427,7 +427,9 @@ structure Request where
   /-- Argument positions borrowed until the request answers. A position whose
   type carries a holding is in exactly one of `take` and `borrows`. -/
   borrows : Array UInt32
-  /-- Whether the request may hand over control (callbacks, reentry). -/
+  /-- Whether the request may hand over control (callbacks, reentry) while it
+  still reads what it borrows. One that answers an error reports it after that
+  (§4.1.3), which can run code of others whatever stands here. -/
   yields : Bool
   /-- The request releases a holding of the type of its one parameter (Σ⑤). -/
   releases : Bool := false
