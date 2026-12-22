@@ -159,7 +159,7 @@
   "lean/Types/Proof/Order.lean": "2030b3a9ad430bc3fe37b05a87ced1c3c240d9bc9384149b999734d547ad4d2f",
   "lean/Types/Proof/Steps.lean": "402dc8c219145333800b6ae0a8d10230b3a716fab0ad5d5c8e0ad12d78f80c0f",
   "lean/Types/Proof/Subst.lean": "1f9ba190186fec4cd868cb8d9bf1677c3d35ded8879eba5b32fb46267f3e8386",
-  "lean/Types/Spec.lean": "26dd1969da2b285baac663618d237643cfeeff91e6b5782ed502edbf8d8660b5",
+  "lean/Types/Spec.lean": "13cc8f964813034d0f00fdc0f9da76481ea2af16092c8940a697770726f3a276",
   "lean/Types/Spec/Cap.lean": "47f40c3cc475212ee8cca4e99070d836fcf7fdcaeb5df89db47ef668d054baa8",
   "lean/Types/Spec/Common.lean": "791efa23eccf33083a9437d8ed7abe18cd8499f348f86c036947536c31b042d8",
   "lean/Types/Spec/Conv.lean": "ef002a0a4dd8460ae93d5638e0521d3d370caf43a928b754d9e7a142ba2db18e",
