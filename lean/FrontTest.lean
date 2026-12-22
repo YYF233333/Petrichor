@@ -32,11 +32,17 @@ structure Project where
   infer   : List ((DeclId × Part) × (DeclView → Option View))
   /-- The items that wait for each other, in the order of the waiting. -/
   cycles  : List (List Item) := []
+  /-- A file whose `class_name` could not be read. -/
+  headless : Option UInt32 := none
 
 /-- In place of the checker's call: it asks for what decides `Front.Legal`, but
 for the constraints, which the type layer's functions will tell. -/
 def isLegal (v : DeclView) (d : DeclId) : Bool :=
   (v.decl? d).any fun e => !v.faulty d e && (v.legalParts d).all fun m => v.item (.legal m)
+
+def Project.facts (p : Project) : (f : Fact) → f.Ans
+  | .headless => p.headless
+  | f => Sample.facts p.decls f
 
 /-- The call that works out an item, with the errors it reports. -/
 def Project.work (p : Project) (v : DeclView) : (i : Item) → i.Ans × DeclView.Report
@@ -68,7 +74,7 @@ bytes. -/
     IO (α × Array Item) := do
   let log ← IO.mkRef #[]
   let view : DeclView :=
-    { fact := fun f => ((Wire.answer f).decode ((Wire.answer f).encode (facts p.decls f))).getD default
+    { fact := fun f => ((Wire.answer f).decode ((Wire.answer f).encode (p.facts f))).getD default
       item := fun i => unsafeBaseIO do
         log.modify (·.push i)
         return crossed i ((known.find i).getD (placeholder i)) }
@@ -92,7 +98,7 @@ structure State where
   cycles : List (List Item) := []
   asked  : Nat := 0
 
-def order (p : Project) : DeclView := ⟨facts p.decls, items⟩
+def order (p : Project) : DeclView := ⟨p.facts, items⟩
 
 unsafe def check (p : Project) (i : Item) (asked : Array Item) : IO Unit := do
   for j in asked do
@@ -105,7 +111,7 @@ nothing. -/
 def needed (p : Project) (known : Known) (i : Item) (a : i.Ans) (es : DeclView.Report)
     (asked : Array Item) : IO Unit := do
   if same i a (placeholder i) then return
-  let view (known : Known) : DeclView := ⟨facts p.decls, fun j => (known.find j).getD (placeholder j)⟩
+  let view (known : Known) : DeclView := ⟨p.facts, fun j => (known.find j).getD (placeholder j)⟩
   for j in asked do
     let ofError := match known.find j with
       | some b => same j b (placeholder j)
@@ -124,7 +130,7 @@ def header (p : Project) : Item → Bool
 /-- The reason names an answer that failed, or a file with something skipped. -/
 def holds (p : Project) (known : Known) : Out.Reason → Bool
   | .item j => (known.find j).any j.failed
-  | .syntax f => p.decls.any fun (d, e) => d.file == f && e.skipped
+  | .syntax f => p.headless == some f || p.decls.any fun (d, e) => d.file == f && e.skipped
   | .here _ => false
 
 /-- Works out `i`, and first whatever it waits for. `waiting` are the items that
@@ -255,9 +261,13 @@ def skippedProject : Project :=
   name := "skipped"
   decls := shared.map fun (d, e) => (d, { e with skipped := d == main }) }
 
+/-- Another file's `class_name` line cannot be read. It may be `Nowhere`. -/
+def headlessProject : Project := { legalProject with name := "headless", headless := some 9 }
+
 unsafe def main : IO Unit := do
   run legalProject (some legal) [.base broken]
   run cyclicProject none [.base broken]
   run loops none []
   run skippedProject none []
-  IO.println "4 projects passed"
+  run headlessProject none []
+  IO.println "5 projects passed"

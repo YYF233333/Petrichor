@@ -39,7 +39,7 @@
 2.2.4 | the accessors, the methods they name, and whether any reads the backing slot | decl, lookup, type, body
 2.3.1 | declarations in any order: that is what the items are for | decl
 2.3.2 | the enclosing parameters and members that a name can hide | lookup
-2.3.3 | each scope from the inside out; for extends without what is inherited (alias under a class) | lookup, decl
+2.3.3 | each scope from the inside out; for extends without what is inherited (alias under a class); whether a name that is nowhere can belong to a file that the parser could not read | lookup, decl, headless
 2.3.4 | the first hit alone | lookup, decl
 2.3.5 | whether a name is a script, a class or singleton of the engine, an autoload | global, hostClass, resource
 2.3.6 | the type parameters of the enclosing declarations | decl, params

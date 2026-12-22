@@ -287,9 +287,10 @@ theorem Stays.bind {α β : Type} {a b : DeclView.Res α} {f g : α → DeclView
 include h
 
 theorem meaning_none {sc : Scope} {find : Find} {n : NameId} (e : v.meaning sc find n = none) :
-    v.hidden sc.under (v.around sc.decl) = w.hidden sc.under (w.around sc.decl) := by
-  rw [← around_same h.facts]
-  exact hidden_same h (aroundMeaning_none h _ _ (orElse_none (orElse_none e).2).1)
+    v.nowhere sc = w.nowhere sc := by
+  unfold DeclView.nowhere
+  rw [← around_same h.facts, ← h.facts,
+    hidden_same h (aroundMeaning_none h _ _ (orElse_none (orElse_none e).2).1)]
 
 theorem typeMeaning_none {under : Option DeclId} {find : Find} {n : NameId} {d : DeclId} {args : List Ty}
     (e : v.typeMeaning under find (.cls (.script d) args) n = none) :

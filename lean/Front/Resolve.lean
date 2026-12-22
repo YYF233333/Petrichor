@@ -256,6 +256,11 @@ def hidden (under : Option DeclId) (ds : List DeclId) : Option Out.Reason :=
   ds.findSome? fun d => (v.chain under v.walkBound d).findSome? fun c =>
     if (v.decl? c).any (·.skipped) then some (.syntax c.file) else none
 
+/-- The same for a name that was found nowhere: a file whose `class_name` the
+parser could not read may be the one that has it. -/
+def nowhere (sc : Scope) : Option Out.Reason :=
+  v.hidden sc.under (v.around sc.decl) <|> (v.fact .headless).map .syntax
+
 /-! ## Types -/
 
 /-- Why a written type is none. -/
@@ -384,7 +389,7 @@ def resolve (sc : Scope) (find : Find) : Written → Res Named
     | some (.named x) => .ok x
     | some .value => .error (.value at_)
     | some (.failed why) => .error (.quiet why)
-    | none => .error (notFound find at_ (v.hidden sc.under (v.around sc.decl)) (.undeclared n))
+    | none => .error (notFound find at_ (v.nowhere sc) (.undeclared n))
   | .preload at_ path =>
     match v.fact (.resource (some sc.decl.file) path) with
     | .script c => .ok (v.classNamed c)

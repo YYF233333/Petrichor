@@ -9,12 +9,15 @@ import Front.Written
 import Front.Input
 import Front.Naming
 import Front.Sample
+import Front.Proof.Order
 import Front.Proof.Hier
 import Front.Proof.Input
 import Front.Proof.Legal
 import Front.Proof.Naming
+import Front.Proof.Native
 import Front.Proof.Resolve
 import Front.Proof.Sample
+import Front.Proof.Told
 import Front.TreeWire
 import Front.Out
 import Front.OutSample

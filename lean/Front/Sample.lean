@@ -174,7 +174,7 @@ def facts (ds : List (DeclId × Decl)) : (f : Fact) → f.Ans
   | .resource .. => .missing
   | .nodes .. => ⟨[], [], true⟩
   | .sharers .. | .autoloads => []
-  | .saved _ => none
+  | .saved _ | .headless => none
 
 /-! ## What the calls answer for `legal` -/
 

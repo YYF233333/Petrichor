@@ -255,7 +255,7 @@ fields and cases are legal too.
   again. -/
 def Legal (v : DeclView) (d : DeclId) : Prop :=
   LegalAlone v d ∧ ∀ e, v.decl? d = some e →
-    (e.kind = .struct_ → ∀ f ∈ v.membersOf d .field, LegalAlone v f.2) ∧
+    (e.kind = .struct_ ∨ e.kind = .case → ∀ f ∈ v.membersOf d .field, LegalAlone v f.2) ∧
     (e.kind = .enum_ → v.membersOf d .case ≠ [] ∧ ∀ c ∈ v.membersOf d .case, LegalAlone v c.2 ∧
       ∀ f ∈ v.membersOf c.2 .field, LegalAlone v f.2)
 
@@ -266,6 +266,13 @@ def DeclView.legalParts (v : DeclView) (d : DeclId) : List DeclId :=
     | .struct_ | .case => (v.membersOf d .field).map (·.2)
     | .enum_ => (v.membersOf d .case).map (·.2)
     | _ => []
+
+/-- `Legal` as a program, from `WfTy` and `WfEnv` as programs. It says yes or
+no. What to report on a no, and where, is the checker's. -/
+def DeclView.legal (v : DeclView) (wfTy : Env → Ty → Bool) (wfEnv : Env → Bool) (d : DeclId) : Bool :=
+  (v.decl? d).any fun e =>
+    !v.faulty d e && wfEnv (v.env d) && (v.upperTys d e ++ v.partTys d e).all (wfTy (v.env d)) &&
+    (e.kind != .enum_ || !(v.membersOf d .case).isEmpty) && (v.legalParts d).all fun m => v.item (.legal m)
 
 /-- What a unit without errors has established of the declarations `ds` that
 its program names. The proof that its Core-E passes `checkE` starts from this
@@ -312,6 +319,10 @@ structure SolveOk (v : DeclView) : Prop where
 /-- A declaration that `legal` has accepted is as the relations want it, whatever
 errors the rest of the project has. -/
 def LegalWfGoal : Prop := ∀ v, FactsOk v → ∀ d, Legal v d → WfDecl v.hier d
+
+def LegalGoal : Prop :=
+  ∀ v wfTy wfEnv, (∀ Δ t, wfTy Δ t = true ↔ WfTy v.hier Δ t) → (∀ Δ, wfEnv Δ = true ↔ WfEnv v.hier Δ) → ∀ d,
+    (∀ m ∈ v.legalParts d, v.item (.legal m) = true ↔ Legal v m) → (v.legal wfTy wfEnv d = true ↔ Legal v d)
 
 /-- So a project without an error in a header is. -/
 def WfHierGoal : Prop :=

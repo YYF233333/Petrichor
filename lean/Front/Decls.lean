@@ -388,6 +388,9 @@ inductive Fact where
   | sharers (c : DeclId) (leaf : String)
   | saved (file : UInt32)
   | autoloads
+  /-- The first file whose `class_name` the parser could not read. Which name
+  the project lacks for it, nobody knows. -/
+  | headless
   deriving DecidableEq, Repr, Inhabited
 
 @[reducible] def Fact.Ans : Fact → Type
@@ -408,13 +411,14 @@ inductive Fact where
   | .sharers .. => List UInt32
   | .saved _ => Option Saved
   | .autoloads => List Autoload
+  | .headless => Option UInt32
 
 /-- "Nothing there". -/
 instance : (f : Fact) → Inhabited f.Ans
   | .text _ | .path _ => ⟨""⟩
   | .name _ => ⟨0⟩
   | .counts => ⟨default⟩
-  | .decl _ | .hostClass _ | .hostMember .. | .hostEnum .. | .saved _ => ⟨none⟩
+  | .decl _ | .hostClass _ | .hostMember .. | .hostEnum .. | .saved _ | .headless => ⟨none⟩
   | .members _ | .named .. | .global _ | .hostNames _ | .operators .. | .sharers .. | .autoloads => ⟨[]⟩
   | .builtin _ => ⟨default⟩
   | .resource .. => ⟨.missing⟩

@@ -564,6 +564,7 @@ def answer : (f : Fact) → Codec f.Ans
   | .sharers .. => list word
   | .saved _ => option saved
   | .autoloads => list autoload
+  | .headless => option word
 
 /-! ## Answers of earlier calls -/
 
@@ -670,7 +671,8 @@ def fact : Codec Fact :=
      ⟨hostRef.pair word, fun (a, b) => .hostMember a b⟩, ⟨(option word).pair word, fun (a, b) => .hostEnum a b⟩,
      ⟨builtin, .builtin⟩, ⟨bool.pair (byte.pair builtin), fun (a, b, c) => .operators a b c⟩,
      ⟨(option word).pair string, fun (a, b) => .resource a b⟩, ⟨classRef.pair string, fun (a, b) => .nodes a b⟩,
-     ⟨declId.pair string, fun (a, b) => .sharers a b⟩, ⟨word, .saved⟩, ⟨unit, fun _ => .autoloads⟩]
+     ⟨declId.pair string, fun (a, b) => .sharers a b⟩, ⟨word, .saved⟩, ⟨unit, fun _ => .autoloads⟩,
+     ⟨unit, fun _ => .headless⟩]
     (fun
       | .text n => ⟨0, n⟩
       | .name s => ⟨1, s⟩
@@ -690,7 +692,8 @@ def fact : Codec Fact :=
       | .nodes c s => ⟨15, (c, s)⟩
       | .sharers d s => ⟨16, (d, s)⟩
       | .saved f => ⟨17, f⟩
-      | .autoloads => ⟨18, ()⟩)
+      | .autoloads => ⟨18, ()⟩
+      | .headless => ⟨19, ()⟩)
     (by intro a; cases a <;> rfl) (by decide)
 
 def item : Codec Item :=
