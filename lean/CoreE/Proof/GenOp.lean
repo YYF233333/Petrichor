@@ -3,7 +3,7 @@ Theorem 2, step 5: the check chain `wrapChecks` emits before an op
 (`GenWrapGoal`), and the ops that go on in the same block: a primitive,
 `Full`, `Empty`, `view`, `swapIn`, `swapOut`.
 -/
-import CoreE.Proof.GenFresh
+import CoreE.Proof.Emit
 
 namespace CoreE
 open CoreK
@@ -27,35 +27,6 @@ def GenWrapGoal : Prop :=
       OpImpl cx (sf.entry cx) sf.T sf.W c [] run.1 run.2 →
       OpImpl cx (sf.entry cx) sf.T sf.W c cs ss ed
 
-section
-
-private theorem open_ok {cx : LCx} {c : Cfg} {s t : GS} {good : Opened}
-    (h : openBlock cx "ok" c [] s = .ok (good, t)) :
-    good.block.toNat = s.blocks.size ∧
-    ∃ blk, t = { s with blocks := s.blocks.push blk, outs := s.outs.push none, cfgs := s.cfgs.push none } := by
-  unfold openBlock at h
-  obtain ⟨b, u, hb, h⟩ := bind_ok h
-  obtain ⟨hblock, rfl⟩ : good.block = b ∧ t = u := by
-    cases hr : c.runCtx <;> simp only [List.mapM_nil, pure_bind, hr, typed] at h <;>
-      cases h <;> exact ⟨rfl, rfl⟩
-  rw [hblock]
-  unfold reserve at hb
-  obtain ⟨x, y, hget, hb'⟩ := bind_ok hb
-  cases hget
-  split at hb'
-  · cases hb'
-  next hlt =>
-    cases hb'
-    have hl := Nat.lt_trans (Nat.lt_of_succ_lt (Nat.lt_of_not_ge hlt)) noRef.toNat_lt_size
-    exact ⟨UInt32.toNat_ofNat_of_lt hl, _, rfl⟩
-
-private theorem set_ok {b : BlockId} {uses : List VarId} {body : List Stmt × Edge} {facts : List Fact}
-    {s t : GS} {u : Unit} (h : setBlock b [] uses body facts s = .ok (u, t)) :
-    ∃ blk, t = { s with blocks := s.blocks.setIfInBounds b.toNat blk } ∧
-      blk.params = #[] ∧ blk.stmts.toList = body.1 ∧ blk.edge = body.2 := by
-  cases h
-  exact ⟨_, rfl, rfl, List.toList_toArray, rfl⟩
-
 theorem wrapChecks_ok : GenWrapGoal := by
   intro cx c o l as cs bads
   induction bads generalizing cs with
@@ -64,8 +35,7 @@ theorem wrapChecks_ok : GenWrapGoal := by
     simp at hcs
     subst cs
     cases h
-    exact ⟨⟨⟨List.prefix_rfl, List.prefix_rfl, Nat.le_refl _, fun _ _ hr => hr⟩,
-      List.prefix_rfl, List.prefix_rfl⟩, hs, fun _ _ => rfl, fun _ lo hi => by omega,
+    exact ⟨⟨grows_refl _, List.prefix_rfl, List.prefix_rfl⟩, hs, fun _ _ => rfl, fun _ lo hi => by omega,
       fun _ _ _ hop => hop⟩
   | cons fb rest ih =>
     rcases fb with ⟨f, bad⟩
@@ -88,102 +58,50 @@ theorem wrapChecks_ok : GenWrapGoal := by
     cases h₄
 
     -- The block reserved at s.blocks.size is in this call's Keep range, below the recursive call's.
-    obtain ⟨hgood, old, ht⟩ := open_ok hg
-    have ht_size : t.blocks.size = s.blocks.size + 1 := by simp [ht]
-    have ht_ok : t.Ok := by
-      subst t
-      refine ⟨⟨hs.tys, by simp [hs.outs], by simp [hs.cfgs]⟩, ?_⟩
-      intro b r hb
-      apply hs.recs b r
-      simp only [Array.getElem?_push] at hb
-      split at hb
-      · cases hb
-      · exact hb
-    have hwt : WF c t := hw.mono (by simp [ht]) (by omega)
-    obtain ⟨hr, hu, houts, hcfgs, hop⟩ := ih cs _ run t _ _ u hctl ht_ok hwt hi hcs
-
-    obtain ⟨blk, rfl, hp, hss, he⟩ := set_ok hset
-    obtain ⟨_, hnum, hfinal⟩ := fresh_ok hfresh
-    change ok.toNat = u.names.size at hnum
-    have htu := hr.blocks
-    have hsize : s'.blocks.size = u.blocks.size := by simp [hfinal]
-    have hlt : good.block.toNat < u.blocks.size := by omega
-    have hug : Grows u s' := by
-      rw [hfinal]
-      exact ⟨by simp, by simp, by simp, fun _ _ hb => hb⟩
-    have hs' : s'.Ok := by
-      rw [hfinal]
-      refine ⟨⟨by simp [hu.tys], by simp [hu.outs], by simp [hu.cfgs]⟩, ?_⟩
-      intro b r hb
-      have ho := hu.recs b r hb
-      refine ⟨?_, ho.nodup, ho.holds, ho.pos⟩
-      intro x hx
-      simpa using Nat.lt_succ_of_lt (ho.uses x hx)
-    have hold : ∀ b, b < s.blocks.size → s'.outs[b]? = s.outs[b]? := by
-      intro b hb
-      simp only [hfinal, houts b (by omega), ht, Array.getElem?_push, hs.outs, ite_eq_right (Nat.ne_of_lt hb)]
-
-    refine ⟨?_, hs', hold, ?_, ?_⟩
-    · have htg := hr.toGrows.trans hug
-      refine ⟨⟨by simpa [ht] using htg.names, by simpa [ht] using htg.tys, by omega, ?_⟩, ?_, ?_⟩
-      · intro b r hb
-        have hbo : b < s.outs.size := (Array.getElem?_eq_some_iff.mp hb).choose
-        exact (hold b (by rwa [← hs.outs])).trans hb
-      · obtain ⟨tail, htail⟩ := hr.blocksPre
-        simp only [ht, Array.toList_push] at htail
-        simp only [hfinal, Array.toList_setIfInBounds, ← htail, List.append_assoc, hgood]
-        rw [List.set_append_right _ _ (by simp)]
-        exact List.prefix_append _ _
-      · have hpre : s.cfgs.toList <+: t.cfgs.toList := by simp [ht]
-        simpa only [hfinal] using hpre.trans hr.cfgsPre
-    · intro b lo hi
-      rw [hsize] at hi
-      simp only [hfinal]
-      by_cases hle : t.blocks.size ≤ b
-      · exact hcfgs b hle hi
-      · obtain ⟨tail, htail⟩ := hr.cfgsPre
-        rw [← Array.getElem?_toList, ← htail, List.getElem?_append_left (by simp [ht_ok.cfgs]; omega),
-          Array.getElem?_toList]
-        simp only [ht, show b = s.blocks.size by omega, ← hs.cfgs, Array.getElem?_push_size]
-
+    obtain ⟨nb, _, _⟩ := open_empty hs hg
+    have hwt := nb.grows.wf hw
+    obtain ⟨hr, hu, houts, hcfgs, hop⟩ := ih cs _ run t _ _ u hctl nb.ok hwt hi hcs
+    have hlt := Nat.lt_of_lt_of_le nb.lt hr.blocks
+    obtain ⟨set, cfgs⟩ := set_sets hu hlt hset
+    have var := fresh_new set.ok hfresh
+    have tail := set.grows.trans var.grows
+    have grow := (nb.grows.trans hr.toGrows).trans tail
+    have old : Same 0 s.blocks.size s s' := by
+      apply (nb.same 0).trans
+      apply ((hr.same nb.ok.toSized (fun i _ => houts i)).mono (Nat.le_refl _) nb.grows.blocks).trans
+      exact (set.same cfgs (.inr (Nat.le_of_eq nb.id.symm))).trans (var.same _ _)
+    refine ⟨?_, var.ok, fun i h => (old i (Nat.zero_le _) h).2.2, ?_, ?_⟩
+    · have pre {α : Type} {a b : Array α} (eq : ∀ i, i < a.size → b[i]? = a[i]?) : a.toList <+: b.toList := by
+        apply List.prefix_iff_getElem?.mpr
+        intro i h
+        rw [← List.getElem?_eq_getElem h, Array.getElem?_toList, Array.getElem?_toList]
+        exact eq i (by simpa using h)
+      exact ⟨grow, pre (fun i h => (old i (Nat.zero_le _) h).1),
+        pre (fun i h => (old i (Nat.zero_le _) (by rwa [← hs.cfgs])).2.1)⟩
+    · intro i lo hi
+      rw [var.size, set.size] at hi
+      rw [var.cfgs, cfgs]
+      by_cases h : t.blocks.size ≤ i
+      · exact hcfgs i h hi
+      · have eq : i = good.block.toNat := by rw [nb.id]; rw [nb.size] at h; omega
+        subst i
+        exact nb.empty_in hr
     · intro sf hk hbad hrun
-      have hsame : Same t.blocks.size u.blocks.size u s' := by
-        intro b lo _
-        have hne : good.block.toNat ≠ b := by omega
-        simp [hfinal, hne]
-      have hk' : Keep t u sf := hk.inner hug hsame (by omega) (by omega)
-      have hwu : WF c u := hwt.mono hr.toGrows.names_le hr.blocks
-      have htype : sf.T ok = cx.sig.findTy .bool := by
-        rw [hk.toGrows.T_eq hs'.toSized (by simp [hfinal, hnum])]
-        simp only [GS.T, hfinal, hnum, ← hu.tys, Array.getElem?_push_size, Option.getD_some]
-      have hblk : sf.blocks[good.block.toNat]? = some blk := by
-        rw [(hk.same _ (by omega) (by omega)).1, hfinal]
-        exact Array.getElem?_setIfInBounds_self_of_lt hlt
+      have hk' := hk.inner tail ((set.same cfgs (.inl nb.lt)).trans (var.same _ _)) nb.grows.blocks tail.blocks
+      have gv := (nb.grows.trans hr.toGrows).trans set.grows
+      have new := var.not_live (gv.wf hw) ok List.mem_cons_self
+      obtain ⟨blk, get, hp, hss, he⟩ := set.code
+      have kept := hk.same good.block.toNat (Nat.le_of_eq nb.id.symm) (Nat.lt_of_lt_of_le hlt tail.blocks)
+      have hblk := kept.1.trans (by rw [var.blocks, get] : s'.blocks[good.block.toNat]? = some blk)
       obtain ⟨r, hfail, hquiet, hparams, hwbad⟩ := hbad ((f, k), (f, bad)) (by simp)
-      refine OpImpl.check hctl hfail hquiet (bne_iff_ne.mp hbt) (hwu.not_live hnum)
-        htype hblk hp ?_ hparams hwbad
+      refine OpImpl.check hctl hfail hquiet (bne_iff_ne.mp hbt) new
+        (var.type_in hk.toGrows) hblk hp ?_ hparams hwbad
       rw [hss, he]
       exact hop sf hk' (fun fb hfb => hbad fb (List.mem_cons_of_mem _ hfb)) hrun
-
-end
 
 section
 
 variable {cx : LCx} {c : Cfg} {s t u sf : GS} {lo : Nat}
-
-private theorem pure_eq {α : Type} {x y : α} (h : (pure x : GenM α) s = .ok (y, t)) :
-    y = x ∧ t = s := by
-  exact Prod.mk.inj (Except.ok.inj h).symm
-
-private theorem prefix_at {α : Type} {a b : Array α} (hp : a.toList <+: b.toList) {i : Nat}
-    (hi : i < a.size) : b[i]? = a[i]? := by
-  obtain ⟨r, hr⟩ := hp
-  rw [← Array.getElem?_toList, ← hr, List.getElem?_append_left (by simpa using hi), Array.getElem?_toList]
-
-private theorem same_of_reaches (hs : s.Sized) (h : Reaches s t)
-    (ho : ∀ b, lo ≤ b → b < s.blocks.size → t.outs[b]? = s.outs[b]?) :
-    Same lo s.blocks.size s t :=
-  fun b hl hb => ⟨prefix_at h.blocksPre hb, prefix_at h.cfgsPre (by rw [hs.cfgs]; exact hb), ho b hl hb⟩
 
 /-- A stage of the op preserves the blocks already made since `lo`. Its
 own blocks implement their configurations in every state keeping them. -/
@@ -201,82 +119,18 @@ private theorem Stage.compose {P Q R : GS → Prop}
   have same := k.same.mono hl (Nat.le_refl _)
   obtain ⟨p, hp⟩ := h.sound sf (keep.inner k.grows same (Nat.le_refl _) k.grows.blocks) pend
   obtain ⟨q, hq⟩ := k.sound sf ⟨keep.toGrows, keep.same.mono h.grows.blocks (Nat.le_refl _)⟩ pend
-  refine ⟨f sf p q, fun b co hb hc => ?_⟩
-  by_cases ht : b < t.blocks.size
-  · exact recorded_at hp same hb ht hc
-  · exact hq b co (Nat.le_of_not_lt ht) hc
+  exact ⟨f sf p q, hp.append same hq⟩
 
 private theorem gen_stage (hf : GenFreshGoal) {d : Cfg} {ss : List Stmt} {ed : Edge}
     (ho : GenOk cx d) (hs : s.Ok) (hw : WF d s) (hct : CtlOk cx d s) (hsk : d.sk = c.sk)
     (hb : ∀ b live, SFrame.out b live ∈ c.sk → b.toNat < lo)
     (hg : gen cx d s = .ok ((ss, ed), t)) :
     Stage cx c lo s t (fun sf => Impl cx (sf.entry cx) sf.T sf.W d ss ed) := by
-  obtain ⟨hr, _, hout, _⟩ := hf cx d s ss ed t hs.toSized hg
+  obtain ⟨hr, above⟩ := hf.above hs.toSized hg
   obtain ⟨ht, h⟩ := ho s ss ed t hs hw hct hg
-  refine ⟨ht, hr.toGrows, same_of_reaches hs.toSized hr ?_, fun sf k p => h sf k ?_⟩
-  · intro b hl hu
-    apply Classical.byContradiction
-    intro hn
-    obtain ⟨ob, live, hm, rfl⟩ := hout b hu hn
-    rw [hsk] at hm
-    exact Nat.not_lt_of_ge hl (hb ob live hm)
-  · unfold Pend
-    rw [hsk]
-    exact p
-
-private theorem reserve_ok {hint : String} {b : BlockId} (hs : s.Ok)
-    (h : reserve hint s = .ok (b, t)) :
-    b.toNat = s.blocks.size ∧ t.Ok ∧ Grows s t ∧ t.blocks.size = s.blocks.size + 1 ∧
-      Same lo s.blocks.size s t := by
-  by_cases hlt : noRef.toNat ≤ s.blocks.size + 1
-  · simp [reserve, hlt, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, throw, throwThe,
-      MonadExceptOf.throw, StateT.lift, Except.bind, pure, Except.pure] at h
-  simp [reserve, hlt, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, set, StateT.set, pure,
-    StateT.pure, Except.bind, Except.pure] at h
-  obtain ⟨rfl, rfl⟩ := h
-  have hl : s.blocks.size < 4294967296 := by simp [noRef] at hlt; omega
-  refine ⟨by simp [Nat.mod_eq_of_lt hl], ⟨⟨hs.tys, by simp [hs.outs], by simp [hs.cfgs]⟩, ?_⟩,
-    ⟨by simp, by simp, by simp, ?_⟩, by simp, ?_⟩
-  · intro i r hr
-    simp only [Array.getElem?_push] at hr
-    split at hr
-    · cases hr
-    · exact hs.recs i r hr
-  · intro i r hr
-    have ne : i ≠ s.outs.size := by
-      obtain ⟨hi, _⟩ := Array.getElem?_eq_some_iff.mp hr
-      exact Nat.ne_of_lt hi
-    simp [Array.getElem?_push, ne, hr]
-  · intro i _ hi
-    simp [Array.getElem?_push, hs.cfgs, hs.outs, Nat.ne_of_lt hi]
-
-private theorem open_bad {ob : Opened} (hs : s.Ok) (h : openBlock cx "bad" c [] s = .ok (ob, t)) :
-    ob.params = [] ∧ ob.block.toNat = s.blocks.size ∧ t.Ok ∧ Grows s t ∧ t.blocks.size = s.blocks.size + 1 ∧
-      Same lo s.blocks.size s t := by
-  unfold openBlock at h
-  obtain ⟨b, v, hr, h⟩ := bind_ok h
-  have hh := reserve_ok (lo := lo) hs hr
-  cases hc : c.runCtx <;> simp [hc, typed, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get,
-    pure, StateT.pure, Except.bind, Except.pure] at h <;> obtain ⟨rfl, rfl⟩ := h <;> exact ⟨rfl, hh⟩
-
-private theorem fill_bad {ob : Opened} {ss : List Stmt} {ed : Edge} (hs : s.Ok)
-    (hb : ob.block.toNat < s.blocks.size) (hp : ob.params = []) (h : fill ob c (ss, ed) s = .ok ((), t)) :
-    t.Ok ∧ Grows s t ∧ t.blocks.size = s.blocks.size ∧
-    (∀ i, i ≠ ob.block.toNat →
-      t.blocks[i]? = s.blocks[i]? ∧ t.cfgs[i]? = s.cfgs[i]? ∧ t.outs[i]? = s.outs[i]?) ∧
-    t.cfgs[ob.block.toNat]? = some (some c) ∧
-    ∃ blk, t.blocks[ob.block.toNat]? = some blk ∧ blk.params = #[] ∧ blk.stmts.toList = ss ∧ blk.edge = ed := by
-  let blk : Block := { name := (s.blocks[ob.block.toNat]?.map (·.name)).getD "", params := ob.params.toArray,
-                       stmts := ss.toArray, edge := ed, contract := { uses := ob.uses.toArray, facts := ob.facts.toArray } }
-  have ht : t = { s with blocks := s.blocks.setIfInBounds ob.block.toNat blk, cfgs := s.cfgs.setIfInBounds ob.block.toNat (some c) } :=
-    (Prod.mk.inj (Except.ok.inj h).symm).2
-  subst t
-  refine ⟨⟨⟨hs.tys, by simp [hs.outs], by simp [hs.cfgs]⟩, hs.recs⟩, ⟨by simp, by simp, by simp, fun _ _ hr => hr⟩,
-    by simp, ?_, ?_, blk, ?_, by simp [blk, hp], by simp [blk], rfl⟩
-  · intro i hi
-    simp [Ne.symm hi]
-  · simp [hs.cfgs, hb]
-  · simp [hb]
+  rw [hsk] at above
+  refine ⟨ht, hr.toGrows, above hb, fun sf k p => h sf k ?_⟩
+  rwa [Pend, hsk]
 
 def raiseCfg (c : Cfg) (l : Loc) (r : UInt32) : Cfg :=
   { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
@@ -312,38 +166,24 @@ private theorem makeBad_ok (hf : GenFreshGoal) (hc : c.ctl = .exec o l as)
   obtain ⟨ob, v, hop, h⟩ := bind_ok h
   obtain ⟨⟨ss, ed⟩, w, hg, h⟩ := bind_ok h
   obtain ⟨⟨⟩, z, hfill, h⟩ := bind_ok h
-  obtain ⟨rfl, hzt⟩ := pure_eq h
+  obtain ⟨rfl, hzt⟩ := pure_ok h
   subst t
-  obtain ⟨hp, hb, hv, gv, size, same⟩ := open_bad (lo := lo) hs hop
+  obtain ⟨nb, _, hp⟩ := open_empty hs hop
   have lt : GenLt cx (raiseCfg c l r) c := by
     have hr : (SCtl.exec (.ask r) l [.lit (.loc l)]).rank cx.quiet = 0 := by simp [SCtl.rank, hq]
     simp only [GenLt, Prod.lex_def, raiseCfg, Cfg.msr, hc, SCtl.sz, SCtl.todo, rank, hr]
     simp
-  have mid := gen_stage hf (ih _ lt) hv ((wf_raise hw l r).mono gv.names_le gv.blocks)
+  have mid := gen_stage hf (ih _ lt) nb.ok (nb.grows.wf (wf_raise hw l r))
     (by trivial) (c := c) rfl bound hg
-  have vw := mid.grows.blocks
-  have bw : ob.block.toNat < w.blocks.size := by omega
-  obtain ⟨hz, gz, sz, away, cfg, blk, hblk, hparams, hss, hed⟩ :=
-    fill_bad mid.ok bw hp hfill
-  have rest : Same v.blocks.size w.blocks.size w z := fun i hi _ => away i (by omega)
-  refine ⟨rfl, hz, (gv.trans mid.grows).trans gz, ?_, ?_⟩
-  · exact (same.trans (mid.same.mono (Nat.le_refl _) gv.blocks)).trans fun i _ hi =>
-      away i (by omega)
+  have bw := Nat.lt_of_lt_of_le nb.lt mid.grows.blocks
+  have filled := fill_fills mid.ok bw hfill
+  refine ⟨rfl, filled.ok, (nb.grows.trans mid.grows).trans filled.grows,
+    ((nb.same lo).trans (mid.same.mono (Nat.le_refl _) nb.grows.blocks)).trans (filled.before nb.id), ?_⟩
   intro sf k p
-  obtain ⟨impl, recs⟩ := mid.sound sf (k.inner gz rest gv.blocks gz.blocks) p
-  obtain ⟨blk', cfg', _⟩ := k.same ob.block.toNat (Nat.le_of_eq hb.symm) (by omega)
-  refine ⟨⟨⟨blk, blk'.trans hblk, by simp [hparams]⟩, ?_⟩, ?_⟩
-  · change sf.W ob.block.toNat = _
-    rw [GS.W, cfg', cfg]; rfl
-  intro i co hi hco
-  by_cases he : i = ob.block.toNat
-  · subst i
-    rw [cfg] at hco
-    cases hco
-    exact ⟨blk, hblk, by rw [hss, hed]; exact impl⟩
-  · have hi' := (Array.getElem?_eq_some_iff.mp hco).choose
-    rw [hz.cfgs, sz] at hi'
-    exact recorded_at recs rest (by omega) hi' hco
+  have inner := k.inner filled.grows (filled.after nb.lt) nb.grows.blocks filled.grows.blocks
+  obtain ⟨impl, recs⟩ := mid.sound sf inner p
+  have kept := k.same ob.block.toNat (Nat.le_of_eq nb.id.symm) (filled.ok.cfg_lt filled.cfg)
+  exact ⟨filled.target (ps := []) kept hp, filled.recorded nb.id nb.size impl recs⟩
 
 private theorem raisers_ok {cs : List (Fact × String)} {rs : List (Raiser cx)}
     (h : raisers cx cs s = .ok (rs, t)) :
@@ -352,7 +192,7 @@ private theorem raisers_ok {cs : List (Fact × String)} {rs : List (Raiser cx)}
   induction cs generalizing s rs with
   | nil =>
     rw [List.mapM_nil] at h
-    obtain ⟨rfl, rfl⟩ := pure_eq h
+    obtain ⟨rfl, rfl⟩ := pure_ok h
     exact ⟨rfl, rfl⟩
   | cons p cs ih =>
     rcases p with ⟨f, k⟩
@@ -365,9 +205,9 @@ private theorem raisers_ok {cs : List (Fact × String)} {rs : List (Raiser cx)}
     obtain ⟨⟨r, hq⟩, w, hr, hr'⟩ := bind_ok head
     simp only at hr'
     obtain ⟨he, rfl⟩ := raiser_ok hr
-    obtain ⟨rfl, rfl⟩ := pure_eq hr'
+    obtain ⟨rfl, rfl⟩ := pure_ok hr'
     obtain ⟨rs', u, ht, hend⟩ := bind_ok hrest
-    obtain ⟨rfl, rfl⟩ := pure_eq hend
+    obtain ⟨rfl, rfl⟩ := pure_ok hend
     obtain ⟨rfl, he'⟩ := ih ht
     exact ⟨rfl, by simp only [List.map_cons, he, he']⟩
 
@@ -388,12 +228,8 @@ private theorem bads_ok (hf : GenFreshGoal) (hc : c.ctl = .exec o l as)
     simp at hr
     subst cs
     rw [List.mapM_nil] at h
-    obtain ⟨rfl, rfl⟩ := pure_eq h
-    refine ⟨rfl, hs, ⟨by simp, by simp, Nat.le_refl _, fun _ _ h => h⟩,
-      fun _ _ _ => ⟨rfl, rfl, rfl⟩, fun sf _ _ => ⟨by simp [Bads], ?_⟩⟩
-    intro b co hb he
-    rw [Array.getElem?_eq_none (by rw [hs.cfgs]; exact hb)] at he
-    contradiction
+    obtain ⟨rfl, rfl⟩ := pure_ok h
+    exact ⟨rfl, hs, grows_refl _, same_refl _ _ _, fun _ _ _ => ⟨by simp [Bads], hs.no_records⟩⟩
   | cons fr rs step =>
     cases cs with
     | nil => simp at hr
@@ -402,9 +238,9 @@ private theorem bads_ok (hf : GenFreshGoal) (hc : c.ctl = .exec o l as)
       rw [List.mapM_cons] at h
       obtain ⟨fb, v, hhead, h⟩ := bind_ok h
       obtain ⟨bs', w, htail, h⟩ := bind_ok h
-      obtain ⟨rfl, rfl⟩ := pure_eq h
+      obtain ⟨rfl, rfl⟩ := pure_ok h
       obtain ⟨he, head⟩ := makeBad_ok hf hc rank ih hs hw bound hhead
-      obtain ⟨he', tail⟩ := step head.ok (hw.mono head.grows.names_le head.grows.blocks)
+      obtain ⟨he', tail⟩ := step head.ok (head.grows.wf hw)
         (Nat.le_trans hl head.grows.blocks) hr.2 htail
       refine ⟨by simp only [List.map_cons, he', he, hr.1.1], head.compose tail hl ?_⟩
       intro sf h1 h2 z hz
@@ -432,30 +268,13 @@ private theorem checks_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) (hc : c.ctl =
   obtain ⟨bs, w, hb, hwc⟩ := bind_ok hmap
   obtain ⟨he, bads⟩ := bads_ok hf hc rank ih hs hw bound hl hr' hb
   obtain ⟨hr, ht, hout, hcfg, emit⟩ := wrap cx c o l as _ bs [] run w ss ed t hc bads.ok
-    (hw.mono bads.grows.names_le bads.grows.blocks) hwc he
+    (bads.grows.wf hw) hwc he
   have tail : Stage cx c lo w t (fun sf => Bads cx c l (opChecks cx o as) bs sf →
       OpImpl cx (sf.entry cx) sf.T sf.W c [] run.1 run.2 → Impl cx (sf.entry cx) sf.T sf.W c ss ed) := by
-    refine ⟨ht, hr.toGrows, same_of_reaches bads.ok.toSized hr (fun b _ => hout b), ?_⟩
+    refine ⟨ht, hr.toGrows, hr.same bads.ok.toSized (fun b _ => hout b), ?_⟩
     intro sf k _
-    refine ⟨fun b run => .op hc (emit sf k b run), ?_⟩
-    intro b co hb he
-    have hu := (Array.getElem?_eq_some_iff.mp he).choose
-    rw [ht.cfgs] at hu
-    rw [hcfg b hb hu] at he
-    cases he
+    exact ⟨fun b run => .op hc (emit sf k b run), ht.recorded_of_empty hcfg⟩
   exact bads.compose tail hl fun _ b f => f b
-
-private theorem result_var {hint : String} {ty : TyId} {x : VarId} (hs : s.Ok)
-    (h : fresh hint ty s = .ok (x, t)) :
-    t.Ok ∧ t.blocks.size = s.blocks.size ∧ x.toNat = s.names.size ∧
-    x.toNat < t.names.size ∧ t.T x = ty := by
-  obtain ⟨_, hx, rfl⟩ := fresh_ok h
-  refine ⟨⟨⟨by simp [hs.tys], hs.outs, hs.cfgs⟩, ?_⟩, rfl, hx, by simp [hx], ?_⟩
-  · intro b r hr
-    have ok := hs.recs b r hr
-    refine ⟨fun v hv => ?_, ok.nodup, ok.holds, ok.pos⟩
-    simpa using Nat.lt_succ_of_lt (ok.uses v hv)
-  · simp [GS.T, hx, ← hs.tys]
 
 private def NamesFrom (c : Cfg) (gam : Array (Option Atom)) : Prop :=
   atomVars (gam.toList.filterMap id) ⊆ atomVars (c.gam.toList.filterMap id)
@@ -544,35 +363,36 @@ private theorem op_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) (hc : c.ctl = .ex
     {ss' : List Stmt} {ed' : Edge} (h : finishOp cx c o l as (stmt :: ss, ed) u = .ok ((ss', ed'), t)) :
     t.Ok ∧ ∀ sf, Keep s t sf → Pend cx c sf →
       Impl cx (sf.entry cx) sf.T sf.W c ss' ed' ∧ Recorded cx s.blocks.size t sf := by
-  obtain ⟨hv, sz, hx, hlt, hty⟩ := result_var hs freshX
-  have new := hw.not_live hx
-  have wf := hw.mono (s' := v) (by omega) (by omega)
+  have var := fresh_new hs freshX
+  have new := var.not_live hw x List.mem_cons_self
+  have wf := var.grows.wf hw
+  have hlt := (var.bounds x List.mem_cons_self).2
   have lt : GenLt cx (retVar { c with gam } x held) c := by
     apply Prod.Lex.left
     simp [retVar, Cfg.msr, hc, SCtl.sz]
   have bound := fun b live hm => (hw.outs b live hm).1
-  have body := gen_stage (c := c) hf (ih _ lt) hv (wf_ret wf hlt hn (hh new)) (by trivial) rfl bound hg
-  have low := Nat.le_of_eq sz.symm
-  have checks := checks_ok wrap hf hc rank ih body.ok (wf.mono body.grows.names_le body.grows.blocks)
+  have body := gen_stage (c := c) hf (ih _ lt) var.ok (wf_ret wf hlt hn (hh new)) (by trivial) rfl bound hg
+  have low := var.grows.blocks
+  have checks := checks_ok wrap hf hc rank ih body.ok (body.grows.wf wf)
     bound (Nat.le_trans low body.grows.blocks) h
   have both := body.compose (R := fun sf => sf.T x = ty → Impl cx (sf.entry cx) sf.T sf.W c ss' ed')
     checks low (fun sf code f ht => f (emit sf new ht code))
   refine ⟨both.ok, fun sf k p => ?_⟩
-  obtain ⟨code, recs⟩ := both.sound sf ⟨k.toGrows, by rw [sz]; exact k.same⟩ p
-  have ht := (both.grows.trans k.toGrows).T_eq hv.toSized hlt
-  exact ⟨code (ht.trans hty), fun b co hb => recs b co (by rw [sz]; exact hb)⟩
+  obtain ⟨code, recs⟩ := both.sound sf ⟨k.toGrows, by rw [var.size]; exact k.same⟩ p
+  rw [var.size] at recs
+  exact ⟨code (var.type_in (both.grows.trans k.toGrows)), recs⟩
 
 private theorem for_ok {α β : Type} {xs : List α} {b y : β} {f : α → β → GenM (ForInStep β)}
     (h : forIn xs b f s = .ok (y, t)) (hf : ∀ a b z v, f a b s = .ok (z, v) → v = s) : t = s := by
   induction xs generalizing b with
-  | nil => rw [List.forIn_nil] at h; exact (pure_eq h).2
+  | nil => rw [List.forIn_nil] at h; exact (pure_ok h).2.symm
   | cons a xs ih =>
     rw [List.forIn_cons] at h
     obtain ⟨z, v, hz, rest⟩ := bind_ok h
     have := hf a b z v hz
     subst v
     cases z with
-    | done _ => exact (pure_eq rest).2
+    | done _ => exact (pure_ok rest).2.symm
     | yield _ => exact ih rest
 
 private theorem fits_state {a : Atom} {ty : TyId} {x : Bool} (h : fits cx a ty s = .ok (x, t)) :
@@ -592,11 +412,11 @@ private theorem args_ok {ts : List TyId} {lent : List Nat} {what : String}
   unfold needArgs at h
   obtain ⟨he, hfor⟩ := need_bind_ok h
   obtain ⟨_, u, loop, endLoop⟩ := bind_ok hfor
-  refine ⟨eq_of_beq he, (pure_eq endLoop).2.trans (for_ok loop ?_)⟩
+  refine ⟨eq_of_beq he, (pure_ok endLoop).2.symm.trans (for_ok loop ?_)⟩
   rintro ⟨⟨a, ty⟩, j⟩ _ z w hstep
   simp only at hstep
   split at hstep <;> obtain ⟨ok, v', ha, hneed⟩ := bind_ok hstep <;>
-    refine (pure_eq (need_bind_ok hneed).2).2.trans ?_
+    refine (pure_ok (need_bind_ok hneed).2).2.symm.trans ?_
   · exact lends_state ha
   · exact fits_state ha
 
@@ -614,7 +434,7 @@ private theorem atom_state {a : Atom} {ty : TyId} (h : atomTy cx a s = .ok (ty, 
     simp only [atomTy] at h
     split at h
     · contradiction
-    · exact (pure_eq h).2
+    · exact (pure_ok h).2.symm
 
 private theorem exec_eq (hc : c.ctl = .exec o l as) :
     gen cx c = gen cx { c with ctl := .exec o l as } := by rw [← hc]
@@ -696,7 +516,7 @@ private theorem prim_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {q : Prim}
     rintro ⟨a, k⟩ _ y t hstep
     simp only at hstep
     obtain ⟨_, u, ha, rest⟩ := bind_ok hstep
-    exact (pure_eq (need_bind_ok rest).2).2.trans (kind_state ha)
+    exact (pure_ok (need_bind_ok rest).2).2.symm.trans (kind_state ha)
   subst w
   obtain ⟨ht, h3⟩ := need_bind_ok h2
   obtain ⟨x, u', hfr, hbody⟩ := bind_ok h3
