@@ -91,28 +91,37 @@ def agreedNames (vs : List View) (s : Ty) : SigNames :=
     else none
   | _ => none
 
-/-- The source `v` as something of the form of `t`, which it converts to: under
-one more layer of `Option`, or as the base that `t` names. -/
+/-- The source `v` as something of the form of `t`: under one more layer of
+`Option`, or as the base that `t` names. A source without that form has nothing
+to say of the names in `t`. That is so inside a function's parameter, where a
+source takes something above `t`: `Object` where `t` is a class. -/
 def Hier.shapeAs (H : Hier) (t : Ty) (v : View) : List View :=
   match t, v with
   | .option _, .option _ => [v]
   | .option _, _ => [.option v]
   | .cls .., _ | .iface .., _ => (H.viewsAbove (H.stepsUp v) [v]).filter (·.ty == t)
-  | _, _ => [v]
+  | .struct_ s _, .struct_ s' _ => if s = s' then [v] else []
+  | .enum_ e _, .enum_ e' _ => if e = e' then [v] else []
+  | .record ns _, .record ns' _ => if ns = ns' then [v] else []
+  | .packedScene _, .packedScene _ | .result .., .result .. | .task _, .task _
+  | .settled _, .settled _ | .array _, .array _ | .dict .., .dict .. | .func .., .func ..
+  | .signal .., .signal .. => [v]
+  | _, _ => []
 
 def nthChild (vs : List View) (i : Nat) : List View := vs.filterMap (·.children[i]?)
 
-/-- What the functions among `vs` have at the `i`-th position, where it is `t`. A
-function that takes something above `t` there says nothing of the names. -/
-def atPosition (vs : List View) (i : Nat) (t : Ty) : List View :=
+/-- What the functions `vs` take at the `i`-th position. -/
+def atPosition (vs : List View) (i : Nat) : List View :=
   vs.filterMap fun
-    | .func _ ps qs r _ => ((ps ++ qs)[i]?.or r).filter (·.ty == t)
+    | .func _ ps qs r _ => (ps ++ qs)[i]?.or r
     | _ => none
 
-def atRest (vs : List View) (t : Ty) : List View :=
-  vs.filterMap fun
-    | .func _ _ _ r _ => r.filter (·.ty == t)
-    | _ => none
+/-- What they take from the `n`-th position on, which is one position in a
+function that has `n` before its variadic tail. -/
+def fromPosition (vs : List View) (n : Nat) : List View :=
+  vs.flatMap fun
+    | .func _ ps qs r _ => (ps ++ qs).drop n ++ r.toList
+    | _ => []
 
 mutual
 /-- The view of the type `t` that the sources `vs` form together. Every signal
@@ -135,7 +144,7 @@ def Hier.named (H : Hier) (vs : List View) (t : Ty) : View :=
   | .array t => .array (H.named (nthChild us 0) t)
   | .dict s t => .dict (H.named (nthChild us 0) s) (H.named (nthChild us 1) t)
   | .func a ps qs r t =>
-    .func a (H.namedAt us 0 ps) (H.namedAt us ps.length qs) (H.namedRest us r)
+    .func a (H.namedAt us 0 ps) (H.namedAt us ps.length qs) (H.namedRest us (ps.length + qs.length) r)
       (H.named (nthChild us 0) t)
   | .signal _ ts => .signal (agreedNames us (.signal () ts)) (H.nameds us 0 ts)
   | .record ns ts => .record ns (H.nameds us 0 ts)
@@ -149,11 +158,11 @@ def Hier.nameds (H : Hier) (vs : List View) (i : Nat) : List Ty → List View
 /-- The types `ts` are parameters from the `i`-th on. -/
 def Hier.namedAt (H : Hier) (vs : List View) (i : Nat) : List Ty → List View
   | [] => []
-  | t :: ts => H.named (atPosition vs i t) t :: H.namedAt vs (i + 1) ts
+  | t :: ts => H.named (atPosition vs i) t :: H.namedAt vs (i + 1) ts
 
-def Hier.namedRest (H : Hier) (vs : List View) : Option Ty → Option View
+def Hier.namedRest (H : Hier) (vs : List View) (n : Nat) : Option Ty → Option View
   | none => none
-  | some t => some (H.named (atRest vs t) t)
+  | some t => some (H.named (fromPosition vs n) t)
 end
 
 end Types

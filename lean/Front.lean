@@ -37,4 +37,5 @@ import Front.Proof.Quiet
 import Front.Proof.Reads
 import Front.Proof.Relations
 import Front.Proof.Common
+import Front.Proof.Meet
 import Front.Proof.Text

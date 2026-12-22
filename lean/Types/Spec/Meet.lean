@@ -11,11 +11,14 @@ namespace Types
 
 /-! ## Constraints and methods -/
 
-/-- A value of the parameter `p` can be built, by its constraints: it is an
-object, or has a default value, which the constraint `Default` only accepts
-for a type of which one can be built. -/
+/-- By its constraints, only a type of which a value can be built stands for the
+parameter `p` (03:315): an object, one that crosses to the host, or one that
+`Default` accepts, which asks for this. `Satisfies.builds` proves it. `Ord` is
+none of these: `struct Loop: var next: Loop` compares by its field, and has no
+value (`SpecAudit.ord_builds_nothing`). -/
 def Env.builds (Δ : Env) (p : TypeParamId) : Prop :=
-  ∃ b, Δ.bound? p = some b ∧ (b.uppers ≠ [] ∨ .default ∈ b.caps)
+  ∃ b, Δ.bound? p = some b ∧
+    (b.uppers ≠ [] ∨ .default ∈ b.caps ∨ .native ∈ b.caps ∨ .nativeKey ∈ b.caps)
 
 /-- `args` meet every constraint of `ps` (02:285). A generic body may make the
 default value of an `X: Default`, so a value of the argument has to be one

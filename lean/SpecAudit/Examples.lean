@@ -253,4 +253,49 @@ theorem names_in_parameters :
       (.func false [.cls second [left.ty, right.ty]] [] none .void) =
       .func false [.cls second [left, right]] [] none .void := by decide
 
+/-- `var h := f if c else g` for `f = async func(a = wrap(right, o))` and
+`g = async func(a = wrap(left, n))`, whose parameters are a `Result` of a signal
+and an `Object`, and of one and a `Node`. The type of `h` is that of `g`, and the
+signal in it comes from both (03:207). -/
+theorem names_beside_another_part :
+    let f : View := .func true [] [.result right (.cls (.engine 0) [])] none .void
+    let g : View := .func true [] [.result left (.cls (.engine 4) [])] none .void
+    H.named [f, g] g.ty = .func true []
+      [.result (.signal none [.builtin .int, .builtin .int]) (.cls (.engine 4) [])] none .void := by
+  decide
+
+/-- The same for the result of a function that a parameter takes. -/
+theorem names_in_a_callback :
+    let p : View := .func false [] [] none right
+    let q : View := .func false [] [.builtin .int] none left
+    H.named [.func true [] [p] none .void, .func true [] [q] none .void]
+        (.func true [] [q.ty] none .void) =
+      .func true [] [.func false [] [.builtin .int] none (.signal none [.builtin .int, .builtin .int])]
+        none .void := by decide
+
+/-- The type parameters `A` and `B` of `struct Pair[A, B]`. -/
+def pairP (i : Nat) : TypeParamId := ⟨did 31, i⟩
+
+/-- `func take(v: A = first, ...rest: Array[B])` of `Pair[A, B]` at `left` and `right`:
+`v` and `rest` are one position of the type, so they share one list of names,
+which is the positional one, already where `pair.take` is written and not only
+once it is in an array (03:207). With one signal for both the names stay. -/
+theorem names_of_the_rest :
+    let take : View := .func true [] [.param (pairP 0)] (some (.param (pairP 1))) .void
+    let pi (l r : View) : Subst SigNames := [(pairP 0, l), (pairP 1, r)]
+    let none' : View := .signal none [.builtin .int, .builtin .int]
+    take.subst (pi left right) = .func true [] [] (some none') .void ∧
+    take.subst (pi left left) = .func true [] [] (some left) .void ∧
+    H.named [take.subst (pi left right)] (take.subst (pi left right)).ty = take.subst (pi left right) ∧
+    H.named [take.subst (pi left right), .func true [] [left] none .void] (.func true [] [left.ty] none .void) =
+      .func true [] [none'] none .void := by decide
+
+/-- A parameter that one source has and the common type counts into its rest
+speaks there too. -/
+theorem names_of_a_longer_source :
+    let f : View := .func true [] [right] (some (.cls (.engine 0) [])) .void
+    let g : View := .func true [] [] (some left) .void
+    H.named [f, g] g.ty = .func true [] [] (some (.signal none [.builtin .int, .builtin .int])) .void := by
+  decide
+
 end SpecAudit
