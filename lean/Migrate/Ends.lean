@@ -65,10 +65,15 @@ theorem Rank.wf : WellFounded Rank.Lt := by
 
 /-! ## What a round leaves in order -/
 
-/-- Choices as rounds make them. -/
+/-- Choices as rounds make them: every type is a container of the slot's kind,
+and its parts can be written. The first choices are so (`sane_start`), and a
+round keeps it (`Round.goes_down`). -/
 def Sane (H : Hier) (K : Array Kind) (σ : Choices) : Prop :=
   ∀ s k t, K[s]? = some k → σ s = .typed t →
-    k.holds t = true ∧ ∀ p ∈ k.parts, ∃ u, partOf t p = some u ∧ Writable H p u
+    k.holds t = true ∧ ∀ p ∈ k.parts, ∃ u, partOf t p = some u ∧ Plain H u ∧ Writable H p u
+
+theorem sane_start (H : Hier) (K : Array Kind) : Sane H K start := by
+  intro s k t _ e; cases e
 
 theorem Raise.sane {H : Hier} {F : Facts} {σ ρ : Choices} (r : Raise H F σ ρ) :
     Sane H F.kinds ρ := by
@@ -77,7 +82,12 @@ theorem Raise.sane {H : Hier} {F : Facts} {σ ρ : Choices} (r : Raise H F σ ρ
   simp only [hk, e] at h
   refine ⟨by cases h; assumption, fun p m => ?_⟩
   obtain ⟨w, ew, hw, _⟩ := least h m
-  exact ⟨w, ew, hw⟩
+  refine ⟨w, ew, ?_, hw⟩
+  cases h with
+  | typed _ _ ps =>
+    obtain ⟨w', e', j⟩ := ps p m
+    cases ew.symm.trans e'
+    exact j.2.1
 
 /-- A part that moves up ranks lower. -/
 theorem part_rank {H : Hier} (wf : Shaped H) {v w : Ty} (e : Has H [] .elem v)
@@ -117,7 +127,7 @@ theorem raise_rank {H : Hier} (wf : Shaped H) {F : Facts} {σ ρ : Choices}
           (u = w ∨ H.Lower w u) := fun p m => by
         obtain ⟨u, eu, hu⟩ := ps p m
         obtain ⟨w, ew, j⟩ := ps' p m
-        exact ⟨u, w, eu, ew, part_rank wf hu.1 (j.2.2.1 u (ev eu))⟩
+        exact ⟨u, w, eu, ew, part_rank wf hu.2.1 (j.2.2.1 u (ev eu))⟩
       rcases Classical.em (t' = t) with c | c
       · exact .inl (congrArg _ c)
       · refine .inr (.inr ⟨rfl, ?_⟩)
@@ -194,7 +204,7 @@ theorem ends {H : Hier} (wf : Shaped H) (K : Array Kind) (run : Nat → Choices)
   have sane : ∀ i, Sane H K (run i) := by
     intro i
     induction i with
-    | zero => intro s k t _ e; rw [first] at e; cases e
+    | zero => rw [first]; exact sane_start H K
     | succ i ih => obtain ⟨F, rfl, r⟩ := h i; exact (r.goes_down wf ih).2
   have lt i : Rank.Lt (rankOf H K (run (i + 1))) (rankOf H K (run i)) := by
     obtain ⟨F, rfl, r⟩ := h i
