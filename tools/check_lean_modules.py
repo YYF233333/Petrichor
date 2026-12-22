@@ -12,13 +12,10 @@ import re
 import sys
 
 PROGRAM = "root of a program that another build makes"
-OPEN = "a problem that is not solved yet"
 EXCEPT = {
     "AdmitMain": PROGRAM,
     "KTrace": PROGRAM,
     "Ops.Gen": PROGRAM,
-    **{f"Problems.{m}": OPEN for m in (
-        "P43", "Table.Meet", "P44", "Table.Conv", "P45", "Table.Common", "P49", "Table.Wf")},
 }
 
 

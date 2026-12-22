@@ -1,0 +1,185 @@
+import Front.Check.Lookup
+import Front.Check.Sample
+import CoreE.Text
+
+/-
+Every entry of the table of the language's operations, at values without a holding, with one,
+and at a type parameter: its code keeps the rules of Core-E, and raises the program errors
+that methods.txt gives it.
+-/
+
+namespace Problems.Table.Builtin
+open Check Types Sample
+
+abbrev int : Ty := .builtin .int
+abbrev str : Ty := .builtin .string
+
+def kindOf : Ty → String
+  | .builtin b => builtinName b
+  | _ => "X"
+
+/-- Types for `n` variables. -/
+def choices : Nat → List (List Ty)
+  | 0 => [[]]
+  | n + 1 => [int, str, .param ⟨⟨9, 0⟩, 0⟩].flatMap fun t => (choices n).map (t :: ·)
+
+/-- A packed array settles the type of its items. -/
+def typesFor (name : String) (e : Builtin.Entry) : List (List Ty) :=
+  if name.startsWith "packed_" then [[.builtin .packedInt32Array, int], [.builtin .packedStringArray, str]]
+  else choices e.vars
+
+/-- The errors that the program raises by a check of its own, and whether something in it can
+fail by itself: an entry of the library, or a request that answers with an error. -/
+def raised (p : CoreK.Program) : List String × Bool :=
+  let named := p.requests.toList.filterMap fun r =>
+    if r.name.startsWith "rt.fail_with." then some (r.name.drop 13).toString
+    else if r.name.startsWith "rt.fail." then some (r.name.drop 8).toString else none
+  let mine := p.contracts.toList.filter (·.name != "f")
+  let asks := p.requests.toList.filter fun r => !r.name.startsWith "rt.fail" && r.replies.any (·.kind == .fault)
+  -- `Sample.written` asks for this one itself.
+  (named.erase "SlotEmpty", !mine.isEmpty || !asks.isEmpty)
+
+/-- Checks that a row makes and an entry can never fail, with the reason. -/
+def never : List (String × String) :=
+  -- It inserts at 0, and a place at the front is always there.
+  [("array_push_front", "IndexOutOfRange")]
+
+/-- Where methods.txt and library.e disagree, and neither is corrected yet. -/
+def disagree : List (String × String) :=
+  -- `object.handles` answers without an error, also for an object that is gone.
+  [("in__StringName_Object", "ObjectFreed")]
+
+/-- What is wrong with an entry, and how many forms it has. -/
+def wrong (name : String) (faults : List String) (e : Builtin.Entry) : List String × Nat := Id.run do
+  let mut found := []
+  let mut forms := 0
+  for ts in typesFor name e do
+    for given in List.range 8 do
+      if let some f := e.form ts given then
+        forms := forms + 1
+        let (p, why) := written (f.run names .none)
+        if let some why := why then found := s!"{name} at {ts.map kindOf}, {given} given: {why}" :: found
+        let (errors, fails) := raised p.sigma
+        for k in errors do
+          if !faults.contains k && !never.contains (name, k) then found := s!"{name} raises {k}, which methods.txt does not say" :: found
+        if !fails then
+          for k in faults do
+            if !errors.contains k && !disagree.contains (name, k) then found := s!"{name} cannot raise {k}, which methods.txt says" :: found
+      else if e.least ≤ given && given ≤ (e.params ts).length then
+        found := s!"{name} has no form for {given} arguments" :: found
+  if forms == 0 then found := s!"{name} has no form" :: found
+  return (found.eraseDups, forms)
+
+#eval show IO Unit from do
+  let mut forms := 0
+  let mut found := []
+  -- Core-E has no view from a bare container yet.
+  for (name, faults, e) in Builtin.Table.all do if !name.startsWith "bare" then
+    let (w, n) := wrong name faults e
+    found := found ++ w
+    forms := forms + n
+  unless found.isEmpty do throw (.userError ("\n".intercalate found))
+  IO.println s!"{Builtin.Table.all.length} entries, {forms} forms"
+
+/-! ## The entries by hand -/
+
+open SyntaxKinds in
+def operators : List BinaryOp :=
+  [.in_, .notIn, .equal, .notEqual, .less, .lessEqual, .greater, .greaterEqual, .bitOr, .bitXor, .bitAnd, .shiftLeft,
+   .shiftRight, .add, .subtract, .multiply, .divide, .modulo, .power]
+
+/-- Types for both sides of an operator. -/
+def sides : List Ty :=
+  [.enum_ (.engine none 0) [], .cls (.engine Front.Word.Node) [], .builtin .packedStringArray, int, .builtin .float, .builtin .bool, str, .builtin .stringName, .builtin .bareDict, .array str, .dict str int,
+   .option str, .signal () [int], .task int, Ty.mkFunc false [int] [] none str, .param ⟨⟨9, 0⟩, 0⟩, .variant]
+
+def side (t : Ty) : Builtin.Side := { type := t, plain := t matches .enum_ .., object := t matches .cls .. }
+
+/-- What is wrong with the entries at the types that they are asked for. -/
+def wrongAt (what : String) (es : List Builtin.Entry) (tss : List (List Ty)) (given : List Nat) : List String × Nat := Id.run do
+  let mut found := []
+  let mut forms := 0
+  for e in es do
+    for ts in tss do
+      for n in given do
+        if let some f := e.form ts n then
+          forms := forms + 1
+          if let some why := (written (f.run names .none)).2 then found := s!"{what}, {n} given: {why}" :: found
+  return (found.eraseDups, forms)
+
+#eval show IO Unit from do
+  let mut forms := 0
+  let mut found := []
+  for op in operators do
+    for l in sides do
+      for r in sides do
+        let (w, n) := wrongAt s!"{reprStr op} {kindOf l} {kindOf r}" (Builtin.binary op (side l) (side r)) [[], [l, r], [int, int], [str, int]] [2]
+        found := found ++ w
+        forms := forms + n
+  for w in Front.words do
+    let n := UInt32.ofNat (Front.words.idxOf w)
+    for given in List.range 7 do
+      let any := [List.replicate given int, List.replicate given str, List.replicate given .variant, [], [int], [str, int]]
+      let (e, k) := wrongAt w (Builtin.called n given) any [given]
+      found := found ++ e
+      forms := forms + k
+  for t in sides do
+    let (w, n) := wrongAt s!"{kindOf t}(...)" (Builtin.explicit t) [[], [str], [int]] [0, 1]
+    found := found ++ w
+    forms := forms + n
+    if t != .void then
+      forms := forms + 1
+      if let some why := unfit (Builtin.format t) then found := s!"text % {kindOf t}: {why}" :: found
+      if let some f := Builtin.isNone t then
+        forms := forms + 1
+        if let some why := unfit f then found := s!"{kindOf t} == None: {why}" :: found
+    for r in [t, .array t, .dict t t, .array (.builtin .packedByteArray), .builtin .packedByteArray, .builtin .packedStringArray] do
+      if let some x := Builtin.index r then
+        forms := forms + 1
+        if let some why := unfit x.read then found := s!"{kindOf r}[k]: {why}" :: found
+        if let some f := x.write then
+          forms := forms + 1
+          if let some why := unfit f then found := s!"{kindOf r}[k] = v: {why}" :: found
+  unless found.isEmpty do throw (.userError ("\n".intercalate found.eraseDups))
+  IO.println s!"{forms} forms by hand and by lookup"
+
+/-! ## The engine's API -/
+
+/-- A function that takes values of the types `ps` and gives an `r`, as C++ would say it. -/
+def api (ps : List Ty) (r : Ty) (static := false) : Front.HostFunc :=
+  { params := ps.map fun t => { name := 0, type := t.unnamed }, result := r.unnamed, static }
+
+/-- The rows that the code of the only form asks for. -/
+def rowsOf (e : Option Builtin.Entry) (given : Nat) : List String :=
+  match e with
+  | none => ["no entry"]
+  | some e => match e.form [] given with
+    | none => ["no form"]
+    | some f =>
+      let (p, why) := written (f.run names .none)
+      why.toList ++ ((CoreE.EProgram.print p).splitOn "\n").filter fun l =>
+        (l.startsWith "prim " || l.startsWith "request ") && !l.startsWith "request rt." && !l.startsWith "request value."
+
+abbrev v2 : Ty := .builtin .vector2
+abbrev v2i : Ty := .builtin .vector2i
+abbrev fl : Ty := .builtin .float
+
+-- As tests/core-e/catalogue.py lists them for the API of 4.8.
+#guard rowsOf ((Builtin.Host.create .vector2 { create := [api [fl, fl] .void], index := none, single := true })[0]?) 2 ==
+  ["prim Vector2.new.float.float(float, float) -> Vector2"]
+#guard rowsOf (Builtin.Host.binary .multiply .vector2 .float v2) 2 == ["prim Vector2.mul.float(Vector2, float) -> Vector2"]
+#guard rowsOf (Builtin.Host.binary .greater .vector2 .vector2 (.builtin .bool)) 2 ==
+  ["prim Vector2.lt.Vector2(Vector2, Vector2) -> bool"]
+#guard rowsOf (Builtin.Host.binary .divide .vector2i .int v2i) 2 ==
+  ["prim Vector2i.div.int(Vector2i, int) -> Vector2i pre divisorOk(#1) else IntDivByZero"]
+#guard rowsOf (Builtin.Host.binary .modulo .vector2i .vector2i v2i) 2 ==
+  ["prim Vector2i.mod.Vector2i(Vector2i, Vector2i) -> Vector2i pre Vector2i.divisorOk(#1) else IntDivByZero"]
+#guard rowsOf (Builtin.Host.method .vector2 "lerp" (api [v2, fl] v2)) 2 == ["prim Vector2.lerp(Vector2, Vector2, float) -> Vector2"]
+#guard rowsOf (Builtin.Host.method .string "contains" (api [str] (.builtin .bool))) 1 ==
+  ["request String.contains(String, String) borrow [0, 1] { done(bool) }"]
+#guard rowsOf (Builtin.Host.method .color "from_rgba8" (api [int, int, int, int] (.builtin .color) true)) 4 ==
+  ["prim Color.from_rgba8(int, int, int, int) -> Color"]
+#guard rowsOf (Builtin.Host.utility "sin" (api [fl] fl) 1) 1 == ["prim util.sin(float) -> float"]
+#guard rowsOf (Builtin.Host.utility "randi" (api [] int) 0) 0 == ["request util.randi() { done(int) }"]
+
+end Problems.Table.Builtin

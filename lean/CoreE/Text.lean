@@ -54,7 +54,7 @@ def parseOp (sig : CoreK.Program) : P Op := do
     return .make t (← match ← peek with
       | .ident tag => do advance; pure tag
       | _ => pure "")
-  | "field" => return .field (← ident)
+  | "field" => return .field (← parseTy) (← ident)
   | "borrow" => return .borrow
   | "type" => return .rep (← parseTy)
   | "value" => return .value
@@ -293,7 +293,7 @@ def showOp : Op → String
   | .direct f => "direct " ++ row (p.entries[f.toNat]?.map fun e => (e.name, #[])) f
   | .row q => row (p.sigma.prims[q.toNat]?.map fun q => (q.name, q.targs)) q
   | .make t tag => "make " ++ showTy p.sigma.types t ++ if tag.isEmpty then "" else " " ++ tag
-  | .field x => "field " ++ x
+  | .field t x => "field " ++ showTy p.sigma.types t ++ " " ++ x
   | .borrow => "borrow"
   | .rep t => "type " ++ showTy p.sigma.types t
   | .via c => call (p.sigma.contracts[c.toNat]?.map fun k => (k.name, #[])) c

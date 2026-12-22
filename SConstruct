@@ -180,8 +180,8 @@ env.Command(
 import language_gen
 
 lean_words = env.Command(
-    [build_dir + "/gen/compiler/words.gen.h", "build/gen/lean/Language/Words.lean"],
-    [File("tests/core-e/pending/methods.txt"), File("src/compiler/language_gen.py"), File("src/fresh.py")],
+    [build_dir + "/gen/compiler/words.gen.h"] + ["build/gen/lean/Language/" + f for f in ("Words.lean", "Table.lean")],
+    [File("tests/core-e/pending/" + f) for f in ("methods.txt", "library.e")] + [File("src/" + f) for f in ("compiler/language_gen.py", "compiler/body/gen_library.py", "fresh.py")],
     Action(lambda target, source, env: language_gen.generate(str(target[0]), "build/gen/lean"), "Generating $TARGETS"),
 )
 

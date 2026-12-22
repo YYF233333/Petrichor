@@ -334,8 +334,10 @@ bool PetScript::read(std::string &r_error) {
 			sync = sync || c == k::ExecCtx::SYNC;
 		}
 		k::TyId inner;
-		if (!sync || params.size() < 2 || image->kind(params[0].second, inner) != exec::ValueKind::CTX || image->type_text(params[1].second) != cls) {
-			r_error = info.name + " is no entry for the host: (Ctx, " + cls + ", ...) with the context sync";
+		// The owner is an Unowned[C] where the class's values carry a holding (spec §8.2.2).
+		const std::string owner = params.size() < 2 ? std::string() : image->type_text(params[1].second);
+		if (!sync || (owner != cls && owner != "Unowned[" + cls + "]") || image->kind(params[0].second, inner) != exec::ValueKind::CTX) {
+			r_error = info.name + " is no entry for the host: (Ctx, " + cls + " or an Unowned of it, ...) with the context sync";
 			return false;
 		}
 		return true;

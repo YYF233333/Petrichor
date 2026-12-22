@@ -56,6 +56,16 @@ theorem least_class {H : Hier} (wf : Shaped H) {b : Ty} (wb : ShapedTy H [] b) (
 theorem hasFunc_object {t : Ty} (o : IsObject [] t) : hasFunc t = false := by
   cases t <;> first | rfl | exact o.elim
 
+theorem keeps_func_flag {H : Hier} {a b : Ty} (k : Keeps H [] a b) : hasFunc a = hasFunc b := by
+  induction k with
+  | sub l =>
+    rcases l.head with rfl | o
+    · rfl
+    · rw [hasFunc_object o,hasFunc_object (l.tail.elim (fun e => e ▸ o) id)]
+  | result _ _ i j => simp only [hasFunc,i,j]
+  | func => rfl
+  | _ => assumption
+
 theorem Takes.trans {H : Hier} {a b c : Ty} (h : Takes H b a) (h' : Takes H c b) : Takes H c a := by
   cases h with
   | keeps k f =>
@@ -74,6 +84,11 @@ theorem Takes.trans {H : Hier} {a b c : Ty} (h : Takes H b a) (h' : Takes H c b)
           cases k with | sub k => exact k.tail.resolve_right (by simp [IsObject])
       subst this
       exact .bare h n
+    | callable n =>
+      have := f ((keeps_func_flag k).trans rfl)
+      subst this
+      exact .callable n
+    | signal n => cases fixed_right rfl k; exact .signal n
   | @nullable _ t o l =>
     have ot : IsObject [] t := l.tail.elim (fun e => e ▸ o) id
     cases h' with
@@ -83,6 +98,8 @@ theorem Takes.trans {H : Hier} {a b c : Ty} (h : Takes H b a) (h' : Takes H c b)
     | nullable o' => exact o'.elim
     | @bare l _ h => cases l <;> cases h
   | bare h n => rw [bare_takes h']; exact .bare h n
+  | callable n => rw [builtin_takes h']; exact .callable n
+  | signal n => rw [builtin_takes h']; exact .signal n
 
 /-- `t` may be written at `p` and takes every type of `S`. -/
 def Over (H : Hier) (p : Part) (S : Ty → Prop) (t : Ty) : Prop :=
@@ -116,6 +133,7 @@ theorem null_beside {H : Hier} {t o : Ty} (ot : IsObject [] t) (h : Takes H (.op
     exact ((k.sub_of_object' ot).tail.elim (fun e => e ▸ ot) id).elim
   | nullable _ l => cases e; exact .keeps (.option (.sub l)) (by simp [hasFunc, hasFunc_object ot])
   | @bare k => cases k <;> cases e
+  | callable | signal => cases e
 
 namespace Solve
 
@@ -147,21 +165,39 @@ theorem accepts_iff (C : Correct H) (t : Ty) {s : Ty} (w : ShapedTy H [] s) :
       simp only [beq_iff_eq, e, true_implies]
       exact ⟨fun h => ⟨h ▸ Keeps.refl _, h⟩, And.right⟩
     · rename_i e; simp [e, C.keeps]
-  simp only [accepts, Bool.or_eq_true, Bool.and_eq_true, hk, beq_iff_eq, opt_sub C, C.has _ _ w]
+  have hc : crosses H s = true ↔ (∀ n ps, s = .signal n ps → ∀ p ∈ ps, Has H [] .native p) ∧
+      ((∀ n ps, s ≠ .signal n ps) → Has H [] .native s) := by
+    unfold crosses
+    split
+    · cases w with | signal w =>
+      rw [List.all_eq_true]
+      exact ⟨fun h => ⟨by rintro _ _ ⟨⟩ p m; exact (C.has _ _ (w p m)).mp (h p m),
+        fun n => absurd rfl (n _ _)⟩, fun h p m => (C.has _ _ (w p m)).mpr (h.1 _ _ rfl p m)⟩
+    · rename_i n
+      rw [C.has _ _ w]
+      exact ⟨fun h => ⟨fun _ _ e => absurd e (n _ _), fun _ => h⟩, fun h => h.2 n⟩
+  simp only [accepts, Bool.or_eq_true, Bool.and_eq_true, hk, beq_iff_eq, opt_sub C, hc]
   constructor
-  · rintro ((⟨k,f⟩ | ⟨_,rfl,o,l⟩) | ⟨⟨rfl,h⟩ | ⟨rfl,h⟩,n⟩)
+  · rintro ((⟨k,f⟩ | ⟨_,rfl,o,l⟩) | ⟨(⟨rfl,h⟩ | ⟨rfl,h⟩) | h,m,n⟩)
     · exact .keeps k f
     · exact .nullable o l
-    · exact .bare h n
-    · exact .bare h n
+    · exact .bare h (n (by rintro _ _ rfl; cases h))
+    · exact .bare h (n (by rintro _ _ rfl; cases h))
+    · unfold wide at h
+      split at h <;> cases h
+      · exact .callable (n (by simp))
+      · exact .signal (m _ _ rfl)
   · intro h
     cases h with
     | keeps k f => exact .inl (.inl ⟨k,f⟩)
     | nullable o l => exact .inl (.inr ⟨_,rfl,o,l⟩)
     | @bare k _ h n =>
+      have ns : ∀ m ps, s ≠ .signal m ps := by rintro _ _ rfl; cases k <;> cases h
       cases k
-      · exact .inr ⟨.inl ⟨rfl,h⟩,n⟩
-      · exact .inr ⟨.inr ⟨rfl,h⟩,n⟩
+      · exact .inr ⟨.inl (.inl ⟨rfl,h⟩),fun _ _ e => absurd e (ns _ _),fun _ => n⟩
+      · exact .inr ⟨.inl (.inr ⟨rfl,h⟩),fun _ _ e => absurd e (ns _ _),fun _ => n⟩
+    | callable n => exact .inr ⟨.inr rfl,by simp,fun _ => n⟩
+    | signal n => exact .inr ⟨.inr rfl,by rintro _ _ ⟨⟩; exact n,fun h => absurd rfl (h _ _)⟩
 
 theorem acceptsValue_iff (C : Correct H) (t : Ty) (v : Value)
     (w : ∀ s, v = .of s → ShapedTy H [] s) : acceptsValue H t v = true ↔ TakesValue H t v := by
@@ -236,6 +272,7 @@ theorem grows_sound (C : Correct H) (s t : Ty) (h : grows H s t = true) : Grows 
   · exact .settled (grows_sound C _ _ h)
   · exact .dict (grows_sound C _ _ h.1) (grows_sound C _ _ h.2)
   · exact .result (grows_sound C _ _ h.1) (grows_sound C _ _ h.2)
+  · exact .callable
   · rcases h with ⟨⟨⟨⟨⟨⟨rfl,rfl⟩,l⟩,l'⟩,f⟩,g⟩,r⟩
     exact .func l (fun x m => grows_sound C _ _ (f x m)) l'
       (fun x m => grows_sound C _ _ (g x m)) (grows_sound C _ _ r)
@@ -263,20 +300,11 @@ theorem grows_iff (C : Correct H) : grows H s t = true ↔ Grows H s t := by
     apply Or.inr
     simp only [Bool.and_eq_true, beq_iff_eq, all_zip]
     exact ⟨⟨⟨⟨⟨⟨trivial,trivial⟩,l⟩,l'⟩,ih⟩,ih'⟩,r⟩
+  | callable => rw [grows.eq_def]; simp
   | _ => rw [grows.eq_def]; simp only [Bool.or_eq_true]; right; simp_all
 
 theorem sub_obj (o : IsObject [] a) (l : Sub H [] a b) : IsObject [] b :=
   l.tail.elim (fun e => e ▸ o) id
-
-theorem keeps_func_flag (k : Keeps H [] a b) : hasFunc a = hasFunc b := by
-  induction k with
-  | sub l =>
-    rcases l.head with rfl | o
-    · rfl
-    · rw [hasFunc_object o,hasFunc_object (sub_obj o l)]
-  | result _ _ i j => simp only [hasFunc,i,j]
-  | func => rfl
-  | _ => assumption
 
 theorem noVoid (w : ShapedTy H [] a) : a ≠ .void := by intro e; cases e; cases w
 
@@ -304,6 +332,7 @@ theorem shapedKeeps (C : Correct H) (k : Keeps H [] a b) (f : hasFunc a = false)
 theorem shapedTakes (C : Correct H) (w : ShapedTy H [] a) (l : Takes H b a) : ShapedTy H [] b := by
   cases l with
   | bare => exact (plain_bare _ _).shaped
+  | callable | signal => exact .builtin _
   | nullable _ h => exact .option (h.shaped C.wf ⟨by simp,by simp⟩ w)
   | keeps k e =>
     cases h : hasFunc a with
@@ -590,13 +619,16 @@ theorem plain_option (w : Plain H a) : Plain H (.option a) :=
 
 theorem neither (C : Correct H) (w : Plain H a) (f : Fits H p u) (nf : hasFunc a = false)
     (x : Takes H u a) (y : Takes H u b)
-    (na : ∀ k : Kind, k.holds a ≠ true) (nb : ∀ k : Kind, k.holds b ≠ true) :
+    (na : ∀ k : Kind, k.holds a ≠ true) (nb : ∀ k : Kind, k.holds b ≠ true)
+    (wa : wide a = none) (wb : wide b = none) :
     Both H p a b u (covariant H p (liftObject a b) (liftObject b a)) := by
   cases x with
   | bare l => exact absurd l (na _)
+  | callable | signal => cases wa
   | keeps x =>
     cases y with
     | bare l => exact absurd l (nb _)
+    | callable | signal => cases wb
     | keeps y =>
       rw [lift_keep x y,lift_keep y x]
       exact cov_both C w f nf x y
@@ -609,6 +641,7 @@ theorem neither (C : Correct H) (w : Plain H a) (f : Fits H p u) (nf : hasFunc a
     generalize eq : TyN.option t = v at y
     cases y with
     | @bare k _ l => exact absurd l (nb _)
+    | callable | signal => cases wb
     | keeps y =>
       subst v
       obtain ⟨e,d,k⟩ := nullable_keep o x y
@@ -632,6 +665,51 @@ theorem takes_held {k : Kind} (h : k.holds u = true) (x : Takes H u a) : a = u :
   | keeps l => exact fixed_right (by cases k <;> cases u <;> first | rfl | cases h) l
   | nullable => cases k <;> cases h
   | bare => rw [Kind.not_holds_bare] at h; cases h
+  | callable | signal => cases k <;> cases h
+
+/-- Above a function or a signal is only its type in GDScript, and below it
+nothing. -/
+theorem wide_takes (h : wide a = some b) (x : Takes H u a) : u = a ∨ u = b := by
+  unfold wide at h
+  split at h <;> cases h
+  · cases x with
+    | keeps _ f => exact .inl (f rfl).symm
+    | nullable o => exact o.elim
+    | @bare k _ h => cases k <;> cases h
+    | callable => exact .inr rfl
+  · cases x with
+    | keeps l => exact .inl (fixed_left rfl l)
+    | nullable o => exact o.elim
+    | @bare k _ h => cases k <;> cases h
+    | signal => exact .inr rfl
+
+theorem takes_wide (h : wide u = some b) (x : Takes H u a) : a = u := by
+  cases x with
+  | keeps l f =>
+    unfold wide at h
+    split at h <;> cases h
+    · exact f ((keeps_func_flag l).trans rfl)
+    · exact fixed_right rfl l
+  | nullable | callable | signal => cases h
+  | @bare k => cases k <;> cases h
+
+theorem when_wide (C : Correct H) (f : Fits H p u) (x : Takes H u a) (y : Takes H u b)
+    (ne : ¬ (a = b ∧ fits H p a = true)) (h : (wide a).or (wide b) = some t) : Both H p a b u t := by
+  have fu := (fits_iff C f.plain.shaped).mpr f
+  have e : u = t := by
+    cases ha : wide a with
+    | some m =>
+      rw [ha] at h; cases h
+      rcases wide_takes ha x with rfl | e
+      · exact absurd ⟨(takes_wide ha y).symm,fu⟩ ne
+      · exact e
+    | none =>
+      rw [ha] at h
+      rcases wide_takes h y with rfl | e
+      · cases takes_wide h x; exact absurd ⟨rfl,fu⟩ ne
+      · exact e
+  subst u
+  exact ⟨x,y,f,.refl _⟩
 
 theorem when_container (C : Correct H) (f : Fits H p u) (x : Takes H u a) (y : Takes H u b)
     (ne : ¬ (a = b ∧ fits H p a = true)) {k : Kind} (h : k.holds a = true ∨ k.holds b = true) :
@@ -659,18 +737,24 @@ theorem candidate_between (C : Correct H) (w : Plain H a) (f : Fits H p u)
   · exact when_container C f x y ne (by assumption)
   rename_i di
   split
+  · exact when_wide C f x y ne (by assumption)
+  rename_i no
+  have wa : wide a = none := by cases h : wide a <;> simp_all
+  have wb : wide b = none := by cases h : wide b <;> simp_all
+  split
   · rename_i hf
     have e : a = u := by
       cases x with
       | keeps _ k => exact k hf
       | nullable o => rw [hasFunc_object o] at hf; cases hf
       | @bare k _ h => cases k; exact absurd (.inl h) ar; exact absurd (.inl h) di
+      | callable | signal => cases wa
     subst a
     exact ⟨.refl _,y,f,.refl _⟩
   · rename_i nf
     exact neither C w f (Bool.eq_false_iff.mpr nf) x y
       (fun k h => by cases k; exact ar (.inl h); exact di (.inl h))
-      (fun k h => by cases k; exact ar (.inr h); exact di (.inr h))
+      (fun k h => by cases k; exact ar (.inr h); exact di (.inr h)) wa wb
 
 theorem pair_some (C : Correct H) (w : Plain H a) (w' : Plain H b) (h : pair H p a b = some t) :
     Fits H p t ∧ Takes H t a ∧ Takes H t b ∧
@@ -799,6 +883,7 @@ theorem needs_null {t u : Ty} (n : optional t ≠ true) (h : Takes H (.option u)
   | keeps k => subst v; obtain ⟨_,rfl,_⟩ := option_right k; exact absurd rfl n
   | nullable o => exact o
   | @bare k => cases k <;> cases eq
+  | callable | signal => cases eq
 
 theorem say_correct (C : Correct H) {L : Prop} {last : Bool} (hl : last = true ↔ L)
     {xs : List Value} {S : Value → Prop} (mem : ∀ v, v ∈ xs ↔ S v)

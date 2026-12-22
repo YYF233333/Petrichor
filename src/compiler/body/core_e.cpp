@@ -498,6 +498,8 @@ public:
 			}
 			case TyKind::Task:
 				return "Task";
+			case TyKind::Unowned:
+				return "Unowned[" + ty(p_code, node.inner) + "]";
 		}
 		return "?";
 	}

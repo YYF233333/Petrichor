@@ -39,3 +39,15 @@ import Front.Proof.Relations
 import Front.Proof.Common
 import Front.Proof.Meet
 import Front.Proof.Text
+import Front.TreeDecode
+import Front.Check.Audit
+import Front.Check.Const
+import Front.Check.Conv
+import Front.Check.Form
+import Front.Check.Here
+import Front.Check.Entry
+import Front.Check.Lookup
+import Front.Check.Host
+import Front.Check.Sample
+import Front.Check.Proof.Names
+import Front.Check.Proof.Typed
