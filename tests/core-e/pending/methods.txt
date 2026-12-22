@@ -21,6 +21,12 @@
 # of values without a holding. Any other temporary stays in the scope of its
 # statement until that ends (4.3.1), and the step takes a copy: temp-arg.e.
 #
+# The arms of a case end with the same holdings (8.2.1). So a temporary that
+# only one arm makes, as on the right of `and`, ends in a scope of that arm when
+# nobody can see it go: upcast-mixed.e. Any other lasts until the statement ends
+# (4.3.1): an `op[Empty[A]]()` before the case keeps its place, and the arms jump
+# to a join with a parameter `at` that name.
+#
 # What is not here follows the rule at the top of tests/core-e/catalogue.py,
 # which reads the target's API. That script says which names of the spec and
 # of the API have neither a line nor a row by that rule.

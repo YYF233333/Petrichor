@@ -18,7 +18,7 @@ later(k: int) -> (int) {
     scope s {
         let (a0) = op[Empty[Node]]() @later#func_1 in
         let (b) = op[ask make](2) @later#func_2 in
-        let (a1) = replace(a0, op[ask make](3) @later#func_3) in
+        let (a1) = replace(a0, op[Full[Node]](op[ask make](3) @later#func_3) @later#func_3) in
         values(k)
     }
 }
