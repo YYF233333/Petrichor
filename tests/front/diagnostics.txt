@@ -25,7 +25,7 @@ twice | error | parser | tokens | the first one | the clause or accessor
 param_order | error | parser | tokens | - | -
 dict_style | error | parser | tokens | - | -
 rest_place | error | parser | tokens | - | -
-dangling_else | error | parser | tokens | the inner if | -
+dangling_else | error | parser | tokens | the ifs that could take it | -
 # Of Lean: Out.Issue has the arguments.
 undeclared | error | item, decl, body | name | - | name
 no_member | error | item, decl, body, scene | name | - | name; the type that lacks it
@@ -96,7 +96,7 @@ bad_pattern | error | body | node | - | type
 alternatives | error | body | node | the other alternative | name
 no_node | error | body | node | the scenes that lack it | path
 not_by_name | error | body, scene | node | the declaration | name
-mount | error | scene | node | the class | why
+mount | error | scene | node | the class, or the members that clash | why
 onready_export | warning | decl | name | - | -
 shared_resource | warning | body | node | the other places | -
 orphan_fields | warning | scene | node | the fields | names
@@ -114,7 +114,7 @@ unused_ignore | hint | show | the argument of the annotation | - | the name of t
 1.2.2 | 仅在语法要求开启缩进块的冒号 | indent | the indentation
 1.2.2 | 目标宽度必须精确匹配栈中某个既有缩进层 | indent | the indentation
 1.2.3 | 空体必须显式写 | expected | the token after the colon
-1.2.3 | 下一逻辑行不得以 | dangling_else | the elif or else
+1.2.3 | 有两个以上的 `if` 能接时报编译错误 | dangling_else | the elif or else
 1.2.3 | 以及多行访问器列表必须使用换行后的缩进块 | expected | the token after the colon
 1.3.1 | 不可作为普通标识符声明或裸名引用 | expected | the keyword
 1.3.1 | 禁止作为任何可通过裸名访问的声明名 | misplaced | the name None
@@ -227,7 +227,7 @@ unused_ignore | hint | show | the argument of the annotation | - | the name of t
 2.6.3.3 | 目标若为无函数体的 | no_body | the call
 2.6.3.4 | 类实现接口成员必须依靠 | override | the member: pub
 2.6.3.4 | 要求类的公开实例属性读方向产出类型 | override | the property: type
-2.6.3.4 | 要求属性同时可读可写且类型与 | override | the property: write, type
+2.6.3.4 | 要求属性同时可读可写，读出类型 | override | the property: write, type
 2.6.3.4 | 要求类的公开实例信号参数类型序列 | override | the signal: type
 2.7.1.1 | 没有自己的类型参数，但可以使用外围声明的类型参数 | modifier, expected | _init and _static_init: the name; elsewhere the grammar has no place for them
 2.7.1.2 | 其他类型作约束时报编译错误 | not_bound | the constraint
@@ -323,6 +323,7 @@ unused_ignore | hint | show | the argument of the annotation | - | the name of t
 3.5.5.2 | 属性上直接原地修改报编译错误 | not_writable | the property
 3.5.5.3 | 同时可读可写，取 | not_writable, mismatch | the target; the value
 3.6.2 | 不满足时报编译错误 | lacks | the construction: finite
+3.6.2 | 约束的类型实参也须具有有限值形状 | lacks | the type argument: finite
 3.6.3.1 | 表达式内部禁止通过运行期对象 | not_const | the expression before the dot
 3.6.3.1 | 两臂均须通过合法常量组成资格审查 | not_const | the smallest expression that is no constant
 3.6.3.1 | 常量依赖图必须无环 | cycle | every constant of it
@@ -358,9 +359,13 @@ unused_ignore | hint | show | the argument of the annotation | - | the name of t
 6.2.2 | 未确认允许传空的宿主对象形参默认要求非空 | mismatch | the argument
 6.3.1.1 | 否则在声明处报编译错误 | lacks | the type at the place that has none: native
 6.3.1.1 | 禁止开放单一 `@reflect` 入口 | annotation | @reflect: generic
+6.3.1.4 | 脚本原生基类已有的名字在声明处报错 | inherited | the member
+6.3.1.4 | 按名公开的成员也不得取这个名字 | inherited | the member called script
+6.3.1.4 | 能确认的场景挂载报编译错误 | mount | the node: clash; `also` has the members
 6.3.1.4 | 则须同时兑现全部通道的 | lacks, override | the type; the method
 6.3.2.1 | 编译期禁止开放该适配 | annotation | type
 6.3.2.3 | 按派生到基类合并并逐项校验 | override | a hook whose signature is not the engine's: the method
+6.4.1 | 能静态确认是未授权脚本信号的表达式报编译错误 | not_by_name | the expression that gives the signal
 6.4.1 | 成立，否则报编译错误 | lacks | the argument, or the type before .try_from: data
 6.5.1.2 | 递归结构体不能收敛为有限叶集时报错 | lacks, duplicate | the type: exported; two leaves of one name, at the variable
 6.5.1.2 | 此类声明直接报编译错误 | lacks | the type: exported
@@ -426,6 +431,7 @@ unused_ignore | hint | show | the argument of the annotation | - | the name of t
 2.6.1 | 内建错误与原因 | says
 2.6.2.2 | *3 | says
 2.6.3.1 | *8 | says
+2.6.3.4 | 脚本声明的属性读写同型 | same: override
 2.7.1.1 | 泛型文件类必须写 | says
 2.7.1.2 | 须同时满足 | says
 2.7.1.2 | 它要求类型实参具备 | says
@@ -453,7 +459,7 @@ unused_ignore | hint | show | the argument of the annotation | - | the name of t
 3.5.3 | *1 | runs
 3.5.4 | *4 | says
 3.5.4.1 | 严禁从数值舍入 | says
-3.6 | *22 | says
+3.6 | *23 | says
 3.6.3.2 | 装入期才失败的在装入处报错 | runs
 3.6.3.3 | 优化严禁改变此可观测触发 | runs
 3.7 | *13 | says
@@ -461,7 +467,7 @@ unused_ignore | hint | show | the argument of the annotation | - | the name of t
 3.8 | *4 | says
 3.8.1 | 严禁隐式拆包 | says
 3.5.5 | *1 | says
-4 | *37 | runs
+4 | *38 | runs
 4.1.3.1 | 禁止当作数据捕获 | runs
 4.1.3.2 | 严禁等待操作系统原生线程栈溢出 | runs
 4.2.3.2 | 调用 `f.call()` 时才报错 | runs
@@ -488,6 +494,7 @@ unused_ignore | hint | show | the argument of the annotation | - | the name of t
 6.2.2 | 禁止交给 C++ 静默截断 | runs
 6.2.3 | 中间严禁插入日志 | runs
 6.3 | *8 | runs
+6.3.1.4 | 前三类的名字不得与所在对象实际引擎类的成员 | same: inherited, mount
 6.3.1.1 | 严禁借用某实例的绑定 | runs
 6.3.2.1 | 以及动态钩子报错或重入失绑 | runs
 6.3.4 | 禁止共用同一宿主基回调 | runs

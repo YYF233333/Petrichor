@@ -263,6 +263,10 @@ inductive Why where
   | undeclared (n : NameId)
   | noMember (n : NameId)
   | notType
+  /-- A type that `extends` or `implements` cannot name (§2.1.1). -/
+  | notBase
+  /-- A type that is no constraint (§2.7.1). -/
+  | notBound
   /-- §2.7.2: type arguments are written in full, and only where the
   declaration takes them. -/
   | arity (want got : Nat)
@@ -463,8 +467,8 @@ def solveBase (c : DeclId) : Option Written → Option ClassApp × Report
     match v.typeAt { decl := c, under := some c } false w with
     | .ok (.cls (.engine n) args) => (some ⟨.engine n, args⟩, {})
     | .ok (.cls (.script d) args) =>
-      if (v.decl? d).isSome then (some ⟨.script d, args⟩, {}) else (none, .at_ w.at_ .notType)
-    | .ok _ => (none, .at_ w.at_ .notType)
+      if (v.decl? d).isSome then (some ⟨.script d, args⟩, {}) else (none, .at_ w.at_ .notBase)
+    | .ok _ => (none, .at_ w.at_ .notBase)
     | .error e => (none, e.report)
 
 /-- One constraint, written as a type (§2.7.1). -/
@@ -475,7 +479,7 @@ def solveBound (d : DeclId) (b : Bound) (w : Written) : Except Fail Bound :=
     match ← v.whole false w.at_ x with
     | .cls c args => .ok { b with uppers := b.uppers ++ [.cls ⟨c, args⟩] }
     | .iface i args => .ok { b with uppers := b.uppers ++ [.iface ⟨i, args⟩] }
-    | _ => .error (.error w.at_ .notType)
+    | _ => .error (.error w.at_ .notBound)
   | .error e => .error e
 
 /-- `params d`, from the constraints of each parameter. One with an error is
@@ -494,7 +498,7 @@ def solveIfaces (d : DeclId) (ws : List Written) : List IfaceApp × Bool × Repo
   ws.foldr (init := ([], false, {})) fun w (is, fault, r) =>
     match v.typeAt { decl := d } false w with
     | .ok (.iface i args) => (⟨i, args⟩ :: is, fault, r)
-    | .ok _ => (is, true, .at_ w.at_ .notType ++ r)
+    | .ok _ => (is, true, .at_ w.at_ .notBase ++ r)
     | .error e => (is, true, e.report ++ r)
 
 /-- One more than the deepest of `is`, 0 if there is none. -/
