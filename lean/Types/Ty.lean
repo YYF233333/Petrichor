@@ -70,7 +70,7 @@ field names of an awaited signal (03:207):
   equal, provided both are in normal form (`Ty.func`).
 - `View = TyN SigNames` is what a declaration, a variable or an element
   position fixes: a type with the parameter names of every signal in it.
-  `View.ty` is its type.
+  `v.ty` is the type of a view `v`.
 
 Every relation of this layer takes `Ty`, so none can depend on names. -/
 inductive TyN (N : Type) where
@@ -180,33 +180,33 @@ def Ty.mkFunc (async : Bool) (req opt : List Ty) (rest : Option Ty) (ret : Ty) :
 
 mutual
 /-- The type of a view: names forgotten, functions in normal form. -/
-def View.ty : View → Ty
+def TyN.ty {N : Type} : TyN N → Ty
   | .void => .void
   | .variant => .variant
   | .builtin b => .builtin b
-  | .cls c as => .cls c (View.tys as)
-  | .iface i as => .iface i (View.tys as)
-  | .struct_ s as => .struct_ s (View.tys as)
-  | .enum_ e as => .enum_ e (View.tys as)
-  | .packedScene t => .packedScene (View.ty t)
-  | .option t => .option (View.ty t)
-  | .result s t => .result (View.ty s) (View.ty t)
-  | .task t => .task (View.ty t)
-  | .settled t => .settled (View.ty t)
-  | .array t => .array (View.ty t)
-  | .dict s t => .dict (View.ty s) (View.ty t)
-  | .func a ps qs r t => Ty.mkFunc a (View.tys ps) (View.tys qs) (View.ty? r) (View.ty t)
-  | .signal _ ps => .signal () (View.tys ps)
-  | .record ns ts => .record ns (View.tys ts)
+  | .cls c as => .cls c (TyN.tys as)
+  | .iface i as => .iface i (TyN.tys as)
+  | .struct_ s as => .struct_ s (TyN.tys as)
+  | .enum_ e as => .enum_ e (TyN.tys as)
+  | .packedScene t => .packedScene (TyN.ty t)
+  | .option t => .option (TyN.ty t)
+  | .result s t => .result (TyN.ty s) (TyN.ty t)
+  | .task t => .task (TyN.ty t)
+  | .settled t => .settled (TyN.ty t)
+  | .array t => .array (TyN.ty t)
+  | .dict s t => .dict (TyN.ty s) (TyN.ty t)
+  | .func a ps qs r t => Ty.mkFunc a (TyN.tys ps) (TyN.tys qs) (TyN.ty? r) (TyN.ty t)
+  | .signal _ ps => .signal () (TyN.tys ps)
+  | .record ns ts => .record ns (TyN.tys ts)
   | .param p => .param p
 
-def View.tys : List View → List Ty
+def TyN.tys {N : Type} : List (TyN N) → List Ty
   | [] => []
-  | t :: ts => View.ty t :: View.tys ts
+  | t :: ts => TyN.ty t :: TyN.tys ts
 
-def View.ty? : Option View → Option Ty
+def TyN.ty? {N : Type} : Option (TyN N) → Option Ty
   | none => none
-  | some t => some (View.ty t)
+  | some t => some (TyN.ty t)
 end
 
 /-! ## Substitution (02:318) -/
@@ -261,8 +261,8 @@ def Ty.subst (σ : Subst Unit) (t : Ty) : Ty := TyN.replace Ty.mkFunc σ t
 /-- Substitution in a view: the arguments bring the names of their signals. -/
 def View.subst (σ : Subst SigNames) (v : View) : View := TyN.replace .func σ v
 
-theorem View.tys_eq_map (vs : List View) : View.tys vs = vs.map View.ty := by
-  induction vs <;> simp_all [View.tys]
+theorem TyN.tys_eq_map {N : Type} (ts : List (TyN N)) : TyN.tys ts = ts.map TyN.ty := by
+  induction ts <;> simp_all [TyN.tys]
 
 theorem TyN.replaces_eq_map {N : Type} mk (σ : Subst N) (ts : List (TyN N)) :
     TyN.replaces mk σ ts = ts.map (TyN.replace mk σ) := by
@@ -305,10 +305,39 @@ inductive Cap where
   | default | ord | native | toVariant | nativeKey
   deriving DecidableEq, Hashable, Repr, Inhabited
 
-/-- What a type parameter is constrained by: classes and interfaces with all
-their type arguments, and capabilities (02:258-260). -/
+/-- A class with all its type arguments, as `extends` and a constraint write
+it. -/
+structure ClassApp where
+  cls  : ClassRef
+  args : List Ty := []
+  deriving DecidableEq, Inhabited
+
+structure IfaceApp where
+  iface : DeclId
+  args  : List Ty := []
+  deriving DecidableEq, Inhabited
+
+def ClassApp.ty (a : ClassApp) : Ty := .cls a.cls a.args
+def IfaceApp.ty (a : IfaceApp) : Ty := .iface a.iface a.args
+
+/-- What a parameter can be declared to be below: a class or an interface,
+and no other type (02:259, 02:270). -/
+inductive Upper where
+  | cls (a : ClassApp)
+  | iface (a : IfaceApp)
+  deriving DecidableEq, Inhabited
+
+def Upper.ty : Upper → Ty
+  | .cls a => a.ty
+  | .iface a => a.ty
+
+def Upper.subst (σ : Subst Unit) : Upper → Upper
+  | .cls a => .cls { a with args := a.args.map (Ty.subst σ) }
+  | .iface a => .iface { a with args := a.args.map (Ty.subst σ) }
+
+/-- The constraints of a type parameter (02:258-260). -/
 structure Bound where
-  uppers : List Ty := []
+  uppers : List Upper := []
   caps   : List Cap := []
   deriving DecidableEq, Inhabited
 
@@ -338,19 +367,6 @@ structure MethodSig where
 `typeParams` lists the parameters of the enclosing declarations first, then
 the declaration's own (02:319). -/
 
-structure ClassApp where
-  cls  : ClassRef
-  args : List Ty := []
-  deriving DecidableEq, Inhabited
-
-structure IfaceApp where
-  iface : DeclId
-  args  : List Ty := []
-  deriving DecidableEq, Inhabited
-
-def ClassApp.ty (a : ClassApp) : Ty := .cls a.cls a.args
-def IfaceApp.ty (a : IfaceApp) : Ty := .iface a.iface a.args
-
 /-- What a class or an interface says about one name. -/
 inductive MemberKind where
   /-- An instance method. `fixed`: no class below may override it, as for the
@@ -367,10 +383,15 @@ inductive MemberKind where
   deriving DecidableEq, Inhabited
 
 structure Member where
-  name : NameId
   pub  : Bool
   kind : MemberKind
   deriving DecidableEq, Inhabited
+
+/-- Whose members a lookup asks for. -/
+inductive OwnerRef where
+  | cls (c : ClassRef)
+  | iface (i : DeclId)
+  deriving DecidableEq, Hashable, Repr, Inhabited
 
 /-- `depth` is the length of the longest path upwards through `extends` and
 `implements`. The declarations' producer computes it once it has found no
@@ -388,23 +409,26 @@ structure IfaceEntry where
   depth      : Nat
   deriving DecidableEq, Inhabited
 
-/-- A field of a struct or of an enum case. A case's fields have no default
-expression (02:57). -/
+/-- A field of a struct. Its type may be inferred from the default expression
+(02:34), so it is a lookup of its own (`Hier.fieldTy?`): whether the struct
+has a default value depends on `hasDefault` alone (03:302). -/
 structure Field where
   name       : NameId
-  ty         : Ty
-  hasDefault : Bool := false
-  deriving DecidableEq, Inhabited
+  hasDefault : Bool
+  deriving DecidableEq, Repr, Inhabited
 
 structure StructEntry where
   typeParams : List TypeParam := []
   fields     : List Field
   deriving DecidableEq, Inhabited
 
-/-- The two kinds of enum (02:51): numbered cases, or cases with fields. -/
+/-- The two kinds of enum (02:51). A number may be computed from other cases
+of the same enum, so numbers are lookups of their own
+(`Hier.caseNumber?`). The fields of a payload always have a written type
+(01:144) and no default (02:57), so they come with the case. -/
 inductive EnumCases where
-  | plain (cases : List (NameId × Int64))
-  | payload (cases : List (NameId × List Field))
+  | plain (cases : List NameId)
+  | payload (cases : List (NameId × List (NameId × Ty)))
   deriving DecidableEq, Inhabited
 
 structure EnumEntry where
@@ -419,8 +443,9 @@ structure EngineEnumEntry where
   deriving DecidableEq, Repr, Inhabited
 
 /-- The declarations of a project and its engine, as lookups: a name with no
-answer is not declared. The front end answers them from the declaration view,
-so nothing here lists every declaration. -/
+answer is not declared. Whatever may still have to be inferred is a lookup
+apart, so that asking for one thing never waits for another. The functions
+that decide the relations look up nothing their answer does not need. -/
 structure Hier where
   /-- The engine's `Object`, `RefCounted`, `Resource`, `PackedScene` and
   `Node`. -/
@@ -433,15 +458,21 @@ structure Hier where
   declared like a script's struct and enum. -/
   conversionErrorId : DeclId
   cancelReasonId    : DeclId
+  /-- The name `_i`, a field of an awaited signal without usable names
+  (03:207). -/
+  positional  : Nat → NameId
   cls?        : ClassRef → Option ClassEntry
   iface?      : DeclId → Option IfaceEntry
   struct?     : DeclId → Option StructEntry
   enum?       : DeclId → Option EnumEntry
   engineEnum? : Option NameId → NameId → Option EngineEnumEntry
+  fieldTy?    : DeclId → NameId → Option Ty
+  caseNumber? : DeclId → NameId → Option Int64
   /-- The members a class or an interface declares itself, inherited ones not
-  among them. Only tests between two object types read them (§3.1.3). -/
-  classMembers : ClassRef → List Member
-  ifaceMembers : DeclId → List Member
+  among them. A test between two object types reads `member?` only for names
+  that both sides have (03:43). -/
+  memberNames : OwnerRef → List NameId
+  member?     : OwnerRef → NameId → Option Member
   /-- A number of declared structs and enums that is not too small. It bounds
   the search through declarations that name each other (§3.6). -/
   declCount : Nat

@@ -1,0 +1,190 @@
+import Types.Spec.Sub
+import Types.Spec.Cap
+
+/-
+When a type meets the constraints of a parameter, when a method may stand for
+another (§2.6.3), and when two object types can hold of one object
+(§3.1.3, first point).
+-/
+
+namespace Types
+
+/-! ## Constraints and methods -/
+
+/-- `args` meet every constraint of `ps` (02:285). -/
+def Satisfies (H : Hier) (Δ : Env) (ps : List TypeParam) (args : List Ty) : Prop :=
+  args.length = ps.length ∧
+  ∀ p a, (p, a) ∈ ps.zip args →
+    (∀ u ∈ p.bound.uppers, Sub H Δ a (u.ty.subst (.of ps args))) ∧
+    (∀ c ∈ p.bound.caps, Has H Δ c.facet a)
+
+def TypeParam.ty (p : TypeParam) : Ty := .param p.id
+
+/-- `m`'s signature with its own type parameters called `qs`. -/
+def MethodSig.at (m : MethodSig) (qs : List TypeParam) : FuncSig :=
+  m.sig.subst (.of m.typeParams (qs.map TypeParam.ty))
+
+def MethodSig.subst (σ : Subst Unit) (m : MethodSig) : MethodSig where
+  typeParams := m.typeParams.map fun p =>
+    { p with bound := { p.bound with uppers := p.bound.uppers.map (·.subst σ) } }
+  sig := m.sig.subst σ
+
+/-- Method `F` may override or implement `G` (02:203-207): both have the same
+number of type parameters, what `G` declares of them proves what `F` asks for,
+and `F`'s signature stands for `G`'s. -/
+def Replaces (H : Hier) (Δ : Env) (F G : MethodSig) : Prop :=
+  Satisfies H (G.typeParams ++ Δ) F.typeParams (G.typeParams.map TypeParam.ty) ∧
+  Keeps H (G.typeParams ++ Δ) (F.at G.typeParams).ty G.sig.ty
+
+/-- A member of kind `m` does what a requirement `r` asks for (02:203-207,
+02:217-220). Whether it is public is a condition of its own. -/
+def Fulfils (H : Hier) (Δ : Env) : MemberKind → MemberKind → Prop
+  | .method F _, .method G _ => Replaces H Δ F G
+  | .prop u _, .prop t none => Keeps H Δ u t
+  | .prop u w, .prop t (some t') => Keeps H Δ u t ∧ ∃ v, w = some v ∧ Keeps H Δ t' v
+  | .signal ps, .signal qs => ps = qs
+  | _, _ => False
+
+/-! ## Common bounds (03:45-46)
+
+Whether some type lies above, or below, every type of a list. The text asks
+this of positions of members that one implementation has to serve. For a lower
+bound of objects only the bases count. -/
+
+/-- A reference to an object that is not nullable. -/
+def IsObject (Δ : Env) : Ty → Prop
+  | .cls _ _ | .iface _ _ | .packedScene _ => True
+  | .param p => ∃ b, Δ.bound? p = some b ∧ b.uppers ≠ []
+  | _ => False
+
+/-- Two classes lie on one chain of `extends`. -/
+def OnOneChain (H : Hier) (Δ : Env) (s t : Ty) : Prop := Sub H Δ s t ∨ Sub H Δ t s
+
+/-- The bases of `s` and `t` can be those of one object (03:42): the engine
+classes above them lie on one chain, and so do the script classes. An
+interface has no base but `Object`. -/
+def BasesMeet (H : Hier) (Δ : Env) (s t : Ty) : Prop :=
+  (∀ m as n bs, Sub H Δ s (.cls (.engine m) as) → Sub H Δ t (.cls (.engine n) bs) →
+    OnOneChain H Δ (.cls (.engine m) as) (.cls (.engine n) bs)) ∧
+  (∀ c as d bs, Sub H Δ s (.cls (.script c) as) → Sub H Δ t (.cls (.script d) bs) →
+    OnOneChain H Δ (.cls (.script c) as) (.cls (.script d) bs))
+
+/-- The same for the roots of two scenes as well (03:42). -/
+def BasesAndRootsMeet (H : Hier) (Δ : Env) (s t : Ty) : Prop :=
+  BasesMeet H Δ s t ∧
+  ∀ r q, s = .packedScene r → t = .packedScene q → BasesMeet H Δ r q
+
+/-- The function type of a signature as written. -/
+def FuncSig.raw (s : FuncSig) : Ty := .func s.async s.req s.opt s.rest s.ret
+
+mutual
+inductive HasUpper (H : Hier) (Δ : Env) : List Ty → Prop where
+  | same {ts : List Ty} (t : Ty) : (∀ u ∈ ts, u = t) → HasUpper H Δ ts
+  | objects {ts : List Ty} : (∀ t ∈ ts, IsObject Δ t) → HasUpper H Δ ts
+  | option {ts : List Ty} : HasUpper H Δ ts → HasUpper H Δ (ts.map .option)
+  | task {ts : List Ty} : HasUpper H Δ ts → HasUpper H Δ (ts.map .task)
+  | settled {ts : List Ty} : HasUpper H Δ ts → HasUpper H Δ (ts.map .settled)
+  | result {ts : List (Ty × Ty)} :
+      HasUpper H Δ (ts.map (·.1)) → HasUpper H Δ (ts.map (·.2)) →
+      HasUpper H Δ (ts.map fun t => .result t.1 t.2)
+  /-- Some number of arguments suits every function, and at each position up to
+  it the parameter types have a lower bound. The text checks the smallest such
+  number, which asks for least. -/
+  | func {fs : List FuncSig} (a : Bool) (n : Nat) :
+      (∀ f ∈ fs, f.async = a ∧ f.Accepts n) → HasUpper H Δ (fs.map (·.ret)) →
+      (∀ i, i < n → HasLower H Δ (fs.filterMap (·.at i))) →
+      HasUpper H Δ (fs.map FuncSig.raw)
+
+inductive HasLower (H : Hier) (Δ : Env) : List Ty → Prop where
+  | same {ts : List Ty} (t : Ty) : (∀ u ∈ ts, u = t) → HasLower H Δ ts
+  | objects {ts : List Ty} :
+      (∀ t ∈ ts, IsObject Δ t) → (∀ s ∈ ts, ∀ t ∈ ts, BasesAndRootsMeet H Δ s t) →
+      HasLower H Δ ts
+  | option {ts : List Ty} : HasLower H Δ ts → HasLower H Δ (ts.map .option)
+  | task {ts : List Ty} : HasLower H Δ ts → HasLower H Δ (ts.map .task)
+  | settled {ts : List Ty} : HasLower H Δ ts → HasLower H Δ (ts.map .settled)
+  | result {ts : List (Ty × Ty)} :
+      HasLower H Δ (ts.map (·.1)) → HasLower H Δ (ts.map (·.2)) →
+      HasLower H Δ (ts.map fun t => .result t.1 t.2)
+  /-- One function that takes every call of each: at every position, the
+  parameter types of the functions that have it have an upper bound. -/
+  | func {fs : List FuncSig} (a : Bool) :
+      (∀ f ∈ fs, f.async = a) → HasLower H Δ (fs.map (·.ret)) →
+      (∀ i, HasUpper H Δ (fs.filterMap (·.at i))) →
+      HasLower H Δ (fs.map FuncSig.raw)
+end
+
+/-! ## Two object types on one object (03:40-46) -/
+
+def MemberKind.subst (σ : Subst Unit) : MemberKind → MemberKind
+  | .method m f => .method (m.subst σ) f
+  | .prop r w => .prop (r.subst σ) (w.map (Ty.subst σ))
+  | .signal ps => .signal (ps.map (Ty.subst σ))
+  | .other => .other
+
+/-- The declaration `u` applies, with its type arguments put in: what it says
+itself about the name `n`. -/
+inductive Declares (H : Hier) (n : NameId) : Ty → Member → Prop where
+  | cls {c : ClassRef} {e : ClassEntry} {args : List Ty} {m : Member} :
+      H.cls? c = some e → n ∈ H.memberNames (.cls c) → H.member? (.cls c) n = some m →
+      Declares H n (.cls c args) { m with kind := m.kind.subst (.of e.typeParams args) }
+  | iface {i : DeclId} {e : IfaceEntry} {args : List Ty} {m : Member} :
+      H.iface? i = some e → n ∈ H.memberNames (.iface i) → H.member? (.iface i) n = some m →
+      Declares H n (.iface i args) { m with kind := m.kind.subst (.of e.typeParams args) }
+
+/-- `s` or something above it says `m` about the name `n`, in the declaration
+`u`. -/
+def Demands (H : Hier) (Δ : Env) (n : NameId) (s u : Ty) (m : Member) : Prop :=
+  Sub H Δ s u ∧ Declares H n u m
+
+/-- No class below can give another member for this one: every member of a
+class except an instance method that may be overridden (02:210, 02:66). What
+an interface says is a requirement. -/
+def IsFixed (u : Ty) (m : Member) : Prop :=
+  (∃ c as, u = .cls c as) ∧ ∀ sig, m.kind ≠ .method sig false
+
+/-- The type parameters that methods with equally many of them are compared
+under (02:207): the first method's names, each with the constraints any of the
+methods puts on it. -/
+def alignParams (ms : List MethodSig) : List TypeParam :=
+  match ms with
+  | [] => []
+  | m :: _ =>
+    m.typeParams.zipIdx.map fun (p, i) =>
+      { id := p.id
+        bound :=
+          { uppers := ms.flatMap fun k =>
+              match k.typeParams[i]? with
+              | some q => q.bound.uppers.map (·.subst (.of k.typeParams (m.typeParams.map TypeParam.ty)))
+              | none => [] } }
+
+/-- One new member can do everything `ks` ask for (03:43-44). -/
+inductive OneFor (H : Hier) (Δ : Env) (ks : List MemberKind) : Prop where
+  | signal (ps : List Ty) : (∀ k ∈ ks, k = .signal ps) → OneFor H Δ ks
+  /-- Some property is writable, so the new one has its type. -/
+  | writable (t : Ty) :
+      (∀ k ∈ ks, ∃ r w, k = .prop r w ∧ Keeps H Δ t r ∧ ∀ v, w = some v → r = t ∧ v = t) →
+      OneFor H Δ ks
+  | readonly (rs : List Ty) :
+      ks = rs.map (.prop · none) → HasLower H Δ rs → OneFor H Δ ks
+  | method (ms : List MethodSig) :
+      ks = ms.map (.method · false) →
+      (∀ m ∈ ms, m.typeParams.length = (alignParams ms).length) →
+      HasLower H (alignParams ms ++ Δ) (ms.map fun m => (m.at (alignParams ms)).ty) →
+      OneFor H Δ ks
+
+/-- `s` and `t` do not exclude each other: an object can be both (03:40-46).
+It says nothing about whether the project has a class that is. -/
+structure CanMeet (H : Hier) (Δ : Env) (s t : Ty) : Prop where
+  bases : BasesAndRootsMeet H Δ s t
+  /-- A fixed member has to do what the other side asks of its name. -/
+  fixed : ∀ n u m v k,
+    (Demands H Δ n s u m ∧ Demands H Δ n t v k ∨ Demands H Δ n t u m ∧ Demands H Δ n s v k) →
+    IsFixed u m → u ≠ v → m.pub = true ∧ Fulfils H Δ m.kind k.kind
+  /-- If both sides ask for a name and no member is fixed, one member can do
+  everything that is asked. -/
+  open_ : ∀ n u m v k, Demands H Δ n s u m → Demands H Δ n t v k →
+    (∀ w j, Demands H Δ n s w j ∨ Demands H Δ n t w j → ¬ IsFixed w j) →
+    ∃ ks, OneFor H Δ ks ∧ ∀ q, q ∈ ks ↔ ∃ w j, (Demands H Δ n s w j ∨ Demands H Δ n t w j) ∧ q = j.kind
+
+end Types
