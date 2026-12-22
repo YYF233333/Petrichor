@@ -427,32 +427,25 @@ std::string commas(const std::vector<std::string> &p_items) {
 	return text;
 }
 
-std::string site_text(const Site &p_site) {
-	if (p_site.is_none()) {
-		return "ℓ";
+// CoreK.Role (lean/CoreK/Loc.lean), as its text writes it.
+std::string role_text(const base::BodyId &p_body) {
+	switch (p_body.role) {
+		case base::BodyRole::FuncBody:
+			return "func";
+		case base::BodyRole::Initializer:
+		case base::BodyRole::FieldDefault:
+		case base::BodyRole::EnumValueExpr:
+			return "init";
+		case base::BodyRole::Setter:
+			return "setter";
+		case base::BodyRole::Getter:
+			return "getter";
+		case base::BodyRole::ParamDefault:
+			return "default" + std::to_string(p_body.index);
+		case base::BodyRole::AnnotationArgs:
+			return "annotation" + std::to_string(p_body.index);
 	}
-	return "L" + std::to_string(p_site.body) + "_" + std::to_string(p_site.first_token) + "_" + std::to_string(p_site.end_token);
-}
-
-// A name the text would read as a source position (lean/CoreK/Text.lean
-// isLocName: L<digits>_<digits>_<digits>), which a variable must not print as.
-bool position_shaped(std::string_view p_name) {
-	if (p_name.size() < 2 || p_name[0] != 'L') {
-		return false;
-	}
-	uint32_t parts = 1;
-	bool digits = false;
-	for (char c : p_name.substr(1)) {
-		if (c == '_') {
-			parts += digits ? 1 : 100;
-			digits = false;
-		} else if (c >= '0' && c <= '9') {
-			digits = true;
-		} else {
-			return false;
-		}
-	}
-	return parts == 3 && digits;
+	return "?";
 }
 
 class Printer {
@@ -616,10 +609,12 @@ public:
 		std::vector<std::string> vars;
 		std::vector<std::string> labels;
 		std::vector<std::string> scopes; // by node
+		const std::vector<base::BodyId> *bodies = nullptr; // the head's
 	};
 
 	Names names(const EntryHead &p_head, const Code &p_code) const {
 		Names names;
+		names.bodies = &p_head.bodies;
 		names.vars.resize(p_code.vars().size());
 		names.labels.resize(p_code.labels().size());
 		names.scopes.resize(p_code.nodes().size());
@@ -676,7 +671,6 @@ public:
 			uint32_t &n = next[p_base];
 			for (;;) {
 				std::string name = p_bare ? p_base : p_base + "_" + std::to_string(n++);
-				name = position_shaped(name) ? "v" + name : name;
 				if (taken.insert(name).second) {
 					return name;
 				}
@@ -711,7 +705,21 @@ public:
 		return names;
 	}
 
-	std::string literal(const Literal &p_literal) const {
+	// CoreK.Loc.show: the declaration's path in its file, the body's role and
+	// the node.
+	std::string site_text(const Names &p_names, const Site &p_site) const {
+		if (p_site.is_none()) {
+			return "ℓ";
+		}
+		const base::BodyId &body = (*p_names.bodies)[p_site.body];
+		std::string path;
+		for (base::DeclPathId at = body.owner.path; tables_.decl_paths.step(at).parent.is_valid(); at = tables_.decl_paths.step(at).parent) {
+			path = std::string(tables_.names.text(tables_.decl_paths.step(at).name)) + (path.empty() ? "" : "." + path);
+		}
+		return (path.empty() ? "class" : path) + "#" + role_text(body) + "_" + std::to_string(p_site.node) + (p_site.oper == NONE ? "" : "_" + std::to_string(p_site.oper));
+	}
+
+	std::string literal(const Names &p_names, const Literal &p_literal) const {
 		switch (p_literal.kind) {
 			case Literal::Kind::Int:
 				return std::to_string(p_literal.int_value);
@@ -726,7 +734,7 @@ public:
 			case Literal::Kind::None:
 				return "None";
 			case Literal::Kind::Site:
-				return site_text(p_literal.site);
+				return site_text(p_names, p_literal.site);
 		}
 		return "?";
 	}
@@ -811,10 +819,10 @@ public:
 
 	std::string simple(const Code &p_code, const Names &p_names, NodeId p_id, uint32_t p_level) const {
 		const Node &node = p_code.nodes()[p_id];
-		const auto site = [&]() { return site_text(p_code.sites()[node.site]); };
+		const auto site = [&]() { return site_text(p_names, p_code.sites()[node.site]); };
 		switch (node.form) {
 			case Form::Atom:
-				return node.b ? literal(p_code.literals()[node.a]) : p_names.vars[node.a];
+				return node.b ? literal(p_names, p_code.literals()[node.a]) : p_names.vars[node.a];
 			case Form::Values:
 				return "values(" + list(p_code, p_names, node.a, node.b, p_level) + ")";
 			case Form::Scope:
@@ -840,7 +848,7 @@ public:
 			case Form::Replace:
 				return "replace(" + p_names.vars[node.a] + ", " + expr(p_code, p_names, node.b, p_level) + ")";
 			case Form::Hole:
-				return "hole#" + std::to_string(node.a) + " @" + site_text(p_code.holes()[node.a].site);
+				return "hole#" + std::to_string(node.a) + " @" + site_text(p_names, p_code.holes()[node.a].site);
 			case Form::Let:
 			case Form::Join:
 			case Form::Seq:

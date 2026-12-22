@@ -11,7 +11,7 @@ start0(a_0: int, b_1: int, p_2: bool):
         true() -> ok3()
     }
 bad1():
-    ask rt.fail.IntDivByZero(L1_1_2) @L1_1_2 {
+    ask rt.fail.IntDivByZero(prims#func_1) @prims#func_1 {
         failed(y_6) -> failed2(y_6)
     }
 failed2(z_7: Fault):

@@ -5,6 +5,8 @@ Types are hash-consed into one table per program, so structural type equality
 is id equality. Variables, blocks and entries are numbered; names are kept only
 for printing.
 -/
+import CoreK.Loc
+
 namespace CoreK
 
 abbrev TyId := UInt32
@@ -95,8 +97,7 @@ inductive Lit where
   | str (text : String)
   | name (text : String)
   | path (text : String)
-  /-- Source position `L<line>_<from>_<to>` or `ℓ`. -/
-  | loc (text : String)
+  | loc (l : Loc)
   deriving Repr, DecidableEq, Inhabited
 
 inductive Atom where
@@ -175,12 +176,12 @@ structure Arm where
   target : Target
   deriving Repr, DecidableEq, Inhabited
 
-/-- The eight edges. `loc` is the text after `@`. -/
+/-- The eight edges. -/
 inductive Edge where
   | jump (t : Target)
   | case (scrut : Atom) (arms : Array Arm)
-  | call (callee : Callee) (args : Array Atom) (loc : String) (arms : Array Arm)
-  | ask (op : OpRef) (args : Array Atom) (loc : String) (arms : Array Arm)
+  | call (callee : Callee) (args : Array Atom) (loc : Loc) (arms : Array Arm)
+  | ask (op : OpRef) (args : Array Atom) (loc : Loc) (arms : Array Arm)
   /-- `onDeep`: where a wake that fails the call key's precondition goes
   (§8.2.3 point 5); present exactly where Σ's call key has one. -/
   | park (ticket : Atom) (resume : VarId) (onResume : Target) (stop : VarId) (onStop : Target)
@@ -426,7 +427,9 @@ structure Request where
   /-- Argument positions borrowed until the request answers. A position whose
   type carries a holding is in exactly one of `take` and `borrows`. -/
   borrows : Array UInt32
-  /-- Whether the request may hand over control (callbacks, reentry). -/
+  /-- Whether the request may hand over control (callbacks, reentry) while it
+  still reads what it borrows. One that answers an error reports it after that
+  (§4.1.3), which can run code of others whatever stands here. -/
   yields : Bool
   /-- The request releases a holding of the type of its one parameter (Σ⑤). -/
   releases : Bool := false

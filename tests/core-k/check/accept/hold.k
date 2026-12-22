@@ -22,7 +22,7 @@ loop(t: Empty+Node, i: int):
         true() -> more()
     }
 more():
-    ask find(i) @L1_1_2 {
+    ask find(i) @seek#func_1 {
         found(f) -> got(f)
     }
 got(g: Empty+Node):
@@ -31,7 +31,7 @@ got(g: Empty+Node):
         Full(o1) -> drop(o1)
     }
 drop(o: Node):
-    ask release(o) @L2_1_2 {
+    ask release(o) @seek#func_2 {
         reply() -> next()
     }
 next():
@@ -43,7 +43,7 @@ done():
         Full(o3) -> fin(o3)
     }
 fin(o2: Node):
-    ask release(o2) @L3_1_2 {
+    ask release(o2) @seek#func_3 {
         reply() -> out()
     }
 out():

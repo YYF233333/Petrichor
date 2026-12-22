@@ -33,6 +33,27 @@ classes | Check/Class | initial values, _init, new, filled slots, static state, 
 files | Check/File | all bodies of a file, its unit, what only shows at the end
 scenes | Check/Scene | scenes, resources and autoloads against the scripts
 
+# What the parts not written yet have to get right, where a rule is easy to misread:
+#
+# goals     3.2.4: Some(a if c else b) is Some(a) if c else Some(b), so each arm inside
+#           Some is a source of its own. Where the target is not nullable, each arm gets
+#           its type alone: Some([] if c else [1]) into a Variant is an error at [].
+# goals     3.2.4: an arm that is missing gives no source for the names of signals.
+#           Ok(left) if c else Err(right) has one source for each arm of Result; an empty
+#           one in the place of what is missing would take the names from both.
+# goals     3.2.4: a place that has its type keeps its view. After var a := [left] and
+#           a[0] = right, await a[0] has the fields of left. Names never come from a
+#           value that is stored.
+# goals     2.7: a type parameter counts as finite at Some, Ok and the constructors, and
+#           needs a reason only as an argument where Default is asked for.
+# calls     4.3.1: a value read from a member, an element or a static variable is a
+#           temporary of the statement: in take(h.item, h.clear()) the old item lives to
+#           its end. It is copied when it is read, not lent from the slot.
+# tests     4.3.1: a temporary made in an arm of a if c else b, or on the right of and and
+#           or, lives to the end of the statement: Empty[A] before the case, and a join
+#           parameter at it. A scope in the arm only where nobody sees the release.
+# patterns  3.8.1: a payload pattern without the name of the field is an error.
+
 ## Rules: part | table | rules
 headers | d | 1.4.1.5, 2.1.1.3, 2.3.7 成环, 2.6.1, 2.7.1.2, 2.7.1.3, 2.7.2.1 必须等于, 2.7.2.2, 2.7.2.6, 3.2.2 类型推断环
 headers | d | 3.6.3.1 必须无环, 6.6.3.2 必等环, 7.3.1 禁止跨脚本语言继承, 7.3.2.1 目标工程中报编译错误

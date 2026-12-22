@@ -1,0 +1,9 @@
+class Item:
+	var name: String
+	func _init(n: String): name = n
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE: print("gone ", name)
+
+static func take(item: Item) -> int: return 1
+static func demo() -> void:
+	print("got ", take(Item.new("a")))

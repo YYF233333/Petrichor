@@ -148,7 +148,7 @@ must be able to stand here. -/
 def WaitAt (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (store : Store) (c : Cfg)
     (fr : CoreK.Frame) : Prop :=
   ∃ blk, ke.blocks[fr.block]? = some blk ∧ fr.pc = blk.stmts.size ∧
-    ((∃ (r : UInt32) (l : String) (as : List Atom) (rq : Request) (vals : List Value),
+    ((∃ (r : UInt32) (l : Loc) (as : List Atom) (rq : Request) (vals : List Value),
         c.ctl = .exec (.ask r) l as ∧ cx.sig.requests[r.toNat]? = some rq ∧
         OpImpl cx ke T W c [] [] blk.edge ∧ evalAtoms fr.env as = some vals ∧
         ∀ pr ∈ rq.pres, pr.holds cx.sig store vals = true) ∨
@@ -157,7 +157,7 @@ def WaitAt (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
         cx.p.releaseOf (T x) = some rel ∧ cx.sig.requests[rel.toNat]? = some rq ∧ rq.replies[0]? = some y ∧
         Params ke T n.toNat [] ∧
         W n.toNat = some { c with ctl := .clean todo next, held := c.held.filter (·.2 != x), gam := forget c.gam [x] } ∧
-        blk.edge = .ask (opRef rq.name rel) #[.var o] "ℓ"
+        blk.edge = .ask (opRef rq.name rel) #[.var o] .none
           #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }] ∧
         evalAtom fr.env (.var o) = some (releaseArg cx.p rel (T x) w) ∧
         match cx.sig.kindOf (T x) with
@@ -292,7 +292,7 @@ for it, which agree on the configuration that receives the callee's exit. The
 store is the callee's. -/
 structure CallerMatch (w : Wit) (eid callee : Nat) (sE : State) (fr : CoreK.Frame) : Prop where
   run : sE.status = .run
-  call : ∃ (f : UInt32) (args : List EV) (c : Cfg) (l : String) (as : List Atom) (fe : EEntry) (ce : Contract)
+  call : ∃ (f : UInt32) (args : List EV) (c : Cfg) (l : Loc) (as : List Atom) (fe : EEntry) (ce : Contract)
       (held1 : List (Nat × VarId)) (blk : Block) (σ : Nat → VarId) (vs : List EVar),
     sE.ctl = .exec (.direct f) args ∧ c.ctl = .exec (.direct f) l as ∧
     w.cx.p.entries[f.toNat]? = some fe ∧ w.cx.sig.contractOf fe.name = some ce ∧

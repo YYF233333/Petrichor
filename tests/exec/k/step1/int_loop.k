@@ -28,7 +28,7 @@ div():
     i2: int = pure addInt(i, 1)
     jump loop(i2, total2)
 zero():
-    ask rt.fail.IntDivByZero(L4_18_23) @L4_18_23 {
+    ask rt.fail.IntDivByZero(run#func_1) @run#func_1 {
         failed(e) -> failed(e)
     }
 failed(f: Fault):

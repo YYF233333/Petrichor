@@ -4,7 +4,7 @@ block look seen1 uses [k_0]
 
 look(int) -> (Fault) {
 start0(k_0: int):
-    ask probe(k_0) @L1_1_2 {
+    ask probe(k_0) @look#func_1 {
         seen(y_1) -> seen1(y_1)
         failed(y_3) -> failed2(y_3)
     }

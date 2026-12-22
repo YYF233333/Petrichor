@@ -188,4 +188,16 @@ theorem Env.get_bind_at {env : Env} {xs : List VarId} {vs : List Value} {k : Nat
           have := huniq (j + 1) (by simp; omega) (by simpa using e)
           omega
 
+theorem eraseDups_sublist_nodup {α : Type} [BEq α] [LawfulBEq α] (ls : List α) :
+    ls.eraseDups.Sublist ls ∧ ls.eraseDups.Nodup := by
+  match ls with
+  | [] => simp
+  | a :: as =>
+    have : (as.filter fun b => !(b == a)).length < as.length + 1 :=
+      Nat.lt_succ_of_le (List.length_filter_le _ _)
+    obtain ⟨hs, hn⟩ := eraseDups_sublist_nodup (as.filter fun b => !(b == a))
+    rw [List.eraseDups_cons, List.nodup_cons]
+    exact ⟨(hs.trans List.filter_sublist).cons_cons a, by simp [List.mem_eraseDups], hn⟩
+termination_by ls.length
+
 end CoreK

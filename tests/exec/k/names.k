@@ -50,7 +50,7 @@ ok1(z_3: int):
         true() -> ok4()
     }
 bad2():
-    ask rt.fail.BindingTerminated(L1_0_5) @L1_0_5 {
+    ask rt.fail.BindingTerminated(class#decl_2) @class#decl_2 {
         failed(y_5) -> failed3(y_5)
     }
 failed3(z_6: Fault):
@@ -61,13 +61,13 @@ ok4():
 fault5(z_9: Fault):
     end fault(z_9)
 bad6():
-    ask rt.fail.CallDepth(L1_4_5) @L1_4_5 {
+    ask rt.fail.CallDepth(class#decl_1) @class#decl_1 {
         failed(y_10) -> failed7(y_10)
     }
 failed7(z_11: Fault):
     end fault(z_11)
 ok8():
-    call script.计数.var.数量(上下文_0, 自身_1) @L1_4_5 {
+    call script.计数.var.数量(上下文_0, 自身_1) @class#decl_1 {
         ok(y_2) -> ok1(y_2)
         fault(y_8) -> fault5(y_8)
     }
@@ -90,13 +90,13 @@ got1(z_4: int):
 got2(z_8: int):
     end ok(z_8)
 bad3():
-    ask rt.fail.SlotEmpty(L2_3_4) @L2_3_4 {
+    ask rt.fail.SlotEmpty(加#func_3) @加#func_3 {
         failed(y_9) -> failed4(y_9)
     }
 failed4(z_10: Fault):
     end fault(z_10)
 bad5():
-    ask rt.fail.BindingTerminated(L2_3_4) @L2_3_4 {
+    ask rt.fail.BindingTerminated(加#func_3) @加#func_3 {
         failed(y_12) -> failed6(y_12)
     }
 failed6(z_13: Fault):
@@ -108,7 +108,7 @@ ok7():
         Full(o_11) -> got2(o_11)
     }
 bad8():
-    ask rt.fail.BindingTerminated(L2_0_2) @L2_0_2 {
+    ask rt.fail.BindingTerminated(加#func_2) @加#func_2 {
         failed(y_15) -> failed9(y_15)
     }
 failed9(z_16: Fault):
@@ -121,13 +121,13 @@ ok10():
         true() -> ok7()
     }
 bad11():
-    ask rt.fail.SlotEmpty(L2_0_1) @L2_0_1 {
+    ask rt.fail.SlotEmpty(加#func_1) @加#func_1 {
         failed(y_18) -> failed12(y_18)
     }
 failed12(z_19: Fault):
     end fault(z_19)
 bad13():
-    ask rt.fail.BindingTerminated(L2_0_1) @L2_0_1 {
+    ask rt.fail.BindingTerminated(加#func_1) @加#func_1 {
         failed(y_21) -> failed14(y_21)
     }
 failed14(z_22: Fault):
@@ -152,13 +152,13 @@ ok1(z_4: int):
 fault2(z_6: Fault):
     end fault(z_6)
 bad3():
-    ask rt.fail.CallDepth(L3_0_1) @L3_0_1 {
+    ask rt.fail.CallDepth(加#func_1) @加#func_1 {
         failed(y_7) -> failed4(y_7)
     }
 failed4(z_8: Fault):
     end fault(z_8)
 ok5():
-    call script.计数.加(上下文_0, 自身_1, 增量_2) @L3_0_1 {
+    call script.计数.加(上下文_0, 自身_1, 增量_2) @加#func_1 {
         ok(y_3) -> ok1(y_3)
         fault(y_5) -> fault2(y_5)
     }

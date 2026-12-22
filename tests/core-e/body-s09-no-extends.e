@@ -22,7 +22,7 @@ script.Plain.var.count(ctx: Ctx, self: script.Plain) -> (int) {
 script.Plain.class.new(ctx: Ctx, self: script.Plain) -> () {
     scope s_0 {
         seq(
-            op[swapIn member.script.Plain.count](self, op[direct script.Plain.var.count](ctx, self) @L0_0_1) @L0_0_1,
+            op[swapIn member.script.Plain.count](self, op[direct script.Plain.var.count](ctx, self) @count#init_0) @count#init_0,
             values()
         )
     }
@@ -31,10 +31,10 @@ script.Plain.class.new(ctx: Ctx, self: script.Plain) -> () {
 script.Plain.bump(ctx: Ctx, self: script.Plain, n_0: int) -> (int) {
     seq(
         scope s_0 {
-            op[swapIn member.script.Plain.count](self, op[addInt](op[load member.script.Plain.count](self) @L0_2_3, n_0) @L0_2_5) @L0_2_5
+            op[swapIn member.script.Plain.count](self, op[addInt](op[load member.script.Plain.count](self) @bump#func_2, n_0) @bump#func_1_0) @bump#func_1
         },
         return(scope s_1 {
-            op[load member.script.Plain.count](self) @L0_7_8
+            op[load member.script.Plain.count](self) @bump#func_5
         })
     )
 }
@@ -42,15 +42,15 @@ script.Plain.bump(ctx: Ctx, self: script.Plain, n_0: int) -> (int) {
 script.Plain.twice(ctx: Ctx, self: script.Plain) -> (int) {
     seq(
         scope s_0 {
-            case op[load rt.binding_live.script.Plain](self) @L0_2_6 {
-                false() -> fail @L0_2_6 (op[ask rt.fail.BindingTerminated](L0_2_6) @L0_2_6)
-                true() -> op[direct script.Plain.bump](ctx, self, 1) @L0_2_6
+            case op[load rt.binding_live.script.Plain](self) @twice#func_4 {
+                false() -> fail @twice#func_4 (op[ask rt.fail.BindingTerminated](twice#func_4) @twice#func_4)
+                true() -> op[direct script.Plain.bump](ctx, self, 1) @twice#func_4
             }
         },
         return(scope s_1 {
-            case op[load rt.binding_live.script.Plain](self) @L0_8_12 {
-                false() -> fail @L0_8_12 (op[ask rt.fail.BindingTerminated](L0_8_12) @L0_8_12)
-                true() -> op[direct script.Plain.bump](ctx, self, 1) @L0_8_12
+            case op[load rt.binding_live.script.Plain](self) @twice#func_9 {
+                false() -> fail @twice#func_9 (op[ask rt.fail.BindingTerminated](twice#func_9) @twice#func_9)
+                true() -> op[direct script.Plain.bump](ctx, self, 1) @twice#func_9
             }
         })
     )

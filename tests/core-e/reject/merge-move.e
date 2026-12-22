@@ -5,10 +5,10 @@ request consume(Node) take [0] { done() }
 contract f(bool) -> (int) { ok fault }
 
 f(c: bool) -> (int) {
-    let (x) = op[ask make](1) @L1_1_1 in
+    let (x) = op[ask make](1) @f#func_1 in
     let (y) = case c {
         false() -> seq(
-            op[ask consume](x) @L2_1_1,
+            op[ask consume](x) @f#func_2,
             1
         )
         true() -> 2

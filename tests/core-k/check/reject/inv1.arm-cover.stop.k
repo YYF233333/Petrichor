@@ -3,7 +3,7 @@ contract f(Ctx) -> (int) { ok stop }
 
 g(Ctx) -> (int) {
 start(c: Ctx):
-    call f(c) @L1_1_2 {
+    call f(c) @g#func_1 {
         ok(n) -> done(n)
     }
 done(n1: int):

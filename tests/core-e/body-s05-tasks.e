@@ -27,14 +27,14 @@ script.Tasks.class.new(ctx: Ctx, self: script.Tasks) -> () {
 script.Tasks.wait_frames(ctx: Ctx, self: script.Tasks) -> () {
     seq(
         scope s_0 {
-            await(op[ask task.wait_signal.SceneTree.process_frame](op[view Object](op[ask engine.call.Node.get_tree](op[view Node](self) @L0_3_6) @L0_3_6) @L0_3_8) @L0_3_8) @L0_2_8
+            await(op[ask task.wait_signal.SceneTree.process_frame](op[view Object](op[ask engine.call.Node.get_tree](op[view Node](self) @wait_frames#func_5) @wait_frames#func_5) @wait_frames#func_3) @wait_frames#func_3) @wait_frames#func_2
         },
         let (tree_0) = scope s_1 {
-            op[ask engine.call.Node.get_tree](op[view Node](self) @L0_13_16) @L0_13_16
+            op[ask engine.call.Node.get_tree](op[view Node](self) @wait_frames#func_10) @wait_frames#func_10
         } in
         scope s_2 {
             seq(
-                await(op[ask task.wait_signal.SceneTree.process_frame](op[view Object](tree_0) @L0_18_21) @L0_18_21) @L0_17_21,
+                await(op[ask task.wait_signal.SceneTree.process_frame](op[view Object](tree_0) @wait_frames#func_13) @wait_frames#func_13) @wait_frames#func_12,
                 values()
             )
         }
@@ -43,7 +43,7 @@ script.Tasks.wait_frames(ctx: Ctx, self: script.Tasks) -> () {
 
 script.Tasks.first_node(ctx: Ctx, self: script.Tasks) -> (Node) {
     let (added_0) = scope s_0 {
-        await(op[ask task.wait_signal.SceneTree.node_added](op[view Object](op[ask engine.call.Node.get_tree](op[view Node](self) @L0_7_10) @L0_7_10) @L0_7_12) @L0_7_12) @L0_6_12
+        await(op[ask task.wait_signal.SceneTree.node_added](op[view Object](op[ask engine.call.Node.get_tree](op[view Node](self) @first_node#func_5) @first_node#func_5) @first_node#func_3) @first_node#func_3) @first_node#func_2
     } in
     return(added_0)
 }
@@ -51,13 +51,13 @@ script.Tasks.first_node(ctx: Ctx, self: script.Tasks) -> (Node) {
 script.Tasks.start(ctx: Ctx, self: script.Tasks) -> () {
     seq(
         scope s_0 {
-            op[ask task.detach](op[view Task](op[ask task.start.script.Tasks.wait_frames](ctx, self) @L0_2_5) @L0_2_9, self) @L0_2_9
+            op[ask task.detach](op[view Task](op[ask task.start.script.Tasks.wait_frames](ctx, self) @start#func_4) @start#func_6, self) @start#func_6
         },
         let (t_0) = scope s_1 {
-            op[ask task.start.script.Tasks.first_node](ctx, self) @L0_14_17
+            op[ask task.start.script.Tasks.first_node](ctx, self) @start#func_10
         } in
         scope s_2 {
-            op[ask task.detach](op[view Task](t_0) @L0_18_23, self) @L0_18_23
+            op[ask task.detach](op[view Task](t_0) @start#func_15, self) @start#func_15
         }
     )
 }

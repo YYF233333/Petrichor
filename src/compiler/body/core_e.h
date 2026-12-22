@@ -70,8 +70,7 @@ using NodeId = uint32_t;
 
 // A variable of one entry. Printed as its source name and an ordinal,
 // `acc_3`, parameters included, or `t_7` for a value no source name names:
-// no printed name is then a keyword of the text or reads as a source
-// position (`L1_2_3`). Only the parameters the compiler gives an entry, ctx
+// no printed name is then a keyword of the text or a place's `ℓ`. Only the parameters the compiler gives an entry, ctx
 // and self, print as their names alone, which no other name then prints as.
 struct Var {
 	uint32_t index = NONE;
@@ -126,17 +125,17 @@ struct TyNode {
 	std::vector<Ty> elements;
 };
 
-// A source position: a token range of one of the bodies the entry is made
-// from (EntryHead::bodies), counted from that body's first token, which the
-// body's fingerprint covers (outline.h BodyRef). So an edit outside the body
-// leaves the entry's text as it was. Printed L<body>_<first>_<end>; the
-// product's debug map turns it into a place in a version of the file. A
-// none site is the text's `ℓ`, for what no source writes (cleanup,
-// synthesized entries).
+// A source position (lean/CoreK/Loc.lean): a node of one of the bodies the
+// entry is made from (EntryHead::bodies), by its index in that body
+// (syntax::local_index), so an edit outside the body leaves the entry's text
+// as it was. A none site is the text's `ℓ`, for what no source writes
+// (cleanup, synthesized entries).
 struct Site {
 	uint32_t body = NONE;
-	uint32_t first_token = 0;
-	uint32_t end_token = 0;
+	uint32_t node = 0;
+	// Of a node that writes several operators, which one, from 0; NONE for the
+	// node itself.
+	uint32_t oper = NONE;
 
 	static Site none() { return {}; }
 	bool is_none() const { return body == NONE; }

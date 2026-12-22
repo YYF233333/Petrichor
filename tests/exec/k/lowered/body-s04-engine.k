@@ -101,13 +101,13 @@ chk9(z_15: &Task):
         Full(r_17) -> halt4(r_17)
     }
 bad10():
-    ask rt.fail.ObjectFreed(L0_3_10) @L0_3_10 {
+    ask rt.fail.ObjectFreed(frame#func_6) @frame#func_6 {
         failed(y_20) -> failed11(y_20)
     }
 failed11(z_21: Fault):
     end fault(z_21)
 ok12():
-    ask engine.call.SceneTree.get_frame(z_4) @L0_3_10 {
+    ask engine.call.SceneTree.get_frame(z_4) @frame#func_6 {
         ok(y_6) -> ok3(y_6)
     }
 go13():
@@ -125,13 +125,13 @@ chk14(z_23: &Task):
 null15(z_29: Fault):
     end fault(z_29)
 bad16():
-    ask rt.fail.ObjectFreed(L0_3_6) @L0_3_6 {
+    ask rt.fail.ObjectFreed(frame#func_4) @frame#func_4 {
         failed(y_30) -> failed17(y_30)
     }
 failed17(z_31: Fault):
     end fault(z_31)
 ok18():
-    ask engine.call.Node.get_tree(t_2) @L0_3_6 {
+    ask engine.call.Node.get_tree(t_2) @frame#func_4 {
         ok(y_3) -> ok1(y_3)
         null(y_28) -> null15(y_28)
     }
@@ -199,13 +199,13 @@ chk14(z_14: &Task):
         Full(r_16) -> halt9(r_16)
     }
 bad15():
-    ask rt.fail.ObjectFreed(L0_9_12) @L0_9_12 {
+    ask rt.fail.ObjectFreed(ready_now#func_10) @ready_now#func_10 {
         failed(y_19) -> failed16(y_19)
     }
 failed16(z_20: Fault):
     end fault(z_20)
 ok17():
-    ask engine.call.Node.queue_free(t_6) @L0_9_12 {
+    ask engine.call.Node.queue_free(t_6) @ready_now#func_10 {
         ok() -> ok8()
     }
 go18():
@@ -220,13 +220,13 @@ chk19(z_22: &Task):
         Full(r_24) -> halt5(r_24)
     }
 bad20():
-    ask rt.fail.ObjectFreed(L0_3_6) @L0_3_6 {
+    ask rt.fail.ObjectFreed(ready_now#func_5) @ready_now#func_5 {
         failed(y_27) -> failed21(y_27)
     }
 failed21(z_28: Fault):
     end fault(z_28)
 ok22():
-    ask engine.call.Node.is_inside_tree(t_2) @L0_3_6 {
+    ask engine.call.Node.is_inside_tree(t_2) @ready_now#func_5 {
         ok(y_3) -> ok4(y_3)
     }
 halt23(z_30: Reason):
