@@ -14,6 +14,7 @@ import Front.Proof.Order
 import Front.Proof.Facts
 import Front.Proof.Hier
 import Front.Proof.Input
+import Front.Proof.InputDecode
 import Front.Proof.Legal
 import Front.Proof.Naming
 import Front.Proof.Native
@@ -51,6 +52,8 @@ import Front.Check.Cx
 import Front.Check.Local
 import Front.Check.Meet
 import Front.Check.Read
+import Front.Check.Choice
+import Front.Check.Operator
 import Front.Check.Call
 import Front.Check.Walk
 import Front.Check.Entry

@@ -15,10 +15,10 @@ open CoreE (EVar JParam)
 
 /-! ## One thing, on each way -/
 
+namespace Meet
+
 /-- Whether a way is taken, and what is known on it. -/
 abbrev Side (α : Type) := Known Bool × Known α
-
-namespace Meet
 
 section
 variable {α : Type}

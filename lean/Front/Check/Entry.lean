@@ -16,9 +16,8 @@ open Types
 A row takes an `Array[T]`. A bare array is handed to it as an `Array[Variant]`, which is only
 a borrow of it, and what such a row makes of a bare one becomes bare again with its holding.
 
-`Check.Fit` does not know these two steps yet, `op[view &Array[Variant]]` of an `Array` and
-`op[view Array]` of an `Array[Variant]`, and the same for dictionaries. So nothing has held the
-forms with them to the rules of Core-E. -/
+docs/spec/08 does not name these two steps yet, `op[view &Array[Variant]]` of an `Array` and
+`op[view Array]` of an `Array[Variant]`, and the same for dictionaries. `Check.Fit` takes them. -/
 
 /-- A borrow of the value, seen as a `t`. -/
 def borrowedAs {s t : Ty} : Row [s] t where
@@ -74,6 +73,9 @@ structure Around where
   argument : Option Ty := none
   /-- The names of the fields of the record that a signal of several values gives (§3.4.3). -/
   names : List NameId := []
+  /-- What the project says of the result: the class at a path, what `@parent` promises, what a
+  resource file holds, the class that `find_children` names (§6.6, §6.2). -/
+  wanted : Option Ty := none
 
 structure Entry where
   /-- How many type variables it has, those of the receiver first. -/

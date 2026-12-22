@@ -1,4 +1,4 @@
-105 files, 2213 calls, 32 made again
+105 files, 3716 calls, 148 made again
 language/accessor_check.pet:20: misplaced at `async`: A setter or getter cannot be async.
 language/annotation_check.pet:38: unused_ignore at `"narrowing_conversion"`: Nothing here is reported as "narrowing_conversion", so there is nothing to ignore.
 language/coroutine_check.pet:31: undeclared at `CoroutineBridge`: "CoroutineBridge" is not declared here.

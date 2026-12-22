@@ -99,6 +99,7 @@ request array.remove[T](Array[T], int) borrow [0] pre @array.writable[T](#0) els
 request array.swap_all[T](Array[T], Array[T]) take [1] borrow [0] pre @array.writable[T](#0) else ReadOnly { done(Array[T]) }
 request array.duplicate[T](Array[T]) borrow [0] { done(Array[T]) }
 request array.rest[T](Array[T], int) borrow [0] { done(Seg[T]) }
+request array.filtered[script.I, script.C](Array[script.I]) take [0] { done(Array[script.C]) failed(Fault) fault }
 request container.bare[T](T) take [0] { done(B) failed(Fault) fault }
 request array.freeze[T](Array[T]) borrow [0] { done() }
 request packed.new[P]() { done(P) }
@@ -155,10 +156,10 @@ request object.new[script.C](Type[script.C]) yields { made(script.C) failed(Faul
 request object.deliver[script.C](script.C) take [0] yields { done(script.C) failed(Fault) fault }
 request object.as[script.C](Object) borrow [0] { done(script.C?) }
 request object.recast[script.I, script.C](script.I) borrow [0] { done(script.C?) }
-request object.call(Object, StringName, Array) borrow [0, 1, 2] yields { done(Variant) failed(Fault) fault }
-request object.get(Object, StringName) borrow [0, 1] yields { done(Variant) }
-request object.set(Object, StringName, Variant) borrow [0, 1, 2] yields { done() }
-request object.handles(Object, StringName) borrow [0, 1] yields { done(bool) }
+request object.call(Object, StringName, Array) borrow [0, 1, 2] yields pre @rt.object_alive(#0) else ObjectFreed { done(Variant) failed(Fault) fault }
+request object.get(Object, StringName) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { done(Variant) }
+request object.set(Object, StringName, Variant) borrow [0, 1, 2] yields pre @rt.object_alive(#0) else ObjectFreed { done() }
+request object.handles(Object, StringName) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { done(bool) }
 request object.weakref(Object) borrow [0] { done(WeakRef) failed(Fault) fault }
 request object.weakref_get[script.C](WeakRef) borrow [0] { done(script.C?) }
 request engine.call.Class.method(Object, T) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { ok(R) null(Fault) fault }
@@ -171,10 +172,10 @@ request node.get[script.C](Node, NodePath) borrow [0, 1] yields pre @rt.object_a
 request node.find[script.C](Node, NodePath) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { ok(script.C?) failed(Fault) fault }
 request node.parent[script.C](Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(script.C?) failed(Fault) fault }
 request node.owner[script.C](Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(script.C?) failed(Fault) fault }
-request resource.preloaded[Script](String) borrow [0] { done(Script) }
-request resource.load[Resource](String) borrow [0] yields { done(Resource?) failed(Fault) fault }
+request resource.preloaded[script.C](String) borrow [0] { done(script.C) }
+request resource.load[script.C](String) borrow [0] yields { done(script.C?) failed(Fault) fault }
 request scene.instantiate[script.C](PackedScene[script.C], Array) borrow [0, 1] yields { made(script.C) failed(Fault) fault }
-request scene.pack[script.C](PackedScene[script.C], script.C) borrow [0, 1] yields pre @rt.object_alive(#1) else ObjectFreed { done(int) }
+request scene.pack[script.C](PackedScene[script.C], Node) borrow [0, 1] yields pre @rt.object_alive(#1) else ObjectFreed { done(int) }
 request variant.of[T](T) take [0] { done(Variant) failed(Fault) fault }
 request variant.as[T](Type[T], Variant) borrow [1] yields { done(T?) failed(Fault) fault }
 request variant.accept[T](Type[T], Variant) borrow [1] yields { done(T) refused(CallError) }

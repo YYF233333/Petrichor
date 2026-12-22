@@ -26,7 +26,7 @@ def u64 (n : UInt64) : Bytes :=
 
 /-- Its length in bytes, then its UTF-8. -/
 def text (s : String) : Bytes :=
-  u32 s.utf8ByteSize.toUInt32 ++ s.toUTF8.toList
+  u32 s.utf8ByteSize.toUInt32 ++ s.toUTF8.data.toList
 
 /-- The token (`ValueToken`), then its value. -/
 def Literal.bytes : Literal → Bytes

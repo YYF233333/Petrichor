@@ -368,7 +368,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.3 | clamp(T, T, T) -> T | with v = case ltInt(#0, #1) { true() -> #1, false() -> #0 }, case ltInt(#2, v) { true() -> #2, false() -> v }, or both ltFloat: the upper limit has the last word, unlike in util.clampi; on a vector Vector2.clamp, by the rule | -
 3.5.3 | wrap(T, T, T) -> T | util.wrapi, on 64 bits where the engine's wrap cuts to 32, or util.wrapf | -
 3.5.3 | posmod(int, int) -> int | posmodInt(#0, #1) | IntDivByZero
-3.5.3 | lerp(T, T, float) -> T | util.lerpf; on a vector, color, quaternion, basis or transform Vector2.lerp and alike, by the rule | -
+3.5.3 | lerp(T, T, float) -> T | util.lerpf; by the rule Vector2.lerp and alike on a vector or color, Quaternion.slerp or Basis.slerp, and Transform2D.interpolate_with or Transform3D.interpolate_with | -
 3.5.3 | snapped(float, float) -> float | snapFloat(#0, #1) | -
 3.5.3 | snapped(int, int), snappedi(x, step) -> int | intOfFloat(snapFloat(#0, #1)), both widened first | FloatToInt
 3.5.3 | snapped(Vector2, Vector2), and the other vectors -> Vector2 | Vector2.snapped, by the rule | -
@@ -410,6 +410,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 5.1.2 | Node.new(), and the other engine classes -> Node | ask engine.new.Node() | -
 5.1.2 | PackedScene[T].instantiate(...) -> T | ask scene.instantiate(#0, the arguments as an array), configure, ask object.deliver | RequiredMissing NullFromEngine SceneRoot
 6.2 | obj.m(...), m of the engine -> R | ask engine.call.Class.method(#0, ...), each int checked by fitsInt where the parameter is narrower | ObjectFreed NullFromEngine NarrowInt
+6.2 | node.find_children(String, String, bool = true, bool = true), the second a literal class T -> Array[T] | ask engine.call.Class.method(#0, ...), ask array.filtered | ObjectFreed ElementType
 6.2 | Class.m(...), static, and singletons -> R | ask engine.call.Class.method(...), ask engine.singleton.Name() for the receiver | NullFromEngine NarrowInt
 6.2 | obj.p, obj.p = v, p a property of the engine -> T | the getter and setter, as a method | ObjectFreed NullFromEngine NarrowInt
 6.2 | Class.try_m(...) -> Result[T, Error] | ask engine.try.Class.method(...), which reads the error code itself | -
@@ -420,13 +421,13 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 6.3.2 | obj.set(name, Variant) -> () | ask object.set(#0, #1, #2) | ObjectFreed
 6.3.1 | node.rpc(name, ...), rpc_id(int, name, ...) -> Error | ask engine.call.Class.method(#0, ...) with the arguments as an array | ObjectFreed CallArgs
 6.3.1 | node.m.rpc(...), node.m.rpc_id(int, ...) -> () | ask engine.call.Class.method(#0, ...) as for the line above with the name of m, and the Error dropped; the signature of m has settled the arguments | ObjectFreed
-6.6.2 | $Path, %Unique, get_node(path) -> T | ask node.get(#0, #1) | ObjectFreed NodeMissing
+6.6.2 | $Path, %Unique, $/root/X, get_node(path) -> T | ask node.get(#0, #1) | ObjectFreed NodeMissing
 6.6.2 | get_node_or_null(path) -> T? | ask node.find(#0, #1) | ObjectFreed NodeMissing
 6.6.2 | get_parent() and owner without @parent and @owner, get_owner() -> Node? | ask node.parent(#0), ask node.owner(#0) | ObjectFreed
 6.6.2 | get_parent(), $"..", get_node("..") with @parent(T), owner with @owner(T) -> T | the same at T, None raises ParentType | ObjectFreed ParentType
-6.6.2 | an autoload or $/root/X -> T | ask autoload.Name() | AutoloadMissing
+6.6.2 | an autoload -> T | ask autoload.Name() | AutoloadMissing
 6.6.3 | preload(path) -> T | ask resource.preloaded(#0) | -
 6.6.3 | load(path) -> Resource?, or R? where the path is a literal | ask resource.load(#0) | ResourceType LoadCycle
 6.6.3 | obj.duplicate(...), duplicate_deep(...) -> T | ask engine.call.Class.method(#0, ...), ask object.deliver | ObjectFreed RequiredMissing
-6.6.3 | PackedScene[T].pack(T) -> Error | ask scene.pack(#0, #1) | ObjectFreed
+6.6.3 | PackedScene[T].pack(Node) -> Error | ask scene.pack(#0, #1) | ObjectFreed
 2.1.4 | E as a value -> Dictionary[String, E] | @static.script.C.k() | -

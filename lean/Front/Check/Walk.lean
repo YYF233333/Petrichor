@@ -133,10 +133,12 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
           return some (.lit t.ty (.bool (op matches .equal)) (← c.N.id t.ty)))
       | some (op, .left) => test fun to => compared c l.id (op matches .equal) op to rest
       | some (op, .right) => test fun to => c.testSome l.id op first (expr c first) (if op matches .equal then to.swap else to)
-      | none => value (expr c first ≫ operands c rest ≫ c.unwritten "calls" l.id)
+      | none => value (expr c first ≫ chain c l.id first.id 0 rest)
+  -- The one number that has no literal without its minus (§1.3).
+  | .unary l .negate (.literal _ .twoTo63) => value (Literal.literal c l.id (.int (-9223372036854775808)))
   | .unary l op e => match op with
     | .not => test fun to => expr c e (some to.swap)
-    | _ => value (expr c e ≫ c.unwritten "calls" l.id)
+    | _ => value (expr c e ≫ Operator.unary c l.id e.id op)
   | .await l e => value (expr c e ≫ c.unwritten "tasks" l.id)
   | .cast l e t => value (c.valueFor e.id (pure none) (expr c e) ≫ c.cast l.id e.id (Front.Written.ofType t).at_ (c.written t))
   | .typeTest l negated e t => test fun to => c.testType l.id e.id t (expr c e) (if negated then to.swap else to)
@@ -188,9 +190,11 @@ def either (c : Cx) (to : Exits) : List (Expr × Expr) → Step
     let (yes, no) := exits k.id
     c.region no (c.region yes (expr c k (some (yes, no))) true ≫ expr c v (some to)) true ≫ either c to bs
 
-def operands (c : Cx) : List (SyntaxKinds.BinaryOp × Expr) → Step
+/-- The operators of one node, from the left: each runs before the next operand is worked out
+(§4.2). `left` is the operand on the left, and then `n` itself with the result so far. -/
+def chain (c : Cx) (n left : UInt32) (i : Nat) : List (SyntaxKinds.BinaryOp × Expr) → Step
   | [] => .stay
-  | (_, e) :: es => expr c e ≫ operands c es
+  | (op, e) :: es => expr c e ≫ Operator.binary c n left e.id op i ≫ chain c n n (i + 1) es
 
 /-- The links behind `b`, each on the one before. -/
 def links (c : Cx) (b : Base) : List Link → Step
@@ -199,7 +203,7 @@ def links (c : Cx) (b : Base) : List Link → Step
       | some x => Read.member c l.id b.node b.thing x.name ≫ Read.step c l.id (some b.node) false ls.isEmpty ≫ c.see l.id (some b.node)
       | none => c.hole l.id) ≫ links c ⟨l.id, true, some b.node, false⟩ ls
   | .call l as :: ls => call c l b as (args c l.id 0 as) ≫ links c ⟨l.id, false, none, false⟩ ls
-  | .subscript l e :: ls => expr c e ≫ c.unwritten "calls" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
+  | .subscript l e :: ls => expr c e ≫ Operator.subscript c l.id b.node e.id ≫ links c ⟨l.id, false, none, false⟩ ls
   | .typeArgs l _ :: ls => c.unwritten "calls" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
   | .try_ l :: ls => c.unwritten "tasks" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
 
