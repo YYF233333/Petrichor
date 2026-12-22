@@ -402,14 +402,19 @@ uint32_t Runtime::engine_call(exec::Thread &, void *p_context, const Slot *p_arg
 		if (c.result != ValueKind::OTHER) {
 			r_payload[0] = 0;
 		}
+		if (c.result == ValueKind::OBJECT) {
+			r_payload[1] = 0;
+		}
 		return c.ok;
 	}
 	int64_t ints[MAX_ENGINE_ARGS];
 	uint8_t bools[MAX_ENGINE_ARGS];
 	GDExtensionObjectPtr objects[MAX_ENGINE_ARGS];
 	GDExtensionConstTypePtr args[MAX_ENGINE_ARGS];
+	const Slot *at = p_args + exec::width::OBJECT; // After the receiver.
 	for (size_t i = 0; i < c.args.size(); i++) {
-		const Slot value = p_args[1 + i];
+		const Slot value = at[0];
+		at += c.args[i] == ValueKind::INT || c.args[i] == ValueKind::BOOL ? 1 : exec::width::OBJECT;
 		switch (c.args[i]) {
 			case ValueKind::INT:
 				ints[i] = int64_t(value);
@@ -444,6 +449,7 @@ uint32_t Runtime::engine_call(exec::Thread &, void *p_context, const Slot *p_arg
 				return c.null;
 			}
 			r_payload[0] = result.o ? gdextension_interface::object_get_instance_id(result.o) : 0;
+			r_payload[1] = 0;
 			break;
 		default:
 			break;
@@ -860,6 +866,7 @@ bool Runtime::to_slots(const exec::Image &p_image, k::TyId p_type, const Variant
 				return false;
 			}
 			r_out.push_back(uint64_t(o->get_instance_id()));
+			r_out.push_back(0); // Read by no one (exec/widths.txt).
 			return true;
 		}
 		case ValueKind::BINDING: {
