@@ -282,9 +282,9 @@ TEST_CASE("an enum without values is reported and kept") {
 
 // Spec 01 §1.4.1 writes them `get:` and `set(value):`; spec 02 §2.2 requires
 // them synchronous.
-TEST_CASE("an async accessor and a getter with parentheses are reported and kept") {
+TEST_CASE("an async accessor is reported and kept") {
 	const Parsed parsed("extends Node\nvar x: int:\n\tasync set(v):\n\t\tpass\n\tget():\n\t\treturn 2\n");
-	CHECK(joined(diagnostic_lines(*parsed.file)) == "3:2: A setter or getter cannot be async.\n5:5: \"get\" is written without parentheses.\n");
+	CHECK(joined(diagnostic_lines(*parsed.file)) == "3:2: A setter or getter cannot be async.\n");
 	CHECK(parsed.kinds(parsed.slot(parsed.item(NodeKind::VarDecl), slot::Var::Accessors)) == Kinds{ NodeKind::SetterDecl, NodeKind::GetterDecl });
 }
 

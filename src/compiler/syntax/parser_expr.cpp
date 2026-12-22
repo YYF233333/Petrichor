@@ -466,6 +466,7 @@ bool Grammar::holds_types() const {
 Done Grammar::call_arguments() {
 	const Marker call = open();
 	p_.expect(TokenKind::ParenOpen, "\"(\"");
+	bool by_name = false;
 	while (!p_.line_failed() && !p_.at_kind(TokenKind::ParenClose)) {
 		if (p_.at_kind(TokenKind::Identifier) && p_.peek(1) == TokenKind::Equal) {
 			const Marker named = open();
@@ -473,7 +474,11 @@ Done Grammar::call_arguments() {
 			p_.advance();
 			expression();
 			close(named, NodeKind::NamedArg, bit(slot::Single::Value));
+			by_name = true;
 		} else {
+			if (by_name) {
+				p_.report(p_.at(), "An argument without a name comes before the named ones.");
+			}
 			expression();
 		}
 		if (!comma()) {
@@ -567,7 +572,8 @@ Done Grammar::array_literal() {
 	return close(array, NodeKind::ArrayLiteral);
 }
 
-// `{k: v}`, or `{name = v}`, one style per literal (spec 01 §1.4.2).
+// `{k: v}`, or `{name = v}` and `{"name" = v}`, one style per literal (spec 01
+// §1.4.2).
 Done Grammar::dictionary_literal() {
 	const Marker dictionary = open();
 	p_.advance();
@@ -580,7 +586,7 @@ Done Grammar::dictionary_literal() {
 		}
 		const TokenIndex start = p_.at();
 		const Marker entry = open();
-		const bool named = p_.at_kind(TokenKind::Identifier) && p_.peek(1) == TokenKind::Equal;
+		const bool named = (p_.at_kind(TokenKind::Identifier) || p_.at_kind(TokenKind::String)) && p_.peek(1) == TokenKind::Equal;
 		if (named) {
 			p_.advance();
 		} else {
@@ -590,7 +596,7 @@ Done Grammar::dictionary_literal() {
 		if (!first && lua != lua_style) {
 			p_.fail(p_.at(), "A dictionary is written with \":\" or \"=\" after every key, not both.");
 		} else if (lua && !named) {
-			p_.fail(start, "A key written with \"=\" is a name, as in { key = value }.");
+			p_.fail(start, "A key written with \"=\" is a name or a string, as in { key = value }.");
 		} else if (lua) {
 			p_.advance();
 		} else {
@@ -600,7 +606,7 @@ Done Grammar::dictionary_literal() {
 		lua_style = lua;
 		expression();
 		if (named) {
-			close(entry, NodeKind::NamedArg, bit(slot::Single::Value));
+			close(entry, NodeKind::NamedEntry, bit(slot::Single::Value));
 		} else {
 			close(entry, NodeKind::DictEntry, bit(slot::Entry::Key) | bit(slot::Entry::Value));
 		}
@@ -628,7 +634,7 @@ Done Grammar::lambda() {
 		p_.advance();
 	}
 	uint8_t slots = bit(slot::Func::Params) | bit(slot::Func::Body);
-	p_.params(TokenKind::ParenClose);
+	p_.check_optional(p_.params(), true);
 	if (p_.match(TokenKind::Arrow)) {
 		nested(1, Frame::Type);
 		slots |= bit(slot::Func::Return);

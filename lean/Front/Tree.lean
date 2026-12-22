@@ -100,6 +100,54 @@ def Ident.fits (loc : Loc) (name : Ident) : Bool := loc.first ≤ name.token && 
 def inferredFits (inferred : Bool) (type : Option TypeExpr) (value : Bool) : Bool :=
   !inferred || (type.isNone && value)
 
+/-- The parameters that a call may leave out come after the others, and `...xs`
+comes last and always may be left out (01 §1.4.1 item 3). -/
+def inOrder {α : Type} (rest optional : α → Bool) (params : List α) : Bool :=
+  go false params
+where
+  /-- `seen`: one that may be left out came before. -/
+  go (seen : Bool) : List α → Bool
+    | [] => true
+    | param :: params =>
+      if rest param then params.isEmpty && !optional param
+      else (optional param || !seen) && go (seen || optional param) params
+
+def Param.isRest : Param → Bool
+  | .mk _ rest .. => rest
+
+def Param.isElided : Param → Bool
+  | .mk _ _ _ _ _ elided _ => elided
+
+def Param.hasDefault : Param → Bool
+  | .mk _ _ _ _ _ _ default => default.isSome
+
+def Params.all (holds : Param → Bool) : Part (List Param) → Bool
+  | .present _ params => params.all holds
+  | .missing _ => true
+
+/-- A parameter that may be left out has its default where there is a body to
+use it, and `...` where there is none. -/
+def paramsSuit (body : Bool) : Part (List Param) → Bool :=
+  Params.all fun param => !(if body then param.isElided else param.hasDefault)
+
+def FuncTypeParam.isRest : FuncTypeParam → Bool
+  | .param _ rest .. => rest
+  | .missing _ => false
+
+def FuncTypeParam.isElided : FuncTypeParam → Bool
+  | .param _ _ elided _ => elided
+  | .missing _ => false
+
+/-- The arguments by position come before those by name. -/
+def argsInOrder : List Arg → Bool
+  | [] => true
+  | .value _ :: args => argsInOrder args
+  | .named .. :: args => args.all (· matches .named ..)
+
+/-- The entries are all `key: value` or all `name = value`. -/
+def oneStyle (entries : List DictEntry) : Bool :=
+  entries.all (· matches .entry ..) || entries.all (· matches .named ..)
+
 /-! ## The shape of each form -/
 
 mutual
@@ -145,7 +193,8 @@ def FuncTypeParam.raws : List FuncTypeParam → List Raw
   | param :: rest => param.raw :: FuncTypeParam.raws rest
 
 def FuncTypeParam.rawPart : Part (List FuncTypeParam) → Raw
-  | .present loc params => listed .list loc (FuncTypeParam.raws params)
+  | .present loc params =>
+    listed .list loc (FuncTypeParam.raws params) (whole := inOrder (·.isRest) (·.isElided) params)
   | .missing loc => Hole.missing.raw loc
 
 end
@@ -177,11 +226,11 @@ def Expr.raw : Expr → Raw
   | .getNode loc (some path) => leaf .getNode loc (data := 1 :: text path) (fits := sized path)
   | .getNode loc none => leaf .getNode loc (data := [0]) (whole := false)
   | .array loc elements => listed .arrayLiteral loc (Expr.raws elements)
-  | .dict loc entries => listed .dictLiteral loc (DictEntry.raws entries)
+  | .dict loc entries => listed .dictLiteral loc (DictEntry.raws entries) (whole := oneStyle entries)
   | .paren loc inner => slotted .paren loc fun | Slot.Single.value => some inner.raw
   | .lambda loc async name params ret body =>
     slotted .lambda loc (attrs := attributes [(.async, async)]) (data := identOption name)
-      (fits := name.all (·.fits loc)) fun
+      (fits := name.all (·.fits loc)) (whole := paramsSuit true params) fun
         | Slot.Func.annotations => none
         | .typeParams => none
         | .params => some (Param.rawPart params)
@@ -228,8 +277,8 @@ def DictEntry.raw : DictEntry → Raw
     slotted .dictEntry loc fun
       | Slot.Entry.key => some key.raw
       | .value => some value.raw
-  | .named loc name value =>
-    slotted .namedArg loc (data := ident name) (fits := name.fits loc) fun
+  | .named loc key value =>
+    slotted .namedEntry loc (data := text key) (fits := sized key) fun
       | Slot.Single.value => some value.raw
   | .missing loc => Hole.missing.raw loc
 
@@ -240,7 +289,7 @@ def DictEntry.raws : List DictEntry → List Raw
 def Link.raw : Link → Raw
   | .member loc name =>
     leaf .memberLink loc (data := identOption name) (fits := name.all (·.fits loc)) (whole := name.isSome)
-  | .call loc args => listed .callLink loc (Arg.raws args)
+  | .call loc args => listed .callLink loc (Arg.raws args) (whole := argsInOrder args)
   | .subscript loc index => slotted .subscriptLink loc fun | Slot.Single.value => some index.raw
   | .typeArgs loc args => listed .typeArgsLink loc (TypeExpr.raws args) (fits := !args.isEmpty)
   | .try_ loc => leaf .tryLink loc
@@ -263,7 +312,7 @@ def Param.raw : Param → Raw
   | .mk loc rest name type inferred elided default =>
     slotted .param loc (attrs := attributes [(.inferred, inferred), (.rest, rest), (.elided, elided)])
       (data := identOption name) (whole := name.isSome)
-      (fits := name.all (·.fits loc) && inferredFits inferred type (elided || default.isSome)
+      (fits := name.all (·.fits loc) && inferredFits inferred type default.isSome
         && !(elided && default.isSome)) fun
         | Slot.Param.type => TypeExpr.raw? type
         | .default => Expr.raw? default
@@ -273,7 +322,9 @@ def Param.raws : List Param → List Raw
   | param :: rest => param.raw :: Param.raws rest
 
 def Param.rawPart : Part (List Param) → Raw
-  | .present loc params => listed .list loc (Param.raws params)
+  | .present loc params =>
+    listed .list loc (Param.raws params)
+      (whole := inOrder (·.isRest) (fun param => param.isElided || param.hasDefault) params)
   | .missing loc => Hole.missing.raw loc
 
 def Annotation.raw : Annotation → Raw
@@ -436,14 +487,18 @@ def Group.raw {α : Type} (item : α → Raw) (group : Group α) (kind : NodeKin
 /-- The one parameter of a setter, whose type is the property's. -/
 def setterParams : Params → Bool
   | .present _ [] => true
-  | .present _ [.mk _ rest _ type inferred elided default] =>
-    !rest && type.isNone && !inferred && !elided && default.isNone
+  | .present _ [.mk _ rest _ type _ elided default] =>
+    !rest && type.isNone && !elided && default.isNone
   | .present .. => false
   | .missing _ => true
 
+/-- A signal says what it gives: all of it, always. -/
+def signalParams (params : Option Params) : Bool :=
+  params.all (Params.all fun param => !param.isRest && !param.isElided && !param.hasDefault)
+
 def Accessor.raw : Accessor → Raw
   | .setter loc params body =>
-    slotted .setterDecl loc (fits := setterParams params) fun
+    slotted .setterDecl loc (fits := setterParams params) (whole := !(params matches .present _ [])) fun
       | Slot.Setter.params => some (Param.rawPart params)
       | .body => some (Stmt.rawPart body)
   | .getter loc body =>
@@ -494,7 +549,8 @@ def StructMember.raw : StructMember → Raw
         | .accessors => none
   | .method loc annotations static async name typeParams params ret body =>
     slotted .funcDecl loc (attrs := attributes [(.static, static), (.async, async)])
-      (data := identOption name) (fits := name.all (·.fits loc)) (whole := name.isSome) fun
+      (data := identOption name) (fits := name.all (·.fits loc))
+      (whole := name.isSome && paramsSuit true params) fun
         | Slot.Func.annotations => rawAnnotations annotations
         | .typeParams => rawTypeParams typeParams
         | .params => some (Param.rawPart params)
@@ -513,12 +569,13 @@ def InterfaceMember.raw : InterfaceMember → Raw
       | .initializer => none
       | .accessors => none
   | .signal loc annotations name params =>
-    slotted .signalDecl loc (data := identOption name) (fits := name.all (·.fits loc)) (whole := name.isSome) fun
+    slotted .signalDecl loc (data := identOption name)
+      (fits := name.all (·.fits loc) && signalParams params) (whole := name.isSome) fun
       | Slot.Signal.annotations => rawAnnotations annotations
       | .params => Param.rawPart? params
   | .method loc annotations async name typeParams params ret =>
     slotted .funcDecl loc (attrs := attributes [(.async, async)]) (data := identOption name)
-      (fits := name.all (·.fits loc)) (whole := name.isSome) fun
+      (fits := name.all (·.fits loc)) (whole := name.isSome && paramsSuit false params) fun
         | Slot.Func.annotations => rawAnnotations annotations
         | .typeParams => rawTypeParams typeParams
         | .params => some (Param.rawPart params)
@@ -528,10 +585,17 @@ def InterfaceMember.raw : InterfaceMember → Raw
   | .pass loc => leaf .passStmt loc
   | .skipped loc => skippedRaw loc
 
-/-- `class_name` is of the file's class alone. -/
-def Item.inClass : Item → Bool
-  | .className .. => false
-  | _ => true
+/-- A class says each part of its head once: `names`, `bases` and `interfaces`
+say how many `class_name`, `extends` and `implements` lines may stand among its
+items. -/
+def headOnce (items : List Item) (names bases interfaces : Nat) : Bool :=
+  items.countP (· matches .className ..) ≤ names
+    && items.countP (· matches .extends_ _) ≤ bases
+    && items.countP (· matches .implements _) ≤ interfaces
+
+def ClassBody.items : ClassBody → List Item
+  | .block _ items => items
+  | .hole .. => []
 
 mutual
 
@@ -546,7 +610,9 @@ def Item.raw : Item → Raw
   | .comment loc => leaf .commentString loc
   | .class_ loc annotations pub name typeParams base interfaces body =>
     slotted .classDecl loc (attrs := attributes [(.pub, pub)]) (data := identOption name)
-      (fits := name.all (·.fits loc)) (whole := name.isSome) fun
+      (fits := name.all (·.fits loc)
+        && headOnce body.items 0 (if base.isSome then 0 else 1) (if interfaces.isSome then 0 else 1))
+      (whole := name.isSome) fun
         | Slot.Class.annotations => rawAnnotations annotations
         | .typeParams => rawTypeParams typeParams
         | .extends_ => base.map Extends.raw
@@ -570,7 +636,8 @@ def Item.raw : Item → Raw
         | .accessors => none
   | .func loc annotations pub static async name typeParams params ret body =>
     slotted .funcDecl loc (attrs := attributes [(.pub, pub), (.static, static), (.async, async)])
-      (data := identOption name) (fits := name.all (·.fits loc)) (whole := name.isSome) fun
+      (data := identOption name) (fits := name.all (·.fits loc))
+      (whole := name.isSome && paramsSuit body.isSome params) fun
         | Slot.Func.annotations => rawAnnotations annotations
         | .typeParams => rawTypeParams typeParams
         | .params => some (Param.rawPart params)
@@ -578,7 +645,7 @@ def Item.raw : Item → Raw
         | .body => body.map Stmt.rawPart
   | .signal loc annotations pub name params =>
     slotted .signalDecl loc (attrs := attributes [(.pub, pub)]) (data := identOption name)
-      (fits := name.all (·.fits loc)) (whole := name.isSome) fun
+      (fits := name.all (·.fits loc) && signalParams params) (whole := name.isSome) fun
         | Slot.Signal.annotations => rawAnnotations annotations
         | .params => Param.rawPart? params
   | .enum loc annotations pub name typeParams values =>
@@ -608,14 +675,13 @@ def Item.raws : List Item → List Raw
   | item :: rest => item.raw :: Item.raws rest
 
 def ClassBody.raw : ClassBody → Raw
-  | .block loc items =>
-    listed .block loc (Item.raws items) (fits := items.all Item.inClass) (whole := !items.isEmpty)
+  | .block loc items => listed .block loc (Item.raws items) (whole := !items.isEmpty)
   | .hole loc why => why.raw loc
 
 end
 
 def Root.raw : Root → Raw
-  | .file loc items => listed .file loc (Item.raws items)
+  | .file loc items => listed .file loc (Item.raws items) (fits := headOnce items 1 1 1)
   | .item of => of.raw
   | .accessor of => of.raw
   | .block of => Stmt.rawPart of

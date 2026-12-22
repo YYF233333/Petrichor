@@ -80,8 +80,9 @@ inline constexpr NodeIndex NO_NODE = 0xFFFFFFFFu;
 	N(Literal, Slots) /* a number, string, StringName, NodePath, true, false, null or None; its token's kind says which */ \
 	N(GetNode, Slots) /* `$path` or `%Name`: its own tokens are the path (token.h node_path_last) */ \
 	N(ArrayLiteral, List) /* element expressions */ \
-	N(DictLiteral, List) /* DictEntry nodes, or NamedArg nodes for `name = value`; mixing the two is an error, which the parser reports */ \
+	N(DictLiteral, List) /* DictEntry nodes or NamedEntry nodes; mixing the two is an error, which the parser reports */ \
 	N(DictEntry, Slots) /* `key: value`; slot::Entry */ \
+	N(NamedEntry, Slots) /* `key = value`, the key its first token: a name, which stands for itself as a string, or a string; slot::Single */ \
 	N(Paren, Slots) /* slot::Single; parentheses count as a level (spec §2.7) */ \
 	N(Lambda, Slots) /* slot::Func, without Annotations and TypeParams; attr::ASYNC; the name token is optional */ \
 	/* A postfix chain (spec §2.7 "a.f().g is (a.f()).g"): its first child \
@@ -90,7 +91,7 @@ inline constexpr NodeIndex NO_NODE = 0xFFFFFFFFu;
 	N(PostfixChain, List) \
 	N(MemberLink, Slots) /* `.name`; the name may be a keyword */ \
 	N(CallLink, List) /* `(args)`: expressions and NamedArg nodes */ \
-	N(NamedArg, Slots) /* `name = value` in a call or a dictionary; slot::Single */ \
+	N(NamedArg, Slots) /* `name = value` in a call; slot::Single */ \
 	/* `[e]`; slot::Single. After a name, `e` may be a type argument, which \
 	   only the declaration of the name tells (spec 01 §1.4.2). */ \
 	N(SubscriptLink, Slots) \
@@ -500,7 +501,7 @@ inline constexpr uint32_t MAX_TREE_DEPTH = 2048;
 //   (`class`, `class_name`, `var`, `const`, `func`, `signal`, `enum`,
 //   `struct`, `interface`, `for`, `var`, `func`, `@`, `.`), the modifiers
 //   before the keyword passed over;
-// - Param: its first identifier, after `...` when it has attr::REST;
+// - Param: its first identifier, after a `...`;
 // - EnumValue, PayloadField, TypeParam: its first token;
 // - NamedArg, FieldPattern: the identifier before `=`;
 // - NamedAccessor: the identifier after `=` (the function it names).

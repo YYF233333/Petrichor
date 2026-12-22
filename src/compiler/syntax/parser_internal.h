@@ -117,10 +117,16 @@ public:
 	// (its event 0xFFFFFFFF), and the annotations parsed are left to the node
 	// around, which the caller then closes as an Error or abandons.
 	TreeBuilder::Done annotations(uint8_t p_places);
-	// From `(` at the cursor, the parameters up to the closing bracket
-	// `p_close`, `)` for every caller: a List of Param that owns both brackets.
-	// Without `(` it fails as expect() does and gives a Missing node.
-	TreeBuilder::Done params(TokenKind p_close);
+	// The first `...` and the first default value in a list of parameters, by
+	// token, NO_TOKEN without one.
+	struct Optional {
+		TokenIndex elided = NO_TOKEN;
+		TokenIndex value = NO_TOKEN;
+	};
+	// From `(` at the cursor, the parameters up to `)`: a List of Param that
+	// owns both. Without `(` it fails as expect() does and gives a Missing node.
+	Optional params();
+	void check_optional(const Optional &p_optional, bool p_body);
 	TreeBuilder::Done block(); // a Block after a colon: inline or indented
 	TreeBuilder::Done statement();
 
@@ -235,7 +241,7 @@ private:
 	void class_annotation(FileHeader &r_header);
 	bool annotation_heads_class() const;
 	uint8_t class_header();
-	TreeBuilder::Done param_list(TokenKind p_close, bool p_signal);
+	Optional param_list(bool p_signal);
 	TreeBuilder::Done member_var(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs);
 	TreeBuilder::Done member_const(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs);
 	TreeBuilder::Done member_func(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs, bool p_abstract);

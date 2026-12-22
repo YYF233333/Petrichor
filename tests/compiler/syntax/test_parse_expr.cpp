@@ -378,14 +378,15 @@ TEST_CASE("`..` ends an array pattern") {
 }
 
 // Spec 01 §1.4.2: one style per literal, and a key before "=" is an
-// identifier.
+// identifier or a String literal.
 TEST_CASE("a dictionary is written with \":\" or \"=\" after every key, not both") {
 	CHECK(has_message(in_function("var d: Dictionary[String, int] = {a = 1, \"b\": 2}"), "not both"));
 	CHECK(has_message(in_function("var d: Dictionary[String, int] = {\"b\": 2, a = 1}"), "not both"));
-	CHECK(has_message(in_function("var d = {1 = 2}"), "A key written with \"=\" is a name, as in { key = value }."));
-	CHECK(has_message(in_function("var d = {\"a\" = 2}"), "A key written with \"=\" is a name, as in { key = value }."));
+	for (const char *key : { "1", "&\"a\"", "^\"a\"", "(\"a\")", "a.b" }) {
+		CHECK(has_message(in_function("var d = {" + std::string(key) + " = 2}"), "A key written with \"=\" is a name or a string, as in { key = value }."));
+	}
 	const std::pair<const char *, const char *> literals[] = {
-		{ "{ A = 1, B = 2 }", "DictLiteral(NamedArg(1) NamedArg(2))" },
+		{ "{ A = 1, \"b\" = 2, r'c' = A }", "DictLiteral(NamedEntry(1) NamedEntry(2) NamedEntry(A))" },
 		{ "{ A: 1, \"b\": A }", "DictLiteral(DictEntry(A 1) DictEntry(\"b\" A))" },
 	};
 	for (const auto &[source, tree] : literals) {

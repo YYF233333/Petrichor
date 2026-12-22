@@ -215,9 +215,9 @@ inductive Expr where
 inductive DictEntry where
   /-- `key: value`. -/
   | entry (loc : Loc) (key value : Expr)
-  /-- `name = value`, whose key is the name as a string. That a literal has only
-  one of the two forms is not the tree's to say: the parser reports it. -/
-  | named (loc : Loc) (name : Ident) (value : Expr)
+  /-- `name = value` or `"name" = value`. The key, the token `loc.first`, is the
+  name or the string's value. -/
+  | named (loc : Loc) (key : String) (value : Expr)
   | missing (loc : Loc)
 
 inductive Link where
@@ -431,14 +431,14 @@ info: kinds File:List ClassNameClause:Slots ExtendsClause:Slots ImplementsClause
   AssignStmt:Slots IfStmt:List IfBranch:Slots ElseBranch:Slots WhileStmt:Slots ForStmt:Slots
   MatchStmt:Slots MatchBranch:Slots ReturnStmt:Slots AssertStmt:List PassStmt:Slots
   BreakStmt:Slots ContinueStmt:Slots BreakpointStmt:Slots Name:Slots SelfExpr:Slots
-  Literal:Slots GetNode:Slots ArrayLiteral:List DictLiteral:List DictEntry:Slots Paren:Slots
-  Lambda:Slots PostfixChain:List MemberLink:Slots CallLink:List NamedArg:Slots
-  SubscriptLink:Slots TypeArgsLink:List TryLink:Slots BinaryChain:List Unary:Slots
-  Await:Slots Cast:Slots TypeTest:Slots TernaryChain:List TypeOperand:Slots TypeName:List
-  TypeSegment:List FuncType:Slots FuncTypeParam:Slots ParenType:Slots WildcardPattern:Slots
-  BindPattern:Slots ArrayPattern:List DictPattern:List DictPatternEntry:Slots
-  RestPattern:Slots ConstructorPattern:Slots FieldPattern:Slots ValuePattern:Slots
-  Error:List Missing:Slots TooDeep:List
+  Literal:Slots GetNode:Slots ArrayLiteral:List DictLiteral:List DictEntry:Slots
+  NamedEntry:Slots Paren:Slots Lambda:Slots PostfixChain:List MemberLink:Slots CallLink:List
+  NamedArg:Slots SubscriptLink:Slots TypeArgsLink:List TryLink:Slots BinaryChain:List
+  Unary:Slots Await:Slots Cast:Slots TypeTest:Slots TernaryChain:List TypeOperand:Slots
+  TypeName:List TypeSegment:List FuncType:Slots FuncTypeParam:Slots ParenType:Slots
+  WildcardPattern:Slots BindPattern:Slots ArrayPattern:List DictPattern:List
+  DictPatternEntry:Slots RestPattern:Slots ConstructorPattern:Slots FieldPattern:Slots
+  ValuePattern:Slots Error:List Missing:Slots TooDeep:List
 slot::Extends Target
 slot::ClassName TypeParams
 slot::Class Annotations TypeParams Extends Implements Body

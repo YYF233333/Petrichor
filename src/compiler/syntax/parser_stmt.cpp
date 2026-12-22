@@ -654,7 +654,7 @@ TreeBuilder::Done Parser::statement() {
 		case TokenKind::Return: {
 			advance();
 			uint8_t slots = 0;
-			if (!at_kind(TokenKind::Newline) && !at_kind(TokenKind::Dedent) && !at_kind(TokenKind::EndOfFile) && !(inline_lambdas_ > 0 && (ends_inline() || at_kind(TokenKind::Semicolon)))) {
+			if (!at_line_end() && !at_kind(TokenKind::Semicolon) && !(inline_lambdas_ > 0 && ends_inline())) {
 				expression();
 				slots = bit(slot::Single::Value);
 			}
@@ -1478,13 +1478,15 @@ TreeBuilder::Done Parser::member_const(const Start &p_decl, uint8_t p_slots, uin
 // (modules/gdscript/gdscript_parser.cpp:1773-1774).
 TreeBuilder::Done Parser::member_func(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs, bool p_abstract) {
 	expect_name("a function name");
-	params(TokenKind::ParenClose);
+	const Optional optional = params();
 	p_slots |= bit(slot::Func::Params);
 	if (match(TokenKind::Arrow)) {
 		type();
 		p_slots |= bit(slot::Func::Return);
 	}
-	if (p_abstract && !at_kind(TokenKind::Colon)) {
+	const bool body = !p_abstract || at_kind(TokenKind::Colon);
+	check_optional(optional, body);
+	if (!body) {
 		const TreeBuilder::Done done = finish(p_decl, NodeKind::FuncDecl, p_slots, p_attrs);
 		end_of_statement();
 		return done;
@@ -1498,7 +1500,7 @@ TreeBuilder::Done Parser::member_func(const Start &p_decl, uint8_t p_slots, uint
 TreeBuilder::Done Parser::signal_decl(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs) {
 	expect_name("a signal name");
 	if (at_kind(TokenKind::ParenOpen)) {
-		param_list(TokenKind::ParenClose, true);
+		param_list(true);
 		p_slots |= bit(slot::Signal::Params);
 	}
 	const TreeBuilder::Done done = finish(p_decl, NodeKind::SignalDecl, p_slots, p_attrs);
@@ -1506,19 +1508,31 @@ TreeBuilder::Done Parser::signal_decl(const Start &p_decl, uint8_t p_slots, uint
 	return done;
 }
 
-TreeBuilder::Done Parser::params(TokenKind p_close) {
-	return param_list(p_close, false);
+Parser::Optional Parser::params() {
+	return param_list(false);
 }
 
-// From "(", parameters up to the closing bracket; the List owns both. Those
-// of a signal have no rest parameter and may be named None, as in the old
-// parser (parser.cpp:1404-1449; open.md 1.4).
-TreeBuilder::Done Parser::param_list(TokenKind p_close, bool p_signal) {
+// A parameter that may be left out has its default where there is a body to
+// use it, and `...` where there is none (spec 01 §1.4.1 item 3).
+void Parser::check_optional(const Optional &p_optional, bool p_body) {
+	if (p_body && p_optional.elided != NO_TOKEN) {
+		report(p_optional.elided, "`...` stands for a default value where a function has no body; write the default here.");
+	} else if (!p_body && p_optional.value != NO_TOKEN) {
+		report(p_optional.value, "Without a body, a parameter that may be left out is written `x: T = ...`.");
+	}
+}
+
+// Parameters in parentheses; the List owns both. Those of a signal say what it
+// gives, so none may be left out or gather the rest, and they may be named None,
+// as in the old parser (parser.cpp:1404-1449; open.md 1.4).
+Parser::Optional Parser::param_list(bool p_signal) {
 	const Start list = start();
+	Optional optional;
 	expect(TokenKind::ParenOpen, "\"(\"");
 	bool after_rest = false;
-	while (!line_failed_ && !at_kind(p_close)) {
+	while (!line_failed_ && !at_kind(TokenKind::ParenClose)) {
 		const Start param = start();
+		const TokenIndex first = cursor_;
 		uint8_t slots = 0;
 		uint8_t attrs = 0;
 		if (after_rest) {
@@ -1547,16 +1561,31 @@ TreeBuilder::Done Parser::param_list(TokenKind p_close, bool p_signal) {
 				slots |= bit(slot::Param::Type);
 			}
 		}
-		if (at_kind(TokenKind::Equal) && is_rest) {
-			report(cursor_, "The rest parameter cannot have a default value.");
-		}
-		if (match(TokenKind::Equal)) {
+		if (at_kind(TokenKind::Equal) && (is_rest || p_signal)) {
+			// Dropped, so that no later stage meets it.
+			report(cursor_, is_rest ? "The rest parameter cannot have a default value." : "A signal's parameter cannot have a default value.");
+			const Start value = start();
+			advance();
+			if (!match(TokenKind::Ellipsis)) {
+				expression();
+			}
+			finish(value, NodeKind::Error);
+			attrs &= uint8_t(~attr::INFERRED);
+		} else if (match(TokenKind::Equal)) {
+			const TokenIndex value = cursor_;
 			if (match(TokenKind::Ellipsis)) {
-				attrs |= attr::ELIDED; // An interface method's (spec §3.9).
+				if (attrs & attr::INFERRED) {
+					report(value, "`...` says nothing of the parameter's type; write `x: T = ...`.");
+				}
+				attrs = attr::ELIDED;
+				optional.elided = std::min(optional.elided, value);
 			} else {
 				expression();
 				slots |= bit(slot::Param::Default);
+				optional.value = std::min(optional.value, value);
 			}
+		} else if (!is_rest && !line_failed_ && (optional.elided != NO_TOKEN || optional.value != NO_TOKEN)) {
+			report(first, "A parameter after one that may be left out needs a default value too.");
 		}
 		finish_or_drop(param, NodeKind::Param, slots, attrs | (is_rest ? attr::REST : 0));
 		after_rest = is_rest;
@@ -1564,8 +1593,9 @@ TreeBuilder::Done Parser::param_list(TokenKind p_close, bool p_signal) {
 			break;
 		}
 	}
-	expect(p_close, token_name(p_close));
-	return finish_or_missing(list, NodeKind::List);
+	expect(TokenKind::ParenClose, "\")\"");
+	finish_or_missing(list, NodeKind::List);
+	return optional;
 }
 
 // After `var x: T = v:`, the property's setter and getter (spec §4.4): `set
@@ -1599,8 +1629,8 @@ TreeBuilder::Done Parser::accessors(bool &r_inline) {
 }
 
 // `set(value): body` or `get: body` (spec 01 §1.4.1). `async`, which no
-// accessor takes (spec 02 §2.2), and `get()` are reported and leave no mark. A
-// second setter or getter is dropped as an Error.
+// accessor takes (spec 02 §2.2), is reported and leaves no mark. A second
+// setter or getter is dropped as an Error.
 void Parser::accessor(bool &r_setter, bool &r_getter) {
 	const Start node = start();
 	const bool is_async = at_word("async");
@@ -1631,9 +1661,8 @@ void Parser::accessor(bool &r_setter, bool &r_getter) {
 		expect(TokenKind::ParenClose, "\")\"");
 		finish_or_missing(params, NodeKind::List);
 		slots |= bit(slot::Setter::Params);
-	} else if (at_kind(TokenKind::ParenOpen)) {
-		report(cursor_, "\"get\" is written without parentheses.");
-		advance();
+	} else if (match(TokenKind::ParenOpen)) {
+		// `get():`, which means `get:`.
 		expect(TokenKind::ParenClose, "\")\"");
 	}
 	bool &taken = is_set ? r_setter : r_getter;
@@ -1811,7 +1840,7 @@ void Parser::struct_method() {
 	}
 	expect(TokenKind::Func, "\"func\"");
 	expect_name("a method name");
-	params(TokenKind::ParenClose);
+	check_optional(params(), true);
 	if (match(TokenKind::Arrow)) {
 		type();
 		slots |= bit(slot::Func::Return);
@@ -1895,7 +1924,7 @@ void Parser::interface_member() {
 	if (match(TokenKind::Signal)) {
 		expect_name("a signal name");
 		if (at_kind(TokenKind::ParenOpen)) {
-			param_list(TokenKind::ParenClose, true);
+			param_list(true);
 			slots |= bit(slot::Signal::Params);
 		}
 		finish(member, NodeKind::SignalDecl, slots);
@@ -1913,7 +1942,7 @@ void Parser::interface_member() {
 		return;
 	}
 	expect_name("a method name");
-	params(TokenKind::ParenClose);
+	check_optional(params(), false);
 	slots |= bit(slot::Func::Params);
 	if (match(TokenKind::Arrow)) {
 		type();
