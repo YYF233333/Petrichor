@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "AdmitGate", "corek-test", "coree-test"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "AdmitGate", "corek-test", "coree-test"]
 
 [leanOptions]
 autoImplicit = false
@@ -16,6 +16,11 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 # and the migration share.
 [[lean_lib]]
 name = "Types"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# Which types migration writes for unannotated containers.
+[[lean_lib]]
+name = "Migrate"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 [[lean_exe]]
