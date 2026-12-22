@@ -1,0 +1,22 @@
+extends Shelf[T]
+class_name Queue[T: Ranked.Before[T]]
+
+pub static var made := started()
+
+pub struct Ticket:
+	var item: T
+	var place: int = 0
+
+static func started() -> int:
+	print("start")
+	return 1
+
+pub func first() -> T:
+	var best := items[0]
+	for x in items:
+		if x.before(best):
+			best = x
+	return best
+
+pub func ticket() -> Ticket:
+	return Ticket(item = first())

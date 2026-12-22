@@ -1,0 +1,56 @@
+# §2.3 items 1 to 3 and 5 at run time: which declaration a name stands for.
+extends Node
+
+const LIMIT := 1
+static var count := 10
+
+class Base:
+	const FROM_BASE := "base"
+	static func word() -> String: return "base word"
+
+class Inner extends Base:
+	const LIMIT := 2
+
+	func seen() -> String:
+		return str(LIMIT) + " " + FROM_BASE + " " + str(count) + " " + word()
+
+	func hidden(count: int) -> int:
+		return count + LIMIT
+
+static func word() -> String:
+	return "outer word"
+
+
+#> 2.3.3b: what is local, then the class with its bases, then the classes around it, then the project and the engine
+#> call order()
+#>   2 base 10 base word
+#>   7
+#>   outer word 1
+#>   0
+@reflect func order() -> void:
+	print(Inner.new().seen())
+	print(Inner.new().hidden(5))
+	print(word(), " ", LIMIT)
+	print(SIDE_LEFT)
+
+
+#> 2.3.3b: a name of the engine can be taken by the class
+#> call engine_name()
+#>   mine
+const KEY_A := "mine"
+
+@reflect func engine_name() -> void:
+	print(KEY_A)
+
+
+#> 2.6.1d: a weak reference does not hold the object, and gives none when it is gone
+#> call weak()
+#>   a
+#>   drop a
+#>   true
+@reflect func weak() -> void:
+	var item: Item? = Item.new("a")
+	var ref := weakref(item.unwrap())
+	print((ref.get_ref() as Item).unwrap().name)
+	item = None
+	print(ref.get_ref() == None)

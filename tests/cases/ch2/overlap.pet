@@ -1,0 +1,83 @@
+# §3.1.3 item 1 and §2.1.3 item 2: two sets of requirements that one class could meet, or none.
+
+interface Plain:
+	func act() -> void
+
+interface WithNumber:
+	func act(n: int) -> void
+
+interface GivesNode:
+	func make() -> Node
+
+interface GivesControl:
+	func make() -> Control
+
+interface GivesInt:
+	func make() -> int
+
+interface Later:
+	async func make() -> Node
+
+interface Hp:
+	var hp: int
+
+interface HpRead:
+	@readonly var hp: int
+
+interface HpFloat:
+	var hp: float
+
+interface HpMethod:
+	func hp() -> int
+
+interface Told:
+	signal told(n: int)
+
+interface ToldText:
+	signal told(s: String)
+
+
+#> 3.1.3.1b 3.1.3.1c 3.1.3.1d 3.1.3.1e: a test between interfaces is refused where no class can have both
+func tests(p: Plain, n: GivesNode, hp: Hp, t: Told) -> void:
+	print(p is WithNumber)
+	print(n is GivesControl)
+	print(n is GivesInt)  #! not_testable at `GivesInt`
+	print(n is Later)  #! not_testable at `Later`
+	print(hp is HpRead)
+	print(hp is HpFloat)  #! not_testable at `HpFloat`
+	print(hp is HpMethod)  #! not_testable at `HpMethod`
+	print(t is ToldText)  #! not_testable at `ToldText`
+
+
+#> 2.1.3.2a 2.1.3.2b: parents that ask for the same are one, of others one has to serve for all
+interface Both extends GivesNode, GivesControl:
+	pass
+
+func closest(b: Both) -> Control:
+	return b.make()
+
+interface Reads extends Hp, HpRead:
+	pass
+
+func writes(r: Reads) -> void:
+	r.hp = 1
+
+interface Neither extends Plain, WithNumber:  #! parents_clash at `Neither`
+	pass
+
+interface Said extends Plain, WithNumber:
+	func act(n: int = ...) -> void
+
+
+#> 2.6.3.2b 2.1.3.3: a method that overrides and implements meets both
+class Maker:
+	pub func make() -> Node: return Node.new()
+
+class NodeMaker extends Maker implements GivesNode:
+	pass
+
+class ControlMaker extends Maker implements GivesControl:
+	func make() -> Control: return Control.new()
+
+class NoControlMaker extends Maker implements GivesControl:
+	func make() -> Node: return Node.new()  #! override at `make`
