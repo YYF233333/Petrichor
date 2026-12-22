@@ -23,6 +23,10 @@
 // since (`Facts::since`) without asking, an item once it is right itself. At the first
 // other answer the questions after it mean nothing any more, and the call is made again.
 //
+// While its questions are gone through, an item waits for the one that it has come to, as
+// if its call had been made: the answers before are the same, so the call would ask for
+// that one too. So a cycle can close there as well. `Result::of_file` is the exception.
+//
 // All of it goes with loops and an own stack of what waits: a project can have chains of
 // thousands of items.
 
@@ -33,7 +37,9 @@
 
 #include <atomic>
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <unordered_set>
 #include <variant>
 #include <vector>
 
@@ -77,11 +83,12 @@ public:
 	// the whole list also where one of it needs an input, so that `Needs` has as many as
 	// can be told at once.
 	Ended items(const std::vector<wire::Item> &p_items, const StopFlag &p_stop);
-	// The headers and types of all files before the first file, so that a call for a file
-	// seldom has to be made twice. The summaries in its result become the results of its
-	// `body` items, with what the call for the file has asked.
+	// `Inputs::heads` of all files before the first file. The summaries in the result of a
+	// file become the results of its `body` items (Result::of_file). An item that is right
+	// in this state already keeps its result: something that the file asked for may rest
+	// on it.
 	Ended files(const std::vector<uint32_t> &p_files, const StopFlag &p_stop);
-	Ended saved(const std::vector<uint32_t> &p_files, const StopFlag &p_stop);
+	Ended saved(const std::vector<std::optional<uint32_t>> &p_files, const StopFlag &p_stop);
 	// The answer is not kept.
 	Ended probe(const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer);
 	Ended texts(const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer);
@@ -103,11 +110,14 @@ public:
 	void distrust_since() { distrust_since_ = true; }
 
 private:
+	class Run;
 	PetrichorFront front_;
 	Store *store_;
 	const Facts *facts_ = nullptr;
 	const Inputs *inputs_ = nullptr;
 	Counts counts_;
+	uint64_t body_revision_ = 0;
+	std::unordered_set<wire::Bytes, Store::BytesHash> called_bodies_;
 	bool distrust_since_ = false;
 };
 

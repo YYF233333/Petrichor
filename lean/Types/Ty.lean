@@ -542,7 +542,7 @@ structure Hier where
   member?     : OwnerRef → NameId → Option Member
   /-- A number of declared structs and enums that is not too small. It bounds
   the search through declarations that name each other (§3.6). -/
-  declCount : Nat
+  declCount : Unit → Nat
 
 def Hier.object (H : Hier) : Ty := .cls (.engine H.objectId) []
 def Hier.node (H : Hier) : Ty := .cls (.engine H.nodeId) []

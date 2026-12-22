@@ -138,7 +138,13 @@ struct BodyIdHash {
 // The project's interners, which live as long as the project service and
 // are shared by every thread and every snapshot (B6b owns the one instance;
 // tests make their own).
+//
+// Lean knows some numbers without asking (lean/Front/Decls.lean), so every table has them
+// from its start: the words of the language in their order (compiler/words.gen.h), and
+// then the prelude's file and its declarations (outline/decl_facts.h).
 struct ProjectTables {
+	ProjectTables();
+
 	NameTable names;
 	PathTable paths;
 	DeclPathTable decl_paths;

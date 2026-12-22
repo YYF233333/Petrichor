@@ -179,10 +179,20 @@ env.Command(
 # lean/lakefile.toml looks for in build/gen/lean, whatever the API version.
 import language_gen
 
-env.Command(
+lean_words = env.Command(
     [build_dir + "/gen/compiler/words.gen.h", "build/gen/lean/Language/Words.lean"],
     [File("tests/core-e/pending/methods.txt"), File("src/compiler/language_gen.py"), File("src/fresh.py")],
     Action(lambda target, source, env: language_gen.generate(str(target[0]), "build/gen/lean"), "Generating $TARGETS"),
+)
+
+# The kinds of syntax node as the parser's headers have them, for Lean.
+sys.path.insert(0, Dir("src/compiler/syntax").abspath)
+import gen_lean_kinds
+
+lean_kinds = env.Command(
+    "build/gen/lean/SyntaxKinds.lean",
+    [File("src/compiler/syntax/" + f) for f in ("cst.h", "token.h", "gen_lean_kinds.py")],
+    Action(lambda target, source, env: gen_lean_kinds.generate(str(source[0]), str(source[1]), str(target[0])), "Generating $TARGET"),
 )
 
 # The operation table: src/ops/ops.txt, and the scalar primitives written in
@@ -373,33 +383,15 @@ exec_env = ops_env.Clone()
 exec_library = exec_env.StaticLibrary(build_dir + "/petrichor_exec" + shared_suffix + exec_env["LIBSUFFIX"], Glob(build_dir + "/src/exec/*.cpp") + [exec_gen_dir + "kformat.gen.cpp"])
 
 
-# `scons library`: the GDExtension library, the executor and src/adapter with
-# godot-cpp, into tests/exec/project/bin. Only when asked for: the compiler
-# tests need neither.
-if "library" in COMMAND_LINE_TARGETS:
-    godot_cpp_env.fs.chdir(Dir("thirdparty/godot-cpp"), change_os_dir=True)
-    try:
-        godot_cpp_env.GodotCPP()
-    finally:
-        godot_cpp_env.fs.chdir(Dir("#"), change_os_dir=True)
-    library_env = godot_cpp_env.Clone()
-    library_env.Append(CPPPATH=["src/", build_dir + "/gen"])
-    library_env.Prepend(LIBS=[exec_library, ops_library])
-    # The editor's library also runs the front end (src/adapter/build.h); a
-    # game's only loads what the editor built.
-    if env["target"] == "editor":
-        library_env.Prepend(LIBS=[compiler_library])
-    # The Lean library beside it, which the adapter loads by its name
-    # (src/admit/lean_library.py). On macOS of the host's architecture alone,
-    # that of the toolchain's Init and Std.
-    sys.path.insert(0, Dir("src/admit").abspath)
-    import lean_library
+# `scons lean_library`: the library that Lean's part of the compiler is in
+# (src/admit/lean_library.py), which the adapter loads by its name from beside its own.
+# On macOS of the host's architecture alone, that of the toolchain's Init and Std.
+sys.path.insert(0, Dir("src/admit").abspath)
+import lean_library
 
-    platform = env["platform"]
-    admit_name = lean_library.file_name(platform, lean_library.host_arch() if platform == "macos" else env["arch"])
-    library_env.Textfile(build_dir + "/gen/admit/library.gen.h", [f'#define PETRICHOR_ADMIT_LIBRARY "{admit_name}"'])
-    library = library_env.SharedLibrary("tests/exec/project/bin/petrichor" + env["suffix"] + env["SHLIBSUFFIX"], Glob(build_dir + "/src/adapter/*.cpp"))
-    library_env.NoCache(library)
+platform = env["platform"]
+admit_name = lean_library.file_name(platform, lean_library.host_arch() if platform == "macos" else env["arch"])
+if {"library", "lean_library"} & set(COMMAND_LINE_TARGETS):
     admit_roots = ["lean", "build/gen/lean"]
     admit_sources = "build/admit/sources"
 
@@ -426,22 +418,48 @@ if "library" in COMMAND_LINE_TARGETS:
         lean_library.fetch(admit_sources)
         lean_library.build_runtime(target, admit_sources, toolchain, lean_prefix(), GetOption("num_jobs"))
 
+    # The entries and what they import, each once.
+    def admit_lean_files(roots):
+        return list(dict.fromkeys(f for entry in ("lean/Admit.lean", "lean/Front/Entry.lean") for f in format_gen.lean_files(entry, roots)))
+
     def build_admit_library(target, toolchain):
         roots = [os.path.abspath(r) for r in admit_roots]
         modules = []
-        for path in format_gen.lean_files("lean/Admit.lean", roots):
+        for path in admit_lean_files(roots):
             root = next(r for r in roots if path.startswith(r + os.sep))
             modules.append(os.path.splitext(os.path.relpath(path, root))[0].replace(os.sep, "."))
-        lean_library.build_library(target, str(admit_runtime[0]), toolchain, shutil.which("lake"), lean_prefix(), "src/admit/admit.cpp", modules, GetOption("num_jobs"))
+        lean_library.build_library(target, str(admit_runtime[0]), toolchain, shutil.which("lake"), lean_prefix(), modules, GetOption("num_jobs"))
 
     admit_runtime = env.Command("build/admit/" + platform + "/libleanrt.a", [File("src/admit/lean_library.py"), File("src/admit/runtime_start.cpp"), File("lean/lean-toolchain")], admit_action(build_admit_runtime, "Building Lean's runtime from source"))
     admit_library = env.Command(
         "tests/exec/project/bin/" + admit_name,
-        admit_runtime + [File(f) for f in ("src/admit/admit.cpp", "src/admit/admit.h", "lean/lakefile.toml", "lean/lean-toolchain", lean_gen[0])] + [File(f) for f in format_gen.lean_files("lean/Admit.lean")],
+        admit_runtime + [File(f) for f in lean_library.SOURCES + lean_library.HEADERS + ["lean/lakefile.toml", "lean/lean-toolchain", lean_gen[0], lean_kinds[0], lean_words[1]]] + [File(f) for f in admit_lean_files(["lean"])],
         admit_action(build_admit_library, "Linking $TARGET"),
     )
     env.SideEffect(lake_runs, admit_runtime + admit_library)
-    Alias("library", [library, admit_library])
+    Alias("lean_library", admit_library)
+    Alias("library", admit_library)
+
+# `scons library`: the GDExtension library, the executor and src/adapter with
+# godot-cpp, into tests/exec/project/bin. Only when asked for: the compiler
+# tests need neither.
+if "library" in COMMAND_LINE_TARGETS:
+    godot_cpp_env.fs.chdir(Dir("thirdparty/godot-cpp"), change_os_dir=True)
+    try:
+        godot_cpp_env.GodotCPP()
+    finally:
+        godot_cpp_env.fs.chdir(Dir("#"), change_os_dir=True)
+    library_env = godot_cpp_env.Clone()
+    library_env.Append(CPPPATH=["src/", build_dir + "/gen"])
+    library_env.Prepend(LIBS=[exec_library, ops_library])
+    # The editor's library also runs the front end (src/adapter/build.h); a
+    # game's only loads what the editor built.
+    if env["target"] == "editor":
+        library_env.Prepend(LIBS=[compiler_library])
+    library_env.Textfile(build_dir + "/gen/admit/library.gen.h", [f'#define PETRICHOR_ADMIT_LIBRARY "{admit_name}"'])
+    library = library_env.SharedLibrary("tests/exec/project/bin/petrichor" + env["suffix"] + env["SHLIBSUFFIX"], Glob(build_dir + "/src/adapter/*.cpp"))
+    library_env.NoCache(library)
+    Alias("library", library)
 
 
 # The Core-K programs of the tests as artifacts that Lean writes, each with

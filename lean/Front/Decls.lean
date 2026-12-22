@@ -1,5 +1,6 @@
-import Types
 import CoreK.Loc
+import Language.Words
+import Types
 
 /-
 What the front end asks about the declarations of the project and the engine
@@ -697,6 +698,19 @@ def _root_.Types.MemberKind.compared : MemberKind → List Ty
   | .prop r w => r :: w.toList
   | .signal _ | .other | .unknown => []
 
+/-! ## The language's own declarations
+
+They are in the prelude (src/compiler/outline/decl_facts.cpp), a script of its own. C++
+takes its file and its declarations in before any other (base::ProjectTables), so their
+numbers are fixed, like those of the words. -/
+
+def conversionError : DeclId := ⟨0, 1⟩
+def cancelReason : DeclId := ⟨0, 3⟩
+
+/-- `Object`, below which every class stands: the base in place of a wrong
+one. -/
+def object : ClassApp := ⟨.engine Word.Object, []⟩
+
 /-! ## The view -/
 
 structure DeclView where
@@ -709,9 +723,6 @@ variable (v : DeclView)
 def decl? (d : DeclId) : Option Decl := v.fact (.decl d)
 
 def name (s : String) : NameId := v.fact (.name s)
-
-/-- It carries the annotation `@s`. -/
-def marked (e : Decl) (s : String) : Bool := e.annotations.contains (v.name s)
 
 /-- The type of the part is written in the source. -/
 def written (d : DeclId) (p : Part) : Bool :=
@@ -981,7 +992,7 @@ def scriptNames (d : DeclId) : List NameId :=
     -- The cases of an anonymous enum are names of the class.
     | some { kind := .enum_, name := none, .. } => (v.membersOf m .case).map (·.1)
     | _ => []
-  own.eraseDups.filter fun n => n != v.name "_init" && n != v.name "_static_init"
+  own.eraseDups.filter fun n => n != Word._init && n != Word._static_init
 
 /-- The class `d` or a script class above it declares the method `n` as `pub`,
 so that every method overriding it is public too (§2.4). `depth` bounds the
@@ -1019,7 +1030,7 @@ def scriptMember? (d m : DeclId) (e : Decl) : Option Member :=
   | .var =>
     if e.static then some ⟨pub, .other⟩
     else some ⟨pub, known ((v.item (.type m .value)).map fun t =>
-      .prop t.ty (if ofIface && v.marked e "readonly" then none else some t.ty))⟩
+      .prop t.ty (if ofIface && e.annotations.contains Word.readonly then none else some t.ty))⟩
   | .func =>
     if e.static then some ⟨pub, .other⟩
     else some
@@ -1074,19 +1085,15 @@ def member? (o : OwnerRef) (n : NameId) : Option Member :=
 
 /-! ### The view as the type relations read it -/
 
-/-- The two declarations of the language's own (§2.6.1), by the names that no
-other meaning can take (§2.1.1). -/
-def language (s : String) : DeclId :=
-  (v.fact (.global (v.name s))).findSome? (fun | .decl d => some d | _ => none) |>.getD default
-
+/-- The relations ask for it at every step, so it is made without a question. -/
 def hier : Hier where
-  objectId := v.name "Object"
-  refCountedId := v.name "RefCounted"
-  resourceId := v.name "Resource"
-  packedSceneId := v.name "PackedScene"
-  nodeId := v.name "Node"
-  conversionErrorId := v.language "ConversionError"
-  cancelReasonId := v.language "CancelReason"
+  objectId := Word.Object
+  refCountedId := Word.RefCounted
+  resourceId := Word.Resource
+  packedSceneId := Word.PackedScene
+  nodeId := Word.Node
+  conversionErrorId := conversionError
+  cancelReasonId := cancelReason
   positional i := v.name s!"_{i}"
   cls? := v.cls?
   iface? := v.iface?
@@ -1100,7 +1107,7 @@ def hier : Hier where
   caseNumber? := v.caseNumber?
   memberNames := v.memberNames
   member? := v.member?
-  declCount := (v.fact .counts).datas
+  declCount _ := (v.fact .counts).datas
 
 end DeclView
 
