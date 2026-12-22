@@ -119,23 +119,8 @@ class Solver::Run final : public Items {
 
 	bool stopped() const { return stop_ != Stop::No || !error_.empty(); }
 
-	const Result *current(const Bytes &p_key) const {
-		const Result *item = store_.item(p_key);
-		if (!item) {
-			return nullptr;
-		}
-		const Result *owner = item;
-		if (item->cycle) {
-			owner = store_.item(wire::encode(item->cycle->front()));
-			if (!owner || owner->cycle != item->cycle) {
-				return nullptr;
-			}
-		}
-		return owner->checked == revision_ ? item : nullptr;
-	}
-
 	const Bytes *find(const Item &p_item) const override {
-		const Result *result = current(wire::encode(p_item));
+		const Result *result = store_.right(wire::encode(p_item));
 		return result ? &result->answer : nullptr;
 	}
 
@@ -307,7 +292,7 @@ class Solver::Run final : public Items {
 
 	void request(const Item &p_item) {
 		Bytes key = wire::encode(p_item);
-		if (current(key)) {
+		if (store_.right(key)) {
 			solver_.counts_.reused++;
 			return;
 		}
@@ -387,7 +372,7 @@ class Solver::Run final : public Items {
 			}
 			const Item item{ Item::Body{ id } };
 			Bytes key = wire::encode(item);
-			if (current(key)) {
+			if (store_.right(key)) {
 				if (solver_.called_bodies_.count(key)) {
 					twice++;
 				}
@@ -525,6 +510,7 @@ class Solver::Run final : public Items {
 public:
 	Run(Solver &r_solver, const StopFlag &p_stop) :
 			solver_(r_solver), store_(*r_solver.store_), facts_(*r_solver.facts_), inputs_(*r_solver.inputs_), stop_(p_stop), revision_(facts_.revision()) {
+		store_.state_ = revision_;
 		if (revision_ != solver_.body_revision_) {
 			solver_.body_revision_ = revision_;
 			solver_.called_bodies_.clear();

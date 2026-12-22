@@ -476,6 +476,9 @@ std::vector<Diagnostic> reports_of(uint32_t p_file, const Store &p_store, const 
 		all.add(report);
 	}
 	const Result *file = p_store.file(p_file);
+	if (file && file->checked != p_store.state()) {
+		file = nullptr;
+	}
 	wire::FileSaid said;
 	if (file && wire::decode(file->said, said)) {
 		for (const auto &[decl, of_decl] : said.decls) {
