@@ -1,15 +1,14 @@
 """Compares what the compiler reports for the cases with their marks.
 
-    python tests/cases/run.py [CASES] [--front DIR] [--program EXE] [--mutants [MOST]] [--only TEXT] [--warnings]
+    python tests/cases/run.py [CASES] [--front DIR] [--program EXE] [--library LIB] [--mutants [MOST]] [--only TEXT] [--warnings]
 
 - CASES is the folder with the cases (its README.md says what a mark is), this one
   without it. It can be that of another worktree.
 - --program names the `case_reports` that every program goes through, in one process.
-  Without it that is the one that `scons case_reports` builds in this tree. For the
-  parser of another tree, build tests/cases/case_reports.cpp there. It needs only
-  src/compiler/base and src/compiler/syntax:
-  `clang++ -std=c++17 -O1 -Isrc -o build/case_reports.exe CASE_REPORTS src/compiler/base/*.cpp src/compiler/syntax/*.cpp`,
-  without syntax/tree_wire.cpp, and on Windows with `-Wl,/STACK:8388608`.
+  Without it that is the one that `scons case_reports` builds in this tree. It can be
+  that of another worktree.
+- --library names the Lean library that `scons lean_library` builds, also from another
+  worktree. Without it only the parser speaks, and all other marks wait.
 - --mutants takes the programs that mutants.py makes, at most MOST from each one (20).
 - --only takes the programs with TEXT in their names, and shows all that is reported
   for them.
@@ -49,7 +48,8 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PROGRAM = ROOT / "tests" / "compiler" / "bin" / ("case_reports.exe" if sys.platform == "win32" else "case_reports")
 STATES = ("found", "elsewhere", "missed", "waiting")
-LEFT_OUT = re.compile(r"(\w+): not written yet")
+# The entry of the front end does not name the part yet (lean/Front/Entry.lean, notWritten).
+LEFT_OUT = re.compile(r"could not compile (?:(\w+): not written yet|this)\.")
 SECONDS = 600
 SHOWN = 60
 ENDS = 10  # So often a process can end early before the run gives up.
@@ -146,7 +146,7 @@ def mutated(most):
 # The reports.
 
 
-def reports_of(projects, program, r_ended):
+def reports_of(projects, command, r_ended):
     """name -> its reports. Where a process ends early goes into r_ended, and another one takes the rest."""
     found, runs, left = {}, set(), list(projects)
     while left:
@@ -159,7 +159,7 @@ def reports_of(projects, program, r_ended):
                         f.write(f"file {len(file.bytes)} {file.path}\n".encode() + file.bytes + b"\n")
             with out.open("wb") as f:
                 try:
-                    process = subprocess.run([program, into], stdout=f, stderr=subprocess.PIPE, timeout=SECONDS)
+                    process = subprocess.run([command[0], into, *command[1:]], stdout=f, stderr=subprocess.PIPE, timeout=SECONDS)
                     why = f"exit code {process.returncode} {process.stderr.decode(errors='replace').strip()}"
                 except subprocess.TimeoutExpired:
                     why = f"no end after {SECONDS} s"
@@ -183,7 +183,8 @@ def reports_of(projects, program, r_ended):
 
 
 def placed(project, path, begin, _, severity, code, text):
-    data = next(f.bytes for f in project.files if f.path == path)
+    # The language's own declarations are in a file of the compiler.
+    data = next((f.bytes for f in project.files if f.path == path), b"")
     starts = [0, *(m.end() for m in re.finditer(b"\n", data))]
     line = bisect.bisect_right(starts, int(begin))
     # A byte order mark is no part of the first line.
@@ -231,9 +232,9 @@ class Parts:
 
 def compare(project, reports, parts, r_count, r_wrong):
     """Counts by (part, state), and puts what is wrong into r_wrong as (source:line, mark, reports)."""
-    where = lambda path, line: next(f"{f.source}:{f.line + line - 1}" for f in project.files if f.path == path)
-    out = {m[1] for r in reports if r.code == "internal" and (m := LEFT_OUT.fullmatch(r.text))}
-    left = [r for r in reports if r.code != "internal" or not LEFT_OUT.fullmatch(r.text)]
+    where = lambda path, line: next((f"{f.source}:{f.line + line - 1}" for f in project.files if f.path == path), path)
+    out = {m[1] or "not named" for r in reports if r.code == "internal" and (m := LEFT_OUT.search(r.text))}
+    left = [r for r in reports if r.code != "internal" or not LEFT_OUT.search(r.text)]
     fits = lambda m, r: m.path == r.path and m.line == r.line and m.begin <= r.column < m.end and m.code == r.code
     missing = []
     for mark in project.marks:
@@ -269,6 +270,7 @@ def main():
     options.add_argument("cases", nargs="?", type=pathlib.Path, default=pathlib.Path(__file__).parent)
     options.add_argument("--front", type=pathlib.Path, default=ROOT / "tests" / "front")
     options.add_argument("--program", type=pathlib.Path, default=PROGRAM)
+    options.add_argument("--library", type=pathlib.Path)
     options.add_argument("--mutants", nargs="?", type=int, const=20)
     options.add_argument("--only")
     options.add_argument("--warnings", action="store_true")
@@ -282,7 +284,7 @@ def main():
         print("no such program")
         return 1
     count, wrong, ended = collections.Counter(), collections.defaultdict(list), []
-    reports, runs = reports_of(projects, given.program, ended)
+    reports, runs = reports_of(projects, [given.program, *([given.library] if given.library else [])], ended)
     parts, waits = Parts(given.front, runs), collections.Counter()
     for project in projects:
         if project.name in reports:

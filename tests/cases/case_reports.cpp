@@ -1,7 +1,8 @@
 // Prints what the compiler reports for many small projects, for tests/cases/run.py.
 //
-//     case_reports PROJECTS
+//     case_reports PROJECTS [LIBRARY]
 //
+// LIBRARY is the Lean library (`scons lean_library`). Without it only the parser speaks.
 // PROJECTS is a file with one entry after the other:
 //
 //     project NAME
@@ -9,22 +10,26 @@
 //
 // On the output, with tabs between the fields and one line for each:
 //
-//     runs PART...            first of all: the parts of the front end that are in here
+//     runs PART...            first of all: `parser`, and `lean` with a library
 //     report NAME PATH BEGIN END SEVERITY CODE TEXT       (offsets in bytes)
 //     done NAME               after a project, so that a crash shows in which it was
 //
 // One process for all of them, since the engine's classes have to be read only once.
 
-#include "compiler/base/decl_id.h"
-#include "compiler/syntax/parser.h"
+#include "compiler/base/stack.h"
+#include "compiler/front/input.h"
+#include "compiler/front/reports.h"
+#include "compiler/front/solver.h"
+#include "front/load_front.h"
+#include "front/project_files.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -33,13 +38,14 @@
 #endif
 
 namespace base = petrichor::compiler::base;
-namespace syntax = petrichor::compiler::syntax;
+namespace front = petrichor::compiler::front;
+namespace tests = petrichor::tests;
 
 namespace {
 
 struct Project {
 	std::string name;
-	std::vector<std::pair<std::string, std::string>> files; // Path and bytes.
+	tests::FileBytes files;
 };
 
 // Takes what stands before the next `p_end` off the front of `r_rest`.
@@ -65,7 +71,7 @@ bool read(std::string_view p_text, std::vector<Project> &r_projects) {
 		if (size >= p_text.size() || p_text[size] != '\n') {
 			return false;
 		}
-		r_projects.back().files.emplace_back(path, p_text.substr(0, size));
+		r_projects.back().files.emplace(path, p_text.substr(0, size));
 		p_text.remove_prefix(size + 1);
 	}
 	return true;
@@ -83,27 +89,62 @@ const char *name_of(base::Severity p_severity) {
 	return "hint";
 }
 
-void print(const Project &p_project, const std::string &p_path, const base::Diagnostic &p_report) {
-	std::string text = p_report.message;
-	for (char &c : text) {
-		c = c == '\t' || c == '\n' || c == '\r' ? ' ' : c;
-	}
-	const std::string code = p_report.severity == base::Severity::Error ? p_report.code : p_report.warning;
-	std::printf("report\t%s\t%s\t%u\t%u\t%s\t%s\t%s\n", p_project.name.c_str(), p_path.c_str(), p_report.location.span.begin, p_report.location.span.end, name_of(p_report.severity), code.c_str(), text.c_str());
-}
+// Prints the reports about projects, one after the other.
+class Printer {
+public:
+	explicit Printer(PetrichorFront p_front) :
+			front_(p_front) {}
 
-void check(const Project &p_project) {
-	base::ProjectTables tables;
-	for (const auto &[path, bytes] : p_project.files) {
-		if (path.size() < 4 || path.compare(path.size() - 4, 4, ".pet") != 0) {
-			continue;
+	void check(const Project &p_project) {
+		// The tables of the project before have the engine's classes already.
+		project_ = std::make_unique<tests::ProjectFiles>(p_project.files, project_.get());
+		front::Store store;
+		if (front_) {
+			work(p_project, store);
 		}
-		const std::shared_ptr<const syntax::ParsedFile> file = syntax::parse(tables.paths.intern("res://" + path), base::SourceText::make(bytes));
-		for (const base::Diagnostic &report : file->diagnostics) {
-			print(p_project, path, report);
+		base::ProjectTables &tables = project_->tables();
+		const front::Places places(tables, project_->decls(), nullptr);
+		for (const auto &script : project_->decls().scripts()) {
+			for (const base::Diagnostic &report : reports_of(script.outline->file.index(), store, places, project_->decls())) {
+				const std::string_view path = tables.paths.text(report.location.file);
+				print(p_project, path.empty() ? std::string("prelude") : std::string(path.substr(6)), report);
+			}
 		}
 	}
-}
+
+private:
+	void work(const Project &p_project, front::Store &r_store) {
+		const front::StopFlag go{ front::Stop::No };
+		const front::ScriptInputs inputs(project_->decls());
+		std::vector<front::wire::Item> items;
+		for (const auto &script : project_->decls().scripts()) {
+			const std::vector<front::wire::Item> heads = inputs.heads(script.outline->file.index());
+			items.insert(items.end(), heads.begin(), heads.end());
+		}
+		front::Solver solver(front_, r_store);
+		solver.set_state(project_->facts(), inputs);
+		const front::Ended ended = solver.items(items, go);
+		if (!std::holds_alternative<front::Done>(ended)) {
+			const auto *failed = std::get_if<front::Failed>(&ended);
+			base::Diagnostic report;
+			report.code = "internal";
+			report.message = failed ? failed->why : "The solver ended before it was done.";
+			print(p_project, p_project.files.begin()->first, report);
+		}
+	}
+
+	static void print(const Project &p_project, const std::string &p_path, const base::Diagnostic &p_report) {
+		std::string text = p_report.message;
+		for (char &c : text) {
+			c = c == '\t' || c == '\n' || c == '\r' ? ' ' : c;
+		}
+		const std::string &code = p_report.severity == base::Severity::Error ? p_report.code : p_report.warning;
+		std::printf("report\t%s\t%s\t%u\t%u\t%s\t%s\t%s\n", p_project.name.c_str(), p_path.c_str(), p_report.location.span.begin, p_report.location.span.end, name_of(p_report.severity), code.c_str(), text.c_str());
+	}
+
+	PetrichorFront front_;
+	std::unique_ptr<tests::ProjectFiles> project_;
+};
 
 } // namespace
 
@@ -111,18 +152,26 @@ int main(int p_count, char **p_arguments) {
 #ifdef _WIN32
 	_setmode(_fileno(stdout), _O_BINARY);
 #endif
-	std::ifstream file(p_count == 2 ? p_arguments[1] : "", std::ios::binary);
+	std::ifstream file(p_count > 1 ? p_arguments[1] : "", std::ios::binary);
 	const std::string bytes{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
 	std::vector<Project> projects;
 	if (bytes.empty() || !read(bytes, projects)) {
-		std::fprintf(stderr, "case_reports PROJECTS: the projects cannot be read\n");
+		std::fprintf(stderr, "case_reports PROJECTS [LIBRARY]: the projects cannot be read\n");
 		return 2;
 	}
-	std::printf("runs\tparser\n");
-	for (const Project &project : projects) {
-		check(project);
-		std::printf("done\t%s\n", project.name.c_str());
-		std::fflush(stdout);
+	const PetrichorFront front = p_count > 2 ? tests::load_front(p_arguments[2]) : nullptr;
+	if (p_count > 2 && !front) {
+		std::fprintf(stderr, "%s does not load\n", p_arguments[2]);
+		return 2;
 	}
-	return 0;
+	std::printf(front ? "runs\tparser\tlean\n" : "runs\tparser\n");
+	const bool ran = base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
+		Printer printer(front);
+		for (const Project &project : projects) {
+			printer.check(project);
+			std::printf("done\t%s\n", project.name.c_str());
+			std::fflush(stdout);
+		}
+	});
+	return ran ? 0 : 2;
 }
