@@ -168,6 +168,11 @@ path = "../tests/core-e/pending/methods.txt"
 text = true
 
 [[input_file]]
+name = "library_e"
+path = "../tests/core-e/pending/library.e"
+text = true
+
+[[input_file]]
 name = "language_gen_py"
 path = "../src/compiler/language_gen.py"
 text = true
@@ -175,8 +180,8 @@ text = true
 [[lean_lib]]
 name = "Language"
 srcDir = "../build/gen/lean"
-roots = ["Language.Words"]
-needs = ["methods_txt", "language_gen_py"]
+roots = ["Language.Words", "Language.Table"]
+needs = ["methods_txt", "library_e", "language_gen_py"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 # The rows of the library that Core-E calls, which src/compiler/body/gen_library.py
