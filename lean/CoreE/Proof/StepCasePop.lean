@@ -1,8 +1,9 @@
 /-
-Theorem 2, step 3: a value returns to a `case` frame. Core-K takes the arm
-of the value's tag; a holding the scrutinee had moves to the payload.
+Theorem 2, step 3: a value returns to a `case` frame. Core-K takes the arm of
+the value's tag. A holding that the scrutinee had goes over to the parts of the
+payload (`split_agrees`), and a value that is only lent lends them.
 -/
-import CoreE.Proof.Case
+import CoreE.Proof.Split
 
 namespace CoreE
 open CoreK
@@ -12,7 +13,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {vs vf xs : List EVar} {arms : List (String × List EVar × Expr)} {k : List CoreE.Frame}
   {sk : List SFrame} {as : List Atom} {x : VarId} {v : EV} {body : Expr}
   {armsK : List Arm} {tag : String} {tags : List (String × List TyId)} {tys : List TyId}
-  {ws : List Value} {ps zs : List VarId} {arm : Arm} {blk : Block}
+  {ws : List Value} {ps zs : List VarId} {arm : Arm} {blk : Block} {t : TyId} {whole : Bool}
 
 private theorem case_kont {X : CoreE.Ctx} {js : List JInfo}
     (kr : KontRel cx ke T W X (.case arms :: k) sk js vf)
@@ -27,18 +28,19 @@ private theorem case_kont {X : CoreE.Ctx} {js : List JInfo}
 
 private theorem impl_case {ss : List Stmt} {ed : Edge} (hi : Impl cx ke T W c ss ed)
     (hc : c.ctl = .ret as) (hsk : c.sk = .case arms :: sk) :
-    ss = [] ∧ ∃ x tags, ∃ (armsK : List Arm), as = [.var x] ∧ ed = .case (.var x) armsK.toArray ∧
-      caseTags cx.sig (T x) = some tags ∧ armsK.length = arms.length ∧
-      ∀ aa ∈ armsK.zip arms, ∃ tys, tags.lookup aa.2.1 = some tys ∧ aa.2.2.1.length = tys.length ∧
-        ArmTo ke T W c.live aa.1 aa.2.1 tys (armCfg c x aa.2.2.1 aa.2.2.2 sk) := by
+    ss = [] ∧ ∃ x t whole tags, ∃ (armsK : List Arm), as = [.var x] ∧ ed = .case (.var x) armsK.toArray ∧
+      cx.sig.opened (T x) = (t, whole) ∧ cx.sig.armsOf t = some tags ∧ armsK.length = arms.length ∧
+      ∀ aa ∈ armsK.zip arms, ∃ parts tys, tags.lookup aa.2.1 = some parts ∧
+        tys = (if whole then parts else parts.map cx.sig.lentTy) ∧ aa.2.2.1.length = tys.length ∧
+        ArmTo ke T W c.live aa.1 aa.2.1 tys (armCfg cx c x whole tys aa.2.2.1 aa.2.2.2 sk) := by
   cases hi with
   | silent hs _ => cases hs <;> simp_all
-  | case he hk ht _ _ hl ha =>
+  | case he hk ho ht _ _ hl ha =>
     rw [hc] at he
     rw [hsk] at hk
     cases he
     cases hk
-    exact ⟨rfl, _, _, _, rfl, rfl, ht, hl, ha⟩
+    exact ⟨rfl, _, _, _, _, _, rfl, rfl, ho, ht, hl, ha⟩
   | _ => simp_all
 
 /-- The two searches stop at the same position, including when neither finds a tag. -/
@@ -74,303 +76,41 @@ private theorem arm_scope {e : EEntry} {ls : List Label} (hs : scopeArms e vf ls
     · exact ⟨ns, hn, hb⟩
     · exact ih ht hm
 
-private theorem payload {p : Program} {t : TyId} {val : Value}
-    (ht : caseTags p t = some tags) (hl : tags.lookup tag = some tys)
-    (he : caseTag val = some (tag, ws)) :
-    (ws = [] ∧ tys = [] ∧ val.tokens = []) ∨ ∃ w, ws = [w] ∧ tys = [relClass p t] ∧ val.tokens = w.tokens := by
-  unfold caseTags at ht
-  split at ht <;> cases ht
-  all_goals
-    cases val
-    case bool b => cases b <;> cases he <;> cases hl <;> exact .inl ⟨rfl, rfl, rfl⟩
-    case ctx k _ => cases k <;> cases he <;> cases hl
-    all_goals cases he <;> cases hl
-    all_goals first | exact .inl ⟨rfl, rfl, rfl⟩ | exact .inr ⟨_, rfl, by simp_all [relClass], rfl⟩
-
-/-- The arm first binds its payload and then passes it to the block parameters.
-Neither write changes a live variable or the entry's context. -/
-private theorem arm_bindK (S : Setting cx ke T W eid es h) (M : Match cx ke T W eid σ st c fr vs)
-    (hc : c.ctl = .ret [.var x]) (hv : VAgree (Match.ctx σ st c fr) v (.var x))
-    (hb : ke.blocks[fr.block]? = some blk) (he : blk.edge = .case (.var x) armsK.toArray)
-    (hm : arm ∈ armsK) (hz : arm.binds.toList = zs) (ha : arm.target.args.toList = zs.map .var)
-    (hzf : ∀ z ∈ zs, z ∉ c.live) (hpf : ∀ p ∈ ps, p ∉ c.live)
-    (hp : Params ke T arm.target.block.toNat ps)
-    (hl : zs.length = ws.length) (hw : ws = [] ∨ ∃ w, ws = [w]) :
-    ∃ fr', takeArm (kprog cx es) fr arm ws [] = .ok fr' ∧
-      fr'.block = arm.target.block.toNat ∧ fr'.pc = 0 ∧
-      Agrees cx ke T W eid σ st c fr' vs ∧ VAgree (Match.ctx σ st c fr') v (.var x) ∧
-      ∀ y w, ps = [y] → ws = [w] → evalAtom fr'.env (.var y) = some w := by
-  obtain ⟨dest, hd, hps⟩ := hp
-  have binds : arm.binds ∈ blk.edge.armBinds.toList := by
-    rw [he, Edge.armBinds, Array.toList_map, List.toList_toArray]
-    exact List.mem_map_of_mem hm
-  have target : arm.target ∈ blk.edge.targets.toList := by
-    rw [he, Edge.targets, Array.toList_map, List.toList_toArray]
-    exact List.mem_map_of_mem hm
-  have param (y : VarId) (hy : y ∈ ps) : (y, T y) ∈ dest.params.toList := by
-    rw [hps]; exact List.mem_map_of_mem (f := fun z => (z, T z)) hy
-  let env := fr.env.bind zs ws
-  let fr' := { fr with block := arm.target.block.toNat, pc := 0, env := env.bind ps ws }
-  have eval : evalAtoms env (zs.map .var) = some ws := by
-    rcases hw with rfl | ⟨w, rfl⟩
-    · simp [List.length_eq_zero_iff.mp hl, evalAtoms]
-    obtain ⟨z, rfl⟩ := List.length_eq_one_iff.mp hl
-    have bound : z.toNat < fr.env.size := by
-      rw [M.envSize]
-      exact (S.lowered.binds _ _ hb).2.2 _ binds z (by simp [hz])
-    simp [env, evalAtoms, evalAtom, Env.bind_one, Env.get_set_eq bound]
-  have below : ∀ u ∈ vs, ∀ ev, (st.env[u.toNat]?).join = some ev → ev.Below st.tags :=
-    fun u _ ev e t => M.envTags u.toNat ev t e
-  have keep : Keeps (Match.ctx σ st c fr) (Match.ctx σ st c fr') c.live st.tags vs :=
-    (keeps_bindK (ws := ws) hzf below).trans (keeps_bindK (ws := ws) hpf below)
-  have read (y : VarId) (hy : y ∈ c.live) : fr'.env.get y = fr.env.get y :=
-    (Env.get_bind_not_mem (fun hm => hpf y hm hy)).trans (Env.get_bind_not_mem (fun hm => hzf y hm hy))
-  refine ⟨fr', ?_, rfl, rfl, ?_, ⟨?_, hv.2⟩, ?_⟩
-  · have entry : (kprog cx es).entry fr.entry = ke := by simp [Program.entry, M.entry, S.entry]
-    simp [takeArm, goto, entry, hd, hz, ha, hps, Function.comp_def, fr', env, show
-      evalAtoms (fr.env.bind zs ws) (zs.map .var) = some ws from eval]
-  · refine { M.toAgrees with
-      agree := Agree.keep keep M.agree (fun _ h => h) (fun _ _ _ hz => mem_live_gam hz)
-      vals := ?_
-      envSize := by simp [fr', env, M.envSize]
-      kont := ?_
-      runCtx := ?_ }
-    · intro a ha
-      have hy : σ a.tag ∈ c.live := by
-        apply mem_live_held
-        rw [← M.held.vars]
-        exact List.mem_map_of_mem (List.mem_map_of_mem ha)
-      exact ⟨(read _ hy).trans (M.vals a ha).1, (M.vals a ha).2⟩
-    · have kr := M.kont
-      simp only [KontOk, hc] at kr ⊢
-      obtain ⟨vf, sub, tail⟩ := kr
-      exact ⟨vf, sub, KontRel.keep keep tail (fun _ h => mem_live_sk h) sub M.kontTags⟩
-    · intro cv hcv
-      obtain ⟨⟨b, hb0, hin⟩, k, n, hs, hv, hk⟩ := M.runCtx cv hcv
-      have inp := S.lowered.inputs _ _ _ hb hb0
-      have hne : arm.target.block.toNat ≠ 0 :=
-        fun e => inp.1 _ target (UInt32.toNat_inj.mp e)
-      have vz : cv ∉ zs := fun h => inp.2.2.2 _ binds cv (hz.symm ▸ h) hin
-      have vp : cv ∉ ps := fun h => (S.lowered.inputs _ _ _ hd hb0).2.1 hne _ (param cv h) hin
-      exact ⟨⟨b, hb0, hin⟩, k, n, hs, (Env.get_bind_not_mem vp).trans ((Env.get_bind_not_mem vz).trans hv), hk⟩
-  · refine (read _ ?_).trans hv.1
-    unfold Cfg.live
-    rw [List.mem_eraseDups, hc]
-    exact List.mem_append_right _ (mem_atomVars.mpr (List.mem_cons_self ..))
-  · rintro y w rfl rfl
-    have bound : y.toNat < env.size := by
-      simp only [env, Env.size_bind, M.envSize]
-      exact (S.lowered.binds _ _ hd).1 _ (param y (List.mem_cons_self ..))
-    exact Env.get_set_eq bound
-
-private theorem change_held (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .ret as)
-    {σ' : Nat → VarId} {he : List HoldE} {hs : List (Nat × VarId)} {n : Nat}
-    (hr : LRel (HoldRel σ') he hs) (hd : Distinct σ' he) (hu : (he.map HoldE.tag).Nodup)
-    (hv : ∀ a ∈ he, evalAtom fr.env (.var (σ' a.tag)) = some a.val ∧ T (σ' a.tag) = a.ty)
-    (hp : fr.held.Perm (he.flatMap (·.val.tokens))) (ht : ∀ a ∈ he, a.tag < n) (hn : st.tags ≤ n)
-    (keep : Keeps (Match.ctx σ st c fr) ⟨σ', he, hs, st.env, fr.env⟩ c.live st.tags vs) :
-    Agrees cx ke T W eid σ' { st with held := he, tags := n } { c with held := hs } fr vs := by
-  refine { A with
-    agree := Agree.keep keep A.agree (fun _ h => h) (fun _ _ _ hg => mem_live_gam hg)
-    held := hr
-    distinct := hd
-    unique := hu
-    vals := hv
-    ledger := hp
-    tags := ht
-    envTags := fun i ev t e et => Nat.lt_of_lt_of_le (A.envTags i ev t e et) hn
-    kontTags := fun f hf ev he t et => Nat.lt_of_lt_of_le (A.kontTags f hf ev he t et) hn
-    kont := ?_ }
-  have k := A.kont
-  simp only [KontOk, hc] at k ⊢
-  obtain ⟨vf, sub, tail⟩ := k
-  exact ⟨vf, sub, KontRel.keep keep tail (fun _ h => mem_live_sk h) sub A.kontTags⟩
-
-private theorem drop_held (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .ret [.var x])
-    (hv : VAgree (Match.ctx σ st c fr) v (.var x)) {t : Nat}
-    (ht : heldTag st.held v = some t) (hempty : v.v.tokens = []) :
-    Agrees cx ke T W eid σ { st with held := st.held.filter (·.tag != t) }
-      { c with held := refineS c.held x [] } fr vs := by
-  obtain ⟨htag, hm⟩ := Option.filter_eq_some_iff.mp ht
-  have hx : x = σ t := Atom.var.inj (hv.2.1 t htag hm)
-  subst x
-  have sub := List.filter_sublist (p := fun a : HoldE => a.tag != t) (l := st.held)
-  refine change_held A hc (takeTag_rel A.held A.distinct hm)
-    (fun a ha b hb => A.distinct a (sub.subset ha) b (sub.subset hb))
-    (A.unique.sublist (sub.map _)) (fun a ha => A.vals a (sub.subset ha))
-    (A.ledger.trans ?_) (fun a ha => A.tags a (sub.subset ha)) (Nat.le_refl _)
-    (keeps_drop (fun u _ ev e t => A.envTags u.toNat ev t e))
-  have empty (a : HoldE) (ha : a ∈ st.held) (e : a.tag = t) : a.val.tokens = [] := by
-    have h := (A.vals a ha).1
-    rw [e] at h
-    rw [Option.some.inj (h.symm.trans hv.1), hempty]
-  apply List.Perm.of_eq
-  generalize st.held = l at empty ⊢
-  induction l with
-  | nil => rfl
-  | cons a l ih =>
-    have tail := ih (fun b hb => empty b (List.mem_cons_of_mem _ hb))
-    by_cases e : a.tag = t
-    · simp [e, empty a (List.mem_cons_self ..) e, tail]
-    · simp [e, tail]
-
-/-- Moving a held Full to its payload leaves the tokens in place. A value in
-a pending frame cannot carry the new tag or refer to the fresh parameter. -/
-private theorem full_held (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .ret [.var x])
-    (hv : VAgree (Match.ctx σ st c fr) v (.var x)) {t : Nat} {y : VarId} {w : Value}
-    (ht : heldTag st.held v = some t) (htok : v.v.tokens = w.tokens)
-    (hy : y ∉ c.live) (hty : T y = relClass cx.sig (T x)) (hw : evalAtom fr.env (.var y) = some w) :
-    let σ' := renameAt σ st.tags y
-    let st' := { st with held := rerecord st.held t st.tags w (relClass cx.sig), tags := st.tags + 1 }
-    let c' := { c with held := refineS c.held x [y] }
-    Agrees cx ke T W eid σ' st' c' fr vs ∧
-      VAgree (Match.ctx σ' st' c' fr) ⟨w, some st.tags⟩ (.var y) := by
-  intro σ' st' c'
-  obtain ⟨htag, hm⟩ := Option.filter_eq_some_iff.mp ht
-  have hx : σ t = x := (Atom.var.inj (hv.2.1 t htag hm)).symm
-  obtain ⟨hr, hd⟩ := rerecord_held σ st.held c.held t st.tags w (relClass cx.sig) x y A.held A.distinct hm hx
-    A.tags (fun h => hy (mem_live_held h))
-  have new : σ' st.tags = y := ite_eq_left rfl
-  have old (u : Nat) (hu : u < st.tags) : σ' u = σ u := ite_eq_right (Nat.ne_of_lt hu)
-  have src (a : HoldE) (ha : a ∈ st'.held) : a.tag = st.tags ∨ a ∈ st.held := by
-    obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
-    split
-    · exact .inl rfl
-    · exact .inr hb
-  have live : st'.held.any (·.tag == st.tags) = true := by
-    obtain ⟨a, ha, e⟩ : ∃ a ∈ st.held, a.tag = t := by simpa using hm
-    rw [List.any_eq_true]
-    exact ⟨_, List.mem_map_of_mem ha, by simp [e]⟩
-  have same (a : HoldE) (ha : a ∈ st.held) (e : a.tag = t) : a.val = v.v ∧ a.ty = T x := by
-    have h := A.vals a ha
-    rw [e, hx] at h
-    exact ⟨Option.some.inj (h.1.symm.trans hv.1), h.2.symm⟩
-  refine ⟨change_held A hc hr hd ?_ ?_ (A.ledger.trans ?_) ?_ (Nat.le_succ _) ?_, hw, ?_, ?_⟩
-  · simp only [rerecord, List.map_map, List.Nodup, List.pairwise_map, Function.comp_def]
-    refine List.Pairwise.imp_of_mem ?_ (List.pairwise_map.mp A.unique)
-    intro a b ha hb hab
-    have h1 := A.tags a ha
-    have h2 := A.tags b hb
-    simp only [beq_iff_eq]
-    split <;> split <;> simp only [ne_eq] <;> omega
-  · intro a ha
-    obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
-    change evalAtom fr.env (.var (σ' _)) = _ ∧ T (σ' _) = _
-    split
-    · rename_i e
-      simp only [new, hw, (same b hb (beq_iff_eq.mp e)).2, hty, and_self]
-    · rw [old _ (A.tags b hb)]
-      exact A.vals b hb
-  · apply List.Perm.of_eq
-    rw [List.flatMap_def, List.flatMap_def, rerecord, List.map_map]
-    apply congrArg List.flatten
-    apply List.map_congr_left
-    intro a ha
-    simp only [Function.comp_def, beq_iff_eq]
-    split
-    · rename_i e
-      rw [(same a ha e).1, htok]
-    · rfl
-  · intro a ha
-    rcases src a ha with e | ha'
-    · exact e ▸ Nat.lt_succ_self _
-    · exact Nat.lt_succ_of_lt (A.tags a ha')
-  · refine ⟨?_, fun _ _ => rfl, fun u _ ev e t => A.envTags u.toNat ev t e⟩
-    intro ev d hV below h
-    refine ⟨h.1, ?_, ?_⟩
-    · intro u hu hmem
-      obtain ⟨a, ha, rfl⟩ : ∃ a ∈ st'.held, a.tag = u := by simpa using hmem
-      have lt := below a.tag hu
-      have ha' := (src a ha).resolve_left (Nat.ne_of_lt lt)
-      change d = .var (σ' a.tag)
-      rw [old _ lt]
-      exact h.2.1 _ hu (List.any_eq_true.mpr ⟨a, ha', by simp⟩)
-    · intro z hz hmem
-      obtain ⟨a, ha, e⟩ := LRel.any_var hr hmem
-      change σ' a.tag = z at e
-      rcases src a ha with hnew | ha'
-      · rw [hnew, new] at e
-        exact absurd (e.symm ▸ hV z hz) hy
-      have ea := (old _ (A.tags a ha')).symm.trans e
-      have ha0 := LRel.any_tag (t := a.tag) A.held (List.any_eq_true.mpr ⟨a, ha', by simp⟩)
-      obtain ⟨u, hu, huσ, hl⟩ := h.2.2 _ (hz.trans (congrArg Atom.var ea.symm)) ha0
-      obtain ⟨b, hb, rfl⟩ : ∃ b ∈ st.held, b.tag = u := by simpa [Match.ctx] using hl
-      refine ⟨a.tag, hu.trans (congrArg some (A.distinct b hb a ha' huσ)), e, ?_⟩
-      exact List.any_eq_true.mpr ⟨a, ha, by simp⟩
-  · intro u hu _
-    cases hu
-    exact congrArg Atom.var new.symm
-  · intro z hz _
-    cases hz
-    exact ⟨st.tags, rfl, new, live⟩
-
-private theorem bind_one {e : EEntry} {u : EVar} (hb : bindNames e vf [u] = .ok vs) :
-    u.toNat < e.vars.size ∧ u ∉ vf ∧ vf ++ [u] = vs := by
-  have hlen : [u].eraseDups.length = 1 := rfl
-  by_cases hi : u.toNat < e.vars.size <;> by_cases hm : u ∈ vf <;>
-    simp [Scope.bindNames, List.forIn_cons, hi, hm, bind, Except.bind, throw, throwThe, pure, Except.pure, hlen] at hb
-  exact ⟨hi, hm, hb⟩
-
+/-- The arm's body runs with its names bound to the payload. -/
 private theorem arm_bindE (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .ret as) (hk : st.kont = .case arms :: k) (hsk : c.sk = .case arms :: sk)
-    (hm : (tag, xs, body) ∈ arms) (ks : List VarId) {evs : List EV}
-    (args : (xs = [] ∧ ps = [] ∧ evs = []) ∨
-      ∃ u y ev, xs = [u] ∧ ps = [y] ∧ evs = [ev] ∧ VAgree (Match.ctx σ st c fr) ev (.var y) ∧ ev.Below st.tags)
-    (pc : fr.pc = 0)
+    (hm : (tag, xs, body) ∈ arms) (ks : List VarId) (loans : List (VarId × VarId)) {evs : List EV}
+    (args : LRel (VAgree (Match.ctx σ st c fr)) evs (ps.map .var)) (hl : xs.length = ps.length)
+    (below : ∀ ev ∈ evs, ev.Below st.tags) (pc : fr.pc = 0)
     (hw : W fr.block = some { c with
-      ctl := .eval body, sk := sk, gam := bindG (forget c.gam ks) xs (ps.map .var) }) :
+      ctl := .eval body, sk := sk, gam := bindG (forget c.gam ks) xs (ps.map .var), loans }) :
     ∃ vs', Match cx ke T W eid σ { st with ctl := .eval body, kont := k, env := EEnv.bind st.env xs evs }
-      { c with ctl := .eval body, sk := sk, gam := bindG (forget c.gam ks) xs (ps.map .var) } fr vs' := by
+      { c with ctl := .eval body, sk := sk, gam := bindG (forget c.gam ks) xs (ps.map .var), loans } fr vs' := by
   have kr := A.kont
   simp only [KontOk, hc, hk, hsk] at kr
   obtain ⟨vf, sub, kr⟩ := kr
   obtain ⟨_, vk, heq, scope, sub', tail⟩ := case_kont kr (by simp)
   cases heq
   obtain ⟨vs', hb, hbody⟩ := arm_scope scope hm
+  obtain ⟨rfl, names⟩ := bind_names hb
   have agree := agree_forget (vs := vf) (fun u hu => A.agree u (sub u hu)) ks
-  obtain ⟨bound, envTags, fresh, incl⟩ :
-      Agree { Match.ctx σ st c fr with envE := EEnv.bind st.env xs evs }
-        (bindG (forget c.gam ks) xs (ps.map .var)) vs' ∧
-      (∀ (i : Nat) (ev : EV) t, ((EEnv.bind st.env xs evs)[i]?).join = some ev → ev.tag = some t → t < st.tags) ∧
-      (∀ u ∈ xs, u ∉ vf) ∧ (∀ u ∈ vf, u ∈ vs') := by
-    rcases args with ⟨rfl, rfl, rfl⟩ | ⟨u, y, ev, rfl, rfl, rfl, hva, below⟩
-    · have eq : vf = vs' := by simpa using (show vf ++ [] = vs' from Except.ok.inj hb)
-      rw [← eq]
-      exact ⟨agree, A.envTags, by simp, fun _ h => h⟩
-    obtain ⟨hi, fresh, rfl⟩ := bind_one hb
-    rw [← A.envESize] at hi
-    refine ⟨?_, ?_, by simpa using fresh, fun _ h => List.mem_append_left _ h⟩
-    · intro z hz a ha
-      by_cases e : u = z
-      · subst z
-        simp only [List.map_cons, List.map_nil, bindG, Array.getElem?_setIfInBounds, ite_true] at ha
-        split at ha
-        · cases ha
-          exact ⟨ev, by simp [EEnv.bind, hi], hva⟩
-        · contradiction
-      · have hne := mt UInt32.toNat_inj.mp e
-        simp [bindG, hne] at ha
-        obtain ⟨val, he, hv⟩ := agree z (by simpa [Ne.symm e] using hz) a ha
-        exact ⟨val, (EEnv.get_bind_not_mem (by simp [Ne.symm e])).trans he, hv⟩
-    · intro i d t hget ht
-      simp only [EEnv.bind, Array.getElem?_setIfInBounds, hi, ite_true] at hget
-      split at hget
-      · cases hget; exact below t ht
-      · exact A.envTags i d t hget ht
+  have bound := agree_bind (x := Match.ctx σ st c fr) (env := st.env) agree args (by simpa using hl)
+    fun u hu => by rw [A.envESize]; exact (names u hu).1
+  have envTags := bind_tags (xs := xs) A.envTags below
   have keep := keeps_bindE (x := Match.ctx σ st c fr) (evs := evs) (V := c.live) (n := st.tags)
-    fresh (fun u _ ev e t => A.envTags u.toNat ev t e)
+    (fun u hu => (names u hu).2) (fun u _ ev e t => A.envTags u.toNat ev t e)
   have dep := A.depth
   rw [hk] at dep
   have tags : ∀ f ∈ k, ∀ ev ∈ f.evs, ev.Below st.tags :=
     fun f hf => A.kontTags f (by rw [hk]; exact List.mem_cons_of_mem _ hf)
   obtain ⟨blk, hblk, hi⟩ := L.blocks _ _ hw
-  refine ⟨vs', { A with
+  refine ⟨vf ++ xs, { A with
     agree := bound
     envTags := envTags
     kontTags := tags
     envESize := (EEnv.size_bind ..).trans A.envESize
     depth := dep
-    kont := ⟨vk, fun u hu => incl u (sub' u hu), KontRel.keep keep tail ?_ sub' tags⟩
+    kont := ⟨vk, fun u hu => List.mem_append_left _ (sub' u hu), KontRel.keep keep tail ?_ sub' tags⟩
     code := .inl ⟨blk, hblk, by rw [pc]; exact hi⟩
     ctl := rfl
     todo := fun _ _ e => by cases e
@@ -381,8 +121,9 @@ private theorem arm_bindE (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ s
   rw [hsk, List.flatMap_cons]
   exact List.mem_append_right _ hz
 
+/-- A scrutinee without a holding leaves the holdings as they are. -/
 private theorem unheld (hv : VAgree (Match.ctx σ st c fr) v (.var x))
-    (ht : heldTag st.held v = none) (ps : List VarId) : refineS c.held x ps = c.held := by
+    (ht : heldTag st.held v = none) (own : List VarId) : refineS c.held x own = c.held := by
   have hne (a : Nat × VarId) (ha : a ∈ c.held) : a.2 ≠ x := by
     intro e
     obtain ⟨t, htag, _, hm⟩ := hv.2.2 x rfl (List.any_eq_true.mpr ⟨a, ha, beq_iff_eq.mpr e⟩)
@@ -390,60 +131,94 @@ private theorem unheld (hv : VAgree (Match.ctx σ st c fr) v (.var x))
     rw [ht] at h
     contradiction
   unfold refineS
-  split
-  · conv => rhs; rw [← List.map_id' c.held]
-    exact List.map_congr_left fun a ha => by simp [hne a ha]
-  · exact List.filter_eq_self.mpr fun a ha => bne_iff_ne.mpr (hne a ha)
+  generalize c.held = l at hne ⊢
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    rw [List.flatMap_cons, ih fun b hb => hne b (List.mem_cons_of_mem _ hb)]
+    simp [hne a (List.mem_cons_self ..)]
 
+/-- A payload that is only lent brings no holding. -/
+private theorem lent_payload (he : evalAtoms fr.env (ps.map .var) = some ws) (fresh : ∀ y ∈ ps, y ∉ c.live) :
+    LRel (VAgree (Match.ctx σ st c fr)) (ws.map ({ v := · })) (ps.map .var) := by
+  obtain ⟨hl, hg⟩ := evalAtoms_spec he
+  refine rel_of_getElem (by simpa using hl) fun i h1 h2 => ?_
+  have h3 : i < ps.length := by simpa using h2
+  have := hg i h2 (by simpa using h1)
+  simp only [List.getElem_map] at this ⊢
+  exact .plain this (fresh _ (List.getElem_mem h3))
+
+/-- What the arm for the value's tag starts with. -/
 private theorem arm_ret (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .ret [.var x]) (hv : VAgree (Match.ctx σ st c fr) v (.var x))
     (hk : st.kont = .case arms :: k) (hsk : c.sk = .case arms :: sk)
     (he : caseTag v.v = some (tag, ws)) (hf : arms.find? (·.1 == tag) = some (tag, xs, body))
-    (shape : (ws = [] ∧ tys = [] ∧ v.v.tokens = []) ∨
-      ∃ w, ws = [w] ∧ tys = [relClass cx.sig (T x)] ∧ v.v.tokens = w.tokens)
+    (ho : cx.sig.opened (T x) = (t, whole)) (ha : cx.sig.armsOf t = some tags) {parts : List TyId}
+    (hlook : tags.lookup tag = some parts) (htys : tys = if whole then parts else parts.map cx.sig.lentTy)
     (hl : xs.length = tys.length) (hp : ps.length = tys.length) (hty : ∀ yt ∈ ps.zip tys, T yt.1 = yt.2)
-    (fresh : ∀ y ∈ ps, y ∉ c.live) (read : ∀ y w, ps = [y] → ws = [w] → evalAtom fr.env (.var y) = some w)
-    (pc : fr.pc = 0) (hw : W fr.block = some (armCfg c x xs body sk ps)) :
+    (fresh : ∀ y ∈ ps, y ∉ c.live) (nd : ps.Nodup) (read : evalAtoms fr.env (ps.map .var) = some ws)
+    {q : Program} (facts : PartFacts q) (howns : q.owns = cx.sig.owns) (typed : q.hasTys ws tys = true)
+    (plain : whole = true → ∀ u ∈ tys, q.lent u = false)
+    (tokens : whole = true → v.v.tokens = ws.flatMap Value.tokens)
+    (pc : fr.pc = 0) (hw : W fr.block = some (armCfg cx c x whole tys xs body sk ps)) :
     let st' := retTo cx.p cx.e st [v]
     st'.status = st.status ∧ st'.store = st.store ∧
-      ∃ σ' vs', Match cx ke T W eid σ' st' (armCfg c x xs body sk ps) fr vs' := by
+      ∃ σ' vs', Match cx ke T W eid σ' st' (armCfg cx c x whole tys xs body sk ps) fr vs' := by
   have hm := List.mem_of_find?_eq_some hf
-  let ks := movedVars c.held [.var x]
-  have unchanged (ht : heldTag st.held v = none) (ps : List VarId) :
-      Agrees cx ke T W eid σ st { c with held := refineS c.held x ps } fr vs := by
-    rw [unheld hv ht]; exact A
-  rcases shape with ⟨rfl, rfl, tokens⟩ | ⟨w, rfl, rfl, tokens⟩
-  · obtain rfl := List.length_eq_zero_iff.mp hl
-    obtain rfl := List.length_eq_zero_iff.mp hp
-    cases ht : heldTag st.held v with
-    | none =>
-      simp [retTo, hk, he, hf, ht]
-      exact ⟨σ, arm_bindE L (unchanged ht []) hc hk hsk hm ks (.inl ⟨rfl, rfl, rfl⟩) pc hw⟩
-    | some t =>
-      simp [retTo, hk, he, hf, ht]
-      exact ⟨σ, arm_bindE L (drop_held A hc hv ht tokens) hc hk hsk hm ks (.inl ⟨rfl, rfl, rfl⟩) pc hw⟩
-  · obtain ⟨u, rfl⟩ := List.length_eq_one_iff.mp hl
-    obtain ⟨y, rfl⟩ := List.length_eq_one_iff.mp hp
-    have hy := fresh y (List.mem_cons_self ..)
-    have hval := read y w rfl rfl
-    cases ht : heldTag st.held v with
-    | none =>
-      simp [retTo, hk, he, hf, ht]
-      have va : VAgree (Match.ctx σ st { c with held := refineS c.held x [y] } fr) ⟨w, none⟩ (.var y) := by
-        rw [unheld hv ht]
-        exact .plain hval hy
-      exact ⟨σ, arm_bindE L (unchanged ht [y]) hc hk hsk hm ks
-        (.inr ⟨u, y, _, rfl, rfl, rfl, va, fun _ e => by cases e⟩) pc hw⟩
-    | some t =>
-      simp [retTo, hk, he, hf, ht]
-      obtain ⟨A', va⟩ := full_held A hc hv ht tokens hy (hty (y, _) (List.mem_cons_self ..)) hval
-      exact ⟨_, arm_bindE L A' hc hk hsk hm ks
-        (.inr ⟨u, y, _, rfl, rfl, rfl, va, by simp [EV.Below]⟩) pc hw⟩
+  have hxs : xs.length = ps.length := hl.trans hp.symm
+  have lend := lent_payload (σ := σ) (st := st) read fresh
+  have untagged : ∀ ev ∈ ws.map (fun v => ({ v } : EV)), ev.Below st.tags := by
+    intro ev hev t ht
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp hev
+    cases ht
+  have arity : xs.length = ws.length := by
+    have := (evalAtoms_spec read).1
+    rw [List.length_map] at this
+    exact hxs.trans this.symm
+  -- The holdings stay as they are.
+  have stays (same : (if whole then refineS c.held x (cx.sig.ownArgs ps tys) else c.held) = c.held)
+      (hr : retTo cx.p cx.e st [v] = { st with
+        ctl := .eval body, kont := k, env := EEnv.bind st.env xs (ws.map fun v => ({ v } : EV)) }) :
+      let st' := retTo cx.p cx.e st [v]
+      st'.status = st.status ∧ st'.store = st.store ∧
+        ∃ σ' vs', Match cx ke T W eid σ' st' (armCfg cx c x whole tys xs body sk ps) fr vs' := by
+    unfold armCfg at hw ⊢
+    rw [same] at hw ⊢
+    rw [hr]
+    obtain ⟨vs', m⟩ := arm_bindE L A hc hk hsk hm _ _ lend hxs untagged pc hw
+    exact ⟨rfl, rfl, σ, vs', m⟩
+  cases ht : heldTag st.held v with
+  | none =>
+    refine stays (by split <;> first | exact unheld hv ht _ | rfl) ?_
+    simp [retTo, hk, he, hf, ht, arity]
+  | some u =>
+    obtain ⟨htag, a, hain, rfl⟩ := heldTag_some ht
+    have hx : σ a.tag = x := (Atom.var.inj (hv.2.1 _ htag (List.any_eq_true.mpr ⟨a, hain, by simp⟩))).symm
+    have aty : cx.p.sigma.opened a.ty = (t, whole) := by rw [← (A.vals a hain).2, hx]; exact ho
+    have found : st.held.find? (·.tag == a.tag) = some a := find_tag A.unique hain
+    cases whole with
+    | false =>
+      refine stays rfl ?_
+      simp [retTo, hk, he, hf, ht, found, aty, arity]
+    | true =>
+      simp only [ite_true] at htys
+      subst htys
+      obtain ⟨σ', A', rel, below⟩ := split_agrees A hc hv hain htag read hp nd fresh hty facts howns typed (plain rfl) (tokens rfl)
+      have armsE : cx.p.sigma.armsOf t = some tags := ha
+      have hr : retTo cx.p cx.e st [v] = { (splitHolding cx.p st a ws tys).1 with
+          ctl := .eval body, kont := k, env := EEnv.bind st.env xs (splitHolding cx.p st a ws tys).2 } := by
+        simp [retTo, hk, he, hf, ht, found, aty, armsE, hlook, arity]
+        rfl
+      unfold armCfg at hw ⊢
+      simp only [ite_true] at hw ⊢
+      rw [hr]
+      obtain ⟨vs', m⟩ := arm_bindE L A' hc hk hsk hm _ _ rel hxs below pc hw
+      exact ⟨rfl, rfl, σ', vs', m⟩
 
 /-- A value returns to a `case` frame. -/
 theorem step_case_pop :
     PopGoal fun _ st => ∃ v arms k, st.ctl = .ret [v] ∧ st.kont = .case arms :: k := by
-  rintro cx ke T W eid es h σ st tr c fr vs ⟨s, tr'⟩ S M hs htr hr hstore hrun hn ⟨v, arms, k, hret, hk⟩
+  rintro cx ke T W eid es h σ st tr c fr vs ⟨s, tr'⟩ S F M hs htr hr hstore hrun hn ⟨v, arms, k, hret, hk⟩
   simp only at hs htr hr hstore
   subst tr'
   refine Or.inr ⟨0, ?_, ?_⟩
@@ -462,43 +237,87 @@ theorem step_case_pop :
   obtain ⟨vf, _, kr⟩ := kr
   obtain ⟨sk, _, hsk, _⟩ := case_kont kr hn
   obtain ⟨blk, hb, hi⟩ := codeAt_first M.code (by simp [hc])
-  obtain ⟨hend, x, tags, armsK, rfl, hedge, ht, hl, ha⟩ := impl_case hi hc hsk
+  obtain ⟨hend, x, t, whole, tags, armsK, rfl, hedge, ho, ht, hl, ha⟩ := impl_case hi hc hsk
   have hv : VAgree (Match.ctx σ st c fr) v (.var x) := by cases vals; assumption
   have ev : evalAtom fr.env (.var x) = some v.v := hv.1
   have hblk : fr.blk (kprog cx es) = blk := by simp [CoreK.Frame.blk, Program.entry, M.entry, S.entry, hb]
   have hpc : ¬ fr.pc < blk.stmts.size := by simpa using List.drop_eq_nil_iff.mp hend
+  have hs' : (s, tr) = ((⟨[fr], s.store, .run⟩ : CoreK.State), tr) := by rw [← hs, ← hr]
+  -- Theorem 1: the value has a tag, and an arm takes its payload.
+  obtain ⟨v', tag, ws, arm, hv', hct, hfind, harity, htok⟩ := (hs' ▸ F).case hblk hpc hedge
+  obtain rfl : v.v = v' := Option.some.inj (ev.symm.trans hv')
+  have rel := find_case tag hl (fun aa hm => by
+    obtain ⟨_, _, _, _, _, _, _, e, _⟩ := ha aa hm
+    exact e)
+  have hK : armsK.find? (·.tag == tag) = some arm := by simpa [findArm] using hfind
+  rw [hK] at rel
+  generalize hE : arms.find? (·.1 == tag) = b at rel
+  cases rel with
+  | @some _ b pair =>
+  obtain ⟨tag', xs, body⟩ := b
+  obtain rfl : tag' = tag := by simpa using List.find?_some hE
+  obtain ⟨parts, tys, hlook, htys, hxs, zs, ps, _, hz, args, zl, pl, ty, zf, pf, zn, pn, hp, hw⟩ := ha _ pair
+  have binds : arm.binds ∈ blk.edge.armBinds.toList := by
+    rw [hedge, Edge.armBinds, Array.toList_map, List.toList_toArray]
+    exact List.mem_map_of_mem (List.mem_of_find?_eq_some hK)
+  have target : arm.target ∈ blk.edge.targets.toList := by
+    rw [hedge, Edge.targets, Array.toList_map, List.toList_toArray]
+    exact List.mem_map_of_mem (List.mem_of_find?_eq_some hK)
+  have zlen : zs.length = ws.length := by rw [← hz, Array.length_toList]; exact harity.symm
+  obtain ⟨f, take, block, pc, Af, keep, read⟩ := arm_lands S M.toAgrees (by simp [hc]) hb binds target hz args hp zf pf
+    zn pn zlen (by rw [pl, ← zl, zlen]) fr.held []
+  have Af : Agrees cx ke T W eid σ st c { f with held := fr.held ++ [] } vs :=
+    { Af with ledger := by simpa using M.ledger }
+  have hvf : VAgree (Match.ctx σ st c f) v (.var x) := by
+    have below := M.ctlTags
+    rw [hret] at below
+    have := LRel.keep keep (.cons hv .nil) (fun z hz => by
+      rw [Cfg.live, List.mem_eraseDups, hc]; exact List.mem_append_right _ hz) below
+    cases this; assumption
+  have moved : tK (kprog cx es) h (s, tr) = ((⟨[{ f with held := fr.held ++ [] }], s.store, .run⟩ : CoreK.State), tr) := by
+    rw [hs', tK_quiet rfl (by simp [eventK, hblk, hpc, hedge]) (by simp [waitsK, hblk, hpc, hedge])]
+    simp [step, hblk, hpc, execEdge, hedge, ev, hct, hfind, take]
+  -- The block's parameters have the types of the parts.
+  have fair := (moved ▸ F.step : Fair (kprog cx es) h _)
+  obtain ⟨dest, hd, hps⟩ := hp
+  have typed := fair.params (T := T) (ps := ps) (tb := dest)
+    (by rw [show f.entry = eid from Af.entry, block]; simp [Program.entry, S.entry, hd]) hps read
+  have tysT : ps.map T = tys := by
+    refine List.ext_getElem (by simpa using pl) fun i h1 h2 => ?_
+    have h3 : i < ps.length := by simpa using h1
+    rw [List.getElem_map]
+    have := ty (ps[i], tys[i]) (by
+      rw [← List.getElem_zip (h := by rw [List.length_zip]; omega)]; exact List.getElem_mem _)
+    exact this
+  rw [tysT] at typed
+  have facts := (sigma_facts (check_sigma F.checked)).parts
+  have plain : whole = true → ∀ u ∈ tys, (kprog cx es).lent u = false := by
+    rintro rfl u hu
+    obtain ⟨rfl, hlent⟩ : t = T x ∧ cx.sig.lent (T x) = false := by
+      unfold Program.opened at ho
+      split at ho <;> simp only [Prod.mk.injEq, Bool.false_eq_true, and_false] at ho
+      exact ⟨ho.1.symm, by simpa using ho.2⟩
+    simp only [ite_true] at htys
+    subst htys
+    exact facts.plain (by rw [kindOf_entries]; exact armsOf_parts ht hlook u hu) (by rw [lent_entries]; exact hlent)
+  have tokens : whole = true → v.v.tokens = ws.flatMap Value.tokens := by
+    intro hwh
+    refine htok.resolve_right fun ⟨⟨i, e⟩, lends⟩ => ?_
+    -- A context lends the running task, and no part of a value is a borrow.
+    rw [e] at hct
+    cases hct
+    obtain ⟨z, rfl⟩ := List.length_eq_one_iff.mp zlen
+    obtain ⟨y, rfl⟩ := List.length_eq_one_iff.mp (show ps.length = 1 by rw [pl, ← zl]; rfl)
+    obtain ⟨a, hk⟩ := lends z dest y (T y) (by rw [← Array.toList_inj, hz]) (by rw [← Array.toList_inj, args]; rfl)
+      (by simp [Program.entry, M.entry, S.entry, hd]) (by rw [← Array.toList_inj, hps]; rfl)
+    have := plain hwh (T y) (by rw [← tysT]; exact List.mem_cons_self ..)
+    simp [Program.lent, Program.borrowish, hk] at this
+  rw [← block] at hw
+  obtain ⟨status, store, σ', vs', m⟩ := arm_ret S.lowered Af hc hvf hk hsk hct hE ho ht hlook htys hxs pl ty pf pn read
+    facts (funext (owns_entries es)) typed plain tokens pc hw
   change SimRel cx ke T W eid (tE cx.p cx.e h (st, tr)) (tK (kprog cx es) h (s, tr))
-  rw [tE_quiet hrun (by simp [eventE, hret]) (by simp [waitsE, hret]),
-      tK_quiet hr (by simp [eventK, hr, hs, hblk, hpc, hedge]) (by simp [waitsK, hr, hs, hblk, hpc, hedge])]
-  simp only [stepE, hrun, hret, step, hr, hs, hblk, hpc, dite_false, execEdge, hedge, ev, Option.map_some]
-  cases he : caseTag v.v with
-  | none =>
-    simp [SimRel, retTo, hk, he, State.stuck, CoreK.State.stuck, hstore]
-  | some p =>
-    obtain ⟨tag, ws⟩ := p
-    have rel := find_case tag hl (fun aa hm => by
-      obtain ⟨_, _, _, _, _, e, _⟩ := ha aa hm
-      exact e)
-    generalize hK : armsK.find? (·.tag == tag) = a, hE : arms.find? (·.1 == tag) = b at rel
-    cases rel with
-    | none =>
-      simp [SimRel, retTo, hk, he, hE, findArm, hK, State.stuck, CoreK.State.stuck, hstore]
-    | @some arm b pair =>
-      obtain ⟨tag', xs, body⟩ := b
-      have eq : tag' = tag := by simpa using List.find?_some hE
-      subst tag'
-      obtain ⟨tys, lookup, hxs, zs, ps, _, hz, args, zl, pl, ty, zf, pf, _, _, hp, hw⟩ := ha _ pair
-      have shape := payload ht lookup he
-      have len : zs.length = ws.length ∧ (ws = [] ∨ ∃ w, ws = [w]) := by
-        rw [zl]
-        rcases shape with ⟨rfl, rfl, _⟩ | ⟨_, rfl, rfl, _⟩ <;> simp
-      obtain ⟨fr', take, block, pc, A, hv', read⟩ :=
-        arm_bindK S M hc hv hb hedge (List.mem_of_find?_eq_some hK) hz args zf pf hp len.1 len.2
-      rw [← block] at hw
-      obtain ⟨status, store, σ', vs', m⟩ :=
-        arm_ret S.lowered A hc hv' hk hsk he hE shape hxs pl ty pf read pc hw
-      simp only [findArm, List.find?_toArray, hK, take]
-      exact ⟨rfl, status.trans hrun, store.trans hstore.symm,
-        fun _ => ⟨_, fr', rfl, Or.inl ⟨σ', vs', m⟩⟩⟩
+  rw [tE_quiet hrun (by simp [eventE, hret]) (by simp [waitsE, hret]), moved]
+  simp only [stepE, hrun, hret]
+  exact ⟨rfl, status.trans hrun, store.trans hstore.symm, fun _ => ⟨_, _, rfl, Or.inl ⟨σ', vs', m⟩⟩⟩
 
 end CoreE

@@ -139,6 +139,15 @@ with n = 5, and n = 1
 gives ok(6), and fault at `Side(n)`
 by   2.1.4 point 1: no branch has the number 1
 
+case enum-alias script.A.func.next
+with d = NONE, d = NORTH, which is UP, and d = DOWN
+gives ok(UP), ok(DOWN) and ok(NONE)
+by   2.1.4 point 1 and 3.8: cases with one number are one value, so `Dir.UP` takes NORTH
+
+case enum-alias script.A.func.same
+with n = 1, and n = 2
+gives ok(true) and ok(false)
+
 case self-task script.Clock.func.run
 with ticks = 2; done emitted; another reference keeps the clock
 does wait; ticks = 3; take a hold on self

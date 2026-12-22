@@ -10,7 +10,7 @@ does not begin with a jump to a merge block. The lemmas here relate holdings,
 values and the code at a block's start for every case that needs them.
 -/
 import CoreE.Proof.StepStmt
-import CoreK.Proof.Edge
+import CoreE.Proof.Fair
 
 namespace CoreE
 open CoreK
@@ -71,6 +71,30 @@ end
 def single (fr : CoreK.Frame) (store : Store) (tr : List Event) : CoreK.State × List Event :=
   (⟨[fr], store, .run⟩, tr)
 
+/-- What the host answers to a request in a fair run: one of the replies that Σ
+declares for it, with a payload of that reply's length. -/
+theorem Fair.reply {cx : LCx} {es : Array Entry} {h : THost} {fr : CoreK.Frame} {store : Store} {tr : List Event}
+    {blk : Block} {o : OpRef} {args : Array Atom} {l : Loc} {arms : Array Arm} {vals : List Value} {rq : Request}
+    (F : Fair (kprog cx es) h (single fr store tr)) (hblk : fr.blk (kprog cx es) = blk)
+    (hpc : ¬fr.pc < blk.stmts.size) (hed : blk.edge = .ask o args l arms)
+    (hr : cx.sig.requests[o.ref.toNat]? = some rq) (hvals : evalAtoms fr.env args.toList = some vals) :
+    match h (tr ++ [.ask o.ref vals]) with
+    | .reply idx vs _ => ∃ y, rq.replies[idx]? = some y ∧ vs.length = y.payload.size
+    | _ => True := by
+  have ha := F.host 0
+  have he : answerAt (kprog cx es) h (iter (tK (kprog cx es) h) 0 (single fr store tr)) =
+      h (tr ++ [.ask o.ref vals]) := by
+    simp [answerAt, iter, single, eventK, hblk, hpc, hed, hvals]
+  rw [he] at ha
+  generalize h (tr ++ [.ask o.ref vals]) = inp at ha ⊢
+  cases inp with
+  | reply idx vs s =>
+    simp only [answerOk, awaits, iter, single, hblk, hpc, hed, ite_false] at ha
+    rw [show (kprog cx es).requests[o.ref.toNat]? = some rq from hr] at ha
+    obtain ⟨⟨y, hy, ht⟩, -⟩ := ha
+    exact ⟨y, hy, by simpa using hasTys_length ht⟩
+  | _ => trivial
+
 /-- Related now, or after one Core-K step that shows what Core-E already
 shows (the stop self-check's context test after an answer). -/
 def SimRelSoon (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
@@ -91,21 +115,20 @@ def renameAt (σ : Nat → VarId) (t' : Nat) (z : VarId) : Nat → VarId := fun 
 
 /-- What a single-frame case assumes: `ke`, entry `eid` of `es`, is the
 lowering of `cx.e` with witness `W` and types `T`; `cx.c` is the entry's
-contract; Σ passes its check; the host keeps to Σ. -/
+contract; Σ passes its check. -/
 structure Setting (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
-    (es : Array Entry) (h : THost) : Prop where
+    (es : Array Entry) : Prop where
   lowered : Lowered cx ke T W
   entry : es[eid]? = some ke
   contract : cx.sig.contractOf cx.e.name = some cx.c
   sigma : checkSigma cx.sig = .ok ()
-  host : THost.ok cx.sig h
 
 /-- A single-frame case: every related pair whose running Core-E state `P`
-picks allows one step of the simulation. -/
+picks, in a run that theorem 1 covers, allows one step of the simulation. -/
 def CaseGoal (P : LCx → State → Prop) : Prop :=
   ∀ (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat) (es : Array Entry)
     (h : THost) (x : State × List Event) (y : CoreK.State × List Event),
-    Setting cx ke T W eid es h → SimRel cx ke T W eid x y → x.1.status = .run → P cx x.1 →
+    Setting cx ke T W eid es → Fair (kprog cx es) h y → SimRel cx ke T W eid x y → x.1.status = .run → P cx x.1 →
     SimOne cx ke T W eid es h x y
 
 /-- A pop case: from a `Match` whose static continuation does not start with
@@ -114,7 +137,7 @@ def PopGoal (P : LCx → State → Prop) : Prop :=
   ∀ (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat) (es : Array Entry)
     (h : THost) (σ : Nat → VarId) (sE : State) (tr : List Event) (c : Cfg) (fr : CoreK.Frame) (vs : List EVar)
     (y : CoreK.State × List Event),
-    Setting cx ke T W eid es h → Match cx ke T W eid σ sE c fr vs → y.1.stack = [fr] → y.2 = tr →
+    Setting cx ke T W eid es → Fair (kprog cx es) h y → Match cx ke T W eid σ sE c fr vs → y.1.stack = [fr] → y.2 = tr →
     y.1.status = .run → y.1.store = sE.store → sE.status = .run → (∀ b l k, c.sk ≠ .out b l :: k) →
     P cx sE → SimOne cx ke T W eid es h (sE, tr) y
 
@@ -127,10 +150,9 @@ def SimOneP (p : EProgram) (es : Array Entry) (wit : Nat → Wit) (h : THost) (x
       obsY (iter (tK { p.sigma with entries := es } h) i y) = ((tP p h x).1.top.status, (tP p h x).2)
 
 /-- What a stack case assumes. -/
-structure StackSetting (p : EProgram) (es : Array Entry) (wit : Nat → Wit) (h : THost) : Prop where
+structure StackSetting (p : EProgram) (es : Array Entry) (wit : Nat → Wit) : Prop where
   wit : WitOk p es wit
   sigma : checkSigma p.sigma = .ok ()
-  host : THost.ok p.sigma h
 
 section
 
@@ -345,7 +367,7 @@ theorem take_results (A : Agrees cx ke T W eid σ st c fr vs)
           exact hp.append_left _
       · simp [hx] at ht
 
-theorem contract_eq (S : Setting cx ke T W eid es h) : contract cx.p cx.e = cx.c := by
+theorem contract_eq (S : Setting cx ke T W eid es) : contract cx.p cx.e = cx.c := by
   unfold contract
   rw [show cx.p.sigma.contractOf cx.e.name = some cx.c from S.contract]
   rfl
@@ -705,7 +727,8 @@ theorem rerecord_held :
   · obtain ⟨h₀, hm₀, rfl⟩ : ∃ h ∈ hE, h.tag = t := by simpa using ht
     have hr' : LRel (fun h s => h ∈ hE ∧ HoldRel σ h s) hE hS :=
       hr.imp fun _ hm _ _ hs => ⟨hm, hs⟩
-    unfold rerecord refineS
+    rw [refineS_one]
+    unfold rerecord
     refine LRel.map ?_ hr'
     rintro h s ⟨hm, hs⟩
     have same : s.2 = x ↔ h.tag = h₀.tag := by
@@ -821,7 +844,7 @@ theorem eval_bound {env : Env} {ps : List VarId} {vals : List Value} (hn : ps.No
 
 /-- An arm binds its payload, and its block binds it again: the frame lands there
 with the payload in the block's parameters. -/
-theorem arm_lands (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+theorem arm_lands (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hreg : ∀ todo n, c.ctl ≠ .clean todo n) (hb : ke.blocks[fr.block]? = some blk)
     {arm : Arm} {zs ps : List VarId} {vals : List Value}
     (hzB : arm.binds ∈ blk.edge.armBinds.toList) (ht : arm.target ∈ blk.edge.targets.toList)
@@ -864,7 +887,7 @@ theorem VAgree.plain {x : VarId} {v : Value} (hv : evalAtom fr.env (.var x) = so
   exact absurd (mem_live_held (List.mem_map.mpr ⟨a, ha, beq_iff_eq.mp he⟩)) hx
 
 /-- An arm with one payload value, which takes no holding. -/
-theorem arm_lands_one (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+theorem arm_lands_one (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hreg : ∀ todo n, c.ctl ≠ .clean todo n) (hb : ke.blocks[fr.block]? = some blk)
     {z y : VarId} {t : Target} (hzB : #[z] ∈ blk.edge.armBinds.toList) (ht : t ∈ blk.edge.targets.toList)
     (ha : t.args = #[.var z]) (hp : Params ke T t.block.toNat [y]) (hz : z ∉ c.live) (hy : y ∉ c.live)

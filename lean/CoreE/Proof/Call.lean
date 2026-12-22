@@ -244,7 +244,7 @@ private theorem tP_call {p : EProgram} {u : Run} (hrun : u.top.status = .run)
 theorem step_call :
     ∀ (p : EProgram) (es : Array Entry) (wit : Nat → Wit) (h : THost) (x : Run × List Event)
       (y : CoreK.State × List Event),
-      StackSetting p es wit h → SimRelP p wit x y → x.1.top.status = .run →
+      StackSetting p es wit → SimRelP p wit x y → x.1.top.status = .run →
       (∃ f args, x.1.top.ctl = .exec (.direct f) args) → SimOneP p es wit h x y := by
   rintro p es wit h ⟨u, tr⟩ ⟨s, tr'⟩ H ⟨hid, ⟨htr, hst, hstore, hm⟩, prev⟩ hrun ⟨f, args, he⟩
   simp only at hid htr hst hstore hm prev hrun he

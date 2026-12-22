@@ -86,8 +86,13 @@ struct Printer {
 				const TyNode::Named &n = node.as<TyNode::Named>();
 				return n.args.empty() ? s(n.name) : s(n.name) + "[" + list(n.args) + "]";
 			}
-			case TyNode::OPTION:
-				return ty(node.as<TyNode::Option>().a) + "?";
+			case TyNode::OPTION: {
+				// What a function or a prefix ends with would take the `?` for itself.
+				const TyId item = node.as<TyNode::Option>().a;
+				const int kind = item < types.size() ? types[item].kind() : TyNode::NAMED;
+				const bool open = kind == TyNode::FUNC || kind == TyNode::EMPTY_PLUS || kind == TyNode::BORROW || kind == TyNode::EXIST;
+				return open ? "(" + ty(item) + ")?" : ty(item) + "?";
+			}
 			case TyNode::TUPLE:
 				return "(" + list(node.as<TyNode::Tuple>().elems) + ")";
 			case TyNode::RECORD:

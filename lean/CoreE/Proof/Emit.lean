@@ -260,6 +260,9 @@ namespace Opens
 
 variable {ob : Opened} {ts : List TyId}
 
+/-- The loans of a block's parameters are stated after it is opened. -/
+theorem lends (a : Opens s t ob ts) (ls : List Loan) : Opens s t { ob with borrows := ls } ts := ⟨a.mid, a.params⟩
+
 theorem ok (a : Opens s t ob ts) : t.Ok := by obtain ⟨_, _, v⟩ := a.mid; exact v.ok
 
 theorem id (a : Opens s t ob ts) : ob.block.toNat = s.blocks.size := by obtain ⟨_, b, _⟩ := a.mid; exact b.id
@@ -344,8 +347,8 @@ theorem Sets.same {b : BlockId} {ps : List (VarId × TyId)} {body : Code} {lo hi
   fun i _ _ => ⟨a.others i (by omega), by rw [cfgs], by rw [a.outs]⟩
 
 theorem set_sets {b : BlockId} {ps : List (VarId × TyId)} {uses : List VarId} {body : List Stmt × Edge}
-    {facts : List Fact} (hs : s.Ok) (hb : b.toNat < s.blocks.size)
-    (h : setBlock b ps uses body facts s = .ok ((), t)) : Sets s t b ps body ∧ t.cfgs = s.cfgs := by
+    {facts : List Fact} {borrows : List Loan} (hs : s.Ok) (hb : b.toNat < s.blocks.size)
+    (h : setBlock b ps uses body facts borrows s = .ok ((), t)) : Sets s t b ps body ∧ t.cfgs = s.cfgs := by
   cases h
   exact ⟨⟨⟨⟨hs.tys, by simp [hs.outs], by simp [hs.cfgs]⟩, hs.recs⟩, rfl, rfl, rfl, by simp,
     fun i hi => by simp [Ne.symm hi], ⟨_, by rw [Array.getElem?_setIfInBounds_self_of_lt hb], rfl, List.toList_toArray, rfl⟩⟩, rfl⟩
@@ -413,12 +416,12 @@ theorem typed_fill {α : Type} {x y : α} {b : BlockId} {ys uses : List VarId}
       record b c
       pure x) s = .ok (y, t)) :
     x = y ∧ ∃ body u, gen cx c s = .ok (body, u) ∧
-      fill ⟨b, uses, ys.map (fun v => (v, s.T v)), ys, []⟩ c body u = .ok ((), t) := by
+      fill ⟨b, uses, ys.map (fun v => (v, s.T v)), ys, [], []⟩ c body u = .ok ((), t) := by
   obtain ⟨_, _, hp, h⟩ := bind_ok h
   rw [typed_ok] at hp
   cases hp
   obtain ⟨body, u, hg, h⟩ := bind_ok h
-  change (fill ⟨b, uses, ys.map (fun v => (v, s.T v)), ys, []⟩ c body >>= fun _ => pure x) u = .ok (y, t) at h
+  change (fill ⟨b, uses, ys.map (fun v => (v, s.T v)), ys, [], []⟩ c body >>= fun _ => pure x) u = .ok (y, t) at h
   obtain ⟨⟨⟩, _, hf, h⟩ := bind_ok h
   obtain ⟨rfl, rfl⟩ := pure_ok h
   exact ⟨rfl, body, u, hg, hf⟩

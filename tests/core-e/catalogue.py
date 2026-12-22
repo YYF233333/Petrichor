@@ -187,7 +187,8 @@ def main(args):
     text = "\n".join(source for _, source, _, _ in lines)
     written = set(re.findall(r"([A-Za-z_]\w*)(?:\[[^\]]*\])?\(", text)) | set(re.findall(r"\b(?:op|for|await|conv) .*", text))
     methods = {m["name"] for c in api["builtin_classes"] + api["classes"] for m in c.get("methods", [])}
-    functions = {f["name"] for f in api["utility_functions"]}
+    # A constructor goes by the name of its class.
+    functions = {f["name"] for f in api["utility_functions"] + api["builtin_classes"]}
     def lines_of(receiver):
         return {n for source in text.splitlines() if source.startswith(receiver) for n in re.findall(r"(\w+)\(", source)}
 
