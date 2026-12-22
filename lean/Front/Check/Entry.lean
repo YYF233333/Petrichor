@@ -13,7 +13,11 @@ open Types
 /-! ## Bare containers
 
 A row takes an `Array[T]`. A bare array is handed to it as an `Array[Variant]`, which is only
-a borrow of it, and what such a row makes of a bare one becomes bare again with its holding. -/
+a borrow of it, and what such a row makes of a bare one becomes bare again with its holding.
+
+`Check.Fit` does not know these two steps yet, `op[view &Array[Variant]]` of an `Array` and
+`op[view Array]` of an `Array[Variant]`, and the same for dictionaries. So nothing has held the
+forms with them to the rules of Core-E. -/
 
 /-- A borrow of the value, seen as a `t`. -/
 def borrowedAs {s t : Ty} : Row [s] t where

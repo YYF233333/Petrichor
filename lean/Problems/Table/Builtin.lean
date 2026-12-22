@@ -73,7 +73,7 @@ def wrong (name : String) (faults : List String) (e : Builtin.Entry) : List Stri
 #eval show IO Unit from do
   let mut forms := 0
   let mut found := []
-  -- Core-E has no view from a bare container yet.
+  -- Not those of bare containers, whose views `Check.Fit` does not know yet (Check/Entry.lean).
   for (name, faults, e) in Builtin.Table.all do if !name.startsWith "bare" then
     let (w, n) := wrong name faults e
     found := found ++ w
@@ -146,14 +146,15 @@ def wrongAt (what : String) (es : List Builtin.Entry) (tss : List (List Ty)) (gi
 /-! ## The engine's API -/
 
 /-- A function that takes values of the types `ps` and gives an `r`, as C++ would say it. -/
-def api (ps : List Ty) (r : Ty) (static := false) : Front.HostFunc :=
-  { params := ps.map fun t => { name := 0, type := t.unnamed }, result := r.unnamed, static }
+def api (ps : List Ty) (r : Ty) (static := false) (rest := false) : Front.HostFunc :=
+  { params := ps.map fun t => { name := 0, type := t.unnamed }, result := r.unnamed, static
+    rest := if rest then some .variant else none }
 
 /-- The rows that the code of the only form asks for. -/
 def rowsOf (e : Option Builtin.Entry) (given : Nat) : List String :=
   match e with
   | none => ["no entry"]
-  | some e => match e.form [] given with
+  | some e => match e.form (List.replicate e.vars int) given with
     | none => ["no form"]
     | some f =>
       let (p, why) := written (f.run names .none)
@@ -181,5 +182,52 @@ abbrev fl : Ty := .builtin .float
   ["prim Color.from_rgba8(int, int, int, int) -> Color"]
 #guard rowsOf (Builtin.Host.utility "sin" (api [fl] fl) 1) 1 == ["prim util.sin(float) -> float"]
 #guard rowsOf (Builtin.Host.utility "randi" (api [] int) 0) 0 == ["request util.randi() { done(int) }"]
+
+#guard rowsOf ((Builtin.Host.item .vector2 fl).map fun x => .plain _ _ x.1) 2 ==
+  ["prim Vector2.axis(Vector2, int) -> float pre inRange(#1, 2) else IndexOutOfRange"]
+#guard (Builtin.Host.item .rect2 v2).isNone
+
+/-! ## Classes of the engine -/
+
+abbrev nodeTy : Ty := .cls (.engine Front.Word.Node) []
+abbrev mode : Ty := .enum_ (.engine none 7) []
+
+/-- The rows of `x.m(...)` for the method `m` of `Node`, whose name is not one of the
+language's. -/
+def ofNode (f : Front.HostFunc) (given : Nat) : List String := rowsOf (Builtin.Host.ofClass Front.Word.Node 9999 f) given
+
+-- As src/ops/ops.txt has it at engine-call. An object that is promised can be missing.
+#guard ofNode (api [] nodeTy) 0 ==
+  ["request engine.call.Node.x9999(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(Node) null(Fault) fault }"]
+#guard ofNode (api [nodeTy] (.option nodeTy)) 1 ==
+  ["request engine.call.Node.x9999(Node, Node) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed " ++
+    "pre @rt.object_alive(#1) else ObjectFreed { ok(Node?) }"]
+-- An enum of the engine is an `int` in Core-E, in both directions.
+#guard ofNode (api [mode] mode) 1 ==
+  ["request engine.call.Node.x9999(Node, int) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(int) }"]
+-- An `int` that has to fit in 8 bits (§6.2 point 2).
+#guard ofNode { params := [{ name := 0, type := .builtin .int, range := some .uint8 }], result := .void } 1 ==
+  ["request engine.call.Node.x9999(Node, int) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed " ++
+    "pre fitsInt(#1, 0, 255) else NarrowInt { ok() }"]
+-- `node.rpc("go", 1, 2)`: what follows the parameters goes as one array.
+#guard (ofNode (api [.builtin .stringName] mode false true) 3).filter (·.startsWith "request engine") ==
+  ["request engine.call.Node.x9999(Node, StringName, Array) borrow [0, 1, 2] yields pre @rt.object_alive(#0) else ObjectFreed { ok(int) }"]
+#guard ofNode (api [.builtin .stringName] mode false true) 0 == ["no form"]
+-- `obj.call("go", 1)` has a row of its own.
+#guard (rowsOf (Builtin.Host.ofClass Front.Word.Object Front.Word.call (api [.builtin .stringName] .variant false true)) 2).any
+  (·.startsWith "request object.call(Object, StringName, Array)")
+
+/-- `light.light_energy`, whose getter takes the number of the parameter, and `= v`. -/
+def indexed : List (Option String) :=
+  [(Builtin.Host.accessor Front.Word.Node 9999 (api [mode] fl) (some 3) []).map (unfit · |>.getD "fits"),
+   (Builtin.Host.accessor Front.Word.Node 9998 (api [mode, fl] .void) (some 3) [fl]).map (unfit · |>.getD "fits"),
+   (Builtin.Host.accessor Front.Word.Node 9998 (api [fl] .void) (some 3) [fl]).map (unfit · |>.getD "fits")]
+#guard indexed == [some "fits", some "fits", none]
+
+#guard [unfit (Builtin.Host.signal Front.Word.Node 9999 (.signal () [int])), unfit (Builtin.Host.singleton Front.Word.Node),
+  unfit (Builtin.Host.new Front.Word.Node), unfit (Builtin.Host.aliveIfThere (Γ := [.option nodeTy]) nodeTy (.arg 0))] ==
+  [none, none, none, none]
+#guard rowsOf (Builtin.Host.tried Front.Word.Node 9999 (api [str] (.option nodeTy) true) mode) 1 ==
+  ["request engine.try.Node.x9999(String) borrow [0] yields { ok(Result[Node, int]) failed(Fault) fault }"]
 
 end Problems.Table.Builtin

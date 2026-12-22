@@ -49,9 +49,7 @@ def namesOf (v : DeclView) : Names where
     | .engine n => v.fact (.text n)
     | .script d => s!"script.{d.file}.{d.path}"
   decl d := s!"script.{d.file}.{d.path}"
-  enum
-    | .script d => s!"script.{d.file}.{d.path}"
-    | .engine _ n => v.fact (.text n)
+  enum d := s!"script.{d.file}.{d.path}"
   param p := s!"X{p.idx}"
   builtin := Sample.builtinName
   field n := v.fact (.text n)

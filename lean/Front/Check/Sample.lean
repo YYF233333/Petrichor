@@ -36,7 +36,7 @@ def weight : Ty → Emit.Weight
 def names : Names where
   host c := match c with | .engine n => Front.words.getD n.toNat s!"Engine{n}" | .script d => s!"Script{d.file}_{d.path}"
   decl d := if d == ⟨0, 0⟩ then "ConversionError" else s!"Script{d.file}_{d.path}"
-  enum e := match e with | .script d => s!"Enum{d.file}_{d.path}" | _ => "Enum"
+  enum d := s!"Enum{d.file}_{d.path}"
   param p := s!"X{p.idx}"
   builtin := builtinName
   field n := s!"x{n}"
@@ -45,23 +45,23 @@ def names : Names where
   conversionError := .struct_ ⟨0, 0⟩ []
 
 /-- Parameters of the types, with their names. -/
-def inputs : (ts : List Ty) → W (List (CoreE.EVar × TyId) × Vals ts)
+def inputs (N : Names) : (ts : List Ty) → W (List (CoreE.EVar × TyId) × Vals ts)
   | [] => pure ([], .nil)
   | t :: ts => do
-    let i ← names.id t
+    let i ← N.id t
     let x ← modifyGet (·.fresh "x" i)
-    let (ps, vs) ← inputs ts
+    let (ps, vs) ← inputs N ts
     return ((x, i) :: ps, .cons (.ofVar t x i) vs)
 
 /-- The entry that gives back what `m` makes of its parameters, and why it does not keep the
 rules, if it does not. -/
-def written {ps : List Ty} {t : Ty} (m : Vals ps → W (Val t)) : CoreE.EProgram × Option String :=
+def written {ps : List Ty} {t : Ty} (m : Vals ps → W (Val t)) (N : Names := names) : CoreE.EProgram × Option String :=
   let act : W (List (CoreE.EVar × TyId) × TyId × Code) := do
     let c ← modifyGet fun w => let (c, tables) := w.tables.named "Ctx"; (c, { w with tables })
     let ctx ← modifyGet (·.fresh "ctx" c)
     modify ({ · with ctx })
-    let (xs, vs) ← inputs ps
-    let j ← names.id t
+    let (xs, vs) ← inputs N ps
+    let j ← N.id t
     let outer ← modifyGet (·.start)
     let b ← (← m vs).give outer .none
     return ((ctx, c) :: xs, j, b.code)

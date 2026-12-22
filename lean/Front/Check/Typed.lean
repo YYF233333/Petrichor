@@ -42,7 +42,9 @@ theorem _root_.Array.getD_put {α : Type} (a : Array α) (n m : Nat) (x d : α) 
 structure Names where
   host    : ClassRef → String
   decl    : DeclId → String
-  enum    : EnumRef → String
+  /-- An enum of a script. One of the engine takes any number (§2.1.4) and crosses to it as
+  one (§6.1.1), so in Core-E it is an `int`, as its cases are. -/
+  enum    : DeclId → String
   param   : TypeParamId → String
   builtin : Builtin → String
   field   : NameId → String
@@ -84,7 +86,8 @@ def Names.rows (N : Names) (t : Ty) (is : List TyId) : TyRow × List (TyId → T
   | .builtin b => app (N.builtin b)
   | .cls c _ => app (N.host c)
   | .iface d _ | .struct_ d _ => app (N.decl d)
-  | .enum_ e _ => app (N.enum e)
+  | .enum_ (.script d) _ => app (N.enum d)
+  | .enum_ (.engine ..) _ => app (N.builtin .int)
   | .packedScene _ => app "PackedScene"
   | .option _ => ((.option (is.headD 0), held), [])
   | .result .. => app "Result"
