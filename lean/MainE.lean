@@ -333,6 +333,19 @@ def runCases : List RunCase := [
   { file := "body-s09-no-extends.e", entry := "script.Plain.bump", args := [.ctx .sync 0, plain, .int 2]
     store := [((plainSlot, [plain]), .int 5), (("rt.binding_live.script.Plain", [plain]), .bool true)]
     expect := "load member.script.Plain.count[ref1@1]=Full(5); swap member.script.Plain.count[ref1@1]:7<-Full(5); load member.script.Plain.count[ref1@1]=Full(7) => ok(7) gives []" },
+  -- §8.2.1: a receiver is viewed before the arguments run, and x is released once, at
+  -- the end of its scope.
+  { file := "unowned.e", entry := "attack", args := [.int 7]
+    script := [reply 0 [plain], rel]
+    expect := "make(7); release(ref1@1) => ok(4) gives []" },
+  { file := "unowned.e", entry := "captured", args := [plain], expect := " => ok(2) gives []" },
+  -- `self` of a derived class calls a method of the base class.
+  { file := "unowned.e", entry := "special", args := [plain], expect := " => ok(3) gives []" },
+  { file := "unowned.e", entry := "direct", args := [plain], script := [rel]
+    expect := "release(ref1@1) => ok(5) gives []" },
+  { file := "unowned.e", entry := "scoped", args := [.int 7]
+    script := [reply 0 [plain], reply 0 [.int 3], rel]
+    expect := "make(7); use(ref1@1, ref1@1); release(ref1@1) => ok(3) gives []" },
   -- Reassigned in a loop: each old value goes at once; at the end b, then a.
   { file := "reloop.e", entry := "spin", args := [.int 2]
     script := [reply 0 [item 1], reply 0 [item 2], reply 0 [item 11], rel, reply 0 [item 12], rel, rel, rel]
@@ -473,8 +486,15 @@ def rejectCases : List (String × String) := [
   ("reject/sibling.e", "the jump arrives with other holdings than its join"),
   ("reject/shadow.e", "k shadows a variable in scope"),
   ("reject/take.e", "o is not defined here"),
-  ("reject/view.e", "view: the value's class does not derive from it"),
-  ("reject/view-drops.e", "view: the value carries a holding and the class does not"),
+  ("reject/view.e", "view: the value's type is not below it, or carries a holding that would be lost"),
+  ("reject/view-drops.e", "view: the value's type is not below it, or carries a holding that would be lost"),
+  ("reject/unowned-taken.e", "eat takes the holding that another argument rests on"),
+  ("reject/unowned-late.e", "an operand is used after its holding moved"),
+  ("reject/unowned-jump.e", "a jump argument rests on a holding, which the parameter would not show"),
+  ("reject/unowned-return.e", "sigma/borrow in f: only an input is borrowed, and only as &A, and no result is an Unowned"),
+  ("reject/unowned-merge.e", "a result rests on a holding, which it would not show where the paths merge"),
+  ("reject/unowned-chain.e", "an operand is used after its holding moved"),
+  ("reject/unowned-up.e", "view: the value's type is not below it, or carries a holding that would be lost"),
   ("reject/unowned-lend.e", "ask use: a value has the wrong type"),
   ("reject/direct-final.e", "direct body: a final entry is not entered by a call"),
   ("reject/direct-ctx.e", "direct task: it does not accept every context this entry runs in"),

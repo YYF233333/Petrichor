@@ -37,7 +37,8 @@ private theorem unmoved_read (cx : LCx) (c : Cfg) (as : List Atom) (s : GS) :
     | var x =>
       simp only [varTyG, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get,
         pure, StateT.pure, Except.bind, Except.pure]
-      by_cases hm : (cx.sig.owns (s.tys[x.toNat]?.getD noRef) && !heldVar c.held (.var x)) = true
+      by_cases hm : (cx.sig.owns (s.tys[x.toNat]?.getD noRef) && !heldVar c.held (.var x) ||
+          !backed c c.held (.var x)) = true
       · rw [ite_eq_left hm]
         exact ⟨false, rfl⟩
       · rw [ite_eq_right hm]
@@ -58,7 +59,7 @@ private def Delegates (cx : LCx) (c : Cfg) (s : GS) (result : (List Stmt × Edge
 
 private theorem eval_step {e : Expr} (hc : c.ctl = .eval e) (hs : SilentCfg c)
     (h : gen cx c s = .ok result) : Delegates cx c s result := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc
   subst ctl
   rw [gen.eq_def] at h
@@ -97,7 +98,7 @@ private theorem eval_step {e : Expr} (hc : c.ctl = .eval e) (hs : SilentCfg c)
 
 private theorem ret_step {as : List Atom} (hc : c.ctl = .ret as) (hs : SilentCfg c)
     (h : gen cx c s = .ok result) : Delegates cx c s result := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc
   subst ctl
   rcases sk with _ | ⟨f, k⟩
@@ -150,7 +151,7 @@ private theorem ret_step {as : List Atom} (hc : c.ctl = .ret as) (hs : SilentCfg
 variable {d : Cfg} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg}
 
 private theorem step_lt (hs : SilentCfg c) (st : SStep cx ke T W c d) : GenLt cx d c := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   cases st <;> simp only at * <;> subst_vars <;> try contradiction
   case' awaitRet => unfold checkedCfg; split
   all_goals
@@ -209,7 +210,7 @@ private theorem atomVars_append (as bs : List Atom) :
     atomVars (as ++ bs) = atomVars as ++ atomVars bs := List.filterMap_append
 
 private theorem step_live (hs : SilentCfg c) (st : SStep cx ke T W c d) : d.live ⊆ c.live := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   cases st <;> simp only at * <;> subst_vars <;> try contradiction
   case' awaitRet => unfold checkedCfg; split
   all_goals
@@ -242,7 +243,7 @@ private theorem step_live (hs : SilentCfg c) (st : SStep cx ke T W c d) : d.live
 private theorem step_ready (hs : SilentCfg c) (st : SStep cx ke T W c d) (hw : WF c s) :
     d.joins = c.joins ∧ (∀ b l, SFrame.out b l ∈ d.sk → SFrame.out b l ∈ c.sk) ∧
     (d.held.map (·.2)).Nodup ∧ CtlOk cx d s := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   cases st <;> dsimp only at * <;> subst_vars <;> try contradiction
   case' awaitRet => unfold checkedCfg; split
   all_goals
