@@ -193,4 +193,28 @@ def agrees (e : Ex) (t : Ty) : Bool :=
 
 #guard small.length > 300 && small.all fun e => targets.all (agrees e)
 
+/-! ## The names of signals (§3.2.4) -/
+
+/-- A signal of one parameter with this name. -/
+def left (name : Nat) : View := .signal (some [.ofNat name]) [.builtin .int]
+def sig (name : Nat) (at_ : UInt32 := 0) : Shape := .val at_ (left name) {}
+
+def viewed (s : Shape) : Option View := match (decide w s none).run legal {} with | (.ok r, []) => some r.1 | _ => none
+def anon : View := .signal none [.builtin .int]
+
+#guard viewed (.array 0 [sig 7, sig 7]) = some (.array (left 7))
+#guard viewed (.array 0 [sig 7, sig 8]) = some (.array anon)
+#guard viewed (.array 0 [.none 1, sig 7]) = some (.array (.option (left 7)))
+#guard viewed (.cond 0 (.ok 1 (sig 7)) (.err 2 (sig 8))) = some (.result (left 7) (left 8))
+#guard viewed (.dict 0 [.val 1 (.builtin .int) {}] [sig 7]) = some (.dict (.builtin .int) (left 7))
+#guard viewed (.some 0 (.cond 1 (sig 7) (sig 7))) = some (.option (left 7))
+#guard viewed (.array 0 [.val 1 (.array (left 7)) {}, .array 2 [sig 7]]) = some (.array (.array (left 7)))
+-- The place has names of its own, or none.
+#guard ((decide w (sig 7) (some anon)).run legal {}).1.toOption.map (·.1) = some anon
+
+/-! ## No value -/
+
+#guard go (.array [one, .val .void]) = .err [("no_value", 2)]
+#guard go (.val .void) (some int) = .err [("no_value", 0)]
+
 end Problems.Table.Goals

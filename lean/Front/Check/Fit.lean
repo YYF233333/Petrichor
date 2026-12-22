@@ -243,6 +243,8 @@ structure Sig where
   result : List T
   /-- Others may run before it answers, or a slot is written: borrows from slots end. -/
   ends   : Bool := false
+  /-- Others may run while it still reads what it was lent. -/
+  yields : Bool := false
   /-- The program errors that it can raise by a check, each by its own request. -/
   checks : List String := []
   faults : Bool := false
@@ -262,7 +264,7 @@ def way (i : TyId) : Way :=
 def ofContract (name : String) (pres : List Pre) : Option Sig := do
   let c ← cx.p.contractOf name
   if c.final then none
-  return { args := c.inputs.toList.map cx.way, result := c.outputs.toList.map cx.t, ends := true
+  return { args := c.inputs.toList.map cx.way, result := c.outputs.toList.map cx.t, ends := true, yields := true
            checks := (pres ++ c.pres).map (·.fault), faults := c.exits.any (·.kind == .fault)
            stops := c.exits.any (·.kind == .stop), enters := some c.ctxs }
 
@@ -303,6 +305,8 @@ def sig (o : Op) (n : Nat) : Option Sig :=
     return { args := r.params.toList.zipIdx.map fun (t, i) =>
                if r.borrows.contains (.ofNat i) then .lend (cx.t t) else cx.way t
              result := normal.map cx.t, ends := r.yields
+             -- A copy has its own hold before anybody else runs.
+             yields := r.yields && r.name != "value.copy"
              checks := r.pres.map (·.fault), faults := r.replies.any (·.kind == .fault)
              stops := r.replies.any (·.kind == .stop), raises := !r.replies.any (·.kind == .normal) }
   | .direct f => do
@@ -363,6 +367,18 @@ def exits (s : Sig) (what : String) : M Unit := do
 /-- What a borrow taken out of `v` rests on. -/
 def lenderOf (v : V) : Lender := match v.hold with | some h => .held h | none => v.lender
 
+/-- `Array` and `Array[Variant]`, or `Dictionary` and `Dictionary[Variant, Variant]`, in either
+order: one container, with and without the types of its items. -/
+def oneContainer (p : Program) (t u : TyId) : Bool :=
+  let bare (t : TyId) : Option (String × Bool) := match p.types[t.toNat]? with
+    | some (.named n args) =>
+      if (n == "Array" || n == "Dictionary") && args.all fun a => (p.types[a.toNat]? matches some (.named "Variant" #[])) then
+        some (n, args.isEmpty) else none
+    | _ => none
+  match bare t, bare u with
+  | some (n, a), some (m, b) => n == m && a != b
+  | _, _ => false
+
 /-- Puts holdings for `vs` where `x` was, or at the end. -/
 def inPlace (h : Here) (holds : List (Nat × Hold)) (x : Option Hold) (new : List Hold) : List (Nat × Hold) :=
   match x with
@@ -395,6 +411,10 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
       -- what `v` rests on itself: a `&C`, or an `Unowned[C]` of a class below.
       let some c := from_ <|> v.ty.row? | throw s!"{what}: no reference"
       above c b
+      return some ([val (cx.t t) none (lenderOf v)], h.holds, h.epoch)
+    if (cx.t t).isRef then
+      -- A bare container, borrowed as one of Variants (`Front.Check.Entry`).
+      need ((cx.t t).row?.any fun b => v.ty.row?.any (oneContainer cx.p b)) s!"{what}: not one container"
       return some ([val (cx.t t) none (lenderOf v)], h.holds, h.epoch)
     need from_.isNone s!"{what}: an unowned reference as something that is kept"
     if let some u := v.ty.row? then above u t
@@ -442,6 +462,7 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
     let ways := if opt == 0 && rest.isNone then ps.toList.map fun t => Way.take (cx.t t)
       else [.take (.id (cx.p.tyIdOf (.sum arms.toArray)))]
     need (ways.length == args.length) s!"{what}: another number of arguments"
+    need (vs.all fun v => !(v.lender matches .slot _)) s!"{what}: runs others while a slot only lends it an operand"
     let holds ← operands cx.p h what (ways.zip args)
     cx.exits { args := [.take c.ty], result := [], faults := true, stops := true, enters := some [.sync, .run] } what
     if cx.p.types[res.toNat]? == some (.tuple #[]) then return some ([], holds, ← fresh)
@@ -455,6 +476,7 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
       | .prim q => q.pre.any fun pr => pr.check == .divisorOk && pr.args.all fun i => (vs[i]?).any (·.whole)
       | _ => false
     cx.exits (if sure then { s with checks := [] } else s) what
+    need (!s.yields || vs.all fun v => !(v.lender matches .slot _)) s!"{what}: runs others while a slot only lends it an operand"
     need ((s.args.zip vs).all fun (_, v) => s.enters.isNone || v.ty != named cx.p "Ctx" || v.run)
       s!"{what}: a call with another context than the run's"
     match o with

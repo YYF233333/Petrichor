@@ -4,7 +4,8 @@ import Front.Check.Form
 What is known of an operation that the language or the engine has: which types it takes and
 gives, and what it becomes. `Language.Table`, which src/compiler/language_gen.py makes of
 tests/core-e/pending/methods.txt, has one entry for each form there that a script can read;
-`Front.Check.Builtin` has the others, and the lookups.
+`Front.Check.Common` has the others, `Front.Check.Host` those of the engine's API, and
+`Front.Check.Lookup` finds them.
 -/
 
 namespace Check.Builtin
@@ -15,9 +16,8 @@ open Types
 A row takes an `Array[T]`. A bare array is handed to it as an `Array[Variant]`, which is only
 a borrow of it, and what such a row makes of a bare one becomes bare again with its holding.
 
-`Check.Fit` does not know these two steps yet, `op[view &Array[Variant]]` of an `Array` and
-`op[view Array]` of an `Array[Variant]`, and the same for dictionaries. So nothing has held the
-forms with them to the rules of Core-E. -/
+docs/spec/08 does not name these two steps yet, `op[view &Array[Variant]]` of an `Array` and
+`op[view Array]` of an `Array[Variant]`, and the same for dictionaries. `Check.Fit` takes them. -/
 
 /-- A borrow of the value, seen as a `t`. -/
 def borrowedAs {s t : Ty} : Row [s] t where
@@ -52,14 +52,40 @@ inductive Ask where
 def spread (rest : Bool) (params : List Ty) (given : Nat) : List Ty :=
   params.take given ++ if rest then List.replicate (given - params.length) (params.getLast?.getD .void) else []
 
+/-- An operand that no argument gives. It stands after the receiver, and calls fill it in. -/
+inductive Extra where
+  /-- The object whose code the call is in, which `t.detach()` cannot do without (§3.4.2). -/
+  | self
+  /-- The same, or None where there is none. -/
+  | selfOrNone
+  /-- The object of the async method that is connected: `s.connect(node.run)` (§3.4.1). -/
+  | target
+  deriving DecidableEq, Repr, Inhabited
+
+/-- What the types of the operands do not tell a lookup. -/
+structure Around where
+  /-- The class of `self`, if the code is that of an object. -/
+  self   : Option Ty := none
+  /-- The argument is an async method of an object of this class, known as such (§3.4.1). -/
+  target : Option Ty := none
+  /-- The type of the only argument, where no type variable can stand for what it says: of
+  the signal in `Task.of(s)`, and of the array in `f.callv(xs)`. -/
+  argument : Option Ty := none
+  /-- The names of the fields of the record that a signal of several values gives (§3.4.3). -/
+  names : List NameId := []
+  /-- What the project says of the result: the class at a path, what `@parent` promises, what a
+  resource file holds, the class that `find_children` names (§6.6, §6.2). -/
+  wanted : Option Ty := none
+
 structure Entry where
   /-- How many type variables it has, those of the receiver first. -/
   vars : Nat := 0
   /-- The variables that the type of the receiver settles; `none` if it has no such method, as
   `flatten` of an `int?`. -/
   known : Ty → Option (List Ty) := fun _ => some []
-  /-- The type of the receiver, if there is one. -/
+  /-- The type of the receiver, if there is one, and of the operand that `extra` tells of. -/
   receiver : List Ty → List Ty := fun _ => []
+  extra : Option Extra := none
   /-- Without the receiver. -/
   params : List Ty → List Ty
   /-- The last parameter takes any number of arguments. -/

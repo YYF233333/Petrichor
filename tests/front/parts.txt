@@ -50,8 +50,10 @@ scenes | Check/Scene | scenes, resources and autoloads against the scripts (done
 #           struct Loop: var next: Loop has an order and still no value.
 # calls     4.3.1: a value read from a member, an element or a static variable lives to the
 #           end of the statement: in take(h.item, h.clear()) the old item does. A load only
-#           lends it until the next step that can run other code, so it is copied where the
-#           statement still has such a step, and the loan is enough where it has none.
+#           lends it until the next step that can run other code, and a step that uses it and
+#           can run others itself is one. So it is copied where the statement still has such a
+#           step, and the loan is enough where it has none. The writer does it (Emit.Loan):
+#           give each value once, to one step, and take a step's flags from its row.
 # classes   8.2.2: self is Unowned[C] in a class whose values carry a holding, also in a
 #           script without extends. As a value (return self, take(self)) it is made a
 #           counted reference first, by object.hold.
