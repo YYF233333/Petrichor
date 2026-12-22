@@ -411,6 +411,40 @@ TEST_CASE("solver: saved files, autoloads, probes and texts use the same store")
 	CHECK(store.saved(std::nullopt));
 }
 
+TEST_CASE("store: the items of a file are those whose owner is in it") {
+	const wire::DeclId alias{ 1, 5 };
+	const std::vector<Item> items = {
+		{ Item::Type{ { 1, 7 }, wire::Part{ wire::Part::Value{} } } },
+		{ Item::Alias{ alias, wire::DeclId{ 2, 0 } } },
+		{ Item::Base{ { 2, 0 } } },
+		{ Item::Loaded{ 1 } },
+		{ Item::Alias{ alias, std::nullopt } },
+	};
+	Store store;
+	for (size_t i = 0; i < items.size(); i++) {
+		Result result;
+		result.answer = { uint8_t(i) };
+		store.put_item(wire::encode(items[i]), std::move(result));
+	}
+	Result again;
+	again.answer = { 9 };
+	store.put_item(wire::encode(items[0]), std::move(again));
+	const auto answers = [&](uint32_t p_file) {
+		std::vector<uint8_t> found;
+		for (const Result *result : store.items_of(p_file)) {
+			found.push_back(result->answer.at(0));
+		}
+		return found;
+	};
+	// By their bytes: the kind comes first, then the owner.
+	CHECK(answers(1) == std::vector<uint8_t>{ 4, 1, 9, 3 });
+	CHECK(answers(2) == std::vector<uint8_t>{ 2 });
+	CHECK(answers(3).empty());
+	store.retain({ 2 });
+	CHECK(answers(1).empty());
+	CHECK(answers(2) == std::vector<uint8_t>{ 2 });
+}
+
 namespace {
 
 // Projects of any shape. A body with an even number asks for facts alone, so nodes may ask

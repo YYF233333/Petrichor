@@ -55,11 +55,6 @@ const std::map<std::string, std::pair<FileKind, const char *>> KINDS = {
 	{ ".gdshader", { FileKind::Other, "Shader" } },
 };
 
-std::string text_of(const std::filesystem::path &p_path) {
-	const wire::Bytes bytes = file_bytes(p_path);
-	return std::string(bytes.begin(), bytes.end());
-}
-
 std::string extension_of(const std::string &p_path) {
 	const size_t dot = p_path.rfind('.');
 	return dot == std::string::npos ? std::string() : p_path.substr(dot);
@@ -109,17 +104,37 @@ std::set<std::string> strings_in(const syntax::ParsedFile &p_file) {
 
 } // namespace
 
-ProjectFiles::ProjectFiles(const std::filesystem::path &p_folder, ProjectOptions p_options, const Transcript *p_numbers) :
-		tables_(std::make_unique<base::ProjectTables>()) {
-	base::ProjectTables &tables = *tables_;
-	numbered_ = !p_numbers || number(*p_numbers, tables);
-	std::map<std::string, std::filesystem::path> files; // By path, so in one order everywhere.
+FileBytes files_in(const std::filesystem::path &p_folder) {
+	FileBytes files;
 	for (const auto &entry : std::filesystem::recursive_directory_iterator(p_folder)) {
-		if (entry.is_regular_file()) {
-			files.emplace("res://" + entry.path().lexically_relative(p_folder).generic_string(), entry.path());
+		if (!entry.is_regular_file()) {
+			continue;
 		}
+		const std::string path = entry.path().lexically_relative(p_folder).generic_string();
+		const auto kind = KINDS.find(extension_of(path));
+		wire::Bytes bytes;
+		if (path == "project.godot" || (kind != KINDS.end() && (kind->second.first == FileKind::Script || kind->second.first == FileKind::TextScene || kind->second.first == FileKind::TextResource))) {
+			bytes = file_bytes(entry.path());
+		}
+		files.emplace(path, std::string(bytes.begin(), bytes.end()));
 	}
+	return files;
+}
 
+ProjectFiles::ProjectFiles(const std::filesystem::path &p_folder, ProjectOptions p_options, const Transcript *p_numbers) :
+		tables_(std::make_shared<base::ProjectTables>()) {
+	numbered_ = !p_numbers || number(*p_numbers, *tables_);
+	read(files_in(p_folder), p_options, nullptr);
+}
+
+ProjectFiles::ProjectFiles(const FileBytes &p_files, const ProjectFiles *p_before) :
+		tables_(p_before ? p_before->tables_ : std::make_shared<base::ProjectTables>()) {
+	read(p_files, {}, p_before ? p_before->facts_->parts().host.get() : nullptr);
+}
+
+// The files come in the order of their paths, so in one order everywhere.
+void ProjectFiles::read(const FileBytes &p_files, ProjectOptions p_options, const engine::HostFacts *p_before) {
+	base::ProjectTables &tables = *tables_;
 	snapshot::SnapshotBuilder builder(tables.paths, 1, snapshot::Snapshot::View::Disk, engine_table());
 	std::vector<outline::Script> scripts;
 	const auto add_script = [&](base::FileId p_file, std::shared_ptr<const base::SourceText> p_text) {
@@ -139,9 +154,10 @@ ProjectFiles::ProjectFiles(const std::filesystem::path &p_folder, ProjectOptions
 	};
 	add_script(tables.paths.intern(""), base::SourceText::make(std::string(outline::PRELUDE)));
 	std::set<std::string> named;
-	for (const auto &[path, disk] : files) {
-		if (path == "res://project.godot") {
-			builder.set_settings(settings_of(text_of(disk), tables));
+	for (const auto &[name, bytes] : p_files) {
+		const std::string path = "res://" + name;
+		if (name == "project.godot") {
+			builder.set_settings(settings_of(bytes, tables));
 		}
 		const auto kind = KINDS.find(extension_of(path));
 		if (kind == KINDS.end()) {
@@ -149,13 +165,12 @@ ProjectFiles::ProjectFiles(const std::filesystem::path &p_folder, ProjectOptions
 		}
 		const auto [file_kind, type] = kind->second;
 		if (file_kind == FileKind::Script) {
-			const std::shared_ptr<const base::SourceText> text = base::SourceText::make(text_of(disk));
+			const std::shared_ptr<const base::SourceText> text = base::SourceText::make(bytes);
 			add_file(path, file_kind, type, text);
 			add_script(tables.paths.intern(path), text);
 			named.merge(strings_in(*scripts.back().tree));
 		} else if (file_kind == FileKind::TextScene || file_kind == FileKind::TextResource) {
-			const std::string text = text_of(disk);
-			add_file(path, file_kind, file_kind == FileKind::TextResource ? type_in(text) : type, base::SourceText::make(text));
+			add_file(path, file_kind, file_kind == FileKind::TextResource ? type_in(bytes) : type, base::SourceText::make(bytes));
 		} else {
 			add_file(path, file_kind, type, nullptr);
 		}
@@ -163,7 +178,7 @@ ProjectFiles::ProjectFiles(const std::filesystem::path &p_folder, ProjectOptions
 	for (const std::string &path : named) {
 		const auto kind = KINDS.find(extension_of(path));
 		const bool script = kind != KINDS.end() && (kind->second.first == FileKind::Script || kind->second.first == FileKind::GDScript || kind->second.first == FileKind::CSharp);
-		if (p_options.assume_files && path.rfind("res://", 0) == 0 && kind != KINDS.end() && !script && !files.count(path)) {
+		if (p_options.assume_files && path.rfind("res://", 0) == 0 && kind != KINDS.end() && !script && !p_files.count(path.substr(6))) {
 			add_file(path, kind->second.first, kind->second.second, nullptr);
 			assumed_++;
 		}
@@ -173,7 +188,7 @@ ProjectFiles::ProjectFiles(const std::filesystem::path &p_folder, ProjectOptions
 	front::ProjectFacts::Parts parts;
 	parts.tables = &tables;
 	parts.decls = std::make_shared<const outline::DeclFacts>(tables, std::move(scripts), nullptr, 1);
-	parts.host = std::make_shared<const engine::HostFacts>(tables, snapshot_, inputs_, nullptr, 1);
+	parts.host = std::make_shared<const engine::HostFacts>(tables, snapshot_, inputs_, p_before, 1);
 	parts.scenes = std::make_shared<const NoScenes>();
 	parts.names = std::make_shared<const names::NameFacts>(tables, snapshot_, *parts.decls, *parts.host, *parts.scenes, nullptr, 1);
 	facts_ = std::make_unique<front::ProjectFacts>(std::move(parts), 1);

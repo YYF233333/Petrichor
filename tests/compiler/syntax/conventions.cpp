@@ -3,6 +3,7 @@
 #include "compiler/base/fingerprint.h"
 #include "compiler/outline/outline.h"
 #include "compiler/syntax/cst.h"
+#include "compiler/syntax/formatter.h"
 #include "compiler/syntax/lexer.h"
 #include "doctest.h"
 
@@ -92,7 +93,7 @@ std::string token_problem(const syntax::ParsedFile &p_file) {
 		if (tokens.end(token) != end) {
 			return problem("ends at " + std::to_string(tokens.end(token)) + ", not at " + std::to_string(end));
 		}
-		if (syntax::is_layout(kind) != (end == offset)) {
+		if ((syntax::is_layout(kind) || kind == TokenKind::LineGap) != (end == offset)) {
 			return problem(end == offset ? "is empty" : "is not empty");
 		}
 		const std::string_view written = text.substr(offset, end - offset);
@@ -100,8 +101,7 @@ std::string token_problem(const syntax::ParsedFile &p_file) {
 			return problem("does not give its own text");
 		}
 		const char *spelling = syntax::token_spelling(kind);
-		const bool spelled_otherwise = (kind == TokenKind::And && written == "&&") || (kind == TokenKind::Or && written == "||");
-		if (spelling && written != spelling && !spelled_otherwise) {
+		if (spelling && written != spelling) {
 			return problem("is written " + std::string(written));
 		}
 		const bool doc = written.substr(0, 2) == "##" && written.substr(0, 3) != "###";
@@ -459,10 +459,11 @@ std::optional<LostStatements> first_loss(const syntax::ParsedFile &p_original, c
 		// own may be read as inside it, as the body under `func f(` is.
 		uint32_t exempt_from = 0;
 		uint32_t exempt_to = 0;
-		const syntax::LexResult plain = syntax::lex(recovered->file, recovered->tokens.source_pointer(), syntax::LexHints());
-		if (!plain.open_at_end.empty()) {
+		const syntax::LexResult plain = syntax::lex(recovered->file, recovered->tokens.source_pointer());
+		const auto open = std::find_if(plain.brackets.begin(), plain.brackets.end(), [](const syntax::Bracket &p_pair) { return p_pair.close == syntax::NO_TOKEN; });
+		if (open != plain.brackets.end()) {
 			const base::LineTable &cut_lines = recovered->lines;
-			exempt_from = cut_lines.line_of(plain.open_at_end[0]) + 2;
+			exempt_from = cut_lines.line_of(plain.tokens.offset(open->open)) + 2;
 			const uint32_t depth = indentation(truncated, cut_lines, exempt_from - 2);
 			exempt_to = exempt_from;
 			while (exempt_to <= cut_lines.line_count() && (blank(truncated, cut_lines, exempt_to - 1) || indentation(truncated, cut_lines, exempt_to - 1) > depth)) {
@@ -511,7 +512,7 @@ std::string mutated(const std::string &p_source, std::mt19937_64 &r_random) {
 		uint32_t end() const { return offset + length; }
 	};
 	Tables tables;
-	const syntax::LexResult lexed = syntax::lex(tables.file("res://mutant.pet"), base::SourceText::make(p_source), syntax::LexHints());
+	const syntax::LexResult lexed = syntax::lex(tables.file("res://mutant.pet"), base::SourceText::make(p_source));
 	std::vector<Token> tokens;
 	for (TokenIndex token = 0; token < lexed.tokens.size(); token++) {
 		const base::Span span = lexed.tokens.span(token);
@@ -638,6 +639,27 @@ std::string sexpr(const syntax::ParsedFile &p_file, syntax::NodeIndex p_node) {
 		}
 	}
 	return text;
+}
+
+void check_formatting(const std::string &p_source) {
+	Tables tables;
+	const std::shared_ptr<const syntax::ParsedFile> parsed = parse_text(tables, p_source);
+	if (parsed->has_errors()) {
+		return;
+	}
+	const syntax::FormatResult result = syntax::format(*parsed);
+	CHECK_MESSAGE(result.ok, result.error, " Formatting:\n", p_source);
+	if (!result.ok) {
+		return;
+	}
+	const syntax::FormatResult again = syntax::format(*parse_text(tables, result.text));
+	CHECK_MESSAGE((again.ok && again.text == result.text), "formatting again changes:\n", result.text);
+	std::string edited = p_source;
+	const std::vector<base::CheckedEdit> edits = syntax::format_edits(p_source, result.text);
+	for (auto edit = edits.rbegin(); edit != edits.rend(); ++edit) {
+		edited.replace(edit->begin, edit->end - edit->begin, edit->new_text);
+	}
+	CHECK_MESSAGE(edited == result.text, "the edits of formatting give:\n", edited);
 }
 
 } // namespace petrichor::tests

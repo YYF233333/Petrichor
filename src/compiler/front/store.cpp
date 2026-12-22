@@ -1,5 +1,6 @@
 #include "compiler/front/store.h"
 
+#include <algorithm>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
@@ -12,6 +13,15 @@ template <typename Map>
 const Result *lookup(const Map &p_map, const typename Map::key_type &p_key) {
 	const auto found = p_map.find(p_key);
 	return found == p_map.end() ? nullptr : found->second.get();
+}
+
+// Every constructor of Front.Wire.item starts with its owner's file.
+uint32_t file_of(const wire::Bytes &p_item) {
+	wire::Reader from(p_item);
+	uint32_t tag, file = 0;
+	from.word(tag);
+	from.word(file);
+	return file;
 }
 
 } // namespace
@@ -30,7 +40,24 @@ const Result *Store::item(const wire::Bytes &p_item) const {
 }
 
 void Store::put_item(wire::Bytes p_item, Result p_result) {
-	items_.insert_or_assign(std::move(p_item), std::make_unique<Result>(std::move(p_result)));
+	const auto [at, added] = items_.insert_or_assign(std::move(p_item), std::make_unique<Result>(std::move(p_result)));
+	if (added) {
+		keys_[file_of(at->first)].push_back(&at->first);
+	}
+}
+
+std::vector<const Result *> Store::items_of(uint32_t p_file) const {
+	const auto found = keys_.find(p_file);
+	if (found == keys_.end()) {
+		return {};
+	}
+	std::vector<const wire::Bytes *> keys = found->second;
+	std::sort(keys.begin(), keys.end(), [](const wire::Bytes *p_a, const wire::Bytes *p_b) { return *p_a < *p_b; });
+	std::vector<const Result *> results;
+	for (const wire::Bytes *key : keys) {
+		results.push_back(item(*key));
+	}
+	return results;
 }
 
 const Result *Store::file(uint32_t p_file) const {
@@ -63,14 +90,8 @@ void Store::retain(const std::vector<uint32_t> &p_files) {
 	};
 	prune(files_, [](uint32_t file) { return file; });
 	prune(saved_, [](std::optional<uint32_t> file) { return file; });
-	prune(items_, [](const wire::Bytes &key) {
-		// Every constructor of Front.Wire.item starts with its owner's file.
-		wire::Reader from(key);
-		uint32_t tag, file = 0;
-		from.word(tag);
-		from.word(file);
-		return file;
-	});
+	prune(keys_, [](uint32_t file) { return file; });
+	prune(items_, file_of);
 }
 
 size_t Store::heap_bytes() const {
@@ -93,6 +114,9 @@ size_t Store::heap_bytes() const {
 	size_t bytes = heap(items_) + heap(files_) + heap(saved_);
 	for (const auto &entry : items_) {
 		bytes += entry.first.capacity();
+	}
+	for (const auto &entry : keys_) {
+		bytes += sizeof(entry) + 2 * sizeof(void *) + entry.second.capacity() * sizeof(void *);
 	}
 	return bytes;
 }

@@ -1,5 +1,5 @@
 import Front.Check.Cx
-import Front.Check.Member
+import Front.Check.Rows
 import Front.Check.Lookup
 
 /-

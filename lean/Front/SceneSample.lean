@@ -66,9 +66,9 @@ def hostMembers : List ((HostRef × NameId) × (Option ClassRef × HostMember)) 
      (some (engine "Node"), .method
        { params :=
            [{ name := nameOf "node", type := .cls (engine "Node") [] },
-            { name := nameOf "force_readable_name", type := .builtin .bool, optional := true },
+            { name := nameOf "force_readable_name", type := .builtin .bool, default := some (.bool false) },
             { name := nameOf "internal", type := .enum_ (.engine (some (nameOf "Node")) (nameOf "InternalMode")) []
-              optional := true }]
+              default := some (.enum_ (.engine (some (nameOf "Node")) (nameOf "InternalMode")) 0) }]
          result := .void, hash := 3863233950 }))]
 
 def hostEnums : List ((Option NameId × NameId) × HostEnum) :=

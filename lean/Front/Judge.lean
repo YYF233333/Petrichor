@@ -68,6 +68,12 @@ instance {σ τ : Type} [Info σ] [Info τ] : Info (σ × τ) where
   refl s := ⟨Info.refl s.1, Info.refl s.2⟩
   trans h k := ⟨Info.trans h.1 k.1, Info.trans h.2 k.2⟩
 
+/-- Where nothing is remembered from one judgement to the next. -/
+instance : Info Unit where
+  le _ _ := True
+  refl _ := trivial
+  trans _ _ := trivial
+
 /-- Every report of `a` is in `b`, by its key. -/
 def fewer (a b : List Diag) : Prop := ∀ d ∈ a, ∃ e ∈ b, e.key = d.key
 
@@ -154,6 +160,59 @@ answer away. -/
   pure := Judge.pure
   bind := Judge.bind
 
+/-- The first report of each key: a method that serves neither of two interfaces has one
+error. -/
+def firsts : List Diag → List Diag
+  | [] => []
+  | d :: ds => d :: (firsts ds).filter (·.key != d.key)
+
+theorem firsts_sub {d : Diag} (ds : List Diag) (h : d ∈ firsts ds) : d ∈ ds := by
+  induction ds with
+  | nil => exact h
+  | cons _ _ ih =>
+    simp only [firsts, List.mem_cons, List.mem_filter] at h ⊢
+    exact h.imp id fun k => ih k.1
+
+theorem firsts_key {d : Diag} (ds : List Diag) (h : d ∈ ds) : ∃ e ∈ firsts ds, e.key = d.key := by
+  induction ds with
+  | nil => cases h
+  | cons e ds ih =>
+    simp only [firsts, List.mem_cons, List.mem_filter]
+    by_cases c : e.key = d.key
+    · exact ⟨e, .inl rfl, c⟩
+    · rcases List.mem_cons.mp h with rfl | m
+      · exact absurd rfl c
+      · obtain ⟨f, hf, k⟩ := ih m
+        exact ⟨f, .inr ⟨hf, bne_iff_ne.mpr fun q => c (q.symm.trans k)⟩, k⟩
+
+/-- Each report once, by its key. -/
+@[inline] def once (j : Judge σ α) : Judge σ α where
+  run v s := let (x, ds) := j.run v s; (x, firsts ds)
+  known m l h := j.known m l h
+  quiet m l d h :=
+    let ⟨_, he, k⟩ := j.quiet m l d (firsts_sub _ h)
+    let ⟨f, hf, q⟩ := firsts_key _ he
+    ⟨f, hf, q.trans k⟩
+
+/-- Every one of them, so that one that fails keeps back none of the others. The
+reason is that of the first that fails. -/
+def each : List (Judge σ Unit) → Judge σ Unit
+  | [] => Judge.pure ()
+  | j :: js =>
+    { run v s :=
+        let (x, ds) := j.run v s
+        let (y, es) := (each js).run v s
+        (match x with | .ok _ => y | .error r => .error r, ds ++ es)
+      known {v w s t a} m l h := by
+        have hj := @j.known v w s t ()
+        cases e : (j.run v s).1 with
+        | error r => simp [e] at h
+        | ok u =>
+          simp only [e] at h
+          simp only [hj m l e]
+          exact (each js).known m l h
+      quiet m l := (j.quiet m l).append ((each js).quiet m l) }
+
 /-- Reports `i` where `f` says no. `f` gives what has an error the benefit of the
 doubt, so a no stays one (`Front.mayHave`, `Front.mayBuild`). A yes may be no more
 than doubt, so it is not handed on. -/
@@ -168,6 +227,24 @@ than doubt, so it is not handed on. -/
     | false =>
       obtain rfl : d = ⟨i, .code at_, also⟩ := by simpa [e] using h
       exact ⟨_, by simp [no m e], rfl⟩
+
+/-- The same where `f` says what is wrong: why a method cannot override another. That can
+be something else after a repair, but it is the same error: one of that code. -/
+@[inline] def refutedAt (f : DeclView → Option (Issue × List Stand))
+    (no : ∀ {v w}, v.Mends w → ∀ x, f v = some x → ∃ y, f w = some y ∧ y.1.code = x.1.code)
+    (at_ : Stand) : Judge σ Unit where
+  run v _ := (.ok (), (f v).toList.map fun x => ⟨x.1, at_, x.2⟩)
+  known _ _ h := h
+  quiet {v w s t} m _ := by
+    intro d h
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp h
+    obtain ⟨y, hy, k⟩ := no m x (Option.mem_toList.mp hx)
+    exact ⟨⟨y.1, at_, y.2⟩, by simp [hy], by simp [Diag.key, k]⟩
+
+/-- In code. -/
+@[inline] def refuted (f : DeclView → Option (Issue × List Stand))
+    (no : ∀ {v w}, v.Mends w → ∀ x, f v = some x → ∃ y, f w = some y ∧ y.1.code = x.1.code)
+    (at_ : Place) : Judge σ Unit := refutedAt f no (.code at_)
 
 /-- The answer of C++ to a fact. -/
 @[inline] def fact (f : Front.Fact) : Judge σ f.Ans where

@@ -399,19 +399,19 @@ mutual
 
 /-- The names of a signal's parameters stand in it; with `inClass`, in an argument of a class
 or an interface. -/
-def namesIn (inClass : Bool) : View → Bool
+def hasNames (inClass : Bool) : View → Bool
   | .void | .variant | .builtin _ | .param _ => false
-  | .signal names ts => (!inClass && names.isSome) || namesInAny inClass ts
-  | .cls _ ts | .iface _ ts => namesInAny false ts
-  | .struct_ _ ts | .enum_ _ ts | .record _ ts => namesInAny inClass ts
-  | .packedScene t | .option t | .task t | .settled t | .array t => namesIn inClass t
-  | .result a b | .dict a b => namesIn inClass a || namesIn inClass b
-  | .func _ ps qs none r => namesInAny inClass ps || namesInAny inClass qs || namesIn inClass r
-  | .func _ ps qs (some t) r => namesInAny inClass ps || namesInAny inClass qs || namesIn inClass t || namesIn inClass r
+  | .signal names ts => (!inClass && names.isSome) || hasNamesAny inClass ts
+  | .cls _ ts | .iface _ ts => hasNamesAny false ts
+  | .struct_ _ ts | .enum_ _ ts | .record _ ts => hasNamesAny inClass ts
+  | .packedScene t | .option t | .task t | .settled t | .array t => hasNames inClass t
+  | .result a b | .dict a b => hasNames inClass a || hasNames inClass b
+  | .func _ ps qs none r => hasNamesAny inClass ps || hasNamesAny inClass qs || hasNames inClass r
+  | .func _ ps qs (some t) r => hasNamesAny inClass ps || hasNamesAny inClass qs || hasNames inClass t || hasNames inClass r
 
-def namesInAny (inClass : Bool) : List View → Bool
+def hasNamesAny (inClass : Bool) : List View → Bool
   | [] => false
-  | t :: ts => namesIn inClass t || namesInAny inClass ts
+  | t :: ts => hasNames inClass t || hasNamesAny inClass ts
 
 end
 
@@ -463,12 +463,12 @@ def viewOf : Ty → List Shape → Option View
       (← viewOf b <| arms.flatMap fun | .dict _ _ vs => vs | .val n (.dict _ u) o => [.val n u o] | _ => [])
   | t, ss =>
     let views := (ss.flatMap Shape.arms).filterMap fun | .val _ u _ => some u | _ => none
-    if views.any fun u => namesIn true u && u.ty ≠ t then none else some (flat.named views t)
+    if views.any fun u => hasNames true u && u.ty ≠ t then none else some (flat.named views t)
 
 mutual
 
 def Shape.named : Shape → Bool
-  | .val _ t _ => namesIn false t
+  | .val _ t _ => hasNames false t
   | .none _ => false
   | .some _ s | .ok _ s | .err _ s => s.named
   | .array _ es => Shape.anyNamed es

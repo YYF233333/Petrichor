@@ -370,7 +370,7 @@ TEST_CASE("`..` ends an array pattern") {
 	CHECK(has_message(head + "\tmatch a:\n\t\tHit(.., damage = 1):\n\t\t\tpass\n\treturn 0\n", "`..` ends a constructor pattern."));
 	CHECK(has_message(head + "\tmatch a:\n\t\tHit(.., ..):\n\t\t\tpass\n\treturn 0\n", "`..` ends a constructor pattern."));
 	const auto broken = file_of(head + "\tmatch a:\n\t\tHit[1](x):\n\t\t\tpass\n\treturn 0\n");
-	CHECK(shape(*broken, first_of(*broken, NodeKind::ConstructorPattern)) == "ConstructorPattern(TypeName(TypeSegment(Missing Error)) Missing)");
+	CHECK(shape(*broken, first_of(*broken, NodeKind::ConstructorPattern)) == "ConstructorPattern(TypeName(TypeSegment(Missing Error)) List(ValuePattern(x)))");
 	const auto valid = file_of(head + "\tmatch a:\n\t\t[1, var x, ..]:\n\t\t\treturn x\n\tmatch d:\n\t\t{\"hp\": var hp, \"mp\"}:\n\t\t\treturn hp\n\tmatch h:\n\t\t{1: var name}:\n\t\t\treturn name.length()\n\treturn 0\n");
 	CHECK(messages(*valid).empty());
 	CHECK(shape(*valid, first_of(*valid, NodeKind::ArrayPattern)) == "ArrayPattern(ValuePattern(1) var x ..)");
@@ -422,17 +422,21 @@ TEST_CASE("a call follows only a name or a member, in parentheses or not") {
 		{ "(a.b)(x)", "PostfixChain(Paren(PostfixChain(a .b)) CallLink(x))" },
 		{ "((f))(x)", "PostfixChain(Paren(Paren(f)) CallLink(x))" },
 		// The brackets may hold a type argument (spec 01 §1.4.2).
-		{ "a[0](x)", "PostfixChain(a SubscriptLink(0) CallLink(x))" },
+		{ "a[b](x)", "PostfixChain(a SubscriptLink(b) CallLink(x))" },
+		{ "a[b.c[d]?](x)", "PostfixChain(a SubscriptLink(PostfixChain(b .c SubscriptLink(d) ?)) CallLink(x))" },
 	};
 	for (const auto &[source, tree] : calls) {
 		const auto file = expression_of(source);
 		CHECK((file->has_errors() ? source + std::string(": ") + messages(*file) : shape(*file, root_expression(*file))) == std::string(tree));
 	}
 	const std::pair<const char *, const char *> not_calls[] = {
-		{ "f()()", "1:4: Expected the end of the expression, found \"(\".\n" },
-		{ "a[0][1](x)", "1:8: Expected the end of the expression, found \"(\".\n" },
-		{ "(f())(x)", "1:6: Expected the end of the expression, found \"(\".\n" },
-		{ "(a + b)(x)", "1:8: Expected the end of the expression, found \"(\".\n" },
+		{ "f()()", "1:4: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
+		{ "a[0](x)", "1:5: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
+		{ "a[b + 1](x)", "1:9: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
+		{ "a[b][c](x)", "1:8: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
+		{ "a[0][1](x)", "1:8: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
+		{ "(f())(x)", "1:6: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
+		{ "(a + b)(x)", "1:8: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
 	};
 	for (const auto &[source, error] : not_calls) {
 		CHECK(source + std::string(": ") + messages(*expression_of(source)) == source + std::string(": ") + error);

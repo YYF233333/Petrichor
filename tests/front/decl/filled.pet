@@ -1,0 +1,82 @@
+=== needs.pet
+# §5.1.2, §6.6.1: fields that the construction leaves empty.
+class_name Needs
+extends Node
+struct Aim:
+	var x: Node
+	var y: Node
+	var z: Node? = null
+struct Whole:
+	var aim: Aim = 0
+	var hit: Node
+@export var node: Node
+=== more.pet
+class_name More
+extends Needs
+@export var aim: Needs.Aim
+@export var whole: Needs.Whole
+@reflect var shown: Node
+=== hidden.pet
+class_name HiddenField
+extends Node
+var node: Node
+var has: Node?
+@late var late: Node
+=== fine.pet
+class_name Fine
+extends Node
+@export var a: int
+@export var b: Node?
+var c: String
+=== data.pet
+class_name Data
+extends Resource
+@export var next: Data
+=== broken.pet
+class_name Broken
+extends Node
+@export var x: Missing #! undeclared
+=== entry.tscn
+role entry
+node . Node
+node A Node needs.pet
+	node = node .
+node B Node needs.pet #! missing_fields
+node C Node more.pet
+	node = node .
+	aim/x = node .
+	aim/y = node .
+	whole/hit = node .
+	shown = node .
+node D Node more.pet #! missing_fields
+	node = node .
+	aim/x = node .
+	aim/z = node .
+	whole/hit = node .
+	shown = node .
+node E Node hidden.pet
+	node = node . #! not_by_name
+node E2 Node hidden.pet #! missing_fields
+node F Node fine.pet
+node G Node broken.pet
+node H Node needs.pet
+	node = null #! mismatch
+resource r Resource data.pet #! missing_fields
+=== used.tscn
+role used
+node . Node
+node B Node needs.pet
+=== alone.tscn
+role alone
+node . Node needs.pet #! orphan_fields
+=== partial.tscn
+role entry partial
+node . Node needs.pet
+=== data.tres
+role used
+resource main Resource data.pet #! missing_fields
+resource b Resource data.pet
+	next = sub main
+=== project.godot
+autoload Fields needs.pet #! missing_fields
+autoload Without fine.pet

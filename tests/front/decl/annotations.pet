@@ -1,0 +1,61 @@
+=== node.pet
+# §2.5, §2.2 point 3: what an annotation needs of its declaration.
+@tool
+class_name Notes
+extends Node2D
+@late var a: int
+@late var b: int = 1 #! annotation
+@onready var c := 1
+@onready var d: int #! annotation
+@late @onready var e := 1 #! annotation, annotation
+@export @late var f: int
+@export @onready var g := 1 #! onready_export
+@export @export var h: int #! annotation
+@export @export_range(0, 1) var i: int #! annotation
+@reflect @reflect var j: int #! annotation
+@export @reflect var k: int
+@late static var l: int
+@export_nothing var m: int #! undeclared
+@export_range(0, 1) var n: float
+@export_range(0, 1) var o: int
+@export_range(0, 1) var p: String #! annotation
+@export_range(0, 1) var q: Array[int]
+@export_range(0, 1) var r: PackedFloat32Array
+@export_range(0, 1) var s: Array[String] #! annotation
+@export_file var t: String
+@export_file var u: NodePath #! annotation
+@export_multiline var v: Dictionary
+@export_enum("A") var w: StringName
+@export_flags("A") var x: int
+@export_color_no_alpha var y: Color
+@export_node_path("Button") var z: NodePath
+@export_tool_button("Go") var aa: Callable
+@export_tool_button("Go") var ab: func()
+@export_tool_button("Go") var ac: func(int) #! annotation
+@export_tool_button("Go") var ad: async func() #! annotation
+@export_tool_button("Go") var ae: func(int = ...) -> int
+@rpc func af():
+@export_storage var ag: int
+@export_custom(0, "") var ah: String
+=== plain.pet
+class_name Plain
+@onready var a := 1 #! annotation
+@rpc func b(): #! annotation
+@export_tool_button("Go") var c: Callable #! annotation
+@export_range(0, 1) var d: Missing #! undeclared
+=== parent.pet
+@parent(Node2D) #! annotation
+@owner(Node) #! annotation
+class_name NoNode
+extends Resource
+=== parent_ok.pet
+@parent(Node2D)
+@owner(Node)
+class_name IsNode
+extends Node
+=== onbroken.pet
+@parent(Node2D)
+class_name OnBroken
+extends Nowhere #! undeclared
+@onready var a := 1
+@rpc func b():

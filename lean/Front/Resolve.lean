@@ -409,7 +409,8 @@ def resolve (sc : Scope) (find : Find) : Written → Res Named
   | .preload at_ path =>
     match v.fact (.resource (some sc.decl.file) path) with
     | .script c => .ok (v.classNamed c)
-    | .missing => .error (if find == .types then .error at_ (.noFile path) else .value at_)
+    -- An error in a value too, so whoever uses the constant that has it knows why.
+    | .missing => .error (.error at_ (.noFile path))
     | _ => .error (.value at_)
   | .member at_ of n => do v.memberOf sc find at_ (← resolve sc find of) n
   | .apply at_ of args => do

@@ -27,6 +27,7 @@ public:
 	// None for a node that is not there, which happens when the result is of another
 	// state of the project than the trees.
 	std::optional<base::Location> range(const wire::Stand &p_stand) const;
+	const base::ProjectTables &tables() const { return *tables_; }
 
 private:
 	const base::ProjectTables *tables_;

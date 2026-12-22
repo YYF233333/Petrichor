@@ -82,20 +82,11 @@ std::string found(const char *p_expected, TokenKind p_found) {
 
 } // namespace
 
-Parser::Parser(base::FileId p_file, const LexResult &p_lexed) :
-		file_(p_file), lexed_(&p_lexed), builder_(p_lexed.tokens) {
-	cursor_ = is_trivia(tokens().kind(0)) ? tokens().next_syntax(0) : 0;
-}
+Parser::Parser(base::FileId p_file, LexResult &r_lexed, bool p_lines) :
+		file_(p_file), lexed_(&r_lexed), lines_(p_file, r_lexed, p_lines), builder_(r_lexed.tokens) {}
 
-Parser::Parser(base::FileId p_file, const LexResult &p_lexed, const LexHints &p_hints) :
-		Parser(p_file, p_lexed) {
-	unclosed_ = !p_hints.unclosed.empty();
-	resets_ = p_hints.resets;
-}
-
-bool Parser::run_file() {
+void Parser::run_file() {
 	class_items(true);
-	return reset_ == NO_OFFSET;
 }
 
 std::vector<base::Diagnostic> Parser::take_diagnostics() {
@@ -129,7 +120,7 @@ TreeBuilder::Done Parser::unfinished(const Start &p_start, bool p_own) {
 }
 
 void Parser::make_progress(TokenIndex p_before) {
-	if (cursor_ == p_before && !at_line_end()) {
+	if (at() == p_before && !at_line_end()) {
 		const Start skipped = start();
 		advance();
 		finish(skipped, NodeKind::Error);
@@ -138,55 +129,43 @@ void Parser::make_progress(TokenIndex p_before) {
 
 /* The cursor */
 
-TokenIndex Parser::at() const {
-	return cursor_;
-}
-
-TokenIndex Parser::ahead(uint32_t p_ahead) const {
-	TokenIndex token = cursor_;
-	for (uint32_t i = 0; i < p_ahead && tokens().kind(token) != TokenKind::EndOfFile; i++) {
-		token = tokens().next_syntax(token);
+Ahead Parser::ahead(uint32_t p_ahead) const {
+	Ahead result(lines_, at());
+	for (uint32_t i = 0; i < p_ahead; i++) {
+		result.next();
 	}
-	return token;
-}
-
-TokenKind Parser::peek(uint32_t p_ahead) const {
-	const TokenIndex token = ahead(p_ahead);
-	const TokenKind kind = tokens().kind(token);
-	return token >= line_end_ && kind != TokenKind::EndOfFile ? TokenKind::Newline : kind;
-}
-
-bool Parser::at_word(const char *p_word) const {
-	return cursor_ != line_end_ && tokens().is_word(cursor_, p_word);
-}
-
-bool Parser::at_line_end() const {
-	return is_layout(peek());
+	return result;
 }
 
 // The end of the file is never consumed: the file's node takes it last. The
 // end of a lambda's line is not consumed either: what is there is not its own.
 TokenIndex Parser::advance() {
-	const TokenIndex token = cursor_;
-	const TokenKind kind = tokens().kind(token);
-	if (kind == TokenKind::EndOfFile || token == line_end_) {
+	const TokenIndex token = at();
+	const TokenKind kind = peek();
+	const size_t recovered = lines_.recovered().size();
+	if (!lines_.advance()) {
 		return token;
 	}
 	if (kind == TokenKind::Newline) {
 		previous_line_failed_ = line_failed_;
-	}
-	if (is_layout(kind)) {
 		line_failed_ = false;
 	} else if (kind != TokenKind::Semicolon) {
 		last_ = token;
 	}
-	builder_.consume_until(token + 1);
-	cursor_ = tokens().next_syntax(token);
+	// What was in brackets that are never closed ends here.
+	if (lines_.recovered().size() > recovered) {
+		line_failed_ = true;
+		failures_++;
+	}
+	if (at() != token) {
+		builder_.consume_until(token + 1);
+	}
 	return token;
 }
 
 bool Parser::match(TokenKind p_kind) {
-	if (!at_kind(p_kind)) {
+	// A bracket or comma after a lambda belongs to what is around it.
+	if (!at_kind(p_kind) || at_outer()) {
 		return false;
 	}
 	advance();
@@ -197,13 +176,13 @@ bool Parser::expect(TokenKind p_kind, const char *p_what) {
 	if (match(p_kind)) {
 		return true;
 	}
-	fail(cursor_, found(p_what, peek()));
+	fail(at(), found(p_what, peek()));
 	return false;
 }
 
 bool Parser::expect_name(const char *p_what, bool p_keywords) {
 	if (p_keywords ? !is_name_like(peek()) : !at_kind(TokenKind::Identifier)) {
-		fail(cursor_, found(p_what, peek()));
+		fail(at(), found(p_what, peek()));
 		return false;
 	}
 	// The name of a declaration that its bare name reaches, which a bare None
@@ -213,22 +192,6 @@ bool Parser::expect_name(const char *p_what, bool p_keywords) {
 		report(name, std::string("None cannot be ") + p_what + ": a bare None is always the empty Option.", code::MISPLACED);
 	}
 	return true;
-}
-
-// What ends the statements of a lambda on one line.
-bool Parser::ends_inline() const {
-	switch (peek()) {
-		case TokenKind::Newline:
-		case TokenKind::Dedent:
-		case TokenKind::EndOfFile:
-		case TokenKind::ParenClose:
-		case TokenKind::BracketClose:
-		case TokenKind::BraceClose:
-		case TokenKind::Comma:
-			return true;
-		default:
-			return false;
-	}
 }
 
 bool Parser::begins_expression(TokenKind p_kind) {
@@ -247,6 +210,7 @@ bool Parser::begins_expression(TokenKind p_kind) {
 		case TokenKind::Await:
 		case TokenKind::Not:
 		case TokenKind::Bang:
+		case TokenKind::Plus:
 		case TokenKind::Minus:
 		case TokenKind::Tilde:
 		case TokenKind::Dollar:
@@ -264,25 +228,33 @@ bool Parser::begins_expression(TokenKind p_kind) {
 // Whether the word `match` at the cursor begins a statement, not an expression
 // about something of that name (spec 01 §1.3.1): the line ends in the colon
 // before the branches. Without the colon, a statement cut short: a block comes
-// next, or what follows the word goes on with no expression.
+// next, or what follows the word goes on with no expression. The colon and the
+// block of a lambda on the line are the lambda's.
 bool Parser::at_match_statement() const {
-	const TokenKind next = peek(1);
-	TokenIndex last = cursor_;
-	TokenIndex token = tokens().next_syntax(cursor_);
-	for (uint32_t open = 0;; token = tokens().next_syntax(token)) {
-		const TokenKind kind = tokens().kind(token);
-		if (kind == TokenKind::EndOfFile || (open == 0 && (is_layout(kind) || kind == TokenKind::Semicolon || is_closing(kind)))) {
+	const bool alone = !continues_name(peek(1), peek(2));
+	bool lambda = false;
+	bool type = false; // Whether a type stands here, whose `func` is no lambda.
+	TokenKind last = TokenKind::Identifier;
+	Ahead at = ahead(1);
+	while (true) {
+		const TokenKind token = kind(at);
+		if (is_layout(token) || token == TokenKind::Semicolon || token == TokenKind::Comma || is_closing(token)) {
 			break;
 		}
-		if (open == 0 && (kind == TokenKind::Equal || compound_operator(kind) != TokenKind::EndOfFile)) {
+		if (token == TokenKind::Equal || compound_operator(token) != TokenKind::EndOfFile) {
 			return false;
 		}
-		open += is_opening(kind);
-		open -= is_closing(kind);
+		lambda = lambda || (token == TokenKind::Func && last != TokenKind::Period && !type);
+		type = token == TokenKind::As || token == TokenKind::Is || token == TokenKind::Arrow || (token == TokenKind::Not && last == TokenKind::Is) || (type && is_word(at, "async"));
 		last = token;
+		if (!is_opening(token)) {
+			at.next();
+		} else if (!at.skip_brackets()) {
+			return alone;
+		}
 	}
-	const bool block = tokens().kind(token) == TokenKind::Newline && tokens().kind(tokens().next_syntax(token)) == TokenKind::Indent;
-	return tokens().kind(last) == TokenKind::Colon || block || !continues_name(next, peek(2));
+	const bool branches = (last == TokenKind::Colon && kind(at) == TokenKind::Newline) || (!lines_.in_line() && lines_.opens_block(at.at()));
+	return (branches && !lambda) || alone;
 }
 
 // A statement where a match expects a pattern (old parser.cpp:1157-1162).
@@ -300,27 +272,8 @@ bool Parser::begins_statement_only() const {
 		case TokenKind::Assert:
 			return true;
 		default:
-			return at_word("match") && !continues_name(peek(1), peek(2));
-	}
-}
-
-// Where the line break is a gap between two tokens, brackets around the lambda
-// being open. Brackets that the body opens hold what lines they hold.
-TokenIndex Parser::end_of_line_body(TokenIndex p_from) const {
-	uint32_t open = 0;
-	for (TokenIndex token = p_from;; token = tokens().next_syntax(token)) {
-		const TokenKind kind = tokens().kind(token);
-		if (is_layout(kind)) {
-			return NO_TOKEN;
-		}
-		if (open == 0 && token != p_from && joined(token)) {
-			return token;
-		}
-		if (is_opening(kind)) {
-			open++;
-		} else if (is_closing(kind) && open-- == 0) {
-			return NO_TOKEN;
-		}
+			// `match when x:` is a name with a guard.
+			return at_word("match") && !continues_name(peek(1), peek(2)) && !(is_word(ahead(1), "when") && begins_expression(peek(2)));
 	}
 }
 
@@ -329,6 +282,9 @@ TokenIndex Parser::end_of_line_body(TokenIndex p_from) const {
 // `p_related` is the first of two things, or the other `if` that could take an
 // `else`.
 void Parser::error(base::Span p_span, std::string p_message, const char *p_code, TokenIndex p_related) {
+	if (silent_ > 0) {
+		return;
+	}
 	std::vector<base::Related> related;
 	if (p_related != NO_TOKEN) {
 		related.push_back({ { file_, tokens().source().fingerprint(), tokens().span(p_related) }, p_code == code::DANGLING_ELSE ? "This is one of them." : "The first one is here." });
@@ -337,101 +293,124 @@ void Parser::error(base::Span p_span, std::string p_message, const char *p_code,
 }
 
 void Parser::report(TokenIndex p_token, std::string p_message, const char *p_code, TokenIndex p_related) {
-	if (!line_failed_) {
-		// The line of a lambda's body ends after its last token.
-		error(p_token == line_end_ ? base::Span{ tokens().end(last_), tokens().end(last_) } : tokens().span(p_token), std::move(p_message), p_code, p_related);
+	if (!told(p_token)) {
+		// A block that ended the line left no token for its end.
+		const bool ended = p_token == at() && lines_.at_edge() && peek() == TokenKind::Newline;
+		error(ended ? base::Span{ tokens().end(last_), tokens().end(last_) } : tokens().span(p_token), std::move(p_message), p_code, p_related);
 	}
 }
 
 void Parser::fail(TokenIndex p_token, std::string p_message, const char *p_code, TokenIndex p_related) {
-	report(p_token, std::move(p_message), p_code, p_related);
+	const bool given_up = p_token == at() && lines_.give_up_line();
+	if (!given_up) {
+		report(p_token, std::move(p_message), p_code, p_related);
+	}
 	line_failed_ = true;
-	skip_line();
+	failures_++;
+	if (!given_up) {
+		skip_rest();
+	}
 }
 
-bool Parser::comma() {
-	if (match(TokenKind::Comma)) {
-		return true;
-	}
-	if (!line_failed_ && begins_expression(peek())) {
-		const uint32_t end = tokens().end(last_);
-		error({ end, end }, "Missing \",\".");
-		line_failed_ = true;
-		skip_line();
-	}
-	return false;
-}
-
-void Parser::skip_line() {
+// To the end of the line, or in brackets to their next comma or the bracket that
+// closes them.
+void Parser::skip_rest() {
 	const Start skipped = start();
-	while (!at_line_end() && skip_step()) {
-	}
+	take_rest();
 	finish_or_drop(skipped, NodeKind::Error);
 }
 
-bool Parser::skip_step() {
-	// The line ended with the block of a lambda. The statement around it ends
-	// there; stopping is bounded so that recovery always moves on.
-	if (after_block() && block_end_stops_ < 8) {
-		block_end_stops_++;
-		line_failed_ = false;
-		return false;
+void Parser::take_rest() {
+	size_t depth = lines_.depth();
+	lines_.set_recovering(true);
+	while (!at_line_end() && !(lines_.brackets() != NO_TOKEN && lines_.depth() == depth && (at_kind(TokenKind::Comma) || is_closing(peek())))) {
+		advance();
+		depth = std::min(depth, lines_.depth());
 	}
-	// Inside brackets the line ends at the next line break, where the lexer
-	// takes them as closed when the parser asks for it and runs again. Each
-	// run asks at a line break that no earlier run asked at, so the runs are
-	// at most one more than the line breaks.
-	if (unclosed_ && joined(cursor_)) {
-		const uint32_t offset = line_break(tokens().previous_syntax(cursor_), cursor_);
-		if (!std::binary_search(resets_.begin(), resets_.end(), offset)) {
-			reset_ = offset;
-			// This run's tree is dropped; what is left goes into the node at hand
-			// so that every production around it ends.
-			line_end_ = NO_TOKEN;
-			while (!at_kind(TokenKind::EndOfFile)) {
-				advance();
-			}
-			line_failed_ = true;
-			return false;
+	lines_.set_recovering(false);
+}
+
+void Parser::go_on() {
+	line_failed_ = false;
+	if (last_ < told_until_) {
+		return;
+	}
+	for (told_until_ = last_; told_until_ < tokens().size(); told_until_++) {
+		const TokenKind kind = tokens().kind(told_until_);
+		if (kind == TokenKind::Newline || kind == TokenKind::LineGap) {
+			told_until_++;
+			break;
 		}
 	}
+}
+
+/* Brackets */
+
+TokenIndex Parser::open_brackets(TokenKind p_open) {
+	const TokenIndex open = at();
+	return expect(p_open, p_open == TokenKind::ParenOpen ? "\"(\"" : "\"{\"") ? open : NO_TOKEN;
+}
+
+const char *Parser::closing_of(TokenIndex p_open) const {
+	const TokenKind open = tokens().kind(p_open);
+	return open == TokenKind::ParenOpen ? "\")\"" : (open == TokenKind::BracketOpen ? "\"]\"" : "\"}\"");
+}
+
+bool Parser::comma(TokenIndex p_open) {
+	if (!in_brackets(p_open)) {
+		return false;
+	}
+	if (line_failed_) {
+		skip_rest();
+	} else if (match(TokenKind::Comma)) {
+		return true;
+	} else if (is_closing(peek())) {
+		return false;
+	} else if (lines_.give_up_line()) {
+		line_failed_ = true;
+		failures_++;
+		return false;
+	} else if (begins_expression(peek())) {
+		if (!told(last_)) {
+			report(at(), "Missing \",\" before this.");
+		}
+		failures_++;
+		go_on();
+		return true;
+	} else {
+		fail(at(), found(closing_of(p_open), peek()));
+	}
+	if (!in_brackets(p_open) || !at_kind(TokenKind::Comma)) {
+		return false;
+	}
 	advance();
+	go_on();
 	return true;
 }
 
-// Whether the token begins a line that the lexer joined to the one before,
-// because brackets were open.
-bool Parser::joined(TokenIndex p_token) const {
-	const TokenIndex previous = tokens().previous_syntax(p_token);
-	return previous != NO_TOKEN && !is_layout(tokens().kind(previous)) && line_break(previous, p_token) != NO_OFFSET;
-}
-
-// The first line break between two tokens that no backslash continues.
-uint32_t Parser::line_break(TokenIndex p_previous, TokenIndex p_next) const {
-	const std::string_view text = tokens().source().text();
-	const uint32_t from = tokens().end(p_previous);
-	for (uint32_t i = from; i < tokens().offset(p_next); i++) {
-		if (text[i] != '\n') {
-			continue;
-		}
-		const uint32_t end = i > from && text[i - 1] == '\r' ? i - 1 : i;
-		bool continued = false;
-		for (TokenIndex token = p_previous + 1; token < p_next; token++) {
-			continued = continued || (tokens().kind(token) == TokenKind::LineContinuation && tokens().end(token) == end);
-		}
-		if (!continued) {
-			return i;
-		}
+bool Parser::close_brackets(TokenIndex p_open) {
+	if (!in_brackets(p_open)) {
+		return false;
 	}
-	return NO_OFFSET;
-}
-
-void Parser::drop_diagnostics_from(size_t p_count) {
-	std::vector<base::Diagnostic> kept = sink_.take();
-	kept.resize(std::min(kept.size(), p_count));
-	for (base::Diagnostic &diagnostic : kept) {
-		sink_.report(std::move(diagnostic));
+	const bool right = tokens().text(at()) == std::string_view(closing_of(p_open)).substr(1, 1);
+	if (!line_failed_ && !right) {
+		fail(at(), found(closing_of(p_open), peek()));
 	}
+	const bool failed = line_failed_;
+	const Start skipped = start();
+	while (in_brackets(p_open) && !is_closing(peek())) {
+		advance();
+		take_rest();
+	}
+	finish_or_drop(skipped, NodeKind::Error);
+	if (!in_brackets(p_open)) {
+		return false;
+	}
+	advance();
+	if (failed) {
+		go_on();
+	}
+	return true;
 }
 
 /* Levels */
@@ -467,7 +446,7 @@ void Parser::hold_report(uint32_t p_level) {
 }
 
 void Parser::too_deep_error(TokenIndex p_token) {
-	if (!line_failed_ && reported_level_ == 0) {
+	if (!told(p_token) && reported_level_ == 0) {
 		error(tokens().span(p_token), "Code nested more than " + std::to_string(LIMIT) + " levels deep would overflow the compiler's stack; split it up, as into variables or functions.", code::NESTING);
 		reported_level_ = std::max<uint32_t>(level_, 1);
 	}
@@ -475,7 +454,7 @@ void Parser::too_deep_error(TokenIndex p_token) {
 
 bool Parser::chain_link(uint32_t &r_chain_depth) {
 	if (r_chain_depth + 1 > LIMIT) {
-		too_deep_error(cursor_);
+		too_deep_error(at());
 		return false;
 	}
 	r_chain_depth++;
@@ -485,107 +464,104 @@ bool Parser::chain_link(uint32_t &r_chain_depth) {
 // An expression, a type or a pattern past the limit: up to its closing
 // bracket, after which the line goes on, or else to the end of the line.
 TreeBuilder::Done Parser::skip_too_deep() {
-	too_deep_error(cursor_);
+	too_deep_error(at());
 	if (at_line_end()) {
 		return builder_.missing();
 	}
 	const Start skipped = start();
 	bool closed = false;
-	bool stopped = false;
 	if (is_opening(peek())) {
 		uint32_t open = 0;
-		while (!at_line_end()) {
+		lines_.set_recovering(true);
+		while (!closed && !at_line_end()) {
 			const TokenKind kind = peek();
-			if (!skip_step()) {
-				stopped = true;
-				break;
-			}
-			if (is_opening(kind)) {
-				open++;
-			} else if (is_closing(kind) && --open == 0) {
-				closed = true;
-				break;
-			}
+			advance();
+			open += is_opening(kind);
+			closed = is_closing(kind) && --open == 0;
 		}
+		lines_.set_recovering(false);
 	} else {
-		while (!at_line_end()) {
-			if (!skip_step()) {
-				stopped = true;
-				break;
-			}
-		}
+		take_rest();
 	}
-	if (!closed && !stopped) {
-		line_failed_ = true;
-	}
+	line_failed_ = line_failed_ || !closed;
 	return finish_or_missing(skipped, NodeKind::TooDeep);
 }
 
 // A statement, an inner class or a stray block past the limit, after its
-// error: the rest of its line and the block under it (old skip_line() and
-// skip_block(), parser.cpp:149-160).
+// error: the rest of its line and the block under it.
 TreeBuilder::Done Parser::take_too_deep_block() {
 	const Start skipped = start();
-	bool stopped = false;
-	while (!at_line_end()) {
-		if (!skip_step()) {
-			stopped = true;
-			break;
+	if (at_kind(TokenKind::Indent)) {
+		lines_.enter_stray_block();
+	} else {
+		take_rest();
+		line_failed_ = true;
+		if (!begin_block(true)) {
+			return finish_or_missing(skipped, NodeKind::TooDeep);
 		}
 	}
-	if (!stopped) {
-		line_failed_ = true;
-		if (at_kind(TokenKind::Newline) && peek(1) == TokenKind::Indent) {
+	while (!at_kind(TokenKind::Dedent) && !at_kind(TokenKind::EndOfFile) && !at_outer()) {
+		if (at_kind(TokenKind::Indent)) {
+			lines_.enter_stray_block();
+		} else {
 			advance();
 		}
-		if (at_kind(TokenKind::Indent)) {
-			int open = 0;
-			do {
-				const TokenKind kind = tokens().kind(advance());
-				open += kind == TokenKind::Indent ? 1 : (kind == TokenKind::Dedent ? -1 : 0);
-			} while (open > 0 && !at_kind(TokenKind::EndOfFile));
-		}
 	}
+	close_block();
 	return finish_or_missing(skipped, NodeKind::TooDeep);
 }
 
 /* Statements and blocks */
 
 void Parser::end_of_statement() {
-	if (inline_lambdas_ > 0) {
-		semicolon_ = match(TokenKind::Semicolon) && !ends_inline();
-		if (!semicolon_ && !ends_inline() && !after_block()) {
-			fail(cursor_, found("the end of the lambda", peek()));
-		}
-		return;
-	}
-	if (after_block()) {
-		block_end_ = NO_TOKEN;
-		return;
-	}
 	// `a = 1; b = 2`: the next statement follows on the same line.
-	semicolon_ = match(TokenKind::Semicolon) && !at_kind(TokenKind::Newline) && !at_kind(TokenKind::Dedent) && !at_kind(TokenKind::EndOfFile);
+	semicolon_ = match(TokenKind::Semicolon) && !at_line_end();
 	if (semicolon_) {
 		return;
 	}
-	if (!at_kind(TokenKind::Dedent) && !at_kind(TokenKind::EndOfFile)) {
+	if (lines_.in_line()) {
+		if (!at_line_end()) {
+			fail(at(), found("the end of the lambda", peek()));
+		}
+	} else if (!at_kind(TokenKind::Dedent) && !at_kind(TokenKind::EndOfFile) && !at_outer()) {
 		expect(TokenKind::Newline, "a line break");
 	}
 }
 
-// After the colon of a declaration with a block of its own: the line break
-// and the indent, false without them.
-bool Parser::open_block(const char *p_what) {
-	if (!at_kind(TokenKind::Newline)) {
-		fail(cursor_, found("a line break", peek()));
-	}
-	if (!match(TokenKind::Newline)) {
+// At the line break before a block, which it takes, if one begins there. In a
+// `p_flat` one deeper lines are like the others.
+bool Parser::begin_block(bool p_flat) {
+	if (!lines_.enter_block(p_flat)) {
 		return false;
 	}
-	if (match(TokenKind::Indent)) {
+	semicolon_ = false;
+	advance();
+	return true;
+}
+
+// Whether the block ends at the cursor; asked before each of its items.
+bool Parser::block_ends() {
+	return at_kind(TokenKind::Dedent) || at_kind(TokenKind::EndOfFile) || at_outer();
+}
+
+void Parser::close_block() {
+	lines_.leave_block();
+	// A block that ends within a line leaves no line break to tell so.
+	previous_line_failed_ = previous_line_failed_ || line_failed_;
+	line_failed_ = false;
+}
+
+// After the colon of a declaration with a block of its own: the block, which
+// the caller closes, or false without one.
+bool Parser::open_block(const char *p_what) {
+	if (!at_kind(TokenKind::Newline)) {
+		fail(at(), found("a line break", peek()));
+	}
+	if (begin_block()) {
 		return true;
 	}
-	if (!previous_line_failed_) {
+	const bool failed = line_failed_;
+	if (match(TokenKind::Newline) && !failed) {
 		missing_block(p_what);
 	}
 	return false;
@@ -595,9 +571,11 @@ bool Parser::open_block(const char *p_what) {
 // (modules/gdscript/gdscript_parser.cpp:238-240, 610, 1956), so that the
 // error is that of the declaration or statement without its block.
 void Parser::missing_block(const char *p_what) {
-	report(last_, found(p_what, peek()));
+	// What a lambda's next line begins with is not at the cursor.
+	const TokenKind next = lines_.in_line() && at_kind(TokenKind::Newline) ? tokens().kind(tokens().next_syntax(at())) : peek();
+	report(last_, found(p_what, next));
 	// The rest of a lambda's lines is not read as what follows the lambda.
-	line_failed_ = line_failed_ || cursor_ == line_end_;
+	line_failed_ = line_failed_ || lines_.in_line();
 }
 
 // After a colon: the statements on the same line, which semicolons separate,
@@ -605,10 +583,12 @@ void Parser::missing_block(const char *p_what) {
 // (modules/gdscript/gdscript_parser.cpp:1966-2010; ed1daf0). The block owns
 // the line break that ends its last line.
 TreeBuilder::Done Parser::block(bool p_if) {
-	const uint32_t around = open_ifs_;
-	open_ifs_ = at_kind(TokenKind::Newline) ? 0 : around + p_if;
+	const uint32_t ifs = open_ifs_;
+	const bool patterns = std::exchange(patterns_, false);
+	open_ifs_ = at_kind(TokenKind::Newline) ? 0 : ifs + p_if;
 	const TreeBuilder::Done done = block_body();
-	open_ifs_ = around;
+	open_ifs_ = ifs;
+	patterns_ = patterns;
 	return done;
 }
 
@@ -622,7 +602,29 @@ TreeBuilder::Done Parser::function_body() {
 		error(tokens().span(note_), "This function has only a comment for its body; write `pass` when it does nothing.");
 	}
 	note_ = note;
+	// What runs in a lambda does nothing for the function around it.
+	statements_ = before;
 	return done;
+}
+
+// From the colon on (spec 01 §1.2 item 4): statements up to the end of the line,
+// or up to the comma or bracket that ends the expression the lambda is in, or an
+// indented block, which ends the expression and the statement around it unless
+// brackets go on.
+TreeBuilder::Done Parser::lambda_body() {
+	if (!at_kind(TokenKind::Colon)) {
+		expect(TokenKind::Colon, "\":\"");
+		return builder_.missing();
+	}
+	// Nor does one after brackets go to an `if` in them.
+	const uint32_t ifs = open_ifs_;
+	open_ifs_ = lines_.enclosed() ? 0 : ifs;
+	lines_.enter_line();
+	advance();
+	const TreeBuilder::Done body = function_body();
+	lines_.leave_line();
+	open_ifs_ = ifs;
+	return body;
 }
 
 TreeBuilder::Done Parser::block_body() {
@@ -631,40 +633,48 @@ TreeBuilder::Done Parser::block_body() {
 		if (at_line_end()) {
 			// Only where recovery left the cursor at an indent, a dedent or the
 			// end, which no statement begins at.
-			fail(cursor_, found("an expression", peek()));
+			fail(at(), found("an expression", peek()));
 			return finish_or_missing(body, NodeKind::Block);
 		}
 		do {
 			semicolon_ = false;
+			while (at_kind(TokenKind::At) && text_ahead(1) == "warning_ignore") {
+				lone_annotation(true, true);
+				if (at_line_end()) {
+					end_of_items("statement");
+					return finish(body, NodeKind::Block);
+				}
+			}
 			statement();
 		} while (!line_failed_ && semicolon_);
 		semicolon_ = false;
 		return finish_or_missing(body, NodeKind::Block);
 	}
-	advance();
-	if (!at_kind(TokenKind::Indent)) {
+	if (!begin_block()) {
 		// A line that failed may have lost the colon that wanted a block.
-		if (!previous_line_failed_) {
+		const bool failed = line_failed_;
+		advance();
+		if (!failed) {
 			missing_block("an indented block");
 		}
 		// The end of a lambda's line is no token to take.
 		return finish_or_missing(body, NodeKind::Block);
 	}
-	advance();
 	statements();
-	match(TokenKind::Dedent);
+	close_block();
 	// A statement that failed may not have reached the end of its line.
 	semicolon_ = false;
 	return finish(body, NodeKind::Block);
 }
 
 void Parser::statements() {
-	while (!at_kind(TokenKind::Dedent) && !at_kind(TokenKind::EndOfFile)) {
-		const TokenIndex before = cursor_;
+	pending_ = NO_TOKEN;
+	while (!block_ends()) {
+		const TokenIndex before = at();
 		if (at_kind(TokenKind::Indent)) {
 			const Level level(*this);
 			if (level.too_deep()) {
-				too_deep_error(cursor_);
+				too_deep_error(at());
 				take_too_deep_block();
 			} else {
 				stray_block();
@@ -676,37 +686,40 @@ void Parser::statements() {
 		}
 		make_progress(before);
 	}
+	end_of_items("statement");
 }
 
 // An indented block that nothing opens, whose statements are kept for the
 // tools: an Error node around the Block. After a line that failed it is a
 // consequence of that error, and its own errors are not reported.
 TreeBuilder::Done Parser::stray_block() {
-	const bool quiet = previous_line_failed_;
-	const size_t reported = sink_.diagnostics().size();
-	const Start error = start();
+	// What failed right before it, as annotations without a declaration do, is
+	// not of this line.
+	const bool quiet = previous_line_failed_ || line_failed_;
+	line_failed_ = false;
+	const Start outer = start();
 	const Start body = start();
-	if (!quiet) {
-		report(cursor_, "Unexpected indentation.", code::INDENT);
+	if (!quiet && !lines_.check_misaligned()) {
+		report(at(), "Unexpected indentation.", code::INDENT);
 	}
-	advance();
+	silent_ += quiet;
+	lines_.enter_stray_block();
 	statements();
-	match(TokenKind::Dedent);
-	finish(body, NodeKind::Block);
-	if (quiet) {
-		drop_diagnostics_from(reported);
-	}
-	return finish(error, NodeKind::Error);
+	close_block();
+	silent_ -= quiet;
+	finish_or_drop(body, NodeKind::Block);
+	return finish_or_missing(outer, NodeKind::Error);
 }
 
 TreeBuilder::Done Parser::statement() {
+	pending_ = NO_TOKEN;
 	const Level level(*this);
 	if (level.too_deep()) {
-		too_deep_error(cursor_);
+		too_deep_error(at());
 		return take_too_deep_block();
 	}
 	if (at_kind(TokenKind::String) && (is_layout(peek(1)) || peek(1) == TokenKind::Semicolon || peek(1) == TokenKind::Comma || is_closing(peek(1)))) {
-		note_ = std::min(note_, cursor_);
+		note_ = std::min(note_, at());
 	} else {
 		statements_++;
 	}
@@ -767,7 +780,7 @@ TreeBuilder::Done Parser::statement() {
 		case TokenKind::Return: {
 			advance();
 			uint8_t slots = 0;
-			if (!at_line_end() && !at_kind(TokenKind::Semicolon) && !(inline_lambdas_ > 0 && ends_inline())) {
+			if (!at_line_end() && !at_kind(TokenKind::Semicolon)) {
 				expression();
 				slots = bit(slot::Single::Value);
 			}
@@ -775,18 +788,19 @@ TreeBuilder::Done Parser::statement() {
 			end_of_statement();
 			return done;
 		}
-		case TokenKind::Assert:
+		case TokenKind::Assert: {
 			advance();
-			expect(TokenKind::ParenOpen, "\"(\"");
+			const TokenIndex open = open_brackets(TokenKind::ParenOpen);
 			expression();
-			if (match(TokenKind::Comma) && !at_kind(TokenKind::ParenClose)) {
+			if (comma(open) && at_item(open)) {
 				expression();
-				match(TokenKind::Comma);
+				comma(open);
 			}
-			expect(TokenKind::ParenClose, "\")\"");
+			close_brackets(open);
 			done = finish(node, NodeKind::AssertStmt);
 			end_of_statement();
 			return done;
+		}
 		case TokenKind::Pass:
 		case TokenKind::Break:
 		case TokenKind::Breakpoint:
@@ -802,11 +816,6 @@ TreeBuilder::Done Parser::statement() {
 	}
 
 	expression_or_target();
-	// Only right after a lambda's block, where recovery stops without taking
-	// the token it fails at (skip_step()), does it take nothing.
-	if (!took(node)) {
-		make_progress(cursor_);
-	}
 	const TokenKind op = peek();
 	if (op == TokenKind::Equal || compound_operator(op) != TokenKind::EndOfFile) {
 		advance();
@@ -819,54 +828,46 @@ TreeBuilder::Done Parser::statement() {
 	return done;
 }
 
-// `if c:`, then each `elif` and an `else`. The branches are one list, which
-// adds no tree depth however long it is. For spec §2.7 each `elif` is one
-// level deeper than the branch before it, as the old parser nested it
-// (parser.cpp:1082-1105), and the `else` as deep as the last: the parts of the
-// k-th `elif` are k levels deeper than those of the `if`. Where they would
-// pass the limit, which the old parser reported at the condition, the chain
-// is reported there once and goes on flat, its later branches parsed whole as
-// the ternary chain's are (parser_expr.cpp).
+// Whether `elif` or `else` follows a branch: at the cursor, or, where the body
+// of a lambda on one line ends with the branch, on the next line (spec 01 §1.2
+// items 3 and 4), which then goes on with that body. An `else` without a colon
+// there is that of a conditional expression around the lambda.
+bool Parser::at_branch(TokenKind p_kind) {
+	const TokenIndex next = lines_.in_line() ? lines_.next_line() : NO_TOKEN;
+	if (next != NO_TOKEN && tokens().kind(next) == p_kind && (p_kind != TokenKind::Else || tokens().kind(tokens().next_syntax(next)) == TokenKind::Colon)) {
+		builder_.consume_until(lines_.resume_line());
+		line_failed_ = false;
+	}
+	return at_kind(p_kind);
+}
+
+// `if c:`, then each `elif` and an `else`. The branches are one list, and all
+// of them one level (spec 01 §1.1 item 5).
 TreeBuilder::Done Parser::if_statement(const Start &p_node) {
-	const uint32_t outer = level_;
-	const TokenIndex keyword = cursor_;
-	const auto branch = [&](bool p_elif, uint32_t &r_depth, bool &r_past) {
+	const TokenIndex keyword = at();
+	const auto branch = [&]() {
 		const Start node = start();
 		advance();
-		if (p_elif) {
-			// Reported as of the level of the parts of the `if`, so that the
-			// report holds for the rest of the chain and ends with the statement.
-			level_ = outer + 1;
-			r_past = !chain_link(r_depth) || r_past;
-			if (r_past) {
-				hold_report(outer);
-			}
-			level_ = r_past ? outer + 1 : r_depth - 1;
-			deepest_ = std::max(deepest_, level_);
-		}
 		expression();
 		expect(TokenKind::Colon, "\":\"");
 		block(true);
 		finish(node, NodeKind::IfBranch, bit(slot::Branch::Condition) | bit(slot::Branch::Body));
 	};
-	uint32_t depth = outer + 1;
-	bool past = false;
-	branch(false, depth, past);
+	branch();
 	// By its indentation the branch is the outer `if`'s, in GDScript this one's.
-	if (open_ifs_ > 0 && (at_kind(TokenKind::Elif) || at_kind(TokenKind::Else))) {
-		report(cursor_, std::string(token_name(peek())) + " could belong to either \"if\" before it; write the one-line body as an indented block.", code::DANGLING_ELSE, keyword);
+	if (open_ifs_ > 0 && (at_branch(TokenKind::Elif) || at_branch(TokenKind::Else))) {
+		report(at(), std::string(token_name(peek())) + " could belong to either \"if\" before it; write the one-line body as an indented block.", code::DANGLING_ELSE, keyword);
 	}
-	while (at_kind(TokenKind::Elif)) {
-		branch(true, depth, past);
+	while (at_branch(TokenKind::Elif)) {
+		branch();
 	}
-	if (at_kind(TokenKind::Else)) {
+	if (at_branch(TokenKind::Else)) {
 		const Start node = start();
 		advance();
 		expect(TokenKind::Colon, "\":\"");
 		block();
 		finish(node, NodeKind::ElseBranch, bit(slot::Else::Body));
 	}
-	lower_level(outer);
 	return finish(p_node, NodeKind::IfStmt);
 }
 
@@ -879,15 +880,17 @@ TreeBuilder::Done Parser::match_statement() {
 	expect(TokenKind::Colon, "\":\"");
 	const Start branches = start();
 	if (open_block("an indented block of patterns")) {
-		while (!at_kind(TokenKind::Dedent) && !at_kind(TokenKind::EndOfFile)) {
-			const TokenIndex before = cursor_;
+		// No branch after the block goes to an `if` inside it.
+		const uint32_t ifs = std::exchange(open_ifs_, 0);
+		while (!block_ends()) {
+			const TokenIndex before = at();
 			if (at_kind(TokenKind::Indent)) {
 				// The statements of a block without patterns.
 				stray_block();
 			} else if (begins_statement_only()) {
 				// So is a statement where a pattern should be.
 				const Start error = start();
-				report(cursor_, found("a pattern", peek()));
+				report(at(), found("a pattern", peek()));
 				statement();
 				finish(error, NodeKind::Error);
 			} else {
@@ -895,7 +898,8 @@ TreeBuilder::Done Parser::match_statement() {
 			}
 			make_progress(before);
 		}
-		match(TokenKind::Dedent);
+		open_ifs_ = ifs;
+		close_block();
 	}
 	finish_or_missing(branches, NodeKind::List);
 	return finish(node, NodeKind::MatchStmt, bit(slot::Match::Subject) | bit(slot::Match::Branches));
@@ -914,13 +918,14 @@ void Parser::match_branch() {
 	const Start node = start();
 	const Start patterns = start();
 	bool statement_line = false;
-	const bool value = !at_word("_") && !at_kind(TokenKind::Var) && !at_kind(TokenKind::BracketOpen) && !at_kind(TokenKind::BraceOpen) && !calls(cursor_);
+	patterns_ = true;
+	const bool value = !at_word("_") && !at_kind(TokenKind::Var) && !at_kind(TokenKind::BracketOpen) && !at_kind(TokenKind::BraceOpen) && !calls(ahead());
 	if (value || call_line()) {
 		// The pattern's level, then its expression's, as pattern() counts them.
 		const Level level(*this);
 		if (level.too_deep()) {
 			skip_too_deep();
-		} else if (line_failed_ || at_line_end() || after_block()) {
+		} else if (line_failed_ || at_line_end()) {
 			expression();
 		} else {
 			const Start part = start();
@@ -932,6 +937,7 @@ void Parser::match_branch() {
 		pattern();
 	}
 	if (statement_line) {
+		patterns_ = false;
 		builder_.abandon(patterns.marker);
 		builder_.abandon(node.marker);
 		expect(TokenKind::Colon, "\":\"");
@@ -958,54 +964,43 @@ void Parser::match_branch() {
 		slots |= bit(slot::MatchBranch::Guard);
 	}
 	expect(TokenKind::Colon, "\":\"");
+	patterns_ = false;
 	block();
 	finish(node, NodeKind::MatchBranch, slots);
 }
 
-// Whether `A.B[T](` begins at `p_token`: a constructor pattern or a call.
-bool Parser::calls(TokenIndex p_token) const {
-	if (tokens().kind(p_token) != TokenKind::Identifier) {
-		return false;
-	}
-	const TokenIndex end = after_type_path(tokens(), p_token);
-	return end != NO_TOKEN && tokens().kind(end) == TokenKind::ParenOpen;
+bool Parser::calls(Ahead p_at) const {
+	return kind(p_at) == TokenKind::Identifier && skip_type_path(p_at) && kind(p_at) == TokenKind::ParenOpen;
 }
 
 // Whether the line at the cursor is `A.B(...)` and nothing after it, each
 // argument a value: no `_`, `var`, array or dictionary pattern, `..`, field
 // `name =` or constructor, which pattern_call() refused (ast.h:522-543).
 bool Parser::call_line() const {
-	if (!calls(cursor_)) {
+	Ahead at = ahead();
+	if (!calls(at)) {
 		return false;
 	}
-	TokenIndex token = after_type_path(tokens(), cursor_);
-	uint32_t depth = 0;
+	skip_type_path(at);
+	const TokenIndex close = lines_.closing(at.at());
+	if (close == NO_TOKEN) {
+		return false;
+	}
 	bool argument = true;
-	while (true) {
-		token = tokens().next_syntax(token);
-		const TokenKind kind = tokens().kind(token);
-		if (is_layout(kind)) {
-			return false;
-		}
-		if (depth == 0 && argument) {
-			const TokenKind after = tokens().kind(tokens().next_syntax(token));
-			if (kind == TokenKind::Var || kind == TokenKind::BracketOpen || kind == TokenKind::BraceOpen || tokens().is_word(token, "_") || kind == TokenKind::PeriodPeriod || (kind == TokenKind::Identifier && (after == TokenKind::Equal || calls(token)))) {
+	for (at.next(); at.at() < close;) {
+		const TokenKind token = kind(at);
+		if (argument) {
+			Ahead after = at;
+			if (token == TokenKind::Var || token == TokenKind::BracketOpen || token == TokenKind::BraceOpen || is_word(at, "_") || token == TokenKind::PeriodPeriod || (token == TokenKind::Identifier && (kind(after.next()) == TokenKind::Equal || calls(at)))) {
 				return false;
 			}
 		}
-		argument = false;
-		if (is_opening(kind)) {
-			depth++;
-		} else if (is_closing(kind)) {
-			if (depth == 0) {
-				break;
-			}
-			depth--;
-		} else if (kind == TokenKind::Comma && depth == 0) {
-			argument = true;
+		argument = token == TokenKind::Comma;
+		if (!is_opening(token) || !at.skip_brackets()) {
+			at.next();
 		}
 	}
-	return tokens().kind(tokens().next_syntax(token)) == TokenKind::Newline;
+	return kind(at.next()) == TokenKind::Newline;
 }
 
 /* Annotations */
@@ -1016,21 +1011,26 @@ bool Parser::call_line() const {
 TreeBuilder::Done Parser::annotation(TokenIndex &r_name) {
 	const Start node = start();
 	advance();
-	r_name = cursor_;
+	r_name = at();
 	if (!expect(TokenKind::Identifier, "an annotation name")) {
 		return finish(node, NodeKind::Error);
 	}
+	const std::string_view name = tokens().text(r_name);
+	const bool type_argument = name == "owner" || name == "parent";
 	if (!at_kind(TokenKind::ParenOpen)) {
-		const std::string_view name = tokens().text(r_name);
-		if (is_group_annotation(name) || is_warning_region(name)) {
+		if (type_argument || name == "icon" || is_group_annotation(name) || is_warning_region(name) || name == "warning_ignore") {
 			expect(TokenKind::ParenOpen, "\"(\"");
 			return finish(node, NodeKind::Error);
 		}
 		return finish(node, NodeKind::Annotation);
 	}
-	advance();
+	const uint32_t failures = failures_;
+	const TokenIndex open = open_brackets(TokenKind::ParenOpen);
 	bool named = false;
-	while (!line_failed_ && !at_kind(TokenKind::ParenClose)) {
+	if (at_kind(TokenKind::ParenClose) && (is_warning_region(name) || name == "warning_ignore")) {
+		fail(at(), found("the name of a warning", peek()));
+	}
+	while (at_item(open)) {
 		if (at_kind(TokenKind::Identifier) && peek(1) == TokenKind::Equal) {
 			named = true;
 			const Start argument = start();
@@ -1038,15 +1038,23 @@ TreeBuilder::Done Parser::annotation(TokenIndex &r_name) {
 			advance();
 			expression();
 			finish(argument, NodeKind::NamedArg, bit(slot::Single::Value));
+		} else if (type_argument) {
+			const Start operand = start();
+			type();
+			if (took(operand)) {
+				finish(operand, NodeKind::TypeOperand, bit(slot::Single::Value));
+			} else {
+				builder_.abandon(operand.marker);
+			}
 		} else {
-			expression();
+			annotation_argument();
 		}
-		if (!comma()) {
+		if (!comma(open)) {
 			break;
 		}
 	}
-	expect(TokenKind::ParenClose, "\")\"");
-	if (line_failed_) {
+	close_brackets(open);
+	if (failures_ != failures) {
 		return finish(node, NodeKind::Error);
 	}
 	if (named) {
@@ -1061,7 +1069,7 @@ TreeBuilder::Done Parser::annotation(TokenIndex &r_name) {
 // statement after it, and the regions it opens and closes
 // (modules/gdscript/gdscript_parser.cpp:2124-2134); among class items those
 // and the export groups (old parser.cpp:1944-1961, 1974-1984).
-void Parser::lone_annotation(bool p_statement) {
+void Parser::lone_annotation(bool p_statement, bool p_inline) {
 	const Start whole = start();
 	TokenIndex name = NO_TOKEN;
 	if (annotation(name).kind == NodeKind::Error) {
@@ -1074,15 +1082,30 @@ void Parser::lone_annotation(bool p_statement) {
 		finish(whole, NodeKind::Error);
 		return;
 	}
+	if (p_statement && text != "warning_ignore" && semicolon_) {
+		report(name, "@" + std::string(text) + " stands on a line of its own.", code::MISPLACED);
+	}
 	builder_.abandon(whole.marker);
 	if (text != "warning_ignore") {
 		note_ = std::min(note_, tokens().previous_syntax(name));
+		if (at_kind(TokenKind::Semicolon)) {
+			report(at(), found("a line break", peek()));
+		}
 		end_of_statement();
 		return;
 	}
-	match(TokenKind::Newline);
-	if (p_statement && at_line_end() && !line_failed_) {
-		error(tokens().span(name), "@warning_ignore is for the statement after it, and none follows.");
+	pending_ = name;
+	if (!p_inline) {
+		match(TokenKind::Newline);
+	}
+}
+
+// Where the items of a block end: a @warning_ignore before it, which may stand
+// before directives, was for one more.
+void Parser::end_of_items(const char *p_items) {
+	const TokenIndex pending = std::exchange(pending_, NO_TOKEN);
+	if (pending != NO_TOKEN && !line_failed_) {
+		error(tokens().span(pending), std::string("@warning_ignore is for the ") + p_items + " after it, and none follows.");
 	}
 }
 
@@ -1092,22 +1115,32 @@ void Parser::lone_annotation(bool p_statement) {
 // annotation that stands alone (an export group or a warning region), whose
 // annotations before it stay items of the class. Which declaration takes which
 // annotation is a rule of spec 02 §2.5, not of the grammar.
-TreeBuilder::Done Parser::annotations(Members p_members) {
+Parser::Annotated Parser::annotations(Members p_members) {
 	annotated_.clear();
+	bool any = false;
 	const Start list = start();
 	while (at_kind(TokenKind::At)) {
 		const std::string_view name = text_ahead(1);
 		if (is_group_annotation(name) || is_warning_region(name)) {
-			if (took(list)) {
-				report(ahead(1), "@" + std::string(name) + " stands alone, so no annotation comes before it.", code::MISPLACED);
+			// @warning_ignore is then for the member after the region's line.
+			const TokenIndex before = !annotated_.empty() ? annotated_[0] : (is_group_annotation(name) ? pending_ : NO_TOKEN);
+			if (before != NO_TOKEN) {
+				report(before, "@" + std::string(tokens().text(before)) + " stands before a declaration, not before @" + std::string(name) + ".", code::MISPLACED);
+				pending_ = NO_TOKEN;
 			}
 			break;
 		}
 		TokenIndex name_token = NO_TOKEN;
 		if (annotation(name_token).kind == NodeKind::Error) {
-			break;
+			if (line_failed_) {
+				break;
+			}
+			match(TokenKind::Newline);
+			continue;
 		}
+		any = true;
 		if (name == "warning_ignore") {
+			pending_ = name_token;
 			match(TokenKind::Newline);
 			continue;
 		}
@@ -1132,140 +1165,98 @@ TreeBuilder::Done Parser::annotations(Members p_members) {
 		match(TokenKind::Newline);
 	}
 	if (line_failed_ || at_kind(TokenKind::At) || !took(list)) {
+		pending_ = line_failed_ ? NO_TOKEN : pending_;
 		builder_.abandon(list.marker);
-		return {};
+		return Annotated::Dropped;
 	}
-	return finish(list, NodeKind::List);
+	if (!any) {
+		builder_.abandon(list.marker);
+		return Annotated::None;
+	}
+	finish(list, NodeKind::List);
+	return Annotated::List;
 }
 
 // Whether @abstract at the start of the file is that of the function or class
 // right after it, which no other annotation comes between (spec 01 §1.4.1
 // item 1).
 bool Parser::abstract_is_members() const {
-	TokenIndex token = ahead(2);
-	while (tokens().kind(token) == TokenKind::Newline) {
-		token = tokens().next_syntax(token);
+	Ahead at = ahead(2);
+	if (kind(at) == TokenKind::ParenOpen && !at.skip_brackets()) {
+		return false;
 	}
-	if (tokens().is_word(token, "pub")) {
-		token = tokens().next_syntax(token);
+	while (kind(at) == TokenKind::Newline) {
+		at.next();
 	}
-	if (tokens().kind(token) == TokenKind::Class) {
+	if (is_word(at, "pub")) {
+		at.next();
+	}
+	if (kind(at) == TokenKind::Class) {
 		return true;
 	}
-	if (tokens().kind(token) == TokenKind::Static) {
-		token = tokens().next_syntax(token);
+	if (kind(at) == TokenKind::Static) {
+		at.next();
 	}
-	if (tokens().is_word(token, "async")) {
-		token = tokens().next_syntax(token);
+	if (is_word(at, "async")) {
+		at.next();
 	}
-	return tokens().kind(token) == TokenKind::Func;
+	return kind(at) == TokenKind::Func;
 }
 
-// Whether @warning_ignore at the cursor stands before the class's header: it
-// does when class_name, extends or an annotation only a class takes comes
-// before any member, as in GDScript (modules/gdscript/gdscript_parser.cpp:715-754,
-// 776-811); otherwise it is the member's after it.
+// Whether the annotation at the cursor stands before the class's header, with
+// none but others between them.
 bool Parser::annotation_heads_class() const {
-	const auto next = [&](TokenIndex p_token) {
-		return tokens().kind(p_token) == TokenKind::EndOfFile ? p_token : tokens().next_syntax(p_token);
-	};
-	TokenIndex token = cursor_;
-	while (true) {
-		const TokenKind kind = tokens().kind(token);
-		if (kind == TokenKind::Newline) {
-			token = next(token);
-			continue;
-		}
-		if (kind != TokenKind::At) {
-			return kind == TokenKind::ClassName || kind == TokenKind::Extends || kind == TokenKind::EndOfFile;
-		}
-		const TokenIndex name = next(token);
-		const std::string_view text = tokens().text(name);
-		if (text == "tool" || text == "icon" || text == "static_unload") {
+	Ahead at = ahead();
+	while (kind(at) == TokenKind::At) {
+		const std::string_view name = tokens().text(at.next().at());
+		if (name != "abstract" && is_class_annotation(name)) {
 			return true;
 		}
-		token = next(name);
-		for (int depth = 0; tokens().kind(token) == TokenKind::ParenOpen || depth > 0; token = next(token)) {
-			if (tokens().kind(token) == TokenKind::EndOfFile) {
-				return false;
-			}
-			if (tokens().kind(token) == TokenKind::ParenOpen) {
-				depth++;
-			} else if (tokens().kind(token) == TokenKind::ParenClose) {
-				depth--;
-			}
+		if (kind(at.next()) == TokenKind::ParenOpen && !at.skip_brackets()) {
+			return false;
+		}
+		while (kind(at) == TokenKind::Newline) {
+			at.next();
 		}
 	}
+	return kind(at) == TokenKind::ClassName || kind(at) == TokenKind::Extends || is_word(at, "implements");
 }
 
-// An annotation of the file's class, before its members (spec §2.1, §2.3;
-// old parser.cpp:2243-2297): an Annotation item of the File. A second
-// @owner or @parent is dropped as an Error; a second @tool, @abstract or
-// @icon is reported and kept, and the first is the class's.
+// An annotation of the file's class, before its members (spec 02 §2.5): an
+// Annotation item of the File. A second of the same is reported, and the first
+// is the class's. The editor's icon of the class, which the runtime reads from
+// the header, is a string literal, as in GDScript
+// (modules/gdscript/gdscript_parser.cpp:4422-4440, 4465-4473).
 void Parser::class_annotation(FileHeader &r_header) {
-	const Start node = start();
-	advance();
-	const TokenIndex name = advance();
+	const Start whole = start();
+	TokenIndex name = NO_TOKEN;
+	if (annotation(name).kind == NodeKind::Error) {
+		builder_.abandon(whole.marker);
+		return;
+	}
 	const std::string_view text = tokens().text(name);
-	if (text == "abstract" || text == "tool" || text == "static_unload") {
-		if (text != "static_unload") {
-			TokenIndex &seen = text == "abstract" ? r_header.abstract : r_header.tool;
-			if (seen != NO_TOKEN) {
-				report(name, "The class already has @" + std::string(text) + ".", code::ANNOTATION, seen);
-			}
-			seen = std::min(seen, name);
-		}
-		finish(node, NodeKind::Annotation);
+	TokenIndex *const seen = text == "abstract" ? &r_header.abstract : (text == "tool" ? &r_header.tool : (text == "icon" ? &r_header.icon : (text == "owner" ? &r_header.owner : (text == "parent" ? &r_header.parent : nullptr))));
+	if (seen && *seen != NO_TOKEN) {
+		report(name, "The class already has @" + std::string(text) + ".", code::ANNOTATION, *seen);
+		// Later stages take the only type there is.
+		finish(whole, NodeKind::Error);
 		match(TokenKind::Newline);
 		return;
 	}
-	if (text == "owner" || text == "parent") {
-		TokenIndex &seen = text == "owner" ? r_header.owner : r_header.parent;
-		if (seen != NO_TOKEN) {
-			fail(name, "The class already has @" + std::string(text) + ".", code::ANNOTATION, seen);
-			finish(node, NodeKind::Error);
-			return;
-		}
-		seen = name;
-		uint8_t attrs = 0;
-		if (expect(TokenKind::ParenOpen, "\"(\"")) {
-			attrs = attr::PARENS;
-			const Start operand = start();
-			type();
-			if (took(operand)) {
-				finish(operand, NodeKind::TypeOperand, bit(slot::Single::Value));
-			} else {
-				builder_.abandon(operand.marker);
-			}
-			expect(TokenKind::ParenClose, "\")\"");
-		}
-		finish(node, NodeKind::Annotation, 0, attrs);
-		end_of_statement();
-		return;
+	if (seen) {
+		*seen = name;
 	}
-	// The editor's icon of the class, which the runtime reads from the
-	// header. GDScript takes a string literal, and only once
-	// (modules/gdscript/gdscript_parser.cpp:4422-4440, 4465-4473).
-	uint8_t attrs = 0;
-	if (expect(TokenKind::ParenOpen, "\"(\"")) {
-		attrs = attr::PARENS;
-		const TokenIndex path = cursor_;
-		if (at_kind(TokenKind::String)) {
-			const Start literal = start();
-			advance();
-			finish(literal, NodeKind::Literal);
-		} else {
-			expect(TokenKind::String, "the path to the icon");
+	if (text == "icon") {
+		const TokenIndex path = tokens().next_syntax(tokens().next_syntax(name));
+		TokenIndex end = tokens().next_syntax(path);
+		if (tokens().kind(end) == TokenKind::Comma) {
+			end = tokens().next_syntax(end);
 		}
-		if (!line_failed_ && r_header.icon != NO_TOKEN) {
-			report(name, "The class already has @icon.", code::ANNOTATION, r_header.icon);
-		} else if (!line_failed_ && string_value(tokens(), path).empty()) {
+		if (tokens().kind(path) != TokenKind::String || tokens().kind(end) != TokenKind::ParenClose || string_value(tokens(), path).empty()) {
 			report(path, "@icon takes the path to the icon.", code::ANNOTATION);
 		}
-		expect(TokenKind::ParenClose, "\")\"");
 	}
-	r_header.icon = std::min(r_header.icon, name);
-	finish(node, NodeKind::Annotation, 0, attrs);
+	builder_.abandon(whole.marker);
 	match(TokenKind::Newline);
 }
 
@@ -1341,6 +1332,7 @@ bool Parser::plain_member(Members p_members) {
 		return true;
 	}
 	if (at_kind(TokenKind::Pass)) {
+		pending_ = NO_TOKEN;
 		const Start pass = start();
 		advance();
 		finish(pass, NodeKind::PassStmt);
@@ -1352,7 +1344,7 @@ bool Parser::plain_member(Members p_members) {
 		advance();
 		finish(comment, NodeKind::CommentString);
 		if (!at_line_end()) {
-			fail(cursor_, "Expected a line break after a comment string.");
+			fail(at(), "Expected a line break after a comment string.");
 		}
 		return true;
 	}
@@ -1360,7 +1352,7 @@ bool Parser::plain_member(Members p_members) {
 		if (p_members != Members::Class && is_group_annotation(text_ahead(1))) {
 			const Start dropped = start();
 			advance();
-			fail(cursor_, "@" + std::string(tokens().text(cursor_)) + " stands among the members of a class.", code::MISPLACED);
+			fail(at(), "@" + std::string(tokens().text(at())) + " stands among the members of a class.", code::MISPLACED);
 			finish(dropped, NodeKind::Error);
 			end_of_statement();
 		} else {
@@ -1371,11 +1363,12 @@ bool Parser::plain_member(Members p_members) {
 	return false;
 }
 
+void Parser::misplaced_clause() {
+	fail(at(), "\"" + std::string(tokens().text(at())) + "\" belongs to the class header, before the members.", code::MISPLACED);
+}
+
 TreeBuilder::Done Parser::class_items(bool p_file) {
 	const Start node = start();
-	const auto misplaced = [&]() {
-		fail(cursor_, "\"" + std::string(tokens().text(cursor_)) + "\" belongs to the class header, before the members.", code::MISPLACED);
-	};
 	bool seen_member = false;
 	if (!p_file) {
 		// The body of an inner class, which may begin with `extends` and
@@ -1383,7 +1376,7 @@ TreeBuilder::Done Parser::class_items(bool p_file) {
 		const bool in_line = !line_failed_ && !at_line_end();
 		if (in_line) {
 			// Its members on the line are kept, as GDScript takes them.
-			report(cursor_, found("a line break", peek()));
+			report(at(), found("a line break", peek()));
 			do {
 				semicolon_ = false;
 				if (!plain_member(Members::Class)) {
@@ -1392,13 +1385,13 @@ TreeBuilder::Done Parser::class_items(bool p_file) {
 			} while (!line_failed_ && semicolon_);
 			semicolon_ = false;
 		} else if (open_block("an indented block")) {
-			while (!at_kind(TokenKind::Dedent) && !at_kind(TokenKind::EndOfFile)) {
-				const TokenIndex before = cursor_;
+			while (!block_ends()) {
+				const TokenIndex before = at();
 				if (at_kind(TokenKind::ClassName)) {
-					fail(cursor_, "class_name belongs to the file's class.", code::MISPLACED);
+					fail(at(), "class_name belongs to the file's class.", code::MISPLACED);
 				} else if (at_kind(TokenKind::Extends) || at_word("implements")) {
 					if (seen_member) {
-						misplaced();
+						misplaced_clause();
 					} else {
 						while (!line_failed_ && head_clause(nullptr, false)) {
 						}
@@ -1412,7 +1405,8 @@ TreeBuilder::Done Parser::class_items(bool p_file) {
 				}
 				make_progress(before);
 			}
-			match(TokenKind::Dedent);
+			end_of_items("declaration");
+			close_block();
 		}
 		return finish_or_missing(node, NodeKind::Block);
 	}
@@ -1422,27 +1416,31 @@ TreeBuilder::Done Parser::class_items(bool p_file) {
 	FileHeader file;
 	// One item of the file, or the layout between items.
 	const auto item = [&]() {
-		// Dedents balance indents; one that a block ending early left is skipped.
-		if (match(TokenKind::Dedent)) {
-			return;
-		}
 		if (!seen_member && at_kind(TokenKind::At)) {
 			// The annotations of the class stand before the members (spec 01
-			// §1.4.1 item 1), and so may @warning_ignore, as in GDScript
-			// (modules/gdscript/gdscript_parser.cpp:182, 719-722, 776).
-			const std::string_view name = text_ahead(1);
-			if (name == "warning_ignore" && annotation_heads_class()) {
-				lone_annotation(false);
-				return;
-			}
+			// §1.4.1 item 1), which any other annotation begins.
+			std::string_view name = text_ahead(1);
 			if (is_class_annotation(name) && !(name == "abstract" && abstract_is_members())) {
 				class_annotation(file);
+				return;
+			}
+			const auto stands_alone = [&]() { return is_warning_region(name) || is_group_annotation(name); };
+			if (!stands_alone() && annotation_heads_class()) {
+				const Start dropped = start();
+				do {
+					TokenIndex token = NO_TOKEN;
+					report(ahead(1).at(), "@" + std::string(name) + " stands before a member, not before the class header.", code::MISPLACED);
+					annotation(token);
+					match(TokenKind::Newline);
+					name = text_ahead(1);
+				} while (at_kind(TokenKind::At) && !is_class_annotation(name) && !stands_alone());
+				finish(dropped, NodeKind::Error);
 				return;
 			}
 		}
 		if (at_kind(TokenKind::ClassName) || at_kind(TokenKind::Extends) || at_word("implements")) {
 			if (seen_member) {
-				misplaced();
+				misplaced_clause();
 				return;
 			}
 			while (!line_failed_ && head_clause(&file, false)) {
@@ -1456,11 +1454,12 @@ TreeBuilder::Done Parser::class_items(bool p_file) {
 			member();
 		}
 	};
-	while (!at_kind(TokenKind::EndOfFile)) {
-		const TokenIndex before = cursor_;
+	while (!block_ends()) {
+		const TokenIndex before = at();
 		item();
 		make_progress(before);
 	}
+	end_of_items("declaration");
 	class_ = nullptr;
 	builder_.consume_until(tokens().size());
 	return finish(node, NodeKind::File);
@@ -1473,12 +1472,12 @@ bool Parser::type_params() {
 		return false;
 	}
 	const Start list = start();
-	advance();
+	const TokenIndex open = advance();
 	do {
 		const Start param = start();
 		if (!expect_name("a type parameter name")) {
 			builder_.abandon(param.marker);
-			break;
+			continue;
 		}
 		if (match(TokenKind::Colon)) {
 			do {
@@ -1486,13 +1485,13 @@ bool Parser::type_params() {
 					type_path();
 				} else {
 					builder_.missing();
-					fail(cursor_, found("a type name", peek()));
+					fail(at(), found("a type name", peek()));
 				}
 			} while (match(TokenKind::Ampersand));
 		}
 		finish(param, NodeKind::TypeParam);
-	} while (comma() && !at_kind(TokenKind::BracketClose));
-	expect(TokenKind::BracketClose, "\"]\"");
+	} while (comma(open) && at_item(open));
+	close_brackets(open);
 	finish(list, NodeKind::List);
 	return true;
 }
@@ -1503,7 +1502,7 @@ TreeBuilder::Done Parser::inner_class(const Start &p_decl, uint8_t p_slots, uint
 	const Level level(*this);
 	if (level.too_deep()) {
 		// Reported at the name, as before; the name stays the class's.
-		too_deep_error(cursor_);
+		too_deep_error(at());
 		match(TokenKind::Identifier);
 		take_too_deep_block();
 		return finish(p_decl, NodeKind::ClassDecl, p_slots | bit(slot::Class::Body), p_attrs);
@@ -1538,11 +1537,17 @@ TreeBuilder::Done Parser::member() {
 	uint8_t slots = 0;
 	std::vector<TokenIndex> names;
 	if (at_kind(TokenKind::At)) {
-		if (annotations(Members::Class).event == TreeBuilder::Done().event) {
+		const Annotated annotated = annotations(Members::Class);
+		if (annotated == Annotated::Dropped) {
 			return unfinished(decl, line_failed_);
 		}
-		slots = bit(slot::Var::Annotations);
+		slots = annotated == Annotated::List ? bit(slot::Var::Annotations) : 0;
 		names = annotated_;
+	}
+	pending_ = NO_TOKEN;
+	if (took(decl) && (at_kind(TokenKind::ClassName) || at_kind(TokenKind::Extends) || at_word("implements"))) {
+		misplaced_clause();
+		return unfinished(decl, true);
 	}
 	const auto annotated = [&](std::string_view p_name) {
 		return std::any_of(names.begin(), names.end(), [&](TokenIndex p_token) { return tokens().text(p_token) == p_name; });
@@ -1562,20 +1567,21 @@ TreeBuilder::Done Parser::member() {
 		attrs |= attr::ASYNC;
 	}
 	if (is_async && !at_kind(TokenKind::Func)) {
-		fail(cursor_, "async must precede func.");
+		fail(at(), "async must precede func.");
 		return unfinished(decl, true);
 	}
 	if (is_static && !at_kind(TokenKind::Func) && !at_kind(TokenKind::Var)) {
 		// A constant is static anyway, so it stays in the tree, without a mark.
 		if (!at_kind(TokenKind::Const) || !names.empty()) {
-			fail(cursor_, "Only variables and functions can be static.", code::MISPLACED);
+			fail(at(), "Only variables and functions can be static.", code::MISPLACED);
 			return unfinished(decl, true);
 		}
-		report(cursor_, "Only variables and functions can be static.", code::MISPLACED);
+		report(at(), "Only variables and functions can be static.", code::MISPLACED);
 		attrs &= uint8_t(~attr::STATIC);
 	}
 	if (is_static && (is_export || is_onready)) {
-		fail(cursor_, std::string("@") + (is_onready ? "onready" : "export") + " cannot be applied to a static variable.", code::ANNOTATION);
+		const auto name = std::find_if(names.begin(), names.end(), [&](TokenIndex p_token) { return tokens().is_word(p_token, "onready") || starts_with(tokens().text(p_token), "export"); });
+		fail(*name, "@" + std::string(tokens().text(*name)) + " cannot be applied to a static variable.", code::ANNOTATION);
 		return unfinished(decl, true);
 	}
 	for (const TokenIndex name : names) {
@@ -1628,14 +1634,15 @@ TreeBuilder::Done Parser::member() {
 		for (const TokenIndex name : names) {
 			const std::string_view text = tokens().text(name);
 			if (text != "rpc" && text != "abstract" && text != "reflect") {
-				fail(cursor_, "@" + std::string(text) + " applies to variables.", code::ANNOTATION);
+				fail(at(), "@" + std::string(text) + " applies to variables.", code::ANNOTATION);
 				return unfinished(decl, true);
 			}
 		}
 		advance();
-		return member_func(decl, slots, attrs, annotated("abstract"));
+		const auto abstract = std::find_if(names.begin(), names.end(), [&](TokenIndex p_token) { return tokens().text(p_token) == "abstract"; });
+		return member_func(decl, slots, attrs, abstract == names.end() ? NO_TOKEN : *abstract);
 	}
-	fail(cursor_, found("a declaration", peek()));
+	fail(at(), found("a declaration", peek()));
 	return unfinished(decl, slots != 0 || attrs != 0);
 }
 
@@ -1644,7 +1651,7 @@ TreeBuilder::Done Parser::member_var(const Start &p_decl, uint8_t p_slots, uint8
 	expect_name("a variable name");
 	// Without a type, the accessors may follow the colon, as in GDScript
 	// (modules/gdscript/gdscript_parser.cpp:1249-1270).
-	const bool untyped = at_kind(TokenKind::Colon) && (peek(1) == TokenKind::Newline || tokens().is_word(ahead(1), "set") || tokens().is_word(ahead(1), "get"));
+	const bool untyped = at_kind(TokenKind::Colon) && (peek(1) == TokenKind::Newline || (peek(2) == TokenKind::Equal && (is_word(ahead(1), "set") || is_word(ahead(1), "get"))));
 	if (!untyped && match(TokenKind::Colon)) {
 		if (at_kind(TokenKind::Equal)) {
 			p_attrs |= attr::INFERRED;
@@ -1658,6 +1665,8 @@ TreeBuilder::Done Parser::member_var(const Start &p_decl, uint8_t p_slots, uint8
 		p_slots |= bit(slot::Var::Initializer);
 	}
 	bool in_line = true;
+	// After the block of a lambda they may follow on a line of their own.
+	lines_.resume(TokenKind::Colon);
 	if (match(TokenKind::Colon)) {
 		accessors(in_line);
 		p_slots |= bit(slot::Var::Accessors);
@@ -1689,7 +1698,7 @@ TreeBuilder::Done Parser::member_const(const Start &p_decl, uint8_t p_slots, uin
 // After "func": the name, the parameters, the return type and the body. An
 // abstract function has no colon and no body, as in GDScript
 // (modules/gdscript/gdscript_parser.cpp:1773-1774).
-TreeBuilder::Done Parser::member_func(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs, bool p_abstract) {
+TreeBuilder::Done Parser::member_func(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs, TokenIndex p_abstract) {
 	expect_name("a function name");
 	p_slots |= type_params() ? bit(slot::Func::TypeParams) : 0;
 	const Optional optional = params();
@@ -1698,7 +1707,12 @@ TreeBuilder::Done Parser::member_func(const Start &p_decl, uint8_t p_slots, uint
 		type();
 		p_slots |= bit(slot::Func::Return);
 	}
-	const bool body = !p_abstract || at_kind(TokenKind::Colon);
+	const bool body = p_abstract == NO_TOKEN || at_kind(TokenKind::Colon);
+	if (p_abstract != NO_TOKEN && (p_attrs & attr::STATIC)) {
+		report(p_abstract, "An abstract function is a method of the object, so it cannot be static.", code::ANNOTATION);
+	} else if (p_abstract != NO_TOKEN && body) {
+		report(p_abstract, "An abstract function has no body.", code::ANNOTATION);
+	}
 	check_optional(optional, body);
 	if (!body) {
 		const TreeBuilder::Done done = finish(p_decl, NodeKind::FuncDecl, p_slots, p_attrs);
@@ -1736,19 +1750,20 @@ void Parser::check_optional(const Optional &p_optional, bool p_body) {
 Parser::Optional Parser::params() {
 	const Start list = start();
 	Optional optional;
-	if (at_kind(TokenKind::Newline) && peek(1) == TokenKind::ParenOpen) {
+	const TokenIndex next = lines_.next_line();
+	if (next != NO_TOKEN && tokens().kind(next) == TokenKind::ParenOpen) {
 		// Kept, as GDScript takes them.
-		report(cursor_, found("\"(\"", peek()));
+		report(at(), found("\"(\"", peek()));
 		advance();
 	}
-	expect(TokenKind::ParenOpen, "\"(\"");
+	const TokenIndex open = open_brackets(TokenKind::ParenOpen);
 	bool after_rest = false;
-	while (!line_failed_ && !at_kind(TokenKind::ParenClose)) {
+	while (at_item(open)) {
 		const Start param = start();
-		const TokenIndex first = cursor_;
+		const TokenIndex first = at();
 		uint8_t slots = 0;
 		if (after_rest) {
-			report(cursor_, "The rest parameter must be the last.", code::PARAM_ORDER);
+			report(at(), "The rest parameter must be the last.", code::PARAM_ORDER);
 		}
 		const bool is_rest = match(TokenKind::Ellipsis);
 		uint8_t attrs = is_rest ? attr::REST : 0;
@@ -1761,7 +1776,7 @@ Parser::Optional Parser::params() {
 			} else {
 				if (at_kind(TokenKind::Comma) || at_kind(TokenKind::ParenClose)) {
 					// `x:`, which GDScript takes for `x`.
-					report(cursor_, found("a type name", peek()));
+					report(at(), found("a type name", peek()));
 					builder_.missing();
 				} else {
 					type();
@@ -1770,13 +1785,13 @@ Parser::Optional Parser::params() {
 			}
 		}
 		if (at_kind(TokenKind::Equal) && is_rest) {
-			report(cursor_, "The rest parameter cannot have a default value.", code::MISPLACED);
+			report(at(), "The rest parameter cannot have a default value.", code::MISPLACED);
 			drop_value();
 			attrs &= uint8_t(~attr::INFERRED);
 		} else if (match(TokenKind::Equal)) {
-			const TokenIndex value = cursor_;
+			const TokenIndex value = at();
 			if (match(TokenKind::Ellipsis)) {
-				if (attrs & attr::INFERRED) {
+				if (!(slots & bit(slot::Param::Type))) {
 					report(value, "`...` says nothing of the parameter's type; write `x: T = ...`.", code::MISPLACED);
 				}
 				attrs = attr::ELIDED;
@@ -1791,11 +1806,11 @@ Parser::Optional Parser::params() {
 		}
 		finish_or_drop(param, NodeKind::Param, slots, attrs);
 		after_rest = is_rest;
-		if (!comma()) {
+		if (!comma(open)) {
 			break;
 		}
 	}
-	expect(TokenKind::ParenClose, "\")\"");
+	close_brackets(open);
 	finish_or_missing(list, NodeKind::List);
 	return optional;
 }
@@ -1816,25 +1831,27 @@ void Parser::drop_value() {
 // gives (`p_signal`), all of it and always (spec 03 §3.4.1).
 void Parser::fields(bool p_signal) {
 	const Start list = start();
-	advance();
-	bool first = true;
-	while (!line_failed_ && (!at_kind(TokenKind::ParenClose) || (first && !p_signal))) {
+	const TokenIndex open = open_brackets(TokenKind::ParenOpen);
+	bool first = !p_signal;
+	while (at_item(open) || (first && !line_failed_)) {
 		first = false;
 		const Start field = start();
 		if (p_signal && at_kind(TokenKind::Ellipsis)) {
-			report(cursor_, "A signal cannot have a rest parameter.", code::MISPLACED);
+			report(at(), "A signal cannot have a rest parameter.", code::MISPLACED);
 			const Start rest = start();
 			advance();
 			finish(rest, NodeKind::Error);
 		}
-		const TokenIndex name = cursor_;
 		if (!expect(TokenKind::Identifier, p_signal ? "a parameter name" : "the name of a field")) {
 			unfinished(field, true);
-			break;
+			if (!comma(open)) {
+				break;
+			}
+			continue;
 		}
 		if (p_signal && !at_kind(TokenKind::Colon)) {
 			if (at_kind(TokenKind::Comma) || at_kind(TokenKind::ParenClose) || at_kind(TokenKind::Equal)) {
-				report(name, "A signal's parameter needs a type, as in `a: int`.");
+				report(at(), "A signal's parameter needs a type, as in `a: int`.");
 			}
 			builder_.missing();
 		} else if (!expect(TokenKind::Colon, "\":\" and the field's type") || (p_signal && at_kind(TokenKind::Equal))) {
@@ -1843,15 +1860,15 @@ void Parser::fields(bool p_signal) {
 			type();
 		}
 		if (p_signal && at_kind(TokenKind::Equal)) {
-			report(cursor_, "A signal's parameter cannot have a default value.", code::MISPLACED);
+			report(at(), "A signal's parameter cannot have a default value.", code::MISPLACED);
 			drop_value();
 		}
 		finish(field, NodeKind::Field, bit(slot::Field::Type));
-		if (!comma()) {
+		if (!comma(open)) {
 			break;
 		}
 	}
-	expect(TokenKind::ParenClose, "\")\"");
+	close_brackets(open);
 	finish(list, NodeKind::List);
 }
 
@@ -1868,20 +1885,22 @@ TreeBuilder::Done Parser::accessors(bool &r_inline) {
 		return finish_or_missing(list, NodeKind::AccessorList);
 	}
 	if (open_block("an indented block of set and get")) {
-		while (!at_kind(TokenKind::Dedent) && !at_kind(TokenKind::EndOfFile)) {
-			const TokenIndex before = cursor_;
+		while (!block_ends()) {
+			const TokenIndex before = at();
 			if (at_kind(TokenKind::Indent)) {
 				stray_block();
 			} else if (peek(1) == TokenKind::Equal) {
-				// Each may end in a comma, and more follow it on the line.
+				// Each may end in a comma, and more follow it on the line, but
+				// after a `;` nothing does.
 				named_accessors(true, setter, getter);
-				end_of_statement();
+				match(TokenKind::Semicolon);
+				expect(TokenKind::Newline, "a line break");
 			} else {
 				accessor(setter, getter);
 			}
 			make_progress(before);
 		}
-		match(TokenKind::Dedent);
+		close_block();
 	}
 	return finish_or_missing(list, NodeKind::AccessorList);
 }
@@ -1893,10 +1912,10 @@ void Parser::accessor(TokenIndex &r_setter, TokenIndex &r_getter) {
 	const Start node = start();
 	const bool is_async = at_word("async");
 	if (is_async) {
-		report(cursor_, "A setter or getter cannot be async.", code::MISPLACED);
+		report(at(), "A setter or getter cannot be async.", code::MISPLACED);
 		advance();
 	}
-	const TokenIndex keyword = cursor_;
+	const TokenIndex keyword = at();
 	if (!expect(TokenKind::Identifier, "set or get")) {
 		unfinished(node, is_async);
 		end_of_statement();
@@ -1912,16 +1931,16 @@ void Parser::accessor(TokenIndex &r_setter, TokenIndex &r_getter) {
 	uint8_t slots = 0;
 	if (is_set) {
 		const Start params = start();
-		expect(TokenKind::ParenOpen, "\"(\"");
+		const TokenIndex open = open_brackets(TokenKind::ParenOpen);
 		const Start param = start();
 		expect_name("the parameter's name");
 		finish_or_drop(param, NodeKind::Param);
-		expect(TokenKind::ParenClose, "\")\"");
+		close_brackets(open);
 		finish_or_missing(params, NodeKind::List);
 		slots |= bit(slot::Setter::Params);
-	} else if (match(TokenKind::ParenOpen)) {
+	} else if (at_kind(TokenKind::ParenOpen)) {
 		// `get():`, which means `get:`.
-		expect(TokenKind::ParenClose, "\")\"");
+		close_brackets(advance());
 	}
 	TokenIndex &taken = is_set ? r_setter : r_getter;
 	if (taken != NO_TOKEN) {
@@ -1942,7 +1961,7 @@ void Parser::accessor(TokenIndex &r_setter, TokenIndex &r_getter) {
 void Parser::named_accessors(bool p_in_block, TokenIndex &r_setter, TokenIndex &r_getter) {
 	do {
 		const Start node = start();
-		const TokenIndex keyword = cursor_;
+		const TokenIndex keyword = at();
 		expect(TokenKind::Identifier, "set or get");
 		const bool is_set = tokens().text(keyword) == "set";
 		if (!line_failed_ && !is_set && tokens().text(keyword) != "get") {
@@ -1974,40 +1993,54 @@ TreeBuilder::Done Parser::enumeration(const Start &p_decl, uint8_t p_slots, uint
 		expect_name("an enum name");
 		p_slots |= type_params() ? bit(slot::Enum::TypeParams) : 0;
 	}
-	if (at_kind(TokenKind::Newline) && peek(1) == TokenKind::BraceOpen) {
+	const TokenIndex next = lines_.next_line();
+	if (next != NO_TOKEN && tokens().kind(next) == TokenKind::BraceOpen) {
 		advance();
 	}
 	const Start values = start();
-	if (expect(TokenKind::BraceOpen, "\"{\"") && at_kind(TokenKind::BraceClose)) {
-		report(cursor_, "An enum has at least one value.");
+	const TokenIndex open = open_brackets(TokenKind::BraceOpen);
+	if (open != NO_TOKEN && at_kind(TokenKind::BraceClose)) {
+		report(at(), "An enum has at least one value.");
 	}
-	while (!line_failed_ && !at_kind(TokenKind::BraceClose)) {
+	bool numbers = false;
+	bool payloads = false;
+	while (at_item(open)) {
 		const Start value = start();
 		uint8_t slots = 0;
 		if (!(named ? expect(TokenKind::Identifier, "the name of a value") : expect_name("the name of a value"))) {
 			builder_.abandon(value.marker);
-			break;
+			if (!comma(open)) {
+				break;
+			}
+			continue;
 		}
+		// Spec 02 §2.1.4.
+		const char *const mixed = "The values of an enum have numbers or payloads, not some the one and some the other.";
 		if (at_kind(TokenKind::ParenOpen)) {
+			if (!named || numbers) {
+				report(at(), named ? mixed : "The values of an enum without a name have no payload.", code::MISPLACED);
+			}
+			payloads = true;
 			fields(false);
 			slots |= bit(slot::EnumValue::Payload);
 		}
-		if (at_kind(TokenKind::Equal) && slots) {
-			report(cursor_, "An enum value has a number or a payload, not both.", code::MISPLACED);
+		if (at_kind(TokenKind::Equal) && payloads) {
+			report(at(), slots ? "An enum value has a number or a payload, not both." : mixed, code::MISPLACED);
 			const Start number = start();
 			advance();
 			expression();
 			finish(number, NodeKind::Error);
 		} else if (match(TokenKind::Equal)) {
+			numbers = true;
 			expression();
 			slots |= bit(slot::EnumValue::Value);
 		}
 		finish(value, NodeKind::EnumValue, slots);
-		if (!comma()) {
+		if (!comma(open)) {
 			break;
 		}
 	}
-	expect(TokenKind::BraceClose, "\"}\"");
+	close_brackets(open);
 	finish_or_missing(values, NodeKind::List);
 	const TreeBuilder::Done done = finish(p_decl, NodeKind::EnumDecl, p_slots | bit(slot::Enum::Values), p_attrs);
 	end_of_statement();
@@ -2022,17 +2055,36 @@ TreeBuilder::Done Parser::structure(const Start &p_decl, uint8_t p_slots, uint8_
 	expect(TokenKind::Colon, "\":\"");
 	const Start body = start();
 	if (open_block("an indented block")) {
-		while (!at_kind(TokenKind::Dedent) && !at_kind(TokenKind::EndOfFile)) {
-			const TokenIndex before = cursor_;
+		while (!block_ends()) {
+			const TokenIndex before = at();
 			if (!plain_member(Members::Struct)) {
 				struct_member();
 			}
 			make_progress(before);
 		}
-		match(TokenKind::Dedent);
+		end_of_items("declaration");
+		close_block();
 	}
 	finish_or_missing(body, NodeKind::Block);
 	return finish(p_decl, NodeKind::StructDecl, p_slots | bit(slot::Struct::Body), p_attrs);
+}
+
+// Whether the cursor stands before what is a declaration elsewhere.
+bool Parser::begins_declaration() const {
+	switch (peek()) {
+		case TokenKind::Var:
+		case TokenKind::Const:
+		case TokenKind::Enum:
+		case TokenKind::Signal:
+		case TokenKind::Static:
+		case TokenKind::Func:
+		case TokenKind::Class:
+		case TokenKind::ClassName:
+		case TokenKind::Extends:
+			return true;
+		default:
+			return at_word("pub") || ((at_word("struct") || at_word("interface")) && peek(1) == TokenKind::Identifier);
+	}
 }
 
 // A field or a method with its annotations. The names in a method find the
@@ -2041,14 +2093,16 @@ void Parser::struct_member() {
 	const Start member = start();
 	uint8_t slots = 0;
 	if (at_kind(TokenKind::At)) {
-		if (annotations(Members::Struct).event == TreeBuilder::Done().event) {
+		const Annotated annotated = annotations(Members::Struct);
+		if (annotated == Annotated::Dropped) {
 			unfinished(member, line_failed_);
 			return;
 		}
-		slots = bit(slot::Var::Annotations);
+		slots = annotated == Annotated::List ? bit(slot::Var::Annotations) : 0;
 	}
+	pending_ = NO_TOKEN;
 	if (at_word("pub")) {
-		fail(cursor_, "A struct's fields and methods are visible wherever it is, so they take no pub.", code::MISPLACED);
+		fail(at(), "A struct's fields and methods are visible wherever it is, so they take no pub.", code::MISPLACED);
 		unfinished(member, true);
 		end_of_statement();
 		return;
@@ -2069,15 +2123,21 @@ void Parser::struct_member() {
 			slots |= bit(slot::Var::Initializer);
 		}
 		if (at_kind(TokenKind::Colon)) {
-			fail(cursor_, "A field has no setter or getter.", code::MISPLACED);
+			fail(at(), "A field has no setter or getter.", code::MISPLACED);
 		}
 		finish(member, NodeKind::VarDecl, slots, attrs);
 		end_of_statement();
 		return;
 	}
 	if (!at_kind(TokenKind::Func) && !at_kind(TokenKind::Static) && !at_word("async")) {
-		fail(cursor_, found("a field or a method", peek()));
+		fail(at(), found("a field or a method", peek()), begins_declaration() ? code::MISPLACED : code::EXPECTED);
 		unfinished(member, slots != 0);
+		end_of_statement();
+		return;
+	}
+	if (at_kind(TokenKind::Static) && peek(1) == TokenKind::Var) {
+		fail(at(), "A struct has no static variables.", code::MISPLACED);
+		unfinished(member, true);
 		end_of_statement();
 		return;
 	}
@@ -2087,7 +2147,7 @@ void Parser::struct_member() {
 		attrs |= attr::ASYNC;
 	}
 	expect(TokenKind::Func, "\"func\"");
-	member_func(member, slots, attrs, false);
+	member_func(member, slots, attrs, NO_TOKEN);
 }
 
 // After "interface": the name, the interfaces it extends, and a block of
@@ -2108,14 +2168,15 @@ TreeBuilder::Done Parser::interface_decl(const Start &p_decl, uint8_t p_slots, u
 	expect(TokenKind::Colon, "\":\"");
 	const Start body = start();
 	if (open_block("an indented block")) {
-		while (!at_kind(TokenKind::Dedent) && !at_kind(TokenKind::EndOfFile)) {
-			const TokenIndex before = cursor_;
+		while (!block_ends()) {
+			const TokenIndex before = at();
 			if (!plain_member(Members::Interface)) {
 				interface_member();
 			}
 			make_progress(before);
 		}
-		match(TokenKind::Dedent);
+		end_of_items("declaration");
+		close_block();
 	}
 	finish_or_missing(body, NodeKind::Block);
 	return finish(p_decl, NodeKind::InterfaceDecl, p_slots | bit(slot::Interface::Body), p_attrs);
@@ -2129,23 +2190,38 @@ void Parser::interface_member() {
 	uint8_t slots = 0;
 	bool readonly = false;
 	if (at_kind(TokenKind::At)) {
-		if (annotations(Members::Interface).event == TreeBuilder::Done().event) {
+		const Annotated annotated = annotations(Members::Interface);
+		if (annotated == Annotated::Dropped) {
 			unfinished(member, line_failed_);
 			return;
 		}
 		readonly = !annotated_.empty();
-		slots = bit(slot::Var::Annotations);
+		slots = annotated == Annotated::List ? bit(slot::Var::Annotations) : 0;
 	}
+	pending_ = NO_TOKEN;
 	if (match(TokenKind::Var)) {
 		expect_name("a property name");
 		expect(TokenKind::Colon, "\":\" and the property's type");
 		type();
+		if (at_kind(TokenKind::Equal)) {
+			report(at(), "An interface asks for a property and gives it no value.", code::MISPLACED);
+			drop_value();
+		}
+		if (at_kind(TokenKind::Colon)) {
+			fail(at(), "An interface asks for a property and gives it no setter or getter.", code::MISPLACED);
+		}
 		finish(member, NodeKind::VarDecl, slots | bit(slot::Var::Type));
 		end_of_statement();
 		return;
 	}
+	if (at_word("pub")) {
+		fail(at(), "What an interface asks for is visible wherever it is, so it takes no pub.", code::MISPLACED);
+		unfinished(member, true);
+		end_of_statement();
+		return;
+	}
 	if (readonly) {
-		fail(cursor_, "@readonly is only for interface properties.", code::ANNOTATION);
+		fail(at(), "@readonly is only for interface properties.", code::ANNOTATION);
 		finish(member, NodeKind::Error);
 		return;
 	}
@@ -2164,7 +2240,8 @@ void Parser::interface_member() {
 		advance();
 		attrs = attr::ASYNC;
 	}
-	if (!expect(TokenKind::Func, attrs ? "\"func\"" : "a property, a signal or a method")) {
+	if (!match(TokenKind::Func)) {
+		fail(at(), found(attrs ? "\"func\"" : "a property, a signal or a method", peek()), begins_declaration() ? code::MISPLACED : code::EXPECTED);
 		unfinished(member, slots != 0 || attrs != 0);
 		end_of_statement();
 		return;
@@ -2178,7 +2255,7 @@ void Parser::interface_member() {
 		slots |= bit(slot::Func::Return);
 	}
 	if (at_kind(TokenKind::Colon)) {
-		fail(cursor_, "Default methods of interfaces are not supported yet.", code::MISPLACED);
+		fail(at(), "Default methods of interfaces are not supported yet.", code::MISPLACED);
 	}
 	finish(member, NodeKind::FuncDecl, slots, attrs);
 	end_of_statement();

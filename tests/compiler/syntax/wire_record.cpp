@@ -19,6 +19,7 @@ namespace {
 
 constexpr uint8_t ITEM = uint8_t(TreePart::Type) + 1;
 constexpr uint8_t FILE_INPUT = ITEM + 2;
+constexpr uint8_t PROBE = FILE_INPUT + 1;
 
 // CoreK.Role, by position.
 enum Role : uint32_t { Func,
@@ -269,17 +270,36 @@ void WireRecord::inputs(const syntax::ParsedFile &p_file, const syntax::TokenNam
 			item(Item::Legal, [&](CallInput &r_input) { r_input.head(declaration); });
 			item(Item::Required, [](CallInput &) {});
 			const NodeKind kind = tree.kind(declaration.root);
-			if (kind == NodeKind::VarDecl || kind == NodeKind::ConstDecl) {
-				item(Item::Type, [&](CallInput &r_input) {
-					r_input.word(0); // Front.Part.value
-					const NodeIndex type = tree.slot(declaration.root, slot::Var::Type);
-					const NodeIndex value = tree.slot(declaration.root, slot::Var::Initializer);
-					r_input.word(type != NO_NODE ? 0 : (value != NO_NODE ? 1 : 2));
-					if (type != NO_NODE) {
-						r_input.tree(declaration, type);
-					} else if (value != NO_NODE) {
+			if (kind == NodeKind::ConstDecl || kind == NodeKind::EnumValue) {
+				item(Item::Const, [&](CallInput &r_input) {
+					const NodeIndex value = tree.slot(declaration.root, kind == NodeKind::ConstDecl ? slot::Var::Initializer : slot::EnumValue::Value);
+					r_input.word(value != NO_NODE);
+					if (value != NO_NODE) {
 						r_input.tree(piece(value), value);
 					}
+				});
+			}
+			// Front.Part: the value of a variable, each parameter and the result of a
+			// function.
+			if (kind == NodeKind::VarDecl || kind == NodeKind::ConstDecl) {
+				item(Item::Type, [&](CallInput &r_input) {
+					r_input.word(0);
+					r_input.typing(declaration);
+				});
+			} else if (kind == NodeKind::FuncDecl) {
+				uint32_t index = 0;
+				for (const NodeIndex param : tree.children(tree.slot(declaration.root, slot::Func::Params))) {
+					if (tree.kind(param) == NodeKind::Param) {
+						item(Item::Type, [&](CallInput &r_input) {
+							r_input.word(1);
+							r_input.word(index++);
+							r_input.typing(declaration, param);
+						});
+					}
+				}
+				item(Item::Type, [&](CallInput &r_input) {
+					r_input.word(2);
+					r_input.typing(declaration);
 				});
 			}
 		}
@@ -300,6 +320,30 @@ void WireRecord::inputs(const syntax::ParsedFile &p_file, const syntax::TokenNam
 	cycle.word(count);
 	write_items([&](auto p_write) { p_write(cycle); });
 	add(ITEM + 1, cycle.bytes());
+
+	// Front.ProbeInput, at the root and at the last node of each piece.
+	const auto probe = [&](NodeIndex p_root, auto p_write) {
+		for (const uint32_t node : { 0u, tree.subtree_size(p_root) - 1 }) {
+			CallInput input(p_file.has_errors());
+			p_write(input);
+			input.word(node);
+			add(PROBE, input.bytes());
+		}
+	};
+	for (uint32_t i = 0; i < found.all.size(); i++) {
+		probe(found.all[i], [&](CallInput &r_input) {
+			r_input.word(0); // Out.Piece.decl
+			decl_id(r_input, i);
+			r_input.head(piece(found.all[i]));
+		});
+	}
+	for (const Body &body : found.bodies) {
+		probe(body.root, [&](CallInput &r_input) {
+			r_input.word(1); // Out.Piece.body
+			body_id(r_input, body);
+			body_trees(r_input, body);
+		});
+	}
 }
 
 } // namespace petrichor::tests

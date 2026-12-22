@@ -73,6 +73,11 @@ def Mismatch.text (name : String) : Mismatch → String
   | .pub => s!"\"{name}\" must be pub, because an interface asks for it."
   | .write => s!"\"{name}\" must be writable, because an interface asks for it."
 
+/-- Of a connection or an animation in a file (§7.1.2). -/
+def Mismatch.savedText (name : String) : Mismatch → String
+  | .param i => s!"Parameter {i + 1} of \"{name}\" does not take what it is given here."
+  | _ => s!"\"{name}\" takes another number of arguments than it is given here."
+
 def Fixed.text : Fixed → String
   | .const => "A constant cannot be changed."
   | .captured => "A lambda has a copy of the variables around it, so it cannot change them."
@@ -214,5 +219,23 @@ def Issue.alsoText : Issue → String
   | .sharedResource => "This uses it too."
   | .rootPath _ => "The autoload."
   | _ => "Declared here."
+
+/-- Where a scene or a resource names a member, there is no method above, and what it stores needs
+another annotation. -/
+def Diag.text (v : DeclView) (d : Diag) : String :=
+  match d.at_, d.issue with
+  | .saved .., .override n why => why.savedText (v.text n)
+  | .saved _ (.given ..), .notByName n => s!"The engine cannot find \"{v.text n}\" by its name. Mark it @export."
+  | .saved _ (.method _), .noNode _ => "The node that this connection leads to is not there."
+  | .saved .., .noNode path => s!"There is no node \"{path}\" here."
+  | _, i => i.text v
+
+def Diag.alsoText (d : Diag) : String :=
+  match d.at_, d.issue with
+  | .saved .., .override .. => "Declared here."
+  | .saved .., .noNode _ => "Declared here."
+  | .saved .., .notBelow .. | .autoload _, .notBelow .. | .code ⟨.body ⟨_, .annotation _⟩, _⟩, .notBelow .. =>
+    "This asks for it."
+  | _, i => i.alsoText
 
 end Out
