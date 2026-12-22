@@ -34,7 +34,9 @@ for a tree follow from the tree.
   Nowhere`, the view has `Object` above `D`, so `D ⇒ Base` does not hold, and
   that would be a second error (`Front/Proof/Judge.lean` has the example). So
   whoever uses a relation says which items it reads (`ReadsOnly`), and gets no
-  answer if one of them failed.
+  answer if one of them failed. Where walking twice costs too much, one walk can
+  give the verdict and the first failed item together (`Judge.walk`); for what
+  is built on it, that is the same judge.
 - `Move.write`: how the state changes with what was found.
 - `Move.cases`: going on in a way that depends on what was found. The way for
   "not known" has to leave no more than each of the others could: what they
@@ -170,18 +172,31 @@ def look (f : σ → Except Reason α) (mono : ∀ {s t a}, Info.le s t → f s 
   known _ l h := mono l h
   quiet _ _ := .refl _
 
-/-- What a function of the view gives, if none of the items that it can read has
-failed. -/
-def rests (reads : DeclView → List Item) (f : DeclView → α) (only : ReadsOnly reads f) : Judge σ α where
-  run v _ :=
-    match (reads v).find? fun i => i.failed (v.item i) with
-    | some i => (.error (.item i), [])
-    | none => (.ok (f v), [])
+/-- A function of the view that gives its answer, or the first item it reads that
+has failed. It has to give the same answer wherever those items are the same. -/
+def walk (f : DeclView → Except Item α)
+    (keeps : ∀ {v w a}, v.Mends w → f v = .ok a → f w = .ok a) : Judge σ α where
+  run v _ := (match f v with | .ok a => .ok a | .error i => .error (.item i), [])
   known {v w s t a} m _ h := by
+    cases e : f v with
+    | error i => simp [e] at h
+    | ok b => simp only [e] at h; simp only [keeps m e]; exact h
+  quiet _ _ := .refl _
+
+/-- The same for a function that takes a failed answer as it stands, such as a
+relation between types: with the items that it reads. Working out `reads` asks
+C++ for them, so it must ask for the same ones as `f`, in the same order, and
+stop where `f` does. An item too many would be a dependency that is none, or
+even a circle. No proof shows that; `front-test` watches the questions. -/
+def rests (reads : DeclView → List Item) (f : DeclView → α) (only : ReadsOnly reads f) : Judge σ α :=
+  walk (fun v => match (reads v).find? fun i => i.failed (v.item i) with
+      | some i => .error i
+      | none => .ok (f v)) <| by
+    intro v w a m h
     cases e : (reads v).find? fun i => i.failed (v.item i) with
     | some i => simp [e] at h
     | none =>
-      simp only [e] at h
+      simp only [e, Except.ok.injEq] at h
       have good : ∀ i ∈ reads v, i.failed (v.item i) = false := by simpa using List.find?_eq_none.mp e
       have same : ∀ i ∈ reads v, v.item i = w.item i := by
         intro i hi
@@ -195,11 +210,7 @@ def rests (reads : DeclView → List Item) (f : DeclView → α) (only : ReadsOn
         intro i hi
         rw [← same i hi]
         simp [good i hi]
-      simp only [e', ← hf]
-      exact h
-  quiet {v w s t} _ _ := by
-    intro d h
-    split at h <;> cases h
+      simp only [e', ← hf, h]
 
 end Judge
 

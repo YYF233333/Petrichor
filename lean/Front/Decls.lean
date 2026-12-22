@@ -1,4 +1,5 @@
 import Types
+import CoreK.Loc
 
 /-
 What the front end asks about the declarations of the project and the engine
@@ -397,18 +398,8 @@ inductive ConstAns where
   | value (v : ConstVal)
   deriving Inhabited
 
-/-- Code that is checked as one body, and what it is of its owner. -/
-inductive Role where
-  | func
-  /-- The initializer of a variable or constant, the default of a field, the
-  number of a case. -/
-  | init
-  | default (param : Nat)
-  | getter
-  | setter
-  /-- The arguments of an annotation, in source order. -/
-  | annotation (i : Nat)
-  deriving DecidableEq, Repr, Inhabited
+/- What a body is of its owner. -/
+export CoreK (Role)
 
 structure BodyId where
   owner : DeclId

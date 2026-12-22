@@ -101,19 +101,11 @@ def Piece.file : Piece → UInt32
   | .decl d => d.file
   | .body b => b.owner.file
 
-/-- A place in a piece. Ids are `Loc.id`. -/
-inductive Spot where
-  | node (id : UInt32)
-  /-- The name that the node writes: an `Ident`, the name of a `TypeSegment`, all
-  of an `Expr.name`, or a file's `class_name`. -/
-  | name (id : UInt32)
-  /-- The `i`-th operator that the node writes, from 0: of a `binary` any, of a
-  `unary`, `assign` or `typeTest` the only one. -/
-  | operator (id : UInt32) (i : UInt32)
-  deriving DecidableEq, Repr, Inhabited
-
-def Spot.id : Spot → UInt32
-  | .node id | .name id | .operator id _ => id
+/- A node in a piece, or a name or an operator that it writes. Ids are
+`Syntax.Loc.id`. The name of a node is an `Ident`, that of a `TypeSegment`, all
+of an `Expr.name`, or a file's `class_name`. A `binary` writes one or more
+operators, a `unary`, an `assign` and a `typeTest` one. -/
+export CoreK (Spot)
 
 structure Place where
   piece : Piece
@@ -142,7 +134,7 @@ inductive Stand where
   deriving DecidableEq, Repr, Inhabited
 
 /-- The place is in the trees. -/
-def Spot.on (rs : List Raw) : Spot → Bool
+def _root_.CoreK.Spot.on (rs : List Raw) : Spot → Bool
   | .node id => (Raw.find rs id).isSome
   | .name id => ((Raw.find rs id).bind Raw.name?).isSome
   | .operator id i => (Raw.find rs id).any fun n => i.toNat < n.operators
