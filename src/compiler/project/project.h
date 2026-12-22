@@ -1,0 +1,70 @@
+#pragma once
+
+// A project as the editor works on it: the front end's thread (front/worker.h), which goes
+// from one state to the next and keeps all that it has worked out.
+//
+// Whoever wants something of it names the snapshot that it is to be about. What was worked
+// out for one snapshot also counts for the next, as far as the files are the same. So there
+// is one project for what is on the disk and for what stands in the editor.
+
+#include "compiler/base/diagnostic.h"
+#include "compiler/front/worker.h"
+#include "compiler/project/state.h"
+
+#include <memory>
+#include <optional>
+#include <vector>
+
+namespace petrichor::compiler::project {
+
+// What comes of a script.
+struct Checked {
+	base::FileId file;
+	std::vector<base::Diagnostic> reports;
+	// What the executor loads. Empty where the script, or a declaration that it uses, has an
+	// error.
+	front::wire::Bytes artifact;
+};
+
+struct Checks {
+	// It has the texts, lines and declarations that the reports point into.
+	std::shared_ptr<const State> state;
+	// In the order in which they were asked for. A file that is no script in the snapshot is
+	// left out.
+	std::vector<Checked> files;
+};
+
+class Project {
+public:
+	explicit Project(PetrichorFront p_front);
+
+	// Any thread may use both.
+	base::ProjectTables &tables() { return tables_; }
+	snapshot::InputStore &inputs() { return inputs_; }
+
+	struct Check {
+		front::Ticket ticket;
+		// To be read once the ticket has ended as Done. Empty before, and after any other
+		// end.
+		std::shared_ptr<const Checks> found;
+	};
+	// Works these scripts out, or without a list every one. Any thread may ask. Of a check
+	// in the background nobody needs the result once the files are others: whoever posts the
+	// next one drops the last, or the project goes back to the older state for it.
+	Check check(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::optional<std::vector<base::FileId>> p_files, front::Worker::Urgency p_urgency);
+
+	// Ends every job, and waits for the thread. Only then may the Lean library go.
+	void stop() { worker_.stop(); }
+
+private:
+	const std::shared_ptr<const State> &go_to(front::Bench &r_bench, const std::shared_ptr<const snapshot::Snapshot> &p_snapshot);
+
+	base::ProjectTables tables_;
+	snapshot::InputStore inputs_;
+	// Of the worker's thread alone: the solver's state.
+	std::shared_ptr<const State> state_;
+	// Last, so that the thread has ended when the others go.
+	front::Worker worker_;
+};
+
+} // namespace petrichor::compiler::project
