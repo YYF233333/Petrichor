@@ -2,7 +2,7 @@
 Theorem 2, step 3: slot ops (`load`, `swapIn`, `swapOut`) and value ops
 (`Full`, `Empty`, `view`).
 -/
-import CoreE.Proof.Case
+import CoreE.Proof.Join
 
 namespace CoreE
 open CoreK
@@ -261,13 +261,99 @@ private theorem moved {ty : TyId} {a : Atom} {ev : EV}
           obtain ⟨t, ht, _, hh⟩ := ha.2.2 _ rfl hm
           have : heldTag st.held ev = some t := Option.filter_eq_some_iff.mpr ⟨ht, hh⟩
           rw [h] at this; cases this
-        unfold fullHeld refineS
+        change refineS c.held y [x] = c.held
+        rw [refineS_one]
         conv => rhs; rw [← List.map_id (l := c.held)]
         exact List.map_congr_left fun b hb => by
           have ne : b.2 ≠ y := fun e => hn (List.any_eq_true.mpr ⟨b, hb, beq_iff_eq.mpr e⟩)
           simp [ne]
     rw [same] at code
     exact plain A hc run hx hv (agree_forget A.agree _) code
+
+/-- After `make` the value has the place of the last holding that its parts
+brought, or a new one where its type carries a holding and no part brought any. -/
+private theorem make_rel {ty : TyId} {evs : List EV} {h1 : List Value}
+    (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec o l as) (run : st.status = .run)
+    (hx : x ∉ c.live) (hv : evalAtom fr.env (.var x) = some v) (ht : T x = ty)
+    (ha : LRel (VAgree (Match.ctx σ st c fr)) evs as)
+    (rest : h1.Perm ((st.held.filter fun a => !(gone st evs).contains a.tag).flatMap (·.val.tokens)))
+    (free : cx.sig.owns ty = false → v.tokens = [])
+    (code : CodeAt cx ke T W st.store (makeCfg cx c ty x as) { fr with held := h1 ++ v.tokens }) :
+    SimRel cx ke T W eid (makeE cx.p st ty v evs, tr) (single { fr with held := h1 ++ v.tokens } st.store tr) := by
+  have hm := movedVars_gone A.held ha
+  unfold makeCfg at code
+  simp only [hm, List.getLast?_map] at code
+  unfold makeE
+  simp only [show evs.filterMap (heldTag st.held) = gone st evs from rfl]
+  cases hl : (gone st evs).getLast? with
+  | some t =>
+    simp only [hl, Option.map_some] at code ⊢
+    have mem := List.mem_of_getLast? hl
+    have held (u : Nat) (hu : u ∈ gone st evs) : ∃ a ∈ st.held, a.tag = u := by
+      obtain ⟨ev, -, h⟩ := List.mem_filterMap.mp hu
+      exact (heldTag_some h).2
+    obtain ⟨b, hb, rfl⟩ := held t mem
+    let stay := st.held.filter fun h => h.tag == b.tag || !(gone st evs).contains h.tag
+    have sub : stay.Sublist st.held := List.filter_sublist
+    have hbs : b ∈ stay := List.mem_filter.mpr ⟨hb, by simp⟩
+    have rel : LRel (HoldRel σ) stay
+        (c.held.filter fun h => h.2 == σ b.tag || !((gone st evs).map σ).contains h.2) := by
+      refine A.held.filterMem fun a ha s hs => ?_
+      have e1 : (a.tag == b.tag) = (s.2 == σ b.tag) := by
+        rw [← hs.2]
+        by_cases e : a.tag = b.tag
+        · rw [beq_iff_eq.mpr e, beq_iff_eq.mpr (congrArg σ e)]
+        · rw [beq_false_of_ne e, beq_false_of_ne fun h => e (A.distinct a ha b hb h)]
+      have e2 : (gone st evs).contains a.tag = ((gone st evs).map σ).contains s.2 := by
+        rw [← hs.2, Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem, List.mem_map]
+        refine ⟨fun h => ⟨_, h, rfl⟩, fun ⟨u, hu, e⟩ => ?_⟩
+        obtain ⟨d, hd, rfl⟩ := held u hu
+        rwa [← A.distinct d hd a ha e]
+      rw [e1, e2]
+    have rr := (rerecord_held σ stay _ b.tag st.tags v (fun _ => ty) (σ b.tag) x rel
+      (fun a ha d hd => A.distinct a (sub.subset ha) d (sub.subset hd)) (List.any_eq_true.mpr ⟨b, hbs, by simp⟩) rfl
+      (fun a ha => A.tags a (sub.subset ha))
+      (fun hm => hx (mem_live_held ((List.filter_sublist.map _).subset hm)))).1
+    have only : stay.filter (·.tag != b.tag) = st.held.filter fun a => !(gone st evs).contains a.tag := by
+      rw [List.filter_filter]
+      refine List.filter_congr fun a _ => ?_
+      by_cases e : a.tag = b.tag
+      · simp [e, mem]
+      · simp [bne, beq_false_of_ne e]
+    have pm : (rerecord stay b.tag st.tags v (fun _ => ty)).Perm (⟨b.level, st.tags, v, ty⟩ ::
+        st.held.filter fun a => !(gone st evs).contains a.tag) := by
+      unfold rerecord
+      apply ((split_tag hbs (A.unique.sublist (sub.map _))).map _).trans
+      rw [List.map_cons, ite_eq_left (by simp), only]
+      apply List.Perm.cons
+      have eq := List.map_congr_left (l := st.held.filter fun a => !(gone st evs).contains a.tag)
+        (f := fun u => if u.tag == b.tag then { u with tag := st.tags, val := v, ty } else u)
+        (g := id) (fun u hu => ite_eq_right fun e => by
+          have := (List.mem_filter.mp hu).2
+          rw [beq_iff_eq.mp e] at this
+          simp [mem] at this)
+      rw [eq, List.map_id]
+    rw [refineS_one] at rr
+    refine fresh_result (tokens := h1 ++ v.tokens) A hc run hx hv ht List.filter_sublist pm rr ?_
+      (fun _ ag => agree_forget ag _) code
+    refine List.Perm.trans ?_ (pm.flatMap_right _).symm
+    rw [List.flatMap_cons]
+    exact List.perm_append_comm.trans (rest.append_left _)
+  | none =>
+    have nil := List.getLast?_eq_none_iff.mp hl
+    simp only [hl, Option.map_none] at code ⊢
+    rw [nil, List.filter_eq_self.mpr (by simp)] at rest
+    by_cases ho : cx.sig.owns ty = true
+    · simp only [ho, ite_true] at code
+      rw [ite_eq_left (show cx.p.sigma.owns ty = true from ho)]
+      exact acquired (st := st) (store := st.store) (tr := tr) (rem := st.held) A hc run hx hv ht (.refl _) A.held rest
+        (fun _ ag => agree_forget ag _) code
+    · simp only [ho, Bool.false_eq_true, ite_false] at code
+      rw [ite_eq_right (show ¬cx.p.sigma.owns ty = true from ho)]
+      have same : (h1 ++ v.tokens).Perm (st.held.flatMap (·.val.tokens)) := by
+        rw [free (by simpa using ho), List.append_nil]; exact rest
+      exact plain (store := st.store) (fr := { fr with held := h1 ++ v.tokens }) { A with ledger := same } hc run hx hv
+        (agree_forget A.agree _) code
 
 private def branch (tag : String) (b : BlockId) : Arm :=
   { tag, binds := #[], target := { block := b, args := #[] } }
@@ -302,10 +388,11 @@ private theorem checks (S : Setting cx ke T W eid es)
     (good : firstFailure cx st args pres = none → ∀ f b,
       Agrees cx ke T W eid σ st c f vs → LRel (VAgree (Match.ctx σ st c f)) args as →
       ke.blocks[f.block]? = some b → OpImpl cx ke T W c [] (b.stmts.toList.drop f.pc) b.edge →
-      Follows cx ke T W eid es h dst (single f st.store tr)) :
+      Fair (kprog cx es) h (single f st.store tr) → Follows cx ke T W eid es h dst (single f st.store tr))
+    (F : Fair (kprog cx es) h (single fr st.store tr)) :
     Follows cx ke T W eid es h dst (single fr st.store tr) := by
   induction pres generalizing fr blk with
-  | nil => exact good rfl fr blk A ha hb hi
+  | nil => exact good rfl fr blk A ha hb hi F
   | cons pr ps ih =>
     let fact := pr.inst as.toArray
     let val := pr.holds cx.sig st.store (args.map EV.v)
@@ -346,11 +433,11 @@ private theorem checks (S : Setting cx ke T W eid es)
             branch_step (tag := "true") S A1 hblk hend hedge hv (by simp [hvb, caseTag]) rfl hy
           rw [tail hvb] at bad good
           refine .prepend (fun _ => rfl) step2 (Or.inl rfl) ?_
-          exact ih { A1 with } (args_written hc fresh ha (.bool val)) hy rest bad good
+          exact ih { A1 with } (args_written hc fresh ha (.bool val)) hy rest bad good (step2 ▸ (step1 ▸ F.step).step)
     next ground =>
       have ok : val = true := test.symm.trans (Fact.ground_holds (by simpa using ground) _ _ _)
       rw [tail ok] at bad good
-      exact ih A ha hb hi bad good
+      exact ih A ha hb hi bad good F
 
 variable {s : UInt32} {sto : Storage}
 
@@ -631,11 +718,13 @@ private theorem heldTag_of {ev : EV} {a : Atom} (ha : VAgree (Match.ctx σ st c 
     obtain ⟨t, tag, -, hh⟩ := ha.2.2 y rfl held
     exact ⟨t, Option.filter_eq_some_iff.mpr ⟨tag, by simpa [Match.ctx] using hh⟩⟩
 
-private def slotOrValue : Op → Prop
-  | .load _ | .swapIn _ | .swapOut _ | .full _ | .empty _ | .view _ => True
+/-- The ops that `step_slot_op` steps over. -/
+def slotOrValue : Op → Prop
+  | .load _ | .swapIn _ | .swapOut _ | .full _ | .empty _ | .view _ | .make .. | .field .. | .borrow => True
   | _ => False
 
-private theorem execute (S : Setting cx ke T W eid es) (run : st.status = .run)
+private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h (single fr st.store tr))
+    (run : st.status = .run)
     (he : st.ctl = .exec o args) (hc : c.ctl = .exec o l as) (op : slotOrValue o)
     (pass : failedPre cx.p st o args = none)
     (A : Agrees cx ke T W eid σ st c fr vs) (ha : LRel (VAgree (Match.ctx σ st c fr)) args as)
@@ -667,7 +756,7 @@ private theorem execute (S : Setting cx ke T W eid es) (run : st.status = .run)
         refine .one (fun _ => rfl) ?_
         rw [step]
         rw [tE_quiet run (by simp [eventE, run, he, pass]) (by simp [waitsE, he])]
-        simp [eventK, hblk, hp, hq, execStmt, hk, opRef, evalAtoms, val, stepE, run, he, pass]
+        simp [eventK, hblk, hp, hq, execStmt, Program.making, hk, opRef, evalAtoms, val, stepE, run, he, pass]
         rw [← hend] at next
         exact moved A1 hc run hx hv ht arg' rfl (Or.inl ⟨blk, hb, next⟩)
   | @view _ ty _ a x _ _ hc' kind hx ht held next =>
@@ -690,7 +779,7 @@ private theorem execute (S : Setting cx ke T W eid es) (run : st.status = .run)
         have pure : execStmt (kprog cx es) ⟨[fr], st.store, .run⟩ fr [] (.pure x ty (opRef "view" noRef) #[a]) =
             (single (written fr x (cx.sig.viewVal ty ev.v)) st.store tr).1 := by
           rcases hk with ⟨_, hk⟩ | ⟨_, hk⟩ <;>
-            simp [execStmt, hk, opRef, evalAtoms, val, viewVal_entries, single, written]
+            simp [execStmt, Program.making, hk, opRef, evalAtoms, val, viewVal_entries, single, written]
         rw [pure]
         simp [eventK, hblk, hp, hq, stepE, run, he, pass]
         rw [← hend] at next
@@ -709,7 +798,7 @@ private theorem execute (S : Setting cx ke T W eid es) (run : st.status = .run)
     refine .one (fun _ => rfl) ?_
     rw [step]
     rw [tE_quiet run (by simp [eventE, run, he, pass]) (by simp [waitsE, he])]
-    simp [eventK, hblk, hp, hq, execStmt, hk, opRef, evalAtoms, stepE, run, he, pass]
+    simp [eventK, hblk, hp, hq, execStmt, Program.making, hk, opRef, evalAtoms, stepE, run, he, pass]
     rw [← hend] at next
     simp only [execE, LCx.sig] at next ⊢
     split <;> rename_i ho <;> simp only [ho, Bool.false_eq_true, ↓reduceIte] at next ⊢
@@ -718,6 +807,74 @@ private theorem execute (S : Setting cx ke T W eid es) (run : st.status = .run)
       simp only [Value.tokens, List.append_nil] at rel
       exact rel
     · exact plain A1 hc run hx hv A1.agree (Or.inl ⟨blk, hb, next⟩)
+  | @make _ ty tag tagK tys _ _ x _ _ hc' making len parts hx ht next =>
+    rw [hc] at hc'; cases hc'; subst ed
+    let v := cx.sig.made ty tagK (args.map EV.v)
+    have hlen : args.length = as.length := ha.length_eq
+    have hvals : evalAtoms fr.env as = some (args.map EV.v) := evalAtoms_of_lrel ha
+    have making' : (kprog cx es).making ty (makeName tag) as.length = some (tagK, tys) :=
+      (making_entries es ty _ _).trans making
+    have howns : (kprog cx es).owns = cx.sig.owns := funext (owns_entries es)
+    obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ := statement (tr := tr) S A hc hb hss hx v
+    obtain ⟨typed, lent, facts, free⟩ := F.make hblk hp hq rfl (by simpa [opRef] using making') (by simpa using hvals)
+    obtain ⟨-, perm⟩ := joined A ha parts facts typed lent howns
+    obtain ⟨h1, erase, rest⟩ := eraseAll_perm perm
+    rw [howns, made_entries] at free
+    refine .one (fun _ => rfl) ?_
+    rw [step]
+    rw [tE_quiet run (by simp [eventE, run, he, pass]) (by simp [waitsE, he])]
+    have pure : execStmt (kprog cx es) ⟨[fr], st.store, .run⟩ fr [] (.pure x ty (opRef (makeName tag) noRef) as.toArray) =
+        (single { written fr x v with held := h1 ++ v.tokens } st.store tr).1 := by
+      simp [execStmt, opRef, hvals, hlen, len ▸ making', len, erase, made_entries, single, written, v]
+    rw [pure]
+    have quiet : (eventK (kprog cx es) ⟨[fr], st.store, .run⟩).toList = [] := by simp [eventK, hblk, hp, hq]
+    rw [quiet, List.append_nil]
+    have making2 : cx.p.sigma.making ty (makeName tag) args.length = some (tagK, tys) := by rw [hlen]; exact making
+    have made : stepE cx.p cx.e st (h tr) = makeE cx.p st ty v args := by
+      simp only [stepE, run, he, pass, execE, making2]
+      rw [ite_eq_right (by simp [hlen, len])]
+      rfl
+    rw [made]
+    rw [← hend] at next
+    exact make_rel (st := st) (tr := tr) A1 hc run hx hv ht (args_written hc hx ha v) rest free (Or.inl ⟨blk, hb, next⟩)
+  | @field _ t part f k _ a x _ _ hc' field hx ht next =>
+    rw [hc] at hc'; cases hc'; subst ed
+    cases ha with
+    | @cons ev _ _ _ arg tail =>
+      cases tail
+      have val : evalAtom fr.env a = some ev.v := arg.1
+      have field' : (kprog cx es).fieldAt t (fieldOp f) = some (k, part) := (fieldAt_entries es t _).trans field
+      let value := ev.v.items[k]?
+      obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ := statement (tr := tr) S A hc hb hss hx (value.getD default)
+      refine .one (fun _ => rfl) ?_
+      rw [step]
+      rw [tE_quiet run (by simp [eventE, run, he, pass]) (by simp [waitsE, he])]
+      simp [eventK, hblk, hp, hq, execStmt, field', evalAtoms, val, stepE, run, he, pass, execE,
+        show cx.p.sigma.fieldAt t (fieldOp f) = some (k, part) from field]
+      rw [← hend] at next
+      cases found : ev.v.items[k]? with
+      | none => exact ⟨rfl, rfl, rfl, fun e => by cases e⟩
+      | some v =>
+        simp only [value, found, Option.getD_some] at A1 hv
+        have rel := plain (store := st.store) (tr := tr) A1 hc run hx hv A1.agree (Or.inl ⟨blk, hb, next⟩)
+        rw [run] at rel
+        exact rel
+  | @borrow _ ty b _ a x _ _ hc' kind hx ht next =>
+    rw [hc] at hc'; cases hc'; subst ed
+    cases ha with
+    | @cons ev _ _ _ arg tail =>
+      cases tail
+      have val : evalAtom fr.env a = some ev.v := arg.1
+      have hk : (kprog cx es).kindOf ty = .ref b := (kindOf_entries es ty).trans kind
+      obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ := statement (tr := tr) S A hc hb hss hx ev.v
+      refine .one (fun _ => rfl) ?_
+      rw [step]
+      rw [tE_quiet run (by simp [eventE, run, he, pass]) (by simp [waitsE, he])]
+      simp [eventK, hblk, hp, hq, execStmt, Program.making, hk, opRef, evalAtoms, val, stepE, run, he, pass, execE]
+      rw [← hend] at next
+      have rel := plain (store := st.store) (tr := tr) A1 hc run hx hv A1.agree (Or.inl ⟨blk, hb, next⟩)
+      rw [run] at rel
+      exact rel
   | prim hc' | ask hc' | direct hc' =>
     rw [hc] at hc'
     cases hc'
@@ -725,14 +882,11 @@ private theorem execute (S : Setting cx ke T W eid es) (run : st.status = .run)
 
 /-- Slot and value ops. -/
 theorem step_slot_op :
-    CaseGoal fun _ st => ∃ o args, st.ctl = .exec o args ∧
-      ((∃ s, o = .load s ∨ o = .swapIn s ∨ o = .swapOut s) ∨ ∃ ty, o = .full ty ∨ o = .empty ty ∨ o = .view ty) := by
+    CaseGoal fun _ st => ∃ o args, st.ctl = .exec o args ∧ slotOrValue o := by
   rintro cx ke T W eid es h ⟨st, tr⟩ ⟨⟨stack, store, status⟩, tr'⟩ S F
-    ⟨htr, hst, hstore, hm⟩ run ⟨o, args, he, pick⟩
+    ⟨htr, hst, hstore, hm⟩ run ⟨o, args, he, op⟩
   simp only at htr hst hstore hm run he
   subst tr' store status
-  have op : slotOrValue o := by
-    rcases pick with ⟨_, rfl | rfl | rfl⟩ | ⟨_, rfl | rfl | rfl⟩ <;> trivial
   obtain ⟨c, fr, hs, matched⟩ := hm run
   subst stack
   rcases matched with ⟨σ, vs, M⟩ | exit
@@ -761,18 +915,18 @@ theorem step_slot_op :
     cases o with
     | load s | swapIn s | swapOut s =>
       exact ⟨((cx.sig.storages[s.toNat]?).map Storage.pres).getD [], rfl, rfl⟩
-    | full | empty | view => exact ⟨[], rfl, rfl⟩
+    | full | empty | view | make | field | borrow => exact ⟨[], rfl, rfl⟩
     | _ => contradiction
   rw [chk] at hop
   right
   rw [run]
-  refine checks S run hc pres M.toAgrees ha hb hop ?_ ?_
+  refine checks S run hc pres M.toAgrees ha hb hop ?_ ?_ (by rw [run] at F; exact F)
   · intro pr bad
     have wait : waitsE cx.p st = false := by
       cases o <;> first | contradiction | simp [waitsE, run, he]
     rw [tE_quiet run (by simp [eventE, run, he, fail, bad]) wait]
     simp [stepE, run, he, fail, bad]
-  · intro good f b A ha' hb' hi'
-    exact execute S run he hc op (fail.trans good) A ha' hb' hi'
+  · intro good f b A ha' hb' hi' F'
+    exact execute S F' run he hc op (fail.trans good) A ha' hb' hi'
 
 end CoreE

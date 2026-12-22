@@ -58,4 +58,114 @@ theorem Fair.not_stuck (F : Fair k h y) (why : Stuck) : y.1.status ≠ .stuck wh
   intro e
   simp [CoreK.Inv, e] at hi
 
+/-- A `make` in a fair run: its operands have the types of the parts, none of
+which is only lent, and a value whose type carries no holding has nothing to
+release. -/
+theorem Fair.make {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Block} {x : VarId} {ty : TyId}
+    {op : OpRef} {args : Array Atom} {tag : Option String} {ts : List TyId} {vs : List Value}
+    (F : Fair k h (⟨[fr], store, .run⟩, tr)) (hblk : fr.blk k = blk) (hpc : fr.pc < blk.stmts.size)
+    (hst : blk.stmts[fr.pc] = .pure x ty op args) (hno : op.args[0]? = none)
+    (hm : k.making ty op.name args.size = some (tag, ts)) (hvs : evalAtoms fr.env args.toList = some vs) :
+    k.hasTys vs ts = true ∧ (∀ u ∈ ts, k.lent u = false) ∧ PartFacts k ∧
+      (k.owns ty = false → (k.made ty tag vs).tokens = []) := by
+  obtain ⟨ec, hi⟩ := F.inv
+  simp only [CoreK.Inv, StackOk] at hi
+  obtain ⟨-, ⟨hfe, hb, -, S, hcheck, hrel⟩, -⟩ := hi
+  subst hblk
+  obtain ⟨S', hchk, -⟩ := checkFrom_stmt hcheck hpc
+  have G := good F.checked hfe
+  have hcx := ctxOf_p k fr.entry
+  rw [hst] at hchk
+  simp only [checkStmt, Except.bind_unit_ok, req_ok, hno, hcx, hm, Bool.and_eq_true, beq_iff_eq] at hchk
+  obtain ⟨-, ⟨-, hlen⟩, hargs, -⟩ := hchk
+  obtain ⟨ws, hws, hfl⟩ := atoms_eval_of_typed (p := k) (ts := ts.toArray) (by simpa using hlen) fun j hj => by
+    have := forIdx_ok hargs j hj
+    simp only [req_ok] at this
+    simpa [List.getD_eq_getElem?_getD] using atomOk_eval_here hcx hrel.env this
+  obtain rfl := Option.some.inj (hws.symm.trans hvs)
+  have hv : k.hasTys ws ts = true := hasTys_of_fitsList (by simpa using hfl)
+  rw [← Array.length_toList, ← (evalAtoms_spec hvs).1] at hm
+  obtain ⟨hfit, hparts, hl, -⟩ := making_ok hm hv
+  exact ⟨hv, fun u hu => G.sigma.parts.plain (hparts u hu) hl, G.sigma.parts, tokens_of_free G.sigma.parts hfit hl⟩
+
+/-- A `case` in a fair run: the value has a tag, there is an arm for it that
+binds as many names as the payload has values. Unless the value is a context,
+which lends the running task, what it has to release is what they have. -/
+theorem Fair.case {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Block} {x : VarId} {arms : Array Arm}
+    (F : Fair k h (⟨[fr], store, .run⟩, tr)) (hblk : fr.blk k = blk) (hpc : ¬fr.pc < blk.stmts.size)
+    (hed : blk.edge = .case (.var x) arms) :
+    ∃ v tag ws arm, fr.env.get x = some v ∧ caseTag v = some (tag, ws) ∧ findArm arms tag = some arm ∧
+      ws.length = arm.binds.size ∧ ((∀ c i, v ≠ .ctx c i) → v.tokens = ws.flatMap Value.tokens) := by
+  obtain ⟨ec, hi⟩ := F.inv
+  simp only [CoreK.Inv, StackOk] at hi
+  obtain ⟨-, ⟨hfe, hb, hpcle, S, hcheck, hrel⟩, -⟩ := hi
+  subst hblk
+  have hchk := checkFrom_edge hcheck hpc
+  have hb' := frame_blk hb
+  rw [hed] at hchk
+  have G := good F.checked hfe
+  have hcx := ctxOf_p k fr.entry
+  simp only [checkEdge, Except.bind_unit_ok, req_ok] at hchk
+  obtain ⟨hx, -, hchk⟩ := hchk
+  have hle : fr.pc = (fr.blk k).stmts.size := by omega
+  rw [← hle] at hx
+  obtain ⟨v, hv, hvt⟩ := hrel.env x hx
+  -- The arm for a tag binds what its payload has.
+  have pick {tag : String} {n : Nat} (cover : ∃ arm, findArm arms tag = some arm)
+      (size : ∀ j (hj : j < arms.size), arms[j].tag = tag → arms[j].binds.size = n) :
+      ∃ arm, findArm arms tag = some arm ∧ n = arm.binds.size := by
+    obtain ⟨arm, hf⟩ := cover
+    obtain ⟨hm, ht⟩ := findArm_mem hf
+    obtain ⟨j, hj, rfl⟩ := arm_index hm
+    exact ⟨_, hf, (size j hj ht).symm⟩
+  have arity {n : Nat} {S : List VarId} {known : List Fact} {tys : Array TyId} {give : Array UInt32} {arm : Arm}
+      (h : checkArm (ctxOf k fr.entry) fr.block n S known tys give arm = .ok ()) : arm.binds.size = tys.size := by
+    simp only [checkArm, Except.bind_unit_ok, req_ok, beq_iff_eq] at h; exact h.1
+  split at hchk
+  · rename_i hk
+    simp only [Except.bind_unit_ok] at hchk
+    have hvk := ofKind_of_fits (p := k) (by simpa [Ctx.kind, hcx] using hk) rfl hvt
+    cases v <;> first | cases hvk | skip
+    rename_i b
+    have cover : ∃ arm, findArm arms (if b then "true" else "false") = some arm := by
+      cases b
+      · exact findArm_of_cover hchk.1 (k := 0) (by simp)
+      · exact findArm_of_cover hchk.1 (k := 1) (by simp)
+    obtain ⟨arm, hf, hn⟩ := pick (n := 0) cover fun j hj _ => by
+      have := forIdx_ok hchk.2 j hj
+      rw [Array.getElem?_eq_getElem hj, Option.getD_some] at this
+      simpa using arity this
+    exact ⟨_, _, [], arm, hv, rfl, hf, hn, fun _ => rfl⟩
+  · rename_i hk
+    simp only [Except.bind_unit_ok] at hchk
+    obtain ⟨c, i, rfl⟩ := Value.ofKind_ctx (ofKind_of_fits (p := k) (by simpa [Ctx.kind, hcx] using hk) rfl hvt)
+    have size (tag : String) : ∀ j (hj : j < arms.size), arms[j].tag = tag → arms[j].binds.size = 1 := fun j hj _ => by
+      have := forIdx_ok hchk.2 j hj
+      rw [Array.getElem?_eq_getElem hj, Option.getD_some] at this
+      split at this <;> simpa using arity this
+    cases c
+    · obtain ⟨arm, hf, hn⟩ := pick (findArm_of_cover hchk.1 (k := 0) (by simp)) (size "sync")
+      exact ⟨_, _, [_], arm, hv, rfl, hf, hn, fun h => absurd rfl (h _ _)⟩
+    · obtain ⟨arm, hf, hn⟩ := pick (findArm_of_cover hchk.1 (k := 1) (by simp)) (size "run")
+      exact ⟨_, _, [_], arm, hv, rfl, hf, hn, fun h => absurd rfl (h _ _)⟩
+  · rw [hcx] at hchk
+    obtain ⟨t, whole, ho⟩ : ∃ t whole, k.opened ((ctxOf k fr.entry).varTy x) = (t, whole) := ⟨_, _, rfl⟩
+    have hfit := (opened_ok ho hvt).1
+    simp only [ho] at hchk
+    cases ha : k.armsOf t with
+    | none => simp [ha] at hchk
+    | some tags =>
+      simp only [ha, Except.bind_unit_ok] at hchk
+      obtain ⟨tag, ws, ts, hct, hl, hws, htok, -⟩ := fits_arms ha hfit
+      have cover : ∃ arm, findArm arms tag = some arm := by
+        obtain ⟨a, b, he, -⟩ := List.lookup_eq_some_iff.mp hl
+        obtain ⟨arm, hf⟩ := findArm_of_cover hchk.1 (k := a.length) (by simp [he])
+        exact ⟨arm, by simpa [he] using hf⟩
+      obtain ⟨arm, hf, hn⟩ := pick (n := ws.length) cover fun j hj ht => by
+        have := forIdx_ok hchk.2 j hj
+        rw [Array.getElem?_eq_getElem hj, Option.getD_some, ht, hl, Option.getD_some] at this
+        rw [arity this, hasTys_length hws]
+        split <;> simp
+      exact ⟨v, tag, ws, arm, hv, hct, hf, hn, fun _ => htok⟩
+
 end CoreE

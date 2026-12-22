@@ -238,7 +238,7 @@ private theorem take_exit (S : Setting cx ke T W cl.entry es)
 
 /-- The call edge in the suspended frame is a call of this callee.
 Delivery uses the callee's store even when the caller cannot continue. -/
-private theorem delivery {w : Wit} (S : Setting w.cx w.ke w.T w.W cl.entry es h)
+private theorem delivery {w : Wit} (S : Setting w.cx w.ke w.T w.W cl.entry es)
     (M : CallerMatch w cl.entry callee cl.st fr) (he : w.cx.p.entry cl.entry = w.cx.e)
     (decl : (contract w.cx.p (w.cx.p.entry callee)).exits.any (·.kind == k) = true)
     (data : Payload w.cx.sig (contract w.cx.p (w.cx.p.entry callee)) k vals given)
@@ -278,10 +278,10 @@ variable {p : EProgram} {wit : Nat → Wit}
 
 private theorem entry_setting (H : StackSetting p es wit) (hi : eid < p.entries.size) :
     (wit eid).cx.p = p ∧ p.entry eid = (wit eid).cx.e ∧ contract p (p.entry eid) = (wit eid).cx.c ∧
-      Setting (wit eid).cx (wit eid).ke (wit eid).T (wit eid).W eid es h := by
+      Setting (wit eid).cx (wit eid).ke (wit eid).T (wit eid).W eid es := by
   obtain ⟨hp, he, hc, hk, hl⟩ := H.wit eid hi
   have ent : p.entry eid = p.entries[eid] := by simp [EProgram.entry, hi]
-  refine ⟨hp, ent.trans he.symm, by rw [ent, contract, hc]; rfl, hl, hk, ?_, ?_, ?_⟩
+  refine ⟨hp, ent.trans he.symm, by rw [ent, contract, hc]; rfl, hl, hk, ?_, ?_⟩
   · rw [LCx.sig, hp, he]; exact hc
   · rw [LCx.sig, hp]; exact H.sigma
 
@@ -357,7 +357,7 @@ theorem step_return :
     obtain ⟨decl, data, hK⟩ := end_step (tr := tr) S E hc hr stack
     simp only [kprog, LCx.sig, hp, ← hcon] at decl data hK
     obtain ⟨hp', he', _, S'⟩ := entry_setting H hcl
-    have next := delivery (rest := rest) (handed := handed) (tail := tail) (tr := tr) (done := st)
+    have next := delivery (h := h) (rest := rest) (handed := handed) (tail := tail) (tr := tr) (done := st)
       S' M (by rw [hp', he']) (by rw [hp']; exact decl) (by rw [LCx.sig, hp']; exact data) hstore hr
     simp only [kprog, LCx.sig, hp'] at next
     exact lift_after (return_step hrun hc) hK hr hcl hp' older next

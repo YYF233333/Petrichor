@@ -281,11 +281,6 @@ private theorem live_sub (J : JoinOk cx ke T W base defs b live atK plans) :
   · exact .inl (.inr joins)
   · exact .inr sk
 
-private theorem LRel.length_eq {α β : Type} {R : α → β → Prop} :
-    ∀ {l1 : List α} {l2 : List β}, LRel R l1 l2 → l1.length = l2.length
-  | _, _, .nil => rfl
-  | _, _, .cons _ t => by simp [LRel.length_eq t]
-
 private theorem LRel.get {α β : Type} {R : α → β → Prop} :
     ∀ {l1 : List α} {l2 : List β}, LRel R l1 l2 → ∀ i (h1 : i < l1.length) (h2 : i < l2.length), R l1[i] l2[i]
   | _, _, .nil, _, h1, _ => absurd h1 (Nat.not_lt_zero _)

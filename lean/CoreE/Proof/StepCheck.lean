@@ -84,7 +84,7 @@ private theorem prim_step (H : Setting cx ke T W eid es)
       | some v => { s with stack := [{ fr with env := Env.bind fr.env [x] [v], pc := fr.pc + 1 }] }
       | none => s.stuck .badOp := by
     rcases Prim.sig_res q with hr | hr <;> simp only [hr] at hk ⊢ <;>
-      simp [execStmt, ha, hk, primRef_ref, hp] <;> rfl
+      simp [execStmt, show (primRef q).args[0]? = none from rfl, Program.making, primRef_ne_borrow, ha, hk, primRef_ref, hp] <;> rfl
   rw [hstep, he]
   simp only [execE, hp, ite_true]
   cases q.eval (args.map EV.v) with

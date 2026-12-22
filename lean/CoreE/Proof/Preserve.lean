@@ -54,6 +54,11 @@ structure Keeps (x x' : Ctx) (V : List VarId) (n : Nat) (vsE : List EVar) : Prop
   envE : ∀ v ∈ vsE, (x'.envE[v.toNat]?).join = (x.envE[v.toNat]?).join
   envTags : ∀ v ∈ vsE, ∀ ev, (x.envE[v.toNat]?).join = some ev → ev.Below n
 
+theorem LRel.length_eq {α β : Type} {R : α → β → Prop} :
+    ∀ {l1 : List α} {l2 : List β}, LRel R l1 l2 → l1.length = l2.length
+  | _, _, .nil => rfl
+  | _, _, .cons _ t => by simp [LRel.length_eq t]
+
 theorem LRel.imp {α β : Type} {R R' : α → β → Prop} :
     ∀ {l1 : List α} {l2 : List β}, LRel R l1 l2 → (∀ a ∈ l1, ∀ b ∈ l2, R a b → R' a b) → LRel R' l1 l2
   | _, _, .nil, _ => .nil

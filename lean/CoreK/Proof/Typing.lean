@@ -27,6 +27,17 @@ theorem kindOf_entries (t : TyId) : ({ p with entries := es } : Program).kindOf 
     rfl
   simp only [Program.kindOf, Program.namedKind, decl]
 
+theorem fieldAt_entries (t : TyId) (x : String) : ({ p with entries := es } : Program).fieldAt t x = p.fieldAt t x := by
+  simp only [Program.fieldAt, kindOf_entries]; rfl
+
+theorem making_entries (t : TyId) (x : String) (n : Nat) :
+    ({ p with entries := es } : Program).making t x n = p.making t x n := by
+  simp only [Program.making, kindOf_entries]
+
+theorem made_entries (t : TyId) (tag : Option String) (vs : List Value) :
+    ({ p with entries := es } : Program).made t tag vs = p.made t tag vs := by
+  simp only [Program.made, kindOf_entries]
+
 theorem chain_entries (n : String) : ({ p with entries := es } : Program).chain n = p.chain n := by
   have go : ∀ k m, Program.chain.go { p with entries := es } k m = Program.chain.go p k m := by
     intro k

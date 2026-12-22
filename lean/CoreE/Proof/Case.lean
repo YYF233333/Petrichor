@@ -71,6 +71,30 @@ end
 def single (fr : CoreK.Frame) (store : Store) (tr : List Event) : CoreK.State × List Event :=
   (⟨[fr], store, .run⟩, tr)
 
+/-- What the host answers to a request in a fair run: one of the replies that Σ
+declares for it, with a payload of that reply's length. -/
+theorem Fair.reply {cx : LCx} {es : Array Entry} {h : THost} {fr : CoreK.Frame} {store : Store} {tr : List Event}
+    {blk : Block} {o : OpRef} {args : Array Atom} {l : Loc} {arms : Array Arm} {vals : List Value} {rq : Request}
+    (F : Fair (kprog cx es) h (single fr store tr)) (hblk : fr.blk (kprog cx es) = blk)
+    (hpc : ¬fr.pc < blk.stmts.size) (hed : blk.edge = .ask o args l arms)
+    (hr : cx.sig.requests[o.ref.toNat]? = some rq) (hvals : evalAtoms fr.env args.toList = some vals) :
+    match h (tr ++ [.ask o.ref vals]) with
+    | .reply idx vs _ => ∃ y, rq.replies[idx]? = some y ∧ vs.length = y.payload.size
+    | _ => True := by
+  have ha := F.host 0
+  have he : answerAt (kprog cx es) h (iter (tK (kprog cx es) h) 0 (single fr store tr)) =
+      h (tr ++ [.ask o.ref vals]) := by
+    simp [answerAt, iter, single, eventK, hblk, hpc, hed, hvals]
+  rw [he] at ha
+  generalize h (tr ++ [.ask o.ref vals]) = inp at ha ⊢
+  cases inp with
+  | reply idx vs s =>
+    simp only [answerOk, awaits, iter, single, hblk, hpc, hed, ite_false] at ha
+    rw [show (kprog cx es).requests[o.ref.toNat]? = some rq from hr] at ha
+    obtain ⟨⟨y, hy, ht⟩, -⟩ := ha
+    exact ⟨y, hy, by simpa using hasTys_length ht⟩
+  | _ => trivial
+
 /-- Related now, or after one Core-K step that shows what Core-E already
 shows (the stop self-check's context test after an answer). -/
 def SimRelSoon (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)

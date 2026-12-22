@@ -75,7 +75,7 @@ private def extend (rest : List CoreK.Frame) (v : CoreK.State × List Event) : C
 
 private theorem lift_top {p : EProgram} {es : Array Entry} {wit : Nat → Wit} {h : THost}
     {r : Run} {tr : List Event} {y : CoreK.State × List Event}
-    (H : StackSetting p es wit) (rel : SimRelP p wit (r, tr) y) (hr : r.top.status = .run)
+    (H : StackSetting p es wit) (F : Fair { p.sigma with entries := es } h y) (rel : SimRelP p wit (r, tr) y) (hr : r.top.status = .run)
     (nc : ∀ f args, r.top.ctl ≠ .exec (.direct f) args)
     (nr : r.calls ≠ [] → ¬ ∃ k vs g a, r.top.ctl = .clean [] (.exit k vs g a)) :
     SimOneP p es wit h (r, tr) y := by
@@ -87,12 +87,19 @@ private theorem lift_top {p : EProgram} {es : Array Entry} {wit : Nat → Wit} {
   have hv : v.1.status = .run := rel.2.1.2.1.symm.trans hr
   obtain ⟨hp, he, hc, hke, low⟩ := H.wit r.entry rel.1
   have he' : w.cx.e = p.entry r.entry := by simp [w, EProgram.entry, rel.1, he]
-  have setting : Setting w.cx w.ke w.T w.W r.entry es h := by
-    refine ⟨low, hke, ?_, ?_, ?_⟩ <;> unfold w LCx.sig <;> rw [hp]
+  have setting : Setting w.cx w.ke w.T w.W r.entry es := by
+    refine ⟨low, hke, ?_, ?_⟩ <;> unfold w LCx.sig <;> rw [hp]
     · rwa [he]
     · exact H.sigma
-    · exact H.host
-  have one := step_single w.cx w.ke w.T w.W r.entry es h (r.top, tr) v setting rel.2.1 hr nc
+  have fair : Fair (kprog w.cx es) h v := by
+    obtain ⟨_, fr, hs, _⟩ := rel.2.1.2.2.2 hr
+    have hs' : y.1.stack = fr :: rest := by
+      rw [show rest = y.1.stack.drop 1 from rfl, ← List.take_append_drop 1 y.1.stack, hs]; rfl
+    unfold kprog LCx.sig
+    rw [show w.cx.p = p from hp]
+    have := F.top hs'
+    simpa only [v, hs] using this
+  have one := step_single w.cx w.ke w.T w.W r.entry es h (r.top, tr) v setting fair rel.2.1 hr nc
   unfold SimOne Follows kprog LCx.sig at one
   rw [he', show w.cx.p = p from hp] at one
   obtain ⟨htop, hnd⟩ := top_step p h r tr hr nc nr
@@ -171,26 +178,43 @@ private theorem halted {p : EProgram} {es : Array Entry} {wit : Nat → Wit} {h 
     obtain rfl := Nat.eq_zero_of_le_zero hi
     exact Or.inl rfl
 
-/-- Theorem 2: a Core-E program `checkE` accepts and its lowering show the
-same observations. -/
+/-- One step from a related pair in a covered run. -/
+private theorem sim_step {p : EProgram} {es : Array Entry} {wit : Nat → Wit} {h : THost}
+    (H : StackSetting p es wit) {x : Run × List Event} {y : CoreK.State × List Event}
+    (rel : SimRelP p wit x y) (F : Fair { p.sigma with entries := es } h y) : SimOneP p es wit h x y := by
+  by_cases hr : x.1.top.status = .run
+  case neg => exact halted rel hr
+  by_cases hcall : ∃ f args, x.1.top.ctl = .exec (.direct f) args
+  · exact step_call p es wit h x y H rel hr hcall
+  by_cases hret : x.1.calls ≠ [] ∧ ∃ k vs g a, x.1.top.ctl = .clean [] (.exit k vs g a)
+  · exact step_return p es wit h x y H rel hr hret.1 hret.2
+  exact lift_top H F rel hr (fun f args eq => hcall ⟨f, args, eq⟩) (fun cs e => hret ⟨cs, e⟩)
+
+/-- Theorem 2: a Core-E program and its lowering show the same observations. -/
 theorem lowering_preserves : LoweringPreserves := by
-  apply preserves_of_sim
-  intro p eid he vs store h hc hlen hctx hh
-  obtain ⟨es, wit, lower, hw⟩ := witness p hc
-  rw [lower]
-  have H : StackSetting p es wit := ⟨hw, check_sigma hc, hh⟩
-  refine ⟨SimRelP p wit, μP, start_rel p es wit eid vs store hw he ?_ hctx, ?_, ?_⟩
-  · simpa [EProgram.entry, he] using hlen
-  · intro x y rel
-    exact Prod.ext rel.2.1.2.1 rel.2.1.1
-  · intro x y rel
-    change SimOneP p es wit h x y
-    by_cases hr : x.1.top.status = .run
-    case neg => exact halted rel hr
-    by_cases hcall : ∃ f args, x.1.top.ctl = .exec (.direct f) args
-    · exact step_call p es wit h x y H rel hr hcall
-    by_cases hret : x.1.calls ≠ [] ∧ ∃ k vs g a, x.1.top.ctl = .clean [] (.exit k vs g a)
-    · exact step_return p es wit h x y H rel hr hret.1 hret.2
-    exact lift_top H rel hr (fun f args eq => hcall ⟨f, args, eq⟩) (fun cs e => hret ⟨cs, e⟩)
+  intro p eid vs store h A
+  obtain ⟨es, wit, lower, hw⟩ := witness p A.source
+  have F := fair_start A
+  have ready := A.ready
+  rw [lower] at F ready ⊢
+  have hsize : es.size = p.entries.size := lowered_size A.source lower
+  obtain ⟨hid, hl, hctx⟩ := ready_fits hw hsize ready
+  have start := start_rel p es wit eid vs store hw hid hl hctx
+  have := sim_obs (tP p h) (tK { p.sigma with entries := es } h) (fun x => (x.1.top.status, x.2)) (fun y => (y.1.status, y.2))
+    (fun x y => SimRelP p wit x y ∧ Fair { p.sigma with entries := es } h y) μP
+    (fun x y rel => (sim_step ⟨hw, check_sigma A.source⟩ rel.1 rel.2).imp (fun r => ⟨⟨r.1, rel.2⟩, r.2⟩)
+      fun ⟨k, r, pre⟩ => ⟨k, ⟨r, rel.2.later (k + 1)⟩, pre⟩)
+    (fun x y rel => Prod.ext rel.1.2.1.2.1 rel.1.2.1.1) ⟨start, F⟩
+  simp only [obsE, obsK, runP, runK, traced_iter]
+  exact this
+
+/-- Both theorems together: under theorem 2's assumptions neither run gets stuck. -/
+theorem never_stuck : NeverStuck := by
+  intro p eid vs store h A n why
+  have low (m : Nat) : (obsK (lowerE p) eid h vs store m).1 ≠ .stuck why := by
+    have := ((fair_start A).later m).not_stuck why
+    simpa only [obsK, runK, traced_iter] using this
+  obtain ⟨m, hm⟩ := (lowering_preserves p eid vs store h A).1 n
+  exact ⟨by rw [← hm]; exact low m, low n⟩
 
 end CoreE

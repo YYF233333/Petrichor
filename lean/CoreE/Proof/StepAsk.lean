@@ -200,7 +200,8 @@ private theorem answered (S : Setting cx ke T W eid es) (A : Agrees cx ke T W ei
     simp only [hno, pickTokens, Array.toList_empty, List.flatMap_nil, List.append_nil]
     exact Or.inl (exit_all S At hs rfl rfl (by simp) he hpc hw)
 
-private theorem ask_step (S : Setting cx ke T W eid es) (M : Match cx ke T W eid σ st c fr vs)
+private theorem ask_step (S : Setting cx ke T W eid es)
+    (F : Fair (kprog cx es) h (single fr st.store tr)) (M : Match cx ke T W eid σ st c fr vs)
     (hs : st.status = .run) (he : st.ctl = .exec (.ask r) evs) (hc : c.ctl = .exec (.ask r) l as)
     (hb : ke.blocks[fr.block]? = some blk)
     (hi : OpImpl cx ke T W c [] (blk.stmts.toList.drop fr.pc) blk.edge)
@@ -234,7 +235,8 @@ private theorem ask_step (S : Setting cx ke T W eid es) (M : Match cx ke T W eid
     simp [tE, tK, tstep, traced, hs, hrun, he, eventE, waitsE, hev, hw, hstep, stepE, hpre]
     exact both _
   intro tr'
-  have host := S.host pending r (evs.map EV.v) (by simp [pending])
+  have host := F.reply hblk hpc hed hr hvals
+  rw [show tr ++ [Event.ask (opRef rq.name r).ref (evs.map EV.v)] = pending from rfl] at host
   generalize h pending = inp at host ⊢
   simp only [execEdge, hblk, hed, opRef, single, hvals, hr, hall, htK,
     Bool.not_true, Bool.false_eq_true, ite_false]
@@ -247,7 +249,6 @@ private theorem ask_step (S : Setting cx ke T W eid es) (M : Match cx ke T W eid
     exact Or.inl ⟨rfl, rfl, rfl, fun h => by cases h⟩
   | reply idx vals store =>
     obtain ⟨y, hy, hlen⟩ := host
-    simp only [hr, Option.bind_some] at hy
     obtain ⟨arm, f, hf, htake, hrel⟩ :=
       answered (tr := tr') (store := store) S M.toAgrees hs hc hb hed hr ha htE sub rel perm hy hlen
     simp only [hy, hf, htake]
@@ -322,7 +323,7 @@ private theorem failed_check (S : Setting cx ke T W eid es) (A : Agrees cx ke T 
 /-- The initial frame has its original code. Every successful check enters
 the next block at pc zero, so when the checks run out its ask is at the end
 of the statement list, as required by WaitAt. -/
-private theorem check_chain (S : Setting cx ke T W eid es)
+private theorem check_chain (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h (single fr st.store tr))
     (hs : st.status = .run) (he : st.ctl = .exec (.ask r) evs) (hc : c.ctl = .exec (.ask r) l as)
     (htags : ∀ v ∈ evs, v.Below st.tags) (pres : List Pre)
     (hp : failedPre cx.p st (.ask r) evs = pres.find? (!·.holds cx.p.sigma st.store (evs.map EV.v)))
@@ -344,7 +345,7 @@ private theorem check_chain (S : Setting cx ke T W eid es)
       refine Or.inr ⟨blk, hb, by simpa [hpc, eq_comm] using hsz, Or.inl
         ⟨r, l, as, rq, evs.map EV.v, hc, hr, by rwa [hss] at hi, evalAtoms_of_lrel hv, ?_⟩⟩
       simpa [failedPre, hrE, LCx.sig] using hp
-    exact ask_step S
+    exact ask_step S F
       { toAgrees := A
         code := code
         ctl := by rw [he, hc]; exact ⟨rfl, hv⟩
@@ -361,7 +362,7 @@ private theorem check_chain (S : Setting cx ke T W eid es)
         (Pre.test_inst hval pr _ _).symm.trans (Fact.ground_holds hg _ _ _)
       simp only [ht, Bool.not_true] at hp
       simp only [hg, Bool.not_true, Bool.false_eq_true, ite_false] at hi
-      exact ih hp A hv hb here hi
+      exact ih F hp A hv hb here hi
     | false =>
       simp only [hg, Bool.not_false, ite_true] at hi
       generalize hss : blk.stmts.toList.drop fr.pc = ss, hed : blk.edge = ed at hi
@@ -373,6 +374,7 @@ private theorem check_chain (S : Setting cx ke T W eid es)
         obtain ⟨f₁, f₂, h1, h2, hblock, hpc, Af, hv'⟩ :=
           check_steps (tr := tr) S A hc hv htags hb hss hed hfresh hgood herr
         refine .prepend (fun _ => rfl) h1 rfl ?_
+        have F₁ := h1 ▸ F.step
         cases ht : pr.holds cx.p.sigma st.store (evs.map EV.v) with
         | false =>
           simp only [ht, Bool.not_false] at hp
@@ -388,7 +390,7 @@ private theorem check_chain (S : Setting cx ke T W eid es)
           simp only [ht, Bool.not_true] at hp
           simp only [ht, ite_true] at hblock
           refine .prepend (fun _ => rfl) h2 rfl ?_
-          exact ih hp Af hv' (hblock.symm ▸ hgood) (Or.inr hpc) (by rw [hpc]; exact hnext)
+          exact ih (h2 ▸ F₁.step) hp Af hv' (hblock.symm ▸ hgood) (Or.inr hpc) (by rw [hpc]; exact hnext)
 
 /-- A request. -/
 theorem step_ask : CaseGoal fun _ st => ∃ r args, st.ctl = .exec (.ask r) args := by
@@ -398,7 +400,7 @@ theorem step_ask : CaseGoal fun _ st => ∃ r args, st.ctl = .exec (.ask r) args
   obtain ⟨c, fr, hstack, hm⟩ := hm hs
   have hks : (ks, tr) = single fr st.store tr := by
     rw [hsto, single, ← hstack, ← hs, hst]
-  rw [hks]
+  rw [hks] at F ⊢
   rcases hm with ⟨σ, vs, M⟩ | E
   case inr =>
     obtain ⟨_, _, _, _, _, _, hnext, _⟩ := E.next
@@ -414,7 +416,7 @@ theorem step_ask : CaseGoal fun _ st => ∃ r args, st.ctl = .exec (.ask r) args
   rcases M.code with ⟨blk, hb, hi⟩ | ⟨blk, hb, hpc, wait⟩
   · have ht := M.ctlTags
     rw [he] at ht
-    exact check_chain S hs he hc ht ((cx.sig.requests[r.toNat]?).map Request.pres |>.getD [])
+    exact check_chain S F hs he hc ht ((cx.sig.requests[r.toNat]?).map Request.pres |>.getD [])
       rfl M.toAgrees hv hb (Or.inl M.code) (impl_exec hi hc)
   · rcases wait with ⟨_, _, _, rq, vals, hc', hr, hi, hev, hp⟩ | ⟨_, _, _, _, _, _, _, _, _, hc', _⟩
     · rw [hc] at hc'
@@ -422,7 +424,7 @@ theorem step_ask : CaseGoal fun _ st => ∃ r args, st.ctl = .exec (.ask r) args
       have hvals : evalAtoms fr.env as = some (evs.map EV.v) := evalAtoms_of_lrel hv
       rw [hvals] at hev
       cases hev
-      apply ask_step S M hs he hc hb
+      apply ask_step S F M hs he hc hb
       · rw [List.drop_eq_nil_iff.mpr (by simp [hpc])]
         exact hi
       · simpa [failedPre, ← show cx.sig = cx.p.sigma from rfl, hr] using hp

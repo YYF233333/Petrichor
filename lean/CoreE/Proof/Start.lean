@@ -268,6 +268,14 @@ private theorem start_match {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Na
 
 -- Computing ownership follows base classes. Changing the entries leaves
 
+/-- The run's context fits entry `eid`'s contract: each `Ctx` argument is a
+context the entry runs in. The lowering omits the stop self-check from an entry
+that runs only in sync(i) (§8.2.3 point 5); a `call` passes the caller's context
+on, to an entry that accepts every context the caller runs in. -/
+def CtxFits (p : EProgram) (eid : Nat) (vs : List Value) : Prop :=
+  ∀ c, p.sigma.contractOf (p.entry eid).name = some c →
+    ∀ pv ∈ (p.entry eid).params.zip vs, p.sigma.kindOf pv.1.2 = .ctx → ∃ k n, pv.2 = .ctx k n ∧ k ∈ c.ctxs
+
 /-- A run and its lowering's, started together, are related. -/
 theorem start_rel :
     ∀ (p : EProgram) (es : Array Entry) (wit : Nat → Wit) (eid : Nat) (vs : List Value) (store : Store),
@@ -297,5 +305,40 @@ theorem start_rel :
   simp only [start, hkc, Option.getD_some]
   rw [show kp.ownPos = p.sigma.ownPos from ownPos_entries p.sigma es]
   exact ⟨rfl, rfl, rfl, fun _ => ⟨c, _, rfl, .inl ⟨σ, _, hm⟩⟩⟩
+
+/-- A call within the entry's contract starts as `start_rel` asks. -/
+theorem ready_fits {p : EProgram} {es : Array Entry} {wit : Nat → Wit} {eid : Nat} {vs : List Value} {store : Store}
+    (hw : WitOk p es wit) (hsize : es.size = p.entries.size)
+    (R : Ready { p.sigma with entries := es } eid vs store) :
+    eid < p.entries.size ∧ vs.length = (p.entry eid).params.length ∧ CtxFits p eid vs := by
+  obtain ⟨hid, ⟨c, hc, hvs, x, hx, hctx⟩, -⟩ := R
+  have hid : eid < p.entries.size := hsize ▸ hid
+  obtain ⟨hp, he, hcon, hke, low⟩ := hw eid hid
+  have hent : p.entry eid = (wit eid).cx.e := by simp [EProgram.entry, hid, he]
+  have hk : ({ p.sigma with entries := es } : Program).entry eid = (wit eid).ke := by simp [Program.entry, hke]
+  have hc' : c = (wit eid).cx.c := by
+    rw [hk, low.name, he] at hc
+    exact Option.some.inj (hc.symm.trans hcon)
+  have head := low.head.1
+  rw [← hc', ← hent] at head
+  have hl : vs.length = (p.entry eid).params.length := by
+    rw [hasTys_length hvs, ← head, List.length_map]
+  refine ⟨hid, hl, fun d hd pv hpv hkind => ?_⟩
+  obtain rfl : d = c := by
+    rw [hent, he, hcon] at hd
+    exact (Option.some.inj hd).symm.trans hc'.symm
+  obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp hpv
+  rw [List.length_zip] at hj
+  rw [List.getElem_zip] at hkind ⊢
+  have hj' : j < d.inputs.toList.length := by rw [← head, List.length_map]; omega
+  have ht : d.inputs.toList[j] = (p.entry eid).params[j].2 := by simp [← head]
+  have hfit := hasTys_get hvs j (by omega) hj'
+  rw [ht] at hfit
+  have hkind' : ({ p.sigma with entries := es } : Program).kindOf (p.entry eid).params[j].2 = .ctx :=
+    (kindOf_entries es _).trans hkind
+  obtain ⟨k, n, hv⟩ := Value.ofKind_ctx (ofKind_of_fits hkind' rfl hfit)
+  have := List.all_eq_true.mp hctx _ (List.getElem_mem (by omega : j < vs.length))
+  simp only [hv, Value.inCtx, beq_iff_eq] at this
+  exact ⟨k, n, hv, this ▸ hx⟩
 
 end CoreE
