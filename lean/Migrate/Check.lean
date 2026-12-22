@@ -1,17 +1,18 @@
 import Migrate.Spec
 import Types.Dec.Shape
 
-/-
-Checking the premise on facts when a round reads them.
-
-Not written yet: problem P48 (lean/Problems/P48.json) replaces each `opaque`
-by a definition and proves the goals about it.
--/
-
 namespace Migrate
 open Types
 
-/-- Decides `WfFacts`. -/
-opaque factsOk {P : Type} (H : Hier) (F : Facts P) : Bool
+/-- Decides `WfFacts`. Hiding interfaces makes the shape check reject them
+wherever they occur, without looking up their declarations. -/
+def factsOk {P : Type} (H : Hier) (F : Facts P) : Bool :=
+  let plain := shapedTy { H with iface? := fun _ => none } []
+  F.uses.all fun u =>
+    u.slot < F.size &&
+      match u.fact with
+      | .put _ (.of t) | .held t => plain t
+      | .flow s => decide (s < F.size)
+      | _ => true
 
 end Migrate
