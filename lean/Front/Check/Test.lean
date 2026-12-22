@@ -433,7 +433,8 @@ def looseArgs : List Arg → Judge St (Option UInt32)
 
 end
 
-/-- What `e` is worth, which has been worked out. -/
+/-- What `e` is worth, which has been worked out. Only who needs it asks, for a constant that has to
+be computed is an error here. -/
 def worthOf (c : Cx) (e : Expr) : Judge St Worth := do
   match ← loose e with
   | some m => return .not m
@@ -467,7 +468,7 @@ def _root_.Check.Cx.decides (c : Cx) (e : Syntax.Expr) (m : Step) (to : Exits) :
 /-- The value of the condition `e`, which `m` tests. -/
 def _root_.Check.Cx.asValue (c : Cx) (e : Syntax.Expr) (m : Exits → Step) : Step :=
   let to := exits e.id
-  (c.truth e.id to.1 to.2 (m to)).seq (.worth e.id (worthOf c e))
+  c.truth e.id to.1 to.2 (m to)
 
 /-- `e is t` at `n`, where `m` works out `e`. -/
 def _root_.Check.Cx.testType (c : Cx) (n e : UInt32) (t : Syntax.TypeExpr) (m : Step) (to : Exits) : Step :=

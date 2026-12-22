@@ -463,14 +463,6 @@ def as (Δ : Env) (v : DeclView) (s : St) (b : Outer) (e : Flow) (a : Any) (t : 
   | .ok (some h) => return some (← argument loc b (h.run N loc (.ofVar' a.1 { a.2.x with own })))
   | _ => return none
 
-/-- An empty place in the block at hand. A join takes over what its ways hold in the order in which
-they got it, which can be another on each. In a place that was there before them, it has one. -/
-def vacate (i : TyId) : W EVar := do
-  let e ← modifyGet (·.emptyPlus i)
-  let y ← modifyGet (·.fresh "e" e)
-  modify (·.push (.bind [y] (.op (.empty e) [] .none)))
-  return y
-
 /-- A path that every way shows to be a `t`. The number is that of the place in `Flow.kept` that the
 parameter takes. -/
 def fact (Δ : Env) (v : DeclView) (s : St) (b : Outer) (before : Flow) (es : List Flow) (p : Path) (t : Ty) :
@@ -490,6 +482,9 @@ def fact (Δ : Env) (v : DeclView) (s : St) (b : Outer) (before : Flow) (es : Li
     if a.1 = t then before.kept.findIdx? fun k => var k.val == some x else none
   match old with
   | some k =>
+    -- It is there still, whatever else a way has shown.
+    let was := before.kept[k]?.map (·.val)
+    if es.all fun e => Cell.same was (e.kept[k]?.map (·.val)) then return (was, none)
     let args := (es.zip args).map fun ((e : Flow), arg) =>
       match e.kept[k]?.bind fun c => (var c.val).map (·, c.val.2.x.vacant) with
       | some (x, true) => Code.replace x arg
@@ -503,8 +498,8 @@ def fact (Δ : Env) (v : DeclView) (s : St) (b : Outer) (before : Flow) (es : Li
     return (some y, some (q, none))
 
 /-- What the ways hold for the statement around them: temporaries that go where it ends, and that
-somebody could see go. -/
-def temporaries (b : Outer) (es : List (Flow × Emit.Jump)) : W (List Param) := do
+somebody could see go. With `open_`, each parameter may be empty. -/
+def temporaries (b : Outer) (es : List (Flow × Emit.Jump)) (open_ : Bool := false) : W (List Param) := do
   let w ← get
   let depth := w.around.length + 1
   let has := es.map fun ((e : Flow), (j : Emit.Jump)) =>
@@ -516,7 +511,7 @@ def temporaries (b : Outer) (es : List (Flow × Emit.Jump)) : W (List Param) := 
     let (i, empty) := match w.tables.types[i.toNat]? with | some (.emptyPlus a) => (a, true) | _ => (i, false)
     let place ← vacate i
     let e ← modifyGet (·.emptyPlus i)
-    let ty := if empty || !has.all (·.contains x) then e else i
+    let ty := if empty || open_ || !has.all (·.contains x) then e else i
     let y ← modifyGet (·.fresh (w.vars.getD x.toNat "t") ty)
     return { var := y, type := ty, hold := .at place, args := has.map fun xs =>
       if !xs.contains x then .atom (.var place)
@@ -525,23 +520,9 @@ def temporaries (b : Outer) (es : List (Flow × Emit.Jump)) : W (List Param) := 
       else if ty = i then .replace place (.atom (.var x))
       else .op (.full e) [.replace place (.atom (.var x))] .none }
 
-/-- The code where the ways out of `b` meet, and what everything is called there. With `keeps`, the
-block is a part of an expression, and what it holds stays to the end of the statement. Each way can
-have an atom of the type `t` with it, and then the last result is what that is behind the join. -/
-def code (Δ : Env) (keeps : Bool) (v : DeclView) (s : St) (before : Flow) (ways : List (Flow × Emit.Jump)) (g : Flow) (b : Outer)
-    (t : Ty := .void) (atoms : List Atom := []) : W (Flow.Called × Option (Val t)) := do
+/-- What everything is called where the ways out of `b` meet, and the parameters of the join there. -/
+def names (Δ : Env) (v : DeclView) (s : St) (before : Flow) (flows : List Flow) (g : Flow) (b : Outer) : W (Flow.Called × List Param) := do
   let shown := g.shown.filterMap fun x => match x.what with | .ok (some t) => some (x.path, t.view.ty) | _ => none
-  if ways.isEmpty then
-    modify (·.meet b [] [])
-    return ({ vals := before.vals, kept := before.kept, seen := fun p => (before.seen p).bind (·.val) }, none)
-  if let [(e, j)] := ways then
-    if let some frames := b.follow j.label then
-      if keeps || ((← get).held b.floor frames).isEmpty then
-        modify (·.go frames)
-        let i ← N.id t
-        return ({ vals := e.vals, kept := e.kept, seen := fun p => (e.seen p).bind (·.val) },
-          atoms.head?.map fun atom => .ofVar' t { atom, type := i })
-  let flows := ways.map (·.1)
   -- First what is copied: the values that it is copied from can move behind that.
   let facts ← shown.mapM fun (p, t) => do return (p, ← fact N loc Δ v s b before flows p t)
   let places ← (List.range before.kept.size).mapM fun k => do
@@ -552,15 +533,74 @@ def code (Δ : Env) (keeps : Bool) (v : DeclView) (s : St) (before : Flow) (ways
       let (x, q) ← variable_ N (some old.val) (flows.map fun f => f.kept[k]?.map (·.val))
       return (x.map fun val => { old with val }, q)
   let vals ← (List.range before.vals.size).mapM fun i => variable_ N (before.vals.getD i none) (flows.map (·.vals.getD i none))
-  let more ← if keeps then temporaries b ways else pure []
-  let last ← if atoms.isEmpty then pure none else some <$> do param N "t" t (← N.id t) false .none (atoms.map .atom)
-  let ps := facts.filterMap (·.2.2.map (·.1)) ++ places.filterMap (·.2) ++ vals.filterMap (·.2) ++ more ++ (last.map (·.2)).toList
-  modify (·.meet b (ways.map (·.2)) ps)
   let new : List Kept := facts.filterMap fun (p, x, q) => match x, q with
     | some val, some (q, none) => if q.hold matches .none then none else some { root := p.local_, val }
     | _, _ => none
   return ({ vals := (vals.map (·.1)).toArray, kept := (places.filterMap (·.1)).toArray ++ new
-            seen := fun p => (facts.lookup p).bind (·.1) }, last.bind fun (x, _) => x.2.checked t)
+            seen := fun p => (facts.lookup p).bind (·.1) },
+    facts.filterMap (·.2.2.map (·.1)) ++ places.filterMap (·.2) ++ vals.filterMap (·.2))
+
+/-- What everything is called on one way, whose block goes on. -/
+def calledOn (e : Flow) : Flow.Called := { vals := e.vals, kept := e.kept, seen := fun p => (e.seen p).bind (·.val) }
+
+/-- The code where the ways out of `b` meet, and what everything is called there. With `keeps`, the
+block is a part of an expression, and what it holds stays to the end of the statement. Each way can
+have an atom of the type `t` with it, and then the last result is what that is behind the join. -/
+def code (Δ : Env) (keeps : Bool) (v : DeclView) (s : St) (before : Flow) (ways : List (Flow × Emit.Jump)) (g : Flow) (b : Outer)
+    (t : Ty := .void) (atoms : List Atom := []) : W (Flow.Called × Option (Val t)) := do
+  if ways.isEmpty then
+    modify (·.meet b [] [])
+    return (calledOn before, none)
+  if let [(e, j)] := ways then
+    if let some frames := b.follow j.label then
+      if keeps || ((← get).held b.floor frames).isEmpty then
+        modify (·.go frames)
+        let i ← N.id t
+        return (calledOn e, atoms.head?.map fun atom => .ofVar' t { atom, type := i })
+  let (called, ps) ← names N loc Δ v s before (ways.map (·.1)) g b
+  let more ← if keeps then temporaries b ways else pure []
+  let last ← if atoms.isEmpty then pure none else some <$> do param N "t" t (← N.id t) false .none (atoms.map .atom)
+  modify (·.meet b (ways.map (·.2)) (ps ++ more ++ (last.map (·.2)).toList))
+  return (called, last.bind fun (x, _) => x.2.checked t)
+
+/-- How the code parts for `x if c else y`: `as` are the ways out of `b` to `x`, and `bs` those to
+`y`. What everything is called in each arm comes with it. -/
+def fork (Δ : Env) (v : DeclView) (s : St) (before : Flow) (as bs : List (Flow × Emit.Jump)) (g h : Flow) (b : Outer) :
+    W (Fork × Flow.Called × Flow.Called) := do
+  let on (xs : List (Flow × Emit.Jump)) := ((xs.head?.map (·.1)).map calledOn).getD (calledOn before)
+  let go (f : Fork) : W (Fork × Flow.Called × Flow.Called) := do modify (·.go b.frames); return (f, on as, on bs)
+  let arm (arms : List (String × List EVar × CoreE.Label)) (l : CoreE.Label) := (arms.find? (·.2.2 = l)).map fun (tag, xs, _) => (tag, xs)
+  match b.last, as, bs with
+  -- What is known now decides, and one of the arms is never taken.
+  | some (.go _), _, [] => return ← go (.value (.bool true))
+  | some (.go _), [], _ => return ← go (.value (.bool false))
+  | some (.split e arms), [(_, i)], [(_, j)] =>
+    if let some x := arm arms i.label then if let some y := arm arms j.label then return ← go (.split e x y)
+  | _, _, _ => pure ()
+  let (called, ps) ← names N loc Δ v s before (as.map (·.1)) g b
+  let (called', qs) ← names N loc Δ v s before (bs.map (·.1)) h b
+  let more ← temporaries b (as ++ bs) true
+  let n := as.length
+  let twice (p : Param) : W (Param × Param × Room) := do
+    let y ← modifyGet (·.fresh "kept" p.type)
+    let q : Param := { p with var := y, args := p.args.drop n }
+    let e := match p.hold with | .at e => e | _ => 0
+    return ({ p with args := p.args.take n }, q, { var := e, type := p.type, yes := .atom (.var p.var), no := .atom (.var y) })
+  let both ← more.mapM twice
+  -- What a test has shown holds a place too, which the other arm leaves empty.
+  let single (mine : Bool) (p : Param) : W (Option (Param × Room)) := do
+    let .at e := p.hold | return none
+    let type ← modifyGet (·.emptyPlus p.type)
+    let y ← modifyGet (·.fresh "kept" type)
+    let full : Code := .op (.full type) [.atom (.var p.var)] .none
+    return some ({ var := y, type, hold := .at e, args := (if mine then bs else as).map fun _ => .atom (.var e) },
+      { var := e, type, yes := if mine then full else .atom (.var y), no := if mine then .atom (.var y) else full })
+  let mine ← ps.filterMapM (single true)
+  let others ← qs.filterMapM (single false)
+  let e ← modifyGet (·.whole b)
+  let yes ← modifyGet (·.joins (as.map (·.2)) (ps ++ others.map (·.1) ++ both.map (·.1)))
+  let no ← modifyGet (·.joins (bs.map (·.2)) (qs ++ mine.map (·.1) ++ both.map (·.2.1)))
+  return (.ways e yes no (both.map (·.2.2) ++ mine.map (·.2) ++ others.map (·.2)), called, called')
 
 end
 
@@ -617,5 +657,45 @@ def Cx.truth (c : Cx) (n : UInt32) (yes no : Way) (m : Step) : Step :=
       have k' := k.without yes
       exact St.Le.valued (St.Le.onFlow (St.Le.emit (St.Le.emit (k'.without no) _ _) _ _)
         ((Meet.flow_le c.Δ _ h (k'.without no) ((k.ways yes).append (k'.ways no))).revalue _ _)) n _ _ _ }
+
+/-- The two arms of the node `n`, on the flows `g` and `h`, once the code has parted as `f` says. -/
+@[inline] def Step.arms (n x y : UInt32) (a b : Step) (v : DeclView) (before g h : Flow) (f : Fork × Flow.Called × Flow.Called) (s : St) : St :=
+  let p := arm a v (g.revalue f.2.1) s.code.epoch s
+  let q := arm b v (h.revalue f.2.2) s.code.epoch p.2
+  let spot := (q.2.withFlow before).emit Check.mark
+  wait n (choice n x y p.1 q.1 f.1 spot.1 spot.2) spot.2
+
+theorem Step.arms_le {v w : DeclView} (m : v.Mends w) {s t : St} (l : St.Le s t) (n x y : UInt32) (a b : Step) {before before' g g' h h' : Flow}
+    (i : Flow.Le before before') (j : Flow.Le g g') (k : Flow.Le h h') (f f' : Fork × Flow.Called × Flow.Called) :
+    St.Le (arms n x y a b v before g h f s) (arms n x y a b w before' g' h' f' t) := by
+  have p := arm_le m a s.code.epoch t.code.epoch (j.revalue f.2.1 f'.2.1) l
+  have q := arm_le m b s.code.epoch t.code.epoch (k.revalue f.2.2 f'.2.2) p
+  have r := (q.onFlow i).emit Check.mark Check.mark
+  exact wait_le r n (choice_le r _ _ _ _ _ _ _ _)
+
+/-- `x if c else y`. `test` leads to `yes` where `x` is taken, and to `no` where `y` is. `a` works `x`
+out and `b` works `y` out, each with what the test has shown, and behind both the flow is the one
+from before: no expression assigns to a local. The arms stay open until the type of the whole is
+decided. -/
+def Cx.either (c : Cx) (n x y : UInt32) (yes no : Way) (test a b : Step) : Step :=
+  .counted fun k =>
+  { run := fun v s =>
+      let before := s.flow
+      let start := s.emit (·.start)
+      let s := test.run v start.2
+      let as := s.to yes
+      let bs := (s.without yes).to no
+      let s := (s.without yes).without no
+      let g := Meet.flow c.Δ k v s as
+      let h := Meet.flow c.Δ k v s bs
+      let block := s.emit fun c => (c.hand, c.back start.1)
+      let s := block.2
+      let f := s.emit (Meet.fork c.N (c.loc n) c.Δ v { s with code := {} } before (Meet.jumps as) (Meet.jumps bs) g h block.1)
+      Step.arms n x y a b v before g h f.1 f.2
+    keeps := fun h l => by
+      have t := test.keeps h (l.emit (·.start) (·.start))
+      have t' := t.without yes
+      exact Step.arms_le h (St.Le.emit (St.Le.emit (t'.without no) _ _) _ _) n x y a b l.now (Meet.flow_le c.Δ _ h (t'.without no) (t.ways yes))
+        (Meet.flow_le c.Δ _ h (t'.without no) (t'.ways no)) _ _ }
 
 end Check

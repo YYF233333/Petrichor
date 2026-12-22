@@ -38,7 +38,7 @@ def errors (s : St) : List (String × UInt32) :=
 /-- What becomes of the program `m`, and the types of the nodes `at_` in it. -/
 def prog (ts : List View) (m : Cx → Step) (at_ : List UInt32 := []) : Is × List (Option View) :=
   let s := (m (cx none)).run view (params ts names' (ts.map fun _ => none) {})
-  let types := at_.map fun n => match (s.slot n).got with | .val t => some t | _ => none
+  let types := at_.map fun n => match (s.slot n).got with | .val t | .waits (.val _ t _) => some t | _ => none
   if !(missing s).isEmpty then (.unwritten (missing s).reverse, types)
   else if !s.reports.isEmpty then (.err (errors s), types) else
   let y := ts.getD 1 .void
@@ -155,6 +155,37 @@ def child : View := .cls (.script ⟨3, 0⟩) []
 #guard prog [.variant, opt main] (set 1 (opt main) (as_ 10 (x 11) (ty 12 "Main"))) [10] = (.a (opt main), [some (opt main)])
 #guard prog [object, boolT] (set 1 boolT (is_ 10 (x 11) (ty 12 "Main"))) = (.a boolT, [])
 #guard prog [object, boolT] (set 1 boolT (bin 9 (is_ 10 (nm 11 "twin") (ty 12 "Main")) .and (is_ 13 (x 14) (ty 15 "Main")))) = (.a boolT, [])
+
+/-! ## In the arms of `a if c else b` -/
+
+def pick (n : Nat) (a k b : Expr) : Expr := .ternary (l n) [(a, k)] b
+
+-- y = x if x != None else 1
+#guard prog [opt intT, intT] (set 1 intT (pick 9 (x 13) (isSome 10 (x 12)) (int 14))) [13] = (.a intT, [some intT])
+-- y = 1 if x == None else x
+#guard prog [opt intT, intT] (set 1 intT (pick 9 (int 14) (isNone 10 (x 12)) (x 13))) [13] = (.a intT, [some intT])
+-- y = x if x != None and z else 1.5, where a `float` is wanted
+#guard prog [opt intT, fltT, boolT] (set 1 fltT (pick 9 (x 13) (bin 8 (isSome 10 (x 12)) .and (z 15)) (flt 14))) = (.a fltT, [])
+#guard prog [opt intT, fltT, boolT] (set 1 fltT (pick 9 (flt 14) (bin 8 (isNone 10 (x 12)) .or (z 15)) (x 13))) = (.a fltT, [])
+-- y = x if x is Main or x is Main else y: each has a holding of its own.
+#guard prog [object, main] (set 1 main (pick 9 (x 16) (bin 8 (is_ 10 (x 11) (ty 12 "Main")) .or (is_ 13 (x 14) (ty 15 "Main"))) (y 17))) [16] =
+  (.a main, [some main])
+#guard prog [object, main] (set 1 main (pick 9 (y 17) (is_ 10 (x 11) (ty 12 "Main") true) (x 16))) [16] = (.a main, [some main])
+-- Of a constant one arm is left, and the other is checked too.
+#guard prog [intT, intT] (set 1 intT (pick 9 (x 13) (bool 10) (y 14))) = (.a intT, [])
+#guard prog [intT, intT] (set 1 intT (pick 9 (x 13) (bool 10) (str 14))) = (.err [("mismatch", 14)], [])
+-- As a condition.
+#guard prog [opt boolT, boolT] (when_ 1 (pick 9 (x 13) (isSome 10 (x 12)) (y 14))) [13] = (.a boolT, [some boolT])
+-- a if c else b if d else e
+#guard prog [opt intT, intT, opt intT] (set 1 intT (.ternary (l 9) [(x 13, isSome 10 (x 12)), (z 17, isSome 14 (z 16))] (int 18))) [13, 17] =
+  (.a intT, [some intT, some intT])
+-- (x as Main) in an arm lives to the end of the statement, and so does what the condition made.
+#guard prog [object, opt main, boolT] (set 1 (opt main) (pick 9 (as_ 10 (x 11) (ty 12 "Main")) (z 13) (null 14))) = (.a (opt main), [])
+#guard prog [object, boolT, boolT] (set 1 boolT (pick 9 (is_ 10 (as_ 11 (x 12) (ty 13 "Main")) (ty 14 "Main")) (z 15) (is_ 16 (as_ 17 (x 18) (ty 19 "Main")) (ty 20 "Main")))) =
+  (.a boolT, [])
+#guard prog [object, boolT, boolT]
+  (set 1 boolT (pick 9 (y 21) (bin 8 (is_ 10 (as_ 11 (x 12) (ty 13 "Main")) (ty 14 "Main")) .or (is_ 16 (as_ 17 (x 18) (ty 19 "Main")) (ty 20 "Main"))) (z 15))) =
+  (.a boolT, [])
 
 /-! ## Many operands -/
 

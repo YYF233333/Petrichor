@@ -161,9 +161,9 @@ def entries (c : Cx) (n : UInt32) : List DictEntry → Step
   | .missing _ :: es => entries c n es
 
 /-- The arms of a conditional, each with its condition. -/
-def branches (c : Cx) : List (Expr × Expr) → List ((UInt32 × Step) × (UInt32 × Step))
+def branches (c : Cx) : List (Expr × Expr) → List ((UInt32 × Step) × (UInt32 × (Way → Way → Step)))
   | [] => []
-  | (v, k) :: bs => ((v.id, expr c v), (k.id, expr c k)) :: branches c bs
+  | (v, k) :: bs => ((v.id, expr c v), (k.id, fun yes no => expr c k (some (yes, no)))) :: branches c bs
 
 /-- The operands of `and` or `or`. `first` is the one before `rest`, and `one` says that it leaves
 only one way to the next. -/
