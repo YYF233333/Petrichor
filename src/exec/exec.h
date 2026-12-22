@@ -129,11 +129,8 @@ public:
 	std::string storage_text(uint32_t p_storage) const;
 	std::string request_text(uint32_t p_request) const;
 	// The kind of the type; the A of Ticket[A] and Empty+A in `r_inner`. A
-	// borrow &A is A's kind: it has A's slots.
+	// borrow &A and an Unowned[A] are A's kind: they have A's slots.
 	ValueKind kind(k::TyId p_type, k::TyId &r_inner) const;
-	// Whether a value of the type carries a holding (spec §8.2.1): the type,
-	// or A of Empty+A, is a class that a request of the program releases.
-	bool owns(k::TyId p_type) const;
 	// The entry of the name, or -1.
 	int32_t find_entry(const std::string &p_name) const;
 	const EntryInfo &entry(uint32_t p_entry) const { return entries[p_entry]; }

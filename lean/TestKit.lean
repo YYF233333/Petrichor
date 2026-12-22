@@ -49,6 +49,9 @@ structure RunCase where
   script : List Input := []
   expect : String
 
+/-- The `RefCounted` object `ref<n>` (`CoreK.showObject`). -/
+def item (n : UInt64) : Value := .obj (0x8000000000000000 ||| n)
+
 def storeOf (p : Program) (xs : List Slot) : Store :=
   xs.foldl (init := {}) fun m ((name, loc), v) =>
     m.insert (UInt32.ofNat ((p.storages.findIdx? (·.name == name)).getD 0), loc) v
@@ -65,7 +68,7 @@ def showVs (vs : List Value) : String := commas (vs.map Value.show)
 def showStatus : Status → String
   | .run => "running"
   | .done k vs given handed =>
-    s!"{k.tag}({showVs vs}) gives {given}" ++ (if handed.isEmpty then "" else s!" hands {handed}")
+    s!"{k.tag}({showVs vs}) gives [{showVs given}]" ++ (if handed.isEmpty then "" else s!" hands [{showVs handed}]")
   | .stuck why => s!"stuck {repr why}"
 
 def showEvent (p : Program) : Event → String

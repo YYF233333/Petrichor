@@ -7,6 +7,65 @@ namespace CoreK
 
 variable {p : Program}
 
+/-! ## Types do not depend on the entries
+
+The lowering fills in the entries of a program whose Σ it has checked. -/
+
+section
+variable (es : Array Entry)
+
+theorem subst_entries (ps : List String) (args : List TyId) : ∀ n,
+    ({ p with entries := es } : Program).subst ps args n = p.subst ps args n
+  | 0 => rfl
+  | n + 1 => by
+    funext t
+    simp only [Program.subst, subst_entries ps args n, Program.tyIdOf]
+
+theorem kindOf_entries (t : TyId) : ({ p with entries := es } : Program).kindOf t = p.kindOf t := by
+  have decl (n) (args) : ({ p with entries := es } : Program).declKind n args = p.declKind n args := by
+    simp only [Program.declKind, subst_entries]
+    rfl
+  simp only [Program.kindOf, decl]
+
+theorem chain_entries (n : String) : ({ p with entries := es } : Program).chain n = p.chain n := by
+  have go : ∀ k m, Program.chain.go { p with entries := es } k m = Program.chain.go p k m := by
+    intro k
+    induction k with
+    | zero => intro _; rfl
+    | succ k ih =>
+      intro m
+      simp only [Program.chain.go, funext ih]
+      rfl
+  exact go _ n
+
+theorem ownLeaf_entries (t : TyId) : ({ p with entries := es } : Program).ownLeaf t = p.ownLeaf t := by
+  have holds (n) : ({ p with entries := es } : Program).classHolds n = p.classHolds n := by
+    simp only [Program.classHolds, chain_entries]
+    rfl
+  simp only [Program.ownLeaf, kindOf_entries, holds]
+  rfl
+
+theorem owns_entries (t : TyId) : ({ p with entries := es } : Program).owns t = p.owns t := by
+  have go : ∀ k front seen, Program.owns.go { p with entries := es } k front seen = Program.owns.go p k front seen := by
+    intro k
+    induction k with
+    | zero => intro _ _; rfl
+    | succ k ih => intro _ _; simp only [Program.owns.go, ih, kindOf_entries, funext (ownLeaf_entries es)]
+  exact go _ _ _
+
+theorem ownPos_entries (p : Program) (es : Array Entry) : ({ p with entries := es } : Program).ownPos = p.ownPos := by
+  funext tys
+  simp only [Program.ownPos, owns_entries]
+
+theorem className_entries (t : TyId) : ({ p with entries := es } : Program).className t = p.className t := by
+  simp only [Program.className, kindOf_entries]
+  rfl
+
+theorem viewVal_entries (t : TyId) (v : Value) : ({ p with entries := es } : Program).viewVal t v = p.viewVal t v := by
+  simp only [Program.viewVal, kindOf_entries]
+
+end
+
 /-! ## Kinds and values -/
 
 theorem kindOf_noRef (h : p.types.size < noRef.toNat) : p.kindOf noRef = .other := by
@@ -26,85 +85,236 @@ theorem subsetTy_ne_noRef (hs : p.types.size < noRef.toNat) {t : TyId} (h : p.su
   intro e; subst e
   simp [Program.subsetTy, kindOf_noRef hs, Kind.isBase] at h
 
-theorem hasTy_base {v : Value} {t : TyId} (hk : (p.kindOf t).isBase = true) :
-    p.hasTy v t = v.ofKind (p.kindOf t) := by
-  unfold Program.hasTy
-  split <;> simp_all [Kind.isBase]
-
 theorem subsetTy_of_base {t : TyId} (hk : (p.kindOf t).isBase = true) : p.subsetTy t = true := by
   unfold Program.subsetTy; split <;> simp_all [Kind.isBase]
-
-theorem hasTy_ofKind {v : Value} {t : TyId} (h : v.ofKind (p.kindOf t) = true) : p.hasTy v t = true := by
-  have hb : (p.kindOf t).isBase = true := by
-    cases v <;> cases hk : p.kindOf t <;> simp [hk, Value.ofKind, Kind.isBase] at h ⊢
-  rw [hasTy_base hb]; exact h
-
-theorem hasTy_ref {v : Value} {t a : TyId} (hk : p.kindOf t = .ref a) :
-    p.hasTy v t = v.ofKind (p.kindOf a) := by
-  cases v <;> simp [Program.hasTy, hk]
-
-theorem hasTy_of_full {v : Value} {t a : TyId} (hk : p.kindOf t = .opt a)
-    (h : p.hasTy (.full v) t = true) : p.hasTy v a = true := by
-  simp only [Program.hasTy, hk] at h
-  split at h
-  · rename_i c hc
-    rw [hasTy_ref hc]; exact h
-  · exact hasTy_ofKind h
 
 /-- The shape required of a value in the frame or the store. -/
 abbrev Program.Fits (p : Program) (v : Value) (t : TyId) : Prop := p.hasTy v t = true
 
+theorem deref_ref {t a : TyId} (hk : p.kindOf t = .ref a ∨ p.kindOf t = .unowned a) : p.deref t = a := by
+  rcases hk with hk | hk <;> simp [Program.deref, hk]
+
+theorem deref_base {t : TyId} (hk : (p.kindOf t).isBase = true) : p.deref t = t := by
+  unfold Program.deref; split <;> simp_all [Kind.isBase]
+
+theorem hasTy_congr {t u : TyId} (h : p.deref t = p.deref u) (v : Value) : p.hasTy v t = p.hasTy v u := by
+  cases v <;> simp only [Program.hasTy, h]
+
+/-- A borrow of a value is that value, and so is an `Unowned` of an object. -/
+theorem hasTy_ref {v : Value} {t a : TyId} (hk : p.kindOf t = .ref a ∨ p.kindOf t = .unowned a)
+    (ha : (p.kindOf a).isBase = true) : p.hasTy v t = p.hasTy v a :=
+  hasTy_congr (by rw [deref_ref hk, deref_base ha]) v
+
+theorem fits_of_ref {v : Value} {t a : TyId} (hk : p.kindOf t = .ref a ∨ p.kindOf t = .unowned a) (h : p.Fits v t) :
+    p.Fits v a := by
+  by_cases ha : p.deref a = a
+  · rwa [Program.Fits, ← hasTy_congr (by rw [deref_ref hk, ha])]
+  · obtain ⟨c, hc⟩ : ∃ c, p.kindOf a = .ref c ∨ p.kindOf a = .unowned c := by
+      unfold Program.deref at ha
+      split at ha
+      · exact ⟨_, .inl ‹_›⟩
+      · exact ⟨_, .inr ‹_›⟩
+      · exact absurd rfl ha
+    rcases hc with hc | hc <;>
+      cases v <;> simp [Program.Fits, Program.hasTy, deref_ref hk, hc, Value.ofKind] at h
+
+theorem hasTy_base {v : Value} {t : TyId} (hk : (p.kindOf t).isBase = true) :
+    p.hasTy v t = (v.ofKind (p.kindOf t) && p.countedOk v t) := by
+  have hd := deref_base hk
+  cases hk' : p.kindOf t with
+  | cls r => cases r <;> cases v <;> simp [Program.hasTy, hd, hk', Value.ofKind, Value.ofRef]
+  | _ =>
+    simp only [hk', Kind.isBase, Bool.false_eq_true] at hk <;>
+      cases v <;> simp [Program.hasTy, hd, hk', Value.ofKind]
+
 theorem ofKind_of_fits {v : Value} {t : TyId} {k : Kind} (hk : p.kindOf t = k)
     (hb : k.isBase = true) (h : p.Fits v t) : v.ofKind k = true := by
-  rwa [Program.Fits, hasTy_base (by rw [hk]; exact hb), hk] at h
+  rw [Program.Fits, hasTy_base (by rw [hk]; exact hb), hk, Bool.and_eq_true] at h
+  exact h.1
 
-theorem sub_cls {a t : TyId} (hs : p.sub a t = true) : (p.kindOf a).isCls = true := by
+theorem hasTy_ofKind {v : Value} {t : TyId} (hb : (p.kindOf t).isBase = true)
+    (h : v.ofKind (p.kindOf t) = true) (hc : p.countedOk v t = true) : p.hasTy v t = true := by
+  rw [hasTy_base hb, h, hc]; rfl
+
+/-- Of a kind that is no class, no value is an object. -/
+theorem countedOk_of_kind {v : Value} {k : Kind} (h : v.ofKind k = true) (hk : k.isCls = false) (t : TyId) :
+    p.countedOk v t = true := by
+  cases v <;> cases k <;> simp_all [Value.ofKind, Kind.isCls, Program.countedOk]
+
+theorem sub_cls {a t : TyId} (hs : p.sub a t = true) :
+    (p.kindOf a).isCls = true ∧ (p.kindOf t).isCls = true := by
   unfold Program.sub at hs
   split at hs
-  · rename_i m n hm _
-    unfold Program.className at hm
-    split at hm
-    · rename_i hk _; rw [hk]; rfl
-    · contradiction
+  · rename_i m n hm hn
+    unfold Program.className at hm hn
+    split at hm <;> split at hn <;> simp_all
   · contradiction
 
-/-- A view keeps the object, and the binding where `t`'s values carry one; `hb`
-is the base rule: a class derived from a bound class is bound. -/
-theorem fits_view {v : Value} {a t : TyId} {bt : Bool} (hk : p.kindOf t = .cls bt)
-    (hs : p.sub a t = true) (hb : bt = true → p.kindOf a = .cls true) (h : p.Fits v a) :
+/-- How a view changes a reference (`SigmaFacts.sub_ref`): an object with a
+binding may lose it, and a task stays one. -/
+def Ref.viewOk : Ref → Ref → Bool
+  | .task, .task | .bound, .bound | .bound, .object | .object, .object => true
+  | _, _ => false
+
+/-- A view keeps the object, and the binding where `t`'s values carry one. -/
+theorem fits_view {v : Value} {a t : TyId} {ra rt : Ref} (ha : p.kindOf a = .cls ra) (ht : p.kindOf t = .cls rt)
+    (hr : ra.viewOk rt = true) (ho : p.owns t = true ∨ p.owns a = false) (h : p.Fits v a) :
     p.Fits (p.viewVal t v) t := by
-  obtain ⟨ba, ha⟩ : ∃ ba, p.kindOf a = .cls ba := by
-    have := sub_cls hs
-    cases e : p.kindOf a <;> simp_all [Kind.isCls]
-  have hv := ofKind_of_fits ha rfl h
-  apply hasTy_ofKind
-  rw [hk]
-  cases bt
-  · cases v <;> cases ba <;> simp_all [Program.viewVal, Value.ofKind, Value.unbind]
-  · obtain rfl : ba = true := by simpa [ha] using hb rfl
-    simpa [Program.viewVal, hk] using hv
+  rw [Program.Fits, hasTy_base (by rw [ha]; rfl), ha, Bool.and_eq_true] at h
+  obtain ⟨hv, hc⟩ := h
+  have hc' : p.countedOk (p.viewVal t v) t = true := by
+    unfold Program.viewVal
+    rcases ho with ho | ho <;> split <;> cases v <;> simp_all [Program.countedOk, Value.unbind]
+  refine hasTy_ofKind (by rw [ht]; rfl) ?_ hc'
+  rw [ht]
+  replace hv : v.ofRef ra = true := hv
+  change (p.viewVal t v).ofRef rt = true
+  simp only [Program.viewVal, ht]
+  cases ra <;> cases rt <;> simp only [Ref.viewOk, Bool.false_eq_true] at hr <;> cases v <;>
+    simp only [Value.ofRef, Bool.false_eq_true, Value.unbind] at hv ⊢
+
+theorem hasTy_full {v : Value} {t a : TyId} (hk : p.kindOf t = .opt a) : p.hasTy (.full v) t = p.hasTy v a := by
+  simp [Program.hasTy, Program.deref, hk]
+
+theorem fits_empty {t a : TyId} (hk : p.kindOf t = .opt a) : p.Fits .empty t := by
+  simp [Program.Fits, Program.hasTy, Program.deref, hk]
+
+/-- A value of a kind that is no class has the types of that kind. -/
+theorem fits_plain {v : Value} {t : TyId} {k : Kind} (hk : p.kindOf t = k) (h : v.ofKind k = true)
+    (hb : k.isBase = true) (hc : k.isCls = false) : p.Fits v t :=
+  hasTy_ofKind (hk ▸ hb) (hk ▸ h) (countedOk_of_kind h hc t)
 
 theorem opt_payload {t a : TyId} (hk : p.kindOf t = .opt a) (hs : p.subsetTy t = true) :
     p.subsetTy a = true ∧ ∀ v, p.Fits (.full v) t ↔ p.Fits v a := by
+  refine ⟨?_, fun v => by rw [Program.Fits, hasTy_full hk]⟩
   simp only [Program.subsetTy, hk, Program.isBorrow] at hs
-  cases ha : p.kindOf a <;> simp [ha, Kind.isBase] at hs <;>
-    simp [Program.subsetTy, Program.Fits, Program.hasTy, Kind.isBase, *]
+  cases ha : p.kindOf a <;> simp [ha, Kind.isBase] at hs <;> simp [Program.subsetTy, Kind.isBase, *]
 
 theorem fits_opt {v : Value} {t a : TyId} (hk : p.kindOf t = .opt a) (h : p.Fits v t) :
     v = .empty ∨ ∃ w, v = .full w ∧ p.Fits w a := by
   cases v with
   | empty => exact .inl rfl
-  | full w => exact .inr ⟨w, rfl, hasTy_of_full hk h⟩
-  | _ => simp [Program.Fits, Program.hasTy, hk, Value.ofKind] at h
+  | full w => exact .inr ⟨w, rfl, by rwa [Program.Fits, hasTy_full hk] at h⟩
+  | _ => simp [Program.Fits, Program.hasTy, Program.deref, hk, Value.ofKind] at h
 
 theorem Lit.fits_value {l : Lit} {k : Kind} (h : l.fits k = true) :
-    ∃ v, l.value = some v ∧ v.ofKind k = true ∧ k.isBase = true := by
-  cases l <;> cases k <;> simp_all [Lit.fits, Lit.value, Value.ofKind, Kind.isBase]
+    ∃ v, l.value = some v ∧ v.ofKind k = true ∧ k.isBase = true ∧ k.isCls = false := by
+  cases l <;> cases k <;> simp_all [Lit.fits, Lit.value, Value.ofKind, Kind.isBase, Kind.isCls]
 
 theorem fits_lit {l : Lit} {t : TyId} (h : l.fits (p.kindOf t) = true) :
     ∃ v, l.value = some v ∧ p.Fits v t := by
-  obtain ⟨v, hv, hk, -⟩ := Lit.fits_value h
-  exact ⟨v, hv, hasTy_ofKind hk⟩
+  obtain ⟨v, hv, hk, hb, hc⟩ := Lit.fits_value h
+  exact ⟨v, hv, hasTy_ofKind hb hk (countedOk_of_kind hk hc t)⟩
+
+/-! ## What a type that carries no holding lets a value have -/
+
+theorem owns_of_leaf {t : TyId} (h : p.ownLeaf t = true) : p.owns t = true := by
+  simp [Program.owns, Program.owns.go, h]
+
+theorem owns_of_no_parts {t : TyId} (h : (p.kindOf t).parts = []) : p.owns t = p.ownLeaf t := by
+  simp [Program.owns, Program.owns.go, h]
+
+/-- What `checkSigma` verifies of the types: `p.owns` is closed, and parts are
+plain values. -/
+structure PartFacts (p : Program) : Prop where
+  owns : ∀ t, p.owns t = false → ∀ u ∈ (p.kindOf t).parts, p.owns u = false
+  ok : ∀ t, ∀ u ∈ (p.kindOf t).parts, p.partOk (p.kindOf t) u = true
+
+/-- A value of the type may lead to an object without a holding on it: a
+borrow, or an `Unowned`. -/
+def Program.lent (p : Program) (t : TyId) : Bool :=
+  p.borrowish t || (match p.kindOf t with
+    | .unowned _ => true
+    | _ => false)
+
+theorem PartFacts.plain (h : PartFacts p) {t u : TyId} (hu : u ∈ (p.kindOf t).parts)
+    (ht : p.lent t = false) : p.lent u = false := by
+  have ok := h.ok t u hu
+  unfold Program.partOk at ok
+  unfold Program.lent Program.borrowish at ht ⊢
+  cases hk : p.kindOf t <;> simp_all [Kind.parts] <;> cases hku : p.kindOf u <;> simp_all
+
+/-- A text, a value with an identity and a `Variant` have types that carry a
+holding for themselves. -/
+theorem ownLeaf_of_form {v : Value} {t : TyId} (h : v.ofKind (p.kindOf t) = true)
+    (hv : (∃ k s, v = .text k s) ∨ (∃ n, v = .handle n) ∨ ∃ w, v = .variant w) : p.ownLeaf t = true := by
+  cases hk : p.kindOf t with
+  | cls r =>
+    cases r with
+    | task => simp [Program.ownLeaf, hk]
+    | object | bound => rw [hk] at h; rcases hv with ⟨_, _, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> cases h
+  | text | handle | variant | other => simp [Program.ownLeaf, hk]
+  | _ => rw [hk] at h; rcases hv with ⟨_, _, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> cases h
+
+theorem deref_of_plain {t : TyId} (h : p.lent t = false) : p.deref t = t := by
+  unfold Program.deref; split <;> simp_all [Program.lent, Program.borrowish]
+
+private theorem free (hs : PartFacts p) (v : Value) :
+    (∀ t, p.Fits v t → p.lent t = false → p.owns t = false → v.tokens = []) ∧
+    ∀ ts, p.hasTyAll v ts = true → (∀ t ∈ ts, p.lent t = false ∧ p.owns t = false) → v.tokens = [] := by
+  have none {w : Value} (h : ∀ ts, p.hasTyAll w ts = false) (ts) (ht : p.hasTyAll w ts = true) : w.tokens = [] := by
+    rw [h ts] at ht; cases ht
+  have leaf {w : Value} {t : TyId} (hv : (∃ k s, w = .text k s) ∨ (∃ n, w = .handle n) ∨ ∃ u, w = .variant u)
+      (h : w.ofKind (p.kindOf (p.deref t)) && p.countedOk w (p.deref t) = true) (hb : p.lent t = false)
+      (ho : p.owns t = false) : w.tokens = [] := by
+    rw [deref_of_plain hb, Bool.and_eq_true] at h
+    rw [owns_of_leaf (ownLeaf_of_form h.1 hv)] at ho; cases ho
+  induction v with
+  | full w ih =>
+    refine ⟨fun t h hb ho => ?_, fun ts ht _ => none (fun _ => rfl) ts ht⟩
+    simp only [Program.Fits, Program.hasTy, deref_of_plain hb] at h
+    split at h
+    · rename_i a hk
+      have hu : a ∈ (p.kindOf t).parts := by simp [hk, Kind.parts]
+      exact ih.1 a h (hs.plain hu hb) (hs.owns t ho a hu)
+    · cases h
+  | arm tag w ih =>
+    refine ⟨fun t h hb ho => ?_, fun ts ht _ => none (fun _ => rfl) ts ht⟩
+    simp only [Program.Fits, Program.hasTy, deref_of_plain hb] at h
+    split at h
+    · rename_i arms hk
+      split at h
+      · rename_i ts hl
+        have hu : ∀ u ∈ ts, u ∈ (p.kindOf t).parts := fun u hu => by
+          obtain ⟨a, b, he, -⟩ := List.lookup_eq_some_iff.mp hl
+          simp only [hk, Kind.parts, List.mem_flatMap]
+          exact ⟨(tag, ts), by simp [he], hu⟩
+        exact ih.2 ts h fun u h => ⟨hs.plain (hu u h) hb, hs.owns t ho u (hu u h)⟩
+      · cases h
+    · cases h
+  | pair v w ihv ihw =>
+    have both {t ts} (h1 : p.hasTy v t = true) (h2 : p.hasTyAll w ts = true)
+        (hu : ∀ x ∈ t :: ts, p.lent x = false ∧ p.owns x = false) : (Value.pair v w).tokens = [] := by
+      rw [Value.tokens, ihv.1 t h1 (hu t (by simp)).1 (hu t (by simp)).2, ihw.2 ts h2 fun x hx => hu x (by simp [hx])]
+      rfl
+    refine ⟨fun t h hb ho => ?_, fun ts h ht => ?_⟩
+    · simp only [Program.Fits, Program.hasTy, deref_of_plain hb] at h
+      split at h
+      · rename_i u us hk
+        rw [Bool.and_eq_true] at h
+        refine both h.1 h.2 fun x hx => ?_
+        have hx : x ∈ (p.kindOf t).parts := by simpa [hk, Kind.parts] using hx
+        exact ⟨hs.plain hx hb, hs.owns t ho x hx⟩
+      · cases h
+    · cases ts with
+      | nil => cases h
+      | cons t ts =>
+        rw [Program.hasTyAll, Bool.and_eq_true] at h
+        exact both h.1 h.2 ht
+  | obj o | bound o =>
+    refine ⟨fun t h hb ho => ?_, fun ts ht _ => none (fun _ => rfl) ts ht⟩
+    simp only [Program.Fits, Program.hasTy, deref_of_plain hb, Bool.and_eq_true, Program.countedOk, ho,
+      Bool.or_false, Bool.not_eq_true'] at h
+    simp [Value.tokens, h.2]
+  | text | handle | variant => exact ⟨fun t h => leaf (by simp) h, fun ts ht _ => none (fun _ => rfl) ts ht⟩
+  | _ => exact ⟨fun _ _ _ _ => rfl, fun _ _ _ => rfl⟩
+
+/-- A value whose type carries no holding, and is no borrow and no `Unowned`, has
+nothing to release. So a value that has something has a type that says so, and whoever
+gets it takes a holding. -/
+theorem tokens_of_free (hs : PartFacts p) {v : Value} {t : TyId} (h : p.Fits v t) (hb : p.lent t = false)
+    (ho : p.owns t = false) : v.tokens = [] := (free hs v).1 t h hb ho
+
 
 theorem hasTys_length : ∀ {vs : List Value} {ts : List TyId}, p.hasTys vs ts = true → vs.length = ts.length
   | [], [], _ => rfl
@@ -378,8 +588,8 @@ theorem atomOk_lendOk {cx : Ctx} {b i : Nat} {a : Atom} {t : TyId}
   · exact ⟨h.1, Or.inl h.2⟩
   · exact h
 
-theorem lendOk_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {a : Atom} {t : TyId}
-    (henv : EnvOk p cx b i env) (h : cx.lendOk b i a t = true) :
+theorem lendOk_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {a : Atom} {t : TyId} {slot : Bool}
+    (henv : EnvOk p cx b i env) (h : cx.lendOk b i a t slot = true) :
     ∃ v, evalAtom env a = some v ∧ p.Fits v t := by
   subst hcx
   cases a with
@@ -388,10 +598,10 @@ theorem lendOk_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {a : Ato
     simp only [Ctx.lendOk, Ctx.kind, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
     obtain ⟨v, hv, ht⟩ := henv x h.1
     refine ⟨v, hv, ?_⟩
-    rcases h.2 with rfl | href
+    rcases h.2 with (rfl | href) | ⟨-, hun⟩
     · exact ht
-    · rw [Program.Fits, hasTy_ref href] at ht
-      exact hasTy_ofKind ht
+    · exact fits_of_ref (.inl href) ht
+    · exact fits_of_ref (.inr hun) ht
 
 theorem inputOk_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {a : Atom} {t : TyId}
     (henv : EnvOk p cx b i env) (hs : p.subsetTy t = true) (h : cx.inputOk b i a t = true) :
@@ -399,13 +609,10 @@ theorem inputOk_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {a : At
   simp only [Ctx.inputOk, Ctx.kind, hcx] at h
   split at h
   · rename_i u hk
-    obtain ⟨bu, hu⟩ : ∃ bu, p.kindOf u = .cls bu := by
-      have : (p.kindOf u).isCls = true := by simpa [Program.subsetTy, hk] using hs
-      cases e : p.kindOf u <;> simp_all [Kind.isCls]
+    have hu : (p.kindOf u).isCls = true := by simpa [Program.subsetTy, hk] using hs
     obtain ⟨v, hv, ht⟩ := lendOk_eval hcx henv h
     refine ⟨v, hv, ?_⟩
-    rw [Program.Fits, hasTy_ref hk, hu]
-    exact ofKind_of_fits hu rfl ht
+    rwa [Program.Fits, hasTy_ref (.inl hk) (by cases e : p.kindOf u <;> simp_all [Kind.isCls, Kind.isBase])]
   · exact atomOk_eval hcx henv ArmOk.empty hs h
 
 /-- Atoms that each have a value with `P` have a list of such values. -/

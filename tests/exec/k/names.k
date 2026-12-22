@@ -8,10 +8,10 @@ request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) 
 request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 call direct pre depthOk(@rt.depth()) else CallDepth
-contract script.计数.var.数量(Ctx, script.计数) -> (int) delta 1 { ok fault stop }
-contract script.计数.class.new(Ctx, script.计数) -> () ctx sync final { ok fault }
-contract script.计数.加(Ctx, script.计数, int) -> (int) delta 1 { ok fault stop }
-contract script.计数.extends.加(Ctx, script.计数, int) -> (int) ctx sync final { ok fault }
+contract script.计数.var.数量(Ctx, Unowned[script.计数]) -> (int) delta 1 { ok fault stop }
+contract script.计数.class.new(Ctx, Unowned[script.计数]) -> () ctx sync final { ok fault }
+contract script.计数.加(Ctx, Unowned[script.计数], int) -> (int) delta 1 { ok fault stop }
+contract script.计数.extends.加(Ctx, Unowned[script.计数], int) -> (int) ctx sync final { ok fault }
 block script.计数.class.new ok1 uses [上下文_0, 自身_1]
 block script.计数.class.new bad2 uses [上下文_0, 自身_1, z_3]
 block script.计数.class.new ok4 uses [上下文_0, 自身_1, z_3] facts [@rt.binding_live.script.计数(自身_1)]
@@ -31,13 +31,13 @@ block script.计数.extends.加 ok1 uses [上下文_0, 自身_1, 增量_2]
 block script.计数.extends.加 bad3 uses [上下文_0, 自身_1, 增量_2]
 block script.计数.extends.加 ok5 uses [上下文_0, 自身_1, 增量_2] facts [depthOk(@rt.depth())]
 
-script.计数.var.数量(Ctx, script.计数) -> (int) {
-start0(上下文_0: Ctx, 自身_1: script.计数):
+script.计数.var.数量(Ctx, Unowned[script.计数]) -> (int) {
+start0(上下文_0: Ctx, 自身_1: Unowned[script.计数]):
     end ok(7)
 }
 
-script.计数.class.new(Ctx, script.计数) -> () {
-start0(上下文_0: Ctx, 自身_1: script.计数):
+script.计数.class.new(Ctx, Unowned[script.计数]) -> () {
+start0(上下文_0: Ctx, 自身_1: Unowned[script.计数]):
     ok_12: bool = check depthOk(@rt.depth())
     case ok_12 {
         false() -> bad6()
@@ -73,8 +73,8 @@ ok8():
     }
 }
 
-script.计数.加(Ctx, script.计数, int) -> (int) {
-start0(上下文_0: Ctx, 自身_1: script.计数, 增量_2: int):
+script.计数.加(Ctx, Unowned[script.计数], int) -> (int) {
+start0(上下文_0: Ctx, 自身_1: Unowned[script.计数], 增量_2: int):
     ok_23: bool = check @rt.binding_live.script.计数(自身_1)
     case ok_23 {
         false() -> bad13()
@@ -140,8 +140,8 @@ ok15():
     }
 }
 
-script.计数.extends.加(Ctx, script.计数, int) -> (int) {
-start0(上下文_0: Ctx, 自身_1: script.计数, 增量_2: int):
+script.计数.extends.加(Ctx, Unowned[script.计数], int) -> (int) {
+start0(上下文_0: Ctx, 自身_1: Unowned[script.计数], 增量_2: int):
     ok_9: bool = check depthOk(@rt.depth())
     case ok_9 {
         false() -> bad3()

@@ -17,7 +17,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
 /-! ## Taking the operands -/
 
 private theorem after_take (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec (.ask r) l as)
-    {rem : List HoldE} {rest : List (Nat × VarId)} {ids : List UInt64}
+    {rem : List HoldE} {rest : List (Nat × VarId)} {ids : List Value}
     (sub : rem.Sublist st.held) (rel : LRel (HoldRel σ) rem rest)
     (hp : ids.Perm (rem.flatMap (·.val.tokens))) (s : Store) :
     Agrees cx ke T W eid σ { st with held := rem, store := s } { c with ctl := .ret [], held := rest }
@@ -75,8 +75,7 @@ private theorem reply_facts {p : Program} {idx : Nat} (hs : checkSigma p = .ok (
     (hr : p.requests[r.toNat]? = some rq) (hy : rq.replies[idx]? = some y) :
     (rq.replies.toList.map Reply.tag).Nodup ∧
     (y.kind ≠ .normal → y.payload.size = 1 ∧ p.ownPos y.payload = #[]) := by
-  simp only [checkSigma, Except.bind_unit_ok] at hs
-  obtain ⟨_, _, keys, _, _, _, _, _, _, _, marks⟩ := hs
+  obtain ⟨_, _, keys, _, _, _, _, _, _, marks⟩ := sigma_rows hs
   have hr' := (Array.getElem?_eq_some_iff.mp hr).choose
   have hi := (Array.getElem?_eq_some_iff.mp hy).choose
   constructor
@@ -104,7 +103,8 @@ private theorem reply_facts {p : Program} {idx : Nat} (hs : checkSigma p = .ok (
       have e := congrArg (fun a => a[0]?) he
       simpa [Array.getElem?_eq_getElem (show 0 < y.payload.size by omega)] using e
     have ho : p.owns (y.payload[0]?.getD noRef) = false := by
-      rcases hk' with rfl | rfl <;> simp [Program.owns, Program.className, relClass, h0]
+      rw [owns_of_no_parts (by rw [h0]; rcases hk' with rfl | rfl <;> rfl), Program.ownLeaf, h0]
+      rcases hk' with rfl | rfl <;> rfl
     refine ⟨hsize, ?_⟩
     simp [Program.ownPos, hsize, List.range_succ]
     simpa [Array.getElem?_eq_getElem (show 0 < y.payload.size by omega)] using ho
@@ -137,7 +137,7 @@ private theorem find_reply {arms : List Arm} {ys : List Reply} {R : Arm → Repl
 
 -- Computing ownership follows base classes. Changing the entries leaves
 
-variable {arms : List Arm} {rem : List HoldE} {rest : List (Nat × VarId)} {ids : List UInt64}
+variable {arms : List Arm} {rem : List HoldE} {rest : List (Nat × VarId)} {ids : List Value}
 
 private def ReplyArms (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
     (c : Cfg) (as : List Atom) (rq : Request) (rest : List (Nat × VarId)) (arms : List Arm) : Prop :=

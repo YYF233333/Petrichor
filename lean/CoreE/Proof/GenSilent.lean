@@ -138,6 +138,9 @@ private theorem ret_step {as : List Atom} (hc : c.ctl = .ret as) (hs : SilentCfg
       exact ⟨_, fun _ _ _ => .retNext rfl rfl, h⟩
   | replace =>
     rcases as with _ | ⟨(_ | r), _ | ⟨_, _⟩⟩ <;> try contradiction
+    have h := var_bind_ok h
+    have h := var_bind_ok h
+    obtain ⟨-, h⟩ := need_bind_ok h
     obtain ⟨hr, h⟩ := need_bind_ok h
     obtain ⟨hx, hg⟩ := need_bind_ok h
     obtain ⟨hv, hn⟩ := Bool.and_eq_true_iff.mp hr
