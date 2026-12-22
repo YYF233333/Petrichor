@@ -18,8 +18,10 @@ Exit status 0 means accepted; every failed check is printed.
 import argparse
 import hashlib
 import json
+import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -99,11 +101,19 @@ def frozen_candidates(repo, depends=()):
 
 
 def run(cmd, cwd, timeout):
+    """Ends the whole process tree at the time limit: lake starts lean, which would run on."""
+    posix = sys.platform != "win32"
+    p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         encoding="utf-8", errors="replace", start_new_session=posix)
     try:
-        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout,
-                           encoding="utf-8", errors="replace")
-        return r.returncode, r.stdout + r.stderr
+        out, _ = p.communicate(timeout=timeout)
+        return p.returncode, out
     except subprocess.TimeoutExpired:
+        if posix:
+            os.killpg(p.pid, signal.SIGKILL)
+        else:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+        p.communicate()
         return None, f"timed out after {timeout} s"
 
 

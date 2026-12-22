@@ -100,15 +100,15 @@ def second : Facts := facts [.array, .array] [(0, el int), (1, el int)]
 #guard round G (facts [.array] [(0, .open_)]) #[.typed (arr int)] = some #[.bare]
 #guard round G (facts [.array] [(0, el int)]) #[.bare] = none
 
-/-! 20000 slots in one chain of assignments, and 20000 values in one slot. Time
+/-! 100000 slots in one chain of assignments, and 100000 values in one slot. Time
 that grows with the square of either does not finish within the limit. -/
 
 def chain : Facts :=
-  ⟨Array.replicate 20000 .array,
-    ((Array.range 19999).map fun s => ⟨s, .same (s + 1)⟩).push ⟨0, el int⟩⟩
-#guard round G chain (fresh chain) = some (Array.replicate 20000 (.typed (arr int)))
+  ⟨Array.replicate 100000 .array,
+    ((Array.range 99999).map fun s => ⟨s, .same (s + 1)⟩).push ⟨0, el int⟩⟩
+#guard round G chain (fresh chain) = some (Array.replicate 100000 (.typed (arr int)))
 def many : Facts :=
-  ⟨#[.array], (Array.range 20000).map fun i => ⟨0, el (if i % 2 = 0 then Button else Node2D)⟩⟩
+  ⟨#[.array], (Array.range 100000).map fun i => ⟨0, el (if i % 2 = 0 then Button else Node2D)⟩⟩
 #guard round G many #[.undecided] = some #[.typed (arr Node)]
 
 #eval CheckTotal.assertCleanClosure [``Migrate.round] [`Types, `Migrate]

@@ -113,24 +113,24 @@ def G : Hier := { H with
 
 /-! Lookups are answered when they are asked for, and in the compiler an answer
 may cost the analysis of another file. A lookup below that a verdict does not
-need never comes back. -/
+need takes longer than the time limit of a table. -/
 
 def spin : Nat → Nat → Nat
   | 0, a => a
   | n + 1, a => spin n (a + 1)
-def never {α : Type} (a : α) (seed : UInt32) : Option α :=
-  if spin 1000000000000000 seed.toNat = 0 then none else some a
+def late {α : Type} (a : α) (seed : UInt32) : Option α :=
+  if spin 10000000000 seed.toNat = 0 then none else some a
 
 /-- Members are never needed where one type is below the other, nor where the
 bases already exclude each other or no name is common. -/
-def NoMembers : Hier := { G with member? := fun _ n => never (prop int) n }
+def NoMembers : Hier := { G with member? := fun _ n => late (prop int) n }
 
 /-- `struct Early: var a: Task[int]; var b: ...`. -/
 def Early : Ty := .struct_ (did 270) []
 def NoField : Hier := { G with
   struct? := fun s => if s = did 270 then some ⟨[], [⟨1, false⟩, ⟨2, false⟩]⟩ else G.struct? s
   fieldTy? := fun s f =>
-    if s = did 270 then (if f = 1 then some (.task int) else never int f) else G.fieldTy? s f }
+    if s = did 270 then (if f = 1 then some (.task int) else late int f) else G.fieldTy? s f }
 
 /-- 1000 structs, each with a field of the next one's type and one of its
 parameter's. -/
