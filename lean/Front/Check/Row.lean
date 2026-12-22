@@ -140,6 +140,7 @@ def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List
   moves
   -- One that fails reports it, which can run code of others (§4.1.3).
   ends := does.yields || does.fails
+  runs := does.yields
   before := if does.ctx || does.site || !does.types.isEmpty then front N does.ctx does.types does.site else fun _ => pure []
   op ps r := do
     let ts ← N.ids types
@@ -225,6 +226,7 @@ end
 def calling (N : Names) {ps : List Ty} {r : Ty} : Row (Ty.mkFunc false ps [] none r :: ps) r where
   lent := [0]
   ends := true
+  runs := true
   before := front N true [] false
   op _ _ := pure .value
 
@@ -238,6 +240,7 @@ def libraryEntry (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (params 
   name
   lent
   ends := true
+  runs := true
   before := front N true types false
   op ps r := do
     let ts ← N.ids types
