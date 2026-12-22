@@ -10,8 +10,10 @@ made here. What the steps write keeps `Check.Fit`:
   names and literals, and the order of evaluation is that of the frames;
 - a value is `own` if an operation made it with a holding and nothing else has it. Only
   such a value moves, once, and only in the block that made it: an arm that moved one
-  from before the branch would meet the others with another holding. A place that keeps
-  a value takes a copy of any other (§4.3.1);
+  from before the branch would meet the others with another holding;
+- it moves out of its block as the value of that block, or into a value that is made of
+  it. **A call gets a copy, also of a temporary**, which lives to the end of the statement:
+  `print(take(Item.new("a")))` prints before the item goes (§4.3.1);
 - a step compares the operands with the row (`Writer.pass`), so code that does not fit is
   never written: there is a gap instead.
 
@@ -169,18 +171,18 @@ def bind (hint : String) (t : TyId) (e : Code) : Val × Writer :=
   let (x, w) := w.fresh hint t
   ({ atom := .var x, type := t, own := w.tables.owns t }, w.push (.bind [x] e))
 
-/-- The value can move: the block at hand made it. -/
+/-- The value can move: the block at hand made it, and it has not moved yet. -/
 def movable (v : Val) : Bool :=
-  v.own && match v.atom with | .var x => w.floor ≤ x | .lit _ => false
+  v.own && match v.atom with | .var x => w.floor ≤ x && !w.spent.contains x | .lit _ => false
 
 def spend (v : Val) : Writer :=
   match v.atom with
   | .var x => { w with spent := w.spent.insert x }
   | .lit _ => w
 
-/-- A place that keeps a value gets this one, if it can move, or else a copy. -/
-def keep (v : Val) (loc : Loc) (object : Bool := false) : Val × Writer :=
-  if w.movable v then (v, w.spend v) else
+/-- A place that keeps a value gets a copy, or with `moves` this one, if it can move. -/
+def keep (v : Val) (loc : Loc) (moves : Bool) (object : Bool := false) : Val × Writer :=
+  if moves && w.movable v then (v, w.spend v) else
     -- A literal text belongs to the program and is lent like any other value.
     if !w.tables.owns v.type then (v, w) else
     let (r, tables) := w.tables.copy v.type object
@@ -201,7 +203,7 @@ def pass (loc : Loc) : List Way → List Val → Writer → Option (List Code ×
     if !w.fits way v then none
     else
       let (v, w) := match way with
-        | .take _ => w.keep v loc
+        | .take _ => w.keep v loc false
         | .lend _ => (v, w)
       match pass loc ways vs w with
       | some (es, w) => some (.atom v.atom :: es, w)
@@ -243,7 +245,7 @@ def give (outer : Outer) (v : Option Val) (loc : Loc) : Code × Writer :=
   match v with
   | none => w.close outer (.values [])
   | some v =>
-    let (v, w) := w.keep v loc
+    let (v, w) := w.keep v loc true
     w.close outer (.atom v.atom)
 
 /-- `case e { ... }` whose arms give one `t`. `e` is lent, or has no holding. -/

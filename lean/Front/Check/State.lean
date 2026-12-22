@@ -174,6 +174,9 @@ structure Now where
 structure Flow where
   live  : Known Bool := .ok true
   now   : Array Now := #[]
+  /-- What each local is in the code from here on. Its type is that of the declaration,
+  which stands apart, so who reads it compares (`Val.checked`). -/
+  vals  : Array (Option Any) := #[]
   /-- The paths of which tests have shown something, each once. -/
   shown : List (Path × Known (Option Shown) × CoreE.EVar) := []
   deriving Inhabited

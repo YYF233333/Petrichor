@@ -115,6 +115,9 @@ structure Val (t : Ty) where
   private mk ::
   x : Emit.Val
 
+/-- A value with its type. -/
+abbrev Any := (t : Ty) × Val t
+
 /-- One value for each type. -/
 inductive Vals : List Ty → Type where
   | nil : Vals []
@@ -146,18 +149,22 @@ structure Row (ps : List Ty) (r : Ty) where
   op   : List TyId → TyId → W Op
   /-- The operands that are only lent. -/
   lent : List Nat := []
+  /-- The result is made of the operands: a `Some`, a struct, a `Variant`. Those that this
+  statement made go into it. Everything else, a call above all, gets copies of what it
+  keeps, and the statement has the temporaries to its end (§4.3.1). -/
+  moves : Bool := false
 
 /-- The operands as the places want them, from left to right. -/
-def hand (N : Names) (loc : Loc) (lent : List Nat) : Nat → {ts : List Ty} → Vals ts → W (List Code)
+def hand (loc : Loc) (lent : List Nat) (moves : Bool) : Nat → {ts : List Ty} → Vals ts → W (List Code)
   | _, _, .nil => pure []
   | i, _, .cons v vs => do
-    let v ← if lent.contains i then pure v.x else modifyGet (·.keep v.x loc)
-    return .atom v.atom :: (← hand N loc lent (i + 1) vs)
+    let v ← if lent.contains i then pure v.x else modifyGet (·.keep v.x loc moves)
+    return .atom v.atom :: (← hand loc lent moves (i + 1) vs)
 
 def Row.run {ps : List Ty} {r : Ty} (N : Names) (row : Row ps r) (vs : Vals ps) (loc : Loc) (hint : String := "t") : W (Val r) := do
   let i ← N.id r
   let op ← row.op (← N.ids ps) i
-  let es ← hand N loc row.lent 0 vs
+  let es ← hand loc row.lent row.moves 0 vs
   let e := Code.op op es loc
   if r = .void then
     modify (·.push (.run e))
