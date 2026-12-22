@@ -14,6 +14,20 @@ it runs (§3.6.3 point 2).
 namespace Check
 open Types CoreK Out
 
+/-- The kinds of a text that a source writes: `"..."`, `&"..."` and `^"..."`. -/
+inductive TextKind where
+  | string | name | path
+
+def TextKind.ty : TextKind → Ty
+  | .string => .builtin .string
+  | .name => .builtin .stringName
+  | .path => .builtin .nodePath
+
+def TextKind.lit : TextKind → String → CoreK.Lit
+  | .string, s => .str s
+  | .name, s => .name s
+  | .path, s => .path s
+
 mutual
 
 /-- An operation on values of the types `Γ`, which gives a `t`. First stand its operands,
@@ -24,7 +38,7 @@ inductive Form : (Γ : List Ty) → (t : Ty) → Type where
   | int {Γ : List Ty} (n : Int64) : Form Γ (.builtin .int)
   | bool {Γ : List Ty} (b : Bool) : Form Γ (.builtin .bool)
   | float {Γ : List Ty} (bits : UInt64) : Form Γ (.builtin .float)
-  | text {Γ : List Ty} (s : String) : Form Γ (.builtin .string)
+  | text {Γ : List Ty} (s : String) (k : TextKind := .string) : Form Γ k.ty
   /-- A primitive, a read or write of storage, a request or an entry, by its row. -/
   | row {Γ ps : List Ty} {t : Ty} (r : Names → Row ps t) (es : Forms Γ ps) : Form Γ t
   /-- `value(f, ...)`. -/
@@ -103,7 +117,7 @@ def Form.run (N : Names) (loc : Loc) {Γ : List Ty} {t : Ty} : Form Γ t → Val
   | .int n, _ => return .int n
   | .bool b, _ => return .bool b
   | .float x, _ => do return .lit _ (.float x) (← N.id (.builtin .float))
-  | .text s, _ => do return .lit _ (.str s) (← N.id (.builtin .string))
+  | .text s k, _ => do return .lit _ (k.lit s) (← N.id k.ty)
   | .row r es, vs => do (r N).run N (← es.run N loc vs) loc
   | .call f es, vs => do
     let f ← f.run N loc vs

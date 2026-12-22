@@ -56,15 +56,17 @@ def onAny (n : Nat) (result : Ty) (form : (ts : List Ty) → Option (Form ts res
 A method such as `rpc` or `emit_signal` takes what comes after its parameters as one array
 of Variants. -/
 
-/-- The operands from the `first` on, which are Variants, in a new array. -/
+/-- The operands from the `first` on, each as a Variant, in a new array. -/
 def gathered (Γ : List Ty) (first : Nat) : Option (Form Γ (.builtin .bareArray)) :=
   have at_ : (Γ ++ [(.array .variant : Ty)])[Γ.length]? = some (.array .variant) := by simp
   let rec push : List Nat → Option (Form (Γ ++ [.array .variant]) (.builtin .bareArray))
     | [] => some (of1 (Library.container_bare · (.array .variant) (.builtin .bareArray)) (.arg Γ.length at_))
-    | i :: is =>
-      if h : (Γ ++ [(.array .variant : Ty)])[i]? = some .variant then
-        (push is).map (.seq (of2 (Library.array_push · .variant) (.arg Γ.length at_) (.arg i h)))
-      else none
+    | i :: is => match h : (Γ ++ [(.array .variant : Ty)])[i]? with
+      | some t =>
+        let item : Form (Γ ++ [.array .variant]) .variant :=
+          if v : t = .variant then .arg i (v ▸ h) else of1 (Library.variant_of · t) (.arg i h)
+        (push is).map (.seq (of2 (Library.array_push · .variant) (.arg Γ.length at_) item))
+      | none => none
   (push ((List.range Γ.length).drop first)).map (.keep (.row (Library.array_new · .variant) .nil))
 
 /-- An operation on `self`, on operands of the types `ps`, and on any number of Variants, which

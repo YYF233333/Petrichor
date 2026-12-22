@@ -73,6 +73,9 @@ structure Around where
   argument : Option Ty := none
   /-- The names of the fields of the record that a signal of several values gives (§3.4.3). -/
   names : List NameId := []
+  /-- What the project says of the result: the class at a path, what `@parent` promises, what a
+  resource file holds, the class that `find_children` names (§6.6, §6.2). -/
+  wanted : Option Ty := none
 
 structure Entry where
   /-- How many type variables it has, those of the receiver first. -/
