@@ -20,6 +20,6 @@ script.A.func.watch(ctx: Ctx, self: script.A) -> (int) {
         }
     } in
     return(scope s_1 {
-        op[subInt](op[field x](e_0) @watch#func_8, op[field y](e_0) @watch#func_11) @watch#func_5_0
+        op[subInt](op[field (x: int, y: int) x](e_0) @watch#func_8, op[field (x: int, y: int) y](e_0) @watch#func_11) @watch#func_5_0
     })
 }

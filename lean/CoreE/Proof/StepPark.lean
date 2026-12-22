@@ -12,7 +12,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
 
 variable {ks : CoreK.State} {tr : List Event} {v : Value} {y : VarId}
 
-private theorem deep_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+private theorem deep_arm (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     {a : Atom} {l : Loc} (hc : c.ctl = .park a l) (hs : st.status = ks.status)
     {pr : Pre} {r : UInt32} {t : Target} (hr : cx.p.failOf pr.fault = some r)
     (ha : t.args = #[]) (hp : Params ke T t.block.toNat [])
@@ -64,7 +64,7 @@ private theorem wake_check (cx : LCx) (es : Array Entry) (store : Store) :
 
 /-- A wait. -/
 theorem step_park : CaseGoal fun _ st => ∃ t, st.ctl = .park t := by
-  intro cx ke T W eid es h x k S R hrun hpark
+  intro cx ke T W eid es h x k S _ R hrun hpark
   obtain ⟨st, tr⟩ := x
   obtain ⟨ks, ktr⟩ := k
   obtain ⟨t, he⟩ := hpark

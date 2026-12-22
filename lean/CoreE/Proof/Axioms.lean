@@ -6,6 +6,7 @@ the build here.
 import CoreK.Proof.Soundness
 import CoreE.Proof.StepStmt
 import CoreE.Proof.Preserves
+import CoreE.Proof.Example
 
 /-- info: 'CoreK.soundness' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
@@ -22,3 +23,11 @@ import CoreE.Proof.Preserves
 /-- info: 'CoreE.lowering_preserves' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms CoreE.lowering_preserves
+
+/-- info: 'CoreE.never_stuck' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms CoreE.never_stuck
+
+/-- info: 'CoreE.assumptions_met' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms CoreE.assumptions_met
