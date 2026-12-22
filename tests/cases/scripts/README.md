@@ -9,6 +9,11 @@ compiler, of the `.pet` text, or a place where the two languages part.
 `python tests/cases/godot.py GODOT WORK` runs the GDScript texts again and
 compares.
 
+On 2026-12-23 a model of another maker, `gpt-6.3-astra`, worked out all 13 from
+the specification alone (`558356b1`), without the results and without the
+GDScript texts. Its 151 lines are the same as Godot's, and it refused no line of
+the scripts.
+
 In both files the lines at the top are the project's, unchanged in the `.gd`
 file except for spaces at the ends of lines. Below them, under headings of their
 own, stand what takes the place of classes from other files, and the calls. The
