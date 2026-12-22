@@ -119,33 +119,16 @@ def ofTasks (n : NameId) (around : Around) : List Entry :=
 /-! ## Functions with a signature -/
 
 /-- A function of the type `F`, which is `func(req, opt = ..., ...rest)`, called with operands of
-the types `args`. Where some can be left out, they go in as one value of a sum with an arm for each number of them, whose
-last also has the tail (§8.2.1 point 3). -/
+the types `args`. -/
 def callValue (F : Ty) (req opt : List Ty) (rest : Option Ty) (args : List Ty) (result : Ty) (N : Names) :
     Row (F :: args) result where
   lent := [0]
   ends := true
+  runs := true
   before := front N true [] false
   pack := if opt.isEmpty && rest.isNone then none else some fun loc es => do
     let f :: args := es | return es
-    let fixed := req ++ opt
-    let is ← N.ids fixed
-    let part (t : Ty) (i : TyId) := (i, N.weight t)
-    let seg ← rest.mapM fun t => do
-      let i ← N.id t
-      modifyGet fun w => let (j, tables) := w.tables.type (.named "Seg" #[i]) (N.weight t); (part t j, { w with tables })
-    let parts := fixed.zipWith part is
-    let arms := (List.range (opt.length + 1)).map fun k =>
-      let j := req.length + k
-      let tail := if j = fixed.length then seg.toList else []
-      (s!"A{j}", ((parts.take j ++ tail).map fun (i, _) => ("", i)).toArray)
-    let held := (parts ++ seg.toList).foldl (fun w (_, v) => w.with v) {}
-    let sum ← modifyGet fun w => let (i, tables) := w.tables.type (.sum arms.toArray) held; (i, { w with tables })
-    let given := min args.length fixed.length
-    let tail := match seg with
-      | some (j, _) => if given = fixed.length then [Code.op (.make j "") (args.drop given) loc] else []
-      | none => []
-    return [f, .op (.make sum s!"A{given}") (args.take given ++ tail) loc]
+    return [f, (← Packed.of N req opt rest).make loc args]
   op _ _ := pure .value
 
 /-- `f.call(...)` and `f.callv(xs)` on a function with a signature. An array literal goes to

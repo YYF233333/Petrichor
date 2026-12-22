@@ -50,6 +50,7 @@ def names : Names where
   param p := s!"X{p.idx}"
   builtin := builtinName
   field n := s!"x{n}"
+  own what d := s!"{what}.Script{d.file}_{d.path}"
   weight
   parts _ := []
   conversionError := .struct_ ⟨0, 0⟩ []
@@ -64,8 +65,10 @@ def inputs (N : Names) : (ts : List Ty) → W (List (CoreE.EVar × TyId) × Vals
     return ((x, i) :: ps, .cons (.ofVar t x i) vs)
 
 /-- The entry that gives back what `m` makes of its parameters, and why it does not keep the
-rules, if it does not. -/
-def written {ps : List Ty} {t : Ty} (m : Vals ps → W (Val t)) (N : Names := names) : CoreE.EProgram × Option String :=
+rules, if it does not. `decls` are the structs and enums of the project, which Σ has with their
+parts. -/
+def written {ps : List Ty} {t : Ty} (m : Vals ps → W (Val t)) (N : Names := names) (decls : W (List TypeDecl) := pure []) :
+    CoreE.EProgram × Option String :=
   let act : W (List (CoreE.EVar × TyId) × TyId × Code) := do
     let c ← modifyGet fun w => let (c, tables) := w.tables.named "Ctx"; (c, { w with tables })
     let ctx ← modifyGet (·.fresh "ctx" c)
@@ -76,6 +79,7 @@ def written {ps : List Ty} {t : Ty} (m : Vals ps → W (Val t)) (N : Names := na
     let b ← (← m vs).give outer .none
     return ((ctx, c) :: xs, j, b.code)
   let ((xs, j, code), w) := act {}
+  let (decls, w) := decls w
   let outputs := if t = .void then [] else [j]
   let d : DraftEntry := { name := "f", params := xs, outputs, body := w.fold (if t = .void then .seq code (.ret []) else .ret [code])
                           vars := w.vars.mapIdx fun i n => s!"{n}_{i}", labels := w.labels }
@@ -85,7 +89,7 @@ def written {ps : List Ty} {t : Ty} (m : Vals ps → W (Val t)) (N : Names := na
   let (_, T) := T.raiser "SlotEmpty"
   let k : Contract := { name := "f", typeParams := #[], inputs := (xs.map (·.2)).toArray, outputs := outputs.toArray, delta := some false
                         thread := none, version := none, exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩], effects := #[] }
-  let sigma : Program := { types := T.types, typeDecls := #[.data "Result" #["T", "E"] sum], storages := T.storages.rows
+  let sigma : Program := { types := T.types, typeDecls := #[.data "Result" #["T", "E"] sum] ++ decls.toArray, storages := T.storages.rows
                            prims := T.prims.rows, requests := T.requests.rows, contracts := T.contracts.rows.push k
                            insts := T.insts.rows, entries := #[] }
   match d.entry? with
