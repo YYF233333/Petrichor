@@ -1,0 +1,74 @@
+# §4.2.1: what an assignment, an argument or a place in a container copies, and what it shares.
+
+struct Box:
+	var n: int
+	var marks: Array[int] = []
+
+func change(b: Box, xs: Array[int], p: PackedInt32Array, v: Variant) -> void:
+	b.n = 9
+	b.marks.append(9)
+	xs.append(9)
+	p.append(9)
+	(v as Dictionary).unwrap()["k"] = 9
+
+
+#> 4.2.1a 4.2.1b 4.2.1d: an argument is copied if it is a struct and shared if it is a container, also in a Variant
+#> call arguments()
+#>   Box(n = 1, marks = [9])
+#>   [9]
+#>   [9]
+#>   9
+@reflect func arguments() -> void:
+	var b := Box(n = 1)
+	var xs: Array[int] = []
+	var p := PackedInt32Array()
+	var d: Dictionary = {"k": 1}
+	change(b, xs, p, d)
+	print(b)
+	print(xs)
+	print(p)
+	print(d["k"])
+
+
+#> 4.2.1a: options, enums and results copy the struct in them
+#> call in_other_values()
+#>   Some(Box(n = 1, marks = []))
+#>   Some(Box(n = 2, marks = []))
+#>   Ok(Box(n = 1, marks = []))
+@reflect func in_other_values() -> void:
+	var a: Box? = Box(n = 1)
+	var b := a
+	if b != None:
+		b.n = 2
+	print(a)
+	print(b)
+	var box := Box(n = 1)
+	var r: Result[Box, int] = Ok(box)
+	box.n = 3
+	print(r)
+
+
+#> 4.2.1b: a new array in a variable leaves the others with the old one
+#> call new_array()
+#>   [1, 2]
+#>   [3]
+@reflect func new_array() -> void:
+	var a := [1]
+	var b := a
+	a.append(2)
+	a = [3]
+	print(b)
+	print(a)
+
+
+#> 4.2.1a: a vector in a dictionary is a value, a change to a copy stays there
+#> call vectors()
+#>   (0, 0)
+#>   (5, 0)
+@reflect func vectors() -> void:
+	var d := {"at": Vector2i(0, 0)}
+	var at := d["at"]
+	at.x = 5
+	print(d["at"])
+	d["at"].x = 5
+	print(d["at"])

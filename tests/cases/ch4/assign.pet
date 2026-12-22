@@ -251,3 +251,25 @@ func key(k: String) -> String:
 		b.at.x = 5
 		b.at.x += 1
 	print(b)
+
+
+class Unit:
+	var list: Array[Unit] = []
+	var at: Vector2i = Vector2i(0, 0):
+		set(v):
+			print("set ", v)
+			at = v
+			list.clear()
+
+
+#> 4.3.2.2a: an object on the way is found once, whatever a setter does to the array it was in
+#> call found_once()
+#>   index
+#>   set (3, 0)
+#>   (3, 0) 0
+@reflect func found_once() -> void:
+	var units: Array[Unit] = [Unit.new()]
+	var unit := units[0]
+	unit.list = units
+	units[say("index", 0)].at.x += 3
+	print(unit.at, " ", len(units))

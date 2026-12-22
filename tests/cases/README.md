@@ -64,6 +64,7 @@ lines of a step and its errors as two sequences.
 | `release build` | runs a release build, the default is a debug build (§4.1.1). It is the first step |
 | `new` | makes an object of the file's class without arguments. Every case begins with it; it is written only if something is seen |
 | `call NAME(ARGS)` | calls a method of the object by name (§6.3.2), as an entry of its own, between two frames. The arguments are literals, `INF` and `NAN` |
+| `frame` | lets one frame of the main loop pass |
 
 Every case is a run of its own, with no class initialized. After its last step
 the host lets go of the object; what is seen then does not count.

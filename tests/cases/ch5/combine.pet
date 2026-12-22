@@ -1,0 +1,173 @@
+# §5.3.4: `Task.all` and `Task.any`, and who goes on first when one task ends.
+
+signal a(value: int)
+signal b(value: int)
+
+async func on_a() -> int:
+	return await a
+
+async func on_b() -> int:
+	return await b
+
+async func fail(zero: int) -> int:
+	return 1 / zero
+
+async func at_once(v: int) -> int:
+	return v
+
+async func show_any(name: String, ts: Array[Task[int]]) -> void:
+	print(name, " ", await Task.any(ts))
+
+async func show_all(name: String, ts: Array[Task[int]]) -> void:
+	await Task.all(ts)
+	print(name, " done")
+
+async func show(name: String, t: Task[int]) -> void:
+	print(name, " ", await t)
+
+func keep(t: Task[int]) -> Task[int]:
+	t.detach()
+	return t
+
+@reflect func emit_a(value: int) -> void:
+	a.emit(value)
+	print("emitted")
+
+@reflect func emit_b(value: int) -> void:
+	b.emit(value)
+	print("emitted")
+
+
+#> 5.3.4.2e: `any` gives the place of the first to end, `all` waits for the last; neither stops the others
+#> call both()
+#> call emit_b(1)
+#>   any 1
+#>   emitted
+#> call emit_a(2)
+#>   all done
+#>   first 2
+#>   emitted
+@reflect func both() -> void:
+	var t1 := keep(on_a())
+	var t2 := keep(on_b())
+	show_any("any", [t1, t2]).detach()
+	show_all("all", [t1, t2]).detach()
+	show("first", t1).detach()
+
+
+#> 5.3.4.2e: of several that have ended the first in the array counts, also when it is there twice
+#> call ended_before()
+#>   any 1
+#>   again 0
+#>   all done
+@reflect func ended_before() -> void:
+	var waiting := keep(on_a())
+	var one := at_once(1)
+	var two := at_once(2)
+	show_any("any", [waiting, two, one]).detach()
+	show_any("again", [one, one]).detach()
+	show_all("all", [one, two, one]).detach()
+
+
+#> 5.3.4.2e 5.3.4.2b: of nothing, all have ended, but none is the first
+#> call of_nothing()
+#>   all done
+#>   ! EmptyTasks at `Task.any(ts)`
+@reflect func of_nothing() -> void:
+	show_all("all", []).detach()
+	show_any("any", []).detach()
+
+
+#> 5.3.4.2e: a task that is stopped or fails ends both, `any` and `all`
+#> call one_stopped()
+#>   any cancelled 0
+#>   all cancelled 0
+#>   stopped
+@reflect func one_stopped() -> void:
+	var t := on_a()
+	var other := keep(on_b())
+	report("any", show_any("not reached", [other, t])).detach()
+	report("all", show_all("not reached", [other, t])).detach()
+	t.cancel()
+	print("stopped")
+
+async func report(name: String, t: Task[void]) -> void:
+	match await t.settled():
+		Finished: print(name, " finished")
+		Cancelled(var reason): print(name, " cancelled ", reason)
+
+
+#> 5.3.4.2e 5.3.4.1: and the error is that of the task, reported once
+#> call one_fails()
+#>   end
+#>   ! IntDivByZero at `1 / zero`
+@reflect func one_fails() -> void:
+	var t := keep(fail(0))
+	var other := keep(on_b())
+	show_all("not reached", [other, t]).detach()
+	print("end")
+
+
+#> 5.3.4.2e 4.1.2.3: the tasks are those in the array at the call
+#> call array_changed()
+#> call emit_a(1)
+#>   any 0
+#>   emitted
+@reflect func array_changed() -> void:
+	var ts := [keep(on_a())]
+	show_any("any", ts).detach()
+	ts[0] = keep(on_b())
+
+
+#> 5.3.4.3 5.3.4.3b: who ends first is settled before anyone who waits goes on
+#> call wave_first()
+#> call emit_a(1)
+#>   waiter emits b
+#>   waiter done
+#>   any 1
+#>   emitted
+@reflect func wave_first() -> void:
+	var t1 := keep(on_a())
+	var t2 := keep(on_b())
+	emits_b(t1).detach()
+	show_any("any", [t2, t1]).detach()
+
+async func emits_b(t: Task[int]) -> void:
+	await t
+	print("waiter emits b")
+	b.emit(5)
+	print("waiter done")
+
+
+#> 5.3.4.3a 5.3.4.3c: those who wait go on in the order in which they began to wait
+#> call in_order()
+#> call emit_a(9)
+#>   one 9
+#>   two 9
+#>   three 9
+#>   emitted
+@reflect func in_order() -> void:
+	var t := keep(on_a())
+	show("one", t).detach()
+	show("two", t).detach()
+	show("three", t).detach()
+
+
+#> 5.3.4.3c: one who is stopped by one before does not go on
+#> call stopped_by_first()
+#> call emit_a(9)
+#>   stops the next
+#>   emitted
+var next: Task[void]? = None
+
+@reflect func stopped_by_first() -> void:
+	var t := keep(on_a())
+	stops_next(t).detach()
+	var n := show("not reached", t)
+	n.detach()
+	next = n
+
+async func stops_next(t: Task[int]) -> void:
+	await t
+	print("stops the next")
+	next.unwrap().cancel()

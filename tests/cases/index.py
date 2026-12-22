@@ -27,7 +27,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 KINDS = re.compile(r"^fault (\w+)", re.M).findall((ROOT / "tests" / "core-e" / "pending" / "methods.txt").read_text(encoding="utf-8"))
-STEPS = re.compile(r"release build|new|call \w+\(.*\)")
+STEPS = re.compile(r"release build|new|frame|call \w+\(.*\)")
 ADDRESS = r"\d(?:\.\d+)+(?:[a-z]\d*)*"
 FAILURE = re.compile(r"! (\w+|\?) at `([^`]+)`")
 REFUSAL = re.compile(r"#! ([a-z_]+) at `([^`]+)`")

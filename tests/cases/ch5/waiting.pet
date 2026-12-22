@@ -1,0 +1,248 @@
+class_name WaitingCases
+# §5.3.3 and §5.3.4: how a wait ends, and why.
+
+signal go(value: int)
+signal moved(x: int, y: int)
+signal plain()
+@reflect signal open(a: int, b: int)
+
+var kept: Task[int]? = None
+
+class Station extends Node:
+	signal arrived(train: int)
+
+	async func own_wait() -> int:
+		var held := Item.new("train")
+		return await arrived
+
+	func start_own() -> Task[int]:
+		var t := own_wait()
+		t.detach()
+		return t
+
+
+async func wait(name: String) -> int:
+	var held := Item.new(name)
+	return await go
+
+async func watch(name: String, t: Task[int]) -> void:
+	match await t.settled():
+		Finished(var v): print(name, " finished ", v)
+		Cancelled(var reason): print(name, " cancelled ", reason)
+
+@reflect func emit_go(value: int) -> void:
+	go.emit(value)
+	print("emitted")
+
+
+#> 5.3.4.1 5.3.3a: `settled` makes a value of the end of a task; stopping is reason 0
+#> call settled()
+#>   drop a
+#>   a cancelled 0
+#>   stopped
+#>   b finished 4
+@reflect func settled() -> void:
+	var a := wait("a")
+	watch("a", a).detach()
+	a.cancel()
+	print("stopped")
+	watch("b", at_once(4)).detach()
+
+async func at_once(v: int) -> int:
+	return v
+
+
+#> 5.3.4.1: a task can be waited for more than once, before and after its end
+#> call waited_twice()
+#> call emit_go(3)
+#>   drop a
+#>   first finished 3
+#>   second finished 3
+#>   emitted
+#> call waited_again()
+#>   third finished 3
+@reflect func waited_twice() -> void:
+	var a := wait("a")
+	watch("first", a).detach()
+	watch("second", a).detach()
+	a.detach()
+	kept = a
+
+@reflect func waited_again() -> void:
+	watch("third", kept.unwrap()).detach()
+
+
+#> 5.3.4.1: stopping the one that waits does not stop what it waits for
+#> call stop_waiting()
+#>   stopped
+#> call emit_go(1)
+#>   drop a
+#>   still finished 1
+#>   emitted
+@reflect func stop_waiting() -> void:
+	var a := wait("a")
+	a.detach()
+	watch("still", a).detach()
+	var w := watch("stopped", a)
+	w.cancel()
+	print("stopped")
+
+
+#> 5.3.3b 5.3.3d 4.3.1.3: a task does not keep its object; when that goes, the reason is 1, also if its signal goes with it
+#> call object_goes()
+#>   freeing
+#>   drop train
+#>   own cancelled 1
+#>   freed
+@reflect func object_goes() -> void:
+	var s := Station.new()
+	watch("own", s.start_own()).detach()
+	print("freeing")
+	s.free()
+	print("freed")
+
+
+#> 5.3.3c: when only the source of the signal goes, the reason is 2
+#> call source_goes()
+#>   drop held
+#>   other cancelled 2
+#>   freed
+@reflect func source_goes() -> void:
+	var s := Station.new()
+	var t := wait_for(s)
+	watch("other", t).detach()
+	s.free()
+	print("freed")
+
+async func wait_for(s: Station) -> int:
+	var held := Item.new("held")
+	return await s.arrived
+
+
+#> 5.3.3a 5.3.3d 5.3.2.1a: a task stopped with its parent gets the parent's reason, one that its parent leaves gets 0
+#> call reason_passed_on()
+#>   child cancelled 1
+#>   freed
+#>   left behind cancelled 0
+@reflect func reason_passed_on() -> void:
+	var p := Parent.new()
+	p.start(self)
+	watch("child", p.child.unwrap()).detach()
+	p.free()
+	print("freed")
+	leaves_child().detach()
+
+async func leaves_child() -> void:
+	watch("left behind", wait_quietly()).detach()
+
+class Parent extends Node:
+	signal never(x: int)
+	var child: Task[int]? = None
+
+	func start(cases: WaitingCases) -> void:
+		run(cases).detach()
+
+	async func run(cases: WaitingCases) -> void:
+		child = cases.wait_quietly()
+		await never
+
+async func wait_quietly() -> int:
+	return await go
+
+
+#> 5.3.4.2c: `Task.of` listens from the call on, `await` from the wait on
+#> call listens()
+#>   7
+#>   waiting
+#> call emit_go(8)
+#>   8
+#>   emitted
+@reflect func listens() -> void:
+	listener().detach()
+
+async func listener() -> void:
+	var t := Task.of(go)
+	go.emit(7)
+	print(await t)
+	go.emit(6)
+	print("waiting")
+	print(await go)
+
+
+#> 5.3.4.2c 3.4.3b: a signal with several parameters gives a record of them, one without any nothing
+#> call records()
+#> call emit_moved()
+#>   3 4
+#>   (x = 3, y = 4)
+@reflect func records() -> void:
+	recorder().detach()
+
+async func recorder() -> void:
+	var at := await moved
+	print(at.x, " ", at.y)
+	print(at)
+	await plain
+	print("not reached")
+
+@reflect func emit_moved() -> void:
+	moved.emit(3, 4)
+
+
+#> 5.3.4.2c 3.4.3a: through a bare `Signal` it is an array, one value or nil
+#> call bare_records()
+#>   [1, 2]
+@reflect func bare_records() -> void:
+	bare_recorder(open).detach()
+	open.emit(1, 2)
+
+async func bare_recorder(s: Signal) -> void:
+	print(await s)
+
+
+#> 5.3.4.2d: a delay of 0 still waits for a frame
+#> call delayed()
+#>   started
+#>   after
+#> frame
+#>   later
+@reflect func delayed() -> void:
+	delay_nothing().detach()
+	print("after")
+
+async func delay_nothing() -> void:
+	print("started")
+	await Task.delay(0.0)
+	print("later")
+
+
+#> 5.3.4.2b: a time below zero fails at the call and leaves no task
+#> call negative_delay()
+#>   ! DelaySeconds at `Task.delay(-1.0)`
+@reflect func negative_delay() -> void:
+	var t := Task.delay(-1.0)
+	print("not reached")
+
+
+#> 4.3.2.1 4.3.1.1b: a wait that is stopped releases what the statement holds and stores nothing
+#> call stopped_in_statement()
+#>   drop argument
+#>   drop own
+#>   0
+var stored := 0
+
+@reflect func stopped_in_statement() -> void:
+	var t := store_later()
+	t.cancel()
+	print(stored)
+
+async func store_later() -> void:
+	var own := Item.new("own")
+	places(1)[0] = length(Item.new("argument"), await go)
+	stored = 1
+
+func places(n: int) -> Array[int]:
+	print("not reached")
+	return [n]
+
+func length(i: Item, n: int) -> int:
+	return len(i.name) + n

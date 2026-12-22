@@ -1,0 +1,113 @@
+# §2.7 at run time: what a type argument changes in what a program does.
+
+func wrapped[T](x: T) -> T?:
+	return x
+
+func first[T](xs: Array[T]) -> T?:
+	return None if xs.is_empty() else xs[0]
+
+func default_of[T: Default]() -> T:
+	var xs: Array[T] = []
+	xs.resize(1)
+	return xs[0]
+
+func same_key[K](a: K, b: K) -> bool:
+	var d: Dictionary[K, int] = {a: 1}
+	return b in d
+
+func highest[T: Ord](xs: Array[T]) -> T:
+	var best := xs[0]
+	for x in xs:
+		if best < x:
+			best = x
+	return best
+
+func of_type[X: Node](nodes: Array[Node]) -> int:
+	var n := 0
+	for node in nodes:
+		if node is X:
+			n += 1
+	return n
+
+
+#> 3.1.1.3d 2.7.3.2a: `T` to `T?` adds a layer for every `T`, also for one that has layers
+#> call layers()
+#>   Some(1)
+#>   Some(None)
+#>   Some(None)
+#>   None
+#>   Some(<null>)
+@reflect func layers() -> void:
+	var none: int? = None
+	print(wrapped(1))
+	print(wrapped(none))
+	print(first([none]))
+	print(first[int?]([]))
+	print(wrapped[Variant](null))
+
+
+#> 2.7.1.2b1 2.7.1.2b2 2.7.1.2d: what is asked of a type argument is done as its type does it
+#> call abilities()
+#>   0
+#>   None
+#>   []
+#>   Some(3)
+#>   Err(1)
+#>   true
+#>   false
+@reflect func abilities() -> void:
+	print(default_of[int]())
+	print(default_of[int?]())
+	print(default_of[Array[int]]())
+	var options: Array[int?] = [None, 3, 1]
+	print(highest(options))
+	var results: Array[Result[int, int]] = [Ok(5), Err(1), Ok(7)]
+	print(highest(results))
+	print(same_key(NAN, NAN))
+	print(same_key[Variant](1, 1.0))
+
+
+#> 3.1.3 2.7.1.2a: a test for a type parameter is one for the class of this call
+#> call tested()
+#>   1
+#>   2
+@reflect func tested() -> void:
+	var a := Node2D.new()
+	var b := Node.new()
+	print(of_type[Node2D]([a, b]))
+	print(of_type[Node]([a, b]))
+	a.free()
+	b.free()
+
+
+class Store[T]:
+	static var made := count()
+	static var used := 0
+
+	static func count() -> int:
+		print("start")
+		return 1
+
+	static func use() -> int:
+		used += 1
+		return used
+
+class IntStore extends Store[int]:
+	pass
+
+const Alias = Store[int]
+
+
+#> 2.7.3.3c 5.2.1a3: each set of type arguments has static variables of its own, an alias and a subclass share them
+#> call static_state()
+#>   start
+#>   1
+#>   start
+#>   1
+#>   2
+#>   3
+@reflect func static_state() -> void:
+	print(Store[int].use())
+	print(Store[String].use())
+	print(Alias.use())
+	print(IntStore.use())

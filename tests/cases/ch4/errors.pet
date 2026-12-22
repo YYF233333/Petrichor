@@ -207,3 +207,16 @@ class Guest:
 		if what == NOTIFICATION_PREDELETE:
 			var now := room.and_then(func(r: Room): return r.guest)
 			print("drop ", title, now.map(func(g: Guest): return ", now " + g.title).unwrap_or(""))
+
+
+#> 4.1.3.1c: an error is no value: `Err`, None and an error code are, and go on
+#> call only_values()
+#>   Err(1)
+#>   false
+#>   ! IntDivByZero at `1 % zero`
+@reflect func only_values() -> void:
+	var r: Result[int, int] = Err(1)
+	print(r)
+	print(OK == ERR_CANT_OPEN)
+	var from_error: Result[int, int] = Ok(1 % zero)
+	print("not reached ", from_error)

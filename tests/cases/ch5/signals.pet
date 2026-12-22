@@ -1,0 +1,183 @@
+# §5.3.5: signals of the language.
+
+signal hit(power: int)
+
+var calls := 0
+
+func on_hit(power: int) -> void:
+	print("on_hit ", power)
+
+func on_hit_too(power: int) -> void:
+	print("on_hit_too ", power)
+
+@reflect func emit_hit(power: int) -> void:
+	hit.emit(power)
+	print("emitted")
+
+
+#> 5.3.5.2a 4.1.1.1b: the arguments first, then the functions in the order in which they were connected
+#> call in_order()
+#>   argument
+#>   on_hit_too 4
+#>   on_hit 4
+@reflect func in_order() -> void:
+	hit.connect(on_hit_too)
+	hit.connect(on_hit)
+	hit.emit(argument())
+
+func argument() -> int:
+	print("argument")
+	return 4
+
+
+#> 5.3.5.1b: connecting the same function twice is an error, connecting two lambdas is not
+#> call lambdas()
+#>   lambda 1
+#>   lambda 1
+#> call connected_twice()
+#>   ! ConnectFailed at `hit.connect(on_hit)`
+#> call emit_hit(2)
+#>   lambda 2
+#>   lambda 2
+#>   on_hit 2
+#>   emitted
+@reflect func lambdas() -> void:
+	for i in 2:
+		hit.connect(func(p: int): print("lambda ", p))
+	hit.emit(1)
+
+@reflect func connected_twice() -> void:
+	for i in 2:
+		hit.connect(on_hit)
+
+
+#> 5.3.5.1a 5.3.5.1b 5.3.5.1c: counted connections are called once, and end when the count is used up
+#> call counted()
+#>   on_hit 1
+#>   true
+#>   false
+#>   on_hit 2
+#>   true
+#>   false
+#>   ! ? at `hit.disconnect(on_hit_too)`
+@reflect func counted() -> void:
+	hit.connect(on_hit)
+	hit.connect(on_hit, CONNECT_REFERENCE_COUNTED)
+	hit.emit(1)
+	print(hit.is_connected(on_hit))
+	hit.disconnect(on_hit)
+	print(hit.is_connected(on_hit))
+	hit.connect(on_hit, CONNECT_REFERENCE_COUNTED)
+	hit.connect(on_hit, CONNECT_REFERENCE_COUNTED)
+	hit.disconnect(on_hit)
+	hit.emit(2)
+	print(hit.is_connected(on_hit))
+	hit.disconnect(on_hit)
+	print(hit.is_connected(on_hit))
+	hit.disconnect(on_hit_too)
+
+
+#> 5.3.5.2b: a one-shot connection is gone before its function runs
+#> call one_shot()
+#>   once 1, connected false
+#>   once 1 ends
+@reflect func one_shot() -> void:
+	hit.connect(once, CONNECT_ONE_SHOT)
+	hit.emit(1)
+	hit.emit(9)
+
+func once(power: int) -> void:
+	print("once ", power, ", connected ", hit.is_connected(once))
+	if power == 1:
+		hit.emit(2)
+	print("once ", power, " ends")
+
+
+#> 5.3.5.2b: a counted one-shot connection is used up one emission at a time
+#> call one_shot_counted()
+#>   on_hit 1
+#>   on_hit 2
+@reflect func one_shot_counted() -> void:
+	var flags := CONNECT_ONE_SHOT | CONNECT_REFERENCE_COUNTED
+	hit.connect(on_hit, flags)
+	hit.connect(on_hit, flags)
+	hit.emit(1)
+	hit.emit(2)
+	hit.emit(3)
+
+
+#> 5.3.5.2b 5.3.5.2c: what is connected or disconnected on the way counts for the next emission
+#> call changed_on_the_way()
+#>   changes 1
+#>   on_hit 1
+#>   second
+#>   on_hit_too 2
+@reflect func changed_on_the_way() -> void:
+	hit.connect(changes, CONNECT_ONE_SHOT)
+	hit.connect(on_hit)
+	hit.emit(1)
+	print("second")
+	hit.emit(2)
+
+func changes(power: int) -> void:
+	print("changes ", power)
+	hit.disconnect(on_hit)
+	hit.connect(on_hit_too)
+
+
+class Listener extends Node:
+	var name_shown := "listener"
+
+	func on_hit(power: int) -> void:
+		print(name_shown, " ", power)
+
+	async func on_hit_slowly(power: int) -> void:
+		print("slowly ", power)
+		await Task.delay(0.0)
+		print("not reached")
+
+
+#> 5.3.5.2c 4.2.3.1: a connection does not hold its object, and one whose object is gone is passed over
+#> call listener_gone()
+#>   listener 1
+#>   on_hit 1
+#>   on_hit 2
+@reflect func listener_gone() -> void:
+	var l := Listener.new()
+	hit.connect(l.on_hit)
+	hit.connect(on_hit)
+	hit.emit(1)
+	l.free()
+	hit.emit(2)
+
+
+#> 5.3.5.2c 5.3.1a3 5.3.5.1c: an async method starts a task of its own object
+#> call async_listener()
+#>   slowly 1
+#>   true
+#>   emitted
+#> frame
+@reflect func async_listener() -> void:
+	var l := Listener.new()
+	hit.connect(l.on_hit_slowly)
+	hit.emit(1)
+	print(hit.is_connected(l.on_hit_slowly))
+	print("emitted")
+	l.free()
+
+
+#> 5.3.5.2c 5.3.1a1: a function connected keeps no task beyond its own call
+#> call listener_leaves_task()
+#>   start
+#>   drop task
+#>   emitted
+@reflect func listener_leaves_task() -> void:
+	hit.connect(func(p: int):
+		print("start")
+		var t := holds_item())
+	hit.emit(1)
+	print("emitted")
+
+async func holds_item() -> void:
+	var held := Item.new("task")
+	await Task.delay(0.0)
