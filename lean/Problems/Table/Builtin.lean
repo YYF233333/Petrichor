@@ -212,7 +212,7 @@ def around : Builtin.Around := { self := some (.cls (.engine Front.Word.Node) []
       let (e, n) := wrongAt s!"{kindOf t}.{Front.words.getD w.toNat "?"}" (Builtin.methods t w around) [[]] (List.range 5)
       found := found ++ e
       forms := forms + n
-  for argument in ([.signal () [], .signal () [int], .signal () [str]] : List Ty) do
+  for argument in ([.signal () [], .signal () [int], .signal () [str], .signal () [int, str]] : List Ty) do
     for w in words do
       let (e, n) := wrongAt s!"Task.{Front.words.getD w.toNat "?"}" (Builtin.statics .task w { argument := some argument })
         [[], [int], [str], [.void]] [1]
@@ -238,6 +238,11 @@ def codeOf (es : List Builtin.Entry) (given : Nat) : String :=
 #guard (Builtin.methods (fn [int] int) Front.Word.callv { argument := some (.array str) }).isEmpty
 #guard (Builtin.methods (.task int) Front.Word.detach).map (·.extra) == [some .self]
 #guard (Builtin.methods (.signal () [int]) Front.Word.connect { target := some int }).map (·.extra) == [some .target]
+-- A task that waits for two values gives a record, which is their tuple in Core-E.
+#guard (Builtin.statics .task Front.Word.of { argument := some (.signal () [int, str]), names := [4, 5] }).map (·.result []) ==
+  [.task (.record [4, 5] [int, str])]
+#guard ((codeOf (Builtin.statics .task Front.Word.of { argument := some (.signal () [int, str]), names := [4, 5] }) 1).splitOn
+  "-> (Task[(int, String)])").length == 2
 #guard (Builtin.statics .task Front.Word.any).map (·.result [int]) == [.task int, .task int]
 
 /-! ## The engine's API -/

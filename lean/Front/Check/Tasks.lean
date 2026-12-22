@@ -46,7 +46,12 @@ def emitted : (ps : List Ty) → Form (.signal () ps :: ps) .void
   | ps => of2 (request · `signal.emit [payload ps] [0, 1] { yields := true, fails := true }) (.arg 0)
       (.row (together ps) (Host.operands [.signal () ps] ps))
 
-/-- `s.connect(f, flags = 0)` and its kin on a signal with the parameters `ps`. -/
+/-- `s.connect(f, flags = 0)` and its kin on a signal with the parameters `ps`.
+
+With the flag `CONNECT_APPEND_SOURCE_OBJECT` the sender comes after the values, which the row
+does not know. Calls look at the flags: where they are a constant with that bit, `f` has to
+take one more argument of the sender's type. Where they are no constant, only what the signal
+delivers is checked (§3.4.1). -/
 def ofSignal (ps : List Ty) (n : NameId) (around : Around) : List Entry :=
   let S : Ty := .signal () ps
   match n with
@@ -93,10 +98,7 @@ such tasks need no common type (§3.4.2). -/
 def asItem (r : Ty) (_ : Names) : Row [.task r] anyTask := sameAs
 
 /-- `Task.n(...)`. The first entry of `all` and `any` takes an array, the second what calls make
-of a literal by `asItem`.
-
-A signal with several parameters has no entry yet. Its task gives a record, and what the
-library makes of the tuple that the signal delivers is not settled. -/
+of a literal by `asItem`. -/
 def ofTasks (n : NameId) (around : Around) : List Entry :=
   let both (r : Ty) (row : Names → Row [.array anyTask] (.task r)) : List Entry :=
     [{ vars := 1, params := fun | [t] => [.array (.task t)] | _ => [], least := 1, result := fun _ => .task r
@@ -109,10 +111,9 @@ def ofTasks (n : NameId) (around : Around) : List Entry :=
   | Front.Word.all, _ => both .void Library.task_all
   | Front.Word.any, _ => both int Library.task_any
   | Front.Word.of, some (.signal _ ps) =>
-    if ps.length ≤ 1 then
-      [.plain [.signal () ps] (.task (payload ps))
-        (of1 (request · `task.of [payload ps] [0] { yields := true, fails := true, ctx := true, tag := "started" }) (.arg 0))]
-    else []
+    let given := if ps.length ≤ 1 then payload ps else .record around.names ps
+    [.plain [.signal () ps] (.task given)
+      (of1 (request · `task.of [payload ps] [0] { yields := true, fails := true, ctx := true, tag := "started" }) (.arg 0))]
   | _, _ => []
 
 /-! ## Functions with a signature -/

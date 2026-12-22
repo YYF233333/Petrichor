@@ -85,7 +85,8 @@ type layer never gives or gets one. -/
 def anyTask : Ty := .task (.record [] [])
 
 /-- What a signal with these parameters delivers: nothing, one value, or a tuple of several,
-whose names are no part of its type (§3.4.3). -/
+whose names are no part of its type (§3.4.3). In Core-E it is what the record is that a program
+gets of it. -/
 def payload : List Ty → Ty
   | [] => .void
   | [t] => t
@@ -115,8 +116,9 @@ def Names.rows (N : Names) (t : Ty) (is : List TyId) : TyRow × List (TyId → T
   -- One parameter stands alone. The names of several are no part of the type (§3.4.3).
   | .signal _ [_] => app "Signal"
   | .signal _ ps => ((.tuple is.toArray, ps.foldl (fun w p => w.with (N.weight p)) {}), [fun i => (.named "Signal" #[i], held)])
-  | .record [] _ => ((.tuple is.toArray, held), [])
-  | .record ns _ => ((.record ((ns.map N.field).zip is).toArray, held), [])
+  -- Its fields go by their places. The names belong to a declaration, so one type of a signal
+  -- can come with several (§3.4.3), and a type that held them would be two for one value.
+  | .record .. => ((.tuple is.toArray, held), [])
   | .param p => app (if p.owner.file = library then String.singleton (.ofNat p.idx) else N.param p)
   | .func async req opt rest _ =>
     let ps := (is.drop 1).take (req.length + opt.length)

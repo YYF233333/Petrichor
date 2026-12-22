@@ -72,6 +72,8 @@ structure Around where
   /-- The type of the only argument, where no type variable can stand for what it says: of
   the signal in `Task.of(s)`, and of the array in `f.callv(xs)`. -/
   argument : Option Ty := none
+  /-- The names of the fields of the record that a signal of several values gives (§3.4.3). -/
+  names : List NameId := []
 
 structure Entry where
   /-- How many type variables it has, those of the receiver first. -/
