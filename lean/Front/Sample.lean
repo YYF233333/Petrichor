@@ -169,7 +169,7 @@ def facts (ds : List (DeclId × Decl)) : (f : Fact) → f.Ans
     if o = some (nameOf "Node") ∧ n = nameOf "ProcessMode" then
       some ⟨[(nameOf "PROCESS_MODE_INHERIT", 0)], false, true⟩
     else none
-  | .builtin _ => ⟨[], none⟩
+  | .builtin _ => ⟨[], none, false⟩
   | .operators .. => []
   | .resource .. => .missing
   | .nodes .. => ⟨[], [], true⟩

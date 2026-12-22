@@ -276,6 +276,7 @@ def putVal : ConstVal → Words → Words
   | .object i, r => 15 :: nat.put i r
   | .array of vs, r => 16 :: elemTag.put of (nat.put vs.length (putVals vs r))
   | .dict of kvs, r => 17 :: entryTag.put of (nat.put kvs.length (putEntries kvs r))
+  | .parts t vs, r => 18 :: builtin.put t (nat.put vs.length (putVals vs r))
 
 def putVals : List ConstVal → Words → Words
   | [], r => r
@@ -317,12 +318,14 @@ def getVal : Nat → Words → Option (ConstVal × Words)
       | 17 => (entryTag.get r).bind fun (t, r) => (nat.get r).bind fun (k, r) =>
           (getTy.getAll (fun r => (val r).bind fun (k, r) => (val r).map fun (v, r) => ((k, v), r)) k r).map
             fun (kvs, r) => (.dict t kvs, r)
+      | 18 => (builtin.get r).bind fun (t, r) => (nat.get r).bind fun (k, r) =>
+          (getTy.getAll val k r).map fun (vs, r) => (.parts t vs, r)
       | _ => none
 
 mutual
 def height : ConstVal → Nat
   | .some v | .ok v | .err v => height v + 1
-  | .array _ vs | .fields _ vs => heights vs + 1
+  | .array _ vs | .fields _ vs | .parts _ vs => heights vs + 1
   | .dict _ kvs => entryHeights kvs + 1
   | _ => 1
 def heights : List ConstVal → Nat
@@ -342,6 +345,7 @@ theorem getVal_put (v : ConstVal) (r : Words) (n : Nat) (h : height v ≤ n) : g
   | fields d vs => simp only [height] at h; simp [putVal, getVal, declId.law, nat.law, getVals_put vs r n (by omega)]
   | array t vs => simp only [height] at h; simp [putVal, getVal, elemTag.law, nat.law, getVals_put vs r n (by omega)]
   | dict t kvs => simp only [height] at h; simp [putVal, getVal, entryTag.law, nat.law, getEntries_put kvs r n (by omega)]
+  | parts t vs => simp only [height] at h; simp [putVal, getVal, builtin.law, nat.law, getVals_put vs r n (by omega)]
   | _ => simp [putVal, getVal, bool.law, int64.law, word64.law, string.law, enumRef.law, word.law, builtin.law, nat.law]
 
 theorem getVals_put (vs : List ConstVal) (r : Words) (n : Nat) (h : heights vs ≤ n) :
@@ -375,6 +379,10 @@ theorem height_le (v : ConstVal) (r : Words) : height v + r.length ≤ (putVal v
   | fields d vs =>
     have := heights_le vs r; have := nat.grows vs.length (putVals vs r)
     have := declId.grows d (nat.put vs.length (putVals vs r))
+    simp only [putVal, height, List.length_cons]; omega
+  | parts t vs =>
+    have := heights_le vs r; have := nat.grows vs.length (putVals vs r)
+    have := builtin.grows t (nat.put vs.length (putVals vs r))
     simp only [putVal, height, List.length_cons]; omega
   | dict t kvs =>
     have := entryHeights_le kvs r; have := nat.grows kvs.length (putEntries kvs r)
@@ -464,7 +472,8 @@ def hostEnum : Codec HostEnum :=
     (fun x => (x.cases, x.bitfield, x.hasZero)) (fun _ => rfl)
 
 def hostBuiltin : Codec HostBuiltin :=
-  ((list hostFunc).pair (option view)).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.create, x.index)) (fun _ => rfl)
+  ((list hostFunc).pair ((option view).pair bool)).iso (fun (a, b, c) => ⟨a, b, c⟩)
+    (fun x => (x.create, x.index, x.single)) (fun _ => rfl)
 
 def hostRef : Codec HostRef :=
   sum [⟨classRef, .cls⟩, ⟨builtin, .builtin⟩] (fun | .cls c => ⟨0, c⟩ | .builtin b => ⟨1, b⟩)

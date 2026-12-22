@@ -59,7 +59,12 @@ def Project.work (p : Project) (v : DeclView) : (i : Item) → i.Ans × DeclView
     match p.written.lookup (d, q) with
     | some w => v.solveType d q w
     | none => (((p.infer.lookup (d, q)).map (· v)).getD none, {})
-  | .const d => (items (.const d), {})
+  -- No case here writes a number.
+  | .const d => (match (v.casesBefore d).getLast? with
+      | none => .value (.int 0)
+      | some c => match v.item (.const c) with
+        | .value (.int n) => .value (.int (n + 1))
+        | _ => .failed, {})
   | .legal d => (p.isLegal v d, {})
   | i => ((inferInstance : Inhabited i.Ans).default, {})
 
@@ -93,6 +98,9 @@ def same : (i : Item) → i.Ans → i.Ans → Bool
   | .iface _, a, b => a == b
   | .type .., a, b => a == b
   | .legal _, a, b => a == b
+  | .const _, .value (.int a), .value (.int b) => a == b
+  | .const _, .failed, .failed => true
+  | .const _, _, _ => false
   | _, _, _ => true
 
 structure State where
@@ -174,7 +182,8 @@ def Project.items (p : Project) : List Item :=
     | .func => [.type d .result]
     | .var | .field => [.type d .value]
     | .const => [.alias d none]
-    | .case => if e.payload then [] else [.const d]
+    -- Where cases have fields, none has a number (§2.1.4).
+    | .case => if (e.parent.bind fun x => p.decls.lookup x).any (·.payload) then [] else [.const d]
     | _ => []) ++ [.legal d]
 
 /-- Everything the type relations can look up about `d`. -/
