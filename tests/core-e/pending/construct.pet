@@ -1,0 +1,7 @@
+class Probe:
+	var size := 1
+	var target: Item
+	func _init(n: int): size = n
+static func demo() -> int:
+	return Probe.new(3, target = pick()).size
+# Item is a class, and pick() a function that returns one.

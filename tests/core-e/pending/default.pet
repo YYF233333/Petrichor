@@ -1,0 +1,8 @@
+static func extra(near: Array[int]) -> Array[int]:
+	return []
+
+static func put(into: Array[int], what: Array[int] = extra(into)) -> int:
+	return into.size() + what.size()
+
+static func demo(xs: Array[int]) -> int:
+	return put(xs)

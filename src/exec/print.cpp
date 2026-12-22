@@ -1,6 +1,7 @@
 #include "exec/print.h"
 
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,48 @@ std::string commas(const std::vector<T> &p_items, F p_show) {
 	std::string out;
 	for (size_t i = 0; i < p_items.size(); i++) {
 		out += (i ? ", " : "") + p_show(p_items[i]);
+	}
+	return out;
+}
+
+// CoreK.quote: a string literal of the text.
+std::string quote(const std::string &p_text) {
+	std::string out = "\"";
+	for (const char c : p_text) {
+		switch (c) {
+			case '"':
+				out += "\\\"";
+				break;
+			case '\\':
+				out += "\\\\";
+				break;
+			case '\n':
+				out += "\\n";
+				break;
+			case '\r':
+				out += "\\r";
+				break;
+			case '\t':
+				out += "\\t";
+				break;
+			default:
+				if (uint8_t(c) < 0x20 || c == 0x7F) {
+					char digits[8];
+					std::snprintf(digits, sizeof(digits), "\\u{%x}", unsigned(uint8_t(c)));
+					out += digits;
+				} else {
+					out += c;
+				}
+		}
+	}
+	return out + "\"";
+}
+
+// CoreK.hexBits: a float by the 16 digits of its bits.
+std::string hex_bits(uint64_t p_bits) {
+	std::string out = "0x";
+	for (int shift = 60; shift >= 0; shift -= 4) {
+		out += "0123456789abcdef"[p_bits >> shift & 15];
 	}
 	return out;
 }
@@ -47,12 +90,23 @@ struct Printer {
 				return ty(node.as<TyNode::Option>().a) + "?";
 			case TyNode::TUPLE:
 				return "(" + list(node.as<TyNode::Tuple>().elems) + ")";
+			case TyNode::RECORD:
+				return "(" + fields(node.as<TyNode::Record>().fields) + ")";
 			case TyNode::SUM: {
 				const TyNode::Sum &sum = node.as<TyNode::Sum>();
 				if (sum.arms.empty()) {
 					return "{ }";
 				}
-				return "{ " + commas(sum.arms, [&](const std::pair<Str, std::vector<TyId>> &arm) { return s(arm.first) + "(" + list(arm.second) + ")"; }) + " }";
+				return "{ " + commas(sum.arms, [&](const std::pair<Str, std::vector<std::pair<Str, TyId>>> &arm) { return s(arm.first) + "(" + fields(arm.second) + ")"; }) + " }";
+			}
+			case TyNode::FUNC: {
+				const TyNode::Func &f = node.as<TyNode::Func>();
+				std::string out = "func(";
+				for (size_t i = 0; i < f.params.size(); i++) {
+					out += (i ? ", " : "") + ty(f.params[i]) + (f.params.size() <= i + f.opt ? " =" : "");
+				}
+				out += f.rest ? (f.params.empty() ? "..." : ", ...") + ty(*f.rest) : "";
+				return out + ") -> " + ty(f.res);
 			}
 			case TyNode::EMPTY_PLUS:
 				return "Empty+" + ty(node.as<TyNode::EmptyPlus>().a);
@@ -64,6 +118,20 @@ struct Printer {
 		return "";
 	}
 
+	// Fields, or a payload's positions, which may have no name.
+	std::string fields(const std::vector<std::pair<Str, TyId>> &p_fields) const {
+		return commas(p_fields, [this](const std::pair<Str, TyId> &x) { return s(x.first).empty() ? ty(x.second) : s(x.first) + ": " + ty(x.second); });
+	}
+
+	std::string names(const std::vector<Str> &p_names) const {
+		return commas(p_names, [this](Str x) { return s(x); });
+	}
+
+	// showArgs: `[a, b]`, or nothing where there are none.
+	std::string type_args(const std::vector<TyId> &p_args) const {
+		return p_args.empty() ? "" : "[" + types(p_args) + "]";
+	}
+
 	std::string types(const std::vector<TyId> &p_list) const {
 		return commas(p_list, [this](TyId t) { return ty(t); });
 	}
@@ -73,11 +141,17 @@ struct Printer {
 			case Lit::INT:
 				return std::to_string(p_lit.as<Lit::Int>().v);
 			case Lit::FLOAT:
-				return s(p_lit.as<Lit::Float>().text);
+				return hex_bits(p_lit.as<Lit::Float>().bits);
 			case Lit::BOOL:
 				return p_lit.as<Lit::Bool>().b ? "true" : "false";
 			case Lit::NONE:
 				return "None";
+			case Lit::STR:
+				return quote(s(p_lit.as<Lit::Str>().text));
+			case Lit::NAME:
+				return "&" + quote(s(p_lit.as<Lit::Name>().text));
+			case Lit::PATH:
+				return "^" + quote(s(p_lit.as<Lit::Path>().text));
 			case Lit::LOC:
 				return s(p_lit.as<Lit::Loc>().text);
 		}
@@ -88,7 +162,13 @@ struct Printer {
 		if (p_params.empty()) {
 			return "";
 		}
-		return "[" + commas(p_params, [this](const TypeParam &x) { return x.bound ? s(x.name) + ": " + ty(*x.bound) : s(x.name); }) + "]";
+		return "[" + commas(p_params, [this](const TypeParam &x) {
+			std::string out = s(x.name);
+			for (size_t i = 0; i < x.bounds.size(); i++) {
+				out += (i ? " & " : ": ") + ty(x.bounds[i]);
+			}
+			return out;
+		}) + "]";
 	}
 
 	std::string var(const std::vector<Str> &p_vars, VarId p_var) const {
@@ -103,15 +183,13 @@ struct Printer {
 	std::string fact(const std::vector<Str> &p_vars, const Fact &p_fact) const {
 		const std::string args = commas(p_fact.args, [&](const CArg &arg) -> std::string {
 			switch (arg.kind()) {
-				case CArg::POS:
-					return "#" + std::to_string(arg.as<CArg::Pos>().i);
 				case CArg::VAR:
 					return var(p_vars, arg.as<CArg::Var>().x);
 				case CArg::LIT:
 					return lit(arg.as<CArg::Lit>().l);
 				case CArg::READ: {
 					const CArg::Read &r = arg.as<CArg::Read>();
-					return "@" + s(r.s) + "(" + commas(r.locs, [&](const Atom &x) { return atom(p_vars, x); }) + ")";
+					return "@" + s(r.s) + type_args(r.targs) + "(" + commas(r.locs, [&](const Atom &x) { return atom(p_vars, x); }) + ")";
 				}
 			}
 			return "";
@@ -129,7 +207,7 @@ struct Printer {
 					return parg(leaf.as<PLeaf::Val>().a);
 				}
 				const PLeaf::Read &r = leaf.as<PLeaf::Read>();
-				return "@" + s(r.s) + "(" + commas(r.locs, parg) + ")";
+				return "@" + s(r.s) + type_args(r.targs) + "(" + commas(r.locs, parg) + ")";
 			});
 			out += " pre " + (s(pr.check).empty() ? t : s(pr.check) + "(" + t + ")") + " else " + s(pr.fault);
 		}
@@ -137,25 +215,57 @@ struct Printer {
 	}
 
 	std::string opref(const OpRef &p_op) const {
-		return p_op.args.empty() ? s(p_op.name) : s(p_op.name) + "[" + types(p_op.args) + "]";
+		return s(p_op.name) + type_args(p_op.args);
+	}
+
+	// showTypeDecl
+	std::string type_decl(const TypeDecl &d) const {
+		const auto head = [this](Str p_name, const std::vector<Str> &p_params) {
+			return "type " + s(p_name) + (p_params.empty() ? "" : "[" + names(p_params) + "]") + " = ";
+		};
+		const auto listed = [this](const char *p_word, const std::vector<TyId> &p_types) {
+			return p_types.empty() ? "" : p_word + type_args(p_types);
+		};
+		switch (d.kind()) {
+			case TypeDecl::CLS: {
+				const TypeDecl::Cls &c = d.as<TypeDecl::Cls>();
+				return head(c.name, c.params) + "class" + (c.base ? " extends " + s(*c.base) + type_args(c.base_args) : "") + (c.bound ? " bound" : "") + listed(" implements ", c.ifaces);
+			}
+			case TypeDecl::IFACE: {
+				const TypeDecl::Iface &c = d.as<TypeDecl::Iface>();
+				return head(c.name, c.params) + "interface" + listed(" extends ", c.parents);
+			}
+			case TypeDecl::DATA: {
+				const TypeDecl::Data &c = d.as<TypeDecl::Data>();
+				return head(c.name, c.params) + ty(c.body);
+			}
+			case TypeDecl::ENUM: {
+				const TypeDecl::Enum &c = d.as<TypeDecl::Enum>();
+				const std::string cases = commas(c.cases, [this](const std::pair<Str, int64_t> &x) { return s(x.first) + " = " + std::to_string(x.second); });
+				return "type " + s(c.name) + " = enum" + (c.is_open ? " open" : "") + (cases.empty() ? " { }" : " { " + cases + " }");
+			}
+		}
+		return "";
 	}
 
 	std::string storage(const Storage &st) const {
-		std::string out = "storage " + s(st.name) + "(" + types(st.locators) + "): " + ty(st.content);
+		std::string out = "storage " + s(st.name) + type_args(st.targs) + "(" + types(st.locators) + "): " + ty(st.content);
 		out += st.access == Access::READ ? " ro" : "";
 		out += st.shared ? " shared" : "";
 		out += pres(st.pres);
+		out += st.wpres.empty() ? "" : " write" + pres(st.wpres);
 		out += st.empty ? " empty " + s(*st.empty) : "";
 		return out;
 	}
 
 	std::string request(const Request &r) const {
-		std::string out = "request " + s(r.name) + "(" + types(r.params) + ")";
+		std::string out = "request " + s(r.name) + type_args(r.targs) + "(" + types(r.params) + ")";
 		out += r.take.empty() ? "" : " take " + index_list(r.take);
 		out += r.borrows.empty() ? "" : " borrow " + index_list(r.borrows);
 		out += r.yields ? " yields" : "";
 		out += r.releases ? " releases" : "";
 		out += r.fails ? " fails " + s(*r.fails) : "";
+		out += r.enters ? " enters " + s(*r.enters) : "";
 		out += pres(r.pres);
 		out += " {";
 		for (const Reply &y : r.replies) {
@@ -173,15 +283,14 @@ struct Printer {
 	std::string program() const {
 		const Program &p = a.program;
 		std::string out;
+		for (const UnitRef &u : p.units) {
+			out += "unit " + quote(s(u.name)) + " at " + quote(s(u.print)) + " [" + names(u.names) + "]\n";
+		}
 		for (const TypeDecl &d : p.type_decls) {
-			if (const TypeDecl::Cls *cls = d.if_is<TypeDecl::Cls>()) {
-				const std::string params = cls->params.empty() ? "" : "[" + commas(cls->params, [this](Str x) { return s(x); }) + "]";
-				out += "type " + s(cls->name) + params + " = class" + (cls->base ? " extends " + s(*cls->base) : "") + (cls->bound ? " bound" : "") + "\n";
-			} else {
-				const TypeDecl::Sum &sum = d.as<TypeDecl::Sum>();
-				const std::string params = sum.params.empty() ? "" : "[" + commas(sum.params, [this](Str x) { return s(x); }) + "]";
-				out += "type " + s(sum.name) + params + " = " + ty(sum.body) + "\n";
-			}
+			out += type_decl(d) + "\n";
+		}
+		for (const PrimDecl &q : p.prims) {
+			out += "prim " + s(q.name) + type_args(q.targs) + "(" + types(q.params) + ") -> " + ty(q.result) + pres(q.pres) + "\n";
 		}
 		for (const Storage &st : p.storages) {
 			out += storage(st) + "\n";
@@ -196,16 +305,15 @@ struct Printer {
 				out += c.ctxs[0] == ExecCtx::SYNC ? " ctx sync" : " ctx run";
 			}
 			out += c.final ? " final" : "";
+			out += c.slot ? " slot" : "";
 			if (c.delta) {
 				out += *c.delta ? " delta 1" : " delta 0";
 			}
 			out += c.thread ? " thread " + s(*c.thread) : "";
 			out += c.version ? " version " + s(*c.version) : "";
-			if (!c.pre.empty()) {
-				out += " pre [" + commas(c.pre, [this](const Fact &f) { return fact({}, f); }) + "]";
-			}
+			out += pres(c.pres);
 			if (!c.effects.empty()) {
-				out += " effects [" + commas(c.effects, [this](Str x) { return s(x); }) + "]";
+				out += " effects [" + names(c.effects) + "]";
 			}
 			out += " {";
 			for (const ExitSpec &x : c.exits) {
@@ -213,8 +321,18 @@ struct Printer {
 			}
 			out += " }\n";
 		}
+		for (const Inst &i : p.insts) {
+			out += "inst " + s(i.name) + type_args(i.targs) + "(" + types(i.inputs) + ") -> (" + types(i.outputs) + ")\n";
+		}
+		for (const Impl &i : p.impls) {
+			out += "impl " + s(i.owner) + ": " + s(i.key) + " = " + s(i.entry) + "\n";
+		}
 		for (const Entry &e : p.entries) {
 			const auto v = [&](VarId x) { return var(e.vars, x); };
+			const auto loan = [&](const Loan &l) {
+				const Lender::Held *held = l.lender.if_is<Lender::Held>();
+				return v(l.var) + (held ? " of " + v(held->x) : (l.lender.kind() == Lender::SLOT ? " slot" : " caller"));
+			};
 			for (const Block &b : e.blocks) {
 				const BlockContract &c = b.contract;
 				if (c.uses.empty() && c.facts.empty() && c.borrows.empty()) {
@@ -223,7 +341,7 @@ struct Printer {
 				out += "block " + s(e.name) + " " + s(b.name);
 				out += c.uses.empty() ? "" : " uses [" + commas(c.uses, v) + "]";
 				out += c.facts.empty() ? "" : " facts [" + commas(c.facts, [&](const Fact &f) { return fact(e.vars, f); }) + "]";
-				out += c.borrows.empty() ? "" : " borrows [" + commas(c.borrows, v) + "]";
+				out += c.borrows.empty() ? "" : " borrows [" + commas(c.borrows, loan) + "]";
 				out += "\n";
 			}
 		}
@@ -293,7 +411,9 @@ struct Printer {
 					break;
 				case Edge::CALL: {
 					const Edge::Call &x = edge.as<Edge::Call>();
-					const std::string callee = x.callee.kind() == Callee::OP ? opref(x.callee.as<Callee::Op>().r) : v(x.callee.as<Callee::Var>().x);
+					const Callee::Op *op = x.callee.if_is<Callee::Op>();
+					const Callee::Slot *slot = x.callee.if_is<Callee::Slot>();
+					const std::string callee = op ? opref(op->r) : (slot ? "dispatch " + opref(slot->r) : v(x.callee.as<Callee::Var>().x));
 					out += "    call " + callee + "(" + atoms(x.args) + ") @" + s(x.loc) + arms(x.arms);
 					break;
 				}

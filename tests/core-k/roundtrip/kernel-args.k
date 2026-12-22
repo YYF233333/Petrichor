@@ -27,9 +27,9 @@ start(u: ArgsF):
         A2(a, b) -> body(a, b)
     }
 omitted(a: int):
-    jump body(a, 0.5)
+    jump body(a, 0x3fe0000000000000)
 body(a: int, b: float):
-    d: bool = pure eqFloat(b, 0.5)
+    d: bool = pure eqFloat(b, 0x3fe0000000000000)
     case d {
         true() -> first(a)
         false() -> second(b)
