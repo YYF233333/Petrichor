@@ -234,7 +234,7 @@ TEST_CASE("the file's header is items of the file: its annotations, class_name, 
 // modules/gdscript/gdscript_parser.cpp:1155-1180).
 TEST_CASE("annotations before an export group are reported, and are no member's") {
 	const Parsed parsed("extends Node\n@export\n@export_group(\"G\")\nvar x := 1\n");
-	CHECK(joined(diagnostic_lines(*parsed.file)) == "3:2: @export_group stands alone, so no annotation comes before it.\n");
+	CHECK(joined(diagnostic_lines(*parsed.file)) == "2:2: @export stands before a declaration, not before @export_group.\n");
 	CHECK(parsed.kinds(parsed.tree().root()) == Kinds{ NodeKind::ExtendsClause, NodeKind::Annotation, NodeKind::Annotation, NodeKind::VarDecl });
 	CHECK(!parsed.has(parsed.item(NodeKind::VarDecl), slot::Var::Annotations));
 }

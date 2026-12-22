@@ -277,7 +277,7 @@ TEST_CASE("an escape that is unknown or no code point is an error") {
 		return result;
 	};
 	CHECK(messages("\"\\q\"") == std::vector<std::string>{ "Unknown escape sequence." });
-	CHECK(messages("\"\\u00g0\"") == std::vector<std::string>{ "Invalid hexadecimal digit in Unicode escape sequence." });
+	CHECK(messages("\"\\u00g0\"") == std::vector<std::string>{ "This escape has 4 hexadecimal digits, not 2." });
 	CHECK(messages("\"\\uD83D\"") == std::vector<std::string>{ "Invalid Unicode code point in escape sequence." });
 	CHECK(messages("\"\\uDE00\\uD83D\"") == std::vector<std::string>{ "Invalid Unicode code point in escape sequence.", "Invalid Unicode code point in escape sequence." });
 	CHECK(messages("\"\\U110000\"") == std::vector<std::string>{ "Invalid Unicode code point in escape sequence." });

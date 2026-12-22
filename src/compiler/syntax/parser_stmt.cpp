@@ -372,8 +372,7 @@ bool Parser::comma(TokenIndex p_open) {
 		return false;
 	} else if (begins_expression(peek())) {
 		if (!told(last_)) {
-			const uint32_t end = tokens().end(last_);
-			error({ end, end }, "Missing \",\".");
+			report(at(), "Missing \",\" before this.");
 		}
 		failures_++;
 		go_on();
@@ -1124,8 +1123,9 @@ Parser::Annotated Parser::annotations(Members p_members) {
 		const std::string_view name = text_ahead(1);
 		if (is_group_annotation(name) || is_warning_region(name)) {
 			// @warning_ignore is then for the member after the region's line.
-			if (took(list) && (is_group_annotation(name) || !annotated_.empty())) {
-				report(ahead(1).at(), "@" + std::string(name) + " stands alone, so no annotation comes before it.", code::MISPLACED);
+			const TokenIndex before = !annotated_.empty() ? annotated_[0] : (is_group_annotation(name) ? pending_ : NO_TOKEN);
+			if (before != NO_TOKEN) {
+				report(before, "@" + std::string(tokens().text(before)) + " stands before a declaration, not before @" + std::string(name) + ".", code::MISPLACED);
 				pending_ = NO_TOKEN;
 			}
 			break;
@@ -1580,7 +1580,8 @@ TreeBuilder::Done Parser::member() {
 		attrs &= uint8_t(~attr::STATIC);
 	}
 	if (is_static && (is_export || is_onready)) {
-		fail(at(), std::string("@") + (is_onready ? "onready" : "export") + " cannot be applied to a static variable.", code::ANNOTATION);
+		const auto name = std::find_if(names.begin(), names.end(), [&](TokenIndex p_token) { return tokens().is_word(p_token, "onready") || starts_with(tokens().text(p_token), "export"); });
+		fail(*name, "@" + std::string(tokens().text(*name)) + " cannot be applied to a static variable.", code::ANNOTATION);
 		return unfinished(decl, true);
 	}
 	for (const TokenIndex name : names) {
@@ -1841,7 +1842,6 @@ void Parser::fields(bool p_signal) {
 			advance();
 			finish(rest, NodeKind::Error);
 		}
-		const TokenIndex name = at();
 		if (!expect(TokenKind::Identifier, p_signal ? "a parameter name" : "the name of a field")) {
 			unfinished(field, true);
 			if (!comma(open)) {
@@ -1851,7 +1851,7 @@ void Parser::fields(bool p_signal) {
 		}
 		if (p_signal && !at_kind(TokenKind::Colon)) {
 			if (at_kind(TokenKind::Comma) || at_kind(TokenKind::ParenClose) || at_kind(TokenKind::Equal)) {
-				report(name, "A signal's parameter needs a type, as in `a: int`.");
+				report(at(), "A signal's parameter needs a type, as in `a: int`.");
 			}
 			builder_.missing();
 		} else if (!expect(TokenKind::Colon, "\":\" and the field's type") || (p_signal && at_kind(TokenKind::Equal))) {
@@ -2002,6 +2002,8 @@ TreeBuilder::Done Parser::enumeration(const Start &p_decl, uint8_t p_slots, uint
 	if (open != NO_TOKEN && at_kind(TokenKind::BraceClose)) {
 		report(at(), "An enum has at least one value.");
 	}
+	bool numbers = false;
+	bool payloads = false;
 	while (at_item(open)) {
 		const Start value = start();
 		uint8_t slots = 0;
@@ -2012,17 +2014,24 @@ TreeBuilder::Done Parser::enumeration(const Start &p_decl, uint8_t p_slots, uint
 			}
 			continue;
 		}
+		// Spec 02 §2.1.4.
+		const char *const mixed = "The values of an enum have numbers or payloads, not some the one and some the other.";
 		if (at_kind(TokenKind::ParenOpen)) {
+			if (!named || numbers) {
+				report(at(), named ? mixed : "The values of an enum without a name have no payload.", code::MISPLACED);
+			}
+			payloads = true;
 			fields(false);
 			slots |= bit(slot::EnumValue::Payload);
 		}
-		if (at_kind(TokenKind::Equal) && slots) {
-			report(at(), "An enum value has a number or a payload, not both.", code::MISPLACED);
+		if (at_kind(TokenKind::Equal) && payloads) {
+			report(at(), slots ? "An enum value has a number or a payload, not both." : mixed, code::MISPLACED);
 			const Start number = start();
 			advance();
 			expression();
 			finish(number, NodeKind::Error);
 		} else if (match(TokenKind::Equal)) {
+			numbers = true;
 			expression();
 			slots |= bit(slot::EnumValue::Value);
 		}
@@ -2058,6 +2067,24 @@ TreeBuilder::Done Parser::structure(const Start &p_decl, uint8_t p_slots, uint8_
 	}
 	finish_or_missing(body, NodeKind::Block);
 	return finish(p_decl, NodeKind::StructDecl, p_slots | bit(slot::Struct::Body), p_attrs);
+}
+
+// Whether the cursor stands before what is a declaration elsewhere.
+bool Parser::begins_declaration() const {
+	switch (peek()) {
+		case TokenKind::Var:
+		case TokenKind::Const:
+		case TokenKind::Enum:
+		case TokenKind::Signal:
+		case TokenKind::Static:
+		case TokenKind::Func:
+		case TokenKind::Class:
+		case TokenKind::ClassName:
+		case TokenKind::Extends:
+			return true;
+		default:
+			return at_word("pub") || ((at_word("struct") || at_word("interface")) && peek(1) == TokenKind::Identifier);
+	}
 }
 
 // A field or a method with its annotations. The names in a method find the
@@ -2103,8 +2130,14 @@ void Parser::struct_member() {
 		return;
 	}
 	if (!at_kind(TokenKind::Func) && !at_kind(TokenKind::Static) && !at_word("async")) {
-		fail(at(), found("a field or a method", peek()));
+		fail(at(), found("a field or a method", peek()), begins_declaration() ? code::MISPLACED : code::EXPECTED);
 		unfinished(member, slots != 0);
+		end_of_statement();
+		return;
+	}
+	if (at_kind(TokenKind::Static) && peek(1) == TokenKind::Var) {
+		fail(at(), "A struct has no static variables.", code::MISPLACED);
+		unfinished(member, true);
 		end_of_statement();
 		return;
 	}
@@ -2170,7 +2203,20 @@ void Parser::interface_member() {
 		expect_name("a property name");
 		expect(TokenKind::Colon, "\":\" and the property's type");
 		type();
+		if (at_kind(TokenKind::Equal)) {
+			report(at(), "An interface asks for a property and gives it no value.", code::MISPLACED);
+			drop_value();
+		}
+		if (at_kind(TokenKind::Colon)) {
+			fail(at(), "An interface asks for a property and gives it no setter or getter.", code::MISPLACED);
+		}
 		finish(member, NodeKind::VarDecl, slots | bit(slot::Var::Type));
+		end_of_statement();
+		return;
+	}
+	if (at_word("pub")) {
+		fail(at(), "What an interface asks for is visible wherever it is, so it takes no pub.", code::MISPLACED);
+		unfinished(member, true);
 		end_of_statement();
 		return;
 	}
@@ -2194,7 +2240,8 @@ void Parser::interface_member() {
 		advance();
 		attrs = attr::ASYNC;
 	}
-	if (!expect(TokenKind::Func, attrs ? "\"func\"" : "a property, a signal or a method")) {
+	if (!match(TokenKind::Func)) {
+		fail(at(), found(attrs ? "\"func\"" : "a property, a signal or a method", peek()), begins_declaration() ? code::MISPLACED : code::EXPECTED);
 		unfinished(member, slots != 0 || attrs != 0);
 		end_of_statement();
 		return;

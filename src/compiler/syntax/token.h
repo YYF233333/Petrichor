@@ -229,10 +229,9 @@ private:
 // (a partial value: numbers lexer.cpp:594-623, strings 626-749).
 struct IntLiteral {
 	int64_t value = 0;
-	// 9223372036854775808, which is an int only after a unary minus (old
-	// lexer.h:149-150; parser.cpp:608-614). Larger decimal literals are
-	// lexer errors. Hex and binary literals from 2^63 to 2^64-1 give the
-	// negative int64 of the same bits, as the old lexer does (lexer.cpp:617-622).
+	// 9223372036854775808, which the parser takes only as the operand of a unary
+	// minus. Larger decimal literals are lexer errors. Hex and binary literals
+	// from 2^63 to 2^64-1 give the negative int64 of the same bits.
 	bool is_two_to_63 = false;
 };
 IntLiteral int_value(const TokenArray &p_tokens, TokenIndex p_token);

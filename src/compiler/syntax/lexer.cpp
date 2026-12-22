@@ -286,16 +286,17 @@ private:
 			case 'u':
 			case 'U': {
 				uint32_t code = 0;
-				if (!hex_digits(c == 'U' ? 6 : 4, code)) {
+				if (!hex_digits(p_begin, c == 'U' ? 6 : 4, code)) {
 					return;
 				}
 				// Beyond U+FFFF also as a UTF-16 pair, such as \uD83D\uDE00.
 				if (code >= 0xD800 && code <= 0xDBFF && peek() == '\\' && (peek(1) == 'u' || peek(1) == 'U')) {
+					const uint32_t second = at;
 					advance();
 					const bool wide = peek() == 'U';
 					advance();
 					uint32_t trail = 0;
-					if (!hex_digits(wide ? 6 : 4, trail)) {
+					if (!hex_digits(second, wide ? 6 : 4, trail)) {
 						return;
 					}
 					if (trail >= 0xDC00 && trail <= 0xDFFF) {
@@ -315,7 +316,7 @@ private:
 		error(p_begin, at, "Unknown escape sequence.", code::ESCAPE);
 	}
 
-	bool hex_digits(int p_count, uint32_t &r_code) {
+	bool hex_digits(uint32_t p_begin, int p_count, uint32_t &r_code) {
 		for (int i = 0; i < p_count; i++) {
 			const unsigned char c = peek();
 			uint32_t digit = 0;
@@ -326,7 +327,7 @@ private:
 			} else if (c >= 'A' && c <= 'F') {
 				digit = c - 'A' + 10;
 			} else {
-				error(at, at_end() ? at : at + 1, "Invalid hexadecimal digit in Unicode escape sequence.", code::ESCAPE);
+				error(p_begin, at, "This escape has " + std::to_string(p_count) + " hexadecimal digits, not " + std::to_string(i) + ".", code::ESCAPE);
 				return false;
 			}
 			r_code = r_code << 4 | digit;

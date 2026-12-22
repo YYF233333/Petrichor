@@ -42,7 +42,8 @@ const std::vector<std::string> &declarations() {
 	static const std::vector<std::string> all = {
 		"func f[T: A & B, U](x: Array[T], y = 0, ...rest: Array[U]) -> T: pass",
 		"signal hit(x: int, y: bool)",
-		"enum E { A, B = 2, C(x: int) }",
+		"enum E { A, B(b: A[T]), C(x: int, y: (T)) }",
+		"enum { A, B = (2) }",
 		"struct S:\n var x: Dictionary[T, Array[A]] = {}",
 		"var x: (func(A, ...B) -> C)?",
 		"var x = g[func(int) -> bool](a)",

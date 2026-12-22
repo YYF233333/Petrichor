@@ -303,7 +303,7 @@ TEST_CASE("any member takes annotations, and directives stand alone") {
 			{ "func f():\n\t@warning_ignore_start\n\tpass\n", "2:23: expected: Expected \"(\", found line break.\n" },
 			{ "func f():\n\t@warning_ignore(\"x\") pass\n\t@warning_ignore_restore(\"x\")\n", "FuncDecl:f(Params=List Body=Block(Annotation:warning_ignore{PARENS}(\"x\") PassStmt Annotation:warning_ignore_restore{PARENS}(\"x\")))" },
 			{ "func f():\n\tpass\n\t@warning_ignore(\"x\")\n", "3:3: expected: @warning_ignore is for the statement after it, and none follows.\n" },
-			{ "var a := 1\n@onready @export_group(\"x\") var b := 1\n", "2:11: misplaced: @export_group stands alone, so no annotation comes before it.\n2:29: expected: Expected a line break, found \"var\".\n" },
+			{ "var a := 1\n@onready @export_group(\"x\") var b := 1\n", "2:2: misplaced: @onready stands before a declaration, not before @export_group.\n2:29: expected: Expected a line break, found \"var\".\n" },
 			{ "var a := 1\n@export\n", "3:1: expected: Expected a declaration, found end of file.\n" },
 	});
 }
@@ -446,11 +446,41 @@ TEST_CASE("variables, their accessors, and enums over lines") {
 	});
 }
 
+// 02 §2.1.4: what of an enum the parser finds.
+TEST_CASE("the values of an enum have numbers or payloads, and payloads need its name") {
+	const std::string mixed = " misplaced: The values of an enum have numbers or payloads, not some the one and some the other.\n";
+	check_members({
+			{ "enum E { A, B, C(x: int) }\n", "EnumDecl:E(Values=List(EnumValue:A EnumValue:B EnumValue:C(Payload=List(Field:x(int)))))" },
+			{ "enum E { A = 1, B(x: int) }\n", "1:18:" + mixed },
+			{ "enum E { A(x: int), B = 1 }\n", "1:23:" + mixed },
+			{ "enum E { A(x: int) = 1 }\n", "1:20: misplaced: An enum value has a number or a payload, not both.\n" },
+			{ "enum { A, B(x: int) }\n", "1:12: misplaced: The values of an enum without a name have no payload.\n" },
+	});
+}
+
+// 01 §1.4.1 item 2, 02 §2.4 item 2. What is a declaration elsewhere is out of
+// place, all else is no member.
+TEST_CASE("what cannot stand in a struct or an interface") {
+	check_members({
+			{ "struct S:\n\tconst A := 1\n", "2:2: misplaced: Expected a field or a method, found \"const\".\n" },
+			{ "struct S:\n\tstatic var a := 1\n", "2:2: misplaced: A struct has no static variables.\n" },
+			{ "struct S:\n\tstruct T:\n\t\tvar a: int\n", "2:2: misplaced: Expected a field or a method, found identifier.\n" },
+			{ "struct S:\n\tpub var a: int\n", "2:2: misplaced: A struct's fields and methods are visible wherever it is, so they take no pub.\n" },
+			{ "struct S:\n\ta = 1\n", "2:2: expected: Expected a field or a method, found identifier.\n" },
+			{ "interface I:\n\tconst A := 1\n", "2:2: misplaced: Expected a property, a signal or a method, found \"const\".\n" },
+			{ "interface I:\n\tstatic func f()\n", "2:2: misplaced: Expected a property, a signal or a method, found \"static\".\n" },
+			{ "interface I:\n\tpub func f()\n", "2:2: misplaced: What an interface asks for is visible wherever it is, so it takes no pub.\n" },
+			{ "interface I:\n\tvar a: int = 1\n", "2:13: misplaced: An interface asks for a property and gives it no value.\n" },
+			{ "interface I:\n\tvar a: int: get = b\n", "2:12: misplaced: An interface asks for a property and gives it no setter or getter.\n" },
+			{ "interface I:\n\treturn\n", "2:2: expected: Expected a property, a signal or a method, found \"return\".\n" },
+	});
+}
+
 TEST_CASE("signals") {
 	check_members({
 			{ "signal s\nsignal s()\nsignal s(a: int, b: A[T],)\n", "SignalDecl:s SignalDecl:s(Params=List) SignalDecl:s(Params=List(Field:a(int) Field:b(A[T])))" },
-			{ "signal s(a)\n", "1:10: expected: A signal's parameter needs a type, as in `a: int`.\n" },
-			{ "signal s(a, b: int)\n", "1:10: expected: A signal's parameter needs a type, as in `a: int`.\n" },
+			{ "signal s(a)\n", "1:11: expected: A signal's parameter needs a type, as in `a: int`.\n" },
+			{ "signal s(a, b: int)\n", "1:11: expected: A signal's parameter needs a type, as in `a: int`.\n" },
 			{ "signal s(a: int = 1)\n", "1:17: misplaced: A signal's parameter cannot have a default value.\n" },
 			{ "signal s(a := 1)\n", "1:13: misplaced: A signal's parameter cannot have a default value.\n" },
 			{ "signal s(...a: Array)\n", "1:10: misplaced: A signal cannot have a rest parameter.\n" },
@@ -480,11 +510,11 @@ TEST_CASE("what may be called, and super") {
 			{ "super(1)", "PostfixChain(super CallLink(1))" },
 			{ "super.m(1)", "PostfixChain(super .m CallLink(1))" },
 			{ "super.m[int](1)", "PostfixChain(super .m SubscriptLink(int) CallLink(1))" },
-			{ "super", "2:6: expected: Expected \"(\", as super only calls a method, found line break.\n" },
-			{ "super.m", "2:8: expected: Expected \"(\", as super only calls a method, found line break.\n" },
-			{ "super.m.n()", "2:8: expected: Expected \"(\", as super only calls a method, found \".\".\n" },
-			{ "super.m[int].n()", "2:13: expected: Expected \"(\", as super only calls a method, found \".\".\n" },
-			{ "super.m + 1", "2:9: expected: Expected \"(\", as super only calls a method, found \"+\".\n" },
+			{ "super", "2:1: super_value: super can only be called, as in super() or super.step().\n" },
+			{ "super.m", "2:1: super_value: super can only be called, as in super() or super.step().\n" },
+			{ "super.m.n()", "2:1: super_value: super can only be called, as in super() or super.step().\n" },
+			{ "super.m[int].n()", "2:1: super_value: super can only be called, as in super() or super.step().\n" },
+			{ "super.m + 1", "2:1: super_value: super can only be called, as in super() or super.step().\n" },
 	});
 }
 
@@ -535,13 +565,13 @@ TEST_CASE("the arguments of annotations, and annotations before directives") {
 			{ "@icon(\"a\", \"b\")\n", "1:7: annotation: @icon takes the path to the icon.\n" },
 			{ "@owner\n", "1:7: expected: Expected \"(\", found line break.\n" },
 			{ "@warning_ignore(\"x\") @warning_ignore_start(\"y\")\nvar z\n", "Annotation:warning_ignore{PARENS}(\"x\") Annotation:warning_ignore_start{PARENS}(\"y\") VarDecl:z" },
-			{ "var a\n@export @warning_ignore_start(\"y\")\nvar z\n", "2:10: misplaced: @warning_ignore_start stands alone, so no annotation comes before it.\n" },
+			{ "var a\n@export @warning_ignore_start(\"y\")\nvar z\n", "2:2: misplaced: @export stands before a declaration, not before @warning_ignore_start.\n" },
 			{ "@warning_ignore(\"x\") @abstract @abstract func f()\n", "FuncDecl:f(Annotations=List(Annotation:warning_ignore{PARENS}(\"x\") Annotation:abstract Annotation:abstract) Params=List)" },
 			{ "@export\nclass_name C\nvar x\n", "1:2: misplaced: @export stands before a member, not before the class header.\n" },
 			{ "@warning_ignore(\"x\")\nclass_name D\nextends C\n", "1:2: misplaced: @warning_ignore stands before a member, not before the class header.\n" },
 			{ "@warning_ignore(\"x\") @tool\nextends C\n", "1:2: misplaced: @warning_ignore stands before a member, not before the class header.\n" },
 			{ "var x\n@warning_ignore(\"x\")\nextends C\n", "3:1: misplaced: \"extends\" belongs to the class header, before the members.\n" },
-			{ "@warning_ignore(\"x\")\n@export_group(\"g\")\nvar x\n", "2:2: misplaced: @export_group stands alone, so no annotation comes before it.\n" },
+			{ "@warning_ignore(\"x\")\n@export_group(\"g\")\nvar x\n", "1:2: misplaced: @warning_ignore stands before a declaration, not before @export_group.\n" },
 			{ "@warning_ignore(\"x\")\n@warning_ignore_restore(\"y\")\n", "1:2: expected: @warning_ignore is for the declaration after it, and none follows.\n" },
 			{ "func f():\n\tpass\n\t@warning_ignore(\"x\")\n\t@warning_ignore_restore(\"y\")\n", "3:3: expected: @warning_ignore is for the statement after it, and none follows.\n" },
 			{ "func f(): @warning_ignore(\"x\")\n", "1:12: expected: @warning_ignore is for the statement after it, and none follows.\n" },
@@ -598,6 +628,13 @@ TEST_CASE("the bytes a file may have, numbers before a dot, and surrogates") {
 			{ "1 .y", "PostfixChain(1 .y)" },
 			{ "1.5.y", "2:4: number: Cannot use a decimal point twice in a number.\n" },
 			{ "0xFF.y", "2:5: number: Cannot use a decimal point in a hexadecimal number.\n" },
+			{ "9223372036854775807 - -9223372036854775808", "BinaryChain(9223372036854775807 - Unary:-(2^63))" },
+			{ "9223372036854775808", "2:1: number: The largest int is 9223372036854775807; only -9223372036854775808 goes further.\n" },
+			{ "1 - 9223372036854775808", "2:5: number: The largest int is 9223372036854775807; only -9223372036854775808 goes further.\n" },
+			{ "-(9223372036854775808)", "2:3: number: The largest int is 9223372036854775807; only -9223372036854775808 goes further.\n" },
+			{ "-9223372036854775808 ** 2", "2:2: number: The largest int is 9223372036854775807; only -9223372036854775808 goes further.\n" },
+			{ "-9223372036854775808 .abs()", "2:2: number: The largest int is 9223372036854775807; only -9223372036854775808 goes further.\n" },
+			{ "~9223372036854775808", "2:2: number: The largest int is 9223372036854775807; only -9223372036854775808 goes further.\n" },
 			{ "0b11.y", "2:5: number: Cannot use a decimal point in a binary number.\n" },
 			{ "\"\\uD83D\\uDE00\" + \"\\uD83D\\U00DE00\" + \"\\U00D83D\\uDE00\" + \"\\U00D83D\\U00DE00\"", "BinaryChain(" + smile + " + " + smile + " + " + smile + " + " + smile + ")" },
 	});

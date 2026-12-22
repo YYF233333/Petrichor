@@ -186,10 +186,10 @@ TEST_CASE("a bracket that is never closed is reported at the bracket, once") {
 }
 
 TEST_CASE("a missing comma is reported where it goes") {
-	CHECK(errors_of("func f():\n\tfoo(a b)\n") == Errors{ "2:7: Missing \",\"." });
-	CHECK(errors_of("func f():\n\tvar a = [1 2]\n") == Errors{ "2:12: Missing \",\"." });
-	CHECK(errors_of("func f(a: int b: int):\n\tpass\n") == Errors{ "1:14: Missing \",\"." });
-	CHECK(errors_of("func f():\n\tvar d = {\n\t\t\"a\": 1\n\t\t\"b\": 2,\n\t}\n") == Errors{ "3:9: Missing \",\"." });
+	CHECK(errors_of("func f():\n\tfoo(a b)\n") == Errors{ "2:8: Missing \",\" before this." });
+	CHECK(errors_of("func f():\n\tvar a = [1 2]\n") == Errors{ "2:13: Missing \",\" before this." });
+	CHECK(errors_of("func f(a: int b: int):\n\tpass\n") == Errors{ "1:15: Missing \",\" before this." });
+	CHECK(errors_of("func f():\n\tvar d = {\n\t\t\"a\": 1\n\t\t\"b\": 2,\n\t}\n") == Errors{ "4:3: Missing \",\" before this." });
 }
 
 // What is in brackets that do close keeps their lines, and each line tells its
@@ -200,14 +200,14 @@ TEST_CASE("after an error in brackets the parser goes on after their next comma,
 		CHECK(errors_of(p_text) == p_errors);
 		CHECK(tree_text(NamedParse(p_text), 0) == "File(" + p_tree + ")");
 	};
-	check("func f():\n\tg(a b, pass, c)\n\th()\n", { "2:5: Missing \",\"." }, "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink!(a b Missing c))) ExprStmt(PostfixChain(h CallLink))))");
+	check("func f():\n\tg(a b, pass, c)\n\th()\n", { "2:6: Missing \",\" before this." }, "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink!(a b Missing c))) ExprStmt(PostfixChain(h CallLink))))");
 	check("var x = [\n\t1 pass,\n\t2,\n\t3 pass,\n\t4,\n]\n", { "2:4: Expected \"]\", found \"pass\".", "4:4: Expected \"]\", found \"pass\"." }, "VarDecl:x(Initializer=ArrayLiteral!(1 2 3 4))");
-	check("var x = {\n\t\"a\": [\n\t\t1,\n\t\tsuper \"b\",\n\t],\n\t\"c\": 2,\n}\n", { "4:9: Expected \"(\", as super only calls a method, found string." }, "VarDecl:x(Initializer=DictLiteral(DictEntry(Key=\"a\" Value=ArrayLiteral(1 super \"b\")) DictEntry(Key=\"c\" Value=2)))");
+	check("var x = {\n\t\"a\": [\n\t\t1,\n\t\tsuper \"b\",\n\t],\n\t\"c\": 2,\n}\n", { "4:3: super can only be called, as in super() or super.step()." }, "VarDecl:x(Initializer=DictLiteral(DictEntry(Key=\"a\" Value=ArrayLiteral(1 super \"b\")) DictEntry(Key=\"c\" Value=2)))");
 	check("var x = {, a: 1, , {}: func(, int, , bool)}\nvar y\n", { "1:10: Expected an expression, found \",\"." }, "VarDecl:x(Initializer=DictLiteral(Missing DictEntry(Key=a Value=1) Missing DictEntry(Key=DictLiteral Value=Lambda:-(Params=List(Param:int Param:bool) Body=Missing)))) VarDecl:y");
 	// The lambda after it, and the block and the rest of the line after them.
 	check("func f():\n\tg(a.,\n\t\tfunc():\n\t\t\th())\n", { "2:6: Expected a member name, found \",\"." }, "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink(PostfixChain(a .-) Lambda:-(Params=List Body=Block(ExprStmt(PostfixChain(h CallLink)))))))))");
 	check("func f():\n\tif (a pass).b:\n\t\tc()\n", { "2:8: Expected \")\", found \"pass\"." }, "FuncDecl:f(Params=List Body=Block(IfStmt(IfBranch(Condition=PostfixChain(Paren!(a) .b) Body=Block(ExprStmt(PostfixChain(c CallLink)))))))");
-	check("@export(a b) var x := 1\n@export @onready(1 2) var y := 2\n", { "1:10: Missing \",\".", "2:19: Missing \",\"." }, "VarDecl!:x{INFERRED}(Initializer=1) VarDecl:y{INFERRED}(Annotations=List!(Annotation:export) Initializer=2)");
+	check("@export(a b) var x := 1\n@export @onready(1 2) var y := 2\n", { "1:11: Missing \",\" before this.", "2:20: Missing \",\" before this." }, "VarDecl!:x{INFERRED}(Initializer=1) VarDecl:y{INFERRED}(Annotations=List!(Annotation:export) Initializer=2)");
 	check("func f(a: int, 1, b: int) -> int:\n\treturn a\n", { "1:16: Expected a parameter name, found integer." }, "FuncDecl:f(Params=List(Param:a(Type=int) Param!:- Param:b(Type=int)) Return=int Body=Block(ReturnStmt(a)))");
 }
 
@@ -270,10 +270,10 @@ TEST_CASE("a mistake within a line is reported where it is") {
 // after it, up to the next quote, as in GDScript.
 TEST_CASE("a syntax error right after a string that spans lines names the line the string starts on") {
 	CHECK(joined(errors_of("func f():\n\tlabel.text = \"Hello\n\tprint(\"done\")\n")) == "3:9: Expected a line break, found identifier. The string before it starts on line 2.\n3:13: Unterminated string.\n");
-	CHECK(joined(errors_of("func f():\n\tsay(\"Hello\n\tworld\" 2)\n")) == "3:8: Missing \",\". The string before it starts on line 2.\n");
+	CHECK(joined(errors_of("func f():\n\tsay(\"Hello\n\tworld\" 2)\n")) == "3:9: Missing \",\" before this. The string before it starts on line 2.\n");
 	// Not where the error does not follow the string, nor after one on a line.
 	CHECK(joined(errors_of("func f():\n\tsay(\"Hello\n\tworld\")\n\tx = = 1\n")) == "4:6: Expected an expression, found \"=\".\n");
-	CHECK(joined(errors_of("func f():\n\tsay(\"Hello world\" 2)\n")) == "2:19: Missing \",\".\n");
+	CHECK(joined(errors_of("func f():\n\tsay(\"Hello world\" 2)\n")) == "2:20: Missing \",\" before this.\n");
 }
 
 // B1 criterion (rewrite plan, "按规范的恢复测试"): a syntax error inside a

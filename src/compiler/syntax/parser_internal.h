@@ -270,6 +270,7 @@ private:
 	void lone_annotation(bool p_statement, bool p_inline = false);
 	void end_of_items(const char *p_items);
 	void misplaced_clause();
+	bool begins_declaration() const;
 	void class_annotation(FileHeader &r_header);
 	bool abstract_is_members() const;
 	bool annotation_heads_class() const;

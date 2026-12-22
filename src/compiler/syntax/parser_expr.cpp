@@ -157,6 +157,7 @@ private:
 	Done close_ternary(Ternary &r_ternary);
 	Done operand(bool p_awaiting);
 	Done prefixed(bool p_awaiting);
+	void check_range(TokenIndex p_token);
 	Done awaited(bool p_awaiting);
 	Done postfix(Done p_base, bool p_awaiting);
 	bool subscript(bool p_named);
@@ -201,6 +202,8 @@ private:
 	// the last brackets after a name begin their contents.
 	uint32_t type_ = TreeBuilder::Done().event;
 	TokenIndex type_argument_ = NO_TOKEN;
+	// The token after the last `-` before an operand.
+	TokenIndex negated_ = NO_TOKEN;
 };
 
 Done Grammar::nested(uint32_t p_levels, Frame p_frame, bool p_awaiting) {
@@ -414,9 +417,23 @@ Done Grammar::type_test(Done p_operand) {
 Done Grammar::prefixed(bool p_awaiting) {
 	const Marker unary = open();
 	const bool logical = p_.at_kind(TokenKind::Not) || p_.at_kind(TokenKind::Bang);
+	const bool minus = p_.at_kind(TokenKind::Minus);
 	p_.advance();
-	nested(1, logical ? Frame::NotOperand : Frame::SignOperand, p_awaiting);
+	const TokenIndex first = p_.at();
+	negated_ = minus ? first : negated_;
+	const Done operand = nested(1, logical ? Frame::NotOperand : Frame::SignOperand, p_awaiting);
+	if (minus && operand.kind != NodeKind::Literal) {
+		check_range(first);
+	}
 	return close(unary, NodeKind::Unary, bit(slot::Single::Value));
+}
+
+// The number 2^63 is there only for the smallest int, as all that a `-` stands
+// before (spec 01 §1.3.2).
+void Grammar::check_range(TokenIndex p_token) {
+	if (p_.tokens().kind(p_token) == TokenKind::Int && int_value(p_.tokens(), p_token).is_two_to_63) {
+		p_.report(p_token, "The largest int is 9223372036854775807; only -9223372036854775808 goes further.", code::NUMBER);
+	}
 }
 
 // `await` takes a prefix operator with what it takes, or a value with its
@@ -568,6 +585,10 @@ Done Grammar::primary() {
 	}
 	switch (p_.peek()) {
 		case TokenKind::Int:
+			if (p_.at() != negated_) {
+				check_range(p_.at());
+			}
+			return leaf(NodeKind::Literal);
 		case TokenKind::Float:
 		case TokenKind::String:
 		case TokenKind::StringName:
@@ -589,9 +610,10 @@ Done Grammar::primary() {
 			const bool member = p_.peek(1) == TokenKind::Period && is_name_like(p_.peek(2));
 			Ahead call = p_.ahead(member ? 3 : 1);
 			const bool closed = p_.kind(call) != TokenKind::BracketOpen || call.skip_brackets();
+			const TokenIndex super = p_.at();
 			const Done name = leaf(NodeKind::Name);
 			if (closed && p_.kind(call) != TokenKind::ParenOpen) {
-				p_.report(call.at(), std::string("Expected \"(\", as super only calls a method, found ") + token_name(p_.kind(call)) + ".");
+				p_.report(super, "super can only be called, as in super() or super.step().", code::SUPER_VALUE);
 				p_.go_on();
 			}
 			return name;
@@ -885,7 +907,7 @@ uint8_t Grammar::questions() {
 	uint32_t count = 0;
 	while (p_.at_kind(TokenKind::Question)) {
 		if (count == 255) {
-			p_.report(p_.at(), "A type takes at most 255 \"?\".");
+			p_.report(p_.at(), "A type takes at most 255 \"?\".", code::NESTING);
 		}
 		p_.advance();
 		count++;
