@@ -117,6 +117,68 @@ signal secret()
 
 var whole_numbers: Array[int] = [1, 2]
 
+#> 6.1.2.2e 3.1.1.2a 3.1.1.2c: what an assignment converts is converted on its way through a plain array
+#> call written_plain()
+#>   [2.0, 1.0]
+#>   [&"n", &"a"] ["t", "b"] [^"a/b"]
+#>   [(1.0, 2.0)] [[P: (0.0, 0.0), S: (1.0, 2.0)]]
+#> call name_as_path()
+#>   ! ElementType at `plain_paths.append(&"a")`
+@reflect func written_plain() -> void:
+	var floats: Array[float] = [0.5]
+	var plain: Array = floats
+	plain.append(1)
+	plain[0] = 2
+	print(floats)
+	var names: Array[StringName] = [&"n"]
+	plain = names
+	plain.append("a")
+	var texts: Array[String] = ["t"]
+	plain = texts
+	plain.append(&"b")
+	var paths: Array[NodePath] = []
+	plain = paths
+	plain.append("a/b")
+	print(names, " ", texts, " ", paths)
+	var points: Array[Vector2] = []
+	plain = points
+	plain.append(Vector2i(1, 2))
+	var areas: Array[Rect2] = []
+	plain = areas
+	plain.append(Rect2i(0, 0, 1, 2))
+	print(points, " ", areas)
+
+@reflect func name_as_path() -> void:
+	var paths: Array[NodePath] = []
+	var plain_paths: Array = paths
+	plain_paths.append(&"a")
+
+
+#> 3.5.2.2a 3.1.1.2a: `append_array` and `assign` convert the items of a plain array, all or none
+#> call from_plain([1, 2.5])
+#>   [0.5, 1.0, 2.5]
+#>   [1.0, 2.5]
+#> call half_from_plain()
+#>   ! ElementType at `half_numbers.append_array(mixed)`
+#> call half_after()
+#>   [0.5]
+@reflect func from_plain(plain: Array) -> void:
+	var floats: Array[float] = [0.5]
+	floats.append_array(plain)
+	print(floats)
+	floats.assign(plain)
+	print(floats)
+
+var half_numbers: Array[float] = [0.5]
+
+@reflect func half_from_plain() -> void:
+	var mixed: Array = [1, "a"]
+	half_numbers.append_array(mixed)
+
+@reflect func half_after() -> void:
+	print(half_numbers)
+
+
 #> 6.1.2.2e 6.1.2.2f: through a plain array only what the array below it may hold gets in, and nothing is cut to fit
 #> call write_plain("a")
 #>   ! ElementType at `plain.append(v)`
