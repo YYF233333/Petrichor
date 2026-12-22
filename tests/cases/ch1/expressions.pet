@@ -87,7 +87,7 @@ func read_by(x: Reads?) -> int?:
 	print($A/if.name + "!")
 
 
-#> 1.5u: `await` waits for what `[...]` gives, and `?` comes after both
+#> 1.5v: `await` waits for what `[...]` gives, and `?` comes after both
 #> call indexed()
 #>   Some(7)
 #>   None
@@ -108,7 +108,7 @@ async func gives(n: int) -> int?:
 	return n
 
 
-#> 1.5v: a `?` in brackets comes before `await`
+#> 1.5w: a `?` in brackets comes before `await`
 #> call inside()
 #>   None
 #>   Some(3)
@@ -126,7 +126,7 @@ async func waited(t: Task[int]?) -> int?:
 	return await (t?)
 
 
-#> 1.5z 1.5za: what follows a type belongs to it, unless the view stands in brackets
+#> 1.5za 1.5zb: what follows a type belongs to it, unless the view stands in brackets
 #> call viewed()
 #>   Some(6) None
 #>   true

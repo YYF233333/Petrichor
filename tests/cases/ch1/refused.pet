@@ -120,9 +120,9 @@ class_name B  #! twice at `class_name B`
 var a := 1
 extends Node  #! misplaced at `extends Node`
 
-#> 1.4.1.1d: an annotation of a member ends the head as well
-@warning_ignore("onready_export")
-class_name A  #! misplaced at `class_name A`
+#> 1.4.1.1d: an annotation of a member ends the head, so it cannot stand in it
+@warning_ignore("onready_export")  #! misplaced at `warning_ignore`
+class_name A
 
 #> 1.4.1.1e: before a directive only `@warning_ignore` can stand
 @export  #! misplaced at `export`
@@ -221,11 +221,11 @@ func c(d: Array[int], n: int) -> void:
 	print(d[n], a[int](1))
 	print(a[n](1))  #! not_type at `n`
 
-#> 1.5t: `await` can stand before `not`, which gives nothing to wait for
+#> 1.5u: `await` can stand before `not`, which gives nothing to wait for
 async func a(b: bool) -> void:
 	await not b  #! not_awaitable at `not b`
 
-#> 1.5z: a `?` behind a type belongs to it
+#> 1.5za: a `?` behind a type belongs to it
 func a(b: Variant) -> void:
 	print(b as int?)  #! bad_target at `int?`
 
@@ -251,7 +251,7 @@ const A := 0xFF .y  #! no_member at `y`
 @abstract class A:
 	@abstract func b() -> void: pass  #! annotation at `abstract`
 
-#> 1.5za: a type is not called
+#> 1.5zb: a type is not called
 func a(b: Object) -> void:
 	print(b as Node())  #! expected at `()`
 

@@ -7,14 +7,21 @@ async func point(there: bool) -> Point?:
 	return Point() if there else None
 
 
-#> 1.5d 1.5e: powers before a sign, from the left, and a sign can begin the right side
+#> 1.5d 1.5e 1.5t: powers before a sign, from the left, and a sign can begin the right side
 #> call powers()
 #>   -4
+#>   -4
+#>   4
 #>   64
 #>   0.5
 #>   -6
 @reflect func powers() -> void:
+	# GDScript prints 4 for the first and -4 for the second: it reads a minus that touches
+	# a digit as part of the number (6b1d992 gdscript_tokenizer.cpp:1535).
 	print(-2 ** 2)
+	var x := 2
+	print(-x ** 2)
+	print((-2) ** 2)
 	print(2 ** 3 ** 2)
 	print(2.0 ** -1)
 	print(2 * -3)
@@ -70,7 +77,7 @@ async func point(there: bool) -> Point?:
 	print(! true or false)
 
 
-#> 1.5q 1.5r 1.5x 1.5y: a conditional expression takes the next one as its last part, and `as` takes the whole
+#> 1.5q 1.5r 1.5y 1.5z: a conditional expression takes the next one as its last part, and `as` takes the whole
 #> call loosest()
 #>   3
 #>   Some(5)
@@ -94,7 +101,7 @@ async func point(there: bool) -> Point?:
 	print(v is int == true and v is not String)
 
 
-#> 1.5a 1.5b 1.5w: `await` takes what follows it up to the first `?`
+#> 1.5a 1.5b 1.5x: `await` takes what follows it up to the first `?`
 #> call waits()
 #>   Some(5)
 #>   None
