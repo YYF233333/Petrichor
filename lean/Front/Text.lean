@@ -32,7 +32,7 @@ variable (v : DeclView)
 /-! ## For reading -/
 
 /-- A declaration with its type arguments, those of the ones around it first. -/
-def declText (d : DeclId) (as : List String) : String :=
+def shownDecl (d : DeclId) (as : List String) : String :=
   let level (at_ : String × List String) (e : DeclId) : String × List String :=
     let (own, rest) := at_.2.splitAt (v.arity e)
     let name := match (v.decl? e).bind (·.name) with
@@ -60,8 +60,8 @@ def shown : View → String
   | .variant => "Variant"
   | .builtin b => builtinText b
   | .cls (.engine n) _ => v.text n
-  | .cls (.script d) ts => if (v.decl? d).isSome then v.declText d (shownAll ts) else v.fact (.path d.file)
-  | .iface d ts | .struct_ d ts | .enum_ (.script d) ts => v.declText d (shownAll ts)
+  | .cls (.script d) ts => if (v.decl? d).isSome then v.shownDecl d (shownAll ts) else v.fact (.path d.file)
+  | .iface d ts | .struct_ d ts | .enum_ (.script d) ts => v.shownDecl d (shownAll ts)
   | .enum_ (.engine none n) _ => v.text n
   | .enum_ (.engine (some o) n) _ => s!"{v.text o}.{v.text n}"
   | .packedScene t => s!"PackedScene[{shown t}]"
