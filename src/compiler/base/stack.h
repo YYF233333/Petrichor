@@ -12,6 +12,7 @@
 // (risks.md: until then it rests on memory).
 
 #include <cstddef>
+#include <memory>
 #include <type_traits>
 
 namespace petrichor::compiler::base {
@@ -26,6 +27,24 @@ inline constexpr size_t TEST_STACK_BYTES = 4 * 1024 * 1024;
 #else
 inline constexpr size_t TEST_STACK_BYTES = 512 * 1024;
 #endif
+
+// Starts the work and returns at once. The context has to live until
+// join(), which destruction also calls.
+class StackThread {
+public:
+	StackThread();
+	~StackThread();
+	StackThread(const StackThread &) = delete;
+	StackThread &operator=(const StackThread &) = delete;
+
+	// False if already running or if the thread could not be made.
+	bool start(size_t p_stack_bytes, void (*p_work)(void *), void *p_context);
+	void join();
+
+private:
+	struct State;
+	std::unique_ptr<State> state_;
+};
 
 // Runs `p_work(p_context)` on a new thread whose stack is at least
 // `p_stack_bytes`, and waits for it. False if the thread could not be made,
