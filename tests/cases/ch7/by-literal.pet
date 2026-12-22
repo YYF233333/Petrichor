@@ -5,6 +5,7 @@ extends Node
 signal secret()
 
 @reflect var hp: int = 5
+@reflect var speed: float = 0.5
 @reflect var doubled: int:
 	get:
 		return hp * 2
@@ -12,6 +13,9 @@ var hidden_value := 3
 
 @reflect func add(a: int, b: int = 1) -> int:
 	return a + b
+
+@reflect func half(v: float) -> float:
+	return v / 2
 
 func hidden() -> int:
 	return 1
@@ -35,6 +39,21 @@ func properties() -> void:
 	set("hp", "text")  #! mismatch at `"text"`
 	set("doubled", 1)
 	set("process_priority", "text")  #! mismatch at `"text"`
+
+
+#> 7.1.2c3 6.1.2.1a: a number that is converted when the program runs is no mistake, and one that may fit is none that is certain
+func numbers(x: float) -> void:
+	call("add", 3.0)
+	call("add", 1.5)  #! mismatch at `1.5`
+	call("add", x)
+	call("add", true)  #! mismatch at `true`
+	call("half", 5)
+	set("hp", 6.0)
+	set("hp", 1.5)  #! mismatch at `1.5`
+	set("speed", 5)
+	set("speed", "5")  #! mismatch at `"5"`
+	emit_signal("told", 2.0)
+	emit_signal("told", 2.5)  #! mismatch at `2.5`
 
 
 #> 7.1.2c2: nor a signal that is not published
