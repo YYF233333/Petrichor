@@ -1,5 +1,6 @@
 import Front.Check.Toy
 import Front.Check.Legal
+import Front.Check.Decl.Omitted
 import Front.Message
 import Std.Data.HashMap
 
@@ -169,8 +170,17 @@ def work (v : DeclView) (m : Made) : (i : Item) → i.Ans × List Out.Diag
     let t := ((m.decl.parts.zip m.source.head.types).lookup p).getD .omitted
     match t with
     | .written _ => header v (.type d p) t
-    | .inferred e => (valueType v d e, [])
-    | .omitted => (if p == .result then some .void else none, [])
+    | .inferred e =>
+      let above := match p with
+        | .param _ => match (given_3_2_2 (σ := Unit) d m.decl p).run v () with | (.ok t, _) => t | _ => none
+        | _ => none
+      (above <|> valueType v d e, [])
+    | .omitted =>
+      let node := match p with
+        | .param i => match m.source.params[i]? with | some (.mk loc ..) => loc.id | none => 0
+        | _ => 0
+      let a := solveOmitted v d p node
+      (a.ans, a.diags)
   | .const c =>
     match m.init with
     | some e => (match number e with | some n => .value (.int n) | none => .failed, [])

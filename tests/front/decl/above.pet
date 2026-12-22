@@ -55,7 +55,7 @@ class Bad extends Node:
 	async func _ready(): #! override
 	func _process(delta: int): #! override
 	func _get(property: StringName) -> int: #! override
-	func _set(property: StringName, value: Variant): #! override
+	func _set(property: StringName, value: Variant) -> int: #! override
 	func _notification(): #! override
 class Box[T]:
 	func put(x: T):
