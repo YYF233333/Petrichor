@@ -137,6 +137,8 @@ def host : Origin := { signal := .host }
 #guard go (.option int) .variant = .row
 #guard go (.array int) (.builtin .bareArray) = .row
 #guard go int (.builtin .bareArray) = .no
+#guard go int (.builtin .bareCallable) = .no
+#guard go (Ty.mkFunc false [int] [] none str) (.builtin .bareCallable) = .row
 #guard go (.option .variant) .variant = .err ["mismatch"]
 #guard go (.array (.option int)) (.builtin .bareArray) = .err ["mismatch"]
 -- A signal only where it is known to be open to the host (§6.1.1, §3.7.1 point 3).

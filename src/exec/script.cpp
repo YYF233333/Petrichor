@@ -13,6 +13,13 @@ namespace {
 
 using namespace k;
 
+// What the engine sets in the id of a RefCounted object (CoreK.isCounted).
+constexpr uint64_t COUNTED = uint64_t(1) << 63;
+
+std::string show_object(uint64_t p_id) {
+	return (p_id & COUNTED ? "ref" : "obj") + std::to_string(p_id & ~COUNTED);
+}
+
 std::string show(const Image &p_image, TyId p_type, const Slot *p_slots) {
 	TyId inner = NO_TYPE;
 	switch (p_image.kind(p_type, inner)) {
@@ -20,14 +27,14 @@ std::string show(const Image &p_image, TyId p_type, const Slot *p_slots) {
 			return std::to_string(int64_t(p_slots[0]));
 		case ValueKind::BOOL:
 			return p_slots[0] ? "true" : "false";
-		// Lean declares Task as a class: a task is an object there. An engine
-		// object's second slot is not read.
+		// An engine object's second slot is not read.
 		case ValueKind::OBJECT:
+			return show_object(p_slots[0]);
 		case ValueKind::TASK:
-			return "obj" + std::to_string(p_slots[0]);
+			return "#" + std::to_string(p_slots[0]);
 		// An object and the binding the reference carries: obj1@1.
 		case ValueKind::BINDING:
-			return "obj" + std::to_string(p_slots[0]) + "@" + std::to_string(p_slots[1]);
+			return show_object(p_slots[0]) + "@" + std::to_string(p_slots[1]);
 		case ValueKind::CTX:
 			return (p_slots[1] ? "run" : "sync") + std::to_string(p_slots[0]);
 		case ValueKind::TUPLE:
@@ -48,12 +55,12 @@ std::string show(const Image &p_image, TyId p_type, const Slot *p_slots) {
 	return "?";
 }
 
-// The objects whose holding a value of the type carries: CoreK.Value.tokens.
-void tokens(const Image &p_image, TyId p_type, const Slot *p_slots, std::vector<uint64_t> &r_out) {
+// What a value of the type has to release: CoreK.Value.tokens.
+void tokens(const Image &p_image, TyId p_type, const Slot *p_slots, std::vector<std::string> &r_out) {
 	TyId inner = NO_TYPE;
 	const ValueKind kind = p_image.kind(p_type, inner);
-	if (kind == ValueKind::OBJECT || kind == ValueKind::BINDING || kind == ValueKind::TASK) {
-		r_out.push_back(p_slots[0]);
+	if (kind == ValueKind::TASK || ((kind == ValueKind::OBJECT || kind == ValueKind::BINDING) && p_slots[0] & COUNTED)) {
+		r_out.push_back(kind == ValueKind::TASK ? show(p_image, p_type, p_slots) : show_object(p_slots[0]));
 	} else if (kind == ValueKind::EMPTY_PLUS && p_slots[p_image.width(inner)]) {
 		tokens(p_image, inner, p_slots, r_out);
 	}
@@ -63,6 +70,17 @@ bool number(const std::string &p_text, size_t p_from, int64_t &r_value) {
 	const char *end = p_text.data() + p_text.size();
 	auto [at, ec] = std::from_chars(p_text.data() + p_from, end, r_value);
 	return ec == std::errc() && at == end;
+}
+
+// The id of an object, written as show_object does.
+bool parse_object(const std::string &p_text, uint64_t &r_id) {
+	const bool counted = p_text.compare(0, 3, "ref") == 0;
+	int64_t n = 0;
+	if ((!counted && p_text.compare(0, 3, "obj") != 0) || !number(p_text, 3, n) || n < 0) {
+		return false;
+	}
+	r_id = uint64_t(n) | (counted ? COUNTED : 0);
+	return true;
 }
 
 // A value of the type, written as Lean shows it, appended to `r_out`.
@@ -85,21 +103,28 @@ bool parse_value(const Image &p_image, TyId p_type, const std::string &p_text, s
 			}
 			n = p_text == "true";
 			break;
-		case ValueKind::OBJECT:
 		case ValueKind::TASK:
-			if (!prefixed("obj")) {
+			if (!prefixed("#")) {
 				return false;
 			}
-			r_out.push_back(Slot(n));
+			break;
+		case ValueKind::OBJECT: {
+			uint64_t id = 0;
+			if (!parse_object(p_text, id)) {
+				return false;
+			}
+			r_out.push_back(Slot(id));
 			r_out.resize(r_out.size() + p_image.width(p_type) - 1);
 			return true;
+		}
 		case ValueKind::BINDING: {
 			const size_t at = p_text.find('@');
+			uint64_t id = 0;
 			int64_t b = 0;
-			if (at == std::string::npos || p_text.compare(0, 3, "obj") != 0 || !number(p_text.substr(0, at), 3, n) || !number(p_text, at + 1, b)) {
+			if (at == std::string::npos || !parse_object(p_text.substr(0, at), id) || !number(p_text, at + 1, b)) {
 				return false;
 			}
-			r_out.push_back(Slot(n));
+			r_out.push_back(Slot(id));
 			r_out.push_back(Slot(b));
 			return true;
 		}
@@ -172,12 +197,8 @@ std::string join(const std::vector<std::string> &p_items, const char *p_sep) {
 	return out;
 }
 
-std::string list(const std::vector<uint64_t> &p_items) {
-	std::vector<std::string> text;
-	for (uint64_t x : p_items) {
-		text.push_back(std::to_string(x));
-	}
-	return "[" + join(text, ", ") + "]";
+std::string list(const std::vector<std::string> &p_items) {
+	return "[" + join(p_items, ", ") + "]";
 }
 
 class ScriptHost : public Host {
@@ -519,16 +540,12 @@ std::string run_case(const ScriptCase &p_case, const uint8_t *p_artifact, size_t
 		status = "running";
 	} else {
 		const Contract &c = *info.contract;
-		std::vector<std::string> shown;
-		std::vector<uint64_t> given, handed;
+		std::vector<std::string> shown, given, handed;
 		const Slot *v = out.values.data();
 		if (out.exit == ExitKind::OK) {
-			// An output whose type carries a holding hands it to the caller.
 			for (TyId t : c.outputs) {
 				shown.push_back(show(*image, t, v));
-				if (image->owns(t)) {
-					tokens(*image, t, v, given);
-				}
+				tokens(*image, t, v, given);
 				v += image->width(t);
 			}
 		} else {

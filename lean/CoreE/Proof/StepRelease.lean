@@ -49,11 +49,8 @@ private theorem jump_live {l : Label} {defs : List (Label × List JParam × Expr
 private theorem release_mark {p : EProgram} {ty : TyId}
     (hs : checkSigma p.sigma = .ok ()) (hr : p.releaseOf ty = some r)
     (hq : p.sigma.requests[r.toNat]? = some rq) : rq.releases = true := by
-  have bound : ∀ t ∈ p.sigma.tableSizes, t.2 < noRef.toNat := by
-    simp only [checkSigma, Except.bind_unit_ok, req_ok] at hs
-    simpa [Program.oversized] using hs.2.1
   have hsize : p.sigma.requests.size < noRef.toNat :=
-    bound ("Σ⑤", p.sigma.requests.size) (by simp [Program.tableSizes])
+    (sigma_rows hs).sizes ("Σ⑤", p.sigma.requests.size) (by simp [Program.tableSizes])
   unfold EProgram.releaseOf at hr
   dsimp only at hr
   split at hr
@@ -72,9 +69,7 @@ private theorem release_facts {ty : TyId}
     rq.take = #[0] ∧ (cx.sig.kindOf (rq.params[0]?.getD noRef)).isCls = true ∧
       rq.replies.size = 1 ∧ y.payload.size = 0 ∧ rq.pres = [] := by
   have rel := release_mark hs hr hq
-  simp only [checkSigma, Except.bind_unit_ok] at hs
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, marks⟩ := hs
-  have hm := forIdx_ok marks _ (Array.getElem?_eq_some_iff.mp hq).choose
+  have hm := forIdx_ok (sigma_rows hs).marks _ (Array.getElem?_eq_some_iff.mp hq).choose
   simp only [hq, Option.getD_some, Except.bind_unit_ok, rel, ite_true, req_ok] at hm
   have row := hm.2.1
   simp only [Bool.and_eq_true, Array.all_eq_true_iff_forall_mem] at row
@@ -209,10 +204,10 @@ private theorem Cleaning.tokens (A : Cleaning cx ke T W eid σ st c fr vs a todo
 
 /-- After releasing `a`, an exit's cleanup still accounts for the frame: what
 the exit gives and hands, and what is still to release. -/
-private theorem Cleaning.exit_ledger {ids : List UInt64}
+private theorem Cleaning.exit_ledger {ids : List Value}
     (A : Cleaning cx ke T W eid σ st c fr vs a todo next sn)
     (hp : ids.Perm ((st.held.filter (·.tag != a.tag)).flatMap (·.val.tokens)))
-    {k : ExitKind} {vals : List Value} {given handed : List UInt64} (hn : next = .exit k vals given handed) :
+    {k : ExitKind} {vals : List Value} {given handed : List Value} (hn : next = .exit k vals given handed) :
     ids.Perm (given ++ handed ++
       ((st.held.filter (·.tag != a.tag)).filter (todo.contains ·.tag)).flatMap (·.val.tokens)) := by
   let R := st.held.filter (·.tag != a.tag)
@@ -231,7 +226,7 @@ private theorem Cleaning.exit_ledger {ids : List UInt64}
   exact hp.trans ((List.perm_append_left_iff _).mp both)
 
 /-- Both the Empty arm and a successful release reach this block. -/
-private theorem Cleaning.dropped {ids : List UInt64} {store : Store}
+private theorem Cleaning.dropped {ids : List Value} {store : Store}
     (A : Cleaning cx ke T W eid σ st c fr vs a todo next sn)
     (L : Lowered cx ke T W)
     (hw : W n.toNat = some (afterCfg c (σ a.tag) (todo.map σ) sn))
@@ -416,7 +411,7 @@ private theorem rel_code {o : VarId} {ty : TyId}
   have hbound : v.toNat < fr.env.size := by
     rw [A.envSize]
     exact (S.lowered.binds _ _ hb).2.1 _ hm
-  let w' := (kprog cx es).viewVal (rq.params[0]?.getD noRef) w
+  let w' := cx.sig.viewVal (rq.params[0]?.getD noRef) w
   have Av := A.bind hfresh (fun _ h0 => (S.lowered.inputs _ _ _ hb h0).2.2.1 _ hm) w'
   let f := { fr with pc := fr.pc + 1, env := Env.bind fr.env [v] [w'] }
   have Af : Cleaning cx ke T W eid σ st c f vs a todo next sn := { Av with }
@@ -425,7 +420,7 @@ private theorem rel_code {o : VarId} {ty : TyId}
   obtain ⟨bt, target⟩ : ∃ bt, (kprog cx es).kindOf (rq.params[0]?.getD noRef) = .cls bt := by
     have := (release_facts S.sigma R.rel R.req R.reply).2.1
     change (cx.sig.kindOf _).isCls = true at this
-    change ∃ bt, cx.sig.kindOf _ = .cls bt
+    rw [show (kprog cx es).kindOf = cx.sig.kindOf from funext (kindOf_entries es)]
     cases e : cx.sig.kindOf (rq.params[0]?.getD noRef) <;> simp_all [Kind.isCls]
   have reached : f.pc = blk.stmts.size := by
     have := List.drop_eq_nil_iff.mp hend
@@ -435,7 +430,7 @@ private theorem rel_code {o : VarId} {ty : TyId}
   · have run : (single fr st.store tr).1.status = .run := rfl
     rw [show single fr st.store tr = ((single fr st.store tr).1, tr) from rfl,
       tK_quiet run (by simp [single, eventK, hblk, hpc, stmt]) (by simp [single, waitsK, hblk, hpc])]
-    simp [single, step, hblk, hpc, stmt, execStmt, evalAtoms, hv, target, opRef, f, w', Env.bind_one]
+    simp [single, step, hblk, hpc, stmt, execStmt, evalAtoms, hv, target, opRef, f, w', Env.bind_one, viewVal_entries]
   · exact at_ask (o := v) S Af R hw hb (by simp [reached]) (Or.inr reached) ed
       (by rw [harg]; simp only [differ, ↓reduceIte]; exact Env.get_set_eq hbound)
 
