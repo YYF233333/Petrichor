@@ -18,7 +18,7 @@ contract script.A.func.demo(Ctx) -> (int) delta 1 { ok fault stop }
 
 script.A.func.sum(ctx: Ctx, args: { A1(int), A2(int, int, Seg[int]) }) -> (int) {
     join {
-        body(a_0: int, b_0: int, more_0: Array[int]) = return(scope s_0 {
+        body(a_0: int, b_0: int, more_0: Array[int] at args) = return(scope s_0 {
             op[addInt](op[addInt](a_0, b_0) @sum#func_2_0, op[load array.size[int]](more_0) @sum#func_8) @sum#func_2_1
         })
     } in

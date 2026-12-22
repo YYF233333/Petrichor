@@ -38,7 +38,9 @@ script.A.func.demo(ctx: Ctx, e: script.A.Enemy) -> (bool) {
     return(scope s_3 {
         case op[value](ctx, test_0, e) @demo#func_26 {
             false() -> false
-            true() -> op[object.same](o_0, op[view Object](e) @demo#func_30) @demo#func_28_0
+            true() -> scope s_4 {
+                op[object.same](o_0, op[view Object](e) @demo#func_30) @demo#func_28_0
+            }
         }
     })
 }

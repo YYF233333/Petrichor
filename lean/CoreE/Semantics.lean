@@ -95,7 +95,7 @@ inductive Frame where
 inductive Next where
   | ret (vs : List EV)
   | jump (h : Label) (vs : List EV)
-  | exit (k : ExitKind) (vs : List Value) (given handed : List UInt64)
+  | exit (k : ExitKind) (vs : List Value) (given handed : List Value)
   deriving Inhabited
 
 /-- Where a run goes on once the stop self-check finds no stop planned. -/
@@ -250,7 +250,7 @@ def acquireAll (st : State) (y : Reply) (gives : Array UInt32) (vals : List Valu
 /-- Exits by `k` with `vals`, giving `given`; `rest` is what else is held.
 An entry entered by `call` releases it, last established first; a final entry
 hands it to the finisher in establishment order. -/
-def exitWith (st : State) (rest : List HoldE) (k : ExitKind) (vals : List Value) (given : List UInt64) : State :=
+def exitWith (st : State) (rest : List HoldE) (k : ExitKind) (vals : List Value) (given : List Value) : State :=
   if (contract p e).final then
     { st with ctl := .clean [] (.exit k vals given (rest.flatMap (·.val.tokens))), held := [] }
   else { st with ctl := .clean (rest.map (·.tag)).reverse (.exit k vals given []) }
@@ -276,7 +276,7 @@ def planOf (st : State) : Option (UInt32 × Nat) :=
   | some s, some (.ctx .run t) => some (UInt32.ofNat s, t)
   | _, _ => none
 
-def planKey (s : UInt32) (t : Nat) : UInt32 × List Value := (s, [.obj (UInt64.ofNat t)])
+def planKey (s : UInt32) (t : Nat) : UInt32 × List Value := (s, [.handle t])
 
 /-- Goes on with `next`, no stop being planned. -/
 def goOn (st : State) : PlanNext → State
@@ -434,13 +434,19 @@ def execE (st : State) (inp : Input) : Op → List EV → State
     else { st with ctl := .ret [{ v := .empty }] }
   | .full _, _ | .empty _, _ => st.stuck .badOp
   | .view ty, [a] =>
-    -- Where the class carries a holding, the operand's moves to the result.
+    -- Where the class carries a holding, the operand's moves to the result,
+    -- which has one on nothing if the operand had none. An `Unowned` has none,
+    -- and the operand keeps its own.
     let v := p.sigma.viewVal ty a.v
-    match (if p.sigma.owns ty then heldTag st.held a else none) with
-    | some t =>
-      { st with ctl := .ret [{ v, tag := some st.tags }],
-                held := rerecord st.held t st.tags v fun _ => ty, tags := st.tags + 1 }
-    | none => { st with ctl := .ret [{ v }] }
+    if p.sigma.owns ty then
+      match heldTag st.held a with
+      | some t =>
+        { st with ctl := .ret [{ v, tag := some st.tags }],
+                  held := rerecord st.held t st.tags v fun _ => ty, tags := st.tags + 1 }
+      | none =>
+        let (st, ev) := acquire st v ty
+        { st with ctl := .ret [ev] }
+    else { st with ctl := .ret [{ v }] }
   | .view _, _ => st.stuck .badOp
   -- A frame alone cannot enter another entry; `stepP` does.
   | .direct _, _ => st.stuck .badOp
@@ -614,7 +620,7 @@ def eventE (st : State) : Option Event :=
     match releaseReq p st t with
     | .ok (some (r, v)) => some (.ask r [v])
     | _ => none
-  | .run, .plan s t _ => some (.load s [.obj (UInt64.ofNat t)] (oldAt st.store (planKey s t)))
+  | .run, .plan s t _ => some (.load s [.handle t] (oldAt st.store (planKey s t)))
   | _, _ => none
 
 /-- Whether the next step needs the host's answer. -/
@@ -684,7 +690,7 @@ each exit of the callee's contract, but none for stop where the caller runs
 only in sync(i) (§8.2.3 point 5): an exit without an arm, which only a
 context or an exit against the contracts brings, is stuck there. -/
 def returnE (callee : Nat) (cl : Caller) (rest : List Caller) (done : State) (k : ExitKind)
-    (vals : List Value) (handed : List UInt64) : Run :=
+    (vals : List Value) (handed : List Value) : Run :=
   let e := p.entry cl.entry
   let st := { cl.st with store := done.store }
   let armed := (contract p (p.entry callee)).exits.any (·.kind == k) &&

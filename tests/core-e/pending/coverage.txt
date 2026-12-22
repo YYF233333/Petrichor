@@ -24,7 +24,7 @@
 # results.txt what the spec gives for it. A place `grow#func_4` in a program
 # is node 4 of the body of `grow` in that source (lean/CoreK/Loc.lean).
 # Types, storage and entries have the names that lean/Front/Naming.lean gives
-# them, with one of its pattern that it lacks: C.signal.s, a script's signal.
+# them.
 
 2.1.1.1 | a file's class; RefCounted as the default base | type declaration | type ... = class extends ... bound | runs | body-s09-no-extends.e
 2.1.1.2 | class_name | - | - | static | -
@@ -40,6 +40,7 @@
 2.1.3.2 | several parents | - | interface extends [...] | form | -
 2.1.3.3 | implements several interfaces | one impl row for each requirement | implements [...], impl | form | dispatch.e
 2.1.4.1 | enum without payloads; E as a dictionary | make E TAG; load of a constant | enum, make, static.script.C.k | form | enum-closed.e
+2.1.4.1 | cases with one number are one value | make and case by the first name of the number | enum, make, enum.int, enum.of | form | enum-alias.e
 2.1.4.2 | enum with payloads | make E Tag(parts) | sum with field names, make | form | match.e
 2.2.1 | unique names | - | - | static | -
 2.2.2 | _init, _static_init, override rules | entries | - | runs | body-counter.e

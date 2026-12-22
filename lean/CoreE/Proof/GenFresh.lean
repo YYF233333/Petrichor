@@ -156,6 +156,9 @@ theorem need_bind_ok {α : Type} {b : Bool} {msg : String} {k : Unit → GenM α
   · cases h
   · exact ⟨rfl, h⟩
 
+theorem var_bind_ok {α : Type} {x : VarId} {k : TyId → GenM α} {s : GS} {res : α × GS}
+    (h : (varTyG x >>= k) s = .ok res) : k ((s.tys[x.toNat]?).getD noRef) s = .ok res := h
+
 theorem leave_vars (held : List (Nat × VarId)) (d : Nat) (keep : List VarId) :
     (leaveToS held d keep).1.map Prod.snd = held.map Prod.snd := by
   simp only [leaveToS, List.map_map]
@@ -514,7 +517,7 @@ private theorem fitsS {a : Atom} {t : TyId} : r.runs (fits cx a t) := by
   · exact bindRuns varS fun _ => pureRuns
   · exact pureRuns
 
-private theorem lendsS {a : Atom} {t : TyId} : r.runs (lends cx a t) := by
+private theorem lendsS {a : Atom} {t : TyId} {slot : Bool} : r.runs (lends cx a t slot) := by
   unfold lends
   refine bindRuns fitsS fun _ => ?_
   split
@@ -530,8 +533,8 @@ private theorem needFitsS {as : List Atom} {ts : List TyId} {w : String} :
   rintro ⟨a, t⟩ _
   exact bindRuns fitsS fun _ => bindRuns needS fun _ => pureRuns
 
-private theorem argsS {as : List Atom} {ts : List TyId} {ns : List Nat} {w : String} :
-    r.runs (needArgs cx as ts ns w) := by
+private theorem argsS {as : List Atom} {ts : List TyId} {ns : List Nat} {w : String} {slot : Bool} :
+    r.runs (needArgs cx as ts ns w slot) := by
   unfold needArgs
   refine bindRuns needS fun _ => bindRuns (forS ?_) fun _ => pureRuns
   rintro ⟨⟨a, t⟩, i⟩ _
@@ -564,7 +567,8 @@ private theorem checkExitS {k : ExitKind} {a : Atom} : r.runs (checkExit cx k a)
 private theorem checkJumpS {h : Label} {as : List Atom} : r.runs (checkJump cx c h as) := by
   unfold checkJump
   split
-  · refine bindRuns needFitsS fun _ => bindRuns (forS ?_) fun _ => bindRuns needS fun _ => pureRuns
+  · refine bindRuns needFitsS fun _ => bindRuns needS fun _ => bindRuns (forS ?_) fun _ =>
+      bindRuns needS fun _ => pureRuns
     rintro ⟨m, a⟩ _
     dsimp only
     split <;> exact bindRuns needS fun _ => pureRuns
@@ -751,12 +755,12 @@ private theorem fillGenS {ob : Opened} {d : Cfg} {next : Unit → GenM α}
 
 private theorem genOut {as : List Atom} {b : BlockId} {live : List Atom} {k : List SFrame}
     (hc : c.ctl = .ret as) (hk : c.sk = .out b live :: k) : r.Gen cx c := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc hk; subst hc; subst hk
   unfold Gen
   rw [gen.eq_def]
   dsimp only
-  refine nextS getS fun _ => ?_
+  refine nextS needS fun _ => nextS getS fun _ => ?_
   split
   · refine nextS (mapRuns (fun _ => atomS)) fun _ => nextS (mapRuns (fun _ => varS)) fun _ =>
       outS ?_
@@ -765,7 +769,7 @@ private theorem genOut {as : List Atom} {b : BlockId} {live : List Atom} {k : Li
 
 private theorem genCasePop {as : List Atom} {arms : List (String × List EVar × Expr)} {k : List SFrame}
     (hc : c.ctl = .ret as) (hk : c.sk = .case arms :: k) (ih : r.Recur cx c) : r.Gen cx c := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc hk; subst hc; subst hk
   unfold Gen
   rw [gen.eq_def]
@@ -789,7 +793,7 @@ private theorem genCasePop {as : List Atom} {arms : List (String × List EVar ×
   · exact throwS
 
 private theorem genRet {as : List Atom} (hc : c.ctl = .ret as) (ih : r.Recur cx c) : r.Gen cx c := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc; subst hc
   cases sk
   case' cons f k =>
@@ -805,6 +809,7 @@ private theorem genRet {as : List Atom} (hc : c.ctl = .ret as) (ih : r.Recur cx 
   all_goals
     try exact throwS
     try refine nextS unmovedS fun _ => ?_
+    repeat refine nextS varS fun _ => ?_
     repeat refine nextS needS fun _ => ?_
     try refine nextS checkExitS fun _ => ?_
     try refine nextS checkJumpS fun _ => ?_
@@ -868,7 +873,7 @@ private theorem mergeS {b : BlockId} {code : List Stmt × Edge} {base : Cfg}
 
 private theorem genCase {x : Expr} {arms : List (String × List EVar × Expr)}
     (hc : c.ctl = .eval (.case x arms)) (ih : r.Recur cx c) : r.Gen cx c := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc; subst hc
   unfold Gen
   rw [gen.eq_def]
@@ -901,7 +906,7 @@ private theorem joinScope {plans : List (Label × List VarId × List (Nat × Var
 
 private theorem genJoin {x : Expr} {defs : List (Label × List JParam × Expr)}
     (hc : c.ctl = .eval (.join defs x)) (ih : r.Recur cx c) : r.Gen cx c := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc; subst hc
   unfold Gen
   rw [gen.eq_def]
@@ -931,7 +936,7 @@ private theorem genJoin {x : Expr} {defs : List (Label × List JParam × Expr)}
 
 private theorem genEval {e : Expr} (hc : c.ctl = .eval e)
     (ih : r.Recur cx c) : r.Gen cx c := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc; subst hc
   cases e
   case case => exact genCase rfl ih
@@ -960,7 +965,7 @@ private theorem genEval {e : Expr} (hc : c.ctl = .eval e)
 
 private theorem genCleanEnd {n : SNext} (hc : c.ctl = .clean [] n) (ih : r.Recur cx c) :
     r.Gen cx c := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc; subst hc
   cases n
   case' exit k _ _ => cases k
@@ -1000,7 +1005,7 @@ private theorem releaseS {a : VarId} {ty pt : TyId} {name tag : String} {rel : U
 
 private theorem genCleanCons {n : SNext} {x : VarId} {xs : List VarId}
     (hc : c.ctl = .clean (x :: xs) n) (ih : r.Recur cx c) : r.Gen cx c := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc; subst hc
   unfold Gen
   rw [gen.eq_def]
@@ -1033,7 +1038,7 @@ private theorem exitLt {d : Cfg} {k : ExitKind} {as : List Atom} {hs : List (Nat
 private theorem genPlan {cv : VarId} {sid : UInt32} {n : SPlanNext}
     (hc : c.ctl = .plan cv sid n) (ih : r.Recur cx c) : r.Gen cx c := by
   have hpos : 0 < c.msr := by simp only [Cfg.msr, hc, SCtl.sz]; omega
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc; subst hc
   cases n
   all_goals
@@ -1076,7 +1081,7 @@ private theorem parkEdge {ok st : BlockId} {t : Atom} {deep : Option Target} {rt
 private theorem genPark {t : Atom} {loc : Loc} (hc : c.ctl = .park t loc)
     (ih : r.Recur cx c) : r.Gen cx c := by
   have hpos : 0 < c.msr := by simp only [Cfg.msr, hc, SCtl.sz]; omega
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc; subst hc
   unfold Gen
   rw [gen.eq_def]
@@ -1131,7 +1136,7 @@ private theorem checksS {loc : Loc} {cs : List (Fact × String)} {code : List St
 
 private theorem genLoad {s : UInt32} {loc : Loc} {as : List Atom}
     (hc : c.ctl = .exec (.load s) loc as) (ih : r.Recur cx c) : r.Gen cx c := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc; subst hc
   unfold Gen
   rw [gen.eq_def]
@@ -1173,7 +1178,7 @@ private theorem armS {zs : List VarId} {tag : String} {ob : Opened} {d : Cfg}
 private theorem genAsk {req : UInt32} {loc : Loc} {as : List Atom}
     (hc : c.ctl = .exec (.ask req) loc as) (ih : r.Recur cx c) : r.Gen cx c := by
   have hpos : 0 < c.msr := by simp only [Cfg.msr, hc, SCtl.sz]; omega
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc; subst hc
   unfold Gen
   rw [gen.eq_def]
@@ -1183,7 +1188,7 @@ private theorem genAsk {req : UInt32} {loc : Loc} {as : List Atom}
   refine nextS argsS fun _ => ?_
   split
   case h_2 => exact throwS
-  refine nextS needS fun _ => nextS needS fun _ => bindS (mapS (R := r.arm) ?_) fun arms => ?_
+  refine nextS needS fun _ => nextS needS fun _ => nextS needS fun _ => bindS (mapS (R := r.arm) ?_) fun arms => ?_
   · intro y _
     refine bindS freshListS fun zs => ?_
     split
@@ -1204,7 +1209,7 @@ private theorem genAsk {req : UInt32} {loc : Loc} {as : List Atom}
 private theorem genDirect {f : UInt32} {loc : Loc} {as : List Atom}
     (hc : c.ctl = .exec (.direct f) loc as) (ih : r.Recur cx c) : r.Gen cx c := by
   have hpos : 0 < c.msr := by simp only [Cfg.msr, hc, SCtl.sz]; omega
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc; subst hc
   unfold Gen
   rw [gen.eq_def]
@@ -1222,7 +1227,7 @@ private theorem genDirect {f : UInt32} {loc : Loc} {as : List Atom}
     · exact bindRuns fitsS fun _ => bindRuns needS fun _ => pureRuns
   split
   case h_2 => exact throwS
-  refine nextS (forS ?_) fun _ => bindS (mapS (R := r.arm) ?_) fun arms =>
+  refine nextS needS fun _ => nextS (forS ?_) fun _ => bindS (mapS (R := r.arm) ?_) fun arms =>
     checksS (loc := loc) ih rfl rfl fun h => ⟨h.1, armsBody rfl rfl h.2⟩
   · rintro ⟨a, t⟩ _
     dsimp only
@@ -1243,7 +1248,7 @@ private theorem genDirect {f : UInt32} {loc : Loc} {as : List Atom}
 
 private theorem genExec {o : Op} {loc : Loc} {as : List Atom}
     (hc : c.ctl = .exec o loc as) (ih : r.Recur cx c) : r.Gen cx c := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc; subst hc
   cases o
   case ask => exact genAsk rfl ih
@@ -1272,7 +1277,7 @@ private theorem genExec {o : Op} {loc : Loc} {as : List Atom}
   case' view =>
     split
     case h_2 => exact throwS
-    refine nextS atomS fun _ => nextS needS fun _ => nextS needS fun _ => ?_
+    refine nextS atomS fun _ => nextS needS fun _ => nextS needS fun _ => nextS needS fun _ => ?_
   case' swapIn =>
     split
     case h_2 => exact throwS
@@ -1288,7 +1293,7 @@ private theorem genExec {o : Op} {loc : Loc} {as : List Atom}
     refine bindS freshS fun x => ?_
     try rw [emitStmt_eq]
     refine bindS (ih _ (smaller ?_) ?_) ?_
-    · simp [Cfg.msr, SCtl.sz, retVar]
+    · simp [Cfg.msr, SCtl.sz, retVar, viewCfg]
     · exact fun h => h.1
     · rintro ⟨ss, ed⟩
       first

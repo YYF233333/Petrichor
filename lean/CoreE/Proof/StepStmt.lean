@@ -100,7 +100,7 @@ theorem step_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
       .pure x (cx.sig.findTy q.sig.res) (primRef q) as.toArray := by
     simp only [hfrblk]; exact hstmt
   have hres : ({ cx.sig with entries := es } : Program).kindOf (cx.sig.findTy q.sig.res) = q.sig.res :=
-    findTy_kind hrt
+    (kindOf_entries es _).trans (findTy_kind hrt)
   have hholds : q.holds (args.map (·.v)) = true := by simp [Prim.holds, hpre]
   have hE : ∀ inp, stepE cx.p cx.e st inp = execE cx.p cx.e st inp (.prim q) args := by
     intro inp; simp [stepE, hrun, hc, failedPre]

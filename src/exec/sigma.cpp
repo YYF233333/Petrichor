@@ -89,8 +89,9 @@ struct Checker {
 			return false;
 		}
 		if (base == "task.detach") {
-			// The class whose instance keeps the task.
-			if (p_types.size() < 2 || !class_named(image.type_text(p_types[1]))) {
+			// The class whose instance keeps the task, or an Unowned of it.
+			k::TyId inner = NO_TYPE;
+			if (p_types.size() < 2 || image.kind(p_types[1], inner) != ValueKind::BINDING) {
 				return false;
 			}
 			r_texts = { image.type_text(p_types[1]) };

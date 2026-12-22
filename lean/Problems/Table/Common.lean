@@ -61,7 +61,7 @@ def com (gs : List Src) (Δ : Env := []) : Option Ty := common G Δ gs
 #guard com [V (scene Button), V (scene Node2D)] = some (scene Node)
 #guard com [V (scene Button), V Scene] = some Scene
 #guard com [V (scene Button), V Node] = some Obj
--- 02:170: no scene has the root `I`, which `X: A` and `B` both are.
+-- 02:171: no scene has the root `I`, which `X: A` and `B` both are.
 #guard com [V (scene tx), V (scene B)] (with_ [] [.cls ⟨.script (did 12), []⟩]) = some (scene Node)
 #guard com [V (scene A), V (scene B)] = some (scene Node)
 #guard com [V (scene tx), V (scene Button)] (with_ [] isNode) = some (scene Node)

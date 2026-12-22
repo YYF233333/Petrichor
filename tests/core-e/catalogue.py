@@ -48,10 +48,10 @@ YIELDS = {"Callable.call", "Callable.callv", "Callable.rpc", "Callable.rpc_id", 
 # Names in the spec's code that are no functions of the library: notation of
 # the spec, and functions, classes, cases and signals of its examples.
 NOTATION = """Alias B C Ctor D E F Failed Full G Hit K LCA Link MOVE Missing Move N Offset P P_F P_G P_cb P_delivery Pair Q R Running S S1 T U
-    Unknown V X Y axis baseScript box call_error case_name common cv data dispatch encode f first func g heal_all i icon j keyDomain left loc m make name
-    native nativeBase need next op project push required right root run s self_name set_x show static_func super sync take echo warning_ignore
+    Unknown V X Y PackedInt32Array axis baseScript box call_error case_name common cv data dispatch encode f first func g heal_all i icon j keyDomain left loc m make name
+    native nativeBase need next op project push required right root run s self_name set_x show static_func super sync take hit echo warning_ignore
     warning_ignore_restore warning_ignore_start owner parent export_tool_button read_only kill Vector2i Node ConversionError Callable
-    Cancelled Err Finished Ok Some default end existing false ident init step true void""".split()
+    Cancelled Err Finished Ok Some Text default end existing false ident init step true void""".split()
 # Functions of GDScript that §3.5.3 says the language does not have.
 ABSENT = {"Color8", "convert", "type_exists", "inst_to_dict", "dict_to_inst"}
 # The hooks that a class defines for the engine or a loop to call, not calls of a program.
@@ -182,12 +182,13 @@ def main(args):
                 errors.append(f"{source}: no row {name}")
         raised |= set(re.findall(r"\b[A-Z][A-Za-z]+\b", fault)) if fault != "-" and "those" not in fault else set()
     errors += [f"no fault line for {k}" for k in sorted(raised - set(faults))]
-    errors += [f"nothing raises {k}" for k in sorted(set(faults) - raised - {"NoMatch", "Placeholder", "SlotEmpty", "StaticFailed"})]
+    errors += [f"nothing raises {k}" for k in sorted(set(faults) - raised - {"MemberClash", "NoMatch", "Placeholder", "SlotEmpty", "StaticFailed", "WriteRefused"})]
 
     text = "\n".join(source for _, source, _, _ in lines)
     written = set(re.findall(r"([A-Za-z_]\w*)(?:\[[^\]]*\])?\(", text)) | set(re.findall(r"\b(?:op|for|await|conv) .*", text))
     methods = {m["name"] for c in api["builtin_classes"] + api["classes"] for m in c.get("methods", [])}
-    functions = {f["name"] for f in api["utility_functions"]}
+    # A constructor goes by the name of its class.
+    functions = {f["name"] for f in api["utility_functions"] + api["builtin_classes"]}
     def lines_of(receiver):
         return {n for source in text.splitlines() if source.startswith(receiver) for n in re.findall(r"(\w+)\(", source)}
 

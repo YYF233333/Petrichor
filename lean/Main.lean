@@ -94,29 +94,29 @@ stuck states the semantics defines, which shows that the soundness theorem is
 not about a semantics that never gets stuck. -/
 def runCases : List RunCase := [
   { file := "accept/adopt.k", entry := "sum", args := [.int 5], expect := "ok(10) gives []" },
-  { file := "accept/adopt.k", entry := "adopt", args := [.obj 1, .int 3]
-    script := [reply 0 [.obj 2], reply 0 [.ticket 7], .resume (.int 4) {}, reply 0 []]
+  { file := "accept/adopt.k", entry := "adopt", args := [item 1, .int 3]
+    script := [reply 0 [item 2], reply 0 [.ticket 7], .resume (.int 4) {}, reply 0 []]
     expect := "ok(6) gives []" },
-  { file := "accept/adopt.k", entry := "adopt", args := [.obj 1, .int 3]
-    script := [reply 0 [.obj 2], reply 0 [.ticket 7], .stop (.reason 1) {}, reply 0 []]
+  { file := "accept/adopt.k", entry := "adopt", args := [item 1, .int 3]
+    script := [reply 0 [item 2], reply 0 [.ticket 7], .stop (.reason 1) {}, reply 0 []]
     expect := "stop(reason1) gives []" },
-  { file := "accept/adopt.k", entry := "adopt", args := [.obj 1, .int 3]
+  { file := "accept/adopt.k", entry := "adopt", args := [item 1, .int 3]
     script := [reply 1 [.fault 5], reply 0 []]
     expect := "fault(fault5) gives []" },
-  { file := "accept/adopt.k", entry := "adopt", args := [.obj 1, .int 3]
-    store := [(("child", [.obj 1]), .obj 9)], script := [reply 0 []]
+  { file := "accept/adopt.k", entry := "adopt", args := [item 1, .int 3]
+    store := [(("child", [item 1]), item 9)], script := [reply 0 []]
     expect := "ok(3) gives []" },
   -- The stop self-check: sync(i) never stops; run(t) stops once a stop is planned.
   { file := "accept/stop-check.k", entry := "helper", args := [.ctx .sync 0], expect := "ok(5) gives []" },
   { file := "accept/stop-check.k", entry := "helper", args := [.ctx .run 7], expect := "ok(6) gives []" },
   { file := "accept/stop-check.k", entry := "helper", args := [.ctx .run 7]
-    store := [(("rt.task_plan", [.obj 7]), .reason 3)], expect := "stop(reason3) gives []" },
+    store := [(("rt.task_plan", [.handle 7]), .reason 3)], expect := "stop(reason3) gives []" },
   { file := "accept/stop-check.k", entry := "body", args := [.ctx .run 7]
-    store := [(("rt.task_plan", [.obj 7]), .reason 3)], expect := "stop(reason3) gives []" },
+    store := [(("rt.task_plan", [.handle 7]), .reason 3)], expect := "stop(reason3) gives []" },
   { file := "accept/stop-check.k", entry := "host", args := [.ctx .sync 0]
-    store := [(("rt.task_plan", [.obj 7]), .reason 3)], expect := "ok(5) gives []" },
-  { file := "accept/clear.k", entry := "clear", args := [.obj 1]
-    store := [(("child", [.obj 1]), .obj 5)], script := [reply 0 [], reply 0 []]
+    store := [(("rt.task_plan", [.handle 7]), .reason 3)], expect := "ok(5) gives []" },
+  { file := "accept/clear.k", entry := "clear", args := [item 1]
+    store := [(("child", [item 1]), item 5)], script := [reply 0 [], reply 0 []]
     expect := "ok(true) gives []" },
   -- The counterexample to CoreK.soundness found under the checker before 445a8a9b: a run(t)
   -- context inside an Empty+Ctx reaches a sync-only caller's call, which has no stop arm.
@@ -124,10 +124,10 @@ def runCases : List RunCase := [
     expect := "stuck CoreK.Stuck.noArm" },
   { file := "reject/inv1.carried.sibling.k", entry := "sum", args := [.int 0]
     expect := "stuck CoreK.Stuck.undefined" },
-  { file := "reject/inv2.leak.ok.k", entry := "adopt", args := [.obj 1, .int 3]
-    store := [(("child", [.obj 1]), .obj 9)], expect := "stuck CoreK.Stuck.leak" },
-  { file := "reject/inv2.edge-holds.double-release.k", entry := "adopt", args := [.obj 1, .int 3]
-    store := [(("child", [.obj 1]), .obj 9)], script := [reply 0 [], reply 0 []]
+  { file := "reject/inv2.leak.ok.k", entry := "adopt", args := [item 1, .int 3]
+    store := [(("child", [item 1]), item 9)], expect := "stuck CoreK.Stuck.leak" },
+  { file := "reject/inv2.edge-holds.double-release.k", entry := "adopt", args := [item 1, .int 3]
+    store := [(("child", [item 1]), item 9)], script := [reply 0 [], reply 0 []]
     expect := "stuck CoreK.Stuck.unheld" }
 ]
 
@@ -145,7 +145,7 @@ def main (args : List String) : IO UInt32 := do
   if let ["check", src] := args then return ← checkFile src
   let mut total := 0
   let mut failed := 0
-  let trips := roundTrip parse print
+  let trips := roundTrip parse print (·.types)
   let groups : List (System.FilePath × (System.FilePath → IO Bool)) :=
     [(fixtureDir / "roundtrip", fun _ => pure true), (fixtureDir / "check" / "accept", accepts),
      (fixtureDir / "check" / "reject", rejects)]

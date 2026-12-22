@@ -10,7 +10,7 @@
 2. **注释与文档注释**：字符串字面量之外，从 `#` 到行尾为注释。恰好以两个井号 `##` 起头的注释可作为紧邻下一项声明的文档注释；三个及以上 `#` 为普通注释。
 3. **显式与隐式续行**：
    - 成对的圆括号 `()`、方括号 `[]`、花括号 `{}` 内部忽略普通换行，直到对应闭括号为止（多行 lambda 体内除外，见 §1.2）。
-   - 括号外，显式续行的反斜杠 `\` 后须紧跟换行符，中间不得有空白或注释。跳过空行、纯空白行和纯注释行，将下一有效行并入当前逻辑行。没有下一有效行或合并后不合语法，报编译错误。
+   - 括号外，显式续行的反斜杠 `\` 后须紧跟换行符，中间不得有空白或注释。跳过空行、纯空白行和纯注释行，将下一有效行并入当前逻辑行。没有下一有效行或合并后不合语法，报编译错误。括号内也可以写这样的 `\`，不起作用。
 4. **分号分隔**：同一逻辑行内的多条语句可用 `;` 分隔，只有最后一条可以是复合语句，行末可选尾随 `;`。类、结构体与接口的成员之间同样可用 `;` 分隔。同行函数体一直读到行尾，其中的 `;` 分隔的是体内的语句。访问器块内的访问器换行书写，或者用 `,` 分隔。那里的 `;` 只能写在行末。
 5. **嵌套上限**：语句、表达式、类型、模式与内部类一层套一层，最多 256 层；一个类型末尾最多 255 个 `?`。超出时报编译错误。
 
@@ -18,7 +18,7 @@
 
 ## 1.2 缩进与块定界
 
-1. **缩进字符一致性**：空行、纯空白行与纯注释行不参与缩进计算；显式续行和括号内续行中用于对齐的空白也不参与缩进比较，以外层闭括号开头、结束多行 lambda 的行同样如此。同一源文件的所有有效缩进行必须**只用空格**或**只用制表符（Tab）**，混用报编译错误。
+1. **缩进字符一致性**：空行、纯空白行与纯注释行不参与缩进计算；显式续行和括号内续行中用于对齐的空白也不参与缩进比较，以外层闭括号或外层实参分隔逗号开头、结束多行 lambda 的行同样如此。同一源文件的所有有效缩进行必须**只用空格**或**只用制表符（Tab）**，混用报编译错误。
 2. **块进出记号**：
    - 首个有效逻辑行从缩进基准 `0` 开始。
    - 逻辑行结束时发出行尾分隔（`NEWLINE`）。在下一有效逻辑行的首词之前，比较其缩进宽度与当前栈顶层：
@@ -27,7 +27,7 @@
      - 文件末尾：自动补齐末行 `NEWLINE`，并逐层发出 `DEDENT` 退出全部已打开的块。
 3. **单行体与缩进体**：
    - 函数与控制流语句（`if`、`elif`、`else`、`while`、`for`、`match` 分支、内联 `get`/`set`）的 `:` 后，可接同行语句序列（§1.1 第 4 项），或换行后接非空缩进块；空体必须显式写 `pass`。同行体的最后一条可以是复合语句，如 `if a: if b: c()`。
-   - 同行体以 `if` 语句结尾时，下一行的 `elif` 或 `else` 只有一个 `if` 能接，就归这个 `if`。例如 `else: if b: c()` 的下一行写 `else: d()`，外层已经有了 `else`，所以归 `if b`。有两个以上的 `if` 能接时报编译错误，须改写成缩进块。例如 `if a: if b: c()` 的下一行写 `else: d()`，按缩进属于外层的 `if`，而 GDScript 归给里层。
+   - 同行体以 `if` 语句结尾时，下一行的 `elif` 或 `else` 只有一个 `if` 能接，就归这个 `if`。例如 `else: if b: c()` 的下一行写 `else: d()`，外层已经有了 `else`，所以归 `if b`。有两个以上的 `if` 能接时报编译错误，须改写成缩进块。例如 `if a: if b: c()` 的下一行写 `else: d()` 就是错误：看缩进它像外层 `if a` 的，GDScript 却归给里层的 `if b`。
    - `class`、`struct`、`interface`、`match` 的分支列表以及多行访问器列表必须使用换行后的缩进块。
 4. **Lambda 的同行与多行定界**：
    - 同行 `[async] func [id](...) [-> T]: stmt_line` 的函数体读到**本行行尾、外层实参分隔逗号 `,` 或外层闭括号 `)` / `]` / `}`** 为止。外层处于忽略普通换行的括号内时，也在本行行尾结束。
@@ -109,7 +109,8 @@
 
 ```ebnf
 file             = { annotation | note } file_head { member } ;
-file_head        = ( [ global_name ] [ base ] | base global_name ) [ interfaces ] ;
+file_head        = ( [ global_name { note } ] [ base { note } ] | base { note } global_name { note } )
+                   [ interfaces ] ;
 global_name      = "class_name" id [ type_params ] ;
 head             = [ base ] [ interfaces ] ;
 base             = "extends" ( type_path | string_lit ) ;
@@ -146,7 +147,7 @@ var_decl         = "var" id [ ":" type ] [ ( "=" | ":=" ) expr ] ;
 const_decl       = "const" id [ ":" type ] ( "=" | ":=" ) expr ;
 signal_decl      = "signal" id [ "(" [ field_list ] ")" ] ;
 
-class_decl       = "class" id [ type_params ] head ":" block(member) ;
+class_decl       = "class" id [ type_params ] head ":" block( base | interfaces | member ) ;
 struct_decl      = "struct" id [ type_params ] ":" block(struct_member) ;
 interface_decl   = "interface" id [ type_params ] [ "extends" type { "," type } ]
                    ":" block(interface_member) ;

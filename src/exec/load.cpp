@@ -209,6 +209,8 @@ public:
 						w = width::TICKET;
 					} else if (name == "Task") {
 						w = width::TASK;
+					} else if (name == "Unowned" && named.args.size() == 1 && is_class(named.args[0])) {
+						w = class_width(named.args[0]);
 					} else if (is_class(t)) {
 						w = class_width(t);
 					}
@@ -1200,46 +1202,6 @@ public:
 
 } // namespace
 
-// CoreK.Program.owns: the class of the type, or of A for Empty+A, or one of
-// its bases, is what a request of the program releases. A class is named with
-// or without its type arguments: Task is Task[R] for every R.
-bool Image::owns(k::TyId p_type) const {
-	const k::Program &p = source.program;
-	const auto class_name = [&](k::TyId t) -> const std::string * {
-		const k::TyNode::Named *named = t < p.types.size() ? p.types[t].if_is<k::TyNode::Named>() : nullptr;
-		for (const k::TypeDecl &d : p.type_decls) {
-			const k::TypeDecl::Cls *c = d.if_is<k::TypeDecl::Cls>();
-			if (named && c && str(c->name) == str(named->name) && (named->args.empty() || named->args.size() == c->params.size())) {
-				return &str(c->name);
-			}
-		}
-		return nullptr;
-	};
-	if (p_type >= p.types.size()) {
-		return false;
-	}
-	const k::TyId t = p.types[p_type].kind() == k::TyNode::EMPTY_PLUS ? p.types[p_type].as<k::TyNode::EmptyPlus>().a : p_type;
-	const std::string *name = class_name(t);
-	// Up the chain of bases; a chain longer than the declarations has a cycle.
-	for (size_t depth = 0; name && depth <= p.type_decls.size(); depth++) {
-		for (const k::Request &r : p.requests) {
-			const std::string *released = r.releases && !r.params.empty() ? class_name(r.params[0]) : nullptr;
-			if (released && *released == *name) {
-				return true;
-			}
-		}
-		const std::string *base = nullptr;
-		for (const k::TypeDecl &d : p.type_decls) {
-			const k::TypeDecl::Cls *c = d.if_is<k::TypeDecl::Cls>();
-			if (c && str(c->name) == *name && c->base) {
-				base = &str(*c->base);
-			}
-		}
-		name = base;
-	}
-	return false;
-}
-
 std::string Image::type_text(k::TyId p_type) const {
 	return print_type(source, p_type);
 }
@@ -1271,6 +1233,9 @@ ValueKind Image::kind(k::TyId p_type, k::TyId &r_inner) const {
 	// A class, or T? of one, by whether its values carry a binding.
 	const k::TyNode::Option *option = n.if_is<k::TyNode::Option>();
 	const std::string &name = str((option ? p.types[option->a] : n).as<k::TyNode::Named>().name);
+	if (name == "Unowned") {
+		return kind(n.as<k::TyNode::Named>().args[0], r_inner);
+	}
 	ValueKind object = ValueKind::OBJECT;
 	for (const k::TypeDecl &d : p.type_decls) {
 		const k::TypeDecl::Cls *c = d.if_is<k::TypeDecl::Cls>();

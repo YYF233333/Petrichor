@@ -265,7 +265,7 @@ theorem takeArm_ok (hc : check p = .ok ()) {store : Store} {fr : Frame}
     (hsite : ∀ k (hk : k < arm.binds.size), siteOf (ctxOf p fr.entry).ds arm.binds[k] = .arm fr.block j k)
     (hchk : checkArm (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size S known tys give arm
       = .ok ())
-    {payload : List Value} {acquired : List UInt64}
+    {payload : List Value} {acquired : List Value}
     (hpl : payload.length = tys.size)
     (hpty : ∀ k (h1 : k < payload.length) (h2 : k < tys.size), p.subsetTy tys[k] = true →
       p.Fits payload[k] tys[k])
