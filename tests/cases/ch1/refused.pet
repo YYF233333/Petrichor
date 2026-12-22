@@ -128,6 +128,7 @@ class_name A  #! misplaced at `class_name A`
 @export  #! misplaced at `export`
 @warning_ignore_start("onready_export")
 var a := 1
+@warning_ignore_restore("onready_export")
 
 #> 1.4.1.2a: a text as a comment has its line to itself
 "a comment"; var a := 1  #! expected at `; var a := 1`
