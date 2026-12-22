@@ -1,0 +1,10 @@
+@parent(Node2D)
+@owner(Node2D)
+class_name Tower
+extends Node
+
+pub func parent_name() -> String:
+	return get_parent().name
+
+pub func owner_name() -> String:
+	return self.owner.name

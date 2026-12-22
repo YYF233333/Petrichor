@@ -1,0 +1,25 @@
+# §6.6.2 item 3: `@parent` and `@owner` while the program runs.
+extends Node
+
+
+#> 6.6.2.3d: they are checked each time that they are read
+#> call read_parent()
+#>   Home
+#>   ! ? at `get_parent()`
+#> call read_owner()
+#>   ! ? at `self.owner`
+@reflect func read_parent() -> void:
+	var home := Node2D.new()
+	home.name = "Home"
+	home.queue_free()
+	var tower := Tower.new()
+	home.add_child(tower)
+	print(tower.parent_name())
+	home.remove_child(tower)
+	tower.queue_free()
+	print(tower.parent_name())
+
+@reflect func read_owner() -> void:
+	var tower := Tower.new()
+	tower.queue_free()
+	print(tower.owner_name())
