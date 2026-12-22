@@ -26,7 +26,7 @@ def isType : DeclKind → Bool
   | .cls | .struct_ | .iface | .enum_ => true
   | _ => false
 
-/-- It can have type parameters (02:253). -/
+/-- It can have type parameters (§2.7.1). -/
 def isGeneric (k : DeclKind) : Bool := k.isType || k == .func
 
 /-- `k` can stand directly in a declaration of kind `p`. -/
@@ -88,11 +88,11 @@ structure FactsOk (v : DeclView) : Prop where
   top : ∀ d e, v.decl? d = some e → e.parent = none → e.kind = .cls
   generic : ∀ d e, v.decl? d = some e → e.kind.isGeneric = false → e.typeParams = []
   members : ∀ d m, m ∈ v.fact (.members d) ↔ ∃ e, v.decl? m = some e ∧ e.parent = some d
-  /-- Directly in `d`, or a case of an anonymous enum there (02:54). -/
+  /-- Directly in `d`, or a case of an anonymous enum there (§2.1.4). -/
   named : ∀ d n m, m ∈ v.fact (.named d n) ↔ ∃ e p, v.decl? m = some e ∧ e.name = some n ∧
     e.parent = some p ∧ (p = d ∨ e.kind = .case ∧
       ∃ pe, v.decl? p = some pe ∧ pe.kind = .enum_ ∧ pe.name = none ∧ pe.parent = some d)
-  /-- The enum's kind (02:51): only then have its cases fields. -/
+  /-- The enum's kind (§2.1.4): only then have its cases fields. -/
   payload : ∀ d e, v.decl? d = some e → e.kind = .enum_ → e.payload = false →
     ∀ c, c ∈ v.fact (.members d) → v.fact (.members c) = []
   hostUp : ∀ c h b, v.fact (.hostClass c) = some h → h.base = some b →
@@ -125,7 +125,7 @@ structure FactsOk (v : DeclView) : Prop where
     | .cls c, _, _ => (v.fact (.hostClass c)).isSome = true
     | _, _, _ => True
   resource : ∀ w p c, v.fact (.resource w p) = .script c → v.topClass c
-  /-- `struct ConversionError` and `enum CancelReason` (02:176), which C++ reads
+  /-- `struct ConversionError` and `enum CancelReason` (§2.6.1), which C++ reads
   from a text of its own, the prelude, like any script. -/
   conversionError : ∃ n f, v.struct? (v.language "ConversionError") = some ⟨[], [⟨n, false⟩]⟩ ∧
     v.firstOf .field (v.fact (.named (v.language "ConversionError") n)) = some f ∧
@@ -153,7 +153,7 @@ def NamedOk (v : DeclView) (Δ : Env) : Named → Prop
   | _ => True
 
 /-- A class above one of this language: of this language too, or the
-engine's (02:21). -/
+engine's (§2.1.1). -/
 def BaseOk (v : DeclView) (c : DeclId) (b : ClassApp) : Prop :=
   ShapedTy v.hier (v.env c) b.ty ∧ ∀ d, b.cls = .script d → (v.decl? d).isSome = true
 
@@ -183,9 +183,9 @@ structure ItemsOk (v : DeclView) : Prop where
 
 /-! ## Constraints: a result
 
-02:285, 02:311, 02:170. The relations do not need them, the program does. They
+§2.7.2, §2.7.3, §2.6.1. The relations do not need them, the program does. They
 are checked once the types are known, on the entries as written: a constraint
-that fails takes no edge away (02:191). -/
+that fails takes no edge away (§2.6.2). -/
 
 /-- The types that the parts of `d` have. -/
 def DeclView.partTys (v : DeclView) (d : DeclId) (e : Decl) : List Ty :=

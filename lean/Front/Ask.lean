@@ -24,10 +24,13 @@ def DeclView.ofHost (host : USize) : DeclView where
 
 namespace DeclView
 
-/-- That the call for `i` may ask for each of `asked`, the items that C++ has
+/-- That the call for `i` may ask each of `asked`, the questions that C++ has
 recorded for it. A debug build asks this after every call, so the order stands
 in one place. -/
-def inOrder (v : DeclView) (i : Item) (asked : List Item) : Bool := asked.all (v.mayAsk i)
+def inOrder (v : DeclView) (i : Item) (asked : List (Fact ⊕ Item)) : Bool :=
+  asked.all fun
+    | .inl f => v.mayAskFact i f
+    | .inr j => v.mayAsk i j
 
 end DeclView
 

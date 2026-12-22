@@ -3,7 +3,7 @@ import Front.Syntax
 
 /-
 What a type written in the source is to the lookup of names: the syntax tree's
-types and paths, and the expressions that can be read as types (01:195-236),
+types and paths, and the expressions that can be read as types (§1.4.2),
 as `Written`. No name is looked up here; whether `A[B]` is a type is for
 `resolve` to tell.
 -/
@@ -88,7 +88,7 @@ def ofArg (pre : NameId) : Expr → Written
     else .value loc.id
   | e => ofExpr pre e
 
-/-- The initializer of a constant that may name a type (02:115): a path with
+/-- The initializer of a constant that may name a type (§2.3): a path with
 type arguments and `?`, which starts with a name or with `preload` of a file.
 Any other expression, one in parentheses too, is a value. `pre` is the number of
 the name `preload`. -/
@@ -98,7 +98,7 @@ def ofExpr (pre : NameId) : Expr → Written
   | .postfix loc base links =>
     match base, links with
     | .name _ n, .call at_ [.value (.literal _ (.string path))] :: ls =>
-      -- No declaration takes the name of a direct call from it (02:89).
+      -- No declaration takes the name of a direct call from it (§2.3).
       if n == pre then ofLinks pre (.preload at_.id path) ls else .value loc.id
     | .name at_ n, ls => ofLinks pre (.name at_.id n) ls
     | .hole at_ _, _ => .hole at_.id

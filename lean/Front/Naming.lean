@@ -2,11 +2,11 @@ import Front.Ok
 
 /-
 The names that Core-E gives to types, storage and entries. Programs and Σ look
-their rows up by name (08 §8.2.2), so two things with one name would be one.
+their rows up by name (§8.2.2), so two things with one name would be one.
 
 A name is a list of segments joined by dots. The first tells what kind of
 thing it is; after that, a segment of the compiler's own is a hard keyword of
-the language (01:46-51), which no declaration can be called. So nothing a user
+the language (§1.3.1), which no declaration can be called. So nothing a user
 writes can be taken for something the compiler made: the method `m` of a class
 is `C.func.m`, a class `m` in it `C.m`.
 
@@ -29,14 +29,14 @@ open Types
 
 /-! ## Characters -/
 
-/-- An ASCII letter, or any character beyond ASCII (01:43). -/
+/-- An ASCII letter, or any character beyond ASCII (§1.3.1). -/
 def isLetter (c : Char) : Bool :=
   ('a' ≤ c && c ≤ 'z') || ('A' ≤ c && c ≤ 'Z') || 0x80 ≤ c.toNat
 
 def isDigit (c : Char) : Bool := '0' ≤ c && c ≤ '9'
 
 /-- The hard keywords, and `None`, which no declaration can be called
-(01:44-54). -/
+(§1.3.1). -/
 def keywords : List String :=
   ["and", "as", "assert", "await", "break", "breakpoint", "class", "class_name", "const", "continue",
    "elif", "else", "enum", "extends", "false", "for", "func", "if", "in", "is", "not", "null", "or",
@@ -63,7 +63,7 @@ where
 
 /-! ## What has a name -/
 
-/-- The class of a file: by its `class_name`, which no other file has (02:16),
+/-- The class of a file: by its `class_name`, which no other file has (§2.1.1),
 or else by its path. -/
 inductive FileName where
   | cls (name : String)
@@ -114,15 +114,15 @@ inductive Of where
   /-- What the class puts into the slot `s` of the class or interface `t`, where
   its own function takes other parameters than the slot. -/
   | impl (t : TypeName) (s : SlotName)
-  /-- The way in for the host, by name (06 §6.3). -/
+  /-- The way in for the host, by name (§6.3). -/
   | host (s : SlotName)
-  /-- Creates an instance (05 §5.1). -/
+  /-- Creates an instance (§5.1). -/
   | new
   /-- Runs the initial values of the class's own fields, and those of its
   `@onready` fields. -/
   | fields
   | ready
-  /-- Initializes the class (05 §5.2.1). -/
+  /-- Initializes the class (§5.2.1). -/
   | start
   deriving DecidableEq, Repr, Inhabited
 
@@ -131,13 +131,13 @@ inductive Sym where
   | engine (name : String)
   /-- An enum of the engine, in a class or a value type or outside. -/
   | engineEnum (owner : Option String) (name : String)
-  /-- A type that the language declares (02:176). -/
+  /-- A type that the language declares (§2.6.1). -/
   | library (name : String)
   /-- The class of an external script, and one in it. -/
   | external (res : String) (inner : List String)
   | of (t : TypeName) (what : Of)
   /-- The `i`-th type parameter of an entry. A parameter hides a class of the same
-  name (02:111), and two parameters in scope can share a name. -/
+  name (§2.3), and two parameters in scope can share a name. -/
   | param (i : Nat) (name : String)
   deriving DecidableEq, Repr, Inhabited
 
@@ -288,7 +288,7 @@ end DeclView
 /-! ## Goals -/
 
 /-- The names of a project whose names are in order tell its types apart: a
-scope has a name once (02:64), a `class_name` stands in one file (02:16), a path
+scope has a name once (§2.2), a `class_name` stands in one file (§2.1.1), a path
 belongs to one file, and only an enum can lack a name. C++ answers for `one`,
 `path` and `named`; the other two are errors that Lean reports, and `typeSym?`
 is asked only for a declaration without one. -/

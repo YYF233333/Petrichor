@@ -26,10 +26,11 @@ typedef struct PetrichorBytes {
 //
 // Within one call the same question gets the same answer, so an answer that
 // depends on something that changes is fixed when the call starts. A question
-// about an item (first word 1) that is not worked out yet gets the size 0. All
-// that the call asks from then on may follow from that placeholder: the host
-// notes the first such item, ignores later ones, drops the call's result, and
-// works that item out before it makes the call again.
+// about an item (first word 1) that is not worked out yet gets the size 0, and
+// so does a fact that the host cannot answer without one (Front.mayAskFact).
+// All that the call asks from then on may follow from that placeholder: the
+// host notes the first such item, ignores later ones, drops the call's result,
+// and works that item out before it makes the call again.
 //
 // The host may do work of its own in here, such as reading a file or the
 // outline of one. It must not call the library, throw, or leave by longjmp.
@@ -52,8 +53,8 @@ typedef enum PetrichorFrontJob {
 	// what others need of it (Front.Summary), then the artifact, or nothing for
 	// it where the file or a declaration it uses has an error.
 	PETRICHOR_FRONT_FILE = 2,
-	// Input: an item and the items that its call asked for. Answer: one word, 1
-	// if the call may ask for them (Front.DeclView.inOrder). For debug builds.
+	// Input: an item and the questions that its call asked. Answer: one word, 1
+	// if the call may ask them (Front.DeclView.inOrder). For debug builds.
 	PETRICHOR_FRONT_IN_ORDER = 3,
 	// Input: a question and an answer, each after its size in bytes. Answer: one
 	// word, 1 if Lean writes the answer so (Front.wellWritten). For tests.

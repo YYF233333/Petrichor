@@ -103,7 +103,7 @@ def Decl.roles (e : Decl) : List Role :=
   (if e.body then [.func] else [])
 
 /-- A directive that stands alone among the members of `owner`, before its
-member `before`: an export group, or a region of ignored warnings (01:119-123). -/
+member `before`: an export group, or a region of ignored warnings (§1.4.1). -/
 structure Directive where
   owner : DeclId
   before : Nat

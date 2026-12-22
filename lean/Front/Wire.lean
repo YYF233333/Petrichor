@@ -250,6 +250,161 @@ end
 def ty : Codec Ty := tyN unit
 def view : Codec View := tyN (option (list word))
 
+/-! ## Values -/
+
+def elemTag : Codec (Option View) := option view
+def entryTag : Codec (Option (View × View)) := option (view.pair view)
+
+mutual
+
+def putVal : ConstVal → Words → Words
+  | .later, r => 0 :: r
+  | .none, r => 1 :: r
+  | .some v, r => 2 :: putVal v r
+  | .bool b, r => 3 :: bool.put b r
+  | .int n, r => 4 :: int64.put n r
+  | .float n, r => 5 :: word64.put n r
+  | .string s, r => 6 :: string.put s r
+  | .stringName s, r => 7 :: string.put s r
+  | .nodePath s, r => 8 :: string.put s r
+  | .value t, r => 9 :: builtin.put t r
+  | .enum_ e n, r => 10 :: enumRef.put e (int64.put n r)
+  | .resource f, r => 11 :: word.put f r
+  | .object i, r => 12 :: nat.put i r
+  | .array of vs, r => 13 :: elemTag.put of (nat.put vs.length (putVals vs r))
+  | .dict of kvs, r => 14 :: entryTag.put of (nat.put kvs.length (putEntries kvs r))
+
+def putVals : List ConstVal → Words → Words
+  | [], r => r
+  | v :: vs, r => putVal v (putVals vs r)
+
+def putEntries : List (ConstVal × ConstVal) → Words → Words
+  | [], r => r
+  | (k, v) :: kvs, r => putVal k (putVal v (putEntries kvs r))
+
+end
+
+/-- Reads a value of a depth below the first argument. -/
+def getVal : Nat → Words → Option (ConstVal × Words)
+  | 0, _ => none
+  | n + 1, ws =>
+    let val := getVal n
+    match ws with
+    | [] => none
+    | k :: r => match k.toNat with
+      | 0 => some (.later, r)
+      | 1 => some (.none, r)
+      | 2 => (val r).map fun (v, r) => (.some v, r)
+      | 3 => (bool.get r).map fun (b, r) => (.bool b, r)
+      | 4 => (int64.get r).map fun (n, r) => (.int n, r)
+      | 5 => (word64.get r).map fun (n, r) => (.float n, r)
+      | 6 => (string.get r).map fun (s, r) => (.string s, r)
+      | 7 => (string.get r).map fun (s, r) => (.stringName s, r)
+      | 8 => (string.get r).map fun (s, r) => (.nodePath s, r)
+      | 9 => (builtin.get r).map fun (t, r) => (.value t, r)
+      | 10 => (enumRef.get r).bind fun (e, r) => (int64.get r).map fun (n, r) => (.enum_ e n, r)
+      | 11 => (word.get r).map fun (f, r) => (.resource f, r)
+      | 12 => (nat.get r).map fun (i, r) => (.object i, r)
+      | 13 => (elemTag.get r).bind fun (t, r) => (nat.get r).bind fun (k, r) =>
+          (getTy.getAll val k r).map fun (vs, r) => (.array t vs, r)
+      | 14 => (entryTag.get r).bind fun (t, r) => (nat.get r).bind fun (k, r) =>
+          (getTy.getAll (fun r => (val r).bind fun (k, r) => (val r).map fun (v, r) => ((k, v), r)) k r).map
+            fun (kvs, r) => (.dict t kvs, r)
+      | _ => none
+
+mutual
+def height : ConstVal → Nat
+  | .some v => height v + 1
+  | .array _ vs => heights vs + 1
+  | .dict _ kvs => entryHeights kvs + 1
+  | _ => 1
+def heights : List ConstVal → Nat
+  | [] => 0
+  | v :: vs => max (height v) (heights vs)
+def entryHeights : List (ConstVal × ConstVal) → Nat
+  | [] => 0
+  | (k, v) :: kvs => max (max (height k) (height v)) (entryHeights kvs)
+end
+
+mutual
+theorem getVal_put (v : ConstVal) (r : Words) (n : Nat) (h : height v ≤ n) : getVal n (putVal v r) = some (v, r) := by
+  obtain _ | n := n
+  · cases v <;> simp [height] at h
+  cases v with
+  | some v => simp only [height] at h; simp [putVal, getVal, getVal_put v r n (by omega)]
+  | array t vs => simp only [height] at h; simp [putVal, getVal, elemTag.law, nat.law, getVals_put vs r n (by omega)]
+  | dict t kvs => simp only [height] at h; simp [putVal, getVal, entryTag.law, nat.law, getEntries_put kvs r n (by omega)]
+  | _ => simp [putVal, getVal, bool.law, int64.law, word64.law, string.law, enumRef.law, word.law, builtin.law, nat.law]
+
+theorem getVals_put (vs : List ConstVal) (r : Words) (n : Nat) (h : heights vs ≤ n) :
+    getTy.getAll (getVal n) vs.length (putVals vs r) = some (vs, r) := by
+  cases vs with
+  | nil => simp [getTy.getAll, putVals]
+  | cons v vs =>
+    simp only [heights] at h
+    simp [getTy.getAll, putVals, getVal_put v _ n (by omega), getVals_put vs r n (by omega)]
+
+theorem getEntries_put (kvs : List (ConstVal × ConstVal)) (r : Words) (n : Nat) (h : entryHeights kvs ≤ n) :
+    getTy.getAll (fun r => (getVal n r).bind fun (k, r) => (getVal n r).map fun (v, r) => ((k, v), r))
+      kvs.length (putEntries kvs r) = some (kvs, r) := by
+  cases kvs with
+  | nil => simp [getTy.getAll, putEntries]
+  | cons kv kvs =>
+    obtain ⟨k, v⟩ := kv
+    simp only [entryHeights] at h
+    simp [getTy.getAll, putEntries, getVal_put k _ n (by omega), getVal_put v _ n (by omega),
+      getEntries_put kvs r n (by omega)]
+end
+
+mutual
+theorem height_le (v : ConstVal) (r : Words) : height v + r.length ≤ (putVal v r).length := by
+  cases v with
+  | some v => have := height_le v r; simp only [putVal, height, List.length_cons]; omega
+  | array t vs =>
+    have := heights_le vs r; have := nat.grows vs.length (putVals vs r)
+    have := elemTag.grows t (nat.put vs.length (putVals vs r))
+    simp only [putVal, height, List.length_cons]; omega
+  | dict t kvs =>
+    have := entryHeights_le kvs r; have := nat.grows kvs.length (putEntries kvs r)
+    have := entryTag.grows t (nat.put kvs.length (putEntries kvs r))
+    simp only [putVal, height, List.length_cons]; omega
+  | later | none => simp only [putVal, height, List.length_cons]; omega
+  | bool b => have := bool.grows b r; simp only [putVal, height, List.length_cons]; omega
+  | int b => have := int64.grows b r; simp only [putVal, height, List.length_cons]; omega
+  | float b => have := word64.grows b r; simp only [putVal, height, List.length_cons]; omega
+  | string b | stringName b | nodePath b =>
+    have := string.grows b r; simp only [putVal, height, List.length_cons]; omega
+  | enum_ e b =>
+    have := int64.grows b r; have := enumRef.grows e (int64.put b r)
+    simp only [putVal, height, List.length_cons]; omega
+  | value b => have := builtin.grows b r; simp only [putVal, height, List.length_cons]; omega
+  | object b => have := nat.grows b r; simp only [putVal, height, List.length_cons]; omega
+  | resource b => have := word.grows b r; simp only [putVal, height, List.length_cons]; omega
+
+theorem heights_le (vs : List ConstVal) (r : Words) : heights vs + r.length ≤ (putVals vs r).length := by
+  cases vs with
+  | nil => simp [heights, putVals]
+  | cons v vs =>
+    have := height_le v (putVals vs r); have := heights_le vs r
+    simp only [heights, putVals]; omega
+
+theorem entryHeights_le (kvs : List (ConstVal × ConstVal)) (r : Words) :
+    entryHeights kvs + r.length ≤ (putEntries kvs r).length := by
+  cases kvs with
+  | nil => simp [entryHeights, putEntries]
+  | cons kv kvs =>
+    obtain ⟨k, v⟩ := kv
+    have := height_le k (putVal v (putEntries kvs r)); have := height_le v (putEntries kvs r)
+    have := entryHeights_le kvs r
+    simp only [entryHeights, putEntries]; omega
+end
+
+def constVal : Codec ConstVal where
+  put := putVal
+  get ws := getVal ws.length ws
+  law v r := getVal_put v r _ (Nat.le_trans (Nat.le_add_right _ _) (height_le v r))
+  grows v r := Nat.le_trans (Nat.le_add_left _ _) (height_le v r)
+
 /-! ## Answers of C++ -/
 
 def int32Range : Codec IntRange :=
@@ -357,6 +512,28 @@ def nodes : Codec Nodes :=
 def counts : Codec Counts :=
   (nat.pair nat).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.classes, x.datas)) (fun _ => rfl)
 
+def savedObject : Codec SavedObject :=
+  ((option string).pair (nodeClass.pair ((option nat).pair ((option nat).pair (list (string.pair constVal)))))).iso
+    (fun (a, b, c, d, e) => ⟨a, b, c, d, e⟩) (fun x => (x.path, x.cls, x.parent, x.owner, x.given)) (fun _ => rfl)
+
+def savedConnection : Codec SavedConnection :=
+  (nat.pair (string.pair ((option nat).pair (string.pair (word.pair (nat.pair (list constVal))))))).iso
+    (fun (a, b, c, d, e, f, g) => ⟨a, b, c, d, e, f, g⟩)
+    (fun x => (x.source, x.signal, x.target, x.method, x.flags, x.unbinds, x.binds)) (fun _ => rfl)
+
+def savedUse : Codec SavedUse :=
+  ((option nat).pair (nameKind.pair (string.pair (list constVal)))).iso (fun (a, b, c, d) => ⟨a, b, c, d⟩)
+    (fun x => (x.target, x.kind, x.name, x.args)) (fun _ => rfl)
+
+def saved : Codec Saved :=
+  ((list savedObject).pair ((list savedConnection).pair ((list savedUse).pair (bool.pair bool)))).iso
+    (fun (a, b, c, d, e) => ⟨a, b, c, d, e⟩)
+    (fun x => (x.objects, x.connections, x.uses, x.partial_, x.entry)) (fun _ => rfl)
+
+def autoload : Codec Autoload :=
+  (string.pair (resource.pair bool)).iso (fun (a, b, c) => ⟨a, b, c⟩) (fun x => (x.name, x.resource, x.global))
+    (fun _ => rfl)
+
 def answer : (f : Fact) → Codec f.Ans
   | .text _ | .path _ => string
   | .name _ => word
@@ -373,6 +550,8 @@ def answer : (f : Fact) → Codec f.Ans
   | .resource .. => resource
   | .nodes .. => nodes
   | .sharers .. => list word
+  | .saved _ => option saved
+  | .autoloads => list autoload
 
 /-! ## Answers of earlier calls -/
 
@@ -424,146 +603,6 @@ def upper : Codec Upper :=
 def bound : Codec Bound :=
   ((list upper).pair (list cap)).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.uppers, x.caps)) (fun _ => rfl)
 
-mutual
-
-def putVal : ConstVal → Words → Words
-  | .later, r => 0 :: r
-  | .none, r => 1 :: r
-  | .some v, r => 2 :: putVal v r
-  | .bool b, r => 3 :: bool.put b r
-  | .int n, r => 4 :: int64.put n r
-  | .float n, r => 5 :: word64.put n r
-  | .string s, r => 6 :: string.put s r
-  | .stringName s, r => 7 :: string.put s r
-  | .nodePath s, r => 8 :: string.put s r
-  | .enum_ e n, r => 9 :: enumRef.put e (int64.put n r)
-  | .resource f, r => 10 :: word.put f r
-  | .array vs, r => 11 :: nat.put vs.length (putVals vs r)
-  | .dict kvs, r => 12 :: nat.put kvs.length (putEntries kvs r)
-
-def putVals : List ConstVal → Words → Words
-  | [], r => r
-  | v :: vs, r => putVal v (putVals vs r)
-
-def putEntries : List (ConstVal × ConstVal) → Words → Words
-  | [], r => r
-  | (k, v) :: kvs, r => putVal k (putVal v (putEntries kvs r))
-
-end
-
-/-- Reads a value of a depth below the first argument. -/
-def getVal : Nat → Words → Option (ConstVal × Words)
-  | 0, _ => none
-  | n + 1, ws =>
-    let val := getVal n
-    match ws with
-    | [] => none
-    | k :: r => match k.toNat with
-      | 0 => some (.later, r)
-      | 1 => some (.none, r)
-      | 2 => (val r).map fun (v, r) => (.some v, r)
-      | 3 => (bool.get r).map fun (b, r) => (.bool b, r)
-      | 4 => (int64.get r).map fun (n, r) => (.int n, r)
-      | 5 => (word64.get r).map fun (n, r) => (.float n, r)
-      | 6 => (string.get r).map fun (s, r) => (.string s, r)
-      | 7 => (string.get r).map fun (s, r) => (.stringName s, r)
-      | 8 => (string.get r).map fun (s, r) => (.nodePath s, r)
-      | 9 => (enumRef.get r).bind fun (e, r) => (int64.get r).map fun (n, r) => (.enum_ e n, r)
-      | 10 => (word.get r).map fun (f, r) => (.resource f, r)
-      | 11 => (nat.get r).bind fun (k, r) => (getTy.getAll val k r).map fun (vs, r) => (.array vs, r)
-      | 12 => (nat.get r).bind fun (k, r) => (getTy.getAll (fun r => (val r).bind fun (k, r) =>
-          (val r).map fun (v, r) => ((k, v), r)) k r).map fun (kvs, r) => (.dict kvs, r)
-      | _ => none
-
-mutual
-def height : ConstVal → Nat
-  | .some v => height v + 1
-  | .array vs => heights vs + 1
-  | .dict kvs => entryHeights kvs + 1
-  | _ => 1
-def heights : List ConstVal → Nat
-  | [] => 0
-  | v :: vs => max (height v) (heights vs)
-def entryHeights : List (ConstVal × ConstVal) → Nat
-  | [] => 0
-  | (k, v) :: kvs => max (max (height k) (height v)) (entryHeights kvs)
-end
-
-mutual
-theorem getVal_put (v : ConstVal) (r : Words) (n : Nat) (h : height v ≤ n) : getVal n (putVal v r) = some (v, r) := by
-  obtain _ | n := n
-  · cases v <;> simp [height] at h
-  cases v with
-  | some v => simp only [height] at h; simp [putVal, getVal, getVal_put v r n (by omega)]
-  | array vs => simp only [height] at h; simp [putVal, getVal, nat.law, getVals_put vs r n (by omega)]
-  | dict kvs => simp only [height] at h; simp [putVal, getVal, nat.law, getEntries_put kvs r n (by omega)]
-  | _ => simp [putVal, getVal, bool.law, int64.law, word64.law, string.law, enumRef.law, word.law]
-
-theorem getVals_put (vs : List ConstVal) (r : Words) (n : Nat) (h : heights vs ≤ n) :
-    getTy.getAll (getVal n) vs.length (putVals vs r) = some (vs, r) := by
-  cases vs with
-  | nil => simp [getTy.getAll, putVals]
-  | cons v vs =>
-    simp only [heights] at h
-    simp [getTy.getAll, putVals, getVal_put v _ n (by omega), getVals_put vs r n (by omega)]
-
-theorem getEntries_put (kvs : List (ConstVal × ConstVal)) (r : Words) (n : Nat) (h : entryHeights kvs ≤ n) :
-    getTy.getAll (fun r => (getVal n r).bind fun (k, r) => (getVal n r).map fun (v, r) => ((k, v), r))
-      kvs.length (putEntries kvs r) = some (kvs, r) := by
-  cases kvs with
-  | nil => simp [getTy.getAll, putEntries]
-  | cons kv kvs =>
-    obtain ⟨k, v⟩ := kv
-    simp only [entryHeights] at h
-    simp [getTy.getAll, putEntries, getVal_put k _ n (by omega), getVal_put v _ n (by omega),
-      getEntries_put kvs r n (by omega)]
-end
-
-mutual
-theorem height_le (v : ConstVal) (r : Words) : height v + r.length ≤ (putVal v r).length := by
-  cases v with
-  | some v => have := height_le v r; simp only [putVal, height, List.length_cons]; omega
-  | array vs =>
-    have := heights_le vs r; have := nat.grows vs.length (putVals vs r)
-    simp only [putVal, height, List.length_cons]; omega
-  | dict kvs =>
-    have := entryHeights_le kvs r; have := nat.grows kvs.length (putEntries kvs r)
-    simp only [putVal, height, List.length_cons]; omega
-  | later | none => simp only [putVal, height, List.length_cons]; omega
-  | bool b => have := bool.grows b r; simp only [putVal, height, List.length_cons]; omega
-  | int b => have := int64.grows b r; simp only [putVal, height, List.length_cons]; omega
-  | float b => have := word64.grows b r; simp only [putVal, height, List.length_cons]; omega
-  | string b | stringName b | nodePath b =>
-    have := string.grows b r; simp only [putVal, height, List.length_cons]; omega
-  | enum_ e b =>
-    have := int64.grows b r; have := enumRef.grows e (int64.put b r)
-    simp only [putVal, height, List.length_cons]; omega
-  | resource b => have := word.grows b r; simp only [putVal, height, List.length_cons]; omega
-
-theorem heights_le (vs : List ConstVal) (r : Words) : heights vs + r.length ≤ (putVals vs r).length := by
-  cases vs with
-  | nil => simp [heights, putVals]
-  | cons v vs =>
-    have := height_le v (putVals vs r); have := heights_le vs r
-    simp only [heights, putVals]; omega
-
-theorem entryHeights_le (kvs : List (ConstVal × ConstVal)) (r : Words) :
-    entryHeights kvs + r.length ≤ (putEntries kvs r).length := by
-  cases kvs with
-  | nil => simp [entryHeights, putEntries]
-  | cons kv kvs =>
-    obtain ⟨k, v⟩ := kv
-    have := height_le k (putVal v (putEntries kvs r)); have := height_le v (putEntries kvs r)
-    have := entryHeights_le kvs r
-    simp only [entryHeights, putEntries]; omega
-end
-
-def constVal : Codec ConstVal where
-  put := putVal
-  get ws := getVal ws.length ws
-  law v r := getVal_put v r _ (Nat.le_trans (Nat.le_add_right _ _) (height_le v r))
-  grows v r := Nat.le_trans (Nat.le_add_left _ _) (height_le v r)
-
 def constAns : Codec ConstAns :=
   sum [⟨unit, fun _ => .failed⟩, ⟨constVal, .value⟩] (fun | .failed => ⟨0, ()⟩ | .value v => ⟨1, v⟩)
     (by intro a; cases a <;> rfl) (by decide)
@@ -614,7 +653,7 @@ def fact : Codec Fact :=
      ⟨hostRef.pair word, fun (a, b) => .hostMember a b⟩, ⟨(option word).pair word, fun (a, b) => .hostEnum a b⟩,
      ⟨builtin, .builtin⟩, ⟨bool.pair (byte.pair builtin), fun (a, b, c) => .operators a b c⟩,
      ⟨(option word).pair string, fun (a, b) => .resource a b⟩, ⟨classRef.pair string, fun (a, b) => .nodes a b⟩,
-     ⟨declId.pair string, fun (a, b) => .sharers a b⟩]
+     ⟨declId.pair string, fun (a, b) => .sharers a b⟩, ⟨word, .saved⟩, ⟨unit, fun _ => .autoloads⟩]
     (fun
       | .text n => ⟨0, n⟩
       | .name s => ⟨1, s⟩
@@ -632,7 +671,9 @@ def fact : Codec Fact :=
       | .operators u o b => ⟨13, (u, o, b)⟩
       | .resource f s => ⟨14, (f, s)⟩
       | .nodes c s => ⟨15, (c, s)⟩
-      | .sharers d s => ⟨16, (d, s)⟩)
+      | .sharers d s => ⟨16, (d, s)⟩
+      | .saved f => ⟨17, f⟩
+      | .autoloads => ⟨18, ()⟩)
     (by intro a; cases a <;> rfl) (by decide)
 
 def item : Codec Item :=

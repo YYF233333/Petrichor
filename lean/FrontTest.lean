@@ -183,7 +183,7 @@ def below (H : Hier) (b : ClassRef) : Nat → ClassRef → Bool
   | 0, c => c == b
   | k + 1, c => c == b || ((H.cls? c).bind (·.base)).any fun a => below H b k a.cls
 
-/-- `(D.new() as Base).n` (03:35): the cast gives `Base`, and not `Base?`, if
+/-- `(D.new() as Base).n` (§3.1.3): the cast gives `Base`, and not `Base?`, if
 `D ≤ Base`. -/
 def castThenN (v : DeclView) : Option View :=
   match v.meaning { decl := sA } .all (nameOf "D"), v.meaning { decl := sA } .types (nameOf "Base") with
@@ -211,8 +211,8 @@ def cyclicProject : Project :=
   infer := [((sA, .value), fun v => v.item (.type dM .value)), ((dM, .value), fun v => v.item (.type sA .value))]
   cycles := [[.type sA .value, .type dM .value]] }
 
-/-- `class A extends B` and `class B extends A` (02:21), found through the depth,
-and `const P = Q` with `const Q = P` (02:129). -/
+/-- `class A extends B` and `class B extends A` (§2.1.1), found through the depth,
+and `const P = Q` with `const Q = P` (§2.3). -/
 def loops : Project :=
 { legalProject with
   name := "loops"
