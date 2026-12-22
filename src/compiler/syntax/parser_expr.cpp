@@ -74,6 +74,72 @@ struct Inside {
 	void (Parser::*hold_report)(uint32_t);
 };
 
+// Of a binary operator, which `p_after` follows, or NONE.
+Precedence binary_precedence(TokenKind p_kind, TokenKind p_after) {
+	switch (p_kind) {
+		case TokenKind::Or:
+		case TokenKind::PipePipe:
+			return OR;
+		case TokenKind::And:
+		case TokenKind::AmpersandAmpersand:
+			return AND;
+		case TokenKind::In:
+			return CONTENT;
+		case TokenKind::Not:
+			return p_after == TokenKind::In ? CONTENT : NONE;
+		case TokenKind::EqualEqual:
+		case TokenKind::BangEqual:
+		case TokenKind::Less:
+		case TokenKind::LessEqual:
+		case TokenKind::Greater:
+		case TokenKind::GreaterEqual:
+			return COMPARISON;
+		case TokenKind::Pipe:
+			return BIT_OR;
+		case TokenKind::Caret:
+			return BIT_XOR;
+		case TokenKind::Ampersand:
+			return BIT_AND;
+		case TokenKind::ShiftLeft:
+		case TokenKind::ShiftRight:
+			return SHIFT;
+		case TokenKind::Plus:
+		case TokenKind::Minus:
+			return ADDITIVE;
+		case TokenKind::Star:
+		case TokenKind::Slash:
+		case TokenKind::Percent:
+			return MULTIPLICATIVE;
+		case TokenKind::StarStar:
+			return POWER;
+		default:
+			return NONE;
+	}
+}
+
+// The token after the brackets that open at `p_token`, NO_TOKEN where they do
+// not close on their logical line.
+TokenIndex after_brackets(const TokenArray &p_tokens, TokenIndex p_token) {
+	uint32_t open = 0;
+	TokenIndex token = p_token;
+	do {
+		const TokenKind kind = p_tokens.kind(token);
+		if (is_layout(kind)) {
+			return NO_TOKEN;
+		}
+		open += is_opening(kind);
+		open -= is_closing(kind);
+		token = p_tokens.next_syntax(token);
+	} while (open > 0);
+	return token;
+}
+
+// Whether a function type begins here in two or more parentheses, all of which
+// close right after it.
+bool at_wrapped_function_type(const TokenArray &p_tokens, TokenIndex p_token) {
+	return p_tokens.kind(p_tokens.next_syntax(p_token)) == TokenKind::ParenOpen && after_function_type(p_tokens, p_token) != NO_TOKEN;
+}
+
 class Grammar {
 public:
 	Grammar(Parser &r_parser, const Inside &p_inside) :
@@ -143,7 +209,6 @@ private:
 	// `is T` or `is not T` after the node before it.
 	Done type_test(Done p_operand);
 
-	Precedence binary_precedence() const;
 	bool at_prefix() const;
 	// Right after the block of a lambda, which ends the expression and the
 	// statement it is in, as in GDScript (old parser.cpp:53-59).
@@ -226,7 +291,7 @@ Done Grammar::climb(Precedence p_min, bool p_ternary, bool p_cast, bool p_awaiti
 	const uint32_t frame = in_.level;
 	Done current = operand(p_awaiting);
 	while (!after_block()) {
-		const Precedence precedence = binary_precedence();
+		const Precedence precedence = binary_precedence(p_.peek(), p_.peek(1));
 		if (precedence != NONE && precedence >= p_min) {
 			while (count > 0 && chains[count - 1].precedence > precedence) {
 				current = close_chain();
@@ -411,6 +476,10 @@ Done Grammar::postfix(Done p_base, bool p_awaiting) {
 	while (!after_block()) {
 		const TokenKind kind = p_.peek();
 		const bool call = kind == TokenKind::ParenOpen && callable;
+		if (kind == TokenKind::ParenOpen && !call) {
+			p_.fail(p_.at(), "\"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).");
+			break;
+		}
 		if (!call && kind != TokenKind::Period && kind != TokenKind::BracketOpen && (kind != TokenKind::Question || p_awaiting)) {
 			break;
 		}
@@ -531,8 +600,22 @@ Done Grammar::primary() {
 				return lambda();
 			}
 			return leaf(NodeKind::Name);
-		case TokenKind::Super:
-			return leaf(NodeKind::Name);
+		case TokenKind::Super: {
+			// `super(...)` or `super.m(...)`, either with type arguments.
+			const TokenArray &tokens = p_.tokens();
+			TokenIndex call = tokens.next_syntax(p_.at());
+			if (tokens.kind(call) == TokenKind::Period && is_name_like(tokens.kind(tokens.next_syntax(call)))) {
+				call = tokens.next_syntax(tokens.next_syntax(call));
+			}
+			if (tokens.kind(call) == TokenKind::BracketOpen) {
+				call = after_brackets(tokens, call);
+			}
+			const Done name = leaf(NodeKind::Name);
+			if (call != NO_TOKEN && tokens.kind(call) != TokenKind::ParenOpen && tokens.kind(call) != TokenKind::Period) {
+				p_.report(call, std::string("Expected \"(\", as super only calls a method, found ") + token_name(tokens.kind(call)) + ".");
+			}
+			return name;
+		}
 		case TokenKind::Self:
 			return leaf(NodeKind::SelfExpr);
 		case TokenKind::Dollar:
@@ -546,8 +629,8 @@ Done Grammar::primary() {
 			return lambda();
 		case TokenKind::ParenOpen: {
 			const Marker paren = open();
-			if (at_function_type(p_.tokens(), p_.tokens().next_syntax(p_.at()))) {
-				// `(func(int) -> bool)?`, with every `?` after it.
+			if (at_function_type(p_.tokens(), p_.tokens().next_syntax(p_.at())) || at_wrapped_function_type(p_.tokens(), p_.at())) {
+				// `(func(int) -> bool)?` or `((func()))`, with every `?` after it.
 				nested(1, Frame::Type);
 				return close(paren, NodeKind::TypeOperand, bit(slot::Single::Value));
 			}
@@ -919,7 +1002,8 @@ Done Grammar::constructor_pattern(uint32_t p_names) {
 	return close(pattern, NodeKind::ConstructorPattern, slots);
 }
 
-// How many names `A.B[T].C(` has before its parenthesis, or 0 if it is not one.
+// How many names `A.B[T].C(...)` has before its parenthesis, or 0 if it is not
+// one, or if the call is only the first operand of an expression.
 uint32_t Grammar::called_names() const {
 	const TokenArray &tokens = p_.tokens();
 	if (!p_.at_kind(TokenKind::Identifier)) {
@@ -928,6 +1012,13 @@ uint32_t Grammar::called_names() const {
 	const TokenIndex end = after_type_path(tokens, p_.at());
 	if (end == NO_TOKEN || tokens.kind(end) != TokenKind::ParenOpen) {
 		return 0;
+	}
+	const TokenIndex after = after_brackets(tokens, end);
+	if (after != NO_TOKEN) {
+		const TokenKind next = tokens.kind(after);
+		if (next == TokenKind::Period || next == TokenKind::BracketOpen || next == TokenKind::Question || next == TokenKind::Is || next == TokenKind::As || next == TokenKind::If || (next != TokenKind::EndOfFile && binary_precedence(next, tokens.kind(tokens.next_syntax(after))) != NONE)) {
+			return 0;
+		}
 	}
 	uint32_t names = 1;
 	uint32_t open = 0;
@@ -948,47 +1039,6 @@ void Grammar::rest_pattern(TokenKind p_closing) {
 		p_.report(p_.at(), std::string("`..` ends ") + (p_closing == TokenKind::BracketClose ? "an array" : (p_closing == TokenKind::BraceClose ? "a dictionary" : "a constructor")) + " pattern.", code::REST_PLACE);
 	}
 	leaf(last ? NodeKind::RestPattern : NodeKind::Error);
-}
-
-// Of the binary operator that comes next, or NONE.
-Precedence Grammar::binary_precedence() const {
-	switch (p_.peek()) {
-		case TokenKind::Or:
-			return OR;
-		case TokenKind::And:
-			return AND;
-		case TokenKind::In:
-			return CONTENT;
-		case TokenKind::Not:
-			return p_.peek(1) == TokenKind::In ? CONTENT : NONE;
-		case TokenKind::EqualEqual:
-		case TokenKind::BangEqual:
-		case TokenKind::Less:
-		case TokenKind::LessEqual:
-		case TokenKind::Greater:
-		case TokenKind::GreaterEqual:
-			return COMPARISON;
-		case TokenKind::Pipe:
-			return BIT_OR;
-		case TokenKind::Caret:
-			return BIT_XOR;
-		case TokenKind::Ampersand:
-			return BIT_AND;
-		case TokenKind::ShiftLeft:
-		case TokenKind::ShiftRight:
-			return SHIFT;
-		case TokenKind::Plus:
-		case TokenKind::Minus:
-			return ADDITIVE;
-		case TokenKind::Star:
-		case TokenKind::Slash:
-		case TokenKind::Percent:
-			return MULTIPLICATIVE;
-		case TokenKind::StarStar:
-			return POWER;
-		default:
-			return NONE;
-	}
 }
 
 bool Grammar::at_prefix() const {
@@ -1048,67 +1098,21 @@ TreeBuilder::Done Parser::expression_or_target() {
 	return expression();
 }
 
+TreeBuilder::Done Parser::annotation_argument() {
+	if (!at_function_type(tokens(), cursor_)) {
+		return expression();
+	}
+	const TreeBuilder::Marker operand = builder_.open();
+	type();
+	return builder_.close(operand, NodeKind::TypeOperand, bit(slot::Single::Value));
+}
+
 TreeBuilder::Done Parser::type() {
 	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, line_end_, block_end_, block_end_stops_, &Parser::comma, &Parser::hold_report }).nested(1, Frame::Type);
 }
 
 TreeBuilder::Done Parser::type_path() {
 	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, line_end_, block_end_, block_end_stops_, &Parser::comma, &Parser::hold_report }).type_path(false);
-}
-
-namespace {
-
-// The token after the brackets that open at `p_token`, NO_TOKEN where they do
-// not close on their logical line.
-TokenIndex after_brackets(const TokenArray &p_tokens, TokenIndex p_token) {
-	uint32_t open = 0;
-	TokenIndex token = p_token;
-	do {
-		const TokenKind kind = p_tokens.kind(token);
-		if (is_layout(kind)) {
-			return NO_TOKEN;
-		}
-		open += is_opening(kind);
-		open -= is_closing(kind);
-		token = p_tokens.next_syntax(token);
-	} while (open > 0);
-	return token;
-}
-
-} // namespace
-
-bool at_function_type(const TokenArray &p_tokens, TokenIndex p_token) {
-	TokenIndex token = p_token;
-	// Each turn is a function type, which the one before gives.
-	while (true) {
-		if (p_tokens.is_word(token, "async")) {
-			token = p_tokens.next_syntax(token);
-		}
-		if (p_tokens.kind(token) != TokenKind::Func || p_tokens.kind(p_tokens.next_syntax(token)) != TokenKind::ParenOpen) {
-			return false;
-		}
-		token = after_brackets(p_tokens, p_tokens.next_syntax(token));
-		if (token == NO_TOKEN || p_tokens.kind(token) != TokenKind::Arrow) {
-			break;
-		}
-		token = p_tokens.next_syntax(token);
-		if (p_tokens.kind(token) == TokenKind::Func || (p_tokens.is_word(token, "async") && p_tokens.kind(p_tokens.next_syntax(token)) == TokenKind::Func)) {
-			continue;
-		}
-		if (p_tokens.kind(token) == TokenKind::ParenOpen) {
-			token = after_brackets(p_tokens, token);
-		} else if (p_tokens.kind(token) == TokenKind::Identifier) {
-			token = after_type_path(p_tokens, token);
-		} else {
-			return false;
-		}
-		while (token != NO_TOKEN && p_tokens.kind(token) == TokenKind::Question) {
-			token = p_tokens.next_syntax(token);
-		}
-		break;
-	}
-	// Before anything else a colon is missing.
-	return token != NO_TOKEN && (is_closing(p_tokens.kind(token)) || p_tokens.kind(token) == TokenKind::Comma || p_tokens.kind(token) == TokenKind::Question);
 }
 
 TokenIndex after_type_path(const TokenArray &p_tokens, TokenIndex p_token) {
@@ -1125,6 +1129,61 @@ TokenIndex after_type_path(const TokenArray &p_tokens, TokenIndex p_token) {
 		}
 		token = p_tokens.next_syntax(p_tokens.next_syntax(token));
 	}
+}
+
+// The token after a type at `p_token` that is a function type, perhaps in
+// parentheses, or NO_TOKEN. What its own brackets hold is not looked at.
+TokenIndex after_function_type(const TokenArray &p_tokens, TokenIndex p_token) {
+	TokenIndex token = p_token;
+	uint32_t parens = 0;
+	bool function = false;
+	// Each turn is a function type, which the one before gives.
+	while (true) {
+		for (; p_tokens.kind(token) == TokenKind::ParenOpen; token = p_tokens.next_syntax(token)) {
+			parens++;
+		}
+		if (p_tokens.is_word(token, "async")) {
+			token = p_tokens.next_syntax(token);
+		}
+		if (p_tokens.kind(token) != TokenKind::Func || p_tokens.kind(p_tokens.next_syntax(token)) != TokenKind::ParenOpen) {
+			break;
+		}
+		function = true;
+		token = after_brackets(p_tokens, p_tokens.next_syntax(token));
+		if (token == NO_TOKEN || p_tokens.kind(token) != TokenKind::Arrow) {
+			break;
+		}
+		token = p_tokens.next_syntax(token);
+	}
+	const auto options = [&]() {
+		while (token != NO_TOKEN && p_tokens.kind(token) == TokenKind::Question) {
+			token = p_tokens.next_syntax(token);
+		}
+	};
+	if (!function || token == NO_TOKEN) {
+		return NO_TOKEN;
+	}
+	if (p_tokens.kind(token) == TokenKind::Identifier) {
+		token = after_type_path(p_tokens, token);
+		options();
+	}
+	for (; parens > 0 && token != NO_TOKEN; parens--) {
+		if (p_tokens.kind(token) != TokenKind::ParenClose) {
+			return NO_TOKEN;
+		}
+		token = p_tokens.next_syntax(token);
+		options();
+	}
+	return token;
+}
+
+bool at_function_type(const TokenArray &p_tokens, TokenIndex p_token) {
+	if (p_tokens.kind(p_token) == TokenKind::ParenOpen) {
+		return false;
+	}
+	const TokenIndex after = after_function_type(p_tokens, p_token);
+	// Before anything else a colon is missing.
+	return after != NO_TOKEN && (is_closing(p_tokens.kind(after)) || p_tokens.kind(after) == TokenKind::Comma || p_tokens.kind(after) == TokenKind::Question);
 }
 
 TreeBuilder::Done Parser::pattern() {

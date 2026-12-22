@@ -395,8 +395,13 @@ TEST_CASE("formatting keeps line breaks, literals and the file's line breaks, an
 // old formatter trimmed only spaces and tabs from it (formatter.cpp:22-27,
 // 429-432), so a file whose lines end "\r\r\n" kept a carriage return in its
 // comments; the new comment token ends before it.
+// `1.x` would be a number (docs/spec/01 §1.3.2).
+TEST_CASE("a space stays between a number and a member of it") {
+	CHECK(formatted("var a = 1  .x\nvar b = 0xFF .x\nvar c = 1.5 .x + 1. .x\nvar d = 1e3 .x\n") == "var a = 1 .x\nvar b = 0xFF .x\nvar c = 1.5 .x + 1. .x\nvar d = 1e3.x\n");
+}
+
 TEST_CASE("a comment keeps a carriage return that does not end its line") {
-	CHECK(formatted("var a = 1\r\r\n# c\r\r\n") == "var a = 1\r\n# c\r\r\n");
+	CHECK(formatted("var a = 1 # b\r\r\n# c\r\r\n") == "var a = 1  # b\r\r\n# c\r\r\n");
 }
 
 // Architecture §2.1: real code. Run from the repository's root.

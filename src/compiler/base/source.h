@@ -54,7 +54,8 @@ struct FileSpan {
 // bytes alone, so equal texts have equal fingerprints whatever their path.
 class SourceText {
 public:
-	// Null when `p_text` is longer than MAX_SOURCE_BYTES.
+	// Null when `p_text` is longer than MAX_SOURCE_BYTES. Without the byte-order
+	// mark a file may begin with (spec 01 §1.1), as the engine reads it.
 	static std::shared_ptr<const SourceText> make(std::string p_text);
 
 	std::string_view text() const { return text_; }

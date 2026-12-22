@@ -100,8 +100,7 @@ std::string token_problem(const syntax::ParsedFile &p_file) {
 			return problem("does not give its own text");
 		}
 		const char *spelling = syntax::token_spelling(kind);
-		const bool spelled_otherwise = (kind == TokenKind::And && written == "&&") || (kind == TokenKind::Or && written == "||");
-		if (spelling && written != spelling && !spelled_otherwise) {
+		if (spelling && written != spelling) {
 			return problem("is written " + std::string(written));
 		}
 		const bool doc = written.substr(0, 2) == "##" && written.substr(0, 3) != "###";

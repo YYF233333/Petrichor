@@ -300,7 +300,8 @@ bool Parser::begins_statement_only() const {
 		case TokenKind::Assert:
 			return true;
 		default:
-			return at_word("match") && !continues_name(peek(1), peek(2));
+			// `match when x:` is a name with a guard.
+			return at_word("match") && !continues_name(peek(1), peek(2)) && !(tokens().is_word(ahead(1), "when") && begins_expression(peek(2)));
 	}
 }
 
@@ -622,6 +623,8 @@ TreeBuilder::Done Parser::function_body() {
 		error(tokens().span(note_), "This function has only a comment for its body; write `pass` when it does nothing.");
 	}
 	note_ = note;
+	// What runs in a lambda does nothing for the function around it.
+	statements_ = before;
 	return done;
 }
 
@@ -636,6 +639,9 @@ TreeBuilder::Done Parser::block_body() {
 		}
 		do {
 			semicolon_ = false;
+			while (at_kind(TokenKind::At) && text_ahead(1) == "warning_ignore") {
+				lone_annotation(true, true);
+			}
 			statement();
 		} while (!line_failed_ && semicolon_);
 		semicolon_ = false;
@@ -1020,9 +1026,10 @@ TreeBuilder::Done Parser::annotation(TokenIndex &r_name) {
 	if (!expect(TokenKind::Identifier, "an annotation name")) {
 		return finish(node, NodeKind::Error);
 	}
+	const std::string_view name = tokens().text(r_name);
+	const bool type_argument = name == "owner" || name == "parent";
 	if (!at_kind(TokenKind::ParenOpen)) {
-		const std::string_view name = tokens().text(r_name);
-		if (is_group_annotation(name) || is_warning_region(name)) {
+		if (type_argument || name == "icon" || is_group_annotation(name) || is_warning_region(name)) {
 			expect(TokenKind::ParenOpen, "\"(\"");
 			return finish(node, NodeKind::Error);
 		}
@@ -1038,8 +1045,16 @@ TreeBuilder::Done Parser::annotation(TokenIndex &r_name) {
 			advance();
 			expression();
 			finish(argument, NodeKind::NamedArg, bit(slot::Single::Value));
+		} else if (type_argument) {
+			const Start operand = start();
+			type();
+			if (took(operand)) {
+				finish(operand, NodeKind::TypeOperand, bit(slot::Single::Value));
+			} else {
+				builder_.abandon(operand.marker);
+			}
 		} else {
-			expression();
+			annotation_argument();
 		}
 		if (!comma()) {
 			break;
@@ -1061,7 +1076,7 @@ TreeBuilder::Done Parser::annotation(TokenIndex &r_name) {
 // statement after it, and the regions it opens and closes
 // (modules/gdscript/gdscript_parser.cpp:2124-2134); among class items those
 // and the export groups (old parser.cpp:1944-1961, 1974-1984).
-void Parser::lone_annotation(bool p_statement) {
+void Parser::lone_annotation(bool p_statement, bool p_inline) {
 	const Start whole = start();
 	TokenIndex name = NO_TOKEN;
 	if (annotation(name).kind == NodeKind::Error) {
@@ -1080,7 +1095,9 @@ void Parser::lone_annotation(bool p_statement) {
 		end_of_statement();
 		return;
 	}
-	match(TokenKind::Newline);
+	if (!p_inline) {
+		match(TokenKind::Newline);
+	}
 	if (p_statement && at_line_end() && !line_failed_) {
 		error(tokens().span(name), "@warning_ignore is for the statement after it, and none follows.");
 	}
@@ -1098,7 +1115,8 @@ TreeBuilder::Done Parser::annotations(Members p_members) {
 	while (at_kind(TokenKind::At)) {
 		const std::string_view name = text_ahead(1);
 		if (is_group_annotation(name) || is_warning_region(name)) {
-			if (took(list)) {
+			// @warning_ignore is then for the member after the region's line.
+			if (took(list) && (is_group_annotation(name) || !annotated_.empty())) {
 				report(ahead(1), "@" + std::string(name) + " stands alone, so no annotation comes before it.", code::MISPLACED);
 			}
 			break;
@@ -1198,74 +1216,41 @@ bool Parser::annotation_heads_class() const {
 	}
 }
 
-// An annotation of the file's class, before its members (spec §2.1, §2.3;
-// old parser.cpp:2243-2297): an Annotation item of the File. A second
-// @owner or @parent is dropped as an Error; a second @tool, @abstract or
-// @icon is reported and kept, and the first is the class's.
+// An annotation of the file's class, before its members (spec 02 §2.5): an
+// Annotation item of the File. A second of the same is reported, and the first
+// is the class's. The editor's icon of the class, which the runtime reads from
+// the header, is a string literal, as in GDScript
+// (modules/gdscript/gdscript_parser.cpp:4422-4440, 4465-4473).
 void Parser::class_annotation(FileHeader &r_header) {
-	const Start node = start();
-	advance();
-	const TokenIndex name = advance();
+	const Start whole = start();
+	TokenIndex name = NO_TOKEN;
+	if (annotation(name).kind == NodeKind::Error) {
+		builder_.abandon(whole.marker);
+		return;
+	}
 	const std::string_view text = tokens().text(name);
-	if (text == "abstract" || text == "tool" || text == "static_unload") {
-		if (text != "static_unload") {
-			TokenIndex &seen = text == "abstract" ? r_header.abstract : r_header.tool;
-			if (seen != NO_TOKEN) {
-				report(name, "The class already has @" + std::string(text) + ".", code::ANNOTATION, seen);
-			}
-			seen = std::min(seen, name);
-		}
-		finish(node, NodeKind::Annotation);
+	TokenIndex *const seen = text == "abstract" ? &r_header.abstract : (text == "tool" ? &r_header.tool : (text == "icon" ? &r_header.icon : (text == "owner" ? &r_header.owner : (text == "parent" ? &r_header.parent : nullptr))));
+	if (seen && *seen != NO_TOKEN) {
+		report(name, "The class already has @" + std::string(text) + ".", code::ANNOTATION, *seen);
+		// Later stages take the only type there is.
+		finish(whole, NodeKind::Error);
 		match(TokenKind::Newline);
 		return;
 	}
-	if (text == "owner" || text == "parent") {
-		TokenIndex &seen = text == "owner" ? r_header.owner : r_header.parent;
-		if (seen != NO_TOKEN) {
-			fail(name, "The class already has @" + std::string(text) + ".", code::ANNOTATION, seen);
-			finish(node, NodeKind::Error);
-			return;
-		}
-		seen = name;
-		uint8_t attrs = 0;
-		if (expect(TokenKind::ParenOpen, "\"(\"")) {
-			attrs = attr::PARENS;
-			const Start operand = start();
-			type();
-			if (took(operand)) {
-				finish(operand, NodeKind::TypeOperand, bit(slot::Single::Value));
-			} else {
-				builder_.abandon(operand.marker);
-			}
-			expect(TokenKind::ParenClose, "\")\"");
-		}
-		finish(node, NodeKind::Annotation, 0, attrs);
-		end_of_statement();
-		return;
+	if (seen) {
+		*seen = name;
 	}
-	// The editor's icon of the class, which the runtime reads from the
-	// header. GDScript takes a string literal, and only once
-	// (modules/gdscript/gdscript_parser.cpp:4422-4440, 4465-4473).
-	uint8_t attrs = 0;
-	if (expect(TokenKind::ParenOpen, "\"(\"")) {
-		attrs = attr::PARENS;
-		const TokenIndex path = cursor_;
-		if (at_kind(TokenKind::String)) {
-			const Start literal = start();
-			advance();
-			finish(literal, NodeKind::Literal);
-		} else {
-			expect(TokenKind::String, "the path to the icon");
+	if (text == "icon") {
+		const TokenIndex path = tokens().next_syntax(tokens().next_syntax(name));
+		TokenIndex end = tokens().next_syntax(path);
+		if (tokens().kind(end) == TokenKind::Comma) {
+			end = tokens().next_syntax(end);
 		}
-		if (!line_failed_ && r_header.icon != NO_TOKEN) {
-			report(name, "The class already has @icon.", code::ANNOTATION, r_header.icon);
-		} else if (!line_failed_ && string_value(tokens(), path).empty()) {
+		if (tokens().kind(path) != TokenKind::String || tokens().kind(end) != TokenKind::ParenClose || string_value(tokens(), path).empty()) {
 			report(path, "@icon takes the path to the icon.", code::ANNOTATION);
 		}
-		expect(TokenKind::ParenClose, "\")\"");
 	}
-	r_header.icon = std::min(r_header.icon, name);
-	finish(node, NodeKind::Annotation, 0, attrs);
+	builder_.abandon(whole.marker);
 	match(TokenKind::Newline);
 }
 
@@ -1633,7 +1618,8 @@ TreeBuilder::Done Parser::member() {
 			}
 		}
 		advance();
-		return member_func(decl, slots, attrs, annotated("abstract"));
+		const auto abstract = std::find_if(names.begin(), names.end(), [&](TokenIndex p_token) { return tokens().text(p_token) == "abstract"; });
+		return member_func(decl, slots, attrs, abstract == names.end() ? NO_TOKEN : *abstract);
 	}
 	fail(cursor_, found("a declaration", peek()));
 	return unfinished(decl, slots != 0 || attrs != 0);
@@ -1644,7 +1630,7 @@ TreeBuilder::Done Parser::member_var(const Start &p_decl, uint8_t p_slots, uint8
 	expect_name("a variable name");
 	// Without a type, the accessors may follow the colon, as in GDScript
 	// (modules/gdscript/gdscript_parser.cpp:1249-1270).
-	const bool untyped = at_kind(TokenKind::Colon) && (peek(1) == TokenKind::Newline || tokens().is_word(ahead(1), "set") || tokens().is_word(ahead(1), "get"));
+	const bool untyped = at_kind(TokenKind::Colon) && (peek(1) == TokenKind::Newline || (peek(2) == TokenKind::Equal && (tokens().is_word(ahead(1), "set") || tokens().is_word(ahead(1), "get"))));
 	if (!untyped && match(TokenKind::Colon)) {
 		if (at_kind(TokenKind::Equal)) {
 			p_attrs |= attr::INFERRED;
@@ -1689,7 +1675,7 @@ TreeBuilder::Done Parser::member_const(const Start &p_decl, uint8_t p_slots, uin
 // After "func": the name, the parameters, the return type and the body. An
 // abstract function has no colon and no body, as in GDScript
 // (modules/gdscript/gdscript_parser.cpp:1773-1774).
-TreeBuilder::Done Parser::member_func(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs, bool p_abstract) {
+TreeBuilder::Done Parser::member_func(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs, TokenIndex p_abstract) {
 	expect_name("a function name");
 	p_slots |= type_params() ? bit(slot::Func::TypeParams) : 0;
 	const Optional optional = params();
@@ -1698,7 +1684,12 @@ TreeBuilder::Done Parser::member_func(const Start &p_decl, uint8_t p_slots, uint
 		type();
 		p_slots |= bit(slot::Func::Return);
 	}
-	const bool body = !p_abstract || at_kind(TokenKind::Colon);
+	const bool body = p_abstract == NO_TOKEN || at_kind(TokenKind::Colon);
+	if (p_abstract != NO_TOKEN && (p_attrs & attr::STATIC)) {
+		report(p_abstract, "An abstract function is a method of the object, so it cannot be static.", code::ANNOTATION);
+	} else if (p_abstract != NO_TOKEN && body) {
+		report(p_abstract, "An abstract function has no body.", code::ANNOTATION);
+	}
 	check_optional(optional, body);
 	if (!body) {
 		const TreeBuilder::Done done = finish(p_decl, NodeKind::FuncDecl, p_slots, p_attrs);
@@ -1776,7 +1767,7 @@ Parser::Optional Parser::params() {
 		} else if (match(TokenKind::Equal)) {
 			const TokenIndex value = cursor_;
 			if (match(TokenKind::Ellipsis)) {
-				if (attrs & attr::INFERRED) {
+				if (!(slots & bit(slot::Param::Type))) {
 					report(value, "`...` says nothing of the parameter's type; write `x: T = ...`.", code::MISPLACED);
 				}
 				attrs = attr::ELIDED;
@@ -1873,9 +1864,11 @@ TreeBuilder::Done Parser::accessors(bool &r_inline) {
 			if (at_kind(TokenKind::Indent)) {
 				stray_block();
 			} else if (peek(1) == TokenKind::Equal) {
-				// Each may end in a comma, and more follow it on the line.
+				// Each may end in a comma, and more follow it on the line, but
+				// after a `;` nothing does.
 				named_accessors(true, setter, getter);
-				end_of_statement();
+				match(TokenKind::Semicolon);
+				expect(TokenKind::Newline, "a line break");
 			} else {
 				accessor(setter, getter);
 			}
@@ -2087,7 +2080,7 @@ void Parser::struct_member() {
 		attrs |= attr::ASYNC;
 	}
 	expect(TokenKind::Func, "\"func\"");
-	member_func(member, slots, attrs, false);
+	member_func(member, slots, attrs, NO_TOKEN);
 }
 
 // After "interface": the name, the interfaces it extends, and a block of

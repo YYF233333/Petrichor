@@ -122,10 +122,6 @@ bool spells(TokenKind p_kind, const std::string &p_text) {
 			return p_text == "\\";
 		case TokenKind::Invalid:
 			return p_text.size() == 1;
-		case TokenKind::And:
-			return p_text == "and" || p_text == "&&";
-		case TokenKind::Or:
-			return p_text == "or" || p_text == "||";
 		default:
 			return p_text == syntax::token_spelling(p_kind);
 	}
@@ -188,10 +184,10 @@ void check_tokens(const std::string &p_text) {
 
 } // namespace
 
-TEST_CASE("&& and || spell and and or, and a backslash continues a line, as in GDScript") {
+TEST_CASE("&& and || are symbols, and a backslash continues a line, as in GDScript") {
 	using K = TokenKind;
 	const std::vector<K> expected = {
-		K::Identifier, K::Equal, K::Identifier, K::And, K::Identifier, K::Or, K::Identifier, K::Newline, K::EndOfFile
+		K::Identifier, K::Equal, K::Identifier, K::AmpersandAmpersand, K::Identifier, K::PipePipe, K::Identifier, K::Newline, K::EndOfFile
 	};
 	CHECK(kinds("x = a && b || c\n") == expected);
 	CHECK(kinds("x = a && \\\n\t\tb || c\n") == expected);

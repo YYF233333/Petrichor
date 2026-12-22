@@ -8,6 +8,9 @@ std::shared_ptr<const SourceText> SourceText::make(std::string p_text) {
 	if (p_text.size() > MAX_SOURCE_BYTES) {
 		return nullptr;
 	}
+	if (p_text.compare(0, 3, "\xEF\xBB\xBF") == 0) {
+		p_text.erase(0, 3);
+	}
 	const Fingerprint fingerprint = fingerprint_of(p_text);
 	return std::shared_ptr<const SourceText>(new SourceText(std::move(p_text), fingerprint));
 }

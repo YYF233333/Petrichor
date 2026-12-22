@@ -19,7 +19,8 @@ namespace petrichor::compiler::syntax {
 // from the old lexer (src/compiler/lexer.h:16-107), whose names diagnostics
 // already print, with two changes: `##` doc comments are their own kind
 // (spec §2.2: `###` is a plain comment), so the outline finds them by kind;
-// and `&&`, `||` stay And, Or while their text is what was written.
+// and `&&`, `||` are punctuation, which `and`, `or` are not: only words can
+// be names after a `.`.
 //
 // The keywords this language adds (`pub`, `struct`, `interface`,
 // `implements`, `async`, `None`), and `match`, `when`, `set`, `get`, `_`,
@@ -37,7 +38,7 @@ namespace petrichor::compiler::syntax {
 	X(StringName, "StringName") /* `&"…"` */ \
 	X(NodePath, "NodePath") /* `^"…"` */ \
 	K(Await, "await") \
-	K(And, "and") /* also `&&` */ \
+	K(And, "and") \
 	K(As, "as") \
 	K(Assert, "assert") \
 	K(Break, "break") \
@@ -58,7 +59,7 @@ namespace petrichor::compiler::syntax {
 	K(Is, "is") \
 	K(Not, "not") \
 	K(Null, "null") \
-	K(Or, "or") /* also `||` */ \
+	K(Or, "or") \
 	K(Pass, "pass") \
 	K(Return, "return") \
 	K(Self, "self") \
@@ -109,6 +110,8 @@ namespace petrichor::compiler::syntax {
 	P(LessEqual, "<=") \
 	P(Greater, ">") \
 	P(GreaterEqual, ">=") \
+	P(AmpersandAmpersand, "&&") \
+	P(PipePipe, "||") \
 	P(Ampersand, "&") \
 	P(Pipe, "|") \
 	P(Caret, "^") \

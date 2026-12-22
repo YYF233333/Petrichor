@@ -109,7 +109,7 @@ unused_ignore | hint | show | the argument of the annotation | - | the name of t
 
 ## Rules: rule | words of its sentence | codes | where, and what follows from no code's own line
 1.1.1 | 源文件采用 UTF-8 编码 | encoding | the bytes
-1.1.1 | 单独的 `CR` 报编译错误 | character | the carriage return
+1.1.1 | 字符串之外单独的 `CR` 报编译错误 | character | the carriage return
 1.1.3 | 后须紧跟换行符，中间不得有空白或注释 | character | the backslash
 1.1.3 | 没有下一有效行或合并后不合语法 | expected | the next token, or the end
 1.1.4 | 那里的 `;` 只能写在行末 | expected | what follows the ;

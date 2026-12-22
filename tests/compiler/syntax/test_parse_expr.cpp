@@ -429,10 +429,10 @@ TEST_CASE("a call follows only a name or a member, in parentheses or not") {
 		CHECK((file->has_errors() ? source + std::string(": ") + messages(*file) : shape(*file, root_expression(*file))) == std::string(tree));
 	}
 	const std::pair<const char *, const char *> not_calls[] = {
-		{ "f()()", "1:4: Expected the end of the expression, found \"(\".\n" },
-		{ "a[0][1](x)", "1:8: Expected the end of the expression, found \"(\".\n" },
-		{ "(f())(x)", "1:6: Expected the end of the expression, found \"(\".\n" },
-		{ "(a + b)(x)", "1:8: Expected the end of the expression, found \"(\".\n" },
+		{ "f()()", "1:4: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
+		{ "a[0][1](x)", "1:8: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
+		{ "(f())(x)", "1:6: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
+		{ "(a + b)(x)", "1:8: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
 	};
 	for (const auto &[source, error] : not_calls) {
 		CHECK(source + std::string(": ") + messages(*expression_of(source)) == source + std::string(": ") + error);

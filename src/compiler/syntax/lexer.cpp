@@ -289,12 +289,13 @@ private:
 				if (!hex_digits(c == 'U' ? 6 : 4, code)) {
 					return;
 				}
-				// Beyond U+FFFF also as a UTF-16 pair, such as 😀.
-				if (code >= 0xD800 && code <= 0xDBFF && peek() == '\\' && peek(1) == 'u') {
+				// Beyond U+FFFF also as a UTF-16 pair, such as \uD83D\uDE00.
+				if (code >= 0xD800 && code <= 0xDBFF && peek() == '\\' && (peek(1) == 'u' || peek(1) == 'U')) {
 					advance();
+					const bool wide = peek() == 'U';
 					advance();
 					uint32_t trail = 0;
-					if (!hex_digits(4, trail)) {
+					if (!hex_digits(wide ? 6 : 4, trail)) {
 						return;
 					}
 					if (trail >= 0xDC00 && trail <= 0xDFFF) {
@@ -394,6 +395,7 @@ class Lexer : Scanner {
 	char indent_char = 0;
 	std::vector<Indentation> indents = { {} }; // Those of a lambda's block start at the statement's around it.
 	bool line_has_tokens = false;
+	bool stray_return = false;
 	Line line;
 	bool block_of_branches = false; // The last line of code was a `match`, and its branches come next.
 	std::vector<LambdaBlock> lambda_blocks;
@@ -627,7 +629,11 @@ class Lexer : Scanner {
 				return;
 			}
 			const unsigned char c = peek();
-			if (c == '\r' || c == '\n') {
+			if (c == '\r') {
+				carriage_return();
+				continue;
+			}
+			if (c == '\n') {
 				advance();
 				continue;
 			}
@@ -716,11 +722,6 @@ class Lexer : Scanner {
 				length = spelling.size();
 			}
 		}
-		// && and || are GDScript's spellings of and and or.
-		if ((c == '&' || c == '|') && next == c) {
-			kind = c == '&' ? TokenKind::And : TokenKind::Or;
-			length = 2;
-		}
 		switch (kind) {
 			case TokenKind::Invalid:
 				advance();
@@ -801,13 +802,25 @@ public:
 		}
 	}
 
+	// At a carriage return between tokens. Without a line feed it ends no line,
+	// which is an error, as in GDScript; the first is reported.
+	void carriage_return() {
+		if (peek(1) != '\n' && !stray_return) {
+			error(at, at + 1, "This carriage return ends no line without a line feed after it.", code::CHARACTER);
+			stray_return = true;
+		}
+		advance();
+	}
+
 	void run() {
 		check_encoding();
 		line_start();
 		while (!at_end()) {
 			const unsigned char c = peek();
-			if (c == ' ' || c == '\t' || c == '\r') {
+			if (c == ' ' || c == '\t') {
 				advance();
+			} else if (c == '\r') {
+				carriage_return();
 			} else if (c == '#') {
 				comment();
 			} else if (c == '\\' && (peek(1) == '\n' || (peek(1) == '\r' && peek(2) == '\n'))) {

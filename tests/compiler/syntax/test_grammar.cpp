@@ -334,8 +334,8 @@ TEST_CASE("types and type arguments in expressions") {
 			{ "a[1, 2]", "2:3: expected: Expected a type name, found integer.\n" },
 			{ "f()[1, 2]", "2:6: expected: Expected \"]\", found \",\".\n" },
 			// Only what may be type arguments comes before a call.
-			{ "a[0][1](x)", "2:8: expected: Expected a line break, found \"(\".\n" },
-			{ "f()[0](x)", "2:7: expected: Expected a line break, found \"(\".\n" },
+			{ "a[0][1](x)", "2:8: expected: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
+			{ "f()[0](x)", "2:7: expected: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
 			{ "func(int) -> int", "2:17: expected: Expected \":\", found line break.\n" },
 	});
 }
@@ -402,4 +402,116 @@ TEST_CASE("patterns") {
 		{ "[1, . .]", "3:7: expected: Expected an expression, found \".\".\n" },
 	};
 	check(cases, "func f():\n\tmatch v:\n\t\t", ": pass\n", "File(FuncDecl:f(Params=List Body=Block(MatchStmt(Subject=v Branches=List(MatchBranch(Patterns=List(", ") Body=Block(PassStmt)))))))");
+}
+// 01 §1.4.2.
+TEST_CASE("what may be called, and super") {
+	const std::string uncallable = " expected: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n";
+	check_values({
+			{ "(f)(x)", "PostfixChain(Paren(f) CallLink(x))" },
+			{ "f()()", "2:4:" + uncallable },
+			{ "f?()", "2:3:" + uncallable },
+			{ "super(1)", "PostfixChain(super CallLink(1))" },
+			{ "super.m(1)", "PostfixChain(super .m CallLink(1))" },
+			{ "super.m[int](1)", "PostfixChain(super .m SubscriptLink(int) CallLink(1))" },
+			{ "super", "2:6: expected: Expected \"(\", as super only calls a method, found line break.\n" },
+			{ "super.m", "2:8: expected: Expected \"(\", as super only calls a method, found line break.\n" },
+			{ "super.m + 1", "2:9: expected: Expected \"(\", as super only calls a method, found \"+\".\n" },
+	});
+}
+
+// 01 §1.3.1: a keyword is a word.
+TEST_CASE("&& and || are operators and no names") {
+	check_values({
+			{ "a && b || c", "BinaryChain(BinaryChain(a and b) or c)" },
+			{ "a.and(b.or)", "PostfixChain(a .and CallLink(PostfixChain(b .or)))" },
+			{ "a.&&", "2:3: expected: Expected a member name, found \"&&\".\n" },
+			{ "$&&", "2:2: expected: Expected a node path after \"$\", found \"&&\".\n" },
+	});
+	check_members({
+			{ "var x: A.||\n", "1:10: expected: Expected a type name, found \"||\".\n" },
+	});
+}
+
+// 01 §1.4.2: a type in more parentheses than it needs is still one.
+TEST_CASE("await waits for the call of a type in parentheses") {
+	check_values({
+			{ "await (func())?.try_from(v)", "Await(PostfixChain(TypeOperand((FuncType(Params=List))?) .try_from CallLink(v)))" },
+			{ "await ((func()))?.try_from(v)", "Await(PostfixChain(TypeOperand(((FuncType(Params=List)))?) .try_from CallLink(v)))" },
+			{ "((func() -> int)?).try_from(v)", "PostfixChain(TypeOperand(((FuncType(Params=List Return=int))?)) .try_from CallLink(v))" },
+			{ "((func()).try_from(v))", "Paren(PostfixChain(TypeOperand((FuncType(Params=List))) .try_from CallLink(v)))" },
+	});
+}
+
+// 01 §1.3.1, §1.6 items 3 and 4.
+TEST_CASE("match as a pattern, and a value that begins like a constructor") {
+	const auto branches = [](const std::string &p_line) { return "func f():\n\tmatch v:\n\t\t" + p_line + ": pass\n"; };
+	const auto tree = [](const std::string &p_branch) { return "FuncDecl:f(Params=List Body=Block(MatchStmt(Subject=v Branches=List(MatchBranch(" + p_branch + " Body=Block(PassStmt))))))"; };
+	check_members({
+			{ branches("match when y"), tree("Patterns=List(ValuePattern(match)) Guard=y") },
+			{ branches("match"), tree("Patterns=List(ValuePattern(match))") },
+			{ branches("Vector2(1, 2).x"), tree("Patterns=List(ValuePattern(PostfixChain(Vector2 CallLink(1 2) .x)))") },
+			{ branches("Vector2(1, 2) when y"), tree("Patterns=List(ConstructorPattern(Type=Vector2 Parts=List(ValuePattern(1) ValuePattern(2)))) Guard=y") },
+			{ branches("A.B(var a, ..), C()"), tree("Patterns=List(ConstructorPattern(Type=A.B Parts=List(BindPattern:a RestPattern)) ConstructorPattern(Type=C Parts=List))") },
+	});
+}
+
+// 01 §1.4.1 and its item 1, §1.4.2.
+TEST_CASE("the arguments of annotations, and annotations before directives") {
+	check_members({
+			{ "@export(func()) var x\n", "VarDecl:x(Annotations=List(Annotation:export{PARENS}(TypeOperand(FuncType(Params=List)))))" },
+			{ "@tool()\nvar x\n", "Annotation:tool{PARENS} VarDecl:x" },
+			{ "@owner(T,) @tool @parent(T,)\n@icon(\"a\",)\nvar x\n", "Annotation:owner{PARENS}(TypeOperand(T)) Annotation:tool Annotation:parent{PARENS}(TypeOperand(T)) Annotation:icon{PARENS}(\"a\") VarDecl:x" },
+			{ "@icon(1)\n", "1:7: annotation: @icon takes the path to the icon.\n" },
+			{ "@icon(\"a\", \"b\")\n", "1:7: annotation: @icon takes the path to the icon.\n" },
+			{ "@owner\n", "1:7: expected: Expected \"(\", found line break.\n" },
+			{ "@warning_ignore(\"x\") @warning_ignore_start(\"y\")\nvar z\n", "Annotation:warning_ignore{PARENS}(\"x\") Annotation:warning_ignore_start{PARENS}(\"y\") VarDecl:z" },
+			{ "var a\n@export @warning_ignore_start(\"y\")\nvar z\n", "2:10: misplaced: @warning_ignore_start stands alone, so no annotation comes before it.\n" },
+			{ "@warning_ignore(\"x\") @abstract @abstract func f()\n", "FuncDecl:f(Annotations=List(Annotation:warning_ignore{PARENS}(\"x\") Annotation:abstract Annotation:abstract) Params=List)" },
+			{ "@export\nclass_name C\nvar x\n", "2:1: expected: Expected a declaration, found \"class_name\".\n" },
+			{ "\"doc\"\n@warning_ignore_start(\"x\")\nclass_name C\n\"a\"\nextends D\n", "CommentString Annotation:warning_ignore_start{PARENS}(\"x\") ClassNameClause:C CommentString ExtendsClause(D)" },
+			{ "func f():\n\tpass; @warning_ignore(\"x\") pass\n\tif a: @warning_ignore(\"x\") pass\n", "FuncDecl:f(Params=List Body=Block(PassStmt Annotation:warning_ignore{PARENS}(\"x\") PassStmt IfStmt(IfBranch(Condition=a Body=Block(Annotation:warning_ignore{PARENS}(\"x\") PassStmt)))))" },
+			{ "func f():\n\t@warning_ignore(\"x\") @warning_ignore_start(\"y\")\n\tpass\n", "FuncDecl:f(Params=List Body=Block(Annotation:warning_ignore{PARENS}(\"x\") Annotation:warning_ignore_start{PARENS}(\"y\") PassStmt))" },
+	});
+}
+
+// 01 §1.4.1 items 2 and 3.
+TEST_CASE("functions without a body, and what a body is") {
+	check_members({
+			{ "@abstract static func f()\n", "1:2: annotation: An abstract function is a method of the object, so it cannot be static.\n" },
+			{ "@abstract func f(): pass\n", "1:2: annotation: An abstract function has no body.\n" },
+			{ "interface I:\n\tfunc f(x = ...)\n", "2:13: misplaced: `...` says nothing of the parameter's type; write `x: T = ...`.\n" },
+			{ "func f():\n\t@warning_ignore_start(func(): pass)\n", "2:2: expected: This function has only a comment for its body; write `pass` when it does nothing.\n" },
+	});
+}
+
+// 01 §1.1 item 4, §1.4.1 item 2.
+TEST_CASE("get and set as types, and what ends the line of an accessor or a comment string") {
+	check_members({
+			{ "var x: get\nvar y: set[T]\n", "VarDecl:x(Type=get) VarDecl:y(Type=set[T])" },
+			{ "var z: get = f, set = g\n", "VarDecl:z(Accessors=AccessorList(NamedAccessor:f NamedAccessor:g{SETTER}))" },
+			{ "var x:\n\tget=f;\nvar y:\n\tget=f,\n\tset=g;\n", "VarDecl:x(Accessors=AccessorList(NamedAccessor:f)) VarDecl:y(Accessors=AccessorList(NamedAccessor:f NamedAccessor:g{SETTER}))" },
+			{ "var x:\n\tget=f; set=g\n", "2:9: expected: Expected a line break, found identifier.\n" },
+			{ "var x; \"doc\"\n", "VarDecl:x CommentString" },
+			{ "\"doc\"; var y\n", "1:6: expected: Expected a line break after a comment string.\n" },
+			{ "\"doc\";\n", "1:6: expected: Expected a line break after a comment string.\n" },
+	});
+}
+
+// 01 §1.1 item 1, §1.3.2.
+TEST_CASE("the bytes a file may have, numbers before a dot, and surrogates") {
+	check_members({
+			{ "\xEF\xBB\xBFvar x=1\n", "VarDecl:x(Initializer=1)" },
+			{ "var x=1 \xEF\xBB\xBF\n", "1:9: expected: Expected a line break, found identifier.\n" },
+			{ "var\rx=1\n", "1:4: character: This carriage return ends no line without a line feed after it.\n" },
+			{ "var x=1 # a\rb\r\n", "VarDecl:x(Initializer=1)" },
+	});
+	const std::string smile = "\"\xF0\x9F\x98\x80\"";
+	check_values({
+			{ "1e3.y", "PostfixChain(1000.000000 .y)" },
+			{ "1 .y", "PostfixChain(1 .y)" },
+			{ "1.5.y", "2:4: number: Cannot use a decimal point twice in a number.\n" },
+			{ "0xFF.y", "2:5: number: Cannot use a decimal point in a hexadecimal number.\n" },
+			{ "0b11.y", "2:5: number: Cannot use a decimal point in a binary number.\n" },
+			{ "\"\\uD83D\\uDE00\" + \"\\uD83D\\U00DE00\" + \"\\U00D83D\\uDE00\" + \"\\U00D83D\\U00DE00\"", "BinaryChain(" + smile + " + " + smile + " + " + smile + " + " + smile + ")" },
+	});
 }

@@ -31,6 +31,7 @@ TokenIndex after_type_path(const TokenArray &p_tokens, TokenIndex p_token);
 // Whether a function type begins at `p_token`: `[async] func(...)`, then
 // `-> T` or not, without the colon that makes it a lambda (spec 01 §1.4.2).
 bool at_function_type(const TokenArray &p_tokens, TokenIndex p_token);
+TokenIndex after_function_type(const TokenArray &p_tokens, TokenIndex p_token);
 
 // One run of the parser over one lexing of the file. parse() (parser.h) runs
 // it, and runs it again with more lex hints while it asks for a reset.
@@ -146,6 +147,7 @@ public:
 	// An assignment target or an expression statement's expression: the
 	// same, then statement() decides by the next token.
 	TreeBuilder::Done expression_or_target();
+	TreeBuilder::Done annotation_argument(); // an expression or a function type
 	TreeBuilder::Done type();
 	TreeBuilder::Done type_path(); // the cursor at its first name
 	TreeBuilder::Done pattern();
@@ -243,7 +245,7 @@ private:
 
 	// Declarations.
 	TreeBuilder::Done annotation(TokenIndex &r_name);
-	void lone_annotation(bool p_statement);
+	void lone_annotation(bool p_statement, bool p_inline = false);
 	void class_annotation(FileHeader &r_header);
 	bool abstract_is_members() const;
 	bool annotation_heads_class() const;
@@ -252,7 +254,8 @@ private:
 	void fields(bool p_signal);
 	TreeBuilder::Done member_var(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs);
 	TreeBuilder::Done member_const(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs);
-	TreeBuilder::Done member_func(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs, bool p_abstract);
+	// `p_abstract`: the name of its @abstract, or NO_TOKEN.
+	TreeBuilder::Done member_func(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs, TokenIndex p_abstract);
 	TreeBuilder::Done signal_decl(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs);
 	TreeBuilder::Done accessors(bool &r_inline);
 	void accessor(TokenIndex &r_setter, TokenIndex &r_getter);

@@ -467,6 +467,10 @@ class Formatter {
 		if (is_trivia(left)) {
 			return 1;
 		}
+		// `1.x` and `1.5.x` would be read as numbers, `1e3.x` is not.
+		if (right == TokenKind::Period && (left == TokenKind::Int || (left == TokenKind::Float && tokens.text(a).find('.') != std::string_view::npos))) {
+			return 1;
+		}
 		if (is_opening(left) || is_closing(right) || right == TokenKind::Comma || right == TokenKind::Semicolon || left == TokenKind::Period || right == TokenKind::Period || left == TokenKind::Ellipsis || right == TokenKind::Question || left == TokenKind::At || left == TokenKind::Dollar || joined[b] || prefix[a]) {
 			return 0;
 		}
@@ -559,6 +563,10 @@ public:
 				if ((a < text.size()) != (b < p_text.size()) || (a < text.size() && text[a] != p_text[b])) {
 					differs = uint32_t(std::min(a, text.size()));
 				}
+			}
+			if (differs == UINT32_MAX && !other.diagnostics.empty()) {
+				// The tokens are the same, so far as they go.
+				differs = tokens.offset(std::min(other.tokens.token_at(other.diagnostics[0].location.span.begin), tokens.size() - 1));
 			}
 			if (differs == UINT32_MAX && other.diagnostics.empty() && other_syntax.size() == syntax.size() && other_trivia.size() == trivia.size()) {
 				return true;
