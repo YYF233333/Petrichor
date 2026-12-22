@@ -1,0 +1,33 @@
+type Object = class
+type RefCounted = class extends Object
+type script.A.Ammo = class extends RefCounted bound
+storage rt.depth(): int ro
+request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
+request value.copy[script.A.Ammo](script.A.Ammo) borrow [0] yields { done(script.A.Ammo) failed(Fault) fault }
+request value.drop[Object](Object) take [0] yields releases { done() }
+request value.drop[script.A.Ammo?](script.A.Ammo?) take [0] yields releases { done() }
+request object.as[script.A.Ammo](Object) borrow [0] { done(script.A.Ammo?) }
+request func.new.script.A.reload() enters script.A.reload { made(func(script.A.Ammo) -> script.A.Ammo) }
+request value.drop[func(script.A.Ammo) -> Object](func(script.A.Ammo) -> Object) take [0] yields releases { done() }
+call direct pre depthOk(@rt.depth()) else CallDepth
+contract script.A.reload(Ctx, script.A.Ammo) -> (script.A.Ammo) delta 1 { ok fault stop }
+contract script.A.demo(Ctx, script.A.Ammo) -> (bool) delta 1 { ok fault stop }
+
+script.A.reload(ctx: Ctx, a: script.A.Ammo) -> (script.A.Ammo) {
+    return(a)
+}
+
+script.A.demo(ctx: Ctx, a: script.A.Ammo) -> (bool) {
+    let (make_0) = scope s_0 {
+        op[view func(script.A.Ammo) -> Object](op[ask func.new.script.A.reload]() @L6_34_40) @L6_34_40
+    } in
+    let (o_0) = scope s_1 {
+        op[value](ctx, make_0, op[ask value.copy[script.A.Ammo]](a) @L7_20_21) @L7_10_22
+    } in
+    return(scope s_2 {
+        case op[borrow](op[ask object.as[script.A.Ammo]](o_0) @L8_8_17) @L8_8_17 {
+            None() -> false
+            Some(a_1) -> true
+        }
+    })
+}

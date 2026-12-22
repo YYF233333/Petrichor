@@ -14,12 +14,12 @@ contract script.A.watch(Ctx, script.A) -> (int) ctx run final { ok fault stop }
 
 script.A.watch(ctx: Ctx, self: script.A) -> (int) {
     let (e_0) = scope s_0 {
-        case await(op[ask signal.wait[(x: int, y: int)]](op[ask signal.of.script.A.moved](self) @L3_19_24) @L3_13_24) @L3_13_24 {
+        case await(op[ask signal.wait[(x: int, y: int)]](op[ask signal.of.script.A.moved](self) @L3_16_21) @L3_10_21) @L3_10_21 {
             ok(e_1) -> e_1
-            fault(f_0) -> fail @L3_13_24 (f_0)
+            fault(f_0) -> fail @L3_10_21 (f_0)
         }
     } in
     return(scope s_1 {
-        op[subInt](op[field x](e_0) @L4_11_14, op[field y](e_0) @L4_17_20) @L4_11_20
+        op[subInt](op[field x](e_0) @L4_8_11, op[field y](e_0) @L4_14_17) @L4_8_17
     })
 }

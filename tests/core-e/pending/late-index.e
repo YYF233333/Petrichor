@@ -24,7 +24,7 @@ contract script.A.bump(Ctx, Array[int], Task[Result[int, int]]) -> (Result[bool,
 
 script.A.index(ctx: Ctx) -> (int) {
     seq(
-        op[swapIn static.script.A.calls](op[addInt](op[load static.script.A.calls]() @L3_4_9, 1) @L3_4_14) @L3_4_14,
+        op[swapIn static.script.A.calls](op[addInt](op[load static.script.A.calls]() @L3_1_6, 1) @L3_1_11) @L3_1_11,
         -1
     )
 }
@@ -32,16 +32,16 @@ script.A.index(ctx: Ctx) -> (int) {
 script.A.bump(ctx: Ctx, a: Array[int], t: Task[Result[int, int]]) -> (Result[bool, float]?) {
     seq(
         scope s_0 {
-            let (rhs_0) = case case await(op[ask task.wait[Result[int, int]]](t) @L7_18_25) @L7_18_25 {
+            let (rhs_0) = case case await(op[ask task.wait[Result[int, int]]](t) @L7_16_23) @L7_16_23 {
                 ok(r_0) -> r_0
-                fault(f_0) -> fail @L7_18_25 (f_0)
+                fault(f_0) -> fail @L7_16_23 (f_0)
             } {
                 Ok(v_0) -> v_0
-                Err(u_0) -> return(op[make Result[bool, float]? Some](op[make Result[bool, float] Err](op[floatOfInt](u_0) @L7_17_27) @L7_17_27) @L7_17_27)
+                Err(u_0) -> return(op[make Result[bool, float]? Some](op[make Result[bool, float] Err](op[floatOfInt](u_0) @L7_15_25) @L7_15_25) @L7_15_25)
             } in
-            let (i_0) = op[indexFrom](op[direct script.A.index](ctx) @L7_6_11, op[load array.size[int]](a) @L7_4_14) @L7_4_14 in
-            op[swapIn array.at[int]](a, i_0, op[addInt](op[load array.at[int]](a, i_0) @L7_4_14, rhs_0) @L7_4_27) @L7_4_27
+            let (i_0) = op[indexFrom](op[direct script.A.index](ctx) @L7_3_10, op[load array.size[int]](a) @L7_1_11) @L7_1_11 in
+            op[swapIn array.at[int]](a, i_0, op[addInt](op[load array.at[int]](a, i_0) @L7_1_11, rhs_0) @L7_1_25) @L7_1_25
         },
-        return(op[make Result[bool, float]? Some](op[make Result[bool, float] Ok](true) @L8_11_19) @L8_11_19)
+        return(op[make Result[bool, float]? Some](op[make Result[bool, float] Ok](true) @L8_8_16) @L8_8_16)
     )
 }

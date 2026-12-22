@@ -1,0 +1,4 @@
+signal moved(x: int, y: int)
+async func watch() -> int:
+	var e := await moved
+	return e.x - e.y
