@@ -19,17 +19,17 @@ request value.drop[Array[int]](Array[int]) take [0] yields releases { done() }
 request task.release(Task) take [0] yields releases { done() }
 request task.wait[Result[int, int]](Task[Result[int, int]]) borrow [0] yields { waiting(Ticket[Answer[Result[int, int]]]) failed(Fault) fault }
 call direct pre depthOk(@rt.depth()) else CallDepth
-contract script.A.index(Ctx) -> (int) delta 1 { ok fault stop }
-contract script.A.bump(Ctx, Array[int], Task[Result[int, int]]) -> (Result[bool, float]?) ctx run final { ok fault stop }
+contract script.A.func.index(Ctx) -> (int) delta 1 { ok fault stop }
+contract script.A.func.bump(Ctx, Array[int], Task[Result[int, int]]) -> (Result[bool, float]?) ctx run final { ok fault stop }
 
-script.A.index(ctx: Ctx) -> (int) {
+script.A.func.index(ctx: Ctx) -> (int) {
     seq(
         op[swapIn static.script.A.calls](op[addInt](op[load static.script.A.calls]() @index#func_2, 1) @index#func_1) @index#func_1,
         -1
     )
 }
 
-script.A.bump(ctx: Ctx, a: Array[int], t: Task[Result[int, int]]) -> (Result[bool, float]?) {
+script.A.func.bump(ctx: Ctx, a: Array[int], t: Task[Result[int, int]]) -> (Result[bool, float]?) {
     seq(
         scope s_0 {
             let (rhs_0) = case case await(op[ask task.wait[Result[int, int]]](t) @bump#func_10) @bump#func_10 {
@@ -39,7 +39,7 @@ script.A.bump(ctx: Ctx, a: Array[int], t: Task[Result[int, int]]) -> (Result[boo
                 Ok(v_0) -> v_0
                 Err(u_0) -> return(op[make Result[bool, float]? Some](op[make Result[bool, float] Err](op[floatOfInt](u_0) @bump#func_12) @bump#func_12) @bump#func_12)
             } in
-            let (i_0) = op[indexFrom](op[direct script.A.index](ctx) @bump#func_7, op[load array.size[int]](a) @bump#func_4) @bump#func_4 in
+            let (i_0) = op[indexFrom](op[direct script.A.func.index](ctx) @bump#func_7, op[load array.size[int]](a) @bump#func_4) @bump#func_4 in
             op[swapIn array.at[int]](a, i_0, op[addInt](op[load array.at[int]](a, i_0) @bump#func_4, rhs_0) @bump#func_1) @bump#func_1
         },
         return(op[make Result[bool, float]? Some](op[make Result[bool, float] Ok](true) @bump#func_16) @bump#func_16)

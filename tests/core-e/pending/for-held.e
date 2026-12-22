@@ -14,9 +14,9 @@ request value.copy[script.A.Item](script.A.Item) borrow [0] yields { done(script
 request value.copy[Array[script.A.Item]](Array[script.A.Item]) borrow [0] { done(Array[script.A.Item]) }
 request rt.release(RefCounted) take [0] yields releases { done() }
 request value.drop[Array[script.A.Item]](Array[script.A.Item]) take [0] yields releases { done() }
-contract script.A.total(Ctx, Array[script.A.Item]) -> (int) delta 1 { ok fault stop }
+contract script.A.func.total(Ctx, Array[script.A.Item]) -> (int) delta 1 { ok fault stop }
 
-script.A.total(ctx: Ctx, items: Array[script.A.Item]) -> (int) {
+script.A.func.total(ctx: Ctx, items: Array[script.A.Item]) -> (int) {
     let (sum_0) = 0 in
     let (sum_9) = scope for_0 {
         let (src_0) = op[ask value.copy[Array[script.A.Item]]](items) @total#func_4 in

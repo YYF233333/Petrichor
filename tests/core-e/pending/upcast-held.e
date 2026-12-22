@@ -7,19 +7,19 @@ request value.copy[script.A.Ammo](script.A.Ammo) borrow [0] yields { done(script
 request value.drop[Object](Object) take [0] yields releases { done() }
 request value.drop[script.A.Ammo?](script.A.Ammo?) take [0] yields releases { done() }
 request object.as[script.A.Ammo](Object) borrow [0] { done(script.A.Ammo?) }
-request func.new.script.A.reload() enters script.A.reload { made(func(script.A.Ammo) -> script.A.Ammo) }
+request func.new.script.A.func.reload() enters script.A.func.reload { made(func(script.A.Ammo) -> script.A.Ammo) }
 request value.drop[func(script.A.Ammo) -> Object](func(script.A.Ammo) -> Object) take [0] yields releases { done() }
 call direct pre depthOk(@rt.depth()) else CallDepth
-contract script.A.reload(Ctx, script.A.Ammo) -> (script.A.Ammo) delta 1 { ok fault stop }
-contract script.A.demo(Ctx, script.A.Ammo) -> (bool) delta 1 { ok fault stop }
+contract script.A.func.reload(Ctx, script.A.Ammo) -> (script.A.Ammo) delta 1 { ok fault stop }
+contract script.A.func.demo(Ctx, script.A.Ammo) -> (bool) delta 1 { ok fault stop }
 
-script.A.reload(ctx: Ctx, a: script.A.Ammo) -> (script.A.Ammo) {
+script.A.func.reload(ctx: Ctx, a: script.A.Ammo) -> (script.A.Ammo) {
     return(a)
 }
 
-script.A.demo(ctx: Ctx, a: script.A.Ammo) -> (bool) {
+script.A.func.demo(ctx: Ctx, a: script.A.Ammo) -> (bool) {
     let (make_0) = scope s_0 {
-        op[view func(script.A.Ammo) -> Object](op[ask func.new.script.A.reload]() @demo#func_7) @demo#func_7
+        op[view func(script.A.Ammo) -> Object](op[ask func.new.script.A.func.reload]() @demo#func_7) @demo#func_7
     } in
     let (o_0) = scope s_1 {
         op[value](ctx, make_0, op[ask value.copy[script.A.Ammo]](a) @demo#func_13) @demo#func_12

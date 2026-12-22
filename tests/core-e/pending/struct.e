@@ -17,22 +17,22 @@ request value.drop[Array[String]](Array[String]) take [0] yields releases { done
 request value.copy[script.A.Pose](script.A.Pose) borrow [0] yields { done(script.A.Pose) failed(Fault) fault }
 request value.drop[script.A.Pose](script.A.Pose) take [0] yields releases { done() }
 call direct pre depthOk(@rt.depth()) else CallDepth
-contract script.A.Pose.default.tags(Ctx) -> (Array[String]) delta 1 { ok fault stop }
-contract script.A.Pose.default.scale(Ctx) -> (float) delta 1 { ok fault stop }
-contract script.A.grow(Ctx, script.A.Pose) -> (script.A.Pose) delta 1 { ok fault stop }
-contract script.A.demo(Ctx) -> (float) delta 1 { ok fault stop }
-impl script.A.Pose: default.tags = script.A.Pose.default.tags
-impl script.A.Pose: default.scale = script.A.Pose.default.scale
+contract script.A.Pose.var.tags(Ctx) -> (Array[String]) delta 1 { ok fault stop }
+contract script.A.Pose.var.scale(Ctx) -> (float) delta 1 { ok fault stop }
+contract script.A.func.grow(Ctx, script.A.Pose) -> (script.A.Pose) delta 1 { ok fault stop }
+contract script.A.func.demo(Ctx) -> (float) delta 1 { ok fault stop }
+impl script.A.Pose: default.tags = script.A.Pose.var.tags
+impl script.A.Pose: default.scale = script.A.Pose.var.scale
 
-script.A.Pose.default.tags(ctx: Ctx) -> (Array[String]) {
+script.A.Pose.var.tags(ctx: Ctx) -> (Array[String]) {
     op[ask array.new[String]](op[type String]() @Pose.tags#init_0) @Pose.tags#init_0
 }
 
-script.A.Pose.default.scale(ctx: Ctx) -> (float) {
+script.A.Pose.var.scale(ctx: Ctx) -> (float) {
     0x4000000000000000
 }
 
-script.A.grow(ctx: Ctx, p: script.A.Pose) -> (script.A.Pose) {
+script.A.func.grow(ctx: Ctx, p: script.A.Pose) -> (script.A.Pose) {
     let (q_0) = scope s_0 {
         op[ask value.copy[script.A.Pose]](p) @grow#func_2
     } in
@@ -48,12 +48,12 @@ script.A.grow(ctx: Ctx, p: script.A.Pose) -> (script.A.Pose) {
     )
 }
 
-script.A.demo(ctx: Ctx) -> (float) {
+script.A.func.demo(ctx: Ctx) -> (float) {
     let (p_0) = scope s_0 {
         let (at_0) = op[Vector2.new.float.float](op[floatOfInt](1) @demo#func_9, op[floatOfInt](2) @demo#func_10) @demo#func_8 in
-        op[make script.A.Pose](at_0, op[direct script.A.Pose.default.tags](ctx) @demo#func_4, op[direct script.A.Pose.default.scale](ctx) @demo#func_4) @demo#func_4
+        op[make script.A.Pose](at_0, op[direct script.A.Pose.var.tags](ctx) @demo#func_4, op[direct script.A.Pose.var.scale](ctx) @demo#func_4) @demo#func_4
     } in
     return(scope s_1 {
-        op[Vector2.x](op[field at](op[direct script.A.grow](ctx, op[ask value.copy[script.A.Pose]](p_0) @demo#func_15) @demo#func_14) @demo#func_16) @demo#func_17
+        op[Vector2.x](op[field at](op[direct script.A.func.grow](ctx, op[ask value.copy[script.A.Pose]](p_0) @demo#func_15) @demo#func_14) @demo#func_16) @demo#func_17
     })
 }

@@ -1900,6 +1900,11 @@ Value Checker::call(const Callee &p_callee, NodeIndex p_first, NodeIndex p_link)
 		if (is_error(value)) {
 			return absorb(p_link, *value.type);
 		}
+		// The callee takes the holding, so the caller would have to pass a copy
+		// and keep its own to the end of the statement (spec §4.3.1 第 1 点).
+		if (direct && holds(*value.type)) {
+			return refute(arguments[i], "Passing a RefCounted object or a task to a script's function is not checked yet.");
+		}
 		operands.push_back(operand(value));
 	}
 	const types::TypeId result = *signature.result;

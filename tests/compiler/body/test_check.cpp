@@ -577,6 +577,13 @@ TEST_CASE("a call of a script function checks the receiver's binding once its op
 	CHECK(contains(use, "true() -> op[direct script.Other.ping](ctx, t_0, t_1) @use#func_5"));
 }
 
+TEST_CASE("an object that a reference keeps alive is no argument of a script's function yet") {
+	// Handed over, it would go when the callee returns, not at the end of the
+	// statement (spec §4.3.1 第 1 点).
+	const Checked checked = check_script("class_name T extends RefCounted\n\nfunc make() -> RefCounted:\n\treturn self\n\nfunc take(r: RefCounted) -> int:\n\treturn 1\n\nfunc demo() -> int:\n\treturn take(make())\n");
+	CHECK(checked.messages == std::vector<std::string>{ "Passing a RefCounted object or a task to a script's function is not checked yet." });
+}
+
 TEST_CASE("the base of a class without extends is written out as RefCounted") {
 	// Spec §2.1 第 1 项.
 	const Checked checked = check_input_checked("s09-no-extends");
