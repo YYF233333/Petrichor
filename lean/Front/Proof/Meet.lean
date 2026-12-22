@@ -337,7 +337,7 @@ include h
 theorem shares_back {Δ : Env} {ms : List MethodSig} {n : Nat} {Γ : List TypeParam} (c : ∀ m ∈ ms, MethodClean v m)
     (k : Shares w.hier Δ ms n Γ) : Shares v.hier Δ ms n Γ := by
   refine ⟨k.1, fun i q e => ⟨(k.2 i q e).1, fun u => ((k.2 i q e).2 u).trans ?_⟩⟩
-  refine or_congr (by rw [hier_object h.facts]) (forall_congr' fun m => forall_congr' fun hm => ?_)
+  refine or_congr (by rw [hier_object (v := v) (w := w)]) (forall_congr' fun m => forall_congr' fun hm => ?_)
   refine exists_congr fun p => exists_congr fun x => and_congr_right fun hp => and_congr_right fun hx => ?_
   refine (sub_rel h _ ?_).symm
   have := (c m hm).1 p (List.mem_of_getElem? hp) x hx
@@ -545,11 +545,10 @@ theorem scriptMember_same {d m : DeclId} {e : Decl}
     MemberSame (v.scriptMember? d m e) (w.scriptMember? d m e) ∧
       ∀ x, v.scriptMember? d m e = some x → KnownClean v x.kind := by
   have iface : (v.decl? d).any (·.kind == .iface) = (w.decl? d).any (·.kind == .iface) := by rw [decl_same h.facts]
-  have marked (e : Decl) (s : String) : v.marked e s = w.marked e s := by simp [DeclView.marked, name_same h.facts]
   have other (p : Bool) : MemberSame (some ⟨p, .other⟩) (some ⟨p, .other⟩) ∧
       ∀ x, some (⟨p, .other⟩ : Member) = some x → KnownClean v x.kind := memberSame_of rfl (.inr ⟨rfl, trivial⟩)
   unfold DeclView.scriptMember?
-  simp only [← iface, ← marked]
+  simp only [← iface]
   split
   · by_cases st : e.static = true
     · simp only [st, ite_true]; exact other _
@@ -583,7 +582,7 @@ def OwnerSound (v : DeclView) : OwnerRef → Prop
 
 theorem memberNames_same (o : OwnerRef) : v.memberNames o = w.memberNames o := by
   have script (d : DeclId) : v.scriptNames d = w.scriptNames d := by
-    simp only [DeclView.scriptNames, ← h.facts, ← decl_same h.facts, ← membersOf_same h, ← name_same h.facts]
+    simp only [DeclView.scriptNames, ← h.facts, ← decl_same h.facts, ← membersOf_same h]
   unfold DeclView.memberNames
   simp only [script, ← h.facts, ← decl_same h.facts]
 

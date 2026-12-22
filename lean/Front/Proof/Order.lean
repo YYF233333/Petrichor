@@ -57,7 +57,7 @@ theorem ownMeaning (s : SameBut c v w) (u : Option DeclId) (f : Find) (d : DeclI
 
 theorem hostMeaning (s : SameBut c v w) (f : Find) (h : HostRef) (n : NameId) :
     v.hostMeaning f h n = w.hostMeaning f h n := by
-  simp only [DeclView.hostMeaning, DeclView.builtinName, s.facts, s.name]
+  simp only [DeclView.hostMeaning, s.facts]
 
 theorem inherited (s : SameBut c v w) (hu : c = none ∨ u = c) (f : Find) (n : NameId) (k : Nat) : ∀ d as,
     v.inherited u f n k d as = w.inherited u f n k d as := by
@@ -87,18 +87,18 @@ theorem aroundMeaning (s : SameBut c v w) (hu : c = none ∨ u = c) (n : NameId)
     simp only [DeclView.aroundMeaning, DeclView.levelMeaning, s.decl, s.scopeArgs, s.classMeaning hu, ih]
 
 theorem classNamed (s : SameBut c v w) (r : ClassRef) : v.classNamed r = w.classNamed r := by
-  simp only [DeclView.classNamed, s.decl, s.facts]
+  simp only [DeclView.classNamed, s.decl]
 
 theorem globalMeaning (s : SameBut c v w) (f : Find) (n : NameId) : v.globalMeaning f n = w.globalMeaning f n := by
   unfold DeclView.globalMeaning
   rw [s.facts]
   congr 1
   funext g
-  cases g <;> simp only [s.classNamed, s.name]
+  cases g <;> simp only [s.classNamed]
 
 theorem meaning (s : SameBut c v w) (sc : Scope) (u : c = none ∨ sc.under = c) (f : Find) (n : NameId) :
     v.meaning sc f n = w.meaning sc f n := by
-  simp only [DeclView.meaning, s.around, s.aroundMeaning u, s.globalMeaning, s.facts]
+  simp only [DeclView.meaning, s.around, s.aroundMeaning u, s.globalMeaning]
 
 theorem chain (s : SameBut c v w) (hu : c = none ∨ u = c) (k : Nat) : ∀ d, v.chain u k d = w.chain u k d := by
   induction k with
@@ -176,7 +176,7 @@ theorem solveAlias (s : SameBut c v w) (u : Option DeclId) (hu : c = none ∨ u 
 theorem solveBase (s : SameBut c v w) (d : DeclId) (hu : c = none ∨ some d = c) (t : Option Written) :
     v.solveBase d t = w.solveBase d t := by
   cases t with
-  | none => simp only [DeclView.solveBase, s.name]
+  | none => rfl
   | some t => simp only [DeclView.solveBase, s.typeAt { decl := d, under := some d } hu, s.decl]
 
 end SameBut
@@ -221,7 +221,7 @@ theorem header_order : HeaderOrderGoal := by
     have i' (d : DeclId) : v.item (.iface d) = w.item (.iface d) := items _ (by simp [DeclView.mayAsk, DeclView.stratum, DeclView.asksAlike])
     have depth (r : ClassRef) : v.classDepth r = w.classDepth r := by
       cases r <;> simp only [DeclView.classDepth, c', s.decl, facts]
-    simp only [DeclView.solveCls, solveIfaces_same s, s.base c (by simp), DeclView.object, s.name, depth,
+    simp only [DeclView.solveCls, solveIfaces_same s, s.base c (by simp), depth,
       DeclView.classFault, DeclView.ifacesFault, DeclView.depthOver, DeclView.ifaceDepth, c', i', s.decl]
   have iface_ (c : DeclId) (ts : List Written) (i_ : i = .iface c) : v.solveIface c ts = w.solveIface c ts := by
     subst i_
@@ -235,7 +235,7 @@ theorem header_order : HeaderOrderGoal := by
   cases i with
   | alias k u =>
     have s := alike fun j hj => by rcases first j hj with ⟨_, _, rfl⟩ | ⟨_, rfl⟩ <;> rfl
-    simp only [DeclView.header?, s.solveAlias u (.inl rfl), s.name]
+    simp only [DeclView.header?, s.solveAlias u (.inl rfl)]
   | base d =>
     have s := alike fun j hj => by rcases first j hj with ⟨_, _, rfl⟩ | ⟨_, rfl⟩ <;> rfl
     simp only [DeclView.header?, s.solveBase d (.inl rfl)]

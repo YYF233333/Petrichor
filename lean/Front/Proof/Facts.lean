@@ -88,9 +88,10 @@ theorem facts_check : FactsCheckGoal := by
   intro v s c h pos
   simp only [wrongFacts, List.flatten_eq_nil_iff, List.forall_mem_cons, List.not_mem_nil, false_imp_iff,
     implies_true, and_true] at h
-  obtain ⟨fixed, texts, parent, top, generic, members, inside, named, into, order, payload, hostUp, hostRoot, hostEngine,
-    hostScript, object, core, global, hostMember, resource, conversionError, cancelReason, classes, datas⟩ := h
-  replace texts := of_ofDecl c texts
+  obtain ⟨words, pos⟩ := List.append_eq_nil_iff.mp pos
+  obtain ⟨names, parent, top, generic, members, inside, named, into, order, payload, hostUp, hostRoot, hostEngine,
+    hostScript, object, core, global, hostMember, resource, prelude, conversionError, cancelReason, classes, datas⟩ := h
+  replace names := of_ofDecl c names
   replace parent := of_ofDecl c parent
   replace members := Wrong.among_nil members
   replace inside := of_ofDecl c inside
@@ -103,14 +104,11 @@ theorem facts_check : FactsCheckGoal := by
     intro d e he hk
     exact List.mem_filter.mpr ⟨seen he, by simpa [he] using hk⟩
   exact {
-    fixed := fun t m => by simpa using Wrong.among_nil fixed t m
+    words := fun i s h => by
+      have := Wrong.among_nil words (s, i) (List.mk_mem_zipIdx_iff_getElem?.mpr (by simpa using h))
+      simpa using this
     positional := fun i l => by simpa using Wrong.among_nil pos i (by simpa using l)
-    texts := by
-      intro d d' e e' n n' h h' hn hn' t
-      have a := texts d e h
-      have b := texts d' e' h'
-      simp only [hn, hn', Option.all_some, beq_iff_eq] at a b
-      rw [← a, ← b, t]
+    names := fun d e n h hn => by simpa [hn] using names d e h
     parent := by
       intro d e p h hp
       have := parent d e h
@@ -216,6 +214,7 @@ theorem facts_check : FactsCheckGoal := by
       have := Wrong.among_nil resource (w, p) (c.resources w p (by rw [e]; simp))
       simp only [e] at this
       exact topClass_of this
+    prelude := by simpa using Wrong.among_nil prelude
     conversionError := by
       obtain ⟨n, a, b⟩ := struct_eq (Wrong.among_nil conversionError _ (List.mem_singleton.mpr rfl))
       obtain ⟨f, d, e⟩ := (Option.any_eq_true ..).mp b

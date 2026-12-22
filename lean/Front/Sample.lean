@@ -50,12 +50,12 @@ open Types
 
 /-! ## Names -/
 
-def names : List String :=
-  fixedNames ++ ["message", "REQUESTED", "OWNER_FREED", "AWAITED_FREED", "Base", "n", "Main",
-    "Holder", "T", "get", "S", "a", "D", "Stack", "Item", "value", "Shape", "Empty", "Circle", "r",
-    "Broken", "Nowhere", "Ints", "Child", "X", "Inner", "m", "Ord", "ProcessMode", "PROCESS_MODE_INHERIT",
-    "PROCESS_MODE_PAUSABLE", "PROCESS_MODE_WHEN_PAUSED", "PROCESS_MODE_ALWAYS", "PROCESS_MODE_DISABLED",
-    "void", "Variant", "Array", "Dictionary", "Result", "Task", "Settled"] ++
+/-- Those of the projects, beside the words of the language. -/
+def own : List String :=
+  ["message", "REQUESTED", "OWNER_FREED", "AWAITED_FREED", "Base", "n", "Main",
+    "Holder", "T", "S", "a", "D", "Stack", "Item", "value", "Shape", "Empty", "Circle", "r",
+    "Broken", "Nowhere", "Ints", "Child", "X", "Inner", "m", "ProcessMode", "PROCESS_MODE_INHERIT",
+    "PROCESS_MODE_PAUSABLE", "PROCESS_MODE_WHEN_PAUSED", "PROCESS_MODE_ALWAYS", "PROCESS_MODE_DISABLED"] ++
   -- Of the project `scene`.
   ["CanvasItem", "Node2D", "Control", "Container", "BoxContainer", "VBoxContainer", "BaseButton", "Button",
     "AnimationMixer", "AnimationPlayer", "AudioStreamPlayer", "StyleBox", "StyleBoxFlat", "AnimationLibrary",
@@ -68,6 +68,8 @@ def names : List String :=
   -- Of the project `names`.
   ["Scene", "NodeScene", "List", "Table", "Ages", "Outcome", "Loaded", "Job", "Wait", "Settle", "Ended", "Call", "Sig",
     "Any", "E", "g", "h", "Plain", "Under", "Typed", "Stock", "Holds", "Twin"] ++ (List.range 43).map (s!"v{·}")
+
+def names : List String := words.toList ++ own
 
 /-- `_0`, `_1`, ... have numbers from here on. -/
 def positions : Nat := 1000000
@@ -89,9 +91,7 @@ through the same names is the same path. The numbers go up without a gap, so tha
 test of C++ gives its paths the same ones. -/
 
 def preludeFile : DeclId := ⟨0, 0⟩
-def conversionError : DeclId := ⟨0, 1⟩
 def message : DeclId := ⟨0, 2⟩
-def cancelReason : DeclId := ⟨0, 3⟩
 def base : DeclId := ⟨1, 0⟩
 def baseN : DeclId := ⟨1, 7⟩
 def main : DeclId := ⟨2, 0⟩

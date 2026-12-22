@@ -97,21 +97,20 @@ def hostMemberOk (h : HostRef) (n : NameId) : Option (Option ClassRef × HostMem
   | none => true
   | some (o, m) => m.tys.all (shapedTy v.hier []) &&
     match m, h, o with
-    | .enum_ false, .builtin b, _ => v.isOpenEnum (some (v.builtinName b)) n
+    | .enum_ false, .builtin b, _ => v.isOpenEnum (some (builtinName b)) n
     | .enum_ false, _, some (.engine c) => v.isOpenEnum (some c) n
     | .cls c, _, _ => (v.fact (.hostClass c)).isSome
     | _, _, _ => true
 
-/-- The conditions of `FactsOk` that do not hold, but for `positional`. -/
+/-- The conditions of `FactsOk` that do not hold, but for `words` and `positional`. -/
 def wrongFacts (s : Seen) : List Wrong :=
   let ofDecl (name : String) (ok : DeclId → Decl → Bool) :=
     Wrong.among name s.decls fun d => (v.decl? d).all (ok d)
   let ofHost (name : String) (ok : ClassRef → HostClass → Bool) :=
     Wrong.among name s.hosts fun c => (v.fact (.hostClass c)).all (ok c)
   let count (k : DeclKind → Bool) := (s.decls.filter fun d => (v.decl? d).any fun e => k e.kind).length
-  let cases := v.enum? (v.language "CancelReason")
-  [Wrong.among "fixed" fixedNames fun t => v.fact (.text (v.name t)) == t,
-   ofDecl "texts" fun _ e => e.name.all fun n => v.name (v.fact (.text n)) == n,
+  let cases := v.enum? cancelReason
+  [ofDecl "names" fun _ e => e.name.all fun n => v.name (v.fact (.text n)) == n,
    ofDecl "parent" fun d e => e.parent.all fun p =>
      p.file == d.file && p.path < d.path && (v.decl? p).any fun pe => e.kind.inside pe.kind,
    ofDecl "top" fun _ e => e.parent.isSome || e.kind == .cls,
@@ -126,40 +125,43 @@ def wrongFacts (s : Seen) : List Wrong :=
    ofDecl "payload" fun d e => e.kind != .enum_ || e.payload ||
      (v.fact (.members d)).all fun c => (v.fact (.members c)).isEmpty,
    ofHost "hostUp" fun _ h => h.base.all fun b => (v.fact (.hostClass b)).any (·.depth < h.depth),
-   ofHost "hostRoot" fun c h => h.base.isNone == (c == v.object.cls),
+   ofHost "hostRoot" fun c h => h.base.isNone == (c == object.cls),
    ofHost "hostEngine" fun c h => match c, h.base with
      | .engine _, some (.script _) => false
      | _, _ => true,
    ofHost "hostScript" fun c _ => match c with
      | .script d => (v.decl? d).isNone
      | _ => true,
-   Wrong.among "object" [v.object.cls] fun c => (v.fact (.hostClass c)).any (·.depth == 0),
-   Wrong.among "core" [("RefCounted", "Object"), ("Node", "Object"), ("Resource", "RefCounted"),
-     ("PackedScene", "Resource")] fun (c, b) =>
-       (v.fact (.hostClass (.engine (v.name c)))).any (·.base == some (.engine (v.name b))),
+   Wrong.among "object" [object.cls] fun c => (v.fact (.hostClass c)).any (·.depth == 0),
+   Wrong.among "core" [(Word.RefCounted, Word.Object), (Word.Node, Word.Object), (Word.Resource, Word.RefCounted),
+     (Word.PackedScene, Word.Resource)] fun (c, b) =>
+       (v.fact (.hostClass (.engine c))).any (·.base == some (.engine b)),
    Wrong.among "global" s.globals fun n => (v.fact (.global n)).all (v.globalOk n),
    Wrong.among "hostMember" s.members fun (h, n) => v.hostMemberOk h n (v.fact (.hostMember h n)),
    Wrong.among "resource" s.resources fun (w, p) => match v.fact (.resource w p) with
      | .script c => v.isTopClass c
      | _ => true,
-   Wrong.among "conversionError" [v.language "ConversionError"] fun d => match v.struct? d with
+   Wrong.among "prelude" [(Word.ConversionError, conversionError), (Word.CancelReason, cancelReason)] fun (n, d) =>
+     (v.fact (.global n)).head? == some (.decl d),
+   Wrong.among "conversionError" [conversionError] fun d => match v.struct? d with
      | some ⟨[], [⟨n, false⟩]⟩ => (v.firstOf .field (v.fact (.named d n))).any fun f =>
          v.item (.type f .value) == some (.builtin .string)
      | _ => false,
-   Wrong.among "cancelReason" [v.language "CancelReason"] fun d => match cases with
+   Wrong.among "cancelReason" [cancelReason] fun d => match cases with
      | some ⟨[], .plain [a, b, c]⟩ => [a, b, c].map (v.caseNumber? d) == [some 0, some 1, some 2]
      | _ => false,
    Wrong.among "classes" [v.fact .counts] fun c => count (· == .cls) ≤ c.classes,
    Wrong.among "datas" [v.fact .counts] fun c => count (fun k => k == .struct_ || k == .enum_) ≤ c.datas].flatten
 
-/-- `FactsOk.positional`, which is said of 65,536 names. -/
-def wrongPositional : List Wrong :=
+/-- `FactsOk.words` and `FactsOk.positional`, which are said of many names. -/
+def wrongNames : List Wrong :=
+  Wrong.among "words" words.toList.zipIdx (fun (s, i) => v.fact (.text (.ofNat i)) == s && v.name s == .ofNat i) ++
   Wrong.among "positional" (List.range 65536) fun i => v.fact (.text (v.hier.positional i)) == s!"_{i}"
 
 end DeclView
 
 /-- What the program is for. -/
 def FactsCheckGoal : Prop :=
-  ∀ (v : DeclView) (s : Seen), s.Covers v → v.wrongFacts s = [] → v.wrongPositional = [] → FactsOk v
+  ∀ (v : DeclView) (s : Seen), s.Covers v → v.wrongFacts s = [] → v.wrongNames = [] → FactsOk v
 
 end Front

@@ -696,7 +696,7 @@ theorem path_inj (ok : FactsOk v) (na : NamesApart v) (k : Nat) : ∀ {d d' : De
     | none => rw [hn'] at t; cases t
     | some n' =>
       rw [hn'] at t
-      rw [ok.texts d d' e e' n n' h h' hn hn' (Option.some.inj t)]
+      rw [ok.text_inj h h' hn hn' (Option.some.inj t)]
   induction k using Nat.strongRecOn with
   | _ k ih =>
     intro d d' e e' hk h h' eq all file
@@ -900,7 +900,7 @@ theorem steps_inj (ok : FactsOk v) (na : NamesApart v) (k : Nat) : ∀ {d d' : D
           | some n' =>
             simp only [DeclView.step, h, h', Option.bind_some, hn, hn', PathStep.name.injEq] at eqs
             exact na.scope d d' e e' h h' (by simp [hp]) (by rw [hp, hp']) (by simp [hn])
-              (by rw [hn, hn', ok.texts d d' e e' n n' h h' hn hn' eqs])
+              (by rw [hn, hn', ok.text_inj h h' hn hn' eqs])
         | none =>
           cases hn' : e'.name with
           | some n' => simp [DeclView.step, h, h', hn, hn', hp] at eqs

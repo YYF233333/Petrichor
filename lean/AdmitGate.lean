@@ -36,7 +36,7 @@ export missing from the lists below, a reachable panic, loop, `partial` or
   [`CoreK, `CoreE, `KArtifact, `Admit, `Ops]
 
 -- Questions to the host are the one thing in it that is not Lean (Front/Ask.lean).
-#eval CheckTotal.assertCleanClosure [``Front.front] [`Front, `Types, `SyntaxKinds, `CoreK, `CoreE] [``Front.askHost]
+#eval CheckTotal.assertCleanClosure [``Front.front] [`Front, `Language, `Types, `SyntaxKinds, `CoreK, `CoreE] [``Front.askHost]
 
 /-- info: 'admit' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

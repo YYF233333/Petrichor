@@ -92,6 +92,17 @@ where
      ("PackedVector2Array", .packedVector2Array), ("PackedVector3Array", .packedVector3Array),
      ("PackedVector4Array", .packedVector4Array), ("PackedColorArray", .packedColorArray)]
 
+def languageTypes : Array (Option Named) := words.map languageType
+
+/-- `languageType` of the word `n`. -/
+def languageTypeOf (n : NameId) : Option Named := languageTypes[n.toNat]?.getD none
+
+def builtinWords : List (Builtin × NameId) :=
+  languageType.builtins.map fun (s, b) => (b, .ofNat (words.idxOf s))
+
+/-- The name of a value type, which owns enums such as `Vector3.Axis`. -/
+def builtinName (b : Builtin) : NameId := (builtinWords.lookup b).getD 0
+
 /-- What a lookup counts as a hit. -/
 inductive Find where
   /-- Types only: where a type is expected, a value does not hide one
@@ -127,7 +138,7 @@ the language's, which can take type arguments. -/
 def classNamed (c : ClassRef) : Named :=
   match c with
   | .script d => if (v.decl? d).isSome then .decl d [] else .type (.cls c [])
-  | .engine n => (languageType (v.fact (.text n))).getD (.type (.cls c []))
+  | .engine n => (languageTypeOf n).getD (.type (.cls c []))
 
 /-- An enum of the engine; a bitfield is an `int` (§2.1.4). -/
 def enumNamed (owner : Option NameId) (n : NameId) (bitfield : Bool) : Named :=
@@ -151,10 +162,6 @@ def ownMeaning (under : Option DeclId) (find : Find) (d : DeclId) (args : List T
     | some e => value (e.static || e.kind == .const || e.kind == .case)
     | none => none
 
-/-- The name of a value type, which owns enums such as `Vector3.Axis`. -/
-def builtinName (b : Builtin) : NameId :=
-  v.name (((languageType.builtins.find? (·.2 == b)).map (·.1)).getD "")
-
 /-- The same for a class of the engine or an external script, what it inherits
 included, and for a value type. -/
 def hostMeaning (find : Find) (h : HostRef) (n : NameId) : Option Meaning :=
@@ -162,7 +169,7 @@ def hostMeaning (find : Find) (h : HostRef) (n : NameId) : Option Meaning :=
     if find == .all || find == .statics && static then some .value else none
   match v.fact (.hostMember h n), h with
   | some (_, .enum_ bitfield), .builtin b =>
-    some (.named (enumNamed (some (v.builtinName b)) n bitfield))
+    some (.named (enumNamed (some (builtinName b)) n bitfield))
   | some (some (.engine c), .enum_ bitfield), _ => some (.named (enumNamed (some c) n bitfield))
   | some (_, .cls c), _ => some (.named (.type (.cls c [])))
   | some (_, .method f), _ => value f.static
@@ -228,7 +235,7 @@ def globalMeaning (find : Find) (n : NameId) : Option Meaning :=
   (v.fact (.global n)).findSome? fun
     | .decl d => some (.named (.decl d []))
     | .autoload c =>
-      if find == .types then some (.named (v.classNamed (c.getD (.engine (v.name "Node")))))
+      if find == .types then some (.named (v.classNamed (c.getD (.engine Word.Node))))
       else some .value
     | .host c => some (.named (v.classNamed c))
     | .enum_ bitfield => some (.named (enumNamed none n bitfield))
@@ -241,7 +248,7 @@ def meaning (sc : Scope) (find : Find) (n : NameId) : Option Meaning :=
   (sc.locals.lookup n).map .named
   <|> v.aroundMeaning sc.under find n (v.around sc.decl)
   <|> v.globalMeaning find n
-  <|> (languageType (v.fact (.text n))).map .named
+  <|> (languageTypeOf n).map .named
 
 /-! ## Names that are nowhere -/
 
@@ -460,10 +467,6 @@ def Fail.report : Fail → Report
   | .error at_ why => .at_ at_ why
   | .quiet why => { because := [why] }
 
-/-- `Object`, below which every class stands: the base in place of a wrong
-one. -/
-def object : ClassApp := ⟨.engine (v.name "Object"), []⟩
-
 /-- `alias k under` (§2.3), from the initializer of `k`. What is no type
 is no error here: the constant is then an ordinary one, whose own check reports
 what is wrong with it. -/
@@ -476,7 +479,7 @@ def solveAlias (k : DeclId) (under : Option DeclId) (init : Written) : AliasAns 
 /-- `base c` (§2.1.1), from its `extends`; without one it is `RefCounted`
 (§2.1.1). An external script is no base (§7.3.1). -/
 def solveBase (c : DeclId) : Option Written → Option ClassApp × Report
-  | none => (some ⟨.engine (v.name "RefCounted"), []⟩, {})
+  | none => (some ⟨.engine Word.RefCounted, []⟩, {})
   | some w =>
     match v.typeAt { decl := c, under := some c } false w with
     | .ok (.cls (.engine n) args) => (some ⟨.engine n, args⟩, {})
@@ -547,7 +550,7 @@ error is replaced by `Object`. -/
 def solveCls (c : DeclId) (ifaces : List Written) : Header ClassLinks × Report :=
   let (is, wrong, r) := v.solveIfaces c ifaces
   let found := v.item (.base c)
-  let b := found.getD v.object
+  let b := found.getD object
   let above := (if found.isNone then [.item (.base c)] else v.classFault b.cls) ++ v.ifacesFault is
   (⟨{ base := b, implements := is
       depth := max (v.classDepth b.cls + 1) (v.depthOver is) }, wrong || !above.isEmpty⟩,
@@ -577,13 +580,14 @@ def solveType (d : DeclId) (p : Part) (w : Written) : Option View × Report :=
   | .ok t => (some t.unnamed, {})
   | .error e => (none, e.report)
 
+end DeclView
+
 /-- What an item answers when working it out leads back to itself. The call
 that gets the cycle reports it on every declaration in it, asks nothing, and
 gives this. -/
 def onCycle : (i : Item) → i.Ans
-  | .cls _ => ⟨{ base := v.object, implements := [], depth := 1 }, true⟩
+  | .cls _ => ⟨{ base := object, implements := [], depth := 1 }, true⟩
   | .iface _ => ⟨{ parents := [], depth := 0 }, true⟩
   | i => (inferInstance : Inhabited i.Ans).default
 
-end DeclView
 end Front
