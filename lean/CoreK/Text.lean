@@ -1025,16 +1025,22 @@ def showLit : Lit → String
 
 def commas (xs : List String) : String := ", ".intercalate xs
 
+/-- An object's id as the runs of the tests write it: `ref9` is the `RefCounted`
+object whose id has 9 below the bit that says so. -/
+def showObject (id : UInt64) : String :=
+  if isCounted id then s!"ref{id - 0x8000000000000000}" else s!"obj{id}"
+
 /-- A value as the runs of the tests write it: `obj9@2` is object 9 with
-binding 2, `#4` an entity by its identity, and a `float` its bits. -/
+binding 2, `#4` a task or another entity by its identity, and a `float` its
+bits. -/
 def Value.show : Value → String := go false
 where
   /-- `items`: a product's items without its parentheses. -/
   go (items : Bool) : Value → String
     | .int v => toString v.toInt
     | .bool b => toString b
-    | .obj o => s!"obj{o}"
-    | .bound o b => s!"obj{o}@{b}"
+    | .obj o => showObject o
+    | .bound o b => s!"{showObject o}@{b}"
     | .fault n => s!"fault{n}"
     | .reason n => s!"reason{n}"
     | .site => "site"

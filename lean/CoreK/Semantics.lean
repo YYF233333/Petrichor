@@ -1,8 +1,8 @@
 /-
 Executable semantics of the Core-K subset.
 
-A frame carries its holdings explicitly: `held` lists one object id per
-holding. Releasing or handing over a holding the frame does not have, leaving
+A frame carries its holdings explicitly: `held` lists what it has to release
+(`Value.tokens`). Releasing or handing over a holding the frame does not have, leaving
 holdings behind at an `end`, reading a variable that has no value, and running
 an op outside its precondition are stuck states, not silent steps.
 
@@ -21,32 +21,116 @@ import CoreK.Check
 namespace CoreK
 open Std
 
-/-- Object ids whose holding comes with this value when it is held. -/
-def Value.tokens : Value → List UInt64
-  | .obj o | .bound o _ => [o]
-  | .full v => v.tokens
-  | _ => []
+/-- `v` has the form of a reference that looks like `r`. -/
+def Value.ofRef (v : Value) : Ref → Bool
+  | .object => match v with
+    | .obj _ => true
+    | _ => false
+  | .bound => match v with
+    | .bound _ _ => true
+    | _ => false
+  | .task => match v with
+    | .handle _ => true
+    | _ => false
 
-def Value.ofKind : Value → Kind → Bool
-  | .int _, .int | .bool _, .bool | .obj _, .cls false | .bound .., .cls true | .fault _, .fault
-  | .reason _, .reason | .site, .site | .ctx .., .ctx | .unit, .unit => true
-  | _, _ => false
+/-- `v` has the form of a value of kind `k`, which has no parts. -/
+def Value.ofKind (v : Value) : Kind → Bool
+  | .cls r => v.ofRef r
+  | .int => match v with
+    | .int _ => true
+    | _ => false
+  | .bool => match v with
+    | .bool _ => true
+    | _ => false
+  | .fault => match v with
+    | .fault _ => true
+    | _ => false
+  | .reason => match v with
+    | .reason _ => true
+    | _ => false
+  | .site => match v with
+    | .site => true
+    | _ => false
+  | .ctx => match v with
+    | .ctx _ _ => true
+    | _ => false
+  | .unit => match v with
+    | .unit => true
+    | _ => false
+  | .float => match v with
+    | .float _ => true
+    | _ => false
+  | .text k => match v with
+    | .text k' _ => k' == k
+    | _ => false
+  | .handle => match v with
+    | .handle _ => true
+    | _ => false
+  | .variant => match v with
+    | .variant _ => true
+    | _ => false
+  | .type => match v with
+    | .type _ => true
+    | _ => false
+  | .engine n => match v with
+    | .engine n' _ => n' == n
+    | _ => false
+  | .enum isOpen numbers => match v with
+    | .int n => isOpen || numbers.contains n
+    | _ => false
+  | .prod _ | .sum _ | .opt _ | .ticket _ | .unowned _ | .ref _ | .other => false
 
 /-- `view(t)` of `v`: the same object, and the binding `v` carries only where
 `t`'s values carry one (§8.2.1). -/
 def Program.viewVal (p : Program) (t : TyId) (v : Value) : Value :=
-  if p.kindOf t == .cls true then v else v.unbind
+  match p.kindOf t with
+  | .cls .bound => v
+  | _ => v.unbind
 
-def Program.hasTy (p : Program) (v : Value) (t : TyId) : Bool :=
-  match v, p.kindOf t with
-  | .empty, .opt _ => true
-  | .full w, .opt a =>
-    match p.kindOf a with
-    | .ref c => w.ofKind (p.kindOf c)
-    | k => w.ofKind k
-  | v, .ref a => v.ofKind (p.kindOf a)
-  | .ticket _, .ticket _ => true
-  | v, k => v.ofKind k
+/-- `A` for `&A` and `Unowned[A]`, whose values are `A`'s, else `t`. -/
+def Program.deref (p : Program) (t : TyId) : TyId :=
+  match p.kindOf t with
+  | .ref a | .unowned a => a
+  | _ => t
+
+/-- An object that somebody has to release stands only where the type `t`
+carries a holding. Everything else with something to release has a type that
+carries one for itself (`Program.ownLeaf`). -/
+def Program.countedOk (p : Program) (v : Value) (t : TyId) : Bool :=
+  match v with
+  | .obj o | .bound o _ => !isCounted o || p.owns t
+  | _ => true
+
+mutual
+
+/-- `v` is a value of type `t`. -/
+def Program.hasTy (p : Program) : Value → TyId → Bool
+  | .full w, t => match p.kindOf (p.deref t) with
+    | .opt a => p.hasTy w a
+    | _ => false
+  | .arm tag w, t => match p.kindOf (p.deref t) with
+    | .sum arms => match arms.lookup tag with
+      | some ts => p.hasTyAll w ts
+      | none => false
+    | _ => false
+  | .pair v w, t => match p.kindOf (p.deref t) with
+    | .prod (u :: us) => p.hasTy v u && p.hasTyAll w us
+    | _ => false
+  | .empty, t => match p.kindOf (p.deref t) with
+    | .opt _ => true
+    | _ => false
+  | .ticket _, t => match p.kindOf (p.deref t) with
+    | .ticket _ => true
+    | _ => false
+  | v, t => v.ofKind (p.kindOf (p.deref t)) && p.countedOk v (p.deref t)
+
+/-- `v` is the product of values of the types `ts`. -/
+def Program.hasTyAll (p : Program) : Value → List TyId → Bool
+  | .unit, [] => true
+  | .pair v w, t :: ts => p.hasTy v t && p.hasTyAll w ts
+  | _, _ => false
+
+end
 
 def Program.hasTys (p : Program) : List Value → List TyId → Bool
   | [], [] => true
@@ -108,12 +192,12 @@ def evalAtoms (env : Env) : List Atom → Option (List Value)
     let vs ← evalAtoms env as
     return v :: vs
 
-/-- Object ids of the values at positions `pos`. -/
-def pickTokens (vs : List Value) (pos : Array UInt32) : List UInt64 :=
+/-- What the values at positions `pos` have to release. -/
+def pickTokens (vs : List Value) (pos : Array UInt32) : List Value :=
   pos.toList.flatMap fun k => (vs[k.toNat]?.map Value.tokens).getD []
 
-/-- Removes one holding per id; `none` if one is missing. -/
-def eraseAll (held : List UInt64) : List UInt64 → Option (List UInt64)
+/-- Removes one holding for each of the list; `none` if one is missing. -/
+def eraseAll (held : List Value) : List Value → Option (List Value)
   | [] => some held
   | o :: os => if held.contains o then eraseAll (held.erase o) os else none
 
@@ -122,7 +206,7 @@ structure Frame where
   block : Nat
   pc : Nat
   env : Env
-  held : List UInt64
+  held : List Value
   deriving Inhabited
 
 inductive Stuck where
@@ -146,7 +230,7 @@ inductive Stuck where
 inductive Status where
   | run
   /-- `given` goes with the results; `handed` goes to the finisher. -/
-  | done (k : ExitKind) (vals : List Value) (given : List UInt64) (handed : List UInt64)
+  | done (k : ExitKind) (vals : List Value) (given : List Value) (handed : List Value)
   | stuck (why : Stuck)
   deriving Inhabited
 
@@ -183,11 +267,11 @@ def goto (fr : Frame) (t : Target) : Except Stuck Frame :=
     .ok { fr with block := t.block.toNat, pc := 0, env := Env.bind fr.env (tb.params.toList.map (·.1)) vs }
 
 /-- Takes one arm: binds its payload names, adds acquired holdings, enters its target. -/
-def takeArm (fr : Frame) (arm : Arm) (payload : List Value) (acquired : List UInt64) : Except Stuck Frame :=
+def takeArm (fr : Frame) (arm : Arm) (payload : List Value) (acquired : List Value) : Except Stuck Frame :=
   goto p { fr with env := Env.bind fr.env arm.binds.toList payload, held := fr.held ++ acquired } arm.target
 
 /-- A fresh frame for entry `eid` called with `vs`, holding `taken`. -/
-def enter (eid : Nat) (vs : List Value) (taken : List UInt64) : Frame :=
+def enter (eid : Nat) (vs : List Value) (taken : List Value) : Frame :=
   let e := p.entry eid
   let first := e.blocks[0]?.getD default
   { entry := eid, block := 0, pc := 0
@@ -275,7 +359,7 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
 
 /-- Hands an exit of the top frame to its caller, or finishes the run. Only a
 run's own entry hands holdings to the finisher. -/
-def deliver (st : State) (rest : List Frame) (k : ExitKind) (vs : List Value) (given handed : List UInt64) :
+def deliver (st : State) (rest : List Frame) (k : ExitKind) (vs : List Value) (given handed : List Value) :
     State :=
   match rest with
   | [] => { st with stack := [], status := .done k vs given handed }
@@ -292,7 +376,7 @@ def deliver (st : State) (rest : List Frame) (k : ExitKind) (vs : List Value) (g
     | _ => st.stuck .badOp
 
 /-- The objects the variables of a `hand` list hold, in its order. -/
-def handOf (fr : Frame) (hand : Array VarId) : Option (List UInt64) :=
+def handOf (fr : Frame) (hand : Array VarId) : Option (List Value) :=
   (evalAtoms fr.env (hand.toList.map Atom.var)).map (·.flatMap Value.tokens)
 
 /-- `end fault(a)` or `end stop(a)`: nothing goes with the value; the frame
@@ -312,7 +396,7 @@ def caseTag : Value → Option (String × List Value)
   | .empty => some ("Empty", [])
   | .full w => some ("Full", [w])
   | .ctx .sync i => some ("sync", [.int (Int64.ofNat i)])
-  | .ctx .run t => some ("run", [.obj (UInt64.ofNat t)])
+  | .ctx .run t => some ("run", [.handle t])
   | _ => none
 
 def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State :=

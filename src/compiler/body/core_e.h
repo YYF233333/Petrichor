@@ -116,6 +116,7 @@ enum class TyKind : uint8_t {
 	Ticket, // Ticket[A]: `inner`
 	Tuple, // (A1, ...): `elements`; () is what a void wait gives
 	Task, // Task: a task whose result is not named, as rows take one (ops.txt)
+	Unowned, // Unowned[C]: `inner`, a class whose values carry a holding; a method's self (spec §8.2.2)
 };
 
 struct TyNode {
