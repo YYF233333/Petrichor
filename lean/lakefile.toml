@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "AdmitGate", "corek-test", "coree-test"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Front", "AdmitGate", "corek-test", "coree-test", "front-test"]
 
 [leanOptions]
 autoImplicit = false
@@ -10,6 +10,29 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "CoreE"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# The types of the language and the relations between them, which the front end
+# and the migration share.
+[[lean_lib]]
+name = "Types"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# Which types migration writes for unannotated containers.
+[[lean_lib]]
+name = "Migrate"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# Counterexamples and examples of docs/spec, checked against the relations.
+[[lean_lib]]
+name = "SpecAudit"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# Problems for outside provers: the goals, and tables of examples for the
+# functions asked for. Not a default target; tools/accept_problem.py builds one
+# problem at a time.
+[[lean_lib]]
+name = "Problems"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 # What the test programs share.
@@ -25,6 +48,12 @@ moreLeanArgs = ["-j1", "-M1200"]
 [[lean_exe]]
 name = "coree-test"
 root = "MainE"
+moreLeanArgs = ["-j1", "-M1200"]
+
+# Works sample projects out as C++ does and checks the order of its questions.
+[[lean_exe]]
+name = "front-test"
+root = "FrontTest"
 moreLeanArgs = ["-j1", "-M1200"]
 
 # Lean's Core-K semantics on the runs of tests/exec/runs.txt, the cases the
@@ -76,6 +105,26 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 [[lean_lib]]
 name = "AdmitGate"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# The node kinds, slots, attribute bits and operators of the parser's tree,
+# which src/compiler/syntax/gen_lean_kinds.py writes into the build tree from
+# cst.h and token.h.
+[[lean_lib]]
+name = "SyntaxKinds"
+srcDir = "../build/gen/lean"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# The front end. Front.Syntax is the parser's tree, Front.TreeWire the bytes in
+# which it crosses from C++, Front.Decls what is asked about declarations.
+[[lean_lib]]
+name = "Front"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# The trees and the inputs of calls that C++ writes, held to lean/Front.
+[[lean_exe]]
+name = "syntax-check"
+root = "SyntaxCheck"
+moreLeanArgs = ["-j1", "-M1200"]
 
 [[lean_exe]]
 name = "admit"

@@ -54,7 +54,8 @@ struct FileSpan {
 // bytes alone, so equal texts have equal fingerprints whatever their path.
 class SourceText {
 public:
-	// Null when `p_text` is longer than MAX_SOURCE_BYTES.
+	// Null when `p_text` is longer than MAX_SOURCE_BYTES. Without the byte-order
+	// mark a file may begin with (spec 01 §1.1), as the engine reads it.
 	static std::shared_ptr<const SourceText> make(std::string p_text);
 
 	std::string_view text() const { return text_; }
@@ -111,5 +112,9 @@ std::vector<Utf16Position> utf16_positions(std::string_view p_text, const std::v
 // The byte offset of `p_position` in `p_text`. Past the end of its line, it
 // is the line's end; past the last line, the text's end (LSP 3.17, Position).
 uint32_t utf16_offset(std::string_view p_text, Utf16Position p_position);
+
+// The length in bytes of the UTF-8 character that `p_text`, which is not
+// empty, begins with; 0 where its first bytes are none.
+size_t utf8_character(std::string_view p_text);
 
 } // namespace petrichor::compiler::base

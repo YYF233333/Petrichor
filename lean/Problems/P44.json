@@ -1,0 +1,56 @@
+{
+ "problem": "P44",
+ "statement": "Context: the type rules of the language are stated as relations in lean/Types/Spec, each with the line of docs/spec it states (03:45 is line 45 of chapter 3). The compiler needs a function for each relation. `Shaped H` is the premise on the declarations (lean/Types/Spec/Wf.lean): names are declared, type arguments have the right number, and walks upwards end. Write the functions of lean/Types/Dec/Conv.lean. They decide the relations of lean/Types/Spec/Conv.lean: implicit conversion with the rule that applies (03:9-23), `==` (03:245), `<` (03:246), encoding (06:110-117) and `as` (03:30-58). The goal for `castsTo` takes the theorem about `canMeet` as a premise; `sub`, `keeps` and `has` are written and proved (lean/Types/Dec/Order.lean, Cap.lean, theorems in lean/Types/Proof/Dec). Known steps: `Conv.unique` (lean/Types/Proof/Conv.lean) says that at most one rule applies, so `conv` may try them in any order, and `options_of_peel` gives the one way to write a type as layers of `Option` around another. ConvSubstGoal says that a conversion in a generic body is one in every instance (02:315). It is by induction on `Conv`; the case to watch is `option`, where a parameter becomes a type with a layer of its own. Write `a` and `b` for the layers of the two instances. Either the instance of the inner conversion goes from `a` to `b ≥ a` layers and the outer layers add up, or it goes to `Variant`. Then `Native` gives `a ≤ 1`, and `a = 1` with `n = m` contradicts `notNil` of the generic source (`Has.subst`), so there is a layer to spare.",
+ "rules": [
+  "Edit only the files under \"editable\". Every other file is frozen by SHA-256.",
+  "Replace each `opaque` in the editable file under lean/Types/Dec (or lean/Migrate) by a definition with the same name and signature. That file is part of the compiler: keep in it what the functions need to run and to terminate. Put the proofs in the editable proof file, and state there one lasting theorem per function, named after it (`sub_iff` for `sub`). The theorems in lean/Problems/P*.lean follow from those.",
+  "The definitions run in the compiler. No partial, unsafe, implemented_by, extern, panic, `!` accessors, while or repeat, and no axioms beyond propext, Classical.choice and Quot.sound. The table's last line checks this for everything the functions reach.",
+  "`Hier` holds functions, and an answer may cost the compiler the analysis of another file. Ask for nothing the verdict does not need: a field, member or type argument is looked at only when the answer still depends on it, in the order the declaration has them. The theorems cannot say this; the tables check it with lookups that take longer than the time limit.",
+  "If a table does not end, end its lean process yourself: stopping lake leaves it running.",
+  "Time must not grow exponentially with nesting or with the number of declarations. The tables have cases for it, and the time limit is the check.",
+  "Forbidden in the editable files: axiom, sorry, admit, native_decide, implemented_by, extern, unsafe, partial, opaque, set_option, csimp, #eval, run_cmd, new syntax, macros or elaborators, Lean.Elab, Lean.Meta, open private. Imports only from this package, Std and Init. Mathlib and Batteries are not here. Warnings are errors, and a module gets 1200 MB.",
+  "If a goal is false, or a table disagrees with what you can prove, do not stop at the first counterexample: check it in Lean, state each missing fact as a hypothesis, prove the goal under those as `pNN_under`, and list every hypothesis with the frozen definition it belongs to. Do not edit a frozen file."
+ ],
+ "goals": [
+  [
+   "Problems.p44_conv",
+   "Problems.ConvGoal"
+  ],
+  [
+   "Problems.p44_eqable",
+   "Problems.EqableGoal"
+  ],
+  [
+   "Problems.p44_orderable",
+   "Problems.OrderableGoal"
+  ],
+  [
+   "Problems.p44_encodes",
+   "Problems.EncodesGoal"
+  ],
+  [
+   "Problems.p44_castsTo",
+   "Problems.CastsToGoal"
+  ],
+  [
+   "Problems.p44_conv_subst",
+   "Problems.ConvSubstGoal"
+  ]
+ ],
+ "editable": [
+  "lean/Types/Dec/Conv.lean",
+  "lean/Types/Proof/Dec/Conv.lean",
+  "lean/Problems/P44.lean"
+ ],
+ "commands": [
+  {
+   "cmd": [
+    "lake",
+    "build",
+    "Problems.Table.Conv"
+   ],
+   "timeout": 300
+  }
+ ],
+ "frozen": {}
+}

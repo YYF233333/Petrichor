@@ -1,0 +1,40 @@
+{
+ "problem": "P45",
+ "statement": "Context: the type rules of the language are stated as relations in lean/Types/Spec, each with the line of docs/spec it states (03:45 is line 45 of chapter 3). The compiler needs a function for each relation. `Shaped H` is the premise on the declarations (lean/Types/Spec/Wf.lean): names are declared, type arguments have the right number, and walks upwards end. Write `fits`, which decides `Fits`, and `common`, which computes the type of `Common`, both in lean/Types/Spec/Common.lean: building a value for a target (03:74-83), and the common type of sources without one (03:94-105). The two relations refer to each other: `Some(e)` for a target that is not nullable first gets a type of its own, and a common type counts only if every source fits it. The goals take the theorem about `conv` as a premise; `sub`, `keeps` and `has` are written and proved (lean/Types/Dec/Order.lean, Cap.lean, theorems in lean/Types/Proof/Dec). Known steps: `Common.unique` (lean/Types/Proof/Common.lean) says that a group has at most one common type, and `GroupIs.one` there that at most one step of 03:98-105 applies to it. What remains is that the function finds it. For steps 4, the types above the first source are finitely many (`Sub.step`; inside a scene, the scenes of the types above its root, then the bare scene class; `RootOk` drops the scenes whose root is no `Node`), and the least one is among them. Termination: every recursive use is on a smaller source, or on the same one with a target that is nullable.",
+ "rules": [
+  "Edit only the files under \"editable\". Every other file is frozen by SHA-256.",
+  "Replace each `opaque` in the editable file under lean/Types/Dec (or lean/Migrate) by a definition with the same name and signature. That file is part of the compiler: keep in it what the functions need to run and to terminate. Put the proofs in the editable proof file, and state there one lasting theorem per function, named after it (`sub_iff` for `sub`). The theorems in lean/Problems/P*.lean follow from those.",
+  "The definitions run in the compiler. No partial, unsafe, implemented_by, extern, panic, `!` accessors, while or repeat, and no axioms beyond propext, Classical.choice and Quot.sound. The table's last line checks this for everything the functions reach.",
+  "`Hier` holds functions, and an answer may cost the compiler the analysis of another file. Ask for nothing the verdict does not need: a field, member or type argument is looked at only when the answer still depends on it, in the order the declaration has them. The theorems cannot say this; the tables check it with lookups that take longer than the time limit.",
+  "If a table does not end, end its lean process yourself: stopping lake leaves it running.",
+  "Time must not grow exponentially with nesting or with the number of declarations. The tables have cases for it, and the time limit is the check.",
+  "Forbidden in the editable files: axiom, sorry, admit, native_decide, implemented_by, extern, unsafe, partial, opaque, set_option, csimp, #eval, run_cmd, new syntax, macros or elaborators, Lean.Elab, Lean.Meta, open private. Imports only from this package, Std and Init. Mathlib and Batteries are not here. Warnings are errors, and a module gets 1200 MB.",
+  "If a goal is false, or a table disagrees with what you can prove, do not stop at the first counterexample: check it in Lean, state each missing fact as a hypothesis, prove the goal under those as `pNN_under`, and list every hypothesis with the frozen definition it belongs to. Do not edit a frozen file."
+ ],
+ "goals": [
+  [
+   "Problems.p45_fits",
+   "Problems.FitsGoal"
+  ],
+  [
+   "Problems.p45_common",
+   "Problems.CommonGoal"
+  ]
+ ],
+ "editable": [
+  "lean/Types/Dec/Common.lean",
+  "lean/Types/Proof/Dec/Common.lean",
+  "lean/Problems/P45.lean"
+ ],
+ "commands": [
+  {
+   "cmd": [
+    "lake",
+    "build",
+    "Problems.Table.Common"
+   ],
+   "timeout": 300
+  }
+ ],
+ "frozen": {}
+}

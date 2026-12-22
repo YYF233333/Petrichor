@@ -1,0 +1,40 @@
+{
+ "problem": "P49",
+ "statement": "Context: the type rules of the language are stated as relations in lean/Types/Spec, each with the line of docs/spec it states (03:45 is line 45 of chapter 3). The compiler needs a function for each relation. `Shaped H` is the premise on the declarations (lean/Types/Spec/Wf.lean): names are declared, type arguments have the right number, and walks upwards end. Write `wfTy` and `wfEnv` in lean/Types/Dec/Wf.lean. They decide `WfTy`, a type whose type arguments meet the constraints of their parameters everywhere inside it (02:281-287) and whose scenes have a root below `Node` (02:170), and `WfEnv`, a list of type parameters whose constraints do not exclude each other (02:311), both in lean/Types/Spec/Wf.lean. The goals take the theorems about `satisfies` and `canMeet` as premises; the other functions they build on are written and proved (lean/Types/Dec, theorems in lean/Types/Proof/Dec). `SatisfiesGoal` needs shaped arguments, so check the shape of the whole type first.",
+ "rules": [
+  "Edit only the files under \"editable\". Every other file is frozen by SHA-256.",
+  "Replace each `opaque` in the editable file under lean/Types/Dec (or lean/Migrate) by a definition with the same name and signature. That file is part of the compiler: keep in it what the functions need to run and to terminate. Put the proofs in the editable proof file, and state there one lasting theorem per function, named after it (`sub_iff` for `sub`). The theorems in lean/Problems/P*.lean follow from those.",
+  "The definitions run in the compiler. No partial, unsafe, implemented_by, extern, panic, `!` accessors, while or repeat, and no axioms beyond propext, Classical.choice and Quot.sound. The table's last line checks this for everything the functions reach.",
+  "`Hier` holds functions, and an answer may cost the compiler the analysis of another file. Ask for nothing the verdict does not need: a field, member or type argument is looked at only when the answer still depends on it, in the order the declaration has them. The theorems cannot say this; the tables check it with lookups that take longer than the time limit.",
+  "If a table does not end, end its lean process yourself: stopping lake leaves it running.",
+  "Time must not grow exponentially with nesting or with the number of declarations. The tables have cases for it, and the time limit is the check.",
+  "Forbidden in the editable files: axiom, sorry, admit, native_decide, implemented_by, extern, unsafe, partial, opaque, set_option, csimp, #eval, run_cmd, new syntax, macros or elaborators, Lean.Elab, Lean.Meta, open private. Imports only from this package, Std and Init. Mathlib and Batteries are not here. Warnings are errors, and a module gets 1200 MB.",
+  "If a goal is false, or a table disagrees with what you can prove, do not stop at the first counterexample: check it in Lean, state each missing fact as a hypothesis, prove the goal under those as `pNN_under`, and list every hypothesis with the frozen definition it belongs to. Do not edit a frozen file."
+ ],
+ "goals": [
+  [
+   "Problems.p49_wfTy",
+   "Problems.WfTyGoal"
+  ],
+  [
+   "Problems.p49_wfEnv",
+   "Problems.WfEnvGoal"
+  ]
+ ],
+ "editable": [
+  "lean/Types/Dec/Wf.lean",
+  "lean/Types/Proof/Dec/Wf.lean",
+  "lean/Problems/P49.lean"
+ ],
+ "commands": [
+  {
+   "cmd": [
+    "lake",
+    "build",
+    "Problems.Table.Wf"
+   ],
+   "timeout": 300
+  }
+ ],
+ "frozen": {}
+}

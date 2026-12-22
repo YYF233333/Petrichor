@@ -604,7 +604,7 @@ func f(x):
 
 // Sorbet's lesson (rewrite plan B1): a file that fails to parse must not seem
 // to delete its declarations. Recovery is by line, so an error in a body ends
-// at its Dedent (syntax/parser.h).
+// with it (syntax/parser.h).
 TEST_CASE("a syntax error in a function body takes no declaration out of the outline") {
 	// The lines of f's body and of the inner g's.
 	const auto source = [](const std::string &p_f, const std::string &p_g) {
