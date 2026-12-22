@@ -118,6 +118,7 @@ structure Mark where
 /-- The code of an arm that waits for its end. -/
 structure Opened where
   frames : List Emit.Frame
+  last   : Option Code
   floor  : CoreE.EVar
   epoch  : Nat
 
@@ -161,12 +162,13 @@ def Mark.fill {α : Type} (s : Mark) (m : W α) : W α := do
 
 /-- Takes the code of a block away, to end it later. `outer` is what stood around it. -/
 def openArm (outer : Emit.Writer.Outer) (start : Nat) : W Opened := modifyGet fun w =>
-  ({ frames := w.frames, floor := w.floor, epoch := w.epoch }, { w with frames := outer.frames, floor := outer.floor, epoch := start })
+  ({ frames := w.frames, last := w.last, floor := w.floor, epoch := w.epoch }, { w.back outer with epoch := start })
 
 /-- Ends the arm with the value that `m` gives. -/
 def Opened.finish {t : Ty} (a : Opened) (m : W (Val t)) (loc : CoreK.Loc) : W (Block t) := do
   let outer ← modifyGet fun w =>
-    (({ frames := w.frames, floor := w.floor } : Emit.Writer.Outer), { w with frames := a.frames, floor := a.floor, epoch := a.epoch })
+    (({ frames := w.frames, last := w.last, floor := w.floor } : Emit.Writer.Outer),
+      { w with frames := a.frames, last := a.last, floor := a.floor, epoch := a.epoch })
   let v ← m
   v.give outer loc
 

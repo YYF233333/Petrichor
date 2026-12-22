@@ -27,6 +27,12 @@ A **hole** is a place in the code that gets its frames later. Two things need on
   `take(h.item, h.clear())` takes the old item, and `take(h.item, 1)` copies nothing;
 - a value whose type is only known once the rest of the expression is, such as `1.5` in
   `[1, 1.5]` or the arms of `a if c else b`, is finished where it stands.
+
+A **way out** is a jump of which nobody knows yet where it leads and what it takes along: a
+`break` is written before the loop has ended, and an arm of an `if` before the other one is
+checked. Each has a label of its own (`Writer.leave`). Once the ways meet, `Writer.lead` says
+which join they go to and with what, and `Writer.finish` puts that in, in one pass over the
+code of the entry.
 -/
 
 namespace Check.Emit
@@ -197,6 +203,8 @@ inductive Frame where
   | run (e : Code)
   /-- `join { defs } in ...` -/
   | defs (ds : List (Label × List JParam × Code))
+  /-- `join { l(ps) = ... } in e`: what follows stands where the ways out of `e` meet. -/
+  | next (l : Label) (ps : List JParam) (e : Code)
   /-- `case e { tag(xs) -> ..., others }`, where every other arm leaves. -/
   | arm (e : Code) (tag : String) (xs : List EVar) (others : List (String × List EVar × Code))
   | hole (i : Nat)
@@ -209,6 +217,7 @@ def wrap (holes : Array (List Frame)) : (depth : Nat) → List Frame → (rest :
   | d, .bind xs e :: fs, rest => wrap holes d fs (.let_ xs e rest)
   | d, .run e :: fs, rest => wrap holes d fs (.seq e rest)
   | d, .defs ds :: fs, rest => wrap holes d fs (.join ds rest)
+  | d, .next l ps e :: fs, rest => wrap holes d fs (.join [(l, ps, rest)] e)
   | d, .arm e tag xs others :: fs, rest => wrap holes d fs (.case e ((tag, xs, rest) :: others))
   | 0, .hole _ :: fs, rest => wrap holes 0 fs rest
   | d + 1, .hole i :: fs, rest => wrap holes (d + 1) fs (wrap holes d (holes.getD i []) rest)
@@ -226,6 +235,11 @@ structure Writer where
   types  : Array TyId := #[]
   labels : Array String := #[]
   frames : List Frame := []
+  /-- What the block at hand ends with, once it has: `return`, a jump. Nothing gets behind
+  that, so what is written after it is dropped. -/
+  last   : Option Code := none
+  /-- Where each way out leads, and with what. -/
+  leads  : Std.HashMap Label (Label × List Code) := {}
   /-- What stands in each hole. -/
   holes  : Array (List Frame) := #[]
   /-- Rises with each step that can run other code or writes a slot. Loans from slots end
@@ -249,21 +263,21 @@ def fresh (hint : String) (t : TyId) : EVar × Writer :=
   let x := UInt32.ofNat w.vars.size
   (x, { w with vars := w.vars.push hint, types := w.types.push t })
 
-@[inline] def push (f : Frame) : Writer := { w with frames := f :: w.frames }
+@[inline] def push (f : Frame) : Writer := if w.last.isSome then w else { w with frames := f :: w.frames }
 
 /-- The code of a block: its frames around what it ends with. -/
-def fold (last : Code) : Code := wrap w.holes w.holes.size w.frames last
+def fold (last : Code) : Code := wrap w.holes w.holes.size w.frames (w.last.getD last)
 
 /-! ### Holes and loans -/
 
-def hole : Nat × Writer := (w.holes.size, { w with holes := w.holes.push [], frames := .hole w.holes.size :: w.frames })
+def hole : Nat × Writer := (w.holes.size, { w with holes := w.holes.push [] }.push (.hole w.holes.size))
 
 /-- Goes on in the hole `i`. `fill` leaves it again. -/
 def into : List Frame × Writer := (w.frames, { w with frames := [] })
 def fill (i : Nat) (outer : List Frame) : Writer :=
   match w with
-  | { frames, holes, tables, builtins, numbers, vars, types, labels, epoch, epochs, spent, floor, scopes, ctx, descriptions } =>
-    { frames := outer, holes := holes.setIfInBounds i frames, tables, builtins, numbers, vars, types, labels, epoch, epochs, spent,
+  | { frames, last, leads, holes, tables, builtins, numbers, vars, types, labels, epoch, epochs, spent, floor, scopes, ctx, descriptions } =>
+    { frames := outer, last, leads, holes := holes.setIfInBounds i frames, tables, builtins, numbers, vars, types, labels, epoch, epochs, spent,
       floor, scopes, ctx, descriptions }
 
 /-- Something else has run, or a slot was written. -/
@@ -324,22 +338,28 @@ def keep (v : Val) (loc : Loc) (moves : Bool) : Val × Writer :=
 /-- What stands around a block while it is written. -/
 structure Outer where
   frames : List Frame
+  last   : Option Code
   floor  : UInt32
   deriving Inhabited
 
 @[inline] def start : Outer × Writer :=
-  ({ frames := w.frames, floor := w.floor }, { w with frames := [], floor := UInt32.ofNat w.vars.size })
+  ({ frames := w.frames, last := w.last, floor := w.floor }, { w with frames := [], last := none, floor := UInt32.ofNat w.vars.size })
+
+/-- Goes on around the block, whose code somebody has. -/
+@[inline] def back (outer : Outer) : Writer := { w with frames := outer.frames, last := outer.last, floor := outer.floor }
+
+/-- Something in the block that goes when it ends can run code of the program. -/
+def lets : Bool :=
+  (List.range (w.types.size - w.floor.toNat)).any fun i =>
+    let x := w.floor + .ofNat i
+    (w.tables.weight (w.types.getD x.toNat 0)).seen && !w.spent.contains x
 
 /-- Ends the block with `last`, which a scope of its own surrounds: its temporaries go
 here, the last made first, and the value that it gives stays. -/
 def close (outer : Outer) (last : Code) : Code × Writer :=
   let code := .scope s!"s_{w.scopes}" (w.fold last)
-  -- What it lets go can run other code.
-  let seen := (List.range (w.types.size - w.floor.toNat)).any fun i =>
-    let x := w.floor + .ofNat i
-    (w.tables.weight (w.types.getD x.toNat 0)).seen && !w.spent.contains x
-  let w := if seen then w.ends else w
-  (code, { w with frames := outer.frames, floor := outer.floor, scopes := w.scopes + 1 })
+  let w := if w.lets then w.ends else w
+  (code, { w.back outer with scopes := w.scopes + 1 })
 
 /-- Ends a block that gives `v` to something outside it: a variable, `return`, the place
 where the arms of a branch meet. -/
@@ -376,6 +396,56 @@ def assign (x : Val) (name : String) (e : Code) : Val × Writer :=
     else w.var_ name x.type e
   | .lit _ => w.var_ name x.type e
 
+/-! ### Ways out -/
+
+/-- The block ends here with `code`, if it has not ended before. -/
+@[inline] def stop (code : Code) : Writer := { w with last := w.last <|> some code }
+
+/-- A label for a way out. -/
+def way : Label × Writer := (UInt32.ofNat w.labels.size, { w with labels := w.labels.push s!"way_{w.labels.size}" })
+
+/-- The block ends with a way out. -/
+def leave : Label × Writer := let (l, w) := w.way; (l, w.stop (.jump l []))
+
+/-- The way out `l` leads to `to`, with `args`. -/
+@[inline] def lead (l to : Label) (args : List Code) : Writer := { w with leads := w.leads.insert l (to, args) }
+
 end Writer
+
+/-! ## The end of an entry -/
+
+mutual
+
+/-- `code` with every way out leading somewhere. Done once, when the entry is finished. -/
+def finish (leads : Std.HashMap Label (Label × List Code)) : Code → Code
+  | .jump l es => match leads[l]? with | some (to, args) => .jump to args | none => .jump l (finishAll leads es)
+  | .atom a => .atom a
+  | .values es => .values (finishAll leads es)
+  | .let_ xs e body => .let_ xs (finish leads e) (finish leads body)
+  | .seq a b => .seq (finish leads a) (finish leads b)
+  | .scope name e => .scope name (finish leads e)
+  | .op o es loc => .op o (finishAll leads es) loc
+  | .await e loc => .await (finish leads e) loc
+  | .case e arms => .case (finish leads e) (finishArms leads arms)
+  | .join defs e => .join (finishDefs leads defs) (finish leads e)
+  | .ret es => .ret (finishAll leads es)
+  | .fail loc e => .fail loc (finish leads e)
+  | .replace x e => .replace x (finish leads e)
+  | .gap why parts => .gap why (finishAll leads parts)
+
+def finishAll (leads : Std.HashMap Label (Label × List Code)) : List Code → List Code
+  | [] => []
+  | e :: es => finish leads e :: finishAll leads es
+
+def finishArms (leads : Std.HashMap Label (Label × List Code)) : List (String × List EVar × Code) → List (String × List EVar × Code)
+  | [] => []
+  | (tag, xs, e) :: rest => (tag, xs, finish leads e) :: finishArms leads rest
+
+def finishDefs (leads : Std.HashMap Label (Label × List Code)) :
+    List (Label × List JParam × Code) → List (Label × List JParam × Code)
+  | [] => []
+  | (l, ps, e) :: rest => (l, ps, finish leads e) :: finishDefs leads rest
+
+end
 
 end Check.Emit

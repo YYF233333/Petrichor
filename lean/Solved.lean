@@ -26,6 +26,7 @@ import Problems.Table.Convert
 import Problems.Table.Forms
 import Problems.Table.Goals
 import Problems.Table.Walk
+import Problems.Table.Ways
 import Problems.Table.Builtin
 
 /-
