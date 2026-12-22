@@ -8,6 +8,7 @@
 #include "compiler/base/diagnostic.h"
 #include "compiler/syntax/cst.h"
 #include "compiler/syntax/lexer.h"
+#include "compiler/syntax/lines.h"
 #include "compiler/syntax/parser.h"
 #include "compiler/syntax/token.h"
 #include "compiler/syntax/tree_builder.h"
@@ -24,39 +25,32 @@ enum class Members : uint8_t { Class,
 	Struct,
 	Interface };
 
-// The token after the type path `A[T, U].B` whose first name is `p_token`, or
-// NO_TOKEN where a bracket in it does not close on its logical line. What the
-// brackets hold is not looked at.
-TokenIndex after_type_path(const TokenArray &p_tokens, TokenIndex p_token);
-// Whether a function type begins at `p_token`: `[async] func(...)`, then
-// `-> T` or not, without the colon that makes it a lambda (spec 01 §1.4.2).
-bool at_function_type(const TokenArray &p_tokens, TokenIndex p_token);
-TokenIndex after_function_type(const TokenArray &p_tokens, TokenIndex p_token);
-
-// One run of the parser over one lexing of the file. parse() (parser.h) runs
-// it, and runs it again with more lex hints while it asks for a reset.
+// Parses the tokens of one text, in which it tells the line breaks that end a
+// logical line from those that do not.
 class Parser {
 public:
-	// PARSE-STMT, like every member not marked otherwise.
-	Parser(base::FileId p_file, const LexResult &p_lexed);
+	// `p_lines`: whether the text is a file, and not one expression.
+	Parser(base::FileId p_file, LexResult &r_lexed, bool p_lines = true);
 
-	// Parses the whole file (PARSE-STMT). False when the run must be
-	// repeated after adding reset() to the lex hints.
-	bool run_file();
-	// Parses one expression as the whole input (PARSE-EXPR); parse_expression()
-	// in parser.cpp (PARSE-STMT) drives it as parse() drives run_file().
-	bool run_expression();
-	uint32_t reset() const { return reset_; }
+	void run_file();
+	// Parses one expression as the whole input (PARSE-EXPR).
+	void run_expression();
+	Lines &lines() { return lines_; }
 	SyntaxTree take_tree() { return builder_.finish(); }
 	std::vector<base::Diagnostic> take_diagnostics(); // PARSE-STMT
 
 	// ---- Cursor (PARSE-STMT). Reads syntax tokens; trivia is passed
 	// into the builder as the cursor moves. ----
-	TokenIndex at() const; // the current syntax token
-	TokenKind peek(uint32_t p_ahead = 0) const; // kind of a later syntax token
+	TokenIndex at() const { return lines_.at(); } // the current syntax token
+	// Of the token at the cursor, or what the start of a line is there
+	// (lines.h), or of a later syntax token.
+	TokenKind peek() const { return lines_.peek(); }
+	TokenKind peek(uint32_t p_ahead) const { return tokens().kind(ahead(p_ahead)); }
 	bool at_kind(TokenKind p_kind) const { return peek() == p_kind; }
-	bool at_word(const char *p_word) const; // a contextual keyword (spec §2.2)
-	bool at_line_end() const; // Newline, Indent, Dedent or EndOfFile
+	bool at_word(const char *p_word) const { return !lines_.at_edge() && tokens().is_word(at(), p_word); } // a contextual keyword (spec §2.2)
+	// Newline, Indent, Dedent or EndOfFile, or what ends the body of a lambda in
+	// brackets.
+	bool at_line_end() const { return is_layout(peek()) || at_outer(); }
 	TokenIndex advance(); // consumes the current token, returns it
 	bool match(TokenKind p_kind); // consumes it if it is there
 	// Consumes the token if it is there. Otherwise fails at the current token
@@ -71,18 +65,37 @@ public:
 	// it (old parser.cpp:230).
 	bool expect_name(const char *p_what, bool p_keywords = false);
 
+	// ---- Brackets (PARSE-STMT). ----
+	// After an error in brackets the parser goes on after their next comma, or
+	// after the bracket that closes them. A construct in brackets is
+	//   const TokenIndex open = open_brackets(...);
+	//   while (at_item(open)) { ...; if (!comma(open)) { break; } }
+	//   close_brackets(open);
+	// where an item may leave the cursor anywhere, also after a failure.
+	// The opening bracket at the cursor, or NO_TOKEN after an error.
+	TokenIndex open_brackets(TokenKind p_open);
+	// Whether an item may begin at the cursor, and not a closing bracket.
+	bool at_item(TokenIndex p_open) const { return in_brackets(p_open) && !line_failed_ && !is_closing(peek()); }
+	// After an item: takes the comma, or reports "Missing ","." where it goes
+	// when another item follows without one.
+	bool comma(TokenIndex p_open);
+	// Takes the closing bracket and what is left before it. False where the text
+	// has none.
+	bool close_brackets(TokenIndex p_open);
+	// How many errors there were after which tokens were skipped or missing.
+	uint32_t failures() const { return failures_; }
+
 	// ---- Recovery (PARSE-STMT). ----
-	// Reports at `p_token` unless this logical line has already failed.
+	// Reports at `p_token` unless this line has already failed.
 	void report(TokenIndex p_token, std::string p_message, const char *p_code = code::EXPECTED, TokenIndex p_related = NO_TOKEN);
-	// Reports, then takes the rest of the logical line into an Error node
-	// under the innermost open node, so that the productions unwinding after
-	// it find the line's end and fill their required parts with Missing.
-	// When that skip would cross a line break the lexer joined into an open
-	// bracket, it ends the run instead and asks for a reset there (old
-	// parser.cpp:280-300).
+	// Reports, then takes the rest of the logical line, or of the item in the
+	// brackets around, into an Error node under the innermost open node, so that
+	// the productions unwinding after it take nothing and fill their required
+	// parts with Missing.
 	void fail(TokenIndex p_token, std::string p_message, const char *p_code = code::EXPECTED, TokenIndex p_related = NO_TOKEN);
 	bool line_failed() const { return line_failed_; }
-	bool stopped() const { return reset_ != NO_OFFSET; }
+	// Goes on after an error that was reported, and reports no other on the line.
+	void go_on();
 
 	// ---- Levels of spec §2.7 (PARSE-STMT). ----
 	// One level deeper while the guard lives; `too_deep()` says the limit is
@@ -109,12 +122,15 @@ public:
 	// ---- Productions: declarations and statements (PARSE-STMT). ----
 	TreeBuilder::Done class_items(bool p_file); // File or a class Block
 	TreeBuilder::Done member(); // one class item, annotations first
-	// The annotations before a member of a `p_members`: a List of Annotation.
-	// After an error in them, or before an annotation that stands alone (an
-	// export group, a warning region), no node: the result is TreeBuilder::Done{}
-	// (its event 0xFFFFFFFF), and the annotations parsed are left to the node
+	// The annotations before a member of a `p_members`: a List of Annotation, or
+	// None where each of them had an error. After an error that took the line, or
+	// before an annotation that stands alone (an export group, a warning region),
+	// the member is Dropped, and the annotations parsed are left to the node
 	// around, which the caller then closes as an Error or abandons.
-	TreeBuilder::Done annotations(Members p_members);
+	enum class Annotated : uint8_t { None,
+		List,
+		Dropped };
+	Annotated annotations(Members p_members);
 	// The first `...` and the first default value in a list of parameters, by
 	// token, NO_TOKEN without one.
 	struct Optional {
@@ -129,9 +145,8 @@ public:
 	TreeBuilder::Done block(bool p_if = false);
 	TreeBuilder::Done function_body(); // the same, of which a statement must run
 	bool type_params(); // `[T: A & B]` at the cursor, a List; false without it
-	// The first token after the line of a lambda's body that began at `p_from`,
-	// where brackets around the lambda join the next line; NO_TOKEN elsewhere.
-	TokenIndex end_of_line_body(TokenIndex p_from) const;
+	// Of a lambda, at the colon or where it lacks one.
+	TreeBuilder::Done lambda_body();
 	TreeBuilder::Done statement();
 
 	// ---- Productions: expressions, types and patterns (PARSE-EXPR). ----
@@ -156,14 +171,21 @@ public:
 	TreeBuilder &builder() { return builder_; }
 	const TokenArray &tokens() const { return lexed_->tokens; }
 
+	// ---- Tokens further on, which are looked at and not taken. ----
+	TokenIndex ahead(uint32_t p_ahead) const;
+	// After the brackets that open at `p_open`, NO_TOKEN where they never close.
+	TokenIndex after_brackets(TokenIndex p_open) const;
+	// The token after the type path `A[T, U].B` whose first name is `p_token`, or
+	// NO_TOKEN where a bracket in it never closes. What the brackets hold is not
+	// looked at.
+	TokenIndex after_type_path(TokenIndex p_token) const;
+	// After a function type at `p_token`, perhaps in parentheses, or NO_TOKEN.
+	TokenIndex after_function_type(TokenIndex p_token) const;
+	// Whether a function type begins at `p_token`: `[async] func(...)`, then
+	// `-> T` or not, without the colon that makes it a lambda (spec 01 §1.4.2).
+	bool at_function_type(TokenIndex p_token) const;
+
 private:
-	static constexpr uint32_t NO_OFFSET = 0xFFFFFFFFu;
-
-	// parse() runs the parser with the hints of the lexing it parses, which
-	// the protocol of unclosed brackets reads (old parser.cpp:2376-2398).
-	friend std::shared_ptr<const ParsedFile> parse(base::FileId p_file, std::shared_ptr<const base::SourceText> p_text);
-	Parser(base::FileId p_file, const LexResult &p_lexed, const LexHints &p_hints);
-
 	// A node being built and where the builder stood when it began, which
 	// tells whether it has taken any token: only Missing nodes are empty.
 	struct Start {
@@ -202,27 +224,21 @@ private:
 	void make_progress(TokenIndex p_before);
 
 	// The cursor.
-	TokenIndex ahead(uint32_t p_ahead) const;
 	std::string_view text_ahead(uint32_t p_ahead) const { return tokens().text(ahead(p_ahead)); }
-	bool after_block() const { return cursor_ == block_end_; }
-	bool ends_inline() const;
+	// Before the colon of a branch a comma stands between its patterns.
+	bool at_outer() const { return lines_.at_outer() && !(patterns_ && lines_.peek() == TokenKind::Comma); }
 	static bool begins_expression(TokenKind p_kind);
 	bool at_match_statement() const;
 	bool begins_statement_only() const;
 
 	// Recovery.
 	void error(base::Span p_span, std::string p_message, const char *p_code = code::EXPECTED, TokenIndex p_related = NO_TOKEN);
-	// After an element of a list: takes the comma, or reports "Missing ","."
-	// where it goes when another element follows without one (old
-	// parser.cpp:235-248).
-	bool comma();
-	void skip_line();
-	// One token of what recovery skips; false where it stops short: at the end
-	// of a lambda's block, or where the run ends for a reset.
-	bool skip_step();
-	bool joined(TokenIndex p_token) const;
-	uint32_t line_break(TokenIndex p_previous, TokenIndex p_next) const;
-	void drop_diagnostics_from(size_t p_count);
+	bool in_brackets(TokenIndex p_open) const { return p_open != NO_TOKEN && lines_.brackets() == p_open; }
+	// Whether nothing is reported at the token, as an error before it was.
+	bool told(TokenIndex p_token) const { return line_failed_ || p_token < told_until_; }
+	const char *closing_of(TokenIndex p_open) const; // as messages name it
+	void skip_rest();
+	void take_rest();
 
 	// Levels.
 	void lower_level(uint32_t p_level);
@@ -233,6 +249,10 @@ private:
 	// Statements and blocks.
 	void end_of_statement();
 	bool open_block(const char *p_what);
+	bool begin_block(bool p_flat = false);
+	bool block_ends();
+	void close_block();
+	bool at_branch(TokenKind p_kind);
 	TreeBuilder::Done block_body();
 	void missing_block(const char *p_what);
 	void statements();
@@ -269,15 +289,20 @@ private:
 	void interface_member();
 
 	base::FileId file_;
-	const LexResult *lexed_;
+	LexResult *lexed_;
+	Lines lines_;
 	TreeBuilder builder_;
 	base::DiagnosticSink sink_;
-	TokenIndex cursor_ = 0;
 	// The last token consumed that can end a node: not a layout token or a
 	// semicolon (old `last`). A missing comma or block is reported after it.
 	TokenIndex last_ = 0;
 	// The old `failed`: set by fail(), cleared when a layout token is consumed.
 	bool line_failed_ = false;
+	uint32_t failures_ = 0;
+	uint32_t silent_ = 0; // In how many blocks that follow from an error before them.
+	// Where the parser goes on in a line with an error, the first token after that
+	// line.
+	TokenIndex told_until_ = 0;
 	// Whether the line the last line break ended had failed (old `line_failed`).
 	bool previous_line_failed_ = false;
 	uint32_t level_ = 0;
@@ -289,21 +314,8 @@ private:
 	// structure around it ends, more nesting past the limit follows from the
 	// same error (old `reported_at`).
 	uint32_t reported_level_ = 0;
-	uint32_t reset_ = NO_OFFSET;
-	// Brackets were left open at the end of the first lexing, and the line
-	// breaks at which earlier runs had the lexer close them.
-	bool unclosed_ = false;
-	std::vector<uint32_t> resets_;
-	// Lambdas whose statements are on one line, which the end of the
-	// expression around them ends; the token right after the block of a
-	// lambda, which ends the expression and the statement it is in, as in
-	// GDScript (gdscript_parser.cpp:2027-2045, 2820; 6b1d992), until that
-	// statement ends; and how often recovery has stopped there. PARSE-EXPR
-	// sets them around block() (old parser.cpp:874-885).
-	uint32_t inline_lambdas_ = 0;
-	// The cursor reads a line break here: where the body of a lambda on one
-	// line ends, though brackets around it join the next line to it.
-	TokenIndex line_end_ = NO_TOKEN;
+	// In the patterns or the guard of a branch.
+	bool patterns_ = false;
 	// How many `if`s have the cursor in a body on one line, each of which could
 	// take the `else` of the next line (spec 01 §1.2 item 3).
 	uint32_t open_ifs_ = 0;
@@ -311,8 +323,6 @@ private:
 	// ignored warnings, the last of which is `note_`.
 	uint32_t statements_ = 0;
 	TokenIndex note_ = NO_TOKEN;
-	TokenIndex block_end_ = NO_TOKEN;
-	uint32_t block_end_stops_ = 0;
 	// The last statement ended in a semicolon, and another follows on its line.
 	bool semicolon_ = false;
 	ClassHeader *class_ = nullptr;

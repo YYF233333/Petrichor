@@ -5,6 +5,7 @@
 #include <limits>
 #include <ostream> // for doctest to print a std::string_view
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace petrichor::compiler;
@@ -13,8 +14,8 @@ using syntax::TokenKind;
 
 namespace {
 
-syntax::LexResult lex_text(const std::string &p_text, const syntax::LexHints &p_hints = {}) {
-	return syntax::lex(base::FileId(), base::SourceText::make(p_text), p_hints);
+syntax::LexResult lex_text(const std::string &p_text) {
+	return syntax::lex(base::FileId(), base::SourceText::make(p_text));
 }
 
 // The tokens the parser reads, which the old lexer listed apart from trivia,
@@ -170,16 +171,9 @@ void check_token_array(const std::string &p_text, const syntax::TokenArray &p_to
 	CHECK(joined == p_text);
 }
 
-// On the lexing the parser does first and, where brackets are left open, on
-// the one it does next with them as hints.
 void check_tokens(const std::string &p_text) {
-	const syntax::LexResult plain = lex_text(p_text);
-	check_token_array(p_text, plain.tokens);
-	if (!plain.open_at_end.empty()) {
-		syntax::LexHints hints;
-		hints.unclosed = plain.open_at_end;
-		check_token_array(p_text, lex_text(p_text, hints).tokens);
-	}
+	const syntax::LexResult lexed = lex_text(p_text);
+	check_token_array(p_text, lexed.tokens);
 }
 
 } // namespace
@@ -384,86 +378,50 @@ TEST_CASE("contextual keywords are identifiers to the lexer") {
 	CHECK(!lexed.tokens.is_word(0, "func"));
 }
 
-// The recovery the parser asks for with LexHints (old lexer.h:221-229): a
-// bracket the text leaves open is taken as closed at the first line break
-// followed by a line, not blank or a comment, indented no deeper than the
-// bracket's own and not beginning with a closing bracket, and is reported at
-// itself (test_diagnostics.cpp:13-24, test_conventions.cpp:92-102).
-TEST_CASE("a bracket left open is taken as closed at the next line indented no deeper than its own") {
-	petrichor::tests::Tables tables;
-	const base::FileId file = tables.file("res://test.pet");
-	const auto text = base::SourceText::make("func f():\n\tprint(\"a\",\n\tset_process(true)\n\tx = 1\n");
-	const syntax::LexResult first = syntax::lex(file, text, {});
-	CHECK(first.diagnostics.empty());
-	CHECK(first.recovered.empty());
-	CHECK(first.open_at_end == std::vector<uint32_t>{ 16 });
-	CHECK(!has_token(first.tokens, TokenKind::Newline, 21));
-	syntax::LexHints hints;
-	hints.unclosed = first.open_at_end;
-	const syntax::LexResult second = syntax::lex(file, text, hints);
-	REQUIRE(second.diagnostics.size() == 1);
-	CHECK(second.diagnostics[0].message == "\"(\" is never closed.");
-	CHECK(second.diagnostics[0].location.span == base::Span{ 16, 17 });
-	CHECK(second.diagnostics[0].location.file == file);
-	CHECK(second.diagnostics[0].location.text == text->fingerprint());
-	CHECK(second.recovered == std::vector<base::Span>{ { 16, 21 } });
-	CHECK(second.open_at_end.empty());
-	CHECK(has_token(second.tokens, TokenKind::Newline, 21));
-
-	// Lines indented deeper, blank lines and comment lines go on in the
-	// bracket, and so does a line that begins with a closing bracket.
-	struct Case {
-		const char *source;
-		uint32_t bracket;
-		uint32_t close;
-	};
-	for (const Case &each : { Case{ "foo(a,\n\t\tb\n\n# c\nx = 1\n", 3, 10 }, Case{ "f(g(a,\n)\nx = 1\n", 1, 8 } }) {
-		INFO(each.source);
-		syntax::LexHints open;
-		open.unclosed = lex_text(each.source).open_at_end;
-		CHECK(open.unclosed == std::vector<uint32_t>{ each.bracket });
-		const syntax::LexResult lexed = lex_text(each.source, open);
-		REQUIRE(lexed.diagnostics.size() == 1);
-		CHECK(lexed.diagnostics[0].location.span == base::Span{ each.bracket, each.bracket + 1 });
-		CHECK(lexed.recovered == std::vector<base::Span>{ { each.bracket, each.close } });
-		CHECK(has_token(lexed.tokens, TokenKind::Newline, each.close));
-		CHECK(lexed.open_at_end.empty());
-	}
+// Every line of code ends in one, and what it means is the parser's to say.
+TEST_CASE("a line of code ends in a line break, inside brackets too, and a blank or comment line does not") {
+	using K = TokenKind;
+	CHECK(kinds("f(a,\n\n\t# c\n\tb)\n\nx") == std::vector<K>{ K::Identifier, K::ParenOpen, K::Identifier, K::Comma, K::Newline, K::Identifier, K::ParenClose, K::Newline, K::Identifier, K::Newline, K::EndOfFile });
+	CHECK(kinds("if a:\n\tb\nc\n") == std::vector<K>{ K::If, K::Identifier, K::Colon, K::Newline, K::Identifier, K::Newline, K::Identifier, K::Newline, K::EndOfFile });
+	CHECK(kinds("a \\\n\n# c\n + b\n") == std::vector<K>{ K::Identifier, K::Plus, K::Identifier, K::Newline, K::EndOfFile });
+	CHECK(kinds("\n# c\n") == std::vector<K>{ K::EndOfFile });
 }
 
-// The other half of that recovery (old lexer.h:221-229): at a line break the
-// parser names, every open bracket is taken as closed. One the text leaves
-// open is reported, with its range ending there; the closing brackets of the
-// others, which come later, are trivia and no error.
-TEST_CASE("at a reset every open bracket is taken as closed") {
-	const std::string source = "f(a,\n\tb\n";
-	syntax::LexHints hints;
-	hints.unclosed = lex_text(source).open_at_end;
-	REQUIRE(hints.unclosed == std::vector<uint32_t>{ 1 });
-	const syntax::LexResult unreset = lex_text(source, hints);
-	CHECK(unreset.recovered == std::vector<base::Span>{ { 1, 8 } });
-	CHECK(unreset.open_at_end == std::vector<uint32_t>{ 1 });
-	hints.resets = { 4 };
-	const syntax::LexResult reset = lex_text(source, hints);
-	REQUIRE(reset.diagnostics.size() == 1);
-	CHECK(reset.diagnostics[0].message == "\"(\" is never closed.");
-	CHECK(reset.diagnostics[0].location.span == base::Span{ 1, 2 });
-	CHECK(reset.recovered == std::vector<base::Span>{ { 1, 4 } });
-	CHECK(has_token(reset.tokens, TokenKind::Newline, 4));
-	CHECK(reset.open_at_end.empty());
-
-	const std::string closed_later = "a = [(1,\n2)]\nb = (3\n";
-	syntax::LexHints later;
-	later.unclosed = lex_text(closed_later).open_at_end;
-	REQUIRE(later.unclosed == std::vector<uint32_t>{ 17 });
-	later.resets = { 8 };
-	const syntax::LexResult lexed = lex_text(closed_later, later);
-	REQUIRE(lexed.diagnostics.size() == 1);
-	CHECK(lexed.diagnostics[0].location.span == base::Span{ 17, 18 });
-	CHECK(has_token(lexed.tokens, TokenKind::Newline, 8));
-	CHECK(has_token(lexed.tokens, TokenKind::Invalid, 10));
-	CHECK(has_token(lexed.tokens, TokenKind::Invalid, 11));
-	CHECK(lexed.recovered == std::vector<base::Span>{ { 17, 20 } });
+TEST_CASE("a closing bracket pairs with the last one open of its shape, or else with the last one open on its line, and where one is never closed by its indentation") {
+	struct Case {
+		const char *source;
+		std::vector<std::pair<uint32_t, int>> pairs; // The offsets, -1 for a bracket never closed.
+		std::vector<uint32_t> unmatched;
+	};
+	for (const Case &each : {
+				 Case{ "f(a[1], {})", { { 1, 10 }, { 3, 5 }, { 8, 9 } }, {} },
+				 Case{ "f(a[1)", { { 1, 5 }, { 3, -1 } }, {} },
+				 Case{ "(]", { { 0, 1 } }, {} },
+				 Case{ "(a\n]", { { 0, -1 } }, { 3 } },
+				 Case{ "([{)", { { 0, 3 }, { 1, -1 }, { 2, -1 } }, {} },
+				 Case{ ")(", { { 1, -1 } }, { 0 } },
+				 // Lines may be indented as they like in brackets that all close.
+				 Case{ "f(\n\tg(\n1\n))", { { 1, 10 }, { 5, 9 } }, {} },
+				 // Without that the outer one would be the one never closed.
+				 Case{ "f(\n\tg(1,\n)", { { 1, 9 }, { 5, -1 } }, {} },
+				 Case{ "f(\n\tg(1,\n\t2)", { { 1, -1 }, { 5, 11 } }, {} },
+				 Case{ "f(1\ng(\n\t2\n)", { { 1, -1 }, { 5, 10 } }, {} },
+		 }) {
+		INFO(each.source);
+		const syntax::LexResult lexed = lex_text(each.source);
+		std::vector<std::pair<uint32_t, int>> pairs;
+		for (const syntax::Bracket &pair : lexed.brackets) {
+			pairs.push_back({ lexed.tokens.offset(pair.open), pair.close == syntax::NO_TOKEN ? -1 : int(lexed.tokens.offset(pair.close)) });
+		}
+		CHECK(pairs == each.pairs);
+		std::vector<uint32_t> unmatched;
+		for (const base::Diagnostic &error : lexed.diagnostics) {
+			CHECK(error.message.substr(0, 9) == "Unmatched");
+			CHECK(has_token(lexed.tokens, TokenKind::Invalid, error.location.span.begin));
+			unmatched.push_back(error.location.span.begin);
+		}
+		CHECK(unmatched == each.unmatched);
+	}
 }
 
 // The script editor puts U+FFFF at the caret of a completion request

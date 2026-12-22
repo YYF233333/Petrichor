@@ -175,25 +175,24 @@ private:
 	// The names and strings of the path with its `/` and `%`, as the engine
 	// joins them (modules/gdscript/gdscript_parser.cpp:3609-3685; ed1daf0).
 	void node_path(NodeIndex p_node) {
-		const TokenIndex start = tree_.begin_token(p_node);
-		bool complete = false;
-		const TokenIndex last = node_path_last(tokens_, start, complete);
-		// The end of a lambda's line cuts a path that goes on in the next.
-		complete = complete && last < tree_.end_token(p_node);
-		byte(complete);
-		if (!complete) {
-			return;
-		}
 		std::string path;
-		for (TokenIndex token = start; token <= last; token++) {
+		bool complete = false; // Whether a name ends it.
+		for (TokenIndex token = tree_.begin_token(p_node); token < tree_.end_token(p_node); token++) {
 			const TokenKind kind = tokens_.kind(token);
+			if (is_trivia(kind)) {
+				continue;
+			}
+			complete = kind == TokenKind::String || is_name_like(kind);
 			if (kind == TokenKind::String) {
 				path += string_value(tokens_, token);
-			} else if (kind != TokenKind::Dollar && !is_trivia(kind)) {
+			} else if (kind != TokenKind::Dollar) {
 				path += tokens_.text(token);
 			}
 		}
-		text(path);
+		byte(complete);
+		if (complete) {
+			text(path);
+		}
 	}
 
 	void text(std::string_view p_text) {

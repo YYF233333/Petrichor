@@ -1,8 +1,11 @@
 #include "base/support.h"
 #include "compiler/syntax/cst.h"
+#include "compiler/syntax/lexer.h"
 #include "compiler/syntax/parser.h"
+#include "compiler/syntax/parser_internal.h"
 #include "doctest.h"
 #include "syntax/conventions.h"
+#include "syntax/tree_text.h"
 
 #include <memory>
 #include <string>
@@ -177,6 +180,52 @@ TEST_CASE("a missing comma is reported where it goes") {
 	CHECK(errors_of("func f():\n\tvar d = {\n\t\t\"a\": 1\n\t\t\"b\": 2,\n\t}\n") == Errors{ "3:9: Missing \",\"." });
 }
 
+// What is in brackets that do close keeps their lines, and each line tells its
+// own first error.
+TEST_CASE("after an error in brackets the parser goes on after their next comma, or after the bracket that closes them") {
+	const auto check = [](const std::string &p_text, const Errors &p_errors, const std::string &p_tree) {
+		INFO(p_text);
+		CHECK(errors_of(p_text) == p_errors);
+		CHECK(tree_text(NamedParse(p_text), 0) == "File(" + p_tree + ")");
+	};
+	check("func f():\n\tg(a b, pass, c)\n\th()\n", { "2:5: Missing \",\"." }, "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink!(a b Missing c))) ExprStmt(PostfixChain(h CallLink))))");
+	check("var x = [\n\t1 pass,\n\t2,\n\t3 pass,\n\t4,\n]\n", { "2:4: Expected \"]\", found \"pass\".", "4:4: Expected \"]\", found \"pass\"." }, "VarDecl:x(Initializer=ArrayLiteral!(1 2 3 4))");
+	check("var x = {\n\t\"a\": [\n\t\t1,\n\t\tsuper \"b\",\n\t],\n\t\"c\": 2,\n}\n", { "4:9: Expected \"(\", as super only calls a method, found string." }, "VarDecl:x(Initializer=DictLiteral(DictEntry(Key=\"a\" Value=ArrayLiteral(1 super \"b\")) DictEntry(Key=\"c\" Value=2)))");
+	check("var x = {, a: 1, , {}: func(, int, , bool)}\nvar y\n", { "1:10: Expected an expression, found \",\"." }, "VarDecl:x(Initializer=DictLiteral(Missing DictEntry(Key=a Value=1) Missing DictEntry(Key=DictLiteral Value=Lambda:-(Params=List(Param:int Param:bool) Body=Missing)))) VarDecl:y");
+	// The lambda after it, and the block and the rest of the line after them.
+	check("func f():\n\tg(a.,\n\t\tfunc():\n\t\t\th())\n", { "2:6: Expected a member name, found \",\"." }, "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink(PostfixChain(a .-) Lambda:-(Params=List Body=Block(ExprStmt(PostfixChain(h CallLink)))))))))");
+	check("func f():\n\tif (a pass).b:\n\t\tc()\n", { "2:8: Expected \")\", found \"pass\"." }, "FuncDecl:f(Params=List Body=Block(IfStmt(IfBranch(Condition=PostfixChain(Paren!(a) .b) Body=Block(ExprStmt(PostfixChain(c CallLink)))))))");
+	check("@export(a b) var x := 1\n@export @onready(1 2) var y := 2\n", { "1:10: Missing \",\".", "2:19: Missing \",\"." }, "VarDecl!:x{INFERRED}(Initializer=1) VarDecl:y{INFERRED}(Annotations=List!(Annotation:export) Initializer=2)");
+	check("func f(a: int, 1, b: int) -> int:\n\treturn a\n", { "1:16: Expected a parameter name, found integer." }, "FuncDecl:f(Params=List(Param:a(Type=int) Param!:- Param:b(Type=int)) Return=int Body=Block(ReturnStmt(a)))");
+}
+
+TEST_CASE("a bracket is not closed by one of another shape that closes another") {
+	CHECK(errors_of("func f():\n\tfoo(a[1)\n\tx = 1\n") == Errors{ "2:7: \"[\" is never closed." });
+	CHECK(errors_of("var a: Array[f(int]\nvar b = 1\n") == Errors{ "1:15: \"(\" is never closed." });
+	CHECK(errors_of("func f():\n\tfoo(a]\n\tx = 1\n") == Errors{ "2:7: Expected \")\", found \"]\"." });
+	CHECK(errors_of("func f():\n\tfoo(\n\t\tfunc(:\n\t\t\tg(1)\n\t)\n\tx = 1\n") == Errors{ "3:7: \"(\" is never closed." });
+	CHECK(errors_of("func f():\n\tfoo(\n\t\ta[1,\n\t\tb,\n\t)\n\tx = 1\n") == Errors{ "3:4: \"[\" is never closed." });
+}
+
+// One wrong value in a long literal without its closing bracket. The tokens are
+// read a few times each, however long the literal is.
+TEST_CASE("a bracket never closed over thousands of lines is one error and one reading") {
+	std::string text = "const TABLE = {\n";
+	for (int i = 0; i < 3886; i++) {
+		text += "\t\"entry " + std::to_string(i) + "\": [" + std::to_string(i) + ", \"text\"],\n";
+		text += i == 1000 ? "\t\"wrong\": super \"value\",\n" : "";
+	}
+	text += "\nfunc f():\n\tpass\n";
+	CHECK(errors_of(text) == Errors{ "1:15: \"{\" is never closed." });
+	Tables tables;
+	for (const std::string &each : { text, text + "}\n", "var a = [\n" + text + "]\n" }) {
+		syntax::LexResult lexed = syntax::lex(tables.file("res://test.pet"), base::SourceText::make(each));
+		syntax::Parser parser(tables.file("res://test.pet"), lexed);
+		parser.run_file();
+		CHECK(parser.lines().reads() < 4 * uint64_t(lexed.tokens.size()));
+	}
+}
+
 TEST_CASE("a closing bracket that closes none is reported as unmatched") {
 	CHECK(errors_of("func f():\n\tfoo(a, b))\n") == Errors{ "2:11: Unmatched \")\"." });
 }
@@ -187,6 +236,14 @@ TEST_CASE("one cause gives one error") {
 	CHECK(errors_of("func f():\n    if x:\n        pass\n  y = 1\n") == Errors{ "4:1: Indentation does not match any outer block." });
 	CHECK(errors_of("func f():\n\tif x > 0\n\t\tpass\n") == Errors{ "2:10: Expected \":\", found line break." });
 	CHECK(errors_of("func f()\n\tpass\n") == Errors{ "1:9: Expected \":\", found line break." });
+}
+
+TEST_CASE("the lines under what failed keep their statements and report nothing") {
+	const Parsed parsed("@rpc\n\tx = 1\n\ty = 2 3\n");
+	CHECK(errors_of("@rpc\n\tx = 1\n\ty = 2 3\n") == Errors{ "1:2: @rpc applies to functions." });
+	const NodeIndex under = parsed.child(parsed.tree().root(), NodeKind::Error, 1);
+	REQUIRE(under != syntax::NO_NODE);
+	CHECK(parsed.kinds(parsed.child(under, NodeKind::Block)) == Kinds{ NodeKind::AssignStmt, NodeKind::AssignStmt, NodeKind::Error });
 }
 
 TEST_CASE("a mistake within a line is reported where it is") {
@@ -208,7 +265,7 @@ TEST_CASE("a syntax error right after a string that spans lines names the line t
 }
 
 // B1 criterion (rewrite plan, "按规范的恢复测试"): a syntax error inside a
-// function's body ends at that body's Dedent, and every declaration after it
+// function's body ends with that body, and every declaration after it
 // parses as it does without the error (parser.h).
 TEST_CASE("a syntax error in a function body stays in the body, and the declarations after it parse as without it") {
 	const std::string before = "extends Node\n\n\nfunc f() -> void:\n";

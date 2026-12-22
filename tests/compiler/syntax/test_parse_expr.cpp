@@ -370,7 +370,7 @@ TEST_CASE("`..` ends an array pattern") {
 	CHECK(has_message(head + "\tmatch a:\n\t\tHit(.., damage = 1):\n\t\t\tpass\n\treturn 0\n", "`..` ends a constructor pattern."));
 	CHECK(has_message(head + "\tmatch a:\n\t\tHit(.., ..):\n\t\t\tpass\n\treturn 0\n", "`..` ends a constructor pattern."));
 	const auto broken = file_of(head + "\tmatch a:\n\t\tHit[1](x):\n\t\t\tpass\n\treturn 0\n");
-	CHECK(shape(*broken, first_of(*broken, NodeKind::ConstructorPattern)) == "ConstructorPattern(TypeName(TypeSegment(Missing Error)) Missing)");
+	CHECK(shape(*broken, first_of(*broken, NodeKind::ConstructorPattern)) == "ConstructorPattern(TypeName(TypeSegment(Missing Error)) List(ValuePattern(x)))");
 	const auto valid = file_of(head + "\tmatch a:\n\t\t[1, var x, ..]:\n\t\t\treturn x\n\tmatch d:\n\t\t{\"hp\": var hp, \"mp\"}:\n\t\t\treturn hp\n\tmatch h:\n\t\t{1: var name}:\n\t\t\treturn name.length()\n\treturn 0\n");
 	CHECK(messages(*valid).empty());
 	CHECK(shape(*valid, first_of(*valid, NodeKind::ArrayPattern)) == "ArrayPattern(ValuePattern(1) var x ..)");

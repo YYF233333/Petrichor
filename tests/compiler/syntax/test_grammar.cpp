@@ -62,6 +62,8 @@ TEST_CASE("lines continue over blank and comment lines, which have no indentatio
 			{ "extends Node\n  # note\nfunc f():\n\tpass\n", "ExtendsClause(Node) FuncDecl:f(Params=List Body=Block(PassStmt))" },
 			{ "func f():\n   \n\tpass\n  # note\n\treturn\n", "FuncDecl:f(Params=List Body=Block(PassStmt ReturnStmt))" },
 			{ "func f():\n\treturn 1 + \\\n\n  # note\n    2\n", "FuncDecl:f(Params=List Body=Block(ReturnStmt(BinaryChain(1 + 2))))" },
+			// Inside brackets it does nothing.
+			{ "var a := f(1 + \\\n\t2, \\\n\n  # note\n3 \\\n)\n", "VarDecl:a{INFERRED}(Initializer=PostfixChain(f CallLink(BinaryChain(1 + 2) 3)))" },
 			{ "var a := 1 \\\n\n# note\n", "1:12: expected: \"\\\" joins the next line to this one, and there is none.\n" },
 			{ "func f():\n\tpass\nfunc g():\n  pass\n", "4:1: indent: Indentation mixes tabs and spaces.\n" },
 			{ "func f():\n \tpass\n", "2:1: indent: Indentation mixes tabs and spaces.\n" },
@@ -130,9 +132,9 @@ TEST_CASE("a lambda ends with its line, its block, or the comma or bracket after
 	check_values({
 			{ "[func(): return 1, func(): pass; return 2]", "ArrayLiteral(Lambda:-(Params=List Body=Block(ReturnStmt(1))) Lambda:-(Params=List Body=Block(PassStmt ReturnStmt(2))))" },
 			{ "f(func(): return g(1,\n\t\t2))", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(ReturnStmt(PostfixChain(g CallLink(1 2)))))))" },
-			{ "[func(): return $A/\n\tB]", "2:20: expected: Expected a node path after \"/\", found line break.\n" },
+			{ "[func(): return $A/\n\tB]", "2:20: expected: Expected an expression, found line break.\n" },
 			{ "[func(): return 1 +\n\t2]", "2:20: expected: Expected an expression, found line break.\n" },
-			{ "[func(): if a:\n\tb()]", "2:14: expected: Expected an indented block, found line break.\n" },
+			{ "[func(): if a:\nb()]", "2:14: expected: Expected an indented block, found identifier.\n" },
 			// The line ends the lambda, and the array has another value.
 			{ "[func(): return 1\n\t, 2]", "ArrayLiteral(Lambda:-(Params=List Body=Block(ReturnStmt(1))) 2)" },
 			{ "f(func():\n\t\tpass\n, 2)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(PassStmt)) 2))" },
@@ -152,6 +154,59 @@ TEST_CASE("a lambda ends with its line, its block, or the comma or bracket after
 			// The commas between a branch's patterns end nothing.
 			{ "f(func():\n\t\tmatch a:\n\t\t\t1, 2: g(), 3)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(MatchStmt(Subject=a Branches=List(MatchBranch(Patterns=List(ValuePattern(1) ValuePattern(2)) Body=Block(ExprStmt(PostfixChain(g CallLink)))))))) 3))" },
 			{ "f(func():\n\t\tmatch a:\n\t\t\t1, 2:\n\t\t\t\tg(), 3)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(MatchStmt(Subject=a Branches=List(MatchBranch(Patterns=List(ValuePattern(1) ValuePattern(2)) Body=Block(ExprStmt(PostfixChain(g CallLink)))))))) 3))" },
+	});
+}
+
+// 01 §1.2 item 4: only the end of the line ends such a body, whatever lines its
+// own brackets take, and what follows goes on with the lambda.
+TEST_CASE("the body of a lambda on one line ends with that line") {
+	check_members({
+			{ "var x=[func(): return g(func():\n pass)\n .call()]\n", "VarDecl:x(Initializer=ArrayLiteral(PostfixChain(Lambda:-(Params=List Body=Block(ReturnStmt(PostfixChain(g CallLink(Lambda:-(Params=List Body=Block(PassStmt))))))) .call CallLink)))" },
+			{ "var x=[func(): return g(func(): pass)\n .call()]\n", "VarDecl:x(Initializer=ArrayLiteral(PostfixChain(Lambda:-(Params=List Body=Block(ReturnStmt(PostfixChain(g CallLink(Lambda:-(Params=List Body=Block(PassStmt))))))) .call CallLink)))" },
+			{ "var x=[func(): return $a\n/b]\n", "VarDecl:x(Initializer=ArrayLiteral(BinaryChain(Lambda:-(Params=List Body=Block(ReturnStmt($\"a\"))) / b)))" },
+			{ "var x=[func(): return $a\n/2]\n", "VarDecl:x(Initializer=ArrayLiteral(BinaryChain(Lambda:-(Params=List Body=Block(ReturnStmt($\"a\"))) / 2)))" },
+			{ "var x=f(func(): match(x),func():\n pass)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(ExprStmt(PostfixChain(match CallLink(x))))) Lambda:-(Params=List Body=Block(PassStmt)))))" },
+			{ "var x=func(): return y \\\n .call()\n", "VarDecl:x(Initializer=Lambda:-(Params=List Body=Block(ReturnStmt(PostfixChain(y .call CallLink)))))" },
+			{ "var x=func(): return y \\\n #c\n .call()\n", "VarDecl:x(Initializer=Lambda:-(Params=List Body=Block(ReturnStmt(PostfixChain(y .call CallLink)))))" },
+			{ "var x=func(): return y \\\n\n .call()\n", "VarDecl:x(Initializer=Lambda:-(Params=List Body=Block(ReturnStmt(PostfixChain(y .call CallLink)))))" },
+			{ "func f():\n\tg(func(): return h(func():\n\t\tpass\n\t).bind(1), 2)\n\tk()\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink(Lambda:-(Params=List Body=Block(ReturnStmt(PostfixChain(h CallLink(Lambda:-(Params=List Body=Block(PassStmt))) .bind CallLink(1))))) 2))) ExprStmt(PostfixChain(k CallLink))))" },
+			{ "func f():\n\tg(func(): x = [1,\n\t2]\n\t, 3)\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink(Lambda:-(Params=List Body=Block(AssignStmt:=(Target=x Value=ArrayLiteral(1 2)))) 3)))))" },
+	});
+}
+
+TEST_CASE("the block of a lambda ends before a line of the block around, and brackets go on after it") {
+	check_members({
+			{ "var x=(func():\n pass\n.call())\n", "VarDecl:x(Initializer=Paren(PostfixChain(Lambda:-(Params=List Body=Block(PassStmt)) .call CallLink)))" },
+			{ "var x = [func():\n return 1\nif c else f]\n", "VarDecl:x(Initializer=ArrayLiteral(TernaryChain(Lambda:-(Params=List Body=Block(ReturnStmt(1))) c f)))" },
+			{ "var x = [func(): return 1\nif c else f]\n", "VarDecl:x(Initializer=ArrayLiteral(TernaryChain(Lambda:-(Params=List Body=Block(ReturnStmt(1))) c f)))" },
+			{ "var x=f(func(a=func():\n pass\n pass):pass)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List(Param:a(Default=Lambda:-(Params=List Body=Block(PassStmt PassStmt)))) Body=Block(PassStmt)))))" },
+			{ "var x=f(func(a=func():\npass):pass)\n", "1:22: expected: Expected an indented block, found \"pass\".\n" },
+			// A comma at the start of a line ends it too, at whatever depth it stands.
+			{ "var x=f(\n\tfunc(n):\n\t\treturn n\n\t,\n\t5\n)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List(Param:n) Body=Block(ReturnStmt(n))) 5)))" },
+			{ "var x=f(\n\tfunc(n):\n\t\treturn n\n\t\t\t,\n\t5\n)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List(Param:n) Body=Block(ReturnStmt(n))) 5)))" },
+			{ "var x=f(\n\tfunc(n):\n\t\tif n:\n\t\t\treturn n\n, 5)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List(Param:n) Body=Block(IfStmt(IfBranch(Condition=n Body=Block(ReturnStmt(n)))))) 5)))" },
+			{ "var x=f(func():\n pass\n\t)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(PassStmt)))))" },
+			{ "var x=f(func():\n match=func():\n  pass, y)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(AssignStmt:=(Target=match Value=Lambda:-(Params=List Body=Block(PassStmt))))) y)))" },
+			{ "var x=f(func():\n @warning_ignore(\"x\") match y:\n  1,2: pass)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(Annotation:warning_ignore{PARENS}(\"x\") MatchStmt(Subject=y Branches=List(MatchBranch(Patterns=List(ValuePattern(1) ValuePattern(2)) Body=Block(PassStmt)))))))))" },
+			{ "func f():\n\tg(func():\n\t\tif a: h(func():\n\t\t\tpass)\n\t\telse: k()\n\t)\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink(Lambda:-(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(ExprStmt(PostfixChain(h CallLink(Lambda:-(Params=List Body=Block(PassStmt))))))) ElseBranch(Block(ExprStmt(PostfixChain(k CallLink))))))))))))" },
+			{ "var x = func():\n\tpass\n: get=f\n", "VarDecl:x(Initializer=Lambda:-(Params=List Body=Block(PassStmt)) Accessors=AccessorList(NamedAccessor:f))" },
+			{ "var x={a.func():\n 1}\n", "VarDecl:x(Initializer=DictLiteral(DictEntry(Key=PostfixChain(a .func CallLink) Value=1)))" },
+			{ "var x={x is func():\n 1}\n", "VarDecl:x(Initializer=DictLiteral(DictEntry(Key=TypeTest(Operand=x Type=FuncType(Params=List)) Value=1)))" },
+	});
+}
+
+// 01 §1.2 items 3 and 4: the block ends the body on one line, and the statement
+// around it unless brackets go on.
+TEST_CASE("a compound statement or lambda at the end of a lambda on one line opens a block") {
+	check_members({
+			{ "var x=func(): if a:\n pass\n", "VarDecl:x(Initializer=Lambda:-(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(PassStmt))))))" },
+			{ "func f():\n\tvar a = func(): return func():\n\t\tpass\n\tk()\n", "FuncDecl:f(Params=List Body=Block(VarDecl:a(Initializer=Lambda:-(Params=List Body=Block(ReturnStmt(Lambda:-(Params=List Body=Block(PassStmt)))))) ExprStmt(PostfixChain(k CallLink))))" },
+			{ "var x=[func(): if a:\n pass]\n", "VarDecl:x(Initializer=ArrayLiteral(Lambda:-(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(PassStmt)))))))" },
+			{ "func f():\n\tg(func(): return func():\n\t\tpass\n\t, 2)\n\tk()\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink(Lambda:-(Params=List Body=Block(ReturnStmt(Lambda:-(Params=List Body=Block(PassStmt))))) 2))) ExprStmt(PostfixChain(k CallLink))))" },
+			{ "func f():\n\tg(func(): return func():\n\t\tpass\n\t.bind(1), 2)\n\tk()\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink(PostfixChain(Lambda:-(Params=List Body=Block(ReturnStmt(Lambda:-(Params=List Body=Block(PassStmt))))) .bind CallLink(1)) 2))) ExprStmt(PostfixChain(k CallLink))))" },
+			{ "var x=func(): if a: pass\nelse: pass\n", "VarDecl:x(Initializer=Lambda:-(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(PassStmt)) ElseBranch(Block(PassStmt))))))" },
+			{ "func f():\n\tvar x=func(): if a:\n\t\tpass\n\telif b:\n\t\tpass\n\telse:\n\t\tpass\n\tg()\n", "FuncDecl:f(Params=List Body=Block(VarDecl:x(Initializer=Lambda:-(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(PassStmt)) IfBranch(Condition=b Body=Block(PassStmt)) ElseBranch(Block(PassStmt)))))) ExprStmt(PostfixChain(g CallLink))))" },
+			{ "var x=[func(): if a:\n pass\nelse:\n pass, 1]\n", "VarDecl:x(Initializer=ArrayLiteral(Lambda:-(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(PassStmt)) ElseBranch(Block(PassStmt))))) 1))" },
 	});
 }
 

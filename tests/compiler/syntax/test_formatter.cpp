@@ -335,6 +335,28 @@ TEST_CASE("a comment line goes with its block, by its column where blocks end") 
 
 // editor/gui/code_editor.cpp:1356-1371 (ed1daf0): the editor comments lines
 // out after their indentation, and empty ones at the start.
+// Spec 01 §1.1 item 2.
+TEST_CASE("doc comments right before a declaration stay so, whatever column they have") {
+	CHECK(formatted("func a():\n pass\n ## doc\nvar x\n") == "func a():\n\tpass\n\n\n## doc\nvar x\n");
+	CHECK(formatted("func a():\n pass\n # c\n ## doc\n ## more\nvar x\n") == "func a():\n\tpass\n\t# c\n\n\n## doc\n## more\nvar x\n");
+	CHECK(formatted("class A:\n func a():\n  pass\n  ## doc\n var x\n") == "class A:\n\tfunc a():\n\t\tpass\n\n\t## doc\n\tvar x\n");
+	// Not before a blank line, nor before what is no declaration.
+	CHECK(formatted("func a():\n pass\n ## doc\n\nvar x\n") == "func a():\n\tpass\n\t## doc\n\n\nvar x\n");
+	CHECK(formatted("func a():\n if b:\n  pass\n  ## doc\n c()\n") == "func a():\n\tif b:\n\t\tpass\n\t\t## doc\n\tc()\n");
+	CHECK(formatted("func a():\n b(func():\n  pass\n  ## doc\n , 2)\n") == "func a():\n\tb(func():\n\t\tpass\n\t\t## doc\n\t\t, 2)\n");
+}
+
+TEST_CASE("the first block says how wide a level is, also one in brackets") {
+	CHECK(formatted(" #c\nvar x=[\nfunc():\n pass]\n") == "\t#c\nvar x = [\n\tfunc():\n\t\tpass]\n");
+	CHECK(formatted("\t#c\nvar x = [\n\tfunc():\n\t\tpass]\n") == "\t#c\nvar x = [\n\tfunc():\n\t\tpass]\n");
+}
+
+TEST_CASE("formatting keeps the block at the end of a lambda on one line") {
+	for (const char *source : { "func f():\n\tvar x = func(): if a:\n\t\tpass\n\telif b:\n\t\tpass\n\telse:\n\t\tpass\n\tg()\n", "func f():\n\tg(func(): return func():\n\t\tpass\n\t.bind(1), 2)\n\tk()\n", "var x = func():\n\tpass\n: get = f\n", "var x = [func(): if a:\n\tpass\nelse:\n\tpass, 1]\n" }) {
+		CHECK(formatted(source) == source);
+	}
+}
+
 TEST_CASE("comment lines keep the levels they have beyond their block, as code commented out in the editor does") {
 	CHECK(formatted("extends Node\n"
 					"#var a := [\n"

@@ -159,7 +159,7 @@ TEST_CASE("the bytes of a tree say its names, literals, operators and what the p
 	// A part that is not there, tokens skipped in an expression and in a
 	// block, names and a path that break off.
 	CHECK(statement("a +") == "Block(ExprStmt(BinaryChain(a + Missing)))");
-	CHECK(statement("f(a b)") == "Block(ExprStmt(PostfixChain(f CallLink!(a))))");
+	CHECK(statement("f(a pass)") == "Block(ExprStmt(PostfixChain(f CallLink!(a))))");
 	CHECK(statement("a.") == "Block(ExprStmt(PostfixChain(a .-)))");
 	CHECK(statement("var x: A.") == "Block(VarDecl:x(Type=A.!))");
 	CHECK(statement("a = $") == "Block(AssignStmt:=(Target=a Value=$cut))");
