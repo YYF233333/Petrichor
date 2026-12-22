@@ -88,7 +88,9 @@
 #>   [1, 2] one 5 %
 @reflect func format_other() -> void:
 	print("%f|%.2f|%8.3f|%-8.1f|%08.2f|%+.1f" % [1.5, 3.14159, 3.14159, 2.5, -3.14159, 1])
-	print("%s|%s|%s|%s|%s|%s" % ["a", null, [1, "x"], true, 1.0, Vector2i(1, 2)])
+	var none: Variant = null
+	var mixed: Array = [1, "x"]
+	print("%s|%s|%s|%s|%s|%s" % ["a", none, mixed, true, 1.0, Vector2i(1, 2)])
 	print("|%5s|%-5s|" % ["a", "a"])
 	print("%v|%.1v|%5.2v" % [Vector2(1, 2.5), Vector2(1, 2.5), Vector2(1, 2.5)])
 	print("%s" % [[1, 2]], " ", "%s" % "one", " ", "%d" % 5, " ", "%%" % [])
