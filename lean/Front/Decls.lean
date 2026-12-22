@@ -606,6 +606,12 @@ inductive Item where
   | loaded (file : UInt32)
   deriving DecidableEq, Repr, Inhabited
 
+/-- The class whose `extends` the call reads, so that no base of it is known yet (§2.3). -/
+def Item.under : Item → Option DeclId
+  | .alias _ under => under
+  | .base c => some c
+  | _ => none
+
 @[reducible] def Item.Ans : Item → Type
   | .alias .. => AliasAns
   | .base _ => Option ClassApp

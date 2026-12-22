@@ -194,7 +194,7 @@ def valueType (v : DeclView) (d : DeclId) : Syntax.Expr → Option View
 
 def header (v : DeclView) (i : Item) (s : i.Source) : i.Ans × List Out.Diag :=
   match v.header? i s with
-  | some (a, r) => (a, r.errors.map fun (n, why) => Out.ofWhy (.decl i.owner) n why)
+  | some (a, r) => (a, r.errors.map fun (n, why) => Out.ofWhy (.decl i.owner) i.under n why)
   | none => (default, [])
 
 /-- The variables of a class and the ones above that begin empty (§5.1.2). -/

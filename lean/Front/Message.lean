@@ -122,15 +122,17 @@ def hostKind : Front.HostMember → Option String
 
 /-- The value that has the name `n` for code in the declaration `d`, and where it is declared
 if the project does that. A name that is no type can still be one of these, and then a text
-says so. All that this asks has been asked by the search for the type, which goes through the
-same classes. -/
-def valueNamed (v : DeclView) (d : DeclId) (n : NameId) : Option (String × Option DeclId) :=
+says so. As in the search for the type (`Front.DeclView.meaning`), `under` is the class whose
+`extends` is read: its base is what the call has to find. -/
+def valueNamed (v : DeclView) (under : Option DeclId) (d : DeclId) (n : NameId) : Option (String × Option DeclId) :=
   let own (c : DeclId) :=
     ((v.fact (.named c n)).findSome? fun m => ((v.decl? m).bind valueKind).map (·, some m)) <|>
-    match v.item (.base c) with
+    if under == some c then none
+    else match v.item (.base c) with
     | some ⟨.engine h, _⟩ => ((v.fact (.hostMember (.cls (.engine h)) n)).bind fun (_, m) => hostKind m).map (·, none)
     | _ => none
-  ((v.around d).findSome? fun c => (v.chain none v.walkBound c).findSome? own) <|>
+  let classes := (v.around d).filter fun c => (v.decl? c).any (·.kind == .cls)
+  (classes.findSome? fun c => (v.chain under v.walkBound c).findSome? own) <|>
   (v.fact (.global n)).findSome? fun
     | .const .. => some ("a constant", none)
     | .utility _ => some ("a function", none)
@@ -138,7 +140,7 @@ def valueNamed (v : DeclView) (d : DeclId) (n : NameId) : Option (String × Opti
 
 def Issue.text (v : DeclView) : Issue → String
   | .undeclared n => s!"\"{v.text n}\" is not declared here."
-  | .undeclaredType n => s!"There is no type \"{v.text n}\" here."
+  | .undeclaredType n _ => s!"There is no type \"{v.text n}\" here."
   | .noMember n (some t) => s!"{v.shownTy t} has no \"{v.text n}\"."
   | .noMember n none => s!"There is no \"{v.text n}\" in it."
   | .ambiguousMember n => s!"Several constraints have a different \"{v.text n}\", so it is not clear which is meant."
@@ -258,8 +260,8 @@ def Issue.alsoText : Issue → String
 another annotation. -/
 def Diag.text (v : DeclView) (d : Diag) : String :=
   match d.at_, d.issue with
-  | .code p, .undeclaredType n =>
-    match valueNamed v p.piece.owner n with
+  | .code p, .undeclaredType n under =>
+    match valueNamed v under p.piece.owner n with
     | some (what, _) => s!"\"{v.text n}\" is {what}, not a type."
     | none => d.issue.text v
   | .saved .., .override n why => why.savedText (v.text n)
@@ -272,8 +274,8 @@ def Diag.text (v : DeclView) (d : Diag) : String :=
 a name that is no type. -/
 def Diag.pointsTo (v : DeclView) (d : Diag) : List Stand :=
   match d.at_, d.issue with
-  | .code p, .undeclaredType n =>
-    d.also ++ ((valueNamed v p.piece.owner n).bind (·.2)).toList.map fun m => .code (declPlace v m)
+  | .code p, .undeclaredType n under =>
+    d.also ++ ((valueNamed v under p.piece.owner n).bind (·.2)).toList.map fun m => .code (declPlace v m)
   | _, _ => d.also
 
 def Diag.alsoText (d : Diag) : String :=

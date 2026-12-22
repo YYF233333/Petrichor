@@ -49,7 +49,7 @@ def part : Item → String
 def workItem (i : Item) (src : i.Source) : Answer i :=
   match v.header? i src with
   | some (ans, r) =>
-    { ans, diags := r.errors.map fun (at_, why) => ofWhy (i.piece src) at_ why, because := r.because }
+    { ans, diags := r.errors.map fun (at_, why) => ofWhy (i.piece src) i.under at_ why, because := r.because }
   | none => (Check.declItem v i src).getD <|
     let (diag, why) := v.unwritten (part i) i.owner
     { ans := (inferInstance : Inhabited i.Ans).default, diags := [diag], because := [why] }
