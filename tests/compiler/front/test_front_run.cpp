@@ -5,7 +5,6 @@
 #include "front/lean_library.h"
 #include "front/project_files.h"
 
-#include <chrono>
 #include <cstdlib>
 #include <map>
 #include <sstream>
@@ -117,6 +116,31 @@ TEST_CASE("the solver over Lean gives the answers of the sample projects") {
 	MESSAGE(text.str());
 }
 
+namespace {
+
+// What comes of the headers of the projects that are kept in the repository.
+struct Expected {
+	const char *project;
+	size_t items;
+	uint64_t given_up; // Calls that had to be made again.
+	std::vector<std::pair<std::string, int>> reports;
+};
+const std::vector<Expected> EXPECTED = {
+	{ "deck", 1458, 8, {} },
+	{ "fps", 122, 0, {} },
+	{ "breakout", 822, 0, {} },
+	// The GDScript classes and two files that it names are not kept with it.
+	{ "project", 2082, 6, {
+								  { "no_file: There is no file \"gradient.tres\".", 1 },
+								  { "no_file: There is no file \"preload_unit.gd\".", 1 },
+								  { "undeclared: \"CoroutineBridge\" is not declared here.", 4 },
+								  { "undeclared: \"GdViewBase\" is not declared here.", 8 },
+								  { "undeclared: \"GdViewChild\" is not declared here.", 1 },
+						  } },
+};
+
+} // namespace
+
 // PETRICHOR_FRONT_PROJECTS, as in test_facts.cpp.
 TEST_CASE("the solver over Lean goes through the headers of real projects") {
 	const char *projects = std::getenv("PETRICHOR_FRONT_PROJECTS");
@@ -137,12 +161,9 @@ TEST_CASE("the solver over Lean goes through the headers of real projects") {
 		}
 		front::Store store;
 		front::Solver solver(lean_front(), store);
-		double first = 0;
 		CHECK(base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
 			solver.set_state(project.facts(), inputs);
-			const auto start = std::chrono::steady_clock::now();
 			check_done(solver.items(items, GO));
-			first = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 		}));
 		size_t missing = 0;
 		std::map<std::string, int> texts;
@@ -158,10 +179,17 @@ TEST_CASE("the solver over Lean goes through the headers of real projects") {
 		}
 		const front::Solver::Counts &counts = solver.counts();
 		std::ostringstream text;
-		text << path << ": " << items.size() << " items, " << missing << " not written yet, " << counts.calls << " calls, " << counts.given_up << " given up, " << counts.questions << " questions, " << first << " ms";
+		text << path << ": " << items.size() << " items, " << missing << " not written yet, " << counts.calls << " calls, " << counts.given_up << " given up, " << counts.questions << " questions";
 		for (const auto &[report, count] : texts) {
 			text << "\n    " << count << " x " << report;
 		}
 		MESSAGE(text.str());
+		for (const Expected &expected : EXPECTED) {
+			if (std::filesystem::path(path).filename() == expected.project) {
+				CHECK(items.size() == expected.items);
+				CHECK(counts.given_up == expected.given_up);
+				CHECK(std::vector<std::pair<std::string, int>>(texts.begin(), texts.end()) == expected.reports);
+			}
+		}
 	}
 }
