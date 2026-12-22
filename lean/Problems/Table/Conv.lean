@@ -42,7 +42,14 @@ def to (s t : Ty) (Δ : Env := []) (o : Origin := {}) : Option ConvKind := conv 
 #guard to tx var (with_ []) = none
 #guard to tx (opt var) (with_ [.native]) = some .option
 #guard to (opt tx) (opt var) (with_ [.native]) = none
-#guard to (opt tx) (opt (opt var)) (with_ [.native]) = some .option
+-- Where the new layer goes would depend on `X`: around for `int`, nowhere for `int?`.
+#guard to (opt tx) (opt (opt var)) (with_ [.native]) = none
+#guard to (opt int) (opt (opt var)) = some .option
+#guard to (opt (opt int)) (opt (opt var)) = some .option
+#guard to tx (opt (opt var)) (with_ [.native]) = some .option
+#guard to (opt tx) (opt (opt tx)) (with_ []) = some .option
+#guard to (opt tx) (opt (opt var)) (with_ [] isNode) = some .option
+#guard to (.result (opt tx) str) (.result (opt (opt var)) str) (with_ [.native]) = none
 #guard to (opt tx) (opt var) (with_ [] isNode) = some .option
 #guard to tx (opt Node) (with_ [] isNode) = some .option
 -- 03:22-23

@@ -6,6 +6,7 @@ import Types.Dec.Conv
 import Types.Dec.Common
 import Types.Dec.Shape
 import Types.Dec.Wf
+import Types.Dec.Cover
 import Migrate.Solve
 import Migrate.Check
 
@@ -72,7 +73,7 @@ def EncodesGoal : Prop :=
     (encodes H Δ o t = true ↔ Encodes H Δ o t)
 
 def CastsToGoal : Prop :=
-  CanMeetGoal → ∀ H, Shaped H → ∀ Δ s t r, ShapedTy H Δ s → ShapedTy H Δ t →
+  ∀ H, Shaped H → ∀ Δ s t r, ShapedTy H Δ s → ShapedTy H Δ t →
     (castsTo H Δ s t = some r ↔ CastsTo H Δ s t r)
 
 /-- A conversion that a generic body makes, every instance makes too
@@ -104,11 +105,10 @@ def ShapedEnumGoal : Prop := ∀ H e, shapedEnum H e = true ↔ ShapedEnum H e
 /-! ## P49: constraints -/
 
 def WfTyGoal : Prop :=
-  SatisfiesGoal → ∀ H, Shaped H → ∀ Δ t, wfTy H Δ t = true ↔ WfTy H Δ t
+  ∀ H, Shaped H → ∀ Δ t, wfTy H Δ t = true ↔ WfTy H Δ t
 
 def WfEnvGoal : Prop :=
-  SatisfiesGoal → CanMeetGoal → ∀ H, Shaped H → ∀ Δ,
-    wfEnv H Δ = true ↔ WfEnv H Δ
+  ∀ H, Shaped H → ∀ Δ, wfEnv H Δ = true ↔ WfEnv H Δ
 
 /-! ## P47, P48: the migration -/
 
@@ -124,5 +124,12 @@ def RoundGoal : Prop :=
 open Migrate in
 def FactsOkGoal : Prop :=
   ShapedTyGoal → ∀ H (P : Type) (F : Facts P), factsOk H F = true ↔ WfFacts H F
+
+/-! ## P50: whether a `match` covers everything -/
+
+open Match in
+def CoverGoal : Prop :=
+  ∀ (T : Type) (split : Split T), split.Clear → ∀ t (rows : List Row),
+    (∀ r ∈ rows, Fits split t r.2) → Covers split t rows (cover split t rows)
 
 end Problems

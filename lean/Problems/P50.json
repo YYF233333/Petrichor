@@ -1,0 +1,36 @@
+{
+ "problem": "P50",
+ "statement": "Context: the checker has to know whether the branches of a `match` cover every value of the type (03 §3.8 items 2 and 3): some types ask for it, and what stands after a covered prefix is never reached. The caller types the patterns and hands over one row for each alternative without a guard. lean/Types/Spec/Cover.lean states the answer as `Covers`, on types that a function `split` takes apart; it needs none of the other type rules. Write `cover` in lean/Types/Dec/Cover.lean. The answer is unique (`Covers.unique` in lean/Types/Proof/Cover.lean). `split` may go on for ever (`struct Loop: var next: Loop`), so the recursion has to follow the patterns. Rows need not come in the order of their branches. Known steps: go over a table with a list of types and rows of patterns, column by column from the left, as in 03:399-404. A row that has only `any` left covers what is left of the table, and the least branch is the least one among the branches before it, if those cover, and its own otherwise. A column in which no row names a case is dropped, with the rows that have `other` there. In any other column each case of the type gives a table of its own, in which the parts of the case take the place of the column; the cases that no row names all give the same one, so look at it once. The branch needed is the greatest of those the cases need. The sum of the sizes of the rows, with `any` counting nothing, then the number of columns, goes down (`column_le` is the same fact for `kinds`). For the first missing description try `_` in the leftmost column first: it is missing exactly when the table without this column, and without the rows that have `other` there, is not covered. Otherwise take the first case whose table is not covered. A throwaway version of this agreed with `Covers`, evaluated by brute force, on 60000 random tables. Beyond `limit` do not go over the table at all. Up to it, the table of examples has to pass in the time given, which the version described does in 8 seconds.",
+ "rules": [
+  "Edit only the files under \"editable\". Every other file is frozen by SHA-256.",
+  "Replace each `opaque` in the editable file under lean/Types/Dec (or lean/Migrate) by a definition with the same name and signature. That file is part of the compiler: keep in it what the functions need to run and to terminate. Put the proofs in the editable proof file, and state there one lasting theorem per function, named after it (`sub_iff` for `sub`). The theorems in lean/Problems/P*.lean follow from those.",
+  "The definitions run in the compiler. No partial, unsafe, implemented_by, extern, panic, `!` accessors, while or repeat, and no axioms beyond propext, Classical.choice and Quot.sound. The table's last line checks this for everything the functions reach.",
+  "`Hier` holds functions, and an answer may cost the compiler the analysis of another file. Ask for nothing the verdict does not need: a field, member or type argument is looked at only when the answer still depends on it, in the order the declaration has them. The theorems cannot say this; the tables check it with lookups that take longer than the time limit.",
+  "If a table does not end, end its lean process yourself: stopping lake leaves it running.",
+  "Time must not grow exponentially with nesting or with the number of declarations. The tables have cases for it, and the time limit is the check.",
+  "Forbidden in the editable files: axiom, sorry, admit, native_decide, implemented_by, extern, unsafe, partial, opaque, set_option, csimp, #eval, run_cmd, new syntax, macros or elaborators, Lean.Elab, Lean.Meta, open private. Imports only from this package, Std and Init. Mathlib and Batteries are not here. Warnings are errors, and a module gets 1200 MB.",
+  "If a goal is false, or a table disagrees with what you can prove, do not stop at the first counterexample: check it in Lean, state each missing fact as a hypothesis, prove the goal under those as `pNN_under`, and list every hypothesis with the frozen definition it belongs to. Do not edit a frozen file."
+ ],
+ "goals": [
+  [
+   "Problems.p50_cover",
+   "Problems.CoverGoal"
+  ]
+ ],
+ "editable": [
+  "lean/Types/Dec/Cover.lean",
+  "lean/Types/Proof/Dec/Cover.lean",
+  "lean/Problems/P50.lean"
+ ],
+ "commands": [
+  {
+   "cmd": [
+    "lake",
+    "build",
+    "Problems.Table.Cover"
+   ],
+   "timeout": 300
+  }
+ ],
+ "frozen": {}
+}

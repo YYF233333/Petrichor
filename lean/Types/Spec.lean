@@ -5,6 +5,7 @@ import Types.Spec.Wf
 import Types.Spec.Conv
 import Types.Spec.Common
 import Types.Spec.Names
+import Types.Spec.Cover
 
 /-
 Which rule of docs/spec is stated where. A rule is named by its section and
@@ -42,6 +43,7 @@ point; the definitions cite chapter:line.
   §3.5.1            `==`, `<`                     EqNone, Eqable, GoesBare, Orderable
   §3.6.1            capabilities                  Facet, Hier.asks, Needs, Has
   §3.6.2            finite values                 Finite, Satisfies
+  §3.8-2, -3        what a `match` covers         Match.Covers, Match.kinds
   §6.1.1, §6.1.2    crossing, shared keys         Hier.asks .native .elem .key, Builtin.hostKey,
                                                   ToHost
   §6.4.1            encoding                      Hier.asks .data, Encodes
@@ -86,7 +88,9 @@ rule speaks of. Where a rule rests on a relation from here, it is in brackets.
                     body every type parameter counts as finite there; only a type
                     argument for `Default` goes by `Env.builds`, in `Satisfies`
   §3.6.3            constant expressions
-  §3.7, §3.8        narrowing, joins, loop heads, patterns (Keeps, CanMeet, Common)
+  §3.7, §3.8        narrowing, joins, loop heads, patterns (Keeps, CanMeet, Common). The
+                    typed patterns become the rows of Match.Covers: a branch with
+                    a guard gives none, and constants are split into their cases
   §6.3.1            `@reflect` on a generic method: refused where the host's kind of
                     an argument does not settle its type (Has .native)
   §6.3.1            names open by name against the members of the class that the
