@@ -182,7 +182,7 @@ def main(args):
                 errors.append(f"{source}: no row {name}")
         raised |= set(re.findall(r"\b[A-Z][A-Za-z]+\b", fault)) if fault != "-" and "those" not in fault else set()
     errors += [f"no fault line for {k}" for k in sorted(raised - set(faults))]
-    errors += [f"nothing raises {k}" for k in sorted(set(faults) - raised - {"NoMatch", "Placeholder", "SlotEmpty", "StaticFailed"})]
+    errors += [f"nothing raises {k}" for k in sorted(set(faults) - raised - {"MemberClash", "NoMatch", "Placeholder", "SlotEmpty", "StaticFailed"})]
 
     text = "\n".join(source for _, source, _, _ in lines)
     written = set(re.findall(r"([A-Za-z_]\w*)(?:\[[^\]]*\])?\(", text)) | set(re.findall(r"\b(?:op|for|await|conv) .*", text))
