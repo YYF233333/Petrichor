@@ -28,10 +28,10 @@ engine | Check/Engine | the engine's objects, nodes, resources, names in strings
 places | Check/Place | what can be assigned, and how it is written back
 flow | Check/Flow | statements: what is reached, assigned and shown; loops
 patterns | Check/Pattern | match: what patterns take and bind, and whether they cover
-declarations | Check/Decl | what is wrong with a declaration that no other part needs
+declarations | Check/Decl | what is wrong with a declaration that no other part needs (taken by the outputs layer)
 classes | Check/Class | initial values, _init, new, filled slots, static state, accessors, slots, the host's entries
 files | Check/File | all bodies of a file, its unit, what only shows at the end
-scenes | Check/Scene | scenes, resources and autoloads against the scripts
+scenes | Check/Scene | scenes, resources and autoloads against the scripts (taken by the outputs layer)
 
 # What the parts not written yet have to get right, where a rule is easy to misread:
 #
@@ -66,6 +66,11 @@ scenes | Check/Scene | scenes, resources and autoloads against the scripts
 #                   f = func(x = f.call()) -> int: return 1
 #           While f gives an int, x is one, the signatures differ and f loses its own; then
 #           x is a Variant again and the signature is back.
+# tests     3.1.3: whether two types can meet is asked through mayMeet (lean/Front/Reads.lean),
+#           never through canMeet. Its no stays a no after any repair. Until P43 is solved
+#           canMeet is opaque and says false to everything. The same for patterns by type.
+# functions 3.4.3: the view of a function is made by View.mkFunc, never by the constructor,
+#           which leaves the names of the signals wrong.
 # patterns  3.8.1: a payload pattern without the name of the field is an error.
 
 ## Rules: part | table | rules

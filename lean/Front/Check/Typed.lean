@@ -15,6 +15,29 @@ namespace Check
 open Types CoreK Out
 open CoreE (EVar Op)
 
+/-- `a` with `x` at `n`. -/
+def _root_.Array.put {α : Type} (a : Array α) (n : Nat) (x d : α) : Array α :=
+  if n < a.size then a.setIfInBounds n x else (a ++ Array.replicate (n - a.size) d).push x
+
+theorem _root_.Array.getD_put {α : Type} (a : Array α) (n m : Nat) (x d : α) :
+    (a.put n x d).getD m d = if m = n then x else a.getD m d := by
+  unfold Array.put
+  split
+  · simp only [Array.getD_eq_getD_getElem?, Array.getElem?_setIfInBounds]
+    by_cases e : n = m <;> simp_all [eq_comm]
+  · rename_i h
+    simp only [Array.getD_eq_getD_getElem?, Array.getElem?_push, Array.size_append, Array.size_replicate]
+    have e : a.size + (n - a.size) = n := by omega
+    rw [e]
+    by_cases c : m = n
+    · simp [c]
+    · simp only [c, ite_false, Array.getElem?_append, Array.getElem?_replicate]
+      split
+      · rfl
+      · have : a[m]? = none := by simp; omega
+        rw [this]
+        split <;> rfl
+
 /-- What Core-E calls the types, and which carry a holding (§8.2.1). -/
 structure Names where
   host    : ClassRef → String
@@ -102,11 +125,28 @@ def Names.numbers (N : Names) : List Ty → Emit.Tables → List TyId × Emit.Ta
 
 end
 
-@[inline] def Names.id (N : Names) (t : Ty) : W TyId := modifyGet fun w =>
-  let (i, tables) := N.number t w.tables; (i, { w with tables })
+/-- No number: that place of `Emit.Writer.builtins` is still empty. -/
+def unknown : TyId := 0xFFFFFFFF
 
-@[inline] def Names.ids (N : Names) (ts : List Ty) : W (List TyId) := modifyGet fun w =>
-  let (is, tables) := N.numbers ts w.tables; (is, { w with tables })
+/-- The number of `t`, which the writer remembers. -/
+def Names.id (N : Names) (t : Ty) : W TyId := fun w =>
+  match t with
+  | .builtin b =>
+    let i := w.builtins.getD b.ctorIdx unknown
+    if i != unknown then (i, w)
+    else
+      let (i, tables) := N.number t w.tables
+      (i, { w with tables, builtins := w.builtins.put b.ctorIdx i unknown })
+  | t =>
+    match w.numbers[t]? with
+    | some i => (i, w)
+    | none =>
+      let (i, tables) := N.number t w.tables
+      (i, { w with tables, numbers := w.numbers.insert t i })
+
+def Names.ids (N : Names) : List Ty → W (List TyId)
+  | [] => pure []
+  | t :: ts => do return (← N.id t) :: (← N.ids ts)
 
 /-! ## Values -/
 
@@ -136,6 +176,11 @@ def checked {s : Ty} (t : Ty) (v : Val s) : Option (Val t) := if s = t then some
 /-- The variable `x`, which was made for a `t` with the number `i`. -/
 def ofVar (t : Ty) (x : EVar) (i : TyId) : Val t := ⟨{ atom := .var x, type := i }⟩
 
+/-- For the steps that write a read or a literal themselves. -/
+def ofVar' (t : Ty) (x : Emit.Val) : Val t := ⟨x⟩
+
+def lit (t : Ty) (l : CoreK.Lit) (i : TyId) : Val t := ⟨{ atom := .lit l, type := i }⟩
+
 def int (n : Int64) : Val (.builtin .int) := ⟨{ atom := .lit (.int n), type := 0 }⟩
 def bool (b : Bool) : Val (.builtin .bool) := ⟨{ atom := .lit (.bool b), type := 0 }⟩
 
@@ -145,8 +190,9 @@ end Val
 
 /-- A row of Σ at types, from operands of the types `ps` to an `r`. -/
 structure Row (ps : List Ty) (r : Ty) where
-  /-- The operation, given the numbers of the types. -/
-  op   : List TyId → TyId → W Op
+  /-- The operation, given the number of the result. Those of the operands are only worked
+  out where the row is not there yet. -/
+  op   : W (List TyId) → TyId → W Op
   /-- The operands that are only lent. -/
   lent : List Nat := []
   /-- The result is made of the operands: a `Some`, a struct, a `Variant`. Those that this
@@ -163,7 +209,7 @@ def hand (loc : Loc) (lent : List Nat) (moves : Bool) : Nat → {ts : List Ty} �
 
 def Row.run {ps : List Ty} {r : Ty} (N : Names) (row : Row ps r) (vs : Vals ps) (loc : Loc) (hint : String := "t") : W (Val r) := do
   let i ← N.id r
-  let op ← row.op (← N.ids ps) i
+  let op ← row.op (N.ids ps) i
   let es ← hand loc row.lent row.moves 0 vs
   let e := Code.op op es loc
   if r = .void then
@@ -177,6 +223,10 @@ def Row.run {ps : List Ty} {r : Ty} (N : Names) (row : Row ps r) (vs : Vals ps) 
 structure Block (t : Ty) where
   private mk ::
   code : Code
+
+/-- Ends the block that `outer` surrounds, whose value is `v`. -/
+def Val.give {t : Ty} (v : Val t) (outer : Emit.Writer.Outer) (loc : Loc) : W (Block t) :=
+  return ⟨← (fun w => w.give outer (if t = .void then none else some v.x) loc : W Code)⟩
 
 /-- `m` in a block of its own, whose value stays when its temporaries go. -/
 def block {t : Ty} (m : W (Val t)) (loc : Loc) : W (Block t) := do

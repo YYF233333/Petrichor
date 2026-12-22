@@ -1,4 +1,5 @@
 import Front.Code
+import Types.Ty
 import Front.Check.Fit
 
 /-
@@ -27,8 +28,47 @@ open CoreE (EVar Label JParam Op)
 
 /-! ## Σ -/
 
-/-- A row's name and the types that it is made for. -/
-abbrev RowKey := String × Array TyId
+mutual
+
+/-- For the table that remembers numbers. Types are small, so all of one is read. -/
+def hashTy : Types.Ty → UInt64
+  | .void => 1
+  | .variant => 2
+  | .builtin b => mixHash 3 (hash b)
+  | .cls c ts => mixHash (mixHash 4 (hash c)) (hashTys ts)
+  | .iface d ts => mixHash (mixHash 5 (hash d)) (hashTys ts)
+  | .struct_ d ts => mixHash (mixHash 6 (hash d)) (hashTys ts)
+  | .enum_ e ts => mixHash (mixHash 7 (hash e)) (hashTys ts)
+  | .packedScene t => mixHash 8 (hashTy t)
+  | .option t => mixHash 9 (hashTy t)
+  | .result a b => mixHash (mixHash 10 (hashTy a)) (hashTy b)
+  | .task t => mixHash 11 (hashTy t)
+  | .settled t => mixHash 12 (hashTy t)
+  | .array t => mixHash 13 (hashTy t)
+  | .dict a b => mixHash (mixHash 14 (hashTy a)) (hashTy b)
+  | .func _ ps qs _ t => mixHash (mixHash 15 (hashTys ps)) (mixHash (hashTys qs) (hashTy t))
+  | .signal _ ts => mixHash 16 (hashTys ts)
+  | .record ns ts => mixHash (mixHash 17 (hash ns)) (hashTys ts)
+  | .param p => mixHash 18 (hash p)
+
+def hashTys : List Types.Ty → UInt64
+  | [] => 19
+  | t :: ts => mixHash (hashTy t) (hashTys ts)
+
+end
+
+instance : Hashable Types.Ty := ⟨hashTy⟩
+
+/-- What a row is found by. A `Lean.Name` has its hash ready, so nothing is put together
+or read through to find a row that is there. Names of the compiler's own are strings,
+`text.concat`; a declaration's rows go by its place, `member 2 7`. -/
+structure RowKey where
+  name  : Lean.Name
+  types : Array TyId := #[]
+  deriving BEq, Hashable
+
+/-- The row that `what` has for the declaration `d`. -/
+def RowKey.of (what : Lean.Name) (d : Types.DeclId) : RowKey := ⟨.num (.num what d.file.toNat) d.path.toNat, #[]⟩
 
 /-- Rows of one kind, each once by its name and its types. -/
 structure Rows (α : Type) where
@@ -75,7 +115,7 @@ def named (n : String) (args : Array TyId := #[]) (held : Bool := false) : TyId 
 def raiser (k : String) : UInt32 × Tables :=
   let (site, t) := t.named "Site"
   let (fault, t) := t.named "Fault"
-  let (i, requests) := t.requests.get (s!"rt.fail.{k}", #[]) fun _ =>
+  let (i, requests) := t.requests.get ⟨.str `rt.fail k, #[]⟩ fun _ =>
     { name := s!"rt.fail.{k}", params := #[site], take := #[], borrows := #[], yields := false, fails := some k
       replies := #[{ tag := "failed", payload := #[fault], kind := .fault }] }
   (i, { t with requests })
@@ -84,7 +124,7 @@ def raiser (k : String) : UInt32 × Tables :=
 container cannot. -/
 def copy (a : TyId) (object : Bool) : UInt32 × Tables :=
   let (fault, t) := t.named "Fault"
-  let (i, requests) := t.requests.get ("value.copy", #[a]) fun _ =>
+  let (i, requests) := t.requests.get ⟨`value.copy, #[a]⟩ fun _ =>
     { name := "value.copy", targs := #[a], params := #[a], take := #[], borrows := #[0], yields := object
       replies := #[{ tag := "done", payload := #[a] }] ++
         if object then #[{ tag := "failed", payload := #[fault], kind := .fault }] else #[] }
@@ -92,7 +132,7 @@ def copy (a : TyId) (object : Bool) : UInt32 × Tables :=
 
 /-- What lets a holding of the type go. Every type that is held has it. -/
 def drop (a : TyId) (yields : Bool) : UInt32 × Tables :=
-  let (i, requests) := t.requests.get ("value.drop", #[a]) fun _ =>
+  let (i, requests) := t.requests.get ⟨`value.drop, #[a]⟩ fun _ =>
     { name := "value.drop", targs := #[a], params := #[a], take := #[0], borrows := #[], yields, releases := true
       replies := #[{ tag := "done", payload := #[] }] }
   (i, { t with requests })
@@ -131,7 +171,12 @@ def fold (frames : List Frame) (last : Code) : Code := frames.foldl Frame.wrap l
 
 structure Writer where
   tables : Tables := {}
-  /-- Names and types of the variables, by number. -/
+  /-- The numbers of the types met so far, so that the table is asked once for each: of the
+  built-in ones by their place, of the others by the type. -/
+  builtins : Array TyId := #[]
+  numbers  : Std.HashMap Types.Ty TyId := {}
+  /-- Names and types of the variables, by number. A name is what it is made of here, and
+  whoever prints the code puts the number behind it. -/
   vars   : Array String := #[]
   types  : Array TyId := #[]
   labels : Array String := #[]
@@ -162,7 +207,7 @@ variable (w : Writer)
 
 def fresh (hint : String) (t : TyId) : EVar × Writer :=
   let x := UInt32.ofNat w.vars.size
-  (x, { w with vars := w.vars.push s!"{hint}_{x}", types := w.types.push t })
+  (x, { w with vars := w.vars.push hint, types := w.types.push t })
 
 @[inline] def push (f : Frame) : Writer := { w with frames := f :: w.frames }
 
