@@ -6,9 +6,8 @@ that work out the header of a declaration from it: `alias`, `base`, `params`,
 `cls`, `iface` and the written `type`s.
 
 A lookup asks scope by scope and stops at the first hit, so it asks for nothing
-behind it. The hit is final (02:110): an error after it does not go on
-searching. `<|>` is written throughout, since `Option.or` evaluates both sides
-and would ask for the scopes behind a hit.
+behind it (`front-test` checks this on the compiled code). The hit is final
+(02:110): an error after it does not go on searching.
 -/
 
 namespace Front
@@ -314,21 +313,31 @@ def takesVoid : Named → Bool
 def whole (void : Bool) (at_ : UInt32) (x : Named) : Res Ty :=
   if void && x == .void then .ok .void else v.put at_ x []
 
+/-- What the name `n` means in the type `t`. The cases of an enum and the static
+methods of a struct are values. -/
+def typeMeaning (under : Option DeclId) (find : Find) (t : Ty) (n : NameId) : Option Meaning :=
+  match t with
+  | .cls (.script d) args =>
+    if (v.decl? d).isSome then v.classMeaning under find d args n
+    else v.hostMeaning find (.cls (.script d)) n
+  | .cls c _ => v.hostMeaning find (.cls c) n
+  | .builtin b => v.hostMeaning find (.builtin b) n
+  | _ => some .value
+
 /-- What `x.n` names. -/
 def memberOf (sc : Scope) (find : Find) (at_ : UInt32) (x : Named) (n : NameId) : Res Named := do
-  let found ← match ← v.whole false at_ x with
-    | .cls (.script d) args =>
-      if (v.decl? d).isSome then pure (v.classMeaning sc.under find d args n)
-      else pure (v.hostMeaning find (.cls (.script d)) n)
-    | .cls c _ => pure (v.hostMeaning find (.cls c) n)
-    | .builtin b => pure (v.hostMeaning find (.builtin b) n)
-    -- Cases and static methods of the rest are values.
-    | _ => .error (.value at_)
-  match found with
-  | some (.named x) => pure x
+  let t ← v.whole false at_ x
+  match v.typeMeaning sc.under find t n with
+  | some (.named x) => .ok x
   | some .value => .error (.value at_)
   | some .failed => .error .quiet
   | none => .error (if find == .types then .error at_ (.noMember n) else .value at_)
+
+/-- The element type of a variadic tail written `...t`: `t` is an array. -/
+def restOf (at_ : UInt32) : Ty → Res (Option Ty)
+  | .array t => .ok (some t)
+  | .builtin .bareArray => .ok (some .variant)
+  | _ => .error (.error at_ .notType)
 
 mutual
 
@@ -354,19 +363,15 @@ def resolve (sc : Scope) (find : Find) : Written → Res Named
     else return .type (← v.put at_ x (← types sc (takesVoid x) args))
   | .option at_ of => do
     return .type (.option (← v.whole false at_ (← resolve sc find of)))
-  | .func at_ async req opt rest ret => do
+  | .func _ async req opt rest ret => do
     let req ← types sc false req
     let opt ← types sc false opt
-    let rest ← match rest with
-      | none => pure none
-      | some r => do
-        match ← v.whole false r.at_ (← resolve sc .types r) with
-        | .array t => pure (some t)
-        | .builtin .bareArray => pure (some .variant)
-        | _ => .error (.error at_ .notType)
-    let ret ← match ret with
-      | none => pure .void
-      | some r => do v.whole true r.at_ (← resolve sc .types r)
+    let rest ← (match rest with
+      | none => .ok none
+      | some r => do restOf r.at_ (← v.whole false r.at_ (← resolve sc .types r)) : Res (Option Ty))
+    let ret ← (match ret with
+      | none => .ok .void
+      | some r => do v.whole true r.at_ (← resolve sc .types r) : Res Ty)
     return .type (Ty.mkFunc async req opt rest ret)
   | .value at_ => .error (.value at_)
   | .hole _ => .error .quiet
@@ -453,8 +458,9 @@ def solveIfaces (d : DeclId) (ws : List Written) : List IfaceApp × Bool × Erro
     | .ok _ => (is, true, (w.at_, .notType) :: es)
     | .error e => (is, true, Fail.report e ++ es)
 
-def ifaceDepth (is : List IfaceApp) : Nat :=
-  is.foldr (init := 0) fun i n => max n (((v.iface? i.iface).elim 0 (·.depth)) + 1)
+/-- One more than the deepest of `is`, 0 if there is none. -/
+def depthOver (is : List IfaceApp) : Nat :=
+  is.foldr (init := 0) fun i n => max n (v.ifaceDepth i.iface + 1)
 
 /-- An interface that `is` names has a fault. -/
 def ifacesFault (is : List IfaceApp) : Bool := is.any fun i => (v.item (.iface i.iface)).fault
@@ -470,13 +476,13 @@ def solveCls (c : DeclId) (ifaces : List Written) : Header ClassLinks × Errors 
   let found := v.item (.base c)
   let b := found.getD v.object
   (⟨{ base := b, implements := is
-      depth := max (((v.cls? b.cls).elim 0 (·.depth)) + 1) (v.ifaceDepth is) },
+      depth := max (v.classDepth b.cls + 1) (v.depthOver is) },
     found.isNone || wrong || v.classFault b.cls || v.ifacesFault is⟩, es)
 
 /-- `iface i`, from its `extends`. -/
 def solveIface (i : DeclId) (parents : List Written) : Header IfaceLinks × Errors :=
   let (is, wrong, es) := v.solveIfaces i parents
-  (⟨{ parents := is, depth := v.ifaceDepth is }, wrong || v.ifacesFault is⟩, es)
+  (⟨{ parents := is, depth := v.depthOver is }, wrong || v.ifacesFault is⟩, es)
 
 /-- A written `type d p`. Only a result may be `void`. No signal type can be
 written (02:184), so it has no parameter names to keep. -/

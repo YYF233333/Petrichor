@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Front", "AdmitGate", "corek-test", "coree-test"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Front", "AdmitGate", "corek-test", "coree-test", "front-test"]
 
 [leanOptions]
 autoImplicit = false
@@ -26,6 +26,12 @@ moreLeanArgs = ["-j1", "-M1200"]
 [[lean_exe]]
 name = "coree-test"
 root = "MainE"
+moreLeanArgs = ["-j1", "-M1200"]
+
+# Works sample projects out as C++ does and checks the order of its questions.
+[[lean_exe]]
+name = "front-test"
+root = "FrontTest"
 moreLeanArgs = ["-j1", "-M1200"]
 
 # Lean's Core-K semantics on the runs of tests/exec/runs.txt, the cases the

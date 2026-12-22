@@ -613,6 +613,17 @@ def cls? (c : ClassRef) : Option ClassEntry :=
       else none
     | none => (v.fact (.hostClass c)).map (·.entry)
 
+/-- How far up the walk from a class or an interface can go. What needs only
+this asks here: the whole entry also asks for constraints. -/
+def classDepth (c : ClassRef) : Nat :=
+  match c with
+  | .script d =>
+    if (v.decl? d).isSome then (v.item (.cls d)).says.depth
+    else (v.fact (.hostClass c)).elim 0 (·.depth)
+  | .engine _ => (v.fact (.hostClass c)).elim 0 (·.depth)
+
+def ifaceDepth (i : DeclId) : Nat := (v.item (.iface i)).says.depth
+
 def iface? (i : DeclId) : Option IfaceEntry :=
   match v.decl? i with
   | some e =>
@@ -747,9 +758,9 @@ def publicAbove (n : NameId) : Nat → DeclId → Bool
   | 0, _ => false
   | k + 1, d =>
     (v.fact (.named d n)).any (fun m => (v.decl? m).any fun e => e.kind == .func && e.pub) ||
-    match (v.cls? (.script d)).bind (·.base) with
-    | some { cls := .script b, .. } => publicAbove n k b
-    | _ => false
+    match (v.item (.cls d)).says.base.cls with
+    | .script b => publicAbove n k b
+    | .engine _ => false
 
 /-- What the declaration `m` of `d` says of its name. None where a type of it
 has an error: nothing is then compared. -/
@@ -764,8 +775,8 @@ def scriptMember? (d m : DeclId) (e : Decl) : Option Member :=
   | .func =>
     if e.static then some ⟨pub, .other⟩
     else (v.sigView? m).map fun s =>
-      ⟨pub || match v.cls? (.script d) with
-          | some c => v.publicAbove ((e.name).getD (v.name "")) (c.depth + 1) d
+      ⟨pub || match e.name with
+          | some n => v.publicAbove n (v.classDepth (.script d) + 1) d
           | none => false,
         .method ⟨v.ownParams m, s.sig⟩ false⟩
   | .signal => (v.paramViews m e).map fun ps => ⟨pub, .signal (ps.map (·.2.ty))⟩

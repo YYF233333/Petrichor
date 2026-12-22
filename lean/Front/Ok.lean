@@ -55,17 +55,32 @@ def HostMember.tys : HostMember → List Ty
 /-- The class exists, here or on the host's side. -/
 def DeclView.declared (v : DeclView) (c : ClassRef) : Prop := (v.cls? c).isSome = true
 
+/-- No declaration around `d` has type parameters. -/
+def DeclView.free (v : DeclView) (d : DeclId) : Prop := ∀ a ∈ v.around d, a = d ∨ v.arity a = 0
+
 /-- The class of a file, or of the host. -/
 def DeclView.topClass (v : DeclView) (c : ClassRef) : Prop :=
-  v.declared c ∧ ∀ d, c = .script d → (v.decl? d).isSome = true → v.around d = [d]
+  v.declared c ∧ ∀ d, c = .script d → (v.decl? d).isSome = true → v.free d
 
 /-- An enum of the engine that the relations know. -/
 def DeclView.openEnum (v : DeclView) (o : Option NameId) (n : NameId) : Prop :=
   ∃ e, v.fact (.hostEnum o n) = some e ∧ e.bitfield = false
 
+/-- The names that rules of the language mention. -/
+def fixedNames : List String :=
+  ["Object", "RefCounted", "Resource", "PackedScene", "Node", "ConversionError", "CancelReason",
+   "_init", "_static_init", "readonly"] ++ languageType.builtins.map (·.1)
+
+/-- A premise that no Lean code establishes, so `Front/Proof/Sample.lean` shows a
+project that meets it together with `ItemsOk`. -/
 structure FactsOk (v : DeclView) : Prop where
-  /-- The interner. -/
-  text : ∀ s, v.fact (.text (v.name s)) = s
+  /-- The interner gives each text one number. It has 2^32, so this is said of
+  the texts that are asked for: the fixed ones, and `_0`, `_1`, ... as far as
+  a signal has parameters. -/
+  fixed : ∀ s ∈ fixedNames, v.fact (.text (v.name s)) = s
+  positional : ∀ i < 65536, v.fact (.text (v.hier.positional i)) = s!"_{i}"
+  texts : ∀ d d' e e' n n', v.decl? d = some e → v.decl? d' = some e' → e.name = some n →
+    e'.name = some n' → v.fact (.text n) = v.fact (.text n') → n = n'
   /-- A path extends its parent's, which got the smaller number. -/
   parent : ∀ d e p, v.decl? d = some e → e.parent = some p →
     p.file = d.file ∧ p.path < d.path ∧ ∃ pe, v.decl? p = some pe ∧ e.kind.inside pe.kind = true
@@ -78,7 +93,7 @@ structure FactsOk (v : DeclView) : Prop where
     e.parent = some p ∧ (p = d ∨ e.kind = .case ∧
       ∃ pe, v.decl? p = some pe ∧ pe.kind = .enum_ ∧ pe.name = none ∧ pe.parent = some d)
   /-- The enum's kind (02:51): only then have its cases fields. -/
-  payload : ∀ d e, v.decl? d = some e → e.payload = false →
+  payload : ∀ d e, v.decl? d = some e → e.kind = .enum_ → e.payload = false →
     ∀ c, c ∈ v.fact (.members d) → v.fact (.members c) = []
   hostUp : ∀ c h b, v.fact (.hostClass c) = some h → h.base = some b →
     ∃ g, v.fact (.hostClass b) = some g ∧ g.depth < h.depth
@@ -96,7 +111,7 @@ structure FactsOk (v : DeclView) : Prop where
     ∃ h, v.fact (.hostClass (.engine (v.name c))) = some h ∧ h.base = some (.engine (v.name b))
   global : ∀ n g, g ∈ v.fact (.global n) →
     match g with
-    | .decl d => ∃ e, v.decl? d = some e ∧ e.kind.isType = true ∧ v.around d = [d]
+    | .decl d => (∃ e, v.decl? d = some e ∧ e.kind.isType = true) ∧ v.free d
     | .autoload (some c) | .host c => v.topClass c
     | .enum_ bitfield => bitfield = false → v.openEnum none n
     | .const t _ => ShapedTy v.hier [] t.ty
