@@ -31,7 +31,7 @@ ROOT = HERE.parents[1]
 KINDS = re.compile(r"^fault (\w+)", re.M).findall((ROOT / "tests" / "core-e" / "pending" / "methods.txt").read_text(encoding="utf-8"))
 STEPS = re.compile(r"release build|new|frame|call \w+\(.*\)")
 NEEDS = " needs Godot"
-WRITTEN = " written with CR LF"
+WRITTEN = (" written with CR LF", " written in Latin-1")
 APART = "#> each case is a program"
 ADDRESS = r"\d(?:\.\d+)+(?:[a-z]\d*)*"
 GODOT = "Godot 4.8"
@@ -102,7 +102,7 @@ def files():
 
 def scenes():
     """The files of the programs that are Godot's, whose comments start with `;`."""
-    return sorted([*HERE.glob("*/*/*.tscn"), *HERE.glob("*/*/project.godot")])
+    return sorted([*HERE.glob("*/*/*.tscn"), *HERE.glob("*/*/*.tres"), *HERE.glob("*/*/project.godot")])
 
 
 def program(path):
@@ -148,7 +148,7 @@ def malformed(case, code, refused):
     where = f"{path.relative_to(HERE).as_posix()}:"
     if not named:
         yield f"{where}{number}: no line with rules above this one"
-    if lines and lines[0][1] in (NEEDS, WRITTEN):
+    if lines and lines[0][1] in (NEEDS, *WRITTEN):
         lines = lines[1:]
     if bool(lines) == refused:
         yield f"{where}{number}: " + ("a step in a program with errors" if lines else "no step")

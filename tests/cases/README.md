@@ -109,7 +109,8 @@ neither Godot nor a model of these leaves out the cases with this line.
 
 A line `#> written with CR LF` in the same place asks the runner to write the
 file with a byte order mark in front and CR LF at the ends of its lines. The
-repository keeps every file without them.
+repository keeps every file without them. A line `#> written in Latin-1` asks for
+the file in that encoding, which is not UTF-8 where it has an accent.
 
 A runner adds no code to a program: the host can call the methods marked
 `@reflect`, as any host may. A runner that cannot take a step yet leaves out the
