@@ -707,8 +707,14 @@ def membersOf (d : DeclId) (k : DeclKind) : List (NameId × DeclId) :=
       if kind == k then (n, m) :: rest.filter (·.1 != n) else rest
     | _ => rest
 
-/-- The type of a part, `Variant` in place of one that has an error. -/
-def partTy (d : DeclId) (p : Part) : Ty := ((v.item (.type d p)).map TyN.ty).getD .variant
+/-- The type of a part, or `int` in place of one that has an error.
+
+Only a demand may rest on that (`Out.Judge.demand`): that a type is ordered, can
+be encoded or built, or meets a constraint. `int` does all of it, so where the
+answer is no, it is no whatever the type should have been. A yes says nothing if
+such a part has a say in it. Whoever goes on with a yes, or compares the type with
+another one, as members of classes and interfaces are, asks the item itself. -/
+def partTy (d : DeclId) (p : Part) : Ty := ((v.item (.type d p)).map TyN.ty).getD (.builtin .int)
 
 def cls? (c : ClassRef) : Option ClassEntry :=
   match c with
@@ -771,7 +777,8 @@ def enum? (d : DeclId) : Option EnumEntry :=
 def fieldTy? (s : DeclId) (n : NameId) : Option Ty :=
   (v.firstOf .field (v.fact (.named s n))).map (v.partTy · .value)
 
-/-- The number of a case, 0 in place of one that has an error. -/
+/-- The number of a case, or 0 in place of one that has an error. A demand may
+rest on that as on `partTy`: an enum with a 0 has a default value (§2.2). -/
 def caseNumber? (e : DeclId) (n : NameId) : Option Int64 :=
   (v.firstOf .case (v.fact (.named e n))).map fun c =>
     match v.item (.const c) with
