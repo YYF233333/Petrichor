@@ -353,7 +353,7 @@ private theorem load_build (d : Step cx c) (wrap : GenWrapGoal) {sid : UInt32}
     (hc : c.ctl = .exec (.load sid) l as) : Builds cx c (gen cx c) (Implements cx c) := by
   have hr : c.ctl.rank cx.quiet = 1 := by rw [hc]; rfl
   have hctl := hc
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc
   subst ctl
   rw [gen.eq_def]
@@ -650,10 +650,10 @@ private def askTarget (cx : LCx) (c : Cfg) (as : List Atom) (rq : Request) (held
 private theorem ask_build (d : Step cx c) (wrap : GenWrapGoal) (hs : checkSigma cx.sig = .ok ())
     {r : UInt32} (hc : c.ctl = .exec (.ask r) l as) : Builds cx c (gen cx c) (Implements cx c) := by
   have hctl := hc
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc
   subst ctl
-  let c : Cfg := ⟨.exec (.ask r) l as, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  let c : Cfg := ⟨.exec (.ask r) l as, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   rw [gen.eq_def]
   dsimp only
   cases hr : cx.sig.requests[r.toNat]? with
@@ -664,6 +664,8 @@ private theorem ask_build (d : Step cx c) (wrap : GenWrapGoal) (hs : checkSigma 
     cases ht : takeS held as rq.take.toList with
     | none => exact throw_build
     | some rest =>
+      apply need_build
+      intro _
       apply need_build
       intro _
       apply need_build
@@ -702,10 +704,10 @@ private def callTarget (cx : LCx) (c : Cfg) (as : List Atom) (ce : Contract) (he
 private theorem direct_build (d : Step cx c) (wrap : GenWrapGoal) {f : UInt32}
     (hc : c.ctl = .exec (.direct f) l as) : Builds cx c (gen cx c) (Implements cx c) := by
   have hctl := hc
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc
   subst ctl
-  let c : Cfg := ⟨.exec (.direct f) l as, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  let c : Cfg := ⟨.exec (.direct f) l as, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   rw [gen.eq_def]
   dsimp only
   cases hf : cx.p.entries[f.toNat]? with
@@ -733,6 +735,8 @@ private theorem direct_build (d : Step cx c) (wrap : GenWrapGoal) {f : UInt32}
       cases ht : takeS held as (cx.sig.ownPos ce.inputs).toList with
       | none => exact throw_build
       | some rest =>
+        apply need_build
+        intro _
         apply read_build
         · apply read_loop
           intro x _

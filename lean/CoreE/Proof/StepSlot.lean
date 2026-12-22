@@ -50,13 +50,13 @@ private theorem error_rel {r : UInt32}
           todo := fun _ _ e => by cases e
           ctlTags := by intro ev hev t ht; simp [Ctl.evs] at hev; subst hev; cases ht }
 
-private theorem ret_rel {ev : EV} {gam : Array (Option Atom)}
+private theorem ret_rel {ev : EV} {gam : Array (Option Atom)} {loans : List (VarId × VarId)}
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec o l as) (hr : st.status = .run)
     (hv : VAgree (Match.ctx σ st c fr) ev (.var x)) (ht : ev.Below st.tags)
     (hg : Agree (Match.ctx σ st c fr) gam vs)
-    (code : CodeAt cx ke T W store { c with ctl := .ret [.var x], gam } fr) :
+    (code : CodeAt cx ke T W store { c with ctl := .ret [.var x], gam, loans } fr) :
     SimRel cx ke T W eid ({ st with ctl := .ret [ev], store }, tr) (single fr store tr) := by
-  refine ⟨rfl, hr, rfl, fun _ => ⟨{ c with ctl := .ret [.var x], gam }, fr, rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩
+  refine ⟨rfl, hr, rfl, fun _ => ⟨{ c with ctl := .ret [.var x], gam, loans }, fr, rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩
   exact { toAgrees := { A with agree := hg, kont := by simpa only [KontOk, hc, Match.ctx] using A.kont }
           code := code
           ctl := LRel.cons hv LRel.nil
@@ -64,11 +64,11 @@ private theorem ret_rel {ev : EV} {gam : Array (Option Atom)}
           todo := fun _ _ e => by cases e
           ctlTags := by simpa only [Ctl.evs, List.forall_mem_singleton] using ht }
 
-private theorem plain {gam : Array (Option Atom)}
+private theorem plain {gam : Array (Option Atom)} {loans : List (VarId × VarId)}
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec o l as) (hr : st.status = .run)
     (hx : x ∉ c.live) (hv : evalAtom fr.env (.var x) = some v)
     (hg : Agree (Match.ctx σ st c fr) gam vs)
-    (code : CodeAt cx ke T W store { c with ctl := .ret [.var x], gam } fr) :
+    (code : CodeAt cx ke T W store { c with ctl := .ret [.var x], gam, loans } fr) :
     SimRel cx ke T W eid ({ st with ctl := .ret [{ v }], store }, tr) (single fr store tr) := by
   exact ret_rel A hc hr (.plain hv hx) (fun _ ht => by cases ht) hg code
 
@@ -622,6 +622,15 @@ private theorem swap_in_step {rest : List Stmt} {a : Atom}
     simp only [ho] at next ⊢
     exact plain A1 hc run hx hv (agree_forget A1.agree _) (Or.inl ⟨blk, hb, next⟩)
 
+/-- An operand that the lowering has among its holdings has one in Core-E. -/
+private theorem heldTag_of {ev : EV} {a : Atom} (ha : VAgree (Match.ctx σ st c fr) ev a)
+    (held : heldVar c.held a = true) : ∃ t, heldTag st.held ev = some t := by
+  cases a with
+  | lit => cases held
+  | var y =>
+    obtain ⟨t, tag, -, hh⟩ := ha.2.2 y rfl held
+    exact ⟨t, Option.filter_eq_some_iff.mpr ⟨tag, by simpa [Match.ctx] using hh⟩⟩
+
 private def slotOrValue : Op → Prop
   | .load _ | .swapIn _ | .swapOut _ | .full _ | .empty _ | .view _ => True
   | _ => False
@@ -661,15 +670,15 @@ private theorem execute (S : Setting cx ke T W eid es h) (run : st.status = .run
         simp [eventK, hblk, hp, hq, execStmt, hk, opRef, evalAtoms, val, stepE, run, he, pass]
         rw [← hend] at next
         exact moved A1 hc run hx hv ht arg' rfl (Or.inl ⟨blk, hb, next⟩)
-  | @view _ ty _ a x _ _ hc' kind hx ht _ next =>
+  | @view _ ty _ a x _ _ hc' kind hx ht held next =>
     rw [hc] at hc'; cases hc'; subst ed
     cases ha with
     | @cons ev _ _ _ arg tail =>
       cases tail
       have val : evalAtom fr.env a = some ev.v := arg.1
-      obtain ⟨bt, hk⟩ : ∃ bt, (kprog cx es).kindOf ty = .cls bt := by
+      have hk : (∃ r, (kprog cx es).kindOf ty = .cls r) ∨ ∃ b, (kprog cx es).kindOf ty = .unowned b := by
         rw [show (kprog cx es).kindOf ty = cx.sig.kindOf ty from kindOf_entries es ty]
-        cases e : cx.sig.kindOf ty <;> simp_all [Kind.isCls]
+        exact kind.imp_left fun h => by cases e : cx.sig.kindOf ty <;> simp_all [Kind.isCls]
       obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ :=
         statement (tr := tr) S A hc hb hss hx (cx.sig.viewVal ty ev.v)
       have ha' := args_written hc hx (LRel.cons arg LRel.nil) (cx.sig.viewVal ty ev.v)
@@ -678,11 +687,19 @@ private theorem execute (S : Setting cx ke T W eid es h) (run : st.status = .run
         refine .one (fun _ => rfl) ?_
         rw [step]
         rw [tE_quiet run (by simp [eventE, run, he, pass]) (by simp [waitsE, he])]
-        simp [eventK, hblk, hp, hq, execStmt, hk, opRef, evalAtoms, val, stepE, run, he, pass, viewVal_entries]
+        have pure : execStmt (kprog cx es) ⟨[fr], st.store, .run⟩ fr [] (.pure x ty (opRef "view" noRef) #[a]) =
+            (single (written fr x (cx.sig.viewVal ty ev.v)) st.store tr).1 := by
+          rcases hk with ⟨_, hk⟩ | ⟨_, hk⟩ <;>
+            simp [execStmt, hk, opRef, evalAtoms, val, viewVal_entries, single, written]
+        rw [pure]
+        simp [eventK, hblk, hp, hq, stepE, run, he, pass]
         rw [← hend] at next
         simp only [execE, viewCfg, LCx.sig] at next ⊢
         by_cases ho : cx.p.sigma.owns ty = true <;> simp only [ho, Bool.false_eq_true, ↓reduceIte] at next ⊢
-        · exact moved A1 hc run hx hv ht arg' (viewVal_tokens _ _) (Or.inl ⟨blk, hb, next⟩)
+        · have moves := moved (tr := tr) A1 hc run hx hv ht arg' (viewVal_tokens _ _) (Or.inl ⟨blk, hb, next⟩)
+          obtain ⟨t, tag⟩ : ∃ t, heldTag st.held ev = some t := heldTag_of arg (held ho)
+          rw [tag] at moves ⊢
+          exact moves
         · exact plain A1 hc run hx hv A1.agree (Or.inl ⟨blk, hb, next⟩)
   | @empty _ ty b _ x _ _ hc' kind hx ht next =>
     rw [hc] at hc'; cases hc'; subst ed
