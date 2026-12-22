@@ -20,3 +20,4 @@ import Front.Out
 import Front.OutSample
 import Front.Proof.OutSample
 import Front.Proof.Judge
+import Front.Proof.Quiet
