@@ -25,12 +25,6 @@ private def plan (r : Raw) : Plan := ⟨r.2.1, r.2.2.2⟩
 variable {cx : LCx} {c : Cfg} {s t u sf : GS} {b : BlockId} {live : List VarId}
   {ks : Taken} {ds : List Defn} {rs : List Raw}
 
-private theorem need_eq {v : Bool} {msg : String} (h : need v msg s = .ok ((), t)) :
-    v = true ∧ s = t := by
-  cases v
-  · cases h
-  · exact ⟨rfl, (pure_ok (x := ()) h).2⟩
-
 private def Bound (s : GS) (vs : List VarId) := ∀ v ∈ vs, v.toNat < s.names.size
 
 private theorem Bound.mono {vs : List VarId} (h : Bound s vs) (g : Grows s t) : Bound t vs :=
@@ -144,7 +138,7 @@ private theorem resolve_all {ys : List EVar}
     unfold resolveAt at hp
     obtain ⟨a, _, h1, hp⟩ := bind_ok hp
     obtain ⟨⟨⟩, _, h2, hp⟩ := bind_ok hp
-    obtain ⟨held, rfl⟩ := need_eq h2
+    obtain ⟨held, rfl⟩ := need_ok h2
     obtain ⟨rfl, rfl⟩ := pure_ok hp
     cases a with
     | lit => cases held
@@ -906,13 +900,13 @@ private theorem gen_join_ok {x : Expr} (hf : GenFreshGoal) (hc : c.ctl = .eval (
   rw [gen_join hc] at h
   unfold genJoin at h
   obtain ⟨⟨⟩, _, ht, h⟩ := bind_ok h
-  obtain ⟨_, rfl⟩ := need_eq ht
+  obtain ⟨_, rfl⟩ := need_ok ht
   obtain ⟨⟨⟩, _, hm, h⟩ := bind_ok h
-  obtain ⟨_, rfl⟩ := need_eq hm
+  obtain ⟨_, rfl⟩ := need_ok hm
   obtain ⟨ks, _, hks, h⟩ := bind_ok h
   obtain ⟨ak, all, rfl⟩ := resolve_all hks
   obtain ⟨⟨⟩, _, hu, h⟩ := bind_ok h
-  obtain ⟨un, rfl⟩ := need_eq hu
+  obtain ⟨un, rfl⟩ := need_ok hu
   obtain ⟨b, s₀, hb, h⟩ := bind_ok h
   obtain ⟨rs, sp, hp, h⟩ := bind_ok h
   obtain ⟨⟨⟩, sl, hl, h⟩ := bind_ok h

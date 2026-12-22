@@ -100,14 +100,6 @@ private theorem checkExit_ok {a : Atom} (he : checkExit cx .fault a s = .ok ((),
   | var => cases hk; rfl
   | lit l => cases l <;> cases hk <;> rfl
 
-private theorem leave_vars (held : List (Nat × VarId)) (d : Nat) (keep : List VarId) :
-    (leaveToS held d keep).1.map Prod.snd = held.map Prod.snd := by
-  simp only [leaveToS, List.map_map]
-  apply List.map_congr_left
-  rintro ⟨l, x⟩ _
-  simp only [Function.comp]
-  split <;> rfl
-
 private theorem jump_ctl (hw : WF c s) (hj : JumpOk s.T c h as j) :
     CtlOk cx (jumpCfg c j h as) s := by
   have hn : ((leaveToS c.held j.lvl (heldArgs j as)).1.map Prod.snd).Nodup := by

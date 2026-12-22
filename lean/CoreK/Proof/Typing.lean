@@ -408,25 +408,32 @@ theorem inputOk_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {a : At
     exact ofKind_of_fits hu rfl ht
   · exact atomOk_eval hcx henv ArmOk.empty hs h
 
+/-- Atoms that each have a value with `P` have a list of such values. -/
+theorem atoms_eval_each {env : Env} {as : Array Atom} {P : Nat → Value → Prop}
+    (each : ∀ j (hj : j < as.size), ∃ v, evalAtom env as[j] = some v ∧ P j v) :
+    ∃ vs, evalAtoms env as.toList = some vs ∧ vs.length = as.size ∧ ∀ j (h : j < vs.length), P j vs[j] := by
+  obtain ⟨vs, hvs⟩ := evalAtoms_of_get (env := env) (as := as.toList)
+    (fun j hj => by obtain ⟨v, hv, -⟩ := each j (by simpa using hj); exact ⟨v, by simpa using hv⟩)
+  obtain ⟨hl, hg⟩ := evalAtoms_spec hvs
+  replace hl : vs.length = as.size := by simpa using hl
+  refine ⟨vs, hvs, hl, fun j h => ?_⟩
+  obtain ⟨v, hv, hp⟩ := each j (hl ▸ h)
+  have := hg j (by simpa [hl] using h) h
+  rw [Array.getElem_toList, hv] at this
+  cases this
+  exact hp
+
 /-- Each argument check yields a list of values with the required shapes. -/
 theorem atoms_eval_of_typed {env : Env} {as : Array Atom} {ts : Array TyId} (hlen : as.size = ts.size)
     (h : ∀ j, j < as.size → ∃ v, evalAtom env (as[j]?.getD (.lit .none)) = some v ∧
       p.Fits v (ts[j]?.getD noRef)) :
     ∃ vs, evalAtoms env as.toList = some vs ∧ p.FitsList vs ts.toList := by
-  have each : ∀ j (hj : j < as.size), ∃ v, evalAtom env as[j] = some v ∧ p.Fits v ts[j] := by
-    intro j hj
+  have each (j) (hj : j < as.size) : ∃ v, evalAtom env as[j] = some v ∧ p.Fits v (ts[j]?.getD noRef) := by
     have := h j hj
-    rw [Array.getElem?_eq_getElem hj, Array.getElem?_eq_getElem (hlen ▸ hj)] at this
-    exact this
-  obtain ⟨vs, hvs⟩ := evalAtoms_of_get (env := env) (as := as.toList)
-    (fun j hj => by obtain ⟨v, hv, -⟩ := each j (by simpa using hj); exact ⟨v, by simpa using hv⟩)
-  obtain ⟨hl, hg⟩ := evalAtoms_spec hvs
+    rwa [Array.getElem?_eq_getElem hj, Option.getD_some] at this
+  obtain ⟨vs, hvs, hl, hg⟩ := atoms_eval_each each
   refine ⟨vs, hvs, by simp [hl, hlen], fun j h1 h2 => ?_⟩
-  have hj : j < as.size := by simp at hl; omega
-  obtain ⟨v, hv, ht⟩ := each j hj
-  have := hg j (by simpa using hj) h1
-  simp only [Array.getElem_toList] at this ⊢
-  rw [hv] at this; cases this; exact ht
+  simpa [Array.getElem?_eq_getElem (show j < ts.size by simpa using h2)] using hg j h1
 
 theorem atoms_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {arm : ArmCtx} {env : Env}
     {as : Array Atom} {ts : Array TyId}

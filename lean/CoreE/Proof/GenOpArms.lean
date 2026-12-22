@@ -176,15 +176,8 @@ private theorem read_loop {xs : List α} {f : α → β → GenM (ForInStep β)}
     · exact read_pure
     · exact ih
 
-private theorem need_eq {b : Bool} {msg : String} {a : Unit}
-    (h : need b msg s = .ok (a, t)) : s = t ∧ b = true := by
-  unfold need at h
-  split at h
-  · exact ⟨(pure_ok h).2, by assumption⟩
-  · cases h
-
 private theorem read_need {b : Bool} {msg : String} : Reads (need b msg) :=
-  fun h => (need_eq h).1
+  fun h => (need_ok h).2
 
 private theorem read_fits {a : Atom} {ty : TyId} : Reads (fits cx a ty) := by
   cases a <;> intro s t x h <;> cases h <;> rfl
@@ -206,7 +199,7 @@ private theorem need_build {b : Bool} {msg : String} {f : Unit → GenM α} {P :
     (hf : b = true → Builds cx c (f ()) P) : Builds cx c (need b msg >>= f) P := by
   intro s t a hs hw h
   obtain ⟨⟨⟩, u, h1, h2⟩ := bind_ok h
-  obtain ⟨rfl, hb⟩ := need_eq h1
+  obtain ⟨hb, rfl⟩ := need_ok h1
   exact hf hb hs hw h2
 
 private theorem args_build {as : List Atom} {ts : List TyId} {lent : List Nat} {msg : String}
@@ -221,16 +214,6 @@ private theorem args_build {as : List Atom} {ts : List TyId} {lent : List Nat} {
   by_cases hi : lent.contains i = true <;> simp only [hi, ↓reduceIte]
   · exact read_bind read_lends fun _ => read_bind read_need fun _ => read_pure
   · exact read_bind read_fits fun _ => read_bind read_need fun _ => read_pure
-
-private theorem raiser_eq {k : String} {r : {r // cx.quiet r = true}}
-    (h : raiser cx k s = .ok (r,t)) : s = t ∧ cx.p.failOf k = some r.val := by
-  cases he : cx.p.failOf k with
-  | none => simp only [raiser, he] at h; cases h
-  | some x =>
-    by_cases hq : cx.quiet x = true <;> simp only [raiser, he, hq, ↓reduceDIte] at h
-    · obtain ⟨rfl, rfl⟩ := pure_ok h
-      exact ⟨rfl, rfl⟩
-    · cases h
 
 private def Raises (cx : LCx) (p : Fact × String) (q : Raiser cx) : Prop :=
   p.1 = q.val.1 ∧ cx.p.failOf p.2 = some q.val.2
@@ -249,10 +232,10 @@ private theorem raisers_ok {cs : List (Fact × String)} {rs : List (Raiser cx)}
     obtain ⟨_, _, hget, hq⟩ := bind_ok hq
     cases hget
     obtain ⟨_, _, hn, hq⟩ := bind_ok hq
-    obtain ⟨rfl, _⟩ := need_eq hn
+    obtain ⟨_, rfl⟩ := need_ok hn
     obtain ⟨r, v, hr, hp⟩ := bind_ok hq
     obtain ⟨rfl, rfl⟩ := pure_ok hp
-    obtain ⟨rfl, he⟩ := raiser_eq hr
+    obtain ⟨he, rfl⟩ := raiser_ok hr
     obtain ⟨qs, w, ht, ha⟩ := bind_ok h
     obtain ⟨rfl, rfl⟩ := pure_ok ha
     obtain ⟨rfl, hrel⟩ := ih ht
@@ -363,7 +346,7 @@ private theorem raiser_build {k : String} {f : {r // cx.quiet r = true} → GenM
     Builds cx c (raiser cx k >>= f) P := by
   intro s t a hs hw h
   obtain ⟨r, u, hra, h⟩ := bind_ok h
-  obtain ⟨rfl, he⟩ := raiser_eq hra
+  obtain ⟨he, rfl⟩ := raiser_ok hra
   exact hf r he hs hw h
 
 private theorem load_build (d : Step cx c) (wrap : GenWrapGoal) {sid : UInt32}

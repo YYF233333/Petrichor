@@ -13,33 +13,11 @@ private abbrev Tags := List (String × List TyId)
 variable {cx : LCx} {c : Cfg} {s t : GS} {x : VarId} {arms : List EArm}
   {k : List SFrame} {ps : List VarId} {tys : List TyId} {tags : Tags}
 
-/-- A name read after the arm binders came from the old environment or the payload. -/
-private theorem bind_mem {gam : Array (Option Atom)} {xs : List EVar} {v : VarId}
-    (hm : some (Atom.var v) ∈ bindG gam xs (ps.map .var)) :
-    some (Atom.var v) ∈ gam ∨ v ∈ ps := by
-  induction xs generalizing gam ps with
-  | nil => exact .inl hm
-  | cons y ys ih =>
-    cases ps with
-    | nil => exact .inl hm
-    | cons z zs =>
-      rw [List.map_cons, bindG] at hm
-      rcases ih hm with h | h
-      · obtain ⟨i, hi⟩ := Array.mem_iff_getElem?.mp h
-        rw [Array.getElem?_setIfInBounds] at hi
-        split at hi
-        · split at hi
-          · cases hi
-            exact .inr (List.mem_cons_self ..)
-          · contradiction
-        · exact .inl (Array.mem_of_getElem? hi)
-      · exact .inr (List.mem_cons_of_mem _ h)
-
 private theorem gam_mem {gam : Array (Option Atom)} {ks : List VarId} {xs : List EVar} {v : VarId}
     (hm : v ∈ atomVars ((bindG (forget gam ks) xs (ps.map .var)).toList.filterMap id)) :
     v ∈ atomVars (gam.toList.filterMap id) ∨ v ∈ ps := by
   simp only [mem_atomVars, List.mem_filterMap, id_eq, exists_eq_right, Array.mem_toList_iff] at hm ⊢
-  rcases bind_mem hm with h | h
+  rcases (mem_bindG hm).imp_right (by simpa using ·) with h | h
   · left
     rw [forget, Array.mem_map] at h
     obtain ⟨a, ha, he⟩ := h

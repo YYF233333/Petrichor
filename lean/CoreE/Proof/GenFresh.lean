@@ -139,7 +139,7 @@ variable {cx : LCx} {c : Cfg} {s t : GS} {as : List Atom} {h : Label} {j : JInfo
   {rest : List (Nat × VarId)}
 
 theorem need_ok {b : Bool} {msg : String} (he : need b msg s = .ok ((), t)) :
-    b = true ∧ t = s := by
+    b = true ∧ s = t := by
   unfold need at he
   split at he
   · cases he
@@ -156,12 +156,39 @@ theorem need_bind_ok {α : Type} {b : Bool} {msg : String} {k : Unit → GenM α
   · cases h
   · exact ⟨rfl, h⟩
 
+theorem leave_vars (held : List (Nat × VarId)) (d : Nat) (keep : List VarId) :
+    (leaveToS held d keep).1.map Prod.snd = held.map Prod.snd := by
+  simp only [leaveToS, List.map_map]
+  apply List.map_congr_left
+  rintro ⟨l, x⟩ _
+  simp only [Function.comp]
+  split <;> rfl
+
+theorem mem_bindG {gam : Array (Option Atom)} {xs : List EVar} {as : List Atom} {a : Atom}
+    (h : some a ∈ bindG gam xs as) : some a ∈ gam ∨ a ∈ as := by
+  induction xs generalizing gam as with
+  | nil => exact .inl h
+  | cons x xs ih =>
+    cases as with
+    | nil => exact .inl h
+    | cons b as =>
+      rw [bindG] at h
+      rcases ih h with hm | hm
+      · obtain ⟨i, hi⟩ := Array.mem_iff_getElem?.mp hm
+        rw [Array.getElem?_setIfInBounds] at hi
+        split at hi
+        · split at hi
+          · cases hi; exact .inr (List.mem_cons_self ..)
+          · contradiction
+        · exact .inl (Array.mem_of_getElem? hi)
+      · exact .inr (List.mem_cons_of_mem _ hm)
+
 variable {cx : LCx} {c d : Cfg} {s t u : GS} {P Q : GS → Prop} {slot : Option Nat} {ob : Opened} {hint : String} {ty : TyId} {x : VarId}
 
 variable {q cv : VarId} {l : Loc} {sid : UInt32} {next : SPlanNext}
 
 theorem raiser_ok {k : String} {r : { x : UInt32 // cx.quiet x = true }}
-    (h : raiser cx k t = .ok (r, u)) : cx.p.failOf k = some r.val ∧ u = t := by
+    (h : raiser cx k t = .ok (r, u)) : cx.p.failOf k = some r.val ∧ t = u := by
   unfold raiser at h
   cases e : cx.p.failOf k with
   | none => rw [e] at h; cases h

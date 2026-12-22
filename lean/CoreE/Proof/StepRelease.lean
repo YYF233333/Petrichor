@@ -199,18 +199,9 @@ private theorem Cleaning.waiting (A : Cleaning cx ke T W eid σ st c fr vs a tod
 private def afterCfg (c : Cfg) (x : VarId) (ts : List VarId) (sn : SNext) : Cfg :=
   { c with ctl := .clean ts sn, held := c.held.filter (·.2 != x), gam := forget c.gam [x] }
 
-/-- Distinct tags let us remove just one holding even for repeated object ids. -/
 private theorem Cleaning.split (A : Cleaning cx ke T W eid σ st c fr vs a todo next sn) :
-    st.held.Perm (a :: st.held.filter (·.tag != a.tag)) := by
-  obtain ⟨l, r, he⟩ := List.mem_iff_append.mp (List.mem_of_find?_eq_some A.found)
-  have hp : st.held.Perm (a :: (l ++ r)) := by rw [he]; exact List.perm_middle
-  have hn := (List.nodup_cons.mp ((hp.map HoldE.tag).nodup A.unique)).1
-  have hf : (l ++ r).filter (·.tag != a.tag) = l ++ r := by
-    refine List.filter_eq_self.mpr fun b hb => bne_iff_ne.mpr fun e => ?_
-    exact hn (List.mem_map.mpr ⟨b, hb, e⟩)
-  rw [he] at hp ⊢
-  rw [List.filter_append, List.filter_cons, ite_eq_right (by simp), ← List.filter_append, hf]
-  exact hp
+    st.held.Perm (a :: st.held.filter (·.tag != a.tag)) :=
+  split_tag (List.mem_of_find?_eq_some A.found) A.unique
 
 private theorem Cleaning.tokens (A : Cleaning cx ke T W eid σ st c fr vs a todo next sn) :
     fr.held.Perm (a.val.tokens ++ (st.held.filter (·.tag != a.tag)).flatMap (·.val.tokens)) :=
