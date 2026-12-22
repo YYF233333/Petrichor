@@ -1,4 +1,5 @@
 import Front.Check.Form
+import Front.Decls
 import Std.Data.HashSet
 
 /-
@@ -21,5 +22,8 @@ def words : Std.HashSet String := .ofList
 
 /-- The type has the method in the table of §3.5.2, §3.4 or §3.3. -/
 opaque hasMethod (t : Types.View) (name : String) : Bool
+
+/-- The type has it as a static function: `Task.all`, `int.try_from`. -/
+opaque hasStatic (t : Front.Named) (name : String) : Bool
 
 end Check.Builtin
