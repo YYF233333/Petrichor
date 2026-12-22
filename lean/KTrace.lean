@@ -2,11 +2,10 @@
 `corek-trace`: the runs of tests/exec/runs.txt on Lean's Core-K semantics,
 the cases the C++ executor runs (tests/exec/test_runs.cpp).
 -/
-import CoreE.Trace
-import CoreK.Text
+import TestKit
 
 namespace KTrace
-open CoreK CoreE
+open CoreK CoreE TestKit
 
 def parseValue (text : String) : Option Value :=
   go text.length text.toSlice
@@ -64,23 +63,6 @@ def parseAnswer (p : Program) (cmd body : String) : Option Input := do
   | "stop", [r] => return .stop (← parseValue r) store
   | _, _ => none
 
-def showVs (vs : List Value) : String := ", ".intercalate (vs.map Value.show)
-
-def showStatus : Status → String
-  | .run => "running"
-  | .done k vs given handed =>
-    s!"{k.tag}({showVs vs}) gives {given}" ++ (if handed.isEmpty then "" else s!" hands {handed}")
-  | .stuck why => s!"stuck {repr why}"
-
-def showEvent (p : Program) : Event → String
-  | .load s key got => s!"load {slot s key}={got.show}"
-  | .swap s key new old => s!"swap {slot s key}:{(new.map Value.show).getD "Empty"}<-{old.show}"
-  | .ask r args => s!"{(p.requests[r.toNat]?.map (·.name)).getD "?"}({showVs args})"
-  | .park t => s!"await {t.show}"
-where
-  slot (s : UInt32) (key : List Value) : String :=
-    s!"{(p.storages[s.toNat]?.map (·.name)).getD "?"}[{showVs key}]"
-
 /-- A case in progress, with storage names resolved in its own program. -/
 structure Case where
   line : Nat
@@ -104,12 +86,8 @@ def readCase (dir : System.FilePath) (line : Nat) (body : String) : IO Case := d
   return { line, path, p, eid, args := vs }
 
 def runCase (c : Case) (events : Bool) : String :=
-  let host : THost := fun tr =>
-    let n := tr.countP fun | .ask .. | .park _ => true | _ => false
-    c.answers[n - 1]?.getD .none
-  let (st, tr) := runK c.p host 10000 (CoreK.start c.p c.eid c.args c.store)
-  let status := showStatus st.status
-  if events then "; ".intercalate (tr.map (showEvent c.p)) ++ " => " ++ status else status
+  let (st, tr) := runK c.p (scripted c.answers) 10000 (CoreK.start c.p c.eid c.args c.store)
+  if events then showRun c.p st.status tr else showStatus st.status
 
 def runFile (runs dir : System.FilePath) (printOnly : Bool) : IO UInt32 := do
   let mut current : Option Case := none

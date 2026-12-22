@@ -12,6 +12,11 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 name = "CoreE"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
+# What the test programs share.
+[[lean_lib]]
+name = "TestKit"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
 [[lean_exe]]
 name = "corek-test"
 root = "Main"

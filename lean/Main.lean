@@ -1,29 +1,10 @@
 import CoreK
+import TestKit
 
-open CoreK
+open CoreK TestKit
 
 /-- Fixtures live in `tests/core-k` at the repository root. -/
 def fixtureDir : System.FilePath := ".." / "tests" / "core-k"
-
-def kFiles (dir : System.FilePath) : IO (Array System.FilePath) := do
-  let files ← dir.readDir
-  return (files.map (·.path)).filter (·.extension == some "k") |>.qsort (·.toString < ·.toString)
-
-def name (path : System.FilePath) : String := path.fileName.getD ""
-
-def report (ok : Bool) (path : System.FilePath) (what : String) : IO Bool := do
-  IO.println s!"{if ok then "ok  " else "FAIL"} {name path}: {what}"
-  return ok
-
-def roundTrip (path : System.FilePath) : IO Bool := do
-  let text ← IO.FS.readFile path
-  match parse text with
-  | .error e => report false path e
-  | .ok p =>
-    let out := p.print
-    if out == text then return true
-    IO.FS.writeFile (path.withExtension "printed") out
-    report false path "printed text differs"
 
 def accepts (path : System.FilePath) : IO Bool := do
   match parse (← IO.FS.readFile path) with
@@ -82,13 +63,6 @@ def internalRejects : IO (Nat × Nat) := do
 
 /-! ## Runs -/
 
-def showStatus : Status → String
-  | .run => "running"
-  | .done k vs given handed =>
-    s!"{k.tag}({", ".intercalate (vs.map Value.show)}) gives {given}" ++
-      (if handed.isEmpty then "" else s!" hands {handed}")
-  | .stuck why => s!"stuck {repr why}"
-
 /-- Steps until the run ends, answering each request with the next scripted input. -/
 def runScript (p : Program) : Nat → State → List Input → State
   | 0, st, _ => st
@@ -101,18 +75,6 @@ def runScript (p : Program) : Nat → State → List Input → State
       | _, [] => st
     | _ => st
 
-structure RunCase where
-  file : String
-  entry : String
-  args : List Value
-  store : List ((String × List Value) × Value) := []
-  script : List Input := []
-  expect : String
-
-def storeOf (p : Program) (xs : List ((String × List Value) × Value)) : Store :=
-  xs.foldl (init := {}) fun m ((name, loc), v) =>
-    m.insert (UInt32.ofNat ((p.storages.findIdx? (·.name == name)).getD 0), loc) v
-
 def runCase (c : RunCase) : IO Bool := do
   let path := fixtureDir / "check" / c.file
   let .ok p := parse (← IO.FS.readFile path) | report false path "does not parse"
@@ -120,8 +82,6 @@ def runCase (c : RunCase) : IO Bool := do
   let st := runScript p 10000 (start p eid c.args (storeOf p c.store)) c.script
   let got := showStatus st.status
   report (got == c.expect) path s!"run {c.entry}: {got}"
-
-def reply (idx : Nat) (vs : List Value) : Input := .reply idx vs {}
 
 /-- Accepted programs run to their exits. Four rejected programs reach the
 stuck states the semantics defines, which shows that the soundness theorem is
@@ -174,24 +134,19 @@ def checkFile (src : String) : IO UInt32 := do
     | .ok () => IO.println "accepted"; return 0
     | .error v => IO.println v.show; return 1
 
-/-- `fmt <in> <out>` writes the canonical text of a program. -/
-def format (src dst : String) : IO UInt32 := do
-  match parse (← IO.FS.readFile src) with
-  | .error e => IO.eprintln s!"{src}: {e}"; return 1
-  | .ok p => IO.FS.writeFile dst p.print; return 0
-
 def main (args : List String) : IO UInt32 := do
-  if let ["fmt", src, dst] := args then return ← format src dst
+  if let ["fmt", src, dst] := args then return ← format parse print src dst
   if let ["check", src] := args then return ← checkFile src
   let mut total := 0
   let mut failed := 0
+  let trips := roundTrip parse print
   let groups : List (System.FilePath × (System.FilePath → IO Bool)) :=
-    [(fixtureDir / "roundtrip", roundTrip), (fixtureDir / "check" / "accept", accepts),
+    [(fixtureDir / "roundtrip", fun _ => pure true), (fixtureDir / "check" / "accept", accepts),
      (fixtureDir / "check" / "reject", rejects)]
   for (dir, run) in groups do
-    for f in ← kFiles dir do
+    for f in ← files dir "k" do
       total := total + 1
-      unless (← roundTrip f) && (← run f) do failed := failed + 1
+      unless (← trips f) && (← run f) do failed := failed + 1
   let (ran, bad) ← internalRejects
   total := total + ran
   failed := failed + bad

@@ -1,37 +1,12 @@
 import CoreE.Text
 import CoreE.Lower
 import CoreE.Trace
+import TestKit
 
-open CoreK CoreE
+open CoreK CoreE TestKit
 
 /-- Fixtures live in `tests/core-e` at the repository root. -/
 def fixtureDir : System.FilePath := ".." / "tests" / "core-e"
-
-def eFiles (dir : System.FilePath) : IO (Array System.FilePath) := do
-  let files ← dir.readDir
-  return (files.map (·.path)).filter (·.extension == some "e") |>.qsort (·.toString < ·.toString)
-
-def name (path : System.FilePath) : String := path.fileName.getD ""
-
-def report (ok : Bool) (path : System.FilePath) (what : String) : IO Bool := do
-  IO.println s!"{if ok then "ok  " else "FAIL"} {name path}: {what}"
-  return ok
-
-def roundTrip (path : System.FilePath) : IO Bool := do
-  let text ← IO.FS.readFile path
-  match CoreE.parse text with
-  | .error e => report false path e
-  | .ok p =>
-    let out := p.print
-    if out == text then return true
-    IO.FS.writeFile (path.withExtension "printed") out
-    report false path "printed text differs"
-
-/-- `fmt <in> <out>` writes the canonical text of a program. -/
-def format (src dst : String) : IO UInt32 := do
-  match CoreE.parse (← IO.FS.readFile src) with
-  | .error e => IO.eprintln s!"{src}: {e}"; return 1
-  | .ok p => IO.FS.writeFile dst p.print; return 0
 
 /-- `lower <file>` prints the Core-K lowering and its admission result. -/
 def lowerFile (src : String) : IO UInt32 := do
@@ -48,43 +23,6 @@ def lowerFile (src : String) : IO UInt32 := do
 
 /-! ## Runs -/
 
-def showVs (vs : List Value) : String := ", ".intercalate (vs.map Value.show)
-
-def showStatus : Status → String
-  | .run => "running"
-  | .done k vs given handed =>
-    s!"{k.tag}({showVs vs}) gives {given}" ++ (if handed.isEmpty then "" else s!" hands {handed}")
-  | .stuck why => s!"stuck {repr why}"
-
-def showEvent (p : EProgram) : Event → String
-  | .load s key got => s!"load {(p.sigma.storages[s.toNat]?.map (·.name)).getD "?"}[{showVs key}]={got.show}"
-  | .swap s key new old =>
-    s!"swap {(p.sigma.storages[s.toNat]?.map (·.name)).getD "?"}[{showVs key}]:{(new.map Value.show).getD "Empty"}<-{old.show}"
-  | .ask r args => s!"{(p.sigma.requests[r.toNat]?.map (·.name)).getD "?"}({showVs args})"
-  | .park t => s!"await {t.show}"
-
-def showRun (p : EProgram) (st : Status) (tr : List Event) : String :=
-  "; ".intercalate (tr.map (showEvent p)) ++ " => " ++ showStatus st
-
-/-- Answers the n-th request or wait of the trace with the n-th input. -/
-def scripted (script : List Input) : THost := fun tr =>
-  let n := (tr.filter fun | .ask .. | .park _ => true | _ => false).length
-  (script[n - 1]?).getD .none
-
-structure RunCase where
-  file : String
-  entry : String
-  args : List Value
-  store : List ((String × List Value) × Value) := []
-  script : List Input := []
-  expect : String
-
-def storeOf (p : EProgram) (xs : List ((String × List Value) × Value)) : Store :=
-  xs.foldl (init := {}) fun m ((n, loc), v) =>
-    m.insert (UInt32.ofNat ((p.sigma.storages.findIdx? (·.name == n)).getD 0), loc) v
-
-def reply (idx : Nat) (vs : List Value) : Input := .reply idx vs {}
-
 def rel : Input := reply 0 []
 
 def obj (n : UInt64) : Value := .obj n
@@ -98,12 +36,12 @@ def runBoth (c : RunCase) : IO Bool := do
   let path := fixtureDir / c.file
   let .ok p := CoreE.parse (← IO.FS.readFile path) | report false path "does not parse"
   let some eid := p.entries.findIdx? (·.name == c.entry) | report false path s!"no entry {c.entry}"
-  let store := storeOf p c.store
-  let (r, tr) := runP p (scripted c.script) 10000 (startP p eid c.args store)
-  let gotE := showRun p r.top.status tr
+  let store := storeOf p.sigma c.store
+  let (r, tr) := runP p (scripted c.script.toArray) 10000 (startP p eid c.args store)
+  let gotE := showRun p.sigma r.top.status tr
   let k := lowerE p
-  let (stK, trK) := runK k (scripted c.script) 10000 (start k eid c.args store)
-  let gotK := showRun p stK.status trK
+  let (stK, trK) := runK k (scripted c.script.toArray) 10000 (start k eid c.args store)
+  let gotK := showRun p.sigma stK.status trK
   if gotE != gotK then return ← report false path s!"{c.entry}: Core-E {gotE}, Core-K {gotK}"
   report (gotE == c.expect) path s!"{c.entry}: {gotE}"
 
@@ -142,13 +80,13 @@ def liveSlot : String := "rt.binding_live.script.Counter"
 
 /-- `body-counter.e`'s runtime slots where binding 1 of object 1 is live, objects 1
 and 2 are alive and the call depth is 0. -/
-def counterRt : List ((String × List Value) × Value) :=
+def counterRt : List Slot :=
   [((liveSlot, [ref 1 1]), .bool true), (("rt.object_alive", [obj 1]), .bool true),
    (("rt.object_alive", [obj 2]), .bool true), (("rt.depth", []), .int 0)]
 
 /-- A store of `body-counter.e` by its storages' order: the member slot, then the
 runtime slots. -/
-def counterStore (xs : List ((String × List Value) × Value)) : Store :=
+def counterStore (xs : List Slot) : Store :=
   let idx (n : String) : UInt32 :=
     match n with
     | "member.script.Counter.count" => 0 | "rt.binding_live.script.Counter" => 1 | "rt.object_alive" => 2 | "rt.task_plan" => 3
@@ -156,18 +94,18 @@ def counterStore (xs : List ((String × List Value) × Value)) : Store :=
   xs.foldl (init := {}) fun m ((n, loc), v) => m.insert (idx n, loc) v
 
 /-- `xs` with the value at `key` replaced. -/
-def setSlot (xs : List ((String × List Value) × Value)) (key : String × List Value) (v : Value) :
-    List ((String × List Value) × Value) :=
+def setSlot (xs : List Slot) (key : String × List Value) (v : Value) :
+    List Slot :=
   xs.filter (·.1 != key) ++ [(key, v)]
 
 /-- A reply that leaves `body-counter.e`'s store as `xs`. -/
-def replyC (idx : Nat) (vs : List Value) (xs : List ((String × List Value) × Value) := counterRt) : Input :=
+def replyC (idx : Nat) (vs : List Value) (xs : List Slot := counterRt) : Input :=
   .reply idx vs (counterStore xs)
 
 /-- `body-counter.e`'s runtime slots after the script left object 1 and came back
 (§4.2.2 point 2): binding 1 has ended and binding 2 is live, with the new
 instance's count 5 and the old one's 1. -/
-def reattached : List ((String × List Value) × Value) :=
+def reattached : List Slot :=
   setSlot counterRt (liveSlot, [ref 1 1]) (.bool false) ++
     [((liveSlot, [ref 1 2]), .bool true), ((countSlot, [ref 1 1]), .int 1), ((countSlot, [ref 1 2]), .int 5)]
 
@@ -794,19 +732,20 @@ private def checkAdmission (c : AdmissionCase) : IO Bool := do
     | .ok () => report true c.label "accepted and admitted"
 
 def main (args : List String) : IO UInt32 := do
-  if let ["fmt", src, dst] := args then return ← format src dst
+  if let ["fmt", src, dst] := args then return ← format CoreE.parse CoreE.EProgram.print src dst
   if let ["lower", src] := args then return ← lowerFile src
+  let trips := roundTrip CoreE.parse CoreE.EProgram.print
   let mut total := 0
   let mut failed := 0
-  for f in ← eFiles fixtureDir do
+  for f in ← files fixtureDir "e" do
     total := total + 1
-    unless (← roundTrip f) && (← admitted f) do failed := failed + 1
-  for f in ← eFiles (fixtureDir / "reject") do
+    unless (← trips f) && (← admitted f) do failed := failed + 1
+  for f in ← files (fixtureDir / "reject") "e" do
     total := total + 1
-    unless ← roundTrip f do failed := failed + 1
-  for f in ← eFiles (fixtureDir / "pending") do
+    unless ← trips f do failed := failed + 1
+  for f in ← files (fixtureDir / "pending") "e" do
     total := total + 1
-    unless (← roundTrip f) && (← pending f) do failed := failed + 1
+    unless (← trips f) && (← pending f) do failed := failed + 1
   for (f, msg) in rejectCases do
     total := total + 1
     unless ← rejects f msg do failed := failed + 1
