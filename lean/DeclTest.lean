@@ -1,9 +1,7 @@
 import Front.Check.ToyScene
-import Front.Check.Legal
-import Front.Check.Decl.Omitted
-import Front.Check.Decl.Arguments
 import Front.Check.Scene
 import Front.Check.Decl.Tables
+import Front.Check.Decl.Items
 import Front.Message
 import Std.Data.HashMap
 
@@ -219,34 +217,26 @@ def work (v : DeclView) (m : Made) : (i : Item) → i.Ans × List Out.Diag
   | .iface i => header v (.iface i) m.source.interfaces
   | .type d p =>
     if let some (_, i, x) := (m.wants w).find? (·.1 == p) then
-      let (t, r) := v.solveType d p (.ofArg (v.name "preload") x)
-      (t, r.errors.map fun (n, why) => Out.ofWhy (.body ⟨d, .annotation i⟩) n why)
+      let a := solveRelated v d p i x
+      (a.ans, a.diags)
     else
     let value := match p with | .param i => (m.defaults[i]?).join | .value => m.init | _ => none
     match m.source.typeOf p, value with
     | some t, _ => header v (.type d p) (.written t)
-    | none, some e =>
-      let above := match p with
-        | .param _ => match (given_3_2_2 (σ := Unit) d m.decl p).run v () with | (.ok t, _) => t | _ => none
-        | _ => none
-      (above <|> valueType v d e, [])
+    | none, some e => (own v (.type d p) (.inferred e)).getD (valueType v d e, [])
     | none, none =>
-      let node := match p with | .param i => (m.source.params[i]?).map (·.loc) | _ => none
-      let a := solveOmitted v d p node
-      (a.ans, a.diags)
+      (own v (.type d p) (.omitted (match p with | .param i => (m.source.params[i]?).map (·.loc) | _ => none))).getD (none, [])
   | .const c =>
     match m.init with
     | some e => (match number e with | some n => .value (.int n) | none => .failed, [])
-    | none =>
-      match (number_2_1_4_1 (σ := Unit) c).run v () with
-      | (.ok n, ds) => (.value (.int n), ds)
-      | (.error _, ds) => (.failed, ds)
-  | .legal d =>
-    let a := solveLegal v d m.source
-    (a.ans, a.diags)
+    | none => (own v (.const c) none).getD (.failed, [])
+  | .legal d => (own v (.legal d) m.source).getD (false, [])
   -- No `_init` of the examples has a body, so none fills anything.
   | .required c => (w.empty v v.walkBound c, [])
   | _ => (default, [])
+where
+  own (v : DeclView) (i : Item) (s : i.Source) : Option (i.Ans × List Out.Diag) :=
+    (declItem v i s).map fun a => (a.ans, a.diags)
 
 def known : Known := Id.run do
   let mut k : Known := {}
