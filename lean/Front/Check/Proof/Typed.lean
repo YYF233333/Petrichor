@@ -16,7 +16,7 @@ theorem Grows.refl (T : Tables) : Grows T T := fun _ _ h => h
 
 theorem Grows.trans {A B C : Tables} (h : Grows A B) (k : Grows B C) : Grows A C := fun n i e => k n i (h n i e)
 
-theorem type_grows (T : Tables) (n : TyNode) (held : Bool) : Grows T (T.type n held).2 := by
+theorem type_grows (T : Tables) (n : TyNode) (held : Weight) : Grows T (T.type n held).2 := by
   intro m i h
   unfold Tables.type
   split
@@ -31,7 +31,7 @@ theorem type_grows (T : Tables) (n : TyNode) (held : Bool) : Grows T (T.type n h
     · exact h
 
 /-- A row that is there is found again, and nothing is added. -/
-theorem type_again {T T' : Tables} (n : TyNode) (held : Bool) (g : Grows (T.type n held).2 T') :
+theorem type_again {T T' : Tables} (n : TyNode) (held : Weight) (g : Grows (T.type n held).2 T') :
     T'.type n held = ((T.type n held).1, T') := by
   have has : (T.type n held).2.typeIds[n]? = some (T.type n held).1 := by
     unfold Tables.type

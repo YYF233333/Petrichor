@@ -13,6 +13,7 @@ import Problems.Table.Round
 import Problems.Table.Facts
 import Problems.Table.Names
 import Problems.Table.Convert
+import Problems.Table.Forms
 
 /-
 The problems that are solved, and tables of examples for what has no problem. The

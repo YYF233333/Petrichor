@@ -19,7 +19,7 @@ names | Check/Names | what a name or a member stands for, and who may use it
 constants | Check/Const | what a constant expression is worth
 builtins | Check/Builtin | the operators, conversions, methods and functions of the language, as data
 emit | Check/Emit | the Core-E of an operation: order, holdings, the rows of Σ
-goals | Check/Goal | conversion, building a value for a type, the common type
+goals | Check/Goal | building a value for a type, the common type; Check/Conv has the conversions
 calls | Check/Call | arguments, candidates, type arguments that are left out, operators
 functions | Check/Function | functions as values, bind, lambdas and their inferred types
 tests | Check/Test | is, as, == None, and, or, not: values with two exits, and what these show

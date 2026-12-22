@@ -104,14 +104,6 @@ def named (c : Cx) (n : UInt32) (x : NameId) : Judge St (LocalId ⊕ Thing) := d
   | some y => return .inl y
   | none => return .inr (← bare c.site n x)
 
-/-- `Row.run` for two operands. -/
-@[inline] def Row.run2 {a b r : Ty} (N : Names) (row : Row [a, b] r) (x : Val a) (y : Val b) (loc : CoreK.Loc) : W (Val r) := do
-  let i ← N.id r
-  let op ← row.op (N.ids [a, b]) i
-  let x ← if row.lent.contains 0 then pure x.x else modifyGet (·.keep x.x loc row.moves)
-  let y ← if row.lent.contains 1 then pure y.x else modifyGet (·.keep y.x loc row.moves)
-  return .ofVar' r (← modifyGet (·.bind "t" i (.op op [.atom x.atom, .atom y.atom] loc)))
-
 /-! ## Expressions -/
 
 /-- What an operator does with two types (§3.5.1), as far as this slice goes. -/
@@ -184,7 +176,7 @@ def readMember (c : Cx) (n : UInt32) (d : DeclId) (t : Ty) : W (Val t) := do
       { name := s!"member.{c.N.decl d}", locators := #[ci], content := i, access := .readWrite, shared := true, empty := some "SlotEmpty" }
     (s, { w with tables := { w.tables with storages } })
   let v ← modifyGet (·.bind "m" i (.op (.load s) [.atom c.self.atom] (c.loc n)))
-  let v ← if c.N.held t then modifyGet (·.keep { v with own := false } (c.loc n) false) else pure v
+  let v ← if c.N.owns t then modifyGet (·.keep { v with own := false } (c.loc n) false) else pure v
   return Val.ofVar' t v
 
 def name (c : Cx) (n : UInt32) (x : NameId) : Step :=
@@ -368,7 +360,7 @@ def stmt (c : Cx) (v : DeclView) (st : Syntax.Stmt) (s : St) : St :=
         | none => (ps, xs, vals, w)
       let jump (vals : Array (Option Any)) : Code := .jump label (changed.filterMap fun x => (atomOf vals x).map .atom)
       let e : Code := .join [(label, ps, .values (ps.map fun p => .atom (.var p.1)))]
-        (.case b.code [("true", [], .scope s!"a_{label}" (Emit.fold yes (jump there))), ("false", [], .scope s!"b_{label}" (Emit.fold no (jump here)))])
+        (.case b.code [("true", [], .scope s!"a_{label}" (Emit.wrap w.holes w.holes.size yes (jump there))), ("false", [], .scope s!"b_{label}" (Emit.wrap w.holes w.holes.size no (jump here)))])
       (vals, w.push (if xs.isEmpty then .run e else .bind xs e))
       { s with names, flow := { flow with vals } }
   | _ => { s with code := s.code.push (.run (.gap (.syntax 1) [])) }
@@ -394,8 +386,10 @@ def nm (texts : Array String) : Names where
   param _ := "T"
   builtin | .int => "int" | .bool => "bool" | .float => "float" | .string => "String" | _ => "Other"
   field _ := "x"
-  held t := t matches .builtin .string
+  weight t := { owns := t matches .builtin .string }
   parts _ := []
+  classes _ := default
+  conversionError := .void
 
 /-- What the outline of the generated file says, in its order: three members, two methods,
 and the function that is measured. -/
@@ -464,7 +458,7 @@ def program_ (c : Cx) (s : St) (ps : List (CoreE.EVar × TyId)) : Except String 
   let w := s.code
   let int := (c.N.id intTy.ty w).1
   let d : DraftEntry := { name := "script.Gen.body", params := ps, outputs := [int]
-                          body := Emit.fold w.frames (.values []), vars := w.vars.mapIdx fun i n => s!"{n}_{i}", labels := w.labels }
+                          body := w.fold (.values []), vars := w.vars.mapIdx fun i n => s!"{n}_{i}", labels := w.labels }
   let some e := d.entry? | throw s!"{d.body.gaps.length} gaps: {d.body.gaps.map gapWhy}"
   let (_, t) := w.tables.raiser "SlotEmpty"
   let k : Contract := { name := d.name, typeParams := #[], inputs := (ps.map (·.2)).toArray, outputs := #[int]
@@ -530,7 +524,7 @@ def _root_.main (as : List String) : IO Unit := do
     let h1 ← IO.getNumHeartbeats
     let allocs := (h1 - h0) / nodes + (if once.slots.size == 1 then 1 else 0)
     let fold ← least reps nodes fun i => do
-      let f ← IO.lazyPure fun _ => (Emit.fold s.code.frames (.atom (.lit (.int (.ofNat i))))).expr?
+      let f ← IO.lazyPure fun _ => (s.code.fold (.atom (.lit (.int (.ofNat i))))).expr?
       return if f.isSome then 2 else 0
     let ps := (List.range 4).map fun i => (UInt32.ofNat i, s.code.types.getD i 0)
     let says := match program_ c s ps with
@@ -540,6 +534,6 @@ def _root_.main (as : List String) : IO Unit := do
         match Fit.program p (fun _ => Fit.owns p.sigma [] 8) with
         | .ok _ => "fits" ++ printed
         | .error e => e ++ printed
-    IO.println s!"{pad nodes 8}{pad (framesIn (Emit.fold s.code.frames (.values []))) 8} |            {pad decode 6}{pad check 7}{pad fold 6}, {allocs} allocations | {s.reports.length}{if errors then " and syntax errors" else ""}, {says}"
+    IO.println s!"{pad nodes 8}{pad (framesIn (s.code.fold (.values []))) 8} |            {pad decode 6}{pad check 7}{pad fold 6}, {allocs} allocations | {s.reports.length}{if errors then " and syntax errors" else ""}, {says}"
 
 end Check
