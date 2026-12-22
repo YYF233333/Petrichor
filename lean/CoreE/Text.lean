@@ -3,11 +3,14 @@ Text form of Core-E programs: Σ declarations as in Core-K, then entries whose
 body is one expression of the §8.2.1 grammar.
 
 The grammar leaves the spelling of `selected_op`, literals and types to the
-implementation. The forms used here: `op[addInt]` names a builtin primitive, `op[Full[B]]` and
+implementation. The forms used here: `op[addInt]` names a primitive, `op[Full[B]]` and
 `op[Empty[B]]` build an `Empty+B`, `op[load s]`, `op[swapIn s]`,
 `op[swapOut s]`, `op[ask r]` name a storage family or a host request of Σ,
-`op[view T]` views an object as its base class `T`, and `op[direct f]` enters
-entry `f`. Σ declarations come before the entries that use them; an entry may
+`op[view T]` views a value as `T`, `op[direct f]` enters entry `f` and
+`op[dispatch k]` the receiver's implementation of slot `k`; `op[make T]`,
+`op[make T Tag]`, `op[field x]`, `op[borrow]`, `op[type T]` and `op[value]`
+are as `Op` tells. A row made for some types is named with them:
+`op[ask array.push[int]]`. Σ declarations come before the entries that use them; an entry may
 be entered before its text, as its contract names it. `print` emits one
 canonical layout; `parse` accepts any whitespace.
 -/
@@ -21,47 +24,66 @@ open CoreK Std
 def keywords : List String :=
   ["values", "let", "in", "seq", "scope", "op", "await", "case", "join", "jump", "return", "fail"]
 
-/-- Σ names read so far, to resolve names in `op[...]`. -/
-structure SigNames where
-  storages : Array String := #[]
-  requests : Array String := #[]
-  contracts : Array String := #[]
-
-def lookupName (names : Array String) (n : String) (what : String) : P UInt32 :=
-  match names.findIdx? (· == n) with
+/-- The position of the row with that name and those type arguments. -/
+def lookupRow (keys : Array RowKey) (key : RowKey) (what : String) : P UInt32 := do
+  match keys.findIdx? (· == key) with
   | some i => return UInt32.ofNat i
-  | none => P.fail s!"no {what} {n}"
+  | none =>
+    let ts := (← get).types
+    P.fail s!"no {what} {key.1}{showArgs (showTy ts) key.2}"
 
-def parseOp (sg : SigNames) : P Op := do
+/-- The words that start an operation of their own, which no primitive is named. -/
+def opWords : List String :=
+  ["Full", "Empty", "load", "swapIn", "swapOut", "ask", "view", "direct", "dispatch", "make", "field", "borrow", "type", "value"]
+
+/-- `sig` has the rows read so far, which `op[...]` names. -/
+def parseOp (sig : CoreK.Program) : P Op := do
   let n ← ident
   match n with
   | "Full" => return .full (← intern (.emptyPlus (← inBrackets)))
   | "Empty" => return .empty (← intern (.emptyPlus (← inBrackets)))
-  | "load" => return .load (← lookupName sg.storages (← ident) "storage")
-  | "swapIn" => return .swapIn (← lookupName sg.storages (← ident) "storage")
-  | "swapOut" => return .swapOut (← lookupName sg.storages (← ident) "storage")
-  | "ask" => return .ask (← lookupName sg.requests (← ident) "request")
+  | "load" => return .load (← storage)
+  | "swapIn" => return .swapIn (← storage)
+  | "swapOut" => return .swapOut (← storage)
+  | "ask" => return .ask (← lookupRow (sig.requests.map fun r => (r.name, r.targs)) (← rowKey) "request")
   | "view" => return .view (← parseTy)
-  -- The contract's index for now; `linkDirect` turns it into the entry's.
-  | "direct" => return .direct (← lookupName sg.contracts (← ident) "contract")
+  | "direct" => target false (← rowKey)
+  | "dispatch" => target true (← rowKey)
+  | "make" =>
+    let t ← parseTy
+    return .make t (← match ← peek with
+      | .ident tag => do advance; pure tag
+      | _ => pure "")
+  | "field" => return .field (← ident)
+  | "borrow" => return .borrow
+  | "type" => return .rep (← parseTy)
+  | "value" => return .value
   | _ =>
     match Prim.all.find? (·.name == n) with
     | some p => return .prim p
-    | none => P.fail s!"no operation {n}"
+    | none => return .row (← lookupRow (sig.prims.map fun q => (q.name, q.targs)) (n, ← parseTyArgs) "operation")
 where
   inBrackets : P TyId := do
     expectSym "["
     let t ← parseTy
     expectSym "]"
     return t
+  rowKey : P RowKey := do return (← ident, ← parseTyArgs)
+  storage : P UInt32 := do lookupRow (sig.storages.map fun s => (s.name, s.targs)) (← rowKey) "storage"
+  target (slot : Bool) (key : RowKey) : P Op := do
+    let c ← lookupRow (sig.contracts.map fun c => (c.name, #[])) (key.1, #[]) "contract"
+    unless (sig.contracts[c.toNat]?.map (·.slot)) == some slot do
+      P.fail s!"{key.1} is {if slot then "no" else "a"} slot"
+    if key.2.isEmpty then return .via c
+    return .inst (← lookupRow (sig.insts.map fun i => (i.name, i.targs)) key "inst")
 
 private def exprList (item : P Expr) : P (List Expr) := do
   return (← listOf "(" ")" item).toList
 
-private def parseExprWith (sg : SigNames) (fuel : Nat) : P Expr := do
+private def parseExprWith (sig : CoreK.Program) (fuel : Nat) : P Expr := do
   let fuel + 1 := fuel | P.fail "expected an expression"
   let t ← peek
-  let child := parseExprWith sg fuel
+  let child := parseExprWith sig fuel
   match t, ← peekAt 1 with
   | .ident "values", .sym "(" => advance; return .values (← exprList child)
   | .ident "let", .sym "(" =>
@@ -89,7 +111,7 @@ private def parseExprWith (sg : SigNames) (fuel : Nat) : P Expr := do
   | .ident "op", .sym "[" =>
     advance
     expectSym "["
-    let o ← parseOp sg
+    let o ← parseOp sig
     expectSym "]"
     let es ← exprList child
     expectSym "@"
@@ -151,11 +173,11 @@ private def parseExprWith (sg : SigNames) (fuel : Nat) : P Expr := do
     return .atom (← parseAtom)
   | _, _ => return .atom (← parseAtom)
 
-def parseExpr (sg : SigNames) : P Expr := do parseExprWith sg (← tokenBudget)
+def parseExpr (sig : CoreK.Program) : P Expr := do parseExprWith sig (← tokenBudget)
 
-def parseExprs (sg : SigNames) : P (List Expr) := exprList (parseExpr sg)
+def parseExprs (sig : CoreK.Program) : P (List Expr) := exprList (parseExpr sig)
 
-def parseEntryE (sg : SigNames) : P EEntry := do
+def parseEntryE (sig : CoreK.Program) : P EEntry := do
   modify fun s => { s with vars := #[], varMap := {}, defined := {}, blkMap := {}, blkNames := #[] }
   let name ← ident
   let params ← listOf "(" ")" do
@@ -165,41 +187,30 @@ def parseEntryE (sg : SigNames) : P EEntry := do
   expectSym "->"
   let outputs ← listOf "(" ")" parseTy
   expectSym "{"
-  let body ← parseExpr sg
+  let body ← parseExpr sig
   expectSym "}"
   let s ← get
   return { name, params := params.toList, outputs := outputs.toList, body, vars := s.vars, labels := s.blkNames }
 
 def parseProgramE : P EProgram := do
-  let mut typeDecls := #[]
-  let mut storages := #[]
-  let mut requests := #[]
-  let mut contracts := #[]
+  let mut sig := emptyProgram
   let mut entries := #[]
-  let mut callPres := []
   for _ in [:(← tokenBudget)] do
-    match ← peek, ← peekAt 1 with
-    | .eof, _ => break
-    | .ident "call", .ident "direct" => advance; advance; callPres ← parsePres
-    | .ident "type", .ident _ => advance; typeDecls := typeDecls.push (← parseTypeDecl)
-    | .ident "storage", .ident _ => advance; storages := storages.push (← parseStorage)
-    | .ident "request", .ident _ => advance; requests := requests.push (← parseRequest)
-    | .ident "contract", .ident _ => advance; contracts := contracts.push (← parseContract)
-    | _, _ =>
-      let sg : SigNames := { storages := storages.map (·.name), requests := requests.map (·.name),
-                             contracts := contracts.map (·.name) }
-      entries := entries.push (← parseEntryE sg)
+    if let some next ← parseSigmaRow sig then
+      if let some q := next.prims.back? then
+        if opWords.contains q.name then P.fail s!"{q.name} names an operation of Core-E's own"
+      sig := next
+    else if (← peek) == .eof then break
+    else entries := entries.push (← parseEntryE sig)
   -- The lowering names values of these types; text need not mention them.
   for n in ["int", "bool", "Fault", "Reason", "Site"] do
     discard <| intern (.named n #[])
-  for st in storages do
+  for st in sig.storages do
     discard <| intern (.emptyPlus st.content)
   -- The stop self-check reads plan(t) with t: &Task (`planned`).
-  if storages.any (·.name == "rt.task_plan") then
+  if sig.storages.any (·.name == "rt.task_plan") then
     discard <| intern (.borrow (← intern (.named "Task" #[])))
-  let s ← get
-  let sigma : CoreK.Program := { types := s.types, typeDecls, storages, requests, contracts, callPres, entries := #[] }
-  return { sigma, entries }
+  return { sigma := { sig with types := (← get).types }, entries }
 
 private theorem body_lt {α β : Type} [SizeOf α] [SizeOf β] {a : α} {b : β}
     {x : Expr} {xs : List (α × β × Expr)} (h : (a, b, x) ∈ xs) : sizeOf x < sizeOf xs := by
@@ -230,42 +241,38 @@ def holdsFromTypes (sig : CoreK.Program) : Expr → Expr
   | .fail l e => .fail l (holdsFromTypes sig e)
   | .replace x e => .replace x (holdsFromTypes sig e)
 
-/-- `op[direct f]` with `f` a contract's index becomes the index of its entry. -/
-def linkDirect (ix : UInt32 → Except String UInt32) : Expr → Except String Expr
-  | .atom a => pure (.atom a)
-  | .values es => .values <$> es.mapM (linkDirect ix)
-  | .let_ xs e b => return .let_ xs (← linkDirect ix e) (← linkDirect ix b)
-  | .seq a b => return .seq (← linkDirect ix a) (← linkDirect ix b)
-  | .scope n e => .scope n <$> linkDirect ix e
-  | .op o es l => do
-    let o ← match o with
-      | .direct f => .direct <$> ix f
-      | o => pure o
-    return .op o (← es.mapM (linkDirect ix)) l
-  | .await e l => return .await (← linkDirect ix e) l
+/-- `op[direct f]` of a contract that is an entry's here becomes `Op.direct` of that entry. -/
+def linkDirect (own : UInt32 → Option UInt32) : Expr → Expr
+  | .atom a => .atom a
+  | .values es => .values (es.map (linkDirect own))
+  | .let_ xs e b => .let_ xs (linkDirect own e) (linkDirect own b)
+  | .seq a b => .seq (linkDirect own a) (linkDirect own b)
+  | .scope n e => .scope n (linkDirect own e)
+  | .op o es l =>
+    let o := match o with
+      | .via c => ((own c).map Op.direct).getD o
+      | o => o
+    .op o (es.map (linkDirect own)) l
+  | .await e l => .await (linkDirect own e) l
   | .case e arms =>
-    return .case (← linkDirect ix e) (← arms.attach.mapM fun ⟨(t, xs, b), hmem⟩ =>
+    .case (linkDirect own e) (arms.attach.map fun ⟨(t, xs, b), hmem⟩ =>
       have := body_lt hmem
-      return (t, xs, ← linkDirect ix b))
+      (t, xs, linkDirect own b))
   | .join defs e =>
-    return .join (← defs.attach.mapM fun ⟨(h, ps, b), hmem⟩ =>
+    .join (defs.attach.map fun ⟨(h, ps, b), hmem⟩ =>
       have := body_lt hmem
-      return (h, ps, ← linkDirect ix b)) (← linkDirect ix e)
-  | .jump h es => .jump h <$> es.mapM (linkDirect ix)
-  | .ret es => .ret <$> es.mapM (linkDirect ix)
-  | .fail l e => .fail l <$> linkDirect ix e
-  | .replace x e => .replace x <$> linkDirect ix e
+      (h, ps, linkDirect own b)) (linkDirect own e)
+  | .jump h es => .jump h (es.map (linkDirect own))
+  | .ret es => .ret (es.map (linkDirect own))
+  | .fail l e => .fail l (linkDirect own e)
+  | .replace x e => .replace x (linkDirect own e)
 
 def parse (text : String) : Except String EProgram := do
   let toks ← lex text
   let (p, _) ← parseProgramE.run { toks }
-  let ix (k : UInt32) : Except String UInt32 := do
-    let n := (p.sigma.contracts[k.toNat]?.map (·.name)).getD ""
-    match p.entries.findIdx? (·.name == n) with
-    | some i => return UInt32.ofNat i
-    | none => throw s!"direct {n}: no entry"
-  let entries ← p.entries.mapM fun e => do return { e with body := ← linkDirect ix (holdsFromTypes p.sigma e.body) }
-  return { p with entries }
+  let entries := keyIndex (p.entries.map fun e => (e.name, #[]))
+  let own (c : UInt32) : Option UInt32 := (p.sigma.contracts[c.toNat]?).bind fun k => entries[(k.name, (#[] : Array TyId))]?
+  return { p with entries := p.entries.map fun e => { e with body := linkDirect own (holdsFromTypes p.sigma e.body) } }
 
 /-! ## Printer -/
 
@@ -278,17 +285,31 @@ def showOp : Op → String
   | .prim q => q.name
   | .full t => "Full[" ++ showInner t ++ "]"
   | .empty t => "Empty[" ++ showInner t ++ "]"
-  | .load s => "load " ++ ((p.sigma.storages[s.toNat]?.map (·.name)).getD s!"?{s}")
-  | .swapIn s => "swapIn " ++ ((p.sigma.storages[s.toNat]?.map (·.name)).getD s!"?{s}")
-  | .swapOut s => "swapOut " ++ ((p.sigma.storages[s.toNat]?.map (·.name)).getD s!"?{s}")
-  | .ask r => "ask " ++ ((p.sigma.requests[r.toNat]?.map (·.name)).getD s!"?{r}")
+  | .load s => "load " ++ storage s
+  | .swapIn s => "swapIn " ++ storage s
+  | .swapOut s => "swapOut " ++ storage s
+  | .ask r => "ask " ++ row (p.sigma.requests[r.toNat]?.map fun r => (r.name, r.targs)) r
   | .view t => "view " ++ showTy p.sigma.types t
-  | .direct f => "direct " ++ ((p.entries[f.toNat]?.map (·.name)).getD s!"?{f}")
+  | .direct f => "direct " ++ row (p.entries[f.toNat]?.map fun e => (e.name, #[])) f
+  | .row q => row (p.sigma.prims[q.toNat]?.map fun q => (q.name, q.targs)) q
+  | .make t tag => "make " ++ showTy p.sigma.types t ++ if tag.isEmpty then "" else " " ++ tag
+  | .field x => "field " ++ x
+  | .borrow => "borrow"
+  | .rep t => "type " ++ showTy p.sigma.types t
+  | .via c => call (p.sigma.contracts[c.toNat]?.map fun k => (k.name, #[])) c
+  | .inst i => call (p.sigma.insts[i.toNat]?.map fun k => (k.name, k.targs)) i
+  | .value => "value"
 where
   showInner (t : TyId) : String :=
     match p.sigma.types[t.toNat]? with
     | some (.emptyPlus a) => showTy p.sigma.types a
     | _ => s!"?{t}"
+  row (key : Option RowKey) (i : UInt32) : String :=
+    (key.map fun (n, ts) => n ++ showArgs (showTy p.sigma.types) ts).getD s!"?{i}"
+  storage (s : UInt32) : String := row (p.sigma.storages[s.toNat]?.map fun s => (s.name, s.targs)) s
+  call (key : Option RowKey) (i : UInt32) : String :=
+    let slot := key.any fun (n, _) => p.sigma.contracts.any fun c => c.name == n && c.slot
+    (if slot then "dispatch " else "direct ") ++ row key i
 
 def varName (x : EVar) : String := e.vars[x.toNat]?.getD s!"?{x}"
 

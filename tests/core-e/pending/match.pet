@@ -1,0 +1,15 @@
+enum Order { Idle, Give(item: Item, count: int) }
+
+static func worth(o: Order) -> int:
+	match o:
+		Order.Give(var item, var count) when item.rare:
+			return item.price * count
+		Order.Give(count = 0, ..), Order.Idle:
+			return 0
+		Order.Give(var item, ..):
+			return item.price
+
+
+class Item:
+	var rare := false
+	var price := 0

@@ -310,6 +310,34 @@ private theorem sim_ret {rs : List EV} {y : CoreK.State × List Event}
     rw [hret] at hc
     cases hc
 
+/-- `gen` refuses a pending op, so no lowered code runs one. -/
+private theorem step_pending : CaseGoal fun _ st => ∃ o args, st.ctl = .exec o args ∧ o.pending.isSome := by
+  rintro cx ke T W eid es h ⟨st, tr⟩ y _ ⟨_, _, _, hm⟩ run ⟨o, args, he, pend⟩
+  simp only at hm run he
+  obtain ⟨c, fr, _, matched⟩ := hm run
+  rcases matched with ⟨σ, vs, M⟩ | exit
+  case inr =>
+    obtain ⟨_, _, _, _, _, _, hnext, _⟩ := exit.next
+    rw [he] at hnext
+    cases hnext
+  have ctl := M.ctl
+  rw [he] at ctl
+  cases hc : c.ctl with
+  | exec o' l as =>
+    rw [hc] at ctl
+    obtain ⟨rfl, -⟩ := ctl
+    obtain ⟨blk, -, hi⟩ := codeAt_first M.code (by simp [hc]) (by
+      intro r l' as' eq
+      rw [hc] at eq
+      cases eq
+      cases pend)
+    have checks : opChecks cx o as = [] := by cases o <;> first | rfl | cases pend
+    have hop := impl_exec hi hc
+    rw [checks] at hop
+    generalize List.drop fr.pc blk.stmts.toList = ss, blk.edge = ed at hop
+    cases hop <;> (simp_all only [SCtl.exec.injEq]; obtain ⟨rfl, -, -⟩ := hc; cases pend)
+  | _ => rw [hc] at ctl; contradiction
+
 /-- Every running Core-E state not at a call steps as the simulation asks. -/
 theorem step_single : CaseGoal fun _ st => ∀ f args, st.ctl ≠ .exec (.direct f) args := by
   intro cx ke T W eid es h x y H r he noCall
@@ -353,6 +381,7 @@ theorem step_single : CaseGoal fun _ st => ∀ f args, st.ctl ≠ .exec (.direct
         exact sim_one_step (by rw [hs]; rfl) (step_prim H.lowered H.entry r he hc hp)
     | ask => exact applyCase step_ask ⟨_, args, hc⟩
     | load | swapIn | swapOut | full | empty | view => exact applyCase step_slot_op ⟨_, args, hc, by simp⟩
+    | row | make | field | borrow | rep | via | inst | value => exact applyCase step_pending ⟨_, args, hc, rfl⟩
   | park => exact applyCase step_park ⟨_, hc⟩
   | plan => exact applyCase step_plan ⟨_, _, _, hc⟩
   | clean todo next =>

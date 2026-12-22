@@ -7,7 +7,7 @@ namespace Front
 open Types
 
 theorem input_check : InputCheckGoal := by
-  intro v f h all
+  intro v f h all heads_ bodies_
   simp only [FileInput.check, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq,
     List.contains_eq_mem] at h
   obtain ⟨⟨⟨⟨⟨ds, heads⟩, bs⟩, known⟩, wanted⟩, dirs⟩ := h
@@ -33,6 +33,7 @@ theorem input_check : InputCheckGoal := by
     once := bs
     bodies := fun b => ⟨fun m => have w := want.mp (known b m); ⟨(head w.1).1, w.2⟩,
       fun ⟨a, e, he, hr⟩ => wanted b (want.mpr ⟨all _ a (by simp [he]), e, he, hr⟩)⟩
+    pieces := ⟨heads_, bodies_⟩
     directives := dirs }
 
 end Front

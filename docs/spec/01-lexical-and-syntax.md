@@ -11,7 +11,7 @@
 3. **显式与隐式续行**：
    - 成对的圆括号 `()`、方括号 `[]`、花括号 `{}` 内部忽略普通换行，直到对应闭括号为止（多行 lambda 体内除外，见 §1.2）。
    - 括号外，显式续行的反斜杠 `\` 后须紧跟换行符，中间不得有空白或注释。跳过空行、纯空白行和纯注释行，将下一有效行并入当前逻辑行。没有下一有效行或合并后不合语法，报编译错误。
-4. **分号分隔**：同一逻辑行内的多条简单语句可用 `;` 分隔，行末可选尾随 `;`。
+4. **分号分隔**：同一逻辑行内的多条语句可用 `;` 分隔，只有最后一条可以是复合语句，行末可选尾随 `;`。类、结构体与接口的成员之间同样可用 `;` 分隔。同行函数体一直读到行尾，其中的 `;` 分隔的是体内的语句。
 
 ---
 
@@ -25,11 +25,12 @@
      - 宽度减少：逐层发出 `DEDENT`，目标宽度必须精确匹配栈中某个既有缩进层，否则报编译错误；
      - 文件末尾：自动补齐末行 `NEWLINE`，并逐层发出 `DEDENT` 退出全部已打开的块。
 3. **单行体与缩进体**：
-   - 函数与控制流语句（`if`、`elif`、`else`、`while`、`for`、`match` 分支、内联 `get`/`set`）的 `:` 后，可接同行简单语句序列（以 `;` 分隔），或换行后接非空缩进块；空体必须显式写 `pass`。
+   - 函数与控制流语句（`if`、`elif`、`else`、`while`、`for`、`match` 分支、内联 `get`/`set`）的 `:` 后，可接同行语句序列（§1.1 第 4 项），或换行后接非空缩进块；空体必须显式写 `pass`。同行体的最后一条可以是复合语句，如 `if a: if b: c()`。
+   - 同行体以 `if` 语句结尾时，下一逻辑行不得以 `elif` 或 `else` 开头，违者报编译错误，须改写成缩进块。例如 `if a: if b: c()` 的下一行写 `else: d()`，按缩进属于外层的 `if`，而 GDScript 归给里层。
    - `class`、`struct`、`interface`、`match` 的分支列表以及多行访问器列表必须使用换行后的缩进块。
 4. **Lambda 的同行与多行定界**：
-   - 同行 `[async] func [id](...) [-> T]: simple_stmt { ";" simple_stmt } [ ";"]` 的函数体读取至**该层的物理行尾、未闭合内层括号外的外层实参分隔逗号 `,` 或外层闭括号 `)` / `]` / `}`** 即结束（即使外层处于忽略普通换行的括号内，同行 lambda 亦在该物理行行尾结束）。
-   - 多行 `[async] func [id](...) [-> T]:` 表达式以其**头部末行**的有效缩进作为临时外层基准，体内新开启的缩进块在此基准上加深，并在体内重新启用正常换行与缩进规则（仅体内新打开的括号抑制换行）。
+   - 同行 `[async] func [id](...) [-> T]: stmt_line` 的函数体读取至**该层的物理行尾、未闭合内层括号外的外层实参分隔逗号 `,` 或外层闭括号 `)` / `]` / `}`** 即结束（即使外层处于忽略普通换行的括号内，同行 lambda 亦在该物理行行尾结束）。
+   - 多行 `[async] func [id](...) [-> T]:` 表达式以**所在语句首行**的有效缩进作为临时外层基准，体内新开启的缩进块在此基准上加深，并在体内重新启用正常换行与缩进规则（仅体内新打开的括号抑制换行）。
    - 当后续行回退到该临时基准或更浅层，或在未闭合内层括号外遇到外层闭括号 `)` / `]` / `}` 或外层实参分隔逗号 `,` 时，结束该多行 lambda 并恢复外层缩进基准与括号状态。
    - 逗号的归属由句法位置决定。`match` 分支头 `1, 2:` 中的逗号分隔模式，不结束 lambda。若逗号分隔外层实参，即使末条语句在更深的缩进块内，也在此结束 lambda。
 
@@ -132,7 +133,7 @@ param            = [ "..." ] id [ ":" type ] [ ( "=" | ":=" ) ( expr | "..." ) ]
 
 var_decl         = "var" id [ ":" type ] [ ( "=" | ":=" ) expr ] ;
 const_decl       = "const" id [ ":" type ] ( "=" | ":=" ) expr ;
-signal_decl      = "signal" id [ "(" [ param_list ] ")" ] ;
+signal_decl      = "signal" id [ "(" [ field_list ] ")" ] ;
 
 class_decl       = "class" id [ type_params ] head ":" block(member) ;
 struct_decl      = "struct" id [ type_params ] ":" block(struct_member) ;
@@ -144,7 +145,8 @@ field_list       = field { "," field } [ "," ] ;
 field            = id ":" type ;
 
 accessors        = named_acc { "," named_acc }
-                 | block( named_acc | "get" ":" suite | "set" "(" id ")" ":" suite ) ;
+                 | block( named_acc [ "," ] | "get" [ "(" ")" ] ":" suite
+                        | "set" "(" id ")" ":" suite ) ;
 named_acc        = ( "get" | "set" ) "=" id ;
 
 annotation       = "@" id [ "(" [ annotation_arg { "," annotation_arg } [ "," ] ] ")" ] ;
@@ -169,11 +171,12 @@ member_name      = id | reserved_word ;
    - 其余非类头注解归属紧随其后的首项成员声明。
 2. **块内成员种类**：
    - 类体（文件顶层与内部 `class`）允许上述全部 `member`；独占一行的普通字符串字面量视作注释；独行 `pass` 允许用于空类体。
+   - `enum` 的 `{` 可以写在下一行。
    - `struct` 块内仅允许非静态字段（`var id [: T] [= e]`，无访问器）、同步或异步方法（含 `static` 方法）、文档字符串、警告指令或独行 `pass`。
    - `interface` 块内仅允许无初值属性要求（`[@readonly] var id: T`）、无体方法要求（`[async] func id(...) [-> T]`，无冒号与函数体）及信号要求（`signal id(...)`），或独行 `pass`。
    - 无函数体的方法仅允许出现在 `interface` 要求或标有 `@abstract` 的实例方法上；其余函数必须带 `:` 与函数体（仅含文档字符串或警告指令不算有函数体）。
 3. **形参修饰**：
-   - `:=` 仅允许在省略显式类型 `: type` 时使用（`var x := e`、`const C := e`、形参 `x := 0`）。
+   - `:=` 仅允许在省略显式类型 `: type` 时使用（`var x := e`、`const C := e`、形参 `x := 0`）。`:` 与 `=` 之间可以有空白，`var x: = e` 与 `var x := e` 含义相同。
    - 接口要求和抽象方法均无函数体。可省形参用 `x: T = ...` 声明，不得给出具体默认表达式。有体函数的可省形参必须给出默认表达式，不得写 `...`。
    - 函数/方法/lambda 形参表与函数类型形参表中，**所有必需固定参数必须排在可省固定参数（带默认表达式或 `= ...`）之前**；变长尾参数 `...xs: Array[T]` 或 `...xs: Array` 只能作为最后一项，且不得附默认表达式或 `= ...`。
 4. **类型句法**：
@@ -196,7 +199,7 @@ member_name      = id | reserved_word ;
 
 ```ebnf
 stmt      = { annotation } stmt_line | warning_range_directive ;
-stmt_line = simple_stmt { ";" simple_stmt } [ ";" ] | compound_stmt ;
+stmt_line = { simple_stmt ";" } ( simple_stmt [ ";" ] | compound_stmt ) ;
 simple_stmt = var_decl
             | const_decl
             | expr [ assign_op expr ]
@@ -214,13 +217,13 @@ compound_stmt = "if" expr ":" suite { "elif" expr ":" suite } [ "else" ":" suite
               | "for" id [ ":" type ] "in" expr ":" suite
               | "match" expr ":" block(match_branch) ;
 match_branch  = pattern { "," pattern } [ "when" expr ] ":" suite ;
-suite         = simple_stmt { ";" simple_stmt } [ ";" ] | block(stmt) ;
+suite         = stmt_line | block(stmt) ;
 ```
 （语句前的 `annotation` 仅允许 `@warning_ignore(...)`。）
 
 表达式（`expr`，由以下原子项按 §1.5 运算符优先级与结合性归纳组合）原子项与复合形式：
 - **原子项**：字面量、标识符、`self`、括号表达式 `(expr)`、节点路径字面式、数组字面量 `[e, ...]`、字典字面量、lambda 表达式（`lambda_expr`）、`super(...)` / `super.m(...)`。被调方法是泛型方法时，`super` 或 `m` 后可写类型实参，如 `super.m[int](x)`。
-- **字典字面量**：支持冒号风格 `{k: v, ...}` 或 Lua 标识符风格 `{id = v, ...}`（后者等价于以字符串 `"id"` 为键），**同一字典字面量内禁止混用两种风格**；空字典为 `{}`。
+- **字典字面量**：支持冒号风格 `{k: v, ...}` 或 Lua 风格 `{id = v, ...}`。Lua 风格的键写作标识符或字符串字面量（§1.3.2 中类型为 `String` 的写法），`{id = v}` 与 `{"id" = v}` 都以字符串 `"id"` 为键。**同一字典字面量内禁止混用两种风格**；空字典为 `{}`。
 - **节点路径表达式**：`$` 后接可选 `/` 与一个或多个以 `/` 分隔的路径段；每段可为标识符（含关键字）或字符串字面量，段首可带 `%`。处于表达式前缀/原子位置的 `%段 { "/" 段 }`（含单段 `%Name`、`%"..."` 与多段 `%A/B`）等价于 `$%段 { "/" 段 }`。解析时尽可能贪婪吸纳后续合法的 `/段`。
 - **调用实参**：`([arg {"," arg} [","]])`，其中 `arg = [id "="] expr`。所有位置实参必须排在具名实参之前；具名实参仅在结构体/带载荷枚举构造、`C.new(...)` 与 `scene.instantiate(...)` 配置位置合法。
 - **类型实参、类型限定与表达式后缀消歧（`name[...]` 与 `T.try_from(...)`）**：

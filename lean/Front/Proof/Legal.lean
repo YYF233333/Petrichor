@@ -45,7 +45,7 @@ theorem cls_wf (ok : FactsOk v) {c : ClassRef} (l : ∀ d e, c = .script d → v
       split at h
       · rename_i k
         cases h
-        obtain ⟨e', he', _, env, up, _⟩ := l d x rfl hd
+        obtain ⟨⟨e', he', _, env, up⟩, _⟩ := l d x rfl hd
         rw [hd] at he'; cases he'
         have k : x.kind = .cls := by simpa using k
         simp only [DeclView.upperTys, k, List.mem_append, List.mem_cons, List.mem_map] at up
@@ -58,7 +58,7 @@ theorem cls_wf (ok : FactsOk v) {c : ClassRef} (l : ∀ d e, c = .script d → v
 theorem iface_wf {d : DeclId} (l : Legal v d) (e : IfaceEntry) (h : v.hier.iface? d = some e) :
     WfEnv v.hier e.typeParams ∧ ∀ i ∈ e.parents, WfTy v.hier e.typeParams i.ty := by
   have h : v.iface? d = some e := h
-  obtain ⟨x, hd, _, env, up, _⟩ := l
+  obtain ⟨⟨x, hd, _, env, up⟩, _⟩ := l
   simp only [DeclView.iface?, hd] at h
   split at h
   · rename_i k
@@ -89,7 +89,7 @@ theorem first_member {d : DeclId} {k : DeclKind} {n : NameId} {m : DeclId} (h : 
   | cons x xs ih =>
     simp only [List.foldr_cons] at h
     split at h
-    · rename_i kind parent name _ _ _ _ _ _ _ _ _ _ _ _ hx
+    · rename_i kind parent name _ _ _ _ _ _ _ _ _ _ _ _ _ hx
       split at h
       · rename_i hk
         rcases List.mem_cons.mp h with h | h
@@ -114,7 +114,7 @@ theorem first_member {d : DeclId} {k : DeclKind} {n : NameId} {m : DeclId} (h : 
         cases e
         simp only at hn
         subst hn
-        exact ne _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ he
+        exact ne _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ he
 
 /-- So it is the one that the name finds. -/
 theorem first_named (ok : FactsOk v) {d : DeclId} {k : DeclKind} {n : NameId} {m : DeclId}
@@ -148,10 +148,32 @@ theorem named_own (ok : FactsOk v) {d : DeclId} {e : Decl} {k : DeclKind} {n : N
       rw [hd] at hq; cases hq
       rw [ke, hk] at i; cases i
 
+/-- The type of a field, in the scope around it. -/
+theorem field_wf (ok : FactsOk v) {d m : DeclId} {n : NameId} (h : (n, m) ∈ v.membersOf d .field)
+    (l : LegalAlone v m) : WfTy v.hier (v.env d) (v.partTy m .value) := by
+  obtain ⟨m1, e1, h1, k1, _⟩ := mem_membersOf h
+  obtain ⟨e, he, _, _, up⟩ := l
+  rw [h1] at he; cases he
+  rw [← env_member ok m1 h1 (by rw [k1]; rfl)]
+  exact up _ (by simp [DeclView.partTys, k1])
+
+theorem case_number {c : DeclId} {e x : Decl} {d : DeclId} (l : LegalAlone v c) (he : v.decl? c = some e)
+    (k : e.kind = .case) (hp : e.parent = some d) (hd : v.decl? d = some x) (p : x.payload = false) :
+    ∃ n, v.item (.const c) = .value (.int n) := by
+  obtain ⟨e', he', f, _⟩ := l
+  rw [he] at he'; cases he'
+  simp only [DeclView.faulty, k, Bool.or_eq_false_iff] at f
+  have := f.2
+  simp only [hp, Option.bind_some, hd, Option.any_some, p, Bool.not_false, Bool.true_and,
+    Bool.not_eq_false'] at this
+  split at this
+  · exact ⟨_, by assumption⟩
+  · cases this
+
 theorem struct_wf (ok : FactsOk v) {d : DeclId} (l : Legal v d) (e : StructEntry) (h : v.hier.struct? d = some e) :
     WfEnv v.hier e.typeParams ∧ ∀ f ∈ e.fields, WfTy v.hier e.typeParams (v.hier.fieldTy d f.name) := by
   have h : v.struct? d = some e := h
-  obtain ⟨x, hd, _, env, _, fields, _⟩ := l
+  obtain ⟨⟨x, hd, _, env, _⟩, parts⟩ := l
   simp only [DeclView.struct?, hd] at h
   split at h
   · rename_i k
@@ -163,7 +185,7 @@ theorem struct_wf (ok : FactsOk v) {d : DeclId} (l : Legal v d) (e : StructEntry
     have : v.hier.fieldTy d n = v.partTy m .value := by
       simp [Hier.fieldTy, DeclView.hier, DeclView.fieldTy?, this]
     simp only [this]
-    exact (fields k _ hm).2
+    exact field_wf ok hm ((parts x hd).1 k _ hm)
   · cases h
 
 theorem enum_wf (ok : FactsOk v) {d : DeclId} (l : Legal v d) (e : EnumEntry) (h : v.hier.enum? d = some e) :
@@ -171,13 +193,13 @@ theorem enum_wf (ok : FactsOk v) {d : DeclId} (l : Legal v d) (e : EnumEntry) (h
       | .plain cs => cs ≠ [] ∧ ∀ c ∈ cs, (v.hier.caseNumber? d c).isSome = true
       | .payload cs => cs ≠ [] ∧ ∀ c ∈ cs, ∀ f ∈ c.2, WfTy v.hier e.typeParams f.2 := by
   have h : v.enum? d = some e := h
-  obtain ⟨x, hd, _, env, _, _, cases_⟩ := l
+  obtain ⟨⟨x, hd, _, env, _⟩, parts⟩ := l
   simp only [DeclView.enum?, hd] at h
   split at h
   · rename_i k
     cases h
     have k : x.kind = .enum_ := by simpa using k
-    obtain ⟨ne, each⟩ := cases_ k
+    obtain ⟨ne, each⟩ := (parts x hd).2 k
     refine ⟨env, ?_⟩
     cases p : x.payload with
     | true =>
@@ -185,7 +207,9 @@ theorem enum_wf (ok : FactsOk v) {d : DeclId} (l : Legal v d) (e : EnumEntry) (h
       refine ⟨by simpa using ne, fun c hc f hf => ?_⟩
       obtain ⟨⟨n, m⟩, hm, rfl⟩ := List.mem_map.mp hc
       obtain ⟨⟨n', m'⟩, hm', rfl⟩ := List.mem_map.mp hf
-      exact ((each _ hm).2 _ hm').2
+      obtain ⟨m1, e1, h1, k1, _⟩ := mem_membersOf hm
+      have := field_wf ok hm' ((each _ hm).2 _ hm')
+      rwa [env_member ok m1 h1 (by rw [k1]; rfl)] at this
     | false =>
       simp only [Bool.false_eq_true, ite_false]
       refine ⟨by simpa using ne, fun c hc => ?_⟩

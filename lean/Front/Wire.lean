@@ -269,10 +269,13 @@ def putVal : ConstVal → Words → Words
   | .nodePath s, r => 8 :: string.put s r
   | .value t, r => 9 :: builtin.put t r
   | .enum_ e n, r => 10 :: enumRef.put e (int64.put n r)
-  | .resource f, r => 11 :: word.put f r
-  | .object i, r => 12 :: nat.put i r
-  | .array of vs, r => 13 :: elemTag.put of (nat.put vs.length (putVals vs r))
-  | .dict of kvs, r => 14 :: entryTag.put of (nat.put kvs.length (putEntries kvs r))
+  | .ok v, r => 11 :: putVal v r
+  | .err v, r => 12 :: putVal v r
+  | .fields d vs, r => 13 :: declId.put d (nat.put vs.length (putVals vs r))
+  | .resource f, r => 14 :: word.put f r
+  | .object i, r => 15 :: nat.put i r
+  | .array of vs, r => 16 :: elemTag.put of (nat.put vs.length (putVals vs r))
+  | .dict of kvs, r => 17 :: entryTag.put of (nat.put kvs.length (putEntries kvs r))
 
 def putVals : List ConstVal → Words → Words
   | [], r => r
@@ -303,19 +306,23 @@ def getVal : Nat → Words → Option (ConstVal × Words)
       | 8 => (string.get r).map fun (s, r) => (.nodePath s, r)
       | 9 => (builtin.get r).map fun (t, r) => (.value t, r)
       | 10 => (enumRef.get r).bind fun (e, r) => (int64.get r).map fun (n, r) => (.enum_ e n, r)
-      | 11 => (word.get r).map fun (f, r) => (.resource f, r)
-      | 12 => (nat.get r).map fun (i, r) => (.object i, r)
-      | 13 => (elemTag.get r).bind fun (t, r) => (nat.get r).bind fun (k, r) =>
+      | 11 => (val r).map fun (v, r) => (.ok v, r)
+      | 12 => (val r).map fun (v, r) => (.err v, r)
+      | 13 => (declId.get r).bind fun (d, r) => (nat.get r).bind fun (k, r) =>
+          (getTy.getAll val k r).map fun (vs, r) => (.fields d vs, r)
+      | 14 => (word.get r).map fun (f, r) => (.resource f, r)
+      | 15 => (nat.get r).map fun (i, r) => (.object i, r)
+      | 16 => (elemTag.get r).bind fun (t, r) => (nat.get r).bind fun (k, r) =>
           (getTy.getAll val k r).map fun (vs, r) => (.array t vs, r)
-      | 14 => (entryTag.get r).bind fun (t, r) => (nat.get r).bind fun (k, r) =>
+      | 17 => (entryTag.get r).bind fun (t, r) => (nat.get r).bind fun (k, r) =>
           (getTy.getAll (fun r => (val r).bind fun (k, r) => (val r).map fun (v, r) => ((k, v), r)) k r).map
             fun (kvs, r) => (.dict t kvs, r)
       | _ => none
 
 mutual
 def height : ConstVal → Nat
-  | .some v => height v + 1
-  | .array _ vs => heights vs + 1
+  | .some v | .ok v | .err v => height v + 1
+  | .array _ vs | .fields _ vs => heights vs + 1
   | .dict _ kvs => entryHeights kvs + 1
   | _ => 1
 def heights : List ConstVal → Nat
@@ -331,7 +338,8 @@ theorem getVal_put (v : ConstVal) (r : Words) (n : Nat) (h : height v ≤ n) : g
   obtain _ | n := n
   · cases v <;> simp [height] at h
   cases v with
-  | some v => simp only [height] at h; simp [putVal, getVal, getVal_put v r n (by omega)]
+  | some v | ok v | err v => simp only [height] at h; simp [putVal, getVal, getVal_put v r n (by omega)]
+  | fields d vs => simp only [height] at h; simp [putVal, getVal, declId.law, nat.law, getVals_put vs r n (by omega)]
   | array t vs => simp only [height] at h; simp [putVal, getVal, elemTag.law, nat.law, getVals_put vs r n (by omega)]
   | dict t kvs => simp only [height] at h; simp [putVal, getVal, entryTag.law, nat.law, getEntries_put kvs r n (by omega)]
   | _ => simp [putVal, getVal, bool.law, int64.law, word64.law, string.law, enumRef.law, word.law, builtin.law, nat.law]
@@ -359,10 +367,14 @@ end
 mutual
 theorem height_le (v : ConstVal) (r : Words) : height v + r.length ≤ (putVal v r).length := by
   cases v with
-  | some v => have := height_le v r; simp only [putVal, height, List.length_cons]; omega
+  | some v | ok v | err v => have := height_le v r; simp only [putVal, height, List.length_cons]; omega
   | array t vs =>
     have := heights_le vs r; have := nat.grows vs.length (putVals vs r)
     have := elemTag.grows t (nat.put vs.length (putVals vs r))
+    simp only [putVal, height, List.length_cons]; omega
+  | fields d vs =>
+    have := heights_le vs r; have := nat.grows vs.length (putVals vs r)
+    have := declId.grows d (nat.put vs.length (putVals vs r))
     simp only [putVal, height, List.length_cons]; omega
   | dict t kvs =>
     have := entryHeights_le kvs r; have := nat.grows kvs.length (putEntries kvs r)
@@ -472,10 +484,10 @@ def accessor : Codec Accessor :=
 
 def decl : Codec Decl :=
   (declKind.pair ((option declId).pair ((option word).pair (bool.pair (bool.pair (bool.pair (bool.pair (bool.pair
-    (bool.pair (bool.pair ((list word).pair ((list paramDecl).pair ((option accessor).pair ((option accessor).pair
-    (list word))))))))))))))).iso
-    (fun (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o) => ⟨a, b, c, d, e, f, g, h, i, j, k, l, m, n, o⟩)
-    (fun x => (x.kind, x.parent, x.name, x.pub, x.static, x.async, x.typed, x.init, x.body, x.payload, x.typeParams,
+    (bool.pair (bool.pair (bool.pair ((list word).pair ((list paramDecl).pair ((option accessor).pair
+    ((option accessor).pair (list word)))))))))))))))).iso
+    (fun (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p) => ⟨a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p⟩)
+    (fun x => (x.kind, x.parent, x.name, x.pub, x.static, x.async, x.typed, x.init, x.body, x.payload, x.skipped, x.typeParams,
       x.params, x.getter, x.setter, x.annotations))
     (fun _ => rfl)
 
@@ -607,9 +619,14 @@ def constAns : Codec ConstAns :=
   sum [⟨unit, fun _ => .failed⟩, ⟨constVal, .value⟩] (fun | .failed => ⟨0, ()⟩ | .value v => ⟨1, v⟩)
     (by intro a; cases a <;> rfl) (by decide)
 
+def creation : Codec Creation :=
+  (word.pair (declId.pair ((list declId).pair bool))).iso (fun (a, b, c, d) => ⟨a, b, c, d⟩)
+    (fun x => (x.node, x.cls, x.given, x.scene)) (fun _ => rfl)
+
 def summary : Codec Summary :=
-  ((list declId).pair (bool.pair ((list declId).pair (list word)))).iso (fun (a, b, c, d) => ⟨a, b, c, d⟩)
-    (fun x => (x.assigns, x.superInit, x.reads, x.loads)) (fun _ => rfl)
+  ((list declId).pair (bool.pair ((list declId).pair ((list (word.pair word)).pair (list creation))))).iso
+    (fun (a, b, c, d, e) => ⟨a, b, c, d, e⟩) (fun x => (x.assigns, x.superInit, x.reads, x.loads, x.creations))
+    (fun _ => rfl)
 
 def result : (i : Item) → Codec i.Ans
   | .alias .. => aliasAns

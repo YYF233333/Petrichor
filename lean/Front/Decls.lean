@@ -78,6 +78,9 @@ structure Decl where
   body : Bool := false
   /-- An enum some of whose cases have fields (§2.1.4). -/
   payload : Bool := false
+  /-- The parser has passed over something among its members, so one of them can
+  be missing here. -/
+  skipped : Bool := false
   /-- Its own type parameters. -/
   typeParams : List NameId := []
   params : List ParamDecl := []
@@ -262,6 +265,11 @@ inductive ConstVal where
   /-- Any other value of the type. No rule looks into it. -/
   | value (t : Builtin)
   | enum_ (e : EnumRef) (n : Int64)
+  | ok (v : ConstVal)
+  | err (v : ConstVal)
+  /-- A struct, or a case of an enum with fields: the fields in the order of
+  their declarations. A constant pattern covers what its parts do (§3.8). -/
+  | fields (d : DeclId) (vs : List ConstVal)
   /-- A preloaded file. -/
   | resource (file : UInt32)
   /-- An object of the same scene or resource file (`Saved.objects`), also where
@@ -492,7 +500,21 @@ structure BodyId where
   role  : Role
   deriving DecidableEq, Repr, Inhabited
 
-/-- What others need to know of a checked body. -/
+/-- A place that creates an instance and gives some fields by name. Whether they
+are enough is asked once every `_init` has been checked (§5.1.2). -/
+structure Creation where
+  node  : UInt32
+  cls   : DeclId
+  given : List DeclId := []
+  /-- By a scene whose root is known to be a `cls` and no more, so that fields it
+  can store do not count as missing (§6.6.3). -/
+  scene : Bool := false
+  deriving DecidableEq, Repr, Inhabited
+
+/-- What others need to know of a checked body. Where the body has an error, a
+summary makes none elsewhere: `assigns` and `superInit` hold as far as some way
+to repair it could make them so, and the rest is only what is certain
+(`Summary.le`). -/
 structure Summary where
   /-- Of `_init`: the fields it has assigned whole at every normal exit
   (§5.1.2). -/
@@ -501,8 +523,11 @@ structure Summary where
   superInit : Bool := false
   /-- Of an accessor: the properties whose backing slot it reads (§2.2). -/
   reads : List DeclId := []
-  /-- The files whose loading has to end before this file's does (§6.6.3). -/
-  loads : List UInt32 := []
+  /-- The files whose loading has to end before this file's does (§6.6.3),
+  each once, and the node that first asks for it, which the error of a cycle
+  points to. -/
+  loads : List (UInt32 × UInt32) := []
+  creations : List Creation := []
   deriving DecidableEq, Repr, Inhabited
 
 /-- One declaration can have several items, each waited for on its own, so
@@ -623,13 +648,18 @@ items is one of these, and each is an error of the program:
 - `cls` and `iface`: `extends` or `implements` that leads back (§2.1.1). They ask
   for the ones above only for their depth;
 - inferred `type`s and `const`s: §3.2.2, §3.6.3;
-- `loaded`: files that wait for each other to load (§6.6.3). -/
+- `loaded`: files that wait for each other to load (§6.6.3).
+
+A `legal` asks for those of the declaration's own members, whose heads the call
+does not get, and of the aliases that its head names. No member asks for its
+owner's, and an alias that leads to itself has failed before. -/
 def asksAlike : Item → Item → Bool
   | .alias .., .alias .. | .alias .., .base _ | .base _, .alias .. | .base _, .base _ => true
   | .cls _, .cls _ | .cls _, .iface _ | .iface _, .iface _ => true
   | .type d p, .type .. | .type d p, .const _ => !v.written d p
   | .const _, .type .. | .const _, .const _ => true
   | .loaded _, .loaded _ => true
+  | .legal d, .legal m => (v.decl? m).any fun e => e.parent == some d || e.kind == .const && !e.typed
   | _, _ => false
 
 /-- Whether the call that works out `i` may ask for `j`. -/

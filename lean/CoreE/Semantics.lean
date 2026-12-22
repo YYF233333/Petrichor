@@ -497,6 +497,7 @@ def execE (st : State) (inp : Input) : Op → List EV → State
           | .stop, [w] => exitAll p e st .stop w
           | _, _ => st.stuck .badInput
       | some _, _ => st.stuck .badInput
+  | _, _ => st.stuck .pending
 
 /-- The argument of release request `r` for a holding of type `ty` on object
 `w`: `w` as the request's class, through a `view` where the holding's class

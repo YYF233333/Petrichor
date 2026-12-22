@@ -1,0 +1,8 @@
+enum Side { LEFT, RIGHT = 5 }
+static func flip(s: Side) -> Side:
+	match s:
+		Side.LEFT: return Side.RIGHT
+		Side.RIGHT: return Side.LEFT
+static func code(n: int) -> int:
+	var s := Side(n)
+	return s + 1

@@ -84,9 +84,8 @@ theorem CArg.value_inCtx (hs : SigmaFacts p) {store : Store} (hstore : p.storeOk
     v.inCtx ec = true := by
   cases a with
   | var y => exact hctx y v he
-  | pos _ => contradiction
   | lit l => cases l <;> simp [CArg.value, Lit.value] at he <;> subst v <;> rfl
-  | read s ls =>
+  | read s ts ls =>
     obtain ⟨vs, -, hr⟩ := Option.bind_eq_some_iff.mp he
     obtain ⟨i, -, hget⟩ := Option.bind_eq_some_iff.mp hr
     apply hs.inCtx (hstore _ _ hget)

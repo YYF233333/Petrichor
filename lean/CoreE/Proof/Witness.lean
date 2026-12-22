@@ -18,8 +18,25 @@ import CoreE.Proof.GenWait
 namespace CoreE
 open CoreK
 
+/-- An op that `gen` refuses. -/
+def PendingCfg (c : Cfg) : Prop :=
+  match c.ctl with
+  | .exec o .. => o.pending.isSome
+  | _ => False
+
+theorem genOk_pending : GenStep PendingCfg := by
+  intro cx c _ hp _ s ss ed s' _ _ _ h
+  unfold PendingCfg at hp
+  split at hp
+  · rename_i o l as hc
+    rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+    simp only at hc; subst hc
+    rw [gen.eq_def] at h
+    cases o <;> first | (cases hp; done) | (change Except.error _ = Except.ok _ at h; contradiction)
+  · exact hp.elim
+
 theorem cfg_cases (c : Cfg) : SilentCfg c ∨ LeaveCfg c ∨ CleanCfg c ∨ MergeCfg c ∨ CasePopCfg c ∨ JoinCfg c ∨
-    Op1Cfg c ∨ Op2Cfg c ∨ WaitCfg c := by
+    Op1Cfg c ∨ Op2Cfg c ∨ PendingCfg c ∨ WaitCfg c := by
   rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
   rcases ctl with e | as | ⟨o, l, as⟩ | ⟨t, l⟩ | ⟨cv, s, n⟩ | ⟨todo, n⟩
   · cases e with
@@ -32,7 +49,7 @@ theorem cfg_cases (c : Cfg) : SilentCfg c ∨ LeaveCfg c ∨ CleanCfg c ∨ Merg
       | jump h done rest => cases rest <;> simp [SilentCfg, LeaveCfg]
       | ret done rest => cases rest <;> simp [SilentCfg, LeaveCfg]
       | _ => simp [SilentCfg, LeaveCfg, MergeCfg, CasePopCfg]
-  · cases o <;> simp [Op1Cfg, Op2Cfg]
+  · cases o <;> simp [Op1Cfg, Op2Cfg, PendingCfg, Op.pending]
   · simp [WaitCfg]
   · simp [WaitCfg]
   · simp [CleanCfg]
@@ -40,7 +57,7 @@ theorem cfg_cases (c : Cfg) : SilentCfg c ∨ LeaveCfg c ∨ CleanCfg c ∨ Merg
 /-- B3: every `gen` call gives what `GenOk` says. -/
 theorem genOk (cx : LCx) (hs : checkSigma cx.sig = .ok ()) (c : Cfg) : GenOk cx c := by
   have ih : ∀ c', GenLt cx c' c → GenOk cx c' := fun c' _ => genOk cx hs c'
-  rcases cfg_cases c with h | h | h | h | h | h | h | h | h
+  rcases cfg_cases c with h | h | h | h | h | h | h | h | h | h
   · exact genOk_silent cx c hs h ih
   · exact genOk_leave cx c hs h ih
   · exact genOk_clean cx c hs h ih
@@ -49,6 +66,7 @@ theorem genOk (cx : LCx) (hs : checkSigma cx.sig = .ok ()) (c : Cfg) : GenOk cx 
   · exact genOk_join cx c hs h ih
   · exact genOk_op_inline cx c hs h ih
   · exact genOk_op_arms cx c hs h ih
+  · exact genOk_pending cx c hs h ih
   · exact genOk_wait cx c hs h ih
 termination_by (c.msr, c.ctl.todo, c.ctl.rank cx.quiet, c.ctl.flag)
 decreasing_by

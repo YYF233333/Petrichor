@@ -10,6 +10,11 @@ declaration speak of the same thing.
 An item is worked out from the trees of its own part (`Item.Source`), so an
 edit elsewhere in the file leaves the call and its result as they were. A file
 is checked and turned into Core-E in one call, from `FileInput`.
+
+A call can get several trees of one piece (`Out.Piece`). The ids and tokens in
+all of them count from the same node: the declaration's own for its head, the
+root of the code for a body. So a place that a call reports means the same to
+every call, and to C++ (`PieceOk`).
 -/
 
 namespace Front
@@ -43,6 +48,16 @@ def Role.Tree : Role → Type
   | .init | .default _ => Expr
   | .annotation _ => Annotation
 
+def Head.raws (h : Head) : List Raw :=
+  h.typeParams.map Syntax.TypeParam.raw ++ h.extends_.toList.map Extends.raw ++ h.interfaces.map TypeExpr.raw ++
+  h.types.filterMap fun | .written t => some t.raw | _ => none
+
+def Role.raws : (r : Role) → r.Tree → List Raw
+  | .func, b | .getter, b => [Stmt.rawPart b]
+  | .setter, (ps, b) => [Param.rawPart ps, Stmt.rawPart b]
+  | .init, e | .default _, e => [e.raw]
+  | .annotation _, a => [a.raw]
+
 def Item.Source : Item → Type
   | .alias .. | .const _ => Expr
   | .base _ => Option Extends
@@ -53,6 +68,16 @@ def Item.Source : Item → Type
   | .legal _ => Head
   | .body b => b.role.Tree
   | .required _ | .loaded _ => Unit
+
+/-- Where the nodes stand that the call for an item gets: the code tells what an
+alias or a constant is, and a type that is not written. -/
+def Item.piece : (i : Item) → i.Source → Out.Piece
+  | .alias k _, _ | .const k, _ => .body ⟨k, .init⟩
+  | .type d (.param i), .inferred _ => .body ⟨d, .default i⟩
+  | .type d _, .inferred _ => .body ⟨d, .init⟩
+  | .base d, _ | .params d, _ | .cls d, _ | .iface d, _ | .type d _, _ | .legal d, _ | .required d, _ => .decl d
+  | .body b, _ => .body b
+  | .loaded file, _ => .decl ⟨file, 0⟩
 
 namespace DeclView
 variable (v : DeclView)
@@ -71,7 +96,7 @@ def writtenBounds (ps : List Syntax.TypeParam) : List (List Written) :=
 
 /-- The calls that need only names: every item whose answer is no matter of
 typing an expression. -/
-def header? : (i : Item) → i.Source → Option (i.Ans × Errors)
+def header? : (i : Item) → i.Source → Option (i.Ans × Report)
   | .alias k under, e => some (v.solveAlias k under (.ofExpr (v.name "preload") e))
   | .base c, e => some (v.solveBase c (writtenBase e))
   | .params d, ps => some (v.solveParams d (writtenBounds ps))
@@ -133,6 +158,11 @@ def Head.fits (h : Head) (e : Decl) : Bool :=
 def FileInput.declIds (f : FileInput) : List DeclId := f.heads.map (·.1)
 def FileInput.bodyIds (f : FileInput) : List BodyId := f.bodies.map (·.1)
 
+/-- The trees `rs` of one piece are parts of one that the parser can make, whose
+root is where ids and tokens count from. -/
+def PieceOk (rs : List Raw) : Prop :=
+  ∃ root errors, Raw.Valid errors root ∧ ∀ r ∈ rs, ∃ id, (id, r) ∈ root.nodes
+
 /-- C++ guarantees all of it, by the outline that numbers the declarations and
 answers `decl` (`src/compiler/outline`). The parser has reported what a tree
 lacks; the outline gives no declaration for a member it cannot read. -/
@@ -145,11 +175,12 @@ structure InputOk (v : DeclView) (f : FileInput) : Prop where
   once : f.bodyIds.Nodup
   bodies : ∀ b, b ∈ f.bodyIds ↔
     b.owner.file = f.file ∧ ∃ e, v.decl? b.owner = some e ∧ b.role ∈ e.roles
+  pieces : (∀ d h, (d, h) ∈ f.heads → PieceOk h.raws) ∧ ∀ b ∈ f.bodies, PieceOk (b.1.role.raws b.2)
   directives : ∀ d ∈ f.directives, d.owner ∈ f.declIds ∧
     d.before ≤ (v.fact (.members d.owner)).length
 
-/-- `InputOk` as a program, but for what the view alone knows of the file: that
-no declaration of it is missing. -/
+/-- `InputOk` as a program, but for what only C++ knows: whether a declaration of
+the file is missing, and which tree the parts come from. -/
 def FileInput.check (v : DeclView) (f : FileInput) : Bool :=
   let ds := f.declIds
   let bs := f.bodyIds
@@ -160,6 +191,6 @@ def FileInput.check (v : DeclView) (f : FileInput) : Bool :=
 
 def InputCheckGoal : Prop :=
   ∀ v f, f.check v = true → (∀ d, d.file = f.file → (v.decl? d).isSome = true → d ∈ f.declIds) →
-    InputOk v f
+    (∀ d h, (d, h) ∈ f.heads → PieceOk h.raws) → (∀ b ∈ f.bodies, PieceOk (b.1.role.raws b.2)) → InputOk v f
 
 end Front

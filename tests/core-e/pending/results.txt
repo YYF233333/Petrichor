@@ -1,0 +1,197 @@
+# What the spec gives for the programs of this directory, worked out by hand
+# from chapters 2 to 6. Nothing runs them yet: when a form gets its semantics,
+# its cases move to tests/exec/runs.txt, whose events Lean checks.
+#
+# A case names a program and an entry. `with` is what it is given and what the
+# host answers, `does` the steps that others can see, in order, `gives` the
+# exit, `by` the rule that decides an order or a value a reader might doubt.
+# Copies of containers, texts and functions run no code and are left out;
+# `drop x` is the release of a holding.
+
+case copy-path script.A.bump
+with rows = [(1, 2)]; while it waits, rows becomes [(9, 9), (20, 21)]; axis gives 0
+does start axis; wait; read size 2; read rows[1] = (20, 21); write rows[1] = (23, 21); drop the task
+gives ok()
+by   4.3.2 point 2: the index -1 is turned into a place, and the vector read, after the wait
+
+case copy-path script.A.bump
+with rows = [(1, 2)]; while it waits, rows becomes []
+does start axis; wait; read size 0; raise IndexOutOfRange at `rows[-1]`
+gives fault; the task goes to the finisher with rows
+by   5.3.2: a task body hands over what it still holds
+
+case late-index script.A.bump
+with a = [10, 20]; t gives Ok(5)
+does wait for t; calls = calls + 1; read size 2; read a[1] = 20; write a[1] = 25
+gives ok(Some(Ok(true)))
+by   4.3.2 point 1: the right side first, so index() runs after the wait
+
+case late-index script.A.bump
+with a = [10, 20]; t gives Err(7)
+does wait for t
+gives ok(Some(Err(7.0))); calls and a are as they were
+by   4.3.2 point 1; 3.4.4: the error is converted to the type returned
+
+case late-index script.A.bump
+with t failed with fault 4
+does wait for t; raise fault 4 at `await t`
+gives fault 4
+by   5.3.4 point 1
+
+case closure script.A.run
+with items = [1, 2, 3]
+does in watch: make the function, whose items is the array of three; put a new array in items, drop its hold on the old one; in the function: read size 3; drop the function, and with it the array
+gives ok(4)
+by   3.3 point 5: count was 1 and items the first array when the function was made
+
+case dispatch script.A.strike
+with d an Enemy, hp 10
+does hp = 9 (hit() takes Enemy's own default, 1); hp = 6
+gives ok(15)
+by   3.3 point 1: the default is that of the method entered; 9 + 6
+
+case dispatch script.A.strike
+with d an Enemy whose script is replaced between the two calls
+does hp = 9; raise BindingTerminated at `d.hit(3)`
+gives fault
+by   4.2.2 point 2
+
+case match script.A.worth
+with o = Give(item rare, price 4; count 3)
+does copy item; read rare = true; read price 4; drop item
+gives ok(12)
+
+case match script.A.worth
+with o = Give(item not rare, price 4; count 2)
+does copy item; read rare = false; drop item; copy item; read price 4; drop item
+gives ok(4)
+by   4.5.3 point 2: the binding of a pattern that failed is released before the next is tried
+
+case match script.A.worth
+with o = Give(item not rare; count 0), and o = Idle
+gives ok(0) for both; for Idle nothing is read or copied
+
+case default script.A.demo
+with xs = [1, 2]
+does enter put; in put's layer, enter extra with xs; make an array; read sizes 2 and 0
+gives ok(2)
+by   4.1.1 point 1 and 4.1.3 point 2: the callee evaluates the default, after the arguments given, and counts no layer for it
+
+case generic script.A.demo
+with xs = [7, 8], and xs = []
+gives ok(7) and ok(-1)
+
+case struct script.A.demo
+does make tags; in grow: q shares p's tags; q.at = (2.5, 2.0); push "big"
+gives ok(2.5); p.at is still (1.0, 2.0), and p.tags is ["big"]
+by   4.2.1: a struct is copied, an array in it is shared; 5.1.2 point 1: `at` before the defaults of tags and scale
+
+case shared-copy script.A.add
+with x of a class whose points is a plain variable
+does read the policy; get points; made = made + 1; push (5, 6) to that array
+gives ok(); the setter does not run
+by   4.3.2 point 3, shared
+
+case shared-copy script.A.add
+with x of a class whose points is a Line2D's
+does read the policy; made = made + 1; check the binding; get points; push (5, 6) to the copy; set points
+gives ok()
+by   4.3.2 point 3, copied: the getter waits for the arguments
+
+case for-held script.A.total
+with items = [price 2, price -1, price 5]
+does copy item 0; read 2 twice; drop item 0; copy item 1; read -1; drop item 1; drop the hold on items
+gives ok(2)
+by   4.3.1 point 2: the variable of a round goes before the next round, and before the source at a break
+
+case construct script.A.demo
+does pick(); start class Probe; make the object; size = 1; size = 3; target = the item; check the required members; read size; drop the object
+gives ok(3)
+by   5.1.2 point 2: all arguments before the object, then initial values, _init, the fields configured
+
+case construct script.A.demo
+with a pick() that raises fault 4
+does pick()
+gives fault 4; class Probe has not started and no object was made
+by   5.1.2 point 2, first step
+
+case text script.A.label
+with n = 5
+gives ok("hp:\t\"5")
+
+case text script.A.known
+with a node not in "foes"
+does ask is_in_group
+gives ok(false); has_node is not asked
+by   4.1.1 point 2
+
+case signal-record script.A.watch
+with moved(7, 3) emitted while it waits
+gives ok(4)
+by   3.4.3: the record's fields have the signal's names
+
+case enum-closed script.A.flip
+with s = LEFT, and s = RIGHT
+gives ok(RIGHT) and ok(LEFT)
+
+case enum-closed script.A.code
+with n = 5, and n = 1
+gives ok(6), and fault at `Side(n)`
+by   2.1.4 point 1: no branch has the number 1
+
+case self-task script.Clock.run
+with ticks = 2; done emitted; another reference keeps the clock
+does wait; ticks = 3; take a hold on self
+gives ok(self)
+
+case self-task script.Clock.run
+with the last reference dropped while it waits
+does wait
+gives stop(reason1), OWNER_FREED
+by   5.3.1: a task does not keep its receiver alive; 5.3.3: the end of its receiver's binding stops it, and counts before the end of the signal it waits for
+
+case static-generic script.A.demo
+does start Cache[int]; its hits = 1; start Cache[String]; read its hits
+gives ok(0)
+by   2.7.3 point 3: each set of type arguments has its own static variables
+
+case bind script.A.demo
+gives ok(6)
+by   3.3 point 4: the bound argument comes after the one given, so 10 - 4
+
+case child script.Child.twice
+with a Child, n = 5, and a Parent.hurt that takes n from hp 10
+does hp = 8
+gives ok(8)
+by   2.6.3 point 3: super.hurt enters Parent's; 5 / 2 is 2
+
+case child script.Child.Shield.absorb
+with left 3, n = 5
+gives ok(2)
+
+case upcast script.A.pick
+with e a live Enemy in the tree
+does ask is_inside_tree of e, twice
+gives ok(true)
+by   2.6.2 point 3 and 4.2.3 point 4: any and make are one function; its result, a reference with a binding, is read as a Node without it
+
+case upcast script.A.pick
+with e whose script was removed, the node still in the tree
+gives ok(true)
+by   4.2.2 point 2: neither the calls nor a Node need the binding
+
+case upcast-held script.A.demo
+with a an Ammo with one other reference
+does take a hold for the argument, which reload returns; test; drop the test's hold; drop o
+gives ok(true); the count of a is as before
+by   4.2.2 point 1, read so that a reference typed Object keeps a RefCounted object alive
+
+case upcast-task script.A.first
+does start spawn; wait for t; wait for any
+gives ok(e), read as a Node
+by   5.3.4 point 1: both waits get the same result; 2.6.3 point 1: one Task, not a second
+
+case regroup script.A.demo
+does through one: a = 1, b = sum's default 10, no more; through three: a = 1, b = 2, more = [3]
+gives ok(15)
+by   2.6.3 point 1; 11 + 4. The calls enter forward.one and forward.three, which the loader makes and which are written out here to show their form

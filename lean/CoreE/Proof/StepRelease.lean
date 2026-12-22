@@ -51,7 +51,7 @@ private theorem release_mark {p : EProgram} {ty : TyId}
     (hq : p.sigma.requests[r.toNat]? = some rq) : rq.releases = true := by
   have bound : ∀ t ∈ p.sigma.tableSizes, t.2 < noRef.toNat := by
     simp only [checkSigma, Except.bind_unit_ok, req_ok] at hs
-    simpa [Program.oversized] using hs.1
+    simpa [Program.oversized] using hs.2.1
   have hsize : p.sigma.requests.size < noRef.toNat :=
     bound ("Σ⑤", p.sigma.requests.size) (by simp [Program.tableSizes])
   unfold EProgram.releaseOf at hr
@@ -73,7 +73,7 @@ private theorem release_facts {ty : TyId}
       rq.replies.size = 1 ∧ y.payload.size = 0 ∧ rq.pres = [] := by
   have rel := release_mark hs hr hq
   simp only [checkSigma, Except.bind_unit_ok] at hs
-  obtain ⟨_, _, _, _, _, _, _, _, _, marks⟩ := hs
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, marks⟩ := hs
   have hm := forIdx_ok marks _ (Array.getElem?_eq_some_iff.mp hq).choose
   simp only [hq, Option.getD_some, Except.bind_unit_ok, rel, ite_true, req_ok] at hm
   have row := hm.2.1

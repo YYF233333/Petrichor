@@ -115,7 +115,7 @@ def Program.isClass (p : Program) (n : String) : Bool :=
 it is `bound`. -/
 def Program.classDecl? (p : Program) (n : String) : Option (Option String × Array String × Bool) :=
   p.typeDecls.findSome? fun
-    | .cls m b ps bd => if m == n then some (b, ps, bd) else none
+    | .cls m b ps bd .. => if m == n then some (b, ps, bd) else none
     | _ => none
 
 /-- The number of type parameters class `n` declares. -/
@@ -471,7 +471,7 @@ def Pre.inst (pr : Pre) (as : Array Atom) : Fact :=
   { pred := pr.check
     args := (pr.args.map fun
       | .val a => CArg.ofAtom (atom a)
-      | .read s ls => .read s (ls.map atom).toArray).toArray }
+      | .read s ts ls => .read s ts (ls.map atom).toArray).toArray }
 
 /-- The fact reads a slot, so a step that may change the store may undo it. -/
 def Fact.reads (f : Fact) : Bool := f.args.any (· matches .read ..)
@@ -498,7 +498,7 @@ def preFact (q : Prim) (args : Array Atom) : Option Fact :=
 to its parameters. -/
 def substArg (params : Array (VarId × TyId)) (args : Array Atom) : CArg → CArg
   | .var y => CArg.ofAtom (substParam params args y)
-  | .read s ls => .read s (ls.map fun
+  | .read s ts ls => .read s ts (ls.map fun
     | .var y => substParam params args y
     | a => a)
   | a => a
@@ -547,13 +547,12 @@ def Ctx.inRun (cx : Ctx) (b : Nat) : Bool :=
 atom, or a read of a read-only family on usable locators. A locator of a class
 may be an object of a derived class: it is the same object. -/
 def Ctx.cargOk (cx : Ctx) (b i : Nat) (S : List VarId) (k : Kind) : CArg → Bool
-  | .pos _ => false
   | .var x => cx.atomKindOk b i (.var x) k && cx.live S (.var x) && cx.fresh b i (.var x)
   | .lit l => l.fits k
-  | .read s ls =>
+  | .read s ts ls =>
     match cx.p.storageNamed s with
     | some st =>
-      st.access == .read && cx.kind st.content == k && ls.size == st.locators.size &&
+      ts.isEmpty && st.access == .read && cx.kind st.content == k && ls.size == st.locators.size &&
         (List.range ls.size).all fun j =>
           let a := ls[j]?.getD (.lit .none)
           let t := st.locators[j]?.getD noRef
@@ -753,6 +752,7 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
         else checkArm cx b n S (cx.facts b).toList #[cx.intTy] #[] arm
     | _ => fail w .subset "case-type" fun _ => "case on a type other than bool, Empty+B or Ctx"
   | .call (.var _) _ _ _ => fail w .subset "call-value" fun _ => "call through a function value"
+  | .call (.slot o) _ _ _ => fail w .subset "call-slot" fun _ => s!"dispatch {o.name}: calls through a slot are not implemented yet"
   | .call (.op o) args _ arms =>
     req o.args.isEmpty w .subset "static-args" fun _ => s!"{o.name}: static arguments"
     let some ce := cx.p.entries[o.ref.toNat]? | fail w .inv5 "no-entry" fun _ => s!"no entry {o.name}"
@@ -863,10 +863,9 @@ def checkBlock (cx : Ctx) (b : Nat) : CheckM Unit := do
     req ((blk.contract.facts[k]?.getD default).args.all fun
       | .var x => cx.inScope b 0 x
       | .lit _ => true
-      | .read s ls => ((cx.p.storageNamed s).map (·.access == .read)).getD false && ls.all fun
+      | .read s _ ls => ((cx.p.storageNamed s).map (·.access == .read)).getD false && ls.all fun
         | .var x => cx.inScope b 0 x
-        | .lit _ => true
-      | .pos _ => false) w .inv1 "contract-scope"
+        | .lit _ => true) w .inv1 "contract-scope"
       fun _ => s!"contract fact {k} is not defined on arrival, or reads a family that is not read-only"
   forIdx blk.contract.uses.size fun k =>
     let x := blk.contract.uses[k]?.getD 0
@@ -918,7 +917,7 @@ def validatePos (w : Where) (code : String) (pos : Array UInt32) (size : Nat) : 
 
 def checkContract (p : Program) (c : Contract) : CheckM Unit := do
   let w : Where := { entry := c.name }
-  req (c.typeParams.isEmpty && c.pre.isEmpty) w .subset "contract" fun _ => "type parameters or preconditions"
+  req (c.typeParams.isEmpty && c.pres.isEmpty) w .subset "contract" fun _ => "type parameters or preconditions"
   req ((c.inputs ++ c.outputs).all p.subsetTy) w .subset "type" fun _ => "contract type outside the subset"
   -- An input may be borrowed (`&A`); nothing else in a contract is a borrow.
   req (c.inputs.all (fun t => p.isBorrow t || !p.borrowish t) && c.outputs.all (!p.borrowish ·)) w .sigma
@@ -960,7 +959,7 @@ def Program.pargOk (p : Program) (tys : Array TyId) (k : Kind) : PArg → Bool
 a read-only family on operands or literals. -/
 def Program.leafOk (p : Program) (tys : Array TyId) (k : Kind) : PLeaf → Bool
   | .val a => p.pargOk tys k a
-  | .read s ls =>
+  | .read s _ ls =>
     match p.storageNamed s with
     | some st =>
       st.access == .read && p.kindOf st.content == k && ls.length == st.locators.size &&
@@ -979,8 +978,40 @@ def Program.preOk (p : Program) (tys : Array TyId) (pr : Pre) : Bool :=
         (q.sig.args.zip pr.args).all fun (k, l) => p.leafOk tys k l
     | none => false
 
-/-- The type names `kindOf` reads as builtin types. -/
-def builtinTyNames : List String := ["int", "bool", "Fault", "Reason", "Site", "Ctx", "Ticket"]
+/-- The type names that no declaration may take: the language's types that
+have none (§2.6.1) and the internal ones (`TyNode`). -/
+def builtinTyNames : List String :=
+  ["int", "bool", "Fault", "Reason", "Site", "Ctx", "Ticket", "Type", "Unowned",
+   "float", "String", "StringName", "NodePath", "RID", "Variant", "Callable", "Signal", "Array", "Dictionary",
+   "Vector2", "Vector2i", "Vector3", "Vector3i", "Vector4", "Vector4i", "Rect2", "Rect2i", "Transform2D",
+   "Transform3D", "Plane", "Quaternion", "AABB", "Basis", "Projection", "Color",
+   "PackedByteArray", "PackedInt32Array", "PackedInt64Array", "PackedFloat32Array", "PackedFloat64Array",
+   "PackedStringArray", "PackedVector2Array", "PackedVector3Array", "PackedVector4Array", "PackedColorArray"]
+
+/-- The first row or mark of `p` that the checker, the lowering and the
+semantics do not take yet. A type they do not take is refused where it is
+used (`subsetTy`), an operation where it stands. -/
+def Program.pending (p : Program) : Option String :=
+  let marks (what name : String) (absent : Bool) : List String := if absent then [] else [s!"{what} {name}"]
+  let reads (name : String) (pres : List Pre) : List String :=
+    marks "type arguments of a read in a precondition of" name (pres.all (·.args.all fun
+      | .read _ ts _ => ts.isEmpty
+      | .val _ => true))
+  (p.units.toList.map (s!"unit {·.name}") ++ p.prims.toList.map (s!"prim {·.name}") ++
+    p.insts.toList.map (s!"inst {·.name}") ++ p.impls.toList.map (fun i => s!"impl {i.owner}: {i.key}") ++
+    p.typeDecls.toList.flatMap (fun
+      | .cls n _ _ _ baseArgs ifaces =>
+        marks "the base class's type arguments of" n baseArgs.isEmpty ++ marks "the interfaces of" n ifaces.isEmpty
+      | .iface n .. => [s!"interface {n}"]
+      | .enum n .. => [s!"enum {n}"]
+      | .data .. => []) ++
+    p.storages.toList.flatMap (fun s =>
+      marks "the type arguments of storage" s.name s.targs.isEmpty ++
+        marks "the write preconditions of storage" s.name s.wpres.isEmpty ++ reads s.name s.pres) ++
+    p.requests.toList.flatMap (fun r =>
+      marks "the type arguments of request" r.name r.targs.isEmpty ++ marks "the entry entered by" r.name r.enters.isNone ++
+        reads r.name r.pres) ++ reads "call direct" p.callPres ++
+    p.contracts.toList.flatMap fun c => marks "slot" c.name (!c.slot)).head?
 
 /-! ## Tables -/
 
@@ -1029,8 +1060,8 @@ def checkKeys (p : Program) : CheckM Unit := do
   reqKeys {} "the type table" (fun _ => "a type") p.types.toList
   reqKeys {} "the type names, builtin ones included" id (builtinTyNames ++ p.typeDecls.toList.map TypeDecl.name)
   reqKeys {} "Σ①" id (p.contracts.toList.map (·.name))
-  reqKeys {} "Σ③" id (p.storages.toList.map (·.name))
-  reqKeys {} "Σ⑤" id (p.requests.toList.map (·.name))
+  reqKeys {} "Σ③" (·.1) (p.storages.toList.map fun s => (s.name, s.targs))
+  reqKeys {} "Σ⑤" (·.1) (p.requests.toList.map fun r => (r.name, r.targs))
   reqKeys {} "the entries" id (p.entries.toList.map (·.name))
   reqKeys {} "the release requests" id
     (p.requests.toList.filterMap fun r => if r.releases then r.params[0]?.bind p.className else none)
@@ -1047,10 +1078,13 @@ def TyNode.parts : TyNode → List TyId
   | .named _ args => args.toList
   | .option a | .emptyPlus a | .borrow a | .exist _ a => [a]
   | .tuple es => es.toList
-  | .sum arms => arms.toList.flatMap (·.2.toList)
+  | .record fs => fs.toList.map (·.2)
+  | .sum arms => arms.toList.flatMap (·.2.toList.map (·.2))
+  | .func ps _ rest res => ps.toList ++ rest.toList ++ [res]
 
 /-- Σ tables the subset reads. -/
 def checkSigma (p : Program) : CheckM Unit := do
+  req p.pending.isNone {} .subset "pending" fun _ => s!"{p.pending.getD ""}: not implemented yet"
   req (p.oversized noRef.toNat).isNone {} .sigma "size"
     fun _ => s!"{(p.oversized noRef.toNat).getD ""} has more rows than a 32-bit word numbers"
   checkKeys p
@@ -1064,7 +1098,7 @@ def checkSigma (p : Program) : CheckM Unit := do
   req (!p.classBound "Task") {} .sigma "bound" fun _ => "Task is bound"
   forIdx p.typeDecls.size fun k =>
     match p.typeDecls[k]?.getD default with
-    | .cls n (some b) _ bd => do
+    | .cls n (some b) _ bd .. => do
       req (p.isClass b && (p.chain n).eraseDups.length == (p.chain n).length) { entry := n } .sigma "base"
         fun _ => s!"the base class {b} is not a class, or the bases form a cycle"
       -- A class whose values carry no binding derives from no class whose values do (§8.2.2).

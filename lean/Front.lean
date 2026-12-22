@@ -16,3 +16,6 @@ import Front.Proof.Naming
 import Front.Proof.Resolve
 import Front.Proof.Sample
 import Front.TreeWire
+import Front.Out
+import Front.OutSample
+import Front.Proof.OutSample

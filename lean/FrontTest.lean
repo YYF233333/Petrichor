@@ -33,8 +33,13 @@ structure Project where
   /-- The items that wait for each other, in the order of the waiting. -/
   cycles  : List (List Item) := []
 
+/-- In place of the checker's call: it asks for what decides `Front.Legal`, but
+for the constraints, which the type layer's functions will tell. -/
+def isLegal (v : DeclView) (d : DeclId) : Bool :=
+  (v.decl? d).any fun e => !v.faulty d e && (v.legalParts d).all fun m => v.item (.legal m)
+
 /-- The call that works out an item, with the errors it reports. -/
-def Project.work (p : Project) (v : DeclView) : (i : Item) → i.Ans × DeclView.Errors
+def Project.work (p : Project) (v : DeclView) : (i : Item) → i.Ans × DeclView.Report
   | .alias k u => v.solveAlias k u ((p.aliases.lookup k).getD (.value 0))
   | .base c => v.solveBase c (p.extends_.lookup c)
   | .params d => v.solveParams d ((p.bounds.lookup d).getD [])
@@ -43,9 +48,10 @@ def Project.work (p : Project) (v : DeclView) : (i : Item) → i.Ans × DeclView
   | .type d q =>
     match p.written.lookup (d, q) with
     | some w => v.solveType d q w
-    | none => (((p.infer.lookup (d, q)).map (· v)).getD none, [])
-  | .const d => (items (.const d), [])
-  | i => ((inferInstance : Inhabited i.Ans).default, [])
+    | none => (((p.infer.lookup (d, q)).map (· v)).getD none, {})
+  | .const d => (items (.const d), {})
+  | .legal d => (isLegal v d, {})
+  | i => ((inferInstance : Inhabited i.Ans).default, {})
 
 def placeholder (i : Item) : i.Ans := (inferInstance : Inhabited i.Ans).default
 
@@ -76,11 +82,13 @@ def same : (i : Item) → i.Ans → i.Ans → Bool
   | .cls _, a, b => a == b
   | .iface _, a, b => a == b
   | .type .., a, b => a == b
+  | .legal _, a, b => a == b
   | _, _, _ => true
 
 structure State where
   known  : Known := []
-  errors : List (Item × DeclView.Errors) := []
+  errors : List (Item × DeclView.Report) := []
+  reasons : List (Item × List Out.Reason) := []
   cycles : List (List Item) := []
   asked  : Nat := 0
 
@@ -94,7 +102,7 @@ unsafe def check (p : Project) (i : Item) (asked : Array Item) : IO Unit := do
 /-- Every item in `asked` has a part in the call for `i`: without its answer the
 call gives something else. An answer or a result that is an error itself shows
 nothing. -/
-def needed (p : Project) (known : Known) (i : Item) (a : i.Ans) (es : DeclView.Errors)
+def needed (p : Project) (known : Known) (i : Item) (a : i.Ans) (es : DeclView.Report)
     (asked : Array Item) : IO Unit := do
   if same i a (placeholder i) then return
   let view (known : Known) : DeclView := ⟨facts p.decls, fun j => (known.find j).getD (placeholder j)⟩
@@ -107,6 +115,18 @@ def needed (p : Project) (known : Known) (i : Item) (a : i.Ans) (es : DeclView.E
       if same i a b && es == fs then
         throw <| .userError s!"{p.name}: {repr i} does not need {repr j}"
 
+/-- `Front.Resolve` has its call. -/
+def header (p : Project) : Item → Bool
+  | .alias .. | .base _ | .params _ | .cls _ | .iface _ => true
+  | .type d q => (order p).written d q
+  | _ => false
+
+/-- The reason names an answer that failed, or a file with something skipped. -/
+def holds (p : Project) (known : Known) : Out.Reason → Bool
+  | .item j => (known.find j).any j.failed
+  | .syntax f => p.decls.any fun (d, e) => d.file == f && e.skipped
+  | .here _ => false
+
 /-- Works out `i`, and first whatever it waits for. `waiting` are the items that
 wait, the last one first. -/
 unsafe def solve (p : Project) (i : Item) (waiting : List Item) (st : State) : IO State := do
@@ -118,8 +138,11 @@ unsafe def solve (p : Project) (i : Item) (waiting : List Item) (st : State) : I
   | none =>
     check p i asked
     needed p st.known i a es asked
+    if header p i && i.failed a && es.errors.isEmpty && es.because.isEmpty then
+      throw <| .userError s!"{p.name}: {repr i} failed and does not say why"
     return { st with known := ⟨i, a⟩ :: st.known, asked := st.asked + asked.size
-                     errors := if es.isEmpty then st.errors else (i, es) :: st.errors }
+                     errors := if es.errors.isEmpty then st.errors else (i, es) :: st.errors
+                     reasons := (i, es.because) :: st.reasons }
   | some j =>
     check p i (sure ++ [j]).toArray
     let chain := i :: waiting
@@ -135,14 +158,14 @@ unsafe def solve (p : Project) (i : Item) (waiting : List Item) (st : State) : I
 def Project.items (p : Project) : List Item :=
   p.decls.flatMap fun (d, e) =>
     (if e.typeParams.isEmpty then [] else [.params d]) ++
-    match e.kind with
+    (match e.kind with
     | .cls => [.base d, .cls d]
     | .iface => [.iface d]
     | .func => [.type d .result]
     | .var | .field => [.type d .value]
     | .const => [.alias d none]
     | .case => if e.payload then [] else [.const d]
-    | _ => []
+    | _ => []) ++ [.legal d]
 
 /-- Everything the type relations can look up about `d`. -/
 def lookups (v : DeclView) (d : DeclId) : Nat :=
@@ -164,6 +187,10 @@ unsafe def run (p : Project) (expected : Option DeclView) (errors : List Item) :
     throw <| .userError s!"{p.name}: cycles {repr st.cycles.reverse}, not {repr p.cycles}"
   unless st.errors.map (·.1) == errors do
     throw <| .userError s!"{p.name}: errors at {repr (st.errors.map (·.1))}, not {repr errors}"
+  for (i, ws) in st.reasons do
+    for w in ws do
+      unless holds p st.known w do
+        throw <| .userError s!"{p.name}: {repr i} gives a reason that does not hold: {repr w}"
   if let some v := expected then
     for ⟨i, a⟩ in st.known do
       unless same i a (v.item i) do
@@ -221,8 +248,16 @@ def loops : Project :=
   infer := []
   cycles := [[.cls d, .cls child], [.alias ints none]] }
 
+/-- The parser has skipped a line among the members of `Main`, which may have
+declared `Nowhere`. So nobody reports that there is none. -/
+def skippedProject : Project :=
+{ legalProject with
+  name := "skipped"
+  decls := shared.map fun (d, e) => (d, { e with skipped := d == main }) }
+
 unsafe def main : IO Unit := do
   run legalProject (some legal) [.base broken]
   run cyclicProject none [.base broken]
   run loops none []
-  IO.println "3 projects passed"
+  run skippedProject none []
+  IO.println "4 projects passed"
