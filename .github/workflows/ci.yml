@@ -80,12 +80,12 @@ jobs:
       # without a sysroot and checked as the build checks its own object.
       - if: matrix.build == 'default'
         run: |
-          scons -j"$(nproc)" compiler_tests
-          python src/compiler/syntax/gen_lean_kinds.py
+          scons -j"$(nproc)" compiler_tests lean_library
           (cd lean && lake exe front-test ../build/front-samples)
           inputs=tests/compiler/syntax-inputs
           PETRICHOR_SYNTAX_BYTES=build/syntax-bytes PETRICHOR_FRONT_SAMPLES=build/front-samples \
             PETRICHOR_FRONT_FACTS=build/front-facts PETRICHOR_FRONT_PROJECTS="$inputs/deck;$inputs/fps;$inputs/ring/breakout;$inputs/project" \
+            PETRICHOR_LEAN_LIBRARY=tests/exec/project/bin/libpetrichor_admit.linux.x86_64.so \
             tests/compiler/bin/compiler_tests
           (cd lean && lake exe syntax-check ../build/syntax-bytes && lake exe front-check ../build/front-facts)
           python src/ops/prims_c.py cross build/gen/ops/prims.gen.c build/gen/ops/include clang llvm-nm build/prims-cross
