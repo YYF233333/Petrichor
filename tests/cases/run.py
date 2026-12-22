@@ -1,13 +1,19 @@
 """Compares what the compiler reports for the cases with their marks.
 
-    python tests/cases/run.py [CASES] [--front DIR] [--mutants [MOST]] [--only TEXT] [--warnings]
+    python tests/cases/run.py [CASES] [--front DIR] [--program EXE] [--mutants [MOST]] [--only TEXT] [--warnings]
 
-CASES is the folder with the cases (its README.md says what a mark is), this one
-without it. Every program goes through one process of `case_reports`, which
-`scons case_reports` builds. With --mutants the programs are those that mutants.py
-makes, at most MOST from each one (20). --only takes the programs with TEXT in their
-names, and shows all that is reported for them. --warnings lists the warnings and
-hints without a mark, which are no failure.
+- CASES is the folder with the cases (its README.md says what a mark is), this one
+  without it. It can be that of another worktree.
+- --program names the `case_reports` that every program goes through, in one process.
+  Without it that is the one that `scons case_reports` builds in this tree. For the
+  parser of another tree, build tests/cases/case_reports.cpp there. It needs only
+  src/compiler/base and src/compiler/syntax:
+  `clang++ -std=c++17 -O1 -Isrc -o build/case_reports.exe CASE_REPORTS src/compiler/base/*.cpp src/compiler/syntax/*.cpp`,
+  without syntax/tree_wire.cpp, and on Windows with `-Wl,/STACK:8388608`.
+- --mutants takes the programs that mutants.py makes, at most MOST from each one (20).
+- --only takes the programs with TEXT in their names, and shows all that is reported
+  for them.
+- --warnings lists the warnings and hints without a mark, which are no failure.
 
 What is counted, by the part of the checker that answers for the mark:
 
@@ -182,7 +188,10 @@ def placed(project, path, begin, _, severity, code, text):
     line = bisect.bisect_right(starts, int(begin))
     # A byte order mark is no part of the first line.
     skipped = 3 if line == 1 and data.startswith(b"\xef\xbb\xbf") else 0
-    return Report(path, line, int(begin) - starts[line - 1] - skipped, severity, code, text)
+    start = starts[line - 1] + skipped
+    # What is wrong at the end of a line lies in a piece that ends there.
+    end = len(data[start:].split(b"\n", 1)[0].rstrip(b"\r"))
+    return Report(path, line, min(int(begin) - start, max(end - 1, 0)), severity, code, text)
 
 
 # The parts.
