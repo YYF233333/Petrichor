@@ -118,7 +118,7 @@
 - 原生种类、裸容器、`Packed*Array`、`Variant`、无载荷枚举与对象视图均具备 `data`。
 - `U?` 与 `Array[U]` 要求 `data(U)`。`Dictionary[K, V]` 要求 `data(K)` 与 `data(V)`。编码资格不要求原样共享。
 - 结构体、带载荷枚举和 `Result` 要求全部字段及每个分支的全部载荷均具备 `data`，包括当前未选中的分支。
-- 有签名同步函数和有签名信号要求 §6.1.1 的原生表示，交付信号时还须核实来源授权。能静态确认是未授权脚本信号的表达式报编译错误，包在 `Some` 里也一样，如 `Variant(Some(secret))`。经变量或泛型才到达的，交付时报 `ProgramError`。其余类型（含异步函数、`Task`、`Settled` 和多参信号等待记录）不具备 `data`。
+- 有签名同步函数和有签名信号要求 §6.1.1 的原生表示，交付信号时还须核实来源授权。能静态确认是未授权脚本信号的表达式报编译错误，包在 `Some` 里也一样，如 `Variant(Some(secret))`。经变量或泛型才到达的，以及放进新建容器的，如 `Variant([secret])`，交付时报 `ProgramError`。其余类型（含异步函数、`Task`、`Settled` 和多参信号等待记录）不具备 `data`。
 
 运行时只处理实际选中的分支。编码失败报 `ProgramError`，不得交付部分结果。解码中的数据失配返回 `Err(ConversionError(message = "<首处不符的数据路径与原因>"))`。用户代码引发的 `ProgramError` 照常传播。
 
