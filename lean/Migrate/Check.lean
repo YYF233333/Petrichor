@@ -12,6 +12,6 @@ namespace Migrate
 open Types
 
 /-- Decides `WfFacts`. -/
-opaque factsOk (H : Hier) (F : Facts) : Bool
+opaque factsOk {P : Type} (H : Hier) (F : Facts P) : Bool
 
 end Migrate
