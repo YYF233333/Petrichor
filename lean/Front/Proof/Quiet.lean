@@ -289,7 +289,8 @@ include h
 theorem meaning_none {sc : Scope} {find : Find} {n : NameId} (e : v.meaning sc find n = none) :
     v.nowhere sc = w.nowhere sc := by
   unfold DeclView.nowhere
-  rw [← around_same h.facts, hidden_same h (aroundMeaning_none h _ _ (orElse_none (orElse_none e).2).1), h.facts]
+  rw [← around_same h.facts, ← h.facts,
+    hidden_same h (aroundMeaning_none h _ _ (orElse_none (orElse_none e).2).1)]
 
 theorem typeMeaning_none {under : Option DeclId} {find : Find} {n : NameId} {d : DeclId} {args : List Ty}
     (e : v.typeMeaning under find (.cls (.script d) args) n = none) :

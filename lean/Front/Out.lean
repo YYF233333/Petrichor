@@ -169,7 +169,7 @@ def bodyChecks (v : DeclView) (broken : UInt32 → Bool) (b : BodyId) (rs : List
   o.diags.all (·.on v (.body b) rs) && decide (o.diags.map Diag.key).Nodup &&
   sorted (fun a b => a.mark.lt b.mark) o.uses && sorted (fun a b => a.node < b.node) o.locals &&
   o.uses.all (fun u => u.symbol.exists_ v rs && u.mark.names v rs u.symbol) &&
-  o.locals.all (fun l => ((Raw.find rs l.node).bind Raw.kind?).any declares) &&
+  o.locals.all (fun l => (Raw.find rs l.node).any (declares ·.kind)) &&
   (!clean || covers rs o.uses) && d.gaps.all (·.holds v broken o.diags) &&
   (o.summary.loads.map (·.2) ++ o.summary.creations.map (·.node)).all fun id => (Raw.find rs id).isSome
 

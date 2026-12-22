@@ -112,4 +112,8 @@ std::vector<Utf16Position> utf16_positions(std::string_view p_text, const std::v
 // is the line's end; past the last line, the text's end (LSP 3.17, Position).
 uint32_t utf16_offset(std::string_view p_text, Utf16Position p_position);
 
+// The length in bytes of the UTF-8 character that `p_text`, which is not
+// empty, begins with; 0 where its first bytes are none.
+size_t utf8_character(std::string_view p_text);
+
 } // namespace petrichor::compiler::base

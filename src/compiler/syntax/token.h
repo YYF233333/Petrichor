@@ -76,6 +76,7 @@ namespace petrichor::compiler::syntax {
 	P(Semicolon, ";") \
 	P(Comma, ",") \
 	P(Period, ".") \
+	P(PeriodPeriod, "..") \
 	P(Ellipsis, "...") \
 	P(ParenOpen, "(") \
 	P(ParenClose, ")") \
@@ -170,7 +171,7 @@ inline constexpr TokenIndex NO_TOKEN = 0xFFFFFFFFu;
 //   token's end is found from the next token's offset by stepping back over
 //   the gap (end()), and the array needs no lengths: 5 bytes per token.
 // - Zero-width tokens: Newline at the line break that ends a logical line (or
-//   at the bracket or comma that ends a lambda block, old lexer.cpp:320-326),
+//   at the bracket or comma that ends a lambda's block),
 //   Indent and Dedent at the first byte of the line's code, EndOfFile at the
 //   end. Several may share an offset; their order in the array is their
 //   order.

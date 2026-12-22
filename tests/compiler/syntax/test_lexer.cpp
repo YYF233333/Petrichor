@@ -222,7 +222,7 @@ TEST_CASE("numbers") {
 	CHECK(syntax::float_value(tokens, at[7]) == 1.0);
 	CHECK(syntax::float_value(tokens, at[8]) == 100.0);
 	CHECK(tokens.kind(at[10]) == TokenKind::Int);
-	CHECK(tokens.kind(at[11]) == TokenKind::Period);
+	CHECK(tokens.kind(at[11]) == TokenKind::PeriodPeriod);
 }
 
 // core/string/ustring.cpp:2551-2565 (ed1daf0).

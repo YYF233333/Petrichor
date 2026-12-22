@@ -98,18 +98,21 @@ public:
 			advance();
 		}
 		const int base = result.base;
+		const auto digit = [&](unsigned char p_char) {
+			return base == 2 ? p_char == '0' || p_char == '1' : is_digit(p_char) || (base == 16 && ((p_char >= 'a' && p_char <= 'f') || (p_char >= 'A' && p_char <= 'F')));
+		};
+		bool misplaced = false; // Reported once a number.
 		const auto take_digits = [&]() {
-			while (true) {
-				const unsigned char c = peek();
-				const bool hex = base == 16 && ((c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'));
-				if ((base == 2 ? c == '0' || c == '1' : is_digit(c)) || hex) {
-					digits.push_back(char(c));
-					advance();
-				} else if (c == '_') {
-					advance();
-				} else {
-					break;
+			bool after_digit = false;
+			while (digit(peek()) || peek() == '_') {
+				if (peek() != '_') {
+					digits.push_back(char(peek()));
+				} else if (!misplaced && !(after_digit && digit(peek(1)))) {
+					misplaced = true;
+					error(at, at + 1, "A \"_\" in a number stands between two digits.", code::NUMBER);
 				}
+				after_digit = peek() != '_';
+				advance();
 			}
 		};
 		take_digits();
@@ -120,7 +123,7 @@ public:
 				advance();
 				take_digits();
 			} else {
-				error(at, at + 1, std::string("Cannot use a decimal point in a ") + (base == 16 ? "hexadecimal" : "binary") + " number.");
+				error(at, at + 1, std::string("Cannot use a decimal point in a ") + (base == 16 ? "hexadecimal" : "binary") + " number.", code::NUMBER);
 			}
 		}
 		if (base == 10 && (peek() == 'e' || peek() == 'E')) {
@@ -137,7 +140,7 @@ public:
 			}
 		}
 		if (point && peek() == '.' && peek(1) != '.') {
-			error(at, at + 1, "Cannot use a decimal point twice in a number.");
+			error(at, at + 1, "Cannot use a decimal point twice in a number.", code::NUMBER);
 		}
 		// A digit the base does not have, or a letter, ends the number in an
 		// error: 0b102, 0xFG, 12px.
@@ -146,10 +149,10 @@ public:
 			advance();
 		}
 		if (digits.empty()) {
-			error(start, at, "Expected digits after the number prefix.");
+			error(start, at, "Expected digits after the number prefix.", code::NUMBER);
 			digits = "0";
 		} else if (trailing) {
-			error(start, at, "Invalid numeric notation.");
+			error(start, at, "Invalid numeric notation.", code::NUMBER);
 		}
 		return result;
 	}
@@ -170,7 +173,7 @@ public:
 		at += triple ? 3 : 1;
 		while (true) {
 			if (at_end()) {
-				error(start, at, "Unterminated string.");
+				error(start, at, "Unterminated string.", code::STRING_OPEN);
 				return;
 			}
 			const unsigned char c = peek();
@@ -221,9 +224,10 @@ protected:
 		at++;
 	}
 
-	void error(uint32_t p_begin, uint32_t p_end, std::string p_message) {
+	void error(uint32_t p_begin, uint32_t p_end, std::string p_message, const char *p_code) {
 		if (diagnostics) {
 			base::Diagnostic diagnostic;
+			diagnostic.code = p_code;
 			diagnostic.location = { file, text_fingerprint, { p_begin, p_end } };
 			diagnostic.message = std::move(p_message);
 			diagnostics->push_back(std::move(diagnostic));
@@ -298,7 +302,7 @@ private:
 					}
 				}
 				if ((code >= 0xD800 && code <= 0xDFFF) || code > 0x10FFFF) {
-					error(p_begin, at, "Invalid Unicode code point in escape sequence.");
+					error(p_begin, at, "Invalid Unicode code point in escape sequence.", code::ESCAPE);
 				} else {
 					append_utf8(r_value, code);
 				}
@@ -307,7 +311,7 @@ private:
 			default:
 				break;
 		}
-		error(p_begin, at, "Unknown escape sequence.");
+		error(p_begin, at, "Unknown escape sequence.", code::ESCAPE);
 	}
 
 	bool hex_digits(int p_count, uint32_t &r_code) {
@@ -321,7 +325,7 @@ private:
 			} else if (c >= 'A' && c <= 'F') {
 				digit = c - 'A' + 10;
 			} else {
-				error(at, at_end() ? at : at + 1, "Invalid hexadecimal digit in Unicode escape sequence.");
+				error(at, at_end() ? at : at + 1, "Invalid hexadecimal digit in Unicode escape sequence.", code::ESCAPE);
 				return false;
 			}
 			r_code = r_code << 4 | digit;
@@ -355,16 +359,29 @@ class Lexer : Scanner {
 		bool unclosed; // The text never closes it.
 	};
 
-	// The block of a lambda inside brackets (spec §3.11): its lines are
-	// statements, with line breaks and indentation of their own, until a line
-	// indented no deeper than the one its header ends on, a bracket opened
-	// before it closes, or a comma ends a line, as in `[func(): ..., func(): ...]`,
-	// or follows a statement of its first level.
-	// GDScript's parser has its tokenizer do the same
-	// (modules/gdscript/gdscript_parser.cpp:3735-3745, 3788-3794).
+	// An indentation, and whether the lines at it are the branches of a match.
+	struct Indentation {
+		int width = 0;
+		bool branches = false;
+	};
+	// A line so far, outside brackets that it opened: its last token, whether
+	// its last statement began with the word `match`, and whether there was a
+	// colon, which ends the patterns of a branch.
+	struct Line {
+		TokenKind last = TokenKind::Newline;
+		bool match = false;
+		bool colon = false;
+	};
+	// The block of a lambda inside brackets (docs/spec/01 §1.2 item 4): its
+	// lines are statements, with line breaks and indentation of their own,
+	// until a line indented no deeper than the first of the statement around
+	// it, or until a bracket opened before it closes or a comma follows one of
+	// its statements.
 	struct LambdaBlock {
 		size_t brackets; // Open at its header.
-		std::vector<int> indents; // Those around it, back at its end.
+		// Those around it, back at its end.
+		std::vector<Indentation> indents;
+		Line line;
 	};
 	// `func` inside brackets, up to the colon after its parameters and return type.
 	struct LambdaHeader {
@@ -375,12 +392,13 @@ class Lexer : Scanner {
 	std::vector<Bracket> brackets; // Open ones, innermost last: line breaks inside them do not count.
 	uint32_t cleared = 0; // Brackets taken as closed early, whose closing ones may still come.
 	char indent_char = 0;
-	std::vector<int> indents = { 0 }; // Those of a lambda's block start at its header's line.
+	std::vector<Indentation> indents = { {} }; // Those of a lambda's block start at the statement's around it.
 	bool line_has_tokens = false;
+	Line line;
+	bool block_of_branches = false; // The last line of code was a `match`, and its branches come next.
 	std::vector<LambdaBlock> lambda_blocks;
 	std::optional<LambdaHeader> header;
 	bool block_opens = false; // A lambda's header ended its line, and its block begins on the next.
-	bool block_starts = false; // The next line is the first of a lambda's block.
 	uint32_t indent_asked = 0; // The last offset line_indent() was asked about,
 	uint32_t indent_line = 0; // and the start of its line.
 
@@ -399,8 +417,20 @@ class Lexer : Scanner {
 		offsets.push_back(p_start);
 		if (!is_layout(p_kind)) {
 			line_has_tokens = true;
+			follow_statement(p_kind, p_start);
 			follow_header(p_kind);
 		}
+	}
+
+	void follow_statement(TokenKind p_kind, uint32_t p_start) {
+		if (!at_statement()) {
+			return;
+		}
+		if (line.last == TokenKind::Newline || line.last == TokenKind::Colon || line.last == TokenKind::Semicolon) {
+			line.match = p_kind == TokenKind::Identifier && source.compare(p_start, at - p_start, "match") == 0;
+		}
+		line.colon = line.colon || p_kind == TokenKind::Colon;
+		line.last = p_kind;
 	}
 
 	// A token the parser skips, from `p_start`.
@@ -441,19 +471,18 @@ class Lexer : Scanner {
 	// At the line break after a lambda's header.
 	void open_lambda_block() {
 		block_opens = false;
-		block_starts = true;
-		lambda_blocks.push_back({ brackets.size(), indents });
-		indents = { line_indent(at) };
+		lambda_blocks.push_back({ brackets.size(), indents, line });
+		indents = { { indents.back().width, false } };
 	}
 
 	void close_lambda_block() {
-		block_starts = false;
 		end_line();
 		while (indents.size() > 1) {
 			indents.pop_back();
 			push(TokenKind::Dedent, at);
 		}
 		indents = std::move(lambda_blocks.back().indents);
+		line = lambda_blocks.back().line;
 		lambda_blocks.pop_back();
 	}
 
@@ -504,14 +533,14 @@ class Lexer : Scanner {
 		if (cleared > 0) {
 			cleared--; // It closes one taken as closed already.
 		} else {
-			error(p_start, at, std::string("Unmatched \"") + source[p_start] + "\".");
+			error(p_start, at, std::string("Unmatched \"") + source[p_start] + "\".", code::BRACKET);
 		}
 	}
 
 	// A bracket the text never closes is reported at itself, once; whatever
 	// the parser finds wrong up to where it is taken as closed follows from it.
 	void never_closed(const Bracket &p_bracket, uint32_t p_close) {
-		error(p_bracket.offset, p_bracket.offset + 1, std::string("\"") + source[p_bracket.offset] + "\" is never closed.");
+		error(p_bracket.offset, p_bracket.offset + 1, std::string("\"") + source[p_bracket.offset] + "\" is never closed.", code::BRACKET);
 		result.recovered.push_back({ p_bracket.offset, p_close });
 	}
 
@@ -590,18 +619,10 @@ class Lexer : Scanner {
 	void line_start() {
 		while (true) {
 			const uint32_t start = at;
-			int width = 0;
-			bool mixed = false;
 			while (peek() == ' ' || peek() == '\t') {
-				const char c = char(peek());
-				if (indent_char == 0) {
-					indent_char = c;
-				} else if (c != indent_char) {
-					mixed = true;
-				}
-				width++;
 				advance();
 			}
+			const int width = int(at - start);
 			if (at_end()) {
 				return;
 			}
@@ -614,34 +635,29 @@ class Lexer : Scanner {
 				comment();
 				continue;
 			}
-			if (mixed) {
-				error(start, at, "Indentation mixes tabs and spaces.");
+			if (width > 0 && indent_char == 0) {
+				indent_char = source[start];
 			}
-			// A block no deeper than the line its header ends on, as when the
-			// parameters go on to the next lines, need only be deeper than the
-			// statement around it. GDScript measures it from there
-			// (modules/gdscript/gdscript_parser.cpp:3741-3742,
-			// gdscript_tokenizer.cpp:289-291; ed1daf0).
-			if (std::exchange(block_starts, false) && width <= indents.front() && width > lambda_blocks.back().indents.back()) {
-				indents.front() = lambda_blocks.back().indents.back();
+			if (source.substr(start, width).find_first_not_of(indent_char) != std::string_view::npos) {
+				error(start, at, "Indentation mixes tabs and spaces.", code::INDENT);
 			}
-			if (!lambda_blocks.empty() && width <= indents.front()) {
+			if (!lambda_blocks.empty() && (width <= indents.front().width || c == ')' || c == ']' || c == '}' || c == ',')) {
 				// The lambda's block ends, and the expression around it goes on.
 				close_lambda_block();
 				return;
 			}
-			if (width > indents.back()) {
-				indents.push_back(width);
+			if (width > indents.back().width) {
+				indents.push_back({ width, block_of_branches });
 				push(TokenKind::Indent, at);
 			} else {
-				while (width < indents.back()) {
+				while (width < indents.back().width) {
 					indents.pop_back();
 					push(TokenKind::Dedent, at);
 				}
-				if (width != indents.back()) {
+				if (width != indents.back().width) {
 					// A block of its own, so that dedents still balance indents.
-					error(start, at, "Indentation does not match any outer block.");
-					indents.push_back(width);
+					error(start, at, "Indentation does not match any outer block.", code::INDENT);
+					indents.push_back({ width, false });
 					push(TokenKind::Indent, at);
 				}
 			}
@@ -653,6 +669,8 @@ class Lexer : Scanner {
 		if (line_has_tokens) {
 			push(TokenKind::Newline, at);
 			line_has_tokens = false;
+			block_of_branches = line.match && line.last == TokenKind::Colon;
+			line = {};
 		}
 	}
 
@@ -666,7 +684,7 @@ class Lexer : Scanner {
 		push(TokenKind::Int, start);
 		const IntBits bits = int_bits(number);
 		if (bits.overflow || (number.base == 10 && bits.value > TWO_TO_63)) {
-			error(start, at, "Integer literal is too large for int.");
+			error(start, at, "Integer literal is too large for int.", code::NUMBER);
 		}
 	}
 
@@ -707,13 +725,11 @@ class Lexer : Scanner {
 			case TokenKind::Invalid:
 				advance();
 				trivia(TokenKind::Invalid, start);
-				error(start, at, std::string("Unexpected character \"") + char(c) + "\".");
+				error(start, at, std::string("Unexpected character \"") + char(c) + "\".", code::CHARACTER);
 				return;
 			case TokenKind::Comma:
-				// Also after a statement of the block's first level, where no
-				// pattern of a match can be, as GDScript ends a lambda at what
-				// follows a statement (modules/gdscript/gdscript_parser.cpp:673-690; ed1daf0).
-				if (!lambda_blocks.empty() && at_statement() && (rest_of_line_empty(at + 1) || indents.size() <= 2)) {
+				// Between statements only the patterns of a branch have commas.
+				if (!lambda_blocks.empty() && at_statement() && !(indents.back().branches && !line.colon)) {
 					close_lambda_block();
 				}
 				break;
@@ -741,6 +757,7 @@ class Lexer : Scanner {
 	// A backslash at the end of a line continues it, past blank and comment
 	// lines, as in GDScript (modules/gdscript/gdscript_tokenizer.cpp:1409-1412; ed1daf0).
 	void line_continuation() {
+		const uint32_t start = at;
 		trivia(TokenKind::LineContinuation, at);
 		advance();
 		while (peek() != '\n') {
@@ -758,6 +775,9 @@ class Lexer : Scanner {
 				advance();
 			}
 		}
+		if (at_end()) {
+			error(start, start + 1, "\"\\\" joins the next line to this one, and there is none.", code::EXPECTED);
+		}
 	}
 
 public:
@@ -768,7 +788,21 @@ public:
 		std::sort(unclosed.begin(), unclosed.end());
 	}
 
+	// Bytes that are no UTF-8 stay part of the name, string or comment they are
+	// in, and only the first are reported.
+	void check_encoding() {
+		for (uint32_t i = 0; i < source.size();) {
+			const size_t size = (unsigned char)source[i] < 0x80 ? 1 : base::utf8_character(source.substr(i));
+			if (size == 0) {
+				error(i, i + 1, "The file is not UTF-8 text here.", code::ENCODING);
+				return;
+			}
+			i += uint32_t(size);
+		}
+	}
+
 	void run() {
+		check_encoding();
 		line_start();
 		while (!at_end()) {
 			const unsigned char c = peek();
