@@ -31,7 +31,7 @@ func gone(text: String) -> Unit:
 #>   false
 #>   true
 #>   5
-#>   ! BindingTerminated at `old.hp`
+#>   ! BindingTerminated at `which.hp`
 @reflect func new_script() -> void:
 	var old: Unit = Elite.new()
 	old.queue_free()
@@ -42,7 +42,10 @@ func gone(text: String) -> Unit:
 	print(old is Elite)
 	print(n is Elite)
 	print((n as Unit).unwrap().hp)
-	print(old.hp)
+	print(hp_of(old))
+
+func hp_of(which: Unit) -> int:
+	return which.hp
 
 func replace_script(n: Node, s: Script) -> void:
 	n.set_script(null)

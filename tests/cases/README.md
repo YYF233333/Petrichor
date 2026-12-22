@@ -48,7 +48,8 @@ it is gone.
 
 The piece of the program is the expression or statement whose own operation
 fails, and it stands once in the program. An error matches if its position lies
-in that piece. Its wording is never compared. `KIND` is a name of the list
+in that piece. An item that fails in a loop's head is at the whole head, as in
+`for x: int in items():`. The wording of an error is never compared. `KIND` is a name of the list
 "Program errors" in `tests/core-e/pending/methods.txt`, or `?` for an error that
 the list has no name for; then the place alone is compared.
 
@@ -62,7 +63,7 @@ lines of a step and its errors as two sequences.
 |---|---|
 | `release build` | runs a release build, the default is a debug build (§4.1.1). It is the first step |
 | `new` | makes an object of the file's class without arguments. Every case begins with it; it is written only if something is seen |
-| `call NAME(ARGS)` | calls a method of the object by name (§6.3.2), as an entry of its own, between two frames. The arguments are literals |
+| `call NAME(ARGS)` | calls a method of the object by name (§6.3.2), as an entry of its own, between two frames. The arguments are literals, `INF` and `NAN` |
 
 Every case is a run of its own, with no class initialized. After its last step
 the host lets go of the object; what is seen then does not count.
