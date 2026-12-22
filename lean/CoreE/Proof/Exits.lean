@@ -15,7 +15,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
 
 /-- An exit releases the remaining holdings in reverse
 order, or hand them on in their original order for a final entry. -/
-theorem exit_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+theorem exit_rel (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hs : st.status = ks.status) (hstore : st.store = ks.store)
     {k : ExitKind} {vals : List Value} {given : List Value} {rem : List HoldE} {rest : List (Nat × VarId)}
     (hvals : evalAtoms fr.env as = some vals)
@@ -49,14 +49,14 @@ theorem exit_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ s
     simp [List.flatMap_map]
 
 /-- A fault or a stop with everything still held. -/
-theorem exit_all (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+theorem exit_all (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hs : st.status = ks.status) (hstore : st.store = ks.store) (hstack : ks.stack = [fr])
     {v : Value} {k : ExitKind} (hk : k ≠ .ok) (hvals : evalAtoms fr.env as = some [v]) (hpc : fr.pc = 0)
     (hw : W fr.block = some (exitBy cx c k as c.held)) :
     SimRel cx ke T W eid (exitAll cx.p cx.e st k v, tr) (ks, tr) :=
   (exit_rel S A hs hstore hvals (by simp [hk]) (.refl _) A.held A.ledger hstack (at_target S.lowered hw hpc)).1
 
-theorem done_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+theorem done_rel (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hs : st.status = ks.status) (hstore : st.store = ks.store)
     (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as)
     {rest : List (Nat × VarId)} (ok : ReturnOk cx c as rest) (hstack : ks.stack = [fr])
@@ -79,7 +79,7 @@ def afterSize : PlanNext → Nat
   | .park _ => 2
   | .done _ => 0
 
-theorem go_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+theorem go_rel (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hs : st.status = ks.status) (hstore : st.store = ks.store) (hstack : ks.stack = [fr])
     (hk : KontOk cx ke T W (Match.ctx σ st c fr) st.kont { c with ctl := .ret [] } vs)
     (hn : PlanRel (Match.ctx σ st c fr) n next)

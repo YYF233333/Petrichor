@@ -54,11 +54,13 @@ def workItem (i : Item) (src : i.Source) : Answer i :=
     let (diag, why) := v.unwritten (part i) i.owner
     { ans := (inferInstance : Inhabited i.Ans).default, diags := [diag], because := [why] }
 
-/-- `PETRICHOR_FRONT_FILE` -/
+/-- `PETRICHOR_FRONT_FILE`. The file asks for `legal` of each declaration in it: whether a type
+in a header meets its constraints has to be known also where nothing names the declaration. -/
 def workFile (f : FileInput) : FileOut :=
   let (diag, why) := v.unwritten "files" ⟨f.file, 0⟩
+  let faulty := (f.heads.map (·.1)).filter fun d => !v.item (.legal d)
   { decls := f.heads.filterMap fun (d, h) => (v.decl? d).map fun e => (d, Check.declOut v d e h)
-    bodies := [], diags := [diag], program := .error [why] }
+    bodies := [], diags := [diag], program := .error (why :: faulty.map (.item <| .legal ·)) }
 
 /-- `PETRICHOR_FRONT_TEXTS`: as messages show the types, or as they can be written in
 the declaration `at_`. -/

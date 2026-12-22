@@ -1,7 +1,7 @@
 type Node = class
 storage child(Node): Node
 request release(Node) take [0] yields releases { reply() }
-request make(float) yields { made(Node) failed(Fault) }
+request make(Strange) yields { made(Node) failed(Fault) }
 request wait(Node) borrow [0] yields { reply(Ticket[int]) }
 contract sum(int) -> (int) { ok }
 contract adopt(Node, int) -> (int) ctx run final { ok fault stop }
