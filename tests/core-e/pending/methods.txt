@@ -21,6 +21,17 @@
 # of values without a holding. Any other temporary stays in the scope of its
 # statement until that ends (4.3.1), and the step takes a copy: temp-arg.e.
 #
+# A value read from a member, an element or a static variable is a temporary
+# too. A load only lends it, until the next step that can run other code. Where
+# the value carries a holding and the statement still has such a step, the load
+# is copied, and the copy is the temporary.
+#
+# The arms of a case end with the same holdings (8.2.1). So a temporary that
+# only one arm makes, as on the right of `and`, ends in a scope of that arm when
+# nobody can see it go: upcast-mixed.e. Any other lasts until the statement ends
+# (4.3.1): an `op[Empty[A]]()` before the case keeps its place, and the arms jump
+# to a join with a parameter `at` that name.
+#
 # What is not here follows the rule at the top of tests/core-e/catalogue.py,
 # which reads the target's API. That script says which names of the spec and
 # of the API have neither a line nor a row by that rule.
@@ -36,6 +47,7 @@ fault CallFailed        | 6.3.2   | a call by name that comes back with a status
 fault CastFailed        | 4.5.2   | an item of a for loop is not of the type written
 fault CharCode          | 3.5.3   | char(...) of a number that is no Unicode scalar value
 fault ConnectFailed     | 3.4.1   | the engine refuses a connection
+fault CyclicOrder       | 4.4.3   | an order of two values whose containers hold themselves, with nothing that decides it
 fault DelaySeconds      | 5.3.4   | Task.delay of a negative or infinite time, or without a scene tree of this thread
 fault ElementType       | 6.1.2   | an item of a shared container is not of the element type
 fault EmptyContainer    | 4.5.1   | an item is asked of an empty container
@@ -52,9 +64,10 @@ fault IndexOutOfRange   | 4.5.1   | an index outside a container or text
 fault IntDivByZero      | 4.4.1   | / or % by zero
 fault IntPowNegative    | 4.4.1   | 0 ** b with b below zero
 fault KeyMissing        | 4.5.1   | d[k] without the key
+fault MemberClash       | 6.3.1   | a script attached to an object whose engine class has a member of the name that the script publishes
 fault NarrowInt         | 6.2     | an int that does not fit the engine's parameter
 fault NoDefault         | 4.5.1   | resize grows an array whose element type has no default
-fault NoMatch           | 3.8     | a match that no branch takes
+fault NoMatch           | 3.8     | no program: it marks the arm of a match that no value reaches, as the match covers every case
 fault NodeMissing       | 6.6.2   | get_node or $ finds no node of the type
 fault NullFromEngine    | 6.2     | the engine gives null where it promised an object
 fault ObjectFreed       | 6.1.1   | an engine object is gone
@@ -66,7 +79,7 @@ fault ResizeNegative    | 4.5.1   | resize(n) with n below zero
 fault ShiftRange        | 4.4.1   | a shift outside 0 to 63
 fault SignalSourceGone  | 5.3.4   | the source of a signal is gone
 fault SlotEmpty         | 5.1.1   | a member or static variable without a value yet
-fault StaticFailed      | 5.2.2   | a class whose static initialisation failed, or waits for itself across threads
+fault StaticFailed      | 5.2.2   | a later use of a class whose static initialisation failed, each time a new error that names the first; or an initialisation that waits for itself across threads
 fault StepZero          | 4.5.1   | range or slice with step 0
 fault TaskNotOwner      | 5.3.1   | cancel or detach by one that does not own the task
 fault UnwrapFailed      | 3.5.2   | unwrap() on None or Err
@@ -169,8 +182,8 @@ fault UnwrapFailed      | 3.5.2   | unwrap() on None or Err
 3.5.1 | op <(String, String) -> bool | text.less(#0, #1) | -
 3.5.1 | op <=(String, String) -> bool | notBool(text.less(#1, #0)) | -
 3.5.1 | op <(Vector2, Vector2), and the other types the engine orders -> bool | Vector2.lt.Vector2(#0, #1), by the rule | -
-3.5.1 | op <(T, T), T with parts or a type parameter -> bool | direct value.less(#0, #1) | -
-3.5.1 | op <=(T, T), T with parts or a type parameter -> bool | direct value.at_most(#0, #1) | -
+3.5.1 | op <(T, T), T with parts or a type parameter -> bool | direct value.less(#0, #1) | CyclicOrder
+3.5.1 | op <=(T, T), T with parts or a type parameter -> bool | direct value.at_most(#0, #1) | CyclicOrder
 3.5.1 | op >(A, B), >=(A, B) -> bool | B < A, B <= A on the operands already evaluated | -
 3.5.1 | op in(T, Array[S]) -> bool | notBool(ltInt(direct array.find(#1, #0, 0), 0)) | -
 3.5.1 | op in(T, PackedInt32Array) -> bool | ask PackedInt32Array.has(#1, #0), by the rule | -
@@ -237,11 +250,11 @@ fault UnwrapFailed      | 3.5.2   | unwrap() on None or Err
 4.5.1 | Array[T].pop_back() -> T? | direct array.pop(#0, -1) | ReadOnly
 4.5.1 | Array[T].pop_front() -> T? | direct array.pop(#0, 0) | ReadOnly
 4.5.1 | Array[T].pop_at(int) -> T | ask array.remove(#0, i') | ReadOnly IndexOutOfRange
-4.5.1 | Array[T].sort() -> () | direct array.sort(#0) | ReadOnly
+4.5.1 | Array[T].sort() -> () | direct array.sort(#0) | ReadOnly CyclicOrder
 4.5.1 | Array[T].sort_custom(func(T, T) -> bool) -> () | direct array.sort_custom(#0, #1) | ReadOnly
 4.5.1 | Array[T].shuffle() -> () | direct array.shuffle(#0) | ReadOnly
 4.5.1 | Array[T].reverse() -> () | direct array.reverse(#0) | ReadOnly
-4.5.1 | Array[T].bsearch(T, bool = true) -> int | direct array.bsearch(#0, #1, #2) | -
+4.5.1 | Array[T].bsearch(T, bool = true) -> int | direct array.bsearch(#0, #1, #2) | CyclicOrder
 4.5.1 | Array[T].bsearch_custom(T, func(T, T) -> bool, bool = true) -> int | direct array.bsearch_custom(#0, #1, #2, #3) | -
 4.5.1 | Array[T].duplicate(bool = false) -> Array[T] | ask array.duplicate(#0), or direct value.deep_copy(#0) for true | -
 4.5.1 | Array[T].duplicate_deep(int = 1) -> Array[T] | direct value.deep_copy_resources(#0, #1) | -
@@ -252,7 +265,7 @@ fault UnwrapFailed      | 3.5.2   | unwrap() on None or Err
 4.5.1 | Array[T].all(func(T) -> bool) -> bool | direct array.all(#0, #1) | -
 4.5.1 | Array[T].reduce(func(U, T) -> U, U) -> U | direct array.reduce(#0, #1, #2) | -
 4.5.1 | Array[T].reduce(func(T, T) -> T) -> T | direct array.reduce_first(#0, #1) | EmptyContainer
-4.5.1 | Array[T].min(), max() -> T | direct array.extreme(#0, false), direct array.extreme(#0, true) | EmptyContainer
+4.5.1 | Array[T].min(), max() -> T | direct array.extreme(#0, false), direct array.extreme(#0, true) | EmptyContainer CyclicOrder
 4.4.4 | Array[T].make_read_only() -> () | ask array.freeze(#0) | -
 3.5.2.2 | Array[T].is_read_only() -> bool | notBool(@array.writable(#0)) | -
 3.5.2.2 | Array[T].is_typed(), is_same_typed(Array), get_typed_builtin(), get_typed_class_name(), get_typed_script() -> int | ask Array.is_typed(#0) and alike, by the rule | -
@@ -271,7 +284,7 @@ fault UnwrapFailed      | 3.5.2   | unwrap() on None or Err
 3.5.2.2 | Dictionary[K, V].is_empty() -> bool | eqInt(@dict.size(#0), 0) | -
 3.5.2.2 | Dictionary[K, V].clear() -> () | ask dict.swap_all(#0, ask dict.new()); the old entries go with the result | ReadOnly
 4.5.1 | Dictionary[K, V].assign(Dictionary[J, U]) -> () | direct dict.assign(#0, #1) | ReadOnly ElementType
-4.5.1 | Dictionary[K, V].sort() -> () | direct dict.sort(#0) | ReadOnly
+4.5.1 | Dictionary[K, V].sort() -> () | direct dict.sort(#0) | ReadOnly CyclicOrder
 4.5.1 | Dictionary[K, V].merge(Dictionary[J, U], bool = false) -> () | direct dict.merge(#0, #1, #2) | ReadOnly ElementType
 4.5.1 | Dictionary[K, V].merged(Dictionary[J, U], bool = false) -> Dictionary[K, V] | direct dict.merge on ask dict.duplicate(#0) | ElementType
 4.5.1 | Dictionary[K, V].has(K) -> bool | case direct dict.find(#0, #1) { None() -> false, Some(k) -> true } | -

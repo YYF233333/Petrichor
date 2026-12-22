@@ -259,7 +259,7 @@ func say(text: String, value: int) -> int:
 #> call endless_order()
 #>   false
 #>   true
-#>   ! ? at `first < longer`
+#>   ! CyclicOrder at `first < longer`
 @reflect func endless_order() -> void:
 	var first: Array[Tree] = []
 	first.append(Tree.Branch(kids = first))
