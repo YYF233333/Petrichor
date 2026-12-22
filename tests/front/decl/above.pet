@@ -1,0 +1,80 @@
+# §2.2.2, §2.6.3: a member against the classes above its own.
+class_name Above
+class A:
+	pass
+class B extends A:
+	pass
+class Base extends Node:
+	var hp: int
+	const MAX = 5
+	signal hurt
+	enum { IDLE }
+	class Part:
+		pass
+	static func make():
+	func heal(by: int) -> int:
+	func give(b: B) -> A:
+	func many(a: int, b: int = 1):
+	async func wait() -> int:
+	func _init(a: int):
+	var name: String #! inherited
+	func get_parent() -> Node?: #! inherited
+	signal ready #! inherited
+	const NOTIFICATION_READY = 5 #! inherited
+class Below extends Base:
+	var hp: int #! inherited
+	func MAX(): #! inherited
+	var hurt: int #! inherited
+	const IDLE = 1 #! inherited
+	class Part: #! inherited
+		pass
+	static func make(): #! inherited
+	func heal(by: int) -> int:
+	func give(b: A) -> B:
+	func many(a: int, b: int = 1, c: int = 2):
+	async func wait() -> int:
+	func _init():
+class Wrong extends Base:
+	func heal(by: float) -> int: #! override
+	func give(b: B) -> A?: #! override
+	func many(a: int): #! override
+	func wait() -> int: #! override
+class More extends Base:
+	func heal(by: int, more: int) -> int: #! override
+	func many(...xs: Array[int]):
+	static func give(b: B) -> A: #! inherited
+class Far extends Below:
+	func give(b: B) -> A: #! override
+	var hp: int #! inherited
+class Hooks extends Node:
+	func _ready():
+	func _process(delta: float):
+	func _get(property: StringName) -> Variant:
+	func _notification(what: int):
+class Bad extends Node:
+	async func _ready(): #! override
+	func _process(delta: int): #! override
+	func _get(property: StringName) -> int: #! override
+	func _set(property: StringName, value: Variant): #! override
+	func _notification(): #! override
+class Box[T]:
+	func put(x: T):
+class IntBox extends Box[int]:
+	func put(x: int):
+class Other extends Box[int]:
+	func put(x: String): #! override
+class Twice extends Base:
+	func heal(by: int) -> int:
+	func heal(by: String) -> int: #! duplicate
+class Broken extends Nowhere: #! undeclared
+	pass
+class OnBroken extends Broken:
+	# What is missing here may stand in the class that nobody has found.
+	func anything(x: int):
+	var x: Missing
+class Unknown extends Base:
+	func heal(by: Missing) -> int: #! undeclared
+class Asks:
+	func f(x: Broken):
+class Gives extends Asks:
+	func f(x: Node):

@@ -17,7 +17,8 @@ class E:
 	func _init[T](a: T): #! modifier
 	static func _static_init[T](): #! modifier
 class F:
-	static async func _init(): #! modifier, modifier
+	# One report of a code at one place. The next shows once this is corrected.
+	static async func _init(): #! modifier
 	static func _static_init() -> void:
 class G:
 	static func _static_init() -> int: #! signature

@@ -242,7 +242,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.6.3.1 | 能替换 `G` 当且仅当同时满足 | override | the method
 2.6.3.1 | 不能直接充当 | mismatch | the value
 2.6.3.2 | 引擎非虚原生方法均不可同名覆盖 | inherited | the member
-2.6.3.2 | 其签名必须逐一满足全部被覆盖与被实现的契约 | override | one report for each of them that it does not meet; the member above tells them apart in `also`
+2.6.3.2 | 其签名必须逐一满足全部被覆盖与被实现的契约 | override | the method, once; `also` has the first of them that it does not meet
 2.6.3.2 | 覆盖引擎虚函数时 | override | the method
 2.6.3.3 | 仅允许在类的实例上下文 | no_self | super
 2.6.3.3 | 单独取作函数值或用于属性读写 | super_value | super

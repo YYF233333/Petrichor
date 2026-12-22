@@ -13,6 +13,10 @@ nothing waits any more. What the call for a value would tell is read off a liter
 
 open Types Front Check Check.Toy
 
+/-- Until problem P43 is solved. `satisfies` and `canMeet` answer `false` to everything, so no
+example can have a method with type parameters of its own that overrides or serves another. -/
+theorem p43 : Decided := sorry
+
 def dir : System.FilePath := ".." / "tests" / "front" / "decl"
 
 /-! ## The view -/
@@ -206,14 +210,14 @@ def reports (v : DeclView) : List Out.Diag :=
   w.made.flatMap fun m =>
     if m.id.file == 0 then [] else
     let own := w.items.filter fun i => i.owner == m.id && !(i matches .alias _ (some _))
-    own.flatMap (fun i => (work v m i).2) ++ ((declaration m.id m.decl m.source).run v ()).2
+    own.flatMap (fun i => (work v m i).2) ++ ((declaration p43 m.id m.decl m.source).run v ()).2
 
 end World
 
 /-! ## The examples -/
 
 /-- Whether each line has the errors that it wants. -/
-def right (base : World) (path : System.FilePath) : IO Bool := do
+def right (base : World) (show_ : Bool) (path : System.FilePath) : IO Bool := do
   let file := path.fileName.getD ""
   match Toy.read (← IO.FS.readFile path) base.names with
   | .error e => IO.println s!"FAIL {file}: {e}"; return false
@@ -231,6 +235,10 @@ def right (base : World) (path : System.FilePath) : IO Bool := do
     for (f, l) in p.lines do
       let here := (found.filter (·.1 == (f, l.number))).map (·.2)
       let codes := (here.map (·.issue.code)).mergeSort
+      if show_ then
+        for d in here do
+          let also := d.also.filterMap fun | .code p => some s!"{(w.line p).2}" | _ => none
+          IO.println s!"{file}:{l.number} {d.issue.code}: {d.issue.text v}{if also.isEmpty then "" else s!" (see {", ".intercalate also})"}"
       if codes != l.wants.mergeSort then
         good := false
         IO.println s!"FAIL {file} {(p.paths.lookup f).getD ""}:{l.number}\n  wants {l.wants.mergeSort}, has {codes}"
@@ -240,7 +248,7 @@ def right (base : World) (path : System.FilePath) : IO Bool := do
 def prelude : String :=
   "struct ConversionError:\n\tvar message: String\nenum CancelReason { REQUESTED, OWNER_FREED, AWAITED_FREED }\n"
 
-/-- With the names of examples: only those. -/
+/-- With the names of examples: only those, and with the texts of the errors. -/
 def main (args : List String) : IO UInt32 := do
   let fixed := ["virtual"] ++ fixedNames ++ (List.range 8).map (s!"_{·}")
   let own ← IO.ofExcept (Toy.read prelude fixed.toArray 0)
@@ -250,6 +258,6 @@ def main (args : List String) : IO UInt32 := do
   let files := if args.isEmpty then files else files.filter fun f => args.contains (f.fileStem.getD "")
   let mut bad := 0
   for f in files do
-    unless ← right base f do bad := bad + 1
+    unless ← right base (!args.isEmpty) f do bad := bad + 1
   IO.println s!"{files.size} files, {bad} with a line that is not as it should be"
   return if bad == 0 then 0 else 1
