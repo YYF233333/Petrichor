@@ -21,6 +21,11 @@
 # of values without a holding. Any other temporary stays in the scope of its
 # statement until that ends (4.3.1), and the step takes a copy: temp-arg.e.
 #
+# A value read from a member, an element or a static variable is a temporary
+# too. A load only lends it, until the next step that can run other code. Where
+# the value carries a holding and the statement still has such a step, the load
+# is copied, and the copy is the temporary.
+#
 # The arms of a case end with the same holdings (8.2.1). So a temporary that
 # only one arm makes, as on the right of `and`, ends in a scope of that arm when
 # nobody can see it go: upcast-mixed.e. Any other lasts until the statement ends
@@ -58,6 +63,7 @@ fault IndexOutOfRange   | 4.5.1   | an index outside a container or text
 fault IntDivByZero      | 4.4.1   | / or % by zero
 fault IntPowNegative    | 4.4.1   | 0 ** b with b below zero
 fault KeyMissing        | 4.5.1   | d[k] without the key
+fault MemberClash       | 6.3.1   | a script attached to an object whose engine class has a member of the name that the script publishes
 fault NarrowInt         | 6.2     | an int that does not fit the engine's parameter
 fault NoDefault         | 4.5.1   | resize grows an array whose element type has no default
 fault NoMatch           | 3.8     | no program: it marks the arm of a match that no value reaches, as the match covers every case
@@ -73,7 +79,7 @@ fault ResizeNegative    | 4.5.1   | resize(n) with n below zero
 fault ShiftRange        | 4.4.1   | a shift outside 0 to 63
 fault SignalSourceGone  | 5.3.4   | the source of a signal is gone
 fault SlotEmpty         | 5.1.1   | a member or static variable without a value yet
-fault StaticFailed      | 5.2.2   | a class whose static initialisation failed, or waits for itself across threads
+fault StaticFailed      | 5.2.2   | a later use of a class whose static initialisation failed, each time a new error that names the first; or an initialisation that waits for itself across threads
 fault StepZero          | 4.5.1   | range or slice with step 0
 fault TaskNotOwner      | 5.3.1   | cancel or detach by one that does not own the task
 fault UnwrapFailed      | 3.5.2   | unwrap() on None or Err
