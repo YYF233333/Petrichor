@@ -98,8 +98,8 @@ var d: int: get = get_text #! signature
 func get_text() -> String:
 var e: int: set = set_text #! signature
 func set_text(x: String):
-var f: int: get = slow
-async func slow() -> int: #! modifier
+var f: int: get = slow #! modifier
+async func slow() -> int:
 static var g: int: get = get_a #! modifier
 var h: int: get = shared #! modifier
 static func shared() -> int:

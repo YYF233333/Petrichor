@@ -204,7 +204,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.2.3 | 与 `@late` 互斥。 | annotation | the later one: clash
 2.2.3 | 默认发出可抑制的高等级警告 | onready_export | @onready
 2.2.4 | 每个方向最多一个 | twice | the second accessor
-2.2.4 | 同步与签名硬约束 | modifier, override | an accessor by name: the function; an engine virtual: the method
+2.2.4 | 同步与签名硬约束 | modifier, override | the name after get = or set =; an engine virtual: the method
 2.2.4 | 具名访问器必须与属性 | modifier, signature | the name after get = or set =; one that names no method is undeclared
 2.3.2 | 同一语句块内禁止同名局部重复声明 | duplicate | the later one
 2.3.2 | 同块顶层禁止再次声明同名局部 | duplicate | the later one

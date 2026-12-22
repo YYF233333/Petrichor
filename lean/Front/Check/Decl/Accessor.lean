@@ -30,7 +30,7 @@ def _root_.Types.MemberKind.function : MemberKind → Ty
 
 /-- §2.2.4: the method that `get = g` or `set = g` names is there, belongs to the object if the
 property does, runs to its end, and does what the property asks for. The errors stand at the name
-after the `=`, but for a method of the same class that is `async`: that one has to change. -/
+after the `=`, also for a method that is `async`: it is right by itself, and its use here is not. -/
 def accessor_2_2_4 (d : DeclId) (e : Decl) (at_ : UInt32) (set : Bool) (n : NameId) : J σ Unit := do
   let some c := e.parent | return
   if !(← decl? c).any (·.kind == .cls) then return
@@ -51,9 +51,7 @@ def accessor_2_2_4 (d : DeclId) (e : Decl) (at_ : UInt32) (set : Bool) (n : Name
   | some (.script m x args) =>
     if x.kind != .func then lacking
     else if x.static != e.static then .refuse (.modifier .static e.static) place
-    else if x.async then
-      if x.parent == some c then .refuse (.modifier .async false) (← placeOf m) [.code place]
-      else .refuse (.modifier .async false) place [.code (← placeOf m)]
+    else if x.async then .refuse (.modifier .async false) place [.code (← placeOf m)]
     else
       let some o := x.parent | return
       -- A static method is compared as one of the object: only its signature counts here.
