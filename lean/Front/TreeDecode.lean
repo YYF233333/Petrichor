@@ -191,17 +191,25 @@ end
   if attrs == attributes bits then some () else none
 
 def Hole.ofRaw? : Raw → Option (Loc × Hole)
-  | .slots .missing _ loc 0 .nothing none none none none none => some (loc, .missing)
-  | .list .tooDeep _ loc 0 .nothing [] => some (loc, .tooDeep)
+  | .slots .missing _ loc attrs .nothing none none none none none => do
+    exactly attrs []
+    return (loc, .missing)
+  | .list .tooDeep _ loc attrs .nothing [] => do
+    exactly attrs []
+    return (loc, .tooDeep)
   | _ => none
 
 def missing? : Raw → Option Loc
-  | .slots .missing _ loc 0 .nothing none none none none none => some loc
+  | .slots .missing _ loc attrs .nothing none none none none none => do
+    exactly attrs []
+    return loc
   | _ => none
 
 /-- A last `..`. -/
 def rest? : Raw → List Raw → Option Loc
-  | .slots .restPattern _ loc 0 .nothing none none none none none, [] => some loc
+  | .slots .restPattern _ loc attrs .nothing none none none none none, [] => do
+    exactly attrs []
+    return loc
   | _, _ => none
 
 mutual
@@ -231,12 +239,16 @@ def TypePath.ofItems? (loc : Loc) : List Raw → Option TypePath
     return .mk loc root members cut
 
 def TypeSegment.ofRaw? : Raw → Option TypeSegment
-  | .list .typeSegment _ loc 0 (.segment name) args => return .mk loc name (← TypeExpr.ofItems? args)
+  | .list .typeSegment _ loc attrs (.segment name) args => do
+    exactly attrs []
+    return .mk loc name (← TypeExpr.ofItems? args)
   | _ => none
 
 def TypeSegment.ofMembers? : List Raw → Option (List TypeSegment × Option Loc)
   | [] => some ([], none)
-  | [.slots .missing _ loc 0 .nothing none none none none none] => some ([], some loc)
+  | [.slots .missing _ loc attrs .nothing none none none none none] => do
+    exactly attrs []
+    return ([], some loc)
   | r :: rest => do
     let segment ← TypeSegment.ofRaw? r
     let (members, cut) ← TypeSegment.ofMembers? rest
@@ -253,14 +265,18 @@ def FuncTypeParam.ofItems? : List Raw → Option (List FuncTypeParam)
   | r :: rest => return (← FuncTypeParam.ofRaw? r) :: (← FuncTypeParam.ofItems? rest)
 
 def FuncTypeParam.partOfRaw? : Raw → Option (Part (List FuncTypeParam))
-  | .list .list _ loc 0 .nothing params => return .present loc (← FuncTypeParam.ofItems? params)
+  | .list .list _ loc attrs .nothing params => do
+    exactly attrs []
+    return .present loc (← FuncTypeParam.ofItems? params)
   | r => return .missing (← missing? r)
 
 end
 
 /-- A type path without a `?` after it. -/
 def TypePath.ofRaw? : Raw → Option TypePath
-  | .list .typeName _ loc 0 .nothing items => TypePath.ofItems? loc items
+  | .list .typeName _ loc attrs .nothing items => do
+    exactly attrs []
+    TypePath.ofItems? loc items
   | _ => none
 
 def Constraint.ofRaw? (r : Raw) : Option Constraint :=
@@ -269,40 +285,65 @@ def Constraint.ofRaw? (r : Raw) : Option Constraint :=
   | none => return .path (← TypePath.ofRaw? r)
 
 def TypeParam.ofRaw? : Raw → Option TypeParam
-  | .list .typeParam _ loc 0 (.name (some name)) constraints =>
+  | .list .typeParam _ loc attrs (.name (some name)) constraints => do
+    exactly attrs []
     return ⟨loc, name, ← constraints.mapM Constraint.ofRaw?⟩
   | _ => none
 
 mutual
 
 def Expr.ofRaw? : Raw → Option Expr
-  | .slots .name _ loc 0 (.root (some name)) none none none none none => some (.name loc name)
-  | .slots .name _ loc 0 (.root none) none none none none none => some (.super loc)
-  | .slots .selfExpr _ loc 0 .nothing none none none none none => some (.self loc)
-  | .slots .literal _ loc 0 (.value value) none none none none none => some (.literal loc value)
-  | .slots .getNode _ loc 0 (.path path) none none none none none => some (.getNode loc path)
-  | .list .arrayLiteral _ loc 0 .nothing elements => return .array loc (← Expr.ofItems? elements)
-  | .list .dictLiteral _ loc 0 .nothing entries => return .dict loc (← DictEntry.ofItems? entries)
-  | .slots .paren _ loc 0 .nothing (some inner) none none none none => return .paren loc (← Expr.ofRaw? inner)
+  | .slots .name _ loc attrs (.root (some name)) none none none none none => do
+    exactly attrs []
+    return .name loc name
+  | .slots .name _ loc attrs (.root none) none none none none none => do
+    exactly attrs []
+    return .super loc
+  | .slots .selfExpr _ loc attrs .nothing none none none none none => do
+    exactly attrs []
+    return .self loc
+  | .slots .literal _ loc attrs (.value value) none none none none none => do
+    exactly attrs []
+    return .literal loc value
+  | .slots .getNode _ loc attrs (.path path) none none none none none => do
+    exactly attrs []
+    return .getNode loc path
+  | .list .arrayLiteral _ loc attrs .nothing elements => do
+    exactly attrs []
+    return .array loc (← Expr.ofItems? elements)
+  | .list .dictLiteral _ loc attrs .nothing entries => do
+    exactly attrs []
+    return .dict loc (← DictEntry.ofItems? entries)
+  | .slots .paren _ loc attrs .nothing (some inner) none none none none => do
+    exactly attrs []
+    return .paren loc (← Expr.ofRaw? inner)
   | .slots .lambda _ loc attrs (.name name) none none (some params) ret (some body) => do
     exactly attrs [(.async, on attrs .async)]
     return .lambda loc (on attrs .async) name (← Param.partOfRaw? params) (← TypeExpr.ofSlot? ret)
       (← Stmt.partOfRaw? body)
-  | .list .postfixChain _ loc 0 .nothing (base :: links) =>
+  | .list .postfixChain _ loc attrs .nothing (base :: links) => do
+    exactly attrs []
     return .postfix loc (← Expr.ofRaw? base) (← Link.ofItems? links)
   | .chain loc first rest => return .binary loc (← Expr.ofRaw? first) (← Expr.ofOperands? rest)
-  | .slots .unary _ loc 0 (.unary op) (some operand) none none none none =>
+  | .slots .unary _ loc attrs (.unary op) (some operand) none none none none => do
+    exactly attrs []
     return .unary loc op (← Expr.ofRaw? operand)
-  | .slots .await _ loc 0 .nothing (some operand) none none none none => return .await loc (← Expr.ofRaw? operand)
-  | .slots .cast _ loc 0 .nothing (some operand) (some type) none none none =>
+  | .slots .await _ loc attrs .nothing (some operand) none none none none => do
+    exactly attrs []
+    return .await loc (← Expr.ofRaw? operand)
+  | .slots .cast _ loc attrs .nothing (some operand) (some type) none none none => do
+    exactly attrs []
     return .cast loc (← Expr.ofRaw? operand) (← TypeExpr.ofRaw? type)
   | .slots .typeTest _ loc attrs .nothing (some operand) (some type) none none none => do
     exactly attrs [(.negated, on attrs .negated)]
     return .typeTest loc (on attrs .negated) (← Expr.ofRaw? operand) (← TypeExpr.ofRaw? type)
-  | .list .ternaryChain _ loc 0 .nothing items => do
+  | .list .ternaryChain _ loc attrs .nothing items => do
+    exactly attrs []
     let (branches, last) ← Expr.ofBranches? items
     return .ternary loc branches last
-  | .slots .typeOperand _ loc 0 .nothing (some type) none none none none => return .type loc (← TypeExpr.ofRaw? type)
+  | .slots .typeOperand _ loc attrs .nothing (some type) none none none none => do
+    exactly attrs []
+    return .type loc (← TypeExpr.ofRaw? type)
   | r => do let (loc, why) ← Hole.ofRaw? r; return .hole loc why
 
 def Expr.ofSlot? : Option Raw → Option (Option Expr)
@@ -327,9 +368,11 @@ def Expr.ofBranches? : List Raw → Option (List (Expr × Expr) × Expr)
   | [] => none
 
 def DictEntry.ofRaw? : Raw → Option DictEntry
-  | .slots .dictEntry _ loc 0 .nothing (some key) (some value) none none none =>
+  | .slots .dictEntry _ loc attrs .nothing (some key) (some value) none none none => do
+    exactly attrs []
     return .entry loc (← Expr.ofRaw? key) (← Expr.ofRaw? value)
-  | .slots .namedEntry _ loc 0 (.key key) (some value) none none none none =>
+  | .slots .namedEntry _ loc attrs (.key key) (some value) none none none none => do
+    exactly attrs []
     return .named loc key (← Expr.ofRaw? value)
   | r => return .missing (← missing? r)
 
@@ -338,12 +381,21 @@ def DictEntry.ofItems? : List Raw → Option (List DictEntry)
   | r :: rest => return (← DictEntry.ofRaw? r) :: (← DictEntry.ofItems? rest)
 
 def Link.ofRaw? : Raw → Option Link
-  | .slots .memberLink _ loc 0 (.name name) none none none none none => some (.member loc name)
-  | .list .callLink _ loc 0 .nothing args => return .call loc (← Arg.ofItems? args)
-  | .slots .subscriptLink _ loc 0 .nothing (some index) none none none none =>
+  | .slots .memberLink _ loc attrs (.name name) none none none none none => do
+    exactly attrs []
+    return .member loc name
+  | .list .callLink _ loc attrs .nothing args => do
+    exactly attrs []
+    return .call loc (← Arg.ofItems? args)
+  | .slots .subscriptLink _ loc attrs .nothing (some index) none none none none => do
+    exactly attrs []
     return .subscript loc (← Expr.ofRaw? index)
-  | .list .typeArgsLink _ loc 0 .nothing args => return .typeArgs loc (← TypeExpr.ofItems? args)
-  | .slots .tryLink _ loc 0 .nothing none none none none none => some (.try_ loc)
+  | .list .typeArgsLink _ loc attrs .nothing args => do
+    exactly attrs []
+    return .typeArgs loc (← TypeExpr.ofItems? args)
+  | .slots .tryLink _ loc attrs .nothing none none none none none => do
+    exactly attrs []
+    return .try_ loc
   | _ => none
 
 def Link.ofItems? : List Raw → Option (List Link)
@@ -351,7 +403,8 @@ def Link.ofItems? : List Raw → Option (List Link)
   | r :: rest => return (← Link.ofRaw? r) :: (← Link.ofItems? rest)
 
 def Arg.ofRaw? : Raw → Option Arg
-  | .slots .namedArg _ loc 0 (.name (some name)) (some value) none none none none =>
+  | .slots .namedArg _ loc attrs (.name (some name)) (some value) none none none none => do
+    exactly attrs []
     return .named loc name (← Expr.ofRaw? value)
   | r => return .value (← Expr.ofRaw? r)
 
@@ -371,7 +424,9 @@ def Param.ofItems? : List Raw → Option (List Param)
   | r :: rest => return (← Param.ofRaw? r) :: (← Param.ofItems? rest)
 
 def Param.partOfRaw? : Raw → Option (Part (List Param))
-  | .list .list _ loc 0 .nothing params => return .present loc (← Param.ofItems? params)
+  | .list .list _ loc attrs .nothing params => do
+    exactly attrs []
+    return .present loc (← Param.ofItems? params)
   | r => return .missing (← missing? r)
 
 def Annotation.ofRaw? : Raw → Option Annotation
@@ -381,16 +436,25 @@ def Annotation.ofRaw? : Raw → Option Annotation
   | _ => none
 
 def Pattern.ofRaw? : Raw → Option Pattern
-  | .slots .wildcardPattern _ loc 0 .nothing none none none none none => some (.wildcard loc)
-  | .slots .bindPattern _ loc 0 (.name name) none none none none none => some (.bind loc name)
-  | .slots .valuePattern _ loc 0 .nothing (some value) none none none none => return .value loc (← Expr.ofRaw? value)
-  | .list .arrayPattern _ loc 0 .nothing items => do
+  | .slots .wildcardPattern _ loc attrs .nothing none none none none none => do
+    exactly attrs []
+    return .wildcard loc
+  | .slots .bindPattern _ loc attrs (.name name) none none none none none => do
+    exactly attrs []
+    return .bind loc name
+  | .slots .valuePattern _ loc attrs .nothing (some value) none none none none => do
+    exactly attrs []
+    return .value loc (← Expr.ofRaw? value)
+  | .list .arrayPattern _ loc attrs .nothing items => do
+    exactly attrs []
     let (items, rest) ← Pattern.ofRest? items
     return .array loc items rest
-  | .list .dictPattern _ loc 0 .nothing entries => do
+  | .list .dictPattern _ loc attrs .nothing entries => do
+    exactly attrs []
     let (entries, rest) ← DictPatternEntry.ofRest? entries
     return .dict loc entries rest
-  | .slots .constructorPattern _ loc 0 .nothing (some path) (some parts) none none none =>
+  | .slots .constructorPattern _ loc attrs .nothing (some path) (some parts) none none none => do
+    exactly attrs []
     return .constructor loc (← TypePath.ofRaw? path) (← ConstructorPart.partOfRaw? parts)
   | r => do let (loc, why) ← Hole.ofRaw? r; return .hole loc why
 
@@ -414,11 +478,14 @@ def Pattern.ofRest? : List Raw → Option (List Pattern × Option Loc)
       return (item :: items, end_)
 
 def Pattern.partOfRaw? : Raw → Option (Part (List Pattern))
-  | .list .list _ loc 0 .nothing patterns => return .present loc (← Pattern.ofItems? patterns)
+  | .list .list _ loc attrs .nothing patterns => do
+    exactly attrs []
+    return .present loc (← Pattern.ofItems? patterns)
   | r => return .missing (← missing? r)
 
 def DictPatternEntry.ofRaw? : Raw → Option DictPatternEntry
-  | .slots .dictPatternEntry _ loc 0 .nothing (some key) value none none none =>
+  | .slots .dictPatternEntry _ loc attrs .nothing (some key) value none none none => do
+    exactly attrs []
     return .entry loc (← Expr.ofRaw? key) (← Pattern.ofSlot? value)
   | r => return .missing (← missing? r)
 
@@ -433,7 +500,8 @@ def DictPatternEntry.ofRest? : List Raw → Option (List DictPatternEntry × Opt
       return (item :: items, end_)
 
 def ConstructorPart.ofRaw? : Raw → Option ConstructorPart
-  | .slots .fieldPattern _ loc 0 (.name (some name)) (some pattern) none none none none =>
+  | .slots .fieldPattern _ loc attrs (.name (some name)) (some pattern) none none none none => do
+    exactly attrs []
     return .field loc name (← Pattern.ofRaw? pattern)
   | r => return .pattern (← Pattern.ofRaw? r)
 
@@ -448,7 +516,9 @@ def ConstructorPart.ofRest? : List Raw → Option (List ConstructorPart × Optio
       return (item :: items, end_)
 
 def ConstructorPart.partOfRaw? : Raw → Option (Part (List ConstructorPart × Option Loc))
-  | .list .list _ loc 0 .nothing parts => return .present loc (← ConstructorPart.ofRest? parts)
+  | .list .list _ loc attrs .nothing parts => do
+    exactly attrs []
+    return .present loc (← ConstructorPart.ofRest? parts)
   | r => return .missing (← missing? r)
 
 def Stmt.ofRaw? : Raw → Option Stmt
@@ -458,30 +528,52 @@ def Stmt.ofRaw? : Raw → Option Stmt
   | .slots .constDecl _ loc attrs (.name name) none type (some init) none none => do
     exactly attrs [(.inferred, on attrs .inferred)]
     return .const loc name (← TypeExpr.ofSlot? type) (on attrs .inferred) (← Expr.ofRaw? init)
-  | .slots .exprStmt _ loc 0 .nothing (some expr) none none none none => return .expr loc (← Expr.ofRaw? expr)
-  | .slots .assignStmt _ loc 0 (.assign op) (some target) (some value) none none none =>
+  | .slots .exprStmt _ loc attrs .nothing (some expr) none none none none => do
+    exactly attrs []
+    return .expr loc (← Expr.ofRaw? expr)
+  | .slots .assignStmt _ loc attrs (.assign op) (some target) (some value) none none none => do
+    exactly attrs []
     return .assign loc op (← Expr.ofRaw? target) (← Expr.ofRaw? value)
-  | .list .ifStmt _ loc 0 .nothing items => do
+  | .list .ifStmt _ loc attrs .nothing items => do
+    exactly attrs []
     let (branches, else_) ← IfBranch.ofItems? items
     return .if_ loc branches else_
-  | .slots .whileStmt _ loc 0 .nothing (some condition) (some body) none none none =>
+  | .slots .whileStmt _ loc attrs .nothing (some condition) (some body) none none none => do
+    exactly attrs []
     return .while_ loc (← Expr.ofRaw? condition) (← Stmt.partOfRaw? body)
-  | .slots .forStmt _ loc 0 (.name name) type (some iterable) (some body) none none =>
+  | .slots .forStmt _ loc attrs (.name name) type (some iterable) (some body) none none => do
+    exactly attrs []
     return .for_ loc name (← TypeExpr.ofSlot? type) (← Expr.ofRaw? iterable) (← Stmt.partOfRaw? body)
-  | .slots .matchStmt _ loc 0 .nothing (some subject) (some branches) none none none =>
+  | .slots .matchStmt _ loc attrs .nothing (some subject) (some branches) none none none => do
+    exactly attrs []
     return .match_ loc (← Expr.ofRaw? subject) (← MatchBranch.partOfRaw? branches)
-  | .slots .returnStmt _ loc 0 .nothing value none none none none => return .return_ loc (← Expr.ofSlot? value)
-  | .list .assertStmt _ loc 0 .nothing [condition] => return .assert loc (← Expr.ofRaw? condition) none
-  | .list .assertStmt _ loc 0 .nothing [condition, message] =>
+  | .slots .returnStmt _ loc attrs .nothing value none none none none => do
+    exactly attrs []
+    return .return_ loc (← Expr.ofSlot? value)
+  | .list .assertStmt _ loc attrs .nothing [condition] => do
+    exactly attrs []
+    return .assert loc (← Expr.ofRaw? condition) none
+  | .list .assertStmt _ loc attrs .nothing [condition, message] => do
+    exactly attrs []
     return .assert loc (← Expr.ofRaw? condition) (some (← Expr.ofRaw? message))
-  | .slots .passStmt _ loc 0 .nothing none none none none none => some (.pass loc)
-  | .slots .breakStmt _ loc 0 .nothing none none none none none => some (.break_ loc)
-  | .slots .continueStmt _ loc 0 .nothing none none none none none => some (.continue_ loc)
-  | .slots .breakpointStmt _ loc 0 .nothing none none none none none => some (.breakpoint loc)
+  | .slots .passStmt _ loc attrs .nothing none none none none none => do
+    exactly attrs []
+    return .pass loc
+  | .slots .breakStmt _ loc attrs .nothing none none none none none => do
+    exactly attrs []
+    return .break_ loc
+  | .slots .continueStmt _ loc attrs .nothing none none none none none => do
+    exactly attrs []
+    return .continue_ loc
+  | .slots .breakpointStmt _ loc attrs .nothing none none none none none => do
+    exactly attrs []
+    return .breakpoint loc
   | .list .annotation _ loc attrs (.name name) args => do
     exactly attrs [(.parens, on attrs .parens)]
     return .annotation (.mk loc name (on attrs .parens) (← Expr.ofItems? args))
-  | .list .error _ loc 0 .nothing [] => some (.skipped loc)
+  | .list .error _ loc attrs .nothing [] => do
+    exactly attrs []
+    return .skipped loc
   | r => do let (loc, why) ← Hole.ofRaw? r; return .hole loc why
 
 def Stmt.ofItems? : List Raw → Option (List Stmt)
@@ -489,14 +581,18 @@ def Stmt.ofItems? : List Raw → Option (List Stmt)
   | r :: rest => return (← Stmt.ofRaw? r) :: (← Stmt.ofItems? rest)
 
 def Stmt.partOfRaw? : Raw → Option (Part (List Stmt))
-  | .list .block _ loc 0 .nothing stmts => return .present loc (← Stmt.ofItems? stmts)
+  | .list .block _ loc attrs .nothing stmts => do
+    exactly attrs []
+    return .present loc (← Stmt.ofItems? stmts)
   | r => return .missing (← missing? r)
 
 def IfBranch.ofItems? : List Raw → Option (List IfBranch × Option ElseBranch)
   | [] => some ([], none)
-  | [.slots .elseBranch _ loc 0 .nothing (some body) none none none none] =>
+  | [.slots .elseBranch _ loc attrs .nothing (some body) none none none none] => do
+    exactly attrs []
     return ([], some (.mk loc (← Stmt.partOfRaw? body)))
-  | .slots .ifBranch _ loc 0 .nothing (some condition) (some body) none none none :: rest => do
+  | .slots .ifBranch _ loc attrs .nothing (some condition) (some body) none none none :: rest => do
+    exactly attrs []
     let condition ← Expr.ofRaw? condition
     let body ← Stmt.partOfRaw? body
     let (branches, else_) ← IfBranch.ofItems? rest
@@ -504,7 +600,8 @@ def IfBranch.ofItems? : List Raw → Option (List IfBranch × Option ElseBranch)
   | _ => none
 
 def MatchBranch.ofRaw? : Raw → Option MatchBranch
-  | .slots .matchBranch _ loc 0 .nothing (some patterns) guard (some body) none none =>
+  | .slots .matchBranch _ loc attrs .nothing (some patterns) guard (some body) none none => do
+    exactly attrs []
     return .mk loc (← Pattern.partOfRaw? patterns) (← Expr.ofSlot? guard) (← Stmt.partOfRaw? body)
   | _ => none
 
@@ -513,19 +610,43 @@ def MatchBranch.ofItems? : List Raw → Option (List MatchBranch)
   | r :: rest => return (← MatchBranch.ofRaw? r) :: (← MatchBranch.ofItems? rest)
 
 def MatchBranch.partOfRaw? : Raw → Option (Part (List MatchBranch))
-  | .list .list _ loc 0 .nothing branches => return .present loc (← MatchBranch.ofItems? branches)
+  | .list .list _ loc attrs .nothing branches => do
+    exactly attrs []
+    return .present loc (← MatchBranch.ofItems? branches)
   | r => return .missing (← missing? r)
 
 end
 
 def Base.ofRaw? : Raw → Option Base
-  | .slots .literal _ loc 0 (.value (.string file)) none none none none none => some (.script loc file)
+  | .slots .literal _ loc attrs (.value (.string file)) none none none none none => do
+    exactly attrs []
+    return .script loc file
   | r => match missing? r with
     | some loc => some (.missing loc)
     | none => return .path (← TypePath.ofRaw? r)
 
 def Extends.ofRaw? : Raw → Option Extends
-  | .slots .extendsClause _ loc 0 .nothing (some base) none none none none => return ⟨loc, ← Base.ofRaw? base⟩
+  | .slots .extendsClause _ loc attrs .nothing (some base) none none none none => do
+    exactly attrs []
+    return ⟨loc, ← Base.ofRaw? base⟩
+  | _ => none
+
+def Accessor.ofRaw? : Raw → Option Accessor
+  | .slots .setterDecl _ loc attrs .nothing (some params) (some body) none none none => do
+    exactly attrs []
+    return .setter loc (← Param.partOfRaw? params) (← Stmt.partOfRaw? body)
+  | .slots .getterDecl _ loc attrs .nothing (some body) none none none none => do
+    exactly attrs []
+    return .getter loc (← Stmt.partOfRaw? body)
+  | .slots .namedAccessor _ loc attrs (.name (some function)) none none none none none => do
+    exactly attrs [(.setter, on attrs .setter)]
+    return .named loc (on attrs .setter) function
+  | _ => none
+
+def Field.ofRaw? : Raw → Option Field
+  | .slots .field _ loc attrs (.name (some name)) (some type) none none none none => do
+    exactly attrs []
+    return ⟨loc, name, ← TypeExpr.ofRaw? type⟩
   | _ => none
 
 end Syntax

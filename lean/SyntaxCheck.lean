@@ -33,20 +33,6 @@ def annotations? : Option Raw → Option (Option Annotations) := slot? (Group.of
 
 def typeParams? : Option Raw → Option (Option TypeParams) := slot? (Group.ofRaw? TypeParam.ofRaw?)
 
-def Accessor.ofRaw? : Raw → Option Accessor
-  | .slots .setterDecl _ loc 0 .nothing (some params) (some body) none none none =>
-    return .setter loc (← Param.partOfRaw? params) (← Stmt.partOfRaw? body)
-  | .slots .getterDecl _ loc 0 .nothing (some body) none none none none => return .getter loc (← Stmt.partOfRaw? body)
-  | .slots .namedAccessor _ loc attrs (.name (some function)) none none none none none => do
-    exactly attrs [(.setter, on attrs .setter)]
-    return .named loc (on attrs .setter) function
-  | _ => none
-
-def Field.ofRaw? : Raw → Option Field
-  | .slots .field _ loc 0 (.name (some name)) (some type) none none none none =>
-    return ⟨loc, name, ← TypeExpr.ofRaw? type⟩
-  | _ => none
-
 def EnumValue.ofRaw? : Raw → Option EnumValue
   | .slots .enumValue _ loc 0 (.name (some name)) none none none none none => some ⟨loc, name, .plain⟩
   | .slots .enumValue _ loc 0 (.name (some name)) (some fields) none none none none =>
@@ -201,6 +187,7 @@ def record (bytes : ByteArray) : Option String :=
   | 6 => input item Get.item rest
   | 7 => input cycle Get.cycle rest
   | 8 => input file Get.file rest
+  | 9 => input probe Get.probe rest
   | code => tree code rest
 
 /-! ## A run -/

@@ -1,5 +1,6 @@
 import Front.Codec
 import Front.Decls
+import Front.Place
 
 /-
 The bytes in which questions and answers cross between C++ and Lean.
@@ -806,6 +807,11 @@ def role : Codec Role :=
     (by intro a; cases a <;> rfl) (by decide)
 
 def bodyId : Codec BodyId := (declId.pair role).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.owner, x.role)) (fun _ => rfl)
+
+/-- In inputs and in what a call says. -/
+def piece : Codec Out.Piece :=
+  sum [⟨declId, .decl⟩, ⟨bodyId, .body⟩] (fun | .decl d => ⟨0, d⟩ | .body b => ⟨1, b⟩)
+    (by intro a; cases a <;> rfl) (by decide)
 
 def fact : Codec Fact :=
   sum

@@ -62,8 +62,16 @@ TEST_CASE("lines continue over blank and comment lines, which have no indentatio
 			{ "extends Node\n  # note\nfunc f():\n\tpass\n", "ExtendsClause(Node) FuncDecl:f(Params=List Body=Block(PassStmt))" },
 			{ "func f():\n   \n\tpass\n  # note\n\treturn\n", "FuncDecl:f(Params=List Body=Block(PassStmt ReturnStmt))" },
 			{ "func f():\n\treturn 1 + \\\n\n  # note\n    2\n", "FuncDecl:f(Params=List Body=Block(ReturnStmt(BinaryChain(1 + 2))))" },
+			// Inside brackets it does nothing.
+			{ "var a := f(1 + \\\n\t2, \\\n\n  # note\n3 \\\n)\n", "VarDecl:a{INFERRED}(Initializer=PostfixChain(f CallLink(BinaryChain(1 + 2) 3)))" },
 			{ "var a := 1 \\\n\n# note\n", "1:12: expected: \"\\\" joins the next line to this one, and there is none.\n" },
 			{ "func f():\n\tpass\nfunc g():\n  pass\n", "4:1: indent: Indentation mixes tabs and spaces.\n" },
+			// Of every line that is a block's, the branches of its statements too.
+			{ "func f():\n\tif a:\n\t\tpass\n else:\n\t\tpass\n", "4:1: indent: Indentation mixes tabs and spaces.\n" },
+			{ "func f():\n\tg(func(): if a:\n\t\tpass\n else: pass)\n", "4:1: indent: Indentation mixes tabs and spaces.\n" },
+			{ "class A:\n\tvar a = func():\n\t\tpass\n : get=f\n", "4:1: indent: Indentation mixes tabs and spaces.\n" },
+			{ "class A:\n\tenum B\n {C}\n", "3:1: indent: Indentation mixes tabs and spaces.\n" },
+			{ "func f():\n\tg((func():\n\t\tpass\n .h()))\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink(Paren(PostfixChain(Lambda:-(Params=List Body=Block(PassStmt)) .h CallLink)))))))" },
 			{ "func f():\n \tpass\n", "2:1: indent: Indentation mixes tabs and spaces.\n" },
 			{ "var a := \"\xC3\xA9\" # \xE2\x82\nvar b\xFF := 1\n", "1:16: encoding: The file is not UTF-8 text here.\n" },
 	});
@@ -130,9 +138,9 @@ TEST_CASE("a lambda ends with its line, its block, or the comma or bracket after
 	check_values({
 			{ "[func(): return 1, func(): pass; return 2]", "ArrayLiteral(Lambda:-(Params=List Body=Block(ReturnStmt(1))) Lambda:-(Params=List Body=Block(PassStmt ReturnStmt(2))))" },
 			{ "f(func(): return g(1,\n\t\t2))", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(ReturnStmt(PostfixChain(g CallLink(1 2)))))))" },
-			{ "[func(): return $A/\n\tB]", "2:20: expected: Expected a node path after \"/\", found line break.\n" },
+			{ "[func(): return $A/\n\tB]", "2:20: expected: Expected an expression, found line break.\n" },
 			{ "[func(): return 1 +\n\t2]", "2:20: expected: Expected an expression, found line break.\n" },
-			{ "[func(): if a:\n\tb()]", "2:14: expected: Expected an indented block, found line break.\n" },
+			{ "[func(): if a:\nb()]", "2:14: expected: Expected an indented block, found identifier.\n" },
 			// The line ends the lambda, and the array has another value.
 			{ "[func(): return 1\n\t, 2]", "ArrayLiteral(Lambda:-(Params=List Body=Block(ReturnStmt(1))) 2)" },
 			{ "f(func():\n\t\tpass\n, 2)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(PassStmt)) 2))" },
@@ -152,6 +160,59 @@ TEST_CASE("a lambda ends with its line, its block, or the comma or bracket after
 			// The commas between a branch's patterns end nothing.
 			{ "f(func():\n\t\tmatch a:\n\t\t\t1, 2: g(), 3)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(MatchStmt(Subject=a Branches=List(MatchBranch(Patterns=List(ValuePattern(1) ValuePattern(2)) Body=Block(ExprStmt(PostfixChain(g CallLink)))))))) 3))" },
 			{ "f(func():\n\t\tmatch a:\n\t\t\t1, 2:\n\t\t\t\tg(), 3)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(MatchStmt(Subject=a Branches=List(MatchBranch(Patterns=List(ValuePattern(1) ValuePattern(2)) Body=Block(ExprStmt(PostfixChain(g CallLink)))))))) 3))" },
+	});
+}
+
+// 01 §1.2 item 4: only the end of the line ends such a body, whatever lines its
+// own brackets take, and what follows goes on with the lambda.
+TEST_CASE("the body of a lambda on one line ends with that line") {
+	check_members({
+			{ "var x=[func(): return g(func():\n pass)\n .call()]\n", "VarDecl:x(Initializer=ArrayLiteral(PostfixChain(Lambda:-(Params=List Body=Block(ReturnStmt(PostfixChain(g CallLink(Lambda:-(Params=List Body=Block(PassStmt))))))) .call CallLink)))" },
+			{ "var x=[func(): return g(func(): pass)\n .call()]\n", "VarDecl:x(Initializer=ArrayLiteral(PostfixChain(Lambda:-(Params=List Body=Block(ReturnStmt(PostfixChain(g CallLink(Lambda:-(Params=List Body=Block(PassStmt))))))) .call CallLink)))" },
+			{ "var x=[func(): return $a\n/b]\n", "VarDecl:x(Initializer=ArrayLiteral(BinaryChain(Lambda:-(Params=List Body=Block(ReturnStmt($\"a\"))) / b)))" },
+			{ "var x=[func(): return $a\n/2]\n", "VarDecl:x(Initializer=ArrayLiteral(BinaryChain(Lambda:-(Params=List Body=Block(ReturnStmt($\"a\"))) / 2)))" },
+			{ "var x=f(func(): match(x),func():\n pass)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(ExprStmt(PostfixChain(match CallLink(x))))) Lambda:-(Params=List Body=Block(PassStmt)))))" },
+			{ "var x=func(): return y \\\n .call()\n", "VarDecl:x(Initializer=Lambda:-(Params=List Body=Block(ReturnStmt(PostfixChain(y .call CallLink)))))" },
+			{ "var x=func(): return y \\\n #c\n .call()\n", "VarDecl:x(Initializer=Lambda:-(Params=List Body=Block(ReturnStmt(PostfixChain(y .call CallLink)))))" },
+			{ "var x=func(): return y \\\n\n .call()\n", "VarDecl:x(Initializer=Lambda:-(Params=List Body=Block(ReturnStmt(PostfixChain(y .call CallLink)))))" },
+			{ "func f():\n\tg(func(): return h(func():\n\t\tpass\n\t).bind(1), 2)\n\tk()\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink(Lambda:-(Params=List Body=Block(ReturnStmt(PostfixChain(h CallLink(Lambda:-(Params=List Body=Block(PassStmt))) .bind CallLink(1))))) 2))) ExprStmt(PostfixChain(k CallLink))))" },
+			{ "func f():\n\tg(func(): x = [1,\n\t2]\n\t, 3)\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink(Lambda:-(Params=List Body=Block(AssignStmt:=(Target=x Value=ArrayLiteral(1 2)))) 3)))))" },
+	});
+}
+
+TEST_CASE("the block of a lambda ends before a line of the block around, and brackets go on after it") {
+	check_members({
+			{ "var x=(func():\n pass\n.call())\n", "VarDecl:x(Initializer=Paren(PostfixChain(Lambda:-(Params=List Body=Block(PassStmt)) .call CallLink)))" },
+			{ "var x = [func():\n return 1\nif c else f]\n", "VarDecl:x(Initializer=ArrayLiteral(TernaryChain(Lambda:-(Params=List Body=Block(ReturnStmt(1))) c f)))" },
+			{ "var x = [func(): return 1\nif c else f]\n", "VarDecl:x(Initializer=ArrayLiteral(TernaryChain(Lambda:-(Params=List Body=Block(ReturnStmt(1))) c f)))" },
+			{ "var x=f(func(a=func():\n pass\n pass):pass)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List(Param:a(Default=Lambda:-(Params=List Body=Block(PassStmt PassStmt)))) Body=Block(PassStmt)))))" },
+			{ "var x=f(func(a=func():\npass):pass)\n", "1:22: expected: Expected an indented block, found \"pass\".\n" },
+			// A comma at the start of a line ends it too, at whatever depth it stands.
+			{ "var x=f(\n\tfunc(n):\n\t\treturn n\n\t,\n\t5\n)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List(Param:n) Body=Block(ReturnStmt(n))) 5)))" },
+			{ "var x=f(\n\tfunc(n):\n\t\treturn n\n\t\t\t,\n\t5\n)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List(Param:n) Body=Block(ReturnStmt(n))) 5)))" },
+			{ "var x=f(\n\tfunc(n):\n\t\tif n:\n\t\t\treturn n\n, 5)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List(Param:n) Body=Block(IfStmt(IfBranch(Condition=n Body=Block(ReturnStmt(n)))))) 5)))" },
+			{ "var x=f(func():\n pass\n\t)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(PassStmt)))))" },
+			{ "var x=f(func():\n match=func():\n  pass, y)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(AssignStmt:=(Target=match Value=Lambda:-(Params=List Body=Block(PassStmt))))) y)))" },
+			{ "var x=f(func():\n @warning_ignore(\"x\") match y:\n  1,2: pass)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(Annotation:warning_ignore{PARENS}(\"x\") MatchStmt(Subject=y Branches=List(MatchBranch(Patterns=List(ValuePattern(1) ValuePattern(2)) Body=Block(PassStmt)))))))))" },
+			{ "func f():\n\tg(func():\n\t\tif a: h(func():\n\t\t\tpass)\n\t\telse: k()\n\t)\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink(Lambda:-(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(ExprStmt(PostfixChain(h CallLink(Lambda:-(Params=List Body=Block(PassStmt))))))) ElseBranch(Block(ExprStmt(PostfixChain(k CallLink))))))))))))" },
+			{ "var x = func():\n\tpass\n: get=f\n", "VarDecl:x(Initializer=Lambda:-(Params=List Body=Block(PassStmt)) Accessors=AccessorList(NamedAccessor:f))" },
+			{ "var x={a.func():\n 1}\n", "VarDecl:x(Initializer=DictLiteral(DictEntry(Key=PostfixChain(a .func CallLink) Value=1)))" },
+			{ "var x={x is func():\n 1}\n", "VarDecl:x(Initializer=DictLiteral(DictEntry(Key=TypeTest(Operand=x Type=FuncType(Params=List)) Value=1)))" },
+	});
+}
+
+// 01 §1.2 items 3 and 4: the block ends the body on one line, and the statement
+// around it unless brackets go on.
+TEST_CASE("a compound statement or lambda at the end of a lambda on one line opens a block") {
+	check_members({
+			{ "var x=func(): if a:\n pass\n", "VarDecl:x(Initializer=Lambda:-(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(PassStmt))))))" },
+			{ "func f():\n\tvar a = func(): return func():\n\t\tpass\n\tk()\n", "FuncDecl:f(Params=List Body=Block(VarDecl:a(Initializer=Lambda:-(Params=List Body=Block(ReturnStmt(Lambda:-(Params=List Body=Block(PassStmt)))))) ExprStmt(PostfixChain(k CallLink))))" },
+			{ "var x=[func(): if a:\n pass]\n", "VarDecl:x(Initializer=ArrayLiteral(Lambda:-(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(PassStmt)))))))" },
+			{ "func f():\n\tg(func(): return func():\n\t\tpass\n\t, 2)\n\tk()\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink(Lambda:-(Params=List Body=Block(ReturnStmt(Lambda:-(Params=List Body=Block(PassStmt))))) 2))) ExprStmt(PostfixChain(k CallLink))))" },
+			{ "func f():\n\tg(func(): return func():\n\t\tpass\n\t.bind(1), 2)\n\tk()\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink(PostfixChain(Lambda:-(Params=List Body=Block(ReturnStmt(Lambda:-(Params=List Body=Block(PassStmt))))) .bind CallLink(1)) 2))) ExprStmt(PostfixChain(k CallLink))))" },
+			{ "var x=func(): if a: pass\nelse: pass\n", "VarDecl:x(Initializer=Lambda:-(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(PassStmt)) ElseBranch(Block(PassStmt))))))" },
+			{ "func f():\n\tvar x=func(): if a:\n\t\tpass\n\telif b:\n\t\tpass\n\telse:\n\t\tpass\n\tg()\n", "FuncDecl:f(Params=List Body=Block(VarDecl:x(Initializer=Lambda:-(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(PassStmt)) IfBranch(Condition=b Body=Block(PassStmt)) ElseBranch(Block(PassStmt)))))) ExprStmt(PostfixChain(g CallLink))))" },
+			{ "var x=[func(): if a:\n pass\nelse:\n pass, 1]\n", "VarDecl:x(Initializer=ArrayLiteral(Lambda:-(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(PassStmt)) ElseBranch(Block(PassStmt))))) 1))" },
 	});
 }
 
@@ -334,8 +395,8 @@ TEST_CASE("types and type arguments in expressions") {
 			{ "a[1, 2]", "2:3: expected: Expected a type name, found integer.\n" },
 			{ "f()[1, 2]", "2:6: expected: Expected \"]\", found \",\".\n" },
 			// Only what may be type arguments comes before a call.
-			{ "a[0][1](x)", "2:8: expected: Expected a line break, found \"(\".\n" },
-			{ "f()[0](x)", "2:7: expected: Expected a line break, found \"(\".\n" },
+			{ "a[0][1](x)", "2:8: expected: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
+			{ "f()[0](x)", "2:7: expected: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
 			{ "func(int) -> int", "2:17: expected: Expected \":\", found line break.\n" },
 	});
 }
@@ -402,4 +463,116 @@ TEST_CASE("patterns") {
 		{ "[1, . .]", "3:7: expected: Expected an expression, found \".\".\n" },
 	};
 	check(cases, "func f():\n\tmatch v:\n\t\t", ": pass\n", "File(FuncDecl:f(Params=List Body=Block(MatchStmt(Subject=v Branches=List(MatchBranch(Patterns=List(", ") Body=Block(PassStmt)))))))");
+}
+// 01 §1.4.2.
+TEST_CASE("what may be called, and super") {
+	const std::string uncallable = " expected: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n";
+	check_values({
+			{ "(f)(x)", "PostfixChain(Paren(f) CallLink(x))" },
+			{ "f()()", "2:4:" + uncallable },
+			{ "f?()", "2:3:" + uncallable },
+			{ "super(1)", "PostfixChain(super CallLink(1))" },
+			{ "super.m(1)", "PostfixChain(super .m CallLink(1))" },
+			{ "super.m[int](1)", "PostfixChain(super .m SubscriptLink(int) CallLink(1))" },
+			{ "super", "2:6: expected: Expected \"(\", as super only calls a method, found line break.\n" },
+			{ "super.m", "2:8: expected: Expected \"(\", as super only calls a method, found line break.\n" },
+			{ "super.m + 1", "2:9: expected: Expected \"(\", as super only calls a method, found \"+\".\n" },
+	});
+}
+
+// 01 §1.3.1: a keyword is a word.
+TEST_CASE("&& and || are operators and no names") {
+	check_values({
+			{ "a && b || c", "BinaryChain(BinaryChain(a and b) or c)" },
+			{ "a.and(b.or)", "PostfixChain(a .and CallLink(PostfixChain(b .or)))" },
+			{ "a.&&", "2:3: expected: Expected a member name, found \"&&\".\n" },
+			{ "$&&", "2:2: expected: Expected a node path after \"$\", found \"&&\".\n" },
+	});
+	check_members({
+			{ "var x: A.||\n", "1:10: expected: Expected a type name, found \"||\".\n" },
+	});
+}
+
+// 01 §1.4.2: a type in more parentheses than it needs is still one.
+TEST_CASE("await waits for the call of a type in parentheses") {
+	check_values({
+			{ "await (func())?.try_from(v)", "Await(PostfixChain(TypeOperand((FuncType(Params=List))?) .try_from CallLink(v)))" },
+			{ "await ((func()))?.try_from(v)", "Await(PostfixChain(TypeOperand(((FuncType(Params=List)))?) .try_from CallLink(v)))" },
+			{ "((func() -> int)?).try_from(v)", "PostfixChain(TypeOperand(((FuncType(Params=List Return=int))?)) .try_from CallLink(v))" },
+			{ "((func()).try_from(v))", "Paren(PostfixChain(TypeOperand((FuncType(Params=List))) .try_from CallLink(v)))" },
+	});
+}
+
+// 01 §1.3.1, §1.6 items 3 and 4.
+TEST_CASE("match as a pattern, and a value that begins like a constructor") {
+	const auto branches = [](const std::string &p_line) { return "func f():\n\tmatch v:\n\t\t" + p_line + ": pass\n"; };
+	const auto tree = [](const std::string &p_branch) { return "FuncDecl:f(Params=List Body=Block(MatchStmt(Subject=v Branches=List(MatchBranch(" + p_branch + " Body=Block(PassStmt))))))"; };
+	check_members({
+			{ branches("match when y"), tree("Patterns=List(ValuePattern(match)) Guard=y") },
+			{ branches("match"), tree("Patterns=List(ValuePattern(match))") },
+			{ branches("Vector2(1, 2).x"), tree("Patterns=List(ValuePattern(PostfixChain(Vector2 CallLink(1 2) .x)))") },
+			{ branches("Vector2(1, 2) when y"), tree("Patterns=List(ConstructorPattern(Type=Vector2 Parts=List(ValuePattern(1) ValuePattern(2)))) Guard=y") },
+			{ branches("A.B(var a, ..), C()"), tree("Patterns=List(ConstructorPattern(Type=A.B Parts=List(BindPattern:a RestPattern)) ConstructorPattern(Type=C Parts=List))") },
+	});
+}
+
+// 01 §1.4.1 and its item 1, §1.4.2.
+TEST_CASE("the arguments of annotations, and annotations before directives") {
+	check_members({
+			{ "@export(func()) var x\n", "VarDecl:x(Annotations=List(Annotation:export{PARENS}(TypeOperand(FuncType(Params=List)))))" },
+			{ "@tool()\nvar x\n", "Annotation:tool{PARENS} VarDecl:x" },
+			{ "@owner(T,) @tool @parent(T,)\n@icon(\"a\",)\nvar x\n", "Annotation:owner{PARENS}(TypeOperand(T)) Annotation:tool Annotation:parent{PARENS}(TypeOperand(T)) Annotation:icon{PARENS}(\"a\") VarDecl:x" },
+			{ "@icon(1)\n", "1:7: annotation: @icon takes the path to the icon.\n" },
+			{ "@icon(\"a\", \"b\")\n", "1:7: annotation: @icon takes the path to the icon.\n" },
+			{ "@owner\n", "1:7: expected: Expected \"(\", found line break.\n" },
+			{ "@warning_ignore(\"x\") @warning_ignore_start(\"y\")\nvar z\n", "Annotation:warning_ignore{PARENS}(\"x\") Annotation:warning_ignore_start{PARENS}(\"y\") VarDecl:z" },
+			{ "var a\n@export @warning_ignore_start(\"y\")\nvar z\n", "2:10: misplaced: @warning_ignore_start stands alone, so no annotation comes before it.\n" },
+			{ "@warning_ignore(\"x\") @abstract @abstract func f()\n", "FuncDecl:f(Annotations=List(Annotation:warning_ignore{PARENS}(\"x\") Annotation:abstract Annotation:abstract) Params=List)" },
+			{ "@export\nclass_name C\nvar x\n", "2:1: expected: Expected a declaration, found \"class_name\".\n" },
+			{ "\"doc\"\n@warning_ignore_start(\"x\")\nclass_name C\n\"a\"\nextends D\n", "CommentString Annotation:warning_ignore_start{PARENS}(\"x\") ClassNameClause:C CommentString ExtendsClause(D)" },
+			{ "func f():\n\tpass; @warning_ignore(\"x\") pass\n\tif a: @warning_ignore(\"x\") pass\n", "FuncDecl:f(Params=List Body=Block(PassStmt Annotation:warning_ignore{PARENS}(\"x\") PassStmt IfStmt(IfBranch(Condition=a Body=Block(Annotation:warning_ignore{PARENS}(\"x\") PassStmt)))))" },
+			{ "func f():\n\t@warning_ignore(\"x\") @warning_ignore_start(\"y\")\n\tpass\n", "FuncDecl:f(Params=List Body=Block(Annotation:warning_ignore{PARENS}(\"x\") Annotation:warning_ignore_start{PARENS}(\"y\") PassStmt))" },
+	});
+}
+
+// 01 §1.4.1 items 2 and 3.
+TEST_CASE("functions without a body, and what a body is") {
+	check_members({
+			{ "@abstract static func f()\n", "1:2: annotation: An abstract function is a method of the object, so it cannot be static.\n" },
+			{ "@abstract func f(): pass\n", "1:2: annotation: An abstract function has no body.\n" },
+			{ "interface I:\n\tfunc f(x = ...)\n", "2:13: misplaced: `...` says nothing of the parameter's type; write `x: T = ...`.\n" },
+			{ "func f():\n\t@warning_ignore_start(func(): pass)\n", "2:2: expected: This function has only a comment for its body; write `pass` when it does nothing.\n" },
+	});
+}
+
+// 01 §1.1 item 4, §1.4.1 item 2.
+TEST_CASE("get and set as types, and what ends the line of an accessor or a comment string") {
+	check_members({
+			{ "var x: get\nvar y: set[T]\n", "VarDecl:x(Type=get) VarDecl:y(Type=set[T])" },
+			{ "var z: get = f, set = g\n", "VarDecl:z(Accessors=AccessorList(NamedAccessor:f NamedAccessor:g{SETTER}))" },
+			{ "var x:\n\tget=f;\nvar y:\n\tget=f,\n\tset=g;\n", "VarDecl:x(Accessors=AccessorList(NamedAccessor:f)) VarDecl:y(Accessors=AccessorList(NamedAccessor:f NamedAccessor:g{SETTER}))" },
+			{ "var x:\n\tget=f; set=g\n", "2:9: expected: Expected a line break, found identifier.\n" },
+			{ "var x; \"doc\"\n", "VarDecl:x CommentString" },
+			{ "\"doc\"; var y\n", "1:6: expected: Expected a line break after a comment string.\n" },
+			{ "\"doc\";\n", "1:6: expected: Expected a line break after a comment string.\n" },
+	});
+}
+
+// 01 §1.1 item 1, §1.3.2.
+TEST_CASE("the bytes a file may have, numbers before a dot, and surrogates") {
+	check_members({
+			{ "\xEF\xBB\xBFvar x=1\n", "VarDecl:x(Initializer=1)" },
+			{ "var x=1 \xEF\xBB\xBF\n", "1:9: expected: Expected a line break, found identifier.\n" },
+			{ "var\rx=1\n", "1:4: character: This carriage return ends no line without a line feed after it.\n" },
+			{ "var x=1 # a\rb\r\n", "VarDecl:x(Initializer=1)" },
+	});
+	const std::string smile = "\"\xF0\x9F\x98\x80\"";
+	check_values({
+			{ "1e3.y", "PostfixChain(1000.000000 .y)" },
+			{ "1 .y", "PostfixChain(1 .y)" },
+			{ "1.5.y", "2:4: number: Cannot use a decimal point twice in a number.\n" },
+			{ "0xFF.y", "2:5: number: Cannot use a decimal point in a hexadecimal number.\n" },
+			{ "0b11.y", "2:5: number: Cannot use a decimal point in a binary number.\n" },
+			{ "\"\\uD83D\\uDE00\" + \"\\uD83D\\U00DE00\" + \"\\U00D83D\\uDE00\" + \"\\U00D83D\\U00DE00\"", "BinaryChain(" + smile + " + " + smile + " + " + smile + " + " + smile + ")" },
+	});
 }

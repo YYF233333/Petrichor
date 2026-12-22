@@ -62,21 +62,20 @@ public:
 //   `(int)(x)` is `int(x)`; `f()()` is no call. Brackets between the name and
 //   the call may be type arguments, so `a[0](x)` parses as one.
 //
-// Recovery is by line, as before: after an error the rest of the logical
-// line goes into an Error node and parsing goes on at the next line; a
-// statement keyword where an expression or pattern was expected starts a
-// statement. Brackets left open are recovered by lexing again with the
-// hints of lexer.h, as many times as the parser asks (each time at a new line
-// break, so at most once per line). So a syntax error inside a function body
-// ends at that body's Dedent, and the declarations after it parse as if it
-// were not there (spec-level requirement of B1; tests in
-// test_conventions.cpp:60-112 and test_classes.cpp:352-388 pin it).
+// After an error the rest of the logical line goes into an Error node and
+// parsing goes on at the next line; in brackets the rest of the item does, and
+// parsing goes on after their next comma or after the bracket that closes them.
+// A bracket that the text never closes is taken as closed before the line that
+// looks like the next statement (lines.cpp). So a syntax error inside a function
+// body ends with that body, and the declarations after it parse as if it were
+// not there (tests/compiler/syntax/test_parse_recovery.cpp).
 //
-// Which errors are shown, as before (parser.cpp:209-216, 2400-2419): one per line; a
-// parser error inside the range a never-closed bracket swallowed is dropped;
-// a parser error on a line with a lexer error is dropped unless it follows a
-// string that spans lines; an error right after such a string ends with
-// " The string before it starts on line N." (spec §2.2).
+// One error is shown for a cause: the first on each line of code; none of the
+// parser's inside what a never-closed bracket took, nor in the lines under a
+// failed one that are indented more; and none of the parser's on a line with an
+// error of the lexer, unless it follows a string that spans lines. An error right
+// after such a string ends with " The string before it starts on line N." (spec
+// §2.2).
 //
 // Nesting (spec §2.7). Levels are counted as the old parser counts them
 // (parser.cpp:79-144), which tests/compiler/test_nesting.cpp pins position
