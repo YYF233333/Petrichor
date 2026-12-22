@@ -6,7 +6,7 @@ import CoreE.Lower
 `Check.Fit` beside `checkE` on the programs of tests/core-e: what the invariant accepts,
 `checkE` has to accept. The programs of `pending` have forms that `checkE` does not take
 yet; the invariant has to accept them. The exceptions are listed, each with its reason,
-and one that no longer is an exception fails.
+and one that is none any more fails.
 -/
 
 open CoreK CoreE Check.Fit
@@ -15,17 +15,8 @@ def dir : System.FilePath := ".." / "tests" / "core-e"
 
 /-- Where the two differ on forms that `checkE` takes. -/
 def differ : List (String × String) :=
-  [("reassign.e", "`later` replaces an Empty+Node by a Node, where §8.2.1 wants the same type"),
-   ("stale-drop.e", "a tuple with a value that has moved, which only its being dropped makes harmless"),
+  [("stale-drop.e", "a tuple with a value that has moved, which only its being dropped makes harmless"),
    ("jointy.e", "a parameter of a tuple type has no lowering yet, but breaks no rule")]
-
-/-- Pending programs that break a rule of §8.2.1 on holdings. -/
-def broken : List (String × String) :=
-  [("bind.e", "the join is entered with `args`, which the jumps do not hold any more: `more_0 at args`"),
-   ("regroup.e", "as bind.e"),
-   ("default.e", "as bind.e: `into_0 at args`"),
-   ("shared-copy.e", "one arm ends holding `pts_0`, the other nothing: `case` on a borrow"),
-   ("upcast-mixed.e", "one arm ends with the holding that `view Object` makes: a scope in the arm")]
 
 def files (d : System.FilePath) : IO (Array System.FilePath) := do
   return (((← d.readDir).map (·.path)).filter (·.extension == some "e")).qsort (·.toString < ·.toString)
@@ -56,13 +47,13 @@ def main (args : List String) : IO UInt32 := do
       let fits := program p fun e => if pending then owns p.sigma (typeParams p.sigma e) 8 else p.sigma.owns
       let theirs := checkE p
       let agrees := if pending then fits.isOk else fits.isOk == theirs.isOk
-      let known := ((if pending then broken else differ).lookup name).isSome && args.isEmpty
+      let known := (differ.lookup name).isSome && args.isEmpty
       if known then met := name :: met
       if agrees == known then
         bad := bad + 1
         IO.println s!"FAIL {name}{if known then " is no exception any more" else ""}\n  the invariant {says fits}\n  checkE {says theirs}"
   if args.isEmpty then
-    for (name, _) in differ ++ broken do
+    for (name, _) in differ do
       unless met.contains name do IO.println s!"FAIL {name}: listed, but not there"; bad := bad + 1
   IO.println s!"{seen} programs, {met.length} listed exceptions, {bad} failures"
   return if bad == 0 then 0 else 1

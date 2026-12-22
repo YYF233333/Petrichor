@@ -377,7 +377,15 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
       if cx.owns (cx.t t) then
         let n ← fresh
         return some ([val (cx.t t) (some n)], inPlace h h.holds v.hold [n], h.epoch)
-      else return some ([val (cx.t t)], h.holds, h.epoch)
+      else
+        -- §8.2.1 lets a held value go only to a type that carries a holding. The receiver
+        -- of a method is made in this way all the same (tests/core-e/pending/dispatch.e):
+        -- `x` keeps its holding, and the `Unowned[C]` has none.
+        let receiver := match v.ty with
+          | .id u => cx.p.types[t.toNat]? == some (.named "Unowned" #[u])
+          | _ => false
+        need (!cx.owns v.ty || receiver) s!"{what}: a value with a holding as a type that carries none"
+        return some ([val (cx.t t)], h.holds, h.epoch)
   | .make t tag =>
     -- A `Seg[W]` has as many parts as it is given.
     let seg := match cx.p.types[t.toNat]? with
