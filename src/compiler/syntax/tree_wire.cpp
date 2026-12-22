@@ -8,7 +8,6 @@ namespace petrichor::compiler::syntax {
 
 namespace {
 
-constexpr uint32_t MAGIC = 0x31545350u; // "PST1"
 constexpr uint8_t LIST_END = 255;
 constexpr uint32_t NO_INDEX = 0xFFFFFFFFu;
 
@@ -17,12 +16,9 @@ public:
 	Encoder(const ParsedFile &p_file, const TokenNames &p_names, NodeIndex p_root, std::vector<uint8_t> &r_bytes) :
 			tree_(p_file.tree), tokens_(p_file.tokens), names_(p_names), root_(p_root), first_(p_file.tree.begin_token(p_root)), bytes_(r_bytes) {}
 
-	void run(TreePart p_part, bool p_errors) {
-		word(MAGIC);
-		byte(uint8_t(p_part));
-		byte(p_errors);
-		const NodeIndex end = root_ + tree_.subtree_size(root_);
-		for (NodeIndex node = root_; node < end;) {
+	void run(NodeIndex p_node) {
+		const NodeIndex end = p_node + tree_.subtree_size(p_node);
+		for (NodeIndex node = p_node; node < end;) {
 			while (!open_.empty() && node >= open_.back().end) {
 				close();
 			}
@@ -239,6 +235,15 @@ private:
 	std::vector<Open> open_;
 };
 
+NodeIndex child_of_kind(const SyntaxTree &p_tree, NodeIndex p_node, NodeKind p_kind) {
+	for (const NodeIndex child : p_tree.children(p_node)) {
+		if (p_tree.kind(child) == p_kind) {
+			return child;
+		}
+	}
+	return NO_NODE;
+}
+
 } // namespace
 
 TokenNames::TokenNames(const TokenArray &p_tokens, base::NameTable &p_table) :
@@ -257,9 +262,143 @@ TokenNames::TokenNames(const TokenArray &p_tokens, base::NameTable &p_table) :
 	}
 }
 
-void encode_tree(const ParsedFile &p_file, const TokenNames &p_names, NodeIndex p_root, TreePart p_part, std::vector<uint8_t> &r_bytes) {
-	r_bytes.clear();
-	Encoder(p_file, p_names, p_root, r_bytes).run(p_part, p_file.has_errors());
+void write_tree(const ParsedFile &p_file, const TokenNames &p_names, NodeIndex p_root, NodeIndex p_node, std::vector<uint8_t> &r_bytes) {
+	Encoder(p_file, p_names, p_root, r_bytes).run(p_node);
+}
+
+void CallInput::list(const Piece &p_piece, NodeIndex p_list) {
+	const size_t count = words_.size();
+	word(0);
+	if (p_list == NO_NODE) {
+		return;
+	}
+	for (const NodeIndex item : p_piece.file.tree.children(p_list)) {
+		if (p_piece.file.tree.kind(item) != NodeKind::Error) {
+			words_[count]++;
+			tree(p_piece, item);
+		}
+	}
+}
+
+void CallInput::option(const Piece &p_piece, NodeIndex p_node) {
+	word(p_node != NO_NODE);
+	if (p_node != NO_NODE) {
+		tree(p_piece, p_node);
+	}
+}
+
+void CallInput::type_params(const Piece &p_declaration) {
+	const SyntaxTree &tree = p_declaration.file.tree;
+	NodeIndex owner = p_declaration.root;
+	uint8_t slot = 0;
+	switch (tree.kind(owner)) {
+		case NodeKind::File:
+			owner = child_of_kind(tree, owner, NodeKind::ClassNameClause);
+			slot = slot::ClassName::TypeParams;
+			break;
+		case NodeKind::ClassDecl:
+			slot = slot::Class::TypeParams;
+			break;
+		case NodeKind::FuncDecl:
+			slot = slot::Func::TypeParams;
+			break;
+		case NodeKind::EnumDecl:
+			slot = slot::Enum::TypeParams;
+			break;
+		case NodeKind::StructDecl:
+			slot = slot::Struct::TypeParams;
+			break;
+		case NodeKind::InterfaceDecl:
+			slot = slot::Interface::TypeParams;
+			break;
+		default:
+			owner = NO_NODE;
+			break;
+	}
+	list(p_declaration, owner == NO_NODE ? NO_NODE : tree.slot(owner, slot));
+}
+
+void CallInput::extends(const Piece &p_declaration) {
+	const SyntaxTree &tree = p_declaration.file.tree;
+	const NodeIndex root = p_declaration.root;
+	switch (tree.kind(root)) {
+		case NodeKind::File:
+			return option(p_declaration, child_of_kind(tree, root, NodeKind::ExtendsClause));
+		case NodeKind::ClassDecl:
+			return option(p_declaration, tree.slot(root, slot::Class::Extends));
+		default:
+			return option(p_declaration, NO_NODE);
+	}
+}
+
+void CallInput::interfaces(const Piece &p_declaration) {
+	const SyntaxTree &tree = p_declaration.file.tree;
+	const NodeIndex root = p_declaration.root;
+	switch (tree.kind(root)) {
+		case NodeKind::File:
+			return list(p_declaration, child_of_kind(tree, root, NodeKind::ImplementsClause));
+		case NodeKind::ClassDecl:
+			return list(p_declaration, tree.slot(root, slot::Class::Implements));
+		case NodeKind::InterfaceDecl:
+			return list(p_declaration, tree.slot(root, slot::Interface::Extends));
+		default:
+			return list(p_declaration, NO_NODE);
+	}
+}
+
+void CallInput::types(const Piece &p_declaration) {
+	const SyntaxTree &tree = p_declaration.file.tree;
+	const NodeIndex root = p_declaration.root;
+	const size_t count = words_.size();
+	word(0);
+	const auto type = [&](NodeIndex p_node, uint8_t p_slot) {
+		words_[count]++;
+		option(p_declaration, tree.slot(p_node, p_slot));
+	};
+	const auto types = [&](NodeIndex p_params, NodeKind p_kind, uint8_t p_slot) {
+		if (p_params == NO_NODE) {
+			return;
+		}
+		for (const NodeIndex param : tree.children(p_params)) {
+			if (tree.kind(param) == p_kind) {
+				type(param, p_slot);
+			}
+		}
+	};
+	switch (tree.kind(root)) {
+		case NodeKind::VarDecl:
+		case NodeKind::ConstDecl:
+			type(root, slot::Var::Type);
+			break;
+		case NodeKind::Field:
+			type(root, slot::Field::Type);
+			break;
+		case NodeKind::FuncDecl:
+			type(root, slot::Func::Return);
+			types(tree.slot(root, slot::Func::Params), NodeKind::Param, slot::Param::Type);
+			break;
+		case NodeKind::SignalDecl:
+			types(tree.slot(root, slot::Signal::Params), NodeKind::Field, slot::Field::Type);
+			break;
+		default:
+			break;
+	}
+}
+
+std::vector<uint8_t> CallInput::bytes() const {
+	std::vector<uint8_t> bytes;
+	bytes.reserve(4 + 4 * words_.size() + trees_.size());
+	const auto word = [&](uint32_t p_value) {
+		for (int i = 0; i < 4; i++) {
+			bytes.push_back(uint8_t(p_value >> (8 * i)));
+		}
+	};
+	word(uint32_t(4 * words_.size()));
+	for (const uint32_t value : words_) {
+		word(value);
+	}
+	bytes.insert(bytes.end(), trees_.begin(), trees_.end());
+	return bytes;
 }
 
 } // namespace petrichor::compiler::syntax

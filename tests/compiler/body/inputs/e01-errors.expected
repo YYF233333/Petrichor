@@ -8,18 +8,18 @@ script.Errors.mixed(ctx: Ctx, self: script.Errors, a_0: int) -> (int) {
         hole#0 @mixed#func_4
     } in
     let (c_0) = scope s_1 {
-        hole#1 @mixed#func_7
+        hole#1 @mixed#func_8
     } in
     seq(
         join {
             next() = values()
         } in
         case scope c_0 {
-            hole#2 @mixed#func_10
+            hole#2 @mixed#func_11
         } {
             false() -> jump next()
             true() -> return(scope s_2 {
-                hole#3 @mixed#func_13
+                hole#3 @mixed#func_14
             })
         },
         return(b_0)

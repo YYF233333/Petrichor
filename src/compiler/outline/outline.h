@@ -97,9 +97,9 @@ enum DeclFlags : uint16_t {
 	ASYNC = 1 << 2,
 	INFERRED = 1 << 3, // `:=`
 	BODYLESS = 1 << 4, // a function without a colon: abstract, or an interface method
-	// An EnumValue of an anonymous enum, which has no declaration of its own:
-	// its values sit directly under the class (spec §3.7: class constants).
-	ANONYMOUS = 1 << 5,
+	// The parser has passed over something among its members, or could not read the
+	// name of one, so one of them can be missing here.
+	SKIPPED = 1 << 5,
 	PAYLOADS = 1 << 6, // an Enum with at least one payload
 };
 
@@ -226,6 +226,8 @@ public:
 
 	// The declaration with this identity in this version, or NONE.
 	uint32_t find(base::DeclId p_id) const;
+	// The same by the number of its path (base::DeclPathId::index()).
+	uint32_t find(uint32_t p_path) const;
 	// The declarations directly under decls[p_decl], in source order.
 	std::vector<uint32_t> children(uint32_t p_decl) const;
 	const ClassHeader &file_class() const { return classes[0]; }

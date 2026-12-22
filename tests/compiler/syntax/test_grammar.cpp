@@ -10,7 +10,6 @@
 #include <vector>
 
 using namespace petrichor::tests;
-using petrichor::compiler::syntax::TreePart;
 
 namespace {
 
@@ -34,7 +33,7 @@ std::string read(const std::string &p_text) {
 		const size_t message = lines[i].find(' ');
 		errors += lines[i].substr(0, message) + " " + parse.file->diagnostics[i].code + ":" + lines[i].substr(message) + "\n";
 	}
-	return errors.empty() ? tree_text(parse, 0, TreePart::File) : errors;
+	return errors.empty() ? tree_text(parse, 0) : errors;
 }
 
 // Each source between `p_before` and `p_after` makes the file whose tree is
@@ -113,7 +112,7 @@ TEST_CASE("what is refused of GDScript is kept") {
 	const auto kept = [](const std::string &p_text, const std::string &p_tree) {
 		const NamedParse parse(p_text);
 		CHECK_MESSAGE(parse.file->has_errors(), p_text);
-		const std::string found = tree_text(parse, 0, TreePart::File);
+		const std::string found = tree_text(parse, 0);
 		CHECK_MESSAGE(found == "File(" + p_tree + ")", p_text, "\ngives\n", found);
 	};
 	kept("signal died(who, how: int = 1)\n", "SignalDecl:died(Params=List(Field:who(Missing) Field!:how(int)))");

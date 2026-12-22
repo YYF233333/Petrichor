@@ -1,0 +1,13 @@
+config_version=5
+
+[application]
+
+config/name="deck"
+
+[autoload]
+
+Events="*res://global/events.pet"
+RNG="*res://global/rng.pet"
+Shaker="*res://global/shaker.pet"
+MusicPlayer="*res://global/sound_player.pet"
+SFXPlayer="*res://global/sound_player.pet"

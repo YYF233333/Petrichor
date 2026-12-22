@@ -163,7 +163,7 @@ public:
 	// adapter packs into the editor's view when it publishes (target
 	// architecture §7, "未保存的场景由适配层在主线程上把内存里的节点树打包进人的视图"),
 	// and imported scenes it has already read. Null otherwise; the scene
-	// service then reads or requests the model (scene/scene_service.h). A
+	// facts then read the text or request the model (scene/scene_facts.h). A
 	// carried model's `content` equals its file entry's fingerprint.
 	std::shared_ptr<const scene::SceneModel> scene_model(const scene::SceneKey &p_key) const;
 

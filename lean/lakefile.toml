@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Solved", "Front", "Library", "AdmitGate", "corek-test", "coree-test", "front-test", "fit-test"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Solved", "Front", "Library", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test"]
 
 [leanOptions]
 autoImplicit = false
@@ -77,6 +77,12 @@ name = "front-test"
 root = "FrontTest"
 moreLeanArgs = ["-j1", "-M1200"]
 
+# Holds what C++ answers about projects to what the theorems expect of it.
+[[lean_exe]]
+name = "front-check"
+root = "FrontCheck"
+moreLeanArgs = ["-j1", "-M1200"]
+
 # Lean's Core-K semantics on the runs of tests/exec/runs.txt, the cases the
 # C++ executor runs.
 [[lean_exe]]
@@ -149,7 +155,7 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 name = "Front"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
-# The trees that the C++ encoder writes, held to Front.TreeWire.
+# The trees and the inputs of calls that C++ writes, held to lean/Front.
 [[lean_exe]]
 name = "syntax-check"
 root = "SyntaxCheck"

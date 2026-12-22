@@ -994,7 +994,7 @@ theorem piece_text_inj : PieceTextGoal := by
     · rfl
     · rfl
   have decl {d d' : DeclId} (hd : (v.decl? d).isSome = true) (hd' : (v.decl? d').isSome = true) (f : d.file = d'.file)
-      (h : v.declText d = v.declText d') : d = d' := by
+      (h : v.pathText d = v.pathText d') : d = d' := by
     obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp hd
     obtain ⟨e', he'⟩ := Option.isSome_iff_exists.mp hd'
     exact steps_inj ok na _ rfl he he' f (stepsText_inj (good d) (good d') h)

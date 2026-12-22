@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://my_ctrl.pet" id="1"]
+
+[sub_resource type="StyleBoxFlat" id="Skin"]
+bg_color = Color(1, 0, 0, 1)
+
+[node name="Hud" type="VBoxContainer"]
+
+[node name="Start" type="Button" parent="."]
+script = ExtResource("1")
+text = 3
+skin = SubResource("Skin")
+
+[node name="Quit" type="Button" parent="."]
+script = ExtResource("1")
+text = 1
+skin = SubResource("Skin")
