@@ -129,8 +129,9 @@ def links (c : Cx) (b : Base) : List Link → Step
 
 def args (c : Cx) (n : UInt32) (i : Nat) : List Arg → Step
   | [] => .stay
-  | .value e :: as => Call.argument c n i { node := e.id } (expr c e) ≫ args c n (i + 1) as
-  | .named l x e :: as => Call.argument c n i { node := e.id, name := some (x.name, l.id) } (expr c e) ≫ args c n (i + 1) as
+  | .value e :: as => Call.argument c n i { node := e.id, literal := literal? e } (expr c e) ≫ args c n (i + 1) as
+  | .named l x e :: as =>
+    Call.argument c n i { node := e.id, literal := literal? e, name := some (x.name, l.id) } (expr c e) ≫ args c n (i + 1) as
 
 end
 

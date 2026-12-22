@@ -1,6 +1,7 @@
 import Front.Check.Read
 import Front.Check.Tasks
 import Front.Check.Operator
+import Front.Check.ByName
 
 /-
 Calls (§3.3). What a call goes to is found first (`callee`), so each argument knows what its
@@ -138,7 +139,9 @@ def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (args : List Engine.
     | .enum_ => ofEntries c n (Builtin.explicit (.enum_ (.script d) args)) none given
     | _ => .refuse (.notCallable (.cls (.script d) args)) (c.at_ n)
   | .type (.type t) => match t with
-    | .builtin b => ofEntries c n (Builtin.explicit t ++ Builtin.Host.create b (← .fact (.builtin b))) none given
+    | .builtin b =>
+      return { ← ofEntries c n (Builtin.explicit t ++ Builtin.Host.create b (← .fact (.builtin b))) none given with
+        meant := ByName.ofPair b args }
     | t => match Builtin.explicit t with
       | [] => .refuse (.notCallable t) (c.at_ n)
       | es => ofEntries c n es none given
@@ -158,7 +161,8 @@ def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (args : List Engine.
       return { target := .create k, params, least, rest, result }
   | .host (.cls (.engine k)) x (.method f) =>
     let of ← if f.static then pure .void else Engine.receiver c on
-    ofEntries c n (Builtin.Host.ofClass k x f (← Engine.around c n k x f of on.isNone args)).toList none given
+    let k ← ofEntries c n (Builtin.Host.ofClass k x f (← Engine.around c n k x f of on.isNone args)).toList none given
+    return { k with meant := ← ByName.names c n f of args }
   | .host (.builtin b) x (.method f) => ofEntries c n (Builtin.Host.method b (← .fact (.text x)) f).toList (some (.builtin b)) given
   | .global x (.utility f) => ofEntries c n (Builtin.Host.utility (← .fact (.text x)) f given).toList none given
   | .language x => match on with
@@ -284,6 +288,7 @@ becomes what its place wants, or waits where the signature is not chosen yet. -/
 def argument (c : Cx) (n : UInt32) (i : Nat) (g : Given) (m : Step) : Step :=
   let goal : Judge St (Option View) := do return ((← look (.callee n)).param i (g.name.map (·.1))).filter (· ≠ .void)
   (Step.want g.node goal).seq <| m.seq <|
+    (Step.tells do ByName.argument c n i g.toArg (← look (.callee n)).meant).seq <|
     .by_ g.node n (fun k => if k.several then .mark g.node else c.value g.node) fun k {v s r} h => by
       split
       · exact Step.only_mark _ h

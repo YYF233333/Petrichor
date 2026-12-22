@@ -414,6 +414,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 6.6.1 | 按新脚本重新核验全部属性叶名 | no_member, mismatch, missing_fields | what is stored; the node
 6.6.1 | 未被引用的孤立场景缺项发警告 | orphan_fields | the node
 6.6.1 | 能确认交付时缺必填项的，报编译错误 | missing_fields | the resource
+6.6.2.2 | 省略接收者等同于 `self` | no_self, mismatch | the path, where there is no `self` or its class is no node
 6.6.2.2 | 已知使用处缺必需路径时 | no_node | the path
 6.6.2.2 | 全部场景均未命中时发提示 | node_nowhere | the path
 6.6.2.2 | 有目标时逐处用实际 | not_testable | the path

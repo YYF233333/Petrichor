@@ -49,6 +49,7 @@ import Front.Check.Shape
 import Front.Check.Goal
 import Front.Check.Cx
 import Front.Check.Engine
+import Front.Check.ByName
 import Front.Check.Read
 import Front.Check.Choice
 import Front.Check.Operator

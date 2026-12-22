@@ -27,7 +27,10 @@ open Problems.Table.Walk (Is l int flt str bool intT strT)
 def words : List String :=
   Front.words.toList ++ ["Main", "Enemy", "Boss", "Data", "foe", "other", "label", "f", "g", "parent", "owner", "Node2D", "Sprite2D", "Camera2D",
     "Control", "Label", "Window", "Texture2D", "name", "text", "position", "get_name", "get_text", "get_position", "Game", "Music", "Gone", "x",
-    "get_owner_", "pattern", "type", "recursive", "owned", "Input", "is_action_pressed", "split"]
+    "Input", "is_action_pressed", "split",
+    -- For Problems/Table/ByName.lean.
+    "Hero", "Loose", "hero", "loose", "go", "shy", "hp", "mana", "spot", "hurt", "quiet", "kind", "reflect", "export", "_get", "Tween", "tween",
+    "tween_property", "process_priority", "set_process_priority", "get_process_priority", "has_method", "set_indexed", "data", "n", "z"]
 def w (s : String) : NameId := .ofNat (words.idxOf s)
 def engine (s : String) : ClassRef := .engine (w s)
 def eng (s : String) : View := .cls (engine s) []
@@ -166,15 +169,15 @@ def names : Names :=
     weight := fun t => if counted t then { owns := true, object := true, seen := true } else Sample.weight t
     field := fun n => words.getD n.toNat "" }
 
-def context (d : DeclId) (C : View) (self : Option Any) : Cx :=
-  { N := names, here := Check.here view { piece := .body ⟨d, .func⟩, decl := d, self := d.path != 5 }, decl := "f", self, view := C }
+def context (v : DeclView) (d : DeclId) (C : View) (self : Option Any) : Cx :=
+  { N := names, here := Check.here v { piece := .body ⟨d, .func⟩, decl := d, self := d.path != 5 }, decl := "f", self, view := C }
 
-def out (e : Expr) (goal : Option View) (d : DeclId) (C : View) : St :=
-  let cx := context d C none
-  (cx.valueFor e.id (pure goal) (Walk.expr cx e)).run view {}
+def out (e : Expr) (goal : Option View) (d : DeclId) (C : View) (v : DeclView := view) : St :=
+  let cx := context v d C none
+  (cx.valueFor e.id (pure goal) (Walk.expr cx e)).run v {}
 
-def go (e : Expr) (goal : Option View := none) (d : DeclId := ⟨1, 4⟩) (C : View := main) : Is :=
-  let s := out e goal d C
+def go (e : Expr) (goal : Option View := none) (d : DeclId := ⟨1, 4⟩) (C : View := main) (v : DeclView := view) : Is :=
+  let s := out e goal d C v
   let missing := s.reports.filterMap fun d => match d.issue with | .internal m => (m.splitOn ": not written yet").head? | _ => none
   if !missing.isEmpty then .unwritten missing.reverse
   else if !s.reports.isEmpty then
@@ -182,8 +185,8 @@ def go (e : Expr) (goal : Option View := none) (d : DeclId := ⟨1, 4⟩) (C : V
   else match (s.slot e.id).got with
     | Got.val t =>
       let code : Vals [Rows.receiver names C.ty] → W (Val t.ty) := fun | .cons self .nil => fun w =>
-        let cx := context d C (some ⟨_, self⟩)
-        let s := (cx.valueFor e.id (pure goal) (Walk.expr cx e)).run view { code := w }
+        let cx := context v d C (some ⟨_, self⟩)
+        let s := (cx.valueFor e.id (pure goal) (Walk.expr cx e)).run v { code := w }
         match (s.slot e.id) with
         | { got := .val _, made := some v, .. } => ((v.checked t.ty).getD (nothing t.ty), s.code)
         | _ => (.lit t.ty .none 0, s.code)
