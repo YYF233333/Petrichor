@@ -256,7 +256,7 @@ def _member(name):
 
 def _cxx_type(fmt, t):
     if isinstance(t, str) and t in fmt.types and fmt.types[t][0] == "alias" and fmt.resolve(t) in PRIMITIVES:
-        return t
+        return "k::" + t
     t = fmt.resolve(t)
     if isinstance(t, tuple):
         if t[0] == "Prod":
@@ -265,7 +265,7 @@ def _cxx_type(fmt, t):
             return f"std::optional<{_cxx_type(fmt, t[1])}>"
         return f"std::vector<{_cxx_type(fmt, t[1])}>"
     # Qualified: a constructor's struct may have the name of another type.
-    return {"String": "Str", "UInt32": "uint32_t", "Nat": "uint32_t", "Int64": "int64_t", "UInt64": "uint64_t", "Bool": "bool"}.get(t, "k::" + t)
+    return {"String": "k::Str", "UInt32": "uint32_t", "Nat": "uint32_t", "Int64": "int64_t", "UInt64": "uint64_t", "Bool": "bool"}.get(t, "k::" + t)
 
 
 def _cxx_read(fmt, t, target, indent):
