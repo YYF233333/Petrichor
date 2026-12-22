@@ -167,16 +167,4 @@ def bytes (ws : ByteArray) (trees : List Raw) : Bytes :=
 
 def encode (x : Given form) : ByteArray := ⟨(bytes x.words (form.trees x.value)).toArray⟩
 
-/-! ## What a decoder owes
-
-It gives what the bytes say, or the place of the byte at which it stopped. -/
-
-/-- It reads back whatever has a size that one word can tell. -/
-def ReadsBack (decode : ByteArray → Except Nat (Given form)) : Prop :=
-  ∀ x : Given form, x.words.size < 2 ^ 32 → decode (encode x) = .ok x
-
-/-- The trees in the bytes are those that it gives, to the last byte. -/
-def RefusesTheRest (decode : ByteArray → Except Nat (Given form)) : Prop :=
-  ∀ b x, decode b = .ok x → ∃ ws, b.data.toList = bytes ws (form.trees x.value)
-
 end Front.InputWire

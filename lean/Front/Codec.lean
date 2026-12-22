@@ -13,10 +13,10 @@ makes nothing but the value.
 namespace Front
 open Syntax (Read)
 
-/-- `put` writes at the end of the bytes, and `get` reads `a` where it did,
-whatever follows. -/
+/-- `put` writes the same at the end of any bytes, and `get` reads `a` where it
+did, whatever follows. -/
 structure Codec.Reads {α : Type} (put : ByteArray → ByteArray) (get : Read α) (a : α) : Prop where
-  adds : ∀ b, ∃ t, put b = b ++ t
+  adds : ∃ t, ∀ b, put b = b ++ t
   back : ∀ b c, get (put b ++ c) b.size = .ok a (put b).size
 
 structure Codec (α : Type) where
@@ -30,16 +30,16 @@ variable {α β : Type}
 /-! ## One after another -/
 
 theorem Reads.pure (a : α) : Reads id (Read.pure a) a :=
-  ⟨fun b => ⟨.empty, by simp⟩, fun _ _ => rfl⟩
+  ⟨⟨.empty, fun b => by simp⟩, fun _ _ => rfl⟩
 
 theorem Reads.bind {p q : ByteArray → ByteArray} {r : Read α} {f : α → Read β} {a : α} {x : β}
     (h : Reads p r a) (k : Reads q (f a) x) : Reads (fun b => q (p b)) (r.bind f) x where
-  adds b := by
-    obtain ⟨t, e⟩ := h.adds b
-    obtain ⟨u, e'⟩ := k.adds (p b)
-    exact ⟨t ++ u, by rw [e', e, ByteArray.append_assoc]⟩
+  adds := by
+    obtain ⟨t, e⟩ := h.adds
+    obtain ⟨u, e'⟩ := k.adds
+    exact ⟨t ++ u, fun b => by rw [e', e, ByteArray.append_assoc]⟩
   back b c := by
-    obtain ⟨u, e⟩ := k.adds (p b)
+    obtain ⟨u, e⟩ := k.adds
     have first : r (q (p b) ++ c) b.size = .ok a (p b).size := by
       rw [e, ByteArray.append_assoc]; exact h.back b _
     simp only [Read.bind, first]
@@ -50,7 +50,7 @@ theorem Reads.map {p : ByteArray → ByteArray} {r : Read α} {a : α} (h : Read
 
 theorem Reads.grows {p : ByteArray → ByteArray} {r : Read α} {a : α} (h : Reads p r a) (b : ByteArray) :
     b.size ≤ (p b).size := by
-  obtain ⟨t, e⟩ := h.adds b
+  obtain ⟨t, e⟩ := h.adds
   simp [e]
 
 theorem grows (c : Codec α) (a : α) (b : ByteArray) : b.size ≤ (c.put a b).size := (c.law a).grows b
@@ -102,7 +102,7 @@ theorem putWord_append (w : UInt32) (b : ByteArray) :
   simp [putWord, ByteArray.push]
 
 theorem putWord_reads (w : UInt32) : Reads (putWord w) Read.word w where
-  adds b := ⟨_, putWord_append w b⟩
+  adds := ⟨_, putWord_append w⟩
   back b c := by
     have size : (putWord w b).size = b.size + 4 := by simp [putWord, ByteArray.size_push]
     have fits : b.size + 4 ≤ (putWord w b ++ c).size := by rw [ByteArray.size_append, size]; omega
