@@ -48,6 +48,8 @@ func bound() -> void:
 	var one: func(int) -> int = add.bind(2)
 	var none: func() -> int = add.bind(1, 2)
 	var wrong := add.bind("a")  #! mismatch at `"a"`
+	var also_wrong := add.bind(1, "a")  #! mismatch at `"a"`
+	var too_many := add.bind(1, 2, 3)  #! bind_lengths at `add.bind(1, 2, 3)`
 	var two: func(int, int) -> int = add.bind(2)  #! mismatch at `add.bind(2)`
 	var texts: func(String) -> String = text.bind("b", "c")
 	var rest := text.bind("z")

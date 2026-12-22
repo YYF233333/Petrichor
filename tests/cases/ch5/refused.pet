@@ -98,6 +98,28 @@ class ReadsEarly:
 	var sixth: int = 6
 
 
+#> 5.1.1 5.2.2.1b: nor a static one another that comes after it
+class ReadsStaticEarly:
+	static var tick := tock + 1  #! empty_slot at `tock`
+	static var tock: int = 1
+	static var after := tock + ReadsStaticEarly.tock
+	static var by_name: int = ReadsStaticEarly.last  #! empty_slot at `last`
+	static var called := read_last()
+	static var last: int = 2
+
+	static func read_last() -> int:
+		return last
+
+class MayBeWritten:
+	static var first: int = write_second()
+	static var third: int = second
+	static var second: int = 2
+
+	static func write_second() -> int:
+		second = 1
+		return second
+
+
 #> 5.1.1: `_init` may not read what neither a first value nor code before it can have written
 class InitReads:
 	var given: Item
