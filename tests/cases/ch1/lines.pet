@@ -173,3 +173,61 @@ func each(b: bool, f: func(bool) -> void) -> void:
 	var a: = 1
 	var b : = 2
 	print(a, " ", b)
+
+
+#> 1.2.4c 1.2.4d: the comma between two patterns does not end a lambda, one behind its last statement does
+#> call with_match()
+#>   10
+#>   20
+@reflect func with_match() -> void:
+	for start in [2, 5]:
+		print(apply(func(n):
+			match n:
+				1, 2: return 10
+				_:
+					if n > 0:
+						return 20
+					return 30, start))
+
+
+#> 1.2.4a1 1.2.4e: what stands in the next line is about the whole lambda, also if one within it took several
+#> call whole_lambda()
+#>   [2]
+#>   [6]
+@reflect func whole_lambda() -> void:
+	print([func(): return result(func():
+			return 2)
+		.call()])
+	print([func(): return 6
+		.call()])
+
+func result(f: func() -> int) -> int:
+	return f.call()
+
+
+#> 1.2.4e: a condition can follow a lambda in the next line
+#> call chosen(true)
+#>   1
+#> call chosen(false)
+#>   2
+@reflect func chosen(c: bool) -> void:
+	var fs := [func():
+		return 1
+	if c else func(): return 2]
+	print(fs[0].call())
+
+
+#> 1.2.4a2 1.1.3b: behind `\` a lambda's line goes on over comments and empty lines
+#> call over_comments()
+#>   5
+#>   true
+@reflect func over_comments() -> void:
+	var inner := func(): return 5
+	var outer := func(): return inner \
+		# Skipped.
+
+		.call()
+	print(outer.call())
+	print([5].any(func(n): return n == \
+		# Skipped, too.
+		5))

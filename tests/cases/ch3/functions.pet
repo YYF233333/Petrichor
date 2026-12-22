@@ -21,6 +21,14 @@ func text(...parts: Array[String]) -> String:
 	return parts[0]
 
 
+#> 3.2.2c: the rest of the arguments is an array, and its type says so
+func rest(...xs: int) -> void:  #! mismatch at `int`
+	pass
+
+func bare_rest(...xs: Array) -> void:
+	pass
+
+
 #> 3.3.3a 2.6.2.1a: methods and constructors are values with the signature that they have
 func as_values(x: int?, xs: Array[int]) -> void:
 	var made: func(Item) -> Takes = Takes.new

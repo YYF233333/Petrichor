@@ -106,3 +106,23 @@ b")
 	match [1, 2, 3]:
 		[1, ..]: print("begins with 1")
 		_: print("other")
+
+
+#> 1.3.2g1: the halves of a character can be written in two ways
+#> call halves()
+#>   true true
+@reflect func halves() -> void:
+	print("\uD83D\U00DE00" == "\U01F600", " ", "\U00D83D\uDE00" == "\U01F600")
+
+
+class get:
+	pass
+
+var held: get?
+
+
+#> 1.4.1.2e 1.3.1d: behind a variable's `:` the word `get` is a type unless `=` follows
+#> call type_named_get()
+#>   true
+@reflect func type_named_get() -> void:
+	print(held == None)

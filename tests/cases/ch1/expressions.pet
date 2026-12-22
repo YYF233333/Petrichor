@@ -154,3 +154,28 @@ func one_more(v: Variant) -> int?:
 	match 0:
 		self.process_priority: print("member")
 		_: print("none")
+
+
+class Low:
+	func same[T](x: T) -> T:
+		return x
+
+class High extends Low:
+	func same[T](x: T) -> T:
+		print("high")
+		return super.same[T](x)
+
+
+#> 1.4.2a 1.4.2f1: the base's method takes type arguments, too
+#> call by_super()
+#>   high
+#>   3
+@reflect func by_super() -> void:
+	print(High.new().same[int](3))
+
+
+#> 1.1.5: brackets within brackets, 200 deep
+#> call deep()
+#>   1
+@reflect func deep() -> void:
+	print(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
