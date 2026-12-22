@@ -55,7 +55,6 @@ def namesOf (v : DeclView) : Names where
   field n := v.fact (.text n)
   weight := weight 64
   parts _ := []
-  classes s := .engine (v.fact (.name s))
   conversionError := .void
 where
   counted : Nat → ClassRef → Bool
@@ -186,6 +185,10 @@ def runBody (v : DeclView) (N : Names) (b : Body) (code : Emit.Writer) : St :=
   | ⟨_, .init⟩, e | ⟨_, .default _⟩, e => (expr c e).run v s
   | ⟨_, .annotation _⟩, _ => s
 
+/-- The calls whose operation the language or the engine has and the table has not. -/
+def lacking (s : St) : Nat :=
+  s.slots.foldl (fun k x => match x.callee with | .error (.syntax n) => if n == notListed then k + 1 else k | _ => k) 0
+
 def knownIn (s : St) : Nat :=
   s.slots.foldl (fun k x => match x with | { type := .ok _, .. } | { thing := .ok _, .. } => k + 1 | _ => k) 0
 
@@ -202,6 +205,22 @@ def knownIn (s : St) : Nat :=
       let s := runBody v N b w
       (k + knownIn s, s.reports ++ ds, s.code)
     (k, size + w.tables.types.size, ds)
+
+/-- Each body by itself, from empty tables, as after a change in it: its nodes and the least
+time of ten rounds. -/
+def eachBody (v : DeclView) (files : Array (Array Body)) : IO (Array (Nat × Nat)) := do
+  let N := namesOf v
+  let mut out := #[]
+  for f in files do for b in f do
+    let mut least := 0
+    for i in List.range 10 do
+      let t0 ← IO.monoNanosNow
+      let s ← IO.lazyPure fun _ => runBody v N b { epoch := i / 100 }
+      let t1 ← IO.monoNanosNow
+      if s.slots.size == 0xFFFFFFFF then IO.println "?"
+      if i == 0 || t1 - t0 < least then least := t1 - t0
+    out := out.push (b.nodes, least)
+  return out
 
 def pad (n : Nat) (k : Nat) : String := let t := toString n; "".pushn ' ' (k - t.length) ++ t
 
@@ -257,10 +276,30 @@ unsafe def main (args : List String) : IO UInt32 := do
     let rows ← IO.lazyPure fun _ => runFiles p.view (namesOf p.view) p.bodies
     let name := path.fileStem.getD a
     IO.println s!"{name}{"".pushn ' ' (10 - name.length)}{pad good 5} of {pad p.items.size 5}{pad (headers / 1000000) 5} |{pad count 7}{pad nodes 9}{pad (100 * found.1 / nodes) 6} % |{pad (least / nodes) 6}{pad (allocs / nodes) 6} |{pad found.2.2.length 5}"
+    let questions := (← p.asked.get).fold (fun k _ n => k + n) 0
+    let alone := (← eachBody p.view p.bodies).filter (·.1 > 1) |>.qsort fun a b => a.2 < b.2
+    let (mn, mt) := alone[alone.size / 2]?.getD (0, 0)
+    let (sn, st) := alone.back?.getD (0, 0)
+    let missing := p.bodies.foldl (fun k f => f.foldl (fun k b => k + lacking (runBody p.view (namesOf p.view) b {})) k) 0
+    IO.println s!"            {least / 1000000} ms for all; one body: {mt / 1000} µs the median ({mn} nodes), {st / 1000} µs the slowest ({sn} nodes); {100 * questions / nodes} questions for 100 nodes; {missing} calls of operations that the table lacks"
     if args.contains "--detail" then
+      let mut why : Std.HashMap Nat Nat := {}
+      for f in p.bodies do for b in f do
+        for x in (runBody p.view (namesOf p.view) b {}).slots do
+          if let .error r := x.type then
+            if let .error _ := x.thing then
+              let k := match r with
+                | .syntax n => if n == 0xFFFFFFFF then 0 else if n == notListed then 1 else if n ≥ 0xFFFF0000 then (n - 0xFFFF0000).toNat else 2
+                | .item _ => 3 | .here _ => 4 | _ => 5
+              why := why.insert k (why.getD k 0 + 1)
+      for (k, n) in (why.toArray.qsort fun a b => a.2 > b.2).toList.take 24 do
+        let what := match k with
+          | 0 => "never looked at" | 1 => "not in the table" | 2 => "syntax" | 3 => "a header or type failed" | 4 => "after an error" | 5 => "?"
+          | k => s!"Slice.lean:{k}"
+        IO.println s!"    {pad (1000 * n / nodes) 5} of 1000 nodes: {what}"
       IO.println s!"    of that {(e1 - e0) / nodes} ns for the start of a body ({empty} names), {rows.2.1} types in Σ"
       let asked := (← p.asked.get).toArray.qsort fun a b => a.2 > b.2
       for (k, n) in asked.toList.take 24 do IO.println s!"    {pad (100 * n / nodes) 6} per 100 nodes: {k}"
     if errors then
-      for d in found.2.2.reverse.take 60 do IO.println s!"    {shown p.view d}"
+      for d in found.2.2.reverse.take 2000 do IO.println s!"    {shown p.view d}"
   return 0

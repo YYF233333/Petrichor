@@ -1,5 +1,6 @@
 import Front.Input
 import Front.Check.Here
+import Front.Check.Host
 import Front.Check.Conv
 import Front.Check.Form
 import Library
@@ -26,7 +27,13 @@ open Front (DeclView Item HostFunc HostMember)
 
 /-- Not written yet. Nothing is reported for it. -/
 def later : UInt32 := 0xFFFFFFFE
-def skip {α : Type} : Judge St α := .stop (.syntax later)
+
+/-- The same, with the place in this file where it is left out, so that what is missing most
+can be found (`front-real --detail`). -/
+def skip {α : Type} (site : UInt32) : Judge St α := .stop (.syntax (0xFFFF0000 + site))
+
+/-- The language or the engine has it, and the table of operations does not yet. -/
+def notListed : UInt32 := 0xFFFFFFFD
 
 /-! ## The context -/
 
@@ -101,15 +108,15 @@ def valueOf (t : Thing) : Judge St (Option (View × Read)) :=
   match t with
   | .local x => do return some (← look (.declared x), .local_ x)
   | .decl d _ => do
-    let some e ← decl? d | skip
+    let some e ← decl? d | (skip 111)
     match e.kind with
     | .var | .const | .field =>
       match ← .item (.type d .value) with
       | some t => return some (t, .member d)
       | none => .stop (.item (.type d .value))
     | .case =>
-      let some p := e.parent | skip
-      let some (e' : Front.Decl) ← decl? p | skip
+      let some p := e.parent | (skip 118)
+      let some (e' : Front.Decl) ← decl? p | (skip 119)
       if e'.payload then return none else return some (.enum_ (.script p) [], .number 0)
     | _ => return none
   | .host (.cls c) n (.prop read ..) => return some (read, .getter c n)
@@ -161,7 +168,7 @@ def name (c : Cx) (n : UInt32) (x : NameId) : Step :=
   loose n [] (α := fun _ => Read)
     (do match ← valueOf (← meaning c n x) with
       | some (t, r) => return ⟨t, r⟩
-      | none => skip)
+      | none => (skip 171))
     fun t r _ vals => r.code c n t c.self vals
 
 /-- The value that the name or link `n` stands for, which `Step.means` has found. -/
@@ -169,7 +176,7 @@ def value (c : Cx) (n : UInt32) (on : Option UInt32) : Step :=
   loose n on.toList (α := fun _ => Read)
     (do match ← valueOf (← look (.thing n)) with
       | some (t, r) => return ⟨t, r⟩
-      | none => skip)
+      | none => (skip 179))
     fun t r xs vals => r.code c n t (match on with | some _ => xs.head?.join | none => c.self) vals
 
 /-! ## Values of an operand's type -/
@@ -196,12 +203,132 @@ def paramTypes (d : DeclId) : Nat → Judge St (List View)
 def ofHost (o : Front.HostRef) (n : NameId) (f : HostFunc) : Callee :=
   { target := .host o n f, params := f.params.map (·.type), least := (f.params.filter (!·.optional)).length, rest := f.rest, result := f.result }
 
+/-! ### Operations of the language and of the engine's value types -/
+
+/-- The type variables of an entry, while they are open. -/
+def openVar (i : Nat) : Ty := .param ⟨⟨0xFFFFFFFE, 0⟩, i⟩
+
+def isOpenVar : Ty → Option Nat
+  | .param ⟨⟨0xFFFFFFFE, _⟩, i⟩ => some i
+  | _ => none
+
+mutual
+
+/-- What `t` has to be for `p` to be it, where a variable of `p` stands in `t`. -/
+def learn : (p t : Ty) → List (Nat × Ty) → List (Nat × Ty)
+  | .param ⟨⟨0xFFFFFFFE, _⟩, i⟩, t, σ => if (σ.lookup i).isSome then σ else (i, t) :: σ
+  | .option p, .option t, σ | .array p, .array t, σ | .task p, .task t, σ => learn p t σ
+  | .option p, t, σ => learn p t σ
+  | .result a b, .result c d, σ | .dict a b, .dict c d, σ => learn b d (learn a c σ)
+  | .func _ ps _ _ r, .func _ qs _ _ t, σ => learn r t (learnAll ps qs σ)
+  | _, _, σ => σ
+
+def learnAll : (ps ts : List Ty) → List (Nat × Ty) → List (Nat × Ty)
+  | p :: ps, t :: ts, σ => learnAll ps ts (learn p t σ)
+  | _, _, σ => σ
+
+end
+
+/-- The parameters for this many arguments. -/
+def shownTo (e : Builtin.Entry) (ts : List Ty) (given : Nat) : List Ty := Builtin.spread e.rest (e.params ts) given
+
+/-- An entry as it is seen before its arguments are. -/
+def ofEntry (es : List Builtin.Entry) (recv : Option Ty) : Option Callee :=
+  es.head?.map fun e =>
+    let known := (recv.bind e.known).getD []
+    let ts := known ++ (List.range (e.vars - known.length)).map fun i => openVar (known.length + i)
+    let ps := e.params ts
+    { target := .oneOf es, params := (if e.rest then ps.dropLast else ps).map plain, least := e.least
+      rest := if e.rest then ps.getLast?.map plain else none, result := plain (e.result ts) }
+
+mutual
+
+/-- With no type in it that only the arguments tell. -/
+def settled : Ty → Bool
+  | .param ⟨⟨0xFFFFFFFE, _⟩, _⟩ => false
+  | .param _ | .void | .variant | .builtin _ => true
+  | .cls _ ts | .iface _ ts | .struct_ _ ts | .enum_ _ ts | .signal _ ts | .record _ ts => allSettled ts
+  | .packedScene t | .option t | .task t | .settled t | .array t => settled t
+  | .result a b | .dict a b => settled a && settled b
+  | .func _ ps qs none r => allSettled ps && allSettled qs && settled r
+  | .func _ ps qs (some t) r => allSettled ps && allSettled qs && settled t && settled r
+
+def allSettled : List Ty → Bool
+  | [] => true
+  | t :: ts => settled t && allSettled ts
+
+end
+
+inductive Hows : List Ty → List Ty → Type where
+  | nil : Hows [] []
+  | cons {s t : Ty} {ss ts : List Ty} (h : How s t) (hs : Hows ss ts) : Hows (s :: ss) (t :: ts)
+
+def Hows.run (N : Names) (loc : CoreK.Loc) : {ss ts : List Ty} → Hows ss ts → Vals ss → W (Vals ts)
+  | _, _, .nil, .nil => pure .nil
+  | _, _, .cons h hs, .cons v vs => do return .cons (← h.run N loc v) (← hs.run N loc vs)
+
+/-- The conversions of all, if each has one. Where a representation for the engine is
+missing, there is a report, so nothing is asked that is not sure to be chosen. -/
+def hows (c : Cx) (n : UInt32) : (ss ts : List Ty) → Judge St (Option (Hows ss ts))
+  | [], [] => return some .nil
+  | s :: ss, t :: ts => do
+    let some h ← convert { at_ := c.at_ n, Δ := c.Δ, is := s, wants := t } s t | return none
+    let some hs ← hows c n ss ts | return none
+    return some (.cons h hs)
+  | _, _ => return none
+
+/-- The entry that takes these operands best, with their types. -/
+structure Chosen where
+  wants : List Ty
+  gives : Ty
+  form  : Form wants gives
+
+/-- How far `s` is from `t` (§3.3 point 2): the same, a class above, another conversion, a
+`Variant`. -/
+def distance (s t : Ty) : Nat :=
+  if s = t then 0 else match s, t with
+    | _, .variant => 3
+    | .cls .., .cls .. => 1
+    | _, _ => 2
+
+def choose (c : Cx) (n : UInt32) (es : List Builtin.Entry) (operands : List Ty) (given : Nat) : Judge St (Option ((k : Chosen) × Hows operands k.wants)) := do
+  let recv := if operands.length > given then operands.head? else none
+  let mut best : Option (Nat × (k : Chosen) × Hows operands k.wants) := none
+  for e in es do
+    let known := (recv.bind e.known).getD []
+    let open_ := known ++ (List.range (e.vars - known.length)).map fun i => openVar (known.length + i)
+    let σ := learnAll (shownTo e open_ given) (operands.drop (operands.length - given)) []
+    let ts := open_.map fun t => match isOpenVar t with | some i => (σ.lookup i).getD t | none => t
+    if ts.all settled then
+      if let some f := e.form ts given then
+        let k : Chosen := { wants := _, gives := _, form := f }
+        let far := (operands.zip k.wants).foldl (fun a (s, t) => a + distance s t) 0
+        if best.all (far < ·.1) then
+          if let some hs ← hows c n operands k.wants then best := some (far, ⟨k, hs⟩)
+  return best.map (·.2)
+
 /-- What the function or class that `t` stands for takes. -/
-def calleeOf (t : Thing) : Judge St Callee := do
+def calleeOf (t : Thing) (on : Option UInt32) (given : Nat) : Judge St Callee := do
+  let listed (es : List Builtin.Entry) (recv : Option Ty) : Judge St Callee :=
+    match ofEntry (es.filter fun e => e.least ≤ given && (e.rest || given ≤ (e.params (List.replicate e.vars .void)).length)) recv with
+    | some k => pure k
+    | none => .stop (.syntax notListed)
   match t with
+  | .language m => match on with
+    | some on => do
+      let r ← look (.type on)
+      listed (Builtin.methods r.ty m) (some r.ty)
+    | none => listed (Builtin.called m given) none
+  | .host (.builtin b) n (.method f) => do
+    let some e := Builtin.Host.method b (← .fact (.text n)) f | .stop (.syntax notListed)
+    listed [e] (some (.builtin b))
+  | .type (.type t) => match t with
+    | .builtin b => listed (Builtin.explicit t ++ Builtin.Host.create b (← .fact (.builtin b))) none
+    | .variant => listed (Builtin.explicit t) none
+    | _ => (skip 328)
   | .decl d _ =>
-    let some e ← decl? d | skip
-    if e.kind != .func || !e.typeParams.isEmpty then skip
+    let some e ← decl? d | (skip 330)
+    if e.kind != .func || !e.typeParams.isEmpty then (skip 331)
     let ps ← paramTypes d e.params.length
     let some r ← .item (.type d .result) | .stop (.item (.type d .result))
     let r : View := if e.async then .task r else r
@@ -210,17 +337,17 @@ def calleeOf (t : Thing) : Judge St Callee := do
              least := (e.params.filter fun p => !p.optional && !p.rest).length
              rest := if rest then some (match ps.getLast? with | some (.array t) => t | _ => .variant) else none, result := r }
   | .host o n (.method f) => return ofHost o n f
-  | .global n (.utility f) => return ofHost default n f
-  -- Which constructor it is, the arguments decide.
-  | .type (.type (.builtin b)) => return { target := .host (.builtin b) 0 default, params := [], least := 0, result := .builtin b }
+  | .global n (.utility f) => do
+    let some e := Builtin.Host.utility (← .fact (.text n)) f given | .stop (.syntax notListed)
+    listed [e] none
   | .new k =>
     match k.init with
     | some (d, _) =>
-      let some e ← decl? d | skip
+      let some e ← decl? d | (skip 346)
       return { target := .create k, params := ← paramTypes d e.params.length
                least := (e.params.filter fun p => !p.optional).length, result := .cls k.cls k.args }
     | none => return { target := .create k, params := [], least := 0, result := .cls k.cls k.args }
-  | _ => skip
+  | _ => (skip 350)
 
 /-- The row of the call. The receiver is lent and stands first. -/
 def Target.row (N : Names) (t : Target) (on : Bool) {ps : List Ty} {r : Ty} : Row ps r :=
@@ -232,42 +359,41 @@ def Target.row (N : Names) (t : Target) (on : Bool) {ps : List Ty} {r : Ty} : Ro
   | .host (.cls k) m _ => engineRow N `engine.call k m
   | .host (.builtin b) m _ => request N (.num (.num `value b.ctorIdx) m.toNat) [] (List.range ps.length)
   | .create k => engineRow N `new k.cls 0
+  | .oneOf _ => request N `none [] [] does
 
 /-- Not more and not fewer arguments than it takes. -/
 def counted (c : Cx) (n : UInt32) (k : Callee) (got : Nat) : Judge St Callee :=
-  if k.target matches .host (.builtin _) 0 _ then pure k
+  if k.target matches .oneOf _ then pure k
   else if got < k.least || (k.rest.isNone && got > k.params.length) then
     .refuse (.argCount k.least (if k.rest.isNone then some k.params.length else none) got) (c.at_ n)
   else pure k
 
-/-- How good the argument type `s` is for the parameter type `t` (§3.3 point 2); `none` if
-it does not fit. Only what the engine's constructors need. -/
-def suits (s t : Ty) : Option Nat :=
-  if s == t then some 0
-  else match s, t with
-    | .builtin .int, .builtin .float | .builtin .vector2i, .builtin .vector2 | .builtin .vector3i, .builtin .vector3 => some 1
-    | .builtin .string, .builtin .stringName | .builtin .stringName, .builtin .string => some 1
-    | _, _ => none
-
 /-- The call `n`, whose arguments have become what the parameters want. `on` is the node of
 the receiver, if there is one. -/
 def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List UInt32) : Step :=
-  loose n (on.toList ++ args) (α := fun t => { k : Callee // k.result = t })
+  loose n (on.toList ++ args) (α := fun t => { k : Callee // k.result = t } ⊕ ((ss : List Ty) × (k : Chosen) × { _hs : Hows ss k.wants // k.gives = t.ty }))
     (do
       let k ← look (.callee n)
-      if let .host (.builtin b) 0 _ := k.target then
-        let ts ← types args
-        let h ← Judge.fact (.builtin b)
-        let fits := h.create.filterMap fun f =>
-          if f.params.length != ts.length then none
-          else (ts.zip f.params).foldl (fun k (s, p) => do return (← k) + (← suits s.ty p.type.ty)) (some 0)
-        if fits.isEmpty then .refuse (.overload (ts.map TyN.ty) false) (c.at_ n)
-      return ⟨k.result, k, rfl⟩)
-    fun t ⟨k, _⟩ xs _ => do
+      match k.target with
+      | .oneOf es =>
+        let recv ← match on with
+          | some on => if (es.head?.any fun e => (e.receiver (List.replicate e.vars .void)).isEmpty) then pure [] else types [on]
+          | none => pure []
+        let ts := (recv ++ (← types args)).map TyN.ty
+        match ← choose c n es ts args.length with
+        | some ⟨k, hs⟩ =>
+          if h : k.gives = (plain k.gives).ty then return ⟨plain k.gives, .inr ⟨ts, k, hs, h⟩⟩ else (skip 385)
+        | none => (skip 386)
+      | _ => return ⟨k.result, .inl ⟨k, rfl⟩⟩)
+    fun t w xs _ => match w with
+    | .inr ⟨ss, k, hs, h⟩ =>
+      match Vals.of (if ss.length < xs.length then xs.drop 1 else xs) ss with
+      | some vs => do return some (h ▸ (← k.form.run c.N (c.loc n) (← hs.run c.N (c.loc n) vs)))
+      | none => pure none
+    | .inl ⟨k, _⟩ => do
       let (method, free) := match k.target with
         | .method _ => (true, false)
         | .host (.cls _) _ f => (!f.static, f.static)
-        | .host (.builtin _) x _ => (false, x == 0)
         | _ => (false, true)
       let xs := if method && on.isNone then c.self :: xs else if free && on.isSome then xs.drop 1 else xs
       let rec go : List (Option Any) → Option (List Any)
@@ -348,11 +474,11 @@ def binop (c : Cx) (n left right : UInt32) (op : BinaryOp) : Step :=
       | .and | .or =>
         if h : s = boolTy ∧ t = boolTy then
           return ⟨boolTy, { a := .builtin .bool, b := .builtin .bool, r := boolTy, left := h.1 ▸ .same, right := h.2 ▸ .same, row := core .eqBool }, rfl⟩
-        else skip
-      | .equal | .notEqual | .in_ | .notIn => skip
+        else (skip 477)
+      | .equal | .notEqual | .in_ | .notIn => (skip 478)
       | _ => match ← hostOp op s.ty t.ty with
         | some o => return ⟨o.r, o, rfl⟩
-        | none => skip)
+        | none => (skip 481))
     (fun _ _ _ ⟨o, h⟩ v w => do
       let l ← o.left.run c.N (c.loc n) v
       let r ← o.right.run c.N (c.loc n) w
@@ -378,7 +504,7 @@ def literal (c : Cx) (n : UInt32) (l : Syntax.Literal) : Step :=
       (do match ← look (.goal n) with
         | some (.option t) => return ⟨.option t, ()⟩
         | some .variant => return ⟨.variant, ()⟩
-        | _ => skip)
+        | _ => (skip 507))
       fun t _ _ _ => match t with
         | .option u => some <$> (makeNone c.N (t := u.ty)).run c.N .nil (c.loc n)
         | t => do return some (.lit t.ty .none (← c.N.id t.ty))
@@ -401,11 +527,11 @@ def container (c : Cx) (n : UInt32) (ns : List UInt32) (dict : Bool) : Step :=
       | some t => return ⟨match t with | .option u => u | .variant => .builtin (if dict then .bareDict else .bareArray) | t => t, ()⟩
       | none =>
         match ns with
-        | [] => skip
+        | [] => (skip 530)
         | m :: ms =>
           let t ← look (.type m)
-          if dict then skip
-          for m in ms do if (← look (.type m)) ≠ t then skip
+          if dict then (skip 533)
+          for m in ms do if (← look (.type m)) ≠ t then (skip 534)
           return ⟨.array t, ()⟩)
     fun t _ xs _ => do
       let a ← (request (ps := []) (r := t.ty) c.N `array.new [t.ty] []).run c.N .nil (c.loc n)
@@ -423,7 +549,7 @@ def alias_ (n from_ : UInt32) : Step :=
     | _ => pure none
 
 /-- What nobody has written yet. -/
-def left (n : UInt32) : Step := loose n [] (α := fun _ => Unit) skip fun _ _ _ _ => pure none
+def left (n : UInt32) (site : UInt32) : Step := loose n [] (α := fun _ => Unit) (skip site) fun _ _ _ _ => pure none
 
 def ofType (c : Cx) (n : UInt32) (t : Judge St View) : Step :=
   loose n [] (α := fun _ => Unit) (do return ⟨← t, ()⟩) fun t _ _ _ => do return some (.lit t.ty (.int 0) (← c.N.id t.ty))
@@ -433,7 +559,7 @@ def memberOf (c : Cx) (n base : UInt32) (named : Bool) (x : NameId) : Judge St T
   if named then
     match ← look (.thing base) with
     | .type t => static c.site n t x
-    | .language _ | .global _ (.enum_ _) => skip
+    | .language _ | .global _ (.enum_ _) => (skip 562)
     | _ => member c.site n (← look (.type base)) x
   else member c.site n (← look (.type base)) x
 
@@ -450,8 +576,8 @@ def subscript (c : Cx) (n base index : UInt32) : Step :=
         | .string => return ⟨strTy, ()⟩
         | b => match (← Judge.fact (.builtin b)).index with
           | some t => return ⟨t, ()⟩
-          | none => skip
-      | _ => skip)
+          | none => (skip 579)
+      | _ => (skip 580))
     fun ts t _ vs => (reading c.N `array.at fun _ => .mk `array.at (ts.map TyN.ty) (ts.map TyN.ty) t.ty .readWrite true [] [] none).run c.N vs (c.loc n)
 
 def nameOf : Expr → Option (UInt32 × NameId)
@@ -474,32 +600,32 @@ def expr (c : Cx) : Expr → Step
   | .unary l op e => (expr c e).seq <| Step.node l.id [e.id] (α := fun ts t => PLift (ts = [t]))
       (fun ts => match ts with
         | [t] => match op with
-          | .not => if t = boolTy then return ⟨t, ⟨rfl⟩⟩ else skip
+          | .not => if t = boolTy then return ⟨t, ⟨rfl⟩⟩ else (skip 603)
           | _ => return ⟨t, ⟨rfl⟩⟩
-        | _ => skip)
+        | _ => (skip 605))
       fun _ t ⟨h⟩ vs => (primitive (ps := [t.ty]) c.N (.num `unary op.ctorIdx) [t.ty]).run c.N (by subst h; exact vs) (c.loc l.id)
   | .array l es => (items c l.id es).seq (container c l.id (es.map (·.id)) false)
   | .dict l es => (entries c l.id es).seq (container c l.id (es.filterMap fun | .entry _ _ v | .named _ _ v => some v.id | _ => none) true)
   | .postfix l base links => (match nameOf base with | some (n, x) => headName c n x | none => expr c base).seq ((follow c base.id none (named base) links).seq (alias_ l.id (links.getLast?.elim base.id Link.id)))
   | .ternary l bs last => ((branches c l.id bs).seq ((Step.want last.id (look (.goal l.id))).seq ((expr c last).seq (fit c last.id)))).seq (alias_ l.id last.id)
   -- The transcripts have no scenes, so nobody knows its class.
-  | .getNode l _ => left l.id
+  | .getNode l _ => left l.id 612
   | .typeTest l _ e _ => (expr c e).seq (ofType c l.id (pure boolTy))
-  | .cast l e _ | .await l e => (expr c e).seq (left l.id)
-  | .super l | .lambda l .. | .type l _ | .hole l _ => left l.id
+  | .cast l e _ | .await l e => (expr c e).seq (left l.id 614)
+  | .super l | .lambda l .. | .type l _ | .hole l _ => left l.id 615
 
 /-- `base` is the node before the links, and `on` the one before its member link. -/
 def follow (c : Cx) (base : UInt32) (on : Option UInt32) (isName : Bool) : List Link → Step
   | [] => .stay
   | .member l (some x) :: rest =>
     ((Step.means l.id (memberOf c l.id base isName x.name)).seq (value c l.id (some base))).seq (follow c l.id (some base) true rest)
-  | .member l none :: rest => (left l.id).seq (follow c l.id none false rest)
+  | .member l none :: rest => (left l.id 622).seq (follow c l.id none false rest)
   | .call l as :: rest =>
     let ids := as.filterMap fun | .value e => some e.id | _ => none
-    ((Step.calls l.id (do counted c l.id (← calleeOf (← look (.thing base))) ids.length)).seq (args c l.id 0 as)).seq
+    ((Step.calls l.id (do counted c l.id (← calleeOf (← look (.thing base)) on ids.length) ids.length)).seq (args c l.id 0 as)).seq
       ((finish c l.id on ids).seq (follow c l.id none false rest))
   | .subscript l e :: rest => ((expr c e).seq (subscript c l.id base e.id)).seq (follow c l.id none false rest)
-  | .typeArgs l _ :: rest | .try_ l :: rest => (left l.id).seq (follow c l.id none false rest)
+  | .typeArgs l _ :: rest | .try_ l :: rest => (left l.id 628).seq (follow c l.id none false rest)
 
 /-- An operator runs before the next operand is evaluated (§4.2). -/
 def chain (c : Cx) (n left : UInt32) : List (BinaryOp × Expr) → Step
@@ -509,7 +635,12 @@ def chain (c : Cx) (n left : UInt32) : List (BinaryOp × Expr) → Step
 def args (c : Cx) (n : UInt32) (i : Nat) : List Arg → Step
   | [] => .stay
   | .value e :: as =>
-    ((Step.want e.id (do return (← look (.callee n)).param i)).seq ((expr c e).seq (fit c e.id))).seq (args c n (i + 1) as)
+    ((Step.want e.id (do
+      let k ← look (.callee n)
+      match k.target, k.param i with
+      | .oneOf [_], some t => return if settled t.ty then some t else none
+      | .oneOf _, _ => return none
+      | _, t => return t)).seq ((expr c e).seq (fit c e.id))).seq (args c n (i + 1) as)
   | .named _ _ e :: as => (expr c e).seq (args c n i as)
 
 def items (c : Cx) (n : UInt32) : List Expr → Step
@@ -563,7 +694,7 @@ def store (c : Cx) (n on e : UInt32) (own : Bool) : Step :=
   loose n (if own then [e] else [on, e]) (α := fun _ => Read)
     (do match ← valueOf (← look (.thing on)) with
       | some (_, r) => return ⟨.void, r⟩
-      | none => skip)
+      | none => (skip 697))
     fun t r xs _ => do
       let xs := if own then c.self :: xs else xs
       match r, xs with
