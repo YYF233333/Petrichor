@@ -121,10 +121,9 @@ func hidden() -> int:
 	print("hp" in self, " ", "hidden_value" in self)
 
 
-#> 6.3.2.1d: a value that does not fit, or has no way in, is turned away with an error, and the writer goes on
+#> 6.3.2.1d 2.2.4a: a value that does not fit, or is for a method, is turned away with an error, and the writer goes on
 #> needs Godot
 #> call refused()
-#>   ! WriteRefused at `set(name, value)`
 #>   ! WriteRefused at `set(name, value)`
 #>   ! WriteRefused at `set(name, value)`
 #>   5 10 3

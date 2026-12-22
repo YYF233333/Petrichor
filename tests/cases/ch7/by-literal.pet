@@ -27,13 +27,13 @@ func calls() -> void:
 	print(Callable(self, "hidden"))  #! not_by_name at `"hidden"`
 
 
-#> 7.1.2c2: nor a property that is not published, cannot be written, or holds something else
+#> 7.1.2c2: nor a property that is not published, or holds something else
 func properties() -> void:
 	print(get("hp"), get("doubled"), get("process_priority"))
 	print(get("hidden_value"))  #! not_by_name at `"hidden_value"`
 	set("hp", 6)
 	set("hp", "text")  #! mismatch at `"text"`
-	set("doubled", 1)  #! not_writable at `"doubled"`
+	set("doubled", 1)
 	set("process_priority", "text")  #! mismatch at `"text"`
 
 
