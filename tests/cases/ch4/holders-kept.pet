@@ -1,0 +1,433 @@
+# §4.2 and §4.3: places where a value that something holds gets a second holder,
+# continued: functions that keep it, branches and loops, containers and views.
+
+struct Bag:
+	var item: Item
+	var n: int = 0
+
+	func describe() -> String:
+		return item.name + str(n)
+
+struct Case:
+	var bag: Bag
+	var label: String = ""
+
+class Shown extends Item:
+	func show() -> void:
+		print("show ", name)
+
+class Property:
+	var count := 0
+	var item: Item = Item.new("p"):
+		get:
+			count += 1
+			return item
+		set(v):
+			item = v
+			print("set ", v.name)
+
+func take(x: Item) -> int:
+	print("take ", x.name)
+	return 1
+
+func pair(x: Item, y: Item) -> int:
+	print("pair ", x.name, " ", y.name)
+	return 2
+
+
+#> 3.3.5b 4.3.1.2b: a lambda holds what it has taken, whatever the variable gets
+#> call lambda()
+#>   a c
+#>   drop a
+#>   drop c
+@reflect func lambda() -> void:
+	var a := Item.new("a")
+	var f := func(): return a.name
+	a = Item.new("c")
+	print(f.call(), " ", a.name)
+
+
+#> 3.3.5b 4.3.1.4: a lambda made by another holds it by itself, when that one is gone
+#> call lambda_in_lambda()
+#>   outer gone
+#>   a
+#>   a
+#>   drop a
+@reflect func lambda_in_lambda() -> void:
+	var inner := makes_lambda(Item.new("a")).call()
+	print("outer gone")
+	print(inner.call())
+	print(inner.call())
+
+func makes_lambda(x: Item) -> func() -> func() -> String:
+	return func():
+		return func(): return x.name
+
+
+#> 4.2.3.2 4.2.1a: a method of a struct keeps the struct with the item that it had
+#> call struct_method()
+#>   a0 c5
+#>   a0
+#>   drop a
+#>   drop c
+@reflect func struct_method() -> void:
+	var bag := Bag(item = Item.new("a"))
+	var f := bag.describe
+	bag.n = 5
+	bag.item = Item.new("c")
+	print(f.call(), " ", bag.describe())
+	print(f.call())
+
+
+#> 4.2.3.1: a method of an object does not keep the object
+#> call object_method()
+#>   show a
+#>   drop a
+#>   ! BindingTerminated at `kept.call()`
+#>   drop b
+@reflect func object_method() -> void:
+	var a := Shown.new("a")
+	var kept := a.show
+	kept_by_nobody(kept)
+	a = Shown.new("b")
+	kept.call()
+
+func kept_by_nobody(g: func() -> void) -> void:
+	g.call()
+
+
+#> 3.3.4a 4.3.1.4: `bind` holds what it adds, in every call
+#> call bound()
+#>   take a
+#>   take a
+#>   take b
+#>   drop a
+#>   drop b
+@reflect func bound() -> void:
+	var a := Item.new("a")
+	var f := take.bind(a)
+	a = Item.new("b")
+	f.call()
+	f.call()
+	take(a)
+
+
+#> 4.5.3.2 4.3.1.2b: what a pattern binds is held beside the variable, also when a guard says no
+#> call patterns()
+#>   first a
+#>   guard a
+#>   second a
+#>   still true
+#>   held a
+#>   drop a
+#>   after
+@reflect func patterns() -> void:
+	var x: Item? = Item.new("a")
+	match x:
+		Some(var i): print("first ", i.name)
+		None: pass
+	match x:
+		Some(var i) when is_b(i): print("not this one")
+		Some(var i): print("second ", i.name)
+		None: pass
+	print("still ", x != None)
+	match x:
+		Some(var i):
+			x = None
+			print("held ", i.name)
+		None: pass
+	print("after")
+
+func is_b(i: Item) -> bool:
+	print("guard ", i.name)
+	return i.name == "b"
+
+
+#> 4.3.1.1b 4.1.1.2a: a conditional argument holds what it has made or what a variable has
+#> call conditional(true)
+#>   take a
+#>   result 1
+#>   after
+#>   drop a
+#> call conditional(false)
+#>   take b
+#>   result 1
+#>   drop b
+#>   after
+#>   drop a
+@reflect func conditional(c: bool) -> void:
+	var a := Item.new("a")
+	print("result ", take(a if c else Item.new("b")))
+	print("after")
+
+
+#> 4.3.1.1b 4.1.1.2a: what was made before a condition lives as long on either side of it
+#> call made_before(true)
+#>   pair t a
+#>   result 2
+#>   drop t
+#>   after
+#>   drop b
+#>   drop a
+#> call made_before(false)
+#>   pair t b
+#>   result 2
+#>   drop t
+#>   after
+#>   drop b
+#>   drop a
+@reflect func made_before(c: bool) -> void:
+	var a := Item.new("a")
+	var b := Item.new("b")
+	print("result ", pair(Item.new("t"), a if c else b))
+	print("after")
+
+
+#> 4.3.1.1d 4.3.1.2c: a loop holds its array to the end, and an item kept outlives it
+#> call loop()
+#>   round a
+#>   round b
+#>   drop a
+#>   after b
+#>   drop b
+@reflect func loop() -> void:
+	var last: Item? = None
+	var items := [Item.new("a"), Item.new("b")]
+	for i in items:
+		items = []
+		last = i
+		print("round ", i.name)
+	print("after ", last.unwrap().name)
+
+
+#> 4.3.1.2d 4.3.1.1c 4.1.1.1b1: a default taken from another parameter is held beside it
+#> call default_from_other()
+#>   pair a a
+#>   drop c
+#>   result 2
+#>   drop a
+#>   after
+@reflect func default_from_other() -> void:
+	print("result ", with_same(Item.new("a")))
+	print("after")
+
+func with_same(x: Item, y: Item = x) -> int:
+	x = Item.new("c")
+	return pair(y, y)
+
+
+#> 4.2.2.1 3.1.1.1: a reference of a wider type holds it as well
+#> call wider()
+#>   variable gone
+#>   object gone
+#>   drop a
+#>   variant gone
+#>   drop c
+#>   drop b
+@reflect func wider() -> void:
+	var a := Item.new("a")
+	var o: Object = a
+	var v: Variant = a
+	a = Item.new("b")
+	print("variable gone")
+	o = Item.new("c")
+	print("object gone")
+	v = null
+	print("variant gone")
+
+
+#> 4.3.1.2a 4.3.1.2b: a variable written on one way only, or on two, has one value after they meet
+#> call ways(true)
+#>   drop a
+#>   b1 b1
+#>   drop b1
+#> call ways(false)
+#>   a x
+#>   drop x
+#>   drop a
+@reflect func ways(c: bool) -> void:
+	var a := Item.new("a")
+	var other: Item
+	if c:
+		a = Item.new("b1")
+		other = a
+	else:
+		other = Item.new("x")
+	print(a.name, " ", other.name)
+
+
+#> 4.3.1.2b 4.3.1.2c: a value carried from round to round is held by the variable that carries it
+#> call carried()
+#>   0 start
+#>   drop start
+#>   1 n0
+#>   drop n0
+#>   end n1
+#>   drop n1
+@reflect func carried() -> void:
+	var current := Item.new("start")
+	for i in 2:
+		var before := current
+		print(i, " ", before.name)
+		current = Item.new("n" + str(i))
+	print("end ", current.name)
+
+
+#> 4.3.1.2b: three assignments exchange two values and lose neither
+#> call exchanged()
+#>   b a
+#>   drop a
+#>   drop b
+@reflect func exchanged() -> void:
+	var a := Item.new("a")
+	var b := Item.new("b")
+	if true:
+		var t := a
+		a = b
+		b = t
+	print(a.name, " ", b.name)
+
+
+#> 4.2.1a 4.3.2.2c: a struct within a struct is copied and written with what it holds
+#> call nested_struct()
+#>   a c
+#>   drop c
+#>   a a 7
+#>   after
+#>   drop a
+@reflect func nested_struct() -> void:
+	var case := Case(bag = Bag(item = Item.new("a")))
+	var bag := case.bag
+	bag.item = Item.new("c")
+	print(case.bag.item.name, " ", bag.item.name)
+	bag = case.bag
+	case.bag.n = 7
+	print(case.bag.item.name, " ", bag.item.name, " ", case.bag.n)
+	case = case
+	print("after")
+
+
+#> 4.5.1a 4.5.1d 4.2.1b: what is read, taken or copied out of an array holds it by itself
+#> call out_of_array()
+#>   a a a
+#>   cleared
+#>   a a a
+#>   drop a
+#>   end
+@reflect func out_of_array() -> void:
+	if true:
+		var items := [Item.new("a")]
+		var by_get := items.get(0)
+		var by_front := items.front()
+		var copy := items.duplicate()
+		var popped := items.pop_back()
+		print(by_get.unwrap().name, " ", by_front.name, " ", popped.unwrap().name)
+		items.clear()
+		print("cleared")
+		print(copy[0].name, " ", copy.slice(0)[0].name, " ", (copy + items)[0].name)
+	print("end")
+
+
+#> 4.5.1e1 4.1.1.1b1: `fill`, `+=` and the rest of the arguments hold it for each place
+#> call many_places()
+#>   3
+#>   variable gone
+#>   filled gone
+#>   added gone
+#>   drop a
+#>   rest gone
+#>   drop b
+@reflect func many_places() -> void:
+	var a := Item.new("a")
+	var filled := [a, a]
+	filled.fill(a)
+	var added: Array[Item] = []
+	added += [a]
+	var rest := all_of(a, a, a)
+	print(len(rest))
+	a = Item.new("b")
+	print("variable gone")
+	filled.clear()
+	print("filled gone")
+	added.clear()
+	print("added gone")
+	rest.clear()
+	print("rest gone")
+
+func all_of(...items: Array[Item]) -> Array[Item]:
+	return items
+
+
+#> 3.5.2.1 3.4.4a 4.1.1.1b2: the methods of `T?` and `?` give what the option goes on holding
+#> call out_of_option()
+#>   a a a a
+#>   still a
+#>   drop a
+@reflect func out_of_option() -> void:
+	var x: Item? = Item.new("a")
+	var y := x.unwrap()
+	var z := x.or(None)
+	var m := x.map(func(i: Item): return i)
+	print(y.name, " ", z.unwrap().name, " ", m.unwrap().name, " ", name_of(x).unwrap())
+	print("still ", x.unwrap().name)
+
+func name_of(x: Item?) -> String?:
+	return x?.name
+
+
+#> 3.1.3c 3.7.1.2b: a view and a tested variable give it too
+#> call out_of_view()
+#>   take a
+#>   a
+#>   object gone
+#>   drop a
+#>   view gone
+@reflect func out_of_view() -> void:
+	var o: Object? = Item.new("a")
+	if o is Item:
+		take(o)
+	var view := o as Item
+	print(view.unwrap().name)
+	o = None
+	print("object gone")
+	view = None
+	print("view gone")
+
+
+#> 2.2.4c 4.3.1.2b: a getter gives what the property goes on holding, a setter stores what the caller goes on holding
+#> call through_accessors()
+#>   p p
+#>   set a
+#>   p gone
+#>   a a
+#>   drop p
+#>   end
+#>   drop a
+@reflect func through_accessors() -> void:
+	var a := Item.new("a")
+	var holder := Property.new()
+	if true:
+		var i := holder.item
+		print(i.name, " ", holder.item.name)
+		holder.item = a
+		print("p gone")
+		print(holder.item.name, " ", a.name)
+	print("end")
+
+
+#> 4.4.4.2a 4.5.2d: a dictionary holds its keys, and a loop over them too
+#> call as_key()
+#>   variable gone
+#>   key a
+#>   drop a
+#>   end
+#>   drop b
+@reflect func as_key() -> void:
+	var a := Item.new("a")
+	var table := {a: 1}
+	a = Item.new("b")
+	print("variable gone")
+	for key in table:
+		table.clear()
+		print("key ", key.name)
+	print("end")
