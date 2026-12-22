@@ -309,6 +309,10 @@ def block {t : Ty} (m : W (Val t)) (loc : Loc) : W (Block t) := do
   let v ← m
   return ⟨← (fun w => w.give outer (if t = .void then none else some v.x) loc : W Code)⟩
 
+/-- The same, but a block that holds nothing beside the value goes on in the one around it. -/
+def Val.out {t : Ty} (v : Val t) (outer : Emit.Writer.Outer) (loc : Loc) : W (Block t) :=
+  return ⟨← (fun w => w.out outer (if t = .void then none else some v.x) loc : W Code)⟩
+
 /-- A block that does not end, and so gives whatever is wanted. -/
 def leaves (t : Ty) (m : W Code) : W (Block t) := do
   let outer ← modifyGet (·.start)
@@ -318,6 +322,10 @@ def leaves (t : Ty) (m : W Code) : W (Block t) := do
 /-- A variable of the program that has the value of the block, and keeps it. -/
 def Block.var {t : Ty} (b : Block t) (N : Names) (name : String) : W (Val t) := do
   let i ← N.id t
+  match b.code with
+  -- Nobody holds it, so it needs no other name.
+  | .atom a => if !N.owns t then return ⟨{ atom := a, type := i }⟩
+  | _ => pure ()
   return ⟨← modifyGet (·.var_ name i b.code)⟩
 
 /-- `var x: T` without a value: it takes its place among what the block holds (§4.3.1). -/
@@ -325,10 +333,11 @@ def noValue (N : Names) (name : String) (t : Ty) : W (Val t) := do
   let i ← N.id t
   let e ← modifyGet fun w => let (e, tables) := w.tables.type (.emptyPlus i) (N.weight t); (e, { w with tables })
   let v ← modifyGet (·.var_ name e (.op (.empty e) [] .none))
-  return ⟨{ v with type := i }⟩
+  return ⟨{ v with type := i, vacant := true }⟩
 
-/-- `x = ...`: what the variable is called from here on. -/
-def Val.assign {t : Ty} (x : Val t) (name : String) (b : Block t) : W (Val t) :=
+/-- `x = ...`: what the variable is called from here on. One that nobody holds has no place. -/
+def Val.assign {t : Ty} (x : Val t) (N : Names) (name : String) (b : Block t) : W (Val t) := do
+  if !N.owns t then b.var N name else
   return ⟨← modifyGet (·.assign x.x name b.code)⟩
 
 /-- The arms of a `case`, one for each tag, with the types of its parts. -/
