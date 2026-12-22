@@ -99,21 +99,21 @@ namespace Judge
 variable {σ α β : Type} [Info σ]
 
 /-- It fails with an error of its own. -/
-def refuse (i : Issue) (at_ : Place) (also : List Stand := [])
+@[inline] def refuse (i : Issue) (at_ : Place) (also : List Stand := [])
     (_ : (i.severity == .error) = true := by rfl) : Judge σ α where
   run _ _ := (.error (.here at_), [⟨i, .code at_, also⟩])
   known _ _ h := by cases h
   quiet _ _ := .refl _
 
 /-- It fails for a reason that somebody else has reported: a gap in the source. -/
-def stop (r : Reason) : Judge σ α where
+@[inline] def stop (r : Reason) : Judge σ α where
   run _ _ := (.error r, [])
   known _ _ h := by cases h
   quiet _ _ := .refl _
 
 /-- It reports something and goes on: a warning, or an error that takes no
 answer away. -/
-def report (d : Diag) : Judge σ Unit where
+@[inline] def report (d : Diag) : Judge σ Unit where
   run _ _ := (.ok (), [d])
   known _ _ h := h
   quiet _ _ := .refl _
@@ -149,24 +149,24 @@ def report (d : Diag) : Judge σ Unit where
       cases this
       exact hq.append ((k a).quiet m l)
 
-instance : Monad (Judge σ) where
+@[always_inline] instance : Monad (Judge σ) where
   pure := Judge.pure
   bind := Judge.bind
 
 /-- The answer of C++ to a fact. -/
-def fact (f : Front.Fact) : Judge σ f.Ans where
+@[inline] def fact (f : Front.Fact) : Judge σ f.Ans where
   run v _ := (.ok (v.fact f), [])
   known m _ h := by rw [← m.facts]; exact h
   quiet _ _ := .refl _
 
 /-- The answer to an item. One that failed is a reason, and not an answer. -/
-def item (i : Item) (f : firm i = true := by rfl) : Judge σ i.Ans where
+@[inline] def item (i : Item) (f : firm i = true := by rfl) : Judge σ i.Ans where
   run v _ := (v.answers i, [])
   known m _ h := answers_mono m i _ f h
   quiet _ _ := .refl _
 
 /-- What the state knows. -/
-def look (f : σ → Except Reason α) (mono : ∀ {s t a}, Info.le s t → f s = .ok a → f t = .ok a) :
+@[inline] def look (f : σ → Except Reason α) (mono : ∀ {s t a}, Info.le s t → f s = .ok a → f t = .ok a) :
     Judge σ α where
   run _ s := (f s, [])
   known _ l h := mono l h
@@ -174,7 +174,7 @@ def look (f : σ → Except Reason α) (mono : ∀ {s t a}, Info.le s t → f s 
 
 /-- A function of the view that gives its answer, or the first item it reads that
 has failed. It has to give the same answer wherever those items are the same. -/
-def walk (f : DeclView → Except Item α)
+@[inline] def walk (f : DeclView → Except Item α)
     (keeps : ∀ {v w a}, v.Mends w → f v = .ok a → f w = .ok a) : Judge σ α where
   run v _ := (match f v with | .ok a => .ok a | .error i => .error (.item i), [])
   known {v w s t a} m _ h := by
@@ -193,7 +193,7 @@ An item in `reads` that `f` does not ask for is a dependency that is none. Of
 that a judge works for (`DeclView.stratum`). A `type` or a `const` could close a
 circle that is not there, so these must be the ones that `f` asks for, in the same
 order, up to where `f` stops. No proof shows that; the tests watch the questions. -/
-def rests (reads : DeclView → List Item) (f : DeclView → α) (only : ReadsOnly reads f) : Judge σ α :=
+@[inline] def rests (reads : DeclView → List Item) (f : DeclView → α) (only : ReadsOnly reads f) : Judge σ α :=
   walk (fun v => match (reads v).find? fun i => i.failed (v.item i) with
       | some i => .error i
       | none => .ok (f v)) <| by
@@ -229,7 +229,7 @@ structure Move (σ : Type) [Info σ] where
 namespace Move
 variable {σ α : Type} [Info σ]
 
-def stay : Move σ where
+@[inline] def stay : Move σ where
   run _ s := (s, [])
   keeps _ l := l
   quiet _ _ := .refl _
