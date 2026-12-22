@@ -294,7 +294,19 @@ if shared_env["SHOBJSUFFIX"] != "$OBJSUFFIX":
 # include paths.
 core_env = shared_env.Clone()
 core_env.Replace(CPPPATH=["src/"])
-compiler_library = core_env.StaticLibrary(build_dir + "/petrichor_compiler" + shared_suffix + core_env["LIBSUFFIX"], Glob(build_dir + "/src/compiler/*.cpp") + Glob(build_dir + "/src/compiler/*/*.cpp") + [builtin_api_source])
+# What crosses to and from the Lean front end, from the Lean types of it.
+sys.path.insert(0, Dir("src/compiler/front").abspath)
+import wire_gen
+
+wire = [build_dir + "/gen/compiler/front/wire.gen." + e for e in ("h", "cpp")]
+env.Command(
+    wire,
+    [File(str(p)) for p in wire_gen.SOURCES + wire_gen.CODECS] + [File("src/compiler/front/wire_gen.py"), File("src/exec/format_gen.py")],
+    Action(lambda target, source, env: wire_gen.generate(str(target[0]), str(target[1])), "Generating the C++ side of the front end's bytes"),
+)
+compiler_env = core_env.Clone()
+compiler_env.Append(CPPPATH=[build_dir + "/gen"])
+compiler_library = compiler_env.StaticLibrary(build_dir + "/petrichor_compiler" + shared_suffix + core_env["LIBSUFFIX"], Glob(build_dir + "/src/compiler/*.cpp") + Glob(build_dir + "/src/compiler/*/*.cpp") + [builtin_api_source, wire[1]])
 
 # The primitives' C alone has lean.h on its include path. What the build
 # compiles of it must refer to nothing of Lean's runtime (prims_c.py).

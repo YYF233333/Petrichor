@@ -24,24 +24,24 @@ def paths : List String :=
 
 def game : DeclId := ⟨1, 0⟩
 def main : DeclId := ⟨2, 0⟩
-def hud : DeclId := ⟨2, 1⟩
-def start : DeclId := ⟨2, 2⟩
+def hud : DeclId := ⟨2, 8⟩
+def start : DeclId := ⟨2, 9⟩
 def myCtrl : DeclId := ⟨3, 0⟩
-def text : DeclId := ⟨3, 1⟩
-def skin : DeclId := ⟨3, 2⟩
-def align : DeclId := ⟨3, 3⟩
-def side : DeclId := ⟨3, 4⟩
+def text : DeclId := ⟨3, 11⟩
+def skin : DeclId := ⟨3, 12⟩
+def align : DeclId := ⟨3, 13⟩
+def side : DeclId := ⟨3, 14⟩
 
 def prelude_ : List (DeclId × Decl) := shared.filter (·.1.file == 0)
 
 def decls : List (DeclId × Decl) :=
   prelude_ ++
   [(game, { kind := .cls, parent := none, name := none }),
-   (⟨1, 1⟩, { decl .var game "score" with typed := true, init := true }),
+   (⟨1, 7⟩, { decl .var game "score" with typed := true, init := true }),
    (main, { kind := .cls, parent := none, name := some (nameOf "Main") }),
    (hud, { decl .const main "Hud" with init := true }),
    (start, { decl .var main "start" with init := true, annotations := [nameOf "onready"] }),
-   (⟨2, 3⟩, { decl .func main "_on_pressed" with
+   (⟨2, 10⟩, { decl .func main "_on_pressed" with
       typed := true, body := true
       params := [{ name := some (nameOf "times"), typed := true, default := false, elided := false, rest := false }] }),
    (myCtrl, { kind := .cls, parent := none, name := some (nameOf "MyCtrl") }),
@@ -219,7 +219,7 @@ namespace Gaps
 
 def paths : List String := ["", "res://main.pet", "res://main.tscn"]
 def main : DeclId := ⟨1, 0⟩
-def gone : DeclId := ⟨1, 1⟩
+def gone : DeclId := ⟨1, 7⟩
 
 def decls : List (DeclId × Decl) :=
   prelude_ ++

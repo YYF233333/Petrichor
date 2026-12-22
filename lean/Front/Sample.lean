@@ -82,33 +82,37 @@ def nameOf (s : String) : NameId :=
 def textOf (n : NameId) : String :=
   if positions ≤ n.toNat then "_" ++ toString (n.toNat - positions) else names.getD n.toNat ""
 
-/-! ## Declarations -/
+/-! ## Declarations
+
+A path has one number in all files, as in C++ (base::DeclPathTable): the same way
+through the same names is the same path. The numbers go up without a gap, so that a
+test of C++ gives its paths the same ones. -/
 
 def preludeFile : DeclId := ⟨0, 0⟩
 def conversionError : DeclId := ⟨0, 1⟩
 def message : DeclId := ⟨0, 2⟩
 def cancelReason : DeclId := ⟨0, 3⟩
 def base : DeclId := ⟨1, 0⟩
-def baseN : DeclId := ⟨1, 1⟩
+def baseN : DeclId := ⟨1, 7⟩
 def main : DeclId := ⟨2, 0⟩
-def holder : DeclId := ⟨2, 1⟩
-def holderGet : DeclId := ⟨2, 2⟩
-def s : DeclId := ⟨2, 3⟩
-def sA : DeclId := ⟨2, 4⟩
-def d : DeclId := ⟨2, 5⟩
-def dGet : DeclId := ⟨2, 6⟩
-def stack : DeclId := ⟨2, 7⟩
-def item : DeclId := ⟨2, 8⟩
-def itemValue : DeclId := ⟨2, 9⟩
-def shape : DeclId := ⟨2, 10⟩
-def circle : DeclId := ⟨2, 12⟩
-def circleR : DeclId := ⟨2, 13⟩
-def broken : DeclId := ⟨2, 14⟩
-def ints : DeclId := ⟨2, 15⟩
-def child : DeclId := ⟨2, 16⟩
-def x : DeclId := ⟨2, 17⟩
-def inner : DeclId := ⟨2, 18⟩
-def dM : DeclId := ⟨2, 19⟩
+def holder : DeclId := ⟨2, 8⟩
+def holderGet : DeclId := ⟨2, 9⟩
+def s : DeclId := ⟨2, 10⟩
+def sA : DeclId := ⟨2, 11⟩
+def d : DeclId := ⟨2, 12⟩
+def dGet : DeclId := ⟨2, 13⟩
+def stack : DeclId := ⟨2, 14⟩
+def item : DeclId := ⟨2, 15⟩
+def itemValue : DeclId := ⟨2, 16⟩
+def shape : DeclId := ⟨2, 17⟩
+def circle : DeclId := ⟨2, 19⟩
+def circleR : DeclId := ⟨2, 20⟩
+def broken : DeclId := ⟨2, 21⟩
+def ints : DeclId := ⟨2, 22⟩
+def child : DeclId := ⟨2, 23⟩
+def x : DeclId := ⟨2, 24⟩
+def inner : DeclId := ⟨2, 25⟩
+def dM : DeclId := ⟨2, 26⟩
 
 def decl (kind : DeclKind) (parent : DeclId) (name : String) : Decl :=
   { kind, parent := some parent, name := some (nameOf name) }
@@ -134,7 +138,7 @@ def shared : List (DeclId × Decl) :=
    (item, decl .cls stack "Item"),
    (itemValue, { decl .var item "value" with typed := true }),
    (shape, { decl .enum_ main "Shape" with payload := true }),
-   (⟨2, 11⟩, decl .case shape "Empty"),
+   (⟨2, 18⟩, decl .case shape "Empty"),
    (circle, decl .case shape "Circle"),
    (circleR, { decl .field circle "r" with typed := true }),
    (broken, decl .cls main "Broken"),

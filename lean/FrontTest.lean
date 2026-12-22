@@ -254,8 +254,28 @@ def Project.transcript (p : Project) (st : State) : Transcript :=
     cycles := st.cycles.reverse
     facts := facts.map fun f => ⟨.inl f, p.facts f⟩ }
 
+/-- The numbers are those that the tables of C++ give, if they get the names and
+paths in this order: from 0 on without a gap, a path the same in every file. -/
+def numbered (p : Project) : IO Unit := do
+  unless names.Nodup do throw <| .userError "a name of the samples is there twice"
+  -- What tells a path from others (base::DeclStep).
+  let step (d : DeclId) (e : Decl) :=
+    let twins := e.parent.elim [] fun q => (p.facts (.members q)).filter fun m =>
+      (p.facts (.decl m)).any fun o => o.kind == e.kind && o.name == e.name
+    -- The name of a file's class is no part of it.
+    (e.parent.map (·.path), if e.parent.isNone then none else e.name, e.kind, twins.idxOf d)
+  let mut steps := []
+  for (d, e) in p.decls.mergeSort fun a b => a.1.path ≤ b.1.path do
+    match steps[d.path.toNat]? with
+    | some known => unless known == step d e do throw <| .userError s!"{p.name}: {repr d} has the path of another"
+    | none =>
+      unless d.path.toNat == steps.length && !steps.contains (step d e) do
+        throw <| .userError s!"{p.name}: {repr d} has not the next number"
+      steps := steps ++ [step d e]
+
 unsafe def run (folder : Option System.FilePath) (p : Project) (expected : Option DeclView) (errors : List Item) :
     IO Unit := do
+  numbered p
   let mut st : State := {}
   for i in p.items do
     st ← solve p i [] st
@@ -339,8 +359,9 @@ def loops : Project :=
   infer := []
   cycles := [[.cls d, .cls child], [.alias ints none]] }
 
-def baseD : DeclId := ⟨1, 2⟩
-def childInts : DeclId := ⟨2, 20⟩
+/-- The same way as to `d`, in another file. -/
+def baseD : DeclId := ⟨1, d.path⟩
+def childInts : DeclId := ⟨2, 26⟩
 
 /-- The parser has skipped a line among the members of `Main`, which may have
 declared `Nowhere`. So nobody reports that there is none. -/
@@ -379,8 +400,8 @@ def project : Project where
   lists := []
   bounds := []
   aliases := [(hud, .preload 0 "hud.tscn")]
-  written := [((message, .value), n "String"), ((⟨1, 1⟩, .value), n "int"), ((⟨2, 3⟩, .result), n "void"),
-    ((⟨2, 3⟩, .param 0), n "int"), ((SceneSample.text, .value), n "int"), ((skin, .value), .option 0 (n "StyleBox")),
+  written := [((message, .value), n "String"), ((⟨1, 7⟩, .value), n "int"), ((⟨2, 10⟩, .result), n "void"),
+    ((⟨2, 10⟩, .param 0), n "int"), ((SceneSample.text, .value), n "int"), ((skin, .value), .option 0 (n "StyleBox")),
     ((align, .value), .member 0 (n "BoxContainer") (nameOf "AlignmentMode")), ((side, .value), n "Side")]
   infer := [((hud, .value), fun v => match v.fact (.resource (some 2) "hud.tscn") with
       | .scene (some c) => some (.packedScene (.cls c []))
@@ -412,7 +433,8 @@ and through an alias (§2.3). And constants with the name of a type parameter: o
 parameter and a value in one class, the value counts. -/
 namespace Names
 
-def decl (path : Nat) : DeclId := ⟨1, path.toUInt32⟩
+/-- The `i`-th of the file, after the six paths of the prelude. -/
+def decl (i : Nat) : DeclId := ⟨1, if i = 0 then 0 else (6 + i).toUInt32⟩
 
 def aliases : List (String × Written) :=
   [("Scene", n "PackedScene"), ("NodeScene", ap "PackedScene" ["Node"]), ("List", n "Array"), ("Ints", ap "Array" ["int"]),

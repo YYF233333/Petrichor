@@ -8,8 +8,7 @@ Front.Wire.
 
 C++ gets no `Issue`. The call that finds one makes its text, so the names and types
 in it are among what the call has asked for, and the report is made again when one
-of them changes. What C++ stores without looking into it is `sized`: the count of
-its bytes stands before it.
+of them changes.
 -/
 
 namespace Out
@@ -85,6 +84,13 @@ structure SavedSaid where
 
 def SavedOut.said (v : DeclView) (o : SavedOut) : SavedSaid := ⟨o.diags.map (·.shown v), o.uses⟩
 
+/-- The types as messages show them, or as they can be written in the declaration
+`at_`: none for one that has no name there. -/
+def texts (v : DeclView) (at_ : Option DeclId) (ts : List View) : List (Option String) :=
+  ts.map fun t => match at_ with
+    | none => some (v.shown t)
+    | some d => (v.writeAt { decl := d } t.ty).map v.source
+
 end Out
 
 namespace Front.Wire
@@ -153,13 +159,13 @@ def cut : Codec (Option (UInt32 × UInt32)) := option (word.pair word)
 def mark : Codec Mark := (word.pair cut).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.node, x.cut)) (fun _ => rfl)
 
 def use : Codec Use :=
-  (mark.pair (symbol.pair (option (sized view)))).iso (fun (a, b, c) => ⟨a, b, c⟩)
+  (mark.pair (symbol.pair (option view))).iso (fun (a, b, c) => ⟨a, b, c⟩)
     (fun x => (x.mark, x.symbol, x.type)) (fun _ => rfl)
 
 def savedName : Codec SavedName :=
   (savedSpot.pair (cut.pair symbol)).iso (fun (a, b, c) => ⟨a, b, c⟩) (fun x => (x.spot, x.cut, x.symbol)) (fun _ => rfl)
 
-def local_ : Codec Local := (word.pair (sized view)).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.node, x.type)) (fun _ => rfl)
+def local_ : Codec Local := (word.pair view).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.node, x.type)) (fun _ => rfl)
 
 /-! ## The results -/
 
@@ -171,7 +177,7 @@ def declSaid : Codec DeclSaid :=
     (fun (a, b, c, d) => ⟨a, b, c, d⟩) (fun x => (x.reports, x.uses, x.same, x.because)) (fun _ => rfl)
 
 def bodySaid : Codec BodySaid :=
-  ((list shown).pair ((list use).pair ((list local_).pair (sized summary)))).iso
+  ((list shown).pair ((list use).pair ((list local_).pair summary))).iso
     (fun (a, b, c, d) => ⟨a, b, c, d⟩) (fun x => (x.reports, x.uses, x.locals, x.summary)) (fun _ => rfl)
 
 def fileSaid : Codec FileSaid :=
@@ -181,7 +187,21 @@ def fileSaid : Codec FileSaid :=
 def savedSaid : Codec SavedSaid :=
   ((list shown).pair (list savedName)).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.reports, x.uses)) (fun _ => rfl)
 
-/-- The substitutes for the items of a cycle, in their order. -/
+/-- For `PETRICHOR_FRONT_PROBE`. -/
+def probe : Codec Probe :=
+  ((option view).pair ((option view).pair (list (symbol.pair view)))).iso
+    (fun (a, b, c) => ⟨a, b, c⟩) (fun x => (x.type, x.wants, x.locals)) (fun _ => rfl)
+
+/-- For `PETRICHOR_FRONT_TEXTS`: the declaration in which the types are to be
+written, or none for how messages show them. -/
+def texts : Codec (Option DeclId × List View) := (option declId).pair (list view)
+
+/-- For `PETRICHOR_FRONT_SAVED`: a scene or resource file, or none for the
+autoloads. -/
+def savedInput : Codec (Option UInt32) := option word
+
+/-- What stands in the place of the items of a cycle, in their order, each `sized`:
+C++ stores it without looking into it. -/
 def substitutes : (is : List Item) → ((i : Item) → i.Ans) → ByteArray → ByteArray
   | [], _, b => b
   | i :: is, of, b => substitutes is of ((sized (result i)).put (of i) b)
