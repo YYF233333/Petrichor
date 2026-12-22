@@ -1,92 +1,23 @@
 import Front.Judge
 import Front.OutSample
-import Front.Proof.Hier
+import Front.Proof.Reads
+import Front.Proof.Sample
 
 /-
 The form of `Front.Judge`, tried on the points where a checker could stop being
 quiet:
 
-- a function of `DeclView.hier` that is used as it is makes a second error
-  (`naive_not_quiet`), and with the items that it reads it does not
-  (`nearest_reads`, `careful_quiet`);
+- a relation between types that is used as it is makes a second error
+  (`naive_not_quiet`), and with the headers that it rests on it does not
+  (`careful_quiet`);
 - a checker of a small language with locals and branches is quiet as it is
   written (`check_quiet`).
 -/
 
 namespace Out.Trial
 open Types
-open Front (DeclView Item nativeBase nativeFrom)
+open Front (DeclView Item)
 open Front.Sample (legal broken nameOf)
-
-/-! ## A relation of the declarations -/
-
-/-- The class above `d`. -/
-def up (v : DeclView) (d : DeclId) : Option ClassApp := (v.hier.cls? (.script d)).bind (·.base)
-
-/-- The items of the class `c` and of those above it, up to the first class of
-the engine. -/
-def chain (v : DeclView) : Nat → ClassRef → List Item
-  | 0, _ | _, .engine _ => []
-  | k + 1, .script d =>
-    (if (v.decl? d).isSome then [.cls d] else []) ++ (up v d).elim [] fun b => chain v k b.cls
-
-def depthOf (v : DeclView) (d : DeclId) : Nat := (v.item (.cls d)).says.depth
-
-/-- The nearest engine class of `d`, by its depth. -/
-def nearest (d : DeclId) (v : DeclView) : NameId := nativeFrom v.hier (depthOf v d) (.script d)
-
-def nearestReads (d : DeclId) (v : DeclView) : List Item := .cls d :: chain v (depthOf v d) (.script d)
-
-theorem up_same {v w : DeclView} (f : v.fact = w.fact) (d : DeclId)
-    (h : (v.decl? d).isSome = true → v.item (.cls d) = w.item (.cls d)) : up v d = up w d := by
-  have fd : w.decl? d = v.decl? d := by simp [DeclView.decl?, f]
-  simp only [up, DeclView.hier, DeclView.cls?, fd]
-  cases e : v.decl? d with
-  | none => simp [f]
-  | some x =>
-    have := h (by simp [e])
-    simp only [this]
-    split <;> rfl
-
-theorem chain_same {v w : DeclView} (f : v.fact = w.fact) :
-    ∀ k c, (∀ i ∈ chain v k c, v.item i = w.item i) →
-      chain v k c = chain w k c ∧ nativeFrom v.hier k c = nativeFrom w.hier k c
-  | 0, .engine _, _ | _ + 1, .engine _, _ => by simp [chain, nativeFrom]
-  | 0, .script _, _ => by simp [chain, nativeFrom, DeclView.hier, DeclView.name, f]
-  | k + 1, .script d, h => by
-    have fd : w.decl? d = v.decl? d := by simp [DeclView.decl?, f]
-    have u : up v d = up w d := up_same f d fun s => h _ (by simp [chain, s])
-    have ih : ∀ b, up v d = some b → _ := fun b e =>
-      chain_same f k b.cls fun i m => h i (by simp only [chain, e]; exact List.mem_append_right _ m)
-    simp only [chain, nativeFrom, fd]
-    simp only [show ∀ x : DeclView, (x.hier.cls? (.script d)).bind (·.base) = up x d from fun _ => rfl, ← u]
-    cases e : up v d with
-    | none => simp [DeclView.hier, DeclView.name, f]
-    | some b => simp [ih b e]
-
-theorem chain_firm (v : DeclView) : ∀ k c, ∀ i ∈ chain v k c, firm i = true
-  | 0, _, _, h => by simp [chain] at h
-  | _ + 1, .engine _, _, h => by simp [chain] at h
-  | k + 1, .script d, i, h => by
-    simp only [chain, List.mem_append] at h
-    rcases h with h | h
-    · split at h
-      · cases List.mem_singleton.mp h; rfl
-      · cases h
-    · cases e : up v d with
-      | none => simp [e] at h
-      | some b => exact chain_firm v k b.cls i (by simpa [e] using h)
-
-theorem nearest_reads (d : DeclId) : ReadsOnly (nearestReads d) (nearest d) where
-  firm v i m := by
-    rcases List.mem_cons.mp m with rfl | m
-    · rfl
-    · exact chain_firm v _ _ i m
-  same v w f h := by
-    have c := h _ (.head _)
-    have dep : depthOf v d = depthOf w d := by simp [depthOf, c]
-    have := chain_same f (depthOf v d) (.script d) fun i m => h i (.tail _ m)
-    exact ⟨by simp only [nearestReads]; rw [this.1, dep], by simp only [nearest]; rw [this.2, dep]⟩
 
 /-! ## `Broken` as a `Node`
 
@@ -97,17 +28,19 @@ is wanted. -/
 def place : Place := ⟨.body code, .node 0⟩
 where code : Front.BodyId := ⟨Front.Sample.dGet, .func⟩
 
+def brokenTy : Ty := .cls (.script broken) []
+def nodeTy : Ty := .cls (.engine (nameOf "Node")) []
+
 def wrongClass : Diag := ⟨.notType, .code place, []⟩
 
 /-- A check that a `Broken` is a `Node`, on the answer as it stands. -/
 def naive (v : DeclView) : List Diag :=
-  if nearest broken v = nameOf "Node" then [] else [wrongClass]
+  if sub v.hier [] brokenTy nodeTy then [] else [wrongClass]
 
-/-- The same, with the items that the answer rests on. -/
+/-- The same, with the headers that the answer rests on. -/
 def careful : Move (Table Unit Unit) :=
   .write (do
-    let n ← Judge.rests (nearestReads broken) (nearest broken) (nearest_reads broken)
-    if n = nameOf "Node" then pure () else Judge.refuse (α := Unit) .notType place)
+    if ← Judge.rests _ _ (Front.sub_reads [] brokenTy nodeTy) then pure () else Judge.refuse (α := Unit) .notType place)
     (fun _ s => s) (fun _ l => l)
 
 /-- The view once `Nowhere` has been corrected. -/
@@ -117,8 +50,24 @@ def mended : DeclView :=
           else legal.item (.cls d)
       | i => legal.item i }
 
+theorem classes_above : (Front.Sample.classes.all fun (_, h) => h.fault ||
+    ((legal.classFault h.says.base.cls).isEmpty && (legal.ifacesFault h.says.implements).isEmpty)) = true := by
+  decide +kernel
+
 theorem mends : legal.Mends mended where
   facts := rfl
+  above :=
+    { cls := fun c f => by
+        have e : legal.item (.cls c) = (Front.Sample.classes.lookup c).getD ⟨default, true⟩ := rfl
+        cases k : Front.Sample.classes.lookup c with
+        | none => rw [e, k] at f; cases f
+        | some h =>
+          rw [e, k] at f ⊢
+          have := List.all_eq_true.mp classes_above _ (Front.Sample.mem_of_lookup k)
+          simp only [Option.getD_some] at f ⊢
+          simpa [f] using this
+      iface := fun _ _ => rfl
+      host := Front.Sample.facts_ok.host_above }
   items i := by
     cases i with
     | cls d =>

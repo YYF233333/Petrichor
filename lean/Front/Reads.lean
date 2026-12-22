@@ -1,0 +1,76 @@
+import Front.Judge
+import Types.Dec.Order
+
+import Front.Judge
+import Types.Dec.Order
+
+/-
+What the relations between types rest on (`Judge.rests`), one function for each
+way through the declarations and not for each relation.
+
+`lows` is the way upwards. A relation climbs from the lower of two types, so it
+needs the headers of the classes and interfaces that stand there, and nothing of
+those that it climbs to: a `Foo` is no `Broken` whatever is wrong above `Broken`.
+Behind the parameters of a function the two sides change places.
+
+`lows` can name a header that the relation does not come to ask for, as it does
+not know where that stops. Two things follow:
+
+- **No circle comes of it.** Such a header is of stratum 2 and waits only for
+  others of that kind (`lows_stratum`), while who uses a relation works for an
+  item above that. It cannot be otherwise: the header calls are in
+  `Front.Resolve`, which this module imports.
+- **An error can be held back.** Where a `Result[int, Broken]` is given for a
+  `Result[String, Node]`, `int` for `String` is wrong whatever `Broken` is. But
+  the header of `Broken` has a fault, so there is no answer and no report, until
+  that one is repaired. This is a choice: an error too few, next to one that has
+  to be repaired anyway, for a function that is the same for every relation.
+-/
+
+namespace Front
+open Types
+
+section
+-- `own d`: the class `d` is of this language, so it has a header.
+variable (own : DeclId → Bool) (Δ : Env)
+
+def clsRead : ClassRef → List Item
+  | .script d => if own d then [.cls d] else []
+  | .engine _ => []
+
+def upperRead : Upper → List Item
+  | .cls a => clsRead own a.cls
+  | .iface a => [.iface a.iface]
+
+mutual
+
+/-- The headers that a relation climbs from in a type that is the lower side, or
+with `low = false` the upper one. Type arguments of classes, arrays and
+dictionaries are compared as they are, so nothing in them is climbed from. -/
+def lows (low : Bool) : Ty → List Item
+  | .cls c _ => if low then clsRead own c else []
+  | .iface i _ => if low then [.iface i] else []
+  | .param p => if low then (Δ.bound? p).elim [] fun b => b.uppers.flatMap (upperRead own) else []
+  | .option t | .task t | .settled t | .packedScene t => lows low t
+  | .result t e => lows low t ++ lows low e
+  | .func _ ps qs r t => lowsAll (!low) ps ++ lowsAll (!low) qs ++ lowsRest (!low) r ++ lows low t
+  | _ => []
+
+def lowsAll (low : Bool) : List Ty → List Item
+  | [] => []
+  | t :: ts => lows low t ++ lowsAll low ts
+
+def lowsRest (low : Bool) : Option Ty → List Item
+  | none => []
+  | some t => lows low t
+
+end
+end
+
+/-- What `s ≤ t` and `s ⊑ t` rest on, in the scope `Δ`. -/
+def orderReads (Δ : Env) (s t : Ty) (v : DeclView) : List Item :=
+  if s = t then [] else
+    let own d := (v.decl? d).isSome
+    lows own Δ true s ++ lows own Δ false t
+
+end Front
