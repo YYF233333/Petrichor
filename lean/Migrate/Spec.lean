@@ -151,7 +151,11 @@ def Choice.value : Choice → Value
 
 /-- `t` has a legal shape and no type parameter, and no interface occurs in
 it. GDScript has no interfaces and no type parameters, and with an interface
-the least type above two classes need not exist. -/
+the least type above two classes need not exist.
+
+That type arguments meet their constraints, and that a scene's root is a `Node`
+(02:170, 02:285), is not asked here, as every type that the checker gives does.
+The least type above two such scenes has its root at `Node` or below. -/
 structure Plain (H : Hier) (t : Ty) : Prop where
   shaped  : ShapedTy H [] t
   noIface : ∀ i as, ¬ Occurs (.iface i as) t
