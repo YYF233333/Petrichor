@@ -23,7 +23,12 @@ Closure totality, axiom, and full-export coverage gate for exported Lean product
    elaboration if ANY repository `@[export]` declaration is omitted from the
    audited root list (or if any listed root lacks `@[export]`).
 -/
-import Lean
+import Lean.Elab.Command
+import Lean.Util.CollectAxioms
+import Lean.Compiler.CSimpAttr
+import Lean.Compiler.ImplementedByAttr
+import Lean.Compiler.ExternAttr
+import Lean.Compiler.ExportAttr
 
 namespace CheckTotal
 open Lean
