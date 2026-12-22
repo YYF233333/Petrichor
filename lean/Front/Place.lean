@@ -138,6 +138,9 @@ inductive Reason where
   /-- Something is missing in the source of this file, or was skipped, and the
   parser has reported it. -/
   | syntax (file : UInt32)
+  /-- The compiler has found a mistake of its own there, and reports it
+  (`Issue.internal`). -/
+  | internal (at_ : Place)
   deriving DecidableEq, Repr, Inhabited
 
 end Out

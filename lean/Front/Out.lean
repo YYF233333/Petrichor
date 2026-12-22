@@ -99,6 +99,7 @@ Until the checker's part is proved, tests run `bodyChecks` on every output. -/
 answer failed, or the parser has reported one. -/
 def Reason.holds (v : DeclView) (broken : UInt32 → Bool) (diags : List Diag) : Reason → Bool
   | .here s => diags.any fun d => d.isError && d.at_ == .code s
+  | .internal s => diags.any fun d => d.issue matches .internal _ && d.at_ == .code s
   | .item i => i.failed (v.item i)
   | .syntax file => broken file
 
@@ -194,6 +195,14 @@ theorem BodyOk.program_or_item {v : DeclView} {broken : UInt32 → Bool} {b : Bo
       simp only [Reason.holds, List.any_eq_true, Bool.and_eq_true] at holds
       obtain ⟨x, m, isError, _⟩ := holds
       simp [clean x m] at isError
+    | internal s =>
+      simp only [Reason.holds, List.any_eq_true, Bool.and_eq_true] at holds
+      obtain ⟨x, m, isInternal, _⟩ := holds
+      have := clean x m
+      unfold Diag.isError at this
+      split at isInternal
+      · rename_i e; simp [e, Issue.severity] at this
+      · cases isInternal
     | item i => exact .inr ⟨i, by simp, holds⟩
     | «syntax» f => simp [Reason.holds, whole f] at holds
 
@@ -220,7 +229,7 @@ inductive Worked : List ((i : Item) × Answer i) → Prop where
       Worked done → (i.failed a.ans = true → a.diags.any Diag.isError = true ∨ a.because ≠ []) →
       (∀ w ∈ a.because, match w with
         | .item j => ∃ b, ⟨j, b⟩ ∈ done ∧ j.failed b.ans = true
-        | .here s => ∃ d ∈ a.diags, d.isError = true ∧ d.at_ = .code s
+        | .here s | .internal s => ∃ d ∈ a.diags, d.isError = true ∧ d.at_ = .code s
         | .syntax _ => True) →
       Worked (⟨i, a⟩ :: done)
 
@@ -253,7 +262,7 @@ theorem leads {done : List ((i : Item) × Answer i)} (h : Worked done) :
       · obtain ⟨w, ws, e⟩ := List.exists_cons_of_ne_nil ne
         have hw := holds w (by simp [e])
         cases w with
-        | here s =>
+        | here s | internal s =>
           obtain ⟨d, hd, he, _⟩ := hw
           exact ⟨_, .head _, .refl _, .inl ⟨d, hd, he⟩⟩
         | «syntax» f => exact ⟨_, .head _, .refl _, .inr ⟨f, by simp [e]⟩⟩

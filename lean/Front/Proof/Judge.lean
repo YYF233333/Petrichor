@@ -11,6 +11,8 @@ quiet:
   (`naive_not_quiet`), and with the headers that it rests on it does not
   (`careful_quiet`);
 - a demand on a type may go through fields that have an error (`demands`);
+- whether two types exclude each other is asked only where no error could be the
+  reason;
 - a checker of a small language with locals and branches is quiet as it is
   written (`check_quiet`).
 -/
@@ -234,6 +236,31 @@ def demands (t : Ty) : Move (Table Unit Unit) :=
 
 #guard ((demands (.struct_ Front.Sample.s [])).run legal fun _ => .ok ()).2 = []
 #guard ((demands nodeTy).run legal fun _ => .ok ()).2.map (·.issue) = [.lacks nodeTy .ord]
+
+/-! ## Two types of objects
+
+`canMeet` has no definition yet (`lean/Types/Dec/Meet.lean`), so what is tried
+here is when it is asked. -/
+
+section
+open Front.Sample (base child d broken main app)
+
+private def obj (d : DeclId) : Ty := .cls (.script d) []
+
+/-- `[T: A & B]` -/
+private def below (a b : DeclId) : Env := [⟨⟨main, 0⟩, { uppers := [.cls (app (.script a)), .cls (app (.script b))] }⟩]
+
+#guard Front.meetOpen [] (obj d) (obj base) legal
+-- Nothing is said of `Broken`, whose base is not found.
+#guard !Front.meetOpen [] (obj broken) (obj base) legal
+#guard legal.known [] (.prop (obj d) none) matches .prop ..
+#guard legal.known [] (.prop (obj broken) none) matches .unknown
+-- `D extends Base`, but no object is a `Base` and a `Child`, so inside
+-- `func f[T: Base & Child](x: T)` nothing is said of `x is D`.
+#guard Front.meetOpen (below base d) (.param ⟨main, 0⟩) (obj d) legal
+#guard !Front.meetOpen (below base child) (.param ⟨main, 0⟩) (obj d) legal
+
+end
 
 /-! ## A small language with state -/
 

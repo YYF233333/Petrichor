@@ -72,6 +72,21 @@ abbrev bareDict : Ty := .builtin .bareDict
 #guard alone [lit, el (arr int), el (arr flt)] = is (arr bareArr)
 #guard alone [lit, el (arr int), el bareArr] = is (arr bareArr)
 #guard alone [lit, el (arr int), el (.dict str int)] = is bareArr
+-- 03:23, 06:18: an `Array[int?]`, which `names.map(func(n): return hp.get(n))`
+-- gives, goes into no `Array` and into no array that the host can hold.
+#guard alone [w (arr (opt int))] = is (arr (opt int))
+#guard alone [w (arr (opt int)), w (arr (opt int))] = is (arr (opt int))
+#guard alone [w (arr (opt int)), w (arr int)] = isVariant
+#guard alone [w (arr (opt int)), w bareArr] = isVariant
+#guard alone [w (arr (Pair int int)), w (arr int)] = isVariant
+#guard alone [w (arr (opt Button)), w (arr int)] = is bareArr
+#guard alone [w (.dict str (opt int)), w (.dict str int)] = isVariant
+#guard alone [w (.dict var int), w (.dict str int)] = isVariant
+#guard alone [w (.dict str int), w (.dict name int)] = is bareDict
+#guard alone [lit, el (arr (opt int))] = is bareArr
+#guard alone [lit, el (arr (opt int)), el (arr int)] = is bareArr
+#guard alone [lit, el int, w (arr (opt int))] = isVariant
+#guard alone [lit, el int, w (arr flt)] = is bareArr
 -- Functions of two signatures.
 #guard alone [lit, el (fn [int]), el (fn [int])] = is (arr (fn [int]))
 #guard alone [lit, el (fn [Node]), el (fn [Node2D])] = is bareArr
@@ -213,6 +228,24 @@ def nest (i : Ty) (o : Option Ty) (more : List (Slot × Fact Slot)) : Facts Unit
   some #[.typed bareArr]
 #guard round G (facts 1 [(0, lit), (0, el int)]) #[.typed bareArr] = none
 #guard round G (facts 1 [(0, w int)]) #[.variant] = none
+
+/-! ## A whole script
+
+`turret.gd` in SpecAudit/Migrate.lean, while the type of `who` in
+`seen.append(who)` is `v`. The slots are `target`, `seen`, the loop variable `b`,
+the parameter `who`, `before`, the result of `aim`, and `old`. -/
+
+def turret (v : Value) : List (Slot × Fact Slot) :=
+  [(0, .put .whole .null), (1, lit), (2, w Control), (3, .flow 2), (3, w Node2D), (6, .flow 5),
+    (6, .held Node), (4, .flow 0), (0, .flow 3), (1, .put .elem v), (5, .flow 4)]
+
+-- The first round knows `b`, and of `who` only what does not come from a slot.
+#guard round G (facts 7 (turret .open_)) (fresh (facts 7 (turret .open_))) =
+  some #[.undecided, .undecided, .typed Control, .typed Node2D, .undecided, .undecided, .undecided]
+-- `var target: Node?`, `var seen: Array[Node]`, `b: Control`, `who: Node`
+#guard solved 7 (turret (.of Node)) =
+  some [.typed (opt Node), .typed (arr Node), .typed Control, .typed Node, .typed (opt Node),
+    .typed (opt Node), .typed (opt Node)]
 
 /-! 100000 slots in one chain of assignments, and 100000 values in one slot. Time
 that grows with the square of either does not finish within the limit. -/

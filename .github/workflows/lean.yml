@@ -71,6 +71,7 @@ jobs:
         working-directory: .
         run: python tests/front/coverage.py && python tests/front/diagnostics.py && python tests/front/parts.py
       - run: lean --version
+      - run: python ../tools/check_lean_modules.py
       - run: lake build
       # The test programs read their cases from ../tests.
       - run: lake exe corek-test

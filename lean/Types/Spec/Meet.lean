@@ -11,12 +11,24 @@ namespace Types
 
 /-! ## Constraints and methods -/
 
-/-- `args` meet every constraint of `ps` (02:285). -/
+/-- By its constraints, only a type of which a value can be built stands for the
+parameter `p` (03:315): an object, one that crosses to the host, or one that
+`Default` accepts, which asks for this. `Satisfies.builds` proves it. `Ord` is
+none of these: `struct Loop: var next: Loop` compares by its field, and has no
+value (`SpecAudit.ord_builds_nothing`). -/
+def Env.builds (Δ : Env) (p : TypeParamId) : Prop :=
+  ∃ b, Δ.bound? p = some b ∧
+    (b.uppers ≠ [] ∨ .default ∈ b.caps ∨ .native ∈ b.caps ∨ .nativeKey ∈ b.caps)
+
+/-- `args` meet every constraint of `ps` (02:285). A generic body may make the
+default value of an `X: Default`, so a value of the argument has to be one
+that can be built (03:315). -/
 def Satisfies (H : Hier) (Δ : Env) (ps : List TypeParam) (args : List Ty) : Prop :=
   args.length = ps.length ∧
   ∀ p a, (p, a) ∈ ps.zip args →
     (∀ u ∈ p.bound.uppers, Sub H Δ a (u.ty.subst (.of ps args))) ∧
-    (∀ c ∈ p.bound.caps, Has H Δ c.facet a)
+    (∀ c ∈ p.bound.caps, Has H Δ c.facet a) ∧
+    (.default ∈ p.bound.caps → Finite H Δ.builds a)
 
 def TypeParam.ty (p : TypeParam) : Ty := .param p.id
 
@@ -24,10 +36,20 @@ def TypeParam.ty (p : TypeParam) : Ty := .param p.id
 def MethodSig.at (m : MethodSig) (qs : List TypeParam) : FuncSig :=
   m.sig.subst (.of m.typeParams (qs.map TypeParam.ty))
 
-def MethodSig.subst (σ : Subst Unit) (m : MethodSig) : MethodSig where
-  typeParams := m.typeParams.map fun p =>
-    { p with bound := { p.bound with uppers := p.bound.uppers.map (·.subst σ) } }
-  sig := m.sig.subst σ
+/-- The `i`-th own type parameter of a method, once the declaration around it
+has its type arguments. No source declares it. -/
+def ownParam (i : Nat) : TypeParamId := ⟨⟨0xFFFFFFFF, 0xFFFFFFFF⟩, i⟩
+
+/-- The method of a declaration with type arguments. Its own type parameters
+get names of their own in the same step, since an argument may mention the
+parameter that the method declares (02:310): in `func f[T](x: A, y: Cell[T])`
+of `class Cell[A]`, `y.f` takes the caller's `T` for `A`, and any type for its
+own `T`. -/
+def MethodSig.subst (σ : Subst Unit) (m : MethodSig) : MethodSig :=
+  let σ := m.typeParams.zipIdx.map (fun p => (p.1.id, .param (ownParam p.2))) ++ σ
+  { typeParams := m.typeParams.zipIdx.map fun p =>
+      ⟨ownParam p.2, { p.1.bound with uppers := p.1.bound.uppers.map (·.subst σ) }⟩
+    sig := m.sig.subst σ }
 
 /-- Method `F` may override or implement `G` (02:203-207): both have the same
 number of type parameters, what `G` declares of them proves what `F` asks for,
@@ -43,6 +65,7 @@ def Fulfils (H : Hier) (Δ : Env) : MemberKind → MemberKind → Prop
   | .prop u _, .prop t none => Keeps H Δ u t
   | .prop u w, .prop t (some t') => Keeps H Δ u t ∧ ∃ v, w = some v ∧ Keeps H Δ t' v
   | .signal ps, .signal qs => ps = qs
+  | .unknown, _ | _, .unknown => True
   | _, _ => False
 
 /-! ## Common bounds (03:45-46)
@@ -121,6 +144,7 @@ def MemberKind.subst (σ : Subst Unit) : MemberKind → MemberKind
   | .prop r w => .prop (r.subst σ) (w.map (Ty.subst σ))
   | .signal ps => .signal (ps.map (Ty.subst σ))
   | .other => .other
+  | .unknown => .unknown
 
 /-- The declaration `u` applies, with its type arguments put in: what it says
 itself about the name `n`. -/
@@ -146,26 +170,25 @@ def Demands (H : Hier) (Δ : Env) (n : NameId) (s u : Ty) (m : Member) : Prop :=
   Asks H Δ s u ∧ Declares H n u m
 
 /-- No class below can give another member for this one: every member of a
-class except an instance method that may be overridden (02:210, 02:66). What
-an interface says is a requirement. -/
+class except an instance method that may be overridden (02:210, 02:66), which
+one with an error may be. What an interface says is a requirement. -/
 def IsFixed (u : Ty) (m : Member) : Prop :=
-  (∃ c as, u = .cls c as) ∧ ∀ sig, m.kind ≠ .method sig false
+  (∃ c as, u = .cls c as) ∧ m.kind ≠ .unknown ∧ ∀ sig, m.kind ≠ .method sig false
 
-/-- The `i`-th type parameter that several methods are compared under. No
-source declares it. -/
-def sharedParam (i : Nat) : TypeParamId := ⟨⟨0xFFFFFFFF, 0xFFFFFFFF⟩, i⟩
-
-/-- Names for the type parameters of methods that have `n` of them each
-(02:207). A parameter that one of the methods constrains to a class or an
-interface is an object. -/
-def Hier.shared (H : Hier) (ms : List MethodSig) (n : Nat) : List TypeParam :=
-  (List.range n).map fun i =>
-    { id := sharedParam i
-      bound :=
-        { uppers :=
-            if ms.any fun m => (m.typeParams[i]?).any (!·.bound.uppers.isEmpty) then
-              [.cls ⟨.engine H.objectId, []⟩]
-            else [] } }
+/-- `Γ` has one type parameter for the `i`-th ones of all methods `ms`, which
+have `n` each (02:207), with what may be known of it: the classes and
+interfaces that every method declares it to be below, in these words or by one
+further down, and that it is an object as soon as one method says so. An
+implementation that serves all of `ms` knows no more, and a base that all
+declare can exclude a type beside it (03:42). -/
+def Shares (H : Hier) (Δ : Env) (ms : List MethodSig) (n : Nat) (Γ : List TypeParam) : Prop :=
+  Γ.map (·.id) = (List.range n).map ownParam ∧
+  ∀ (i : Nat) (q : TypeParam), Γ[i]? = some q → q.bound.caps = [] ∧
+    ∀ u : Upper, u ∈ q.bound.uppers ↔
+      (u.ty = H.object ∧ ∃ m ∈ ms, ∃ p : TypeParam, m.typeParams[i]? = some p ∧
+        p.bound.uppers ≠ []) ∨
+      ∀ m ∈ ms, ∃ (p : TypeParam) (v : Upper), m.typeParams[i]? = some p ∧ v ∈ p.bound.uppers ∧
+        Sub H (Γ ++ Δ) (v.ty.subst (.of m.typeParams (Γ.map TypeParam.ty))) u.ty
 
 def MemberKind.method? : MemberKind → Option MethodSig
   | .method m _ => some m
@@ -173,16 +196,19 @@ def MemberKind.method? : MemberKind → Option MethodSig
 
 /-- One new member can do everything `ks` ask for (03:43-44). -/
 inductive OneFor (H : Hier) (Δ : Env) (ks : List MemberKind) : Prop where
+  /-- One of them has an error, and could be anything. -/
+  | unknown : .unknown ∈ ks → OneFor H Δ ks
   | signal (ps : List Ty) : (∀ k ∈ ks, k = .signal ps) → OneFor H Δ ks
   /-- Some property is writable, so the new one has its type. -/
   | writable (t : Ty) :
+      (∃ r v, .prop r (some v) ∈ ks) →
       (∀ k ∈ ks, ∃ r w, k = .prop r w ∧ Keeps H Δ t r ∧ ∀ v, w = some v → r = t ∧ v = t) →
       OneFor H Δ ks
   | readonly (rs : List Ty) :
       ks = rs.map (.prop · none) → HasLower H Δ rs → OneFor H Δ ks
-  | method (ms : List MethodSig) (n : Nat) :
+  | method (ms : List MethodSig) (n : Nat) (Γ : List TypeParam) :
       ks.map MemberKind.method? = ms.map some → (∀ m ∈ ms, m.typeParams.length = n) →
-      HasLower H (H.shared ms n ++ Δ) (ms.map fun m => (m.at (H.shared ms n)).ty) →
+      Shares H Δ ms n Γ → HasLower H (Γ ++ Δ) (ms.map fun m => (m.at Γ).ty) →
       OneFor H Δ ks
 
 /-- One object can have what `s` and what `t` ask for (03:42-44). It says

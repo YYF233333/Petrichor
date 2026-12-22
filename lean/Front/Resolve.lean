@@ -277,8 +277,10 @@ inductive Why where
   | arity (want got : Nat)
   /-- `void` stands only as a result (§2.6.1). -/
   | void
+  /-- The type after `...` is an array (§3.2.2). -/
+  | notArray (is : Ty)
   | noFile (path : String)
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 inductive Fail where
   /-- An expression for a value: an error only where a type is expected. -/
@@ -286,7 +288,7 @@ inductive Fail where
   | error (at_ : UInt32) (why : Why)
   /-- It rests on something whose error has been reported. -/
   | quiet (why : Out.Reason)
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 abbrev Res := Except Fail
 
@@ -376,7 +378,7 @@ def memberOf (sc : Scope) (find : Find) (at_ : UInt32) (x : Named) (n : NameId) 
 def restOf (at_ : UInt32) : Ty → Res (Option Ty)
   | .array t => .ok (some t)
   | .builtin .bareArray => .ok (some .variant)
-  | _ => .error (.error at_ .notType)
+  | t => .error (.error at_ (.notArray t))
 
 mutual
 
@@ -554,7 +556,7 @@ def solveIface (i : DeclId) (parents : List Written) : Header IfaceLinks × Repo
 written (§2.6.1), so it has no parameter names to keep. -/
 def solveType (d : DeclId) (p : Part) (w : Written) : Option View × Report :=
   match v.typeAt { decl := d } (p == .result) w with
-  | .ok t => (some (Ty.named [] t), {})
+  | .ok t => (some t.unnamed, {})
   | .error e => (none, e.report)
 
 /-- What an item answers when working it out leads back to itself. The call

@@ -22,7 +22,12 @@ import Front.TreeWire
 import Front.Out
 import Front.OutSample
 import Front.Reads
+import Front.Message
 import Front.Proof.OutSample
 import Front.Proof.Judge
 import Front.Proof.Quiet
 import Front.Proof.Reads
+import Front.Proof.Relations
+import Front.Proof.Common
+import Front.Proof.Meet
+import Front.Proof.Text
