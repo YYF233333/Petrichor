@@ -19,6 +19,8 @@ import Front.Proof.Resolve
 import Front.Proof.Sample
 import Front.Proof.Told
 import Front.TreeWire
+import Front.InputWire
+import Front.InputDecode
 import Front.Out
 import Front.OutSample
 import Front.Reads

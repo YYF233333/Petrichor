@@ -789,14 +789,18 @@ def Raw.isWhole (r : Raw) : Bool :=
       | .dictLiteral => r.items.all (·.kind == .dictEntry) || r.items.all (·.kind == .namedEntry)
       | _ => true
 
-/-- What the parser makes, of the shape of a tree's root. -/
-structure Raw.Valid (errors : Bool) (r : Raw) : Prop where
-  /-- Ids and tokens count from the root. -/
-  origin : r.loc.id = 0 ∧ r.loc.first = 0
+/-- What the parser makes, whatever it is part of. `errors`: the lexer or the
+parser has reported an error in the file. -/
+structure Raw.Kept (errors : Bool) (r : Raw) : Prop where
   /-- So an id names one node. -/
   ids : (r.nodes.map (·.loc.id)).Pairwise (· < ·)
   keeps : ∀ node ∈ r.nodes, node.keeps
   whole : errors = false → ∀ node ∈ r.nodes, node.isWhole
+
+/-- What the parser makes, of the shape of a tree's root. -/
+structure Raw.Valid (errors : Bool) (r : Raw) : Prop extends r.Kept errors where
+  /-- Ids and tokens count from the root. -/
+  origin : r.loc.id = 0 ∧ r.loc.first = 0
 
 /-- A tree the parser can make: a file, or a part of one. -/
 structure Tree where
