@@ -119,7 +119,8 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 1.1.1 | 字符串之外单独的 `CR` 报编译错误 | character | the carriage return
 1.1.3 | 后须紧跟换行符，中间不得有空白或注释 | character | the backslash
 1.1.3 | 没有下一有效行或合并后不合语法 | expected | the next token, or the end
-1.1.4 | 那里的 `;` 只能写在行末 | expected | what follows the ;
+1.1.4 | 块内的 `;` 只能写在行末 | expected | what follows the ;
+1.1.4 | 只分隔命名访问器 | expected | the comma, or what follows it
 1.1.5 | 超出时报编译错误 | nesting | where the limit is passed; the first ? too many
 1.2.1 | 混用报编译错误 | indent | the indentation that differs from the first one
 1.2.2 | 仅在语法要求开启缩进块的冒号 | indent | the indentation
@@ -144,6 +145,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 1.4.1.1 | 警告指令前的注解仅允许 | misplaced | the annotation's name
 1.4.1.1 | `export_group` 前不允许注解 | misplaced | the annotation of the group
 1.4.1.1 | 两者之后都须换行 | expected | what follows the directive
+1.4.1.1 | 警告指令至少有一个实参 | expected | after the name, or the )
 1.4.1.2 | 块内仅允许非静态字段 | misplaced | what cannot stand in a struct
 1.4.1.2 | 它后面须换行 | expected | what follows the string
 1.4.1.2 | 块内仅允许无初值属性要求 | misplaced | what cannot stand in an interface
@@ -157,10 +159,12 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 1.4.1.5 | 它指向泛型文件类时缺类型实参 | type_args | the string
 1.4.2 | 语句前的 `annotation` 仅允许 | misplaced | the annotation's name
 1.4.2 | 只能跟在名字、成员 `.m` | expected | the (
+1.4.2 | 括号函数类型不是值 | misplaced | the (
 1.4.2 | 同一字典字面量内禁止混用两种风格 | dict_style | the first entry in the other style
 1.4.2 | 所有位置实参必须排在具名实参之前 | param_order | the argument
 1.4.2 | 具名实参仅在结构体 | named_arg | the name
 1.4.2 | 不是类型即报编译错误 | not_type | the argument in the brackets
+1.6.1 | 后面不能再接 `.x` 之类的后缀 | expected | what follows the pattern
 1.6.2 | 末尾**最多出现一次 | rest_place | the .. that is not last
 1.6.4 | 值模式的表达式范围 | not_const | the pattern's expression
 2.1.1.2 | 须指出冲突各方的位置 | taken | in both files if both are of this language
