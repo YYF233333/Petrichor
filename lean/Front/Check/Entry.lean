@@ -10,6 +10,27 @@ tests/core-e/pending/methods.txt, has one entry for each form there that a scrip
 namespace Check.Builtin
 open Types
 
+/-! ## Bare containers
+
+A row takes an `Array[T]`. A bare array is handed to it as an `Array[Variant]`, which is only
+a borrow of it, and what such a row makes of a bare one becomes bare again with its holding. -/
+
+/-- A borrow of the value, seen as a `t`. -/
+def borrowedAs {s t : Ty} : Row [s] t where
+  name := `view
+  lent := [0]
+  loads := true
+  op _ r := do
+    let b ← modifyGet fun w => let (b, tables) := w.tables.type (.borrow r) {}; (b, { w with tables })
+    return .view b
+
+def sameAs {s t : Ty} : Row [s] t := { name := `view, op := fun _ r => pure (.view r), moves := true }
+
+def asArray (_ : Names) : Row [.builtin .bareArray] (.array .variant) := borrowedAs
+def asDictionary (_ : Names) : Row [.builtin .bareDict] (.dict .variant .variant) := borrowedAs
+def bareArray (_ : Names) : Row [.array .variant] (.builtin .bareArray) := sameAs
+def bareDictionary (_ : Names) : Row [.dict .variant .variant] (.builtin .bareDict) := sameAs
+
 /-- What an entry asks of its type variables, beside the types of its operands. A variable is
 said by its place. -/
 inductive Ask where

@@ -21,15 +21,53 @@ engine's functions, which the view knows. -/
 @[inline] def under (table : Array (List Entry)) (n : NameId) : List Entry :=
   if h : n.toNat < table.size then table[n.toNat] else []
 
+/-! ### Methods of a bare dictionary that find a key
+
+The engine finds a key in its own way there, so these go by rows of their own (§3.5.2
+point 2). -/
+
+/-- A method of a bare dictionary. -/
+def onDictionary (params : List Ty) (result : Ty) (changes : Bool) (f : Form (.builtin .bareDict :: params) result) : Entry where
+  known := fun t => if t = .builtin .bareDict then some [] else none
+  receiver := fun _ => [.builtin .bareDict]
+  params := fun _ => params
+  least := params.length
+  result := fun _ => result
+  changes := changes
+  form := fun _ given =>
+    if h : given = params.length then
+      have same : [.builtin .bareDict] ++ spread false params given = .builtin .bareDict :: params := by simp [spread, h]
+      some (same.symm ▸ f)
+    else none
+
+/-- Not here: `has_all`, and `get_or_add(k)`, which gives the default of a Variant. -/
+def byKey (n : NameId) : List Entry :=
+  let get {Γ : List Ty} (d : Form Γ (.builtin .bareDict)) (k : Form Γ .variant) := of2 Library.dict_raw_get d k
+  let D : Ty := .builtin .bareDict
+  let orElse : Form [D, .variant, .variant] .variant := .case (get (.arg 0) (.arg 1)) (fun _ => .option)
+    (.cons (.seq (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) (.arg 2)) (.cons (.arg 3) .nil))
+  match n with
+  | Front.Word.get =>
+    [onDictionary [.variant] (.option .variant) false (get (.arg 0) (.arg 1)),
+     onDictionary [.variant, .variant] .variant false
+      (.case (get (.arg 0) (.arg 1)) (fun _ => .option) (.cons (.arg 2) (.cons (.arg 3) .nil)))]
+  | Front.Word.has => [onDictionary [.variant] bool false (of2 Library.dict_raw_has (.arg 0) (.arg 1))]
+  | Front.Word.erase => [onDictionary [.variant] bool true (of2 Library.dict_raw_erase (.arg 0) (.arg 1))]
+  | Front.Word.set =>
+    [onDictionary [.variant, .variant] bool true (.seq (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) (.bool true))]
+  | Front.Word.get_or_add => [onDictionary [.variant, .variant] .variant true orElse]
+  | _ => []
+
 /-- The methods `receiver.n(...)`: those of its type that fit it, as `flatten` fits an `int??`
-and no `int?`. `Entry.known` gives the type variables that the receiver settles. Not here yet:
-bare containers. -/
+and no `int?`. `Entry.known` gives the type variables that the receiver settles. -/
 def methods (receiver : Ty) (n : NameId) : List Entry :=
   let found := match receiver with
     | .option _ => under Table.optionMethods n
     | .result .. => under Table.resultMethods n
     | .array _ => under Table.arrayMethods n
     | .dict .. => under Table.dictMethods n
+    | .builtin .bareArray => under Table.bareArrayMethods n
+    | .builtin .bareDict => under Table.bareDictMethods n ++ byKey n
     | .builtin .string => under Table.textMethods n
     | .builtin b => if b.elem?.isSome then under Table.packedMethods n else []
     | _ => []
