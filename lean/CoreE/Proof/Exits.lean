@@ -13,12 +13,6 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {fr : CoreK.Frame} {vs : List EVar} {ks : CoreK.State} {tr : List Event}
   {evs : List EV} {as : List Atom}
 
-/-- The code at this position implements the configuration, including any
-leading steps of the lowering that emit no instructions. -/
-def Direct (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
-    (c : Cfg) (fr : CoreK.Frame) : Prop :=
-  ∃ b, ke.blocks[fr.block]? = some b ∧ Impl cx ke T W c (b.stmts.toList.drop fr.pc) b.edge
-
 /-- An exit releases the remaining holdings in reverse
 order, or hand them on in their original order for a final entry. -/
 theorem exit_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)

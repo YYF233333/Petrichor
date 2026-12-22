@@ -10,45 +10,6 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {es : Array Entry} {h : THost} {σ : Nat → VarId} {st : State} {c : Cfg}
   {fr : CoreK.Frame} {vs : List EVar} {blk : Block}
 
-/-- The arm first binds its payload, then passes it to the block parameter.
-Both writes preserve the variables the waiting frame still needs. -/
-private theorem park_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    {a : Atom} {l : Loc} (hc : c.ctl = .park a l) (hb : ke.blocks[fr.block]? = some blk)
-    {z y : VarId} {t : Target} (hzB : #[z] ∈ blk.edge.armBinds.toList) (ht : t ∈ blk.edge.targets.toList)
-    (hz : z ∉ c.live) (hy : y ∉ c.live) (ha : t.args = #[.var z]) (hp : Params ke T t.block.toNat [y])
-    (tag : String) (v : Value) :
-    ∃ f, takeArm (kprog cx es) fr { tag, binds := #[z], target := t } [v] [] = .ok f ∧
-      f.block = t.block.toNat ∧ f.pc = 0 ∧ Agrees cx ke T W eid σ st c f vs ∧
-      VAgree (Match.ctx σ st c f) { v } (.var y) := by
-  obtain ⟨b, htb, hps⟩ := hp
-  have hym : (y, T y) ∈ b.params.toList := by simp [hps]
-  have hzv : z.toNat < fr.env.size := by
-    rw [A.envSize]
-    exact (S.lowered.binds _ _ hb).2.2 _ hzB _ (by simp)
-  have hyv : y.toNat < fr.env.size := by
-    rw [A.envSize]
-    exact (S.lowered.binds _ _ htb).1 _ hym
-  have hreg : ∀ todo n, c.ctl ≠ .clean todo n := by simp [hc]
-  obtain ⟨Az, -⟩ := bind_fresh A hreg (zs := [z]) (by simpa using hz)
-    (fun b0 h0 => by simpa using (S.lowered.inputs _ _ _ hb h0).2.2.2 _ hzB _ (by simp)) [v]
-  obtain ⟨Ay, -⟩ := bind_fresh Az hreg (zs := [y]) (by simpa using hy) (by
-    intro b0 h0
-    have hne := (S.lowered.inputs _ _ _ hb h0).1 _ ht
-    simpa using (S.lowered.inputs _ _ _ htb h0).2.1 (fun e => hne (UInt32.toNat_inj.mp e)) _ hym) [v]
-  let f : CoreK.Frame :=
-    { fr with block := t.block.toNat, pc := 0, env := Env.bind (Env.bind fr.env [z] [v]) [y] [v] }
-  refine ⟨f, ?_, rfl, rfl, { Ay with }, ?_, ?_, ?_⟩
-  · simp [takeArm, goto, Program.entry, A.entry, S.entry, htb, ha, hps, evalAtoms,
-      evalAtom, Env.bind_one, Env.get_set_eq hzv, f]
-  · have hsize : y.toNat < (Env.bind fr.env [z] [v]).size := by simpa using hyv
-    exact Env.get_set_eq hsize
-  · intro _ he
-    cases he
-  · intro x hx hm
-    cases hx
-    obtain ⟨s, hs, e⟩ := List.any_eq_true.mp hm
-    exact absurd (mem_live_held (List.mem_map.mpr ⟨s, hs, beq_iff_eq.mp e⟩)) hy
-
 variable {ks : CoreK.State} {tr : List Event} {v : Value} {y : VarId}
 
 private theorem deep_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
@@ -145,28 +106,28 @@ theorem step_park : CaseGoal fun _ st => ∃ t, st.ctl = .park t := by
   case stop reason store =>
     rw [← he, ← hrun]
     obtain ⟨y, hp, hy, htarget⟩ := hstop
-    obtain ⟨f, hf, hfb, hfp, A, hv⟩ := park_arm S M.toAgrees hc hb
-      (by simp [hed, Edge.armBinds]) (by simp [hed, Edge.targets]) hw hy ha₂ hp "stop" reason
+    obtain ⟨f, hf, hfb, hfp, A, _, hv⟩ := arm_lands_one S M.toAgrees (by simp [hc]) hb
+      (by simp [hed, Edge.armBinds]) (by simp [hed, Edge.targets]) ha₂ hp hw hy "stop" reason
     rw [← hfb] at htarget
     simp only [hf]
     exact Or.inl (exit_all (st := { st with store }) (ks := { ks with stack := [f], store }) S { A with } hs rfl rfl
-      (by simp) (by simp [evalAtoms, show evalAtom f.env (.var y) = some reason from hv.1]) hfp htarget)
+      (by simp) (by simp [evalAtoms, hv]) hfp htarget)
   case resume v store =>
     rw [← he, ← hrun]
     cases hfind : cx.p.sigma.callPres.find? (!·.holds cx.p.sigma store []) with
     | none =>
       obtain ⟨y, hp, hy, htarget⟩ := hresume
-      obtain ⟨f, hf, hfb, hfp, A, hv⟩ := park_arm S M.toAgrees hc hb
-        (by simp [hed, Edge.armBinds]) (by simp [hed, Edge.targets]) hz hy ha₁ hp "resume" v
+      obtain ⟨f, hf, hfb, hfp, A, _, hv⟩ := arm_lands_one S M.toAgrees (by simp [hc]) hb
+        (by simp [hed, Edge.armBinds]) (by simp [hed, Edge.targets]) ha₁ hp hz hy "resume" v
       rw [← hfb] at htarget
       have kont := A.kont
       simp only [KontOk, hc] at kont
       have A' : Agrees cx ke T W eid σ st { c with ctl := .ret [.var y] } f vs :=
         { A with kont := kont }
       simp only [(wake_check cx es store).mpr hfind, ite_true, hf]
-      have top : ({ ks with stack := [f], store } : CoreK.State) = single store f := by simp [single, hkr]
+      have top (tr) : (({ ks with stack := [f], store } : CoreK.State), tr) = single f store tr := by simp [single, hkr]
       rw [top]
-      exact checked_soon (st := { st with store }) S { A' with } rfl hrun (.cons hv .nil)
+      exact checked_soon (st := { st with store }) S { A' with } rfl hrun (.cons (.plain (c := c) hv hy) .nil)
         (by intro ev hm; cases List.mem_singleton.mp hm; intro t ht; cases ht) hfp htarget
     | some pr =>
       simp only [wake_check cx es store, hfind, reduceCtorEq, ite_false]

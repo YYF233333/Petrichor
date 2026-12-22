@@ -18,27 +18,6 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {blk : Block} {ps : List VarId} {vals : List Value} {y : Reply} {rq : Request}
   {r : UInt32} {l : Loc} {store : Store}
 
-theorem eval_bound {env : Env} (hn : ps.Nodup) (hl : ps.length = vals.length)
-    (hb : ∀ z ∈ ps, z.toNat < env.size) :
-    evalAtoms (Env.bind env ps vals) (ps.map .var) = some vals := by
-  have hget (i : Nat) (hi : i < ps.length) (hv : i < vals.length) :
-      (Env.bind env ps vals).get ps[i] = some vals[i] :=
-    Env.get_bind_at hi hv hb (fun _ _ e => hn.getElem_inj.mp e)
-  obtain ⟨ws, hw⟩ := evalAtoms_of_get (env := Env.bind env ps vals) (as := ps.map .var)
-    (fun i hi => by
-      have hi' : i < ps.length := by simpa using hi
-      rw [List.getElem_map]
-      exact ⟨_, hget i hi' (by omega)⟩)
-  obtain ⟨hlen, hg⟩ := evalAtoms_spec hw
-  rw [List.length_map] at hlen
-  rw [hw]
-  congr 1
-  apply List.ext_getElem (hlen.trans hl)
-  intro i hi hv
-  have hi' := hg i (by simp; omega) hi
-  rw [List.getElem_map] at hi'
-  exact Option.some.inj (hi'.symm.trans (hget i (by omega) hv))
-
 -- A distinct list of UInt32 variables has room for every parameter index.
 theorem give_positions {p : Program} (hn : ps.Nodup) (hl : ps.length = y.payload.size) :
     let js := (p.ownPos y.payload).toList.map UInt32.toNat
@@ -58,8 +37,6 @@ theorem give_positions {p : Program} (hn : ps.Nodup) (hl : ps.length = y.payload
   rw [eq]
   exact ⟨List.Pairwise.filter _ List.nodup_range, fun j hj => hl.symm ▸ lt j hj⟩
 
-def single (store : Store) (fr : CoreK.Frame) : CoreK.State := ⟨[fr], store, .run⟩
-
 /-- An arm binds the payload and the target block binds it again. -/
 theorem reply_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
     (hreg : ∀ todo n, c.ctl ≠ .clean todo n) (hb : ke.blocks[fr.block]? = some blk)
@@ -72,25 +49,12 @@ theorem reply_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ 
       f.pc = 0 ∧ W f.block = some (cb ps) ∧ Agrees cx ke T W eid σ st c f vs ∧
       evalAtoms f.env (ps.map .var) = some vals ∧ ps.Nodup ∧ (∀ p ∈ ps, p ∉ c.live) ∧
       (∀ yt ∈ ps.zip y.payload.toList, T yt.1 = yt.2) := by
-  obtain ⟨zs, ps, _, hz, ha, hlz, hlp, hty, hzf, hpf, hzn, hpn, ⟨b, htb, hps⟩, hw⟩ := ha
-  have hym (p) (hp : p ∈ ps) : (p, T p) ∈ b.params.toList := by rw [hps]; exact List.mem_map_of_mem hp
-  have hzv : ∀ z ∈ zs, z.toNat < fr.env.size := by
-    rw [A.envSize, ← hz]
-    exact (S.lowered.binds _ _ hb).2.2 _ hzB
-  have hpv : ∀ p ∈ ps, p.toNat < (Env.bind fr.env zs vals).size := by
-    rw [Env.size_bind, A.envSize]
-    exact fun p hp => (S.lowered.binds _ _ htb).1 _ (hym p hp)
-  obtain ⟨Az, _⟩ := bind_fresh A hreg hzf (by
-    rw [← hz]
-    exact fun b0 h0 => (S.lowered.inputs _ _ _ hb h0).2.2.2 _ hzB) vals
-  obtain ⟨Ap, _⟩ := bind_fresh Az hreg hpf (by
-    intro b0 h0 p hp
-    have hne := (S.lowered.inputs _ _ _ hb h0).1 _ ht
-    exact (S.lowered.inputs _ _ _ htb h0).2.1 (fun e => hne (UInt32.toNat_inj.mp e)) _ (hym p hp)) vals
-  let f := { fr with block := arm.target.block.toNat, pc := 0, env := Env.bind (Env.bind fr.env zs vals) ps vals }
-  have hev := eval_bound hzn (hlz.trans (Array.length_toList.trans hlen.symm)) hzv
-  refine ⟨ps, f, ?_, rfl, hw, { Ap with }, eval_bound hpn (by simpa [hlen] using hlp) hpv, hpn, hpf, hty⟩
-  simp [takeArm, goto, Program.entry, A.entry, S.entry, htb, hz, ha, hev, hps, Function.comp_def, f]
+  obtain ⟨zs, ps, _, hz, ha, hlz, hlp, hty, hzf, hpf, hzn, hpn, hp, hw⟩ := ha
+  have size {xs : List VarId} (hl : xs.length = y.payload.toList.length) : xs.length = vals.length :=
+    hl.trans (Array.length_toList.trans hlen.symm)
+  obtain ⟨f, hf, hfb, hpc, Af, _, hev⟩ :=
+    arm_lands S A hreg hb hzB ht hz ha hp hzf hpf hzn hpn (size hlz) (size hlp) ids acquired
+  exact ⟨ps, f, hf, hpc, hfb ▸ hw, Af, hev, hpn, hpf, hty⟩
 
 def acquired (st : State) (y : Reply) (vals : List Value) (js : List Nat) : List HoldE :=
   js.zipIdx.map fun (j, i) =>
@@ -407,7 +371,7 @@ theorem checked_soon (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid 
     (hc : c.ctl = .ret as) (hs : st.status = .run)
     (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as) (ht : ∀ v ∈ evs, v.Below st.tags) (hpc : fr.pc = 0)
     (hw : W fr.block = some (checkedCfg cx c (.ret as) c)) :
-    SimRelSoon cx ke T W eid es h (checked cx.p cx.e st (.ret evs), tr) (single st.store fr, tr) :=
+    SimRelSoon cx ke T W eid es h (checked cx.p cx.e st (.ret evs), tr) (single fr st.store tr) :=
   (checked_reply (tail := []) S A hc hs hv ht hpc hw).soon
     (by unfold checked; split <;> exact hs) rfl
 

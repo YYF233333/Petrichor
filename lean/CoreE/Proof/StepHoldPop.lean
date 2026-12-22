@@ -30,8 +30,9 @@ private theorem sync_go (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W e
   obtain ⟨b, hb, hi⟩ := code
   obtain ⟨hss, i, go, _, _, co, hed, hz, ⟨bg, hg, hps⟩, hw, hgo⟩ := impl_plan hi hc
   have hib : #[i] ∈ b.edge.armBinds.toList := by simp [hed, Edge.armBinds]
-  obtain ⟨Ai, hn'⟩ := bind_plan (t := 0) A hc hn (by cases n <;> exact tags) hz
-    (fun b0 h0 => (S.lowered.inputs _ _ _ hb h0).2.2.2 _ hib _ (by simp)) (.int (Int64.ofNat t))
+  obtain ⟨Ai, keep⟩ := bind_fresh A (by simp [hc]) (zs := [i]) (by simpa using hz)
+    (fun b0 h0 => (S.lowered.inputs _ _ _ hb h0).2.2.2 _ hib) [.int (Int64.ofNat t)]
+  have hn' := hn.keep (t := 0) hc keep (by cases n <;> exact tags)
   let f : CoreK.Frame :=
     { fr with block := go.toNat, pc := 0, env := Env.bind fr.env [i] [.int (Int64.ofNat t)] }
   have Af : Agrees cx ke T W eid σ st c f vs := { Ai with }
@@ -350,6 +351,16 @@ private theorem jump_step (A : Agrees cx ke T W eid σ st c fr vs)
 
 /-! Inverting the return and its two continuations. -/
 
+/-- The popped frame of a stack that is known, with every variable still in scope. -/
+private theorem pop_known (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .ret as)
+    (hn : ∀ b l r, c.sk ≠ .out b l :: r) {sf : SFrame} (hsk : c.sk = sf :: sk) :
+    ∃ f k, st.kont = f :: k ∧ FrameRel (Match.ctx σ st c fr) f sf ∧
+      Agrees cx ke T W eid σ { st with kont := k } (popCfg c sf sk) fr vs := by
+  obtain ⟨f, k, _, _, vf, ek, eq, rel, _, sub, A'⟩ := pop_frame A hc hn (.inr (by simp [hsk]))
+  cases hsk.symm.trans eq
+  obtain ⟨vk, sub', tail⟩ := A'.kont
+  exact ⟨f, k, ek, rel, { A' with agree := A.agree, kont := ⟨vk, fun v hv => sub v (sub' v hv), tail⟩ }⟩
+
 private def holdingStack : List SFrame → Prop
   | [] | .scope :: _ | .replace .. :: _ | .fail :: _ | .await _ :: _
   | .jump _ _ [] :: _ | .ret _ [] :: _ => True
@@ -377,61 +388,6 @@ private theorem holding_stack {x : CoreE.Ctx} {js : List JInfo}
       · contradiction
     all_goals cases sf <;> first | contradiction | trivial
   | outCase | outJoin => exact absurd rfl (hn _ _ _)
-
-private def popCfg (c : Cfg) (sf : SFrame) (sk : List SFrame) : Cfg :=
-  { c with ctl := .ret [], sk, lvl := match sf with | .scope => c.lvl - 1 | _ => c.lvl }
-
-private theorem pop_depth {x : CoreE.Ctx} {sf : SFrame} {f : CoreE.Frame}
-    (rel : FrameRel x f sf) (dep : depth (f :: k) = c.lvl) :
-    depth k = (popCfg c sf sk).lvl := by
-  simp only [popCfg, ← dep]
-  cases f <;> cases sf <;> first | rfl | contradiction
-
-private theorem pop_frame (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .ret as)
-    (hn : ∀ b l r, c.sk ≠ .out b l :: r) {sf : SFrame} (hsk : c.sk = sf :: sk) :
-    ∃ f k, st.kont = f :: k ∧ FrameRel (Match.ctx σ st c fr) f sf ∧
-      Agrees cx ke T W eid σ { st with kont := k } (popCfg c sf sk) fr vs := by
-  have hk := A.kont
-  simp only [KontOk, hc] at hk
-  obtain ⟨vf, sub, kr⟩ := hk
-  have dep := A.depth
-  have tags := A.kontTags
-  generalize st.kont = kont at kr dep tags
-  generalize esk : c.sk = frames at kr
-  generalize ej : c.joins = joins at kr
-  cases kr with
-  | nil => rw [esk] at hsk; contradiction
-  | outCase | outJoin => exact absurd esk (hn _ _ _)
-  | @frame f sf' k sk' _ _ vk rel _ sub' tail =>
-    rw [esk] at hsk
-    cases hsk
-    rw [← ej] at tail
-    exact ⟨f, k, rfl, rel, { A with
-      depth := pop_depth rel dep
-      kontTags := fun g hg => tags g (List.mem_cons_of_mem _ hg)
-      kont := ⟨vk, fun v hv => sub v (sub' v hv), tail⟩ }⟩
-
-private theorem ret_code {store : Store} (code : CodeAt cx ke T W store c fr) (hc : c.ctl = .ret as)
-    (hp : holdingStack c.sk) :
-    ∃ c', SStep cx ke T W c c' ∧ Direct cx ke T W c' fr := by
-  obtain ⟨blk, hb, hi⟩ := codeAt_first code (by simp [hc])
-  generalize he : blk.edge = ed at hi
-  generalize hs : blk.stmts.toList.drop fr.pc = ss at hi
-  cases hi with
-  | silent step more => exact ⟨_, step, blk, hb, by rw [he, hs]; exact more⟩
-  | case _ hsk | out _ hsk => rw [hsk] at hp; contradiction
-  | _ => simp only [hc, reduceCtorEq] at *
-
-private theorem one_value (M : Match cx ke T W eid σ st c fr vs) (he : st.ctl = .ret evs)
-    {a : Atom} (hc : c.ctl = .ret [a]) :
-    ∃ v, evs = [v] ∧ VAgree (Match.ctx σ st c fr) v a ∧ v.Below st.tags := by
-  have hv := M.ctl
-  rw [he, hc] at hv
-  simp only [CtlRel] at hv
-  cases hv with
-  | cons r tail =>
-    cases tail
-    exact ⟨_, rfl, r, M.ctlTags _ (by rw [he]; exact List.mem_cons_self ..)⟩
 
 private theorem tE_ret (hrun : st.status = .run) (he : st.ctl = .ret evs) :
     tE cx.p cx.e h (st, tr) = (retTo cx.p cx.e st evs, tr) := by
@@ -487,7 +443,7 @@ private theorem pop_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W e
     obtain ⟨_, _, kr⟩ := hk
     exact holding_stack kr hn hp
   have tags : ∀ ev ∈ evs, ev.Below st.tags := by simpa only [he, Ctl.evs] using M.ctlTags
-  obtain ⟨_, step, code⟩ := ret_code M.code hc shape
+  obtain ⟨_, step, code⟩ := ret_code M.code hc (fun _ _ e => by rw [e] at shape; exact shape) hn
   cases step with
   | top hc hsk ok =>
     have hv := M.ctl
@@ -504,7 +460,7 @@ private theorem pop_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W e
     · simp only [tE_ret hrun he, retTo, ek]
     · simp [μE, he, Ctl.sz]
   | @scopeRet as sk hc hsk =>
-    obtain ⟨f, k, ek, rel, A⟩ := pop_frame M.toAgrees hc hn hsk
+    obtain ⟨f, k, ek, rel, A⟩ := pop_known M.toAgrees hc hn hsk
     cases f <;> try contradiction
     have hv := M.ctl
     rw [he, hc] at hv
@@ -524,7 +480,7 @@ private theorem pop_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W e
     · simp only [μE, he, ek, kontSz, Ctl.sz, CoreE.Frame.sz, Next.w]
       omega
   | @awaitRet a l sk hc hsk =>
-    obtain ⟨f, k, ek, rel, A⟩ := pop_frame M.toAgrees hc hn hsk
+    obtain ⟨f, k, ek, rel, A⟩ := pop_known M.toAgrees hc hn hsk
     cases f <;> try contradiction
     obtain ⟨v, rfl, hv, _⟩ := one_value M he hc
     refine checked_step (n := .park v) (next := .park a l) S A hs hstore hstack (hs.symm.trans hrun)
@@ -533,7 +489,7 @@ private theorem pop_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W e
     · simp only [μE, he, ek, kontSz, Ctl.sz, CoreE.Frame.sz, afterSize]
       omega
   | jumpDone hc hsk ok =>
-    obtain ⟨f, k, ek, rel, _⟩ := pop_frame M.toAgrees hc hn hsk
+    obtain ⟨f, k, ek, rel, _⟩ := pop_known M.toAgrees hc hn hsk
     cases f <;> simp only [FrameRel] at rel <;> try contradiction
     obtain ⟨rfl, rfl, hd⟩ := rel
     obtain ⟨v, rfl, hv, htag⟩ := one_value M he hc
@@ -541,7 +497,7 @@ private theorem pop_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W e
     · simp only [tE_ret hrun he, retTo, ek]
     · simp [he, Ctl.sz]
   | retDone hc hsk ok =>
-    obtain ⟨f, k, ek, rel, A⟩ := pop_frame M.toAgrees hc hn hsk
+    obtain ⟨f, k, ek, rel, A⟩ := pop_known M.toAgrees hc hn hsk
     cases f <;> simp only [FrameRel] at rel <;> try contradiction
     obtain ⟨rfl, hd⟩ := rel
     obtain ⟨v, rfl, hv, htag⟩ := one_value M he hc
@@ -551,7 +507,7 @@ private theorem pop_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W e
     · simp only [μE, he, ek, Ctl.sz, kontSz]
       omega
   | @replaceRet r x xk sk hc hsk hr hne hx =>
-    obtain ⟨f, k, ek, rel, A⟩ := pop_frame M.toAgrees hc hn hsk
+    obtain ⟨f, k, ek, rel, A⟩ := pop_known M.toAgrees hc hn hsk
     cases f <;> simp only [FrameRel] at rel <;> try contradiction
     obtain ⟨rfl, old, env, ho⟩ := rel
     change (st.env[_]?).join = some old at env
@@ -573,7 +529,7 @@ private theorem pop_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W e
     · simp only [μE, he, ek, kontSz, Ctl.sz, CoreE.Frame.sz, Next.w]
       omega
   | @failRet a sk hc hsk =>
-    obtain ⟨f, k, ek, rel, A⟩ := pop_frame M.toAgrees hc hn hsk
+    obtain ⟨f, k, ek, rel, A⟩ := pop_known M.toAgrees hc hn hsk
     cases f <;> try contradiction
     obtain ⟨v, rfl, hv, _⟩ := one_value M he hc
     have eval : evalAtoms fr.env [a] = some [v.v] := by

@@ -12,42 +12,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {fr : CoreK.Frame} {vs : List EVar} {tr : List Event} {blk : Block}
   {o : Op} {l : Loc} {as : List Atom} {args : List EV} {x : VarId} {v : Value}
 
-private def single (fr : CoreK.Frame) (store : Store) (tr : List Event) : CoreK.State × List Event :=
-  (⟨[fr], store, .run⟩, tr)
-
-/-- The positive number of Core-K steps in SimOne, with Core-E's target fixed. -/
-private def Follows (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
-    (eid : Nat) (es : Array Entry) (h : THost) (dst : State × List Event) (y : CoreK.State × List Event) : Prop :=
-  ∃ k, SimRel cx ke T W eid dst (iter (tK (kprog cx es) h) (k + 1) y) ∧
-    ∀ i ≤ k, (obsY (iter (tK (kprog cx es) h) i y) = obsY y ∨
-        obsY (iter (tK (kprog cx es) h) i y) = obsX dst) ∧
-      ((iter (tK (kprog cx es) h) i y).1.status = .run → (iter (tK (kprog cx es) h) i y).1.stack.length = 1)
-
 variable {dst : State × List Event} {store : Store}
-
-private theorem one (rel : SimRel cx ke T W eid dst (tK (kprog cx es) h (single fr store tr))) :
-    Follows cx ke T W eid es h dst (single fr store tr) := by
-  refine ⟨0, rel, ?_⟩
-  intro i hi
-  obtain rfl := Nat.eq_zero_of_le_zero hi
-  exact ⟨Or.inl rfl, fun _ => rfl⟩
-
-private theorem prepend {fr' : CoreK.Frame} {tr' : List Event}
-    (step : tK (kprog cx es) h (single fr store tr) = single fr' store tr')
-    (obs : tr' = tr ∨ obsY (single fr' store tr') = obsX dst)
-    (next : Follows cx ke T W eid es h dst (single fr' store tr')) :
-    Follows cx ke T W eid es h dst (single fr store tr) := by
-  obtain ⟨k, rel, intermediate⟩ := next
-  refine ⟨k + 1, by rw [iter, step]; exact rel, ?_⟩
-  rintro (_ | i) hi
-  · exact ⟨Or.inl rfl, fun _ => rfl⟩
-  rw [iter, step]
-  obtain ⟨ho, hs⟩ := intermediate i (Nat.le_of_succ_le_succ hi)
-  refine ⟨?_, hs⟩
-  rcases ho with e | e
-  · rw [e]
-    exact obs.imp_left (fun eq => Prod.ext rfl eq)
-  · exact Or.inr e
 
 private def written (fr : CoreK.Frame) (x : VarId) (v : Value) : CoreK.Frame :=
   { fr with env := Env.bind fr.env [x] [v], pc := fr.pc + 1 }
@@ -105,11 +70,7 @@ private theorem plain {gam : Array (Option Atom)}
     (hg : Agree (Match.ctx σ st c fr) gam vs)
     (code : CodeAt cx ke T W store { c with ctl := .ret [.var x], gam } fr) :
     SimRel cx ke T W eid ({ st with ctl := .ret [{ v }], store }, tr) (single fr store tr) := by
-  refine ret_rel A hc hr ⟨hv, (fun _ ht => by cases ht), ?_⟩ (fun _ ht => by cases ht) hg code
-  intro z hz held
-  cases hz
-  obtain ⟨a, ha, he⟩ := List.any_eq_true.mp held
-  exact absurd (mem_live_held (List.mem_map.mpr ⟨a, ha, beq_iff_eq.mp he⟩)) hx
+  exact ret_rel A hc hr (.plain hv hx) (fun _ ht => by cases ht) hg code
 
 /- The new holding is either appended or put in the position of the operand.
 In both cases every other holding comes from the old list. -/
@@ -308,16 +269,6 @@ private theorem moved {ty : TyId} {a : Atom} {ev : EV}
     rw [same] at code
     exact plain A hc run hx hv (agree_forget A.agree _) code
 
-private theorem case_step {p : Program} {a : Atom} {arms : Array Arm} {arm : Arm}
-    {payload : List Value} {f : CoreK.Frame}
-    (hb : fr.blk p = blk) (endpc : blk.stmts.toList.drop fr.pc = [])
-    (hed : blk.edge = .case a arms) (hv : evalAtom fr.env a = some v)
-    (ht : caseTag v = some (arm.tag, payload)) (hf : findArm arms arm.tag = some arm)
-    (ha : takeArm p fr arm payload [] = .ok f) :
-    tK p h (single fr store tr) = single f store tr := by
-  have hn : ¬ fr.pc < blk.stmts.size := by simpa using List.drop_eq_nil_iff.mp endpc
-  simp [single, tK, tstep, traced, eventK, waitsK, step, hb, hn, execEdge, hed, hv, ht, hf, ha]
-
 private def branch (tag : String) (b : BlockId) : Arm :=
   { tag, binds := #[], target := { block := b, args := #[] } }
 
@@ -331,7 +282,7 @@ private theorem branch_step {arms : Array Arm} {tag : String} {b : BlockId} {des
     (ht : caseTag v = some (tag, [])) (hf : findArm arms tag = some (branch tag b))
     (hd : ke.blocks[b.toNat]? = some dest) :
     tK (kprog cx es) h (single fr store tr) = single (enterBlock fr b) store tr := by
-  refine case_step (arm := branch tag b) hb endpc hed hv ht hf ?_
+  refine case_step (arm := branch tag b) rfl rfl hb endpc hed hv ht hf ?_
   simp [takeArm, goto, branch, Program.entry, A.entry, S.entry, hd, evalAtoms, Env.bind_nil_right, enterBlock]
 
 private def checksFor (as : List Atom) (pres : List Pre) : List (Fact × String) :=
@@ -380,21 +331,21 @@ private theorem checks (S : Setting cx ke T W eid es h)
           rw [hs]
           have vars : (fact.vars.all fun z => (fr.env.get z).isSome) = true := inst_vars ev pr
           simp [eventK, hblk, hp, hq, execStmt, vars, test, f, written, single]
-        refine prepend step1 (Or.inl rfl) ?_
+        refine .prepend (fun _ => rfl) step1 (Or.inl rfl) ?_
         cases hvb : val with
         | false =>
           have step2 : tK (kprog cx es) h (single f st.store tr) = single (enterBlock f no) st.store tr :=
             branch_step (tag := "false") S A1 hblk hend hedge hv (by simp [hvb, caseTag]) rfl he
           have fail : firstFailure cx st args (pr :: ps) = some pr := by
             simp [firstFailure, show pr.holds _ _ _ = false from hvb]
-          apply one
+          refine .one (fun _ => rfl) ?_
           rw [step2, bad pr fail, raise, hfail]
           exact error_rel (fr := enterBlock f no) { A1 with } hc run (Or.inl ⟨err, he, impl⟩)
         | true =>
           have step2 : tK (kprog cx es) h (single f st.store tr) = single (enterBlock f yes) st.store tr :=
             branch_step (tag := "true") S A1 hblk hend hedge hv (by simp [hvb, caseTag]) rfl hy
           rw [tail hvb] at bad good
-          refine prepend step2 (Or.inl rfl) ?_
+          refine .prepend (fun _ => rfl) step2 (Or.inl rfl) ?_
           exact ih { A1 with } (args_written hc fresh ha (.bool val)) hy rest bad good
     next ground =>
       have ok : val = true := test.symm.trans (Fact.ground_holds (by simpa using ground) _ _ _)
@@ -502,41 +453,21 @@ private theorem full_arm {arm : Arm} {bad : BlockId} {ty : TyId}
     (ha : ArmTo ke T W c.live arm "Full" [ty] fun ps => { c with ctl := .ret (ps.map .var) }) :
     SimRel cx ke T W eid ({ st with ctl := .ret [{ v }] }, tr)
       (tK (kprog cx es) h (single fr st.store tr)) := by
-  obtain ⟨zs, ps, tag, binds, argv, lz, lp, _, hz, hy, _, _, ⟨dest, hd, hps⟩, hw⟩ := ha
-  obtain ⟨z, rfl⟩ := List.length_eq_one_iff.mp lz
+  obtain ⟨zs, ps, tag, hz, ha, lz, lp, _, hzf, hpf, hzn, hpn, hp, hw⟩ := ha
   obtain ⟨y, rfl⟩ := List.length_eq_one_iff.mp lp
-  obtain ⟨b, hb', impl⟩ := S.lowered.blocks _ _ hw
   have hblk : fr.blk (kprog cx es) = blk := by
     simp [CoreK.Frame.blk, Program.entry, A.entry, S.entry, hb]
-  have hm : arm.binds ∈ blk.edge.armBinds.toList := by simp [hed, Edge.armBinds]
-  have htarget : arm.target ∈ blk.edge.targets.toList := by simp [hed, Edge.targets]
-  have hym : (y, T y) ∈ dest.params.toList := by simp [hps]
-  have hzv : z.toNat < fr.env.size := by
-    rw [A.envSize]
-    exact (S.lowered.binds _ _ hb).2.2 _ hm _ (by simp [binds])
-  have hyv : y.toNat < (Env.bind fr.env [z] [v]).size := by
-    simp only [Env.size_bind, A.envSize]
-    exact (S.lowered.binds _ _ hd).1 _ hym
-  obtain ⟨Az, _⟩ := bind_fresh A (by simp [hc]) hz
-    (fun _ h0 w hw => (S.lowered.inputs _ _ _ hb h0).2.2.2 _ hm _ (by simpa [binds] using hw)) [v]
-  obtain ⟨Ay, _⟩ := bind_fresh Az (by simp [hc]) hy (by
-    intro b0 h0 w hw
-    obtain rfl := List.mem_singleton.mp hw
-    have ne := (S.lowered.inputs _ _ _ hb h0).1 _ htarget
-    exact (S.lowered.inputs _ _ _ hd h0).2.1 (fun e => ne (UInt32.toNat_inj.mp e)) _ hym) [v]
-  let f : CoreK.Frame := { fr with
-    block := arm.target.block.toNat, pc := 0, env := Env.bind (Env.bind fr.env [z] [v]) [y] [v] }
-  have take : takeArm (kprog cx es) fr arm [v] [] = .ok f := by
-    simp [takeArm, goto, Program.entry, A.entry, S.entry, hd, hps, binds, argv, evalAtoms,
-      evalAtom, Env.bind_one, Env.get_set_eq hzv, f]
+  obtain ⟨f, take, hfb, hpc, Af, _, hev⟩ := arm_lands (vals := [v]) S A (by simp [hc]) hb
+    (by simp [hed, Edge.armBinds]) (by simp [hed, Edge.targets]) hz ha hp hzf hpf hzn hpn lz rfl fr.held []
   have find : findArm #[branch "Empty" bad, arm] arm.tag = some arm := by
     cases arm
     simp only at tag
     subst tag
     rfl
-  rw [case_step hblk endpc hed hv (by simp [caseTag, tag]) find take]
-  exact plain (fr := f) { Ay with } hc run (hy y (by simp)) (Env.get_set_eq hyv) Ay.agree
-    (Or.inl ⟨b, hb', impl⟩)
+  rw [single, case_step rfl rfl hblk endpc hed hv (by simp [caseTag, tag]) find take]
+  exact plain (fr := { f with held := fr.held ++ [] }) { Af with ledger := by simpa using A.ledger } hc run (hpf y (by simp))
+    (by simpa [evalAtoms, Option.bind_eq_some_iff] using hev) Af.agree
+    (Or.inl (at_target (fr := { f with held := fr.held ++ [] }) S.lowered (hfb ▸ hw) hpc))
 
 private theorem pres_hold (es : Array Entry) (passed : firstFailure cx st args sto.pres = none) :
     sto.pres.all (·.holds (kprog cx es) st.store (args.map EV.v)) = true := by
@@ -575,12 +506,13 @@ private theorem load_step {k : String} {r : UInt32} {bad : BlockId} {arm : Arm}
   | none =>
     simp only [oldAt, read] at hv
     obtain ⟨err, herr, impl⟩ := S.lowered.blocks _ _ hw
-    refine prepend load (Or.inr (Prod.ext run.symm rfl)) (one ?_)
+    refine .prepend (fun _ => rfl) load (Or.inr (Prod.ext run.symm rfl)) (.one (fun _ => rfl) ?_)
     rw [branch_step (fr := f) (tag := "Empty") S A1 hblk hend hed hv rfl rfl herr]
     exact error_rel (fr := enterBlock f bad) { A1 with } hc run (Or.inl ⟨err, herr, impl⟩)
   | some w =>
     simp only [oldAt, read] at hv
-    exact prepend load (Or.inr (Prod.ext run.symm rfl)) (one (full_arm S A1 hc run hb hend hed hv har))
+    exact .prepend (fun _ => rfl) load (Or.inr (Prod.ext run.symm rfl))
+      (.one (fun _ => rfl) (full_arm S A1 hc run hb hend hed hv har))
 
 private theorem owns_kprog (cx : LCx) (es : Array Entry) (ty : TyId) :
     (kprog cx es).owns ty = cx.sig.owns ty := by
@@ -618,7 +550,7 @@ private theorem swap_out_step {rest : List Stmt}
     simp [eventK, hblk, hp, hq, opRef, execStmt, hsK, ev, ok, single, written, f, tr', store', old, slotKey, oldAt,
       owns_kprog]
     exact ⟨rfl, rfl⟩
-  apply one
+  refine .one (fun _ => rfl) ?_
   rw [swap, show tE cx.p cx.e h (st, tr) = (execE cx.p cx.e st (h tr') (.swapOut s) args, tr') by
     simp [tE, tstep, traced, eventE, waitsE, stepE, run, he, pass, tr', old]]
   simp only [execE, hsE]
@@ -670,7 +602,7 @@ private theorem swap_in_step {rest : List Stmt} {a : Atom}
     simp [eventK, hblk, hp, hq, opRef, execStmt, hsK, eval, val, ok, owns_kprog, take, single, written, f,
       tr', store', old, slotKey, oldAt]
     exact ⟨rfl, rfl⟩
-  apply one
+  refine .one (fun _ => rfl) ?_
   rw [show tE cx.p cx.e h (st, tr) = (execE cx.p cx.e st (h tr') (.swapIn s) args, tr') by
     simp [tE, tstep, traced, eventE, waitsE, stepE, run, he, pass, tr', old, lastE]]
   have own : cx.p.sigma.owns sto.content = cx.sig.owns sto.content := rfl
@@ -733,7 +665,7 @@ private theorem execute (S : Setting cx ke T W eid es h) (run : st.status = .run
       have ha' := args_written hc hx (LRel.cons arg LRel.nil) (.full ev.v)
       cases ha' with
       | cons arg' =>
-        apply one
+        refine .one (fun _ => rfl) ?_
         rw [step]
         rw [tE_quiet run (by simp [eventE, run, he, pass]) (by simp [waitsE, he])]
         simp [eventK, hblk, hp, hq, execStmt, hk, opRef, evalAtoms, val, stepE, run, he, pass]
@@ -753,7 +685,7 @@ private theorem execute (S : Setting cx ke T W eid es h) (run : st.status = .run
       have ha' := args_written hc hx (LRel.cons arg LRel.nil) ((kprog cx es).viewVal ty ev.v)
       cases ha' with
       | cons arg' =>
-        apply one
+        refine .one (fun _ => rfl) ?_
         rw [step]
         rw [tE_quiet run (by simp [eventE, run, he, pass]) (by simp [waitsE, he])]
         simp [eventK, hblk, hp, hq, execStmt, hk, opRef, evalAtoms, val, stepE, run, he, pass]
@@ -767,7 +699,7 @@ private theorem execute (S : Setting cx ke T W eid es h) (run : st.status = .run
     cases ha
     have hk : (kprog cx es).kindOf ty = .opt b := kind
     obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ := statement (tr := tr) S A hc hb hss hx .empty
-    apply one
+    refine .one (fun _ => rfl) ?_
     rw [step]
     rw [tE_quiet run (by simp [eventE, run, he, pass]) (by simp [waitsE, he])]
     simp [eventK, hblk, hp, hq, execStmt, hk, opRef, evalAtoms, stepE, run, he, pass]

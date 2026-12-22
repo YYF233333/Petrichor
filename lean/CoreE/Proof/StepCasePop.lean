@@ -431,11 +431,7 @@ private theorem arm_ret (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st 
       simp [retTo, hk, he, hf, ht]
       have va : VAgree (Match.ctx σ st { c with held := refineS c.held x [y] } fr) ⟨w, none⟩ (.var y) := by
         rw [unheld hv ht]
-        refine ⟨hval, (fun _ e _ => by cases e), ?_⟩
-        intro z e hz
-        cases e
-        obtain ⟨s, hs, he⟩ := List.any_eq_true.mp hz
-        exact absurd (mem_live_held (List.mem_map.mpr ⟨s, hs, beq_iff_eq.mp he⟩)) hy
+        exact .plain hval hy
       exact ⟨σ, arm_bindE L (unchanged ht [y]) hc hk hsk hm ks
         (.inr ⟨u, y, _, rfl, rfl, rfl, va, fun _ e => by cases e⟩) pc hw⟩
     | some t =>

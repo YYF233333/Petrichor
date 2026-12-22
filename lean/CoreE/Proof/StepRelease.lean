@@ -181,9 +181,6 @@ private theorem Cleaning.bind (A : Cleaning cx ke T W eid σ st c fr vs a todo n
     have ne : cv ≠ z := fun e => hin b hb (e ▸ hm)
     exact ⟨⟨b, hb, hm⟩, k, i, he, by simpa [evalAtom, Env.bind_one, Env.get_set_ne ne] using hv, hk⟩
 
-private def single (fr : CoreK.Frame) (store : Store) (tr : List Event) : CoreK.State × List Event :=
-  (⟨[fr], store, .run⟩, tr)
-
 private theorem Cleaning.waiting (A : Cleaning cx ke T W eid σ st c fr vs a todo next sn)
     (code : CodeAt cx ke T W st.store c fr) :
     SimRel cx ke T W eid (st, tr) (single fr st.store tr) := by
@@ -286,31 +283,6 @@ private theorem Cleaning.dropped {ids : List UInt64} {store : Store}
     refine List.any_eq_true.mpr ⟨b, List.mem_filter.mpr ⟨hb, bne_iff_ne.mpr ?_⟩, eq⟩
     exact fun e => hout (((beq_iff_eq.mp eq).symm.trans e) ▸ hu)
 
-private theorem one (rel : SimRel cx ke T W eid (tE cx.p cx.e h (st, tr))
-    (tK (kprog cx es) h (single fr st.store tr))) :
-    SimOne cx ke T W eid es h (st, tr) (single fr st.store tr) := by
-  right
-  refine ⟨0, rel, ?_⟩
-  intro i hi
-  obtain rfl := Nat.eq_zero_of_le_zero hi
-  exact ⟨Or.inl rfl, fun _ => rfl⟩
-
-private theorem prepend {f : CoreK.Frame}
-    (step : tK (kprog cx es) h (single fr st.store tr) = single f st.store tr)
-    (more : SimOne cx ke T W eid es h (st, tr) (single f st.store tr)) :
-    SimOne cx ke T W eid es h (st, tr) (single fr st.store tr) := by
-  right
-  rcases more with ⟨hr, _⟩ | ⟨k, hr, ho⟩
-  · refine ⟨0, by simpa only [iter, step] using hr, ?_⟩
-    intro i hi
-    obtain rfl := Nat.eq_zero_of_le_zero hi
-    exact ⟨Or.inl rfl, fun _ => rfl⟩
-  · refine ⟨k + 1, by rw [iter, step]; exact hr, ?_⟩
-    rintro (_ | i) hi
-    · exact ⟨Or.inl rfl, fun _ => rfl⟩
-    rw [iter, step]
-    exact ho i (Nat.le_of_succ_le_succ hi)
-
 private structure ReleaseSpec (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
     (c : Cfg) (x : VarId) (ts : List VarId) (sn : SNext) (r : UInt32) (rq : Request)
     (y : Reply) (n : BlockId) : Prop where
@@ -348,7 +320,7 @@ private theorem ask_step {o : VarId}
       execEdge (kprog cx es) (single fr st.store tr).1 fr [] inp := by
     simp [step, single, hblk, endpc]
   let pending := tr ++ [Event.ask r [w]]
-  apply one
+  refine .inr (.one (fun _ => rfl) ?_)
   suffices both : ∀ tr', SimRel cx ke T W eid
       (cleanE cx.p st (h pending) (a.tag :: todo) next, tr')
       (execEdge (kprog cx es) (single fr st.store tr).1 fr [] (h pending), tr') by
@@ -468,7 +440,7 @@ private theorem rel_code {o : VarId} {ty : TyId}
     have := List.drop_eq_nil_iff.mp hend
     rw [Array.length_toList] at this
     exact Nat.le_antisymm hpc this
-  apply prepend (f := f)
+  refine .prepend (y' := single f st.store tr) (fun _ => rfl) ?_ rfl ?_
   · have run : (single fr st.store tr).1.status = .run := rfl
     rw [show single fr st.store tr = ((single fr st.store tr).1, tr) from rfl,
       tK_quiet run (by simp [single, eventK, hblk, hpc, stmt]) (by simp [single, waitsK, hblk, hpc])]
@@ -521,7 +493,7 @@ private theorem option_step {br : BlockId} {z o : VarId} {cls : TyId} {dest : Bl
         some { tag := "Empty", binds := #[], target := { block := n, args := #[] } } := rfl
     have perm := A.tokens
     rw [empty, show Value.empty.tokens = [] from rfl, List.nil_append] at perm
-    apply one
+    refine .inr (.one (fun _ => rfl) ?_)
     rw [tE_quiet A.run (by simp [eventE, A.run, A.he, none]) (by simp [waitsE, A.run, A.he, none]), stepK]
     simp only [stepE, A.run, A.he, cleanE, none]
     simp [execEdge, hblk, ed, A.value.1, empty, caseTag,
@@ -547,13 +519,13 @@ private theorem option_step {br : BlockId} {z o : VarId} {cls : TyId} {dest : Bl
         some { tag := "Full", binds := #[z], target := { block := br, args := #[.var z] } } := rfl
     have hd' : ((kprog cx es).entry fr.entry).blocks[br.toNat]? = some dest := by
       simp [Program.entry, A.entry, S.entry, hd]
-    apply prepend (f := f)
+    refine .prepend (y' := single f st.store tr) (fun _ => rfl) ?_ rfl ?_
     · rw [stepK]
       simp only [execEdge, hblk, ed, A.value.1, full, Option.map_some, caseTag, find]
       simp [takeArm, goto, hd', hps, evalAtoms, evalAtom, Env.bind_one, Env.get_set_eq zb, ks, single, f]
     · exact rel_code (o := o) (w := v) S Af R (by simp [relClass, LCx.sig] at kind ⊢; simp [kind]) (by rw [kind]; exact full) hd
         (Env.get_set_eq ob) (Or.inr rfl) code
-  · apply one
+  · refine .inr (.one (fun _ => rfl) ?_)
     rw [tE_quiet A.run (by simp [eventE, A.run, A.he, he]) (by simp [waitsE, A.run, A.he, he]), stepK, hst]
     simp only [stepE, A.run, A.he, cleanE, he]
     exact ⟨rfl, rfl, rfl, fun e => by cases e⟩
