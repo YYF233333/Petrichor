@@ -534,7 +534,7 @@ def solveIface (i : DeclId) (parents : List Written) : Header IfaceLinks × Repo
 written (§2.6.1), so it has no parameter names to keep. -/
 def solveType (d : DeclId) (p : Part) (w : Written) : Option View × Report :=
   match v.typeAt { decl := d } (p == .result) w with
-  | .ok t => (some (Ty.named [] t), {})
+  | .ok t => (some t.unnamed, {})
   | .error e => (none, e.report)
 
 /-- What an item answers when working it out leads back to itself. The call

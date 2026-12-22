@@ -93,7 +93,7 @@ def shownRest : Option View → List String
 
 end
 
-def shownTy (t : Ty) : String := v.shown (Ty.named [] t)
+def shownTy (t : Ty) : String := v.shown t.unnamed
 
 /-! ## For writing -/
 
