@@ -243,6 +243,8 @@ structure Sig where
   result : List T
   /-- Others may run before it answers, or a slot is written: borrows from slots end. -/
   ends   : Bool := false
+  /-- Others may run while it still reads what it was lent. -/
+  yields : Bool := false
   /-- The program errors that it can raise by a check, each by its own request. -/
   checks : List String := []
   faults : Bool := false
@@ -262,7 +264,7 @@ def way (i : TyId) : Way :=
 def ofContract (name : String) (pres : List Pre) : Option Sig := do
   let c ← cx.p.contractOf name
   if c.final then none
-  return { args := c.inputs.toList.map cx.way, result := c.outputs.toList.map cx.t, ends := true
+  return { args := c.inputs.toList.map cx.way, result := c.outputs.toList.map cx.t, ends := true, yields := true
            checks := (pres ++ c.pres).map (·.fault), faults := c.exits.any (·.kind == .fault)
            stops := c.exits.any (·.kind == .stop), enters := some c.ctxs }
 
@@ -303,6 +305,8 @@ def sig (o : Op) (n : Nat) : Option Sig :=
     return { args := r.params.toList.zipIdx.map fun (t, i) =>
                if r.borrows.contains (.ofNat i) then .lend (cx.t t) else cx.way t
              result := normal.map cx.t, ends := r.yields
+             -- A copy has its own hold before anybody else runs.
+             yields := r.yields && r.name != "value.copy"
              checks := r.pres.map (·.fault), faults := r.replies.any (·.kind == .fault)
              stops := r.replies.any (·.kind == .stop), raises := !r.replies.any (·.kind == .normal) }
   | .direct f => do
@@ -442,6 +446,7 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
     let ways := if opt == 0 && rest.isNone then ps.toList.map fun t => Way.take (cx.t t)
       else [.take (.id (cx.p.tyIdOf (.sum arms.toArray)))]
     need (ways.length == args.length) s!"{what}: another number of arguments"
+    need (vs.all fun v => !(v.lender matches .slot _)) s!"{what}: runs others while a slot only lends it an operand"
     let holds ← operands cx.p h what (ways.zip args)
     cx.exits { args := [.take c.ty], result := [], faults := true, stops := true, enters := some [.sync, .run] } what
     if cx.p.types[res.toNat]? == some (.tuple #[]) then return some ([], holds, ← fresh)
@@ -455,6 +460,7 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
       | .prim q => q.pre.any fun pr => pr.check == .divisorOk && pr.args.all fun i => (vs[i]?).any (·.whole)
       | _ => false
     cx.exits (if sure then { s with checks := [] } else s) what
+    need (!s.yields || vs.all fun v => !(v.lender matches .slot _)) s!"{what}: runs others while a slot only lends it an operand"
     need ((s.args.zip vs).all fun (_, v) => s.enters.isNone || v.ty != named cx.p "Ctx" || v.run)
       s!"{what}: a call with another context than the run's"
     match o with

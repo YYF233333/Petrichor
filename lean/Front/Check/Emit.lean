@@ -22,9 +22,9 @@ The code is a list of frames, the last one first, and is folded when a block end
 size and the time are linear, however long a chain of `elif` is and however deep it nests.
 
 A **hole** is a place in the code that gets its frames later. Two things need one:
-- what is read from a slot is only lent, until something else can run (`Writer.epoch`).
-  If it is used after that, it gets a copy in the hole that stands behind the read, so
-  `take(h.item, h.clear())` takes the old item, and `take(h.item, 1)` copies nothing;
+- what is read from a slot is only lent, until something else can run (`Writer.epoch`), be it
+  the step that uses it. If it is needed longer, a copy is made where it was read, so
+  `take(h.item, h.clear())` takes the old item, and `h.name + "a"` copies nothing (`Loan`);
 - a value whose type is only known once the rest of the expression is, such as `1.5` in
   `[1, 1.5]` or the arms of `a if c else b`, is finished where it stands.
 
@@ -177,23 +177,14 @@ end Tables
 
 /-! ## The writer -/
 
-/-- A loan from a slot. It ends with the epoch. -/
-structure Lent where
-  epoch : Nat
-  /-- Where the copy goes, if one is needed. -/
-  hole  : Nat
-  /-- It is a part of what was read. If that is copied, the part comes from the copy. -/
-  part  : Bool := false
-  deriving Inhabited
-
 /-- A value as code has it: a name or a literal. -/
 structure Val where
   atom : Atom
   type : TyId
   /-- An operation made it, with a holding, and nothing else has it. -/
   own  : Bool := false
-  /-- A slot lends it. -/
-  lent : Option Lent := none
+  /-- A slot lends it: its place in `Writer.loans`. -/
+  loan : Option Nat := none
   deriving Inhabited
 
 inductive Frame where
@@ -223,6 +214,34 @@ def wrap (holes : Array (List Frame)) : (depth : Nat) → List Frame → (rest :
   | d + 1, .hole i :: fs, rest => wrap holes (d + 1) fs (wrap holes d (holes.getD i []) rest)
 termination_by d fs => (d, fs)
 
+/-- What was read from a slot, which only lends it until something else can run. Then it has to
+be a copy, made where it was read.
+
+The name `var` stands for what was read, and once that is a copy, for the copy, while `raw`
+stands for what was read. So whatever was written with `var` before stays right.
+
+**The copy of an object can run others itself**, for it can find the object gone and report
+that. It then ends the loans of what was read before it. That can be found out after they were
+used: in `f(h.a, h.b)` the copy of `h.b` stands before the use of `h.a`. So a loan remembers its
+last use, and `Writer.lock` secures those that such a copy would break. -/
+structure Loan where
+  var   : EVar
+  raw   : EVar
+  type  : TyId
+  loc   : Loc
+  /-- Where the read stands, with the copy behind it. -/
+  hole  : Nat
+  /-- The read; none for a part that a `case` takes out of a lent value, where the hole stands
+  at the start of the arm. -/
+  read  : Option Code
+  epoch : Nat
+  /-- The newest variable there was when it was used last. Variables get their numbers in the
+  order of the code, but for those in holes, so they tell what stands before what. -/
+  last  : EVar
+  deriving Inhabited
+
+@[inline] def Loan.copied (l : Loan) : Bool := l.raw != l.var
+
 structure Writer where
   tables : Tables := {}
   /-- The numbers of the types met so far, so that the table is asked once for each: of the
@@ -246,6 +265,10 @@ structure Writer where
   with it. `epochs` is the last number given: ways that meet had different ones. -/
   epoch  : Nat := 0
   epochs : Nat := 0
+  loans  : Array Loan := #[]
+  /-- The newest variable that a copy made later stands for, if that copy can run others. A
+  loan from before it has ended since. -/
+  past   : EVar := 0
   /-- The names whose values have moved. -/
   spent  : Std.HashSet EVar := {}
   /-- The first name of the block at hand. -/
@@ -276,34 +299,66 @@ def hole : Nat × Writer := (w.holes.size, { w with holes := w.holes.push [] }.p
 def into : List Frame × Writer := (w.frames, { w with frames := [] })
 def fill (i : Nat) (outer : List Frame) : Writer :=
   match w with
-  | { frames, last, leads, holes, tables, builtins, numbers, vars, types, labels, epoch, epochs, spent, floor, scopes, ctx, descriptions } =>
-    { frames := outer, last, leads, holes := holes.setIfInBounds i frames, tables, builtins, numbers, vars, types, labels, epoch, epochs, spent,
+  | { frames, last, leads, holes, tables, builtins, numbers, vars, types, labels, epoch, epochs, loans, past, spent, floor, scopes, ctx, descriptions } =>
+    { frames := outer, last, leads, holes := holes.setIfInBounds i frames, tables, builtins, numbers, vars, types, labels, epoch, epochs, loans, past, spent,
       floor, scopes, ctx, descriptions }
 
 /-- Something else has run, or a slot was written. -/
 def ends : Writer := { w with epoch := w.epochs + 1, epochs := w.epochs + 1 }
 
-/-- What is read from a slot. -/
-def load (hint : String) (t : TyId) (e : Code) : Val × Writer :=
+/-- What `e` reads from a slot. -/
+def load (hint : String) (t : TyId) (e : Code) (loc : Loc) : Val × Writer :=
   let (x, w) := w.fresh hint t
-  let w := w.push (.bind [x] e)
   if w.tables.owns t then
-    let (h, w) := w.hole
-    ({ atom := .var x, type := t, lent := some { epoch := w.epoch, hole := h } }, w)
-  else ({ atom := .var x, type := t }, w)
+    let i := w.loans.size
+    ({ atom := .var x, type := t, loan := some i },
+      { w.push (.hole w.holes.size) with
+        holes := w.holes.push [.bind [x] e]
+        loans := w.loans.push { var := x, raw := x, type := t, loc, hole := w.holes.size, read := some e, epoch := w.epoch, last := x } })
+  else ({ atom := .var x, type := t }, w.push (.bind [x] e))
 
-/-- The value where it is used: itself, or its copy if the loan has ended. -/
-def use (v : Val) (loc : Loc) : Atom × Writer :=
-  match v.lent with
+/-- The loan becomes a copy. -/
+def copyLoan (i : Nat) (l : Loan) : Writer :=
+  let (request, tables) := w.tables.copy l.type
+  let (raw, w) := { w with tables }.fresh "r" l.type
+  let copy : Frame := .bind [l.var] (.op (.ask request) [.atom (.var raw)] l.loc)
+  { w with
+    holes := w.holes.setIfInBounds l.hole (copy :: (l.read.map (.bind [raw] ·)).toList)
+    loans := w.loans.setIfInBounds i { l with raw } }
+
+/-- Of the first `n` loans, those that a copy at the place of `at_` breaks become copies: they
+are from the same epoch, and were used after it. A loan of a later epoch is from an arm that
+has ended, and of an earlier one there is nothing left to break. -/
+def lockBefore : (n : Nat) → (at_ : EVar) → (epoch : Nat) → Writer → Writer
+  | 0, _, _, w => w
+  | n + 1, at_, epoch, w =>
+    let l := w.loans.getD n default
+    if l.epoch < epoch then w
+    else if l.epoch = epoch && !l.copied && at_ ≤ l.last then
+      let object := (w.tables.weight l.type).object
+      lockBefore n (if object then l.var else at_) epoch (w.copyLoan n l)
+    else lockBefore n at_ epoch w
+
+/-- What the loan `i` lent is there to stay. -/
+def lock (i : Nat) : Writer :=
+  let l := w.loans.getD i default
+  if l.copied then w else
+  let w := w.copyLoan i l
+  if (w.tables.weight l.type).object then
+    lockBefore i l.var l.epoch { w with past := max w.past l.var }
+  else w
+
+/-- The loan has not ended yet, where the code is now. -/
+def lends (l : Loan) : Bool := !l.copied && l.epoch = w.epoch && w.past ≤ l.var
+
+/-- The value where it is used. With `runs`, others can run while the step still reads it. -/
+def use (v : Val) (runs : Bool) : Atom × Writer :=
+  match v.loan with
   | none => (v.atom, w)
-  | some l =>
-    match w.holes.getD l.hole [] with
-    | .bind [c] _ :: _ => (if l.part then v.atom else .var c, w)
-    | _ =>
-      if l.epoch = w.epoch || l.part then (v.atom, w) else
-      let (r, tables) := w.tables.copy v.type
-      let (c, w) := { w with tables }.fresh "c" v.type
-      (.var c, { w with holes := w.holes.setIfInBounds l.hole [.bind [c] (.op (.ask r) [.atom v.atom] loc)] })
+  | some i =>
+    let l := w.loans.getD i default
+    if w.lends l && !runs then (v.atom, { w with loans := w.loans.setIfInBounds i { l with last := .ofNat w.vars.size - 1 } })
+    else (v.atom, w.lock i)
 
 /-- Runs `e`, which gives one `t`, and names the result. -/
 def bind (hint : String) (t : TyId) (e : Code) : Val × Writer :=
@@ -312,7 +367,8 @@ def bind (hint : String) (t : TyId) (e : Code) : Val × Writer :=
 
 /-- The value can move: the block at hand made it, and it has not moved yet. -/
 def movable (v : Val) : Bool :=
-  v.own && match v.atom with | .var x => w.floor ≤ x && !w.spent.contains x | .lit _ => false
+  (v.own || v.loan.any fun i => (w.loans.getD i default).copied) &&
+    match v.atom with | .var x => w.floor ≤ x && !w.spent.contains x | .lit _ => false
 
 def spend (v : Val) : Writer :=
   match v.atom with
@@ -320,18 +376,25 @@ def spend (v : Val) : Writer :=
   | .lit _ => w
 
 /-- A place that keeps a value gets this one, if it can move and either the place is made of
-it (`moves`) or nobody can see that it goes early (§4.3.1). Else it gets a copy. -/
-def keep (v : Val) (loc : Loc) (moves : Bool) : Val × Writer :=
+it (`moves`) or nobody can see that it goes early (§4.3.1). Else it gets a copy. What a slot
+lends is a temporary of its own where the step runs others (`runs`). -/
+def keep (v : Val) (loc : Loc) (moves runs : Bool) : Val × Writer :=
   let h := w.tables.weight v.type
   -- A literal text belongs to the program and is lent like any other value.
   if !h.owns then (v, w)
-  else if (moves || !h.seen) && w.movable v then (v, w.spend v)
   else
-    let (a, w) := w.use v loc
-    let (r, tables) := w.tables.copy v.type
-    let (c, w) := { w with tables }.bind "c" v.type (.op (.ask r) [.atom a] loc)
-    let w := if h.object then w.ends else w
-    (c, w.spend c)
+    let gives := moves || !h.seen
+    -- One that can move once it is a copy, needs no second one.
+    let w := match v.loan, v.atom with
+      | some i, .var x => if gives && w.floor ≤ x then w.lock i else w
+      | _, _ => w
+    let (a, w) := w.use v runs
+    if gives && w.movable v then (v, w.spend v)
+    else
+      let (r, tables) := w.tables.copy v.type
+      let (c, w) := { w with tables }.bind "c" v.type (.op (.ask r) [.atom a] loc)
+      let w := if h.object then w.ends else w
+      (c, w.spend c)
 
 /-! ### Blocks -/
 
@@ -367,7 +430,7 @@ def give (outer : Outer) (v : Option Val) (loc : Loc) : Code × Writer :=
   match v with
   | none => w.close outer (.values [])
   | some v =>
-    let (v, w) := w.keep v loc true
+    let (v, w) := w.keep v loc true false
     w.close outer (.atom v.atom)
 
 /-- `case e { ... }` whose arms give one `t`. `e` is lent, or has no holding. -/
