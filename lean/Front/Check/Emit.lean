@@ -114,12 +114,15 @@ inductive Frame where
   | run (e : Code)
   /-- `join { defs } in ...` -/
   | defs (ds : List (Label × List JParam × Code))
+  /-- `case e { tag(xs) -> ..., others }`, where every other arm leaves. -/
+  | arm (e : Code) (tag : String) (xs : List EVar) (others : List (String × List EVar × Code))
   deriving Inhabited
 
 def Frame.wrap (rest : Code) : Frame → Code
   | .bind xs e => .let_ xs e rest
   | .run e => .seq e rest
   | .defs ds => .join ds rest
+  | .arm e tag xs others => .case e ((tag, xs, rest) :: others)
 
 /-- The code of a block: its frames, the last first, around what it ends with. -/
 def fold (frames : List Frame) (last : Code) : Code := frames.foldl Frame.wrap last
