@@ -1,5 +1,6 @@
 import Front.Proof.Common
 import Types.Proof.Members
+import Types.Proof.Dec.Meet
 
 /-
 When two types of objects exclude each other, no repair of an error elsewhere
@@ -517,6 +518,14 @@ theorem memberSame_of {p q : Bool} {a b : MemberKind} (e : p = q) (k : a = .unkn
   · exact ⟨⟨rfl, .inl rfl⟩, fun x hx => by cases hx; trivial⟩
   · exact ⟨⟨rfl, .inr rfl⟩, fun x hx => by cases hx; exact c⟩
 
+theorem bounded_same {d : DeclId} (b : v.bounded d = true) : w.bounded d = true := by
+  have bv := bounded_iff.mp b
+  refine bounded_iff.mpr fun a m n => ?_
+  have m : a ∈ v.around _ := around_same h.facts _ ▸ m
+  have n : v.arity a ≠ 0 := arity_same h.facts a ▸ n
+  rw [← item_same h (i := .params a) (bv a m n)]
+  exact bv a m n
+
 /-- The kind of a member of a script. -/
 theorem kind_same {m : DeclId} {a b : Option MemberKind} (e : ∀ k, a = some k → Bounded v m → b = some k) :
     let kind (v : DeclView) (k : Option MemberKind) : MemberKind := match k with
@@ -529,16 +538,38 @@ theorem kind_same {m : DeclId} {a b : Option MemberKind} (e : ∀ k, a = some k 
     simp only
     by_cases c : v.bounded m = true
     · have bv := bounded_iff.mp c
-      have bw : w.bounded m = true := bounded_iff.mpr fun a m n => by
-        have m : a ∈ v.around _ := around_same h.facts _ ▸ m
-        have n : v.arity a ≠ 0 := arity_same h.facts a ▸ n
-        rw [← item_same h (i := .params a) (bv a m n)]
-        exact bv a m n
+      have bw : w.bounded m = true := bounded_same h c
       simp only [c, ite_true, e k rfl bv, bw, ← env_same h bv]
       rcases known_same h (v.env m) k with u | ⟨x, y, z⟩
       · exact .inl u
       · exact .inr ⟨x.trans y.symm, by rw [x]; exact z⟩
     · exact .inl (by simp only [c]; rfl)
+
+/-- What a member of a script is, whether or not the header around it has a fault. -/
+theorem scriptKind_same (d m : DeclId) (e : Decl) :
+    let kind (v : DeclView) := (v.scriptMember? d m e).elim MemberKind.unknown (·.kind)
+    kind v = .unknown ∨ kind v = kind w ∧ KnownClean v (kind v) := by
+  have iface : (v.decl? d).any (·.kind == .iface) = (w.decl? d).any (·.kind == .iface) := by rw [decl_same h.facts]
+  unfold DeclView.scriptMember?
+  simp only [← iface]
+  split
+  · by_cases st : e.static = true
+    · simp only [st, ite_true, Option.elim_some]; exact .inr ⟨trivial, trivial⟩
+    · simp only [st, Bool.false_eq_true, ite_false, Option.elim_some]
+      refine kind_same h fun k hk _ => ?_
+      obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.mp hk
+      rw [type_same h ht]; rfl
+  · by_cases st : e.static = true
+    · simp only [st, ite_true, Option.elim_some]; exact .inr ⟨trivial, trivial⟩
+    · simp only [st, Bool.false_eq_true, ite_false, Option.elim_some]
+      refine kind_same h fun k hk b => ?_
+      obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.mp hk
+      rw [sigView_same h hx, ← ownParams_same h b (around_self m)]; rfl
+  · simp only [Option.elim_some]
+    refine kind_same h fun k hk _ => ?_
+    obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.mp hk
+    rw [paramViews_same h hx]; rfl
+  · exact .inr ⟨rfl, trivial⟩
 
 theorem scriptMember_same {d m : DeclId} {e : Decl}
     (o : (v.decl? d).any (·.kind == .iface) = true ∨ v.classFault (.script d) = [] ∧ (v.decl? d).isSome = true) :
@@ -981,10 +1012,8 @@ theorem scopeMeets_same {Δ : Env} (e : cleanEnv Δ v = true) (k : scopeMeets Δ
   rw [← basesMeet_same h (f hu) (f hu')]
   exact k p hp u hu u' hu'
 
-/-- For `Judge.demand`: where nothing stands in the way, a no stays a no. `decides`
-is what problem P43 proves of `canMeet`. -/
-theorem mayMeet_no (decides : ∀ H, Shaped H → ∀ Δ s t, canMeet H Δ s t = true ↔ CanMeet H Δ s t) {Δ : Env}
-    {s t : Ty} (n : mayMeet Δ s t v = false) : mayMeet Δ s t w = false := by
+/-- For `Judge.demand`: where nothing stands in the way, a no stays a no. -/
+theorem mayMeet_no {Δ : Env} {s t : Ty} (n : mayMeet Δ s t v = false) : mayMeet Δ s t w = false := by
   simp only [mayMeet, meetOpen, Bool.or_eq_false_iff, Bool.not_eq_false', Bool.and_eq_true] at n ⊢
   obtain ⟨⟨⟨⟨e, m⟩, a⟩, b⟩, n⟩ := n
   have oa := openUp_sound h _ _ a
@@ -993,8 +1022,8 @@ theorem mayMeet_no (decides : ∀ H, Shaped H → ∀ Δ s t, canMeet H Δ s t =
   · rw [← steps_same h (clean_low oa.1)]; exact openUp_same h _ _ a
   · rw [← steps_same h (clean_low ob.1)]; exact openUp_same h _ _ b
   · refine Bool.eq_false_iff.mpr fun c => Bool.eq_false_iff.mp n ?_
-    exact (decides _ h.shaped.1 _ _ _).mpr
-      (canMeet_back h (cleanEnv_sound e) oa ob ((decides _ h.shaped.2 _ _ _).mp c))
+    exact (canMeet_iff h.shaped.1 _ _ _).mpr
+      (canMeet_back h (cleanEnv_sound e) oa ob ((canMeet_iff h.shaped.2 _ _ _).mp c))
 
 end
 

@@ -1,0 +1,144 @@
+=== values.pet
+# §6.1.2 point 1, §6.5.1, §6.6.1: what a scene stores for a script.
+class_name Values
+extends Node
+struct Aim:
+	var x: int
+	var target: Node?
+struct Hit:
+	var damage: int
+	var aim: Aim
+	var name: String = "a"
+enum Mode { ON, OFF, LAST = 7 }
+class Data extends Resource:
+	pass
+@export var i: int = 0
+@export var f: float = 0
+@export var b: bool = true
+@export var s: String = ""
+@export var n: StringName? = null
+@export var p: NodePath? = null
+@export var o: int? = null
+@export var m: Mode = 0
+@export var v: Vector2? = null
+@export var c: Color? = null
+@export var hit: Hit = 0
+@export var a: Array[int] = []
+@export var af: Array[float] = []
+@export var am: Array[Mode] = []
+@export var an: Array[Node2D] = []
+@export var ar: Array[Resource] = []
+@export var any: Array = []
+@export var d: Dictionary[String, int] = 0
+@export var x: Variant = 0
+@export var node: Node2D? = null
+@export var stats: Stats? = null
+@export var res: Resource? = null
+@export var scene: PackedScene[Node2D]? = null
+@export var broken: Missing = 0 #! undeclared
+@reflect var r: int = 0
+var hidden: int = 0
+=== stats.pet
+class_name Stats
+extends Resource
+=== good.tscn
+role entry
+node . Node values.pet
+	i = 5
+	f = 5
+	b = false
+	s = "a"
+	n = &"a"
+	p = ^"a"
+	o = null
+	m = 7
+	v = value Vector2
+	c = value Color
+	hit/damage = 3
+	hit/aim/x = 3
+	hit/aim/target = null
+	hit/name = "b"
+	a = typed int [1, 2]
+	af = typed float [1.5]
+	am = typed int [0, 7]
+	an = [node Other]
+	ar = typed Resource [sub plain, sub stats]
+	any = [1, "a"]
+	x = "any"
+	node = node Other
+	stats = sub stats
+	res = file stats.tres
+	scene = file other.tscn
+	broken = 5
+	r = 5
+	theme_override_colors/font_color = value Color
+	process_mode = 1
+node Other Node2D
+resource plain Resource
+resource stats Resource stats.pet
+=== turned.tscn
+role entry
+node . Node values.pet
+	i = 3.0
+	s = &"a"
+	n = "a"
+	p = "a"
+	m = 0.0
+	v = value Vector2i
+	hit/damage = 3.0
+	stats = file stats.tres
+=== bad.tscn
+role entry
+node . Node values.pet
+	i = 1.5 #! mismatch
+	f = "a" #! mismatch
+	b = 1 #! mismatch
+	s = 1 #! mismatch
+	n = ^"a" #! mismatch
+	o = "a" #! mismatch
+	m = 3 #! mismatch
+	v = value Color #! mismatch
+	hit/damage = null #! mismatch
+	hit/aim/target = sub plain #! mismatch
+	hit = 5 #! mismatch
+	hit/speed = 5 #! no_member
+	hit/aim/y = 5 #! no_member
+	hit/damage/x = 5 #! no_member
+	a = [1, 2] #! mismatch
+	af = typed int [1] #! mismatch
+	am = typed int [3] #! mismatch
+	an = [node Other] #! mismatch
+	ar = typed Node [] #! mismatch
+	any = 5 #! mismatch
+	d = {"a": 1} #! mismatch
+	node = node Other #! mismatch
+	stats = sub plain #! mismatch
+	res = node Other #! mismatch
+	scene = file stats.tres #! mismatch
+	hidden = 5 #! not_by_name
+	unknown = 5
+node Other Node
+resource plain Resource
+=== scenes.tscn
+role entry
+node . Node values.pet
+	scene = file good.tscn #! mismatch
+node Again Node values.pet
+	i = true #! mismatch
+	i = 1
+	node = ^"Nowhere" #! no_node
+	process_priority = "a" #! mismatch
+	process_priority = 1.5
+=== partial.tscn
+role entry partial
+node . Node values.pet
+	node = ^"Nowhere"
+	stats = sub plain
+	i = "a" #! mismatch
+resource plain Resource
+=== other.tscn
+role used
+node . Node2D
+=== stats.tres
+role used
+resource main Resource stats.pet

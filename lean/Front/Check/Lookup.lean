@@ -58,6 +58,18 @@ def byKey (n : NameId) : List Entry :=
   | Front.Word.get_or_add => [onDictionary [.variant, .variant] .variant true orElse]
   | _ => []
 
+/-- A bare `Callable`, of which nothing is known but that it can be called (§3.3). The view has
+its other methods. -/
+def ofCallable (n : NameId) : List Entry :=
+  match n with
+  | Front.Word.call => [onRest [.builtin .bareCallable] [] .variant fun Γ xs => match Γ with
+      | .builtin .bareCallable :: _ => some (of2 Library.callable_call (.arg 0) xs)
+      | _ => none]
+  | Front.Word.callv =>
+    [{ receiver := fun _ => [.builtin .bareCallable], params := fun _ => [.builtin .bareArray], least := 1, result := fun _ => .variant
+       form := fun _ given => if h : given = 1 then some (by subst h; exact of2 Library.callable_callv (.arg 0) (.arg 1)) else none }]
+  | _ => []
+
 /-- The methods `receiver.n(...)`: those of its type that fit it, as `flatten` fits an `int??`
 and no `int?`. `Entry.known` gives the type variables that the receiver settles. -/
 def methods (receiver : Ty) (n : NameId) : List Entry :=
@@ -69,6 +81,7 @@ def methods (receiver : Ty) (n : NameId) : List Entry :=
     | .builtin .bareArray => under Table.bareArrayMethods n
     | .builtin .bareDict => under Table.bareDictMethods n ++ byKey n
     | .builtin .string => under Table.textMethods n
+    | .builtin .bareCallable => ofCallable n
     | .builtin b => if b.elem?.isSome then under Table.packedMethods n else []
     | _ => []
   found.filter fun e => (e.known receiver).isSome
@@ -154,12 +167,6 @@ def byTypes (op : BinaryOp) : (l r : Ty) → List Entry
         then [.plain [l, l] _ (negated (sameType l))] else []
     | _, _ => []
 
-def object : Ty := .cls (.engine Front.Word.Object) []
-
-/-- The same object, seen as an `Object`. Whoever asks for it knows that `t` is a class, an
-interface, a scene, or a parameter below one of them. -/
-def asObject (t : Ty) (_ : Names) : Row [t] object := { name := `view, op := fun _ r => pure (.view r), moves := true }
-
 /-- `not` of what the entry gives. -/
 def not_ (e : Entry) : Entry where
   vars := e.vars
@@ -181,11 +188,17 @@ structure Side where
   /-- A class, an interface, a scene, or a parameter below one of them. -/
   object : Bool := false
 
+/-- The number of a case. -/
+def numberOf {Γ : List Ty} (t : Ty) (x : Form Γ t) : Form Γ int :=
+  match t, x with
+  | .enum_ (.engine _ _) [], x => .number x
+  | t, x => of1 (Library.enum_int · t) x
+
 /-- The number of a case, and any other operand as it is. -/
 def Side.number (s : Side) : Ty := if s.plain then int else s.type
 
 def Side.asNumber {Γ : List Ty} (s : Side) (x : Form Γ s.type) : Form Γ s.number :=
-  if h : s.plain then by simpa [Side.number, h] using of1 (Library.enum_int · s.type) x
+  if h : s.plain then by simpa [Side.number, h] using numberOf s.type x
   else by simpa [Side.number, h] using x
 
 /-- `x in c` for the containers of the engine, whose methods answer it. -/
@@ -229,7 +242,7 @@ where
           .plain [l.type, r.type] _ (.on (.cons (l.asNumber (.arg 0)) (.cons (r.asNumber (.arg 1)) .nil)) f)
     else if l.object && r.object then
       if op matches .equal then
-        [.plain [l.type, r.type] _ (of2 Library.object_same (of1 (asObject l.type) (.arg 0)) (of1 (asObject r.type) (.arg 1)))]
+        [.plain [l.type, r.type] _ (of2 Library.object_same (asObject l.type (.arg 0)) (asObject r.type (.arg 1)))]
       else []
     else match byTypes op l.type r.type with
       | [] => if op matches .equal then (withVariant l.type r.type).toList else []
@@ -268,6 +281,9 @@ def explicit (t : Ty) : List Entry :=
       | [t], 1 => some (of1 (Library.value_encode · t) (.arg 0))
       | _, _ => none }]
   | .builtin b => written t ++ Table.explicit b
+  -- One without fields. The engine's take any number, a script's only those of its cases.
+  | .enum_ (.engine o n) [] => [.plain [int] (.enum_ (.engine o n) []) (.openEnum (.arg 0))]
+  | .enum_ (.script _) _ => [.plain [int] t (of1 (Library.enum_of · t) (.arg 0))]
   | _ => []
 
 /-! ## What the lookups find -/

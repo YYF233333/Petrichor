@@ -12,6 +12,7 @@
 
 ## Codes: code | severity | found by | stands at | also points to | arguments
 # Of the parser. Its names are proposals to the syntax layer. "tokens" are those that the line names.
+# `expected` stands at what is there instead, as at &"a" in print(b &"a"), not in the gap before it.
 encoding | error | parser | tokens | - | -
 character | error | parser | tokens | - | the character
 string_open | error | parser | tokens | - | -
@@ -33,7 +34,7 @@ no_member | error | item, decl, body, scene | name | - | name; the type that lac
 ambiguous_member | error | body | name | the bounds | name
 not_pub | error | item, decl, body | name | the declaration | name
 no_self | error | body | node | - | -
-super_value | error | body | node | - | -
+super_value | error | parser, body | node | - | -
 init_call | error | body | node | - | -
 no_body | error | body | node | the method | name
 duplicate | error | decl, body | name | the first one | name
@@ -98,7 +99,7 @@ const_fails | error | item, body | node | - | -
 not_exhaustive | error | body | node | - | names of the cases without a branch
 bad_pattern | error | body | node | - | type
 alternatives | error | body | node | the other alternative | name
-no_node | error | body | node | the scenes that lack it | path
+no_node | error | body, scene | node | the scenes that lack it | path
 not_by_name | error | body, scene | node | the declaration | name
 mount | error | scene | node | the class, or the members that clash | why
 internal | error | body | node | - | what was being compiled
@@ -120,7 +121,8 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 1.1.1 | 字符串之外单独的 `CR` 报编译错误 | character | the carriage return
 1.1.3 | 后须紧跟换行符，中间不得有空白或注释 | character | the backslash
 1.1.3 | 没有下一有效行或合并后不合语法 | expected | the next token, or the end
-1.1.4 | 那里的 `;` 只能写在行末 | expected | what follows the ;
+1.1.4 | 块内的 `;` 只能写在行末 | expected | what follows the ;
+1.1.4 | 只分隔命名访问器 | expected | the comma, or what follows it
 1.1.5 | 超出时报编译错误 | nesting | where the limit is passed; the first ? too many
 1.2.1 | 混用报编译错误 | indent | the indentation that differs from the first one
 1.2.2 | 仅在语法要求开启缩进块的冒号 | indent | the indentation
@@ -135,20 +137,21 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 1.3.2 | 不可叠用 | expected | the second prefix
 1.3.2 | 数字字面量后不得紧接标识符起始字符 | number | the literal
 1.3.2 | 前缀的数后面也不能紧接 `.` | number | the .
-1.3.2 | 普通字符串、名称与路径字面量支持 | escape | an escape that is none of these
+1.3.2 | 普通字符串、名称与路径字面量支持 | escape | the escape
 1.3.2 | 孤立代理项或超界值报编译错误 | escape | the escape
 1.3.3 | 无法归入任何记号的字符 | character, string_open, bracket | the character; the opening quote; the bracket without a partner
 1.4 | 逗号分隔列表均允许尾逗号 | expected | after the comma of a single (e) or [e]
 1.4 | 括号外的逗号分隔列表不允许尾逗号 | expected | after the comma
 1.4.1.1 | 各自最多出现一次 | twice | the second clause; one that stands after a member is misplaced
-1.4.1.1 | 其后的 `@abstract` 归属成员 | misplaced | the clause
+1.4.1.1 | 其后的 `@abstract` 归属成员 | misplaced | the clause; or the name of an annotation, where only annotations stand between it and the clause
 1.4.1.1 | 警告指令前的注解仅允许 | misplaced | the annotation's name
-1.4.1.1 | `export_group` 前不允许注解 | misplaced | the annotation of the group
+1.4.1.1 | `export_group` 前不允许注解 | misplaced | the name of the annotation before it
 1.4.1.1 | 两者之后都须换行 | expected | what follows the directive
+1.4.1.1 | 警告指令至少有一个实参 | expected | after the name, or the )
 1.4.1.2 | 块内仅允许非静态字段 | misplaced | what cannot stand in a struct
 1.4.1.2 | 它后面须换行 | expected | what follows the string
 1.4.1.2 | 块内仅允许无初值属性要求 | misplaced | what cannot stand in an interface
-1.4.1.2 | 无函数体的方法仅允许出现在 | misplaced, annotation | a method without a body: its name if nothing marks it @abstract; a body in an interface: its colon; @abstract on a method with one or on a static one: the annotation
+1.4.1.2 | 无函数体的方法仅允许出现在 | expected, misplaced, annotation | a method without a body that nothing marks @abstract: the end of its line; a body in an interface: its colon; @abstract on a method with one or on a static one: the annotation
 1.4.1.2 | 其余函数必须带 | expected | the end of the line without a colon; a block of comments alone: its first line
 1.4.1.3 | 仅允许在省略显式类型 | expected | the :=
 1.4.1.3 | 不得给出具体默认表达式 | misplaced | the default
@@ -158,10 +161,12 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 1.4.1.5 | 它指向泛型文件类时缺类型实参 | type_args | the string
 1.4.2 | 语句前的 `annotation` 仅允许 | misplaced | the annotation's name
 1.4.2 | 只能跟在名字、成员 `.m` | expected | the (
+1.4.2 | 括号函数类型不是值 | misplaced | the (
 1.4.2 | 同一字典字面量内禁止混用两种风格 | dict_style | the first entry in the other style
 1.4.2 | 所有位置实参必须排在具名实参之前 | param_order | the argument
 1.4.2 | 具名实参仅在结构体 | named_arg | the name
 1.4.2 | 不是类型即报编译错误 | not_type | the argument in the brackets
+1.6.1 | 后面不能再接 `.x` 之类的后缀 | expected | what follows the pattern
 1.6.2 | 末尾**最多出现一次 | rest_place | the .. that is not last
 1.6.4 | 值模式的表达式范围 | not_const | the pattern's expression
 2.1.1.2 | 须指出冲突各方的位置 | taken | in both files if both are of this language
@@ -204,9 +209,9 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.2.3 | 与 `@late` 互斥。 | annotation | the later one: clash
 2.2.3 | 默认发出可抑制的高等级警告 | onready_export | @onready
 2.2.4 | 每个方向最多一个 | twice | the second accessor
-2.2.4 | 同步与签名硬约束 | modifier, override | an accessor by name: the function; an engine virtual: the method
+2.2.4 | 同步与签名硬约束 | modifier, override | the name after get = or set =; an engine virtual: the method
 2.2.4 | 具名访问器必须与属性 | modifier, signature | the name after get = or set =; one that names no method is undeclared
-2.3.2 | 同一语句块内禁止同名局部重复声明 | duplicate | the later one
+2.3.2 | 同一语句块内禁止同名局部重复声明 | duplicate | the later one; also of two parameters of a signal or of a method without a body
 2.3.2 | 同块顶层禁止再次声明同名局部 | duplicate | the later one
 2.3.3 | 语言预置工具函数 | undeclared | a name that nothing declares, in an expression; in a type, where only types count
 2.3.3 | 禁止裸名或经 `self` 访问 | no_self | the name, or self
@@ -420,12 +425,13 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 6.6.3.2 | 路径须编译期确定且目标存在 | not_const, no_file | the path
 6.6.3.2 | 仍须在编译期核验路径存在与静态类型 | no_file | the path
 6.6.3.2 | 静态已知的必等环报编译错误并列出环链 | cycle | the class of every file of it; `also` has where it waits for the next
-7.1.2 | 静态引用失配和装入必等环 | no_member, mismatch, cycle | what is stored
+7.1.2 | 静态引用失配和装入必等环 | no_member, mismatch, cycle, no_node | what is stored; a path to a node that is not there, and a connection to one: no_node
 7.1.2 | 按 §6.3 核对实际端点 | no_member, not_by_name, override | the name in the scene
 7.1.2 | 等路径逐段核对 | no_member | the string, for a part behind the first that the type before it does not have
 7.1.2 | 共用动画库在某场景找不到目标节点时发警告 | animation_target | the track
 7.1.2 | 能确认目标缺少入口或签名不相容时 | no_member, not_by_name, override | the name in the scene or the string
 7.1.2 | 没有按名公开，或者公开的签名接不住这些实参 | not_by_name, mismatch, arg_count | the string; the argument; the arguments
+7.1.2 | 实参按 §6.3.2 的按名入口核对 | mismatch | the argument
 7.1.2 | 引擎类自己的方法和属性也这样核对 | mismatch, arg_count | the argument; the arguments
 7.1.2 | 发共享修改警告 | shared_resource | the target or the call that changes it
 7.1.2 | 转换发性能提示 | text_conversion | the value

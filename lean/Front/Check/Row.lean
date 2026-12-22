@@ -128,6 +128,8 @@ structure Does where
   types  : List Ty := []
   site   : Bool := false
   tag    : String := "done"
+  /-- The answer that is an error, if it `fails`. -/
+  fault  : String := "failed"
 
 /-- The request `name` at `types`. The row is found by the name, which is made of numbers
 where it comes from a declaration or the engine: `text` is only asked when it is new. -/
@@ -159,7 +161,7 @@ def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List
             take := at_ fun i => !lent.contains i
             borrows := at_ lent.contains, yields := does.yields, pres
             replies := #[{ tag := does.tag, payload := if nothing then #[] else #[r] }] ++
-              if does.fails then #[{ tag := "failed", payload := #[fault], kind := .fault }] else #[] }
+              if does.fails then #[{ tag := does.fault, payload := #[fault], kind := .fault }] else #[] }
         (.ask i, { w with tables := { tables with requests } })
 
 /-- A primitive of Σ④, which only reads its operands. -/

@@ -306,7 +306,7 @@ def contract(row, families):
 
 
 # What stands for a letter in the check, as Lean and as Core-E has it.
-SAMPLES = {"E": (".enum_ (.engine none 0) []", "Enum"), "F": ("Ty.mkFunc false [.builtin .string] [] none (.builtin .string)", "func(String) -> String")}
+SAMPLES = {"E": (".enum_ (.script ⟨0, 7⟩) []", "Enum0_7"), "F": ("Ty.mkFunc false [.builtin .string] [] none (.builtin .string)", "func(String) -> String")}
 SAMPLE = (".builtin .string", "String")
 
 

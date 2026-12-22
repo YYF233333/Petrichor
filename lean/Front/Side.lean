@@ -205,7 +205,7 @@ def Mark.names (v : DeclView) (rs : List Raw) (m : Mark) (s : Symbol) : Bool :=
 
 def _root_.Front.HostFunc.view (f : Front.HostFunc) : View :=
   let (opt, req) := f.params.partition (·.optional)
-  .func false (req.map (·.type)) (opt.map (·.type)) f.rest f.result
+  View.mkFunc false (req.map (·.type)) (opt.map (·.type)) f.rest f.result
 
 /-- The types that what `s` stands for has by its declaration: one, or for a
 property of the host one for reading and one for writing. `none` for what has no

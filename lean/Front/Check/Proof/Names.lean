@@ -325,7 +325,7 @@ private theorem derives_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) (p 
 
 /-- `e`, a member of the class `m`, overrides a public method. -/
 private def Overrides (v : DeclView) (e : Front.Decl) (m : DeclId) : Prop :=
-  e.kind = .func ∧ ∃ n, e.name = some n ∧ n ≠ v.name "_init" ∧ ∃ b, Derives v b m ∧ publicHere v n b = true
+  e.kind = .func ∧ ∃ n, e.name = some n ∧ n ≠ Front.Word._init ∧ ∃ b, Derives v b m ∧ publicHere v n b = true
 
 private theorem overrides_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) (e : Front.Decl) {m : DeclId}
     {o : Front.Decl} (hm : v.decl? m = some o) (kind : o.kind = .cls) (good : e.kind = .func → Based v (.script m)) :
@@ -336,11 +336,10 @@ private theorem overrides_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) (
       refine ⟨false, ?_, by simp [Overrides, name]⟩
       cases e; cases func; cases name; rfl
     | some n =>
-      by_cases init : n = v.name "_init"
+      by_cases init : n = Front.Word._init
       · refine ⟨false, ?_, by simp [Overrides, name, init]⟩
         cases e; cases func; cases name
         unfold mayUse.overrides
-        rw [run_bind _ _ v s (v.name "_init") rfl]
         simp [init]; rfl
       · obtain ⟨b, run, spec⟩ := climb_iff facts items s
           (test := fun c => ofFacts (publicHere · n c) fun _ _ f => by simp only [publicHere, DeclView.decl?, f])
@@ -348,7 +347,6 @@ private theorem overrides_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) (
         refine ⟨b, ?_, spec.trans (by simp [Overrides, func, name, init])⟩
         cases e; cases func; cases name
         unfold mayUse.overrides
-        rw [run_bind _ _ v s (v.name "_init") rfl]
         simp only [beq_iff_eq, init, ↓reduceIte]
         exact run
   · refine ⟨false, ?_, by simp [Overrides, func]⟩

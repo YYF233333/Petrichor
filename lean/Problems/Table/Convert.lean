@@ -29,7 +29,7 @@ inductive Does where
 def does : {s t : Ty} → How s t → Does
   | _, _, .same => .same
   | _, _, .up _ => .up
-  | _, _, .row _ | _, _, .rows .. => .row
+  | _, _, .row _ | _, _, .seq .. => .row
   | _, _, .wrap h => .wrap (does h)
   | _, _, .under h => .under (does h)
   | _, _, .result h k => .result (does h) (does k)
