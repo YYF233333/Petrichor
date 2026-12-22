@@ -419,6 +419,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 6.3.2 | obj.get(name) -> Variant | ask object.get(#0, #1) | ObjectFreed
 6.3.2 | obj.set(name, Variant) -> () | ask object.set(#0, #1, #2) | ObjectFreed
 6.3.1 | node.rpc(name, ...), rpc_id(int, name, ...) -> Error | ask engine.call.Class.method(#0, ...) with the arguments as an array | ObjectFreed CallArgs
+6.3.1 | node.m.rpc(...), node.m.rpc_id(int, ...) -> () | ask engine.call.Class.method(#0, ...) as for the line above with the name of m, and the Error dropped; the signature of m has settled the arguments | ObjectFreed
 6.6.2 | $Path, %Unique, get_node(path) -> T | ask node.get(#0, #1) | ObjectFreed NodeMissing
 6.6.2 | get_node_or_null(path) -> T? | ask node.find(#0, #1) | ObjectFreed NodeMissing
 6.6.2 | get_parent() and owner without @parent and @owner, get_owner() -> Node? | ask node.parent(#0), ask node.owner(#0) | ObjectFreed
