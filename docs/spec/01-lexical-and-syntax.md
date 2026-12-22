@@ -27,7 +27,7 @@
      - 文件末尾：自动补齐末行 `NEWLINE`，并逐层发出 `DEDENT` 退出全部已打开的块。
 3. **单行体与缩进体**：
    - 函数与控制流语句（`if`、`elif`、`else`、`while`、`for`、`match` 分支、内联 `get`/`set`）的 `:` 后，可接同行语句序列（§1.1 第 4 项），或换行后接非空缩进块；空体必须显式写 `pass`。同行体的最后一条可以是复合语句，如 `if a: if b: c()`。
-   - 同行体以 `if` 语句结尾时，下一行的 `elif` 或 `else` 只有一个 `if` 能接，就归这个 `if`。例如 `else: if b: c()` 的下一行写 `else: d()`，外层已经有了 `else`，所以归 `if b`。有两个以上的 `if` 能接时报编译错误，须改写成缩进块。例如 `if a: if b: c()` 的下一行写 `else: d()`，按缩进属于外层的 `if`，而 GDScript 归给里层。
+   - 同行体以 `if` 语句结尾时，下一行的 `elif` 或 `else` 只有一个 `if` 能接，就归这个 `if`。例如 `else: if b: c()` 的下一行写 `else: d()`，外层已经有了 `else`，所以归 `if b`。有两个以上的 `if` 能接时报编译错误，须改写成缩进块。例如 `if a: if b: c()` 的下一行写 `else: d()` 就是错误：看缩进它像外层 `if a` 的，GDScript 却归给里层的 `if b`。
    - `class`、`struct`、`interface`、`match` 的分支列表以及多行访问器列表必须使用换行后的缩进块。
 4. **Lambda 的同行与多行定界**：
    - 同行 `[async] func [id](...) [-> T]: stmt_line` 的函数体读到**本行行尾、外层实参分隔逗号 `,` 或外层闭括号 `)` / `]` / `}`** 为止。外层处于忽略普通换行的括号内时，也在本行行尾结束。
@@ -109,7 +109,8 @@
 
 ```ebnf
 file             = { annotation | note } file_head { member } ;
-file_head        = ( [ global_name ] [ base ] | base global_name ) [ interfaces ] ;
+file_head        = ( [ global_name { note } ] [ base { note } ] | base { note } global_name { note } )
+                   [ interfaces ] ;
 global_name      = "class_name" id [ type_params ] ;
 head             = [ base ] [ interfaces ] ;
 base             = "extends" ( type_path | string_lit ) ;
@@ -146,7 +147,7 @@ var_decl         = "var" id [ ":" type ] [ ( "=" | ":=" ) expr ] ;
 const_decl       = "const" id [ ":" type ] ( "=" | ":=" ) expr ;
 signal_decl      = "signal" id [ "(" [ field_list ] ")" ] ;
 
-class_decl       = "class" id [ type_params ] head ":" block(member) ;
+class_decl       = "class" id [ type_params ] head ":" block( base | interfaces | member ) ;
 struct_decl      = "struct" id [ type_params ] ":" block(struct_member) ;
 interface_decl   = "interface" id [ type_params ] [ "extends" type { "," type } ]
                    ":" block(interface_member) ;

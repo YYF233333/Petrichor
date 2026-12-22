@@ -22,7 +22,7 @@
 4. **内部类**：`class Inner:` 可嵌套在文件类或外层内部类中，允许 `extends` 外层类。**内部类不持有隐式的外层类实例引用**，其静态与实例上下文均不能隐式访问外层类的实例成员。
 5. **抽象类与抽象方法**：
    - 实例方法前标 `@abstract` 表示无函数体的抽象方法。
-   - 凡声明了 `@abstract` 方法、继承了未实现的抽象方法、或声明 `implements` 接口却未兑现全部接口成员的类，类自身必须显式标注 `@abstract`。
+   - 凡声明了 `@abstract` 方法、继承了未实现的抽象方法，或者自己或基类所 `implements` 的接口还有成员没有兑现的类，类自身必须显式标注 `@abstract`。
    - 抽象类禁止直接通过 `.new(...)` 构造，也不能把 `.new` 取作函数值，也禁止直接挂载到场景节点或非抽象资源实例上。
 6. **需要类型实参的类**：泛型类（§2.7）和嵌套在泛型类内的类，要有外层与自身的全部类型实参才是确定的具体类。
    - 这类类可以用任何合法基类声明，包括 `Node` 与 `Resource`。语言内写全类型实参后照常构造，如 `Pool[Bullet].new()`。
@@ -156,9 +156,9 @@
 | `@late` | 实例或静态 `var` | 延迟至运行期首次显式赋值，免除构造期必填检查，早读报 `ProgramError` |
 | `@onready` | 节点实例 `var` | 延迟至节点首次就绪前求值初始化式（须有初值，与 `@late` 互斥） |
 | `@reflect` | 实例 `var`、`func`、`signal` | 显式向 Godot 宿主开放按名反射读写、调用或信号查找（签名须具原生跨界表示，见 §6.1、§6.3） |
-| `@export` 及 `@export_*` 系列 | 实例 `var`（分组指令独占声明行） | 涵盖 `@export`、`@export_storage`（仅存档不展示）、`@export_custom`、`@export_tool_button`（在检查器中显示按钮，见 §7.1.1）、分组指令 `@export_category` / `@export_group` / `@export_subgroup` 及目标 Godot 版本的标准 `@export_*` 提示参数与适用类型（结构体自动按 `/` 递归展开为静态叶子属性，提示本身不缩小语言静态类型域亦不免除入境验收，见 §6.5）。`@export_tool_button` 要求成员类型为可不带实参调用的同步函数或裸 `Callable`。文件未标 `@tool` 或成员类型不符时报编译错误 |
+| `@export` 及 `@export_*` 系列 | 实例 `var`（分组指令独占声明行） | 涵盖 `@export`、`@export_storage`（仅存档不展示）、`@export_custom`、`@export_tool_button`（在检查器中显示按钮，见 §7.1.1）、分组指令 `@export_category` / `@export_group` / `@export_subgroup` 及目标 Godot 版本的标准 `@export_*` 提示参数与适用类型（结构体自动按 `/` 递归展开为静态叶子属性，提示本身不缩小语言静态类型域亦不免除入境验收，见 §6.5）。`@export_tool_button` 要求文件标 `@tool`，且成员类型为可不带实参调用的同步函数或裸 `Callable`，不符时报编译错误 |
 | `@rpc(...)` | 节点实例 `func` | 声明多人网络 RPC 方法并开放该名字的按名接收；前三个可选参数任意顺序从 `{authority, any_peer}`、`{call_remote, call_local}`、`{reliable, unreliable, unreliable_ordered}` 各取至多一项，第四个可选参数为整数通道（默认依次为每组首项及通道 `0`） |
-| `@warning_ignore(...)` | 声明或语句前 | 按诊断名抑制紧邻声明或语句上的警告/提示（不可抑制编译错误）；未命中任何实际警告时发出 `unused_ignore` 提示。另有成对指令 `@warning_ignore_start(...)` / `@warning_ignore_restore(...)` 控制区间开关 |
+| `@warning_ignore(...)` | 声明或语句前 | 按诊断名抑制紧邻声明或语句上的警告/提示（不可抑制编译错误）；未命中任何实际警告时发出 `unused_ignore` 提示。`@warning_ignore_start(...)` 抑制它之后的所列诊断，直到写有同一诊断名的 `@warning_ignore_restore(...)`，没有时到文件末尾。对已在抑制的诊断名再写 `start`，或对不在抑制的写 `restore`，报编译错误 |
 
 ---
 
