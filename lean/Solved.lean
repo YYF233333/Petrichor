@@ -28,6 +28,8 @@ import Problems.Table.Goals
 import Problems.Table.Loans
 import Problems.Table.Walk
 import Problems.Table.Calls
+import Problems.Table.Engine
+import Problems.Table.ByName
 import Problems.Table.Operators
 import Problems.Table.Builtin
 

@@ -1,6 +1,7 @@
 import Front.Check.Read
 import Front.Check.Tasks
 import Front.Check.Operator
+import Front.Check.ByName
 
 /-
 Calls (§3.3). What a call goes to is found first (`callee`), so each argument knows what its
@@ -20,10 +21,9 @@ namespace Check.Call
 open Types CoreK Out Syntax
 open Front (HostMember)
 
-/-- An argument as the source has it: the node of its value, and its name with the node that
-writes it. -/
-structure Given where
-  node : UInt32
+/-- An argument as the source has it: the node of its value, what it is if it is a literal, and
+its name with the node that writes it. -/
+structure Given extends Engine.Arg where
   name : Option (NameId × UInt32) := none
   deriving Inhabited
 
@@ -119,8 +119,9 @@ where
       asks ts more
     | _ :: _ => missing c n "calls"
 
-/-- What the thing `t` is called for with so many arguments. `on` is the node before the dot. -/
-def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (given : Nat) : Judge St Callee := do
+/-- What the thing `t` is called for with these arguments. `on` is the node before the dot. -/
+def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (args : List Engine.Arg) : Judge St Callee := do
+  let given := args.length
   match t with
   | .decl d args =>
     let some e ← decl? d | .stop (.syntax n)
@@ -138,7 +139,9 @@ def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (given : Nat) : Judg
     | .enum_ => ofEntries c n (Builtin.explicit (.enum_ (.script d) args)) none given
     | _ => .refuse (.notCallable (.cls (.script d) args)) (c.at_ n)
   | .type (.type t) => match t with
-    | .builtin b => ofEntries c n (Builtin.explicit t ++ Builtin.Host.create b (← .fact (.builtin b))) none given
+    | .builtin b =>
+      return { ← ofEntries c n (Builtin.explicit t ++ Builtin.Host.create b (← .fact (.builtin b))) none given with
+        meant := ByName.ofPair b args }
     | t => match Builtin.explicit t with
       | [] => .refuse (.notCallable t) (c.at_ n)
       | es => ofEntries c n es none given
@@ -156,19 +159,24 @@ def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (given : Nat) : Judg
       if !args.isEmpty then missing c n "calls"
       let (params, least, rest) ← takes m args i.params 0
       return { target := .create k, params, least, rest, result }
-  | .host (.cls (.engine k)) x (.method f) => ofEntries c n (Builtin.Host.ofClass k x f).toList none given
+  | .host (.cls (.engine k)) x (.method f) =>
+    let of ← if f.static then pure .void else Engine.receiver c on
+    let k ← ofEntries c n (Builtin.Host.ofClass k x f (← Engine.around c n k x f of on.isNone args)).toList none given
+    return { k with meant := ← ByName.names c n f of args }
   | .host (.builtin b) x (.method f) => ofEntries c n (Builtin.Host.method b (← .fact (.text x)) f).toList (some (.builtin b)) given
   | .global x (.utility f) => ofEntries c n (Builtin.Host.utility (← .fact (.text x)) f given).toList none given
   | .language x => match on with
     | some on => match ← look (.type on) with
       | t => ofEntries c n (Builtin.methods t.ty x) (some t.ty) given
-    | none => ofEntries c n (Builtin.called x given) none given
+    | none =>
+      if x = Front.Word.preload then ofEntries c n (← Engine.preload c args).toList none given
+      else ofEntries c n (Builtin.called x given (← Engine.aroundCalled x args)) none given
   | .host _ _ (.method _) => missing c n "engine"
   | _ => value
 where
   /-- It has a value. A function value is called by its method `call` (§3.3 point 1). -/
   value {α : Type} : Judge St α := do
-    match ← Read.valueOf c n t on.isNone with
+    match ← Read.valueOf c n t on on.isNone with
     | some f => .refuse (.notCallable f.type.ty) (c.at_ n)
     | none => missing c n "calls"
 
@@ -270,7 +278,7 @@ def write (c : Cx) (n : UInt32) (k : Callee) (on : Option Any) (args : List (Giv
 def callee (c : Cx) (n base : UInt32) (on : Option UInt32) (super damaged : Bool) (args : List Given) : Step :=
   Step.calls n do
     let t ← look (.thing base)
-    counted c n (← ofThing c n t on super args.length) args damaged
+    counted c n (← ofThing c n t on super (args.map (·.toArg))) args damaged
 
 /-- One of several signatures has to be chosen. -/
 def _root_.Check.Callee.several (k : Callee) : Bool := k.target matches .oneOf (_ :: _ :: _)
@@ -280,6 +288,7 @@ becomes what its place wants, or waits where the signature is not chosen yet. -/
 def argument (c : Cx) (n : UInt32) (i : Nat) (g : Given) (m : Step) : Step :=
   let goal : Judge St (Option View) := do return ((← look (.callee n)).param i (g.name.map (·.1))).filter (· ≠ .void)
   (Step.want g.node goal).seq <| m.seq <|
+    (Step.tells do ByName.argument c n i g.toArg (← look (.callee n)).meant).seq <|
     .by_ g.node n (fun k => if k.several then .mark g.node else c.value g.node) fun k {v s r} h => by
       split
       · exact Step.only_mark _ h
