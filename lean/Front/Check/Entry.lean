@@ -60,6 +60,12 @@ def plain (params : List Ty) (result : Ty) (form : Form params result) : Entry w
   form := fun _ given =>
     if h : given = params.length then some (by subst h; simpa [spread] using form) else none
 
+/-- The code of an entry without type variables on two operands, if they are of these
+types. -/
+def onTwo (e : Entry) (a b : Ty) : Option (Form [a, b] (e.result [])) := do
+  let f ← e.form [] 2
+  if h : e.receiver [] ++ spread e.rest (e.params []) 2 = [a, b] then some (h ▸ f) else none
+
 end Entry
 
 end Check.Builtin
