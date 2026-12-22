@@ -38,10 +38,6 @@ def identOption : Option Ident → Bytes
   | some name => ident name
   | none => u32 noIndex ++ u32 noIndex
 
-/-- Each name after the first follows a 1; a 0 ends them. -/
-def dotted (name : NameId) (members : List NameId) : Bytes :=
-  u32 name ++ members.flatMap (fun member => 1 :: u32 member) ++ [0]
-
 /-- A literal's token (`ValueToken`), then its value. -/
 def Literal.bytes : Literal → Bytes
   | .int value => ValueToken.int.code :: 0 :: u64 value.toUInt64
@@ -108,8 +104,7 @@ def inferredFits (inferred : Bool) (type : Option TypeExpr) (value : Bool) : Boo
 mutual
 
 def TypeExpr.raw : TypeExpr → Raw
-  | .path loc name members args options =>
-    listed .typeName loc (TypeExpr.raws args) (attrs := options) (data := dotted name members)
+  | .path path options => path.raw options
   | .paren loc inner options =>
     slotted .parenType loc (attrs := options) fun | Slot.Single.value => some inner.raw
   | .func loc async params ret =>
@@ -126,9 +121,21 @@ def TypeExpr.raws : List TypeExpr → List Raw
   | [] => []
   | type :: rest => type.raw :: TypeExpr.raws rest
 
+def TypePath.raw (options : UInt8) : TypePath → Raw
+  | .mk loc root members cut =>
+    listed .typeName loc (root.raw :: TypeSegment.raws members ++ (cut.map (Hole.missing.raw ·)).toList)
+      (attrs := options)
+
+def TypeSegment.raw : TypeSegment → Raw
+  | .mk loc name args => listed .typeSegment loc (TypeExpr.raws args) (data := u32 name)
+
+def TypeSegment.raws : List TypeSegment → List Raw
+  | [] => []
+  | segment :: rest => segment.raw :: TypeSegment.raws rest
+
 def FuncTypeParam.raw : FuncTypeParam → Raw
-  | .param loc elided type =>
-    slotted .funcTypeParam loc (attrs := attributes [(.elided, elided)]) fun
+  | .param loc rest elided type =>
+    slotted .funcTypeParam loc (attrs := attributes [(.rest, rest), (.elided, elided)]) fun
       | Slot.Single.value => some type.raw
   | .missing loc => Hole.missing.raw loc
 
@@ -142,9 +149,18 @@ def FuncTypeParam.rawPart : Part (List FuncTypeParam) → Raw
 
 end
 
-def TypeExpr.isHole : TypeExpr → Bool
-  | .hole .. => true
-  | _ => false
+def Constraint.raw : Constraint → Raw
+  | .path of => of.raw 0
+  | .missing loc => Hole.missing.raw loc
+
+def TypeParam.raw (param : TypeParam) : Raw :=
+  listed .typeParam param.loc (param.constraints.map Constraint.raw) (data := ident param.name)
+    (fits := param.name.fits param.loc)
+
+/-- A `..`, which only ends the parts of a pattern. -/
+def restRaw : Option Loc → List Raw
+  | some loc => [leaf .restPattern loc]
+  | none => []
 
 def sameLevel : List (BinaryOp × Expr) → Bool
   | [] => false
@@ -166,6 +182,7 @@ def Expr.raw : Expr → Raw
     slotted .lambda loc (attrs := attributes [(.async, async)]) (data := identOption name)
       (fits := name.all (·.fits loc)) fun
         | Slot.Func.annotations => none
+        | .typeParams => none
         | .params => some (Param.rawPart params)
         | .return_ => TypeExpr.raw? ret
         | .body => some (Stmt.rawPart body)
@@ -186,6 +203,7 @@ def Expr.raw : Expr → Raw
       | .type => some type.raw
   | .ternary loc branches last =>
     listed .ternaryChain loc (Expr.rawBranches branches ++ [last.raw]) (fits := !branches.isEmpty)
+  | .type loc type => slotted .typeOperand loc fun | Slot.Single.value => some type.raw
   | .hole loc why => why.raw loc
 
 def Expr.raw? : Option Expr → Option Raw
@@ -205,10 +223,13 @@ def Expr.rawBranches : List (Expr × Expr) → List Raw
   | (value, condition) :: rest => value.raw :: condition.raw :: Expr.rawBranches rest
 
 def DictEntry.raw : DictEntry → Raw
-  | .entry loc named key value =>
-    slotted .dictEntry loc (attrs := attributes [(.luaStyle, named)]) fun
+  | .entry loc key value =>
+    slotted .dictEntry loc fun
       | Slot.Entry.key => some key.raw
       | .value => some value.raw
+  | .named loc name value =>
+    slotted .namedArg loc (data := ident name) (fits := name.fits loc) fun
+      | Slot.Single.value => some value.raw
   | .missing loc => Hole.missing.raw loc
 
 def DictEntry.raws : List DictEntry → List Raw
@@ -219,7 +240,8 @@ def Link.raw : Link → Raw
   | .member loc name =>
     leaf .memberLink loc (data := identOption name) (fits := name.all (·.fits loc)) (whole := name.isSome)
   | .call loc args => listed .callLink loc (Arg.raws args)
-  | .subscript loc args => listed .subscriptLink loc (Expr.raws args) (fits := !args.isEmpty)
+  | .subscript loc index => slotted .subscriptLink loc fun | Slot.Single.value => some index.raw
+  | .typeArgs loc args => listed .typeArgsLink loc (TypeExpr.raws args) (fits := !args.isEmpty)
   | .try_ loc => leaf .tryLink loc
 
 def Link.raws : List Link → List Raw
@@ -255,29 +277,21 @@ def Param.rawPart : Part (List Param) → Raw
 
 def Annotation.raw : Annotation → Raw
   | .mk loc name parens args =>
-    listed .annotation loc (AnnotationArg.raws args) (attrs := attributes [(.parens, parens)])
+    listed .annotation loc (Expr.raws args) (attrs := attributes [(.parens, parens)])
       (data := identOption name) (whole := name.isSome)
-      (fits := name.all (·.fits loc) && (parens || args.isEmpty) && args.all fun
-        | .value _ => true
-        | .type type => !type.isHole)
-
-def AnnotationArg.raw : AnnotationArg → Raw
-  | .value value => value.raw
-  | .type type => type.raw
-
-def AnnotationArg.raws : List AnnotationArg → List Raw
-  | [] => []
-  | arg :: rest => arg.raw :: AnnotationArg.raws rest
+      (fits := name.all (·.fits loc) && (parens || args.isEmpty))
 
 def Pattern.raw : Pattern → Raw
   | .wildcard loc => leaf .wildcardPattern loc
   | .bind loc name =>
     leaf .bindPattern loc (data := identOption name) (fits := name.all (·.fits loc)) (whole := name.isSome)
   | .value loc value => slotted .valuePattern loc fun | Slot.Single.value => some value.raw
-  | .array loc items => listed .arrayPattern loc (ArrayPatternItem.raws items)
-  | .dict loc items => listed .dictPattern loc (DictPatternItem.raws items)
-  | .constructor loc name members parts =>
-    listed .constructorPattern loc (ConstructorPart.raws parts) (data := dotted name members)
+  | .array loc items rest => listed .arrayPattern loc (Pattern.raws items ++ restRaw rest)
+  | .dict loc entries rest => listed .dictPattern loc (DictPatternEntry.raws entries ++ restRaw rest)
+  | .constructor loc path parts =>
+    slotted .constructorPattern loc fun
+      | Slot.Constructor.type => some (path.raw 0)
+      | .parts => some (ConstructorPart.rawPart parts)
   | .hole loc why => why.raw loc
 
 def Pattern.raw? : Option Pattern → Option Raw
@@ -292,36 +306,30 @@ def Pattern.rawPart : Part (List Pattern) → Raw
   | .present loc patterns => listed .list loc (Pattern.raws patterns) (fits := !patterns.isEmpty)
   | .missing loc => Hole.missing.raw loc
 
-def ArrayPatternItem.raw : ArrayPatternItem → Raw
-  | .pattern pattern => pattern.raw
-  | .rest loc => leaf .restPattern loc
-
-def ArrayPatternItem.raws : List ArrayPatternItem → List Raw
-  | [] => []
-  | item :: rest => item.raw :: ArrayPatternItem.raws rest
-
-def DictPatternItem.raw : DictPatternItem → Raw
+def DictPatternEntry.raw : DictPatternEntry → Raw
   | .entry loc key value =>
     slotted .dictPatternEntry loc fun
       | Slot.Entry.key => some key.raw
       | .value => Pattern.raw? value
-  | .rest loc => leaf .restPattern loc
   | .missing loc => Hole.missing.raw loc
 
-def DictPatternItem.raws : List DictPatternItem → List Raw
+def DictPatternEntry.raws : List DictPatternEntry → List Raw
   | [] => []
-  | item :: rest => item.raw :: DictPatternItem.raws rest
+  | entry :: rest => entry.raw :: DictPatternEntry.raws rest
 
 def ConstructorPart.raw : ConstructorPart → Raw
   | .pattern pattern => pattern.raw
   | .field loc name pattern =>
     slotted .fieldPattern loc (data := ident name) (fits := name.fits loc) fun
       | Slot.Single.value => some pattern.raw
-  | .rest loc => leaf .restPattern loc
 
 def ConstructorPart.raws : List ConstructorPart → List Raw
   | [] => []
   | part :: rest => part.raw :: ConstructorPart.raws rest
+
+def ConstructorPart.rawPart : Part (List ConstructorPart × Option Loc) → Raw
+  | .present loc (parts, rest) => listed .list loc (ConstructorPart.raws parts ++ restRaw rest)
+  | .missing loc => Hole.missing.raw loc
 
 def Stmt.raw : Stmt → Raw
   | .var loc name type inferred init =>
@@ -430,12 +438,12 @@ def setterParams : Params → Bool
   | .missing _ => true
 
 def Accessor.raw : Accessor → Raw
-  | .setter loc async params body =>
-    slotted .setterDecl loc (attrs := attributes [(.async, async)]) (fits := setterParams params) fun
+  | .setter loc params body =>
+    slotted .setterDecl loc (fits := setterParams params) fun
       | Slot.Setter.params => some (Param.rawPart params)
       | .body => some (Stmt.rawPart body)
-  | .getter loc async parens body =>
-    slotted .getterDecl loc (attrs := attributes [(.async, async), (.parens, parens)]) fun
+  | .getter loc body =>
+    slotted .getterDecl loc fun
       | Slot.Getter.body => some (Stmt.rawPart body)
   | .named loc set function =>
     leaf .namedAccessor loc (attrs := attributes [(.setter, set)]) (data := ident function)
@@ -447,13 +455,16 @@ def PayloadField.raw (field : PayloadField) : Raw :=
 
 def EnumValue.raw (value : EnumValue) : Raw :=
   slotted .enumValue value.loc (data := ident value.name) (fits := value.name.fits value.loc) fun
-    | Slot.EnumValue.payload => value.payload.map (Group.raw PayloadField.raw · (nonempty := false))
-    | .value => Expr.raw? value.value
+    | Slot.EnumValue.payload => match value.case with
+      | .payload fields => some (Group.raw PayloadField.raw fields (nonempty := false))
+      | _ => none
+    | .value => match value.case with
+      | .number number => some number.raw
+      | _ => none
 
 def Base.raw : Base → Raw
-  | .names loc name members => listed .typeName loc [] (data := dotted name members)
-  | .path loc script =>
-    leaf .literal loc (data := (Literal.string script).bytes) (fits := sized script)
+  | .path of => of.raw 0
+  | .script loc file => leaf .literal loc (data := (Literal.string file).bytes) (fits := sized file)
   | .missing loc => Hole.missing.raw loc
 
 def Extends.raw (clause : Extends) : Raw :=
@@ -463,24 +474,30 @@ def Param.rawPart? : Option Params → Option Raw
   | some params => some (Param.rawPart params)
   | none => none
 
-def rawAnnotations (annotations : Option (Group Annotation)) : Option Raw :=
+def rawAnnotations (annotations : Option Annotations) : Option Raw :=
   annotations.map (Group.raw Annotation.raw ·)
 
+def rawTypeParams (params : Option TypeParams) : Option Raw :=
+  params.map (Group.raw TypeParam.raw · (nonempty := false))
+
 def StructMember.raw : StructMember → Raw
-  | .field loc name type inferred init =>
+  | .field loc annotations name type inferred init =>
     slotted .varDecl loc (attrs := attributes [(.inferred, inferred)]) (data := identOption name)
       (fits := name.all (·.fits loc) && inferredFits inferred type init.isSome) (whole := name.isSome) fun
-        | Slot.Var.annotations => none
+        | Slot.Var.annotations => rawAnnotations annotations
         | .type => TypeExpr.raw? type
         | .initializer => Expr.raw? init
         | .accessors => none
-  | .method loc static async name params ret body =>
+  | .method loc annotations static async name typeParams params ret body =>
     slotted .funcDecl loc (attrs := attributes [(.static, static), (.async, async)])
       (data := identOption name) (fits := name.all (·.fits loc)) (whole := name.isSome) fun
-        | Slot.Func.annotations => none
+        | Slot.Func.annotations => rawAnnotations annotations
+        | .typeParams => rawTypeParams typeParams
         | .params => some (Param.rawPart params)
         | .return_ => TypeExpr.raw? ret
         | .body => some (Stmt.rawPart body)
+  | .annotation of => of.raw
+  | .comment loc => leaf .commentString loc
   | .pass loc => leaf .passStmt loc
   | .skipped loc => skippedRaw loc
 
@@ -491,25 +508,23 @@ def InterfaceMember.raw : InterfaceMember → Raw
       | .type => some type.raw
       | .initializer => none
       | .accessors => none
-  | .signal loc name params =>
+  | .signal loc annotations name params =>
     slotted .signalDecl loc (data := identOption name) (fits := name.all (·.fits loc)) (whole := name.isSome) fun
-      | Slot.Signal.annotations => none
+      | Slot.Signal.annotations => rawAnnotations annotations
       | .params => Param.rawPart? params
-  | .method loc async name params ret =>
+  | .method loc annotations async name typeParams params ret =>
     slotted .funcDecl loc (attrs := attributes [(.async, async)]) (data := identOption name)
       (fits := name.all (·.fits loc)) (whole := name.isSome) fun
-        | Slot.Func.annotations => none
+        | Slot.Func.annotations => rawAnnotations annotations
+        | .typeParams => rawTypeParams typeParams
         | .params => some (Param.rawPart params)
         | .return_ => TypeExpr.raw? ret
         | .body => none
+  | .annotation of => of.raw
   | .pass loc => leaf .passStmt loc
   | .skipped loc => skippedRaw loc
 
-/-- `class_name` is of the file's class alone, and `pass` of an inner one's body. -/
-def Item.inFile : Item → Bool
-  | .pass _ => false
-  | _ => true
-
+/-- `class_name` is of the file's class alone. -/
 def Item.inClass : Item → Bool
   | .className .. => false
   | _ => true
@@ -517,16 +532,19 @@ def Item.inClass : Item → Bool
 mutual
 
 def Item.raw : Item → Raw
-  | .className loc name =>
-    leaf .classNameClause loc (data := identOption name) (fits := name.all (·.fits loc)) (whole := name.isSome)
+  | .className loc name typeParams =>
+    slotted .classNameClause loc (data := identOption name) (fits := name.all (·.fits loc))
+      (whole := name.isSome) fun
+        | Slot.ClassName.typeParams => rawTypeParams typeParams
   | .extends_ clause => clause.raw
   | .implements clause => clause.raw TypeExpr.raw .implementsClause
   | .annotation of => of.raw
   | .comment loc => leaf .commentString loc
-  | .class_ loc annotations pub name base interfaces body =>
+  | .class_ loc annotations pub name typeParams base interfaces body =>
     slotted .classDecl loc (attrs := attributes [(.pub, pub)]) (data := identOption name)
       (fits := name.all (·.fits loc)) (whole := name.isSome) fun
         | Slot.Class.annotations => rawAnnotations annotations
+        | .typeParams => rawTypeParams typeParams
         | .extends_ => base.map Extends.raw
         | .implements => interfaces.map (Group.raw TypeExpr.raw · .implementsClause)
         | .body => some body.raw
@@ -538,18 +556,19 @@ def Item.raw : Item → Raw
         | .type => TypeExpr.raw? type
         | .initializer => Expr.raw? init
         | .accessors => accessors.map (Part.raw .accessorList Accessor.raw ·)
-  | .const loc annotations pub static name type inferred init =>
-    slotted .constDecl loc (attrs := attributes [(.pub, pub), (.static, static), (.inferred, inferred)])
+  | .const loc annotations pub name type inferred init =>
+    slotted .constDecl loc (attrs := attributes [(.pub, pub), (.inferred, inferred)])
       (data := identOption name)
       (fits := name.all (·.fits loc) && inferredFits inferred type true) (whole := name.isSome) fun
         | Slot.Var.annotations => rawAnnotations annotations
         | .type => TypeExpr.raw? type
         | .initializer => some init.raw
         | .accessors => none
-  | .func loc annotations pub static async name params ret body =>
+  | .func loc annotations pub static async name typeParams params ret body =>
     slotted .funcDecl loc (attrs := attributes [(.pub, pub), (.static, static), (.async, async)])
       (data := identOption name) (fits := name.all (·.fits loc)) (whole := name.isSome) fun
         | Slot.Func.annotations => rawAnnotations annotations
+        | .typeParams => rawTypeParams typeParams
         | .params => some (Param.rawPart params)
         | .return_ => TypeExpr.raw? ret
         | .body => body.map Stmt.rawPart
@@ -558,20 +577,23 @@ def Item.raw : Item → Raw
       (fits := name.all (·.fits loc)) (whole := name.isSome) fun
         | Slot.Signal.annotations => rawAnnotations annotations
         | .params => Param.rawPart? params
-  | .enum loc annotations pub name values =>
+  | .enum loc annotations pub name typeParams values =>
     slotted .enumDecl loc (attrs := attributes [(.pub, pub)]) (data := identOption name)
       (fits := name.all (·.fits loc)) fun
         | Slot.Enum.annotations => rawAnnotations annotations
+        | .typeParams => rawTypeParams typeParams
         | .values => some (Part.raw .list EnumValue.raw values)
-  | .struct loc annotations pub name body =>
+  | .struct loc annotations pub name typeParams body =>
     slotted .structDecl loc (attrs := attributes [(.pub, pub)]) (data := identOption name)
       (fits := name.all (·.fits loc)) (whole := name.isSome) fun
         | Slot.Struct.annotations => rawAnnotations annotations
+        | .typeParams => rawTypeParams typeParams
         | .body => some (Part.raw .block StructMember.raw body)
-  | .interface loc annotations pub name bases body =>
+  | .interface loc annotations pub name typeParams bases body =>
     slotted .interfaceDecl loc (attrs := attributes [(.pub, pub)]) (data := identOption name)
       (fits := name.all (·.fits loc)) (whole := name.isSome) fun
         | Slot.Interface.annotations => rawAnnotations annotations
+        | .typeParams => rawTypeParams typeParams
         | .extends_ => bases.map (Group.raw TypeExpr.raw ·)
         | .body => some (Part.raw .block InterfaceMember.raw body)
   | .pass loc => leaf .passStmt loc
@@ -588,7 +610,7 @@ def ClassBody.raw : ClassBody → Raw
 end
 
 def Root.raw : Root → Raw
-  | .file loc items => listed .file loc (Item.raws items) (fits := items.all Item.inFile)
+  | .file loc items => listed .file loc (Item.raws items)
   | .item of => of.raw
   | .accessor of => of.raw
   | .block of => Stmt.rawPart of

@@ -17,6 +17,44 @@ file with a syntax error, which the parser has reported:
 
 An Error node's own content, such as the statements of a block that nothing
 opens, is left out: no stage reads it.
+
+The productions of docs/spec/01 §1.4 to §1.6 and the forms that hold them. What
+a production only strings together (`stmt_line`, `type_list`) is a list of the
+form of its items.
+
+  file, file_head, head     Root.file; Item.className, .extends_, .implements
+  global_name               Item.className
+  base, interfaces          Base in Extends; Group TypeExpr
+  type_params, type_param   TypeParams, TypeParam; a bound is a Constraint
+  member, storage_or_func   Item
+  struct_member             StructMember
+  interface_member          InterfaceMember
+  func_decl, signature      Item.func, StructMember.method, InterfaceMember.method
+  lambda_expr               Expr.lambda
+  param_list, param         Params, Param
+  var_decl, const_decl      Item.var, StructMember.field, Stmt.var; Item.const, Stmt.const
+  signal_decl               Item.signal, InterfaceMember.signal
+  class_decl                Item.class_, ClassBody
+  struct_decl               Item.struct
+  interface_decl            Item.interface
+  enum_decl, enum_case      Item.enum, EnumValue, EnumCase
+  field_list, field         PayloadField
+  accessors, named_acc      Accessor
+  annotation, directive,    Annotation, before a declaration in its Annotations;
+  warning_range_directive     standing alone, `.annotation` of the sort around it
+  annotation_arg            Expr, for a type that is no expression Expr.type
+  path, type_path,          TypePath, TypeSegment; in an expression Expr.name,
+  type_args, member_name      Link.member, Link.subscript and Link.typeArgs
+  type, type_list           TypeExpr
+  func_param_types,         FuncTypeParam
+  func_param_type
+  stmt, stmt_line,          Stmt
+  simple_stmt, compound_stmt
+  assign_op                 SyntaxKinds.AssignOp
+  match_branch, suite       MatchBranch; Block
+  expr and §1.5             Expr, Link; SyntaxKinds.BinaryOp and UnaryOp
+  pattern, pattern_part     Pattern, ConstructorPart
+  seq_item, map_pair        Pattern, DictPatternEntry; `..` is the pattern's `rest`
 -/
 import SyntaxKinds
 
@@ -107,18 +145,37 @@ mutual
 
 /-- `options` counts the `?` after the type, as many as the parser takes. -/
 inductive TypeExpr where
-  /-- `A.B[T, U]`: `name` is `A` and `members` is `[B]`. -/
-  | path (loc : Loc) (name : NameId) (members : List NameId) (args : List TypeExpr) (options : UInt8)
+  | path (path : TypePath) (options : UInt8)
   | paren (loc : Loc) (inner : TypeExpr) (options : UInt8)
   | func (loc : Loc) (async : Bool) (params : Part (List FuncTypeParam)) (ret : Option TypeExpr)
   | hole (loc : Loc) (why : Hole)
 
+/-- `A[T, U].B.C`: `root` is `A[T, U]` and `members` is `[B, C]`. `cut` is the
+place after a last `.` where the source lacks a name, a syntax error. -/
+inductive TypePath where
+  | mk (loc : Loc) (root : TypeSegment) (members : List TypeSegment) (cut : Option Loc)
+
+/-- A name with its type arguments, none where no brackets are written. The
+name is the token `loc.first`. -/
+inductive TypeSegment where
+  | mk (loc : Loc) (name : NameId) (args : List TypeExpr)
+
 inductive FuncTypeParam where
-  /-- `elided`: written `T = ...`. -/
-  | param (loc : Loc) (elided : Bool) (type : TypeExpr)
+  /-- `rest`: written `...T`. `elided`: written `T = ...`. -/
+  | param (loc : Loc) (rest elided : Bool) (type : TypeExpr)
   | missing (loc : Loc)
 
 end
+
+inductive Constraint where
+  | path (path : TypePath)
+  | missing (loc : Loc)
+
+/-- `T`, or `T: A & B`. -/
+structure TypeParam where
+  loc : Loc
+  name : Ident
+  constraints : List Constraint
 
 /-! ## Expressions, patterns and statements -/
 
@@ -149,18 +206,29 @@ inductive Expr where
   /-- `v0 if c0 else v1 if c1 else last`: the branches are `(v0, c0), (v1, c1)`,
   one or more. -/
   | ternary (loc : Loc) (branches : List (Expr × Expr)) (last : Expr)
+  /-- A type that no expression can be: a function type in parentheses, before
+  `.try_from`, or the argument of `@owner` and `@parent`. A type that could be
+  read as a value stays an expression until its names are resolved (spec 01
+  §1.4.2): `int?` is a `postfix` here. -/
+  | type (loc : Loc) (type : TypeExpr)
   | hole (loc : Loc) (why : Hole)
 
 inductive DictEntry where
-  /-- `named`: written `key = value`. -/
-  | entry (loc : Loc) (named : Bool) (key value : Expr)
+  /-- `key: value`. -/
+  | entry (loc : Loc) (key value : Expr)
+  /-- `name = value`, whose key is the name as a string. That a literal has only
+  one of the two forms is not the tree's to say: the parser reports it. -/
+  | named (loc : Loc) (name : Ident) (value : Expr)
   | missing (loc : Loc)
 
 inductive Link where
   | member (loc : Loc) (name : Option Ident)
   | call (loc : Loc) (args : List Arg)
-  /-- `[e]`, or `[K, V]` after the name `Dictionary`. -/
-  | subscript (loc : Loc) (args : List Expr)
+  /-- `[e]`. After a name, `e` may be a type argument, which only the
+  declaration of the name tells. -/
+  | subscript (loc : Loc) (index : Expr)
+  /-- `[T, U]`, `[T,]` or `[func(T) -> U]` after a name: types in any case. -/
+  | typeArgs (loc : Loc) (args : List TypeExpr)
   /-- The postfix `?`. -/
   | try_ (loc : Loc)
 
@@ -176,38 +244,26 @@ inductive Param where
 
 /-- `@name`, or `@name(args)` when `parens`. -/
 inductive Annotation where
-  | mk (loc : Loc) (name : Option Ident) (parens : Bool) (args : List AnnotationArg)
+  | mk (loc : Loc) (name : Option Ident) (parens : Bool) (args : List Expr)
 
-inductive AnnotationArg where
-  | value (value : Expr)
-  /-- Of `@owner` and `@parent`. A missing argument is a `value`. -/
-  | type (type : TypeExpr)
-
+/-- `rest` is a `..` at the end. -/
 inductive Pattern where
   | wildcard (loc : Loc)
   | bind (loc : Loc) (name : Option Ident)
   | value (loc : Loc) (value : Expr)
-  | array (loc : Loc) (items : List ArrayPatternItem)
-  | dict (loc : Loc) (items : List DictPatternItem)
-  /-- `A.B(parts)`: `name` is `A` and `members` is `[B]`. -/
-  | constructor (loc : Loc) (name : NameId) (members : List NameId) (parts : List ConstructorPart)
+  | array (loc : Loc) (items : List Pattern) (rest : Option Loc)
+  | dict (loc : Loc) (entries : List DictPatternEntry) (rest : Option Loc)
+  /-- `path(parts, ..)`: the parts, then the `..`. -/
+  | constructor (loc : Loc) (path : TypePath) (parts : Part (List ConstructorPart × Option Loc))
   | hole (loc : Loc) (why : Hole)
 
-/-- `rest` is `..`, here and below. That it comes last and once is not the
-tree's to say: the parser reports it otherwise and keeps it in place. -/
-inductive ArrayPatternItem where
-  | pattern (pattern : Pattern)
-  | rest (loc : Loc)
-
-inductive DictPatternItem where
+inductive DictPatternEntry where
   | entry (loc : Loc) (key : Expr) (value : Option Pattern)
-  | rest (loc : Loc)
   | missing (loc : Loc)
 
 inductive ConstructorPart where
   | pattern (pattern : Pattern)
   | field (loc : Loc) (name : Ident) (pattern : Pattern)
-  | rest (loc : Loc)
 
 inductive Stmt where
   /-- `inferred`: written with `:=`. -/
@@ -248,12 +304,9 @@ abbrev Params := Part (List Param)
 
 /-! ## Declarations -/
 
-/-- An accessor of a property. `async` on a getter is an error that the parser
-leaves to the check. -/
 inductive Accessor where
-  | setter (loc : Loc) (async : Bool) (params : Params) (body : Block)
-  /-- `parens`: written `get():`. -/
-  | getter (loc : Loc) (async parens : Bool) (body : Block)
+  | setter (loc : Loc) (params : Params) (body : Block)
+  | getter (loc : Loc) (body : Block)
   /-- `set = function` or `get = function`. -/
   | named (loc : Loc) (set : Bool) (function : Ident)
 
@@ -262,34 +315,53 @@ structure PayloadField where
   name : Ident
   type : TypeExpr
 
+inductive EnumCase where
+  /-- `A`. -/
+  | plain
+  /-- `A = value`. -/
+  | number (value : Expr)
+  /-- `A(field: T, ...)`. -/
+  | payload (fields : Group PayloadField)
+
 structure EnumValue where
   loc : Loc
   name : Ident
-  payload : Option (Group PayloadField)
-  value : Option Expr
+  case : EnumCase
 
-/-- What `extends` names: a class, as in `TypeExpr.path`, or a script's path. -/
+/-- What `extends` names. -/
 inductive Base where
-  | names (loc : Loc) (name : NameId) (members : List NameId)
-  | path (loc : Loc) (path : String)
+  | path (path : TypePath)
+  /-- `extends "res://a.pet"`. -/
+  | script (loc : Loc) (path : String)
   | missing (loc : Loc)
 
 structure Extends where
   loc : Loc
   base : Base
 
+abbrev Annotations := Group Annotation
+abbrev TypeParams := Group TypeParam
+
 inductive StructMember where
-  | field (loc : Loc) (name : Option Ident) (type : Option TypeExpr) (inferred : Bool) (init : Option Expr)
-  | method (loc : Loc) (static async : Bool) (name : Option Ident) (params : Params)
-      (ret : Option TypeExpr) (body : Block)
+  | field (loc : Loc) (annotations : Option Annotations) (name : Option Ident) (type : Option TypeExpr)
+      (inferred : Bool) (init : Option Expr)
+  | method (loc : Loc) (annotations : Option Annotations) (static async : Bool) (name : Option Ident)
+      (typeParams : Option TypeParams) (params : Params) (ret : Option TypeExpr) (body : Block)
+  /-- Standing alone, which the regions of ignored warnings do. -/
+  | annotation (annotation : Annotation)
+  /-- A string alone on its line. -/
+  | comment (loc : Loc)
   | pass (loc : Loc)
   | skipped (loc : Loc)
 
 inductive InterfaceMember where
-  | property (loc : Loc) (annotations : Option (Group Annotation)) (name : Option Ident) (type : TypeExpr)
+  | property (loc : Loc) (annotations : Option Annotations) (name : Option Ident) (type : TypeExpr)
   /-- `params` is `none` without parentheses. -/
-  | signal (loc : Loc) (name : Option Ident) (params : Option Params)
-  | method (loc : Loc) (async : Bool) (name : Option Ident) (params : Params) (ret : Option TypeExpr)
+  | signal (loc : Loc) (annotations : Option Annotations) (name : Option Ident) (params : Option Params)
+  | method (loc : Loc) (annotations : Option Annotations) (async : Bool) (name : Option Ident)
+      (typeParams : Option TypeParams) (params : Params) (ret : Option TypeExpr)
+  /-- Standing alone, which the regions of ignored warnings do. -/
+  | annotation (annotation : Annotation)
   | pass (loc : Loc)
   | skipped (loc : Loc)
 
@@ -297,34 +369,35 @@ mutual
 
 /-- What stands in a file or in the body of an inner class. -/
 inductive Item where
-  /-- `class_name name`. -/
-  | className (loc : Loc) (name : Option Ident)
+  /-- `class_name name[T]`. -/
+  | className (loc : Loc) (name : Option Ident) (typeParams : Option TypeParams)
   | extends_ (clause : Extends)
   | implements (clause : Group TypeExpr)
   /-- Of the class, or standing alone among the members, as an export group. -/
   | annotation (annotation : Annotation)
   /-- A string alone on its line. -/
   | comment (loc : Loc)
-  | class_ (loc : Loc) (annotations : Option (Group Annotation)) (pub : Bool) (name : Option Ident)
-      (base : Option Extends) (interfaces : Option (Group TypeExpr)) (body : ClassBody)
-  | var (loc : Loc) (annotations : Option (Group Annotation)) (pub static : Bool) (name : Option Ident)
+  | class_ (loc : Loc) (annotations : Option Annotations) (pub : Bool) (name : Option Ident)
+      (typeParams : Option TypeParams) (base : Option Extends) (interfaces : Option (Group TypeExpr))
+      (body : ClassBody)
+  | var (loc : Loc) (annotations : Option Annotations) (pub static : Bool) (name : Option Ident)
       (type : Option TypeExpr) (inferred : Bool) (init : Option Expr)
       (accessors : Option (Part (List Accessor)))
-  /-- `static` is an error that the parser has reported. -/
-  | const (loc : Loc) (annotations : Option (Group Annotation)) (pub static : Bool) (name : Option Ident)
+  | const (loc : Loc) (annotations : Option Annotations) (pub : Bool) (name : Option Ident)
       (type : Option TypeExpr) (inferred : Bool) (init : Expr)
   /-- `body` is `none` without a colon, as for an abstract method. -/
-  | func (loc : Loc) (annotations : Option (Group Annotation)) (pub static async : Bool)
-      (name : Option Ident) (params : Params) (ret : Option TypeExpr) (body : Option Block)
+  | func (loc : Loc) (annotations : Option Annotations) (pub static async : Bool) (name : Option Ident)
+      (typeParams : Option TypeParams) (params : Params) (ret : Option TypeExpr) (body : Option Block)
   /-- `params` is `none` without parentheses. -/
-  | signal (loc : Loc) (annotations : Option (Group Annotation)) (pub : Bool) (name : Option Ident)
+  | signal (loc : Loc) (annotations : Option Annotations) (pub : Bool) (name : Option Ident)
       (params : Option Params)
-  | enum (loc : Loc) (annotations : Option (Group Annotation)) (pub : Bool) (name : Option Ident)
-      (values : Part (List EnumValue))
-  | struct (loc : Loc) (annotations : Option (Group Annotation)) (pub : Bool) (name : Option Ident)
-      (body : Part (List StructMember))
-  | interface (loc : Loc) (annotations : Option (Group Annotation)) (pub : Bool) (name : Option Ident)
-      (bases : Option (Group TypeExpr)) (body : Part (List InterfaceMember))
+  | enum (loc : Loc) (annotations : Option Annotations) (pub : Bool) (name : Option Ident)
+      (typeParams : Option TypeParams) (values : Part (List EnumValue))
+  | struct (loc : Loc) (annotations : Option Annotations) (pub : Bool) (name : Option Ident)
+      (typeParams : Option TypeParams) (body : Part (List StructMember))
+  | interface (loc : Loc) (annotations : Option Annotations) (pub : Bool) (name : Option Ident)
+      (typeParams : Option TypeParams) (bases : Option (Group TypeExpr))
+      (body : Part (List InterfaceMember))
   | pass (loc : Loc)
   | skipped (loc : Loc)
 
@@ -354,27 +427,29 @@ then write the new text. -/
 info: kinds File:List ClassNameClause:Slots ExtendsClause:Slots ImplementsClause:List
   Annotation:List CommentString:Slots ClassDecl:Slots VarDecl:Slots ConstDecl:Slots
   FuncDecl:Slots SignalDecl:Slots EnumDecl:Slots EnumValue:Slots PayloadField:Slots
-  StructDecl:Slots InterfaceDecl:Slots Param:Slots AccessorList:List SetterDecl:Slots
-  GetterDecl:Slots NamedAccessor:Slots Block:List List:List ExprStmt:Slots AssignStmt:Slots
-  IfStmt:List IfBranch:Slots ElseBranch:Slots WhileStmt:Slots ForStmt:Slots MatchStmt:Slots
-  MatchBranch:Slots ReturnStmt:Slots AssertStmt:List PassStmt:Slots BreakStmt:Slots
-  ContinueStmt:Slots BreakpointStmt:Slots Name:Slots SelfExpr:Slots Literal:Slots
-  GetNode:Slots ArrayLiteral:List DictLiteral:List DictEntry:Slots Paren:Slots Lambda:Slots
-  PostfixChain:List MemberLink:Slots CallLink:List NamedArg:Slots SubscriptLink:List
-  TryLink:Slots BinaryChain:List Unary:Slots Await:Slots Cast:Slots TypeTest:Slots
-  TernaryChain:List TypeName:List FuncType:Slots FuncTypeParam:Slots ParenType:Slots
-  WildcardPattern:Slots BindPattern:Slots ArrayPattern:List DictPattern:List
-  DictPatternEntry:Slots RestPattern:Slots ConstructorPattern:List FieldPattern:Slots
-  ValuePattern:Slots Error:List Missing:Slots TooDeep:List
+  StructDecl:Slots InterfaceDecl:Slots TypeParam:List Param:Slots AccessorList:List
+  SetterDecl:Slots GetterDecl:Slots NamedAccessor:Slots Block:List List:List ExprStmt:Slots
+  AssignStmt:Slots IfStmt:List IfBranch:Slots ElseBranch:Slots WhileStmt:Slots ForStmt:Slots
+  MatchStmt:Slots MatchBranch:Slots ReturnStmt:Slots AssertStmt:List PassStmt:Slots
+  BreakStmt:Slots ContinueStmt:Slots BreakpointStmt:Slots Name:Slots SelfExpr:Slots
+  Literal:Slots GetNode:Slots ArrayLiteral:List DictLiteral:List DictEntry:Slots Paren:Slots
+  Lambda:Slots PostfixChain:List MemberLink:Slots CallLink:List NamedArg:Slots
+  SubscriptLink:Slots TypeArgsLink:List TryLink:Slots BinaryChain:List Unary:Slots
+  Await:Slots Cast:Slots TypeTest:Slots TernaryChain:List TypeOperand:Slots TypeName:List
+  TypeSegment:List FuncType:Slots FuncTypeParam:Slots ParenType:Slots WildcardPattern:Slots
+  BindPattern:Slots ArrayPattern:List DictPattern:List DictPatternEntry:Slots
+  RestPattern:Slots ConstructorPattern:Slots FieldPattern:Slots ValuePattern:Slots
+  Error:List Missing:Slots TooDeep:List
 slot::Extends Target
-slot::Class Annotations Extends Implements Body
+slot::ClassName TypeParams
+slot::Class Annotations TypeParams Extends Implements Body
 slot::Var Annotations Type Initializer Accessors
-slot::Func Annotations Params Return Body
+slot::Func Annotations TypeParams Params Return Body
 slot::Signal Annotations Params
-slot::Enum Annotations Values
+slot::Enum Annotations TypeParams Values
 slot::EnumValue Payload Value
-slot::Struct Annotations Body
-slot::Interface Annotations Extends Body
+slot::Struct Annotations TypeParams Body
+slot::Interface Annotations TypeParams Extends Body
 slot::Param Type Default
 slot::Setter Params Body
 slot::Getter Body
@@ -388,9 +463,9 @@ slot::For Type Iterable Body
 slot::Match Subject Branches
 slot::MatchBranch Patterns Guard Body
 slot::Entry Key Value
+slot::Constructor Type Parts
 slot::FuncType Params Return
-attr PUB=1 STATIC=2 ASYNC=4 INFERRED=8 REST=16 ELIDED=32 NEGATED=64 PARENS=128 LUA_STYLE=1
-  SETTER=1
+attr PUB=1 STATIC=2 ASYNC=4 INFERRED=8 REST=16 ELIDED=32 NEGATED=64 PARENS=128 SETTER=1
 BinaryOp Or And In NotIn Equal NotEqual Less LessEqual Greater GreaterEqual BitOr BitXor
   BitAnd ShiftLeft ShiftRight Add Subtract Multiply Divide Modulo Power
 UnaryOp Negate Plus BitNot Not

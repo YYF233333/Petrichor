@@ -131,8 +131,8 @@ struct Decl {
 	// annotations with their arguments' tokens, parameters (names, types,
 	// flags, whether a default is written; not the defaults themselves, which
 	// are bodies), which bodies it has (roles and indices, not what they hold),
-	// a property's accessors (which there are, an inline setter's `async`, the
-	// functions of `set = f` and `get = g`), its preload literal, class
+	// a property's accessors (which there are, the functions of `set = f` and
+	// `get = g`), its preload literal, class
 	// header. For an EnumValue and a Field also its position among its
 	// siblings, which is meaningful (implicit enum values, field order); for an
 	// Interface its `extends` list. Not its children, not what its bodies hold,
