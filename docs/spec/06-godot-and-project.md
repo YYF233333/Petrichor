@@ -126,7 +126,7 @@
 |---|---|
 | 已具 §6.1.1 原生表示的非容器类型及 `Packed*Array` | 保持原生表示与原有引用 |
 | 结构体 `S` | 原生 `Dictionary`：以字段名 `String` 为键，按声明顺序写出**全部字段**（不省略空值字段） |
-| 带载荷枚举 `E` | 原生 `Dictionary`：`"$variant": "<分支名>"`，其余键为所选分支的各字段名与编码值（无载荷分支同样写 `"$variant"` 字典） |
+| 带载荷枚举 `E` | 原生 `Dictionary`：第一个键是 `"$variant": "<分支名>"`，其余键按声明顺序为所选分支的各字段名与编码值（无载荷分支同样写 `"$variant"` 字典） |
 | `Result[T, E]` | 原生 `Dictionary`：`"$variant": "Ok", "value": ...` 或 `"$variant": "Err", "error": ...` |
 | 可空类型 `U?` | `None` 编码为 `NIL`；`Some(x)`：**若内层 `U` 的编码永不产生 `NIL`，直接编码为 `encode(x)`；若 `U` 的编码可能为 `NIL`（即 `U` 本身为 `Variant` 或另一层可空 `W?`），统一包为 `{"$variant": "Some", "value": encode(x)}`**（例如 `int??` 的 `None`、`Some(None)`、`Some(Some(7))` 依次编码为 `NIL`、`{"$variant": "Some", "value": NIL}`、`{"$variant": "Some", "value": 7}`，双向无损还原） |
 | `Array[U]` / `Dictionary[K, V]` 及裸容器 | 满足 §6.1.2 的共享条件且无须转换子项时，保留本次输入的原引用。解码由 `T.try_from(v)` 指定目标，无须先通过 §3.1.3 的 `is` / `as`。编码无原生表示的容器，解码到无原生表示的容器，或解码需换标签、换键协议或逐项转换时，按遍历序新建相应层并递归转换各项。无须重建的引用继续共享。例如把未定型数组 `[1.0, 2.0]` 解码为 `Array[int]` 时新建整数数组 |
