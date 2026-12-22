@@ -17,13 +17,13 @@ private theorem done (hs : s.Ok) (c : Cfg) (ed : Edge)
 private theorem clean_nil (hc : c.ctl = .clean [] next)
     (ih : ∀ c', GenLt cx c' c → GenOk cx c') : GenOk cx c := by
   intro s ss ed s' hs hw hct hg
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc
   subst ctl
   rw [gen.eq_def] at hg
   cases next with
   | ret as =>
-    have hw' : WF { ctl := .ret as, gam, held, joins, lvl, sk, runCtx, ctxVar } s := by
+    have hw' : WF { ctl := .ret as, gam, held, joins, lvl, sk, runCtx, ctxVar, loans } s := by
       refine ⟨fun v hv => hw.kept v ?_, hw.joins, hw.held, hw.outs⟩
       simpa [Cfg.kept, Cfg.live, SCtl.vars, SNext.vars] using hv
     obtain ⟨ok, rest⟩ := ih _ (.left _ _ (by simp [Cfg.msr, SCtl.sz, SNext.w]))

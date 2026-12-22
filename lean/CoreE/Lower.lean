@@ -140,6 +140,9 @@ structure Cfg where
   /-- The variable of the entry's first `Ctx` input, the run's context: a
   `call` passes it on, and the stop self-check reads it. -/
   ctxVar : Option VarId := none
+  /-- Each `Unowned` that `view` took from a held variable, with that variable:
+  it is used only while the variable is held (§8.2.1). -/
+  loans : List (VarId × VarId) := []
   deriving Inhabited
 
 /-! ## Measure -/
@@ -464,14 +467,27 @@ def heldVar (held : List (Nat × VarId)) : Atom → Bool
   | .var x => held.any (·.2 == x)
   | .lit _ => false
 
+/-- What `a` rests on (`Cfg.loans`) is among `held`. -/
+def backed (c : Cfg) (held : List (Nat × VarId)) : Atom → Bool
+  | .var x => (c.loans.lookup x).all fun z => heldVar held (.var z)
+  | .lit _ => true
+
 /-- No operand reads a variable whose type carries a holding after the holding
-moved: an operand read before a later one moved it is stale by the time the op
-runs (§8.2.1, a moved name is not used again). -/
+moved, nor one that rests on such a holding: an operand read before a later one
+moved it is stale by the time the op runs (§8.2.1, a moved name is not used
+again). -/
 def unmoved (cx : LCx) (c : Cfg) (as : List Atom) : GenM Bool := do
   for a in as do
     if let .var y := a then
-      if cx.sig.owns (← varTyG y) && !heldVar c.held a then return false
+      if cx.sig.owns (← varTyG y) && !heldVar c.held a || !backed c c.held a then return false
   return true
+
+/-- Where `as` get new names, none of them may rest on a holding, which the new
+name would not show. -/
+def loose (c : Cfg) (as : List Atom) : Bool :=
+  as.all fun
+    | .var x => (c.loans.lookup x).isNone
+    | .lit _ => true
 
 def opRef (name : String) (ref : UInt32) : OpRef := { name, args := #[], ref }
 
@@ -730,6 +746,7 @@ def arrival (j : JInfo) (as : List Atom) : List (Nat × VarId) :=
 def checkJump (cx : LCx) (c : Cfg) (h : Label) (as : List Atom) : GenM JInfo := do
   let some j := c.joins.find? (·.label == h) | throw s!"jump to {cx.e.labels[h.toNat]?.getD "?"}, not in scope"
   needFits cx as j.params "jump"
+  need (loose c as) "a jump argument rests on a holding, which the parameter would not show"
   for (m, a) in j.modes.zip as do
     if m == .none then need (!heldVar c.held a) "a jump argument carries a holding"
     else need (heldVar c.held a) "a held join parameter takes an argument without a holding"
@@ -929,6 +946,20 @@ def callArm (cx : LCx) (c : Cfg) (as : List Atom) (ce : Contract) (k : ExitKind)
 
 /-- `c` with the result of an operation in `x`, holdings `held`. -/
 def retVar (c : Cfg) (x : VarId) (held : List (Nat × VarId)) : Cfg := { c with ctl := .ret [.var x], held }
+
+/-- The held variable that `a` rests on: itself, or the one it was taken from. -/
+def lenderOf (c : Cfg) (a : Atom) : Option VarId :=
+  if heldVar c.held a then some (argVar a) else c.loans.lookup (argVar a)
+
+/-- After `view(ty)` of `a` into `x`. Where `ty` carries a holding, the
+operand's moves to `x`. An `Unowned` has none and rests on what `a` does. -/
+def viewCfg (cx : LCx) (c : Cfg) (ty : TyId) (x : VarId) (a : Atom) : Cfg :=
+  let own := cx.sig.owns ty
+  { c with
+    ctl := .ret [.var x]
+    gam := if own then forget c.gam (movedVars c.held [a]) else c.gam
+    held := if own then fullHeld c.held x a else c.held
+    loans := if own then c.loans else ((lenderOf c a).map ((x, ·))).toList ++ c.loans }
 
 def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
   match hc : c.ctl with
@@ -1138,6 +1169,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         gen cx (exitBy cx c .fault [a] c.held)
       | _ => arityErr
     | .out b live0 :: _ => do
+      need (loose c as) "a result rests on a holding, which it would not show where the paths merge"
       let tys := (← get).tys
       let live := outLive (fun y => cx.sig.owns ((tys[y.toNat]?).getD noRef)) c.held live0
       -- Holdings on values no name reaches after the merge go along as extra arguments.
@@ -1202,14 +1234,16 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
   | .exec (.view ty) _ as => do
     let [a] := as | throw "view takes one value"
     let at_ ← atomTy cx a
-    need ((cx.sig.kindOf ty).isCls && cx.sig.sub at_ ty) "view: the value's class does not derive from it"
-    -- Where the class carries a holding, the operand's moves to the result.
-    let own := cx.sig.owns ty
-    need (own || !cx.sig.owns at_) "view: the value carries a holding and the class does not"
-    need (!own || heldVar c.held a) "view: the value carries no holding"
+    need (match cx.sig.kindOf ty with
+      | .cls _ => cx.sig.sub at_ ty && (cx.sig.owns ty || !cx.sig.owns at_)
+      | .unowned b => cx.sig.sub (cx.sig.deref at_) b
+      | _ => false) "view: the value's type is not below it, or carries a holding that would be lost"
+    need (!cx.sig.owns at_ || heldVar c.held a) "view: the value lost its holding"
+    -- Theorem 2 has no types of values, which would show that such a value has
+    -- nothing to release.
+    need (!cx.sig.owns ty || cx.sig.owns at_) "view: a holding for a value without one: not implemented yet"
     let x ← fresh "t" ty
-    let gam := if own then forget c.gam (movedVars c.held [a]) else c.gam
-    let (ss, ed) ← gen cx (retVar { c with gam } x (if own then fullHeld c.held x a else c.held))
+    let (ss, ed) ← gen cx (viewCfg cx c ty x a)
     return (.pure x ty (opRef "view" noRef) #[a] :: ss, ed)
   | .exec (.direct f) l as => do
     let some ke := cx.p.entries[f.toNat]? | throw "no entry"
@@ -1228,6 +1262,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       need ok s!"direct {ke.name}: a value has the wrong type"
     let take := cx.sig.ownPos ce.inputs
     let some held := takeS c.held as take.toList | throw s!"direct {ke.name} takes a holding not held"
+    need (as.all (backed c held)) s!"direct {ke.name} takes the holding that another argument rests on"
     for (a, t) in as.zip ce.inputs.toList do
       if cx.sig.isBorrow t && heldVar c.held a then
         need (heldVar held a) s!"direct {ke.name} lends a value it also takes"
@@ -1292,6 +1327,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let some rq := cx.sig.requests[r.toNat]? | throw "no request"
     needArgs cx as rq.params.toList (rq.borrows.toList.map (·.toNat)) s!"ask {rq.name}"
     let some held := takeS c.held as rq.take.toList | throw s!"{rq.name} takes a holding not held"
+    need (as.all (backed c held)) s!"{rq.name} takes the holding that another argument rests on"
     need (rq.borrows.all fun j =>
       let a := as.getD j.toNat (.lit .none)
       !heldVar c.held a || heldVar held a) s!"{rq.name} lends a value it also takes"
@@ -1422,7 +1458,7 @@ decreasing_by
   all_goals
     simp_wf
     try simp only [Cfg.msr, exitBy_sz, exitBy_sk] at *
-    simp only [Prod.lex_def, jumpCfg, retVar, caseBase, SCtl.sz, SCtl.todo, SCtl.rank, SCtl.flag,
+    simp only [Prod.lex_def, jumpCfg, retVar, viewCfg, caseBase, SCtl.sz, SCtl.todo, SCtl.rank, SCtl.flag,
       skSz, SFrame.sz, Expr.sz, Expr.szs, hc, List.length_cons, wfParam] at *
     try simp only [_hq, ↓reduceIte] at *
     try simp only [_h0, Bool.false_eq_true, ↓reduceIte] at *

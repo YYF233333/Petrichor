@@ -62,7 +62,7 @@ theorem className_entries (t : TyId) : ({ p with entries := es } : Program).clas
   rfl
 
 theorem viewVal_entries (t : TyId) (v : Value) : ({ p with entries := es } : Program).viewVal t v = p.viewVal t v := by
-  simp only [Program.viewVal, kindOf_entries]
+  simp only [Program.viewVal, Program.deref, kindOf_entries]
 
 end
 
@@ -169,9 +169,26 @@ theorem fits_view {v : Value} {a t : TyId} {ra rt : Ref} (ha : p.kindOf a = .cls
   rw [ht]
   replace hv : v.ofRef ra = true := hv
   change (p.viewVal t v).ofRef rt = true
-  simp only [Program.viewVal, ht]
+  simp only [Program.viewVal, deref_base (show (p.kindOf t).isBase = true by rw [ht]; rfl), ht]
   cases ra <;> cases rt <;> simp only [Ref.viewOk, Bool.false_eq_true] at hr <;> cases v <;>
     simp only [Value.ofRef, Bool.false_eq_true, Value.unbind] at hv ⊢
+
+/-- A view as an `Unowned` of a class is one as the class. -/
+theorem fits_view_unowned {v : Value} {t a c : TyId} {ra rc : Ref} (ht : p.kindOf t = .unowned c)
+    (ha : p.kindOf a = .cls ra) (hc : p.kindOf c = .cls rc) (hr : ra.viewOk rc = true) (ho : p.owns c = true)
+    (h : p.Fits v a) : p.Fits (p.viewVal t v) t := by
+  have hb : (p.kindOf c).isBase = true := by rw [hc]; rfl
+  have same : p.viewVal t v = p.viewVal c v := by
+    simp only [Program.viewVal, deref_ref (.inr ht), deref_base hb]
+  rw [Program.Fits, same, hasTy_ref (.inr ht) hb]
+  exact fits_view ha hc hr (.inl ho) h
+
+theorem fits_deref {v : Value} {t : TyId} (hb : (p.kindOf (p.deref t)).isBase = true) (h : p.Fits v t) :
+    p.Fits v (p.deref t) := by
+  rwa [Program.Fits, hasTy_congr (t := p.deref t) (u := t) (deref_base hb)]
+
+theorem lent_cls {t : TyId} {r : Ref} (hk : p.kindOf t = .cls r) : p.lent t = false := by
+  simp [Program.lent, Program.borrowish, hk]
 
 theorem hasTy_full {v : Value} {t a : TyId} (hk : p.kindOf t = .opt a) : p.hasTy (.full v) t = p.hasTy v a := by
   simp [Program.hasTy, Program.deref, hk]
@@ -219,13 +236,6 @@ plain values. -/
 structure PartFacts (p : Program) : Prop where
   owns : ∀ t, p.owns t = false → ∀ u ∈ (p.kindOf t).parts, p.owns u = false
   ok : ∀ t, ∀ u ∈ (p.kindOf t).parts, p.partOk (p.kindOf t) u = true
-
-/-- A value of the type may lead to an object without a holding on it: a
-borrow, or an `Unowned`. -/
-def Program.lent (p : Program) (t : TyId) : Bool :=
-  p.borrowish t || (match p.kindOf t with
-    | .unowned _ => true
-    | _ => false)
 
 theorem PartFacts.plain (h : PartFacts p) {t u : TyId} (hu : u ∈ (p.kindOf t).parts)
     (ht : p.lent t = false) : p.lent u = false := by

@@ -317,7 +317,7 @@ private theorem History.deep (a : History cx c s t P) (ctx : WaitStart cx c s)
 private theorem park_step {ticket : Atom} (hf : GenFreshGoal) (hc : c.ctl = .park ticket l)
     (ih : ∀ d, GenLt cx d c → GenOk cx d) : GenOk cx c := by
   intro s ss ed u ok hw _ hg
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc
   subst ctl
   rw [gen.eq_def] at hg
@@ -328,7 +328,7 @@ private theorem park_step {ticket : Atom} (hf : GenFreshGoal) (hc : c.ctl = .par
   cases ticket with
   | lit => cases h₂
   | var q =>
-    let base : Cfg := { ctl := .park (.var q) l, gam, held, joins, lvl, sk, runCtx, ctxVar }
+    let base : Cfg := { ctl := .park (.var q) l, gam, held, joins, lvl, sk, runCtx, ctxVar, loans }
     have ctx : WaitStart cx base s := ⟨hf, hw, ih, stop, Nat.zero_lt_succ _⟩
     obtain ⟨ty, s₁, ht, h₃⟩ := bind_ok h₂
     change Except.ok (s.T q, s) = Except.ok (ty, s₁) at ht
@@ -457,10 +457,10 @@ private theorem plan_step (hf : GenFreshGoal) (hc : c.ctl = .plan cv sid next)
     (ih : ∀ d, GenLt cx d c → GenOk cx d) : GenOk cx c := by
   intro s ss ed u ok hw ct hg
   have hv : planVar cx c = some (cv, sid) := by simpa [CtlOk, hc] using ct
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc
   subst ctl
-  let base : Cfg := { ctl := .plan cv sid next, gam, held, joins, lvl, sk, runCtx, ctxVar }
+  let base : Cfg := { ctl := .plan cv sid next, gam, held, joins, lvl, sk, runCtx, ctxVar, loans }
   rw [gen.eq_def] at hg
   obtain ⟨stop, h⟩ := need_bind_ok hg
   obtain ⟨_, h⟩ := need_bind_ok h

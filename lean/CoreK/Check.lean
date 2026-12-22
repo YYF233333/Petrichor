@@ -274,6 +274,19 @@ def Program.borrowish (p : Program) (t : TyId) : Bool :=
   | .opt a => isRef a
   | _ => isRef t
 
+/-- `A` for `&A` and `Unowned[A]`, whose values are `A`'s, else `t`. -/
+def Program.deref (p : Program) (t : TyId) : TyId :=
+  match p.kindOf t with
+  | .ref a | .unowned a => a
+  | _ => t
+
+/-- A value of the type may lead to an object without a holding on it: a
+borrow, or an `Unowned`. -/
+def Program.lent (p : Program) (t : TyId) : Bool :=
+  p.borrowish t || (match p.kindOf t with
+    | .unowned _ => true
+    | _ => false)
+
 /-- `u` may be a part of a value of kind `k`: no context, no slot's content, and
 no borrow but the one that a slot is read as. -/
 def Program.partOk (p : Program) (k : Kind) (u : TyId) : Bool :=
@@ -528,11 +541,34 @@ def Ctx.blockHolds (cx : Ctx) (blk : Block) : List VarId :=
   (blk.params.toList.filter (cx.p.owns ·.2)).map (·.1) ++
     blk.contract.uses.toList.filter fun x => cx.p.owns (cx.varTy x)
 
-/-- A variable whose type carries a holding is used only while it has it,
-that is, before it moves (§8.2.3 point 2). -/
-def Ctx.live (cx : Ctx) (S : List VarId) : Atom → Bool
-  | .var x => !cx.p.owns (cx.varTy x) || S.contains x
+/-- The held variable that `x` rests on, where `x` is an `Unowned` that `view`
+took from it, maybe through another one (§8.2.1). A variable has one
+definition, so this holds in every block. `fuel` bounds the steps back. -/
+def Ctx.lender (cx : Ctx) (x : VarId) : Option VarId := go (cx.ds.size + 1) x
+where
+  go : Nat → VarId → Option VarId
+    | 0, x => some x
+    | fuel + 1, x =>
+      match siteOf cx.ds x with
+      | .stmt b i => match ((cx.e.blocks[b]?).bind (·.stmts[i]?)) with
+        | some (.pure _ ty _ #[.var z]) => match cx.kind ty with
+          | .unowned _ => if cx.p.owns (cx.varTy z) then some z else go fuel z
+          | _ => none
+        | _ => none
+      | _ => none
+
+/-- What `a` rests on is still held. -/
+def Ctx.backed (cx : Ctx) (S : List VarId) : Atom → Bool
+  | .var x => (cx.lender x).all S.contains
   | .lit _ => true
+
+/-- A variable whose type carries a holding is used only while it has it,
+that is, before it moves (§8.2.3 point 2), and one that rests on a holding
+only while that is there. -/
+def Ctx.live (cx : Ctx) (S : List VarId) (a : Atom) : Bool :=
+  (match a with
+    | .var x => !cx.p.owns (cx.varTy x) || S.contains x
+    | .lit _ => true) && cx.backed S a
 
 /-- Block `b` ends in a `case` on a `Ctx`, whose `run` arm lends the running
 task for as long as the run lasts. -/
@@ -565,6 +601,11 @@ def Ctx.fresh (cx : Ctx) (b i : Nat) : Atom → Bool
 /-- `a` is no slot borrow: it may cross a yield or reach another block. -/
 def Ctx.stable (cx : Ctx) : Atom → Bool
   | .var x => !cx.slotBorrow x
+  | .lit _ => true
+
+/-- `a` rests on nothing in this frame, so a block's parameter may stand for it. -/
+def Ctx.loose (cx : Ctx) : Atom → Bool
+  | .var x => !cx.slotBorrow x && (cx.lender x).isNone
   | .lit _ => true
 
 /-! ## Holdings -/
@@ -749,10 +790,21 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
         fun _ => s!"statement {i}: view takes one value of the class or a derived one"
       req (cx.live S arg && cx.fresh b i arg) w .inv2 "moved"
         fun _ => s!"statement {i}: view uses a value after it moved or went stale"
-      -- Where the class carries a holding, the operand's moves to the result.
+      -- Where the class carries a holding, the operand's moves to the result,
+      -- which has one on nothing if the operand had none (§8.2.1).
       match arg, cx.p.owns ty with
-      | .var z, true => return refine S z #[x]
+      | .var z, true => return if cx.p.owns (cx.varTy z) then refine S z #[x] else S ++ [x]
       | _, _ => return S
+    | .unowned c, "view" =>
+      -- The operand keeps its holding, and `x` rests on that (`Ctx.lender`).
+      let arg := args[0]?.getD (.lit .none)
+      req (args.size == 1 && (match arg with
+        | .var z => cx.inScope b i z && cx.p.sub (cx.p.deref (cx.varTy z)) c
+        | .lit _ => false)) w .inv1 "operand"
+        fun _ => s!"statement {i}: view takes a reference of the class or a derived one"
+      req (cx.live S arg && cx.stable arg) w .inv2 "moved"
+        fun _ => s!"statement {i}: view uses a value after it moved, or a borrow read from a slot"
+      return S
     | k, _ =>
       let some prim := Prim.all[op.ref.toNat]? | fail w .inv1 "unknown-op" fun _ => s!"no primitive {op.name}"
       req op.args.isEmpty w .subset "static-args" fun _ => s!"{op.name}: static arguments"
@@ -814,8 +866,8 @@ def checkTarget (cx : Ctx) (b n : Nat) (arm : ArmCtx) (S : List VarId) (known : 
   forIdx t.args.size fun j => do
     req (cx.atomOk b n arm (t.args[j]?.getD (.lit .none)) ((tb.params[j]?.map (·.2)).getD noRef)) w .inv1
       "target-type" fun _ => s!"argument {j} to {tb.name}"
-    req (cx.stable (t.args[j]?.getD (.lit .none))) w .inv3 "escape"
-      fun _ => s!"argument {j} to {tb.name} is a borrow read from a slot"
+    req (cx.loose (t.args[j]?.getD (.lit .none))) w .inv3 "escape"
+      fun _ => s!"argument {j} to {tb.name} is a borrow read from a slot, or rests on a holding here"
   forIdx tb.contract.uses.size fun j => do
     req (cx.inScope b n (tb.contract.uses[j]?.getD 0)) w .inv1 "carried"
       fun _ => s!"{tb.name} carries over {cx.varName (tb.contract.uses[j]?.getD 0)}, not available here"
@@ -853,9 +905,10 @@ def exitTys (cx : Ctx) (c : Contract) : ExitKind → Array TyId
 def exitGive (cx : Ctx) (c : Contract) (k : ExitKind) : Array UInt32 := cx.p.ownPos (exitTys cx c k)
 
 /-- Arguments a step lends, at positions `lent`, still have their holdings
-after it takes those at its other positions. -/
+after it takes those at its other positions, and so does what any argument
+rests on. -/
 def lentLive (cx : Ctx) (S : List VarId) (args : Array Atom) (lent : List Nat) : Bool :=
-  lent.all fun j => cx.live S (args[j]?.getD (.lit .none))
+  (lent.all fun j => cx.live S (args[j]?.getD (.lit .none))) && args.all (cx.backed S)
 
 def findArm (arms : Array Arm) (tag : String) : Option Arm := arms.find? (·.tag == tag)
 
@@ -906,7 +959,7 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
       fun _ => s!"{o.name} is called where the call's precondition is not known"
     let some S' := takeAll S (picks args (cx.p.ownPos c.inputs)) | fail w .inv2 "take-unheld" fun _ => s!"{o.name} takes a holding not held"
     req (lentLive cx S' args ((List.range args.size).filter fun j => cx.p.isBorrow (c.inputs[j]?.getD noRef)))
-      w .inv2 "moved" fun _ => s!"{o.name} borrows a value after it moved"
+      w .inv2 "moved" fun _ => s!"{o.name} is lent a value, or given one that rests on it, after it moved"
     -- A sync context never stops (§8.2.3 point 5): a caller that runs only in
     -- sync(i) takes no stop arm, and the stop arm learns that this run is run(t).
     let needs := c.exits.filter fun x => x.kind != .stop || cx.c.ctxs.contains .run
@@ -940,7 +993,7 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
       fun _ => s!"{o.name} is asked where its precondition is not known"
     let some S' := takeAll S (picks args r.take) | fail w .inv2 "take-unheld" fun _ => s!"{o.name} takes a holding not held"
     req (lentLive cx S' args (r.borrows.toList.map (·.toNat))) w .inv2 "moved"
-      fun _ => s!"{o.name} borrows a value after it moved"
+      fun _ => s!"{o.name} is lent a value, or given one that rests on it, after it moved"
     checkCover w (r.replies.map (·.tag)) arms
     forIdx r.replies.size fun k =>
       let y := r.replies[k]?.getD default
@@ -1056,9 +1109,10 @@ def checkContract (p : Program) (c : Contract) : CheckM Unit := do
   let w : Where := { entry := c.name }
   req (c.typeParams.isEmpty && c.pres.isEmpty) w .subset "contract" fun _ => "type parameters or preconditions"
   req ((c.inputs ++ c.outputs).all p.subsetTy) w .subset "type" fun _ => "contract type outside the subset"
-  -- An input may be borrowed (`&A`); nothing else in a contract is a borrow.
-  req (c.inputs.all (fun t => p.isBorrow t || !p.borrowish t) && c.outputs.all (!p.borrowish ·)) w .sigma
-    "borrow" fun _ => "only an input is borrowed, and only as &A"
+  -- An input may be borrowed (`&A`); nothing else in a contract is a borrow. A
+  -- result is no `Unowned` either: the caller would not know what it rests on.
+  req (c.inputs.all (fun t => p.isBorrow t || !p.borrowish t) && c.outputs.all (!p.lent ·)) w .sigma
+    "borrow" fun _ => "only an input is borrowed, and only as &A, and no result is an Unowned"
 
 /-- The Σ⑤ marks a Core-E program reads: an error reply carries one `Fault`
 and a stop reply one `Reason`, neither handing over holdings; a release

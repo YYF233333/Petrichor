@@ -216,12 +216,19 @@ theorem rel_define_preserving {eid : Nat} (G : Good p eid) {b i : Nat} {S S' : L
     {fr : Frame} {x : VarId} {v : Value}
     (hrel : Rel p ec store (ctxOf p eid) b i S fr) (hsite : siteOf (ctxOf p eid).ds x = .stmt b i)
     (hv : p.Fits v ((ctxOf p eid).varTy x)) (hctx : v.inCtx ec = true)
-    (hS : S' = S ∨ ∃ z, S' = refine S z #[x] ∧ (fr.env.get z).map Value.tokens = some v.tokens)
+    (hS : S' = S ∨ (∃ z, S' = refine S z #[x] ∧ (fr.env.get z).map Value.tokens = some v.tokens) ∨
+      S' = S ++ [x] ∧ v.tokens = [])
     (hval : ValAt (ctxOf p eid) b i store (Env.bind fr.env [x] [v])) :
     Rel p ec store (ctxOf p eid) b (i + 1) S' { fr with env := Env.bind fr.env [x] [v] } := by
-  rcases hS with rfl | ⟨z, rfl, hz⟩
+  rcases hS with rfl | ⟨z, rfl, hz⟩ | ⟨rfl, hz⟩
   · exact rel_define G hrel hsite hv hctx (fun _ hy => .inl hy)
       (by rw [flat_define hrel hsite]; exact hrel.held) hval
+  rotate_left
+  · have hx : x.toNat < fr.env.size := by
+      rw [env_size_ds G hrel]; exact site_lt G.entry.back (by rw [hsite]; simp)
+    refine rel_define G hrel hsite hv hctx (fun y hy => by simpa using hy) ?_ hval
+    rw [flat_append, flat_define hrel hsite]
+    simpa [flat, Env.bind_one, Env.get_set_eq hx, hz] using hrel.held
   refine rel_define G hrel hsite hv hctx ?_ ?_ hval
   · intro y hy
     rw [refine_one] at hy
@@ -322,7 +329,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       · rw [hty, hfull]; exact hvt
       · cases arg with
         | var z =>
-          exact .inr ⟨z, (Except.pure_ok_iff.mp hchk).symm, by
+          exact .inr <| .inl ⟨z, (Except.pure_ok_iff.mp hchk).symm, by
             simp [evalAtom] at hv
             simp [hv, Value.tokens]⟩
         | lit _ => exact .inl (Except.pure_ok_iff.mp hchk).symm
@@ -332,23 +339,16 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       obtain ⟨h1, rfl⟩ := hchk
       subst h1
       have hk : p.kindOf ty = .opt a := by simpa [Ctx.kind, hcx] using hk
-      have hx : x.toNat < fr.env.size := by
-        rw [hxsize]; exact site_lt G.entry.back (by rw [hsite]; simp)
-      refine ⟨{ fr with env := Env.bind fr.env [x] [.empty], held := fr.held }, st.store, ?_, rfl, rfl, rfl,
-        rel_define G hrel hsite ?_ rfl ?_ ?_
-          (valAt_of_not hsi (by simp)), hstore⟩
+      refine ⟨{ fr with env := Env.bind fr.env [x] [.empty] }, st.store, ?_, rfl, rfl, rfl,
+        rel_define_preserving G hrel hsite ?_ rfl ?_ (valAt_of_not hsi (by simp)), hstore⟩
       · simp [execStmt, evalAtoms, hk, hn]
       · rw [hty]; exact fits_empty hk
-      · intro y hy
-        split at hy
-        · simpa using hy
-        · exact Or.inl hy
       · split
-        · rw [flat_append, flat_define hrel hsite]
-          simpa [flat, Env.bind_one, Env.get_set_eq hx, Value.tokens] using hrel.held
-        · rw [flat_define hrel hsite]; exact hrel.held
+        · exact .inr (.inr ⟨rfl, rfl⟩)
+        · exact .inl rfl
     · -- A view keeps the operand's object, and its binding where the class's
-      -- values carry one. Only an owning view moves its holding.
+      -- values carry one. Where the class carries a holding, the operand's moves,
+      -- and an operand without one has nothing to release.
       rename_i bt hk hn
       simp only [Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq] at hchk
       obtain ⟨⟨h1, harg⟩, -, hchk⟩ := hchk
@@ -367,7 +367,30 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         · rw [hty]; exact fits_view ha ht hr harg.2 hvt
         · cases ho : (ctxOf p fr.entry).p.owns ty <;> simp [ho] at hchk
           · exact .inl hchk.symm
-          · exact .inr ⟨z, hchk.symm, by simp [hv, viewVal_tokens]⟩
+          · split at hchk <;> rename_i hz <;> cases hchk
+            · exact .inr <| .inl ⟨z, rfl, by simp [hv, viewVal_tokens]⟩
+            · refine .inr <| .inr ⟨rfl, ?_⟩
+              rw [viewVal_tokens]
+              exact tokens_of_free G.sigma.parts hvt (lent_cls ha) (by simpa [hcx] using hz)
+    · -- An `Unowned` is the reference itself, and the operand keeps its holding.
+      rename_i c hk hn
+      simp only [Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq, Except.pure_ok_iff] at hchk
+      obtain ⟨⟨h1, harg⟩, -, rfl⟩ := hchk
+      have hk : p.kindOf ty = .unowned c := by simpa [Ctx.kind, hcx] using hk
+      obtain ⟨arg, rfl⟩ := Array.size_eq_one_iff.mp h1
+      cases arg with
+      | lit _ => simp at harg
+      | var z =>
+        simp at harg
+        obtain ⟨v, hv, hvt⟩ := hrel.env z harg.1
+        rw [hcx] at harg
+        obtain ⟨ra, rc, ha, hc, hr⟩ := G.sigma.sub_ref harg.2
+        have hva : p.Fits v (p.deref ((ctxOf p fr.entry).varTy z)) := fits_deref (by rw [ha]; rfl) hvt
+        refine ⟨{ fr with env := Env.bind fr.env [x] [p.viewVal ty v] }, st.store, ?_, rfl, rfl, rfl,
+          rel_define_preserving G hrel hsite ?_ (by rw [viewVal_inCtx]; exact hrel.context z v hv) (.inl rfl)
+            (valAt_of_not hsi (by simp)), hstore⟩
+        · simp [execStmt, evalAtoms, evalAtom, hv, hk, hn]
+        · rw [hty]; exact fits_view_unowned hk ha hc hr (G.sigma.unowned _ _ hk) hva
     · -- A builtin primitive.
       cases hpr : Prim.all[op.ref.toNat]? with
       | none => simp [hpr] at hchk
