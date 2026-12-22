@@ -283,6 +283,39 @@ def char : Codec Char :=
 
 def string : Codec String := (list char).iso String.ofList String.toList (fun _ => String.ofList_toList)
 
+/-! ## Parts that somebody passes on unread -/
+
+theorem Reads.sized {p : ByteArray → ByteArray} {r : Read α} {a : α} (h : Reads p r a) :
+    Reads (fun b => putNat (p .empty).size b ++ p .empty)
+      ((natFrom 0).bind fun size b i =>
+        match r b i with
+        | .ok a next => if next = i + size then .ok a next else .refused i
+        | .refused place => .refused place) a := by
+  obtain ⟨t, e⟩ := h.adds
+  have own : p .empty = t := by rw [e, ByteArray.empty_append]
+  rw [own]
+  have count := putNat_reads t.size 0
+  rw [Nat.zero_add] at count
+  refine count.bind (q := fun b => b ++ t) ⟨⟨t, fun _ => rfl⟩, fun b c => ?_⟩
+  have back := h.back b c
+  rw [e] at back
+  simp [back, ByteArray.size_append]
+
+/-- The count of its bytes stands before it. -/
+@[inline] def sized (c : Codec α) : Codec α where
+  put a b := let own := c.put a .empty; putNat own.size b ++ own
+  get := (natFrom 0).bind fun size b i =>
+    match c.get b i with
+    | .ok a next => if next = i + size then .ok a next else .refused i
+    | .refused place => .refused place
+  law a := (c.law a).sized
+
+/-- What follows depends on the value before it. -/
+@[inline] def dependent {β : α → Type} (x : Codec α) (y : (a : α) → Codec (β a)) : Codec ((a : α) × β a) where
+  put p b := (y p.1).put p.2 (x.put p.1 b)
+  get := x.get.bind fun a => (y a).get.bind fun c => Read.pure (Sigma.mk a c)
+  law p := (x.law p.1).bind (f := fun a => (y a).get.bind fun c => Read.pure (Sigma.mk a c)) (((y p.1).law p.2).map (Sigma.mk p.1))
+
 /-! ## Constructors -/
 
 /-- A constructor with fields of type `β` in all. -/

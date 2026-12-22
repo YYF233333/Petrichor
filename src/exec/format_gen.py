@@ -33,13 +33,20 @@ both 0 when no checker did. Every item takes at least one
 word, so a count above the words left is a corrupt artifact, found before
 anything is allocated.
 
-    python src/exec/format_gen.py <Syntax.lean> <Check.lean> <out.h> <out.cpp> <lean dir>
+    python src/exec/format_gen.py [<Syntax.lean> <Check.lean> <out.h> <out.cpp> <lean dir>]
 """
 
 import os
 import re
 import sys
 
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(REPO, "src"))
+import fresh
+
+DEFAULTS = [os.path.join(REPO, p) for p in (
+    "lean/CoreK/Syntax.lean", "lean/CoreK/Check.lean", "build/gen/exec/kformat.gen.h",
+    "build/gen/exec/kformat.gen.cpp", "build/gen/lean")]
 ENCODING = "corek-artifact 1"
 MAGIC = 0x4B544550  # "PETK"
 HEADER_WORDS = 10
@@ -576,6 +583,7 @@ of its fields, so this module stops compiling when Syntax.lean and the
 format disagree.
 -/
 
+{fresh}
 namespace KArtifact
 open CoreK
 
@@ -678,8 +686,8 @@ def rlst {{α : Type}} (f : DecM α) : DecM (List α) := do return (← rarr f).
 """
 
 
-def lean_codec(fmt, format_id, checker_id):
-    out = [LEAN_CODEC_HEAD.format(magic=MAGIC, format_id=format_id, checker_id=checker_id)]
+def lean_codec(fmt, format_id, checker_id, check):
+    out = [LEAN_CODEC_HEAD.format(magic=MAGIC, format_id=format_id, checker_id=checker_id, fresh=check)]
     for name in fmt.order:
         kind, body = fmt.types[name]
         if kind == "structure":
@@ -864,10 +872,14 @@ def generate(syntax, check, out_h, out_cpp, lean_dir):
             checker += file.read().replace(b"\r\n", b"\n")
     checker_id = fnv64(checker)
     os.makedirs(os.path.join(lean_dir, "KArtifact"), exist_ok=True)
+    codec = os.path.join(lean_dir, "KArtifact", "Codec.lean")
+    # The files that decide the format; lean/lakefile.toml has them as inputs too.
+    sources = [os.path.relpath(p, REPO).replace(os.sep, "/") for p in lean_files(syntax, [os.path.join(REPO, "lean")])]
+    check = fresh.lean_check(REPO, "src/exec/format_gen.py", sources, os.path.abspath(codec))
     outputs = {
         out_h: cxx_header(fmt, format_id, checker_id),
         out_cpp: cxx_source(fmt),
-        os.path.join(lean_dir, "KArtifact", "Codec.lean"): lean_codec(fmt, format_id, checker_id),
+        codec: lean_codec(fmt, format_id, checker_id, check),
         os.path.join(lean_dir, "KArtifact", "Main.lean"): LEAN_MAIN,
         os.path.join(lean_dir, "KArtifact", "format.txt"): fmt.text(),
     }
@@ -883,6 +895,6 @@ def generate(syntax, check, out_h, out_cpp, lean_dir):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 6:
+    if len(sys.argv) not in (1, 6):
         sys.exit(__doc__)
-    generate(*sys.argv[1:])
+    generate(*(sys.argv[1:] or DEFAULTS))

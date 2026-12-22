@@ -64,7 +64,7 @@ def lean_codes():
         place = "node"
         for arm in re.findall(r"((?:\s*\| \.[^=]*)+)=> \.(\w+)", stands):
             if re.search(rf"\.{name}\b", arm[0]):
-                place = arm[1]
+                place = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", arm[1]).lower()
         of[code] = (level, place)
     return of
 

@@ -73,6 +73,11 @@ def Mismatch.text (name : String) : Mismatch → String
   | .pub => s!"\"{name}\" must be pub, because an interface asks for it."
   | .write => s!"\"{name}\" must be writable, because an interface asks for it."
 
+/-- Of a connection or an animation in a file (§7.1.2). -/
+def Mismatch.savedText (name : String) : Mismatch → String
+  | .param i => s!"Parameter {i + 1} of \"{name}\" does not take what it is given here."
+  | _ => s!"\"{name}\" takes another number of arguments than it is given here."
+
 def Fixed.text : Fixed → String
   | .const => "A constant cannot be changed."
   | .captured => "A lambda has a copy of the variables around it, so it cannot change them."
@@ -109,7 +114,7 @@ def Issue.text (v : DeclView) : Issue → String
   | .initCall => "_init runs when an object is created. Only the _init of a class below can call it, with super()."
   | .noBody n => s!"The \"{v.text n}\" of the class above has no body to call."
   | .duplicate n => s!"There is another \"{v.text n}\" here already."
-  | .inherited n => s!"The class already has a \"{v.text n}\" from above, which cannot be overridden."
+  | .inherited n => s!"The class already has a \"{v.text n}\" from above, which this does not override."
   | .taken n => s!"\"{v.text n}\" already means something else in the whole project. Choose another class_name."
   | .reserved n => s!"\"{v.text n}\" creates an object, as in Unit.{v.text n}(), so no method can have this name."
   | .noFile path => s!"There is no file \"{path}\"."
@@ -153,6 +158,7 @@ def Issue.text (v : DeclView) : Issue → String
     let takes := if min == max then counted min "argument" else s!"{min} to {counted max "argument"}"
     s!"This takes {takes}, not {got}."
   | .namedArg n => s!"\"{v.text n}\" cannot be given by name here."
+  | .unnamedField ns => s!"Write which field this is for: {listed (ns.map v.text)}, as in field = value."
   | .missingFields ns => s!"A value is missing for {listed (ns.map v.text)}."
   | .overload ts true => s!"Several forms of this take ({commas (ts.map v.shownTy)}) equally well."
   | .overload ts false => s!"No form of this takes ({commas (ts.map v.shownTy)})."
@@ -213,5 +219,23 @@ def Issue.alsoText : Issue → String
   | .sharedResource => "This uses it too."
   | .rootPath _ => "The autoload."
   | _ => "Declared here."
+
+/-- Where a scene or a resource names a member, there is no method above, and what it stores needs
+another annotation. -/
+def Diag.text (v : DeclView) (d : Diag) : String :=
+  match d.at_, d.issue with
+  | .saved .., .override n why => why.savedText (v.text n)
+  | .saved _ (.given ..), .notByName n => s!"The engine cannot find \"{v.text n}\" by its name. Mark it @export."
+  | .saved _ (.method _), .noNode _ => "The node that this connection leads to is not there."
+  | .saved .., .noNode path => s!"There is no node \"{path}\" here."
+  | _, i => i.text v
+
+def Diag.alsoText (d : Diag) : String :=
+  match d.at_, d.issue with
+  | .saved .., .override .. => "Declared here."
+  | .saved .., .noNode _ => "Declared here."
+  | .saved .., .notBelow .. | .autoload _, .notBelow .. | .code ⟨.body ⟨_, .annotation _⟩, _⟩, .notBelow .. =>
+    "This asks for it."
+  | _, i => i.alsoText
 
 end Out

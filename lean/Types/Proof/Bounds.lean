@@ -273,4 +273,26 @@ theorem bounds_complete {H : Hier} (wf : Shaped H) {Δ : Env} (hΔ : ShapedEnv H
         cases this with | sub h => exact h.tail.resolve_right o
     | _ => first | exact absurd rfl fx | exact absurd trivial o
 
+/-- One property serves properties of these types, `none` for a readonly one,
+as soon as some type `t` does: below what each read gives, and the type of each
+that is written. `OneFor.writable` asks for a writable one, whose type `t` then
+is; where all are readonly, `OneFor.readonly` finds the bound that `t` shows. -/
+theorem OneFor.prop {H : Hier} (wf : Shaped H) {Δ : Env} (hΔ : ShapedEnv H Δ) (ok : BasesOk H Δ)
+    {t : Ty} (w : t ≠ .void → ShapedTy H Δ t) {ks : List MemberKind}
+    (h : ∀ k ∈ ks, ∃ r w, k = .prop r w ∧ Keeps H Δ t r ∧ ∀ v, w = some v → r = t ∧ v = t) :
+    OneFor H Δ ks := by
+  by_cases e : ∃ r v, .prop r (some v) ∈ ks
+  · exact .writable t e h
+  have all : ∃ rs : List Ty, ks = rs.map (.prop · none) ∧ ∀ r ∈ rs, Keeps H Δ t r := by
+    induction ks with
+    | nil => exact ⟨[], rfl, by simp⟩
+    | cons k ks ih =>
+      obtain ⟨r, x, rfl, l, _⟩ := h k (.head _)
+      obtain ⟨rs, rfl, a⟩ := ih (fun k m => h k (.tail _ m)) fun ⟨r, v, m⟩ => e ⟨r, v, .tail _ m⟩
+      cases x with
+      | none => exact ⟨r :: rs, rfl, by simpa using ⟨l, a⟩⟩
+      | some v => exact absurd ⟨r, v, .head _⟩ e
+  obtain ⟨rs, rfl, a⟩ := all
+  exact .readonly rs rfl ((bounds_complete wf hΔ ok t rs w).1 a)
+
 end Types

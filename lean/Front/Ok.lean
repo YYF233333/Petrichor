@@ -66,21 +66,15 @@ def DeclView.topClass (v : DeclView) (c : ClassRef) : Prop :=
 def DeclView.openEnum (v : DeclView) (o : Option NameId) (n : NameId) : Prop :=
   ∃ e, v.fact (.hostEnum o n) = some e ∧ e.bitfield = false
 
-/-- The names that rules of the language mention. -/
-def fixedNames : List String :=
-  ["Object", "RefCounted", "Resource", "PackedScene", "Node", "ConversionError", "CancelReason",
-   "_init", "_static_init", "readonly"] ++ languageType.builtins.map (·.1)
-
 /-- A premise that no Lean code establishes, so `Front/Proof/Sample.lean` shows a
 project that meets it together with `ItemsOk`. -/
 structure FactsOk (v : DeclView) : Prop where
+  /-- The words of the language have the first numbers, in their order. -/
+  words : ∀ i s, words[i]? = some s → v.fact (.text (.ofNat i)) = s ∧ v.name s = .ofNat i
   /-- The interner gives each text one number. It has 2^32, so this is said of
-  the texts that are asked for: the fixed ones, and `_0`, `_1`, ... as far as
-  a signal has parameters. -/
-  fixed : ∀ s ∈ fixedNames, v.fact (.text (v.name s)) = s
+  `_0`, `_1`, ... as far as a signal has parameters, and of what is declared. -/
   positional : ∀ i < 65536, v.fact (.text (v.hier.positional i)) = s!"_{i}"
-  texts : ∀ d d' e e' n n', v.decl? d = some e → v.decl? d' = some e' → e.name = some n →
-    e'.name = some n' → v.fact (.text n) = v.fact (.text n') → n = n'
+  names : ∀ d e n, v.decl? d = some e → e.name = some n → v.name (v.fact (.text n)) = n
   /-- A path extends its parent's, which got the smaller number. -/
   parent : ∀ d e p, v.decl? d = some e → e.parent = some p →
     p.file = d.file ∧ p.path < d.path ∧ ∃ pe, v.decl? p = some pe ∧ e.kind.inside pe.kind = true
@@ -101,18 +95,18 @@ structure FactsOk (v : DeclView) : Prop where
     ∀ c, c ∈ v.fact (.members d) → v.fact (.members c) = []
   hostUp : ∀ c h b, v.fact (.hostClass c) = some h → h.base = some b →
     ∃ g, v.fact (.hostClass b) = some g ∧ g.depth < h.depth
-  hostRoot : ∀ c h, v.fact (.hostClass c) = some h → (h.base = none ↔ c = v.object.cls)
+  hostRoot : ∀ c h, v.fact (.hostClass c) = some h → (h.base = none ↔ c = Front.object.cls)
   hostEngine : ∀ n h b, v.fact (.hostClass (.engine n)) = some h → h.base = some b → ∃ m, b = .engine m
   /-- A script is of this language or of another. -/
   hostScript : ∀ d, (v.fact (.hostClass (.script d))).isSome = true → v.decl? d = none
-  object : ∃ h, v.fact (.hostClass v.object.cls) = some h ∧ h.depth = 0
+  object : ∃ h, v.fact (.hostClass Front.object.cls) = some h ∧ h.depth = 0
   /-- `RefCounted` and `Node` extend `Object`, `Resource` extends `RefCounted`,
   `PackedScene` extends `Resource` (engine 6b1d992, the `GDCLASS` lines of
   core/object/ref_counted.h, scene/main/node.h, core/io/resource.h,
   scene/resources/packed_scene.h). -/
-  core : ∀ c b, (c, b) ∈ [("RefCounted", "Object"), ("Node", "Object"), ("Resource", "RefCounted"),
-      ("PackedScene", "Resource")] →
-    ∃ h, v.fact (.hostClass (.engine (v.name c))) = some h ∧ h.base = some (.engine (v.name b))
+  core : ∀ c b, (c, b) ∈ [(Word.RefCounted, Word.Object), (Word.Node, Word.Object),
+      (Word.Resource, Word.RefCounted), (Word.PackedScene, Word.Resource)] →
+    ∃ h, v.fact (.hostClass (.engine c)) = some h ∧ h.base = some (.engine b)
   global : ∀ n g, g ∈ v.fact (.global n) →
     match g with
     | .decl d => (∃ e, v.decl? d = some e ∧ e.kind.isType = true) ∧ v.free d
@@ -124,27 +118,33 @@ structure FactsOk (v : DeclView) : Prop where
   hostMember : ∀ h n o m, v.fact (.hostMember h n) = some (o, m) →
     (∀ t ∈ m.tys, ShapedTy v.hier [] t) ∧
     match m, h, o with
-    | .enum_ false, .builtin b, _ => v.openEnum (some (v.builtinName b)) n
+    | .enum_ false, .builtin b, _ => v.openEnum (some (builtinName b)) n
     | .enum_ false, _, some (.engine c) => v.openEnum (some c) n
     | .cls c, _, _ => (v.fact (.hostClass c)).isSome = true
     | _, _, _ => True
   resource : ∀ w p c, v.fact (.resource w p) = .script c → v.topClass c
   /-- `struct ConversionError` and `enum CancelReason` (§2.6.1), which C++ reads
-  from a text of its own, the prelude, like any script. -/
-  conversionError : ∃ n f, v.struct? (v.language "ConversionError") = some ⟨[], [⟨n, false⟩]⟩ ∧
-    v.firstOf .field (v.fact (.named (v.language "ConversionError") n)) = some f ∧
+  from a text of its own, the prelude, like any script. No other meaning can take
+  their names (§2.1.1). -/
+  prelude : (v.fact (.global Word.ConversionError)).head? = some (.decl Front.conversionError) ∧
+    (v.fact (.global Word.CancelReason)).head? = some (.decl Front.cancelReason)
+  conversionError : ∃ n f, v.struct? Front.conversionError = some ⟨[], [⟨n, false⟩]⟩ ∧
+    v.firstOf .field (v.fact (.named Front.conversionError n)) = some f ∧
     v.item (.type f .value) = some (.builtin .string)
-  cancelReason : ∃ a b c, v.enum? (v.language "CancelReason") = some ⟨[], .plain [a, b, c]⟩ ∧
-    v.caseNumber? (v.language "CancelReason") a = some 0 ∧
-    v.caseNumber? (v.language "CancelReason") b = some 1 ∧
-    v.caseNumber? (v.language "CancelReason") c = some 2
-  /-- Every class of a script is counted, and every struct and enum. C++ rounds
-  both numbers up to a power of two, so that a new declaration seldom changes
-  the answer and what was checked with it stays valid. -/
+  cancelReason : ∃ a b c, v.enum? Front.cancelReason = some ⟨[], .plain [a, b, c]⟩ ∧
+    v.caseNumber? Front.cancelReason a = some 0 ∧
+    v.caseNumber? Front.cancelReason b = some 1 ∧
+    v.caseNumber? Front.cancelReason c = some 2
+  /-- Every class of a script is counted, and every struct and enum. -/
   classes : ∃ ds : List DeclId, ds.length ≤ (v.fact .counts).classes ∧
     ∀ d e, v.decl? d = some e → e.kind = .cls → d ∈ ds
   datas : ∃ ds : List DeclId, ds.length ≤ (v.fact .counts).datas ∧
     ∀ d e, v.decl? d = some e → e.kind = .struct_ ∨ e.kind = .enum_ → d ∈ ds
+
+theorem FactsOk.text_inj {v : DeclView} (ok : FactsOk v) {d d' : DeclId} {e e' : Decl} {n n' : NameId}
+    (h : v.decl? d = some e) (h' : v.decl? d' = some e') (hn : e.name = some n) (hn' : e'.name = some n')
+    (t : v.fact (.text n) = v.fact (.text n')) : n = n' := by
+  rw [← ok.names d e n h hn, ← ok.names d' e' n' h' hn', t]
 
 /-! ## Lean's part -/
 
@@ -191,9 +191,10 @@ structure ItemsOk (v : DeclView) : Prop where
 are checked once the types are known, on the entries as written: a constraint
 that fails takes no edge away (§2.6.2). -/
 
-/-- What the constant `d` names as a type, if it does (§2.3). -/
+/-- What `d` names as a type, if it is a constant that does (§2.3). Of anything else there is
+no item to ask for. -/
 def DeclView.aliased (v : DeclView) (d : DeclId) (e : Decl) : Option Named :=
-  if e.typed then none
+  if e.kind != .const || e.typed then none
   else match v.item (.alias d none) with
     | .named x => some x
     | _ => none
@@ -317,7 +318,7 @@ structure SolveOk (v : DeclView) : Prop where
   iface  : ∀ i ws, (Item.iface i).Ok v (v.solveIface i ws).1
   type   : ∀ d p w, (Item.type d p).Ok v (v.solveType d p w).1
   /-- So does the answer to an item that leads back to itself. -/
-  cycle  : ∀ i : Item, i.Ok v (v.onCycle i)
+  cycle  : ∀ i : Item, i.Ok v (onCycle i)
 
 /-- A declaration that `legal` has accepted is as the relations want it, whatever
 errors the rest of the project has. -/

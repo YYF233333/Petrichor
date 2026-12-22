@@ -41,6 +41,9 @@ What follows for the cases that are not a missing answer:
   missing. A name that is not found then has the reason `Reason.syntax`. The same holds for
   a class of which an answer says `fault` (`Front.Header`), since what stands
   there in place of its base has fewer members.
+- **Members.** Whether two types exclude each other rests on their members. One
+  that has an error is there with its name and its `pub`, and agrees with every
+  other (`MemberKind.unknown`, `Front.mayMeet`).
 - **Inference.** A source without a type says nothing, so a group with such a
   source (§3.2.3) has no common type and no conflict: with that source a
   `Variant`, two others that exclude each other would fit.

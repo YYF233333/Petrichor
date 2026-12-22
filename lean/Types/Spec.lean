@@ -5,6 +5,7 @@ import Types.Spec.Wf
 import Types.Spec.Conv
 import Types.Spec.Common
 import Types.Spec.Names
+import Types.Spec.Cover
 
 /-
 Which rule of docs/spec is stated where. A rule is named by its section and
@@ -14,9 +15,10 @@ point; the definitions cite chapter:line.
   §2.2-3            table of default values       Hier.asks .default, Hier.enumHasZero
   §2.6.1            the types                     TyN, Builtin
   §2.6.1            where `void` may stand        ShapedTy
-  §2.6.1            the root of a scene           RootOk, ArgsMeet, Inside
+  §2.6.1            the root of a scene           RootOk, ArgsMeet
   §2.6.2-1          one type, two spellings       `=` on Ty, Ty.mkFunc, FuncSig.norm_at
-  §2.6.2-1, §3.4.3  names of signal parameters    View, TyN.ty, Hier.named, Hier.awaited
+  §2.6.2-1, §3.4.3  names of signal parameters    View, TyN.ty, View.mkFunc, Hier.named,
+                                                  Hier.awaited
   §2.6.2-2          S ≤ T                         Sub
   §2.6.2-3          S ⊑ T                         Keeps
   §2.6.3-1          one signature for another     FuncSig.Accepts, FuncSig.at, Keeps.func, Replaces,
@@ -41,6 +43,7 @@ point; the definitions cite chapter:line.
   §3.5.1            `==`, `<`                     EqNone, Eqable, GoesBare, Orderable
   §3.6.1            capabilities                  Facet, Hier.asks, Needs, Has
   §3.6.2            finite values                 Finite, Satisfies
+  §3.8-2, -3        what a `match` covers         Match.Covers, Match.kinds
   §6.1.1, §6.1.2    crossing, shared keys         Hier.asks .native .elem .key, Builtin.hostKey,
                                                   ToHost
   §6.4.1            encoding                      Hier.asks .data, Encodes
@@ -61,6 +64,8 @@ rule speaks of. Where a rule rests on a relation from here, it is in brackets.
   §2.1.3            the most specific of several inherited requirements (Fulfils, Sub)
   §2.2-1, -2        unique names, what may be redeclared
   §2.6.3-2, -3      which method overrides which, engine virtuals, `super` (Replaces)
+  §2.6.3-4          that the member which meets an interface is `pub`: `Fulfils`
+                    does not see it (Member.pub)
   §2.7.1-3          looking up the five constraint names
   §2.7.2-2 to -7    where type arguments may be left out, aliases
   §3.1.2            `T(e)`, `T.try_from(v)`: tables of constructors (Has .data)
@@ -68,6 +73,10 @@ rule speaks of. Where a rule rests on a relation from here, it is in brackets.
   §3.2.4            operands used item by item: the sources come from the operation (Conv, Eqable)
   §3.3              calls, ranking of overloads, `bind`, lambdas (Conv, FuncSig.Accepts, Keeps)
   §3.4.1, .2, .4    `connect`, `await`, `Task.any`, `e?` (Keeps, Conv)
+  §3.4.3            which sources a place has (Hier.named). An arm that is missing,
+                    as the `Err` of `Ok(left)`, is no source, and not one without
+                    names. A place that has its type keeps its own view when a
+                    value goes in, and takes no names from it
   §3.5.1            arithmetic, `in`, `%`: tables of operators (Hier.isNumeric, Eqable)
   §3.5.2, §3.5.3    signatures of built-in methods and functions (Has)
   §3.5.4            inferring type arguments
@@ -75,11 +84,18 @@ rule speaks of. Where a rule rests on a relation from here, it is in brackets.
                     assignable element (03:289-290)
   §3.6.2            that the branch being built is finite: `Ok(x)` for an `x`
                     that cannot be built is refused, though `Err(1)` makes the
-                    `Result` finite (Finite, on the parts chosen)
+                    `Result` finite (Finite, on the parts chosen). In a generic
+                    body every type parameter counts as finite there; only a type
+                    argument for `Default` goes by `Env.builds`, in `Satisfies`
   §3.6.3            constant expressions
-  §3.7, §3.8        narrowing, joins, loop heads, patterns (Keeps, CanMeet, Common)
+  §3.7, §3.8        narrowing, joins, loop heads, patterns (Keeps, CanMeet, Common). The
+                    typed patterns become the rows of Match.Covers: a branch with
+                    a guard gives none, and constants are split into their cases
   §6.3.1            `@reflect` on a generic method: refused where the host's kind of
                     an argument does not settle its type (Has .native)
+  §6.3.1            names open by name against the members of the class that the
+                    node really has, and an override that stays open under the
+                    native signature of its base (06:80), whatever its own is
   §6.5.1            the leaves of `@export`: a struct unfolds, a container is one
                     leaf (Has .native, on each leaf)
   §6.6.2            types of `get_parent()`, `get_node_or_null("..")` and paths

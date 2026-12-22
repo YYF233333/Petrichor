@@ -1,5 +1,7 @@
 #include "compiler/base/decl_id.h"
 
+#include "compiler/words.gen.h"
+
 #include <algorithm>
 #include <vector>
 
@@ -73,6 +75,22 @@ size_t DeclPathTable::heap_bytes() const {
 	// The map's buckets and nodes, as the standard libraries lay them out
 	// (a node links one or two pointers): an estimate.
 	return steps_.heap_bytes() + ids_.bucket_count() * sizeof(void *) + ids_.size() * (sizeof(std::pair<const DeclStep, uint32_t>) + 2 * sizeof(void *));
+}
+
+ProjectTables::ProjectTables() {
+	for (const std::string_view word : LANGUAGE_WORDS) {
+		names.intern(word);
+	}
+	paths.intern("");
+	const auto declare = [&](DeclPathId p_parent, const char *p_name, DeclKind p_kind) {
+		return decl_paths.intern({ p_parent, names.intern(p_name), p_kind, 0 });
+	};
+	const DeclPathId error = declare(decl_paths.root(), "ConversionError", DeclKind::Struct);
+	declare(error, "message", DeclKind::Field);
+	const DeclPathId reason = declare(decl_paths.root(), "CancelReason", DeclKind::Enum);
+	for (const char *name : { "REQUESTED", "OWNER_FREED", "AWAITED_FREED" }) {
+		declare(reason, name, DeclKind::EnumValue);
+	}
 }
 
 std::string decl_text(const ProjectTables &p_tables, DeclId p_id) {

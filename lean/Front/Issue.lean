@@ -61,7 +61,9 @@ inductive Modifier where
 
 /-- Why a member cannot stand for the one above it (§2.6.3). -/
 inductive Mismatch where
-  /-- A method for a property, a static one for one of instances, ... -/
+  /-- What an interface asks for is served by a member of another kind, as a
+  property by a method. A class that takes the name of a member above for
+  another kind has `inherited`. -/
   | kind
   | async
   /-- The numbers of arguments that a call can pass. -/
@@ -128,8 +130,9 @@ inductive Issue where
   | noBody (name : NameId)
   /-- A name in a second place of one scope. -/
   | duplicate (name : NameId)
-  /-- The name of an inherited member that cannot be overridden (§2.2), or
-  `script`, which every object has, for a member that is published (§6.3.1). -/
+  /-- The name of an inherited member for one that does not override it (§2.2):
+  only one instance method overrides another. Or `script`, which every object
+  has, for a member that is published (§6.3.1). -/
   | inherited (name : NameId)
   /-- A `class_name` that the project, the engine or the language has given
   another meaning (§2.1.1). -/
@@ -199,6 +202,9 @@ inductive Issue where
   /-- `name = value` where arguments have no names, or a place for them that is
   no field of the class. -/
   | namedArg (name : NameId)
+  /-- An argument or a pattern for a field of a struct or a case that does not
+  name it (§2.1.2, §3.8). `names` are the fields. -/
+  | unnamedField (names : List NameId)
   /-- Fields that the construction has to give, and does not (§2.1.2, §5.1.2). -/
   | missingFields (names : List NameId)
   /-- No candidate takes the arguments, or several do equally well (§3.3). -/
@@ -281,6 +287,9 @@ inductive Severity where
 /-- What kind of place an issue stands at. -/
 inductive Stands where
   | node | name | operator
+  /-- At the operator that asks for something, or at the argument or item that has
+  to have it where no operator is written. -/
+  | nodeOrOperator
   /-- The name of a declaration, or its node where it has none: the class of a
   file without `class_name`, a lambda. -/
   | declaration
@@ -334,6 +343,7 @@ def code : Issue → String
   | .notCallable _ => "not_callable"
   | .argCount .. => "arg_count"
   | .namedArg _ => "named_arg"
+  | .unnamedField _ => "unnamed_field"
   | .missingFields _ => "missing_fields"
   | .overload .. => "overload"
   | .needsTypeArgs _ => "needs_type_args"
@@ -381,7 +391,8 @@ def stands : Issue → Stands
   | .taken _ | .reserved _ | .needsType _ | .annotation .. | .modifier .. | .signature ..
   | .override .. | .parentsClash _ | .enumOverflow | .namedArg _ | .leaks _ | .onreadyExport
   | .unassigned _ | .emptySlot _ | .twoMeanings _ | .laterCase _ => .name
-  | .noOperator .. | .noUnary .. => .operator
+  | .noUnary .. => .operator
+  | .noOperator .. | .lacks .. => .nodeOrOperator
   | .unimplemented _ | .cycle _ | .noReturn _ => .declaration
   | _ => .node
 
@@ -391,7 +402,7 @@ def fits (i : Issue) : Stand → Bool
   | .code s =>
     match i.stands, s.spot with
     | .node, .node _ | .name, .name _ | .operator, .operator .. | .declaration, .name _
-    | .declaration, .node _ => true
+    | .declaration, .node _ | .nodeOrOperator, .node _ | .nodeOrOperator, .operator .. => true
     | _, _ => false
   | .saved .. | .autoload _ => true
 

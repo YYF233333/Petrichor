@@ -45,24 +45,22 @@ theorem classNamed_same (c : ClassRef) : v.classNamed c = w.classNamed c := by
 
 theorem name_same (s : String) : v.name s = w.name s := by simp [DeclView.name, f]
 
-theorem builtinName_same (b : Builtin) : v.builtinName b = w.builtinName b := by
-  simp [DeclView.builtinName, name_same f]
-
 theorem hostMeaning_same (find : Find) (h : HostRef) (n : NameId) :
     v.hostMeaning find h n = w.hostMeaning find h n := by
-  simp only [DeclView.hostMeaning, f, builtinName_same f]
+  simp only [DeclView.hostMeaning, f]
 
 theorem globalMeaning_same (find : Find) (n : NameId) : v.globalMeaning find n = w.globalMeaning find n := by
-  simp only [DeclView.globalMeaning, f, classNamed_same f, name_same f]
+  simp only [DeclView.globalMeaning, f, classNamed_same f]
 
 theorem walkBound_same : v.walkBound = w.walkBound := by simp [DeclView.walkBound, f]
 
-theorem scene_same : v.hier.scene = w.hier.scene := by
-  simp [Hier.scene, DeclView.hier, name_same f]
+omit f in
+theorem scene_same : v.hier.scene = w.hier.scene := rfl
 
 theorem put_same (at_ : UInt32) (x : Named) (args : List Ty) : v.put at_ x args = w.put at_ x args := by
   unfold DeclView.put
-  simp only [arity_same f, decl_same f, scene_same f]
+  simp only [arity_same f, decl_same f]
+  rfl
 
 theorem whole_same (void : Bool) (at_ : UInt32) (x : Named) : v.whole void at_ x = w.whole void at_ x := by
   simp [DeclView.whole, put_same f]
@@ -144,15 +142,24 @@ theorem classMeaning_known (under : Option DeclId) (find : Find) (d : DeclId) (a
   rw [← walkBound_same h.facts]
   exact (ownMeaning_known h ..).orElse (inherited_known h ..)
 
+omit h in
+theorem Known.beside {p a b : Option Meaning} (h : Known a b) :
+    Known (DeclView.beside p a) (DeclView.beside p b) := by
+  rcases h with ⟨r, rfl⟩ | rfl
+  · exact .inl ⟨r, rfl⟩
+  · exact .inr rfl
+
 theorem levelMeaning_known (under : Option DeclId) (find : Find) (n : NameId) (d : DeclId) :
     Known (v.levelMeaning under find n d) (w.levelMeaning under find n d) := by
   unfold DeclView.levelMeaning
   rw [← decl_same h.facts, ← scopeArgs_same h.facts]
   split
   · exact .inr rfl
-  · split
+  · dsimp only
+    split
     · exact .inr rfl
-    · split
+    · refine Known.beside ?_
+      split
       · exact classMeaning_known h ..
       · exact .inr rfl
 
@@ -167,7 +174,7 @@ theorem aroundMeaning_known (under : Option DeclId) (n : NameId) :
 theorem meaning_known (sc : Scope) (find : Find) (n : NameId) :
     Known (v.meaning sc find n) (w.meaning sc find n) := by
   unfold DeclView.meaning
-  rw [← around_same h.facts, ← globalMeaning_same h.facts, ← h.facts]
+  rw [← around_same h.facts, ← globalMeaning_same h.facts]
   exact Known.orElse (.inr rfl) ((aroundMeaning_known h ..).orElse (.inr rfl))
 
 theorem typeMeaning_known (under : Option DeclId) (find : Find) (t : Ty) (n : NameId) :
@@ -236,12 +243,18 @@ theorem levelMeaning_none {under : Option DeclId} {find : Find} {n : NameId} {d 
   · unfold DeclView.levelMeaning at e
     split at e
     · simp_all
-    · split at e
-      · cases e
-      · rename_i x hx _ _
-        simp only [hx, Option.any_some] at c
-        simp only [c, ite_true] at e
-        exact classMeaning_none h e
+    · rename_i x hx
+      simp only [hx, Option.any_some] at c
+      simp only [c, ite_true] at e
+      split at e
+      · rename_i p
+        simp [e] at p
+      · refine classMeaning_none h (find := find) (n := n) (args := v.scopeArgs d) ?_
+        unfold DeclView.beside at e
+        split at e
+        · cases e
+        · cases e
+        · exact (orElse_none e).2
   · have c' : (w.decl? d).any (·.kind == .cls) = false := by rw [← decl_same h.facts]; simpa using c
     have c : (v.decl? d).any (·.kind == .cls) = false := by simpa using c
     simp [DeclView.walkBound, DeclView.chain, c, c']
@@ -392,7 +405,7 @@ theorem base_quiet (c : DeclId) (x : Option Written) :
     ((v.solveBase c x).1 ≠ none → (v.solveBase c x).1 = (w.solveBase c x).1) := by
   unfold DeclView.solveBase
   cases x with
-  | none => simp [name_same h.facts]
+  | none => simp
   | some x =>
     simp only [← decl_same h.facts]
     rcases typeAt_stays h { decl := c, under := some c } false x with ⟨r, e⟩ | e
@@ -644,9 +657,8 @@ theorem header_quiet (i : Item) (x : i.Source) (a b : i.Ans) (r s : DeclView.Rep
     exact k
   cases i with
   | alias k under =>
-    have q := alias_quiet h k under (.ofExpr (w.name "preload") x)
-    refine use (congrArg (fun n => some (v.solveAlias k under (.ofExpr n x))) (name_same h.facts _)) rfl
-      ⟨q.1, fun f => q.2 fun e => ?_⟩ hv hw
+    have q := alias_quiet h k under (.ofExpr Word.preload x)
+    refine use rfl rfl ⟨q.1, fun f => q.2 fun e => ?_⟩ hv hw
     simp only [e, Item.failed] at f
     cases f
   | base c =>

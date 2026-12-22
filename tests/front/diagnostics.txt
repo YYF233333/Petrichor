@@ -49,7 +49,7 @@ not_base | error | item | node | - | -
 not_bound | error | item | node | - | -
 bounds_exclude | error | item | node | the other constraint | -
 not_below | error | item, decl, body, scene | node | a declaration that hides a constraint's name | type; the bound
-lacks | error | item, decl, body | node | a declaration that hides a constraint's name | type; what it lacks
+lacks | error | item, decl, body | node or operator | a declaration that hides a constraint's name | type; what it lacks
 two_meanings | error | decl | name | the two declarations | name
 cycle | error | item | declaration | the next one, or where a file waits for the next | the items
 needs_type | error | item, decl, body | name | - | name
@@ -66,13 +66,14 @@ mismatch | error | item, body, scene | node | - | type; the type wanted
 no_value | error | body | node | - | -
 untyped | error | item, body | node | - | -
 no_common_type | error | item, body | node | - | types
-no_operator | error | item, body | operator | - | operator; types
+no_operator | error | item, body | node or operator | - | operator; types
 no_unary | error | item, body | operator | - | operator; type
 not_testable | error | body | node | - | type; the type tested for
 bad_target | error | body | node | - | type
 not_callable | error | item, body | node | - | type
 arg_count | error | item, body, scene | node | the function | how many it takes, how many there are
 named_arg | error | item, body | name | - | name
+unnamed_field | error | body | node | the fields | names
 missing_fields | error | body, file, scene | node | the fields | names
 overload | error | item, body | node | - | types of the arguments; whether several fit
 needs_type_args | error | item, body | node | - | names
@@ -179,7 +180,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.1.2.1 | 字段不支持 `get`/`set` 访问器 | misplaced | the accessor
 2.1.2.1 | 禁止引用本结构体的实例字段 | no_self | the name
 2.1.2.1 | 字段与方法名在同一结构体内唯一 | duplicate | the later one
-2.1.2.2 | 结构体统一通过具名实参构造 | named_arg, duplicate | a positional argument is an arg_count; a name twice, at the second
+2.1.2.2 | 结构体统一通过具名实参构造 | unnamed_field, named_arg, duplicate | an argument without a name; a name that is no field; a name twice, at the second
 2.1.2.2 | 必须具有显式默认表达式 | missing_fields | the arguments
 2.1.2.3 | 内对 `self` 的值字段重新赋值 | not_writable | the target
 2.1.2.4 | 禁止构造其实例 | lacks | the call: finite
@@ -192,7 +193,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.1.4.1 | 超出有符号 64 位 | enum_overflow | the case
 2.1.4.1 | 引用自身或写在后面的分支报编译错误 | later_case | the name in the number
 2.1.4.2 | 该枚举**必须具名** | misplaced | the payload
-2.1.4.2 | 所有字段必须显式给齐 | missing_fields, duplicate | the arguments; a field declared twice, the later one
+2.1.4.2 | 所有字段必须显式给齐 | missing_fields, unnamed_field, duplicate | the arguments; an argument without a name; a field declared twice, the later one
 2.1.4.2 | 不可作为普通运行期值读取 | no_value | the name
 2.2.1 | 名称唯一性与禁止重载 | duplicate | the later one
 2.2.1 | 不支持用户方法按参数类型重载 | duplicate | the later one
@@ -370,7 +371,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.8.1 | 完全相同的变量名集合且同名变量类型逐一同型 | alternatives, duplicate | the later alternative; a name twice in one, the second
 3.8.1 | 写出的类型实参须与当前匹配位置同型 | bad_pattern | the pattern
 3.8.1 | 值模式表达式须满足与当前匹配位置类型的 | bad_pattern | the expression
-3.8.1 | 子模式须写明字段名 | named_arg | the pattern without a name
+3.8.1 | 子模式须写明字段名 | unnamed_field | the pattern without a name
 3.8.1 | 每个字段最多出现一次 | duplicate, no_member | the second; a name that is no field
 3.8.1 | 有字段没写时末尾必须有 | missing_fields | the pattern
 3.8.1 | 在数组与 `Packed*Array`（或动态核验 | bad_pattern | the pattern

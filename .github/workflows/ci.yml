@@ -73,17 +73,21 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .scons_cache
-          key: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'tests/compiler/**', 'thirdparty/doctest/**', 'lean/Ops/**', 'lean/*.lean', 'lean/CoreK/**', 'lean/CoreE/**', 'lean/lakefile.toml', 'lean/lean-toolchain', 'tests/core-k/**', 'tests/core-e/**', 'tests/exec/**') }}
+          key: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'tests/compiler/**', 'thirdparty/doctest/**', 'lean/Ops/**', 'lean/*.lean', 'lean/CoreK/**', 'lean/CoreE/**', 'lean/Front/**', 'lean/Types/Ty.lean', 'lean/lakefile.toml', 'lean/lean-toolchain', 'tests/core-k/**', 'tests/core-e/**', 'tests/exec/**') }}
           restore-keys: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-
       - run: &start_cache touch "$RUNNER_TEMP/scons-start"
       # The primitives' C, for each platform that a release ships to, compiled
       # without a sysroot and checked as the build checks its own object.
       - if: matrix.build == 'default'
         run: |
-          scons -j"$(nproc)" compiler_tests
-          PETRICHOR_SYNTAX_BYTES=build/syntax-bytes tests/compiler/bin/compiler_tests
-          python src/compiler/syntax/gen_lean_kinds.py
-          (cd lean && lake exe syntax-check ../build/syntax-bytes)
+          scons -j"$(nproc)" compiler_tests lean_library
+          (cd lean && lake exe front-test ../build/front-samples)
+          inputs=tests/compiler/syntax-inputs
+          PETRICHOR_SYNTAX_BYTES=build/syntax-bytes PETRICHOR_FRONT_SAMPLES=build/front-samples \
+            PETRICHOR_FRONT_FACTS=build/front-facts PETRICHOR_FRONT_PROJECTS="$inputs/deck;$inputs/fps;$inputs/ring/breakout;$inputs/project" \
+            PETRICHOR_LEAN_LIBRARY=tests/exec/project/bin/libpetrichor_admit.linux.x86_64.so \
+            tests/compiler/bin/compiler_tests
+          (cd lean && lake exe syntax-check ../build/syntax-bytes && lake exe front-check ../build/front-facts)
           python src/ops/prims_c.py cross build/gen/ops/prims.gen.c build/gen/ops/include clang llvm-nm build/prims-cross
       - if: matrix.build == 'sanitized'
         env:

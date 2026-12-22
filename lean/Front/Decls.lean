@@ -1,5 +1,6 @@
-import Types
 import CoreK.Loc
+import Language.Words
+import Types
 
 /-
 What the front end asks about the declarations of the project and the engine
@@ -91,6 +92,91 @@ structure Decl where
   annotations : List NameId := []
   deriving DecidableEq, Repr, Inhabited
 
+/-! ## Values -/
+
+/-- A value as far as it is known before the program runs: a constant's
+(§3.6.3), or one that a scene or resource file stores. -/
+inductive ConstVal where
+  /-- Known only once the script is loaded, or not readable in the file. -/
+  | later
+  /-- `None` and `null`. -/
+  | none
+  | some (v : ConstVal)
+  | bool (b : Bool)
+  | int (n : Int64)
+  | float (bits : UInt64)
+  | string (s : String)
+  | stringName (s : String)
+  | nodePath (s : String)
+  /-- Any other value of the type, and all that a scene or resource file stores
+  of a math type or a packed array. No rule looks into it. -/
+  | value (t : Builtin)
+  | enum_ (e : EnumRef) (n : Int64)
+  | ok (v : ConstVal)
+  | err (v : ConstVal)
+  /-- A struct, or a case of an enum with fields: the fields in the order of
+  their declarations. A constant pattern covers what its parts do (§3.8). -/
+  | fields (d : DeclId) (vs : List ConstVal)
+  /-- A preloaded file. -/
+  | resource (file : UInt32)
+  /-- An object of the same scene or resource file (`Saved.objects`), also where
+  the file writes the path to a node. -/
+  | object (i : Nat)
+  /-- `of`: the type that a stored container carries. A constant's type is an
+  item of its own. -/
+  | array (of : Option View) (vs : List ConstVal)
+  | dict (of : Option (View × View)) (kvs : List (ConstVal × ConstVal))
+  /-- Of a constant, a math value by its `storedMembers` or a packed array by its
+  elements (§3.6.3). Each is what reading it gives, after it was cut or rounded to
+  the width in which the value holds it (§4.4.1, `HostBuiltin.single`). An empty
+  `Callable`, `Signal` or `RID` has none. -/
+  | parts (t : Builtin) (vs : List ConstVal)
+  deriving Inhabited
+
+mutual
+def ConstVal.beq : ConstVal → ConstVal → Bool
+  | .later, .later | .none, .none => true
+  | .some v, .some w | .ok v, .ok w | .err v, .err w => v.beq w
+  | .bool a, .bool b => a == b
+  | .int a, .int b => a == b
+  | .float a, .float b => a == b
+  | .string a, .string b | .stringName a, .stringName b | .nodePath a, .nodePath b => a == b
+  | .value a, .value b => a == b
+  | .enum_ e a, .enum_ f b => e == f && a == b
+  | .fields d vs, .fields e ws => d == e && ConstVal.beqList vs ws
+  | .resource a, .resource b => a == b
+  | .object a, .object b => a == b
+  | .array t vs, .array u ws => decide (t = u) && ConstVal.beqList vs ws
+  | .dict t vs, .dict u ws => decide (t = u) && ConstVal.beqPairs vs ws
+  | .parts t vs, .parts u ws => t == u && ConstVal.beqList vs ws
+  | _, _ => false
+
+def ConstVal.beqList : List ConstVal → List ConstVal → Bool
+  | [], [] => true
+  | v :: vs, w :: ws => v.beq w && ConstVal.beqList vs ws
+  | _, _ => false
+
+def ConstVal.beqPairs : List (ConstVal × ConstVal) → List (ConstVal × ConstVal) → Bool
+  | [], [] => true
+  | (k, v) :: vs, (l, w) :: ws => k.beq l && v.beq w && ConstVal.beqPairs vs ws
+  | _, _ => false
+end
+
+theorem ConstVal.beq_iff (v w : ConstVal) : v.beq w = true ↔ v = w := by
+  constructor
+  · induction v, w using ConstVal.beq.induct
+      (motive_2 := fun vs ws => ConstVal.beqPairs vs ws = true → vs = ws)
+      (motive_3 := fun vs ws => ConstVal.beqList vs ws = true → vs = ws) with
+    | _ => intros; simp_all [ConstVal.beq, ConstVal.beqList, ConstVal.beqPairs]
+  · rintro rfl
+    induction v using ConstVal.rec
+      (motive_2 := fun vs => ConstVal.beqList vs vs = true)
+      (motive_3 := fun vs => ConstVal.beqPairs vs vs = true)
+      (motive_4 := fun p => p.1.beq p.1 = true ∧ p.2.beq p.2 = true) with
+    | _ => simp_all [ConstVal.beq, ConstVal.beqList, ConstVal.beqPairs]
+
+instance : DecidableEq ConstVal := fun v w => decidable_of_iff _ (ConstVal.beq_iff v w)
+
 /-! ## Facts about what the host declares
 
 The engine's classes and value types, and external scripts through what their
@@ -105,11 +191,15 @@ inductive IntRange where
   deriving DecidableEq, Repr, Inhabited
 
 structure HostParam where
-  name     : NameId
-  type     : View
-  optional : Bool := false
-  range    : Option IntRange := none
+  name    : NameId
+  type    : View
+  /-- What a call that leaves it out passes: the engine's functions take every
+  argument (§6.2). `later` where the host does not tell it. -/
+  default : Option ConstVal := none
+  range   : Option IntRange := none
   deriving DecidableEq, Inhabited
+
+def HostParam.optional (p : HostParam) : Bool := p.default.isSome
 
 inductive NameKind where
   | method | property | signal
@@ -242,53 +332,19 @@ structure NodeClass where
   script : Option ClassRef
   deriving DecidableEq, Repr, Inhabited
 
-/-- What a path leads to from the nodes that run a class, in every scene that
-can be read (§6.6.2). -/
+/-- What a path leads to from the nodes that run a class, in every scene of the
+project as it opens (§6.6.2). -/
 structure Nodes where
+  /-- Each class once, in the order in which the scenes, by their paths, and their
+  nodes have them. -/
   hits    : List NodeClass
-  /-- The scenes in which it leads nowhere. -/
+  /-- The scenes in which it leads nowhere from some of those nodes, by their
+  paths. -/
   missing : List UInt32
-  /-- Some scene could not be read in full. -/
+  /-- It leads out of a scene that the project does not open by itself, or some
+  scene could not be read in full. -/
   unknown : Bool
   deriving DecidableEq, Repr, Inhabited
-
-/-- A value as far as it is known before the program runs: a constant's
-(§3.6.3), or one that a scene or resource file stores. -/
-inductive ConstVal where
-  /-- Known only once the script is loaded, or not readable in the file. -/
-  | later
-  /-- `None` and `null`. -/
-  | none
-  | some (v : ConstVal)
-  | bool (b : Bool)
-  | int (n : Int64)
-  | float (bits : UInt64)
-  | string (s : String)
-  | stringName (s : String)
-  | nodePath (s : String)
-  /-- Any other value of the type, and all that a scene or resource file stores
-  of a math type or a packed array. No rule looks into it. -/
-  | value (t : Builtin)
-  | enum_ (e : EnumRef) (n : Int64)
-  | ok (v : ConstVal)
-  | err (v : ConstVal)
-  /-- A struct, or a case of an enum with fields: the fields in the order of
-  their declarations. A constant pattern covers what its parts do (§3.8). -/
-  | fields (d : DeclId) (vs : List ConstVal)
-  /-- A preloaded file. -/
-  | resource (file : UInt32)
-  /-- An object of the same scene or resource file (`Saved.objects`), also where
-  the file writes the path to a node. -/
-  | object (i : Nat)
-  /-- `of`: the type that a stored container carries. A constant's type is an
-  item of its own. -/
-  | array (of : Option View) (vs : List ConstVal)
-  | dict (of : Option (View × View)) (kvs : List (ConstVal × ConstVal))
-  /-- Of a constant, a math value by its `storedMembers` or a packed array by its
-  elements (§3.6.3). Each is what reading it gives, after it was cut or rounded to
-  the width in which the value holds it (§4.4.1, `HostBuiltin.single`). -/
-  | parts (t : Builtin) (vs : List ConstVal)
-  deriving Inhabited
 
 /-- The members that a math value holds. The engine works out the others from
 them, such as `Rect2.end` and `Color.h`; `x`, `y` and `z` of a `Plane` are those of
@@ -306,17 +362,21 @@ def storedMembers : Builtin → List String
 
 /-- An object that opening the file creates. -/
 structure SavedObject where
-  /-- The path of a node from the root, none for a resource inside the file. -/
+  /-- The path of a node from the root, which is `.` itself. None for a
+  resource. -/
   path   : Option String
   cls    : NodeClass
+  /-- Of a node. The owner of a node in an instance is the root of the
+  instance. -/
   parent : Option Nat
   owner  : Option Nat
   /-- What is stored for it, by the name of the property or of the exported leaf
-  (`hit/damage`, §6.5.1). -/
+  (`hit/damage`, §6.5.1), in the order in which it is first stored, from the
+  innermost scene outwards. The outermost value counts. `script` is in `cls`. -/
   given  : List (String × ConstVal)
   deriving Inhabited
 
-/-- A connection that the file stores (§7.1.2). -/
+/-- A connection that the file or a scene in it stores (§7.1.2). -/
 structure SavedConnection where
   source  : Nat
   signal  : String
@@ -337,18 +397,30 @@ structure SavedUse where
   args   : List ConstVal
   deriving Inhabited
 
+/-- Who uses a scene or resource file (§6.6.1). -/
+inductive SavedRole where
+  /-- The project opens it by itself: the main scene, or an autoload. -/
+  | entry
+  /-- Another scene or resource file names it, or a string in a script is its
+  path. -/
+  | used
+  | alone
+  deriving DecidableEq, Repr, Inhabited
+
 /-- A scene or resource file with everything it inherits, instances and
 overrides put together (§6.6.1). -/
 structure Saved where
+  /-- The nodes as the tree has them, each before its children. Then the
+  resources without a file of their own that values lead to, in the order in
+  which they are met. The resource of a resource file is the first object. -/
   objects     : List SavedObject
+  /-- Of the innermost scenes first. -/
   connections : List SavedConnection
   uses        : List SavedUse
   /-- Something of it could not be read, so what is not here is not known to be
   missing (§6.6.1). -/
   partial_    : Bool
-  /-- The project opens it by itself, and not only as a base of other scenes
-  (§6.6.1). -/
-  entry       : Bool
+  role        : SavedRole
   deriving Inhabited
 
 /-- An autoload as `project.godot` lists it (§6.6.2). -/
@@ -361,10 +433,13 @@ structure Autoload where
 
 /-! ## Questions to C++ -/
 
+/-- Each is the least power of two above the number that is meant, so that a new
+declaration seldom changes the answer and what was checked with it stays
+valid. -/
 structure Counts where
-  /-- At least the number of classes in the project's scripts. -/
+  /-- The classes in the project's scripts and the prelude. -/
   classes : Nat
-  /-- At least the number of structs and enums. -/
+  /-- The structs and enums. -/
   datas   : Nat
   deriving DecidableEq, Repr, Inhabited
 
@@ -404,11 +479,12 @@ inductive Fact where
   /-- The file that a path names: relative to the folder of the file `within`
   for `preload` and `extends`, to the project for `load` (§6.6.3). -/
   | resource (within : Option UInt32) (path : String)
-  /-- What a path leads to from the nodes that run the class `c`, classes
-  derived from it included. -/
+  /-- What a path leads to from the nodes that run the class `c` or one derived
+  from it. -/
   | nodes (c : ClassRef) (path : String)
-  /-- The files in which the resource that nodes of class `c` have in the
-  export property `leaf` is used elsewhere too (§7.1.2). -/
+  /-- Where a resource that a node running the class `c` has stored in `leaf` is
+  used more than once (§7.1.2): each scene that as it opens has the resource in two
+  places, and, if two files store it themselves, those. By their paths. -/
   | sharers (c : DeclId) (leaf : String)
   | saved (file : UInt32)
   | autoloads
@@ -623,6 +699,69 @@ def Item.failed : (i : Item) → i.Ans → Bool
   | .legal _, a => !a
   | .body _, _ | .required _, _ | .loaded _, _ => false
 
+/-! ## Headers that a type is compared by
+
+A relation between types climbs from the lower one to the other. Whether it holds
+rests on the headers above the lower one (`Front.Reads`). -/
+
+section
+-- `own d`: the class `d` is of this language, so it has a header.
+variable (own : DeclId → Bool) (Δ : Env)
+
+def clsRead : ClassRef → List Item
+  | .script d => if own d then [.cls d] else []
+  | .engine _ => []
+
+def upperRead : Upper → List Item
+  | .cls a => clsRead own a.cls
+  | .iface a => [.iface a.iface]
+
+mutual
+
+/-- The headers that a relation climbs from in a type that is the lower side, or
+with `low = false` the upper one. Type arguments of classes, arrays and
+dictionaries are compared as they are, so nothing in them is climbed from. -/
+def lows (low : Bool) : Ty → List Item
+  | .cls c _ => if low then clsRead own c else []
+  | .iface i _ => if low then [.iface i] else []
+  | .param p => if low then (Δ.bound? p).elim [] fun b => b.uppers.flatMap (upperRead own) else []
+  | .option t | .task t | .settled t | .packedScene t => lows low t
+  | .result t e => lows low t ++ lows low e
+  | .func _ ps qs r t => lowsAll (!low) ps ++ lowsAll (!low) qs ++ lowsRest (!low) r ++ lows low t
+  | _ => []
+
+def lowsAll (low : Bool) : List Ty → List Item
+  | [] => []
+  | t :: ts => lows low t ++ lowsAll low ts
+
+def lowsRest (low : Bool) : Option Ty → List Item
+  | none => []
+  | some t => lows low t
+
+end
+end
+
+/-- The types by which a member is compared with another one. Those of a signal
+have to be the same, so nothing is climbed from. -/
+def _root_.Types.MemberKind.compared : MemberKind → List Ty
+  | .method m _ => m.sig.ret :: (m.sig.req ++ m.sig.opt ++ m.sig.rest.toList ++
+      m.typeParams.flatMap (·.bound.uppers.map Upper.ty))
+  | .prop r w => r :: w.toList
+  | .signal _ | .other | .unknown => []
+
+/-! ## The language's own declarations
+
+They are in the prelude (src/compiler/outline/decl_facts.cpp), a script of its own. C++
+takes its file and its declarations in before any other (base::ProjectTables), so their
+numbers are fixed, like those of the words. -/
+
+def conversionError : DeclId := ⟨0, 1⟩
+def cancelReason : DeclId := ⟨0, 3⟩
+
+/-- `Object`, below which every class stands: the base in place of a wrong
+one. -/
+def object : ClassApp := ⟨.engine Word.Object, []⟩
+
 /-! ## The view -/
 
 structure DeclView where
@@ -635,9 +774,6 @@ variable (v : DeclView)
 def decl? (d : DeclId) : Option Decl := v.fact (.decl d)
 
 def name (s : String) : NameId := v.fact (.name s)
-
-/-- It carries the annotation `@s`. -/
-def marked (e : Decl) (s : String) : Bool := e.annotations.contains (v.name s)
 
 /-- The type of the part is written in the source. -/
 def written (d : DeclId) (p : Part) : Bool :=
@@ -847,7 +983,7 @@ def SigView.sig (s : SigView) : FuncSig where
   rest := s.rest.map TyN.ty
   ret := s.ret.ty
 
-def SigView.view (s : SigView) : View := .func s.async s.req s.opt s.rest s.ret
+def SigView.view (s : SigView) : View := .mkFunc s.async s.req s.opt s.rest s.ret
 
 /-- The type of one argument of a variadic tail declared `...xs: t`. -/
 def restElem : View → View
@@ -907,7 +1043,7 @@ def scriptNames (d : DeclId) : List NameId :=
     -- The cases of an anonymous enum are names of the class.
     | some { kind := .enum_, name := none, .. } => (v.membersOf m .case).map (·.1)
     | _ => []
-  own.eraseDups.filter fun n => n != v.name "_init" && n != v.name "_static_init"
+  own.eraseDups.filter fun n => n != Word._init && n != Word._static_init
 
 /-- The class `d` or a script class above it declares the method `n` as `pub`,
 so that every method overriding it is public too (§2.4). `depth` bounds the
@@ -917,27 +1053,43 @@ def publicAbove (n : NameId) : Nat → DeclId → Bool
   | k + 1, d =>
     (v.fact (.named d n)).any (fun m => (v.decl? m).any fun e => e.kind == .func && e.pub) ||
     match (v.item (.cls d)).says.base.cls with
-    | .script b => publicAbove n k b
+    | .script b => (v.decl? b).isSome && publicAbove n k b
     | .engine _ => false
 
-/-- What the declaration `m` of `d` says of its name. None where a type of it
-has an error: nothing is then compared. -/
+/-- The constraints around `d` have no error. -/
+def bounded (d : DeclId) : Bool :=
+  (v.around d).all fun a => v.arity a == 0 || !(v.item (.params a)).fault
+
+/-- A member for a comparison in the scope `Δ`. It is `unknown` where a header
+that the comparison climbs from has a fault, as that of `Broken` in
+`var x: Broken`: it could fail for no other reason. -/
+def known (Δ : Env) (k : MemberKind) : MemberKind :=
+  let own d := (v.decl? d).isSome
+  let ts := k.compared
+  if (lowsAll own Δ true ts ++ lowsAll own Δ false ts).all fun i => !i.failed (v.item i) then k else .unknown
+
+/-- What the declaration `m` of `d` says of its name. It is `unknown` also where
+one of its types or a constraint around it has an error. -/
 def scriptMember? (d m : DeclId) (e : Decl) : Option Member :=
   let ofIface := (v.decl? d).any (·.kind == .iface)
   let pub := ofIface || e.pub
+  let known (k : Option MemberKind) : MemberKind :=
+    match k with
+    | some k => if v.bounded m then v.known (v.env m) k else .unknown
+    | none => .unknown
   match e.kind with
   | .var =>
     if e.static then some ⟨pub, .other⟩
-    else (v.item (.type m .value)).map fun t =>
-      ⟨pub, .prop t.ty (if ofIface && v.marked e "readonly" then none else some t.ty)⟩
+    else some ⟨pub, known ((v.item (.type m .value)).map fun t =>
+      .prop t.ty (if ofIface && e.annotations.contains Word.readonly then none else some t.ty))⟩
   | .func =>
     if e.static then some ⟨pub, .other⟩
-    else (v.sigView? m).map fun s =>
-      ⟨pub || match e.name with
+    else some
+      ⟨pub || (match e.name with
           | some n => v.publicAbove n (v.classDepth (.script d) + 1) d
-          | none => false,
-        .method ⟨v.ownParams m, s.sig⟩ false⟩
-  | .signal => (v.paramViews m e).map fun ps => ⟨pub, .signal (ps.map (·.2.ty))⟩
+          | none => false),
+        known ((v.sigView? m).map fun s => .method ⟨v.ownParams m, s.sig⟩ false)⟩
+  | .signal => some ⟨pub, known ((v.paramViews m e).map fun ps => .signal (ps.map (·.2.ty)))⟩
   | _ => some ⟨pub, .other⟩
 
 /-- An engine method that is not virtual cannot be overridden (§2.6.3), and a
@@ -967,7 +1119,9 @@ def memberNames : OwnerRef → List NameId
 
 def hostMember? (c : ClassRef) (n : NameId) : Option Member :=
   match v.fact (.hostMember (.cls c) n) with
-  | some (some o, m) => if o == c then some (hostMember m) else none
+  | some (some o, m) =>
+    -- A script of another language can name a class of this one.
+    if o == c then some { hostMember m with kind := v.known [] (hostMember m).kind } else none
   | _ => none
 
 def member? (o : OwnerRef) (n : NameId) : Option Member :=
@@ -982,19 +1136,15 @@ def member? (o : OwnerRef) (n : NameId) : Option Member :=
 
 /-! ### The view as the type relations read it -/
 
-/-- The two declarations of the language's own (§2.6.1), by the names that no
-other meaning can take (§2.1.1). -/
-def language (s : String) : DeclId :=
-  (v.fact (.global (v.name s))).findSome? (fun | .decl d => some d | _ => none) |>.getD default
-
+/-- The relations ask for it at every step, so it is made without a question. -/
 def hier : Hier where
-  objectId := v.name "Object"
-  refCountedId := v.name "RefCounted"
-  resourceId := v.name "Resource"
-  packedSceneId := v.name "PackedScene"
-  nodeId := v.name "Node"
-  conversionErrorId := v.language "ConversionError"
-  cancelReasonId := v.language "CancelReason"
+  objectId := Word.Object
+  refCountedId := Word.RefCounted
+  resourceId := Word.Resource
+  packedSceneId := Word.PackedScene
+  nodeId := Word.Node
+  conversionErrorId := conversionError
+  cancelReasonId := cancelReason
   positional i := v.name s!"_{i}"
   cls? := v.cls?
   iface? := v.iface?
@@ -1008,7 +1158,7 @@ def hier : Hier where
   caseNumber? := v.caseNumber?
   memberNames := v.memberNames
   member? := v.member?
-  declCount := (v.fact .counts).datas
+  declCount _ := (v.fact .counts).datas
 
 end DeclView
 

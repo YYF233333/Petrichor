@@ -127,17 +127,13 @@ def item : Form ((i : Item) × i.Source) := (plain Wire.item).dependent source
 /-- For `PETRICHOR_FRONT_CYCLE`. -/
 def cycle : Form (List ((i : Item) × i.Source)) := list item
 
-def piece : Codec Out.Piece :=
-  .sum [⟨Wire.declId, .decl⟩, ⟨Wire.bodyId, .body⟩] (fun | .decl d => ⟨0, d⟩ | .body b => ⟨1, b⟩)
-    (by intro a; cases a <;> rfl) (by decide)
-
 def pieceSource : (p : Out.Piece) → Form p.Source
   | .decl _ => head
   | .body b => body b.role
 
 /-- For `PETRICHOR_FRONT_PROBE`. -/
 def probe : Form ProbeInput :=
-  (((plain piece).dependent pieceSource).pair (plain Codec.word)).as fun p => (⟨p.piece, p.source⟩, p.node)
+  (((plain Wire.piece).dependent pieceSource).pair (plain Codec.word)).as fun p => (⟨p.piece, p.source⟩, p.node)
 
 def directive : Form Directive :=
   ((plain (Wire.declId.pair Codec.nat)).pair annotation).as fun d => ((d.owner, d.before), d.annotation)

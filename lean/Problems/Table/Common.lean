@@ -61,7 +61,7 @@ def com (gs : List Src) (Δ : Env := []) : Option Ty := common G Δ gs
 #guard com [V (scene Button), V (scene Node2D)] = some (scene Node)
 #guard com [V (scene Button), V Scene] = some Scene
 #guard com [V (scene Button), V Node] = some Obj
--- 02:170: no scene has the root `I`, which `X: A` and `B` both are.
+-- 02:171: no scene has the root `I`, which `X: A` and `B` both are.
 #guard com [V (scene tx), V (scene B)] (with_ [] [.cls ⟨.script (did 12), []⟩]) = some (scene Node)
 #guard com [V (scene A), V (scene B)] = some (scene Node)
 #guard com [V (scene tx), V (scene Button)] (with_ [] isNode) = some (scene Node)
@@ -69,6 +69,14 @@ def com (gs : List Src) (Δ : Env := []) : Option Ty := common G Δ gs
 #guard com [V (Box int), V (Box flt)] = some Node
 #guard com [V IntBox, V (Box int)] = some (Box int)
 #guard com [V tx, V Button] (with_ [] isNode) = some Node
+-- 03:103: `X: A` counts as a class, `X: I` does not.
+#guard com [V tx, V B] (with_ [] [.cls ⟨.script (did 12), []⟩]) = some Node
+#guard com [V tx, V A] (with_ [] [.cls ⟨.script (did 12), []⟩]) = some A
+#guard com [V tx, V tx] (with_ [] [.cls ⟨.script (did 12), []⟩]) = some tx
+#guard com [V tx, V I] (with_ [] [.cls ⟨.script (did 12), []⟩]) = some I
+#guard com [V tx, V B] (with_ [] [.iface ⟨did 20, []⟩]) = some I
+#guard com [V tx, V Node] (with_ [] [.iface ⟨did 20, []⟩]) = some Obj
+#guard com [V tx, V B] (with_ [] [.iface ⟨did 20, []⟩, .cls ⟨.engine 4, []⟩]) = some Node
 #guard com [V tx, V int] (with_ []) = none
 #guard com [V tx, N] (with_ []) = some (opt tx)
 -- 03:104
@@ -94,6 +102,8 @@ def ok (g : Src) (t : Ty) : Bool := fits G [] g t
 #guard !ok N int
 #guard ok (S1 (V int)) (opt (opt flt))
 #guard ok (S1 (V int)) var
+-- 03:78: a conditional inside `Some` counts as two `Some`s.
+#guard com [V bareArr, .array [S1 (V int), S1 (V str)]] = some bareArr
 #guard !ok (S1 (V int)) int
 #guard !ok (S1 N) var
 #guard !ok (S1 N) (opt int)

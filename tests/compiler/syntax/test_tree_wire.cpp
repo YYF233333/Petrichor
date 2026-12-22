@@ -182,8 +182,11 @@ std::string head(const std::string &p_text, NodeKind p_kind) {
 	const std::vector<uint8_t> bytes = input.bytes();
 	std::string words;
 	const size_t size = 4 + bytes[0];
+	// A new table has the words of the language already.
+	static const uint32_t first_name = petrichor::compiler::base::ProjectTables().names.size();
 	for (size_t at = 4; at < size; at += 4) {
-		words += std::to_string(bytes[at]) + " ";
+		const uint32_t word = bytes[at] | bytes[at + 1] << 8;
+		words += word >= first_name ? "n" + std::to_string(word - first_name) + " " : std::to_string(word) + " ";
 	}
 	const WireText trees = read_wire(bytes, parsed, size);
 	std::string ids;
@@ -200,15 +203,15 @@ TEST_CASE("the head of a declaration is what of it is no body") {
 	CHECK(head("extends A\nclass_name B[T: C, U]\nimplements D, E\nvar x: int\n", NodeKind::File) == "0 2 1 2 0 0 0 0 0 | TypeParam:T(C) TypeParam:U ExtendsClause(A) D E | 6 7 8 9 1 2 3 11 12 13 14");
 	CHECK(head("var x\nclass B[T] extends \"b.pet\" implements C[T]:\n\tpass\n", NodeKind::ClassDecl) == "0 1 1 1 0 0 0 0 0 | TypeParam:T ExtendsClause(\"b.pet\") C[T] | 2 3 4 6 7 8 9");
 	CHECK(head("interface I extends J, K:\n\tpass\n", NodeKind::InterfaceDecl) == "0 0 0 2 0 0 0 0 0 | J K | 2 3 4 5");
-	// Each parameter: its id, tokens and whether some of them were passed over,
+	// `n2` is the third name of the file. Each parameter: its id, tokens and whether some of them were passed over,
 	// its name and the token, whether it has a default, is `...` in place of one
 	// and is the rest, and whether it has a type.
 	CHECK(head("func f[T](a: T, b := 1, ...c) -> int:\n\tpass\n", NodeKind::FuncDecl) == "0 1 0 0 1 3 "
-																						 "4 6 9 0 1 2 6 0 0 0 1 "
-																						 "7 10 14 0 1 3 10 1 0 0 0 "
-																						 "9 15 17 0 1 4 16 0 0 1 0 "
+																						 "4 6 9 0 1 n2 6 0 0 0 1 "
+																						 "7 10 14 0 1 n3 10 1 0 0 0 "
+																						 "9 15 17 0 1 n4 16 0 0 1 0 "
 																						 "0 0 0 | TypeParam:T int T | 2 10 11 5 6");
-	CHECK(head("@abstract func f(a: T = ..., 1)\n", NodeKind::FuncDecl) == "1 0 0 0 0 2 4 5 10 0 1 2 5 0 1 0 1 7 11 12 1 0 0 0 0 0 0 0 0 | T | 5 6");
+	CHECK(head("@abstract func f(a: T = ..., 1)\n", NodeKind::FuncDecl) == "1 0 0 0 0 2 4 5 10 0 1 n2 5 0 1 0 1 7 11 12 1 0 0 0 0 0 0 0 0 | T | 5 6");
 	CHECK(head("signal s(a: int, b)\n", NodeKind::SignalDecl) == "1 0 0 0 0 0 2 0 0 | Field:a(int) Field:b(Missing) | 2 3 4 5 6");
 	CHECK(head("var x: int: set = f, get = g\n", NodeKind::VarDecl) == "0 0 0 0 1 0 0 2 0 | int NamedAccessor:f{SETTER} NamedAccessor:g | 1 2 4 5");
 	CHECK(head("var x: int:\n\tget: return 1\n", NodeKind::VarDecl) == "0 0 0 0 1 0 0 0 0 | int | 1 2");

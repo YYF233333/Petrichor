@@ -107,7 +107,7 @@ structure Shaped (H : Hier) : Prop where
       H.caseNumber? H.cancelReasonId a = some 0 ∧ H.caseNumber? H.cancelReasonId b = some 1 ∧
       H.caseNumber? H.cancelReasonId c = some 2
   /-- `declCount` counts every struct and enum. -/
-  count : ∃ ds : List DeclId, ds.length ≤ H.declCount ∧
+  count : ∃ ds : List DeclId, ds.length ≤ H.declCount () ∧
       ∀ d, (H.struct? d).isSome = true ∨ (H.enum? d).isSome = true → d ∈ ds
 
 /-! ## Shape and constraints -/

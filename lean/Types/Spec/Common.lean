@@ -12,7 +12,8 @@ namespace Types
 type it gets. A lambda, a call and a constructor with fields have a type by
 the time they get here. A conditional contributes each of its arms as a
 source, inside `Some`, `Ok` and `Err` too, since all sources of a group are
-collected at once (03:95). -/
+collected at once (03:95): `Some(a if c else b)` is `Some(a) if c else Some(b)`
+(03:78). -/
 inductive Src where
   | val (o : Origin) (t : Ty)
   /-- `None` or `null`. -/
@@ -78,6 +79,18 @@ def Ty.isTextOrPath : Ty → Bool
 def TyN.isClass {N : Type} : TyN N → Bool
   | .cls _ _ => true
   | .packedScene t => t.isClass
+  | _ => false
+
+def Upper.isClass : Upper → Bool
+  | .cls _ => true
+  | .iface _ => false
+
+/-- What counts as a class among sources: also a type parameter with a class
+among its constraints, and a scene whose root counts as one (03:103). -/
+def Ty.classLike (Δ : Env) : Ty → Bool
+  | .cls _ _ => true
+  | .packedScene t => Ty.classLike Δ t
+  | .param p => (Δ.bound? p).any (·.uppers.any Upper.isClass)
   | _ => false
 
 def Ty.isFunc : Ty → Bool
@@ -173,17 +186,17 @@ inductive Inside (H : Hier) (Δ : Env) : List Src → Ty → Prop where
       Src.types gs ts → ¬ SameType ts → (∀ t ∈ ts, t.isTextOrPath = true) →
       Inside H Δ gs (.builtin .string)
   /-- Step 4, only classes: the nearest class above all. An interface that all
-  of them implement does not count, nor does a scene with a root that no scene
-  can have, such as `PackedScene[I]`. -/
+  of them implement does not count. -/
   | classes {gs : List Src} {ts : List Ty} {t : Ty} :
-      Src.types gs ts → ¬ SameType ts → (∀ s ∈ ts, s.isClass = true) →
-      IsLeast (Sub H Δ) (fun u => u.isClass = true ∧ RootOk H Δ u ∧ ∀ s ∈ ts, Sub H Δ s u) t →
+      Src.types gs ts → ¬ SameType ts → (∀ s ∈ ts, s.classLike Δ = true) →
+      IsLeast (Sub H Δ) (fun u => u.isClass = true ∧ ∀ s ∈ ts, Sub H Δ s u) t →
       Inside H Δ gs t
-  /-- Step 4, with an interface or a type parameter among them: the one type
-  above all that is below every other such type. -/
+  /-- Step 4, with an interface among them, or a type parameter that is only
+  known to be below interfaces: the one type above all that is below every
+  other such type. -/
   | nominal {gs : List Src} {ts : List Ty} {t : Ty} :
-      Src.types gs ts → ¬ SameType ts → (∀ s ∈ ts, IsObject Δ s) → (∃ s ∈ ts, s.isClass = false) →
-      IsLeast (Sub H Δ) (fun u => RootOk H Δ u ∧ ∀ s ∈ ts, Sub H Δ s u) t → Inside H Δ gs t
+      Src.types gs ts → ¬ SameType ts → (∀ s ∈ ts, IsObject Δ s) → (∃ s ∈ ts, s.classLike Δ = false) →
+      IsLeast (Sub H Δ) (fun u => ∀ s ∈ ts, Sub H Δ s u) t → Inside H Δ gs t
   /-- Step 5: every task has to go up to the result without a change. -/
   | tasks {gs : List Src} {rs : List Ty} {t : Ty} :
       Src.types gs (rs.map .task) → ¬ SameType rs → Common H Δ (rs.map (.val {})) t →

@@ -159,7 +159,7 @@ def writtenBounds (ps : List Syntax.TypeParam) : List (List Written) :=
 /-- The calls that need only names: every item whose answer is no matter of
 typing an expression. -/
 def header? : (i : Item) → i.Source → Option (i.Ans × Report)
-  | .alias k under, e => some (v.solveAlias k under (.ofExpr (v.name "preload") e))
+  | .alias k under, e => some (v.solveAlias k under (.ofExpr Word.preload e))
   | .base c, e => some (v.solveBase c (writtenBase e))
   | .params d, ps => some (v.solveParams d (writtenBounds ps))
   | .cls c, ts => some (v.solveCls c (Written.ofTypes ts))

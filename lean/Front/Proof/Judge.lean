@@ -11,6 +11,8 @@ quiet:
   (`naive_not_quiet`), and with the headers that it rests on it does not
   (`careful_quiet`);
 - a demand on a type may go through fields that have an error (`demands`);
+- whether two types exclude each other is asked only where no error could be the
+  reason;
 - a checker of a small language with locals and branches is quiet as it is
   written (`check_quiet`).
 -/
@@ -99,29 +101,7 @@ theorem cls_mended {c : ClassRef} (n : c ≠ .script broken) : mended.cls? c = l
     simp only [DeclView.cls?, env_mended, this]
     rfl
 
-theorem mended_facts : Front.FactsOk mended :=
-  let ok := Front.Sample.facts_ok
-  { fixed := ok.fixed, positional := ok.positional, texts := ok.texts, parent := ok.parent, top := ok.top
-    generic := ok.generic, members := ok.members, named := ok.named, order := ok.order, payload := ok.payload
-    hostUp := ok.hostUp, hostRoot := ok.hostRoot, hostEngine := ok.hostEngine, hostScript := ok.hostScript
-    object := ok.object, core := ok.core
-    global := fun n g m => by
-      have k := ok.global n g m
-      cases g with
-      | decl d => exact ⟨k.1, free_mended k.2⟩
-      | autoload c => cases c with | none => trivial | some c => exact top_mended k
-      | host c => exact top_mended k
-      | enum_ b => exact k
-      | const t _ => exact to_mended k
-      | utility f => exact fun t m => to_mended (k t m)
-    hostMember := fun n m o x e => by
-      have k := ok.hostMember n m o x e
-      exact ⟨fun t m => to_mended (k.1 t m), k.2⟩
-    resource := fun w p c k => top_mended (ok.resource w p c k)
-    conversionError := ⟨nameOf "message", Front.Sample.message, by decide +kernel, by decide +kernel, by decide +kernel⟩
-    cancelReason := ⟨nameOf "REQUESTED", nameOf "OWNER_FREED", nameOf "AWAITED_FREED", by decide +kernel,
-      by decide +kernel, by decide +kernel, by decide +kernel⟩
-    classes := ok.classes, datas := ok.datas }
+theorem mended_facts : Front.FactsOk mended := Front.Sample.facts_checked rfl (by decide +kernel)
 
 theorem mended_items : Front.ItemsOk mended where
   names i s := by
@@ -159,7 +139,7 @@ theorem mended_items : Front.ItemsOk mended where
       rw [new]
       refine ⟨⟨?_, fun d e => ?_⟩, fun i m => ?_, { base := some (Front.Sample.app (Front.Sample.engine "Object")), depth := 1 }, ?_, ?_⟩
       · rw [env_mended]
-        exact to_mended (Front.Sample.shaped_of _ (by decide +kernel))
+        exact to_mended ((shapedTy_iff ..).mp (by decide +kernel))
       · cases e
       · cases m
       · decide +kernel
@@ -234,6 +214,30 @@ def demands (t : Ty) : Move (Table Unit Unit) :=
 
 #guard ((demands (.struct_ Front.Sample.s [])).run legal fun _ => .ok ()).2 = []
 #guard ((demands nodeTy).run legal fun _ => .ok ()).2.map (·.issue) = [.lacks nodeTy .ord]
+
+/-! ## Two types of objects -/
+
+section
+open Front.Sample (base child d broken main app)
+
+private def obj (d : DeclId) : Ty := .cls (.script d) []
+
+/-- `[T: A & B]` -/
+private def below (a b : DeclId) : Env := [⟨⟨main, 0⟩, { uppers := [.cls (app (.script a)), .cls (app (.script b))] }⟩]
+
+#guard Front.meetOpen [] (obj d) (obj base) legal
+#guard Front.mayMeet [] (obj d) (obj base) legal
+#guard !Front.mayMeet [] (obj child) (obj base) legal
+-- Nothing is said of `Broken`, whose base is not found.
+#guard !Front.meetOpen [] (obj broken) (obj base) legal
+#guard legal.known [] (.prop (obj d) none) matches .prop ..
+#guard legal.known [] (.prop (obj broken) none) matches .unknown
+-- `D extends Base`, but no object is a `Base` and a `Child`, so inside
+-- `func f[T: Base & Child](x: T)` nothing is said of `x is D`.
+#guard Front.meetOpen (below base d) (.param ⟨main, 0⟩) (obj d) legal
+#guard !Front.meetOpen (below base child) (.param ⟨main, 0⟩) (obj d) legal
+
+end
 
 /-! ## A small language with state -/
 

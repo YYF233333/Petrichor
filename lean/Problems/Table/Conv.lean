@@ -42,7 +42,14 @@ def to (s t : Ty) (Δ : Env := []) (o : Origin := {}) : Option ConvKind := conv 
 #guard to tx var (with_ []) = none
 #guard to tx (opt var) (with_ [.native]) = some .option
 #guard to (opt tx) (opt var) (with_ [.native]) = none
-#guard to (opt tx) (opt (opt var)) (with_ [.native]) = some .option
+-- Where the new layer goes would depend on `X`: around for `int`, nowhere for `int?`.
+#guard to (opt tx) (opt (opt var)) (with_ [.native]) = none
+#guard to (opt int) (opt (opt var)) = some .option
+#guard to (opt (opt int)) (opt (opt var)) = some .option
+#guard to tx (opt (opt var)) (with_ [.native]) = some .option
+#guard to (opt tx) (opt (opt tx)) (with_ []) = some .option
+#guard to (opt tx) (opt (opt var)) (with_ [] isNode) = some .option
+#guard to (.result (opt tx) str) (.result (opt (opt var)) str) (with_ [.native]) = none
 #guard to (opt tx) (opt var) (with_ [] isNode) = some .option
 #guard to tx (opt Node) (with_ [] isNode) = some .option
 -- 03:22-23
@@ -78,7 +85,7 @@ def to (s t : Ty) (Δ : Env := []) (o : Origin := {}) : Option ConvKind := conv 
 #guard to (opt (sig [int])) (opt var) = none
 #guard to (sig [int]) var [] ⟨.hidden⟩ = none
 #guard to (opt (sig [int])) var [] ⟨.hidden⟩ = none
--- 03:308: each constraint proves its own capability, and no two a third.
+-- 03:310: each constraint proves its own capability, and no two a third.
 #guard to (opt tx) var (with_ [.native, .nativeKey, .ord]) = none
 #guard to tx var (with_ [.native, .nativeKey, .ord]) = some .toVariant
 #guard to bareArr (arr int) = none
@@ -130,13 +137,15 @@ def eq (s t : Ty) (Δ : Env := []) : Bool := eqable G Δ {} {} s t
 #guard orderable G [] (Chain int) (Chain int)
 
 #guard encodes G [] {} (Pair int int)
--- 06:115: refused where the signal is known to be hidden, also inside `Some`.
+-- 06:121: refused where the signal is known to be hidden, also inside `Some`.
 #guard encodes G [] {} (sig [int])
 #guard encodes G [] {} (opt (sig [int]))
 #guard encodes G [] ⟨.host⟩ (sig [int])
 #guard !encodes G [] ⟨.hidden⟩ (sig [int])
 #guard !encodes G [] ⟨.hidden⟩ (opt (sig [int]))
 #guard !encodes G [] {} (sig [.task int])
+-- 06:121: in a new container the run time finds the signal.
+#guard encodes G [] ⟨.hidden⟩ (arr (sig [int]))
 #guard !encodes G [] {} (.task int)
 
 def as (s t : Ty) (Δ : Env := []) : Option Ty := castsTo G Δ s t
@@ -175,6 +184,8 @@ def as (s t : Ty) (Δ : Env := []) : Option Ty := castsTo G Δ s t
 #guard as bareFn (fn [fnOpt [] [.result int int]]) = some (opt (fn [fnOpt [] [.result int int]]))
 #guard as var (fn [.result int int]) = some (opt (fn [.result int int]))
 #guard as bareFn (fnAsync [int] int) = none
+-- No function of the host can have this one, which is not judged here (03:58).
+#guard as bareFn (fn [] (.result int int)) = some (opt (fn [] (.result int int)))
 #guard as bareSig (sig [int]) = some (opt (sig [int]))
 #guard as bareSig (sig [.task int]) = none
 #guard as bareArr (fn [int]) = none

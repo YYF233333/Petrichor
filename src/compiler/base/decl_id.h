@@ -26,10 +26,8 @@ enum class DeclKind : uint8_t {
 	Const,
 	Func, // A method of a class, struct or interface; abstract or not.
 	Signal, // Of a class or an interface.
-	Enum, // A named enum, with or without payloads.
-	// A value of an enum: of a named enum under it, of an anonymous enum
-	// directly under the class, as spec §3.7 makes those class constants.
-	EnumValue,
+	Enum, // With or without payloads. One without a name has none here either.
+	EnumValue, // Under its enum.
 	Struct,
 	Interface,
 	// A field of a struct, or a payload field of an enum value (spec §2.4,
@@ -140,7 +138,13 @@ struct BodyIdHash {
 // The project's interners, which live as long as the project service and
 // are shared by every thread and every snapshot (B6b owns the one instance;
 // tests make their own).
+//
+// Lean knows some numbers without asking (lean/Front/Decls.lean), so every table has them
+// from its start: the words of the language in their order (compiler/words.gen.h), and
+// then the prelude's file and its declarations (outline/decl_facts.h).
 struct ProjectTables {
+	ProjectTables();
+
 	NameTable names;
 	PathTable paths;
 	DeclPathTable decl_paths;

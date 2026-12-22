@@ -34,12 +34,9 @@ def Sound (v : DeclView) : Ty → Prop
   | .param _ => False
   | _ => True
 
-theorem hier_object (f : v.fact = w.fact) : v.hier.object = w.hier.object := by
-  simp [Hier.object, DeclView.hier, name_same f]
+theorem hier_object : v.hier.object = w.hier.object := rfl
 
-theorem canStep_same (f : v.fact = w.fact) (s t : Ty) : Sub.canStep v.hier s t = Sub.canStep w.hier s t := by
-  unfold Sub.canStep
-  simp only [hier_object f, show v.hier.objectId = w.hier.objectId from name_same f _]
+theorem canStep_same (s t : Ty) : Sub.canStep v.hier s t = Sub.canStep w.hier s t := rfl
 
 theorem env_ids (f : v.fact = w.fact) (d : DeclId) : (v.env d).map (·.id) = (w.env d).map (·.id) := by
   simp only [DeclView.env, List.map_flatMap, ownParams_ids, around_same f, arity_same f]
@@ -148,7 +145,7 @@ theorem parents_same (Δ : Env) (t : Ty) (o : Sound v t) :
     · simp [e, e']
     · have len := congrArg List.length ids
       simp only [List.length_map] at len
-      simp only [hv, hw, len, ← hp, hd, Subst.of, ids, hier_object h.facts, true_and]
+      simp only [hv, hw, len, ← hp, hd, Subst.of, ids, hier_object (v := v) (w := w), true_and]
       intro u m
       split at m
       · rcases List.mem_cons.mp m with rfl | m
@@ -157,7 +154,7 @@ theorem parents_same (Δ : Env) (t : Ty) (o : Sound v t) :
           exact ifacesFault_mem oi i hi'
       · cases m
   | packedScene t =>
-    refine ⟨by simp only [Sub.parents, scene_same h.facts], fun u m => ?_⟩
+    refine ⟨by simp only [Sub.parents, scene_same (v := v) (w := w)], fun u m => ?_⟩
     cases List.mem_singleton.mp m
     rfl
   | param p => exact o.elim
@@ -165,6 +162,7 @@ theorem parents_same (Δ : Env) (t : Ty) (o : Sound v t) :
 
 /-! ## The climb -/
 
+omit h in
 theorem walk_same {f g : Ty → List Ty → Option (List Ty)} (t : Ty) (us : List (Unit → Ty))
     (n : ∀ u ∈ us, ∀ seen, f (u ()) seen = g (u ()) seen) :
     ∀ seen, Sub.walk v.hier t f us seen = Sub.walk w.hier t g us seen := by
@@ -174,7 +172,7 @@ theorem walk_same {f g : Ty → List Ty → Option (List Ty)} (t : Ty) (us : Lis
   | cons u us ih =>
     intro seen
     have e : Sub.visit v.hier t f seen (u ()) = Sub.visit w.hier t g seen (u ()) := by
-      simp only [Sub.visit, canStep_same h.facts, n u (.head _)]
+      simp only [Sub.visit, canStep_same (v := v) (w := w), n u (.head _)]
     simp only [List.foldlM_cons, e]
     cases Sub.visit w.hier t g seen (u ()) with
     | none => rfl
@@ -187,14 +185,14 @@ theorem climb_same (Δ : Env) (t : Ty) :
     obtain ⟨e, os⟩ := parents_same h Δ s o
     unfold Sub.climb
     rw [← e]
-    exact walk_same h t _ (fun u m => climb_same Δ t n (u ()) (os u m)) seen
+    exact walk_same t _ (fun u m => climb_same Δ t n (u ()) (os u m)) seen
 
 theorem start_same (Δ : Env) (t u : Ty) (o : Sound v u) (seen : List Ty) :
     Sub.start v.hier Δ t u seen = Sub.start w.hier Δ t u seen := by
   obtain ⟨e, os⟩ := parents_same h Δ u o
   unfold Sub.start
   simp only [← e]
-  exact walk_same h t _ (fun x m => climb_same h Δ t _ (x ()) (os x m)) seen
+  exact walk_same t _ (fun x m => climb_same h Δ t _ (x ()) (os x m)) seen
 
 /-! ## What `lows` names -/
 
@@ -247,12 +245,12 @@ theorem reachable_same (Δ : Env) (s t : Ty) (o : Low v Δ s) :
     Sub.reachable v.hier Δ s t = Sub.reachable w.hier Δ s t := by
   obtain ⟨e, os⟩ := low_parents h Δ s o
   unfold Sub.reachable Sub.visit
-  simp only [canStep_same h.facts, ← e, walk_same h t _ (fun u m => start_same h Δ t (u ()) (os u m))]
+  simp only [canStep_same (v := v) (w := w), ← e, walk_same (w := w) t _ (fun u m => start_same h Δ t (u ()) (os u m))]
 
 theorem toObject_same (Δ : Env) (s : Ty) (o : Low v Δ s) : Sub.toObject v.hier Δ s = Sub.toObject w.hier Δ s := by
   obtain ⟨e, os⟩ := low_parents h Δ s o
   unfold Sub.toObject
-  simp only [← hier_object h.facts]
+  simp only [← hier_object (v := v) (w := w)]
   split
   · simp only [upsOf, ← e, List.any_map]
     rw [Bool.eq_iff_iff, List.any_eq_true, List.any_eq_true]
@@ -279,7 +277,8 @@ theorem sub_same (Δ : Env) : ∀ t s, Free v (lows v.own Δ true s) → sub v.h
     all_goals rfl
   | .cls c as, s, o => by
     unfold sub
-    simp only [← hier_object h.facts, reachable_same h Δ s _ (lows_low o), toObject_same h Δ s (lows_low o)]
+    simp only [reachable_same h Δ s _ (lows_low o), toObject_same h Δ s (lows_low o)]
+    rfl
   | .iface i as, s, o => by
     unfold sub
     exact reachable_same h Δ s _ (lows_low o)

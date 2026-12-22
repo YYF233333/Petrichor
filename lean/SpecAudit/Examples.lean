@@ -30,7 +30,7 @@ theorem x_to_variant : Conv H Nat' {} (.param X) .variant .toVariant ∧
   have v : Conv H Nat' {} (.param X) .variant .toVariant := .toVariant (by simp) (.native x_native)
   refine ⟨v, ?_⟩
   refine .option (n := 0) (m := 1) (s := .param X) (t := .variant) (by simp) (by simp)
-    (Nat.le_refl _) (Nat.zero_le _) (fun _ _ => .inr Nat.one_pos) (fun h => ?_) v
+    (Nat.le_refl _) (Nat.zero_le _) (fun _ _ => .inr rfl) (fun h => ?_) v
   cases h with
   | sub h => have := x_alone h; cases this
 
@@ -52,7 +52,7 @@ theorem conv_option {Δ : Env} {o : Origin} {s t a b : Ty} {n m : Nat} {k : Conv
     (h : Conv H Δ o a b k) (ea : a = Ty.options n s) (eb : b = Ty.options m t) (hm : 1 ≤ m)
     (hs : ∀ u, s ≠ .option u) (ht : ∀ u, t ≠ .option u) :
     a = b ∨ Keeps H Δ a b ∨
-      (n ≤ m ∧ (t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n < m) ∧ ∃ o k, Conv H Δ o s t k) := by
+      (n ≤ m ∧ (t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n = 0) ∧ ∃ o k, Conv H Δ o s t k) := by
   obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le' hm
   cases h with
   | same => exact .inl rfl
@@ -64,7 +64,7 @@ theorem conv_option {Δ : Env} {o : Origin} {s t a b : Ty} {n m : Nat} {k : Conv
   | widen w => cases w <;> simp [Ty.options] at eb
   | _ => simp [Ty.options] at eb
 
-/-- `int?? ⇏ Variant?` (03:19), and so `X? ⇏ Variant?`. -/
+/-- `int?? ⇏ Variant?` (03:19), and so `X? ⇏ Variant?` for an open `X`. -/
 theorem no_layer_lost : (¬ ∃ k, Conv H [] {} (.option (.option int)) (.option .variant) k) ∧
     ¬ ∃ k, Conv H Nat' {} (.option (.param X)) (.option .variant) k := by
   constructor
@@ -87,6 +87,40 @@ theorem no_layer_lost : (¬ ∃ k, Conv H [] {} (.option (.option int)) (.option
       · obtain ⟨b, e, n⟩ := has_param.mp h
         cases e; exact n rfl
       · omega
+
+/-- `func f[X: Native](a: X?) -> Variant??: return a` is an error (03:21): for
+`X = int` the value gets a layer, so that `f(None)` would be `Some(None)`, and
+for `X = int?` both layers stay, so that it would be `None`. -/
+theorem layer_unknown : (¬ ∃ k, Conv H Nat' {} (.option (.param X)) (.option (.option .variant)) k) ∧
+    Conv H [] {} (.option int) (.option (.option .variant)) .option ∧
+    Conv H [] {} (.option (.option int)) (.option (.option .variant)) .option := by
+  have v : Conv H [] {} int .variant .toVariant := .toVariant (by simp) (.native (has_yes (by simp) rfl))
+  have flat {n m : Nat} : ¬ Keeps H [] (Ty.options n int) (Ty.options m .variant) := by
+    induction n generalizing m with
+    | zero =>
+      intro h
+      cases h with | sub h => cases m <;> cases h.head.resolve_right id
+    | succ n ih =>
+      intro h
+      obtain ⟨u, e, h⟩ := option_left h
+      cases m with
+      | zero => cases e
+      | succ m => cases e; exact ih h
+  refine ⟨?_, .option (n := 1) (m := 2) (s := int) (t := .variant) (by simp) (by simp) (by omega)
+      (by omega) (fun _ _ => .inl (has_yes (by simp) rfl)) flat v,
+    .option (n := 2) (m := 2) (s := int) (t := .variant) (by simp) (by simp) (by omega)
+      (by omega) (fun _ _ => .inl (has_yes (by simp) rfl)) flat v⟩
+  rintro ⟨k, h⟩
+  rcases conv_option h (s := .param X) (t := .variant) (n := 1) (m := 2) rfl rfl (by omega)
+    (by simp) (by simp) with e | h | ⟨_, room, _⟩
+  · cases e
+  · cases h with
+    | sub h => cases h.head.resolve_right id
+    | option h => cases h with | sub h => cases x_alone h
+  · rcases room rfl (by simp) with h | h
+    · obtain ⟨b, e, n⟩ := has_param.mp h
+      cases e; exact n rfl
+    · omega
 
 /-! ## Common types (03:94-105) -/
 
@@ -252,5 +286,50 @@ theorem names_in_parameters :
         .func false [.cls (.engine 0) []] [] none .void]
       (.func false [.cls second [left.ty, right.ty]] [] none .void) =
       .func false [.cls second [left, right]] [] none .void := by decide
+
+/-- `var h := f if c else g` for `f = async func(a = wrap(right, o))` and
+`g = async func(a = wrap(left, n))`, whose parameters are a `Result` of a signal
+and an `Object`, and of one and a `Node`. The type of `h` is that of `g`, and the
+signal in it comes from both (03:207). -/
+theorem names_beside_another_part :
+    let f : View := .func true [] [.result right (.cls (.engine 0) [])] none .void
+    let g : View := .func true [] [.result left (.cls (.engine 4) [])] none .void
+    H.named [f, g] g.ty = .func true []
+      [.result (.signal none [.builtin .int, .builtin .int]) (.cls (.engine 4) [])] none .void := by
+  decide
+
+/-- The same for the result of a function that a parameter takes. -/
+theorem names_in_a_callback :
+    let p : View := .func false [] [] none right
+    let q : View := .func false [] [.builtin .int] none left
+    H.named [.func true [] [p] none .void, .func true [] [q] none .void]
+        (.func true [] [q.ty] none .void) =
+      .func true [] [.func false [] [.builtin .int] none (.signal none [.builtin .int, .builtin .int])]
+        none .void := by decide
+
+/-- The type parameters `A` and `B` of `struct Pair[A, B]`. -/
+def pairP (i : Nat) : TypeParamId := ⟨did 31, i⟩
+
+/-- `func take(v: A = first, ...rest: Array[B])` of `Pair[A, B]` at `left` and `right`:
+`v` and `rest` are one position of the type, so they share one list of names,
+which is the positional one, already where `pair.take` is written and not only
+once it is in an array (03:207). With one signal for both the names stay. -/
+theorem names_of_the_rest :
+    let take : View := .func true [] [.param (pairP 0)] (some (.param (pairP 1))) .void
+    let pi (l r : View) : Subst SigNames := [(pairP 0, l), (pairP 1, r)]
+    let none' : View := .signal none [.builtin .int, .builtin .int]
+    take.subst (pi left right) = .func true [] [] (some none') .void ∧
+    take.subst (pi left left) = .func true [] [] (some left) .void ∧
+    H.named [take.subst (pi left right)] (take.subst (pi left right)).ty = take.subst (pi left right) ∧
+    H.named [take.subst (pi left right), .func true [] [left] none .void] (.func true [] [left.ty] none .void) =
+      .func true [] [none'] none .void := by decide
+
+/-- A parameter that one source has and the common type counts into its rest
+speaks there too. -/
+theorem names_of_a_longer_source :
+    let f : View := .func true [] [right] (some (.cls (.engine 0) [])) .void
+    let g : View := .func true [] [] (some left) .void
+    H.named [f, g] g.ty = .func true [] [] (some (.signal none [.builtin .int, .builtin .int])) .void := by
+  decide
 
 end SpecAudit

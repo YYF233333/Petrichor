@@ -11,11 +11,14 @@ namespace Types
 
 /-! ## Constraints and methods -/
 
-/-- A value of the parameter `p` can be built, by its constraints: it is an
-object, or has a default value, which the constraint `Default` only accepts
-for a type of which one can be built. -/
+/-- By its constraints, only a type of which a value can be built stands for the
+parameter `p` (03:315): an object, one that crosses to the host, or one that
+`Default` accepts, which asks for this. `Satisfies.builds` proves it. `Ord` is
+none of these: `struct Loop: var next: Loop` compares by its field, and has no
+value (`SpecAudit.ord_builds_nothing`). -/
 def Env.builds (Δ : Env) (p : TypeParamId) : Prop :=
-  ∃ b, Δ.bound? p = some b ∧ (b.uppers ≠ [] ∨ .default ∈ b.caps)
+  ∃ b, Δ.bound? p = some b ∧
+    (b.uppers ≠ [] ∨ .default ∈ b.caps ∨ .native ∈ b.caps ∨ .nativeKey ∈ b.caps)
 
 /-- `args` meet every constraint of `ps` (02:285). A generic body may make the
 default value of an `X: Default`, so a value of the argument has to be one
@@ -62,6 +65,7 @@ def Fulfils (H : Hier) (Δ : Env) : MemberKind → MemberKind → Prop
   | .prop u _, .prop t none => Keeps H Δ u t
   | .prop u w, .prop t (some t') => Keeps H Δ u t ∧ ∃ v, w = some v ∧ Keeps H Δ t' v
   | .signal ps, .signal qs => ps = qs
+  | .unknown, _ | _, .unknown => True
   | _, _ => False
 
 /-! ## Common bounds (03:45-46)
@@ -140,6 +144,7 @@ def MemberKind.subst (σ : Subst Unit) : MemberKind → MemberKind
   | .prop r w => .prop (r.subst σ) (w.map (Ty.subst σ))
   | .signal ps => .signal (ps.map (Ty.subst σ))
   | .other => .other
+  | .unknown => .unknown
 
 /-- The declaration `u` applies, with its type arguments put in: what it says
 itself about the name `n`. -/
@@ -165,10 +170,10 @@ def Demands (H : Hier) (Δ : Env) (n : NameId) (s u : Ty) (m : Member) : Prop :=
   Asks H Δ s u ∧ Declares H n u m
 
 /-- No class below can give another member for this one: every member of a
-class except an instance method that may be overridden (02:210, 02:66). What
-an interface says is a requirement. -/
+class except an instance method that may be overridden (02:210, 02:66), which
+one with an error may be. What an interface says is a requirement. -/
 def IsFixed (u : Ty) (m : Member) : Prop :=
-  (∃ c as, u = .cls c as) ∧ ∀ sig, m.kind ≠ .method sig false
+  (∃ c as, u = .cls c as) ∧ m.kind ≠ .unknown ∧ ∀ sig, m.kind ≠ .method sig false
 
 /-- `Γ` has one type parameter for the `i`-th ones of all methods `ms`, which
 have `n` each (02:207), with what may be known of it: the classes and
@@ -191,9 +196,12 @@ def MemberKind.method? : MemberKind → Option MethodSig
 
 /-- One new member can do everything `ks` ask for (03:43-44). -/
 inductive OneFor (H : Hier) (Δ : Env) (ks : List MemberKind) : Prop where
+  /-- One of them has an error, and could be anything. -/
+  | unknown : .unknown ∈ ks → OneFor H Δ ks
   | signal (ps : List Ty) : (∀ k ∈ ks, k = .signal ps) → OneFor H Δ ks
   /-- Some property is writable, so the new one has its type. -/
   | writable (t : Ty) :
+      (∃ r v, .prop r (some v) ∈ ks) →
       (∀ k ∈ ks, ∃ r w, k = .prop r w ∧ Keeps H Δ t r ∧ ∀ v, w = some v → r = t ∧ v = t) →
       OneFor H Δ ks
   | readonly (rs : List Ty) :

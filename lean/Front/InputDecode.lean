@@ -132,7 +132,7 @@ def pieceSource : (p : Out.Piece) → Get p.Source
   | .body b => body b.role
 
 def probe : Get ProbeInput :=
-  (((plain piece).dependent pieceSource).pair (plain Codec.word)).map
+  (((plain Wire.piece).dependent pieceSource).pair (plain Codec.word)).map
     fun (⟨piece, source⟩, node) => { piece, source, node }
 
 def directive : Get Directive :=

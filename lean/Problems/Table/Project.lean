@@ -75,6 +75,16 @@ def members : OwnerRef → List (NameId × Member)
   | .iface ⟨1, 215⟩ => [(52, generic1 (did 86) [] [int, Cell (pOf (did 86) 0)] bool)]
   -- f[U: Node]() -> Node2D
   | .iface ⟨1, 216⟩ => [(52, generic1 (did 87) isNode [] Node2D)]
+  -- f[U](x: U), f[U: Node](x: Object) and f[U](x: Object)
+  | .iface ⟨1, 246⟩ => [(52, generic1 (did 89) [] [pOf (did 89) 0] .void)]
+  | .iface ⟨1, 247⟩ => [(52, generic1 (did 90) isNode [Obj] .void)]
+  | .iface ⟨1, 248⟩ | .iface ⟨1, 249⟩ => [(52, generic1 (did 91) [] [Obj] .void)]
+  -- f[U]() -> Object, and an f and a p whose own types have an error
+  | .iface ⟨1, 241⟩ => [(52, generic1 (did 88) [] [] Obj)]
+  | .iface ⟨1, 243⟩ => [(52, ⟨true, .unknown⟩)]
+  | .iface ⟨1, 244⟩ => [(2, ⟨true, .unknown⟩)]
+  -- the same p in a class, private
+  | .cls (.script ⟨1, 225⟩) => [(2, ⟨false, .unknown⟩)]
   | o => (H.memberNames o).filterMap fun n => (H.member? o n).map (n, ·)
 
 /-- `struct Wide_i: var a: Wide_(i+1); var b: Wide_(i+1)`, 40 deep. A search
@@ -89,6 +99,8 @@ abbrev IntBox : Ty := .cls (.script (did 231)) []
 abbrev BoxI1 : Ty := .cls (.script (did 233)) []
 abbrev BoxI2 : Ty := .cls (.script (did 234)) []
 def Source (t : Ty) : Ty := .iface (did 232) [t]
+/-- `struct Held[A]: var value: A = make[A]()`. -/
+def Held (t : Ty) : Ty := .struct_ (did 271) [t]
 
 def G : Hier := { H with
   cls? := fun
@@ -102,25 +114,35 @@ def G : Hier := { H with
     | .script ⟨1, 223⟩ => some { base := some ⟨.engine 40, []⟩, depth := 3 }
     | .script ⟨1, 224⟩ => some { base := some ⟨.engine 7, []⟩, depth := 4 }
     | .script ⟨1, n⟩ =>
-      if 220 ≤ n ∧ n ≤ 222 then some { base := some ⟨.engine 4, []⟩, depth := 2 }
+      if 220 ≤ n ∧ n ≤ 222 ∨ n = 225 then some { base := some ⟨.engine 4, []⟩, depth := 2 }
       else H.cls? (.script ⟨1, n⟩)
     | c => H.cls? c
   iface? := fun
+    -- interfaces that extend `MakesOwn` and one of the next two, and one that
+    -- extends the interfaces with `var p: int` and `var p: float`
+    | ⟨1, 240⟩ => some { parents := [⟨did 22, []⟩, ⟨did 241, []⟩], depth := 1 }
+    | ⟨1, 242⟩ => some { parents := [⟨did 22, []⟩, ⟨did 243, []⟩], depth := 1 }
+    | ⟨1, 245⟩ => some { parents := [⟨did 205, []⟩, ⟨did 206, []⟩], depth := 1 }
+    -- 249 extends 247 and declares `f` again
+    | ⟨1, 249⟩ => some { parents := [⟨did 247, []⟩], depth := 1 }
+    | ⟨1, 241⟩ | ⟨1, 243⟩ | ⟨1, 244⟩ | ⟨1, 246⟩ | ⟨1, 247⟩ | ⟨1, 248⟩ => some { depth := 0 }
     | ⟨1, 232⟩ => some { typeParams := [par (did 232) 0], depth := 0 }
     | ⟨1, n⟩ => if 200 ≤ n ∧ n ≤ 216 then some { depth := 0 } else H.iface? ⟨1, n⟩
     | _ => none
   struct? := fun
+    | ⟨1, 271⟩ => some ⟨[par (did 271) 0], [⟨1, true⟩]⟩
     | ⟨2, i⟩ =>
       if i < 40 then some ⟨[], [⟨1, false⟩, ⟨2, false⟩]⟩
       else if i = 40 then some ⟨[], [⟨3, false⟩]⟩ else none
     | s => H.struct? s
   fieldTy? := fun
+    | ⟨1, 271⟩, 1 => some (pOf (did 271) 0)
     | ⟨2, i⟩, f =>
       if i < 40 ∧ (f = 1 ∨ f = 2) then some (Wide (i + 1)) else if i = 40 ∧ f = 3 then some int else none
     | s, f => H.fieldTy? s f
   memberNames := fun o => (members o).map (·.1)
   member? := fun o n => (members o).lookup n
-  declCount := 50 }
+  declCount _ := 50 }
 
 /-! Lookups are answered when they are asked for, and in the compiler an answer
 may cost the analysis of another file. A lookup below that a verdict does not
@@ -155,6 +177,6 @@ def Deep : Hier := { G with
       if f = 1 then some (pOf s 0) else if s.path = 999 then some int
       else some (Long (s.path + 1) (arr (pOf s 0)))
     else G.fieldTy? s f
-  declCount := 1050 }
+  declCount _ := 1050 }
 
 end Problems

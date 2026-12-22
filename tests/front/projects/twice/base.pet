@@ -1,0 +1,4 @@
+class_name Base
+pub var n: int = 1
+class D:
+	pass
