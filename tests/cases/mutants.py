@@ -314,15 +314,20 @@ def variants(text, most=None):
         yield variant(program, changes), changes
 
 
+def taken(path):
+    """Whether the file is one program that runs, of one file."""
+    text = path.read_text(encoding="utf-8")
+    return path.parent.parent == index.HERE and "#!" not in text and '"""' not in text and not text.startswith(index.APART)
+
+
 def main(work, most):
     work.mkdir(parents=True, exist_ok=True)
     count, programs, written = collections.Counter(), 0, 0
     for path in index.files():
-        text = path.read_text(encoding="utf-8")
-        if path.parent.parent != index.HERE or "#!" in text or '"""' in text or text.startswith(index.APART):
+        if not taken(path):
             continue
         programs += 1
-        for k, (made, changes) in enumerate(variants(text, most)):
+        for k, (made, changes) in enumerate(variants(path.read_text(encoding="utf-8"), most)):
             (work / f"{path.parent.name}-{path.stem}-{k:03}.pet").write_text(made, encoding="utf-8", newline="\n")
             written += 1
             count.update(c.kind for c in changes)

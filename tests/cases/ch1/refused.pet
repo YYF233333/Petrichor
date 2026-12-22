@@ -4,7 +4,7 @@
 
 #> 1.1.3b: nothing but the end of the line follows a `\`
 func a() -> int:
-	return 1 \  #! character at `\`
+	return 1 \  # A remark.  #! character at `\`
 
 #> 1.1.4: in a block of accessors `;` ends a line and nothing else
 var a: int:
