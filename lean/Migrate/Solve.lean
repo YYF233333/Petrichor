@@ -26,11 +26,22 @@ def optSub (H : Hier) (s t : Ty) : Bool :=
   | .option u => obj s && sub H [] s u
   | _ => false
 
+/-- The type of GDScript for a function or a signal, whatever its signature. -/
+def wide : Ty → Option Ty
+  | .func false .. => some (.builtin .bareCallable)
+  | .signal .. => some (.builtin .bareSignal)
+  | _ => none
+
+/-- The host can hold `s`, a signal if it is one that the host may see. -/
+def crosses (H : Hier) : Ty → Bool
+  | .signal _ ps => ps.all (has H [] .native)
+  | s => has H [] .native s
+
 def accepts (H : Hier) (t s : Ty) : Bool :=
   (if hasFunc s then s == t else keeps H [] s t) ||
   optSub H s t ||
-  ((t == Kind.array.bare && Kind.array.holds s || t == Kind.dict.bare && Kind.dict.holds s) &&
-    has H [] .native s)
+  ((t == Kind.array.bare && Kind.array.holds s || t == Kind.dict.bare && Kind.dict.holds s ||
+    wide s == some t) && crosses H s)
 
 def acceptsValue (H : Hier) (t : Ty) : Value → Bool
   | .of s => accepts H t s
@@ -46,6 +57,7 @@ def grows (H : Hier) (s t : Ty) : Bool :=
   | .option a, .option b => (!obj a || obj b) && grows H a b
   | .array a, .array b | .task a, .task b | .settled a, .settled b => grows H a b
   | .dict a c, .dict b d | .result a c, .result b d => grows H a b && grows H c d
+  | .func .., .builtin .bareCallable => true
   | .func a ps qs r u, .func a' ps' qs' r' v =>
     a == a' && r == r' && ps.length == ps'.length && qs.length == qs'.length &&
       (ps.zip ps').attach.all (fun x => grows H x.val.1 x.val.2) &&
@@ -130,8 +142,9 @@ def liftObject (a b : Ty) : Ty := if obj a && optional b then .option a else a
 def candidate (H : Hier) (p : Part) (a b : Ty) : Ty :=
   if Kind.array.holds a || Kind.array.holds b then Kind.array.bare
   else if Kind.dict.holds a || Kind.dict.holds b then Kind.dict.bare
-  else if hasFunc a then a
-  else covariant H p (liftObject a b) (liftObject b a)
+  else match (wide a).or (wide b) with
+  | some m => m
+  | none => if hasFunc a then a else covariant H p (liftObject a b) (liftObject b a)
 
 /-- A candidate exists for every pair with an upper bound. Check the two
 inputs here so the search need not separately recognize incompatible shapes. -/
