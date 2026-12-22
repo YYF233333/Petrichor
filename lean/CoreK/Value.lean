@@ -13,8 +13,10 @@ inductive TextKind where
   | string | name | path
   deriving DecidableEq, Hashable, Repr, Inhabited
 
-/-- A value is read by its type, which gives a sum's payload its arity. An enum
-without payloads is its number, an `int`. Values with an identity are that
+/-- A value is read by its type, which gives a sum's payload its arity. A closed
+enum is a sum without payloads: its tag is the first name of its number, so
+that two names of one number are one value. An open enum is its number, an
+`int`. Values with an identity are that
 identity alone: what an array, a dictionary, a
 function value or a signal holds is in slots and with the host. -/
 inductive Value where
@@ -48,6 +50,8 @@ inductive Value where
   | arm (tag : String) (payload : Value)
   /-- A `Variant` that holds `v`; `NIL` holds `unit`. An enum number in it is an `int`. -/
   | variant (v : Value)
+  /-- `Seg[W]`: a product of any number of `W`s. -/
+  | seg (items : Value)
   /-- `Type[T]`, by `T`'s text without type parameters. -/
   | type (text : String)
   deriving DecidableEq, Hashable, Repr, Inhabited
@@ -58,7 +62,7 @@ def isCounted (id : UInt64) : Bool := 0x8000000000000000 ≤ id
 
 /-- What the value has to release when it is held, each as itself: a `RefCounted`
 object, a text, whatever has an identity and is no object, and a `Variant`
-whole, as only the host opens one. Any other object is released by nobody, so
+and a `Seg` whole, which one request releases. Any other object is released by nobody, so
 a `Node` seen as an `Object` comes with nothing here, though its type carries a
 holding. A value of parts has what its parts have. -/
 def Value.tokens : Value → List Value
@@ -66,8 +70,19 @@ def Value.tokens : Value → List Value
   | .text k s => [.text k s]
   | .handle n => [.handle n]
   | .variant v => [.variant v]
+  | .seg v => [.seg v]
   | .full v | .arm _ v => v.tokens
   | .pair a b => a.tokens ++ b.tokens
+  | _ => []
+
+/-- The product of `vs`. -/
+def Value.product : List Value → Value
+  | [] => .unit
+  | v :: vs => .pair v (product vs)
+
+/-- The items of a product. -/
+def Value.items : Value → List Value
+  | .pair v w => v :: w.items
   | _ => []
 
 /-- The object alone, without the binding a reference carries. -/
@@ -79,7 +94,11 @@ def Lit.value : Lit → Option Value
   | .int v => some (.int v)
   | .bool b => some (.bool b)
   | .loc _ => some .site
-  | _ => Option.none
+  | .float b => some (.float b)
+  | .str s => some (.text .string s)
+  | .name s => some (.text .name s)
+  | .path s => some (.text .path s)
+  | .none => Option.none
 
 def Prim.eval : Prim → List Value → Option Value
   | .addInt, [.int a, .int b] => some (.int (a + b))

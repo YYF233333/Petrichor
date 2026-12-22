@@ -33,7 +33,7 @@ loop(i: int, acc: int):
         false() -> done()
     }
 body():
-    f: float = pure addInt(i, n)
+    f: Strange = pure addInt(i, n)
     acc2: int = pure addInt(acc, i)
     i2: int = pure addInt(i, 1)
     jump loop(i2, acc2)

@@ -20,7 +20,7 @@ theorem findTy_ok (hs : SigmaFacts p) {v : Value} {k : Kind} (hv : v.ofKind k = 
     (hb : k.isBase = true := by rfl) (hc : k.isCls = false := by rfl) :
     p.subsetTy (p.findTy k) = true → p.Fits v (p.findTy k) := by
   intro hsub
-  exact fits_plain (findTy_kind (subsetTy_ne_noRef hs.types hsub)) hv hb hc
+  exact fits_plain (findTy_kind (subsetTy_ne_noRef hs.types hsub)) hv (Kind.isLeaf_of_base hb) hc
 
 theorem fault_ty_ok (hs : SigmaFacts p) {v : Value} (hv : v.ofKind .fault = true) :
     p.subsetTy (p.findTy .fault) = true → p.Fits v (p.findTy .fault) :=
@@ -30,17 +30,6 @@ theorem reason_ty_ok (hs : SigmaFacts p) {v : Value} (hv : v.ofKind .reason = tr
     p.subsetTy (p.findTy .reason) = true → p.Fits v (p.findTy .reason) :=
   findTy_ok hs hv
 
-theorem tyIdOf_get (hs : SigmaFacts p) {n : TyNode} (h : p.tyIdOf n ≠ noRef) :
-    p.types[(p.tyIdOf n).toNat]? = some n := by
-  unfold Program.tyIdOf at *
-  cases he : p.types.findIdx? (· == n) with
-  | none => simp [he] at h
-  | some i =>
-    obtain ⟨hi, hn, -⟩ := Array.findIdx?_eq_some_iff_getElem.mp he
-    have hi' := Nat.lt_trans hi (Nat.lt_trans hs.types (UInt32.toNat_lt _))
-    simp only [Option.map_some, Option.getD_some, UInt32.toNat_ofNat', Nat.mod_eq_of_lt hi',
-      Array.getElem?_eq_getElem hi, beq_iff_eq.mp hn]
-
 /-- If the run arm's payload is used at a subset type, that type is a borrowed task. -/
 theorem taskRef_ty_ok (hs : SigmaFacts p) (eid : Nat) (n : Nat)
     (h : p.subsetTy (ctxOf p eid).taskRefTy = true) : p.Fits (.handle n) (ctxOf p eid).taskRefTy := by
@@ -49,14 +38,16 @@ theorem taskRef_ty_ok (hs : SigmaFacts p) (eid : Nat) (n : Nat)
   have hk : p.kindOf (ctxOf p eid).taskRefTy = .ref t := by
     change p.kindOf (p.tyIdOf (.borrow t)) = _
     rw [Program.kindOf, tyIdOf_get hs hn]
-  have hc : (p.kindOf t).isCls = true := by simpa [Program.subsetTy, hk] using h
-  obtain ⟨r, ht⟩ : ∃ r, p.kindOf t = .cls r := by cases e : p.kindOf t <;> simp_all [Kind.isCls]
   have htn : t ≠ noRef := by
-    intro e; rw [e, kindOf_noRef hs.types] at hc; cases hc
+    intro e
+    have : p.isBorrow (ctxOf p eid).taskRefTy = true := by simpa [Program.subsetTy, hk] using h
+    simp [Program.isBorrow, hk, e, kindOf_noRef hs.types] at this
+  have hc : (p.kindOf t).isCls = true := hs.taskCls htn
+  obtain ⟨r, ht⟩ : ∃ r, p.kindOf t = .cls r := by cases e : p.kindOf t <;> simp_all [Kind.isCls]
   have name : p.nameOf t = some "Task" := by
     rw [Program.nameOf, tyIdOf_get hs htn]
   obtain rfl : r = .task := by rw [kindOf_cls ht name]; rfl
-  rw [Program.Fits, hasTy_ref (.inl hk) (by rw [ht]; rfl)]
+  rw [Program.Fits, hasTy_ref (.inl hk) (deref_leaf (by rw [ht]; rfl))]
   exact hasTy_ofKind (by rw [ht]; rfl) (by rw [ht]; rfl) rfl
 
 theorem Value.ofKind_fault {v : Value} (h : v.ofKind .fault = true) : ∃ n, v = .fault n := by
