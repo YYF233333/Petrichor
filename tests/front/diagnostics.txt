@@ -372,6 +372,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.8.1 | 为可赋给目标键类型的**常量表达式 | not_const, mismatch | the key
 3.8.2 | 必须静态证明穷尽 | not_exhaustive | the subject
 3.8.2 | 必须包含无 `when` 守卫的顶层通配兜底分支 | not_exhaustive | the subject
+3.8.3 | 此时必须穷尽的类型须补一个 | not_exhaustive | the subject
 4.4.2 | 动态 `Variant` 不可直接 | no_operator | as 3.5.1
 4.5.2 | 对象须提供同步的 | not_iterable | as 3.7.3.1
 5.1.1.3 | 直接读取的槽仍为 `Empty`，报编译错误 | empty_slot | the name
@@ -423,6 +424,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 7.1.2 | 共用动画库在某场景找不到目标节点时发警告 | animation_target | the track
 7.1.2 | 能确认目标缺少入口或签名不相容时 | no_member, not_by_name, override | the name in the scene or the string
 7.1.2 | 没有按名公开，或者公开的签名接不住这些实参 | not_by_name, mismatch, arg_count | the string; the argument; the arguments
+7.1.2 | 引擎类自己的方法和属性也这样核对 | mismatch, arg_count | the argument; the arguments
 7.1.2 | 发共享修改警告 | shared_resource | the target or the call that changes it
 7.1.2 | 转换发性能提示 | text_conversion | the value
 7.3.1 | 构造须有可核实的构造签名 | no_member | the link .new
@@ -529,7 +531,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 6.2.2 | 树外收到空时报错 | runs
 6.2.2 | 禁止交给 C++ 静默截断 | runs
 6.2.3 | 中间严禁插入日志 | runs
-6.3 | *8 | runs
+6.3 | *9 | runs
 6.3.1.4 | 前三类的名字不得与所在对象实际引擎类的成员 | same: inherited, mount
 6.3.1.1 | 严禁借用某实例的绑定 | runs
 6.3.2.1 | 以及动态钩子报错或重入失绑 | runs
