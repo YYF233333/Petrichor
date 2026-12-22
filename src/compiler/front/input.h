@@ -16,6 +16,15 @@
 
 namespace petrichor::compiler::front {
 
+// A body, and the node from which its ids count.
+struct Code {
+	wire::Role role;
+	syntax::NodeIndex root;
+};
+// The bodies of the declaration at `p_place` in Outline::decls, as Front.Decl.roles has
+// them.
+std::vector<Code> bodies_of(const outline::Script &p_script, uint32_t p_place);
+
 // What the solver (solver.h) gives its calls.
 class Inputs {
 public:
