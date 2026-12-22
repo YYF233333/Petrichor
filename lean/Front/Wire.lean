@@ -1,5 +1,6 @@
 import Front.Codec
 import Front.Decls
+import Front.Place
 
 /-
 The bytes in which questions and answers cross between C++ and Lean.
@@ -563,8 +564,8 @@ def int32Range : Codec IntRange :=
   enum [.int8, .int16, .int32, .uint8, .uint16, .uint32, .char32] (by intro b; cases b <;> decide) (by decide)
 
 def hostParam : Codec HostParam :=
-  (word.pair (view.pair (bool.pair (option int32Range)))).iso (fun (a, b, c, d) => ⟨a, b, c, d⟩)
-    (fun x => (x.name, x.type, x.optional, x.range)) (fun _ => rfl)
+  (word.pair (view.pair ((option constVal).pair (option int32Range)))).iso (fun (a, b, c, d) => ⟨a, b, c, d⟩)
+    (fun x => (x.name, x.type, x.default, x.range)) (fun _ => rfl)
 
 def nameKind : Codec NameKind := enum [.method, .property, .signal] (by intro b; cases b <;> decide) (by decide)
 
@@ -806,6 +807,11 @@ def role : Codec Role :=
     (by intro a; cases a <;> rfl) (by decide)
 
 def bodyId : Codec BodyId := (declId.pair role).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.owner, x.role)) (fun _ => rfl)
+
+/-- In inputs and in what a call says. -/
+def piece : Codec Out.Piece :=
+  sum [⟨declId, .decl⟩, ⟨bodyId, .body⟩] (fun | .decl d => ⟨0, d⟩ | .body b => ⟨1, b⟩)
+    (by intro a; cases a <;> rfl) (by decide)
 
 def fact : Codec Fact :=
   sum

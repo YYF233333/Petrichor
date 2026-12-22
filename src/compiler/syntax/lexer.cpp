@@ -286,15 +286,17 @@ private:
 			case 'u':
 			case 'U': {
 				uint32_t code = 0;
-				if (!hex_digits(c == 'U' ? 6 : 4, code)) {
+				if (!hex_digits(p_begin, c == 'U' ? 6 : 4, code)) {
 					return;
 				}
-				// Beyond U+FFFF also as a UTF-16 pair, such as 😀.
-				if (code >= 0xD800 && code <= 0xDBFF && peek() == '\\' && peek(1) == 'u') {
+				// Beyond U+FFFF also as a UTF-16 pair, such as \uD83D\uDE00.
+				if (code >= 0xD800 && code <= 0xDBFF && peek() == '\\' && (peek(1) == 'u' || peek(1) == 'U')) {
+					const uint32_t second = at;
 					advance();
+					const bool wide = peek() == 'U';
 					advance();
 					uint32_t trail = 0;
-					if (!hex_digits(4, trail)) {
+					if (!hex_digits(second, wide ? 6 : 4, trail)) {
 						return;
 					}
 					if (trail >= 0xDC00 && trail <= 0xDFFF) {
@@ -314,7 +316,7 @@ private:
 		error(p_begin, at, "Unknown escape sequence.", code::ESCAPE);
 	}
 
-	bool hex_digits(int p_count, uint32_t &r_code) {
+	bool hex_digits(uint32_t p_begin, int p_count, uint32_t &r_code) {
 		for (int i = 0; i < p_count; i++) {
 			const unsigned char c = peek();
 			uint32_t digit = 0;
@@ -325,7 +327,7 @@ private:
 			} else if (c >= 'A' && c <= 'F') {
 				digit = c - 'A' + 10;
 			} else {
-				error(at, at_end() ? at : at + 1, "Invalid hexadecimal digit in Unicode escape sequence.", code::ESCAPE);
+				error(p_begin, at, "This escape has " + std::to_string(p_count) + " hexadecimal digits, not " + std::to_string(i) + ".", code::ESCAPE);
 				return false;
 			}
 			r_code = r_code << 4 | digit;
@@ -344,93 +346,168 @@ TokenKind keyword_or_identifier(std::string_view p_word) {
 	return keyword != keywords.end() ? keyword->second : TokenKind::Identifier;
 }
 
+// Which bracket of a text closes which. A closing bracket closes the last one
+// open of its shape, and those after that one are never closed. Without such a
+// one it is the wrong one for the last one open on its line, or closes none.
+//
+// So a bracket that is not closed takes the closing one of those of its shape
+// around it, and the outermost of them is the one found open. Where a text has
+// such ones, a second reading goes by the indentation, inside them alone: one
+// ends before a line of code that is indented no more than its own and begins
+// with no closing bracket, unless brackets in it are open that do close. And a
+// closing bracket at the start of a line closes one of a line indented as much,
+// if so many brackets after that one can be the ones not closed.
+class Pairing {
+public:
+	std::vector<Bracket> brackets;
+	std::vector<TokenIndex> unmatched;
+
+	// `p_brackets`: each with the number of its line.
+	Pairing(const TokenArray &p_tokens, const std::vector<std::pair<TokenIndex, uint32_t>> &p_brackets) :
+			tokens(p_tokens) {
+		for (const auto &[token, number] : p_brackets) {
+			line = number;
+			take(token);
+		}
+		const auto unclosed = [](const Bracket &p_pair) { return p_pair.close == NO_TOKEN; };
+		if (std::none_of(brackets.begin(), brackets.end(), unclosed)) {
+			return;
+		}
+		first = std::move(brackets);
+		brackets.clear();
+		unmatched.clear();
+		open.clear();
+		std::fill(std::begin(by_shape), std::end(by_shape), 0u);
+		bool line_begins = true;
+		for (TokenIndex token = 0; token < tokens.size(); token++) {
+			const TokenKind kind = tokens.kind(token);
+			if (is_trivia(kind)) {
+				continue;
+			}
+			if (line_begins) {
+				begin_line(token);
+			}
+			if (is_opening(kind) || is_closing(kind)) {
+				take(token);
+			}
+			line_begins = kind == TokenKind::Newline;
+		}
+	}
+
+private:
+	struct Open {
+		size_t place; // In `brackets`.
+		size_t shape;
+		uint32_t line;
+		uint32_t width; // The indentation of its line, in the second reading.
+		bool doubtful; // The first reading found it never closed, and nothing has explained why.
+	};
+
+	const TokenArray &tokens;
+	std::vector<Open> open;
+	uint32_t by_shape[3] = {}; // How many of `open`.
+	std::vector<Bracket> first; // What the first reading found, in the second.
+	std::vector<size_t> doubtful[3]; // The places in `open` of the doubtful ones, by shape.
+	uint32_t line = 0; // The number of the line being read,
+	TokenIndex line_first = NO_TOKEN; // its first token,
+	uint32_t width = 0; // and its indentation, both in the second reading.
+
+	static size_t shape_of(TokenKind p_kind) {
+		return p_kind == TokenKind::ParenOpen || p_kind == TokenKind::ParenClose ? 0 : (p_kind == TokenKind::BracketOpen || p_kind == TokenKind::BracketClose ? 1 : 2);
+	}
+
+	void leave() {
+		const Open &last = open.back();
+		by_shape[last.shape]--;
+		if (last.doubtful) {
+			doubtful[last.shape].pop_back();
+		}
+		open.pop_back();
+	}
+
+	void begin_line(TokenIndex p_token) {
+		line++;
+		line_first = p_token;
+		width = indentation_before(tokens, p_token).size();
+		while (!is_closing(tokens.kind(p_token)) && !open.empty() && open.back().doubtful && width <= open.back().width) {
+			leave();
+		}
+	}
+
+	// At a closing bracket of `p_shape` that begins its line: the bracket whose
+	// line is indented as much, if the ones after it can all be never closed: each
+	// was found so, or takes the place of one of its shape that was. Else
+	// `open.size()`. The search is short, as every closing bracket makes one.
+	size_t opened_at_width(size_t p_shape) const {
+		const size_t none = open.size();
+		size_t others = 0;
+		for (size_t i = none, steps = 0; i-- > 0 && steps < 64; steps++) {
+			const Open &each = open[i];
+			if (each.shape == p_shape && each.width == width) {
+				return i;
+			}
+			if (!each.doubtful && (each.shape != p_shape || ++others > doubtful[p_shape].size())) {
+				return none;
+			}
+		}
+		return none;
+	}
+
+	void take(TokenIndex p_token) {
+		const TokenKind kind = tokens.kind(p_token);
+		const size_t shape = shape_of(kind);
+		if (is_opening(kind)) {
+			const bool doubt = !first.empty() && first[brackets.size()].close == NO_TOKEN;
+			if (doubt) {
+				doubtful[shape].push_back(open.size());
+			}
+			by_shape[shape]++;
+			open.push_back({ brackets.size(), shape, line, width, doubt });
+			brackets.push_back({ p_token, NO_TOKEN });
+			return;
+		}
+		const size_t aligned = p_token == line_first && !doubtful[shape].empty() ? opened_at_width(shape) : open.size();
+		// How many the first reading had closed and this one does not. As many of
+		// the doubtful ones get their closing brackets, this one perhaps first.
+		size_t explained = 0;
+		if (aligned < open.size()) {
+			while (open.size() - 1 > aligned) {
+				explained += !open.back().doubtful;
+				leave();
+			}
+			explained -= explained > 0 && open.back().doubtful;
+		} else if (by_shape[shape] > 0) {
+			while (open.back().shape != shape) {
+				leave();
+			}
+		} else if (open.empty() || open.back().line != line) {
+			unmatched.push_back(p_token);
+			return;
+		}
+		brackets[open.back().place].close = p_token;
+		leave();
+		for (; explained > 0 && !doubtful[shape].empty(); explained--) {
+			open[doubtful[shape].back()].doubtful = false;
+			doubtful[shape].pop_back();
+		}
+	}
+};
+
 class Lexer : Scanner {
 	const std::shared_ptr<const base::SourceText> &text;
-	std::vector<uint32_t> resets;
-	std::vector<uint32_t> unclosed;
 	LexResult &result;
 	std::vector<TokenKind> kinds;
 	std::vector<uint32_t> offsets;
 	std::string value; // Of the string being read, which the token does not keep (string_value()).
-
-	struct Bracket {
-		uint32_t offset;
-		int indent; // Of its line.
-		bool unclosed; // The text never closes it.
-	};
-
-	// An indentation, and whether the lines at it are the branches of a match.
-	struct Indentation {
-		int width = 0;
-		bool branches = false;
-	};
-	// A line so far, outside brackets that it opened: its last token, whether
-	// its last statement began with the word `match`, and whether there was a
-	// colon, which ends the patterns of a branch.
-	struct Line {
-		TokenKind last = TokenKind::Newline;
-		bool match = false;
-		bool colon = false;
-	};
-	// The block of a lambda inside brackets (docs/spec/01 §1.2 item 4): its
-	// lines are statements, with line breaks and indentation of their own,
-	// until a line indented no deeper than the first of the statement around
-	// it, or until a bracket opened before it closes or a comma follows one of
-	// its statements.
-	struct LambdaBlock {
-		size_t brackets; // Open at its header.
-		// Those around it, back at its end.
-		std::vector<Indentation> indents;
-		Line line;
-	};
-	// `func` inside brackets, up to the colon after its parameters and return type.
-	struct LambdaHeader {
-		size_t brackets;
-		bool params = false; // Their parentheses are closed.
-	};
-
-	std::vector<Bracket> brackets; // Open ones, innermost last: line breaks inside them do not count.
-	uint32_t cleared = 0; // Brackets taken as closed early, whose closing ones may still come.
-	char indent_char = 0;
-	std::vector<Indentation> indents = { {} }; // Those of a lambda's block start at the statement's around it.
+	std::vector<std::pair<TokenIndex, uint32_t>> brackets; // Each with the number of its line.
+	uint32_t line = 0;
 	bool line_has_tokens = false;
-	Line line;
-	bool block_of_branches = false; // The last line of code was a `match`, and its branches come next.
-	std::vector<LambdaBlock> lambda_blocks;
-	std::optional<LambdaHeader> header;
-	bool block_opens = false; // A lambda's header ended its line, and its block begins on the next.
-	uint32_t indent_asked = 0; // The last offset line_indent() was asked about,
-	uint32_t indent_line = 0; // and the start of its line.
-
-	// Line breaks count outside brackets, or in a lambda's block outside those
-	// opened in it.
-	size_t statement_brackets() const {
-		return lambda_blocks.empty() ? 0 : lambda_blocks.back().brackets;
-	}
-	bool at_statement() const {
-		return brackets.size() == statement_brackets();
-	}
+	bool stray_return = false;
 
 	// A token the parser reads, from `p_start`.
 	void push(TokenKind p_kind, uint32_t p_start) {
-		kinds.push_back(p_kind);
-		offsets.push_back(p_start);
-		if (!is_layout(p_kind)) {
-			line_has_tokens = true;
-			follow_statement(p_kind, p_start);
-			follow_header(p_kind);
-		}
-	}
-
-	void follow_statement(TokenKind p_kind, uint32_t p_start) {
-		if (!at_statement()) {
-			return;
-		}
-		if (line.last == TokenKind::Newline || line.last == TokenKind::Colon || line.last == TokenKind::Semicolon) {
-			line.match = p_kind == TokenKind::Identifier && source.compare(p_start, at - p_start, "match") == 0;
-		}
-		line.colon = line.colon || p_kind == TokenKind::Colon;
-		line.last = p_kind;
+		trivia(p_kind, p_start);
+		line_has_tokens = true;
 	}
 
 	// A token the parser skips, from `p_start`.
@@ -439,24 +516,22 @@ class Lexer : Scanner {
 		offsets.push_back(p_start);
 	}
 
-	void follow_header(TokenKind p_kind) {
-		const size_t depth = brackets.size();
-		if (p_kind == TokenKind::Func) {
-			if (!header && depth > statement_brackets()) {
-				header = LambdaHeader{ depth };
-			}
-			return;
+	void pair_brackets() {
+		Pairing pairing(result.tokens, brackets);
+		result.brackets = std::move(pairing.brackets);
+		for (const TokenIndex token : pairing.unmatched) {
+			const base::Span span = result.tokens.span(token);
+			error(span.begin, span.end, "Unmatched \"" + std::string(result.tokens.text(token)) + "\".", code::BRACKET);
+			result.tokens.drop_bracket(token);
 		}
-		if (!header || depth > header->brackets) {
-			return;
-		}
-		if (depth < header->brackets || p_kind == TokenKind::Comma) {
-			header.reset();
-		} else if (p_kind == TokenKind::ParenClose) {
-			header->params = true;
-		} else if (p_kind == TokenKind::Colon && header->params) {
-			header.reset();
-			block_opens = rest_of_line_empty(at);
+	}
+
+	// The line break belongs to the line it ends.
+	void end_line() {
+		if (line_has_tokens) {
+			trivia(TokenKind::Newline, at);
+			line_has_tokens = false;
+			line++;
 		}
 	}
 
@@ -468,141 +543,6 @@ class Lexer : Scanner {
 		return i >= source.size() || source[i] == '\n' || source[i] == '#';
 	}
 
-	// At the line break after a lambda's header.
-	void open_lambda_block() {
-		block_opens = false;
-		lambda_blocks.push_back({ brackets.size(), indents, line });
-		indents = { { indents.back().width, false } };
-	}
-
-	void close_lambda_block() {
-		end_line();
-		while (indents.size() > 1) {
-			indents.pop_back();
-			push(TokenKind::Dedent, at);
-		}
-		indents = std::move(lambda_blocks.back().indents);
-		line = lambda_blocks.back().line;
-		lambda_blocks.pop_back();
-	}
-
-	// Before a bracket opened outside the innermost block closes.
-	void close_lambda_blocks(size_t p_brackets) {
-		while (!lambda_blocks.empty() && p_brackets < lambda_blocks.back().brackets) {
-			close_lambda_block();
-		}
-	}
-
-	// Asked at offsets that do not decrease. The search for the line's start
-	// stops at the last offset asked, so that a long line with many brackets,
-	// as of generated data, is not read again for each.
-	int line_indent(uint32_t p_offset) {
-		uint32_t start = p_offset;
-		while (start > indent_asked && source[start - 1] != '\n') {
-			start--;
-		}
-		if (start == indent_asked) {
-			start = indent_line;
-		}
-		indent_asked = p_offset;
-		indent_line = start;
-		int width = 0;
-		while (start + width < source.size() && (source[start + width] == ' ' || source[start + width] == '\t')) {
-			width++;
-		}
-		return width;
-	}
-
-	void open_bracket() {
-		brackets.push_back({ at, line_indent(at), std::binary_search(unclosed.begin(), unclosed.end(), at) });
-	}
-
-	// False for a closing bracket without an opening one, which becomes trivia.
-	bool close_bracket() {
-		if (brackets.empty()) {
-			return false;
-		}
-		close_lambda_blocks(brackets.size() - 1);
-		brackets.pop_back();
-		return true;
-	}
-
-	void unmatched(uint32_t p_start) {
-		advance();
-		trivia(TokenKind::Invalid, p_start);
-		if (cleared > 0) {
-			cleared--; // It closes one taken as closed already.
-		} else {
-			error(p_start, at, std::string("Unmatched \"") + source[p_start] + "\".", code::BRACKET);
-		}
-	}
-
-	// A bracket the text never closes is reported at itself, once; whatever
-	// the parser finds wrong up to where it is taken as closed follows from it.
-	void never_closed(const Bracket &p_bracket, uint32_t p_close) {
-		error(p_bracket.offset, p_bracket.offset + 1, std::string("\"") + source[p_bracket.offset] + "\" is never closed.", code::BRACKET);
-		result.recovered.push_back({ p_bracket.offset, p_close });
-	}
-
-	// Takes the brackets from the one at `p_index` on as closed here.
-	void close_from(size_t p_index) {
-		for (size_t i = p_index; i < brackets.size(); i++) {
-			if (brackets[i].unclosed) {
-				never_closed(brackets[i], at);
-			} else {
-				cleared++;
-			}
-		}
-		const size_t blocks = lambda_blocks.size();
-		close_lambda_blocks(p_index);
-		// The statement around a lambda's block ends here too, as one without
-		// a lambda does.
-		line_has_tokens = line_has_tokens || lambda_blocks.size() < blocks;
-		brackets.resize(p_index);
-	}
-
-	// At a line break inside brackets: takes them as closed where the parser
-	// asked for it, and from a bracket the text never closes on where the next
-	// line with code is indented no deeper than that bracket's line and does
-	// not begin with a closing one.
-	void recover_brackets() {
-		if (std::binary_search(resets.begin(), resets.end(), at)) {
-			close_from(0);
-			return;
-		}
-		uint32_t next = at + 1;
-		int width = 0;
-		while (true) {
-			width = 0;
-			uint32_t i = next;
-			while (i < source.size() && (source[i] == ' ' || source[i] == '\t')) {
-				i++;
-				width++;
-			}
-			if (i >= source.size()) {
-				return;
-			}
-			const char c = source[i];
-			if (c == '\r' || c == '\n' || c == '#') {
-				while (i < source.size() && source[i] != '\n') {
-					i++;
-				}
-				next = i + 1;
-				continue;
-			}
-			if (c == ')' || c == ']' || c == '}') {
-				return;
-			}
-			break;
-		}
-		for (size_t i = 0; i < brackets.size(); i++) {
-			if (brackets[i].unclosed && width <= brackets[i].indent) {
-				close_from(i);
-				return;
-			}
-		}
-	}
-
 	// From "#" to the end of the line. The token ends before the spaces, tabs
 	// and carriage returns at the end of the line (token.h).
 	void comment() {
@@ -612,66 +552,6 @@ class Lexer : Scanner {
 		}
 		const bool doc = source.compare(start, 2, "##") == 0 && source.compare(start, 3, "###") != 0;
 		trivia(doc ? TokenKind::DocComment : TokenKind::Comment, start);
-	}
-
-	// At the start of a line outside parentheses: measures the indentation and
-	// emits Indent or Dedent. Blank and comment-only lines are skipped.
-	void line_start() {
-		while (true) {
-			const uint32_t start = at;
-			while (peek() == ' ' || peek() == '\t') {
-				advance();
-			}
-			const int width = int(at - start);
-			if (at_end()) {
-				return;
-			}
-			const unsigned char c = peek();
-			if (c == '\r' || c == '\n') {
-				advance();
-				continue;
-			}
-			if (c == '#') {
-				comment();
-				continue;
-			}
-			if (width > 0 && indent_char == 0) {
-				indent_char = source[start];
-			}
-			if (source.substr(start, width).find_first_not_of(indent_char) != std::string_view::npos) {
-				error(start, at, "Indentation mixes tabs and spaces.", code::INDENT);
-			}
-			if (!lambda_blocks.empty() && (width <= indents.front().width || c == ')' || c == ']' || c == '}' || c == ',')) {
-				// The lambda's block ends, and the expression around it goes on.
-				close_lambda_block();
-				return;
-			}
-			if (width > indents.back().width) {
-				indents.push_back({ width, block_of_branches });
-				push(TokenKind::Indent, at);
-			} else {
-				while (width < indents.back().width) {
-					indents.pop_back();
-					push(TokenKind::Dedent, at);
-				}
-				if (width != indents.back().width) {
-					// A block of its own, so that dedents still balance indents.
-					error(start, at, "Indentation does not match any outer block.", code::INDENT);
-					indents.push_back({ width, false });
-					push(TokenKind::Indent, at);
-				}
-			}
-			return;
-		}
-	}
-
-	void end_line() {
-		if (line_has_tokens) {
-			push(TokenKind::Newline, at);
-			line_has_tokens = false;
-			block_of_branches = line.match && line.last == TokenKind::Colon;
-			line = {};
-		}
 	}
 
 	void number() {
@@ -716,42 +596,20 @@ class Lexer : Scanner {
 				length = spelling.size();
 			}
 		}
-		// && and || are GDScript's spellings of and and or.
-		if ((c == '&' || c == '|') && next == c) {
-			kind = c == '&' ? TokenKind::And : TokenKind::Or;
-			length = 2;
-		}
 		switch (kind) {
 			case TokenKind::Invalid:
 				advance();
 				trivia(TokenKind::Invalid, start);
 				error(start, at, std::string("Unexpected character \"") + char(c) + "\".", code::CHARACTER);
 				return;
-			case TokenKind::Comma:
-				// Between statements only the patterns of a branch have commas.
-				if (!lambda_blocks.empty() && at_statement() && !(indents.back().branches && !line.colon)) {
-					close_lambda_block();
-				}
-				break;
-			// Line breaks inside brackets are ignored too, as in GDScript.
-			case TokenKind::ParenOpen:
-			case TokenKind::BracketOpen:
-			case TokenKind::BraceOpen:
-				open_bracket();
-				break;
-			case TokenKind::ParenClose:
-			case TokenKind::BracketClose:
-			case TokenKind::BraceClose:
-				if (!close_bracket()) {
-					unmatched(start);
-					return;
-				}
-				break;
 			default:
 				break;
 		}
 		at += uint32_t(length);
 		push(kind, start);
+		if (is_opening(kind) || is_closing(kind)) {
+			brackets.push_back({ TokenIndex(kinds.size() - 1), line });
+		}
 	}
 
 	// A backslash at the end of a line continues it, past blank and comment
@@ -766,7 +624,11 @@ class Lexer : Scanner {
 		advance();
 		while (!at_end() && rest_of_line_empty(at)) {
 			while (peek() == ' ' || peek() == '\t' || peek() == '\r') {
-				advance();
+				if (peek() == '\r') {
+					carriage_return();
+				} else {
+					advance();
+				}
 			}
 			if (peek() == '#') {
 				comment();
@@ -781,12 +643,8 @@ class Lexer : Scanner {
 	}
 
 public:
-	Lexer(base::FileId p_file, const std::shared_ptr<const base::SourceText> &p_text, const LexHints &p_hints, LexResult &r_result) :
-			Scanner(p_text->text(), r_result.diagnostics, p_file, p_text->fingerprint()), text(p_text), resets(p_hints.resets), unclosed(p_hints.unclosed), result(r_result) {
-		// Hints are looked up by binary search.
-		std::sort(resets.begin(), resets.end());
-		std::sort(unclosed.begin(), unclosed.end());
-	}
+	Lexer(base::FileId p_file, const std::shared_ptr<const base::SourceText> &p_text, LexResult &r_result) :
+			Scanner(p_text->text(), r_result.diagnostics, p_file, p_text->fingerprint()), text(p_text), result(r_result) {}
 
 	// Bytes that are no UTF-8 stay part of the name, string or comment they are
 	// in, and only the first are reported.
@@ -801,32 +659,31 @@ public:
 		}
 	}
 
+	// At a carriage return between tokens. Without a line feed it ends no line,
+	// which is an error, as in GDScript; the first is reported.
+	void carriage_return() {
+		if (peek(1) != '\n' && !stray_return) {
+			error(at, at + 1, "This carriage return ends no line without a line feed after it.", code::CHARACTER);
+			stray_return = true;
+		}
+		advance();
+	}
+
 	void run() {
 		check_encoding();
-		line_start();
 		while (!at_end()) {
 			const unsigned char c = peek();
-			if (c == ' ' || c == '\t' || c == '\r') {
+			if (c == ' ' || c == '\t') {
 				advance();
+			} else if (c == '\r') {
+				carriage_return();
 			} else if (c == '#') {
 				comment();
 			} else if (c == '\\' && (peek(1) == '\n' || (peek(1) == '\r' && peek(2) == '\n'))) {
 				line_continuation();
 			} else if (c == '\n') {
-				if (block_opens) {
-					open_lambda_block();
-				}
-				if (!brackets.empty()) {
-					recover_brackets();
-				}
-				// The line break token belongs to the line it ends.
-				if (at_statement()) {
-					end_line();
-					advance();
-					line_start();
-				} else {
-					advance();
-				}
+				end_line();
+				advance();
 			} else if (is_digit(c)) {
 				number();
 			} else if (c == 'r' && (peek(1) == '"' || peek(1) == '\'')) {
@@ -843,22 +700,12 @@ public:
 				punctuation();
 			}
 		}
-		close_lambda_blocks(0);
 		end_line();
-		while (indents.size() > 1) {
-			indents.pop_back();
-			push(TokenKind::Dedent, at);
-		}
-		push(TokenKind::EndOfFile, at);
-		for (const Bracket &bracket : brackets) {
-			result.open_at_end.push_back(bracket.offset);
-			if (bracket.unclosed) {
-				never_closed(bracket, at);
-			}
-		}
+		trivia(TokenKind::EndOfFile, at);
 		kinds.shrink_to_fit();
 		offsets.shrink_to_fit();
 		result.tokens = TokenArray(text, std::move(kinds), std::move(offsets));
+		pair_brackets();
 	}
 };
 
@@ -888,9 +735,9 @@ NumberText read_number(const TokenArray &p_tokens, TokenIndex p_token) {
 
 } // namespace
 
-LexResult lex(base::FileId p_file, const std::shared_ptr<const base::SourceText> &p_text, const LexHints &p_hints) {
+LexResult lex(base::FileId p_file, const std::shared_ptr<const base::SourceText> &p_text) {
 	LexResult result;
-	Lexer(p_file, p_text, p_hints, result).run();
+	Lexer(p_file, p_text, result).run();
 	return result;
 }
 
@@ -904,8 +751,12 @@ IntLiteral int_value(const TokenArray &p_tokens, TokenIndex p_token) {
 }
 
 double float_value(const TokenArray &p_tokens, TokenIndex p_token) {
+	return float_value(read_number(p_tokens, p_token).digits);
+}
+
+double float_value(std::string_view p_digits) {
 	// In the classic locale, whatever C locale the host process has set.
-	std::istringstream stream(read_number(p_tokens, p_token).digits);
+	std::istringstream stream{ std::string(p_digits) };
 	stream.imbue(std::locale::classic());
 	double value = 0.0;
 	stream >> value;

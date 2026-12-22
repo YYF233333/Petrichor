@@ -68,6 +68,10 @@ public:
 	// Puts it in the place of the one before. If the answer has the bytes that it had, the
 	// results that rest on it stay right.
 	void put_item(wire::Bytes p_item, Result p_result);
+	// The results of the items whose owner (Front.Item.owner) is in the file, in the
+	// order of the items' bytes. Of an alias that the `extends` of a class reads, the
+	// owner is the alias, wherever the class is.
+	std::vector<const Result *> items_of(uint32_t p_file) const;
 	const Result *file(uint32_t p_file) const;
 	void put_file(uint32_t p_file, Result p_result);
 	// Of a scene or resource file, or without one of the autoloads.
@@ -84,6 +88,8 @@ private:
 		size_t operator()(const wire::Bytes &p_bytes) const;
 	};
 	std::unordered_map<wire::Bytes, std::unique_ptr<const Result>, BytesHash> items_;
+	// The keys of `items_`, by the files of their owners.
+	std::unordered_map<uint32_t, std::vector<const wire::Bytes *>> keys_;
 	std::unordered_map<uint32_t, std::unique_ptr<const Result>> files_;
 	std::unordered_map<std::optional<uint32_t>, std::unique_ptr<const Result>> saved_;
 };

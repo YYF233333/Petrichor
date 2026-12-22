@@ -101,6 +101,32 @@ TEST_CASE("the facts of the sample projects are those worked out by hand") {
 	MESSAGE(compared << " facts compared, " << left_out << " about scenes left out");
 }
 
+TEST_CASE("a project that takes over the tables of another one has the same facts") {
+	const auto facts = [](const ProjectFiles &p_project) {
+		std::vector<std::pair<wire::Bytes, wire::Bytes>> all;
+		for (const Answered &answered : p_project.transcript().facts) {
+			all.emplace_back(wire::encode(answered.question), answered.answer);
+		}
+		return all;
+	};
+	std::unique_ptr<ProjectFiles> before;
+	for (const auto &entry : std::filesystem::directory_iterator(PROJECTS)) {
+		const std::string name = entry.path().filename().string();
+		CAPTURE(name);
+		const FileBytes files = files_in(entry.path());
+		auto first = std::make_unique<ProjectFiles>(files, before.get());
+		// The tables have all of its names and paths now, so the numbers are the same.
+		before = std::make_unique<ProjectFiles>(files, first.get());
+		const auto expected = facts(*first);
+		first.reset();
+		CHECK(expected.size() > 10000);
+		CHECK(facts(*before) == expected);
+	}
+	// One that has its own tables has as many.
+	const std::filesystem::path scene = std::filesystem::path(PROJECTS) / "scene";
+	CHECK(facts(ProjectFiles(scene)).size() == facts(ProjectFiles(files_in(scene), before.get())).size());
+}
+
 // Transcripts and inputs of real scripts, for front-check and for measurements:
 // PETRICHOR_FRONT_PROJECTS has the folders, with `;` between them.
 TEST_CASE("projects that the environment names are written down") {

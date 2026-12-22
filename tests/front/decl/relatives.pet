@@ -1,0 +1,62 @@
+=== child.pet
+# §6.6.2 point 3: what a class says of its parent and its owner.
+@parent(Node2D)
+@owner(Main)
+class_name Child
+extends Node
+=== below.pet
+class_name Below
+extends Child
+=== main.pet
+class_name Main
+extends Node2D
+=== below_main.pet
+class_name BelowMain
+extends Main
+=== titled.pet
+class_name Titled
+extends Node
+implements Holder.Named
+=== holder.pet
+class_name Holder
+pub interface Named:
+	pass
+=== wants_titled.pet
+@parent(Holder.Named)
+class_name WantsTitled
+extends Node
+=== wants_window.pet
+@parent(Window)
+class_name WantsWindow
+extends Node
+=== good.tscn
+role entry
+node . Node2D below_main.pet
+node A Node child.pet
+node A/B Node2D
+node A/B/C Node below.pet
+node T Node titled.pet
+node T/W Node wants_titled.pet
+=== bad.tscn
+role entry
+node . Node2D
+node A Node child.pet #! not_below
+node A/B Node child.pet #! not_below
+node W Node wants_titled.pet #! not_below
+=== root.tscn
+role entry
+node . Node child.pet #! not_below, mount
+=== used_root.tscn
+role used
+node . Node child.pet
+=== window.tscn
+role entry
+node . Node wants_window.pet
+node A Node wants_window.pet #! not_below
+=== partial.tscn
+role entry partial
+node . Node2D
+node A Node child.pet
+=== project.godot
+autoload Window wants_window.pet
+autoload Child child.pet #! not_below, mount

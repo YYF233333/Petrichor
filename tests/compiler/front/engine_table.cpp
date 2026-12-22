@@ -53,9 +53,12 @@ snapshot::EngineType type_of(const std::string &p_type) {
 			return { i, "", 0, "", 0 };
 		}
 	}
-	// A pointer has no type that a script could write.
-	if (p_type == "Variant" || p_type.find('*') != std::string::npos) {
+	if (p_type == "Variant") {
 		return { 0, "", 0, "", NIL_IS_VARIANT };
+	}
+	// A pointer (PROPERTY_HINT_INT_IS_POINTER).
+	if (p_type.find('*') != std::string::npos) {
+		return { INT, "", 0, "", 0 };
 	}
 	return { OBJECT, p_type, 0, "", 0 };
 }

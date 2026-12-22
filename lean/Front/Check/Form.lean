@@ -15,15 +15,15 @@ namespace Check
 open Types CoreK Out
 
 /-- The kinds of a text that a source writes: `"..."`, `&"..."` and `^"..."`. -/
-inductive Written where
+inductive TextKind where
   | string | name | path
 
-def Written.ty : Written → Ty
+def TextKind.ty : TextKind → Ty
   | .string => .builtin .string
   | .name => .builtin .stringName
   | .path => .builtin .nodePath
 
-def Written.lit : Written → String → CoreK.Lit
+def TextKind.lit : TextKind → String → CoreK.Lit
   | .string, s => .str s
   | .name, s => .name s
   | .path, s => .path s
@@ -38,7 +38,7 @@ inductive Form : (Γ : List Ty) → (t : Ty) → Type where
   | int {Γ : List Ty} (n : Int64) : Form Γ (.builtin .int)
   | bool {Γ : List Ty} (b : Bool) : Form Γ (.builtin .bool)
   | float {Γ : List Ty} (bits : UInt64) : Form Γ (.builtin .float)
-  | text {Γ : List Ty} (s : String) (k : Written := .string) : Form Γ k.ty
+  | text {Γ : List Ty} (s : String) (k : TextKind := .string) : Form Γ k.ty
   /-- A primitive, a read or write of storage, a request or an entry, by its row. -/
   | row {Γ ps : List Ty} {t : Ty} (r : Names → Row ps t) (es : Forms Γ ps) : Form Γ t
   /-- `value(f, ...)`. -/

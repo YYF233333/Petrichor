@@ -28,10 +28,10 @@ engine | Check/Engine | the engine's objects, nodes, resources, names in strings
 places | Check/Place | what can be assigned, and how it is written back
 flow | Check/Flow | statements: what is reached, assigned and shown; loops
 patterns | Check/Pattern | match: what patterns take and bind (whether they cover: the type layer)
-declarations | Check/Decl | what is wrong with a declaration that no other part needs (taken by the outputs layer)
+declarations | Check/Decl | what is wrong with a declaration that no other part needs (done)
 classes | Check/Class | initial values, _init, new, filled slots, static state, accessors, slots, the host's entries
 files | Check/File | all bodies of a file, its unit, what only shows at the end
-scenes | Check/Scene | scenes, resources and autoloads against the scripts (taken by the outputs layer)
+scenes | Check/Scene | scenes, resources and autoloads against the scripts (done)
 
 # What the parts not written yet have to get right, where a rule is easy to misread:
 #
@@ -97,10 +97,10 @@ scenes | Check/Scene | scenes, resources and autoloads against the scripts (take
 #
 ## Rules: part | table | rules
 headers | d | 1.4.1.5, 2.1.1.3, 2.3.7 成环, 2.6.1, 2.7.1.2, 2.7.1.3, 2.7.2.1 必须等于, 2.7.2.2, 2.7.2.6, 3.2.2 类型推断环, 3.2.2 `...xs: int`
-headers | d | 3.6.3.1 必须无环, 6.6.3.2 必等环, 7.3.1 禁止跨脚本语言继承, 7.3.2.1 目标工程中报编译错误
+headers | d | 3.6.3.1 必须无环, 7.3.1 禁止跨脚本语言继承, 7.3.2.1 目标工程中报编译错误
 headers | q | 2.1.1.3, 2.3.6, 2.3.7, 2.7.1, 2.7.2.2, 2.7.2.6, 2.7.2.7, 2.6.1
 names | d | 2.1.1.4, 2.3.3, 2.3.4, 2.3.5, 2.3.7 单独作值, 2.4.1, 2.6.3.3 单独取作, 2.6.3.3 仅允许在, 2.1.4.2 普通运行期值, 2.7.2.5
-names | d | 2.7.3.1 禁止在泛型, 2.2.2 禁止在已建对象, 2.6.3.3 普通方法内, 2.6.3.3 目标若为, 7.3.1, 3.5.3 不提供
+names | d | 2.1.2.1 禁止引用, 2.7.3.1 禁止在泛型, 2.2.2 禁止在已建对象, 2.6.3.3 普通方法内, 2.6.3.3 目标若为, 7.3.1, 3.5.3 不提供
 names | q | 2.1.1.4, 2.3.1, 2.3.2, 2.3.3, 2.3.4, 2.3.5, 2.4.1, 2.4.2, 2.6.3.3, 2.7.2.5, 2.7.3.1, 6.2.1, 7.3.1
 constants | d | 1.6.4, 2.1.4.1, 2.5 实参除类型外, 3.6.3, 3.5.3 step
 constants | q | 2.1.4.1, 3.6.3
@@ -113,10 +113,10 @@ goals | d | 2.1.2.4, 3.1.1, 3.2.1, 3.2.3, 3.2.4 共同类型, 3.6.2, 6.1.1, 6.4.
 goals | q | 2.1.2.4, 2.6.2, 3.1.1, 3.2.1, 3.2.3, 3.6.1, 3.6.2, 6.1.1, 6.4
 goals | m | 3.1.2 Variant(, 3.1.2 Array(, 3.1.2 Dictionary(, 3.1.2 try_from
 calls | d | 1.4.2, 2.1.2.1 无默认式, 2.1.2.2, 2.1.4.2, 2.7.2.1, 2.7.2.3, 2.7.3.2, 3.1.2, 3.2.4, 3.3.1, 3.3.2, 3.5.1, 3.5.4, 4.4.2
-calls | d | 6.2.2
+calls | d | 6.2.2, 6.3.1.3 写在没有标
 calls | q | 2.1.2.1, 2.1.2.2, 2.1.4.2, 2.6.3.1, 2.7.2.1, 2.7.2.3, 2.7.3.2, 2.7.3.3, 3.1.2, 3.2.4, 3.3.1, 3.3.2, 3.5.1, 3.5.4, 6.2.2
 calls | m | 3.1.2, 3.3 f(, 3.3 .call(
-functions | d | 2.6.3.1 不能直接充当, 2.7.2.4, 3.2.2 自身未定签名, 3.3.3, 3.3.4, 3.3.5
+functions | d | 6.3.3 结果没有原生表示, 2.6.3.1 不能直接充当, 2.7.2.4, 3.2.2 自身未定签名, 3.3.3, 3.3.4, 3.3.5
 functions | q | 2.7.2.4, 3.2.2, 3.3.3, 3.3.4, 3.3.5, 6.3.3
 functions | m | 3.3
 tests | d | 3.1.3, 3.7.1.2
@@ -125,7 +125,7 @@ tests | m | 3.1.3
 tasks | d | 3.4, 5.1.2.1, 5.2.2.1
 tasks | q | 3.4, 5.3, 6.3.4
 tasks | m | 3.4
-engine | d | 6.6.2, 6.6.3.2, 7.1.2 路径逐段核对, 7.1.2 没有按名公开, 7.1.2 能确认目标, 7.1.2 共享修改, 7.1.2 性能提示
+engine | d | 6.6.2, 6.6.3.1, 6.6.3.2, 7.1.2 路径逐段核对, 7.1.2 没有按名公开, 7.1.2 引擎类自己, 7.1.2 实参按, 7.1.2 能确认目标, 7.1.2 共享修改, 7.1.2 性能提示
 engine | q | 6.2.3, 6.3.2.2, 6.6.2, 6.6.3.1, 7.1.2
 engine | m | 5.1.2 Node.new, 5.1.2 instantiate, 6, 2.6.1 get_ref
 places | d | 2.1.2.3, 3.5.5
@@ -142,7 +142,7 @@ declarations | q | 2.1.1.1, 2.1.1.2, 2.1.1.5, 2.1.3, 2.2, 2.4.3, 2.4.4, 2.4.5, 2
 classes | d | 2.2.3 早读, 2.1.1.5 抽象类禁止, 5.1.1, 5.1.2.2
 classes | q | 2.2.4, 5.1.1, 5.1.2, 5.2
 classes | m | 5.1.2, 2.1.4
-files | d | 2.5 未命中
+files | d | 2.5 未命中, 6.6.3.2 必等环
 files | q | 6.6.3.2
-scenes | d | 2.1.1.6, 5.1.2.2 静态已知某场景, 6.3.1.4 能确认的场景, 6.5.1.3 按已知根类型, 6.6.1, 6.6.2.3, 6.6.3.1, 7.1.2
+scenes | d | 2.1.1.6, 5.1.2.2 静态已知某场景, 6.3.1.4 能确认的场景, 6.5.1.3 按已知根类型, 6.6.1, 6.6.2.3, 7.1.2
 scenes | q | 2.1.1.6, 6.6.1

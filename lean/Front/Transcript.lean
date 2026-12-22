@@ -85,6 +85,29 @@ def transcript : Codec Transcript :=
 
 end Wire
 
+/-! ## The file of a transcript
+
+Its first word is a hash of the language's words. With another list of them each number of
+a name stands for another one, and nothing in the rest would say so. -/
+
+/-- FNV-1a over the words, each with a line break (C++: transcript.cpp). -/
+def wordsHash : UInt32 :=
+  words.foldl (init := 0x811C9DC5) fun h w =>
+    (w ++ "\n").foldl (init := h) fun h c => (h ^^^ c.val) * 0x01000193
+
+def Transcript.toFile (t : Transcript) : ByteArray :=
+  Wire.transcript.put t (Codec.word.put wordsHash .empty)
+
+def Transcript.ofFile (bytes : ByteArray) : Except String Transcript :=
+  match Codec.word.get bytes 0 with
+  | .refused _ => .error "it is empty"
+  | .ok hash next =>
+    if hash ≠ wordsHash then
+      .error "it was written with another list of the language's words, so its numbers stand for other names; write it again"
+    else match Wire.transcript.get bytes next with
+      | .refused place => .error s!"the bytes from {place} on are not what Front.Transcript writes"
+      | .ok t next => if next = bytes.size then .ok t else .error s!"there is something after its end at {next}"
+
 /-! ## The project that a transcript tells of -/
 
 /-- The call for `i` may ask `q`. -/
