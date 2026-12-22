@@ -32,11 +32,12 @@ def textOf (Γ : List Ty) (i : Nat) : Option (Form Γ string) :=
   | some t => some (of1 (Library.value_text · t) (.arg i h))
   | none => none
 
-/-- `direct value.text` of each, joined by `ask text.concat`. -/
-def joined (Γ : List Ty) : Option (Form Γ string) :=
+/-- `direct value.text` of each, joined by `ask text.concat`, with `between` between two. -/
+def joined (Γ : List Ty) (between : String := "") : Option (Form Γ string) :=
+  let and_ (a b : Form Γ string) := of2 Library.text_concat a b
   match (List.range Γ.length).filterMap (textOf Γ) with
   | [] => none
-  | x :: xs => some (xs.foldl (of2 Library.text_concat) x)
+  | x :: xs => some (xs.foldl (fun a b => and_ (if between.isEmpty then a else and_ a (.text between)) b) x)
 
 /-- An operation on `n` values, each of any type. -/
 def onAny (n : Nat) (result : Ty) (form : (ts : List Ty) → Option (Form ts result)) : Entry where
@@ -55,15 +56,17 @@ def onAny (n : Nat) (result : Ty) (form : (ts : List Ty) → Option (Form ts res
 A method such as `rpc` or `emit_signal` takes what comes after its parameters as one array
 of Variants. -/
 
-/-- The operands from the `first` on, which are Variants, in a new array. -/
+/-- The operands from the `first` on, each as a Variant, in a new array. -/
 def gathered (Γ : List Ty) (first : Nat) : Option (Form Γ (.builtin .bareArray)) :=
   have at_ : (Γ ++ [(.array .variant : Ty)])[Γ.length]? = some (.array .variant) := by simp
   let rec push : List Nat → Option (Form (Γ ++ [.array .variant]) (.builtin .bareArray))
     | [] => some (of1 (Library.container_bare · (.array .variant) (.builtin .bareArray)) (.arg Γ.length at_))
-    | i :: is =>
-      if h : (Γ ++ [(.array .variant : Ty)])[i]? = some .variant then
-        (push is).map (.seq (of2 (Library.array_push · .variant) (.arg Γ.length at_) (.arg i h)))
-      else none
+    | i :: is => match h : (Γ ++ [(.array .variant : Ty)])[i]? with
+      | some t =>
+        let item : Form (Γ ++ [.array .variant]) .variant :=
+          if v : t = .variant then .arg i (v ▸ h) else of1 (Library.variant_of · t) (.arg i h)
+        (push is).map (.seq (of2 (Library.array_push · .variant) (.arg Γ.length at_) item))
+      | none => none
   (push ((List.range Γ.length).drop first)).map (.keep (.row (Library.array_new · .variant) .nil))
 
 /-- An operation on `self`, on operands of the types `ps`, and on any number of Variants, which
@@ -81,13 +84,15 @@ def onRest (self ps : List Ty) (result : Ty) (form : (Γ : List Ty) → Form Γ 
 
 def object : Ty := .cls (.engine Front.Word.Object) []
 
-/-- The same object, seen as an `Object` and only lent, so nothing is copied: `op[view
-Object](op[borrow](x))`. Whoever asks for it knows that `t` is a class, an interface, a scene,
-or a parameter below one of them. -/
-def asObject {Γ : List Ty} (t : Ty) (x : Form Γ t) : Form Γ object :=
-  let lent : Row [t] t := { name := `borrow, lent := [0], loads := true, op := fun _ _ => pure .borrow }
-  let seen : Row [t] object := { name := `view, lent := [0], loads := true, op := fun _ r => pure (.view r) }
+/-- The value, seen as a `t` and only lent, so nothing is copied: `op[view T](op[borrow](x))`.
+Whoever asks for it knows that its type goes up to `t`. -/
+def lentAs {Γ : List Ty} {s : Ty} (t : Ty) (x : Form Γ s) : Form Γ t :=
+  let lent : Row [s] s := { name := `borrow, lent := [0], loads := true, op := fun _ _ => pure .borrow }
+  let seen : Row [s] t := { name := `view, lent := [0], loads := true, op := fun _ r => pure (.view r) }
   of1 (fun _ => seen) (of1 (fun _ => lent) x)
+
+/-- For a class, an interface, a scene, or a parameter below one of them. -/
+def asObject {Γ : List Ty} (t : Ty) (x : Form Γ t) : Form Γ object := lentAs object x
 
 /-! ## Numbers -/
 
@@ -212,8 +217,10 @@ def sameType (t : Ty) : Form [t, t] bool :=
 def written (t : Ty) : List Entry :=
   match t with
   | .builtin .int => [.plain [int] _ (.arg 0), .plain [float] _ (of1 Library.intOfFloat (.arg 0)),
+      .plain [string] int (of1 (request · `String.to_int [] [0]) (.arg 0)),
       .plain [bool] _ (.if_ (.arg 0) (.int 1) (.int 0))]
-  | .builtin .float => [.plain [float] _ (.arg 0), .plain [int] _ (of1 Library.floatOfInt (.arg 0))]
+  | .builtin .float => [.plain [float] _ (.arg 0), .plain [int] _ (of1 Library.floatOfInt (.arg 0)),
+      .plain [string] float (of1 (request · `String.to_float [] [0]) (.arg 0))]
   | .builtin .bool => [.plain [bool] _ (.arg 0), .plain [int] _ (negated (of2 (core .eqInt) (.arg 0) (.int 0)))]
   | _ => []
 
@@ -242,10 +249,17 @@ def narrowed {Γ : List Ty} (b : Builtin) : (e : Builtin) → Form Γ (.builtin 
     | _ => x
   | _, x => x
 
+/-- The type is that of a packed array. -/
+def isPacked : Ty → Bool
+  | .builtin b => b.elem?.isSome
+  | _ => false
+
+/-- `a[i]`. Of an array of packed arrays a request gives the item (methods.txt, 4.4.4). -/
 def indexArray (t : Ty) : Index (.array t) where
   key := int
   value := t
-  read := of2 (Library.array_at · t) (.arg 0) (place (.arg 1) (of1 (Library.array_size · t) (.arg 0)))
+  read := of2 (if isPacked t then (Library.packed_item · t) else (Library.array_at · t)) (.arg 0)
+    (place (.arg 1) (of1 (Library.array_size · t) (.arg 0)))
   write := some (of3 (Library.array_at_write · t) (.arg 0) (place (.arg 1) (of1 (Library.array_size · t) (.arg 0))) (.arg 2))
 
 def indexPacked (b e : Builtin) : Index (.builtin b) where
@@ -276,5 +290,120 @@ def index : (r : Ty) → Option (Index r)
         (of2 (Library.array_admit · .variant) (of1 asArray (.arg 0)) (.arg 2))) }
   | .builtin b => b.elem?.map (indexPacked b)
   | _ => none
+
+/-! ## Methods by hand -/
+
+/-- A method of `self` that has no type variables. -/
+def onSelf (self : Ty) (params : List Ty) (result : Ty) (f : Form (self :: params) result) (changes : Bool := false) : Entry where
+  receiver := fun _ => [self]
+  params := fun _ => params
+  least := params.length
+  result := fun _ => result
+  changes := changes
+  form := fun _ given =>
+    if h : given = params.length then
+      have same : [self] ++ spread false params given = self :: params := by simp [spread, h]
+      some (same.symm ▸ f)
+    else none
+
+/-- `x.set(i, v)`, which is `x[i] = v`. -/
+def setAt {r : Ty} (x : Index r) : List Entry :=
+  (x.write.map fun w => onSelf r [x.key, x.value] .void w true).toList
+
+/-- `p.slice(begin, end)` of a packed array (§4.4.4). A negative end counts from the size, and
+both are brought into `[0, n]`. The engine reports an error where the first is behind the
+second (6b1d992, core/templates/vector.h:223-237), so then it gets the first twice. -/
+def slicePacked (b : Builtin) : List Entry :=
+  let P : Ty := .builtin b
+  let two : Form [P, int, int] P :=
+    .keep (of1 (Library.packed_size · P) (.arg 0)) <|
+    .keep (of2 Library.indexFrom (.arg 1) (.arg 3)) <|
+    .keep (of2 Library.indexFrom (.arg 2) (.arg 3)) <|
+    .keep (.if_ (of2 (core .ltInt) (.arg 4) (.int 0)) (.int 0)
+      (.if_ (of2 (core .ltInt) (.arg 3) (.arg 4)) (.arg 3) (.arg 4))) <|
+    .keep (.if_ (of2 (core .ltInt) (.arg 5) (.arg 6)) (.arg 6)
+      (.if_ (of2 (core .ltInt) (.arg 3) (.arg 5)) (.arg 3) (.arg 5))) <|
+    of3 (fun N => request N (.str (.mkSimple (N.builtin b)) "slice") [] [0]) (.arg 0) (.arg 6) (.arg 7)
+  [onSelf P [int, int] P two,
+   onSelf P [int] P (.on (.cons (.arg 0) (.cons (.arg 1) (.cons (of1 (Library.packed_size · P) (.arg 0)) .nil))) two)]
+
+/-- `d.merged(e, overwrite)`: `merge` on a copy (§4.5.1). -/
+def merged : Entry where
+  vars := 4
+  known := fun | .dict k v => some [k, v] | _ => none
+  receiver := fun | [k, v, _, _] => [.dict k v] | _ => []
+  params := fun | [_, _, j, u] => [.dict j u, bool] | _ => []
+  least := 1
+  result := fun | [k, v, _, _] => .dict k v | _ => .void
+  asks := [.into 2 0, .into 3 1]
+  form := fun
+    | [k, v, j, u], 1 => some (.keep (of1 (Library.dict_duplicate · k v) (.arg 0))
+        (.seq (of3 (Library.dict_merge · k v j u) (.arg 2) (.arg 1) (.bool false)) (.arg 2)))
+    | [k, v, j, u], 2 => some (.keep (of1 (Library.dict_duplicate · k v) (.arg 0))
+        (.seq (of3 (Library.dict_merge · k v j u) (.arg 3) (.arg 1) (.arg 2)) (.arg 3)))
+    | _, _ => none
+
+/-- The same on a bare dictionary. -/
+def bareMerged : Entry where
+  vars := 4
+  known := fun t => if t = .builtin .bareDict then some [.variant, .variant] else none
+  receiver := fun _ => [.builtin .bareDict]
+  params := fun | [_, _, j, u] => [.dict j u, bool] | _ => []
+  least := 1
+  result := fun _ => .builtin .bareDict
+  asks := [.into 2 0, .into 3 1]
+  form := fun
+    | [_, _, j, u], 1 => some (.keep copy (.seq (of3 (Library.dict_merge · .variant .variant j u) (.arg 2) (.arg 1) (.bool false))
+        (of1 bareDictionary (.arg 2))))
+    | [_, _, j, u], 2 => some (.keep copy (.seq (of3 (Library.dict_merge · .variant .variant j u) (.arg 3) (.arg 1) (.arg 2))
+        (of1 bareDictionary (.arg 3))))
+    | _, _ => none
+where
+  copy {Γ : List Ty} : Form (.builtin .bareDict :: Γ) (.dict .variant .variant) :=
+    of1 (Library.dict_duplicate · .variant .variant) (of1 asDictionary (.arg 0))
+
+/-- `null` as a `Variant`: the `None` of any `X?`, for which the conversion is there. -/
+def null {Γ : List Ty} : Form Γ .variant := of1 (Library.variant_of · (.option bool)) (.row makeNone .nil)
+
+/-- Methods of a bare dictionary that find a key. The engine finds it in its own way there, so
+they go by rows of their own (§3.5.2 point 2). -/
+def byKey (n : NameId) : List Entry :=
+  let D : Ty := .builtin .bareDict
+  let orElse : Form [D, .variant, .variant] .variant := .case (of2 Library.dict_raw_get (.arg 0) (.arg 1)) (fun _ => .option)
+    (.cons (.seq (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) (.arg 2)) (.cons (.arg 3) .nil))
+  match n with
+  | Front.Word.get =>
+    [onSelf D [.variant] (.option .variant) (of2 Library.dict_raw_get (.arg 0) (.arg 1)),
+     onSelf D [.variant, .variant] .variant
+      (.case (of2 Library.dict_raw_get (.arg 0) (.arg 1)) (fun _ => .option) (.cons (.arg 2) (.cons (.arg 3) .nil)))]
+  | Front.Word.has => [onSelf D [.variant] bool (of2 Library.dict_raw_has (.arg 0) (.arg 1))]
+  | Front.Word.has_all => [onSelf D [.builtin .bareArray] bool (of2 (request · `Dictionary.has_all [] [0, 1]) (.arg 0) (.arg 1))]
+  | Front.Word.erase => [onSelf D [.variant] bool (of2 Library.dict_raw_erase (.arg 0) (.arg 1)) true]
+  | Front.Word.set =>
+    [onSelf D [.variant, .variant] bool (.seq (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) (.bool true)) true]
+  -- The default of a `Variant` is `NIL` (§2.2).
+  | Front.Word.get_or_add =>
+    [onSelf D [.variant, .variant] .variant orElse true,
+     onSelf D [.variant] .variant (.on (.cons (.arg 0) (.cons (.arg 1) (.cons null .nil))) orElse) true]
+  | _ => []
+
+/-- Methods of containers that the script cannot read. -/
+def byHand (self : Ty) (n : NameId) : List Entry :=
+  match self, n with
+  | .array t, Front.Word.get => [onSelf (.array t) [int] (.option t) (of2 (Library.array_get · t) (.arg 0) (.arg 1))]
+  | .array t, Front.Word.set => setAt (indexArray t)
+  | .builtin .bareArray, Front.Word.get =>
+    [onSelf (.builtin .bareArray) [int] (.option .variant) (of2 (Library.array_get · .variant) (of1 asArray (.arg 0)) (.arg 1))]
+  | .builtin .bareArray, Front.Word.set => ((index (.builtin .bareArray)).map setAt).getD []
+  | .dict .., Front.Word.merged => [merged]
+  | .builtin .bareDict, Front.Word.merged => [bareMerged]
+  | .builtin .bareDict, n => byKey n
+  | .builtin b, n =>
+    match b.elem?, n with
+    | some e, Front.Word.get => [onSelf (.builtin b) [int] (.builtin e) (indexPacked b e).read]
+    | some e, Front.Word.set => setAt (indexPacked b e)
+    | some _, Front.Word.slice => slicePacked b
+    | _, _ => []
+  | _, _ => []
 
 end Check.Builtin

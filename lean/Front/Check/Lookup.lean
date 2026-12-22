@@ -1,4 +1,4 @@
-import Front.Check.Host
+import Front.Check.Scenes
 
 /-
 How the checker finds what the language has under a name, an operator or a type. A name is
@@ -21,43 +21,6 @@ engine's functions, which the view knows. -/
 @[inline] def under (table : Array (List Entry)) (n : NameId) : List Entry :=
   if h : n.toNat < table.size then table[n.toNat] else []
 
-/-! ### Methods of a bare dictionary that find a key
-
-The engine finds a key in its own way there, so these go by rows of their own (§3.5.2
-point 2). -/
-
-/-- A method of a bare dictionary. -/
-def onDictionary (params : List Ty) (result : Ty) (changes : Bool) (f : Form (.builtin .bareDict :: params) result) : Entry where
-  known := fun t => if t = .builtin .bareDict then some [] else none
-  receiver := fun _ => [.builtin .bareDict]
-  params := fun _ => params
-  least := params.length
-  result := fun _ => result
-  changes := changes
-  form := fun _ given =>
-    if h : given = params.length then
-      have same : [.builtin .bareDict] ++ spread false params given = .builtin .bareDict :: params := by simp [spread, h]
-      some (same.symm ▸ f)
-    else none
-
-/-- Not here: `has_all`, and `get_or_add(k)`, which gives the default of a Variant. -/
-def byKey (n : NameId) : List Entry :=
-  let get {Γ : List Ty} (d : Form Γ (.builtin .bareDict)) (k : Form Γ .variant) := of2 Library.dict_raw_get d k
-  let D : Ty := .builtin .bareDict
-  let orElse : Form [D, .variant, .variant] .variant := .case (get (.arg 0) (.arg 1)) (fun _ => .option)
-    (.cons (.seq (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) (.arg 2)) (.cons (.arg 3) .nil))
-  match n with
-  | Front.Word.get =>
-    [onDictionary [.variant] (.option .variant) false (get (.arg 0) (.arg 1)),
-     onDictionary [.variant, .variant] .variant false
-      (.case (get (.arg 0) (.arg 1)) (fun _ => .option) (.cons (.arg 2) (.cons (.arg 3) .nil)))]
-  | Front.Word.has => [onDictionary [.variant] bool false (of2 Library.dict_raw_has (.arg 0) (.arg 1))]
-  | Front.Word.erase => [onDictionary [.variant] bool true (of2 Library.dict_raw_erase (.arg 0) (.arg 1))]
-  | Front.Word.set =>
-    [onDictionary [.variant, .variant] bool true (.seq (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) (.bool true))]
-  | Front.Word.get_or_add => [onDictionary [.variant, .variant] .variant true orElse]
-  | _ => []
-
 /-- A bare `Callable`, of which nothing is known but that it can be called (§3.3). The view has
 its other methods. -/
 def ofCallable (n : NameId) : List Entry :=
@@ -72,19 +35,23 @@ def ofCallable (n : NameId) : List Entry :=
 
 /-- The methods `receiver.n(...)`: those of its type that fit it, as `flatten` fits an `int??`
 and no `int?`. `Entry.known` gives the type variables that the receiver settles. -/
-def methods (receiver : Ty) (n : NameId) : List Entry :=
+def methods (receiver : Ty) (n : NameId) (around : Around := {}) : List Entry :=
   let found := match receiver with
     | .option _ => under Table.optionMethods n
     | .result .. => under Table.resultMethods n
     | .array _ => under Table.arrayMethods n
     | .dict .. => under Table.dictMethods n
     | .builtin .bareArray => under Table.bareArrayMethods n
-    | .builtin .bareDict => under Table.bareDictMethods n ++ byKey n
+    | .builtin .bareDict => under Table.bareDictMethods n
     | .builtin .string => under Table.textMethods n
     | .builtin .bareCallable => ofCallable n
+    | .signal _ ps => ofSignal ps n around
+    | .task r => ofTask r n around
+    | .packedScene t => ofScene t n
+    | .func .. => ofFunction receiver n around.argument
     | .builtin b => if b.elem?.isSome then under Table.packedMethods n else []
     | _ => []
-  found.filter fun e => (e.known receiver).isSome
+  (found ++ byHand receiver n).filter fun e => (e.known receiver).isSome
 
 /-- `floor(T)` and alike: on an `int`, on a `float`, and on the values of the engine that have
 a method of the name (§3.5.3). -/
@@ -113,12 +80,39 @@ def snappedInt (l r : Builtin) : Option Entry := do
 def toInt (name : String) : Entry :=
   .plain [float] _ (of1 Library.intOfFloat (.row (Host.row (r := float) fun _ => .str `util name) (.cons (.arg 0) .nil)))
 
+/-- `is_instance_valid(x)`: false for `None`. Of a `Variant`, the engine tells. -/
+def isValid : Entry where
+  vars := 1
+  params := id
+  least := 1
+  result := fun _ => bool
+  form := fun
+    | [.variant], 1 => some (of1 (request · `util.is_instance_valid [] [0]) (.arg 0))
+    | [.option t], 1 => if Host.isObject t then
+        some (.case (.arg 0) (fun _ => .option) (.cons (.bool false) (.cons (alive t (.arg 1)) .nil))) else none
+    | [t], 1 => if Host.isObject t then some (alive t (.arg 0)) else none
+    | _, _ => none
+where
+  alive {Γ : List Ty} (t : Ty) (x : Form Γ t) : Form Γ bool := of1 Library.rt_object_alive (asObject t x)
+
+/-- `PI`, `TAU`, `INF` and `NAN`. -/
+def constant (n : NameId) : Option (Form [] float) :=
+  match n with
+  | Front.Word.PI => some (.float 0x400921FB54442D18)
+  | Front.Word.TAU => some (.float 0x401921FB54442D18)
+  | Front.Word.INF => some (.float 0x7FF0000000000000)
+  | Front.Word.NAN => some (.float 0x7FF8000000000000)
+  | _ => none
+
 /-- The functions of the language that `n(...)` calls with this many arguments. -/
-def called (n : NameId) (given : Nat) : List Entry :=
+def called (n : NameId) (given : Nat) (around : Around := {}) : List Entry :=
   if !isFunction n then [] else
   match n with
   | Front.Word.str => [onAny given string joined]
   | Front.Word.print => [onAny given .void fun ts => (joined ts).map (of1 Library.rt_print)]
+  | Front.Word.printt => [onAny given .void fun ts => (joined ts "\t").map (of1 Library.rt_print)]
+  | Front.Word.prints => [onAny given .void fun ts => (joined ts " ").map (of1 Library.rt_print)]
+  | Front.Word.is_instance_valid => [isValid]
   | Front.Word.print_debug => [onAny given .void fun ts => (joined ts).map (of1 Library.rt_print_debug)]
   | Front.Word.print_stack => [.plain [] _ (.row Library.rt_print_stack .nil)]
   | Front.Word.get_stack => [.plain [] _ (.row Library.rt_stack .nil)]
@@ -142,9 +136,26 @@ def called (n : NameId) (given : Nat) : List Entry :=
       (floats ++ ints).map fun v => Host.one [.builtin v, .builtin v] (.builtin v) (Host.named v "snapped")
   | Front.Word.snappedi => [snappedInt .int .int, snappedInt .float .int, snappedInt .int .float, snappedInt .float .float].filterMap id
   | Front.Word.range => range
+  | Front.Word.load => [load around.wanted]
   | n => under Table.functions n
 
 /-! ## Operators -/
+
+/-- `<` and its kin on two of one type that has parts, or of a type parameter. -/
+def ordered (op : BinaryOp) : Entry where
+  vars := 1
+  params := fun | [t] => [t, t] | _ => []
+  least := 2
+  result := fun _ => bool
+  asks := [.has 0 .ord]
+  form := fun
+    | [t], 2 => match op with
+      | .less => some (of2 (Library.value_less · t) (.arg 0) (.arg 1))
+      | .lessEqual => some (of2 (Library.value_at_most · t) (.arg 0) (.arg 1))
+      | .greater => some (of2 (Library.value_less · t) (.arg 1) (.arg 0))
+      | .greaterEqual => some (of2 (Library.value_at_most · t) (.arg 1) (.arg 0))
+      | _ => none
+    | _, _ => none
 
 /-- `l op r` where the types alone decide it. -/
 def byTypes (op : BinaryOp) : (l r : Ty) → List Entry
@@ -161,7 +172,8 @@ def byTypes (op : BinaryOp) : (l r : Ty) → List Entry
     | .in_, .dict .. => [Table.in__T_Dictionary]
     | .in_, .builtin .bareDict => [Table.in__Variant_Dictionary]
     | .add, .array _ => if l matches .array _ then [Table.add_Array_Array] else []
-    | .equal, _ => if l = r ∧ !(l matches .enum_ .. | .cls .. | .iface .. | .packedScene _ | .variant | .void)
+    | .less, _ | .lessEqual, _ | .greater, _ | .greaterEqual, _ => if l = r then [ordered op] else []
+    | .equal, _ => if l = r ∧ !(l matches .cls .. | .iface .. | .packedScene _ | .variant | .void)
         then [.plain [l, l] _ (sameType l)] else []
     | .notEqual, _ => if l = r ∧ !(l matches .enum_ .. | .cls .. | .iface .. | .packedScene _ | .variant | .void)
         then [.plain [l, l] _ (negated (sameType l))] else []
@@ -274,16 +286,42 @@ def unary (op : UnaryOp) (t : Side) : Option Entry :=
     else some e
   | _ => none
 
+/-- `T(x)` for any `x` that a value of the engine can stand for. -/
+def encoded (t : Ty) (row : Names → (x : Ty) → Row [x] t) : Entry where
+  vars := 1
+  params := id
+  least := 1
+  result := fun _ => t
+  asks := [.has 0 .toVariant]
+  form := fun
+    | [x], 1 => some (of1 (row · x) (.arg 0))
+    | _, _ => none
+
+/-- `P(xs)`. Of a bare array each item is converted when it runs (§6.1.2 point 1). -/
+def packedFrom (b : Builtin) : List Entry :=
+  match b.elem? with
+  | none => []
+  | some e =>
+    [.plain [.array (.builtin e)] _ (of1 (Library.packed_from_array · (.builtin b) (.builtin e)) (.arg 0)),
+     .plain [.builtin .bareArray] _ (of1 (Library.packed_from_array · (.builtin b) .variant) (of1 asArray (.arg 0)))]
+
 /-- `T(...)` for a type that the language makes itself. -/
 def explicit (t : Ty) : List Entry :=
   match t with
-  | .variant => [{ vars := 1, params := id, least := 1, result := fun _ => .variant, form := fun
-      | [t], 1 => some (of1 (Library.value_encode · t) (.arg 0))
-      | _, _ => none }]
-  | .builtin b => written t ++ Table.explicit b
+  | .variant => [encoded .variant Library.value_encode]
+  | .builtin .bareArray => [encoded _ Library.value_encode_array]
+  | .builtin .bareDict => [encoded _ Library.value_encode_dict]
+  | .builtin b => written t ++ Table.explicit b ++ packedFrom b
   -- One without fields. The engine's take any number, a script's only those of its cases.
   | .enum_ (.engine o n) [] => [.plain [int] (.enum_ (.engine o n) []) (.openEnum (.arg 0))]
   | .enum_ (.script _) _ => [.plain [int] t (of1 (Library.enum_of · t) (.arg 0))]
+  | _ => []
+
+/-- `T.n(...)` for a function that the type `T` has by itself: `Task.delay`. `T.try_from`
+belongs to every type, and to calls (§6.4.1). -/
+def statics (t : Front.Named) (n : NameId) (around : Around := {}) : List Entry :=
+  match t with
+  | .task => ofTasks n around
   | _ => []
 
 /-! ## What the lookups find -/

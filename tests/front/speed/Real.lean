@@ -15,10 +15,11 @@ first asked for, with the types that are not written among them. Then each body 
 the slice, twenty times, and the least time counts. For each project:
 
 - the headers: how many answers, and the time for all of them;
-- the bodies: their nodes, and what the slice found out of them. A node is known if it has a
+- the bodies: their nodes, and what the checker found out of them. A node is known if it has a
   type, or stands for a type or a function; of the statements no node counts. The rest is
-  what the slice leaves out, and all that has no type for that reason;
-- the nanoseconds a node of all nodes, known or not.
+  what no part does yet, and all that has no type for that reason;
+- the nanoseconds a node of all nodes, known or not;
+- the errors, and apart from them the places where a part is missing (`--detail` says which).
 
 Facts come through the bytes of Front.Wire, as from C++ but without the call; with
 `--facts-ready` each is decoded once and remembered, to show what the bytes cost.
@@ -53,6 +54,7 @@ def namesOf (v : DeclView) : Names where
   param p := s!"X{p.idx}"
   builtin := Sample.builtinName
   field n := v.fact (.text n)
+  own what d := s!"{what}.script.{d.file}.{d.path}"
   weight := weight 64
   parts _ := []
   conversionError := .void
@@ -90,7 +92,7 @@ def withSelf (c : Cx) : W Cx := do
 def typeOf (v : DeclView) (d : DeclId) (e : Syntax.Expr) : Option View :=
   let c := contextOf v (namesOf v) d (.body ⟨d, .init⟩)
   let (c, code) := withSelf c {}
-  match ((((expr c e).run v { code }).slot e.id)).type with
+  match ((((Walk.expr c e).seq (c.value e.id)).run v { code }).slot e.id).got.type with
   | .ok t => some t
   | .error _ => none
 
@@ -131,7 +133,7 @@ unsafe def load (t : Transcript) (files : Array FileInput) (ready : Bool) : IO P
     | .cls c => match heads[c]? with | some h => ((v.header? (.cls c) h.interfaces).map (·.1)).getD default | none => default
     | .iface c => match heads[c]? with | some h => ((v.header? (.iface c) h.interfaces).map (·.1)).getD default | none => default
     | .type d p =>
-      let written := (heads[d]?).bind fun h => (v.decl? d).bind fun e => ((e.parts.zip h.types).find? (·.1 == p)).bind (·.2)
+      let written := (heads[d]?).bind (·.typeOf p)
       match written with
       | some t => ((v.header? (.type d p) (.written t)).map (·.1)).getD none
       | none =>
@@ -143,7 +145,7 @@ unsafe def load (t : Transcript) (files : Array FileInput) (ready : Bool) : IO P
     | .legal _ => true
     | i => (inferInstance : Inhabited i.Ans).default
   let item (i : Front.Item) : i.Ans := unsafeBaseIO do
-    if (← busy.get).contains i then return (← self.get).onCycle i
+    if (← busy.get).contains i then return Front.onCycle i
     recall known i fun _ => do
       busy.modify (·.insert i)
       let a := work (← self.get) i
@@ -182,15 +184,48 @@ def runBody (v : DeclView) (N : Names) (b : Body) (code : Emit.Writer) : St :=
   match b.id, b.tree with
   | ⟨_, .func⟩, t | ⟨_, .getter⟩, t => suite c v t (params s)
   | ⟨_, .setter⟩, (_, t) => suite c v t s
-  | ⟨_, .init⟩, e | ⟨_, .default _⟩, e => (expr c e).run v s
+  | ⟨_, .init⟩, e | ⟨_, .default _⟩, e => (Walk.expr c e).run v s
   | ⟨_, .annotation _⟩, _ => s
 
-/-- The calls whose operation the language or the engine has and the table has not. -/
-def lacking (s : St) : Nat :=
-  s.slots.foldl (fun k x => match x.callee with | .error (.syntax n) => if n == notListed then k + 1 else k | _ => k) 0
+/-- The part that is missing, if the report says that. -/
+def missingPart (d : Diag) : Option String :=
+  match d.issue with
+  | .internal m => if m.endsWith ": not written yet" then (m.splitOn ":").head? else none
+  | _ => none
+
+mutual
+
+/-- How many operations in the code are one of `which`. -/
+def asks (which : UInt32 → Bool) : Code → Nat
+  | .atom _ => 0
+  | .values es | .jump _ es | .ret es => asksIn which es
+  | .op o es _ => (match o with | .ask r => if which r then 1 else 0 | _ => 0) + asksIn which es
+  | .let_ _ a b | .seq a b => asks which a + asks which b
+  | .scope _ e | .await e _ | .fail _ e | .replace _ e => asks which e
+  | .case e arms => asks which e + asksArms which arms
+  | .join defs e => asksDefs which defs + asks which e
+  | .gap _ parts => asksIn which parts
+
+def asksIn (which : UInt32 → Bool) : List Code → Nat
+  | [] => 0
+  | e :: es => asks which e + asksIn which es
+
+def asksArms (which : UInt32 → Bool) : List (String × List CoreE.EVar × Code) → Nat
+  | [] => 0
+  | (_, _, e) :: rest => asks which e + asksArms which rest
+
+def asksDefs (which : UInt32 → Bool) : List (CoreE.Label × List CoreE.JParam × Code) → Nat
+  | [] => 0
+  | (_, _, e) :: rest => asks which e + asksDefs which rest
+
+end
+
+/-- The copies of values that keep something alive, which the code makes. -/
+def copiesIn (s : St) : Nat :=
+  asks (fun r => (s.code.tables.requests.rows[r.toNat]?).any (·.name == "value.copy")) (s.code.fold (.values []))
 
 def knownIn (s : St) : Nat :=
-  s.slots.foldl (fun k x => match x with | { type := .ok _, .. } | { thing := .ok _, .. } => k + 1 | _ => k) 0
+  s.slots.foldl (fun k x => match x with | { got := .val _, .. } | { thing := .ok _, .. } => k + 1 | _ => k) 0
 
 /-- What is done for each body whatever is in it. -/
 @[noinline] def runEmpty (v : DeclView) (N : Names) (files : Array (Array Body)) : Nat :=
@@ -233,8 +268,17 @@ def shown (v : DeclView) (d : Diag) : String :=
     | .undeclared n | .notPub n => v.fact (.text n)
     | .overload ts _ => s!"{ts.map v.shownTy}"
     | .argCount a b c => s!"{a} to {b}, got {c}"
+    | .noOperator _ a b => s!"{v.shownTy a}, {v.shownTy b}"
+    | .noUnary _ a | .notIterable a => v.shownTy a
     | _ => ""
-  s!"{d.issue.code} {args}   {reprStr at_}"
+  let (of_, role) : String × String := match at_.piece with
+    | .body b => (nameOf v b.owner, (reprStr b.role).replace "CoreK.Role." "")
+    | _ => ("", "head")
+  let spot := (reprStr at_.spot).replace "CoreK.Spot." ""
+  s!"{d.issue.code} {args}   at {of_} {role} {spot}"
+where
+  nameOf (v : DeclView) (d : DeclId) : String :=
+    s!"{v.fact (.path d.file)}:{(((v.fact (.decl d)).bind (·.name)).map fun n => v.fact (.text n)).getD "-"}"
 
 unsafe def main (args : List String) : IO UInt32 := do
   let errors := args.contains "--errors"
@@ -277,31 +321,36 @@ unsafe def main (args : List String) : IO UInt32 := do
     let _ ← IO.lazyPure fun _ => runFiles p.watched (namesOf p.watched) p.bodies
     let rows ← IO.lazyPure fun _ => runFiles p.view (namesOf p.view) p.bodies
     let name := path.fileStem.getD a
-    IO.println s!"{name}{"".pushn ' ' (10 - name.length)}{pad good 5} of {pad p.items.size 5}{pad (headers / 1000000) 5} |{pad count 7}{pad nodes 9}{pad (100 * found.1 / nodes) 6} % |{pad (least / nodes) 6}{pad (allocs / nodes) 6} |{pad found.2.2.length 5}"
+    IO.println s!"{name}{"".pushn ' ' (10 - name.length)}{pad good 5} of {pad p.items.size 5}{pad (headers / 1000000) 5} |{pad count 7}{pad nodes 9}{pad (100 * found.1 / nodes) 6} % |{pad (least / nodes) 6}{pad (allocs / nodes) 6} |{pad (found.2.2.filter (missingPart · |>.isNone)).length 5}"
     let questions := (← p.asked.get).fold (fun k _ n => k + n) 0
     let alone := (← eachBody p.view p.bodies).filter (·.1 > 1) |>.qsort fun a b => a.2 < b.2
     let (mn, mt) := alone[alone.size / 2]?.getD (0, 0)
     let (sn, st) := alone.back?.getD (0, 0)
-    let missing := p.bodies.foldl (fun k f => f.foldl (fun k b => k + lacking (runBody p.view (namesOf p.view) b {})) k) 0
-    IO.println s!"            {least / 1000000} ms for all; one body: {mt / 1000} µs the median ({mn} nodes), {st / 1000} µs the slowest ({sn} nodes); {100 * questions / nodes} questions for 100 nodes; {missing} calls of operations that the table lacks"
+    let copies := p.bodies.foldl (fun k f => f.foldl (fun k b => k + copiesIn (runBody p.view (namesOf p.view) b {})) k) 0
+    let (gaps, faults) := found.2.2.partition fun d => (missingPart d).isSome
+    IO.println s!"            {least / 1000000} ms for all; one body: {mt / 1000} µs the median ({mn} nodes), {st / 1000} µs the slowest ({sn} nodes); {100 * questions / nodes} questions for 100 nodes; {100 * copies / nodes} copies for 100 nodes; {gaps.length} places without their part"
     if args.contains "--detail" then
       let mut why : Std.HashMap Nat Nat := {}
       for f in p.bodies do for b in f do
         for x in (runBody p.view (namesOf p.view) b {}).slots do
-          if let .error r := x.type then
+          if let .error r := x.got.type then
             if let .error _ := x.thing then
               let k := match r with
-                | .syntax n => if n == 0xFFFFFFFF then 0 else if n == notListed then 1 else if n ≥ 0xFFFF0000 then (n - 0xFFFF0000).toNat else 2
+                | .syntax n => if n == 0xFFFFFFFF then 0 else 2
                 | .item _ => 3 | .here _ => 4 | _ => 5
               why := why.insert k (why.getD k 0 + 1)
       for (k, n) in (why.toArray.qsort fun a b => a.2 > b.2).toList.take 24 do
         let what := match k with
-          | 0 => "never looked at" | 1 => "not in the table" | 2 => "syntax" | 3 => "a header or type failed" | 4 => "after an error" | 5 => "?"
-          | k => s!"Slice.lean:{k}"
+          | 0 => "never looked at" | 2 => "syntax" | 3 => "a header or type failed" | 4 => "at an error or a missing part, or behind it" | _ => "?"
         IO.println s!"    {pad (1000 * n / nodes) 5} of 1000 nodes: {what}"
       IO.println s!"    of that {(e1 - e0) / nodes} ns for the start of a body ({empty} names), {rows.2.1} types in Σ"
       let asked := (← p.asked.get).toArray.qsort fun a b => a.2 > b.2
       for (k, n) in asked.toList.take 24 do IO.println s!"    {pad (100 * n / nodes) 6} per 100 nodes: {k}"
+      let mut parts : Std.HashMap String Nat := {}
+      for d in gaps do
+        let k := (missingPart d).getD ""
+        parts := parts.insert k (parts.getD k 0 + 1)
+      for (k, n) in parts.toArray.qsort (fun a b => a.2 > b.2) do IO.println s!"    {pad n 6} places need the part {k}"
     if errors then
-      for d in found.2.2.reverse.take 2000 do IO.println s!"    {shown p.view d}"
+      for d in faults.reverse.take 2000 do IO.println s!"    {shown p.view d}"
   return 0

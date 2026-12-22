@@ -778,7 +778,7 @@ import SyntaxKinds
 Written by {SCRIPT}, whose head says what is here. Do not edit.
 -/
 
-{fresh.lean_check(REPO, SCRIPT, [METHODS, LIBRARY], path)}
+{fresh.lean_check(REPO, SCRIPT, [METHODS, LIBRARY, "src/compiler/body/gen_library.py"], path)}
 set_option linter.unusedVariables false
 
 namespace Check.Builtin.Table
@@ -830,7 +830,7 @@ TYPES = ["void", "Variant", "Array", "Dictionary", "PackedScene", "Result", "Tas
          "PackedByteArray", "PackedInt32Array", "PackedInt64Array", "PackedFloat32Array", "PackedFloat64Array",
          "PackedStringArray", "PackedVector2Array", "PackedVector3Array", "PackedVector4Array", "PackedColorArray"]
 # Declarations and members that a rule speaks of.
-SPOKEN_OF = ["Object", "RefCounted", "Resource", "Node", "WeakRef", "Script", "ConversionError", "CancelReason", "new", "_init",
+SPOKEN_OF = ["Error", "Object", "RefCounted", "Resource", "Node", "WeakRef", "Script", "ConversionError", "CancelReason", "new", "_init",
              "_static_init", "readonly"]
 # What methods.txt calls a method that a program declares.
 ANY = {"f", "m", "try_m"}
