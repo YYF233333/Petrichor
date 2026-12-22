@@ -1,0 +1,182 @@
+# §6.2 and §6.4.2: methods of texts and of the engine's values, with the
+# defaults of their arguments, and the forms of `%`. See README.md: Godot can run
+# this text without each `@reflect`.
+
+#> 6.2.1: parts of a text
+#> needs Godot
+#> call parts()
+#>   World Wor lo, World Hello
+#>   Hello Hello World Hello, W
+#>   World ["a", "", "b"] ["a", "b"] ["a", ",b"] ["a,", "b"]
+#>   ["a", "b", "c"] ["a b"] 3
+#>   file.txt txt res://dir/file res://dir file
+@reflect func parts() -> void:
+	var s := "Hello, World"
+	print(s.substr(7), " ", s.substr(7, 3), " ", s.substr(3, 100), " ", s.substr(0, 5))
+	print(s.left(5), " ", s.left(-7), " ", s.right(5), " ", s.left(8))
+	print(s.get_slice(", ", 1), " ", "a,,b".split(","), " ", "a,,b".split(",", false), " ", "a,,b".split(",", true, 1), " ", "a,,b".rsplit(",", true, 1))
+	print("abc".split(), " ", "a b".split(","), " ", "a,b,c".get_slice_count(","))
+	var path := "res://dir/file.txt"
+	print(path.get_file(), " ", path.get_extension(), " ", path.get_basename(), " ", path.get_base_dir(), " ", path.get_file().get_basename())
+
+
+#> 6.2.1: a text changed
+#> needs Godot
+#> call changed()
+#>   Hell0, W0rld heLLo Hello!, World Hello
+#>   [a b] [ a b] [a b ] [xa] [ax]
+#>   HELLO hello Hello World hello_world helloWorld HelloWorld
+#>   ..7 7.. 007 1.50 -007
+#>   ababab cba ->x x
+@reflect func changed() -> void:
+	var s := "Hello, World"
+	print(s.replace("o", "0"), " ", "hello".replacen("L", "L"), " ", s.insert(5, "!"), " ", s.erase(5, 7))
+	print("[", " a b ".strip_edges(), "] [", " a b ".strip_edges(false), "] [", " a b ".strip_edges(true, false), "] [", "xxxa".trim_prefix("xx"), "] [", "axxx".trim_suffix("xx"), "]")
+	print("Hello".to_upper(), " ", "Hello".to_lower(), " ", "hello_world".capitalize(), " ", "HelloWorld".to_snake_case(), " ", "hello_world".to_camel_case(), " ", "hello_world".to_pascal_case())
+	print("7".lpad(3, "."), " ", "7".rpad(3, "."), " ", "7".pad_zeros(3), " ", "1.5".pad_decimals(2), " ", "-7".pad_zeros(3))
+	print("ab".repeat(3), " ", "abc".reverse(), " ", "x".indent("->"), " ", "\t\tx".dedent())
+
+
+#> 6.2.1: questions to a text
+#> needs Godot
+#> call asked()
+#>   12 false true true true false
+#>   4 8 -1 8 4 2 1
+#>   true false true false true true
+#>   255 5 -42 12.5 97
+#>   -1 0 -1 1 1.0 true
+@reflect func asked() -> void:
+	var s := "Hello, World"
+	print(s.length(), " ", s.is_empty(), " ", s.contains("lo, "), " ", s.begins_with("Hell"), " ", s.ends_with("ld"), " ", s.contains("hello"))
+	print(s.find("o"), " ", s.find("o", 5), " ", s.find("x"), " ", s.rfind("o"), " ", s.rfind("o", 7), " ", s.count("o"), " ", s.count("o", 5))
+	print("a.txt".match("*.txt"), " ", "a.TXT".match("*.txt"), " ", "a.TXT".matchn("*.txt"), " ", "1.5".is_valid_int(), " ", "-15".is_valid_int(), " ", "1.5".is_valid_float())
+	print("ff".hex_to_int(), " ", "101".bin_to_int(), " ", "-42".to_int(), " ", "12.5".to_float(), " ", "abc".unicode_at(0))
+	print("a".casecmp_to("b"), " ", "a".nocasecmp_to("A"), " ", "a2".naturalnocasecmp_to("a10"), " ", "a2".casecmp_to("a10"), " ", "abc".similarity("abc"), " ", "ac".is_subsequence_of("abc"))
+
+
+#> 6.2.1: a text for another language, and from bytes
+#> needs Godot
+#> call escaped()
+#>   a%20b%26c a b&c &lt;b&gt; <b>
+#>   a\nb\"c true a\"b
+#>   [97, 195, 169] aé YcOp aé
+#>   900150983cd24fb0d6963f7d28e17f72 0102ff
+@reflect func escaped() -> void:
+	print("a b&c".uri_encode(), " ", "a%20b%26c".uri_decode(), " ", "<b>".xml_escape(), " ", "&lt;b&gt;".xml_unescape())
+	print("a\nb\"c".c_escape(), " ", "a\\nb".c_unescape() == "a\nb", " ", "a\"b".json_escape())
+	print("aé".to_utf8_buffer(), " ", "aé".to_utf8_buffer().get_string_from_utf8(), " ", Marshalls.utf8_to_base64("aé"), " ", Marshalls.base64_to_utf8("YcOp"))
+	print("abc".md5_text(), " ", PackedByteArray([1, 2, 255]).hex_encode())
+
+
+#> 3.5.1e5 6.2.1: whole numbers in a format
+#> call format_int()
+#>   42|   42|42   |00042|+42|-0042
+#>   ff|FF|10|A|B|0000ff
+#>   3|-3|   42|100%
+@reflect func format_int() -> void:
+	print("%d|%5d|%-5d|%05d|%+d|%05d" % [42, 42, 42, 42, 42, -42])
+	print("%x|%X|%o|%c|%c|%06x" % [255, 255, 8, 65, "B", 255])
+	print("%d|%d|%*d|%d%%" % [3.9, -3.9, 5, 42, 100])
+
+
+#> 3.5.1e5 6.2.1: other numbers, texts and values in a format
+#> call format_other()
+#>   1.500000|3.14|   3.142|2.5     |-0003.14|+1.0
+#>   a|<null>|[1, "x"]|true|1.0|(1, 2)
+#>   |    a|a    |
+#>   (1.000000, 2.500000)|(1.0, 2.5)|( 1.00,  2.50)
+#>   [1, 2] one 5 %
+@reflect func format_other() -> void:
+	print("%f|%.2f|%8.3f|%-8.1f|%08.2f|%+.1f" % [1.5, 3.14159, 3.14159, 2.5, -3.14159, 1])
+	print("%s|%s|%s|%s|%s|%s" % ["a", null, [1, "x"], true, 1.0, Vector2i(1, 2)])
+	print("|%5s|%-5s|" % ["a", "a"])
+	print("%v|%.1v|%5.2v" % [Vector2(1, 2.5), Vector2(1, 2.5), Vector2(1, 2.5)])
+	print("%s" % [[1, 2]], " ", "%s" % "one", " ", "%d" % 5, " ", "%%" % [])
+
+
+#> 3.5.1e5: values that do not match their format
+#> call wrong_one("%d")
+#>   ! FormatArgs at `form % [one]`
+#> call wrong_one("%d %d")
+#>   ! FormatArgs at `form % [one]`
+#> call wrong_one("no place")
+#>   ! FormatArgs at `form % [one]`
+#> call wrong_one("%y")
+#>   ! FormatArgs at `form % [one]`
+#> call wrong_one("%s")
+#>   one
+#> call wrong_one("%s %")
+#>   ! FormatArgs at `form % [one]`
+@reflect func wrong_one(form: String) -> void:
+	var one := "one"
+	print(form % [one])
+
+
+#> 6.2.1 6.4.2a: `format` puts values in by name, and `String` has its own functions for numbers
+#> needs Godot
+#> call formatted()
+#>   Ann is 7 Ann is 7 {b}
+#>   3.14 3.141593 ff 1010 1.50 KiB
+@reflect func formatted() -> void:
+	print("{name} is {age}".format({"name": "Ann", "age": 7}), " ", "{0} is {1}".format(["Ann", 7]), " ", "{b}".format({"a": 1}))
+	print(String.num(3.14159265, 2), " ", String.num(3.14159265, 6), " ", String.num_int64(255, 16), " ", String.num_int64(10, 2), " ", String.humanize_size(1536))
+
+
+#> 6.4.2a: floats, short where they can be
+#> call floats()
+#>   0.1 0.3 0.33333333333333 1.0 100.0
+#>   1000000000000000.0 0.00001 123456.789 -2.5
+#>   inf -inf nan 0.0
+@reflect func floats() -> void:
+	print(0.1, " ", 0.1 + 0.2, " ", 1.0 / 3.0, " ", 1.0, " ", 1e2)
+	print(1e15, " ", 0.00001, " ", 123456.789, " ", -2.5)
+	print(INF, " ", -INF, " ", NAN, " ", -0.0)
+
+
+#> 6.4.2a: the engine's values as texts
+#> call values()
+#>   (1.5, 2.0) (1, 2) (1.0, 2.0, 3.0) (1, 2, 3, 4)
+#>   [P: (0.0, 1.0), S: (2.0, 3.0)] (1.0, 0.0, 0.0, 1.0) (0, 0, 0, 1)
+#>   [X: (1.0, 0.0), Y: (0.0, 1.0), O: (0.0, 0.0)]
+#>   a/b:c abc RID(0)
+@reflect func values() -> void:
+	print(Vector2(1.5, 2), " ", Vector2i(1, 2), " ", Vector3(1, 2, 3), " ", Vector4i(1, 2, 3, 4))
+	print(Rect2(0, 1, 2, 3), " ", Color.RED, " ", Quaternion())
+	print(Transform2D())
+	print(NodePath("a/b:c"), " ", &"abc", " ", RID())
+
+
+#> 6.2.1: vectors
+#> needs Godot
+#> call vectors()
+#>   5.0 25.0 (0.6, 0.8) (3.0, 4.0)
+#>   11.0 -2.0 2.82842707633972 8.0
+#>   (0.6, 0.8) (1.5, 2.0) (4.0, -3.0) (1.0, 0.0)
+#>   (2.0, 3.0) (3, 8) (2.0, 1.0) (3.0, 2.0)
+#>   0 1 true (0.0, 1.0)
+@reflect func vectors() -> void:
+	var a := Vector2(3, 4)
+	var b := Vector2(1, 2)
+	print(a.length(), " ", a.length_squared(), " ", a.normalized(), " ", a.limit_length(10))
+	print(a.dot(b), " ", b.cross(a), " ", a.distance_to(b), " ", a.distance_squared_to(b))
+	print(a.limit_length(), " ", a.lerp(Vector2(0, 0), 0.5), " ", a.orthogonal(), " ", Vector2.RIGHT)
+	print((a + b) / 2, " ", Vector2i(1, 2) * Vector2i(3, 4), " ", a - Vector2(1, 3), " ", a / Vector2(1, 2))
+	print(b.min_axis_index(), " ", b.max_axis_index(), " ", a.is_equal_approx(Vector2(3, 4)), " ", Vector2(1, 0).rotated(PI / 2).snapped(Vector2(0.5, 0.5)))
+
+
+#> 6.2.1: colors, rectangles and transforms
+#> needs Godot
+#> call shapes()
+#>   ff8000ff ff8000 (1.0, 0.0, 0.0, 1.0) true
+#>   (1.0, 0.0, 0.0, 0.5) (0.5, 0.0, 0.0, 1.0) 255
+#>   true false (3.0, 4.0) 12.0 true
+#>   [P: (-1.0, -1.0), S: (5.0, 6.0)] [P: (1.0, 1.0), S: (2.0, 3.0)] [P: (0.0, 0.0), S: (9.0, 9.0)]
+#>   (4.0, 6.0) (1.0, 2.0) (1.0, 1.0, 1.0)
+@reflect func shapes() -> void:
+	print(Color("ff8000").to_html(), " ", Color("ff8000").to_html(false), " ", Color("red"), " ", Color.html_is_valid("#fff"))
+	print(Color(Color.RED, 0.5), " ", Color.RED.darkened(0.5), " ", Color.RED.r8)
+	var r := Rect2(0, 0, 3, 4)
+	print(r.has_point(Vector2(1, 1)), " ", r.has_point(Vector2(3, 4)), " ", r.end, " ", r.get_area(), " ", r.intersects(Rect2(2, 2, 5, 5)))
+	print(r.grow(1), " ", r.intersection(Rect2(1, 1, 5, 5)), " ", r.expand(Vector2(9, 9)))
+	var t := Transform2D(0, Vector2(3, 4))
+	print(t * Vector2(1, 2), " ", t.affine_inverse() * Vector2(4, 6), " ", Basis() * Vector3(1, 1, 1))

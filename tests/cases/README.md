@@ -81,7 +81,8 @@ the host lets go of the object; what is seen then does not count.
 A line `#> needs Godot` directly below the first one marks a case whose result
 depends on what the engine does by itself, beyond making, holding and freeing
 objects, its values and containers, signals and frames: on its nodes, scenes and
-files, on scripts put on an object, or on calls by name. A runner that has
+files, on scripts put on an object, on calls by name, or on a function or a
+method of a value that the specification leaves to the engine. A runner that has
 neither Godot nor a model of these leaves out the cases with this line.
 
 A line `#> written with CR LF` in the same place asks the runner to write the
