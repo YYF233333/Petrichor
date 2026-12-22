@@ -90,12 +90,21 @@ def annotation : Get Annotation := tree Annotation.ofRaw?
 def typing : Get Typing := tagged fun
   | 0 => type.map .written
   | 1 => expr.map .inferred
-  | 2 => nothing .omitted
+  | 2 => (plain loc.option).map .omitted
   | _ => refuse
 
+def param : Get Head.Param :=
+  ((plain paramWords).pair (option type)).map
+    fun ((loc, name, default, elided, rest), type) => { loc, name, type, default, elided, rest }
+
+def field : Get Syntax.Field := tree Field.ofRaw?
+def accessor : Get Syntax.Accessor := tree Accessor.ofRaw?
+
 def head : Get Head :=
-  ((list typeParam).pair ((option base).pair ((list type).pair (list (option type))))).map
-    fun (typeParams, extends_, interfaces, types) => { typeParams, extends_, interfaces, types }
+  ((list typeParam).pair ((option base).pair ((list type).pair ((option type).pair ((list param).pair
+    ((list field).pair ((list accessor).pair (option expr)))))))).map
+    fun (typeParams, extends_, interfaces, type, params, fields, accessors, init) =>
+      { typeParams, extends_, interfaces, type, params, fields, accessors, init }
 
 def body : (r : Role) → Get r.Tree
   | .func | .getter => block
@@ -104,7 +113,8 @@ def body : (r : Role) → Get r.Tree
   | .annotation _ => annotation
 
 def source : (i : Item) → Get i.Source
-  | .alias .. | .const _ => expr
+  | .alias .. => expr
+  | .const _ => option expr
   | .base _ => option base
   | .params _ => list typeParam
   | .cls _ | .iface _ => list type
@@ -116,6 +126,14 @@ def source : (i : Item) → Get i.Source
 def item : Get ((i : Item) × i.Source) := (plain Wire.item).dependent source
 
 def cycle : Get (List ((i : Item) × i.Source)) := list item
+
+def pieceSource : (p : Out.Piece) → Get p.Source
+  | .decl _ => head
+  | .body b => body b.role
+
+def probe : Get ProbeInput :=
+  (((plain Wire.piece).dependent pieceSource).pair (plain Codec.word)).map
+    fun (⟨piece, source⟩, node) => { piece, source, node }
 
 def directive : Get Directive :=
   ((plain (Wire.declId.pair Codec.nat)).pair annotation).map

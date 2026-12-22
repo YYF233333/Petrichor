@@ -40,7 +40,7 @@ form of its items.
   enum_decl, enum_case      Item.enum, EnumValue, EnumCase
   field_list, field         Field
   accessors, named_acc      Accessor
-  annotation, directive,    Annotation, before a declaration in its Annotations;
+  annotation, export_group, Annotation, before a declaration in its Annotations;
   warning_range_directive     standing alone, `.annotation` of the sort around it
   annotation_arg            Expr, for a type that is no expression Expr.type
   path, type_path,          TypePath, TypeSegment; in an expression Expr.name,
