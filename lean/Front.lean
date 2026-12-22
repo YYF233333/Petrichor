@@ -45,6 +45,8 @@ import Front.Check.Const
 import Front.Check.Conv
 import Front.Check.Form
 import Front.Check.Here
+import Front.Check.Shape
+import Front.Check.Goal
 import Front.Check.Entry
 import Front.Check.Lookup
 import Front.Check.Host

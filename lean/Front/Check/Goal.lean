@@ -1,0 +1,344 @@
+import Front.Check.Conv
+import Front.Check.Shape
+import Front.Proof.Common
+import Types.Dec.Common
+import Types.Proof.Dec.Common
+import Types.Proof.Dec.Shape
+
+/-
+How a value that waits becomes one of a type (§3.2.1), and which type it gets where nobody
+wants one (§3.2.3).
+
+- `Build s t`: how a `t` is made of an `s`. `fit` finds it and reports each part that does
+  not fit, at that part; `Build.run` writes it. Whoever has one can only write it for the
+  parts of an `s`, so the code is of the type that was found.
+- `together`: the type that the sources have in common, as the type layer decides it.
+-/
+
+namespace Check
+open Types CoreK Out
+open Front (DeclView)
+
+/-! ## How it becomes a value of a type -/
+
+/-- What an array literal becomes, and what that wants of its items. -/
+inductive ArrayFor : Ty → Ty → Type where
+  | array {t : Ty} : ArrayFor (.array t) t
+  | packed {b c : Builtin} (h : b.elem? = some c) : ArrayFor (.builtin b) (.builtin c)
+  | bare : ArrayFor (.builtin .bareArray) .variant
+
+inductive DictFor : Ty → Ty → Ty → Type where
+  | dict {k v : Ty} : DictFor (.dict k v) k v
+  | bare : DictFor (.builtin .bareDict) .variant .variant
+
+mutual
+
+inductive Build : Shape → Ty → Type where
+  | val {n : UInt32} {s : View} {o : Origin} {t : Ty} (h : How s.ty t) : Build (.val n s o) t
+  | none {n : UInt32} {t : Ty} : Build (.none n) (.option t)
+  | nil {n : UInt32} : Build (.none n) .variant
+  | some {n : UInt32} {s : Shape} {t : Ty} (b : Build s t) : Build (.some n s) (.option t)
+  | ok {n : UInt32} {s : Shape} {a e : Ty} (b : Build s a) : Build (.ok n s) (.result a e)
+  | err {n : UInt32} {s : Shape} {a e : Ty} (b : Build s e) : Build (.err n s) (.result a e)
+  | array {n : UInt32} {es : List Shape} {t e : Ty} (f : ArrayFor t e) (bs : BuildAll es e) : Build (.array n es) t
+  | dict {n : UInt32} {ks vs : List Shape} {t k v : Ty} (f : DictFor t k v) (bs : BuildAll ks k) (cs : BuildAll vs v) :
+      Build (.dict n ks vs) t
+  /-- Its shape is inside the layers of `Option`, which go around it (§3.2.1). -/
+  | wrap {s : Shape} {t : Ty} (b : Build s t) : Build s (.option t)
+  /-- First what it is by itself, and that converted: a new array for a `Variant`. -/
+  | then_ {s : Shape} {u t : Ty} (b : Build s u) (h : How u t) : Build s t
+  | cond {n : UInt32} {x y : Shape} {t : Ty} (a : Build x t) (b : Build y t) : Build (.cond n x y) t
+
+inductive BuildAll : List Shape → Ty → Type where
+  | nil {t : Ty} : BuildAll [] t
+  | cons {s : Shape} {ss : List Shape} {t : Ty} (b : Build s t) (bs : BuildAll ss t) : BuildAll (s :: ss) t
+
+end
+
+/-! ## Finding it -/
+
+/-- Both, each with its own errors. -/
+@[inline] def _root_.Out.Judge.both {σ α β : Type} [Info σ] (j : Judge σ α) (k : Judge σ β) : Judge σ (α × β) where
+  run v s := match j.run v s, k.run v s with
+    | (.ok a, ds), (.ok b, es) => (.ok (a, b), ds ++ es)
+    | (.error r, ds), (_, es) | (.ok _, ds), (.error r, es) => (.error r, ds ++ es)
+  known {v w s t c} m l h := by
+    have hj := @j.known v w s t
+    have hk := @k.known v w s t
+    rcases e : j.run v s with ⟨a | a, ds⟩ <;> rcases f : k.run v s with ⟨b | b, es⟩ <;> simp only [e, f] at h hj hk
+    · cases h
+    · cases h
+    · cases h
+    · rcases e' : j.run w t with ⟨a' | a', ds'⟩ <;> rcases f' : k.run w t with ⟨b' | b', es'⟩ <;> simp only [e', f'] at hj hk ⊢
+      · simpa using hj m l rfl
+      · simpa using hj m l rfl
+      · simpa using hk m l rfl
+      · have := hj m l rfl
+        have := hk m l rfl
+        simp_all
+  quiet {v w s t} m l := by
+    have q := (j.quiet m l).append (k.quiet m l)
+    rcases e : j.run v s with ⟨a | a, ds⟩ <;> rcases f : k.run v s with ⟨b | b, es⟩ <;>
+      rcases e' : j.run w t with ⟨a' | a', ds'⟩ <;> rcases f' : k.run w t with ⟨b' | b', es'⟩ <;>
+      simpa only [e, f, e', f'] using q
+
+/-- Where the code is, for the places of errors. -/
+structure Where where
+  piece : Piece
+  Δ     : Env := []
+
+def Where.at_ (w : Where) (n : UInt32) : Place := ⟨w.piece, .node n⟩
+
+/-- The source has a form that the type layer decides on. -/
+def shapedSrc (H : Hier) (Δ : Env) : Src → Bool
+  | .val _ t => t == .void || shapedTy H Δ t
+  | .none => true
+  | .some g | .ok g | .err g => shapedSrc H Δ g
+  | .array es => es.attach.all fun ⟨e, _⟩ => shapedSrc H Δ e
+  | .dict ks vs => (ks.attach.all fun ⟨e, _⟩ => shapedSrc H Δ e) && vs.attach.all fun ⟨e, _⟩ => shapedSrc H Δ e
+
+theorem shapedSrc_sound {H : Hier} {Δ : Env} : ∀ {g : Src}, shapedSrc H Δ g = true → ShapedSrc H Δ g
+  | .val _ t, h => .val fun n => (shapedTy_iff ..).mp (by simpa [shapedSrc, n] using h)
+  | .none, _ => .none
+  | .some g, h => .some (shapedSrc_sound (by simpa [shapedSrc] using h))
+  | .ok g, h => .ok (shapedSrc_sound (by simpa [shapedSrc] using h))
+  | .err g, h => .err (shapedSrc_sound (by simpa [shapedSrc] using h))
+  | .array es, h => .array fun e m => shapedSrc_sound (by simp only [shapedSrc, List.all_eq_true] at h; exact h ⟨e, m⟩ (List.mem_attach ..))
+  | .dict ks vs, h => by
+    simp only [shapedSrc, Bool.and_eq_true, List.all_eq_true] at h
+    exact .dict (fun e m => shapedSrc_sound (h.1 ⟨e, m⟩ (List.mem_attach ..))) fun e m => shapedSrc_sound (h.2 ⟨e, m⟩ (List.mem_attach ..))
+
+/-- `common`, where the type layer has decided it: on types that a project can have. Others
+come from no checked code. -/
+def commonIn (Δ : Env) (gs : List Src) (v : DeclView) : Option Ty :=
+  if shapedEnv v.hier Δ && gs.all (shapedSrc v.hier Δ) then common v.hier Δ gs else none
+
+theorem fitReads_header {own : DeclId → Bool} {Δ : Env} : ∀ t : Ty, ∀ i ∈ Front.fitReads own Δ t, Front.IsHeader i
+  | .option t, i, m | .array t, i, m | .task t, i, m | .settled t, i, m => fitReads_header t i (by simpa only [Front.fitReads] using m)
+  | .dict a b, i, m | .result a b, i, m => by
+    simp only [Front.fitReads, List.mem_append] at m
+    exact m.elim (fitReads_header a i) (fitReads_header b i)
+  | .void, i, m | .variant, i, m | .builtin _, i, m | .cls .., i, m | .iface .., i, m | .struct_ .., i, m | .enum_ .., i, m
+  | .packedScene _, i, m | .func .., i, m | .signal .., i, m | .record .., i, m | .param _, i, m => by
+    simp only [Front.fitReads, List.mem_append] at m
+    exact m.elim (Front.lows_header _ _ _ _ i) (Front.lows_header _ _ _ _ i)
+
+mutual
+
+theorem srcReads_header {own : DeclId → Bool} {Δ : Env} : ∀ g : Src, ∀ i ∈ Front.srcReads own Δ g, Front.IsHeader i
+  | .val _ t, i, m => fitReads_header t i (by simpa only [Front.srcReads] using m)
+  | .none, _, m => by simp [Front.srcReads] at m
+  | .some g, i, m | .ok g, i, m | .err g, i, m => srcReads_header g i (by simpa only [Front.srcReads] using m)
+  | .array es, i, m => srcsReads_header es i (by simpa only [Front.srcReads] using m)
+  | .dict ks vs, i, m => by
+    simp only [Front.srcReads, List.mem_append] at m
+    exact m.elim (srcsReads_header ks i) (srcsReads_header vs i)
+
+theorem srcsReads_header {own : DeclId → Bool} {Δ : Env} : ∀ gs : List Src, ∀ i ∈ Front.srcsReads own Δ gs, Front.IsHeader i
+  | [], _, m => by simp [Front.srcsReads] at m
+  | g :: gs, i, m => by
+    simp only [Front.srcsReads, List.mem_append] at m
+    exact m.elim (srcReads_header g i) (srcsReads_header gs i)
+
+end
+
+/-- The form of a type rests on facts alone. -/
+theorem shapedTy_same {v w : DeclView} (f : v.fact = w.fact) (Δ : Env) (t : Ty) : shapedTy v.hier Δ t = shapedTy w.hier Δ t :=
+  Bool.eq_iff_iff.mpr <| by
+    rw [shapedTy_iff, shapedTy_iff]
+    exact ⟨Front.shape_same f, Front.shape_same f.symm⟩
+
+theorem shapedSrc_same {v w : DeclView} (f : v.fact = w.fact) (Δ : Env) : ∀ g : Src, shapedSrc v.hier Δ g = shapedSrc w.hier Δ g
+  | .val _ t => by simp only [shapedSrc, shapedTy_same f]
+  | .none => by simp only [shapedSrc]
+  | .some g | .ok g | .err g => by simp only [shapedSrc]; exact shapedSrc_same f Δ g
+  | .array es => by
+    simp only [shapedSrc]
+    congr 1
+    funext ⟨e, m⟩
+    exact shapedSrc_same f Δ e
+  | .dict ks vs => by
+    simp only [shapedSrc]
+    congr 2 <;> (funext ⟨e, m⟩; exact shapedSrc_same f Δ e)
+
+theorem shapedEnv_same {v w : DeclView} (f : v.fact = w.fact) (Δ : Env) : shapedEnv v.hier Δ = shapedEnv w.hier Δ := by
+  simp only [shapedEnv, shapedTy_same f]
+
+theorem common_reads (Δ : Env) (gs : List Src) : ReadsOnly (Front.commonReads Δ gs) (commonIn Δ gs) where
+  firm v i m := by rcases srcsReads_header gs i m with ⟨d, rfl⟩ | ⟨d, rfl⟩ <;> rfl
+  same {v w} h o := by
+    have own : (fun d => (v.decl? d).isSome) = fun d => (w.decl? d).isSome := funext fun d => by simp only [Front.decl_same h.facts]
+    refine ⟨by simp only [Front.commonReads, own], ?_⟩
+    unfold commonIn
+    rw [shapedEnv_same h.facts, show gs.all (shapedSrc v.hier Δ) = gs.all (shapedSrc w.hier Δ) from
+      congrArg gs.all (funext (shapedSrc_same h.facts Δ))]
+    split
+    · rename_i c
+      simp only [Bool.and_eq_true, List.all_eq_true] at c
+      have we := (shapedEnv_iff ..).mp c.1
+      have ws := fun g m => shapedSrc_sound (c.2 g m)
+      have ve := (shapedEnv_iff ..).mp ((shapedEnv_same h.facts Δ).trans c.1)
+      have vs := fun g m => shapedSrc_sound ((shapedSrc_same h.facts Δ g).trans (c.2 g m))
+      ext t
+      rw [common_iff h.shaped.1 Δ gs t ve vs, common_iff h.shaped.2 Δ gs t we ws]
+      exact Front.common_same h o
+    · rfl
+
+/-- The type that all sources have in common (§3.2.3); `none` if there is none. It rests on
+the headers of the classes in them. Most groups are of one type, and need no question. -/
+def commonOf (Δ : Env) (ss : List Shape) : Judge St (Option Ty) :=
+  match oneType (Shape.allSrcs ss) with
+  | some t => pure (some t)
+  | none => .rests (Front.commonReads Δ (Shape.allSrcs ss)) (commonIn Δ (Shape.allSrcs ss)) (common_reads Δ _)
+where
+  oneType : List Src → Option Ty
+    | .val _ t :: gs => if gs.all fun g => match g with | .val _ u => u == t | _ => false then some t else none
+    | _ => none
+
+/-- The type of `ss` together, or the error at the node `n`. -/
+def together (w : Where) (n : UInt32) (ss : List Shape) : Judge St Ty := do
+  match ← commonOf w.Δ ss with
+  | some t => return t
+  | none =>
+    -- Nothing in it has a type: `[]`, `[None]`.
+    if (Shape.allTypes ss).isEmpty then .refuse .untyped (w.at_ n)
+    else .refuse (.noCommonType (Shape.allTypes ss).eraseDups) (w.at_ n)
+
+mutual
+
+/-- How `s` becomes a `t`. Where a part does not, the error stands at that part, and each has
+its own. -/
+def fit (w : Where) : (s : Shape) → (t : Ty) → Judge St (Build s t)
+  | .val n s o, t => do
+    match ← convert { origin := o, at_ := w.at_ n, Δ := w.Δ, is := s.ty, wants := t } s.ty t with
+    | some h => return .val h
+    | none => .refuse (.mismatch s.ty t) (w.at_ n)
+  | .none _, .option _ => pure .none
+  | .none _, .variant => pure .nil
+  -- Alone it has no type that could become this one.
+  | .none n, _ => .refuse .untyped (w.at_ n)
+  | .cond _ a b, t => do
+    let (a, b) ← .both (fit w a t) (fit w b t)
+    return .cond a b
+  | .some _ s, .option t => return .some (← fit w s t)
+  | .some n s, t => alone n (.some n s) t
+  | .ok _ s, .result a _ => return .ok (← fit w s a)
+  | .err _ s, .result _ e => return .err (← fit w s e)
+  | .ok n s, .option t => return .wrap (← fit w (.ok n s) t)
+  | .err n s, .option t => return .wrap (← fit w (.err n s) t)
+  | .ok n s, t => .refuse (.mismatch (.result (s.types.headD .void) .void) t) (w.at_ n)
+  | .err n s, t => .refuse (.mismatch (.result .void (s.types.headD .void)) t) (w.at_ n)
+  | .array n es, .option t => return .wrap (← fit w (.array n es) t)
+  | .array _ es, .array t => return .array .array (← fitAll w es t)
+  | .array _ es, .builtin .bareArray => return .array .bare (← fitAll w es .variant)
+  | .array _ es, .variant => return .then_ (.array .bare (← fitAll w es .variant)) (.row (Library.variant_of · _))
+  | .array n es, .builtin b =>
+    match e : b.elem? with
+    | some c => do return .array (.packed e) (← fitAll w es (.builtin c))
+    | none => alone n (.array n es) (.builtin b)
+  | .array n es, t => alone n (.array n es) t
+  | .dict n ks vs, .option t => return .wrap (← fit w (.dict n ks vs) t)
+  | .dict _ ks vs, .dict k v => do
+    let (ks, vs) ← .both (fitAll w ks k) (fitAll w vs v)
+    return .dict .dict ks vs
+  | .dict _ ks vs, .builtin .bareDict => do
+    let (ks, vs) ← .both (fitAll w ks .variant) (fitAll w vs .variant)
+    return .dict .bare ks vs
+  | .dict _ ks vs, .variant => do
+    let (ks, vs) ← .both (fitAll w ks .variant) (fitAll w vs .variant)
+    return .then_ (.dict .bare ks vs) (.row (Library.variant_of · _))
+  | .dict n ks vs, t => alone n (.dict n ks vs) t
+termination_by s t => (sizeOf s, sizeOf t)
+where
+  /-- It has no place in a `t`, so it needs a type of its own, which then does not convert:
+  a `T?`, an array or a dictionary goes to no other form of type. -/
+  alone (n : UInt32) (s : Shape) (t : Ty) : Judge St (Build s t) := do
+    let u ← together w n [s]
+    .refuse (.mismatch u t) (w.at_ n)
+
+def fitAll (w : Where) : (ss : List Shape) → (t : Ty) → Judge St (BuildAll ss t)
+  | [], _ => pure .nil
+  | s :: ss, t => do
+    let (b, bs) ← .both (fit w s t) (fitAll w ss t)
+    return .cons b bs
+termination_by ss t => (sizeOf ss, sizeOf t)
+
+end
+
+/-! ## Writing it -/
+
+/-- A row that gives the same value at another type, at no cost: an `Array[Variant]` as an
+`Array` (§6.1.2). -/
+def seenAs (s t : Ty) (_ : Names) : Row [s] t := { name := `view, op := fun _ r => pure (.view r), moves := true }
+
+/-- A new array with these items. Nobody has the array yet, so a bare one is filled as an
+`Array[Variant]` and becomes an `Array` when it is complete. -/
+def ArrayFor.run (N : Names) (loc : Loc) : {t e : Ty} → ArrayFor t e → List (Val e) → W (Val t)
+  | _, _, .array, xs => filled xs
+  | _, _, .packed (b := b) (c := c) _, xs => do
+    let a ← (Library.packed_new N (.builtin b)).run N .nil loc
+    xs.forM fun x => do let _ ← (Library.packed_push N (.builtin b) (.builtin c)).run N (.cons a (.cons x .nil)) loc
+    return a
+  | _, _, .bare, xs => do (seenAs (.array .variant) _ N).run N (.cons (← filled xs) .nil) loc
+where
+  filled {e : Ty} (xs : List (Val e)) : W (Val (.array e)) := do
+    let a ← (Library.array_new N e).run N .nil loc
+    xs.forM fun x => do let _ ← (Library.array_push N e).run N (.cons a (.cons x .nil)) loc
+    return a
+
+/-- `None` as a `Variant` is that of any `X?`, for which the conversion is there. -/
+def nullVariant (N : Names) (loc : Loc) : W (Val .variant) := do
+  let none ← (makeNone (t := .builtin .bool) N).run N .nil loc
+  (Library.variant_of N (.option (.builtin .bool))).run N (.cons none .nil) loc
+
+def Mark.at_ {α : Type} (spot : Option Mark) (m : W α) : W α :=
+  match spot with
+  | some s => s.fill m
+  | none => m
+
+mutual
+
+/-- The value of the type that was found. Conversions run where the parts stand, one after
+the other as in the source, and what is made of them stands here. -/
+def Build.run (N : Names) (loc : UInt32 → Loc) : {s : Shape} → {t : Ty} → Build s t → Parts s → W (Val t)
+  | .val n .., _, .val h, .val v spot => Mark.at_ spot (h.run N (loc n) v)
+  | .none n, _, .none, _ => (makeNone N).run N .nil (loc n)
+  | .none n, _, .nil, _ => nullVariant N (loc n)
+  | .some n _, _, .some b, .some p => do (makeSome N).run N (.cons (← b.run N loc p) .nil) (loc n)
+  | .ok n _, _, .ok b, .ok p => do (makeOk N).run N (.cons (← b.run N loc p) .nil) (loc n)
+  | .err n _, _, .err b, .err p => do (makeErr N).run N (.cons (← b.run N loc p) .nil) (loc n)
+  | .array n _, _, .array f bs, .array ps => do
+    f.run N (loc n) (← bs.run N loc ps)
+  | .dict n _ _, _, .dict f bs cs, .dict ps qs => do
+    let ks ← bs.run N loc ps
+    let vs ← cs.run N loc qs
+    dict N (loc n) f ks vs
+  | s, _, .wrap b, p => do (makeSome N).run N (.cons (← b.run N loc p) .nil) (loc s.at_)
+  | s, _, .then_ b h, p => do h.run N (loc s.at_) (← b.run N loc p)
+  | .cond n _ _, _, .cond b d, .cond c x p y q spot => spot.fill do
+    let start := (← get).epoch
+    let yes ← x.finish (b.run N loc p) (loc n)
+    let after := (← get).epoch
+    let no ← y.finish (d.run N loc q) (loc n)
+    let later := (← get).epoch
+    modify ({ · with epoch := start })
+    if after ≠ x.epoch || later ≠ y.epoch || x.epoch ≠ start || y.epoch ≠ start then modify (·.ends)
+    c.choose N yes no (loc n)
+where
+  dict (N : Names) (loc : Loc) : {t k v : Ty} → DictFor t k v → List (Val k) → List (Val v) → W (Val t)
+    | _, k, v, .dict, ks, vs => filled N loc k v ks vs
+    | _, _, _, .bare, ks, vs => do (seenAs (.dict .variant .variant) _ N).run N (.cons (← filled N loc _ _ ks vs) .nil) loc
+  filled (N : Names) (loc : Loc) (k v : Ty) (ks : List (Val k)) (vs : List (Val v)) : W (Val (.dict k v)) := do
+    let d ← (Library.dict_new N k v).run N .nil loc
+    for (x, y) in ks.zip vs do let _ ← (Library.dict_set N k v).run N (.cons d (.cons x (.cons y .nil))) loc
+    return d
+
+def BuildAll.run (N : Names) (loc : UInt32 → Loc) : {ss : List Shape} → {t : Ty} → BuildAll ss t → PartsAll ss → W (List (Val t))
+  | _, _, .nil, .nil => pure []
+  | _, _, .cons b bs, .cons p ps => do
+    let x ← b.run N loc p
+    return x :: (← bs.run N loc ps)
+
+end
+
+end Check
