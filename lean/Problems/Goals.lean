@@ -6,6 +6,7 @@ import Types.Dec.Conv
 import Types.Dec.Common
 import Types.Dec.Shape
 import Types.Dec.Wf
+import Types.Dec.Cover
 import Migrate.Solve
 import Migrate.Check
 
@@ -124,5 +125,12 @@ def RoundGoal : Prop :=
 open Migrate in
 def FactsOkGoal : Prop :=
   ShapedTyGoal → ∀ H (P : Type) (F : Facts P), factsOk H F = true ↔ WfFacts H F
+
+/-! ## P50: whether a `match` covers everything -/
+
+open Match in
+def CoverGoal : Prop :=
+  ∀ (T : Type) (split : Split T), split.Clear → ∀ t (rows : List Row),
+    (∀ r ∈ rows, Fits split t r.2) → Covers split t rows (cover split t rows)
 
 end Problems
