@@ -6,7 +6,7 @@ block keep got uses [o, k]
 
 keep(Node, int) -> (int) {
 start(o: Node, k: int):
-    ask make(k) @L1_1_2 {
+    ask make(k) @keep#func_1 {
         made(m) -> got(m)
     }
 got(n: Node):

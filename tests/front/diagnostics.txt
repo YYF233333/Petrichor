@@ -53,7 +53,7 @@ cycle | error | item | declaration | the next one, or where a file waits for the
 needs_type | error | item, decl, body | name | - | name
 leaks | error | decl | name | the type's declaration | name
 annotation | error | decl | name | the one it excludes | name; why
-modifier | error | decl | name | - | which
+modifier | error | decl | name | - | which; whether it is missing
 signature | error | decl | name | - | type; the type wanted
 override | error | decl, scene | name | the member above | name; what differs
 unimplemented | error | decl | declaration | the members | names
@@ -351,6 +351,7 @@ unused_ignore | hint | show | the argument of the annotation | - | the name of t
 4.4.2 | 动态 `Variant` 不可直接 | no_operator | as 3.5.1
 4.5.2 | 对象须提供同步的 | not_iterable | as 3.7.3.1
 5.1.1.3 | 直接读取的槽仍为 `Empty`，报编译错误 | empty_slot | the name
+5.1.1.3 | 中间没有调用，就报编译错误 | empty_slot | the name
 5.1.2.1 | 禁止在其中任何位置使用 | await_place, try_place | the await, the ?
 5.1.2.2 | 若静态已知某场景挂载违约脚本 | mount | the node or resource
 5.1.2.2 | 具名配置仅限根静态类型 | no_member, not_pub, not_writable, duplicate, named_arg | the name; a path with / is a named_arg

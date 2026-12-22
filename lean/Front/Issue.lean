@@ -164,7 +164,9 @@ inductive Issue where
   /-- A type in a public declaration that is not public itself (§2.4). -/
   | leaks (name : NameId)
   | annotation (name : NameId) (why : Misuse)
-  | modifier (what : Modifier)
+  /-- A function has a modifier that it cannot have, or lacks one that it must
+  have (§2.2). -/
+  | modifier (what : Modifier) (missing : Bool)
   /-- A function whose signature a rule fixes: `_init`, `_static_init`, an
   accessor. -/
   | signature (is wants : Ty)
@@ -311,7 +313,7 @@ def code : Issue → String
   | .needsType _ => "needs_type"
   | .leaks _ => "leaks"
   | .annotation .. => "annotation"
-  | .modifier _ => "modifier"
+  | .modifier .. => "modifier"
   | .signature .. => "signature"
   | .override .. => "override"
   | .unimplemented _ => "unimplemented"
@@ -372,7 +374,7 @@ def severity : Issue → Severity
 
 def stands : Issue → Stands
   | .undeclared _ | .noMember .. | .ambiguousMember _ | .notPub _ | .duplicate _ | .inherited _
-  | .taken _ | .reserved _ | .needsType _ | .annotation .. | .modifier _ | .signature ..
+  | .taken _ | .reserved _ | .needsType _ | .annotation .. | .modifier .. | .signature ..
   | .override .. | .parentsClash _ | .enumOverflow | .namedArg _ | .leaks _ | .onreadyExport
   | .unassigned _ | .emptySlot _ | .twoMeanings _ | .laterCase _ => .name
   | .noOperator .. | .noUnary .. => .operator

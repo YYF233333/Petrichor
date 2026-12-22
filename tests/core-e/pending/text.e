@@ -12,25 +12,25 @@ request engine.call.Node.is_in_group(Node, StringName) borrow [0, 1] yields pre 
 request engine.call.Node.has_node(Node, NodePath) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { ok(bool) }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract value.text[X](Ctx, Type[X], &X) -> (String) delta 0 { ok fault stop }
-contract script.A.label(Ctx, int) -> (String) delta 1 { ok fault stop }
-contract script.A.known(Ctx, script.A) -> (bool) delta 1 { ok fault stop }
+contract script.A.func.label(Ctx, int) -> (String) delta 1 { ok fault stop }
+contract script.A.func.known(Ctx, script.A) -> (bool) delta 1 { ok fault stop }
 inst value.text[int](Ctx, Type[int], &int) -> (String)
 
-script.A.label(ctx: Ctx, n: int) -> (String) {
+script.A.func.label(ctx: Ctx, n: int) -> (String) {
     let (s_0) = scope s_0 {
-        op[ask value.copy[String]]("hp:\t\"") @L2_10_19
+        op[ask value.copy[String]]("hp:\t\"") @label#func_2
     } in
     let (s_1) = replace(s_0, scope s_1 {
-        op[ask text.concat](s_0, op[direct value.text[int]](ctx, op[type int]() @L3_6_12, n) @L3_6_12) @L3_1_12
+        op[ask text.concat](s_0, op[direct value.text[int]](ctx, op[type int]() @label#func_7, n) @label#func_7) @label#func_3
     }) in
     return(s_1)
 }
 
-script.A.known(ctx: Ctx, self: script.A) -> (bool) {
+script.A.func.known(ctx: Ctx, self: script.A) -> (bool) {
     return(scope s_0 {
-        case op[ask engine.call.Node.is_in_group](op[view Node](self) @L6_8_19, &"foes") @L6_8_28 {
+        case op[ask engine.call.Node.is_in_group](op[view Node](self) @known#func_4, &"foes") @known#func_5 {
             false() -> false
-            true() -> op[ask engine.call.Node.has_node](op[view Node](self) @L6_33_41, ^"UI/Bar") @L6_33_52
+            true() -> op[ask engine.call.Node.has_node](op[view Node](self) @known#func_8, ^"UI/Bar") @known#func_9
         }
     })
 }

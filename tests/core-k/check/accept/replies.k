@@ -4,7 +4,7 @@ block spin done uses [n]
 
 spin(int) -> (int) {
 start(n: int):
-    ask pick(n) @L1_1_2 {
+    ask pick(n) @spin#func_1 {
         r1() -> start(n)
         r2() -> start(n)
         r3() -> start(n)

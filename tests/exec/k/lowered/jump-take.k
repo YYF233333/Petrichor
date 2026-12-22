@@ -10,7 +10,7 @@ block f made4 uses [k_0]
 
 f(int) -> (int) {
 start0(k_0: int):
-    ask make(k_0) @L2_1_2 {
+    ask make(k_0) @f#func_1 {
         made(y_2) -> made4(y_2)
         failed(y_4) -> failed5(y_4)
     }

@@ -12,15 +12,15 @@ block order bad5 uses [k_0, z_3, z_4, t_10]
 
 order(int) -> (int, bool) {
 start0(k_0: int):
-    ask pair(k_0) @L1_1_2 {
+    ask pair(k_0) @order#func_1 {
         got(y_1, y_2) -> got1(y_1, y_2)
     }
 got1(z_3: int, z_4: int):
-    ask tick(z_3) @L2_1_2 {
+    ask tick(z_3) @order#func_2 {
         got(y_5) -> got2(y_5)
     }
 got2(z_6: int):
-    ask tick(z_4) @L2_1_3 {
+    ask tick(z_4) @order#func_3 {
         got(y_7) -> got3(y_7)
     }
 got3(z_8: int):
@@ -36,7 +36,7 @@ got4(z_12: int):
     t_14: bool = pure ltInt(z_12, t_10)
     end ok(t_10, t_14)
 bad5():
-    ask rt.fail.CellEmpty(L3_1_2) @L3_1_2 {
+    ask rt.fail.CellEmpty(order#func_6) @order#func_6 {
         failed(y_15) -> failed6(y_15)
     }
 failed6(z_16: Fault):

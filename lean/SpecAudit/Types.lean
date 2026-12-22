@@ -67,11 +67,13 @@ abbrev Sig : Ty := .signal () [int]
 
 theorem int_native {Δ : Env} : Has H Δ .native int := has_yes (by simp) rfl
 
-/-- The type of a signal with native parameters can be encoded; the value only
-where its source is known to be open to the host. -/
-theorem signal_data : Has H [] .data Sig ∧ Encodes H [] ⟨true⟩ Sig ∧ ¬ Encodes H [] {} Sig := by
+/-- A signal with native parameters can be encoded, unless it is known to be
+hidden from the host, also inside `Some`. Of one from a variable the run time
+decides (06:115). -/
+theorem signal_data : Has H [] .data Sig ∧ Encodes H [] {} Sig ∧ ¬ Encodes H [] ⟨.hidden⟩ Sig ∧
+    ¬ Encodes H [] ⟨.hidden⟩ (.option Sig) := by
   have d : Has H [] .data Sig := has_one (by simp) rfl int_native
-  exact ⟨d, ⟨d, fun _ _ => rfl⟩, fun h => by have := h.2 _ rfl; cases this⟩
+  exact ⟨d, ⟨d, fun _ _ => by simp⟩, fun h => h.2 _ rfl rfl, fun h => h.2 _ rfl rfl⟩
 
 theorem private_signal : ¬ ToHost H [] {} Sig := by
   intro h
@@ -80,7 +82,7 @@ theorem private_signal : ¬ ToHost H [] {} Sig := by
   | signal h => cases h
 
 /-- `sig == v` for a `Variant` `v` needs the same knowledge. -/
-theorem signal_eq_variant : Eqable H [] ⟨true⟩ {} Sig .variant ∧ ¬ Eqable H [] {} {} Sig .variant := by
+theorem signal_eq_variant : Eqable H [] ⟨.host⟩ {} Sig .variant ∧ ¬ Eqable H [] {} {} Sig .variant := by
   refine ⟨.variantRight (.signal rfl (by simpa using int_native)), fun h => ?_⟩
   cases h with
   | numbers h => cases h

@@ -103,9 +103,8 @@ theorem compatible_of_sub {H : Hier} (wf : Shaped H) {Δ : Env} (hΔ : ShapedEnv
             obtain ⟨G, e, p⟩ := isM q (.head _)
             obtain ⟨ms, e', p'⟩ := ih fun q m => isM q (.tail _ m)
             exact ⟨G :: ms, by simp [e, e'], by simpa using ⟨p, p'⟩⟩
-        refine .method ms 0 e (fun G m => by simp [(hm G m).1]) ?_
-        have shared : H.shared ms 0 = [] := rfl
-        rw [shared, List.nil_append]
+        refine .method ms 0 [] e (fun G m => by simp [(hm G m).1]) ⟨rfl, by simp⟩ ?_
+        rw [List.nil_append]
         have at_nil {M : MethodSig} (e : M.typeParams = []) (w : ShapedTy H Δ M.sig.raw) :
             (M.at []).ty = M.sig.raw := by
           unfold MethodSig.at

@@ -17,7 +17,7 @@ start(x: X, y: Y, f: Entry[walk]):
     old: Empty+Obj = swap member(y, Empty)
     k: %Z. (Z, Entry[leaf]) = pure pack[Z](x)
     s: &Obj = pure borrow(y)
-    g: { Hit(int), Miss() }?? = pure wrap(None, 0x3fe0000000000000, ℓ, L1_2_3)
+    g: { Hit(int), Miss() }?? = pure wrap(None, 0x3fe0000000000000, ℓ, walk#func_1, class#decl_0, hp#decl_0_name, Pose.tags#init_0, hp#getter_3, hp#setter_2_name, put#default1_7_2, hp#annotation0_1, 函数#func_4294967295)
     jump loop(n)
 loop(i: int):
     r: Empty+Obj = swap member(y, Full(y))
@@ -26,7 +26,7 @@ loop(i: int):
         false() -> next()
     }
 next():
-    call f(x, y, f) @L4_5_6 {
+    call f(x, y, f) @walk#func_2 {
         ok(z) -> back(z)
         fault(e) -> fail(e)
         stop(q) -> halt(q)
@@ -42,7 +42,7 @@ parked(v: V):
         stop(q) -> halt(q)
     }
 leave(u: int):
-    call leaf() @L7_8_9 { }
+    call leaf() @walk#func_3 { }
 fail(e: Fault):
     end fault(e)
 halt(q: Reason):

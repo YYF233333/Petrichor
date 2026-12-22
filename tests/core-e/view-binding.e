@@ -5,5 +5,5 @@ type script.Leaf = class extends script.Base bound
 contract views(script.Leaf) -> (script.Base, Node) { ok }
 
 views(x: script.Leaf) -> (script.Base, Node) {
-    return(op[view script.Base](x) @L1_1_2, op[view Node](x) @L1_3_4)
+    return(op[view script.Base](x) @views#func_1, op[view Node](x) @views#func_2)
 }

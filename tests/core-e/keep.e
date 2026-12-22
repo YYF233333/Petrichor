@@ -6,12 +6,12 @@ contract keep(int) -> (int) { ok fault }
 
 keep(k: int) -> (int) {
     let (r) = scope s {
-        let (a) = op[ask make](k) @L1_1_2 in
-        let (b) = op[ask make](k) @L2_1_2 in
+        let (a) = op[ask make](k) @keep#func_1 in
+        let (b) = op[ask make](k) @keep#func_2 in
         values(b)
     } in
     seq(
-        op[ask consume](r) @L3_1_2,
+        op[ask consume](r) @keep#func_3,
         values(k)
     )
 }

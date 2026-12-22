@@ -135,13 +135,13 @@ inductive Expr where
   | let_ (xs : List EVar) (e body : Expr)
   | seq (a b : Expr)
   | scope (name : String) (e : Expr)
-  | op (o : Op) (es : List Expr) (loc : String)
-  | await (e : Expr) (loc : String)
+  | op (o : Op) (es : List Expr) (loc : Loc)
+  | await (e : Expr) (loc : Loc)
   | case (e : Expr) (arms : List (String × List EVar × Expr))
   | join (defs : List (Label × List JParam × Expr)) (e : Expr)
   | jump (h : Label) (es : List Expr)
   | ret (es : List Expr)
-  | fail (loc : String) (e : Expr)
+  | fail (loc : Loc) (e : Expr)
   /-- `replace(x, e)`: reassigns the local whose current name is `x`. -/
   | replace (x : EVar) (e : Expr)
   deriving Repr, Inhabited

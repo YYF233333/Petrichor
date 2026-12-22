@@ -15,7 +15,7 @@ block script.A∃B.f rel8 uses [z_7]
 
 script.A∃B.f(script.A∃B, int) -> (int) {
 start0(self_0_0: script.A∃B, ∃n_3_1: int):
-    ask 取(∃n_3_1) @L1_1_2 {
+    ask 取(∃n_3_1) @f#func_1 {
         拿到(y_2) -> 拿到1(y_2)
     }
 拿到1(z_3: script.A∃B):
@@ -35,7 +35,7 @@ rel3():
 rel4():
     end ok(∃n_3_1)
 bad5():
-    ask rt.fail.SlotEmpty(L2_1_2) @L2_1_2 {
+    ask rt.fail.SlotEmpty(f#func_2) @f#func_2 {
         failed(y_6) -> failed6(y_6)
     }
 failed6(z_7: Fault):

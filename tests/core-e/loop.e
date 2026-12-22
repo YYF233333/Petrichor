@@ -6,13 +6,13 @@ contract count(Node, int) -> (int) { ok fault }
 
 count(o: Node, k: int) -> (int) {
     join {
-        loop(i: int, acc: int) = case op[ltInt](i, k) @L1_1_2 {
+        loop(i: int, acc: int) = case op[ltInt](i, k) @count#func_1 {
             false() -> jump done(acc)
             true() -> scope iter {
-                let (t) = op[ask make](i) @L2_1_2 in
-                let (u) = op[ask use](t) @L3_1_2 in
-                case op[eqInt](u, 0) @L4_1_2 {
-                    false() -> jump loop(op[addInt](i, 1) @L5_1_2, op[addInt](acc, u) @L5_1_3)
+                let (t) = op[ask make](i) @count#func_2 in
+                let (u) = op[ask use](t) @count#func_3 in
+                case op[eqInt](u, 0) @count#func_4 {
+                    false() -> jump loop(op[addInt](i, 1) @count#func_5, op[addInt](acc, u) @count#func_6)
                     true() -> jump done(acc)
                 }
             }

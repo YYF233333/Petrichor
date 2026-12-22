@@ -98,7 +98,7 @@ false10():
     t_10: int = pure addInt(i_5, 1)
     jump loop_3(t_4, t_10)
 true11():
-    ask find(i_5) @L6_1_5 {
+    ask find(i_5) @inloop#func_5 {
         found(y_11) -> found12(y_11)
     }
 found12(z_12: Empty+Node):
@@ -118,7 +118,7 @@ rel14(o_14: Node):
 inbranch(bool) -> (int) {
 start0(b_0: bool):
     t_1: Empty+Node = pure Empty()
-    ask make(1) @L2_1_9 {
+    ask make(1) @inbranch#func_2 {
         made(y_2) -> made1(y_2)
         failed(y_12) -> failed13(y_12)
     }
@@ -138,7 +138,7 @@ out4():
 false5():
     jump after_3(t_1)
 true6():
-    ask find(2) @L4_1_5 {
+    ask find(2) @inbranch#func_3 {
         found(y_5) -> found7(y_5)
     }
 found7(z_6: Empty+Node):
@@ -178,11 +178,11 @@ rel15(o_14: Node):
 
 clear(bool) -> (int) {
 start0(b_0: bool):
-    ask find(1) @L1_1_9 {
+    ask find(1) @clear#func_1 {
         found(y_1) -> found1(y_1)
     }
 found1(z_2: Empty+Node):
-    ask make(2) @L2_1_9 {
+    ask make(2) @clear#func_2 {
         made(y_3) -> made2(y_3)
         failed(y_12) -> failed13(y_12)
     }
@@ -263,12 +263,12 @@ rel6(o_5: Node):
         reply() -> rel5()
     }
 true7():
-    ask make(i_3) @L6_1_5 {
+    ask make(i_3) @wrap#func_3 {
         made(y_7) -> made8(y_7)
         failed(y_15) -> failed12(y_15)
     }
 made8(z_8: Node):
-    ask use(z_8) @L6_1_7 {
+    ask use(z_8) @wrap#func_4 {
         used(y_9) -> used9(y_9)
     }
 used9(z_10: int):

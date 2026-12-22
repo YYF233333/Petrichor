@@ -20,17 +20,6 @@ section
 variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
   {σ : Nat → VarId} {st : State} {c : Cfg} {fr : CoreK.Frame} {vs : List EVar}
 
-private theorem eraseDups_sublist_nodup (ls : List Label) :
-    ls.eraseDups.Sublist ls ∧ ls.eraseDups.Nodup := by
-  match ls with
-  | [] => simp
-  | a :: as =>
-    have : (as.filter fun b => !(b == a)).length < as.length + 1 :=
-      Nat.lt_succ_of_le (List.length_filter_le _ _)
-    obtain ⟨hs, hn⟩ := eraseDups_sublist_nodup (as.filter fun b => !(b == a))
-    rw [List.eraseDups_cons, List.nodup_cons]
-    exact ⟨(hs.trans List.filter_sublist).cons_cons a, by simp [List.mem_eraseDups], hn⟩
-termination_by ls.length
 
 private theorem scope_join {e : EEntry} {ls : List Label}
     {defs : List (Label × List JParam × Expr)} {x : Expr}
@@ -228,58 +217,9 @@ variable {f : CoreE.Frame} {k : List CoreE.Frame} {sf : SFrame} {sk : List SFram
 -- The tail resumes in a subset of the frame's scope. In Agrees, `.ret []` selects
 
 -- the ordinary KontOk clause until the step supplies the new control.
-private theorem pop_frame (M : Match cx ke T W eid σ st c fr vs) (hc : c.ctl = .ret as)
-    (ek : st.kont = f :: k) (sil : silentFrame f) (hn : ∀ b l r, c.sk ≠ .out b l :: r) :
-    ∃ sf sk vf, c.sk = sf :: sk ∧ FrameRel (Match.ctx σ st c fr) f sf ∧
-      FrameOk cx.e vf (c.joins.map (·.label)) f ∧
-      Agrees cx ke T W eid σ { st with kont := k } { c with ctl := .ret [], sk := sk } fr vf := by
-  have kont := M.kont
-  simp only [KontOk, hc, ek] at kont
-  obtain ⟨vf, sub, kr⟩ := kont
-  have dep := M.depth
-  have tags := M.kontTags
-  rw [ek] at dep tags
-  have hd : depth k = c.lvl := by cases f <;> first | exact dep | contradiction
-  generalize esk : c.sk = frames at kr
-  generalize ej : c.joins = joins at kr
-  cases kr with
-  | outCase | outJoin => exact absurd esk (hn _ _ _)
-  | @frame _ sf _ sk _ _ vk rel ok sub' tail =>
-    subst joins
-    exact ⟨sf, sk, vf, rfl, rel, ok, { M.toAgrees with
-      agree := fun v hv => M.agree v (sub v hv)
-      depth := hd
-      kontTags := fun g hg => tags g (List.mem_cons_of_mem _ hg)
-      kont := ⟨vk, sub', tail⟩ }⟩
-
-private theorem ret_step {store : Store} {x : CoreE.Ctx} (code : CodeAt cx ke T W store c fr)
-    (hc : c.ctl = .ret as) (hsk : c.sk = sf :: sk) (rel : FrameRel x f sf) (sil : silentFrame f) :
-    ∃ c', SStep cx ke T W c c' ∧ CodeAt cx ke T W store c' fr := by
-  obtain ⟨blk, hb, hi⟩ := codeAt_first code (by simp [hc]) (by simp [hc])
-  generalize he : blk.edge = ed at hi
-  generalize hs : blk.stmts.toList.drop fr.pc = ss at hi
-  cases hi with
-  | silent step more => exact ⟨_, step, Or.inl ⟨blk, hb, by rw [he, hs]; exact more⟩⟩
-  | case _ eq | out _ eq =>
-    rw [hsk] at eq
-    cases eq
-    cases f <;> contradiction
-  | _ => simp only [hc, reduceCtorEq] at *
-
-private theorem one_value {a : Atom} (M : Match cx ke T W eid σ st c fr vs)
-    (he : st.ctl = .ret evs) (hc : c.ctl = .ret [a]) (ek : st.kont = f :: k) :
-    ∃ v, evs = [v] ∧ VAgree (Match.ctx σ st c fr) v a ∧
-      ∀ ev ∈ f.evs ++ [v], ev.Below st.tags := by
-  have hr := M.ctl
-  rw [he, hc, CtlRel] at hr
-  cases hr with
-  | cons hv tail =>
-    cases tail
-    refine ⟨_, rfl, hv, ?_⟩
-    intro ev hm
-    rcases List.mem_append.mp hm with old | last
-    · exact M.kontTags f (by rw [ek]; exact List.mem_cons_self ..) ev old
-    · exact M.ctlTags ev (by rw [he]; exact last)
+private theorem frame_tags (M : Match cx ke T W eid σ st c fr vs) (ek : st.kont = f :: k) {v : EV}
+    (hv : v.Below st.tags) : ∀ ev ∈ f.evs ++ [v], ev.Below st.tags := fun ev hm =>
+  (List.mem_append.mp hm).elim (M.kontTags f (by simp [ek]) ev) fun h => List.mem_singleton.mp h ▸ hv
 
 private theorem value_length {x : CoreE.Ctx} (hr : LRel (VAgree x) evs as) : evs.length = as.length := by
   induction hr with
@@ -295,8 +235,12 @@ private theorem silent_pop :
     rw [he] at r
     cases e : c.ctl <;> rw [e] at r <;> simp [CtlRel] at r
     exact ⟨_, rfl⟩
-  obtain ⟨sf, sk, vf, hsk, rel, ok, A⟩ := pop_frame M hc ek sil hn
-  obtain ⟨c', step, code⟩ := ret_step M.code hc hsk rel sil
+  obtain ⟨_, _, sf, sk, vf, eq, hsk, rel, ok, _, A⟩ := pop_frame M.toAgrees hc hn (.inl (by simp [ek]))
+  cases ek.symm.trans eq
+  obtain ⟨c', step, code⟩ := ret_code M.code hc (fun _ _ e => by
+    cases hsk.symm.trans e
+    cases f <;> contradiction) hn
+  replace code := Or.inl (b := WaitAt cx ke T W st.store c' fr) code
   left
   rw [tE_quiet hrun (by simp [eventE, he]) (by simp [waitsE, he])]
   simp only [stepE, hrun, he]
@@ -354,7 +298,8 @@ private theorem silent_pop :
     first
     | obtain ⟨rfl, rfl, hd⟩ := show _ ∧ _ ∧ _ from rel
     | obtain ⟨rfl, hd⟩ := rel
-    obtain ⟨v, rfl, hv, tags⟩ := one_value M he hc' ek
+    obtain ⟨v, rfl, hv, below⟩ := one_value M he hc'
+    have tags := frame_tags M ek below
     simp only [retTo, ek, true_and]
     simp only [FrameOk, Scope.scopeOks, except_bind_ok] at ok
     refine ⟨vf, ?_, ?_⟩
@@ -371,7 +316,8 @@ private theorem silent_pop :
     first
     | obtain ⟨rfl, rfl, hd⟩ := show _ ∧ _ ∧ _ from rel
     | obtain ⟨rfl, hd⟩ := rel
-    obtain ⟨v, rfl, hv, tags⟩ := one_value M he hc' ek
+    obtain ⟨v, rfl, hv, below⟩ := one_value M he hc'
+    have tags := frame_tags M ek below
     simp only [retTo, ek, true_and]
     refine ⟨vf, ?_, ?_⟩
     · exact { A with

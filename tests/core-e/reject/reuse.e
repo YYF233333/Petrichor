@@ -5,7 +5,7 @@ request use(Node) borrow [0] { used(int) failed(Fault) fault }
 contract stale(int) -> (int) { ok fault }
 
 stale(k: int) -> (int) {
-    let (a0) = op[ask make](1) @L1_1_9 in
-    let (a1) = replace(a0, op[ask make](3) @L3_1_5) in
-    op[ask use](a0) @L4_1_9
+    let (a0) = op[ask make](1) @stale#func_1 in
+    let (a1) = replace(a0, op[ask make](3) @stale#func_2) in
+    op[ask use](a0) @stale#func_3
 }

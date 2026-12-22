@@ -13,6 +13,13 @@
 # `fail(ask rt.fail.K(site))`. `copy` is value.copy at the type, where the
 # type carries a holding, and nothing where it carries none.
 # FAULTS lists the program errors by the names of the fault lines, `-` for none.
+# A copy of an object can raise HoldRefused, which no line repeats.
+#
+# A step that takes a holding, of a request or of an entry's input, takes it
+# from its operand when nobody can see when that operand's value goes: texts,
+# packed arrays, signals, and containers, structs and enums of such values and
+# of values without a holding. Any other temporary stays in the scope of its
+# statement until that ends (4.3.1), and the step takes a copy: temp-arg.e.
 #
 # What is not here follows the rule at the top of tests/core-e/catalogue.py,
 # which reads the target's API. That script says which names of the spec and
@@ -25,6 +32,7 @@ fault BindingTerminated | 4.2.2   | the script instance a reference was formed w
 fault BoxChanged        | 4.5.2   | _iter_init or _iter_next left a box without exactly one item
 fault CallArgs          | 3.3     | callv with a number or kind of arguments the signature does not take
 fault CallDepth         | 4.1.3   | 1024 calls are active
+fault CallFailed        | 6.3.2   | a call by name that comes back with a status other than CALL_OK
 fault CastFailed        | 4.5.2   | an item of a for loop is not of the type written
 fault CharCode          | 3.5.3   | char(...) of a number that is no Unicode scalar value
 fault ConnectFailed     | 3.4.1   | the engine refuses a connection
@@ -39,6 +47,7 @@ fault FloatToInt        | 3.1.2   | a float that is not finite or does not fit a
 fault ForeignThread     | 5.3.6   | a task or signal of another thread
 fault FormatArgs        | 3.5.1   | % with arguments that do not match the text
 fault FreeRefused       | 6.2     | free() of an object in use, or of a RefCounted
+fault HoldRefused       | 4.2.2   | the engine refuses a hold on an object that is being destroyed
 fault IndexOutOfRange   | 4.5.1   | an index outside a container or text
 fault IntDivByZero      | 4.4.1   | / or % by zero
 fault IntPowNegative    | 4.4.1   | 0 ** b with b below zero
@@ -63,6 +72,7 @@ fault TaskNotOwner      | 5.3.1   | cancel or detach by one that does not own th
 fault UnwrapFailed      | 3.5.2   | unwrap() on None or Err
 
 ## Conversions
+4.2.2.2 | conv Unowned[C] to C -> C | ask object.hold(#0) | HoldRefused
 3.1.1.1 | conv S to T, where S goes up to T -> T | view T(#0) | -
 3.1.1.2 | conv int to float -> float | floatOfInt(#0) | -
 3.1.1.2 | conv enum E to int -> int | enum.int(#0) | -
@@ -319,6 +329,7 @@ fault UnwrapFailed      | 3.5.2   | unwrap() on None or Err
 3.5.3 | char(int) -> String | ask text.char(#0) | CharCode
 3.5.3 | ord(String) -> int | ask text.ord(#0) | OrdLength
 3.5.3 | str(a, b, ...) -> String | direct value.text of each, joined by ask text.concat | those of _to_string
+6.4.2 | str of a value with texts in it -> String | value.text shows what is inside by direct value.text_inside, which gives a text by ask text.quoted, after & or ^ for a name or path | -
 3.5.3 | print(a, b, ...) -> () | the text of str, then ask rt.print | those of _to_string
 3.5.3 | print_debug(a, b, ...) -> () | the text of str, then ask rt.print_debug(site, ...) | those of _to_string
 3.5.3 | print_stack() -> () | ask rt.print_stack(site) | -
@@ -348,11 +359,11 @@ fault UnwrapFailed      | 3.5.2   | unwrap() on None or Err
 3.3 | f(...), obj.f(...) -> R | direct, or dispatch of the slot | CallDepth BindingTerminated
 3.3 | func(...).call(...) -> R | value(#0, ...) | those of the function
 3.3 | func(...).callv(Array[T]) -> R | ask array.duplicate(#1), then a case on its size, whose arms copy the fixed arguments and take the tail by ask array.rest; value(#0, ...) | CallArgs
-3.3 | func(...).bind(...) -> func(...) | ask func.new.f of an entry that takes #0 and the arguments | -
-3.3 | obj.m as a value -> func(...) | ask func.method.C.m(#0) | -
-3.3 | x.m as a value, x no object -> func(...) | ask func.new.f of an entry that takes #0 | -
-3.3 | C.m, C.new as a value -> func(...) | ask func.new.f, without captures | -
-3.3 | Callable.call(...), callv(Array) -> Variant | ask callable.call(#0, the arguments as an array), ask callable.callv(#0, #1) | those of the call
+3.3 | func(...).bind(...) -> func(...) | ask func.new.script.C.func.f of an entry that takes #0 and the arguments | -
+3.3 | obj.m as a value -> func(...) | ask func.method.script.C.self.m(#0) | -
+3.3 | x.m as a value, x no object -> func(...) | ask func.new.script.C.func.f of an entry that takes #0 | -
+3.3 | C.m, C.new as a value -> func(...) | ask func.new.script.C.func.f, without captures | -
+3.3 | Callable.call(...), callv(Array) -> Variant | ask callable.call(#0, the arguments as an array), ask callable.callv(#0, #1) | those of the call; CallFailed for call
 3.3 | Callable.bind(...), and the other methods of Callable -> Callable | ask Callable.bindv(#0, ...) and alike, by the rule | -
 3.4.1 | Signal[P].connect(func(...), int = 0) -> () | ask signal.connect(#0, #1, #2), signal.connect_async for an async method | ConnectFailed BindingTerminated
 3.4.1 | Signal[P].disconnect(func(...)) -> () | ask signal.disconnect(#0, #1) | ConnectFailed BindingTerminated
@@ -380,7 +391,7 @@ fault UnwrapFailed      | 3.5.2   | unwrap() on None or Err
 6.2 | Class.try_m(...) -> Result[T, Error] | ask engine.try.Class.method(...), which reads the error code itself | -
 6.2 | obj.free() -> () | ask engine.free(#0) | ObjectFreed FreeRefused
 2.6.1 | WeakRef.get_ref() -> T? | ask object.weakref_get(#0) | -
-6.3.2 | obj.call(name, ...), callv(name, Array) -> Variant | ask object.call(#0, #1, the arguments as an array) | ObjectFreed CallArgs
+6.3.2 | obj.call(name, ...), callv(name, Array) -> Variant | ask object.call(#0, #1, the arguments as an array) | ObjectFreed CallArgs CallFailed
 6.3.2 | obj.get(name) -> Variant | ask object.get(#0, #1) | ObjectFreed
 6.3.2 | obj.set(name, Variant) -> () | ask object.set(#0, #1, #2) | ObjectFreed
 6.3.1 | node.rpc(name, ...), rpc_id(int, name, ...) -> () | ask engine.call.Class.method(#0, ...) with the arguments as an array | ObjectFreed CallArgs
@@ -392,4 +403,4 @@ fault UnwrapFailed      | 3.5.2   | unwrap() on None or Err
 6.6.3 | load(path) -> Resource? | ask resource.load(#0) | -
 6.6.3 | obj.duplicate(...), duplicate_deep(...) -> T | ask engine.call.Class.method(#0, ...), ask object.deliver | ObjectFreed RequiredMissing
 6.6.3 | PackedScene[T].pack(T) -> Error | ask scene.pack(#0, #1) | ObjectFreed
-2.1.4 | E as a value -> Dictionary[String, E] | @const.C.k() | -
+2.1.4 | E as a value -> Dictionary[String, E] | @static.script.C.k() | -

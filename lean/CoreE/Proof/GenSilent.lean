@@ -26,13 +26,6 @@ private theorem resolve_bind {a : Atom} {k : Atom → GenM α}
       exact ⟨_, ⟨he, rfl⟩, h⟩
     · contradiction
 
-private theorem need_bind {b : Bool} {msg : String} {k : Unit → GenM α}
-    (h : (need b msg >>= k) s = .ok res) :
-    b = true ∧ k () s = .ok res := by
-  cases b
-  · contradiction
-  · exact ⟨rfl, h⟩
-
 private theorem unmoved_read (cx : LCx) (c : Cfg) (as : List Atom) (s : GS) :
     ∃ b, unmoved cx c as s = .ok (b, s) := by
   induction as with
@@ -88,7 +81,7 @@ private theorem eval_step {e : Expr} (hc : c.ctl = .eval e) (hs : SilentCfg c)
   | case | join => contradiction
   | replace x y =>
     obtain ⟨a, hr, h⟩ := resolve_bind h
-    obtain ⟨hv, hg⟩ := need_bind h
+    obtain ⟨hv, hg⟩ := need_bind_ok h
     cases a with
     | lit _ => contradiction
     | var v => exact ⟨_, fun _ _ _ => .replace rfl hr hv, hg⟩
@@ -117,7 +110,7 @@ private theorem ret_step {as : List Atom} (hc : c.ctl = .ret as) (hs : SilentCfg
     | nil => exact ⟨_, fun _ _ _ => .valuesDone rfl rfl, after_unmoved h⟩
     | cons x xs => exact ⟨_, fun _ _ _ => .valuesNext rfl rfl, h⟩
   | let_ =>
-    obtain ⟨hl, hg⟩ := need_bind h
+    obtain ⟨hl, hg⟩ := need_bind_ok h
     exact ⟨_, fun _ _ _ => .letRet rfl rfl (eq_of_beq hl), hg⟩
   | seq => exact ⟨_, fun _ _ _ => .seqRet rfl rfl, h⟩
   | scope => exact ⟨_, fun _ _ _ => .scopeRet rfl rfl, h⟩
@@ -145,8 +138,8 @@ private theorem ret_step {as : List Atom} (hc : c.ctl = .ret as) (hs : SilentCfg
       exact ⟨_, fun _ _ _ => .retNext rfl rfl, h⟩
   | replace =>
     rcases as with _ | ⟨(_ | r), _ | ⟨_, _⟩⟩ <;> try contradiction
-    obtain ⟨hr, h⟩ := need_bind h
-    obtain ⟨hx, hg⟩ := need_bind h
+    obtain ⟨hr, h⟩ := need_bind_ok h
+    obtain ⟨hx, hg⟩ := need_bind_ok h
     obtain ⟨hv, hn⟩ := Bool.and_eq_true_iff.mp hr
     exact ⟨_, fun _ _ _ => .replaceRet rfl rfl hv (by simpa using hn) hx, hg⟩
   | case | fail | out => contradiction
@@ -175,33 +168,6 @@ private theorem mem_forget {gam : Array (Option Atom)} {ks : List VarId} {a : At
     · contradiction
     · rwa [← he]
   · rwa [← he]
-
-private theorem mem_bindG {gam : Array (Option Atom)} {xs : List EVar} {as : List Atom} {a : Atom}
-    (h : some a ∈ bindG gam xs as) : some a ∈ gam ∨ a ∈ as := by
-  induction xs generalizing gam as with
-  | nil => exact .inl h
-  | cons x xs ih =>
-    cases as with
-    | nil => exact .inl h
-    | cons b as =>
-      rw [bindG] at h
-      rcases ih h with hm | hm
-      · obtain ⟨i, hi⟩ := Array.mem_iff_getElem?.mp hm
-        rw [Array.getElem?_setIfInBounds] at hi
-        split at hi
-        · split at hi
-          · cases hi; exact .inr (List.mem_cons_self ..)
-          · contradiction
-        · exact .inl (Array.mem_of_getElem? hi)
-      · exact .inr (List.mem_cons_of_mem _ hm)
-
-private theorem scope_vars (held : List (Nat × VarId)) (lvl : Nat) (vs : List VarId) :
-    (leaveToS held lvl vs).1.map (·.2) = held.map (·.2) := by
-  simp only [leaveToS, List.map_map]
-  apply List.map_congr_left
-  rintro ⟨l, x⟩ _
-  simp only [Function.comp_apply]
-  split <;> rfl
 
 private theorem scope_due {held : List (Nat × VarId)} {lvl : Nat} {vs : List VarId} {v : VarId}
     (h : v ∈ (leaveToS held lvl vs).2) : v ∈ held.map (·.2) := by
@@ -247,7 +213,7 @@ private theorem step_live (hs : SilentCfg c) (st : SStep cx ke T W c d) : d.live
     intro v hv
     simp only [Cfg.live, scopeCfg, replaceCfg, List.mem_eraseDups, SCtl.vars, SNext.vars,
       SPlanNext.vars, List.flatMap_cons, SFrame.vars, atomVars_append, List.nil_append, List.append_nil,
-      scope_vars, List.mem_append, mem_gam, show atomVars [] = [] from rfl] at hv ⊢
+      leave_vars, List.mem_append, mem_gam, show atomVars [] = [] from rfl] at hv ⊢
     try exact hv
   case atom a a' hr =>
     rcases hv with h | h
@@ -281,7 +247,7 @@ private theorem step_ready (hs : SilentCfg c) (st : SStep cx ke T W c d) (hw : W
     · simpa [scopeCfg, replaceCfg] using hm
     · first
       | exact hw.held
-      | simpa only [scopeCfg, scope_vars] using hw.held
+      | simpa only [scopeCfg, leave_vars] using hw.held
       | exact replace_nodup hw.held (by assumption)
     · first
       | exact True.intro

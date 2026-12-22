@@ -19,7 +19,7 @@ block walk rel16 uses [z_12]
 
 walk(Node, int) -> (int) {
 start0(o_0: Node, k_1: int):
-    ask make(k_1) @L1_1_2 {
+    ask make(k_1) @walk#func_1 {
         made(y_2) -> made1(y_2)
         failed(y_11) -> failed15(y_11)
     }
@@ -28,7 +28,7 @@ made1(z_3: Node):
 out2():
     jump out2()
 again_3(i_4: int):
-    ask make(i_4) @L2_1_2 {
+    ask make(i_4) @walk#func_2 {
         made(y_5) -> made4(y_5)
         failed(y_9) -> failed12(y_9)
     }

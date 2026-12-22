@@ -6,6 +6,6 @@ request wait(Node) borrow [0] { reply(Ticket[int]) }
 contract f(int) -> (int) { ok }
 
 f(k: int) -> (int) {
-    let (k) = op[addInt](k, 1) @L1_1_2 in
+    let (k) = op[addInt](k, 1) @f#func_1 in
     return(k)
 }

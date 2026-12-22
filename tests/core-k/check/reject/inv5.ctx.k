@@ -47,7 +47,7 @@ start0(ctx_0: Ctx, self_1: script.Counter):
 
 script.Counter.create(Ctx, script.Counter) -> () {
 start0(ctx_0: Ctx, self_1: script.Counter):
-    call script.Counter.init.count(ctx_0, self_1) @L1_4_5 {
+    call script.Counter.init.count(ctx_0, self_1) @create#func_1 {
         ok(y_2) -> ok1(y_2)
         fault(y_5) -> fault2(y_5)
     }
@@ -109,13 +109,13 @@ got11(z_17: int):
 got12(z_21: int):
     end ok(z_21)
 bad13():
-    ask rt.fail.SlotEmpty(L0_46_47) @L0_46_47 {
+    ask rt.fail.SlotEmpty(step#func_1) @step#func_1 {
         failed(y_22) -> failed14(y_22)
     }
 failed14(z_23: Fault):
     end fault(z_23)
 bad15():
-    ask rt.fail.SlotEmpty(L0_41_42) @L0_41_42 {
+    ask rt.fail.SlotEmpty(step#func_2) @step#func_2 {
         failed(y_25) -> failed16(y_25)
     }
 failed16(z_26: Fault):
@@ -125,12 +125,12 @@ failed16(z_26: Fault):
 script.Counter.tick(Ctx, script.Counter) -> () {
 start0(ctx_0: Ctx, self_1: script.Counter):
     t_2: Node = pure view(self_1)
-    ask engine.call.Node.get_tree(t_2) @L0_1_4 {
+    ask engine.call.Node.get_tree(t_2) @tick#func_1 {
         ok(y_3) -> ok1(y_3)
         null(y_17) -> null8(y_17)
     }
 ok1(z_4: SceneTree):
-    ask task.wait_signal.SceneTree.process_frame(z_4) @L0_0_7 {
+    ask task.wait_signal.SceneTree.process_frame(z_4) @tick#func_2 {
         waiting(y_5) -> waiting2(y_5)
         failed(y_15) -> failed7(y_15)
     }
@@ -140,7 +140,7 @@ waiting2(z_6: Ticket[()]):
         stop(why_14) -> stopped6(why_14)
     }
 woke3(z_7: ()):
-    call script.Counter.step(ctx_0, self_1, 10) @L0_8_12 {
+    call script.Counter.step(ctx_0, self_1, 10) @tick#func_3 {
         ok(y_8) -> ok4(y_8)
         fault(y_10) -> fault5(y_10)
     }
@@ -158,12 +158,12 @@ null8(z_18: Fault):
 
 script.Counter._ready(Ctx, script.Counter) -> () {
 start0(ctx_0: Ctx, self_1: script.Counter):
-    ask task.start.script.Counter.tick(ctx_0, self_1) @L0_0_3 {
+    ask task.start.script.Counter.tick(ctx_0, self_1) @_ready#func_1 {
         started(y_2) -> started1(y_2)
         failed(y_6) -> failed6(y_6)
     }
 started1(z_3: Task):
-    ask task.detach(z_3, self_1) @L0_0_7 {
+    ask task.detach(z_3, self_1) @_ready#func_2 {
         done() -> done2()
         failed(y_4) -> failed4(y_4)
     }
@@ -185,7 +185,7 @@ failed6(z_7: Fault):
 
 script.Counter.host._ready(Ctx, script.Counter) -> () {
 start0(ctx_0: Ctx, self_1: script.Counter):
-    call script.Counter._ready(ctx_0, self_1) @L0_0_1 {
+    call script.Counter._ready(ctx_0, self_1) @host._ready#func_1 {
         ok() -> ok1()
         fault(y_2) -> fault2(y_2)
     }

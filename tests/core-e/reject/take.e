@@ -7,9 +7,9 @@ contract f(Node) -> (int) { ok }
 
 f(o: Node) -> (int) {
     seq(
-        op[ask consume](o) @L1_1_2,
+        op[ask consume](o) @f#func_1,
         seq(
-            op[ask consume](o) @L1_1_3,
+            op[ask consume](o) @f#func_2,
             values(0)
         )
     )

@@ -324,7 +324,7 @@ def step (d : DeclId) : PathStep :=
 /-- From the file on, without its class. -/
 def steps (d : DeclId) : List PathStep := ((v.around d).dropLast.map v.step).reverse
 
-def declText (d : DeclId) : String := stepsText (v.steps d)
+def pathText (d : DeclId) : String := stepsText (v.steps d)
 
 def _root_.Out.Piece.owner : Out.Piece → DeclId
   | .decl d => d
@@ -332,8 +332,8 @@ def _root_.Out.Piece.owner : Out.Piece → DeclId
 
 /-- The piece in `CoreK.Loc`. -/
 def pieceText : Out.Piece → String × Option CoreK.Role
-  | .decl d => (v.declText d, none)
-  | .body b => (v.declText b.owner, some b.role)
+  | .decl d => (v.pathText d, none)
+  | .body b => (v.pathText b.owner, some b.role)
 
 end DeclView
 

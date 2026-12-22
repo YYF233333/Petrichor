@@ -7,25 +7,25 @@ contract body(int) -> (int) ctx run final { ok fault stop }
 
 three(k: int) -> (int) {
     scope s {
-        let (a0) = op[ask make](1) @L1_1_9 in
-        let (b) = op[ask make](2) @L2_1_9 in
-        let (a1) = replace(a0, op[ask make](3) @L3_1_5) in
+        let (a0) = op[ask make](1) @three#func_1 in
+        let (b) = op[ask make](2) @three#func_2 in
+        let (a1) = replace(a0, op[ask make](3) @three#func_3) in
         values(k)
     }
 }
 
 later(k: int) -> (int) {
     scope s {
-        let (a0) = op[Empty[Node]]() @L9_1_0 in
-        let (b) = op[ask make](2) @L2_1_9 in
-        let (a1) = replace(a0, op[ask make](3) @L3_1_5) in
+        let (a0) = op[Empty[Node]]() @later#func_1 in
+        let (b) = op[ask make](2) @later#func_2 in
+        let (a1) = replace(a0, op[ask make](3) @later#func_3) in
         values(k)
     }
 }
 
 body(k: int) -> (int) {
-    let (a0) = op[ask make](1) @L1_1_9 in
-    let (b) = op[ask make](2) @L2_1_9 in
-    let (a1) = replace(a0, op[ask make](3) @L3_1_5) in
+    let (a0) = op[ask make](1) @body#func_1 in
+    let (b) = op[ask make](2) @body#func_2 in
+    let (a1) = replace(a0, op[ask make](3) @body#func_3) in
     return(k)
 }
