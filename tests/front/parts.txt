@@ -27,7 +27,7 @@ tasks | Check/Task | await, signals, tasks, the postfix ?
 engine | Check/Engine | the engine's objects, nodes, resources, names in strings
 places | Check/Place | what can be assigned, and how it is written back
 flow | Check/Flow | statements: what is reached, assigned and shown; loops
-patterns | Check/Pattern | match: what patterns take and bind, and whether they cover
+patterns | Check/Pattern | match: what patterns take and bind (whether they cover: the type layer)
 declarations | Check/Decl | what is wrong with a declaration that no other part needs (taken by the outputs layer)
 classes | Check/Class | initial values, _init, new, filled slots, static state, accessors, slots, the host's entries
 files | Check/File | all bodies of a file, its unit, what only shows at the end
@@ -73,6 +73,21 @@ scenes | Check/Scene | scenes, resources and autoloads against the scripts (take
 #           which leaves the names of the signals wrong.
 # patterns  3.8.1: a payload pattern without the name of the field is an error.
 
+# For the time that all parts take, found by measuring (tests/front/speed):
+#
+# all       No two holders of an array. Lean changes an array in place only while nobody
+#           else has it, and copies all of it otherwise, so the time grows with the square
+#           of a body. Writing code while the state still held the writer did that: use
+#           St.emit. The same holds for { s with a := s.a.push x, b := f s.b }, where s is
+#           alive until s.b has been read: take s apart with a match first.
+# all       No name is built to find something. A key has its hash ready (Emit.RowKey), and
+#           the text is made when the row is new. The number of a variable stands behind
+#           its name only in print.
+# all       What the types of a node give is worked out once. Numbering them for every row
+#           took more time than all the rest (Names.id remembers).
+# all       Allocations are most of what is left, some 15 to 20 ns each. A node with one or
+#           two operands should need no list of them.
+#
 ## Rules: part | table | rules
 headers | d | 1.4.1.5, 2.1.1.3, 2.3.7 成环, 2.6.1, 2.7.1.2, 2.7.1.3, 2.7.2.1 必须等于, 2.7.2.2, 2.7.2.6, 3.2.2 类型推断环
 headers | d | 3.6.3.1 必须无环, 6.6.3.2 必等环, 7.3.1 禁止跨脚本语言继承, 7.3.2.1 目标工程中报编译错误
