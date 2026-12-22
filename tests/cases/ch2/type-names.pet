@@ -29,8 +29,8 @@ func without_value() -> void:
 	var all := [Node, Node2D]  #! no_value at `Node`  #! no_value at `Node2D`
 
 
-#> 2.3.7c 2.3.7d: a path that ends at a value is no type
-func not_types(a: First) -> void:  #! not_type at `First`
+#> 2.3.3c 2.3.7c 2.3.7d: a value is not found where a type stands, and a path that ends at one is no type
+func not_types(a: First) -> void:  #! undeclared at `First`
 	var b: Kind.A  #! not_type at `Kind.A`
 
 
@@ -45,7 +45,7 @@ func how_many() -> void:
 
 #> 2.7.2.1c: a type argument is a type
 func not_a_type_argument() -> void:
-	var a: Array[First]  #! not_type at `First`
+	var a: Array[First]  #! undeclared at `First`
 
 
 #> 2.3.7j: an alias does not lead back to itself
