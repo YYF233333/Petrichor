@@ -5,11 +5,13 @@ import Front.Codec
 import Front.Wire
 import Front.Ask
 import Front.Ok
+import Front.Facts
 import Front.Written
 import Front.Input
 import Front.Naming
 import Front.Sample
 import Front.Proof.Order
+import Front.Proof.Facts
 import Front.Proof.Hier
 import Front.Proof.Input
 import Front.Proof.Legal
@@ -27,6 +29,8 @@ import Front.Reads
 import Front.Message
 import Front.OutWire
 import Front.Transcript
+import Front.Proof.Transcript
+import Front.SceneSample
 import Front.Proof.OutSample
 import Front.Proof.Judge
 import Front.Proof.Quiet

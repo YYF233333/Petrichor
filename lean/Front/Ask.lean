@@ -22,24 +22,4 @@ def DeclView.ofHost (host : USize) : DeclView where
   fact f := ((Wire.answer f).decode (askHost host (Wire.question.encode (.inl f)))).getD default
   item i := ((Wire.result i).decode (askHost host (Wire.question.encode (.inr i)))).getD default
 
-namespace DeclView
-
-/-- That the call for `i` may ask each of `asked`, the questions that C++ has
-recorded for it. A debug build asks this after every call, so the order stands
-in one place. -/
-def inOrder (v : DeclView) (i : Item) (asked : List (Fact ⊕ Item)) : Bool :=
-  asked.all fun
-    | .inl f => v.mayAskFact i f
-    | .inr j => v.mayAsk i j
-
-end DeclView
-
-/-- Whether an answer is one that the question can have, written as Lean writes
-it. The tests of C++ ask this for each kind of answer that it writes. -/
-def wellWritten (question answer : ByteArray) : Bool :=
-  match Wire.question.decode question with
-  | some (.inl f) => ((Wire.answer f).decode answer).any fun a => (Wire.answer f).encode a == answer
-  | some (.inr i) => ((Wire.result i).decode answer).any fun a => (Wire.result i).encode a == answer
-  | none => false
-
 end Front

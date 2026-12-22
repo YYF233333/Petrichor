@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Front", "AdmitGate", "corek-test", "coree-test", "front-test"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check"]
 
 [leanOptions]
 autoImplicit = false
@@ -57,6 +57,12 @@ moreLeanArgs = ["-j1", "-M1200"]
 [[lean_exe]]
 name = "front-test"
 root = "FrontTest"
+moreLeanArgs = ["-j1", "-M1200"]
+
+# Holds what C++ answers about projects to what the theorems expect of it.
+[[lean_exe]]
+name = "front-check"
+root = "FrontCheck"
 moreLeanArgs = ["-j1", "-M1200"]
 
 # Lean's Core-K semantics on the runs of tests/exec/runs.txt, the cases the

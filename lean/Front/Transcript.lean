@@ -1,4 +1,6 @@
+import Front.Facts
 import Front.Wire
+import Std.Data.HashMap.Lemmas
 
 /-
 What was asked and answered about a project, for tests. The bytes are by the rules
@@ -8,7 +10,7 @@ of Front.Wire.
 whose answers are worked out by hand. The tests of C++ read the same projects from
 their files, play the calls back, and give the same answers to the same questions.
 The other way round, C++ writes what it answers about a project, and `front-check`
-holds that to what Lean expects of it (Front.Facts).
+holds that to what Lean expects of it (`Transcript.wrong`).
 
 The two sides number names, files and declarations differently, so a transcript
 says what its numbers stand for. Whoever reads it for a project of its own puts its
@@ -20,6 +22,7 @@ open Types
 
 /-- What the numbers stand for. -/
 structure Numbers where
+  /-- Each name in the transcript, and every one of `fixedNames`. -/
   names : List (NameId × String)
   /-- By their `res://` path. The prelude has the empty one. -/
   files : List (UInt32 × String)
@@ -36,24 +39,26 @@ abbrev Question := Fact ⊕ Item
 
 abbrev Answered := (q : Question) × q.Ans
 
-/-- A call that works out an item. -/
+/-- A call that works out an item, on the answers to all that it waits for. -/
 structure Call where
   item : Item
   /-- What it asks, in order, with the answers. -/
   asked : List Answered
-  /-- What it gives. None if it ends at an item that is not worked out, which
-  happens for good only on a cycle: `waits` is that item. -/
-  gives : Option Answered
+  /-- The first item that it asks for next, where that item waits for this one in
+  turn. A call without it runs to its end. -/
   waits : Option Item
 
 structure Transcript where
   numbers : Numbers
+  /-- What each item is, worked out by its call or put in its place on a cycle. -/
+  items   : List Answered
   calls   : List Call
-  /-- Each in the order of the waiting: every item waits for the next one, and the
-  last for the first. -/
+  /-- Every item waits for the next one, and the last for the first. -/
   cycles  : List (List Item)
-  /-- Further answers, to questions that no call here asks. -/
-  more    : List Answered
+  /-- All the facts of the project, whether a call asks for them or not. A question
+  that is not here, among those that `Seen` counts, has "nothing there" for an
+  answer. -/
+  facts   : List Answered
 
 namespace Wire
 open Codec
@@ -70,12 +75,71 @@ def answerTo : (q : Question) → Codec q.Ans
 def answered : Codec Answered := question.dependent fun q => sized (answerTo q)
 
 def call : Codec Call :=
-  (item.pair ((list answered).pair ((option answered).pair (option item)))).iso
-    (fun (a, b, c, d) => ⟨a, b, c, d⟩) (fun x => (x.item, x.asked, x.gives, x.waits)) (fun _ => rfl)
+  (item.pair ((list answered).pair (option item))).iso
+    (fun (a, b, c) => ⟨a, b, c⟩) (fun x => (x.item, x.asked, x.waits)) (fun _ => rfl)
 
 def transcript : Codec Transcript :=
-  (numbers.pair ((list call).pair ((list (list item)).pair (list answered)))).iso
-    (fun (a, b, c, d) => ⟨a, b, c, d⟩) (fun x => (x.numbers, x.calls, x.cycles, x.more)) (fun _ => rfl)
+  (numbers.pair ((list answered).pair ((list call).pair ((list (list item)).pair (list answered))))).iso
+    (fun (a, b, c, d, e) => ⟨a, b, c, d, e⟩) (fun x => (x.numbers, x.items, x.calls, x.cycles, x.facts))
+    (fun _ => rfl)
 
 end Wire
+
+/-! ## The project that a transcript tells of -/
+
+/-- The call for `i` may ask `q`. -/
+def DeclView.inOrder (v : DeclView) (i : Item) : Question → Bool
+  | .inl f => v.mayAskFact i f
+  | .inr j => v.mayAsk i j
+
+/-- `_0`, `_1`, ... have numbers from here on. A transcript does not list them:
+that C++'s table of names gives back what it got is for a test of its own. -/
+def positions : Nat := 2 ^ 31
+
+namespace Transcript
+variable (t : Transcript)
+
+abbrev Table := Std.HashMap ByteArray ByteArray
+
+def table (answers : List Answered) : Table :=
+  .ofList (answers.map fun ⟨q, a⟩ => (Wire.question.encode q, (Wire.answerTo q).encode a))
+
+def view (facts items : Table) (names : Std.HashMap String NameId) (texts : Std.HashMap NameId String) : DeclView where
+  fact
+    | .name s => names[s]?.getD <| match s.toList with
+      | '_' :: cs => .ofNat (positions + Nat.ofDigitChars 10 cs 0)
+      | _ => 0
+    | .text n => texts[n]?.getD (if positions ≤ n.toNat then s!"_{n.toNat - positions}" else "")
+    | f => (facts[Wire.question.encode (.inl f)]?.bind (Wire.answer f).decode).getD default
+  item i := (items[Wire.question.encode (.inr i)]?.bind (Wire.result i).decode).getD default
+
+def project : DeclView :=
+  view (table t.facts) (table t.items) (.ofList (t.numbers.names.map fun (n, s) => (s, n))) (.ofList t.numbers.names)
+
+def seen : Seen where
+  decls := t.facts.filterMap fun | ⟨.inl (.decl d), _⟩ => some d | _ => none
+  outer := t.facts.filterMap fun | ⟨.inl (.members d), _⟩ => some d | _ => none
+  named := t.facts.filterMap fun | ⟨.inl (.named d n), _⟩ => some (d, n) | _ => none
+  globals := t.facts.filterMap fun | ⟨.inl (.global n), _⟩ => some n | _ => none
+  hosts := t.facts.filterMap fun | ⟨.inl (.hostClass c), _⟩ => some c | _ => none
+  members := t.facts.filterMap fun | ⟨.inl (.hostMember h n), _⟩ => some (h, n) | _ => none
+  resources := t.facts.filterMap fun | ⟨.inl (.resource w p), _⟩ => some (w, p) | _ => none
+
+/-- What C++ has done wrong: facts that break `FactsOk`, questions out of order, and
+answers in a call that are not those of the project. -/
+def wrong : List Wrong :=
+  let v := t.project
+  let order := t.calls.flatMap fun c =>
+    let asked := c.asked.map (·.1) ++ (c.waits.map .inr).toList
+    Wrong.among s!"asked by {reprStr c.item}" asked (v.inOrder c.item)
+  let facts := table t.facts
+  let items := table t.items
+  let answers := t.calls.flatMap fun c =>
+    let other := c.asked.filter fun ⟨q, a⟩ =>
+      let bytes := Wire.question.encode q
+      (facts[bytes]?.or items[bytes]?).any (· != (Wire.answerTo q).encode a)
+    Wrong.among s!"answered to {reprStr c.item}" (other.map (·.1)) fun _ => false
+  v.wrongFacts t.seen ++ v.wrongPositional ++ order ++ answers
+
+end Transcript
 end Front
