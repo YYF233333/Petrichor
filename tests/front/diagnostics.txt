@@ -53,7 +53,7 @@ cycle | error | item | declaration | the next one, or where a file waits for the
 needs_type | error | item, decl, body | name | - | name
 leaks | error | decl | name | the type's declaration | name
 annotation | error | decl | name | the one it excludes | name; why
-modifier | error | decl | name | - | which
+modifier | error | decl | name | - | which; whether it is missing
 signature | error | decl | name | - | type; the type wanted
 override | error | decl, scene | name | the member above | name; what differs
 unimplemented | error | decl | declaration | the members | names
