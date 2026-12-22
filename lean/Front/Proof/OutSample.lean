@@ -19,25 +19,25 @@ theorem view_ok : Front.FactsOk view ∧ Front.ItemsOk view := ⟨facts_ok, item
 theorem right_valid : (Stmt.rawPart rightCode).Valid false where
   origin := by decide +kernel
   ids := by decide +kernel
-  fits := by decide +kernel
+  keeps := by decide +kernel
   whole := by decide +kernel
 
 theorem wrong_valid : (Stmt.rawPart wrongCode).Valid true where
   origin := by decide +kernel
   ids := by decide +kernel
-  fits := by decide +kernel
+  keeps := by decide +kernel
   whole := by simp
 
 theorem broken_valid : brokenClass.raw.Valid false where
   origin := by decide +kernel
   ids := by decide +kernel
-  fits := by decide +kernel
+  keeps := by decide +kernel
   whole := by decide +kernel
 
 theorem d_valid : dClass.raw.Valid false where
   origin := by decide +kernel
   ids := by decide +kernel
-  fits := by decide +kernel
+  keeps := by decide +kernel
   whole := by decide +kernel
 
 /-- The files with a syntax error: none, and file 2 with the wrong body. -/

@@ -13,6 +13,29 @@
 
 namespace petrichor::compiler::syntax {
 
+// What an error of the lexer or the parser is (base::Diagnostic::code), by the
+// names of tests/front/diagnostics.txt.
+namespace code {
+inline constexpr const char *ENCODING = "encoding"; // bytes that are no UTF-8
+inline constexpr const char *CHARACTER = "character"; // one that begins no token
+inline constexpr const char *STRING_OPEN = "string_open"; // a string without its end
+inline constexpr const char *ESCAPE = "escape";
+inline constexpr const char *NUMBER = "number";
+inline constexpr const char *BRACKET = "bracket"; // one without its partner
+inline constexpr const char *INDENT = "indent";
+inline constexpr const char *NESTING = "nesting"; // past MAX_NESTING (parser.h)
+inline constexpr const char *EXPECTED = "expected"; // something else than what the grammar wants
+inline constexpr const char *MISPLACED = "misplaced"; // what the grammar has, but not here
+inline constexpr const char *TWICE = "twice"; // a clause or accessor that is there already
+inline constexpr const char *PARAM_ORDER = "param_order"; // of parameters or arguments
+inline constexpr const char *DICT_STYLE = "dict_style"; // `:` and `=` in one dictionary
+inline constexpr const char *REST_PLACE = "rest_place"; // a `..` that is not the last
+inline constexpr const char *DANGLING_ELSE = "dangling_else"; // two `if`s could take it
+// Of spec 02 §2.5, which the check of declarations takes over.
+inline constexpr const char *ANNOTATION = "annotation"; // on what does not take it, or twice
+inline constexpr const char *UNDECLARED = "undeclared"; // one the language does not have
+} // namespace code
+
 // How brackets left open are recovered from, which the parser decides and
 // the lexer applies (the protocol of the old lexer.h:221-229 and
 // parser.cpp:2376-2398, carried over because the layout rules depend on it).
@@ -46,10 +69,11 @@ struct LexResult {
 // - Indentation: a block opens at a deeper indentation and closes on return
 //   to an outer one; a width matching no outer block is an error and still
 //   gives balanced Indent and Dedent tokens. A file indents with tabs or with
-//   spaces; the first indentation of any line decides which (lexer.cpp:459-528).
-// - Line breaks inside brackets are gaps, except inside a lambda block opened
-//   within brackets, whose layout follows GDScript
-//   (lexer.cpp:216-336, citing gdscript_parser.cpp:3735-3794).
+//   spaces; the first line of code that is indented decides which.
+// - Line breaks inside brackets are gaps, except inside a lambda's block that
+//   begins within brackets (docs/spec/01 §1.2 item 4). Where the body of a
+//   lambda on one line ends is the parser's to say: its line has no token at
+//   its end when brackets are open.
 // - Blank and comment-only lines give no Newline.
 // - Strings, numbers, escapes and their errors as the old lexer has them
 //   (lexer.cpp:530-749). Every byte >= 0x80 is an identifier byte, which also

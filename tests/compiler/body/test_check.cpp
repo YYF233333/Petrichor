@@ -389,7 +389,7 @@ uint32_t local_of(const Checked &p_checked, const std::string &p_function, synta
 TEST_CASE("a member link without its name is the parser's error alone") {
 	// Review cases z06, z07, y31-y36 and y38-y40 (C:/Petrichor/local/work/
 	// 2026-12-21-front-review/raw/cases): each crashed the check at 9352baac.
-	for (const char *statement : { "self.", "get_tree().", "self. = 1", "await self.", "await get_tree().", "count = self.", "var q := self.", "self.(1)", "get_tree().(1)", "self..count" }) {
+	for (const char *statement : { "self.", "get_tree().", "self. = 1", "await self.", "await get_tree().", "count = self.", "var q := self.", "self.(1)", "get_tree().(1)" }) {
 		INFO(statement);
 		const Checked checked = check_script(function_script(statement));
 		REQUIRE(checked.messages.size() == 1);

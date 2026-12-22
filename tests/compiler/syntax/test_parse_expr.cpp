@@ -378,14 +378,15 @@ TEST_CASE("`..` ends an array pattern") {
 }
 
 // Spec 01 §1.4.2: one style per literal, and a key before "=" is an
-// identifier.
+// identifier or a String literal.
 TEST_CASE("a dictionary is written with \":\" or \"=\" after every key, not both") {
 	CHECK(has_message(in_function("var d: Dictionary[String, int] = {a = 1, \"b\": 2}"), "not both"));
 	CHECK(has_message(in_function("var d: Dictionary[String, int] = {\"b\": 2, a = 1}"), "not both"));
-	CHECK(has_message(in_function("var d = {1 = 2}"), "A key written with \"=\" is a name, as in { key = value }."));
-	CHECK(has_message(in_function("var d = {\"a\" = 2}"), "A key written with \"=\" is a name, as in { key = value }."));
+	for (const char *key : { "1", "&\"a\"", "^\"a\"", "(\"a\")", "a.b" }) {
+		CHECK(has_message(in_function("var d = {" + std::string(key) + " = 2}"), "A key written with \"=\" is a name or a string, as in { key = value }."));
+	}
 	const std::pair<const char *, const char *> literals[] = {
-		{ "{ A = 1, B = 2 }", "DictLiteral(NamedArg(1) NamedArg(2))" },
+		{ "{ A = 1, \"b\" = 2, r'c' = A }", "DictLiteral(NamedEntry(1) NamedEntry(2) NamedEntry(A))" },
 		{ "{ A: 1, \"b\": A }", "DictLiteral(DictEntry(A 1) DictEntry(\"b\" A))" },
 	};
 	for (const auto &[source, tree] : literals) {
@@ -420,6 +421,8 @@ TEST_CASE("a call follows only a name or a member, in parentheses or not") {
 		{ "(int)(x)", "PostfixChain(Paren(int) CallLink(x))" },
 		{ "(a.b)(x)", "PostfixChain(Paren(PostfixChain(a .b)) CallLink(x))" },
 		{ "((f))(x)", "PostfixChain(Paren(Paren(f)) CallLink(x))" },
+		// The brackets may hold a type argument (spec 01 §1.4.2).
+		{ "a[0](x)", "PostfixChain(a SubscriptLink(0) CallLink(x))" },
 	};
 	for (const auto &[source, tree] : calls) {
 		const auto file = expression_of(source);
@@ -427,7 +430,7 @@ TEST_CASE("a call follows only a name or a member, in parentheses or not") {
 	}
 	const std::pair<const char *, const char *> not_calls[] = {
 		{ "f()()", "1:4: Expected the end of the expression, found \"(\".\n" },
-		{ "a[0](x)", "1:5: Expected the end of the expression, found \"(\".\n" },
+		{ "a[0][1](x)", "1:8: Expected the end of the expression, found \"(\".\n" },
 		{ "(f())(x)", "1:6: Expected the end of the expression, found \"(\".\n" },
 		{ "(a + b)(x)", "1:8: Expected the end of the expression, found \"(\".\n" },
 	};

@@ -38,7 +38,7 @@ form of its items.
   struct_decl               Item.struct
   interface_decl            Item.interface
   enum_decl, enum_case      Item.enum, EnumValue, EnumCase
-  field_list, field         PayloadField
+  field_list, field         Field
   accessors, named_acc      Accessor
   annotation, directive,    Annotation, before a declaration in its Annotations;
   warning_range_directive     standing alone, `.annotation` of the sort around it
@@ -215,9 +215,9 @@ inductive Expr where
 inductive DictEntry where
   /-- `key: value`. -/
   | entry (loc : Loc) (key value : Expr)
-  /-- `name = value`, whose key is the name as a string. That a literal has only
-  one of the two forms is not the tree's to say: the parser reports it. -/
-  | named (loc : Loc) (name : Ident) (value : Expr)
+  /-- `name = value` or `"name" = value`. The key, the token `loc.first`, is the
+  name or the string's value. -/
+  | named (loc : Loc) (key : String) (value : Expr)
   | missing (loc : Loc)
 
 inductive Link where
@@ -309,7 +309,8 @@ inductive Accessor where
   /-- `set = function` or `get = function`. -/
   | named (loc : Loc) (set : Bool) (function : Ident)
 
-structure PayloadField where
+/-- `name: T`, in an enum value's payload or among what a signal gives. -/
+structure Field where
   loc : Loc
   name : Ident
   type : TypeExpr
@@ -320,7 +321,7 @@ inductive EnumCase where
   /-- `A = value`. -/
   | number (value : Expr)
   /-- `A(field: T, ...)`. -/
-  | payload (fields : Group PayloadField)
+  | payload (fields : Group Field)
 
 structure EnumValue where
   loc : Loc
@@ -355,8 +356,8 @@ inductive StructMember where
 
 inductive InterfaceMember where
   | property (loc : Loc) (annotations : Option Annotations) (name : Option Ident) (type : TypeExpr)
-  /-- `params` is `none` without parentheses. -/
-  | signal (loc : Loc) (annotations : Option Annotations) (name : Option Ident) (params : Option Params)
+  /-- `fields` is `none` without parentheses. -/
+  | signal (loc : Loc) (annotations : Option Annotations) (name : Option Ident) (fields : Option (Group Field))
   | method (loc : Loc) (annotations : Option Annotations) (async : Bool) (name : Option Ident)
       (typeParams : Option TypeParams) (params : Params) (ret : Option TypeExpr)
   /-- Standing alone, which the regions of ignored warnings do. -/
@@ -387,9 +388,9 @@ inductive Item where
   /-- `body` is `none` without a colon, as for an abstract method. -/
   | func (loc : Loc) (annotations : Option Annotations) (pub static async : Bool) (name : Option Ident)
       (typeParams : Option TypeParams) (params : Params) (ret : Option TypeExpr) (body : Option Block)
-  /-- `params` is `none` without parentheses. -/
+  /-- `fields` is `none` without parentheses. -/
   | signal (loc : Loc) (annotations : Option Annotations) (pub : Bool) (name : Option Ident)
-      (params : Option Params)
+      (fields : Option (Group Field))
   | enum (loc : Loc) (annotations : Option Annotations) (pub : Bool) (name : Option Ident)
       (typeParams : Option TypeParams) (values : Part (List EnumValue))
   | struct (loc : Loc) (annotations : Option Annotations) (pub : Bool) (name : Option Ident)
@@ -425,20 +426,20 @@ then write the new text. -/
 /--
 info: kinds File:List ClassNameClause:Slots ExtendsClause:Slots ImplementsClause:List
   Annotation:List CommentString:Slots ClassDecl:Slots VarDecl:Slots ConstDecl:Slots
-  FuncDecl:Slots SignalDecl:Slots EnumDecl:Slots EnumValue:Slots PayloadField:Slots
+  FuncDecl:Slots SignalDecl:Slots EnumDecl:Slots EnumValue:Slots Field:Slots
   StructDecl:Slots InterfaceDecl:Slots TypeParam:List Param:Slots AccessorList:List
   SetterDecl:Slots GetterDecl:Slots NamedAccessor:Slots Block:List List:List ExprStmt:Slots
   AssignStmt:Slots IfStmt:List IfBranch:Slots ElseBranch:Slots WhileStmt:Slots ForStmt:Slots
   MatchStmt:Slots MatchBranch:Slots ReturnStmt:Slots AssertStmt:List PassStmt:Slots
   BreakStmt:Slots ContinueStmt:Slots BreakpointStmt:Slots Name:Slots SelfExpr:Slots
-  Literal:Slots GetNode:Slots ArrayLiteral:List DictLiteral:List DictEntry:Slots Paren:Slots
-  Lambda:Slots PostfixChain:List MemberLink:Slots CallLink:List NamedArg:Slots
-  SubscriptLink:Slots TypeArgsLink:List TryLink:Slots BinaryChain:List Unary:Slots
-  Await:Slots Cast:Slots TypeTest:Slots TernaryChain:List TypeOperand:Slots TypeName:List
-  TypeSegment:List FuncType:Slots FuncTypeParam:Slots ParenType:Slots WildcardPattern:Slots
-  BindPattern:Slots ArrayPattern:List DictPattern:List DictPatternEntry:Slots
-  RestPattern:Slots ConstructorPattern:Slots FieldPattern:Slots ValuePattern:Slots
-  Error:List Missing:Slots TooDeep:List
+  Literal:Slots GetNode:Slots ArrayLiteral:List DictLiteral:List DictEntry:Slots
+  NamedEntry:Slots Paren:Slots Lambda:Slots PostfixChain:List MemberLink:Slots CallLink:List
+  NamedArg:Slots SubscriptLink:Slots TypeArgsLink:List TryLink:Slots BinaryChain:List
+  Unary:Slots Await:Slots Cast:Slots TypeTest:Slots TernaryChain:List TypeOperand:Slots
+  TypeName:List TypeSegment:List FuncType:Slots FuncTypeParam:Slots ParenType:Slots
+  WildcardPattern:Slots BindPattern:Slots ArrayPattern:List DictPattern:List
+  DictPatternEntry:Slots RestPattern:Slots ConstructorPattern:Slots FieldPattern:Slots
+  ValuePattern:Slots Error:List Missing:Slots TooDeep:List
 slot::Extends Target
 slot::ClassName TypeParams
 slot::Class Annotations TypeParams Extends Implements Body
@@ -468,9 +469,9 @@ attr PUB=1 STATIC=2 ASYNC=4 INFERRED=8 REST=16 ELIDED=32 NEGATED=64 PARENS=128 S
 BinaryOp Or And In NotIn Equal NotEqual Less LessEqual Greater GreaterEqual BitOr BitXor
   BitAnd ShiftLeft ShiftRight Add Subtract Multiply Divide Modulo Power
 UnaryOp Negate Plus BitNot Not
-assign Equal=64 PlusEqual=65 MinusEqual=66 StarEqual=67 StarStarEqual=68 SlashEqual=69
-  PercentEqual=70 AmpersandEqual=71 PipeEqual=72 CaretEqual=73 ShiftLeftEqual=74
-  ShiftRightEqual=75
+assign Equal=65 PlusEqual=66 MinusEqual=67 StarEqual=68 StarStarEqual=69 SlashEqual=70
+  PercentEqual=71 AmpersandEqual=72 PipeEqual=73 CaretEqual=74 ShiftLeftEqual=75
+  ShiftRightEqual=76
 value Identifier=4 Int=5 Float=6 String=7 StringName=8 NodePath=9 False=24 Null=31 Super=36
   True=39
 -/

@@ -336,7 +336,8 @@ private:
 			return;
 		}
 		for (const NodeIndex node : tree_.children(p_list)) {
-			if (tree_.kind(node) == NodeKind::Param) {
+			// A signal's are Field nodes.
+			if (tree_.kind(node) == NodeKind::Param || tree_.kind(node) == NodeKind::Field) {
 				add_param(p_decl, node);
 			}
 		}
@@ -346,6 +347,7 @@ private:
 		Param param;
 		param.name = name_at(syntax::name_token(tree_, tokens_, p_node));
 		param.node = p_node;
+		static_assert(uint8_t(slot::Param::Type) == uint8_t(slot::Field::Type));
 		param.type.node = tree_.slot(p_node, slot::Param::Type);
 		param.inferred = (tree_.attrs(p_node) & attr::INFERRED) != 0;
 		param.rest = (tree_.attrs(p_node) & attr::REST) != 0;
@@ -724,7 +726,7 @@ private:
 				payloads = true;
 				uint32_t position = 0;
 				for (const NodeIndex field : tree_.children(list)) {
-					if (tree_.kind(field) != NodeKind::PayloadField) {
+					if (tree_.kind(field) != NodeKind::Field) {
 						continue;
 					}
 					const uint32_t decl = add_decl(DeclKind::Field, value, field, syntax::name_token(tree_, tokens_, field));

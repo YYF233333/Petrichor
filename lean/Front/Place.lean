@@ -26,63 +26,25 @@ open Types (NameId)
 
 /-! ## The nodes of a tree -/
 
-def Raw.kind? : Raw → Option NodeKind
-  | .node kind .. => some kind
-  | .op _ => none
-
-mutual
-
-/-- The nodes of a tree by their ids, in preorder. -/
-def Raw.nodes : Raw → List (UInt32 × Raw)
-  | r@(.node _ loc _ _ _ _ _ parts) => (loc.id, r) :: Raw.allNodes parts
-  | .op _ => []
-
-def Raw.allNodes : List Raw → List (UInt32 × Raw)
-  | [] => []
-  | part :: rest => part.nodes ++ Raw.allNodes rest
-
-end
-
 /-- The node `id` in the trees of a piece. -/
-def Raw.find (rs : List Raw) (id : UInt32) : Option Raw := (Raw.allNodes rs).lookup id
-
-/-- The number at the front of the bytes. -/
-def u32? : Bytes → Option UInt32
-  | a :: b :: c :: d :: _ =>
-    some (a.toUInt32 ||| b.toUInt32 <<< 8 ||| c.toUInt32 <<< 16 ||| d.toUInt32 <<< 24)
-  | _ => none
-
-/-- The kinds whose data is an `Ident`, there or lacking. -/
-def writesIdent : NodeKind → Bool
-  | .classNameClause | .annotation | .classDecl | .varDecl | .constDecl | .funcDecl | .signalDecl
-  | .enumDecl | .enumValue | .payloadField | .structDecl | .interfaceDecl | .typeParam | .param
-  | .namedAccessor | .forStmt | .lambda | .memberLink | .namedArg | .bindPattern | .fieldPattern => true
-  | _ => false
-
-/-- The name in the data of a node that writes an `Ident`. -/
-def ident? (data : Bytes) : Option NameId :=
-  if data.drop 4 == u32 noIndex then none else u32? data
+def Raw.find (rs : List Raw) (id : UInt32) : Option Raw := (Raw.allNodes rs).find? (·.loc.id == id)
 
 /-- The name that a node writes. A file's is that of its `class_name`. -/
-def Raw.name? : Raw → Option NameId
-  | .node kind _ _ _ data _ _ parts =>
-    match kind with
-    | .file => parts.findSome? fun
-      | .node .classNameClause _ _ _ data _ _ _ => ident? data
+def Raw.name? (r : Raw) : Option NameId :=
+  match r.data with
+  | .name ident => ident.map (·.name)
+  | .segment name => some name
+  | .root name => name
+  | _ => if r.kind = .file then r.items.findSome? fun
+      | .slots .classNameClause _ _ _ (.name ident) .. => ident.map (·.name)
       | _ => none
-    | .name => if data.head? == some ValueToken.identifier.code then u32? data.tail else none
-    | .typeSegment => u32? data
-    | _ => if writesIdent kind then ident? data else none
-  | .op _ => none
+    else none
 
 /-- How many operators a node writes. -/
-def Raw.operators : Raw → Nat
-  | .node kind _ _ _ _ _ _ parts =>
-    match kind with
-    | .binaryChain => parts.countP fun | .op _ => true | _ => false
-    | .unary | .assignStmt | .typeTest => 1
-    | _ => 0
-  | .op _ => 0
+def Raw.operators (r : Raw) : Nat :=
+  match r with
+  | .chain _ _ rest => rest.length
+  | _ => if r.kind matches .unary | .assignStmt | .typeTest then 1 else 0
 
 end Syntax
 

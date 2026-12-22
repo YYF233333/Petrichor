@@ -171,7 +171,7 @@ def FileInput.bodyIds (f : FileInput) : List BodyId := f.bodies.map (·.1)
 /-- The trees `rs` of one piece are parts of one that the parser can make, whose
 root is where ids and tokens count from. -/
 def PieceOk (rs : List Raw) : Prop :=
-  ∃ root errors, Raw.Valid errors root ∧ ∀ r ∈ rs, ∃ id, (id, r) ∈ root.nodes
+  ∃ root errors, Raw.Valid errors root ∧ ∀ r ∈ rs, r ∈ root.nodes
 
 /-- C++ guarantees all of it, by the outline that numbers the declarations and
 answers `decl` (`src/compiler/outline`). The parser has reported what a tree

@@ -5,8 +5,9 @@ name: Fast CI
 # build compiles the primitives of lean/Ops, with the Lean that the package
 # names, encodes the Core-K programs of the tests with lean/CoreK, runs
 # tests/exec/runs.txt on Lean's semantics of Core-K (corek-trace) and links
-# lean/Admit.lean into the Lean library. A push that skips this workflow does
-# not cancel the run of an earlier push.
+# lean/Admit.lean into the Lean library. The bytes in which the compiler tests
+# write syntax trees are held to lean/Front (syntax-check). A push that skips
+# this workflow does not cancel the run of an earlier push.
 on:
   push:
     branches: [dev, main, rebuild-0.6]
@@ -30,6 +31,10 @@ on:
       - "lean/MainE.lean"
       - "lean/Admit.lean"
       - "lean/AdmitMain.lean"
+      - "lean/Front/Syntax.lean"
+      - "lean/Front/Tree*.lean"
+      - "lean/SyntaxCheck.lean"
+      - "lean/Types/Ty.lean"
       - "!.github/workflows/lean.yml"
   pull_request:
     branches: [dev, main]
@@ -76,7 +81,9 @@ jobs:
       - if: matrix.build == 'default'
         run: |
           scons -j"$(nproc)" compiler_tests
-          tests/compiler/bin/compiler_tests
+          PETRICHOR_SYNTAX_BYTES=build/syntax-bytes tests/compiler/bin/compiler_tests
+          python src/compiler/syntax/gen_lean_kinds.py
+          (cd lean && lake exe syntax-check ../build/syntax-bytes)
           python src/ops/prims_c.py cross build/gen/ops/prims.gen.c build/gen/ops/include clang llvm-nm build/prims-cross
       - if: matrix.build == 'sanitized'
         env:

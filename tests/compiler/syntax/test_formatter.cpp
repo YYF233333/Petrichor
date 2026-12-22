@@ -135,7 +135,75 @@ TEST_CASE("the block of a lambda inside brackets is one level deeper than its he
 								   "\t\t2)\n"
 								   "\tcall(func():\n"
 								   "\t\tprint(4)\n"
-								   "\t, 5)\n");
+								   "\t\t, 5)\n");
+}
+
+// docs/spec/07 §7.2 on what 01 allows since the 0.6 grammar.
+TEST_CASE("formatting spaces type parameters, function types, guards, patterns and what one line holds") {
+	CHECK(formatted("class_name Cache [K , V:Node&Pool . Item [K]] extends Base [K]\n"
+					"signal s ( a:int )\n"
+					"var a : = (func (int , ... Array [int] )->String) ? .try_from (v)\n"
+					"var b : int :\n"
+					"\tset = f ,\n"
+					"\tget = g\n"
+					"var c:\n"
+					"\tget () :return 1\n"
+					"class X implements (I) :\n"
+					"\tpass\n"
+					"func first [T] (x : T , y : = 1)->T ? :\n"
+					"\tif x:if y:return first [func (int)->bool] (x) ;\n"
+					"\tmatch (x) :\n"
+					"\t\t[1 ,..] when (y) :pass ;return\n"
+					"\t\tHit [T] (k = _ , ..) when -y:match (y)\n") ==
+			"class_name Cache[K, V: Node & Pool.Item[K]] extends Base[K]\n"
+			"signal s(a: int)\n"
+			"var a := (func(int, ...Array[int]) -> String)?.try_from(v)\n"
+			"var b: int:\n"
+			"\tset = f,\n"
+			"\tget = g\n"
+			"var c:\n"
+			"\tget(): return 1\n"
+			"\n"
+			"\n"
+			"class X implements (I):\n"
+			"\tpass\n"
+			"\n"
+			"\n"
+			"func first[T](x: T, y := 1) -> T?:\n"
+			"\tif x: if y: return first[func(int) -> bool](x);\n"
+			"\tmatch (x):\n"
+			"\t\t[1, ..] when (y): pass; return\n"
+			"\t\tHit[T](k = _, ..) when -y: match(y)\n");
+}
+
+TEST_CASE("formatting spaces enums as the other types, and keeps their brace on its line") {
+	CHECK(formatted("var a := 1\nenum E\n{\nA,\n}\nvar b := 1\nclass X:\n\tenum F { B }\n\tvar c := 1\n") ==
+			"var a := 1\n\n\nenum E\n{\n\tA,\n}\n\n\nvar b := 1\n\n\nclass X:\n\tenum F {B}\n\n\tvar c := 1\n");
+}
+
+// Each `else` stays the same `if`'s (docs/spec/01 §1.2 item 3).
+TEST_CASE("formatting keeps bodies on their line and the branches after them") {
+	const std::string source = "func f():\n"
+							   "\tif a: b()\n"
+							   "\telse: if c: d()\n"
+							   "\telif e: g()\n"
+							   "\telse: h()\n"
+							   "\tfor i in x: if i: b()\n"
+							   "\telse: d()\n"
+							   "\tif a:\n"
+							   "\t\tif b: c()\n"
+							   "\telse: d(); if e: g()\n";
+	CHECK(formatted(source) == source);
+	CHECK(formatted("func f() :\n  if a :\n    b ( )\n  else : if c :d()\n  else :e()\n") == "func f():\n\tif a:\n\t\tb()\n\telse: if c: d()\n\telse: e()\n");
+}
+
+TEST_CASE("a comment between two blocks' indentations stays with the outer one") {
+	CHECK(formatted("func f():\n\t\tpass\n\t# About g.\nfunc g(): pass\n") == "func f():\n\tpass\n\n\n# About g.\nfunc g(): pass\n");
+}
+
+TEST_CASE("formatting keeps each line's own break, and a new one is as the one before it") {
+	CHECK(formatted("var a := 1\r\nvar b := 1\n\r\n\n\nfunc f(): pass\r\nvar c := 1") ==
+			"var a := 1\r\nvar b := 1\n\r\n\nfunc f(): pass\r\n\r\n\r\nvar c := 1\r\n");
 }
 
 TEST_CASE("formatting spaces binary operators but not unary ones, calls, subscripts, members or node paths") {

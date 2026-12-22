@@ -54,6 +54,9 @@ struct Diagnostic {
 	// A warning's or hint's name, which @warning_ignore takes (spec §2.3);
 	// empty for an error.
 	std::string warning;
+	// What kind of error it is, by which tests name it; empty where the stage
+	// has no names for its errors.
+	const char *code = "";
 	std::vector<Related> related;
 };
 
@@ -87,7 +90,7 @@ private:
 // not something the type system rules out.
 class DiagnosticSink {
 public:
-	ErrorReported error(Location p_location, std::string p_message, std::vector<Related> p_related = {});
+	ErrorReported error(Location p_location, std::string p_message, std::vector<Related> p_related = {}, const char *p_code = "");
 	void warning(Location p_location, std::string p_name, std::string p_message);
 	void hint(Location p_location, std::string p_name, std::string p_message);
 	// Keeps a diagnostic of an earlier product that is reused.

@@ -168,13 +168,13 @@ TokenIndex name_token(const SyntaxTree &p_tree, const TokenArray &p_tokens, Node
 		}
 		case NodeKind::Param: {
 			TokenIndex name = first_own(p_tree, p_tokens, p_node);
-			if ((p_tree.attrs(p_node) & attr::REST) && name != NO_TOKEN && p_tokens.kind(name) == TokenKind::Ellipsis) {
+			if (name != NO_TOKEN && p_tokens.kind(name) == TokenKind::Ellipsis) {
 				name = first_own(p_tree, p_tokens, p_node, name + 1);
 			}
 			return name != NO_TOKEN && p_tokens.kind(name) == TokenKind::Identifier ? name : NO_TOKEN;
 		}
 		case NodeKind::EnumValue:
-		case NodeKind::PayloadField:
+		case NodeKind::Field:
 		case NodeKind::TypeParam: {
 			const TokenIndex name = first_own(p_tree, p_tokens, p_node);
 			return name_like(name) ? name : NO_TOKEN;

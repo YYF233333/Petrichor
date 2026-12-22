@@ -67,6 +67,7 @@ struct Inside {
 	uint32_t &deepest;
 	bool &line_failed;
 	uint32_t &inline_lambdas;
+	TokenIndex &line_end;
 	TokenIndex &block_end;
 	uint32_t &block_end_stops;
 	bool (Parser::*comma)();
@@ -139,7 +140,8 @@ private:
 	Done constructor_pattern(uint32_t p_names);
 	uint32_t called_names() const;
 	void rest_pattern(TokenKind p_closing);
-	bool at_rest() const { return p_.at_kind(TokenKind::Period) && p_.peek(1) == TokenKind::Period; }
+	// `is T` or `is not T` after the node before it.
+	Done type_test(Done p_operand);
 
 	Precedence binary_precedence() const;
 	bool at_prefix() const;
@@ -282,6 +284,15 @@ Done Grammar::climb(Precedence p_min, bool p_ternary, bool p_cast, bool p_awaiti
 			current = close(cast, NodeKind::Cast, bit(slot::Typed::Operand) | bit(slot::Typed::Type));
 			continue;
 		}
+		// An `is` after any other operand is taken with it.
+		if (p_cast && p_.at_kind(TokenKind::Is)) {
+			if (!link()) {
+				refuse();
+				break;
+			}
+			current = type_test(current);
+			continue;
+		}
 		break;
 	}
 	while (count > 0) {
@@ -347,13 +358,17 @@ Done Grammar::operand(bool p_awaiting) {
 			refuse();
 			break;
 		}
-		const Marker test = precede(current);
-		p_.advance();
-		const uint8_t attrs = p_.match(TokenKind::Not) ? attr::NEGATED : 0;
-		nested(1, Frame::Type);
-		current = close(test, NodeKind::TypeTest, bit(slot::Typed::Operand) | bit(slot::Typed::Type), attrs);
+		current = type_test(current);
 	}
 	return current;
+}
+
+Done Grammar::type_test(Done p_operand) {
+	const Marker test = precede(p_operand);
+	p_.advance();
+	const uint8_t attrs = p_.match(TokenKind::Not) ? attr::NEGATED : 0;
+	nested(1, Frame::Type);
+	return close(test, NodeKind::TypeTest, bit(slot::Typed::Operand) | bit(slot::Typed::Type), attrs);
 }
 
 // GDScript takes a prefix operator wherever an operand starts, and the
@@ -383,10 +398,10 @@ Done Grammar::awaited(bool p_awaiting) {
 }
 
 // A call takes the place of the name or member it calls (old
-// parser.cpp:680-730): it follows only a Name or a MemberLink, or parentheses
-// around one, which the old parser did not keep, so `(int)(x)` is `int(x)` as
-// in GDScript, while `f()()` and `a[0](x)` are not calls. A call does not put
-// the chain a level deeper.
+// parser.cpp:680-730): it follows only a Name or a MemberLink, brackets after
+// one, which may hold type arguments, or parentheses around one, so `(int)(x)`
+// is `int(x)` as in GDScript, while `f()()` and `a[0][1](x)` are not calls. A
+// call does not put the chain a level deeper.
 Done Grammar::postfix(Done p_base, bool p_awaiting) {
 	bool callable = p_base.kind == NodeKind::Name || p_base.event == callable_;
 	// Brackets right after a name may hold its type arguments (spec 01 §1.4.2).
@@ -422,7 +437,8 @@ Done Grammar::postfix(Done p_base, bool p_awaiting) {
 		} else {
 			leaf(NodeKind::TryLink);
 		}
-		callable = named = kind == TokenKind::Period;
+		callable = kind == TokenKind::Period || (kind == TokenKind::BracketOpen && named);
+		named = kind == TokenKind::Period;
 	}
 	const Done done = chained ? close(chain, NodeKind::PostfixChain) : p_base;
 	if (callable) {
@@ -446,9 +462,13 @@ void Grammar::subscript(bool p_named) {
 }
 
 // Whether the brackets that open at the cursor, after a name, can only hold
-// types: several items or a comma after the last (spec 01 §1.4.2).
+// types: several items, a comma after the last, or a function type (spec 01
+// §1.4.2).
 bool Grammar::holds_types() const {
 	const TokenArray &tokens = p_.tokens();
+	if (at_function_type(tokens, tokens.next_syntax(p_.at()))) {
+		return true;
+	}
 	uint32_t open = 0;
 	for (TokenIndex token = p_.at(); !is_layout(tokens.kind(token)); token = tokens.next_syntax(token)) {
 		const TokenKind kind = tokens.kind(token);
@@ -466,6 +486,7 @@ bool Grammar::holds_types() const {
 Done Grammar::call_arguments() {
 	const Marker call = open();
 	p_.expect(TokenKind::ParenOpen, "\"(\"");
+	bool by_name = false;
 	while (!p_.line_failed() && !p_.at_kind(TokenKind::ParenClose)) {
 		if (p_.at_kind(TokenKind::Identifier) && p_.peek(1) == TokenKind::Equal) {
 			const Marker named = open();
@@ -473,7 +494,11 @@ Done Grammar::call_arguments() {
 			p_.advance();
 			expression();
 			close(named, NodeKind::NamedArg, bit(slot::Single::Value));
+			by_name = true;
 		} else {
+			if (by_name) {
+				p_.report(p_.at(), "An argument without a name comes before the named ones.", code::PARAM_ORDER);
+			}
 			expression();
 		}
 		if (!comma()) {
@@ -521,6 +546,11 @@ Done Grammar::primary() {
 			return lambda();
 		case TokenKind::ParenOpen: {
 			const Marker paren = open();
+			if (at_function_type(p_.tokens(), p_.tokens().next_syntax(p_.at()))) {
+				// `(func(int) -> bool)?`, with every `?` after it.
+				nested(1, Frame::Type);
+				return close(paren, NodeKind::TypeOperand, bit(slot::Single::Value));
+			}
 			p_.advance();
 			const Done inner = expression();
 			p_.expect(TokenKind::ParenClose, "\")\"");
@@ -544,12 +574,14 @@ Done Grammar::get_node() {
 	const Marker node = open();
 	bool complete = false;
 	const TokenIndex last = node_path_last(p_.tokens(), p_.at(), complete);
-	while (p_.at() <= last && !p_.at_kind(TokenKind::EndOfFile)) {
+	TokenKind taken = p_.peek();
+	while (p_.at() <= last && !p_.at_line_end()) {
+		taken = p_.peek();
 		p_.advance();
 	}
 	const Done done = close(node, NodeKind::GetNode);
-	if (!complete) {
-		p_.fail(p_.at(), std::string("Expected a node path after ") + token_name(p_.tokens().kind(last)) + ", found " + token_name(p_.peek()) + ".");
+	if (!complete || p_.at() <= last) {
+		p_.fail(p_.at(), std::string("Expected a node path after ") + token_name(taken) + ", found " + token_name(p_.peek()) + ".");
 	}
 	return done;
 }
@@ -567,7 +599,8 @@ Done Grammar::array_literal() {
 	return close(array, NodeKind::ArrayLiteral);
 }
 
-// `{k: v}`, or `{name = v}`, one style per literal (spec 01 §1.4.2).
+// `{k: v}`, or `{name = v}` and `{"name" = v}`, one style per literal (spec 01
+// §1.4.2).
 Done Grammar::dictionary_literal() {
 	const Marker dictionary = open();
 	p_.advance();
@@ -580,7 +613,7 @@ Done Grammar::dictionary_literal() {
 		}
 		const TokenIndex start = p_.at();
 		const Marker entry = open();
-		const bool named = p_.at_kind(TokenKind::Identifier) && p_.peek(1) == TokenKind::Equal;
+		const bool named = (p_.at_kind(TokenKind::Identifier) || p_.at_kind(TokenKind::String)) && p_.peek(1) == TokenKind::Equal;
 		if (named) {
 			p_.advance();
 		} else {
@@ -588,9 +621,9 @@ Done Grammar::dictionary_literal() {
 		}
 		const bool lua = p_.at_kind(TokenKind::Equal);
 		if (!first && lua != lua_style) {
-			p_.fail(p_.at(), "A dictionary is written with \":\" or \"=\" after every key, not both.");
+			p_.fail(p_.at(), "A dictionary is written with \":\" or \"=\" after every key, not both.", code::DICT_STYLE);
 		} else if (lua && !named) {
-			p_.fail(start, "A key written with \"=\" is a name, as in { key = value }.");
+			p_.fail(start, "A key written with \"=\" is a name or a string, as in { key = value }.");
 		} else if (lua) {
 			p_.advance();
 		} else {
@@ -600,7 +633,7 @@ Done Grammar::dictionary_literal() {
 		lua_style = lua;
 		expression();
 		if (named) {
-			close(entry, NodeKind::NamedArg, bit(slot::Single::Value));
+			close(entry, NodeKind::NamedEntry, bit(slot::Single::Value));
 		} else {
 			close(entry, NodeKind::DictEntry, bit(slot::Entry::Key) | bit(slot::Entry::Value));
 		}
@@ -613,9 +646,10 @@ Done Grammar::dictionary_literal() {
 }
 
 // `[async] func [name](params) [-> T]: body`, the name and the return type
-// optional (spec §3.11). The body is an indented block, or statements on the
-// same line up to what ends the expression the lambda is in; an indented one
-// ends the expression and the statement around it (old parser.cpp:851-890).
+// optional (spec 01 §1.2 item 4). The body is an indented block, or statements
+// to the end of the line, or up to the comma or bracket that ends the
+// expression the lambda is in; an indented one ends the expression and the
+// statement around it.
 Done Grammar::lambda() {
 	const Marker node = open();
 	uint8_t attrs = 0;
@@ -625,10 +659,10 @@ Done Grammar::lambda() {
 	}
 	p_.expect(TokenKind::Func, "\"func\"");
 	if (p_.at_kind(TokenKind::Identifier)) {
-		p_.advance();
+		p_.expect_name("a function name");
 	}
 	uint8_t slots = bit(slot::Func::Params) | bit(slot::Func::Body);
-	p_.params(TokenKind::ParenClose);
+	p_.check_optional(p_.params(), true);
 	if (p_.match(TokenKind::Arrow)) {
 		nested(1, Frame::Type);
 		slots |= bit(slot::Func::Return);
@@ -636,9 +670,12 @@ Done Grammar::lambda() {
 	if (p_.expect(TokenKind::Colon, "\":\"") && !p_.line_failed()) {
 		const bool indented = p_.at_kind(TokenKind::Newline);
 		const uint32_t was_inline = in_.inline_lambdas;
+		const TokenIndex was_end = in_.line_end;
 		in_.inline_lambdas = indented ? 0 : was_inline + 1;
-		p_.block();
+		in_.line_end = indented ? NO_TOKEN : p_.end_of_line_body(p_.at());
+		p_.function_body();
 		in_.inline_lambdas = was_inline;
+		in_.line_end = was_end;
 		if (indented) {
 			in_.block_end = p_.at();
 			in_.block_end_stops = 0;
@@ -702,8 +739,8 @@ void Grammar::type_list() {
 	p_.expect(TokenKind::BracketClose, "\"]\"");
 }
 
-// `[async] func(T, U = ...) -> R` (spec §2.4, §3.11): only the last
-// parameters may be left out.
+// `[async] func(T, U = ..., ...V) -> R` (spec 01 §1.4.1 items 3 and 4): only
+// the last parameters may be left out, and `...V` comes after them.
 Done Grammar::function_type() {
 	const Marker function = open();
 	uint8_t attrs = 0;
@@ -716,6 +753,7 @@ Done Grammar::function_type() {
 		const Marker params = open();
 		p_.advance();
 		bool elided = false;
+		bool after_rest = false;
 		while (!p_.line_failed() && !p_.at_kind(TokenKind::ParenClose)) {
 			if (nothing_to_take()) {
 				nested(1, Frame::Type);
@@ -723,15 +761,27 @@ Done Grammar::function_type() {
 			}
 			const TokenIndex first = p_.at();
 			const Marker param = open();
+			if (after_rest) {
+				p_.report(first, "The rest parameter must be the last.", code::PARAM_ORDER);
+			}
+			after_rest = p_.match(TokenKind::Ellipsis);
 			nested(1, Frame::Type);
-			uint8_t param_attrs = 0;
-			if (p_.match(TokenKind::Equal)) {
+			uint8_t param_attrs = after_rest ? attr::REST : 0;
+			if (after_rest) {
+				if (p_.at_kind(TokenKind::Equal)) {
+					p_.report(p_.at(), "The rest parameter cannot have a default value.", code::MISPLACED);
+					const Marker value = open();
+					p_.advance();
+					p_.match(TokenKind::Ellipsis);
+					close(value, NodeKind::Error);
+				}
+			} else if (p_.match(TokenKind::Equal)) {
 				if (p_.expect(TokenKind::Ellipsis, "\"...\", as a function type has no default values")) {
 					param_attrs = attr::ELIDED;
 				}
 				elided = true;
 			} else if (elided) {
-				p_.report(first, "Only the last parameters of a function type may be left out; write this one as `T = ...` too.");
+				p_.report(first, "Only the last parameters of a function type may be left out; write this one as `T = ...` too.", code::PARAM_ORDER);
 			}
 			close(param, NodeKind::FuncTypeParam, bit(slot::Single::Value), param_attrs);
 			if (!comma()) {
@@ -799,14 +849,9 @@ Done Grammar::container_pattern() {
 	const TokenKind closing = array ? TokenKind::BracketClose : TokenKind::BraceClose;
 	const Marker container = open();
 	p_.advance();
-	bool rest = false;
 	while (!p_.line_failed() && !p_.at_kind(closing)) {
-		if (rest) {
-			p_.report(p_.at(), array ? "`..` ends an array pattern." : "`..` ends a dictionary pattern.");
-		}
-		if (at_rest()) {
+		if (p_.at_kind(TokenKind::PeriodPeriod)) {
 			rest_pattern(closing);
-			rest = true;
 		} else if (array) {
 			nested(1, Frame::Pattern);
 		} else if (nothing_to_take()) {
@@ -853,14 +898,9 @@ Done Grammar::constructor_pattern(uint32_t p_names) {
 	}
 	const Marker parts = open();
 	p_.advance();
-	bool rest = false;
 	while (!p_.line_failed() && !p_.at_kind(TokenKind::ParenClose)) {
-		if (rest) {
-			p_.report(p_.at(), "`..` ends a constructor pattern.");
-		}
-		if (at_rest()) {
+		if (p_.at_kind(TokenKind::PeriodPeriod)) {
 			rest_pattern(TokenKind::ParenClose);
-			rest = true;
 		} else if (p_.at_kind(TokenKind::Identifier) && p_.peek(1) == TokenKind::Equal) {
 			const Marker field = open();
 			p_.advance();
@@ -903,11 +943,11 @@ uint32_t Grammar::called_names() const {
 // `..`, which only ends the parts that `p_closing` closes (spec 01 §1.6);
 // where parts follow it, an Error node.
 void Grammar::rest_pattern(TokenKind p_closing) {
-	const bool last = p_.peek(2) != TokenKind::Comma || p_.peek(3) == p_closing;
-	const Marker rest = open();
-	p_.advance();
-	p_.advance();
-	close(rest, last ? NodeKind::RestPattern : NodeKind::Error);
+	const bool last = p_.peek(1) != TokenKind::Comma || p_.peek(2) == p_closing;
+	if (!last) {
+		p_.report(p_.at(), std::string("`..` ends ") + (p_closing == TokenKind::BracketClose ? "an array" : (p_closing == TokenKind::BraceClose ? "a dictionary" : "a constructor")) + " pattern.", code::REST_PLACE);
+	}
+	leaf(last ? NodeKind::RestPattern : NodeKind::Error);
 }
 
 // Of the binary operator that comes next, or NONE.
@@ -1001,7 +1041,7 @@ bool Parser::run_expression() {
 }
 
 TreeBuilder::Done Parser::expression() {
-	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, block_end_, block_end_stops_, &Parser::comma, &Parser::hold_report }).expression();
+	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, line_end_, block_end_, block_end_stops_, &Parser::comma, &Parser::hold_report }).expression();
 }
 
 TreeBuilder::Done Parser::expression_or_target() {
@@ -1009,27 +1049,76 @@ TreeBuilder::Done Parser::expression_or_target() {
 }
 
 TreeBuilder::Done Parser::type() {
-	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, block_end_, block_end_stops_, &Parser::comma, &Parser::hold_report }).nested(1, Frame::Type);
+	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, line_end_, block_end_, block_end_stops_, &Parser::comma, &Parser::hold_report }).nested(1, Frame::Type);
 }
 
 TreeBuilder::Done Parser::type_path() {
-	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, block_end_, block_end_stops_, &Parser::comma, &Parser::hold_report }).type_path(false);
+	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, line_end_, block_end_, block_end_stops_, &Parser::comma, &Parser::hold_report }).type_path(false);
+}
+
+namespace {
+
+// The token after the brackets that open at `p_token`, NO_TOKEN where they do
+// not close on their logical line.
+TokenIndex after_brackets(const TokenArray &p_tokens, TokenIndex p_token) {
+	uint32_t open = 0;
+	TokenIndex token = p_token;
+	do {
+		const TokenKind kind = p_tokens.kind(token);
+		if (is_layout(kind)) {
+			return NO_TOKEN;
+		}
+		open += is_opening(kind);
+		open -= is_closing(kind);
+		token = p_tokens.next_syntax(token);
+	} while (open > 0);
+	return token;
+}
+
+} // namespace
+
+bool at_function_type(const TokenArray &p_tokens, TokenIndex p_token) {
+	TokenIndex token = p_token;
+	// Each turn is a function type, which the one before gives.
+	while (true) {
+		if (p_tokens.is_word(token, "async")) {
+			token = p_tokens.next_syntax(token);
+		}
+		if (p_tokens.kind(token) != TokenKind::Func || p_tokens.kind(p_tokens.next_syntax(token)) != TokenKind::ParenOpen) {
+			return false;
+		}
+		token = after_brackets(p_tokens, p_tokens.next_syntax(token));
+		if (token == NO_TOKEN || p_tokens.kind(token) != TokenKind::Arrow) {
+			break;
+		}
+		token = p_tokens.next_syntax(token);
+		if (p_tokens.kind(token) == TokenKind::Func || (p_tokens.is_word(token, "async") && p_tokens.kind(p_tokens.next_syntax(token)) == TokenKind::Func)) {
+			continue;
+		}
+		if (p_tokens.kind(token) == TokenKind::ParenOpen) {
+			token = after_brackets(p_tokens, token);
+		} else if (p_tokens.kind(token) == TokenKind::Identifier) {
+			token = after_type_path(p_tokens, token);
+		} else {
+			return false;
+		}
+		while (token != NO_TOKEN && p_tokens.kind(token) == TokenKind::Question) {
+			token = p_tokens.next_syntax(token);
+		}
+		break;
+	}
+	// Before anything else a colon is missing.
+	return token != NO_TOKEN && (is_closing(p_tokens.kind(token)) || p_tokens.kind(token) == TokenKind::Comma || p_tokens.kind(token) == TokenKind::Question);
 }
 
 TokenIndex after_type_path(const TokenArray &p_tokens, TokenIndex p_token) {
 	TokenIndex token = p_tokens.next_syntax(p_token);
 	while (true) {
 		if (p_tokens.kind(token) == TokenKind::BracketOpen) {
-			uint32_t open = 0;
-			do {
-				const TokenKind kind = p_tokens.kind(token);
-				if (is_layout(kind)) {
-					return NO_TOKEN;
-				}
-				open += is_opening(kind);
-				open -= is_closing(kind);
-				token = p_tokens.next_syntax(token);
-			} while (open > 0);
+			token = after_brackets(p_tokens, token);
+			if (token == NO_TOKEN) {
+				return NO_TOKEN;
+			}
 		}
 		if (p_tokens.kind(token) != TokenKind::Period || !is_name_like(p_tokens.kind(p_tokens.next_syntax(token)))) {
 			return token;
@@ -1039,11 +1128,11 @@ TokenIndex after_type_path(const TokenArray &p_tokens, TokenIndex p_token) {
 }
 
 TreeBuilder::Done Parser::pattern() {
-	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, block_end_, block_end_stops_, &Parser::comma, &Parser::hold_report }).nested(1, Frame::Pattern);
+	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, line_end_, block_end_, block_end_stops_, &Parser::comma, &Parser::hold_report }).nested(1, Frame::Pattern);
 }
 
 TreeBuilder::Done Parser::call_arguments() {
-	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, block_end_, block_end_stops_, &Parser::comma, &Parser::hold_report }).call_arguments();
+	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, line_end_, block_end_, block_end_stops_, &Parser::comma, &Parser::hold_report }).call_arguments();
 }
 
 } // namespace petrichor::compiler::syntax

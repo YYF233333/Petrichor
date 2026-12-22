@@ -159,11 +159,9 @@ def refers (kind : NodeKind) : Bool :=
   kind matches .name | .typeSegment | .memberLink | .namedArg | .fieldPattern | .namedAccessor
 
 /-- The value of a string, a `StringName` or a node path, in bytes. -/
-def _root_.Syntax.Raw.text? : Raw → Option Bytes
-  | .node .literal _ _ _ data _ _ _ =>
-    if data.head?.any fun c => c == ValueToken.string.code || c == ValueToken.stringName.code ||
-        c == ValueToken.nodePath.code then some (data.drop 5) else none
-  | .node .getNode _ _ _ data _ _ _ => if data.head? == some 1 then some (data.drop 5) else none
+def _root_.Syntax.Raw.text? (r : Raw) : Option (List UInt8) :=
+  match r.data with
+  | .value (.string s) | .value (.stringName s) | .value (.nodePath s) | .path (some s) => some s.toUTF8.toList
   | _ => none
 
 /-- The name of what a symbol stands for, where one name has to be written to
@@ -181,7 +179,7 @@ def Symbol.exists_ (v : DeclView) (rs : List Raw) : Symbol → Bool
   | .decl d => (v.decl? d).isSome
   | .param d i => (v.decl? d).any fun e => i.toNat < e.params.length
   | .typeParam p => (v.decl? p.owner).any fun e => p.idx < e.typeParams.length
-  | .local id => ((Raw.find rs id).bind Raw.kind?).any declares
+  | .local id => (Raw.find rs id).any (declares ·.kind)
   | .hostClass c => (v.fact (.hostClass c)).isSome
   | .hostMember h n => (v.fact (.hostMember h n)).any fun (o, _) =>
       match h with | .cls c => o == some c | .builtin _ => true
@@ -195,7 +193,7 @@ def Mark.names (v : DeclView) (rs : List Raw) (m : Mark) (s : Symbol) : Bool :=
   | some n, none =>
     match n.name?, s.name? v rs with
     | some a, some b => a == b || a == v.name "new" && b == v.name "_init"
-    | _, _ => n.kind?.any refers || n.text?.isSome
+    | _, _ => refers n.kind || n.text?.isSome
   | some n, some (a, b) =>
     n.text?.any fun t => a < b && b.toNat ≤ t.length &&
       match s.name? v rs with
@@ -251,14 +249,14 @@ structure Use.True_ (v : DeclView) (Δ : Env) (rs : List Raw) (locals : List Loc
     ∃ s ∈ ss, ∃ σ, Shows v.hier Δ (Ty.subst σ s.ty) t.ty
 
 structure Local.True_ (v : DeclView) (Δ : Env) (rs : List Raw) (l : Local) : Prop where
-  node   : ((Raw.find rs l.node).bind Raw.kind?).any declares = true
+  node   : (Raw.find rs l.node).any (declares ·.kind) = true
   shaped : ShapedTy v.hier Δ l.type.ty
 
 /-- Every name in the trees has its row, so that a tool that renames a
 declaration finds all its places. Those in strings have rows too, but nothing in
 the tree tells them from other text. -/
 def covers (rs : List Raw) (uses : List Use) : Bool :=
-  (Raw.allNodes rs).all fun (id, n) =>
-    !(n.kind?.any refers && n.name?.isSome) || uses.any (·.mark == ⟨id, none⟩)
+  (Raw.allNodes rs).all fun n =>
+    !(refers n.kind && n.name?.isSome) || uses.any (·.mark == ⟨n.loc.id, none⟩)
 
 end Out

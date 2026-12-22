@@ -43,9 +43,10 @@ public:
 // Parses a file. Never fails: whatever the text, the result is a tree that
 // keeps the invariants of cst.h.
 //
-// Grammar and diagnostics are the old parser's (src/compiler/parser.cpp; the
-// rules the reader report of 12-18 lists), except where the tree's shape
-// differs:
+// The grammar is docs/spec/01, whose productions the tests name one by one
+// (tests/compiler/syntax/test_grammar.cpp). Recovery and the wording of the
+// errors are the old parser's (src/compiler/parser.cpp) where it had them. Of
+// the tree's shape:
 // - Chains are lists: binary operators of one level (BinaryChain), postfix
 //   links (PostfixChain), `elif` (IfStmt's branches), ternary else parts
 //   (TernaryChain). The old parser built the first two in loops and the last
@@ -58,7 +59,8 @@ public:
 //   facts from the tree.
 // - A call link follows a Name or a MemberLink, or parentheses around one of
 //   them at any depth, as before (parser.cpp:687, 834-839) and in GDScript:
-//   `(int)(x)` is `int(x)`; `f()()` and `a[0](x)` are not calls.
+//   `(int)(x)` is `int(x)`; `f()()` is no call. Brackets between the name and
+//   the call may be type arguments, so `a[0](x)` parses as one.
 //
 // Recovery is by line, as before: after an error the rest of the logical
 // line goes into an Error node and parsing goes on at the next line; a
