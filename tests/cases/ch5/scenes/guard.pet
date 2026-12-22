@@ -1,0 +1,7 @@
+class_name Guard
+extends Node2D
+# `Rank` has no case 0, so a guard has to be given its rank, by its scene or by code.
+
+pub enum Rank { LOW = 1, HIGH = 2 }
+
+@export pub var rank: Rank
