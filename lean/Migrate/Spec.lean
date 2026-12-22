@@ -71,7 +71,11 @@ in the bodies:
   the override's, and the override's result into the base's (`flow`).
 - A function without a `return e` gives `void` and has no slot for its result.
   Where only some paths return a value, or the end can be reached, a `null`
-  goes into the result.
+  goes into the result. A call that gives `void` and is used as a value, as in
+  `return do_it()`, is a `null` too, which it is in GDScript.
+- A script of the project that is already in Petrichor can give a value with an
+  interface in its type, or take one. Migration writes no such type: the value
+  is `unknown`, and a container that goes there `escapes`.
 
 A value put into a container that no slot reaches, as by `outer[0].append(1)`,
 tells nothing here. Where the checker converts such a value, the report says

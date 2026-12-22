@@ -103,4 +103,69 @@ theorem gathered [DecidableEq S] [Hashable S] {names : Array S} {found : Array (
       obtain ⟨piece, hp, hu⟩ := Array.mem_flatten.mp m
       exact ⟨piece, hp, u, hu, number_same e⟩
 
+/-! ## It succeeds, and its facts meet the premise -/
+
+/-- A slot in the list has a number. -/
+theorem index_complete [DecidableEq S] [Hashable S] {names : Array S} {s : S} (h : s ∈ names) :
+    ∃ i, indexOf names s = some i := by
+  have fold : ∀ n (l : n ≤ names.size), (∃ i, ∃ h : i < n, names[i] = s) →
+      ∃ i, (Nat.fold n (fun i h m => m.insert names[i] i)
+        (Std.HashMap.emptyWithCapacity (α := S) (β := Slot) names.size))[s]? = some i ∧
+          names[i]? = some s := by
+    intro n
+    induction n with
+    | zero => rintro _ ⟨_, h, _⟩; cases h
+    | succ n ih =>
+      rintro l ⟨i, hi, e⟩
+      rw [Nat.fold_succ]
+      by_cases c : names[n] = s
+      · exact ⟨n, by simp [c], by rw [Array.getElem?_eq_getElem (by omega), c]⟩
+      · have ne : i ≠ n := by rintro rfl; exact c e
+        obtain ⟨j, hj, ej⟩ := ih (by omega) ⟨i, by omega, e⟩
+        exact ⟨j, by simp [Std.HashMap.getElem?_insert, c, hj], ej⟩
+  obtain ⟨i, hi, e⟩ := Array.mem_iff_getElem.mp h
+  obtain ⟨j, hj, ej⟩ := fold names.size (Nat.le_refl _) ⟨i, hi, e⟩
+  exact ⟨j, by simp [indexOf, hj, ej]⟩
+
+/-- If the list has every slot that the facts name, nothing comes back as an
+error. -/
+theorem gathers [DecidableEq S] [Hashable S] {names : Array S} {found : Array (Array (Use S P))}
+    (h : ∀ piece ∈ found, ∀ u ∈ piece, u.slot ∈ names ∧ ∀ s, u.fact = .flow s → s ∈ names) :
+    ∃ F, gather names found = .ok F := by
+  have none : found.flatten.find? (fun u => (u.number? (indexOf names)).isNone) = none := by
+    refine Array.find?_eq_none.mpr fun u m => ?_
+    obtain ⟨piece, hp, hu⟩ := Array.mem_flatten.mp m
+    obtain ⟨a, b⟩ := h piece hp u hu
+    obtain ⟨i, hi⟩ := index_complete a
+    have f : ∃ f, u.fact.number? (indexOf names) = some f := by
+      cases e : u.fact with
+      | flow s => obtain ⟨j, hj⟩ := index_complete (b s e); exact ⟨_, by simp [Fact.number?, hj]; rfl⟩
+      | _ => exact ⟨_, rfl⟩
+    obtain ⟨f, hf⟩ := f
+    simp [Use.number?, hi, hf]
+  simp only [gather, none]
+  exact ⟨_, rfl⟩
+
+/-- What is left of the premise `WfFacts` is that the types are plain. -/
+theorem gathered_wf [DecidableEq S] [Hashable S] {H : Types.Hier} {names : Array S}
+    {found : Array (Array (Use S P))} {F : Facts P} (h : gather names found = .ok F)
+    (plain : ∀ piece ∈ found, ∀ u ∈ piece, ∀ t,
+      (∃ p, u.fact = .put p (.of t)) ∨ u.fact = .held t → Plain H t) : WfFacts H F := by
+  obtain ⟨size, _, back⟩ := gathered h
+  intro v hv
+  obtain ⟨piece, hp, u, hu, l, f, _⟩ := back v hv
+  have lt {i : Slot} {s : S} (e : names[i]? = some s) : i < F.size := by
+    rw [size]; exact (Array.getElem?_eq_some_iff.mp e).1
+  refine ⟨lt l, ?_⟩
+  have pl := plain piece hp u hu
+  generalize u.fact = a at f pl
+  generalize v.fact = b at f
+  cases f with
+  | put p x => cases x with
+    | of t => exact pl t (.inl ⟨p, rfl⟩)
+    | _ => trivial
+  | flow e => exact lt e
+  | held t => exact pl t (.inr rfl)
+  | _ => trivial
+
 end Migrate
