@@ -26,6 +26,8 @@ def more : (f : Fact) → f.Ans
   | .builtin .vector2 => { (default : Fact.Ans (.builtin .vector2)) with
       create := [fn [] vec, fn [vec] vec, fn [.builtin .vector2i] vec, fn [fltT, fltT] vec], index := some fltT }
   | .builtin .color => { (default : Fact.Ans (.builtin .color)) with create := [fn [color, fltT] color, fn [strT, fltT] color, fn [fltT, fltT, fltT] color] }
+  -- The engine has functions of these names too, which take any `Variant`.
+  | .global n => if n = Front.Word.min || n = Front.Word.clamp then [.utility (fn [.variant, .variant, .variant] .variant)] else Calls.fact (.global n)
   | f => Calls.fact f
 
 def view : Front.DeclView := ⟨more, Calls.item⟩
@@ -153,6 +155,7 @@ def items (n : Nat) (es : List Expr) : Expr := .array (l n) es
 #guard go (.postfix (l 0) (nm 1 "min") [call 2 [arg (int 3), arg (flt 4)]]) = .a fltT
 #guard go (.postfix (l 0) (nm 1 "min") [call 2 [arg (str 3), arg (flt 4)]]) = .err [("overload", 2)]
 #guard go (.postfix (l 0) (nm 1 "abs") [call 2 [arg (int 3)]]) = .a intT
+#guard go (.postfix (l 0) (nm 1 "clamp") [call 2 [arg (int 3), arg (flt 4), arg (int 5)]]) = .a fltT
 -- An argument with an error of its own makes no second one.
 #guard go (.postfix (l 0) (nm 1 "min") [call 2 [arg (nm 3 "nowhere"), arg (flt 4)]]) = .err [("undeclared", 3)]
 
