@@ -641,7 +641,8 @@ def expr (h : Here) : Expr → M Out
     | none => return none
     | some ([v], holds, _) =>
       let some n := v.hold | throw "replace by a value without a holding"
-      need (v.ty == ty) "replace by a value of another type"
+      -- A variable that had no value yet may get its first one, and is an `A` from then on.
+      need (v.ty == ty || .empty v.ty == ty) "replace by a value of another type"
       need (n != k && holds.any (·.2 == k) && holds.any (·.2 == n)) "replace by the value itself, or of one that has moved"
       let holds := (holds.filter (·.2 != n)).map fun (l, y) => if y == k then (l, n) else (l, y)
       -- The old value goes, which can run code of the program.

@@ -32,47 +32,81 @@ abbrev W := StateM Emit.Writer
 
 /-! ## Types in Σ -/
 
+/-- A row of the table of types, and whether its values carry a holding. -/
+abbrev TyRow := TyNode × Bool
+
+/-- The rows of `t`, whose parts have the numbers `is` in the order of `TyN.children`:
+one, and then those that need the number of the one before. The last is that of `t`. -/
+def Names.rows (N : Names) (t : Ty) (is : List TyId) : TyRow × List (TyId → TyRow) :=
+  let held := N.held t
+  let app (n : String) := ((.named n is.toArray, held), [])
+  match t with
+  | .void => ((.tuple #[], false), [])
+  | .variant => app "Variant"
+  | .builtin b => app (N.builtin b)
+  | .cls c _ => app (N.host c)
+  | .iface d _ | .struct_ d _ => app (N.decl d)
+  | .enum_ e _ => app (N.enum e)
+  | .packedScene _ => app "PackedScene"
+  | .option _ => ((.option (is.headD 0), held), [])
+  | .result .. => app "Result"
+  | .task _ => app "Task"
+  | .settled _ => app "Settled"
+  | .array _ => app "Array"
+  | .dict .. => app "Dictionary"
+  | .signal _ ps => ((.tuple is.toArray, ps.any N.held), [fun i => (.named "Signal" #[i], held)])
+  | .record ns _ => ((.record ((ns.map N.field).zip is).toArray, held), [])
+  | .param p => app (N.param p)
+  | .func async req opt rest _ =>
+    let ps := (is.drop 1).take (req.length + opt.length)
+    let func (r : TyId) : TyRow :=
+      (.func ps.toArray (.ofNat opt.length) (if rest.isSome then is.getLast? else none) r, held)
+    if async then ((.named "Task" #[is.headD 0], true), [func]) else (func (is.headD 0), [])
+
+def _root_.Check.Emit.Tables.addAll (T : Emit.Tables) (i : TyId) : List (TyId → TyRow) → TyId × Emit.Tables
+  | [] => (i, T)
+  | r :: rs => let (j, T) := T.type (r i).1 (r i).2; T.addAll j rs
+
+/-- The number of `t`, once its parts have theirs. -/
+def Names.close (N : Names) (t : Ty) (parts : List TyId × Emit.Tables) : TyId × Emit.Tables :=
+  let rows := N.rows t parts.1
+  let first := parts.2.type rows.1.1 rows.1.2
+  first.2.addAll first.1 rows.2
+
 mutual
 
-/-- The number of a type. Equal types have equal numbers, since the table has each node
-once (`Emit.Tables.type`). -/
-def Names.id (N : Names) (t : Ty) : W TyId := do
-  let node ← match t with
-    | .void => pure (.tuple #[])
-    | .variant => pure (.named "Variant" #[])
-    | .builtin b => pure (.named (N.builtin b) #[])
-    | .cls c as => return ← put (.named (N.host c) (← Names.ids N as).toArray)
-    | .iface d as | .struct_ d as => return ← put (.named (N.decl d) (← Names.ids N as).toArray)
-    | .enum_ e as => return ← put (.named (N.enum e) (← Names.ids N as).toArray)
-    | .packedScene a => return ← put (.named "PackedScene" #[← Names.id N a])
-    | .option a => return ← put (.option (← Names.id N a))
-    | .result a b => return ← put (.named "Result" #[← Names.id N a, ← Names.id N b])
-    | .task a => return ← put (.named "Task" #[← Names.id N a])
-    | .settled a => return ← put (.named "Settled" #[← Names.id N a])
-    | .array a => return ← put (.named "Array" #[← Names.id N a])
-    | .dict a b => return ← put (.named "Dictionary" #[← Names.id N a, ← Names.id N b])
-    | .func async req opt rest ret =>
-      let ps := (← Names.ids N req) ++ (← Names.ids N opt)
-      let r ← match rest with
-        | none => pure none
-        | some r => some <$> Names.id N r
-      let ret ← Names.id N ret
-      let ret ← if async then put (.named "Task" #[ret]) else pure ret
-      return ← put (.func ps.toArray (.ofNat opt.length) r ret)
-    | .signal _ ps => return ← put (.named "Signal" #[← put (.tuple (← Names.ids N ps).toArray)])
-    | .record ns ts => return ← put (.record ((ns.map N.field).zip (← Names.ids N ts)).toArray)
-    | .param p => pure (.named (N.param p) #[])
-  put node
-where
-  put (n : TyNode) : W TyId := modifyGet fun w =>
-    let (i, tables) := w.tables.type n (N.held t)
-    (i, { w with tables })
+/-- The number of a type in the table, which gets the rows that it lacks. -/
+def Names.number (N : Names) (t : Ty) (T : Emit.Tables) : TyId × Emit.Tables :=
+  N.close t <| match t with
+    | .cls _ ts | .iface _ ts | .struct_ _ ts | .enum_ _ ts | .signal _ ts | .record _ ts => Names.numbers N ts T
+    | .packedScene a | .option a | .task a | .settled a | .array a => let (i, T) := Names.number N a T; ([i], T)
+    | .result a b | .dict a b =>
+      let (i, T) := Names.number N a T
+      let (j, T) := Names.number N b T
+      ([i, j], T)
+    | .func _ ps qs r a =>
+      let (i, T) := Names.number N a T
+      let (is, T) := Names.numbers N ps T
+      let (js, T) := Names.numbers N qs T
+      match r with
+      | none => (i :: (is ++ js), T)
+      | some r => let (k, T) := Names.number N r T; (i :: (is ++ js ++ [k]), T)
+    | .void | .variant | .builtin _ | .param _ => ([], T)
 
-def Names.ids (N : Names) : List Ty → W (List TyId)
-  | [] => pure []
-  | t :: ts => return (← Names.id N t) :: (← Names.ids N ts)
+def Names.numbers (N : Names) : List Ty → Emit.Tables → List TyId × Emit.Tables
+  | [], T => ([], T)
+  | t :: ts, T =>
+    let (i, T) := Names.number N t T
+    let (is, T) := Names.numbers N ts T
+    (i :: is, T)
 
 end
+
+@[inline] def Names.id (N : Names) (t : Ty) : W TyId := modifyGet fun w =>
+  let (i, tables) := N.number t w.tables; (i, { w with tables })
+
+@[inline] def Names.ids (N : Names) (ts : List Ty) : W (List TyId) := modifyGet fun w =>
+  let (is, tables) := N.numbers ts w.tables; (is, { w with tables })
 
 /-! ## Values -/
 
@@ -148,6 +182,22 @@ def leaves (t : Ty) (m : W Code) : W (Block t) := do
   let outer ← modifyGet (·.start)
   let last ← m
   return ⟨← (fun w => w.close outer last : W Code)⟩
+
+/-- A variable of the program that has the value of the block, and keeps it. -/
+def Block.var {t : Ty} (b : Block t) (N : Names) (name : String) : W (Val t) := do
+  let i ← N.id t
+  return ⟨← modifyGet (·.var_ name i b.code)⟩
+
+/-- `var x: T` without a value: it takes its place among what the block holds (§4.3.1). -/
+def noValue (N : Names) (name : String) (t : Ty) : W (Val t) := do
+  let i ← N.id t
+  let e ← modifyGet fun w => let (e, tables) := w.tables.type (.emptyPlus i) (N.held t); (e, { w with tables })
+  let v ← modifyGet (·.var_ name e (.op (.empty e) [] .none))
+  return ⟨{ v with type := i }⟩
+
+/-- `x = ...`: what the variable is called from here on. -/
+def Val.assign {t : Ty} (x : Val t) (name : String) (b : Block t) : W (Val t) :=
+  return ⟨← modifyGet (·.assign x.x name b.code)⟩
 
 /-- The arms of a `case`, one for each tag, with the types of its parts. -/
 inductive Arms (t : Ty) : List (String × List Ty) → Type where
