@@ -2,8 +2,8 @@ import Front.InputWire
 import Front.TreeDecode
 
 /-
-From the bytes of Front.InputWire back to what a call gets. The words are read
-first, then every tree to the end. A `Get` takes from both what its form put
+From the bytes of Front.InputWire back to what a call gets. The trees behind the
+words are read first, to the end. A `Get` takes from both what its form put
 there.
 -/
 
@@ -22,49 +22,62 @@ def readTrees (bytes : ByteArray) : Nat → Nat → Except Nat (List Raw)
     | .refused place => .error place
     | .ok r next => return r :: (← readTrees bytes n next)
 
-/-- The words, and the place after them. -/
-def readWords (bytes : ByteArray) : Except Nat (Words × Nat) :=
+/-- Where the words begin, and the place after them. -/
+def wordsAt (bytes : ByteArray) : Except Nat (Nat × Nat) :=
   match Read.word bytes 0 with
   | .refused place => .error place
   | .ok size next =>
     let stop := next + size.toNat
-    if size % 4 = 0 && stop ≤ bytes.size then .ok (Codec.ofLe (bytes.extract next stop).data.toList, stop)
-    else .error 0
+    if size % 4 = 0 && stop ≤ bytes.size then .ok (next, stop) else .error 0
 
 /-! ## Forms -/
 
-/-- Takes a value from the front of the words and the trees. -/
-def Get (α : Type) : Type := Words → List Raw → Option (α × Words × List Raw)
+/-- Takes a value from the words at a place in the bytes, and from the front of
+the trees. -/
+def Get (α : Type) : Type := ByteArray → Nat → List Raw → Option (α × Nat × List Raw)
 
 namespace Get
 variable {α β : Type}
 
-def nothing (a : α) : Get α := fun ws rs => some (a, ws, rs)
+def nothing (a : α) : Get α := fun _ i rs => some (a, i, rs)
 
-def plain (c : Codec α) : Get α := fun ws rs => (c.get ws).map fun (a, ws) => (a, ws, rs)
+/-- Words alone. -/
+def words (r : Read α) : Get α := fun b i rs =>
+  match r b i with
+  | .ok a next => some (a, next, rs)
+  | .refused _ => none
+
+def plain (c : Codec α) : Get α := words c.get
 
 def tree (of? : Raw → Option α) : Get α
-  | ws, r :: rs => (of? r).map (·, ws, rs)
-  | _, [] => none
+  | _, i, r :: rs => (of? r).map (·, i, rs)
+  | _, _, [] => none
 
-def map (a : Get α) (f : α → β) : Get β := fun ws rs => (a ws rs).map fun (a, r) => (f a, r)
+def map (a : Get α) (f : α → β) : Get β := fun b i rs => (a b i rs).map fun (a, r) => (f a, r)
 
-def dependent {β : α → Type} (a : Get α) (b : (x : α) → Get (β x)) : Get ((x : α) × β x) := fun ws rs =>
-  (a ws rs).bind fun (x, ws, rs) => (b x ws rs).map fun (y, r) => (⟨x, y⟩, r)
+def dependent {β : α → Type} (x : Get α) (y : (a : α) → Get (β a)) : Get ((a : α) × β a) := fun b i rs =>
+  (x b i rs).bind fun (a, i, rs) => (y a b i rs).map fun (c, r) => (⟨a, c⟩, r)
 
-def pair (a : Get α) (b : Get β) : Get (α × β) := fun ws rs =>
-  (a ws rs).bind fun (x, ws, rs) => (b ws rs).map fun (y, r) => ((x, y), r)
+def pair (x : Get α) (y : Get β) : Get (α × β) := fun b i rs =>
+  (x b i rs).bind fun (a, i, rs) => (y b i rs).map fun (c, r) => ((a, c), r)
 
-def option (a : Get α) : Get (Option α)
-  | 0 :: ws, rs => some (none, ws, rs)
-  | 1 :: ws, rs => (a ws rs).map fun (x, r) => (some x, r)
-  | _, _ => none
+/-- What follows a word depends on it. -/
+def tagged (of : UInt32 → Get α) : Get α := fun b i rs =>
+  (words Read.word b i rs).bind fun (k, i, rs) => of k b i rs
 
-def many (a : Get α) : Nat → Get (List α)
-  | 0, ws, rs => some ([], ws, rs)
-  | n + 1, ws, rs => (a ws rs).bind fun (x, ws, rs) => (many a n ws rs).map fun (xs, r) => (x :: xs, r)
+def refuse : Get α := fun _ _ _ => none
 
-def list (a : Get α) : Get (List α) := fun ws rs => (Codec.nat.get ws).bind fun (n, ws) => many a n ws rs
+def option (x : Get α) : Get (Option α) := tagged fun
+  | 0 => nothing none
+  | 1 => x.map some
+  | _ => refuse
+
+/-- `n` more, after those in `done`, the last one first. -/
+def many (x : Get α) : Nat → List α → Get (List α)
+  | 0, done => nothing done.reverse
+  | n + 1, done => fun b i rs => (x b i rs).bind fun (a, i, rs) => many x n (a :: done) b i rs
+
+def list (x : Get α) : Get (List α) := fun b i rs => (plain Codec.nat b i rs).bind fun (n, i, rs) => many x n [] b i rs
 
 def typeParam : Get Syntax.TypeParam := tree Syntax.TypeParam.ofRaw?
 def base : Get Extends := tree Extends.ofRaw?
@@ -74,11 +87,11 @@ def block : Get Block := tree Stmt.partOfRaw?
 def params : Get Params := tree Param.partOfRaw?
 def annotation : Get Annotation := tree Annotation.ofRaw?
 
-def typing : Get Typing
-  | 0 :: ws, rs => type.map .written ws rs
-  | 1 :: ws, rs => expr.map .inferred ws rs
-  | 2 :: ws, rs => some (.omitted, ws, rs)
-  | _, _ => none
+def typing : Get Typing := tagged fun
+  | 0 => type.map .written
+  | 1 => expr.map .inferred
+  | 2 => nothing .omitted
+  | _ => refuse
 
 def head : Get Head :=
   ((list typeParam).pair ((option base).pair ((list type).pair (list (option type))))).map
@@ -120,12 +133,14 @@ end Get
 /-- Whether the file has errors, and the value; or the place where the bytes stop
 to be such, their end where only the whole of them is not. -/
 def read {α : Type} (get : Get α) (bytes : ByteArray) : Except Nat (Bool × α) := do
-  let (ws, place) ← readWords bytes
-  let trees ← readTrees bytes bytes.size place
-  let some (errors, ws) := Codec.bool.get ws | throw place
-  unless trees.all fun r => (r.check errors 0).isSome do throw bytes.size
-  match get ws trees with
-  | some (value, [], []) => return (errors, value)
-  | _ => throw bytes.size
+  let (first, stop) ← wordsAt bytes
+  let trees ← readTrees bytes bytes.size stop
+  match Get.plain Codec.bool bytes first trees with
+  | none => throw stop
+  | some (errors, i, trees) =>
+    unless trees.all fun r => (r.check errors 0).isSome do throw bytes.size
+    match get bytes i trees with
+    | some (value, next, []) => if next = stop then return (errors, value) else throw stop
+    | _ => throw bytes.size
 
 end Front.InputWire
