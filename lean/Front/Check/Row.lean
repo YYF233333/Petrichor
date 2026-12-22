@@ -130,6 +130,9 @@ structure Does where
   tag    : String := "done"
   /-- The answer that is an error, if it `fails`. -/
   fault  : String := "failed"
+  /-- The row takes a `()` after its operands, as the values of a signal without
+  parameters. -/
+  unit   : Bool := false
 
 /-- The request `name` at `types`. The row is found by the name, which is made of numbers
 where it comes from a declaration or the engine: `text` is only asked when it is new. -/
@@ -141,6 +144,7 @@ def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List
   -- One that fails reports it, which can run code of others (§4.1.3).
   ends := does.yields || does.fails
   before := if does.ctx || does.site || !does.types.isEmpty then front N does.ctx does.types does.site else fun _ => pure []
+  pack := if does.unit then some fun loc es => do return es ++ [.op (.make (← N.id .void) "") [] loc] else none
   op ps r := do
     let ts ← N.ids types
     let key : Emit.RowKey := ⟨name, ts.toArray⟩
@@ -149,6 +153,7 @@ def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List
     | none =>
       let first ← frontTypes N does.ctx does.types does.site
       let ps ← ps
+      let unit ← if does.unit then (fun u => [u]) <$> N.id .void else pure []
       let pres ← Family.needs N (needs ())
       let n := first.length
       modifyGet fun w =>
@@ -157,7 +162,7 @@ def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List
           ((List.range ps.length).filter fun i => keep i && tables.owns (ps.getD i 0)).toArray.map (.ofNat <| n + ·)
         let nothing := tables.types[r.toNat]? == some (.tuple #[])
         let (i, requests) := tables.requests.get key fun _ =>
-          { name := text (), targs := ts.toArray, params := (first ++ ps).toArray
+          { name := text (), targs := ts.toArray, params := (first ++ ps ++ unit).toArray
             take := at_ fun i => !lent.contains i
             borrows := at_ lent.contains, yields := does.yields, pres
             replies := #[{ tag := does.tag, payload := if nothing then #[] else #[r] }] ++

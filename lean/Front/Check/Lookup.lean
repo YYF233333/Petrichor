@@ -1,4 +1,4 @@
-import Front.Check.Host
+import Front.Check.Tasks
 
 /-
 How the checker finds what the language has under a name, an operator or a type. A name is
@@ -35,7 +35,7 @@ def ofCallable (n : NameId) : List Entry :=
 
 /-- The methods `receiver.n(...)`: those of its type that fit it, as `flatten` fits an `int??`
 and no `int?`. `Entry.known` gives the type variables that the receiver settles. -/
-def methods (receiver : Ty) (n : NameId) : List Entry :=
+def methods (receiver : Ty) (n : NameId) (around : Around := {}) : List Entry :=
   let found := match receiver with
     | .option _ => under Table.optionMethods n
     | .result .. => under Table.resultMethods n
@@ -45,6 +45,9 @@ def methods (receiver : Ty) (n : NameId) : List Entry :=
     | .builtin .bareDict => under Table.bareDictMethods n
     | .builtin .string => under Table.textMethods n
     | .builtin .bareCallable => ofCallable n
+    | .signal _ ps => ofSignal ps n around
+    | .task r => ofTask r n around
+    | .func .. => ofFunction receiver n around.argument
     | .builtin b => if b.elem?.isSome then under Table.packedMethods n else []
     | _ => []
   (found ++ byHand receiver n).filter fun e => (e.known receiver).isSome
@@ -310,6 +313,13 @@ def explicit (t : Ty) : List Entry :=
   -- One without fields. The engine's take any number, a script's only those of its cases.
   | .enum_ (.engine o n) [] => [.plain [int] (.enum_ (.engine o n) []) (.openEnum (.arg 0))]
   | .enum_ (.script _) _ => [.plain [int] t (of1 (Library.enum_of · t) (.arg 0))]
+  | _ => []
+
+/-- `T.n(...)` for a function that the type `T` has by itself: `Task.delay`. `T.try_from`
+belongs to every type, and to calls (§6.4.1). -/
+def statics (t : Front.Named) (n : NameId) (around : Around := {}) : List Entry :=
+  match t with
+  | .task => ofTasks n around
   | _ => []
 
 /-! ## What the lookups find -/

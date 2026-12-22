@@ -75,6 +75,22 @@ def library : UInt32 := 0xFFFFFFFF
 /-- A row of the table of types, and what its values hold. -/
 abbrev TyRow := TyNode × Emit.Weight
 
+/-! ### Types that no program can name
+
+Core-E has two that rows of the library speak of and no type of the language is. They stand
+here as values of `Ty`, so that their rows are typed like all others. Only forms use them: the
+type layer never gives or gets one. -/
+
+/-- A task of any result: `Task`. -/
+def anyTask : Ty := .task (.record [] [])
+
+/-- What a signal with these parameters delivers: nothing, one value, or a tuple of several,
+whose names are no part of its type (§3.4.3). -/
+def payload : List Ty → Ty
+  | [] => .void
+  | [t] => t
+  | ts => .record [] ts
+
 /-- The rows of `t`, whose parts have the numbers `is` in the order of `TyN.children`:
 one, and then those that need the number of the one before. The last is that of `t`. -/
 def Names.rows (N : Names) (t : Ty) (is : List TyId) : TyRow × List (TyId → TyRow) :=
@@ -91,6 +107,7 @@ def Names.rows (N : Names) (t : Ty) (is : List TyId) : TyRow × List (TyId → T
   | .packedScene _ => app "PackedScene"
   | .option _ => ((.option (is.headD 0), held), [])
   | .result .. => app "Result"
+  | .task (.record [] []) => ((.named "Task" #[], held), [])
   | .task _ => app "Task"
   | .settled _ => app "Settled"
   | .array _ => app "Array"
@@ -98,6 +115,7 @@ def Names.rows (N : Names) (t : Ty) (is : List TyId) : TyRow × List (TyId → T
   -- One parameter stands alone. The names of several are no part of the type (§3.4.3).
   | .signal _ [_] => app "Signal"
   | .signal _ ps => ((.tuple is.toArray, ps.foldl (fun w p => w.with (N.weight p)) {}), [fun i => (.named "Signal" #[i], held)])
+  | .record [] _ => ((.tuple is.toArray, held), [])
   | .record ns _ => ((.record ((ns.map N.field).zip is).toArray, held), [])
   | .param p => app (if p.owner.file = library then String.singleton (.ofNat p.idx) else N.param p)
   | .func async req opt rest _ =>
@@ -217,6 +235,8 @@ structure Row (ps : List Ty) (r : Ty) where
   op     : W (List TyId) → TyId → W Op
   /-- What stands before the operands: the context, the site, the descriptions of types. -/
   before : Loc → W (List Code) := fun _ => pure []
+  /-- How the operands go in, if not one by one. -/
+  pack   : Option (Loc → List Code → W (List Code)) := none
   /-- The operands that are only lent. -/
   lent   : List Nat := []
   /-- The result is made of the operands: a `Some`, a struct, a `Variant`. Those that this
@@ -251,6 +271,9 @@ def nothing (t : Ty) : Val t := ⟨{ atom := .lit .none, type := 0 }⟩
 
 /-- The operation is written, and its result has a name. -/
 def Row.done {ps : List Ty} {r : Ty} (row : Row ps r) (op : Op) (i : TyId) (es : List Code) (loc : Loc) (hint : String) : W (Val r) := do
+  let es ← match row.pack with
+    | none => pure es
+    | some f => f loc es
   let e := Code.op op ((← row.before loc) ++ es) loc
   if row.loads then return ⟨← modifyGet (·.load hint i e)⟩
   if row.ends then modify (·.ends)

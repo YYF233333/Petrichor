@@ -17,6 +17,8 @@ def builtinName : Builtin → String
   | .aabb => "AABB" | .rid => "RID"
   | b => (reprStr b).replace "Types.Builtin." "" |>.capitalize
 
+mutual
+
 /-- A class of a script counts as one that nobody has to release, one of the engine as a
 RefCounted, and a struct as one of plain values. -/
 def weight : Ty → Emit.Weight
@@ -31,7 +33,15 @@ def weight : Ty → Emit.Weight
   | .dict a b => { owns := true, seen := (weight a).seen || (weight b).seen }
   | .option t => weight t
   | .result a b => (weight a).with (weight b)
+  | .record _ ts => weights ts
   | _ => {}
+
+/-- Of a value with these parts. -/
+def weights : List Ty → Emit.Weight
+  | [] => {}
+  | t :: ts => (weight t).with (weights ts)
+
+end
 
 def names : Names where
   host c := match c with | .engine n => Front.words.getD n.toNat s!"Engine{n}" | .script d => s!"Script{d.file}_{d.path}"

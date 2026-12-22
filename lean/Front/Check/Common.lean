@@ -82,13 +82,15 @@ def onRest (self ps : List Ty) (result : Ty) (form : (Γ : List Ty) → Form Γ 
 
 def object : Ty := .cls (.engine Front.Word.Object) []
 
-/-- The same object, seen as an `Object` and only lent, so nothing is copied: `op[view
-Object](op[borrow](x))`. Whoever asks for it knows that `t` is a class, an interface, a scene,
-or a parameter below one of them. -/
-def asObject {Γ : List Ty} (t : Ty) (x : Form Γ t) : Form Γ object :=
-  let lent : Row [t] t := { name := `borrow, lent := [0], loads := true, op := fun _ _ => pure .borrow }
-  let seen : Row [t] object := { name := `view, lent := [0], loads := true, op := fun _ r => pure (.view r) }
+/-- The value, seen as a `t` and only lent, so nothing is copied: `op[view T](op[borrow](x))`.
+Whoever asks for it knows that its type goes up to `t`. -/
+def lentAs {Γ : List Ty} {s : Ty} (t : Ty) (x : Form Γ s) : Form Γ t :=
+  let lent : Row [s] s := { name := `borrow, lent := [0], loads := true, op := fun _ _ => pure .borrow }
+  let seen : Row [s] t := { name := `view, lent := [0], loads := true, op := fun _ r => pure (.view r) }
   of1 (fun _ => seen) (of1 (fun _ => lent) x)
+
+/-- For a class, an interface, a scene, or a parameter below one of them. -/
+def asObject {Γ : List Ty} (t : Ty) (x : Form Γ t) : Form Γ object := lentAs object x
 
 /-! ## Numbers -/
 
