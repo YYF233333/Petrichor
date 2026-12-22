@@ -19,20 +19,18 @@
 
 namespace petrichor::compiler::syntax {
 
-// Where an annotation may stand, by the old parser's lists (parser.cpp:18-24,
-// 1879-2006): which names it accepts there and what it reports otherwise.
-enum AnnotationPlace : uint8_t {
-	ANNOTATE_CLASS = 1 << 0, // @tool, @icon, @abstract, @owner, @parent, @static_unload, before the members
-	ANNOTATE_MEMBER = 1 << 1, // @export*, @onready, @rpc, @abstract, @late, @readonly, @warning_ignore
-	ANNOTATE_GROUP = 1 << 2, // @export_category, @export_group, @export_subgroup, standing alone
-	ANNOTATE_WARNING = 1 << 3, // @warning_ignore_start, @warning_ignore_restore, anywhere
-	ANNOTATE_STATEMENT = 1 << 4, // @warning_ignore before a statement
-};
+// What a block of members belongs to, which decides what may stand in it.
+enum class Members : uint8_t { Class,
+	Struct,
+	Interface };
 
 // The token after the type path `A[T, U].B` whose first name is `p_token`, or
 // NO_TOKEN where a bracket in it does not close on its logical line. What the
 // brackets hold is not looked at.
 TokenIndex after_type_path(const TokenArray &p_tokens, TokenIndex p_token);
+// Whether a function type begins at `p_token`: `[async] func(...)`, then
+// `-> T` or not, without the colon that makes it a lambda (spec 01 §1.4.2).
+bool at_function_type(const TokenArray &p_tokens, TokenIndex p_token);
 
 // One run of the parser over one lexing of the file. parse() (parser.h) runs
 // it, and runs it again with more lex hints while it asks for a reset.
@@ -74,14 +72,14 @@ public:
 
 	// ---- Recovery (PARSE-STMT). ----
 	// Reports at `p_token` unless this logical line has already failed.
-	void report(TokenIndex p_token, std::string p_message);
+	void report(TokenIndex p_token, std::string p_message, const char *p_code = code::EXPECTED, TokenIndex p_related = NO_TOKEN);
 	// Reports, then takes the rest of the logical line into an Error node
 	// under the innermost open node, so that the productions unwinding after
 	// it find the line's end and fill their required parts with Missing.
 	// When that skip would cross a line break the lexer joined into an open
 	// bracket, it ends the run instead and asks for a reset there (old
 	// parser.cpp:280-300).
-	void fail(TokenIndex p_token, std::string p_message);
+	void fail(TokenIndex p_token, std::string p_message, const char *p_code = code::EXPECTED, TokenIndex p_related = NO_TOKEN);
 	bool line_failed() const { return line_failed_; }
 	bool stopped() const { return reset_ != NO_OFFSET; }
 
@@ -110,13 +108,12 @@ public:
 	// ---- Productions: declarations and statements (PARSE-STMT). ----
 	TreeBuilder::Done class_items(bool p_file); // File or a class Block
 	TreeBuilder::Done member(); // one class item, annotations first
-	// The annotations before a member, by the names `p_places` (AnnotationPlace
-	// bits) accepts: a List of Annotation. Where the old parser dropped them,
-	// after an error in them or before an annotation that stands alone (an
+	// The annotations before a member of a `p_members`: a List of Annotation.
+	// After an error in them, or before an annotation that stands alone (an
 	// export group, a warning region), no node: the result is TreeBuilder::Done{}
 	// (its event 0xFFFFFFFF), and the annotations parsed are left to the node
 	// around, which the caller then closes as an Error or abandons.
-	TreeBuilder::Done annotations(uint8_t p_places);
+	TreeBuilder::Done annotations(Members p_members);
 	// The first `...` and the first default value in a list of parameters, by
 	// token, NO_TOKEN without one.
 	struct Optional {
@@ -127,7 +124,13 @@ public:
 	// owns both. Without `(` it fails as expect() does and gives a Missing node.
 	Optional params();
 	void check_optional(const Optional &p_optional, bool p_body);
-	TreeBuilder::Done block(); // a Block after a colon: inline or indented
+	// A Block after a colon: inline or indented. `p_if`: of an `if` or `elif`.
+	TreeBuilder::Done block(bool p_if = false);
+	TreeBuilder::Done function_body(); // the same, of which a statement must run
+	bool type_params(); // `[T: A & B]` at the cursor, a List; false without it
+	// The first token after the line of a lambda's body that began at `p_from`,
+	// where brackets around the lambda join the next line; NO_TOKEN elsewhere.
+	TokenIndex end_of_line_body(TokenIndex p_from) const;
 	TreeBuilder::Done statement();
 
 	// ---- Productions: expressions, types and patterns (PARSE-EXPR). ----
@@ -165,19 +168,20 @@ private:
 		TreeBuilder::Marker marker;
 		TokenIndex from;
 	};
-	// What the header of the class being parsed has declared so far.
+	// What the header of the class being parsed has declared so far, by its
+	// first token.
 	struct ClassHeader {
-		bool has_extends = false;
-		bool has_implements = false;
+		TokenIndex extends = NO_TOKEN;
+		TokenIndex implements = NO_TOKEN;
 	};
 	// The same of the file's class, whose header has more parts.
 	struct FileHeader {
-		bool has_class_name = false;
-		bool is_abstract = false;
-		bool is_tool = false;
-		bool has_icon = false;
-		bool has_owner = false;
-		bool has_parent = false;
+		TokenIndex class_name = NO_TOKEN;
+		TokenIndex abstract = NO_TOKEN;
+		TokenIndex tool = NO_TOKEN;
+		TokenIndex icon = NO_TOKEN;
+		TokenIndex owner = NO_TOKEN;
+		TokenIndex parent = NO_TOKEN;
 	};
 
 	// Building nodes.
@@ -201,10 +205,11 @@ private:
 	bool after_block() const { return cursor_ == block_end_; }
 	bool ends_inline() const;
 	static bool begins_expression(TokenKind p_kind);
+	bool at_match_statement() const;
 	bool begins_statement_only() const;
 
 	// Recovery.
-	void error(base::Span p_span, std::string p_message);
+	void error(base::Span p_span, std::string p_message, const char *p_code = code::EXPECTED, TokenIndex p_related = NO_TOKEN);
 	// After an element of a list: takes the comma, or reports "Missing ","."
 	// where it goes when another element follows without one (old
 	// parser.cpp:235-248).
@@ -226,6 +231,7 @@ private:
 	// Statements and blocks.
 	void end_of_statement();
 	bool open_block(const char *p_what);
+	TreeBuilder::Done block_body();
 	void missing_block(const char *p_what);
 	void statements();
 	TreeBuilder::Done stray_block();
@@ -239,20 +245,23 @@ private:
 	TreeBuilder::Done annotation(TokenIndex &r_name);
 	void lone_annotation(bool p_statement);
 	void class_annotation(FileHeader &r_header);
+	bool abstract_is_members() const;
 	bool annotation_heads_class() const;
-	uint8_t class_header();
-	Optional param_list(bool p_signal);
+	bool head_clause(FileHeader *r_file, bool p_drop);
+	bool plain_member(Members p_members);
+	void fields(bool p_signal);
 	TreeBuilder::Done member_var(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs);
 	TreeBuilder::Done member_const(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs);
 	TreeBuilder::Done member_func(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs, bool p_abstract);
 	TreeBuilder::Done signal_decl(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs);
 	TreeBuilder::Done accessors(bool &r_inline);
-	void accessor(bool &r_setter, bool &r_getter);
-	void named_accessors(bool p_in_block, bool &r_setter, bool &r_getter);
+	void accessor(TokenIndex &r_setter, TokenIndex &r_getter);
+	void named_accessors(bool p_in_block, TokenIndex &r_setter, TokenIndex &r_getter);
 	TreeBuilder::Done inner_class(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs);
 	TreeBuilder::Done enumeration(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs);
 	TreeBuilder::Done structure(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs);
-	void struct_method();
+	void struct_member();
+	void drop_value();
 	TreeBuilder::Done interface_decl(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs);
 	void interface_member();
 
@@ -289,6 +298,16 @@ private:
 	// statement ends; and how often recovery has stopped there. PARSE-EXPR
 	// sets them around block() (old parser.cpp:874-885).
 	uint32_t inline_lambdas_ = 0;
+	// The cursor reads a line break here: where the body of a lambda on one
+	// line ends, though brackets around it join the next line to it.
+	TokenIndex line_end_ = NO_TOKEN;
+	// How many `if`s have the cursor in a body on one line, each of which could
+	// take the `else` of the next line (spec 01 §1.2 item 3).
+	uint32_t open_ifs_ = 0;
+	// Statements so far that do something: not strings alone or regions of
+	// ignored warnings, the last of which is `note_`.
+	uint32_t statements_ = 0;
+	TokenIndex note_ = NO_TOKEN;
 	TokenIndex block_end_ = NO_TOKEN;
 	uint32_t block_end_stops_ = 0;
 	// The last statement ended in a semicolon, and another follows on its line.

@@ -174,7 +174,7 @@ TokenIndex name_token(const SyntaxTree &p_tree, const TokenArray &p_tokens, Node
 			return name != NO_TOKEN && p_tokens.kind(name) == TokenKind::Identifier ? name : NO_TOKEN;
 		}
 		case NodeKind::EnumValue:
-		case NodeKind::PayloadField:
+		case NodeKind::Field:
 		case NodeKind::TypeParam: {
 			const TokenIndex name = first_own(p_tree, p_tokens, p_node);
 			return name_like(name) ? name : NO_TOKEN;

@@ -203,7 +203,7 @@ TEST_CASE("declarations that the parser refuses") {
 	CHECK(has_error("extends Node\n@onready static var a := 1\n", "@onready cannot be applied to a static variable."));
 	CHECK(has_error("extends Node\nstatic const A := 1\n", "Only variables and functions can be static."));
 	CHECK(has_error("extends Node\nvar y: int = 0:\n\tset(a):\n\t\tpass\n\tset(b):\n\t\tpass\n", "The property already has a setter."));
-	CHECK(has_error("extends Node\n@abstract var x := 1\n", "@abstract applies to classes and functions."));
+	CHECK(has_error("extends Node\nvar y := 1\n@abstract var x := 1\n", "@abstract applies to classes and functions."));
 	CHECK(has_error("extends Node\n@readonly\nvar x: int = 1\n", "@readonly is only for interface properties."));
 	CHECK(has_error("pub interface Kind:\n\tfunc a():\n\t\tpass\n", "Default methods of interfaces are not supported yet."));
 }
@@ -232,10 +232,11 @@ TEST_CASE("the file's header is items of the file: its annotations, class_name, 
 	CHECK(!abstract.has(f, slot::Func::Body));
 }
 
-// As the old parser, which dropped such annotations (parser.cpp:1974-1978).
-TEST_CASE("member annotations before an export group are no member's") {
+// GDScript gives the @export to the variable after the group (6b1d992
+// modules/gdscript/gdscript_parser.cpp:1155-1180).
+TEST_CASE("annotations before an export group are reported, and are no member's") {
 	const Parsed parsed("extends Node\n@export\n@export_group(\"G\")\nvar x := 1\n");
-	CHECK(parsed.file->diagnostics.empty());
+	CHECK(joined(diagnostic_lines(*parsed.file)) == "3:2: @export_group stands alone, so no annotation comes before it.\n");
 	CHECK(parsed.kinds(parsed.tree().root()) == Kinds{ NodeKind::ExtendsClause, NodeKind::Annotation, NodeKind::Annotation, NodeKind::VarDecl });
 	CHECK(!parsed.has(parsed.item(NodeKind::VarDecl), slot::Var::Annotations));
 }
@@ -320,7 +321,7 @@ TEST_CASE("functions, signals and parameters record what is written") {
 	CHECK(parsed.kinds(parsed.slot(g, slot::Func::Params)).empty());
 	CHECK(parsed.kinds(parsed.slot(g, slot::Func::Body)) == Kinds{ NodeKind::PassStmt });
 	CHECK(!parsed.has(parsed.item(NodeKind::SignalDecl), slot::Signal::Params));
-	CHECK(parsed.kinds(parsed.slot(parsed.item(NodeKind::SignalDecl, 1), slot::Signal::Params)) == Kinds{ NodeKind::Param });
+	CHECK(parsed.kinds(parsed.slot(parsed.item(NodeKind::SignalDecl, 1), slot::Signal::Params)) == Kinds{ NodeKind::Field });
 }
 
 TEST_CASE("enums, structs and interfaces keep their members under them") {
@@ -334,7 +335,7 @@ TEST_CASE("enums, structs and interfaces keep their members under them") {
 	CHECK(parsed.has(parsed.child(values, NodeKind::EnumValue, 1), slot::EnumValue::Value));
 	const NodeIndex command = parsed.slot(parsed.item(NodeKind::EnumDecl, 1), slot::Enum::Values);
 	const NodeIndex move = parsed.child(command, NodeKind::EnumValue, 1);
-	CHECK(parsed.kinds(parsed.slot(move, slot::EnumValue::Payload)) == Kinds{ NodeKind::PayloadField, NodeKind::PayloadField });
+	CHECK(parsed.kinds(parsed.slot(move, slot::EnumValue::Payload)) == Kinds{ NodeKind::Field, NodeKind::Field });
 	const NodeIndex hit = parsed.slot(parsed.item(NodeKind::StructDecl), slot::Struct::Body);
 	REQUIRE(parsed.kinds(hit) == Kinds{ NodeKind::VarDecl, NodeKind::VarDecl, NodeKind::FuncDecl });
 	CHECK(parsed.attrs(parsed.child(hit, NodeKind::VarDecl, 1)) == attr::INFERRED);

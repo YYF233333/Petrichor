@@ -421,6 +421,8 @@ TEST_CASE("a call follows only a name or a member, in parentheses or not") {
 		{ "(int)(x)", "PostfixChain(Paren(int) CallLink(x))" },
 		{ "(a.b)(x)", "PostfixChain(Paren(PostfixChain(a .b)) CallLink(x))" },
 		{ "((f))(x)", "PostfixChain(Paren(Paren(f)) CallLink(x))" },
+		// The brackets may hold a type argument (spec 01 §1.4.2).
+		{ "a[0](x)", "PostfixChain(a SubscriptLink(0) CallLink(x))" },
 	};
 	for (const auto &[source, tree] : calls) {
 		const auto file = expression_of(source);
@@ -428,7 +430,7 @@ TEST_CASE("a call follows only a name or a member, in parentheses or not") {
 	}
 	const std::pair<const char *, const char *> not_calls[] = {
 		{ "f()()", "1:4: Expected the end of the expression, found \"(\".\n" },
-		{ "a[0](x)", "1:5: Expected the end of the expression, found \"(\".\n" },
+		{ "a[0][1](x)", "1:8: Expected the end of the expression, found \"(\".\n" },
 		{ "(f())(x)", "1:6: Expected the end of the expression, found \"(\".\n" },
 		{ "(a + b)(x)", "1:8: Expected the end of the expression, found \"(\".\n" },
 	};

@@ -57,7 +57,9 @@ struct Line {
 	size_t first = 0; // Items.
 	size_t last = 0;
 	int width = 0; // The original indentation, in characters.
-	int blanks = 0; // Blank lines before it, originally.
+	// Its own line break and those of the blank lines after it, originally;
+	// none at the end of the file.
+	std::vector<const char *> breaks;
 	LineKind kind = LineKind::Statement;
 	int indent = 0;
 	int level = 0; // The indentation of its block, which a comment line may exceed.
@@ -76,7 +78,7 @@ struct Level {
 struct LambdaBlock {
 	size_t brackets; // Open at its header.
 	size_t levels; // Outside it.
-	int base; // The indentation of the line its header ends on.
+	int statement; // The indentation of the statement around it.
 };
 
 class Formatter {
@@ -89,10 +91,12 @@ class Formatter {
 	std::vector<int> token_line; // Of each item.
 	std::vector<bool> prefix; // A unary operator.
 	std::vector<bool> joined; // Joined to the token before in a node path.
-	// Ends an operand: ends_operand(), but not `match` where it begins a
-	// statement (old parser.cpp, statement()).
+	// Ends an operand: ends_operand(), but not a word that is a keyword where it
+	// stands: `match`, `when` and `implements`.
 	std::vector<bool> operand;
-	std::vector<std::pair<size_t, int>> defs; // Lines of functions and classes, with the blank lines around them.
+	std::vector<bool> keyword; // Such a word.
+	std::vector<bool> brace; // The `{` of an enum on a line of its own.
+	std::vector<std::pair<size_t, int>> defs; // Lines of functions and types, with the blank lines around them.
 
 	// The walk over the syntax tokens, which indents each line from those
 	// before it.
@@ -106,7 +110,7 @@ class Formatter {
 	bool header_class = false; // The last statement begins a class.
 	size_t current = 0; // The line being laid out.
 	uint32_t line_start = 0;
-	int closed_base = INT_MAX; // A lambda's block ended at the start of the line.
+	int closed_statement = INT_MAX; // A lambda's block ended at the start of the line, by its indentation.
 	std::vector<size_t> comments; // Comment lines before the next line of code.
 	std::vector<Level> comment_levels; // The blocks open at them.
 	int comment_bracket = -1; // The indentation of the innermost bracket's line open at them.
@@ -125,6 +129,16 @@ class Formatter {
 		return width;
 	}
 
+	std::vector<const char *> breaks_between(uint32_t p_begin, uint32_t p_end) const {
+		std::vector<const char *> breaks;
+		for (uint32_t k = p_begin; k < p_end; k++) {
+			if (text[k] == '\n') {
+				breaks.push_back(k > 0 && text[k - 1] == '\r' ? "\r\n" : "\n");
+			}
+		}
+		return breaks;
+	}
+
 	void collect() {
 		for (TokenIndex t = 0; t < tokens.size(); t++) {
 			if (!is_layout(kind(t))) {
@@ -134,14 +148,13 @@ class Formatter {
 		token_line.assign(tokens.size(), -1);
 		for (size_t i = 0; i < items.size(); i++) {
 			const uint32_t begin = tokens.offset(items[i]);
-			int breaks = 0;
-			for (uint32_t k = i > 0 ? tokens.end(items[i - 1]) : begin; k < begin; k++) {
-				breaks += text[k] == '\n';
-			}
-			if (i == 0 || breaks > 0) {
+			std::vector<const char *> breaks = i > 0 ? breaks_between(tokens.end(items[i - 1]), begin) : std::vector<const char *>();
+			if (i == 0 || !breaks.empty()) {
+				if (i > 0) {
+					lines.back().breaks = std::move(breaks);
+				}
 				Line line;
 				line.first = i;
-				line.blanks = std::max(breaks - 1, 0);
 				line.width = width_before(begin);
 				if (is_comment(kind(items[i]))) {
 					line.kind = LineKind::Comment;
@@ -151,11 +164,40 @@ class Formatter {
 			lines.back().last = i;
 			token_line[items[i]] = int(lines.size() - 1);
 		}
+		if (!lines.empty()) {
+			lines.back().breaks = breaks_between(tokens.end(items.back()), uint32_t(text.size()));
+		}
 		// From the first block, or 4 spaces, the editor's default.
 		for (TokenIndex t = 0; t < tokens.size(); t++) {
 			if (kind(t) == TokenKind::Indent) {
 				unit = width_before(tokens.offset(t));
 				break;
+			}
+		}
+	}
+
+	void read_keywords() {
+		keyword.assign(tokens.size(), false);
+		brace.assign(tokens.size(), false);
+		const SyntaxTree &tree = file.tree;
+		for (NodeIndex node = 0; node < tree.size(); node++) {
+			switch (tree.kind(node)) {
+				case NodeKind::MatchStmt:
+				case NodeKind::ImplementsClause:
+					keyword[tree.begin_token(node)] = true;
+					break;
+				case NodeKind::MatchBranch:
+					if (tree.has(node, slot::MatchBranch::Guard)) {
+						keyword[tokens.previous_syntax(tree.begin_token(tree.slot(node, slot::MatchBranch::Guard)))] = true;
+					}
+					break;
+				case NodeKind::EnumDecl: {
+					const TokenIndex open = tree.begin_token(tree.slot(node, slot::Enum::Values));
+					brace[open] = kind(tokens.previous_syntax(open)) == TokenKind::Newline;
+					break;
+				}
+				default:
+					break;
 			}
 		}
 	}
@@ -173,7 +215,7 @@ class Formatter {
 			if (is_layout(token) || is_trivia(token)) {
 				continue;
 			}
-			operand[t] = ends_operand(token) && !(previous == NO_TOKEN && tokens.is_word(t, "match"));
+			operand[t] = ends_operand(token) && !keyword[t];
 			const bool after_operand = previous != NO_TOKEN && (operand[previous] || joined[previous]);
 			prefix[t] = is_unary(token) && !after_operand;
 			// A keyword after "." names a member, as in `o.or(x)`.
@@ -192,7 +234,7 @@ class Formatter {
 			// Only the line being laid out begins with one.
 			case TokenKind::Indent:
 				if (in_brackets()) {
-					lambdas.push_back({ brackets.size(), levels.size(), last_indent });
+					lambdas.push_back({ brackets.size(), levels.size(), statement_indent });
 					levels.push_back({ lines[current].width, last_indent + 1, false });
 				} else {
 					levels.push_back({ lines[current].width, levels.back().indent + 1, header_class });
@@ -201,10 +243,12 @@ class Formatter {
 			case TokenKind::Dedent:
 				levels.pop_back();
 				if (!lambdas.empty() && levels.size() == lambdas.back().levels) {
-					if (tokens.offset(p_token) == line_start) {
-						// The line must stay no deeper than the header's, or the
+					statement_indent = lambdas.back().statement;
+					const TokenKind first = kind(items[lines[current].first]);
+					if (tokens.offset(p_token) == line_start && !is_closing(first) && first != TokenKind::Comma) {
+						// The line must stay no deeper than the statement, or the
 						// block would take it.
-						closed_base = std::min(closed_base, lambdas.back().base);
+						closed_statement = std::min(closed_statement, statement_indent);
 					}
 					lambdas.pop_back();
 				}
@@ -244,8 +288,8 @@ class Formatter {
 		return brackets.size() > (lambdas.empty() ? 0 : lambdas.back().brackets);
 	}
 
-	// What a statement begins: functions and classes are spaced, a class's
-	// body has members, annotations alone attach to what follows.
+	// What a statement begins: functions and types are spaced, a class's body
+	// has members, annotations alone attach to what follows.
 	void read_statement(size_t p_line) {
 		Line &line = lines[p_line];
 		TokenIndex t = items[line.first];
@@ -267,7 +311,7 @@ class Formatter {
 			t = step(t);
 		}
 		header_class = kind(t) == TokenKind::Class || tokens.is_word(t, "struct") || tokens.is_word(t, "interface");
-		bool spaced = header_class;
+		bool spaced = header_class || kind(t) == TokenKind::Enum;
 		if (kind(t) == TokenKind::Func) {
 			// A method without a body has no colon outside its brackets.
 			int depth = 0;
@@ -295,15 +339,15 @@ class Formatter {
 		if (comments.empty()) {
 			return;
 		}
-		const auto place = [&](size_t p_line, const Level &p_level) {
+		const auto place = [&](size_t p_line, const Level &p_level, int p_deepest) {
 			Line &line = lines[p_line];
 			line.level = p_level.indent;
-			line.indent = p_level.indent + (line.width > p_level.width ? (line.width - p_level.width) / unit : 0);
+			line.indent = std::min(p_level.indent + (line.width > p_level.width ? (line.width - p_level.width) / unit : 0), p_deepest);
 		};
 		const Level own = p_next ? Level{ p_next->width, p_next->indent, false } : Level{ 0, 0, false };
 		if (p_next && levels.size() > comment_levels.size()) {
 			for (size_t line : comments) {
-				place(line, own);
+				place(line, own, INT_MAX);
 			}
 		} else if (comment_bracket >= 0) {
 			// Continuation lines keep no original indentation to go by.
@@ -323,7 +367,9 @@ class Formatter {
 				if (i + 1 < comments.size()) {
 					chosen[i] = std::max(chosen[i], chosen[i + 1]);
 				}
-				place(comments[i], candidates[chosen[i]]);
+				// Less deep than the next block, which would take it the next time.
+				const size_t deeper = chosen[i] + 1;
+				place(comments[i], candidates[chosen[i]], deeper < candidates.size() ? candidates[deeper].indent - 1 : INT_MAX);
 			}
 		}
 		comments.clear();
@@ -345,12 +391,15 @@ class Formatter {
 				comments.push_back(l);
 				continue;
 			}
-			closed_base = INT_MAX;
+			closed_statement = INT_MAX;
 			advance(line_start, true);
 			if (in_brackets()) {
 				line.kind = LineKind::Continuation;
 				const int indent = brackets.back() + (is_closing(kind(items[line.first])) ? 0 : 1);
-				line.indent = std::min(indent, closed_base);
+				line.indent = std::min(indent, closed_statement);
+			} else if (statement_start && brace[items[line.first]]) {
+				line.kind = LineKind::Continuation;
+				line.indent = statement_indent;
 			} else if (statement_start) {
 				line.indent = levels.back().indent;
 				statement_indent = line.indent;
@@ -377,13 +426,15 @@ class Formatter {
 		return p_line.level <= p_level && (p_line.kind == LineKind::Statement || (p_line.kind == LineKind::Comment && !p_line.in_brackets));
 	}
 
+	int blanks_before(size_t p_line) const { return int(lines[p_line - 1].breaks.size()) - 1; }
+
 	// The blank lines before each line.
 	std::vector<int> space_lines() const {
 		std::vector<int> required(lines.size(), -1);
 		for (const auto &[at, blanks] : defs) {
 			const int indent = lines[at].indent;
 			size_t start = at;
-			while (start > 0 && lines[start].blanks == 0 && attached(lines[start - 1], indent)) {
+			while (start > 0 && blanks_before(start) == 0 && attached(lines[start - 1], indent)) {
 				start--;
 			}
 			// Not after the header of its block.
@@ -400,7 +451,7 @@ class Formatter {
 		}
 		std::vector<int> result(lines.size(), 0);
 		for (size_t l = 1; l < lines.size(); l++) {
-			result[l] = required[l] >= 0 ? required[l] : std::min(lines[l].blanks, 1);
+			result[l] = required[l] >= 0 ? required[l] : std::min(blanks_before(l), 1);
 		}
 		return result;
 	}
@@ -438,16 +489,24 @@ public:
 
 	std::string run() {
 		collect();
+		read_keywords();
 		read_operators();
 		indent_lines();
 		const std::vector<int> blanks = space_lines();
-		const size_t first_break = text.find('\n');
-		const char *newline = first_break != std::string_view::npos && first_break > 0 && text[first_break - 1] == '\r' ? "\r\n" : "\n";
+		// A line break that is kept stays as it was; one that is added is as the
+		// last kept before it.
+		const char *newline = "\n";
 		std::string result;
+		const auto end_line = [&](size_t p_line, int p_breaks) {
+			for (size_t k = 0; k < size_t(p_breaks); k++) {
+				newline = k < lines[p_line].breaks.size() ? lines[p_line].breaks[k] : newline;
+				result += newline;
+			}
+		};
 		for (size_t l = 0; l < lines.size(); l++) {
 			const Line &line = lines[l];
-			for (int k = 0; l > 0 && k <= blanks[l]; k++) {
-				result += newline;
+			if (l > 0) {
+				end_line(l - 1, blanks[l] + 1);
 			}
 			result.append(size_t(line.indent), '\t');
 			for (size_t i = line.first; i <= line.last; i++) {
@@ -458,7 +517,7 @@ public:
 			}
 		}
 		if (!lines.empty()) {
-			result += newline;
+			end_line(lines.size() - 1, 1);
 		}
 		return result;
 	}

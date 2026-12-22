@@ -5,9 +5,10 @@
 
 namespace petrichor::compiler::base {
 
-ErrorReported DiagnosticSink::error(Location p_location, std::string p_message, std::vector<Related> p_related) {
+ErrorReported DiagnosticSink::error(Location p_location, std::string p_message, std::vector<Related> p_related, const char *p_code) {
 	Diagnostic diagnostic;
 	diagnostic.severity = Severity::Error;
+	diagnostic.code = p_code;
 	diagnostic.location = p_location;
 	diagnostic.message = std::move(p_message);
 	diagnostic.related = std::move(p_related);

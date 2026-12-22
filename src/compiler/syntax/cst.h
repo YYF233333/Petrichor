@@ -45,7 +45,7 @@ inline constexpr NodeIndex NO_NODE = 0xFFFFFFFFu;
 	N(SignalDecl, Slots) /* slot::Signal */ \
 	N(EnumDecl, Slots) /* slot::Enum; the name token is absent for an anonymous enum */ \
 	N(EnumValue, Slots) /* slot::EnumValue, at most one of them */ \
-	N(PayloadField, Slots) /* `name: T` in an enum value's payload; slot::Field */ \
+	N(Field, Slots) /* `name: T` in an enum value's payload or among what a signal gives; slot::Field */ \
 	N(StructDecl, Slots) /* slot::Struct */ \
 	N(InterfaceDecl, Slots) /* slot::Interface */ \
 	N(TypeParam, List) /* `T` or `T: A & B`, in the List of a TypeParams slot: its constraints, TypeName nodes; the name is its own token */ \
@@ -193,7 +193,7 @@ enum : uint8_t {
 namespace Signal {
 enum : uint8_t {
 	Annotations,
-	Params, // absent without parentheses
+	Params, // List of Field; absent without parentheses
 };
 }
 namespace Enum {
@@ -205,7 +205,7 @@ enum : uint8_t {
 }
 namespace EnumValue {
 enum : uint8_t {
-	Payload, // List of PayloadField
+	Payload, // List of Field
 	Value, // expression
 };
 }
@@ -249,7 +249,7 @@ enum : uint8_t {
 };
 }
 namespace Field {
-enum : uint8_t { Type }; // PayloadField
+enum : uint8_t { Type }; // Field
 }
 namespace Assign {
 enum : uint8_t {
@@ -502,7 +502,7 @@ inline constexpr uint32_t MAX_TREE_DEPTH = 2048;
 //   `struct`, `interface`, `for`, `var`, `func`, `@`, `.`), the modifiers
 //   before the keyword passed over;
 // - Param: its first identifier, after a `...`;
-// - EnumValue, PayloadField, TypeParam: its first token;
+// - EnumValue, Field, TypeParam: its first token;
 // - NamedArg, FieldPattern: the identifier before `=`;
 // - NamedAccessor: the identifier after `=` (the function it names).
 TokenIndex name_token(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_node);
