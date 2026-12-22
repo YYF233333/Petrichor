@@ -24,6 +24,7 @@
 
 ### 3.1.2 显式转换与编解码
 - `T(e)`：显式类型构造或数值/文本转换（如 `float(x)`；`x` 已经是目标类型时结果就是它自己；`int(f)` 对浮点向零截断，交付前核验结果有限且落在 `[-2^63, 2^63)` 内，非有限或越界报 `ProgramError`；`E(n)` 核验封闭枚举值域；结构体/原生数学值构造）。
+- `T(v)` 的 `v` 为 `Variant` 时，按其中实际装着的值选构造，结果与静态就知道它的类型时相同。例如 `int(data["hp"])` 装着 `3.0` 时得 `3`，装着 `"12"` 时得 `12`。`T` 为 `int`、`float`、`bool`、`String`、`StringName`、`NodePath` 或原生数学值类型（如 `Color(data["tint"])`）。没有相应构造就报 `ProgramError`，如 `int(null)`。
 - `Variant(e)`、`Array(e)`、`Dictionary(e)`：按 §6.4 显式将语言复合数据编码为宿主数据表示。
 - `T.try_from(v)`：按 §1.4.2 确定完整目标类型 `T`，从 `Variant` 按 §6.4.1 解码为 `Result[T, ConversionError]`。例如 `int??.try_from(v)` 的结果为 `Result[int??, ConversionError]`。
 
