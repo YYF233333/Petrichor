@@ -74,6 +74,13 @@ A runner adds no code to a program: the host can call the methods marked
 `@reflect`, as any host may. A runner that cannot take a step yet leaves out the
 cases with it, and says which and why; it never passes them.
 
+## Several files and scenes
+
+A program that needs more than one file is a folder below that of its chapter.
+The folder is the root of the project (`res://`), and `project.godot` is in it if
+the case depends on a setting. Cases can stand in each of its `.pet` files, those
+with steps in one only: the host makes the object of that file's class.
+
 ## Code that is accepted or refused
 
 A case without steps is about the checker. It is the code from its line to the
@@ -87,8 +94,10 @@ func texts(s: String, n: StringName) -> void:
 ```
 
 - `#! CODE at` and a piece of its line in backquotes: an error of that code is
-  reported there. `CODE` is a code of `lean/Front/Issue.lean`. The error matches
-  if its position lies in the piece, and its wording is never compared.
+  reported there. `CODE` is a code of `lean/Front/Issue.lean`, and
+  `tests/front/diagnostics.txt` says at what each rule puts it. The error matches
+  if its position lies in the piece, and its wording is never compared. A line
+  with several errors has several marks.
 - Every error of the program is marked. So code without a mark is accepted, and
   a second error that follows from a marked one is a failure.
 - Which type was inferred shows where it is passed on: an array's type argument

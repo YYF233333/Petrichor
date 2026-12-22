@@ -1,0 +1,180 @@
+# §2.1.3 and §2.6.3 item 4: what a class has to have for an interface, and how interfaces combine.
+
+class A:
+	pass
+
+class B extends A:
+	pass
+
+interface Hurts:
+	func hit(power: int, by: B? = ...) -> A
+
+interface Healthy:
+	var hp: int
+	@readonly var owner_of: A
+
+interface Rings:
+	signal rang(times: int)
+
+
+#> 2.1.1.5b 2.1.3.3: a class has every member of its interfaces, or is `@abstract`
+class Complete implements Hurts, Healthy, Rings:
+	pub var hp: int = 1
+	pub var owner_of: A = A.new()
+	pub signal rang(times: int)
+	pub func hit(power: int, by: B? = None) -> A: return A.new()
+
+class Lacks implements Hurts, Rings:  #! unimplemented at `Lacks`
+	pub signal rang(times: int)
+
+@abstract class LacksOpenly implements Hurts:
+	pass
+
+class CompletesIt extends LacksOpenly:
+	pub func hit(power: int, by: B? = None) -> A: return A.new()
+
+class LacksStill extends LacksOpenly:  #! unimplemented at `LacksStill`
+	pass
+
+
+#> 2.1.1.5a 2.1.1.5b: the same for an abstract method
+@abstract class Shape:
+	@abstract func area() -> float
+
+class Square extends Shape:
+	func area() -> float: return 1.0
+
+class Blob extends Shape:  #! unimplemented at `Blob`
+	pass
+
+class Declares:  #! unimplemented at `Declares`
+	@abstract func area() -> float
+
+
+#> 2.1.1.5c: an abstract class makes no object of its own
+func made() -> void:
+	Square.new()
+	Shape.new()  #! abstract_new at `Shape.new()`
+
+
+#> 2.6.3.4a: the member is `pub`, whoever declares it
+class HitNotPub implements Hurts:
+	func hit(power: int, by: B? = None) -> A: return A.new()  #! override at `hit`
+
+class HasHit:
+	pub func hit(power: int, by: B? = None) -> A: return A.new()
+
+class ByBase extends HasHit implements Hurts:
+	pass
+
+class HasHiddenHit:
+	func hit(power: int, by: B? = None) -> A: return A.new()
+
+class ByHiddenBase extends HasHiddenHit implements Hurts:  #! unimplemented at `ByHiddenBase`
+	pass
+
+
+#> 2.6.3.1b 2.6.3.1c 2.1.3.3: a method serves an interface as an override serves the method above
+class HitWider implements Hurts:
+	pub func hit(power: int, by: A? = None, more: int = 0) -> B: return B.new()
+
+class HitNeedsAll implements Hurts:
+	pub func hit(power: int, by: B?) -> A: return A.new()  #! override at `hit`
+
+class HitFloat implements Hurts:
+	pub func hit(power: float, by: B? = None) -> A: return A.new()  #! override at `hit`
+
+
+#> 2.6.3.4b: a property that is read and written has just the type, one that is only read may have less
+class Exact implements Healthy:
+	pub var hp: int = 1
+	pub var owner_of: B = B.new()
+
+class Converts implements Healthy:
+	pub var hp: float = 1  #! override at `hp`
+	pub var owner_of: A? = None  #! override at `owner_of`
+
+class Constant implements Healthy:
+	pub const hp := 1  #! override at `hp`
+	pub var owner_of: A = A.new()
+
+
+#> 2.6.3.4b 6.2.2: a property of the engine serves as well
+interface Placed:
+	var position: Vector2
+	@readonly var z_index: int
+
+class ByEngine extends Node2D implements Placed:
+	pass
+
+
+#> 2.6.3.4c: a signal has the same types, its names may differ
+class Rang implements Rings:
+	pub signal rang(count: int)
+
+class RangFloat implements Rings:
+	pub signal rang(times: float)  #! override at `rang`
+
+
+#> 2.1.3.2a: the same member of two parents is one
+interface AlsoHurts:
+	func hit(power: int, by: B? = ...) -> A
+
+interface Both extends Hurts, AlsoHurts:
+	pass
+
+
+#> 2.1.3.2b: of two that differ one has to serve both, or the interface says what does
+interface HurtsBetter:
+	func hit(power: int, by: A? = ...) -> B
+
+interface HurtsOften:
+	func hit(power: int, by: B? = ..., times: int = ...) -> A
+
+interface OneServes extends Hurts, HurtsBetter:
+	pass
+
+interface NoneServes extends HurtsBetter, HurtsOften:  #! parents_clash at `NoneServes`
+	pass
+
+interface Says extends HurtsBetter, HurtsOften:
+	func hit(power: int, by: A? = ..., times: int = ...) -> B
+
+interface SaysTooLittle extends HurtsBetter, HurtsOften:
+	func hit(power: int, by: A? = ...) -> B  #! override at `hit`
+
+interface HealthyToo:
+	var hp: float
+
+interface NoType extends Healthy, HealthyToo:  #! parents_clash at `NoType`
+	pass
+
+
+#> 2.1.3.2b: an interface that reads and one that also writes go together
+interface ReadsHp:
+	@readonly var hp: int
+
+interface ReadsAndWrites extends Healthy, ReadsHp:
+	pass
+
+func both_ways(x: ReadsAndWrites, y: ReadsHp) -> void:
+	x.hp = 1
+	print(y.hp)
+	y.hp = 1  #! not_writable at `y.hp`
+
+
+#> 2.6.2.2: having the members is not enough, a class says that it serves
+func given(h: Hurts) -> void:
+	h.hit(1)
+
+func gives() -> void:
+	given(Complete.new())
+	given(ByBase.new())
+	given(HasHit.new())  #! mismatch at `HasHit.new()`
+
+
+#> 2.1.3.3: a class takes nothing from its interface that it does not have
+@abstract class Borrowed implements Hurts:
+	func tries() -> void:
+		hit(1)  #! undeclared at `hit`
+		(self as Hurts).hit(1)

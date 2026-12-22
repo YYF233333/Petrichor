@@ -14,7 +14,7 @@ new, gone, moved or reads differently, so that the cases for it can be worked
 out again. --accept then writes rules.txt anew, and in the cases renames the
 rules that only moved.
 
-Also checks the form of the cases (README.md). Exits with 1 if a case is
+A program is a file or a folder of files. Also checks the form of the cases (README.md). Exits with 1 if a case is
 malformed or rules.txt is not for the present text.
 """
 
@@ -30,7 +30,7 @@ KINDS = re.compile(r"^fault (\w+)", re.M).findall((ROOT / "tests" / "core-e" / "
 STEPS = re.compile(r"release build|new|frame|call \w+\(.*\)")
 ADDRESS = r"\d(?:\.\d+)+(?:[a-z]\d*)*"
 FAILURE = re.compile(r"! (\w+|\?) at `([^`]+)`")
-REFUSAL = re.compile(r"#! ([a-z_]+) at `([^`]+)`")
+REFUSAL = re.compile(r"([a-z_]+) at `([^`]+)`")
 
 
 def sha(text):
@@ -90,10 +90,19 @@ def rules():
     return {a: (text, a in sections or a not in nested) for a, text in found.items() if a not in sections or a in plain}
 
 
+def files():
+    return sorted([*HERE.glob("*/*.pet"), *HERE.glob("*/*/*.pet")])
+
+
+def program(path):
+    """What a file belongs to: its folder below that of the chapter, or itself."""
+    return path if path.parent.parent == HERE else path.parent
+
+
 def cases():
     """[file, line, rules, title, lines] of every case."""
     found = []
-    for path in sorted(HERE.glob("*/*.pet")):
+    for path in files():
         case = None
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if line.startswith("#>"):
@@ -132,13 +141,14 @@ def malformed(case, code, refused):
                 continue
             if failure[1] not in [*KINDS, "?"]:
                 yield f"{where}{number}: methods.txt lists no program error {failure[1]}"
-            if times(failure[2], code) != 1:
-                yield f"{where}{number}: `{failure[2]}` stands {times(failure[2], code)} times in the program"
+            here = times(failure[2], code) - times("func " + failure[2], code)
+            if here != 1:
+                yield f"{where}{number}: `{failure[2]}` stands {here} times in the program"
 
 
 def times(piece, code):
-    """How often a piece stands in the code, as whole words and not where it is declared."""
-    before = r"(?<!\w)(?<!func )" if re.match(r"\w", piece) else ""
+    """How often a piece stands in the code, as whole words."""
+    before = r"(?<!\w)" if re.match(r"\w", piece) else ""
     after = r"(?!\w)" if re.search(r"\w$", piece) else ""
     return len(re.findall(before + re.escape(piece) + after, code))
 
@@ -148,12 +158,13 @@ def misplaced(path, text):
     for number, line in enumerate(text.splitlines(), 1):
         if "#!" in line:
             where = f"{path.relative_to(HERE).as_posix()}:{number}"
-            code, _, mark = line.partition("#!")
-            refusal = REFUSAL.fullmatch("#!" + mark)
-            if not refusal:
-                yield f"{where}: not `#! CODE at` and a piece in backquotes"
-            elif times(refusal[2], code) != 1:
-                yield f"{where}: `{refusal[2]}` does not stand once in the line"
+            code, *marks = line.split("#!")
+            for mark in marks:
+                refusal = REFUSAL.fullmatch(mark.strip())
+                if not refusal:
+                    yield f"{where}: not `#! CODE at` and a piece in backquotes"
+                elif times(refusal[2], code) != 1:
+                    yield f"{where}: `{refusal[2]}` does not stand once in the line"
 
 
 def table(name):
@@ -173,7 +184,7 @@ def main(accept):
     changed = [a for a in then if a in now and now[a] != then[a] and a not in moved and a not in moved.values()]
     gone = [a for a in then if a not in now and a not in moved]
     if accept:
-        for path in HERE.glob("*/*.pet"):
+        for path in files():
             text = path.read_text(encoding="utf-8")
             head = re.compile(rf"^#> (?:{ADDRESS} ?)+:", re.M)
             swap = lambda m: re.sub(ADDRESS, lambda a: moved.get(a[0], a[0]), m[0])
@@ -186,15 +197,15 @@ def main(accept):
             if some:
                 errors.append(f"since rules.txt was made, {name}: " + ", ".join(some))
 
-    programs, refused, found = {}, {}, cases()
+    code, refused, found = collections.defaultdict(str), collections.defaultdict(bool), cases()
+    for path in files():
+        text = path.read_text(encoding="utf-8")
+        errors += misplaced(path, text)
+        refused[program(path)] |= "#!" in text
+        code[program(path)] += "".join(l + "\n" for l in text.splitlines() if not l.lstrip().startswith("#"))
     for case in found:
         path = case[0]
-        if path not in programs:
-            text = path.read_text(encoding="utf-8")
-            errors += misplaced(path, text)
-            refused[path] = "#!" in text
-            programs[path] = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
-        errors += malformed(case, programs[path], refused[path])
+        errors += malformed(case, code[program(path)], refused[program(path)])
         for a in case[2]:
             count[a] += 1
             if a not in spec:
@@ -211,7 +222,7 @@ def main(accept):
         for a in bare:
             if a not in reasons:
                 print(f"  {a} {brief(spec[a][0])}")
-    print(f"{len(found)} cases in {len(programs)} programs")
+    print(f"{len(found)} cases in {len({program(case[0]) for case in found})} programs")
     print("\n".join(errors) or "no errors")
     return bool(errors)
 

@@ -1,0 +1,30 @@
+class_name Heir
+extends Vault
+
+#> 2.4.1a: a derived class can use what is not `pub`, on any object of the class and by its name
+func uses(v: Vault, h: Heir) -> int:
+	balance = v.balance + h.balance + Vault.count + Heir.count
+	v.changed.emit()
+	var note := Note(text = "a")
+	var mode: Vault.Mode = Mode.HIGH
+	print(note.text, mode, Vault.Shelf.make(), v.limit)
+	var later := func(): return v.secret() + secret()
+	return later.call() + RATE
+
+
+#> 2.4.1a: a class within it that is not derived itself cannot
+class Helper:
+	func uses(v: Vault, h: Heir) -> int:
+		print(h.title)
+		return v.balance  #! not_pub at `balance`
+
+	func names() -> int:
+		return Vault.RATE  #! not_pub at `RATE`
+
+
+#> 2.4.4: a method that overrides a `pub` one is `pub`, one that overrides another can become it
+func open() -> Receipt:
+	return Receipt(total = 1)
+
+pub func secret() -> int:
+	return 5
