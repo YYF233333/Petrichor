@@ -33,7 +33,11 @@ that does not fit. A missing mark is waiting
 - if none of its parts is written, which parts.txt says by `(done)`;
 - or if the program has an error `internal` with the text `PART: not written yet`,
   with which the checker says that it had to leave something out. Such an error is
-  never too much, and any other `internal` is.
+  never too much, and any other `internal` is. For a mark all of whose parts are
+  written, only one on the same line counts, or that of the file (`files`) if the mark
+  is in the body of a function or among the arguments of an annotation;
+- or if it is in a scene, a resource or project.godot, and `case_reports` does not say
+  that it runs `scenes`.
 """
 
 import argparse
@@ -48,8 +52,7 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PROGRAM = ROOT / "tests" / "compiler" / "bin" / ("case_reports.exe" if sys.platform == "win32" else "case_reports")
 STATES = ("found", "elsewhere", "missed", "waiting")
-# The entry of the front end does not name the part yet (lean/Front/Entry.lean, notWritten).
-LEFT_OUT = re.compile(r"could not compile (?:(\w+): not written yet|this)\.")
+LEFT_OUT = re.compile(r"could not compile (\w+): not written yet\.")
 SECONDS = 600
 SHOWN = 60
 ENDS = 10  # So often a process can end early before the run gives up.
@@ -200,6 +203,7 @@ def placed(project, path, begin, _, severity, code, text):
 
 class Parts:
     def __init__(self, folder, runs):
+        self.runs = runs
         codes, rules = (folder / "diagnostics.txt").read_text(encoding="utf-8").split("## Rules", 1)
         cells = lambda text, n: [c for l in text.splitlines() if not l.startswith("#") and len(c := [x.strip() for x in l.split(" | ")]) == n]
         self.finders = {c[0]: set(c[2].split(", ")) for c in cells(codes, 6)}
@@ -233,7 +237,7 @@ class Parts:
 def compare(project, reports, parts, r_count, r_wrong):
     """Counts by (part, state), and puts what is wrong into r_wrong as (source:line, mark, reports)."""
     where = lambda path, line: next((f"{f.source}:{f.line + line - 1}" for f in project.files if f.path == path), path)
-    out = {m[1] or "not named" for r in reports if r.code == "internal" and (m := LEFT_OUT.search(r.text))}
+    gaps = [(m[1], r) for r in reports if r.code == "internal" and (m := LEFT_OUT.search(r.text))]
     left = [r for r in reports if r.code != "internal" or not LEFT_OUT.search(r.text)]
     fits = lambda m, r: m.path == r.path and m.line == r.line and m.begin <= r.column < m.end and m.code == r.code
     missing = []
@@ -249,7 +253,13 @@ def compare(project, reports, parts, r_count, r_wrong):
         near = [r for r in left if (r.path, r.line) == (mark.path, mark.line) and r.severity == "error"]
         near = [r for r in near if r.code == mark.code] or [r for r in near if mark.begin <= r.column < mark.end] or near
         answer = parts.of(mark)
-        state = "elsewhere" if near else "missed" if parts.there(answer) and (not out or answer == {"parser"}) else "waiting"
+        if mark.path.endswith((".tscn", ".tres", ".godot")) and "scenes" not in parts.runs:
+            waits = True
+        elif answer <= parts.written:
+            waits = any(in_body(project, mark) if part == "files" else r.line == mark.line for part, r in gaps if r.path == mark.path)
+        else:
+            waits = not parts.there(answer) or gaps and answer != {"parser"}
+        state = "elsewhere" if near else "waiting" if waits else "missed"
         r_count[name_of(answer), state] += 1
         if near:
             left.remove(near[0])
@@ -258,7 +268,23 @@ def compare(project, reports, parts, r_count, r_wrong):
     for r in left:
         kind = "too much" if r.severity == "error" else "without a mark"
         r_wrong[kind].append((where(r.path, r.line), "", [r]))
-    return out
+    return {part for part, _ in gaps}
+
+
+def in_body(project, mark):
+    """Whether a mark is in the body of a function or an accessor, or an argument of an annotation."""
+    lines = next(f.bytes for f in project.files if f.path == mark.path).decode(errors="replace").splitlines()
+    line, depth = lines[mark.line - 1], lambda l: len(l) - len(l.lstrip())
+    for own in re.finditer(r"@\w+\([^)]*\)|\bfunc\b.*?\)(?: -> [^:]+)?:(?=.*\S)", line):
+        if mark.begin >= (own.start() + own[0].index("(") if own[0][0] == "@" else own.end()):
+            return own[0][0] != "@" or mark.begin < own.end()
+    indent = depth(line)
+    for above in reversed(lines[:mark.line - 1]):
+        if above.strip() and depth(above) < indent:
+            if re.search(r"\bfunc\b.*:\s*(#.*)?$|^\s*(get|set\(.*\)):", above):
+                return True
+            indent = depth(above)
+    return False
 
 
 def name_of(parts):

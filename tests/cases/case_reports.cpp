@@ -116,14 +116,13 @@ private:
 	void work(const Project &p_project, front::Store &r_store) {
 		const front::StopFlag go{ front::Stop::No };
 		const front::ScriptInputs inputs(project_->decls());
-		std::vector<front::wire::Item> items;
+		std::vector<uint32_t> files;
 		for (const auto &script : project_->decls().scripts()) {
-			const std::vector<front::wire::Item> heads = inputs.heads(script.outline->file.index());
-			items.insert(items.end(), heads.begin(), heads.end());
+			files.push_back(script.outline->file.index());
 		}
 		front::Solver solver(front_, r_store);
 		solver.set_state(project_->facts(), inputs);
-		const front::Ended ended = solver.items(items, go);
+		const front::Ended ended = solver.files(files, go);
 		if (!std::holds_alternative<front::Done>(ended)) {
 			const auto *failed = std::get_if<front::Failed>(&ended);
 			base::Diagnostic report;

@@ -473,6 +473,8 @@ var five := 1
 	CHECK(lines({ project.shown(Severity::Warning, "a", project.at(2, "one")) }) == all({ "unused_ignore 1:22 \"b\"", "unused_ignore 3:17 \"a\"", "unused_ignore 5:23 \"c\"", "unused_ignore 7:23 \"d\"" }));
 	CHECK(lines({ project.shown(Severity::Error, "e", project.at(4, "two")) }) == all({ "unused_ignore 1:17 \"a\"", "unused_ignore 1:22 \"b\"", "e 4:5 two", "unused_ignore 5:23 \"c\"", "unused_ignore 7:23 \"d\"" }));
 	CHECK(lines({ project.shown(Severity::Error, "e", project.at(10, "five")) }) == all({ "unused_ignore 1:17 \"a\"", "unused_ignore 1:22 \"b\"", "unused_ignore 3:17 \"a\"", "unused_ignore 5:23 \"c\"", "e 10:5 five" }));
+	// What was not checked could have had any warning.
+	CHECK(lines({ project.shown(Severity::Error, "internal", project.at(4, "two")) }) == all({ "internal 4:5 two" }));
 	// Where two directives cover a warning, neither is called useless.
 	CHECK(lines({ project.shown(Severity::Warning, "a", project.at(2, "one")), project.shown(Severity::Warning, "b", project.at(2, "one")), project.shown(Severity::Warning, "a", project.at(4, "two")), project.shown(Severity::Warning, "c", project.at(8, "four")), project.shown(Severity::Warning, "d", project.at(8, "four")) }) == all({}));
 }
