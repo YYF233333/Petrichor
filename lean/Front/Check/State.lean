@@ -1,4 +1,5 @@
 import Front.Out
+import Front.Proof.Quiet
 import Std.Data.HashMap
 
 /-
@@ -133,7 +134,7 @@ abbrev Key.Val : Key → Type
 /-! ## The state -/
 
 /-- The code of one value, for whoever takes it. -/
-structure Piece where
+structure Made where
   code : Code := .values []
   deriving Inhabited
 
@@ -142,7 +143,7 @@ structure Slot where
   worth : Known Worth
   trace : Known Trace
   goal  : Known (Option View)
-  piece : Piece := {}
+  made  : Made := {}
 
 /-- Nobody asks a node before it has been checked. If somebody does, the reason
 that he gets holds nowhere, and `Out.bodyChecks` fails. -/
@@ -242,6 +243,13 @@ theorem St.Le.say {s t : St} (l : St.Le s t) {ds es : List Diag} (q : fewer ds e
 
 /-- What the state knows under a key. -/
 @[inline] def look (k : Key) : Judge St k.Val := .look (·.at_ k) fun l e => l.at_ k _ e
+
+/-- What the facts alone decide. -/
+@[inline] def ofFacts {σ α : Type} [Info σ] (f : DeclView → α) (same : ∀ v w, v.fact = w.fact → f v = f w) :
+    Judge σ α where
+  run v _ := (.ok (f v), [])
+  known m _ h := by rw [← same _ _ m.facts]; exact h
+  quiet _ _ := .refl _
 
 /-! ## Steps -/
 

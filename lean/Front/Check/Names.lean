@@ -1,4 +1,5 @@
 import Front.Check.State
+import Front.Check.Builtin
 
 /-
 What a name in an expression stands for (§2.3), and who may use it (§2.4).
@@ -19,6 +20,8 @@ open Front (DeclView Decl DeclKind HostRef HostMember HostFunc Named)
 
 /-- Where code stands, as far as names go. -/
 structure Site where
+  /-- The code in which errors stand. -/
+  piece : Out.Piece
   /-- The declaration whose code it is, or which it belongs to: a function, a
   variable, a class with an annotation. -/
   decl : DeclId
@@ -132,27 +135,309 @@ inductive MayUse (v : DeclView) (p : Site) : DeclId → Prop where
 
 /-! ## The lookups
 
-`opaque` until the problem on them is solved. `σ` is any state: what they find does not
-depend on it. -/
+`σ` is any state: what they find does not depend on it. A lookup goes scope by scope
+and stops at the first that has the name, so it asks for nothing further out
+(§2.3 point 4). -/
 
 section
 variable {σ : Type} [Info σ]
 
+abbrev J (σ : Type) [Info σ] := Judge σ
+
+@[inline] def decl? (d : DeclId) : J σ (Option Decl) := .fact (.decl d)
+
+/-- A type without signals of its own, as a view. -/
+def plain (t : Ty) : View := Ty.named [] t
+
+def Env.ids (Δ : Env) : List TypeParamId := Δ.map (·.id)
+
+/-- The parameters in scope in `d`, the outermost first. Which there are, the facts
+say (`DeclView.ownParams`). -/
+def paramsAt (d : DeclId) : J σ (List TypeParamId) := ofFacts (fun v =>
+  (v.around d).reverse.flatMap fun e => (List.range (v.arity e)).map (⟨e, ·⟩))
+  fun _ _ f => by simp only [Front.around_same f, Front.arity_same f]
+
+/-- What the declaration `d` is, at the arguments `args` for the scope around it: a
+constant can be an alias (§2.3 point 7). -/
+def thingOf (d : DeclId) (e : Decl) (args : List View) : J σ Thing := do
+  if e.kind matches .cls | .struct_ | .iface | .enum_ then return .type (.decl d (args.map TyN.ty))
+  if e.kind == .const && !e.typed then
+    match ← .item (.alias d none) with
+    | .named t => return .type (t.subst ((← paramsAt d).zip (args.map TyN.ty)))
+    | .value => return .decl d args
+    | .failed => .stop (.item (.alias d none))
+  return .decl d args
+
+/-- The member `n` of the class or struct `d` itself. -/
+def ownMember (d : DeclId) (n : NameId) : J σ (Option (DeclId × Decl)) := do
+  match ← .fact (.named d n) with
+  | m :: _ => return (← decl? m).map (m, ·)
+  | [] => return none
+
+inductive Member where
+  /-- With the arguments for the scope around it. -/
+  | script (d : DeclId) (e : Decl) (args : List View)
+  | host (owner : ClassRef) (m : HostMember)
+
+/-- The member `n` that the class `c` has at `args`, from the nearest class that
+declares it. `k` is more than there are classes. -/
+def inherited (n : NameId) : Nat → ClassRef → List View → J σ (Option Member)
+  | 0, .script d, _ => .stop (.item (.cls d))
+  | k + 1, .script d, args => do
+    match ← decl? d with
+    | none => hostOf (.script d)
+    | some _ =>
+      match ← ownMember d n with
+      | some (m, e) => return some (.script m e args)
+      | none =>
+        match ← .item (.base d) with
+        | none => .stop (.item (.base d))
+        | some b =>
+          let σ' := (← paramsAt d).zip args
+          inherited n k b.cls (b.args.map fun t => (plain t).subst σ')
+  | _, .engine c, _ => hostOf (.engine c)
+where
+  hostOf (c : ClassRef) : J σ (Option Member) := do
+    match ← .fact (.hostMember (.cls c) n) with
+    | some (o, m) => return some (.host (o.getD c) m)
+    | none => return none
+
+def Member.static : Member → Bool
+  | .script _ e _ => e.static || !(e.kind matches .var | .func | .signal | .field)
+  | .host _ m => match m with
+    | .method f => f.static
+    | .prop .. | .signal _ => false
+    | .const .. | .enum_ _ | .cls _ => true
+
+/-- The class around the place, whose code it is (§2.4 point 1). -/
+def classAt (p : Site) : J σ (Option DeclId) := ofFacts (fun v =>
+  (v.around p.decl).find? fun a => (v.decl? a).any (·.kind == .cls))
+  fun _ _ f => by simp only [Front.around_same f, Front.decl_same f]
+
+/-- More than there are classes above any. -/
+def walkBound : J σ Nat := ofFacts (·.walkBound) fun _ _ f => Front.walkBound_same f
+
+def around (d : DeclId) : J σ (List DeclId) := ofFacts (·.around d) fun _ _ f => Front.around_same f d
+
+/-- `c` or a script class above it is `m`. -/
+def derives (m : DeclId) : Nat → DeclId → J σ Bool
+  | 0, _ => pure false
+  | k + 1, c =>
+    if c == m then pure true
+    else do
+      match ← .item (.base c) with
+      | some ⟨.script b, _⟩ => derives m k b
+      | some _ => return false
+      | none => .stop (.item (.base c))
+
+/-- `MayUse`. It asks for the classes above only where nothing nearer decides. -/
+def mayUse (p : Site) (d : DeclId) (e : Decl) : J σ Bool := do
+  if d.file == p.decl.file || e.pub then return true
+  let some m := e.parent | return true
+  let some o ← decl? m | return true
+  if o.kind != .cls then
+    -- A struct's member, a case, or a field of a case: as public as the type.
+    let (t, o) ← outward m o
+    if o.pub || o.parent.isNone then return true
+    match o.parent with
+    | some c => above c t
+    | none => return true
+  else above m d
+where
+  /-- The type in a class that `m` is, or belongs to. -/
+  outward (m : DeclId) (o : Decl) : J σ (DeclId × Decl) := do
+    match o.kind, o.parent with
+    | .case, some t => return (t, (← decl? t).getD o)
+    | _, _ => return (m, o)
+  above (m : DeclId) (_ : DeclId) : J σ Bool := do
+    match ← classAt p with
+    | some c => derives m (← walkBound) c
+    | none => return false
+
+/-- Lets `p` use what it has found, or says why not. -/
+def Member.use (p : Site) (at_ : UInt32) (n : NameId) : Member → J σ Thing
+  | .host o m => return match m with
+    | .cls c => .type (.type (.cls c []))
+    | .enum_ bitfield => .type (DeclView.enumNamed (match o with | .engine c => some c | _ => none) n bitfield)
+    | m => .host (.cls o) n m
+  | .script d e args => do
+    if ← mayUse p d e then thingOf d e args
+    else   .refuse (.notPub n) ⟨p.piece, .name at_⟩ [.code ⟨.decl d, if e.name.isSome then .name 0 else .node 0⟩]
+
+/-- What a declaration around the place has under `n`: its own type parameters, and a
+class or struct its members. `inner`: it is the one that the code belongs to; of the
+others only what is static counts (§2.3 point 3). The second answer: there is one that
+belongs to instances. -/
+def levelOf (n : NameId) (inner : Bool) (d : DeclId) (e : Decl) : J σ (Option (Member ⊕ TypeParamId) × Bool) := do
+  let m ← (match e.kind with
+    | .cls => do inherited n (← walkBound) (.script d) (← argsAt d)
+    | .struct_ => do
+      let args ← argsAt d
+      return (← ownMember d n).map fun (m, x) => .script m x args
+    | _ => pure none : J σ (Option Member))
+  match m with
+  | some m => if inner || m.static then return (some (.inl m), false) else return (param e, true)
+  | none => return (param e, false)
+where
+  argsAt (d : DeclId) : J σ (List View) := do return (← paramsAt d).map .param
+  param (e : Decl) : Option (Member ⊕ TypeParamId) := (e.typeParams.idxOf? n).map fun i => .inr ⟨d, i⟩
+
+/-- Why a name that was found nowhere can be there all the same: the parser has skipped
+something in a class around the place or above it, or could not read a `class_name`
+(`DeclView.nowhere`). -/
+def hidden (ds : List DeclId) : J σ (Option Reason) := do
+  for d in ds do
+    if let some r ← up (← walkBound) d then return some r
+  return (← .fact .headless).map .syntax
+where
+  up : Nat → DeclId → J σ (Option Reason)
+    | 0, _ => pure none
+    | k + 1, d => do
+      let some e ← decl? d | return none
+      if e.skipped then return some (.syntax d.file)
+      if e.kind != .cls then return none
+      match ← .item (.base d) with
+      | some ⟨.script b, _⟩ => up k b
+      | _ => return none
+
+/-- Outside every class (§2.3 point 3). -/
+def global (n : NameId) : J σ (Option Thing) := do
+  match ← .fact (.global n) with
+  | [] =>
+    let text ← .fact (.text n)
+    if Builtin.words.contains text then return some (.language text)
+    return (Front.languageType text).map .type
+  | .decl d :: _ => return some (.type (.decl d []))
+  | .autoload c :: _ => return some (.autoload n c)
+  | .host c :: _ =>
+    match ← .fact (.hostClass c) with
+    | some { singleton := true, .. } => return some (.singleton c)
+    | _ => return some (.type (← ofFacts (·.classNamed c) fun _ _ f => Front.classNamed_same f c))
+  | .enum_ bitfield :: _ => return some (.type (DeclView.enumNamed none n bitfield))
+  | g :: _ => return some (.global n g)
+
 /-- A name alone that is no local. `called`: it stands before `(...)`, where a function
-of the language or the engine goes before every member (§2.3 point 3). It fails with
-`undeclared`, `notPub`, `noSelf` or the reason of an item. -/
-opaque bare (p : Site) (called : Bool) (at_ : Place) (n : NameId) : Judge σ Thing
+of the language or the engine goes before every member (§2.3 point 3). -/
+def bare (p : Site) (called : Bool) (at_ : UInt32) (n : NameId) : J σ Thing := do
+  if called then
+    let text ← .fact (.text n)
+    if Builtin.functions.contains text then return .language text
+    if let .utility f :: _ ← .fact (.global n) then return .global n (.utility f)
+  go true false (← around p.decl)
+where
+  go (inner instance_ : Bool) : List DeclId → J σ Thing
+    | d :: ds => do
+      match ← decl? d with
+      | none => go inner instance_ ds
+      | some e =>
+        let (m, other) ← levelOf n inner d e
+        match m with
+        | some (.inr x) => return .type (.type (.param x))
+        | some (.inl m) =>
+          -- The innermost class: its instance members need `self`.
+          if !m.static && !p.self then .refuse .noSelf ⟨p.piece, .node at_⟩
+          else m.use p at_ n
+        | none => go (inner && !(e.kind matches .cls | .struct_)) (instance_ || other) ds
+    | [] => do
+      match ← global n with
+      | some t => return t
+      | none =>
+        if let some r ← hidden (← around p.decl) then .stop r
+        else if instance_ then .refuse .noSelf ⟨p.piece, .node at_⟩
+        else .refuse (.undeclared n) ⟨p.piece, .name at_⟩
+
+/-! ### Members -/
+
+/-- Of several members that upper bounds or parent interfaces give under one name, the
+one that serves for all of them (§2.1.3 point 2, §2.7.3 point 1); `none` if there is no
+such one. It rests on `Fulfils`, and is decided with the relations. -/
+opaque mostSpecific (ms : List Member) : J σ (Option Member)
+
+def Member.isSame : Member → Member → Bool
+  | .script d _ as, .script e _ bs => d == e && as == bs
+  | .host c m, .host d k => c == d && m == k
+  | _, _ => false
+
+def pick (ms : List Member) : J σ (Option (Option Member)) :=
+  match ms with
+  | [] => pure none
+  | m :: rest => if rest.all m.isSame then pure (some (some m)) else do return some (← mostSpecific ms)
+
+/-- The members `n` that an interface asks for itself, or else its parents
+(§2.1.3 point 2). `k` is above its depth. -/
+def ofIface (n : NameId) : Nat → DeclId → List View → J σ (List Member)
+  | 0, _, _ => pure []
+  | k + 1, i, args => do
+    match ← ownMember i n with
+    | some (m, e) => return [.script m e args]
+    | none =>
+      let h ← .item (.iface i)
+      if h.fault then .stop (.item (.iface i))
+      let σ' := (← paramsAt i).zip args
+      let mut found := []
+      for j in h.says.parents do
+        found := found ++ (← ofIface n k j.iface (j.args.map fun t => (plain t).subst σ'))
+      return found
+
+/-- What the type `t` has under `n`: `none` if nothing, `some none` if it has several
+and none serves for all. -/
+def membersOf (n : NameId) (t : View) : J σ (Option (Option Member)) := do
+  match t with
+  | .cls c args => return (← inherited n (← walkBound) c args).map some
+  | .iface i args =>
+    match ← ofIface n (← .item (.iface i)).says.depth.succ i args with
+    -- Every interface is below `Object` (§2.6.2 point 2).
+    | [] => return (← inherited n 0 (.engine (← .fact (.name "Object"))) []).map some
+    | ms => pick ms
+  | .packedScene _ => return (← inherited n 0 (.engine (← .fact (.name "PackedScene"))) []).map some
+  | .struct_ d args => return (← ownMember d n).map fun (m, e) => some (.script m e args)
+  | .builtin b =>
+    match ← .fact (.hostMember (.builtin b) n) with
+    | some (_, m) => return some (some (.host (.engine 0) m))
+    | none => return none
+  | _ => return none
 
 /-- `x.n` for a value of type `t`: a member of its class, interface, struct, record,
 upper bounds, or of a type of the engine or the language. -/
-opaque member (p : Site) (at_ : Place) (t : View) (n : NameId) : Judge σ Thing
-
-/-- `T.n`: a static member, a case, a type in it, or `new`. -/
-opaque static (p : Site) (at_ : Place) (t : Named) (n : NameId) : Judge σ Thing
-
-/-- `super.m`, `super(...)`: the nearest `n` above the class around the place
-(§2.6.3 point 3). -/
-opaque above (p : Site) (at_ : Place) (n : NameId) : Judge σ Thing
+def member (p : Site) (at_ : UInt32) (t : View) (n : NameId) : J σ Thing := do
+  match t with
+  | .record names types =>
+    match names.idxOf? n with
+    | some i => return .part i (types.getD i .void)
+    | none => lacks
+  | .param x =>
+    let some b := (← .item (.params x.owner)).says[x.idx]? | lacks
+    let mut found := []
+    for u in b.uppers do
+      match ← membersOf n (plain u.ty) with
+      | some (some m) => found := found ++ [m]
+      | some none => .refuse (.ambiguousMember n) ⟨p.piece, .name at_⟩
+      | none => pure ()
+    match ← pick found with
+    | some (some m) => m.use p at_ n
+    | some none => .refuse (.ambiguousMember n) ⟨p.piece, .name at_⟩
+    | none => language
+  | .builtin _ =>
+    -- The language's table goes before the engine's (§3.5.2 point 2).
+    let text ← .fact (.text n)
+    if Builtin.hasMethod t text then return .language text
+    match ← membersOf n t with
+    | some (some (.host _ m)) => return .host (match t with | .builtin b => .builtin b | _ => default) n m
+    | _ => language
+  | t =>
+    match ← membersOf n t with
+    | some (some m) => m.use p at_ n
+    | some none => .refuse (.ambiguousMember n) ⟨p.piece, .name at_⟩
+    | none => language
+where
+  lacks {α : Type} : J σ α := .refuse (.noMember n (some t.ty)) ⟨p.piece, .name at_⟩
+  language : J σ Thing := do
+    let text ← .fact (.text n)
+    if Builtin.hasMethod t text then return .language text
+    if t matches .dict .. | .builtin .bareDict then return .key n
+    if let .cls (.script d) _ := t then
+      if let some r ← hidden [d] then .stop r
+    lacks
 
 end
 
