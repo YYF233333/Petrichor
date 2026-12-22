@@ -99,6 +99,7 @@ alternatives | error | body | node | the other alternative | name
 no_node | error | body | node | the scenes that lack it | path
 not_by_name | error | body, scene | node | the declaration | name
 mount | error | scene | node | the class, or the members that clash | why
+internal | error | body | node | - | what was being compiled
 onready_export | warning | decl | name | - | -
 shared_resource | warning | body | node | the other places | -
 orphan_fields | warning | scene | node | the fields | names
@@ -107,6 +108,10 @@ text_conversion | hint | body | node | - | -
 node_nowhere | hint | body | node | - | path
 root_path | hint | body | node | the autoload's entry | name
 unused_ignore | hint | show | the argument of the annotation | - | the name of the warning
+
+## Without a rule: code | why
+# No sentence of the spec leads to these, and none may be given for them.
+internal | a mistake of the compiler that it finds itself, when it writes Core-E
 
 ## Rules: rule | words of its sentence | codes | where, and what follows from no code's own line
 1.1.1 | 源文件采用 UTF-8 编码 | encoding | the bytes

@@ -252,6 +252,9 @@ inductive Issue where
   /-- A script that cannot stand where a scene, a resource or an autoload has
   it. -/
   | mount (why : Mount)
+  /-- A mistake of the compiler, which it has found itself while it was compiling
+  `what`. No rule leads to it. -/
+  | internal (what : String)
   -- Warnings and hints
   /-- `@onready` may overwrite what the scene has stored for `@export` (§2.2). -/
   | onreadyExport
@@ -359,6 +362,7 @@ def code : Issue → String
   | .noNode _ => "no_node"
   | .notByName _ => "not_by_name"
   | .mount _ => "mount"
+  | .internal _ => "internal"
   | .onreadyExport => "onready_export"
   | .sharedResource => "shared_resource"
   | .textConversion => "text_conversion"
