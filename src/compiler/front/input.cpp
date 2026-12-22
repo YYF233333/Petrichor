@@ -32,12 +32,6 @@ void write_words(CallInput &r_input, const T &p_value) {
 	}
 }
 
-// A body, and the node from which its ids count.
-struct Code {
-	wire::Role role;
-	NodeIndex root;
-};
-
 NodeIndex accessor_of(const syntax::SyntaxTree &p_tree, NodeIndex p_variable, NodeKind p_kind) {
 	const NodeIndex accessors = p_tree.slot(p_variable, slot::Var::Accessors);
 	if (accessors != NO_NODE) {
@@ -50,7 +44,8 @@ NodeIndex accessor_of(const syntax::SyntaxTree &p_tree, NodeIndex p_variable, No
 	return NO_NODE;
 }
 
-// The bodies of a declaration as Front.Decl.roles has them.
+} // namespace
+
 std::vector<Code> bodies_of(const outline::Script &p_script, uint32_t p_place) {
 	const outline::Outline &outline = *p_script.outline;
 	const syntax::SyntaxTree &tree = p_script.tree->tree;
@@ -94,6 +89,8 @@ std::vector<Code> bodies_of(const outline::Script &p_script, uint32_t p_place) {
 	}
 	return found;
 }
+
+namespace {
 
 void write_code(CallInput &r_input, const outline::Script &p_script, const Code &p_code) {
 	const Piece piece{ *p_script.tree, *p_script.names, p_code.root };
