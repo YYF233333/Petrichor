@@ -1,4 +1,5 @@
 import Migrate.Solve
+import Types.Proof.Bounds
 
 /-
 Proofs about Migrate/Solve.lean are not written yet: problem P47. What stands
@@ -52,5 +53,71 @@ theorem least_class {H : Hier} (wf : Shaped H) {b : Ty} (wb : ShapedTy H [] b) (
             · obtain ⟨_, e, _⟩ := below_scene k₂ _ rfl
               rw [subst_iface_app] at e; cases e
         · cases e'
+
+/-! ## The least type of several values, one at a time -/
+
+theorem hasFunc_object {t : Ty} (o : IsObject [] t) : hasFunc t = false := by
+  cases t <;> first | rfl | exact o.elim
+
+theorem Takes.trans {H : Hier} {a b c : Ty} (h : Takes H b a) (h' : Takes H c b) : Takes H c a := by
+  cases h with
+  | keeps k f =>
+    cases h' with
+    | keeps k' f' =>
+      refine .keeps (k.trans k') fun x => ?_
+      have e := f x
+      subst e
+      exact f' x
+    | nullable o l =>
+      have k := k.sub_of_object o
+      exact .nullable (k.head.elim (fun e => e ▸ o) id) (k.trans l)
+    | @bare l _ h =>
+      have : a = b := by
+        cases l <;> cases b <;> simp [Kind.holds] at h <;>
+          cases k with | sub k => exact k.tail.resolve_right (by simp [IsObject])
+      subst this
+      exact .bare h
+  | @nullable _ t o l =>
+    have ot : IsObject [] t := l.tail.elim (fun e => e ▸ o) id
+    cases h' with
+    | keeps k' _ =>
+      obtain ⟨u, rfl, k⟩ := option_left k'
+      exact .nullable o (l.trans (k.sub_of_object' ot))
+    | nullable o' => exact o'.elim
+    | @bare l _ h => cases l <;> cases h
+  | bare h => rw [bare_takes h']; exact .bare h
+
+/-- `t` may be written at `p` and takes every type of `S`. -/
+def Over (H : Hier) (p : Part) (S : Ty → Prop) (t : Ty) : Prop :=
+  Fits H p t ∧ ∀ s, S s → Takes H t s
+
+/-- What takes all of `S` and `a` is what takes `a` and the least type for `S`. So
+the least type of a list of values is found one value at a time, and there is
+none as soon as there is none for two. -/
+theorem over_step {H : Hier} {p : Part} {S : Ty → Prop} {t a u : Ty} (h : Over H p S t)
+    (least : ∀ u, Over H p S u → Takes H u t) :
+    Over H p (fun s => S s ∨ s = a) u ↔ Over H p (fun s => s = t ∨ s = a) u := by
+  constructor
+  · rintro ⟨f, k⟩
+    refine ⟨f, ?_⟩
+    rintro s (rfl | rfl)
+    · exact least u ⟨f, fun s m => k s (.inl m)⟩
+    · exact k _ (.inr rfl)
+  · rintro ⟨f, k⟩
+    refine ⟨f, ?_⟩
+    rintro s (m | rfl)
+    · exact (h.2 s m).trans (k t (.inl rfl))
+    · exact k _ (.inr rfl)
+
+/-- With a `null` beside objects, the least type becomes nullable. -/
+theorem null_beside {H : Hier} {t o : Ty} (ot : IsObject [] t) (h : Takes H (.option o) t) :
+    Takes H (.option o) (.option t) := by
+  generalize e : (.option o : Ty) = u at h
+  cases h with
+  | keeps k =>
+    subst e
+    exact ((k.sub_of_object' ot).tail.elim (fun e => e ▸ ot) id).elim
+  | nullable _ l => cases e; exact .keeps (.option (.sub l)) (by simp [hasFunc, hasFunc_object ot])
+  | @bare k => cases k <;> cases e
 
 end Migrate
