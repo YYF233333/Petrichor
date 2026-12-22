@@ -98,9 +98,12 @@ def Summary.le (s t : Summary) : Prop :=
   (∀ d ∈ s.reads, d ∈ t.reads) ∧ (∀ l ∈ s.loads, l ∈ t.loads) ∧
   ∀ c ∈ s.creations, ∃ c' ∈ t.creations, c'.node = c.node ∧ c'.cls = c.cls ∧ ∀ d ∈ c'.given, d ∈ c.given
 
-/-- `b` could be the answer in place of `a` once errors are repaired. -/
+/-- `b` could be the answer in place of `a` once errors are repaired. Of `legal`
+this says nothing: it demands things of types, and where one of these has an
+error, a yes can turn into a no (`DeclView.partTy`). -/
 def Item.repaired : (i : Item) → i.Ans → i.Ans → Prop
   | .body _, a, b => Summary.le a b
+  | .legal _, _, _ => True
   | .required _, a, b => ∀ d ∈ a, d ∈ b
   | i, a, b => i.failed a = true ∨ a = b
 
@@ -123,6 +126,8 @@ not of this kind, and a name that is missing has its own rule above. -/
 structure DeclView.Mends (v w : DeclView) : Prop where
   facts : v.fact = w.fact
   above : v.Upwards
+  /-- Both are answers of the front end (`Front.hier_shaped`). -/
+  shaped : Types.Shaped v.hier ∧ Types.Shaped w.hier
   items : ∀ i : Item, i.repaired (v.item i) (w.item i)
 
 theorem DeclView.solveCls_upwards (v : DeclView) (c : Types.DeclId) (xs : List Written)
@@ -158,7 +163,7 @@ def Quiet (call : DeclView → List Diag) : Prop :=
   ∀ v w, v.Mends w → ∀ d ∈ call v, ∃ e ∈ call w, e.key = d.key
 
 /-- The items whose answers can change without having failed. -/
-def firm (i : Item) : Bool := !(i matches .body _ | .required _)
+def firm (i : Item) : Bool := !(i matches .body _ | .required _ | .legal _)
 
 /-- What a list of judgements reports. One without a result reports nothing. -/
 def reports (js : List (Run Item Item.Ans (List Diag))) (v : DeclView) : List Diag :=

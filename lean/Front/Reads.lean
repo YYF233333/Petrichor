@@ -1,8 +1,14 @@
 import Front.Judge
+import Types.Dec.Cap
+import Types.Dec.Finite
 import Types.Dec.Order
+import Types.Dec.Shape
 
 import Front.Judge
+import Types.Dec.Cap
+import Types.Dec.Finite
 import Types.Dec.Order
+import Types.Dec.Shape
 
 /-
 What the relations between types rest on (`Judge.rests`), one function for each
@@ -72,5 +78,22 @@ def orderReads (Δ : Env) (s t : Ty) (v : DeclView) : List Item :=
   if s = t then [] else
     let own d := (v.decl? d).isSome
     lows own Δ true s ++ lows own Δ false t
+
+/-! ## For `Judge.demand`
+
+Through the fields of structs and enums, whose types can be inferred, a list of
+items would have to repeat the way that `has` and `finite` take. Instead a field
+with an error does all that is asked of it (`DeclView.partTy`), so a no is
+certain, and they ask for nothing in vain. -/
+
+/-- `t` has the capability `P` in the scope `Δ`, or an error leaves it open. A
+type without a shape comes from no checked code, and nothing is said of it. -/
+def mayHave (Δ : Env) (P : Facet) (t : Ty) (v : DeclView) : Bool :=
+  !shapedTy v.hier Δ t || has v.hier Δ P t
+
+/-- A value of `t` can be built from values of the parameters in `Φ`, or an error
+leaves it open. -/
+def mayBuild (Δ : Env) (Φ : TypeParamId → Bool) (t : Ty) (v : DeclView) : Bool :=
+  !shapedTy v.hier Δ t || finite v.hier Φ t
 
 end Front

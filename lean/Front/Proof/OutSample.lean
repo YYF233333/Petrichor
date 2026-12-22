@@ -90,7 +90,11 @@ theorem right_ok : BodyOk view none_ code (trees rightCode (.body code)) rightOu
   locals := by simp [rightOut]
   covers := fun _ _ _ => by decide +kernel
   gaps := by decide +kernel
+  names := fun _ => by decide +kernel
   places := by decide +kernel
+
+/-- Without `S` among its names, its error would pass unseen. -/
+example : ({ rightDraft with names := [] } : Draft).namesAll view = false := by decide +kernel
 
 theorem wrong_ok : BodyOk view second code (trees wrongCode (.body code)) wrongOut wrongDraft where
   diags := ⟨by decide +kernel, by decide +kernel⟩
@@ -106,6 +110,7 @@ theorem wrong_ok : BodyOk view second code (trees wrongCode (.body code)) wrongO
   locals := by simp [wrongOut]
   covers := by intro h; cases h
   gaps := by decide +kernel
+  names := fun h => absurd h (by decide +kernel)
   places := by decide +kernel
 
 /-! ## Headers -/

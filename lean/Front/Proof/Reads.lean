@@ -1,6 +1,9 @@
 import Front.Reads
 import Front.Proof.Hier
 import Front.Proof.Quiet
+import Types.Proof.Dec.Cap
+import Types.Proof.Dec.Finite
+import Types.Proof.Dec.Shape
 
 /-
 `≤` and `⊑` rest on what `Front.Reads` says, so the checker can use them through
@@ -483,4 +486,342 @@ theorem sub_reads (Δ : Env) (s t : Ty) : Out.ReadsOnly (orderReads Δ s t) fun 
 theorem keeps_reads (Δ : Env) (s t : Ty) : Out.ReadsOnly (orderReads Δ s t) fun v => keeps v.hier Δ s t :=
   reads_order (fun e v w => by simp only [(keeps_refl_all _ Δ).1 s t e]) fun h o p => (keeps_same_all h Δ).1 s t o p
 
+/-! ## Demands through fields (§3.6.1, §3.6.2)
+
+`Has` and `Finite` go through the fields of structs and enums. A field whose type
+has an error stands there with `int`, which has everything they ask of a field
+(`DeclView.partTy`). So a no is certain. -/
+
+/-- The types of the parts of two hierarchies: the same, or `int` in the first. -/
+def Doubt (a b : Ty) : Prop := a = b ∨ a = .builtin .int
+
+section
+variable (h : v.Mends w)
+include h
+
+theorem partTy_doubt (d : DeclId) (p : Part) : Doubt (v.partTy d p) (w.partTy d p) := by
+  unfold DeclView.partTy
+  cases e : v.item (.type d p) with
+  | none => exact .inr rfl
+  | some t => rw [← item_same h (i := .type d p) (by simp [Item.failed, e]), e]; exact .inl rfl
+
+theorem membersOf_same (d : DeclId) (k : DeclKind) : v.membersOf d k = w.membersOf d k := by
+  simp only [DeclView.membersOf, ← h.facts, decl_same h.facts]
+
+theorem firstOf_same (k : DeclKind) (ds : List DeclId) : v.firstOf k ds = w.firstOf k ds := by
+  simp only [DeclView.firstOf, decl_same h.facts]
+
+theorem struct_same (s : DeclId) :
+    (v.struct? s = none ∧ w.struct? s = none) ∨ ∃ e e', v.struct? s = some e ∧ w.struct? s = some e' ∧
+      e.typeParams.map (·.id) = e'.typeParams.map (·.id) ∧ e.fields = e'.fields := by
+  simp only [DeclView.struct?, ← decl_same h.facts, ← membersOf_same h]
+  split
+  · split
+    · exact .inr ⟨_, _, rfl, rfl, env_ids h.facts s, rfl⟩
+    · exact .inl ⟨rfl, rfl⟩
+  · exact .inl ⟨rfl, rfl⟩
+
+theorem fieldTy_doubt (s : DeclId) (n : NameId) : Doubt (v.hier.fieldTy s n) (w.hier.fieldTy s n) := by
+  simp only [Hier.fieldTy, DeclView.hier, DeclView.fieldTy?, ← firstOf_same h, ← h.facts]
+  cases v.firstOf .field (v.fact (.named s n)) with
+  | none => exact .inl rfl
+  | some f => exact partTy_doubt h f .value
+
+omit h in
+/-- The cases of a payload enum as `v` has them, from those that the facts list. -/
+def payloadOf (v : DeclView) (L : List (NameId × List (NameId × DeclId))) : List (NameId × List (NameId × Ty)) :=
+  L.map fun c => (c.1, c.2.map fun f => (f.1, v.partTy f.2 .value))
+
+theorem enum_same (d : DeclId) :
+    (v.enum? d = none ∧ w.enum? d = none) ∨ ∃ ps ps', ps.map (·.id) = ps'.map (·.id) ∧
+      ((∃ cs, v.enum? d = some ⟨ps, .plain cs⟩ ∧ w.enum? d = some ⟨ps', .plain cs⟩) ∨
+       ∃ L, v.enum? d = some ⟨ps, .payload (payloadOf v L)⟩ ∧ w.enum? d = some ⟨ps', .payload (payloadOf w L)⟩) := by
+  simp only [DeclView.enum?, ← decl_same h.facts, ← membersOf_same h]
+  split
+  · split
+    · refine .inr ⟨_, _, env_ids h.facts d, ?_⟩
+      split
+      · exact .inr ⟨(v.membersOf d .case).map fun c => (c.1, v.membersOf c.2 .field),
+          by simp [payloadOf], by simp [payloadOf]⟩
+      · exact .inl ⟨_, rfl, rfl⟩
+    · exact .inl ⟨rfl, rfl⟩
+  · exact .inl ⟨rfl, rfl⟩
+
+theorem payload_doubt {L : List (NameId × List (NameId × DeclId))} {c : NameId × List (NameId × Ty)}
+    (m : c ∈ payloadOf w L) : ∃ c' ∈ payloadOf v L, ∀ f' ∈ c'.2, ∃ f ∈ c.2, Doubt f'.2 f.2 := by
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp m
+  refine ⟨_, List.mem_map.mpr ⟨x, hx, rfl⟩, fun f' m' => ?_⟩
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp m'
+  exact ⟨_, List.mem_map.mpr ⟨y, hy, rfl⟩, partTy_doubt h y.2 .value⟩
+
+omit h in
+theorem Doubt.subst {a b : Ty} (d : Doubt a b) (σ : Subst Unit) : Doubt (a.subst σ) (b.subst σ) := by
+  rcases d with rfl | rfl
+  · exact .inl rfl
+  · exact .inr rfl
+
+theorem plainEnum_same (e : EnumRef) : w.hier.isPlainEnum e = v.hier.isPlainEnum e := by
+  cases e with
+  | engine o n => simp only [Hier.isPlainEnum, DeclView.hier, h.facts]
+  | script d =>
+    simp only [Hier.isPlainEnum, show v.hier.enum? = v.enum? from rfl, show w.hier.enum? = w.enum? from rfl]
+    rcases enum_same h d with ⟨a, b⟩ | ⟨_, _, _, ⟨_, a, b⟩ | ⟨_, a, b⟩⟩ <;> rw [a, b] <;> rfl
+
+/-- A number that has an error counts as 0. -/
+theorem enumHasZero_back (e : EnumRef) (z : w.hier.enumHasZero e = true) : v.hier.enumHasZero e = true := by
+  cases e with
+  | engine o n => simpa only [Hier.enumHasZero, DeclView.hier, h.facts] using z
+  | script d =>
+    simp only [Hier.enumHasZero, show v.hier.enum? = v.enum? from rfl, show w.hier.enum? = w.enum? from rfl] at z ⊢
+    rcases enum_same h d with ⟨a, b⟩ | ⟨_, _, _, ⟨cs, a, b⟩ | ⟨_, a, b⟩⟩
+    · rw [b] at z; cases z
+    · rw [b] at z
+      rw [a]
+      simp only [List.any_eq_true] at z ⊢
+      obtain ⟨c, m, k⟩ := z
+      refine ⟨c, m, ?_⟩
+      simp only [show v.hier.caseNumber? = v.caseNumber? from rfl, show w.hier.caseNumber? = w.caseNumber? from rfl,
+        DeclView.caseNumber?, ← h.facts, ← firstOf_same h] at k ⊢
+      cases f : v.firstOf .case (v.fact (.named d c)) with
+      | none => simp [f] at k
+      | some x =>
+        simp only [f, Option.map_some] at k ⊢
+        by_cases g : (Item.const x).failed (v.item (.const x)) = false
+        · rw [item_same h g]; exact k
+        · cases e : v.item (.const x) with
+          | failed => rfl
+          | value y => simp [Item.failed, e] at g
+    · rw [b] at z; cases z
+
+/-! ### `Finite` -/
+
+omit h in
+theorem Doubt.finite {H : Hier} {Φ : TypeParamId → Prop} {a b : Ty} (d : Doubt a b) (f : Finite H Φ b) :
+    Finite H Φ a := by
+  rcases d with rfl | rfl
+  · exact f
+  · exact .leaf rfl
+
+theorem finite_back {Φ : TypeParamId → Prop} {t : Ty} (f : Finite w.hier Φ t) : Finite v.hier Φ t := by
+  induction f with
+  | leaf l => exact .leaf l
+  | param p => exact .param p
+  | ok _ i => exact .ok i
+  | err _ i => exact .err i
+  | record _ i => exact .record i
+  | @struct_ s args e he _ i =>
+    rcases struct_same h s with ⟨_, n⟩ | ⟨x, y, hx, hy, ids, fs⟩
+    · cases n.symm.trans he
+    · cases hy.symm.trans he
+      refine .struct_ hx fun f m => ?_
+      rw [show Subst.of x.typeParams args = Subst.of e.typeParams args by simp only [Subst.of, ids]]
+      exact ((fieldTy_doubt h s f.name).subst _).finite (i f (fs ▸ m))
+  | plain p => exact .plain (plainEnum_same h _ ▸ p)
+  | @case d args ps cs c he m _ i =>
+    rcases enum_same h d with ⟨_, n⟩ | ⟨qs, qs', ids, ⟨cs', _, k⟩ | ⟨L, hv, k⟩⟩
+    · cases n.symm.trans he
+    · cases k.symm.trans he
+    · cases k.symm.trans he
+      obtain ⟨c', m', k'⟩ := payload_doubt h m
+      refine .case hv m' fun f' mf => ?_
+      obtain ⟨f, hf, df⟩ := k' f' mf
+      rw [show Subst.of qs args = Subst.of ps args by simp only [Subst.of, ids]]
+      exact (df.subst _).finite (i f hf)
+
+/-! ### `Has` -/
+
+omit h in
+/-- What `v` asks of a type, against what `w` asks: nothing more. -/
+inductive Milder (P : Facet) : Ask → Ask → Prop where
+  | no : Milder P .no .no
+  | yes (b : Ask) : Milder P yes b
+  | parts (ps : List (Facet × Ty)) : Milder P (.parts ps) (.parts ps)
+  | fields {ps ps' : List TypeParam} {args : List Ty} {tys tys' : List (Unit → Ty)} :
+      P = .ord ∨ P = .data → ps.map (·.id) = ps'.map (·.id) →
+      (∀ f ∈ tys, ∃ f' ∈ tys', Doubt (f ()) (f' ())) → Milder P (.fields ps args tys) (.fields ps' args tys')
+
+theorem askFields_milder {P : Facet} (o : P = .ord ∨ P = .data) (t : Ty) :
+    Milder P (v.hier.askFields t) (w.hier.askFields t) := by
+  unfold Hier.askFields
+  split
+  · rename_i s args
+    simp only [show v.hier.struct? = v.struct? from rfl, show w.hier.struct? = w.struct? from rfl]
+    rcases struct_same h s with ⟨a, b⟩ | ⟨x, y, a, b, ids, fs⟩ <;> rw [a, b]
+    · exact .no
+    · refine .fields o ids fun f m => ?_
+      obtain ⟨g, hg, rfl⟩ := List.mem_map.mp m
+      exact ⟨_, List.mem_map.mpr ⟨g, fs ▸ hg, rfl⟩, fieldTy_doubt h s g.name⟩
+  · rename_i d args
+    simp only [show v.hier.enum? = v.enum? from rfl, show w.hier.enum? = w.enum? from rfl]
+    rcases enum_same h d with ⟨a, b⟩ | ⟨_, _, ids, ⟨_, a, b⟩ | ⟨L, a, b⟩⟩ <;> rw [a, b]
+    · exact .no
+    · exact .no
+    · refine .fields o ids fun f m => ?_
+      obtain ⟨c, hc, m⟩ := List.mem_flatMap.mp m
+      obtain ⟨g, hg, rfl⟩ := List.mem_map.mp m
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hc
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hg
+      exact ⟨_, List.mem_flatMap.mpr ⟨_, List.mem_map.mpr ⟨x, hx, rfl⟩,
+        List.mem_map.mpr ⟨_, List.mem_map.mpr ⟨y, hy, rfl⟩, rfl⟩⟩, partTy_doubt h y.2 .value⟩
+  · exact .no
+
+omit h in
+theorem ask_milder {P : Facet} {a b : Bool} (k : b = true → a = true) : Milder P (ask a) (ask b) := by
+  cases a <;> cases b
+  · exact .no
+  · cases k rfl
+  · exact .yes _
+  · exact .yes _
+
+theorem asks_milder (P : Facet) (t : Ty) : Milder P (v.hier.asks P t) (w.hier.asks P t) := by
+  have plain (o : P = .ord ∨ P = .data) (e : EnumRef) (args : List Ty) :
+      Milder P (if v.hier.isPlainEnum e then yes else v.hier.askFields (.enum_ e args))
+        (if w.hier.isPlainEnum e then yes else w.hier.askFields (.enum_ e args)) := by
+    rw [plainEnum_same h]
+    split
+    · exact .yes _
+    · exact askFields_milder h o _
+  cases P <;> cases t
+  case default.enum_ e args => exact ask_milder (enumHasZero_back h e)
+  case default.struct_ s args =>
+    refine ask_milder fun k => ?_
+    simp only [show v.hier.struct? = v.struct? from rfl, show w.hier.struct? = w.struct? from rfl] at k ⊢
+    rcases struct_same h s with ⟨a, b⟩ | ⟨x, y, a, b, _, fs⟩ <;> rw [b] at k <;> rw [a]
+    · exact k
+    · simpa only [Option.any_some, fs] using k
+  case ord.enum_ e args => exact plain (.inl rfl) e args
+  case data.enum_ e args => exact plain (.inr rfl) e args
+  case ord.struct_ s args => exact askFields_milder h (.inl rfl) (.struct_ s args)
+  case data.struct_ s args => exact askFields_milder h (.inr rfl) (.struct_ s args)
+  case native.enum_ e _ | elem.enum_ e _ | key.enum_ e _ => exact ask_milder fun k => plainEnum_same h e ▸ k
+  case native.func a _ _ _ _ | elem.func a _ _ _ _ | key.func a _ _ _ _ | data.func a _ _ _ _ =>
+    cases a
+    · exact .parts _
+    · exact .no
+  all_goals first | exact .no | exact .yes _ | exact .parts _ | exact ask_milder fun k => k
+
+/-- What `v` needs of the parameters, `w` needs too. -/
+theorem needs_grow {P : Facet} {t : Ty} {r : Need} (n : Needs v.hier P t r) : Needs w.hier P t r := by
+  have int {P : Facet} (o : P = .ord ∨ P = .data) {r : Need} (n : Needs v.hier P (.builtin .int) r) : False := by
+    have y : v.hier.asks P (.builtin .int) = .parts [] := by rcases o with rfl | rfl <;> rfl
+    cases n with
+    | never a => cases y.symm.trans a
+    | part a m _ => cases y.symm.trans a; cases m
+    | field a _ _ => cases y.symm.trans a
+    | arg a _ _ _ => cases y.symm.trans a
+  induction n with
+  | @never P t a =>
+    have k := asks_milder h P t
+    rw [a] at k
+    generalize e : w.hier.asks P t = b at k
+    cases k
+    exact .never e
+  | param P p => exact .param P p
+  | @part P Q t u ps r a m _ i =>
+    have k := asks_milder h P t
+    rw [a] at k
+    generalize e : w.hier.asks P t = b at k
+    cases k with
+    | yes => cases m
+    | parts => exact .part e m i
+  | @field P t ps args tys f a m n i =>
+    have k := asks_milder h P t
+    rw [a] at k
+    generalize e : w.hier.asks P t = b at k
+    cases k with
+    | fields o ids k =>
+      obtain ⟨f', m', d⟩ := k f m
+      rcases d with d | d
+      · exact .field e m' (d ▸ i)
+      · exact (int o (d ▸ n)).elim
+  | @arg P Q t ps args tys f p r a m n _ i j =>
+    have k := asks_milder h P t
+    rw [a] at k
+    generalize e : w.hier.asks P t = b at k
+    cases k with
+    | fields o ids k =>
+      obtain ⟨f', m', d⟩ := k f m
+      rcases d with d | d
+      · exact .arg e m' (d ▸ i) (by rw [Subst.of, ← ids]; exact j)
+      · exact (int o (d ▸ n)).elim
+
+theorem has_back {Δ : Env} {P : Facet} {t : Ty} (k : Has w.hier Δ P t) : Has v.hier Δ P t :=
+  fun r n => k r (needs_grow h n)
+
+/-! ### For `Judge.demand` -/
+
+omit h
+
+/-- Whether a type has a shape, the facts alone decide. -/
+theorem shape_same (f : v.fact = w.fact) {Δ : Env} {t : Ty} (s : ShapedTy v.hier Δ t) : ShapedTy w.hier Δ t := by
+  have dec := decl_same f
+  have len := env_length f
+  induction s with
+  | variant => exact .variant
+  | builtin b => exact .builtin b
+  | @cls c e args a l _ i =>
+    have : ∃ e', w.cls? c = some e' ∧ e'.typeParams.length = e.typeParams.length := by
+      have a : v.cls? c = some e := a
+      cases c with
+      | engine n => exact ⟨e, by simpa only [DeclView.cls?, f] using a, rfl⟩
+      | script d =>
+        simp only [DeclView.cls?, dec, f] at a ⊢
+        split at a
+        · split at a <;> cases a
+          exact ⟨_, by simp only [*, ite_true]; rfl, (len d).symm⟩
+        · exact ⟨e, by simp only [*], rfl⟩
+    obtain ⟨e', a', l'⟩ := this
+    exact .cls a' (l.trans l'.symm) i
+  | @iface d e args a l _ i =>
+    have a : v.iface? d = some e := a
+    simp only [DeclView.iface?, dec] at a
+    split at a
+    · split at a <;> cases a
+      exact .iface (e := _) (by simp only [DeclView.hier, DeclView.iface?, *, ite_true]; rfl) (l.trans (len d)) i
+    · cases a
+  | @struct_ d e args a l _ i =>
+    have a : v.struct? d = some e := a
+    simp only [DeclView.struct?, dec] at a
+    split at a
+    · split at a <;> cases a
+      exact .struct_ (e := _) (by simp only [DeclView.hier, DeclView.struct?, *, ite_true]; rfl) (l.trans (len d)) i
+    · cases a
+  | @enum_ d e args a l _ i =>
+    have a : v.enum? d = some e := a
+    simp only [DeclView.enum?, dec] at a
+    split at a
+    · split at a <;> cases a
+      exact .enum_ (e := _) (by simp only [DeclView.hier, DeclView.enum?, *, ite_true]; rfl) (l.trans (len d)) i
+    · cases a
+  | engineEnum a => exact .engineEnum (by simpa only [DeclView.hier, f] using a)
+  | packedScene _ i => exact .packedScene i
+  | option _ i => exact .option i
+  | array _ i => exact .array i
+  | dict _ _ i j => exact .dict i j
+  | result _ _ i j => exact .result i j
+  | task _ i => exact .task i
+  | settled _ i => exact .settled i
+  | func _ _ _ _ n a b c d => exact .func a b c d n
+  | signal _ i => exact .signal i
+  | record a b c _ i => exact .record a b c i
+  | param a => exact .param a
+
+theorem mayHave_no {Δ : Env} {P : Facet} {t : Ty} (h : v.Mends w) (n : mayHave Δ P t v = false) :
+    mayHave Δ P t w = false := by
+  simp only [mayHave, Bool.or_eq_false_iff, Bool.not_eq_false'] at n ⊢
+  have s := (shapedTy_iff ..).mp n.1
+  have s' := shape_same h.facts s
+  refine ⟨(shapedTy_iff ..).mpr s', Bool.eq_false_iff.mpr fun k => ?_⟩
+  exact Bool.eq_false_iff.mp n.2 ((has_iff h.shaped.1 s).mpr (has_back h ((has_iff h.shaped.2 s').mp k)))
+
+theorem mayBuild_no {Δ : Env} {Φ : TypeParamId → Bool} {t : Ty} (h : v.Mends w)
+    (n : mayBuild Δ Φ t v = false) : mayBuild Δ Φ t w = false := by
+  simp only [mayBuild, Bool.or_eq_false_iff, Bool.not_eq_false'] at n ⊢
+  have s := (shapedTy_iff ..).mp n.1
+  have s' := shape_same h.facts s
+  refine ⟨(shapedTy_iff ..).mpr s', Bool.eq_false_iff.mpr fun k => ?_⟩
+  exact Bool.eq_false_iff.mp n.2
+    ((finite_iff _ h.shaped.1 _ _ _ s).mpr (finite_back h ((finite_iff _ h.shaped.2 _ _ _ s').mp k)))
+
+end
 end Front

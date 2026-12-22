@@ -36,6 +36,7 @@ for a tree follow from the tree.
   whoever uses a relation says which items it rests on (`ReadsOnly`, and
   `Front.Reads` for the relations), and gets no answer if one of them failed.
   `Judge.walk` is for a function that finds the failed item on its own way.
+- `Judge.demand`: what a type has to be able to do. It hands nothing on.
 - `Move.write`: how the state changes with what was found.
 - `Move.cases`: going on in a way that depends on what was found. The way for
   "not known" has to leave no more than each of the others could: what they
@@ -152,6 +153,21 @@ answer away. -/
 @[always_inline] instance : Monad (Judge σ) where
   pure := Judge.pure
   bind := Judge.bind
+
+/-- Reports `i` where `f` says no. `f` gives what has an error the benefit of the
+doubt, so a no stays one (`Front.mayHave`, `Front.mayBuild`). A yes may be no more
+than doubt, so it is not handed on. -/
+@[inline] def demand (f : DeclView → Bool) (no : ∀ {v w}, v.Mends w → f v = false → f w = false)
+    (i : Issue) (at_ : Place) (also : List Stand := []) : Judge σ Unit where
+  run v _ := (.ok (), if f v then [] else [⟨i, .code at_, also⟩])
+  known _ _ h := h
+  quiet {v w s t} m _ := by
+    intro d h
+    cases e : f v with
+    | true => simp [e] at h
+    | false =>
+      obtain rfl : d = ⟨i, .code at_, also⟩ := by simpa [e] using h
+      exact ⟨_, by simp [no m e], rfl⟩
 
 /-- The answer of C++ to a fact. -/
 @[inline] def fact (f : Front.Fact) : Judge σ f.Ans where
