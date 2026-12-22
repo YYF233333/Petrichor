@@ -31,12 +31,21 @@ size_t Store::BytesHash::operator()(const wire::Bytes &p_bytes) const {
 }
 
 const wire::Bytes *Store::find(const wire::Item &p_item) const {
-	const Result *result = item(wire::encode(p_item));
+	const Result *result = right(wire::encode(p_item));
 	return result ? &result->answer : nullptr;
 }
 
 const Result *Store::item(const wire::Bytes &p_item) const {
 	return lookup(items_, p_item);
+}
+
+const Result *Store::right(const wire::Bytes &p_item) const {
+	const Result *result = item(p_item);
+	if (!result) {
+		return nullptr;
+	}
+	const Result *owner = result->cycle ? item(wire::encode(result->cycle->front())) : result;
+	return owner && owner->cycle == result->cycle && owner->checked == state_ ? result : nullptr;
 }
 
 void Store::put_item(wire::Bytes p_item, Result p_result) {
@@ -55,7 +64,9 @@ std::vector<const Result *> Store::items_of(uint32_t p_file) const {
 	std::sort(keys.begin(), keys.end(), [](const wire::Bytes *p_a, const wire::Bytes *p_b) { return *p_a < *p_b; });
 	std::vector<const Result *> results;
 	for (const wire::Bytes *key : keys) {
-		results.push_back(item(*key));
+		if (const Result *result = right(*key)) {
+			results.push_back(result);
+		}
 	}
 	return results;
 }
