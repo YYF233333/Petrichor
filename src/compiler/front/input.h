@@ -27,7 +27,7 @@ public:
 	// It has only the trees of the item's own part. So it is the same after an edit
 	// anywhere else in the file, and tells whether a result can be used again.
 	virtual std::optional<wire::Bytes> item(const wire::Item &p_item) const = 0;
-	// For PETRICHOR_FRONT_CYCLE. The items are in the order of the waiting.
+	// For PETRICHOR_FRONT_CYCLE. The items are in the order of a Cycle (store.h).
 	virtual wire::Bytes cycle(const std::vector<wire::Item> &p_items) const = 0;
 	// For PETRICHOR_FRONT_FILE.
 	virtual wire::Bytes file(uint32_t p_file) const = 0;

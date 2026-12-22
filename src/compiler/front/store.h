@@ -23,28 +23,37 @@ struct Asked {
 	base::Fingerprint answer;
 };
 
+// Items that wait for each other, each for the next and the last for the first. It
+// begins with the one whose bytes come first in lexicographic order, so that the reports
+// do not depend on where the solver came upon it.
+using Cycle = std::vector<wire::Item>;
+
 struct Result {
-	// Of an item in a cycle, the hash of the inputs of all of them, in the order of `cycle`.
 	base::Fingerprint input;
 	// Without `text` and `name`, whose answers never change.
-	//
-	// Of an item in a cycle: for each of them, in the order of `cycle`, what its own call
-	// asked before the item for which it waits, and then what the call for the cycle
-	// asked. While all of that stays the same they wait for each other as before.
 	std::vector<Asked> asked;
-	// The items of the cycle that it stands in, each waiting for the next and the last for
-	// the first. Empty for any other result.
-	std::vector<wire::Item> cycle;
+	wire::Bytes answer;
+	wire::Bytes said;
+	// The last state in which it was known to be right.
+	uint64_t checked = 0;
+
+	// Null for an item that is in no cycle, else the same object for all that are in it.
+	//
+	// The result of the first has what belongs to all of them. Its `input` is the hash of
+	// their inputs in the order of the cycle. Its `asked` is, for each of them in that
+	// order, what its own call asked before the item for which it waits, and then what the
+	// call for the cycle asked: while all of that stays the same, they wait for each other
+	// as before. Its `said` is that of the call for the cycle.
+	//
+	// The others have only their own `answer`. One is right if the first is, and if that
+	// still has this same object.
+	std::shared_ptr<const Cycle> cycle;
 	// It is of a body, and the call for its file worked it out. `asked` is what that call
 	// asked, which tells when the result is right, but not what the item's own call would
 	// ask. So nothing follows about what this item waits for: where one of the questions
 	// leads to an item that waits already, or cannot be answered, the item's own call has
 	// to be made.
 	bool of_file = false;
-	wire::Bytes answer;
-	wire::Bytes said;
-	// The last state in which it was known to be right.
-	uint64_t checked = 0;
 };
 
 // What a result is of: the bytes of a wire::Item, or a job with its file.
