@@ -81,9 +81,9 @@ private theorem mapM_fresh (hint : EVar × TyId → String) : ∀ (L : List (EVa
     | succ i => simp only [List.getElem_cons_succ]; rw [hi i (by simp at hi'; omega)]; omega
 
 private theorem keep_start {s1 s2 : GS} {blk : Block} {c0 : Cfg} (h1 : s1.blocks.size = 1) :
-    Keep s1 s2 { s2 with blocks := s2.blocks.set! 0 blk, cfgs := s2.cfgs.set! 0 (some c0) } := by
+    Keep s1 s2 { s2 with blocks := s2.blocks.setIfInBounds 0 blk, cfgs := s2.cfgs.setIfInBounds 0 (some c0) } := by
   refine ⟨⟨List.prefix_refl _, List.prefix_refl _, by simp, fun b r h => h⟩, fun b hl hh => ?_⟩
-  simp only [Array.set!_eq_setIfInBounds, Array.getElem?_setIfInBounds]
+  simp only [Array.getElem?_setIfInBounds]
   have : (0 = b) = False := by simp; omega
   simp [this]
 
@@ -142,7 +142,8 @@ private theorem wf_start (cx : LCx) (xs : List VarId) (s1 : GS) (hl : xs.length 
     rw [List.map_congr_left this, List.map_id']
     exact (List.nodup_range).filter _
 
-/-- B4 from the state after the inputs: the final state of `lowerEntry` is a witness. -/
+/-- The witness adds the known start configuration to the generator's
+records. Its block and variable tables are exactly those of `lowerEntry`. -/
 private theorem lowered_start (cx : LCx) (hs : checkSigma cx.sig = .ok ())
     (hh : cx.e.params.map (·.2) = cx.c.inputs.toList ∧ cx.e.outputs = cx.c.outputs.toList)
     (hsc : scopeOk cx.e (cx.e.params.map (·.1)) [] cx.e.body = .ok ()) (xs : List VarId) (s1 s2 : GS)
@@ -151,7 +152,7 @@ private theorem lowered_start (cx : LCx) (hs : checkSigma cx.sig = .ok ())
     (ht : s1.tys.toList = cx.e.params.map (·.2)) (hb : s1.blocks.size = 1) (ho : s1.outs = #[none])
     (hcf : s1.cfgs = #[none]) (hgen : gen cx (startCfg cx xs) s1 = .ok ((ss, ed), s2))
     (hp0 : blk0.params.toList = xs.map fun y => (y, s1.T y)) (hs0 : blk0.stmts.toList = ss) (he0 : blk0.edge = ed) :
-    let sf : GS := { s2 with blocks := s2.blocks.set! 0 blk0, cfgs := s2.cfgs.set! 0 (some (startCfg cx xs)) }
+    let sf : GS := { s2 with blocks := s2.blocks.setIfInBounds 0 blk0, cfgs := s2.cfgs.setIfInBounds 0 (some (startCfg cx xs)) }
     Lowered cx (sf.entry cx) sf.T sf.W := by
   intro sf
   have hx : ∀ x ∈ xs, x.toNat < s1.names.size := fun x hx => by
@@ -171,7 +172,7 @@ private theorem lowered_start (cx : LCx) (hs : checkSigma cx.sig = .ok ())
   have hW0 : sf.W 0 = some (startCfg cx xs) := by simp [sf, GS.W, hsz2.cfgs, hb2]
   -- Blocks other than 0 are as gen left them.
   have hsfb : ∀ b, b ≠ 0 → sf.blocks[b]? = s2.blocks[b]? ∧ sf.cfgs[b]? = s2.cfgs[b]? := fun b hb' => by
-    simp [sf, Array.set!_eq_setIfInBounds, Ne.symm hb']
+    simp [sf, Ne.symm hb']
   have hW : ∀ b co, sf.W b = some co → (b = 0 ∧ co = startCfg cx xs) ∨ (s1.blocks.size ≤ b ∧ s2.cfgs[b]? = some (some co)) :=
     fun b co h => by
       by_cases hb' : b = 0
@@ -254,8 +255,7 @@ theorem lowerEntry_lowered (p : EProgram) (e : EEntry) (ke : Entry) (hs : checkS
   obtain ⟨b0, sr, hr, hgo⟩ := bind_ok hgo
   obtain ⟨xs, s1, hxs, hgo⟩ := bind_ok hgo
   obtain ⟨ps, s1', hps, hgo⟩ := bind_ok hgo
-  obtain ⟨⟨ss, ed⟩, s2, hgen, hgo⟩ := bind_ok hgo
-  obtain ⟨⟨⟩, s3, hset, hrec⟩ := bind_ok hgo
+  obtain ⟨⟨ss, ed⟩, s2, hgen, hset⟩ := bind_ok hgo
   simp [reserve, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, set, StateT.set, pure,
     StateT.pure, Except.bind, Except.pure, noRef] at hr
   obtain ⟨rfl, rfl⟩ := hr
@@ -265,9 +265,6 @@ theorem lowerEntry_lowered (p : EProgram) (e : EEntry) (ke : Entry) (hs : checkS
   simp only [setBlock, modify, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet, pure,
     Except.pure, Except.ok.injEq, Prod.mk.injEq] at hset
   obtain ⟨_, rfl⟩ := hset
-  simp only [record, modify, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet, pure,
-    Except.pure, Except.ok.injEq, Prod.mk.injEq] at hrec
-  obtain ⟨_, rfl⟩ := hrec
   simp at hi hn ht hb ho hcf
   exact ⟨c, _, _, rfl, lowered_start { p, e, c } hs hh hsc xs _ _ ss ed _ hl hi hn ht (by simp [hb]) ho hcf hgen
     (by simp) (by simp) rfl⟩
@@ -318,6 +315,8 @@ theorem witness (p : EProgram) (h : checkE p = .ok ()) :
   cases he : p.sigma.entries.isEmpty
   · simp [lowerChecked, he] at hl
   simp only [lowerChecked, he, hs, ↓reduceIte] at hl
+  split at hl <;> try contradiction
+  split at hl <;> try contradiction
   obtain ⟨es, hes, hl⟩ := Except.bind_ok_iff.mp hl
   simp only [pure, Except.pure, Except.ok.injEq] at hl
   subst hl

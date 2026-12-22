@@ -187,12 +187,12 @@ private theorem set_block {b : BlockId} {ps : List (VarId × TyId)} {uses : List
   cases h
   refine ⟨⟨⟨hs.tys, ?_, ?_⟩, hs.recs⟩, ⟨by simp, by simp, ?_, fun _ _ hr => hr⟩, ?_, rfl, rfl,
     fun i hi => ?_, ?_⟩
-  · simp [Array.set!, hs.outs]
-  · simp [Array.set!, hs.cfgs]
-  · simp [Array.set!]
-  · simp [Array.set!]
-  · simp [Array.set!, hi]
-  · simp [Array.set!, hb]
+  · simp [hs.outs]
+  · simp [hs.cfgs]
+  · simp
+  · simp
+  · simp [hi]
+  · simp [hb]
 
 /-- After the continuation is filled, the release may add a Full block. It has no recorded
 configuration, and its code is part of the enclosing release's implementation. -/
@@ -202,7 +202,7 @@ private theorem release_code (cx : LCx) (x : VarId) (xt : TyId) (rel : UInt32) (
       | .opt cls => do
         let br ← reserve "rel"
         let o ← fresh "o" cls
-        setBlock br [(o, cls)] n.uses (← request rel rq y n.block o cls)
+        setBlock br [(o, cls)] n.uses (← request rel rq y n.block o cls) n.facts
         let z ← fresh "o" cls
         return ([], .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := n.block, args := #[] } },
           { tag := "Full", binds := #[z], target := { block := br, args := #[.var z] } }])
@@ -263,11 +263,11 @@ private theorem fill_rel {n : Opened} {body : List Stmt × Edge}
   rw [hp] at params
   refine ⟨⟨⟨ok.tys, ok.outs, ?_⟩, ok.recs⟩, ⟨grows.names, grows.tys, grows.blocks, grows.outs⟩,
     size, ?_, ?_, blk, get, params, stmts, edge⟩
-  · simp [Array.set!, ok.cfgs]
+  · simp [ok.cfgs]
   · intro i hi _
     have ne : n.block.toNat ≠ i := by omega
-    exact ⟨old i ne, by simp [Array.set!, cfgs, ne], by rw [← outs]⟩
-  · simp [Array.set!, cfgs, hs.cfgs, hn]
+    exact ⟨old i ne, by simp [cfgs, ne], by rw [← outs]⟩
+  · simp [cfgs, hs.cfgs, hn]
 
 private theorem clean_cons (freshness : GenFreshGoal) (hc : c.ctl = .clean (x :: todo) next)
     (ih : ∀ c', GenLt cx c' c → GenOk cx c') : GenOk cx c := by

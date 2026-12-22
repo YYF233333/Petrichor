@@ -38,7 +38,7 @@ private theorem scope_join {e : EEntry} {ls : List Label}
     (defs.map (·.1)).Nodup ∧ (∀ l ∈ defs.map (·.1), l ∉ ls) ∧
     scopeDefs e vs (ls ++ defs.map (·.1)) defs = .ok () ∧
     scopeOk e vs (ls ++ defs.map (·.1)) x = .ok () := by
-  rw [scopeOk] at h
+  rw [scopeOk, Scope.scopeOk] at h
   split at h
   · rename_i hls
     rw [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hls
@@ -118,7 +118,7 @@ theorem step_push_rest :
   cases hs with
   | @case x _ _ _ h hlive hbase =>
     rw [hcc] at h; cases h
-    rw [scopeOk, except_bind_ok] at hscope
+    rw [scopeOk, Scope.scopeOk, except_bind_ok] at hscope
     refine match_push M code hscope.1 rfl M.depth (.frame rfl hscope.2 hvf ?_) M.labels
     -- At the merge, only the names left in the case base need to agree.
     refine .outCase (base := caseBase c x) hlive hbase hk ?_ M.depth
@@ -134,12 +134,12 @@ theorem step_push_rest :
   | @replace x _ _ h hg _ =>
     rw [hcc] at h; cases h
     by_cases hx : x ∈ vs
-    · simp [scopeOk, hx] at hscope
+    · simp [Scope.scopeOk, hx] at hscope
       exact match_push M code hscope rfl M.depth (.frame ⟨rfl, M.agree x hx _ hg⟩ hx hvf hk) M.labels
-    · simp [scopeOk, hx] at hscope
+    · simp [Scope.scopeOk, hx] at hscope
   | scope h =>
     rw [hcc] at h; cases h
-    rw [scopeOk] at hscope
+    rw [scopeOk, Scope.scopeOk] at hscope
     exact match_push M code hscope rfl (congrArg Nat.succ M.depth) (.frame trivial trivial hvf hk) M.labels
   | values0 h =>
     rw [hcc] at h; cases h
@@ -356,7 +356,7 @@ private theorem silent_pop :
     | obtain ⟨rfl, hd⟩ := rel
     obtain ⟨v, rfl, hv, tags⟩ := one_value M he hc' ek
     simp only [retTo, ek, true_and]
-    simp only [FrameOk, scopeOks, except_bind_ok] at ok
+    simp only [FrameOk, Scope.scopeOks, except_bind_ok] at ok
     refine ⟨vf, ?_, ?_⟩
     · first
       | exact match_next A rfl code ok.1 ⟨rfl, append_value hd hv⟩ ok.2 tags rfl

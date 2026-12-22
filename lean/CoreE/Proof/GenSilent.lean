@@ -114,7 +114,7 @@ private theorem ret_step {as : List Atom} (hc : c.ctl = .ret as) (hs : SilentCfg
   | values done rest =>
     rcases as with _ | ⟨a, _ | ⟨_, _⟩⟩ <;> try contradiction
     cases rest with
-    | nil => exact ⟨_, fun _ _ _ => .valuesDone rfl rfl, h⟩
+    | nil => exact ⟨_, fun _ _ _ => .valuesDone rfl rfl, after_unmoved h⟩
     | cons x xs => exact ⟨_, fun _ _ _ => .valuesNext rfl rfl, h⟩
   | let_ =>
     obtain ⟨hl, hg⟩ := need_bind h

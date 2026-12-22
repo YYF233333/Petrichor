@@ -68,7 +68,7 @@ private theorem arm_scope {e : EEntry} {ls : List Label} (hs : scopeArms e vf ls
   induction arms with
   | nil => contradiction
   | cons a arms ih =>
-    simp only [scopeArms, CoreK.Except.bind_ok_iff] at hs
+    simp only [scopeArms, Scope.scopeArms, CoreK.Except.bind_ok_iff] at hs
     obtain ⟨ns, hn, _, hb, ht⟩ := hs
     rcases List.mem_cons.mp hm with rfl | hm
     · exact ⟨ns, hn, hb⟩
@@ -308,7 +308,7 @@ private theorem bind_one {e : EEntry} {u : EVar} (hb : bindNames e vf [u] = .ok 
     u.toNat < e.vars.size ∧ u ∉ vf ∧ vf ++ [u] = vs := by
   have hlen : [u].eraseDups.length = 1 := rfl
   by_cases hi : u.toNat < e.vars.size <;> by_cases hm : u ∈ vf <;>
-    simp [bindNames, List.forIn_cons, hi, hm, bind, Except.bind, throw, throwThe, pure, Except.pure, hlen] at hb
+    simp [Scope.bindNames, List.forIn_cons, hi, hm, bind, Except.bind, throw, throwThe, pure, Except.pure, hlen] at hb
   exact ⟨hi, hm, hb⟩
 
 private theorem arm_bindE (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st c fr vs)

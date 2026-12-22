@@ -114,7 +114,7 @@ private structure Reserved (s t : GS) (b : BlockId) : Prop where
 
 private theorem reserved {hint : String} (o : s.Ok) (h : reserve hint s = .ok (b,t)) :
     Reserved s t b := by
-  by_cases hl : noRef.toNat ≤ s.blocks.size
+  by_cases hl : noRef.toNat ≤ s.blocks.size + 1
   · simp [reserve, hl, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, throw,
       throwThe, MonadExceptOf.throw, StateT.lift, Except.bind, pure, Except.pure] at h
   simp [reserve, hl, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, set, StateT.set,
@@ -207,6 +207,8 @@ private def merge (cx : LCx) (base : Cfg) (b : BlockId) (body : Code) : GenM Cod
 private def genJoin (cx : LCx) (c : Cfg) (ds : List Defn) (x : Expr) : GenM Code := do
   need (ds.all fun (_, ps, _) => ps.all fun (_, t, _) => cx.sig.subsetTy t)
     "a join parameter has a type outside the subset"
+  need (ds.all fun (_, ps, _) => ps.all fun (_, t, m) => cx.sig.owns t == (m != .none))
+    "a join parameter's holding mode disagrees with its type"
   let ks ← (atNames ds).mapM (resolveAt cx c)
   need (ds.all (uniqueAt ks)) "two parameters take over the same holding"
   let b ← reserve "out"
@@ -749,21 +751,21 @@ private structure Emitted (cx : LCx) (ch : Cfg) (s t : GS) (lo i : Nat) (ys : Li
     Installed cx sf i ch ys ∧ ValidRange cx sf s.blocks.size t.blocks.size
 
 private def written (u : GS) (i : Nat) (blk : Block) (ch : Cfg) : GS :=
-  { u with blocks := u.blocks.set! i blk, cfgs := u.cfgs.set! i (some ch) }
+  { u with blocks := u.blocks.setIfInBounds i blk, cfgs := u.cfgs.setIfInBounds i (some ch) }
 
 private theorem write_ok {ch : Cfg} {code : Code} {lo i : Nat} {ys : List VarId} {blk : Block}
     (o : s.Ok) (a : Call cx ch s u code lo) (hi : i < s.blocks.size) (hy : Bound s ys)
     (ep : blk.params.toList = ys.map (fun y => (y, s.T y))) (ess : blk.stmts.toList = code.1)
     (ed : blk.edge = code.2) : Emitted cx ch s (written u i blk ch) lo i ys := by
   let t := written u i blk ch
-  have sz : t.blocks.size = u.blocks.size := Array.size_set! _ _ _
+  have sz : t.blocks.size = u.blocks.size := Array.size_setIfInBounds
   have ot : t.Ok := by
     refine ⟨⟨a.ok.tys, a.ok.outs.trans sz.symm, ?_⟩, a.ok.recs⟩
     simp [t, written, a.ok.cfgs]
   have gu : Grows u t := ⟨List.prefix_refl _, List.prefix_refl _, Nat.le_of_eq sz.symm, fun _ _ h => h⟩
   have same : ∀ j, j ≠ i → Unchanged u t j := by
     intro j ne
-    simp only [Unchanged, t, written, Array.set!, Array.getElem?_setIfInBounds, Ne.symm ne, ↓reduceIte,
+    simp only [Unchanged, t, written, Array.getElem?_setIfInBounds, Ne.symm ne, ↓reduceIte,
       and_self]
   refine ⟨ot, a.grow.trans gu, fun j hj ne => (same j ne).2.1.trans (a.cfg j hj),
     fun j hl hj ne => Unchanged.trans (a.same j hl hj) (same j ne), ?_⟩
@@ -775,10 +777,10 @@ private theorem write_ok {ch : Cfg} {code : Code} {lo i : Nat} {ys : List VarId}
   have hi' := Nat.lt_of_lt_of_le hi a.grow.blocks
   have eb : sf.blocks[i]? = some blk := by
     rw [ei.1]
-    simp only [written, Array.set!, Array.getElem?_setIfInBounds_self, hi', ↓reduceIte]
+    simp only [written, Array.getElem?_setIfInBounds_self, hi', ↓reduceIte]
   have ec : sf.cfgs[i]? = some (some ch) := by
     rw [ei.2.1]
-    simp only [written, Array.set!, Array.getElem?_setIfInBounds_self, a.ok.cfgs, hi', ↓reduceIte]
+    simp only [written, Array.getElem?_setIfInBounds_self, a.ok.cfgs, hi', ↓reduceIte]
   refine ⟨⟨⟨blk, eb, ?_⟩, by rw [GS.W, ec]; rfl, ?_⟩, ?_⟩
   · rw [ep]
     apply List.map_congr_left
@@ -1123,6 +1125,8 @@ private theorem gen_join_ok {x : Expr} (hf : GenFreshGoal) (hc : c.ctl = .eval (
   unfold genJoin at h
   obtain ⟨⟨⟩, _, ht, h⟩ := bind_ok h
   obtain ⟨_, rfl⟩ := need_eq ht
+  obtain ⟨⟨⟩, _, hm, h⟩ := bind_ok h
+  obtain ⟨_, rfl⟩ := need_eq hm
   obtain ⟨ks, _, hks, h⟩ := bind_ok h
   obtain ⟨ak, all, rfl⟩ := resolve_all hks
   obtain ⟨⟨⟩, _, hu, h⟩ := bind_ok h

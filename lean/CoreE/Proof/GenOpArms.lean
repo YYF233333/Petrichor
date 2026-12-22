@@ -164,7 +164,7 @@ private theorem reserve_ok {hint : String} {b : BlockId} (hs : s.Ok)
     (h : reserve hint s = .ok (b, t)) :
     t.Ok ∧ Grows s t ∧ Same 0 s.blocks.size s t ∧ b.toNat = s.blocks.size ∧
     t.blocks.size = s.blocks.size + 1 ∧ t.names = s.names := by
-  by_cases hlt : noRef.toNat ≤ s.blocks.size
+  by_cases hlt : noRef.toNat ≤ s.blocks.size + 1
   · simp [reserve, hlt, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, throw, throwThe,
       MonadExceptOf.throw, StateT.lift, Except.bind, pure, Except.pure] at h
   simp [reserve, hlt, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, set, StateT.set, pure,
@@ -219,8 +219,7 @@ private theorem fill_ok {ob : Opened} {body : List Stmt × Edge}
       blk.stmts.toList = body.1 ∧ blk.edge = body.2 := by
   cases h
   refine ⟨⟨⟨hs.tys, ?_, ?_⟩, hs.recs⟩, ⟨by simp, by simp, ?_, fun _ _ h => h⟩, ?_, ?_, ?_, ?_⟩
-  all_goals simp only [Array.set!,
-    Array.size_setIfInBounds, Array.getElem?_setIfInBounds, hs.outs, hs.cfgs, hi, ↓reduceIte,
+  all_goals simp only [Array.size_setIfInBounds, Array.getElem?_setIfInBounds, hs.outs, hs.cfgs, hi, ↓reduceIte,
     Nat.le_refl, Option.some.injEq]
   · intro i h
     simp [Ne.symm h]
@@ -408,6 +407,10 @@ private theorem raisers_ok {cs : List (Fact × String)} {rs : List (Raiser cx)}
   | cons p cs ih =>
     rw [List.mapM_cons] at h
     obtain ⟨q, u, hq, h⟩ := bind_ok h
+    obtain ⟨_, _, hget, hq⟩ := bind_ok hq
+    cases hget
+    obtain ⟨_, _, hn, hq⟩ := bind_ok hq
+    obtain ⟨rfl, _⟩ := need_eq hn
     obtain ⟨r, v, hr, hp⟩ := bind_ok hq
     obtain ⟨rfl, rfl⟩ := pure_ok hp
     obtain ⟨rfl, he⟩ := raiser_eq hr
@@ -849,6 +852,8 @@ private theorem ask_build (d : Step cx c) (wrap : GenWrapGoal) (hs : checkSigma 
     | some rest =>
       apply need_build
       intro _
+      apply need_build
+      intro _
       refine bind_build (map_build (R := askTarget cx c as rq rest) ?_) ?_
       · intro y hy
         let base := afterTake c as rq.take rest
@@ -922,6 +927,8 @@ private theorem direct_build (d : Step cx c) (wrap : GenWrapGoal) {f : UInt32}
           · exact read_pure
         refine bind_build (map_build (R := callTarget cx c as ce rest) ?_) ?_
         · rintro ⟨k⟩ _
+          apply need_build
+          intro _
           let base := afterTake c as (cx.sig.ownPos ce.inputs) rest
           have hw : ∀ {s}, WF c s → WF base s := fun w => after_wf ht w
           cases k with

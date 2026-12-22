@@ -360,7 +360,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
 
 theorem bind_names {e : EEntry} {vs xs vs' : List EVar} (h : bindNames e vs xs = .ok vs') :
     vs' = vs ++ xs ∧ ∀ v ∈ xs, v.toNat < e.vars.size ∧ v ∉ vs := by
-  unfold bindNames at h
+  unfold bindNames Scope.bindNames at h
   rw [except_bind_ok] at h
   obtain ⟨check, res⟩ := h
   constructor

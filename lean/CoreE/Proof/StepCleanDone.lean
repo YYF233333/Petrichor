@@ -698,7 +698,7 @@ private theorem def_scope {ls : List Label} (hs : scopeDefs cx.e vj ls defs = .o
   induction defs with
   | nil => contradiction
   | cons d ds ih =>
-    simp only [scopeDefs, CoreK.Except.bind_ok_iff] at hs
+    simp only [scopeDefs, Scope.scopeDefs, CoreK.Except.bind_ok_iff] at hs
     obtain ⟨ns, hn, _, hb, ht⟩ := hs
     rcases List.mem_cons.mp hm with rfl | hm
     · exact ⟨ns, hn, hb⟩

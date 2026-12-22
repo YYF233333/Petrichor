@@ -86,7 +86,7 @@ private theorem reserve_ok {hint : String} {b : BlockId} (hs : s.Ok)
     (h : reserve hint s = .ok (b, t)) :
     t.Ok ∧ Grows s t ∧ Same 0 s.blocks.size s t ∧ t.names.size = s.names.size ∧
     b.toNat = s.blocks.size ∧ t.blocks.size = s.blocks.size + 1 := by
-  by_cases hlt : noRef.toNat ≤ s.blocks.size
+  by_cases hlt : noRef.toNat ≤ s.blocks.size + 1
   · simp [reserve, hlt, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, throw, throwThe,
       MonadExceptOf.throw, StateT.lift, Except.bind, pure, Except.pure] at h
   simp [reserve, hlt, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, set, StateT.set, pure,
@@ -135,20 +135,20 @@ private theorem fill_ok {ob : Opened} {ss : List Stmt} {ed : Edge} (hs : s.Ok)
   let blk : Block :=
     { name := (s.blocks[ob.block.toNat]?.map (·.name)).getD "", params := ob.params.toArray,
       stmts := ss.toArray, edge := ed, contract := { uses := ob.uses.toArray, facts := ob.facts.toArray } }
-  have he : { s with blocks := s.blocks.set! ob.block.toNat blk,
-                     cfgs := s.cfgs.set! ob.block.toNat (some c) } = t :=
+  have he : { s with blocks := s.blocks.setIfInBounds ob.block.toNat blk,
+                     cfgs := s.cfgs.setIfInBounds ob.block.toNat (some c) } = t :=
     (Prod.mk.inj (Except.ok.inj h)).2
   subst t
   have eq (i : Nat) (ne : ob.block.toNat ≠ i) :
-      (s.blocks.set! ob.block.toNat blk)[i]? = s.blocks[i]? ∧
-      (s.cfgs.set! ob.block.toNat (some c))[i]? = s.cfgs[i]? := by
-    simp only [Array.set!_eq_setIfInBounds, Array.getElem?_setIfInBounds, ite_eq_right ne, and_self]
+      (s.blocks.setIfInBounds ob.block.toNat blk)[i]? = s.blocks[i]? ∧
+      (s.cfgs.setIfInBounds ob.block.toNat (some c))[i]? = s.cfgs[i]? := by
+    simp only [Array.getElem?_setIfInBounds, ite_eq_right ne, and_self]
   refine ⟨⟨⟨hs.tys, by simp [hs.outs], by simp [hs.cfgs]⟩, hs.recs⟩,
     ⟨List.prefix_rfl, List.prefix_rfl, by simp, fun _ _ e => e⟩, by simp,
     fun i _ hi => ⟨(eq i (by omega)).1, (eq i (by omega)).2, rfl⟩,
     fun i hi _ => ⟨(eq i (by omega)).1, (eq i (by omega)).2, rfl⟩,
     ?_, blk, ?_, by simp [blk], by simp [blk], rfl⟩ <;>
-    simp [Array.set!_eq_setIfInBounds, hs.cfgs, hb]
+    simp [hs.cfgs, hb]
 
 /-- A name read after the arm binders came from the old environment or the payload. -/
 private theorem bind_mem {gam : Array (Option Atom)} {xs : List EVar} {v : VarId}

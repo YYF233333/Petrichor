@@ -64,6 +64,10 @@ moreLeanArgs = ["-j1", "-M1200"]
 name = "Admit"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
+[[lean_lib]]
+name = "CheckTotal"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
 [[lean_exe]]
 name = "admit"
 root = "AdmitMain"

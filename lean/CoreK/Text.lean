@@ -40,39 +40,39 @@ identifier segments only when an identifier character follows it. -/
 def lex (s : String) : Except String (Array (Tok × Nat)) := Id.run do
   let cs := s.toList.toArray
   let n := cs.size
+  let scan (start : Nat) (keep : Char → Nat → Bool) : Nat := Id.run do
+    for h : j in [start:n] do
+      unless keep cs[j] j do return j
+    return n
+  let digits (start : Nat) := scan start fun c _ => c.isDigit
   let mut i := 0
   let mut line := 1
   let mut out : Array (Tok × Nat) := #[]
-  while i < n do
-    let c := cs[i]!
+  for _ in [:n] do
+    let some c := cs[i]? | break
     if c == '\n' then
       line := line + 1
       i := i + 1
     else if c == ' ' || c == '\t' || c == '\r' then
       i := i + 1
     else if isIdStart c then
-      let mut j := i + 1
-      while j < n && (isIdChar cs[j]! ||
-          (cs[j]! == '.' && j + 1 < n && isIdStart cs[j+1]!)) do
-        j := j + 1
+      let j := scan (i + 1) fun d k =>
+        isIdChar d || (d == '.' && cs[k+1]?.any isIdStart)
       out := out.push (.ident (String.ofList (cs.extract i j).toList), line)
       i := j
-    else if c.isDigit || (c == '-' && i + 1 < n && cs[i+1]!.isDigit) then
-      let mut j := i + 1
-      while j < n && cs[j]!.isDigit do
-        j := j + 1
-      if j + 1 < n && cs[j]! == '.' && cs[j+1]!.isDigit then
-        j := j + 1
-        while j < n && cs[j]!.isDigit do
-          j := j + 1
-        out := out.push (.float (String.ofList (cs.extract i j).toList), line)
+    else if c.isDigit || (c == '-' && cs[i+1]?.any Char.isDigit) then
+      let j := digits (i + 1)
+      if cs[j]? == some '.' && cs[j+1]?.any Char.isDigit then
+        let k := digits (j + 1)
+        out := out.push (.float (String.ofList (cs.extract i k).toList), line)
+        i := k
       else
         let text := String.ofList (cs.extract i j).toList
         match text.toInt? with
         | some v => out := out.push (.int v, line)
         | none => return .error s!"line {line}: bad number {text}"
-      i := j
-    else if c == '-' && i + 1 < n && cs[i+1]! == '>' then
+        i := j
+    else if c == '-' && cs[i+1]? == some '>' then
       out := out.push (.sym "->", line)
       i := i + 2
     else if "()[]{},:=@&?#+.%".contains c then
@@ -129,6 +129,11 @@ def peekAt (k : Nat) : P Tok := do
 
 def advance : P Unit := modify fun s => { s with pos := s.pos + 1 }
 
+/-- Each iteration or descent consumes at least one token. Allow a final look at EOF. -/
+def tokenBudget : P Nat := do
+  let s ← get
+  return s.toks.size - s.pos + 1
+
 def isSym (c : String) : P Bool := do return (← peek) == .sym c
 
 def isKw (k : String) : P Bool := do return (← peek) == .ident k
@@ -154,15 +159,25 @@ def natLit : P UInt32 := do
   | t => P.fail s!"expected an index, found {t.show}"
 
 /-- `open x { sep x } close`, or just `open close`. -/
-partial def listOf {α : Type} (opn cls : String) (item : P α) : P (Array α) := do
+def listOf {α : Type} (opn cls : String) (item : P α) : P (Array α) := do
   expectSym opn
   if ← isSym cls then advance; return #[]
   let mut out := #[← item]
-  while ← isSym "," do
+  for _ in [:(← tokenBudget)] do
+    unless ← isSym "," do break
     advance
     out := out.push (← item)
   expectSym cls
   return out
+
+/-- Braces with no separators between items. -/
+def braced {α : Type} (item : P α) : P (Array α) := do
+  expectSym "{"
+  let mut out := #[]
+  for _ in [:(← tokenBudget)] do
+    if ← isSym "}" then advance; return out
+    out := out.push (← item)
+  P.fail "expected '}'"
 
 def intern (n : TyNode) : P TyId := do
   let s ← get
@@ -175,44 +190,48 @@ def intern (n : TyNode) : P TyId := do
 
 /-! ## Types -/
 
-mutual
-partial def parseTy : P TyId := do
+private def parseTyAtomWith (child : P TyId) : P TyId := do
   match ← peek with
-  | .ident "Empty" =>
-    if (← peekAt 1) == .sym "+" then
-      advance; advance
-      return ← intern (.emptyPlus (← parseTy))
-    parsePost
-  | .sym "&" => advance; intern (.borrow (← parseTy))
-  | .sym "%" =>
+  | .ident n =>
     advance
-    let x ← ident
-    expectSym "."
-    intern (.exist x (← parseTy))
-  | _ => parsePost
+    let args ← if ← isSym "[" then listOf "[" "]" child else pure #[]
+    intern (.named n args)
+  | .sym "(" => intern (.tuple (← listOf "(" ")" child))
+  | .sym "{" =>
+    let arms ← listOf "{" "}" do
+      let tag ← ident
+      let tys ← listOf "(" ")" child
+      return (tag, tys)
+    intern (.sum arms)
+  | t => P.fail s!"expected a type, found {t.show}"
 
-partial def parsePost : P TyId := do
-  let mut t ← parseTyAtom
-  while ← isSym "?" do
+private def parsePostWith (child : P TyId) : P TyId := do
+  let mut t ← parseTyAtomWith child
+  for _ in [:(← tokenBudget)] do
+    unless ← isSym "?" do break
     advance
     t ← intern (.option t)
   return t
 
-partial def parseTyAtom : P TyId := do
-  match ← peek with
-  | .ident n =>
-    advance
-    let args ← if ← isSym "[" then listOf "[" "]" parseTy else pure #[]
-    intern (.named n args)
-  | .sym "(" => intern (.tuple (← listOf "(" ")" parseTy))
-  | .sym "{" =>
-    let arms ← listOf "{" "}" do
-      let tag ← ident
-      let tys ← listOf "(" ")" parseTy
-      return (tag, tys)
-    intern (.sum arms)
-  | t => P.fail s!"expected a type, found {t.show}"
-end
+def parseTy : P TyId := do go (← tokenBudget)
+where
+  go (fuel : Nat) : P TyId := do
+    let fuel + 1 := fuel | P.fail "expected a type"
+    match ← peek, ← peekAt 1 with
+    | .ident "Empty", .sym "+" =>
+      advance; advance
+      intern (.emptyPlus (← go fuel))
+    | .sym "&", _ => advance; intern (.borrow (← go fuel))
+    | .sym "%", _ =>
+      advance
+      let x ← ident
+      expectSym "."
+      intern (.exist x (← go fuel))
+    | _, _ => parsePostWith (go fuel)
+
+def parsePost : P TyId := parsePostWith parseTy
+
+def parseTyAtom : P TyId := parseTyAtomWith parseTy
 
 /-! ## Names -/
 
@@ -283,13 +302,7 @@ def parseArm : P Arm := do
   expectSym "->"
   return { tag, binds, target := ← parseTarget }
 
-partial def parseArms : P (Array Arm) := do
-  expectSym "{"
-  let mut arms := #[]
-  while !(← isSym "}") do
-    arms := arms.push (← parseArm)
-  advance
-  return arms
+def parseArms : P (Array Arm) := braced parseArm
 
 /-! ## Statements, edges, blocks, entries -/
 
@@ -346,16 +359,17 @@ def parseLeaf : P PLeaf := do
   return .val (← parsePArg)
 
 /-- `pre TERM else K`, repeated. -/
-partial def parsePres : P (List Pre) := do
-  if ← isKw "pre" then
+def parsePres : P (List Pre) := do
+  let mut pres := []
+  for _ in [:(← tokenBudget)] do
+    unless ← isKw "pre" do break
     advance
     let (check, args) ← match ← peek, ← peekAt 1 with
       | .ident q, .sym "(" => do advance; pure (q, (← listOf "(" ")" parseLeaf).toList)
       | _, _ => do pure ("", [← parseLeaf])
     expectKw "else"
-    let pr : Pre := { check, args, fault := ← ident }
-    return pr :: (← parsePres)
-  else return []
+    pres := { check, args, fault := ← ident } :: pres
+  return pres.reverse
 
 def parseStmt : P Stmt := do
   let dst ← varDef (← ident)
@@ -446,7 +460,7 @@ def parseEdge : P Edge := do
     | k => P.fail s!"expected ok, fault or stop, found '{k}'"
   | k => P.fail s!"expected a statement or an edge, found '{k}'"
 
-partial def parseBlock : P (BlockId × Block) := do
+def parseBlock : P (BlockId × Block) := do
   let name ← ident
   let b ← blockRef name
   let params ← listOf "(" ")" do
@@ -455,7 +469,8 @@ partial def parseBlock : P (BlockId × Block) := do
     return (x, ← parseTy)
   expectSym ":"
   let mut stmts := #[]
-  while (← peekAt 1) == .sym ":" do
+  for _ in [:(← tokenBudget)] do
+    unless (← peekAt 1) == .sym ":" do break
     stmts := stmts.push (← parseStmt)
   let edge ← parseEdge
   return (b, { name, params, stmts, edge })
@@ -486,29 +501,25 @@ def fixCallees (defined : HashMap String Unit) (vars : HashMap String VarId) (e 
     | _, _, _ => e
   | e => e
 
-partial def parseEntry : P (Entry × HashMap String VarId) := do
+def parseEntry : P (Entry × HashMap String VarId) := do
   modify fun s => { s with vars := #[], varMap := {}, defined := {}, blkMap := {}, blkNames := #[] }
   let name ← ident
   let typeParams ← parseTypeParams
   let inputs ← listOf "(" ")" parseTy
   expectSym "->"
   let outputs ← listOf "(" ")" parseTy
-  expectSym "{"
-  let mut blocks : Array (BlockId × Block) := #[]
-  while !(← isSym "}") do
-    blocks := blocks.push (← parseBlock)
-  advance
+  let blocks ← braced parseBlock
   if blocks.isEmpty then P.fail s!"entry {name} has no block"
   let s ← get
   -- Renumber blocks by position.
   let mut pos : Array BlockId := Array.replicate s.blkNames.size noRef
   for h : k in [0:blocks.size] do
     let b := blocks[k].1
-    if pos[b.toNat]! != noRef then P.fail s!"block {blocks[k].2.name} is defined twice in {name}"
-    pos := pos.set! b.toNat (UInt32.ofNat k)
-  for h : t in [0:pos.size] do
-    if pos[t] == noRef then P.fail s!"block {s.blkNames[t]!} is not defined in {name}"
-  let fix := fun (b : BlockId) => pos[b.toNat]!
+    if pos[b.toNat]? != some noRef then P.fail s!"block {blocks[k].2.name} is defined twice in {name}"
+    pos := pos.setIfInBounds b.toNat (UInt32.ofNat k)
+  for b in pos, n in s.blkNames do
+    if b == noRef then P.fail s!"block {n} is not defined in {name}"
+  let fix := fun (b : BlockId) => pos[b.toNat]?.getD noRef
   let fixed := blocks.map fun (_, blk) =>
     { blk with edge := fixCallees s.defined s.varMap (blk.edge.mapTargets fix) }
   return ({ name, typeParams, inputs, outputs, blocks := fixed, vars := s.vars }, s.varMap)
@@ -577,7 +588,7 @@ def parseStorage : P Storage := do
   let empty ← if ← isKw "empty" then advance; pure (some (← ident)) else pure none
   return { name, locators, content, access, shared, pres, empty }
 
-partial def parseRequest : P Request := do
+def parseRequest : P Request := do
   let name ← ident
   let params ← listOf "(" ")" parseTy
   let take ← if ← isKw "take" then advance; parseIdxList else pure #[]
@@ -586,9 +597,7 @@ partial def parseRequest : P Request := do
   let releases ← if ← isKw "releases" then advance; pure true else pure false
   let fails ← if ← isKw "fails" then advance; pure (some (← ident)) else pure none
   let pres ← parsePres
-  expectSym "{"
-  let mut replies := #[]
-  while !(← isSym "}") do
+  let replies ← braced do
     let tag ← ident
     let payload ← listOf "(" ")" parseTy
     -- A marker, not the tag of the next reply.
@@ -596,11 +605,10 @@ partial def parseRequest : P Request := do
       | .ident "fault", t => if t == .sym "(" then pure .normal else do advance; pure ReplyKind.fault
       | .ident "stop", t => if t == .sym "(" then pure .normal else do advance; pure ReplyKind.stop
       | _, _ => pure .normal
-    replies := replies.push { tag, payload, kind }
-  advance
+    return { tag, payload, kind }
   return { name, params, take, borrows, yields, releases, fails, pres, replies }
 
-partial def parseContract : P Contract := do
+def parseContract : P Contract := do
   let name ← ident
   let typeParams ← parseTypeParams
   let inputs ← listOf "(" ")" parseTy
@@ -610,7 +618,7 @@ partial def parseContract : P Contract := do
   if ← isKw "ctx" then
     advance
     ctxs := []
-    repeat
+    for _ in [:(← tokenBudget)] do
       match ← peek with
       | .ident "sync" => advance; ctxs := ctxs ++ [.sync]
       | .ident "run" => advance; ctxs := ctxs ++ [.run]
@@ -629,16 +637,13 @@ partial def parseContract : P Contract := do
   let version ← if ← isKw "version" then advance; pure (some (← ident)) else pure none
   let pre ← if ← isKw "pre" then advance; (← listOf "[" "]" parseRawFact).mapM posFact else pure #[]
   let effects ← if ← isKw "effects" then advance; listOf "[" "]" ident else pure #[]
-  expectSym "{"
-  let mut exits := #[]
-  while !(← isSym "}") do
+  let exits ← braced do
     let kind ← match ← ident with
       | "ok" => pure ExitKind.ok
       | "fault" => pure ExitKind.fault
       | "stop" => pure ExitKind.stop
       | k => P.fail s!"expected ok, fault or stop, found '{k}'"
-    exits := exits.push { kind }
-  advance
+    return { kind }
   return { name, typeParams, inputs, outputs, ctxs, final, delta, thread, version, pre, exits, effects }
 
 def parseRawBlockContract : P RawBlockContract := do
@@ -653,7 +658,7 @@ def parseRawBlockContract : P RawBlockContract := do
 /-- Resolves names a block contract line uses inside its entry. -/
 def resolveBlockContract (r : RawBlockContract) (e : Entry) (vm : HashMap String VarId) :
     Except String Entry := do
-  let some k := e.blocks.findIdx? (·.name == r.block)
+  let some k := e.blocks.findFinIdx? (·.name == r.block)
     | throw s!"line {r.line}: no block {r.block} in {r.entry}"
   let mut vars := e.vars
   let mut vm := vm
@@ -695,9 +700,9 @@ def resolveBlockContract (r : RawBlockContract) (e : Entry) (vm : HashMap String
     let (x, v', m') := res vars vm n
     vars := v'; vm := m'
     borrows := borrows.push x
-  let blk := e.blocks[k]!
+  let blk := e.blocks[k]
   unless blk.contract.isEmpty do throw s!"line {r.line}: block {r.block} of {r.entry} has two contracts"
-  let blocks := e.blocks.set! k { blk with contract := { uses, facts, borrows } }
+  let blocks := e.blocks.setIfInBounds k { blk with contract := { uses, facts, borrows } }
   return { e with blocks, vars }
 
 /-! ## Linking op references -/
@@ -727,16 +732,15 @@ def Program.link (p : Program) : Program :=
       { e with blocks := e.blocks.map fun b =>
           { b with stmts := b.stmts.map stmt, edge := edge b.edge } } }
 
-partial def parseProgram : P Program := do
+def parseProgram : P Program := do
   let mut typeDecls := #[]
   let mut storages := #[]
   let mut requests := #[]
   let mut contracts := #[]
   let mut raws := #[]
   let mut entries := #[]
-  let mut maps := #[]
   let mut callPres := []
-  repeat
+  for _ in [:(← tokenBudget)] do
     match ← peek, ← peekAt 1 with
     | .eof, _ => break
     | .ident "call", .ident "direct" => advance; advance; callPres ← parsePres
@@ -745,18 +749,16 @@ partial def parseProgram : P Program := do
     | .ident "request", .ident _ => advance; requests := requests.push (← parseRequest)
     | .ident "contract", .ident _ => advance; contracts := contracts.push (← parseContract)
     | .ident "block", .ident _ => advance; raws := raws.push (← parseRawBlockContract)
-    | _, _ =>
-      let (e, m) ← parseEntry
-      entries := entries.push e
-      maps := maps.push m
+    | _, _ => entries := entries.push (← parseEntry)
   for r in raws do
-    let some k := entries.findIdx? (·.name == r.entry)
+    let some k := entries.findFinIdx? (·.1.name == r.entry)
       | P.fail s!"line {r.line}: no entry {r.entry}"
-    match resolveBlockContract r entries[k]! maps[k]! with
-    | .ok e => entries := entries.set! k e
+    let (e, m) := entries[k]
+    match resolveBlockContract r e m with
+    | .ok e => entries := entries.setIfInBounds k (e, m)
     | .error msg => throw msg
   let s ← get
-  return Program.link { types := s.types, typeDecls, storages, requests, contracts, callPres, entries }
+  return Program.link { types := s.types, typeDecls, storages, requests, contracts, callPres, entries := entries.map Prod.fst }
 
 def parse (text : String) : Except String Program := do
   let toks ← lex text
@@ -768,18 +770,23 @@ def parse (text : String) : Except String Program := do
 section Print
 variable (types : Array TyNode)
 
-partial def showTy (t : TyId) : String :=
-  match types[t.toNat]? with
-  | none => s!"?{t}"
-  | some (.named n args) => if args.isEmpty then n else n ++ "[" ++ ", ".intercalate (args.toList.map showTy) ++ "]"
-  | some (.option a) => showTy a ++ "?"
-  | some (.tuple es) => "(" ++ ", ".intercalate (es.toList.map showTy) ++ ")"
-  | some (.sum arms) =>
-    if arms.isEmpty then "{ }" else
-    "{ " ++ ", ".intercalate (arms.toList.map fun (g, ts) => g ++ "(" ++ ", ".intercalate (ts.toList.map showTy) ++ ")") ++ " }"
-  | some (.emptyPlus a) => "Empty+" ++ showTy a
-  | some (.borrow a) => "&" ++ showTy a
-  | some (.exist x b) => "%" ++ x ++ ". " ++ showTy b
+def showTy (t : TyId) : String := go (types.size + 1) t
+where
+  go (fuel : Nat) (id : TyId) : String :=
+    match fuel, types[id.toNat]? with
+    | fuel + 1, some node =>
+      let showTy := go fuel
+      match node with
+      | .named n args => if args.isEmpty then n else n ++ "[" ++ ", ".intercalate (args.toList.map showTy) ++ "]"
+      | .option a => showTy a ++ "?"
+      | .tuple es => "(" ++ ", ".intercalate (es.toList.map showTy) ++ ")"
+      | .sum arms =>
+        if arms.isEmpty then "{ }" else
+        "{ " ++ ", ".intercalate (arms.toList.map fun (g, ts) => g ++ "(" ++ ", ".intercalate (ts.toList.map showTy) ++ ")") ++ " }"
+      | .emptyPlus a => "Empty+" ++ showTy a
+      | .borrow a => "&" ++ showTy a
+      | .exist x b => "%" ++ x ++ ". " ++ showTy b
+    | _, _ => s!"?{id}"
 end Print
 
 def showLit : Lit → String
@@ -938,5 +945,7 @@ def Program.print (p : Program) : String := Id.run do
       | .endStop a h => out := out ++ s!"    end stop({atom a})" ++ hand h ++ "\n"
     out := out ++ "}\n"
   return out
+
+export Program (print)
 
 end CoreK

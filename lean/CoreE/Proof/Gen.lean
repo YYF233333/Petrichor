@@ -1,9 +1,9 @@
 /-
 Step 5 of theorem 2: the lowering has a witness (`Lowered`).
 
-The witness is what `gen` itself leaves in its final state `sf`: the Core-K
-entry of `sf`'s blocks (`GS.entry`), the variable types `sf.T` and the
-configuration recorded for each block, `sf.W` (B1). What remains is that every
+The witness takes the generated blocks (`GS.entry`), variable types (`sf.T`)
+and recorded configurations (`sf.W`) and supplies the start configuration
+from the entry inputs (B1). What remains is that every
 recorded block implements its configuration (`Impl`), which is proved of each
 `gen` call: from a configuration well formed in its state (`WF`, `CtlOk`), the
 code the call returns implements it in every final state that keeps what the
@@ -172,7 +172,7 @@ def CodeIn (c : Cfg) (s s' : GS) (vs : List VarId) (ed : Edge) : Prop :=
 theorem fresh_ok {hint : String} {ty : TyId} {s s' : GS} {x : VarId} (h : fresh hint ty s = .ok (x, s')) :
     s.names.size < noRef.toNat ∧ x.toNat = s.names.size ∧
     s' = { s with names := s.names.push s!"{hint}_{x}", tys := s.tys.push ty } := by
-  by_cases hlt : noRef.toNat ≤ s.names.size
+  by_cases hlt : noRef.toNat ≤ s.names.size + 1
   · simp [fresh, hlt, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, throw, throwThe,
       MonadExceptOf.throw, StateT.lift, Except.bind, pure, Except.pure] at h
   · simp [fresh, hlt, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, set, StateT.set, pure,

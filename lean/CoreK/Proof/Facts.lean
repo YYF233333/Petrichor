@@ -167,7 +167,6 @@ theorem SigmaFacts.part (hs : SigmaFacts p) {t a : TyId}
         · rename_i hargs
           have hsize : args.size = 1 := by simpa using (Bool.and_eq_true_iff.mp hargs).2
           have h0 : 0 < args.size := by omega
-          simp only [getElem!_pos args 0 h0] at h
           simp at h
           subst a
           exact Array.mem_def.mp (Array.getElem_mem h0)

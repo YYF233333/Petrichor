@@ -114,7 +114,7 @@ theorem inScope_succ {b i : Nat} {x : VarId} (h : cx.inScope b (i + 1) x = true)
         have : j = i := by omega
         subst this
         first | exact hs | rfl
-    · left; simp [h.1, Array.contains_iff_mem.mp h.2]
+    · left; simp [Ctx.carries, h.1, Array.contains_iff_mem.mp h.2]
   · simp at h
 
 theorem not_inScope_stmt {b i : Nat} {x : VarId} (h : siteOf cx.ds x = .stmt b i) :
@@ -138,7 +138,7 @@ parameters is one that `t` carries over. -/
 theorem carried {t : Nat} {tb : Block} (htb : cx.e.blocks[t]? = some tb) {x : VarId}
     (hx : cx.inScope t 0 x = true) (hnp : ∀ k, siteOf cx.ds x ≠ .param t k) :
     tb.contract.uses.contains x = true := by
-  unfold Ctx.inScope Ctx.uses at hx
+  unfold Ctx.inScope Ctx.carries Ctx.uses at hx
   rw [htb] at hx
   split at hx
   · rename_i d k hs

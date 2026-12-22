@@ -9,6 +9,19 @@ import CoreE.Proof.StepStmt
 namespace CoreE
 open CoreK
 
+/-- Both paths emit the same statement and check chain: an empty chain
+leaves the continuation's code and state unchanged. -/
+theorem emitStmt_eq (cx : LCx) (c : Cfg) (loc : String) (cs : List (Fact × String)) (stmt : Stmt)
+    (next : GenM (List Stmt × Edge)) (onError : ∀ r, cx.quiet r = true → GenM (List Stmt × Edge)) :
+    emitStmt cx c loc cs stmt next onError = (do
+      let (ss, ed) ← next
+      let bads ← (← raisers cx cs).mapM fun ⟨(f, r), hq⟩ => do
+        let bad ← openBlock cx "bad" c []
+        fill bad { c with ctl := .exec (.ask r) loc [.lit (.loc loc)] } (← onError r hq)
+        pure (f, bad.block)
+      wrapChecks cx c bads [] (stmt :: ss, ed)) := by
+  cases cs <;> rfl
+
 /-- A `gen` call only adds to its state. It keeps the variables,
 types, blocks and configurations it found and the tables in step; it changes
 the merge record only of a block a frame of `c` leads to; every
@@ -342,7 +355,7 @@ private theorem freshS {hint : String} {ty : TyId} : r.Spec P (fresh hint ty) r.
 
 private theorem reserveS {hint : String} : r.Spec P (reserve hint) r.reserved := by
   intro s t b h ht
-  by_cases hlt : noRef.toNat ≤ s.blocks.size
+  by_cases hlt : noRef.toNat ≤ s.blocks.size + 1
   · simp [reserve, hlt, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, throw, throwThe,
       MonadExceptOf.throw, StateT.lift, Except.bind, pure, Except.pure] at h
   simp [reserve, hlt, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, set, StateT.set, pure,
@@ -382,11 +395,11 @@ private theorem reserveS {hint : String} : r.Spec P (reserve hint) r.reserved :=
 
 private theorem prefix_set {xs ys : Array α} {i : Nat} {x : α}
     (hp : xs.toList <+: ys.toList) (h : xs.size ≤ i) :
-    xs.toList <+: (ys.set! i x).toList := by
+    xs.toList <+: (ys.setIfInBounds i x).toList := by
   rw [List.prefix_iff_getElem?] at hp ⊢
   intro j hj
   have hne : i ≠ j := Nat.ne_of_gt (Nat.lt_of_lt_of_le (by simpa using hj) h)
-  rw [Array.getElem?_toList, Array.set!_eq_setIfInBounds, Array.getElem?_setIfInBounds, ite_eq_right hne,
+  rw [Array.getElem?_toList, Array.getElem?_setIfInBounds, ite_eq_right hne,
     ← Array.getElem?_toList]
   exact hp _ hj
 
@@ -398,14 +411,14 @@ private theorem setBlockS {b : BlockId} {ps : List (VarId × TyId)} {vs : List V
   simp only [setBlock, modify, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet, pure,
     Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
   obtain ⟨_, rfl⟩ := h
-  simp only [below, Array.size_set!] at ht
+  simp only [below, Array.size_setIfInBounds] at ht
   refine ⟨ht, fun hp hi => ?_⟩
   obtain ⟨hb, hps, hcode⟩ := ok hp
   have hr := hi.reach
   refine ⟨⟨⟨⟨hr.names, hr.tys, by simpa using hr.blocks, hr.outs⟩, prefix_set hr.blocksPre hb.1, hr.cfgsPre⟩,
     ⟨hi.sized.tys, by simpa using hi.sized.outs, by simpa using hi.sized.cfgs⟩, hi.outs, hi.cfgs, ?_⟩, trivial⟩
   intro i blk hge hblk
-  simp only [Array.set!_eq_setIfInBounds, Array.getElem?_setIfInBounds] at hblk
+  simp only [Array.getElem?_setIfInBounds] at hblk
   split at hblk
   · split at hblk
     · cases hblk
@@ -431,7 +444,7 @@ private theorem recordS {b : BlockId} {c : Cfg} (ok : P → r.reserved b ∧ c.c
   refine ⟨⟨⟨⟨hr.names, hr.tys, hr.blocks, hr.outs⟩, hr.blocksPre, prefix_set hr.cfgsPre hle⟩,
     ⟨hi.sized.tys, hi.sized.outs, by simpa using hi.sized.cfgs⟩, hi.outs, ?_, hi.blocks⟩, trivial⟩
   intro i co hge he
-  simp only [Array.set!_eq_setIfInBounds, Array.getElem?_setIfInBounds] at he
+  simp only [Array.getElem?_setIfInBounds] at he
   split at he
   · split at he
     · cases he; exact hc
@@ -541,7 +554,7 @@ private theorem raisersS {cs : List (Fact × String)} : r.runs (raisers cx cs) :
   unfold raisers
   apply mapRuns
   rintro ⟨f, k⟩
-  refine bindRuns raiserS ?_
+  refine bindRuns getS fun _ => bindRuns needS fun _ => bindRuns raiserS ?_
   rintro ⟨_, _⟩
   exact pureRuns
 
@@ -618,8 +631,8 @@ private theorem plannedS {cv : VarId} {sid : UInt32} {goCfg : Cfg} {code : List 
     r.Spec P (planned cx c cv sid goCfg code halt) r.body := by
   unfold planned
   split
-  · refine nextS needS fun _ => nextS needS fun _ => nextS needS fun _ =>
-      bindS openS fun go => seqS (fillS ?_) fun _ => bindS openS fun ck =>
+  · refine nextS needS fun _ => nextS needS fun _ => nextS needS fun _ => nextS needS fun _ =>
+      nextS needS fun _ => bindS openS fun go => seqS (fillS ?_) fun _ => bindS openS fun ck =>
       bindS freshS fun pl => bindS freshS fun y => seqS (setBlockS ?_) fun _ =>
       bindS freshS fun i => bindS freshS fun t => pureS ?_
     · exact fun h => ⟨h.2, (ok h.1).1, (ok h.1).2.1⟩
@@ -641,7 +654,7 @@ private theorem outTarget {b : BlockId} (h : r.out b) : r.target b := by
 
 private theorem writeOut {b : BlockId} {s : GS} {v : OutRec}
     (hi : r.Inv s) (hb : r.out b) (he : (s.outs[b.toNat]?).join = none) :
-    r.Inv {s with outs := s.outs.set! b.toNat (some v)} := by
+    r.Inv {s with outs := s.outs.setIfInBounds b.toNat (some v)} := by
   have hr := hi.reach
   refine ⟨⟨⟨hr.names, hr.tys, hr.blocks, ?_⟩, hr.blocksPre, hr.cfgsPre⟩,
     ⟨hi.sized.tys, by simpa using hi.sized.outs, hi.sized.cfgs⟩, ?_, hi.cfgs, hi.blocks⟩
@@ -664,7 +677,7 @@ private theorem outS {b : BlockId} {args : Array Atom} {v : OutRec} (hb : P → 
     r.Spec P (do
       let s ← get
       match (s.outs[b.toNat]?).join with
-      | none => set {s with outs := s.outs.set! b.toNat (some v)}
+      | none => set {s with outs := s.outs.setIfInBounds b.toNat (some v)}
       | some v0 => need (v0 == v) "paths merge with other results or holdings"
       return ([], .jump {block := b, args})) r.body := by
   have hbody : P → r.body ([], .jump {block := b, args}) := by
@@ -866,7 +879,7 @@ private theorem genJoin {x : Expr} {defs : List (Label × List JParam × Expr)}
   unfold Gen
   rw [gen.eq_def]
   dsimp only
-  refine nextS needS fun _ => nextS (mapRuns ?_) fun atK => nextS needS fun _ =>
+  refine nextS needS fun _ => nextS needS fun _ => nextS (mapRuns ?_) fun atK => nextS needS fun _ =>
     bindS reserveS fun b => bindS (mapS (R := r.plan) ?_) fun plans =>
     seqS (forS ?_) fun _ => bindS (ih _ ?_ ?_) fun code => mergeS ih ?_ ?_
   · exact fun _ => bindRuns resolveS fun _ => bindRuns needS fun _ => pureRuns
@@ -1000,7 +1013,7 @@ private theorem genPlan {cv : VarId} {sid : UInt32} {n : SPlanNext}
     unfold Gen
     rw [gen.eq_def]
     dsimp only
-    refine nextS needS fun _ => ?_
+    refine nextS needS fun _ => nextS needS fun _ => ?_
   case' ret =>
     refine bindS (Q := r.opened) ?_ fun hb => bindS (ih _ (smaller ?decr) And.left) fun code =>
       plannedS fun h => ⟨h.1.1.1, h.2, h.1.2⟩
@@ -1041,7 +1054,7 @@ private theorem genPark {t : Atom} {loc : String} (hc : c.ctl = .park t loc)
   unfold Gen
   rw [gen.eq_def]
   dsimp only
-  refine nextS needS fun _ => nextS needS fun _ => ?_
+  refine nextS needS fun _ => nextS needS fun _ => nextS needS fun _ => ?_
   split
   case h_2 => exact throwS
   refine nextS varS fun _ => ?_
@@ -1143,7 +1156,7 @@ private theorem genAsk {req : UInt32} {loc : String} {as : List Atom}
   refine nextS argsS fun _ => ?_
   split
   case h_2 => exact throwS
-  refine nextS needS fun _ => bindS (mapS (R := r.arm) ?_) fun arms => ?_
+  refine nextS needS fun _ => nextS needS fun _ => bindS (mapS (R := r.arm) ?_) fun arms => ?_
   · intro y _
     refine bindS freshListS fun zs => ?_
     split
@@ -1190,7 +1203,7 @@ private theorem genDirect {f : UInt32} {loc : String} {as : List Atom}
     · exact bindRuns needS fun _ => pureRuns
     · exact pureRuns
   · intro y _
-    refine bindS freshListS fun zs => ?_
+    refine nextS needS fun _ => bindS freshListS fun zs => ?_
     split
     · refine bindS openS fun ob => ?_
       split <;> refine armS ih ?_ (fun h => h)
@@ -1220,13 +1233,14 @@ private theorem genExec {o : Op} {loc : String} {as : List Atom}
   case' full =>
     split
     case h_2 => exact throwS
+    refine nextS needS fun _ => ?_
     split
     case h_2 => exact throwS
     refine nextS fitsS fun _ => nextS needS fun _ => ?_
   case' empty =>
     split
     case h_2 => exact throwS
-    refine nextS needS fun _ => ?_
+    refine nextS needS fun _ => nextS needS fun _ => ?_
   case' view =>
     split
     case h_2 => exact throwS
@@ -1243,7 +1257,9 @@ private theorem genExec {o : Op} {loc : String} {as : List Atom}
     case h_2 => exact throwS
     refine nextS needS fun _ => nextS argsS fun _ => nextS needS fun _ => ?_
   all_goals
-    refine bindS freshS fun x => bindS (ih _ (smaller ?_) ?_) ?_
+    refine bindS freshS fun x => ?_
+    try rw [emitStmt_eq]
+    refine bindS (ih _ (smaller ?_) ?_) ?_
     · simp [Cfg.msr, SCtl.sz, retVar]
     · exact fun h => h.1
     · rintro ⟨ss, ed⟩

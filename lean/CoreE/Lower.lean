@@ -50,6 +50,7 @@ Rules beyond the grammar, as this subset reads them:
   the results, an error or a stop exits.
 -/
 import CoreE.Semantics
+import Std.Data.ExtHashSet.Lemmas
 
 namespace CoreE
 open CoreK
@@ -275,10 +276,38 @@ def SCtl.vars : SCtl → List VarId
   | .clean todo next => todo ++ next.vars
   | .plan _ _ n => n.vars
 
+/-- Keep the first occurrence of each variable, in encounter order. -/
+abbrev dedupVarIds (xs : List VarId) := xs.eraseDups
+
+/-- `seen` indexes the reverse output list used by `eraseDups`. -/
+def dedupFast (xs : List VarId) : List VarId := go xs ∅ []
+where
+  go : List VarId → Std.HashSet VarId → List VarId → List VarId
+    | [], _, out => out.reverse
+    | x :: rest, seen, out =>
+      if seen.contains x then go rest seen out else go rest (seen.insert x) (x :: out)
+
+@[csimp] theorem dedupVarIds_eq_fast : dedupVarIds = dedupFast := by
+  funext xs
+  symm
+  suffices ∀ (seen : Std.HashSet VarId) (out : List VarId), (∀ x, seen.contains x = out.contains x) →
+      dedupFast.go xs seen out = List.eraseDupsBy.loop (· == ·) xs out from
+    this ∅ [] (by simp)
+  induction xs with
+  | nil => intros; rfl
+  | cons x xs ih =>
+    intro seen out h
+    simp only [dedupFast.go, List.eraseDupsBy.loop, List.any_beq, h]
+    cases out.contains x
+    · apply ih
+      intro y
+      rw [Std.HashSet.contains_insert, h, List.contains_cons, BEq.comm (a := x)]
+    · exact ih seen out h
+
 /-- Variables a configuration can still read, each once, in a fixed order. -/
 def Cfg.live (c : Cfg) : List VarId :=
-  (atomVars (c.gam.toList.filterMap id) ++ c.held.map (·.2) ++ c.joins.flatMap (·.uses) ++
-    c.sk.flatMap SFrame.vars ++ c.ctl.vars).eraseDups
+  dedupVarIds (atomVars (c.gam.toList.filterMap id) ++ c.held.map (·.2) ++ c.joins.flatMap (·.uses) ++
+    c.sk.flatMap SFrame.vars ++ c.ctl.vars)
 
 /-- What a merge block carries of the variables `live` the code after it can
 read: each that carries no holding by type (`owned`), or still has it on
@@ -331,12 +360,11 @@ def LCx.sig (cx : LCx) : Program := cx.p.sigma
 /-- Asking request `r` needs no check first. -/
 def LCx.quiet (cx : LCx) (r : UInt32) : Bool := ((cx.sig.requests[r.toNat]?).map (·.pres.isEmpty)).getD true
 
-/-- A new variable, numbered by the variables so far. Like Core-K admission
-(`Program.oversized`), it refuses the number `noRef` and beyond, so the
-number converts to `VarId` and back unchanged. -/
+/-- Number a new variable by the count so far. Core-K admission
+(`Program.oversized`) requires fewer than `noRef` rows after the push. -/
 def fresh (hint : String) (ty : TyId) : GenM VarId := do
   let s ← get
-  if noRef.toNat ≤ s.names.size then throw "the entry has more variables than a 32-bit word numbers"
+  if noRef.toNat ≤ s.names.size + 1 then throw "the entry has more variables than a 32-bit word numbers"
   let x := UInt32.ofNat s.names.size
   set { s with names := s.names.push s!"{hint}_{x}", tys := s.tys.push ty }
   return x
@@ -354,7 +382,7 @@ def baseName (n : String) : String :=
 /-- A new block, numbered as `fresh` numbers a variable. -/
 def reserve (hint : String) : GenM BlockId := do
   let s ← get
-  if noRef.toNat ≤ s.blocks.size then throw "the entry has more blocks than a 32-bit word numbers"
+  if noRef.toNat ≤ s.blocks.size + 1 then throw "the entry has more blocks than a 32-bit word numbers"
   let b := UInt32.ofNat s.blocks.size
   let blk : Block := { name := s!"{hint}{b}", params := #[], stmts := #[], edge := .jump { block := b, args := #[] } }
   set { s with blocks := s.blocks.push blk, outs := s.outs.push none, cfgs := s.cfgs.push none }
@@ -368,11 +396,11 @@ def setBlock (b : BlockId) (params : List (VarId × TyId)) (uses : List VarId)
     let name := (s.blocks[b.toNat]?.map (·.name)).getD ""
     let blk : Block := { name, params := params.toArray, stmts := body.1.toArray, edge := body.2,
                          contract := { uses := uses.toArray, facts := facts.toArray } }
-    { s with blocks := s.blocks.set! b.toNat blk }
+    { s with blocks := s.blocks.setIfInBounds b.toNat blk }
 
 /-- Records that block `b`'s code is generated from `c`. -/
 def record (b : BlockId) (c : Cfg) : GenM Unit :=
-  modify fun s => { s with cfgs := s.cfgs.set! b.toNat (some c) }
+  modify fun s => { s with cfgs := s.cfgs.setIfInBounds b.toNat (some c) }
 
 def typed (xs : List VarId) : GenM (List (VarId × TyId)) := xs.mapM fun x => do return (x, ← varTyG x)
 
@@ -469,6 +497,20 @@ def forget (gam : Array (Option Atom)) (ks : List VarId) : Array (Option Atom) :
     | some (.var k) => if ks.contains k then none else some (.var k)
     | a => a
 
+def forgetFast (gam : Array (Option Atom)) (ks : List VarId) : Array (Option Atom) :=
+  if ks.isEmpty then gam else forget gam ks
+
+@[csimp] theorem forget_eq_fast : forget = forgetFast := by
+  funext gam ks
+  cases ks with
+  | nil =>
+    change forget gam [] = gam
+    unfold forget
+    conv => rhs; rw [← Array.map_id gam]
+    apply Array.map_congr_left
+    rintro (_ | (_ | _)) _ <;> rfl
+  | cons => rfl
+
 /-- The held variables among `as`: handed to a new place, they move, and every
 name for them retires (spec §8.2.1). -/
 def movedVars (held : List (Nat × VarId)) (as : List Atom) : List VarId :=
@@ -495,52 +537,137 @@ def resolve (cx : LCx) (c : Cfg) : Atom → GenM Atom
 
 /-! ## Lexical scope -/
 
+namespace Scope
+-- The proof tracks names in binding order. Compiled code needs only membership
+-- and extension, so it runs the same traversal with a set for each scope.
+variable {α : Type} (has : α → UInt32 → Bool) (add : α → List UInt32 → α)
+
 /-- Binds `xs` in scope `vs`, refusing to shadow. -/
-def bindNames (e : EEntry) (vs xs : List EVar) : Except String (List EVar) := do
+def bindNames (e : EEntry) (vs : α) (xs : List EVar) : Except String α := do
   for x in xs do
     unless x.toNat < e.vars.size do throw "variable out of range"
-    if vs.contains x then throw s!"{e.vars[x.toNat]?.getD "?"} shadows a variable in scope"
-  unless xs.eraseDups.length == xs.length do throw "a name is bound twice"
-  return vs ++ xs
+    if has vs x then throw s!"{e.vars[x.toNat]?.getD "?"} shadows a variable in scope"
+  unless (dedupVarIds xs).length == xs.length do throw "a name is bound twice"
+  return add vs xs
 
 mutual
 /-- Every variable is used inside the scope of its binder and no binder
 shadows a name in scope; the same for join labels and `jump`. -/
-def scopeOk (e : EEntry) (vs : List EVar) (ls : List Label) : Expr → Except String Unit
-  | .atom (.var x) => unless vs.contains x do throw s!"{e.vars[x.toNat]?.getD "?"} is not in scope"
+def scopeOk (e : EEntry) (vs ls : α) : Expr → Except String Unit
+  | .atom (.var x) => unless has vs x do throw s!"{e.vars[x.toNat]?.getD "?"} is not in scope"
   | .atom (.lit _) => pure ()
   | .values es | .op _ es _ | .ret es => scopeOks e vs ls es
   | .jump h es => do
-    unless ls.contains h do throw s!"jump to {e.labels[h.toNat]?.getD "?"}, not in scope"
+    unless has ls h do throw s!"jump to {e.labels[h.toNat]?.getD "?"}, not in scope"
     scopeOks e vs ls es
-  | .let_ xs x b => do scopeOk e vs ls x; scopeOk e (← bindNames e vs xs) ls b
+  | .let_ xs x b => do scopeOk e vs ls x; scopeOk e (← bindNames has add e vs xs) ls b
   | .seq a b => do scopeOk e vs ls a; scopeOk e vs ls b
   | .scope _ x | .await x _ | .fail _ x => scopeOk e vs ls x
   | .case x arms => do scopeOk e vs ls x; scopeArms e vs ls arms
   | .replace x y => do
-    unless vs.contains x do throw s!"{e.vars[x.toNat]?.getD "?"} is not in scope"
+    unless has vs x do throw s!"{e.vars[x.toNat]?.getD "?"} is not in scope"
     scopeOk e vs ls y
   | .join defs x => do
     let hs := defs.map (·.1)
-    unless hs.eraseDups.length == hs.length && hs.all (!ls.contains ·) do throw "a join label is defined twice"
+    unless (dedupVarIds hs).length == hs.length && hs.all (!has ls ·) do throw "a join label is defined twice"
     for (_, ps, _) in defs do
       for (_, _, m) in ps do
         if let .at y := m then
-          unless vs.contains y do throw s!"held at {e.vars[y.toNat]?.getD "?"}: not in scope"
-    scopeDefs e vs (ls ++ hs) defs
-    scopeOk e vs (ls ++ hs) x
-def scopeOks (e : EEntry) (vs : List EVar) (ls : List Label) : List Expr → Except String Unit
+          unless has vs y do throw s!"held at {e.vars[y.toNat]?.getD "?"}: not in scope"
+    let ls' := add ls hs
+    scopeDefs e vs ls' defs
+    scopeOk e vs ls' x
+def scopeOks (e : EEntry) (vs ls : α) : List Expr → Except String Unit
   | [] => pure ()
   | x :: xs => do scopeOk e vs ls x; scopeOks e vs ls xs
-def scopeArms (e : EEntry) (vs : List EVar) (ls : List Label) : List (String × List EVar × Expr) → Except String Unit
+def scopeArms (e : EEntry) (vs ls : α) : List (String × List EVar × Expr) → Except String Unit
   | [] => pure ()
-  | (_, xs, b) :: as => do scopeOk e (← bindNames e vs xs) ls b; scopeArms e vs ls as
-def scopeDefs (e : EEntry) (vs : List EVar) (ls : List Label) : List (Label × List JParam × Expr) → Except String Unit
+  | (_, xs, b) :: as => do scopeOk e (← bindNames has add e vs xs) ls b; scopeArms e vs ls as
+def scopeDefs (e : EEntry) (vs ls : α) : List (Label × List JParam × Expr) → Except String Unit
   | [] => pure ()
-  | (_, ps, b) :: ds => do scopeOk e (← bindNames e vs (ps.map (·.1))) ls b; scopeDefs e vs ls ds
+  | (_, ps, b) :: ds => do scopeOk e (← bindNames has add e vs (ps.map (·.1))) ls b; scopeDefs e vs ls ds
 end
 
-/-! ## Stops -/
+end Scope
+
+abbrev bindNames := Scope.bindNames (α := List UInt32) List.contains (· ++ ·)
+abbrev scopeOk := Scope.scopeOk (α := List UInt32) List.contains (· ++ ·)
+abbrev scopeOks := Scope.scopeOks (α := List UInt32) List.contains (· ++ ·)
+abbrev scopeArms := Scope.scopeArms (α := List UInt32) List.contains (· ++ ·)
+abbrev scopeDefs := Scope.scopeDefs (α := List UInt32) List.contains (· ++ ·)
+
+namespace Scope.Indexed
+abbrev Names := Std.ExtHashSet UInt32
+abbrev bindNames := Scope.bindNames (α := Names) Std.ExtHashSet.contains (·.insertMany ·)
+abbrev scopeOk := Scope.scopeOk (α := Names) Std.ExtHashSet.contains (·.insertMany ·)
+abbrev scopeOks := Scope.scopeOks (α := Names) Std.ExtHashSet.contains (·.insertMany ·)
+abbrev scopeArms := Scope.scopeArms (α := Names) Std.ExtHashSet.contains (·.insertMany ·)
+abbrev scopeDefs := Scope.scopeDefs (α := Names) Std.ExtHashSet.contains (·.insertMany ·)
+
+open Std.ExtHashSet
+
+theorem add (vs xs : List UInt32) : (ofList vs).insertMany xs = ofList (vs ++ xs) := by
+  apply ext_contains
+  intro x
+  simp only [contains_ofList, contains_insertMany_list, List.contains_append]
+
+theorem bind_eq (e : EEntry) (vs xs : List EVar) (k : Names → Except String Unit)
+    (k' : List EVar → Except String Unit) (h : ∀ ws, k (ofList ws) = k' ws) :
+    (bindNames e (ofList vs) xs >>= k) = (CoreE.bindNames e vs xs >>= k') := by
+  simp only [bindNames, CoreE.bindNames, Scope.bindNames, contains_ofList, add, bind_assoc]
+  congr 1
+  funext a
+  split <;> simp [h]
+
+mutual
+theorem scope_eq (e : EEntry) (vs ls : List UInt32) (x : Expr) :
+    scopeOk e (ofList vs) (ofList ls) x = CoreE.scopeOk e vs ls x := by
+  cases x with
+  | atom a => cases a <;> simp only [Scope.scopeOk, contains_ofList]
+  | values es | op _ es _ | ret es => exact scopes_eq e vs ls es
+  | jump h es => simp only [Scope.scopeOk, contains_ofList, scopes_eq e vs ls es]
+  | let_ xs x b =>
+    simp only [Scope.scopeOk, scope_eq e vs ls x]
+    congr 1
+    funext _
+    exact bind_eq e vs xs _ _ fun ws => scope_eq e ws ls b
+  | seq a b => simp only [Scope.scopeOk, scope_eq e vs ls a, scope_eq e vs ls b]
+  | scope _ x | await x _ | fail _ x => exact scope_eq e vs ls x
+  | case x arms => simp only [Scope.scopeOk, scope_eq e vs ls x, arms_eq e vs ls arms]
+  | replace v y => simp only [Scope.scopeOk, contains_ofList, scope_eq e vs ls y]
+  | join ds x =>
+    simp only [Scope.scopeOk, contains_ofList, add,
+      defs_eq e vs (ls ++ ds.map (·.1)) ds, scope_eq e vs (ls ++ ds.map (·.1)) x]
+theorem scopes_eq (e : EEntry) (vs ls : List UInt32) (es : List Expr) :
+    scopeOks e (ofList vs) (ofList ls) es = CoreE.scopeOks e vs ls es := by
+  cases es with
+  | nil => rfl
+  | cons x xs => simp only [Scope.scopeOks, scope_eq e vs ls x, scopes_eq e vs ls xs]
+theorem arms_eq (e : EEntry) (vs ls : List UInt32) (as : List (String × List EVar × Expr)) :
+    scopeArms e (ofList vs) (ofList ls) as = CoreE.scopeArms e vs ls as := by
+  rcases as with _ | ⟨⟨_, xs, b⟩, as⟩
+  · rfl
+  simp only [Scope.scopeArms, arms_eq e vs ls as]
+  apply bind_eq
+  intro ws
+  simp only [scope_eq e ws ls b]
+theorem defs_eq (e : EEntry) (vs ls : List UInt32) (ds : List (Label × List JParam × Expr)) :
+    scopeDefs e (ofList vs) (ofList ls) ds = CoreE.scopeDefs e vs ls ds := by
+  rcases ds with _ | ⟨⟨_, ps, b⟩, ds⟩
+  · rfl
+  simp only [Scope.scopeDefs, defs_eq e vs ls ds]
+  apply bind_eq
+  intro ws
+  simp only [scope_eq e ws ls b]
+end
+end Scope.Indexed
+
+def scopeOkFast (e : EEntry) (vs : List EVar) (ls : List Label) : Expr → Except String Unit :=
+  Scope.Indexed.scopeOk e (.ofList vs) (.ofList ls)
+
+@[csimp] theorem scopeOk_eq_fast : scopeOk = scopeOkFast := by
+  funext e vs ls x
+  exact (Scope.Indexed.scope_eq e vs ls x).symm
 
 /-! ## Exits -/
 
@@ -655,10 +782,15 @@ def planned (cx : LCx) (c : Cfg) (cv : VarId) (s : UInt32) (goCfg : Cfg) (goBody
     GenM (List Stmt × Edge) := do
   let some sto := cx.sig.storages[s.toNat]? | throw "no storage rt.task_plan"
   need sto.pres.isEmpty "rt.task_plan has a read precondition"
-  let tref := cx.sig.tyIdOf (.borrow (cx.sig.tyIdOf (.named "Task" #[])))
-  need (tref != noRef) "&Task is not declared"
+  let task := cx.sig.tyIdOf (.named "Task" #[])
+  let tref := cx.sig.tyIdOf (.borrow task)
+  need (tref != noRef && cx.sig.subsetTy tref) "&Task is not declared or is not a class borrow"
+  need (sto.access == .read && sto.locators == #[task] && cx.sig.kindOf sto.content == .reason)
+    "rt.task_plan must be a read-only family from Task to Reason"
   let pty := slotTy cx.sig s
   need (pty != noRef) "Empty+ of rt.task_plan's content is not declared"
+  let intTy := cx.sig.findTy .int
+  need (intTy != noRef) "the sync context needs int"
   let go ← openBlock cx "go" c []
   fill go goCfg goBody
   let ck ← openBlock cx "chk" { c with runCtx := some cv } [tref]
@@ -667,7 +799,7 @@ def planned (cx : LCx) (c : Cfg) (cv : VarId) (s : UInt32) (goCfg : Cfg) (goBody
   setBlock ck.block ck.params ck.uses ([.load pl pty (opRef sto.name s) #[.var (ck.payload.headD 0)]],
     .case (.var pl) #[{ tag := "Empty", binds := #[], target := { block := go.block, args := #[] } },
       { tag := "Full", binds := #[r], target := { block := halt.block, args := #[.var r] } }]) ck.facts
-  let i ← fresh "i" (cx.sig.findTy .int)
+  let i ← fresh "i" intTy
   let t ← fresh "t" tref
   return ([], .case (.var cv) #[{ tag := "sync", binds := #[i], target := { block := go.block, args := #[] } },
     { tag := "run", binds := #[t], target := { block := ck.block, args := #[.var t] } }])
@@ -711,9 +843,27 @@ def raiser (cx : LCx) (k : String) : GenM { r : UInt32 // cx.quiet r = true } :=
   let some r := cx.p.failOf k | throw s!"no request raises {k}"
   if h : cx.quiet r = true then pure ⟨r, h⟩ else throw s!"the request that raises {k} needs a check first"
 
+/-- Σ checks locator kinds. An instantiated read also needs the exact
+borrow type, or a value of the locator class or one of its subclasses. -/
+def checkLocators (p : Program) (tys : Array TyId) (f : Fact) : Bool :=
+  f.args.all fun
+    | .read name args =>
+      match p.storageNamed name with
+      | none => false
+      | some st =>
+        st.access == .read && args.size == st.locators.size &&
+          (args.zip st.locators).all fun (a, t) =>
+            match a with
+            | .lit l => l.fits (p.kindOf t)
+            | .var x =>
+              let u := tys[x.toNat]?.getD noRef
+              u == t || p.kindOf u == .ref t || p.sub u t
+    | _ => true
+
 /-- Each check with the request that raises its error. -/
 def raisers (cx : LCx) (cs : List (Fact × String)) : GenM (List { x : Fact × UInt32 // cx.quiet x.2 = true }) :=
   cs.mapM fun (f, k) => do
+    need (checkLocators cx.sig (← get).tys f) "invalid locator in a precondition"
     let ⟨r, h⟩ ← raiser cx k
     pure ⟨(f, r), h⟩
 
@@ -732,6 +882,22 @@ def wrapChecks (cx : LCx) (c : Cfg) : List (Fact × BlockId) → List Fact → L
     return ([.check ok bt f],
       .case (.var ok) #[{ tag := "false", binds := #[], target := { block := bad, args := #[] } },
         { tag := "true", binds := #[], target := { block := good.block, args := #[] } }])
+
+/-- Without checks the continuation can consume the configuration uniquely:
+no error block needs its old variable bindings after the recursive call. -/
+@[inline] def emitStmt (cx : LCx) (c : Cfg) (loc : String) (cs : List (Fact × String)) (stmt : Stmt)
+    (next : GenM (List Stmt × Edge)) (onError : ∀ r, cx.quiet r = true → GenM (List Stmt × Edge)) :
+    GenM (List Stmt × Edge) := do
+  if cs.isEmpty then
+    let (ss, ed) ← next
+    return (stmt :: ss, ed)
+  else
+    let (ss, ed) ← next
+    let bads ← (← raisers cx cs).mapM fun ⟨(f, r), hq⟩ => do
+      let bad ← openBlock cx "bad" c []
+      fill bad { c with ctl := .exec (.ask r) loc [.lit (.loc loc)] } (← onError r hq)
+      pure (f, bad.block)
+    wrapChecks cx c bads [] (stmt :: ss, ed)
 
 /-- The holdings after `Full(a)` builds `x`: `a`'s holding, if any, moves to `x`. -/
 def fullHeld (held : List (Nat × VarId)) (x : VarId) : Atom → List (Nat × VarId)
@@ -790,7 +956,10 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         record ob co
       return body
     | .join defs x => do
-      need (defs.all fun (_, ps, _) => ps.all fun (_, t, _) => cx.sig.subsetTy t) "a join parameter has a type outside the subset"
+      need (defs.all fun (_, ps, _) => ps.all fun (_, t, _) => cx.sig.subsetTy t)
+        "a join parameter has a type outside the subset"
+      need (defs.all fun (_, ps, _) => ps.all fun (_, t, m) => cx.sig.owns t == (m != .none))
+        "a join parameter's holding mode disagrees with its type"
       -- `held at y`: the holding of `y` is taken over; `y` is not used in the
       -- definitions or after the `join`.
       let atVars := defs.flatMap fun (_, ps, _) => ps.filterMap fun (_, _, m) =>
@@ -805,7 +974,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       -- A holding has one place: two parameters of a definition cannot take over one position.
       need (defs.all fun (_, ps, _) =>
           let ks := ps.filterMap fun (_, _, m) => match m with | .at y => atK.lookup y | _ => none
-          ks.eraseDups.length == ks.length) "two parameters take over the same holding"
+          (dedupVarIds ks).length == ks.length) "two parameters take over the same holding"
       let baseOut : Cfg := { c with ctl := .ret [], gam := gam0,
                                     held := c.held.filter fun (_, v) => !(atK.map (·.2)).contains v }
       let ob ← reserve "out"
@@ -876,7 +1045,12 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     | .values done rest :: k =>
       match as, rest with
       | [a], x :: xs => gen cx { c with ctl := .eval x, sk := .values (done ++ [a]) xs :: k }
-      | [a], [] => gen cx { c with ctl := .ret (done ++ [a]), sk := k }
+      | [a], [] => do
+        let vs := done ++ [a]
+        -- A following seq discards the tuple without reading any of its operands.
+        need (← unmoved cx c (if k matches .seq _ :: _ then [] else vs))
+          "an operand is used after its holding moved"
+        gen cx { c with ctl := .ret vs, sk := k }
       | _, _ => arityErr
     | .let_ xs b :: k => do
       need (xs.length == as.length) "let binds another number of values"
@@ -966,7 +1140,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       let r : OutRec := { uses := atomVars live, tys := ← as.mapM (atomTy cx), hide := ← hidden.mapM varTyG, holds }
       let s ← get
       match (s.outs[b.toNat]?).join with
-      | none => set { s with outs := s.outs.set! b.toNat (some r) }
+      | none => set { s with outs := s.outs.setIfInBounds b.toNat (some r) }
       | some r0 => need (r0 == r) "paths merge with other results or holdings"
       return ([], .jump { block := b, args := args.toArray })
   | .exec (.prim q) l as => do
@@ -977,15 +1151,12 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let rt := cx.sig.findTy sig.res
     need (rt != noRef) "result type not declared"
     let x ← fresh "t" rt
-    let (ss, ed) ← gen cx (retVar c x c.held)
-    -- The checks first: where one is false, the op is the error its row names, at its site.
-    let bads ← (← raisers cx (opChecks cx (.prim q) as)).mapM fun ⟨(f, r), _hq⟩ => do
-      let bad ← openBlock cx "bad" c []
-      fill bad { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
-      pure (f, bad.block)
-    wrapChecks cx c bads [] (.pure x rt (primRef q) as.toArray :: ss, ed)
+    emitStmt cx c l (opChecks cx (.prim q) as) (.pure x rt (primRef q) as.toArray)
+      (gen cx (retVar c x c.held)) fun r _hq =>
+      gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
   | .exec (.full ty) _ as => do
     let .opt b := cx.sig.kindOf ty | throw "Full builds an Empty+B"
+    need (cx.sig.subsetTy ty && !cx.sig.borrowish ty) "Full: result type outside the subset"
     let [a] := as | throw "Full takes one value"
     need (← fits cx a b) "Full: wrong payload type"
     let x ← fresh "t" ty
@@ -993,6 +1164,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     return (.pure x ty (opRef "Full" noRef) #[a] :: ss, ed)
   | .exec (.empty ty) _ as => do
     let .opt _ := cx.sig.kindOf ty | throw "Empty builds an Empty+B"
+    need (cx.sig.subsetTy ty && !cx.sig.borrowish ty) "Empty: result type outside the subset"
     need as.isEmpty "Empty takes nothing"
     let x ← fresh "t" ty
     -- Where the type carries a holding, `Empty` comes with one that holds no object.
@@ -1059,6 +1231,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         | .ok => ce.outputs.toList
         | .fault => [faultTy cx]
         | .stop => [reasonTy cx]
+      need (!tys.contains noRef) s!"direct {ke.name}: the {x.kind.tag} payload type is not declared"
       let zs ← tys.mapM (fresh "y")
       let target ← match x.kind with
         | .ok => do
@@ -1093,12 +1266,9 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     need (!own || heldVar c.held new) "storing into an owning slot needs a held value"
     let x ← fresh "old" rt
     let held := if own then (c.held.filter (·.2 != match new with | .var y => y | _ => 0)) ++ [(c.lvl, x)] else c.held
-    let (ss, ed) ← gen cx (retVar { c with gam := forget c.gam (movedVars c.held [new]) } x held)
-    let bads ← (← raisers cx (opChecks cx (.swapIn s) as)).mapM fun ⟨(f, r), _hq⟩ => do
-      let bad ← openBlock cx "bad" c []
-      fill bad { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
-      pure (f, bad.block)
-    wrapChecks cx c bads [] (.swap x rt (opRef sto.name s) as.dropLast.toArray (some new) :: ss, ed)
+    emitStmt cx c l (opChecks cx (.swapIn s) as) (.swap x rt (opRef sto.name s) as.dropLast.toArray (some new))
+      (gen cx (retVar { c with gam := forget c.gam (movedVars c.held [new]) } x held)) fun r _hq =>
+      gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
   | .exec (.swapOut s) l as => do
     let some sto := cx.sig.storages[s.toNat]? | throw "no storage"
     need (sto.access == .readWrite) s!"{sto.name} is read-only"
@@ -1107,16 +1277,16 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     need (rt != noRef) "Empty+ of the slot content is not declared"
     let x ← fresh "old" rt
     let held := if cx.sig.owns sto.content then c.held ++ [(c.lvl, x)] else c.held
-    let (ss, ed) ← gen cx (retVar c x held)
-    let bads ← (← raisers cx (opChecks cx (.swapOut s) as)).mapM fun ⟨(f, r), _hq⟩ => do
-      let bad ← openBlock cx "bad" c []
-      fill bad { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
-      pure (f, bad.block)
-    wrapChecks cx c bads [] (.swap x rt (opRef sto.name s) as.toArray none :: ss, ed)
+    emitStmt cx c l (opChecks cx (.swapOut s) as) (.swap x rt (opRef sto.name s) as.toArray none)
+      (gen cx (retVar c x held)) fun r _hq =>
+      gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
   | .exec (.ask r) l as => do
     let some rq := cx.sig.requests[r.toNat]? | throw "no request"
     needArgs cx as rq.params.toList (rq.borrows.toList.map (·.toNat)) s!"ask {rq.name}"
     let some held := takeS c.held as rq.take.toList | throw s!"{rq.name} takes a holding not held"
+    need (rq.borrows.all fun j =>
+      let a := as.getD j.toNat (.lit .none)
+      !heldVar c.held a || heldVar held a) s!"{rq.name} lends a value it also takes"
     need ((rq.replies.toList.filter (·.kind == .normal)).length ≤ 1) s!"{rq.name} has more than one normal reply"
     let c1 : Cfg := { c with ctl := .ret [], held, gam := forget c.gam (movedVars c.held (picks as.toArray rq.take)) }
     let arms ← rq.replies.toList.mapM fun y => do
@@ -1150,6 +1320,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
   | .park t l => do
     need (cx.c.final && cx.c.ctxs == [.run]) "await outside a task body"
     need ((exitOf cx .stop).isSome) "the contract has no stop exit"
+    need (reasonTy cx != noRef) "the stop exit needs Reason"
     let .var q := t | throw "await on a literal"
     let .ticket rt := cx.sig.kindOf (← varTyG q) | throw "await needs a Ticket[B]"
     let c1 : Cfg := { c with ctl := .ret [] }
@@ -1179,6 +1350,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     return ([], .park t z { block := ok.block, args := #[Atom.var z] } w { block := st.block, args := #[Atom.var w] } deep)
   | .plan cv s next => do
     need ((exitOf cx .stop).isSome) "the contract has no stop exit"
+    need (reasonTy cx != noRef) "the stop exit needs Reason"
     let halt : GenM Opened := do
       let eb := exitBy cx { c with runCtx := some cv } .stop [] c.held
       let hb ← openBlock cx "halt" eb [reasonTy cx]
@@ -1231,7 +1403,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     | .opt cls => do
       let br ← reserve "rel"
       let o ← fresh "o" cls
-      setBlock br [(o, cls)] n.uses (← rel1 o cls)
+      setBlock br [(o, cls)] n.uses (← rel1 o cls) n.facts
       let z ← fresh "o" cls
       return ([], .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := n.block, args := #[] } },
         { tag := "Full", binds := #[z], target := { block := br, args := #[.var z] } }])
@@ -1268,8 +1440,9 @@ def lowerEntry (p : EProgram) (e : EEntry) : Except String Entry := do
       fun k => (0, xs.getD k 0)
     let ctxVar := ((xs.zip e.params).find? fun (_, _, t) => cx.sig.kindOf t == .ctx).map (·.1)
     let c0 : Cfg := { ctl := .eval e.body, gam, held, joins := [], lvl := 0, sk := [], ctxVar }
+    -- The witness reconstructs block 0 from the inputs. Recording it here
+    -- would keep the initial bindings alive throughout generation.
     setBlock b0 (← typed xs) [] (← gen cx c0)
-    record b0 c0
   let ((), s) ← go.run {}
   return { name := e.name, typeParams := #[], inputs := c.inputs, outputs := c.outputs, blocks := s.blocks, vars := s.names }
 
@@ -1279,6 +1452,8 @@ def lowerChecked (p : EProgram) : Except String Program := do
   match checkSigma p.sigma with
   | .ok () => pure ()
   | .error v => throw v.show
+  unless p.entries.size < noRef.toNat do throw "too many entries"
+  if let some name := firstDup (p.entries.toList.map (·.name)) then throw s!"duplicate entry {name}"
   let entries ← p.entries.mapM (lowerEntry p)
   return { p.sigma with entries }
 
