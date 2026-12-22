@@ -191,9 +191,10 @@ structure ItemsOk (v : DeclView) : Prop where
 are checked once the types are known, on the entries as written: a constraint
 that fails takes no edge away (§2.6.2). -/
 
-/-- What the constant `d` names as a type, if it does (§2.3). -/
+/-- What `d` names as a type, if it is a constant that does (§2.3). Of anything else there is
+no item to ask for. -/
 def DeclView.aliased (v : DeclView) (d : DeclId) (e : Decl) : Option Named :=
-  if e.typed then none
+  if e.kind != .const || e.typed then none
   else match v.item (.alias d none) with
     | .named x => some x
     | _ => none

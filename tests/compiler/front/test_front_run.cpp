@@ -1,11 +1,14 @@
 #include "compiler/base/stack.h"
 #include "compiler/front/input.h"
+#include "compiler/front/reports.h"
 #include "compiler/front/solver.h"
 #include "doctest.h"
 #include "front/lean_library.h"
 #include "front/project_files.h"
 
+#include <algorithm>
 #include <cstdlib>
+#include <fstream>
 #include <map>
 #include <sstream>
 
@@ -94,7 +97,12 @@ TEST_CASE("the solver over Lean gives the answers of the sample projects") {
 		}
 		CHECK(base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
 			solver.set_state(project.facts(), inputs);
-			check_done(solver.items(items, GO));
+			// One by one, so that a mistake tells of which.
+			for (const wire::Item &item : items) {
+				const std::string of = shown(item, wire::encode(item));
+				CAPTURE(of);
+				check_done(solver.items({ item }, GO));
+			}
 		}));
 		for (const Answered &answered : expected->items) {
 			const wire::Item &item = std::get<wire::Item>(answered.question);
@@ -116,33 +124,11 @@ TEST_CASE("the solver over Lean gives the answers of the sample projects") {
 	MESSAGE(text.str());
 }
 
-namespace {
-
-// What comes of the headers of the projects that are kept in the repository.
-struct Expected {
-	const char *project;
-	size_t items;
-	uint64_t given_up; // Calls that had to be made again.
-	std::vector<std::pair<std::string, int>> reports;
-};
-const std::vector<Expected> EXPECTED = {
-	{ "deck", 1458, 8, {} },
-	{ "fps", 122, 0, {} },
-	{ "breakout", 822, 0, {} },
-	// The GDScript classes and two files that it names are not kept with it.
-	{ "project", 2082, 6, {
-								  { "no_file: There is no file \"gradient.tres\".", 1 },
-								  { "no_file: There is no file \"preload_unit.gd\".", 1 },
-								  { "undeclared: \"CoroutineBridge\" is not declared here.", 4 },
-								  { "undeclared: \"GdViewBase\" is not declared here.", 8 },
-								  { "undeclared: \"GdViewChild\" is not declared here.", 1 },
-						  } },
-};
-
-} // namespace
-
-// PETRICHOR_FRONT_PROJECTS, as in test_facts.cpp.
-TEST_CASE("the solver over Lean goes through the headers of real projects") {
+// PETRICHOR_FRONT_PROJECTS, as in test_facts.cpp. What comes of those that are kept in the
+// repository is in tests/front/real: each report with its place, but not what no part of
+// the checker does yet. The GDScript classes and some of the files that they name are not
+// kept with them.
+TEST_CASE("the solver over Lean goes through the files of real projects") {
 	const char *projects = std::getenv("PETRICHOR_FRONT_PROJECTS");
 	if (!projects || !lean_front()) {
 		return;
@@ -152,44 +138,44 @@ TEST_CASE("the solver over Lean goes through the headers of real projects") {
 		CAPTURE(path);
 		ProjectOptions options;
 		options.assume_files = true;
-		const ProjectFiles project(path, options);
+		ProjectFiles project(path, options);
 		const front::ScriptInputs inputs(project.decls());
-		std::vector<wire::Item> items;
+		std::vector<uint32_t> files;
 		for (const auto &script : project.decls().scripts()) {
-			const std::vector<wire::Item> heads = inputs.heads(script.outline->file.index());
-			items.insert(items.end(), heads.begin(), heads.end());
+			files.push_back(script.outline->file.index());
 		}
 		front::Store store;
 		front::Solver solver(lean_front(), store);
 		CHECK(base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
 			solver.set_state(project.facts(), inputs);
-			check_done(solver.items(items, GO));
+			check_done(solver.files(files, GO));
 		}));
-		size_t missing = 0;
-		std::map<std::string, int> texts;
-		for (const wire::Item &item : items) {
-			const front::Result *result = store.item(wire::encode(item));
-			if (unwritten(store, item)) {
-				missing++;
-				continue;
-			}
-			for (const wire::Shown &report : said_of(store, *result).reports) {
-				texts[report.code + ": " + report.text]++;
-			}
-		}
+
 		const front::Solver::Counts &counts = solver.counts();
 		std::ostringstream text;
-		text << path << ": " << items.size() << " items, " << missing << " not written yet, " << counts.calls << " calls, " << counts.given_up << " given up, " << counts.questions << " questions";
-		for (const auto &[report, count] : texts) {
-			text << "\n    " << count << " x " << report;
-		}
-		MESSAGE(text.str());
-		for (const Expected &expected : EXPECTED) {
-			if (std::filesystem::path(path).filename() == expected.project) {
-				CHECK(items.size() == expected.items);
-				CHECK(counts.given_up == expected.given_up);
-				CHECK(std::vector<std::pair<std::string, int>>(texts.begin(), texts.end()) == expected.reports);
+		text << files.size() << " files, " << counts.calls << " calls, " << counts.given_up << " made again\n";
+		const front::Places places(project.tables(), project.decls(), nullptr);
+		int unwritten = 0;
+		for (const auto &script : project.decls().scripts()) {
+			const std::string_view source = script.tree->text().text();
+			for (const base::Diagnostic &report : front::reports_of(script.outline->file.index(), store, places, project.decls())) {
+				if (report.code == "internal" && report.message.find(": not written yet") != std::string::npos) {
+					unwritten++;
+					continue;
+				}
+				const std::string_view before = source.substr(0, report.location.span.begin);
+				text << project.tables().paths.text(script.outline->file).substr(6) << ':' << 1 + std::count(before.begin(), before.end(), '\n') << ": " << (report.code.empty() ? report.warning : report.code) << " at `" << source.substr(report.location.span.begin, report.location.span.size()) << "`: " << report.message << '\n';
 			}
+		}
+		const std::string name = std::filesystem::path(path).filename().string() + ".txt";
+		MESSAGE(name << ": " << counts.questions << " questions, " << unwritten << " not written yet");
+		const std::filesystem::path expected = "tests/front/real/" + name;
+		const std::filesystem::path found = "build/tests/real/" + name;
+		std::filesystem::create_directories(found.parent_path());
+		std::ofstream(found, std::ios::binary) << text.str();
+		if (std::filesystem::exists(expected)) {
+			const wire::Bytes bytes = file_bytes(expected);
+			CHECK_MESSAGE(std::string(bytes.begin(), bytes.end()) == text.str(), "compare " << expected.string() << " with " << found.string());
 		}
 	}
 }

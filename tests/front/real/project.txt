@@ -1,0 +1,38 @@
+105 files, 2213 calls, 32 made again
+language/accessor_check.pet:20: misplaced at `async`: A setter or getter cannot be async.
+language/annotation_check.pet:38: unused_ignore at `"narrowing_conversion"`: Nothing here is reported as "narrowing_conversion", so there is nothing to ignore.
+language/coroutine_check.pet:31: undeclared at `CoroutineBridge`: "CoroutineBridge" is not declared here.
+language/coroutine_check.pet:34: undeclared at `CoroutineBridge`: "CoroutineBridge" is not declared here.
+language/coroutine_check.pet:37: undeclared at `CoroutineBridge`: "CoroutineBridge" is not declared here.
+language/coroutine_check.pet:91: undeclared at `CoroutineBridge`: "CoroutineBridge" is not declared here.
+language/export_check.pet:14: lacks at `Order`: ExportCheck.Order cannot be exported.
+language/export_revert.pet:18: lacks at `Order`: res://language/export_revert.pet.Order cannot be exported.
+language/export_revert.pet:19: lacks at `Hit?`: res://language/export_revert.pet.Hit? cannot be exported.
+language/export_revert.pet:20: lacks at `Result[int, String]`: Result[int, String] cannot be exported.
+language/export_revert.pet:21: lacks at `Result[int?, String]`: Result[int?, String] cannot be exported.
+language/gd_view_check.pet:6: undeclared at `GdViewBase`: "GdViewBase" is not declared here.
+language/gd_view_check.pet:9: undeclared at `GdViewBase`: "GdViewBase" is not declared here.
+language/gd_view_check.pet:13: undeclared at `GdViewBase`: "GdViewBase" is not declared here.
+language/gd_view_check.pet:17: undeclared at `GdViewBase`: "GdViewBase" is not declared here.
+language/gd_view_check.pet:25: undeclared at `GdViewBase`: "GdViewBase" is not declared here.
+language/gd_view_check.pet:31: undeclared at `GdViewBase`: "GdViewBase" is not declared here.
+language/gd_view_check.pet:35: undeclared at `GdViewChild`: "GdViewChild" is not declared here.
+language/gd_view_check.pet:38: undeclared at `GdViewBase`: "GdViewBase" is not declared here.
+language/gd_view_check.pet:43: no_file at `("preload_unit.gd")`: There is no file "preload_unit.gd".
+language/gd_view_check.pet:76: undeclared at `GdViewBase`: "GdViewBase" is not declared here.
+language/inherit_child.pet:16: override at `map`: Parameter 1 of "map" does not take everything that the method it stands for takes.
+language/inherit_child.pet:33: override at `kept`: Parameter 1 of "kept" does not take everything that the method it stands for takes.
+language/inherit_child.pet:35: override at `found`: "found" can return something that the method it stands for does not promise.
+language/inherit_child.pet:37: override at `any`: "any" can return something that the method it stands for does not promise.
+language/inherit_child.pet:39: override at `count`: "count" can return something that the method it stands for does not promise.
+language/inherit_child.pet:41: override at `some_count`: "some_count" can return something that the method it stands for does not promise.
+language/inherit_child.pet:43: override at `deep_count`: "deep_count" can return something that the method it stands for does not promise.
+language/inherit_child.pet:45: override at `counted`: Parameter 1 of "counted" does not take everything that the method it stands for takes.
+language/inherit_child.pet:47: override at `layer_hit`: "layer_hit" can return something that the method it stands for does not promise.
+language/inherit_child.pet:49: override at `layer_maker`: "layer_maker" can return something that the method it stands for does not promise.
+language/iteration_check.pet:12: needs_type at `iter`: "iter" needs a type, because nothing here tells it.
+language/iteration_check.pet:16: needs_type at `iter`: "iter" needs a type, because nothing here tells it.
+language/iteration_check.pet:23: needs_type at `iter`: "iter" needs a type, because nothing here tells it.
+language/language_check.pet:307: unused_ignore at `"autoload_by_path"`: Nothing here is reported as "autoload_by_path", so there is nothing to ignore.
+language/static_child.pet:11: inherited at `label`: The class already has a "label" from above, which this does not override.
+language/values_check.pet:293: no_file at `("gradient.tres")`: There is no file "gradient.tres".

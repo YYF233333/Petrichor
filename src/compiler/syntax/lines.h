@@ -21,6 +21,26 @@
 
 namespace petrichor::compiler::syntax {
 
+class Lines;
+
+// Reads on from the cursor without taking a token. A line break is nothing in
+// the brackets that the cursor is in, nor in those that open on the way.
+class Ahead {
+public:
+	Ahead(const Lines &p_lines, TokenIndex p_token) :
+			lines_(p_lines), token_(p_token) {}
+
+	TokenIndex at() const { return token_; }
+	Ahead &next();
+	// At an opening bracket: past the one that closes it; false where none does.
+	bool skip_brackets();
+
+private:
+	const Lines &lines_;
+	TokenIndex token_;
+	uint32_t open_ = 0; // How many brackets opened on the way are open.
+};
+
 class Lines {
 public:
 	// `p_lines`: whether the text is lines of code, and not one expression.
@@ -32,8 +52,6 @@ public:
 	// ends it, Newline where a block ended the logical line.
 	TokenKind peek() const { return edge_ == NO_EDGE ? tokens_.kind(cursor_) : edge_; }
 	bool at_edge() const { return edge_ != NO_EDGE; }
-	// The token after `p_token` for the innermost layer.
-	TokenIndex next(TokenIndex p_token) const;
 	// The bracket that closes `p_open`, or NO_TOKEN.
 	TokenIndex closing(TokenIndex p_open) const;
 
@@ -47,6 +65,8 @@ public:
 	// Brackets.
 	TokenIndex brackets() const { return layers_.back().reads == Reads::Brackets ? layers_.back().brackets->open : NO_TOKEN; }
 	size_t depth() const { return layers_.size(); }
+	// Whether brackets opened since the innermost Block began.
+	bool enclosed() const;
 	void enter_line();
 	void leave_line();
 
@@ -69,9 +89,9 @@ public:
 	// After a block ended the logical line: goes on with it at the next line,
 	// if that is a line of the block around that begins with `p_kind`.
 	bool resume(TokenKind p_kind);
-	// Where a line ends, whether the next is one of the block around and begins
-	// with `p_kind`; `resume_line` goes on with a Line there.
-	bool next_line_begins(TokenKind p_kind) const;
+	// Where a line ends, the first token of the next if that is a line of the
+	// block around, else NO_TOKEN; `resume_line` goes on with a Line there.
+	TokenIndex next_line() const;
 	TokenIndex resume_line();
 
 	// At an error, which stands at the start of a line in parentheses that the
@@ -89,6 +109,7 @@ public:
 	uint64_t reads() const { return reads_; }
 
 private:
+	friend class Ahead;
 	static constexpr TokenKind NO_EDGE = TokenKind::EndOfFile;
 
 	enum class Reads : uint8_t { Block,
@@ -96,8 +117,8 @@ private:
 		Brackets };
 	struct Layer {
 		Reads reads = Reads::Block;
-		// Of a Block's lines, or of the line that a bracket the text never closes
-		// stands on.
+		// Of a Block's lines, or of the line of code that a bracket the text never
+		// closes stands on.
 		uint32_t width = 0;
 		uint32_t least = 0; // A line indented less ends the Block.
 		bool flat = false; // A Block in which deeper lines are like the others.
@@ -106,9 +127,8 @@ private:
 	};
 
 	void error(base::Span p_span, std::string p_message, const char *p_code);
-	base::Span blanks_before(TokenIndex p_token) const;
 	uint32_t indentation(TokenIndex p_token) const;
-	uint32_t line_indentation(uint32_t p_offset);
+	uint32_t line_indentation();
 	uint32_t base_width() const; // Of the lines of the innermost Block.
 	bool ends_outside(TokenKind p_kind) const;
 	TokenIndex line_after(TokenIndex p_newline) const;
@@ -126,8 +146,7 @@ private:
 	const std::vector<Bracket> &pairs_;
 	size_t pair_ = 0; // The first bracket not taken yet.
 	std::vector<Layer> layers_;
-	uint32_t brackets_ = 0; // Layers that are Brackets,
-	std::vector<size_t> unclosed_; // and which of them the text never closes.
+	uint32_t brackets_ = 0; // Layers that are Brackets.
 	TokenIndex cursor_ = 0;
 	TokenKind edge_ = NO_EDGE;
 	bool line_start_ = false; // The cursor is at the first token of a line, after a Newline taken.
@@ -137,8 +156,9 @@ private:
 	bool recovering_ = false;
 	char indent_char_ = 0;
 	TokenIndex checked_ = NO_TOKEN;
-	uint32_t asked_ = 0; // The last offset line_indentation() was asked about,
-	uint32_t asked_line_ = 0; // and the start of its line.
+	TokenIndex line_first_ = 0; // The first token of the line of code at the cursor.
+	TokenIndex measured_ = NO_TOKEN; // That whose indentation line_width_ is.
+	uint32_t line_width_ = 0;
 	std::vector<base::Diagnostic> errors_;
 	std::vector<base::Span> recovered_;
 	mutable uint64_t reads_ = 0;

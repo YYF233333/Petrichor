@@ -24,6 +24,7 @@ import Problems.Table.Cover
 import Problems.Table.Names
 import Problems.Table.Convert
 import Problems.Table.Forms
+import Problems.Table.Goals
 import Problems.Table.Builtin
 
 /-

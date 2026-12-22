@@ -1,4 +1,7 @@
 import Front.Ask
+import Front.Check.Decl.Items
+import Front.Check.Decl.Tables
+import Front.Check.Scene
 import Front.InputDecode
 import Front.OutWire
 import Front.Text
@@ -7,8 +10,9 @@ import Front.Text
 One call of the front end (src/admit/front.h): from the bytes of its input to those of
 its answer and of what it says beside it. src/admit/front.cpp calls it.
 
-An item or a file whose check is not written yet gets a report that the compiler could
-not compile it, and no answer. Saved files and probes are refused until theirs is.
+What no part of the checker does yet gets a report that the compiler could not compile
+it, which begins with the name of the part (tests/front/parts.txt), and no answer. Probes
+are refused until theirs is written.
 -/
 
 namespace Front
@@ -29,23 +33,32 @@ decreasing_by
 def bodiesIn (file : UInt32) : List BodyId :=
   (v.within ⟨file, 0⟩).flatMap fun d => ((v.decl? d).elim [] Decl.roles).map (BodyId.mk d)
 
-def notWritten (d : DeclId) : Diag × Reason :=
+/-- As `Check.unwritten`, at the declaration `d`. -/
+def unwritten (part : String) (d : DeclId) : Diag × Reason :=
   let at_ := declPlace v d
-  (⟨.internal "this", .code at_, []⟩, .internal at_)
+  (⟨.internal s!"{part}: not written yet", .code at_, []⟩, .internal at_)
+
+/-- The part that has to answer for an item that `Check.declItem` leaves. -/
+def part : Item → String
+  | .const _ => "constants"
+  | .type .. => "goals"
+  | .required _ => "classes"
+  | _ => "files"
 
 /-- `PETRICHOR_FRONT_ITEM` -/
 def workItem (i : Item) (src : i.Source) : Answer i :=
   match v.header? i src with
   | some (ans, r) =>
     { ans, diags := r.errors.map fun (at_, why) => ofWhy (i.piece src) at_ why, because := r.because }
-  | none =>
-    let (diag, why) := v.notWritten i.owner
+  | none => (Check.declItem v i src).getD <|
+    let (diag, why) := v.unwritten (part i) i.owner
     { ans := (inferInstance : Inhabited i.Ans).default, diags := [diag], because := [why] }
 
 /-- `PETRICHOR_FRONT_FILE` -/
 def workFile (f : FileInput) : FileOut :=
-  let (diag, why) := v.notWritten ⟨f.file, 0⟩
-  { decls := [], bodies := [], diags := [diag], program := .error [why] }
+  let (diag, why) := v.unwritten "files" ⟨f.file, 0⟩
+  { decls := f.heads.filterMap fun (d, h) => (v.decl? d).map fun e => (d, Check.declOut v d e h)
+    bodies := [], diags := [diag], program := .error [why] }
 
 /-- `PETRICHOR_FRONT_TEXTS`: as messages show the types, or as they can be written in
 the declaration `at_`. -/
@@ -75,6 +88,8 @@ def call (job : UInt8) (input : ByteArray) : Option (ByteArray × ByteArray) :=
     match InputWire.read InputWire.Get.file input with
     | .ok (_, f) => some (.empty, Wire.fileSaid.encode ((v.workFile f).said v))
     | .error _ => none
+  | 3 =>
+    (Wire.savedInput.decode input).map fun file => (.empty, Wire.savedSaid.encode ((Check.savedOut v file).said v))
   | 5 =>
     (Wire.texts.decode input).map fun (at_, ts) => ((Codec.list (Codec.option Codec.string)).encode (v.texts at_ ts), .empty)
   | _ => none

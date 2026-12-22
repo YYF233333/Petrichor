@@ -159,7 +159,7 @@ inductive MayUse (v : DeclView) (p : Site) : DeclId → Prop where
       v.decl? d = some e → e.parent = some m → v.decl? m = some o → o.kind = .cls →
       classOf v p = some c → Derives v m c → MayUse v p d
   | overrides {d m b : DeclId} {e o : Decl} {n : NameId} :
-      v.decl? d = some e → e.kind = .func → e.name = some n → n ≠ v.name "_init" →
+      v.decl? d = some e → e.kind = .func → e.name = some n → n ≠ Front.Word._init →
       e.parent = some m → v.decl? m = some o → o.kind = .cls →
       Derives v b m → publicHere v n b = true → MayUse v p d
   | part {d m : DeclId} {e o : Decl} :
@@ -267,7 +267,7 @@ where
   overrides (e : Option Decl) (m : DeclId) : J σ Bool := do
     match e with
     | some { kind := .func, name := some n, .. } =>
-      if n == (← .fact (.name "_init")) then return false
+      if n == Front.Word._init then return false
       climb (fun c => ofFacts (publicHere · n c) fun _ _ f => by simp only [publicHere, DeclView.decl?, f]) (← walkBound) m
     | _ => return false
 
