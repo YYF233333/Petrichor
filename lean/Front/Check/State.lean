@@ -92,12 +92,17 @@ inductive Thing where
 
 /-- What a call goes to. -/
 inductive Target where
-  /-- The code of a function, whatever the receiver is: a static one, `super.m`. -/
-  | entry (d : DeclId)
-  /-- An instance method of a script, as the class of the receiver has it (§3.3). -/
-  | method (d : DeclId)
-  | host (owner : HostRef) (name : NameId) (f : HostFunc)
+  /-- A static function. With `ensure`, that class has to be initialized first (§5.2.1). -/
+  | static (d : DeclId) (ensure : Option Ty)
+  /-- The code of this very method on a value or object of the type `C`: of a struct's, or of
+  one after `super`. -/
+  | direct (d : DeclId) (C : Ty)
+  /-- A method that the class or interface `c` declares, whose objects have the type `C`, as
+  the class of the receiver has it (§3.3). -/
+  | method (d c : DeclId) (C : Ty)
   | create (c : Created)
+  /-- A struct, or the case of an enum with this name, is made of these fields. -/
+  | build (fields : List DeclId) (tag : Option NameId)
   /-- An operation of the language or of the engine's value types: one of these. The first
   has the parameters that the call shows its arguments. -/
   | oneOf (es : List Builtin.Entry)
@@ -112,10 +117,16 @@ structure Callee where
   least  : Nat
   rest   : Option View := none
   result : View
+  /-- Where the arguments are given by name (§2.1.2, §2.1.4): the name for each of `params`,
+  and whether it can be left out. -/
+  fields : List (NameId × Bool) := []
   deriving Inhabited
 
-/-- What the `i`-th argument is for. -/
-def Callee.param (c : Callee) (i : Nat) : Option View := c.params[i]?.or c.rest
+/-- What the `i`-th argument is for, or the one with this name. -/
+def Callee.param (c : Callee) (i : Nat) (name : Option NameId := none) : Option View :=
+  match name with
+  | none => c.params[i]?.or c.rest
+  | some x => (c.fields.findIdx? (·.1 == x)).bind (c.params[·]?)
 
 /-- What is known of a value beside its type. -/
 structure Trace where
@@ -1034,7 +1045,12 @@ gap in the code. -/
   put k (fun x s => s.put n { s.slot n with goal := x }) fun h l =>
     l.put n ⟨(l.slot n).got, (l.slot n).worth, (l.slot n).trace, h, (l.slot n).thing, (l.slot n).callee⟩
 
-/-- The name or link `n` stands for this, and has no value. -/
+/-- What is known of the value of `n` beside its type. -/
+@[inline] def trace (n : UInt32) (k : Judge St Trace) : Step :=
+  put k (fun x s => s.put n { s.slot n with trace := x }) fun h l =>
+    l.put n ⟨(l.slot n).got, (l.slot n).worth, h, (l.slot n).goal, (l.slot n).thing, (l.slot n).callee⟩
+
+/-- The name or link `n` stands for this. Its value, if it has one, is under `Key.got`. -/
 @[inline] def means (n : UInt32) (k : Judge St Thing) : Step :=
   put k (fun x s => s.put n { s.slot n with thing := x }) fun h l =>
     l.put n ⟨(l.slot n).got, (l.slot n).worth, (l.slot n).trace, (l.slot n).goal, h, (l.slot n).callee⟩

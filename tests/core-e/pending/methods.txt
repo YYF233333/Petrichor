@@ -390,8 +390,8 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.3 | Callable.call(...), callv(Array) -> Variant | ask callable.call(#0, the arguments as an array), ask callable.callv(#0, #1) | those of the call; CallFailed for call
 3.3 | Callable.bind(...), and the other methods of Callable -> Callable | ask Callable.bindv(#0, ...) and alike, by the rule | -
 3.4.1 | Signal[P].connect(func(...), int = 0) -> () | ask signal.connect(#0, #1, #2), signal.connect_async for an async method | ConnectFailed BindingTerminated
-3.4.1 | Signal[P].disconnect(func(...)) -> () | ask signal.disconnect(#0, #1) | ConnectFailed BindingTerminated
-3.4.1 | Signal[P].is_connected(func(...)) -> bool | ask signal.connected(#0, #1) | -
+3.4.1 | Signal[P].disconnect(func(...)) -> () | ask signal.disconnect(#0, #1), signal.disconnect_async for an async method | ConnectFailed BindingTerminated
+3.4.1 | Signal[P].is_connected(func(...)) -> bool | ask signal.connected(#0, #1), signal.connected_async for an async method | -
 3.4.1 | Signal[P].emit(...) -> () | ask signal.emit(#0, make P(...)) | BindingTerminated
 3.4.1 | Signal.connect(Callable), and the other methods of a bare Signal -> int | ask Signal.connect(#0, #1, #2) and alike, by the rule | -
 3.4.2 | await Task[R] -> R | await(ask task.wait(#0)), case on Answer | those of the task

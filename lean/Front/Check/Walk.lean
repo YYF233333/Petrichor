@@ -1,4 +1,5 @@
 import Front.Check.Literal
+import Front.Check.Call
 
 /-
 The way through a body: one line for each form of the syntax, which gives the parts of the
@@ -12,6 +13,28 @@ open Syntax Out
 /-- One after the other. -/
 local infixr:60 " ≫ " => Step.seq
 
+/-- What a link stands behind. -/
+structure Base where
+  node  : UInt32
+  /-- It is a name or a member, and stands for something (`Key.thing`). Else it has a value. -/
+  thing : Bool
+  /-- The node before its own dot. -/
+  on    : Option UInt32
+  /-- It stands behind `super`. -/
+  super : Bool
+
+/-- The member `x` of `self`, which stands at `n`. -/
+def ofSelf (c : Cx) (self n : UInt32) (x : Types.NameId) (last : Bool) : Step :=
+  Step.means n (if c.site.self then member c.site n c.view x else .refuse .noSelf (c.at_ self)) ≫ Read.step c n none true last
+
+/-- The call at `l` of what `b` stands for. `args` works its arguments out. -/
+def call (c : Cx) (l : Loc) (b : Base) (as : List Arg) (args : Step) : Step :=
+  let given := as.map fun
+    | .value e => { node := e.id : Call.Given }
+    | .named l x e => { node := e.id, name := some (x.name, l.id) }
+  if b.thing then Call.callee c l.id b.node b.on b.super l.damaged given ≫ args ≫ Call.finish c l.id b.on given
+  else args ≫ .refused l.id (do .refuse (.notCallable (← look (.type b.node)).ty) (c.at_ l.id))
+
 mutual
 
 /-- Works out `e`. What is known of it then stands at `e.id` (`Got`). -/
@@ -21,10 +44,28 @@ def expr (c : Cx) : Expr → Step
   | .dict l es => entries c l.id es ≫ .dict l.id (es.filterMap keyId) (es.filterMap valueId)
   | .ternary l bs last => Literal.chain c l.id (last.id, expr c last) (branches c bs)
   | .paren l e => .want e.id (look (.goal l.id)) ≫ expr c e ≫ .same l.id e.id
-  | .name l _ | .self l | .super l | .type l _ => c.unwritten "names" l.id
+  | .name l x => Read.name c l.id x ≫ Read.step c l.id none true true
+  | .self l => Read.self c l.id
+  | .super l => .refused l.id (.refuse .superValue (c.at_ l.id))
+  | .type l _ => c.unwritten "names" l.id
   | .getNode l _ => c.unwritten "engine" l.id
   | .lambda l .. => c.unwritten "functions" l.id
-  | .postfix l base ls => expr c base ≫ links c ls ≫ c.unwritten "calls" l.id
+  | .postfix l base ls => (match base with
+      | .name b x => Read.name c b.id x ≫ Read.step c b.id none true false ≫ links c ⟨b.id, true, none, false⟩ ls
+      | .self b => match ls with
+        -- A member of `self` is one without anything before it, so no reference is counted for
+        -- it (§4.3.1 point 3).
+        | .member l (some x) :: ls => ofSelf c b.id l.id x.name ls.isEmpty ≫ links c ⟨l.id, true, none, false⟩ ls
+        | ls => Read.self c b.id ≫ links c ⟨b.id, false, none, false⟩ ls
+      -- Alone it is no value, and `super(...)` is the `_init` above.
+      | .super b => match ls with
+        | .member l (some x) :: .call k as :: ls =>
+          Step.means l.id (above c.site b.id x.name) ≫ call c k ⟨l.id, true, none, true⟩ as (args c k.id 0 as)
+            ≫ links c ⟨k.id, false, none, false⟩ ls
+        | .call l as :: ls => args c l.id 0 as ≫ c.unwritten "classes" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
+        | ls => .refused b.id (.refuse .superValue (c.at_ b.id)) ≫ links c ⟨b.id, false, none, false⟩ ls
+      | base => expr c base ≫ c.value base.id ≫ links c ⟨base.id, false, none, false⟩ ls)
+    ≫ .same l.id ((ls.getLast?.map Link.id).getD base.id)
   | .binary l first rest => expr c first ≫ operands c rest ≫ c.unwritten (if rest.any (·.1 matches .and | .or) then "tests" else "calls") l.id
   | .unary l op e => expr c e ≫ c.unwritten (if op matches .not then "tests" else "calls") l.id
   | .await l e => expr c e ≫ c.unwritten "tasks" l.id
@@ -58,15 +99,21 @@ def operands (c : Cx) : List (SyntaxKinds.BinaryOp × Expr) → Step
   | [] => .stay
   | (_, e) :: es => expr c e ≫ operands c es
 
-def links (c : Cx) : List Link → Step
+/-- The links behind `b`, each on the one before. -/
+def links (c : Cx) (b : Base) : List Link → Step
   | [] => .stay
-  | .call _ as :: ls => args c as ≫ links c ls
-  | .subscript _ e :: ls => expr c e ≫ links c ls
-  | _ :: ls => links c ls
+  | .member l x :: ls => (match x with
+      | some x => Read.member c l.id b.node b.thing x.name ≫ Read.step c l.id (some b.node) false ls.isEmpty
+      | none => c.hole l.id) ≫ links c ⟨l.id, true, some b.node, false⟩ ls
+  | .call l as :: ls => call c l b as (args c l.id 0 as) ≫ links c ⟨l.id, false, none, false⟩ ls
+  | .subscript l e :: ls => expr c e ≫ c.unwritten "calls" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
+  | .typeArgs l _ :: ls => c.unwritten "calls" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
+  | .try_ l :: ls => c.unwritten "tasks" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
 
-def args (c : Cx) : List Arg → Step
+def args (c : Cx) (n : UInt32) (i : Nat) : List Arg → Step
   | [] => .stay
-  | .value e :: as | .named _ _ e :: as => expr c e ≫ args c as
+  | .value e :: as => Call.argument c n i { node := e.id } (expr c e) ≫ args c n (i + 1) as
+  | .named l x e :: as => Call.argument c n i { node := e.id, name := some (x.name, l.id) } (expr c e) ≫ args c n (i + 1) as
 
 end
 

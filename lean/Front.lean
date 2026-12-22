@@ -50,6 +50,8 @@ import Front.Check.Goal
 import Front.Check.Cx
 import Front.Check.Local
 import Front.Check.Meet
+import Front.Check.Read
+import Front.Check.Call
 import Front.Check.Walk
 import Front.Check.Entry
 import Front.Check.Lookup
