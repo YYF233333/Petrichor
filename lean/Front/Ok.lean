@@ -26,7 +26,7 @@ def isType : DeclKind → Bool
   | .cls | .struct_ | .iface | .enum_ => true
   | _ => false
 
-/-- It can have type parameters (02:253). -/
+/-- It can have type parameters (§2.7.1). -/
 def isGeneric (k : DeclKind) : Bool := k.isType || k == .func
 
 /-- `k` can stand directly in a declaration of kind `p`. -/
@@ -88,11 +88,15 @@ structure FactsOk (v : DeclView) : Prop where
   top : ∀ d e, v.decl? d = some e → e.parent = none → e.kind = .cls
   generic : ∀ d e, v.decl? d = some e → e.kind.isGeneric = false → e.typeParams = []
   members : ∀ d m, m ∈ v.fact (.members d) ↔ ∃ e, v.decl? m = some e ∧ e.parent = some d
-  /-- Directly in `d`, or a case of an anonymous enum there (02:54). -/
+  /-- Directly in `d`, or a case of an anonymous enum there (§2.1.4). -/
   named : ∀ d n m, m ∈ v.fact (.named d n) ↔ ∃ e p, v.decl? m = some e ∧ e.name = some n ∧
     e.parent = some p ∧ (p = d ∨ e.kind = .case ∧
       ∃ pe, v.decl? p = some pe ∧ pe.kind = .enum_ ∧ pe.name = none ∧ pe.parent = some d)
-  /-- The enum's kind (02:51): only then have its cases fields. -/
+  /-- Both lists are in the order of the source, so the first of a name is the
+  same in either. -/
+  order : ∀ d n, (v.fact (.named d n)).filter (fun m => (v.decl? m).any (·.parent == some d)) =
+    (v.fact (.members d)).filter (fun m => (v.decl? m).any (·.name == some n))
+  /-- The enum's kind (§2.1.4): only then have its cases fields. -/
   payload : ∀ d e, v.decl? d = some e → e.kind = .enum_ → e.payload = false →
     ∀ c, c ∈ v.fact (.members d) → v.fact (.members c) = []
   hostUp : ∀ c h b, v.fact (.hostClass c) = some h → h.base = some b →
@@ -125,7 +129,7 @@ structure FactsOk (v : DeclView) : Prop where
     | .cls c, _, _ => (v.fact (.hostClass c)).isSome = true
     | _, _, _ => True
   resource : ∀ w p c, v.fact (.resource w p) = .script c → v.topClass c
-  /-- `struct ConversionError` and `enum CancelReason` (02:176), which C++ reads
+  /-- `struct ConversionError` and `enum CancelReason` (§2.6.1), which C++ reads
   from a text of its own, the prelude, like any script. -/
   conversionError : ∃ n f, v.struct? (v.language "ConversionError") = some ⟨[], [⟨n, false⟩]⟩ ∧
     v.firstOf .field (v.fact (.named (v.language "ConversionError") n)) = some f ∧
@@ -153,7 +157,7 @@ def NamedOk (v : DeclView) (Δ : Env) : Named → Prop
   | _ => True
 
 /-- A class above one of this language: of this language too, or the
-engine's (02:21). -/
+engine's (§2.1.1). -/
 def BaseOk (v : DeclView) (c : DeclId) (b : ClassApp) : Prop :=
   ShapedTy v.hier (v.env c) b.ty ∧ ∀ d, b.cls = .script d → (v.decl? d).isSome = true
 
@@ -183,18 +187,31 @@ structure ItemsOk (v : DeclView) : Prop where
 
 /-! ## Constraints: a result
 
-02:285, 02:311, 02:170. The relations do not need them, the program does. They
+§2.7.2, §2.7.3, §2.6.1. The relations do not need them, the program does. They
 are checked once the types are known, on the entries as written: a constraint
-that fails takes no edge away (02:191). -/
+that fails takes no edge away (§2.6.2). -/
 
-/-- The types that the parts of `d` have. -/
+/-- What the constant `d` names as a type, if it does (§2.3). -/
+def DeclView.aliased (v : DeclView) (d : DeclId) (e : Decl) : Option Named :=
+  if e.typed then none
+  else match v.item (.alias d none) with
+    | .named x => some x
+    | _ => none
+
+/-- The types that the parts of `d` have. An alias of a declaration whose own
+arguments are still to come has none: they are checked where they come. -/
 def DeclView.partTys (v : DeclView) (d : DeclId) (e : Decl) : List Ty :=
-  let parts : List Part := match e.kind with
-    | .func => .result :: (List.range e.params.length).map .param
-    | .signal => (List.range e.params.length).map .param
-    | .var | .const | .field => [.value]
-    | _ => []
-  (parts.map (v.partTy d)).filter fun t => t != .void
+  let params := (List.range e.params.length).map fun i => v.partTy d (.param i)
+  match e.kind with
+  | .func => (if v.partTy d .result = .void then [] else [v.partTy d .result]) ++ params
+  | .signal => params
+  | .const =>
+    match v.aliased d e with
+    | some (.type t) => [t]
+    | some _ => []
+    | none => [v.partTy d .value]
+  | .var | .field => [v.partTy d .value]
+  | _ => []
 
 /-- What stands in the header of `d` above it. -/
 def DeclView.upperTys (v : DeclView) (d : DeclId) (e : Decl) : List Ty :=
@@ -210,36 +227,62 @@ def DeclView.faulty (v : DeclView) (d : DeclId) (e : Decl) : Bool :=
   match e.kind with
   | .func => (v.sigView? d).isNone
   | .signal => (v.paramViews d e).isNone
-  | .var | .const | .field => (v.item (.type d .value)).isNone
-  | .case => !(v.item (.const d) matches .value (.int _)) && v.fact (.members d) == []
+  | .const => (v.aliased d e).isNone && (v.item (.type d .value)).isNone
+  | .var | .field => (v.item (.type d .value)).isNone
+  | .case => !(e.parent.bind v.decl?).any (·.payload) && !(v.item (.const d) matches .value (.int _))
   | _ => false
 
-/-- `legal d`: the declaration has no fault, and the types in its header and
-its parts are legal with their constraints. Of a struct or an enum this
-includes what stands in it, since a value of its type holds that.
+/-- The declaration has no fault, and the types in its header and its parts are
+legal with their constraints. -/
+def LegalAlone (v : DeclView) (d : DeclId) : Prop :=
+  ∃ e, v.decl? d = some e ∧ v.faulty d e = false ∧ WfEnv v.hier (v.env d) ∧
+    ∀ t ∈ v.upperTys d e ++ v.partTys d e, WfTy v.hier (v.env d) t
+
+/-- `legal d`. A value of a struct or an enum holds what stands in it, so its
+fields and cases are legal too.
 
 - Who works it out: a call of its own, after all types are known (stratum 4),
-  which nothing waits for that an inference could need.
-- Who reports a violation: the check of `d`, at the type argument as written.
+  which nothing waits for that an inference could need. It gets the head of `d`,
+  and asks `legal` for the fields and cases, whose heads it does not get.
+- Who reports a violation: the call for the declaration in whose head it stands,
+  at the type argument as written. If it stands in an alias that the head
+  names, that is the alias: the call asks for `legal` of the alias, and on
+  `false` answers `false` with it as the reason.
 - Who asks: the check of a unit, before it gives Core-E, for every declaration
   whose name its program mentions, in its own file or another. On `false` it
   gives no Core-E and no error of its own, and names `d` as the reason. So
   Lean stops the unit, and C++ sees from the recorded answer when to check it
   again. -/
 def Legal (v : DeclView) (d : DeclId) : Prop :=
-  ∃ e, v.decl? d = some e ∧ v.faulty d e = false ∧ WfEnv v.hier (v.env d) ∧
-    (∀ t ∈ v.upperTys d e ++ v.partTys d e, WfTy v.hier (v.env d) t) ∧
-    (e.kind = .struct_ → ∀ f ∈ v.membersOf d .field,
-      v.item (.type f.2 .value) ≠ none ∧ WfTy v.hier (v.env d) (v.partTy f.2 .value)) ∧
-    (e.kind = .enum_ → v.membersOf d .case ≠ [] ∧ ∀ c ∈ v.membersOf d .case,
-      (e.payload = false → ∃ n, v.item (.const c.2) = .value (.int n)) ∧
-      ∀ f ∈ v.membersOf c.2 .field,
-        v.item (.type f.2 .value) ≠ none ∧ WfTy v.hier (v.env d) (v.partTy f.2 .value))
+  LegalAlone v d ∧ ∀ e, v.decl? d = some e →
+    (e.kind = .struct_ → ∀ f ∈ v.membersOf d .field, LegalAlone v f.2) ∧
+    (e.kind = .enum_ → v.membersOf d .case ≠ [] ∧ ∀ c ∈ v.membersOf d .case, LegalAlone v c.2 ∧
+      ∀ f ∈ v.membersOf c.2 .field, LegalAlone v f.2)
+
+/-- The members whose `legal` that of `d` asks for. -/
+def DeclView.legalParts (v : DeclView) (d : DeclId) : List DeclId :=
+  (v.decl? d).elim [] fun e =>
+    match e.kind with
+    | .struct_ | .case => (v.membersOf d .field).map (·.2)
+    | .enum_ => (v.membersOf d .case).map (·.2)
+    | _ => []
 
 /-- What a unit without errors has established of the declarations `ds` that
 its program names. The proof that its Core-E passes `checkE` starts from this
 and `Shaped v.hier`. -/
 def Backed (v : DeclView) (ds : List DeclId) : Prop := ∀ d ∈ ds, v.item (.legal d) = true
+
+/-- What `WfHier` says of the declaration `d`. -/
+structure WfDecl (H : Hier) (d : DeclId) : Prop where
+  cls : ∀ e, H.cls? (.script d) = some e → WfEnv H e.typeParams ∧
+    (∀ b, e.base = some b → WfTy H e.typeParams b.ty) ∧ ∀ i ∈ e.implements, WfTy H e.typeParams i.ty
+  iface : ∀ e, H.iface? d = some e → WfEnv H e.typeParams ∧ ∀ i ∈ e.parents, WfTy H e.typeParams i.ty
+  struct_ : ∀ e, H.struct? d = some e → WfEnv H e.typeParams ∧
+    ∀ f ∈ e.fields, WfTy H e.typeParams (H.fieldTy d f.name)
+  plain : ∀ ps cs, H.enum? d = some ⟨ps, .plain cs⟩ → WfEnv H ps ∧ cs ≠ [] ∧
+    ∀ c ∈ cs, (H.caseNumber? d c).isSome = true
+  payload : ∀ ps cs, H.enum? d = some ⟨ps, .payload cs⟩ → WfEnv H ps ∧ cs ≠ [] ∧
+    ∀ c ∈ cs, ∀ f ∈ c.2, WfTy H ps f.2
 
 /-! ## Goals -/
 
@@ -265,6 +308,14 @@ structure SolveOk (v : DeclView) : Prop where
   type   : ∀ d p w, (Item.type d p).Ok v (v.solveType d p w).1
   /-- So does the answer to an item that leads back to itself. -/
   cycle  : ∀ i : Item, i.Ok v (v.onCycle i)
+
+/-- A declaration that `legal` has accepted is as the relations want it, whatever
+errors the rest of the project has. -/
+def LegalWfGoal : Prop := ∀ v, FactsOk v → ∀ d, Legal v d → WfDecl v.hier d
+
+/-- So a project without an error in a header is. -/
+def WfHierGoal : Prop :=
+  ∀ v, FactsOk v → ItemsOk v → (∀ d e, v.decl? d = some e → e.kind.isType = true → Legal v d) → WfHier v.hier
 
 def SolveOkGoal : Prop :=
   ∀ v, FactsOk v → (∀ i, v.stratum i = 1 → i.Ok v (v.item i)) → SolveOk v
