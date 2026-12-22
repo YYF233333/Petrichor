@@ -66,6 +66,8 @@ On the owner's laptop, also read the relevant files in the primary checkout. Pub
 | Run processes, use temporary files or take measurements | `local/run.md` |
 | Build or compare timings | `local/build.md` |
 | Commit on Windows | `local/commit.md` |
+| Read CI runs | `local/ci.md` |
+| Launch Codex | `local/codex.md` |
 | Verify reported findings through isolated reproductions | `local/review-filter.md` |
 | Locate tools, session records, corpus data or original results | `AGENTS.local.md` |
 | Find private project files or maintain the lead's startup and handoff | `local/README.md` |
