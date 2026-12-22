@@ -72,7 +72,7 @@ public:
 	std::map<std::pair<uint32_t, std::vector<TyId>>, uint32_t> ask_sites;
 	std::unordered_map<std::string, uint64_t> site_index;
 	std::vector<bool> storage_used;
-	std::unordered_map<std::string, uint32_t> storage_index; // By name, which is unique in Σ③.
+	std::unordered_map<std::string, uint32_t> storage_index; // By name, which is unique in Σ③ while no row has type arguments (sigma_known).
 
 	Loader(Image &p_image, Host &p_host, LoadError &r_error) :
 			image(p_image), host(p_host), error(r_error), p(p_image.source.program) {}
@@ -83,6 +83,22 @@ public:
 	}
 
 	const std::string &s(Str p_index) const { return image.str(p_index); }
+
+	// What of Σ this executor does not run yet (CoreK.Program.pending). An
+	// admitted program has none of it: the checker refuses it too.
+	bool sigma_known() {
+		const char *what = !p.units.empty() ? "rows of other units" : (!p.prims.empty() ? "listed primitives" : (!p.insts.empty() ? "calls at type arguments" : (!p.impls.empty() ? "calls through slots" : nullptr)));
+		for (const Storage &st : p.storages) {
+			what = !st.targs.empty() ? "storage families with type arguments" : (!st.wpres.empty() ? "preconditions of writing" : what);
+		}
+		for (const Request &r : p.requests) {
+			what = !r.targs.empty() ? "requests with type arguments" : (r.enters ? "requests that name an entry" : what);
+		}
+		for (const Contract &c : p.contracts) {
+			what = c.slot || !c.pres.empty() ? "slots" : what;
+		}
+		return !what || fail(LoadError::UNSUPPORTED, std::string("the program has ") + what);
+	}
 
 	// Types ------------------------------------------------------------
 
@@ -202,12 +218,28 @@ public:
 					children = { n.as<TyNode::Option>().a };
 					w = is_class(children[0]) ? class_width(children[0]) : NO_FORM;
 					break;
+				case TyNode::RECORD:
+					for (const auto &[name, type] : n.as<TyNode::Record>().fields) {
+						children.push_back(type);
+					}
+					break;
+				case TyNode::FUNC: {
+					const TyNode::Func &f = n.as<TyNode::Func>();
+					children = f.params;
+					children.push_back(f.res);
+					if (f.rest) {
+						children.push_back(*f.rest);
+					}
+					break;
+				}
 				case TyNode::TUPLE:
 					children = n.as<TyNode::Tuple>().elems;
 					break;
 				case TyNode::SUM:
 					for (const auto &arm : n.as<TyNode::Sum>().arms) {
-						children.insert(children.end(), arm.second.begin(), arm.second.end());
+						for (const auto &[name, type] : arm.second) {
+							children.push_back(type);
+						}
 					}
 					break;
 				case TyNode::EMPTY_PLUS:
@@ -644,17 +676,19 @@ public:
 					emit({ OP_FULL, l.offset[x.dst], ops[0], ops[1] });
 					return true;
 				}
-				// view(x): x as a value of its class's base. A bound base keeps
-				// the binding; a base without bound takes the ObjectID, the
-				// first slot (spec §8.2.1).
+				// view(x): x as a value of its class's base, which reads the same
+				// slots (spec §8.2.1).
 				if (name == "view") {
 					uint32_t slot, w;
-					const uint32_t to = image.width(x.ty);
-					const bool classes = (to == width::OBJECT || to == width::BINDING) && x.args.size() == 1 && atom(e, p_entry, x.args[0], slot, w) && (w == width::OBJECT || w == width::BINDING);
-					if (!classes || to > w) {
-						return fail(LoadError::MALFORMED, s(e.name) + ": view takes one object and gives one, which carries a binding only where the object does");
+					TyId inner;
+					const auto reference = [&](TyId t) {
+						const ValueKind kind = image.kind(t, inner);
+						return kind == ValueKind::OBJECT || kind == ValueKind::BINDING || kind == ValueKind::TASK;
+					};
+					if (x.args.size() != 1 || !atom(e, p_entry, x.args[0], slot, w) || !reference(x.ty) || !reference(atom_type(l, x.args[0])) || w != image.width(x.ty)) {
+						return fail(LoadError::MALFORMED, s(e.name) + ": view takes one reference and gives one of the same slots");
 					}
-					emit({ OP_MOVE, l.offset[x.dst], slot, to });
+					emit({ OP_MOVE, l.offset[x.dst], slot, w });
 					return true;
 				}
 				if (!x.op.args.empty()) {
@@ -787,7 +821,7 @@ public:
 					kinds.push_back(kind);
 					continue;
 				}
-				const auto it = storage_index.find(s(read->s));
+				const auto it = read->targs.empty() ? storage_index.find(s(read->s)) : storage_index.end();
 				const Storage *st = it == storage_index.end() ? nullptr : &p.storages[it->second];
 				if (!st || st->locators.size() != read->locs.size() || image.width(st->content) != 1) {
 					return fail(LoadError::UNSUPPORTED, "call direct: a precondition reads " + s(read->s) + ", which is no family of one-slot content on these locators");
@@ -824,7 +858,7 @@ public:
 	}
 
 	uint32_t read_family(const CArg::Read &p_read) const {
-		const auto it = storage_index.find(s(p_read.s));
+		const auto it = p_read.targs.empty() ? storage_index.find(s(p_read.s)) : storage_index.end();
 		return it == storage_index.end() ? NO_SLOT : it->second;
 	}
 
@@ -842,8 +876,6 @@ public:
 		uint32_t at = l.reads;
 		for (const CArg &arg : x.f.args) {
 			switch (arg.kind()) {
-				case CArg::POS:
-					return fail(LoadError::MALFORMED, s(e.name) + ": a check names no input position");
 				case CArg::VAR:
 				case CArg::LIT: {
 					const Atom a = arg.kind() == CArg::VAR ? Atom{ Atom::Var{ arg.as<CArg::Var>().x } } : Atom{ Atom::Lit{ arg.as<CArg::Lit>().l } };
@@ -1129,7 +1161,7 @@ public:
 	}
 
 	bool run() {
-		if (!load_types()) {
+		if (!sigma_known() || !load_types()) {
 			return false;
 		}
 		std::string foreign;
@@ -1236,12 +1268,17 @@ ValueKind Image::kind(k::TyId p_type, k::TyId &r_inner) const {
 	if (n.kind() == k::TyNode::TUPLE) {
 		return ValueKind::TUPLE;
 	}
-	// A class, or T? of one, by the form its values take.
-	const ValueKind object = widths[p_type] == width::BINDING ? ValueKind::BINDING : ValueKind::OBJECT;
-	if (n.kind() == k::TyNode::OPTION) {
+	// A class, or T? of one, by whether its values carry a binding.
+	const k::TyNode::Option *option = n.if_is<k::TyNode::Option>();
+	const std::string &name = str((option ? p.types[option->a] : n).as<k::TyNode::Named>().name);
+	ValueKind object = ValueKind::OBJECT;
+	for (const k::TypeDecl &d : p.type_decls) {
+		const k::TypeDecl::Cls *c = d.if_is<k::TypeDecl::Cls>();
+		object = c && c->bound && str(c->name) == name ? ValueKind::BINDING : object;
+	}
+	if (option) {
 		return object;
 	}
-	const std::string &name = str(n.as<k::TyNode::Named>().name);
 	if (name == "Ticket") {
 		r_inner = n.as<k::TyNode::Named>().args[0];
 		return ValueKind::TICKET;

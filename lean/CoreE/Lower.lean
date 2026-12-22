@@ -847,7 +847,7 @@ def raiser (cx : LCx) (k : String) : GenM { r : UInt32 // cx.quiet r = true } :=
 borrow type, or a value of the locator class or one of its subclasses. -/
 def checkLocators (p : Program) (tys : Array TyId) (f : Fact) : Bool :=
   f.args.all fun
-    | .read name args =>
+    | .read name _ args =>
       match p.storageNamed name with
       | none => false
       | some st =>
@@ -1317,6 +1317,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       fill bad { c with ctl := .exec (.ask r') l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r') l [.lit (.loc l)] })
       pure (f, bad.block)
     wrapChecks cx c bads [] run
+  | .exec o .. => throw (o.pending.getD "the operation has no lowering yet")
   | .park t l => do
     need (cx.c.final && cx.c.ctxs == [.run]) "await outside a task body"
     need ((exitOf cx .stop).isSome) "the contract has no stop exit"

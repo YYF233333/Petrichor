@@ -1,0 +1,7 @@
+static var made := 0
+static func next() -> Vector2:
+	made += 1
+	return Vector2(5, 6)
+static func add(x: Path) -> void:
+	x.points.append(next())
+# path.pet: interface Path, with var points: PackedVector2Array

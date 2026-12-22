@@ -512,14 +512,14 @@ theorem inst_vars {env : Env} (he : evalAtoms env as = some vals) (pr : Pre) :
   | val a =>
     change z ∈ (match CArg.ofAtom (atom a) with
       | .var x => [x]
-      | .read _ ls => atomVars ls.toList
+      | .read _ _ ls => atomVars ls.toList
       | _ => []) at hz
     cases ha : atom a with
     | lit => simp [ha, CArg.ofAtom] at hz
     | var x =>
       simp [ha, CArg.ofAtom] at hz
       exact get a z (hz.symm ▸ ha)
-  | read s ls =>
+  | read s ts ls =>
     change z ∈ atomVars (ls.map atom).toArray.toList at hz
     rw [mem_atomVars, List.toList_toArray, List.mem_map] at hz
     obtain ⟨a, _, ha⟩ := hz

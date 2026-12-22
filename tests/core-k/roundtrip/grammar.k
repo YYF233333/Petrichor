@@ -4,9 +4,9 @@ storage member(Obj): Empty+Obj
 storage table(int, &V): (int, bool) ro shared
 request release(Obj) take [0] yields releases { reply() }
 request invoke(MethodBind, &V) borrow [1] yields { reply(CallError, V) failed(Fault) }
-contract walk[X, Y: Obj](X, Y, Entry[walk]) -> (Y?) ctx run delta 1 thread main version v1 pre [nonzero(#0), le(#0, 3)] effects [reads, yields] { ok fault stop }
+contract walk[X, Y: Obj](X, Y, Entry[walk]) -> (Y?) ctx run delta 1 thread main version v1 pre nonzero(#0) else Zero pre le(#0, 3) else High effects [reads, yields] { ok fault stop }
 contract leaf() -> () { ok }
-block walk loop facts [nonzero(n)] borrows [s]
+block walk loop facts [nonzero(n)] borrows [s caller]
 
 walk[X, Y: Obj](X, Y, Entry[walk]) -> (Y?) {
 start(x: X, y: Y, f: Entry[walk]):
@@ -17,7 +17,7 @@ start(x: X, y: Y, f: Entry[walk]):
     old: Empty+Obj = swap member(y, Empty)
     k: %Z. (Z, Entry[leaf]) = pure pack[Z](x)
     s: &Obj = pure borrow(y)
-    g: { Hit(int), Miss() }?? = pure wrap(None, 0.5, ℓ, L1_2_3)
+    g: { Hit(int), Miss() }?? = pure wrap(None, 0x3fe0000000000000, ℓ, L1_2_3)
     jump loop(n)
 loop(i: int):
     r: Empty+Obj = swap member(y, Full(y))

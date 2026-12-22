@@ -1,0 +1,282 @@
+# What each rule of docs/spec chapters 2 to 7 becomes in Core-E.
+#
+# A line: SPEC | CONSTRUCT | CORE-E | ROWS AND TYPES | STATE | PROGRAM
+#
+# SPEC numbers every numbered item of a section (2.1.1.3 is item 3 of §2.1.1)
+# and each section without items. `python tests/core-e/coverage.py` takes the
+# same numbers from the spec and names those that no line here has, so a rule
+# that is new or was left out shows. A rule may have several lines.
+#
+# ROWS names rows of library.e, by the part before `[`, types, or the rule in
+# catalogue.py. methods.txt has a line for each single operation and method.
+# PROGRAM is a file of this directory, or of tests/core-e, that uses the form.
+#
+# STATE:
+#   static   nothing of it reaches run time, or only the choice it makes among
+#            forms listed elsewhere
+#   runs     has forms that checkE takes and the lowering lowers today
+#   row      existing operations; needs types or rows that are not implemented
+#   form     needs an operation, a type node or a table of Σ that 66b86c9f adds
+#   outside  run-time work that Core does not state: the adapter, the run time
+#            behind a request, the editor or the tools
+#
+# Beside each program of this directory, NAME.pet is its source, and
+# results.txt what the spec gives for it. A position `L5_1_12` in a program
+# is line 5 of the source, columns 1 to 12: lines from 1, columns from 0, a
+# tab is one.
+
+2.1.1.1 | a file's class; RefCounted as the default base | type declaration | type ... = class extends ... bound | runs | body-s09-no-extends.e
+2.1.1.2 | class_name | - | - | static | -
+2.1.1.3 | extends a script class, of this or another file | type declaration; unit row for the other file | units, baseArgs | form | child.e
+2.1.1.4 | inner class | another class of the same program | - | row | child.e
+2.1.1.5 | abstract class and method | a slot without an impl row | contract ... slot, impl | form | dispatch.e
+2.1.1.6 | generic class; refusal to create one from a scene | type C[X]; the adapter refuses | Type[X], object.new | form | static-generic.e
+2.1.2.1 | struct, its methods and default expressions | record type; entries; one entry per default | record, impl default.x | form | struct.e
+2.1.2.2 | S(x = e1) | let the written fields in order, direct the missing defaults, make | make, impl default.x | form | struct.e
+2.1.2.3 | struct method's self | input &S, or S where it carries no holding | &A | form | struct.e
+2.1.2.4 | types without a finite value | - | - | static | -
+2.1.3.1 | interface with methods, properties, signals | type I = interface; a slot for each method, getter, setter and signal | interface, contract ... slot | form | dispatch.e
+2.1.3.2 | several parents | - | interface extends [...] | form | -
+2.1.3.3 | implements several interfaces | one impl row for each requirement | implements [...], impl | form | dispatch.e
+2.1.4.1 | enum without payloads; E as a dictionary | make E TAG; load of a constant | enum, make, const.C.k | form | enum-closed.e
+2.1.4.2 | enum with payloads | make E Tag(parts) | sum with field names, make | form | match.e
+2.2.1 | unique names | - | - | static | -
+2.2.2 | _init, _static_init, override rules | entries | - | runs | body-counter.e
+2.2.3 | default initial values; @late | swapIn of the default; the slot left Empty | member.C.s, array.new, packed.new, dict.new, make | row | construct.e
+2.2.4 | get and set | direct or dispatch of the accessor's entry; its own body uses load and swapIn | contract ... slot, member.C.s | form | shared-copy.e
+2.3.1 | declaration order | - | - | static | -
+2.3.2 | shadowing | names stay unique in an entry | - | static | -
+2.3.3 | name lookup | the operation chosen | - | static | -
+2.3.4 | lookup does not fall back | - | - | static | -
+2.3.5 | class name as a Script value | ask | resource.preloaded | row | -
+2.3.5 | autoload or engine singleton as a value | ask, each time | autoload.Name, engine.singleton.Name | row | -
+2.3.5 | expr.STATIC | seq(expr, ...) | - | runs | order.e
+2.3.6 | scope of type parameters | - | - | static | -
+2.3.7 | type alias | the type it names | - | static | -
+2.4.1 | pub | - | - | static | -
+2.4.2 | pub of members | - | - | static | -
+2.4.3 | pub of signatures | - | - | static | -
+2.4.4 | pub of overrides | - | - | static | -
+2.4.5 | pub and reflection | - | - | static | -
+2.5 | annotations | the adapter's tables; the entries they open | - | outside | -
+2.6.1 | the kinds of types | the type nodes of CoreK/Syntax.lean | TyNode | form | -
+2.6.2.1 | type equality | ids of one hash-consed table | TyNode | runs | -
+2.6.2.2 | nominal subtypes | view T | class extends, implements, interface | form | dispatch.e
+2.6.2.3 | upcast under T?, Result, Task, Settled | view T; the slots and the task stay as they are | view at any type | form | upcast-task.e
+2.6.2.3 | upcast to Object or an interface: what the holding becomes | view T; the result carries a holding | value.drop | form | upcast-held.e
+2.6.2.3 | upcast between Node and Object at a call: the holding on nothing | value | view at any type | form | upcast-mixed.e
+2.6.2.3 | upcast of a function | view T; the function stays the same one | view at any type | form | upcast.e
+2.6.3.1 | a function called at a type that allows other numbers of arguments | value; the call regroups the arguments | value | form | regroup.e
+2.6.3.1 | F in place of G at a slot, with more optional parameters | dispatch; the call regroups the arguments | impl | form | dispatch.e
+2.6.3.2 | override | impl row for the slot | impl | form | child.e
+2.6.3.3 | super(...), super.m(...) | direct of the base's entry | units | form | child.e
+2.6.3.4 | interface property and signal | slots for getter, setter, signal | contract ... slot | form | shared-copy.e
+2.7.1.1 | where type parameters stand | contract f[X], type C[X] | typeParams | form | generic.e
+2.7.1.2 | bounds and capabilities | contract f[X: A & B] | bounds | form | library.e
+2.7.1.3 | lookup of the preset names | - | - | static | -
+2.7.1.4 | reach of a bound | - | - | static | -
+2.7.2.1 | f[int](...), recv.m[int](...) | direct f[int], dispatch k[int], with a Type[int] operand | inst, type | form | generic.e
+2.7.2.2 | type arguments in type positions | - | - | static | -
+2.7.2.3 | inferred type arguments | as written ones | inst | form | generic.e
+2.7.2.4 | generic function as a value | func.new of the entry with its Type[X] captured | func.new.f, type | form | -
+2.7.2.5 | generic class as a Script value | ask | resource.preloaded | row | -
+2.7.2.6 | alias of a generic type | - | - | static | -
+2.7.2.7 | extends Stack[int] | the base's type arguments in the declaration | baseArgs | form | -
+2.7.3.1 | identity of a type parameter | - | - | static | -
+2.7.3.2 | a generic body is checked once | one entry, Type[X] as an input | Type[X] | form | generic.e
+2.7.3.3 | static state per type arguments | locator Type[C[int]] | static.G.s, type | form | static-generic.e
+3.1.1.1 | S goes up to T | view T, or nothing where the type is the same | view | runs | view-binding.e
+3.1.1.2 | int to float, enum to int, vectors | a primitive | floatOfInt, enum.int | form | late-index.e
+3.1.1.2 | String, StringName, NodePath | ask | text.name, text.path | row | -
+3.1.1.3 | adding levels of T? | case and make under them; make Some outside | make | form | late-index.e
+3.1.1.3 | X to X?, X to Variant? in generic code | make X? Some; value.encode by the description | make, value.encode | form | generic.e
+3.1.1.4 | Result by arms | case, convert, make | make | form | late-index.e
+3.1.1.5 | to Variant, Array, Dictionary, Callable, Signal | ask | variant.of, func.to_callable, signal.to_raw | row | -
+3.1.2 | T(e), E(n), int(f) | a primitive, or ask where it may fail | intOfFloat, enum.of | form | enum-closed.e
+3.1.2 | Variant(e), T.try_from(v) | direct of the library | value.encode, value.decode | form | -
+3.1.3.1 | is, as from Variant | ask, case on the option | variant.as | row | -
+3.1.3.2 | is, as from an engine type: the binding now | ask | object.as | row | -
+3.1.3.2 | is, as from a script or interface type: its own binding | ask | object.recast | row | -
+3.1.3.2 | is_instance_valid | load | rt.object_alive | runs | -
+3.1.3.3 | a typed view of a bare container or scene | ask | variant.as | row | -
+3.2.1 | a type from the target | the conversions and constructions chosen | - | static | -
+3.2.2 | inferred types | - | - | static | -
+3.2.3.1 | common type: levels of T? | conversions at each source | - | static | -
+3.2.3.2 | common type: literals | - | - | static | -
+3.2.3.3 | common type: numbers and texts | - | - | static | -
+3.2.3.4 | common type: classes | view at each source | - | static | -
+3.2.3.5 | common type: tasks and functions | view at each source | - | static | -
+3.2.3.6 | Variant is no fallback | - | - | static | -
+3.2.4 | operands used item by item | evaluate all items into names, then the operation on each | - | static | -
+3.3.1 | f(...), obj.f(...) | direct, or dispatch where an override exists | contract ... slot | runs | body-counter.e
+3.3.1 | fn.call(...) | value(ctx, f, args) | value | form | closure.e
+3.3.1 | fn.callv(arr) | load the size, load each item, make Args, value | array.at, value | form | -
+3.3.1 | c.call(...), c.callv(...) on a bare Callable | ask | callable.call, callable.callv | row | -
+3.3.2 | overloads of the engine | the row chosen | - | static | -
+3.3.3 | obj.m as a value | ask | func.method.C.m | form | -
+3.3.3 | x.unwrap, arr.append as a value | func.new of an adapter entry, the receiver captured | func.new.f | form | closure.e
+3.3.3 | C.m, C.new as a value | func.new of the entry, nothing captured | func.new.f | form | bind.e
+3.3.4 | f.bind(b) | func.new of an adapter entry with f and b captured | func.new.f, value | form | bind.e
+3.3.5 | lambda | func.new of its entry with copies captured | func.new.f, value.copy | form | closure.e
+3.4.1 | connect, disconnect, is_connected, emit | ask | signal.connect, signal.disconnect, signal.connected, signal.emit | row | -
+3.4.1 | connect of an async method | ask, with the receiver | signal.connect_async | row | -
+3.4.2 | calling an async function | ask; the started task is the result | task.start.f | runs | body-counter.e
+3.4.2 | t.cancel(), t.detach(), t.settled() | ask | task.cancel, task.detach, task.settled | row | body-counter.e
+3.4.2 | Task.delay, Task.of, Task.any, Task.all | ask; tasks go in as view Task | task.delay, task.of, task.any, task.all | row | -
+3.4.3 | await of a signal; the record it gives | ask, await, case on Answer | signal.wait, record, field | form | signal-record.e
+3.4.4 | e? | case; the empty or error arm returns the whole value | make | form | late-index.e
+3.5.1 | arithmetic, bits, shifts, powers | a primitive | addFloat, shiftLeft, powInt | form | struct.e
+3.5.1 | vectors and matrices | a primitive the engine defines | catalogue.py | form | struct.e
+3.5.1 | and, or, not, conditions | case | - | runs | body-s01-operators.e
+3.5.1 | == and < on scalars, objects, functions | a primitive | eqFloat, eqIntFloat, text.eq, object.same, handle.same | form | upcast.e
+3.5.1 | == and < on values with parts, X, Variant | direct of the library | value.eq, value.less | form | -
+3.5.1 | x in c | array: array.find; dictionary: dict.find; text and object: ask | array.find, dict.find, object.handles | form | -
+3.5.1 | fmt % arg | build the arguments, ask | text.format, value.text, variant.of | form | -
+3.5.2.1 | methods of T? and Result | case on the receiver after the operands; value for the callback | make, value | form | -
+3.5.2.2 | container methods | ask for one step, direct of the library for a whole operation | array.map, array.sort, dict.get, array.push | form | -
+3.5.3 | constants | a literal | - | row | -
+3.5.3 | math functions | a primitive | catalogue.py | form | -
+3.5.3 | len, char, ord, str, print, weakref | a primitive, direct or ask | text.length, value.text, rt.print | form | text.e
+3.5.4.1 | inference: positions | - | - | static | -
+3.5.4.2 | inference: returns first | - | - | static | -
+3.5.4.3 | inference: groups | - | - | static | -
+3.5.5.1 | writing a field through its parents | field, make at each level, then replace or swapIn | field, make | form | struct.e
+3.5.5.2 | changing a property in place | load the policy, then one of two paths | rt.shares.C.p | form | shared-copy.e
+3.5.5.3 | p op= rhs | rhs first, then load, the operation, swapIn | - | runs | body-counter.e
+3.6.1.1 | capabilities: NIL | - | - | static | -
+3.6.1.2 | capabilities: fixed point | - | - | static | -
+3.6.1.3 | capabilities at a use | the bound that the inst row meets | bounds | form | library.e
+3.6.2 | finite values | - | - | static | -
+3.6.3.1 | constant expressions | the literal, or an entry that fills the slot at load | const.C.k | row | -
+3.6.3.2 | when a constant is evaluated | the same entry, run by the loader | const.C.k | row | -
+3.6.3.3 | reading a constant that needs run-time data | static.ensure, then load | static.ensure, const.C.k | row | static-generic.e
+3.7.1.1 | definite assignment | Empty[A] and Full[A] where a holding is reserved, else nothing | - | runs | unset.e
+3.7.1.2 | narrowing | the name the case arm binds | - | runs | -
+3.7.1.3 | a Callable local with a known signature | keep the function value beside the Callable | func.to_callable, value | form | -
+3.7.1.4 | the binding a test found stays | the reference the arm binds carries it | object.as | row | -
+3.7.1.5 | joins | join and jump, values viewed at the joined type | - | runs | merge.e
+3.7.2.1 | loop heads: graph | - | - | static | -
+3.7.2.2 | loop heads: solving | - | - | static | -
+3.7.2.3 | loop heads: last check | - | - | static | -
+3.7.3.1 | what a for loop iterates | see 4.5.2 | - | static | -
+3.7.3.2 | for x: T with a view | the test, and an error where it fails | variant.as, object.as, rt.fail.K | row | -
+3.7.3.3 | exits of loops | joins | - | runs | loop.e
+3.8.1 | patterns | case on a borrowed subject, one join definition for each next try | borrow | form | match.e
+3.8.1 | sequence and dictionary patterns, Variant subjects | sizes and items read one by one | array.at, dict.find, variant.as | form | -
+3.8.2 | exhaustive match | a last arm that cannot be reached raises NoMatch | rt.fail.K | form | match.e
+3.8.3 | exhaustiveness | - | - | static | -
+4.1.1.1 | operands left to right | operands of op, let | - | runs | order.e
+4.1.1.1 | defaults of the callee, variadic tail | case on Args at the start of the entry, which makes the array of the tail | sum of A0, A1, ..., array.of | form | default.e
+4.1.1.1 | operands of unwrap_or and the like | evaluated before the case | - | static | -
+4.1.1.2 | short circuit, early return | case, return | - | runs | body-s02-control.e
+4.1.1.3 | assert, breakpoint | case and ask; nothing in a release build | rt.fail_with.K, rt.break | row | -
+4.1.2.1 | check, then commit | the preconditions of the row that commits | pres, wpres | form | copy-path.e
+4.1.2.2 | reentry | facts and borrows end at each yield | - | runs | -
+4.1.2.3 | taking a range first | the library body | array.append_array | form | -
+4.1.2.4 | overwriting a slot whose old value calls back | swapIn, then the release of what came out | - | runs | swap.e
+4.1.3.1 | program errors | fail, and replies marked fault | - | runs | scopes.e
+4.1.3.2 | 1024 layers | delta of the contract, the call key's check | rt.depth | runs | deep-wake.e
+4.2.1 | copy or share | value.copy: a copy of a container shares it | value.copy | row | closure.e
+4.2.2.1 | what a reference keeps alive | the object decides; a type that may stand for a RefCounted carries a holding | value.copy, value.drop | form | upcast-held.e
+4.2.2.2 | the binding | references of bound classes; the precondition of each slot | rt.binding_live.C | runs | view-binding.e
+4.2.3.1 | identity of a method value | made by the request; compared by handle.same | func.method.C.m, handle.same | form | -
+4.2.3.2 | a value's method as a function | a new identity each time | func.new.f | form | -
+4.2.3.3 | identity of static methods and C.new | func.new without captures gives one identity for one entry | func.new.f | form | bind.e
+4.2.3.4 | identity of closures and bind | a new identity each time | func.new.f | form | closure.e
+4.3.1.1 | temporaries | scope | - | runs | scopes.e
+4.3.1.2 | locals and parameters in reverse order | scope, replace, join at x | - | runs | reassign.e
+4.3.1.2 | the loop variable goes before the next step | scope inside the loop's head | - | runs | for-held.e
+4.3.1.3 | self is not kept alive | input Unowned[C]; object.hold where self becomes a value | Unowned[C], object.hold | form | self-task.e
+4.3.1.4 | in which order a value lets its parts go | one release request for the value, which lets them go in reverse | value.drop | form | struct.e
+4.3.2.1 | right side first | let | - | runs | order.e
+4.3.2.2 | place in segments, late negative index | let of each index, then size, load, swapIn at one index | indexFrom, array.at, array.size | form | copy-path.e
+4.3.2.2 | d[k] op= rhs keeps the key it found | the frozen key from dict.find | dict.find, dict.at, dict.set | form | -
+4.3.2.3 | shared or copied property | Empty+container: Full where it was read, Empty where it is read later | rt.shares.C.p | form | shared-copy.e
+4.4.1 | integers and floats | primitives | wrapInt32, wrapUint8, float32 | form | -
+4.4.2 | equality, order, same key | direct of the library, or a primitive for a scalar | value.eq, value.less, value.same_key | form | -
+4.4.3.1 | equality on cyclic graphs | the library body | value.eq | form | -
+4.4.3.2 | order on cyclic graphs | the library body | value.less | form | -
+4.4.3.3 | hash of a key | the library body | value.hash | form | -
+4.4.4.1 | typed and bare dictionaries | different rows | dict.get, dict.raw.get | form | -
+4.4.4.2 | freezing a new key | inside dict.set | value.freeze, dict.set | form | -
+4.5.1 | reading and writing items | load, swapIn | array.at, packed.at | row | copy-path.e
+4.5.1 | whole operations on containers | direct of the library | array.sort, array.resize, dict.merge | form | -
+4.5.2 | for over int, range, text, arrays | join with a counter | rangeHas, text.at, array.at | form | for-held.e
+4.5.2 | for over a dictionary | the keys first, then an array loop | dict.keys | form | -
+4.5.2 | for over an object | dispatch of its three methods with a box array | contract ... slot, array.new | form | -
+4.5.3.1 | trying patterns in order | join definitions | borrow | form | match.e
+4.5.3.2 | releasing bindings, guards | scope around each arm | - | form | match.e
+4.5.3.3 | no snapshot of a shared subject | each try reads again | array.at | row | -
+5.1.1.1 | initial values of members | an entry per class, base first | member.C.s | runs | body-counter.e
+5.1.1.2 | @onready | an entry per class, started by the adapter's bridge once per binding | member.C.s | outside | -
+5.1.1.3 | @late | the slot stays Empty | member.C.s | runs | body-counter.e
+5.1.2.1 | building a struct or payload | see 2.1.2.2 | make | form | struct.e
+5.1.2.2 | C.new(...) | direct of the class's constructor entry; swapIn or set of each configured field; deliver | object.new, object.deliver | row | construct.e
+5.1.2.2 | scene.instantiate(...) | ask, configure, deliver | scene.instantiate, object.deliver | row | -
+5.1.2.2 | engine class .new(...) | ask | engine.new.Node | row | -
+5.2.1 | when a class starts | ask before the slot or entry is reached | static.ensure | row | static-generic.e
+5.2.2.1 | the scope I | the run time runs the class's sync(i) entry behind the request | static.ensure | outside | -
+5.2.2.2 | reentry on one thread | behind the request | static.ensure | outside | -
+5.2.2.3 | other threads, wait cycles | behind the request | static.ensure | outside | -
+5.3.1 | owners, start, detach, cancel | ask | task.start.f, task.detach, task.cancel | runs | body-counter.e
+5.3.1 | an async method's receiver | input Unowned[C] | Unowned[C] | form | self-task.e
+5.3.2.1 | sealing | the finisher | task.finish_task, task.finish_sync | outside | -
+5.3.2.2 | draining | the finisher; an entry hands its holdings over in order | task.finish_task, task.finish_sync | runs | final.e
+5.3.3 | CancelReason and its precedence | the payload of a stop | Reason, CancelReason | outside | -
+5.3.4.1 | await of a task; its failure | ask, await, case on Answer: ok goes on, fault fails at the wait | task.wait, Answer | form | copy-path.e
+5.3.4.1 | await of a cancelled task | the run time resumes the waiter with a stop | - | runs | await.e
+5.3.4.2 | of, delay, all, any | ask | task.of, task.delay, task.all, task.any | row | -
+5.3.4.3 | wave before wake | the run time | - | outside | -
+5.3.5.1 | connection records | behind the request | signal.connect, signal.disconnect | outside | -
+5.3.5.2 | emit | ask; the run time enters each subscriber in its own sync(i) | signal.emit | row | -
+5.3.6.1 | thread of a task | a check of each request | - | outside | -
+5.3.6.2 | cleanup from another thread | the run time | - | outside | -
+6.1.1 | native forms | rows of the engine's calls; conversions to Variant | variant.of, func.to_callable | row | -
+6.1.2.1 | checking what comes in | the host bridge entry asks for each argument | variant.accept | row | -
+6.1.2.2 | shared containers | an item that is no T reads as an Empty slot | array.at | row | -
+6.1.2.3 | keyDomain | - | - | static | -
+6.2.1 | engine methods, singletons, constants | ask, or a literal | engine.call.Class.method, engine.singleton.Name | runs | body-counter.e
+6.2.2 | null and range of results; narrow arguments | replies marked fault; a range check before the call | fitsInt, engine.call.Class.method | row | -
+6.2.3 | try_ forms | one request that reads the error code itself, make | engine.call.Class.method, make | form | -
+6.2.3 | .free() | ask, guarded by the run time's borrows | engine.free | row | -
+6.3.1.1 | @reflect | the adapter's tables | - | outside | -
+6.3.1.2 | exported names | the adapter's tables | - | outside | -
+6.3.1.3 | @rpc | ask to send; an entry to receive | engine.call.Class.method | row | -
+6.3.1.4 | engine virtuals | a bridge entry, final, sync | - | runs | body-counter.e
+6.3.2.1 | calls by name from outside | a bridge entry for each name; its arguments become Args[G] | variant.accept, sum of A0, A1, ... | form | -
+6.3.2.1 | obj.call, obj.get, obj.set, name in obj | ask | object.call, object.get, object.set, object.handles | row | -
+6.3.2.2 | method lists | the adapter's tables | - | outside | -
+6.3.2.3 | property lists, notifications | direct of each layer's entry by the adapter | - | outside | -
+6.3.3 | functions to and from Callable | ask | func.to_callable, func.from_callable | row | -
+6.3.4 | signals to and from Signal | ask | signal.to_raw, signal.from_raw | row | -
+6.4.1 | Variant(x), T.try_from(v) | direct of the library | value.encode, value.decode, impl default.x | form | -
+6.4.2 | str, print, % | direct of the library, by the description's names | value.text | form | text.e
+6.5.1.1 | exported leaves | the adapter's tables | record | outside | -
+6.5.1.2 | containers are leaves | - | - | static | -
+6.5.1.3 | leaves need a native form | - | - | static | -
+6.5.1.4 | nullable leaves | - | - | static | -
+6.5.2.1 | reading and writing one leaf | an entry for each leaf: get, field and make, set | field, make | form | -
+6.5.2.2 | filling a struct leaf by leaf | an entry for each member: a slot for each leaf and for each default begun, then make and swapIn | leaf.C.s.x, impl default.x, make | form | -
+6.6.1 | queries of the project | - | - | static | -
+6.6.2.1 | types from scenes | - | - | static | -
+6.6.2.2 | $Path, %Unique, get_node | ask | node.get, node.find | row | text.e
+6.6.2.3 | @parent, @owner | ask, checked at each read | node.get | row | -
+6.6.2.4 | autoloads | ask, each time | autoload.Name | row | -
+6.6.3.1 | duplicate | ask, then deliver | engine.call.Class.method, object.deliver | row | -
+6.6.3.2 | preload, load | ask | resource.preloaded, resource.load | row | -
+6.6.3.3 | hot reload | frames keep the version they run | version | outside | -
+7.1.1.1 | @tool | the adapter | - | outside | -
+7.1.1.2 | placeholders | a second precondition of the slots and calls of a class, in editor builds only | rt.not_placeholder.C, pres | form | -
+7.1.1.3 | classes in the editor | as in a game | static.ensure | row | -
+7.1.2 | diagnostics, checks, export | - | - | static | -
+7.1.3.1 | rename | - | - | static | -
+7.1.3.2 | quick fixes | - | - | static | -
+7.2.1 | formatter | - | - | static | -
+7.2.2 | formatter | - | - | static | -
+7.2.3 | formatter | - | - | static | -
+7.3.1 | scripts in other languages | rows of the engine's calls, by name | object.call, object.get, object.set | row | -
+7.3.2.1 | migration | - | - | static | -
+7.3.2.2 | migration | - | - | static | -
+7.3.2.3 | migration | - | - | static | -
+7.3.2.4 | migration | - | - | static | -
+7.3.2.5 | migration | - | - | static | -

@@ -1,0 +1,5 @@
+class Cache[X]:
+	static var hits := 0
+static func demo() -> int:
+	Cache[int].hits += 1
+	return Cache[String].hits
