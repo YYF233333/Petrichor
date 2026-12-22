@@ -11,6 +11,7 @@ class Box:
 			return at
 	var points: Array[Vector2] = []
 
+#> 2.1.2.3: a struct's method reads its fields and does not write them, though it can change an array in one
 struct Point:
 	var x: int = 0
 	var list: Array[int] = []
@@ -19,6 +20,7 @@ struct Point:
 		x = 1  #! not_writable at `x`
 		list.append(1)
 		return Point(x = x + 1, list = list)
+
 
 interface Drawn:
 	@readonly var points: PackedVector2Array
