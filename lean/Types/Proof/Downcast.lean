@@ -119,7 +119,7 @@ theorem compatible_of_sub {H : Hier} (wf : Shaped H) {Δ : Env} (hΔ : ShapedEnv
         have k := r.2
         rw [g, List.nil_append, at_nil hF wF, sig_ty_of_shaped sh] at k
         rwa [at_nil g sh]
-      · refine .writable v fun q m => ?_
+      · refine .prop wf hΔ ok (fun _ => wv) fun q m => ?_
         obtain ⟨w, j, d, rfl⟩ := each m
         have := a w j d
         cases e : j.kind with
