@@ -120,13 +120,25 @@ structure Place where
   spot  : Spot
   deriving DecidableEq, Repr, Inhabited
 
-/-- What a diagnostic points to beside its own place. -/
-inductive Related where
+/-- What stands in a scene or resource file, by its number in `Fact.saved`. -/
+inductive SavedSpot where
+  /-- A node, or a resource inside the file. -/
+  | object (i : UInt32)
+  /-- What is stored for the property or exported leaf `key` of an object. -/
+  | given (i : UInt32) (key : String)
+  /-- The signal or the method that a connection names. -/
+  | signal (i : UInt32)
+  | method (i : UInt32)
+  /-- A member that an animation or a synchronizer names. -/
+  | use (i : UInt32)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Where a report stands, and what else it points to. -/
+inductive Stand where
   | code (at_ : Place)
-  /-- The entry of the autoload `name` in project.godot (§2.1.1). -/
+  | saved (file : UInt32) (spot : SavedSpot)
+  /-- The entry of the autoload `name` in project.godot. -/
   | autoload (name : NameId)
-  /-- A scene, for a node that it lacks (§6.6.2). -/
-  | scene (file : UInt32)
   deriving DecidableEq, Repr, Inhabited
 
 /-- The place is in the trees. -/
@@ -154,9 +166,11 @@ knows without. -/
 def Place.on (v : DeclView) (p : Piece) (rs : List Raw) (s : Place) : Bool :=
   s.known v || (decide (s.piece = p) && s.spot.on rs)
 
-def Related.on (v : DeclView) (p : Piece) (rs : List Raw) : Related → Bool
+/-- Of a place in a scene file or in project.godot, only C++ can tell that it is
+there. -/
+def Stand.on (v : DeclView) (p : Piece) (rs : List Raw) : Stand → Bool
   | .code s => s.on v p rs
-  | .autoload _ | .scene _ => true
+  | .saved .. | .autoload _ => true
 
 /-! ## Reasons -/
 

@@ -61,6 +61,15 @@ structure Use where
   type   : Option View := none
   deriving DecidableEq, Inhabited
 
+/-- Where a name stands in a scene or resource file: what is stored for it is
+found by its name, so it is renamed with what it names. -/
+structure SavedUse where
+  spot   : SavedSpot
+  /-- `damage` in `hit/damage`. -/
+  cut    : Option (UInt32 × UInt32) := none
+  symbol : Symbol
+  deriving DecidableEq, Repr, Inhabited
+
 /-- What the code declares, and its type: a local that is assigned another type
 through narrowing keeps this one. A lambda's is its signature. It is not listed
 if its type has an error. -/

@@ -97,7 +97,7 @@ is wanted. -/
 def place : Place := ⟨.body code, .node 0⟩
 where code : Front.BodyId := ⟨Front.Sample.dGet, .func⟩
 
-def wrongClass : Diag := ⟨.notType, place, []⟩
+def wrongClass : Diag := ⟨.notType, .code place, []⟩
 
 /-- A check that a `Broken` is a `Node`, on the answer as it stands. -/
 def naive (v : DeclView) : List Diag :=
@@ -107,7 +107,7 @@ def naive (v : DeclView) : List Diag :=
 def careful : Move (Table Unit Unit) :=
   .write (do
     let n ← Judge.rests (nearestReads broken) (nearest broken) (nearest_reads broken)
-    if n = nameOf "Node" then pure () else Judge.refuse (α := Unit) wrongClass)
+    if n = nameOf "Node" then pure () else Judge.refuse (α := Unit) .notType place)
     (fun _ s => s) (fun _ l => l)
 
 /-- The view once `Nowhere` has been corrected. -/
@@ -181,7 +181,7 @@ def check : Toy → Move Locals
   | .use at_ x want =>
     .write (do
       let t ← Judge.look (· x) fun l e => l x _ e
-      if t = want then pure () else Judge.refuse (α := Unit) ⟨.mismatch t want, ⟨.body place.code, .node at_⟩, []⟩)
+      if t = want then pure () else Judge.refuse (α := Unit) (.mismatch t want) ⟨.body place.code, .node at_⟩)
       (fun _ s => s) (fun _ l => l)
   | .both a b => (check a).andThen (check b)
   | .branch a b => (check a).fork (check b) join join_mono

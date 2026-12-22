@@ -125,7 +125,7 @@ theorem broken_answers : view.item (.base broken) = brokenBase.ans ∧ view.item
   decide +kernel
 
 /-- What stopped the class is reported at its base. -/
-theorem broken_leads : ∃ d ∈ brokenBase.diags, d.isError = true ∧ d.at_ = ⟨.decl broken, .name 3⟩ := by
+theorem broken_leads : ∃ d ∈ brokenBase.diags, d.isError = true ∧ d.at_ = .code ⟨.decl broken, .name 3⟩ := by
   decide +kernel
 
 theorem d_ok (broken : UInt32 → Bool) (b : Block) : DeclOk view broken d (trees b (.decl d)) dOut where

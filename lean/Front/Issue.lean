@@ -93,6 +93,19 @@ inductive Fixed where
   | string
   deriving DecidableEq, Repr, Inhabited
 
+/-- Why the engine cannot create an instance of a class there (§2.1.1, §5.1.2). -/
+inductive Mount where
+  | abstract
+  /-- It needs type arguments. -/
+  | generic
+  /-- The object is not of the engine class that the script extends. -/
+  | base
+  /-- `_init` needs arguments. -/
+  | init
+  /-- Marked `@owner`, on the root of a scene. -/
+  | owner
+  deriving DecidableEq, Repr, Inhabited
+
 inductive Issue where
   -- Names (§2.3, §2.4)
   | undeclared (name : NameId)
@@ -218,8 +231,14 @@ inductive Issue where
   | badPattern (type : Ty)
   /-- The alternatives of a branch do not bind the same (§3.8). -/
   | alternatives (name : NameId)
-  -- Scenes (§6.6.2)
+  -- Scenes and names in strings (§6.3, §6.6, §7.1.2)
   | noNode (path : String)
+  /-- It is there, but the host cannot find it by its name: it has neither
+  `@reflect` nor `@export` or `@rpc`. -/
+  | notByName (name : NameId)
+  /-- A script that cannot stand where a scene, a resource or an autoload has
+  it. -/
+  | mount (why : Mount)
   -- Warnings and hints
   /-- `@onready` may overwrite what the scene has stored for `@export` (§2.2). -/
   | onreadyExport
@@ -231,6 +250,11 @@ inductive Issue where
   | nodeNowhere (path : String)
   /-- `/root/X` finds a node by its name, not the autoload `X` (§6.6.2). -/
   | rootPath (name : NameId)
+  /-- A scene that nothing uses lacks what `missingFields` says (§6.6.1). -/
+  | orphanFields (names : List NameId)
+  /-- An animation finds no node there, in one of the scenes that share it
+  (§7.1.2). -/
+  | animationTarget
   deriving DecidableEq, Inhabited
 
 /-- For a list of issues, warnings and hints do not count. -/
@@ -318,14 +342,18 @@ def code : Issue → String
   | .badPattern _ => "bad_pattern"
   | .alternatives _ => "alternatives"
   | .noNode _ => "no_node"
+  | .notByName _ => "not_by_name"
+  | .mount _ => "mount"
   | .onreadyExport => "onready_export"
   | .sharedResource => "shared_resource"
   | .textConversion => "text_conversion"
   | .nodeNowhere _ => "node_nowhere"
   | .rootPath _ => "root_path"
+  | .orphanFields _ => "orphan_fields"
+  | .animationTarget => "animation_target"
 
 def severity : Issue → Severity
-  | .onreadyExport | .sharedResource => .warning
+  | .onreadyExport | .sharedResource | .orphanFields _ | .animationTarget => .warning
   | .textConversion | .nodeNowhere _ | .rootPath _ => .hint
   | _ => .error
 
@@ -337,12 +365,15 @@ def stands : Issue → Stands
   | .unimplemented _ | .cycle _ | .noReturn _ => .declaration
   | _ => .node
 
-/-- The place is of the kind that the issue stands at. -/
-def fits (i : Issue) (s : Spot) : Bool :=
-  match i.stands, s with
-  | .node, .node _ | .name, .name _ | .operator, .operator .. | .declaration, .name _
-  | .declaration, .node _ => true
-  | _, _ => false
+/-- The place is of the kind that the issue stands at. A scene file has only one
+kind. -/
+def fits (i : Issue) : Stand → Bool
+  | .code s =>
+    match i.stands, s.spot with
+    | .node, .node _ | .name, .name _ | .operator, .operator .. | .declaration, .name _
+    | .declaration, .node _ => true
+    | _, _ => false
+  | .saved .. | .autoload _ => true
 
 end Issue
 
@@ -350,8 +381,8 @@ end Issue
 declaration, the places that make the circle, the scenes without the node. -/
 structure Diag where
   issue : Issue
-  at_   : Place
-  also  : List Related := []
+  at_   : Stand
+  also  : List Stand := []
   deriving DecidableEq, Inhabited
 
 namespace Diag
@@ -360,12 +391,12 @@ def isError (d : Diag) : Bool := d.issue.severity == .error
 
 /-- By which two reports are the same one: the types and names in it can differ
 between two versions of a declaration that it mentions. -/
-def key (d : Diag) : String × Place := (d.issue.code, d.at_)
+def key (d : Diag) : String × Stand := (d.issue.code, d.at_)
 
 /-- Its places are in the trees `rs` of the piece `p`, or known without, and its
 own is of the kind that the issue asks for. -/
 def on (v : DeclView) (p : Piece) (rs : List Raw) (d : Diag) : Bool :=
-  d.at_.on v p rs && d.issue.fits d.at_.spot && d.also.all (·.on v p rs)
+  d.at_.on v p rs && d.issue.fits d.at_ && d.also.all (·.on v p rs)
 
 end Diag
 
@@ -374,11 +405,11 @@ end Diag
 /-- An error that `Front.Resolve` gives for a type or a header, at the node
 `at_` of the declaration's tree. -/
 def ofWhy (p : Piece) (at_ : UInt32) : Front.DeclView.Why → Diag
-  | .undeclared n => ⟨.undeclared n, ⟨p, .name at_⟩, []⟩
-  | .noMember n => ⟨.noMember n none, ⟨p, .name at_⟩, []⟩
-  | .notType => ⟨.notType, ⟨p, .node at_⟩, []⟩
-  | .arity want got => ⟨.typeArgs want got, ⟨p, .node at_⟩, []⟩
-  | .void => ⟨.voidPlace, ⟨p, .node at_⟩, []⟩
-  | .noFile path => ⟨.noFile path, ⟨p, .node at_⟩, []⟩
+  | .undeclared n => ⟨.undeclared n, .code ⟨p, .name at_⟩, []⟩
+  | .noMember n => ⟨.noMember n none, .code ⟨p, .name at_⟩, []⟩
+  | .notType => ⟨.notType, .code ⟨p, .node at_⟩, []⟩
+  | .arity want got => ⟨.typeArgs want got, .code ⟨p, .node at_⟩, []⟩
+  | .void => ⟨.voidPlace, .code ⟨p, .node at_⟩, []⟩
+  | .noFile path => ⟨.noFile path, .code ⟨p, .node at_⟩, []⟩
 
 end Out

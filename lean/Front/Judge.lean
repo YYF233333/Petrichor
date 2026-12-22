@@ -97,8 +97,9 @@ namespace Judge
 variable {σ α β : Type} [Info σ]
 
 /-- It fails with an error of its own. -/
-def refuse (d : Diag) (_ : d.isError = true := by rfl) : Judge σ α where
-  run _ _ := (.error (.here d.at_), [d])
+def refuse (i : Issue) (at_ : Place) (also : List Stand := [])
+    (_ : (i.severity == .error) = true := by rfl) : Judge σ α where
+  run _ _ := (.error (.here at_), [⟨i, .code at_, also⟩])
   known _ _ h := by cases h
   quiet _ _ := .refl _
 

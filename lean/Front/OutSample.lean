@@ -72,7 +72,7 @@ def wrongCode : Block :=
 def nowhere : Place := ⟨.body code, .name 3⟩
 
 def wrongOut : BodyOut where
-  diags := [⟨.undeclared (nameOf "Nowhere"), nowhere, []⟩]
+  diags := [⟨.undeclared (nameOf "Nowhere"), .code nowhere, []⟩]
   uses :=
     [⟨⟨8, none⟩, .decl broken, none⟩, ⟨⟨12, none⟩, .local 1, none⟩, ⟨⟨15, none⟩, .decl s, none⟩,
      ⟨⟨17, none⟩, .decl sA, some (.builtin .int)⟩]
