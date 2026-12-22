@@ -1,0 +1,64 @@
+#pragma once
+
+// The facts about names outside every class, about paths and about autoloads:
+// `text`, `name`, `path`, `global`, `resource` and `autoloads` (lean/Front/Decls.lean).
+//
+// This reports nothing. That a class_name is taken twice, or is the name of an engine
+// class, the check of its declaration finds in the answer to `global`, which has every
+// meaning of a name, the project's before the engine's.
+
+#include "compiler/engine/host_facts.h"
+#include "compiler/front/answer.h"
+#include "compiler/outline/decl_facts.h"
+#include "compiler/snapshot/snapshot.h"
+
+#include <cstdint>
+#include <memory>
+#include <string_view>
+#include <vector>
+
+namespace petrichor::compiler::names {
+
+// The class of the root of a scene, which scene/scene_facts.h tells: none where it
+// cannot be known, as for a scene that is not there in full.
+class SceneRoots {
+public:
+	virtual ~SceneRoots() = default;
+	virtual front::Answer<std::optional<front::wire::ClassRef>> root(uint32_t p_file) const = 0;
+	virtual uint64_t since_root(uint32_t p_file) const = 0;
+};
+
+class NameFacts {
+public:
+	// `p_before` is the state before this one, or null. What it has under a name or a
+	// path is the same here if nothing that it rests on has changed.
+	NameFacts(base::ProjectTables &p_tables, std::shared_ptr<const snapshot::Snapshot> p_snapshot, const outline::DeclFacts &p_decls, const engine::HostFacts &p_host, const SceneRoots &p_scenes, const NameFacts *p_before, uint64_t p_revision);
+	~NameFacts();
+
+	// The meanings, those of the project first: a class_name of this language, an
+	// autoload with a global name, a class_name of another language. Then the engine's
+	// classes, and its enums, constants and functions outside every class. Several of
+	// one kind are in the order of their paths. A name that the language itself gives a
+	// meaning has only what the project or the engine add to it.
+	front::Answer<std::vector<front::wire::Global>> global(front::wire::NameId p_name) const;
+	// What a path in a source leads to. One that begins with `res://` or `uid://` says it
+	// itself, any other starts from the folder of the file `p_within`, or from `res://`
+	// without one. `..` leads out of a folder, and never out of the project.
+	front::Answer<front::wire::Resource> resource(std::optional<uint32_t> p_within, std::string_view p_path) const;
+	// In the order of project.godot.
+	front::Answer<std::vector<front::wire::Autoload>> autoloads() const;
+
+	// The class of a file that is a script of any language, by which every way to it
+	// names it.
+	std::optional<front::wire::ClassRef> class_of(uint32_t p_file) const;
+
+	uint64_t since_global(front::wire::NameId p_name) const;
+	uint64_t since_resource(std::optional<uint32_t> p_within, std::string_view p_path) const;
+	uint64_t since_autoloads() const;
+
+private:
+	struct Data;
+	std::shared_ptr<const Data> data_;
+};
+
+} // namespace petrichor::compiler::names

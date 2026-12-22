@@ -1,0 +1,96 @@
+#pragma once
+
+// Works items and files out, in an order that Lean's calls find themselves. Why it ends
+// with the same answers in every order, and why a circle that it finds is the program's
+// own, is proved in lean/Front/Solve.lean.
+//
+// To work out an item:
+//
+//     its result is right in this state         done
+//     make the call; it asks for an item that    work that one out first, then make
+//       is not worked out                          the call again
+//     that item already waits, over others,      the items from there to here are a
+//       for this one                               cycle: one call for all of them, whose
+//                                                  answers take the place of theirs
+//     it asks for an input that only the          the job ends with it (Needs)
+//       engine has
+//
+// Only the first missing thing of a call counts. What the call asks after it follows
+// from an empty answer and may be wrong.
+//
+// A result of an earlier state is right if its input is the same, and if each of its
+// questions, in their order, gets the answer that it got: a fact that has not changed
+// since (`Facts::since`) without asking, an item once it is right itself. At the first
+// other answer the questions after it mean nothing any more, and the call is made again.
+//
+// All of it goes with loops and an own stack of what waits: a project can have chains of
+// thousands of items.
+
+#include "admit/front.h"
+#include "compiler/front/answer.h"
+#include "compiler/front/input.h"
+#include "compiler/front/store.h"
+
+#include <atomic>
+#include <cstdint>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace petrichor::compiler::front {
+
+struct Done {};
+// Nothing is wrong, but these have to be fetched first, by a thread of the engine. There
+// can be more after them.
+struct Needs {
+	std::vector<snapshot::InputRequest> inputs;
+};
+// Somebody has set the flag. What was worked out until then is kept.
+struct Dropped {};
+// A mistake of the compiler: a status other than DONE, or a result that cannot be read.
+struct Failed {
+	std::string why;
+};
+using Ended = std::variant<Done, Needs, Dropped, Failed>;
+
+// One state of the project, and the results so far. Not for several threads at once: the
+// worker (worker.h) has the only one.
+class Solver {
+public:
+	Solver(PetrichorFront p_front, Store &r_store) :
+			front_(p_front), store_(&r_store) {}
+
+	// Both have to live until the next state is set.
+	void set_state(const Facts &p_facts, const Inputs &p_inputs);
+
+	// Each returns when all of it is in the store, or tells why it is not. It goes through
+	// the whole list also where one of it needs an input, so that `Needs` has as many as
+	// can be told at once. The flag is looked at in every question.
+	Ended items(const std::vector<wire::Item> &p_items, const std::atomic<bool> &p_drop);
+	// The headers and types of all files before the first file, so that a call for a file
+	// seldom has to be made twice. The summaries in its result become the results of its
+	// `body` items, with what the call for the file has asked.
+	Ended files(const std::vector<uint32_t> &p_files, const std::atomic<bool> &p_drop);
+	Ended saved(const std::vector<uint32_t> &p_files, const std::atomic<bool> &p_drop);
+	// The answer is not kept.
+	Ended probe(const wire::Bytes &p_input, const std::atomic<bool> &p_drop, wire::Bytes &r_answer);
+	Ended texts(const wire::Bytes &p_input, const std::atomic<bool> &p_drop, wire::Bytes &r_answer);
+
+	// For tests and measurements.
+	struct Counts {
+		uint64_t calls = 0; // Those that ran to their end.
+		uint64_t given_up = 0; // Those that had to wait for an item.
+		uint64_t questions = 0;
+		uint64_t reused = 0; // Results that were right without a call.
+	};
+	const Counts &counts() const { return counts_; }
+
+private:
+	PetrichorFront front_;
+	Store *store_;
+	const Facts *facts_ = nullptr;
+	const Inputs *inputs_ = nullptr;
+	Counts counts_;
+};
+
+} // namespace petrichor::compiler::front
