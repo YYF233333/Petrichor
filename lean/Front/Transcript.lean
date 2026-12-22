@@ -97,10 +97,8 @@ that C++'s table of names gives back what it got is for a test of its own. -/
 def positions : Nat := 2 ^ 31
 
 /-- Names that Lean asks for and the transcript does not have get numbers from here on,
-those of `fixedNames` in their order and any other by its hash. -/
+by their hash. -/
 def unlisted : Nat := 2 ^ 30
-
-def fixedNumbers : List (NameId × String) := fixedNames.zipIdx.map fun (s, i) => (.ofNat (unlisted + i), s)
 
 namespace Transcript
 variable (t : Transcript)
@@ -132,12 +130,10 @@ def view (facts items : Table) (names : Std.HashMap String NameId) (texts : Std.
     | f => (facts[Wire.question.encode (.inl f)]?.bind (Wire.answer f).decode).getD default
   item i := (items[Wire.question.encode (.inr i)]?.bind (Wire.result i).decode).getD default
 where
-  other (s : String) : NameId := .ofNat (unlisted + 2 ^ 16 + (hash s).toNat % 2 ^ 29)
+  other (s : String) : NameId := .ofNat (unlisted + (hash s).toNat % 2 ^ 29)
 
 def project : DeclView :=
-  -- Of two with one text the last counts, which is the one listed.
-  let names := fixedNumbers ++ t.numbers.names
-  view (table t.facts) (table t.items) (.ofList (names.map fun (n, s) => (s, n))) (.ofList names)
+  view (table t.facts) (table t.items) (.ofList (t.numbers.names.map fun (n, s) => (s, n))) (.ofList t.numbers.names)
 
 def seen : Seen where
   decls := t.facts.filterMap fun | ⟨.inl (.decl d), _⟩ => some d | _ => none
@@ -162,7 +158,7 @@ def wrong : List Wrong :=
       let bytes := Wire.question.encode q
       (facts[bytes]?.or items[bytes]?).any (· != (Wire.answerTo q).encode a)
     Wrong.among s!"answered to {reprStr c.item}" (other.map (·.1)) fun _ => false
-  v.wrongFacts t.seen ++ v.wrongPositional ++ order ++ answers
+  v.wrongFacts t.seen ++ v.wrongNames ++ order ++ answers
 
 end Transcript
 end Front

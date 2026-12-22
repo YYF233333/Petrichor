@@ -103,10 +103,6 @@ def spot : Codec CoreK.Spot :=
     (fun | .node a => ⟨0, a⟩ | .name a => ⟨1, a⟩ | .operator a b => ⟨2, (a, b)⟩)
     (by intro a; cases a <;> rfl) (by decide)
 
-def piece : Codec Piece :=
-  sum [⟨declId, .decl⟩, ⟨bodyId, .body⟩] (fun | .decl d => ⟨0, d⟩ | .body b => ⟨1, b⟩)
-    (by intro a; cases a <;> rfl) (by decide)
-
 def place : Codec Place := (piece.pair spot).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.piece, x.spot)) (fun _ => rfl)
 
 def savedSpot : Codec SavedSpot :=

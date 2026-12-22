@@ -196,14 +196,13 @@ unsafe def solve (p : Project) (i : Item) (waiting : List Item) (st : State) : I
     if chain.contains j then
       -- `j` and all that wait for it, up to `i`, wait for one another.
       let cycle := (chain.takeWhile (· != j) ++ [j]).reverse
-      let v := order p
       let mut st := st
       -- The others got as far as the item that comes after them.
       for (k, next) in cycle.zip (cycle.drop 1 ++ [j]) do
         let (_, asked) ← watch p st.known (p.work · k)
         let sure := asked.takeWhile fun | .inl _ => true | .inr j => (st.known.find j).isSome
         st := { st with calls := recorded p st.known k sure (some next) :: st.calls }
-      return { st with known := cycle.map (fun k => ⟨k, v.onCycle k⟩) ++ st.known
+      return { st with known := cycle.map (fun k => ⟨k, onCycle k⟩) ++ st.known
                        cycles := cycle :: st.cycles }
     solve p i waiting (← solve p j chain st)
 

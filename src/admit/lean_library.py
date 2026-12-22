@@ -1,11 +1,11 @@
-"""The Lean library (admit.h), which SConstruct builds with `scons library`.
+"""The Lean library (admit.h, front.h), which SConstruct builds with `scons library`.
 
 It links Lean's runtime, built here from the sources of the release that
 lean/lean-toolchain names, without GMP; the mimalloc and libuv that the
-release was built with; the C that Lake emits for lean/Admit.lean and the
-modules of this package it imports; the toolchain's Init and Std; and
-admit.cpp, linked into one shared library that exports petrichor_admit alone
-and carries its own C++ standard library.
+release was built with; the C that Lake emits for lean/Admit.lean,
+lean/Front/Entry.lean and the modules of this package they import; the
+toolchain's Init and Std; and the entries of SOURCES, linked into one shared
+library that exports SYMBOLS alone and carries its own C++ standard library.
 
 The runtime follows Lean's src/CMakeLists.txt for a Release build and its
 sources src/runtime/CMakeLists.txt:1-36 without openssl.cpp, which only the
@@ -41,7 +41,9 @@ UV_WINDOWS = ["win/" + f for f in "async core detect-wakeup dl error fs fs-event
 UV_UNIX = ["unix/" + f for f in "async core dl fs getaddrinfo getnameinfo loop-watcher loop pipe poll process random-devurandom signal stream tcp thread tty udp".split()]
 UV_LINUX = ["unix/" + f for f in "proctitle linux procfs-exepath random-getrandom random-sysctl-linux".split()]
 UV_MACOS = ["unix/" + f for f in "proctitle bsd-ifaddrs kqueue random-getentropy darwin-proctitle darwin fsevents".split()]
-SYMBOL = "petrichor_admit"
+SYMBOLS = ["petrichor_admit", "petrichor_front"]
+SOURCES = ["src/admit/" + f for f in ("admit.cpp", "front.cpp", "lean_start.cpp")]
+HEADERS = ["src/admit/" + f for f in ("admit.h", "front.h", "lean_start.h", "stack.h")]
 
 
 def file_name(platform, arch):
@@ -104,7 +106,7 @@ class Toolchain:
                 self.target = ["-isysroot", sdk, "-mmacosx-version-min=11.0"]
                 self.uv_defines = ["-D_DARWIN_UNLIMITED_SELECT=1", "-D_DARWIN_USE_64_BIT_INODE=1"] + unix
                 self.uv_files = UV_COMMON + UV_UNIX + UV_MACOS
-                self.link = ["-dynamiclib", "-Wl,-dead_strip", f"-Wl,-exported_symbol,_{SYMBOL}"]
+                self.link = ["-dynamiclib", "-Wl,-dead_strip"] + [f"-Wl,-exported_symbol,_{s}" for s in SYMBOLS]
                 self.libs = ["-framework", "CoreFoundation", "-framework", "CoreServices"]
                 self.group = False
 
@@ -197,10 +199,9 @@ def build_runtime(target, sources, toolchain, lean_prefix, jobs):
     subprocess.run([ar, "rcs", target] + outputs, check=True)
 
 
-def build_library(target, runtime, toolchain, lake, lean_prefix, admit_source, modules, jobs):
-    """The library: the C that Lake emits for the modules, lean/Admit.lean
-    and those of this package it imports, with admit.cpp, the toolchain's
-    Init and Std and the runtime."""
+def build_library(target, runtime, toolchain, lake, lean_prefix, modules, jobs):
+    """The library: the C that Lake emits for the modules, with SOURCES, the
+    toolchain's Init and Std and the runtime."""
     subprocess.run([lake, "-q", "build"] + [f"+{m}:c" for m in modules], cwd="lean", check=True, capture_output=True, text=True)
     out = os.path.join(os.path.dirname(runtime), "admit")
     os.makedirs(out, exist_ok=True)
@@ -211,8 +212,10 @@ def build_library(target, runtime, toolchain, lake, lean_prefix, admit_source, m
         output = os.path.join(out, module + ".o")
         commands.append(t.cc + t.target + ["-O3", "-DNDEBUG", "-w", "-I" + lean_include] + t.pic + ["-c", os.path.join("lean", ".lake", "build", "ir", *module.split(".")) + ".c", "-o", output])
         objects.append(output)
-    entry = os.path.join(out, "entry.o")
-    commands.append(t.cxx + t.target + ["-std=c++17", "-O2", "-fvisibility=hidden", "-I" + os.path.dirname(os.path.dirname(admit_source)), "-I" + lean_include] + t.pic + ["-c", admit_source, "-o", entry])
+    for source in SOURCES:
+        output = os.path.join(out, "entry_" + os.path.splitext(os.path.basename(source))[0] + ".o")
+        commands.append(t.cxx + t.target + ["-std=c++17", "-O2", "-fvisibility=hidden", "-Isrc", "-I" + lean_include] + t.pic + ["-c", source, "-o", output])
+        objects.append(output)
     run_all(commands, jobs)
 
     lib = os.path.join(lean_prefix, "lib", "lean")
@@ -223,8 +226,8 @@ def build_library(target, runtime, toolchain, lake, lean_prefix, admit_source, m
     if t.platform == "linux":
         script = os.path.join(out, "exports.map")
         with open(script, "w", encoding="utf-8") as file:
-            file.write(f"{{ global: {SYMBOL}; local: *; }};\n")
+            file.write(f"{{ global: {'; '.join(SYMBOLS)}; local: *; }};\n")
         link.append("-Wl,--version-script=" + script)
-    subprocess.run(t.cxx + t.target + link + ["-o", target, entry] + objects + archives + t.libs, check=True, capture_output=True, text=True)
+    subprocess.run(t.cxx + t.target + link + ["-o", target] + objects + archives + t.libs, check=True, capture_output=True, text=True)
     if t.platform == "macos":
         subprocess.run(["strip", "-x", target], check=True)

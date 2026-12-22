@@ -252,10 +252,10 @@ def Declared (H : Hier) (k : Row) : Prop :=
   (H.struct? k.decl).isSome = true ∨ (H.enum? k.decl).isSome = true
 
 def Room (H : Hier) (fuel : Nat) (rows : Rows) : Prop :=
-  (∀ k ∈ rows, Declared H k) ∧ 16 * H.declCount ≤ rows.size + fuel
+  (∀ k ∈ rows, Declared H k) ∧ 16 * H.declCount () ≤ rows.size + fuel
 
 theorem rows_bound (wf : Shaped H) {rows : Rows}
-    (decl : ∀ k ∈ rows, Declared H k) : rows.size ≤ 16 * H.declCount := by
+    (decl : ∀ k ∈ rows, Declared H k) : rows.size ≤ 16 * H.declCount () := by
   obtain ⟨ds, len, all⟩ := wf.count
   let byId := fun d => [false, true].flatMap fun b => facets.map fun P => Row.mk d b P
   have nd : rows.toList.Nodup := by

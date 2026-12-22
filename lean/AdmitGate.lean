@@ -1,4 +1,5 @@
 import Admit
+import Front.Entry
 import Ops
 import CheckTotal
 
@@ -11,6 +12,7 @@ export missing from the lists below, a reachable panic, loop, `partial` or
 
 #assert_all_exports_covered [
   admit,
+  Front.front,
   Ops.addInt,
   Ops.subInt,
   Ops.mulInt,
@@ -33,9 +35,16 @@ export missing from the lists below, a reachable panic, loop, `partial` or
    ``Ops.notBool, ``Ops.eqBool, ``Ops.divisorOk, ``Ops.depthOk]
   [`CoreK, `CoreE, `KArtifact, `Admit, `Ops]
 
+-- Questions to the host are the one thing in it that is not Lean (Front/Ask.lean).
+#eval CheckTotal.assertCleanClosure [``Front.front] [`Front, `Language, `Types, `SyntaxKinds, `CoreK, `CoreE] [``Front.askHost]
+
 /-- info: 'admit' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms admit
+
+/-- info: 'Front.front' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Front.front
 
 /-- info: 'Ops.addInt' does not depend on any axioms -/
 #guard_msgs in

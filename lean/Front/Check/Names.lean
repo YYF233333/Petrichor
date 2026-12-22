@@ -523,8 +523,7 @@ def static (p : Site) (at_ : UInt32) (t : Named) (n : NameId) : J σ Thing := do
   | .type (.builtin b) =>
     match ← .fact (.hostMember (.builtin b) n) with
     | some (_, .enum_ bitfield) =>
-      return .type (← ofFacts (fun v => DeclView.enumNamed (some (v.builtinName b)) n bitfield)
-        fun _ _ f => by simp only [Front.builtinName_same f])
+      return .type (DeclView.enumNamed (some (Front.builtinName b)) n bitfield)
     | some (_, m) => host (.builtin b) m
     | none => word
   | .packedScene => cls (.engine Front.Word.PackedScene) []

@@ -187,7 +187,7 @@ def valueType (v : DeclView) (d : DeclId) : Syntax.Expr → Option View
   | .literal _ (.string _) => some (.builtin .string)
   | .literal _ (.bool _) => some (.builtin .bool)
   | .postfix _ (.name at_ n) [.member _ (some m), .call _ _] =>
-    if m.name == v.name "new" then
+    if m.name == Front.Word.new then
       match v.typeAt { decl := d } false (.name at_.id n) with | .ok t => some t.unnamed | _ => none
     else none
   | _ => none
@@ -202,7 +202,7 @@ def empty (v : DeclView) : Nat → DeclId → List DeclId
   | 0, _ => []
   | k + 1, c =>
     ((w.members c).filter fun m => (v.decl? m).any fun e =>
-      e.kind == .var && !e.static && !e.init && !v.marked e "late" && !v.marked e "onready" &&
+      e.kind == .var && !e.static && !e.init && !e.annotations.contains (v.name "late") && !e.annotations.contains (v.name "onready") &&
         (v.item (.type m .value)).any fun t => !Front.mayHave (v.env c) .default t.ty v) ++
     match v.item (.base c) with
     | some ⟨.script b, _⟩ => empty v k b
@@ -216,10 +216,7 @@ def work (v : DeclView) (m : Made) : (i : Item) → i.Ans × List Out.Diag
   | .cls c => header v (.cls c) m.source.interfaces
   | .iface i => header v (.iface i) m.source.interfaces
   | .type d p =>
-    if let some (_, i, x) := (m.wants w).find? (·.1 == p) then
-      let a := solveRelated v d p i x
-      (a.ans, a.diags)
-    else
+    if let some (_, _, .type _ t) := (m.wants w).find? (·.1 == p) then header v (.type d p) (.written t) else
     let value := match p with | .param i => (m.defaults[i]?).join | .value => m.init | _ => none
     match m.source.typeOf p, value with
     | some t, _ => header v (.type d p) (.written t)
@@ -386,7 +383,7 @@ def prelude : String :=
 
 /-- With the names of examples: only those, and with the texts of the errors. -/
 def main (args : List String) : IO UInt32 := do
-  let fixed := ["virtual"] ++ fixedNames ++ (List.range 8).map (s!"_{·}")
+  let fixed := words.toList ++ ["virtual"]
   let own ← IO.ofExcept (Toy.read prelude fixed.toArray 0)
   let host ← IO.ofExcept (Toy.read (← IO.FS.readFile (dir / "engine.txt")) own.names 0)
   let base : World := { made := own.made, engine := host.made, names := host.names, paths := [] }

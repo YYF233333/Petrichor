@@ -117,7 +117,7 @@ def nativeOf : Nat → ClassRef → J σ NameId
     | none =>
       match ← .fact (.hostClass (.script d)) with
       | some { base := some b, .. } => nativeOf k b
-      | _ => .fact (.name "Object")
+      | _ => return Front.Word.Object
 
 /-! ## The value of a type -/
 
@@ -130,8 +130,7 @@ def fileIs (k : InFile) (file : UInt32) (t : Ty) : J σ (Option Ty) := do
   match ← .fact (.resource none (← .fact (.path file))) with
   | .missing | .unknown | .script _ => return none
   | .scene root =>
-    let some_ : Ty := .cls (.engine (← .fact (.name "PackedScene"))) []
-    let scene : Ty := (root.map fun c => .packedScene (.cls c [])).getD some_
+    let scene : Ty := (root.map fun c => .packedScene (.cls c [])).getD (.cls (.engine Front.Word.PackedScene) [])
     match t, root with
     | .packedScene _, none => return none
     | _, _ => return if ← below [] scene t then none else some scene
@@ -355,7 +354,7 @@ def refusal (d : DeclId) (e : Decl) (native : NameId) : J σ (Option (Mount × L
   if !(← paramsAt d).isEmpty then return some (.generic, there)
   let own ← nativeOf (← walkBound) (.script d)
   if !(← below [] (.cls (.engine native) []) (.cls (.engine own) [])) then return some (.base, there)
-  if let some (i, _) ← nearestInit (← .fact (.name "_init")) (← walkBound) (.script d) [] then
+  if let some (i, _) ← nearestInit Front.Word._init (← walkBound) (.script d) [] then
     if (← decl? i).any (·.params.any fun p => !p.optional && !p.rest) then
       return some (.init, [.code (← placeOf i)])
   if native == own then return none
@@ -710,7 +709,7 @@ def autoload_6_6_2_4 (a : Front.Autoload) : J σ Unit := do
   let some e ← decl? d | return
   let at_ : Stand := .autoload (← .fact (.name a.name))
   let native ← nativeOf (← walkBound) (.script d)
-  if !(← below [] (.cls (.engine native) []) (.cls (.engine (← .fact (.name "Node"))) [])) then
+  if !(← below [] (.cls (.engine native) []) (.cls (.engine Front.Word.Node) [])) then
     .report ⟨.mount .base, at_, [.code (← placeOf d)]⟩
     return
   match ← refusal d e native with

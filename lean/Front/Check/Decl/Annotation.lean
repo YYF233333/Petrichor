@@ -100,7 +100,7 @@ def clash_2_5 (d : DeclId) (e : Decl) : J σ Unit := do
 /-- The class around `d`, or `d` itself if it is one, is below `Node`. -/
 def inNode (d : DeclId) (e : Decl) : J σ Bool := do
   let c := if e.kind == .cls then d else e.parent.getD d
-  below (← scopeEnv c) (.cls (.script c) ((← paramsAt c).map .param)) (.cls (.engine (← .fact (.name "Node"))) [])
+  below (← scopeEnv c) (.cls (.script c) ((← paramsAt c).map .param)) (.cls (.engine Front.Word.Node) [])
 
 /-- §2.2.3, §2.5: what each needs of the declaration that it stands before. `@late` waits for a
 value and has none, `@onready` has one and a node that gets ready. `@rpc`, `@parent` and `@owner`

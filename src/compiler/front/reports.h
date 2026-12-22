@@ -43,8 +43,14 @@ private:
 //   of the declaration or statement that it stands on, or by an
 //   `@warning_ignore_start` before it that no `@warning_ignore_restore` has ended
 //   (docs/spec 02 §2.5). An error never is.
-// - A name in one of these that leaves nothing out gets the hint `unused_ignore`, unless
-//   something in its reach has an error. This is the one report that is made here.
+// - Three reports are made here, because only this goes through all directives of a file
+//   in their order, those inside bodies too. Each stands at the name of one warning, so a
+//   directive can be right for one name and wrong for the next:
+//   - the hint `unused_ignore` for a name that leaves nothing out, unless something in its
+//     reach has an error;
+//   - the error `annotation` for a name in `@warning_ignore_start` that is off already;
+//   - the error `annotation` for a name in `@warning_ignore_restore` that is not off.
+//   A start without a restore lasts to the end of the file.
 // - In the order of base::sort_for_output.
 std::vector<base::Diagnostic> reports_of(uint32_t p_file, const Store &p_store, const Places &p_places, const outline::DeclFacts &p_decls);
 // Those of a scene or resource file, or without a file those of the autoloads.

@@ -216,8 +216,12 @@ def param : R Param := do
 
 def annotation : R Annotation := do
   let l ← loc
-  let n ← ident
-  if ← takes (.sign "(") then return .mk l (some n) true (← sepBy ")" expr)
+  let name ← word
+  let n : Ident := ⟨← nameId name, 0⟩
+  if ← takes (.sign "(") then
+    -- `T` in `@parent(T)` is a type for the parser too.
+    let arg : R Expr := if name == "parent" || name == "owner" then return .type (← loc) (← type) else expr
+    return .mk l (some n) true (← sepBy ")" arg)
   return .mk l (some n) false []
 
 /-! ## Declarations -/

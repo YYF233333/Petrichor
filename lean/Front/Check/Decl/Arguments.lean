@@ -77,7 +77,7 @@ def ArgKind.fits (k : ArgKind) (i : Nat) : ConstVal → J σ Bool
   | _ => pure false
 where
   isNode (s : String) : J σ Bool := do
-    let node : Ty := .cls (.engine (← .fact (.name "Node"))) []
+    let node : Ty := .cls (.engine Front.Word.Node) []
     for g in ← .fact (.global (← .fact (.name s))) do
       match g with
       | .decl d => if (← decl? d).any (·.kind == .cls) then
@@ -137,8 +137,8 @@ def marked (p : Part) (s : String) : Nat → DeclId → List View → J σ (Opti
 /-- §2.5, §6.6.2.3: what `@parent(T)` and `@owner(T)` name can be a node, and is below what the classes
 above name there. -/
 def nodeOf_2_5 (d : DeclId) (i : Nat) (p : Part) (s : String) (arg : Expr) : J σ Unit := do
-  let at_ : Place := ⟨.body ⟨d, .annotation i⟩, .node (Written.ofArg (← .fact (.name "preload")) arg).at_⟩
-  let node : Ty := .cls (.engine (← .fact (.name "Node"))) []
+  let at_ : Place := ⟨.body ⟨d, .annotation i⟩, .node (Written.ofArg Front.Word.preload arg).at_⟩
+  let node : Ty := .cls (.engine Front.Word.Node) []
   let Δ ← scopeEnv d
   match ← .item (.type d p) with
   | none => .stop (.item (.type d p))

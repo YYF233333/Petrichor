@@ -124,16 +124,11 @@ where
     | none => []
     | some t => declsIn t
 
-theorem language_same {v w : DeclView} (f : v.fact = w.fact) (s : String) : v.language s = w.language s := by
-  unfold DeclView.language DeclView.name
-  rw [f]
-
 /-- §2.4.1, §2.4.2: of `d` and the declarations around it those that not everyone can use, each
 with the class whose member it is. What belongs to a struct, an interface or an enum is as public
 as that is, and the class of a file is there for all, as are the two types of the language. -/
 def privates (d : DeclId) : J σ (List (DeclId × DeclId)) := do
-  if ← ofFacts (fun v => v.language "ConversionError" == d || v.language "CancelReason" == d)
-    (fun _ _ f => by simp only [language_same f]) then return []
+  if d == Front.conversionError || d == Front.cancelReason then return []
   let mut found := []
   let ds ← around d
   for (x, p) in ds.zip (ds.drop 1) do
@@ -211,7 +206,7 @@ def leaks_2_4_3 (d : DeclId) (e : Decl) (s : Head) : J σ Unit := do
   let named ← isAlias d e
   let trees := (if e.kind == .func then writtenBounds d s else []) ++
     (if ifaceIs then writtenIfaces d e s else []) ++
-    writtenParts d e s (← .fact (.name "preload")) named
+    writtenParts d e s Front.Word.preload named
   .each <|
     (trees.map fun (at_, w) => do discard (leaksIn mine at_ w)) ++
     (if named then [] else e.parts.filter fun q => (s.typeOf q).isNone).map fun q => do

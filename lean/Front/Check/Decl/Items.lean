@@ -10,7 +10,7 @@ that check expressions.
 
 namespace Check
 open Out Types
-open Front (DeclView Item Part Written)
+open Front (DeclView Item)
 
 /-- What a judge found, as the answer to an item. -/
 def answerOf {i : Item} {α : Type} (failed : i.Ans) (of : α → i.Ans) : Except Reason α × List Diag → Answer i
@@ -30,10 +30,5 @@ def declItem (v : DeclView) : (i : Item) → i.Source → Option (Answer i)
     | (.ok none, _) => none
     | found => some (answerOf none id found)
   | _, _ => none
-
-/-- `type d p` for the `p` that the `i`-th annotation of `d` tells, `@parent(arg)` or `@owner(arg)`. -/
-def solveRelated (v : DeclView) (d : DeclId) (p : Part) (i : Nat) (arg : Syntax.Expr) : Answer (.type d p) :=
-  let (ans, r) := v.solveType d p (.ofArg Front.Word.preload arg)
-  { ans, diags := r.errors.map fun (n, why) => ofWhy (.body ⟨d, .annotation i⟩) n why, because := r.because }
 
 end Check

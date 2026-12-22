@@ -34,7 +34,7 @@ def canExport (v : DeclView) (Δ : Env) (node : Bool) : Nat → Ty → Bool
     match t with
     | .variant | .packedScene _ | .enum_ (.engine ..) _ => true
     | .builtin b => isStored b
-    | .cls .. | .param _ => mayBeA v Δ (v.name "Resource") t || node && mayBeA v Δ (v.name "Node") t
+    | .cls .. | .param _ => mayBeA v Δ Front.Word.Resource t || node && mayBeA v Δ Front.Word.Node t
     | .enum_ (.script d) _ => !(v.decl? d).any (·.payload)
     | .struct_ d args =>
       (v.membersOf d .field).all fun f => canExport v Δ node n ((v.partTy f.2 .value).subst ((v.scopeIds d).zip args))
@@ -78,9 +78,9 @@ theorem canExport_back {Δ : Env} {node : Bool} : ∀ (n : Nat) {s t : Ty}, Doub
     · rfl
     · rfl
     · exact k
-    · simp only [Bool.or_eq_true, Bool.and_eq_true, Front.name_same h.facts] at k ⊢
+    · simp only [Bool.or_eq_true, Bool.and_eq_true] at k ⊢
       exact k.imp (mayBeA_back h) fun ⟨a, b⟩ => ⟨a, mayBeA_back h b⟩
-    · simp only [Bool.or_eq_true, Bool.and_eq_true, Front.name_same h.facts] at k ⊢
+    · simp only [Bool.or_eq_true, Bool.and_eq_true] at k ⊢
       exact k.imp (mayBeA_back h) fun ⟨a, b⟩ => ⟨a, mayBeA_back h b⟩
     · rw [Front.decl_same h.facts]; exact k
     · rename_i d args

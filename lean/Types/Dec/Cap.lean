@@ -237,6 +237,6 @@ end Capability
 open Capability in
 /-- Decides `Has`. Each row is opened once, with a slot for each kind and facet. -/
 def has (H : Hier) (Δ : Env) (P : Facet) (t : Ty) : Bool :=
-  run H Δ (16 * H.declCount) ∅ ∅ [⟨none, fun _ => ⟨none, P, t⟩⟩]
+  run H Δ (16 * H.declCount ()) ∅ ∅ [⟨none, fun _ => ⟨none, P, t⟩⟩]
 
 end Types

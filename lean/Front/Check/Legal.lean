@@ -123,7 +123,7 @@ def argsMeet_2_7_2_1 (at_ : Spelt) (Δ : Env) (of : Written) (args : List Writte
       b.uppers.map (fun u => upper_2_7_2_1 Δ at_ t (u.ty.subst σ')) ++ b.caps.map (cap_2_7_2_1 Δ at_ t)
   | .packedScene =>
     .each <| args.map fun w => do
-      upper_2_7_2_1 Δ ⟨p, .node w.at_⟩ (← typeBy why sc false w) (.cls (.engine (← .fact (.name "Node"))) [])
+      upper_2_7_2_1 Δ ⟨p, .node w.at_⟩ (← typeBy why sc false w) (.cls (.engine Front.Word.Node) [])
   | _ => return
 
 /-! ## Two constraints of one parameter -/
@@ -207,7 +207,7 @@ def heads (d : DeclId) (e : Decl) (h : Head) : J σ Unit := do
   let Δ ← scopeEnv d
   let named ← isAlias d e
   .each <| constraints_2_7_3_1 d Δ h ::
-    (written d e h (← .fact (.name "preload")) named).flatMap fun (at_, w) => (applied w).map fun (of, args) =>
+    (written d e h Front.Word.preload named).flatMap fun (at_, w) => (applied w).map fun (of, args) =>
       argsMeet_2_7_2_1 at_ Δ of args
 
 end
@@ -231,7 +231,7 @@ def notLegal (v : DeclView) (d : DeclId) (e : Decl) (h : Head) : List Reason :=
       | _ => [])).filter
     fun i => i.failed (v.item i)
   failed.map .item ++
-  ((written d e h (v.name "preload") (v.aliased d e).isSome).filterMap fun (at_, w) =>
+  ((written d e h Front.Word.preload (v.aliased d e).isSome).filterMap fun (at_, w) =>
     match (lawful v).resolve at_.scope at_.find w with
     | .error (.quiet (.item (.alias k _))) => if v.item (.legal k) then none else some (.item (.legal k))
     | _ => none) ++
