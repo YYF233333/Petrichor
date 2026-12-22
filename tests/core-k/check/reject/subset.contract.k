@@ -3,7 +3,7 @@ storage child(Node): Node
 request release(Node) take [0] yields releases { reply() }
 request make(int) yields { made(Node) failed(Fault) }
 request wait(Node) borrow [0] yields { reply(Ticket[int]) }
-contract sum(int) -> (int) pre [nonzero(#0)] { ok }
+contract sum(int) -> (int) pre nonzero(#0) else Zero { ok }
 contract adopt(Node, int) -> (int) ctx run final { ok fault stop }
 block sum loop uses [n]
 block sum body uses [n, i, acc]

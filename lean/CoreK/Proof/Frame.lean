@@ -53,18 +53,18 @@ theorem Env.InCtx.eval {env : Env} {ec : ExecCtx} {as : List Atom} {vs : List Va
 only depend on families that statements cannot write. -/
 structure Fact.Scoped (cx : Ctx) (b i : Nat) (f : Fact) : Prop where
   scope : ∀ y ∈ f.vars, cx.inScope b i y = true
-  read : ∀ s ls, CArg.read s ls ∈ f.args.toList →
+  read : ∀ s ts ls, CArg.read s ts ls ∈ f.args.toList →
     ∃ sto, cx.p.storageNamed s = some sto ∧ sto.access = .read
 
 theorem Fact.scoped_of {cx : Ctx} {b i : Nat} {f : Fact}
     (hv : ∀ y, CArg.var y ∈ f.args.toList → cx.inScope b i y = true)
-    (hr : ∀ s ls, CArg.read s ls ∈ f.args.toList →
+    (hr : ∀ s ts ls, CArg.read s ts ls ∈ f.args.toList →
       (∃ sto, cx.p.storageNamed s = some sto ∧ sto.access = .read) ∧
       ∀ y, Atom.var y ∈ ls.toList → cx.inScope b i y = true) : f.Scoped cx b i := by
-  refine ⟨fun y hy => ?_, fun s ls h => (hr s ls h).1⟩
-  rcases mem_vars.mp hy with h | ⟨s, ls, h, hm⟩
+  refine ⟨fun y hy => ?_, fun s ts ls h => (hr s ts ls h).1⟩
+  rcases mem_vars.mp hy with h | ⟨s, ts, ls, h, hm⟩
   · exact hv y h
-  · exact (hr s ls h).2 y hm
+  · exact (hr s ts ls h).2 y hm
 
 /-- The result of an earlier check still describes its fact at the current store. -/
 def ValAt (cx : Ctx) (b j : Nat) (store : Store) (env : Env) : Prop :=
@@ -168,7 +168,7 @@ theorem block_facts {cx : Ctx} {b : Nat} (hsites : validateSites cx = .ok ()) (h
     apply Fact.scoped_of
     · intro y hy
       exact hall _ (Array.mem_def.mpr hy)
-    · intro s ls hm
+    · intro s ts ls hm
       have := hall _ (Array.mem_def.mpr hm)
       simp only [Bool.and_eq_true, Array.all_eq_true_iff_forall_mem] at this
       obtain ⟨sto, hsto, ha⟩ := option_getD_map_true this.1

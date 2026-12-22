@@ -36,8 +36,8 @@ theorem Rel.after_write {eid : Nat} (G : Good p eid) {b i : Nat} {S : List VarId
       f.test p store' fr.env = f.test p store fr.env := by
     intro j f hsc
     apply Fact.test_congr (fun _ _ => rfl)
-    intro s ls hr
-    obtain ⟨st, hn, ha⟩ := hsc.read s ls hr
+    intro s ts ls hr
+    obtain ⟨st, hn, ha⟩ := hsc.read s ts ls hr
     obtain ⟨n, hn, hget⟩ := Option.bind_eq_some_iff.mp hn
     have hlt := (Array.getElem?_eq_some_iff.mp hget).1
     have hn32 : (UInt32.ofNat n).toNat = n := by
@@ -78,13 +78,13 @@ theorem checkOk_scoped {cx : Ctx} {b i : Nat} {S : List VarId} {f : Fact}
     obtain ⟨k, hk⟩ := hall _ hy
     simp only [Ctx.cargOk, Ctx.atomKindOk, Bool.and_eq_true] at hk
     exact hk.1.1.1
-  · intro s ls hm
+  · intro s ts ls hm
     obtain ⟨k, hk⟩ := hall _ hm
     simp only [Ctx.cargOk] at hk
     split at hk
     · rename_i st hst
       simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hk
-      refine ⟨⟨st, hst, hk.1.1.1⟩, fun y hy => ?_⟩
+      refine ⟨⟨st, hst, hk.1.1.1.2⟩, fun y hy => ?_⟩
       obtain ⟨j, hj, he⟩ := Array.mem_iff_getElem.mp (Array.mem_def.mpr hy)
       have := (hk.2 j (List.mem_range.mpr hj)).1.1
       simp only [Array.getElem?_eq_getElem hj, Option.getD_some, he, Ctx.lendOk,
@@ -179,7 +179,7 @@ theorem rel_define {eid : Nat} (G : Good p eid) {b i : Nat} {S S' : List VarId} 
       obtain ⟨hsc, heq⟩ := hrel.vals j hj x' ty f hs
       refine ⟨hsc, ?_⟩
       rw [hkeep x' (j + 1) hj (inScope_stmt (site_of_stmt G hs)), heq,
-        Fact.test_congr (fun y hy => hkeep y j (Nat.le_of_lt hj) (hsc.scope y hy)) (fun _ _ _ => rfl)]
+        Fact.test_congr (fun y hy => hkeep y j (Nat.le_of_lt hj) (hsc.scope y hy)) (fun _ _ _ _ => rfl)]
     · exact hval
 
 /-- The holdings named before statement `i` do not mention its result. -/
@@ -434,7 +434,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         intro e; subst e
         have := hsc.scope _ hy
         rw [not_inScope_stmt hsite] at this; cases this
-      rw [Fact.test_congr keep (fun _ _ _ => rfl)]
+      rw [Fact.test_congr keep (fun _ _ _ _ => rfl)]
       rfl
   | load x ty op args =>
     simp only [Stmt.dst, Stmt.ty] at hsite hty

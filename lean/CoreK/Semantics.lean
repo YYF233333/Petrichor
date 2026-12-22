@@ -82,7 +82,7 @@ def Pre.holds (p : Program) (store : Store) (vs : List Value) (pr : Pre) : Bool 
     | .lit l => l.value
   let leaf : PLeaf → Option Value
     | .val a => arg a
-    | .read s ls => (ls.mapM arg).bind (p.readSlot store s)
+    | .read s _ ls => (ls.mapM arg).bind (p.readSlot store s)
   match pr.args.mapM leaf with
   | some ws => predHolds pr.check ws
   | none => false
@@ -139,6 +139,8 @@ inductive Stuck where
   | badValue
   /-- The host answered outside its contract. -/
   | badInput
+  /-- A form that has no semantics yet. -/
+  | pending
   deriving Repr, BEq, DecidableEq, Inhabited
 
 inductive Status where
@@ -194,10 +196,9 @@ def enter (eid : Nat) (vs : List Value) (taken : List UInt64) : Frame :=
 
 /-- The value of fact argument `a` in a frame: a read gives the slot's content. -/
 def CArg.value (p : Program) (store : Store) (env : Env) : CArg → Option Value
-  | .pos _ => none
   | .var x => env.get x
   | .lit l => l.value
-  | .read s ls => (evalAtoms env ls.toList).bind (p.readSlot store s)
+  | .read s _ ls => (evalAtoms env ls.toList).bind (p.readSlot store s)
 
 /-- Fact `f` holds in a frame. A read of an `Empty` slot makes it false. -/
 def Fact.test (p : Program) (store : Store) (env : Env) (f : Fact) : Bool :=
@@ -209,7 +210,7 @@ def Fact.test (p : Program) (store : Store) (env : Env) (f : Fact) : Bool :=
 def Fact.vars (f : Fact) : List VarId :=
   f.args.toList.flatMap fun
     | .var x => [x]
-    | .read _ ls => ls.toList.filterMap fun
+    | .read _ _ ls => ls.toList.filterMap fun
       | .var x => some x
       | .lit _ => none
     | _ => []
@@ -329,7 +330,7 @@ def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State
       match findArm arms tag with
       | none => st.stuck .noArm
       | some arm => move (takeArm p fr arm payload []) st.store
-  | .call (.var _) _ _ _ => st.stuck .badOp
+  | .call (.var _) _ _ _ | .call (.slot _) _ _ _ => st.stuck .pending
   | .call (.op o) args _ _ =>
     match p.entries[o.ref.toNat]? with
     | none => st.stuck .noEntry

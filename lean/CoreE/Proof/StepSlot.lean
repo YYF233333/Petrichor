@@ -444,7 +444,7 @@ private theorem locator_test {p : Program} {pr : Pre} {vals : List Value}
     | .lit lit => lit.value
   let leaf (vs : List Value) : PLeaf → Option Value
     | .val a => arg vs a
-    | .read name ls => (ls.mapM (arg vs)).bind (p.readSlot store name)
+    | .read name _ ls => (ls.mapM (arg vs)).bind (p.readSlot store name)
   have same (a : PArg) (k : Kind) (ha : p.pargOk sto.locators k a = true) :
       arg vals.dropLast a = arg vals a := by
     cases a with
@@ -476,7 +476,7 @@ private theorem locator_test {p : Program} {pr : Pre} {vals : List Value}
     obtain ⟨k, hk⟩ := hok a ha
     cases a with
     | val a => exact same a k hk
-    | read name ls =>
+    | read name ts ls =>
       simp only [Program.leafOk] at hk
       split at hk
       next family _ =>
@@ -502,7 +502,7 @@ private theorem swap_pres (S : Setting cx ke T W eid es h)
     sto.pres.all (·.holds (kprog cx es) st.store (args.dropLast.map EV.v)) = true := by
   have sig := S.sigma
   simp only [checkSigma, Except.bind_unit_ok, req_ok] at sig
-  obtain ⟨_, _, _, _, _, rows, _⟩ := sig
+  obtain ⟨_, _, _, _, _, _, rows, _⟩ := sig
   have row := forIdx_ok rows s.toNat (Array.getElem?_eq_some_iff.mp hs).choose
   simp only [Except.bind_unit_ok, req_ok, hs, Option.getD_some] at row
   change sto.pres.all (·.holds cx.sig st.store (args.dropLast.map EV.v)) = true
