@@ -1,7 +1,7 @@
 import Front.Ok
 import Front.Side
 import Front.Code
-import Front.Quiet
+import Front.Judge
 
 /-
 What each call of the front end gives back, and what holds of it.
@@ -82,6 +82,9 @@ this:
 - `broken` are the files in which the parser has reported an error. A tree that
   is not whole (`Syntax.Raw.isWhole`) is in one, and so is a declaration with
   something skipped among its members.
+
+Beside what is said here of one output, each call is `Quiet`: with its trees
+fixed, as a function of the view.
 
 Until the checker's part is proved, tests run `bodyChecks` on every output. -/
 

@@ -10,3 +10,4 @@ import Front.Proof.Sample
 import Front.Out
 import Front.OutSample
 import Front.Proof.OutSample
+import Front.Proof.Judge

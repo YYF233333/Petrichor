@@ -183,7 +183,7 @@ it names, or keeps what is below that. -/
 inductive Shows (H : Hier) (Δ : Env) : Ty → Ty → Prop where
   | refl (t : Ty) : Shows H Δ t t
   | some {s t : Ty} : Shows H Δ s t → Shows H Δ (.option s) t
-  | is_ {s t u : Ty} : t.isTarget = true → Testable H Δ s.peel.2 t → Shows H Δ t u → Shows H Δ s u
+  | is_ {s t r u : Ty} : CastsTo H Δ s t r → Shows H Δ t u → Shows H Δ s u
 
 /-- What a row says of its name. -/
 structure Use.True_ (v : DeclView) (Δ : Env) (rs : List Raw) (locals : List Local) (u : Use) : Prop where

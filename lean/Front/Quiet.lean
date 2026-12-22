@@ -22,6 +22,12 @@ Then whatever it reports, it reports too once the error is repaired, however tha
 is done (`given_mono`): it never read anything that the repair changes. And its
 reason is always that of an answer it asked for (`given_error`).
 
+Every call of the front end has to be `Out.Quiet` in what it reports. For one
+made of judgements that is `reports_quiet`. A checker that keeps a state, as that
+of a body does, is written in the form of `Front.Judge`, where the same follows
+from how it is put together (`Out.Move.is_quiet`), and the few places where a
+step has to be shown to keep it are arguments that are proofs.
+
 What follows for the cases that are not a missing answer:
 
 - **Flow.** Behind a gap (`Out.Code.gap`) control goes on, and everything the

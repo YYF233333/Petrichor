@@ -119,7 +119,7 @@ inductive Issue where
   | taken (name : NameId)
   /-- `new` for a method (§2.2). -/
   | reserved (name : NameId)
-  /-- No file is there (§6.3.4). -/
+  /-- No file is there (§6.6.3). -/
   | noFile (path : String)
   -- Types as written (§2.6, §2.7)
   | notType
@@ -165,7 +165,8 @@ inductive Issue where
   | noOperator (op : BinaryOp) (left right : Ty)
   | noUnary (op : UnaryOp) (operand : Ty)
   | notTestable (is target : Ty)
-  /-- `T?`, `void` or a type parameter after `is` or `as` (§3.1.3). -/
+  /-- After `is` or `as`: `T?`, `void`, or a type parameter that no class or
+  interface bounds (§3.1.3). -/
   | badTarget (type : Ty)
   -- Calls (§3.3, §3.5.4)
   | notCallable (type : Ty)
