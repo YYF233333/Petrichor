@@ -20,17 +20,6 @@ section
 variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
   {σ : Nat → VarId} {st : State} {c : Cfg} {fr : CoreK.Frame} {vs : List EVar}
 
-private theorem eraseDups_sublist_nodup (ls : List Label) :
-    ls.eraseDups.Sublist ls ∧ ls.eraseDups.Nodup := by
-  match ls with
-  | [] => simp
-  | a :: as =>
-    have : (as.filter fun b => !(b == a)).length < as.length + 1 :=
-      Nat.lt_succ_of_le (List.length_filter_le _ _)
-    obtain ⟨hs, hn⟩ := eraseDups_sublist_nodup (as.filter fun b => !(b == a))
-    rw [List.eraseDups_cons, List.nodup_cons]
-    exact ⟨(hs.trans List.filter_sublist).cons_cons a, by simp [List.mem_eraseDups], hn⟩
-termination_by ls.length
 
 private theorem scope_join {e : EEntry} {ls : List Label}
     {defs : List (Label × List JParam × Expr)} {x : Expr}

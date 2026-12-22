@@ -264,23 +264,13 @@ private theorem resolve_all {ys : List EVar}
           · exact ⟨eq, held⟩
           · exact ha p hm
 
-private theorem dedup (ls : List VarId) : ls.eraseDups.Sublist ls ∧ ls.eraseDups.Nodup := by
-  match ls with
-  | [] => simp
-  | a :: as =>
-    have : (as.filter fun b => !(b == a)).length < as.length + 1 :=
-      Nat.lt_succ_of_le (List.length_filter_le _ _)
-    obtain ⟨hs, hn⟩ := dedup (as.filter fun b => !(b == a))
-    rw [List.eraseDups_cons, List.nodup_cons]
-    exact ⟨(hs.trans List.filter_sublist).cons_cons a, by simp [List.mem_eraseDups], hn⟩
-termination_by ls.length
 
 -- Every name in a mode was resolved. Thus the default in `modeOf` cannot
 
 -- introduce a position absent from the duplicate check.
 private theorem once {d : Defn} (hks : ks.map Prod.fst = atNames ds) (hd : d ∈ ds)
     (hu : uniqueAt ks d = true) (v : VarId) : (modes ks d.2.1).count (.at v) ≤ 1 := by
-  obtain ⟨sub, nd⟩ := dedup (positions ks d.2.1)
+  obtain ⟨sub, nd⟩ := eraseDups_sublist_nodup (positions ks d.2.1)
   rw [sub.eq_of_length (beq_iff_eq.mp hu)] at nd
   suffices (modes ks d.2.1).count (.at v) = (positions ks d.2.1).count v by
     rw [this]
@@ -1141,7 +1131,7 @@ private theorem gen_join_ok {x : Expr} (hf : GenFreshGoal) (hc : c.ctl = .eval (
   have lt : b.toNat < s₀.blocks.size := by omega
   have w₀ := w.mono r.grow.names_le r.grow.blocks
   have wl := wf_live (wf_base w₀ ks)
-  have nd : live.Nodup := (dedup _).2
+  have nd : live.Nodup := (eraseDups_sublist_nodup _).2
   have p := plan_all r.ok w₀ wl hp
   have wp := w₀.mono p.grow.names_le p.grow.blocks
   have bound := wl.mono p.grow

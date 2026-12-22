@@ -21,20 +21,6 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
 
 variable {s : UInt32} {t : Nat} {cv z : VarId} {n : PlanNext} {next : SPlanNext} {co : Cfg}
 
-private theorem impl_plan {ss : List Stmt} {ed : Edge}
-    (hi : Impl cx ke T W c ss ed) (hc : c.ctl = .plan cv s next) :
-    ss = [] ∧ ∃ i go r chk co, ed = .case (.var cv)
-      #[{ tag := "sync", binds := #[i], target := { block := go, args := #[] } },
-        { tag := "run", binds := #[r], target := { block := chk, args := #[.var r] } }] ∧
-      i ∉ c.live ∧ Params ke T go.toNat [] ∧ W go.toNat = some co ∧ PlanGo cx c next co := by
-  cases hi with
-  | silent hs => cases hs <;> simp_all
-  | plan he _ _ _ hi _ _ _ _ _ _ _ _ _ hp hw hgo _ _ =>
-    rw [hc] at he
-    cases he
-    exact ⟨rfl, _, _, _, _, _, rfl, hi, hp, hw, hgo⟩
-  | _ => simp_all
-
 private theorem sync_go (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
     (hs : st.status = ks.status) (hstore : st.store = ks.store) (hstack : ks.stack = [fr])
     (hrun : ks.status = .run) (hc : c.ctl = .plan cv s next)

@@ -131,6 +131,61 @@ end
 
 section
 
+variable {T : VarId → TyId} {args : List Atom} {ps V : List VarId}
+
+/-- Where a block entered with `args` for its parameters `ps` reads an atom of
+the arriving frame: in place where the atom is kept (`V`), else at the
+parameter it went to. Fresh, distinct parameters give each place one source. -/
+inductive Arrives (V : List VarId) (args : List Atom) (ps : List VarId) : Atom → Atom → Prop
+  | keep {a : Atom} : (∀ z, a = .var z → z ∈ V) → Arrives V args ps a a
+  | param {a : Atom} {y : VarId} : (a, y) ∈ args.zip ps → Arrives V args ps a (.var y)
+
+theorem arrive_source (fresh : ∀ y ∈ ps, y ∉ V) (nd : ps.Nodup) {a a' d : Atom}
+    (h : Arrives V args ps a d) (h' : Arrives V args ps a' d) : a = a' := by
+  cases h with
+  | keep hk =>
+    cases h' with
+    | keep => rfl
+    | param hp => exact absurd (hk _ rfl) (fresh _ (List.of_mem_zip hp).2)
+  | param hp =>
+    cases h' with
+    | keep hk => exact absurd (hk _ rfl) (fresh _ (List.of_mem_zip hp).2)
+    | param hp' =>
+      obtain ⟨i, hi, ei⟩ := List.mem_iff_getElem.mp hp
+      obtain ⟨j, hj, ej⟩ := List.mem_iff_getElem.mp hp'
+      rw [List.getElem_zip, Prod.mk.injEq] at ei ej
+      have e := nd.eq_of_getElem_eq _ _ (ei.2.trans ej.2.symm)
+      subst j
+      exact ei.1.symm.trans ej.1
+
+theorem arrive_eval {env : Env} {ws : List Value} (he : evalAtoms env args = some ws)
+    (bound : ∀ y ∈ ps, y.toNat < env.size) (fresh : ∀ y ∈ ps, y ∉ V) (nd : ps.Nodup)
+    {a d : Atom} (h : Arrives V args ps a d) :
+    evalAtom (env.bind ps ws) d = evalAtom env a := by
+  cases h with
+  | keep hk => exact evalAtom_bind_not_mem fun z hz hm => fresh z hm (hk z hz)
+  | param hp =>
+    obtain ⟨i, hi, ei⟩ := List.mem_iff_getElem.mp hp
+    rw [List.getElem_zip, Prod.mk.injEq] at ei
+    obtain ⟨hlen, hval⟩ := evalAtoms_spec he
+    simp only [List.length_zip, Nat.lt_min] at hi
+    have hw : i < ws.length := hlen.symm ▸ hi.1
+    rw [← ei.1, ← ei.2, evalAtom, hval i hi.1 hw]
+    exact Env.get_bind_at hi.2 hw bound fun _ hj => nd.eq_of_getElem_eq hj hi.2
+
+theorem arrive_type (ht : VarsTyped T args (ps.map T)) {x y : VarId}
+    (h : Arrives V args ps (.var x) (.var y)) : T x = T y := by
+  cases h with
+  | keep => rfl
+  | param hp =>
+    refine ht.2 (.var x, T y) ?_ x rfl
+    rw [List.zip_map_right]
+    exact List.mem_map_of_mem hp
+
+end
+
+section
+
 variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
   {c co : Cfg} {sE : State} {fr : CoreK.Frame} {σ : Nat → VarId} {vs : List EVar}
   {b : BlockId} {live0 as args : List Atom} {ps V : List VarId}
@@ -315,19 +370,28 @@ theorem plan_cases (A : Agrees cx ke T W eid σ st c fr vs) :
         · exact Or.inr ⟨cv, UInt32.ofNat i, n, by simp [planVar, LCx.sig, hslot, hcv, hr], Or.inl ⟨hno, hv⟩⟩
         · exact Or.inl ⟨by simp [planVar, hr], hno⟩
 
+theorem impl_plan {cv : VarId} {s : UInt32} {next : SPlanNext} {ss : List Stmt} {ed : Edge}
+    (hi : Impl cx ke T W c ss ed) (hc : c.ctl = .plan cv s next) :
+    ss = [] ∧ ∃ i go r chk co, ed = .case (.var cv)
+      #[{ tag := "sync", binds := #[i], target := { block := go, args := #[] } },
+        { tag := "run", binds := #[r], target := { block := chk, args := #[.var r] } }] ∧
+      i ∉ c.live ∧ Params ke T go.toNat [] ∧ W go.toNat = some co ∧ PlanGo cx c next co := by
+  cases hi with
+  | silent hs => cases hs <;> simp_all
+  | plan he _ _ _ hi _ _ _ _ _ _ _ _ _ hp hw hgo _ _ =>
+    rw [hc] at he
+    cases he
+    exact ⟨rfl, _, _, _, _, _, rfl, hi, hp, hw, hgo⟩
+  | _ => simp_all
+
 theorem impl_plan_ret {ss : List Stmt} {ed : Edge} {cv : VarId} {s : UInt32} {as : List Atom}
     (hi : Impl cx ke T W c ss ed) (hc : c.ctl = .plan cv s (.ret as)) :
     ss = [] ∧ ∃ i go t chk, ed = .case (.var cv)
       #[{ tag := "sync", binds := #[i], target := { block := go, args := #[] } },
         { tag := "run", binds := #[t], target := { block := chk, args := #[.var t] } }] ∧
       i ∉ c.live ∧ Params ke T go.toNat [] ∧ W go.toNat = some { c with ctl := .ret as } := by
-  cases hi with
-  | silent hs => cases hs <;> simp_all
-  | plan he _ _ _ hi _ _ _ _ _ _ _ _ _ hp hw hgo _ _ =>
-    rw [hc] at he
-    cases he
-    exact ⟨rfl, _, _, _, _, rfl, hi, hp, hw.trans (congrArg some hgo)⟩
-  | _ => simp_all
+  obtain ⟨h0, i, go, r, chk, _, he, hi, hp, hw, hgo⟩ := impl_plan hi hc
+  exact ⟨h0, i, go, r, chk, he, hi, hp, hw.trans (congrArg some hgo)⟩
 
 end
 
