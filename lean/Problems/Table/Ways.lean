@@ -130,7 +130,7 @@ end
 
 def size (m : Step) : Nat :=
   let s := after [boolT, strT] m
-  count (Emit.finish s.code.leads (s.code.fold (.values [])))
+  count (s.code.finish (.values []))
 
 #guard unfit [boolT, strT] (chain 300) = none
 #guard unfit [boolT, strT] (nest 250) = none

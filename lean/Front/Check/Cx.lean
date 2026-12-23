@@ -67,7 +67,8 @@ variable (c : Cx)
 
 @[inline] def site : Site := c.here.site
 @[inline] def at_ (n : UInt32) : Place := ⟨c.site.piece, .node n⟩
-@[inline] def loc (n : UInt32) : CoreK.Loc := .code c.decl (some .func) (.node n)
+@[inline] def loc (n : UInt32) : CoreK.Loc :=
+  .code c.decl (match c.site.piece with | .body b => some b.role | .decl _ => none) (.node n)
 @[inline] def where_ : Where := { piece := c.site.piece, Δ := c.Δ }
 
 /-! ## Values where they are wanted -/

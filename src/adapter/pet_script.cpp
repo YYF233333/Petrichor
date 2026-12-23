@@ -55,9 +55,17 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 	info.set_func = [](GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name, GDExtensionConstVariantPtr p_value) -> GDExtensionBool {
 		PetInstance *instance = self(p_instance);
 		const Member *m = instance->script->member(as_name(p_name));
-		std::vector<Slot> value;
-		if (!m || !Runtime::to_slots(*instance->script->image, m->content, *reinterpret_cast<const Variant *>(p_value), value)) {
+		if (!m) {
 			return false;
+		}
+		const exec::Image &image = *instance->script->image;
+		const Variant &given = *reinterpret_cast<const Variant *>(p_value);
+		std::vector<Slot> value;
+		if (!Runtime::to_slots(image, m->content, given, value)) {
+			// Answered here, so that the engine looks no further; the writer goes on (spec §6.3.2).
+			const String what = vformat("member %s: %s takes no %s %s", m->name, godot_string(image.type_text(m->content)), Variant::get_type_name(given.get_type()), given.stringify());
+			Runtime::get().report(image, Runtime::fault("WriteRefused"), what.utf8().get_data());
+			return true;
 		}
 		Slot *cell = instance->members.get() + m->offset;
 		std::memcpy(cell, value.data(), sizeof(Slot) * m->width);
@@ -349,7 +357,14 @@ bool PetScript::read(std::string &r_error) {
 	const std::string bridge = cls + ".extends.";
 	for (uint32_t i = 0; i < p.entries.size(); i++) {
 		const std::string &name = image->entry(i).name;
-		if (starts_with(name, bridge) && name.find('.', bridge.size()) == std::string::npos) {
+		const size_t dot = starts_with(name, bridge) ? name.find('.', bridge.size()) : std::string::npos;
+		// C.extends.p.set of a property p with a setter: a write by the engine
+		// would go past it into the slot.
+		if (const std::string part = dot == std::string::npos ? "" : name.substr(dot + 1); part == "get" || part == "set") {
+			r_error = "the engine can reach " + name.substr(bridge.size(), dot - bridge.size()) + " of " + cls + ", and this run time does not run its " + part + "ter yet";
+			return false;
+		}
+		if (starts_with(name, bridge) && dot == std::string::npos) {
 			if (!enterable(i)) {
 				return false;
 			}

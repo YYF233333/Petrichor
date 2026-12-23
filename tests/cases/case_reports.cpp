@@ -4,7 +4,7 @@
 //
 // LIBRARY is the Lean library (`scons lean_library`). Without it only the parser speaks.
 // PROGRAMS is a folder that gets the Core-E of each file without an error that has a program,
-// as NAME/PATH.e.
+// as NAME/PATH.e, and a line `none PROJECT PATH WHY...` for each that has none.
 // PROJECTS is a file with one entry after the other:
 //
 //     project NAME
@@ -166,7 +166,12 @@ private:
 				const std::string_view path = project_->tables().paths.text(script.outline->file);
 				front::wire::Bytes program;
 				ended = solver.unit(file, go, program);
-				if (!path.empty() && !program.empty()) {
+				const std::string_view text(reinterpret_cast<const char *>(program.data()), program.size());
+				if (text.substr(0, 5) == "none\n") {
+					std::string why(text.substr(5));
+					std::replace(why.begin(), why.end(), '\n', '\t');
+					std::printf("none\t%s\t%.*s\t%s\n", p_project.name.c_str(), int(path.size()), path.data(), why.c_str());
+				} else if (!path.empty() && !program.empty()) {
 					const std::filesystem::path to = std::filesystem::path(programs_) / p_project.name / (std::string(path.substr(6)) + ".e");
 					std::filesystem::create_directories(to.parent_path());
 					std::ofstream(to, std::ios::binary).write(reinterpret_cast<const char *>(program.data()), std::streamsize(program.size()));
