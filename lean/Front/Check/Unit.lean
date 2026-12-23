@@ -284,7 +284,9 @@ def start (c : DeclId) : M Unit := do
   made N (N.row (Rows.key `start c)) [] .void fun _ => do
     for (x, e) in members v c do
       if isStored v x e || (e.kind == .var && e.static && !isMarked v e "late") then alone do
-        if let some ⟨t, val⟩ ← begun v N x e none then Rows.writeStatic N x (t := t) val .none
+        if let some val ← begun v N x e none then
+          let ⟨t, val⟩ ← if e.kind == .const then Rows.frozen N .none val else pure val
+          Rows.writeStatic N x (t := t) val .none
     for (d, e) in members v c do
       if e.kind == .func && e.name == some Front.Word._static_init then
         let _ ← (Rows.call d .entry none { req := [], result := .void } [] N).run N .nil .none
