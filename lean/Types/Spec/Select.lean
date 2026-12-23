@@ -53,16 +53,31 @@ inductive Named (C : Type) where
   /-- `super.m()`, and `super()` within `m`. -/
   | above
 
+/-- What a call stands in. A closure is like what it stands in. -/
+inductive CallSite where
+  /-- A method of an object, the first value of a member, or an accessor. -/
+  | object
+  /-- A static method, or an accessor of a static property. -/
+  | static
+  /-- What runs once, for its own class: the first value of a static variable, and
+  `_static_init`. -/
+  | once
+  deriving DecidableEq, Repr
+
 /-- The class whose method `m` runs, or `none` where the call is refused.
 `written` are the classes from the one in which the call is written, and
-`actual` from the one that the object really is of. In a static method there
-is no object, and `actual` says nothing. A closure is like what it stands in. -/
-def callee {C : Type} (written actual : Chain C) (inStatic : Bool) (n : Named C) (m : NameId) : Option C :=
+`actual` from the one that the object really is of; without an object it says
+nothing. `again`: a class of the project below the one in which the call is
+written declares `m` again. -/
+def callee {C : Type} (written actual : Chain C) (place : CallSite) (again : Bool) (n : Named C) (m : NameId) : Option C :=
   let onlyStatic (cs : Chain C) := (cs.find m).filter fun f => f.2.static
   match n with
   | .ofClass cs => (onlyStatic cs).map (·.1)
   | .ofValue => (actual.find m).map (·.1)
-  | .bare => ((if inStatic then onlyStatic written else actual.find m)).map (·.1)
-  | .above => ((if inStatic then onlyStatic written.tail else Chain.find written.tail m).filter (·.2.body)).map (·.1)
+  | .bare => match place with
+    | .object => (actual.find m).map (·.1)
+    | .static => if again then none else (onlyStatic written).map (·.1)
+    | .once => (onlyStatic written).map (·.1)
+  | .above => ((if place ≠ .object then onlyStatic written.tail else Chain.find written.tail m).filter (·.2.body)).map (·.1)
 
 end Types

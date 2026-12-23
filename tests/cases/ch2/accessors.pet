@@ -17,9 +17,9 @@ class Lamp:
 		print("read")
 		return level
 
-	func write_wish(v: int, extra: int = 100) -> void:
+	func write_wish(v: int) -> void:
 		print("write ", v)
-		wish = v + extra
+		wish = v + 100
 
 	static func through_class() -> int:
 		Lamp.count += 1
@@ -53,11 +53,11 @@ class Dimmer extends Lamp:
 #>   read
 #>   1
 #>   write 1
-#>   3
+#>   101
 @reflect func called_directly() -> void:
 	var l := Lamp.new()
 	print(l.read_level())
-	l.write_wish(1, 2)
+	l.write_wish(1)
 	print(l.wish)
 
 

@@ -7,7 +7,7 @@ two ways differ; they were found by trying all of `pool`. Where no three of thes
 pair is not asked: no program shows it.
 -/
 
-namespace Basis
+namespace Basis.Order
 
 /-- An operator beside another one. -/
 inductive Op where
@@ -323,7 +323,7 @@ def besideAnswer (row : Beside) : String :=
 
 /-- Each two operators, a script for each first one. -/
 asked EachTwo : (row ∈ beside.zipIdx) (.script (20000 + row.2)
-    (whichScript (row.1.2.map fun (second, values) => lineOf (groupings row.1.1 second) values))) => besideAnswer row.1
+    (whichScript (row.1.2.map fun (second, values) => lineOf (groupings row.1.1 second) values))) => besideAnswer row.1 saying (if row.1.1 == .else_ then "" else "Invalid operands")
 
 /-- What stands behind `before` belongs to it as far as it binds as tight, whatever the operator before it is. -/
 def thirdAnswer (row : String × String × List (String × List Nat)) : String :=
@@ -332,12 +332,12 @@ def thirdAnswer (row : String × String × List (String × List Nat)) : String :
 /-- An operator that binds looser than the one before it, at the begin of an operand of that one. -/
 asked InOperand : (row ∈ third.zipIdx) (.script (20100 + row.2)
     (whichScript (row.1.2.2.map fun (second, values) =>
-      lineOf (prefixed row.1.1 row.1.2.1 second ((Op.between row.1.1).rank ≤ (Op.between second).rank)) values))) => thirdAnswer row.1
+      lineOf (prefixed row.1.1 row.1.2.1 second ((Op.between row.1.1).rank ≤ (Op.between second).rank)) values))) => thirdAnswer row.1 saying "Invalid operands"
 
 /-! ## Forms beside the table -/
 
 /-- Neither the condition nor the last part of `a if c else b` takes an `as`. -/
-asked ConditionNoAs : "static func f(): return 1 if true as bool else 2\n" => "refused"
+asked ConditionNoAs : "static func f(): return 1 if true as bool else 2\n" => "refused" saying "Parse Error"
 /-- What `as` gives can be the value of `a if c else b`. -/
 asked CastThenChoice : "static func f(): return 1 as bool if true else 2\n" => "true"
 asked CastThenCast : "static func f(): return 5 as float as int\n" => "5"
@@ -351,9 +351,9 @@ asked PowerFromLeft : "static func f(): return 2 ** 3 ** 2\n" => "64"
 asked AwaitTakesLinks : "class A:\n\tsignal done\nfunc g(a: A):\n\treturn await a.done\n" => "compiles"
 asked AwaitBeforeOperator : "static func f():\n\treturn [await 2 ** 2, await not false, - await 3, await await 4]\n" => "[4, true, -3, 4]"
 /-- What follows a type is read as a part of it. -/
-asked TypeTakesPoint : "static func f(): return 1 as int.x\n" => "refused"
+asked TypeTakesPoint : "static func f(): return 1 as int.x\n" => "refused" saying "Parse Error"
 /-- But not behind the brackets of a container. -/
 asked CastContainer : "static func f(): return [1, 2] as Array[int].size()\n" => "2"
-asked CastNotCalled : "class A:\n\tpass\nstatic func f(): return A.new() as A()\n" => "refused"
+asked CastNotCalled : "class A:\n\tpass\nstatic func f(): return A.new() as A()\n" => "refused" saying "Parse Error"
 
-end Basis
+end Basis.Order

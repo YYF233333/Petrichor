@@ -28,9 +28,10 @@ def toHost (H : Hier) (Δ : Env) (o : Origin) : Ty → Bool
     o.signal == .host && ps.all (has H Δ .native)
   | t => has H Δ .native t
 
-def goesBare (H : Hier) (Δ : Env) (s t : Ty) : Bool :=
+def goesBare (H : Hier) (Δ : Env) (o : Origin) (s t : Ty) : Bool :=
   match s, t with
-  | .array _, .builtin .bareArray | .dict .., .builtin .bareDict => has H Δ .native s
+  | .array _, .builtin .bareArray | .dict .., .builtin .bareDict | .func .., .builtin .bareCallable => has H Δ .native s
+  | .signal .., .builtin .bareSignal => toHost H Δ o s
   | _, _ => false
 
 def atom (H : Hier) (Δ : Env) (o : Origin) (s t : Ty) : Option ConvKind :=
@@ -39,11 +40,8 @@ def atom (H : Hier) (Δ : Env) (o : Origin) (s t : Ty) : Option ConvKind :=
   else if keeps H Δ s t then some .upcast
   else if widens H s t then some .widen
   else if t == .variant && toHost H Δ o s then some .toVariant
-  else if goesBare H Δ s t then some .toBare
-  else match s, t with
-    | .func .., .builtin .bareCallable => if has H Δ .native s then some .toBare else none
-    | .signal .., .builtin .bareSignal => if toHost H Δ o s then some .toBare else none
-    | _, _ => none
+  else if goesBare H Δ o s t then some .toBare
+  else none
 
 /-- A nullable Variant target has room for the layer that the type substituted
 for a parameter may bring (03 §3.1.1 item 3). -/
@@ -135,7 +133,7 @@ def eqable (H : Hier) (Δ : Env) (o o' : Origin) (s t : Ty) : Bool :=
   (a == b && a != .void) || numbers H a b || (a.isText && b.isText) ||
     (Meet.object Δ a && Meet.object Δ b) ||
     (a == .variant && toHost H Δ o' b) || (b == .variant && toHost H Δ o a) ||
-    goesBare H Δ b a || goesBare H Δ a b
+    goesBare H Δ o' b a || goesBare H Δ o a b
 
 /-- Decides `Orderable`. -/
 def orderable (H : Hier) (Δ : Env) (s t : Ty) : Bool :=

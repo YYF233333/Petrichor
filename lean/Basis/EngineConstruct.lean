@@ -32,9 +32,12 @@ def makesAnswer (p : Pair) : String := if constructs p.1 p.2 || onlyThere p then
 namespace Godot
 
 asked Constructs : (p ∈ pairs) (.makes p.1 p.2) => makesAnswer p
-asked PackedOfPacked : "static func f(): return PackedInt32Array(PackedFloat64Array([1.0]))\n" => "fails"
+  saying if makesAnswer p = "compiles" then "" else "1: Parse Error: No constructor of \"" ++ gd p.2 ++ "\" matches the signature \"" ++ gd p.2 ++ "(" ++ gd p.1 ++ ")\"."
+asked PackedOfPacked : "static func f(): return PackedInt32Array(PackedFloat64Array([1.0]))\n" => "fails" saying "1: Invalid type in 'PackedInt32Array' constructor. Cannot convert argument 1 from PackedFloat64Array to Array."
+/-- Of a `Variant` with a value of type `b` in it, `b(v)` makes a `b` again. -/
+asked OfVariant : (b ∈ builtins.filter (·.fromVariant)) (.script (7000 + builtins.idxOf b) ("static func f():\n\tvar a: " ++ gd b ++ "\n\tvar v: Variant = a\n\treturn type_string(typeof(" ++ gd b ++ "(v)))\n")) => gd b
 /-- For a `Variant` it compiles for every type, and for these three there is nothing that could be called. -/
-asked CallableOfVariant : "static func f():\n\tvar v: Variant = 5\n\treturn Callable(v)\n" => "fails"
+asked CallableOfVariant : "static func f():\n\tvar v: Variant = 5\n\treturn Callable(v)\n" => "fails" saying "3: Invalid call. Nonexistent 'Callable' constructor."
 /-- An item that does not fit becomes another one. -/
 asked PackedOfAny : "static func f():\n\tvar xs: Array = [\"a\", 1.5, null, 3]\n\treturn PackedInt32Array(xs)\n" => "[0, 1, 0, 3]"
 
@@ -49,6 +52,7 @@ def twoWritten : List (((MemberSort × String) × (MemberSort × String)) × Nat
 
 asked DeclaredAgain : (p ∈ twoWritten) (.script (8000 + p.2) ("class C:\n\t" ++ p.1.1.2 ++ "\nclass D extends C:\n\t" ++ p.1.2.2 ++ "\n")) =>
   if p.1.1.1.again p.1.2.1 then "compiles" else "refused"
+  saying if p.1.1.1.again p.1.2.1 then "" else "4: Parse Error: "
 /-- A class within a class may take any name of the class above, and each class sees its own. -/
 asked ClassAgain : "class C:\n\tclass m:\n\t\tstatic func who(): return \"C\"\n\tfunc up(): return m.who()\nclass D extends C:\n\tclass m:\n\t\tstatic func who(): return \"D\"\n\tfunc own(): return m.who()\nstatic func f(): return [C.m.who(), D.m.who(), D.new().up(), D.new().own()]\n" => "[\"C\", \"D\", \"C\", \"D\"]"
 

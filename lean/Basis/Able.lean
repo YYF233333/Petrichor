@@ -394,6 +394,31 @@ theorem once_met : Sub SpecAudit.H [] (SpecAudit.A.subst []) (SpecAudit.I.subst 
     (by simpa [IfaceApp.ty] using Sub.implements (Δ := []) (args := []) (i := ⟨SpecAudit.did 20, []⟩) rfl rfl (.head _))
 met checked_once by once_met
 
+/-- The type arguments have to meet every bound, each by itself, and nothing else: just then each view and each capability that is proved in the
+body holds of the arguments too (02 §2.7.1 item 2, §2.7.2 item 1). -/
+theorem bounds_derived (wf : Shaped H) {Δ Δ' : Env} {σ : Subst Unit} :
+    Meets H Δ Δ' σ ↔ (∀ s t, Sub H Δ s t → Sub H Δ' (s.subst σ) (t.subst σ)) ∧ ∀ P s, ShapedTy H Δ s → Has H Δ P s → Has H Δ' P (s.subst σ) := by
+  refine ⟨fun m => ⟨fun _ _ h => h.subst wf m, fun _ _ w h => h.subst wf m w⟩, fun ⟨sub, has_⟩ p b e => ⟨fun u m => ?_, fun c m => ?_⟩⟩
+  · exact sub (.param p) u.ty (.param e m)
+  · have g : b.Grants c.facet := by cases c <;> simp [Cap.facet, Bound.Grants, m]
+    exact has_ c.facet (.param p) (.param (by rw [e]; rfl)) (has_param.mpr ⟨b, e, g⟩)
+
+/-- With `X ≤ A` for a bound and `A` itself for the argument. -/
+theorem meets_met : Meets SpecAudit.H SpecAudit.BelowA [] [(SpecAudit.X, SpecAudit.A)] := by
+  intro p b h
+  by_cases e : p = SpecAudit.X
+  · subst e
+    simp only [Env.bound?, List.find?, beq_self_eq_true, Option.map_some, Option.some.injEq] at h
+    subst h
+    refine ⟨fun u m => ?_, by simp⟩
+    cases List.mem_singleton.mp m
+    exact .refl _
+  · simp [Env.bound?, Ne.symm e] at h
+
+theorem derived_met : Meets SpecAudit.H SpecAudit.BelowA [] [(SpecAudit.X, SpecAudit.A)] :=
+  (bounds_derived SpecAudit.shaped).mpr ⟨fun _ _ h => h.subst SpecAudit.shaped meets_met, fun _ _ w h => h.subst SpecAudit.shaped meets_met w⟩
+met bounds_derived by derived_met
+
 /-- A type parameter without a bound proves nothing of itself. -/
 theorem open_proves_nothing {Δ : Env} {p : TypeParamId} (b : Δ.bound? p = some {}) (P : Facet) : ¬ Has H Δ P (.param p) := by
   rw [has_param]

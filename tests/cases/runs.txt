@@ -72,6 +72,8 @@ cut | ch3/numbers.pet | 3.1.3: TYPE_OBJECT asks for the kind alone, so an empty 
 cut | ch3/numbers.pet | 3.1.3: `is_instance_of` with a type is `is`, also for what is known afterwards
 cut | ch3/numbers.pet | 3.5.3c: `wrap` counts with all 64 bits, which the engine's does not
 cut | ch3/numbers.pet | 3.5.3c: one float among the numbers makes the result a float, whichever is chosen
+whole | ch3/paths.pet | 3.1.1.2c: a path of one name with a slash in it and one of two names are one text, and the text is the second
+whole | ch3/paths.pet | 3.1.1.2c: two spellings are one path
 cut | ch3/tables-numbers.pet | 3.5.3 4.4.1e: powers, roots and angles as the engine has them
 cut | ch3/tables-numbers.pet | 3.5.3: other ways from one number to another
 cut | ch3/tables-numbers.pet | 3.5.3: what kind of number a float is
@@ -89,7 +91,7 @@ cut | ch4/assign-interface.pet | 4.3.2.3b: every method that changes the array c
 cut | ch4/binding.pet | 4.2.2.2c: an object that is being destroyed can read its members but not be held again
 cut | ch4/compare.pet | 3.5.1e1: a literal is built for the type of the other side
 cut | ch4/compare.pet | 4.4.2a: an int and a float are compared as numbers, not after rounding
-cut | ch4/compare.pet | 4.4.2b 3.5.1e2: what is in a Variant is compared by kind, text excepted
+cut, wrong | ch4/compare.pet | 4.4.2b 3.5.1e2: what is in a Variant is compared by kind, but for numbers and texts
 cut | ch4/compare.pet | 4.4.2b: a freed object keeps its number, so it does not equal null
 cut | ch4/compare.pet | 4.4.2b: an empty object that the engine gives equals null
 cut | ch4/compare.pet | 4.4.2c 4.4.2d: the two zeros are equal, NaN is equal to nothing
@@ -151,7 +153,7 @@ cut | ch6/engine.pet | 6.2.3a: `try_` gives the reason where the engine only giv
 cut | ch6/engine.pet | 6.2.3b2: nor one whose method the engine is just calling
 cut, wrong | ch6/engine.pet | 6.6.3.1d: a copy of a node has what is stored, and must not lack anything
 cut | ch6/freed.pet | 3.1.3.3e 6.1.2.2g1: an array with a node that is gone is not seen as an array of nodes, and is again without it
-cut | ch6/received.pet | 6.1.2.1a2 6.1.2.1a3 3.1.3c: looking at a value converts nothing, and nor does handing a container on
+cut, wrong | ch6/received.pet | 6.1.2.1a2 6.1.2.1a3 3.1.3c: looking at a value converts nothing, and nor does handing a container on
 cut | ch6/shared.pet | 6.3.2.1e: an error behind a call by name is reported there, and the caller gets nothing
 cut, wrong | ch6/shared.pet | 6.3.2.2a 6.3.2.2b: the engine's list of methods has what is published, with the defaults that are constant
 cut | ch6/tables-text.pet | 3.5.1e5 6.2.1: other numbers, texts and values in a format

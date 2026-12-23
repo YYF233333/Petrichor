@@ -1,0 +1,39 @@
+# §2.6.3 item 2: a bare name of a static method, where a class below declares that method again.
+
+class Base:
+	static func dictify() -> Dictionary: return {}
+	static func serialize() -> Dictionary: return dictify()  #! two_meanings at `dictify`
+	static func named() -> Dictionary: return Base.dictify()
+
+class Child extends Base:
+	static func dictify() -> Dictionary: return {"name": 1}
+
+
+#> 2.6.3.2e: a class further below counts too, and one that stands beside does not
+class Top:
+	static func make() -> int: return 1
+	static func other() -> int: return 1
+
+class Middle extends Top:
+	static func both() -> int: return make() + other()  #! two_meanings at `make`
+
+class Beside extends Top:
+	static func other() -> int: return 2
+
+class Bottom extends Middle:
+	static func make() -> int: return 3
+
+
+#> 2.6.3.2e: a closure, a function value, a default value and an accessor within a static function are the same
+class Holder:
+	static func make() -> int: return 1
+	static func in_closure() -> int:
+		var f := func() -> int: return make()  #! two_meanings at `make`
+		return f.call()
+	static func as_value() -> func() -> int: return make  #! two_meanings at `make`
+	static func by_default(n: int = make()) -> int: return n  #! two_meanings at `make`
+	static var seen: int = 0:
+		get: return make()  #! two_meanings at `make`
+
+class Held extends Holder:
+	static func make() -> int: return 2

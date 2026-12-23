@@ -1,0 +1,41 @@
+# §2.6.3 item 2: a bare name of a static method that runs.
+
+class Plain:
+	static var first: int = make()
+	static var later: func() -> int = func(): return make()
+	static func make() -> int: return 1
+	static func alone() -> int: return 10
+	static func uses() -> int: return alone()
+	func by_name() -> int: return make()
+
+class Lower extends Plain:
+	static func make() -> int: return 2
+
+
+#> 2.6.3.2e: without a class below that declares it again, the bare name runs what the class sees
+#> call alone()
+#>   10
+#>   10
+@reflect func alone() -> void:
+	print(Plain.uses())
+	print(Lower.uses())
+
+
+#> 2.6.3.2e: the first value of a static variable is found once, for the class that declares it
+#> call first()
+#>   1
+#>   1
+#>   1
+@reflect func first() -> void:
+	print(Plain.first)
+	print(Lower.first)
+	print(Lower.later.call())
+
+
+#> 2.6.3.2e: in a method of an object the class of the object says it
+#> call by_name()
+#>   1
+#>   2
+@reflect func by_name() -> void:
+	print(Plain.new().by_name())
+	print(Lower.new().by_name())

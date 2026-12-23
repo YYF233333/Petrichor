@@ -1,0 +1,24 @@
+# §3.1.1 item 2: a path and its text, for paths that no script writes.
+
+#> 3.1.1.2c: a path of one name with a slash in it and one of two names are one text, and the text is the second
+#> call texts(bytes_to_var(PackedByteArray([22, 0, 0, 0, 1, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 97, 47, 98, 0])))
+#>   1 2 false
+#>   a/b a/b true
+#>   false true
+@reflect func texts(one: NodePath) -> void:
+	var two: NodePath = "a/b"
+	print(one.get_name_count(), " ", two.get_name_count(), " ", one == two)
+	var s: String = one
+	var t: String = two
+	print(s, " ", t, " ", s == t)
+	var back: NodePath = s
+	print(back == one, " ", back == two)
+
+
+#> 3.1.1.2c: two spellings are one path
+#> call spellings()
+#>   true a/b
+@reflect func spellings() -> void:
+	var p: NodePath = "a/b"
+	var q: NodePath = "a//b"
+	print(p == q, " ", q)

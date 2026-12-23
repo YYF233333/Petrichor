@@ -3,7 +3,7 @@ import Basis.Syntax
 /- The claims of 01, but for §1.4.1 (S14.lean). The function lean/Grammar states the same clauses. -/
 
 namespace Basis
-open Lexical
+open Lexical Order
 
 clause "1.1.1" "39401d4ed75d"
 | "**编码与换行**" : fact FileLatin

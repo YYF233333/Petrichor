@@ -166,4 +166,17 @@ def Stays (H : Hier) (Δ : Env) (s t : Ty) : Prop :=
   (∃ k, Conv H Δ {} s t k) ∧ Has H Δ .native s ∧ Has H Δ .native t ∧
   (Δ.hostKind t = .any ∨ Δ.hostKind s = Δ.hostKind t)
 
+/-! ## Accessors by name (02 §2.2 item 4)
+
+`x = v` is the call `s(v)`, and to read `x` is the call `g()`. So the value goes over
+as an argument and as a result do, whatever the host sees of it. -/
+
+/-- `set = s` for a property of type `t`. What `s` returns is not used. -/
+def SetterFits (H : Hier) (Δ : Env) (t : Ty) (s : FuncSig) : Prop :=
+  s.async = false ∧ s.opt = [] ∧ s.rest = none ∧ ∃ p k, s.req = [p] ∧ Conv H Δ {} t p k
+
+/-- `get = g` for a property of type `t`. -/
+def GetterFits (H : Hier) (Δ : Env) (t : Ty) (g : FuncSig) : Prop :=
+  g.async = false ∧ g.req = [] ∧ g.opt = [] ∧ g.rest = none ∧ ∃ k, Conv H Δ {} g.ret t k
+
 end Types

@@ -2,7 +2,9 @@ import Basis.EngineConstruct
 import Basis.Upcast
 import Basis.Convert
 import Basis.Stands
+import Basis.Select
 import Basis.EngineTypes
+import Basis.EngineConvert
 
 /- The claims of 02 §2.6. -/
 
@@ -16,7 +18,7 @@ clause "2.6.1a" "bba3ea551175"
 clause "2.6.1b" "c7a86da6813e"
 | "**宿主通用域**" : fact IntoVariant VariantKeepsKind
 | "不具备任意成员" : worded "find what the engine declares by its name when the program runs, and stop with an error if there is none" "func f(v: Variant) -> Variant:\n\treturn v.x" unlike VariantMember VariantNoMember
-| "或隐式拆箱能力" : follows no_value_need from "3" unlike OutOfVariant
+| "或隐式拆箱能力" : follows no_value_need from "3" unlike OutOfVariant OutOfVariantLooks
 
 clause "2.6.1c" "0fa00dddc060"
 | "**原生标量与数学值**" : fact Takes
@@ -28,9 +30,11 @@ clause "2.6.1d" "939f7500df9f"
 | "**对象与场景引用**" : fact BelowBase DefaultBase
 | "接口、" : principle "1.4" "interfaces are among what the community asked for"
 | "`PackedScene[T]`（" : given scope "带类型的 `PackedScene[T]`"
-| "`T` 为非可空" : fact SceneMakesNode SceneRoot
+| "`T` 为非可空" : worded "let `T` be nullable, for a scene that may be empty" "func f(s: PackedScene[Node?]) -> Node?:\n\treturn s.instantiate()" unlike SceneEmpty
+| "`Node` 或其派生类" : fact SceneMakesNode SceneNotOther
 | "及裸 `PackedScene`" : fact SceneIsResource
-| "弱引用通过" : fact WeakRefs
+| "弱引用通过" : fact WeakRefs unlike WeakInferred
+| "与 `WeakRef.get_ref()" : fact WeakRefs WeakOfNode
 
 clause "2.6.1e" "64ce0917e210"
 | "**用户复合值**" : given scope "结构体"
@@ -63,6 +67,7 @@ clause "2.6.1g" "a28996159744"
 
 clause "2.6.1g1" "15edc07658de"
 | "参数化语言容器" : fact ArrayFixed DictFixed
+| "（包括 `Array[Variant]`" : follows array_fixed dict_fixed from "3" unlike AnyIsBare AnyIsBareDict
 | "其中语言字典" : names
 
 clause "2.6.1g2" "439c89b5dae2"
@@ -75,7 +80,7 @@ clause "2.6.1g3" "80290a52edd2"
 clause "2.6.1h" "a305b4ea607a"
 | "**可调用、信号与并发句柄**" : given scope "有签名的函数类型与信号类型"
 | "有签名的信号类型、" : given scope "有签名的函数类型与信号类型"
-| "多参信号等待产生的只读记录类型" : unreasoned "why a record and no struct or array. `var got := await pair` for `signal pair(a: int, b: String)`"
+| "多参信号等待产生的只读记录类型" : unreasoned "why a record and no struct or array. `var got := await pair` for `signal pair(a: int, b: String)`" unlike AwaitMany
 | "协程任务句柄" : given scope "任务 `Task[T]`"
 | "有签名的信号类型可从" : worded "a spelling `signal(int)` for the type" "func f(s: signal(int)) -> void: pass"
 | "裸 `Signal` 不提供" : principle "3" "nothing says which signature it has"
@@ -113,7 +118,8 @@ clause "2.6.2.2b" "c658de804928"
 
 clause "2.6.2.2c" "2bf30c18dc86"
 | "场景根协变" : follows below_derived from "3" "4.22"
-| "且任意 `PackedScene[S]" : fact SceneIsResource
+| "且任意 `PackedScene[S]" : follows below_derived from "3" "4.22"
+| "（裸 `PackedScene` 同时" : fact SceneIsResource
 
 clause "2.6.2.2d" "d65471e9966e"
 | "开放类型参数可使用" : follows below_derived from "3"
@@ -122,7 +128,8 @@ clause "2.6.2.2d" "d65471e9966e"
 clause "2.6.2.3" "488501e597cd"
 | "**保值上转" : follows keeps_derived from "3" "4.22"
 | "上转不改变运行时值" : fact UpKeepsObject
-| "或对象探活" : fact UpDoesNotLook
+| "不增删 `Option`" : follows keeps_derived from "3"
+| "或对象探活" : principle "7.112" "a reference stays what it was when its object is gone" unlike UpLooksAtArgument UpLooksAtField
 
 clause "2.6.2.3a" "15a0eb89a175"
 | "若 `S ≤ T`" : follows keeps_derived below_derived from "3" "4.22"
@@ -144,21 +151,23 @@ clause "2.6.3.1" "49e4c797f119"
 | "方法接替方法时" : names
 | "`int` 可赋给 `float`、" : principle "7.13" "to be assigned and to keep the value are two relations"
 | "所以 `func() -> int`" : principle "7.13" "a function value can only be called, and a function that wraps it would be another one (7.131)"
-| "`async func f() -> int`" : fact OverPairs
+| "`async func f() -> int`" : fact OverAsync
 | "`func show(x: float)`" : follows signature_iff from "3"
 | "`async func make() -> Node2D`" : follows signature_iff inside_iff from "3" "4.22"
 
 clause "2.6.3.1a" "2c82a7d10de2"
-| "**同步性一致**" : follows signature_iff from "3"
+| "**同步性一致**" : follows signature_iff from "3" unlike OverOneAsync
 
 clause "2.6.3.1b" "53434f3b17bb"
 | "**实参个数覆盖**" : fact OverMoreOptional OverMoreRequired OverLessOptional OverMoreRest
 | "`F` 可在末尾" : fact OverOwnDefault OverMoreOptional
 
-clause "2.6.3.1c" "f5c7ba49f3c3"
+clause "2.6.3.1c" "467c754d037e"
 | "**参数逆变、结果协变" : fact OverResultDown OverResultUp OverParamUp OverParamDown
-| "（含固定前缀" : follows signature_iff from "3"
+| "（含固定前缀" : follows signature_iff from "3" unlike OverRestNarrow OverUntypedNarrow
 | "且返回/完成类型" : follows signature_iff from "3" "4.22"
+| "`G` 在该位已进入变长尾" : follows signature_iff from "3" unlike OverRestNarrow
+| "所以 `func m(x: int = 2" : principle "3" "`m(\"A\")` is a call that `G` takes" unlike OverRestNarrow
 
 clause "2.6.3.1d" "0f50486e2fd2"
 | "**泛型方法覆盖**" : follows generic_stands from "3"
@@ -173,52 +182,58 @@ clause "2.6.3.2a" "3b5be8ee0e14"
 | "静态方法可按同名" : fact StaticByClass StaticFitsResult StaticFitsParams StaticVariant
 | "两种不能互相覆盖" : fact OverByStatic StaticByInstance
 | "字段、属性、信号" : fact OverField OverSignal DeclaredAgain
-| "及引擎非虚原生方法" : fact OverNative
+| "及引擎非虚原生方法" : fact OverNative unlike OverNativeAnyway
 
 clause "2.6.3.2b" "9431a6408327"
 | "若同一方法" : principle "3.1" "each one by itself does not give all of them together"
 
 clause "2.6.3.2c" "d88bd2115e29"
-| "覆盖引擎虚函数时，还必须为同步函数" : worded "let the host start it, and take its task for no answer" "extends Node\nasync func _ready() -> void:\n\tawait get_tree().process_frame"
+| "覆盖引擎虚函数时，还必须为同步函数" : worded "let the host start it, and take its task for no answer" "extends Node\nasync func _ready() -> void:\n\tawait get_tree().process_frame" unlike OverHookAwaits
 | "能接收宿主传入" : fact OverHookMore OverHookNarrow
-| "并交出符合宿主协议" : fact OverHookResult
+| "并交出符合宿主协议" : fact OverHookResult unlike OverHookLoose
 | "例如 `_iter_get" : principle "4.22" "whatever it gives is what the loop takes"
 
-clause "2.6.3.2d" "b86a51998463"
+clause "2.6.3.2d" "1e370a604905"
 | "**宿主看到同一个值的赋值**" : follows stands_derived from "4.231" "3"
-| "实现接口方法或" : principle "4.22" "an interface is asked for as a class above is"
-| "充当具名访问器时" : fact OverSetter
+| "实现接口方法时" : principle "4.22" "an interface is asked for as a class above is"
 | "也就是两边都有原生表示" : pending "`func m(x: Hit?)` over `func m(x: Hit)` for a struct `Hit`: the entry could put the layer around it as well, and there is no value at the host to go by"
 | "并且跨界载体的种类相同" : follows enters_kind from "4.231"
 | "或者目标是 `Variant`" : follows enters_variant from "4.231"
 | "例如 `func g(x: Variant)" : fact OverPairs OverEnum OverArray
 | "`int` 和 `float`、" : fact OverPairs
-| "经 `G` 调用时" : fact OverParamVariant OverResultVariant OverEnum OverArray OverHook
+| "经 `G` 调用时" : principle "3" "the method has values of the types that it declares, and its caller those that `G` declares. Where the kind is the same nothing changes (`OverParamVariant`, `OverEnum`, `OverArray`)"
 | "所以 `Task[int]`" : principle "7.13" "said there of `Task[int]` and `Task[float]`"
 
-clause "2.6.3.2e" "ac1e1854fde3"
+clause "2.6.3.2e" "47f77ab143a0"
 | "**静态方法的选取**" : fact StaticByClass
 | "写在值后面时" : fact StaticByObject
-| "取作函数值也一样" : fact StaticAsValue
-| "对象须有效" : fact StaticOfFreed
-| "实例方法、实例成员的初值" : fact StaticByObject
+| "取作函数值也一样" : fact StaticAsValue StaticValueOfFreed
+| "对象须有效" : fact StaticOfFreed StaticValueOfFreed
+| "实例方法、实例成员的初值" : fact StaticByObject StaticInMembers
 | "（含其中的闭包）" : worded "in a closure, go by the class that it is written in" "class C:\n\tstatic func make() -> int: return 1\n\tfunc later() -> func() -> int:\n\t\treturn func(): return make()" unlike StaticInClosure
-| "静态方法里的裸名" : fact StaticByClass
+| "其余的裸名" : fact StaticByClass
+| "但是裸名写在" : choice refuseBare unlike StaticByClass StaticInClosure
+| "`C` 是没有 `class_name`" : principle "2.43" "without a name there is nothing that could be written"
+| "静态变量的初值和" : follows bare_is from "4.22"
+| "例如： ```gdscript class Base:" : choice refuseBare
 
 clause "2.6.3.3" "5048e79c40d7"
 | "**基类直接调用" : names
 
-clause "2.6.3.3a" "cec4079e2cb4"
-| "`super` 仅允许" : fact SuperBySource SuperInLambda
-| "静态方法、内联访问器" : fact SuperInStatic
-| "`struct` 方法内禁用" : principle "4.21" "a struct has no base, so there is nothing that it could mean"
+clause "2.6.3.3a" "f5d8b0ad8e1f"
+| "`super` 只能以" : fact SuperNoValue
+| "`super.m(args...)` 可以" : fact SuperBySource SuperInStatic SuperInMembers SuperInDefaults SuperInLambda
+| "静态变量的初值同" : fact SuperInMembers SuperInStaticMember
+| "`super(args...)` 等价" : principle "4.22" "in a closure the method around it is still the one that it stands in" unlike SuperShortInLambda
+| "所以只能写在方法里" : fact SuperInDefaults SuperShortInMember
+| "`struct` 内禁用" : principle "4.21" "a struct has no base, so there is nothing that it could mean"
 | "且**禁止将 `super`" : fact SuperNoValue SuperNoField
 
-clause "2.6.3.3b" "539a30ea1445"
+clause "2.6.3.3b" "8604ff5d70f5"
 | "查找起点静态固定" : fact SuperBySource
 | "沿继承链向上" : fact SuperBySource SuperToStatic
 | "静态方法中只能" : fact SuperNoInstance
-| "（`super._init(...)`" : fact SuperInit
+| "（`super._init(...)`" : fact SuperInit SuperInitNone
 | "核验当前位置的" : principle "4.61" "the rule of `pub` for every use of a member (§2.4)"
 | "目标若为无函数体" : fact SuperHook SuperAbstract
 

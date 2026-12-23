@@ -167,11 +167,13 @@ theorem isNumeric_same (h : v.Mends w) (t : Ty) : v.hier.isNumeric t = w.hier.is
   · exact (plainEnum_same h _).symm
   · rfl
 
-theorem goesBare_go {H H' : Hier} {Δ : Env} {low high : Ty → Prop} (a : Agree H H' Δ low high) {s t : Ty}
-    (c : GoesBare H Δ s t) : GoesBare H' Δ s t := by
+theorem goesBare_go {H H' : Hier} {Δ : Env} {low high : Ty → Prop} (a : Agree H H' Δ low high) {o : Origin} {s t : Ty}
+    (c : GoesBare H Δ o s t) : GoesBare H' Δ o s t := by
   cases c with
   | array k => exact .array ((a.has _ _ (.inl rfl)).mp k)
   | dict k => exact .dict ((a.has _ _ (.inl rfl)).mp k)
+  | func k => exact .func ((a.has _ _ (.inl rfl)).mp k)
+  | signal k => exact .signal (toHost_go a k)
 
 theorem eqInner_go {H H' : Hier} {Δ : Env} {low high : Ty → Prop} (a : Agree H H' Δ low high)
     (n : ∀ t, H.isNumeric t = H'.isNumeric t) {o o' : Origin} {s t : Ty} (c : EqInner H Δ o o' s t) :

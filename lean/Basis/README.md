@@ -16,6 +16,8 @@ Every clause of the spec that this library covers is cut into claims, and every 
 
 `lean/Basis.lean` imports every module and names the sections that have to be complete: `#audit "2.6"`. To add a section, add it there.
 
+Lake builds a module again when a file changes only if the library of the module names that file in `needs`. `lean/lakefile.toml` has one library for each set of files, so that a clause that changes builds one module and an answer of Godot few. List a new module there: under `BasisAnswers` if it asks Godot, under `BasisProofs` if it reads no file.
+
 ## Ask Godot
 
 In a file named `Engine….lean` that imports only `Basis.Form`:
@@ -43,7 +45,11 @@ behavior TextToPath "任何字符串都能直接当 `NodePath` 用。"
   open "空字符串没有问。"
 ```
 
-`open` says which cases no script asks about. Where the rule is wider than the scripts show, write that there and leave the rule as wide as the claims use it. Give one rule what the engine would change together. `upstream "…"` takes what Godot's developers say of it. `python tools/claims.py --behaviors` prints all rules with the clauses that rest on them.
+`open` says which cases no script asks about. The rule says no more than the scripts show; what the claims take from it beyond that goes there. Give one rule what the engine would change together. `upstream "…"` takes what Godot's developers say of it. `python tools/claims.py --behaviors` prints all rules with the clauses that rest on them.
+
+Where Godot prints an error with its answer, say which: `=> "refused" saying "1: Parse Error: …"`. The number is the line of the script. The build refuses an answer with an error that no `saying` expects, so a script cannot be refused, or stop, for another reason than the one it is about, and a script that goes on after an error shows it. `python tools/ask_godot.py GODOT --accept` takes the answers in; read what Godot printed before you write it down.
+
+Try the rule and not only the case. A script that agrees shows little if the claim says "always". What went wrong here before: an object that has been freed; an object that got another script through an alias of type `Object`; `...args` or a parameter without a type in the class above; one of two functions that waits; a warning that a project can turn off; a way around the types through `Variant`, `Callable` or `call()`; a container with another label.
 
 To ask for many cases at once, write `asked Name : (x ∈ list) question => answer`. A new constructor of `Question` needs its line in `answer` (`Model.lean`); scripts are answered there by themselves. For what no number of answers settles, write `suppose Name (gives) tried trials : statement`, and only where one example is not enough. Values in a statement for all inputs are data (`Lit`) and never code: a piece of code can hold `return true`, and the statement is false.
 
@@ -119,7 +125,8 @@ The type of the rule is a part of the base too, and nobody proves it. A function
 - a theorem or a choice that assumes something of the engine which nobody asked, also inside a definition or a field;
 - a theorem without an example, an example that assumes what it should show, and a choice whose rules give the same;
 - a choice that names no rule, one that bears on a rule whose `Determined` theorem does not list it, and one that is listed there and does not say so;
-- a module that `lean/Basis.lean` does not import.
+- a module that `lean/Basis.lean` does not import;
+- a file that a module reads and its library does not name in `needs`.
 
 `python tests/basis/notices.py` changes each of these around the library, builds, and shows that it fails.
 

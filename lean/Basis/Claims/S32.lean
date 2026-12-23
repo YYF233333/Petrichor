@@ -1,20 +1,210 @@
 import Basis.Infer
+import Basis.Able
+import Basis.Whole
 import Basis.EngineConvert
+import Basis.EngineOps
 
 /- The claims of 03 §3.2. -/
 
 namespace Basis
 open Godot
 
-clause "3.2.1h1" "855044d0d014"
-| "数组与字典字面量分别按目标的元素类型" : principle "4.22" "each item has the place that the type of the whole gives it"
-| "`Packed*Array` 目标给出" : principle "4.22" "the same for what such an array holds"
-| "裸容器或 `Variant` 目标" : fact NameKeyBare NameKeyVariant
+clause "3.2.1" "885e8b46764a"
+| "有目标向下传播" : names
+| "这样的写法出现在" : principle "4.22" "the place has one type, so what is written there has one meaning"
+| "下列目标来源都是" : names
+| "`e as T` 中的 `e`" : principle "3.32" "the operation does not say which type stands there" unlike CastLiteral
+| "所以 `[] as Array[int]`" : principle "3.32" "nothing says what the items are, and nothing is guessed" unlike CastLiteral InferredEmpty
+| "有目标 `T` 时，各写法" : names
+
+clause "3.2.1a" "22c05eff42ce"
+| "显式类型标注、" : fact ItemsToPlace ArmsToPlace
+| "这些位置也给已能" : names
+
+clause "3.2.1b" "13a3848e214e"
+| "比较中容器字面量的一侧" : principle "4.22" "the other side says what is written here" unlike ComparedLiteral
+| "`match` 值模式中" : names
+
+clause "3.2.1c" "7b1ad259c17e"
+| "序列 `+` 的一侧" : principle "4.22" "the other side says what is written here" unlike AddedLiteral
+
+clause "3.2.1d" "6dc5106560b1"
+| "复合赋值 `p op= rhs`" : fact AddedInPlace
+
+clause "3.2.1e" "7d7752cee31d"
+| "逐项使用时单项操作" : fact LoopItems
+| "例如 `fn.callv([a, b])`" : principle "4.22" "each item is an argument"
+| "`for x: T in [...]` 的各项" : names
+
+clause "3.2.1f" "6d24287643f4"
+| "**条件表达式**：条件按" : names
+| "两臂各接完整目标" : fact ArmsToPlace
+| "即使目标可空" : principle "7.111" "the layers of an arm are its own"
+
+clause "3.2.1g" "bc56e2c2e8bf"
+| "**空字面量和分支构造**" : names
+
+clause "3.2.1g1" "e4e34ef8cd49"
+| "`None` / `null` 给可空目标" : worded "the innermost empty layer, as the empty `int?` is that goes there" "func f() -> int??:\n\treturn None"
+| "给 `Variant` 时取" : fact NullToObject
+
+clause "3.2.1g2" "2a247849caf3"
+| "`Some(e)` 给 `U?` 时" : principle "7.111" "one `Some` is one layer"
+| "目标非可空时" : names
+| "`Some(a if c else b)` 等同" : principle "4.22" "whichever arm runs is what stands inside"
+
+clause "3.2.1g3" "9a981614efeb"
+| "`Ok(e)` / `Err(e)` 剥去" : principle "4.22" "only a `Result` can be meant"
+| "建好所选分支" : follows wrap_unique from "3" "7.131"
+
+clause "3.2.1h" "30ebca3d81ce"
+| "**需要内层形状的新建构造**" : principle "4.22" "only one layer has the form of what is written"
+| "建成后从外面补回" : follows wrap_unique from "3" "7.131"
+
+clause "3.2.1h1" "143a07e9e343"
+| "数组与字典字面量分别按目标的元素类型" : fact ItemsToPlace ItemsRefused
+| "各项。" : principle "4.61" "an item goes to its place as an assignment does (§3.1.1)" unlike ItemsRounded ItemsLooked ItemsFreed
+| "`Packed*Array` 目标给出" : fact ItemsToPlace
+| "裸容器或 `Variant` 目标" : fact ItemsWithin NameKeyBare NameKeyVariant
 | "Lua 风格的键（§1.4.2）" : fact NameKeyText NameKeyName NameKeyArgument unlike NameKeyPath
 | "只有按 `Variant` 检查时" : fact NameKeyBare NameKeyVariant NameKeyOfVariants TextKeyByName
 | "没有目标、键类型要靠推断时" : choice textKeys unlike NameKeyInferred
 | "例如 `var d := {a = 1}`" : choice textKeys
 | "`var d: Dictionary[StringName, int] = {a = 1}`" : fact NameKeyName NameKeyBare
 | "`var d: Dictionary = {\"a\": 1}`" : fact TextKeyBare
+
+clause "3.2.1h2" "1de4b98f39bd"
+| "lambda、`bind` 与未定的类型实参" : names
+| "新建 lambda 需要签名时" : principle "4.22" "only one layer has the form of a function"
+| "省略形参类型时" : principle "4.22" "the place says what comes in"
+| "有签名函数目标 `G` 给未标" : principle "4.22" "the place says what has to come out"
+| "有显式结果时先按标注" : follows signature_iff from "3"
+| "`s.connect` 的同步回调只取" : principle "2.1" "what a listener takes is one thing, and what it gives another: nobody looks at that"
+| "裸 `Callable` 或 `Variant`" : principle "3.32" "it does not say what comes in"
+
+clause "3.2.1i" "5417ed71881a"
+| "**已有值表达式**" : follows conv_meant from "4.2" "4.22" "4.231" "7.131"
+
+clause "3.2.2a" "a01a21a58af7"
+| "`var x = e` 与 `var x := e` 等价" : worded "leave `var x = e` without a type, as GDScript does" "func f() -> void:\n\tvar x = 1\n\tx = \"a\"" unlike UntoldVariable
+| "变量、常量和字段省略类型时" : names
+| "无初始化式的 `var`" : principle "3.32" "there is nothing to go by" unlike UntoldVariable
+
+clause "3.2.2b" "9bd90db3d5e7"
+| "覆盖和接口履约先按" : principle "3.33" "sources that rest on each other are solved together"
+| "每个位置单独判断" : principle "2.1" "one parameter says nothing of another"
+| "不同声明给出同型答案" : principle "4.22" "one answer is left"
+| "可省性由声明给出" : principle "2.1" "whether it may be left out and which type it has vary apart"
+
+clause "3.2.2c" "53bb6baf9e9d"
+| "函数或 lambda 省略形参类型时" : worded "take any value where the type is left out, as GDScript does also below a method that has one" "class C:\n\tfunc m(x: int) -> void: pass\nclass D extends C:\n\tfunc m(x) -> void: print(x)" unlike UntoldParameter
+| "该形参默认式的无目标类型" : fact DefaultType
+| "变长尾形参在函数内" : fact RestIsArray
+| "高优先级来源尚待定时" : principle "3.32" "what is not settled yet is waited for"
+| "均无依据时须显式标注" : principle "3.32" "there is nothing to go by"
+| "不得从调用点实参反推" : principle "3.32" "a call is another place, and the next one can differ"
+| "变长尾形参标注的类型展开别名后" : fact RestIsArray RestOfItems
+| "或 `Array[T]`" : principle "4.22" "each argument has to be a `T`, and that is all it says" unlike RestTyped
+
+clause "3.2.2d" "bfc9a0d2f8ac"
+| "具名方法省略 `-> R` 时" : fact InheritedResult
+| "确定没有唯一结果类型时才取" : worded "infer it from what is returned, as a closure does" "func one():\n\treturn 1" unlike UntoldResult MixedReturns
+| "内联访问器由属性给出" : principle "4.22" "the property says it"
+
+clause "3.2.2e" "4aded9b69c46"
+| "lambda 无结果目标且" : principle "4.22" "all that can come out stands there"
+| "没有可达的有值返回时" : principle "4.22" "then no value comes out"
+| "带名 lambda 的自名" : principle "3.33" "its type would rest on itself"
+
+clause "3.2.2f" "cc96815f4ffa"
+| "裸返回和末端直落均要求" : fact MissingReturn
+| "禁止混合有值与无值返回" : principle "3" "who calls it has to know whether a value comes" unlike MixedReturns
+| "没有可达返回且末端不可达时" : principle "4.22" "no way leads out without a value" unlike EndlessLoop
+
+clause "3.2.2g" "60794044c063"
+| "相互依赖的声明可以" : principle "3.33" "what rests on each other is solved together"
+| "若仍有无法解开的" : principle "3.32" "what is not settled is not guessed"
+
+clause "3.2.3" "e2718d6c25a6"
+| "无目标共同类型推断" : worded "leave the items of a literal without a type, as GDScript does" "func f() -> void:\n\tvar xs := [1, 2]\n\txs.append(\"a\")" unlike InferredBare InferredMixed
+| "（**即使条件为编译期布尔常量" : principle "4.61" "the type goes by what is written, and not by which arm runs"
+| "**一次性收集同组全部来源**" : principle "3.33" "sources that rest on each other are solved together"
+| "按以下 6 步确定唯一" : follows common_one from "3.31"
+| "最后将该完整目标" : follows common_fits from "3"
+
+clause "3.2.3.1" "cd13d8eca753"
+| "**对齐可空深度**" : principle "7.131" "no layer is taken away, so the group has as many as the deepest source"
+| "若全组均无内层载荷类型" : principle "3.32" "nothing says what would be in it" unlike InferredEmpty
+
+clause "3.2.3.2" "e494669c0ad8"
+| "**同构造向内收集**" : principle "4.22" "one type is what they have in common"
+| "全为新建数组/字典字面量时" : principle "4.22" "what is built has no type yet, so its items are the sources"
+| "若组内混有现成" : follows array_fixed dict_fixed from "3"
+| "`Result` 分别合并" : principle "4.22" "each says what the other leaves open"
+
+clause "3.2.3.3" "54a735de4803"
+| "**标量、枚举与文本合并**" : names
+| "这张表单独列出" : principle "7.13" "what can be assigned does not say what is in common"
+| "但 `[true, 1]`" : pending "`var xs := [true, 1]`, and a group of a Basis, a Transform2D or a Transform3D with a wider one. Each has one least type that all go to (`unlisted_least`). It waits for real code; Godot thinks of taking the assignment of a truth value to a number away (godot#40336)"
+
+clause "3.2.3.3a" "20ef42ab5c5a"
+| "不同无载荷枚举混用" : follows enum_goes from "4.22"
+| "再混有 `float`" : follows common_pair common_is_least from "4.22"
+
+clause "3.2.3.3b" "e4e92e118a63"
+| "整数向量/矩形与对应" : follows common_pair common_is_least from "4.22"
+
+clause "3.2.3.3c" "8b513140dd15"
+| "`String`、`StringName`、`NodePath`" : choice textOfTexts
+
+clause "3.2.3.4" "408ba82fc209"
+| "**对象与场景合并**" : principle "4.22" "the least class above all is what they have in common"
+| "以类为上界的类型参数" : follows bound_steps_once from "3"
+| "若来源中包含接口" : principle "4.22" "the least type above all, here among several"
+| "（无唯一最窄项时" : principle "3.32" "which of several is meant is open"
+
+clause "3.2.3.5" "e23d061ad8c4"
+| "**只读任务与函数合并**" : follows inside_iff from "3"
+| "函数值仅在组内已有" : principle "7.131" "for another signature another function would be made"
+
+clause "3.2.3.6" "d67ebc3a9200"
+| "**`Variant` 不兜底**" : worded "take `Variant` where nothing else is in common" "func f() -> void:\n\tvar xs := [1, \"a\"]" unlike InferredBare
+| "（外侧仍保留第 1 步" : names
+
+clause "3.2.4" "7e9eb2723416"
+| "逐项使用的序列操作数" : principle "4.22" "each item has an operation of its own, so nothing asks for a type of all"
+| "字典的 `in` 与 `has`" : names
+| "判等前 `x` 不转换成元素类型" : principle "4.61" "`x in s` asks for each item what `==` asks" unlike HasByValue ItemsCut
+| "有一处例外，与 GDScript 相同" : fact ItemsByKind
+| "容器的项写明为数时没有" : fact ItemsByType
+
+clause "3.2.4a" "73096cdee279"
+| "| `x in s`、" : names
+clause "3.2.4b" "cffd0be87cbd"
+| "| 字典 `s` 的" : names
+clause "3.2.4c" "d8312d68c9ce"
+| "| `for x in s`、" : names
+clause "3.2.4d" "e8ee03056f1a"
+| "| `fmt % s` |" : names
+clause "3.2.4e" "db6bc6b3427f"
+| "| `fn.callv(s)` |" : names
+clause "3.2.4f" "522ea98d9b2f"
+| "| `Task.any(s)`、" : names
+
+clause "3.2.4g" "378f46840a89"
+| "**前两行中已定型的 `s`**" : principle "4.22" "the type of the container says what each item is"
+
+clause "3.2.4h" "f459a6ced6cc"
+| "**`s` 直接写成数组字面量**" : principle "4.22" "each item stands in its own operation"
+| "运行时先按书写顺序" : principle "4.61" "a literal evaluates its items first, wherever it stands"
+
+clause "3.2.4i" "a05363845271"
+| "**`for x: T` 的各项**" : fact LoopItems
+| "先赋值转换" : principle "4.61" "an item goes to its place as an assignment does" unlike LoopItems
+| "例如 `for row: Array[float]" : principle "4.22" "`x` says what each item is"
+
+clause "3.2.4j" "3d05211cbb77"
+| "**例外：不写 `: T`" : worded "give `x` in each round the type of that item, as GDScript does" "func f() -> void:\n\tfor x in [1, \"a\"]:\n\t\tprint(x)" unlike LoopItemsPlain
+| "没有共同类型时报编译错误" : principle "3.32" "`x` would have no one type"
 
 end Basis

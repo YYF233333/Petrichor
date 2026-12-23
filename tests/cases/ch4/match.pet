@@ -185,6 +185,33 @@ func show_order(o: Order) -> void:
 			_: print("other")
 
 
+# As in GDScript, though `v == 1` is true for 1.0.
+#> 3.8.1b 3.5.1e2: a number in a Variant matches one of its kind
+#> call number_kinds(1)
+#>   int
+#>   other
+#>   other int
+#>   true
+#> call number_kinds(1.0)
+#>   float
+#>   same
+#>   other float
+#>   true
+@reflect func number_kinds(v: Variant) -> void:
+	match v:
+		1: print("int")
+		1.0: print("float")
+	var x := 1.0
+	match x:
+		v: print("same")
+		_: print("other")
+	match {"n": v}:
+		{"n": 2}: print("two")
+		{"n": 1}: print("other int")
+		{"n": 1.0}: print("other float")
+	print(v == 1)
+
+
 #> 4.5.3.1: an item of a wrong type is an error only where a pattern asks for it
 #> call wrong_items()
 #>   length

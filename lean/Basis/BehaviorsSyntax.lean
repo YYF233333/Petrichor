@@ -6,6 +6,7 @@ import Basis.EngineRanks
 -/
 
 namespace Basis.Lexical
+open Order
 
 /-! ## 文件与行 -/
 

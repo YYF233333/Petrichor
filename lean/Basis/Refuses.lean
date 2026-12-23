@@ -38,6 +38,13 @@ theorem needsThree (n : Nat) (_ : n = 3) : True := trivial
 theorem three : ∃ n : Nat, ∃ _ : n = 3, True := ⟨3, rfl, trivial⟩
 met needsThree by three
 
+/-! ## What Godot prints -/
+
+#refused "no `saying` expects it" in
+  asked Silent : "static func g(a: void): pass\n" => "refused"
+#refused "and not \"2: \"" in
+  asked Elsewhere : "static func g(a: void): pass\n" => "refused" saying "2: "
+
 /-! ## The engine -/
 
 /-- A premise about the engine that nobody asked: Godot answers "2". -/

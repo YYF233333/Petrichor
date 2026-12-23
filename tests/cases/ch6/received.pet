@@ -218,8 +218,8 @@ var numbers: Dictionary[String, float] = {"a": 0.5}
 
 #> 6.1.2.1a2 6.1.2.1a3 3.1.3c: looking at a value converts nothing, and nor does handing a container on
 #> call looked_at()
-#>   None false false
-#>   None false false
+#>   None false true
+#>   None false true
 #>   [1, 2.5]
 @reflect func looked_at() -> void:
 	var one: Variant = 1

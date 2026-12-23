@@ -4,6 +4,7 @@ import Grammar.Ranks
 /-! The table of 01 §1.5 has the order in which Godot applies its operators. -/
 
 namespace Basis
+open Order
 
 /-- A row of the table as an operator that Godot was asked about. Links and `await` stand in no question. -/
 def opOf (row : Grammar.Row) : Option Op :=

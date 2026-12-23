@@ -4,8 +4,10 @@
 
 Lake builds a module again only for inputs that it knows, so an answer of Godot
 or a clause of the spec could change and the build still say success. Each trial
-here changes one thing, builds, expects the refusal that is named, and puts the
-file back. Builds twelve times, a few minutes in all; not a part of the build.
+here starts from a library that is built, changes one thing, builds, expects the
+refusal that is named, puts the file back and builds again. What one trial left
+unbuilt would be built in the next, whether Lake knows of the change or not.
+Not a part of the build.
 What the commands of Basis/Form.lean refuse by themselves is tried in
 lean/Basis/Refuses.lean with every build.
 """
@@ -19,9 +21,9 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BASIS = ROOT / "lean" / "Basis"
-ANSWERS, RULES, PRINCIPLES = BASIS / "godot-4.8.json", ROOT / "tests" / "cases" / "rules.txt", ROOT / "docs" / "principles.md"
+ANSWERS, RULES, PRINCIPLES, SCOPE = BASIS / "godot-4.8.json", ROOT / "tests" / "cases" / "rules.txt", ROOT / "docs" / "principles.md", ROOT / "docs" / "spec" / "README.md"
 CONVERT, BEHAVIORS = BASIS / "Convert.lean", BASIS / "Behaviors.lean"
-STRAY, TOP = BASIS / "Stray.lean", ROOT / "lean" / "Basis.lean"
+STRAY, TOP, LAKE = BASIS / "Stray.lean", ROOT / "lean" / "Basis.lean", ROOT / "lean" / "lakefile.toml"
 QUESTION = json.dumps("static func g(a: bool):\n\tvar b: int = a\n\treturn b\n")
 
 
@@ -48,11 +50,17 @@ def trials():
     yield "a clause is new", {RULES: swap(clause, clause + "\n2.6.1zz 000000000000 new")}, "2.6.1zz has no reasons"
     yield "a clause is gone", {RULES: swap(clause + "\n", "")}, "the spec has no 2.6.1a"
     yield "a principle is gone", {PRINCIPLES: swap("- 4.22 ", "- 4.29 ")}, "docs/principles.md has no 4.22"
+    yield "the scope is another one", {SCOPE: swap("在 GDScript 已有的类型之外", "在 GDScript 的类型之外")}, "docs/spec/README.md does not list the types of the scope"
+    for library, needs, reader, name in (
+            ("BasisAnswers", '"godot_answers"', "Basis.Engine", "godot_answers"), ("BasisRefuses", '"godot_answers", "principles"', "Basis.Refuses", "godot_answers"),
+            ("BasisClaims", '"principles", "scope"', "Basis.Claims.S26", "principles"), ("Basis", '"spec_rules", "basis_modules"', "Basis", "spec_rules")):
+        table = re.search(rf'\[\[lean_lib\]\]\nname = "{library}"\n.*?\nneeds = \[{needs}\]\n', LAKE.read_text(encoding="utf-8"), re.S)[0]
+        yield f"{library} does not name what it reads", {LAKE: swap(table, table.replace(f"needs = [{needs}]\n", ""))}, f"{reader} reads {name}, and its library"
     yield "a choice names no rule", {CONVERT: swap("bears := [`Basis.nullableRule]", "bears := []")}, "Basis.layer_stays names no rule that it bears on"
     yield "a choice bears on one more rule", {CONVERT: swap("bears := [`Basis.nullableRule]", "bears := [`Basis.nullableRule, `Basis.tableRule]")}, "Basis.table_determined does not list it"
     yield "an answer stands for no rule", {BEHAVIORS: swap("shown by WeakRefs", "shown by IntWraps")}, "no behavior says what Basis.Godot.WeakRefs stands for"
-    yield "a module that nothing imports", {STRAY: lambda _: "axiom stray : False\n"}, "Basis.lean does not import Basis.Stray"
-    yield "an axiom written by hand", {STRAY: lambda _: "axiom stray : False\n", TOP: swap("import Basis.Audit\n", "import Basis.Audit\nimport Basis.Stray\n")}, "stray is an axiom"
+    yield "a module that nothing imports", {STRAY: lambda _: "/- -/\n"}, "Basis.lean does not import Basis.Stray"
+    yield "an axiom written by hand", {BEHAVIORS: lambda text: text + "\naxiom stray : False\n"}, "stray is an axiom"
 
 
 def counts():
@@ -90,9 +98,11 @@ def main():
         print(f"{'refused' if noticed else 'NOT NOTICED'}: {what}", flush=True)
         if not noticed:
             print(f"  expected `{expected}`, exit {code}:\n{said[-1500:]}")
-    code, said = build()
-    print("and builds again with everything back" if code == 0 else "does not build again:\n" + said[-2000:])
-    return bool(failed or code)
+        code, said = build()
+        if code:
+            print("does not build again with the file back:\n" + said[-2000:])
+            return 1
+    return bool(failed)
 
 
 if __name__ == "__main__":

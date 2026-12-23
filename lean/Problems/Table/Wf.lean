@@ -41,7 +41,7 @@ def Holder (t : Ty) : Ty := .cls (.script (did 261)) [t]
 #guard wfEnv K (with_ [.ord, .default])
 #guard wfEnv K (with_ [] (isNode ++ [.iface ⟨did 20, []⟩]))
 #guard !wfEnv K (with_ [] [.cls ⟨.engine 5, []⟩, .cls ⟨.engine 6, []⟩])
-#guard !wfEnv K (with_ [] [.iface ⟨did 201, []⟩, .iface ⟨did 202, []⟩])
+#guard !wfEnv K (with_ [] [.iface ⟨did 203, []⟩, .iface ⟨did 204, []⟩])
 #guard !wfEnv K (with_ [] [.cls ⟨.script (did 261), [Res]⟩])
 #guard !wfEnv K (with_ [] [.iface ⟨did 22, []⟩, .iface ⟨did 23, []⟩])
 #guard wfEnv K (with_ [] [.iface ⟨did 23, []⟩, .iface ⟨did 213, []⟩])

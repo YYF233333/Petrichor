@@ -1,4 +1,4 @@
-import Types.Spec.Cap
+import Types.Ty
 
 /-
 What the engine is asked. A question is data, and `Question.code` is the script
@@ -51,6 +51,8 @@ inductive Lit where
   | make (b : Builtin) (args : List Lit)
   /-- A new array of a type. -/
   | list (b : Builtin) (items : List Lit)
+  /-- What Godot reads from these bytes. So a `Lit` is also a value that no script writes down and the host can hand over. -/
+  | bytes (bs : List UInt8)
   deriving Inhabited
 
 def hexDigits : Nat → Nat → List Char
@@ -75,6 +77,7 @@ def Lit.code : Lit → String
   | .make b args => gd b ++ "(" ++ ", ".intercalate (Lit.codes args) ++ ")"
   | .list b items => (if b = .bareArray then "" else gd b ++ "(") ++ "[" ++ ", ".intercalate (Lit.codes items) ++ "]" ++
       if b = .bareArray then "" else ")"
+  | .bytes bs => "bytes_to_var(PackedByteArray([" ++ ", ".intercalate (bs.map toString) ++ "]))"
 
 def Lit.codes : List Lit → List String
   | [] => []

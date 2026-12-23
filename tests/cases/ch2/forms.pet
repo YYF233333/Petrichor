@@ -79,7 +79,16 @@ class Accessors:
 		get = read_nothing  #! undeclared at `read_nothing`
 
 	func read() -> int: return 1
-	func write(v: int, more := 1) -> void: pass
+	func write(v: int) -> void: pass
+	var more_needed: int = 1:
+		set = write_more  #! signature at `write_more`
+	var more_wanted: int = 1:
+		get = read_more  #! signature at `read_more`
+	var none_taken: int = 1:
+		set = write_none  #! signature at `write_none`
+	func write_more(v: int, more := 1) -> void: pass
+	func read_more(more := 1) -> int: return more
+	func write_none() -> void: pass
 	func read_text() -> String: return ""
 	static func read_static() -> int: return 1
 	async func read_late() -> int: return 1
@@ -187,3 +196,27 @@ class Outer:
 		func f(o: Outer) -> int:
 			print(own)  #! no_self at `own`
 			return o.own + SHARED + counted
+
+
+#> 2.2.4b: what cannot be assigned cannot be written or read
+class Unfit:
+	var node: Node:
+		set = keep  #! signature at `keep`
+	var number: int = 0:
+		set = keep_text  #! signature at `keep_text`
+	var whole: int = 0:
+		get = give_part  #! signature at `give_part`
+	func keep(v: Node2D) -> void: pass
+	func keep_text(v: String) -> void: pass
+	func give_part() -> float: return 0.5
+
+
+#> 2.6.3.3a 2.6.3.3b: outside of a method `super` needs a name, and in a static value it finds static methods
+class Named:
+	func name() -> String: return ""
+	static func made() -> String: return ""
+
+class Values extends Named:
+	var short: String = super()  #! misplaced at `super`
+	static var of_object: String = super.name()  #! no_self at `super.name`
+	static var fine: String = super.made()

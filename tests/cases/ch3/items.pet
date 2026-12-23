@@ -60,15 +60,37 @@ const BIG := 9007199254740993
 
 #> 3.2.4g 3.5.1e4: the items of a bare array are `Variant`s, and each is compared as one
 #> call bare_array()
-#>   true false true
+#>   false true false
 #>   true true false
 #>   true true
 @reflect func bare_array() -> void:
 	var bare: Array = [1, "a", null]
 	var some: Variant = "a"
-	print(1.0 in bare, " ", 2 in bare, " ", 2 not in bare)
+	print(1.0 in bare, " ", 1 in bare, " ", bare.has(1.0))
 	print(&"a" in bare, " ", some in bare, " ", Way.A in bare)
 	print(null in bare, " ", Way.B in bare)
+
+
+#> 3.2.4g: a number in an item of type `Variant` is one of its kind, and an item of type `float` is a number
+#> call by_kind(1)
+#>   false false -1 0
+#>   true true 0 1
+#>   false true
+#>   false -1 true
+#> call by_kind(1.0)
+#>   true true 0 1
+#>   true true 0 1
+#>   true true
+#>   true 0 true
+@reflect func by_kind(v: Variant) -> void:
+	var some: Array[Variant] = [1.0]
+	print(v in some, " ", some.has(v), " ", some.rfind(v), " ", some.count(v))
+	var floats: Array[float] = [1.0]
+	print(v in floats, " ", floats.has(v), " ", floats.rfind(v), " ", floats.count(v))
+	var in_variants: Dictionary[String, Variant] = {"a": 1.0}
+	var in_floats: Dictionary[String, float] = {"a": 1.0}
+	print(in_variants.find_key(v) == "a", " ", in_floats.find_key(v) == "a")
+	print(v in [1.0], " ", [1.0].find(v), " ", v == some[0])
 
 
 #> 3.2.4h: each item of an array that is written there is compared by itself

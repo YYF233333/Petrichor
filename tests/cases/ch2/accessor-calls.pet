@@ -1,0 +1,42 @@
+# §2.2 item 4: an accessor by name is called with the value that is written, and gives the value that is read.
+
+class Dial:
+	var got: Array = []
+	var wide: int = 0:
+		set = keep_wide
+	var any: int = 0:
+		set = keep_any
+	var node: Node2D? = None:
+		set = keep_node
+	var part: float = 0.0:
+		get = give_part
+	var told: int = 0:
+		set = keep_told
+
+	func keep_wide(v: float) -> void: got.append(v)
+	func keep_any(v: Variant) -> void: got.append(v)
+	func keep_node(v: Node?) -> void: got.append(v is Node)
+	func give_part() -> int: return 4
+	func keep_told(v: int) -> int:
+		got.append(v)
+		return v
+
+
+#> 2.2.4b: the value goes into the parameter like any argument
+#> call written()
+#>   [4.0, 5, false, 6]
+@reflect func written() -> void:
+	var d := Dial.new()
+	d.wide = 4
+	d.any = 5
+	d.node = None
+	d.told = 6
+	print(d.got)
+
+
+#> 2.2.4b: what is read has the type of the property
+#> call read()
+#>   true 4.0
+@reflect func read() -> void:
+	var v: Variant = Dial.new().part
+	print(v is float, " ", v)
