@@ -2,7 +2,7 @@ import Front.Check.Host
 
 /-
 What signals, tasks and functions with a signature do (§3.3, §3.4): the lines of
-tests/core-e/pending/methods.txt from `func(...).call` to `Task.any`.
+src/ops/methods.txt from `func(...).call` to `Task.any`.
 
 Not here: `await`, which waits and is no operation; `bind`, and a method as a value, which make
 new entries of the program; and what the view says of a bare `Signal` and `Callable`
