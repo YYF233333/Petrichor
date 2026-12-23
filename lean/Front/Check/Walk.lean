@@ -1,6 +1,7 @@
 import Front.Check.Literal
 import Front.Check.Call
 import Front.Check.Flow
+import Front.Check.Function
 import Front.Check.Place
 
 /-
@@ -35,11 +36,16 @@ def literal? : Expr → Option Literal
   | .paren _ e => literal? e
   | _ => none
 
+def isLambda : Expr → Bool
+  | .lambda .. => true
+  | .paren _ e => isLambda e
+  | _ => false
+
 /-- The call at `l` of what `b` stands for. `args` works its arguments out. -/
 def call (c : Cx) (l : Loc) (b : Base) (as : List Arg) (args : Step) : Step :=
   let given := as.map fun
     | .value e => { node := e.id, literal := literal? e : Call.Given }
-    | .named l x e => { node := e.id, literal := literal? e, name := some (x.name, l.id) }
+    | .named l x e => { node := e.id, literal := literal? e, lambda := isLambda e, name := some (x.name, l.id) }
   if b.thing then Call.callee c l.id b.node b.on b.super l.damaged given ≫ args ≫ Call.finish c l.id b.on given
   else args ≫ .refused l.id (do .refuse (.notCallable (← look (.type b.node)).ty) (c.at_ l.id))
 
@@ -92,6 +98,48 @@ def isCall : Link → Bool
   | .member .. | .subscript .. => false
   | _ => true
 
+/-- A path that can name a type, with its value if it does not. Anything else has a `value`. Type
+arguments come with `calls`. -/
+def path (c : Cx) (e : Expr) (value : Step) : Step := match e with
+  | .name l x => Read.name c l.id x ≫ c.readOrType l.id none true ≫ c.see l.id
+  | .postfix l (.name b x) ls =>
+    Read.name c b.id x ≫ Read.step c b.id none true ls ≫ c.see b.id ≫ go b.id ls ≫ .same l.id ((ls.getLast?.map Link.id).getD b.id)
+  | _ => value
+where
+  go (on : UInt32) : List Link → Step
+    | [] => .stay
+    | .member l (some x) :: ls => Read.member c l.id on true x.name
+        ≫ (if ls.isEmpty then c.readOrType l.id (some on) false else Read.step c l.id (some on) false ls)
+        ≫ c.see l.id (some on) ≫ go l.id ls
+    | .member l none :: _ => c.hole l.id
+    | k :: ls => c.unwritten "names" k.id ≫ go k.id ls
+
+/-- Whether `e` can name a type at all. -/
+def canName : Expr → Bool
+  | .name .. => true
+  | .postfix _ (.name ..) ls => ls.all fun | .call .. => false | _ => true
+  | _ => false
+
+/-- `target op= e` at `n`. What stands on the right runs first (§4.3.2): `value` works it out, and
+`left_` what stands on the left. -/
+def assigns (c : Cx) (n : UInt32) (op : SyntaxKinds.AssignOp) (target : Expr) (e : UInt32) (left_ value : Step) : Step :=
+  match Place.names target with
+  | some (x, fields) => .on (fun s => (s.names.getD x []).head?) (fun k => congrArg List.head? (Except.ok.inj (k.at_ (.named x) _ rfl)).symm) fun y =>
+    to (y.map fun y => { local_ := y, fields })
+  | none => to none
+where
+  /-- `root` is the local that it is a part of, or is. -/
+  to (root : Option Path) : Step :=
+    let gs := Place.segs target
+    let last := gs.getLast?.getD {node := target.id}
+    match Place.operator op with
+    | none =>
+      c.statement n (c.valueFor e (.after left_ (some <$> Place.wants c last target.id)) value
+        ≫ left_ ≫ Place.fill c gs.dropLast true ≫ Place.store c target.id e gs root)
+    | some op =>
+      c.statement n (value ≫ left_ ≫ Place.fill c gs true
+        ≫ .want n (some <$> Place.wants c last target.id) ≫ Operator.binary c n last.node e op 0 ≫ Place.result c n e ≫ Place.store c target.id n gs root)
+
 mutual
 
 /-- Works out `e`. What is known of it then stands at `e.id` (`Got`). With `to`, it is a condition:
@@ -120,7 +168,7 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
   | .super l => value (.refused l.id (.refuse .superValue (c.at_ l.id)))
   | .type l _ => value (c.unwritten "names" l.id)
   | .getNode l p => value (Read.path c l.id p)
-  | .lambda l .. => value (c.unwritten "functions" l.id)
+  | .lambda l async name ps ret b => value (c.lambdaOf l async name ps ret b (block (c.ofLambda b) b))
   -- A function of the language goes before what is declared (§2.3).
   | .postfix l (.name _ Front.Word.is_instance_of) [.call k [.value e, .value t]] =>
     test fun to => c.testInstance l.id e.id k.id t (expr c e)
@@ -228,11 +276,11 @@ def links (c : Cx) (b : Base) : List Link → Step
   | .try_ l :: ls => c.unwritten "tasks" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
 
 /-- What is assigned to, without what stands on the right. With `reads`, its value is wanted first, for
-`op=`. -/
-def left (c : Cx) (reads : Bool) : Expr → Step
-  | .paren l e => left c reads e ≫ .same l.id e.id
-  | .name l x => Read.name c l.id x ≫ Place.step c { node := l.id, own := true } true ≫ (if reads then c.see l.id else .stay)
-  | .postfix l base ls => (match base with
+`op=`. What is no place has a `value`. -/
+def left (c : Cx) (reads : Bool) : Expr → (value : Step) → Step
+  | .paren l e, _ => left c reads e (expr c e) ≫ .same l.id e.id
+  | .name l x, _ => Read.name c l.id x ≫ Place.step c { node := l.id, own := true } true ≫ (if reads then c.see l.id else .stay)
+  | .postfix l base ls, _ => (match base with
       | .name b x =>
         Read.name c b.id x (ls matches .call .. :: _) ≫ (if ls.any isCall then Read.step c b.id none true ls else Place.step c { node := b.id, own := true } false)
           ≫ c.see b.id ≫ leftLinks c reads ⟨b.id, true, none, false⟩ ls
@@ -245,7 +293,7 @@ def left (c : Cx) (reads : Bool) : Expr → Step
         | ls => Read.self c b.id ≫ leftLinks c reads ⟨b.id, false, none, false⟩ ls
       | base => expr c base ≫ c.value base.id ≫ leftLinks c reads ⟨base.id, false, none, false⟩ ls)
     ≫ .same l.id ((ls.getLast?.map Link.id).getD base.id)
-  | e => expr c e ≫ c.value e.id
+  | e, value => value ≫ c.value e.id
 
 /-- The links behind `b`. Those before a call are read like all others. -/
 def leftLinks (c : Cx) (reads : Bool) (b : Base) : List Link → Step
@@ -266,47 +314,9 @@ def leftLinks (c : Cx) (reads : Bool) (b : Base) : List Link → Step
 
 def args (c : Cx) (n : UInt32) (i : Nat) : List Arg → Step
   | [] => .stay
-  | .value e :: as => Call.argument c n i { node := e.id, literal := literal? e } (expr c e) ≫ args c n (i + 1) as
+  | .value e :: as => Call.argument c n i { node := e.id, literal := literal? e, lambda := isLambda e } (expr c e) ≫ args c n (i + 1) as
   | .named l x e :: as =>
-    Call.argument c n i { node := e.id, literal := literal? e, name := some (x.name, l.id) } (expr c e) ≫ args c n (i + 1) as
-
-end
-
-/-- A path that can name a type, with its value if it does not. Type arguments come with `calls`. -/
-def path (c : Cx) (e : Expr) : Step := match e with
-  | .name l x => Read.name c l.id x ≫ c.readOrType l.id none true ≫ c.see l.id
-  | .postfix l (.name b x) ls =>
-    Read.name c b.id x ≫ Read.step c b.id none true ls ≫ c.see b.id ≫ go b.id ls ≫ .same l.id ((ls.getLast?.map Link.id).getD b.id)
-  | e => expr c e
-where
-  go (on : UInt32) : List Link → Step
-    | [] => .stay
-    | .member l (some x) :: ls => Read.member c l.id on true x.name
-        ≫ (if ls.isEmpty then c.readOrType l.id (some on) false else Read.step c l.id (some on) false ls)
-        ≫ c.see l.id (some on) ≫ go l.id ls
-    | .member l none :: _ => c.hole l.id
-    | k :: ls => c.unwritten "names" k.id ≫ go k.id ls
-
-/-- Whether `e` can name a type at all. -/
-def canName : Expr → Bool
-  | .name .. => true
-  | .postfix _ (.name ..) ls => ls.all fun | .call .. => false | _ => true
-  | _ => false
-
-/-- `target op= e` at `n`. What stands on the right runs first (§4.3.2). -/
-def assigns (c : Cx) (n : UInt32) (op : SyntaxKinds.AssignOp) (target e : Expr) (root : Option Path) : Step :=
-  let gs := Place.segs target
-  let last := gs.getLast?.getD {node := target.id}
-  match Place.operator op with
-  | none =>
-    let place := left c false target
-    c.statement n (c.valueFor e.id (.after place (some <$> Place.wants c last target.id)) (expr c e)
-      ≫ place ≫ Place.fill c gs.dropLast true ≫ Place.store c target.id e.id gs root)
-  | some op =>
-    c.statement n (expr c e ≫ left c true target ≫ Place.fill c gs true
-      ≫ .want n (some <$> Place.wants c last target.id) ≫ Operator.binary c n last.node e.id op 0 ≫ Place.result c n e.id ≫ Place.store c target.id n gs root)
-
-mutual
+    Call.argument c n i { node := e.id, literal := literal? e, lambda := isLambda e, name := some (x.name, l.id) } (expr c e) ≫ args c n (i + 1) as
 
 /-- Runs `s`. A statement has no value. -/
 def stmt (c : Cx) : Stmt → Step
@@ -319,15 +329,12 @@ def stmt (c : Cx) : Stmt → Step
     if l.damaged && t.isNone then .declareOpen c (c.local_ l.id x.name .var) (c.loc l.id) (.stop (.syntax l.id))
     else c.declaresOpen l.id x.name (t.map (c.written ·))
   | .const l (some x) t _ e =>
-    if t.isNone && canName e then c.declaresAlias l.id x.name e.id (path c e) (Test.worthOf c e)
+    if t.isNone && canName e then c.declaresAlias l.id x.name e.id (path c e (expr c e)) (Test.worthOf c e)
     else c.declaresConst l.id x.name (t.map (c.written ·)) e.id (expr c e) (Test.worthOf c e)
   | .return_ l (some e) => c.returns l.id e.id (expr c e)
   | .return_ l none => if l.damaged then c.hole l.id else c.returnsNone l.id
-  | .assign l op target e => match Place.names target with
-    | some (x, fields) => .on (fun s => (s.names.getD x []).head?) (fun k => congrArg List.head? (Except.ok.inj (k.at_ (.named x) _ rfl)).symm) fun y =>
-      assigns c l.id op target e (y.map fun y => { local_ := y, fields })
-    | none => assigns c l.id op target e none
-  | .assert l e message => c.asserts l.id e.id (fun to => expr c e (some to)) (message.map fun m => (m.id, expr c m))
+  | .assign l op target e => assigns c l.id op target e.id (left c (Place.operator op).isSome target (expr c target)) (expr c e)
+  | .assert l e message => c.asserts l.id e.id (fun to => expr c e (some to)) (match message with | some m => some (m.id, expr c m) | none => none)
   | .if_ l bs last => c.branches l.id (ifs c bs) (match last with | some (.mk _ b) => block c b | none => .stay)
   | .while_ l e _ | .for_ l _ _ e _ => c.runs e.id (expr c e) ≫ c.unwrittenHere "flow" l.id
   | .match_ l e _ => c.runs e.id (expr c e) ≫ c.unwrittenHere "patterns" l.id
@@ -351,11 +358,6 @@ def stmts (c : Cx) : List Stmt → Step
   | s :: ss => stmt c s ≫ stmts c ss
 
 end
-
-/-- The node of a body, to which its `return`s leave, and the block of the parameters (§2.3.2). -/
-def root : Syntax.Block → UInt32
-  | .present l _ => l.id
-  | .missing _ => 0
 
 /-- The body `b` of a function that gives what `gives` says, or whose `return`s decide that. The
 parameters are there already, with `root b` as their block. `at_` is where an error stands that its

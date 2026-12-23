@@ -41,6 +41,12 @@ structure Cx where
   /-- The value of `self`, and its type in the source. -/
   self : Option Any := none
   view : View := .void
+  /-- The number of that type, for who keeps `self`. -/
+  kept : TyId := 0
+  /-- The key of the entry whose code this is (`Names.row`), and the lambdas in it in the order of
+  the source, by which they are called. -/
+  entry   : Lean.Name := .anonymous
+  lambdas : Unit → List UInt32 := fun _ => []
   /-- The type parameters around it. -/
   Δ    : Env := []
   inside : Inside := {}

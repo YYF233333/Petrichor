@@ -180,7 +180,7 @@ Taking one runs nothing. Who calls it later goes to the entry or the slot by its
 
 /-- The static function `d`, or `C.new`: one value, however often it is taken (§4.2.3 point 3). -/
 def function (d : DeclId) (way : Way) (s : Sig) (F : Ty) (N : Names) : Row [] F :=
-  request N (`func.static ++ way.key d) [] [] (text := fun _ => "func.static." ++ N.row (way.key d))
+  request N (`func.static ++ way.key d) [] [] { tag := "made" } (text := fun _ => "func.static." ++ N.row (way.key d))
     (enters := some do let _ ← contract d way none s N; return N.row (way.key d))
 
 /-- The method `d` of an object, which has it in the slot of the class or interface `c`, whose
@@ -188,7 +188,12 @@ objects have the type `C`: one value for each object and what stands in its slot
 keep the object (§4.2.3 point 1). -/
 def method (d c : DeclId) (C : Ty) (s : Sig) (F : Ty) (N : Names) : Row [receiver N C] F :=
   let way : Way := .slot `call c C
-  request N (`func.method ++ way.key d) [] [0] (needs := fun _ => [alive c C]) (text := fun _ => "func.method." ++ N.row (way.key d))
+  request N (`func.method ++ way.key d) [] [0] { tag := "made" } (needs := fun _ => [alive c C]) (text := fun _ => "func.method." ++ N.row (way.key d))
     (enters := some do let _ ← contract d way (some (receiver N C)) s N; return N.row (way.key d))
+
+/-- A function value of its own each time: of the entry `name`, whose first operands it keeps, values
+of the types `ps`, and lends to each call (§4.2.3 point 4). -/
+def closure (key : Lean.Name) (name : String) (ps : List Ty) (F : Ty) (N : Names) : Row ps F :=
+  request N (`func.new ++ key) [] [] { tag := "made" } (text := fun _ => "func.new." ++ name) (enters := some (pure name))
 
 end Check.Rows
