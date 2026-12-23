@@ -176,9 +176,16 @@ def Env.default (E : Env) (loc : At) (t : Ty) : M (Option Value) :=
   | .builtin b => if (packedNames.map (·.2)).contains b then new (.array #[]) else return none
   | _ => return none
 
+/-- §4.5.1d Whether a value has a resource in it. By its mode, `duplicate_deep` copies these as well (6b1d992
+core/variant/variant_setget.cpp:1992), and the text says nothing of them. -/
+def Program.hasResource (p : Program) (w : World) (v : Value) : Bool :=
+  (w.objectsIn v).any fun n => (w.objects[n]?).any fun o =>
+    (engineChain engineClasses.length (((p.classes.find? (·.key == o.cls)).bind fun k => p.native (.script k.id)).getD o.cls)).contains "Resource"
+
 /-- §3.5.2.2 A method of a container of the type `self`, on arguments of the types `types`. -/
-def Env.callOn (E : Env) (loc : At) (box : Value) (self : Ty) (name : String) (types : List Ty) (args : List Value) : M Value :=
+def Env.callOn (E : Env) (loc : At) (box : Value) (self : Ty) (name : String) (types : List Ty) (args : List Value) : M Value := do
   let from_ (s t : Ty) (v : Value) : Value := convert s t (seenAs s v)
+  if name == "duplicate_deep" && args != [.int 0] && E.program.hasResource (← world) box then later "§4.5.1d: a resource in a deep copy" else
   match elementOf self, entryOf self with
   | some item, _ =>
     let items := match types.head? with

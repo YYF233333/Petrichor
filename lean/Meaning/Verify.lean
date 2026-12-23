@@ -302,6 +302,7 @@ def arrayMethod (H : Hier) (self t : Ty) (name : String) : Option Method :=
   | "append_array" => some { takes := [if packed then .to self else .items t], gives := .void, changes := true }
   | "assign" => plain { takes := [.items t], gives := .void, changes := true }
   | "duplicate" => some { takes := [], more := if packed then [] else [.to bool], gives := self }
+  | "duplicate_deep" => plain { takes := [], more := [.to int], gives := self }
   | "slice" => some { takes := [.to int], more := if packed then [.to int] else [.to int, .to int, .to bool], gives := self }
   | _ => none
 
@@ -327,6 +328,7 @@ def dictMethod (H : Hier) (self k v : Ty) (name : String) (n : Nat) : Option Met
   | "merged" => some { takes := [.entries k v], more := [.to bool], gives := self }
   | "assign" => some { takes := [.entries k v], gives := .void, changes := true }
   | "duplicate" => some { takes := [], more := [.to bool], gives := self }
+  | "duplicate_deep" => some { takes := [], more := [.to (.builtin .int)], gives := self }
   | "find_key" => some { takes := [.equal v], gives := .option k }
   | "sort" => if Types.has H [] .ord k then some { takes := [], gives := .void, changes := true } else none
   | _ => none

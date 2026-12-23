@@ -243,6 +243,32 @@ def floats := through (.array (.builtin .float)) (.array #[number 0.5])
 #guard through (.array (.builtin .stringName)) (.array #[name "n"]) "append" [any (.text .string "a")] == ([name "n", name "a"], [])
 #guard through (.array (.builtin .string)) (.array #[.text .string "t"]) "append" [any (name "b")] == ([.text .string "t", .text .string "b"], [])
 #guard through (.array (.builtin .nodePath)) (.array #[]) "append" [any (name "a")] == ([], ["ElementType"])
+-- §3.5.2.2 The verifier has a type for each method that the slice lets in, on an array and on a dictionary.
+def int : Ty := .builtin .int
+def ofTables : List String := ["has_all", "get_or_add", "keys", "values", "merge", "merged", "find_key"]
+#guard (Trial.program 0).hier.any fun H => containerMethods.all fun m =>
+  (ofTables.contains m || (arrayMethod H (.array int) int m).isSome) && (!engineHas "methods:Dictionary" m || (dictMethod H (.dict int int) int int m 1).isSome)
+
+/-- §4.5.1d What a copy of `[[1], o]` shows when the inner array gets a 9 behind that. `o`: an object of this class. -/
+def copied (cls name : String) (args : List Value) : Except String String :=
+  let p : Program := { files := [], names := [] }
+  let act : M String := do
+    let inner ← keep (← fromWorld (·.newBox (.array #[.int 1]) (.array (.builtin .int))))
+    let o ← keep (← fromWorld (·.newObject cls true []))
+    let box ← keep (← fromWorld (·.newBox (.array #[inner, o]) (.builtin .bareArray)))
+    let copy ← (Env.mk p).callOn (.node 0) box (.builtin .bareArray) name (args.map fun | .bool _ => .builtin .bool | _ => .builtin .int) args
+    let _ ← (Env.mk p).callOn (.node 0) inner (.array (.builtin .int)) "append" [.builtin .int] [.int 9]
+    return (← world).shown .plain copy
+  match (p.alone act {}).1 with
+  | .ok s => .ok s
+  | .error (.later what) => .error what
+  | .error _ => .error "an error"
+-- ch4/tables-containers.pet:162.
+#guard [("duplicate", []), ("duplicate", [.bool true]), ("duplicate_deep", []), ("duplicate_deep", [.int 1])].map (fun (m, args) => copied "RefCounted" m args)
+  matches [.ok "[[1, 9], <RefCounted#0>]", .ok "[[1], <RefCounted#0>]", .ok "[[1], <RefCounted#0>]", .ok "[[1], <RefCounted#0>]"]
+-- Godot 4.8 keeps the resource in the first two of these, and makes a new one in the last.
+#guard [("duplicate", [.bool true]), ("duplicate_deep", [.int 0]), ("duplicate_deep", [])].map (fun (m, args) => copied "Gradient" m args)
+  matches [.ok "[[1], <Gradient#0>]", .ok "[[1], <Gradient#0>]", .error "§4.5.1d: a resource in a deep copy"]
 -- §4.5.1e1: new places behind a bare array are filled by its own type, those of a bare one with nothing.
 #guard ints "resize" [.int 3] == ([.int 1, .int 2, .int 0], []) && floats "resize" [.int 2] == ([number 0.5, number 0], [])
 #guard through (.array (.cls (.engine 0) [])) (.array #[]) "resize" [.int 1] == ([.unit], [])

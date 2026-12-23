@@ -189,6 +189,13 @@ def deepCopy (w : World) (v : Value) : World × Value :=
   let (c, v) := copy false w.deep { world := w } v
   (c.world, v)
 
+/-- §4.5.1d The objects in a value, through all the containers in it. -/
+def objectsIn (w : World) (v : Value) : List Nat :=
+  let within (ns : List Nat) : List Value := ns.flatMap fun n => ((w.boxes[n]?.map (·.items.values)).getD []).flatMap things
+  let boxes (vs : List Value) : List Nat := vs.filterMap fun | .handle n => some n | _ => none
+  let all := (List.range w.boxes.size).foldl (fun ns _ => (ns ++ boxes (within ns)).eraseDups) (boxes (things v))
+  ((things v ++ within all).filterMap object?).eraseDups
+
 /-- §4.4.4.2c What a read hands out of a container, a struct or a constant: a packed array that is
 frozen comes as a copy of its own. -/
 def handOut (w : World) (v : Value) : World × Value :=
