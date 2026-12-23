@@ -36,6 +36,7 @@ struct StorageFns {
 // A request as a host gives it: it reads its arguments, writes the payload
 // of its reply to `r_payload` and returns the reply's position in Σ⑤.
 // NO_ANSWER leaves the run waiting, which only a test's host does.
+struct FunctionSite;
 struct RequestFn {
 	uint32_t (*call)(Thread &p_thread, void *p_context, const Slot *p_args, Slot *r_payload);
 	void *context;
@@ -155,6 +156,7 @@ public:
 	std::vector<StorageFns> storages;
 	std::vector<RequestFn> asks; // By request, where the program asks it.
 	std::vector<PrimFn> prims; // By primitive, where the host supplies it.
+	std::vector<std::unique_ptr<const FunctionSite>> functions; // What func.new, func.static and func.method make (exec/function.h).
 	std::vector<std::string> sites;
 	std::vector<uint32_t> site_lines;
 	std::vector<CallPre> call_pres;

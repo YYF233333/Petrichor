@@ -57,6 +57,10 @@ task.start.script.C.func.f src/adapter
 task.wait src/adapter
 task.detach src/adapter
 object.new src/adapter
+# The loader makes these of the entry that the row names (src/exec/function.h).
+func.new.script.C.func.f src/exec
+func.static.script.C.func.f src/exec
+func.method.script.C.self.m src/exec
 
 LATER:
 value.native_option
@@ -65,9 +69,6 @@ array.of
 array.rest
 array.filtered
 packed.from_array
-func.new.script.C.func.f
-func.static.script.C.func.f
-func.method.script.C.self.m
 func.method.engine.Class.m
 func.to_callable
 func.from_callable

@@ -80,6 +80,18 @@ func writes() -> void:
 	names.append("c")
 
 
+#> 3.5.5.1 2.1.4.1b: the dictionary of an enum is a constant too, and read like one
+enum Suit { CLUBS, HEARTS }
+
+func of_enum() -> void:
+	Suit.clear()  #! not_writable at `Suit`
+	Suit.erase("CLUBS")  #! not_writable at `Suit`
+	Suit["CLUBS"] = 2  #! not_writable at `Suit`
+	print(Suit.size(), Suit.keys(), Suit["HEARTS"])
+	var own := Suit.duplicate()
+	own.clear()
+
+
 #> 3.7.1.5a 3.7.3.3b: a condition that is constant leaves one way, a variable with a constant in it does not
 func one_way() -> int:
 	if SIZE == 4:

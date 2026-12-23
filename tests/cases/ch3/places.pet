@@ -48,6 +48,18 @@ func new_box() -> Box:
 	return Box.new()
 
 
+#> 3.5.5.1: brackets do not change whether something can be written
+func in_brackets(b: Box, d: Drawn, v: Vector2) -> void:
+	(v).x = 3
+	(v) = Vector2(1, 1)
+	(v.x) = 5
+	(b.at).x = 1
+	((b).list)[0] = 1
+	(b.list[0]) += 1
+	(d.at).x = 1  #! not_writable at `(d.at).x`
+	(made()).x = 1  #! not_writable at `(made()).x`
+
+
 #> 3.5.5.2 3.5.5.3: `+=` and a method that changes a packed array need to read and to write
 func both(b: Box, d: Drawn) -> void:
 	b.read += Vector2(1, 1)
