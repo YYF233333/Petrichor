@@ -103,8 +103,9 @@ def page(rows):
         shown = line.expandtabs(4)
         at, to = len(line[:begin].expandtabs(4)), len(line[:end].expandtabs(4))
         indent = min(at, len(shown) - len(shown.lstrip()))
-        marks = min(max(to - at, 1), 60)
-        lines.append(f"    {shown[indent:].rstrip()[:100]}\n    {' ' * (at - indent)}{'^' * marks}\n{text}\n")
+        code, cut = shown[indent:].rstrip(), max(at - indent - 60, 0)
+        code = "..." + code[cut + 3 :] if cut else code
+        lines.append(f"    {code[:100]}\n    {' ' * (at - indent - cut)}{'^' * min(max(to - at, 1), 60)}\n{text}\n")
     return "\n".join(lines)
 
 
@@ -122,13 +123,14 @@ def main():
     file = HERE / "texts.txt"
     if given.accept:
         file.write_text(made, encoding="utf-8", newline="\n")
-    lacking = [code for code in codes if code not in {row[0] for row in rows} | LATER]
+    shown = {row[0] for row in rows}
+    lacking = [code for code in codes if code not in shown | LATER]
     if lacking:
         print("no text for", ", ".join(lacking))
     same = file.exists() and file.read_text(encoding="utf-8") == made
     if not same:
         print("tests/front/texts.txt does not have these texts. Read them, and run it again with --accept.")
-    print(f"{made.count(chr(10) + '    ') // 2} texts of {len(codes) - len(lacking)} codes")
+    print(f"{made.count(chr(10) + '    ') // 2} texts of {len(shown)} codes")
     return 1 if lacking or not same else 0
 
 

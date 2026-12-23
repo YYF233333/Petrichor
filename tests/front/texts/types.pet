@@ -38,6 +38,10 @@ class Wood extends Lockable:
 	pass
 class Glass implements Resource:
 	pass
+class Steel extends Sorted[Node, Node]:
+	pass
+interface Openable extends int:
+	pass
 interface Closable extends Resource:
 	pass
 
