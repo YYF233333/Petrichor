@@ -1,6 +1,6 @@
 """Compares what the compiler reports for the cases with their marks.
 
-    python tests/cases/run.py [CASES] [--front DIR] [--program EXE] [--library LIB] [--parser] [--mutants [MOST]] [--only TEXT] [--warnings]
+    python tests/cases/run.py [CASES] [--front DIR] [--program EXE] [--library LIB] [--parser] [--mutants [MOST]] [--pairs SEEDS] [--only TEXT] [--warnings]
 
 - CASES is the folder with the cases (its README.md says what a mark is), this one
   without it. It can be that of another worktree.
@@ -12,6 +12,8 @@
   another worktree.
 - --parser does without the library: only the parser speaks, and all other marks wait.
 - --mutants takes the programs that mutants.py makes, at most MOST from each one (20).
+- --pairs takes the programs that pairs.py makes from the seeds 1 to SEEDS. In them the
+  compiler may report that a constant always fails, and nothing else.
 - --only takes the programs with TEXT in their names, and shows all that is reported
   for them.
 - --warnings lists the warnings and hints without a mark, which are no failure.
@@ -147,6 +149,18 @@ def mutated(most):
                 file, marks = script(path.name, text, 1, f"{project.name}+{n}")
                 # The rules in the titles have nothing to do with the mistakes.
                 yield Project(f"{project.name}+{n}", [file, *project.files[1:]], [m._replace(rules=()) for m in marks])
+
+
+def paired(seeds):
+    import pairs
+
+    for seed in range(1, seeds + 1):
+        yield Project(f"pairs/{seed}", [File("pairs.pet", pairs.program(str(seed), pairs.make(seed)).encode(), 1, f"pairs/{seed}")], [])
+
+
+def refused(project, report):
+    """Whether it is only that the constant of a pair always fails."""
+    return report.code == "const_fails" and project.files[0].bytes.splitlines()[report.line - 1].startswith(b"const C")
 
 
 # The reports.
@@ -303,6 +317,7 @@ def main():
     options.add_argument("--library", type=pathlib.Path, default=LIBRARY)
     options.add_argument("--parser", action="store_true")
     options.add_argument("--mutants", nargs="?", type=int, const=20)
+    options.add_argument("--pairs", type=int)
     options.add_argument("--only")
     options.add_argument("--warnings", action="store_true")
     given = options.parse_args()
@@ -313,12 +328,15 @@ def main():
     sys.path.insert(0, str(given.cases.resolve()))
     import index
 
-    projects = [p for p in (cases() if given.mutants is None else mutated(given.mutants)) if not given.only or given.only in p.name]
+    made = paired(given.pairs) if given.pairs else cases() if given.mutants is None else mutated(given.mutants)
+    projects = [p for p in made if not given.only or given.only in p.name]
     if not projects:
         print("no such program")
         return 1
     count, wrong, ended = collections.Counter(), collections.defaultdict(list), []
     reports, runs = reports_of(projects, [given.program.resolve(), *([] if given.parser else [given.library.resolve()])], ended)
+    if given.pairs:
+        reports = {p.name: [r for r in reports[p.name] if not refused(p, r)] for p in projects if p.name in reports}
     parts, waits = Parts(given.front, runs), collections.Counter()
     for project in projects:
         if project.name in reports:
