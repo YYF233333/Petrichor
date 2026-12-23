@@ -157,7 +157,7 @@ def Base : Ty := .cls (.script Front.Sample.base) []
 #guard go (.some one) (some int) = .err [("mismatch", 0)]
 #guard go (.array [one]) (some int) = .err [("mismatch", 0)]
 #guard go (.array []) (some int) = .err [("untyped", 0)]
-#guard go .none (some int) = .err [("untyped", 0)]
+#guard go .none (some int) = .err [("mismatch", 0)]
 #guard go (.ok one) (some int) = .err [("mismatch", 0)]
 
 -- Into a `Variant`, `Some(e)` first gets its type alone, each arm by itself.

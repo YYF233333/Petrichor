@@ -15,8 +15,8 @@ open Front (DeclView Item)
 /-- What a judge found, as the answer to an item. -/
 def answerOf {i : Item} {α : Type} (failed : i.Ans) (of : α → i.Ans) : Except Reason α × List Diag → Answer i
   | (.ok a, diags) => { ans := of a, diags }
-  -- A reason that is its own report needs no other.
-  | (.error (.here _), diags) => { ans := failed, diags }
+  -- A part that is not written yet, and not a mistake in the program.
+  | (.error (.here p), diags) => { ans := failed, diags, because := if diags.any (·.issue matches .internal _) then [.internal p] else [] }
   | (.error r, diags) => { ans := failed, diags, because := [r] }
 
 def declItem (v : DeclView) : (i : Item) → i.Source → Option (Answer i)

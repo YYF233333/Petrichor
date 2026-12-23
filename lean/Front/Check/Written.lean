@@ -48,21 +48,29 @@ def aliases (w : Written) : Judge St (List (NameId × Named)) := do
   let xs ← (roots w).mapM fun (_, n) => do return (← alias (← look (.named n))).map (n, ·)
   return xs.filterMap id
 
-/-- The type that `w` names, or what is wrong with it. -/
-def resolved (p : Piece) (sc : Front.Scope) (void : Bool) (w : Written) : Judge St Ty where
-  run v _ := match v.typeAt sc void w with
+/-- The type that a lookup finds, or what is wrong. -/
+def told (p : Piece) (f : Front.DeclView → Front.DeclView.Res Ty) (stays : ∀ {v w}, v.Mends w → Front.Stays (f v) (f w)) : Judge St Ty where
+  run v _ := match f v with
     | .ok t => (.ok t, [])
     | .error (.quiet r) => (.error r, [])
     | .error (.value at_) => (.error (.here ⟨p, .node at_⟩), [ofWhy p none at_ (.notType none)])
     | .error (.error at_ why) => (.error (.here ⟨p, .node at_⟩), [ofWhy p none at_ why])
-  known {v w' s t a} m _ h := by
-    rcases Front.typeAt_stays m sc void w with ⟨r, e⟩ | e
+  known {v w s t a} m _ h := by
+    rcases stays m with ⟨r, e⟩ | e
     · simp [e] at h
     · rw [← e]; exact h
-  quiet {v w' s t} m _ := by
-    rcases Front.typeAt_stays m sc void w with ⟨r, e⟩ | e
+  quiet {v w s t} m _ := by
+    rcases stays m with ⟨r, e⟩ | e
     · intro d h; simp [e] at h
     · rw [← e]; exact .refl _
+
+/-- The type that `w` names, or what is wrong with it. -/
+def resolved (p : Piece) (sc : Front.Scope) (void : Bool) (w : Written) : Judge St Ty :=
+  told p (·.typeAt sc void w) fun m => Front.typeAt_stays m sc void w
+
+/-- `x` with the type arguments `ts`, which stand at the node `n`. -/
+def put (p : Piece) (n : UInt32) (x : Named) (ts : List Ty) : Judge St Ty :=
+  told p (·.put n x ts) fun m => .inr (Front.put_same m.facts n x ts)
 
 /-- Whether `w`, which stands where a value can too, is a type. One with an error is, and what is
 wrong with it is reported when it is resolved as one. -/

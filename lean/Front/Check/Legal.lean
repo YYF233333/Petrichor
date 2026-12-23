@@ -109,21 +109,24 @@ structure Spelt where
   scope : Front.Scope
   find  : Front.Find := .types
 
+/-- The type arguments `args` of `x`, each with the node where it is written. -/
+def meet (p : Piece) (Δ : Env) (x : Named) (args : List (UInt32 × Ty)) : J σ Unit := do
+  match x with
+  | .decl d outer =>
+    let bounds := (← .item (.params d)).says
+    let σ' : Subst Unit := (← paramsAt d).zip (outer ++ args.map (·.2))
+    .each <| (args.zip bounds).flatMap fun ((n, t), b) =>
+      let at_ : Place := ⟨p, .node n⟩
+      b.uppers.map (fun u => upper_2_7_2_1 Δ at_ t (u.ty.subst σ')) ++ b.caps.map (cap_2_7_2_1 Δ at_ t)
+  | .packedScene => .each <| args.map fun (n, t) => upper_2_7_2_1 Δ ⟨p, .node n⟩ t (.cls (.engine Front.Word.Node) [])
+  | _ => return
+
 /-- §2.7.2.1, §2.6.1, §3.6.2: the type arguments `args` of `of` keep every constraint, and the
 root of a scene is a `Node`. The errors stand at the arguments. -/
 def argsMeet_2_7_2_1 (at_ : Spelt) (Δ : Env) (of : Written) (args : List Written) : J σ Unit := do
   let { piece := p, why, scope := sc, find } := at_
   match ← namedBy why sc find of with
-  | .decl d outer =>
-    let ts ← args.mapM (typeBy why sc false)
-    let bounds := (← .item (.params d)).says
-    let σ' : Subst Unit := (← paramsAt d).zip (outer ++ ts)
-    .each <| (args.zip (ts.zip bounds)).flatMap fun (w, t, b) =>
-      let at_ : Place := ⟨p, .node w.at_⟩
-      b.uppers.map (fun u => upper_2_7_2_1 Δ at_ t (u.ty.subst σ')) ++ b.caps.map (cap_2_7_2_1 Δ at_ t)
-  | .packedScene =>
-    .each <| args.map fun w => do
-      upper_2_7_2_1 Δ ⟨p, .node w.at_⟩ (← typeBy why sc false w) (.cls (.engine Front.Word.Node) [])
+  | x@(.decl ..) | x@.packedScene => meet p Δ x (← args.mapM fun w => return (w.at_, ← typeBy why sc false w))
   | _ => return
 
 /-! ## Two constraints of one parameter -/
@@ -225,7 +228,7 @@ def lawful (v : DeclView) : DeclView where
 /-- Why the answer for `d` is no though its own head breaks nothing: something in it has an
 error, or an alias that it names or one of its parts is not legal. -/
 def notLegal (v : DeclView) (d : DeclId) (e : Decl) (h : Head) : List Reason :=
-  let failed := (e.parts.map (Item.type d) ++ (match e.kind with
+  let failed := ((if (v.aliased d e).isSome then [] else e.parts.map (Item.type d)) ++ (match e.kind with
       | .cls => [.cls d] | .iface => [.iface d]
       | .case => if (e.parent.bind v.decl?).any (·.payload) then [] else [.const d]
       | _ => [])).filter
@@ -245,7 +248,9 @@ def solveLegal (v : DeclView) (d : DeclId) (h : Head) : Answer (.legal d) :=
   | none => { ans := false, because := [.syntax d.file] }
   | some e =>
     let (x, ds) := (Judge.once (heads d e h)).run v ()
-    let because := (match x with | .error (.here _) | .ok _ => [] | .error r => [r]) ++ notLegal v d e h
+    let because := (match x with | .error (.here _) | .ok _ => [] | .error r => [r]) ++ notLegal v d e h ++
+      -- The file's own call reports it (`meanings_2_3_7`).
+      (if e.kind == .cls && !v.faulty d e then (v.twoMeanings d (DeclView.writtenBase h.extends_)).toList else [])
     let lawful := !v.faulty d e && wfEnv v.hier (v.env d) &&
       (v.upperTys d e ++ v.partTys d e).all (wfTy v.hier (v.env d))
     if !ds.isEmpty || !because.isEmpty then { ans := false, diags := ds, because }

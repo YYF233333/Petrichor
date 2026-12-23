@@ -164,11 +164,16 @@ def FormArms.eval (N : Names) {Γ : List Ty} {tags : List (String × List Ty)} {
 
 end
 
+/-- An item of a constant can be one that only loading gives. That is said in one way. -/
+def Folded.of : ConstVal → Folded
+  | .later => .not .later
+  | v => .known v
+
 /-- What the form gives on these operands, one for each of `Γ`. -/
 def Form.fold (N : Names) {Γ : List Ty} {t : Ty} (f : Form Γ t) (vs : List ConstVal) : Folded :=
   if !f.isPure N then .never
   else match f.eval N (vs.map (⟨·, .constant⟩)) with
-    | .ok (v, _) => .known v
+    | .ok (v, _) => .of v
     | .error e => .not e
 
 /-! ## What is known early stays true -/
@@ -355,6 +360,20 @@ end
 
 end
 
+theorem Folded.of_ne (v : ConstVal) : Folded.of v ≠ .never := by cases v <;> simp [Folded.of]
+
+theorem Folded.of_le {a b : ConstVal} (h : Early a b) : Folded.Le (.of a) (.of b) := by
+  cases h with
+  | later => exact .later (Folded.of_ne _)
+  | same => cases a <;> first | exact .later (Folded.of_ne _) | exact .known .same
+  | some h => exact .known (.some h)
+  | ok h => exact .known (.ok h)
+  | err h => exact .known (.err h)
+  | fields h => exact .known (.fields h)
+  | array h => exact .known (.array h)
+  | dict h => exact .known (.dict h)
+  | parts h => exact .known (.parts h)
+
 /-- What the form gives on operands that are known in part stays true once more is known. -/
 theorem Form.fold_le (rows : RowsLe) (N : Names) {Γ : List Ty} {t : Ty} (f : Form Γ t) {vs ws : List ConstVal} (h : EarlyAll vs ws) :
     Folded.Le (f.fold N vs) (f.fold N ws) := by
@@ -365,10 +384,10 @@ theorem Form.fold_le (rows : RowsLe) (N : Names) {Γ : List Ty} {t : Ty} (f : Fo
   · generalize f.eval N (vs.map (⟨·, .constant⟩)) = x at k
     generalize f.eval N (ws.map (⟨·, .constant⟩)) = y at k
     cases k with
-    | known k => exact .known k.1
+    | known k => exact Folded.of_le k.1
     | fails => exact .fails
-    | later => exact .later (by cases y <;> simp)
-    | missing => exact .missing (by cases y <;> simp)
+    | later => exact .later (by cases y <;> simp [Folded.of_ne])
+    | missing => exact .missing (by cases y <;> simp [Folded.of_ne])
 
 /-- Which expression is a constant hangs on what it does, and never on its operands. -/
 theorem Form.fold_never (N : Names) {Γ : List Ty} {t : Ty} (f : Form Γ t) (vs : List ConstVal) :
@@ -379,6 +398,6 @@ theorem Form.fold_never (N : Names) {Γ : List Ty} {t : Ty} (f : Form Γ t) (vs 
   | true =>
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, reduceCtorEq, iff_false]
     generalize f.eval N (vs.map (⟨·, .constant⟩)) = x
-    cases x <;> simp
+    cases x <;> simp [Folded.of_ne]
 
 end Check

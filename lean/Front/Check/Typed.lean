@@ -55,8 +55,6 @@ structure Names where
   /-- The parts of a struct, and of an enum with fields under the name of each case. Their
   rows in Σ are made of the same. -/
   parts   : View → List (String × List View)
-  /-- The struct of the prelude (§6.4.1). -/
-  conversionError : Ty
 
 /-- A reference to an object that does not keep it: `Unowned[C]` (§8.2.2). So a method gets
 `self` in a class whose values carry a holding (§4.3.1 point 3). No program can name the type.

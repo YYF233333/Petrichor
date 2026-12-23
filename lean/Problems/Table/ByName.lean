@@ -185,8 +185,8 @@ def held : Expr := .postfix (l 20) (nm 21 "hero") [dot 22 "get", call 23 [text 2
 #guard made "int" (nm 20 "hero") = .err [("overload", 9)]
 #guard made "int" (.array (l 20) [int 21]) = .err [("overload", 9)]
 #guard made "Color" (int 20) = .err [("overload", 9)]
-#guard made "AABB" (int 20) = .err [("mismatch", 20)]
-#guard made "AABB" (nm 20 "hero") = .err [("mismatch", 20)]
+#guard made "AABB" (int 20) = .err [("overload", 9)]
+#guard made "AABB" (nm 20 "hero") = .err [("overload", 9)]
 -- What has a type goes as before.
 #guard made "int" (flt 20) = .a intT
 #guard made "int" (text 20 "12") = .a intT
@@ -195,7 +195,7 @@ def held : Expr := .postfix (l 20) (nm 21 "hero") [dot 22 "get", call 23 [text 2
 #guard made "int" (.literal (l 20) .null) = .a intT
 #guard made "Color" (.literal (l 20) .null) = .a (.builtin .color)
 -- No container and no handle.
-#guard ["PackedInt32Array", "RID", "Callable"].map (made · held) = [.err [("overload", 9)], .err [("mismatch", 20)], .err [("mismatch", 20)]]
+#guard ["PackedInt32Array", "RID", "Callable"].map (made · held) = [.err [("overload", 9)], .err [("overload", 9)], .err [("overload", 9)]]
 
 /-! ## `is_instance_of` with a number or a script (03 §3.1.3 point 2) -/
 
@@ -227,6 +227,9 @@ def speedT : View := .enum_ (.engine (some Front.Word.Node) (w "Speed")) []
 #guard onEnum "Node" "Speed" [dot 3 "FAST"] = .a speedT
 #guard onEnum "Hero" "Mode" [dot 3 "NOPE"] = .err [("no_member", 3)]
 #guard onEnum "Node" "Speed" [dot 3 "NOPE"] = .err [("no_member", 3)]
+-- `int(Hero.Mode(1))` and its kin: of the types that an enum becomes, the one that is written.
+#guard ["int", "float", "bool"].map (fun t => Engine.go (Engine.f t [.postfix (l 20) (nm 21 "Hero") [dot 22 "Mode", call 23 [int 24]]]) none ⟨7, 4⟩
+  (script 7) ⟨fact, item⟩) = [.a intT, .a fltT, .a (.builtin .bool)]
 -- The type goes on: `Hero.Mode(1)`.
 #guard onEnum "Hero" "Mode" [call 3 [int 4]] = .a modeT
 

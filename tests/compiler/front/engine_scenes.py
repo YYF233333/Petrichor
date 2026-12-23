@@ -40,7 +40,8 @@ def scenes(path):
 
 def fits(engine, facts):
     """`node` stands for the path to one, and `later` for what a file has that is not there."""
-    if engine == facts or facts.endswith(" unique?") and engine in (facts[:-1], facts[: -len(" unique?")]):
+    # The facts also call a path open when something of the project could not be read.
+    if engine == facts or engine + " ?" == facts and facts.startswith("path ") or facts.endswith(" unique?") and engine in (facts[:-1], facts[: -len(" unique?")]):
         return True
     pattern = re.escape(facts).replace("later", ".*")
     return re.fullmatch(re.sub(r"\bnode\b(?=[\\,\]}]|$)", r'(NodePath\\(".*?"\\)|null)', pattern), engine, re.S) is not None
@@ -50,7 +51,7 @@ def compare(engine_path, facts_path):
     engine, facts = scenes(engine_path), scenes(facts_path)
     same, differences = collections.Counter(), []
     for name in sorted(engine.keys() | facts.keys()):
-        for kind in ("stored", "node", "connection", "does"):
+        for kind in ("stored", "node", "connection", "path", "does"):
             ours = [line for line in facts.get(name, []) if line.startswith(kind + " ")]
             theirs = [line for line in engine.get(name, []) if line.startswith(kind + " ")]
             if len(ours) == len(theirs) and all(map(fits, theirs, ours)):

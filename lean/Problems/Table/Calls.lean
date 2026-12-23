@@ -265,7 +265,7 @@ def call (n : Nat) (as : List Arg) : Link := .call (l n) as
 #guard go (.postfix (l 0) (nm 1 "sin") [call 2 [arg (int 3)]]) = .a fltT
 #guard go (.postfix (l 0) (nm 1 "sin") [call 2 [arg (str 3)]]) = .err [("mismatch", 3)]
 -- What is no function.
-#guard go (.postfix (l 0) (nm 1 "name") [call 2 []]) = .err [("not_callable", 2)]
-#guard go (.postfix (l 0) (nm 1 "greet") [call 2 [arg (str 3)], call 4 []]) = .err [("not_callable", 4)]
+#guard go (.postfix (l 0) (nm 1 "name") [call 2 []]) = .err [("not_callable", 1)]
+#guard go (.postfix (l 0) (nm 1 "greet") [call 2 [arg (str 3)], call 4 []]) = .err [("not_callable", 2)]
 
 end Problems.Table.Calls

@@ -93,7 +93,7 @@ def node : Env := [⟨X, { uppers := [.cls ⟨.script Front.Sample.base, []⟩],
 #guard go (.option (.param X)) (.option .variant) {} native = .no
 #guard go (.option (.param X)) (.option (.option .variant)) {} native = .no
 #guard go (.option (.param X)) (.option (.option .variant)) {} node = .wrap (.under .row)
-#guard go (.param X) (.option .variant) {} [⟨X, {}⟩] = .err ["mismatch"]
+#guard go (.param X) (.option .variant) {} [⟨X, {}⟩] = .err ["lacks"]
 -- Point 4.
 #guard go (.result int str) (.result (.option float) name) = .result (.wrap .row) .row
 #guard go (.result int str) (.result str name) = .no

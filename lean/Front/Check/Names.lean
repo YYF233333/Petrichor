@@ -582,7 +582,7 @@ where
     | some (m, e) =>
       if (Member.script m e args).static then (Member.script m e args).use p at_ n
       else .refuse .noSelf ⟨p.piece, .node at_⟩
-    | none => lacks t
+    | none => if n == Front.Word.try_from then return .language n else lacks t
   cls (c : ClassRef) (args : List View) : J σ Thing := do
     if n == Front.Word.new then create c args
     else
@@ -591,6 +591,7 @@ where
       | none =>
         if let .script d := c then
           if let some r ← hidden [d] then .stop r
+        if n == Front.Word.try_from then return .language n
         if let some m ← tryForm c then return m
         lacks (some (.cls c (args.map TyN.ty)))
   /-- `FileAccess.try_open`: a static method of the engine that also says why it gives nothing
