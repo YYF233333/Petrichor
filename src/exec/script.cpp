@@ -31,9 +31,8 @@ std::string show_float(uint64_t p_bits) {
 }
 
 // As CoreK.Value.show writes the value.
-std::string show(const Image &p_image, TyId p_type, const Slot *p_slots) {
-	const Form &f = p_image.form(p_type);
-	switch (f.kind) {
+std::string show(const TypeRecord &p_type, const Slot *p_slots) {
+	switch (p_type.kind) {
 		case ValueKind::INT:
 			return std::to_string(int64_t(p_slots[0]));
 		case ValueKind::FLOAT:
@@ -53,8 +52,8 @@ std::string show(const Image &p_image, TyId p_type, const Slot *p_slots) {
 		default:
 			break;
 	}
-	if (f.cases.empty()) {
-		switch (f.kind) {
+	if (p_type.cases.empty()) {
+		switch (p_type.kind) {
 			// An engine object's second slot is not read.
 			case ValueKind::OBJECT:
 				return show_object(p_slots[0]);
@@ -65,12 +64,12 @@ std::string show(const Image &p_image, TyId p_type, const Slot *p_slots) {
 				return "?";
 		}
 	}
-	const Case &c = f.case_of(p_slots);
-	std::string text = f.kind == ValueKind::TUPLE ? "" : c.tag;
-	if (!c.parts.empty() || f.kind == ValueKind::TUPLE) {
+	const Case &c = p_type.case_of(p_slots);
+	std::string text = p_type.kind == ValueKind::TUPLE ? "" : c.tag;
+	if (!c.parts.empty() || p_type.kind == ValueKind::TUPLE) {
 		text += "(";
 		for (const Part &part : c.parts) {
-			text += (&part == &c.parts[0] ? "" : ", ") + show(p_image, part.type, p_slots + part.offset);
+			text += (&part == &c.parts[0] ? "" : ", ") + show(*part.type, p_slots + part.offset);
 		}
 		text += ")";
 	}
@@ -79,36 +78,34 @@ std::string show(const Image &p_image, TyId p_type, const Slot *p_slots) {
 
 // The slots of a value that its form reads, 0 for the others: what is equal
 // where the values are.
-void clean(const Image &p_image, TyId p_type, const Slot *p_slots, Slot *r_out) {
-	const Form &f = p_image.form(p_type);
-	if (f.cases.empty() || f.kind == ValueKind::CTX) {
-		std::copy(p_slots, p_slots + f.width, r_out);
-		if (f.kind == ValueKind::OBJECT) {
+void clean(const TypeRecord &p_type, const Slot *p_slots, Slot *r_out) {
+	if (p_type.cases.empty() || p_type.kind == ValueKind::CTX) {
+		std::copy(p_slots, p_slots + p_type.width, r_out);
+		if (p_type.kind == ValueKind::OBJECT) {
 			r_out[1] = 0; // What a view left there.
 		}
 		return;
 	}
-	std::fill(r_out, r_out + f.width, Slot(0));
-	if (f.tagged) {
-		r_out[f.tag] = p_slots[f.tag];
+	std::fill(r_out, r_out + p_type.width, Slot(0));
+	if (p_type.tagged) {
+		r_out[p_type.tag] = p_slots[p_type.tag];
 	}
-	for (const Part &part : f.case_of(p_slots).parts) {
-		clean(p_image, part.type, p_slots + part.offset, r_out + part.offset);
+	for (const Part &part : p_type.case_of(p_slots).parts) {
+		clean(*part.type, p_slots + part.offset, r_out + part.offset);
 	}
 }
 
 // What a value of the type has to release: CoreK.Value.tokens.
-void tokens(const Image &p_image, TyId p_type, const Slot *p_slots, std::vector<std::string> &r_out) {
-	const Form &f = p_image.form(p_type);
-	if (f.kind == ValueKind::TASK) {
-		r_out.push_back(show(p_image, p_type, p_slots));
-	} else if (f.cases.empty() && (f.kind == ValueKind::OBJECT || f.kind == ValueKind::BINDING)) {
+void tokens(const TypeRecord &p_type, const Slot *p_slots, std::vector<std::string> &r_out) {
+	if (p_type.kind == ValueKind::TASK) {
+		r_out.push_back(show(p_type, p_slots));
+	} else if (p_type.cases.empty() && (p_type.kind == ValueKind::OBJECT || p_type.kind == ValueKind::BINDING)) {
 		if (p_slots[0] & COUNTED) {
 			r_out.push_back(show_object(p_slots[0]));
 		}
-	} else if (!f.cases.empty() && f.kind != ValueKind::CTX) {
-		for (const Part &part : f.case_of(p_slots).parts) {
-			tokens(p_image, part.type, p_slots + part.offset, r_out);
+	} else if (!p_type.cases.empty() && p_type.kind != ValueKind::CTX) {
+		for (const Part &part : p_type.case_of(p_slots).parts) {
+			tokens(*part.type, p_slots + part.offset, r_out);
 		}
 	}
 }
@@ -150,8 +147,7 @@ std::vector<std::string> items(const std::string &p_text) {
 
 // A value of the type, written as Lean shows it but without blanks, appended
 // to `r_out`.
-bool parse_value(const Image &p_image, TyId p_type, const std::string &p_text, std::vector<Slot> &r_out) {
-	const Form &f = p_image.form(p_type);
+bool parse_value(const TypeRecord &p_type, const std::string &p_text, std::vector<Slot> &r_out) {
 	int64_t n = 0;
 	const auto one = [&](const char *p_prefix) {
 		const size_t len = std::char_traits<char>::length(p_prefix);
@@ -161,7 +157,7 @@ bool parse_value(const Image &p_image, TyId p_type, const std::string &p_text, s
 		r_out.push_back(Slot(n));
 		return true;
 	};
-	switch (f.kind) {
+	switch (p_type.kind) {
 		case ValueKind::INT:
 			return one("");
 		case ValueKind::FLOAT: {
@@ -195,10 +191,10 @@ bool parse_value(const Image &p_image, TyId p_type, const std::string &p_text, s
 		default:
 			break;
 	}
-	if (f.cases.empty()) {
-		const size_t at = f.kind == ValueKind::BINDING ? p_text.find('@') : p_text.size();
+	if (p_type.cases.empty()) {
+		const size_t at = p_type.kind == ValueKind::BINDING ? p_text.find('@') : p_text.size();
 		uint64_t id = 0;
-		if ((f.kind != ValueKind::OBJECT && f.kind != ValueKind::BINDING) || at == std::string::npos || !parse_object(p_text.substr(0, at), id) || (at < p_text.size() && !number(p_text, at + 1, n))) {
+		if ((p_type.kind != ValueKind::OBJECT && p_type.kind != ValueKind::BINDING) || at == std::string::npos || !parse_object(p_text.substr(0, at), id) || (at < p_text.size() && !number(p_text, at + 1, n))) {
 			return false;
 		}
 		r_out.push_back(Slot(id));
@@ -206,7 +202,7 @@ bool parse_value(const Image &p_image, TyId p_type, const std::string &p_text, s
 		return true;
 	}
 	const size_t open = std::min(p_text.find('('), p_text.size());
-	const Case *c = f.find(f.kind == ValueKind::TUPLE ? "fields" : p_text.substr(0, open));
+	const Case *c = p_type.find(p_type.kind == ValueKind::TUPLE ? "fields" : p_text.substr(0, open));
 	std::vector<std::string> parts;
 	if (open < p_text.size()) {
 		if (p_text.back() != ')') {
@@ -214,18 +210,18 @@ bool parse_value(const Image &p_image, TyId p_type, const std::string &p_text, s
 		}
 		parts = items(p_text.substr(open + 1, p_text.size() - open - 2));
 	}
-	if (!c || (f.kind == ValueKind::TUPLE && open != 0) || parts.size() != c->parts.size()) {
+	if (!c || (p_type.kind == ValueKind::TUPLE && open != 0) || parts.size() != c->parts.size()) {
 		return false;
 	}
 	std::vector<Slot> value;
 	for (size_t i = 0; i < parts.size(); i++) {
-		if (!parse_value(p_image, c->parts[i].type, parts[i], value)) {
+		if (!parse_value(*c->parts[i].type, parts[i], value)) {
 			return false;
 		}
 	}
-	value.resize(f.width);
-	if (f.tagged) {
-		value[f.tag] = Slot(c->value);
+	value.resize(p_type.width);
+	if (p_type.tagged) {
+		value[p_type.tag] = Slot(c->value);
 	}
 	r_out.insert(r_out.end(), value.begin(), value.end());
 	return true;
@@ -241,10 +237,9 @@ std::string join(const std::vector<std::string> &p_items, const char *p_sep) {
 
 // A value of the type at random, as parse_value reads it. Each object is
 // another one, so that a value in the wrong place shows.
-std::string any_value(const Image &p_image, TyId p_type, std::mt19937_64 &r_random, int &r_objects) {
-	const Form &f = p_image.form(p_type);
-	if (f.cases.empty()) {
-		switch (f.kind) {
+std::string any_value(const TypeRecord &p_type, std::mt19937_64 &r_random, int &r_objects) {
+	if (p_type.cases.empty()) {
+		switch (p_type.kind) {
 			case ValueKind::INT:
 				return r_random() % 8 ? std::to_string(int(r_random() % 16) - 5) : std::to_string(int64_t(r_random()));
 			case ValueKind::FLOAT: {
@@ -264,12 +259,12 @@ std::string any_value(const Image &p_image, TyId p_type, std::mt19937_64 &r_rand
 				return "";
 		}
 	}
-	const Case &c = f.cases[r_random() % f.cases.size()];
-	std::string text = f.kind == ValueKind::TUPLE ? "" : c.tag;
-	if (!c.parts.empty() || f.kind == ValueKind::TUPLE) {
+	const Case &c = p_type.cases[r_random() % p_type.cases.size()];
+	std::string text = p_type.kind == ValueKind::TUPLE ? "" : c.tag;
+	if (!c.parts.empty() || p_type.kind == ValueKind::TUPLE) {
 		std::vector<std::string> parts;
 		for (const Part &part : c.parts) {
-			parts.push_back(any_value(p_image, part.type, r_random, r_objects));
+			parts.push_back(any_value(*part.type, r_random, r_objects));
 		}
 		text += "(" + join(parts, ",") + ")";
 	}
@@ -311,14 +306,14 @@ public:
 	int objects = 0;
 	std::vector<std::string> given;
 
-	bool bind_storage(const Image &p_image, uint32_t p_storage, StorageFns &r_fns, std::string &) override {
+	bool bind_storage(const Image &p_image, uint32_t p_storage, const Types &, StorageFns &r_fns, std::string &) override {
 		image = &p_image;
 		bindings.push_back({ this, p_storage });
 		r_fns = { &ScriptHost::load, &ScriptHost::read_slot, &ScriptHost::swap, &bindings.back() };
 		return true;
 	}
 
-	bool bind_request(const Image &p_image, uint32_t p_request, const std::vector<TyId> &, RequestFn &r_fn, std::string &) override {
+	bool bind_request(const Image &p_image, uint32_t p_request, const Types &, RequestFn &r_fn, std::string &) override {
 		image = &p_image;
 		bindings.push_back({ this, p_request });
 		r_fn = { &ScriptHost::ask, &bindings.back() };
@@ -330,7 +325,7 @@ public:
 	std::string show_key(const Storage &p_storage, const Slot *p_key) const {
 		std::vector<std::string> parts;
 		for (TyId t : p_storage.locators) {
-			parts.push_back(show(*image, t, p_key));
+			parts.push_back(show(image->record(t), p_key));
 			p_key += image->width(t);
 		}
 		return join(parts, ", ");
@@ -341,7 +336,7 @@ public:
 		for (TyId t : storage(p_storage).locators) {
 			const size_t at = k.second.size();
 			k.second.resize(at + image->width(t));
-			clean(*image, t, p_key, k.second.data() + at);
+			clean(image->record(t), p_key, k.second.data() + at);
 			p_key += image->width(t);
 		}
 		return k;
@@ -360,7 +355,7 @@ public:
 
 	std::string show_old(const Storage &p_storage, const Slot *p_old) const {
 		const uint32_t w = image->width(p_storage.content);
-		return p_old[w] ? "Full(" + show(*image, p_storage.content, p_old) + ")" : "Empty";
+		return p_old[w] ? "Full(" + show(image->record(p_storage.content), p_old) + ")" : "Empty";
 	}
 
 	static void load(Thread &p_thread, void *p_context, const Slot *p_key, Slot *r_out) {
@@ -368,7 +363,7 @@ public:
 		const Binding &b = *static_cast<Binding *>(p_context);
 		ScriptHost &h = *b.host;
 		const Storage &st = h.storage(b.index);
-		h.events.push_back("load " + h.image->str(st.name) + "[" + h.show_key(st, p_key) + "]=" + h.show_old(st, r_out));
+		h.events.push_back("load " + h.image->row_text(st.name, st.targs) + "[" + h.show_key(st, p_key) + "]=" + h.show_old(st, r_out));
 	}
 
 	// A check's read, which Lean's trace does not record.
@@ -385,7 +380,7 @@ public:
 		const uint32_t w = h.image->width(st.content);
 		const Key k = h.key(b.index, p_key);
 		h.read(k, w, r_out);
-		h.events.push_back("swap " + h.image->str(st.name) + "[" + h.show_key(st, p_key) + "]:" + (p_new ? show(*h.image, st.content, p_new) : "Empty") + "<-" + h.show_old(st, r_out));
+		h.events.push_back("swap " + h.image->row_text(st.name, st.targs) + "[" + h.show_key(st, p_key) + "]:" + (p_new ? show(h.image->record(st.content), p_new) : "Empty") + "<-" + h.show_old(st, r_out));
 		if (p_new) {
 			h.store[k] = std::vector<Slot>(p_new, p_new + w);
 		} else {
@@ -395,14 +390,15 @@ public:
 
 	// `S[K,...]=V`, into a store.
 	bool parse_slot(const std::string &p_text, std::map<Key, std::vector<Slot>> &r_store) {
-		const size_t open = p_text.find('['), close = p_text.find("]=");
+		// The family's type arguments can have brackets, its locators cannot.
+		const size_t close = p_text.find("]="), open = p_text.rfind('[', close);
 		if (open == std::string::npos || close == std::string::npos || close < open) {
 			return fail("not S[K]=V: " + p_text);
 		}
 		const std::string name = p_text.substr(0, open);
 		const Program &p = image->program();
 		for (uint32_t i = 0; i < p.storages.size(); i++) {
-			if (image->str(p.storages[i].name) != name) {
+			if (image->row_text(p.storages[i].name, p.storages[i].targs) != name) {
 				continue;
 			}
 			const std::vector<std::string> keys = items(p_text.substr(open + 1, close - open - 1));
@@ -413,11 +409,11 @@ public:
 				return fail("wrong number of locators: " + p_text);
 			}
 			for (size_t j = 0; j < keys.size(); j++) {
-				if (!parse_value(*image, st.locators[j], keys[j], k.second)) {
+				if (!parse_value(image->record(st.locators[j]), keys[j], k.second)) {
 					return fail("a locator outside its type: " + p_text);
 				}
 			}
-			if (!parse_value(*image, st.content, p_text.substr(close + 2), value)) {
+			if (!parse_value(image->record(st.content), p_text.substr(close + 2), value)) {
 				return fail("a value outside its type: " + p_text);
 			}
 			r_store[k] = value;
@@ -465,7 +461,7 @@ public:
 		const Request &r = h.image->program().requests[b.index];
 		std::vector<std::string> args;
 		for (TyId t : r.params) {
-			args.push_back(show(*h.image, t, p_args));
+			args.push_back(show(h.image->record(t), p_args));
 			p_args += h.image->width(t);
 		}
 		std::vector<std::string> w;
@@ -473,7 +469,7 @@ public:
 			const size_t i = size_t((*h.random)() % r.replies.size());
 			std::string answer = "reply " + std::to_string(i);
 			for (TyId t : r.replies[i].payload) {
-				answer += " " + any_value(*h.image, t, *h.random, h.objects);
+				answer += " " + any_value(h.image->record(t), *h.random, h.objects);
 			}
 			h.given.push_back(answer);
 			h.answers.push_back(answer);
@@ -493,13 +489,13 @@ public:
 			return NO_ANSWER;
 		}
 		for (size_t i = 0; i < y.payload.size(); i++) {
-			if (!parse_value(*h.image, y.payload[i], w[2 + i], payload)) {
+			if (!parse_value(h.image->record(y.payload[i]), w[2 + i], payload)) {
 				h.fail("an answer outside Σ: " + w[2 + i]);
 				return NO_ANSWER;
 			}
 		}
 		std::copy(payload.begin(), payload.end(), r_payload);
-		h.events.push_back(h.image->str(r.name) + "(" + join(args, ", ") + ")");
+		h.events.push_back(h.image->row_text(r.name, r.targs) + "(" + join(args, ", ") + ")");
 		return uint32_t(index);
 	}
 };
@@ -567,7 +563,7 @@ std::string run_on(const ScriptCase &p_case, const std::shared_ptr<const Image> 
 		return "the entry takes " + std::to_string(e.blocks[0].params.size()) + " arguments";
 	}
 	for (size_t i = 0; i < p_case.args.size(); i++) {
-		if (!parse_value(*image, e.blocks[0].params[i].second, p_case.args[i], args)) {
+		if (!parse_value(image->record(e.blocks[0].params[i].second), p_case.args[i], args)) {
 			return "an argument outside its type: " + p_case.args[i];
 		}
 	}
@@ -601,7 +597,7 @@ std::string run_on(const ScriptCase &p_case, const std::shared_ptr<const Image> 
 			host.events.push_back("await ticket" + std::to_string(out.ticket));
 			std::vector<Slot> value;
 			if (kind == "resume") {
-				if (w.size() != 2 || !parse_value(*image, task->resume_type(), w[1], value)) {
+				if (w.size() != 2 || !parse_value(image->record(task->resume_type()), w[1], value)) {
 					return "a resume value outside the ticket's type";
 				}
 				out = task->resume(thread, value.data());
@@ -632,15 +628,15 @@ std::string run_on(const ScriptCase &p_case, const std::shared_ptr<const Image> 
 		const Slot *v = out.values.data();
 		if (out.exit == ExitKind::OK) {
 			for (TyId t : c.outputs) {
-				shown.push_back(show(*image, t, v));
-				tokens(*image, t, v, given);
+				shown.push_back(show(image->record(t), v));
+				tokens(image->record(t), v, given);
 				v += image->width(t);
 			}
 		} else {
 			shown.push_back((out.exit == ExitKind::FAULT ? "fault" : "reason") + std::to_string(v[0]));
 		}
 		for (const auto &[type, slots] : out.hand) {
-			tokens(*image, type, slots.data(), handed);
+			tokens(image->record(type), slots.data(), handed);
 		}
 		const char *tag = out.exit == ExitKind::OK ? "ok" : (out.exit == ExitKind::FAULT ? "fault" : "stop");
 		status = std::string(tag) + "(" + join(shown, ", ") + ") gives " + list(given) + (handed.empty() ? "" : " hands " + list(handed));
@@ -676,7 +672,7 @@ std::string random_cases(const std::string &p_program, const uint8_t *p_artifact
 		host.given.clear();
 		ScriptCase c{ p_program, image->str(e.name), {}, {}, {}, {}, true, 0 };
 		for (const auto &[x, type] : e.blocks[0].params) {
-			c.args.push_back(any_value(*image, type, r_random, host.objects));
+			c.args.push_back(any_value(image->record(type), r_random, host.objects));
 		}
 		const std::string result = run_on(c, image, host);
 		std::vector<std::string> lines{ "case " + p_program + " " + c.entry + " " + join(c.args, " ") };

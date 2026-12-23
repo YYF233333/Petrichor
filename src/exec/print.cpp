@@ -71,6 +71,8 @@ std::string index_list(const std::vector<uint32_t> &p_items) {
 
 struct Printer {
 	const Artifact &a;
+	const std::vector<std::string> *texts = nullptr; // Of the first types, already printed; empty where too long.
+	mutable bool cut = false; // One of those was in what was printed.
 
 	const std::string &s(Str p_index) const { return a.str(p_index); }
 
@@ -78,6 +80,10 @@ struct Printer {
 		const std::vector<TyNode> &types = a.program.types;
 		if (p_type >= types.size()) {
 			return "?" + std::to_string(p_type);
+		}
+		if (texts && p_type < texts->size()) {
+			cut = cut || (*texts)[p_type].empty();
+			return (*texts)[p_type];
 		}
 		const auto list = [this](const std::vector<TyId> &p_list) { return commas(p_list, [this](TyId t) { return ty(t); }); };
 		const TyNode &node = types[p_type];
@@ -495,6 +501,17 @@ std::string print(const Artifact &p_artifact) {
 
 std::string print_type(const Artifact &p_artifact, TyId p_type) {
 	return Printer{ p_artifact }.ty(p_type);
+}
+
+std::vector<std::string> print_types(const Artifact &p_artifact, size_t p_max) {
+	std::vector<std::string> texts;
+	const Printer printer{ p_artifact, &texts };
+	for (TyId t = 0; t < p_artifact.program.types.size(); t++) {
+		printer.cut = false;
+		std::string text = printer.ty(t);
+		texts.push_back(printer.cut || text.size() > p_max ? "" : std::move(text));
+	}
+	return texts;
 }
 
 std::string print_loc(const Artifact &p_artifact, const Loc &p_loc) {

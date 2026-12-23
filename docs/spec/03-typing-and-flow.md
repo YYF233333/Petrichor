@@ -25,8 +25,10 @@
 ### 3.1.2 显式转换与编解码
 - `T(e)`：显式类型构造或数值/文本转换（如 `float(x)`；`x` 能赋给目标类型时，就是这次赋值转换，如枚举值的 `int(Mode.LOW)`；`int(f)` 对浮点向零截断，交付前核验结果有限且落在 `[-2^63, 2^63)` 内，非有限或越界报 `ProgramError`；`E(n)` 核验封闭枚举值域；结构体/原生数学值构造）。
 - `int(s)` 与 `float(s)` 按引擎的 `to_int()` 与 `to_float()` 读字符串。读不出数字时得 `0`，不报错。例如 `int("abc")` 得 `0`，`int("1e3")` 得 `13`，`float("1e3")` 得 `1000.0`。
-- `T(v)` 的 `v` 为 `Variant` 时，按其中实际装着的值选构造，结果与静态就知道它的类型时相同。例如 `int(data["hp"])` 装着 `3.0` 时得 `3`，装着 `"12"` 时得 `12`。`T` 为 `int`、`float`、`bool`、`String`、`StringName`、`NodePath` 或原生数学值类型（如 `Color(data["tint"])`）。没有相应构造就报 `ProgramError`，如 `int(null)`。
-- `Variant(e)`、`Array(e)`、`Dictionary(e)`：按 §6.4 显式将语言复合数据编码为宿主数据表示。
+- `T(v)` 的 `v` 为 `Variant` 时，按其中实际装着的值选构造，结果与静态就知道它的类型时相同。例如 `int(data["hp"])` 装着 `3.0` 时得 `3`，装着 `"12"` 时得 `12`。`T` 为 `int`、`float`、`bool`、`String`、`StringName`、`NodePath`、原生数学值类型（如 `Color(data["tint"])`）、`Array`、`Dictionary` 或 `Packed*Array`（如 `PackedStringArray(data["names"])`）。没有相应构造就报 `ProgramError`，如 `int(null)`。
+- **换容器种类**：`Array(p)` 的 `p` 为 `Packed*Array`，或 `Packed*Array(xs)` 的 `xs` 为数组时，用引擎的构造。各项依次放进一个新容器，源容器不变，也不与它共享。例如 `Array(text.split(","))` 得到新的 `Array`。
+- **数据编码**：`Variant(e)`，以及 `xs` 为数组、`d` 为字典时的 `Array(xs)`、`Dictionary(d)`，按 §6.4 将语言复合数据编码为宿主数据表示。编码不换容器种类，如 `Variant(p)` 里装的仍是那个 `Packed*Array`。
+- `Array(e)` 属于上面哪一种，只看 `e` 的静态类型。`e` 为 `Variant` 时是 `T(v)`，为 `Packed*Array` 时是换容器种类，为数组时是数据编码。因此 `v` 装着 `Array` 时，`Array(v)` 得到同一个数组。`v` 装着 `PackedStringArray` 时，`Array(v)` 得到新的数组。
 - `T.try_from(v)`：按 §1.4.2 确定完整目标类型 `T`，从 `Variant` 按 §6.4.1 解码为 `Result[T, ConversionError]`。例如 `int??.try_from(v)` 的结果为 `Result[int??, ConversionError]`。
 
 ### 3.1.3 视图测试与安全转型（`e is T` / `e as T`）
@@ -196,6 +198,9 @@ for x in [1, 2.0]:           # x: float，第一轮 x 是 1.0
 ### 3.4.1 信号声明与连接
 - `signal s(x: T, ...)` 的每个形参必须显式标注类型，不支持默认参数或变长参数。`s.emit(...)` 按各形参位置执行赋值转换，返回 `void`。
 - 有签名信号的 `s.connect(cb[, flags: int])`、`s.disconnect(cb)` 返回 `void`，`s.is_connected(cb)` 返回 `bool`，三者按 §4.2.3 同一目标函数身份匹配。对 `connect`，根据协议扣除约定尾参、按标志追加发送者对象后得到长度为 $n$ 的投递参数列（标志动态未知部分留投递时按同一计划核验）：若 `cb` 带有 $k$ 个 `.bind` 绑定尾参，底层回调须接受 $n+k$ 个实参，**前 $n$ 个信号投递位置必须满足 §2.6.3 保值逆变（`P_delivery(i) ⊑ P_cb(i)`），后 $k$ 个已保存的绑定尾参在各自落点第 $n+j$ 位按 §3.1.1 执行单步赋值转换（`B_j ⇒ P_cb(n+j)`）**；同步回调的返回值可被忽略。
+- 有签名信号还可用 `Signal` 的其余成员：
+  - `get_name()`、`get_object()`、`get_object_id()` 和 `is_null()` 只看信号的来源对象与名字，对任何有签名信号都可用，如 `hurt.get_name()`。
+  - 其他成员（如 `get_connections()`、`has_connections()`）要查引擎的连接表，先按 §6.1.1 把信号交成 `Signal`。未标 `@reflect` 的脚本信号不能交出，它的连接也不在那张表里（§5.3.5）。
 - **异步方法显式连接特许**：有签名信号的 `s.connect(cb[, flags])`、`s.disconnect(cb)` 与 `s.is_connected(cb)` 额外允许 `cb` 为**静态已知绑定了具体对象实例的 `async func(...) -> void` 方法值**（含直接取实例方法值、保存该事实的局部变量、捕获或 `.bind`；分支合流要求每条路径都具备对象实例绑定证据，实际实例无须相同；若存入仅声明 `async func(...) -> void` 类型的成员字段、函数形参或返回值则丢失该绑定证据）。普通异步 lambda、静态异步函数或按名持久连接不享有此特许。
 
 ### 3.4.2 协程与 `Task` 原语
@@ -245,7 +250,7 @@ for x in [1, 2.0]:           # x: float，第一轮 x 是 1.0
     v == [1, 2.0]     # 建裸数组，各项保留 int 与 float，得 true
     xs == [1.5]       # 编译错误：1.5 不能赋给 int
     ```
-  - `==`、`!=` 返回 `bool`（`!=` 恒为 `==` 取反）：① 两个空字面量相等（`None == null` 为 `true`）；空字面量仅允许与可空类型 `T?` 或 `Variant` 判等（可空类型只查最外层 `None`，`Variant` 见 §4.4.2，非可空类型与 `None` 比较报编译错误）；② 两侧都不是 `None` 或 `null` 字面量时，**先按双方完整外层 `Option` 深度在较浅一侧从外补包 `Some` 对齐层数，逐层比较标签，仅当各层均为 `Some` 时比较最内层载荷**——最内层载荷允许在任意数值间（按精确数学值比较，不先把大整数舍入为浮点数；`bool` 不是数值，`b == 1` 报编译错误）、无载荷枚举与数值间（取枚举的底层整数值，再按数值比较）、`String` 与 `StringName` 间、任意两对象/接口引用间（按对象身份，两个不同失效对象仍不等）、同型值间（两个无载荷枚举值仅限同一枚举声明间按编号判等，不同类型参数的可写容器不可直接 `==` 比较）、以及 **`Variant` 与具备 §6.1.1 原生表示的最内层类型间**（比较实际宿主种类与内容，容器内容按 §4.4.2 比较，`String`/`StringName` 同文相等，其余异种不等如 `Variant(1) != Variant(1.0)`；注意 `x: int? = None` 与 `v: Variant = NIL` 因先对齐选项深度为 `None` vs `Some(NIL)`，结果恒为 `false`）、裸 `Array` 或裸 `Dictionary` 与能隐式交给它的参数化容器间（§3.1.1 第 5 条，按裸容器的内容比较，与 `v == bare` 相同，如 `var xs: Array[int]` 时的 `xs == bare`）进行比较。
+  - `==`、`!=` 返回 `bool`（`!=` 恒为 `==` 取反）：① 两个空字面量相等（`None == null` 为 `true`）；空字面量仅允许与可空类型 `T?` 或 `Variant` 判等（可空类型只查最外层 `None`，`Variant` 见 §4.4.2，非可空类型与 `None` 比较报编译错误）；② 两侧都不是 `None` 或 `null` 字面量时，**先按双方完整外层 `Option` 深度在较浅一侧从外补包 `Some` 对齐层数，逐层比较标签，仅当各层均为 `Some` 时比较最内层载荷**——最内层载荷允许在任意数值间（按精确数学值比较，不先把大整数舍入为浮点数；`bool` 不是数值，`b == 1` 报编译错误）、无载荷枚举与数值间（取枚举的底层整数值，再按数值比较）、`String` 与 `StringName` 间、任意两对象/接口引用间（按对象身份，两个不同失效对象仍不等）、同型值间（两个无载荷枚举值仅限同一枚举声明间按编号判等，不同类型参数的可写容器不可直接 `==` 比较）、以及 **`Variant` 与具备 §6.1.1 原生表示的最内层类型间**（比较实际宿主种类与内容，容器内容按 §4.4.2 比较，`String`/`StringName` 同文相等，其余异种不等如 `Variant(1) != Variant(1.0)`；注意 `x: int? = None` 与 `v: Variant = NIL` 因先对齐选项深度为 `None` vs `Some(NIL)`，结果恒为 `false`）、裸 `Array` 或裸 `Dictionary` 与能隐式交给它的参数化容器间（§3.1.1 第 5 条，按裸容器的内容比较，与 `v == bare` 相同，如 `var xs: Array[int]` 时的 `xs == bare`）、裸 `Callable` 或裸 `Signal` 与能隐式交给它的函数或信号间（按 §4.4.2 的身份比较，并不真的交出，如 `var c: Callable = bump` 时的 `c == bump`）进行比较。
   - `<`、`<=`、`>`、`>=` 返回 `bool`：仅限数值、同型无载荷枚举、无载荷枚举与数值之间（取枚举的底层整数值，再按数值比较）、文本（`String`/`StringName`）、支持排序的原生非对象值，以及字段/载荷/元素递归可排序的同型结构体、记录、带载荷枚举、`Option`（`None < Some`）、`Result`（`Ok < Err`）与序列（`Array[T]` 及元素可排序的 `Packed*Array`）。
   - `x in c` / `x not in c` 返回 `bool`：`c` 为数组、`Packed*Array` 或直接写出的数组字面量时，按 §3.2.4 逐项检查 `x == e`；`c` 为字典时要求 `x` 可赋给键类型；`c` 为文本时要求 `x` 为文本（查子串）；`c` 为对象时要求 `x` 为 `String` 或 `StringName`（按名探测属性）。
   - 字符串连接与格式化：`String`/`StringName` 间 `+` 返回 `String`；`fmt % arg`（`fmt` 为 `String` 或 `StringName`）返回 `String`：右侧为 `Array[T]`、裸 `Array` 或直接写出的数组字面量时逐项提供格式化参数（§3.2.4），其余任意非 `void` 语言值（含 `Packed*Array`、结构体等，不要求原生表示）作为单项参数；运行期格式串与实参个数或种类不符报 `ProgramError`。

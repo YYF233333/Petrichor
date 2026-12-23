@@ -1291,3 +1291,32 @@ case exec/k/checker.k field sync0 ref1@1 obj5@2
 store alive.Script1_0[obj5@2]=true
 store member.Script1_1[obj5@2]=40
 expect load member.Script1_1[obj5@2]=Full(40) => ok(40) gives []
+
+case exec/k/lowered/rows.k get ref9
+store ready[Item][ref9]=true
+store cell[Item][ref9]=Some(ref1)
+reply 0 Some(ref1)
+expect load cell[Item][ref9]=Full(Some(ref1)); value.copy[Item?](Some(ref1)) => ok(Some(ref1)) gives [ref1]
+
+case exec/k/lowered/rows.k get ref9
+reply 0 fault4
+expect rt.fail.NotReady(site) => fault(fault4) gives []
+
+case exec/k/lowered/rows.k put ref9 Some(ref2)
+store ready[Item][ref9]=true
+store ready[int][ref9]=true
+reply 0
+expect swap cell[Item][ref9]:Some(ref2)<-Empty => ok() gives []
+
+case exec/k/lowered/rows.k put ref9 Some(ref2)
+store ready[Item][ref9]=true
+reply 0 fault4
+reply 0
+expect rt.fail.ReadOnly(site); value.drop[Item?](Some(ref2)) => fault(fault4) gives []
+
+case exec/k/lowered/rows.k count ref9
+store ready[Item][ref9]=true
+store cell[Item][ref9]=Some(ref1)
+reply 0 ref1 ; cell[int][ref1]=4
+reply 0
+expect load cell[Item][ref9]=Full(Some(ref1)); value.copy[Item](ref1); load cell[int][ref1]=Full(4); release(ref1) => ok(5) gives []
