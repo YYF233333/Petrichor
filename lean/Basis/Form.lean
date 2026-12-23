@@ -52,6 +52,9 @@ inductive Reason where
   | choice (choices : Array Name)
   /-- A choice whose two candidates stand in words only: a person vouches that they differ. -/
   | worded (other program : String)
+  /-- What the language has by name: a type that the scope in docs/spec/README.md lists, or, for `none`, a mere spelling. Nobody vouches
+  for a consequence here. -/
+  | given (scope : Option String)
   /-- What a principle says at this place, in words only. -/
   | principle (number why : String)
   | supposed (premises : Array Name)
@@ -292,6 +295,8 @@ syntax &"choice " ident+ : basis_reason
 syntax &"worded " str str : basis_reason
 syntax &"principle " str str : basis_reason
 syntax &"assumed " ident+ : basis_reason
+syntax &"given " &"scope " str : basis_reason
+syntax &"given " &"spelling" : basis_reason
 syntax &"pending " str : basis_reason
 syntax &"unreasoned " str : basis_reason
 syntax &"contradicts " str : basis_reason
@@ -332,6 +337,12 @@ def readReason : TSyntax `basis_reason → CommandElabM Reason
   | `(basis_reason| worded $o $p) => return .worded o.getString p.getString
   | `(basis_reason| principle $n $w) => return .principle (← holdNumber n) w.getString
   | `(basis_reason| assumed $ids*) => return .supposed (← names ids "supposed premise" (isPremise true))
+  | `(basis_reason| given spelling) => return .given none
+  | `(basis_reason| given scope $w) => do
+    let text ← IO.FS.readFile (".." / "docs" / "spec" / "README.md")
+    let some scope := (text.splitOn "\n").find? (·.startsWith "在 GDScript 已有的类型之外") | throwError "docs/spec/README.md does not list the types of the scope"
+    unless (scope.splitOn w.getString).length > 1 do throwErrorAt w "the scope in docs/spec/README.md does not list {w.getString}"
+    return .given (some w.getString)
   | `(basis_reason| pending $w) => return .pending w.getString
   | `(basis_reason| unreasoned $w) => return .unreasoned w.getString
   | `(basis_reason| contradicts $w) => return .contradicts w.getString

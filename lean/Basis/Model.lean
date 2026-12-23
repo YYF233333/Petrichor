@@ -1,5 +1,6 @@
 import Basis.Convert
 import Basis.Stands
+import Basis.Whole
 import Basis.EngineTypes
 import Basis.EngineConvert
 import Basis.Test
@@ -100,6 +101,11 @@ theorem table_met : Types.Widens SpecAudit.H (.builtin .bool) (.builtin .int) �
     (fun p => (rounds Model.Takes Model.Loses).taken p || (tidies Model.Takes Model.Loses).taken p) .bool .int :=
   table_derived Model.Takes Model.Loses Model.Copies Model.BoolKept Model.Kept (by decide)
 met table_derived by table_met
+
+theorem conv_meant_met : (∃ k, Types.Conv SpecAudit.H [] {} SpecAudit.int (.option SpecAudit.flt) k) ↔
+    Meant answer SpecAudit.H Excused False {} SpecAudit.int (.option SpecAudit.flt) :=
+  conv_meant Model.Takes Model.Loses Model.Copies Model.BoolKept Model.Kept (.builtin _)
+met conv_meant by conv_meant_met
 
 theorem stands_met : Types.Enters SpecAudit.H [] (Tried.enum false).ty (Tried.own .int).ty :=
   (stands_derived Model.Godot.OverPairs (.enum false, .own .int) (by decide +kernel)).mpr

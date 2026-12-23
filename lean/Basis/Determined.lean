@@ -1,4 +1,5 @@
-import Basis.Model
+import Basis.Convert
+import Basis.Test
 
 /-
 Which rules their base determines: the four things that `Determined` asks for.
@@ -64,21 +65,21 @@ that goes up is not made over (02 §2.6.2 item 3).
 
 `World` has no law for a class with type arguments, a struct, an enum with values or a record. So `⊑` between two of these is refused
 because nothing speaks for it, and not because something speaks against it (`record_could`). -/
-theorem keeps_determined (wf : Shaped H) : Determined
+theorem keeps_determined : Determined
     (fun r : Legal H Δ → Legal H Δ → Prop =>
       (∀ s t, r s t → ∀ (W : World H Δ) v, W.Is s.1 v → W.Is t.1 v) ∧ ∀ s t, (∀ (W : World H Δ) v, W.Is s.1 v → W.Is t.1 v) → r s t) []
     (fun s t => Keeps H Δ s.1 t.1) :=
-  .plain fun _ => ⟨fun ⟨a, b⟩ => two_ext fun s t => ⟨fun h => (keeps_derived wf s.2 t.2).mpr (a s t h), fun h => b s t ((keeps_derived wf s.2 t.2).mp h)⟩,
-    fun e => e ▸ ⟨fun s t h => (keeps_derived wf s.2 t.2).mp h, fun s t h => (keeps_derived wf s.2 t.2).mpr h⟩⟩
+  .plain fun _ => ⟨fun ⟨a, b⟩ => two_ext fun s t => ⟨fun h => (keeps_derived s.2 t.2).mpr (a s t h), fun h => b s t ((keeps_derived s.2 t.2).mp h)⟩,
+    fun e => e ▸ ⟨fun s t h => (keeps_derived s.2 t.2).mp h, fun s t h => (keeps_derived s.2 t.2).mpr h⟩⟩
 
 /-- `≤` between references to objects (02 §2.6.2 item 2), by the same two, with the same base and the same left out. -/
-theorem below_determined (wf : Shaped H) : Determined
+theorem below_determined : Determined
     (fun r : { t : Ty // ShapedTy H Δ t ∧ IsObject Δ t } → Shape H Δ → Prop =>
       (∀ s t, r s t → ∀ (W : World H Δ) v, W.Is s.1 v → W.Is t.1 v) ∧ ∀ s t, (∀ (W : World H Δ) v, W.Is s.1 v → W.Is t.1 v) → r s t) []
     (fun s t => Sub H Δ s.1 t.1) :=
   .plain fun _ => ⟨fun ⟨a, b⟩ => funext fun s => funext fun t => propext
-      ⟨fun h => (below_derived wf s.2.1 t.2 s.2.2).mpr (a s t h), fun h => b s t ((below_derived wf s.2.1 t.2 s.2.2).mp h)⟩,
-    fun e => e ▸ ⟨fun s t h => (below_derived wf s.2.1 t.2 s.2.2).mp h, fun s t h => (below_derived wf s.2.1 t.2 s.2.2).mpr h⟩⟩
+      ⟨fun h => (below_derived s.2.1 t.2 s.2.2).mpr (a s t h), fun h => b s t ((below_derived s.2.1 t.2 s.2.2).mp h)⟩,
+    fun e => e ▸ ⟨fun s t h => (below_derived s.2.1 t.2 s.2.2).mp h, fun s t h => (below_derived s.2.1 t.2 s.2.2).mpr h⟩⟩
 
 /-- One type (02 §2.6.2 item 1): two types are one just where no world tells them apart. The base and what is left out are those of `⊑`. -/
 theorem same_determined (wf : Shaped H) : Determined
@@ -88,10 +89,6 @@ theorem same_determined (wf : Shaped H) : Determined
   .plain fun _ => ⟨fun ⟨a, b⟩ => two_ext fun s t => ⟨fun h => (same_derived wf s.2 t.2).mpr (a s t h), fun h => b s t ((same_derived wf s.2 t.2).mp h)⟩,
     fun e => e ▸ ⟨fun s t h => (same_derived wf s.2 t.2).mp h, fun s t h => (same_derived wf s.2 t.2).mpr h⟩⟩
 
-theorem keeps_determined_met : ∃ p : Prop, p := ⟨_, keeps_determined (Δ := []) SpecAudit.shaped⟩
-met keeps_determined by keeps_determined_met
-theorem below_determined_met : ∃ p : Prop, p := ⟨_, below_determined (Δ := []) SpecAudit.shaped⟩
-met below_determined by below_determined_met
 theorem same_determined_met : ∃ p : Prop, p := ⟨_, same_determined (Δ := []) SpecAudit.shaped⟩
 met same_determined by same_determined_met
 

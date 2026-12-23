@@ -54,12 +54,14 @@ A claim is named by the words that it starts with and goes to the start of the n
 | `follows T… from "n"…` | the theorems `T` show it, from the principles `n` |
 | `choice C…` | a `Choice` |
 | `assumed P…` | supposed for all inputs |
+| `given scope "结构体"` | a type that the scope in `docs/spec/README.md` lists, in the words that stand there |
+| `given spelling` | a mere spelling: with another name everywhere, no program is taken or refused otherwise or does anything else |
 | `principle "n" "why"` | what principle `n` says here, in words |
 | `worded "the other rule" "program"` | a choice whose other candidate stands in words |
 | `pending "program and what it would mean"` | refused until real code asks for it, though its meaning is settled (4.22, 6.3) |
 | `unreasoned "program and what is missing"` | nobody has found a reason |
 | `contradicts "what, and a program"` | it goes against a principle, a fact or another clause |
-| `names` | a heading, or a pointer to the clause that has the claim |
+| `names` | a heading, or a pointer to the clause that has the claim. Nothing that a program shows goes here |
 
 Behind any reason, `unlike P…` names answers that show that GDScript does otherwise. By 4.231 such a claim needs a principle or a choice.
 
@@ -102,7 +104,7 @@ The type of the rule is a part of the base too, and nobody proves it. A function
 - an axiom, wherever it stands in this library or in `lean/Types`, and a theorem named by a claim that rests on `sorry` or `native_decide`;
 - a question without an answer, or with another one, and a premise that is not in the model;
 - a clause without reasons, with reasons for another text, or that the spec does not have;
-- a claim that names something of another kind, or a principle that is not there;
+- a claim that names something of another kind, a principle that is not there, or a type that the scope does not list;
 - a theorem or a choice that assumes something of the engine which nobody asked, also inside a definition or a field;
 - a theorem without an example, an example that assumes what it should show, and a choice whose rules give the same;
 - a choice that names no rule, one that bears on a rule whose `Determined` theorem does not list it, and one that is listed there and does not say so;
@@ -121,4 +123,5 @@ The type of the rule is a part of the base too, and nobody proves it. A function
 - a choice that bears on a rule and does not name it in `bears`;
 - what the type of a rule leaves out: that a conversion can fail, what it reads and when, which containers it makes, and whose code it calls;
 - that no law speaks of something. `World` has none for classes with type arguments, structs, enums with values and records. `⊑` between two of these is refused because nothing speaks for it, and not because something speaks against it;
+- that something called a spelling is more than that;
 - a mistake in a reason that stands in words.

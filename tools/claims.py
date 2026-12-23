@@ -9,7 +9,8 @@ reason. Lean checks the rest: that every clause is there, for the text as it
 is, and that what a claim names is a theorem, a choice or an answer of Godot.
 
 Prints a table of the claims by section and kind, and how many of them say that
-GDScript does otherwise (`unlike`). `--list` prints the claims of a kind, or
+GDScript does otherwise (`unlike`), and what a person has to read of the questions
+to Godot. `--list` prints the claims of a kind, or
 those `unlike`, with their text, and `--clause` those of one clause. Exits with 1 if a
 claim does not stand in its clause.
 """
@@ -26,7 +27,7 @@ import index  # noqa: E402
 
 SECTIONS = re.findall(r'"([^"]+)"', re.search(r"^#audit (.*)", (ROOT / "lean" / "Basis.lean").read_text(encoding="utf-8"), re.M)[1])
 UNLIKE = "unlike"
-KINDS = ["fact", "follows", "choice", "worded", "principle", "assumed", "pending", "unreasoned", "contradicts", "names"]
+KINDS = ["fact", "follows", "choice", "given", "worded", "principle", "assumed", "pending", "unreasoned", "contradicts", "names"]
 TEXT = r'"(?:\\.|[^"\\])*"'
 
 
@@ -44,6 +45,13 @@ def read():
 
 def section(address):
     return next(s for s in SECTIONS if re.match(re.escape(s) + r"(?!\d)", address))
+
+
+def asked():
+    """What a person has to read of the questions to Godot: scripts with a gap that is filled from a list, single scripts, and what is supposed."""
+    text = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "lean" / "Basis").glob("Engine*.lean")))
+    all_, many = re.findall(r"^asked (\w+) : ", text, re.M), re.findall(r"^asked (\w+) : \(\w+ ∈ ", text, re.M)
+    return len(many), len(all_) - len(many), len(re.findall(r"^suppose ", text, re.M))
 
 
 def main(arguments):
@@ -79,6 +87,7 @@ def main(arguments):
         print("section  clauses  claims  " + "  ".join([*KINDS, UNLIKE]))
         for s in [*shown, "all"]:
             print(f"{s:7}  {rows[s]['clauses']:7}  {sum(rows[s][k] for k in KINDS):6}  " + "  ".join(f"{rows[s][k]:{len(k)}}" for k in [*KINDS, UNLIKE]))
+        print("asked of Godot: %d scripts with a gap, each for a list of cases, and %d single ones; supposed for all inputs: %d" % asked())
         print("\n".join(wrong) or "each claim stands in its clause")
     return bool(wrong)
 

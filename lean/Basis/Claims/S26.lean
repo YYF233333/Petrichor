@@ -27,29 +27,32 @@ clause "2.6.1c" "0fa00dddc060"
 clause "2.6.1d" "939f7500df9f"
 | "**对象与场景引用**" : fact BelowBase DefaultBase
 | "接口、" : principle "1.4" "interfaces are among what the community asked for"
-| "`PackedScene[T]`（" : principle "4.13" "the scope in the README lists it"
+| "`PackedScene[T]`（" : given scope "带类型的 `PackedScene[T]`"
 | "`T` 为非可空" : fact SceneMakesNode SceneRoot
 | "及裸 `PackedScene`" : fact SceneIsResource
 | "弱引用通过" : fact WeakRefs
 
 clause "2.6.1e" "64ce0917e210"
-| "**用户复合值**" : principle "4.13" "README, scope items 3 and 4: value semantics, and structs that are exported"
+| "**用户复合值**" : given scope "结构体"
 | "无载荷 `enum`" : fact EnumNumbers
-| "带载荷 `enum`" : principle "4.13" "the scope in the README lists it"
+| "带载荷 `enum`" : given scope "带载荷枚举"
 
 clause "2.6.1f" "27cc9c988370"
 | "**内建代数类型**" : names
 
 clause "2.6.1f1" "85b397aedf5d"
-| "可空类型 `T?`" : principle "7.111" "said there, with any number of layers"
+| "可空类型 `T?`" : given scope "可空类型 `T?`"
+| "（即 `Option[T]`，" : given spelling
+| "**支持任意层嵌套**" : principle "7.111" "said there"
 
 clause "2.6.1f2" "bafaaa585581"
-| "结果类型 `Result" : principle "4.13" "the scope in the README lists it"
+| "结果类型 `Result" : given scope "`Result[T, E]`"
 | "（构造器 `Ok(T)`" : unreasoned "that the error has a type of its own, and not one type for all of them. `func f() -> Result[int, String]`"
 
 clause "2.6.1f3" "13e370ca8935"
 | "任务终局 `Settled" : unreasoned "7.41 gives a task an end, and not a type for it. A `Result` with the reason as its error would do. `match await t.settled():`"
-| "［当 `R = void`" : worded "`Finished()` with empty parentheses" "match await t.settled():\n\tFinished: pass\n\tCancelled(var why): pass"
+| "［当 `R = void`" : given spelling
+| "/ `Cancelled(CancelReason)`" : worded "a cancellation without its reason" "match await t.settled():\n\tFinished(var n): pass\n\tCancelled(var why): print(why)"
 
 clause "2.6.1f4" "09d3070fc55d"
 | "内建错误与原因" : worded "`ConversionError` with the path of the bad part as a field of its own" "match int.try_from(v):\n\tErr(var e): print(e.message)"
@@ -70,10 +73,10 @@ clause "2.6.1g3" "80290a52edd2"
 | "紧凑数组" : fact Takes
 
 clause "2.6.1h" "a305b4ea607a"
-| "**可调用、信号与并发句柄**" : principle "4.13" "the scope in the README lists both function types and tasks"
-| "有签名的信号类型、" : principle "4.13" "the scope in the README lists it"
+| "**可调用、信号与并发句柄**" : given scope "有签名的函数类型与信号类型"
+| "有签名的信号类型、" : given scope "有签名的函数类型与信号类型"
 | "多参信号等待产生的只读记录类型" : unreasoned "why a record and no struct or array. `var got := await pair` for `signal pair(a: int, b: String)`"
-| "协程任务句柄" : principle "7.42" "`t.detach()` stands there, so there is a `t`"
+| "协程任务句柄" : given scope "任务 `Task[T]`"
 | "有签名的信号类型可从" : worded "a spelling `signal(int)` for the type" "func f(s: signal(int)) -> void: pass"
 | "裸 `Signal` 不提供" : principle "3" "nothing says which signature it has"
 
@@ -139,6 +142,7 @@ clause "2.6.3.1" "49e4c797f119"
 | "**函数签名覆盖判据" : follows signature_iff from "3" "4.22"
 | "> **关键约束**" : follows signature_iff from "3"
 | "方法接替方法时" : names
+| "`int` 可赋给 `float`、" : principle "7.13" "to be assigned and to keep the value are two relations"
 | "所以 `func() -> int`" : principle "7.13" "a function value can only be called, and a function that wraps it would be another one (7.131)"
 | "`async func f() -> int`" : fact OverPairs
 | "`func show(x: float)`" : follows signature_iff from "3"

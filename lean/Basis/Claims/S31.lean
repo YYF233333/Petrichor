@@ -1,4 +1,5 @@
 import Basis.Convert
+import Basis.Whole
 import Basis.Stands
 import Basis.Test
 import Basis.EngineConvert
@@ -10,7 +11,7 @@ namespace Basis
 open Godot
 
 clause "3.1.1" "a75873a30134"
-| "隐式赋值转换（" : names
+| "隐式赋值转换（" : follows conv_meant from "4.2" "4.22" "4.231" "7.131"
 | "变量初始化、赋值" : principle "4.61" "one rule for every place that has a type"
 | "（**不搜索多步隐式转换链**" : follows no_chain from "4.231"
 | "静态结果为 `void`" : fact NothingAlone
@@ -34,7 +35,7 @@ clause "3.1.1.2b" "01f2d7e2247b"
 | "无载荷枚举 `E → int`" : fact EnumToNumber
 | "或 `E → float`" : fact EnumToNumber
 | "反向从整数到枚举" : follows no_case from "2.31" unlike NumberToEnum
-| "必须显式写 `E(n)`" : worded "`E.from(n)`, or `n as E` as in GDScript" "enum E { A }\nfunc f(n: int) -> E:\n\treturn E(n)" unlike EnumNotCalled
+| "必须显式写 `E(n)`" : given spelling unlike EnumNotCalled
 
 clause "3.1.1.2c" "283f4b8fc18c"
 | "`String ↔ StringName`" : follows table_derived from "4.231" "7.131"
@@ -54,7 +55,7 @@ clause "3.1.1.3" "20c0633fcdae"
 | "**可空层对齐" : names
 
 clause "3.1.1.3a" "0ef0853f5881"
-| "设源类型完整外层" : follows no_layer_less layers_iff from "7.131"
+| "设源类型完整外层" : follows no_layer_less layers_iff conv_meant from "7.131"
 | "保留源值现有的" : follows inside_unique from "3" "7.131"
 | "仅当 $n$ 层全存在" : follows inside_unique from "3" "7.131"
 | "最后在最外侧补包" : follows wrap_unique from "3" "7.131"
@@ -63,8 +64,8 @@ clause "3.1.1.3b" "cec6c7735686"
 | "*例*：值为 `None`" : follows wrap_unique from "3" "7.131"
 | "而字面量 `None`" : worded "the literal `None` is the innermost empty layer, as the empty `int?` is" "func f() -> int??:\n\treturn None"
 | "值为 `NIL` 的" : follows wrap_unique from "3" "7.131"
-| "`int??`（$n=2$）**不能**" : follows no_layer_less from "7.131"
-| "不得通过先把内层" : choice layer_stays
+| "`int??`（$n=2$）**不能**" : choice no_press
+| "不得通过先把内层" : pending "`func f(n: int??) -> Variant?: return n` would give `Some(NIL)` for `Some(None)`: the inner layer goes into the Variant as an `int?` does by itself, and nothing is lost"
 
 clause "3.1.1.3c" "e2d298fb9f8e"
 | "目标没有可空层时" : follows no_layer_less no_value_need from "3" "7.131"
@@ -77,7 +78,7 @@ clause "3.1.1.3d" "7f33845a6d94"
 | "其余非可空 `X`" : follows wrap_unique from "3" "7.131"
 | "严禁将开放 `X`" : follows open_needs_the_type from "3"
 | "源是 `X?` 或更深" : follows open_needs_the_type_too open_room from "3.32"
-| "`X` 代入为 `Y?` 时源多出" : follows open_room no_layer_less from "7.131"
+| "`X` 代入为 `Y?` 时源多出" : choice no_press
 | "`X` 有类或接口上界" : follows below_derived from "3"
 
 clause "3.1.1.4" "c1195a9ca500"

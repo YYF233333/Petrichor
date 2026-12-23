@@ -76,7 +76,7 @@ def rounds {gives} (t : Takes gives) (l : Loses gives) : Choice Pair Bool (Excep
   source := assignment
   example_ := (.int, .float)
   apart := by decide
-  bears := [`Basis.tableRule]
+  bears := [`Basis.tableRule, `Basis.assignRule]
 
 def tidies {gives} (t : Takes gives) (l : Loses gives) : Choice Pair Bool (Exception gives) where
   what := "A String goes to a NodePath by itself. Two spellings of one path are the same, and what is no path is the empty one."
@@ -88,7 +88,7 @@ def tidies {gives} (t : Takes gives) (l : Loses gives) : Choice Pair Bool (Excep
   source := assignment
   example_ := (.string, .nodePath)
   apart := by decide
-  bears := [`Basis.tableRule]
+  bears := [`Basis.tableRule, `Basis.assignRule]
 
 /-- GDScript assigns it, and it loses nothing, or stands among the exceptions. -/
 def Rule (gives : Question → String) (excused : Pair → Bool) (s t : Builtin) : Prop :=
@@ -647,13 +647,13 @@ theorem no_case (cases_ : List Nat) : ∃ n, n ∉ cases_ := by
     · have := l m h; omega
 
 /-- Where `s ⊑ t` does not hold, some value of `s` is none of `t` in a world that the declarations allow. -/
-theorem no_value_need {H : Hier} {Δ : Env} (wf : Types.Shaped H) {s t : Ty} (gs : Good H Δ s) (gt : Good H Δ t)
+theorem no_value_need {H : Hier} {Δ : Env} {s t : Ty} (gs : Good H Δ s) (gt : Good H Δ t)
     (n : ¬ Types.Keeps H Δ s t) : ∃ (W : World H Δ) (v : W.V), W.Is s v ∧ ¬ W.Is t v := by
-  refine Classical.byContradiction fun no => n ((keeps_derived wf gs gt).mpr fun W v is => ?_)
+  refine Classical.byContradiction fun no => n ((keeps_derived gs gt).mpr fun W v is => ?_)
   exact Classical.byContradiction fun not_ => no ⟨W, v, is, not_⟩
 
 theorem no_value_met : ∃ (W : World SpecAudit.H []) (v : W.V), W.Is .variant v ∧ ¬ W.Is (.builtin .int) v :=
-  no_value_need SpecAudit.shaped (fun _ => .variant) (fun _ => .builtin _) (fun k => by cases Types.fixed_left rfl k)
+  no_value_need (fun _ => .variant) (fun _ => .builtin _) (fun k => by cases Types.fixed_left rfl k)
 met no_value_need by no_value_met
 
 /-- One step and no chain: `StringName` goes to `String` and `String` to `NodePath`, and `StringName` not to `NodePath`, as in
