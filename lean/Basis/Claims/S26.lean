@@ -29,12 +29,12 @@ clause "2.6.1c" "0fa00dddc060"
 clause "2.6.1d" "939f7500df9f"
 | "**对象与场景引用**" : fact BelowBase DefaultBase
 | "接口、" : principle "1.4" "interfaces are among what the community asked for"
-| "`PackedScene[T]`（" : given scope "带类型的 `PackedScene[T]`"
-| "`T` 为非可空" : worded "let `T` be nullable, for a scene that may be empty" "func f(s: PackedScene[Node?]) -> Node?:\n\treturn s.instantiate()" unlike SceneEmpty
-| "`Node` 或其派生类" : fact SceneMakesNode SceneNotOther
+| "`PackedScene[T]`（" : given scope "带类型的 `PackedScene[T]`"  unlike SceneArgument
+| "`T` 为非可空" : worded "let `T` be nullable, for a scene that may be empty" "func f(s: PackedScene[Node?]) -> Node?:\n\treturn s.instantiate()"
+| "`Node` 或其派生类" : principle "3" "what `instantiate()` makes is a `Node` (`SceneMakesNode`, `SceneNotOther`)"
 | "及裸 `PackedScene`" : fact SceneIsResource
 | "弱引用通过" : fact WeakRefs unlike WeakInferred
-| "与 `WeakRef.get_ref()" : fact WeakRefs WeakOfNode
+| "与 `WeakRef.get_ref()" : fact WeakRefs WeakOfNode WeakInferred
 
 clause "2.6.1e" "64ce0917e210"
 | "**用户复合值**" : given scope "结构体"
@@ -142,7 +142,7 @@ clause "2.6.2.3c" "0e3ca2ce65fa"
 
 clause "2.6.2.3d" "5924462815f0"
 | "`void` 仅满足" : follows void_alone from "3"
-| "可写参数化容器 `Array[T]`" : follows keeps_derived array_fixed dict_fixed from "3"
+| "可写参数化容器 `Array[T]`" : follows keeps_derived array_fixed dict_fixed from "3"  unlike DictPartial DictionaryLetIn
 | "及其他参数化类型" : pending "a record and a struct are values: nobody writes into one through another name. `func f(p: Pair[Node2D, int]) -> Pair[Node, int]: return p` would give the same pair. For a record `record_could` proves it. For a struct it goes only where no field has the type in an array or as a parameter"
 
 clause "2.6.3.1" "49e4c797f119"
@@ -156,14 +156,14 @@ clause "2.6.3.1" "49e4c797f119"
 | "`async func make() -> Node2D`" : follows signature_iff inside_iff from "3" "4.22"
 
 clause "2.6.3.1a" "2c82a7d10de2"
-| "**同步性一致**" : follows signature_iff from "3" unlike OverOneAsync
+| "**同步性一致**" : follows signature_iff from "3" unlike OverOneAsync  OverAsyncDropped OverAsyncDone
 
 clause "2.6.3.1b" "53434f3b17bb"
 | "**实参个数覆盖**" : fact OverMoreOptional OverMoreRequired OverLessOptional OverMoreRest
-| "`F` 可在末尾" : fact OverOwnDefault OverMoreOptional
+| "`F` 可在末尾" : fact OverOwnDefault OverMoreOptional OverRestDefault
 
 clause "2.6.3.1c" "467c754d037e"
-| "**参数逆变、结果协变" : fact OverResultDown OverResultUp OverParamUp OverParamDown
+| "**参数逆变、结果协变" : follows signature_iff from "3" "4.22" unlike OverResultLoose OverDictNarrow OverArrayNarrow OverEnumNarrow
 | "（含固定前缀" : follows signature_iff from "3" unlike OverRestNarrow OverUntypedNarrow
 | "且返回/完成类型" : follows signature_iff from "3" "4.22"
 | "`G` 在该位已进入变长尾" : follows signature_iff from "3" unlike OverRestNarrow
@@ -199,7 +199,7 @@ clause "2.6.3.2d" "1e370a604905"
 | "也就是两边都有原生表示" : pending "`func m(x: Hit?)` over `func m(x: Hit)` for a struct `Hit`: the entry could put the layer around it as well, and there is no value at the host to go by"
 | "并且跨界载体的种类相同" : follows enters_kind from "4.231"
 | "或者目标是 `Variant`" : follows enters_variant from "4.231"
-| "例如 `func g(x: Variant)" : fact OverPairs OverEnum OverArray
+| "例如 `func g(x: Variant)" : fact OverPairs OverEnum OverArray OverBoth
 | "`int` 和 `float`、" : fact OverPairs
 | "经 `G` 调用时" : principle "3" "the method has values of the types that it declares, and its caller those that `G` declares. Where the kind is the same nothing changes (`OverParamVariant`, `OverEnum`, `OverArray`)"
 | "所以 `Task[int]`" : principle "7.13" "said there of `Task[int]` and `Task[float]`"

@@ -1,6 +1,7 @@
 import Basis.Able
 import Basis.Convert
 import Basis.EngineAble
+import Basis.EngineOps
 import Basis.EngineConvert
 
 /- The claims of 03 §3.6.1 and §3.6.2. -/
@@ -16,13 +17,13 @@ clause "3.6.1" "1e43be4c71f0"
 | "若将尾部换成" : follows grow_never from "3"
 
 clause "3.6.1a" "b463cef22a61"
-| "| 类型默认值 |" : names
+| "| 类型默认值 |" : principle "2.31" "a variable that says `Node` holds one, and one of an enum has one of its cases (§2.2)" unlike NoDefaultRead
 | "结构体只查每个字段" : principle "4.22" "`S()` has a meaning as soon as each field says its own, whatever the type of the field has"
 
 clause "3.6.1b" "9253004d0928"
 | "| 同型值排序 |" : names
 | "结构体、记录和带载荷" : worded "none of the three has an order" "struct P:\n\tvar x: int\nfunc f(a: P, b: P) -> bool:\n\treturn a < b"
-| "序列检查元素" : fact ArrayOrder
+| "序列检查元素" : principle "4.22" "items that have an order give their sequence one" unlike OrderTyped OrderPacked OrderPackedText
 | "选项与结果检查各载荷" : worded "neither has an order" "func f(a: int?, b: int?) -> bool:\n\treturn a < b"
 | "无载荷分支不添要求" : principle "4.2" "there is nothing in it to ask of"
 | "`Task` 等没有顺序" : principle "4.2" "nothing says which of two tasks comes first"
@@ -30,7 +31,7 @@ clause "3.6.1b" "9253004d0928"
 clause "3.6.1c" "22fb1af2ab49"
 | "| 宿主原生表示 `native` |" : names
 | "`U?` 要求 `native(U)`" : follows nullable_crosses from "7.131"
-| "参数化容器要求各子位置" : fact NullAmongInts NullInDictionary LabelHoldsNull
+| "参数化容器要求各子位置" : principle "7.21" "the host has the same container, and its label has no room for what else `T` allows (`NullAmongInts`, `NullInDictionary`)"
 | "字典还要求 `keyDomain(K)`" : names
 | "结构体、带载荷枚举和" : worded "cross as the dictionary that `Variant(p)` gives" "struct P:\n\tvar x: int\nfunc f(p: P) -> Variant:\n\treturn p"
 
@@ -43,8 +44,8 @@ clause "3.6.1d" "c85c79ca92b7"
 
 clause "3.6.1e" "925f69c3d16f"
 | "| 共享键域 `keyDomain` |" : names
-| "实存条目与语言键须" : principle "7.21" "the host has the same dictionary, so both have to find the same entries"
-| "共享不得破坏冻结保护" : principle "3" "a key that changes in place is not found again"
+| "实存条目与语言键须" : principle "7.21" "the host has the same dictionary, so both have to find the same entries"  unlike VariantKeyed
+| "共享不得破坏冻结保护" : principle "3" "a key that changes in place is not found again"  unlike KeyChanged
 | "复合键还须检查" : principle "3" "one key in it that the two sides compare otherwise is enough"
 
 clause "3.6.1.1" "6fce173e6c6d"

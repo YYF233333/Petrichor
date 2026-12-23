@@ -277,4 +277,7 @@ theorem int_and_float : Common SpecAudit.H [] [.val {} (.builtin .int), .val {} 
 theorem pair_met : ∃ b, (.builtin .float : Ty) = .builtin b ∧ commonOf .int .float = some b := common_pair (by decide) int_and_float
 met common_pair by pair_met
 
+-- And the other way round: what step 3 lists is the common type. `common` decides `Common`, and is run on every pair of types of the engine.
+#guard builtins.all fun s => builtins.all fun t => s == t || common SpecAudit.H [] [.val {} (.builtin s), .val {} (.builtin t)] == (commonOf s t).map .builtin
+
 end Basis
