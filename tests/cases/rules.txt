@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 1f6aee92a4a0. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint e265cafbb4cf. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 14908b6e29f3 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。恰好以两个井号  ##  起头的注释可作为紧邻下一项声明
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -451,7 +451,10 @@
 3.3.5c c907391f32a6 禁止重赋外层局部  ：闭包体内被捕获的值及其直接值字段只读，禁止对被捕获的外层变量重新赋值（外层后续对该变量的重新赋值也
 3.4.1a 01a9726b3159 signal s(x: T, ...)  的每个形参必须显式标注类型，不支持默认参数或变长参数。 s.emit(...)
 3.4.1b bc4ea04eecfa 有签名信号的  s.connect(cb[, flags: int]) 、 s.disconnect(cb)  返回
-3.4.1c 52d906598d3d 异步方法显式连接特许  ：有签名信号的  s.connect(cb[, flags]) 、 s.disconnect(c
+3.4.1c ccbbb57b4901 有签名信号还可用  Signal  的其余成员：
+3.4.1c1 ad21a2da34d8 get_name() 、 get_object() 、 get_object_id()  和  is_null()  只
+3.4.1c2 b58a4c1136ae 其他成员（如  get_connections() 、 has_connections() ）要查引擎的连接表，先按 §
+3.4.1d 52d906598d3d 异步方法显式连接特许  ：有签名信号的  s.connect(cb[, flags]) 、 s.disconnect(c
 3.4.2a d7b890eef931 async func f(...) -> R  函数体内按  R  返回，调用  f(...)  静态返回  Task[
 3.4.2b cf742fdb74f9 await t （ t: Task[R] ）类型为  R ； Task.delay(sec: float)  为  Ta
 3.4.2c c31b1e7dc842 Task.any(ts) -> Task[int] 、 Task.all(ts) -> Task[void] ：接受
