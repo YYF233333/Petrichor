@@ -29,7 +29,7 @@ class Loose extends Store:
 		return [9]
 
 	func maybe(n: int?) -> int:
-		return n ?? 0
+		return n.unwrap_or(0)
 
 	async func later() -> int:
 		return 5
@@ -73,7 +73,10 @@ class Loose extends Store:
 #> 2.6.3.2d: a task has the result that the type above says, once it ends
 #> call waited()
 #>   5
-@reflect async func waited() -> void:
+@reflect func waited() -> void:
+	waits()
+
+async func waits() -> void:
 	var s: Store = Loose.new()
 	var t: Task[Variant] = s.later()
 	print(await t)

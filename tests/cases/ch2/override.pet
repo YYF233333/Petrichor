@@ -111,7 +111,7 @@ class Same:
 	func mode(x: Mode) -> int: return 0
 	func ints(xs: Array[int]) -> Array: return []
 	func table(d: Dictionary[String, int]) -> Dictionary: return {}
-	func call(f: func(int) -> int) -> void: pass
+	func calls(f: func(int) -> int) -> void: pass
 	func maybe(x: int) -> int?: return None
 	async func later() -> Variant: return 0
 
@@ -119,7 +119,7 @@ class SameBelow extends Same:
 	func mode(x: int) -> Mode: return Mode.HIGH
 	func ints(xs: Array) -> Array[int]: return [1]
 	func table(d: Dictionary) -> Dictionary[String, int]: return {}
-	func call(f: Callable) -> void: pass
+	func calls(f: Callable) -> void: pass
 	func maybe(x: int?) -> int: return 1
 	async func later() -> int: return 1
 
