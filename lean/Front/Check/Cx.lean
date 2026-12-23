@@ -42,6 +42,9 @@ structure Cx where
   /-- The type parameters around it. -/
   Δ    : Env := []
   inside : Inside := {}
+  /-- Set where a type can stand as well as a value: it stops where a type does. Then no name in
+  it has a value, and no error is one of a value. -/
+  unlessType : Option (Judge St Unit) := none
 
 /-- The node `n` is not known, and `r` says why. -/
 def Step.refused (n : UInt32) (r : Judge St Empty) : Step :=
@@ -70,7 +73,9 @@ def valueFor (n : UInt32) (goal : Judge St (Option View)) (m : Step) : Step :=
 def hole (_ : Cx) (n : UInt32) : Step := .refused n (.stop (.syntax n))
 
 /-- The form at `n` belongs to a part that is not written yet, or not for this. -/
-def unwritten (part : String) (n : UInt32) : Step := .refused n (Check.unwritten part (c.at_ n))
+def unwritten (part : String) (n : UInt32) : Step := .refused n do
+  if let some j := c.unlessType then j
+  Check.unwritten part (c.at_ n)
 
 end Cx
 

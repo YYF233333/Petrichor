@@ -2,6 +2,7 @@
 Theorem 2, step 4: a call. Core-E pushes the callee's run; Core-K pushes its
 frame after the call's checks.
 -/
+import CoreE.Proof.Lends
 import CoreE.Proof.Start
 
 namespace CoreE
@@ -18,10 +19,13 @@ private theorem suspend (A : Agrees cx ke T W eid σ st c fr vs)
     (ht : takeS c.held as (cx.sig.ownPos ce.inputs).toList = some rest) :
     ∃ he hk, takeAt st.held evs (cx.sig.ownPos ce.inputs).toList = some he ∧
       eraseAll fr.held (pickTokens (evs.map EV.v) (cx.sig.ownPos ce.inputs)) = some hk ∧
-      Agrees cx ke T W eid σ { st with held := he } (callCfg cx c as ce rest) { fr with held := hk } vs := by
+      hk.Perm (he.flatMap (·.val.tokens)) ∧
+      Agrees cx ke T W eid σ { st with held := he, loans := [] } (callCfg cx c as ce rest)
+        { fr with held := hk, loans := [] } vs := by
   obtain ⟨he, heq, sub, hr, keep, hp⟩ := take_results A hv (.refl _) A.held ht
   obtain ⟨hk, hkq, hperm⟩ := eraseAll_perm (A.ledger.trans hp)
-  refine ⟨he, hk, heq, hkq, { A with
+  refine ⟨he, hk, heq, hkq, hperm, { A with
+    loans := rfl
     held := hr
     agree := agree_forget (Agree.keep keep A.agree (fun _ h => h) (fun _ _ _ h => mem_live_gam h)) _
     distinct := fun a ha b hb => A.distinct a (sub.subset ha) b (sub.subset hb)
@@ -124,13 +128,14 @@ private theorem direct_step {w : Wit} {u : Run}
     (hi : OpImpl w.cx w.ke w.T w.W c [] (blk.stmts.toList.drop fr.pc) blk.edge)
     (hp : failedPre w.cx.p u.top (.direct f) evs = none)
     (hs : ks.stack = fr :: tail) (hrun : u.top.status = .run) (hr : ks.status = .run)
-    (hstore : u.top.store = ks.store) :
+    (hstore : u.top.store = ks.store) (F : Fair (kprog w.cx es) h (ks, tr)) :
     SimRelP w.cx.p wit (callE w.cx.p u f evs, tr) (tK (kprog w.cx es) h (ks, tr)) := by
   obtain ⟨hss, fe, ce, rest, arms, hed, hfe, hce, hall, hctx, ht, hlen⟩ := impl_direct hi hc
   have ha : evalAtoms fr.env as = some (evs.map EV.v) := evalAtoms_of_lrel hv
   obtain ⟨hfid, hkf, hname, startRel⟩ := callee_start (tr := tr) A hw hfe hce ha hlen hall hctx
-  obtain ⟨heldE, heldK, htake, herase, A'⟩ := suspend A hc hv ht
-  have caller : CallerMatch w u.entry f.toNat { u.top with held := heldE } { fr with held := heldK } := by
+  obtain ⟨heldE, heldK, htake, herase, hperm, A'⟩ := suspend A hc hv ht
+  have caller : CallerMatch w u.entry f.toNat { u.top with held := heldE, loans := [] }
+      { fr with held := heldK, loans := [] } := by
     refine ⟨hrun, ⟨f, evs, c, l, as, fe, ce, rest, blk, σ, vs, he, hc, hfe, hce, ht, hb, hi, A'⟩, ?_⟩
     intro f' args' e
     change u.top.ctl = _ at e
@@ -154,14 +159,25 @@ private theorem direct_step {w : Wit} {u : Run}
     simpa [failedPre, hfe, contract, hcc] using hp
   let callee := enter (kprog w.cx es) f.toNat (evs.map EV.v)
     (pickTokens (evs.map EV.v) (w.cx.sig.ownPos ce.inputs))
+  -- What the call lends somebody holds, on both sides.
+  have dead : ({ fr with held := heldK } : CoreK.Frame).lends false as.toArray (evs.map EV.v)
+      ((List.range as.length).filter fun j => (kprog w.cx es).isBorrow (ce.inputs[j]?.getD noRef)) = true :=
+    F.guard hr fun hg inp => by
+      simp [step, hr, hs, hblk, hn, execEdge, hed, opRef, hkf, hkc, ha, hpre,
+        show (kprog w.cx es).ownPos = w.cx.sig.ownPos from ownPos_entries w.cx.sig es, herase, hg, CoreK.State.stuck]
+  have lends := lends_of (st := { u.top with held := heldE }) (fr := { fr with held := heldK }) A.lent A.loans hperm hv dead
+  have borrow : (kprog w.cx es).isBorrow = w.cx.p.sigma.isBorrow := by
+    funext t; simp only [Program.isBorrow, kindOf_entries]; rfl
+  rw [borrow, ← hv.length_eq] at lends
   have hK : tK (kprog w.cx es) h (ks, tr) =
-      ({ ks with stack := callee :: { fr with held := heldK } :: tail }, tr) := by
+      ({ ks with stack := callee :: { fr with held := heldK, loans := [] } :: tail }, tr) := by
     rw [tK_quiet hr (by simp [eventK, hr, hs, hblk, hn, hed]) (by simp [waitsK, hr, hs, hblk, hn, hed])]
     simp [step, hr, hs, hblk, hn, execEdge, hed, opRef, hkf, hkc, ha, hpre,
-      show (kprog w.cx es).ownPos = w.cx.sig.ownPos from ownPos_entries w.cx.sig es, herase, callee]
+      show (kprog w.cx es).ownPos = w.cx.sig.ownPos from ownPos_entries w.cx.sig es, herase, dead, callee]
   rw [hK]
   change takeAt u.top.held evs (w.cx.p.sigma.ownPos ce.inputs).toList = some heldE at htake
-  simp only [callE, EProgram.entry, hfe, Option.getD_some, contract, hcc, htake]
+  simp only [callE, EProgram.entry, hfe, Option.getD_some, contract, hcc, htake, lends, Bool.not_true,
+    Bool.false_eq_true, ite_false]
   refine ⟨hfid, ?_, fun _ => .cons ⟨hid, caller⟩ prev⟩
   simp only [List.take_succ_cons, List.take_zero, hr, ← hstore]
   exact startRel
@@ -244,13 +260,14 @@ private theorem tP_call {p : EProgram} {u : Run} (hrun : u.top.status = .run)
 theorem step_call :
     ∀ (p : EProgram) (es : Array Entry) (wit : Nat → Wit) (h : THost) (x : Run × List Event)
       (y : CoreK.State × List Event),
-      StackSetting p es wit → SimRelP p wit x y → x.1.top.status = .run →
+      StackSetting p es wit → SimRelP p wit x y → Fair { p.sigma with entries := es } h y → x.1.top.status = .run →
       (∃ f args, x.1.top.ctl = .exec (.direct f) args) → SimOneP p es wit h x y := by
-  rintro p es wit h ⟨u, tr⟩ ⟨s, tr'⟩ H ⟨hid, ⟨htr, hst, hstore, hm⟩, prev⟩ hrun ⟨f, args, he⟩
+  rintro p es wit h ⟨u, tr⟩ ⟨s, tr'⟩ H ⟨hid, ⟨htr, hst, hstore, hm⟩, prev⟩ F hrun ⟨f, args, he⟩
   simp only at hid htr hst hstore hm prev hrun he
   subst tr'
   obtain ⟨hp, _, _, hke, low⟩ := H.wit u.entry hid
   subst p
+  replace F : Fair (kprog (wit u.entry).cx es) h (s, tr) := F
   generalize hw : wit u.entry = w at *
   obtain ⟨c, fr, htop, hm⟩ := hm hrun
   rcases hm with ⟨σ, vs, M⟩ | E
@@ -280,7 +297,7 @@ theorem step_call :
   rcases call_checks es (cx := w.cx) H.sigma ha hstore f with ⟨hcs, hp⟩ | ⟨pr, hcs, hp⟩
   · rw [hcs] at hop
     simp only [stepP, hrun, he, hp]
-    refine ⟨0, direct_step H.wit hid hw callers M.toAgrees he hc hv hb hop hp hs hrun hr hstore, ?_⟩
+    refine ⟨0, direct_step H.wit hid hw callers M.toAgrees he hc hv hb hop hp hs hrun hr hstore F, ?_⟩
     intro i hi
     obtain rfl := Nat.eq_zero_of_le_zero hi
     exact Or.inl rfl
@@ -302,9 +319,11 @@ theorem step_call :
     obtain ⟨hbound, A, hv'⟩ := bind_result low M.toAgrees hc hb hmem hfresh (.bool b) fr2.block 0
     have hv' := hv' hv (by simpa only [he, Ctl.evs] using M.ctlTags)
     simp only [Stmt.dst] at hbound A hv'
+    have reach : (pr.inst as.toArray).reaches fr = true := F.guard hr fun hg inp => by
+      simp [step, hr, hs, hblk, hpc, hstmt, execStmt, hvars, hg, CoreK.State.stuck]
     have h1 : tK (kprog w.cx es) h (s, tr) = ({ s with stack := fr1 :: tail }, tr) := by
       rw [tK_quiet hr (by simp [eventK, hr, hs, hblk, hpc, hstmt]) (by simp [waitsK, hr, hs, hblk, hpc])]
-      simp [step, hr, hs, hblk, hpc, hstmt, execStmt, hvars, htest, fr1]
+      simp [step, hr, hs, hblk, hpc, hstmt, execStmt, hvars, reach, htest, fr1]
     have h2 : tK (kprog w.cx es) h ({ s with stack := fr1 :: tail }, tr) =
         ({ s with stack := fr2 :: tail }, tr) := by
       refine check_case (ks := { s with stack := fr1 :: tail }) (fr := fr1) (b := b)
@@ -323,14 +342,14 @@ theorem step_call :
         simp only [hw]
         refine { toAgrees := { A with kont := by simpa only [KontOk, hc, Match.ctx] using A.kont }
                  code := Or.inl ⟨err, herr, himpl⟩
-                 ctl := ⟨rfl, LRel.cons ⟨rfl, (fun _ ht => by cases ht), fun _ hz => by cases hz⟩ LRel.nil⟩
+                 ctl := ⟨rfl, LRel.cons ⟨rfl, (fun _ ht => by cases ht), (fun _ hz => by cases hz), fun _ _ => .inr rfl⟩ LRel.nil⟩
                  wellScoped := by intro _ e; cases e
                  todo := fun _ _ e => by cases e
                  ctlTags := by intro ev hev t ht; simp [Ctl.evs] at hev; subst hev; cases ht }
       · simp only [ite_true] at hp
         simp only [stepP, hrun, he, hp]
         exact direct_step (ks := { s with stack := fr2 :: tail }) (fr := fr2)
-          H.wit hid hw callers A he hc hv' hgood hcall hp rfl hrun hr hstore
+          H.wit hid hw callers A he hc hv' hgood hcall hp rfl hrun hr hstore (h2 ▸ (h1 ▸ F.step).step)
     · intro i hi
       have : i = 0 ∨ i = 1 ∨ i = 2 := by split at hi <;> omega
       rcases this with rfl | rfl | rfl <;> simp [iter, h1, h2, obsY]

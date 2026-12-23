@@ -281,12 +281,6 @@ private theorem live_sub (J : JoinOk cx ke T W base defs b live atK plans) :
   · exact .inl (.inr joins)
   · exact .inr sk
 
-private theorem LRel.get {α β : Type} {R : α → β → Prop} :
-    ∀ {l1 : List α} {l2 : List β}, LRel R l1 l2 → ∀ i (h1 : i < l1.length) (h2 : i < l2.length), R l1[i] l2[i]
-  | _, _, .nil, _, h1, _ => absurd h1 (Nat.not_lt_zero _)
-  | _, _, .cons h _, 0, _, _ => h
-  | _, _, .cons _ t, i + 1, h1, h2 => LRel.get t i (by simpa using h1) (by simpa using h2)
-
 private theorem LRel.ofGet {α β : Type} {R : α → β → Prop} :
     ∀ {l1 : List α} {l2 : List β}, l1.length = l2.length →
       (∀ i (h1 : i < l1.length) (h2 : i < l2.length), R l1[i] l2[i]) → LRel R l1 l2
@@ -485,7 +479,7 @@ private theorem take_values {co : Cfg} {fr' : CoreK.Frame} {E : Array (Option EV
   · intro ev a hl below' hv
     have hv : evalAtom fr.env a = some ev.v ∧ ValRel σ st.held c.held ev a := hv
     have had : Arrives V as ys a a := .keep fun z hz => sub z (hl z hz)
-    refine ⟨(read had).trans hv.1, ?_, ?_⟩
+    refine ⟨(read had).trans hv.1, ?_, ?_, hv.2.3⟩
     · intro u hu hm
       obtain ⟨b, hb, e⟩ := src hm
       have lt := below' u hu
@@ -549,7 +543,7 @@ private theorem take_values {co : Cfg} {fr' : CoreK.Frame} {E : Array (Option EV
       subst hki
       obtain ⟨b, hb, rfl⟩ := tag hm
       have hb' : τ (st.tags + k) = ys[k]'(by omega) := by rw [← mk, back b hb]; exact hτ
-      refine ⟨(read had).trans hv.1, ?_, ?_⟩
+      refine ⟨(read had).trans hv.1, ?_, ?_, fun _ h => by cases h⟩
       · intro u hu _
         cases hu
         exact congrArg Atom.var hb'.symm
@@ -564,7 +558,7 @@ private theorem take_values {co : Cfg} {fr' : CoreK.Frame} {E : Array (Option EV
         cases hm : st.held.any (·.tag == t)
         · rfl
         · exact absurd (by simp [heldTag, et, hm]) hs
-      refine ⟨(read had).trans hv.1, ?_, ?_⟩
+      refine ⟨(read had).trans hv.1, ?_, ?_, fun _ h => by cases h⟩
       · intro u hu hm
         obtain ⟨b, hb, e⟩ := src hm
         have lt := below _ (List.getElem_mem hi) u hu
@@ -732,6 +726,8 @@ private theorem enter_def (S : Setting cx ke T W eid es) (M : Match cx ke T W ei
            tags := ?_
            envTags := bind_tags (fun i ev t e et => Nat.lt_of_lt_of_le (M.envTags i ev t e et) grow) newTags
            kontTags := fun f hf ev he t et => Nat.lt_of_lt_of_le (M.kontTags f hf ev he t et) grow
+           lent := M.lent
+           loans := M.loans
            envSize := (Env.size_bind ..).trans M.envSize
            envESize := (EEnv.size_bind ..).trans M.envESize
            depth := dep

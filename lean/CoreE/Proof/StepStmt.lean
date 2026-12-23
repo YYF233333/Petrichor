@@ -149,7 +149,7 @@ theorem step_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
             ctl := by
               rw [hctx]
               have hval : ValRel σ st.held c.held { v := r } (.var x) := by
-                refine ⟨(fun t ht _ => by cases ht), fun z hz hm => ?_⟩
+                refine ⟨(fun t ht _ => by cases ht), fun z hz hm => ?_, fun _ h => by cases h⟩
                 cases hz
                 exact absurd (mem_live_held (by
                   obtain ⟨s, hs, e⟩ := List.any_eq_true.mp hm
@@ -186,6 +186,8 @@ theorem step_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
             envTags := M.envTags
             kontTags := M.kontTags
             ctlTags := by intro ev hev t ht; simp [Ctl.evs] at hev; subst hev; cases ht
+            lent := M.lent
+            loans := M.loans
             envSize := by simp [fr', M.envSize]
             depth := M.depth
             kont := by

@@ -256,7 +256,7 @@ connection First ready . on_ready 2 0 []
 	using S = wire::SavedSpot;
 	CHECK(scene.text_at("derived.tscn", { S::Given{ 0, "speed" } }, derived) == "speed");
 	CHECK(scene.text_at("derived.tscn", { S::Given{ 0, "name_text" } }, derived) == "none");
-	CHECK(scene.text_at("derived.tscn", { S::Object{ 2 } }, derived) == "[node name=\"Between\" type=\"Timer\" parent=\".\" index=\"1\"]");
+	CHECK(scene.text_at("derived.tscn", { S::Object{ 2 } }, derived) == "Between");
 	CHECK(scene.text_at("derived.tscn", { S::Object{ 1 } }, derived) == "none");
 	CHECK(scene.text_at("derived.tscn", { S::Signal{ 1 } }, derived) == "timeout");
 	CHECK(scene.text_at("derived.tscn", { S::Method{ 1 } }, derived) == "on_timeout");

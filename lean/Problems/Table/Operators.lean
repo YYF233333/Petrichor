@@ -98,6 +98,7 @@ def place (n : Nat) : Expr := .postfix (l n) (nm (n + 1) "Pos") [call (n + 2) [n
 #guard go (op .equal (nm 1 "maybe") (opt 2 (flt 5))) = .a boolT
 #guard go (op .equal (nm 1 "any") (int 2)) = .a boolT
 #guard go (op .equal (nm 1 "any") (nm 2 "maybe")) = .a boolT
+#guard go (op .equal (nm 1 "any") (up 2)) = .a boolT
 #guard go (op .equal (nm 1 "any") (place 2)) = .err [("lacks", 0)]
 #guard go (op .equal (nm 1 "any") (nm 2 "any")) = .a boolT
 #guard go (op .equal (place 1) (place 6)) = .a boolT

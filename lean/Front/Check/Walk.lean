@@ -26,8 +26,8 @@ structure Base where
   super : Bool
 
 /-- The member `x` of `self`, which stands at `n`. -/
-def ofSelf (c : Cx) (self n : UInt32) (x : Types.NameId) (last : Bool) : Step :=
-  Step.means n (if c.site.self then member c.site n c.view x else .refuse .noSelf (c.at_ self)) ≫ Read.step c n none true last
+def ofSelf (c : Cx) (self n : UInt32) (x : Types.NameId) (next : List Link) : Step :=
+  Step.means n (if c.site.self then member c.site n c.view x else .refuse .noSelf (c.at_ self)) ≫ Read.step c n none true next
 
 def literal? : Expr → Option Literal
   | .literal _ v => some v
@@ -109,23 +109,24 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
   | .paren l e => match to with
     | none => .want e.id (look (.goal l.id)) ≫ expr c e ≫ .same l.id e.id
     | some to => expr c e (some to)
-  | .name l x => value (Read.name c l.id x ≫ Read.step c l.id none true true ≫ c.see l.id)
+  | .name l x => value (Read.name c l.id x ≫ Read.step c l.id none true [] ≫ c.see l.id)
   | .self l => value (Read.self c l.id)
   | .super l => value (.refused l.id (.refuse .superValue (c.at_ l.id)))
   | .type l _ => value (c.unwritten "names" l.id)
   | .getNode l p => value (Read.path c l.id p)
   | .lambda l .. => value (c.unwritten "functions" l.id)
   -- A function of the language goes before what is declared (§2.3).
-  | .postfix l (.name _ Front.Word.is_instance_of) [.call _ [.value e, .value t]] =>
-    test fun to => c.testInstance l.id e.id t (expr c e) to
+  | .postfix l (.name _ Front.Word.is_instance_of) [.call k [.value e, .value t]] =>
+    test fun to => c.testInstance l.id e.id k.id t (expr c e)
+      (expr (c.orType t) t ≫ Call.among c k.id none [e.id, t.id] (pure Builtin.isInstance)) to
   | .postfix l base ls => value <|
     -- What the place wants is for the last link, which can go by it.
     (match ls.getLast? with | some last => .want last.id (look (.goal l.id)) | none => .stay) ≫ (match base with
-      | .name b x => Read.name c b.id x (ls matches .call .. :: _) ≫ Read.step c b.id none true false ≫ c.see b.id ≫ links c ⟨b.id, true, none, false⟩ ls
+      | .name b x => Read.name c b.id x (ls matches .call .. :: _) ≫ Read.step c b.id none true ls ≫ c.see b.id ≫ links c ⟨b.id, true, none, false⟩ ls
       | .self b => match ls with
         -- A member of `self` is one without anything before it, so no reference is counted for
         -- it (§4.3.1 point 3).
-        | .member l (some x) :: ls => ofSelf c b.id l.id x.name ls.isEmpty ≫ links c ⟨l.id, true, none, false⟩ ls
+        | .member l (some x) :: ls => ofSelf c b.id l.id x.name ls ≫ links c ⟨l.id, true, none, false⟩ ls
         | ls => Read.self c b.id ≫ links c ⟨b.id, false, none, false⟩ ls
       -- Alone it is no value, and `super(...)` is the `_init` above.
       | .super b => match ls with
@@ -213,7 +214,7 @@ def chain (c : Cx) (n left : UInt32) (i : Nat) : List (SyntaxKinds.BinaryOp × E
 def links (c : Cx) (b : Base) : List Link → Step
   | [] => .stay
   | .member l x :: ls => (match x with
-      | some x => Read.member c l.id b.node b.thing x.name ≫ Read.step c l.id (some b.node) false ls.isEmpty ≫ c.see l.id (some b.node)
+      | some x => Read.member c l.id b.node b.thing x.name ≫ Read.step c l.id (some b.node) false ls ≫ c.see l.id (some b.node)
       | none => c.hole l.id) ≫ links c ⟨l.id, true, some b.node, false⟩ ls
   | .call l as :: ls => call c l b as (args c l.id 0 as) ≫ links c ⟨l.id, false, none, false⟩ ls
   | .subscript l e :: ls => expr c e ≫ Operator.subscript c l.id b.node e.id ≫ links c ⟨l.id, false, none, false⟩ ls
@@ -232,13 +233,13 @@ end
 def path (c : Cx) (e : Expr) : Step := match e with
   | .name l x => Read.name c l.id x ≫ c.readOrType l.id none true ≫ c.see l.id
   | .postfix l (.name b x) ls =>
-    Read.name c b.id x ≫ Read.step c b.id none true false ≫ c.see b.id ≫ go b.id ls ≫ .same l.id ((ls.getLast?.map Link.id).getD b.id)
+    Read.name c b.id x ≫ Read.step c b.id none true ls ≫ c.see b.id ≫ go b.id ls ≫ .same l.id ((ls.getLast?.map Link.id).getD b.id)
   | e => expr c e
 where
   go (on : UInt32) : List Link → Step
     | [] => .stay
     | .member l (some x) :: ls => Read.member c l.id on true x.name
-        ≫ (if ls.isEmpty then c.readOrType l.id (some on) false else Read.step c l.id (some on) false false)
+        ≫ (if ls.isEmpty then c.readOrType l.id (some on) false else Read.step c l.id (some on) false ls)
         ≫ c.see l.id (some on) ≫ go l.id ls
     | .member l none :: _ => c.hole l.id
     | k :: ls => c.unwritten "names" k.id ≫ go k.id ls

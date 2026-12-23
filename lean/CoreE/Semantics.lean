@@ -14,6 +14,11 @@ an arm without payload; `Full` re-records its operand's holding on the result;
 a `join` parameter re-records its argument's. Re-recording gives the holding a
 new tag, so the old value no longer carries it.
 
+Loans. What an op lends to a request or an entry, and what names a slot, somebody
+has to hold: the frame, who lent it for as long as the frame runs, the slot it was
+read from until that may have changed, or the program's image, as in Core-K's
+semantics (`CoreK.Frame`).
+
 Cleanup (§8.2.1, §4.3.1). Leaving a scope normally keeps the holdings of its
 result values, moving them to the enclosing level, and releases the rest of
 the scope's holdings in reverse establishment order. A jump keeps the
@@ -65,6 +70,8 @@ open CoreK Std
 structure EV where
   v : Value
   tag : Option Nat := none
+  /-- A literal, which the program's image keeps. -/
+  image : Bool := false
   deriving DecidableEq, Repr, Inhabited
 
 structure HoldE where
@@ -133,6 +140,11 @@ structure State where
   status : Status
   /-- The run's context, the value of the entry's first `Ctx` input. -/
   ctx : Option Value := none
+  /-- What is lent to the frame for as long as it runs, and what it has as an
+  `Unowned` (`CoreK.Frame.lent`). -/
+  lent : List Value := []
+  /-- What it read of slots since its last `swap`, call, request or wait. -/
+  loans : List Value := []
   deriving Inhabited
 
 /-! ## Observable events, shared with Core-K -/
@@ -230,11 +242,21 @@ variable (p : EProgram) (e : EEntry)
 
 def State.stuck (st : State) (why : Stuck) : State := { st with status := .stuck why }
 
+/-- Somebody holds what `v` has to release. What was read of slots counts where
+`slots` says so. -/
+def State.reaches (st : State) (slots : Bool) (v : EV) : Bool :=
+  v.image || v.v.tokens.all fun t =>
+    (st.held.flatMap (·.val.tokens)).contains t || st.lent.contains t || (slots && st.loans.contains t)
+
+/-- The operands `vs` may be read at positions `pos` by somebody who gets them lent. -/
+def State.lends (st : State) (slots : Bool) (vs : List EV) (pos : List Nat) : Bool :=
+  pos.all fun j => (vs[j]?).all (st.reaches slots)
+
 def contract : Contract := (p.sigma.contractOf e.name).getD default
 
 def evalAtomE (env : Array (Option EV)) : Atom → Option EV
   | .var x => (env[x.toNat]?).join
-  | .lit l => l.value.map ({ v := · })
+  | .lit l => l.value.map ({ v := ·, image := true })
 
 /-- Establishes a holding on `v` at the current level. -/
 def acquire (st : State) (v : Value) (ty : TyId) : State × EV :=
@@ -483,7 +505,10 @@ def execE (st : State) (inp : Input) : Op → List EV → State
       | none =>
         let (st, ev) := acquire st v ty
         { st with ctl := .ret [ev] }
-    else { st with ctl := .ret [{ v }] }
+    else { st with ctl := .ret [{ v }]
+                   lent := match p.sigma.kindOf ty with
+                     | .unowned _ => st.lent ++ v.tokens
+                     | _ => st.lent }
   | .view _, _ => st.stuck .badOp
   | .make ty tag, args =>
     match p.sigma.making ty (makeName tag) args.length with
@@ -501,8 +526,9 @@ def execE (st : State) (inp : Input) : Op → List EV → State
   -- A frame alone cannot enter another entry; `stepP` does.
   | .direct _, _ => st.stuck .badOp
   | .load s, args =>
+    if !st.lends true args (List.range args.length) then st.stuck .dead else
     match st.store[slotKey s args]? with
-    | some w => { st with ctl := .ret [{ v := w }] }
+    | some w => { st with ctl := .ret [{ v := w }], loans := st.loans ++ w.tokens }
     | none =>
       -- An `Empty` slot is the error Σ③ names for the family, at the op's site.
       match ((p.sigma.storages[s.toNat]?).bind (·.empty)).bind p.failOf with
@@ -511,6 +537,8 @@ def execE (st : State) (inp : Input) : Op → List EV → State
   | .swapIn s, args =>
     match p.sigma.storages[s.toNat]?, args.getLast? with
     | some sto, some new =>
+      if !st.lends true args.dropLast (List.range args.dropLast.length) then st.stuck .dead else
+      let st := { st with loans := [] }
       let key := slotKey s args.dropLast
       let old := oldAt st.store key
       let store := st.store.insert key new.v
@@ -526,6 +554,8 @@ def execE (st : State) (inp : Input) : Op → List EV → State
     match p.sigma.storages[s.toNat]? with
     | none => st.stuck .badOp
     | some sto =>
+      if !st.lends true args (List.range args.length) then st.stuck .dead else
+      let st := { st with loans := [] }
       let key := slotKey s args
       let old := oldAt st.store key
       let store := st.store.erase key
@@ -537,22 +567,25 @@ def execE (st : State) (inp : Input) : Op → List EV → State
     match p.sigma.requests[r.toNat]? with
     | none => st.stuck .badOp
     | some rq =>
-      match takeAt st.held args rq.take.toList, inp with
-      | none, _ => st.stuck .unheld
-      | some _, .none => st
-      | some held, .reply idx vals store =>
-        match rq.replies[idx]? with
-        | none => st.stuck .badInput
-        | some y =>
-          let st := { st with held, store }
-          match y.kind, vals with
-          | .normal, _ =>
-            let (st, evs) := acquireAll st y (p.sigma.ownPos y.payload) vals
-            checked p e st (.ret evs)
-          | .fault, [f] => exitAll p e st .fault f
-          | .stop, [w] => exitAll p e st .stop w
-          | _, _ => st.stuck .badInput
-      | some _, _ => st.stuck .badInput
+      match takeAt st.held args rq.take.toList with
+      | none => st.stuck .unheld
+      | some held =>
+        if !({ st with held } : State).lends (!rq.yields) args (rq.borrows.toList.map (·.toNat)) then st.stuck .dead else
+        match inp with
+        | .none => st
+        | .reply idx vals store =>
+          match rq.replies[idx]? with
+          | none => st.stuck .badInput
+          | some y =>
+            let st := { st with held, store, loans := [], lent := st.lent ++ p.sigma.lentTokens y.payload.toList vals }
+            match y.kind, vals with
+            | .normal, _ =>
+              let (st, evs) := acquireAll st y (p.sigma.ownPos y.payload) vals
+              checked p e st (.ret evs)
+            | .fault, [f] => exitAll p e st .fault f
+            | .stop, [w] => exitAll p e st .stop w
+            | _, _ => st.stuck .badInput
+        | _ => st.stuck .badInput
   | _, _ => st.stuck .pending
 
 /-- The argument of release request `r` for a holding of type `ty` on object
@@ -603,7 +636,7 @@ def cleanE (st : State) (inp : Input) : List Nat → Next → State
       | .none => st
       | .reply idx _ store =>
         match (p.sigma.requests[r.toNat]?).bind (·.replies[idx]?) with
-        | some _ => { rest with store }
+        | some _ => { rest with store, loans := [] }
         | none => st.stuck .badInput
       | _ => st.stuck .badInput
 
@@ -641,14 +674,14 @@ def stepE (st : State) (inp : Input) : State :=
         -- A resume counts a layer again: a wake too deep raises the call
         -- key's error instead (§8.2.1, `await`).
         match p.sigma.callPres.find? (!·.holds p.sigma store []) with
-        | some pr => raise p { st with store } pr
-        | none => checked p e { st with store } (.ret [{ v }])
-      | .stop w store => exitAll p e { st with store } .stop w
+        | some pr => raise p { st with store, loans := [] } pr
+        | none => checked p e { st with store, loans := [] } (.ret [{ v }])
+      | .stop w store => exitAll p e { st with store, loans := [] } .stop w
       | _ => st.stuck .badInput
     | .clean todo next => cleanE p st inp todo next
     | .plan s t next =>
       match st.store[planKey s t]? with
-      | some r => exitAll p e st .stop r
+      | some r => exitAll p e { st with loans := st.loans ++ r.tokens } .stop r
       | none => goOn p e st next
   | _ => st
 
@@ -694,7 +727,8 @@ def startE (vs : List Value) (store : Store) : State :=
   let held := (take.zipIdx).map fun (j, t) =>
     { level := 0, tag := t, val := vs[j]?.getD default, ty := ((e.params[j]?).map (·.2)).getD noRef }
   let ctx := ((e.params.zip vs).find? fun ((_, t), _) => p.sigma.kindOf t == .ctx).map (·.2)
-  { ctl := .eval e.body, env, kont := [], held, tags := take.length, store, status := .run, ctx }
+  { ctl := .eval e.body, env, kont := [], held, tags := take.length, store, status := .run, ctx
+    lent := p.sigma.lentTokens (e.params.map (·.2)) vs }
 
 def runE (host : THost) (fuel : Nat) (st : State) : State × List Event :=
   traced (stepE p e) (eventE p) (waitsE p) (fun s => s.status matches .run) host fuel (st, [])
@@ -729,8 +763,12 @@ def callE (r : Run) (f : UInt32) (args : List EV) : Run :=
   match takeAt r.top.held args (p.sigma.ownPos (contract p callee).inputs).toList with
   | none => { r with top := r.top.stuck .unheld }
   | some held =>
+    let inputs := (contract p callee).inputs
+    if !({ r.top with held } : State).lends false args
+        ((List.range args.length).filter fun j => p.sigma.isBorrow (inputs[j]?.getD noRef))
+    then { r with top := r.top.stuck .dead } else
     { entry := f.toNat, top := startE p callee (args.map (·.v)) r.top.store,
-      calls := ⟨r.entry, { r.top with held }⟩ :: r.calls }
+      calls := ⟨r.entry, { r.top with held, loans := [] }⟩ :: r.calls }
 
 /-- The top frame, of entry `callee`, has exited by `k`: its caller resumes
 with the store as the callee left it. Results return with holdings on the

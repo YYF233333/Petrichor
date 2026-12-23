@@ -8,7 +8,7 @@ storage rt.binding_live.script.A.Item(script.A.Item): bool ro shared empty Bindi
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 request rt.fail.NoMatch(Site) fails NoMatch { failed(Fault) fault }
-request value.copy[script.A.Item](script.A.Item) borrow [0] yields { done(script.A.Item) failed(Fault) fault }
+request value.copy[script.A.Item](script.A.Item) borrow [0] { done(script.A.Item) failed(Fault) fault }
 request rt.release(RefCounted) take [0] yields releases { done() }
 request value.drop[script.A.Order](script.A.Order) take [0] yields releases { done() }
 contract script.A.func.worth(Ctx, script.A.Order) -> (int) delta 1 { ok fault stop }

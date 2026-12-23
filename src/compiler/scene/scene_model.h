@@ -145,6 +145,7 @@ struct Node {
 	// model may mix them (review: the converted flag is per value holder).
 	bool converted = false;
 	base::Span span; // the node's header; empty unless Origin::Text
+	base::Span name_span; // its name in there
 };
 
 struct Connection {

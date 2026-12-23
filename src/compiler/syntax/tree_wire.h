@@ -9,6 +9,8 @@
 #include "compiler/syntax/parser.h"
 
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <vector>
 
 namespace petrichor::compiler::syntax {
@@ -96,5 +98,9 @@ private:
 	std::vector<uint32_t> words_;
 	std::vector<uint8_t> trees_;
 };
+
+// The path that a GetNode node writes, such as `A/B` or `%C`. None where the source breaks
+// off in it.
+std::optional<std::string> path_of(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_node);
 
 } // namespace petrichor::compiler::syntax
