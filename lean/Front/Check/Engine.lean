@@ -292,4 +292,25 @@ def property (k x : NameId) (t : View) (get : Option NameId) (index : Option Int
     return ((Builtin.Host.accessor above get { f with result := t } index []).map (⟨_, t, ·⟩)).getD byName
   | _ => return byName
 
+/-- How a property of the engine is written, on an object of the type `on` with a value of the
+type `type`. -/
+structure Setter where
+  on   : Ty
+  type : View
+  form : Form [on, type.ty] .void
+
+/-- `obj.x = v`, where `x` takes a `t` through the method `set`. The caller has seen to it that the
+property can be written, for which `HostMember.prop` has no type otherwise. -/
+def setter (k x : NameId) (t : View) (set : Option NameId) (index : Option Int32) : Judge St Setter := do
+  let byName : Setter := ⟨_, t, Builtin.Host.writeByName (.cls (.engine k) []) (← .fact (.text x)) t.ty⟩
+  let some set := set | return byName
+  match ← .fact (.hostMember (.cls (.engine k)) set) with
+  | some (o, .method f) =>
+    let above := match o with | some (.engine o) => o | _ => k
+    -- What a setter gives back, nobody reads.
+    match Builtin.Host.accessor above set f index [t.ty] with
+    | some form => return ⟨_, t, .seq form .unit⟩
+    | none => return byName
+  | _ => return byName
+
 end Check.Engine
