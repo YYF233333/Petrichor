@@ -307,7 +307,7 @@ def Row.done {ps : List Ty} {r : Ty} (row : Row ps r) (op : Op) (i : TyId) (es :
   let e := Code.op op ((← row.before loc) ++ es) loc
   if row.loads || lent then return ⟨← modifyGet (·.load hint i e loc)⟩
   if row.part then return ⟨← modifyGet (·.bindPart hint i e)⟩
-  if row.ends then modify (·.ends)
+  if row.ends then modify (·.ends (row.runs || row.old.isSome))
   if let some old := row.old then
     let _ ← modifyGet (·.bind "old" (← old) e)
     return nothing r

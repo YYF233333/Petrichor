@@ -316,6 +316,8 @@ structure Writer where
   spent  : Std.HashSet EVar := {}
   /-- The first name of the block at hand. -/
   floor  : UInt32 := 0
+  /-- The first name of the statement at hand, at whose end its temporaries go. -/
+  begun  : UInt32 := 0
   /-- The first name since the code of the block parted last. What is older is there on the
   other ways too, so it does not move. -/
   parted : UInt32 := 0
@@ -352,13 +354,10 @@ def hole : Nat × Writer := (w.holes.size, { w with holes := w.holes.push [] }.p
 def into : List Frame × Writer := (w.frames, { w with frames := [] })
 def fill (i : Nat) (outer : List Frame) : Writer :=
   match w with
-  | { frames, around, last, leads, holes, tables, builtins, numbers, vars, types, labels, epoch, epochs, loans, past, spent, floor, parted,
+  | { frames, around, last, leads, holes, tables, builtins, numbers, vars, types, labels, epoch, epochs, loans, past, spent, floor, begun, parted,
       scopes, ctx, descriptions } =>
     { frames := outer, around, last, leads, holes := holes.setIfInBounds i frames, tables, builtins, numbers, vars, types, labels, epoch,
-      epochs, loans, past, spent, floor, parted, scopes, ctx, descriptions }
-
-/-- Something else has run, or a slot was written. -/
-def ends : Writer := { w with epoch := w.epochs + 1, epochs := w.epochs + 1 }
+      epochs, loans, past, spent, floor, begun, parted, scopes, ctx, descriptions }
 
 /-- What `e` reads from a slot. -/
 def load (hint : String) (t : TyId) (e : Code) (loc : Loc) : Val × Writer :=
@@ -398,6 +397,21 @@ def lock (i : Nat) : Writer :=
   let l := w.loans.getD i default
   if l.copied then w else
   lockBefore i l.var l.epoch { w.copyLoan i l with past := max w.past l.var }
+
+/-- Of the first `n` loans, those of the statement at hand whose end somebody could see become copies. -/
+def keepRead : (n : Nat) → Writer → Writer
+  | 0, w => w
+  | n + 1, w =>
+    let l := w.loans.getD n default
+    if l.epoch < w.epoch || l.var < w.begun then w
+    else keepRead n (if !l.copied && (w.tables.weight l.type).seen then w.lock n else w)
+
+/-- Something else has run, or a slot was written. If that can let go of what a slot had (`frees`), what
+the statement has read before keeps it: it is a temporary, and goes at the end of the statement
+(§4.3.1 point 1). For a text or a container of numbers nobody could tell, and nothing is copied. -/
+def ends (frees : Bool := true) : Writer :=
+  let w := if frees then w.keepRead w.loans.size else w
+  { w with epoch := w.epochs + 1, epochs := w.epochs + 1 }
 
 /-- The loan has not ended yet, where the code is now. -/
 def lends (l : Loan) : Bool := !l.copied && l.epoch = w.epoch && w.past ≤ l.var
@@ -463,7 +477,8 @@ def keep (v : Val) (loc : Loc) (moves runs : Bool) : Val × Writer :=
     else
       let (r, tables) := w.tables.copy v.type
       let (c, w) := { w with tables }.bind "c" v.type (.op (.ask r) [.atom a] loc)
-      (c, w.ends.spend c)
+      -- A copy lets nothing go.
+      (c, (w.ends false).spend c)
 
 /-! ### Blocks -/
 
@@ -485,6 +500,10 @@ structure Outer where
 
 @[inline] def start : Outer × Writer :=
   w.enter { frames := [], last := none, floor := UInt32.ofNat w.vars.size, parted := 0 }
+
+/-- `start` for a statement: what is read from here on goes at its end. -/
+@[inline] def starts : Outer × Writer :=
+  { w with begun := UInt32.ofNat w.vars.size }.start
 
 /-- Goes on around the block, whose code somebody has. -/
 @[inline] def back (outer : Outer) : Writer :=
@@ -689,6 +708,11 @@ def done (outer : Outer) (loc : Loc) : Writer :=
   match w.out outer none loc with
   | (.values [], w) => w
   | (code, w) => w.push (.run code)
+
+/-- `done` for a statement. -/
+def doneStatement (outer : Outer) (loc : Loc) : Writer :=
+  let w := w.done outer loc
+  { w with begun := UInt32.ofNat w.vars.size }
 
 /-- The type `Empty+A`. -/
 def emptyPlus (i : TyId) : TyId × Writer :=

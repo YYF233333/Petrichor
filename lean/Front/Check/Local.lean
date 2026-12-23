@@ -1,5 +1,6 @@
 import Front.Check.Meet
 import Front.Check.Const
+import Front.Check.Rows
 
 /-
 The locals of a body: a declaration, the block in which a name means it, an assignment to the
@@ -242,24 +243,24 @@ def _root_.Check.St.any (s : St) (n : UInt32) : Option Any :=
   | _ => none
 
 /-- `m` works the node `n` out in a block of its own, and `k` goes on behind it. It gets the code
-that gives the value, which decides nothing. -/
+that gives the value, which decides nothing. `last` is what becomes of the value in the block. -/
 @[inline] def out (n : UInt32) (loc : CoreK.Loc) (m : Step) (k : Option ((t : Ty) × Block t) → DeclView → St → St)
-    (keeps : ∀ a b {v w s t}, v.Mends w → St.Le s t → St.Le (k a v s) (k b w t)) : Step where
+    (keeps : ∀ a b {v w s t}, v.Mends w → St.Le s t → St.Le (k a v s) (k b w t)) (last : Any → W Any := pure) : Step where
   run v s :=
-    let start := s.emit (·.start)
+    let start := s.emit (·.starts)
     let s := m.run v start.2
     let x := s.any n
     let b := s.emit (match x with
-      | some ⟨t, x⟩ => do return some ⟨t, ← x.out start.1 loc⟩
-      | none => fun w => (none, w.done start.1 loc))
+      | some x => do let ⟨t, x⟩ ← last x; return some ⟨t, ← x.out start.1 loc⟩
+      | none => fun w => (none, w.doneStatement start.1 loc))
     k b.1 v b.2
   keeps h l := keeps _ _ h ((m.keeps h (l.emit _ _)).emit _ _)
 
 /-- `m` as a statement of its own, at whose end its temporaries go (§4.3.1). -/
 def alone (loc : CoreK.Loc) (m : Step) : Step where
   run v s :=
-    let start := s.emit (·.start)
-    ((m.run v start.2).emit fun w => ((), w.done start.1 loc)).2
+    let start := s.emit (·.starts)
+    ((m.run v start.2).emit fun w => ((), w.doneStatement start.1 loc)).2
   keeps h l := (m.keeps h (l.emit _ _)).emit _ _
 
 /-- What a value is known to be when a local has it. That it was read from somewhere, or is part of a
@@ -300,10 +301,11 @@ def declare (N : Names) (d : LocalDecl) (name : String) (n : UInt32) (loc : Core
     let x := localOf d n t a s
     let val := s.emit (match b with | some ⟨t, b⟩ => do return some ⟨t, ← b.var N name⟩ | none => pure none)
     (val.2.declare x { empty := .ok false, held } val.1).say (ds ++ es))
-  fun a b {v w s u} h l => by
+  (fun a b {v w s u} h l => by
     exact St.Le.say (St.Le.declare (l.emit _ _) (m := { empty := .ok false, held := heldOf s n }) (n := { empty := .ok false, held := heldOf u n })
       (localOf_le l d n (fun _ e => t.known h l e) fun _ e => alias.known h l e) (fun _ e => e) (heldOf_mono l n) _ _)
-      ((t.quiet h l).append (alias.quiet h l))
+      ((t.quiet h l).append (alias.quiet h l)))
+  (if d.kind = .const then Rows.frozen N loc else pure)
 
 /-- The local that is `old` now gets the value `v`, and what it was goes at once (§4.3.1 point 2).
 Without `old`, it has had none yet. -/
