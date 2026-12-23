@@ -189,6 +189,98 @@ def put (k v : Int) := do_ (ask "dict.raw.set" s!"d, {key k}, {key v}")
 def itemIn := do_ (ask "dict.raw.set" s!"d, {key 1}, {ask "variant.of[script.Item]" (ask "object.new[script.Item]" "op[type script.Item]() @go#func_1")}")
 #guard gives (raw false (itemIn ++ say "in" ++ put 1 5 ++ say "out")) ["made 0: script.Item", "in", "gone 0", "out"]
 
+-- §4.5.1d: a packed array of its own.
+def copies := "
+request PackedInt32Array.duplicate(PackedInt32Array) borrow [0] { done(PackedInt32Array) }
+request packed.new[PackedInt32Array]() { done(PackedInt32Array) }
+request packed.push[PackedInt32Array](PackedInt32Array, int) borrow [0] { done(bool) }
+request value.text[PackedInt32Array](PackedInt32Array) borrow [0] yields { done(String) failed(Fault) fault }
+request value.drop[PackedInt32Array](PackedInt32Array) take [0] yields releases { done() }"
+def pushTo (x : String) := let_ s!"ok_{x}" (ask "packed.push[PackedInt32Array]" s!"{x}, 1")
+#guard gives (shows copies (let_ "p" (ask "packed.new[PackedInt32Array]" "") ++ pushTo "p" ++ let_ "q" (ask "PackedInt32Array.duplicate" "p")
+    ++ pushTo "q" ++ print "PackedInt32Array" "p" ++ print "PackedInt32Array" "q")) ["[1]", "[1, 1]"]
+
+/-! ## The engine's `==`
+
+As docs/engine-facts.md has it. What it leaves open Godot 4.8-stable (`6b1d992`) was asked, and gave what stands here. -/
+
+section
+open CoreK (Value)
+
+/-- Whether the engine takes the containers `a` and `b` as equal, in a world with these containers. -/
+def engine (boxes : List Box) (a b : Nat) : Bool :=
+  Host.engineEqual { boxes := boxes.toArray } 1000 false 0 (.handle a) (.handle b)
+def array (xs : List Value) (packed : Option Types.Builtin := none) : Box := { items := .array xs.toArray, packed }
+def dict (es : List (Value × Value)) : Box := { items := .dict es.toArray }
+def str (s : String) : Value := .text .string s
+def nam (s : String) : Value := .text .name s
+def fl (x : Float) : Value := .float x.toBits
+def nan : Value := fl (0.0 / 0.0)
+
+#guard engine [array [str "a"], array [str "a"]] 0 1 && !engine [array [str "a"], array [nam "a"]] 0 1
+#guard !engine [array [.int 1], array [fl 1]] 0 1 && engine [array [fl 0], array [fl (-0.0)]] 0 1
+-- NaN is equal to nothing, but an array is equal to itself, and packed arrays inside of others have it equal.
+#guard !engine [array [nan], array [nan]] 0 1 && engine [array [nan]] 0 0
+#guard engine [array [nan] (some .packedFloat32Array), array [nan] (some .packedFloat32Array), array [.handle 0], array [.handle 1]] 2 3
+#guard !engine [array [nan] (some .packedFloat32Array), array [nan] (some .packedFloat32Array)] 0 1
+#guard !engine [array [.int 1] (some .packedInt32Array), array [.int 1] (some .packedInt64Array), array [.handle 0], array [.handle 1]] 2 3
+-- Keys are found as in a search, in any order; values are compared as items.
+#guard engine [dict [(str "a", .int 1), (.int 2, .int 2)], dict [(.int 2, .int 2), (nam "a", .int 1)]] 0 1
+#guard !engine [dict [(.int 1, str "a")], dict [(.int 1, nam "a")]] 0 1 && !engine [dict [(.int 1, .int 1)], dict [(fl 1, .int 1)]] 0 1
+#guard engine [dict [(nan, .int 1)], dict [(nan, .int 1)]] 0 1 && !engine [dict [(.int 1, nan)], dict [(.int 1, nan)]] 0 1
+#guard !engine [array [nan], array [nan], dict [(.handle 0, .int 1)], dict [(.handle 1, .int 1)]] 2 3
+/-- `n` containers in one another around 1, and as many around 2. -/
+def nests (n : Nat) (box : Value → Box) : Bool :=
+  engine ((List.range n).flatMap fun i =>
+    [box (if i == 0 then .int 1 else .handle (2 * i - 2)), box (if i == 0 then .int 2 else .handle (2 * i - 1))]) (2 * n - 2) (2 * n - 1)
+-- From 52 in one another on, the engine looks no further.
+#guard !nests 51 (array [·]) && nests 52 (array [·])
+#guard !nests 51 (fun v => dict [(.int 1, v)]) && nests 52 (fun v => dict [(.int 1, v)])
+
+end
+
+open Meaning.Refused (source mirror func ty nm two) in
+/-- `var a: Array = ["a"]`, `var b: Array = [&"a"]` and `print(a == b)`, with Core-E that asks for the row `eq`. -/
+def bareEq (eq : String) : Handed :=
+  let array (e : Trial.B Syntax.Expr) : Trial.B Syntax.Expr := do return .array (← Trial.node) [← e]
+  let s := source [func "go" [] (ty "void") [
+    return .var (← Trial.node) (Refused.ident "a") (some (← ty "Array")) false (some (← array (Trial.quoted "a"))),
+    return .var (← Trial.node) (Refused.ident "b") (some (← ty "Array")) false
+      (some (← array do return .literal (← Trial.node) (.stringName "a"))),
+    Refused.print (two .equal (nm "a") (nm "b"))]]
+  let bare : Types.Ty := .builtin .bareArray
+  let p := mirror { value := fun s l => .read (.local l (if s == "a" then 0 else 1) (Refused.id s)) bare
+                    binary := fun _ _ _ => (bare, .builtin .bool)
+                    type := fun | "Array" => (.builtin .bareArray, bare) | _ => (.void, .void) } [s]
+  -- The items become `Variant`s, and the literal an `Array`, which `mirror` does not do.
+  let item : Into → Into
+    | .mk (.lit l (.stringName s) _) _ _ => .mk (.lit l (.stringName s) (.builtin .stringName)) .toVariant .variant
+    | .mk e _ _ => .mk e .toVariant .variant
+  let body : Stmt → Stmt
+    | .var l x n t ty (some (.mk (.array al es _) k _)) => .var l x n t ty (some (.mk (.array al (es.map item) bare) k bare))
+    | s => s
+  let made (x type : String) (e : String) := let_ (x ++ "0") (ask "array.new[Variant]" "op[type Variant]() @go#func_1")
+    ++ do_ (ask "array.push[Variant]" s!"{x}0, {ask s!"variant.of[{type}]" e}") ++ let_ x s!"op[view Array]({x}0) @go#func_1"
+  let core := bareRows ++ "
+request text.name(String) borrow [0] { done(StringName) }
+request variant.of[StringName](StringName) take [0] { done(Variant) failed(Fault) fault }
+request value.drop[StringName](StringName) take [0] yields releases { done() }
+request value.drop[Array](Array) take [0] yields releases { done() }
+request object.deliver[script.A](script.A) take [0] yields { done(script.A) failed(Fault) fault }
+request object.new[script.A](Type[script.A]) yields { made(script.A) failed(Fault) fault }
+contract script.A.class.new(Ctx) -> (script.A) delta 0 { ok fault stop }
+request " ++ eq ++ "(Array, Array) borrow [0, 1] { done(bool) }"
+  { name := "e"
+    program := { p with files := p.files.map fun f => { f with classes := f.classes.map fun c =>
+      { c with key := "script.A", funcs := c.funcs.map fun f => { f with body := f.body.map body } } } }
+    files := [HandedFile.make "e.pet" s [] (.text (text core (made "a" "String" (ask "value.copy[String]" "\"a\"")
+      ++ made "b" "StringName" (ask "text.name" "\"a\"") ++ print "bool" (ask eq "a, b")) Counted.new))] }
+def eqCase := "#> 4.4.2a: two bare arrays\n#> call go()\n#>   true\n"
+-- §4.4.2 takes `["a"] == [&"a"]` as true, and so do the tree and `value.eq`. The engine's own `==` does not, and that shows.
+#guard (Counted.count (bareEq "value.eq[Array]") eqCase).good
+#guard let t := Counted.count (bareEq "Array.eq.Array") eqCase
+  t.cases.same == 1 && t.core.differs == 1
+
 /-! ## An `Item` -/
 
 def itemRows := "

@@ -239,6 +239,40 @@ def byDefault (enter : World → String → List Value → Except String (World 
     | (.ok (some v), s) => return (s.world, some v)
     | _ => throw "a type without a default"
 
+/-- §4.4.2 The engine's own `==` on values of its own, which is not the language's: docs/engine-facts.md on `Array`, `hash_compare`
+and `Dictionary`, and at `6b1d992` core/variant/array.cpp:135-158, dictionary.cpp:278-300 and variant.cpp:3209-3392.
+Kinds have to be the same, also `String` and `StringName`, but not in the search for a key. `key`: NaN is equal to
+itself, as in packed arrays inside of others. `count` grows by two with each container inside of another one, and
+where it passes 100 the engine takes the two as equal. -/
+def engineEqual (w : World) : Nat → Bool → Nat → Value → Value → Bool
+  | 0, _, _, _, _ => true
+  | fuel + 1, key, count, a, b =>
+    let number (key : Bool) (a b : UInt64) : Bool :=
+      let (a, b) := (Float.ofBits a, Float.ofBits b)
+      Ops.eqFloat a b || (key && a != a && b != b)
+    match bare a, bare b with
+    | .float a, .float b => number key a b
+    | .text k s, .text l t => k == l && s == t
+    | .handle m, .handle n => match w.boxes[m]?, w.boxes[n]? with
+      | some a, some b => a.packed == b.packed && if a.packed.isSome then
+          let (xs, ys) := (a.items.values, b.items.values)
+          -- Two packed arrays by themselves are compared with `==` of their items.
+          xs.length == ys.length && (xs.zip ys).all fun
+            | (.float x, .float y) => number (key || 0 < count) x y
+            | (x, y) => x == y
+        else if m == n then true else match a.items, b.items with
+        | .array xs, .array ys => xs.size == ys.size && (100 < count
+          || (xs.zip ys).all fun (x, y) => engineEqual w fuel false (count + 2) x y)
+        | .dict ds, .dict es => ds.size == es.size && (100 < count || ds.all fun (k, x) =>
+            match es.find? fun (l, _) => engineEqual w fuel true 1 k l || (match bare k, bare l with
+              | .text k s, .text l t => World.sameText k s l t
+              | _, _ => false) with
+            | some (_, y) => engineEqual w fuel false (count + 2) x y
+            | none => false)
+        | _, _ => false
+      | _, _ => false
+    | a, b => a.unbind == b.unbind
+
 /-- §4.4.1 What the host computes of the listed primitives. The others the machine does by itself. -/
 def primitive (q : CoreK.PrimDecl) (args : List Value) : Except String (Option Value) :=
   if q.name == "enum.int" || (CoreK.Fn.byName q.name).isSome then return none else
@@ -402,7 +436,11 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
     give w [v]
   | name, args =>
     -- §4.5.1d. The other methods of packed arrays differ from the language's in what they make of an index below 0.
-    if packedNames.any fun (b, _) => name == s!"{b}.duplicate" then match args with
+    let own := builtinNames.map (·.1)
+    if own.any fun b => name == s!"{b}.eq.{b}" then match args with
+      | [a, b] => give w [.bool (engineEqual w w.deep false 0 a b)]
+      | _ => throw name
+    else if packedNames.any fun (b, _) => name == s!"{b}.duplicate" then match args with
       | [v] =>
         let some xs := w.array? v | throw s!"{name}: no array"
         held (w.newBox (.array xs) ((w.box? v).bind (·.packed)))
