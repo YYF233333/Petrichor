@@ -27,7 +27,8 @@ open Problems.Table.Walk (Is l int flt str bool intT strT)
 def words : List String :=
   Front.words.toList ++ ["Main", "Enemy", "Boss", "Data", "foe", "other", "label", "f", "g", "parent", "owner", "Node2D", "Sprite2D", "Camera2D",
     "Control", "Label", "Window", "Texture2D", "name", "text", "position", "get_name", "get_text", "get_position", "Game", "Music", "Gone", "x",
-    "Input", "is_action_pressed", "split",
+    "Input", "is_action_pressed", "split", "FileAccess", "open", "try_open", "get_open_error", "get_file_as_string", "try_get_file_as_string",
+    "try_lock", "push_back", "is_same_typed",
     -- For Problems/Table/ByName.lean.
     "Hero", "Loose", "hero", "loose", "go", "shy", "hp", "mana", "spot", "hurt", "quiet", "kind", "reflect", "export", "_get", "Tween", "tween",
     "tween_property", "process_priority", "set_process_priority", "get_process_priority", "has_method", "set_indexed", "data", "n", "z"]
@@ -52,7 +53,7 @@ def decls : List (DeclId × Decl) :=
 def above : List (String × String) :=
   [("Node", "Object"), ("Node2D", "Node"), ("Sprite2D", "Node2D"), ("Camera2D", "Node2D"), ("Control", "Node"), ("Label", "Control"),
    ("Window", "Node"), ("RefCounted", "Object"), ("Resource", "RefCounted"), ("PackedScene", "Resource"), ("Texture2D", "Resource"),
-   ("Script", "Resource"), ("Input", "Object")]
+   ("Script", "Resource"), ("Input", "Object"), ("FileAccess", "RefCounted")]
 def depth : Nat → String → Nat
   | 0, _ => 0
   | k + 1, c => match above.lookup c with | some b => depth k b + 1 | none => 0
@@ -72,6 +73,9 @@ def nodes : List ((UInt32 × String) × Nodes) :=
    ((1, "None"), ⟨[], [11, 12], false⟩),
    ((1, "Dark"), ⟨[], [], true⟩),
    ((1, "HalfDark"), ⟨[], [11], true⟩),
+   -- a.tscn has it and b.tscn cannot be read; and with a third scene, which lacks it.
+   ((1, "Lit"), ⟨[on "Sprite2D"], [], true⟩),
+   ((1, "HalfLit"), ⟨[on "Sprite2D"], [13], true⟩),
    ((2, "../Head"), ⟨[on "Sprite2D"], [], false⟩),
    ((2, "Eye"), ⟨[on "Camera2D"], [12], true⟩)]
 
@@ -79,6 +83,7 @@ def files : List (String × Resource) :=
   [("res://ui/a.tscn", .scene (some (.script ⟨1, 0⟩))), ("res://ui/icon.png", .other (w "Texture2D")), ("res://main.pet", .script (.script ⟨1, 0⟩)),
    ("res://dark.tscn", .scene none), ("res://odd.res", .unknown)]
 
+def error : View := .enum_ (.engine none Front.Word.Error) []
 def p (type : View) (default : Option Front.ConstVal := none) : HostParam := { name := 0, type, default }
 def fn (ps : List HostParam) (result : View) : HostMember := .method { params := ps, result }
 def node := eng "Node"
@@ -102,6 +107,11 @@ def members : List ((String × String) × HostMember) :=
    (("Label", "get_text"), fn [] (.builtin .stringName)),
    (("Control", "position"), .prop v2 (some v2) (some (w "get_position")) none none none),
    (("Resource", "duplicate"), fn [p (.builtin .bool) (some (.bool false))] (eng "Resource")),
+   (("FileAccess", "open"),
+     .method { params := [p strT], result := .option (eng "FileAccess"), static := true, error := some (w "get_open_error") }),
+   (("FileAccess", "get_file_as_string"),
+     .method { params := [p strT], result := strT, static := true, error := some (w "get_open_error") }),
+   (("FileAccess", "get_open_error"), .method { params := [], result := error, static := true }),
    (("Input", "is_action_pressed"), fn [p (.builtin .stringName), p (.builtin .bool) (some (.bool false))] (.builtin .bool))]
 
 def memberAt : Nat → String → NameId → Option (Option ClassRef × HostMember)
@@ -136,6 +146,10 @@ def fact : (f : Fact) → f.Ans
     if n = w "split" then
       some (none, fn [p strT (some (.string "")), flag, p intT (some (.int 0))] (.builtin .packedStringArray))
     else none
+  | .hostMember (.builtin .bareArray) n =>
+    if n = w "push_back" then some (none, fn [p .variant] .void)
+    else if n = w "is_same_typed" then some (none, fn [p (.builtin .bareArray)] (.builtin .bool))
+    else none
   | .nodes (.script d) path => (nodes.lookup (d.file, path)).getD default
   | .autoloads =>
     [⟨"Game", .script (.script ⟨1, 0⟩), true⟩, ⟨"Music", .scene (some (engine "Node2D")), false⟩, ⟨"Gone", .scene none, true⟩]
@@ -164,7 +178,7 @@ def view : DeclView := ⟨fact, item⟩
 /-- Resources are counted, and nodes are not. -/
 def names : Names :=
   let counted (t : Ty) : Bool := t matches .packedScene _ ||
-    [script 4, eng "Resource", eng "Texture2D", eng "Script", eng "PackedScene"].any (·.ty == t)
+    [script 4, eng "FileAccess", eng "Resource", eng "Texture2D", eng "Script", eng "PackedScene"].any (·.ty == t)
   { Sample.names with
     weight := fun t => if counted t then { owns := true, object := true, seen := true } else Sample.weight t
     field := fun n => words.getD n.toNat "" }
@@ -232,6 +246,11 @@ def other := nm 1 "other"
 -- What could not be read is not missing; a scene that was read, and lacks it, is.
 #guard go (at_ "Dark") = .a node
 #guard go (at_ "HalfDark") = .err [("no_node", 0)]
+-- The type is that of the scenes that could be read, whatever the others have.
+#guard go (at_ "Lit") = .a (eng "Sprite2D")
+#guard go (at_ "Lit") (some (eng "Camera2D")) = .err [("not_testable", 0)]
+#guard files_ (at_ "HalfLit") = (some (eng "Sprite2D"), [13])
+#guard go (f "get_node_or_null" (path "Lit")) = .a (.option (eng "Sprite2D"))
 -- No scene uses the class, or none is known.
 #guard go (at_ "Nowhere") = .a node
 #guard go (.getNode (l 0) none) = .unfit "no type"
@@ -334,5 +353,16 @@ def other := nm 1 "other"
 #guard go (f "find_children" [text 20 "*"]) = .a (.array node)
 #guard go (m (nm 1 "Input") "is_action_pressed" [text 20 "jump"]) = .a (.builtin .bool)
 #guard go (m (.postfix (l 1) (nm 3 "label") [dot 4 "text"]) "split" [text 20 ","]) = .a (.builtin .packedStringArray)
+
+-- `try_`, where the engine says why there is nothing (§6.2 point 3)
+#guard go (m (nm 1 "FileAccess") "open" [text 20 "a"]) = .a (.option (eng "FileAccess"))
+#guard go (m (nm 1 "FileAccess") "try_open" [text 20 "a"]) = .a (.result (eng "FileAccess") error)
+#guard go (m (nm 1 "FileAccess") "try_get_file_as_string" [text 20 "a"]) = .a (.result strT error)
+#guard go (m (nm 1 "FileAccess") "try_open" []) = .err [("arg_count", 10)]
+#guard go (m (nm 1 "FileAccess") "try_get_open_error" []) = .err [("no_member", 2)]
+#guard go (m (nm 1 "FileAccess") "try_lock" []) = .err [("no_member", 2)]
+-- What only the engine says of an array (03 §3.5.2 point 2)
+#guard go (m (.array (l 1) [int 3]) "is_same_typed" [.array (l 20) [int 21]]) = .a (.builtin .bool)
+#guard go (m (.array (l 1) [int 3]) "split" []) = .err [("no_member", 2)]
 
 end Problems.Table.Engine

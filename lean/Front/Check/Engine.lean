@@ -246,6 +246,16 @@ def around (c : Cx) (n : UInt32) (k m : NameId) (f : HostFunc) (of : View) (own 
   | some name, .array t => return { wanted := ← classNamed name t.ty }
   | _, _ => return {}
 
+/-- `C.try_open(...)`, where `x` is not the name of the method `f` itself (`Names.static`). -/
+def tried (k x : NameId) (f : HostFunc) : Judge St (Option Builtin.Entry) := do
+  let some getter := f.error | return none
+  let some of := (← .fact (.text x)).dropPrefix? "try_" | return none
+  let error : Ty ← (do
+    match ← .fact (.hostMember (.cls (.engine k)) getter) with
+    | some (_, .method g) => return g.result.ty
+    | _ => return Builtin.errorTy)
+  return Builtin.Host.tried k (← .fact (.name of.toString)) f error
+
 /-! ## Properties -/
 
 /-- How the property `x` of the class `k` is read: from an object of which type, what it gives,
