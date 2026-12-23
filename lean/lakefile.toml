@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Solved", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test", "front-real"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Basis", "Solved", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test", "front-real"]
 
 [leanOptions]
 autoImplicit = false
@@ -29,6 +29,30 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 [[lean_lib]]
 name = "Migrate"
 globs = ["Migrate.*"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# What the rules of Types/Spec rest on: principles, choices, answers of Godot, and
+# what follows. The answers and the texts that it cites are inputs, so that Lake
+# builds it again when one of them changes.
+[[input_file]]
+name = "godot_answers"
+path = "Basis/godot-4.8.json"
+text = true
+
+[[input_file]]
+name = "spec_rules"
+path = "../tests/cases/rules.txt"
+text = true
+
+[[input_file]]
+name = "principles"
+path = "../docs/principles.md"
+text = true
+
+[[lean_lib]]
+name = "Basis"
+globs = ["Basis", "Basis.*"]
+needs = ["godot_answers", "spec_rules", "principles"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 # Counterexamples and examples of docs/spec, checked against the relations.

@@ -17,6 +17,8 @@ on:
       - "tests/core-e/**"
       - "tests/front/**"
       - "docs/spec/0[1-7]-*.md"
+      - "docs/principles.md"
+      - "tests/cases/rules.txt"
       - "src/exec/format_gen.py"
       - "src/compiler/syntax/cst.h"
       - "src/compiler/syntax/token.h"

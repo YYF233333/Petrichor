@@ -2,6 +2,8 @@
 
 A statement says in Lean what the spec says: a relation on types, a verifier of what the checker decided, the meaning of a program. The checker is compared with it by proof, or by running both on many programs. That finds a difference which nobody thought of, but only if the statement is not wrong in the same way as the checker, stays small enough to be read, and follows the spec. The owner set these limits on 2026-12-23.
 
+What the rules themselves rest on, such as principles, choices and answers of Godot, stands clause by clause in [lean/Basis](../lean/Basis/README.md).
+
 ## Four readings
 
 A misreading that one reading makes can show where another reads differently. That needs an input that both were tried on, so four readings lower the risk and do not exclude it: two that share a wrong relation, and two that never met the input, let it through. Each reading has an author of its own.

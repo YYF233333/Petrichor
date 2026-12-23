@@ -1,0 +1,84 @@
+import Basis.Form
+
+/- What the commands of `Basis.Form` have to refuse, and what they have to take, tried with every build. -/
+
+namespace Basis.Refuses
+open Lean Elab Command
+
+/-- `#refused "text" in c`: the command `c` fails with an error that has this text in it. Nothing of `c` stays. -/
+elab "#refused " text:str " in " c:command : command => do
+  let before ← get
+  modify ({ · with messages := {} })
+  try elabCommand c catch e => logException e
+  let errors := (← get).messages.toList.filter (·.severity matches .error)
+  let said : List String ← errors.mapM fun m => m.data.toString
+  set before
+  unless said.any fun s => (s.splitOn text.getString).length > 1 do
+    throwError "not refused with \"{text.getString}\", but: {said}"
+
+/-! ## `met` -/
+
+theorem needsBoth (n : Nat) (a : n = 0) (b : n = 1) : (0 : Nat) = 1 := a.symm.trans b
+/-- Uses the theorem, and shows that its hypotheses cannot hold together. -/
+theorem noWitness : ¬ ∃ n : Nat, n = 0 ∧ n = 1 := fun ⟨n, a, b⟩ => Nat.zero_ne_one (needsBoth n a b)
+#refused "applies Basis.Refuses.needsBoth only to what it assumes itself" in
+  met needsBoth by noWitness
+
+theorem needsTwo (n : Nat) (h : n = 2) : n + 1 = 3 := by rw [h]
+theorem valid : 2 + 1 = 3 := needsTwo 2 rfl
+theorem unrelated : 2 + 1 = 3 := rfl
+#refused "does not use" in
+  met needsTwo by unrelated
+met needsTwo by valid
+/-- What `met` proved is the statement that was made from the theorem. -/
+example : ∃ n : Nat, ∃ _ : n = 2, True := needsTwo.can_be_met
+
+theorem needsThree (n : Nat) (_ : n = 3) : True := trivial
+theorem three : ∃ n : Nat, ∃ _ : n = 3, True := ⟨3, rfl, trivial⟩
+met needsThree by three
+
+/-! ## `Choice` -/
+
+/-- With `true` the input, and with `false` zero. For the input 0 both give the same. -/
+def policy (useInput : Bool) (input : Nat) : Nat := if useInput then input else 0
+
+#refused "is false" in
+  def told : Choice Nat Nat (fun _ => True) where
+    what := "Return the literal or zero."
+    reopen := "never"
+    taken := policy true
+    other := policy false
+    taken_meets := trivial
+    other_meets := trivial
+    source n := "func f() -> int: return " ++ toString n
+    example_ := 0
+    apart := by decide
+
+def toldApart : Choice Nat Nat (fun _ => True) where
+  what := "Return the literal or zero."
+  reopen := "never"
+  taken := policy true
+  other := policy false
+  taken_meets := trivial
+  other_meets := trivial
+  source n := "func f() -> int: return " ++ toString n
+  example_ := 1
+  apart := by decide
+
+/-! ## Answers -/
+
+#refused "Godot gives \"compiles\" and not \"refused\"" in
+  asked Wrong : "static func g(a: bool):\n\tvar b: bool = a\n\treturn b\n" => "refused"
+#refused "Godot has not been asked this" in
+  asked Unasked : "static func f(): return \"nobody asks this\"\n" => "nobody asks this"
+
+/-! ## Clauses -/
+
+#refused "is no theorem" in
+  clause "0.0.0" "-" | "a definition" : follows policy
+#refused "has no 99.9" in
+  clause "0.0.0" "-" | "a number" : principle "99.9" "there is none"
+#refused "is no choice" in
+  clause "0.0.0" "-" | "a rule" : choice policy
+
+end Basis.Refuses
