@@ -20,7 +20,7 @@ import index
 CODES = {"encoding", "character", "string_open", "escape", "number", "bracket", "indent", "nesting", "expected", "misplaced", "param_order",
          "dict_style", "rest_place", "dangling_else", "super_value", "twice"}
 # Marks of these codes, and of `annotation` at `@abstract`, that are no matter of chapter 1.
-OTHER = {"ch1/refused.pet:64": "two accessors for one direction, 2.2.4a", "ch2/parts.pet:1": "parameters of `_static_init`, 2.2",
+OTHER = {"ch1/refused.pet:63": "two accessors for one direction, 2.2.4a", "ch2/parts.pet:1": "parameters of `_static_init`, 2.2",
          "ch2/forms.pet:1": "`@abstract` in a struct, 2.5"}
 MARK = re.compile(r"  #! (\w+) at `([^`]*)`")
 

@@ -121,3 +121,58 @@ struct Pass:
 
 @reflect func passes() -> void:
 	print(Passes.new().both(Pass()))
+
+#> 1.4.1.1d: `@warning_ignore` before the head is about the head, over what else stands before it
+#> call shown()
+#>   Node2D
+@warning_ignore("onready_export")
+@tool
+"A text."
+extends Node2D
+
+@reflect func shown() -> void:
+	print(get_class())
+
+#> 1.2.3c: a class, a struct and an interface with a single member in their line
+#> call shown()
+#>   0 1 2 3
+class Empty: pass
+class Counted: func count() -> int: return 1
+struct Pair: var second: int = 2
+interface Third: func third() -> int
+class Named implements Third: func third() -> int: return 3;
+
+@reflect func shown() -> void:
+	var it: Third = Named.new()
+	print(0 if Empty.new() is Empty else 1, " ", Counted.new().count(), " ", Pair().second, " ", it.third())
+
+#> 1.1.4: several `;` are the same as one, also between members
+#> call shown()
+#>   1 2 3
+var a := 1;; var b := 2; ;
+
+@reflect func shown() -> void:
+	var c := 3;; ; print(a, " ", b, " ", c);;
+
+#> 2.1.4 1.4.1: an enum can be empty
+#> call shown()
+#>   0
+enum Later {}
+enum {
+	# Nothing yet.
+}
+
+@reflect func shown() -> void:
+	print(Later.size())
+
+#> 1.4.1.2f: a function with a text alone has a body, which does nothing
+#> call shown()
+#>   before
+#>   after
+func quiet() -> void:
+	"""Not written yet."""
+
+@reflect func shown() -> void:
+	print("before")
+	quiet()
+	print("after")

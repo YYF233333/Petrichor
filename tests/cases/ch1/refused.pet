@@ -48,10 +48,12 @@ func a(b: bool, c: bool) -> void:
 	if b: if c: print(1)
 	else: print(2)  #! dangling_else at `else`
 
-#> 1.2.3c: a class has a block
-class A: pass  #! expected at `pass`
+#> 1.2.3c: in the line of a class stands one member, and none with an annotation or `static`
+class A: var x := 1; var y := 2  #! expected at `var y := 2`
+class B: @readonly var x: int = 1  #! expected at `@`
+class C: static func b() -> void: pass  #! expected at `static`
 
-#> 1.2.3c: `match` has a block
+#> 1.2.3d: `match` has a block
 func a(n: int) -> void:
 	match n: 1: pass  #! expected at `1`
 
@@ -65,9 +67,9 @@ func a() -> void:
 #> 1.3.1c1: `None` is no name either
 var None := 1  #! misplaced at `None`
 
-#> 1.3.2c: `_` stands between two digits, and the number fits in 64 bits
+#> 1.3.2c: one `_` stands behind a digit, and the number fits in 64 bits
 const A := 1__0  #! number at `1__0`
-const B := 1_  #! number at `1_`
+const B := 0x_1  #! number at `0x_1`
 const C := 0b12  #! number at `0b12`
 const D := 9223372036854775808  #! number at `9223372036854775808`
 const E := 0x1_0000_0000_0000_0000  #! number at `0x1_0000_0000_0000_0000`
@@ -121,7 +123,7 @@ var a := 1
 extends Node  #! misplaced at `extends Node`
 
 #> 1.4.1.1d: an annotation of a member ends the head, so it cannot stand in it
-@warning_ignore("onready_export")  #! misplaced at `warning_ignore`
+@export  #! misplaced at `export`
 class_name A
 
 #> 1.4.1.1e: before a directive only `@warning_ignore` can stand
@@ -161,9 +163,9 @@ func a() -> void  #! expected at `void`
 
 var b := 1
 
-#> 1.4.1.2f: of which a comment is none
+#> 1.4.1.2f: of which a directive is none
 func a() -> void:
-	"a comment"  #! expected at `"a comment"`
+	@warning_ignore_start("onready_export")  #! expected at `@warning_ignore_start("onready_export")`
 
 #> 1.4.1.3a: a type and `:=` exclude each other
 var a: int := 1  #! expected at `:=`
@@ -273,9 +275,6 @@ interface Holds:
 	signal changed(n: int)
 	const MOST := 1  #! misplaced at `const MOST := 1`
 
-#> 2.1.4: an enum has a name in it
-enum Empty {}  #! expected at `}`
-
 #> 2.2.4a: a property has one accessor for each direction
 var twice: int:
 	get: return 1
@@ -353,3 +352,14 @@ interface A:
 
 #> 1.1.5b: each `as` puts what stands before it a level lower
 var a := 1 as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as float  #! nesting at `as float`
+
+#> 1.4.2: nor does a branch of `match`, and `pass` stands among them alone in its line
+func a(n: int) -> void:
+	match n:
+		@readonly  #! misplaced at `readonly`
+		1: pass
+
+#> 1.4.2: `pass` is no branch
+func a(n: int) -> void:
+	match n:
+		pass: pass  #! expected at `: pass`

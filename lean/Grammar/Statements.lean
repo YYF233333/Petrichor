@@ -104,19 +104,35 @@ where
     -- [1.2.3b] As long as this one has no `else`, it could take the one in the next line.
     return (.mk · condition (← withReader ({ · with openIf := true }) (suite deeper)))
 
-/-- [1.4.2] `match_branch` -/
+/-- [1.4.2] Refuses the annotation that is next if it is none of `names`. -/
+def onlyNotes (names : List String) : Read Unit := do
+  if let .word name ← ahead 0 then
+    if !names.contains name then
+      take
+      refuse "1.4.2" "not an annotation of a statement or a branch"
+
+/-- [1.4.2] `{ annotation } match_branch`. The tree has no place for the annotations: only that of the
+branch covers them. -/
 def matchBranch (deeper : Deeper) : Read MatchBranch := placed do
+  let _ ← many do
+    if !(← isNext (.sign "@")) then return none
+    onlyNotes ["warning_ignore"]
+    let (_, note) ← annotation deeper
+    nextLine
+    return some note
   let patterns ← placed do return (.present · (← separated deeper.pattern))
   let guard ← optional (takes (.word "when")) (deeper.expr loosest)
   need ":"
   return (.mk · patterns guard (← suite deeper))
 
-/-- [1.4.2] `"match" expr ":"` and a block below it. -/
+/-- [1.4.2] `"match" expr ":"` and a block below it. A `pass` among the branches does nothing, and the
+tree has none. -/
 def matchStmt (deeper : Deeper) : Read Stmt := placed do
   need "match"
   let subject ← deeper.expr loosest
   need ":"
-  let branches ← placed do return (.present · (← block do return [← matchBranch deeper]))
+  let branches ← placed do return (.present · (← block do
+    if ← takes (.word "pass") then return [] else return [← matchBranch deeper]))
   return (.match_ · subject branches)
 
 /-- [1.4.2] A statement, and whether it is a compound one. -/
@@ -151,12 +167,7 @@ def statements (deeper : Deeper) (inBlock : Bool) : Read (List Stmt) := do
   let (found, _) ← repeated ([], true) fun (found, more) => do
     if !more then return none
     if ← isNext (.sign "@") then
-      match ← ahead 0 with
-      | .word name =>
-        if !regions.contains name && name != "warning_ignore" then
-          take
-          refuse "1.4.2" "not an annotation of a statement"
-      | _ => pure ()
+      onlyNotes ("warning_ignore" :: regions)
       let (name, note) ← annotation deeper
       if regions.contains name then
         if !(← atLine) then refuse "1.4.1.1e" "a line break follows the directive"
@@ -164,7 +175,7 @@ def statements (deeper : Deeper) (inBlock : Bool) : Read (List Stmt) := do
       if inBlock then nextLine
       return some (.annotation note :: found, true)
     let (compound, one) ← statement deeper
-    let more ← if compound then pure false else if ← takes (.sign ";") then pure !(← atEnd) else pure false
+    let more ← if compound then pure false else if ← semicolon then pure !(← atEnd) else pure false
     return some (one :: found, more)
   return found.reverse
 

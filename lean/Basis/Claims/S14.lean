@@ -5,7 +5,7 @@ import Basis.Syntax
 namespace Basis
 open Lexical
 
-clause "1.4.1" "fe20e238fb3a"
+clause "1.4.1" "d3e551b7763a"
 | "文件与声明" : names
 | "file = " : fact HeadForms HeadNotes FileAnnotations
 | "file_head = " : fact HeadForms HeadWrong
@@ -14,7 +14,8 @@ clause "1.4.1" "fe20e238fb3a"
 | "[ type_params ]" : principle "1.4" "a class with type parameters has a global name too"
 | "head = " : fact InnerHead
 | "base = " : fact HeadForms BasePath
-| "string_lit ) ;" : contradicts "4.231: behind the path Godot takes a class within that file (BasePath). `extends \"res://a.pet\".Inner`"
+| "string_lit { " : fact BasePath
+| "[ type_args ] } ) ;" : principle "1.4" "a class within a file can have type parameters, and nothing else would name it with its arguments"
 | "interfaces = " : principle "1.4" "what a class serves stands in its head"
 | "note = " : fact HeadNotes
 | "type_params = " : principle "1.4" "type parameters have to be written somewhere"
@@ -41,7 +42,7 @@ clause "1.4.1" "fe20e238fb3a"
 | "struct_decl = " : principle "4.13" "README, scope item 3"
 | "interface_decl = " : principle "1.4" "one interface can ask for all of another"
 | "enum_decl = " : fact Members EnumBrace
-| "\"{\" enum_case {" : contradicts "4.231: Godot takes an enum without a name in it (EnumEmpty). `enum E {}`"
+| "\"{\" [ enum_case {" : fact EnumEmpty
 | "enum_case = " : fact Members
 | "| \"(\" field_list" : principle "4.13" "README, scope item 1 names patterns that take a case with values apart"
 | "field_list = " : fact SignalForms
@@ -76,11 +77,11 @@ clause "1.4.1.1c" "e10c85310a84"
 | "文件起始处的 `@abstract`" : fact AbstractInner AbstractFile
 | "例如文件以" : worded "both belong to the method, as in Godot, where they are an error (AbstractTwice)" "@abstract @abstract func f()"
 
-clause "1.4.1.1d" "a191deb29c9f"
+clause "1.4.1.1d" "234c8668e9a6"
 | "其余非类头注解" : fact AnnotationLines
 | "文件头到第一条" : fact MemberAnnotationHead
-| "（如 `@export`、" : fact MemberAnnotationHead
-| "`@warning_ignore`）" : contradicts "4.231: Godot takes `@warning_ignore(\"unused_variable\")` above `extends Node` (WarningBeforeHead)"
+| "（如 `@export`）" : fact MemberAnnotationHead
+| "`@warning_ignore(...)` 例外" : fact WarningBeforeHead WarningBeforeHeadOver WarningInHead
 
 clause "1.4.1.1e" "4e6403e88323"
 | "警告指令前的注解" : contradicts "4.231: Godot takes any annotation there and before a group, and gives it to the next member (RegionBehindOther). `@export` above `@export_group(\"A\")`"
@@ -118,10 +119,11 @@ clause "1.4.1.2e" "16de268e3c81"
 | "类的成员变量" : fact GetMember GetMemberAccessor
 | "只有类的成员变量" : fact GetElsewhere
 
-clause "1.4.1.2f" "a963788b9a9c"
+clause "1.4.1.2f" "006e43804b09"
 | "无函数体的方法" : fact BodyMissing BodyAbstract BodyAbstractWrong
 | "其余函数必须带" : fact BodyMissing
-| "（仅含文档字符串或" : contradicts "4.231: Godot takes a function with a text alone (BodyText), and a region of warnings alone is none there as well (BodyRegion). Whether a lambda or an accessor is a function here is not said. `func g():` with `\"later\"` in it"
+| "（仅含警告指令" : fact BodyRegion
+| "仅含字符串字面量" : fact BodyText
 
 clause "1.4.1.3" "592ee9f59077"
 | "**形参修饰**" : names
@@ -167,8 +169,9 @@ clause "1.4.1.5a" "eea7544f2d5f"
 clause "1.4.1.5b" "44ef8f3f07e2"
 | "约束写在" : worded "a clause of its own behind the head" "func f[T](x: T) -> void where T: Node"
 
-clause "1.4.1.5c" "52d403edcd46"
+clause "1.4.1.5c" "1b82e6976b16"
 | "基类的类型实参" : principle "1.4" "a class goes on from one class and not from a family of them"
-| "路径字符串形式" : unreasoned "why a path cannot have type arguments. `extends \"res://pool.pet\"[Bullet]`"
+| "路径字符串后面" : fact BasePath
+| "路径字符串 `extends" : unreasoned "why a path cannot have type arguments. `extends \"res://pool.pet\"[Bullet]`"
 
 end Basis

@@ -130,9 +130,10 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 1.2.3 | 空体必须显式写 | expected | the token after the colon
 1.2.3 | 有两个以上的 `if` 能接时报编译错误 | dangling_else | the elif or else
 1.2.3 | 以及多行访问器列表必须使用换行后的缩进块 | expected | the token after the colon
+1.2.3 | 同一行的这一项不能带注解 | expected | the annotation or `static`; what follows the member in its line
 1.3.1 | 不可作为普通标识符声明或裸名引用 | expected | the keyword
 1.3.1 | 禁止作为任何可通过裸名访问的声明名 | misplaced | the name None
-1.3.2 | 两侧必须均为同段合法数位 | number | the literal
+1.3.2 | 不能连写两个 | number | the literal
 1.3.2 | 十进制上限为 | number | the literal
 1.3.2 | 不可叠用 | expected | the second prefix
 1.3.2 | 数字字面量后不得紧接标识符起始字符 | number | the literal
@@ -152,14 +153,14 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 1.4.1.2 | 它后面须换行 | expected | what follows the string
 1.4.1.2 | 块内仅允许无初值属性要求 | misplaced | what cannot stand in an interface
 1.4.1.2 | 无函数体的方法仅允许出现在 | expected, misplaced, annotation | a method without a body that nothing marks @abstract: the end of its line; a body in an interface: its colon; @abstract on a method with one or on a static one: the annotation
-1.4.1.2 | 其余函数必须带 | expected | the end of the line without a colon; a block of comments alone: its first line
+1.4.1.2 | 其余函数必须带 | expected | the end of the line without a colon; a block of directives alone: its first line
 1.4.1.3 | 仅允许在省略显式类型 | expected | the :=
 1.4.1.3 | 不得给出具体默认表达式 | misplaced | the default
 1.4.1.3 | 不得写 `...` | misplaced | the ...
 1.4.1.3 | 必需固定参数必须排在可省固定参数 | param_order | the required one
 1.4.1.3 | 只能作为最后一项 | param_order | the parameter after it; a default of its own is misplaced
 1.4.1.5 | 它指向泛型文件类时缺类型实参 | type_args | the string
-1.4.2 | 语句前的 `annotation` 仅允许 | misplaced | the annotation's name
+1.4.2 | 分支前的 `annotation` 仅允许 | misplaced | the annotation's name
 1.4.2 | 只能跟在名字、成员 `.m` | expected | the (
 1.4.2 | `super` 必须直接写成 | super_value | super
 1.4.2 | 括号函数类型不是值 | misplaced | the (
@@ -189,7 +190,8 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.1.3.2 | 否则子接口必须显式重述 | parents_clash | the interface's name
 2.1.3.2 | 重述项必须按 | override | the restated member
 2.1.3.3 | 类逐项履行本层及基类承诺的所有接口要求 | unimplemented, override | a member that is there and does not serve: at the member; one from a class above: at the class, by unimplemented
-2.1.4 | 枚举声明至少包含一个分支 | expected, duplicate, misplaced | the }; the later case; a payload beside a number, or a number beside a payload
+2.1.4 | 分支名在同一枚举内唯一 | duplicate | the later case
+2.1.4 | 同一枚举内不得混用整数赋值与载荷括号 | misplaced | a payload beside a number, or a number beside a payload
 2.1.4.1 | 分支可显式指定编译期 | not_const, mismatch | the expression
 2.1.4.1 | 超出有符号 64 位 | enum_overflow | the case
 2.1.4.1 | 引用自身或写在后面的分支报编译错误 | later_case | the name in the number

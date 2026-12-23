@@ -5,17 +5,24 @@
 # run: changed after a run had shown another result.
 # A new case of this kind gets its line here with the case; tests/cases/index.py checks the names.
 review | ch1/branches.pet | 1.1.5: an `if` with 300 branches is one level
+author | ch1/branches.pet | 1.4.2: `@warning_ignore` before a branch of `match`, and `pass` among the branches
 review | ch1/expressions.pet | 1.1.5: brackets within brackets, 100 deep
 author | ch1/expressions.pet | 1.1.5c: a sum is one level, however long
 review | ch1/expressions.pet | 1.4.2a 1.4.2f1: the base's method takes type arguments, too
 review | ch1/expressions.pet | 1.4.2d: parentheses only group: around a class, a function, a method, and a call that gives nothing
 review | ch1/expressions.pet | 1.6.1 1.6.3 1.6.4 1.3.1c2: a pattern in brackets is a value, one with a type's name takes it apart
+author | ch1/heads.pet | 1.1.4: several `;` are the same as one, also between members
+author | ch1/heads.pet | 1.2.3c: a class, a struct and an interface with a single member in their line
 review | ch1/heads.pet | 1.4.1.1a: a comment may stand before `extends` in the block of a class too, a text as well
+author | ch1/heads.pet | 1.4.1.1d: `@warning_ignore` before the head is about the head, over what else stands before it
 review | ch1/heads.pet | 1.4.1.2a: `pass` stands anywhere in a class or a struct, and does nothing
+author | ch1/heads.pet | 1.4.1.2f: a function with a text alone has a body, which does nothing
+author | ch1/heads.pet | 2.1.4 1.4.1: an enum can be empty
 review | ch1/lines.pet | 1.2.4a1 1.2.4e: what stands in the next line is about the whole lambda, also if one within it took several
 review | ch1/lines.pet | 1.2.4a2 1.1.3b: behind `\` a lambda's line goes on over comments and empty lines
 review | ch1/lines.pet | 1.2.4c 1.2.4d: the comma between two patterns does not end a lambda, one behind its last statement does
 review | ch1/lines.pet | 1.2.4e: a condition can follow a lambda in the next line
+author | ch1/literals.pet | 1.3.2c 1.3.2d: a `_` behind the last digit, also before the point and the exponent
 review | ch1/literals.pet | 1.3.2g1: the halves of a character can be written in two ways
 review | ch1/literals.pet | 1.4.1.2e 1.3.1d: behind a variable's `:` the word `get` is a type unless `=` follows
 author | ch1/literals.pet | 1.4.1.2e: a variable of a function has no accessors, so `get` behind its `:` is a type also before `=`
@@ -34,6 +41,8 @@ review | ch1/refused.pet | 1.4.1.1e: what turns a warning off says which one
 run | ch1/refused.pet | 1.4.1.2f: a function has a body
 review | ch1/refused.pet | 1.4.1.2f: a method with a body is not abstract
 author | ch1/refused.pet | 1.4.1.3b: what a call can leave out of a method without a body has its type written
+author | ch1/refused.pet | 1.4.2: `pass` is no branch
+author | ch1/refused.pet | 1.4.2: nor does a branch of `match`, and `pass` stands among them alone in its line
 review | ch1/refused.pet | 1.4.2d 2.6.3.3a: `super` stands directly before its call, without parentheses
 review | ch1/refused.pet | 1.4.2f3: the type of a function in brackets is no value
 review | ch1/refused.pet | 1.5zb: a type is not called

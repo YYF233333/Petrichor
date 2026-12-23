@@ -48,6 +48,7 @@ asked SlashElse : (run ["if false: pass \\", "else: return 2", "return 1"]) => "
 asked Semicolon : (run ["var a = 1; var b = 2; return a + b"]) => "3"
 asked SemicolonLast : (run ["var a = 1;", "return a;"]) => "1"
 asked SemicolonTwice : (run ["pass;;", "return 1"]) => "1"
+asked SemicolonTwiceMembers : "var a = 1;; var b = 2; ;\n" => "compiles"
 asked SemicolonAlone : (run [";", "return 1"]) => "refused"
 /-- What stands behind `;` is a part of the body in the line. -/
 asked SemicolonBody : (run ["var r = 0", "if false: r = 1; r = 2", "return r"]) => "0"
@@ -88,6 +89,10 @@ asked ElseOne : (run ["if false: return 1", "else: if false: return 2", "else: r
 asked ElseTwo : (c ∈ [["if false: if true: return 1", "else: return 2", "return 3"], ["if false: if true:", "\t\treturn 1", "else: return 2", "return 3"],
     ["if false: while true: if false: return 1", "else: return 2", "return 3"]].zipIdx) (.script (10030 + c.2) (run c.1)) => "3"
 asked ClassInLine : "class A: pass\nclass B: var x = 1\n" => "compiles"
+asked ClassFuncInLine : "class A extends RefCounted: func g(x): return x\nclass B: class C: pass;\nstatic func f(): return A.new().g(5)\n" => "5"
+/-- What stands behind a `;`, `static` or an annotation goes to the class around, without a word. -/
+asked ClassLineRest : (m ∈ ["var x = 1; var y = 2", "static func y(): return 2", "@export var y = 2"].zipIdx)
+  (.script (10800 + m.2) ("class A: " ++ m.1 ++ "\nstatic func f():\n\tvar a = A.new()\n\treturn \"y\" in a or a.has_method(\"y\")\n")) => "false"
 asked MatchInLine : (run ["match 1: 1: return 1"]) => "refused"
 asked AccessorsInLine : "var x: get: return 1\n" => "refused"
 
@@ -221,6 +226,9 @@ asked AbstractTwice : "@abstract @abstract func g()\n" => "refused"
 asked AbstractInner : "@abstract\n# x\nclass A:\n\tpass\nstatic func f(): return new() != null\nstatic func new_a(): pass\n" => "true"
 asked MemberAnnotationHead : (c ∈ ["@export\nextends Node\n", "@export\nclass_name LexicalL\n"].zipIdx) (.script (10400 + c.2) c.1) => "refused"
 asked WarningBeforeHead : "@warning_ignore(\"unused_variable\")\nextends Node\n" => "compiles"
+asked WarningBeforeHeadOver : (c ∈ ["@tool\n", "\"a\"\n", "@abstract\n", "@warning_ignore(\"unused_parameter\")\n", "@warning_ignore_start(\"unused_parameter\")\n", "class_name LexicalN\n"].zipIdx)
+  (.script (10810 + c.2) ("@warning_ignore(\"unused_variable\")\n" ++ c.1 ++ "extends Node\n")) => "compiles"
+asked WarningInHead : "class_name LexicalO\n@warning_ignore(\"unused_variable\")\nextends Node\n" => "refused"
 asked AnnotationLines : (c ∈ ["@export\nvar a: int = 1\n", "@export\n\n# x\n@warning_ignore(\"unused_variable\")\nvar a: int = 1\n", "@export @warning_ignore(\"unused_variable\") var a: int = 1\n"].zipIdx)
   (.script (10410 + c.2) c.1) => "compiles"
 asked AnnotationWrong : (c ∈ ["@export\n\tvar a: int = 1\n", "@export\n", "@export pass\n", "@ export var a: int = 1\n", "@warning_ignore()\nvar a = 1\n", "@warning_ignore var a = 1\n"].zipIdx)
@@ -313,6 +321,10 @@ asked PatternCallValue : (matching "1" "abs(q + randi())") => "refused"
 asked PatternBindTwo : (matching "1" "1, var x") => "refused"
 asked MatchBranches : (run ["match 1:", "\t@warning_ignore(\"unreachable_pattern\")", "\t1: return 1", "return 2"]) => "1"
 asked MatchPass : (run ["match 1:", "\tpass", "return 2"]) => "2"
+asked MatchPassAmong : (run ["match 1:", "\tpass", "\t1: return 1", "\tpass", "return 2"]) => "1"
+asked MatchOther : (c ∈ ["@export", "@warning_ignore_start(\"unused_variable\")", "pass;"].zipIdx)
+  (.script (10820 + c.2) (run ["match 1:", "\t" ++ c.1, "\t2: return 1", "return 2"])) => "refused"
+asked MatchNoteLast : (run ["match 1:", "\t1: pass", "\t@warning_ignore(\"unused_variable\")", "return 2"]) => "refused"
 asked PatternWhenName : (run ["var when = 1", "match 1:", "\twhen: return 5"]) => "5"
 
 end Basis.Lexical

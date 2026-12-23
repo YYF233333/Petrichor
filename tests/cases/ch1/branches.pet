@@ -309,3 +309,16 @@
 	elif n == 298: print(298)
 	elif n == 299: print(299)
 	else: print("none")
+
+#> 1.4.2: `@warning_ignore` before a branch of `match`, and `pass` among the branches
+#> call marked(1)
+#>   one
+#> call marked(2)
+#>   other
+@reflect func marked(n: int) -> void:
+	match n:
+		pass
+		@warning_ignore("onready_export")
+		1: print("one")
+		pass
+		_: print("other")

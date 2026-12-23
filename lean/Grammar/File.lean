@@ -20,12 +20,13 @@ def takesAbstract : Read Bool := do
   isNext (.word "func")
 
 /-- [1.4.1] `annotation | note` before the head of a file. The first annotation of a member ends
-them ([1.4.1.1d]). -/
-def beforeHead (deeper : Deeper) : Read (Option Item) := do
+them, which a `@warning_ignore` is unless `ignores` ([1.4.1.1d]). With each its name, if it has one. -/
+def beforeHead (deeper : Deeper) (ignores : Bool) : Read (Option (String × Item)) := do
   let left ← get
   match ← next, ← ahead 0 with
   | .sign "@", .word name =>
-    if !ofFile.contains name && !regions.contains name && name != "abstract" then return none
+    if !ofFile.contains name && !regions.contains name && name != "abstract" && !(ignores && name == "warning_ignore") then
+      return none
     let (_, note) ← annotation deeper
     if regions.contains name && !(← atLine) then refuse "1.4.1.1e" "a line break has to follow"
     nextLine
@@ -34,21 +35,30 @@ def beforeHead (deeper : Deeper) : Read (Option Item) := do
       set left
       return none
     set behind
-    return some (.annotation note)
+    return some (name, .annotation note)
   | .literal (.string _), _ =>
     let text ← placed do take; return .comment
     if !(← atLine) then refuse "1.4.1.2a" "a line break has to follow"
     nextLine
-    return some text
+    return some ("", text)
   | _, _ => return none
 
 /-- [1.4.1] `file`. Its first line stands at the margin ([1.2.2a]). -/
 def file (deeper : Deeper) : Read (List Item) := do
   if (← get).here.token == .end_ then return []
   nextLine
-  let front ← many (beforeHead deeper)
-  let line ← if ← atLine then pure [] else members deeper true
-  return front ++ line ++ (← linesAt 0 (members deeper true))
+  -- [1.4.1.1d] A `@warning_ignore` belongs to the head if a part of the head stands behind it.
+  either
+    (do
+      let front ← many (beforeHead deeper true)
+      if front.any (·.1 == "warning_ignore") && ![.word "class_name", .word "extends", .word "implements"].contains (← next) then
+        refuse "1.4.1.1d" "a part of the head is missing"
+      rest (front.map (·.2)))
+    (do rest ((← many (beforeHead deeper false)).map (·.2)))
+where
+  rest (front : List Item) : Read (List Item) := do
+    let line ← if ← atLine then pure [] else members deeper true false
+    return front ++ line ++ (← linesAt 0 (members deeper true false))
 
 /-- [1.1.5] What can be read with so many levels left. -/
 def levels : Nat → Deeper
@@ -60,7 +70,7 @@ def levels : Nat → Deeper
       type := inside (type deeper)
       pattern := inside (pattern deeper)
       statements := fun inBlock => inside (statements deeper inBlock)
-      members := inside (members deeper false) }
+      members := fun one => inside (members deeper false one) }
 
 /-- The names of a file, each once, by where they first stand, and their numbers. -/
 def namesOf (words : List Word) : Array String × Std.HashMap String NameId :=

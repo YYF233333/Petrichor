@@ -232,13 +232,13 @@ structure Deeper where
   pattern : Read Pattern
   /-- The statements in a line of a block, or behind a `:`. -/
   statements : (inBlock : Bool) → Read (List Stmt)
-  /-- The members in a line of an inner class. -/
-  members : Read (List Item)
+  /-- The members in a line of an inner class. `one`: the line is that of the class itself. -/
+  members : (one : Bool) → Read (List Item)
 
 /-- [1.1.5] -/
 def Deeper.none : Deeper :=
   let over {α : Type} : Read α := refuse "1.1.5a" "more than 256 levels"
-  ⟨0, fun _ => over, over, over, fun _ => over, over⟩
+  ⟨0, fun _ => over, over, over, fun _ => over, fun _ => over⟩
 
 /-- [1.1.5a] What `part` reads stands a level below what asks for it. -/
 def inside {α : Type} (part : Read α) : Read α := do

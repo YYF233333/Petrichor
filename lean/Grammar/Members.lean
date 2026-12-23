@@ -26,7 +26,7 @@ def accessorLine (deeper : Deeper) : Read (List Accessor) := do
       if (← isNext (.sign ",")) && (← ahead 0) != .newline then take; return some (← namedAccessor)
       else return none
     let _ ← takes (.sign ",")
-    let _ ← takes (.sign ";")
+    let _ ← semicolon
     return first :: more
   | .word "get", _ =>
     return [← placed do
@@ -94,18 +94,12 @@ def header (deeper : Deeper) (body : Bool) : Read Header := do
   let (params, ret) ← signature deeper body
   return { async, name, typeParams, params, ret }
 
-/-- [1.4.1.2f] A text and a region of ignored warnings are no body of a function. -/
-def doesSomething : Block → Bool
-  | .present _ stmts => stmts.any fun
-    | .expr _ (.literal _ (.string _)) | .annotation _ => false
-    | _ => true
-  | .missing _ => false
-
-/-- [1.4.1.2f] The body of a function. -/
+/-- [1.4.1.2f] The body of a function, which has more in it than regions of ignored warnings. -/
 def body (deeper : Deeper) : Read Block := do
   need ":"
   let body ← suite deeper
-  if !doesSomething body then refuse "1.4.1.2f" "the function has no body"
+  if let .present _ stmts := body then
+    if stmts.all (· matches .annotation _) then refuse "1.4.1.2f" "the function has no body"
   return body
 
 /-- [1.4.1] `enum_decl` behind its first word. -/
@@ -114,7 +108,7 @@ def enumParts (deeper : Deeper) : Read (Option Ident × Option TypeParams × Par
   let typeParams ← if name.isSome then typeParams deeper else pure none
   -- [1.4.1.2b]
   if (← get).here.token == .sign "{" then nextLine
-  let values ← placed do return (.present · (← list1 "{" "}" (case name.isSome)))
+  let values ← placed do return (.present · (← list "{" "}" (case name.isSome)))
   return (name, typeParams, values)
 where
   /-- [1.4.1] `enum_case`. Those of an enum without a name are used by themselves ([1.3.1c1]). -/
@@ -129,7 +123,12 @@ where
 def base (deeper : Deeper) : Read Extends := placed do
   need "extends"
   match ← next with
-  | .literal (.string path) => return ({ loc := ·, base := ← placed do take; return (.script · path) })
+  | .literal (.string path) =>
+    let base ← placed do take; return (Base.script · path)
+    -- The tree has no place for the classes within that file: only the place of `extends` covers them.
+    let _ ← many do
+      if ← takes (.sign ".") then return some (← typeSegment deeper Token.memberName?) else return none
+    return ({ loc := ·, base })
   | _ => return ({ loc := ·, base := .path (← typePath deeper) })
 
 /-- [1.4.1] `interfaces` -/
@@ -189,14 +188,21 @@ def item {α : Type} (deeper : Deeper) (of : Lines α) : Read (List α × Bool) 
     return ([← of.declaration ⟨first, group, notes.map (·.1)⟩], true)
 
 /-- [1.1.4] The items in a line, with `;` between them. The parts of a head can stand in one without
-([1.4.1.1a]). -/
-def items {α : Type} (deeper : Deeper) (of : Lines α) : Read (List α) := do
+([1.4.1.1a]). `one`: there is a single one, in the line of its class ([1.2.3c]). -/
+def items {α : Type} (deeper : Deeper) (of : Lines α) (one : Bool) : Read (List α) := do
+  if one then
+    let begins ← if ← isNext (.word "pub") then ahead 0 else next
+    if [.sign "@", .word "static", .word "extends", .word "implements"].contains begins then
+      refuse "1.2.3c" "this cannot stand in the line of the class"
+    let (items, _) ← item deeper of
+    if (← semicolon) && !(← atLine) then refuse "1.2.3c" "the class has one member in its line"
+    return items
   let (found, _) ← repeated ([], true) fun (found, more) => do
     if !more then return none
     let (items, separable) ← item deeper of
     let more ← if (← isNext (.word "extends")) || (← isNext (.word "implements")) then pure true
       else if separable then
-        if ← takes (.sign ";") then pure !(← atLine) else pure false
+        if ← semicolon then pure !(← atLine) else pure false
       else pure false
     return some (items.reverse ++ found, more)
   return found.reverse
@@ -279,7 +285,7 @@ def classMember (deeper : Deeper) (file : Bool) (front : Front) : Read Item := d
       need ":"
       let outer := (← get).had
       modify ({ · with had := (if base.isSome then [.extends_] else []) ++ (if interfaces.isSome then [.implements] else []) })
-      let body ← placed do return (.block · (← block deeper.members))
+      let body ← placed do return (.block · (← blockOrOne deeper.members))
       modify ({ · with had := outer })
       return .class_ (← since front.first) front.notes pub (some name) typeParams base interfaces body
     | .word "struct", .word _ =>
@@ -288,7 +294,7 @@ def classMember (deeper : Deeper) (file : Bool) (front : Front) : Read Item := d
       let typeParams ← typeParams deeper
       need ":"
       let lines : Lines StructMember := ⟨.annotation, some .comment, false, .pass, structMember deeper⟩
-      let body ← placed do return (.present · (← block (items deeper lines)))
+      let body ← placed do return (.present · (← blockOrOne (items deeper lines)))
       return .struct (← since front.first) front.notes pub (some name) typeParams body
     | .word "interface", .word _ =>
       take
@@ -299,7 +305,7 @@ def classMember (deeper : Deeper) (file : Bool) (front : Front) : Read Item := d
         return ({ loc := ·, items })
       need ":"
       let lines : Lines InterfaceMember := ⟨.annotation, none, false, .pass, interfaceMember deeper⟩
-      let body ← placed do return (.present · (← block (items deeper lines)))
+      let body ← placed do return (.present · (← blockOrOne (items deeper lines)))
       return .interface (← since front.first) front.notes pub (some name) typeParams bases body
     | _, _ =>
       let static ← takes (.word "static")
@@ -315,7 +321,7 @@ def classMember (deeper : Deeper) (file : Bool) (front : Front) : Read Item := d
       return .func (← since front.first) front.notes pub static of.async of.name of.typeParams of.params of.ret body
 
 /-- [1.4.1], [1.4.1.2a] The items in a line of a class or a file. -/
-def members (deeper : Deeper) (file : Bool) : Read (List Item) :=
-  items deeper ⟨.annotation, some .comment, true, .pass, classMember deeper file⟩
+def members (deeper : Deeper) (file one : Bool) : Read (List Item) :=
+  items deeper ⟨.annotation, some .comment, true, .pass, classMember deeper file⟩ one
 
 end Grammar

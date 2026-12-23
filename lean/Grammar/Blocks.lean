@@ -31,6 +31,10 @@ next, which ends its body, also at the begin of a line. -/
 def atOuter : Read Bool := do
   return (← read).enclosed && [.sign ",", .sign ")", .sign "]", .sign "}"].contains (← get).here.token
 
+/-- [1.1.4] Takes `;`, or several, which are the same as one, and says whether there was any. -/
+def semicolon : Read Bool := do
+  return !(← many do if ← takes (.sign ";") then return some () else return none).isEmpty
+
 /-- [1.1.4] Where a statement ends: before `;`, with the line, and with the body. -/
 def atEnd : Read Bool := do
   return (← atLine) || (← isNext (.sign ";")) || (← atOuter)
@@ -53,14 +57,19 @@ def linesAt {α : Type} (width : Nat) (line : Read (List α)) : Read (List α) :
   modify ({ · with afterBlock := true })
   return blocks.flatten
 
-/-- [1.2.3a], [1.2.3c] A block below a line that ends in `:`. -/
+/-- [1.2.3a], [1.2.3d] A block below a line that ends in `:`. -/
 def block {α : Type} (line : Read (List α)) : Read (List α) := do
-  if !(← atLine) then refuse "1.2.3c" "a block begins in a line of its own"
+  if !(← atLine) then refuse "1.2.3d" "a block begins in a line of its own"
   let width ← lineWidth
   if width ≤ (← read).width then refuse "1.2.3a" "the block is empty"
   linesAt width line
 
-/-- [1.4.1.1d], [1.4.2] A statement or a declaration stands behind the annotation, in
+/-- [1.2.3c] What stands behind the `:` of a class, a struct or an interface: a block, or in the
+same line a single member. -/
+def blockOrOne {α : Type} (line : (one : Bool) → Read (List α)) : Read (List α) := do
+  if ← atLine then block (line false) else line true
+
+/-- [1.4.1.1d], [1.4.2] A statement, a declaration or a branch stands behind the annotation, in
 the same line or the next one. -/
 def nextLine : Read Unit := do
   if (← atLine) && (← get).here.token != .end_ then

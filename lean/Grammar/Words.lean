@@ -79,11 +79,11 @@ structure Digits where
   /-- How many characters, with each `_`. -/
   size : Nat := 0
 
-/-- [1.3.2c] Digits, with one `_` between two of them where it is written. -/
+/-- [1.3.2c] Digits, each with one `_` behind it where it is written. -/
 def digits (base : Nat) : List Char → (got : Digits := {}) → Digits
-  | '_' :: c :: cs, got => match digit? base c, got.count with
-    | some d, _ + 1 => digits base cs ⟨got.value * base + d, got.count + 1, got.size + 2⟩
-    | _, _ => got
+  | c :: '_' :: cs, got => match digit? base c with
+    | some d => digits base cs ⟨got.value * base + d, got.count + 1, got.size + 2⟩
+    | none => got
   | c :: cs, got => match digit? base c with
     | some d => digits base cs ⟨got.value * base + d, got.count + 1, got.size + 1⟩
     | none => got

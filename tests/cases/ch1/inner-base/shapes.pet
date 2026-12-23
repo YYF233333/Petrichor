@@ -1,0 +1,3 @@
+class Round:
+	class Circle:
+		var sides := 1

@@ -11,7 +11,7 @@
 3. **显式与隐式续行**：
    - 成对的圆括号 `()`、方括号 `[]`、花括号 `{}` 内部忽略普通换行，直到对应闭括号为止（多行 lambda 体内除外，见 §1.2）。
    - 括号外，显式续行的反斜杠 `\` 后须紧跟换行符，中间不得有空白或注释。跳过空行、纯空白行和纯注释行，将下一有效行并入当前逻辑行。没有下一有效行或合并后不合语法，报编译错误。括号内也可以写这样的 `\`，不起作用；例外是紧跟在 lambda 函数体后面的，它仍把下一行接进函数体（§1.2 第 4 项）。
-4. **分号分隔**：同一逻辑行内的多条语句可用 `;` 分隔，只有最后一条可以是复合语句，行末可选尾随 `;`。类、结构体与接口的成员之间同样可用 `;` 分隔。同行函数体一直读到行尾，其中的 `;` 分隔的是体内的语句。访问器块内的访问器换行书写。`,` 只分隔命名访问器 `get = f` 与 `set = f`，内联的 `get:` 与 `set(v):` 各写一行。块内的 `;` 只能写在行末。
+4. **分号分隔**：同一逻辑行内的多条语句可用 `;` 分隔，只有最后一条可以是复合语句，行末可选尾随 `;`。连写的几个 `;` 与一个相同。类、结构体与接口的成员之间同样可用 `;` 分隔。同行函数体一直读到行尾，其中的 `;` 分隔的是体内的语句。访问器块内的访问器换行书写。`,` 只分隔命名访问器 `get = f` 与 `set = f`，内联的 `get:` 与 `set(v):` 各写一行。块内的 `;` 只能写在行末。
 5. **嵌套上限**：语句、表达式、类型、模式与内部类一层套一层，最多 256 层；一个类型末尾最多 255 个 `?`。超出时报编译错误。层数这样数：
    - 最外面的是第一层，直接写在它里面的是下一层。一个 `if` 的各个 `elif` 与 `else` 是同一层。
    - 表达式后面每接一段 `.`、`(...)`、`[...]`、`?`、`is`、`as` 或 `**`，前面的整段就深一层，所以 `x.y.z` 里的 `x` 比整个表达式深两层。
@@ -31,7 +31,8 @@
 3. **单行体与缩进体**：
    - 函数与控制流语句（`if`、`elif`、`else`、`while`、`for`、`match` 分支、内联 `get`/`set`）的 `:` 后，可接同行语句序列（§1.1 第 4 项），或换行后接非空缩进块；空体必须显式写 `pass`。同行体的最后一条可以是复合语句，如 `if a: if b: c()`。
    - 同行体以 `if` 语句结尾时，下一行的 `elif` 或 `else` 只有一个 `if` 能接，就归这个 `if`。例如 `else: if b: c()` 的下一行写 `else: d()`，外层已经有了 `else`，所以归 `if b`。有两个以上的 `if` 能接时报编译错误，须改写成缩进块。例如 `if a: if b: c()` 的下一行写 `else: d()` 就是错误：看缩进它像外层 `if a` 的，GDScript 却归给里层的 `if b`。
-   - `class`、`struct`、`interface`、`match` 的分支列表以及多行访问器列表必须使用换行后的缩进块。
+   - `class`、`struct`、`interface` 的 `:` 后接换行后的缩进块，或在同一行接一项成员，如 `class A: pass`。同一行的这一项不能带注解或 `static`，后面也不能再有别的。
+   - `match` 的分支列表以及多行访问器列表必须使用换行后的缩进块。
 4. **Lambda 的同行与多行定界**：
    - 同行 `[async] func [id](...) [-> T]: stmt_line` 的函数体读到**本行行尾、外层实参分隔逗号 `,` 或外层闭括号 `)` / `]` / `}`** 为止。外层处于忽略普通换行的括号内时，也在本行行尾结束。
      - 函数体里打开的括号未闭合时，其中的换行、逗号和闭括号都不结束函数体。括号跨行时，“本行”是它闭合的那一行。
@@ -77,8 +78,8 @@
 |---|---|
 | 布尔字面量 | `true`、`false`，类型为 `bool` |
 | 空字面量 | `None`、`null`（两者语义等价），无独立内在类型，依目标类型解释为最外层 `Option` 的空分支或 `Variant` 的 `NIL`（见 §3.1、§3.2） |
-| 整数字面量 | 十进制数字串、`0b`/`0B` 二进制串、`0x`/`0X` 十六进制串，类型为 64 位有符号 `int`。数字间可插入单下划线 `_`（两侧必须均为同段合法数位）。十进制上限为 `2^63 - 1`（一元负号直取 `-2^63` 得最小值 `-9223372036854775808`）；二进制与十六进制允许完整 64 位无符号位模式（`0 .. 2^64 - 1`），按二进制补码解释为 `int` |
-| 浮点字面量 | 含小数点（两侧至少一侧有数字，如 `.5`、`1.`）或指数部分（`e`/`E` 后接可选 `+`/`-` 与十进制数字）的十进制数，类型为 IEEE 754 binary64 `float`。数字间可插 `_`。按最近可表示值（中点取偶）舍入，上溢得 `INF` |
+| 整数字面量 | 十进制数字串、`0b`/`0B` 二进制串、`0x`/`0X` 十六进制串，类型为 64 位有符号 `int`。每个数字后面可以写一个下划线 `_`，如 `1_000`、`1_`，不能连写两个。十进制上限为 `2^63 - 1`（一元负号直取 `-2^63` 得最小值 `-9223372036854775808`）；二进制与十六进制允许完整 64 位无符号位模式（`0 .. 2^64 - 1`），按二进制补码解释为 `int` |
+| 浮点字面量 | 含小数点（两侧至少一侧有数字，如 `.5`、`1.`）或指数部分（`e`/`E` 后接可选 `+`/`-` 与十进制数字）的十进制数，类型为 IEEE 754 binary64 `float`。`_` 的写法与整数相同。按最近可表示值（中点取偶）舍入，上溢得 `INF` |
 | 字符串与名称/路径字面量 | 单引号 `'...'`、双引号 `"..."` 及三引号 `'''...'''`、`"""..."""` 均为 `String`，均允许直接跨行并保留原文换行。引号（单引、双引及各自三引号）前紧接前缀（不可叠用）：`&` 为 `StringName`；`^` 为 `NodePath`；`r` 为原样 `String` |
 
 - **数字与点号边界**：十进制数字后的 `.` 若不紧接第二个 `.`，归入浮点字面量；若紧接 `..`，则切分为整数字面量与 `..`（如 `1..` 切为 `1` 与 `..`）。数字字面量后不得紧接标识符起始字符（`1.x` 是词法错误，须写 `(1).x`）。
@@ -106,7 +107,7 @@
 
 ## 1.4 句法产生式
 
-以下产生式中，`[ X ]` 表示可选，`{ X }` 表示零次或多次重复，`"..."` 为终结符字面量，`block(X)` 表示换行后缩进一层的非空 `X` 序列。圆括号实参表、形参表、容器字面量、枚举项、类型参数表、类型实参表等逗号分隔列表均允许尾逗号（单个括号表达式 `(e)` 与单个下标 `[e]` 不允许尾逗号）。括号外的逗号分隔列表不允许尾逗号，访问器块内除外。产生式里不写行尾：复合语句的每个子句和每条语句到行尾或 `;` 为止，`elif` 与 `else` 另起一行；注解与它的声明或语句可以分在两行。
+以下产生式中，`[ X ]` 表示可选，`{ X }` 表示零次或多次重复，`"..."` 为终结符字面量，`block(X)` 表示换行后缩进一层的非空 `X` 序列。圆括号实参表、形参表、容器字面量、枚举项、类型参数表、类型实参表等逗号分隔列表均允许尾逗号（单个括号表达式 `(e)` 与单个下标 `[e]` 不允许尾逗号）。括号外的逗号分隔列表不允许尾逗号，访问器块内除外。产生式里不写行尾：复合语句的每个子句和每条语句到行尾或 `;` 为止，`elif` 与 `else` 另起一行；注解与它的声明、语句或 `match` 分支可以分在两行。
 
 ### 1.4.1 文件与声明
 
@@ -116,7 +117,7 @@ file_head        = ( [ global_name { note } ] [ base { note } ] | base { note } 
                    [ interfaces ] ;
 global_name      = "class_name" id [ type_params ] ;
 head             = [ base ] [ interfaces ] ;
-base             = "extends" ( type_path | string_lit ) ;
+base             = "extends" ( type_path | string_lit { "." member_name [ type_args ] } ) ;
 interfaces       = "implements" type { "," type } ;
 note             = string_lit | warning_range_directive ;
 type_params      = "[" type_param { "," type_param } [ "," ] "]" ;
@@ -150,11 +151,11 @@ var_decl         = "var" id [ ":" type ] [ ( "=" | ":=" ) expr ] ;
 const_decl       = "const" id [ ":" type ] ( "=" | ":=" ) expr ;
 signal_decl      = "signal" id [ "(" [ field_list ] ")" ] ;
 
-class_decl       = "class" id [ type_params ] head ":" block( base | interfaces | member ) ;
-struct_decl      = "struct" id [ type_params ] ":" block(struct_member) ;
+class_decl       = "class" id [ type_params ] head ":" ( block( base | interfaces | member ) | member ) ;
+struct_decl      = "struct" id [ type_params ] ":" ( block(struct_member) | struct_member ) ;
 interface_decl   = "interface" id [ type_params ] [ "extends" type { "," type } ]
-                   ":" block(interface_member) ;
-enum_decl        = "enum" [ id [ type_params ] ] "{" enum_case { "," enum_case } [ "," ] "}" ;
+                   ":" ( block(interface_member) | interface_member ) ;
+enum_decl        = "enum" [ id [ type_params ] ] "{" [ enum_case { "," enum_case } [ "," ] ] "}" ;
 enum_case        = id [ "=" expr | "(" field_list ")" ] ;
 field_list       = field { "," field } [ "," ] ;
 field            = id ":" type ;
@@ -182,7 +183,7 @@ member_name      = id | reserved_word ;
    - 文件头的 `class_name`、`extends`、`implements` 可分布在多行，各自最多出现一次。`class_name` 与 `extends` 行序可互换。它们的前后和中间可以有字符串注释与警告指令（`note`）。内部类（`class`）可将 `extends` 与 `implements` 写在类头或类块最开头，写在类块开头时，前面同样可以有字符串注释与警告指令。
    - 文件起始处的 `@tool`、`@icon`、`@static_unload`、`@parent`、`@owner` 归属文件类头。
    - 文件起始处的 `@abstract` 只看紧接的下一项，略过换行和注释，遇到另一条注解即停。紧接 `[pub] [static] [async] func` 时归属该方法，紧接 `[pub] class` 时归属该内部类，其余情况归属文件类。例如文件以 `@abstract @abstract func f()` 开头时，前者标文件类，后者标方法。确定归属后按 §2.5 检查适用位置。
-   - 其余非类头注解归属紧随其后的首项成员声明。文件头到第一条这样的注解（如 `@export`、`@warning_ignore`）为止。其后的 `@abstract` 归属成员，其后的 `class_name`、`extends`、`implements` 报编译错误。
+   - 其余非类头注解归属紧随其后的首项成员声明。文件头到第一条这样的注解（如 `@export`）为止。其后的 `@abstract` 归属成员，其后的 `class_name`、`extends`、`implements` 报编译错误。`@warning_ignore(...)` 例外：它与后面的 `class_name`、`extends` 或 `implements` 之间只有归属文件类头的注解与 `note` 时，它也归属文件类头。
    - 警告指令前的注解仅允许 `@warning_ignore(...)`，归属警告指令之后的第一项。`export_group` 前不允许注解。两者之后都须换行。`@warning_ignore` 与警告指令至少有一个实参。
    - `@parent` 与 `@owner` 的实参是类型，其余注解的实参是表达式。
 2. **块内成员种类**：
@@ -191,7 +192,7 @@ member_name      = id | reserved_word ;
    - `struct` 块内仅允许非静态字段（`var id [: T] [= e]`，无访问器）、同步或异步方法（含 `static` 方法）、文档字符串、警告指令或 `pass`。
    - `interface` 块内仅允许无初值属性要求（`[@readonly] var id: T`）、无体方法要求（`[async] func id(...) [-> T]`，无冒号与函数体）及信号要求（`signal id(...)`），或 `pass`。
    - 类的成员变量 `var x:` 之后的 `get` 与 `set` 紧接 `=` 时开启访问器，否则是类型名，如 `var x: get`。只有类的成员变量有访问器，所以别处的 `get` 都是类型名，如函数里的 `var x: get = f`。
-   - 无函数体的方法仅允许出现在 `interface` 要求或标有 `@abstract` 的实例方法上；其余函数必须带 `:` 与函数体（仅含文档字符串或警告指令不算有函数体）。
+   - 无函数体的方法仅允许出现在 `interface` 要求或标有 `@abstract` 的实例方法上；其余函数必须带 `:` 与函数体（仅含警告指令不算有函数体；仅含字符串字面量算，这样的函数什么也不做）。
 3. **形参修饰**：
    - `:=` 仅允许在省略显式类型 `: type` 时使用（`var x := e`、`const C := e`、形参 `x := 0`）。`:` 与 `=` 之间可以有空白，`var x: = e` 与 `var x := e` 含义相同。
    - 接口要求和抽象方法均无函数体。可省形参用 `x: T = ...` 声明，须写出类型，不得给出具体默认表达式。有体函数的可省形参必须给出默认表达式，不得写 `...`。
@@ -210,7 +211,7 @@ member_name      = id | reserved_word ;
 5. **类型参数表**（语义见 §2.7）：
    - 类型参数表紧跟在声明的名字后面，如 `func first[T](items: Array[T]) -> T?`、`class_name Cache[K, V]`。
    - 约束写在类型参数名后的 `:` 之后，多个约束以 `&` 连接，如 `[T: Node & Damageable]`。这里的 `&` 只作分隔，不是按位与。
-   - 基类的类型实参写在路径后，如 `extends Pool[Bullet]`。路径字符串形式 `extends "res://…"` 不带类型实参。它指向泛型文件类时缺类型实参，按 §2.7.2 第 2 项报编译错误。泛型文件类必有 `class_name`，改用名字写全。
+   - 基类的类型实参写在路径后，如 `extends Pool[Bullet]`。路径字符串后面可以接内部类的名字，写法与类型路径的后几段相同，如 `extends "res://shapes.pet".Circle`。路径字符串 `extends "res://…"` 本身不带类型实参，它指向泛型文件类时缺类型实参，按 §2.7.2 第 2 项报编译错误。泛型文件类必有 `class_name`，改用名字写全。
 
 ### 1.4.2 语句与表达式
 
@@ -232,11 +233,11 @@ assign_op   = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "**="
 compound_stmt = "if" expr ":" suite { "elif" expr ":" suite } [ "else" ":" suite ]
               | "while" expr ":" suite
               | "for" id [ ":" type ] "in" expr ":" suite
-              | "match" expr ":" block(match_branch) ;
+              | "match" expr ":" block( { annotation } match_branch | "pass" ) ;
 match_branch  = pattern { "," pattern } [ "when" expr ] ":" suite ;
 suite         = stmt_line | block(stmt) ;
 ```
-（语句前的 `annotation` 仅允许 `@warning_ignore(...)`，归属它后面的第一条语句，中间可以隔着警告指令。）
+（语句与 `match` 分支前的 `annotation` 仅允许 `@warning_ignore(...)`，归属它后面的第一条语句或第一个分支，与语句之间可以隔着警告指令。分支之间可以单独一行写 `pass`，它什么也不做。）
 
 表达式（`expr`，由以下原子项按 §1.5 运算符优先级与结合性归纳组合）原子项与复合形式：
 - **原子项**：字面量、标识符、`self`、括号表达式 `(expr)`、节点路径字面式、数组字面量 `[e, ...]`、字典字面量、lambda 表达式（`lambda_expr`）、`super(...)` / `super.m(...)`。被调方法是泛型方法时，`super` 或 `m` 后可写类型实参，如 `super.m[int](x)`。

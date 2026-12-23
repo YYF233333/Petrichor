@@ -32,10 +32,11 @@ clause "1.1.3b" "5679b49ee688"
 | "括号内也可以" : fact SlashInBrackets
 | "例外是紧跟在" : fact LambdaSlashInBrackets
 
-clause "1.1.4" "0cc364cfef88"
+clause "1.1.4" "ad1446e1f0fa"
 | "**分号分隔**" : fact Semicolon
 | "只有最后一条" : fact SemicolonBeforeIf SemicolonBody
 | "行末可选尾随" : fact SemicolonLast
+| "连写的几个" : fact SemicolonTwice SemicolonTwiceMembers SemicolonAlone
 | "类、结构体" : fact SemicolonMembers
 | "同行函数体" : fact SemicolonBody LambdaSemicolon
 | "访问器块内的" : fact AccessorForms AccessorSemicolonBetween
@@ -96,9 +97,12 @@ clause "1.2.3b" "e81cfdf128d0"
 | "同行体以 `if`" : fact ElseOne
 | "有两个以上的" : choice two_takers
 
-clause "1.2.3c" "f8daee89873c"
-| "`class`、" : contradicts "4.231: Godot takes `class A: pass` and `class B: var x = 1` in a line (ClassInLine)"
-| "`struct`、`interface`" : unreasoned "a block for the same reason as `class`, which has none. `struct A: var b: int`"
+clause "1.2.3c" "3b52993e3e45"
+| "`class`、" : fact ClassInLine ClassFuncInLine
+| "`struct`、`interface`" : worded "a block for these two alone" "struct A: var b: int"
+| "同一行的这一项" : principle "4.21" "in Godot what stands behind a `;`, `static` or an annotation goes to the class around, without a word (ClassLineRest)"
+
+clause "1.2.3d" "b814393c10a1"
 | "`match` 的" : fact MatchInLine
 | "以及多行访问器" : fact AccessorsInLine
 
@@ -182,17 +186,16 @@ clause "1.3.2b" "9546ea3a3027"
 | "（两者语义等价）" : worded "`null` for a `Variant` only, and `None` for an option only" "var a: int? = null"
 | "无独立内在类型" : principle "7.111" "each `T?` has a `None` of its own, so what stands there says which one it is"
 
-clause "1.3.2c" "794aa430c5e8"
+clause "1.3.2c" "4bf3b03f8924"
 | "| 整数字面量" : fact WholeNumbers NumbersRefused
-| "数字间可插入" : fact WholeNumbers NumbersRefused
-| "（两侧必须" : contradicts "4.231: Godot takes a `_` behind the last digit, as in `1_` and `1_.5` (UnderscoreLast)"
+| "每个数字后面" : fact WholeNumbers UnderscoreLast NumbersRefused
 | "十进制上限" : principle "4.21" "in Godot a number that does not fit becomes another one without a word (LiteralOver)"
 | "（一元负号" : fact LiteralLeast
 | "二进制与十六进制" : contradicts "4.231: in Godot `0xFFFFFFFFFFFFFFFF` is 9223372036854775807 (LiteralBits), here it is -1. Both take it, so a project that is taken over changes without a word"
 
-clause "1.3.2d" "52aec6b744db"
+clause "1.3.2d" "971135fcfd7a"
 | "| 浮点字面量" : fact Floats
-| "数字间可插" : fact Floats NumbersRefused
+| "`_` 的写法" : fact Floats UnderscoreLast NumbersRefused
 | "按最近可表示值" : contradicts "4.231: Godot does not give the nearest number (FloatNearest). `5e-324` is 0 there and the smallest float here"
 | "上溢得" : fact FloatOver
 
@@ -240,7 +243,7 @@ clause "1.3.3b" "f388c1b4a39a"
 | "? ! ~" : principle "7.111" "`T?` is written with it; Godot knows the sign and refuses it (Unknown)"
 | "! ~" : fact EachTwo
 
-clause "1.4" "9aa4943c4ef7"
+clause "1.4" "8d0ff3a9057d"
 | "句法产生式" : names
 | "圆括号实参表" : fact Trailing AnnotationArguments
 | "类型参数表" : principle "4.22" "as in every other list in brackets; Godot refuses it in those of a type (TrailingType)"
@@ -248,22 +251,22 @@ clause "1.4" "9aa4943c4ef7"
 | "括号外的逗号" : fact TrailingOutside
 | "访问器块内除外" : fact AccessorForms
 | "产生式里不写行尾" : fact ElseSameLine ClassInLine Semicolon
-| "注解与它的声明" : fact AnnotationLines StatementAnnotation
+| "注解与它的声明" : fact AnnotationLines StatementAnnotation MatchBranches
 
-clause "1.4.2" "7b6eb022b260"
+clause "1.4.2" "84bac4ebcfe4"
 | "语句与表达式" : names
 | "stmt = " : fact StatementAnnotation RegionForms
 | "stmt_line = " : fact Semicolon SemicolonAlone
-| "\";\" } { annotation }" : contradicts "4.231: Godot takes several `;` behind each other, `pass;;` (SemicolonTwice)"
 | "simple_stmt = " : fact Statements StatementsWrong ReturnBare
 | "assign_op = " : fact Assignments
 | "compound_stmt = " : fact Bodies StatementsWrong
-| "\"match\" expr" : fact MatchStatement
+| "\"match\" expr" : fact MatchStatement MatchBranches MatchPass
 | "match_branch = " : fact PatternsOfOne
-| "pattern { \",\"" : contradicts "4.231: Godot takes annotations before a branch and `pass` among the branches (MatchBranches, MatchPass). `match a:` with `@warning_ignore(\"unreachable_pattern\")` above `1: pass`"
 | "suite = " : fact Bodies
-| "（语句前的" : fact StatementAnnotation StatementAnnotationWrong
+| "（语句与 `match`" : fact StatementAnnotation StatementAnnotationWrong MatchBranches MatchOther MatchNoteLast
 | "归属它后面的第一条" : contradicts "4.231: Godot takes an annotation with no statement behind it in its block, or behind a `:` with its statement in the next line (StatementAnnotationLoose)"
+| "与语句之间" : fact StatementAnnotation
+| "分支之间可以" : fact MatchPassAmong MatchOther
 | "表达式（`expr`" : names
 
 clause "1.4.2a" "b44992fd7d05"

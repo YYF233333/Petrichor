@@ -153,6 +153,14 @@ def lineOf (bytes : ByteArray) (place : Nat) : String :=
   let column := (before.reverse.takeWhile (· != 10)).length + 1
   s!"{line}:{column}"
 
+/-- Of `Raw.isWhole` two conditions are older than the spec: that an enum has a case (02 §2.1.4), and a `match`
+a branch (01 §1.4.2). -/
+def isWhole (r : Raw) : Bool :=
+  r.isWhole || match r.kind with
+    | .enumDecl => !filled (r.part Slot.Enum.values) && filled (r.part Slot.Enum.typeParams)
+    | .matchStmt => !filled (r.part Slot.Match.branches)
+    | _ => false
+
 /-- The tree of a file with its nodes numbered, or why there is none. What the tree itself is to
 keep to (`Raw.check` of Front.TreeDecode) is held here. -/
 def readFile (bytes : ByteArray) : Except String (Source × Raw) :=
@@ -160,7 +168,7 @@ def readFile (bytes : ByteArray) : Except String (Source × Raw) :=
   | .error no => .error s!"! {no.place} {lineOf bytes no.place} {no.clause} {no.what}"
   | .ok source =>
     let (root, _) := number source.root.raw 0
-    if (root.check false 0).isNone then .error "! the tree breaks a condition of Front.Tree" else .ok (source, root)
+    if (root.check true 0).isNone || !root.nodes.all isWhole then .error "! the tree breaks a condition of Front.Tree" else .ok (source, root)
 
 def paths (list : Option String) : IO (List String) := do
   let text ← match list with

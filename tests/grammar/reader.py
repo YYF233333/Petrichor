@@ -49,5 +49,6 @@ def refused(result):
     """The byte and the clause of a refusal, or None for a tree."""
     if not result.startswith("!"):
         return None
+    assert not result.startswith("! the tree breaks"), result
     _, place, _, clause, _ = result.split(" ", 4)
     return int(place), clause
