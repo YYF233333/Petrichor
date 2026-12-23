@@ -70,29 +70,24 @@ inductive Probe : Ty → Ty → Type where
   /-- An object, by its class and script. It is only looked at, so no reference is counted. -/
   | object {u t : Ty} (h : Above u Builtin.object) : Probe u t
 
-/-- The place says nothing of what stands there but its kind and its class (§3.1.3 point 3). -/
-def labels : Ty → Judge St Bool
-  | .variant | .builtin _ | .cls _ [] | .option (.cls _ []) => return true
-  | .enum_ e@(.engine ..) [] => widen.plain e
-  | _ => return false
-
-/-- How an `u` is tested for being a `t`, or that it can never be one. The type is written at `at_`. -/
-def probe (c : Cx) (at_ : UInt32) (u t : Ty) : Judge St (Probe u t) := do
-  if let some ⟨h⟩ ← isAbove c.Δ u t then return .sure h
-  let never {α : Type} : Judge St α := .refuse (.notTestable u t) (c.at_ at_)
+/-- How an `u` is tested for being a `t`. None if it can never be one, which is an error. The type is
+written at `at_`. -/
+def probe (c : Cx) (at_ : UInt32) (u t : Ty) : Judge St (Option (Probe u t)) := do
+  if let some ⟨h⟩ ← isAbove c.Δ u t then return some (.sure h)
+  let never : Judge St (Option (Probe u t)) := do .report ⟨.notTestable u t, .code (c.at_ at_), []⟩; return none
   -- A bare container or function is handed over as the engine has it.
-  let from_ (bare : Option Builtin) : Judge St (Probe u t) :=
-    if h : u = .variant then return h ▸ .asks .same (Library.variant_as · t)
-    else if bare.any fun b => u == .builtin b then return .asks (.row (Library.variant_of · u)) (Library.variant_as · t)
+  let from_ (bare : Option Builtin) : Judge St (Option (Probe u t)) :=
+    if h : u = .variant then return some (h ▸ .asks .same (Library.variant_as · t))
+    else if bare.any fun b => u == .builtin b then return some (.asks (.row (Library.variant_of · u)) (Library.variant_as · t))
     else never
   match t with
   | .builtin _ => from_ none
   | .enum_ e@(.engine ..) [] => if ← widen.plain e then from_ none else never
-  | .array a => if ← labels a then from_ (some .bareArray) else never
-  | .dict k w =>
-    if !((← labels k) && (← labels w)) then never
-    let p ← from_ (some .bareDict)
-    .demand (Front.mayHave c.Δ .key k) (Front.mayHave_no · ·) (.notTestable u t) (c.at_ at_)
+  -- The engine has to have the container at all. Whether its label proves the type, only the running
+  -- program tells (§3.1.3 point 3).
+  | .array _ | .dict .. =>
+    let p ← from_ (some (if t matches .array _ then .bareArray else .bareDict))
+    if p.isSome then .demand (Front.mayHave c.Δ .native t) (Front.mayHave_no · ·) (.notTestable u t) (c.at_ at_)
     return p
   | .func false .. => from_ (some .bareCallable)
   | .signal _ ps =>
@@ -100,19 +95,19 @@ def probe (c : Cx) (at_ : UInt32) (u t : Ty) : Judge St (Probe u t) := do
     .each <| ps.map fun q => .demand (Front.mayHave c.Δ .native q) (Front.mayHave_no · ·) (.notTestable u t) (c.at_ at_)
     return p
   | t =>
-    if !Meet.object c.Δ t then never
-    if u = .variant then from_ none else
-    if !Meet.object c.Δ u then never
+    if !Meet.object c.Δ t then return ← never
+    if u = .variant then return ← from_ none
+    if !Meet.object c.Δ u then return ← never
     .demand (Front.mayMeet c.Δ u t) (Front.mayMeet_no · ·) (.notTestable u t) (c.at_ at_)
     match t, u with
     -- What stands in a scene, its file tells.
-    | .packedScene _, _ => return .asks (.row (Library.variant_of · u)) (Library.variant_as · _)
+    | .packedScene _, _ => return some <| .asks (.row (Library.variant_of · u)) (Library.variant_as · _)
     | _, .cls (.engine _) _ | _, .packedScene _ =>
       match ← isAbove c.Δ u Builtin.object with
-      | some ⟨h⟩ => return .object h
+      | some ⟨h⟩ => return some (.object h)
       | none => .stop (.syntax at_)
     -- The binding that the reference has (§3.1.3 point 2).
-    | _, _ => return .asks .same (Library.object_recast · u _)
+    | _, _ => return some (.asks .same (Library.object_recast · u _))
 
 /-- What a type after `is` and `as` cannot be (§3.1.3). -/
 def target (c : Cx) (at_ : UInt32) (t : Ty) : Judge St Unit :=
@@ -263,10 +258,79 @@ theorem _root_.Check.Flow.Le.learn {f g : Flow} (l : Flow.Le f g) {p q : Known (
       rw [e']
       exact l.show_ p (fun _ h => h) w w' k i m
 
+/-- What the source writes where a value is tested. -/
+inductive Writes where
+  /-- No name with fields, so a test shows nothing of it. -/
+  | value
+  /-- A name that is no local. If there is none, it may be a slip for any of them. -/
+  | other
+  /-- The only path of which the test can show something. -/
+  | path (p : Path)
+
+/-- As `learn`, of what is written there. So where the value has an error, other paths stay as they
+are. -/
+def _root_.Check.Flow.learnOf (f : Flow) (q : Writes) (p : Known (Option Path)) (what : Known (Option Shown)) (val : Option Any) : Flow :=
+  match q, p with
+  | .value, _ | .other, .ok _ | .path _, .ok none => f
+  | .other, .error r => f.doubt r
+  | .path q, .error r => f.show_ q (.error r) none
+  | .path q, .ok (some p) => if p = q then f.learn (.ok (some p)) what val else f.show_ q (.error (.syntax 0xFFFFFFFF)) none
+
+theorem _root_.Check.Flow.Le.learnOf {f g : Flow} (l : Flow.Le f g) (q : Writes) {p r : Known (Option Path)} {a b : Known (Option Shown)}
+    (h : ∀ x, p = .ok x → r = .ok x) (k : ∀ x, a = .ok x → b = .ok x) (u v : Option Any) : Flow.Le (f.learnOf q p a u) (g.learnOf q r b v) := by
+  -- Whatever is known of the path `q`, more is not lost than that.
+  have other {q : Path} {x : Reason} : Flow.Le (f.show_ q (.error x) none) (g.learnOf (.path q) r b v) := by
+    intro key i m
+    rw [Flow.show_at] at m
+    have rest : key ≠ .shown q → (g.learnOf (.path q) r b v).at_ key = g.at_ key := by
+      intro n
+      unfold Flow.learnOf
+      rcases r with _ | _ | r
+      · dsimp only; rw [Flow.show_at]; cases key <;> simp_all
+      · rfl
+      · dsimp only
+        split
+        · rename_i e
+          subst e
+          rcases b with _ | _ | y
+          · simp only [Flow.learn, Flow.show_at]; cases key <;> simp_all
+          · rfl
+          · obtain ⟨w, e⟩ := Flow.learn_at g r y v
+            rw [e, Flow.show_at]; cases key <;> simp_all
+        · rw [Flow.show_at]; cases key <;> simp_all
+    cases key with
+    | shown p =>
+      dsimp only at m
+      split at m
+      · cases m
+      · rename_i n
+        rw [rest (by simpa using n)]; exact l _ i m
+    | _ => rw [rest (by simp)]; exact l _ i m
+  rcases q with _ | _ | q
+  · exact l
+  · rcases p with x | p
+    · refine l.doubt x fun key n m => ?_
+      unfold Flow.learnOf
+      rcases r with _ | _
+      · rw [Flow.doubt_at]; cases key <;> simp_all
+      · rfl
+    · rw [h _ rfl]; exact l
+  · rcases p with x | _ | p
+    · exact other
+    · rw [h _ rfl]; exact l
+    · rw [h _ rfl]
+      unfold Flow.learnOf
+      dsimp only
+      split
+      · exact l.learn (fun _ e => e) k u v
+      · exact l.show_ q (a := .error _) (b := .error _) (by simp) _ _
+
 /-- What a test is, once the types are known. -/
 structure Asked where
   /-- What it shows where it holds, if that is news. -/
   shown  : Option Shown
+  /-- It has an error, which is reported, and where it held nobody would know what is shown. -/
+  lost   : Option Reason := none
   /-- It can hold, and it can fail. -/
   canYes : Bool := true
   canNo  : Bool := true
@@ -274,10 +338,34 @@ structure Asked where
   of     : Option UInt32 := none
   code   : Names → CoreK.Loc → Any → W Parted
 
-/-- The value of the node `e` is tested at `n`: where the test holds the flow goes to `yes`, and else
-to `no`. -/
-def _root_.Check.Cx.asks (c : Cx) (n e : UInt32) (yes no : Way) (j : Judge St Asked) : Step where
+def Asked.what (a : Asked) : Known (Option Shown) := match a.lost with | some r => .error r | none => .ok a.shown
+
+open Syntax in
+/-- The name and the fields behind it, if it is nothing else. -/
+def names : Expr → Option (Types.NameId × List Types.NameId)
+  | .paren _ e => names e
+  | .name _ x => some (x, [])
+  | .postfix _ (.name _ x) ls => (ls.mapM fun | Link.member _ (some y) => some y.name | _ => none).map (x, ·)
+  | _ => none
+
+def _root_.Check.St.writes (s : St) (e : Syntax.Expr) : Writes :=
+  match names e with
+  | none => .value
+  | some (x, fields) => match (s.names.getD x []).head? with
+    | some y => .path { local_ := y, fields }
+    | none => .other
+
+theorem writes_same {s t : St} (l : St.Le s t) (e : Syntax.Expr) : s.writes e = t.writes e := by
+  unfold St.writes
+  cases names e with
+  | none => rfl
+  | some x => simp only [Except.ok.inj (l.at_ (.named x.1) _ rfl)]
+
+/-- The value of `e` is tested at `n`: where the test holds the flow goes to `yes`, and else to `no`. -/
+def _root_.Check.Cx.asks (c : Cx) (n : UInt32) (e : Syntax.Expr) (yes no : Way) (j : Judge St Asked) : Step where
   run v s :=
+    let q := s.writes e
+    let e := e.id
     let p := (s.slot e).trace.map (·.path)
     let (x, ds) := j.run v s
     let js := s.emit (match x, s.any ((x.toOption.bind (·.of)).getD e) with
@@ -288,14 +376,20 @@ def _root_.Check.Cx.asks (c : Cx) (n e : UInt32) (yes no : Way) (j : Judge St As
       | _, _ => do
         let some [a, b] ← modifyGet (·.split (.gap (.syntax n) []) [("true", []), ("false", [])]) | return {}
         return { yes := [a], no := [b] })
-    (js.2.forks yes no (x.map (·.canYes)) (x.map (·.canNo)) (·.learn p (x.map (·.shown)) js.1.val) id (js.1.yes, js.1.no)).say ds
+    (js.2.forks yes no (x.map (·.canYes)) (x.map (·.canNo)) (·.learnOf q p (x.bind Asked.what) js.1.val) id (js.1.yes, js.1.no)).say ds
   keeps {v w s t} h l := by
     have m {β : Type} (f : Asked → β) (b : β) (e : (j.run v s).1.map f = .ok b) : (j.run w t).1.map f = .ok b := by
       cases k : (j.run v s).1 with
       | error r => simp [k, Except.map] at e
       | ok a => rw [j.known h l k]; rw [k] at e; exact e
-    refine St.Le.say (St.Le.forks (l.emit _ _) yes no (m _) (m _) (fun k => k.learn (fun x i => ?_) (m _) _ _) id _ _) (j.quiet h l)
-    cases k : (s.slot e).trace with
+    have w (b : Option Shown) (e : (j.run v s).1.bind Asked.what = .ok b) : (j.run w t).1.bind Asked.what = .ok b := by
+      cases k : (j.run v s).1 with
+      | error r => simp [k, Except.bind] at e
+      | ok a => rw [j.known h l k]; rw [k] at e; exact e
+    refine St.Le.say (St.Le.forks (l.emit _ _) yes no (m _) (m _) (fun k => ?_) id _ _) (j.quiet h l)
+    rw [writes_same l e]
+    refine k.learnOf _ (fun x i => ?_) w _ _
+    cases k : (s.slot e.id).trace with
     | error r => rw [k] at i; cases i
     | ok a => rw [(l.slot _).trace a k]; rw [k] at i; exact i
 
@@ -339,7 +433,8 @@ def isAsked (c : Cx) (e at_ : UInt32) (t : Judge St View) : Judge St Asked := do
   let (k, u) := (← look (.type e)).under
   let t ← t
   target c at_ t.ty
-  let p ← probe c at_ u.ty t.ty
+  let some p ← probe c at_ u.ty t.ty
+    | return { shown := none, lost := some (.here (c.at_ at_)), canYes := false, code := fun _ _ _ => return {} }
   let sure := p matches .sure _
   let shown ← if sure && k = 0 then pure none else news e k (if sure then u else t)
   return { shown, canNo := !(sure && k = 0), code := fun N loc v => isCode N loc v p }
@@ -355,7 +450,12 @@ def someAsked (c : Cx) (e at_ : UInt32) (op : SyntaxKinds.BinaryOp) : Judge St A
   | .variant =>
     let w := (← look (.worth e)).now?
     return { shown := none, canYes := !(w matches some .none), canNo := w.all (· matches .none), code := someCode }
-  | _ => .refuse (.noOperator op t.ty .void) ⟨c.site.piece, .operator at_ 0⟩
+  | _ => do
+    -- The type alone decides that, so nothing about `e` is unknown behind it.
+    .report ⟨.noOperator op t.ty .void, .code ⟨c.site.piece, .operator at_ 0⟩, []⟩
+    return { shown := none, code := fun _ _ _ => do
+      let some [yes, no] ← modifyGet (·.split (.gap (.syntax at_) []) [("true", []), ("false", [])]) | return {}
+      return { yes := [yes], no := [no] } }
 
 /-- `e as t` at `n`, where the type is written at `at_`. -/
 def _root_.Check.Cx.cast (c : Cx) (n e at_ : UInt32) (t : Judge St View) : Step :=
@@ -364,7 +464,7 @@ def _root_.Check.Cx.cast (c : Cx) (n e at_ : UInt32) (t : Judge St View) : Step 
       let (k, u) := (← look (.type e)).under
       let t ← t
       target c at_ t.ty
-      let p ← probe c at_ u.ty t.ty
+      let some p ← probe c at_ u.ty t.ty | .stop (.here (c.at_ at_))
       return some ⟨if k = 0 && p matches .sure _ then t else .option t, {}, u.ty, t.ty, p⟩)
     fun r ⟨u, _, p⟩ xs _ => do
       let some ⟨s, v⟩ := xs.head?.join | return none
@@ -464,8 +564,8 @@ def _root_.Check.Cx.asValue (c : Cx) (e : Syntax.Expr) (m : Exits → Step) : St
   c.truth e.id to.1 to.2 (m to)
 
 /-- `e is t` at `n`, where `m` works out `e`. -/
-def _root_.Check.Cx.testType (c : Cx) (n e : UInt32) (t : Syntax.TypeExpr) (m : Step) (to : Exits) : Step :=
-  (c.valueFor e (pure none) m).seq (c.asks n e to.1 to.2 (isAsked c e (Front.Written.ofType t).at_ (c.written t)))
+def _root_.Check.Cx.testType (c : Cx) (n : UInt32) (e : Syntax.Expr) (t : Syntax.TypeExpr) (m : Step) (to : Exits) : Step :=
+  (c.valueFor e.id (pure none) m).seq (c.asks n e to.1 to.2 (isAsked c e.id (Front.Written.ofType t).at_ (c.written t)))
 
 /-- `c` for `t`, which can be a type or a value. -/
 def _root_.Check.Cx.orType (c : Cx) (t : Syntax.Expr) : Cx :=
@@ -474,11 +574,11 @@ def _root_.Check.Cx.orType (c : Cx) (t : Syntax.Expr) : Cx :=
 /-- `is_instance_of(e, t)` at `n`, where `m` works out `e`. With a type it is `e is t`. Else the
 engine compares, for a `Script` or a number that stands for a kind, and that shows nothing (§3.1.3).
 Then `call`, which has `t` from `Cx.orType`, leaves its result at the node `k`. -/
-def _root_.Check.Cx.testInstance (c : Cx) (n e k : UInt32) (t : Syntax.Expr) (m call : Step) (to : Exits) : Step :=
-  (c.valueFor e (do return if ← c.isTypeArg t then none else some .variant) m).seq <| call.seq <|
+def _root_.Check.Cx.testInstance (c : Cx) (n : UInt32) (e : Syntax.Expr) (k : UInt32) (t : Syntax.Expr) (m call : Step) (to : Exits) : Step :=
+  (c.valueFor e.id (do return if ← c.isTypeArg t then none else some .variant) m).seq <| call.seq <|
     c.asks n e to.1 to.2 do
       match ← c.typeArg t with
-      | some u => isAsked c e t.id (pure u)
+      | some u => isAsked c e.id t.id (pure u)
       | none =>
         let _ ← look (.type k)
         return { shown := none, of := some k, code := onBool }
@@ -490,6 +590,6 @@ where
 
 /-- `e != None` at `n`, where `m` works out `e`. -/
 def _root_.Check.Cx.testSome (c : Cx) (n : UInt32) (op : SyntaxKinds.BinaryOp) (e : Syntax.Expr) (m : Step) (to : Exits) : Step :=
-  (c.valueFor e.id (pure none) m).seq ((Step.worth e.id (worthOf c e)).seq (c.asks n e.id to.1 to.2 (someAsked c e.id n op)))
+  (c.valueFor e.id (pure none) m).seq ((Step.worth e.id (worthOf c e)).seq (c.asks n e to.1 to.2 (someAsked c e.id n op)))
 
 end Check.Test
