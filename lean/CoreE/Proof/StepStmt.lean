@@ -22,6 +22,10 @@ theorem evalAtoms_of_lrel {x : Ctx} : ∀ {evs : List EV} {as : List Atom}, LRel
   | _, _, .nil => rfl
   | _, _, .cons h t => by simp [evalAtoms, h.1, evalAtoms_of_lrel t]
 
+/-- A primitive without a line is none that the program lists. -/
+theorem rowAt_prim (p : Program) (q : Prim) : p.rowAt (primRef q).ref = none := by
+  cases q <;> rfl
+
 theorem primRef_ref (q : Prim) : Prim.all[(primRef q).ref.toNat]? = some q := by
   cases q <;> rfl
 
@@ -119,7 +123,7 @@ theorem step_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
     have e2 : execStmt { cx.sig with entries := es } y1 fr [] (.pure x (cx.sig.findTy q.sig.res) (primRef q)
         as.toArray) = y1.stuck .badOp := by
       rcases Prim.sig_res q with hr | hr <;> simp only [hr] at hres ⊢ <;>
-        simp [execStmt, show (primRef q).args[0]? = none from rfl, Program.making, hvs, hres, primRef_ref, primRef_ne_borrow, hholds, hq, CoreK.State.stuck]
+        simp [execStmt, rowAt_prim, show (primRef q).args[0]? = none from rfl, Program.making, hvs, hres, primRef_ref, primRef_ne_borrow, hholds, hq, CoreK.State.stuck]
     rw [e1, e2]
     exact ⟨htr, by simp [State.stuck, CoreK.State.stuck], by simpa [State.stuck, CoreK.State.stuck] using hsto,
       fun h' => by simp [State.stuck] at h'⟩
@@ -130,7 +134,7 @@ theorem step_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
     have e2 : execStmt { cx.sig with entries := es } y1 fr [] (.pure x (cx.sig.findTy q.sig.res) (primRef q)
         as.toArray) = { y1 with stack := [{ fr' with pc := fr'.pc + 1 }] } := by
       rcases Prim.sig_res q with hr | hr <;> simp only [hr] at hres ⊢ <;>
-        simp [execStmt, show (primRef q).args[0]? = none from rfl, Program.making, hvs, hres, primRef_ref, primRef_ne_borrow, hholds, hq, fr']
+        simp [execStmt, rowAt_prim, show (primRef q).args[0]? = none from rfl, Program.making, hvs, hres, primRef_ref, primRef_ne_borrow, hholds, hq, fr']
     rw [e1, e2]
     have hmem : Stmt.pure x (cx.sig.findTy q.sig.res) (primRef q) as.toArray ∈ blk.stmts.toList := by
       rw [← hstmt]; exact Array.getElem_mem_toList hpc

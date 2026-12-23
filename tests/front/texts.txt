@@ -919,7 +919,11 @@ Nothing here tells what type this has. Write it, as in "var xs: Array[int] = []"
 
     f()()
     ^
-"Callable" cannot be called.
+This is a function value. Call it with ".call(...)".
+
+    speed()
+    ^^^^^
+"int" cannot be called.
 
 ## arg_count
 
@@ -939,7 +943,7 @@ This takes at least 1 argument, not 0.
 
     open(times = 1)
          ^^^^^
-Only structs and enum values take arguments by name. Write the value alone.
+The arguments of a function have no names. Write the value without "times =".
 
 ## unnamed_field
 
@@ -1093,6 +1097,14 @@ The function returns "int", but its end can be reached without a "return".
              ^^^
 "for" cannot go through "float".
 
+    for x in node: pass
+             ^^^^
+"Node" has no "_iter_init", so "for" cannot go through it.
+
+    print(speed[0])
+          ^^^^^
+"int" has no elements for "[...]".
+
 ## loop_types
 
     while true: f = func(x = f.call()): return x
@@ -1242,3 +1254,9 @@ No scene that uses this class has a node "Body".
     print(get_node("/root/Music"))
                    ^^^^^^^^^^^^^
 This finds whatever node is called "Music" when it runs. The autoload is "Music".
+
+## unused_ignore
+
+    @warning_ignore_start("onready_export")
+                          ^^^^^^^^^^^^^^^^
+Nothing here is reported as "onready_export", so there is nothing to ignore.

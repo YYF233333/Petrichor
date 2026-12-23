@@ -20,6 +20,10 @@ def parseLeaf (text : String) : Option Value := do
     match b with
     | some b => return .bound (UInt64.ofNat (n + bit)) (← b.toNat?)
     | none => return .obj (UInt64.ofNat (n + bit))
+  if let some digits := s.dropPrefix? "0x" then
+    guard (digits.copy.length == 16)
+    let n ← digits.copy.toList.foldlM (init := 0) fun n d => (hexDigit? d).map (16 * n + ·)
+    return .float (UInt64.ofNat n)
   if let some n := s.dropPrefix? "fault" then return .fault (← n.toNat?)
   if let some n := s.dropPrefix? "reason" then return .reason (← n.toNat?)
   if let some n := s.dropPrefix? "ticket" then return .ticket (← n.toNat?)

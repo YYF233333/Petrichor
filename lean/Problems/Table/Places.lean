@@ -41,6 +41,13 @@ def aPos (n : Nat) : Expr :=
 #guard is [] .void [put 1 (nm 2 "speed") (int 3)]
 #guard is [] .void [put 1 (nm 2 "speed") (int 3) .plusEqual]
 
+-- The same behind an interface, unless it has the property as `@readonly`, and for a static property.
+#guard is [marked, vec] .void [put 1 (on 2 (x 3) [dot 4 "goal"]) (y 5)]
+#guard is [marked] .void [put 1 (on 2 (x 3) [dot 4 "goal", dot 5 "x"]) (zero 6) .plusEqual]
+#guard errs [marked] .void [put 1 (on 2 (x 3) [dot 4 "fixed"]) (on 5 (x 6) [dot 7 "points"])] [("not_writable", 2)]
+#guard is [] .void [put 1 (nm 2 "level") (int 3) .plusEqual]
+#guard is [] .void [put 1 (on 2 (nm 3 "Main") [dot 4 "level"]) (nm 5 "level")]
+
 /-! ## What cannot be written (§3.5.5 point 1) -/
 
 #guard errs [] .void [put 1 (nm 2 "LIMIT") (int 3)] [("not_writable", 2)]
@@ -94,6 +101,26 @@ def aPos (n : Nat) : Expr :=
   = (.a .void, [some crate, some crate])
 #guard is [opt crate, main, boolT] .void
   [if_ 10 (isSome 13 (x 15)) [if_ 30 (z 33) [put 16 (on 17 (x 18) [dot 19 "item"]) (y 20)], do_ (x 21)], set_ 40 "x" (.literal (l 42) .none)]
+
+/-! ## Methods that change what they are called on (§3.5.5 point 2, §4.3.2 point 3) -/
+
+/-- `e.append(a)` -/
+def append (n : Nat) (e : Expr) (ls : List Link) (a : Expr) : Stmt := do_ (on n e (ls ++ [dot (n + 5) "append", call (n + 6) [arg a]]))
+-- floats.append(1.0): shared, and it changes where it is. x.points.append(y): a copy, which goes back.
+#guard is [] .void [append 1 (nm 2 "floats") [] (zero 8)]
+#guard is [base, vec] .void [append 1 (x 2) [dot 3 "points"] (y 8)]
+#guard is [.builtin .packedVector2Array, vec] .void [append 1 (x 2) [] (y 8)]
+#guard errs [base, vec] .void [append 1 (x 2) [dot 3 "size_only"] (y 8)] [("not_writable", 3)]
+-- const a = [0.0]; a.append(0.0). What a variable got from it can be asked for that, and fails later.
+#guard errs [] .void [const_ 1 "a" (.array (l 2) [zero 3]), append 4 (nm 5 "a") [] (zero 8)] [("not_writable", 5)]
+#guard errs [] .void [const_ 1 "a" (.array (l 2) [zero 3]), put 4 (on 5 (nm 6 "a") [at_ 7 (int 8)]) (zero 9)] [("not_writable", 6)]
+#guard is [] .void [const_ 1 "a" (.array (l 2) [zero 3]), var_ 4 "b" (nm 5 "a"), append 6 (nm 7 "b") [] (zero 8)]
+-- An interface can have both kinds, so its property has to be one that can be set.
+#guard is [marked, vec] .void [append 1 (x 2) [dot 3 "points"] (y 8)]
+#guard is [marked, vec] .void [put 1 (on 2 (x 3) [dot 4 "points", at_ 5 (int 6)]) (y 7)]
+#guard is [marked] .void [put 1 (on 2 (x 3) [dot 4 "points", at_ 5 (int 6), dot 7 "x"]) (zero 8) .plusEqual]
+#guard errs [marked, vec] .void [append 1 (x 2) [dot 3 "fixed"] (y 8)] [("not_writable", 3)]
+#guard errs [marked, vec] .void [put 1 (on 2 (x 3) [dot 4 "fixed", at_ 5 (int 6)]) (y 7)] [("not_writable", 2)]
 
 /-! ## The order (§4.3.1, §4.3.2) -/
 

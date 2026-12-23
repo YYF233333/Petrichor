@@ -1,0 +1,5 @@
+class_name Item
+extends Resource
+
+@export var price: int = 1
+@export var parts: Array[Item] = []

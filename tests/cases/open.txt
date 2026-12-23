@@ -2,7 +2,6 @@
 elsewhere | ch1/refused | not_type | print(a[n](1))
 elsewhere | ch2/type-names | type_args | var c: Ints[int]
 missed | ch3/relations | cycle | static var pong := ping.call()
-pairs | not_const
 too much | ch3/infer | no_operator | print(c.call(1) + 1)
 too much | ch3/settling | mismatch | takes_int(f.call())
 too much | ch3/settling | mismatch | takes_int(f.call())

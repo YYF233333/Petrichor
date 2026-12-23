@@ -10,9 +10,11 @@ Project::Project(PetrichorFront p_front) :
 		worker_(p_front) {}
 
 const std::shared_ptr<const State> &Project::go_to(front::Bench &r_bench, const std::shared_ptr<const snapshot::Snapshot> &p_snapshot) {
-	if (state_ && &state_->snapshot() == p_snapshot.get()) {
+	const uint64_t inputs = inputs_.count();
+	if (state_ && &state_->snapshot() == p_snapshot.get() && inputs == state_inputs_) {
 		return state_;
 	}
+	state_inputs_ = inputs;
 	// A job that gives way meanwhile is not missed: whatever comes next needs these texts
 	// parsed too.
 	auto next = std::make_shared<const State>(State::Shared{ &tables_, &inputs_ }, p_snapshot, state_.get());

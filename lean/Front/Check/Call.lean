@@ -103,8 +103,6 @@ def ofEntries (spot : CoreK.Spot) (es : List Builtin.Entry) (on : Option Ty) (gi
     let ts := (on.bind e.known).getD []
     ts ++ (List.range (e.vars - ts.length)).map fun i => Infer.opened n (ts.length + i)
   if fits.any (·.extra.isSome) then missing c n "tasks"
-  if fits.any (·.changes) then
-    if let some (.builtin b) := on then if b.elem?.isSome then missing c n "places"
   match fits, es with
   | [], [] => missing c n "engine"
   | [e], _ =>
@@ -245,7 +243,7 @@ def counted (k : Callee) (args : List Given) (damaged : Bool) : Judge St Callee 
     return k
   | target =>
     let names := args.filterMap (·.name)
-    if let ((x, at_) :: _, .nothing) := (names, k.makes) then .refuse (.namedArg x) ⟨c.site.piece, .name at_⟩
+    if let ((x, at_) :: _, .nothing) := (names, k.makes) then .refuse (.namedArg x none) ⟨c.site.piece, .name at_⟩
     let given := args.length - names.length
     if !damaged && (given < k.least || (k.rest.isNone && given > k.params.length)) then
       .refuse (.argCount k.least (if k.rest.isNone then some k.params.length else none) given) (c.at_ n)
@@ -264,7 +262,7 @@ where
     | g :: gs, seen => match g.name with
       | none => .refuse (.unnamedField (k.fields.map (·.1))) (c.at_ g.node)
       | some (x, at_) => do
-        if !k.fields.any (·.1 == x) then .refuse (.namedArg x) ⟨c.site.piece, .name at_⟩
+        if !k.fields.any (·.1 == x) then .refuse (.namedArg x (some (k.fields.map (·.1)))) ⟨c.site.piece, .name at_⟩
         if seen.contains x then .refuse (.duplicate x) ⟨c.site.piece, .name at_⟩
         named k gs (x :: seen)
 

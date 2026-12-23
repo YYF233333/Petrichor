@@ -55,7 +55,7 @@ fault ConnectFailed     | 3.4.1   | the engine refuses a connection
 fault ConstructFailed   | 3.1.2   | T(v) of a Variant that holds a value of which T has no constructor
 fault CyclicOrder       | 4.4.3   | an order of two values whose containers hold themselves, with nothing that decides it
 fault DelaySeconds      | 5.3.4   | Task.delay of a negative or infinite time, or without a scene tree of this thread
-fault ElementType       | 6.1.2   | an item of a shared container is not of the element type
+fault ElementType       | 6.1.2   | an item of a shared container is not of the element type, or None is looked for in a dictionary that has both the empty value and an empty object as keys
 fault EmptyContainer    | 4.5.1   | an item is asked of an empty container
 fault EmptyTasks        | 5.3.4   | Task.any([])
 fault EncodeFailed      | 6.4.1   | a value cannot be encoded
@@ -108,7 +108,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.1.1.2 | conv NodePath to String -> String | ask text.of_path(#0) | -
 3.1.1.3 | conv S? to T?, S to T -> T? | case #0 { None() -> make T? None, Some(x) -> make T? Some(conv x) } | those of S to T
 3.1.1.3 | conv S to T?, one level more -> T? | make T? Some(conv #0) | those of S to T
-3.1.1.3 | conv X to Variant?, X a type parameter with Native -> Variant? | direct value.native_option(#0) | EncodeFailed
+3.1.1.3 | conv X to Variant?, X a type parameter with Native -> Variant? | ask value.native_option(#0) | EncodeFailed
 3.1.1.4 | conv Result[A, E] to Result[B, F] -> Result[B, F] | case #0 { Ok(x) -> make Ok(conv x), Err(e) -> make Err(conv e) } | those of the arms
 3.1.1.5 | conv T to Variant -> Variant | ask variant.of(#0) | EncodeFailed
 3.1.1.5 | conv Array[T] to Array -> Array | ask container.bare(#0) | EncodeFailed
@@ -128,10 +128,10 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 # of a Basis, a Quaternion or a Transform2D; core/variant/variant_construct.cpp:264-289 and
 # variant.cpp:560-890, 6b1d992).
 3.1.2 | T(v), v a Variant -> T | ask variant.construct(#0) | FloatToInt ConstructFailed
-3.1.2 | Variant(x) -> Variant | direct value.encode(#0) | EncodeFailed
-3.1.2 | Array(x) -> Array | direct value.encode_array(#0) | EncodeFailed
-3.1.2 | Dictionary(x) -> Dictionary | direct value.encode_dict(#0) | EncodeFailed
-3.1.2 | T.try_from(v) -> Result[T, ConversionError] | direct value.decode(#0) | those of a default expression of T
+3.1.2 | Variant(x) -> Variant | ask value.encode(#0) | EncodeFailed
+3.1.2 | Array(x) -> Array | ask value.encode_array(#0) | EncodeFailed
+3.1.2 | Dictionary(x) -> Dictionary | ask value.encode_dict(#0) | EncodeFailed
+3.1.2 | T.try_from(v) -> Result[T, ConversionError] | ask value.decode(#0) | those of a default expression of T
 3.1.3.1 | x is T, x a Variant -> bool | case ask variant.as(#0) { None() -> false, Some(y) -> true } | -
 3.1.3.1 | x as T, x a Variant -> T? | ask variant.as(#0) | -
 3.1.3.2 | x is C, x as C, x of an engine type -> C? | ask object.as(#0), with a case for is | -
@@ -193,8 +193,8 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.1 | op ==(Vector2, Vector2), and the other types of the engine without identity -> bool | Vector2.eq.Vector2(#0, #1), by the rule | -
 3.5.1 | op ==(T?, None) -> bool | case borrow #0 { None() -> true, Some(x) -> false } | -
 3.5.1 | op ==(Variant, null) -> bool | variant.isNil(#0) | -
-3.5.1 | op ==(T, T), T with parts or a type parameter -> bool | direct value.eq(#0, #1) | -
-3.5.1 | op ==(Variant, T), T native -> bool | direct value.eq(#0, ask variant.of(copy #1)) | -
+3.5.1 | op ==(T, T), T with parts or a type parameter -> bool | ask value.eq(#0, #1) | -
+3.5.1 | op ==(Variant, T), T native -> bool | ask value.eq(#0, ask variant.of(copy #1)) | -
 3.5.1 | op !=(A, B) -> bool | notBool(A == B) | -
 3.5.1 | op <(int, int) -> bool | ltInt(#0, #1) | -
 3.5.1 | op <=(int, int) -> bool | leInt(#0, #1) | -
@@ -206,13 +206,13 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.1 | op <(String, String) -> bool | text.less(#0, #1) | -
 3.5.1 | op <=(String, String) -> bool | notBool(text.less(#1, #0)) | -
 3.5.1 | op <(Vector2, Vector2), and the other types the engine orders -> bool | Vector2.lt.Vector2(#0, #1), by the rule | -
-3.5.1 | op <(T, T), T with parts or a type parameter -> bool | direct value.less(#0, #1) | CyclicOrder
-3.5.1 | op <=(T, T), T with parts or a type parameter -> bool | direct value.at_most(#0, #1) | CyclicOrder
+3.5.1 | op <(T, T), T with parts or a type parameter -> bool | ask value.less(#0, #1) | CyclicOrder
+3.5.1 | op <=(T, T), T with parts or a type parameter -> bool | ask value.at_most(#0, #1) | CyclicOrder
 3.5.1 | op >(A, B), >=(A, B) -> bool | B < A, B <= A on the operands already evaluated | -
 3.5.1 | op in(T, Array[S]) -> bool | notBool(ltInt(direct array.find(#1, #0, 0), 0)) | -
 3.5.1 | op in(T, PackedInt32Array) -> bool | ask PackedInt32Array.has(#1, #0), by the rule | -
 3.5.1 | op in(T, [a, b]), a literal -> bool | evaluate #0, a, b into names, then == from left to right with or | -
-3.5.1 | op in(K, Dictionary[K, V]) -> bool | case direct dict.find(#1, #0) { None() -> false, Some(k) -> true } | -
+3.5.1 | op in(K, Dictionary[K, V]) -> bool | case @dict.key(#1, #0) { None() -> false, Some(k) -> true } | ElementType
 3.5.1 | op in(Variant, Dictionary) -> bool | ask dict.raw.has(#1, #0) | -
 3.5.1 | op in(String, String) -> bool | ask String.contains(#1, #0), by the rule | -
 3.5.1 | op in(StringName, Object) -> bool | ask object.handles(#1, #0) | ObjectFreed
@@ -252,7 +252,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.2.2 | Array[T].size() -> int | @array.size(#0) | -
 3.5.2.2 | Array[T].is_empty() -> bool | eqInt(@array.size(#0), 0) | -
 3.5.2.2 | Array[T].clear() -> () | ask array.swap_all(#0, ask array.new()); the old items go with the result | ReadOnly
-3.5.2.2 | Array[T].hash() -> int | direct value.hash(#0) | -
+3.5.2.2 | Array[T].hash() -> int | ask value.hash(#0) | -
 4.5.1 | Array[T].assign(Array[S]) -> () | direct array.assign(#0, #1) | ReadOnly ElementType
 3.5.2.2 | Array[T].append(T), push_back(T) -> () | ask array.push(#0, #1) | ReadOnly
 3.5.2.2 | Array[T].push_front(T) -> () | ask array.insert(#0, 0, #1) | ReadOnly
@@ -280,8 +280,8 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 4.5.1 | Array[T].reverse() -> () | direct array.reverse(#0) | ReadOnly
 4.5.1 | Array[T].bsearch(T, bool = true) -> int | direct array.bsearch(#0, #1, #2) | CyclicOrder
 4.5.1 | Array[T].bsearch_custom(T, func(T, T) -> bool, bool = true) -> int | direct array.bsearch_custom(#0, #1, #2, #3) | -
-4.5.1 | Array[T].duplicate(bool = false) -> Array[T] | ask array.duplicate(#0), or direct value.deep_copy(#0) for true | -
-4.5.1 | Array[T].duplicate_deep(int = 1) -> Array[T] | direct value.deep_copy_resources(#0, #1) | -
+4.5.1 | Array[T].duplicate(bool = false) -> Array[T] | ask array.duplicate(#0), or ask value.deep_copy(#0) for true | -
+4.5.1 | Array[T].duplicate_deep(int = 1) -> Array[T] | ask value.deep_copy_resources(#0, #1) | -
 4.5.1 | Array[T].slice(int, int = size(), int = 1, bool = false) -> Array[T] | direct array.slice(#0, #1, #2, #3, #4) | StepZero
 4.5.1 | Array[T].map(func(T) -> U) -> Array[U] | direct array.map(#0, #1) | -
 4.5.1 | Array[T].filter(func(T) -> bool) -> Array[T] | direct array.filter(#0, #1) | -
@@ -296,14 +296,14 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.2.1 | [a, b] -> Array[T] | evaluate a, b into names, ask array.new(), then ask array.push of each | -
 
 ## Dictionary[K, V]
-4.5.1 | Dictionary[K, V][k] -> V | direct dict.at(#0, #1) | KeyMissing
-4.5.1 | Dictionary[K, V][k] = v -> () | direct dict.set(#0, #1, #2) | ReadOnly
-4.5.1 | Dictionary[K, V].set(K, V) -> bool | direct dict.set(#0, #1, #2), then true | ReadOnly
-4.3.2 | Dictionary[K, V][k] op= v -> () | direct dict.lock(#0, #1), direct dict.at with the key it gave, the operator, direct dict.set with it | KeyMissing ReadOnly
-4.5.1 | Dictionary[K, V].get(K) -> V? | direct dict.get(#0, #1) | -
-4.5.1 | Dictionary[K, V].get(K, V) -> V | case direct dict.get(#0, #1) { Some(x) -> x, None() -> #2 } | -
-4.5.1 | Dictionary[K, V].get_or_add(K, V) -> V | direct dict.get_or_put(#0, #1, #2) | ReadOnly
-4.5.1 | Dictionary[K, V].get_or_add(K) -> V | direct dict.get_or_add(#0, #1) | ReadOnly
+4.5.1 | Dictionary[K, V][k] -> V | direct dict.at(#0, #1) | KeyMissing ElementType
+4.5.1 | Dictionary[K, V][k] = v -> () | direct dict.set(#0, #1, #2) | ReadOnly ElementType
+4.5.1 | Dictionary[K, V].set(K, V) -> bool | direct dict.set(#0, #1, #2), then true | ReadOnly ElementType
+4.3.2 | Dictionary[K, V][k] op= v -> () | direct dict.lock(#0, #1), direct dict.at with the key it gave, the operator, direct dict.set with it | KeyMissing ElementType ReadOnly
+4.5.1 | Dictionary[K, V].get(K) -> V? | direct dict.get(#0, #1) | ElementType
+4.5.1 | Dictionary[K, V].get(K, V) -> V | case direct dict.get(#0, #1) { Some(x) -> x, None() -> #2 } | ElementType
+4.5.1 | Dictionary[K, V].get_or_add(K, V) -> V | direct dict.get_or_put(#0, #1, #2) | ReadOnly ElementType
+4.5.1 | Dictionary[K, V].get_or_add(K) -> V | direct dict.get_or_add(#0, #1) | ReadOnly ElementType
 3.5.2.2 | Dictionary[K, V].size() -> int | @dict.size(#0) | -
 3.5.2.2 | Dictionary[K, V].is_empty() -> bool | eqInt(@dict.size(#0), 0) | -
 3.5.2.2 | Dictionary[K, V].clear() -> () | ask dict.swap_all(#0, ask dict.new()); the old entries go with the result | ReadOnly
@@ -311,15 +311,15 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 4.5.1 | Dictionary[K, V].sort() -> () | direct dict.sort(#0) | ReadOnly CyclicOrder
 4.5.1 | Dictionary[K, V].merge(Dictionary[J, U], bool = false) -> () | direct dict.merge(#0, #1, #2) | ReadOnly ElementType
 4.5.1 | Dictionary[K, V].merged(Dictionary[J, U], bool = false) -> Dictionary[K, V] | direct dict.merge on ask dict.duplicate(#0) | ElementType
-4.5.1 | Dictionary[K, V].has(K) -> bool | case direct dict.find(#0, #1) { None() -> false, Some(k) -> true } | -
-4.5.1 | Dictionary[K, V].has_all(Array[K]) -> bool | direct dict.has_all(#0, #1) | -
-4.5.1 | Dictionary[K, V].find_key(S) -> K? | direct dict.find_key(#0, #1) | -
-4.5.1 | Dictionary[K, V].erase(K) -> bool | direct dict.erase(#0, #1) | ReadOnly
-3.5.2.2 | Dictionary[K, V].hash() -> int | direct value.hash(#0) | -
-3.5.2.2 | Dictionary[K, V].keys() -> Array[K] | direct dict.keys(#0) | -
-3.5.2.2 | Dictionary[K, V].values() -> Array[V] | direct dict.values(#0) | -
-4.5.1 | Dictionary[K, V].duplicate(bool = false) -> Dictionary[K, V] | ask dict.duplicate(#0), or direct value.deep_copy(#0) for true | -
-4.5.1 | Dictionary[K, V].duplicate_deep(int = 1) -> Dictionary[K, V] | direct value.deep_copy_resources(#0, #1) | -
+4.5.1 | Dictionary[K, V].has(K) -> bool | case @dict.key(#0, #1) { None() -> false, Some(k) -> true } | ElementType
+4.5.1 | Dictionary[K, V].has_all(Array[K]) -> bool | direct dict.has_all(#0, #1) | ElementType
+4.5.1 | Dictionary[K, V].find_key(S) -> K? | direct dict.find_key(#0, #1) | ElementType
+4.5.1 | Dictionary[K, V].erase(K) -> bool | direct dict.erase(#0, #1) | ReadOnly ElementType
+3.5.2.2 | Dictionary[K, V].hash() -> int | ask value.hash(#0) | -
+3.5.2.2 | Dictionary[K, V].keys() -> Array[K] | ask dict.keys(#0) | ElementType
+3.5.2.2 | Dictionary[K, V].values() -> Array[V] | ask dict.values(#0) | ElementType
+4.5.1 | Dictionary[K, V].duplicate(bool = false) -> Dictionary[K, V] | ask dict.duplicate(#0), or ask value.deep_copy(#0) for true | -
+4.5.1 | Dictionary[K, V].duplicate_deep(int = 1) -> Dictionary[K, V] | ask value.deep_copy_resources(#0, #1) | -
 3.5.2.2 | Dictionary[K, V].recursive_equal(Dictionary, int) -> bool | ask Dictionary.recursive_equal(#0, #1, #2), by the rule | -
 4.4.4 | Dictionary[K, V].make_read_only() -> () | ask dict.freeze(#0) | -
 3.5.2.2 | Dictionary[K, V].is_read_only() -> bool | notBool(@dict.writable(#0)) | -
@@ -355,8 +355,8 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 4.5.2 | for x in String -> () | join over a counter, ask text.at(#0, i) | -
 4.5.2 | for x in Array[T] -> () | join over a counter, @array.size and copy @array.at read again each round | ElementType
 4.5.2 | for x in P, a packed array -> () | join over a counter, @packed.size and @packed.at read again each round | -
-4.5.2 | for x in Dictionary[K, V] -> () | direct dict.keys(#0), then as an array | -
-4.5.2 | for x in Object -> () | dispatch of _iter_init, _iter_next and _iter_get, or ask object.call for an object known by its class only, with a new array of one item each round | BoxChanged ObjectFreed
+4.5.2 | for x in Dictionary[K, V] -> () | ask dict.keys(#0), then as an array | ElementType
+4.5.2 | for x in Object -> () | dispatch of _iter_init, _iter_next and _iter_get, or ask object.call for a class of another language that has them, with a new array of one item each round | BoxChanged ObjectFreed
 4.5.2 | for x: T in source, an item of another type -> () | the conversion, or the test as x as T, None raises CastFailed | CastFailed
 
 ## Global functions
@@ -365,8 +365,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.3 | len(Array[T]), len(Dictionary[K, V]), len(P) -> int | @array.size(#0), @dict.size(#0), @packed.size(#0) | -
 3.5.3 | char(int) -> String | ask text.char(#0) | CharCode
 3.5.3 | ord(String) -> int | ask text.ord(#0) | OrdLength
-3.5.3 | str(a, b, ...) -> String | direct value.text of each, joined by ask text.concat | those of _to_string
-6.4.2 | str of a value with texts in it -> String | value.text shows what is inside by direct value.text_inside, which gives a text by ask text.quoted, after & or ^ for a name or path | -
+3.5.3 | str(a, b, ...) -> String | ask value.text of each, joined by ask text.concat | those of _to_string
 3.5.3 | print(a, b, ...) -> () | the text of str, then ask rt.print | those of _to_string
 3.5.3 | print_debug(a, b, ...) -> () | the text of str, then ask rt.print_debug(site, ...) | those of _to_string
 3.5.3 | print_stack() -> () | ask rt.print_stack(site) | -

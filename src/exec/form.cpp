@@ -218,6 +218,7 @@ public:
 				if (x.args.empty()) {
 					static const std::pair<const char *, std::pair<ValueKind, uint32_t>> SCALARS[] = {
 						{ "int", { ValueKind::INT, width::INT } },
+						{ "float", { ValueKind::FLOAT, width::FLOAT } },
 						{ "Fault", { ValueKind::FAULT, width::FAULT } },
 						{ "Reason", { ValueKind::REASON, width::REASON } },
 						{ "Site", { ValueKind::SITE, width::SITE } },

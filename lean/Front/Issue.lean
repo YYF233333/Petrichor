@@ -115,6 +115,17 @@ inductive Mount where
   | clash (names : List NameId)
   deriving DecidableEq, Repr, Inhabited
 
+/-- Why nothing can be taken out of a value one by one. -/
+inductive NoItems where
+  /-- `for x in e`, where the type has no items. -/
+  | loop
+  /-- `for x in e`, where the object has no such method. It is a text, since a name that no file
+  writes has no number. -/
+  | lacks (method : String)
+  /-- `e[i]` -/
+  | subscript
+  deriving DecidableEq, Repr, Inhabited
+
 inductive Issue where
   -- Names (§2.3, §2.4)
   | undeclared (name : NameId)
@@ -212,9 +223,9 @@ inductive Issue where
   -- Calls (§3.3, §3.5.4)
   | notCallable (type : Ty)
   | argCount (min : Nat) (max : Option Nat) (got : Nat)
-  /-- `name = value` where arguments have no names, or a place for them that is
-  no field of the class. -/
-  | namedArg (name : NameId)
+  /-- An argument by name where there is none of that name: `fields` are those that a struct or
+  an enum's value has, `none` for a function, whose arguments have no names. -/
+  | namedArg (name : NameId) (fields : Option (List NameId))
   /-- An argument or a pattern for a field of a struct or a case that does not
   name it (§2.1.2, §3.8). `names` are the fields. -/
   | unnamedField (names : List NameId)
@@ -247,7 +258,7 @@ inductive Issue where
   /-- The end can be reached without a value. -/
   | noReturn (wants : Ty)
   | outsideLoop
-  | notIterable (type : Ty)
+  | notIterable (type : Ty) (why : NoItems := .loop)
   /-- The types at a loop's head do not settle (§3.7.2). -/
   | loopTypes (names : List NameId)
   -- Constants (§3.6.3)
@@ -356,7 +367,7 @@ def code : Issue → String
   | .badTarget _ => "bad_target"
   | .notCallable _ => "not_callable"
   | .argCount .. => "arg_count"
-  | .namedArg _ => "named_arg"
+  | .namedArg .. => "named_arg"
   | .unnamedField _ => "unnamed_field"
   | .missingFields _ => "missing_fields"
   | .overload .. => "overload"
@@ -376,7 +387,7 @@ def code : Issue → String
   | .returnsNothing _ => "returns_nothing"
   | .noReturn _ => "no_return"
   | .outsideLoop => "outside_loop"
-  | .notIterable _ => "not_iterable"
+  | .notIterable .. => "not_iterable"
   | .loopTypes _ => "loop_types"
   | .notConst => "not_const"
   | .constFails => "const_fails"
@@ -404,7 +415,7 @@ def stands : Issue → Stands
   | .undeclared _ | .undeclaredType .. | .noMember .. | .unknownMember .. | .ambiguousMember _ | .notPub _
   | .duplicate _ | .inherited _
   | .taken _ | .reserved _ | .needsType _ | .annotation .. | .modifier .. | .signature ..
-  | .override .. | .parentsClash _ | .enumOverflow | .namedArg _ | .leaks _ | .onreadyExport
+  | .override .. | .parentsClash _ | .enumOverflow | .namedArg .. | .leaks _ | .onreadyExport
   | .unassigned _ | .emptySlot _ | .twoMeanings _ | .laterCase _ => .name
   | .noUnary .. => .operator
   | .noOperator .. | .lacks .. => .nodeOrOperator

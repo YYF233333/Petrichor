@@ -532,12 +532,13 @@ theorem found_le (op : DictOp) (t : Ty) (g : EarlyPairs ps qs) (k : Early x y) (
     | get => exact .known ⟨.some a.2, .same⟩
     | read => exact .known ⟨a.2, .same⟩
     | set => exact store_le name .same (pairSet g i a.1 v)
+    | put => exact store_le name (.some a.2) (pairSet g i a.1 v)
     | erase => exact store_le name .same (erasePair g i)
     | ensure | putIfAbsent => exact .known ⟨a.2, .dict g⟩
     | _ => exact same _
   · simp only [e]
     cases op with
-    | set => exact store_le name .same (addPair g k v)
+    | set | put => exact store_le name .same (addPair g k v)
     | putIfAbsent => exact store_le name v (addPair g k v)
     | ensure =>
       exact (reflexive (R := Eq) (fun _ => rfl) (defaultValue name t)).bind fun _ _ a => by

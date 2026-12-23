@@ -32,13 +32,16 @@ func _write_reports() -> void:
 	var file := FileAccess.open("res://reports.txt", FileAccess.WRITE)
 	file.store_string(reports)
 	file.close()
+	file = FileAccess.open("res://scenes.txt", FileAccess.WRITE)
+	file.store_string("\n".join(PetExecTest.compare_scenes()))
+	file.close()
 	get_tree().quit()
 
 
 func _run() -> void:
 	await scanned()
 	EditorInterface.set_main_screen_editor("Script")
-	for test: Callable in [names, typing, other_files, colors, formatting, late, behind, other_script_changes, saving]:
+	for test: Callable in [names, typing, other_files, colors, formatting, late, behind, other_script_changes, kept, open_scene, binary_scene, saving]:
 		await test.call()
 	print("%d failures" % failures)
 	get_tree().quit(int(failures > 0))
@@ -218,6 +221,88 @@ func other_script_changes() -> void:
 	await open("res://player.pet")
 	await frames(20)
 	check(not message(player), "and found when it has its name again: %s" % message(player))
+
+
+# A scene counts as it stands in the scene editor.
+func open_scene() -> void:
+	EditorInterface.open_scene_from_path("res://arena.tscn")
+	await frames(10)
+	var root := EditorInterface.get_edited_scene_root()
+	EditorInterface.set_main_screen_editor("Script")
+	var code := await open("res://arena.pet")
+	await check_shown(code, "", "a node of the scene")
+	var undo := get_undo_redo()
+	undo.create_action("Rename Title")
+	undo.add_do_property(root.get_node("Title"), "name", "Heading")
+	undo.add_undo_property(root.get_node("Title"), "name", "Title")
+	undo.commit_action()
+	await frames(20)
+	check(message(code).contains("Title"), "the node has another name in the scene editor: %s" % message(code))
+	check("res://arena.tscn" in EditorInterface.get_unsaved_scenes(), "which nobody has saved")
+	undo.get_history_undo_redo(undo.get_object_history_id(root)).undo()
+	undo.emit_signal("version_changed") # As the editor's own command does.
+	await frames(20)
+	check(not message(code), "and has its name again: %s" % message(code))
+
+
+# The engine reads what is no text.
+func binary_scene() -> void:
+	var code := await open("res://gate.pet")
+	for name: String in ["Window", "Door"]:
+		var root := Node2D.new()
+		root.set_script(load("res://gate.pet"))
+		var child := Node2D.new()
+		child.name = name
+		root.add_child(child)
+		child.owner = root
+		var scene := PackedScene.new()
+		check(scene.pack(root) == OK and ResourceSaver.save(scene, "res://gate.scn") == OK, "a scene with a %s is saved" % name)
+		root.free()
+		# The engine sees by the second whether a file has changed
+		# (drivers/windows/file_access_windows.cpp:445-450; 6b1d992).
+		await get_tree().create_timer(1.1).timeout
+		EditorInterface.get_resource_filesystem().scan()
+		await scanned()
+		await frames(60)
+		check(message(code).contains("Door") == (name == "Window"), "the script knows it: %s" % message(code))
+
+
+# The lines of a scene or resource file, without the ids that the engine gives, in any order:
+# it writes the properties of a script in an order of its own.
+func lines_of(path: String) -> PackedStringArray:
+	var ids := RegEx.create_from_string(' (uid|unique_id|load_steps)=("[^"]*"|[0-9]+)')
+	var lines := ids.sub(FileAccess.get_file_as_string(path), "", true).split("\n", false)
+	lines.sort()
+	return lines
+
+
+func check_kept(path: String, before: PackedStringArray, what: String) -> void:
+	var after := lines_of(path)
+	for line in before:
+		check(before.count(line) == after.count(line), "%s keeps %s" % [what, line])
+	for line in after:
+		check(line in before, "%s gets no %s" % [what, line])
+
+
+# What is stored for a script outlives the editor, whatever is wrong with the script.
+func kept() -> void:
+	var scene := lines_of("res://kept/kept.tscn")
+	var resource := lines_of("res://kept/item.tres")
+	EditorInterface.open_scene_from_path("res://kept/kept.tscn")
+	await frames(10)
+	check(EditorInterface.save_scene() == OK, "a scene is saved")
+	check_kept("res://kept/kept.tscn", scene, "the scene")
+	check(ResourceSaver.save(load("res://kept/item.tres"), "res://kept/item.tres") == OK, "a resource is saved")
+	check_kept("res://kept/item.tres", resource, "the resource")
+	# Now without its error.
+	var code := await open("res://kept/no_syntax.pet")
+	code.text = code.text.replace("= (", "= 1.0")
+	await shown(code)
+	EditorInterface.get_script_editor().save_all_scripts()
+	await frames(30)
+	check(EditorInterface.save_scene() == OK, "the scene is saved again")
+	check_kept("res://kept/kept.tscn", scene, "after the repair of a script the scene")
+	EditorInterface.set_main_screen_editor("Script")
 
 
 func saving() -> void:
