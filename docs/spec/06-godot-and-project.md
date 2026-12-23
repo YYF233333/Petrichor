@@ -121,7 +121,7 @@
 ## 6.4 显式数据编解码与文本显示
 
 ### 6.4.1 `Variant(x)` 编码与 `T.try_from(v)` 解码
-`Variant(x)` 按 `x` 的静态类型 `T` 编码。`Array(xs) -> Array`、`Dictionary(d) -> Dictionary` 取相应裸数据容器。`T.try_from(v) -> Result[T, ConversionError]` 按目标 `T` 解码。两方向均要求 `data(T)` 成立，否则报编译错误。递归声明按 §3.6.1 求解，各构造的条件如下。
+`Variant(x)` 按 `x` 的静态类型 `T` 编码。`xs` 为数组、`d` 为字典时，`Array(xs) -> Array`、`Dictionary(d) -> Dictionary` 取相应裸数据容器。由 `Packed*Array` 或 `Variant` 构造 `Array` 不是编码，见 §3.1.2。`T.try_from(v) -> Result[T, ConversionError]` 按目标 `T` 解码。两方向均要求 `data(T)` 成立，否则报编译错误。递归声明按 §3.6.1 求解，各构造的条件如下。
 
 - 原生种类、裸容器、`Packed*Array`、`Variant`、无载荷枚举与对象视图均具备 `data`。
 - `U?` 与 `Array[U]` 要求 `data(U)`。`Dictionary[K, V]` 要求 `data(K)` 与 `data(V)`。编码资格不要求原样共享。

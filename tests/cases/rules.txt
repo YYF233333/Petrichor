@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint fa61337e7427. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 1f6aee92a4a0. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 14908b6e29f3 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。恰好以两个井号  ##  起头的注释可作为紧邻下一项声明
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -357,9 +357,11 @@
 3.1.1.5 378599fe0d55 跨界原生目标  ：交给裸  Variant  时，源类型须具备 §6.1 的原生跨界表示。 T? → Variant
 3.1.2a 640b13f661f4 T(e) ：显式类型构造或数值/文本转换（如  float(x) ； x  能赋给目标类型时，就是这次赋值转换，如枚举值
 3.1.2b 1d4c543d21ef int(s)  与  float(s)  按引擎的  to_int()  与  to_float()  读字符串。读不出
-3.1.2c 038b3451eba6 T(v)  的  v  为  Variant  时，按其中实际装着的值选构造，结果与静态就知道它的类型时相同。例如  i
-3.1.2d 3632b17b6b12 Variant(e) 、 Array(e) 、 Dictionary(e) ：按 §6.4 显式将语言复合数据编码为宿主
-3.1.2e c1e62fbbb9ce T.try_from(v) ：按 §1.4.2 确定完整目标类型  T ，从  Variant  按 §6.4.1 解码
+3.1.2c ca74dc936308 T(v)  的  v  为  Variant  时，按其中实际装着的值选构造，结果与静态就知道它的类型时相同。例如  i
+3.1.2d 5d4a26695b45 换容器种类  ： Array(p)  的  p  为  Packed Array ，或  Packed Array(xs
+3.1.2e 9e159dd82869 数据编码  ： Variant(e) ，以及  xs  为数组、 d  为字典时的  Array(xs) 、 Dicti
+3.1.2f 84b6dd825c34 Array(e)  属于上面哪一种，只看  e  的静态类型。 e  为  Variant  时是  T(v) ，为
+3.1.2g c1e62fbbb9ce T.try_from(v) ：按 §1.4.2 确定完整目标类型  T ，从  Variant  按 §6.4.1 解码
 3.1.3 32bcb1df9393 视图测试与安全转型（ e is T  /  e as T ） 目标  T  必须是非可空且非  void  的具体类型或
 3.1.3a 4fd3839f3632 S  无可空外层且已证  S ⊑ T    恒为  true （不探活）   类型为    T   ，原样保留句柄（即使
 3.1.3b bfaba1abc82c S  含一层或多层可空外层（最内层为  U ）   动态逐层验非空，全非空再测  U    类型为    T?   ；任
@@ -852,7 +854,7 @@
 6.3.4a 465f89356244 原生  Signal  往返  ：信号出境为原生  Signal  后仅保留  (对象标识, 信号名) ，不再携带脚本绑
 6.3.4b 17ad3daa1354 连接状态与延迟投递  ：有签名  connect  /  disconnect  /  emit  返回  void （
 6.3.4c 5ac2a4eb91dc 宿主等待票据隔离与计时器防伪  ：在宿主信号上执行  Task.of  /  await  时，  每张等待票必须拥有独
-6.4.1 9b0a87634350 Variant(x)  编码与  T.try_from(v)  解码  Variant(x)  按  x  的静态类型
+6.4.1 2473d456e4b6 Variant(x)  编码与  T.try_from(v)  解码  Variant(x)  按  x  的静态类型
 6.4.1a 1dba69e9342d 原生种类、裸容器、 Packed Array 、 Variant 、无载荷枚举与对象视图均具备  data 。
 6.4.1b c966aa76d3e7 U?  与  Array[U]  要求  data(U) 。 Dictionary[K, V]  要求  data(K)
 6.4.1c 0cb4e56444c3 结构体、带载荷枚举和  Result  要求全部字段及每个分支的全部载荷均具备  data ，包括当前未选中的分支。

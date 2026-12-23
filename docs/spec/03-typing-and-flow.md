@@ -25,8 +25,10 @@
 ### 3.1.2 显式转换与编解码
 - `T(e)`：显式类型构造或数值/文本转换（如 `float(x)`；`x` 能赋给目标类型时，就是这次赋值转换，如枚举值的 `int(Mode.LOW)`；`int(f)` 对浮点向零截断，交付前核验结果有限且落在 `[-2^63, 2^63)` 内，非有限或越界报 `ProgramError`；`E(n)` 核验封闭枚举值域；结构体/原生数学值构造）。
 - `int(s)` 与 `float(s)` 按引擎的 `to_int()` 与 `to_float()` 读字符串。读不出数字时得 `0`，不报错。例如 `int("abc")` 得 `0`，`int("1e3")` 得 `13`，`float("1e3")` 得 `1000.0`。
-- `T(v)` 的 `v` 为 `Variant` 时，按其中实际装着的值选构造，结果与静态就知道它的类型时相同。例如 `int(data["hp"])` 装着 `3.0` 时得 `3`，装着 `"12"` 时得 `12`。`T` 为 `int`、`float`、`bool`、`String`、`StringName`、`NodePath` 或原生数学值类型（如 `Color(data["tint"])`）。没有相应构造就报 `ProgramError`，如 `int(null)`。
-- `Variant(e)`、`Array(e)`、`Dictionary(e)`：按 §6.4 显式将语言复合数据编码为宿主数据表示。
+- `T(v)` 的 `v` 为 `Variant` 时，按其中实际装着的值选构造，结果与静态就知道它的类型时相同。例如 `int(data["hp"])` 装着 `3.0` 时得 `3`，装着 `"12"` 时得 `12`。`T` 为 `int`、`float`、`bool`、`String`、`StringName`、`NodePath`、原生数学值类型（如 `Color(data["tint"])`）、`Array`、`Dictionary` 或 `Packed*Array`（如 `PackedStringArray(data["names"])`）。没有相应构造就报 `ProgramError`，如 `int(null)`。
+- **换容器种类**：`Array(p)` 的 `p` 为 `Packed*Array`，或 `Packed*Array(xs)` 的 `xs` 为数组时，用引擎的构造。各项依次放进一个新容器，源容器不变，也不与它共享。例如 `Array(text.split(","))` 得到新的 `Array`。
+- **数据编码**：`Variant(e)`，以及 `xs` 为数组、`d` 为字典时的 `Array(xs)`、`Dictionary(d)`，按 §6.4 将语言复合数据编码为宿主数据表示。编码不换容器种类，如 `Variant(p)` 里装的仍是那个 `Packed*Array`。
+- `Array(e)` 属于上面哪一种，只看 `e` 的静态类型。`e` 为 `Variant` 时是 `T(v)`，为 `Packed*Array` 时是换容器种类，为数组时是数据编码。因此 `v` 装着 `Array` 时，`Array(v)` 得到同一个数组。`v` 装着 `PackedStringArray` 时，`Array(v)` 得到新的数组。
 - `T.try_from(v)`：按 §1.4.2 确定完整目标类型 `T`，从 `Variant` 按 §6.4.1 解码为 `Result[T, ConversionError]`。例如 `int??.try_from(v)` 的结果为 `Result[int??, ConversionError]`。
 
 ### 3.1.3 视图测试与安全转型（`e is T` / `e as T`）
