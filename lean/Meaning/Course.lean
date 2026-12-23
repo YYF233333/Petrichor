@@ -506,4 +506,122 @@ theorem Program.same_steps (p : Program) (start : Reach) (w : World) (names : Na
     p.Same start (p.form.meaning w names) (fun n => p.form.meaning w names (n + more)) := fun h =>
   ⟨fun _ n => ⟨n, Form.meaning_more p.steady w names (by omega) h⟩, fun _ n => ⟨n + more, List.prefix_rfl⟩⟩
 
+/-! ## Sameness goes on from one to the next
+
+A tree, its Core-E and its Core-K are the same if each is the same as the one before. This does not hold of any three functions
+from courses to records. One that comes to a second stop by itself, whatever the number of steps, has given control away twice for
+one move. No course is legal for it behind that, so it is the same as anything there, while its neighbours still differ. A `Form`
+goes on by a move alone (`Form.orderly`), and that is all that the one in the middle needs. -/
+
+/-- §4.1.3.1 -/
+def stopsIn (seen : List Seen) : Nat := (seen.filter fun s => !(s matches .told _)).length
+
+/-- §4.1.3.1 One stop for each move, and nothing is told behind the last one. -/
+def InOrder (moves : Nat) (seen : List Seen) : Prop :=
+  stopsIn seen ≤ moves ∧ (stopsIn seen = moves → seen = [] ∨ ∃ before s, seen = before ++ [s] ∧ stopsIn [s] = 1)
+
+theorem stopsIn_append (a b : List Seen) : stopsIn (a ++ b) = stopsIn a + stopsIn b := by simp [stopsIn]
+
+/-- §4.1.3.1 What has come to its last stop is the whole. -/
+theorem InOrder.whole {n : Nat} {r r' : List Seen} (o : InOrder n r') (h : r <+: r') (e : stopsIn r = n) : r' = r := by
+  obtain ⟨t, rfl⟩ := h
+  have none_ : stopsIn t = 0 := by have := o.1; rw [stopsIn_append] at this; omega
+  rcases o.2 (by rw [stopsIn_append]; omega) with h | ⟨before, s, h, one⟩
+  · simp_all
+  · rcases List.eq_nil_or_concat t with rfl | ⟨t', s', rfl⟩
+    · simp
+    · rw [List.concat_eq_append] at none_ h
+      rw [← List.append_assoc] at h
+      obtain ⟨_, h⟩ := List.append_inj' h rfl
+      injection h with h
+      subst h
+      rw [stopsIn_append, one] at none_
+      omega
+
+/-- §4.1.3.1 -/
+def Meaning.Orderly (m : Meaning) : Prop := ∀ n h, InOrder h.length (m n h)
+
+/-- §4.1.3.1 The session behind some moves: it is cut, and shows one stop less, or it is at a stop. -/
+def Session.Fine (moves : Nat) (s : Session) : Prop := InOrder moves s.seen
+
+theorem Session.goOn_fine {k : Nat} {s : Session} (h : stopsIn s.seen ≤ k) (r : Run (Except Out Value × State)) : (s.goOn r).Fine (k + 1) := by
+  have told (new : List Obs) : stopsIn (s.seen ++ new.map Seen.told) = stopsIn s.seen := by
+    rw [stopsIn_append]; simp [stopsIn]
+  unfold Session.goOn
+  cases (r.stop s.lines).1 with
+  | cut =>
+    have : stopsIn ((s.told (r.stop s.lines).2).at_ .cut).seen = stopsIn s.seen := told _
+    exact ⟨by omega, fun e => by omega⟩
+  | asks q w go | ends q w =>
+    refine ⟨?_, fun _ => .inr ⟨_, _, rfl, rfl⟩⟩
+    show stopsIn ((s.seen ++ _) ++ [_]) ≤ k + 1
+    rw [stopsIn_append]
+    refine Nat.add_le_add ?_ (Nat.le_refl 1)
+    show stopsIn (s.seen ++ List.map Seen.told _) ≤ k
+    rw [told]; exact h
+
+theorem Form.move_fine (F : Form) (n : Nat) {k : Nat} {s : Session} (h : s.Fine k) (m : Move) : (F.move n s m).Fine (k + 1) := by
+  have le : stopsIn s.seen ≤ k := h.1
+  have stay : s.Fine (k + 1) := ⟨by omega, fun e => by omega⟩
+  unfold Form.move
+  split
+  · exact stay
+  · have le : stopsIn (s.after m.reach).seen ≤ k := le
+    have stay : (s.after m.reach).Fine (k + 1) := stay
+    generalize s.after m.reach = s at le stay ⊢
+    cases m.what with
+    | enter => exact Session.goOn_fine le _
+    | answer i a =>
+      simp only [Form.take]
+      split
+      · exact Session.goOn_fine (s := { s with waiting := s.waiting.filter (·.1 != i) }) le _
+      · exact stay
+
+/-- §4.1.3.1 -/
+theorem Form.orderly (F : Form) (w : World) (names : Names) : (F.meaning w names).Orderly := by
+  intro n h
+  suffices ∀ (h : List Move) (k : Nat) (s : Session), s.Fine k → (h.foldl (F.move n) s).Fine (k + h.length) by
+    have := this h 0 { world := w, names, lines := w.log.toList } ⟨Nat.le_refl 0, fun _ => .inl rfl⟩
+    rw [Nat.zero_add] at this
+    exact this
+  intro h
+  induction h with
+  | nil => exact fun _ _ h => h
+  | cons m ms ih => intro k s h; have := ih _ _ (F.move_fine n h m); simpa [Nat.add_assoc, Nat.add_comm 1] using this
+
+/-- §4.1.2.1 A course that is legal for the one is legal for the other, as this shows the same up to each move. -/
+theorem Program.Course.same {p : Program} {start : Reach} {m m' : Meaning} {h : List Move} (c : p.Course start m h) (e : p.Same start m m')
+    (o : m'.Orderly) : p.Course start m' h := by
+  intro i lt
+  obtain ⟨n, legal⟩ := c i lt
+  have before : p.Course start m (h.take i) := by
+    intro j lt'
+    have : j < i ∧ j < h.length := by simp only [List.length_take] at lt'; omega
+    obtain ⟨n, l⟩ := c j this.2
+    exact ⟨n, by simpa [List.take_take, Nat.min_eq_left (Nat.le_of_lt this.1)] using l⟩
+  obtain ⟨k, begins⟩ := (e (h.take i)).1 before n
+  have at_ : stopsIn (m n (h.take i)) = i := by
+    have : handed (h.take i) (m n (h.take i)) = true := by
+      unfold Program.legal at legal
+      simp only at legal
+      split at legal <;> simp_all
+    simpa [handed, stopsIn, Nat.min_eq_left (Nat.le_of_lt lt)] using this
+  have same : m' k (h.take i) = m n (h.take i) :=
+    (o k (h.take i)).whole begins (by simpa [Nat.min_eq_left (Nat.le_of_lt lt)] using at_)
+  exact ⟨k, by rw [same]; exact legal⟩
+
+/-- §4.1.2.1 From the tree to Core-E and from there to Core-K. Only the one in the middle has to be orderly, as every `Form` is. -/
+theorem Program.Same.trans {p : Program} {start : Reach} {a b c : Meaning} (e : p.Same start a b) (f : p.Same start b c) (o : b.Orderly) :
+    p.Same start a c := by
+  intro h
+  constructor
+  · intro legal n
+    obtain ⟨j, one⟩ := (e h).1 legal n
+    obtain ⟨k, two⟩ := (f h).1 (legal.same e o) j
+    exact ⟨k, one.trans two⟩
+  · intro legal n
+    obtain ⟨j, one⟩ := (f h).2 legal n
+    obtain ⟨k, two⟩ := (e h).2 (legal.same f.symm o) j
+    exact ⟨k, one.trans two⟩
+
 end Meaning
