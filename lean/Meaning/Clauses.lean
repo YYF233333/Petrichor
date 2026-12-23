@@ -331,7 +331,7 @@ def missing : List (String × String) := [
   ("3.5.5.2", "interfaces, and properties that cannot be written"), ("3.5.5.3", "an option that is known to have a value"),
   ("3.6.1", "enums and type parameters"), ("3.6.1b", "enums and Result"), ("3.6.1c", "enums and Result"),
   ("3.6.1e", "what the engine then finds in such a dictionary"), ("3.6.2", "enums, Result and type parameters"),
-  ("3.6.3.1", "`preload`, constants of the engine, conditional expressions, and structs and methods in a constant"),
+  ("3.6.3.1", "`preload`, constants of the engine, conditional expressions, and the default that `resize` makes of a struct"),
   ("3.6.3.2", "enums and paths of `preload`, and which values are known when the program is compiled"),
   ("3.6.3.3a", "enums, Result, vectors and preloaded scripts"), ("3.6.3.3b", "preloaded resources"),
   ("3.7.1.1", "branches, loops and captures"), ("3.7.1.5b", "`break`, `continue`, and an option that is known to have a value"),

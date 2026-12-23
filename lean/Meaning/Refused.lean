@@ -21,7 +21,7 @@ def spelling : List String :=
     "E", "U", "make", "hp", "tool", "sig", "c", "Node2D", "PackedInt32Array",
     "has", "find", "rfind", "erase", "size", "k", "duplicate", "s",
     "position", "paused", "script", "_ready", "_process", "_get", "_own",
-    "Object", "RefCounted", "Resource", "Node", "Color", "get_class", "resource_name", "add_child", "is_stopped", "sample", "origin"]
+    "Object", "RefCounted", "Resource", "Node", "Color", "get_class", "resource_name", "add_child", "is_stopped", "sample", "origin", "bsearch"]
 def id (s : String) : Types.NameId := .ofNat (spelling.idxOf s)
 def text (n : Types.NameId) : String := spelling[n.toNat]?.getD "?"
 
@@ -43,6 +43,8 @@ structure Claims where
   method : String → Option Ty := fun _ => none
   /-- The type of an array literal. -/
   literal : Ty := .array item
+  /-- The struct that `S(...)` makes for the name `S`. -/
+  make : String → Option Types.DeclId := fun _ => none
 
 /-- The numbers of `super` and of the member in `super.m`, with parentheses or without. -/
 def superIn : Syntax.Expr → Option (UInt32 × UInt32 × Types.NameId)
@@ -94,12 +96,20 @@ def args (r : UInt32) : List Syntax.Arg → List Expr
   | [] => []
   | .value e :: es | .named _ _ e :: es => expr r e :: args r es
 
+def given (r : UInt32) : List Syntax.Arg → List Named
+  | [] => []
+  | .value _ :: es => given r es
+  | .named l n e :: es => let e := expr r e; .mk (.node (l.id - r)) n.name (.mk e .same e.ty) :: given r es
+
 def links (r : UInt32) (e : Expr) (name : Option (UInt32 × String)) : List Syntax.Link → Expr
   | [] => e
   | .member l n :: ls => links r (k.member e ((n.map (text ·.name)).getD "") (.node (l.id - r))) none ls
   | .call l as :: ls =>
+    let fields := given r as
     let as := args r as
-    links r (match name with
+    links r (match name.bind fun (at_, s) => (k.make s).map (at_, s, ·) with
+      | some (at_, s, d) => .make (.node (l.id - r)) [⟨.node (at_ - r), id s⟩] d fields (.struct_ d [])
+      | none => match name with
       | some (at_, "print") => .print (.node (l.id - r)) ⟨.node (at_ - r), id "print"⟩ as
       | some (at_, s) => let (f, t) := k.call s (.node (at_ - r)); .call (.node (l.id - r)) f (as.map fun a => .mk a .same a.ty) t
       | none => .here .void) none ls
@@ -348,6 +358,44 @@ def superOf : Claims := { value := static, type := fun
 -- §2.2.2a What the engine's class has, and what a base has.
 #guard breaks { value := static } [[var "reference" (some (ty "int")) none]] == ["2.2.2a"]
 #guard breaks { value := static } [[func "reference" [] (ty "void") []]] == ["2.2.2a"]
+/-- A struct whose fields can have defaults. -/
+def structure_ (s : String) (fields : List (String × B Syntax.TypeExpr × Option (B Syntax.Expr))) : B Syntax.Item := do
+  let (loc, list) := (← node, ← node)
+  let fields ← fields.mapM fun (x, t, e) => do
+    return Syntax.StructMember.field (← node) none (ident x) (some (← t)) false (← maybe e)
+  return .struct loc none false (ident s) none (.present list fields)
+/-- `S(x = e, ...)` -/
+def made_ (s : String) (fields : List (String × B Syntax.Expr) := []) : B Syntax.Expr := do
+  return .postfix (← node) (← nm s) [.call (← node) (← fields.mapM fun (x, e) => return .named (← node) ⟨id x, 0⟩ (← e))]
+def ofArray (es : List (B Syntax.Expr)) (method : String) (args : List (B Syntax.Expr) := []) : B Syntax.Expr := do
+  return .postfix (← node) (.array (← node) (← es.mapM fun e => e)) [.member (← node) (ident method), .call (← node) (← args.mapM fun e => return .value (← e))]
+/-- What a constant `x` with this value breaks beside `S(a, b = 1)`, `T(b = f())`, `U(s = S(a = 1))` and `D(t = T())`, where `f` is a function. -/
+def asConstant (e : B Syntax.Expr) : List String :=
+  let struct_ (i : UInt32) : TypeName × Ty := (.struct_ ⟨0, i⟩, .struct_ ⟨0, i⟩ [])
+  let places := [("S", 1), ("T", 2), ("U", 3), ("D", 4)]
+  breaks { value := constant, call := fun s l => (.static l .bare ⟨top, id s⟩, int), method := fun | "size" | "bsearch" => some int | _ => none
+           make := fun s => (places.lookup s).map (⟨0, ·⟩), type := fun s => ((places.lookup s).map struct_).getD (.builtin .int, int) }
+    [[structure_ "S" [("a", ty "int", none), ("b", ty "int", some (num 1))], structure_ "T" [("b", ty "int", some (call "f"))],
+      structure_ "U" [("s", ty "S", some (made_ "S" [("a", num 1)]))], structure_ "D" [("k", ty "T", some (made_ "T"))],
+      func "f" [] (ty "int") [return .return_ (← node) (some (← num 1))], const "x" e]]
+-- §3.6.3.1, ch3/constants.pet: a struct of constants, and the methods of a container. No code of the program runs for it, also not for the
+-- defaults that are used.
+#guard asConstant (made_ "S" [("a", num 2)]) == [] && asConstant (made_ "U") == [] && asConstant (made_ "T" [("b", num 2)]) == []
+#guard asConstant (ofArray [num 1] "size") == [] && asConstant (ofArray [num 1] "bsearch" [num 1]) == []
+#guard [made_ "T", made_ "D", made_ "S" [("a", call "f")], ofArray [call "f"] "size", ofArray [num 1] "bsearch" [call "f"]].all fun e => asConstant e == ["3.6.3.1"]
+-- A constant that a value stands before, whose class it is of.
+def behind_ (through : Bool) : List String :=
+  breaks { value := constant, type := fun _ => (.cls (.script ⟨0, 1⟩), script 1), new := fun _ => some (.script ⟨0, 1⟩, script 1)
+           member := fun e _ l => if through then .const l (.through e) ⟨⟨0, 1⟩, id "a"⟩ int else .field l e 0 int }
+    [[class_ (some "Inner") [const "a" (num 1)], const "x" do
+      let object : Syntax.Expr := .postfix (← node) (← nm "Inner") [.member (← node) (ident "new"), .call (← node) []]
+      return .postfix (← node) (.paren (← node) object) [.member (← node) (ident "a")]]]
+-- To work it out makes an object, which is refused as well.
+#guard behind_ true == ["3.6.3.1", "3.6.3.2"]
+-- A constant that a default needs which the constant itself needs.
+#guard breaks { value := constant, type := fun | "S" => (.struct_ ⟨0, 1⟩, .struct_ ⟨0, 1⟩ []) | _ => (.builtin .int, int), make := fun _ => some ⟨0, 1⟩ }
+    [[structure_ "S" [("b", ty "int", some (nm "x"))], const "x" do
+      return .postfix (← node) (.paren (← node) (← made_ "S")) [.member (← node) (ident "b")]]] == ["3.6.3.2"]
 /-- What a class that extends `base` breaks by a function of this name. -/
 def alsoHas (base name : String) : List String :=
   breaks { value := static, type := fun s => if s == base then (.cls (.engine (id s)), .cls (.engine (id s)) []) else (.void, .void) }

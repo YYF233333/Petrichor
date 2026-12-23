@@ -1023,35 +1023,53 @@ def circular {α : Type} [BEq α] : Nat → List (α × List α) → List α
 
 /-! ## Declarations -/
 
-/-- §3.6.3.1 -/
-def Expr.isConstant : Expr → Bool
-  | .lit .. | .const .. => true
-  | .unary _ _ (.mk e _ _) _ | .packed _ _ e _ | .field _ e _ _ => e.isConstant
-  | .binary _ _ (.mk l _ _) (.mk r _ _) _ => l.isConstant && r.isConstant
-  | .logic _ _ l r => l.isConstant && r.isConstant
+/-- §3.6.3.1 Whether a value is made of constants, and no code of the program runs for it. `defaults`: whether this is so of the fields of
+a struct that are not among the given ones. A method that stands here is one of a container (`methodOf`). -/
+def Expr.isConstant (defaults : DeclId → List NameId → Bool) : Expr → Bool
+  | .lit .. => true
+  -- An expression before the name of a constant would be worked out at run time.
+  | .const _ by_ _ _ => !(by_ matches .through _)
+  | .unary _ _ (.mk e _ _) _ | .packed _ _ e _ | .field _ e _ _ => e.isConstant defaults
+  | .binary _ _ (.mk l _ _) (.mk r _ _) _ => l.isConstant defaults && r.isConstant defaults
+  | .logic _ _ l r => l.isConstant defaults && r.isConstant defaults
   | .array _ es _ => all es
   | .dict _ es _ => entries es
   | .read s _ => match s with
-    | .item _ e (.mk i _ _) | .entry _ e (.mk i _ _) => e.isConstant && i.isConstant
-    | .key _ e .. => e.isConstant
+    | .item _ e (.mk i _ _) | .entry _ e (.mk i _ _) => e.isConstant defaults && i.isConstant defaults
+    | .key _ e .. => e.isConstant defaults
     | .local .. | .member .. | .static .. | .prop .. => false
   | .text _ _ _ es => exprs es
-  -- A struct is one where all its defaults are, which the slice does not look at.
-  | .make .. | .here _ | .self .. | .call .. | .await .. | .method .. | .change .. | .new .. | .print .. => false
+  | .method _ e _ args _ => e.isConstant defaults && all args
+  | .make _ _ d fields _ => defaults d (Named.names fields) && named fields
+  | .here _ | .self .. | .call .. | .await .. | .change .. | .new .. | .print .. => false
 where
   /-- §3.6.3.1 -/
   all : List Into → Bool
     | [] => true
-    | .mk e _ _ :: es => e.isConstant && all es
+    | .mk e _ _ :: es => e.isConstant defaults && all es
   /-- §3.6.3.1 -/
   exprs : List Expr → Bool
     | [] => true
-    | e :: es => e.isConstant && exprs es
+    | e :: es => e.isConstant defaults && exprs es
   /-- §3.6.3.1 -/
   entries : List Entry → Bool
     | [] => true
-    | .pair _ (.mk k _ _) (.mk v _ _) :: es => k.isConstant && v.isConstant && entries es
-    | .named _ _ _ _ (.mk v _ _) :: es => v.isConstant && entries es
+    | .pair _ (.mk k _ _) (.mk v _ _) :: es => k.isConstant defaults && v.isConstant defaults && entries es
+    | .named _ _ _ _ (.mk v _ _) :: es => v.isConstant defaults && entries es
+  /-- §3.6.3.1 -/
+  named : List Named → Bool
+    | [] => true
+    | .mk _ _ (.mk e _ _) :: es => e.isConstant defaults && named es
+
+/-- §3.6.3.1 The defaults that are used are constant as well. `n` bounds how many structs make one another. -/
+def Program.defaultsAreConstant (p : Program) : Nat → DeclId → List NameId → Bool
+  | 0, _, _ => false
+  | n + 1, d, given => (p.struct? d).any fun s => s.fields.all fun f =>
+    given.contains f.head.name || f.init.all fun (_, .mk e _ _) => e.isConstant (p.defaultsAreConstant n)
+
+/-- §3.6.3.1 -/
+def Program.isConstant (p : Program) (e : Expr) : Bool :=
+  e.isConstant (p.defaultsAreConstant ((p.structs.map (·.fields.length + 1)).sum + 1))
 
 /-- §2.5g §2.5h §2.2.3b §2.2.3c -/
 def Ctx.noted (c : Ctx) (loc : At) (names : List Name) (start : When) (reflects : Bool) : List Breach :=
@@ -1230,7 +1248,7 @@ def Ctx.classIs (c : Ctx) : List Breach :=
         ++ c.crosses v.head [v.ty] ++ shows v)
     ++ k.statics.flatMap (fun v => c.variable v false ++ c.noted v.head.loc v.head.annotations v.start false ++ shows v)
     ++ k.consts.flatMap (fun v => c.variable v false ++ c.noted v.head.loc v.head.annotations v.start false ++ shows v
-        ++ c.need §"3.6.3.1" v.head.loc (v.start == .first && v.init.any fun | (_, .mk e _ _) => e.isConstant)
+        ++ c.need §"3.6.3.1" v.head.loc (v.start == .first && v.init.any fun | (_, .mk e _ _) => c.P.isConstant e)
         -- §3.6.3.2: what is certain to fail is refused, so the constant is worked out.
         ++ c.need §"3.6.3.2" v.head.loc
           ((c.P.alone (goInto (.const k v)) c.P.start).1 matches .ok _))
