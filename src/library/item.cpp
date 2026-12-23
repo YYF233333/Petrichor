@@ -258,14 +258,13 @@ bool is_sound(const Type &p_type, const Slot *p_container) {
 	if (!can_be_unsound(key) && !can_be_unsound(value)) {
 		return true;
 	}
-	const Array keys = table.keys();
+	const Entries entries(table);
 	int empty = 0;
-	for (int64_t i = 0; i < keys.size(); i++) {
-		const Variant &name = *static_cast<const Variant *>(gdextension_interface::array_operator_index_const(&keys, i));
+	for (int64_t i = 0; i < entries.size; i++) {
+		const Variant &name = entries.key(i);
 		empty += type_of(name) == Variant::NIL || (type_of(name) == Variant::OBJECT && !*payload(name));
-		const Variant &held = *static_cast<const Variant *>(gdextension_interface::dictionary_operator_index_const(&table, name._native_ptr()));
 		// Two kinds of None are two keys for the engine and one for the language.
-		if (empty > 1 || !is_sound_item(key, name) || !is_sound_item(value, held)) {
+		if (empty > 1 || !is_sound_item(key, name) || !is_sound_item(value, entries.value(i))) {
 			return false;
 		}
 	}

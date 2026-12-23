@@ -182,7 +182,7 @@ Slot *cell_of(const MemberSite &p_site, const Slot *p_reference) {
 // The table of bindings, in chunks that never move, so that a handle is
 // checked without a lock.
 struct BindingEntry {
-	std::atomic<uint32_t> generation{ 1 };
+	std::atomic<uint32_t> generation{ 1 }; // 0 once it has come round, with no instance: the handle 0 finds none.
 	PetInstance *instance = nullptr;
 };
 constexpr uint32_t CHUNK_BITS = 12;

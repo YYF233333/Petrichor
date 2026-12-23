@@ -42,6 +42,27 @@ Variant into_item(Owned &&p_value);
 // is no value of the type; the Variant keeps it then.
 bool take_item(const Type &p_type, Variant &r_value, Slot *r_slots);
 
+// The entries of a dictionary in their order. A key alone does not lead to each
+// value: a debug build of the engine takes that of an object that is gone for
+// none of the dictionary's type, and gives the default of the value's type
+// (core/variant/dictionary.cpp:123-132; 6b1d992).
+class Entries {
+	const godot::Array keys, values;
+
+	static const godot::Variant &at(const godot::Array &p_array, int64_t p_index) {
+		return *static_cast<const godot::Variant *>(godot::gdextension_interface::array_operator_index_const(&p_array, p_index));
+	}
+
+public:
+	const int64_t size;
+
+	explicit Entries(const godot::Dictionary &p_table) :
+			keys(p_table.keys()), values(p_table.values()), size(keys.size()) {}
+
+	const godot::Variant &key(int64_t p_index) const { return at(keys, p_index); }
+	const godot::Variant &value(int64_t p_index) const { return at(values, p_index); }
+};
+
 // Whether all that is in a container from the host now can be read as the type
 // has it: what the engine's own type does not say, such as null where the
 // language allows none, an object of another script, a number outside of an

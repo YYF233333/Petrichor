@@ -134,6 +134,9 @@ public:
 // carries the binding's handle (spec §8.2.2): the index of its entry in the
 // table of bindings, then the entry's generation, which moves on when the
 // binding ends, so that no handle of an ended binding finds a later one.
+// The handle 0 finds none, now or later. A reference has it that is read from an
+// engine's container after its object is gone: the container kept the object
+// alone, so that the binding it had is no longer known (spec §6.1.2 第 2 点).
 struct PetInstance {
 	godot::Object *owner;
 	uint64_t id;

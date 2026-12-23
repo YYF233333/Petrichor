@@ -48,6 +48,7 @@ void PetExecTest::_bind_methods() {
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("task_log"), &PetExecTest::task_log);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("last_report"), &PetExecTest::last_report);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("depth"), &PetExecTest::depth);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("finds_binding", "handle"), &PetExecTest::finds_binding);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("record_stack", "record"), &PetExecTest::record_stack);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("stack_marks"), &PetExecTest::stack_marks);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("notify_on_thread", "stack_bytes", "object", "what"), &PetExecTest::notify_on_thread);
@@ -137,6 +138,10 @@ String PetExecTest::last_report() {
 
 int64_t PetExecTest::depth() {
 	return exec::this_thread().depth;
+}
+
+bool PetExecTest::finds_binding(int64_t p_handle) {
+	return PetInstance::bound(uint64_t(p_handle)) != nullptr;
 }
 
 void PetExecTest::record_stack(bool p_record) {
