@@ -228,7 +228,7 @@ def take(rule, why, spec, moved):
     text = spec[rule][0] if rule in spec else None
     if text is None and rule not in listed:
         return f"neither the spec nor rules.txt has a rule {rule}"
-    if text is not None and listed.get(rule, " ").split()[0] == sha(text):
+    if text is not None and listed.get(rule, "-").split()[0] == sha(text):
         return f"{rule} is taken already"
     if text is None:
         del listed[rule]
