@@ -80,6 +80,10 @@ typedef enum PetrichorFrontJob {
 	// messages (Front.Wire.texts). Answer: a text for each, or none where the type
 	// has no name there (a list of optional strings). Nothing beside it.
 	PETRICHOR_FRONT_TEXTS = 5,
+	// Input: every tree of one file (Front.InputWire.file). Answer: its program as the text
+	// of Core-E, or nothing where a part of it has an error or is not written yet. Nothing
+	// beside it: the errors are those of its items. To be made after them.
+	PETRICHOR_FRONT_UNIT = 6,
 } PetrichorFrontJob;
 
 // The stack in bytes that the thread of a call has to have. Lean goes over a

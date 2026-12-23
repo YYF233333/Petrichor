@@ -33,6 +33,8 @@ language/coroutine_check.pet:31: undeclared at `CoroutineBridge`: There is no ty
 language/coroutine_check.pet:34: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
 language/coroutine_check.pet:37: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
 language/coroutine_check.pet:91: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
+language/coroutine_check.pet:165: lacks at `tasks`: "Array[Task[int]]" cannot be converted to "Variant".
+language/coroutine_check.pet:165: lacks at `==`: The engine has no type for "Task[int]", so it cannot use this.
 language/cycle_board.pet:5: no_member at `new`: "Script" has no "new". If it is one of your own classes, test for that first, as in "if x is Player:".
 language/endless_default.pet:8: mismatch at `Link()`: Expected "Variant", found "Link".
 language/export_check.pet:13: lacks at `order`: The inspector cannot edit "Order", so it cannot be exported.

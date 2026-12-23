@@ -119,6 +119,8 @@ structure Tables where
   prims     : Rows PrimDecl := {}
   contracts : Rows Contract := {}
   insts     : Rows Inst := {}
+  /-- The entries that code makes function values of, beside those of declarations: its lambdas. -/
+  entries   : Array DraftEntry := #[]
   deriving Inhabited
 
 namespace Tables
