@@ -86,6 +86,7 @@ signal.wait
 signal.wait_raw
 signal.to_raw
 signal.from_raw
+signal.same_raw
 task.cancel
 task.settled
 task.of
