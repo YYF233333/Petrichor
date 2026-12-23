@@ -51,6 +51,7 @@ Before you start, read the guides for every part of your assignment. Return to t
 | Build, test or benchmark | [Builds and test runs](skills/build.md) |
 | Prepare a commit | [Commits](skills/commits.md) |
 | Merge an accepted branch | [Merge](skills/merge.md) |
+| State a rule of the spec in Lean, compare the checker with one, or change what the spec means | [Statements of the spec](skills/statements.md) |
 | Write specifications, documentation or agent instructions | [Documentation](skills/documentation.md) and [style](skills/doc-style.md) |
 | Write for users, including release notes and changelog entries | [User-facing text](skills/user-text.md) |
 | Generate English release documentation | [Translation and release checks](skills/spec-translation.md) |
