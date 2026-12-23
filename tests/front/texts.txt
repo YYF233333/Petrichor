@@ -7,13 +7,13 @@
 
     # f�r
        ^
-The file is not UTF-8 text here.
+This is not UTF-8. Save the file as UTF-8.
 
 ## character
 
     return 1 \  # wide
              ^
-Unexpected character "\".
+"\" has to be the last character of its line.
 
 ## string_open
 
@@ -25,21 +25,21 @@ Unterminated string.
 
     var title := "\uD800"
                   ^^^^^^
-Invalid Unicode code point in escape sequence.
+"\uD800" is not a character.
 
     var title := "\q"
                   ^^
-Unknown escape sequence.
+There is no escape "\q". For a backslash write "\\".
 
     var title := "\u12"
                   ^^^^
-This escape has 4 hexadecimal digits, not 2.
+"\u" needs 4 hexadecimal digits, not 2.
 
 ## number
 
     var width: int = 1_
                       ^
-A "_" in a number stands between two digits.
+In a number, "_" can only stand between two digits.
 
     var width = 0xFF.y
                     ^
@@ -51,21 +51,21 @@ Cannot use a decimal point twice in a number.
 
     var width = 0x
                 ^^
-Expected digits after the number prefix.
+Expected digits after "0x".
 
     var width = 0b12
                 ^^^^
-Invalid numeric notation.
+"0b12" is not a number.
 
     var width = 99999999999999999999
                 ^^^^^^^^^^^^^^^^^^^^
-Integer literal is too large for int.
+The largest "int" is 9223372036854775807.
 
 ## bracket
 
     print(1))
             ^
-Unmatched ")".
+This ")" closes nothing.
 
     print([1)
           ^
@@ -75,39 +75,35 @@ Unmatched ")".
 
             pass
     ^^^^^^^^
-Indentation mixes tabs and spaces.
+This file is indented with tabs, and this line has spaces.
 
             pass
     ^^^^^^^^
-Indentation does not match any outer block.
+The indentation of this line matches no block before it.
 
 ## nesting
 
-    var deep := [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[
-                                                                                                                                                                                                                                                                                ^
-Code nested more than 256 levels deep would overflow the compiler's stack; split it up, as into variables or functions.
+    ...[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[
+                                                                ^
+This is nested more than 256 levels deep. Move a part of it into a variable or a function.
 
 ## expected
 
     var width := 1 § 2
                    ^
-Expected a line break, found identifier.
+Expected the end of the line, found "§".
 
     return 1 + \
                ^
 "\" joins the next line to this one, and there is none.
 
-    return 1 + \
-                ^
-Expected an expression, found line break.
-
     if wide:
            ^
-Expected an indented block, found "pass".
+The next line has to be indented.
 
     var for := 1
         ^^^
-Expected a variable name, found "for".
+"for" is a keyword, so it cannot be a name.
 
     print(class)
           ^^^^^
@@ -115,47 +111,43 @@ Expected an expression, found "class".
 
     print(a b)
             ^
-Missing "," before this.
+Expected ",", found "b".
 
     func open()
                ^
-Expected ":", found line break.
+Expected ":", found the end of the line.
 
     "only a string"
     ^^^^^^^^^^^^^^^
-This function has only a comment for its body; write `pass` when it does nothing.
+A function needs a statement. Write "pass" if it does nothing.
 
     f()()
        ^
-"(" calls only a name, a member or what has type arguments; a function value is called with .call(...).
+A function value is called with ".call(...)".
 
     var width: int := 1
-                    ^
-Expected set or get, found "=".
-
-    class Lock: pass
-                ^^^^
-Expected a line break, found "pass".
+                   ^
+":=" works out the type. Leave out the type before it, or write "=".
 
     "a string"; var width := 1
               ^
-Expected a line break after a comment string.
+A string used as a comment has a line to itself.
 
     print(...xs)
           ^^^
-Arguments cannot be spread with "..."; to pass those of an Array, use callv().
+Arguments cannot be spread with "...". Pass those of an array with "callv()".
 
     var part := $
                  ^
-Expected a node path after "$", found line break.
+Expected a node path after "$", found the end of the line.
 
     var a := { 1 = 2 }
                ^
-A key written with "=" is a name or a string, as in { key = value }.
+Before "=" stands a name or a string, as in "{ key = value }". Write ":" after any other key.
 
     var f: func(int)? = None
                     ^
-A function type that may be None is written in parentheses, as (func(int))?.
+Write a function type in parentheses before "?", as in "(func(int))?".
 
     @warning_ignore()
                     ^
@@ -163,41 +155,41 @@ Expected the name of a warning, found ")".
 
     @warning_ignore("onready_export")
                                      ^
-Expected a declaration, found end of file.
+Expected a declaration, found the end of the file.
 
     async static func close() -> void: pass
           ^^^^^^
-async must precede func.
+"static" comes before "async", as in "static async func".
 
     signal opened(by)
                     ^
-A signal's parameter needs a type, as in `a: int`.
+A signal's parameter needs a type, as in "a: int".
 
     enum Kind {}
                ^
-An enum has at least one value.
+An enum needs at least one value.
 
 ## misplaced
 
     @export var width := 1
      ^^^^^^
-A statement takes only @warning_ignore.
+@export cannot stand inside a function.
 
     func open(...ns: Array[int] = []) -> void: pass
                                 ^
-The rest parameter cannot have a default value.
+The parameter with "..." takes all further arguments, so it has no default value.
 
     extends Node
     ^^^^^^^
-"extends" belongs to the class header, before the members.
+"extends" comes before the variables and functions of the class.
 
     class_name Key
     ^^^^^^^^^^
-class_name belongs to the file's class.
+"class_name" is for the class of the file. An inner class has its name after "class".
 
     @warning_ignore("onready_export")
      ^^^^^^^^^^^^^^
-@warning_ignore stands before a member, not before the class header.
+@warning_ignore is for a declaration, and what follows is the header of the class.
 
     @export
      ^^^^^^
@@ -209,63 +201,63 @@ Only variables and functions can be static.
 
     async get: return 1
     ^^^^^
-A setter or getter cannot be async.
+"get" and "set" cannot be async. Move the part that waits into a function of its own.
 
     pub var damage: int
     ^^^
-A struct's fields and methods are visible wherever it is, so they take no pub.
+The fields and functions of a struct are always public. Leave out "pub".
 
     const DAMAGE := 1
     ^^^^^
-Expected a field or a method, found "const".
+Expected "var" or "func", found "const".
 
     static var damage := 1
     ^^^^^^
-A struct has no static variables.
+A struct cannot have static variables.
 
     var damage: int: get = read
                    ^
-A field has no setter or getter.
+A field of a struct cannot have "get" or "set".
 
     func lock() -> void: pass
                        ^
-Default methods of interfaces are not supported yet.
+A function in an interface has no body. The class that implements it writes one.
 
     func lock(hard: bool = true) -> void
                            ^^^^
-Without a body, a parameter that may be left out is written `x: T = ...`.
+A function without a body does not say the default value. Write "= ..." instead.
 
     func open(hard: bool = ...) -> void: pass
                            ^^^
-`...` stands for a default value where a function has no body; write the default here.
+"= ..." is for functions without a body. Write the default value here.
 
     var width: int = 1
                    ^
-An interface asks for a property and gives it no value.
+A property in an interface has no value. The class that implements it gives one.
 
     pub var width: int
     ^^^
-What an interface asks for is visible wherever it is, so it takes no pub.
+Everything in an interface is public. Leave out "pub".
 
     const WIDTH := 1
     ^^^^^
-Expected a property, a signal or a method, found "const".
+Expected "var", "signal" or "func", found "const".
 
     var None := 1
         ^^^^
-None cannot be a variable name: a bare None is always the empty Option.
+"None" is the empty value, like null, so it cannot be a name.
 
     var f := (func())
              ^
-A function type is no value; it stands before .try_from or among type arguments.
+A function type is not a value. It can stand before ".try_from" or among type arguments.
 
     enum Kind { WOOD = 1, IRON(age: int) }
                               ^
-The values of an enum have numbers or payloads, not some the one and some the other.
+In one enum, either all values have numbers or some carry data, as in "Fire(heat: int)", but not both.
 
     enum { IRON(age: int) }
                ^
-The values of an enum without a name have no payload.
+Only the values of an enum with a name can carry data.
 
 ## twice
 
@@ -279,25 +271,25 @@ The class already has a base class.
 
     get: return 2
     ^^^
-The property already has a getter.
+The property already has a "get".
 
 ## param_order
 
     func open(n: int = 1, m: int) -> void: pass
                           ^
-A parameter after one that may be left out needs a default value too.
+A parameter before this one can be left out, so this one needs a default value too.
 
     func open(...ns: Array[int], m: int) -> void: pass
                                  ^
-The rest parameter must be the last.
+The parameter with "..." takes all further arguments, so it has to be the last.
 
     lock(a = 1, 2)
                 ^
-An argument without a name comes before the named ones.
+An argument without a name comes before those with one.
 
     var f: (func(int = ..., int) -> void)? = None
                             ^^^
-Only the last parameters of a function type may be left out; write this one as `T = ...` too.
+A parameter before this one can be left out, so this one needs "= ..." too.
 
 ## dict_style
 
@@ -309,13 +301,13 @@ A dictionary is written with ":" or "=" after every key, not both.
 
     [.., 1]: pass
      ^^
-`..` ends an array pattern.
+".." has to be the last item of the pattern.
 
 ## dangling_else
 
     else: print(2)
     ^^^^
-"else" could belong to either "if" before it; write the one-line body as an indented block.
+"else" could belong to either "if" before it. Write the one-line body as an indented block.
 
 ## undeclared
 
@@ -355,10 +347,6 @@ There is no type "Limit" here.
               ^^^^
 "name" is a property, not a type.
 
-    @unknown var width := 1
-     ^^^^^^^
-The annotation @unknown is not supported yet.
-
     print(speeed)
           ^^^^^^
 "speeed" is not declared here.
@@ -367,11 +355,11 @@ The annotation @unknown is not supported yet.
 
     func h(x: Lock.Key) -> void: pass
                    ^^^
-There is no "Key" in it.
+"Lock" has no "Key".
 
     node.hp -= 1
          ^^
-"Node" has no "hp".
+"Node" has no "hp". If it is one of your own classes, test for that first, as in "if x is Player:".
 
 ## ambiguous_member
 
@@ -395,7 +383,7 @@ There is no object here. Static functions, constants and the defaults of a struc
 
     var f := super.key
              ^^^^^
-super can only be called, as in super() or super.step().
+"super" can only be called, as in "super()" or "super.step()".
 
 ## init_call
 
@@ -463,17 +451,21 @@ There is no file "no_door.pet".
 
     var a: Ord
            ^^^
-This is not a type.
+"Ord" is a condition for type parameters, as in "func f[T: Ord](x: T)".
+
+    var b: Kind.WOOD
+                ^^^^
+This is a value, not a type.
 
 ## type_args
 
     var c: Stack
            ^^^^^
-This takes 1 type argument, not 0.
+"Stack" needs 1 type argument, as in "Stack[int]".
 
     var e: Hit[int]
            ^^^^^^^^
-This takes no type arguments.
+"Hit" takes no type arguments.
 
 ## void_place
 
@@ -485,19 +477,35 @@ This takes no type arguments.
 
     class Iron extends int:
                        ^^^
-This type cannot stand here. A class extends a class and implements interfaces, and an interface extends interfaces.
+A class extends another class and implements interfaces, and "int" is neither.
+
+    class Wood extends Lockable:
+                       ^^^^^^^^
+"Lockable" is an interface. Write "implements Lockable".
+
+    class Glass implements Resource:
+                           ^^^^^^^^
+"Resource" is a class. Write "extends Resource".
+
+    interface Openable extends int:
+                               ^^^
+An interface extends only interfaces, and "int" is not one.
+
+    interface Closable extends Resource:
+                               ^^^^^^^^
+An interface extends only interfaces, and "Resource" is a class.
 
 ## not_bound
 
     func l[T: Hit](x: T) -> void: pass
               ^^^
-A type parameter can ask for a class, an interface, "Default", "Ord", "Native", "ToVariant" or "NativeKey", but not for this.
+A type parameter can ask for a class, an interface, "Default", "Ord", "Native", "ToVariant" or "NativeKey", but not for "Hit".
 
 ## bounds_exclude
 
     func m[T: Node & Resource](x: T) -> void: pass
                      ^^^^^^^^
-No type meets this constraint together with the others.
+Nothing can be both "Node" and "Resource".
 
 ## not_below
 
@@ -507,17 +515,17 @@ No type meets this constraint together with the others.
 
     var j: Locks[Node]? = None
                  ^^^^
-"Node" does not implement "Door.Lockable".
+"Node" does not implement "Lockable".
 
 ## lacks
 
     @export var n: Kind = Kind.NONE
                    ^^^^
-The inspector cannot edit "res://main.pet.Kind", so it cannot be exported.
+The inspector cannot edit "Kind", so it cannot be exported.
 
     @reflect var o: Hit
                     ^^^
-The engine has no type for "res://main.pet.Hit", so it cannot use this.
+The engine has no type for "Hit", so it cannot use this.
 
     var g: Sorted[Node]? = None
                   ^^^^
@@ -525,11 +533,11 @@ Two values of type "Node" cannot be compared with "<".
 
     var k: Slots[Loops.Loop]? = None
                        ^^^^
-"Door.Loops.Loop" has no default value.
+"Loops.Loop" has no default value.
 
     var x := Loop()
              ^^^^^^
-No value of type "Door.Loop" can ever be complete, because it always holds another one.
+No value of type "Loop" can ever be complete, because it always holds another one.
 
     var x: Variant = work()
                      ^^^^^^
@@ -537,7 +545,7 @@ No value of type "Door.Loop" can ever be complete, because it always holds anoth
 
     engine_dictionary[hit] = 1
                       ^^^
-"Door.Hit" cannot be the key of a dictionary that the engine uses too.
+"Hit" cannot be the key of a dictionary that the engine uses too.
 
 ## two_meanings
 
@@ -563,7 +571,7 @@ No value of type "Door.Loop" can ever be complete, because it always holds anoth
           ^^^^^
 The value of "FIRST" depends on itself: "FIRST", "SECOND", "FIRST".
 
-    static var speed := other
+    static var speed := target
                ^^^^^
 The type of "speed" depends on itself: "speed", "target", "speed". Write one of the types.
 
@@ -639,31 +647,31 @@ The engine cannot say what "T" is when it calls this function. Remove @reflect o
 
     @icon("res://door.svg")
      ^^^^
-@icon belongs to the class header, before the members.
+@icon comes before the variables and functions of the class.
 
     @onready static var width := 1
      ^^^^^^^
-@onready cannot be applied to a static variable.
+A static variable cannot have @onready.
 
     @rpc var width := 1
      ^^^
-@rpc applies to functions.
+@rpc is for functions.
 
     @export func open() -> void: pass
             ^^^^
-@export applies to variables.
+@export is for variables.
 
     @readonly var width := 1
      ^^^^^^^^
-@readonly is only for interface properties.
+@readonly is only for the properties of an interface.
 
     @abstract func open() -> void: pass
      ^^^^^^^^
-An abstract function has no body.
+A function with @abstract has no body.
 
     @abstract static func open() -> void
      ^^^^^^^^
-An abstract function is a method of the object, so it cannot be static.
+A function cannot be both @abstract and static.
 
     @onready class Key:
     ^^^^^^^^
@@ -733,55 +741,83 @@ The function that reads or sets a property cannot be async. Move the part that w
 
     func lock_up() -> bool: return true
          ^^^^^^^
-"lock_up" must be pub, because an interface asks for it.
+"Lockable" asks for "lock_up", so it must be pub.
 
     pub func locked() -> void: pass
              ^^^^^^
-"locked" is not of the same kind as what it overrides or implements.
+"Lockable" asks for a signal "locked", and this is a function.
+
+    pub func lock_up(hard: bool) -> bool: return hard
+             ^^^^^^^
+"Lockable" asks for a function "lock_up" that takes no arguments. This one takes 1.
+
+    pub signal locked(by: String)
+               ^^^^^^
+"Lockable" asks for a signal "locked" of type "signal(Node)", and this one has the type "signal(String)".
+
+    pub async func lock_up() -> bool: return true
+                   ^^^^^^^
+"Lockable" asks for a function "lock_up" that is not async, so it cannot be async.
 
     func open(speed: int) -> float: return 1.0
          ^^^^
-"open" can return something that the function it overrides or implements does not promise.
+"open" overrides a function that returns "int", so it cannot return "float".
 
     func shut(hard: int) -> void: pass
          ^^^^
-Parameter 1 of "shut" does not take everything that the function it overrides or implements takes.
+"shut" overrides a function that takes "bool", so "hard" cannot ask for "int".
 
     func wait() -> void: pass
          ^^^^
-"wait" must be async if the function that it overrides or implements is, and only then.
+"wait" overrides an async function, so it must be async too.
 
     func swap[T: Ord](x: T) -> T: return x
          ^^^^
-"swap" must have the type parameters of the function that it overrides or implements, and ask no more of them.
+"swap" needs the type parameters of the function that it overrides, with no further constraints.
 
     func lift(a: int) -> void: pass
          ^^^^
-"lift" cannot take every number of arguments that the function it overrides or implements takes.
+"lift" overrides a function that takes 2 arguments. This one takes 1.
+
+    func _ready() -> int: return 1
+         ^^^^^^
+"_ready" overrides a function that returns nothing, so it cannot return "int".
+
+    func _input() -> void: pass
+         ^^^^^^
+"_input" overrides a function that takes 1 argument. This one takes none.
+
+    async func _exit_tree() -> void: pass
+               ^^^^^^^^^^
+"_exit_tree" overrides a function that is not async, so it cannot be async.
 
     [connection signal="pressed" from="." to="." method="open"]
                                                  ^^^^^^^^^^^^^
-"open" takes another number of arguments than it is given here.
+This connection gives no arguments, but "open" takes 1.
+
+    [connection signal="pressed" from="." to="." method="step" unbinds=1]
+                                                 ^^^^^^^^^^^^^
+This connection drops 1 argument, but the signal gives none.
 
     [connection signal="toggled" from="." to="." method="open"]
                                                  ^^^^^^^^^^^^^
-Parameter 1 of "open" does not take what it is given here.
+This connection gives "bool" where "open" takes "int".
 
 ## unimplemented
 
     class Iron implements Lockable:
           ^^^^
-"Door.Lockable" asks for "lock_up", "strength", "age" and "locked". Write them here, or mark the class @abstract.
+"Lockable" asks for "lock_up", "strength", "age" and "locked". Write them here, or mark the class @abstract.
 
     @abstract func open() -> void: pass
     ^
-"res://main.pet" asks for "open". Write it here, or mark the class @abstract.
+This class has the @abstract function "open", so it must be @abstract too.
 
 ## parents_clash
 
     interface Both extends Lockable, Closable:
               ^^^^
-"Door.Lockable" and "Door.Closable" each ask for another "lock_up". Declare one here that fits both.
+"Lockable" and "Closable" each ask for another "lock_up". Declare one here that fits both.
 
 ## enum_overflow
 
@@ -807,7 +843,7 @@ Expected "int", found "float". Write "int(...)" to cut off the fraction.
 
     mode = 1
            ^
-Expected "Door.Mode", found "int". Write "Mode(...)" to convert it.
+Expected "Mode", found "int". Write "Mode(...)" to convert it.
 
     floats = ints
              ^^^^
@@ -1125,7 +1161,7 @@ The class of this script needs type arguments, which cannot be given here.
 
     [node name="Door" type="Timer" parent="."]
           ^^^^^^^^^^^
-The script extends another class than that of this object.
+This script extends "Node2D", but the object is a "Timer".
 
     [node name="Door" type="Node" parent="."]
           ^^^^^^^^^^^
