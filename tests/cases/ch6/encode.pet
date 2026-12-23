@@ -13,7 +13,7 @@ enum Order { IDLE, MOVE(to: Vector2i, fast: bool) }
 enum Side { LEFT = 1, RIGHT = 2 }
 
 
-#> 3.1.2b 6.4.1f 6.4.1g 6.4.1h: structs and cases become dictionaries with all their fields
+#> 3.1.2d 6.4.1f 6.4.1g 6.4.1h: structs and cases become dictionaries with all their fields
 #> call encoded()
 #>   { "name": "a", "damage": 1, "by": <null> }
 #>   { "$variant": "MOVE", "to": (1, 2), "fast": true }
@@ -54,7 +54,7 @@ enum Side { LEFT = 1, RIGHT = 2 }
 	print(int?.try_from(null))
 
 
-#> 3.1.2c 6.4.1n 6.4.1o: decoding fills in defaults, takes whole floats for ints, and says no without an error
+#> 3.1.2e 6.4.1n 6.4.1o: decoding fills in defaults, takes whole floats for ints, and says no without an error
 #> call decoded()
 #>   Ok(Hit(name = "a", damage = 1, by = None))
 #>   Ok(Hit(name = "a", damage = 4, by = Some(Hit2(id = 5))))
@@ -88,7 +88,7 @@ enum Side { LEFT = 1, RIGHT = 2 }
 	print(whole)
 
 
-#> 3.1.2b 6.4.1j: `Array(...)` and `Dictionary(...)` give the same container if the engine can hold it, and else a new one
+#> 3.1.2d 6.4.1j: `Array(...)` and `Dictionary(...)` give the same container if the engine can hold it, and else a new one
 #> call containers()
 #>   [1, 2, 3]
 #>   [{ "id": 4 }] [Hit2(id = 4), Hit2(id = 5)]
