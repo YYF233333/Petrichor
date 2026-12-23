@@ -59,7 +59,7 @@ def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) :
     | .iface => pure (.method d p (.iface p as))
     | _ =>
       let C : Ty := .cls (.script p) as
-      if e.static then (fun ds => .static d (if ds.contains p then none else some C)) <$> around c.site.decl
+      if e.static then pure (.static d (if ← c.runsIn p then none else some C))
       else pure (if super then .direct d C else .method d p C)
   return { target, params, least, rest, result }
 
@@ -302,6 +302,14 @@ def filled (c : Cx) (n : UInt32) (names : List NameId) (args : List (Given × Op
     return do return .cons (← v) (← rest)
   | _, _ => return none
 
+/-- Before a direct call on the object `on`, a `C` of the class `p`: the script instance that the
+reference was formed with is still there (§4.2.2 point 2). A slot asks that itself. -/
+def lives (N : Names) (p : DeclId) (C : Ty) (on : Any) (loc : CoreK.Loc) : W Unit := do
+  let f : Form [on.1] .void := .case
+    (.row (fun N => reading N (Rows.key `alive p) fun _ => Rows.bindingLive p C) (.cons (.arg 0) .nil)) (fun _ => .bool)
+    (.raise "BindingTerminated" (.cons .unit .nil))
+  let _ ← f.run N loc (.cons on.2 .nil)
+
 /-- The call to `k`, with the object or value before the dot, or `self`, and the arguments,
 each of the type that its place wants. `none` if one of them is a gap. -/
 def start (c : Cx) (n : UInt32) (k : Callee) (on : Option Any) (args : List (Given × Option Any)) : W (Option (Val k.result.ty)) := do
@@ -319,7 +327,12 @@ def start (c : Cx) (n : UInt32) (k : Callee) (on : Option Any) (args : List (Giv
   | .direct d C =>
     let some vs := Vals.of xs ts | return none
     let some on := on | return none
-    let on ← if C matches .cls .. then Rows.place N C true loc on else pure on
+    let on ← match C with
+      | .cls (.script p) _ =>
+        let on ← Rows.place N C true loc on
+        if !c.live || (← get).epoch != 0 then lives N p C on loc
+        pure on
+      | _ => pure on
     some <$> (Rows.call d .entry (some on.1) (sig k.result.ty) ts N).run N (.cons on.2 vs) loc
   | .method d p C =>
     let some vs := Vals.of xs ts | return none

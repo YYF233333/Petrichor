@@ -18,7 +18,7 @@
 // A script whose code is a Core-K artifact: that of a .pet (build.h), or a
 // .petk itself. The artifact declares one class named script.<Name>, whose
 // base is the script's; the engine reaches its host entries C.extends.m as
-// methods m, C.class.new runs as each instance is made, and the storage
+// methods m, C.class.attach runs as each instance is made, and the storage
 // families member.C.s are its members, kept with the instance. Its Σ is the
 // run time's (Runtime::check_sigma).
 //
@@ -38,6 +38,8 @@ struct Member {
 	uint32_t width; // Of T; the cell has one slot more, Full or Empty.
 };
 
+struct PetInstance;
+
 class PetScript : public godot::ScriptExtension {
 	GDCLASS(PetScript, godot::ScriptExtension);
 
@@ -49,6 +51,9 @@ public:
 	std::string cls; // script.<Name>.
 	godot::StringName base;
 	godot::HashMap<godot::StringName, uint32_t> methods; // m: the entry C.extends.m.
+	// What the host runs on an object that the script is attached to (spec
+	// §5.1.2): C.class.attach(Ctx, C). The front end in C++ calls it
+	// C.class.new, which in the new one makes the object itself.
 	int32_t create = -1;
 	std::vector<Member> members;
 	uint32_t member_slots = 0;
@@ -64,17 +69,24 @@ public:
 	// The script of an artifact, or of Core-E text that Lean lowers and admits
 	// in this process (admit_core_e). Null where it does not load, with why
 	// pushed as an error that names `p_origin`.
-	static godot::Ref<PetScript> of_artifact(const uint8_t *p_data, size_t p_size, const godot::String &p_origin);
+	static godot::Ref<PetScript> of_artifact(const uint8_t *p_data, size_t p_size, const godot::String &p_origin, const std::vector<uint8_t> &p_lines = {});
 	static godot::Ref<PetScript> of_core_e(const godot::PackedByteArray &p_text, const godot::String &p_origin);
 
 	// Takes over the artifact, or pushes an error that names `p_origin`.
-	bool take_artifact(const uint8_t *p_data, size_t p_size, const godot::String &p_origin);
+	bool take_artifact(const uint8_t *p_data, size_t p_size, const godot::String &p_origin, const std::vector<uint8_t> &p_lines = {});
 	// Fills in what the image declares of its class, or says why it is no
 	// script.
 	bool read(std::string &r_error);
 	int32_t find(const godot::StringName &p_method) const;
 	const Member *member(const godot::StringName &p_name) const;
 
+	// An object of the base class of the image's script, bound to it, before
+	// anything has set its members (object.new), with one hold if it is
+	// RefCounted. Null where the engine makes none.
+	static const PetInstance *make(const exec::Image *p_image);
+	// The path of the source of an image's script, or "" where it has none.
+	static godot::String source_path(const exec::Image *p_image);
+	~PetScript();
 	// An object of the base class with this script, as GDScript's new().
 	godot::Variant _new(const godot::Variant **p_args, GDExtensionInt p_count, GDExtensionCallError &r_error);
 

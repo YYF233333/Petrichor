@@ -49,10 +49,13 @@ def names : Names where
   enum d := s!"Enum{d.file}_{d.path}"
   param p := s!"X{p.idx}"
   builtin := builtinName
-  field n := s!"x{n}"
+  -- A class of the engine has its name here too, as its requests are called by it.
+  field n := match Front.words[n.toNat]? with | some x => if x.front.isUpper then x else s!"x{n}" | none => s!"x{n}"
   own what d := s!"{what}.Script{d.file}_{d.path}"
   weight
   parts _ := []
+
+#guard ((names.ids [.builtin .string, .builtin .int, .builtin .bool]).run {}).1 == [2, Emit.intId, Emit.boolId]
 
 /-- Parameters of the types, with their names. -/
 def inputs (N : Names) : (ts : List Ty) → W (List (CoreE.EVar × TyId) × Vals ts)
@@ -80,7 +83,7 @@ def written {ps : List Ty} {t : Ty} (m : Vals ps → W (Val t)) (N : Names := na
   let ((xs, j, code), w) := act {}
   let (decls, w) := decls w
   let outputs := if t = .void then [] else [j]
-  let d : DraftEntry := { name := "f", params := xs, outputs, body := Emit.finish w.leads (w.fold (if t = .void then .seq code (.ret []) else .ret [code]))
+  let d : DraftEntry := { name := "f", params := xs, outputs, body := w.finish (if t = .void then .seq code (.ret []) else .ret [code])
                           vars := w.vars.mapIdx fun i n => s!"{n}_{i}", labels := w.labels }
   let (a, T) := w.tables.named "T"
   let (b, T) := T.named "E"

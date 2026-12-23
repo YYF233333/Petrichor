@@ -1,7 +1,10 @@
 #include "exec/form.h"
 
+#include "exec/print.h"
+
 #include <algorithm>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace petrichor::exec {
@@ -10,8 +13,40 @@ namespace {
 
 using namespace k;
 
-// Keeps a type of reasonable size.
+// Keep a type of reasonable size.
 constexpr uint64_t MAX_WIDTH = 1 << 16;
+constexpr size_t MAX_TEXT = 1 << 16;
+
+// A type on the way to its record: what the record says, with the program's
+// types where the record has records.
+struct Draft {
+	struct Item {
+		std::string name;
+		TyId type;
+		uint32_t offset;
+		uint32_t width;
+	};
+	struct Arm {
+		std::string tag;
+		int64_t value;
+		std::vector<Item> parts;
+	};
+	ValueKind kind = ValueKind::OTHER;
+	uint8_t engine = 0;
+	uint32_t width = NO_FORM;
+	std::string name;
+	std::vector<Arm> cases;
+	uint32_t tag = 0;
+	bool tagged = false;
+	bool spare = false;
+	bool holds = false;
+	std::vector<TyId> args;
+	TyId inner = NO_TYPE;
+	TyId as = NO_TYPE; // A borrow &A: A, whose values it shares.
+	TyId like = NO_TYPE; // An Unowned[C]: C, whose slots it has.
+	TyId missing = NO_TYPE;
+	Form::Why why = Form::UNKNOWN;
+};
 
 bool same(const TyNode &a, const TyNode &b) {
 	if (a.kind() != b.kind()) {
@@ -92,14 +127,39 @@ class Maker {
 public:
 	const Artifact &source;
 	const Program &p;
-	std::vector<Form> &forms;
+	std::vector<Draft> drafts;
+	std::vector<TyId> order; // Each type behind those that it has parts of.
 	std::unordered_map<std::string, const TypeDecl *> decls;
+	std::unordered_set<std::string> released; // The classes that a request releases a holding of.
 
-	Maker(const Artifact &p_source, std::vector<Form> &r_forms) :
-			source(p_source), p(p_source.program), forms(r_forms) {
+	explicit Maker(const Artifact &p_source) :
+			source(p_source), p(p_source.program), drafts(p_source.program.types.size()) {
 		for (const TypeDecl &d : p.type_decls) {
 			std::visit([&](const auto &x) { decls.try_emplace(source.str(x.name), &d); }, d.v);
 		}
+		for (const Request &r : p.requests) {
+			if (const TyNode::Named *n = r.releases && !r.params.empty() ? named(r.params[0]) : nullptr) {
+				released.insert(source.str(n->name));
+			}
+		}
+	}
+
+	// CoreK.Program.classHolds: a reference of the class carries a holding.
+	// One for Object speaks for Object alone.
+	bool class_holds(const std::string &p_name) const {
+		std::string at = p_name;
+		for (size_t i = 0; i <= p.type_decls.size(); i++) { // The bases of an admitted program end.
+			if (at == "RefCounted" || (released.count(at) && (at == p_name || at != "Object"))) {
+				return true;
+			}
+			const auto d = decls.find(at);
+			const TypeDecl::Cls *c = d == decls.end() ? nullptr : d->second->if_is<TypeDecl::Cls>();
+			if (!c || !c->base) {
+				return false;
+			}
+			at = source.str(*c->base);
+		}
+		return false;
 	}
 
 	const TyNode::Named *named(TyId p_type) const { return p_type < p.types.size() ? p.types[p_type].if_is<TyNode::Named>() : nullptr; }
@@ -166,18 +226,17 @@ public:
 		return made[p_type];
 	}
 
-	// The type's form without what depends on its parts: their widths and
-	// offsets, and the form's own width where it has any. `r_as` is the type
-	// whose values it shares.
-	Form shape(TyId t, TyId &r_as) const {
-		Form f;
+	// The type without what depends on its parts: their offsets, and its own
+	// width and holding where it has any.
+	Draft shape(TyId t) const {
+		Draft f;
 		const auto plain = [&](ValueKind p_kind, uint32_t p_width) {
 			f.kind = p_kind;
 			f.width = p_width;
 			return f;
 		};
 		const auto fields = [&](const auto &p_fields, const std::vector<Str> &p_params, const std::vector<TyId> &p_args) {
-			std::vector<Part> parts;
+			std::vector<Draft::Item> parts;
 			for (const auto &[name, type] : p_fields) {
 				parts.push_back({ source.str(name), subst(type, p_params, p_args), 0, 0 });
 			}
@@ -204,16 +263,31 @@ public:
 			case TyNode::NAMED: {
 				const TyNode::Named &x = n.as<TyNode::Named>();
 				const std::string &name = source.str(x.name);
+				f.name = name;
+				f.args = x.args;
 				if (name == "Task") {
+					f.holds = true;
 					return plain(ValueKind::TASK, width::TASK);
 				}
 				if (name == "Ticket" && x.args.size() == 1) {
 					f.inner = x.args[0];
 					return plain(ValueKind::TICKET, width::TICKET);
 				}
+				if (name == "Type" && x.args.size() == 1) {
+					return plain(ValueKind::TYPE, width::TYPE);
+				}
 				if (name == "Unowned" && x.args.size() == 1 && class_of(x.args[0])) {
-					r_as = x.args[0];
+					f.like = x.args[0];
 					return f;
+				}
+				const bool array = name == "Array" && x.args.size() == 1;
+				const bool table = name == "Dictionary" && x.args.size() == 2;
+				for (const width::EngineType &e : width::ENGINE_TYPES) {
+					if (name == e.name && (x.args.empty() || array || table)) {
+						f.holds = e.held;
+						f.engine = x.args.empty() ? e.number : 0;
+						return plain(array ? ValueKind::ARRAY : (table ? ValueKind::DICTIONARY : ValueKind::ENGINE), e.slots);
+					}
 				}
 				if (x.args.empty()) {
 					static const std::pair<const char *, std::pair<ValueKind, uint32_t>> SCALARS[] = {
@@ -242,6 +316,7 @@ public:
 				}
 				if (const TypeDecl::Cls *c = class_of(t)) {
 					f.spare = true;
+					f.holds = class_holds(name);
 					return c->bound ? plain(ValueKind::BINDING, width::BINDING) : plain(ValueKind::OBJECT, width::OBJECT);
 				}
 				const auto d = decls.find(name);
@@ -254,7 +329,7 @@ public:
 					}
 					// Cases of one number are one value, by the first name.
 					for (const auto &named : e->cases) {
-						if (std::none_of(f.cases.begin(), f.cases.end(), [&](const Case &c) { return c.value == named.second; })) {
+						if (std::none_of(f.cases.begin(), f.cases.end(), [&](const Draft::Arm &c) { return c.value == named.second; })) {
 							f.cases.push_back({ source.str(named.first), named.second, {} });
 						}
 					}
@@ -287,7 +362,7 @@ public:
 			case TyNode::SUM:
 				return body(n, {}, {});
 			case TyNode::BORROW:
-				r_as = n.as<TyNode::Borrow>().a;
+				f.as = n.as<TyNode::Borrow>().a;
 				return f;
 			default:
 				return f;
@@ -314,36 +389,61 @@ public:
 		return NO_TYPE;
 	}
 
-	// Takes the forms of the parts into the form of `t`.
-	void complete(TyId t, Form &f) const {
+	// Takes what the parts are into the draft of `t`.
+	void complete(TyId t, Draft &f) const {
 		const auto lacks = [&](TyId p_missing, Form::Why p_why) {
 			f.width = NO_FORM;
-			f.kind = ValueKind::OTHER;
 			f.missing = p_missing;
 			f.why = p_why;
 		};
+		// What `t` is made of has no form, or none yet: then it is `t` or has parts of it.
+		const auto without = [&](TyId p_part) {
+			const Draft &of = drafts[p_part];
+			of.missing == NO_TYPE ? lacks(p_part, Form::ENDLESS) : lacks(of.missing, of.why);
+		};
+		if (const TyId as = f.as != NO_TYPE ? f.as : f.like; as != NO_TYPE) {
+			const Draft &of = drafts[as];
+			if (of.width == NO_FORM) {
+				return without(as);
+			}
+			f.kind = of.kind;
+			f.engine = of.engine;
+			f.width = of.width;
+			f.spare = of.spare;
+			f.inner = of.inner;
+			f.holds = f.as != NO_TYPE && of.holds;
+			return;
+		}
+		if (f.width != NO_FORM) {
+			return;
+		}
+		if (f.cases.empty()) {
+			return lacks(t, Form::UNKNOWN);
+		}
 		uint64_t widest = 0;
-		for (Case &c : f.cases) {
+		for (Draft::Arm &c : f.cases) {
 			uint64_t at = 0;
-			for (Part &part : c.parts) {
-				if (part.type == NO_TYPE || forms[part.type].width == NO_FORM) {
-					// A type whose form is not made yet is `t` or has parts of it.
-					const bool open = part.type != NO_TYPE && forms[part.type].missing == NO_TYPE;
-					return part.type == NO_TYPE ? lacks(t, Form::UNKNOWN) : (open ? lacks(part.type, Form::ENDLESS) : lacks(forms[part.type].missing, forms[part.type].why));
+			for (Draft::Item &part : c.parts) {
+				if (part.type == NO_TYPE) {
+					return lacks(t, Form::UNKNOWN);
+				}
+				if (drafts[part.type].width == NO_FORM) {
+					return without(part.type);
 				}
 				part.offset = uint32_t(at);
-				part.width = forms[part.type].width;
+				part.width = drafts[part.type].width;
 				at += part.width;
+				f.holds = f.holds || drafts[part.type].holds;
 				if (at >= MAX_WIDTH) {
 					return lacks(t, Form::WIDE);
 				}
 			}
 			widest = std::max(widest, at);
 		}
-		if (const TyNode::Option *option = p.types[t].if_is<TyNode::Option>(); option && forms[option->a].spare) {
+		if (const TyNode::Option *option = p.types[t].if_is<TyNode::Option>(); option && drafts[option->a].spare) {
 			// T? of a reference: None is the object that no reference has.
-			f.kind = forms[option->a].kind;
-			f.width = forms[option->a].width;
+			f.kind = drafts[option->a].kind;
+			f.width = drafts[option->a].width;
 			return;
 		}
 		f.tagged = f.cases.size() > 1;
@@ -351,30 +451,28 @@ public:
 		f.width = uint32_t(widest) + (f.tagged ? width::TAG : 0);
 	}
 
-	// Makes the form of the type after those of its parts, without recursion,
-	// as a program nests its types as deep as it likes.
+	// Drafts the type after those that it has parts of, without recursion, as
+	// a program nests its types as deep as it likes.
 	void make(TyId p_type, std::vector<bool> &r_seen) {
 		struct Open {
 			TyId type;
-			Form form;
+			Draft draft;
 			std::vector<TyId> parts;
 			size_t next = 0;
-			TyId as = NO_TYPE;
 		};
 		std::vector<Open> open;
 		const auto start = [&](TyId t) {
 			r_seen[t] = true;
-			Open o{ t, {}, {} };
-			o.form = shape(t, o.as);
-			if (o.as != NO_TYPE) {
-				o.parts.push_back(o.as);
+			Open o{ t, shape(t), {} };
+			for (TyId as : { o.draft.as, o.draft.like }) {
+				if (as != NO_TYPE) {
+					o.parts.push_back(as);
+				}
 			}
-			if (o.form.width == NO_FORM) {
-				for (const Case &c : o.form.cases) {
-					for (const Part &part : c.parts) {
-						if (part.type != NO_TYPE) {
-							o.parts.push_back(part.type);
-						}
+			for (const Draft::Arm &c : o.draft.cases) {
+				for (const Draft::Item &part : c.parts) {
+					if (part.type != NO_TYPE) {
+						o.parts.push_back(part.type);
 					}
 				}
 			}
@@ -390,27 +488,209 @@ public:
 				}
 				continue;
 			}
-			const TyId t = o.type;
-			if (o.as != NO_TYPE) {
-				o.form = forms[o.as];
-				if (o.form.width == NO_FORM && o.form.missing == NO_TYPE) {
-					o.form.missing = o.as;
-					o.form.why = Form::ENDLESS;
-				}
-			} else if (o.form.width == NO_FORM && !o.form.cases.empty()) {
-				complete(t, o.form);
-			} else if (o.form.width == NO_FORM) {
-				o.form.missing = t;
-			}
-			forms[t] = std::move(o.form);
+			complete(o.type, o.draft);
+			drafts[o.type] = std::move(o.draft);
+			order.push_back(o.type);
 			open.pop_back();
+		}
+	}
+};
+
+// Finds the record of each drafted type, or makes it. A type can lead back to
+// itself through its arguments (a struct with an Array of itself), so the
+// types that lead to each other are keyed together: each by all that it leads
+// to among them, and by the records of what it leads to outside.
+class Linker {
+public:
+	const Maker &m;
+	const std::vector<std::string> &texts;
+	TypeRecords &records;
+	std::vector<const TypeRecord *> found;
+
+	Linker(const Maker &p_maker, const std::vector<std::string> &p_texts, TypeRecords &p_records) :
+			m(p_maker), texts(p_texts), records(p_records), found(p_maker.drafts.size()) {}
+
+	// A borrow is what it borrows.
+	TyId shared(TyId t) const {
+		while (t != NO_TYPE && m.drafts[t].as != NO_TYPE) {
+			t = m.drafts[t].as;
+		}
+		return t;
+	}
+
+	void link() {
+		const std::lock_guard<std::mutex> lock(records.mutex);
+		number.assign(m.drafts.size(), 0);
+		low = number;
+		for (TyId t = 0; t < m.drafts.size(); t++) {
+			if (number[t] == 0) {
+				walk(t);
+			}
+		}
+		// A borrow shares the record; the parts of a new record come before it.
+		for (TyId t : m.order) {
+			if (m.drafts[t].as != NO_TYPE) {
+				found[t] = found[m.drafts[t].as];
+			}
+			const auto made = fresh.find(found[t]);
+			if (made != fresh.end()) {
+				if (made->second->holds) {
+					records.hold(*made->second);
+				}
+				fresh.erase(made);
+			}
+		}
+	}
+
+private:
+	std::vector<uint32_t> number, low; // Tarjan's algorithm.
+	std::vector<TyId> stack;
+	std::unordered_map<const TypeRecord *, TypeRecord *> fresh;
+	uint32_t count = 0;
+
+	// What the record of the type points to, in turn; NO_TYPE where it points nowhere.
+	std::vector<TyId> leads(TyId t) const {
+		std::vector<TyId> out;
+		for (const Draft::Arm &c : m.drafts[t].cases) {
+			for (const Draft::Item &part : c.parts) {
+				out.push_back(shared(part.type));
+			}
+		}
+		for (TyId a : m.drafts[t].args) {
+			out.push_back(shared(a));
+		}
+		for (TyId &u : out) {
+			u = u != NO_TYPE && m.drafts[u].width == NO_FORM ? NO_TYPE : u;
+		}
+		return out;
+	}
+
+	void walk(TyId p_root) {
+		struct Open {
+			TyId type;
+			std::vector<TyId> leads;
+			size_t next = 0;
+		};
+		std::vector<Open> open;
+		const auto start = [&](TyId t) {
+			number[t] = low[t] = ++count;
+			stack.push_back(t);
+			open.push_back({ t, leads(t) });
+		};
+		if (m.drafts[p_root].as != NO_TYPE || m.drafts[p_root].width == NO_FORM) {
+			number[p_root] = ++count;
+			return;
+		}
+		start(p_root);
+		while (!open.empty()) {
+			Open &o = open.back();
+			if (o.next < o.leads.size()) {
+				const TyId u = o.leads[o.next];
+				if (u == NO_TYPE || found[u]) {
+					o.next++;
+				} else if (number[u] == 0) {
+					start(u);
+				} else {
+					low[o.type] = std::min(low[o.type], low[u]);
+					o.next++;
+				}
+				continue;
+			}
+			const TyId t = o.type;
+			open.pop_back();
+			if (low[t] == number[t]) {
+				const auto first = std::find(stack.begin(), stack.end(), t);
+				const std::vector<TyId> group(first, stack.end());
+				stack.erase(first, stack.end());
+				take(group);
+			}
+		}
+	}
+
+	// All that the record of `t` says, for one that leads back into its group
+	// with the rest of the group behind it.
+	std::string key(TyId t, const std::unordered_set<TyId> &p_group) const {
+		std::string out;
+		const auto put = [&](const std::string &p_text) { out += std::to_string(p_text.size()) + ":" + p_text; };
+		const auto put_number = [&](uint64_t p_number) { out += std::to_string(p_number) + ","; };
+		std::vector<TyId> seen{ t };
+		for (size_t i = 0; i < seen.size(); i++) {
+			const Draft &d = m.drafts[seen[i]];
+			put(texts[seen[i]]);
+			put(d.name);
+			for (uint64_t x : { uint64_t(d.kind), uint64_t(d.engine), uint64_t(d.width), uint64_t(d.tag), uint64_t(d.tagged), uint64_t(d.spare), uint64_t(d.holds), uint64_t(d.args.size()), uint64_t(d.cases.size()) }) {
+				put_number(x);
+			}
+			for (const Draft::Arm &c : d.cases) {
+				put(c.tag);
+				put_number(uint64_t(c.value));
+				put_number(c.parts.size());
+				for (const Draft::Item &part : c.parts) {
+					put(part.name);
+					put_number(part.offset);
+				}
+			}
+			for (TyId u : leads(seen[i])) {
+				if (u == NO_TYPE || !p_group.count(u)) {
+					put_number(u == NO_TYPE ? 0 : uint64_t(uintptr_t(found[u])));
+					continue;
+				}
+				const auto at = std::find(seen.begin(), seen.end(), u);
+				out += "^";
+				put_number(uint64_t(at - seen.begin()));
+				if (at == seen.end()) {
+					seen.push_back(u);
+				}
+			}
+		}
+		return out;
+	}
+
+	void take(const std::vector<TyId> &p_group) {
+		const std::unordered_set<TyId> group(p_group.begin(), p_group.end());
+		std::vector<std::string> keys;
+		for (TyId t : p_group) {
+			keys.push_back(key(t, group));
+		}
+		std::vector<std::pair<TyId, TypeRecord *>> made;
+		for (size_t i = 0; i < p_group.size(); i++) {
+			std::unique_ptr<TypeRecord> &record = records.by_key[keys[i]];
+			if (!record) {
+				record = std::make_unique<TypeRecord>();
+				made.push_back({ p_group[i], record.get() });
+				fresh[record.get()] = record.get();
+			}
+			found[p_group[i]] = record.get();
+		}
+		for (const auto &[t, r] : made) {
+			const Draft &d = m.drafts[t];
+			const auto record = [&](TyId u) { return shared(u) == NO_TYPE ? nullptr : found[shared(u)]; };
+			r->text = texts[t];
+			r->name = d.name;
+			r->kind = d.kind;
+			r->engine = d.engine;
+			r->width = d.width;
+			r->tag = d.tag;
+			r->tagged = d.tagged;
+			r->spare = d.spare;
+			r->holds = d.holds;
+			for (const Draft::Arm &c : d.cases) {
+				Case of{ c.tag, c.value, {} };
+				for (const Draft::Item &part : c.parts) {
+					of.parts.push_back({ part.name, record(part.type), part.offset, part.width });
+				}
+				r->cases.push_back(std::move(of));
+			}
+			for (TyId a : d.args) {
+				r->args.push_back(record(a));
+			}
 		}
 	}
 };
 
 } // namespace
 
-const Case &Form::case_of(const Slot *p_value) const {
+const Case &TypeRecord::case_of(const Slot *p_value) const {
 	for (size_t i = 0; i + 1 < cases.size(); i++) {
 		if (int64_t(p_value[tag]) == cases[i].value) {
 			return cases[i];
@@ -419,7 +699,7 @@ const Case &Form::case_of(const Slot *p_value) const {
 	return cases.back();
 }
 
-const Case *Form::find(const std::string &p_tag) const {
+const Case *TypeRecord::find(const std::string &p_tag) const {
 	for (const Case &c : cases) {
 		if (c.tag == p_tag) {
 			return &c;
@@ -428,7 +708,7 @@ const Case *Form::find(const std::string &p_tag) const {
 	return nullptr;
 }
 
-bool make_forms(const Artifact &p_source, std::vector<Form> &r_forms, std::string &r_error) {
+bool make_forms(const Artifact &p_source, TypeRecords &p_records, std::vector<Form> &r_forms, std::string &r_error) {
 	const std::vector<TyNode> &types = p_source.program.types;
 	for (TyId t = 0; t < types.size(); t++) {
 		TyNode node = types[t];
@@ -439,12 +719,38 @@ bool make_forms(const Artifact &p_source, std::vector<Form> &r_forms, std::strin
 			return false;
 		}
 	}
-	r_forms.assign(types.size(), {});
-	Maker maker(p_source, r_forms);
+	Maker maker(p_source);
 	std::vector<bool> seen(types.size());
 	for (TyId t = 0; t < types.size(); t++) {
 		if (!seen[t]) {
 			maker.make(t, seen);
+		}
+	}
+	const std::vector<std::string> texts = print_types(p_source, MAX_TEXT);
+	for (TyId t : maker.order) {
+		Draft &d = maker.drafts[t];
+		// Whatever has such a type as a part or an argument is as long.
+		if (d.width != NO_FORM && texts[t].empty()) {
+			d.width = NO_FORM;
+			d.missing = t;
+			d.why = Form::WIDE;
+		}
+	}
+	Linker linker(maker, texts, p_records);
+	linker.link();
+	r_forms.assign(types.size(), {});
+	for (TyId t = 0; t < types.size(); t++) {
+		const Draft &d = maker.drafts[t];
+		Form &f = r_forms[t];
+		f.record = linker.found[t];
+		f.inner = d.inner;
+		f.missing = d.missing;
+		f.why = d.why;
+		for (const Draft::Arm &c : maker.drafts[linker.shared(t)].cases) {
+			f.parts.emplace_back();
+			for (const Draft::Item &part : c.parts) {
+				f.parts.back().push_back(part.type);
+			}
 		}
 	}
 	return true;

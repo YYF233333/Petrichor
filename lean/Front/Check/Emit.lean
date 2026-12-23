@@ -109,11 +109,15 @@ structure Weight where
   seen   : Bool := false
   deriving DecidableEq, Repr, Inhabited
 
+/-- The numbers of `int` and `bool`. They are in every table, so a literal has its type without one. -/
+def intId : TyId := 0
+def boolId : TyId := 1
+
 structure Tables where
-  types     : Array TyNode := #[]
-  typeIds   : Std.HashMap TyNode TyId := {}
+  types     : Array TyNode := #[.named "int" #[], .named "bool" #[]]
+  typeIds   : Std.HashMap TyNode TyId := {(.named "int" #[], intId), (.named "bool" #[], boolId)}
   /-- What the values of each type hold. -/
-  held      : Array Weight := #[]
+  held      : Array Weight := #[{}, {}]
   requests  : Rows Request := {}
   storages  : Rows Storage := {}
   prims     : Rows PrimDecl := {}
@@ -148,12 +152,13 @@ def raiser (k : String) : UInt32 × Tables :=
       replies := #[{ tag := "failed", payload := #[fault], kind := .fault }] }
   (i, { t with requests })
 
-/-- The same with a message of the program. -/
+/-- The same with a message of the program, which asks for it by name: `fails` names the request that the
+lowering itself asks (08 §8.2.2). -/
 def raiserWith (k : String) (string : TyId) : UInt32 × Tables :=
   let (site, t) := t.named "Site"
   let (fault, t) := t.named "Fault"
   let (i, requests) := t.requests.get ⟨.str `rt.fail_with k, #[]⟩ fun _ =>
-    { name := s!"rt.fail_with.{k}", params := #[site, string], take := #[], borrows := #[1], yields := false, fails := some k
+    { name := s!"rt.fail_with.{k}", params := #[site, string], take := #[], borrows := #[1], yields := false, fails := none
       replies := #[{ tag := "failed", payload := #[fault], kind := .fault }] }
   (i, { t with requests })
 
@@ -272,6 +277,11 @@ structure Loan where
 
 @[inline] def Loan.copied (l : Loan) : Bool := l.raw != l.var
 
+/-- Of the variables of an entry, by number: their types, and which stand for a borrow of one. -/
+structure Shapes where
+  types : Array TyId
+  lent  : Array Bool
+
 structure Writer where
   tables : Tables := {}
   /-- The numbers of the types met so far, so that the table is asked once for each: of the
@@ -279,7 +289,8 @@ structure Writer where
   builtins : Array TyId := #[]
   numbers  : Std.HashMap Types.Ty TyId := {}
   /-- Names and types of the variables, by number. A name is what it is made of here, and
-  whoever prints the code puts the number behind it. -/
+  whoever prints the code puts the number behind it. A variable of the type `&A` stands for a value
+  that something else has. For a loan it is the type of the copy that it can become. -/
   vars   : Array String := #[]
   types  : Array TyId := #[]
   labels : Array String := #[]
@@ -320,6 +331,13 @@ variable (w : Writer)
 def fresh (hint : String) (t : TyId) : EVar × Writer :=
   let x := UInt32.ofNat w.vars.size
   (x, { w with vars := w.vars.push hint, types := w.types.push t })
+
+/-- A variable for a value of the type `t` that something else has: a borrow of it, if it has a holding. -/
+def freshLent (hint : String) (t : TyId) : EVar × Writer :=
+  if w.tables.owns t then
+    let (b, tables) := w.tables.type (.borrow t) {}
+    { w with tables }.fresh hint b
+  else w.fresh hint t
 
 @[inline] def push (f : Frame) : Writer := if w.last.isSome then w else { w with frames := f :: w.frames }
 
@@ -397,6 +415,25 @@ def use (v : Val) (runs : Bool) : Atom × Writer :=
 def bind (hint : String) (t : TyId) (e : Code) : Val × Writer :=
   let (x, w) := w.fresh hint t
   ({ atom := .var x, type := t, own := w.tables.owns t }, w.push (.bind [x] e))
+
+/-- What `e` gives is a borrow, if its type has a holding: a part of something, and a view only if it is
+one of a borrow (08 §8.2.1). -/
+def givesLent (e : Code) : Bool :=
+  match e with
+  | .op (.view t) _ _ => match w.tables.types[t.toNat]? with | some (.borrow _) => true | _ => false
+  | _ => true
+
+/-- `bind` for a part of something, which has it for as long as the name is used. -/
+def bindPart (hint : String) (t : TyId) (e : Code) : Val × Writer :=
+  let (x, w) := if w.givesLent e then w.freshLent hint t else w.fresh hint t
+  ({ atom := .var x, type := t }, w.push (.bind [x] e))
+
+/-- What the last pass over the code of an entry has to know of its variables. -/
+def shapes : Shapes :=
+  let first := w.types.map fun t => match w.tables.types[t.toNat]? with | some (.borrow _) => true | _ => false
+  let lent := w.loans.foldl (init := first) fun lent l =>
+    if l.read.any (!w.givesLent ·) then lent else lent.setIfInBounds (if l.copied then l.raw else l.var).toNat true
+  { types := w.types, lent }
 
 /-- The value can move: the block at hand made it, and it has not moved yet. -/
 def movable (v : Val) : Bool :=
@@ -662,38 +699,52 @@ end Writer
 
 /-! ## The end of an entry -/
 
+/-- `case e { ... }`, or its one arm that counts where `e` is written `true` or `false`, which does
+nothing of its own. -/
+def choose (e : Code) (arms : List (String × List EVar × Code)) : Code :=
+  match e with
+  | .atom (.lit (.bool b)) => ((arms.find? (·.1 == if b then "true" else "false")).map (·.2.2)).getD (.case e arms)
+  | _ => .case e arms
+
 mutual
 
-/-- `code` with every way out leading somewhere. Done once, when the entry is finished. -/
-def finish (leads : Std.HashMap Label (Label × List Code)) : Code → Code
-  | .jump l es => match leads[l]? with | some (to, args) => .jump to args | none => .jump l (finishAll leads es)
+/-- `code` with every way out leading somewhere, and without a borrow of what is one or a view
+of something as what it is. Done once, when the entry is finished. -/
+def finish (leads : Std.HashMap Label (Label × List Code)) (vars : Shapes) : Code → Code
+  | .jump l es => match leads[l]? with | some (to, args) => .jump to args | none => .jump l (finishAll leads vars es)
   | .atom a => .atom a
-  | .values es => .values (finishAll leads es)
-  | .let_ xs e body => .let_ xs (finish leads e) (finish leads body)
-  | .seq a b => .seq (finish leads a) (finish leads b)
-  | .scope name e => .scope name (finish leads e)
-  | .op o es loc => .op o (finishAll leads es) loc
-  | .await e loc => .await (finish leads e) loc
-  | .case e arms => .case (finish leads e) (finishArms leads arms)
-  | .join defs e => .join (finishDefs leads defs) (finish leads e)
-  | .ret es => .ret (finishAll leads es)
-  | .fail loc e => .fail loc (finish leads e)
-  | .replace x e => .replace x (finish leads e)
-  | .gap why parts => .gap why (finishAll leads parts)
+  | .values es => .values (finishAll leads vars es)
+  | .let_ xs e body => .let_ xs (finish leads vars e) (finish leads vars body)
+  | .seq a b => .seq (finish leads vars a) (finish leads vars b)
+  | .scope name e => .scope name (finish leads vars e)
+  | .op .borrow [.atom (.var x)] loc => if vars.lent.getD x.toNat false then .atom (.var x) else .op .borrow [.atom (.var x)] loc
+  | .op (.view t) [.atom (.var x)] loc =>
+    if vars.types[x.toNat]? == some t && !vars.lent.getD x.toNat false then .atom (.var x) else .op (.view t) [.atom (.var x)] loc
+  | .op o es loc => .op o (finishAll leads vars es) loc
+  | .await e loc => .await (finish leads vars e) loc
+  | .case e arms => choose (finish leads vars e) (finishArms leads vars arms)
+  | .join defs e => .join (finishDefs leads vars defs) (finish leads vars e)
+  | .ret es => .ret (finishAll leads vars es)
+  | .fail loc e => .fail loc (finish leads vars e)
+  | .replace x e => .replace x (finish leads vars e)
+  | .gap why parts => .gap why (finishAll leads vars parts)
 
-def finishAll (leads : Std.HashMap Label (Label × List Code)) : List Code → List Code
+def finishAll (leads : Std.HashMap Label (Label × List Code)) (vars : Shapes) : List Code → List Code
   | [] => []
-  | e :: es => finish leads e :: finishAll leads es
+  | e :: es => finish leads vars e :: finishAll leads vars es
 
-def finishArms (leads : Std.HashMap Label (Label × List Code)) : List (String × List EVar × Code) → List (String × List EVar × Code)
+def finishArms (leads : Std.HashMap Label (Label × List Code)) (vars : Shapes) : List (String × List EVar × Code) → List (String × List EVar × Code)
   | [] => []
-  | (tag, xs, e) :: rest => (tag, xs, finish leads e) :: finishArms leads rest
+  | (tag, xs, e) :: rest => (tag, xs, finish leads vars e) :: finishArms leads vars rest
 
-def finishDefs (leads : Std.HashMap Label (Label × List Code)) :
+def finishDefs (leads : Std.HashMap Label (Label × List Code)) (vars : Shapes) :
     List (Label × List JParam × Code) → List (Label × List JParam × Code)
   | [] => []
-  | (l, ps, e) :: rest => (l, ps, finish leads e) :: finishDefs leads rest
+  | (l, ps, e) :: rest => (l, ps, finish leads vars e) :: finishDefs leads vars rest
 
 end
+
+/-- The code of the entry, which ends with `last` where it has not ended before. -/
+def Writer.finish (w : Writer) (last : Code) : Code := Emit.finish w.leads w.shapes (w.fold last)
 
 end Check.Emit

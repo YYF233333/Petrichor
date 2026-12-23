@@ -112,7 +112,7 @@ def variables (N : Names) (hint : String) (own : Bool) : (ts : List Ty) → W (L
   | [] => return ([], .nil)
   | t :: ts => do
     let i ← N.id t
-    let x ← modifyGet (·.fresh hint i)
+    let x ← modifyGet (if own then (·.fresh hint i) else (·.freshLent hint i))
     let (xs, vs) ← variables N hint own ts
     return (x :: xs, .cons (.ofVar' t { atom := .var x, type := i, inner := own }) vs)
 

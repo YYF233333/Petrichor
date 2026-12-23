@@ -183,13 +183,12 @@ def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (own : Bool) : 
     let trace : Trace := if e.kind == .const then { const := some d } else {}
     if e.kind == .const then if !(e.typed || e.init) then return none
     if !args.isEmpty then Check.unwritten "calls" (c.at_ n)
-    let mine := (← around c.site.decl).contains p
+    let ensure := if ← c.runsIn p then none else some C
     if e.kind == .const then
       let .value v ← .item (.const d) | .stop (.item (.const d))
-      return some { type := t, load := .constant v (← Inline.form v t) d (if mine then none else some C), trace }
+      return some { type := t, load := .constant v (← Inline.form v t) d ensure, trace }
     let direct ← if e.getter.isSome && own then isAccessor c.site d p e else pure false
     if e.static then
-      let ensure := if mine then none else some C
       if !direct then if let some (f, way) ← staticAccessor d p args e false then return some { type := t, load := .staticGet f way ensure, trace }
       return some { type := t, load := .static d ensure, trace }
     if o.kind == .iface || e.getter.isSome && !direct then return some { type := t, load := .getter d p C, trace }
@@ -391,8 +390,8 @@ def Load.run (c : Cx) (n : UInt32) (on : Option Any) (vals : Array (Option Any))
     | some f => some <$> f.run c.N (c.loc n) .nil
     | none => do
       if let some C := ensure then let _ ← (Rows.ensure C c.N).run c.N .nil (c.loc n)
-      some <$> Rows.readConstant c.N x t.ty (c.loc n)
-  | t, .table x => some <$> Rows.readConstant c.N x t.ty (c.loc n)
+      some <$> Rows.readStatic c.N x t.ty (c.loc n)
+  | t, .table x => some <$> Rows.readStatic c.N x t.ty (c.loc n)
   | t, .field S x => match on.bind fun on => on.2.checked S with
     | some v => some <$> (Rows.field S t.ty x c.N).run c.N (.cons v .nil) (c.loc n)
     | none => pure none

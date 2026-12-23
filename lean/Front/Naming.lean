@@ -83,6 +83,8 @@ structure TypeName where
 function. -/
 inductive CodeName where
   | func (m : String)
+  /-- The default of its `i`-th parameter. -/
+  | given (m : String) (i : Nat)
   /-- The initializer of a variable or constant, the default of a field. -/
   | init (x : String)
   | get (x : String)
@@ -122,6 +124,8 @@ inductive Of where
   | host (s : SlotName)
   /-- Creates an instance (§5.1). -/
   | new
+  /-- Makes an object that is there already an instance, for the host. -/
+  | attach
   /-- Runs the initial values of the class's own fields, and those of its
   `@onready` fields. -/
   | fields
@@ -165,6 +169,7 @@ def TypeName.segs (t : TypeName) : List String := t.file.segs ++ t.inner
 
 def CodeName.segs : CodeName → List String
   | .func m => ["func", m]
+  | .given m i => ["func", m, "var", index i]
   | .init x => ["var", x]
   | .get x => ["var", x, "get"]
   | .set x => ["var", x, "set"]
@@ -193,6 +198,7 @@ def Of.tail : Of → List String
   | .impl t s => "as" :: t.segs ++ "self" :: s.segs
   | .host s => "extends" :: s.segs
   | .new => ["class", "new"]
+  | .attach => ["class", "attach"]
   | .fields => ["class", "var"]
   | .ready => ["class", "ready"]
   | .start => ["class", "static"]
@@ -237,7 +243,7 @@ def FileName.ok : FileName → Bool
 def TypeName.ok (t : TypeName) : Bool := t.file.ok && t.inner.all isIdent
 
 def CodeName.ok : CodeName → Bool
-  | .func m => isIdent m
+  | .func m | .given m _ => isIdent m
   | .init x | .get x | .set x => isIdent x
 
 def SlotName.ok : SlotName → Bool

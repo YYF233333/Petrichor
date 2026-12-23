@@ -8,6 +8,7 @@
   - Let the engine compute what it defines; keep any repeated engine behavior in step by construction or a check.
   - Look for an existing helper in the repository, standard library or dependencies before writing a general-purpose one.
   - Write no comment that the code is understood without.
+- Repair a rule and not an example (`docs/principles.md` 4.6). Find every place where the rule applies, bring them to one, and name in the commit which others had it wrong.
 
 ## Tests
 

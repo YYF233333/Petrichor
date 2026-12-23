@@ -84,19 +84,22 @@ def onRest (self ps : List Ty) (result : Ty) (form : (Γ : List Ty) → Form Γ 
 
 def object : Ty := .cls (.engine Front.Word.Object) []
 
+/-- `x` as a `t`, without a copy. What has no holding, as a `Node`, cannot be lent: seen as an `Object`
+it is a new value, whose holding is of nothing (08 §8.2.1). -/
+def seenAs {s : Ty} (t : Ty) (loads : Bool) (N : Names) : Row [s] t :=
+  let owns := N.owns s
+  { name := `view, lent := [0], loads := owns && loads, part := owns && !loads, op := fun _ r => pure (.view r)
+    pack := if owns then some fun loc es => pure (es.map fun e => .op .borrow [e] loc) else none }
+
 /-- The value, seen as a `t` and only lent, so nothing is copied: `op[view T](op[borrow](x))`.
 Whoever asks for it knows that its type goes up to `t`. -/
 def lentAs {Γ : List Ty} {s : Ty} (t : Ty) (x : Form Γ s) : Form Γ t :=
-  let lent : Row [s] s := { name := `borrow, lent := [0], loads := true, op := fun _ _ => pure .borrow }
-  let seen : Row [s] t := { name := `view, lent := [0], loads := true, op := fun _ r => pure (.view r) }
-  of1 (fun _ => seen) (of1 (fun _ => lent) x)
+  of1 (seenAs t true) x
 
 /-- The same for an operand of a step, and only for that: it is lent as long as the value is,
 so a step in which others run needs no copy of it. A block cannot give it on. -/
 def operandAs {Γ : List Ty} {s : Ty} (t : Ty) (x : Form Γ s) : Form Γ t :=
-  let lent : Row [s] s := { name := `borrow, lent := [0], part := true, op := fun _ _ => pure .borrow }
-  let seen : Row [s] t := { name := `view, lent := [0], part := true, op := fun _ r => pure (.view r) }
-  of1 (fun _ => seen) (of1 (fun _ => lent) x)
+  of1 (seenAs t false) x
 
 /-- For a class, an interface, a scene, or a parameter below one of them. -/
 def asObject {Γ : List Ty} (t : Ty) (x : Form Γ t) : Form Γ object := lentAs object x

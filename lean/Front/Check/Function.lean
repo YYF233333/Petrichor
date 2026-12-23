@@ -46,13 +46,14 @@ def inputLocal (x : NameId) (node : UInt32) (t : Known View) : Local :=
 
 /-- The parameters as locals, each a variable of the code. The entry has its own copies (§8.2.2), so
 nobody else can take them away. -/
-def Step.inputs (N : Names) (xs : List Input) : Step where
+def Step.inputs (N : Names) (xs : List Input) (lent : Bool := false) : Step where
   run v s := xs.foldl (init := s) fun s x =>
     let (t, ds) := x.type.run v s
     let (val, s) := s.emit (match t with
       | .ok t => do
         let i ← N.id t.ty
-        let y ← modifyGet (·.fresh ((x.name.map N.field).getD "p") i)
+        let hint := (x.name.map N.field).getD "p"
+        let y ← modifyGet (if lent then (·.freshLent hint i) else (·.fresh hint i))
         return some ⟨t.ty, .ofVar t.ty y i⟩
       | .error _ => pure none : W (Option Any))
     match x.name with
@@ -356,6 +357,7 @@ def Cx.ofLambda (c : Cx) (b : Syntax.Block) : Cx :=
   let fn := Walk.root b
   { c with
     self := c.self.map fun _ => ⟨c.view.ty, .ofVar c.view.ty Function.selfVar c.kept⟩
+    live := false
     inside := { fn, gives := some (signed fn), block := fn, depth := c.inside.depth } }
 
 /-- A lambda, whose body `b` is checked by `body` in a context that comes from `c.ofLambda b`. -/
