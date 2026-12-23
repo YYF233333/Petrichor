@@ -276,7 +276,7 @@ private:
 			live.unique_id = p_node.unique_id;
 		}
 		live.header_from = file_;
-		live.header = p_node.span;
+		live.header = p_node.name_span;
 		if (live.closed) {
 			return;
 		}

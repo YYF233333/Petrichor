@@ -90,12 +90,15 @@ end Written
 /-- The type that the source writes there. With `void`, it is what a function gives. -/
 def Cx.written (c : Cx) (t : Syntax.TypeExpr) (void : Bool := false) : Judge St View := Written.inBody c (.ofType t) void
 
-/-- The type that an argument names, if it is one and no value. -/
-def Cx.typeArg (c : Cx) (e : Syntax.Expr) : Judge St (Option View) := do
+/-- Whether an argument names a type, and no value. This reports nothing. -/
+def Cx.isTypeArg (c : Cx) (e : Syntax.Expr) : Judge St Bool := do
   let w := Front.Written.ofArg Front.Word.preload e
   for (_, n) in Written.roots w do
-    if let some x ← look (.named n) then if (← look (.alias x)).isNone then return none
-  if ← Written.isType { decl := c.site.decl, locals := ← Written.aliases c.site.piece w } w then some <$> Written.inBody c w
-  else return none
+    if let some x ← look (.named n) then if (← look (.alias x)).isNone then return false
+  Written.isType { decl := c.site.decl, locals := ← Written.aliases c.site.piece w } w
+
+/-- The type that an argument names, if it is one and no value. -/
+def Cx.typeArg (c : Cx) (e : Syntax.Expr) : Judge St (Option View) := do
+  if ← c.isTypeArg e then some <$> Written.inBody c (Front.Written.ofArg Front.Word.preload e) else return none
 
 end Check

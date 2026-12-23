@@ -6,6 +6,24 @@
 
 namespace petrichor::compiler::syntax {
 
+std::optional<std::string> path_of(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_node) {
+	std::string path;
+	bool complete = false; // Whether a name ends it.
+	for (TokenIndex token = p_tree.begin_token(p_node); token < p_tree.end_token(p_node); token++) {
+		const TokenKind kind = p_tokens.kind(token);
+		if (is_trivia(kind)) {
+			continue;
+		}
+		complete = kind == TokenKind::String || is_name_like(kind);
+		if (kind == TokenKind::String) {
+			path += string_value(p_tokens, token);
+		} else if (kind != TokenKind::Dollar) {
+			path += p_tokens.text(token);
+		}
+	}
+	return complete ? std::optional<std::string>(std::move(path)) : std::nullopt;
+}
+
 namespace {
 
 constexpr uint8_t LIST_END = 255;
@@ -175,23 +193,10 @@ private:
 	// The names and strings of the path with its `/` and `%`, as the engine
 	// joins them (modules/gdscript/gdscript_parser.cpp:3609-3685; ed1daf0).
 	void node_path(NodeIndex p_node) {
-		std::string path;
-		bool complete = false; // Whether a name ends it.
-		for (TokenIndex token = tree_.begin_token(p_node); token < tree_.end_token(p_node); token++) {
-			const TokenKind kind = tokens_.kind(token);
-			if (is_trivia(kind)) {
-				continue;
-			}
-			complete = kind == TokenKind::String || is_name_like(kind);
-			if (kind == TokenKind::String) {
-				path += string_value(tokens_, token);
-			} else if (kind != TokenKind::Dollar) {
-				path += tokens_.text(token);
-			}
-		}
-		byte(complete);
-		if (complete) {
-			text(path);
+		const std::optional<std::string> path = path_of(tree_, tokens_, p_node);
+		byte(path.has_value());
+		if (path) {
+			text(*path);
 		}
 	}
 

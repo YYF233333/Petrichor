@@ -490,6 +490,7 @@ Answer<wire::Nodes> SceneFacts::Data::nodes(const wire::ClassRef &p_class, const
 		}
 	};
 
+	std::unordered_map<uint32_t, Runs> known; // By the script.
 	for (const base::FileId id : snapshot->files()) {
 		if (!is_scene(snapshot->file(id)->kind) || snapshot->file(id)->state == FileState::Missing) {
 			continue;
@@ -502,7 +503,15 @@ Answer<wire::Nodes> SceneFacts::Data::nodes(const wire::ClassRef &p_class, const
 		answer.unknown = answer.unknown || !opened->whole;
 		bool nowhere = false;
 		for (const uint32_t at : opened->order) {
-			const Runs runs = this->runs(opened->nodes[at], p_class, p_items, missing);
+			const Live &live = opened->nodes[at];
+			const uint32_t script = live.script ? live.script->if_is<wire::ClassRef::Script>()->decl.file : NONE;
+			// Many nodes have the same script, and an engine's class is quick to tell.
+			const bool by_script = p_class.if_is<wire::ClassRef::Script>();
+			const auto before = by_script ? known.find(script) : known.end();
+			const Runs runs = before != known.end() ? before->second : this->runs(live, p_class, p_items, missing);
+			if (by_script) {
+				known.emplace(script, runs);
+			}
 			if (missing) {
 				return *missing;
 			}
@@ -715,10 +724,10 @@ std::optional<base::Location> SceneFacts::place(uint32_t p_file, const wire::Sav
 	const std::lock_guard<std::mutex> lock(data_->mutex);
 	data_->waits.reset();
 	const std::shared_ptr<const Built> found = data_->built_at(p_file);
-	const FilePtr self = data_->file(p_file);
-	if (!found || !found->saved || self->model->origin != Origin::Text) {
+	if (!found || !found->saved) {
 		return std::nullopt;
 	}
+	FilePtr in = data_->file(p_file);
 	Span span;
 	using S = wire::SavedSpot;
 	if (const S::Object *object = p_spot.if_is<S::Object>()) {
@@ -731,9 +740,14 @@ std::optional<base::Location> SceneFacts::place(uint32_t p_file, const wire::Sav
 	} else if (const S::Method *method = p_spot.if_is<S::Method>()) {
 		span = method->i < found->connections.size() ? found->connections[method->i].second : Span();
 	} else if (const S::Use *use = p_spot.if_is<S::Use>()) {
-		span = use->i < found->uses.size() ? found->uses[use->i] : Span();
+		if (use->i < found->uses.size()) {
+			std::tie(in, span) = found->uses[use->i];
+		}
 	}
-	return span == Span() ? std::nullopt : std::optional<base::Location>(base::Location{ self->model->key.path, self->model->content, span });
+	if (span == Span() || in->model->origin != Origin::Text) {
+		return std::nullopt;
+	}
+	return base::Location{ in->model->key.path, in->model->content, span };
 }
 
 std::vector<uint32_t> SceneFacts::files() const {

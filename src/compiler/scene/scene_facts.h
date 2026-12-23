@@ -45,7 +45,8 @@ public:
 	uint64_t since_saved(uint32_t p_file) const;
 
 	// Where a place that a scene or resource file writes itself (`own` in Front.Saved)
-	// stands in its text, for reports. None for a file that the engine has read, and for a
+	// stands in the text, for reports: a node by its name, a value by that of its property. A
+	// use can stand in the file of an animation. None for a file that the engine has read, and for a
 	// place that is not there, which happens when the report is of another state of the
 	// project.
 	std::optional<base::Location> place(uint32_t p_file, const front::wire::SavedSpot &p_spot) const;

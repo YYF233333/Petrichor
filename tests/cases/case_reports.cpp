@@ -10,7 +10,7 @@
 //
 // On the output, with tabs between the fields and one line for each:
 //
-//     runs PART...            first of all: `parser`, and `lean` with a library
+//     runs PART...            first of all: `parser`, and `lean` and `scenes` with a library
 //     report NAME PATH BEGIN END SEVERITY CODE TEXT       (offsets in bytes)
 //     done NAME               after a project, so that a crash shows in which it was
 //
@@ -28,8 +28,11 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #ifdef _WIN32
@@ -106,16 +109,33 @@ public:
 			work(p_project, store);
 		}
 		base::ProjectTables &tables = project_->tables();
-		const front::Places places(tables, project_->decls(), nullptr);
+		const front::Places places(tables, project_->decls(), project_->facts().parts().scenes.get());
 		for (const auto &script : project_->decls().scripts()) {
 			for (const base::Diagnostic &report : reports_of(script.outline->file.index(), store, places, project_->decls())) {
 				const std::string_view path = tables.paths.text(report.location.file);
 				print(p_project, path.empty() ? std::string("prelude") : std::string(path.substr(6)), report);
 			}
 		}
+		std::set<std::tuple<std::string, uint32_t, uint32_t, std::string>> seen;
+		for (const std::optional<uint32_t> file : saved_files()) {
+			for (const base::Diagnostic &report : reports_of_saved(file, store, places)) {
+				const std::string path = file ? std::string(tables.paths.text(report.location.file).substr(6)) : "project.godot";
+				if (seen.emplace(path, report.location.span.begin, report.location.span.end, report.code + report.warning).second) {
+					print(p_project, path, report);
+				}
+			}
+		}
 	}
 
 private:
+	// The scenes and resources, and the autoloads.
+	std::vector<std::optional<uint32_t>> saved_files() const {
+		const std::vector<uint32_t> files = project_->facts().parts().scenes->files();
+		std::vector<std::optional<uint32_t>> all(files.begin(), files.end());
+		all.push_back(std::nullopt);
+		return all;
+	}
+
 	void work(const Project &p_project, front::Store &r_store) {
 		const front::StopFlag go{ front::Stop::No };
 		const front::ScriptInputs inputs(project_->decls());
@@ -125,7 +145,10 @@ private:
 		}
 		front::Solver solver(front_, r_store);
 		solver.set_state(project_->facts(), inputs);
-		const front::Ended ended = solver.files(files, go);
+		front::Ended ended = solver.files(files, go);
+		if (std::holds_alternative<front::Done>(ended)) {
+			ended = solver.saved(saved_files(), go);
+		}
 		if (!std::holds_alternative<front::Done>(ended)) {
 			const auto *failed = std::get_if<front::Failed>(&ended);
 			base::Diagnostic report;
@@ -176,7 +199,7 @@ int main(int p_count, char **p_arguments) {
 		std::fprintf(stderr, "%s does not load\n", p_arguments[2]);
 		return 2;
 	}
-	std::printf(front ? "runs\tparser\tlean\n" : "runs\tparser\n");
+	std::printf(front ? "runs\tparser\tlean\tscenes\n" : "runs\tparser\n");
 	const bool ran = base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
 		Printer printer(front);
 		for (const Project &project : projects) {
