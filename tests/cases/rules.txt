@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint df2fdece5998. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 594fd50edfde. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 14908b6e29f3 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。恰好以两个井号  ##  起头的注释可作为紧邻下一项声明
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -344,16 +344,17 @@
 2.7.3.3d 394951a0604a 单纯书写或代入类型实参不触发静态初始化。
 3.1.1 a75873a30134 隐式赋值转换（ S ⇒ T ） 变量初始化、赋值、传参、函数返回及字段填入均按目标类型  T  检查单步赋值转换（  不
 3.1.1.1 de4624bf6036 保值上转  ：若  S ⊑ T （见 §2.6.2），直接保留原值或原对象句柄，不探活对象。
-3.1.1.2 abe4e4ff02f6 数值拓宽与文本互转  ：
+3.1.1.2 27602545de23 拓宽与文本互转  ： | only the wording has changed: transforms widen too, so it names no numbers
 3.1.1.2a 96a0fc8da2ee int → float 、整数向量/整数矩形到对应浮点向量/浮点矩形（如  Vector2i → Vector2 、 R
 3.1.1.2b 01f2d7e2247b 无载荷枚举  E → int （取底层整数值）或  E → float （取整数后按上述规则舍入）；反向从整数到枚举
 3.1.1.2c 283f4b8fc18c String ↔ StringName 、 String ↔ NodePath  可隐式按文本互转；但    Strin
+3.1.1.2d 536ab215503f bool → int  与  bool → float （ false  得  0 ， true  得  1 ）、 Ba | a new rule; its cases in ch3/convert.pet and ch3/typing.pet were worked out from it, what is printed as Godot 4.8 prints it
 3.1.1.3 20c0633fcdae 可空层对齐（ Option  包装）  ：
 3.1.1.3a 0ef0853f5881 设源类型完整外层  Option  深度为 $n$，目标类型完整外层  Option  深度为 $m$（$m \ge 1
 3.1.1.3b cec6c7735686 例 ：值为  None  的  int? （$n=1$）赋给  int?? （$m=2$）得到    Some(None
 3.1.1.3c e2d298fb9f8e 目标没有可空层时，赋值不自动解包已有的  Option 。交给裸  Variant  的原生表示转换另按第 5 条处理。
-3.1.1.3d 0f9a5e0ce2f0 开放泛型形参的可空赋值分派  ：泛型定义体内  X ⇒ X?  对一切合法代入（含  X  本身代入为可空类型且运行期值
-3.1.1.4 a99f1bcbfe13 Result  逐臂转换  ： Result[T1, E1] ⇒ Result[T2, E2]  当且仅当  T1 ⇒
+3.1.1.3d 7f33845a6d94 开放泛型形参的可空赋值分派  ：泛型定义体内  X ⇒ X?  对一切合法代入（含  X  本身代入为可空类型且运行期值 | X? into Variant?? is allowed and goes by the type put in; its case in ch2/constraints.pet was worked out anew, one that runs in ch2/generic.pet is new
+3.1.1.4 c1195a9ca500 Result  与  Settled  逐臂转换  ： Result[T1, E1] ⇒ Result[T2, E2] | new for Settled; the three cases for it in ch3/convert.pet and ch3/values.pet were worked out from the new text, the two for Result stay
 3.1.1.5 378599fe0d55 跨界原生目标  ：交给裸  Variant  时，源类型须具备 §6.1 的原生跨界表示。 T? → Variant
 3.1.2a 4e78517bf491 T(e) ：显式类型构造或数值/文本转换（如  float(x) ； x  能赋给目标类型时，就是这次赋值转换，如枚举值
 3.1.2b 1d4c543d21ef int(s)  与  float(s)  按引擎的  to_int()  与  to_float()  读字符串。读不出
@@ -787,7 +788,7 @@
 6.1.1f 2293683d8d2d 有签名的同步函数   所有形参与返回类型（或  void ）均具原生表示时，封装为自定义  Callable  出境（闭
 6.1.1g 27dc2235413b 有签名的信号   全部载荷形参均具原生表示，且为宿主原生信号或标有  @reflect  的脚本信号时，可转为原生  S
 6.1.2.1 053ede9b3f6b 入境即整批验清  ：宿主交来的参数、返回值、属性写入、信号投递、等待结果和远程检查器修改，  在目标接手时，整批实际值须
-6.1.2.1a afa7faeb98d2 接收转换  ：运行时才知道种类的值交到有声明类型的位置时，种类与声明不同就先按 §3.1.1 第 2 点做隐式转换，如
+6.1.2.1a 4e0d8e3d1952 接收转换  ：运行时才知道种类的值交到有声明类型的位置时，种类与声明不同就先按 §3.1.1 第 2 点做隐式转换，如 | true goes into an int as 1 by 3.1.1.2d; the seven cases that handed one over were worked out anew
 6.1.2.1a1 c5e6116c35e5 这条规则用于本点所列的宿主来值（含场景与资源里存的属性值）、按名调用与写入（§6.3.2）、 T.try_from(v)
 6.1.2.1a2 bea50f103ce9 原样共享的容器整个交接，其中的元素不转换。
 6.1.2.1a3 944ceb1a9ab1 as 、 is  与  ==  只看值本身，不转换，如  Variant(1) as float  得  None 。

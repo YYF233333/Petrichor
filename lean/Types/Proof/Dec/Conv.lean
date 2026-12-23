@@ -91,9 +91,9 @@ private theorem goesBare_iff (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ 
   · intro h
     cases h <;> exact (value_has wf w).mpr (by assumption)
 
-private theorem room_iff (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s) {n : Nat} :
-    room H Δ n s t = true ↔ (t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n = 0) := by
-  simp only [room, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, value_has wf w]
+private theorem room_iff (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s) {n m : Nat} :
+    room H Δ n m s t = true ↔ (t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n < m) := by
+  simp only [room, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, bne_iff_ne, value_has wf w]
   grind
 
 end Conv
@@ -336,7 +336,7 @@ private theorem wrap (h : Conv H Δ o s t k) (p : preserves k = true) (n : Nat) 
         (.option (ih.preserves_iff.mp rfl))
 
 private theorem lift_layers {n m : Nat} (hs : ∀ u, s ≠ .option u) (ht : ∀ u, t ≠ .option u)
-    (pos : 1 ≤ m) (le : n ≤ m) (r : t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n = 0)
+    (pos : 1 ≤ m) (le : n ≤ m) (r : t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n < m)
     (h : Conv H Δ o s t k) :
     Conv H Δ o (Ty.options n s) (Ty.options m t) (layers n m k) := by
   unfold layers
@@ -369,6 +369,21 @@ private theorem lift_arms {a b e f : Ty} (x : Conv H Δ {} a b k) (y : Conv H Δ
       obtain ⟨⟨_, _⟩, eq, h⟩ := result_left u
       cases eq
       exact h
+
+private theorem lift_side {a b : Ty} (x : Conv H Δ {} a b k) : Conv H Δ o (.settled a) (.settled b) (side k) := by
+  unfold side
+  split
+  · rename_i p
+    by_cases e : k = .same
+    · subst e; cases x; exact .same (by simp)
+    · have up : k = .upcast := by simpa [preserves, e] using p
+      subst up
+      exact .upcast (by simp) (fun q => e (x.same_iff.mpr (TyN.settled.inj q))) (.settled (x.preserves_iff.mp p))
+  · rename_i no
+    refine .settled (fun u => no (x.preserves_iff.mpr ?_)) x
+    obtain ⟨_, e, h⟩ := settled_left u
+    cases e
+    exact h
 
 private theorem atom_sound (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s)
     (h : atom H Δ o s t = some k) : Conv H Δ o s t k := by
@@ -405,6 +420,7 @@ private theorem atom_sound (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s)
 
 private theorem atom_complete (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s)
     (opt : ∀ u, t ≠ .option u) (res : ∀ a e b f, s = .result a e → t = .result b f → False)
+    (set : ∀ a b, s = .settled a → t = .settled b → False)
     (h : Conv H Δ o s t k) : (atom H Δ o s t).isSome = true := by
   classical
   simp only [atom, h.value, ↓reduceIte, Bool.and_eq_true, beq_iff_eq, keeps_iff wf, widens_iff,
@@ -433,6 +449,7 @@ private theorem atom_complete (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ
     | zero => omega
     | succ => exact (opt _ rfl).elim
   | result => exact (res _ _ _ _ rfl rfl).elim
+  | settled => exact (set _ _ rfl rfl).elim
   | toVariant _ x => exact (nv ⟨rfl, x⟩).elim
   | toArray x => exact (nb (.array x)).elim
   | toDict x => exact (nb (.dict x)).elim
@@ -458,8 +475,18 @@ private theorem sound (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s)
       simp only [bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at h
       obtain ⟨k, hk, l, hl, rfl⟩ := h
       exact lift_arms (iha (fun _ => wa) hk) (ihe (fun _ => we) hl)
-  | case4 o s t opt res =>
-    rw [conv.eq_3 _ _ _ _ _ opt res] at h
+  | case4 o a =>
+    rw [conv, ite_eq_left rfl] at h
+    cases h
+    exact .same (by simp)
+  | case5 o a b ne iha =>
+    cases w (by simp) with
+    | settled wa =>
+      rw [conv, ite_eq_right ne, Option.map_eq_some_iff] at h
+      obtain ⟨k, hk, rfl⟩ := h
+      exact lift_side (iha wa hk)
+  | case6 o s t opt res set =>
+    rw [conv.eq_4 _ _ _ _ _ opt res set] at h
     exact atom_sound wf w h
 
 private theorem keeps_variant (u : Keeps H Δ s .variant) : s = .variant := by
@@ -469,7 +496,7 @@ private theorem keeps_variant (u : Keeps H Δ s .variant) : s = .variant := by
 private theorem option_inputs (w : ShapedTy H Δ s) (h : Conv H Δ o s t k)
     (pos : 1 ≤ t.peel.1) :
     s.peel.1 ≤ t.peel.1 ∧
-    (t.peel.2 = .variant → s.peel.2 ≠ .variant → Has H Δ .notNil s.peel.2 ∨ s.peel.1 = 0) ∧
+    (t.peel.2 = .variant → s.peel.2 ≠ .variant → Has H Δ .notNil s.peel.2 ∨ s.peel.1 < t.peel.1) ∧
     ∃ l, Conv H Δ o s.peel.2 t.peel.2 l := by
   by_cases u : Keeps H Δ s t
   · obtain ⟨e, inner⟩ := keeps_peel u
@@ -505,6 +532,24 @@ private theorem result_inputs {a b e f : Ty} (wa : ShapedTy H Δ a) (we : Shaped
   | widen x => cases x <;> cases eb
   | _ => cases eb
 
+private theorem settled_input {a b : Ty} (ne : a ≠ b)
+    (h : Conv H Δ o (.settled a) (.settled b) k) : ∃ k, Conv H Δ {} a b k := by
+  by_cases u : Keeps H Δ (.settled a) (.settled b)
+  · obtain ⟨_, eq, x⟩ := settled_left u
+    cases eq
+    exact kept (fun e => ne (by subst e; exact (fixed_left rfl x).symm)) x
+  generalize ea : TyN.settled a = s at h u
+  generalize eb : TyN.settled b = t at h u
+  cases h with
+  | same => exact (u (.refl _)).elim
+  | upcast _ _ h => exact (u h).elim
+  | settled _ x => cases ea; cases eb; exact ⟨_, x⟩
+  | @option _ _ _ _ m _ _ _ pos => cases m with
+    | zero => omega
+    | succ => cases eb
+  | widen x => cases x <;> cases eb
+  | _ => cases eb
+
 private theorem complete (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s)
     (h : Conv H Δ o s t k) : (conv H Δ o s t).isSome = true := by
   induction o, s, t using conv.induct H Δ generalizing k with
@@ -524,9 +569,16 @@ private theorem complete (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s)
       obtain ⟨l, hl⟩ := Option.isSome_iff_exists.mp (ihe (fun _ => we) ce)
       rw [conv, hk, hl]
       rfl
-  | case4 o s t opt res =>
-    rw [conv.eq_3 _ _ _ _ _ opt res]
-    exact atom_complete wf w opt res h
+  | case4 o a => rw [conv, ite_eq_left rfl]; rfl
+  | case5 o a b ne iha =>
+    cases w h.value with
+    | settled wa =>
+      rw [conv, ite_eq_right ne, Option.isSome_map]
+      obtain ⟨_, c⟩ := settled_input ne h
+      exact iha wa c
+  | case6 o s t opt res set =>
+    rw [conv.eq_4 _ _ _ _ _ opt res set]
+    exact atom_complete wf w opt res set h
 
 end Conv
 
@@ -581,9 +633,9 @@ private theorem layers_kept (w : ShapedTy H Δ s) (u : Keeps H Δ s t) (pos : 1 
   rw [v] at inner
   exact absurd (keeps_variant inner) ne
 
-/-- For a native instance `U?`, the layer is already present. Its payload
-crosses without using NIL, so this case cannot recur under another layer. -/
-private theorem layers_host (h : ToHost H Δ o s) (r : Has H Δ .notNil s ∨ n = 0)
+/-- A native instance `U?` brings a layer, and the target has room for it. Its
+payload crosses without using NIL, so it brings no second one. -/
+private theorem layers_host (h : ToHost H Δ o s) (r : Has H Δ .notNil s ∨ n < m)
     (pos : 1 ≤ m) (le : n ≤ m) :
     ∃ k, Conv H Δ o (Ty.options n s) (Ty.options m .variant) k := by
   by_cases flat : ∀ u, s ≠ .option u
@@ -591,7 +643,6 @@ private theorem layers_host (h : ToHost H Δ o s) (r : Has H Δ .notNil s ∨ n 
     exact ⟨_, lift_layers flat (by simp) pos le (fun _ _ => r) c⟩
   obtain ⟨u, rfl⟩ : ∃ u, s = .option u := by simpa using flat
   have z := r.resolve_left (not_has_no rfl)
-  subst n
   have inner : ToHost H Δ o u ∧ Has H Δ .notNil u := by
     cases h with
     | native h => exact ⟨.native (has_part h rfl (.head _)), has_part h rfl (.tail _ (.head _))⟩
@@ -600,11 +651,12 @@ private theorem layers_host (h : ToHost H Δ o s) (r : Has H Δ .notNil s ∨ n 
   have hu : ∀ v, u ≠ .option v := by
     rintro v rfl
     exact not_has_no rfl inner.2
-  exact ⟨_, lift_layers (n := 1) hu (by simp) pos pos (fun _ _ => .inl inner.2) c⟩
+  have more : Ty.options n (.option u) = Ty.options (n + 1) u := options_add n 1 u
+  exact ⟨_, more ▸ lift_layers hu (by simp) pos z (fun _ _ => .inl inner.2) c⟩
 
 private theorem layers_subst (wf : Shaped H) (hσ : Meets H Δ Δ' σ) (fill : Fills H Δ Δ' σ)
     (w : ShapedTy H Δ s) (ht : ∀ u, t ≠ .option u) (pos : 1 ≤ m) (le : n ≤ m)
-    (r : t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n = 0) (c : Conv H Δ o s t k)
+    (r : t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n < m) (c : Conv H Δ o s t k)
     (inst : Conv H Δ' o (s.subst σ) (t.subst σ) l) :
     ∃ k', Conv H Δ' o (Ty.options n (s.subst σ)) (Ty.options m (t.subst σ)) k' := by
   by_cases u : Keeps H Δ s t
@@ -653,6 +705,11 @@ theorem Conv.subst (wf : Shaped H) (hσ : Meets H Δ Δ' σ) (fill : Fills H Δ 
       obtain ⟨_, a⟩ := iha wa
       obtain ⟨_, e⟩ := ihe we
       exact ⟨_, lift_arms a e⟩
+  | settled _ c iha =>
+    cases w with
+    | settled wa =>
+      obtain ⟨_, a⟩ := iha (wa c.value)
+      exact ⟨_, lift_side a⟩
   | toVariant _ h => exact (h.subst wf hσ w).converts
   | toArray h => exact ⟨_, .toArray (h.subst wf hσ w)⟩
   | toDict h => exact ⟨_, .toDict (h.subst wf hσ w)⟩

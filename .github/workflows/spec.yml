@@ -12,6 +12,9 @@ on:
       - "tests/cases/**"
       - "tests/front/diagnostics.*"
       - "lean/Front/Issue.lean"
+      - "lean/Basis.lean"
+      - "lean/Basis/Claims/**"
+      - "tools/claims.py"
       - "src/ops/methods.txt"
       - "skills/statements.md"
       - ".github/workflows/spec.yml"
@@ -33,4 +36,5 @@ jobs:
         with:
           python-version: "3.11"
       - run: python tests/cases/index.py
+      - run: python tools/claims.py
       - run: python tests/front/diagnostics.py

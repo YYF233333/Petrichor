@@ -33,18 +33,19 @@ inductive ConvKind where
   | same
   /-- `s ⊑ t`, and they differ. -/
   | upcast
-  /-- A number, vector, enum or text converts (03:13-16). -/
+  /-- A number, vector, transform, enum or text converts (03 §3.1.1 item 2). -/
   | widen
   /-- Layers of `Option` stay or are added, the value inside may convert
   (03:17-21). -/
   | option
   | result
+  | settled
   | toVariant
   /-- To a bare `Array`, `Dictionary`, `Callable` or `Signal`. -/
   | toBare
   deriving DecidableEq, Hashable, Repr, Inhabited
 
-/-- 03:13-16. `StringName` and `NodePath` do not convert to each other. -/
+/-- 03 §3.1.1 item 2. `StringName` and `NodePath` do not convert to each other. -/
 inductive Widens (H : Hier) : Ty → Ty → Prop where
   | int : Widens H (.builtin .int) (.builtin .float)
   | vector2 : Widens H (.builtin .vector2i) (.builtin .vector2)
@@ -59,6 +60,11 @@ inductive Widens (H : Hier) : Ty → Ty → Prop where
   | ofName : Widens H (.builtin .stringName) (.builtin .string)
   | toPath : Widens H (.builtin .string) (.builtin .nodePath)
   | ofPath : Widens H (.builtin .nodePath) (.builtin .string)
+  | boolInt : Widens H (.builtin .bool) (.builtin .int)
+  | boolFloat : Widens H (.builtin .bool) (.builtin .float)
+  | basis : Widens H (.builtin .basis) (.builtin .transform3D)
+  | plane : Widens H (.builtin .transform2D) (.builtin .transform3D)
+  | space : Widens H (.builtin .transform3D) (.builtin .projection)
 
 /-- `t` under `n` more layers of `Option`. -/
 def Ty.options : Nat → Ty → Ty
@@ -98,14 +104,14 @@ inductive Conv (H : Hier) (Δ : Env) : Origin → Ty → Ty → ConvKind → Pro
   inside converts, and `m - n` new layers go around it (03:18).
 
   A parameter `X` that is only known to be `Native` may stand for a type with a
-  layer of its own, and `X ⇒ Variant?` then keeps that layer (03:21). So with
-  layers around `X` already, where the new ones go would depend on the type
-  that `X` stands for, and `X? ⇒ Variant??` is an error; `X? ⇒ Variant?` would
-  even press an `int??` into `Variant?`, which 03:19 forbids. A type that is
-  known always meets this premise (`notNil_known`). -/
+  layer of its own, and the conversion then keeps that layer (03 §3.1.1 item 3):
+  which layers are new goes by the type that `X` stands for. So the target needs
+  room for one layer more than the source shows. `X? ⇒ Variant?` would press an
+  `int??` into `Variant?`. A type that is known always meets this premise
+  (`notNil_known`). -/
   | option {o : Origin} {s t : Ty} {n m : Nat} {k : ConvKind} :
       (∀ u, s ≠ .option u) → (∀ u, t ≠ .option u) → 1 ≤ m → n ≤ m →
-      (t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n = 0) →
+      (t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n < m) →
       ¬ Keeps H Δ (Ty.options n s) (Ty.options m t) →
       Conv H Δ o s t k →
       Conv H Δ o (Ty.options n s) (Ty.options m t) .option
@@ -113,6 +119,10 @@ inductive Conv (H : Hier) (Δ : Env) : Origin → Ty → Ty → ConvKind → Pro
   | result {o : Origin} {a b e f : Ty} {k l : ConvKind} :
       ¬ Keeps H Δ (.result a e) (.result b f) → Conv H Δ {} a b k → Conv H Δ {} e f l →
       Conv H Δ o (.result a e) (.result b f) .result
+  /-- 03 §3.1.1 item 4. A cancellation has nothing that could convert. -/
+  | settled {o : Origin} {a b : Ty} {k : ConvKind} :
+      ¬ Keeps H Δ (.settled a) (.settled b) → Conv H Δ {} a b k →
+      Conv H Δ o (.settled a) (.settled b) .settled
   /-- 03:23. -/
   | toVariant {o : Origin} {s : Ty} :
       s ≠ .variant → ToHost H Δ o s → Conv H Δ o s .variant .toVariant

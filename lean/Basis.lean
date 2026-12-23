@@ -1,0 +1,11 @@
+import Basis.Audit
+import Basis.Refuses
+import Basis.Claims.S26
+
+/-
+What the rules of the language rest on. The clauses of the spec stand in
+Basis/Claims, each claim with its reason; #audit refuses the build when one is
+missing or its text has changed.
+-/
+
+#audit "2.6"

@@ -1,0 +1,213 @@
+import Basis.Upcast
+import Basis.Convert
+import Basis.EngineTypes
+
+/- The claims of 02 §2.6. -/
+
+namespace Basis
+open Godot
+
+clause "2.6.1a" "bba3ea551175"
+| "**无值结果**" : fact VoidNoParam VoidNoVariable VoidNoElement
+| "以及 `Task[void]`" : principle "4.22" "an async function without a result has a task too, and its end can be looked at"
+
+clause "2.6.1b" "c7a86da6813e"
+| "**宿主通用域**" : fact IntoVariant
+| "不具备任意成员点号访问" : principle "3" "a Variant may hold a value without the member; GDScript takes `v.anything` (VariantMember)"
+| "或隐式拆箱能力" : follows no_value_need from "3"
+
+clause "2.6.1c" "0fa00dddc060"
+| "**原生标量与数学值**" : fact Takes
+| "`int`（有符号" : fact IntWraps
+| "`float`（IEEE" : fact FloatIs64
+| "`String`、" : fact Takes
+
+clause "2.6.1d" "939f7500df9f"
+| "**对象与场景引用**" : fact BelowBase DefaultBase
+| "接口、" : principle "1.4" "interfaces are among what the community asked for"
+| "`PackedScene[T]`（" : principle "4.13" "README, scope item 4: what a scene makes is checked"
+| "`T` 为非可空" : fact SceneMakesNode SceneRoot
+| "及裸 `PackedScene`" : fact SceneIsResource
+| "弱引用通过" : fact WeakRefs
+
+clause "2.6.1e" "64ce0917e210"
+| "**用户复合值**" : principle "4.13" "README, scope items 3 and 4: value semantics, and structs that are exported"
+| "无载荷 `enum`" : fact EnumNumbers
+| "带载荷 `enum`" : principle "7.221" "named there among the types of the language; no principle says why it is one"
+
+clause "2.6.1f" "27cc9c988370"
+| "**内建代数类型**" : names
+
+clause "2.6.1f1" "85b397aedf5d"
+| "可空类型 `T?`" : principle "7.111" "said there, with any number of layers"
+
+clause "2.6.1f2" "bafaaa585581"
+| "结果类型 `Result" : principle "7.221" "named there among the types of the language; no principle says why it is one"
+
+clause "2.6.1f3" "13e370ca8935"
+| "任务终局 `Settled" : principle "7.41" "a task has an end that its owner can look at"
+| "［当 `R = void`" : principle "4.22" "nothing is left to write where a task ends with no value"
+
+clause "2.6.1f4" "09d3070fc55d"
+| "内建错误与原因" : worded "`ConversionError` with the path of the bad part as a field of its own" "match int.try_from(v):\n\tErr(var e): print(e.message)"
+| "`CancelReason`（" : worded "an open enum, so that a later reason breaks no `match`" "match why:\n\tCancelReason.REQUESTED: pass\n\tCancelReason.OWNER_FREED: pass\n\tCancelReason.AWAITED_FREED: pass"
+
+clause "2.6.1g" "a28996159744"
+| "**容器类型**" : names
+
+clause "2.6.1g1" "15edc07658de"
+| "参数化语言容器" : fact ArrayFixed DictFixed
+| "其中语言字典" : principle "7.21" "a container that is a key is frozen, which the engine's dictionary does not do"
+
+clause "2.6.1g2" "439c89b5dae2"
+| "裸原生容器视图" : fact Takes ArrayShared
+| "裸字典保持" : principle "7.21" "it is the engine's container, shared and not made over"
+
+clause "2.6.1g3" "80290a52edd2"
+| "紧凑数组" : fact Takes
+
+clause "2.6.1h" "a305b4ea607a"
+| "**可调用、信号与并发句柄**" : principle "3" "a bare Callable promises nothing of its arguments, so a call that is checked needs the signature"
+| "有签名的信号类型、" : principle "3" "the same for what a signal brings"
+| "多参信号等待产生的只读记录类型" : unreasoned "why a record and no struct or array. `var got := await pair` for `signal pair(a: int, b: String)`"
+| "协程任务句柄" : principle "7.41" "a task has an owner, so there is something to own"
+| "有签名的信号类型可从" : worded "a spelling `signal(int)` for the type" "func f(s: signal(int)) -> void: pass"
+| "裸 `Signal` 不提供" : principle "3" "nothing says which signature it has"
+
+clause "2.6.2" "ab6c08c458e7"
+| "同型、名义子类型与保值上转" : principle "7.13" "what can be assigned, what keeps its value and what is common are three relations"
+
+clause "2.6.2.1" "05f197d9554c"
+| "**同型（Type Equality）**" : follows same_derived from "3"
+
+clause "2.6.2.1a" "49cd17ecc0b8"
+| "函数类型同型仅比较" : follows same_derived signature_iff from "3"
+| "（不比较形参名" : follows same_derived from "3"
+
+clause "2.6.2.1b" "f0b706a62132"
+| "信号同型仅比较参数" : follows signal_fixed same_derived from "3"
+| "（形参名表另行" : worded "the names are part of the type, so two signals with other names do not go into one array" "signal left(a: int, b: int)\nsignal right(x: int, y: int)\nfunc f(on: bool) -> void:\n\tvar s := left if on else right"
+
+clause "2.6.2.1c" "fe3ddea79f31"
+| "多参信号等待产生的只读记录" : unreasoned "the names count here and not in the signal that it comes from. `var r := await left if on else await right` is refused, `await (left if on else right)` is not"
+
+clause "2.6.2.2" "755bef9c9be1"
+| "**名义子类型" : follows below_derived from "3" "4.22"
+| "成员结构巧合" : fact NotBySameMembers
+
+clause "2.6.2.2a" "ae42f2658c87"
+| "类的 `extends` 链" : fact BelowBase
+| "（含省略时的默认基类）" : fact DefaultBase
+| "类的 `implements` 声明" : principle "1.4" "what an interface is for"
+| "核验同组声明的履约" : principle "3.33" "declarations that rest on each other are solved together"
+| "全部履约要求都须通过" : principle "3.34" "tried as often as needed, taken in once"
+
+clause "2.6.2.2b" "c658de804928"
+| "任何接口 `I ≤ Object`" : worded "an interface that a struct can meet too, which is then below nothing" "interface I: pass\nfunc f(i: I) -> Object:\n\treturn i"
+
+clause "2.6.2.2c" "2bf30c18dc86"
+| "场景根协变" : follows below_derived from "3" "4.22"
+| "且任意 `PackedScene[S]" : fact SceneIsResource
+
+clause "2.6.2.2d" "d65471e9966e"
+| "开放类型参数可使用" : follows below_derived from "3"
+| "除上述显式继承" : follows array_fixed dict_fixed from "3"
+
+clause "2.6.2.3" "488501e597cd"
+| "**保值上转" : follows keeps_derived from "3" "4.22"
+| "上转不改变运行时值" : fact UpKeepsObject
+| "或对象探活" : fact UpDoesNotLook
+
+clause "2.6.2.3a" "15a0eb89a175"
+| "若 `S ≤ T`" : follows keeps_derived below_derived from "3" "4.22"
+
+clause "2.6.2.3b" "788b90cd6674"
+| "同层协变构造" : follows keeps_derived inside_iff from "3" "4.22"
+
+clause "2.6.2.3c" "0e3ca2ce65fa"
+| "函数签名替换" : follows keeps_derived signature_iff from "3" "4.22"
+
+clause "2.6.2.3d" "5924462815f0"
+| "`void` 仅满足" : follows void_alone from "3"
+| "可写参数化容器 `Array[T]`" : follows keeps_derived array_fixed dict_fixed from "3"
+| "及其他参数化类型" : unreasoned "a record and a struct are values: nobody writes into one through another name. With the law that a record is its parts, `record_could` has a record of Node2Ds as one of Nodes in every world, and `record_refused` that the text refuses it. `struct Pair[A, B]: var a: A; var b: B`, `func f(p: Pair[Node2D, int]) -> Pair[Node, int]: return p`"
+
+clause "2.6.3.1" "ceef957337e8"
+| "**函数签名覆盖判据" : follows signature_iff from "3" "4.22"
+| "> **关键约束**" : fact OverResultWiden OverParamWiden
+| "所以 `func g(x: Variant)`" : contradicts "principle 4.231: GDScript takes it (OverParamVariant), and `-> int` for `-> Variant` too (OverResultVariant). The reason in the text is how a value is stored, and by 7.12 a type does not go by that. `class C: func g(x: int): pass`, `class D extends C: func g(x: Variant): pass`"
+| "`async func f() -> int`" : follows signature_iff inside_iff from "3"
+| "`func show(x: float)`" : follows signature_iff from "3"
+| "`async func make() -> Node2D`" : follows signature_iff inside_iff from "3" "4.22"
+
+clause "2.6.3.1a" "2c82a7d10de2"
+| "**同步性一致**" : follows signature_iff from "3"
+
+clause "2.6.3.1b" "53434f3b17bb"
+| "**实参个数覆盖**" : fact OverMoreOptional OverMoreRequired OverLessOptional OverMoreRest
+| "`F` 可在末尾" : follows signature_iff from "3" "4.22"
+
+clause "2.6.3.1c" "f5c7ba49f3c3"
+| "**参数逆变、结果协变" : fact OverResultDown OverResultUp OverParamUp OverParamDown
+| "（含固定前缀" : follows signature_iff from "3"
+| "且返回/完成类型" : follows signature_iff from "3" "4.22"
+
+clause "2.6.3.1d" "0f50486e2fd2"
+| "**泛型方法覆盖**" : follows generic_stands from "3"
+| "个数必须相同" : worded "the override may have fewer, and leaves out what it does not use" "class C:\n\tfunc m[T](x: T) -> void: pass\nclass D extends C:\n\tfunc m(x: Variant) -> void: pass"
+| "必须能在 `G`" : follows generic_stands from "3"
+
+clause "2.6.3.2" "c3cdf906a2f0"
+| "**类方法覆盖规则**" : names
+
+clause "2.6.3.2a" "2c098bfb2d11"
+| "仅实例方法" : fact OverByStatic
+| "静态方法、" : contradicts "principle 4.231: GDScript takes a static function of the same name in the class below (OverStatic), and no principle asks for the difference. `class C: static func make(): pass`, `class D extends C: static func make(): pass`"
+| "字段、属性、信号" : fact OverField OverSignal
+| "及引擎非虚原生方法" : fact OverNative
+
+clause "2.6.3.2b" "9431a6408327"
+| "若同一方法" : principle "3.1" "each one by itself does not give all of them together"
+
+clause "2.6.3.2c" "d88bd2115e29"
+| "覆盖引擎虚函数时，还必须为同步函数" : principle "7.221" "an async function has no form at the host"
+| "能接收宿主传入" : fact OverHookMore OverHookNarrow
+| "并交出符合宿主协议" : fact OverHookResult
+| "例如 `_iter_get" : principle "4.22" "whatever it gives is what the loop takes"
+
+clause "2.6.3.3" "5048e79c40d7"
+| "**基类直接调用" : names
+
+clause "2.6.3.3a" "35fb946be218"
+| "`super` 仅允许" : fact SuperBySource SuperInLambda
+| "静态上下文与" : contradicts "principle 4.231: GDScript takes `super.m()` in a static function (SuperInStatic). It goes with the static functions of 2.6.3.2a: where none may have the name of one above, `super` has nothing to tell apart. `class D extends C: static func n(): return super.m()`"
+| "`struct` 方法内禁用" : principle "4.22" "a struct has no base"
+| "且**禁止将 `super`" : fact SuperNoValue SuperNoField
+
+clause "2.6.3.3b" "5ed4d0422a2a"
+| "查找起点静态固定" : fact SuperBySource
+| "沿继承链向上" : fact SuperBySource
+| "（基类 `_init`" : unreasoned "GDScript takes `super._init()` in any method (SuperInit). That an object is not initialized twice is said nowhere as a principle. `func reset(): super._init()`"
+| "核验当前位置的" : principle "7.231" "`pub` holds for what stands in the source"
+| "目标若为无函数体" : fact SuperHook SuperAbstract
+
+clause "2.6.3.3c" "cc1f631609f6"
+| "运行期以当前同一接收者" : fact SuperBySource SuperStaysVirtual
+
+clause "2.6.3.4" "2d8de1623f66"
+| "**接口属性与信号履约**" : names
+
+clause "2.6.3.4a" "f164ee9c18e2"
+| "类实现接口成员" : principle "7.231" "who has the interface may use the member, and `pub` says who may"
+| "（可来自本类声明" : principle "4.22" "an inherited member is a member"
+
+clause "2.6.3.4b" "7d0daa9d72ba"
+| "`@readonly var x: T`" : follows property_derived from "3" "4.22"
+| "可写 `var x: T`" : follows property_derived from "3" "4.22"
+| "脚本声明的属性读写同型" : follows property_derived from "3"
+| "引擎属性的读写类型" : principle "7.21" "whether an object may be missing is settled for the getter and the setter apart (06 §6.2.2). By kind of value no property of 4.8 differs, counted over ClassDB on 12-23"
+
+clause "2.6.3.4c" "756af3c8ab50"
+| "`signal s(...)`" : follows property_derived signal_fixed from "3"
+
+end Basis

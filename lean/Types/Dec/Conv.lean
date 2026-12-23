@@ -14,7 +14,12 @@ def widens (H : Hier) : Ty → Ty → Bool
   | .builtin .string, .builtin .stringName
   | .builtin .stringName, .builtin .string
   | .builtin .string, .builtin .nodePath
-  | .builtin .nodePath, .builtin .string => true
+  | .builtin .nodePath, .builtin .string
+  | .builtin .bool, .builtin .int
+  | .builtin .bool, .builtin .float
+  | .builtin .basis, .builtin .transform3D
+  | .builtin .transform2D, .builtin .transform3D
+  | .builtin .transform3D, .builtin .projection => true
   | .enum_ e _, .builtin .int | .enum_ e _, .builtin .float => H.isPlainEnum e
   | _, _ => false
 
@@ -40,10 +45,10 @@ def atom (H : Hier) (Δ : Env) (o : Origin) (s t : Ty) : Option ConvKind :=
     | .signal .., .builtin .bareSignal => if toHost H Δ o s then some .toBare else none
     | _, _ => none
 
-/-- For a nullable Variant target, the placement of layers already present
-must be independent of the type substituted for a parameter (03:21). -/
-def room (H : Hier) (Δ : Env) (n : Nat) (s t : Ty) : Bool :=
-  n == 0 || t != .variant || s == .variant || has H Δ .notNil s
+/-- A nullable Variant target has room for the layer that the type substituted
+for a parameter may bring (03 §3.1.1 item 3). -/
+def room (H : Hier) (Δ : Env) (n m : Nat) (s t : Ty) : Bool :=
+  decide (n < m) || t != .variant || s == .variant || has H Δ .notNil s
 
 /-- Carry the kind up from the payloads to avoid a fresh upcast search at each level. -/
 def preserves (k : ConvKind) : Bool := k == .same || k == .upcast
@@ -55,6 +60,8 @@ def arms (k l : ConvKind) : ConvKind :=
   if k == .same && l == .same then .same
   else if preserves k && preserves l then .upcast
   else .result
+
+def side (k : ConvKind) : ConvKind := if preserves k then k else .settled
 
 private theorem peel_size (t : Ty) : sizeOf t.peel.2 ≤ sizeOf t := by
   induction t using TyN.peel.induct with
@@ -70,13 +77,15 @@ def conv (H : Hier) (Δ : Env) (o : Origin) (s t : Ty) : Option ConvKind :=
   | s, .option b =>
     let n := s.peel.1
     let m := b.peel.1 + 1
-    if n ≤ m && room H Δ n s.peel.2 b.peel.2 then
+    if n ≤ m && room H Δ n m s.peel.2 b.peel.2 then
       (conv H Δ o s.peel.2 b.peel.2).map (layers n m)
     else none
   | .result a e, .result b f => do
     let k ← conv H Δ {} a b
     let l ← conv H Δ {} e f
     return arms k l
+  -- `Settled[void]` is no more than itself.
+  | .settled a, .settled b => if a = b then some .same else (conv H Δ {} a b).map side
   | s, t => atom H Δ o s t
 termination_by sizeOf t
 decreasing_by

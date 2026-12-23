@@ -28,6 +28,7 @@ theorem Conv.not_keeps {H : Hier} {Δ : Env} {o : Origin} {s t : Ty} {k : ConvKi
   | upcast => exact absurd rfl n'
   | option _ _ _ _ _ k _ => exact k
   | result k => exact k
+  | settled k => exact k
   | widen w =>
     intro k
     cases k with
@@ -48,6 +49,7 @@ theorem Conv.not_keeps {H : Hier} {Δ : Env} {o : Origin} {s t : Ty} {k : ConvKi
 def Ty.ruleTo : Ty → ConvKind
   | .option _ => .option
   | .result _ _ => .result
+  | .settled _ => .settled
   | .variant => .toVariant
   | .builtin .bareArray | .builtin .bareDict | .builtin .bareCallable | .builtin .bareSignal =>
       .toBare
@@ -133,18 +135,18 @@ theorem subst_options (σ : Subst Unit) (n : Nat) (t : Ty) :
   | zero => rfl
   | succ n ih => simp only [Ty.options, subst_option, ih]
 
-/-- An instance puts as many new layers around a value as the generic body: where
-a layer is there already, or the target is not a nullable `Variant`. So `f(None)`
-of `func f[X](a: X?) -> X??: return a` is `Some(None)` for every `X`. Without a
-layer, `X ⇒ Variant?` goes by the type that `X` stands for (03:21). -/
+/-- An instance puts as many new layers around a value as the generic body, unless
+the target is a nullable `Variant`. So `f(None)` of `func f[X](a: X?) -> X??:
+return a` is `Some(None)` for every `X`. `X ⇒ Variant?` and `X? ⇒ Variant??` go by
+the type that `X` stands for (03 §3.1.1 item 3). -/
 theorem Conv.new_layers {H : Hier} {Δ Δ' : Env} {σ : Subst Unit} {o : Origin} {s t : Ty}
-    (wf : Shaped H) (hσ : Meets H Δ Δ' σ) (w : ShapedTy H Δ s) (h : Conv H Δ o s t .option)
-    (c : s.peel.1 ≠ 0 ∨ t.peel.2 ≠ .variant) :
+    (hσ : Meets H Δ Δ' σ) (w : ShapedTy H Δ s) (h : Conv H Δ o s t .option)
+    (c : t.peel.2 ≠ .variant) :
     ∃ d, t.peel.1 = s.peel.1 + d ∧ (t.subst σ).peel.1 = (s.subst σ).peel.1 + d := by
   generalize e : ConvKind.option = k at h
   cases h with
   | @option _ s t n m k hs ht _ le room _ c' =>
-    rw [options_peel hs, options_peel ht] at c
+    rw [options_peel ht] at c
     refine ⟨m - n, by rw [options_peel hs, options_peel ht]; simp only; omega, ?_⟩
     rw [subst_options, subst_options, peel_options, peel_options]
     suffices (s.subst σ).peel.1 = (t.subst σ).peel.1 by omega
@@ -183,13 +185,7 @@ theorem Conv.new_layers {H : Hier} {Δ Δ' : Env} {σ : Subst Unit} {o : Origin}
       cases m' with
       | zero => omega
       | succ m' => exact absurd rfl (ht (Ty.options m' _))
-    | toVariant v _ =>
-      have n := (room rfl v).resolve_right fun z => by
-        rcases c with c | c
-        · exact c z
-        · exact c rfl
-      rw [known (by simp) ht]
-      exact flat fun v e => not_has_no (t := .option v) rfl (e ▸ n.subst wf hσ ws)
+    | toVariant => exact absurd rfl c
     | _ => rw [known (by simp) hs, known (by simp) ht]
   | _ => cases e
 

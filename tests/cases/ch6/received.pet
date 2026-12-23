@@ -51,11 +51,11 @@ func write(name: StringName, v: Variant) -> void:
 #> 6.1.2.1a 6.3.2.1d: an argument by name is converted where nothing is lost, and a whole float is a number for an int
 #> needs Godot
 #> call by_name()
-#>   2.5 4 3
+#>   2.5 4 3 2
 #>   name a name b a/b (1.0, 2.0)
 #>   1.5 <null>
 @reflect func by_name() -> void:
-	print(call_with("half", 5), " ", call_with("after", 3.0), " ", call_with("graded", 3.0))
+	print(call_with("half", 5), " ", call_with("after", 3.0), " ", call_with("graded", 3.0), " ", call_with("after", true))
 	print(call_with("named", "a"), " ", call_with("named", &"b"), " ", call_with("by_path", "a/b"), " ", call_with("at", Vector2i(1, 2)))
 	print(call_with("half_maybe", 3), " ", call_with("half_maybe", null))
 
@@ -63,8 +63,6 @@ func write(name: StringName, v: Variant) -> void:
 #> 6.1.2.1a 6.3.2.1d: where something would be lost, or it is another kind of thing, the call fails
 #> needs Godot
 #> call refused("after", 1.5)
-#>   ! CallFailed at `call(name, v)`
-#> call refused("after", true)
 #>   ! CallFailed at `call(name, v)`
 #> call refused("after", 1e19)
 #>   ! CallFailed at `call(name, v)`
@@ -93,9 +91,6 @@ func write(name: StringName, v: Variant) -> void:
 #>   5.0 3 a 3 Some(2.0)
 #>   None
 #> call not_restored("level", 1.5)
-#>   ! WriteRefused at `set(name, v)`
-#>   1
-#> call not_restored("level", true)
 #>   ! WriteRefused at `set(name, v)`
 #>   1
 @reflect func restored() -> void:
@@ -131,7 +126,7 @@ func write(name: StringName, v: Variant) -> void:
 #>   Ok(&"a") Ok((1.0, 2.0))
 #>   Ok(Hit(speed = 5.0, level = 2))
 #>   Ok([1.0, 2.5]) Ok({ &"a": 1.0 })
-#>   None None None None
+#>   None Some(1) None None
 @reflect func tried() -> void:
 	print(float.try_from(1), " ", int.try_from(4.0), " ", Level.try_from(3.0), " ", float?.try_from(1))
 	print(StringName.try_from("a"), " ", Vector2.try_from(Vector2i(1, 2)))
@@ -150,8 +145,9 @@ func write(name: StringName, v: Variant) -> void:
 #> call ints_in([1, 1.5])
 #>   1
 #>   ! CastFailed at `for n: int in plain:`
-#> call ints_in([true])
-#>   ! CastFailed at `for n: int in plain:`
+#> call ints_in([true, 2])
+#>   1
+#>   2
 @reflect func floats_in(plain: Array) -> void:
 	for x: float in plain:
 		print(x)
@@ -206,8 +202,8 @@ var numbers: Dictionary[String, float] = {"a": 0.5}
 #>   [1, 2] [1.0, 2.0]
 #> call into_packed([1, 1.5])
 #>   ! ElementType at `PackedInt32Array(plain)`
-#> call into_packed([true])
-#>   ! ElementType at `PackedInt32Array(plain)`
+#> call into_packed([true, 2])
+#>   [1, 2]
 @reflect func whole_floats() -> void:
 	var ints: Array[int] = [1]
 	var plain_ints: Array = ints

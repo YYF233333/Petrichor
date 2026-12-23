@@ -219,7 +219,7 @@ func layered[T: Native & NativeKey & Ord](x: T?) -> Variant:
 	return to_engine_too[T?](x)  #! lacks at `T?`
 
 
-#> 3.1.1.3d: into a nullable Variant, where the new layer goes must not hang on the type put in
+#> 3.1.1.3d: a nullable Variant has to have room for the layer that the type put in may bring
 func one_layer[T: Native](x: T) -> Variant?:
 	return x
 
@@ -227,6 +227,9 @@ func kept_layer[T: Native](x: T?) -> Variant?:
 	return x  #! mismatch at `x`
 
 func new_layer[T: Native](x: T?) -> Variant??:
+	return x
+
+func two_kept[T: Native](x: T??) -> Variant??:
 	return x  #! mismatch at `x`
 
 func object_kept[T: Node](x: T?) -> Variant?:

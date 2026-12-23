@@ -1,0 +1,102 @@
+# What the rules rest on
+
+Every clause of the spec that this library covers is cut into claims, and every claim has a reason: Godot does it so, it follows, it is a choice, or nobody has found one. `lake build` holds the reasons to the text. Principles are in [docs/principles.md](../../docs/principles.md) and are cited by their number.
+
+| File | Has |
+|---|---|
+| `Form.lean` | the commands below |
+| `Question.lean` | what Godot can be asked |
+| `Engine*.lean` | the questions, each with the answer that is expected |
+| `godot-4.8.json` | the answers, written by `tools/ask_godot.py` |
+| `Model.lean` | an engine inside Lean that gives all of these answers, so they do not exclude each other |
+| `Claims/` | the clauses |
+| `Refuses.lean` | what the commands refuse, tried with every build |
+| the others | the theorems and choices, by subject |
+
+`lean/Basis.lean` imports every module and names the sections that have to be complete: `#audit "2.6"`. To add a section, add it there.
+
+## Ask Godot
+
+In a file named `Engine….lean` that imports only `Basis.Form`:
+
+```lean
+/-- A path takes any text. -/
+asked TextToPath : "static func g(s: String) -> NodePath: return s\n" => "compiles"
+```
+
+A question is a whole script. The answer is `refused`, `compiles`, what `static func f()` gives, or `fails` if `f()` stops with an error. Then run
+
+```
+python tools/ask_godot.py GODOT --accept
+```
+
+which asks everything again in one Godot and names the version that answered. Without `--accept` it lists what another version answers otherwise and writes nothing.
+
+`TextToPath` is not an axiom. It is a structure over an unknown engine `gives`, and a theorem that needs it says so in its type: `theorem t {gives} (h : TextToPath gives) : …`. `#premises t` lists what a theorem asks for.
+
+To ask for many cases at once, write `asked Name : (x ∈ list) question => answer`. A new constructor of `Question` needs its line in `answer` (`Model.lean`); scripts are answered there by themselves. For what no number of answers settles, write `suppose Name (gives) tried trials : statement`, and only where one example is not enough. Values in a statement for all inputs are data (`Lit`) and never code: a piece of code can hold `return true`, and the statement is false.
+
+## Write a claim
+
+In `Claims/`, with the address from `tests/cases/index.py` and the fingerprint from `tests/cases/rules.txt`:
+
+```lean
+clause "2.6.3.1b" "53434f3b17bb"
+| "**实参个数覆盖**" : fact OverMoreOptional OverMoreRequired
+| "`F` 可在末尾" : follows signature_iff from "3" "4.22"
+```
+
+A claim is named by the words that it starts with and goes to the start of the next one, so no part of the text is left out. `python tools/claims.py` checks that and counts the claims.
+
+| Reason | Is |
+|---|---|
+| `fact P…` | Godot does it so, and by 4.231 so do we; `P` are answers |
+| `follows T… from "n"…` | the theorems `T` show it, from the principles `n` |
+| `choice C…` | a `Choice` |
+| `assumed P…` | supposed for all inputs |
+| `principle "n" "why"` | what principle `n` says here, in words |
+| `worded "the other rule" "program"` | a choice whose other candidate stands in words |
+| `unreasoned "program and what is missing"` | nobody has found a reason |
+| `contradicts "what, and a program"` | it goes against a principle, a fact or another clause |
+| `names` | a heading |
+
+The reasons in words are what a person vouches for. Use one only where nothing better can be had, and do not look for a clever one: `unreasoned` is a result.
+
+## Write a choice
+
+```lean
+def rounds : Choice Pair Bool Meets where
+  what := "A whole number goes to the nearest number with a fraction by itself."
+  reopen := "a project loses a number above 2^53 and does not see why"
+  taken := …      -- the rule of the spec, a function from inputs to what is seen
+  other := …      -- another rule
+  taken_meets := …
+  other_meets := …  -- both meet the principles and facts in `Meets`
+  source := …     -- an input as a program
+  example_ := (.int, .float)
+  apart := by decide  -- the two rules give something else for it
+```
+
+## Give an example
+
+A theorem with hypotheses says nothing if they cannot hold. `met T by e` proves that they can and makes the theorem `T.can_be_met`: `e` applies `T` to values for which they hold, or proves the statement itself. The build asks for it for every theorem that a claim names, unless all it asks for are answers of Godot, which the model gives.
+
+## What the build refuses
+
+- an axiom, wherever it stands in this library or in `lean/Types`, and a theorem named by a claim that rests on `sorry` or `native_decide`;
+- a question without an answer, or with another one, and a premise that is not in the model;
+- a clause without reasons, with reasons for another text, or that the spec does not have;
+- a claim that names something of another kind, or a principle that is not there;
+- a theorem without an example, an example that assumes what it should show, and a choice whose rules give the same;
+- a module that `lean/Basis.lean` does not import.
+
+`python tests/basis/notices.py` changes each of these around the library, builds, and shows that it fails.
+
+## What it cannot notice
+
+- that a theorem does not say what the words of the claim say, or a claim is cut so that it hides one;
+- that a script does not ask what the claim says, or is refused for another reason. What Godot printed stands behind each answer for this;
+- that an example stands for a rule that has more cases;
+- that `taken` is not the rule of the spec, unless a theorem says so, and that `source` writes down another program;
+- that a law in a hypothesis, such as those of `World` in `Upcast.lean`, does not hold of the language. The example shows that something meets it, and not that the language does;
+- a mistake in a reason that stands in words.

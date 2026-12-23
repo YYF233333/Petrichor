@@ -1,0 +1,282 @@
+import Lean
+import Basis.Question
+
+/-
+How a premise, a choice and the reason of a clause are written down, and what
+the build refuses.
+
+- `asked` makes a premise of an answer of the engine: a structure over an
+  abstract `gives`, never an axiom. A question that has no recorded answer, or
+  another one, stops the build.
+- `suppose` makes one that no finite number of answers settles.
+- `Choice` is data with two candidates that both meet the premises.
+- `clause` gives every claim of a clause of the spec its reason.
+- `#audit` holds the whole to these rules (Basis.lean).
+-/
+
+namespace Basis
+open Lean Elab Command Term Meta
+
+/-! ## Choices -/
+
+/-- A choice of the language among the rules that `Meets` leaves open. A rule is a function that says what an input comes to, so
+that both candidates run on the same `example_`, and what they give has to differ. `source` writes an input down as a program. Data
+proves nothing, so a choice brings no contradiction. -/
+structure Choice (Input Out : Type) (Meets : (Input → Out) → Prop) where
+  what : String
+  reopen : String
+  taken : Input → Out
+  other : Input → Out
+  taken_meets : Meets taken
+  other_meets : Meets other
+  source : Input → String
+  example_ : Input
+  apart : taken example_ ≠ other example_
+
+/-! ## Registers -/
+
+structure Premise where
+  name : Name
+  supposed : Bool
+  /-- The numbers of its scripts, each with the answer. -/
+  scripts : Array (Nat × String) := #[]
+  deriving Inhabited
+
+inductive Reason where
+  /-- What the engine does (principle 4.231), by these premises. -/
+  | fact (premises : Array Name)
+  /-- By these theorems, which rest on these principles. -/
+  | follows (theorems : Array Name) (principles : Array String)
+  | choice (choices : Array Name)
+  /-- A choice whose two candidates stand in words only: a person vouches that they differ. -/
+  | worded (other program : String)
+  /-- What a principle says at this place, in words only. -/
+  | principle (number why : String)
+  | supposed (premises : Array Name)
+  | unreasoned (why : String)
+  | contradicts (why : String)
+  /-- Gives something a name, and claims nothing. -/
+  | names
+  deriving Inhabited
+
+structure Claim where
+  start : String
+  reason : Reason
+  deriving Inhabited
+
+structure Clause where
+  address : String
+  print : String
+  claims : Array Claim
+  deriving Inhabited
+
+/-- `example_` proves that there are values for the variables of `theorem_` with which all of its hypotheses hold. -/
+structure Met where
+  theorem_ : Name
+  example_ : Name
+  deriving Inhabited
+
+initialize premises : SimplePersistentEnvExtension Premise (Array Premise) ←
+  registerSimplePersistentEnvExtension { addEntryFn := Array.push, addImportedFn := fun as => as.foldl (· ++ ·) #[] }
+initialize clauses : SimplePersistentEnvExtension Clause (Array Clause) ←
+  registerSimplePersistentEnvExtension { addEntryFn := Array.push, addImportedFn := fun as => as.foldl (· ++ ·) #[] }
+initialize mets : SimplePersistentEnvExtension Met (Array Met) ←
+  registerSimplePersistentEnvExtension { addEntryFn := Array.push, addImportedFn := fun as => as.foldl (· ++ ·) #[] }
+
+/-! ## Answers -/
+
+/-- Lake builds this library again when the file changes (`needs` in lakefile.toml). -/
+def answersPath : System.FilePath := "Basis" / "godot-4.8.json"
+
+initialize answersRead : IO.Ref (Option (Std.HashMap String String)) ← IO.mkRef none
+
+def answers : IO (Std.HashMap String String) := do
+  if let some m ← answersRead.get then return m
+  let text ← IO.FS.readFile answersPath
+  let read : Except String (Std.HashMap String String) := do
+    let all ← (← (← Json.parse text).getObjVal? "answers").getObj?
+    all.foldlM (init := {}) fun m code answer => return m.insert code (← (← answer.getArrVal? 0).getStr?)
+  let m ← IO.ofExcept read
+  answersRead.set (some m)
+  return m
+
+/-- With this variable of the environment, `asked` writes its questions to the file that it names. -/
+def asking : IO (Option String) := IO.getEnv "BASIS_ASK"
+
+def check (asked : List (Question × String)) : CommandElabM Unit := do
+  if let some path ← asking then
+    let h ← IO.FS.Handle.mk path .append
+    for (q, _) in asked do h.putStrLn (Json.str q.code).compress
+    return
+  let known ← answers
+  for (q, out) in asked do
+    match known[q.code]? with
+    | none => throwError "Godot has not been asked this (tools/ask_godot.py):\n{q.code}"
+    | some k => unless k == out do throwError "Godot gives \"{k}\" and not \"{out}\" for:\n{q.code}"
+
+def scriptsOf (asked : List (Question × String)) : Array (Nat × String) :=
+  asked.toArray.filterMap fun | (.script n _, out) => some (n, out) | _ => none
+
+def evalAsked (e : Term) : CommandElabM (List (Question × String)) := liftTermElabM do
+  let type ← elabType (← `(List (Question × String)))
+  let e ← elabTermEnsuringType e type
+  synthesizeSyntheticMVarsNoPostponing
+  unsafe evalExpr (List (Question × String)) type (← instantiateMVars e)
+
+/-- `asked Name : code => out`: the engine answers `out` to the script `code`. -/
+elab doc:(docComment)? "asked " id:ident " : " code:term:max " => " out:term : command => do
+  let number := (hash ((← getCurrNamespace) ++ id.getId).toString).toNat
+  let q ← `(Question.script $(Syntax.mkNumLit (toString number)) $code)
+  let told ← evalAsked (← `([($q, $out)]))
+  check told
+  let gives := mkIdent `gives
+  elabCommand (← `($[$doc]? structure $id ($gives : Question → String) : Prop where
+    $(mkIdent `says):ident : $gives $q = $out))
+  modifyEnv (premises.addEntry · ⟨(← getCurrNamespace) ++ id.getId, false, scriptsOf told⟩)
+
+/-- `asked Name : (x ∈ all) question => out`: the engine answers `out` to `question` for each `x`. A `question` that is a script
+needs a number for each `x` that no other script has. -/
+elab doc:(docComment)? "asked " id:ident " : " "(" x:ident " ∈ " all:term ") " q:term:max " => " out:term : command => do
+  let told ← evalAsked (← `(List.map (fun $x => ($q, $out)) $all))
+  check told
+  let gives := mkIdent `gives
+  elabCommand (← `($[$doc]? structure $id ($gives : Question → String) : Prop where
+    $(mkIdent `says):ident : ∀ $x:ident ∈ $all, $gives $q = $out))
+  modifyEnv (premises.addEntry · ⟨(← getCurrNamespace) ++ id.getId, false, scriptsOf told⟩)
+
+/-- `suppose Name (gives) tried trials : statement`: a premise for more values than the engine can be asked about. The
+answers to `trials`, a list of questions with what they gave, stand behind it. -/
+elab doc:(docComment)? "suppose " id:ident "(" g:ident ")" " tried " trials:term:max " : " says:term : command => do
+  check (← evalAsked trials)
+  elabCommand (← `($[$doc]? structure $id ($g : Question → String) : Prop where $(mkIdent `says):ident : $says))
+  modifyEnv (premises.addEntry · ⟨(← getCurrNamespace) ++ id.getId, true, #[]⟩)
+
+/-! ## What a theorem rests on -/
+
+/-- The premises about the engine in the type of a theorem, and its other hypotheses. -/
+def premisesOf (type : Expr) : MetaM (Array Premise × Array MessageData) :=
+  forallTelescope type fun xs _ => do
+    let all := premises.getState (← getEnv)
+    let mut mine := #[]
+    let mut others := #[]
+    for x in xs do
+      let t ← inferType x
+      if ← isProp t then
+        match all.find? (some ·.name == t.getAppFn.constName?) with
+        | some p => mine := mine.push p
+        | none => others := others.push (← addMessageContextFull m!"{t}")
+    return (mine, others)
+
+/-- Lists the premises in the type of a theorem. -/
+elab "#premises " id:ident : command => liftTermElabM do
+  let name ← realizeGlobalConstNoOverloadWithInfo id
+  let (mine, others) ← premisesOf (← getConstInfo name).type
+  let part (which : Bool) := (mine.filter (·.supposed == which)).toList.map (·.name)
+  logInfo m!"{name}\n  answers of the engine: {part false}\n  supposed: {part true}\n  other hypotheses: {others.toList}"
+
+/-- That the hypotheses of a theorem hold together for some values of its variables: its type with `∃` for each `∀`, and
+nothing claimed at the end. -/
+def canBeMet (type : Expr) : MetaM Expr :=
+  forallTelescope type fun xs _ => xs.foldrM (init := mkConst ``True) fun x rest => do mkAppM ``Exists #[← mkLambdaFVars #[x] rest]
+
+/-- A proof of `canBeMet` from the arguments that the theorem was applied to. -/
+def metBy : List Expr → Expr → MetaM Expr
+  | [], _ => return mkConst ``True.intro
+  | a :: as, .app (.app (.const ``Exists us) sort) body => do
+    return mkApp4 (.const ``Exists.intro us) sort body a (← metBy as (body.beta #[a]))
+  | _, statement => throwError "not an existence: {statement}"
+
+/-- The applications of `t` to `n` arguments in `e` that stand under no binder, so that their arguments are values and not
+assumed. -/
+partial def closedUses (t : Name) (n : Nat) (e : Expr) : List (Array Expr) :=
+  let here := if e.isAppOf t && e.getAppNumArgs ≥ n && !e.hasLooseBVars then [e.getAppArgs.extract 0 n] else []
+  here ++ match e with
+    | .app f a => closedUses t n f ++ closedUses t n a
+    | .lam _ d b _ | .forallE _ d b _ => closedUses t n d ++ closedUses t n b
+    | .letE _ d v b _ => closedUses t n d ++ closedUses t n v ++ closedUses t n b
+    | .mdata _ b | .proj _ _ b => closedUses t n b
+    | _ => []
+
+/-- `met T by e`: shows that the hypotheses of the theorem `T` can hold together, and makes the theorem `T.can_be_met` that says
+so. `e` is a proof of that statement, or a theorem whose proof applies `T` to values that meet its hypotheses. -/
+elab "met " t:ident " by " e:ident : command => liftTermElabM do
+  let t ← realizeGlobalConstNoOverloadWithInfo t
+  let e ← realizeGlobalConstNoOverloadWithInfo e
+  let type := (← getConstInfo t).type
+  let statement ← canBeMet type
+  let info ← getConstInfo e
+  let some value := info.value? (allowOpaque := true) | throwError "{e} has no proof"
+  let proof ← if ← isDefEq info.type statement then pure (Lean.mkConst e (info.levelParams.map .param)) else do
+    unless value.getUsedConstants.contains t do throwError "{e} does not use {t}"
+    let n ← forallTelescope type fun xs _ => return xs.size
+    match closedUses t n value with
+    | [] => throwError "{e} does not show that the hypotheses of {t} can hold together: it applies {t} only to what it assumes itself. To show is{indentExpr statement}"
+    | args :: _ => metBy args.toList statement
+  let name := t ++ `can_be_met
+  addDecl (.thmDecl { name, levelParams := (← getConstInfo t).levelParams, type := statement, value := ← instantiateMVars proof })
+  modifyEnv (mets.addEntry · ⟨t, name⟩)
+
+/-! ## Reasons -/
+
+declare_syntax_cat basis_reason (behavior := both)
+syntax &"fact " ident+ : basis_reason
+syntax &"follows " ident+ (" from " str+)? : basis_reason
+syntax &"choice " ident+ : basis_reason
+syntax &"worded " str str : basis_reason
+syntax &"principle " str str : basis_reason
+syntax &"assumed " ident+ : basis_reason
+syntax &"unreasoned " str : basis_reason
+syntax &"contradicts " str : basis_reason
+syntax &"names" : basis_reason
+
+def principleNumbers : IO (Array String) := do
+  let text ← IO.FS.readFile (".." / "docs" / "principles.md")
+  return (text.splitOn "\n").toArray.filterMap fun line =>
+    let line := line.trimAscii.toString
+    if line.startsWith "- " then ((line.drop 2).toString.splitOn " ").head? else none
+
+def holdNumber (n : TSyntax `str) : CommandElabM String := do
+  unless (← principleNumbers).contains n.getString do throwErrorAt n "docs/principles.md has no {n.getString}"
+  return n.getString
+
+def names (ids : Array (TSyntax `ident)) (kind : String) (ok : ConstantInfo → CommandElabM Bool) : CommandElabM (Array Name) :=
+  ids.mapM fun id => do
+    let n ← liftCoreM (realizeGlobalConstNoOverloadWithInfo id)
+    unless ← ok (← getConstInfo n) do throwErrorAt id "{n} is no {kind}"
+    return n
+
+def isPremise (supposed : Bool) (c : ConstantInfo) : CommandElabM Bool := do
+  return (premises.getState (← getEnv)).any fun p => p.name == c.name && p.supposed == supposed
+
+def readReason : TSyntax `basis_reason → CommandElabM Reason
+  | `(basis_reason| fact $ids*) => return .fact (← names ids "answer of the engine" (isPremise false))
+  | `(basis_reason| follows $ids* $[from $ns*]?) => do
+    let theorems ← names ids "theorem" fun c => return c matches .thmInfo _
+    return .follows theorems (← (ns.getD #[]).mapM holdNumber)
+  | `(basis_reason| choice $ids*) => return .choice (← names ids "choice" fun c =>
+      liftTermElabM (forallTelescopeReducing c.type fun _ t => return t.getAppFn.isConstOf ``Choice))
+  | `(basis_reason| worded $o $p) => return .worded o.getString p.getString
+  | `(basis_reason| principle $n $w) => return .principle (← holdNumber n) w.getString
+  | `(basis_reason| assumed $ids*) => return .supposed (← names ids "supposed premise" (isPremise true))
+  | `(basis_reason| unreasoned $w) => return .unreasoned w.getString
+  | `(basis_reason| contradicts $w) => return .contradicts w.getString
+  | `(basis_reason| names) => return .names
+  | _ => throwUnsupportedSyntax
+
+syntax basisClaim := ppLine "| " str " : " basis_reason
+
+/-- `clause "2.6.1a" "fingerprint" | "start" : reason …`: the claims of a clause in the order of its text. A claim goes
+from its `start` to that of the next one, so nothing of the text is left out (tools/claims.py). The fingerprint is
+that of the text which the reasons were given for. -/
+syntax (name := clauseCommand) "clause " str str basisClaim* : command
+
+elab_rules : command
+  | `(command| clause $address:str $print:str $claims:basisClaim*) => do
+    let read ← claims.mapM fun
+      | `(basisClaim| | $start:str : $reason) => return { start := start.getString, reason := ← readReason reason : Claim }
+      | _ => throwUnsupportedSyntax
+    if (clauses.getState (← getEnv)).any (·.address == address.getString) then
+      throwErrorAt address "{address.getString} has its reasons already"
+    modifyEnv (clauses.addEntry · ⟨address.getString, print.getString, read⟩)
+
+end Basis
