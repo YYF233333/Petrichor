@@ -118,6 +118,8 @@ inductive Target where
   | oneOf (es : List Builtin.Entry)
   /-- `Some(x)`, `Ok(x)`, `Err(x)`: it waits for its type as a literal does (§3.2.1). -/
   | wrap (w : Wrap)
+  /-- `f.bind(...)`, where `f` stands before the dot (§3.3 point 4). -/
+  | bind
   deriving Inhabited
 
 /-- What an argument is for beside what its place takes, where a call names a member in a string
