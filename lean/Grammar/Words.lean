@@ -6,6 +6,7 @@ begin with and how many of them belong to it. `[1.3.2c]` names the clause that a
 definition states, by the address that tests/cases/index.py gives it.
 -/
 import Front.Syntax
+import Grammar.Letters
 
 namespace Grammar
 open Syntax (Literal)
@@ -36,11 +37,17 @@ abbrev Found (α : Type) : Type := Except (String × String) (α × Nat)
 
 /-! ## Names -/
 
-/-- [1.3.1a] A letter of ASCII, `_`, or any character that is not of ASCII. -/
-def beginsName (c : Char) : Bool := c.isAlpha || c == '_' || c.val ≥ 128
+/-- Whether a character stands in a table of Grammar.Letters. -/
+def among (c : Char) (letters : Array (UInt32 × UInt32)) : Bool :=
+  letters.any fun (first, last) => first ≤ c.val && c.val ≤ last
 
 /-- [1.3.1a] -/
-def continuesName (c : Char) : Bool := beginsName c || c.isDigit
+def beginsName (c : Char) : Bool :=
+  if c.val < 128 then c.isAlpha || c == '_' else among c starts
+
+/-- [1.3.1a] -/
+def continuesName (c : Char) : Bool :=
+  if c.val < 128 then c.isAlphanum || c == '_' else among c continues
 
 /-- [1.3.1b] The words that are no identifier. -/
 def reserved : List String := [

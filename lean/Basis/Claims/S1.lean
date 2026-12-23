@@ -148,10 +148,11 @@ clause "1.3" "5ecaaf28526a"
 | "词法记号" : fact Longest
 | "所有记号与" : unreasoned "a demand on the compiler and nothing about sources. How far a node reaches, over a `;` or the blanks behind it, is not said"
 
-clause "1.3.1a" "c7451a210229"
+clause "1.3.1a" "ea66abc786d0"
 | "**标识符**" : fact Names
-| "或任意非 ASCII" : contradicts "4.231: Godot takes the letters and digits of any script and no other character, so neither an arrow nor a blank that does not break (NamesRefused). `var a\u00a0b = 1` declares one name here"
 | "后续可接" : fact Names
+| "各种文字的字母" : fact Names NamesGoOn NameLetters
+| "箭头" : fact NamesRefused
 | "标识符按码点" : fact Names
 
 clause "1.3.1b" "ff3d60816977"

@@ -134,6 +134,12 @@ asked LambdaForms : (run ["var g = func name(a: int, b = 2, ...c) -> int: return
 /-! ## Words -/
 
 asked Names : (run ["var größe = 1", "var Größe = 2", "var 名前 = 3", "var _x1 = 4", "return [größe, Größe, 名前, _x1]"]) => "[1, 2, 3, 4]"
+/-- How many characters a name can begin with, and how many it can go on with: those of Unicode 18.0 with XID_Start and
+XID_Continue, and `_`. tests/grammar/letters.py asks which. -/
+asked NameLetters : (run ["var found := []", "for before: String in [\"\", \"a\"]:", "\tvar n := 0", "\tfor c in range(1, 0x110000):",
+  "\t\tif (c < 0xD800 or c > 0xDFFF) and (before + char(c)).is_valid_unicode_identifier(): n += 1", "\tfound.append(n)", "return found"]) => "[158717, 162081]"
+/-- A digit of another script, and a mark on the letter before it. -/
+asked NamesGoOn : (run ["var a\u0663 = 1", "var e\u0301 = 2", "return a\u0663 + e\u0301"]) => "3"
 /-- An arrow, a blank that does not break, a character without a width, and an emoji. -/
 asked NamesRefused : (c ∈ ["→", "\u00a0", "\u200b", "😀"].zipIdx) (.script (10050 + c.2) ("var a" ++ c.1 ++ "b = 1\n")) => "refused"
 def reserved : List String :=

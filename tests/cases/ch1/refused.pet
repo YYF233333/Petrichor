@@ -363,3 +363,7 @@ func a(n: int) -> void:
 func a(n: int) -> void:
 	match n:
 		pass: pass  #! expected at `: pass`
+
+#> 1.3.1a: an arrow and a blank that does not break are no part of a name
+const a→b := 1  #! character at `→`
+const c d := 1  #! character at ` `
