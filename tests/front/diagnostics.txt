@@ -31,7 +31,7 @@ dangling_else | error | parser | tokens | the ifs that could take it | -
 # Of Lean: Out.Issue has the arguments.
 undeclared | error | parser, item, decl, body | name | - | name
 no_member | error | item, decl, body, scene | name | - | name; the type that lacks it
-ambiguous_member | error | body | name | the bounds | name
+ambiguous_member | error | body | name | the members | name
 not_pub | error | item, decl, body | name | the declaration | name
 no_self | error | body | node | - | -
 super_value | error | parser, body | node | - | -
