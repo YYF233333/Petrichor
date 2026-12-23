@@ -53,7 +53,7 @@ clause "1.4.1" "fe20e238fb3a"
 | "\"@\" id" : unreasoned "blanks separate words, so `@ export` is an annotation; Godot refuses it (AnnotationWrong)"
 | "export_group = " : fact RegionForms RegionLine
 | "warning_range_directive" : fact RegionForms RegionLine
-| "annotation_arg = " : unreasoned "both sides read `Node2D`, so nothing here says which one the argument of `@parent(Node2D)` is. 2.5 says that it is a type, and no other annotation there takes one"
+| "annotation_arg = " : fact AnnotationArguments
 | "path = " : unreasoned "no production uses it"
 | "type_path = " : fact TypeForms
 | "type_args = " : fact TypeForms
@@ -89,6 +89,10 @@ clause "1.4.1.1e" "4e6403e88323"
 | "两者之后都须换行" : fact RegionLine
 | "`@warning_ignore` 与" : fact AnnotationWrong
 
+clause "1.4.1.1f" "86dd85e2ec01"
+| "`@parent` 与 `@owner`" : principle "3.32" "`Node2D` is written like a value and like a type, and which one it is has to be known before the names are; 02 §2.5 says what the two take"
+| "其余注解的实参" : fact AnnotationArguments
+
 clause "1.4.1.2" "1300528226b4"
 | "**块内成员种类**" : names
 
@@ -110,9 +114,9 @@ clause "1.4.1.2d" "d66ad0474640"
 | "`interface` 块内" : principle "1.4" "it says what is asked for and gives nothing"
 | "，或 `pass`" : unreasoned "a text as a comment, which a class and a struct can have, is not among them"
 
-clause "1.4.1.2e" "cdba78be32c8"
-| "`var x:` 之后" : fact GetMember GetMemberAccessor
-| "否则是类型名" : fact GetElsewhere
+clause "1.4.1.2e" "16de268e3c81"
+| "类的成员变量" : fact GetMember GetMemberAccessor
+| "只有类的成员变量" : fact GetElsewhere
 
 clause "1.4.1.2f" "a963788b9a9c"
 | "无函数体的方法" : fact BodyMissing BodyAbstract BodyAbstractWrong
@@ -126,9 +130,10 @@ clause "1.4.1.3a" "5f94258d7402"
 | "`:=` 仅允许在" : fact Inferred InferredTyped
 | "`:` 与 `=` 之间" : fact Inferred
 
-clause "1.4.1.3b" "7e06a9971c5c"
+clause "1.4.1.3b" "23432e155595"
 | "接口要求和抽象方法" : fact BodyAbstract BodyAbstractWrong
-| "可省形参用" : contradicts "4.231: Godot takes a value there, though nothing ever uses it (AbstractDefault). `@abstract func g(a: int = 1)`"
+| "可省形参用" : worded "a value there, as Godot takes it though nothing ever uses it (AbstractDefault)" "@abstract func g(a: int = 1)"
+| "须写出类型" : principle "3" "without a value nothing says of which type it is"
 | "有体函数的可省形参" : principle "4.21" "a call that leaves it out would have no value for it"
 
 clause "1.4.1.3c" "929654b1fef3"

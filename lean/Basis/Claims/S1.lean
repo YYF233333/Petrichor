@@ -24,12 +24,13 @@ clause "1.1.3a" "f06a25997cae"
 | "内部忽略普通换行" : principle "4.22" "brackets are brackets: Godot reads no line break in those of a type (BracketLinesType) and of `set(v)`"
 | "（多行 lambda" : fact LambdaBlock
 
-clause "1.1.3b" "68f063eb7d57"
+clause "1.1.3b" "5679b49ee688"
 | "括号外，" : fact SlashThen
 | "跳过空行" : fact SlashOver SlashFirst
 | "没有下一有效行" : contradicts "4.231: Godot reads a `\\` in the last line of a file as nothing (SlashLast). `var a = 1 \\` and the end"
 | "或合并后" : fact SlashWrong
 | "括号内也可以" : fact SlashInBrackets
+| "例外是紧跟在" : fact LambdaSlashInBrackets
 
 clause "1.1.4" "0cc364cfef88"
 | "**分号分隔**" : fact Semicolon
@@ -228,13 +229,15 @@ clause "1.3.3b" "f388c1b4a39a"
 | "? ! ~" : principle "7.111" "`T?` is written with it; Godot knows the sign and refuses it (Unknown)"
 | "! ~" : fact EachTwo
 
-clause "1.4" "f5ba9adc2b8f"
+clause "1.4" "9aa4943c4ef7"
 | "句法产生式" : names
 | "圆括号实参表" : fact Trailing AnnotationArguments
 | "类型参数表" : principle "4.22" "as in every other list in brackets; Godot refuses it in those of a type (TrailingType)"
 | "（单个括号" : fact TrailingRefused
 | "括号外的逗号" : fact TrailingOutside
 | "访问器块内除外" : fact AccessorForms
+| "产生式里不写行尾" : fact ElseSameLine ClassInLine Semicolon
+| "注解与它的声明" : fact AnnotationLines StatementAnnotation
 
 clause "1.4.2" "7b6eb022b260"
 | "语句与表达式" : names
@@ -272,12 +275,13 @@ clause "1.4.2c" "09ecbe287413"
 | "解析时尽可能" : fact Paths
 | "后续合法的" : principle "4.22" "where no name follows, the `/` or `%` is the operator; Godot refuses `$A/2` and `$A % 2`, which are errors by their types here"
 
-clause "1.4.2d" "39604b34fe27"
+clause "1.4.2d" "b0605883b696"
 | "**可调用的写法**" : fact Calls CallsWrong
 | "类型实参 `[...]`" : principle "1.4" "a function with type parameters is called with type arguments"
 | "函数值用 `.call" : fact CallsWrong
 | "括号只用来分组" : fact Calls DictionaryParen
-| "例外只有 `super`" : contradicts "1.6.4, by which `(Hit(1))` is a value where `Hit(1)` is taken apart, and 1.4.2b, by which `{(\"a\") = 1}` is refused; Godot takes the second (DictionaryParen), and reads what stands in parentheses in a pattern as a value too (PatternParen)"
+| "例外有两个。" : fact SuperWrong
+| "模式里的括号" : fact PatternParen
 
 clause "1.4.2e" "59a4024e4f7f"
 | "**调用实参**" : fact Calls Trailing

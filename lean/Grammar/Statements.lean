@@ -14,17 +14,12 @@ def regions : List String := ["warning_ignore_start", "warning_ignore_restore"]
 /-- [1.4.1] `export_group` -/
 def exportGroups : List String := ["export_category", "export_group", "export_subgroup"]
 
-/-- [1.4.1] `annotation_arg` of the annotation `name`. That of `@parent` and `@owner` is a type,
-as 02 §2.5 says; for any other one it is a value, or a type that no value can be written like. -/
+/-- [1.4.1], [1.4.1.1f] `annotation_arg` of the annotation `name`: a type for these two, a value for any other. -/
 def annotationArg (deeper : Deeper) (name : String) : Read Expr := do
-  if name == "parent" || name == "owner" then type false else either (type true) (deeper.expr loosest)
-where
-  type (only : Bool) : Read Expr := do
-    let first := (← get).index
-    let type ← deeper.type
-    if only && !isFunction type then refuse "1.4.1" "this can be a value"
-    if !(← isNext (.sign ",")) && !(← isNext (.sign ")")) then refuse "1.4.1" "the type goes on"
-    return .type (← since first) type
+  if name != "parent" && name != "owner" then return ← deeper.expr loosest
+  let first := (← get).index
+  let type ← deeper.type
+  return .type (← since first) type
 
 /-- [1.4.1] `annotation`, with its name. The groups and the regions are written with
 brackets, and what is about warnings names one at least ([1.4.1.1e]). -/

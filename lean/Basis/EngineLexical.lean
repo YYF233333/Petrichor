@@ -105,6 +105,7 @@ asked LambdaSemicolonLast : (run ["return [func(): pass;, 3].size()"]) => "refus
 asked LambdaLineInBrackets : (run ["return [func(): return 1", "].size()"]) => "1"
 asked LambdaInnerBrackets : (run ["return [func(): return [1, 2,", "3], 4][0].call()"]) => "[1, 2, 3]"
 asked LambdaSlash : (run ["var g = func(): return [5, 6] \\", "", "# x", ".size()", "return g.call()"]) => "2"
+asked LambdaSlashInBrackets : (run ["return [func(): return [5, 6] \\", "\t.size()][0].call()"]) => "2"
 asked LambdaBlockBelow : (run ["var g = func(b): if b:", "\t\treturn 1", "return [g.call(true), [func(b): if b:", "\t\treturn 2", "][0].call(true)]"]) => "[1, 2]"
 asked LambdaElse : (run ["return [func(b): if b: return 1", "else: return 2][0].call(false)"]) => "2"
 asked LambdaElseDeeper : (run ["return [func(b): if b: return 1", "\telse: return 2][0].call(false)"]) => "refused"

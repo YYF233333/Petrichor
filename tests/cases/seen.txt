@@ -17,6 +17,7 @@ review | ch1/lines.pet | 1.2.4c 1.2.4d: the comma between two patterns does not 
 review | ch1/lines.pet | 1.2.4e: a condition can follow a lambda in the next line
 review | ch1/literals.pet | 1.3.2g1: the halves of a character can be written in two ways
 review | ch1/literals.pet | 1.4.1.2e 1.3.1d: behind a variable's `:` the word `get` is a type unless `=` follows
+author | ch1/literals.pet | 1.4.1.2e: a variable of a function has no accessors, so `get` behind its `:` is a type also before `=`
 run | ch1/operators.pet | 1.5d 1.5e 1.5t: powers before a sign, from the left, and a sign can begin the right side
 review | ch1/refused.pet | 1.1.4: a comma stands between accessors by name, not behind one that is written out
 run | ch1/refused.pet | 1.2.3a: a body says `pass` if it does nothing
@@ -30,6 +31,7 @@ review | ch1/refused.pet | 1.4.1.1e: so does what begins a region
 review | ch1/refused.pet | 1.4.1.1e: what turns a warning off says which one
 run | ch1/refused.pet | 1.4.1.2f: a function has a body
 review | ch1/refused.pet | 1.4.1.2f: a method with a body is not abstract
+author | ch1/refused.pet | 1.4.1.3b: what a call can leave out of a method without a body has its type written
 review | ch1/refused.pet | 1.4.2d 2.6.3.3a: `super` stands directly before its call, without parentheses
 review | ch1/refused.pet | 1.4.2f3: the type of a function in brackets is no value
 review | ch1/refused.pet | 1.5zb: a type is not called

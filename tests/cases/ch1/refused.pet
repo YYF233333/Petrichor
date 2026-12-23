@@ -346,3 +346,7 @@ class Below extends Above:
 	func step(n: int) -> int:
 		(super.step)(n)  #! super_value at `super`
 		return super.step(n)
+
+#> 1.4.1.3b: what a call can leave out of a method without a body has its type written
+interface A:
+	func b(c = ...) -> void  #! misplaced at `...`

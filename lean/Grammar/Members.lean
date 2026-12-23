@@ -50,7 +50,7 @@ def accessors (deeper : Deeper) : Read (Option (Part (List Accessor))) := do
   optional (takes (.sign ":")) <| placed do
     return (.present · (← if ← atLine then block (accessorLine deeper) else separated namedAccessor))
 
-/-- [1.4.1.2e] Whether the `:` that is next opens accessors and no type. -/
+/-- [1.4.1.2e] Whether the `:` that is next opens the accessors of a variable of a class, and no type. -/
 def opensAccessors : Read Bool := do
   match ← next, ← ahead 0, ← ahead 1 with
   | .sign ":", .word "get", .sign "=" | .sign ":", .word "set", .sign "=" | .sign ":", .newline, _ => return true
@@ -208,7 +208,6 @@ def structMember (deeper : Deeper) (front : Front) : Read StructMember := do
   let static ← takes (.word "static")
   if !static && (← takes (.word "var")) then
     let name ← declared
-    if ← opensAccessors then refuse "1.4.1.2c" "a field has no accessors"
     let (type, inferred, value) ← varParts deeper
     return .field (← since front.first) front.notes (some name) type inferred value
   let of ← header deeper true

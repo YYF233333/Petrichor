@@ -124,3 +124,13 @@ class Holds[get]:
 #>   true
 @reflect func type_named_get() -> void:
 	print(Holds[int].new().held == None)
+
+#> 1.4.1.2e: a variable of a function has no accessors, so `get` behind its `:` is a type also before `=`
+#> call local_type_named_get()
+#>   5
+@reflect func local_type_named_get() -> void:
+	print(kept_in(5))
+
+func kept_in[get](v: get) -> get:
+	var x: get = v
+	return x
