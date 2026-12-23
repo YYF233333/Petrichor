@@ -64,10 +64,8 @@ def contract : Contract :=
     inputs := #[3]
     outputs := #[1]
     delta := none
-    thread := none
     version := none
-    exits := #[{ kind := .ok }]
-    effects := #[] }
+    exits := #[{ kind := .ok }] }
 
 def sigma : Program :=
   { types := #[.named "Item" #[], .named "int" #[], .record #[("held", 0), ("plain", 1)], .named "Pair" #[],

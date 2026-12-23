@@ -310,7 +310,6 @@ structure Contract where
   final : Bool := false
   /-- Active call depth increment δ ∈ {0, 1}. -/
   delta : Option Bool
-  thread : Option String
   version : Option String
   /-- A slot: what every implementation of an overridable method, of an
   accessor or of an interface's requirement takes and gives, seen from a call
@@ -323,7 +322,6 @@ structure Contract where
   /-- The entry takes the holding of each input whose type carries one, and
   borrows an input typed `&A` until it returns. -/
   exits : Array ExitSpec
-  effects : Array String
   deriving Repr, DecidableEq, Inhabited
 
 /-- A contract with type parameters, or a slot of such a contract, at the type
@@ -396,7 +394,8 @@ structure Storage where
   is not read-only (§4.4.4), or that a static slot is not of a class that
   failed to start. -/
   wpres : List Pre := []
-  /-- The program error a read raises when it finds the slot `Empty`. -/
+  /-- The program error a read raises when it finds the slot `Empty`. Where a line
+  names none, a read gives the zero of the content's type (`Kind.zero`). -/
   empty : Option String := none
   deriving Repr, DecidableEq, Inhabited
 
