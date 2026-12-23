@@ -54,7 +54,7 @@ inductive Named (C : Type) where
   | above
 
 /-- What a call stands in. A closure is like what it stands in. -/
-inductive Place where
+inductive CallSite where
   /-- A method of an object, the first value of a member, or an accessor. -/
   | object
   /-- A static method, or an accessor of a static property. -/
@@ -69,7 +69,7 @@ inductive Place where
 `actual` from the one that the object really is of; without an object it says
 nothing. `again`: a class of the project below the one in which the call is
 written declares `m` again. -/
-def callee {C : Type} (written actual : Chain C) (place : Place) (again : Bool) (n : Named C) (m : NameId) : Option C :=
+def callee {C : Type} (written actual : Chain C) (place : CallSite) (again : Bool) (n : Named C) (m : NameId) : Option C :=
   let onlyStatic (cs : Chain C) := (cs.find m).filter fun f => f.2.static
   match n with
   | .ofClass cs => (onlyStatic cs).map (·.1)

@@ -81,15 +81,19 @@ private theorem toHost_iff (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s)
     | nullable => exact (ho _ _ rfl).elim
 
 private theorem goesBare_iff (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s) :
-    goesBare H Δ s t = true ↔ GoesBare H Δ s t := by
+    goesBare H Δ o s t = true ↔ GoesBare H Δ o s t := by
   constructor
   · unfold goesBare
     split
     · exact fun h => .array ((value_has wf w).mp h)
     · exact fun h => .dict ((value_has wf w).mp h)
+    · exact fun h => .func ((value_has wf w).mp h)
+    · exact fun h => .signal ((toHost_iff wf w).mp h)
     · simp
   · intro h
-    cases h <;> exact (value_has wf w).mpr (by assumption)
+    cases h with
+    | signal h => exact (toHost_iff wf w).mpr h
+    | _ => exact (value_has wf w).mpr (by assumption)
 
 private theorem room_iff (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s) {n m : Nat} :
     room H Δ n m s t = true ↔ (t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n < m) := by
@@ -411,11 +415,8 @@ private theorem atom_sound (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s)
     cases (goesBare_iff wf w).mp hb with
     | array a => exact .toArray a
     | dict d => exact .toDict d
-  split at h
-  · split at h <;> cases h
-    exact .toCallable ((value_has wf w).mp (by assumption))
-  · split at h <;> cases h
-    exact .toSignal ((toHost_iff wf w).mp (by assumption))
+    | func f => exact .toCallable f
+    | signal s => exact .toSignal s
   · cases h
 
 private theorem atom_complete (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s)
@@ -424,7 +425,7 @@ private theorem atom_complete (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ
     (h : Conv H Δ o s t k) : (atom H Δ o s t).isSome = true := by
   classical
   simp only [atom, h.value, ↓reduceIte, Bool.and_eq_true, beq_iff_eq, keeps_iff wf, widens_iff,
-    toHost_iff wf w, goesBare_iff wf w, value_has wf w]
+    toHost_iff wf w, goesBare_iff wf w]
   split
   · rfl
   rename_i ne
@@ -453,8 +454,8 @@ private theorem atom_complete (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ
   | toVariant _ x => exact (nv ⟨rfl, x⟩).elim
   | toArray x => exact (nb (.array x)).elim
   | toDict x => exact (nb (.dict x)).elim
-  | toCallable x => simp [x]
-  | toSignal x => simp [x]
+  | toCallable x => exact (nb (.func x)).elim
+  | toSignal x => exact (nb (.signal x)).elim
 
 private theorem sound (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s)
     (h : conv H Δ o s t = some k) : Conv H Δ o s t k := by

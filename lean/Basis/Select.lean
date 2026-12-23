@@ -10,7 +10,7 @@ namespace Basis
 open Types
 
 section
-variable {C : Type} {written written' actual actual' : Chain C} {place place' : Place} {again again' : Bool} {m : NameId}
+variable {C : Type} {written written' actual actual' : Chain C} {place place' : CallSite} {again again' : Bool} {m : NameId}
 
 /-- Behind a value the class of the object decides, wherever the call stands. -/
 theorem value_by_object : callee written actual place again .ofValue m = callee written' actual place' again' .ofValue m := rfl

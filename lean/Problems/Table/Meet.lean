@@ -94,9 +94,9 @@ def generic (d : UInt32) (caps : List Cap) (uppers : List Upper := []) : MethodS
 #guard !canMeet G [] (scene Node2D) (scene Control)
 #guard canMeet G [] Scene (scene Node)
 #guard !canMeet G [] Node (scene Node)
--- 03:44: f() and f(x: int) by f(x: int = 0)
+-- 03:44: f() and f(x: int) by f(x: int = 0), and f(x: int) and f(x: String) by f(x: Variant)
 #guard canMeet G [] (Itf 200) (Itf 201)
-#guard !canMeet G [] (Itf 201) (Itf 202)
+#guard canMeet G [] (Itf 201) (Itf 202)
 #guard !canMeet G [] (Itf 203) (Itf 204)
 #guard !canMeet G [] (Itf 200) (Itf 203)
 -- 03:43: writable properties have one type; read-only ones need a type below.
@@ -127,7 +127,7 @@ def generic (d : UInt32) (caps : List Cap) (uppers : List Upper := []) : MethodS
 #guard !canMeet G [par (did 81) 0] (Cell (pOf (did 81) 0)) AnyCell
 #guard !canMeet G [] (Cell int) AnyCell
 #guard canMeet G [] (Cell int) (Itf 215)
-#guard !canMeet G [] (Cell flt) (Itf 215)
+#guard canMeet G [] (Cell flt) (Itf 215)
 #guard !canMeet G [par (did 86) 0] (Cell (pOf (did 86) 0)) (Itf 215)
 -- 02:207, 03:42: what all methods say of U stays known.
 #guard !canMeet G [] MakesOwn MakesRes

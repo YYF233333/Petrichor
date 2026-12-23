@@ -34,11 +34,15 @@ def Ty.isText : Ty → Bool
 /-- `x == null` for `x` of type `t` (03:245, ①). -/
 def EqNone (t : Ty) : Prop := t = .variant ∨ ∃ u, t = .option u
 
-/-- The typed container `s` goes to the bare container `t` (03:23). -/
-inductive GoesBare (H : Hier) (Δ : Env) : Ty → Ty → Prop where
-  | array {t : Ty} : Has H Δ .native (.array t) → GoesBare H Δ (.array t) (.builtin .bareArray)
+/-- The container, function or signal `s` goes to the bare type `t` by itself (03:23). -/
+inductive GoesBare (H : Hier) (Δ : Env) (o : Origin) : Ty → Ty → Prop where
+  | array {t : Ty} : Has H Δ .native (.array t) → GoesBare H Δ o (.array t) (.builtin .bareArray)
   | dict {k v : Ty} :
-      Has H Δ .native (.dict k v) → GoesBare H Δ (.dict k v) (.builtin .bareDict)
+      Has H Δ .native (.dict k v) → GoesBare H Δ o (.dict k v) (.builtin .bareDict)
+  | func {a : Bool} {ps qs : List Ty} {r : Option Ty} {t : Ty} :
+      Has H Δ .native (.func a ps qs r t) → GoesBare H Δ o (.func a ps qs r t) (.builtin .bareCallable)
+  | signal {ps : List Ty} :
+      ToHost H Δ o (.signal () ps) → GoesBare H Δ o (.signal () ps) (.builtin .bareSignal)
 
 /-- What `==` compares once both sides have equally many layers of `Option`
 (03:245, ②). -/
@@ -54,9 +58,9 @@ inductive EqInner (H : Hier) (Δ : Env) (o o' : Origin) : Ty → Ty → Prop whe
   | objects {s t : Ty} : IsObject Δ s → IsObject Δ t → EqInner H Δ o o' s t
   | variantLeft {t : Ty} : ToHost H Δ o' t → EqInner H Δ o o' .variant t
   | variantRight {s : Ty} : ToHost H Δ o s → EqInner H Δ o o' s .variant
-  /-- As a comparison of two bare containers. -/
-  | bareLeft {s t : Ty} : GoesBare H Δ t s → EqInner H Δ o o' s t
-  | bareRight {s t : Ty} : GoesBare H Δ s t → EqInner H Δ o o' s t
+  /-- As a comparison of two bare ones. -/
+  | bareLeft {s t : Ty} : GoesBare H Δ o' t s → EqInner H Δ o o' s t
+  | bareRight {s t : Ty} : GoesBare H Δ o s t → EqInner H Δ o o' s t
 
 /-- `==` and `!=` between values of types `s` and `t`, neither side a `null`
 literal (03:245, ②). -/
