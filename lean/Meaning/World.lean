@@ -10,6 +10,9 @@ what a container does by itself, such as which keys are the same, is stated once
 by both sides: a mistake in it shows in the cases of tests/cases, not in the comparison.
 
 Values are those of Core-E (`CoreK.Value`), which have no names but the numbers of things.
+Containers keep what the engine keeps: an item of the type `Variant` stands there without the
+mark of a `Variant` (`Meaning.Value`), as an `Array[int]` and a bare `Array` can be the same
+array.
 -/
 import CoreK.Value
 import Types.Spec.Conv
@@ -30,20 +33,22 @@ inductive Obs where
   this counts also where it has none. -/
   | gone (object : Nat)
   /-- §3.5.5.2 §6.2.1 A property of an engine object is read (`none`) or written. -/
-  | prop (object : Nat) (name : String) (value : Option Value)
+  | prop (object : Nat) (name : String) (value : Option String)
   /-- §4.3.1.4 What happens as the items of a container go, one part for each item. The text
   leaves their order open. -/
   | anyOrder (parts : List (List Obs))
   deriving Repr, Inhabited
 
-/-- §4.2.2.1 §5.1.1 `slots` has the variables with a value, by class and name, those of the
-base first and each class's in the order of their declarations. -/
+/-- §4.2.2.1 §5.1.1 `slots` has the variables by class and name, those of the base first and each
+class's in the order of their declarations, `none` while one has no value. -/
 structure Object where
   cls : String
   counted : Bool
   holds : Nat := 0
   alive : Bool := true
-  slots : List ((String × String) × Value) := []
+  slots : List ((String × String) × Option Value) := []
+  /-- §3.5.5.2 Properties of the engine that the program has written. -/
+  props : List (String × Value) := []
   deriving Repr, Inhabited
 
 /-- §4.2.1b -/
@@ -53,12 +58,30 @@ inductive Items where
   | dict (entries : Array (Value × Value))
   deriving Repr, Inhabited
 
-/-- §4.2.1b §4.4.4.2c -/
+/-- §4.2.1b -/
+def Items.values : Items → List Value
+  | .array xs => xs.toList
+  | .dict es => es.toList.flatMap fun (k, x) => [k, x]
+
+/-- §4.2.1b §4.4.4.2c `frozen`: part of a key or of a constant, with all that is in it. `packed`: the type of a
+packed array. -/
 structure Box where
   holds : Nat := 0
   readOnly : Bool := false
+  frozen : Bool := false
+  packed : Option Types.Builtin := none
   items : Items
   deriving Repr, Inhabited
+
+/-- §6.4.2c What the text of a value needs beyond the value: where structs are in it, by their names in
+Core-E. -/
+inductive Shape where
+  | plain
+  | option (of : Shape)
+  | array (of : Shape)
+  | dict (key value : Shape)
+  | struct_ (name : String)
+  deriving Repr, Inhabited, DecidableEq
 
 /-- §5.2.2 -/
 inductive Setup where
@@ -69,8 +92,12 @@ inductive Setup where
 structure World where
   objects : Array Object := #[]
   boxes : Array Box := #[]
-  statics : List ((String × String) × Value) := []
+  statics : List ((String × String) × Option Value) := []
+  /-- §3.6.3.1 The constants that have been read, by class and name. -/
+  consts : List ((String × String) × Value) := []
   setups : List (String × Setup) := []
+  /-- §6.4.2c The fields of the structs. -/
+  structs : List (String × List (String × Shape)) := []
   log : Array Obs := #[]
   deriving Repr, Inhabited
 
@@ -107,6 +134,16 @@ def addTo (d : Int) (w : World) (v : Value) : World :=
 /-- §4.2.2.1 One more place holds `v`. -/
 def hold (w : World) (v : Value) : World := (held v).foldl (addTo 1) w
 
+/-- §4.3.1.4 Several things of a container go at once by `go`, in an order that the text leaves open. -/
+def inAnyOrder (go : World → Value → World) (w : World) (vs : List Value) : World :=
+  let (w, parts) := vs.foldl (init := (w, ([] : List (Array Obs)))) fun (w, parts) x =>
+    let w' := go { w with log := #[] } x
+    ({ w' with log := w.log }, if w'.log.isEmpty then parts else parts ++ [w'.log])
+  match parts with
+  | [] => w
+  | [part] => { w with log := w.log ++ part }
+  | _ => w.say (.anyOrder (parts.map Array.toList))
+
 /-- §4.3.1.4 A place gives `v` up: the parts of a value in the reverse of their order, the
 variables of an object that nobody holds any more after it, the last ones first, and the
 items of a container in an order that the text leaves open. `fuel` is at least the number
@@ -119,17 +156,8 @@ def drop : Nat → World → Value → World
     | .handle n =>
       match w.boxes[n]? with
       | some { holds := 0, items, .. } =>
-        let vs := match items with
-          | .array xs => xs.toList
-          | .dict es => es.toList.flatMap fun (k, x) => [k, x]
         let w := { w with boxes := w.boxes.modify n fun b => { b with items := .array #[] } }
-        let (w, parts) := vs.foldl (init := (w, ([] : List (Array Obs)))) fun (w, parts) x =>
-          let w' := drop fuel { w with log := #[] } x
-          ({ w' with log := w.log }, if w'.log.isEmpty then parts else parts ++ [w'.log])
-        match parts with
-        | [] => w
-        | [part] => { w with log := w.log ++ part }
-        | _ => w.say (.anyOrder (parts.map Array.toList))
+        inAnyOrder (drop fuel) w items.values
       | _ => w
     | v => match object? v with
       | none => w
@@ -137,69 +165,90 @@ def drop : Nat → World → Value → World
         | some o =>
           if o.holds == 0 && o.counted && o.alive then
             let w := { w with objects := w.objects.modify n fun o => { o with alive := false } }.say (.gone n)
-            o.slots.reverse.foldl (fun w s => drop fuel w s.2) w
+            o.slots.reverse.foldl (fun w s => (s.2.map (drop fuel w)).getD w) w
           else w
         | none => w
 
+/-- §4.2.2.1 -/
+def holds (w : World) : Nat := 1 + (w.boxes.map (·.holds)).sum + (w.objects.map (·.holds)).sum
+
 /-- §4.3.1.4 -/
-def letGo (w : World) (v : Value) : World :=
-  drop (1 + (w.boxes.map (·.holds)).sum + (w.objects.map (·.holds)).sum) w v
+def letGo (w : World) (v : Value) : World := drop w.holds w v
+
+/-- §4.3.1.4 One operation takes these out of a container. -/
+def letAllGo (w : World) (vs : List Value) : World := inAnyOrder (drop w.holds) w vs
 
 /-- §4.2.1b A new container, which nobody holds yet. It holds its items. -/
-def newBox (w : World) (items : Items) : World × Value :=
-  let vs := match items with
-    | .array xs => xs.toList
-    | .dict es => es.toList.flatMap fun (k, x) => [k, x]
-  let w := vs.foldl hold w
-  ({ w with boxes := w.boxes.push { items } }, .handle w.boxes.size)
+def newBox (w : World) (items : Items) (packed : Option Types.Builtin := none) : World × Value :=
+  let w := items.values.foldl hold w
+  ({ w with boxes := w.boxes.push { items, packed } }, .handle w.boxes.size)
 
-/-- §5.1.2.2b2 -/
-def newObject (w : World) (cls : String) (counted : Bool) : World × Value :=
+/-- §5.1.2.2b2 §5.1.1 -/
+def newObject (w : World) (cls : String) (counted : Bool) (slots : List ((String × String) × Option Value)) :
+    World × Value :=
   let n := w.objects.size
-  ({ w with objects := w.objects.push { cls, counted } }.say (.made n cls), ref n counted)
+  ({ w with objects := w.objects.push { cls, counted, slots } }.say (.made n cls), ref n counted)
 
 /-- §4.2.1b -/
-def array? (w : World) : Value → Option (Array Value)
-  | .handle n => match w.boxes[n]?.map Box.items with
-    | some (.array xs) => some xs
-    | _ => none
+def box? (w : World) : Value → Option Box
+  | .handle n => w.boxes[n]?
   | _ => none
 
 /-- §4.2.1b -/
-def setArray (w : World) (v : Value) (xs : Array Value) : World :=
+def onBox (w : World) (v : Value) (f : Box → Box) : World :=
   match v with
-  | .handle n => { w with boxes := w.boxes.modify n fun b => { b with items := .array xs } }
+  | .handle n => { w with boxes := w.boxes.modify n f }
   | _ => w
 
+/-- §4.2.1b -/
+def array? (w : World) (v : Value) : Option (Array Value) :=
+  match (w.box? v).map Box.items with
+  | some (.array xs) => some xs
+  | _ => none
+
+/-- §4.2.1b -/
+def dict? (w : World) (v : Value) : Option (Array (Value × Value)) :=
+  match (w.box? v).map Box.items with
+  | some (.dict es) => some es
+  | _ => none
+
+/-- §4.2.1b -/
+def setArray (w : World) (v : Value) (xs : Array Value) : World := w.onBox v ({ · with items := .array xs })
+
+/-- §4.2.1b -/
+def setDict (w : World) (v : Value) (es : Array (Value × Value)) : World := w.onBox v ({ · with items := .dict es })
+
 /-- §4.4.4.2c -/
-def readOnly (w : World) : Value → Bool
-  | .handle n => (w.boxes[n]?.map Box.readOnly).getD false
-  | _ => false
+def readOnly (w : World) (v : Value) : Bool := ((w.box? v).map Box.readOnly).getD false
 
 /-- §4.5.1a The place in a sequence of `n` items that an index names. -/
 def place (i : Int64) (n : Nat) : Option Nat :=
   let j := if i.toInt < 0 then i.toInt + n else i.toInt
   if 0 ≤ j ∧ j < n then some j.toNat else none
 
-/-- §6.4.2a §6.4.2b §6.4.2d §6.4.2e How `print` shows a value, `inside` another one. A struct
-shows its names, for which this will take the type. A `float` stands by its bits until the
-engine's form is written here: the comparison needs only that different ones differ. -/
-def text (w : World) : Nat → Bool → Value → String
-  | 0, _, _ => "..."
-  | fuel + 1, inside, v => match v with
-    | .int n => toString n
-    | .bool b => toString b
-    | .float bits => s!"float({bits})"
-    | .text .string s => if inside then s!"\"{s}\"" else s
-    | .arm "None" _ => "None"
-    | .arm tag (.pair v .unit) => s!"{tag}({text w fuel true v})"
-    | .handle n => match w.boxes[n]?.map Box.items with
-      | some (.array xs) => "[" ++ ", ".intercalate (xs.toList.map (text w fuel true)) ++ "]"
-      | some (.dict es) =>
-        let one := fun (k, x) => text w fuel true k ++ ": " ++ text w fuel true x
-        "{ " ++ ", ".intercalate (es.toList.map one) ++ " }"
-      | none => "?"
-    | _ => "?"
+/-- §5.1.1 -/
+def slot (w : World) (object : Nat) (key : String × String) : Option Value :=
+  (w.objects[object]?.bind fun o => o.slots.lookup key).join
+
+/-- §5.1.1 The variables with a new value in one. One that nobody has asked for yet comes last. -/
+def written (slots : List ((String × String) × Option Value)) (key : String × String) (v : Value) :
+    List ((String × String) × Option Value) :=
+  if (slots.lookup key).isSome then slots.map fun (k, old) => (k, if k == key then some v else old)
+  else slots ++ [(key, some v)]
+
+/-- §4.3.1.2b A new value is in the slot before the old one goes. -/
+def setSlot (w : World) (object : Nat) (key : String × String) (v : Value) : World :=
+  let old := w.slot object key
+  let w := w.hold v
+  let w := { w with objects := w.objects.modify object fun o => { o with slots := written o.slots key v } }
+  (old.map w.letGo).getD w
+
+/-- §4.3.1.2b -/
+def setStatic (w : World) (key : String × String) (v : Value) : World :=
+  let old := (w.statics.lookup key).join
+  let w := w.hold v
+  let w := { w with statics := written w.statics key v }
+  (old.map w.letGo).getD w
 
 end World
 
@@ -213,7 +262,7 @@ def Obs.shows : Obs → String
   | .made n cls => s!"made {n}: {cls}"
   | .gone n => s!"gone {n}"
   | .prop n x none => s!"get {n}.{x}"
-  | .prop n x (some v) => s!"set {n}.{x} {reprStr v}"
+  | .prop n x (some v) => s!"set {n}.{x} {v}"
   | .anyOrder parts => "any order {" ++ " | ".intercalate ((Obs.showsParts parts).mergeSort (· ≤ ·)) ++ "}"
 
 /-- §4.3.1.4 -/

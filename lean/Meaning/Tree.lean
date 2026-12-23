@@ -299,8 +299,9 @@ structure Program where
   files : List File
   names : List (NameId × String)
 
-/-- §1.3.1a -/
-def Program.text (p : Program) (n : NameId) : String := (p.names.lookup n).getD "?"
+/-- §1.3.1a The spelling of a name. One that `names` does not have is spelled by its number, as no name of a
+source can be, so it is equal to none and two of them stay two. -/
+def Program.text (p : Program) (n : NameId) : String := (p.names.lookup n).getD s!"<{n}>"
 
 /-- §2.1.1.1 -/
 def Program.classes (p : Program) : List Class := p.files.flatMap (·.classes)

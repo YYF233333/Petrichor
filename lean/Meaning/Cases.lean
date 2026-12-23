@@ -1,0 +1,252 @@
+/-
+Runs the cases of tests/cases on the trees that are handed over, by the meaning alone.
+
+    lake env lean --run Meaning/Cases.lean TREES CASES
+
+TREES has a line for each program (`Handed.line`), CASES is the directory tests/cases. A case
+counts only on trees that the verifier accepts. What the text leaves open (`Obs.anyOrder`) may
+come in any order. An error has to be of the kind that the case names, and begin in the piece
+of the program that it quotes.
+-/
+import Meaning.Hand
+import Meaning.Verify
+
+namespace Meaning.Cases
+open CoreK (Value)
+
+/-! ## Cases -/
+
+structure Step where
+  /-- §6.3.2.1 `none` where the host makes the object. -/
+  call : Option (String × List Value)
+  seen : List String := []
+
+structure Case where
+  line : Nat
+  rules : String
+  title : String
+  steps : List Step := []
+  /-- What this runner does not do. -/
+  other : Option String := none
+
+/-- A literal as a step writes it. -/
+def value (s : String) : Option Value :=
+  let digits := (s.replace "_" "").toList
+  let (sign, digits) := match digits with | '-' :: ds => (true, ds) | ds => (false, ds)
+  let nat (ds : List Char) : Nat := ds.foldl (fun n c => n * 10 + (c.toNat - 48)) 0
+  if s == "true" || s == "false" then some (.bool (s == "true"))
+  else if s == "INF" then some (.float (1.0 / 0.0 : Float).toBits)
+  else if s == "-INF" then some (.float (-1.0 / 0.0 : Float).toBits)
+  else if s == "NAN" then some (.float (0.0 / 0.0 : Float).toBits)
+  else if s.startsWith "\"" && s.endsWith "\"" && 2 ≤ s.length then
+    some (.text .string (String.ofList (s.toList.drop 1).dropLast))
+  else if digits.isEmpty then none
+  else if digits.all Char.isDigit then
+    let n := nat digits
+    some (.int (Int64.ofInt (if sign then -(n : Int) else n)))
+  else match (String.ofList digits).splitOn "." with
+    | [a, b] =>
+      if a.toList.all Char.isDigit && b.toList.all Char.isDigit then
+        let x := Float.ofScientific (nat (a.toList ++ b.toList)) true b.length
+        some (.float (if sign then -x else x).toBits)
+      else none
+    | _ => none
+
+/-- The arguments of a step, at the commas outside of quotes. -/
+def split (s : String) : List String :=
+  let (parts, last, _) := s.foldl (init := (([] : List String), "", false)) fun (parts, now, quoted) c =>
+    if c == ',' && !quoted then (parts ++ [now], "", false) else (parts, now.push c, if c == '"' then !quoted else quoted)
+  (parts ++ [last]).map (·.trimAscii.toString) |>.filter (!·.isEmpty)
+
+/-- A line of a case behind `#> `. -/
+def Case.add (c : Case) (s : String) : Case :=
+  if s.startsWith "  " then
+    let seen := (s.drop 2).toString
+    match c.steps.reverse with
+    | [] => { c with other := some "a line without a step" }
+    | last :: before => { c with steps := (({ last with seen := last.seen ++ [seen] } : Step) :: before).reverse }
+  else if s == "new" then { c with steps := c.steps ++ [{ call := none }] }
+  else if s.startsWith "call " && s.endsWith ")" then
+    match ((s.drop 5).dropEnd 1).toString.splitOn "(" with
+    | name :: rest =>
+      let args := (split ("(".intercalate rest)).map value
+      if args.all Option.isSome then { c with steps := c.steps ++ [{ call := some (name, args.filterMap _root_.id) }] }
+      else { c with other := some "an argument" }
+    | [] => { c with other := some "a call" }
+  else { c with other := some s }
+
+/-- The cases of a program with steps. -/
+def cases (text : String) : List Case :=
+  let lines := (text.replace "\r" "").splitOn "\n"
+  let (all, now) := lines.zipIdx.foldl (init := (([] : List Case), (none : Option Case))) fun (all, now) (l, i) =>
+    if l.startsWith "#> " then
+      let s := (l.drop 3).toString
+      match now with
+      | some c => (all, some (c.add s))
+      | none => match s.splitOn ": " with
+        | rules :: title :: rest => (all, some { line := i + 1, rules, title := ": ".intercalate (title :: rest) })
+        | _ => (all, none)
+    else (all ++ now.toList, none)
+  (all ++ now.toList).filter fun c => !c.steps.isEmpty
+
+/-! ## What a run shows -/
+
+/-- §4.3.1.4 What a user sees, with what may come in any order. -/
+inductive Shown where
+  | line (s : String)
+  | fault (kind : String) (loc : CoreK.Loc)
+  | any (parts : List (List Shown))
+  deriving Inhabited
+
+mutual
+
+/-- An `Item` of lib/item.pet says that it goes. -/
+def shown (w : World) : Obs → List Shown
+  | .line s => (s.splitOn "\n").map .line
+  | .fault kind loc => [.fault kind loc]
+  | .gone n => match w.objects[n]? with
+    | some o => if o.cls == "script.Item" then match (o.slots.find? (·.1.2 == "name")).bind (·.2) with
+        | some (.text _ s) => [.line s!"drop {s}"]
+        | _ => [.line "drop ?"]
+      else []
+    | none => []
+  | .made .. | .prop .. => []
+  | .anyOrder parts => [.any (shownParts w parts)]
+
+def shownAll (w : World) : List Obs → List Shown
+  | [] => []
+  | o :: os => shown w o ++ shownAll w os
+
+def shownParts (w : World) : List (List Obs) → List (List Shown)
+  | [] => []
+  | p :: ps => shownAll w p :: shownParts w ps
+
+end
+
+/-- Whether an error at `loc` is the one that a case quotes as `piece`. -/
+abbrev Places := CoreK.Loc → String → Bool
+
+/-- What is left of the lines of a case behind what a run shows, in every order that is open. -/
+def eat (at_ : Places) : Nat → List Shown → List String → List (List String)
+  | 0, _, _ => []
+  | _, [], ls => [ls]
+  | fuel + 1, .line s :: rest, l :: ls => if s == l then eat at_ fuel rest ls else []
+  | fuel + 1, .fault kind loc :: rest, l :: ls =>
+    match (l.dropEnd 1).toString.splitOn " at `" with
+    | k :: piece => if (k == "! " ++ kind || k == "! ?") && at_ loc (" at `".intercalate piece) then eat at_ fuel rest ls else []
+    | [] => []
+  | fuel + 1, .any parts :: rest, ls =>
+    if parts.isEmpty then eat at_ fuel rest ls else
+    (List.range parts.length).flatMap fun i =>
+      (eat at_ fuel (parts[i]?.getD []) ls).flatMap fun ls => eat at_ fuel (.any (parts.eraseIdx i) :: rest) ls
+  | _, _ :: _, [] => []
+
+/-- As a case writes it. -/
+partial def write (quote : CoreK.Loc → String) : Shown → List String
+  | .line s => [s]
+  | .fault kind loc => [s!"! {kind} at {quote loc}"]
+  | .any parts => ["any order {"] ++ parts.flatMap (fun p => p.flatMap (write quote) ++ ["|"]) ++ ["}"]
+
+/-! ## Programs -/
+
+/-- The place in bytes where `piece` stands in the program outside of its comments, and its end. -/
+def find (text piece : String) : Option (Nat × Nat) :=
+  let n := piece.utf8ByteSize
+  let rec go (start : Nat) : List String → Option (Nat × Nat)
+    | [] => none
+    | l :: ls =>
+      let behind := go (start + l.utf8ByteSize + 1) ls
+      if l.trimAsciiStart.startsWith "#" then behind else match l.splitOn piece with
+        | before :: _ :: _ => some (start + before.utf8ByteSize, start + before.utf8ByteSize + n)
+        | _ => behind
+  -- A piece of several lines is searched in the whole text.
+  if piece.contains '\n' then match text.splitOn piece with
+    | before :: _ :: _ => some (before.utf8ByteSize, before.utf8ByteSize + n)
+    | _ => none
+  else go 0 (text.splitOn "\n")
+
+inductive Answer where
+  | same
+  | differs (want got : List String)
+  /-- The case is not of the slice, or the trees lack something. -/
+  | notRun (why : String)
+
+/-- §6.3.2.1d The arguments of the host as the parameters take them. -/
+def arguments (p : Program) (name : String) (args : List Value) : Option (List Value) := do
+  let c ← p.classes.head?
+  let f ← (p.supers c).findSome? fun d => d.funcs.find? (p.text ·.head.name == name)
+  if f.params.length != args.length then none else
+  (f.params.zip args).mapM fun (x, v) => received x.ty v
+
+/-- One case, from a new world on. -/
+def Case.run (c : Case) (p : Program) (at_ : Places) (quote : CoreK.Loc → String) : Answer :=
+  match c.other with
+  | some what => .notRun s!"the step `{what}`"
+  | none =>
+    let steps := if (c.steps.head?.map (·.call.isNone)).getD false then c.steps else { call := none } :: c.steps
+    go steps p.start none
+where
+  go : List Step → World → Option Value → Answer
+    | [], _, _ => .same
+    | s :: rest, w, root =>
+      let step := match s.call with
+        | none => some HostStep.new
+        | some (f, args) => (arguments p f args).map (.call f)
+      match step with
+      | none => .notRun "the function is outside"
+      | some step => match p.step { w with log := #[] } root step with
+        | .error (.later what) => .notRun what
+        | .error .fault => .notRun "a fault"
+        | .ok (w, root) =>
+          let seen := shownAll w w.log.toList
+          -- What the first object shows as it is made counts only where the case has the step.
+          if s.call.isNone && s.seen.isEmpty && c.steps.length < rest.length + 1 then go rest w root
+          else if (eat at_ 10000 seen s.seen).any (·.isEmpty) then go rest w root
+          else .differs s.seen (seen.flatMap (write quote))
+
+structure Total where
+  programs : Nat := 0
+  refused : Nat := 0
+  same : Nat := 0
+  differs : Nat := 0
+  notRun : Nat := 0
+  items : Nat := 0
+  compared : Nat := 0
+
+def program (h : Handed) (dir : System.FilePath) (t : Total) : IO Total := do
+  let report := h.program.reportOf (h.files.map (·.source))
+  let mut t := { t with programs := t.programs + 1, items := t.items + report.items, compared := t.compared + report.compared }
+  unless report.breaches.isEmpty do
+    IO.println s!"REFUSED {h.name}: {report.breaches.map fun b => (b.rule, b.file, b.node)}"
+    return { t with refused := t.refused + 1 }
+  let some first := h.files.head? | return t
+  let text := (← IO.FS.readFile (dir / first.path)).replace "\r" ""
+  let byte (loc : CoreK.Loc) := (first.starts.find? (·.place == loc)).map (·.byte)
+  let at_ (loc : CoreK.Loc) (piece : String) : Bool :=
+    match byte loc, find text piece with
+    | some b, some (first, stop) => first ≤ b && b < stop
+    | _, _ => false
+  let quote (loc : CoreK.Loc) := match byte loc with
+    | some b => s!"byte {b}, line {((String.fromUTF8! (text.toUTF8.extract 0 b)).splitOn "\n").length}, {reprStr loc}"
+    | none => reprStr loc
+  for c in cases text do
+    match c.run h.program at_ quote with
+    | .same => t := { t with same := t.same + 1 }; IO.println s!"same {h.name}:{c.line} {c.rules}"
+    | .differs want got =>
+      t := { t with differs := t.differs + 1 }
+      IO.println s!"DIFFERS {h.name}:{c.line} {c.rules}: {c.title}\n  want {want}\n  got  {got}"
+    | .notRun why => t := { t with notRun := t.notRun + 1 }; IO.println s!"not run {h.name}:{c.line} {c.rules}: {why}"
+  return t
+
+end Meaning.Cases
+
+open Meaning in
+def main (args : List String) : IO UInt32 := do
+  let [trees, dir] := args | IO.eprintln "Cases.lean TREES CASES"; return 2
+  let mut t : Cases.Total := {}
+  for line in (← IO.FS.lines trees) do
+    match Handed.read line with
+    | .ok h => t ← Cases.program h dir t
+    | .error e => IO.println s!"UNREAD {(line.take 80).toString}: {e}"
+  IO.println s!"{t.programs} programs, {t.refused} refused; {t.compared} of {t.items} items with nothing outside; cases: {t.same} the same, {t.differs} differ, {t.notRun} not run"
+  return if t.differs + t.refused == 0 then 0 else 1

@@ -76,6 +76,20 @@ def Node.chain (id : UInt32) : List Node → Node
   | [node] => node
   | nodes => .mk id false .chain nodes
 
+/-- §1.3.1a -/
+def isName (s : String) : Bool :=
+  let letter (c : Char) := c.isAlpha || c == '_' || 127 < c.val
+  s.toList.head?.any letter && s.all fun c => letter c || c.isDigit
+
+/-- §1.4.1 §1.4.2 Whether a source can say this and be a program of the slice. A tree can say `broken` too, so it is not enough
+that both sides say the same. -/
+def Says.sound : Says → Bool
+  | .broken | .outside _ | .leftOut => false
+  | .className n | .class_ n .. | .struct n .. | .annotation n | .var n .. | .const n .. | .func n .. | .param n _
+  | .field n .. | .part n | .local n .. | .name n | .member n | .named n => isName n
+  | .file | .extends_ | .path _ | .paren _ | .block | .assign _ | .expr | .ret | .pass | .literal _ | .super | .self
+  | .array | .dict | .pair | .key _ | .chain | .call | .index | .binary _ | .unary _ => true
+
 /-- §1.4.1 §1.4.2 The clause that a difference is reported by. -/
 def Says.rule : Says → String
   | .file | .className _ | .class_ .. | .struct .. | .annotation _ | .var .. | .const .. | .func .. | .param ..
@@ -90,13 +104,14 @@ that the tree leaves out gives `outside`. -/
 def Node.differ : Node → Node → List (String × UInt32)
   | .mk id numbered says parts, .mk id' numbered' says' parts' =>
     if says' == .leftOut && id == id' then [("outside", id)]
-    else if says != says' || (numbered && numbered' && id != id') || parts.length != parts'.length then [(says.rule, id)]
-    else Node.differAll parts parts'
+    else if !says.sound || says != says' || (numbered && numbered' && id != id') then [(says.rule, id)]
+    else (Node.differAll parts parts').getD [(says.rule, id)]
 
-/-- §1.4.2 -/
-def Node.differAll : List Node → List Node → List (String × UInt32)
-  | s :: ss, t :: ts => s.differ t ++ Node.differAll ss ts
-  | _, _ => []
+/-- §1.4.2 `none` where there are more on one side. -/
+def Node.differAll : List Node → List Node → Option (List (String × UInt32))
+  | [], [] => some []
+  | s :: ss, t :: ts => (Node.differAll ss ts).map (s.differ t ++ ·)
+  | _ :: _, [] | [], _ :: _ => none
 
 end
 
@@ -195,11 +210,18 @@ def operatorOf : AssignOp → Option BinaryOp
   | .shiftLeftEqual => some .shiftLeft
   | .shiftRightEqual => some .shiftRight
 
-/-- §1.5a The number of the chain that an expression is, through its parentheses. -/
+/-- §1.5a The number of the chain that an expression is, through its parentheses. Any other expression is one node,
+which `Node.chain` gives without this number. -/
 def chainId : Syntax.Expr → UInt32
   | .postfix loc .. => loc.id
   | .paren _ e => chainId e
   | _ => 0
+
+/-- §2.6.3.3a `super` stands right before its call, as `super(...)` or `super.m(...)`: parentheses that end between the two
+are an error. Everywhere else they only group. -/
+def superAlone : List Node → Bool
+  | [.mk _ _ .super _] | [.mk _ _ .super _, .mk _ _ (.member _) _] => true
+  | _ => false
 
 mutual
 
@@ -212,7 +234,11 @@ def links : Syntax.Expr → List Node
   | .literal loc value => [made loc (.literal value)]
   | .array loc elements => [made loc .array (nodes elements)]
   | .dict loc entries => [made loc .dict (entryNodes entries)]
-  | .paren loc inner => Unread.parentheses.drops () (held loc (links inner))
+  -- §1.3.2c: `2^63` is a number only right behind a minus.
+  | .paren _ (.literal loc .twoTo63) => [broken loc]
+  | .paren loc inner =>
+    let within := links inner
+    if superAlone within then [broken loc] else Unread.parentheses.drops () (held loc within)
   | .postfix loc base rest => held loc (links base ++ linkNodes rest)
   | .binary loc first rest => [made loc (.binary (rest.map (·.1))) (.chain (chainId first) (links first) :: operandNodes rest)]
   | .unary loc op operand => [made loc (.unary op) [.chain (chainId operand) (links operand)]]
@@ -401,11 +427,12 @@ end
 section
 variable (text : NameId → String)
 
-/-- §1.4.2 The number in the file of a place that counts from `root`. A place that is no node has one
-that no node has. -/
+/-- §1.4.2 The number in the file of a node that counts from `root`. A place that is no node has the last number that there
+is, which no file reaches: an operator says so where a node belongs, and is not taken for its
+chain. -/
 def placed (root : UInt32) : At → UInt32
-  | .node i | .operator i _ => root + i
-  | .name _ => 0xFFFFFFFF
+  | .node i => root + i
+  | .operator .. | .name _ => 0xFFFFFFFF
 
 mutual
 
@@ -593,6 +620,7 @@ def Class.node (file : File) : Nat → Class → Node
       ++ (file.classes.filter (·.outer == some c.id)).map (Class.node file depth)
       ++ (file.outside.filter (·.outer == c.id)).map fun o => .of (placed 0 o.loc) .leftOut
     let inOrder (nodes : List Node) := nodes.mergeSort fun a b => a.id ≤ b.id
+    -- Nothing that is a name (`isName`) stands for a class without one.
     let name := (c.name.map text).getD ""
     match c.outer with
     -- The tree does not know the number of the `class_name` line.

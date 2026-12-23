@@ -15,7 +15,7 @@ A row is one line of `answer` or `slot`. One that is missing ends the run with i
 -/
 import CoreE.Semantics
 import CoreE.Text
-import Meaning.World
+import Meaning.Value
 
 namespace Meaning.Host
 open CoreE (EProgram Op)
@@ -54,7 +54,7 @@ comes with its hold, and a result leaves with one. -/
 def answer (w : World) (name : String) (args : List Value) : Except String (World × List Value) :=
   match name, args with
   | "rt.print", [.text _ s] => .ok (w.say (.line s), [])
-  | "value.text", [v] => .ok (w, [.text .string (w.text (w.boxes.size + 1) false v)])
+  | "value.text", [v] => .ok (w, [.text .string (w.shown .plain v)])
   | "text.concat", [.text _ s, .text _ t] => .ok (w, [.text .string (s ++ t)])
   | "value.copy", [v] => .ok (w.hold v, [v])
   | "value.drop", [v] => .ok (w.letGo v, [])
@@ -65,7 +65,7 @@ def answer (w : World) (name : String) (args : List Value) : Except String (Worl
     | some xs => .ok (w.setArray v (xs.push x), [])
     | none => .error "array.push: no array"
   | "object.new", [.type cls] =>
-    let (w, v) := w.newObject cls true
+    let (w, v) := w.newObject cls true []
     .ok (w.hold v, [v])
   | _, _ => .error s!"request {name}"
 

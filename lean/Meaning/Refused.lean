@@ -1,0 +1,394 @@
+/-
+Programs that the language refuses, each with the tree that has the best chance to pass, and
+one that is legal beside each. When the verifier accepts, the source is a legal program and
+the tree is its meaning, so for these there is no tree that passes.
+
+`mirror` makes the tree of a source with the claims that it is given, and checks nothing. So a
+program and its tree differ in no node: only the rules can refuse it.
+-/
+import Meaning.Trial
+
+namespace Meaning.Refused
+open Types (Ty)
+open Meaning.Trial (B node)
+
+/-! ## A tree from a source and claims -/
+
+def spelling : List String :=
+  Trial.names ++ ["a", "b", "x", "n", "count", "pow", "hash", "d", "String", "Dictionary", "S", "Hidden", "Other", "Sprite2D",
+    "Timer", "Resource2", "reference", "wait_time", "f", "g", "self", "_init", "Base", "Sub", "Inner", "late", "reflect",
+    "float", "Account", "T", "Gradient", "Variant", "abs2"]
+def id (s : String) : Types.NameId := .ofNat (spelling.idxOf s)
+def text (n : Types.NameId) : String := spelling[n.toNat]?.getD "?"
+
+/-- What a tree claims of names. A place is given where the claim needs one. -/
+structure Claims where
+  value : String → At → Expr
+  call : String → At → Callee × Ty := fun _ l => (.static l .bare ⟨⟨0, 0⟩, 0⟩, .void)
+  type : String → TypeName × Ty := fun
+    | "float" => (.builtin .float, .builtin .float)
+    | "void" => (.void, .void)
+    | _ => (.builtin .int, .builtin .int)
+  /-- `x.y` behind an expression, and `x[i]`. -/
+  member : Expr → String → At → Expr := fun e s l => .field l e (id s) (.builtin .int)
+  binary : SyntaxKinds.BinaryOp → Expr → Expr → Ty × Ty := fun _ a _ => (a.ty, a.ty)
+  item : Ty := .builtin .int
+
+/-- The numbers of `super` and of the member in `super.m`, with parentheses or without. -/
+def superIn : Syntax.Expr → Option (UInt32 × UInt32 × Types.NameId)
+  | .postfix _ (.super s) [.member m (some n)] | .paren _ (.postfix _ (.super s) [.member m (some n)]) => some (s.id, m.id, n.name)
+  | _ => none
+
+section
+variable (k : Claims)
+
+mutual
+
+def expr (r : UInt32) : Syntax.Expr → Expr
+  | .literal l v => .lit (.node (l.id - r)) v (match v with
+    | .float _ => .builtin .float | .string _ => .builtin .string | .bool _ => .builtin .bool | _ => .builtin .int)
+  | .name l n => k.value (text n) (.node (l.id - r))
+  | .self l => .self (.node (l.id - r)) (.cls (.script ⟨0, 0⟩) [])
+  | .array l es => .array (.node (l.id - r)) (exprs r es) (.array k.item)
+  | .unary l op e => let e := expr r e; .unary (.node (l.id - r)) op (.mk e .same e.ty) e.ty
+  | .binary l a rest => operands r l.id 0 (expr r a) rest
+  | .paren _ e => expr r e
+  | .postfix _ b ls => match superIn b, ls with
+    -- The method of the class `Base`, which is number 1, without arguments.
+    | some (s, m, n), [.call l _] => .call (.node (l.id - r)) (.super (.node (s - r)) (some (.node (m - r))) ⟨⟨0, 1⟩, n⟩) [] (.builtin .int)
+    | _, ls => links r (expr r b) (match b with | .name l n => some (l.id, text n) | _ => none) ls
+  | _ => .here .void
+
+def operands (r l : UInt32) (i : UInt32) (a : Expr) : List (SyntaxKinds.BinaryOp × Syntax.Expr) → Expr
+  | [] => a
+  | (op, b) :: rest =>
+    let b := expr r b
+    let (t, u) := k.binary op a b
+    operands r l (i + 1) (.binary (.operator (l - r) i) op (.mk a .same t) (.mk b .same t) u) rest
+
+def exprs (r : UInt32) : List Syntax.Expr → List Into
+  | [] => []
+  | e :: es => let e := expr r e; .mk e .same e.ty :: exprs r es
+
+def args (r : UInt32) : List Syntax.Arg → List Expr
+  | [] => []
+  | .value e :: es | .named _ _ e :: es => expr r e :: args r es
+
+def links (r : UInt32) (e : Expr) (name : Option (UInt32 × String)) : List Syntax.Link → Expr
+  | [] => e
+  | .member l n :: ls => links r (k.member e ((n.map (text ·.name)).getD "") (.node (l.id - r))) none ls
+  | .call l as :: ls =>
+    let as := args r as
+    links r (match name with
+      | some (at_, "print") => .print (.node (l.id - r)) ⟨.node (at_ - r), id "print"⟩ as
+      | some (at_, s) => let (f, t) := k.call s (.node (at_ - r)); .call (.node (l.id - r)) f (as.map fun a => .mk a .same a.ty) t
+      | none => .here .void) none ls
+  | _ :: ls => links r e none ls
+
+end
+
+mutual
+
+def written : Syntax.TypeExpr → Written
+  | .path (.mk l root ms _) o => .path (.node l.id) (part root) (parts ms) o.toNat
+  | .paren l t o => .paren (.node l.id) (written t) o.toNat
+  | _ => .paren (.name 0) (.path (.name 0) (.mk (.name 0) 0 [] .void) [] 0) 0
+
+def writtens : List Syntax.TypeExpr → List Written
+  | [] => []
+  | t :: ts => written t :: writtens ts
+
+def part : Syntax.TypeSegment → Part
+  | .mk l n as => .mk (.node l.id) n (writtens as) (k.type (text n)).1
+
+def parts : List Syntax.TypeSegment → List Part
+  | [] => []
+  | p :: ps => part p :: parts ps
+
+end
+
+/-- A written type counts from its piece where it stands in a body. -/
+def shift (r : UInt32) : Written → Written
+  | .path (.node l) (.mk (.node m) n [] t) [] o => .path (.node (l - r)) (.mk (.node (m - r)) n [] t) [] o
+  | w => w
+
+def typeOf : Option Syntax.TypeExpr → Option Ty
+  | some (.path (.mk _ (.mk _ n _) ms _) _) => some (k.type (text ((ms.getLast?.map fun | .mk _ n _ => n).getD n))).2
+  | _ => none
+
+def stmts (r : UInt32) (x : Local) : List Syntax.Stmt → List Stmt
+  | [] => []
+  | s :: ss => match s with
+    | .var l n t _ e =>
+      let e := e.map (expr k r)
+      let ty := ((typeOf k t).orElse fun _ => e.map Expr.ty).getD .void
+      .var (.node (l.id - r)) x ((n.map (·.name)).getD 0) (t.map fun t => shift r (written k t)) ty (e.map (.mk · .same ty)) :: stmts r (x + 1) ss
+    | .assign l .equal p e =>
+      let e := expr k r e
+      (match expr k r p with
+        | .read s t => .assign (.node (l.id - r)) (.mk s t []) (.mk e .same t)
+        | _ => .pass (.node (l.id - r))) :: stmts r x ss
+    | .expr l e => .expr (.node (l.id - r)) (expr k r e) :: stmts r x ss
+    | .return_ l e => .ret (.node (l.id - r)) (e.map fun e => let e := expr k r e; .mk e .same e.ty) :: stmts r x ss
+    | _ => .pass (.name 0) :: stmts r x ss
+
+def rootOf : Syntax.Expr → UInt32
+  | .postfix l .. | .literal l _ | .name l _ | .array l _ | .binary l .. | .unary l .. | .self l | .paren l _ => l.id
+  | _ => 0
+
+def notes (a : Option Syntax.Annotations) : List Name :=
+  (a.map (·.items)).getD [] |>.map fun | .mk l n .. => ⟨.node l.id, (n.map (·.name)).getD 0⟩
+
+def variable_ (l : Syntax.Loc) (a : Option Syntax.Annotations) (pub : Bool) (n : Option Syntax.Ident) (t : Option Syntax.TypeExpr)
+    (e : Option Syntax.Expr) : Var :=
+  let first := e.map fun e => (rootOf e, expr k (rootOf e) e)
+  let ty := ((typeOf k t).orElse fun _ => first.map (·.2.ty)).getD .void
+  { head := { loc := .node l.id, name := (n.map (·.name)).getD 0, pub, annotations := notes a }, piece := "", type := t.map (written k), ty
+    start := if (notes a).any (·.id == id "late") then .late else .first, init := first.map fun (r, e) => (r, .mk e .same ty) }
+
+def param : Syntax.Param → Param
+  | .mk l _ n t _ _ _ => ⟨.node l.id, (n.map (·.name)).getD 0, t.map (written k), (typeOf k t).getD .void⟩
+
+/-- The members of the class `c`, and the declarations in it, which take the numbers after `next`. -/
+def items (file : UInt32) (c : Class) (next : UInt32) : Nat → List Syntax.Item → Class × List Class × List Struct × UInt32
+  | 0, _ => (c, [], [], next)
+  | _, [] => (c, [], [], next)
+  | fuel + 1, i :: is =>
+    let go (c : Class) := items file c next fuel is
+    match i with
+    | .className _ n _ => go { c with name := n.map (·.name) }
+    | .extends_ ⟨l, .path p⟩ =>
+      go { c with extends_ := some ⟨.node l.id, written k (.path p 0)⟩, base := (match typeOf k (some (.path p 0)) with
+        | some (.cls b []) => b | _ => c.base) }
+    | .var l a pub static n t _ e _ =>
+      let v := variable_ k l a pub n t e
+      go (if static then { c with statics := c.statics ++ [v] } else { c with vars := c.vars ++ [v] })
+    | .const l a pub n t _ e => go { c with consts := c.consts ++ [variable_ k l a pub n t (some e)] }
+    | .func l a pub static _ n _ (.present _ ps) t (some (.present b body)) =>
+      let head : Head := { loc := .node l.id, name := (n.map (·.name)).getD 0, pub, annotations := notes a }
+      let ret := (typeOf k t).getD .void
+      let f : Func := { head, piece := "", static, params := ps.map (param k), type := t.map (written k), ret, root := b.id,
+                        body := stmts k b.id ps.length body }
+      go { c with funcs := c.funcs ++ [f] }
+    | .struct l a pub n _ (.present _ ms) =>
+      let fields := ms.filterMap fun
+        | .field l a n t _ e => some (variable_ k l a false n t e)
+        | _ => none
+      let head : Head := { loc := .node l.id, name := (n.map (·.name)).getD 0, pub, annotations := notes a }
+      let s : Struct := { head, id := ⟨file, next⟩, key := s!"{c.key}.{next}", outer := c.id, fields }
+      let (c, cs, ss, next) := items file c (next + 1) fuel is
+      (c, cs, s :: ss, next)
+    | .class_ l a pub n _ b _ (.block _ inner) =>
+      let empty : Class := { loc := .node l.id, name := n.map (·.name), pub, annotations := notes a, id := ⟨file, next⟩,
+                             key := s!"{c.key}.{next}", outer := some c.id, base := .engine (id "RefCounted") }
+      let empty := match b with
+        | some ⟨l, .path p⟩ => { empty with extends_ := some ⟨.node l.id, written k (.path p 0)⟩, base := (match typeOf k (some (.path p 0)) with
+            | some (.cls b []) => b | _ => empty.base) }
+        | _ => empty
+      let (d, ds, ts, next) := items file empty (next + 1) fuel inner
+      let (c, cs, ss, next) := items file c next fuel is
+      (c, d :: ds ++ cs, ts ++ ss, next)
+    | _ => go c
+
+def file (i : UInt32) (root : Syntax.Root) : File :=
+  match root with
+  | .file l is =>
+    let (c, cs, ss, _) := items k i { loc := .node l.id, name := none, id := ⟨i, 0⟩, key := s!"script.{i}", base := .engine (id "RefCounted") } 1 1000 is
+    { classes := c :: cs, structs := ss }
+  | _ => { classes := [] }
+
+/-- The program of the sources `files`, with the claims `k`. -/
+def mirror (files : List Source) : Program where
+  files := files.zipIdx.map fun (s, i) => file k (.ofNat i) s.root
+  names := spelling.eraseDups.map fun s => (id s, s)
+
+end
+
+/-! ## Sources -/
+
+def ident (s : String) : Option Syntax.Ident := some ⟨id s, 0⟩
+def source (items : List (B Syntax.Item)) : Source where
+  root := ((do return .file (← node) (← items.mapM fun i => i) : B Syntax.Root).run 0).1
+  text := text
+
+def num (v : Int64) : B Syntax.Expr := Trial.number v
+def act (e : B Syntax.Expr) : B Syntax.Stmt := Trial.run e
+def nm (s : String) : B Syntax.Expr := return .name (← node) (id s)
+def ty (s : String) : B Syntax.TypeExpr := do
+  let (loc, part) := (← node, ← node)
+  return .path (.mk loc (.mk part (id s) []) [] none) 0
+def tyIn (s t : String) : B Syntax.TypeExpr := do
+  let (loc, first, second) := (← node, ← node, ← node)
+  return .path (.mk loc (.mk first (id s) []) [.mk second (id t) []] none) 0
+def note (s : Option String) : B (Option Syntax.Annotations) :=
+  match s with
+  | none => return none
+  | some s => do
+    let list ← node
+    return some ⟨list, [.mk (← node) (ident s) false []]⟩
+def maybe {α : Type} (x : Option (B α)) : B (Option α) := match x with | none => return none | some x => return some (← x)
+def var (s : String) (t : Option (B Syntax.TypeExpr)) (e : Option (B Syntax.Expr)) (static := true) (pub := false)
+    (on : Option String := none) : B Syntax.Item := do
+  let loc ← node
+  return .var loc (← note on) pub static (ident s) (← maybe t) false (← maybe e) none
+def const (s : String) (e : B Syntax.Expr) : B Syntax.Item := do
+  return .const (← node) none false (ident s) none false (← e)
+def func (s : String) (params : List (String × B Syntax.TypeExpr)) (t : B Syntax.TypeExpr) (body : List (B Syntax.Stmt))
+    (static := true) (pub := false) (on : Option String := none) : B Syntax.Item := do
+  let loc ← node
+  let on ← note on
+  let list ← node
+  let params ← params.mapM fun (x, t) => return Syntax.Param.mk (← node) false (ident x) (some (← t)) false false none
+  let t ← t
+  return .func loc on pub static false (ident s) none (.present list params) (some t) (some (.present (← node) (← body.mapM fun s => s)))
+def class_ (s : Option String) (items : List (B Syntax.Item)) (base : Option (B Syntax.TypeExpr) := none) (pub := false) :
+    B Syntax.Item := do
+  let loc ← node
+  let base ← match base with
+    | none => pure none
+    | some b => do
+      let l ← node
+      match ← b with
+      | .path p _ => pure (some (⟨l, .path p⟩ : Syntax.Extends))
+      | _ => pure none
+  return .class_ loc none pub (s.bind ident) none base none (.block (← node) (← items.mapM fun i => i))
+def struct (s : String) (fields : List (String × B Syntax.TypeExpr)) (on : Option String := none) : B Syntax.Item := do
+  let (loc, list) := (← node, ← node)
+  let fields ← fields.mapM fun (x, t) => do
+    let l ← node
+    let on ← note on
+    return Syntax.StructMember.field l on (ident x) (some (← t)) false none
+  return .struct loc none false (ident s) none (.present list fields)
+def print (e : B Syntax.Expr) : B Syntax.Stmt := do
+  return .expr (← node) (.postfix (← node) (← nm "print") [.call (← node) [.value (← e)]])
+def call (s : String) (args : List (B Syntax.Expr) := []) : B Syntax.Expr := do
+  return .postfix (← node) (← nm s) [.call (← node) ((← args.mapM fun a => a).map .value)]
+def two (op : SyntaxKinds.BinaryOp) (a b : B Syntax.Expr) : B Syntax.Expr := do
+  return .binary (← node) (← a) [(op, ← b)]
+
+/-! ## Claims -/
+
+def int : Ty := .builtin .int
+def top : Types.DeclId := ⟨0, 0⟩
+def local_ (x : Local) (t : Ty := int) : String → At → Expr := fun s l => .read (.local l x (id s)) t
+def static (t : Ty := int) : String → At → Expr := fun s l => .read (.static l .bare ⟨top, id s⟩) t
+def constant (t : Ty := int) : String → At → Expr := fun s l => .const l .bare ⟨top, id s⟩ t
+def own (t : Ty := int) : String → At → Expr := fun s l => .read (.member l (.here (.cls (.script top) [])) ⟨top, id s⟩) t
+def script (i : UInt32) (file : UInt32 := 0) : Ty := .cls (.script ⟨file, i⟩) []
+
+/-- The rules that a program breaks with the claims `k`. -/
+def breaks (k : Claims) (files : List (List (B Syntax.Item))) : List String :=
+  let files := files.map source
+  ((mirror k files).report files).breaches.map (·.rule) |>.eraseDups
+
+def main (body : List (B Syntax.Stmt)) : B Syntax.Item := func "f" [] (ty "void") body
+def x : B Syntax.Item := var "x" (some (ty "int")) (some (num 1))
+
+-- §2.3.3b `print(x)` with a variable of the class, and `print(y)` with none: whatever the tree says.
+#guard breaks { value := static } [[x, main [print (nm "x")]]] == []
+#guard (List.range 4).all fun i => (breaks { value := local_ i } [[main [
+  return .var (← node) (ident "a") (some (← ty "int")) false none, print (nm "b")]]]).contains "2.3.3b"
+#guard breaks { value := static } [[x, main [print (nm "b")]]] == ["2.3.3b", "2.2.3"]
+-- §2.3.3b A function's name is no variable.
+#guard breaks { value := local_ 0 } [[main [print (nm "f")]]] == ["2.3.3b", "3.7.1.1", "2.2.3"]
+-- §2.2.3 A variable is no constant, and §3.3.1a no function.
+#guard breaks { value := constant } [[x, main [print (nm "x")]]] == ["2.2.3"]
+#guard breaks { value := static, call := fun _ l => (.static l .bare ⟨top, id "x"⟩, .void) } [[x, main [act (call "x")]]] == ["3.3.1a"]
+-- §1.3.2c `2^63` only behind a minus.
+#guard breaks { value := static } [[main [print do return .unary (← node) .negate (.literal (← node) .twoTo63)]]] == []
+#guard breaks { value := static } [[main [print do return .literal (← node) .twoTo63]]] == ["1.3.2c"]
+#guard breaks { value := static } [[main [print do return .unary (← node) .negate (.paren (← node) (.literal (← node) .twoTo63))]]] == ["1.4.2"]
+-- §2.3.3a A bare call of the name of a preset function means that one.
+def calls (s : String) (t : Ty := .void) : Claims :=
+  { value := static, call := fun _ l => (.static l .bare ⟨top, id s⟩, t) }
+#guard breaks (calls "g") [[func "g" [] (ty "void") [], main [act (call "g")]]] == []
+#guard breaks (calls "pow") [[func "pow" [] (ty "void") [], main [act (call "pow")]]] == ["2.3.3a"]
+-- §2.2.2b `_init` is called by `super` alone.
+#guard breaks { value := static, call := fun _ l => (.method l (.here (script 0)) ⟨top, id "_init"⟩, .void) }
+  [[func "_init" [] (ty "void") [] false, func "g" [] (ty "void") [act (call "_init")] false]] == ["2.2.2b"]
+-- §2.6.3.3a Parentheses may not part `super` from its call.
+def supers (parted : Bool) : List (B Syntax.Item) :=
+  let hit (body : List (B Syntax.Stmt)) := func "g" [] (ty "int") body false
+  [class_ (some "Base") [hit [Trial.give (num 1)]], class_ (some "Sub") [hit [Trial.give do
+    let (all, group) := (← node, ← node)
+    let first := .postfix (← node) (.super (← node)) [.member (← node) (ident "g")]
+    return .postfix all (if parted then .paren group first else first) [.call (← node) []]]] (some (ty "Base"))]
+def superOf : Claims := { value := static, type := fun
+  | "Base" => (.cls (.script ⟨0, 1⟩), script 1)
+  | _ => (.builtin .int, int) }
+#guard breaks superOf [supers false] == []
+#guard breaks superOf [supers true] == ["1.4.2"]
+-- §2.2.2a What the engine's class has, and what a base has.
+#guard breaks { value := static } [[var "reference" (some (ty "int")) none]] == ["2.2.2a"]
+#guard breaks { value := static } [[func "reference" [] (ty "void") []]] == ["2.2.2a"]
+def bases : Claims := { value := static, type := fun
+  | "Base" => (.cls (.script ⟨0, 1⟩), script 1)
+  | "Timer" => (.cls (.engine (id "Timer")), .cls (.engine (id "Timer")) [])
+  | "void" => (.void, .void)
+  | _ => (.builtin .int, int) }
+#guard breaks bases [[class_ (some "Base") [var "a" (some (ty "int")) none], class_ (some "Sub") [class_ (some "b") []] (some (ty "Base"))]] == []
+#guard breaks bases [[class_ (some "Base") [var "a" (some (ty "int")) none], class_ (some "Sub") [class_ (some "a") []] (some (ty "Base"))]]
+  == ["2.2.2a"]
+-- §2.3.3b The engine's member comes before what stands around the class.
+#guard breaks { bases with value := fun s l => .read (.static l .bare ⟨top, id s⟩) int }
+  [[var "wait_time" (some (ty "int")) none, class_ (some "Sub") [func "g" [] (ty "void") [print (nm "wait_time")] false] (some (ty "Timer"))]]
+  == ["2.3.3b"]
+-- §2.3.4 A type in a nearer class hides a variable further out.
+#guard breaks { value := static } [[x, class_ (some "Sub") [class_ (some "b") [], func "g" [] (ty "void") [print (nm "x")]]]] == []
+#guard breaks { value := static } [[x, class_ (some "Sub") [class_ (some "x") [], func "g" [] (ty "void") [print (nm "x")]]]] == ["2.3.3b"]
+-- §2.4.1a §2.4.3 Types of another file, and types that a public function names.
+def types : Claims := { value := static, type := fun
+  | "Account" => (.cls (.script ⟨1, 0⟩), script 0 1)
+  | "Hidden" => (.cls (.script ⟨1, 1⟩), script 1 1)
+  | "Inner" => (.cls (.script ⟨0, 1⟩), script 1)
+  | "S" => (.struct_ ⟨0, 1⟩, .struct_ ⟨0, 1⟩ [])
+  | "void" => (.void, .void)
+  | _ => (.builtin .int, int) }
+def account (pub : Bool) : List (B Syntax.Item) :=
+  [return .className (← node) (ident "Account") none, class_ (some "Hidden") [] none pub]
+#guard breaks types [[func "f" [("a", tyIn "Account" "Hidden")] (ty "void") []], account true] == []
+#guard breaks types [[func "f" [("a", tyIn "Account" "Hidden")] (ty "void") []], account false] == ["2.4.1a"]
+#guard breaks types [[class_ (some "Inner") [], func "f" [("a", ty "Inner")] (ty "void") []]] == []
+#guard breaks types [[class_ (some "Inner") [], func "f" [("a", ty "Inner")] (ty "void") [] true true]] == ["2.4.3"]
+-- §2.1.1.2 The name of a file's class is new.
+def named (s : String) : List (B Syntax.Item) := [return .className (← node) (ident s) none]
+#guard breaks types [named "Account", named "Other"] == []
+#guard breaks types [named "Account", named "Account"] == ["1.3.1a"]
+#guard breaks types [named "Sprite2D"] == ["1.3.1a"]
+-- §1.4.1 A class without a name, which the parser reports. The tree has none either.
+#guard breaks types [[class_ none []]] == ["1.4.1"]
+-- §3.2.2g §3.6.3.1 Two that only depend on each other.
+#guard breaks { value := static } [[var "a" (some (ty "int")) (some (nm "b")), var "b" none (some (num 1))]] == ["5.1.1"]
+#guard breaks { value := static } [[var "b" none (some (num 1)), var "a" none (some (nm "b"))]] == []
+#guard (breaks { value := static } [[var "a" none (some (nm "b")), var "b" none (some (nm "a"))]]).contains "3.2.2g"
+#guard (breaks { value := constant } [[const "a" (nm "b"), const "b" (nm "a")]]).contains "3.2.2g"
+#guard breaks { value := constant } [[const "a" (nm "b"), const "b" (num 1)]] == []
+-- §3.6.3.2 A constant that is certain to fail.
+#guard breaks { value := constant } [[const "a" (two .divide (num 1) (num 1))]] == []
+#guard breaks { value := constant } [[const "a" (two .divide (num 1) (num 0))]] == ["3.6.3.2"]
+-- §5.1.1 A read that is certain to come too early, and one that a call may have made good.
+#guard breaks { value := static } [[var "a" none (some (two .add (nm "b") (num 1))), var "b" (some (ty "int")) (some (num 1))]] == ["5.1.1"]
+#guard breaks { value := own } [[var "a" none (some (nm "b")) false, var "b" (some (ty "int")) none false]] == ["5.1.1"]
+#guard breaks { value := own } [[var "b" (some (ty "int")) none false (on := some "late"),
+  func "_init" [] (ty "void") [print (nm "b")] false]] == ["5.1.1"]
+#guard breaks { value := own, call := fun _ l => (.static l .bare ⟨top, id "f"⟩, .void) } [[var "b" (some (ty "int")) none false (on := some "late"),
+  main [], func "_init" [] (ty "void") [act (call "f"), print (nm "b")] false]] == []
+-- §2.5i What crosses to the host, and §2.1.2.1 a field without annotations.
+#guard breaks types [[struct "S" [("a", ty "int")], func "f" [("a", ty "S")] (ty "void") [] false]] == []
+#guard breaks types [[struct "S" [("a", ty "int")], func "f" [("a", ty "S")] (ty "void") [] false false (some "reflect")]] == ["2.5i"]
+#guard breaks types [[struct "S" [("a", ty "int")] (some "late")]] == ["2.1.2.1"]
+-- §3.2.1b Two literals have the type of their items, whatever they could have.
+def compare (t : Ty) : Claims := { value := static, item := t, binary := fun _ a _ => (a.ty, .builtin .bool) }
+#guard breaks (compare int) [[main [print (two .equal (do return .array (← node) []) (do return .array (← node) []))]]] == ["3.2.3"]
+
+/-! ## Numbers and names -/
+
+def plain : Program := mirror { value := static } [source [x, main [print (nm "x")]]]
+def told (p : Program) : List String := (p.report [source [x, main [print (nm "x")]]]).breaches.map (·.rule) |>.eraseDups
+#guard told plain == []
+#guard told { plain with names := (id "x", "count2") :: plain.names } == ["1.3.1a"]
+#guard told { plain with names := (0xFFFE0000, "x") :: plain.names } == ["1.3.1a"]
+#guard told { plain with names := plain.names.filter (·.2 != "Node") } == ["2.1.1.3"]
+#guard told { plain with names := plain.names.filter (·.2 != "x") } == ["1.4.1", "1.4.2"]
+
+end Meaning.Refused

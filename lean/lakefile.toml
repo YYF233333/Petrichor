@@ -230,7 +230,12 @@ name = "rules_txt"
 path = "../tests/cases/rules.txt"
 text = true
 
+[[input_file]]
+name = "engine_txt"
+path = "Meaning/engine.txt"
+text = true
+
 [[lean_lib]]
 name = "Meaning"
-needs = ["rules_txt"]
+needs = ["rules_txt", "engine_txt"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]

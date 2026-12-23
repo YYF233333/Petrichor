@@ -232,7 +232,7 @@ def free (w : World) : Bool := w.boxes.all (·.holds == 0) && !w.objects.any (·
 def shows (i : Int64) (update given f : String) : Except String (List String × List String) := do
   let p ← core i update given
   CoreE.checkE p
-  let tree ← ((program i).run {} [.call f []]).mapError reprStr
+  let tree ← ((program i).run (program i).start none [.call f []]).mapError reprStr
   let run ← Host.call p s!"script.A.func.{f}" [] {}
   unless free tree && free run do throw "something is still held"
   return (Obs.showsAll tree.log.toList, Obs.showsAll run.log.toList)
