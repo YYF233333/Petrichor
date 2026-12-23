@@ -10,11 +10,11 @@ func match(n: int) -> int:
 #> 1.3.2c: whole numbers of three kinds, with `_` between the digits, up to 64 bits
 #> call whole()
 #>   1000 10 255 3 31
-#>   -1 -9223372036854775808
+#>   9223372036854775807 -9223372036854775808
 #>   9223372036854775807
 @reflect func whole() -> void:
 	print(1_000, " ", 0b1010, " ", 0xFF, " ", 0B1_1, " ", 0X1f)
-	print(0xFFFF_FFFF_FFFF_FFFF, " ", -9223372036854775808)
+	print(0x7FFF_FFFF_FFFF_FFFF, " ", -9223372036854775808)
 	print(9223372036854775807)
 
 

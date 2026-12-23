@@ -61,3 +61,4 @@ other "const q = 1\nstatic func f():\n\tmatch 1:\n\t\t1, var x: return 1\n\tretu
 1.2.3c "class A: var x = 1; var y = 2\nstatic func f():\n\tvar a = A.new()\n\treturn \"y\" in a or a.has_method(\"y\")\n"
 1.2.3c "class A: static func y(): return 2\nstatic func f():\n\tvar a = A.new()\n\treturn \"y\" in a or a.has_method(\"y\")\n"
 1.2.3c "class A: @export var y = 2\nstatic func f():\n\tvar a = A.new()\n\treturn \"y\" in a or a.has_method(\"y\")\n"
+1.3.2c "static func f():\n\treturn [0xFFFFFFFFFFFFFFFF, 0x8000000000000000]\n"

@@ -104,12 +104,11 @@ def number (token : Token) (size : Nat) (dot : Bool) (cs : List Char) : Found To
   | c :: _ => if continuesName c then .error ("1.3.2f", "a letter or a digit touches the number") else .ok (token, size)
   | [] => .ok (token, size)
 
-/-- [1.3.2c] Behind `0x` or `0b`: a whole number of base 16 or 2. The numbers from
-`2^63` on are the negative ones of the same 64 bits. -/
+/-- [1.3.2c] Behind `0x` or `0b`: a whole number of base 16 or 2. -/
 def based (base : Nat) (cs : List Char) : Found Token :=
   let got := digits base cs
   if got.count = 0 then .error ("1.3.2c", "no digit behind the prefix")
-  else if got.value ≥ 2 ^ 64 then .error ("1.3.2c", "more than 64 bits")
+  else if got.value ≥ 2 ^ 63 then .error ("1.3.2c", "more than 2^63 - 1")
   else number (.literal (.int got.value.toUInt64.toInt64)) (2 + got.size) false (cs.drop got.size)
 
 /-- [1.3.2d] The binary64 nearest to `value * 10 ^ ten`, of two that are as near the

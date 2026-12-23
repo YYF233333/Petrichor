@@ -135,7 +135,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 1.3.1 | 不可作为普通标识符声明或裸名引用 | expected | the keyword
 1.3.1 | 禁止作为任何可通过裸名访问的声明名 | misplaced | the name None
 1.3.2 | 不能连写两个 | number | the literal
-1.3.2 | 十进制上限为 | number | the literal
+1.3.2 | 三种进制都是 | number | the literal
 1.3.2 | 不可叠用 | expected | the second prefix
 1.3.2 | 数字字面量后不得紧接标识符起始字符 | number | the literal
 1.3.2 | 前缀的数后面也不能紧接 `.` | number | the .

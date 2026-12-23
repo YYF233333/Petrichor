@@ -187,12 +187,11 @@ clause "1.3.2b" "9546ea3a3027"
 | "（两者语义等价）" : worded "`null` for a `Variant` only, and `None` for an option only" "var a: int? = null"
 | "无独立内在类型" : principle "7.111" "each `T?` has a `None` of its own, so what stands there says which one it is"
 
-clause "1.3.2c" "4bf3b03f8924"
+clause "1.3.2c" "096dcc880d35"
 | "| 整数字面量" : fact WholeNumbers NumbersRefused
 | "每个数字后面" : fact WholeNumbers UnderscoreLast NumbersRefused
-| "十进制上限" : principle "4.21" "in Godot a number that does not fit becomes another one without a word (LiteralOver)"
-| "（一元负号" : fact LiteralLeast
-| "二进制与十六进制" : contradicts "4.231: in Godot `0xFFFFFFFFFFFFFFFF` is 9223372036854775807 (LiteralBits), here it is -1. Both take it, so a project that is taken over changes without a word"
+| "上限为" : principle "4.21" "in Godot a number that does not fit becomes another one: it prints an error and goes on with 9223372036854775807, or with the bits that fit (LiteralOver, LiteralBits)"
+| "只有十进制的" : fact LiteralLeast
 
 clause "1.3.2d" "971135fcfd7a"
 | "| 浮点字面量" : fact Floats
