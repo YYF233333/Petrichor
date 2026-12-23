@@ -123,6 +123,7 @@ def item (t : View) (type : Option TypeExpr := none) : Is × List (Option View) 
 #guard item three = (.a .void, [some intT])
 #guard item three (some (ty 6 "float")) = (.a .void, [some fltT])
 #guard (item main).1 = .err [("not_iterable", 3)]
+#guard (item node).1 = .err [("not_iterable", 3)]
 #guard (item fltT).1 = .err [("not_iterable", 3)]
 #guard (item (opt intT)).1 = .err [("not_iterable", 3)]
 #guard (item .variant).1 = .err [("not_iterable", 3)]

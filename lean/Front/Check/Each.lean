@@ -145,21 +145,21 @@ def own (c : Cx) (e : UInt32) (t : View) : Judge St Own := do
   let init ← method "_iter_init" (some .bareArray)
   let next ← method "_iter_next" (some .bareArray)
   let get ← method "_iter_get"
-  if init.result.ty ≠ .builtin .bool || next.result.ty ≠ .builtin .bool || get.result.ty = .void then none_
+  if init.result.ty ≠ .builtin .bool || next.result.ty ≠ .builtin .bool || get.result.ty = .void then none_ .loop
   return { init, next, get }
 where
-  none_ {α : Type} : Judge St α := .refuse (.notIterable t.ty) (c.at_ e)
+  none_ {α : Type} (why : Out.NoItems) : Judge St α := .refuse (.notIterable t.ty why) (c.at_ e)
   /-- The method takes an array, or without `array` a `Variant`. -/
   method (name : String) (array : Option Builtin := none) : Judge St Callee := do
-    let some m ← membersOf (← .fact (.name name)) t | none_
-    let some (.script d x args) := m
-      -- `Object` has them, and which script an object has nobody knows here.
-      | if t matches .cls (.engine _) _ then Check.unwritten "flow" (c.at_ e) else none_
-    if x.kind != .func || x.async || x.static then none_
-    if !(← mayUse c.site d) then none_
+    let name ← .fact (.name name)
+    let some m ← membersOf name t | none_ (.lacks name)
+    -- One of the engine is no method that a class has written: only a script or another language has them.
+    let some (.script d x args) := m | none_ (if m.isSome then .lacks name else .loop)
+    if x.kind != .func || x.async || x.static then none_ .loop
+    if !(← mayUse c.site d) then none_ .loop
     let k ← Call.ofFunction c e d x args false
     let wants : Ty := match array with | some b => .builtin b | none => .variant
-    if k.least > 1 || (k.param 0).map TyN.ty != some wants then none_
+    if k.least > 1 || (k.param 0).map TyN.ty != some wants then none_ .loop
     return k
 
 /-- What the loop keeps of a source: of a dictionary its keys, as they are when it begins. -/

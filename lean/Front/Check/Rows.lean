@@ -11,7 +11,9 @@ A row is found by a word and the number of the declaration, and gets its name fr
 - `func` the entry of a function, `new` that which creates an instance of a class;
 - `call`, `get`, `set` the slot of a method or an accessor, which a call through a class or an
   interface goes to;
-- `alive` whether the binding of an object still holds;
+- `getter`, `setter` the entry of an accessor of a static property;
+- `alive` whether the binding of an object still holds, `shares` whether it keeps what a property
+  of an interface gives;
 - `signal` the request that takes a signal from an object;
 - `func.static` and `func.method` before one of `func`, `new` and `call` the request that makes a
   value of that function.
@@ -60,6 +62,11 @@ def member (x c : DeclId) (C t : Ty) : Family :=
   .mk (key `member x) [] [C] t .readWrite true [alive c C] [] (some "SlotEmpty")
 
 def static (x : DeclId) (t : Ty) : Family := .mk (key `static x) [] [] t .readWrite true [] [] (some "SlotEmpty")
+
+/-- `rt.shares`: the object keeps the container that it gives for the property `x` of the interface `C`.
+Otherwise it gives a copy (§4.3.2 point 3). -/
+def shares (N : Names) (x : DeclId) (C : Ty) {on : Ty} : Row [on] (.builtin .bool) :=
+  reading N (key `shares x) fun _ => .mk (key `shares x) [] [C] (.builtin .bool) .read true [] [] (some "BindingTerminated")
 
 /-- What is known before the program runs, and nothing writes. -/
 def constant (x : DeclId) (t : Ty) : Family := .mk (key `static x) [] [] t .read true [] [] (some "SlotEmpty")
@@ -125,6 +132,8 @@ inductive Way where
   /-- What the class of the receiver has in this slot of the class or interface `c`, whose
   objects have the type `C`. -/
   | slot (what : Lean.Name) (c : DeclId) (C : Ty)
+  /-- What stands in the property itself as its `get` or `set`, where that is static. -/
+  | accessor (what : Lean.Name)
   /-- The entry that creates an instance, which counts as no call of its own (§4.1.3). -/
   | create
   /-- The entry that gives a field its default. -/
@@ -132,7 +141,7 @@ inductive Way where
 
 def Way.key : Way → DeclId → Lean.Name
   | .entry, d => Rows.key `func d
-  | .slot what .., d => Rows.key what d
+  | .slot what .., d | .accessor what, d => Rows.key what d
   | .create, d => Rows.key `new d
   | .default, d => Rows.key `default d
 

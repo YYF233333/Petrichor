@@ -31,7 +31,7 @@ structure Base where
 
 /-- What the name or member `g` gives, with the links behind it. -/
 def read (c : Cx) (g : Place.Seg) (next : List Link) : Step :=
-  if Place.changes next then Read.step c g.node g.on g.own next Place.isBorrowed else Read.step c g.node g.on g.own next
+  if Place.changes next then Read.step c g.node g.on g.own next Place.isBorrowed ≫ Place.lead c [] g else Read.step c g.node g.on g.own next
 
 /-- The member `x` of `self`, which stands at `n`. -/
 def ofSelf (c : Cx) (self n : UInt32) (x : Types.NameId) (next : List Link) : Step :=
@@ -261,38 +261,41 @@ def left (c : Cx) (reads : Bool) : Expr → Step
   | .postfix l base ls => (match base with
       | .name b x =>
         Read.name c b.id x (ls matches .call .. :: _) ≫ (if ls.any isCall then Read.step c b.id none true ls else Place.step c { node := b.id, own := true } false)
-          ≫ c.see b.id ≫ leftLinks c reads ⟨b.id, true, none, false⟩ ls
+          ≫ c.see b.id ≫ leftLinks c reads ⟨b.id, true, none, false⟩ [{ node := b.id, own := true }] ls
       | .self b => match ls with
         | .member l (some x) :: ls =>
           (if ls.any isCall then ofSelf c b.id l.id x.name ls
             else Step.means l.id (if c.site.self then member c.site l.id c.view x.name else .refuse .noSelf (c.at_ b.id))
               ≫ Place.step c { node := l.id, own := true } ls.isEmpty)
-            ≫ leftLinks c reads ⟨l.id, true, none, false⟩ ls
-        | ls => Read.self c b.id ≫ leftLinks c reads ⟨b.id, false, none, false⟩ ls
-      | base => expr c base ≫ c.value base.id ≫ leftLinks c reads ⟨base.id, false, none, false⟩ ls)
+            ≫ leftLinks c reads ⟨l.id, true, none, false⟩ [{ node := l.id, own := true }] ls
+        | ls => Read.self c b.id ≫ leftLinks c reads ⟨b.id, false, none, false⟩ [] ls
+      | base => expr c base ≫ c.value base.id ≫ leftLinks c reads ⟨base.id, false, none, false⟩ [] ls)
     ≫ .same l.id ((ls.getLast?.map Link.id).getD base.id)
   | e => expr c e ≫ c.value e.id
 
-/-- The links behind `b`. Those before a call are read like all others. -/
-def leftLinks (c : Cx) (reads : Bool) (b : Base) : List Link → Step
+/-- The links behind `b`. Those before a call are read like all others. `before` are the steps since the last
+call. -/
+def leftLinks (c : Cx) (reads : Bool) (b : Base) (before : List Place.Seg) : List Link → Step
   | [] => .stay
   | .member l x :: ls =>
+    let g : Place.Seg := { node := l.id, on := some b.node }
     (match x with
       | some x => Read.member c l.id b.node b.thing x.name
-        ≫ (if ls.any isCall then Read.step c l.id (some b.node) false ls else Place.step c { node := l.id, on := some b.node } ls.isEmpty)
+        ≫ (if ls.any isCall then Read.step c l.id (some b.node) false ls else Place.step c g ls.isEmpty)
         ≫ (if ls.isEmpty && !reads then .stay else c.see l.id (some b.node))
-      | none => c.hole l.id) ≫ leftLinks c reads ⟨l.id, true, some b.node, false⟩ ls
+        ≫ (if ls.isEmpty || ls.any isCall then .stay else Place.lead c before g)
+      | none => c.hole l.id) ≫ leftLinks c reads ⟨l.id, true, some b.node, false⟩ (before ++ [g]) ls
   | .subscript l e :: ls =>
     let element (c : Cx) : Step :=
       if ls.any isCall then expr c e ≫ Operator.subscript c l.id b.node e.id
       else c.valueFor e.id (Place.key c b.node) (expr c e) ≫ Place.item c l.id b.node e.id ls.isEmpty
     (if b.thing then Brackets.step c l.id ⟨b.node, b.super⟩ [.ofArg Front.Word.preload e] element else .means l.id (pure .value) ≫ element c)
-      ≫ leftLinks c reads ⟨l.id, true, b.on, b.super⟩ ls
-  | .call l as :: ls => call c l b as (args c l.id 0 as) ≫ leftLinks c reads ⟨l.id, false, none, false⟩ ls
+      ≫ leftLinks c reads ⟨l.id, true, b.on, b.super⟩ (before ++ [{ node := l.id, on := some b.node, index := some e.id }]) ls
+  | .call l as :: ls => call c l b as (args c l.id 0 as) ≫ leftLinks c reads ⟨l.id, false, none, false⟩ [] ls
   | .typeArgs l ts :: ls =>
     (if b.thing then .means l.id (Brackets.applied c l.id ⟨b.node, b.super⟩ (Front.Written.ofTypes ts)) else .means l.id (pure .value))
-      ≫ Brackets.severalOf c l.id b.node ≫ leftLinks c reads ⟨l.id, true, b.on, b.super⟩ ls
-  | .try_ l :: ls => c.unwritten "tasks" l.id ≫ leftLinks c reads ⟨l.id, false, none, false⟩ ls
+      ≫ Brackets.severalOf c l.id b.node ≫ leftLinks c reads ⟨l.id, true, b.on, b.super⟩ [] ls
+  | .try_ l :: ls => c.unwritten "tasks" l.id ≫ leftLinks c reads ⟨l.id, false, none, false⟩ [] ls
 
 def args (c : Cx) (n : UInt32) (i : Nat) : List Arg → Step
   | [] => .stay

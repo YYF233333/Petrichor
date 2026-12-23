@@ -96,6 +96,8 @@ inductive Load : View → Type where
   | getter {t : View} (x c : DeclId) (C : Ty) : Load t
   /-- `ensure`: the class has to be initialized first. -/
   | static {t : View} (x : DeclId) (ensure : Option Ty) : Load t
+  /-- What the `get` of a static property gives, the function `f` entered by `way`. -/
+  | staticGet {t : View} (f : DeclId) (way : Rows.Way) (ensure : Option Ty) : Load t
   /-- The cases of the plain enum `x`, for which no class has to be initialized (§5.2.1). -/
   | table {t : View} (x : DeclId) : Load t
   | field {t : View} (S : Ty) (x : NameId) : Load t
@@ -133,6 +135,26 @@ def isAccessor (p : Site) (x c : DeclId) (e : Front.Decl) : Judge St Bool := do
   | some k => climb (fun x => pure (x == c)) (← walkBound) k
   | none => return false
 
+/-- Behind the class itself, in whose accessor the code stands, a static property is the storage too:
+`C.x` as `x` alone (§2.2.4). -/
+def isOwn (t : Thing) (on : Option UInt32) (own : Bool) : Judge St Bool := do
+  if own then return true
+  let (.decl d args, some on) := (t, on) | return false
+  let some e ← decl? d | return false
+  if !e.static then return false
+  let .type (.decl k ks) ← look (.thing on) | return false
+  return e.parent == some k && ks == args.map TyN.ty
+
+/-- How the static property `d` of the class `c` is read, or with `set` written: the function and the
+way into it. `none`: there is no accessor. -/
+def staticAccessor (d c : DeclId) (args : List View) (e : Front.Decl) (set : Bool) : Judge St (Option (DeclId × Rows.Way)) := do
+  match if set then e.setter else e.getter with
+  | none => return none
+  | some .inline => return some (d, .accessor (if set then `setter else `getter))
+  | some (.named m) =>
+    let some (.script f ..) ← inherited m (← walkBound) (.script c) args | .stop (.item (.type d .value))
+    return some (f, .entry)
+
 /-- The type of a part of `d` at the arguments `args` for the scopes around it. -/
 def typeAt (d : DeclId) (p : Front.Part) (args : List View) : Judge St View := do
   match ← .item (.type d p) with
@@ -154,7 +176,7 @@ def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (own : Bool) : 
   let some e ← decl? d | return none
   let some p := e.parent | return none
   let some o ← decl? p | return none
-  let C : Ty := .cls (.script p) (args.map TyN.ty)
+  let C : Ty := if o.kind == .iface then .iface p (args.map TyN.ty) else .cls (.script p) (args.map TyN.ty)
   match e.kind with
   | .var | .const =>
     let t ← typeAt d .value args
@@ -167,9 +189,10 @@ def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (own : Bool) : 
       return some { type := t, load := .constant v (← Inline.form v t) d (if mine then none else some C), trace }
     let direct ← if e.getter.isSome && own then isAccessor c.site d p e else pure false
     if e.static then
-      if e.getter.isSome && !direct then Check.unwritten "classes" (c.at_ n)
-      return some { type := t, load := .static d (if mine then none else some C), trace }
-    if e.getter.isSome && !direct then return some { type := t, load := .getter d p C, trace }
+      let ensure := if mine then none else some C
+      if !direct then if let some (f, way) ← staticAccessor d p args e false then return some { type := t, load := .staticGet f way ensure, trace }
+      return some { type := t, load := .static d ensure, trace }
+    if o.kind == .iface || e.getter.isSome && !direct then return some { type := t, load := .getter d p C, trace }
     return some { type := t, load := .member d p C, trace }
   | .field =>
     if o.kind != .struct_ then return none
@@ -209,7 +232,7 @@ def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (own : Bool) 
   let host (x : Types.Origin) : Trace := { origin := x }
   match t with
   | .local x => return some { type := ← look (.declared x), load := .local_ x, trace := ← look (.held x) }
-  | .decl d args => ofDecl c n d args own
+  | .decl d args => ofDecl c n d args (← isOwn t on own)
   | .host (.cls (.engine k)) x (.signal t) =>
     return some { type := t, load := .of (Builtin.Host.signal k x t.ty), trace := host { signal := .host } }
   | .host (.cls (.engine k)) x (.prop t _ get _ index _) =>
@@ -361,6 +384,9 @@ def Load.run (c : Cx) (n : UInt32) (on : Option Any) (vals : Array (Option Any))
   | t, .static x ensure => do
     if let some C := ensure then let _ ← (Rows.ensure C c.N).run c.N .nil (c.loc n)
     some <$> Rows.readStatic c.N x t.ty (c.loc n)
+  | t, .staticGet f way ensure => do
+    if let some C := ensure then let _ ← (Rows.ensure C c.N).run c.N .nil (c.loc n)
+    some <$> (Rows.call f way none { req := [], result := t.ty } [] c.N).run c.N .nil (c.loc n)
   | t, .constant _ code x ensure => match code with
     | some f => some <$> f.run c.N (c.loc n) .nil
     | none => do

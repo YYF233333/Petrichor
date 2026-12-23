@@ -1089,6 +1089,14 @@ The function returns "int", but its end can be reached without a "return".
              ^^^
 "for" cannot go through "float".
 
+    for x in node: pass
+             ^^^^
+"Node" has no "_iter_init", so "for" cannot go through it.
+
+    print(speed[0])
+          ^^^^^
+"int" has no elements for "[...]".
+
 ## loop_types
 
     while true: f = func(x = f.call()): return x
