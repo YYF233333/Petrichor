@@ -54,8 +54,9 @@ def hold (N : Names) (C : Ty) (loc : Loc) (x : Any) : W Any := do
 
 /-- `rt.binding_live.C`: the script instance that the reference was formed with is there
 (§4.2.2). -/
-def alive (d : DeclId) (C : Ty) : Need :=
-  .mk "" [.read (.mk (key `alive d) [] [C] (.builtin .bool) .read true [] [] (some "BindingTerminated")) [.arg 0]] "BindingTerminated"
+def bindingLive (d : DeclId) (C : Ty) : Family := .mk (key `alive d) [] [C] (.builtin .bool) .read true [] [] (some "BindingTerminated")
+
+def alive (d : DeclId) (C : Ty) : Need := .mk "" [.read (bindingLive d C) [.arg 0]] "BindingTerminated"
 
 /-- The variable `x` of the class `c`, whose objects have the type `C`. -/
 def member (x c : DeclId) (C t : Ty) : Family :=
@@ -140,8 +141,9 @@ inductive Way where
   the default of a parameter. It counts as no call either, and borrows all that it gets. -/
   | part (what : Lean.Name)
   /-- The way in for the host, which begins a run and ends it: to a method that the engine knows by its
-  name, or to make an object an instance of a class (§6.3, §5.1.2). -/
-  | host | attach
+  name, to make an object an instance of a class, and to the values that wait for the node to be ready
+  (§6.3, §5.1). -/
+  | host | attach | ready
 
 def Way.key : Way → DeclId → Lean.Name
   | .entry, d => Rows.key `func d
@@ -151,10 +153,11 @@ def Way.key : Way → DeclId → Lean.Name
   | .part what, d => Rows.key what d
   | .host, d => Rows.key `host d
   | .attach, d => Rows.key `attach d
+  | .ready, d => Rows.key `ready d
 
 /-- What enters it is no code. -/
 def Way.isFinal : Way → Bool
-  | .host | .attach => true
+  | .host | .attach | .ready => true
   | _ => false
 
 /-- The contract of the function `d`, entered this way. `recv` is the type that the receiver has

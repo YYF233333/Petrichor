@@ -55,6 +55,8 @@ def names : Names where
   weight
   parts _ := []
 
+#guard ((names.ids [.builtin .string, .builtin .int, .builtin .bool]).run {}).1 == [2, Emit.intId, Emit.boolId]
+
 /-- Parameters of the types, with their names. -/
 def inputs (N : Names) : (ts : List Ty) → W (List (CoreE.EVar × TyId) × Vals ts)
   | [] => pure ([], .nil)

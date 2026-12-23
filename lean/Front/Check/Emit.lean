@@ -109,11 +109,15 @@ structure Weight where
   seen   : Bool := false
   deriving DecidableEq, Repr, Inhabited
 
+/-- The numbers of `int` and `bool`. They are in every table, so a literal has its type without one. -/
+def intId : TyId := 0
+def boolId : TyId := 1
+
 structure Tables where
-  types     : Array TyNode := #[]
-  typeIds   : Std.HashMap TyNode TyId := {}
+  types     : Array TyNode := #[.named "int" #[], .named "bool" #[]]
+  typeIds   : Std.HashMap TyNode TyId := {(.named "int" #[], intId), (.named "bool" #[], boolId)}
   /-- What the values of each type hold. -/
-  held      : Array Weight := #[]
+  held      : Array Weight := #[{}, {}]
   requests  : Rows Request := {}
   storages  : Rows Storage := {}
   prims     : Rows PrimDecl := {}
@@ -445,10 +449,7 @@ def spend (v : Val) : Writer :=
 it (`moves`) or nobody can see that it goes early (§4.3.1). Else it gets a copy. What a slot
 lends is a temporary of its own where the step runs others (`runs`). -/
 def keep (v : Val) (loc : Loc) (moves runs : Bool) : Val × Writer :=
-  -- A literal that is no text has no holding, and may stand without the number of its type.
-  let h : Weight := match v.atom with
-    | .lit (.int _) | .lit (.float _) | .lit (.bool _) | .lit .none => {}
-    | _ => w.tables.weight v.type
+  let h := w.tables.weight v.type
   -- A literal text belongs to the program and is lent like any other value.
   if !h.owns then (v, w)
   else
