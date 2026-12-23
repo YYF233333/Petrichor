@@ -1,0 +1,518 @@
+import Front.Check.Flow
+import Front.Check.Operator
+
+/-
+What is assigned to (§3.5.5, §4.3.2).
+
+`a.b[i].x = e` runs `e` first, then what stands on the left from the outside in, and writes last.
+But `e` wants the type of the place, so the left side is looked at once before it runs, and of that
+only the type stays (`Judge.after`).
+
+A step of the left side is a `Seg`. What it finds there is shared, an object or a container, and is
+read at once: whatever is written in it, is written there. Or it is a value of several parts, a
+struct or a `Vector2`. Then the whole of it is made anew and written to where it was, and is read as
+late as that (`Place.fill`). `into` says for each step where a new whole goes, and both the errors
+and the code follow from it.
+-/
+
+namespace Check
+
+/-- What `j` finds, where somebody else reports why it finds nothing. -/
+def _root_.Out.Judge.silent {α : Type} (j : Out.Judge St α) : Out.Judge St α where
+  run v s := ((j.run v s).1, [])
+  known h l e := j.known h l e
+  quiet _ _ := .refl _
+
+/-- What `j` finds behind `m`, of which nothing stays, no error either. -/
+def _root_.Out.Judge.after {α : Type} (m : Step) (j : Out.Judge St α) : Out.Judge St α where
+  run v s := ((j.run v (m.run v s)).1, [])
+  known h l e := j.known h (m.keeps h l) e
+  quiet _ _ := .refl _
+
+/-! ## Errors at another place -/
+
+section
+variable (p q : Out.Place)
+
+def placed (x : Out.Place) : Out.Place := if x = p then q else x
+
+def placedWhy : Out.Reason → Out.Reason
+  | .here x => .here (placed p q x)
+  | r => r
+
+def placedDiag (d : Out.Diag) : Out.Diag := { d with at_ := match d.at_ with | .code x => .code (placed p q x) | x => x }
+
+theorem placedDiag_key {d e : Out.Diag} (h : d.key = e.key) : (placedDiag p q d).key = (placedDiag p q e).key := by
+  simp only [Out.Diag.key, Prod.mk.injEq] at h
+  simp only [Out.Diag.key, placedDiag, h.1, h.2]
+
+/-- `j`, whose errors at the place `p` stand at `q`. -/
+def _root_.Out.Judge.moved {α : Type} (j : Out.Judge St α) : Out.Judge St α where
+  run v s := let r := j.run v s; (r.1.mapError (placedWhy p q), r.2.map (placedDiag p q))
+  known {v w s t a} h l e := by
+    dsimp only at e ⊢
+    cases k : (j.run v s).1 with
+    | error r => simp [k, Except.mapError] at e
+    | ok b => rw [k] at e; rw [j.known h l k]; exact e
+  quiet {v w s t} h l := by
+    show Out.fewer (List.map _ _) (List.map _ _)
+    intro d m
+    obtain ⟨e, i, rfl⟩ := List.mem_map.mp m
+    obtain ⟨f, n, k⟩ := j.quiet h l e i
+    exact ⟨_, List.mem_map.mpr ⟨f, n, rfl⟩, placedDiag_key p q k⟩
+
+end
+
+namespace Place
+open Types CoreK Out
+open Front (DeclView)
+open Read (Load)
+
+local infixr:60 " ≫ " => Step.seq
+
+/-- A name, a member or an element on the left side. -/
+structure Seg where
+  node  : UInt32
+  /-- What stands before the dot or the bracket. -/
+  on    : Option UInt32 := none
+  /-- The expression in the brackets. -/
+  index : Option UInt32 := none
+  /-- The name stands alone or behind `self`. -/
+  own   : Bool := false
+  deriving Inhabited
+
+/-! ## What a step finds -/
+
+/-- `on[key]`, where `on` is an `of`. -/
+structure Element where
+  of    : Ty
+  key   : Ty
+  type  : View
+  read  : Form [of, key] type.ty
+  /-- Writes it in the container. -/
+  write : Option (Form [of, key, type.ty] .void) := none
+  /-- The value that is like `on` but for this. -/
+  anew  : Option (Form [of, key, type.ty] of) := none
+  /-- The key by which both a read and a write behind it find the same: a place counted from the
+  start, or the key that the dictionary has (§4.3.2 point 2). -/
+  lock  : Option (Form [of, key] key) := none
+
+def lock : (r : Ty) → {k : Ty} → Option (Form [r, k] k)
+  | .array t, .builtin .int => some (Builtin.place (.arg 1) (Builtin.of1 (Library.array_size · t) (.arg 0)))
+  | .builtin .bareArray, .builtin .int =>
+    some (Builtin.place (.arg 1) (Builtin.of1 (Library.array_size · .variant) (Builtin.of1 Builtin.asArray (.arg 0))))
+  | .builtin b, .builtin .int =>
+    if b.elem?.isSome then some (Builtin.place (.arg 1) (Builtin.of1 (Library.packed_size · (.builtin b)) (.arg 0))) else none
+  | .dict k v, k' => if h : k = k' then some (h ▸ Builtin.of2 (Library.dict_lock · k v) (.arg 0) (.arg 1)) else none
+  | _, _ => none
+
+/-- What stands in the brackets behind a `t`, which the node `base` gives. `key` reports it if nothing
+can, and all others ask silently. -/
+def element (c : Cx) (t : View) (base : UInt32) : Judge St Element := do
+  match Builtin.index t.ty with
+  | some i =>
+    let v : View := match t with | .array v | .dict _ v => v | _ => i.value.unnamed
+    if h : i.value = v.ty then
+      return { of := _, key := i.key, type := v, read := h ▸ i.read, write := i.write.map (h ▸ ·), lock := lock t.ty }
+    else .stop (.syntax base)
+  | none =>
+    if let .builtin b := t then
+      if let some r := (← .fact (.builtin b)).index then
+        if let some (read, anew) := Builtin.Host.item b r.ty then
+          return { of := _, key := _, type := r, read, anew := some anew }
+    .refuse (.notIterable t.ty) (c.at_ base)
+
+/-- The value is one of several parts, which nobody shares. `copied`: it comes from a property of
+the engine, whose packed arrays are copies. -/
+def isWhole (copied : Bool) : View → Bool
+  | .struct_ .. => true
+  | .builtin b => match b with
+    | .bool | .int | .float | .string | .stringName | .nodePath | .rid
+    | .bareArray | .bareDict | .bareCallable | .bareSignal => false
+    | b => copied || b.elem?.isNone
+  | _ => false
+
+/-- It is read by a method of the engine. -/
+def isCopy : {t : View} → Load t → Bool
+  | _, .of _ => true
+  | _, _ => false
+
+/-- What is read at the name or member `g`. Of a constant only the type is asked for: it cannot be
+written, and `into` says so. -/
+def found (c : Cx) (g : Seg) : Judge St (Option Read.Found) := do
+  let t ← look (.thing g.node)
+  if let .decl d args := t then
+    if (← decl? d).any (·.kind == .const) then return some { type := ← Read.typeAt d .value args, load := .case 0 }
+  Read.valueOf c g.node t g.on g.own
+
+/-- The name or member `g`, whose meaning is known. With `last`, it is what is assigned to. Its value
+is read here only if something is written in it. -/
+def step (c : Cx) (g : Seg) (last : Bool) : Step :=
+  Step.maybe g.node g.on.toList (α := Load)
+    (do
+      let f ← if last then found c g else Read.valueOf c g.node (← look (.thing g.node)) g.on g.own
+      return f.map fun f => ⟨f.type, f.trace, f.load⟩)
+    fun t l xs vals =>
+      if last || isWhole (isCopy l) t then pure none
+      else l.run c g.node (match g.on with | some _ => xs.head?.join | none => c.self) vals
+
+/-- The type that the index of `g` wants. -/
+def key (c : Cx) (on : UInt32) : Judge St (Option View) := do return some (← element c (← look (.type on)) on).key.unnamed
+
+/-- The element `g`. -/
+def item (c : Cx) (n on index : UInt32) (last : Bool) : Step :=
+  Step.maybe n [on, index] (α := fun t => { e : Element // e.type.ty = t.ty })
+    (do
+      let e ← (element c (← look (.type on)) on).silent
+      -- Without its key, nobody says which.
+      let _ ← look (.type index)
+      return some ⟨e.type, {}, ⟨e, rfl⟩⟩)
+    fun t e xs _ => do
+      if last || isWhole false t then return none
+      let [some on, some i] := xs | return none
+      let ⟨_, on⟩ ← Read.asIs c n e.1.of on
+      match on.checked e.1.of, i.2.checked e.1.key with
+      | some on, some i => some <$> (e.2 ▸ e.1.read).run c.N (c.loc n) (.cons on (.cons i .nil))
+      | _, _ => return none
+
+/-! ## Where a new value goes -/
+
+inductive Into where
+  | local_ (x : LocalId)
+  | slot (x k : DeclId) (C t : Ty)
+  | setter (x k : DeclId) (C t : Ty)
+  | static (x : DeclId) (ensure : Option Ty) (t : Ty)
+  /-- Into the container before the brackets. -/
+  | inside (e : Element) (f : Form [e.of, e.key, e.type.ty] .void)
+  /-- What stands before is made anew with it. -/
+  | element (e : Element) (f : Form [e.of, e.key, e.type.ty] e.of)
+  | part (R t : Ty) (f : Form [R, t] R)
+  | field (S : Ty) (x : NameId) (ps : List (NameId × Ty))
+
+/-- The value before the dot is a new one behind this. -/
+def Into.anew : Into → Bool
+  | .element .. | .part .. | .field .. => true
+  | _ => false
+
+/-- The place at the node `n` cannot be written. -/
+def refuse {α : Type} (c : Cx) (n : UInt32) (why : Out.Fixed) : Judge St α := .refuse (.notWritable why) (c.at_ n)
+
+/-- Why the local `x` cannot be assigned, if it cannot (§3.5.5). -/
+def fixed (x : LocalId) : Judge St (Option Out.Fixed) := do
+  let some d := (← look .locals)[x]? | return none
+  match d.kind with
+  | .const => return some .const
+  | .captured | .self => return some .captured
+  | _ => return none
+
+/-- Where a value goes that is assigned to the member `d` of a script, a `k`. -/
+def intoDecl (c : Cx) (g : Seg) (n : UInt32) (d : DeclId) (args : List View) : Judge St Into := do
+  let some e ← decl? d | .stop (.syntax n)
+  let some k := e.parent | .stop (.syntax n)
+  let some o ← decl? k | .stop (.syntax n)
+  let C : Ty := .cls (.script k) (args.map TyN.ty)
+  let t := (← Read.typeAt d .value args).ty
+  match e.kind with
+  | .field =>
+    if g.on.isNone then refuse c n .structSelf
+    let mut ps := []
+    for f in ← .fact (.members k) do
+      if let some e ← decl? f then
+        if let (.field, some x) := (e.kind, e.name) then ps := ps ++ [(x, (← Read.typeAt f .value args).ty)]
+    let some x := e.name | .stop (.syntax n)
+    return .field (.struct_ k (args.map TyN.ty)) x ps
+  | .var =>
+    if o.kind == .iface then Check.unwritten "places" (c.at_ n)
+    let direct ← if (e.getter.isSome || e.setter.isSome) && g.own then Read.isAccessor c.site d k e else pure false
+    if e.static then
+      if e.setter.isSome && !direct then Check.unwritten "classes" (c.at_ n)
+      let mine := (← around c.site.decl).contains k
+      return .static d (if mine then none else some C) t
+    if e.setter.isSome && !direct then return .setter d k C t
+    return .slot d k C t
+  | _ => refuse c n .const
+
+/-- Where a value goes that is assigned to what `g` stands for. `n` is where an error stands. -/
+def into (c : Cx) (g : Seg) (n : UInt32) : Judge St Into := do
+  if let (some _, some on) := (g.index, g.on) then
+    let e ← (element c (← look (.type on)) on).silent
+    if (← look (.trace on)).const.isSome then refuse c on .const
+    if let some f := e.write then return .inside e f
+    if let some f := e.anew then return .element e f
+    refuse c n .string
+  match ← look (.thing g.node) with
+  | .local x =>
+    if let some why ← fixed x then refuse c n why
+    return .local_ x
+  | .decl d args => intoDecl c g n d args
+  | .host (.builtin b) x (.prop t ..) => return .part _ _ (Builtin.Host.member b (← .fact (.text x)) t.ty).2
+  | .host (.cls _) _ (.prop _ none ..) => refuse c n .readonly
+  | .host (.cls _) _ (.prop ..) => Check.unwritten "engine" (c.at_ n)
+  | _ => refuse c n .const
+
+/-- The type that a value has to have to be assigned to `g`. If there is none, `chain` reports that at
+`n`. -/
+def wants (c : Cx) (g : Seg) (n : UInt32) : Judge St View := do
+  if let (some _, some on) := (g.index, g.on) then return (← (element c (← look (.type on)) on).silent).type
+  if let .host _ _ (.prop t w ..) := ← look (.thing g.node) then return w.getD t
+  let some f ← (found c g).silent | .stop (.here (c.at_ n))
+  return f.type
+
+/-- Where the new values go, for the last step first. `n` is the whole of what is assigned to, where
+an error stands. Every value that is made anew needs a place to go to. -/
+def chain (c : Cx) (n : UInt32) : List Seg → Judge St (List Into)
+  | [] => refuse c n .temporary
+  | g :: gs => do
+    let i ← into c g n
+    let back ← match i, gs with
+      | .inside e _, p :: _ => isLate p e.of
+      | i, _ => pure i.anew
+    if !back then return [i]
+    if let p :: _ := gs then
+      -- A test has shown more of the whole than it is declared as.
+      if (← look (.type p.node)).ty != (← wants c p n).ty then Check.unwritten "places" (c.at_ n)
+    return i :: (← chain c n gs)
+where
+  /-- The container is a copy, which has to go back to where it is from. -/
+  isLate (p : Seg) (t : Ty) : Judge St Bool := do
+    if p.index.isSome then return false
+    let some f ← Read.valueOf c p.node (← look (.thing p.node)) p.on p.own | return false
+    return isWhole (isCopy f.load) t.unnamed
+
+/-! ## The code -/
+
+/-- Another code for the value of the node `n`, whose type stays. -/
+def remade (s : St) (n : UInt32) (a : Option Any) : St :=
+  match s.slot n with
+  | { got := .val t, worth, trace, goal, thing, callee, .. } =>
+    s.put n { got := .val t, made := a.bind (·.2.checked t.ty), worth, trace, goal, thing, callee }
+  | _ => s
+
+theorem remade_at (s : St) (n : UInt32) (a : Option Any) (k : Key) : (remade s n a).at_ k = s.at_ k := by
+  unfold remade
+  split
+  · rename_i h
+    cases k <;> simp only [St.at_, St.slot_put]
+    all_goals first
+      | rfl
+      | (split
+         · rename_i c; subst c; rw [h]
+         · rfl)
+  · rfl
+
+theorem remade_reports (s : St) (n : UInt32) (a : Option Any) : (remade s n a).reports = s.reports := by
+  unfold remade; split <;> rfl
+
+section
+variable (c : Cx) (locks : Bool) (v : DeclView)
+
+/-- The value of `g`, and its key if it is another one from here on. -/
+def read (s : St) (g : Seg) (on : Option Any) : W (Option Any × Option Any) := do
+  match g.index, g.on with
+  | some i, some m =>
+    let (.ok e, _) := (do element c (← look (.type m)) m : Judge St Element).run v s | return (none, none)
+    let (some on, some k) := (on, s.any i) | return (none, none)
+    let ⟨_, on⟩ ← Read.asIs c g.node e.of on
+    let (some on, some k) := (on.checked e.of, k.2.checked e.key) | return (none, none)
+    let k ← match locks, e.lock with
+      | true, some f => f.run c.N (c.loc g.node) (.cons on (.cons k .nil))
+      | _, _ => pure k
+    let x ← e.read.run c.N (c.loc g.node) (.cons on (.cons k .nil))
+    return (some ⟨_, k⟩, some ⟨_, x⟩)
+  | _, _ =>
+    let (.ok (some f), _) := (do Read.valueOf c g.node (← look (.thing g.node)) g.on g.own : Judge St (Option Read.Found)).run v s
+      | return (none, none)
+    return (none, (← f.load.run c g.node on s.flow.vals).map (Sigma.mk _))
+
+def fillOne (s : St) (g : Seg) : St :=
+  if (s.any g.node).isSome then s else
+  let on := match g.on with | some m => s.any m | none => c.self
+  let r := s.emit (read c locks v { s with code := {} } g on)
+  let t := match g.index, r.1.1 with | some i, some k => remade r.2 i (some k) | _, _ => r.2
+  remade t g.node r.1.2
+
+theorem fillOne_same (s : St) (g : Seg) : (∀ k, (fillOne c locks v s g).at_ k = s.at_ k) ∧ (fillOne c locks v s g).reports = s.reports := by
+  unfold fillOne
+  split
+  · exact ⟨fun _ => rfl, rfl⟩
+  · dsimp only
+    refine ⟨fun k => (remade_at _ _ _ k).trans ?_, (remade_reports _ _ _).trans ?_⟩ <;> split
+    · exact remade_at _ _ _ k
+    · rfl
+    · exact remade_reports _ _ _
+    · rfl
+
+theorem fill_same (gs : List Seg) (s : St) : (∀ k, (gs.foldl (fillOne c locks v) s).at_ k = s.at_ k) ∧
+    (gs.foldl (fillOne c locks v) s).reports = s.reports := by
+  induction gs generalizing s with
+  | nil => exact ⟨fun _ => rfl, rfl⟩
+  | cons g gs ih =>
+    obtain ⟨a, b⟩ := fillOne_same c locks v s g
+    obtain ⟨d, e⟩ := ih (fillOne c locks v s g)
+    exact ⟨fun k => (d k).trans (a k), e.trans b⟩
+
+end
+
+/-- Reads the wholes among `gs` that nobody has read yet, from the outside in. With `locks`, the last
+one is written behind that, and its key stays the same. -/
+def fill (c : Cx) (gs : List Seg) (locks : Bool) : Step where
+  run v s := gs.foldl (fillOne c locks v) s
+  keeps {v w s t} _ l :=
+    have ⟨a, b⟩ := fill_same c locks v gs s
+    have ⟨d, e⟩ := fill_same c locks w gs t
+    ⟨fun k x h => (d k).trans (l.at_ k x ((a k).symm.trans h)), by rw [b, e]; exact l.reports⟩
+
+/-- The parts of a struct, with `a` for `x`. -/
+def parts (c : Cx) (n : UInt32) (S : Ty) (old : Val S) (x : NameId) (a : Any) : (ps : List (NameId × Ty)) → W (Option (Vals (ps.map (·.2))))
+  | [] => return some .nil
+  | (y, t) :: ps => do
+    let v ← if y = x then pure (a.2.checked t) else some <$> (Rows.field S t y c.N).run c.N (.cons old .nil) (c.loc n)
+    let rest ← parts c n S old x a ps
+    return do return .cons (← v) (← rest)
+
+/-- A whole that is made for its place. No expression of the program has it, so it moves there. -/
+def whole {t : Ty} (v : Val t) : Any := ⟨t, .ofVar' t { v.x with inner := true }⟩
+
+/-- Writes `a`. If it makes the whole of a local anew, that is what comes back. -/
+def write (c : Cx) (s : St) : List Seg → List Into → Any → W (Option (LocalId × Any))
+  | g :: gs, i :: is, a => do
+    let loc := c.loc g.node
+    let on := match g.on with | some m => s.any m | none => c.self
+    let last (m : Any → W Unit) : W (Option (LocalId × Any)) := do
+      if let some on := on then m on
+      return none
+    match i with
+    | .local_ x => return some (x, a)
+    | .slot x k C t => last fun on => do if let some v := a.2.checked t then Rows.write c.N x k C on v loc
+    | .setter x k C t => last fun on => do
+      let on ← Rows.place c.N C true loc on
+      if let some v := a.2.checked t then
+        let _ ← (Rows.call x (.slot `set k C) (some on.1) { req := [t], result := .void } [t] c.N).run c.N (.cons on.2 (.cons v .nil)) loc
+    | .static x ensure t =>
+      if let some C := ensure then let _ ← (Rows.ensure C c.N).run c.N .nil loc
+      if let some v := a.2.checked t then Rows.writeStatic c.N x v loc
+      return none
+    | .inside e f =>
+      let some on := on | return none
+      let ⟨_, x⟩ ← Read.asIs c g.node e.of on
+      let some k := g.index.bind s.any | return none
+      let (some x, some k, some v) := (x.checked e.of, k.2.checked e.key, a.2.checked e.type.ty) | return none
+      let _ ← f.run c.N loc (.cons x (.cons k (.cons v .nil)))
+      write c s gs is on
+    | .element e f =>
+      let (some on, some k) := (on, g.index.bind s.any) | return none
+      let (some x, some k, some v) := (on.2.checked e.of, k.2.checked e.key, a.2.checked e.type.ty) | return none
+      write c s gs is (whole (← f.run c.N loc (.cons x (.cons k (.cons v .nil)))))
+    | .part R t f =>
+      let some on := on | return none
+      let (some x, some v) := (on.2.checked R, a.2.checked t) | return none
+      write c s gs is (whole (← f.run c.N loc (.cons x (.cons v .nil))))
+    | .field S x ps =>
+      let some old := on.bind (·.2.checked S) | return none
+      let some vs ← parts c g.node S old x a ps | return none
+      write c s gs is (whole (← (Rows.make (ps.map (·.2)) S "").run c.N vs loc))
+  | _, _, _ => return none
+
+/-- What the code calls everything once `p` has the value `a`, where `x` is what the local has
+then. What a test has shown of its other fields was read from the old value, so it gets copies of
+its own. -/
+def renew (c : Cx) (n : UInt32) (f : Flow) (p : Path) (a : Any) : W Flow.Called := do
+  let N := c.N
+  let changed (q : Path) : Bool := q.local_ == p.local_ && p.fields.isPrefixOf q.fields
+  let isOf (k : Kept) (x : Seen) : Bool := match x.val with | some v => (Meet.var v).isSome && Meet.var v == Meet.var k.val | none => false
+  let mut kept ← Step.dropKept (fun k => k.root = p.local_ && (p.fields.isEmpty || f.shown.any fun x => changed x.path && isOf k x)) f.kept
+  let mut seen := []
+  for x in f.shown do
+    if changed x.path then continue
+    match x.val with
+    | some v =>
+      if x.path.local_ == p.local_ && N.owns v.1 && !kept.any (isOf · x) then
+        let own ← (← v.2.kept (c.loc n)).var N "kept"
+        kept := kept.push { root := p.local_, val := ⟨_, own⟩ }
+        seen := (x.path, (⟨_, own⟩ : Any)) :: seen
+      else seen := (x.path, v) :: seen
+    | none => pure ()
+  let name := ((← get).vars[((f.vals.getD p.local_ none).bind Meet.var).elim 0 (·.toNat)]?).getD "x"
+  let val ← Step.into N name (c.loc n) (f.vals.getD p.local_ none) (some a)
+  return { vals := f.vals.put p.local_ val none, kept, seen := fun q => seen.lookup q }
+
+/-- What is known once the path `root` has a value of which `held` is known. -/
+def behind (root : Option Path) (held : Known Trace) (f : Flow) : Flow :=
+  match root with
+  | none => f
+  | some p =>
+    let g := f.forget fun q => q.local_ == p.local_ && p.fields.isPrefixOf q.fields
+    if p.fields.isEmpty then g.give p.local_ { empty := .ok false, held } none else g
+
+/-- The result of `op=` at `n` as the type that the target takes. A wrong one stands at the value on the
+right, the node `e` (§3.5.5 point 3). -/
+def result (c : Cx) (n e : UInt32) : Step :=
+  .deliver n (α := fun s t => Build s t.ty) (fun s goal => (decide c.where_ s goal).moved (c.at_ n) (c.at_ e)) fun _ _ b p => b.run c.N c.loc p
+
+/-- The value of the node `value` goes where `gs` leads, whose whole stands at `n`. `root` is the path
+of what is written, if it can stand in a local. -/
+def store (c : Cx) (n value : UInt32) (gs : List Seg) (root : Option Path) : Step where
+  run v s :=
+    let (is, ds) := (chain c n gs.reverse).run v s
+    let held := Step.heldOf s value
+    let bare := { s with code := {} }
+    let r := s.emit do
+      let some a := bare.any value | return Meet.calledOn bare.flow
+      let .ok is := is | return Meet.calledOn bare.flow
+      match ← write c bare gs.reverse is a with
+      | some (x, a) => renew c n bare.flow ((root.filter (·.local_ == x)).getD { local_ := x }) a
+      | none => return Meet.calledOn bare.flow
+    (r.2.mapFlow fun f => (behind root held f).revalue r.1).say ds
+  keeps {v w s t} h l := by
+    refine St.Le.say ((l.emit _ _).mapFlow fun k => ?_) ((chain c n gs.reverse).quiet h l)
+    refine Flow.Le.revalue ?_ _ _
+    unfold behind
+    split
+    · exact k
+    · split
+      · exact (k.forget _).give _ (a := { empty := .ok false, held := Step.heldOf s value }) (b := { empty := .ok false, held := Step.heldOf t value })
+          (fun _ e => e) (Step.heldOf_mono l value) _ _
+      · exact k.forget _
+
+end Place
+
+open Syntax in
+/-- The steps of what is assigned to, from the outside in. What stands before a call is read. -/
+def Place.segs : Expr → List Seg
+  | .paren _ e => segs e
+  | .name l _ => [{ node := l.id, own := true }]
+  | .postfix _ (.name b _) ls => go b.id [{ node := b.id, own := true }] ls
+  | .postfix _ (.self _) (.member l _ :: ls) => go l.id [{ node := l.id, own := true }] ls
+  | .postfix _ base ls => go base.id [] ls
+  | _ => []
+where
+  go (on : UInt32) (before : List Seg) : List Link → List Seg
+    | [] => before.reverse
+    | .member l _ :: ls => go l.id ({ node := l.id, on := some on } :: before) ls
+    | .subscript l e :: ls => go l.id ({ node := l.id, on := some on, index := some e.id } :: before) ls
+    | k :: ls => go k.id [] ls
+
+open Syntax in
+/-- The name and the fields behind it, if it is nothing else. -/
+def Place.names : Expr → Option (Types.NameId × List Types.NameId)
+  | .paren _ e => names e
+  | .name _ x => some (x, [])
+  | .postfix _ (.name _ x) ls => (ls.mapM fun | Link.member _ (some y) => some y.name | _ => none).map (x, ·)
+  | _ => none
+
+/-- The operator of `op=`. -/
+def Place.operator : SyntaxKinds.AssignOp → Option SyntaxKinds.BinaryOp
+  | .equal => none
+  | .plusEqual => some .add
+  | .minusEqual => some .subtract
+  | .starEqual => some .multiply
+  | .starStarEqual => some .power
+  | .slashEqual => some .divide
+  | .percentEqual => some .modulo
+  | .ampersandEqual => some .bitAnd
+  | .pipeEqual => some .bitOr
+  | .caretEqual => some .bitXor
+  | .shiftLeftEqual => some .shiftLeft
+  | .shiftRightEqual => some .shiftRight
+
+end Check
