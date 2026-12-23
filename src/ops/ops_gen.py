@@ -196,9 +196,10 @@ class Table:
         args = [("self", 0) if a == "self" else ("operand", int(a[1:])) for a in args]
         self._add(self.methods, "method", name, {"params": params, "result": match.group(1), "request": request, "args": args}, where)
 
-    def check(self):
-        """Every name has its row, every term fits its types, and every row
-        of lean/Ops/Table.lean is used."""
+    def check(self, library):
+        """Every name has its row, every term fits its types, every row of
+        lean/Ops/Table.lean is used, and those that `library` has too, by name,
+        are the same line there."""
         used = set()
 
         def type_of(term, operands, where):
@@ -273,8 +274,12 @@ class Table:
                 assert (_is_var(want) if kind == "self" else got == want or _is_var(want)), f"{where}: {m['request']} takes {want} where {kind} {i} is given"
             normal = [y["payload"] for y in r["replies"] if y["kind"] == "normal"]
             assert normal == [[] if m["result"] == "void" else [m["result"]]], f"{where}: the normal reply of {m['request']} is not {m['result']}"
-        unused = [name for name in self.prims if name not in used]
-        assert not unused, f"lean/Ops/Table.lean has {', '.join(unused)}, which no row of src/ops/ops.txt uses"
+        unused = [name for name in self.prims if name not in used | library.keys()]
+        assert not unused, f"lean/Ops/Table.lean has {', '.join(unused)}, which no row of src/ops/ops.txt and no line of {LIBRARY} uses"
+        for name, line in library.items():
+            if name in self.prims:
+                own = _prim_line(name, self.prims[name])
+                assert line == own, f"{LIBRARY} has {line}, but lean/Ops/Table.lean {own}"
 
 
 def _is_var(text):
@@ -499,11 +504,33 @@ class _Pool:
         return f"static const {self.c_type} {self.name}[] = {{\n" + "".join(f"\t{row},\n" for row in self.rows) + "};\n"
 
 
-def generate(ops_path, prims_path, out_path):
+# The rows that the front end calls beside those of ops.txt.
+LIBRARY = "src/ops/library.e"
+
+
+def _prim_line(name, p):
+    """The row as Core-K writes it."""
+    pre = " " + _pre_text(p["pre"]) if p["pre"] else ""
+    return f"prim {name}({', '.join(p['args'])}) -> {p['result']}{pre}"
+
+
+def _library_prims(path):
+    """The `prim` lines of a Core-E program, by name."""
+    with open(path, encoding="utf-8") as file:
+        lines = [line.strip() for line in file if line.startswith("prim ")]
+    return {re.match(r"prim ([^(\[]+)", line).group(1): line for line in lines}
+
+
+# A slot of 64 bits as an argument of a primitive's C function, and back.
+_FROM_SLOT = {"float": "float_of({})"}
+_TO_SLOT = {"float": "bits_of({})"}
+
+
+def generate(ops_path, prims_path, library_path, out_path):
     table = Table()
     table.read_prims(prims_path)
     table.read(ops_path)
-    table.check()
+    table.check(_library_prims(library_path))
 
     faults = list(table.faults)
     prims = list(table.prims)
@@ -534,11 +561,14 @@ def generate(ops_path, prims_path, out_path):
     def fault_index(name):
         return faults.index(name) if name else -1
 
+    def c_call(p):
+        return f"{p['c']}({', '.join(_FROM_SLOT.get(t, '{}').format(f'a[{i}]') for i, t in enumerate(p['args']))})"
+
     rows = {}
     rows["FAULTS"] = ("Fault", [f"{{ {_c_string(n)}, {_c_string(s)} }}" for n, s in table.faults.items()])
     rows["PRIMS"] = ("Prim", [
         f"{{ {_c_string(n)}, {type_list(p['args'])}, {_c_string(p['result'])}, {optional_pre(p['pre'])}, {'true' if p['check'] else 'false'}, "
-        f"[](const uint64_t *a) -> uint64_t {{ return {p['c']}({', '.join(f'a[{i}]' for i in range(len(p['args'])))}); }} }}"
+        f"[](const uint64_t *a) -> uint64_t {{ return {_TO_SLOT.get(p['result'], '{}').format(c_call(p))}; }}, {_c_string(_prim_line(n, p))} }}"
         for n, p in table.prims.items()
     ])
     rows["OPERATORS"] = ("Operator", [

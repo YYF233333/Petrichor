@@ -22,7 +22,7 @@ def prims(rows_path, out_path):
             args = [a.strip() for a in args.split(",") if a.strip()]
             assert 1 <= len(args) <= 2, f"{rows_path}:{number}: the dispatch loop takes primitives of one or two operands"
             for t in args + [result]:
-                assert t in ("int", "bool"), f"{rows_path}:{number}: {t} has no slot form yet"
+                assert t in ("int", "bool", "float"), f"{rows_path}:{number}: {t} has no slot form yet"
             kinds = [t.upper() for t in args] + ["NONE"] * (2 - len(args))
             lines.append(f"PETRICHOR_PRIM({name}, {c}, {len(args)}, {result.upper()}, {', '.join(kinds)})\n")
     with open(out_path, "w", encoding="utf-8", newline="\n") as out:

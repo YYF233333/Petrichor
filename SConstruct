@@ -274,7 +274,7 @@ env.SideEffect(lake_runs, env.Command(lean_outputs + lean_headers, lean_sources(
 
 def generate_ops(target, source, env):
     try:
-        ops_gen.generate(str(source[0]), str(source[1]), str(target[0]))
+        ops_gen.generate(str(source[0]), str(source[1]), str(source[2]), str(target[0]))
     except AssertionError as error:
         print(error)
         return 1
@@ -284,7 +284,7 @@ def generate_ops(target, source, env):
 ops_source = ops_gen_dir + "ops.gen.cpp"
 env.Command(
     ops_source,
-    [File("src/ops/ops.txt"), File(ops_gen_dir + "prims.rows.txt"), File("src/ops/ops_gen.py")],
+    [File("src/ops/ops.txt"), File(ops_gen_dir + "prims.rows.txt"), File(ops_gen.LIBRARY), File("src/ops/ops_gen.py")],
     Action(generate_ops, "Generating $TARGET"),
 )
 # Objects and the static libraries go to build/, not next to the sources.
@@ -343,6 +343,9 @@ compiler_library = compiler_env.StaticLibrary(build_dir + "/petrichor_compiler" 
 # compiles of it must refer to nothing of Lean's runtime (prims_c.py).
 prims_env = core_env.Clone()
 prims_env.Append(CPPPATH=[ops_gen_dir + "include"])
+# One rounding for each operation on floats. The file says the same to clang;
+# GCC takes it from the flag alone. clang-cl passes over the flag as it stands.
+prims_env.Append(CCFLAGS=["/clang:-ffp-contract=off" if env.get("is_msvc", False) else "-ffp-contract=off"])
 prims_object = prims_env.Object(ops_gen_dir + "prims.gen.c")
 
 
@@ -592,6 +595,10 @@ fixtures = env.Command(
     Action(encode_fixtures, "Encoding the Core-K test programs with k-artifact and admit"),
 )
 env.SideEffect(lake_runs, fixtures)
+sys.path.insert(0, Dir("tests/exec").abspath)
+import float_rows
+
+env.Command(exec_gen_dir + "float_rows.gen.inc", File("tests/exec/float_rows.py"), Action(lambda target, source, env: float_rows.generate(str(target[0])), "Working out floats by exact arithmetic"))
 
 Help(
     """

@@ -14,12 +14,13 @@ import Ops.Prims
 namespace Ops
 
 inductive Ty where
-  | int | bool
+  | int | bool | float
   deriving DecidableEq, Repr
 
 abbrev Ty.denote : Ty → Type
   | .int => Int64
   | .bool => Bool
+  | .float => Float
 
 /-- The Lean type of a function from arguments `as` to `r`. -/
 abbrev Fn : List Ty → Ty → Type
@@ -75,7 +76,24 @@ def prims : List Prim := [
   { name := "ltInt", args := [.int, .int], res := .bool, eval := ltInt, c := "pet_lt_int" },
   { name := "leInt", args := [.int, .int], res := .bool, eval := leInt, c := "pet_le_int" },
   { name := "notBool", args := [.bool], res := .bool, eval := notBool, c := "pet_not_bool" },
-  { name := "eqBool", args := [.bool, .bool], res := .bool, eval := eqBool, c := "pet_eq_bool" }]
+  { name := "eqBool", args := [.bool, .bool], res := .bool, eval := eqBool, c := "pet_eq_bool" },
+  { name := "addFloat", args := [.float, .float], res := .float, eval := addFloat, c := "pet_add_float" },
+  { name := "subFloat", args := [.float, .float], res := .float, eval := subFloat, c := "pet_sub_float" },
+  { name := "mulFloat", args := [.float, .float], res := .float, eval := mulFloat, c := "pet_mul_float" },
+  { name := "divFloat", args := [.float, .float], res := .float, eval := divFloat, c := "pet_div_float" },
+  { name := "negFloat", args := [.float], res := .float, eval := negFloat, c := "pet_neg_float" },
+  { name := "eqFloat", args := [.float, .float], res := .bool, eval := eqFloat, c := "pet_eq_float" },
+  { name := "ltFloat", args := [.float, .float], res := .bool, eval := ltFloat, c := "pet_lt_float" },
+  { name := "leFloat", args := [.float, .float], res := .bool, eval := leFloat, c := "pet_le_float" },
+  { name := "eqIntFloat", args := [.int, .float], res := .bool, eval := eqIntFloat, c := "pet_eq_int_float" },
+  { name := "ltIntFloat", args := [.int, .float], res := .bool, eval := ltIntFloat, c := "pet_lt_int_float" },
+  { name := "ltFloatInt", args := [.float, .int], res := .bool, eval := ltFloatInt, c := "pet_lt_float_int" },
+  { name := "leIntFloat", args := [.int, .float], res := .bool, eval := leIntFloat, c := "pet_le_int_float" },
+  { name := "leFloatInt", args := [.float, .int], res := .bool, eval := leFloatInt, c := "pet_le_float_int" },
+  { name := "floatOfInt", args := [.int], res := .float, eval := floatOfInt, c := "pet_float_of_int" },
+  { name := "intOfFloat", args := [.float], res := .int, eval := intOfFloat, c := "pet_int_of_float",
+    pre := some { check := "floatFitsInt", args := [0], fault := "FloatToInt" } },
+  { name := "float32", args := [.float], res := .float, eval := float32, c := "pet_float32" }]
 
 def checks : List Check := [
   { name := "divisorOk", args := [.int], eval := divisorOk, c := "pet_divisor_ok",
@@ -83,7 +101,10 @@ def checks : List Check := [
     decides := fun b => by simp [Decides, divisorOk] },
   { name := "depthOk", args := [.int], eval := depthOk, c := "pet_depth_ok",
     holds := fun d => d < 1024,
-    decides := fun d => by simp [Decides, depthOk] }]
+    decides := fun d => by simp [Decides, depthOk] },
+  { name := "floatFitsInt", args := [.float], eval := floatFitsInt, c := "pet_float_fits_int",
+    holds := fun a => -(0x8000000000000000 : UInt64).toFloat ≤ a ∧ a < (0x8000000000000000 : UInt64).toFloat,
+    decides := fun a => by simp [Decides, floatFitsInt] }]
 
 /-- A precondition names a check, gives it as many operands as it takes,
 each of the check's type, and every operand is an argument of the row. -/
@@ -107,6 +128,7 @@ theorem table_wf : names.Nodup ∧ cNames.Nodup ∧ prims.all Prim.preOk = true 
 def Ty.text : Ty → String
   | .int => "int"
   | .bool => "bool"
+  | .float => "float"
 
 def signature (name : String) (args : List Ty) (res : Ty) : String :=
   s!"{name}({", ".intercalate (args.map Ty.text)}) -> {res.text}"

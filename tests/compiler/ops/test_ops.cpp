@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "ops/ops.h"
 
+#include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <sstream>
@@ -16,6 +17,7 @@ namespace {
 
 namespace ops = petrichor::ops;
 using namespace std::string_literals;
+using namespace std::string_view_literals;
 
 struct Vector {
 	const char *prim;
@@ -24,7 +26,8 @@ struct Vector {
 };
 
 // Each row of lean/Ops/Table.lean on boundary values, with the results that
-// Lean's compiled definitions gave and the kernel confirmed (lean/Ops/Gen.lean).
+// Lean's compiled definitions gave and, but for float32, the kernel confirmed
+// (lean/Ops/Gen.lean).
 const Vector VECTORS[] = {
 #include "ops/prims.vectors.gen.inc"
 };
@@ -114,7 +117,10 @@ TEST_CASE("each primitive compiled into the build gives on boundary values what 
 			}
 			count++;
 			INFO(std::string(prim.name), "(", int64_t(v.args[0]), ", ", int64_t(v.args[1]), ")");
-			CHECK(int64_t(prim.eval(v.args)) == int64_t(v.result));
+			const uint64_t got = prim.eval(v.args);
+			// Which bits a NaN has after an operation is the processor's choice.
+			const bool nan = prim.result == "float"sv && std::isnan(ops::float_of(got)) && std::isnan(ops::float_of(v.result));
+			CHECK((nan || int64_t(got) == int64_t(v.result)));
 		}
 		INFO(std::string(prim.name));
 		CHECK(count > 0);

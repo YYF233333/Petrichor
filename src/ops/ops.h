@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <initializer_list>
 #include <optional>
 #include <string>
@@ -53,9 +54,23 @@ struct Prim {
 	// Decides a precondition; lean/Ops/Table.lean proves which.
 	bool is_check;
 	// The meaning, compiled from lean/Ops/Prims.lean. An int is passed as its
-	// two's complement bits, a bool as 0 or 1.
+	// two's complement bits, a bool as 0 or 1, a float as its binary64 bits.
 	uint64_t (*eval)(const uint64_t *p_args);
+	// The row as Core-K writes it: "prim addFloat(float, float) -> float".
+	const char *line;
 };
+
+inline double float_of(uint64_t p_bits) {
+	double value;
+	std::memcpy(&value, &p_bits, sizeof(value));
+	return value;
+}
+
+inline uint64_t bits_of(double p_value) {
+	uint64_t bits;
+	std::memcpy(&bits, &p_value, sizeof(bits));
+	return bits;
+}
 
 // A source operator on its operand types (spec §3.5.1).
 struct Operator {
