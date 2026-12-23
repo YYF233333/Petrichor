@@ -39,15 +39,14 @@ inductive Before where
   | blanks (indent : Indent)
   /-- Words of the same line. -/
   | words
-  /-- A `\` at the end of a line, which stands at `place`. That line began with the
-  next word if `start` has its blanks. -/
-  | joined (place : Nat) (start : Option Indent)
+  /-- A `\` at the end of a line. That line began with the next word if `start` has its blanks. -/
+  | joined (start : Option Indent)
 
 /-- What a word there says of its line. -/
 def Before.start : Before → Option Indent
   | .blanks indent => some indent
   | .words => none
-  | .joined _ start => start
+  | .joined start => start
 
 def Before.space : Before → Before
   | .blanks indent => .blanks { indent with spaces := indent.spaces + 1 }
@@ -59,7 +58,7 @@ def Before.tab : Before → Before
 
 /-- [1.1.3b] Behind a `\` a line break begins no line, however many there are. -/
 def Before.lineBreak : Before → Before
-  | .joined place start => .joined place start
+  | .joined start => .joined start
   | _ => .blanks ⟨0, 0⟩
 
 /-- The words of a file, and what stands behind them: its end, or a place that begins no word. -/
@@ -77,16 +76,14 @@ def size (cs : List Char) : Nat := cs.foldl (fun size c => size + c.utf8Size) 0
 /-- [1.1.1], [1.1.2], [1.1.3b], [1.3] The words of the characters. -/
 def lines (cs : List Char) (place : Nat) (before : Before) (found : List Word) : Words :=
   match cs with
-  | [] => match before with
-    | .joined place _ => .upTo found ⟨place, "1.1.3b", "no line follows the `\\`"⟩
-    -- [1.2.2b3] The end of the file ends the last line and every block.
-    | _ => ⟨found.reverse, ⟨.end_, some ⟨0, 0⟩, place, place⟩, none⟩
+  -- [1.2.2b3] The end of the file ends the last line and every block, also behind a `\`.
+  | [] => ⟨found.reverse, ⟨.end_, some ⟨0, 0⟩, place, place⟩, none⟩
   | ' ' :: rest => lines rest (place + 1) before.space found
   | '\t' :: rest => lines rest (place + 1) before.tab found
   | '\n' :: rest => lines rest (place + 1) before.lineBreak found
   | '\r' :: '\n' :: rest => lines rest (place + 2) before.lineBreak found
-  | '\\' :: '\n' :: rest => lines rest (place + 2) (.joined place before.start) found
-  | '\\' :: '\r' :: '\n' :: rest => lines rest (place + 3) (.joined place before.start) found
+  | '\\' :: '\n' :: rest => lines rest (place + 2) (.joined before.start) found
+  | '\\' :: '\r' :: '\n' :: rest => lines rest (place + 3) (.joined before.start) found
   | '\\' :: _ => .upTo found ⟨place, "1.1.3b", "something else than a line break follows the `\\`"⟩
   | '\r' :: _ => .upTo found ⟨place, "1.1.1", "a carriage return without a line feed"⟩
   | '#' :: rest =>

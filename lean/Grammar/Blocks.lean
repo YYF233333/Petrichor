@@ -39,6 +39,10 @@ def semicolon : Read Bool := do
 def atEnd : Read Bool := do
   return (← atLine) || (← isNext (.sign ";")) || (← atOuter)
 
+/-- [1.4.1.1e], [1.4.2] Where a block or a body ends, there is no annotation left without what it is about. -/
+def nothingOwed : Read Unit := do
+  if (← get).owed then refuse "1.4.1.1e" "nothing follows that the annotation is about"
+
 /-- [1.2.2b2] The lines of a block that stands `width` far in, from the first one on.
 It ends with a line that stands less far in; where that is a depth of no block
 around, the source is refused. -/
@@ -54,6 +58,7 @@ def linesAt {α : Type} (width : Nat) (line : Read (List α)) : Read (List α) :
       return none
     enterLine
     return some (← line)
+  nothingOwed
   modify ({ · with afterBlock := true })
   return blocks.flatten
 
@@ -79,6 +84,7 @@ def nextLine : Read Unit := do
 /-- [1.2.3a] `suite`: what stands behind the `:` in the same line, or a block. -/
 def suite (deeper : Deeper) : Read Block := placed do
   let body ← if ← atLine then block (deeper.statements true) else deeper.statements false
+  nothingOwed
   return (.present · body)
 
 /-- [1.2.4] The body of a lambda. It goes on to the end of the line, or to the comma or the bracket

@@ -176,3 +176,33 @@ func quiet() -> void:
 	print("before")
 	quiet()
 	print("after")
+
+#> 1.1.3b: a `\` with nothing behind it but the end of the file
+#> call shown()
+#>   3
+@reflect func shown() -> void: print(3) \
+
+#> 1.4.1.1e: an annotation reaches its declaration over a directive and a group
+#> call shown()
+#>   1
+@export
+@export_group("Rules")
+var a: int = 1
+
+@reflect func shown() -> void:
+	print(a)
+
+#> 1.4.1.1d: a file of annotations alone is a class
+#> new
+@warning_ignore("onready_export")
+# Kept for later.
+
+#> 1.4.1.2b 1.4.1.3a: the parentheses of a function in the next line, and a `:` without a type
+#> call shown()
+#>   4
+func plus # A remark between.
+(a :, b: int) -> int:
+	return int(a) + b
+
+@reflect func shown() -> void:
+	print(plus(1, 3))

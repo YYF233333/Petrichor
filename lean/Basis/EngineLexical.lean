@@ -41,6 +41,8 @@ asked SlashThen : (c ∈ [" ", " # x", "\t"].zipIdx) (.script (10000 + c.2) ("va
 asked SlashOver : (run ["return 1 + \\", "", "  ", " # x", "        2"]) => "3"
 asked SlashFirst : (run ["\\", "return 5"]) => "5"
 asked SlashLast : "var a = 1 \\\n" => "compiles"
+/-- With an empty line or a comment behind it. -/
+asked SlashLastThen : (c ∈ ["\n", "# x\n"].zipIdx) (.script (10830 + c.2) ("static func f():\n\treturn 1 \\\n" ++ c.1)) => "refused"
 asked SlashWrong : "var a = 1 + \\\n\nvar b = 2\n" => "refused"
 asked SlashInBrackets : (run ["return [1, \\", "2, \\", "]"]) => "[1, 2]"
 asked SlashElse : (run ["if false: pass \\", "else: return 2", "return 1"]) => "refused"
@@ -49,6 +51,8 @@ asked Semicolon : (run ["var a = 1; var b = 2; return a + b"]) => "3"
 asked SemicolonLast : (run ["var a = 1;", "return a;"]) => "1"
 asked SemicolonTwice : (run ["pass;;", "return 1"]) => "1"
 asked SemicolonTwiceMembers : "var a = 1;; var b = 2; ;\n" => "compiles"
+/-- A line with nothing else, behind another member and behind a statement. -/
+asked SemicolonLine : (c ∈ ["var a = 1\n;\nstatic func f(): return 1\n", run ["pass", ";", "return 1"]].zipIdx) (.script (10835 + c.2) c.1) => "1"
 asked SemicolonAlone : (run [";", "return 1"]) => "refused"
 /-- What stands behind `;` is a part of the body in the line. -/
 asked SemicolonBody : (run ["var r = 0", "if false: r = 1; r = 2", "return r"]) => "0"
@@ -103,6 +107,9 @@ asked LambdaToComma : (run ["return [func(): return 1, func(): return 2].size()"
 asked LambdaToColon : (c ∈ [["return {func(): return 1: 2}.size()"], ["return [5 if func(): return 1 else 6].size()"], ["if func(): return 1: return 1"], ["match func(): return 1:", "\t_: return 1"]].zipIdx)
   (.script (10710 + c.2) (run c.1)) => "1"
 asked LambdaToAccessor : "var x = func(): pass: set = s\nfunc s(v): pass\n" => "compiles"
+/-- And so do further statements, with nothing between them, and the `else` of an `if`. -/
+asked LambdaNoSeparator : (c ∈ [["var r = [0]", "var g = func(): r[0] += 1 r[0] += 2", "g.call()", "return r[0]"], ["var g = func(b): if b: return 1 else: return 3", "return g.call(false)"],
+    ["var g = func(b): \\", "\tif b: \\", "\t\treturn 1 \\", "\telse: \\", "\t\treturn 3", "return g.call(false)"]].zipIdx) (.script (10840 + c.2) (run c.1)) => "3"
 /-- But not an operator or a point. -/
 asked LambdaNotBehind : (c ∈ ["pass.x", "pass + 1", "pass if true else 2"].zipIdx) (.script (10720 + c.2) (value ("[func(): " ++ c.1 ++ "]"))) => "refused"
 asked LambdaSemicolon : (run ["return [func(): pass; return 7, 3][0].call()"]) => "7"
@@ -234,6 +241,8 @@ asked MemberAnnotationHead : (c ∈ ["@export\nextends Node\n", "@export\nclass_
 asked WarningBeforeHead : "@warning_ignore(\"unused_variable\")\nextends Node\n" => "compiles"
 asked WarningBeforeHeadOver : (c ∈ ["@tool\n", "\"a\"\n", "@abstract\n", "@warning_ignore(\"unused_parameter\")\n", "@warning_ignore_start(\"unused_parameter\")\n", "class_name LexicalN\n"].zipIdx)
   (.script (10810 + c.2) ("@warning_ignore(\"unused_variable\")\n" ++ c.1 ++ "extends Node\n")) => "compiles"
+/-- A file with nothing else. -/
+asked WarningAlone : "@warning_ignore(\"empty_file\")\n# x\n" => "compiles"
 asked WarningInHead : "class_name LexicalO\n@warning_ignore(\"unused_variable\")\nextends Node\n" => "refused"
 asked AnnotationLines : (c ∈ ["@export\nvar a: int = 1\n", "@export\n\n# x\n@warning_ignore(\"unused_variable\")\nvar a: int = 1\n", "@export @warning_ignore(\"unused_variable\") var a: int = 1\n"].zipIdx)
   (.script (10410 + c.2) c.1) => "compiles"
@@ -245,7 +254,15 @@ asked RegionLine : (c ∈ ["@warning_ignore_start(\"unused_variable\") var a = 1
 asked RegionForms : "@warning_ignore(\"unused_variable\")\n@warning_ignore_start(\"unused_variable\")\nvar a = 1\n@export_group(\"A\")\nvar b = 1\n" => "compiles"
 asked RegionBehindOther : (c ∈ ["@export\n@warning_ignore_start(\"unused_variable\")\nvar a: int\n", "@export @export_group(\"A\")\nvar a: int\n"].zipIdx) (.script (10440 + c.2) c.1) => "compiles"
 
+/-- Whether the variable behind these lines shows in the editor, as `@export` makes it. -/
+def shows (before : String) : String :=
+  before ++ "var a: int = 1\nstatic func f():\n\tfor p in new().get_property_list(): if p.name == \"a\": return p.usage & PROPERTY_USAGE_EDITOR != 0\n"
+asked NoteReaches : (c ∈ ["@export\n", "@export\n@export_group(\"A\")\n", "@export\n@warning_ignore_start(\"unused_variable\")\n", "@export\n\"a\"\n"].zipIdx) (.script (10845 + c.2) (shows c.1)) => "true"
+asked NoteReachesNot : (c ∈ ["", "@export_group(\"A\")\n"].zipIdx) (.script (10850 + c.2) (shows c.1)) => "false"
+asked NoteWithoutMember : (c ∈ ["@export\n@export_group(\"A\")\n", "@warning_ignore(\"unused_variable\")\n@warning_ignore_start(\"unused_parameter\")\n"].zipIdx) (.script (10855 + c.2) ("var b = 1\n" ++ c.1)) => "refused"
+
 /-! ## Members -/
+
 
 asked Members : ("signal s\nsignal t(a: int)\nenum { A }\nenum E { B = 2, C }\nconst D = 1\nvar e = 1\nstatic var g: int = 1\nfunc h(): pass\nstatic func i() -> int: return 1\n" ++
   "class J:\n\tpass\n\"a text\"\npass\nvar k := 1\n@export_category(\"L\")\n") => "compiles"
@@ -274,6 +291,9 @@ asked InferredTyped : (c ∈ ["var a: int := 1\n", "const A: int := 1\n", "func 
 asked ConstEmpty : "const A\n" => "refused"
 asked AbstractDefault : "@abstract class A:\n\t@abstract func g(a = 1)\n" => "compiles"
 asked ParamsOrder : "func g(a, b: int, c = 1, d := 2, ...e): pass\nfunc h(...a: Array): pass\n" => "compiles"
+asked ParamColonAlone : "func g(a :, b : ): return [a, b]\n" => "compiles"
+asked ParenBelow : "func g # x\n(a): return a\n" => "compiles"
+asked ParenDeep : "func g\n\t(a): return a\n" => "refused"
 asked ParamsWrong : (c ∈ ["a = 1, b", "...a, b", "...a = []", "a b"].zipIdx) (.script (10480 + c.2) ("func g(" ++ c.1 ++ "): pass\n")) => "refused"
 asked SignalForms : "signal a\nsignal b()\nsignal c(d: int, e: String,)\n" => "compiles"
 asked SignalUntyped : "signal a(b, c)\n" => "compiles"

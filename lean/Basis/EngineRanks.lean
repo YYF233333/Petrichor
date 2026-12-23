@@ -352,6 +352,8 @@ asked AwaitTakesLinks : "class A:\n\tsignal done\nfunc g(a: A):\n\treturn await 
 asked AwaitBeforeOperator : "static func f():\n\treturn [await 2 ** 2, await not false, - await 3, await await 4]\n" => "[4, true, -3, 4]"
 /-- What follows a type is read as a part of it. -/
 asked TypeTakesPoint : "static func f(): return 1 as int.x\n" => "refused"
+/-- But not behind the brackets of a container. -/
+asked CastContainer : "static func f(): return [1, 2] as Array[int].size()\n" => "2"
 asked CastNotCalled : "class A:\n\tpass\nstatic func f(): return A.new() as A()\n" => "refused"
 
 end Basis

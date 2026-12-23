@@ -173,7 +173,9 @@ def statements (deeper : Deeper) (inBlock : Bool) : Read (List Stmt) := do
         if !(← atLine) then refuse "1.4.1.1e" "a line break follows the directive"
         return some (.annotation note :: found, false)
       if inBlock then nextLine
+      modify ({ · with owed := true })
       return some (.annotation note :: found, true)
+    modify ({ · with owed := false })
     let (compound, one) ← statement deeper
     let more ← if compound then pure false else if ← semicolon then pure !(← atEnd) else pure false
     return some (one :: found, more)

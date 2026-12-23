@@ -47,11 +47,12 @@ def beforeHead (deeper : Deeper) (ignores : Bool) : Read (Option (String × Item
 def file (deeper : Deeper) : Read (List Item) := do
   if (← get).here.token == .end_ then return []
   nextLine
-  -- [1.4.1.1d] A `@warning_ignore` belongs to the head if a part of the head stands behind it.
+  -- [1.4.1.1d] A `@warning_ignore` belongs to the head if a part of the head or the end stands behind it.
   either
     (do
       let front ← many (beforeHead deeper true)
-      if front.any (·.1 == "warning_ignore") && ![.word "class_name", .word "extends", .word "implements"].contains (← next) then
+      if front.any (·.1 == "warning_ignore") && 
+          ![.word "class_name", .word "extends", .word "implements", .end_].contains (← get).here.token then
         refuse "1.4.1.1d" "a part of the head is missing"
       rest (front.map (·.2)))
     (do rest ((← many (beforeHead deeper false)).map (·.2)))

@@ -25,11 +25,14 @@ def typeAndValue {α : Type} (deeper : Deeper) (value : (typed : Bool) → Read 
 /-! ## The parameters of a function -/
 
 /-- [1.4.1] `param`. [1.4.1.3b] A function with a body has a value for a parameter that can be left
-out, and one without has `x: T = ...`. -/
+out, and one without has `x: T = ...`. [1.4.1.3a] A `:` with nothing behind it says nothing. -/
 def param (deeper : Deeper) (body : Bool) : Read (Given × Param) := do
   let first := (← get).index
   let rest ← takes (.sign "...")
   let name ← declared
+  if (← isNext (.sign ":")) && [.sign ",", .sign ")"].contains (← ahead 0) then
+    take
+    return (⟨rest, false⟩, .mk (← since first) rest (some name) none false false none)
   let (type, inferred, value) ← typeAndValue deeper fun typed => do
     if rest then refuse "1.4.1.3c" "`...` has no default"
     if (← isNext (.sign "...")) == body || (!body && !typed) then

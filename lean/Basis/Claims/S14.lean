@@ -5,7 +5,7 @@ import Basis.Syntax
 namespace Basis
 open Lexical
 
-clause "1.4.1" "6fe5cf1a80a8"
+clause "1.4.1" "c09b2ab6bd52"
 | "文件与声明" : names
 | "file = " : fact HeadForms HeadNotes FileAnnotations
 | "file_head = " : fact HeadForms HeadWrong
@@ -23,7 +23,7 @@ clause "1.4.1" "6fe5cf1a80a8"
 | "member = " : fact Members
 | "[ \"pub\" ]" : principle "7.231" "said there"
 | "| struct_decl | interface_decl" : principle "1.4" "an interface has to be declared; for a struct `4.13` stands behind it: README, scope item 3"
-| "| { annotation } warning_range" : fact RegionForms
+| "| { annotation } warning_range" : fact RegionForms RegionBehindOther
 | "| string_lit ;" : contradicts "4.231: Godot takes an annotation before a text and gives it to the next member (TextAnnotated). `@export \"a\"` above `var b: int = 1`"
 | "struct_member = " : principle "4.13" "README, scope item 3: values that are copied, with fields and methods"
 | "interface_member = " : principle "1.4" "what is asked for: a property, a method, a signal"
@@ -33,7 +33,7 @@ clause "1.4.1" "6fe5cf1a80a8"
 | "lambda_expr = " : fact LambdaForms
 | "signature = " : fact LambdaForms TypeForms
 | "param_list = " : fact ParamsOrder Trailing
-| "param = " : fact ParamsOrder Inferred
+| "param = " : fact ParamsOrder Inferred ParamColonAlone
 | "| \"...\" ) ]" : worded "a parameter without a value in an abstract method cannot be left out" "@abstract func g(a: int = ...)"
 | "var_decl = " : fact Members Inferred
 | "const_decl = " : fact Members Inferred ConstEmpty
@@ -76,16 +76,16 @@ clause "1.4.1.1c" "e10c85310a84"
 | "文件起始处的 `@abstract`" : fact AbstractInner AbstractFile
 | "例如文件以" : worded "both belong to the method, as in Godot, where they are an error (AbstractTwice)" "@abstract @abstract func f()"
 
-clause "1.4.1.1d" "234c8668e9a6"
+clause "1.4.1.1d" "a70e405ca271"
 | "其余非类头注解" : fact AnnotationLines
 | "文件头到第一条" : fact MemberAnnotationHead
 | "（如 `@export`）" : fact MemberAnnotationHead
-| "`@warning_ignore(...)` 例外" : fact WarningBeforeHead WarningBeforeHeadOver WarningInHead
+| "`@warning_ignore(...)` 例外" : fact WarningBeforeHead WarningBeforeHeadOver WarningAlone WarningInHead
 
-clause "1.4.1.1e" "4e6403e88323"
-| "警告指令前的注解" : contradicts "4.231: Godot takes any annotation there and before a group, and gives it to the next member (RegionBehindOther). `@export` above `@export_group(\"A\")`"
-| "归属警告指令之后" : fact RegionForms
-| "`export_group` 前" : contradicts "4.231: the same (RegionBehindOther)"
+clause "1.4.1.1e" "347cb729e68a"
+| "警告指令与 `export_group`" : fact RegionForms RegionBehindOther
+| "归属它们之后" : fact NoteReaches NoteReachesNot
+| "后面没有声明时" : fact NoteWithoutMember
 | "两者之后都须换行" : fact RegionLine
 | "`@warning_ignore` 与" : fact AnnotationWrong
 
@@ -103,8 +103,8 @@ clause "1.4.1.2a" "0c95d6f4591c"
 | "空的类体" : fact EmptyBody
 | "块内只写 `extends`" : fact InnerHead
 
-clause "1.4.1.2b" "bbc4206f045b"
-| "`enum` 的 `{`" : fact EnumBrace EnumBraceDeep
+clause "1.4.1.2b" "0b9ec4e51a8d"
+| "`enum` 的 `{`" : fact EnumBrace EnumBraceDeep ParenBelow ParenDeep
 
 clause "1.4.1.2c" "2531b1f3eefc"
 | "`struct` 块内" : principle "4.13" "README, scope item 3: what a struct is"
@@ -127,9 +127,10 @@ clause "1.4.1.2f" "006e43804b09"
 clause "1.4.1.3" "592ee9f59077"
 | "**形参修饰**" : names
 
-clause "1.4.1.3a" "5f94258d7402"
+clause "1.4.1.3a" "d280df2a06a8"
 | "`:=` 仅允许在" : fact Inferred InferredTyped
 | "`:` 与 `=` 之间" : fact Inferred
+| "形参的 `:` 后面" : fact ParamColonAlone
 
 clause "1.4.1.3b" "23432e155595"
 | "接口要求和抽象方法" : fact BodyAbstract BodyAbstractWrong

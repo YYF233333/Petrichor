@@ -21,12 +21,12 @@ behavior LinesInBrackets "圆括号、方括号、花括号里可以随意换行
   shown by BracketLines MixedInBrackets BracketLinesType
   open "例外只问了变量的类型 `Array[int]`，没有问参数和返回类型。"
 
-behavior SlashJoins "行末的 `\\` 把下一行接上来，跳过中间的空行和注释行。`\\` 后面同一行里不能再有空格或注释。接成一行后不成立的写法照样报错，如 `if a: b() \\` 的下一行写 `else`。文件最后一行的 `\\` 不起作用。"
-  shown by SlashThen SlashOver SlashFirst SlashLast SlashWrong SlashInBrackets SlashElse MixedBehindSlash
+behavior SlashJoins "行末的 `\\` 把下一行接上来，跳过中间的空行和注释行。`\\` 后面同一行里不能再有空格或注释。接成一行后不成立的写法照样报错，如 `if a: b() \\` 的下一行写 `else`。文件最后一行的 `\\` 不起作用，但后面还有空行或注释时报错。"
+  shown by SlashThen SlashOver SlashFirst SlashLast SlashLastThen SlashWrong SlashInBrackets SlashElse MixedBehindSlash
   open "只在变量声明、`return`、数组和一行的 `if` 里试过。"
 
-behavior SemicolonSplits "语句之间、类的成员之间可以用 `;` 隔开写在一行，行末也可以有。连写几个 `;` 与一个相同。一行不能以 `;` 开头。`if a: b(); c()` 里的 `c()` 属于 `if`，lambda 的同行函数体也这样。"
-  shown by Semicolon SemicolonLast SemicolonTwice SemicolonTwiceMembers SemicolonAlone SemicolonBody SemicolonBeforeIf SemicolonMembers SemicolonHead CompoundNotLast LambdaSemicolon
+behavior SemicolonSplits "语句之间、类的成员之间可以用 `;` 隔开写在一行，行末也可以有。连写几个 `;` 与一个相同。一行可以只有 `;`，跟在另一条语句或成员的下一行，除此以外一行不能以 `;` 开头。`if a: b(); c()` 里的 `c()` 属于 `if`，lambda 的同行函数体也这样。"
+  shown by Semicolon SemicolonLast SemicolonTwice SemicolonTwiceMembers SemicolonAlone SemicolonLine SemicolonBody SemicolonBeforeIf SemicolonMembers SemicolonHead CompoundNotLast LambdaSemicolon
   open "没有问一行里 `if` 前面已有几条语句时 `else` 怎么归。访问器和 `match` 的分支之间另有规律。"
 
 behavior NestsDeep "括号和缩进块套很多层也能编译，没有碰到上限。"
@@ -61,8 +61,8 @@ behavior LambdaForm "lambda 可以有名字、参数类型、默认值、`...res
   shown by LambdaForms LambdaNoBody LambdaAlone LambdaCallable
   open "名字起什么作用没有问。"
 
-behavior LambdaInLine "写在一行里的 lambda，函数体读到行尾，或读到外面的逗号、闭括号、冒号或 `else` 为止。函数体里自己的括号没有关上时，接着读下一行。行末的 `\\` 把下一行接进函数体。函数体后面不能写点号或运算符，末尾的 `;` 后面不能紧接外面的逗号。"
-  shown by LambdaToComma LambdaToColon LambdaToAccessor LambdaNotBehind LambdaSemicolonLast LambdaLineInBrackets LambdaInnerBrackets LambdaSlash LambdaSlashInBrackets
+behavior LambdaInLine "写在一行里的 lambda，函数体读到行尾，或读到外面的逗号、闭括号、冒号或 `else` 为止。里面的几条语句之间可以不写 `;`，`if a: b() else: c()` 也能写在一行。函数体里自己的括号没有关上时，接着读下一行。行末的 `\\` 把下一行接进函数体。函数体后面不能写点号或运算符，末尾的 `;` 后面不能紧接外面的逗号。"
+  shown by LambdaToComma LambdaNoSeparator LambdaToColon LambdaToAccessor LambdaNotBehind LambdaSemicolonLast LambdaLineInBrackets LambdaInnerBrackets LambdaSlash LambdaSlashInBrackets
   open "冒号和 `else` 只在字典、三元表达式、`if`、`match` 和访问器前试过，最后一句只试了 `pass` 和 `return`。"
 
 behavior LambdaInBlock "lambda 的函数体可以换行写成缩进块，在括号里也按缩进读，只要比所在的语句深。一行写完的函数体，最后一句也可以是带缩进块的 `if`。块在外面的逗号或闭括号前结束，它们可以写在最后一句后面，也可以另起一行。结束后不能在下一行接 `.bind(1)` 或 `if … else`。"
@@ -151,17 +151,17 @@ behavior ExtendsPath "`extends \"res://a.gd\".Inner` 继承那个文件里的内
   shown by BasePath
   open "只试了一层内部类，只看了能否编译。"
 
-behavior FileNotes "`@tool`、`@icon`、`@static_unload`、`@abstract` 和 `@warning_ignore` 可以写在文件最前面，`class_name` 和 `extends` 之前，彼此先后随意。写在 `class_name` 或 `extends` 后面就不行。文件开头的 `@abstract` 后面是内部类时，归那个内部类。写了 `@export` 这类成员的注解以后，不能再写 `class_name` 或 `extends`。"
-  shown by FileAnnotations FileAnnotationLate AbstractFile AbstractInner AbstractTwice WarningBeforeHead WarningBeforeHeadOver WarningInHead MemberAnnotationHead
+behavior FileNotes "`@tool`、`@icon`、`@static_unload`、`@abstract` 和 `@warning_ignore` 可以写在文件最前面，`class_name` 和 `extends` 之前，彼此先后随意。写在 `class_name` 或 `extends` 后面就不行。一个文件可以只有 `@warning_ignore`。文件开头的 `@abstract` 后面是内部类时，归那个内部类。写了 `@export` 这类成员的注解以后，不能再写 `class_name` 或 `extends`。"
+  shown by FileAnnotations FileAnnotationLate AbstractFile AbstractInner AbstractTwice WarningBeforeHead WarningBeforeHeadOver WarningAlone WarningInHead MemberAnnotationHead
   open "先后只试了 `@warning_ignore` 在前的几种。文件开头的 `@abstract` 后面是函数时归谁，只看到连写两个时报错。`@warning_ignore` 写在那里管住哪些警告，没有问。"
 
 behavior Annotations "注解可以与它的声明同一行，也可以写在上面几行，中间可以有空行和注释，但要对齐。`@` 与名字之间不能有空格。注解的后面必须有声明，`pass` 不算。`@warning_ignore` 必须有参数。参数末尾可以多写一个逗号。"
   shown by AnnotationLines AnnotationWrong AnnotationArguments
   open "只试了 `@export` 一类和 `@warning_ignore`。"
 
-behavior NotesAlone "`@export_group(…)` 和 `@warning_ignore_start(…)` 必须带括号，单独占一行，后面不能接别的，`;` 也不行。它们和单独的字符串前面可以有 `@export`，不报错。"
-  shown by RegionLine RegionForms RegionBehindOther TextAnnotated
-  open "只看了能否编译，没有问那个 `@export` 最后归了谁。从源码看，是归后面的下一个变量。"
+behavior NotesAlone "`@export_group(…)` 和 `@warning_ignore_start(…)` 必须带括号，单独占一行，后面不能接别的，`;` 也不行。它们和单独的字符串前面可以有 `@export`，这个 `@export` 归后面的下一个变量。后面没有成员时报错。"
+  shown by RegionLine RegionForms RegionBehindOther TextAnnotated NoteReaches NoteReachesNot NoteWithoutMember
+  open "别的注解只试了 `@warning_ignore`。"
 
 /-! ## 成员 -/
 
@@ -181,8 +181,8 @@ behavior Inferred "变量、常量和参数都可以用 `:=` 让 Godot 推断类
   shown by Inferred InferredTyped ConstEmpty
   open "只看了能否编译，没有问推断出什么类型。"
 
-behavior Parameters "有默认值的参数排在没有的后面，`...rest` 只能放在最后，不能有默认值。信号的参数可以不写类型。调用时不能写参数名。"
-  shown by ParamsOrder ParamsWrong SignalForms SignalUntyped CallNamed
+behavior Parameters "有默认值的参数排在没有的后面，`...rest` 只能放在最后，不能有默认值。参数的冒号后面可以什么都不写，如 `func f(a :)`。函数名后面的 `(` 可以写在下一行，但不能缩进。信号的参数可以不写类型。调用时不能写参数名。"
+  shown by ParamsOrder ParamsWrong ParamColonAlone ParenBelow ParenDeep SignalForms SignalUntyped CallNamed
   open "没有问信号的参数能不能有默认值。写参数名只试了内建函数 `max`。"
 
 behavior TypesWritten "类型写成名字、内部类 `A.B`、`Array[int]` 或 `Dictionary[int, String]`，没有返回值写 `-> void`。"
@@ -231,8 +231,8 @@ behavior MinusTouches "紧挨着数字的负号是这个数的一部分，所以
   shown by MinusOfNumber MinusOfVariable
   open "只在 `**` 前看得出差别。前面紧接一个值时，如 `1 -2`，没有写成脚本。"
 
-behavior TypeTakesRest "`as` 后面的点号算在类型里，所以 `1 as int.x` 去找 `int` 里面的类 `x`。`x as A()` 报错。要用转换后的值，先加括号。"
-  shown by TypeTakesPoint CastNotCalled
+behavior TypeTakesRest "`as` 后面的点号算在类型里，所以 `1 as int.x` 去找 `int` 里面的类 `x`。`x as A()` 报错。要用转换后的值，先加括号。写了元素类型的容器例外，类型到 `]` 为止，`[1, 2] as Array[int].size()` 得 2。"
+  shown by TypeTakesPoint CastNotCalled CastContainer
   open "只试了 `as`，没有试 `is`。"
 
 /-! ## `match` 的模式 -/

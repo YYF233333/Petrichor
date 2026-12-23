@@ -11,11 +11,15 @@ author | ch1/expressions.pet | 1.1.5c: a sum is one level, however long
 review | ch1/expressions.pet | 1.4.2a 1.4.2f1: the base's method takes type arguments, too
 review | ch1/expressions.pet | 1.4.2d: parentheses only group: around a class, a function, a method, and a call that gives nothing
 review | ch1/expressions.pet | 1.6.1 1.6.3 1.6.4 1.3.1c2: a pattern in brackets is a value, one with a type's name takes it apart
+author | ch1/heads.pet | 1.1.3b: a `\` with nothing behind it but the end of the file
 author | ch1/heads.pet | 1.1.4: several `;` are the same as one, also between members
 author | ch1/heads.pet | 1.2.3c: a class, a struct and an interface with a single member in their line
 review | ch1/heads.pet | 1.4.1.1a: a comment may stand before `extends` in the block of a class too, a text as well
 author | ch1/heads.pet | 1.4.1.1d: `@warning_ignore` before the head is about the head, over what else stands before it
+author | ch1/heads.pet | 1.4.1.1d: a file of annotations alone is a class
+author | ch1/heads.pet | 1.4.1.1e: an annotation reaches its declaration over a directive and a group
 review | ch1/heads.pet | 1.4.1.2a: `pass` stands anywhere in a class or a struct, and does nothing
+author | ch1/heads.pet | 1.4.1.2b 1.4.1.3a: the parentheses of a function in the next line, and a `:` without a type
 author | ch1/heads.pet | 1.4.1.2f: a function with a text alone has a body, which does nothing
 author | ch1/heads.pet | 2.1.4 1.4.1: an enum can be empty
 review | ch1/lines.pet | 1.2.4a1 1.2.4e: what stands in the next line is about the whole lambda, also if one within it took several

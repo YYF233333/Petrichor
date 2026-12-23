@@ -127,10 +127,10 @@ extends Node  #! misplaced at `extends Node`
 @export  #! misplaced at `export`
 class_name A
 
-#> 1.4.1.1e: before a directive only `@warning_ignore` can stand
-@export  #! misplaced at `export`
-@warning_ignore_start("onready_export")
-var a := 1
+#> 1.4.1.1e: an annotation before a directive is about a declaration behind it
+class A:
+	@export
+	@warning_ignore_start("onready_export")  #! expected at `("onready_export")`
 @warning_ignore_restore("onready_export")
 
 #> 1.4.1.2a: a text as a comment has its line to itself

@@ -91,6 +91,8 @@ def header (deeper : Deeper) (body : Bool) : Read Header := do
   need "func"
   let name ← declared
   let typeParams ← typeParams deeper
+  -- [1.4.1.2b]
+  if (← get).here.token == .sign "(" then nextLine
   let (params, ret) ← signature deeper body
   return { async, name, typeParams, params, ret }
 
@@ -166,13 +168,11 @@ def item {α : Type} (deeper : Deeper) (of : Lines α) : Read (List α × Bool) 
   let place ← since first
   match ← next, ← ahead 0, of.text with
   | .sign "@", .word name, _ =>
-    -- [1.4.1.1e]
-    let region := regions.contains name
-    if notes.any fun (name, _) => !region || name != "warning_ignore" then
-      refuse "1.4.1.1e" "the annotations before it cannot stand there"
+    -- [1.4.1.1e] The annotations before it are about the next declaration.
     let (_, item) ← annotation deeper
     if !(← atLine) then refuse "1.4.1.1e" "a line break has to follow"
-    if !region then note
+    if !regions.contains name then note
+    if !notes.isEmpty then modify ({ · with owed := true })
     return (notes.map (of.annotation ·.2) ++ [of.annotation item], false)
   | .literal (.string _), _, some text =>
     if !notes.isEmpty then refuse "1.4.1.2a" "a text has no annotations"
@@ -185,6 +185,7 @@ def item {α : Type} (deeper : Deeper) (of : Lines α) : Read (List α × Bool) 
     return ([← placed do take; return of.pass], true)
   | _, _, _ =>
     let group := if notes.isEmpty then none else some ⟨place, notes.map (·.2)⟩
+    modify ({ · with owed := false })
     return ([← of.declaration ⟨first, group, notes.map (·.1)⟩], true)
 
 /-- [1.1.4] The items in a line, with `;` between them. The parts of a head can stand in one without

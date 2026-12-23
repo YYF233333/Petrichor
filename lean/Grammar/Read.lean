@@ -51,6 +51,8 @@ structure Left where
   tabs : Option Bool := none
   /-- Nothing was read since a block ended ([1.2.4f]). -/
   afterBlock : Bool := false
+  /-- An annotation stands before here, and what it is about does not yet ([1.4.1.1e]). -/
+  owed : Bool := false
   /-- What the class around has had so far. -/
   had : List Had := []
   /-- How many levels there are below what is being read, as far as it is read ([1.1.5]). -/

@@ -25,11 +25,11 @@ clause "1.1.3a" "f06a25997cae"
 | "内部忽略普通换行" : principle "4.22" "brackets are brackets: Godot reads no line break in those of a type (BracketLinesType) and of `set(v)`"
 | "（多行 lambda" : fact LambdaBlock
 
-clause "1.1.3b" "5679b49ee688"
+clause "1.1.3b" "b3b8dc0e8bbd"
 | "括号外，" : fact SlashThen
 | "跳过空行" : fact SlashOver SlashFirst
-| "没有下一有效行" : contradicts "4.231: Godot reads a `\\` in the last line of a file as nothing (SlashLast). `var a = 1 \\` and the end"
-| "或合并后" : fact SlashWrong
+| "没有下一有效行" : principle "4.22" "Godot does so where the file ends right behind the line; an empty line and a comment mean nothing anywhere else either" unlike SlashLastThen
+| "合并后不合语法" : fact SlashWrong
 | "括号内也可以" : fact SlashInBrackets
 | "例外是紧跟在" : fact LambdaSlashInBrackets
 
@@ -431,7 +431,7 @@ clause "1.5za" "e3886ff2f9c8"
 | "| `(x as T)?`" : principle "3" "`T?` is a type, so a `?` behind a type cannot say that it means anything else"
 
 clause "1.5zb" "46442227630e"
-| "| `(x as T).m()`" : fact TypeTakesPoint CastNotCalled
+| "| `(x as T).m()`" : principle "1.4" "`Cache[int].Entry` is a class within another one, so a point behind a type goes on with it, as in Godot but for the containers. 5 of 128,556 scripts, of one project, have `x as Dictionary[A, B].merged(y)`" unlike CastContainer
 
 clause "1.6" "4a8d68c0f2ef"
 | "模式句法" : fact PatternsOfOne PatternsOfList PatternsOfDictionary
