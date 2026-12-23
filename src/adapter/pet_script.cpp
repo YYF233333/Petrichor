@@ -5,6 +5,7 @@
 #include "adapter/exec_test.h"
 #include "adapter/pet_language.h"
 #include "adapter/runtime.h"
+#include "library/hold.h"
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
 #include <godot_cpp/classes/engine.hpp>
@@ -54,9 +55,17 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 	info.set_func = [](GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name, GDExtensionConstVariantPtr p_value) -> GDExtensionBool {
 		PetInstance *instance = self(p_instance);
 		const Member *m = instance->script->member(as_name(p_name));
-		std::vector<Slot> value;
-		if (!m || !Runtime::to_slots(*instance->script->image, m->content, *reinterpret_cast<const Variant *>(p_value), value)) {
+		if (!m) {
 			return false;
+		}
+		const exec::Image &image = *instance->script->image;
+		const Variant &given = *reinterpret_cast<const Variant *>(p_value);
+		std::vector<Slot> value;
+		if (!Runtime::to_slots(image, m->content, given, value)) {
+			// Answered here, so that the engine looks no further; the writer goes on (spec §6.3.2).
+			const String what = vformat("member %s: %s takes no %s %s", m->name, godot_string(image.type_text(m->content)), Variant::get_type_name(given.get_type()), given.stringify());
+			Runtime::get().report(image, Runtime::fault("WriteRefused"), what.utf8().get_data());
+			return true;
 		}
 		Slot *cell = instance->members.get() + m->offset;
 		std::memcpy(cell, value.data(), sizeof(Slot) * m->width);
@@ -137,8 +146,8 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 	info.get_script_func = [](GDExtensionScriptInstanceDataPtr p_instance) -> GDExtensionObjectPtr { return self(p_instance)->script->_owner; };
 	info.is_placeholder_func = [](GDExtensionScriptInstanceDataPtr) -> GDExtensionBool { return false; };
 	info.get_language_func = [](GDExtensionScriptInstanceDataPtr) -> GDExtensionScriptLanguagePtr { return PetLanguage::get_singleton()->_owner; };
-	// The binding ends: root(b) closes, whose tasks stop, then the Task
-	// handles that members keep go. Engine methods the tasks call on the
+	// The binding ends: root(b) closes, whose tasks stop, then what the
+	// members hold goes. Engine methods the tasks call on the
 	// object reach it still: Object::_predelete deletes the script instance
 	// before ~Object takes its id out of ObjectDB (core/object/object.cpp:150,
 	// 2430; 6b1d992).
@@ -148,10 +157,10 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		Runtime::get().close_root(instance->binding);
 		const exec::Image &image = *instance->script->image;
 		for (const Member &m : instance->script->members) {
-			const Slot *cell = instance->members.get() + m.offset;
-			k::TyId inner = exec::NO_TYPE;
-			if (cell[m.width] && image.kind(m.content, inner) == exec::ValueKind::TASK) {
-				Runtime::get().release(reinterpret_cast<TaskRecord *>(uintptr_t(cell[0])));
+			Slot *cell = instance->members.get() + m.offset;
+			if (const exec::TypeRecord &type = image.record(m.content); cell[m.width] && type.drop) {
+				cell[m.width] = 0; // What the release runs finds it empty.
+				type.drop(type, cell);
 			}
 		}
 		memdelete(instance);
@@ -348,7 +357,14 @@ bool PetScript::read(std::string &r_error) {
 	const std::string bridge = cls + ".extends.";
 	for (uint32_t i = 0; i < p.entries.size(); i++) {
 		const std::string &name = image->entry(i).name;
-		if (starts_with(name, bridge) && name.find('.', bridge.size()) == std::string::npos) {
+		const size_t dot = starts_with(name, bridge) ? name.find('.', bridge.size()) : std::string::npos;
+		// C.extends.p.set of a property p with a setter: a write by the engine
+		// would go past it into the slot.
+		if (const std::string part = dot == std::string::npos ? "" : name.substr(dot + 1); part == "get" || part == "set") {
+			r_error = "the engine can reach " + name.substr(bridge.size(), dot - bridge.size()) + " of " + cls + ", and this run time does not run its " + part + "ter yet";
+			return false;
+		}
+		if (starts_with(name, bridge) && dot == std::string::npos) {
 			if (!enterable(i)) {
 				return false;
 			}
@@ -418,21 +434,35 @@ PetScript::~PetScript() {
 	}
 }
 
+static Ref<PetScript> script_of(const exec::Image *p_image) {
+	std::lock_guard<std::mutex> lock(scripts_mutex);
+	const auto found = scripts.find(p_image);
+	return found == scripts.end() ? Ref<PetScript>() : Ref<PetScript>(found->second);
+}
+
+String PetScript::source_path(const exec::Image *p_image) {
+	const Ref<PetScript> script = script_of(p_image);
+	const String path = script.is_valid() ? script->get_path() : String();
+	// An artifact that is loaded by itself has its source's name.
+	return path.ends_with(".petk") ? path.trim_suffix("k") : path;
+}
+
 const PetInstance *PetScript::make(const exec::Image *p_image) {
-	Ref<PetScript> script;
-	{
-		std::lock_guard<std::mutex> lock(scripts_mutex);
-		const auto found = scripts.find(p_image);
-		script = found == scripts.end() ? Ref<PetScript>() : Ref<PetScript>(found->second);
-	}
-	Object *o = script.is_valid() ? static_cast<Object *>(ClassDB::instantiate(script->base)) : nullptr;
+	const Ref<PetScript> script = script_of(p_image);
+	// The Variant holds a RefCounted object as long as this function runs.
+	const Variant made = script.is_valid() ? ClassDB::instantiate(script->base) : Variant();
+	Object *o = made;
 	if (!o) {
 		return nullptr;
 	}
 	making = true;
 	o->set_script(script);
 	making = false;
-	return PetInstance::of(o->get_instance_id());
+	const PetInstance *instance = PetInstance::of(o->get_instance_id());
+	if (instance) {
+		library::hold_object(instance->id);
+	}
+	return instance;
 }
 
 // In the editor a script does not run, and its objects have placeholders, as with GDScript
@@ -525,9 +555,9 @@ String PetLoader::_get_resource_type(const String &p_path) const {
 	return extension == "pet" || extension == "petk" ? String(PetScript::get_class_static()) : String();
 }
 
-bool PetScript::take_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin) {
+bool PetScript::take_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin, const std::vector<uint8_t> &p_lines) {
 	exec::LoadError error;
-	image = exec::load(p_data, p_size, Runtime::get(), true, error);
+	image = exec::load(p_data, p_size, Runtime::get(), true, error, p_lines);
 	std::string why = error.detail;
 	if (!image || !read(why)) {
 		image = nullptr;
@@ -539,10 +569,10 @@ bool PetScript::take_artifact(const uint8_t *p_data, size_t p_size, const String
 	return true;
 }
 
-Ref<PetScript> PetScript::of_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin) {
+Ref<PetScript> PetScript::of_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin, const std::vector<uint8_t> &p_lines) {
 	Ref<PetScript> script;
 	script.instantiate();
-	return script->take_artifact(p_data, p_size, p_origin) ? script : Ref<PetScript>();
+	return script->take_artifact(p_data, p_size, p_origin, p_lines) ? script : Ref<PetScript>();
 }
 
 #ifdef TOOLS_ENABLED
@@ -657,7 +687,13 @@ Variant PetLoader::_load(const String &p_path, const String &p_original_path, bo
 	if (FileAccess::get_open_error() != OK) {
 		return FileAccess::get_open_error();
 	}
-	const Ref<PetScript> script = PetScript::of_artifact(bytes.ptr(), size_t(bytes.size()), p_original_path);
+	// The table of lines beside it (exec/lines.h).
+	std::vector<uint8_t> lines;
+	if (FileAccess::file_exists(path + ".lines")) {
+		const PackedByteArray table = FileAccess::get_file_as_bytes(path + ".lines");
+		lines.assign(table.ptr(), table.ptr() + table.size());
+	}
+	const Ref<PetScript> script = PetScript::of_artifact(bytes.ptr(), size_t(bytes.size()), p_original_path, lines);
 	return script.is_valid() ? Variant(script) : Variant(ERR_FILE_CORRUPT);
 }
 

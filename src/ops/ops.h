@@ -325,12 +325,15 @@ std::string request_line(const RequestLine &p_line);
 struct EngineType {
 	std::string text;
 	bool object = false;
+	bool held = false; // A value carries a holding (spec §8.2.1).
 };
 // The Σ line of the request of a call to Class.method (ENGINE_CALL):
 // `p_operands` are the receiver, unless the method is static, and its
 // arguments; `p_result` is none for a method without a result; `p_non_null`
-// that src/compiler/binding_metadata.txt marks it returns-non-null.
-std::string engine_sigma_line(std::string_view p_class_dot_method, const std::vector<EngineType> &p_operands, const std::optional<EngineType> &p_result, bool p_non_null);
+// that src/compiler/binding_metadata.txt marks it returns-non-null. A program
+// may say of each object that it is lent, or of the values that carry a
+// holding alone (`p_held_alone`).
+std::string engine_sigma_line(std::string_view p_class_dot_method, const std::vector<EngineType> &p_operands, const std::optional<EngineType> &p_result, bool p_non_null, bool p_held_alone = false);
 
 // What a printed name of a storage family or request is: its row, none for an
 // engine method's request (ENGINE_CALL), and its static argument's text.

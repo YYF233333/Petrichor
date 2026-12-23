@@ -6,7 +6,8 @@ Copies the project to build/exec-project with the libraries that `scons
 library` built, the artifacts that the compiler tests' build encoded and the
 Core-E they were lowered from (build/gen/exec/fixtures), the Core-E that Lean
 rejects (tests/core-e/reject), tests/exec/runs.txt and the front end's sample
-counter.pet, lists the extension for the engine, has the editor build the
+counter.pet, has the checker write the Core-E of the scripts in tests/exec/pet
+(`scons case_reports`), lists the extension for the engine, has the editor build the
 project's scripts, and runs the script (main.gd by default) headless at
 below-normal priority. Exits with Godot's exit code.
 """
@@ -26,6 +27,37 @@ def run(args, timeout):
     if code != 0:
         print(f"Godot exited with {code}")
     return code
+
+
+def programs(project):
+    """Writes the program of each script in tests/exec/pet, from its source, as Core-E, as the
+    artifact that Lean admits, and the lines of the source: pet/<name>.e, .petk, .petk.lines."""
+    folder = os.path.join(ROOT, "tests", "exec", "pet")
+    program = os.path.join(ROOT, "tests", "compiler", "bin", "case_reports" + (".exe" if sys.platform == "win32" else ""))
+    binaries = os.path.join(ROOT, "tests", "exec", "project", "bin")
+    library = next(os.path.join(binaries, n) for n in sorted(os.listdir(binaries)) if "petrichor_admit" in n)
+    names = [n for n in sorted(os.listdir(folder)) if n.endswith(".pet")]
+    listed = os.path.join(project, "pet.projects")
+    with open(listed, "wb") as out:
+        for name in names:
+            with open(os.path.join(folder, name), "rb") as file:
+                source = file.read()
+            stem = os.path.splitext(name)[0]
+            out.write(b"project %s\nfile %d %s\n%s\n" % (stem.encode(), len(source), name.encode(), source))
+    out = os.path.join(project, "pet")
+    os.makedirs(out)
+    # It reads the engine's classes by a path from the root.
+    said = subprocess.run([program, listed, library, out], cwd=ROOT, timeout=300, capture_output=True, encoding="utf-8")
+    for name in names:
+        stem = os.path.splitext(name)[0]
+        made = os.path.join(out, stem, stem + ".petk")
+        if said.returncode != 0 or not os.path.exists(made):
+            print(f"There is no program of tests/exec/pet/{name} (exit {said.returncode}):\n{said.stdout}{said.stderr}")
+            return False
+        os.replace(made, os.path.join(out, stem + ".petk"))
+        os.replace(made + ".lines", os.path.join(out, stem + ".petk.lines"))
+        os.replace(os.path.join(out, stem, name + ".e"), os.path.join(out, stem + ".e"))
+    return True
 
 
 def main(argv):
@@ -52,6 +84,8 @@ def main(argv):
     shutil.copytree(os.path.join(ROOT, "tests", "core-e", "reject"), os.path.join(project, "reject"))
     shutil.copy(os.path.join(ROOT, "tests", "exec", "runs.txt"), project)
     shutil.copy(os.path.join(ROOT, "tests", "compiler", "body", "inputs", "counter.pet"), project)
+    if not programs(project):
+        return 1
     # The engine loads at startup the extensions that this file lists
     # (core/register_core_types.cpp:404, core/extension/gdextension_manager.cpp:329-341;
     # 6b1d992), as the editor writes it when it finds them. The project has

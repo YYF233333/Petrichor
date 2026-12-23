@@ -1,5 +1,6 @@
 #include "compiler/base/stack.h"
 #include "compiler/front/input.h"
+#include "compiler/front/reports.h"
 #include "compiler/front/solver.h"
 #include "doctest.h"
 #include "front/lean_library.h"
@@ -62,6 +63,19 @@ void write_file(const std::filesystem::path &p_path, const wire::Bytes &p_bytes)
 	file.write(reinterpret_cast<const char *>(p_bytes.data()), std::streamsize(p_bytes.size()));
 }
 
+// How an artifact names the declarations and bodies of each script, for front-check: the
+// file, the number of the declaration in it, and the text.
+void write_pieces(const std::filesystem::path &p_path, ProjectFiles &p_project) {
+	std::ofstream file(p_path, std::ios::binary);
+	for (const auto &script : p_project.decls().scripts()) {
+		for (const auto &[text, piece] : front::pieces_of(script.outline->file.index(), p_project.decls(), p_project.tables())) {
+			const auto *body = piece.if_is<wire::Piece::Body>();
+			const wire::DeclId decl = body ? body->b.owner : piece.if_is<wire::Piece::Decl>()->d;
+			file << decl.file << ' ' << decl.path << ' ' << text << '\n';
+		}
+	}
+}
+
 // Where the transcripts go that front-check reads.
 std::optional<std::filesystem::path> facts_folder() {
 	const char *folder = std::getenv("PETRICHOR_FRONT_FACTS");
@@ -84,7 +98,7 @@ TEST_CASE("the facts of the sample projects are those worked out by hand") {
 		if (!expected) {
 			continue;
 		}
-		const ProjectFiles project(entry.path(), {}, &*expected);
+		ProjectFiles project(entry.path(), {}, &*expected);
 		CHECK(project.numbered());
 		const KnownItems items(*expected);
 		for (const Answered &answered : expected->facts) {
@@ -97,6 +111,7 @@ TEST_CASE("the facts of the sample projects are those worked out by hand") {
 		}
 		if (const auto folder = facts_folder()) {
 			write_file(*folder / (name + ".transcript"), project.transcript().encode());
+			write_pieces(*folder / (name + ".pieces"), project);
 		}
 	}
 	MESSAGE(compared << " facts compared");
@@ -138,7 +153,7 @@ TEST_CASE("projects that the environment names are written down") {
 	for (const auto &[name, files] : real_projects()) {
 		ProjectOptions options;
 		options.assume_files = true;
-		const ProjectFiles project(files, nullptr, options);
+		ProjectFiles project(files, nullptr, options);
 		// Which class stands on a node rests on the bases, which Lean works out.
 		front::Store store;
 		const front::ScriptInputs inputs(project.decls());
@@ -154,6 +169,7 @@ TEST_CASE("projects that the environment names are written down") {
 		const StoredItems items(store);
 		const Transcript transcript = project.transcript(lean_front() ? &items : nullptr);
 		write_file(*folder / (name + ".transcript"), transcript.encode());
+		write_pieces(*folder / (name + ".pieces"), project);
 		// The inputs of an earlier run can have other numbers.
 		std::filesystem::remove_all(*folder / name);
 		size_t declarations = 0;

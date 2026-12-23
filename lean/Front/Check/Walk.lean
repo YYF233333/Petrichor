@@ -43,17 +43,21 @@ def literal? : Expr → Option Literal
   | .paren _ e => literal? e
   | _ => none
 
-def isLambda : Expr → Bool
+/-- A lambda or `f.bind(x)`. -/
+def isPartly : Expr → Bool
   | .lambda .. => true
-  | .paren _ e => isLambda e
+  | .paren _ e => isPartly e
+  | .postfix _ _ ls => match ls.reverse with
+    | .call .. :: .member _ (some x) :: _ => x.name == Front.Word.bind
+    | _ => false
   | _ => false
 
 /-- The call at `l` of what `b` stands for. `args` works its arguments out. `changes`: the method can
 change what this gives. -/
 def call (c : Cx) (l : Loc) (b : Base) (as : List Arg) (args : Step) (changes : Option Place.Seg := none) : Step :=
   let given := as.map fun
-    | .value e => { node := e.id, literal := literal? e : Call.Given }
-    | .named l x e => { node := e.id, literal := literal? e, lambda := isLambda e, name := some (x.name, l.id) }
+    | .value e => { node := e.id, literal := literal? e, partly := isPartly e : Call.Given }
+    | .named l x e => { node := e.id, literal := literal? e, partly := isPartly e, name := some (x.name, l.id) }
   if b.thing then
     Call.callee c l.id b.node b.on b.super l.damaged given ≫ args ≫ (match changes with | some g => Place.fill c [g] false | none => .stay)
       ≫ Call.finish c l.id b.on given ≫ (match b.on with | some on => Place.unchanged c l.id on | none => .stay)
@@ -372,9 +376,9 @@ def leftLinks (c : Cx) (reads : Bool) (b : Base) (before : List Place.Seg) : Lis
 
 def args (c : Cx) (n : UInt32) (i : Nat) : List Arg → Step
   | [] => .stay
-  | .value e :: as => Call.argument c n i { node := e.id, literal := literal? e, lambda := isLambda e } (expr c e) ≫ args c n (i + 1) as
+  | .value e :: as => Call.argument c n i { node := e.id, literal := literal? e, partly := isPartly e } (expr c e) ≫ args c n (i + 1) as
   | .named l x e :: as =>
-    Call.argument c n i { node := e.id, literal := literal? e, lambda := isLambda e, name := some (x.name, l.id) } (expr c e) ≫ args c n (i + 1) as
+    Call.argument c n i { node := e.id, literal := literal? e, partly := isPartly e, name := some (x.name, l.id) } (expr c e) ≫ args c n (i + 1) as
 
 /-- A path that can name a type, with its value if it does not. Anything else has a `value`. -/
 def path (c : Cx) : Expr → (value : Step) → Step

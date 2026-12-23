@@ -144,7 +144,7 @@ jobs:
           key: exec-godot-${{ matrix.platform }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'lean/Ops/**', 'lean/*.lean', 'lean/CoreK/**', 'lean/CoreE/**', 'lean/lakefile.toml', 'lean/lean-toolchain', 'tests/core-k/**', 'tests/core-e/**', 'tests/exec/**') }}
           restore-keys: exec-godot-${{ matrix.platform }}-${{ steps.toolchain.outputs.key }}-
       - run: *start_cache
-      - run: scons -j"$(python -c 'import os; print(os.cpu_count())')" library build/gen/exec/fixtures.gen.inc
+      - run: scons -j"$(python -c 'import os; print(os.cpu_count())')" library case_reports build/gen/exec/fixtures.gen.inc
       - run: *trim_cache
       - run: ls -l tests/exec/project/bin
       - uses: actions/cache@v4
@@ -158,6 +158,7 @@ jobs:
           # Git Bash has no unzip on the Windows images from win22/20261207 on.
           if [ "$RUNNER_OS" = Windows ]; then 7z x -bso0 godot.zip -ogodot; else unzip -q godot.zip -d godot; fi
       - run: python tests/exec/run.py godot/${{ matrix.binary }}
+      - run: python tests/library/run.py godot/${{ matrix.binary }}
       - name: Type into the script editor
         if: matrix.platform == 'linux'
         run: python tests/editor/run.py godot/${{ matrix.binary }}

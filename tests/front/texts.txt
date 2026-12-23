@@ -987,7 +987,7 @@ Nothing here tells what "T" is. Write the types, as in "Stack[int].new()" or "ma
 
     var g := f.bind(1)
              ^^^^^^^^^
-After this bind, the rest can take several numbers of arguments. Write the function type that is meant, or use a lambda.
+No one function type is left after this bind: too many arguments are bound, or the rest could be several numbers of them. Write the function type that is meant, or use a lambda.
 
 ## await_place
 

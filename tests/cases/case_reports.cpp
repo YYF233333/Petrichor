@@ -4,7 +4,9 @@
 //
 // LIBRARY is the Lean library (`scons lean_library`). Without it only the parser speaks.
 // PROGRAMS is a folder that gets the Core-E of each file without an error that has a program,
-// as NAME/PATH.e.
+// as NAME/PATH.e, and a line `none PROJECT PATH WHY...` for each that has none. If Lean admits
+// the program, its artifact and the table of its lines come too, as NAME/PATHk and
+// NAME/PATHk.lines, else a line `refused PROJECT PATH WHY`.
 // PROJECTS is a file with one entry after the other:
 //
 //     project NAME
@@ -103,8 +105,8 @@ const char *name_of(base::Severity p_severity) {
 // Prints the reports about projects, one after the other.
 class Printer {
 public:
-	Printer(PetrichorFront p_front, std::string p_programs) :
-			front_(p_front), programs_(std::move(p_programs)) {}
+	Printer(PetrichorFront p_front, PetrichorAdmit p_admit, std::string p_programs) :
+			front_(p_front), admit_(p_admit), programs_(std::move(p_programs)) {}
 
 	void check(const Project &p_project) {
 		// The tables of the project before have the engine's classes already.
@@ -166,10 +168,19 @@ private:
 				const std::string_view path = project_->tables().paths.text(script.outline->file);
 				front::wire::Bytes program;
 				ended = solver.unit(file, go, program);
-				if (!path.empty() && !program.empty()) {
+				const std::string_view text(reinterpret_cast<const char *>(program.data()), program.size());
+				if (text.substr(0, 5) == "none\n") {
+					std::string why(text.substr(5));
+					std::replace(why.begin(), why.end(), '\n', '\t');
+					std::printf("none\t%s\t%.*s\t%s\n", p_project.name.c_str(), int(path.size()), path.data(), why.c_str());
+				} else if (!path.empty() && !program.empty()) {
 					const std::filesystem::path to = std::filesystem::path(programs_) / p_project.name / (std::string(path.substr(6)) + ".e");
 					std::filesystem::create_directories(to.parent_path());
-					std::ofstream(to, std::ios::binary).write(reinterpret_cast<const char *>(program.data()), std::streamsize(program.size()));
+					write(to, program);
+					std::filesystem::path artifact = to;
+					artifact.replace_extension();
+					artifact += "k";
+					admit(p_project, file, path, program, artifact);
 				}
 			}
 		}
@@ -193,7 +204,30 @@ private:
 		std::printf("report\t%s\t%s\t%u\t%u\t%s\t%s\t%s\n", p_project.name.c_str(), p_path.c_str(), p_report.location.span.begin, p_report.location.span.end, name_of(p_report.severity), code.c_str(), text.c_str());
 	}
 
+	static void write(const std::filesystem::path &p_to, const std::vector<uint8_t> &p_bytes) {
+		std::ofstream(p_to, std::ios::binary).write(reinterpret_cast<const char *>(p_bytes.data()), std::streamsize(p_bytes.size()));
+	}
+
+	void admit(const Project &p_project, uint32_t p_file, std::string_view p_path, const std::vector<uint8_t> &p_program, const std::filesystem::path &p_to) const {
+		struct Answer {
+			bool ok = false;
+			std::vector<uint8_t> bytes;
+		} answer;
+		admit_(p_program.data(), p_program.size(), [](void *r_answer, int p_ok, const uint8_t *p_data, size_t p_size) { *static_cast<Answer *>(r_answer) = { p_ok != 0, { p_data, p_data + p_size } }; }, &answer);
+		if (!answer.ok) {
+			std::string why(answer.bytes.begin(), answer.bytes.end());
+			std::replace(why.begin(), why.end(), '\n', ' ');
+			std::printf("refused\t%s\t%.*s\t%s\n", p_project.name.c_str(), int(p_path.size()), p_path.data(), why.c_str());
+			return;
+		}
+		write(p_to, answer.bytes);
+		std::filesystem::path lines = p_to;
+		lines += ".lines";
+		write(lines, front::lines_of(p_file, project_->decls(), project_->tables(), answer.bytes));
+	}
+
 	PetrichorFront front_;
+	PetrichorAdmit admit_;
 	std::string programs_;
 	std::unique_ptr<tests::ProjectFiles> project_;
 };
@@ -228,7 +262,7 @@ int main(int p_count, char **p_arguments) {
 	}
 	std::printf(front ? "runs\tparser\tlean\tscenes\n" : "runs\tparser\n");
 	const bool ran = base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
-		Printer printer(front, p_count > 3 ? p_arguments[3] : "");
+		Printer printer(front, front ? tests::load_admit(p_arguments[2]) : nullptr, p_count > 3 ? p_arguments[3] : "");
 		for (const Project &project : projects) {
 			printer.check(project);
 			std::printf("done\t%s\n", project.name.c_str());

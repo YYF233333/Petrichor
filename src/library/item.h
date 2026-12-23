@@ -1,0 +1,75 @@
+#pragma once
+
+#include "library/native.h"
+#include "library/value.h"
+
+// Values of the language in a container of the engine, or in a Variant. A
+// container that others can share is the engine's from the start (spec
+// §6.1.2 point 2), so an item can be anything that they have put there, and
+// each read checks it against the type (§6.1.2 point 2).
+
+namespace petrichor::library {
+
+// Whether values of the type have a form of the engine's own that says all of
+// them, so that a container of them can be the engine's (spec §6.1.1).
+bool is_native(const Type &p_type);
+
+// New containers of the engine, typed for these items.
+godot::Array new_array(const Type &p_item);
+godot::Dictionary new_dictionary(const Type &p_key, const Type &p_value);
+
+// Whether the type has a value for a member without one (spec §2.2) that the
+// library can make.
+bool has_default(const Type &p_type);
+
+// Whether the library can keep values of the type and what is in them; else
+// the type that it cannot.
+bool is_ready(const Type &p_type, std::string &r_why);
+
+// The value that the Variant holds, lent: its slots hold no hold of their own
+// and last as long as the Variant keeps the value. False where it is no value
+// of the type.
+bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots);
+
+// The value as a Variant with a hold of its own.
+Variant to_item(const Type &p_type, const Slot *p_slots);
+// Whether it is an object that is gone, which to_item() can give.
+bool is_gone(const Variant &p_value);
+// The same, with the hold that the value had.
+Variant into_item(Owned &&p_value);
+
+// Takes the value out of the Variant, which is NIL afterwards. False where it
+// is no value of the type; the Variant keeps it then.
+bool take_item(const Type &p_type, Variant &r_value, Slot *r_slots);
+
+// Whether all that is in a container from the host now can be read as the type
+// has it: what the engine's own type does not say, such as null where the
+// language allows none, an object of another script, a number outside of an
+// enum. An object that is gone is no fault (spec §6.1.2 points 1 to 3).
+bool is_sound(const Type &p_type, const Slot *p_container);
+
+// What a typed container of the engine is typed with, for these items.
+struct Tag {
+	int64_t type = Variant::NIL; // NIL: any Variant.
+	StringName class_name;
+	Variant script;
+};
+Tag tag_of(const Type &p_type);
+
+// Turns the value into one for a place that is typed so, as far as the language
+// converts without being asked (spec §6.1.2 point 1); false where it does not.
+bool receive(const Tag &p_tag, Variant &r_value);
+// A copy of the value in which each container is read-only (spec §4.4.4).
+Variant frozen_copy(const Variant &p_value);
+// Whether the object's script is this one or derives from it.
+bool has_script(const godot::Object *p_object, const Variant &p_script);
+
+// The adapter's: a reference of the class to the object, formed with the
+// binding that it has now (spec §6.1.2 point 2), or false where it has none
+// of the class; and the engine class and the script of the class.
+bool lend_reference(const Type &p_class, uint64_t p_object, Slot *r_slots);
+Tag class_tag(const Type &p_class);
+// Whether the script instance is there that a reference was formed with.
+bool binding_holds(uint64_t p_binding);
+
+} // namespace petrichor::library
