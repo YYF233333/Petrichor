@@ -2,7 +2,7 @@
 Runs the cases of tests/cases on the trees that are handed over, by the meaning alone, and
 compares each run with one of the Core-E that is handed over with them.
 
-    lake env lean --run Meaning/Cases.lean TREES CASES
+    lake env lean --run Meaning/CasesMain.lean TREES CASES
 
 TREES has a line for each program (`Handed.line`), CASES is the directory of the programs, as
 tests/cases, or as random_pet.py writes them: a case without results counts for the comparison
@@ -381,19 +381,3 @@ def Verdict.lines (v : Verdict) : List String :=
       | .notRun why => [s!"not compared {at_}: {why}"]
 
 end Meaning.Cases
-
-open Meaning in
-def main (args : List String) : IO UInt32 := do
-  let [trees, dir] := args | IO.eprintln "Cases.lean TREES CASES"; return 2
-  let mut t : Cases.Total := {}
-  for line in (← IO.FS.lines trees) do
-    let (v, h) ← match Handed.read line with
-      | .error e => pure (({ name := (line.take 80).toString, standing := .unread e } : Cases.Verdict), none)
-      | .ok h => match h.files.head? with
-        | none => pure ({ name := h.name, standing := .unread "no file" }, none)
-        | some first => pure (Cases.judge h (← IO.FS.readFile (System.FilePath.mk dir / first.path)), some h)
-    for l in v.lines do IO.println l
-    t := t.add v
-    if let (.accepted, some h) := (v.standing, h) then t := { t with coverage := t.coverage.add h }
-  for l in t.lines do IO.println l
-  return if t.good then 0 else 1
