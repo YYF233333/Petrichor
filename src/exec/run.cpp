@@ -341,16 +341,16 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		NEXT();
 	}
 
-#define PETRICHOR_PRIM(m_name, m_c, m_arity, ...) \
+#define PETRICHOR_OPERAND(m_i) fp[pc[2 + m_i]]
+#define PETRICHOR_PRIM(m_name, m_c, m_arity, m_result, m_k0, m_k1, m_k2) \
 	OP(PRIM_##m_name) { \
-		PETRICHOR_PRIM_##m_arity(m_c); \
+		fp[pc[1]] = PETRICHOR_CALL_##m_arity(m_c, m_result, PETRICHOR_OPERAND, m_k0, m_k1, m_k2); \
 		pc += 2 + m_arity; \
 		NEXT(); \
 	}
-#define PETRICHOR_PRIM_1(m_c) fp[pc[1]] = Slot(m_c(fp[pc[2]]))
-#define PETRICHOR_PRIM_2(m_c) fp[pc[1]] = Slot(m_c(fp[pc[2]], fp[pc[3]]))
 #include "exec/prims.gen.inc"
 #undef PETRICHOR_PRIM
+#undef PETRICHOR_OPERAND
 
 #ifndef PETRICHOR_EXEC_GOTO
 }
@@ -409,7 +409,7 @@ Outcome Task::start(Thread &p_thread) {
 
 bool Image::call_pres_hold(Thread &p_thread) const {
 	for (const CallPre &pre : call_pres) {
-		Slot values[2] = { 0, 0 };
+		Slot values[MAX_PRIM_ARITY] = {};
 		for (size_t i = 0; i < pre.leaves.size(); i++) {
 			const CallPre::Leaf &leaf = pre.leaves[i];
 			if (leaf.storage == NO_FORM) {
@@ -424,7 +424,7 @@ bool Image::call_pres_hold(Thread &p_thread) const {
 			}
 			values[i] = read[0];
 		}
-		if (!(pre.prim ? pre.prim(values[0], values[1]) : values[0])) {
+		if (!(pre.prim ? pre.prim(values) : values[0])) {
 			return false;
 		}
 	}
