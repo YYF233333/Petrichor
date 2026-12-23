@@ -7,14 +7,16 @@ runs tests/editor/project: what somebody sees who writes .pet scripts there
 
     python tests/editor/run.py [godot] --reports
 
-has the editor report on the projects of tests/front/real, whose files are in
-tests/compiler/syntax-inputs, and holds that to what the compiler tests report there. So the
-editor gives the front end what the tests read from the files. Those projects are kept without
-some of their scenes and pictures: the tests take a file that a script names to be there, and
-the editor rightly reports it as missing.
+has the editor report on the projects of tests/front/real, and holds that to what the compiler
+tests report there. So the editor gives the front end what the tests read from the files. The
+projects are put together as real_projects() in tests/compiler/front/project_files.cpp does it:
+the converted scripts of tests/compiler/syntax-inputs, and of the original in thirdparty (or in
+the folder that PETRICHOR_ORIGINALS names) everything but its scripts. The tests take a file
+that a script names to be there; the editor rightly reports one that is missing.
 
-Each project is copied to build/editor with the libraries that `scons library
-target=editor` built, and the editor runs headless at below-normal priority.
+Each project is copied to build/editor-projects with the libraries that `scons library
+target=editor` built, and the editor runs headless. It has the priority of whoever starts this:
+below that of a full machine's other programs, Windows gives it next to no time.
 """
 
 import os
@@ -26,17 +28,43 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GODOT = "C:/godot-official/4.8-stable/Godot_v4.8-stable_win64_console.exe"
 PLUGIN = 'enabled=PackedStringArray("res://addons/checks/plugin.cfg")'
-REAL = {"deck": "deck", "fps": "fps", "breakout": "ring/breakout", "project": "project"}
+REAL = {"deck": "deck_builder_tutorial", "fps": "starter-kit-fps", "ring": "ring", "project": None}
 
 
-def run(godot, source, name, argument):
-    """The exit code of the editor, and the folder of the copy."""
-    project = os.path.join(ROOT, "build", "editor", name)
+def copy_to(name, folder):
+    """The folder of a new copy of a project."""
+    project = os.path.join(ROOT, "build", "editor-projects", name)
     shutil.rmtree(project, ignore_errors=True)
-    shutil.copytree(source, project)
-    checks = os.path.join(ROOT, "tests", "editor", "project")
-    if source != checks:
-        shutil.copytree(os.path.join(checks, "addons"), os.path.join(project, "addons"))
+    shutil.copytree(folder, project)
+    return project
+
+
+def add_original(project, original):
+    """What the original has besides its scripts, whose converted ones are there already."""
+    scripts = []
+    for folder, _, files in os.walk(project):
+        if "project.godot" in files:
+            os.remove(os.path.join(folder, "project.godot"))  # The original has one, maybe further up.
+        inside = os.path.relpath(folder, project).replace(os.sep, "/")
+        scripts += [(inside + "/" + file).removeprefix("./")[: -len(".pet")] for file in files if file.endswith(".pet")]
+    shutil.copytree(original, project, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git", ".godot", "*.gd", "*.cs", "*.gd.uid", "*.cs.uid"))
+    for folder, _, files in os.walk(project):
+        for file in files:
+            if file.endswith((".tscn", ".tres", ".godot")):
+                path = os.path.join(folder, file)
+                with open(path, "rb") as source:
+                    text = source.read()
+                for script in scripts:
+                    text = text.replace(f'res://{script}.gd"'.encode(), f'res://{script}.pet"'.encode())
+                with open(path, "wb") as out:
+                    out.write(text)
+
+
+def run(godot, project, argument):
+    """The exit code of the editor."""
+    checks = os.path.join(ROOT, "tests", "editor", "project", "addons", "checks")
+    if not os.path.exists(os.path.join(project, "addons", "checks")):
+        shutil.copytree(checks, os.path.join(project, "addons", "checks"))
         with open(os.path.join(project, "project.godot"), "a", encoding="utf-8", newline="\n") as settings:
             settings.write(f"\n[editor_plugins]\n\n{PLUGIN}\n")
     libraries = os.path.join(ROOT, "tests", "exec", "project")
@@ -48,31 +76,37 @@ def run(godot, source, name, argument):
     os.makedirs(os.path.join(project, ".godot"))
     with open(os.path.join(project, ".godot", "extension_list.cfg"), "w", encoding="utf-8", newline="\n") as out:
         out.write("res://petrichor.gdextension\n")
-    flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 0
-    return subprocess.run([godot, "--headless", "--editor", "--path", project, "--", argument], timeout=600, creationflags=flags).returncode, project
+    return subprocess.run([godot, "--headless", "--editor", "--path", project, "--", argument], timeout=600).returncode
 
 
-def missing(source, line):
+def missing(project, line):
     """Whether the line reports a file that is indeed not in the project."""
     named = re.search(r': no_file at `\("res://([^"]*)"\)`', line)
-    return named and not os.path.exists(os.path.join(source, named.group(1)))
+    return named and not os.path.exists(os.path.join(project, named.group(1)))
 
 
 def reports(godot):
     different = 0
-    for name, folder in REAL.items():
-        source = os.path.join(ROOT, "tests", "compiler", "syntax-inputs", *folder.split("/"))
-        code, project = run(godot, source, name, "--reports")
+    for name, original in REAL.items():
+        project = copy_to(name, os.path.join(ROOT, "tests", "compiler", "syntax-inputs", name))
+        if original:
+            folder = os.path.join(os.environ.get("PETRICHOR_ORIGINALS", os.path.join(ROOT, "thirdparty")), original)
+            if not os.path.exists(os.path.join(folder, "project.godot")):
+                print(f"{name}: {folder} is empty (git submodule update --init)")
+                different += 1
+                continue
+            add_original(project, folder)
+        code = run(godot, project, "--reports")
         with open(os.path.join(ROOT, "tests", "front", "real", name + ".txt"), encoding="utf-8") as file:
             expected = file.read().splitlines()[1:]
         with open(os.path.join(project, "reports.txt"), encoding="utf-8") as file:
             lines = file.read().splitlines()
-        found = [line for line in lines if not missing(source, line)]
+        found = [line for line in lines if not missing(project, line)]
         for line in sorted(set(expected) - set(found)):
             print(f"{name}: only in the tests: {line}")
         for line in sorted(set(found) - set(expected)):
             print(f"{name}: only in the editor: {line}")
-        print(f"{name}: exit {code}, {len(found)} reports, and {len(lines) - len(found)} of files that are not kept here")
+        print(f"{name}: exit {code}, {len(found)} reports, and {len(lines) - len(found)} of missing files")
         different += code != 0 or set(expected) != set(found)
     return int(different > 0)
 
@@ -81,7 +115,7 @@ def main(argv):
     godot = next((a for a in argv if not a.startswith("--")), GODOT)
     if "--reports" in argv:
         return reports(godot)
-    return run(godot, os.path.join(ROOT, "tests", "editor", "project"), "checks", "--checks")[0]
+    return run(godot, copy_to("checks", os.path.join(ROOT, "tests", "editor", "project")), "--checks")
 
 
 if __name__ == "__main__":
