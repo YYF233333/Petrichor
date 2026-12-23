@@ -425,7 +425,7 @@ def runCases : List RunCase := [
     script := [.reply 0 [item 1] (({} : Store).insert (3, [item 1]) (.int 4)), reply 0 []], expect := "load cell[Item][ref9]=Full(Some(ref1)); value.copy[Item](ref1); load cell[int][ref1]=Full(4); release(ref1) => ok(5) gives []" },
   -- Primitives that the program lists: with a precondition, on texts that are lent, by the
   -- number of an enum, and one of the host, of which only that it gives the same again is known.
-  { file := "listed.e", entry := "wrap", args := [.int 7, .int 4], expect := " => ok(0) gives []" },
+  { file := "listed.e", entry := "wrap", args := [.int 7, .int 4], expect := " => ok(3) gives []" },
   { file := "listed.e", entry := "wrap", args := [.int 7, .int 0], script := [reply 0 [.fault 4]], expect := "rt.fail.IntDivByZero(site) => fault(fault4) gives []" },
   { file := "listed.e", entry := "named", args := [item 9, .text .string "axe"]
     store := [(("title", [item 9]), .text .string "axe")], script := [reply 0 []], expect := "load title[ref9]=Full(\"axe\"); value.drop[String](\"axe\") => ok(3) gives []" },

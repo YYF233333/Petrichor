@@ -20,7 +20,7 @@ func let_go(all: Array[Enemy]) -> void:
 			enemy.queue_free()
 
 
-#> 6.1.2.2f 4.2.2.2b: a loop hands over an object that is gone, as a variable does
+#> 6.1.2.2g 4.2.2.2b: a loop hands over an object that is gone, as a variable does
 #> needs Godot
 #> call loop()
 #>   hit, 2
@@ -36,7 +36,7 @@ func let_go(all: Array[Enemy]) -> void:
 	let_go(all)
 
 
-#> 6.1.2.2f 4.5.1a 4.4.2g: so does an index, and the item is still the one that it was
+#> 6.1.2.2g 4.5.1a 4.4.2g: so does an index, and the item is still the one that it was
 #> needs Godot
 #> call by_index()
 #>   false true false
@@ -47,7 +47,7 @@ func let_go(all: Array[Enemy]) -> void:
 	let_go(all)
 
 
-#> 6.1.2.2f 4.2.2.2b: using it is the error
+#> 6.1.2.2g 4.2.2.2b: using it is the error
 #> needs Godot
 #> call used()
 #>   ! BindingTerminated at `all[1].hp`
@@ -57,7 +57,7 @@ func let_go(all: Array[Enemy]) -> void:
 	print(all[1].hp)
 
 
-#> 6.1.2.2f 4.5.1f1 4.5.1f3: the usual ways to clean such an array
+#> 6.1.2.2g 4.5.1f1 4.5.1f3: the usual ways to clean such an array
 #> needs Godot
 #> call cleaned()
 #>   2
@@ -69,3 +69,71 @@ func let_go(all: Array[Enemy]) -> void:
 	all.erase(lost)
 	print(all.size(), " ", all.has(lost))
 	let_go(all)
+
+
+#> 6.1.2.2g1 6.1.2.2g2 3.1.3: what it was is no longer known, so no test finds its class, and what needs its script fails
+#> needs Godot
+#> call unknown()
+#>   false None true
+#> call its_method()
+#>   ! BindingTerminated at `all[1].hit`
+@reflect func unknown() -> void:
+	var all := three()
+	var second := all[1]
+	var node: Node = second
+	print(node is Enemy, " ", node as Enemy, " ", node == all[1])
+	let_go(all)
+
+@reflect func its_method() -> void:
+	var all := three()
+	let_go(all)
+	var f := all[1].hit
+	print(f == f)
+
+
+#> 6.1.2.3b 6.1.2.2g: a key that is gone is handed over as an item is
+#> needs Godot
+#> call keys()
+#>   true
+#>   false
+#>   true
+@reflect func keys() -> void:
+	var all := three()
+	var hits: Dictionary[Enemy, int] = {}
+	var second := Enemy.new()
+	hits[all[0]] = 1
+	hits[second] = 2
+	hits[all[2]] = 3
+	second.free()
+	for enemy in hits:
+		print(is_instance_valid(enemy))
+	let_go(all)
+
+
+#> 6.1.2.1d 6.3.2.1: a call by name hands over as the host does: a list with an object that is gone, but not that object by itself
+#> needs Godot
+#> call handed_over()
+#>   3 items, 2 there
+#> call alone()
+#>   ! CallFailed at `call("one", all[1])`
+@reflect func handed_over() -> void:
+	var all := three()
+	call("count", all)
+	let_go(all)
+
+@reflect func alone() -> void:
+	var all := three()
+	var gone := all[1]
+	let_go(all)
+	call("one", all[1])
+	print(gone)
+
+@reflect func count(enemies: Array[Enemy]) -> void:
+	var there := 0
+	for enemy in enemies:
+		if is_instance_valid(enemy):
+			there += 1
+	print(enemies.size(), " items, ", there, " there")
+
+@reflect func one(enemy: Enemy) -> void:
+	print("entered ", enemy)
