@@ -20,6 +20,36 @@ does start axis; wait; read size 0; raise IndexOutOfRange at `rows[-1]`
 gives fault; the task goes to the finisher with rows
 by   5.3.2: a task body hands over what it still holds
 
+case copy-path script.A.func.bump
+with rows = [(1, 2)]; axis gives 0
+does start axis; wait; read size 1; read rows[0] = (1, 2); write rows[0] = (4, 2); drop the task
+gives ok()
+by   4.3.2 point 2
+
+case copy-path script.A.func.bump
+with rows = [(1, 2)]; while it waits, rows is made read-only; axis gives 0
+does start axis; wait; read size 1; read rows[0] = (1, 2); raise ReadOnly at `rows[-1]`
+gives fault; the task goes to the finisher with rows
+by   4.4.4 point 2: a read-only array can be read, and only the write fails; 4.1.3 point 1: the write is a step of its own, at its link of the chain
+
+case copy-path script.A.func.bump
+with rows = [(1, 2)]; while it waits, rows becomes [(9, 9), (20, 21)], then bump is cancelled with REQUESTED
+does start axis; wait
+gives stop(reason0), REQUESTED; the task goes to the finisher with rows, which keeps [(9, 9), (20, 21)]
+by   4.3.2 point 2: nothing of the place is read before the last index is there; 5.3.2: axis, a task of bump's, is stopped first with the same reason, then what bump holds is released, the task before rows; 5.3.4 point 1: who waits for bump is cancelled with REQUESTED
+
+case copy-path script.A.func.bump
+with rows = [(1, 2)]; axis, as it starts, has bump cancelled with REQUESTED
+does start axis
+gives stop(reason0), REQUESTED; the task goes to the finisher with rows, which keeps [(1, 2)]
+by   5.3.2 point 1: a task that is stopped while it runs looks at that when a call of its own comes back, here axis(), before it waits
+
+case copy-path script.A.func.bump
+with rows = [(1, 2)]; axis gives 0 when 1024 calls are active on the thread
+does start axis; wait; raise CallDepth at `await axis()`
+gives fault; the task goes to the finisher with rows, which keeps [(1, 2)]
+by   4.1.3 point 2: the body is not entered again, and the one that woke it goes on
+
 case late-index script.A.func.bump
 with a = [10, 20]; t gives Ok(5)
 does wait for t; calls = calls + 1; read size 2; read a[1] = 20; write a[1] = 25
