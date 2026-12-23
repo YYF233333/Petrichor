@@ -126,8 +126,9 @@ std::string dump(const wire::Saved &p_saved, ProjectFiles &p_project) {
 	}
 	for (const wire::SavedObject &object : p_saved.objects) {
 		if (object.path) {
-			// Of two that claim one name, `Saved` does not say who has it.
-			const bool alone = std::none_of(p_saved.objects.begin(), p_saved.objects.end(), [&](const wire::SavedObject &p_other) { return &p_other != &object && p_other.path && object.owner && p_other.owner == object.owner && name_of(p_other) == name_of(object) && marked(p_other); });
+			// Of two that claim one name, or have, `Saved` does not say who got it.
+			const auto claims = [](const wire::SavedObject &p_other) { return std::any_of(p_other.given.begin(), p_other.given.end(), [](const wire::SavedValue &p_given) { return p_given.name == "unique_name_in_owner"; }); };
+			const bool alone = std::none_of(p_saved.objects.begin(), p_saved.objects.end(), [&](const wire::SavedObject &p_other) { return &p_other != &object && p_other.path && object.owner && p_other.owner == object.owner && name_of(p_other) == name_of(object) && claims(p_other); });
 			const char *unique = !marked(object) ? "" : (alone ? " unique" : " unique?");
 			text << "node " << *object.path << ' ' << p_project.tables().names.text(p_project.tables().names.at(object.cls.native)) << ' ' << (object.cls.script ? class_name(*object.cls.script, p_project) : "-") << " owner " << path(object.owner) << unique << '\n';
 		}
@@ -284,7 +285,7 @@ TEST_CASE("paths lead to nodes as in the engine") {
 	CHECK(scene.nodes("a.pet", "./Second/../First/.") == "Node ");
 	CHECK(scene.nodes("a.pet", "%Second/Inner") == "Label ");
 	CHECK(scene.nodes("a.pet", "Second/%Second") == "Sprite2D ");
-	CHECK(scene.nodes("a.pet", "%First") == "not in res://base.tscn not in res://main.tscn ");
+	CHECK(scene.nodes("a.pet", "%First") == "not in res://main.tscn ?");
 	CHECK(scene.nodes("a.pet", "") == "not in res://base.tscn not in res://main.tscn ");
 	// What stands above base.tscn alone is not known.
 	CHECK(scene.nodes("a.pet", "..") == "Control ?");
@@ -296,6 +297,28 @@ TEST_CASE("paths lead to nodes as in the engine") {
 	CHECK(scene.nodes("a.pet", "/root/Music") == "AudioStreamPlayer ");
 	CHECK(scene.nodes("a.pet", "/root/Main/One/First") == "Node ");
 	CHECK(scene.nodes("a.pet", "/root/Later") == "?");
+}
+
+TEST_CASE("a unique name that a scene lacks can be one of the scene around it") {
+	const std::string paddle = "[gd_scene format=3]\n\n[ext_resource type=\"Script\" path=\"res://paddle.pet\" id=\"1\"]\n\n[node name=\"Paddle\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n\n[node name=\"Body\" type=\"Sprite2D\" parent=\".\"]\n";
+	const auto around = [](const std::string &p_icon) {
+		return "[gd_scene format=3]\n\n[ext_resource type=\"PackedScene\" path=\"res://paddle.tscn\" id=\"1\"]\n\n[node name=\"Game\" type=\"Node\"]\n\n[node name=\"Paddle\" parent=\".\" instance=ExtResource(\"1\")]\n\n[node name=\"Icon\" type=\"" + p_icon + "\" parent=\".\"]\nunique_name_in_owner = true\n";
+	};
+	const FileBytes files = {
+		{ "paddle.pet", "extends Node2D\n" },
+		{ "paddle.tscn", paddle },
+		{ "game.tscn", around("TextureRect") },
+		{ "other.tscn", around("Label") },
+	};
+	Scene scene(files);
+	CHECK(scene.nodes("paddle.pet", "%Icon") == "TextureRect Label ?");
+	// In paddle.tscn alone nobody knows, and the two around it lack it.
+	CHECK(scene.nodes("paddle.pet", "%Lives") == "not in res://game.tscn not in res://other.tscn ?");
+	CHECK(scene.nodes("paddle.pet", "Body/%Icon") == "not in res://game.tscn not in res://other.tscn not in res://paddle.tscn ");
+	// Opened by itself it has no scene around it.
+	FileBytes entry = files;
+	entry["project.godot"] = "[application]\n\nrun/main_scene=\"res://paddle.tscn\"\n";
+	CHECK(Scene(entry).nodes("paddle.pet", "%Icon") == "TextureRect Label not in res://paddle.tscn ");
 }
 
 TEST_CASE("a scene that cannot be read takes nothing from the others") {
@@ -452,6 +475,33 @@ TEST_CASE("scenes that the environment names are written down") {
 					 << dump(saved, project);
 				scenes++;
 				partial += saved.partial_;
+			}
+		}
+		// What get_node() gives by a path from the nodes with a script, in all scenes.
+		text << "scene paths\n";
+		for (const petrichor::compiler::base::FileId id : project.state().snapshot().files()) {
+			const std::string name(project.tables().paths.text(id));
+			for (const char *asked : { "%Same", "%N1", "%N2", "%N3", "N1/%Same" }) {
+				if (std::filesystem::path(name).extension() == ".gd") {
+					const auto answer = project.facts().parts().scenes->nodes(wire::ClassRef{ wire::ClassRef::Script{ { id.index(), 0 } } }, asked, NoItems());
+					const wire::Nodes &nodes = std::get<0>(answer);
+					std::set<std::string> hits;
+					for (const wire::NodeClass &hit : nodes.hits) {
+						hits.insert(std::string(project.tables().names.text(project.tables().names.at(hit.native))) + " " + (hit.script ? class_name(*hit.script, project) : "-"));
+					}
+					std::set<std::string> missing;
+					for (const uint32_t file : nodes.missing) {
+						missing.insert(std::string(project.tables().paths.text(project.tables().paths.at(file))));
+					}
+					text << "path " << asked << " by " << name << ':';
+					for (const std::string &hit : hits) {
+						text << ' ' << hit << ',';
+					}
+					for (const std::string &file : missing) {
+						text << " not in " << file;
+					}
+					text << (nodes.unknown ? " ?\n" : "\n");
+				}
 			}
 		}
 		MESSAGE(path << ": " << scenes << " scenes, " << partial << " of them not in full");

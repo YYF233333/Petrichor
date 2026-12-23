@@ -1,24 +1,68 @@
-105 files, 3750 calls, 160 made again
+105 files, 5034 calls, 212 made again
 language/accessor_check.pet:20: misplaced at `async`: "set" cannot be async. Move the part that waits into an async function, and start it with ".detach()".
+language/container_check.pet:290: no_member at `get_name`: "signal(int)" has no "get_name".
+language/container_check.pet:299: not_by_name at `"tally"`: The engine finds "tally" by its name only if it is marked @reflect.
+language/container_check.pet:300: not_by_name at `"bump"`: The engine finds "bump" by its name only if it is marked @reflect.
+language/container_check.pet:302: no_operator at `==`: "==" does not take "Callable" and "func(int) -> void".
+language/container_check.pet:302: not_by_name at `"pinged"`: The engine finds "pinged" by its name only if it is marked @reflect.
+language/container_check.pet:302: no_operator at `==`: "==" does not take "Signal" and "signal()".
+language/container_check.pet:332: mismatch at `root`: Expected "Variant", found "Twig".
+language/container_check.pet:525: not_writable at `corners`: A constant cannot be changed.
+language/container_check.pet:790: no_common_type at `(emit_signal, &"relayed")`: "Error" and "StringName" have no type in common. Write the type that is meant.
+language/container_check.pet:800: overload at `(two)`: No form of this takes "Callable".
+language/container_check.pet:802: mismatch at `two`: Expected "func(int) -> bool", found "Callable".
+language/container_check.pet:804: mismatch at `one`: Expected "func(int, int) -> int", found "Callable".
+language/container_check.pet:806: mismatch at `two`: Expected "func(int) -> bool", found "Callable".
+language/container_check.pet:808: mismatch at `two`: Expected "func(int) -> bool", found "Callable".
+language/container_check.pet:810: mismatch at `one`: Expected "func(int, int) -> bool", found "Callable".
+language/container_check.pet:812: mismatch at `one`: Expected "func(int, int) -> bool", found "Callable".
+language/container_check.pet:814: mismatch at `two`: Expected "func(int) -> bool", found "Callable".
+language/container_check.pet:816: mismatch at `two`: Expected "func(int) -> bool", found "Callable".
+language/container_check.pet:826: mismatch at `engine`: Expected "func(int) -> bool", found "Callable".
+language/container_check.pet:828: overload at `(own)`: No form of this takes "Callable".
+language/container_check.pet:834: mismatch at `less`: Expected "func(int, int) -> bool", found "Callable".
+language/container_check.pet:835: overload at `(test)`: No form of this takes "Callable".
+language/container_check.pet:835: mismatch at `test`: Expected "func(int) -> bool", found "Callable".
+language/container_check.pet:835: mismatch at `add`: Expected "func(int, int) -> int", found "Callable".
+language/container_check.pet:835: mismatch at `test`: Expected "func(int) -> bool", found "Callable".
+language/container_check.pet:835: mismatch at `test`: Expected "func(int) -> bool", found "Callable".
+language/container_check.pet:835: mismatch at `less`: Expected "func(int, int) -> bool", found "Callable".
+language/container_check.pet:835: mismatch at `test`: Expected "func(int) -> bool", found "Callable".
+language/container_check.pet:835: mismatch at `test`: Expected "func(int) -> bool", found "Callable".
 language/coroutine_check.pet:31: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
 language/coroutine_check.pet:34: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
 language/coroutine_check.pet:37: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
 language/coroutine_check.pet:91: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
+language/cycle_board.pet:5: no_member at `new`: "Script" has no "new". If it is one of your own classes, test for that first, as in "if x is Player:".
+language/endless_default.pet:8: mismatch at `Link()`: Expected "Variant", found "Link".
+language/export_check.pet:13: lacks at `order`: The inspector cannot edit "Order", so it cannot be exported.
 language/export_check.pet:14: lacks at `Order`: The inspector cannot edit "Order", so it cannot be exported.
+language/export_revert.pet:17: lacks at `order`: The inspector cannot edit "Order", so it cannot be exported.
 language/export_revert.pet:18: lacks at `Order`: The inspector cannot edit "Order", so it cannot be exported.
 language/export_revert.pet:19: lacks at `Hit?`: The inspector cannot edit "Hit?", so it cannot be exported.
 language/export_revert.pet:20: lacks at `Result[int, String]`: The inspector cannot edit "Result[int, String]", so it cannot be exported.
 language/export_revert.pet:21: lacks at `Result[int?, String]`: The inspector cannot edit "Result[int?, String]", so it cannot be exported.
+language/freed_ref_check.pet:23: mismatch at `Holder(n = held)`: Expected "Variant", found "Holder".
 language/gd_view_check.pet:6: undeclared at `GdViewBase`: There is no type "GdViewBase" here.
 language/gd_view_check.pet:9: undeclared at `GdViewBase`: There is no type "GdViewBase" here.
 language/gd_view_check.pet:13: undeclared at `GdViewBase`: There is no type "GdViewBase" here.
 language/gd_view_check.pet:17: undeclared at `GdViewBase`: There is no type "GdViewBase" here.
 language/gd_view_check.pet:25: undeclared at `GdViewBase`: There is no type "GdViewBase" here.
 language/gd_view_check.pet:31: undeclared at `GdViewBase`: There is no type "GdViewBase" here.
+language/gd_view_check.pet:32: undeclared at `GdViewBase`: There is no type "GdViewBase" here.
 language/gd_view_check.pet:35: undeclared at `GdViewChild`: There is no type "GdViewChild" here.
+language/gd_view_check.pet:36: undeclared at `GdViewChild`: There is no type "GdViewChild" here.
 language/gd_view_check.pet:38: undeclared at `GdViewBase`: There is no type "GdViewBase" here.
+language/gd_view_check.pet:39: undeclared at `GdViewBase`: There is no type "GdViewBase" here.
 language/gd_view_check.pet:43: no_file at `("preload_unit.gd")`: There is no file "preload_unit.gd".
+language/gd_view_check.pet:43: no_file at `"preload_unit.gd"`: There is no file "preload_unit.gd".
+language/gd_view_check.pet:47: undeclared at `GdViewBase`: "GdViewBase" is not declared here.
+language/gd_view_check.pet:49: no_file at `"preload_unit.gd"`: There is no file "preload_unit.gd".
+language/gd_view_check.pet:56: undeclared at `GdViewBase`: "GdViewBase" is not declared here.
+language/gd_view_check.pet:56: undeclared at `GdViewBase`: "GdViewBase" is not declared here.
+language/gd_view_check.pet:56: no_member at `cell`: "Script" has no "cell". If it is one of your own classes, test for that first, as in "if x is Player:".
 language/gd_view_check.pet:76: undeclared at `GdViewBase`: There is no type "GdViewBase" here.
+language/inherit_caller.pet:17: not_pub at `_ready`: "_ready" is not pub, so only its own file and classes that extend "InheritBase" can use it.
 language/inherit_child.pet:16: override at `map`: "map" overrides a function that takes "int", so "value" cannot ask for "int?".
 language/inherit_child.pet:33: override at `kept`: "kept" overrides a function that takes "Node?", so "value" cannot ask for "Node??".
 language/inherit_child.pet:35: override at `found`: "found" overrides a function that returns "Node??", so it cannot return "Node?".
@@ -29,7 +73,33 @@ language/inherit_child.pet:43: override at `deep_count`: "deep_count" overrides 
 language/inherit_child.pet:45: override at `counted`: "counted" overrides a function that takes "int?", so "value" cannot ask for "int??".
 language/inherit_child.pet:47: override at `layer_hit`: "layer_hit" overrides a function that returns "InheritBase.LayerHit??", so it cannot return "InheritBase.LayerHit?".
 language/inherit_child.pet:49: override at `layer_maker`: "layer_maker" overrides a function that returns "(func() -> int)??", so it cannot return "(func() -> int)?".
+language/lambda_check.pet:103: mismatch at `at.call([1], 3)`: Expected "int", found "Variant".
+language/lambda_check.pet:404: mismatch at `g`: Expected "func(int) -> int", found "Callable".
+language/lambda_check.pet:405: mismatch at `g`: Expected "func(int) -> int", found "Callable".
+language/lambda_check.pet:407: mismatch at `a[0].call(1)`: Expected "int", found "Variant".
+language/lambda_check.pet:407: mismatch at `d[1].call(3)`: Expected "int", found "Variant".
+language/lambda_check.pet:419: mismatch at `g`: Expected "func(int) -> int", found "Callable".
+language/lambda_check.pet:421: mismatch at `a[0].call(1)`: Expected "int", found "Variant".
+language/lambda_check.pet:421: mismatch at `d[1].call(3)`: Expected "int", found "Variant".
+language/language_check.pet:304: undeclared at `Registered`: "Registered" is not declared here.
+language/must_assign_creator.pet:10: named_arg at `target`: Only structs and enum values take arguments by name. Write the value alone.
+language/preload_exported.pet:4: no_member at `ran`: "Script" has no "ran". If it is one of your own classes, test for that first, as in "if x is Player:".
+language/preload_typed.pet:4: no_member at `ran`: "Script" has no "ran". If it is one of your own classes, test for that first, as in "if x is Player:".
+language/preload_valued.pet:4: no_member at `ran`: "Script" has no "ran". If it is one of your own classes, test for that first, as in "if x is Player:".
+language/rest_check.pet:33: not_by_name at `"joined"`: The engine finds "joined" by its name only if it is marked @reflect.
+language/rest_check.pet:42: mismatch at `hear`: Expected "func(int, String) -> void", found "func(int, ...Array[Variant]) -> void".
+language/rest_check.pet:44: mismatch at `hear`: Expected "func(int, String) -> void", found "func(int, ...Array[Variant]) -> void".
 language/static_child.pet:11: inherited at `label`: "StaticCheck", which this class extends, already has "label". Choose another name.
+language/struct_check.pet:212: mismatch at `saved`: Expected "Variant", found "Saved".
+language/values_check.pet:296: no_file at `"icons/annotation.svg"`: There is no file "icons/annotation.svg".
+language/values_check.pet:365: not_iterable at `[0]`: "for" cannot go through "Variant".
+language/values_check.pet:365: not_iterable at `[0]`: "for" cannot go through "Variant".
+language/values_check.pet:407: no_member at `instantiate`: "PackedScene[res://language/nodes_check.pet]?" has no "instantiate".
+language/values_check.pet:447: no_member at `get_object`: "signal()" has no "get_object".
+language/variant_check.pet:110: mismatch at `Hit(damage = 3)`: Expected "Variant", found "Hit".
+language/export_base.tscn:7: mismatch at `hit`: Expected "ExportCheck.Hit", found "Dictionary".
+language/export_base.tscn:8: mismatch at `order`: Expected "ExportCheck.Order", found "Dictionary".
 language/export_base.tscn:9: mismatch at `later`: Expected "ExportCheck.Order", found "Dictionary".
+language/export_derived.tscn:6: mismatch at `hit`: Expected "ExportCheck.Hit", found "Dictionary".
 language/inherit_base.tscn:7: not_by_name at `_entered`: A scene can only connect to a function marked @reflect. Add @reflect to "_entered" in "InheritBase".
 language/inherit_leaf.tscn:8: not_by_name at `tick`: A scene can only connect a signal marked @reflect. Add @reflect to "tick" in "InheritBase".

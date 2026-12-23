@@ -76,9 +76,11 @@ def parseValues (p : Program) (ts : List TyId) (texts : List String) : Option (L
   (ts.zip texts).mapM fun (t, s) => parseValue p t s
 
 def addSlot (p : Program) (store : Store) (slot : String) : Option Store := do
-  let [name, rest] := slot.splitOn "[" | none
-  let [keys, value] := rest.splitOn "]=" | none
-  let i ← p.storages.findIdx? (·.name == name)
+  -- The family's type arguments can have brackets, its locators cannot.
+  let [family, value] := slot.splitOn "]=" | none
+  let parts := family.splitOn "["
+  let i ← p.storages.findIdx? (familyText p · == "[".intercalate parts.dropLast)
+  let keys ← parts.getLast?
   let s ← p.storages[i]?
   return store.insert (UInt32.ofNat i, ← parseValues p s.locators.toList (splitItems keys)) (← parseValue p s.content value)
 

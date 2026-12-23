@@ -22,7 +22,7 @@ private theorem load_plan (S : Setting cx ke T W eid es)
     (hb : ke.blocks[fr.block]? = some blk) (hpc : fr.pc = 0)
     (hy : evalAtom fr.env (.var y) = some (.handle t))
     {sto : Storage} (hsto : cx.sig.storages[s.toNat]? = some sto) (hpre : sto.pres = [])
-    (hss : blk.stmts = #[.load pl (slotTy cx.sig s) (opRef sto.name s) #[.var y]]) (hpl : pl ∉ c.live) :
+    (hss : blk.stmts = #[.load pl (slotTy cx.sig s) (opRef sto.name s sto.targs) #[.var y]]) (hpl : pl ∉ c.live) :
     let v := oldAt st.store (planKey s t)
     ∃ f, tK (kprog cx es) h ({ ks with stack := [fr] }, tr) =
         ({ ks with stack := [f] }, tr ++ [.load s [.handle t] v]) ∧
@@ -30,7 +30,7 @@ private theorem load_plan (S : Setting cx ke T W eid es)
       Agrees cx ke T W eid σ { st with loans := st.loans ++ v.tokens } c f vs ∧
       PlanRel (Match.ctx σ st c f) n next ∧ evalAtom f.env (.var pl) = some v := by
   let v := oldAt st.store (planKey s t)
-  have hm : Stmt.load pl (slotTy cx.sig s) (opRef sto.name s) #[.var y] ∈ blk.stmts.toList := by simp [hss]
+  have hm : Stmt.load pl (slotTy cx.sig s) (opRef sto.name s sto.targs) #[.var y] ∈ blk.stmts.toList := by simp [hss]
   have hp : pl.toNat < fr.env.size := by
     rw [A.envSize]
     exact (S.lowered.binds _ _ hb).2.1 _ hm

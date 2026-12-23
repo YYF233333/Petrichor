@@ -27,6 +27,7 @@ open Front (HostMember)
 its name with the node that writes it. -/
 structure Given extends Engine.Arg where
   name : Option (NameId × UInt32) := none
+  lambda : Bool := false
   deriving Inhabited
 
 /-! ## What it goes to -/
@@ -329,7 +330,8 @@ def callee (c : Cx) (n base : UInt32) (on : Option UInt32) (super damaged : Bool
 becomes what its place wants, or waits where the signature is not chosen yet. -/
 def argument (c : Cx) (n : UInt32) (i : Nat) (g : Given) (m : Step) : Step :=
   let goal : Judge St (Option View) := do
-    return ((← look (.callee n)).param i (g.name.map (·.1))).filter fun t => t ≠ .void && Infer.settled t.ty
+    -- A lambda can do with the types that are known, as with the `int` of `func(int) -> U`.
+    return ((← look (.callee n)).param i (g.name.map (·.1))).filter fun t => t ≠ .void && (g.lambda || Infer.settled t.ty)
   (Step.want g.node goal).seq <| m.seq <|
     (Step.tells do ByName.argument c n i g.toArg (← look (.callee n)).meant).seq <|
     .by_ g.node n (fun k => if k.waits && !k.alone then .mark g.node else c.value g.node) fun k {v s r} h => by
@@ -357,7 +359,12 @@ def candidates (c : Cx) (n : UInt32) (spot : CoreK.Spot) (on : Option Ty) (ss : 
       if count = 0 then pure (some known)
       else
         let opened := known ++ (List.range count).map fun i => Infer.opened n (known.length + i)
-        let tells := Infer.ofAll n (Builtin.spread e.rest (e.params opened) ss.length) ss
+        -- What is compared with a known type is one of it, if nothing else tells: `xs.find([])`.
+        let like := e.asks.filterMap fun
+          | .equals a b => if known.length ≤ a && b < known.length then some (Infer.Tell.to_ a (known.getD b .void))
+            else if known.length ≤ b && a < known.length then some (Infer.Tell.to_ b (known.getD a .void)) else none
+          | _ => none
+        let tells := Infer.ofAll n (Builtin.spread e.rest (e.params opened) ss.length) ss ++ like
         if es.isEmpty then do
           let goal ← look (.goal n)
           let tells := match goal with

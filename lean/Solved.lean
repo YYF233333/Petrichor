@@ -31,6 +31,7 @@ import Problems.Table.Ways
 import Problems.Table.Tests
 import Problems.Table.Lives
 import Problems.Table.Flow
+import Problems.Table.Admitted
 import Problems.Table.Places
 import Problems.Table.Loops
 import Problems.Table.Bodies
@@ -38,6 +39,7 @@ import Problems.Table.Calls
 import Problems.Table.Engine
 import Problems.Table.ByName
 import Problems.Table.Function
+import Problems.Table.Lambda
 import Problems.Table.Operators
 import Problems.Table.Constants
 import Problems.Table.Fold

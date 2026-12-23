@@ -41,8 +41,9 @@ public:
 	// From the text alone, with the parser's errors. It must not count as an answer: reports
 	// that come late would go to a caller that throws them away, and nothing would ask again.
 	godot::Dictionary validate_text(const godot::String &p_path, const godot::String &p_text);
-	// Every report of the project, with those of each script together: a line for each, with
-	// its path, line and code, what stands at its place, and the message. It waits for all.
+	// Every report of the project, first of the scripts, then of the settings, scenes and
+	// resources: a line for each, with its path, line and code, what stands at its place, and
+	// the message. It waits for all.
 	std::string check_all();
 	// For the tests, a check that takes long: from now on none begins. With false they go on,
 	// and all that were asked for have ended when it returns.

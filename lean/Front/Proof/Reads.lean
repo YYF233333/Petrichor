@@ -590,6 +590,7 @@ theorem enumHasZero_back (e : EnumRef) (z : w.hier.enumHasZero e = true) : v.hie
         · cases e : v.item (.const x) with
           | failed => rfl
           | value y => simp [Item.failed, e] at g
+          | loose => simp [Item.failed, e] at g
     · rw [b] at z; cases z
 
 /-! ### `Finite` -/

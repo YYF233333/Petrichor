@@ -116,7 +116,8 @@ def main(folder, seed, count):
     folder.mkdir(parents=True, exist_ok=True)
     rng = random.Random(int(seed))
     write = lambda name, text: (folder / name).write_text(text, encoding="utf-8", newline="\n")
-    write("project.godot", 'config_version=5\n\n[application]\n\nconfig/name="random"\n')
+    main_scene = f"s{rng.randrange(int(count)):03}.tscn"
+    write("project.godot", f'config_version=5\n\n[application]\n\nconfig/name="random"\nrun/main_scene="res://{main_scene}"\n')
     for name, base in SCRIPTS.items():
         write(f"{name}.gd", f"extends {base}\n")
     before = []

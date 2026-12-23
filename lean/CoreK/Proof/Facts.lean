@@ -117,7 +117,7 @@ theorem ticket_facts (h : ∀ k, k < p.types.size → (match p.kindOf (UInt32.of
 
 theorem pending_noIface (h : p.pending = none) (n : String) : p.isIface n = false := by
   simp only [Program.pending, List.head?_eq_none_iff, List.append_eq_nil_iff, List.flatMap_eq_nil_iff] at h
-  have hd := h.1.1.1.1.2
+  have hd := h.1.1.2
   unfold Program.isIface
   rw [Array.any_eq_false']
   intro d hm

@@ -102,6 +102,7 @@ public:
 			return base == 2 ? p_char == '0' || p_char == '1' : is_digit(p_char) || (base == 16 && ((p_char >= 'a' && p_char <= 'f') || (p_char >= 'A' && p_char <= 'F')));
 		};
 		bool misplaced = false; // Reported once a number.
+		bool refused = false; // A point that the number cannot have.
 		const auto take_digits = [&]() {
 			bool after_digit = false;
 			while (digit(peek()) || peek() == '_') {
@@ -124,6 +125,7 @@ public:
 				take_digits();
 			} else {
 				error(at, at + 1, std::string("Cannot use a decimal point in a ") + (base == 16 ? "hexadecimal" : "binary") + " number.", code::NUMBER);
+				refused = true;
 			}
 		}
 		if (base == 10 && (peek() == 'e' || peek() == 'E')) {
@@ -141,10 +143,19 @@ public:
 		}
 		if (point && peek() == '.' && peek(1) != '.') {
 			error(at, at + 1, "Cannot use a decimal point twice in a number.", code::NUMBER);
+			refused = true;
+		}
+		// What is behind such a point belongs to the wrong number. It is no member, which the
+		// type of the number would be said to lack.
+		if (refused && is_identifier_char(peek(1))) {
+			advance();
+			while (is_identifier_char(peek())) {
+				advance();
+			}
 		}
 		// A digit the base does not have, or a letter, ends the number in an
 		// error: 0b102, 0xFG, 12px.
-		const bool trailing = is_identifier_char(peek());
+		const bool trailing = !refused && is_identifier_char(peek());
 		while (is_identifier_char(peek())) {
 			advance();
 		}

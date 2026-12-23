@@ -31,6 +31,7 @@ first part on, and a part that gets written has to find its marks from then on.
 OPEN lists those that are known and wait for their repair, by file, code and line of
 code. One that is not in it fails the run, and so does one of it that is gone, so the
 list only gets shorter. --accept writes it anew; its diff is what a change has repaired.
+For the pairs a line `pairs | CODE`, written by hand, stands for all errors of the code.
 
 Which part a mark is of follows from the rules in the case's title and the code, by the
 tables `diagnostics.txt` and `parts.txt` in DIR (tests/front). They leave several parts
@@ -267,7 +268,8 @@ def compare(project, reports, parts, r_count, r_wrong):
         text = file.bytes.decode(errors="replace").splitlines()[line - 1:line] if file else []
         # A program with planted mistakes has the name of its case and a number.
         name = re.sub(r"(\.pet)?(\+\d+)?$", "", file.source) if file else path
-        r_wrong[kind].append((where(path, line), mark, near, f"{kind} | {name} | {code} | {''.join(text).strip()}"))
+        key = f"pairs | {code}" if name.startswith("pairs/") else f"{kind} | {name} | {code} | {''.join(text).strip()}"
+        r_wrong[kind].append((where(path, line), mark, near, key))
 
     fits = lambda m, r: m.path == r.path and m.line == r.line and m.begin <= r.column < m.end and m.code == r.code
     missing = []
@@ -359,14 +361,15 @@ def main():
 
     whole = given.mutants is None and not (given.pairs or given.only or given.parser)
     keys = collections.Counter(key for kind in WRONG for *_, key in wrong[kind])
+    listed = collections.Counter(l for l in OPEN.read_text(encoding="utf-8").splitlines() if l and not l.startswith("#")) if OPEN.exists() else collections.Counter()
     if given.accept:
         if not whole or ended:
             print("--accept wants a run of all cases that comes to its end")
             return 1
-        lines = "".join(f"{key}\n" for key in sorted(keys.elements()))
+        listed = keys + collections.Counter(l for l in listed if l.startswith("pairs | "))
+        lines = "".join(f"{key}\n" for key in sorted(listed.elements()))
         OPEN.write_text("# What the checker still gets wrong in the cases. Made by `python tests/cases/run.py --accept`.\n" + lines, encoding="utf-8", newline="\n")
-    listed = collections.Counter(l for l in OPEN.read_text(encoding="utf-8").splitlines() if l and not l.startswith("#")) if OPEN.exists() else collections.Counter()
-    known, gone = 0, sorted((listed - keys).elements()) if whole else []
+    known, gone = 0, sorted(l for l in (listed - keys).elements() if (whole or given.pairs) and l.startswith("pairs | ") == bool(given.pairs))
     left = collections.Counter(listed)
     for kind in WRONG:
         fresh = []

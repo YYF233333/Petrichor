@@ -1,4 +1,16 @@
-8 files, 255 calls, 9 made again
+8 files, 351 calls, 11 made again
+objects/player.pet:178: not_pub at `sound_shoot`: "sound_shoot" is not pub, so only its own file and classes that extend "Weapon" can use it.
+objects/player.pet:186: not_pub at `muzzle_position`: "muzzle_position" is not pub, so only its own file and classes that extend "Weapon" can use it.
+objects/player.pet:188: not_pub at `cooldown`: "cooldown" is not pub, so only its own file and classes that extend "Weapon" can use it.
+objects/player.pet:192: not_pub at `shot_count`: "shot_count" is not pub, so only its own file and classes that extend "Weapon" can use it.
+objects/player.pet:219: not_pub at `min_knockback`: "min_knockback" is not pub, so only its own file and classes that extend "Weapon" can use it.
+objects/player.pet:219: not_pub at `max_knockback`: "max_knockback" is not pub, so only its own file and classes that extend "Weapon" can use it.
+objects/player.pet:226: not_pub at `knockback`: "knockback" is not pub, so only its own file and classes that extend "Weapon" can use it.
+objects/player.pet:259: not_pub at `model`: "model" is not pub, so only its own file and classes that extend "Weapon" can use it.
+objects/player.pet:262: not_pub at `position`: "position" is not pub, so only its own file and classes that extend "Weapon" can use it.
+objects/player.pet:263: not_pub at `rotation`: "rotation" is not pub, so only its own file and classes that extend "Weapon" can use it.
+objects/player.pet:272: not_pub at `max_distance`: "max_distance" is not pub, so only its own file and classes that extend "Weapon" can use it.
+objects/player.pet:273: not_pub at `crosshair`: "crosshair" is not pub, so only its own file and classes that extend "Weapon" can use it.
 objects/enemy.tscn:36: not_by_name at `_on_timer_timeout`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_timer_timeout" in "res://objects/enemy.pet".
 objects/impact.tscn:51: not_by_name at `_on_animation_finished`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_animation_finished" in "res://objects/impact.pet".
 scenes/main.tscn:156: not_by_name at `health_updated`: A scene can only connect a signal marked @reflect. Add @reflect to "health_updated" in "res://objects/player.pet".

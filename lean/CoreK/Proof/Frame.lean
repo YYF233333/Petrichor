@@ -54,12 +54,12 @@ only depend on families that statements cannot write. -/
 structure Fact.Scoped (cx : Ctx) (b i : Nat) (f : Fact) : Prop where
   scope : ∀ y ∈ f.vars, cx.inScope b i y = true
   read : ∀ s ts ls, CArg.read s ts ls ∈ f.args.toList →
-    ∃ sto, cx.p.storageNamed s = some sto ∧ sto.access = .read
+    ∃ sto, cx.p.storageNamed s ts = some sto ∧ sto.access = .read
 
 theorem Fact.scoped_of {cx : Ctx} {b i : Nat} {f : Fact}
     (hv : ∀ y, CArg.var y ∈ f.args.toList → cx.inScope b i y = true)
     (hr : ∀ s ts ls, CArg.read s ts ls ∈ f.args.toList →
-      (∃ sto, cx.p.storageNamed s = some sto ∧ sto.access = .read) ∧
+      (∃ sto, cx.p.storageNamed s ts = some sto ∧ sto.access = .read) ∧
       ∀ y, Atom.var y ∈ ls.toList → cx.inScope b i y = true) : f.Scoped cx b i := by
   refine ⟨fun y hy => ?_, fun s ts ls h => (hr s ts ls h).1⟩
   rcases mem_vars.mp hy with h | ⟨s, ts, ls, h, hm⟩
