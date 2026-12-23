@@ -123,6 +123,9 @@ inductive Issue where
   | undeclaredType (name : NameId) (under : Option DeclId)
   /-- `of` is the type that lacks it, if it is one. -/
   | noMember (name : NameId) (of : Option Ty)
+  /-- Nobody knows which members the external script `of` has (`Front.HostMember.unknown`), and
+  a program cannot rest on a guess (§7.3.1). -/
+  | unknownMember (name : NameId) (of : ClassRef)
   /-- The upper bounds of a type parameter give different members (§2.7.3). -/
   | ambiguousMember (name : NameId)
   /-- Not `pub`, and used from outside. -/
@@ -311,7 +314,7 @@ namespace Issue
 def code : Issue → String
   | .undeclared _ => "undeclared"
   | .undeclaredType .. => "undeclared"
-  | .noMember .. => "no_member"
+  | .noMember .. | .unknownMember .. => "no_member"
   | .ambiguousMember _ => "ambiguous_member"
   | .notPub _ => "not_pub"
   | .noSelf => "no_self"
@@ -398,7 +401,8 @@ def severity : Issue → Severity
   | _ => .error
 
 def stands : Issue → Stands
-  | .undeclared _ | .undeclaredType .. | .noMember .. | .ambiguousMember _ | .notPub _ | .duplicate _ | .inherited _
+  | .undeclared _ | .undeclaredType .. | .noMember .. | .unknownMember .. | .ambiguousMember _ | .notPub _
+  | .duplicate _ | .inherited _
   | .taken _ | .reserved _ | .needsType _ | .annotation .. | .modifier .. | .signature ..
   | .override .. | .parentsClash _ | .enumOverflow | .namedArg _ | .leaks _ | .onreadyExport
   | .unassigned _ | .emptySlot _ | .twoMeanings _ | .laterCase _ => .name

@@ -77,7 +77,7 @@ def hostKind : Front.HostMember → Option String
   | .prop .. => some "a property"
   | .signal _ => some "a signal"
   | .const .. => some "a constant"
-  | .enum_ _ | .cls _ => none
+  | .enum_ _ | .cls _ | .unknown => none
 
 section
 variable (v : About)
@@ -422,6 +422,7 @@ def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
     | none => s!"There is no type {nameOf v n} here."
   | .noMember n (some t) => s!"{typeOf v t} has no {nameOf v n}."
   | .noMember n none => s!"There is no {nameOf v n} in it."
+  | .unknownMember n c => s!"It is not known whether {typeOf v (.cls c [])} has {nameOf v n}."
   | .ambiguousMember n => s!"Several constraints have a different {nameOf v n}, so it is not clear which is meant."
   | .notPub n =>
     match homesOf v also with

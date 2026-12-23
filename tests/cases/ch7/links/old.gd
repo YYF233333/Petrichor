@@ -1,4 +1,6 @@
 extends Node
 
+signal done
+
 func old() -> void:
-	pass
+	done.emit()
