@@ -9,7 +9,8 @@
 #
 # ROWS names rows of library.e, by the part before `[`, types, or the rule in
 # catalogue.py. methods.txt has a line for each single operation and method.
-# PROGRAM is a file of this directory, or of tests/core-e, that uses the form.
+# PROGRAM is a file of this directory, of tests/core-e or of src/ops, that uses
+# the form.
 #
 # STATE:
 #   static   nothing of it reaches run time, or only the choice it makes among

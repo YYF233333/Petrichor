@@ -49,7 +49,7 @@ bool unwritten(const front::Store &p_store, const wire::Item &p_item) {
 			return true;
 		}
 	}
-	for (const front::Asked &asked : result->asked) {
+	for (const front::Asked &asked : *result->asked) {
 		wire::Question question;
 		CHECK(wire::decode(asked.question, question));
 		const wire::Item *item = std::get_if<wire::Item>(&question);
