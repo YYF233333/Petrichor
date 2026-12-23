@@ -235,7 +235,7 @@ inductive Issue where
   | overload (args : List Ty) (several : Bool)
   /-- Type parameters that nothing determines (§2.7.2). -/
   | needsTypeArgs (names : List NameId)
-  | abstractNew (name : NameId)
+  | abstractNew (is : Ty)
   /-- The lengths that a `bind` leaves have no one signature (§3.3). -/
   | bindLengths
   -- Tasks, signals, `?` (§3.4)

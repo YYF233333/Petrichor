@@ -14,6 +14,7 @@ request task.start.script.Probe.wait_frame(Ctx, script.Probe) borrow [1] yields 
 request task.start.script.Probe.wait_ping(Ctx, script.Probe) borrow [1] yields { started(Task[int]) failed(Fault) fault }
 request task.detach(Task, script.Probe) borrow [0, 1] { done() failed(Fault) fault }
 request task.release(Task) take [0] yields releases { done() }
+request value.drop[Object](Object) take [0] yields releases { done() }
 request task.wait_signal.SceneTree.process_frame(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }
 request task.wait_signal.Node.renamed(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }
 request engine.call.Node.get_tree(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(SceneTree) null(Fault) fault }

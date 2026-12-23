@@ -897,6 +897,26 @@ theorem arm_lands (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st
     ?_, rfl, rfl, { Ap with }, kz.trans kp, eval_bound hpn hlp hpv⟩
   simp [takeArm, goto, Program.entry, A.entry, S.entry, htb, hz, ha, hev, hps, Function.comp_def]
 
+/-- An arm without payload that gives its block a literal. -/
+theorem lit_lands (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
+    (hreg : ∀ todo n, c.ctl ≠ .clean todo n) (hb : ke.blocks[fr.block]? = some blk)
+    {y : VarId} {t : Target} {lit : Lit} {v : Value} (ht : t ∈ blk.edge.targets.toList)
+    (ha : t.args = #[.lit lit]) (hl : lit.value = some v) (hp : Params ke T t.block.toNat [y]) (hy : y ∉ c.live)
+    (tag : String) :
+    ∃ f, takeArm (kprog cx es) fr { tag, binds := #[], target := t } [] [] = .ok f ∧
+      f.block = t.block.toNat ∧ f.pc = 0 ∧ Agrees cx ke T W eid σ st c f vs ∧ evalAtom f.env (.var y) = some v := by
+  obtain ⟨b, htb, hps⟩ := hp
+  have hym : (y, T y) ∈ b.params.toList := by rw [hps]; simp
+  have hyv : y.toNat < fr.env.size := by rw [A.envSize]; exact (S.lowered.binds _ _ htb).1 _ hym
+  obtain ⟨Ap, -⟩ := bind_fresh A hreg (zs := [y]) (by simpa using hy) (by
+    intro b0 h0 p hp
+    obtain rfl := List.mem_singleton.mp hp
+    have hne := (S.lowered.inputs _ _ _ hb h0).1 _ ht
+    exact (S.lowered.inputs _ _ _ htb h0).2.1 (fun e => hne (UInt32.toNat_inj.mp e)) _ hym) [v]
+  refine ⟨{ fr with block := t.block.toNat, pc := 0, env := Env.bind fr.env [y] [v] }, ?_, rfl, rfl, { Ap with }, ?_⟩
+  · simp [takeArm, goto, Program.entry, A.entry, S.entry, htb, ha, evalAtoms, evalAtom, hl, hps, Env.bind]
+  · simp [evalAtom, Env.bind_one, Env.get_set_eq hyv]
+
 /-- A value that brings no holding, in a variable the frame no longer reads. -/
 theorem VAgree.plain {x : VarId} {v : Value} (hv : evalAtom fr.env (.var x) = some v) (hx : x ∉ c.live) :
     VAgree (Match.ctx σ st c fr) { v } (.var x) := by

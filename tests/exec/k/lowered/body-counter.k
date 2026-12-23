@@ -18,6 +18,7 @@ request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 request task.start.script.Counter.tick(Ctx, script.Counter) borrow [1] yields { started(Task[()]) failed(Fault) fault }
 request task.detach(Task, script.Counter) borrow [0, 1] { done() failed(Fault) fault }
 request task.release(Task) take [0] yields releases { done() }
+request value.drop[Object](Object) take [0] yields releases { done() }
 request task.wait_signal.SceneTree.process_frame(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }
 request engine.call.Node.get_tree(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(SceneTree) null(Fault) fault }
 call direct pre depthOk(@rt.depth()) else CallDepth
@@ -59,39 +60,44 @@ block script.Counter.step bad26 uses [ctx_0, self_1, n_0_2, r_15]
 block script.Counter.step ok28 uses [ctx_0, self_1, n_0_2, r_15] facts [@rt.binding_live.script.Counter(self_1)]
 block script.Counter.tick ok1 uses [ctx_0, self_1]
 block script.Counter.tick halt2 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Counter.tick waiting3 uses [ctx_0, self_1]
-block script.Counter.tick halt4 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Counter.tick woke5 uses [ctx_0, self_1]
-block script.Counter.tick halt6 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Counter.tick out7 uses [ctx_0, self_1]
-block script.Counter.tick got8 uses [ctx_0, self_1]
-block script.Counter.tick false9 uses [ctx_0, self_1]
-block script.Counter.tick true11 uses [ctx_0, self_1]
-block script.Counter.tick ok12 uses [ctx_0, self_1]
-block script.Counter.tick halt13 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Counter.tick go14 uses [ctx_0, self_1, z_17]
-block script.Counter.tick chk15 uses [ctx_0, self_1, z_17] facts [isRun(ctx_0)]
-block script.Counter.tick stop17 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Counter.tick bad18 uses [ctx_0, self_1]
-block script.Counter.tick ok20 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
-block script.Counter.tick bad21 uses [ctx_0, self_1]
-block script.Counter.tick halt23 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Counter.tick go24 uses [ctx_0, self_1]
-block script.Counter.tick chk25 uses [ctx_0, self_1] facts [isRun(ctx_0)]
-block script.Counter.tick go26 uses [ctx_0, self_1, z_10]
-block script.Counter.tick chk27 uses [ctx_0, self_1, z_10] facts [isRun(ctx_0)]
-block script.Counter.tick deep29 uses [ctx_0, self_1, z_8]
-block script.Counter.tick halt31 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Counter.tick go32 uses [ctx_0, self_1, z_8]
-block script.Counter.tick chk33 uses [ctx_0, self_1, z_8] facts [isRun(ctx_0)]
-block script.Counter.tick go34 uses [ctx_0, self_1, z_8]
-block script.Counter.tick chk35 uses [ctx_0, self_1, z_8] facts [isRun(ctx_0)]
-block script.Counter.tick bad37 uses [ctx_0, self_1, t_6]
-block script.Counter.tick ok39 uses [ctx_0, self_1, t_6] facts [@rt.object_alive(t_6)]
-block script.Counter.tick go40 uses [ctx_0, self_1, z_4]
-block script.Counter.tick chk41 uses [ctx_0, self_1, z_4] facts [isRun(ctx_0)]
-block script.Counter.tick bad43 uses [ctx_0, self_1, t_2]
-block script.Counter.tick ok45 uses [ctx_0, self_1, t_2] facts [@rt.object_alive(t_2)]
+block script.Counter.tick waiting3 uses [ctx_0, self_1, t_6]
+block script.Counter.tick halt4 uses [t_6, ctx_0] facts [isRun(ctx_0)]
+block script.Counter.tick woke5 uses [ctx_0, self_1, t_6]
+block script.Counter.tick halt6 uses [t_6, ctx_0] facts [isRun(ctx_0)]
+block script.Counter.tick rel7 uses [ctx_0, self_1, z_10]
+block script.Counter.tick out8 uses [ctx_0, self_1]
+block script.Counter.tick got9 uses [ctx_0, self_1]
+block script.Counter.tick false10 uses [ctx_0, self_1]
+block script.Counter.tick true12 uses [ctx_0, self_1]
+block script.Counter.tick ok13 uses [ctx_0, self_1]
+block script.Counter.tick halt14 uses [ctx_0] facts [isRun(ctx_0)]
+block script.Counter.tick go15 uses [ctx_0, self_1, z_17]
+block script.Counter.tick chk16 uses [ctx_0, self_1, z_17] facts [isRun(ctx_0)]
+block script.Counter.tick stop18 uses [ctx_0] facts [isRun(ctx_0)]
+block script.Counter.tick bad19 uses [ctx_0, self_1]
+block script.Counter.tick ok21 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
+block script.Counter.tick bad22 uses [ctx_0, self_1]
+block script.Counter.tick halt24 uses [ctx_0] facts [isRun(ctx_0)]
+block script.Counter.tick go25 uses [ctx_0, self_1]
+block script.Counter.tick chk26 uses [ctx_0, self_1] facts [isRun(ctx_0)]
+block script.Counter.tick go27 uses [ctx_0, self_1, t_6, z_10]
+block script.Counter.tick chk28 uses [ctx_0, self_1, t_6, z_10] facts [isRun(ctx_0)]
+block script.Counter.tick stopped29 uses [t_6]
+block script.Counter.tick deep30 uses [ctx_0, self_1, t_6, z_8]
+block script.Counter.tick failed31 uses [t_6]
+block script.Counter.tick halt32 uses [t_6, ctx_0] facts [isRun(ctx_0)]
+block script.Counter.tick go33 uses [ctx_0, self_1, t_6, z_8]
+block script.Counter.tick chk34 uses [ctx_0, self_1, t_6, z_8] facts [isRun(ctx_0)]
+block script.Counter.tick go35 uses [ctx_0, self_1, t_6, z_8]
+block script.Counter.tick chk36 uses [ctx_0, self_1, t_6, z_8] facts [isRun(ctx_0)]
+block script.Counter.tick failed37 uses [t_6]
+block script.Counter.tick bad38 uses [ctx_0, self_1, t_6]
+block script.Counter.tick failed39 uses [t_6]
+block script.Counter.tick ok40 uses [ctx_0, self_1, t_6] facts [@rt.object_alive(t_6)]
+block script.Counter.tick go41 uses [ctx_0, self_1, z_4]
+block script.Counter.tick chk42 uses [ctx_0, self_1, z_4] facts [isRun(ctx_0)]
+block script.Counter.tick bad44 uses [ctx_0, self_1, t_2]
+block script.Counter.tick ok46 uses [ctx_0, self_1, t_2] facts [@rt.object_alive(t_2)]
 block script.Counter._ready started1 uses [ctx_0, self_1]
 block script.Counter._ready halt2 uses [z_3, ctx_0] facts [isRun(ctx_0)]
 block script.Counter._ready rel3 uses [z_4, ctx_0] facts [isRun(ctx_0)]
@@ -285,182 +291,186 @@ start0(ctx_0: Ctx, self_1: script.Counter):
     t_2: Node = pure view(self_1)
     ok_76: bool = check @rt.object_alive(t_2)
     case ok_76 {
-        false() -> bad43()
-        true() -> ok45()
+        false() -> bad44()
+        true() -> ok46()
     }
 ok1(z_4: SceneTree):
     case ctx_0 {
-        sync(i_70) -> go40()
-        run(t_71) -> chk41(t_71)
+        sync(i_70) -> go41()
+        run(t_71) -> chk42(t_71)
     }
 halt2(z_5: Reason):
     end stop(z_5)
 waiting3(z_8: Ticket[()]):
     case ctx_0 {
-        sync(i_60) -> go34()
-        run(t_61) -> chk35(t_61)
+        sync(i_60) -> go35()
+        run(t_61) -> chk36(t_61)
     }
 halt4(z_9: Reason):
-    end stop(z_9)
+    end stop(z_9) hand(t_6)
 woke5(z_10: ()):
     case ctx_0 {
-        sync(i_44) -> go26()
-        run(t_45) -> chk27(t_45)
+        sync(i_44) -> go27()
+        run(t_45) -> chk28(t_45)
     }
 halt6(z_11: Reason):
-    end stop(z_11)
-out7(r_34: int):
-    case ctx_0 {
-        sync(i_39) -> go24()
-        run(t_40) -> chk25(t_40)
-    }
-got8(z_13: bool):
-    case z_13 {
-        false() -> false9()
-        true() -> true11()
-    }
-false9():
-    ask rt.fail.BindingTerminated(tick#func_10) @tick#func_10 {
-        failed(y_14) -> failed10(y_14)
-    }
-failed10(z_15: Fault):
-    end fault(z_15)
-true11():
-    ok_30: bool = check depthOk(@rt.depth())
-    case ok_30 {
-        false() -> bad18()
-        true() -> ok20()
-    }
-ok12(z_17: int):
-    case ctx_0 {
-        sync(i_22) -> go14()
-        run(t_23) -> chk15(t_23)
-    }
-halt13(z_18: Reason):
-    end stop(z_18)
-go14():
-    jump out7(z_17)
-chk15(z_19: &Task):
-    plan_20: Empty+Reason = load rt.task_plan(z_19)
-    case plan_20 {
-        Empty() -> go14()
-        Full(r_21) -> halt13(r_21)
-    }
-fault16(z_25: Fault):
-    end fault(z_25)
-stop17(z_27: Reason):
-    end stop(z_27)
-bad18():
-    ask rt.fail.CallDepth(tick#func_10) @tick#func_10 {
-        failed(y_28) -> failed19(y_28)
-    }
-failed19(z_29: Fault):
-    end fault(z_29)
-ok20():
-    call script.Counter.step(ctx_0, self_1, 10) @tick#func_10 {
-        ok(y_16) -> ok12(y_16)
-        fault(y_24) -> fault16(y_24)
-        stop(y_26) -> stop17(y_26)
-    }
-bad21():
-    ask rt.fail.BindingTerminated(tick#func_10) @tick#func_10 {
-        failed(y_31) -> failed22(y_31)
-    }
-failed22(z_32: Fault):
-    end fault(z_32)
-halt23(z_35: Reason):
-    end stop(z_35)
-go24():
-    end ok()
-chk25(z_36: &Task):
-    plan_37: Empty+Reason = load rt.task_plan(z_36)
-    case plan_37 {
-        Empty() -> go24()
-        Full(r_38) -> halt23(r_38)
-    }
-go26():
+    end stop(z_11) hand(t_6)
+rel7():
     t_12: Empty+bool = load rt.binding_live.script.Counter(self_1)
     case t_12 {
-        Empty() -> bad21()
-        Full(o_33) -> got8(o_33)
+        Empty() -> bad22()
+        Full(o_33) -> got9(o_33)
     }
-chk27(z_41: &Task):
+out8(r_34: int):
+    case ctx_0 {
+        sync(i_39) -> go25()
+        run(t_40) -> chk26(t_40)
+    }
+got9(z_13: bool):
+    case z_13 {
+        false() -> false10()
+        true() -> true12()
+    }
+false10():
+    ask rt.fail.BindingTerminated(tick#func_10) @tick#func_10 {
+        failed(y_14) -> failed11(y_14)
+    }
+failed11(z_15: Fault):
+    end fault(z_15)
+true12():
+    ok_30: bool = check depthOk(@rt.depth())
+    case ok_30 {
+        false() -> bad19()
+        true() -> ok21()
+    }
+ok13(z_17: int):
+    case ctx_0 {
+        sync(i_22) -> go15()
+        run(t_23) -> chk16(t_23)
+    }
+halt14(z_18: Reason):
+    end stop(z_18)
+go15():
+    jump out8(z_17)
+chk16(z_19: &Task):
+    plan_20: Empty+Reason = load rt.task_plan(z_19)
+    case plan_20 {
+        Empty() -> go15()
+        Full(r_21) -> halt14(r_21)
+    }
+fault17(z_25: Fault):
+    end fault(z_25)
+stop18(z_27: Reason):
+    end stop(z_27)
+bad19():
+    ask rt.fail.CallDepth(tick#func_10) @tick#func_10 {
+        failed(y_28) -> failed20(y_28)
+    }
+failed20(z_29: Fault):
+    end fault(z_29)
+ok21():
+    call script.Counter.step(ctx_0, self_1, 10) @tick#func_10 {
+        ok(y_16) -> ok13(y_16)
+        fault(y_24) -> fault17(y_24)
+        stop(y_26) -> stop18(y_26)
+    }
+bad22():
+    ask rt.fail.BindingTerminated(tick#func_10) @tick#func_10 {
+        failed(y_31) -> failed23(y_31)
+    }
+failed23(z_32: Fault):
+    end fault(z_32)
+halt24(z_35: Reason):
+    end stop(z_35)
+go25():
+    end ok()
+chk26(z_36: &Task):
+    plan_37: Empty+Reason = load rt.task_plan(z_36)
+    case plan_37 {
+        Empty() -> go25()
+        Full(r_38) -> halt24(r_38)
+    }
+go27():
+    ask value.drop[Object](t_6) @ℓ {
+        done() -> rel7()
+    }
+chk28(z_41: &Task):
     plan_42: Empty+Reason = load rt.task_plan(z_41)
     case plan_42 {
-        Empty() -> go26()
+        Empty() -> go27()
         Full(r_43) -> halt6(r_43)
     }
-stopped28(z_46: Reason):
-    end stop(z_46)
-deep29():
+stopped29(z_46: Reason):
+    end stop(z_46) hand(t_6)
+deep30():
     ask rt.fail.CallDepth(tick#func_2) @tick#func_2 {
-        failed(y_47) -> failed30(y_47)
+        failed(y_47) -> failed31(y_47)
     }
-failed30(z_48: Fault):
-    end fault(z_48)
-halt31(z_51: Reason):
-    end stop(z_51)
-go32():
+failed31(z_48: Fault):
+    end fault(z_48) hand(t_6)
+halt32(z_51: Reason):
+    end stop(z_51) hand(t_6)
+go33():
     park z_8 {
         resume(v_49) -> woke5(v_49),
-        stop(why_50) -> stopped28(why_50),
-        deep -> deep29()
+        stop(why_50) -> stopped29(why_50),
+        deep -> deep30()
     }
-chk33(z_52: &Task):
+chk34(z_52: &Task):
     plan_53: Empty+Reason = load rt.task_plan(z_52)
     case plan_53 {
-        Empty() -> go32()
-        Full(r_54) -> halt31(r_54)
+        Empty() -> go33()
+        Full(r_54) -> halt32(r_54)
     }
-go34():
+go35():
     case ctx_0 {
-        sync(i_55) -> go32()
-        run(t_56) -> chk33(t_56)
+        sync(i_55) -> go33()
+        run(t_56) -> chk34(t_56)
     }
-chk35(z_57: &Task):
+chk36(z_57: &Task):
     plan_58: Empty+Reason = load rt.task_plan(z_57)
     case plan_58 {
-        Empty() -> go34()
+        Empty() -> go35()
         Full(r_59) -> halt4(r_59)
     }
-failed36(z_63: Fault):
-    end fault(z_63)
-bad37():
+failed37(z_63: Fault):
+    end fault(z_63) hand(t_6)
+bad38():
     ask rt.fail.SignalSourceGone(tick#func_3) @tick#func_3 {
-        failed(y_64) -> failed38(y_64)
+        failed(y_64) -> failed39(y_64)
     }
-failed38(z_65: Fault):
-    end fault(z_65)
-ok39():
+failed39(z_65: Fault):
+    end fault(z_65) hand(t_6)
+ok40():
     ask task.wait_signal.SceneTree.process_frame(t_6) @tick#func_3 {
         waiting(y_7) -> waiting3(y_7)
-        failed(y_62) -> failed36(y_62)
+        failed(y_62) -> failed37(y_62)
     }
-go40():
+go41():
     t_6: Object = pure view(z_4)
     ok_66: bool = check @rt.object_alive(t_6)
     case ok_66 {
-        false() -> bad37()
-        true() -> ok39()
+        false() -> bad38()
+        true() -> ok40()
     }
-chk41(z_67: &Task):
+chk42(z_67: &Task):
     plan_68: Empty+Reason = load rt.task_plan(z_67)
     case plan_68 {
-        Empty() -> go40()
+        Empty() -> go41()
         Full(r_69) -> halt2(r_69)
     }
-null42(z_73: Fault):
+null43(z_73: Fault):
     end fault(z_73)
-bad43():
+bad44():
     ask rt.fail.ObjectFreed(tick#func_5) @tick#func_5 {
-        failed(y_74) -> failed44(y_74)
+        failed(y_74) -> failed45(y_74)
     }
-failed44(z_75: Fault):
+failed45(z_75: Fault):
     end fault(z_75)
-ok45():
+ok46():
     ask engine.call.Node.get_tree(t_2) @tick#func_5 {
         ok(y_3) -> ok1(y_3)
-        null(y_72) -> null42(y_72)
+        null(y_72) -> null43(y_72)
     }
 }
 

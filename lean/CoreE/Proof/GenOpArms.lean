@@ -361,6 +361,13 @@ private theorem raiser_build {k : String} {f : {r // cx.quiet r = true} → GenM
   obtain ⟨he, rfl⟩ := raiser_ok hra
   exact hf r he hs hw h
 
+/-- Where the `Empty` arm of a load goes, beside the block `got` of a full slot. -/
+private def EmptyGoes (cx : LCx) (c : Cfg) (l : Loc) (sto : Storage) (got : BlockId) (t : CoreK.Target) (sf : GS) : Prop :=
+  match sto.empty with
+  | some k => ∃ r, cx.p.failOf k = some r ∧ t.args = #[] ∧ Params (sf.entry cx) sf.T t.block.toNat [] ∧
+      sf.W t.block.toNat = some (raiseCfg c l r)
+  | none => ∃ zero, (cx.sig.kindOf sto.content).zero = some zero ∧ t = { block := got, args := #[.lit zero] }
+
 private theorem load_build (d : Step cx c) (wrap : GenWrapGoal) {sid : UInt32}
     (hc : c.ctl = .exec (.load sid) l as) : Builds cx c (gen cx c) (Implements cx c) := by
   have hr : c.ctl.rank cx.quiet = 1 := by rw [hc]; rfl
@@ -375,30 +382,43 @@ private theorem load_build (d : Step cx c) (wrap : GenWrapGoal) {sid : UInt32}
   | some sto =>
     apply args_build
     intro hl
-    cases hk : sto.empty with
-    | none => exact throw_build
-    | some k =>
-      apply raiser_build
-      intro r he
-      apply need_build
-      intro _
-      apply bind_build fresh_build
-      intro x
-      apply with_lent d
-        (fun ob => if cx.sig.owns sto.content then ob.payload.map ({ var := ·, lender := .slot }) else []) (got_ready hctl)
-      intro got
-      apply with_block d (bad_ready hctl hr r.property)
-      intro bad
-      apply bind_build fresh_build
-      intro z
-      apply checked_build d wrap hctl hr
-      intro code sf hcheck hz hb hg hx
-      apply hcheck
-      obtain ⟨ps, hlen, ht, hn, hnd, hp, hw⟩ := hg
-      obtain ⟨bp, bw⟩ := empty_target hb
-      exact .load hctl hs hk he hx.1 hx.2
-        ⟨[z], ps, rfl, rfl, rfl, rfl, hlen, ht, by simpa using hz.1, hn,
-          by simp, hnd, hp, hw⟩ bp bw (by simpa using hl)
+    apply need_build
+    intro _
+    apply bind_build fresh_build
+    intro x
+    apply with_lent d
+      (fun ob => if cx.sig.owns sto.content then ob.payload.map ({ var := ·, lender := .slot }) else []) (got_ready hctl)
+    intro got
+    refine bind_build (P := EmptyGoes cx ⟨.exec (.load sid) l as, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩ l sto got.block) ?_ ?_
+    · cases hk : sto.empty with
+      | some k =>
+        apply raiser_build
+        intro r he
+        apply with_block d (bad_ready hctl hr r.property)
+        intro bad
+        apply pure_build
+        intro sf hb
+        obtain ⟨bp, bw⟩ := empty_target hb
+        simp only [EmptyGoes, hk]
+        exact ⟨r.val, he, trivial, bp, bw⟩
+      | none =>
+        dsimp only
+        cases hz : (cx.sig.kindOf sto.content).zero with
+        | none => exact throw_build
+        | some zero =>
+          apply pure_build
+          intro sf
+          simp only [EmptyGoes, hk]
+          exact ⟨zero, hz, rfl⟩
+    intro none_
+    apply bind_build fresh_build
+    intro z
+    apply checked_build d wrap hctl hr
+    intro code sf hcheck hz he hg hx
+    apply hcheck
+    obtain ⟨ps, hlen, ht, hn, hnd, hp, hw⟩ := hg
+    exact .load hctl hs hx.1 hx.2
+      ⟨[z], ps, rfl, rfl, rfl, rfl, hlen, ht, by simpa using hz.1, hn, by simp, hnd, hp, hw⟩ he (by simpa using hl)
 
 /- Both kinds of call retire the names of the holdings they take. -/
 

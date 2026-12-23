@@ -216,6 +216,108 @@ theorem fits_view {v : Value} {a t : TyId} {ra rt : Ref} (ha : p.kindOf a = .cls
   cases ra <;> cases rt <;> simp only [Ref.viewOk, Bool.false_eq_true] at hr <;> cases v <;>
     simp only [Value.ofRef, Bool.false_eq_true, Value.unbind] at hv ⊢
 
+/-- `view` makes no value of parts. -/
+theorem making_view (t : TyId) (n : Nat) : p.making t "view" n = none := by
+  have name (tag : String) : ("view" == makeName tag) = false := by
+    refine beq_eq_false_iff_ne.mpr fun h => ?_
+    unfold makeName at h
+    split at h
+    · simp at h
+    · have := congrArg (·.toList.head?) h
+      simp [String.toList_append] at this
+  have never (arms : List (String × List TyId)) : arms.find? (fun a => "view" == makeName a.1) = none :=
+    List.find?_eq_none.mpr fun a _ => by simp [name]
+  unfold Program.making
+  split <;> first | (rw [never]; rfl) | simp [name]
+
+theorem bareBox_kind {t : TyId} (h : (p.bareBox t).isSome = true) : p.kindOf t = .handle := by
+  unfold Program.bareBox at h
+  split at h
+  · rename_i n args ht
+    split at h
+    · rename_i hn
+      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hn
+      simp only [Program.kindOf, ht]
+      rcases hn.1 with rfl | rfl <;> simp [Program.namedKind, builtinKind]
+    · cases h
+  · cases h
+
+/-- What two types have in common of which one's values are the other's. -/
+theorem same_kind {a t : TyId} (h : p.same a t = true) :
+    p.owns a = p.owns t ∧ (a = t ∧ p.simple t = true ∨ (p.kindOf a = .handle ∧ p.kindOf t = .handle) ∨
+      ∃ b u, p.kindOf a = .sum [("None", []), ("Some", [b])] ∧ p.kindOf t = .sum [("None", []), ("Some", [u])] ∧
+        p.kindOf b = p.kindOf u ∧ (p.kindOf u).isLeaf = true ∧ p.owns b = p.owns u) := by
+  have boxes {a t : TyId} (h : ((p.bareBox a).isSome && p.bareBox a == p.bareBox t) = true) :
+      p.kindOf a = .handle ∧ p.kindOf t = .handle := by
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    exact ⟨bareBox_kind h.1, bareBox_kind (h.2 ▸ h.1)⟩
+  simp only [Program.same, Bool.and_eq_true, beq_iff_eq] at h
+  refine ⟨h.1, ?_⟩
+  rcases (Bool.or_eq_true _ _).mp h.2 with h | h
+  · rcases (Bool.or_eq_true _ _).mp h with h | h
+    · exact .inl (by simpa using h)
+    · exact .inr (.inl (boxes h))
+  · refine .inr (.inr ?_)
+    split at h
+    · rename_i b u ha ht
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      refine ⟨b, u, by simp [Program.kindOf, ha], by simp [Program.kindOf, ht], ?_⟩
+      rcases (Bool.or_eq_true _ _).mp h.2 with h' | h'
+      · obtain ⟨kb, ku⟩ := boxes h'
+        exact ⟨kb.trans ku.symm, by rw [ku]; rfl, h.1⟩
+      · simp only [Bool.and_eq_true, beq_iff_eq] at h'
+        refine ⟨h'.2, ?_, h.1⟩
+        have := (sub_cls h'.1).2
+        cases e : p.kindOf u <;> simp_all [Kind.isCls, Kind.isLeaf]
+    · cases h
+
+/-- Neither is a type whose values stand for others, are objects or are contexts. -/
+theorem same_simple {a t : TyId} (h : p.same a t = true) : p.simple a = true ∧ p.simple t = true := by
+  obtain ⟨-, ⟨rfl, h⟩ | ⟨ka, kt⟩ | ⟨_, _, ka, kt, -⟩⟩ := same_kind h
+  · exact ⟨h, h⟩
+  · simp [Program.simple, ka, kt]
+  · simp [Program.simple, ka, kt]
+
+theorem simple_deref {t : TyId} (h : p.simple t = true) : p.deref t = t :=
+  deref_self fun c => by constructor <;> (intro hk; simp [Program.simple, hk] at h)
+
+theorem simple_lent {t : TyId} (h : p.simple t = true) : p.lent t = false := by
+  cases hk : p.kindOf t <;> simp_all [Program.simple, Program.lent, Program.borrowish]
+
+theorem fits_leaf_kind {v : Value} {b u : TyId} (hk : p.kindOf b = p.kindOf u) (hl : (p.kindOf u).isLeaf = true)
+    (ho : p.owns b = p.owns u) (h : p.hasTy v b = true) : p.hasTy v u = true := by
+  rw [hasTy_leaf (hk ▸ hl), hk, Bool.and_eq_true] at h
+  refine hasTy_ofKind hl h.1 ?_
+  have := h.2
+  unfold Program.countedOk at this ⊢
+  split <;> simp_all
+
+/-- A value of a type is one of the same type under another name. -/
+theorem fits_same {v : Value} {a t : TyId} (h : p.same a t = true) (hv : p.Fits v a) : p.Fits v t := by
+  obtain ⟨ho, ⟨rfl, -⟩ | ⟨ka, kt⟩ | ⟨b, u, ka, kt, hk, hl, hb⟩⟩ := same_kind h
+  · exact hv
+  · exact fits_leaf_kind (ka.trans kt.symm) (by rw [kt]; rfl) ho hv
+  · have da : p.deref a = a := deref_self fun c => by simp [ka]
+    have dt : p.deref t = t := deref_self fun c => by simp [kt]
+    unfold Program.Fits at hv ⊢
+    cases v <;> simp only [Program.hasTy, da, dt, ka, kt, Value.ofKind, Bool.false_and, Bool.false_eq_true] at hv ⊢
+    rename_i tag w
+    cases h0 : tag == "None" with
+    | true => simpa only [List.lookup, h0] using hv
+    | false =>
+      cases h1 : tag == "Some" with
+      | false => simp [List.lookup, h0, h1] at hv
+      | true =>
+        simp only [List.lookup, h0, h1] at hv ⊢
+        cases w <;> simp only [Program.hasTyAll, Bool.false_eq_true, Bool.and_eq_true] at hv ⊢
+        exact ⟨fits_leaf_kind hk hl hb hv.1, hv.2⟩
+
+/-- The result of a `view` that is no class's is the operand. -/
+theorem viewVal_same {a t : TyId} {v : Value} (h : p.same a (p.deref t) = true) : p.viewVal t v = v := by
+  have := (same_simple h).2
+  unfold Program.viewVal
+  split <;> first | rfl | (rename_i hk; simp [Program.simple, hk] at this)
+
 /-- A view as an `Unowned` of a class is one as the class. -/
 theorem fits_view_unowned {v : Value} {t a c : TyId} {ra rc : Ref} (ht : p.kindOf t = .unowned c)
     (ha : p.kindOf a = .cls ra) (hc : p.kindOf c = .cls rc) (hr : ra.viewOk rc = true) (ho : p.owns c = true)

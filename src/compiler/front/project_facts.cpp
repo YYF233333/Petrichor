@@ -104,7 +104,7 @@ uint64_t ProjectFacts::since(const wire::Fact &p_fact) const {
 	const engine::HostFacts &host = *parts_.host;
 	const auto of_host = [&](const wire::HostRef &p_host) {
 		const wire::HostRef::Cls *cls = p_host.if_is<wire::HostRef::Cls>();
-		return cls ? host.since(cls->c) : host.since_engine();
+		return cls ? host.since_members(cls->c) : host.since_engine();
 	};
 	using F = wire::Fact;
 	switch (p_fact.kind()) {
@@ -125,7 +125,7 @@ uint64_t ProjectFacts::since(const wire::Fact &p_fact) const {
 		case F::Kind::HostClass:
 			return host.since(p_fact.if_is<F::HostClass>()->c);
 		case F::Kind::HostNames:
-			return host.since(p_fact.if_is<F::HostNames>()->c);
+			return host.since_members(p_fact.if_is<F::HostNames>()->c);
 		case F::Kind::HostMember:
 			return of_host(p_fact.if_is<F::HostMember>()->h);
 		case F::Kind::HostEnum:

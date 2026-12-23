@@ -66,10 +66,6 @@ def fits (Δ : Env) (s : Shape) (t : Ty) : Judge St Bool :=
   | .val _ u _ => if u.ty = t then pure true else .rests (fitsReads Δ s t) (fitsIn Δ s t) (fits_reads Δ s t)
   | _ => .rests (fitsReads Δ s t) (fitsIn Δ s t) (fits_reads Δ s t)
 
-/-- `s ⊑ t`. -/
-def above (Δ : Env) (s t : Ty) : Judge St Bool :=
-  if s = t then pure true else .rests (Front.orderReads Δ s t) (fun v => keeps v.hier Δ s t) (Front.keeps_reads Δ s t)
-
 /-! ## Which is better -/
 
 /-- Of two candidates at one operand, or at all. -/
@@ -89,7 +85,7 @@ def rank (Δ : Env) (s : Shape) (t : Ty) : Judge St Nat := do
   | .val _ u _ =>
     if u.ty = t then return 0
     if t = .variant then return 3
-    return if ← above Δ u.ty t then 1 else 2
+    return if ← standsFor Δ u.ty t then 1 else 2
   | _ => return if t = .variant then 3 else 1
 
 mutual
@@ -111,7 +107,7 @@ def compare (Δ : Env) (s : Shape) (a b : Ty) : Judge St Better := do
       | _, _ => pure .same
     | .cond _ x y => do return (← compare Δ x a b).and (← compare Δ y a b)
     | _ => pure .same
-  let types ← if ← above Δ a b then pure .first else if ← above Δ b a then pure .second else pure .same
+  let types ← if ← standsFor Δ a b then pure .first else if ← standsFor Δ b a then pure .second else pure .same
   return inner.and types
 
 def compareAll (Δ : Env) : List Shape → (a b : Ty) → Judge St Better

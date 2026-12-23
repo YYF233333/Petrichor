@@ -34,7 +34,6 @@ language/coroutine_check.pet:37: undeclared at `CoroutineBridge`: There is no ty
 language/coroutine_check.pet:91: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
 language/coroutine_check.pet:165: lacks at `tasks`: "Array[Task[int]]" cannot be converted to "Variant".
 language/coroutine_check.pet:165: lacks at `==`: The engine has no type for "Task[int]", so it cannot use this.
-language/cycle_board.pet:5: no_member at `new`: "Script" has no "new". If it is one of your own classes, test for that first, as in "if x is Player:".
 language/endless_default.pet:8: mismatch at `Link()`: Expected "Variant", found "Link".
 language/export_check.pet:13: lacks at `order`: The inspector cannot edit "Order", so it cannot be exported.
 language/export_check.pet:14: lacks at `Order`: The inspector cannot edit "Order", so it cannot be exported.
@@ -61,7 +60,6 @@ language/gd_view_check.pet:47: undeclared at `GdViewBase`: "GdViewBase" is not d
 language/gd_view_check.pet:49: no_file at `"preload_unit.gd"`: There is no file "preload_unit.gd".
 language/gd_view_check.pet:56: undeclared at `GdViewBase`: "GdViewBase" is not declared here.
 language/gd_view_check.pet:56: undeclared at `GdViewBase`: "GdViewBase" is not declared here.
-language/gd_view_check.pet:56: no_member at `cell`: "Script" has no "cell". If it is one of your own classes, test for that first, as in "if x is Player:".
 language/gd_view_check.pet:76: undeclared at `GdViewBase`: There is no type "GdViewBase" here.
 language/inherit_caller.pet:17: not_pub at `_ready`: "_ready" is not pub, so only its own file and classes that extend "InheritBase" can use it.
 language/inherit_child.pet:16: override at `map`: "map" overrides a function that takes "int", so "value" cannot ask for "int?".
@@ -83,6 +81,9 @@ language/lambda_check.pet:287: mismatch at `func() -> int?: return None`: Expect
 language/lambda_check.pet:288: mismatch at `func() -> int?: return None`: Expected "func() -> int???", found "func() -> int?".
 language/lambda_check.pet:291: mismatch at `func() -> Variant: return null`: Expected "func() -> Variant?", found "func() -> Variant".
 language/lambda_check.pet:404: mismatch at `g`: Expected "func(int) -> int", found "Callable".
+language/lambda_check.pet:405: mismatch at `g`: Expected "func(int) -> int", found "Callable".
+language/lambda_check.pet:407: mismatch at `a[0].call(1)`: Expected "int", found "Variant".
+language/lambda_check.pet:407: mismatch at `d[1].call(3)`: Expected "int", found "Variant".
 language/lambda_check.pet:419: mismatch at `g`: Expected "func(int) -> int", found "Callable".
 language/lambda_check.pet:421: mismatch at `a[0].call(1)`: Expected "int", found "Variant".
 language/lambda_check.pet:421: mismatch at `d[1].call(3)`: Expected "int", found "Variant".
@@ -90,9 +91,6 @@ language/language_check.pet:199: mismatch at `o.ok_or("none")`: Expected "Varian
 language/language_check.pet:199: mismatch at `o.ok_or_else(func(): return "missing")`: Expected "Variant", found "Result[int, String]".
 language/language_check.pet:216: mismatch at `func(v: Vector2) -> float: return v.x + v.y`: Expected "func(Vector2i) -> float", found "func(Vector2) -> float".
 language/language_check.pet:304: undeclared at `Registered`: "Registered" is not declared here.
-language/preload_exported.pet:4: no_member at `ran`: "Script" has no "ran". If it is one of your own classes, test for that first, as in "if x is Player:".
-language/preload_typed.pet:4: no_member at `ran`: "Script" has no "ran". If it is one of your own classes, test for that first, as in "if x is Player:".
-language/preload_valued.pet:4: no_member at `ran`: "Script" has no "ran". If it is one of your own classes, test for that first, as in "if x is Player:".
 language/rest_check.pet:33: not_by_name at `"joined"`: The engine finds "joined" by its name only if it is marked @reflect.
 language/rest_check.pet:42: mismatch at `hear`: Expected "func(int, String) -> void", found "func(int, ...Array[Variant]) -> void".
 language/rest_check.pet:44: mismatch at `hear`: Expected "func(int, String) -> void", found "func(int, ...Array[Variant]) -> void".

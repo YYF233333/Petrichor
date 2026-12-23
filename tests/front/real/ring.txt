@@ -45,8 +45,10 @@ breakout/scenes/ui/consumable_info_screen.pet:31: not_pub at `consumable_info`: 
 breakout/scenes/utility/shard_emitter.pet:64: mismatch at `points[delaunay[i + 2]]`: Expected "Vector2", found "Variant".
 breakout/scenes/utility/shard_emitter.pet:64: mismatch at `points[delaunay[i + 1]]`: Expected "Vector2", found "Variant".
 breakout/scenes/utility/shard_emitter.pet:64: mismatch at `points[delaunay[i]]`: Expected "Vector2", found "Variant".
-breakout/scenes/utility/utility.pet:56: no_member at `create_resource_from_text`: It is not known whether "res://addons/dialogue_manager/dialogue_manager.gd" has "create_resource_from_text".
 breakout/scenes/utility/utility.pet:57: no_member at `get_next_dialogue_line`: It is not known whether "res://addons/dialogue_manager/dialogue_manager.gd" has "get_next_dialogue_line".
-breakout/scenes/utility/utility.pet:58: no_member at `show_dialogue_balloon`: It is not known whether "res://addons/dialogue_manager/dialogue_manager.gd" has "show_dialogue_balloon".
+UI/office_button.tscn:168: no_member at `_on_texture_button_focus_entered`: "res://UI/office_button.gd" has no "_on_texture_button_focus_entered".
+UI/office_button.tscn:169: no_member at `_on_texture_button_focus_exited`: "res://UI/office_button.gd" has no "_on_texture_button_focus_exited".
+UI/office_button.tscn:173: no_member at `_on_animation_player_animation_changed`: "res://UI/office_button.gd" has no "_on_animation_player_animation_changed".
+UI/office_button.tscn:174: no_member at `_on_animation_player_current_animation_changed`: "res://UI/office_button.gd" has no "_on_animation_player_current_animation_changed".
 breakout/scenes/screens/EndMiniGameScreen.tscn:55: not_by_name at `_on_restart_button_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_restart_button_pressed" in "res://breakout/scenes/screens/EndMiniGameScreen.pet".
 breakout/scenes/screens/EndMiniGameScreen.tscn:56: not_by_name at `_on_quit_button_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_quit_button_pressed" in "res://breakout/scenes/screens/EndMiniGameScreen.pet".

@@ -544,10 +544,17 @@ def execE (st : State) (inp : Input) : Op → List EV → State
     match st.store[slotKey s args]? with
     | some w => { st with ctl := .ret [{ v := w }], loans := st.loans ++ w.tokens }
     | none =>
-      -- An `Empty` slot is the error Σ③ names for the family, at the op's site.
-      match ((p.sigma.storages[s.toNat]?).bind (·.empty)).bind p.failOf with
-      | some r => { st with ctl := .exec (.ask r) [{ v := .site }] }
+      -- An `Empty` slot is the error Σ③ names for the family, at the op's site,
+      -- or a zero where it names none.
+      match p.sigma.storages[s.toNat]? with
       | none => st.stuck .badOp
+      | some sto => match sto.empty with
+        | some k => match p.failOf k with
+          | some r => { st with ctl := .exec (.ask r) [{ v := .site }] }
+          | none => st.stuck .badOp
+        | none => match (p.sigma.kindOf sto.content).zero.bind Lit.value with
+          | some v => { st with ctl := .ret [{ v }] }
+          | none => st.stuck .badOp
   | .swapIn s, args =>
     match p.sigma.storages[s.toNat]?, args.getLast? with
     | some sto, some new =>

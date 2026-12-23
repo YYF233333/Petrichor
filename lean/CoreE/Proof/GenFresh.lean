@@ -1144,21 +1144,23 @@ private theorem genLoad {s : UInt32} {loc : Loc} {as : List Atom}
   split
   case h_2 => exact throwS
   refine nextS argsS fun _ => ?_
-  split
-  case h_2 => exact throwS
-  refine nextS raiserS ?_
-  rintro ⟨rr, hq⟩
   refine nextS needS fun _ => bindS freshS fun x => bindS openS fun got =>
     fillGenS ih (smaller ?_) (fun h => ⟨h.2, h.1.1⟩) fun _ =>
-    bindS openS fun bad => fillGenS ih ?_ (fun h => ⟨h.2, h.1.1.1⟩) fun _ =>
-    bindS freshS fun z => checksS (loc := loc) ih rfl rfl ?_
+    bindS (Q := fun t : Target => r.reserved t.block) ?_ fun t => bindS freshS fun z => checksS (loc := loc) ih rfl rfl ?_
   · simp [loadCfg, Cfg.msr, SCtl.sz]
-  · simp [GenLt, Prod.lex_def, Cfg.msr, SCtl.sz, SCtl.rank, SCtl.todo, hq]
+  · split
+    · refine nextS raiserS ?_
+      rintro ⟨rr, hq⟩
+      refine bindS openS fun bad => fillGenS ih ?_ (fun h => ⟨h.2, h.1.1.1⟩) fun _ => pureS fun h => h.2.1
+      simp [GenLt, Prod.lex_def, Cfg.msr, SCtl.sz, SCtl.rank, SCtl.todo, hq]
+    · split
+      · exact pureS fun h => h.2.1
+      · exact throwS
   · intro h
     refine ⟨h.1.1.1.1, ?_⟩
     apply bodyI <;> simp [codeBinds, Stmt.dst, Edge.armBinds, Edge.targets]
     · exact ⟨h.1.1.1.2, h.2⟩
-    · exact ⟨Or.inl h.1.2.1, Or.inl h.1.1.2.1⟩
+    · exact ⟨Or.inl h.1.2, Or.inl h.1.1.2.1⟩
 
 private theorem callCtx {as : List Atom} {ce : Contract} {k : ExitKind} :
     (callArm cx c as ce k).ctxVar = c.ctxVar := by

@@ -705,14 +705,21 @@ Variant PetLoader::_load(const String &p_path, const String &p_original_path, bo
 		}
 #endif
 		path = artifact_path(p_path);
-		if (!FileAccess::file_exists(path)) {
-			UtilityFunctions::push_error(vformat("%s does not load: the editor has not built it to %s, as it does when it runs the project", p_path, path));
-			return ERR_FILE_NOT_FOUND;
-		}
 	}
+	// A script that cannot run is a script without instances, as in GDScript
+	// (modules/gdscript/gdscript_resource_format.cpp:42-60; 6b1d992). Without any, the scene
+	// that names it would not load, with all that is in it.
+	Ref<PetScript> cannot_run;
+	cannot_run.instantiate();
 	const PackedByteArray bytes = FileAccess::get_file_as_bytes(path);
-	if (FileAccess::get_open_error() != OK) {
-		return FileAccess::get_open_error();
+	if (bytes.is_empty()) {
+		UtilityFunctions::push_error(vformat("%s does not run: there is no %s, which the editor writes when it runs the project", p_original_path, path));
+		return cannot_run;
+	}
+	const int64_t mark = sizeof(NO_PROGRAM) - 1;
+	if (bytes.slice(0, mark).get_string_from_ascii() == String(NO_PROGRAM)) {
+		UtilityFunctions::push_error(vformat("%s does not run: %s", p_original_path, bytes.slice(mark).get_string_from_utf8()));
+		return cannot_run;
 	}
 	// The table of lines beside it (exec/lines.h).
 	std::vector<uint8_t> lines;
@@ -721,7 +728,7 @@ Variant PetLoader::_load(const String &p_path, const String &p_original_path, bo
 		lines.assign(table.ptr(), table.ptr() + table.size());
 	}
 	const Ref<PetScript> script = PetScript::of_artifact(bytes.ptr(), size_t(bytes.size()), p_original_path, lines);
-	return script.is_valid() ? Variant(script) : Variant(ERR_FILE_CORRUPT);
+	return script.is_valid() ? script : cannot_run;
 }
 
 #ifdef TOOLS_ENABLED

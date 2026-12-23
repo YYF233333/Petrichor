@@ -61,7 +61,7 @@ def above_2_2_2 (d : DeclId) (e : Decl) : J σ Unit := do
   let some n := e.name | return
   let some c ← scopeOf e | return
   if !(← decl? c).any (·.kind == .cls) then return
-  if (← named n "_init") || (← named n "_static_init") then return
+  if e.isInit || e.isStaticInit then return
   if (← .fact (.named c n)).head? != some d then return
   let at_ ← placeOf d
   let mine : SaidAt := ⟨.script c d e, []⟩

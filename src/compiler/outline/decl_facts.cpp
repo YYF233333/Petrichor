@@ -12,10 +12,10 @@ using syntax::NodeKind;
 namespace slot = syntax::slot;
 namespace wire = front::wire;
 
-const std::string_view PRELUDE = R"(struct ConversionError:
+const std::string_view PRELUDE = R"(pub struct ConversionError:
 	var message: String
 
-enum CancelReason { REQUESTED, OWNER_FREED, AWAITED_FREED }
+pub enum CancelReason { REQUESTED, OWNER_FREED, AWAITED_FREED }
 )";
 
 namespace {
