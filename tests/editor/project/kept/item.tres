@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="Item" format=3]
+
+[ext_resource type="Script" path="res://kept/item.pet" id="1"]
+[ext_resource type="Script" path="res://kept/broken_item.pet" id="2"]
+[ext_resource type="Script" path="res://kept/lost_item.pet" id="3"]
+
+[sub_resource type="Resource" id="part"]
+script = ExtResource("2")
+weight = 3.5
+
+[sub_resource type="Resource" id="lost"]
+script = ExtResource("3")
+weight = 4.5
+
+[resource]
+script = ExtResource("1")
+price = 7
+parts = Array[ExtResource("1")]([SubResource("part"), SubResource("lost")])
