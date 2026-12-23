@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Meaning", "Migrate", "SpecAudit", "Basis", "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses", "Solved", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test", "front-real"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Meaning", "Migrate", "SpecAudit", "Basis", "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses", "Solved", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test", "front-real", "Grammar", "grammar"]
 
 [leanOptions]
 autoImplicit = false
@@ -65,9 +65,9 @@ filter.extension = ["lean"]
 [[lean_lib]]
 name = "BasisProofs"
 roots = [
-  "Basis.Able", "Basis.Audit", "Basis.Behaviors", "Basis.Construct", "Basis.Convert", "Basis.Determined", "Basis.Exhaust",
-  "Basis.Form", "Basis.Infer", "Basis.Model", "Basis.Operators", "Basis.Question", "Basis.Select", "Basis.Stands",
-  "Basis.Test", "Basis.Upcast", "Basis.Whole",
+  "Basis.Able", "Basis.Audit", "Basis.Behaviors", "Basis.BehaviorsSyntax", "Basis.Construct", "Basis.Convert", "Basis.Determined", "Basis.Exhaust",
+  "Basis.Form", "Basis.Infer", "Basis.Model", "Basis.Operators", "Basis.Question", "Basis.Ranks", "Basis.Select", "Basis.Stands",
+  "Basis.Syntax", "Basis.Test", "Basis.Upcast", "Basis.Whole",
 ]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
@@ -75,7 +75,7 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 name = "BasisAnswers"
 roots = [
   "Basis.Engine", "Basis.EngineAble", "Basis.EngineConstruct", "Basis.EngineConvert", "Basis.EngineInfer",
-  "Basis.EngineMatch", "Basis.EngineOps", "Basis.EngineTypes",
+  "Basis.EngineLexical", "Basis.EngineMatch", "Basis.EngineOps", "Basis.EngineRanks", "Basis.EngineTypes",
 ]
 needs = ["godot_answers"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
@@ -279,6 +279,19 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 [[lean_lib]]
 name = "Front"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# Chapter 1 of docs/spec as a function from the bytes of a file to the tree of
+# Front.Syntax, which nothing of the front end imports.
+[[lean_lib]]
+name = "Grammar"
+globs = ["Grammar.*"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# Reads files by it and writes their trees.
+[[lean_exe]]
+name = "grammar"
+root = "GrammarMain"
+moreLeanArgs = ["-j1", "-M1200"]
 
 # The trees and the inputs of calls that C++ writes, held to lean/Front.
 [[lean_exe]]

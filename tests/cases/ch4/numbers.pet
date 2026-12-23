@@ -18,7 +18,6 @@ var lowest := -9223372036854775808
 #>   true
 #>   true
 #>   0
-#>   -1
 @reflect func wraps() -> void:
 	print(highest + one == lowest)
 	print(WRAPPED == lowest)
@@ -26,7 +25,6 @@ var lowest := -9223372036854775808
 	print(-lowest == lowest)
 	print(lowest / -one == lowest)
 	print(lowest % -one)
-	print(0xFFFFFFFFFFFFFFFF)
 
 
 #> 3.5.1a: `/` cuts towards zero and `%` has the sign of the left side

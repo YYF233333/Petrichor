@@ -1,11 +1,14 @@
-# docs/spec, chapters 1 to 7, fingerprint 333b9f6b23e8. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 7c418a11e2cd. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
-1.1.2 14908b6e29f3 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。恰好以两个井号  ##  起头的注释可作为紧邻下一项声明
+1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
 1.1.3a f06a25997cae 成对的圆括号  () 、方括号  [] 、花括号  {}  内部忽略普通换行，直到对应闭括号为止（多行 lambda 体
-1.1.3b 68f063eb7d57 括号外，显式续行的反斜杠  \  后须紧跟换行符，中间不得有空白或注释。跳过空行、纯空白行和纯注释行，将下一有效行并入当
-1.1.4 0cc364cfef88 分号分隔  ：同一逻辑行内的多条语句可用  ;  分隔，只有最后一条可以是复合语句，行末可选尾随  ; 。类、结构体与接
-1.1.5 a84855692ae5 嵌套上限  ：语句、表达式、类型、模式与内部类一层套一层，最多 256 层，一个  if  的各个  elif  与
+1.1.3b b3b8dc0e8bbd 括号外，显式续行的反斜杠  \  后须紧跟换行符，中间不得有空白或注释。跳过空行、纯空白行和纯注释行，将下一有效行并入当 | a file that ends behind a `\` is worked out anew in heads.pet; in the others a line follows
+1.1.4 b96df24bf870 分号分隔  ：同一逻辑行内的多条语句可用  ;  分隔，只有最后一条可以是复合语句，行末可选尾随  ; 。连写的几个 | the accessors in one line are worked out by the case of heads.pet and refused.pet; only the wording has changed
+1.1.5 dd66f9ae75d0 嵌套上限  ：语句、表达式、类型、模式与内部类一层套一层，最多 256 层；一个类型末尾最多 255 个  ? 。超出时 | how the levels are counted moved to its three points
+1.1.5a d0d3b0b21c28 最外面的是第一层，直接写在它里面的是下一层。一个  if  的各个  elif  与  else  是同一层。 | was in 1.1.5; the case with 300 branches rests on it
+1.1.5b 8d5b981d5a02 表达式后面每接一段  . 、 (...) 、 [...] 、 ? 、 is 、 as  或     ，前面的整段就深一层 | new: a chain of 256 `as` is worked out anew in refused.pet
+1.1.5c 3d62180eab17 其余左结合的同级运算连写不加深，如  a + b - c  的三个数在同一层。条件表达式的  else  后面又是条件表 | new: a sum of 300 numbers is worked out anew in expressions.pet
 1.2.1 a793ceb0151e 缩进字符一致性  ：空行、纯空白行与纯注释行不参与缩进计算；显式续行和括号内续行中用于对齐的空白也不参与缩进比较，以外层
 1.2.2 fc1ef5a464ea 块进出记号  ：
 1.2.2a 1ea796310af0 首个有效逻辑行从缩进基准  0  开始。
@@ -16,7 +19,8 @@
 1.2.3 e2d6ab163d78 单行体与缩进体  ：
 1.2.3a 75b27d8f5e75 函数与控制流语句（ if 、 elif 、 else 、 while 、 for 、 match  分支、内联  get
 1.2.3b e81cfdf128d0 同行体以  if  语句结尾时，下一行的  elif  或  else  只有一个  if  能接，就归这个  if 。
-1.2.3c f8daee89873c class 、 struct 、 interface 、 match  的分支列表以及多行访问器列表必须使用换行后的缩进
+1.2.3c 3b52993e3e45 class 、 struct 、 interface  的  :  后接换行后的缩进块，或在同一行接一项成员，如  cl | worked out anew in refused.pet and heads.pet
+1.2.3d b814393c10a1 match  的分支列表以及多行访问器列表必须使用换行后的缩进块。 | was in 1.2.3c; the case has not changed
 1.2.4 340325a78ccc Lambda 的同行与多行定界  ：
 1.2.4a fae38b053e01 同行  [async] func [id](...) [-> T]: stmt_line  的函数体读到  本行行尾、外
 1.2.4a1 fb53f7ae5953 函数体里打开的括号未闭合时，其中的换行、逗号和闭括号都不结束函数体。括号跨行时，“本行”是它闭合的那一行。
@@ -29,7 +33,7 @@
 1.2.4e 088cb4836b43 多行 lambda 在括号内结束后，外层表达式可以接着写，如  [func():  的缩进块之后一行写  .bind(1
 1.2.4f 1cb1bd180aef 多行 lambda 在括号外结束后，它所在的语句随之结束。只有成员变量还可以在下一行接访问器，如  var x = fu
 1.3 5ecaaf28526a 词法记号（Tokens） 字符串与注释以外，空格与制表符分隔记号。切词遵循  最长匹配（Maximal Munch）
-1.3.1a c7451a210229 标识符  ：以 ASCII 字母（ A-Z 、 a-z ）、下划线  _  或任意非 ASCII Unicode 码点开
+1.3.1a ea66abc786d0 标识符  ：以字母或下划线  _  开头，后续可接字母、数字与下划线。各种文字的字母和数字都可以用，如  größe 、 | what is no letter is worked out anew in refused.pet; the names in literals.pet have letters and digits alone
 1.3.1b ff3d60816977 硬保留字  （不可作为普通标识符声明或裸名引用，但  允许出现在点号  .  之后作为成员名  ，或出现在节点路径段中）
 1.3.1c 49acd998cab3 特殊保留名  ：
 1.3.1c1 28139fad06a7 None ：空值字面量名，禁止作为任何可通过裸名访问的声明名。
@@ -37,37 +41,38 @@
 1.3.1d b7ad9eecefc2 上下文关键字  （仅在开启对应语法构造的特定位置具有关键字含义，其余位置按普通标识符解析）：    text async
 1.3.2a ec0e030075f3 布尔字面量    true 、 false ，类型为  bool
 1.3.2b 9546ea3a3027 空字面量    None 、 null （两者语义等价），无独立内在类型，依目标类型解释为最外层  Option  的空
-1.3.2c 794aa430c5e8 整数字面量   十进制数字串、 0b / 0B  二进制串、 0x / 0X  十六进制串，类型为 64 位有符号  i
-1.3.2d 52aec6b744db 浮点字面量   含小数点（两侧至少一侧有数字，如  .5 、 1. ）或指数部分（ e / E  后接可选  + / -
-1.3.2e cf9c20779054 字符串与名称/路径字面量   单引号  '...' 、双引号  "..."  及三引号  '''...''' 、 """
+1.3.2c 2f2677ba438c 整数字面量   十进制数字串、 0b / 0B  二进制串、 0x / 0X  十六进制串，类型为 64 位有符号  i | the smallest number in each base is worked out anew in literals.pet, and the largest without a minus in refused.pet
+1.3.2d 971135fcfd7a 浮点字面量   含小数点（两侧至少一侧有数字，如  .5 、 1. ）或指数部分（ e / E  后接可选  + / - | the same `_`, in literals.pet
+1.3.2e bd9d9f1f42aa 字符串与名称/路径字面量   单引号  '...' 、双引号  "..."  及三引号  '''...''' 、 """ | three texts with such a character in refused.pet, and the escape in literals.pet; the others have none
 1.3.2f 43fce1b08200 数字与点号边界  ：十进制数字后的  .  若不紧接第二个  . ，归入浮点字面量；若紧接  .. ，则切分为整数字面量
 1.3.2f1 41451aac285a 带小数点的数和带  0x 、 0b  前缀的数后面也不能紧接  . ， 1.5.y  与  0xFF.y  是词法错误。
 1.3.2f2 19c9e669a326 有指数而没有小数点的数后面， .  是成员访问，如  1e3.y 。
 1.3.2g d7d6bd4dff45 字符串转义  ：
-1.3.2g1 0397db054ebe 普通字符串、名称与路径字面量支持  \a 、 \b 、 \f 、 \n 、 \r 、 \t 、 \v 、 \\ 、 \"
+1.3.2g1 ff7a45b99a0f 普通字符串、名称与路径字面量支持  \a 、 \b 、 \f 、 \n 、 \r 、 \t 、 \v 、 \\ 、 \" | the escape of 0 is worked out in refused.pet; the others have none
 1.3.2g2 49fbf113c0aa 原样字符串（ r  前缀）不做转义替换，  所有反斜杠均原样保留入字符串值  ；词法扫描遇到反斜杠后紧随与起始定界符同种
 1.3.2h 23d93e343352 运算符与前缀歧义  ：二元按位与  & 、按位异或  ^  右侧若为引号字面量，必须以空白或括号隔开，否则紧贴引号的
 1.3.3 75e604992480 标点与运算符 多字符符号优先于单字符符号识别： 无法归入任何记号的字符、未闭合引号、不配对括号均报编译错误。
 1.3.3a 0fceefd190da 多字符符号  ：    text ... ..   = <<= >>=    << >> := -> == != <=
 1.3.3b f388c1b4a39a 单字符符号  ：  ( ) [ ] { } , ; : . @ $ ? ! ~ + -   / % & ^   = <
-1.4 f5ba9adc2b8f 句法产生式 以下产生式中， [ X ]  表示可选， { X }  表示零次或多次重复， "..."  为终结符字面量，
-1.4.1 fe20e238fb3a 文件与声明    ebnf file = { annotation   note } file_head { membe
+1.4 8d0ff3a9057d 句法产生式 以下产生式中， [ X ]  表示可选， { X }  表示零次或多次重复， "..."  为终结符字面量， | names the branches of `match`, worked out in branches.pet
+1.4.1 c09b2ab6bd52 文件与声明    ebnf file = { annotation   note } file_head { membe | what is new is worked out in heads.pet; the others rest on what stayed
 1.4.1.1 d768291b4778 类头排列与首部注解归属
 1.4.1.1a 9d32a504dfb1 文件头的  class_name 、 extends 、 implements  可分布在多行，各自最多出现一次。 cl | new case in ch1/heads.pet, the others stay as they are
 1.4.1.1b f21858c75246 文件起始处的  @tool 、 @icon 、 @static_unload 、 @parent 、 @owner  归
-1.4.1.1c e10c85310a84 文件起始处的  @abstract  只看紧接的下一项，略过换行和注释，遇到另一条注解即停。紧接  [pub] [sta
-1.4.1.1d a191deb29c9f 其余非类头注解归属紧随其后的首项成员声明。文件头到第一条这样的注解（如  @export 、 @warning_igno
-1.4.1.1e 4e6403e88323 警告指令前的注解仅允许  @warning_ignore(...) ，归属警告指令之后的第一项。 export_grou
+1.4.1.1c 26fc44e84e0c 文件起始处的  @abstract  只看后面的下一项，略过换行、注释、 note 、 export_group  与 | two cases in heads.pet for what can stand between them; the one before has only a comment there
+1.4.1.1d a70e405ca271 其余非类头注解归属紧随其后的首项成员声明。文件头到第一条这样的注解（如  @export ）为止。其后的  @abstr | a file of annotations alone is worked out anew in heads.pet; the others have a head or a member
+1.4.1.1e 347cb729e68a 警告指令与  export_group  前可以有注解，归属它们之后的第一项声明，后面没有声明时报编译错误。两者之后都须 | worked out anew in heads.pet and refused.pet
+1.4.1.1f 86dd85e2ec01 @parent  与  @owner  的实参是类型，其余注解的实参是表达式。 | new: the cases for 6.6.2 have types there; what other annotations take has not changed
 1.4.1.2 1300528226b4 块内成员种类  ：
 1.4.1.2a 0c95d6f4591c 类体（文件顶层与内部  class ）允许上述全部  member ；普通字符串字面量单独作为一项时视作注释，它后面须换 | new case in ch1/heads.pet, the others stay as they are
-1.4.1.2b bbc4206f045b enum  的  {  可以写在下一行。
+1.4.1.2b 0b9ec4e51a8d enum  的  {  与函数声明的  (  可以写在下一行。 | the parentheses in the next line are worked out anew in heads.pet; `{` has not changed
 1.4.1.2c 2531b1f3eefc struct  块内仅允许非静态字段（ var id [: T] [= e] ，无访问器）、同步或异步方法（含  sta
 1.4.1.2d d66ad0474640 interface  块内仅允许无初值属性要求（ [@readonly] var id: T ）、无体方法要求（ [as
-1.4.1.2e cdba78be32c8 var x:  之后的  get  与  set  紧接  =  时开启访问器，否则是类型名，如  var x: get
-1.4.1.2f a963788b9a9c 无函数体的方法仅允许出现在  interface  要求或标有  @abstract  的实例方法上；其余函数必须带
+1.4.1.2e 16de268e3c81 类的成员变量  var x:  之后的  get  与  set  紧接  =  时开启访问器，否则是类型名，如  va | a variable of a function named so is worked out anew in literals.pet
+1.4.1.2f 006e43804b09 无函数体的方法仅允许出现在  interface  要求或标有  @abstract  的实例方法上；其余函数必须带 | a text alone is worked out anew in heads.pet, a directive in refused.pet; the others have statements
 1.4.1.3 592ee9f59077 形参修饰  ：
-1.4.1.3a 5f94258d7402 :=  仅允许在省略显式类型  : type  时使用（ var x := e 、 const C := e 、形参
-1.4.1.3b 7e06a9971c5c 接口要求和抽象方法均无函数体。可省形参用  x: T = ...  声明，不得给出具体默认表达式。有体函数的可省形参必须
+1.4.1.3a d280df2a06a8 :=  仅允许在省略显式类型  : type  时使用（ var x := e 、 const C := e 、形参 | a `:` alone is worked out anew in heads.pet; the others have a type or a value
+1.4.1.3b 23432e155595 接口要求和抽象方法均无函数体。可省形参用  x: T = ...  声明，须写出类型，不得给出具体默认表达式。有体函数的 | a parameter without a type is worked out anew in refused.pet
 1.4.1.3c 929654b1fef3 函数/方法/lambda 形参表与函数类型形参表中，  所有必需固定参数必须排在可省固定参数（带默认表达式或  = ..
 1.4.1.4 a13b2057d6b8 类型句法  ：    ebnf type = ( type_path   "(" type ")" ) { "?" }
 1.4.1.4a 7d637ef6bcf4 函数类型省略  -> type  等价于  -> void 。
@@ -76,12 +81,12 @@
 1.4.1.5 9c747e171514 类型参数表  （语义见 §2.7）：
 1.4.1.5a eea7544f2d5f 类型参数表紧跟在声明的名字后面，如  func first[T](items: Array[T]) -> T? 、 cl
 1.4.1.5b 44ef8f3f07e2 约束写在类型参数名后的  :  之后，多个约束以  &  连接，如  [T: Node & Damageable] 。这
-1.4.1.5c 52d403edcd46 基类的类型实参写在路径后，如  extends Pool[Bullet] 。路径字符串形式  extends "res:
-1.4.2 7b6eb022b260 语句与表达式    ebnf stmt = stmt_line   { annotation } warning_ran
+1.4.1.5c 1b82e6976b16 基类的类型实参写在路径后，如  extends Pool[Bullet] 。路径字符串后面可以接内部类的名字，写法与类型 | worked out anew in inner-base
+1.4.2 b3e13d80e21f 语句与表达式    ebnf stmt = stmt_line   { annotation } warning_ran | a lambda alone is refused in two cases of refused.pet; the others have none
 1.4.2a b44992fd7d05 原子项  ：字面量、标识符、 self 、括号表达式  (expr) 、节点路径字面式、数组字面量  [e, ...]
-1.4.2b c92c06133ba0 字典字面量  ：支持冒号风格  {k: v, ...}  或 Lua 风格  {id = v, ...} 。Lua 风格
+1.4.2b 1edd3f099e4d 字典字面量  ：支持冒号风格  {k: v, ...}  或 Lua 风格  {id = v, ...} 。Lua 风格 | only which type the key has moved to 3.2.1; the inferred one in lines.pet is still String
 1.4.2c 09ecbe287413 节点路径表达式  ： $  后接可选  /  与一个或多个以  /  分隔的路径段；每段可为标识符（含关键字）或字符串字
-1.4.2d 39604b34fe27 可调用的写法  ： (...)  只能跟在名字、成员  .m 、类型实参  [...] ，或括号括起来的这几种写法之后， | new cases in ch1/expressions.pet and ch1/refused.pet, the others stay as they are
+1.4.2d b0605883b696 可调用的写法  ： (...)  只能跟在名字、成员  .m 、类型实参  [...] ，或括号括起来的这几种写法之后， | names the second exception, which the case for 1.6.4 in expressions.pet shows
 1.4.2e 59a4024e4f7f 调用实参  ： ([arg {"," arg} [","]]) ，其中  arg = [id "="] expr 。所有
 1.4.2f 03e6796a3d77 类型实参、类型限定与表达式后缀消歧（ name[...]  与  T.try_from(...) ）  ：
 1.4.2f1 7d2a0f17c2c5 表达式中紧跟在名字后的  [...]  可以是类型实参表，与下标同形，如  first[int]([]) 、 Stack
@@ -127,7 +132,7 @@
 1.6.1 9b2af30b0a56 优先识别通配符  _ 、变量绑定  var id 、序列模式  [...]  与映射模式  {...} 。以  _ 、
 1.6.2 5f8eaab039ab 余项标记  ..  仅允许在构造子模式列表、序列模式列表或映射模式列表的  末尾  最多出现一次。
 1.6.3 8a966a950a80 形如  type_path(...)  的带括号限定名：若  type_path  解析为枚举带载荷分支、结构体或内建分
-1.6.4 dc90fa50291d 值模式的表达式范围  ：落入  expr  分支的值模式  仅允许字面量、常量表达式（§3.6.3）、标识符或属性访问链
+1.6.4 ffb40e5be4c0 值模式的表达式范围  ：落入  expr  分支的值模式  仅允许字面量、常量表达式（§3.6.3）、标识符或以标识符开 | a chain that begins with self is refused now: the case in expressions.pet has the name alone, and refused.pet the chain
 2.1.1.1 efbf75e002fa 一文件一类  ：每个  .pet  文件本身定义一个类。文件类与内部类省略  extends  时均默认继承引擎类  R
 2.1.1.2 c2366bc30800 全局类名   文件头的  class_name Foo  将文件类注册为工程全局唯一类名。 class_name  不得
 2.1.1.2a 82de6e9862b5 内建类型与引擎原生类；
@@ -135,7 +140,7 @@
 2.1.1.2c 221865614d6c 内建分支构造器  Some 、 Ok 、 Err 、 Finished 、 Cancelled （§1.6 第 3 条）
 2.1.1.2d 00830a72f3b8 约束预置名  Default 、 Ord 、 Native 、 ToVariant 、 NativeKey （§2.7.
 2.1.1.2e 9fa50da0b3fe 工程单例与其他脚本的  class_name 。
-2.1.1.3 bc05bd800da5 继承与单根性  ：类支持单继承（ extends ），基类可为允许派生的引擎原生类或本语言脚本类（不支持跨脚本语言继承
+2.1.1.3 b013f36180f1 继承与单根性  ：类支持单继承（ extends ），基类可为允许派生的引擎原生类或本语言脚本类（不支持跨脚本语言继承 | only adds the classes within a file, as in inner-base
 2.1.1.4 cc7acc77e709 内部类  ： class Inner:  可嵌套在文件类或外层内部类中，允许  extends  外层类。  内部类不持
 2.1.1.5 b3ce24a76bdb 抽象类与抽象方法  ：
 2.1.1.5a 932055700a5f 实例方法前标  @abstract  表示无函数体的抽象方法。
@@ -158,7 +163,7 @@
 2.1.3.2a d5541523d03e 若多个父接口声明了完全同型的同名要求，自动合并为一项（多个父接口的同型同名信号自动合并且子接口未重述时，经子接口访问的参
 2.1.3.2b 412b75159af1 若同名要求不完全相同，但其中存在  唯一一项  能按履约规则（§2.6.3）同时满足其余全部父接口的同名要求，则自动采用
 2.1.3.3 5a4febe14718 类直接实现多个接口  ：类逐项履行本层及基类承诺的所有接口要求。各接口保留自己的调用域。 implements  不把无
-2.1.4 ea4e98f8cd71 枚举（ enum ） 枚举声明至少包含一个分支，分支名在同一枚举内唯一，分为两类（同一枚举内不得混用整数赋值与载荷括号）
+2.1.4 b45cb4384382 枚举（ enum ） 枚举的分支名在同一枚举内唯一。枚举可以没有分支，如  enum E {} 。枚举分为两类（同一枚举 | an empty enum is worked out anew in heads.pet; the one in parts.pet has cases
 2.1.4.1 57835f556f24 无载荷枚举  ： enum [E] { A, B = 5, C } 。
 2.1.4.1a ad269fe6ed10 分支可显式指定编译期  int  常量；省略时首项为  0 ，后续项依次取前一项加  1 （超出有符号 64 位  in
 2.1.4.1b 97e487b65a9b 名义身份  ：无论具名枚举  enum E { ... }  还是匿名枚举  enum { A, B } ，  均拥有各
@@ -243,7 +248,7 @@
 2.5i af584f707eb6 @reflect    实例  var 、 func 、 signal    显式向 Godot 宿主开放按名反射读写、
 2.5j 5701069e87df @export  及  @export_   系列   实例  var （分组指令独占声明行）   涵盖  @expor
 2.5k 9e77f590d9b7 @rpc(...)    节点实例  func    声明多人网络 RPC 方法并开放该名字的按名接收；前三个可选参数任
-2.5l fdde019a2e72 @warning_ignore(...)    声明或语句前   按诊断名抑制紧邻声明或语句上的警告/提示（不可抑制编译
+2.5l 5c3d6b3ec225 @warning_ignore(...)    声明、语句或  match  分支前   按诊断名抑制紧邻声明或语句上的 | a body in the line of its `:` is worked out anew in ignoring.pet; the cases before have blocks
 2.6.1a bba3ea551175 无值结果  ： void （仅允许出现在函数返回位置以及  Task[void] 、 Settled[void]  的类
 2.6.1b c7a86da6813e 宿主通用域  ： Variant （包含  NIL  及一切宿主原生值；不具备任意成员点号访问或隐式拆箱能力）。
 2.6.1c 0fa00dddc060 原生标量与数学值  ： bool 、 int （有符号 64 位）、 float （IEEE 754 binary64）

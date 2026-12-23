@@ -13,3 +13,18 @@ func in_its_body() -> void:
 	var later := func() -> void:
 		print(get_node("/root/Config").volume)
 	later.call()
+
+#> 2.5l: a body in the line of its `:` is ignored with what stands before it, and not in the next line
+@warning_ignore("root_path")
+func in_its_line() -> void: print(get_node("/root/Config").volume)
+
+func in_a_line(a: bool) -> void:
+	@warning_ignore("root_path")
+	if a: print(get_node("/root/Config").volume)
+	else: print(get_node("/root/Config").volume)  #! root_path at `"/root/Config"`
+	@warning_ignore("root_path")
+	for i in 2: print(get_node("/root/Config").volume)
+	match a:
+		@warning_ignore("root_path")
+		true: print(get_node("/root/Config").volume)
+		_: print(get_node("/root/Config").volume)  #! root_path at `"/root/Config"`

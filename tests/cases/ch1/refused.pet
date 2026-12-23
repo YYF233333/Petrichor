@@ -48,10 +48,12 @@ func a(b: bool, c: bool) -> void:
 	if b: if c: print(1)
 	else: print(2)  #! dangling_else at `else`
 
-#> 1.2.3c: a class has a block
-class A: pass  #! expected at `pass`
+#> 1.2.3c: in the line of a class stands one member, and none with an annotation or `static`
+class A: var x := 1; var y := 2  #! expected at `var y := 2`
+class B: @readonly var x: int = 1  #! expected at `@`
+class C: static func b() -> void: pass  #! expected at `static`
 
-#> 1.2.3c: `match` has a block
+#> 1.2.3d: `match` has a block
 func a(n: int) -> void:
 	match n: 1: pass  #! expected at `1`
 
@@ -65,12 +67,13 @@ func a() -> void:
 #> 1.3.1c1: `None` is no name either
 var None := 1  #! misplaced at `None`
 
-#> 1.3.2c: `_` stands between two digits, and the number fits in 64 bits
+#> 1.3.2c: one `_` stands behind a digit, and the number is no larger than the largest `int`
 const A := 1__0  #! number at `1__0`
-const B := 1_  #! number at `1_`
+const B := 0x_1  #! number at `0x_1`
 const C := 0b12  #! number at `0b12`
 const D := 9223372036854775808  #! number at `9223372036854775808`
-const E := 0x1_0000_0000_0000_0000  #! number at `0x1_0000_0000_0000_0000`
+const E := 0xFFFF_FFFF_FFFF_FFFF  #! number at `0xFFFF_FFFF_FFFF_FFFF`
+const F := 0x8000_0000_0000_0000  #! number at `0x8000_0000_0000_0000`
 
 #> 1.3.2f 1.3.2f1: a number and a name do not touch
 const A := 1.x  #! number at `1.x`
@@ -87,6 +90,7 @@ const A := "\q"  #! escape at `\q`
 const B := "\u12"  #! escape at `\u12`
 const C := "\uD800"  #! escape at `\uD800`
 const D := "\U110000"  #! escape at `\U110000`
+const E := "\u0000"  #! escape at `\u0000`
 
 #> 1.3.2e: one prefix for a text
 const A := &r"a"  #! expected at `&r"a"`
@@ -121,13 +125,13 @@ var a := 1
 extends Node  #! misplaced at `extends Node`
 
 #> 1.4.1.1d: an annotation of a member ends the head, so it cannot stand in it
-@warning_ignore("onready_export")  #! misplaced at `warning_ignore`
+@export  #! misplaced at `export`
 class_name A
 
-#> 1.4.1.1e: before a directive only `@warning_ignore` can stand
-@export  #! misplaced at `export`
-@warning_ignore_start("onready_export")
-var a := 1
+#> 1.4.1.1e: an annotation before a directive is about a declaration behind it
+class A:
+	@export
+	@warning_ignore_start("onready_export")  #! expected at `("onready_export")`
 @warning_ignore_restore("onready_export")
 
 #> 1.4.1.2a: a text as a comment has its line to itself
@@ -161,9 +165,9 @@ func a() -> void  #! expected at `void`
 
 var b := 1
 
-#> 1.4.1.2f: of which a comment is none
+#> 1.4.1.2f: of which a directive is none
 func a() -> void:
-	"a comment"  #! expected at `"a comment"`
+	@warning_ignore_start("onready_export")  #! expected at `@warning_ignore_start("onready_export")`
 
 #> 1.4.1.3a: a type and `:=` exclude each other
 var a: int := 1  #! expected at `:=`
@@ -273,9 +277,6 @@ interface Holds:
 	signal changed(n: int)
 	const MOST := 1  #! misplaced at `const MOST := 1`
 
-#> 2.1.4: an enum has a name in it
-enum Empty {}  #! expected at `}`
-
 #> 2.2.4a: a property has one accessor for each direction
 var twice: int:
 	get: return 1
@@ -346,3 +347,64 @@ class Below extends Above:
 	func step(n: int) -> int:
 		(super.step)(n)  #! super_value at `super`
 		return super.step(n)
+
+#> 1.4.1.3b: what a call can leave out of a method without a body has its type written
+interface A:
+	func b(c = ...) -> void  #! misplaced at `...`
+
+#> 1.1.5b: each `as` puts what stands before it a level lower
+var a := 1 as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as int as float  #! nesting at `as float`
+
+#> 1.4.2: nor does a branch of `match`, and `pass` stands among them alone in its line
+func a(n: int) -> void:
+	match n:
+		@readonly  #! misplaced at `readonly`
+		1: pass
+
+#> 1.4.2: `pass` is no branch
+func a(n: int) -> void:
+	match n:
+		pass: pass  #! expected at `: pass`
+
+#> 1.3.1a: an arrow and a blank that does not break are no part of a name
+const a→b := 1  #! character at `→`
+const c d := 1  #! character at ` `
+
+#> 1.4.2: a body in the line of its `:` has no annotation
+func a(b: bool) -> void:
+	if b: @warning_ignore("onready_export") pass  #! misplaced at `warning_ignore`
+
+#> 1.4.2: also behind another statement of the line
+func a(b: bool) -> void:
+	while b: pass; @warning_ignore("onready_export") break  #! misplaced at `warning_ignore`
+
+#> 1.4.2: nor has the body of a function
+func a() -> void: @warning_ignore("onready_export") pass  #! misplaced at `warning_ignore`
+
+#> 1.4.2: or of a lambda
+var a := func() -> void: @warning_ignore("onready_export") pass  #! misplaced at `warning_ignore`
+
+#> 1.3.2e: a character that turns the direction of a text is written as an escape
+const A := "a‮b"  #! character at `‮`
+const B := &"a⁦b"  #! character at `⁦`
+const C := r"a‏b"  #! character at `‏`
+
+#> 1.4.2: a lambda is no statement
+func a() -> void:
+	func(): pass  #! misplaced at `func(): pass`
+
+#> 1.4.2: nor is one in parentheses
+func a() -> void:
+	(func(): pass)  #! misplaced at `(func(): pass)`
+
+#> 1.6.4: a chain of members in a pattern begins with a name
+extends Node
+
+func a() -> void:
+	match 0:
+		self.process_priority: pass  #! not_const at `self.process_priority`
+
+#> 1.4.1.1c: `@tool` between them leaves an `@abstract` to the file
+@abstract
+@tool
+func a() -> void  #! expected at `void`

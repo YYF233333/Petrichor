@@ -8,7 +8,7 @@ Every clause of the spec that this library covers is cut into claims, and every 
 | `Question.lean` | what Godot can be asked |
 | `Engine*.lean` | the questions, each with the answer that is expected |
 | `godot-4.8.json` | the answers, written by `tools/ask_godot.py` |
-| `Behaviors.lean` | the rules of Godot that the answers stand for, in words |
+| `Behaviors*.lean` | the rules of Godot that the answers stand for, in words |
 | `Model.lean` | an engine inside Lean that gives all of these answers, so they do not exclude each other |
 | `Claims/` | the clauses |
 | `Refuses.lean` | what the commands refuse, tried with every build |
