@@ -38,7 +38,7 @@ func _write_reports() -> void:
 func _run() -> void:
 	await scanned()
 	EditorInterface.set_main_screen_editor("Script")
-	for test: Callable in [names, typing, other_files, colors, formatting, late, behind, saving]:
+	for test: Callable in [names, typing, other_files, colors, formatting, late, behind, other_script_changes, saving]:
 		await test.call()
 	print("%d failures" % failures)
 	get_tree().quit(int(failures > 0))
@@ -199,6 +199,25 @@ func behind() -> void:
 	check(message(code).contains("Enmy"), "the error is shown when the script is in front again: %s" % message(code))
 	code.text = text
 	await check_shown(code, "", "the text before")
+
+
+# Nobody asks for a validation here but the editor.
+func other_script_changes() -> void:
+	var player := await open("res://player.pet")
+	await check_shown(player, "", "right before the change")
+	var code := await open("res://enemy.pet")
+	var text := code.text
+	code.text = text.replace("class_name Enemy", "class_name Foe")
+	code.get_parent().emit_signal("validate_script")
+	await open("res://player.pet")
+	await frames(20)
+	check(message(player).contains('no type "Enemy"'), "a class that another script renamed is missed as soon as the script is in front: %s" % message(player))
+	await open("res://enemy.pet")
+	code.text = text
+	code.get_parent().emit_signal("validate_script")
+	await open("res://player.pet")
+	await frames(20)
+	check(not message(player), "and found when it has its name again: %s" % message(player))
 
 
 func saving() -> void:

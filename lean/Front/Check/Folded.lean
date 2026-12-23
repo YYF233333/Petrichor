@@ -49,7 +49,7 @@ end
 /-- Why there is no value now. -/
 inductive Stop where
   /-- It raises this program error, whatever is loaded: a kind of §4.1.3, as `raise` in a form
-  and the checks of tests/core-e/pending/methods.txt name it. -/
+  and the checks of src/ops/methods.txt name it. -/
   | fails (kind : String)
   /-- Only loading tells what it gives, and whether it fails. -/
   | later

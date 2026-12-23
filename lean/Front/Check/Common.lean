@@ -1,7 +1,7 @@
 import Language.Table
 
 /-
-Operations of tests/core-e/pending/methods.txt that src/compiler/language_gen.py cannot read
+Operations of src/ops/methods.txt that src/compiler/language_gen.py cannot read
 (its BY_HAND says why), written by hand. Each names its line.
 -/
 

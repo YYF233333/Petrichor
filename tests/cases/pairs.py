@@ -43,7 +43,7 @@ VALUES = {
     "Vector3": ["Vector3(0.1, 0.2, 0.3)", "Vector3(1, -1, 0)", "Vector3(NAN, 1, INF)"],
     "Color": ["Color(0.1, 0.2, 0.3)", "Color(1, 0, 0, 0.5)", "Color(2, -1, 0)"],
     "Mode": ["Mode.ONE", "Mode.TWO", "Mode.LOW"],
-    "Shape": ["Shape.Empty", "Shape.Round(0.5)", "Shape.Round(NAN)", 'Shape.Named("é", 3)'],
+    "Shape": ["Shape.Empty", "Shape.Round(size = 0.5)", "Shape.Round(size = NAN)", 'Shape.Named(name = "é", n = 3)'],
     "Hit": ["Hit()", "Hit(damage = 5)", "Hit(damage = -1, weight = NAN)", "Hit(parts = [1, 2])"],
     "Array[int]": ["[]", "[1]", "[1, 2]", "[2, 1, 2]", "[9223372036854775807, -1]"],
     "Array[float]": ["[]", "[0.5]", "[NAN, 1.0]", "[0.1, -0.0]", "[1, 2.5]"],
@@ -112,7 +112,7 @@ row("Vector3", "Vector3({float}, {float}, {float})")
 row("Color", "Color({float}, {float}, {float}, {float})", "{Color} * {float}", "{Color} + {Color}")
 row("Mode", "Mode({int})")
 row("Hit", "Hit(damage = {int}, weight = {float})", "Hit(parts = {Array[int]})")
-row("Shape", "Shape.Round({float})", "Shape.Named({String}, {int})")
+row("Shape", "Shape.Round(size = {float})", "Shape.Named(name = {String}, n = {int})")
 for t, item in ITEMS.items():
     row(t, f"{{{t}}} + {{{t}}}", f"[{{{item}}}, {{{item}}}]", f"{{{t}}}.slice({{index}}, {{index}})")
     row(item, f"{{{t}}}[{{index}}]", f"{{{t}}}.front()", f"{{{t}}}.back()")

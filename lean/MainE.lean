@@ -892,8 +892,10 @@ def main (args : List String) : IO UInt32 := do
   for f in ← files (fixtureDir / "pending") "e" do
     total := total + 1
     unless (← trips f) && (← pending f) do failed := failed + 1
-  total := total + 1
-  unless ← libraryRows (fixtureDir / "pending" / "library.e") do failed := failed + 1
+  let library : System.FilePath := ".." / "src" / "ops" / "library.e"
+  total := total + 2
+  unless (← trips library) && (← pending library) do failed := failed + 1
+  unless ← libraryRows library do failed := failed + 1
   for (f, msg) in rejectCases do
     total := total + 1
     unless ← rejects f msg do failed := failed + 1

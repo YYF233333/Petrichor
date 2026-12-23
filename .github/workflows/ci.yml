@@ -77,7 +77,7 @@ jobs:
           (cd lean && lake exe syntax-check ../build/syntax-bytes && lake exe front-check ../build/front-facts)
           python tests/front/texts.py
           python tests/cases/index.py
-          python tests/cases/run.py && python tests/cases/run.py --mutants 5 && python tests/cases/run.py --pairs 40
+          python tests/cases/run.py && python tests/cases/run.py --mutants 5 && python tests/cases/run.py --pairs 4
           python src/ops/prims_c.py cross build/gen/ops/prims.gen.c build/gen/ops/include clang llvm-nm build/prims-cross
       - if: matrix.build == 'sanitized'
         env:

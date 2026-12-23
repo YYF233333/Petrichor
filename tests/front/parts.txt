@@ -1,7 +1,7 @@
 # Which part of the checker answers for each rule of the three tables:
 #   d  diagnostics.txt, every line that something in Lean finds
 #   q  questions.txt, every line that is not `outside`
-#   m  ../core-e/pending/methods.txt, every line
+#   m  ../../src/ops/methods.txt, every line
 #
 # A line: PART | TABLE | RULES
 #
