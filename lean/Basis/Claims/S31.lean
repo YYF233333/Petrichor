@@ -11,15 +11,18 @@ import Basis.EngineTypes
 namespace Basis
 open Godot
 
-clause "3.1.1" "a75873a30134"
+clause "3.1.1" "5ab5d5cd0295"
 | "隐式赋值转换（" : follows conv_meant from "4.2" "4.22" "4.231" "7.131"
 | "变量初始化、赋值" : principle "4.61" "one rule for every place that has a type"
 | "（**不搜索多步隐式转换链**" : follows no_chain from "4.231"
 | "静态结果为 `void`" : fact NothingAlone
 | "如 `-> void` 调用" : principle "2.31" "the type says that there is no value, and `null` would be one" unlike AwaitNothing
+| "或在结果类型已定为" : fact NothingFromNothing unlike NothingFromAwait
 | "**严禁作为变量初值" : fact NothingToVariable NothingToArgument NothingToItem
-| "`return expr` 操作数" : fact NothingToReturn NothingToValue unlike NothingFromNothing
 | "或参与 `common(G)`" : follows void_converts from "3"
+| "`return e` 的 `e` 为 `void`" : fact NothingFromNothing
+| "函数的结果类型由标注" : fact NothingFromInherited NothingFromLambda
+| "都没有时" : fact NothingToReturn
 
 clause "3.1.1.1" "de4624bf6036"
 | "**保值上转**" : follows keeps_derived from "3" "4.22"
@@ -158,7 +161,7 @@ clause "3.1.3a" "4fd3839f3632"
 | "原样保留句柄" : principle "7.112" "the same" unlike AsOfFreed
 
 clause "3.1.3b" "bfaba1abc82c"
-| "| `S` 含一层" : fact IsNullFalse
+| "| `S` 含一层" : principle "7.111" "each layer says that there may be nothing. For one layer GDScript does the same (`IsNullFalse`), and it has no more"
 | "全非空再测" : follows keeps_derived from "3"
 | "| 类型为 **`T?`**" : follows cast_nullable from "7.111"
 | "若 `U ⊑ T`" : follows keeps_derived from "3"

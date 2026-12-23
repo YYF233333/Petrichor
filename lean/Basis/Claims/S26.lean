@@ -2,6 +2,7 @@ import Basis.EngineConstruct
 import Basis.Upcast
 import Basis.Convert
 import Basis.Stands
+import Basis.Select
 import Basis.EngineTypes
 import Basis.EngineConvert
 
@@ -161,10 +162,12 @@ clause "2.6.3.1b" "53434f3b17bb"
 | "**实参个数覆盖**" : fact OverMoreOptional OverMoreRequired OverLessOptional OverMoreRest
 | "`F` 可在末尾" : fact OverOwnDefault OverMoreOptional
 
-clause "2.6.3.1c" "f5c7ba49f3c3"
+clause "2.6.3.1c" "467c754d037e"
 | "**参数逆变、结果协变" : fact OverResultDown OverResultUp OverParamUp OverParamDown
 | "（含固定前缀" : follows signature_iff from "3" unlike OverRestNarrow OverUntypedNarrow
 | "且返回/完成类型" : follows signature_iff from "3" "4.22"
+| "`G` 在该位已进入变长尾" : follows signature_iff from "3" unlike OverRestNarrow
+| "所以 `func m(x: int = 2" : principle "3" "`m(\"A\")` is a call that `G` takes" unlike OverRestNarrow
 
 clause "2.6.3.1d" "0f50486e2fd2"
 | "**泛型方法覆盖**" : follows generic_stands from "3"
@@ -190,10 +193,9 @@ clause "2.6.3.2c" "d88bd2115e29"
 | "并交出符合宿主协议" : fact OverHookResult unlike OverHookLoose
 | "例如 `_iter_get" : principle "4.22" "whatever it gives is what the loop takes"
 
-clause "2.6.3.2d" "b86a51998463"
+clause "2.6.3.2d" "1e370a604905"
 | "**宿主看到同一个值的赋值**" : follows stands_derived from "4.231" "3"
-| "实现接口方法或" : principle "4.22" "an interface is asked for as a class above is"
-| "充当具名访问器时" : pending "`set = s` is a call with the value, so what can be assigned to the parameter should do" unlike SetterConverts SetterNarrow SetterWide
+| "实现接口方法时" : principle "4.22" "an interface is asked for as a class above is"
 | "也就是两边都有原生表示" : pending "`func m(x: Hit?)` over `func m(x: Hit)` for a struct `Hit`: the entry could put the layer around it as well, and there is no value at the host to go by"
 | "并且跨界载体的种类相同" : follows enters_kind from "4.231"
 | "或者目标是 `Variant`" : follows enters_variant from "4.231"
@@ -202,14 +204,18 @@ clause "2.6.3.2d" "b86a51998463"
 | "经 `G` 调用时" : principle "3" "the method has values of the types that it declares, and its caller those that `G` declares. Where the kind is the same nothing changes (`OverParamVariant`, `OverEnum`, `OverArray`)"
 | "所以 `Task[int]`" : principle "7.13" "said there of `Task[int]` and `Task[float]`"
 
-clause "2.6.3.2e" "ac1e1854fde3"
+clause "2.6.3.2e" "47f77ab143a0"
 | "**静态方法的选取**" : fact StaticByClass
 | "写在值后面时" : fact StaticByObject
 | "取作函数值也一样" : fact StaticAsValue StaticValueOfFreed
 | "对象须有效" : fact StaticOfFreed StaticValueOfFreed
 | "实例方法、实例成员的初值" : fact StaticByObject StaticInMembers
 | "（含其中的闭包）" : worded "in a closure, go by the class that it is written in" "class C:\n\tstatic func make() -> int: return 1\n\tfunc later() -> func() -> int:\n\t\treturn func(): return make()" unlike StaticInClosure
-| "静态方法里的裸名" : fact StaticByClass
+| "其余的裸名" : fact StaticByClass
+| "但是裸名写在" : choice refuseBare unlike StaticByClass StaticInClosure
+| "`C` 是没有 `class_name`" : principle "2.43" "without a name there is nothing that could be written"
+| "静态变量的初值和" : follows bare_is from "4.22"
+| "例如： ```gdscript class Base:" : choice refuseBare
 
 clause "2.6.3.3" "5048e79c40d7"
 | "**基类直接调用" : names

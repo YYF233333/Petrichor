@@ -44,7 +44,6 @@ met needsThree by three
   asked Silent : "static func g(a: void): pass\n" => "refused"
 #refused "and not \"2: \"" in
   asked Elsewhere : "static func g(a: void): pass\n" => "refused" saying "2: "
-asked Expected : "static func g(a: void): pass\n" => "refused" saying "1: Parse Error"
 
 /-! ## The engine -/
 

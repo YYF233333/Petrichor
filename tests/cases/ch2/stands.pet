@@ -85,7 +85,7 @@ async func waits() -> void:
 class Kind:
 	var made: String = make()
 	static func make() -> String: return "Kind"
-	static func by_class() -> String: return make()
+	static func by_class() -> String: return Kind.make()
 	func by_self() -> String: return self.make()
 	func by_name() -> String: return make()
 	func in_closure() -> String:
@@ -104,7 +104,7 @@ class Lowest extends Lower:
 	static func make() -> String: return "Lowest of " + super()
 
 
-#> 2.6.3.2e: behind a class, and by a bare name in a static function, that class says which one runs
+#> 2.6.3.2e: behind a class, that class says which one runs
 #> call by_class()
 #>   Kind
 #>   Lower

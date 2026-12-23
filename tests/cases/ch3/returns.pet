@@ -1,0 +1,56 @@
+# §3.1.1: `return` before what gives no value.
+
+func note(xs: Array) -> void: xs.append(1)
+
+func pass_on(xs: Array) -> void: return note(xs)
+
+func early(xs: Array, stop: bool) -> void:
+	if stop: return note(xs)
+	xs.append(2)
+
+class Base:
+	func told(xs: Array) -> void: pass
+
+class Below extends Base:
+	func told(xs: Array): return xs.clear()
+
+async func waits(xs: Array) -> void: xs.append(3)
+
+async func waits_on(xs: Array) -> void: return await waits(xs)
+
+
+#> 3.1.1: a function that gives nothing may end with what gives nothing: it runs, and the function returns
+#> call ends()
+#>   [1]
+#>   [1]
+#>   [2]
+#>   []
+@reflect func ends() -> void:
+	var a: Array = []
+	pass_on(a)
+	print(a)
+	var b: Array = []
+	early(b, true)
+	print(b)
+	var c: Array = []
+	early(c, false)
+	print(c)
+	Below.new().told(c)
+	print(c)
+
+
+#> 3.1.1: the same for a task without a result, and for a closure whose place asks for none
+#> call others()
+#>   [3]
+#>   [1]
+@reflect func others() -> void:
+	run()
+
+async func run() -> void:
+	var a: Array = []
+	await waits_on(a)
+	print(a)
+	var b: Array = []
+	var f: func() -> void = func(): return note(b)
+	f.call()
+	print(b)

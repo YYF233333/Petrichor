@@ -326,3 +326,15 @@ class Counted:
 class MoreCounted extends Counted:
 	func number_of_both() -> int:
 		return super.fixed_number()
+
+
+#> 2.6.3.1c: a fixed parameter where the method above already takes `...args` has to take each of these
+class TakesEach:
+	func some(...args: Array) -> void: pass
+	func any(...args: Array) -> void: pass
+	func numbers(...ns: Array[int]) -> void: pass
+
+class TakesFirst extends TakesEach:
+	func some(x: int = 2, ...args: Array) -> void: pass  #! override at `some`
+	func any(x: Variant = 2, ...args: Array) -> void: pass
+	func numbers(n: int = 0, ...ns: Array[int]) -> void: pass

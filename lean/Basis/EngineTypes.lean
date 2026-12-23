@@ -71,7 +71,8 @@ asked OverParamWiden : (over "func m(x: int): pass" "func m(x: float): pass") =>
 /-- Called through the class above, the value arrives as it is. -/
 asked OverParamVariant : "class C:\n\tfunc m(x: int): return x\nclass D extends C:\n\tfunc m(x: Variant): return [typeof(x) == TYPE_INT, x]\nstatic func f():\n\tvar c: C = D.new()\n\treturn c.m(3)\n" => "[true, 3]"
 asked OverResultVariant : "class C:\n\tfunc m() -> Variant: return 1\nclass D extends C:\n\tfunc m() -> int: return 5\nstatic func f():\n\tvar c: C = D.new()\n\tvar v: Variant = c.m()\n\treturn v\n" => "5"
-/-- Of the 2,025 pairs, those under which Godot sees the same value, and those where only a look at the value says whether it is a `t`. -/
+/-- Of the 2,025 pairs, those that compile: where the types have one form, and where the narrower one is an enum or a typed array
+(`OverEnumNarrow`, `OverArrayNarrow` run two of these). What arrives is asked in `OverParamVariant`, `OverEnum` and `OverArray`. -/
 asked OverPairs : (p ∈ triedPairs) (.stands p.1 p.2) => if p.1.same p.2 || p.1.unproved p.2 then "compiles" else "refused"
   saying if p.1.same p.2 || p.1.unproved p.2 then "" else "9: Parse Error: The function signature doesn't match the parent."
 /-- The value goes through as it is: the number of an enum, and an array with its type. -/
@@ -109,7 +110,8 @@ asked OverVoidByValue : (over "func m() -> void: pass" "func m() -> int: return 
 asked OverValueByVoid : (over "func m() -> int: return 0" "func m() -> void: pass") => "refused" saying "6: Parse Error: The function signature doesn't match the parent. Parent signature is \"m() -> int\"."
 /-! ### Which method runs
 
-The answers are what `callee` (Types/Spec/Select.lean) says of the calls in the script. -/
+The answers are what `callee` (Types/Spec/Select.lean) says of the calls in the script, each as if no class below declared the method
+again (`false`): Godot does not ask for that. -/
 
 /-- What Godot prints for a list of texts, or for one. -/
 def shown (found : List (Option String)) : String := "[" ++ String.intercalate ", " (found.map fun c => "\"" ++ c.getD "refused" ++ "\"") ++ "]"
@@ -125,24 +127,24 @@ def nobody : Chain String := []
 
 def statics : String := "class C:\n\tstatic func make(): return \"C\"\n\tstatic func via(): return make()\n\tfunc by_self(): return self.make()\n\tfunc by_name(): return make()\nclass D extends C:\n\tstatic func make(): return \"D\"\n\tstatic func above(): return super.make()\n"
 /-- A static function of the same name goes by the class before the dot, and in a static function by the class it is written in. -/
-asked StaticByClass : (statics ++ "static func f(): return [C.make(), D.make(), D.via()]\n") => shown [callee nobody nobody true (.ofClass (fixed ["C"])) 0, callee nobody nobody true (.ofClass (fixed ["D", "C"])) 0, callee (fixed ["C"]) nobody true .bare 0]
+asked StaticByClass : (statics ++ "static func f(): return [C.make(), D.make(), D.via()]\n") => shown [callee nobody nobody .static false (.ofClass (fixed ["C"])) 0, callee nobody nobody .static false (.ofClass (fixed ["D", "C"])) 0, callee (fixed ["C"]) nobody .static false .bare 0]
 /-- Through an instance it goes by the class of the object, also behind a bare name in an instance method. -/
-asked StaticByObject : (statics ++ "static func f():\n\tvar c: C = D.new()\n\treturn [c.make(), c.by_self(), c.by_name(), C.new().by_name()]\n") => shown [callee nobody (fixed ["D", "C"]) true .ofValue 0, callee (fixed ["C"]) (fixed ["D", "C"]) false .ofValue 0, callee (fixed ["C"]) (fixed ["D", "C"]) false .bare 0, callee (fixed ["C"]) (fixed ["C"]) false .bare 0]
+asked StaticByObject : (statics ++ "static func f():\n\tvar c: C = D.new()\n\treturn [c.make(), c.by_self(), c.by_name(), C.new().by_name()]\n") => shown [callee nobody (fixed ["D", "C"]) .static false .ofValue 0, callee (fixed ["C"]) (fixed ["D", "C"]) .object false .ofValue 0, callee (fixed ["C"]) (fixed ["D", "C"]) .object false .bare 0, callee (fixed ["C"]) (fixed ["C"]) .object false .bare 0]
 /-- The first value of a member, and an accessor. -/
-asked StaticInMembers : "class C:\n\tstatic func make(): return \"C\"\n\tvar field = make()\n\tvar prop:\n\t\tget: return make()\nclass D extends C:\n\tstatic func make(): return \"D\"\nstatic func f():\n\tvar c: C = D.new()\n\treturn [c.field, c.prop]\n" => shown [callee (fixed ["C"]) (fixed ["D", "C"]) false .bare 0, callee (fixed ["C"]) (fixed ["D", "C"]) false .bare 0]
+asked StaticInMembers : "class C:\n\tstatic func make(): return \"C\"\n\tvar field = make()\n\tvar prop:\n\t\tget: return make()\nclass D extends C:\n\tstatic func make(): return \"D\"\nstatic func f():\n\tvar c: C = D.new()\n\treturn [c.field, c.prop]\n" => shown [callee (fixed ["C"]) (fixed ["D", "C"]) .object false .bare 0, callee (fixed ["C"]) (fixed ["D", "C"]) .object false .bare 0]
 asked StaticFitsResult : (over "static func m() -> int: return 1" "static func m() -> String: return \"\"") => "refused" saying "6: Parse Error: The function signature doesn't match the parent. Parent signature is \"m() -> int\"."
 asked StaticFitsParams : (over "static func m(x: int): pass" "static func m(): pass") => "refused" saying "6: Parse Error: The function signature doesn't match the parent. Parent signature is \"m(int) -> Variant\"."
 asked StaticVariant : "class C:\n\tstatic func m(x: int) -> Variant: return x\nclass D extends C:\n\tstatic func m(x: Variant) -> int: return 7\nstatic func f():\n\tvar c: C = D.new()\n\treturn c.m(3)\n" => "7"
 /-- In a closure Godot goes by the class that it is written in, unless the closure has something else of the object in it. -/
 asked StaticInClosure : (statics.replace "\tfunc by_name(" "\tvar k := 1\n\tfunc bare():\n\t\tvar g := func(): return make()\n\t\treturn g.call()\n\tfunc beside():\n\t\tvar g := func(): return [make(), k]\n\t\treturn g.call()\n\tfunc by_name(" ++ "static func f(): return [D.new().bare(), D.new().beside()]\n") => "[\"C\", [\"D\", 1]]"
 /-- A static function taken from an object is that of its class. -/
-asked StaticAsValue : (statics ++ "static func g(c: C) -> Callable: return c.make\nstatic func f(): return [g(D.new()).call(), g(C.new()).call()]\n") => shown [callee nobody (fixed ["D", "C"]) true .ofValue 0, callee nobody (fixed ["C"]) true .ofValue 0]
+asked StaticAsValue : (statics ++ "static func g(c: C) -> Callable: return c.make\nstatic func f(): return [g(D.new()).call(), g(C.new()).call()]\n") => shown [callee nobody (fixed ["D", "C"]) .static false .ofValue 0, callee nobody (fixed ["C"]) .static false .ofValue 0]
 /-- It holds the object like any method of it. -/
 asked StaticValueOfFreed : "class C extends Node:\n\tstatic func make(): return 1\nstatic func f():\n\tvar c := C.new()\n\tvar m: Callable = c.make\n\tvar before := m.is_valid()\n\tc.free()\n\treturn [before, m.is_valid()]\n" => "[true, false]"
 asked StaticOfFreed : "class C extends Node:\n\tstatic func make(): return 1\nstatic func f():\n\tvar c := C.new()\n\tc.free()\n\treturn c.make()\n" => "fails" saying "6: Invalid call. Nonexistent function 'make' in base 'previously freed'."
 /-- From an object `super` finds a static function above as well. -/
-asked SuperToStatic : (statics ++ "class E extends C:\n\tstatic func make(): return \"E\"\n\tfunc up(): return super.make()\nstatic func f(): return E.new().up()\n") => ran (callee (fixed ["E", "C"]) (fixed ["E", "C"]) false .above 0)
-asked SuperNoInstance : "class C:\n\tfunc m(): return 1\nclass D extends C:\n\tstatic func n(): return super.m()\n" => ran (callee (without "D" (classes ["C"])) nobody true .above 0) saying "4: Parse Error: Cannot call non-static function \"m()\" from the static function \"n()\"."
+asked SuperToStatic : (statics ++ "class E extends C:\n\tstatic func make(): return \"E\"\n\tfunc up(): return super.make()\nstatic func f(): return E.new().up()\n") => ran (callee (fixed ["E", "C"]) (fixed ["E", "C"]) .object false .above 0)
+asked SuperNoInstance : "class C:\n\tfunc m(): return 1\nclass D extends C:\n\tstatic func n(): return super.m()\n" => ran (callee (without "D" (classes ["C"])) nobody .static false .above 0) saying "4: Parse Error: Cannot call non-static function \"m()\" from the static function \"n()\"."
 asked StaticByInstance : (over "static func m(): pass" "func m(): pass") => "refused" saying "6: Parse Error: The function signature doesn't match the parent. Parent signature is \"m() -> Variant\"."
 asked OverByStatic : (over "func m(): pass" "static func m(): pass") => "refused" saying "6: Parse Error: The function signature doesn't match the parent. Parent signature is \"m() -> Variant\"."
 asked OverField : (over "var x := 1" "var x := 2") => "refused" saying "6: Parse Error: The member \"x\" already exists in parent class C."
@@ -159,15 +161,15 @@ asked OverHookAwaits : "class D extends Node:\n\tfunc _ready() -> void: await tr
 
 /-! ## `super` -/
 
-asked SuperBySource : "class C:\n\tfunc m() -> String: return \"C\"\nclass D extends C:\n\tfunc m() -> String: return \"D\" + super.m()\n\tfunc n() -> String: return super.m()\nclass E extends D:\n\tfunc m() -> String: return \"E\" + super()\nstatic func f(): return [E.new().m(), E.new().n()]\n" => shown [do return "E" ++ (← callee (classes ["E", "D", "C"]) (classes ["E", "D", "C"]) false .above 0) ++ (← callee (classes ["D", "C"]) (classes ["E", "D", "C"]) false .above 0), callee (classes ["D", "C"]) (classes ["E", "D", "C"]) false .above 0]
-asked SuperStaysVirtual : "class C:\n\tfunc m() -> String: return name()\n\tfunc name() -> String: return \"C\"\nclass D extends C:\n\tfunc m() -> String: return super.m()\n\tfunc name() -> String: return \"D\"\nstatic func f(): return D.new().m()\n" => ran (callee (classes ["C"]) (classes ["D", "C"]) false .bare 0)
+asked SuperBySource : "class C:\n\tfunc m() -> String: return \"C\"\nclass D extends C:\n\tfunc m() -> String: return \"D\" + super.m()\n\tfunc n() -> String: return super.m()\nclass E extends D:\n\tfunc m() -> String: return \"E\" + super()\nstatic func f(): return [E.new().m(), E.new().n()]\n" => shown [do return "E" ++ (← callee (classes ["E", "D", "C"]) (classes ["E", "D", "C"]) .object false .above 0) ++ (← callee (classes ["D", "C"]) (classes ["E", "D", "C"]) .object false .above 0), callee (classes ["D", "C"]) (classes ["E", "D", "C"]) .object false .above 0]
+asked SuperStaysVirtual : "class C:\n\tfunc m() -> String: return name()\n\tfunc name() -> String: return \"C\"\nclass D extends C:\n\tfunc m() -> String: return super.m()\n\tfunc name() -> String: return \"D\"\nstatic func f(): return D.new().m()\n" => ran (callee (classes ["C"]) (classes ["D", "C"]) .object false .bare 0)
 asked SuperNoValue : "class C:\n\tfunc m(): pass\nclass D extends C:\n\tfunc m():\n\t\tvar s = super.m\n\t\treturn s\n" => "refused" saying "5: Parse Error: Expected \"(\" after function name."
 asked SuperNoField : "class C:\n\tvar x := 1\nclass D extends C:\n\tfunc m(): return super.x\n" => "refused" saying "4: Parse Error: Expected \"(\" after function name."
-asked SuperInLambda : "class C:\n\tfunc m(): return \"C\"\nclass D extends C:\n\tfunc m(): return (func(): return super.m()).call()\nstatic func f(): return D.new().m()\n" => ran (callee (classes ["D", "C"]) (classes ["D", "C"]) false .above 0)
+asked SuperInLambda : "class C:\n\tfunc m(): return \"C\"\nclass D extends C:\n\tfunc m(): return (func(): return super.m()).call()\nstatic func f(): return D.new().m()\n" => ran (callee (classes ["D", "C"]) (classes ["D", "C"]) .object false .above 0)
 asked SuperShortInLambda : "class C:\n\tfunc m(): return \"C\"\nclass D extends C:\n\tfunc m(): return (func(): return super()).call()\n" => "refused" saying "4: Parse Error: Cannot use `super()` inside a lambda."
 /-- The first value of a member and of a static one, and an accessor. -/
-asked SuperInMembers : "class C:\n\tfunc m(): return \"C\"\n\tstatic func s(): return \"C\"\nclass D extends C:\n\tvar x = super.m()\n\tstatic var y = super.s()\n\tvar z:\n\t\tget: return super.m()\n\tfunc m(): return \"D\"\n\tstatic func s(): return \"D\"\nstatic func f():\n\tvar d := D.new()\n\treturn [d.x, D.y, d.z]\n" => shown [callee (classes ["D", "C"]) (classes ["D", "C"]) false .above 0, callee (fixed ["D", "C"]) nobody true .above 0, callee (classes ["D", "C"]) (classes ["D", "C"]) false .above 0]
-asked SuperInStatic : (statics ++ "class E extends D:\n\tstatic func make(): return \"E\" + super()\nstatic func f(): return [D.above(), E.above(), E.make()]\n") => shown [callee (fixed ["D", "C"]) nobody true .above 0, callee (fixed ["D", "C"]) nobody true .above 0, (callee (fixed ["E", "D", "C"]) nobody true .above 0).map ("E" ++ ·)]
+asked SuperInMembers : "class C:\n\tfunc m(): return \"C\"\n\tstatic func s(): return \"C\"\nclass D extends C:\n\tvar x = super.m()\n\tstatic var y = super.s()\n\tvar z:\n\t\tget: return super.m()\n\tfunc m(): return \"D\"\n\tstatic func s(): return \"D\"\nstatic func f():\n\tvar d := D.new()\n\treturn [d.x, D.y, d.z]\n" => shown [callee (classes ["D", "C"]) (classes ["D", "C"]) .object false .above 0, callee (fixed ["D", "C"]) nobody .static false .above 0, callee (classes ["D", "C"]) (classes ["D", "C"]) .object false .above 0]
+asked SuperInStatic : (statics ++ "class E extends D:\n\tstatic func make(): return \"E\" + super()\nstatic func f(): return [D.above(), E.above(), E.make()]\n") => shown [callee (fixed ["D", "C"]) nobody .static false .above 0, callee (fixed ["D", "C"]) nobody .static false .above 0, (callee (fixed ["E", "D", "C"]) nobody .static false .above 0).map ("E" ++ ·)]
 /-- `super._init` runs the one above the class that it is written in. -/
 asked SuperInit : "class C:\n\tvar n := 0\n\tfunc _init(k: int = 5): n += k\nclass D extends C:\n\tfunc _init(): super(2)\n\tfunc again():\n\t\tsuper._init(10)\n\t\treturn n\nclass E extends D:\n\tfunc _init(): n = 100\nstatic func f(): return [D.new().again(), E.new().again()]\n" => "[12, 110]"
 /-- Where no class above has written one there is nothing to call. -/
@@ -175,7 +177,7 @@ asked SuperInitNone : "class C: pass\nclass D extends C:\n\tfunc again(): super.
 /-- A bare `_init` runs that of the object's own class, whose parameters nothing holds to those of the class at hand. -/
 asked OwnInit : "class C:\n\tvar n := 0\n\tfunc _init(): n += 1\n\tfunc again():\n\t\t_init()\n\t\treturn n\nclass D extends C:\n\tfunc _init(k: int = 7): n += k\nstatic func f(): return [C.new().again(), D.new().again()]\n" => "[2, 14]"
 asked OwnInitArguments : "class C:\n\tfunc _init(): pass\n\tfunc again():\n\t\t_init()\n\t\treturn \"ran\"\nclass D extends C:\n\tfunc _init(k: int): pass\nstatic func f(): return D.new(1).again()\n" => "fails" saying "4: Invalid call to function '_init' in base 'RefCounted (D)'. Expected 1 argument(s)."
-asked SuperHook : "class D extends Node:\n\tfunc _ready(): super._ready()\n" => ran (callee (classes ["D"] ++ classes ["Node"] { body := false }) (classes ["D"]) false .above 0) saying "2: Parse Error: Cannot call the parent class' virtual function \"_ready()\" because it hasn't been defined."
-asked SuperAbstract : "@abstract class C:\n\t@abstract func m()\nclass D extends C:\n\tfunc m(): super.m()\n" => ran (callee (classes ["D"] ++ classes ["C"] { body := false }) (classes ["D"]) false .above 0) saying "4: Parse Error: Cannot call the parent class' abstract function \"m()\" because it hasn't been defined."
+asked SuperHook : "class D extends Node:\n\tfunc _ready(): super._ready()\n" => ran (callee (classes ["D"] ++ classes ["Node"] { body := false }) (classes ["D"]) .object false .above 0) saying "2: Parse Error: Cannot call the parent class' virtual function \"_ready()\" because it hasn't been defined."
+asked SuperAbstract : "@abstract class C:\n\t@abstract func m()\nclass D extends C:\n\tfunc m(): super.m()\n" => ran (callee (classes ["D"] ++ classes ["C"] { body := false }) (classes ["D"]) .object false .above 0) saying "4: Parse Error: Cannot call the parent class' abstract function \"m()\" because it hasn't been defined."
 
 end Basis.Godot

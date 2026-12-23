@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 009de5670771. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint d384353081ae. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 14908b6e29f3 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。恰好以两个井号  ##  起头的注释可作为紧邻下一项声明
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -183,7 +183,7 @@
 2.2.3c c1e19e6c223b @onready ：仅限继承  Node  的实例变量，必须带初始化式，推迟到节点首次就绪前求值；与  @late  互
 2.2.4 903bc3895651 属性访问器（ get  /  set ）  ：
 2.2.4a ef3e10e01d4b 实例或静态  var x: T:  可声明内联访问器或具名访问器  get = g, set = s ，每个方向最多一个
-2.2.4b 603717f5492b 同步与签名硬约束  ：所有属性  get  与  set （以及所有引擎虚函数覆盖）  必须为同步函数  ，严禁  as
+2.2.4b a9e337312146 同步与签名硬约束  ：所有属性  get  与  set （以及所有引擎虚函数覆盖）  必须为同步函数  ，严禁  as | The accessor is called; ch2/accessor-calls, accessors and forms worked out anew
 2.2.4c 28cad6b1bad5 后备存储直达规则  ：在承担本层属性  x  访问器角色的函数体（及该函数形参默认式）内部，直接以裸名  x  或指向当
 2.2.4d 5731076289d3 免交付条件与槽位保留  ：若属性声明了  get ，且该实际类各层拥有后备存储直达资格的所有访问器正文（含  super
 2.3.1 d6164a758444 声明顺序  ：类型级成员（字段、方法、常量、嵌套类型）先登记本层全部声明头再检查，支持同层及跨文件合法互引；函数体内的局
@@ -277,14 +277,14 @@
 2.6.3.1 49e4c797f119 函数签名覆盖判据（ F  实现或替换  G ，即  F ⊑ G ）  ： 设  G  与  F  分别为承诺签名与实现签 | only the examples of the last sentence changed: a method for a method has a rule of its own now, 2.6.3.2d
 2.6.3.1a 2c82a7d10de2 同步性一致  ：同为同步，或同为异步；
 2.6.3.1b 53434f3b17bb 实参个数覆盖  ： A_G ⊆ A_F （ G  允许省略的位置在调用处无实参传入，必须由  F  自身允许省略并计算默
-2.6.3.1c f5c7ba49f3c3 参数逆变、结果协变（仅限保值上转  ⊑ ）  ：对  G  允许的每个参数位置  i （含固定前缀及双方均进入变长尾后的
+2.6.3.1c 467c754d037e 参数逆变、结果协变（仅限保值上转  ⊑ ）  ：对  G  允许的每个参数位置  i （含固定前缀及双方均进入变长尾后的 | Said for `...args` above; ch2/override has the case
 2.6.3.1d 0f50486e2fd2 泛型方法覆盖  ：若方法自身带类型参数，实现  F  与承诺  G  的方法类型参数个数必须相同；按绑定序号对齐为同一组
 2.6.3.2 c3cdf906a2f0 类方法覆盖规则  ：
 2.6.3.2a 3b5be8ee0e14 实例方法（以及引擎虚函数）可按同名覆盖基类的实例方法，静态方法可按同名覆盖基类的静态方法，两种不能互相覆盖。字段、属性、 | ch2/override.pet worked out anew: a static function below one of its name
 2.6.3.2b 9431a6408327 若同一方法同时覆盖基类方法并承担一个或多个接口义务，其签名必须逐一满足全部被覆盖与被实现的契约。
 2.6.3.2c d88bd2115e29 覆盖引擎虚函数时，还必须为同步函数、能接收宿主传入的完整参数域并交出符合宿主协议的返回类型。例如  _iter_get(
-2.6.3.2d b86a51998463 宿主看到同一个值的赋值  ：方法覆盖方法、实现接口方法或充当具名访问器时，第 1 点中每个  P_G(i) ⊑ P_F( | new: a Variant, a number or a bare container stands for what the host sees as the same; ch2/override.pet and ch2/stands.pet
-2.6.3.2e ac1e1854fde3 静态方法的选取  ：写在类名后面时按这个类选取，如  C.make() 。写在值后面时按对象的实际类选取，如  c.ma | new: ch2/stands.pet, worked out from the text and the same in GDScript, but for the closure
+2.6.3.2d 1e370a604905 宿主看到同一个值的赋值  ：方法覆盖方法或实现接口方法时，第 1 点中每个  P_G(i) ⊑ P_F(i)  和  R | Accessors have a rule of their own; the other cases stand
+2.6.3.2e 47f77ab143a0 静态方法的选取  ：写在类名后面时按这个类选取，如  C.make() 。写在值后面时按对象的实际类选取，如  c.ma | Bare names; ch2/static-names, static-runs and stands worked out anew
 2.6.3.3 5048e79c40d7 基类直接调用（ super ）  ：
 2.6.3.3a cec4079e2cb4 super  仅允许在类的方法（实例方法、静态方法、内联访问器、 _init  及其内嵌闭包）中以直接调用形式  sup | ch2/override.pet and ch2/stands.pet worked out anew for static functions; the others have super in an object
 2.6.3.3b 539a30ea1445 查找起点静态固定在  书写该调用的外围方法所在类的直接基类  ，沿继承链向上选取最近的同名方法，静态方法中只能选取静态方 | ch2/forms.pet and ch2/stands.pet worked out anew for `super._init`; the others call other methods
@@ -344,7 +344,7 @@
 2.7.3.3b b5a2bd737a68 类型身份包含外层声明与完整类型实参序列。嵌套在参数化声明内部的子类型声明，其类型身份与类静态状态同样携带外围声明的完整类
 2.7.3.3c c1243c9e5655 参数化类的每一组不同完整类型实参各自拥有独立的一份类静态状态  。例如  Cache[int]  与  Cache[St
 2.7.3.3d 394951a0604a 单纯书写或代入类型实参不触发静态初始化。
-3.1.1 a75873a30134 隐式赋值转换（ S ⇒ T ） 变量初始化、赋值、传参、函数返回及字段填入均按目标类型  T  检查单步赋值转换（  不
+3.1.1 5ab5d5cd0295 隐式赋值转换（ S ⇒ T ） 变量初始化、赋值、传参、函数返回及字段填入均按目标类型  T  检查单步赋值转换（  不 | return of what gives nothing; ch3/returns and returns-refused
 3.1.1.1 de4624bf6036 保值上转  ：若  S ⊑ T （见 §2.6.2），直接保留原值或原对象句柄，不探活对象。
 3.1.1.2 27602545de23 拓宽与文本互转  ： | only the wording has changed: transforms widen too, so it names no numbers
 3.1.1.2a 96a0fc8da2ee int → float 、整数向量/整数矩形到对应浮点向量/浮点矩形（如  Vector2i → Vector2 、 R

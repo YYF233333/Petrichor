@@ -85,9 +85,9 @@ behavior VoidIsNothing "`void` 只能写成返回类型。直接调用没有返�
   open "没有问三元表达式和字典里的值。"
   upstream "写明，有测试。没有要改的提案。"
 
-behavior ReturnNothing "写明 `-> void` 的函数里可以 `return g()`，只要 `g` 也没有返回值。`return await g()` 不行。"
-  shown by NothingFromNothing NothingFromAwait
-  open "只试了脚本里的函数。"
+behavior ReturnNothing "写明 `-> void` 的函数和 lambda，以及重写 `-> void` 方法而没写返回类型的方法，里面可以 `return g()`，只要 `g` 也没有返回值。`return await g()` 不行。"
+  shown by NothingFromNothing NothingFromInherited NothingFromLambda NothingFromAwait
+  open "引擎自带的函数没有放进脚本。"
   upstream "有测试，维护者要保留它。`await` 的一半未查。godot#115579"
 
 behavior AwaitGives "`await` 没有参数的信号，或 `await` 没有返回值的函数，都给出 `null`。`await` 有两个参数的信号，给出一个可以改写的数组。"

@@ -82,4 +82,16 @@ def construct (H : Hier) (Δ : Env) (o : Origin) (s t : Ty) : Option Construct :
   -- A struct is made with the names of its fields, a class with `new()`.
   | _ => none
 
+/-! ## Accessors by name -/
+
+/-- `SetterFits`. -/
+def setterFits (H : Hier) (Δ : Env) (t : Ty) (s : FuncSig) : Bool :=
+  !s.async && s.opt.isEmpty && s.rest.isNone && match s.req with
+    | [p] => (conv H Δ {} t p).isSome
+    | _ => false
+
+/-- `GetterFits`. -/
+def getterFits (H : Hier) (Δ : Env) (t : Ty) (g : FuncSig) : Bool :=
+  !g.async && g.req.isEmpty && g.opt.isEmpty && g.rest.isNone && (conv H Δ {} g.ret t).isSome
+
 end Types

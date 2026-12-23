@@ -43,7 +43,7 @@ behavior TextToPath "任何字符串都能直接当 `NodePath` 用。"
   open "空字符串没有问。"
 ```
 
-`open` says which cases no script asks about. Where the rule is wider than the scripts show, write that there and leave the rule as wide as the claims use it. Give one rule what the engine would change together. `upstream "…"` takes what Godot's developers say of it. `python tools/claims.py --behaviors` prints all rules with the clauses that rest on them.
+`open` says which cases no script asks about. The rule says no more than the scripts show; what the claims take from it beyond that goes there. Give one rule what the engine would change together. `upstream "…"` takes what Godot's developers say of it. `python tools/claims.py --behaviors` prints all rules with the clauses that rest on them.
 
 Where Godot prints an error with its answer, say which: `=> "refused" saying "1: Parse Error: …"`. The number is the line of the script. The build refuses an answer with an error that no `saying` expects, so a script cannot be refused, or stop, for another reason than the one it is about, and a script that goes on after an error shows it. `python tools/ask_godot.py GODOT --accept` takes the answers in; read what Godot printed before you write it down.
 

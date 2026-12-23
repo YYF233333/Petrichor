@@ -11,6 +11,10 @@ asked NothingToReturn : "static func g() -> void: pass\nstatic func h(): return 
 asked NothingToValue : "static func g() -> void: pass\nstatic func h() -> int: return g()\n" => "refused" saying "2: Parse Error: Cannot get return value of call to \"g()\" because it returns \"void\"."
 /-- A function without a result may end with a call of another. -/
 asked NothingFromNothing : "static func g(xs: Array) -> void: xs.append(7)\nstatic func h(xs: Array) -> void: return g(xs)\nstatic func f():\n\tvar xs := []\n\th(xs)\n\treturn xs\n" => "[7]"
+/-- Also where the class above says that it has none. -/
+asked NothingFromInherited : "class C:\n\tfunc m() -> void: pass\nclass D extends C:\n\tfunc g() -> void: pass\n\tfunc m(): return g()\n" => "compiles"
+/-- And in a closure. A type of a function that would say so for it does not exist. -/
+asked NothingFromLambda : "static func g(xs: Array) -> void: xs.append(7)\nstatic func f():\n\tvar xs := []\n\tvar h := func() -> void: return g(xs)\n\th.call()\n\treturn xs\n" => "[7]"
 /-- But not with one that it waits for. -/
 asked NothingFromAwait : "static func wait() -> void: await Engine.get_main_loop().process_frame\nstatic func use() -> void: return await wait()\n" => "refused" saying "2: Parse Error: A void function cannot return a value."
 asked NothingToArgument : (noValue "print(g())") => "refused" saying "3: Parse Error: Cannot get return value of call to \"g()\" because it returns \"void\"."
