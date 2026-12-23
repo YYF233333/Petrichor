@@ -158,7 +158,7 @@ TEST_CASE("projects that the environment names are written down") {
 		std::filesystem::remove_all(*folder / name);
 		size_t declarations = 0;
 		for (const auto &[file, decls] : transcript.decls) {
-			write_file(*folder / name / (std::to_string(file) + ".file"), inputs.file(file));
+			write_file(*folder / name / (std::to_string(file) + ".file"), inputs.whole(file));
 			declarations += decls.size();
 		}
 		MESSAGE(name << ": " << transcript.decls.size() << " scripts, " << declarations << " declarations, " << transcript.facts.size() << " facts, " << project.assumed() << " files taken to be there");

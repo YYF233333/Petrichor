@@ -48,6 +48,7 @@ def parts (p : Program) (n : String) (args : Array TyId) : StateM Table Unit := 
       if m == n && ps.size == args.size then
         let types : List TyId := match (← get)[body.toNat]? with
           | some (.record fs) => fs.toList.map (·.2)
+          | some (.tuple as) => as.toList
           | some (.sum arms) => arms.toList.flatMap (·.2.toList.map (·.2))
           | _ => []
         for t in types do discard <| subst (ps.toList.zip args.toList) (← get).size t
@@ -76,7 +77,10 @@ end Types
 def EProgram.complete (p : EProgram) : EProgram :=
   let slots : StateM Types.Table Unit := do
     for n in ["int", "bool", "Fault", "Reason", "Site"] do discard <| Types.intern (.named n #[])
-    for st in p.sigma.storages do discard <| Types.intern (.emptyPlus st.content)
+    for st in p.sigma.storages do
+      -- What a slot gives up, and what it is read as (`loadTy`).
+      discard <| Types.intern (.emptyPlus st.content)
+      if p.sigma.owns st.content then discard <| Types.intern (.emptyPlus (← Types.intern (.borrow st.content)))
     -- The stop self-check reads plan(t) with t: &Task (`planned`).
     if p.sigma.storages.any (·.name == "rt.task_plan") then
       discard <| Types.intern (.borrow (← Types.intern (.named "Task" #[])))

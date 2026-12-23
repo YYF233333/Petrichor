@@ -30,8 +30,11 @@ using Cycle = std::vector<wire::Item>;
 
 struct Result {
 	base::Fingerprint input;
-	// Without `text` and `name`, whose answers never change.
-	std::vector<Asked> asked;
+	// Without `text` and `name`, whose answers never change. Never null. The bodies that a
+	// file's call worked out have the same object as the file: a file asks thousands of
+	// questions, and a copy for each of its bodies took hundreds of megabytes for a project
+	// of 116 scripts.
+	std::shared_ptr<const std::vector<Asked>> asked = std::make_shared<const std::vector<Asked>>();
 	wire::Bytes answer;
 	wire::Bytes said;
 	// The last state in which it was known to be right.

@@ -1,6 +1,7 @@
 #include "compiler/engine/host_facts.h"
 
 #include "compiler/builtin_api.h"
+#include "compiler/engine/foreign_scripts.h"
 #include "compiler/engine/written_value.h"
 #include "compiler/syntax/cst.h"
 
@@ -195,6 +196,9 @@ struct HostFacts::Data {
 	std::shared_ptr<const snapshot::Snapshot> snapshot;
 	std::shared_ptr<const Tables> engine;
 	uint64_t since_engine = 1;
+	std::unique_ptr<const ForeignScripts> foreign;
+
+	static std::shared_ptr<const Tables> tables_of(base::NameTable &p_names, const snapshot::EngineApiTable &p_engine);
 
 	const Class *find(const wire::ClassRef &p_class) const {
 		const wire::ClassRef::Engine *name = p_class.if_is<wire::ClassRef::Engine>();
@@ -426,6 +430,7 @@ HostFacts::Data::Class HostFacts::Data::Reading::cls(const snapshot::EngineClass
 		made.entry.base = engine_class(p_class.parent);
 	}
 	made.entry.singleton = p_class.is_singleton;
+	made.entry.extension = p_class.is_extension;
 	if (p_class.can_instantiate) {
 		wire::HostFunc create;
 		create.result = written(p_class.name, false);
@@ -532,28 +537,15 @@ HostFacts::Data::Value HostFacts::Data::Reading::value(const char *p_name) const
 	return made;
 }
 
-HostFacts::HostFacts(base::ProjectTables &p_tables, std::shared_ptr<const snapshot::Snapshot> p_snapshot, const snapshot::InputStore &, const HostFacts *p_before, uint64_t p_revision) {
-	const auto data = std::make_shared<Data>();
-	data_ = data;
-	data->tables = &p_tables;
-	data->snapshot = std::move(p_snapshot);
-	const snapshot::EngineApiTable &engine = data->snapshot->engine();
-	if (p_before && p_before->data_->snapshot->engine().fingerprint() == engine.fingerprint()) {
-		data->engine = p_before->data_->engine;
-		data->since_engine = p_before->data_->since_engine;
-		return;
-	}
-	data->since_engine = p_revision;
-	const auto made = std::make_shared<Data::Tables>();
-	data->engine = made;
-	const Data::Reading reading(p_tables.names, engine);
-
+std::shared_ptr<const HostFacts::Data::Tables> HostFacts::Data::tables_of(base::NameTable &p_names, const snapshot::EngineApiTable &p_engine) {
+	const auto made = std::make_shared<Tables>();
+	const Reading reading(p_names, p_engine);
 	for (const ValueType &type : VALUE_TYPES) {
 		if (type.type) {
 			made->values.emplace(uint32_t(*type.type), reading.value(type.name));
 		}
 	}
-	for (const snapshot::EngineClass &cls : engine.classes()) {
+	for (const snapshot::EngineClass &cls : p_engine.classes()) {
 		const NameId name = reading.id(cls.name);
 		made->classes.emplace(name, reading.cls(cls, made->enums));
 		made->globals.emplace(name, wire::Global{ wire::Global::Host{ wire::ClassRef{ wire::ClassRef::Engine{ name } } } });
@@ -582,11 +574,35 @@ HostFacts::HostFacts(base::ProjectTables &p_tables, std::shared_ptr<const snapsh
 			made->globals.emplace(reading.id(name), wire::Global{ wire::Global::Const{ of && !of->is_bitfield ? reading.enum_type(of->name) : value_of(wire::Builtin::Int), number } });
 		}
 	}
+	return made;
+}
+
+HostFacts::HostFacts(base::ProjectTables &p_tables, std::shared_ptr<const snapshot::Snapshot> p_snapshot, const snapshot::InputStore &, const HostFacts *p_before, uint64_t p_revision) {
+	const auto data = std::make_shared<Data>();
+	data_ = data;
+	data->tables = &p_tables;
+	data->snapshot = std::move(p_snapshot);
+	const snapshot::EngineApiTable &engine = data->snapshot->engine();
+	const Data *before = p_before ? p_before->data_.get() : nullptr;
+	const bool same_engine = before && before->snapshot->engine().fingerprint() == engine.fingerprint();
+	data->engine = same_engine ? before->engine : Data::tables_of(p_tables.names, engine);
+	data->since_engine = same_engine ? before->since_engine : p_revision;
+	const auto depth = [&](NameId p_name) {
+		const auto found = data->engine->classes.find(p_name);
+		return found == data->engine->classes.end() ? std::nullopt : std::optional<uint32_t>(found->second.entry.depth);
+	};
+	data->foreign = std::make_unique<const ForeignScripts>(p_tables, *data->snapshot, depth, before ? before->foreign.get() : nullptr, p_revision);
 }
 
 HostFacts::~HostFacts() = default;
 
 std::optional<wire::HostClass> HostFacts::host_class(const wire::ClassRef &p_class) const {
+	if (const ForeignScripts::Script *script = data_->foreign->find(p_class)) {
+		wire::HostClass made;
+		made.base = script->base;
+		made.depth = script->depth;
+		return made;
+	}
 	const Data::Class *found = data_->find(p_class);
 	return found ? std::optional<wire::HostClass>(found->entry) : std::nullopt;
 }
@@ -614,7 +630,13 @@ Answer<std::optional<HostFacts::Member>> HostFacts::member(const wire::HostRef &
 		return std::optional<Member>();
 	}
 	std::optional<wire::ClassRef> at = p_host.if_is<wire::HostRef::Cls>()->c;
+	std::optional<wire::ClassRef> unknown; // The first that may have it.
 	while (at) {
+		if (const ForeignScripts::Script *script = data_->foreign->find(*at)) {
+			unknown = unknown ? unknown : at;
+			at = script->base;
+			continue;
+		}
 		const Data::Class *cls = data_->find(*at);
 		if (!cls) {
 			break;
@@ -624,7 +646,7 @@ Answer<std::optional<HostFacts::Member>> HostFacts::member(const wire::HostRef &
 		}
 		at = cls->entry.base;
 	}
-	return std::optional<Member>();
+	return unknown ? std::optional<Member>(Member{ unknown, wire::HostMember{ wire::HostMember::Unknown{} } }) : std::nullopt;
 }
 
 std::optional<wire::HostEnum> HostFacts::host_enum(std::optional<NameId> p_owner, NameId p_name) const {
@@ -689,6 +711,9 @@ void HostFacts::questions(std::vector<wire::Fact> &r_questions) const {
 			r_questions.push_back({ F::HostMember{ wire::HostRef{ wire::HostRef::Cls{ cls } }, member } });
 		}
 	}
+	for (const uint32_t file : data_->foreign->files()) {
+		r_questions.push_back({ F::HostClass{ wire::ClassRef{ wire::ClassRef::Script{ { file, 0 } } } } });
+	}
 	for (const uint32_t at : sorted(engine.values)) {
 		const wire::Builtin type = wire::Builtin(at);
 		r_questions.push_back({ F::Builtin{ type } });
@@ -712,8 +737,8 @@ uint64_t HostFacts::since_engine() const {
 	return data_->since_engine;
 }
 
-uint64_t HostFacts::since(const wire::ClassRef &) const {
-	return data_->since_engine;
+uint64_t HostFacts::since(const wire::ClassRef &p_class) const {
+	return std::max(data_->since_engine, data_->foreign->since(p_class));
 }
 
 } // namespace petrichor::compiler::engine

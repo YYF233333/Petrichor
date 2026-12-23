@@ -49,7 +49,7 @@ structure SigmaFacts (p : Program) : Prop where
   /-- Neither a ticket nor a reply brings a borrow. -/
   tickets : ∀ t a, p.kindOf t = .ticket a → p.lent a = false
   replyPlain : ∀ r ∈ p.requests, ∀ y ∈ r.replies, ∀ t ∈ y.payload, p.borrowish t = false
-  storage : ∀ k (hk : k < p.storages.size), (p.kindOf p.storages[k].content).isBase = true
+  storage : ∀ k (hk : k < p.storages.size), p.plainTy p.storages[k].content = true
   reqTake : ∀ k (hk : k < p.requests.size) j (hj : j < p.requests[k].take.size),
     p.requests[k].take[j].toNat < p.requests[k].params.size
   contracts : ∀ k (hk : k < p.contracts.size), checkContract p p.contracts[k] = .ok ()
@@ -305,6 +305,7 @@ theorem kindOf_cls {t : TyId} {n : String} {r : Ref} (hk : p.kindOf t = .cls r) 
             simp only at hd
             split at hd
             · split at hd
+              · exact absurd (Option.some.inj hd) (ofProd_not_cls _ _)
               · exact absurd (Option.some.inj hd) (ofProd_not_cls _ _)
               · cases hd
               · cases hd

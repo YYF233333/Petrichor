@@ -183,7 +183,7 @@ public:
 			}
 			return parts;
 		};
-		// The form of a record or a sum, with `p_args` for the parameters.
+		// The form of a declared body, with `p_args` for the parameters.
 		const auto body = [&](const TyNode &p_node, const std::vector<Str> &p_params, const std::vector<TyId> &p_args) {
 			if (const TyNode::Record *record = p_node.if_is<TyNode::Record>()) {
 				f.kind = ValueKind::TUPLE;
@@ -193,6 +193,9 @@ public:
 				for (const auto &[tag, payload] : sum->arms) {
 					f.cases.push_back({ source.str(tag), int64_t(f.cases.size()), fields(payload, p_params, p_args) });
 				}
+			} else if (const TyNode::Tuple *tuple = p_node.if_is<TyNode::Tuple>(); tuple && tuple->elems.empty()) {
+				f.kind = ValueKind::TUPLE; // A struct without fields.
+				f.cases = { { "fields", 0, {} } };
 			}
 			return f;
 		};

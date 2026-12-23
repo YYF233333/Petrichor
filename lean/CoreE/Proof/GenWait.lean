@@ -241,9 +241,9 @@ private def wakeCfg (cx : LCx) (c : Cfg) (y : VarId) : Cfg :=
 
 private theorem History.woke (a : History cx c s t P) (ctx : WaitStart cx c s)
     (hc : c.ctl = .park (.var q) l) {v : GS} {k : Unit → GenM Code}
-    (ho : openBlock cx "woke" { c with ctl := .ret [] } [ty] t = .ok (ob, u))
+    (ho : openBlock cx "woke" { c.passed with ctl := .ret [] } [ty] t = .ok (ob, u))
     (h : (let as := ob.payload.map Atom.var
-          let co := { c with ctl := .ret as }
+          let co := { c.passed with ctl := .ret as }
           match planVar cx co with
           | some (x, i) => do
             let d := { co with ctl := .plan x i (.ret as) }
@@ -253,26 +253,26 @@ private theorem History.woke (a : History cx c s t P) (ctx : WaitStart cx c s)
             let r ← fill ob co (← gen cx co)
             k r) u = .ok (body, v)) :
     ∃ w, History cx c s w (fun sf => P sf ∧
-      ∃ y, y ∉ c.live ∧ sf.T y = ty ∧ AtBlock cx ob.block [y] (wakeCfg cx c y) sf) ∧ k () w = .ok (body, v) := by
+      ∃ y, y ∉ c.live ∧ sf.T y = ty ∧ AtBlock cx ob.block [y] (wakeCfg cx c.passed y) sf) ∧ k () w = .ok (body, v) := by
   obtain ⟨y, hy, hp, freshY, lt, au⟩ := a.openOne ctx.wf ho
   have run : (do
-      let r ← fill ob (wakeCfg cx c y) (← gen cx (wakeCfg cx c y))
+      let r ← fill ob (wakeCfg cx c.passed y) (← gen cx (wakeCfg cx c.passed y))
       k r) u = .ok (body, v) := by
     simp only [hy, List.map_cons, List.map_nil] at h
     simp only [wakeCfg, checkedCfg]
-    cases e : planVar cx { c with ctl := .ret [.var y] } with
+    cases e : planVar cx { c.passed with ctl := .ret [.var y] } with
     | none => rw [e] at h; exact h
     | some p => cases p; rw [e] at h; exact h
   obtain ⟨b, w, hg, rest⟩ := bind_ok run
   obtain ⟨⟨⟩, w₁, hf, hk⟩ := bind_ok rest
-  have gt : GenLt cx (wakeCfg cx c y) c := by
+  have gt : GenLt cx (wakeCfg cx c.passed y) c := by
     simp only [wakeCfg, checkedCfg]
     split <;> simp [GenLt, Prod.lex_def, Cfg.msr, hc, SCtl.sz, SCtl.todo, SCtl.rank, SPlanNext.w]
-  have wd : WF (wakeCfg cx c y) u := by
+  have wd : WF (wakeCfg cx c.passed y) u := by
     simp only [wakeCfg, checkedCfg]
-    split <;> apply ctl_wf (au.grow.wf ctx.wf) <;>
+    split <;> apply ctl_wf (au.grow.wf ctx.wf).passed <;>
       simpa [SCtl.vars, SPlanNext.vars, atomVars] using lt
-  have cd : CtlOk cx (wakeCfg cx c y) u := by
+  have cd : CtlOk cx (wakeCfg cx c.passed y) u := by
     simp only [wakeCfg, checkedCfg]
     split
     · assumption
@@ -341,7 +341,7 @@ private theorem park_step {ticket : Atom} (hf : GenFreshGoal) (hc : c.ctl = .par
     obtain ⟨st, t₂, hs, h⟩ := bind_ok h
     obtain ⟨b, t₃, hb, h⟩ := bind_ok h
     obtain ⟨⟨⟩, t₄, hfill, h⟩ := bind_ok h
-    have a₂ := a₁.stopBlock ctx hw hs hb hfill rfl
+    have a₂ := a₁.stopBlock (base := base.passed) ctx hw.passed hs hb hfill rfl
     obtain ⟨deep, t₅, a₃, h⟩ := a₂.deep ctx (q := q) (l := l) rfl h
     obtain ⟨z, t₆, hz, h⟩ := bind_ok h
     obtain ⟨w, t₇, hw', h⟩ := bind_ok h

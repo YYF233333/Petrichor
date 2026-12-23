@@ -102,7 +102,8 @@ theorem goto_loans {cx : Ctx} {b n t : Nat} {tb : Block} {args : Array Atom} {ar
     (harm : ∀ k (hk : k < arm.size), ∃ d j k', siteOf cx.ds arm[k].1 = .arm d j k')
     (hargs : ∀ k (hk : k < tb.params.size), cx.atomOk b n arm (args[k]?.getD (.lit .none)) tb.params[k].2 = true ∧
       cx.lentTo b n tb args k = true)
-    (huses : ∀ x ∈ tb.contract.uses, cx.inScope b n x = true ∧ cx.stable (.var x) = true ∧
+    (huses : ∀ x ∈ tb.contract.uses, cx.inScope b n x = true ∧
+      (cx.stable (.var x) = true ∨ cx.slotReaches b n x = true) ∧
       cx.lenderStays t tb args x = true)
     (hsub : ∀ y, evalAtom env (substParam tb.params args y) = env'.get y)
     (hscope : ∀ x v, cx.inScope b n x = true → env.get x = some v →
@@ -267,7 +268,11 @@ theorem goto_loans {cx : Ctx} {b n t : Nat} {tb : Block} {args : Array Atom} {ar
     · exact .inl R
     match hal : cx.lender x, R with
     | some .caller, R => exact .inr R
-    | some .slot, _ => rw [not_stable hal] at st; cases st
+    | some .slot, R =>
+      have hr := st.resolve_left (by rw [not_stable hal]; simp)
+      obtain ⟨hq, ⟨d, j, k, e⟩ | hf⟩ := quiet_iff hr
+      · rw [not_inScope_arm e] at sc; cases sc
+      · exact .inr fun _ => hslot hq ▸ R hf
     | some (.held z), R =>
       have hz : (∀ j, siteOf cx.ds z ≠ .stmt t j) ∧ substParam tb.params args z = .var z := by
         simp only [Ctx.lenderStays, hal] at stay
@@ -376,7 +381,7 @@ theorem goto_ok (hc : check p = .ok ()) {store : Store} {fr : Frame}
     simpa [Array.getElem?_eq_getElem hk] using this
   · obtain ⟨j, hj, rfl⟩ := Array.mem_iff_getElem.mp hx
     have := forIdx_ok huses j hj
-    simpa only [Array.getElem?_eq_getElem hj, Option.getD_some, Except.bind_unit_ok, req_ok] using this
+    simpa only [Array.getElem?_eq_getElem hj, Option.getD_some, Except.bind_unit_ok, req_ok, Bool.or_eq_true] using this
   · -- Every variable in scope on arrival has a value with the required shape.
     intro x hx
     by_cases hp : ∃ k, siteOf (ctxOf p fr.entry).ds x = .param t.block.toNat k

@@ -255,6 +255,9 @@ std::shared_ptr<Built> build(const FilePtr &p_file, const OpenPtr &p_open, wire:
 			object.parent = live.parent == NONE ? std::nullopt : std::optional<uint32_t>(values.place(live.parent));
 			object.owner = live.owner == NONE ? std::nullopt : std::optional<uint32_t>(values.place(live.owner));
 			object.own = live.cls_from == self.get();
+			if (object.own && live.script_inside) {
+				object.was = wire::NodeClass{ object.cls.native, *live.script_inside };
+			}
 			object.placed = live.place_from == self.get();
 			const uint32_t index = uint32_t(saved->objects.size());
 			for (const Given &given : live.given) {

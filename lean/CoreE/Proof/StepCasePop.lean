@@ -79,7 +79,7 @@ private theorem arm_scope {e : EEntry} {ls : List Label} (hs : scopeArms e vf ls
 /-- The arm's body runs with its names bound to the payload. -/
 private theorem arm_bindE (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .ret as) (hk : st.kont = .case arms :: k) (hsk : c.sk = .case arms :: sk)
-    (hm : (tag, xs, body) ∈ arms) (ks : List VarId) (loans : List (VarId × VarId)) {evs : List EV}
+    (hm : (tag, xs, body) ∈ arms) (ks : List VarId) (loans : Loans) {evs : List EV}
     (args : LRel (VAgree (Match.ctx σ st c fr)) evs (ps.map .var)) (hl : xs.length = ps.length)
     (below : ∀ ev ∈ evs, ev.Below st.tags) (pc : fr.pc = 0)
     (hw : W fr.block = some { c with

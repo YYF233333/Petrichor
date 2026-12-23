@@ -195,14 +195,15 @@ theorem fresh_succ {x : VarId} (hx : cx.inScope b i x = true) (hl : cx.lender x 
   unfold Ctx.inScope at hx
   cases hs : siteOf cx.ds x with
   | param d k =>
-    simp only [hs, Bool.and_eq_true, beq_iff_eq] at h ⊢
-    obtain ⟨h1, h2⟩ := noSwap_succ h.2 (Nat.zero_le _)
-    exact ⟨⟨h.1, h1⟩, h2⟩
+    simp only [hs] at h ⊢
+    exact noSwap_succ h (Nat.zero_le _)
   | stmt d j =>
-    simp only [hs, Bool.and_eq_true, beq_iff_eq] at h hx ⊢
-    have hj : j < i := by simpa [h.1] using hx
-    obtain ⟨h1, h2⟩ := noSwap_succ h.2 hj
-    exact ⟨⟨h.1, h1⟩, h2⟩
+    simp only [hs] at h hx ⊢
+    refine noSwap_succ h ?_
+    split
+    · rename_i e
+      exact (show j < i by simpa [beq_iff_eq.mp e] using hx)
+    · exact Nat.zero_le _
   | _ => simp [hs] at hx
 
 theorem fresh_of_slot {x : VarId} (h : cx.lender x ≠ some .slot) : cx.fresh b i (.var x) = true := by

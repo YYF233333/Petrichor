@@ -78,13 +78,13 @@ inductive Member where
   | script (d : DeclId) (e : Decl) (args : List View)
   | host (owner : ClassRef) (m : HostMember)
 
-/-- It is there without an instance. -/
+/-- It is there without an instance. What nobody knows is left to `Member.use`. -/
 def Member.static : Member → Bool
   | .script _ e _ => e.static || !(e.kind matches .var | .func | .signal | .field)
   | .host _ m => match m with
     | .method f => f.static
     | .prop .. | .signal _ => false
-    | .const .. | .enum_ _ | .cls _ => true
+    | .const .. | .enum_ _ | .cls _ | .unknown => true
 
 /-- `x` is the member `n` of the class `c` at `args`: its own, or else what its base
 has (§2.2 point 2: a class below cannot declare the name again, but for a method). -/
@@ -300,10 +300,11 @@ where
 
 /-- Lets `p` use what it has found, or says why not. -/
 def Member.use (p : Site) (at_ : UInt32) (n : NameId) : Member → J σ Thing
-  | .host o m => return match m with
-    | .cls c => .type (.type (.cls c []))
-    | .enum_ bitfield => .type (DeclView.enumNamed (match o with | .engine c => some c | _ => none) n bitfield)
-    | m => .host (.cls o) n m
+  | .host o m => match m with
+    | .cls c => return .type (.type (.cls c []))
+    | .enum_ bitfield => return .type (DeclView.enumNamed (match o with | .engine c => some c | _ => none) n bitfield)
+    | .unknown => .refuse (.unknownMember n o) ⟨p.piece, .name at_⟩
+    | m => return .host (.cls o) n m
   | .script d e args => do
     if ← mayUse p d then thingOf d e args
     else   .refuse (.notPub n) ⟨p.piece, .name at_⟩ [.code ⟨.decl d, if e.name.isSome then .name 0 else .node 0⟩]
@@ -495,6 +496,13 @@ def member (p : Site) (at_ : UInt32) (t : View) (n : NameId) : J σ Thing := do
     match ← .fact (.hostMember bare n) with
     | some (_, .method f) => return .host bare n (.method f)
     | _ => language
+  | .func async .. =>
+    if Builtin.hasMethod t.ty n then return .language n
+    -- The others are those of the `Callable` that a synchronous one is handed over as (§3.3 point 1).
+    if async then lacks
+    match ← .fact (.hostMember (.builtin .bareCallable) n) with
+    | some (_, .method f) => return .host (.builtin .bareCallable) n (.method f)
+    | _ => lacks
   | t =>
     -- `scene.instantiate()` knows the root that the engine's method does not.
     if t matches .packedScene _ then if Builtin.hasMethod t.ty n then return .language n

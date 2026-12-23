@@ -88,6 +88,8 @@ struct Live {
 	std::string_view name;
 	std::string_view native;
 	std::optional<wire::ClassRef> script;
+	// What it had for a script in the scenes inside, once `cls_from` has given it another.
+	std::optional<std::optional<wire::ClassRef>> script_inside;
 	uint32_t parent = NONE;
 	uint32_t owner = NONE;
 	std::vector<uint32_t> children;

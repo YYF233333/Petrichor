@@ -18,6 +18,12 @@ theorem Fair.guard {k : Program} {h : THost} {y : CoreK.State × List Event} (F 
     refine absurd ?_ (F.step.not_stuck .dead)
     simp [tK, tstep, traced, hrun, dead hg]
 
+/-- What the lowering forgets when the loans from slots end was only lent. -/
+theorem Agrees.passed {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
+    {σ : Nat → VarId} {st : State} {c : Cfg} {fr : CoreK.Frame} {vs : List EVar}
+    (A : Agrees cx ke T W eid σ st c fr vs) : Agrees cx ke T W eid σ st c.passed fr vs :=
+  { A with agree := agree_forget A.agree _ }
+
 theorem lentTokens_entries (sig : Program) (es : Array Entry) (ts : List TyId) (vs : List Value) :
     ({ sig with entries := es } : Program).lentTokens ts vs = sig.lentTokens ts vs := by
   simp only [Program.lentTokens, kindOf_entries]

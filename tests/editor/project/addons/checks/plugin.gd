@@ -1,0 +1,228 @@
+@tool
+extends EditorPlugin
+
+# What somebody sees who writes .pet scripts in Godot (--checks), or the reports of a
+# project (--reports). run.py starts it.
+
+var failures := 0
+
+
+func _enter_tree() -> void:
+	if "--checks" in OS.get_cmdline_user_args():
+		_run.call_deferred()
+	elif "--reports" in OS.get_cmdline_user_args():
+		_write_reports.call_deferred()
+
+
+func check(holds: bool, what: String) -> void:
+	print("ok " if holds else "FAILED ", what)
+	failures += int(not holds)
+
+
+func scanned() -> void:
+	while EditorInterface.get_resource_filesystem().is_scanning():
+		await get_tree().process_frame
+
+
+func _write_reports() -> void:
+	await scanned()
+	var begun := Time.get_ticks_usec()
+	var reports := PetExecTest.check_project()
+	print("checked in %.1f ms" % ((Time.get_ticks_usec() - begun) / 1000.0))
+	var file := FileAccess.open("res://reports.txt", FileAccess.WRITE)
+	file.store_string(reports)
+	file.close()
+	get_tree().quit()
+
+
+func _run() -> void:
+	await scanned()
+	EditorInterface.set_main_screen_editor("Script")
+	for test: Callable in [names, typing, other_files, colors, formatting, late, behind, other_script_changes, saving]:
+		await test.call()
+	print("%d failures" % failures)
+	get_tree().quit(int(failures > 0))
+
+
+# The code editor with the script in front.
+func open(path: String) -> CodeEdit:
+	EditorInterface.edit_script(load(path))
+	await get_tree().process_frame
+	return EditorInterface.get_script_editor().get_current_editor().get_base_editor()
+
+
+# What the script editor says under the text: the first error, or nothing.
+func message(code: CodeEdit) -> String:
+	var texts: PackedStringArray
+	for label: RichTextLabel in code.get_parent().find_children("*", "RichTextLabel", true, false):
+		if label.visible and label.get_parsed_text():
+			texts.append(label.get_parsed_text())
+	return "; ".join(texts)
+
+
+# The same once it has checked the text, as after a pause in typing.
+func shown(code: CodeEdit) -> String:
+	var begun := Time.get_ticks_usec()
+	code.get_parent().emit_signal("validate_script")
+	print("  checked in %.1f ms" % ((Time.get_ticks_usec() - begun) / 1000.0))
+	# A check that takes longer is shown when it is done.
+	for i in 30:
+		await get_tree().process_frame
+	return message(code)
+
+
+func check_shown(code: CodeEdit, expected: String, what: String) -> void:
+	var text := await shown(code)
+	check(text.contains(expected) if expected else text.is_empty(), "%s: %s" % [what, text])
+
+
+func names() -> void:
+	var found := {}
+	for entry in ProjectSettings.get_global_class_list():
+		found[str(entry.class)] = [str(entry.base), str(entry.language)]
+	check(found.get("Enemy") == ["CharacterBody2D", "Petrichor"], "a class_name is known to the engine: %s" % [found])
+
+
+func typing() -> void:
+	var code := await open("res://player.pet")
+	var text := code.text
+	await check_shown(code, "", "a script without an error")
+	code.text = text + "\nfunc broken(\n"
+	await check_shown(code, "(10, 12)", "a syntax error stands at its line")
+	code.text = text + "\nvar other: Enmy?\n"
+	await check_shown(code, "Enmy", "a type that is not there")
+	code.text = text + "\nvar other: Enemy?\nvar node: Node3D?\nvar sound := Audio\n"
+	await check_shown(code, "", "types of the project and of the engine")
+	code.text = text
+	await check_shown(code, "", "the error is gone with the text")
+
+
+func other_files() -> void:
+	var enemy := await open("res://enemy.pet")
+	var text := enemy.text
+	enemy.text = text.replace("class_name Enemy", "class_name Foe")
+	await check_shown(enemy, "", "another name for the class")
+	var player := await open("res://player.pet")
+	await check_shown(player, "Enemy", "the old name is not there any more, before the file is saved")
+	enemy = await open("res://enemy.pet")
+	enemy.text = text
+	await check_shown(enemy, "", "the old name again")
+	player = await open("res://player.pet")
+	await check_shown(player, "", "which the other script finds")
+	# A file that comes from outside.
+	var file := FileAccess.open("res://shield.pet", FileAccess.WRITE)
+	file.store_string("class_name Shield\nextends Node2D\n")
+	file.close()
+	EditorInterface.get_resource_filesystem().update_file("res://shield.pet")
+	var before := player.text
+	player.text = before + "\nvar shield: Shield?\n"
+	await check_shown(player, "", "a class of a new file")
+	player.text = before
+	await shown(player)
+
+
+func colors() -> void:
+	var code := await open("res://enemy.pet")
+	var setting := func(color: String) -> Color:
+		return EditorInterface.get_editor_settings().get_setting("text_editor/theme/highlighting/" + color)
+	var line: Dictionary = code.syntax_highlighter.get_line_syntax_highlighting(3)
+	check(code.get_line(3) == "pub var health: int = 10", "the line is there: %s" % code.get_line(3))
+	var expected := {0: "keyword_color", 4: "keyword_color", 14: "symbol_color", 16: "base_type_color", 20: "symbol_color", 22: "number_color"}
+	for column: int in expected:
+		check(line.has(column) and line[column].color == setting.call(expected[column]), "column %d has the %s" % [column, expected[column]])
+
+
+# Through the menu that a click of the right button opens.
+func formatting() -> void:
+	var code := await open("res://enemy.pet")
+	var text := code.text
+	code.text = text.replace("health: int = 10", "health :int=10")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_RIGHT
+	click.pressed = true
+	code.gui_input.emit(click)
+	await get_tree().process_frame
+	for menu: PopupMenu in EditorInterface.get_script_editor().get_current_editor().find_children("*", "PopupMenu", true, false):
+		for i in menu.item_count:
+			if menu.get_item_text(i) == "Format Script":
+				menu.id_pressed.emit(menu.get_item_id(i))
+				menu.hide()
+	check(code.text == text, "the script is formatted: %s" % code.get_line(3))
+	code.undo()
+	check(code.text != text, "and one step takes it back")
+	code.text = text
+	await shown(code)
+
+
+func frames(count: int) -> void:
+	for i in count:
+		await get_tree().process_frame
+
+
+# A check that takes longer than the editor waits. The answer comes while somebody asks who
+# shows no errors: the list of members, right after each validation
+# (editor/script/script_text_editor.cpp:177; 6b1d992).
+func late() -> void:
+	var code := await open("res://enemy.pet")
+	var text := code.text
+	PetExecTest.hold_checks(true)
+	code.text = text + "\nvar other: int = (\n"
+	code.get_parent().emit_signal("validate_script")
+	check(message(code).contains("never closed"), "what the parser finds does not wait: %s" % message(code))
+	code.text = text + "\nvar other: Enmy?\n"
+	var begun := Time.get_ticks_msec()
+	code.get_parent().emit_signal("validate_script")
+	var waited := Time.get_ticks_msec() - begun
+	check(waited < 2000 and not message(code), "the editor goes on after %d ms, with nothing yet: %s" % [waited, message(code)])
+	PetExecTest.hold_checks(false)
+	EditorInterface.get_script_editor().get_current_editor().emit_signal("_validation_updated")
+	await frames(10)
+	check(message(code).contains("Enmy"), "the error is shown by itself, though the list of members asked first: %s" % message(code))
+	code.text = text
+	await check_shown(code, "", "the text before")
+
+
+# The answer comes while another script is in front.
+func behind() -> void:
+	var code := await open("res://enemy.pet")
+	var text := code.text
+	PetExecTest.hold_checks(true)
+	code.text = text + "\nvar other: Enmy?\n"
+	code.get_parent().emit_signal("validate_script")
+	check(not message(code), "nothing yet: %s" % message(code))
+	await open("res://player.pet")
+	PetExecTest.hold_checks(false)
+	await frames(10)
+	check(EditorInterface.get_script_editor().get_current_script().resource_path == "res://player.pet", "another script is in front")
+	await open("res://enemy.pet")
+	await frames(10)
+	check(message(code).contains("Enmy"), "the error is shown when the script is in front again: %s" % message(code))
+	code.text = text
+	await check_shown(code, "", "the text before")
+
+
+# Nobody asks for a validation here but the editor.
+func other_script_changes() -> void:
+	var player := await open("res://player.pet")
+	await check_shown(player, "", "right before the change")
+	var code := await open("res://enemy.pet")
+	var text := code.text
+	code.text = text.replace("class_name Enemy", "class_name Foe")
+	code.get_parent().emit_signal("validate_script")
+	await open("res://player.pet")
+	await frames(20)
+	check(message(player).contains('no type "Enemy"'), "a class that another script renamed is missed as soon as the script is in front: %s" % message(player))
+	await open("res://enemy.pet")
+	code.text = text
+	code.get_parent().emit_signal("validate_script")
+	await open("res://player.pet")
+	await frames(20)
+	check(not message(player), "and found when it has its name again: %s" % message(player))
+
+
+func saving() -> void:
+	var code := await open("res://player.pet")
+	code.text += "\nvar shots: int = 0\n"
+	await check_shown(code, "", "a new variable")
+	EditorInterface.get_script_editor().save_all_scripts()
+	check(FileAccess.get_file_as_string("res://player.pet") == code.text, "a script is saved as it stands in the editor")

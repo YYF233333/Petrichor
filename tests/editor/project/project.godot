@@ -1,0 +1,15 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="Petrichor in the editor"
+config/features=PackedStringArray("4.8")
+
+[autoload]
+
+Audio="*res://audio.pet"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/checks/plugin.cfg")

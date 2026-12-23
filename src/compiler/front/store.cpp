@@ -106,17 +106,20 @@ void Store::retain(const std::vector<uint32_t> &p_files) {
 }
 
 size_t Store::heap_bytes() const {
-	std::unordered_set<const Cycle *> cycles;
+	std::unordered_set<const void *> shared;
 	const auto heap = [&](const auto &map) {
 		size_t bytes = map.bucket_count() * sizeof(void *);
 		for (const auto &entry : map) {
 			const Result &result = *entry.second;
 			bytes += sizeof(entry) + 2 * sizeof(void *) + sizeof(Result);
-			bytes += result.answer.capacity() + result.said.capacity() + result.asked.capacity() * sizeof(Asked);
-			for (const Asked &asked : result.asked) {
-				bytes += asked.question.capacity();
+			bytes += result.answer.capacity() + result.said.capacity();
+			if (shared.insert(result.asked.get()).second) {
+				bytes += sizeof(*result.asked) + result.asked->capacity() * sizeof(Asked);
+				for (const Asked &asked : *result.asked) {
+					bytes += asked.question.capacity();
+				}
 			}
-			if (result.cycle && cycles.insert(result.cycle.get()).second) {
+			if (result.cycle && shared.insert(result.cycle.get()).second) {
 				bytes += sizeof(Cycle) + result.cycle->capacity() * sizeof(wire::Item);
 			}
 		}

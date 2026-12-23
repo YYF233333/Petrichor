@@ -365,6 +365,10 @@ There is no type "Limit" here.
          ^^
 "Node" has no "hp". If it is one of your own classes, test for that first, as in "if x is Player:".
 
+    door.start()    # Door is a class of GDScript
+         ^^^^^
+It is not known whether "Door" has "start".
+
 ## ambiguous_member
 
     x.title()    # x: T, and T: Named & Sized

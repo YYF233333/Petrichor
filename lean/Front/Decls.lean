@@ -254,6 +254,9 @@ inductive HostMember where
   | enum_ (bitfield : Bool)
   /-- A class inside an external script. -/
   | cls (c : ClassRef)
+  /-- The class is an external script, and which members it has nobody could say, for
+  instance because it does not compile. So it may have this one, and of any kind. -/
+  | unknown
   deriving DecidableEq, Inhabited
 
 /-- A class of the engine or of an external script. -/
@@ -265,6 +268,9 @@ structure HostClass where
   create : Option HostFunc
   /-- Its name is an object too, such as `Input`. -/
   singleton : Bool := false
+  /-- An extension brings it. Its objects may take further names, which ClassDB does not
+  tell (`_set`). -/
+  extension : Bool := false
   deriving DecidableEq, Inhabited
 
 def HostClass.entry (h : HostClass) : ClassEntry :=
@@ -385,6 +391,9 @@ structure SavedObject where
   /-- The file itself puts it under its parent, as it does with the root of an
   instance. Of a resource the same as `own`. -/
   placed : Bool := true
+  /-- Where the file puts another script on a node of a scene inside: the class that the
+  node has in there. -/
+  was    : Option NodeClass := none
   /-- Each name once, in the order in which it is first stored, from the innermost
   scene outwards. The outermost value counts. `script` is in `cls`. -/
   given  : List SavedValue
@@ -428,7 +437,8 @@ inductive SavedRole where
 /-- A scene or resource file with everything it inherits, instances and
 overrides put together (§6.6.1). `own` of a part says that this file writes it, and
 no scene that it inherits or has an instance of: a mistake is one error, in the file
-that makes it. -/
+that makes it. Another script on a node of such a scene can make a mistake of what was
+right there (`SavedObject.was`). -/
 structure Saved where
   /-- The nodes as the tree has them, each before its children. Then the
   resources without a file of their own that values lead to, in the order in
@@ -482,12 +492,14 @@ inductive Fact where
   engine's. -/
   | global (n : NameId)
   | hostClass (c : ClassRef)
-  /-- The names a host class declares itself. -/
+  /-- The names a host class declares itself, as far as they are known. -/
   | hostNames (c : ClassRef)
   /-- The nearest member of this name, up the chain of host classes, and the
   class that declares it. C++ gives every member that the engine finds by its
   name, also one that the language does not offer, such as the getter of a
-  property: no script may publish its name (§6.3.1). -/
+  property: no script may publish its name (§6.3.1). "Nothing there" says that no such
+  class has it. Where the members of an external script are not known, it is what the
+  engine's class above has, and otherwise `unknown`. -/
   | hostMember (h : HostRef) (n : NameId)
   /-- An enum of the engine: in a class or a value type, or outside. -/
   | hostEnum (owner : Option NameId) (n : NameId)
@@ -1141,7 +1153,7 @@ def hostMember : HostMember → Member
     match t with
     | .signal _ ps => ⟨true, .signal (ps.map TyN.ty)⟩
     | _ => ⟨true, .other⟩
-  | .const .. | .enum_ _ | .cls _ => ⟨true, .other⟩
+  | .const .. | .enum_ _ | .cls _ | .unknown => ⟨true, .other⟩
 
 def memberNames : OwnerRef → List NameId
   | .iface i => v.scriptNames i

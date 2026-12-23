@@ -28,7 +28,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-KINDS = re.compile(r"^fault (\w+)", re.M).findall((ROOT / "tests" / "core-e" / "pending" / "methods.txt").read_text(encoding="utf-8"))
+KINDS = re.compile(r"^fault (\w+)", re.M).findall((ROOT / "src" / "ops" / "methods.txt").read_text(encoding="utf-8"))
 STEPS = re.compile(r"release build|new|frame|call \w+\(.*\)")
 NEEDS = " needs Godot"
 WRITTEN = (" written with CR LF", " written in Latin-1")

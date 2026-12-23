@@ -3,8 +3,6 @@
 #include <godot_cpp/variant/string.hpp>
 
 #ifdef TOOLS_ENABLED
-#include <godot_cpp/classes/editor_plugin.hpp>
-
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -33,18 +31,9 @@ struct Built {
 // names of all; `p_only` keeps the one at that path.
 std::vector<Built> build_scripts(const godot::String &p_only = godot::String());
 
-// Before the editor runs the project (and with --build-solutions), writes
-// every script's artifact to artifact_path(); with any error, it reports each
-// and the run does not start.
-class PetBuild : public godot::EditorPlugin {
-	GDCLASS(PetBuild, godot::EditorPlugin);
-
-protected:
-	static void _bind_methods() {}
-
-public:
-	bool _build() override;
-};
+// Writes every script's artifact to artifact_path(). False with any error, after it has
+// reported each.
+bool write_artifacts();
 
 #endif
 
