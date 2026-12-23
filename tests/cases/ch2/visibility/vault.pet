@@ -32,6 +32,15 @@ pub class Drawer:
 	var hidden := 1
 	pub var label := "drawer"
 
+interface Kept:
+	func keep() -> int
+
+pub interface Sealed:
+	func seal() -> int
+
+const Box = Drawer
+pub const Chest = Drawer
+
 class Shelf:
 	pub var label := "shelf"
 

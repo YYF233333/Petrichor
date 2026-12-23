@@ -292,7 +292,7 @@ TEST_CASE("The input store keeps each answer by its file and fingerprint, keeps 
 	CHECK(store.foreign_members(icon, v1) == nullptr);
 
 	auto again = std::make_shared<snapshot::ForeignMembers>(*members);
-	again->compiled = false;
+	again->complete = true;
 	store.put_foreign_members(again);
 	CHECK(store.foreign_members(enemy, v1) == members);
 

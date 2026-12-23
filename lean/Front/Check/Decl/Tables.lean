@@ -18,7 +18,7 @@ variable {σ : Type} [Info σ]
 /-- What each written type of the head names. The initializer of a constant is a body, and has the
 table of that. -/
 def typeNames (d : DeclId) (e : Decl) (h : Head) : List (J σ (List Use)) :=
-  (writtenBounds d h ++ writtenBase d h ++ writtenIfaces d e h ++ writtenParts d e h 0 false).map fun (at_, w) => do
+  (written d e h 0 false).map fun (at_, w) => do
     return (← symbolsOf at_ w).map fun (n, s) => { mark := ⟨n, none⟩, symbol := s }
 
 /-- The methods after `get =` and `set =`, with their signatures. -/

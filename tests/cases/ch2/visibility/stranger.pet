@@ -30,6 +30,57 @@ func configured() -> void:
 	Vault.new(balance = 1)  #! not_pub at `balance`
 
 
+#> 2.1.1.5c 2.3.4 2.3.5a2 2.4.1c: the path of a file gives what the name of its class would give, and no more
+const Unnamed = preload("unnamed.pet")
+
+func by_path() -> void:
+	print(preload("unnamed.pet").OPEN)
+	preload("unnamed.pet").new()  #! abstract_new at `preload("unnamed.pet").new()`
+	Unnamed.new()  #! abstract_new at `Unnamed.new()`
+	preload("unnamed.pet").missing()  #! no_member at `missing`
+	print(preload("unnamed.pet").SECRET)  #! not_pub at `SECRET`
+	print(preload("unnamed.pet").weight)  #! no_self at `preload("unnamed.pet").weight`
+
+
+#> 2.4.2: the struct and the enum of the language are for all, with every part
+func of_the_language(e: ConversionError) -> bool:
+	print(e.message)
+	return CancelReason.REQUESTED == CancelReason.OWNER_FREED
+
+
+#> 2.4.1c 2.3.4: nor their names, wherever a type can be written
+const Racks = Vault.Shelf  #! not_pub at `Shelf`
+var modes: Array[Vault.Mode] = []  #! not_pub at `Mode`
+signal moved(to: Vault.Shelf)  #! not_pub at `Shelf`
+
+func given(n: Vault.Note) -> void: pass  #! not_pub at `Note`
+func made() -> Vault.Shelf?: return None  #! not_pub at `Shelf`
+func bounded[T: Vault.Kept](t: T) -> void: pass  #! not_pub at `Kept`
+
+class Rack extends Vault.Shelf:  #! not_pub at `Shelf`
+	pass
+
+class Keeps implements Vault.Kept:  #! not_pub at `Kept`
+	pub func keep() -> int: return 1
+
+func tests(x: Object) -> void:
+	print(x is Vault.Shelf)  #! not_pub at `Shelf`
+	print(x as Vault.Shelf)  #! not_pub at `Shelf`
+	const S = Vault.Shelf  #! not_pub at `Shelf`
+	var f := func(m: Vault.Mode): pass  #! not_pub at `Mode`
+
+
+#> 2.4.1c: an alias has a right of its own, and once it is written the name behind it is not asked for again
+func by_alias(r: Racks, open: Vault.Chest) -> void:
+	print(r.label, Racks.make(), open.label)
+	var b: Vault.Box  #! not_pub at `Box`
+	print(Vault.Chest.new().label)
+	print(Vault.Box.new().label)  #! not_pub at `Box`
+
+class Seals implements Vault.Sealed:
+	pub func seal() -> int: return 1
+
+
 #> 2.4.1c: every step on the way has to be `pub`
 func steps() -> void:
 	print(Vault.Shelf.make())  #! not_pub at `Shelf`

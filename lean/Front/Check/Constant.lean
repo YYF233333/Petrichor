@@ -176,6 +176,8 @@ def named (n : UInt32) (on : Option UInt32) (base : Option Ans) (own : Bool) : J
   let t ← look (.thing n)
   if let .local x := t then
     if !((← look .locals)[x]?.any (·.kind == .const)) then return .error (.not n)
+  -- The script of a class, and the table of an enum.
+  if let .type _ := t then return .error (.is .later)
   let some f ← Read.valueOf c n t on own | return .error (.not n)
   match f.load with
   | .local_ x => match ← look (.constant x) with

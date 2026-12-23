@@ -172,7 +172,7 @@ theorem enumNamed_ok {Δ : Env} {o : Option NameId} {n : NameId} {b : Bool}
 def NamesOk (v : DeclView) : Prop := ∀ i, v.stratum i = 1 → i.Ok v (v.item i)
 
 def MeaningOk (v : DeclView) (Δ : Env) (m : Option Meaning) : Prop :=
-  ∀ x, m = some (.named x) → NamedOk v Δ x
+  ∀ x d, m = some (.named x d) → NamedOk v Δ x
 
 theorem MeaningOk.orElse {Δ : Env} {a b : Option Meaning} (ha : MeaningOk v Δ a) (hb : MeaningOk v Δ b) :
     MeaningOk v Δ (a <|> b) := by
@@ -183,7 +183,7 @@ theorem MeaningOk.orElse {Δ : Env} {a b : Option Meaning} (ha : MeaningOk v Δ 
 theorem ownMeaning_ok (ok : FactsOk v) (nm : NamesOk v) {Δ : Env} {u : Option DeclId} {f : Find}
     {d : DeclId} {args : List Ty} {n : NameId} (ha : ArgsOk v Δ d args) :
     MeaningOk v Δ (v.ownMeaning u f d args n) := by
-  intro x hx
+  intro x o hx
   unfold DeclView.ownMeaning at hx
   obtain ⟨m, hm, hx⟩ := List.exists_of_findSome?_eq_some hx
   simp only at hx
@@ -197,16 +197,16 @@ theorem ownMeaning_ok (ok : FactsOk v) (nm : NamesOk v) {Δ : Env} {u : Option D
     subst this
     exact ⟨⟨e, he, k⟩, by rw [env_child ok he hp, List.length_append, ownParams_length, ha.1], ha.2⟩
   split at hx
-  · rename_i h; rw [he] at h; cases h; exact decl rfl (by simpa using hx)
-  · rename_i h; rw [he] at h; cases h; exact decl rfl (by simpa using hx)
-  · rename_i h; rw [he] at h; cases h; exact decl rfl (by simpa using hx)
-  · rename_i h; rw [he] at h; cases h; exact decl rfl (by simpa using hx)
+  · rename_i h; rw [he] at h; cases h; exact decl rfl (by simp at hx; exact hx.1)
+  · rename_i h; rw [he] at h; cases h; exact decl rfl (by simp at hx; exact hx.1)
+  · rename_i h; rw [he] at h; cases h; exact decl rfl (by simp at hx; exact hx.1)
+  · rename_i h; rw [he] at h; cases h; exact decl rfl (by simp at hx; exact hx.1)
   · rename_i h
     rw [he] at h; cases h
     split at hx
     · rename_i y hy
       simp only [Option.some.injEq, Meaning.named.injEq] at hx
-      subst hx
+      cases hx.1
       have := nm (.alias m u) rfl
       rw [hy] at this
       have pd : p = d := by
@@ -228,7 +228,7 @@ theorem ownMeaning_ok (ok : FactsOk v) (nm : NamesOk v) {Δ : Env} {u : Option D
 
 theorem hostMeaning_ok (ok : FactsOk v) {Δ : Env} {f : Find} {h : HostRef} {n : NameId} :
     MeaningOk v Δ (v.hostMeaning f h n) := by
-  intro x hx
+  intro x o hx
   cases e : v.fact (.hostMember h n) with
   | none => simp [DeclView.hostMeaning, e] at hx
   | some om =>
@@ -241,7 +241,7 @@ theorem hostMeaning_ok (ok : FactsOk v) {Δ : Env} {f : Find} {h : HostRef} {n :
       cases h with
       | builtin t =>
         simp only [Option.some.injEq, Meaning.named.injEq] at hx
-        subst hx
+        cases hx.1
         exact enumNamed_ok fun hb => by subst hb; exact w
       | cls c =>
         cases o with
@@ -251,11 +251,11 @@ theorem hostMeaning_ok (ok : FactsOk v) {Δ : Env} {f : Find} {h : HostRef} {n :
           | script d => simp only at hx; split at hx <;> simp at hx
           | engine c =>
             simp only [Option.some.injEq, Meaning.named.injEq] at hx
-            subst hx
+            cases hx.1
             exact enumNamed_ok fun hb => by subst hb; exact w
     | cls c =>
       simp only [Option.some.injEq, Meaning.named.injEq] at hx
-      subst hx
+      cases hx.1
       obtain ⟨g, hg⟩ := Option.isSome_iff_exists.mp w
       exact .cls (e := g.entry) (hostClass_cls ok hg) rfl (by simp)
     | _ => simp only at hx; split at hx <;> simp at hx
@@ -264,15 +264,15 @@ theorem inherited_ok (ok : FactsOk v) (nm : NamesOk v) {Δ : Env} {u : Option De
     {n : NameId} (k : Nat) {d : DeclId} {args : List Ty} (seen : List DeclId) (ha : ArgsOk v Δ d args) :
     MeaningOk v Δ (v.inherited u f n k d args seen) := by
   induction k generalizing d args seen with
-  | zero => intro x hx; simp [DeclView.inherited] at hx
+  | zero => intro x o hx; simp [DeclView.inherited] at hx
   | succ k ih =>
     unfold DeclView.inherited
     split
-    · intro x hx; simp at hx
+    · intro x o hx; simp at hx
     split
-    · intro x hx; simp at hx
+    · intro x o hx; simp at hx
     · split
-      · intro x hx; simp at hx
+      · intro x o hx; simp at hx
       · rename_i b as hb
         have := nm (.base d) rfl
         rw [hb] at this
@@ -302,11 +302,11 @@ theorem levelMeaning_ok (ok : FactsOk v) (nm : NamesOk v) {u : Option DeclId} {f
     {d : DeclId} {n : NameId} : MeaningOk v (v.env d) (v.levelMeaning u f n d) := by
   unfold DeclView.levelMeaning
   split
-  · intro x hx; simp at hx
+  · intro x o hx; simp at hx
   · rename_i e he
     have param : MeaningOk v (v.env d)
-        ((e.typeParams.idxOf? n).map fun i => Meaning.named (.type (.param ⟨d, i⟩))) := by
-      intro x hx
+        ((e.typeParams.idxOf? n).map fun i => Meaning.named (.type (.param ⟨d, i⟩)) (some (.typeParam ⟨d, i⟩))) := by
+      intro x o hx
       obtain ⟨i, hi, hx⟩ := Option.map_eq_some_iff.mp hx
       cases hx
       have lt : i < v.arity d := by
@@ -325,21 +325,21 @@ theorem levelMeaning_ok (ok : FactsOk v) (nm : NamesOk v) {u : Option DeclId} {f
     · exact param
     · unfold DeclView.beside
       split
-      · intro x hx; cases hx
-      · intro x hx; cases hx
+      · intro x o hx; cases hx
+      · intro x o hx; cases hx
       · refine param.orElse ?_
         split
         · exact classMeaning_ok ok nm (scopeArgs_ok d)
-        · intro x hx; simp at hx
+        · intro x o hx; simp at hx
 
 theorem aroundMeaning_ok (ok : FactsOk v) (nm : NamesOk v) {u : Option DeclId} {n : NameId} {d : DeclId}
     (ds : List DeclId) (h : ∀ a ∈ ds, a ∈ v.around d) (f : Find) :
     MeaningOk v (v.env d) (v.aroundMeaning u f n ds) := by
   induction ds generalizing f with
-  | nil => intro x hx; simp [DeclView.aroundMeaning] at hx
+  | nil => intro x o hx; simp [DeclView.aroundMeaning] at hx
   | cons a ds ih =>
-    refine MeaningOk.orElse (fun x hx => ?_) (ih (fun b m => h b (by simp [m])) _)
-    exact (levelMeaning_ok ok nm x hx).weaken fun p b => env_bound ok (h a (by simp)) b
+    refine MeaningOk.orElse (fun x o hx => ?_) (ih (fun b m => h b (by simp [m])) _)
+    exact (levelMeaning_ok ok nm x o hx).weaken fun p b => env_bound ok (h a (by simp)) b
 
 theorem node_top (ok : FactsOk v) : v.topClass (.engine Word.Node) := by
   obtain ⟨g, hg, _⟩ := ok.core Word.Node Word.Object (by simp)
@@ -347,26 +347,26 @@ theorem node_top (ok : FactsOk v) : v.topClass (.engine Word.Node) := by
 
 theorem globalMeaning_ok (ok : FactsOk v) {Δ : Env} {f : Find} {n : NameId} :
     MeaningOk v Δ (v.globalMeaning f n) := by
-  intro x hx
+  intro x o hx
   unfold DeclView.globalMeaning at hx
   obtain ⟨g, hg, hx⟩ := List.exists_of_findSome?_eq_some hx
   have := ok.global n g hg
   split at hx
   · simp only [Option.some.injEq, Meaning.named.injEq] at hx
-    subst hx
+    cases hx.1
     exact ⟨this.1, by simp [env_free ok this.2], by simp⟩
   · rename_i c
     split at hx
     · simp only [Option.some.injEq, Meaning.named.injEq] at hx
-      subst hx
+      cases hx.1
       cases c with
       | none => exact classNamed_ok ok (node_top ok)
       | some c => exact classNamed_ok ok this
     · simp at hx
   · simp only [Option.some.injEq, Meaning.named.injEq] at hx
-    subst hx; exact classNamed_ok ok this
+    cases hx.1; exact classNamed_ok ok this
   · simp only [Option.some.injEq, Meaning.named.injEq] at hx
-    subst hx; exact enumNamed_ok this
+    cases hx.1; exact enumNamed_ok this
   · split at hx <;> simp at hx
   · split at hx <;> simp at hx
 
@@ -375,23 +375,23 @@ theorem meaning_ok (ok : FactsOk v) (nm : NamesOk v) (sc : Scope)
     MeaningOk v (v.env sc.decl) (v.meaning sc f n) := by
   unfold DeclView.meaning
   refine MeaningOk.orElse ?_ (MeaningOk.orElse ?_ (MeaningOk.orElse ?_ ?_))
-  · intro x hx
+  · intro x o hx
     cases e : sc.locals.lookup n with
     | none => simp [e] at hx
     | some y =>
       simp only [e, Option.map_some, Option.some.injEq, Meaning.named.injEq] at hx
-      subst hx
-      exact hl n y (by
+      cases hx.1
+      exact hl n _ (by
         obtain ⟨l₁, l₂, h, _⟩ := List.lookup_eq_some_iff.mp e
         simp [h])
   · exact aroundMeaning_ok ok nm _ (fun _ m => m) f
   · exact globalMeaning_ok ok
-  · intro x hx
+  · intro x o hx
     cases e : languageTypeOf n with
     | none => simp [e] at hx
     | some y =>
       simp only [e, Option.map_some, Option.some.injEq, Meaning.named.injEq] at hx
-      subst hx
+      cases hx.1
       exact languageTypeOf_ok _ _ e
 
 /-! ## Types -/
@@ -470,7 +470,7 @@ theorem typeMeaning_ok (ok : FactsOk v) (nm : NamesOk v) {u : Option DeclId} {f 
     · exact hostMeaning_ok ok
   · exact hostMeaning_ok ok
   · exact hostMeaning_ok ok
-  · intro x hx; simp at hx
+  · intro x o hx; simp at hx
 
 theorem memberOf_ok (ok : FactsOk v) (nm : NamesOk v) {sc : Scope} {f : Find} {Δ : Env} {a : UInt32}
     {x y : Named} {n : NameId} (hx : NamedOk v Δ x) (h : v.memberOf sc f a x n = .ok y) :
@@ -479,7 +479,7 @@ theorem memberOf_ok (ok : FactsOk v) (nm : NamesOk v) {sc : Scope} {f : Find} {�
   obtain ⟨t, ht, h⟩ := bind_ok h
   have st := ((whole_ok ok hx ht).resolve_right (by simp)).2
   split at h
-  · rename_i hy; cases h; exact typeMeaning_ok ok nm st _ hy
+  · rename_i hy; cases h; exact typeMeaning_ok ok nm st _ _ hy
   · cases h
   · cases h
   · cases h
@@ -493,7 +493,7 @@ theorem resolve_ok (ok : FactsOk v) (nm : NamesOk v) (sc : Scope)
     unfold DeclView.resolve at h
     have := meaning_ok ok nm sc hl f n
     split at h
-    · rename_i y hy; cases h; exact this _ hy
+    · rename_i y hy; cases h; exact this _ _ hy
     all_goals cases h
   | .preload a p, x, h => by
     unfold DeclView.resolve at h

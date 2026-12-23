@@ -35,7 +35,7 @@ REPO = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "src/exec"))
 import format_gen
 
-SOURCES = [REPO / "lean" / f for f in ("Types/Ty.lean", "CoreK/Loc.lean", "Front/Decls.lean", "Front/Issue.lean", "Front/Place.lean", "Front/Side.lean", "Front/OutWire.lean")]
+SOURCES = [REPO / "lean" / f for f in ("Types/Ty.lean", "CoreK/Loc.lean", "Front/Decls.lean", "Front/Issue.lean", "Front/Place.lean", "Front/Symbol.lean", "Front/Side.lean", "Front/OutWire.lean")]
 CODECS = [REPO / "lean/Front" / f for f in ("Wire.lean", "OutWire.lean", "Transcript.lean")]
 DEFAULTS = (REPO / "build/gen/compiler/front/wire.gen.h", REPO / "build/gen/compiler/front/wire.gen.cpp")
 

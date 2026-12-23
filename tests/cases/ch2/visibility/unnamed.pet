@@ -1,0 +1,7 @@
+@abstract
+extends RefCounted
+# A class without a name, which other files reach by its path.
+
+const SECRET := 4
+pub const OPEN := 5
+pub var weight := 2

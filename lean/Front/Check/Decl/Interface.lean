@@ -28,6 +28,8 @@ structure Asked where
   args   : List View
   deriving DecidableEq
 
+def Asked.is (r : Asked) : Member := .script r.member r.decl r.args
+
 def Asked.said (r : Asked) : J σ SaidAt := do
   return ⟨.script r.iface r.member r.decl, ← argsAt r.iface r.args⟩
 
@@ -63,15 +65,6 @@ def needsIn (is : List IfaceApp) (ids : List TypeParamId) (args : List View) : J
 
 /-! ## Interfaces above an interface -/
 
-/-- None of `ms` does what each of the others asks for. -/
-def noneServes (c : DeclId) (ms : List SaidAt) (v : DeclView) : Bool :=
-  !ms.isEmpty && ms.all fun a => ms.any fun b => (shortOf c a b v).isSome
-
-theorem noneServes_no {c : DeclId} {ms : List SaidAt} {v w : DeclView} (h : v.Mends w)
-    (n : noneServes c ms v = true) : noneServes c ms w = true := by
-  simp only [noneServes, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at n ⊢
-  exact ⟨n.1, fun a m => let ⟨b, k, s⟩ := n.2 a m; ⟨b, k, shortOf_no h s⟩⟩
-
 /-- §2.1.3.2: where the parents of an interface ask for different things under one name, one
 of these does for all, or the interface says itself what does. What it says itself does for
 each parent. -/
@@ -88,16 +81,8 @@ def parents_2_1_3_2 (d : DeclId) (e : Decl) : J σ Unit := do
       | some m => .each <| rs.map fun r => do
           does d n ⟨.script d m.member m.decl, []⟩ (← r.said) (← placeOf m.member) [.code (← placeOf r.member)]
       | none =>
-        let said ← rs.mapM Asked.said
-        let also ← rs.mapM fun r => return Stand.code (← placeOf r.member)
-        .refuted (fun v => if noneServes d said v then some (.parentsClash n, also) else none)
-          (fun h x k => by
-            split at k
-            · rename_i s
-              cases k
-              exact ⟨_, by rw [ite_eq_left (noneServes_no h s)], rfl⟩
-            · cases k)
-          at_
+        if (← Member.forAll d (rs.map Asked.is)).isNone then
+          .refuse (.parentsClash n) at_ (← rs.mapM fun r => return .code (← placeOf r.member))
 
 /-! ## Interfaces and abstract methods above a class -/
 

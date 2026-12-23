@@ -1,9 +1,14 @@
 #include "compiler/engine/written_value.h"
 #include "doctest.h"
+#include "front/gdscript_members.h"
 #include "front/project_files.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 
 using namespace petrichor::tests;
 using petrichor::compiler::engine::written_value;
@@ -196,12 +201,12 @@ TEST_CASE("which methods change the container that they are called on") {
 	CHECK_FALSE(changes(wire::Builtin::BareDict, "has"));
 }
 
-TEST_CASE("a script of another language has what the engine's class has, and more that nobody knows") {
+TEST_CASE("a script of another language stands below the class that the snapshot names") {
 	FileBytes files = {
 		{ "actor.gd", "class_name Actor extends Node2D\n" },
 		{ "hero.gd", "extends Actor\n" },
 		{ "tool.gd", "extends \"hero.gd\"\n" },
-		{ "plain.gd", "var x\n" },
+		{ "plain.gd", "" },
 		{ "one.gd", "extends \"two.gd\"\n" },
 		{ "two.gd", "extends \"one.gd\"\n" },
 		{ "below.gd", "extends \"one.gd\"\n" },
@@ -230,17 +235,6 @@ TEST_CASE("a script of another language has what the engine's class has, and mor
 	CHECK_FALSE(project.facts().parts().host->host_class(script("own.pet")));
 	CHECK_FALSE(project.facts().parts().host->host_class(script("nowhere.gd")));
 
-	const auto member = [&](const wire::ClassRef &p_class, const char *p_name) {
-		return std::get<0>(project.facts().parts().host->member({ wire::HostRef::Cls{ p_class } }, number(p_name)));
-	};
-	REQUIRE(member(script("tool.gd"), "position"));
-	CHECK(member(script("tool.gd"), "position")->first == engine("Node2D"));
-	CHECK(member(script("tool.gd"), "position")->second.if_is<wire::HostMember::Prop>());
-	REQUIRE(member(script("tool.gd"), "swing"));
-	CHECK(member(script("tool.gd"), "swing")->first == script("tool.gd"));
-	CHECK(member(script("tool.gd"), "swing")->second.if_is<wire::HostMember::Unknown>());
-	CHECK_FALSE(member(engine("Node2D"), "swing"));
-
 	// Another base is a change for each class below it, and for no other.
 	files["actor.gd"] = "class_name Actor extends Node3D\n";
 	files.erase("plain.gd");
@@ -254,5 +248,190 @@ TEST_CASE("a script of another language has what the engine's class has, and mor
 	for (const char *path : { "one.gd", "two.gd", "below.gd", "code.cs" }) {
 		CAPTURE(path);
 		CHECK(since(path) < next.state().revision());
+	}
+}
+
+TEST_CASE("the members of a script of another language") {
+	FileBytes files = {
+		{ "actor.gd", R"(class_name Actor extends Node2D
+signal hit(by: Own, damage: int)
+enum Mode { WALK, RUN }
+enum { NEAR = 2, FAR }
+const LIMIT = 30
+static var count: int
+var target: Actor
+var keeper: Own
+var bag
+var friends: Array[Actor]
+func _init(title: String, level: int = 1):
+	pass
+func swing(force: float, at: Node = null) -> Actor:
+	return self
+static func make(...rest: Array) -> void:
+	pass
+func untyped(x):
+	return x
+)" },
+		{ "hero.gd", "class_name Hero extends Actor\nfunc swing(force: float, at: Node = null, twice: bool = false) -> Hero:\n\treturn self\n" },
+		{ "ghost.gd", "class_name Ghost extends Actor\nvar x := target()\n" },
+		{ "plain.gd", "class_name Plain extends Node\n" },
+		{ "pure.gd", "@abstract\nclass_name Pure extends Actor\n" },
+		{ "code.cs", "" },
+		{ "own.pet", "class_name Own\n" },
+		{ "box.pet", "class_name Box[T]\n" },
+	};
+	ProjectFiles project(files, nullptr);
+	const auto number = [&](const char *p_name) { return project.tables().names.intern(p_name).index(); };
+	const auto script = [&](const char *p_path) { return wire::ClassRef{ wire::ClassRef::Script{ { project.tables().paths.intern(std::string("res://") + p_path).index(), 0 } } }; };
+	const auto engine = [&](const char *p_name) { return wire::ClassRef{ wire::ClassRef::Engine{ number(p_name) } }; };
+	const auto member = [&](const wire::ClassRef &p_class, const char *p_name) { return std::get<0>(project.facts().parts().host->member({ wire::HostRef::Cls{ p_class } }, number(p_name))); };
+	const auto method = [&](const wire::ClassRef &p_class, const char *p_name) {
+		const auto found = member(p_class, p_name);
+		const wire::HostMember::Method *of = found ? found->second.if_is<wire::HostMember::Method>() : nullptr;
+		REQUIRE(of);
+		return of->f;
+	};
+	const auto value = [](B p_type) { return wire::View{ wire::View::Builtin{ p_type } }; };
+	const auto object = [](wire::ClassRef p_class) { return wire::View{ wire::View::Cls{ std::move(p_class), {} } }; };
+	const auto optional = [](wire::View p_type) { return wire::View{ wire::View::Option{ wire::Box<wire::View>(std::move(p_type)) } }; };
+	const wire::View variant{ wire::View::Variant{} };
+	const wire::ClassRef actor = script("actor.gd");
+	const wire::ClassRef hero = script("hero.gd");
+
+	// An object can be null wherever one comes from such a script.
+	const wire::HostFunc swing = method(actor, "swing");
+	REQUIRE(swing.params.size() == 2);
+	CHECK(swing.params[0].type == value(B::Float));
+	CHECK_FALSE(swing.params[0].default_);
+	CHECK(swing.params[1].type == optional(object(engine("Node"))));
+	CHECK(swing.params[1].default_);
+	CHECK(swing.result == optional(object(actor)));
+	CHECK_FALSE(swing.static_);
+	CHECK(method(hero, "swing").params.size() == 3);
+	CHECK(method(actor, "make").static_);
+	CHECK(method(actor, "make").rest == variant);
+	CHECK(method(actor, "make").result == wire::View{ wire::View::Void{} });
+	CHECK(method(actor, "untyped").params[0].type == variant);
+	CHECK(method(actor, "untyped").result == variant);
+	const auto type = [&](const char *p_name) {
+		const auto found = member(actor, p_name);
+		REQUIRE(found);
+		const wire::HostMember::Prop *prop = found->second.if_is<wire::HostMember::Prop>();
+		REQUIRE(prop);
+		CHECK(prop->write == prop->read);
+		return prop->read;
+	};
+	CHECK(type("target") == optional(object(actor)));
+	CHECK(type("keeper") == optional(object(script("own.pet"))));
+	CHECK(type("bag") == variant);
+	CHECK(type("count") == value(B::Int));
+	CHECK(type("friends") == wire::View{ wire::View::Array{ wire::Box<wire::View>(object(actor)) } });
+	const auto constant = [&](const char *p_name) {
+		const auto found = member(actor, p_name);
+		REQUIRE(found);
+		const wire::HostMember::Const *of = found->second.if_is<wire::HostMember::Const>();
+		REQUIRE(of);
+		return *of;
+	};
+	CHECK(constant("LIMIT").value == 30);
+	CHECK(constant("LIMIT").type == value(B::Int));
+	CHECK(constant("FAR").value == 3);
+	CHECK(constant("Mode").type == value(B::BareDict));
+	const auto hit = member(hero, "hit");
+	REQUIRE(hit);
+	CHECK(hit->first == actor);
+	const wire::HostMember::Signal *signal = hit->second.if_is<wire::HostMember::Signal>();
+	REQUIRE(signal);
+	// Godot emits it with any arguments, whatever it declares.
+	CHECK(signal->type == value(B::BareSignal));
+
+	// What is in none of the lists is not there, unless a script on the way up was not read.
+	CHECK_FALSE(member(hero, "nowhere"));
+	CHECK(member(hero, "position")->first == engine("Node2D"));
+	const auto unknown = [&](const wire::ClassRef &p_class, const char *p_name) {
+		const auto found = member(p_class, p_name);
+		return found && found->second.if_is<wire::HostMember::Unknown>();
+	};
+	CHECK(unknown(script("ghost.gd"), "nowhere"));
+	CHECK(method(script("ghost.gd"), "make").static_);
+	CHECK(unknown(script("code.cs"), "nowhere"));
+	CHECK_FALSE(unknown(script("code.cs"), "get_class"));
+
+	// `new` takes what the nearest `_init` does, and gives the class that was asked.
+	CHECK(method(hero, "new").static_);
+	CHECK(method(hero, "new").params.size() == 2);
+	CHECK(method(hero, "new").result == object(hero));
+	CHECK(member(hero, "new")->first == hero);
+	CHECK(unknown(script("plain.gd"), "new"));
+	CHECK_FALSE(member(script("pure.gd"), "new"));
+	CHECK_FALSE(member(engine("Node"), "new"));
+
+	// The members of one can change with another, and with a name that a type can mean.
+	const uint64_t before = project.state().revision();
+	const auto since = [&](const ProjectFiles &p_project) { return p_project.facts().parts().host->since_members(actor); };
+	CHECK(since(project) <= before);
+	files["box.pet"] = "class_name Box[T]\nvar x: int\n";
+	const ProjectFiles same(files, &project);
+	CHECK(since(same) <= before);
+	files["plain.gd"] = "class_name Plain extends Node\nvar x: int\n";
+	const ProjectFiles edited(files, &same);
+	CHECK(since(edited) == edited.state().revision());
+	CHECK(edited.facts().parts().host->since(actor) <= before);
+	files["own.pet"] = "class_name Other\n";
+	const ProjectFiles renamed(files, &edited);
+	CHECK(since(renamed) == renamed.state().revision());
+}
+
+TEST_CASE("the facts ask for the members of a script before they tell of one") {
+	namespace snapshot = petrichor::compiler::snapshot;
+	petrichor::compiler::base::ProjectTables tables;
+	snapshot::InputStore inputs;
+	const petrichor::compiler::project::State state({ &tables, &inputs }, snapshot_of({ { "a.gd", "class_name A extends Node\n" } }, tables), nullptr);
+	const wire::ClassRef cls{ wire::ClassRef::Script{ { tables.paths.intern("res://a.gd").index(), 0 } } };
+	const auto &host = *state.facts().parts().host;
+	CHECK(host.host_class(cls));
+	const auto answer = host.member({ wire::HostRef::Cls{ cls } }, tables.names.intern("get_name").index());
+	const auto *missing = std::get_if<petrichor::compiler::front::Missing>(&answer);
+	REQUIRE(missing);
+	const auto *request = std::get_if<snapshot::ForeignMembersRequest>(&std::get<snapshot::InputRequest>(*missing));
+	REQUIRE(request);
+	CHECK(tables.paths.text(request->script) == "res://a.gd");
+	CHECK(request->source == host.foreign_version());
+
+	// Of an exported variable the engine tells the item types as `24/34:Node`.
+	auto members = std::make_shared<snapshot::ForeignMembers>();
+	members->script = request->script;
+	members->source = request->source;
+	members->properties.push_back({ "friends", { 28, "", 31, "24/34:A", 0 } });
+	members->properties.push_back({ "levels", { 27, "", 38, "4/0:;2/1:0,10", 0 } });
+	inputs.put_foreign_members(members);
+	const auto type = [&](const char *p_name) { return std::get<0>(host.member({ wire::HostRef::Cls{ cls } }, tables.names.intern(p_name).index()))->second.if_is<wire::HostMember::Prop>()->read; };
+	const auto value = [](B p_type) { return wire::View{ wire::View::Builtin{ p_type } }; };
+	CHECK(type("friends") == wire::View{ wire::View::Array{ wire::Box<wire::View>(wire::View{ wire::View::Cls{ cls, {} } }) } });
+	CHECK(type("levels") == wire::View{ wire::View::Dict{ wire::Box<wire::View>(value(B::String)), wire::Box<wire::View>(value(B::Int)) } });
+}
+
+// PETRICHOR_FRONT_SCRIPTS names folders with a project, with `;` between them. What the tests
+// read of the members in their GDScript files goes to build/tests/scripts, for
+// engine_scripts.py.
+TEST_CASE("scripts that the environment names are written down") {
+	const char *projects = std::getenv("PETRICHOR_FRONT_SCRIPTS");
+	if (!projects) {
+		return;
+	}
+	std::istringstream list(projects);
+	for (std::string path; std::getline(list, path, ';');) {
+		ProjectFiles project(path);
+		const std::filesystem::path out = "build/tests/scripts/" + std::filesystem::path(path).filename().string() + ".txt";
+		std::filesystem::create_directories(out.parent_path());
+		std::ofstream text(out, std::ios::binary);
+		for (const petrichor::compiler::base::FileId file : project.state().snapshot().files()) {
+			const std::string name(project.tables().paths.text(file));
+			if (std::filesystem::path(name).extension() == ".gd") {
+				const petrichor::compiler::snapshot::ForeignMembers &members = project.members(file);
+				text << "script " << name << '\n'
+					 << shown(members);
+			}
+		}
 	}
 }

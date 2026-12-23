@@ -607,10 +607,20 @@ theorem Member.use_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Sit
     (MayUse v p d → r = (thingOf d e args).run v s) ∧
     (¬ MayUse v p d → Reports r (.notPub n) ⟨p.piece, .name at_⟩) := by
   obtain ⟨b, run, spec⟩ := mayUse_iff facts items s p d good above (by simp [hd])
-  simp only [Member.use, run_bind _ _ v s _ run]
+  have named : (mayName_2_4_1 p at_ n d e).run v s =
+      if b then (.ok (), []) else (.error (.here ⟨p.piece, .name at_⟩),
+        [⟨.notPub n, .code ⟨p.piece, .name at_⟩, [.code ⟨.decl d, if e.name.isSome then .name 0 else .node 0⟩]⟩]) := by
+    rw [mayName_2_4_1, run_bind _ _ v s _ run]
+    cases b <;> rfl
   constructor
-  · intro h; rw [ite_eq_left (spec.mpr h)]
-  · intro h; rw [ite_eq_right (mt spec.mp h)]; exact ⟨_, rfl⟩
+  · intro h
+    rw [spec.mpr h] at named
+    simp only [Member.use, run_bind _ _ v s _ named]
+  · intro h
+    rw [Bool.eq_false_iff.mpr (mt spec.mp h)] at named
+    refine ⟨[.code ⟨.decl d, if e.name.isSome then .name 0 else .node 0⟩], ?_⟩
+    show (Judge.bind _ _).run v s = _
+    simp [Judge.bind, named]
 
 private theorem Based.derives {c m : DeclId} (good : Based v (.script c)) (h : Derives v m c) : Based v (.script m) := by
   induction h with

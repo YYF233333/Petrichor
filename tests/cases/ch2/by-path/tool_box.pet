@@ -1,0 +1,24 @@
+extends RefCounted
+# A class without a name, which other files reach by its path.
+
+pub const SIZE := 3
+const SECRET := 4
+pub static var opened := 0
+
+pub enum Kind { SMALL, LARGE }
+
+pub struct Label:
+	var text: String = ""
+
+pub class Tool:
+	pub static func count() -> int:
+		return 5
+
+pub var weight := 2
+
+pub func _init(w: int = 2) -> void:
+	weight = w
+
+pub static func open() -> int:
+	opened += 1
+	return opened

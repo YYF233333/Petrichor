@@ -112,6 +112,13 @@ def lastWay : List (SyntaxKinds.BinaryOp × Expr) → Bool → Bool
 
 end
 
+/-- §2.3 point 5: `preload("path")` of a script, with something behind it, is the name of its class
+at the node `n`. `named` goes on from there, and `other` is the way for every other file. -/
+def ofScript (c : Cx) (path : String) (n : UInt32) (named other : Step) : Step :=
+  .byFact (.resource (some c.site.decl.file) path) fun
+    | .script k => Step.means n (return .type (← ofFacts (·.classNamed k) fun _ _ f => Front.classNamed_same f k)) ≫ named
+    | _ => other
+
 /-- What stands before this is read, whatever is assigned behind it. -/
 def isCall : Link → Bool
   | .member .. | .subscript .. => false
@@ -120,8 +127,13 @@ def isCall : Link → Bool
 /-- Whether `e` can name a type at all. -/
 def canName : Expr → Bool
   | .name .. => true
-  | .postfix _ (.name ..) ls => ls.all fun | .call .. => false | _ => true
+  | .postfix _ (.name _ Front.Word.preload) (.call _ [.value (.literal _ (.string _))] :: ls) => ls.all notCall
+  | .postfix _ (.name ..) ls => ls.all notCall
   | _ => false
+where
+  notCall : Link → Bool
+    | .call .. => false
+    | _ => true
 
 /-- `target op= e` at `n`. What stands on the right runs first (§4.3.2): `value` works it out, and
 `left_` what stands on the left. -/
@@ -221,8 +233,14 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
     -- What the place wants is for the last link, which can go by it.
     (match ls.getLast? with | some last => .want last.id (look (.goal l.id)) | none => .stay) ≫ (match base with
       | .name b x =>
-        let g : Place.Seg := { node := b.id, own := true }
-        Read.name c b.id x (ls matches .call .. :: _) ≫ read c g ls ≫ c.see b.id ≫ links c ⟨b.id, true, none, false⟩ ls none (if (Place.calls ls).isSome then some g else none)
+        let behind (n : UInt32) (ls : List Link) (links : Base → Option Place.Seg → Step) : Step :=
+          let g : Place.Seg := { node := n, own := true }
+          read c g ls ≫ c.see n ≫ links ⟨n, true, none, false⟩ (if (Place.calls ls).isSome then some g else none)
+        let named := Read.name c b.id x (ls matches .call .. :: _) ≫ behind b.id ls fun b g => links c b ls none g
+        match x, ls with
+        | Front.Word.preload, .call k [.value (.literal _ (.string path))] :: ls =>
+          if ls.isEmpty then named else ofScript c path k.id (behind k.id ls fun b g => links c b ls none g) named
+        | _, _ => named
       | .self b => match ls with
         -- A member of `self` is one without anything before it, so no reference is counted for
         -- it (§4.3.1 point 3).
@@ -341,8 +359,14 @@ def left (c : Cx) (reads : Bool) : Expr → (value : Step) → Step
   | .name l x, _ => Read.name c l.id x ≫ Place.step c { node := l.id, own := true } true ≫ (if reads then c.see l.id else .stay)
   | .postfix l base ls, _ => (match base with
       | .name b x =>
-        Read.name c b.id x (ls matches .call .. :: _) ≫ (if ls.any isCall then Read.step c b.id none true ls else Place.step c { node := b.id, own := true } false)
-          ≫ c.see b.id ≫ leftLinks c reads ⟨b.id, true, none, false⟩ [{ node := b.id, own := true }] ls
+        let behind (n : UInt32) (ls : List Link) (links : Base → List Place.Seg → Step) : Step :=
+          (if ls.any isCall then Read.step c n none true ls else Place.step c { node := n, own := true } false)
+            ≫ c.see n ≫ links ⟨n, true, none, false⟩ [{ node := n, own := true }]
+        let named := Read.name c b.id x (ls matches .call .. :: _) ≫ behind b.id ls fun b gs => leftLinks c reads b gs ls
+        match x, ls with
+        | Front.Word.preload, .call k [.value (.literal _ (.string path))] :: ls =>
+          if ls.isEmpty then named else ofScript c path k.id (behind k.id ls fun b gs => leftLinks c reads b gs ls) named
+        | _, _ => named
       | .self b => match ls with
         | .member l (some x) :: ls =>
           (if ls.any isCall then ofSelf c b.id l.id x.name ls
@@ -389,6 +413,11 @@ def args (c : Cx) (n : UInt32) (i : Nat) : List Arg → Step
 /-- A path that can name a type, with its value if it does not. Anything else has a `value`. -/
 def path (c : Cx) : Expr → (value : Step) → Step
   | .name l x, _ => Read.name c l.id x ≫ c.readOrType l.id none true ≫ c.see l.id
+  | .postfix l (.name _ Front.Word.preload) (.call k [.value (.literal _ (.string path))] :: ls), value =>
+    ofScript c path k.id
+      ((if ls.isEmpty then .stay else Read.step c k.id none true ls) ≫ c.see k.id ≫ pathLinks c ⟨k.id, true, none, false⟩ ls
+        ≫ .same l.id ((ls.getLast?.map Link.id).getD k.id))
+      value
   | .postfix l (.name b x) ls, _ =>
     Read.name c b.id x ≫ Read.step c b.id none true ls ≫ c.see b.id ≫ pathLinks c ⟨b.id, true, none, false⟩ ls
       ≫ .same l.id ((ls.getLast?.map Link.id).getD b.id)
