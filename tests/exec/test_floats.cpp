@@ -8,7 +8,7 @@
 #include <map>
 #include <string>
 
-// The primitives on floats (lean/Ops/Prims.lean) as the executor runs them.
+// The primitives on floats and ints (lean/Ops/Prims.lean) as the executor runs them.
 // Lean's checker admits no program with a `prim` line yet, so these load
 // without admission.
 
@@ -32,21 +32,25 @@ std::shared_ptr<const Image> load_unadmitted(const char *p_path, LoadError &r_er
 
 struct Row {
 	const char *prim;
-	Slot args[2];
+	Slot args[3];
 	Slot result;
 };
 
-const Row ROWS[] = {
+const Row FLOAT_ROWS[] = {
 #include "exec/float_rows.gen.inc"
 };
+const Row INT_ROWS[] = {
+#include "exec/int_rows.gen.inc"
+};
 
-TEST_CASE("Each operation on floats gives what exact arithmetic says") {
+template <size_t N>
+void run_rows(const char *p_program, const Row (&p_rows)[N]) {
 	LoadError error;
-	const std::shared_ptr<const Image> image = load_unadmitted("exec/k/floats-ops.k", error);
+	const std::shared_ptr<const Image> image = load_unadmitted(p_program, error);
 	REQUIRE_MESSAGE(bool(image), error.detail);
 	std::map<std::string, int> runs;
-	for (const Row &row : ROWS) {
-		INFO(row.prim << "(" << std::hex << row.args[0] << ", " << row.args[1] << ")");
+	for (const Row &row : p_rows) {
+		INFO(row.prim << "(" << std::hex << row.args[0] << ", " << row.args[1] << ", " << row.args[2] << ")");
 		const int32_t entry = image->find_entry(row.prim);
 		REQUIRE(entry >= 0);
 		const Outcome out = run_sync(this_thread(), *image, uint32_t(entry), row.args);
@@ -62,6 +66,14 @@ TEST_CASE("Each operation on floats gives what exact arithmetic says") {
 		runs[row.prim]++;
 	}
 	CHECK(runs.size() == image->program().entries.size());
+}
+
+TEST_CASE("Each operation on floats gives what exact arithmetic says") {
+	run_rows("exec/k/floats-ops.k", FLOAT_ROWS);
+}
+
+TEST_CASE("Each operation on ints gives what exact arithmetic says") {
+	run_rows("exec/k/ints-ops.k", INT_ROWS);
 }
 
 TEST_CASE("A program whose primitive is not the run time's does not load") {

@@ -33,14 +33,16 @@ struct PrimInfo {
 	Op op;
 	uint32_t arity;
 	Scalar result;
-	Scalar args[2];
-	Slot (*eval)(Slot, Slot); // Outside the code: a wake's check of the call key.
+	Scalar args[MAX_PRIM_ARITY];
+	Slot (*eval)(const Slot *p_args); // Outside the code: a wake's check of the call key.
 };
 
 const PrimInfo PRIMS[] = {
-#define PETRICHOR_PRIM(m_name, m_c, m_arity, m_result, m_a0, m_a1) { #m_name, OP_PRIM_##m_name, m_arity, Scalar::m_result, { Scalar::m_a0, Scalar::m_a1 }, [](Slot a, [[maybe_unused]] Slot b) -> Slot { return PETRICHOR_CALL_##m_arity(m_c, m_result, m_a0, m_a1, a, b); } },
+#define PETRICHOR_OPERAND(m_i) p_args[m_i]
+#define PETRICHOR_PRIM(m_name, m_c, m_arity, m_result, m_k0, m_k1, m_k2) { #m_name, OP_PRIM_##m_name, m_arity, Scalar::m_result, { Scalar::m_k0, Scalar::m_k1, Scalar::m_k2 }, [](const Slot *p_args) -> Slot { return PETRICHOR_CALL_##m_arity(m_c, m_result, PETRICHOR_OPERAND, m_k0, m_k1, m_k2); } },
 #include "exec/prims.gen.inc"
 #undef PETRICHOR_PRIM
+#undef PETRICHOR_OPERAND
 };
 
 // Keeps a frame of reasonable size.
@@ -1022,7 +1024,7 @@ public:
 		return it != prim_index.end() && image.prims[it->second].call ? it->second : NO_SLOT;
 	}
 
-	// PRIM_x dst a0 [a1] on operands of the kinds that x takes, or the host's.
+	// PRIM_x dst a0 [a1 [a2]] on operands of the kinds that x takes, or the host's.
 	bool primitive(const Entry &e, Str p_op, const std::vector<TyId> &p_types, uint32_t p_dst, uint32_t p_width, Scalar p_result, const Operands &p_ops) {
 		if (const uint32_t row = host_prim(p_op, p_types); row != NO_SLOT) {
 			return apply(e, row, p_dst, p_width, p_ops);
@@ -1118,7 +1120,7 @@ public:
 				for (const PrimInfo &q : PRIMS) {
 					prim = name == q.name ? &q : prim;
 				}
-				if (!prim || prim->result != Scalar::BOOL || kinds.size() != prim->arity || kinds[0] != prim->args[0] || (prim->arity == 2 && kinds[1] != prim->args[1])) {
+				if (!prim || prim->result != Scalar::BOOL || kinds.size() != prim->arity || !std::equal(kinds.begin(), kinds.end(), prim->args)) {
 					return fail(LoadError::MALFORMED, "call direct: " + name + " is no check on these leaves");
 				}
 				out.prim = prim->eval;

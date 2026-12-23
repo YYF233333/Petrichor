@@ -21,7 +21,7 @@ using namespace std::string_view_literals;
 
 struct Vector {
 	const char *prim;
-	uint64_t args[2];
+	uint64_t args[3];
 	uint64_t result;
 };
 
@@ -116,7 +116,7 @@ TEST_CASE("each primitive compiled into the build gives on boundary values what 
 				continue;
 			}
 			count++;
-			INFO(std::string(prim.name), "(", int64_t(v.args[0]), ", ", int64_t(v.args[1]), ")");
+			INFO(std::string(prim.name), "(", int64_t(v.args[0]), ", ", int64_t(v.args[1]), ", ", int64_t(v.args[2]), ")");
 			const uint64_t got = prim.eval(v.args);
 			// Which bits a NaN has after an operation is the processor's choice.
 			const bool nan = prim.result == "float"sv && std::isnan(ops::float_of(got)) && std::isnan(ops::float_of(v.result));

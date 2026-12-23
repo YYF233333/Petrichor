@@ -1,0 +1,71 @@
+# §6.1.2: arrays with objects in them that are gone.
+extends Node
+
+class Enemy extends Node:
+	var hp: int = 3
+
+	func hit() -> void:
+		hp -= 1
+		print("hit, ", hp)
+
+# Three, of which the second is gone.
+func three() -> Array[Enemy]:
+	var all: Array[Enemy] = [Enemy.new(), Enemy.new(), Enemy.new()]
+	all[1].free()
+	return all
+
+func let_go(all: Array[Enemy]) -> void:
+	for enemy in all:
+		if is_instance_valid(enemy):
+			enemy.queue_free()
+
+
+#> 6.1.2.2f 4.2.2.2b: a loop hands over an object that is gone, as a variable does
+#> needs Godot
+#> call loop()
+#>   hit, 2
+#>   gone
+#>   hit, 2
+@reflect func loop() -> void:
+	var all := three()
+	for enemy in all:
+		if is_instance_valid(enemy):
+			enemy.hit()
+		else:
+			print("gone")
+	let_go(all)
+
+
+#> 6.1.2.2f 4.5.1a 4.4.2g: so does an index, and the item is still the one that it was
+#> needs Godot
+#> call by_index()
+#>   false true false
+@reflect func by_index() -> void:
+	var all := three()
+	var second := all[1]
+	print(is_instance_valid(second), " ", all[1] == second, " ", all[0] == second)
+	let_go(all)
+
+
+#> 6.1.2.2f 4.2.2.2b: using it is the error
+#> needs Godot
+#> call used()
+#>   ! BindingTerminated at `all[1].hp`
+@reflect func used() -> void:
+	var all := three()
+	let_go(all)
+	print(all[1].hp)
+
+
+#> 6.1.2.2f 4.5.1f1 4.5.1f3: the usual ways to clean such an array
+#> needs Godot
+#> call cleaned()
+#>   2
+#>   2 false
+@reflect func cleaned() -> void:
+	var all := three()
+	print(all.filter(func(enemy: Enemy) -> bool: return is_instance_valid(enemy)).size())
+	var lost := all[1]
+	all.erase(lost)
+	print(all.size(), " ", all.has(lost))
+	let_go(all)

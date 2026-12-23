@@ -49,6 +49,8 @@ public:
 	// begins again, and one for all of them would begin again for each constant and type
 	// that any of them needs.
 	virtual std::vector<wire::Item> body_items(uint32_t p_file) const = 0;
+	// For PETRICHOR_FRONT_UNIT: the heads and the bodies.
+	virtual wire::Bytes whole(uint32_t p_file) const = 0;
 };
 
 // Those of the scripts.
@@ -61,8 +63,7 @@ public:
 	wire::Bytes file(uint32_t p_file) const override;
 	std::vector<wire::Item> heads(uint32_t p_file) const override;
 	std::vector<wire::Item> body_items(uint32_t p_file) const override;
-	// The file with its bodies, to be kept for measurements.
-	wire::Bytes whole(uint32_t p_file) const;
+	wire::Bytes whole(uint32_t p_file) const override;
 
 private:
 	wire::Bytes file(uint32_t p_file, bool p_bodies) const;

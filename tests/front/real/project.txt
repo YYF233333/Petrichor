@@ -33,6 +33,8 @@ language/coroutine_check.pet:31: undeclared at `CoroutineBridge`: There is no ty
 language/coroutine_check.pet:34: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
 language/coroutine_check.pet:37: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
 language/coroutine_check.pet:91: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
+language/coroutine_check.pet:165: lacks at `tasks`: "Array[Task[int]]" cannot be converted to "Variant".
+language/coroutine_check.pet:165: lacks at `==`: The engine has no type for "Task[int]", so it cannot use this.
 language/cycle_board.pet:5: no_member at `new`: "Script" has no "new". If it is one of your own classes, test for that first, as in "if x is Player:".
 language/endless_default.pet:8: mismatch at `Link()`: Expected "Variant", found "Link".
 language/export_check.pet:13: lacks at `order`: The inspector cannot edit "Order", so it cannot be exported.
@@ -74,6 +76,12 @@ language/inherit_child.pet:45: override at `counted`: "counted" overrides a func
 language/inherit_child.pet:47: override at `layer_hit`: "layer_hit" overrides a function that returns "InheritBase.LayerHit??", so it cannot return "InheritBase.LayerHit?".
 language/inherit_child.pet:49: override at `layer_maker`: "layer_maker" overrides a function that returns "(func() -> int)??", so it cannot return "(func() -> int)?".
 language/lambda_check.pet:103: mismatch at `at.call([1], 3)`: Expected "int", found "Variant".
+language/lambda_check.pet:268: mismatch at `func() -> int?: return None`: Expected "func() -> int??", found "func() -> int?".
+language/lambda_check.pet:285: mismatch at `func(x: int??) -> bool: return x == inner_none`: Expected "func(int?) -> bool", found "func(int??) -> bool".
+language/lambda_check.pet:286: mismatch at `func(x: int???) -> bool: return x == twice`: Expected "func(int?) -> bool", found "func(int???) -> bool".
+language/lambda_check.pet:287: mismatch at `func() -> int?: return None`: Expected "func() -> int??", found "func() -> int?".
+language/lambda_check.pet:288: mismatch at `func() -> int?: return None`: Expected "func() -> int???", found "func() -> int?".
+language/lambda_check.pet:291: mismatch at `func() -> Variant: return null`: Expected "func() -> Variant?", found "func() -> Variant".
 language/lambda_check.pet:404: mismatch at `g`: Expected "func(int) -> int", found "Callable".
 language/lambda_check.pet:405: mismatch at `g`: Expected "func(int) -> int", found "Callable".
 language/lambda_check.pet:407: mismatch at `a[0].call(1)`: Expected "int", found "Variant".
@@ -81,6 +89,9 @@ language/lambda_check.pet:407: mismatch at `d[1].call(3)`: Expected "int", found
 language/lambda_check.pet:419: mismatch at `g`: Expected "func(int) -> int", found "Callable".
 language/lambda_check.pet:421: mismatch at `a[0].call(1)`: Expected "int", found "Variant".
 language/lambda_check.pet:421: mismatch at `d[1].call(3)`: Expected "int", found "Variant".
+language/language_check.pet:199: mismatch at `o.ok_or("none")`: Expected "Variant", found "Result[int, String]".
+language/language_check.pet:199: mismatch at `o.ok_or_else(func(): return "missing")`: Expected "Variant", found "Result[int, String]".
+language/language_check.pet:216: mismatch at `func(v: Vector2) -> float: return v.x + v.y`: Expected "func(Vector2i) -> float", found "func(Vector2) -> float".
 language/language_check.pet:304: undeclared at `Registered`: "Registered" is not declared here.
 language/must_assign_creator.pet:10: named_arg at `target`: Only structs and enum values take arguments by name. Write the value alone.
 language/preload_exported.pet:4: no_member at `ran`: "Script" has no "ran". If it is one of your own classes, test for that first, as in "if x is Player:".

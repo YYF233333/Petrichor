@@ -185,19 +185,23 @@ theorem St.Le.ends {s t : St} (l : St.Le s t) (w : Way) (a b : Code) : St.Le (s.
 /-- `return e` at `n`, where `m` works `e` out. -/
 def Cx.returns (c : Cx) (n e : UInt32) (m : Step) : Step :=
   match c.inside.gives with
-  | none => m ≫ c.unwritten "functions" n
+  | none =>
+    .out e (c.loc n) (m ≫ .want n (do return if ← look .live then some .void else none)) (fun _ _ s => s.ends ⟨c.inside.fn, .out⟩ (.ret []))
+      fun _ _ _ _ _ _ _ l => l.ends _ _ _
   | some t =>
-    .out e (c.loc n) (c.valueFor e (do
-        match ← t with
-        | .void => .refuse .returnsValue (c.at_ n)
-        | t => return some t) m)
+    .out e (c.loc n) (c.valueFor e (do match ← t with | .void => return none | t => return some t) m
+        -- A call that gives nothing has no value, which is another error.
+        ≫ .report do
+          if (← t) matches .void then
+            let _ ← look (.type e)
+            .refuse .returnsValue (c.at_ n))
       (fun b _ s => s.ends ⟨c.inside.fn, .out⟩ (match b with | some ⟨_, b⟩ => .ret [b.code] | none => .gap (.syntax n) []))
       fun _ _ _ _ _ _ _ l => l.ends _ _ _
 
 /-- `return` at `n`. -/
 def Cx.returnsNone (c : Cx) (n : UInt32) : Step :=
   (match c.inside.gives with
-    | none => c.unwritten "functions" n
+    | none => .stay
     | some t => .report do
       match ← t with
       | .void => return

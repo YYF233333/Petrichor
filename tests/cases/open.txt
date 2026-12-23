@@ -1,26 +1,15 @@
 # What the checker still gets wrong in the cases. Made by `python tests/cases/run.py --accept`.
 elsewhere | ch1/refused | not_type | print(a[n](1))
 elsewhere | ch2/type-names | type_args | var c: Ints[int]
-elsewhere | ch3/calls | mismatch | for x: int in [1, "a"]: pass
-elsewhere | ch3/values | no_value | return nothing()
 elsewhere | ch5/refused | not_writable | print(Node.new(multiplayer = api))
 elsewhere | ch6/project/main | mismatch | UNIT.instantiate(speed = "fast")
 missed | ch3/relations | cycle | static var pong := ping.call()
-pairs | not_const
-too much | ch3/constants | not_const | var value: int = roll()
-too much | ch3/from-projects | no_common_type | for pair: Array in [[Mode.RUN, Vector2i.UP], [Mode.SWIM, Vector2i.DOWN]]:
-too much | ch3/from-projects | no_common_type | for v: Variant in [1.5, "a", null]:
-too much | ch3/from-projects | no_common_type | for value: Variant in [["add"], [1], "add"]:
 too much | ch3/infer | no_operator | print(c.call(1) + 1)
-too much | ch3/methods | not_writable | d.b = 7
-too much | ch3/tags | not_testable | print(v is Array[Array], " ", v is Array[Array[int]])
-too much | ch3/tags | not_testable | print(v is Array[int], " ", v is Array[Way])
-too much | ch4/match | no_common_type | for v: Variant in [[1, "x"], {"k": 1}, 7, "seven", null, 7.0]:
+too much | ch3/settling | mismatch | takes_int(f.call())
+too much | ch3/settling | mismatch | takes_int(f.call())
 too much | ch5/scenes/main | named_arg | EMPTY.instantiate(rank = Guard.Rank.LOW)
 too much | ch5/scenes/main | named_arg | ENEMY.instantiate(target = at)
 too much | ch5/scenes/main | named_arg | enemy.instantiate(target = at)
 too much | ch6/project/ignoring | mismatch | if get_node("/root/Config").volume > 1:
 too much | ch6/project/main | named_arg | UNIT.instantiate(speed = 3)
 too much | ch6/shared | mismatch | print(told.is_connected(with_more))
-too much | scripts/median_cut | untyped | var i := buckets.find([])
-too much | scripts/stack | no_common_type | for item: Variant in ["a", 2, [3], null]:
