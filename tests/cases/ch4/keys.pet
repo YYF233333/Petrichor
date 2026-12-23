@@ -5,6 +5,7 @@ struct Cell:
 	var marks: Array[int] = []
 
 const SIZES: Array[int] = [1, 2]
+enum Size { SMALL, LARGE }
 const PACKED = PackedInt32Array([1, 2])
 
 func changed(k: Array[int]) -> int:
@@ -212,6 +213,14 @@ func changed(k: Array[int]) -> int:
 @reflect func constant_changed() -> void:
 	var sizes := SIZES
 	sizes.append(3)
+
+
+#> 3.5.5.1 2.1.4.1b 4.4.4.2c: nor can the dictionary of an enum
+#> call enum_changed()
+#>   ! ReadOnly at `names.clear()`
+@reflect func enum_changed() -> void:
+	var names := Size
+	names.clear()
 
 
 #> 4.4.4.2c: `make_read_only` is for the array itself, not for those in it

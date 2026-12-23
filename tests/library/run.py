@@ -3,9 +3,9 @@
     python tests/library/run.py [godot]
 
 Copies the project to build/library-project with the libraries that `scons library` built, and
-writes two Core-E programs with a method for each row: rows.e for src/ops/library.e (rows.py),
-and engine.e for the engine's own types, with engine.gd beside it that has the same in GDScript
-(engine_rows.py). The run time has Lean lower and admit them, loads them, and main.gd calls the
+writes three Core-E programs with a method for each row: rows.e for src/ops/library.e (rows.py),
+calls.e for the engine's classes (calls.py), and engine.e for the engine's own types, with
+engine.gd beside it that has the same in GDScript (engine_rows.py). The run time has Lean lower and admit them, loads them, and main.gd calls the
 methods. Exits with Godot's exit code, the number of answers that are wrong.
 """
 
@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 
+import calls
 import engine_rows
 import rows
 
@@ -29,7 +30,9 @@ def main(argv):
         if library.suffix in (".dll", ".so", ".dylib"):
             shutil.copy(library, project / "bin")
     (project / "rows.e").write_text(rows.program(), encoding="utf-8", newline="\n")
-    program, script = engine_rows.generate(ROOT / "thirdparty" / "godot-cpp" / "gdextension" / "extension_api-4-8.json")
+    api = ROOT / "thirdparty" / "godot-cpp" / "gdextension" / "extension_api-4-8.json"
+    (project / "calls.e").write_text(calls.generate(api)[0], encoding="utf-8", newline="\n")
+    program, script = engine_rows.generate(api)
     (project / "engine.e").write_text(program, encoding="utf-8", newline="\n")
     (project / "engine.gd").write_text(script, encoding="utf-8", newline="\n")
     (project / ".godot").mkdir(exist_ok=True)

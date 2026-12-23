@@ -243,8 +243,7 @@ def Trace.meet (a b : Trace) : Trace where
     | some s, some t => if s.ty == t.ty then some (s.agree t) else none
     | _, _ => none
   bound := a.bound && b.bound
-  path := if a.path = b.path then a.path else none
-  const := if a.const = b.const then a.const else none
+  const := a.const || b.const
 
 /-! ## The flow -/
 
@@ -631,7 +630,7 @@ def St.valued (s : St) (n : UInt32) (t : View) (made : Option (Val t.ty)) : St :
 
 theorem St.Le.valued {s t : St} (l : St.Le s t) (n : UInt32) (u : View) (p q : Option (Val u.ty)) :
     St.Le (s.valued n u p) (t.valued n u q) :=
-  l.put n ⟨.refl _, (l.slot n).worth, fun _ h => h, (l.slot n).goal, (l.slot n).thing, (l.slot n).callee⟩
+  l.put n ⟨.refl _, (l.slot n).worth, fun _ h => h, (l.slot n).path, (l.slot n).goal, (l.slot n).thing, (l.slot n).callee⟩
 
 /-- The value of the node `n`, a `bool`, where `m` leaves to `yes` or to `no`. Both ways go on
 together. -/

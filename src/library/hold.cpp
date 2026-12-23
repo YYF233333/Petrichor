@@ -21,12 +21,8 @@ namespace {
 
 using exec::ValueKind;
 
-// What the engine sets in the ObjectID of a RefCounted object
-// (core/object/object_id.h:45; 6b1d992).
-constexpr uint64_t COUNTED = uint64_t(1) << 63;
-
 RefCounted *counted(uint64_t p_id) {
-	return p_id & COUNTED ? Object::cast_to<RefCounted>(ObjectDB::get_instance(p_id)) : nullptr;
+	return is_counted(p_id) ? Object::cast_to<RefCounted>(ObjectDB::get_instance(p_id)) : nullptr;
 }
 
 // A value of the engine's class T, by its own copy constructor and destructor.
@@ -44,7 +40,7 @@ void drop_engine(const Type &, Slot *p_at) {
 } // namespace
 
 bool hold_object(uint64_t p_id) {
-	if (!(p_id & COUNTED)) {
+	if (!is_counted(p_id)) {
 		return true;
 	}
 	RefCounted *object = counted(p_id);

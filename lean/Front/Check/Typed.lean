@@ -307,7 +307,7 @@ def Row.done {ps : List Ty} {r : Ty} (row : Row ps r) (op : Op) (i : TyId) (es :
   let e := Code.op op ((← row.before loc) ++ es) loc
   if row.loads || lent then return ⟨← modifyGet (·.load hint i e loc)⟩
   if row.part then return ⟨← modifyGet (·.bindPart hint i e)⟩
-  if row.ends then modify (·.ends)
+  if row.ends then modify (·.ends row.runs)
   if let some old := row.old then
     let _ ← modifyGet (·.bind "old" (← old) e)
     return nothing r
@@ -350,6 +350,12 @@ structure Block (t : Ty) where
 /-- Ends the block that `outer` surrounds, whose value is `v`. -/
 def Val.give {t : Ty} (v : Val t) (outer : Emit.Writer.Outer) (loc : Loc) : W (Block t) :=
   return ⟨← (fun w => w.give outer (if t = .void then none else some v.x) loc : W Code)⟩
+
+/-- What stands here has code that nobody can make, as a write of a value that has none. So it is a gap, and
+does not go without a word. -/
+def lost {α : Type} (n : UInt32) (a : α) : W α := do
+  modify (·.push (.run (.gap (.syntax n) [])))
+  return a
 
 /-- `m` in a block of its own, whose value stays when its temporaries go. -/
 def block {t : Ty} (m : W (Val t)) (loc : Loc) : W (Block t) := do

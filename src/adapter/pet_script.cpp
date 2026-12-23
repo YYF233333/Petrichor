@@ -85,7 +85,7 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		Variant &value = *reinterpret_cast<Variant *>(r_value);
 		value = Variant();
 		if (cell[m->width] && !Runtime::to_variant(*instance->script->image, m->content, cell, value)) {
-			Runtime::get().report(*instance->script->image, Runtime::fault("BindingTerminated"), "member " + std::string(String(m->name).utf8().get_data()));
+			Runtime::get().report(*instance->script->image, Runtime::fault(Runtime::gone(*instance->script->image, m->content)), "member " + std::string(String(m->name).utf8().get_data()));
 		}
 		return true;
 	};
@@ -190,7 +190,7 @@ Slot *cell_of(const MemberSite &p_site, const Slot *p_reference) {
 // The table of bindings, in chunks that never move, so that a handle is
 // checked without a lock.
 struct BindingEntry {
-	std::atomic<uint32_t> generation{ 1 };
+	std::atomic<uint32_t> generation{ 1 }; // 0 once it has come round, with no instance: the handle 0 finds none.
 	PetInstance *instance = nullptr;
 };
 constexpr uint32_t CHUNK_BITS = 12;

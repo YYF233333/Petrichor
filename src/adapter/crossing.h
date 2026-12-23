@@ -23,8 +23,8 @@ struct Crossing {
 		OBJECT,
 		PACKED, // The slot has a pointer to what holds the array (exec/widths.txt).
 	} way;
-	// False where a reference's binding has ended, which goes out as null
-	// (spec §6.1.1).
+	// False where an object is gone or a reference's binding has ended, which
+	// goes out as null (spec §6.1.1).
 	bool (*give)(const exec::TypeRecord &p_type, const exec::Slot *p_slots, godot::Variant &r_value);
 	// The receiving conversion (spec §6.1.2 第 1 点) to a type of this kind;
 	// false where the value does not satisfy the type.

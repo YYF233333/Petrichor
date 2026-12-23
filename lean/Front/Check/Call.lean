@@ -351,7 +351,9 @@ def write (c : Cx) (n : UInt32) (k : Callee) (on : Option Any) (args : List (Giv
   let some made ← start c n k on args | return none
   if k.makes = .nothing then return some made
   for (d, _, a) in sets.zip (args.filter (·.1.name.isSome)) do
-    if let some a := a then d.write c n ⟨_, made⟩ a
+    match a with
+    | some a => d.write c n ⟨_, made⟩ a
+    | none => lost n ()
   if k.makes = .plain then return some made
   some <$> (Rows.deliver k.result.ty c.N).run c.N (.cons made .nil) (c.loc n)
 

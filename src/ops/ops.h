@@ -326,6 +326,8 @@ struct EngineType {
 	std::string text;
 	bool object = false;
 	bool held = false; // A value carries a holding (spec §8.2.1).
+	bool null = false; // An object as an argument that can be missing: a `T?`, which the line does not check.
+	std::optional<std::pair<int64_t, int64_t>> range = std::nullopt; // An int as an argument that the engine takes as a narrower one.
 };
 // The Σ line of the request of a call to Class.method (ENGINE_CALL):
 // `p_operands` are the receiver, unless the method is static, and its

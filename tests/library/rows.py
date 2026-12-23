@@ -19,6 +19,7 @@ from gen_library import Row, split
 from gen_rows import LIBRARY, lists, marked, replies
 
 CLASS = "script.Rows"
+MODE = f"{CLASS}.Mode"
 # The types whose values carry a holding (src/exec/widths.txt), and the classes here.
 HELD = set(re.findall(r"^engine (\w+) .* held$", (ROOT / "src/exec/widths.txt").read_text(encoding="utf-8"), re.M)) | {"RefCounted"}
 PACKED = {"PackedByteArray": "int", "PackedInt32Array": "int", "PackedInt64Array": "int", "PackedFloat32Array": "float", "PackedFloat64Array": "float",
@@ -41,9 +42,9 @@ def types_of(name, letters):
     if name.startswith("dict."):
         return [(k, v) for k in KEYS for v in (VALUES if k in ("int", "String") else ["int"])]
     if name == "value.eq_to":
-        return [("int", "float"), ("float", "int"), ("String", "StringName"), ("Variant", "Variant"), ("int?", "int")]
+        return [("int", "float"), ("float", "int"), ("String", "StringName"), ("Variant", "Variant"), ("int?", "int"), ("int?", "Variant"), ("Array[Node?]", "Array")]
     if name in ("value.freeze", "value.deep_copy", "value.deep_copy_resources"):
-        return [("Array[int]",), ("Array[Variant]",), ("Variant",), ("PackedInt32Array",)]
+        return [("Array[int]",), ("Array[Variant]",), ("Variant",), ("PackedInt32Array",), ("Dictionary[Node?, int]",)]
     if name == "variant.of":
         return [(t,) for t in ITEMS if t != "Variant"]
     if name == "variant.construct":
@@ -60,6 +61,10 @@ def types_of(name, letters):
         return [("int",), ("float",), ("String",), ("int?",), ("Array[int]",), ("Array[float]",), ("Array",)]
     if name == "value.default":
         return [(t,) for t in SCALARS if t not in ("RefCounted", "Node?")] + [("Callable",), ("RID",)]
+    if name == "value.copy":
+        return [(t,) for t in [*SCALARS, "Array[Node]", "Array[Array[Node]]", "Dictionary[Node?, int]", f"Array[{MODE}]"]]
+    if name == "value.eq":
+        return [(t,) for t in [*SCALARS, "Dictionary[Node?, int]"]]
     if name.startswith("value."):
         return [(t,) for t in SCALARS]
     return []
@@ -142,11 +147,11 @@ class Program:
                     new = f"a{len(given)}"
                     self.method(name + "__set", given + [content], None, f"scope s {{\n        let (old) = op[swapIn {head}]({operands}, {new}) @m#func_1 in\n        values()\n    }}")
 
-    def text(self):
+    def text(self, types=("type Object = class", "type RefCounted = class extends Object", "type Node = class extends Object")):
         order = {"prim": 0, "storage": 1, "request": 2, "contract": 3}
         lines = sorted(self.lines.values(), key=lambda l: order[l.split()[0]])
         first = [l for l in lines if not l.startswith("contract")]
-        head = ["type Object = class", "type RefCounted = class extends Object", "type Node = class extends Object", f"type {CLASS} = class extends RefCounted bound"]
+        head = [*types, f"type {CLASS} = class extends RefCounted bound", f"type {MODE} = enum {{ ON = 1, OFF = 2 }}"]
         return "\n".join(head + first + [l for l in lines if l.startswith("contract")]) + "\n\n" + "\n".join(self.bodies)
 
 

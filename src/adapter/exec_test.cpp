@@ -47,7 +47,9 @@ void PetExecTest::_bind_methods() {
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("log_tasks", "log"), &PetExecTest::log_tasks);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("task_log"), &PetExecTest::task_log);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("last_report"), &PetExecTest::last_report);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("take_report"), &PetExecTest::take_report);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("depth"), &PetExecTest::depth);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("finds_binding", "handle"), &PetExecTest::finds_binding);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("record_stack", "record"), &PetExecTest::record_stack);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("stack_marks"), &PetExecTest::stack_marks);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("notify_on_thread", "stack_bytes", "object", "what"), &PetExecTest::notify_on_thread);
@@ -114,6 +116,8 @@ PackedByteArray PetExecTest::admit_core_e(const PackedByteArray &p_text) {
 	if (petrichor::admit_core_e(p_text.ptr(), size_t(p_text.size()), artifact, why)) {
 		out.resize(int64_t(artifact.size()));
 		std::memcpy(out.ptrw(), artifact.data(), artifact.size());
+	} else {
+		UtilityFunctions::push_error(godot_string(why));
 	}
 	return out;
 }
@@ -135,8 +139,18 @@ String PetExecTest::last_report() {
 	return godot_string(Runtime::get().last_report);
 }
 
+String PetExecTest::take_report() {
+	const String report = last_report();
+	Runtime::get().last_report.clear();
+	return report;
+}
+
 int64_t PetExecTest::depth() {
 	return exec::this_thread().depth;
+}
+
+bool PetExecTest::finds_binding(int64_t p_handle) {
+	return PetInstance::bound(uint64_t(p_handle)) != nullptr;
 }
 
 void PetExecTest::record_stack(bool p_record) {

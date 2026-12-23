@@ -27,10 +27,12 @@ it is; then there is nothing left to write. -/
 def write (c : Cx) (n : UInt32) (on a : Any) (d : Dest) (early : Option Any := none) : W Unit := do
   let loc := c.loc n
   match d with
-  | .slot x k C t => if let some v := a.2.checked t then Rows.write c.N x k C on v loc
+  | .slot x k C t =>
+    let some v := a.2.checked t | lost n ()
+    Rows.write c.N x k C on v loc
   | .setter x k C t =>
     let ⟨R, on⟩ ← Rows.place c.N C true loc on
-    let some v := a.2.checked t | return
+    let some v := a.2.checked t | lost n ()
     let set := Rows.call x (.slot `set k C) (some R) { req := [t], result := .void } [t]
     match early.bind (·.2.checked (.option t)) with
     | none => let _ ← (set c.N).run c.N (.cons on (.cons v .nil)) loc
@@ -40,7 +42,7 @@ def write (c : Cx) (n : UInt32) (on a : Any) (d : Dest) (early : Option Any := n
       let _ ← f.run c.N loc (.cons e (.cons on (.cons v .nil)))
   | .host p =>
     let ⟨_, on⟩ ← Read.asIs c n p.on on
-    let (some on, some v) := (on.checked p.on, a.2.checked p.type.ty) | return
+    let (some on, some v) := (on.checked p.on, a.2.checked p.type.ty) | lost n ()
     let _ ← p.form.run c.N loc (.cons on (.cons v .nil))
 
 /-- The member `x` of a new object of the type `t`, whose name stands at `n`, and what goes there. -/

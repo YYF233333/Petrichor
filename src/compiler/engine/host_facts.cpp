@@ -302,7 +302,7 @@ public:
 	}
 
 	// Of a value type, or outside every class.
-	wire::HostFunc function(const builtin::Argument *p_arguments, uint32_t p_count, std::string_view p_result, uint32_t p_hash, bool p_vararg, bool p_static) const {
+	wire::HostFunc function(const builtin::Argument *p_arguments, uint32_t p_count, std::string_view p_result, uint32_t p_hash, bool p_vararg, bool p_static, bool p_changes = false) const {
 		wire::HostFunc made;
 		for (uint32_t i = 0; i < p_count; i++) {
 			View type = written(p_arguments[i].type, false);
@@ -314,6 +314,7 @@ public:
 		}
 		made.result = written(p_result, true);
 		made.static_ = p_static;
+		made.changes = p_changes;
 		made.hash = p_hash;
 		return made;
 	}
@@ -517,7 +518,7 @@ HostFacts::Data::Value HostFacts::Data::Reading::value(const char *p_name) const
 	}
 	for (uint32_t i = 0; i < cls->method_count; i++) {
 		const builtin::Method &found = cls->methods[i];
-		made.members.emplace(id(found.name), wire::HostMember{ wire::HostMember::Method{ function(found.arguments, found.argument_count, found.return_type, found.hash, found.is_vararg, found.is_static) } });
+		made.members.emplace(id(found.name), wire::HostMember{ wire::HostMember::Method{ function(found.arguments, found.argument_count, found.return_type, found.hash, found.is_vararg, found.is_static, !found.is_static && !found.is_const) } });
 	}
 	size_t enum_count = 0;
 	const builtin::Enum *enums = builtin::enums(enum_count);

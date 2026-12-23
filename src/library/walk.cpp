@@ -9,6 +9,7 @@
 #include <cmath>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <unordered_map>
 #include <utility>
@@ -136,23 +137,20 @@ public:
 
 class Entries {
 	const Node &table;
-	const Array keys;
 
 public:
+	// What the nodes of the keys and values stand in.
+	const std::shared_ptr<const library::Entries> entries;
 	const int64_t size;
 
 	explicit Entries(const Node &p_table) :
-			table(p_table), keys(static_cast<const Dictionary *>(p_table.at)->keys()), size(keys.size()) {}
+			table(p_table), entries(std::make_shared<library::Entries>(*static_cast<const Dictionary *>(p_table.at))), size(entries->size) {}
 
-	const Variant &name(int64_t p_index) const {
-		return *static_cast<const Variant *>(gdextension_interface::array_operator_index_const(&keys, p_index));
-	}
 	Node key(int64_t p_index) const {
-		return table.type ? item_node(*table.type->args[0], name(p_index)) : node_of(name(p_index));
+		return table.type ? item_node(*table.type->args[0], entries->key(p_index)) : node_of(entries->key(p_index));
 	}
 	Node value(int64_t p_index) const {
-		const Variant &value = *static_cast<const Variant *>(gdextension_interface::dictionary_operator_index_const(table.at, name(p_index)._native_ptr()));
-		return table.type ? item_node(*table.type->args[1], value) : node_of(value);
+		return table.type ? item_node(*table.type->args[1], entries->value(p_index)) : node_of(entries->value(p_index));
 	}
 };
 
@@ -168,6 +166,7 @@ enum class By {
 
 struct Work {
 	Node a, b;
+	std::shared_ptr<const library::Entries> of_a = nullptr, of_b = nullptr; // Where they stand, if in a dictionary.
 };
 
 bool equal(const Node &a, const Node &b, By p_by, Pairs &r_pairs);
@@ -290,7 +289,7 @@ bool equal_tables(const Node &a, const Node &b, By p_by, const Pairs &p_pairs, s
 		return match(x, y, same, p_by, p_pairs);
 	}
 	for (int64_t i = 0; i < x.size; i++) {
-		r_work.push_back({ x.value(i), y.value(same[size_t(i)][0]) });
+		r_work.push_back({ x.value(i), y.value(same[size_t(i)][0]), x.entries, y.entries });
 	}
 	return true;
 }
@@ -299,22 +298,15 @@ bool equal_tables(const Node &a, const Node &b, By p_by, const Pairs &p_pairs, s
 bool equal(const Node &p_a, const Node &p_b, By p_by, Pairs &r_pairs) {
 	std::vector<Work> work{ { p_a, p_b } };
 	while (!work.empty()) {
-		auto [a, b] = work.back();
+		auto [a, b, of_a, of_b] = work.back();
 		work.pop_back();
 		// The one with fewer levels is in as many Some as the other (spec
-		// §4.4.2). A Variant has none: its empty value is None.
+		// §4.4.2). A Variant has none, so that its null is not a None beside it
+		// (§3.5.1 point 5).
 		bool done = false;
 		while (!done && depth(a) + depth(b) > 0) {
 			const int x = depth(a), y = depth(b);
-			if (a.dynamic || b.dynamic) {
-				Node &option = x ? a : b;
-				if (!unwrap(option)) {
-					if (!(x ? b : a).is_empty()) {
-						return false;
-					}
-					done = true;
-				}
-			} else if (x == y) {
+			if (x == y) {
 				const bool some = unwrap(a);
 				if (some != unwrap(b)) {
 					return false;
@@ -330,6 +322,12 @@ bool equal(const Node &p_a, const Node &p_b, By p_by, Pairs &r_pairs) {
 		if ((is_array(a) && is_array(b)) || (is_table(a) && is_table(b))) {
 			if ((a.slot() == b.slot() && p_by == By::KEY) || !r_pairs.insert({ a.slot(), b.slot() }).second) {
 				continue;
+			}
+			// Beside a bare one a typed container shows what the engine has in it.
+			if (!a.type != !b.type) {
+				Node &typed = a.type ? a : b;
+				typed.held = is_table(typed) ? Variant::DICTIONARY : Variant::ARRAY;
+				typed.type = nullptr;
 			}
 			if (is_table(a)) {
 				if (!equal_tables(a, b, p_by, r_pairs, work)) {
