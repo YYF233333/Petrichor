@@ -3,6 +3,7 @@ import Front.Check.Written
 import Front.Check.Conv
 import Front.Check.Read
 import Front.Check.Common
+import Front.Check.Constant
 
 /-
 Values with two exits (§3.1.3, §3.7.1): `is`, `as`, `== None`, `and`, `or`, `not`, and what these
@@ -371,8 +372,8 @@ def _root_.Check.Cx.cast (c : Cx) (n e at_ : UInt32) (t : Judge St View) : Step 
 
 /-! ## Constants
 
-Which value a condition has, only the part `constants` can say in general. Until then this tells
-the expressions that are no constant for sure, and those that need no computing. -/
+Most conditions are no constant, and their first name says so. Only the others are computed
+(`Front.Check.Constant`). -/
 
 section
 open Syntax
@@ -437,19 +438,7 @@ end
 def worthOf (c : Cx) (e : Expr) : Judge St Worth := do
   match ← loose e with
   | some m => return .not m
-  | none => known e
-where
-  known : Expr → Judge St Worth
-    | .paren _ e => known e
-    | .literal _ (.bool b) => return .is (.bool b)
-    | .literal _ .none | .literal _ .null => return .is .none
-    -- What it is, nobody asks: it is no `bool`.
-    | .literal .. => return .is .later
-    | .name l _ => do
-      match ← look (.thing l.id) with
-      | .local x => look (.constant x)
-      | _ => Check.unwritten "constants" (c.at_ l.id)
-    | e => Check.unwritten "constants" (c.at_ e.id)
+  | none => Constant.worth c e
 
 end
 

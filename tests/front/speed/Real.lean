@@ -2,6 +2,7 @@ import Front.InputDecode
 import Front.Transcript
 import Front.Text
 import Front.Check.Sample
+import Front.Check.Initial
 import Slice
 
 /-!
@@ -88,14 +89,6 @@ def withSelf (c : Cx) : W Cx := do
   let x ← modifyGet (·.fresh "self" i)
   return { c with self := some ⟨c.view.ty, .ofVar _ x i⟩ }
 
-/-- The type of an expression alone. -/
-def typeOf (v : DeclView) (d : DeclId) (e : Syntax.Expr) : Option View :=
-  let c := contextOf v (namesOf v) d (.body ⟨d, .init⟩)
-  let (c, code) := withSelf c {}
-  match ((((Walk.expr c e).seq (c.value e.id)).run v { code }).slot e.id).got.type with
-  | .ok t => some t
-  | .error _ => none
-
 /-- The kinds of questions, for counting. -/
 def kindOf : Question → String
   | .inl (.name s) => "name " ++ s
@@ -110,6 +103,8 @@ structure Project where
   bodies : Array (Array Body)
   /-- All items of its headers. -/
   items  : Array Front.Item
+  /-- What the items have reported. -/
+  said   : IO.Ref (List Diag)
 
 unsafe def load (t : Transcript) (files : Array FileInput) (ready : Bool) : IO Project := do
   let wire := t.project
@@ -125,6 +120,12 @@ unsafe def load (t : Transcript) (files : Array FileInput) (ready : Bool) : IO P
     | some ⟨⟨_, .init⟩, e, _⟩ => some e
     | some ⟨⟨_, .default _⟩, e, _⟩ => some e
     | _ => none
+  let said ← IO.mkRef ([] : List Diag)
+  -- As `Front.DeclView.workItem`. What it says is kept beside the errors of the bodies.
+  let answered (v : DeclView) (i : Front.Item) (src : i.Source) : i.Ans := unsafeBaseIO do
+    match (Check.declItem v i src).orElse fun _ => Check.valueItem v (namesOf v) i src with
+    | some a => said.modify (a.diags ++ ·); return a.ans
+    | none => return (inferInstance : Inhabited i.Ans).default
   let work (v : DeclView) (i : Front.Item) : i.Ans :=
     match i with
     | .alias k u => match initOf ⟨k, .init⟩ with | some e => ((v.header? (.alias k u) e).map (·.1)).getD .failed | none => .failed
@@ -138,10 +139,11 @@ unsafe def load (t : Transcript) (files : Array FileInput) (ready : Bool) : IO P
       | some t => ((v.header? (.type d p) (.written t)).map (·.1)).getD none
       | none =>
         let from_ : BodyId := match p with | .param i => ⟨d, .default i⟩ | _ => ⟨d, .init⟩
-        match p, initOf from_ with
-        | .result, _ => some .void
-        | _, some e => typeOf v d e
-        | _, none => none
+        let src : Front.Typing := match p, initOf from_ with
+          | .result, _ | _, none => .omitted none
+          | _, some e => .inferred e
+        answered v (.type d p) src
+    | .const d => answered v (.const d) (initOf ⟨d, .init⟩)
     | .legal _ => true
     | i => (inferInstance : Inhabited i.Ans).default
   let item (i : Front.Item) : i.Ans := unsafeBaseIO do
@@ -165,7 +167,7 @@ unsafe def load (t : Transcript) (files : Array FileInput) (ready : Bool) : IO P
   let count (q : Question) : BaseIO Unit := asked.modify fun m => m.insert (kindOf q) (m.getD (kindOf q) 0 + 1)
   let watched : DeclView :=
     { fact := fun f => unsafeBaseIO (do count (.inl f); return view.fact f), item := fun i => unsafeBaseIO (do count (.inr i); return view.item i) }
-  return { view, watched, asked, items, bodies := files.map fun f => (f.bodies.filterMap fun ⟨b, _⟩ => codes[b]?).toArray }
+  return { view, watched, asked, items, said, bodies := files.map fun f => (f.bodies.filterMap fun ⟨b, _⟩ => codes[b]?).toArray }
 
 /-- One body, from the writer that its file has come to. -/
 def runBody (v : DeclView) (N : Names) (b : Body) (code : Emit.Writer) : St :=
@@ -184,7 +186,12 @@ def runBody (v : DeclView) (N : Names) (b : Body) (code : Emit.Writer) : St :=
   match b.id, b.tree with
   | ⟨_, .func⟩, t | ⟨_, .getter⟩, t => suite c v t (params s)
   | ⟨_, .setter⟩, (_, t) => suite c v t s
-  | ⟨_, .init⟩, e | ⟨_, .default _⟩, e => (Walk.expr c e).run v s
+  -- What is wrong with the value of a constant, or of what takes its type from it, its item has
+  -- said already.
+  | ⟨d, .init⟩, e =>
+    let s := (Walk.expr c e).run v s
+    if (v.decl? d).any fun k => k.kind matches .const | .case || !k.typed then { s with reports := [] } else s
+  | ⟨_, .default _⟩, e => (Walk.expr c e).run v s
   | ⟨_, .annotation _⟩, _ => s
 
 /-- The part that is missing, if the report says that. -/
@@ -327,7 +334,7 @@ unsafe def main (args : List String) : IO UInt32 := do
     let (mn, mt) := alone[alone.size / 2]?.getD (0, 0)
     let (sn, st) := alone.back?.getD (0, 0)
     let copies := p.bodies.foldl (fun k f => f.foldl (fun k b => k + copiesIn (runBody p.view (namesOf p.view) b {})) k) 0
-    let (gaps, faults) := found.2.2.partition fun d => (missingPart d).isSome
+    let (gaps, faults) := (found.2.2 ++ (← p.said.get)).partition fun d => (missingPart d).isSome
     IO.println s!"            {least / 1000000} ms for all; one body: {mt / 1000} µs the median ({mn} nodes), {st / 1000} µs the slowest ({sn} nodes); {100 * questions / nodes} questions for 100 nodes; {100 * copies / nodes} copies for 100 nodes; {gaps.length} places without their part"
     if args.contains "--detail" then
       let mut why : Std.HashMap Nat Nat := {}
