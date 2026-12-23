@@ -30,6 +30,7 @@ private:
 	std::string change_token(const std::string &p_path);
 	std::string change_name(const std::string &p_path);
 	std::string change_line(const std::string &p_path);
+	std::string change_bases(const std::string &p_path);
 	std::string change_files();
 	std::string change_autoloads();
 	std::string change_resource();

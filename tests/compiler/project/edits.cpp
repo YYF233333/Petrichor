@@ -96,7 +96,7 @@ std::string Edits::step() {
 
 std::string Edits::change() {
 	const std::string script = any(".pet");
-	switch (script.empty() ? 11 : below(16)) {
+	switch (script.empty() ? 11 : below(17)) {
 		case 0:
 		case 1:
 		case 2:
@@ -117,6 +117,8 @@ std::string Edits::change() {
 			return change_autoloads();
 		case 13:
 			return change_resource();
+		case 14:
+			return change_bases(script);
 		default: {
 			// Back to what a file was once, also to one that was there and is not any more.
 			auto at = before_.begin();
@@ -197,6 +199,29 @@ std::string Edits::change_line(const std::string &p_path) {
 	others.insert(others.begin() + place, line);
 	put(to, joined(others));
 	return of + (kind == 1 ? " also" : " moved") + " to line " + std::to_string(place + 1) + " of " + to;
+}
+
+// The class of the file extends that of another one, which often extends it in turn.
+std::string Edits::change_bases(const std::string &p_path) {
+	const std::string other = any(".pet");
+	const auto extend = [&](const std::string &p_class, const std::string &p_base) {
+		std::vector<std::string> lines = lines_of(files_[p_class]);
+		const std::string clause = "extends \"res://" + p_base + "\"";
+		for (std::string &line : lines) {
+			if (const size_t at = line.find("extends "); at != std::string::npos && line[0] != '\t') {
+				line = line.substr(0, at) + clause + '\n';
+				put(p_class, joined(lines));
+				return;
+			}
+		}
+		put(p_class, clause + '\n' + files_[p_class]);
+	};
+	extend(p_path, other);
+	const bool circle = below(2);
+	if (circle) {
+		extend(other, p_path);
+	}
+	return p_path + (circle ? " and " : " extends ") + other + (circle ? " extend each other" : "");
 }
 
 std::string Edits::change_files() {

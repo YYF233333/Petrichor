@@ -317,6 +317,7 @@ TEST_CASE("after random edits the reports are those of a run from nothing") {
 	const Steps steps;
 	size_t lines = 0;
 	front::Solver::Counts from_nothing;
+	double most = 0;
 	front::Solver::Counts after_edits;
 	for (const std::string folder : PROJECTS) {
 		CAPTURE(folder);
@@ -331,6 +332,7 @@ TEST_CASE("after random edits the reports are those of a run from nothing") {
 		front::Solver checking(lean_front(), audited);
 		checking.distrust_since();
 		std::ostringstream done;
+		double usual = 0;
 		for (int step = 0; step <= steps.count; step++) {
 			if (step > 0) {
 				done << '\n'
@@ -371,9 +373,14 @@ TEST_CASE("after random edits the reports are those of a run from nothing") {
 			}
 			lines += size_t(std::count(expected.begin(), expected.end(), '\n'));
 			from_nothing.calls += reference.counts().calls;
+			// No edit makes the front end ask far more of the same project.
+			const double questions = double(reference.counts().questions) / double(files.size());
+			usual = step ? usual : questions;
+			CHECK(questions < 3 * usual);
+			most = std::max(most, questions / usual);
 			now = std::move(next);
 		}
 		after_edits.calls += ordinary.counts().calls;
 	}
-	MESSAGE(lines << " reports; " << from_nothing.calls << " calls from nothing, " << after_edits.calls << " after edits");
+	MESSAGE(lines << " reports; " << from_nothing.calls << " calls from nothing, " << after_edits.calls << " after edits; at most " << most << " times the questions of the start");
 }
