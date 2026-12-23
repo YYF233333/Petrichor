@@ -474,6 +474,14 @@ def _root_.Check.Cx.asValue (c : Cx) (e : Syntax.Expr) (m : Exits → Step) : St
 def _root_.Check.Cx.testType (c : Cx) (n e : UInt32) (t : Syntax.TypeExpr) (m : Step) (to : Exits) : Step :=
   (c.valueFor e (pure none) m).seq (c.asks n e to.1 to.2 (isAsked c e (Front.Written.ofType t).at_ (c.written t)))
 
+/-- `is_instance_of(e, t)` at `n`, where `m` works out `e`. -/
+def _root_.Check.Cx.testInstance (c : Cx) (n e : UInt32) (t : Syntax.Expr) (m : Step) (to : Exits) : Step :=
+  (c.valueFor e (pure none) m).seq (c.asks n e to.1 to.2 do
+    match ← c.typeArg t with
+    | some u => isAsked c e t.id (pure u)
+    -- A `Script`, or a number of the engine for a type, which only the running program compares.
+    | none => Check.unwritten "tests" (c.at_ t.id))
+
 /-- `e != None` at `n`, where `m` works out `e`. -/
 def _root_.Check.Cx.testSome (c : Cx) (n : UInt32) (op : SyntaxKinds.BinaryOp) (e : Syntax.Expr) (m : Step) (to : Exits) : Step :=
   (c.valueFor e.id (pure none) m).seq ((Step.worth e.id (worthOf c e)).seq (c.asks n e.id to.1 to.2 (someAsked c e.id n op)))

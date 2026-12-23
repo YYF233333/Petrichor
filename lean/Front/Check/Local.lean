@@ -263,24 +263,28 @@ theorem heldOf_mono {s t : St} (l : St.Le s t) (n : UInt32) (x : Trace) (h : hel
   | ok y => rw [(l.slot n).trace y e]; rw [e] at h; exact h
 
 /-- A local that gets its value from the node `n`. That of a constant can be known. -/
-def localOf (d : LocalDecl) (n : UInt32) (t : Known View) (s : St) : Local :=
-  { decl := d, type := t, constant := if d.kind = .const then (s.slot n).worth else .error (.syntax d.node), alias := .ok none }
+def localOf (d : LocalDecl) (n : UInt32) (t : Known View) (alias : Known (Option Front.Named)) (s : St) : Local :=
+  { decl := d, type := t, constant := if d.kind = .const then (s.slot n).worth else .error (.syntax d.node), alias }
 
-theorem localOf_le {s t : St} (l : St.Le s t) (d : LocalDecl) (n : UInt32) {a b : Known View} (h : ∀ i, a = .ok i → b = .ok i) :
-    Local.Le (localOf d n a s) (localOf d n b t) :=
-  ⟨rfl, h, known_ite (l.slot n).worth fun _ e => e, fun _ e => e⟩
+theorem localOf_le {s t : St} (l : St.Le s t) (d : LocalDecl) (n : UInt32) {a b : Known View} (h : ∀ i, a = .ok i → b = .ok i)
+    {x y : Known (Option Front.Named)} (k : ∀ i, x = .ok i → y = .ok i) : Local.Le (localOf d n a x s) (localOf d n b y t) :=
+  ⟨rfl, h, known_ite (l.slot n).worth fun _ e => e, k⟩
 
-/-- `var x = e`, where `m` works out `e` at the node `n`. -/
-def declare (N : Names) (d : LocalDecl) (name : String) (n : UInt32) (loc : CoreK.Loc) (t : Judge St View) (m : Step) : Step :=
+/-- `var x = e`, where `m` works out `e` at the node `n`. `alias` is the type that `x` stands for from
+here on, if it is one (§2.3.7). -/
+def declare (N : Names) (d : LocalDecl) (name : String) (n : UInt32) (loc : CoreK.Loc) (t : Judge St View) (m : Step)
+    (alias : Judge St (Option Front.Named) := pure none) : Step :=
   out n loc m (fun b v s =>
     let (t, ds) := t.run v s
     let held := heldOf s n
-    let x := localOf d n t s
+    let (a, es) := alias.run v s
+    let x := localOf d n t a s
     let val := s.emit (match b with | some ⟨t, b⟩ => do return some ⟨t, ← b.var N name⟩ | none => pure none)
-    (val.2.declare x { empty := .ok false, held } val.1).say ds)
+    (val.2.declare x { empty := .ok false, held } val.1).say (ds ++ es))
   fun a b {v w s u} h l => by
     exact St.Le.say (St.Le.declare (l.emit _ _) (m := { empty := .ok false, held := heldOf s n }) (n := { empty := .ok false, held := heldOf u n })
-      (localOf_le l d n fun _ e => t.known h l e) (fun _ e => e) (heldOf_mono l n) _ _) (t.quiet h l)
+      (localOf_le l d n (fun _ e => t.known h l e) fun _ e => alias.known h l e) (fun _ e => e) (heldOf_mono l n) _ _)
+      ((t.quiet h l).append (alias.quiet h l))
 
 /-- `x = e`, for the whole of the local `x`. -/
 def assign (N : Names) (x : LocalId) (name : String) (n : UInt32) (loc : CoreK.Loc) (m : Step) : Step :=

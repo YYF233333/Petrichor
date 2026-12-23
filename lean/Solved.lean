@@ -30,6 +30,7 @@ import Problems.Table.Walk
 import Problems.Table.Ways
 import Problems.Table.Tests
 import Problems.Table.Lives
+import Problems.Table.Flow
 import Problems.Table.Calls
 import Problems.Table.Operators
 import Problems.Table.Builtin

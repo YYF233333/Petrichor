@@ -154,6 +154,11 @@ def child : View := .cls (.script ⟨3, 0⟩) []
 #guard prog [node, node] (when_ 1 (is_ 10 (x 11) (ty 12 "Main"))) = (.err [("not_testable", 12)], [])
 #guard prog [intT, intT] (when_ 1 (is_ 10 (x 11) (ty 12 "Main"))) = (.err [("not_testable", 12)], [])
 #guard prog [opt node, node] (when_ 1 (is_ 10 (x 11) (ty 12 "Node" 1))) = (.err [("bad_target", 12)], [])
+-- if is_instance_of(x, Main): y = x
+def instanceOf (n : Nat) (e t : Expr) : Expr := .postfix (l n) (nm (n + 1) "is_instance_of") [call (n + 2) [arg e, arg t]]
+#guard prog [object, main] (when_ 1 (instanceOf 10 (x 13) (nm 14 "Main")) (set 1 main (x 20))) [20] = (.a main, [some main])
+#guard prog [node, node] (when_ 1 (instanceOf 10 (x 13) (nm 14 "Main"))) = (.err [("not_testable", 14)], [])
+#guard (prog [node, node] (when_ 1 (instanceOf 10 (x 13) (y 14)))).1 = .unwritten ["tests"]
 -- As values.
 #guard prog [node, opt base] (set 1 (opt base) (as_ 10 (x 11) (ty 12 "Base"))) [10] = (.a (opt base), [some (opt base)])
 #guard prog [base, node] (set 1 node (as_ 10 (x 11) (ty 12 "Node"))) [10] = (.a node, [some node])

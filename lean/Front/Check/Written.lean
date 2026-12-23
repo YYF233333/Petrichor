@@ -59,11 +59,24 @@ def resolved (p : Piece) (sc : Front.Scope) (void : Bool) (w : Written) : Judge 
     · intro d h; simp [e] at h
     · rw [← e]; exact .refl _
 
-end Written
+/-- Whether `w`, which stands where a value can too, is a type. One with an error is, and what is
+wrong with it is reported when it is resolved as one. -/
+def isType (sc : Front.Scope) (w : Written) : Judge St Bool where
+  run v _ := match v.resolve sc .all w with
+    | .ok _ | .error (.error ..) => (.ok true, [])
+    | .error (.value _) => (.ok false, [])
+    | .error (.quiet r) => (.error r, [])
+  known {v w' s t a} m _ h := by
+    rcases Front.resolve_stays m sc .all w with ⟨r, e⟩ | e
+    · simp [e] at h
+    · rw [← e]; exact h
+  quiet {v w' s t} m _ := by
+    rcases Front.resolve_stays m sc .all w with ⟨r, e⟩ | e
+    · intro d h; simp [e] at h
+    · rw [← e]; exact .refl _
 
-/-- The type that the source writes there. With `void`, it is what a function gives. -/
-def Cx.written (c : Cx) (t : Syntax.TypeExpr) (void : Bool := false) : Judge St View := do
-  let w := Front.Written.ofType t
+/-- The type `w` in a body. With `void`, it is what a function gives. -/
+def inBody (c : Cx) (w : Written) (void : Bool := false) : Judge St View := do
   let p := c.site.piece
   let sc : Front.Scope := { decl := c.site.decl, locals := ← Written.aliases p w }
   let t ← Written.resolved p sc void w
@@ -71,5 +84,18 @@ def Cx.written (c : Cx) (t : Syntax.TypeExpr) (void : Bool := false) : Judge St 
     argsMeet_2_7_2_1 { piece := p, why := .here ⟨p, .node of.at_⟩, scope := sc } c.Δ of args
   -- No signal type can be written, so there are no names to keep (§2.6.1).
   return t.unnamed
+
+end Written
+
+/-- The type that the source writes there. With `void`, it is what a function gives. -/
+def Cx.written (c : Cx) (t : Syntax.TypeExpr) (void : Bool := false) : Judge St View := Written.inBody c (.ofType t) void
+
+/-- The type that an argument names, if it is one and no value. -/
+def Cx.typeArg (c : Cx) (e : Syntax.Expr) : Judge St (Option View) := do
+  let w := Front.Written.ofArg Front.Word.preload e
+  for (_, n) in Written.roots w do
+    if let some x ← look (.named n) then if (← look (.alias x)).isNone then return none
+  if ← Written.isType { decl := c.site.decl, locals := ← Written.aliases c.site.piece w } w then some <$> Written.inBody c w
+  else return none
 
 end Check
