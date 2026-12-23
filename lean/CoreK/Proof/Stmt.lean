@@ -294,11 +294,11 @@ theorem atomsKind_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {as :
   refine ⟨vs, hvs, Value.hasKinds_of_get (hl.trans hlen) fun j h1 h2 => ?_⟩
   simpa [List.getD_eq_getElem?_getD, h2] using hg j h1
 
-theorem locators_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {S : List VarId}
-    {w : Where} {name : String} {args : Array Atom} {sto : Storage}
-    (henv : EnvOk p cx b i env) (hlen : args.size = sto.locators.size)
-    (h : locatorsOk cx b i S w name args sto = .ok ()) :
-    ∃ vs, evalAtoms env args.toList = some vs ∧ p.FitsList vs sto.locators.toList := by
+theorem operands_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {S : List VarId}
+    {w : Where} {name : String} {args : Array Atom} {tys : Array TyId} {slot : Bool}
+    (henv : EnvOk p cx b i env) (hlen : args.size = tys.size)
+    (h : operandsOk cx b i S w name args tys slot = .ok ()) :
+    ∃ vs, evalAtoms env args.toList = some vs ∧ p.FitsList vs tys.toList := by
   apply atoms_eval_of_typed hlen
   intro j hj
   have := forIdx_ok h j hj
@@ -602,9 +602,9 @@ theorem inputOk_scope {cx : Ctx} {b i : Nat} {x : VarId} {t : TyId} (h : cx.inpu
   · exact lendOk_scope h
   · simp only [Ctx.atomOk, Array.find?_empty, Bool.and_eq_true] at h; exact h.1
 
-theorem locators_lent {eid : Nat} (G : Good p eid) {b i : Nat} {S : List VarId} {fr : Frame}
-    (hrel : Rel p ec store (ctxOf p eid) b i S fr) {w : Where} {name : String} {args : Array Atom} {sto : Storage}
-    (h : locatorsOk (ctxOf p eid) b i S w name args sto = .ok ()) {vs : List Value}
+theorem operands_lent {eid : Nat} (G : Good p eid) {b i : Nat} {S : List VarId} {fr : Frame}
+    (hrel : Rel p ec store (ctxOf p eid) b i S fr) {w : Where} {name : String} {args : Array Atom}
+    {tys : Array TyId} {slot : Bool} (h : operandsOk (ctxOf p eid) b i S w name args tys slot = .ok ()) {vs : List Value}
     (hvs : evalAtoms fr.env args.toList = some vs) : fr.lends true args vs (List.range args.size) = true := by
   refine hrel.lends G hvs fun j hj x hx => ?_
   have := forIdx_ok h j (List.mem_range.mp hj)
@@ -696,6 +696,47 @@ theorem Rel.derived {eid : Nat} (G : Good p eid) {b i : Nat} {S : List VarId} {f
       exact (((hrel.loans z v hz hv).rests hbz).sub hw).step (List.Subset.refl _)
         (fun _ _ => ⟨hf, List.Subset.refl _⟩) keep
 
+theorem Kind.scalar_facts {k : Kind} (h : k.isScalar = true) :
+    k.isLeaf = true ∧ k.isCls = false ∧ k ≠ .ctx ∧ (∀ a, k ≠ .ref a) ∧ (∀ a, k ≠ .opt a) ∧ ∀ a, k ≠ .unowned a := by
+  cases k <;> simp_all [Kind.isScalar, Kind.isLeaf, Kind.isCls]
+
+/-- A listed primitive gives a value of its result's kind: its meaning does on operands of
+its kinds, and the host does on any. -/
+theorem rowVal_ok {q : PrimDecl} {vs : List Value} (hs : (p.kindOf q.result).isScalar = true)
+    (h : p.FitsList vs q.params.toList) :
+    ∃ v, p.rowVal q vs = some v ∧ v.ofKind (p.kindOf q.result) = true := by
+  have host : (hostVal (p.kindOf q.result) q vs).ofKind (p.kindOf q.result) = true := (hostFn _ q vs).2 hs
+  simp only [Program.rowVal]
+  split
+  · rename_i hn
+    simp only [Bool.and_eq_true, beq_iff_eq] at hn
+    split
+    · refine ⟨_, rfl, ?_⟩
+      cases p.enumNumber _ _ with
+      | none => exact host
+      | some n => rw [hn.2]; rfl
+    · exact ⟨_, rfl, host⟩
+  split
+  · rename_i f hf
+    have hk := (Option.filter_eq_some_iff.mp hf).2
+    simp only [Bool.and_eq_true, beq_iff_eq] at hk
+    have leaves := f.leaves
+    rw [hk.1, List.all_map, List.all_eq_true] at leaves
+    rw [← hk.2]
+    apply f.ok
+    rw [hk.1]
+    refine Value.hasKinds_of_get (by simp [h.1]) fun j h1 h2 => ?_
+    have h2 : j < q.params.toList.length := by simpa using h2
+    rw [List.getElem_map]
+    exact ofKind_of_fits rfl (leaves _ (List.getElem_mem h2)) (h.2 j h1 h2)
+  · exact ⟨_, rfl, host⟩
+
+theorem rowAt_mem {r : UInt32} {q : PrimDecl} (h : p.rowAt r = some q) : q ∈ p.prims := by
+  unfold Program.rowAt at h
+  split at h
+  · cases h
+  · exact Array.mem_of_getElem? h
+
 /-- What a statement leaves: the frame one position on, still described. -/
 theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List Frame}
     (hstore : p.storeOk st.store) (hfe : fr.entry < p.entries.size) (hb : fr.block < (p.entry fr.entry).blocks.size)
@@ -728,6 +769,33 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       simpa [hcx, hl] using hstat₀
     clear hstat₀
     split at hchk
+    · -- A primitive that the program lists reads its operands.
+      rename_i q hrow
+      rw [hcx] at hrow
+      simp only [Except.bind_unit_ok, req_ok, beq_iff_eq, Except.pure_ok_iff] at hchk
+      obtain ⟨-, hlen, hargs, hpre, rfl, rfl⟩ := hchk
+      obtain ⟨vs, hvs, hfits⟩ := operands_eval hcx hrel.env hlen hargs
+      have hs := G.sigma.prims q (rowAt_mem hrow)
+      obtain ⟨v, hv, hvk⟩ := rowVal_ok hs hfits
+      obtain ⟨leaf, noCls, noCtx, noRef, noOpt, noUnowned⟩ := Kind.scalar_facts hs
+      have hpres := pres_hold hpre hrel.facts hvs
+      have hdead := operands_lent G hrel hargs hvs
+      refine ⟨{ fr with env := Env.bind fr.env [x] [v] }, st.store, ?_, rfl, rfl, rfl,
+        rel_define_preserving G hrel hsite ?_ (Value.inCtx_of_kind hvk noCtx ec) (.inl rfl)
+          (valAt_of_not hsi (by simp)) (List.Subset.refl _) (fun _ => List.Subset.refl _)
+          (.plain ?_ fun _ h => absurd (by rw [← hty]; exact h) noCtx), hstore⟩
+      · simp only [execStmt, hvs, hrow, hpres, hdead, hv, Bool.not_true, Bool.false_eq_true, ite_false]
+      · rw [hty]; exact fits_plain rfl hvk leaf noCls
+      · rw [ctxOf_p, hty]
+        unfold Program.lent Program.borrowish
+        split <;> split <;> simp_all
+    rename_i hnr
+    replace hnr : p.rowAt op.ref = none := by
+      rw [hcx] at hnr
+      cases h : p.rowAt op.ref with
+      | none => rfl
+      | some q => exact absurd h (hnr q)
+    split at hchk
     · -- A field: a part of the value, which stays held where it is.
       rename_i t htarg
       rw [hcx] at hchk
@@ -758,7 +826,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
                   rcases harg.2 with e | e
                   · rw [e, hp] at hc; cases hc
                   · rw [e] at hc; cases hc) rfl), hstore⟩
-          · simp [execStmt, evalAtoms, evalAtom, hv, htarg, hf, hw]
+          · simp [execStmt, hnr, evalAtoms, evalAtom, hv, htarg, hf, hw]
           · rw [hty]; exact fits_lentTy G.sigma (by rw [← hcx]; exact hsub) hwt
     rename_i hnt
     replace hnt : op.args[0]? = none := by cases h : op.args[0]? with | none => rfl | some t => exact absurd h (hnt t)
@@ -792,7 +860,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           st.store, ?_, rfl, rfl, rfl, rel_define G hrel hsite (by rw [hty]; exact hfit) (hctx ec) ?_ ?_
             (valAt_of_not hsi (by simp)) (List.Subset.refl _) (fun _ => List.Subset.refl _)
             (.plain (by rw [hty]; exact hl) fun j _ e => by have := hctx .sync; rw [e] at this; cases this), hstore⟩
-        · simp only [execStmt, hnt, hvs, hm]; simp [hasTys_length hv, he1]
+        · simp only [execStmt, hnr, hnt, hvs, hm]; simp [hasTys_length hv, he1]
         · intro y hy
           cases hchk
           split at hy
@@ -849,7 +917,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             (by rw [hty, hk]; simp) (by rw [hty, hk]; simp)
             (fun hb c hc => by obtain ⟨c', h⟩ := ref hb; rw [h2.2, h] at hc; cases hc) rfl
       · rw [hn] at hnm
-        simp [execStmt, evalAtoms, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
+        simp [execStmt, hnr, evalAtoms, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
       · rw [hty, hfull]; exact hvt
       · cases arg with
         | var z =>
@@ -857,6 +925,18 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             simp [evalAtom] at hv
             simp [hv, Value.tokens]⟩
         | lit _ => exact .inl (Except.pure_ok_iff.mp hchk).symm
+    · -- `type()`.
+      rename_i hk hn
+      simp only [Except.bind_unit_ok, req_ok, Bool.and_eq_true, Except.pure_ok_iff, Array.isEmpty_iff] at hchk
+      obtain ⟨⟨⟨-, rfl⟩, hd⟩, rfl⟩ := hchk
+      have hk : p.kindOf ty = .type := by simpa [Ctx.kind, hcx] using hk
+      obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp (hcx ▸ hd)
+      refine ⟨{ fr with env := Env.bind fr.env [x] [.type (showTy p.types t)] }, st.store, ?_, rfl, rfl, rfl,
+        rel_define_preserving G hrel hsite ?_ rfl (.inl rfl) (valAt_of_not hsi (by simp))
+          (List.Subset.refl _) (fun _ => List.Subset.refl _) (.empty rfl (by simp)), hstore⟩
+      · rw [hn] at hnm
+        simp [execStmt, hnr, evalAtoms, hk, hn, hnt, ht, show p.making ty _ 0 = none from hnm]
+      · rw [hty]; exact fits_plain hk rfl rfl rfl
     · -- `Empty()`.
       rename_i a hk hn
       simp only [Except.bind_unit_ok, req_ok, Except.pure_ok_iff, Array.isEmpty_iff] at hchk
@@ -867,7 +947,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         rel_define_preserving G hrel hsite ?_ rfl ?_ (valAt_of_not hsi (by simp))
           (List.Subset.refl _) (fun _ => List.Subset.refl _) (.empty rfl (by simp)), hstore⟩
       · rw [hn] at hnm
-        simp [execStmt, evalAtoms, hk, hn, hnt, show p.making ty _ 0 = none from hnm]
+        simp [execStmt, hnr, evalAtoms, hk, hn, hnt, show p.making ty _ 0 = none from hnm]
       · rw [hty]; exact fits_empty hk
       · split
         · exact .inr (.inr ⟨rfl, rfl⟩)
@@ -891,7 +971,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             (valAt_of_not hsi (by simp)) (List.Subset.refl _) (fun _ => List.Subset.refl _)
             (.plain (by rw [hty]; exact lent_cls hk) (fun _ h => by rw [ctxOf_p, hty, hk] at h; cases h)), hstore⟩
         · rw [hn] at hnm
-          simp [execStmt, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
+          simp [execStmt, hnr, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
         · rw [hty]; exact fits_view ha ht hr harg.2 hvt
         · cases ho : (ctxOf p fr.entry).p.owns ty <;> simp [ho] at hchk
           · exact .inl hchk.symm
@@ -924,7 +1004,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         · rw [ctxOf_p, hty, hk] at h; cases h
         · rcases borrowish_kind hb with ⟨c, hc⟩ | ⟨a, _, hc, -⟩ <;> · rw [ctxOf_p, hty, hk] at hc; cases hc
         · rw [hn] at hnm
-          simp [execStmt, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
+          simp [execStmt, hnr, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
         · rw [hty]; exact fits_view_unowned hk ha hc hr (G.sigma.unowned _ _ hk) hva
     · -- `borrow` or a primitive.
       rename_i hnf hne hnv hnu
@@ -952,7 +1032,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           · have : p.isBorrow ty = true := by simpa [Program.subsetTy, hcx, hk] using hsub
             simp [Program.isBorrow, hk, hc] at this
           · rw [hn] at hnm
-            simp [execStmt, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
+            simp [execStmt, hnr, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
           · rwa [hty, Program.Fits, hasTy_ref (.inl hk) hd]
       cases hpr : Prim.all[op.ref.toNat]? with
       | none => simp [hpr] at hchk
@@ -992,7 +1072,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             rw [(evalAtoms_spec hvs).1, Array.length_toList]; exact hnm
           rcases pr.sig_res with hr | hr <;>
           · rw [hr] at hk
-            simp [execStmt, hnt, hnm', hvs, hk, hpr, hv, hholds, hnb]
+            simp [execStmt, hnr, hnt, hnm', hvs, hk, hpr, hv, hholds, hnb]
         · rw [hty]; exact fits_plain hk hvk (by cases pr <;> rfl) (by cases pr <;> rfl)
   | check x ty f =>
     simp only [Stmt.dst, Stmt.ty] at hsite hty
@@ -1044,12 +1124,12 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       obtain ⟨hlt, heq⟩ := Array.getElem?_eq_some_iff.mp hst
       have hsto := G.sigma.storage _ hlt
       rw [heq] at hsto
-      obtain ⟨vs, hvs, -⟩ := locators_eval hcx hrel.env hlen hargs
+      obtain ⟨vs, hvs, -⟩ := operands_eval hcx hrel.env hlen hargs
       have hpres := pres_hold hpre hrel.facts hvs
       generalize hold : (match st.store[(op.ref, vs)]? with
         | some w => Value.full w
         | none => Value.empty) = old
-      have hdead := locators_lent G hrel hargs hvs
+      have hdead := operands_lent G hrel hargs hvs
       refine ⟨{ fr with env := Env.bind fr.env [x] [old], held := fr.held, loans := fr.loans ++ old.tokens },
         st.store, ?_, rfl, rfl, rfl,
         rel_define_preserving G hrel hsite ?_ (by rw [← hold]; split <;> rfl)
@@ -1085,7 +1165,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       obtain ⟨hlt, heq⟩ := Array.getElem?_eq_some_iff.mp hst
       have hsto := G.sigma.storage _ hlt
       rw [heq] at hsto
-      obtain ⟨vs, hvs, -⟩ := locators_eval hcx hrel.env hlen hargs
+      obtain ⟨vs, hvs, -⟩ := operands_eval hcx hrel.env hlen hargs
       have hpres := pres_hold hpre hrel.facts hvs
       generalize hold : (match st.store[(op.ref, vs)]? with
         | some w => Value.full w
@@ -1101,7 +1181,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         · exact fits_empty hk
       have hx : x.toNat < fr.env.size := by
         rw [hxsize]; exact site_lt G.entry.back (by rw [hsite]; simp)
-      have hdead := locators_lent G hrel hargs hvs
+      have hdead := operands_lent G hrel hargs hvs
       -- What comes out of the slot is the frame's own.
       have hnew : ∀ {b' i' env' lent' loans' ok l}, Backing (ctxOf p fr.entry) b' i' env' lent' loans' ok
           ((ctxOf p fr.entry).varTy x) l old := by

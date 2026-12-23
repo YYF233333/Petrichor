@@ -31,7 +31,7 @@ private theorem prim_test {q : Prim} {pr : PrimPre} {x : CoreE.Ctx} {args : List
         | var z =>
           have hv : x.envK.get z = some v.v := h.1
           simp [Fact.vars, factOf, CArg.ofAtom, hv]
-      · simp [Fact.test, factOf, CArg.value_ofAtom, h.1, predHolds, Prim.name_nonempty, Prim.byName_name]
+      · simp [Fact.test, factOf, CArg.value_ofAtom, h.1, predHolds, Prim.name_nonempty, Fn.byName_name, Fn.ofPrim]
 
 variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
   {es : Array Entry} {h : THost} {c : Cfg} {fr : CoreK.Frame} {blk : Block}
@@ -91,7 +91,7 @@ private theorem prim_step (H : Setting cx ke T W eid es)
       | some v => { s with stack := [{ fr with env := Env.bind fr.env [x] [v], pc := fr.pc + 1 }] }
       | none => s.stuck .badOp := by
     rcases Prim.sig_res q with hr | hr <;> simp only [hr] at hk ⊢ <;>
-      simp [execStmt, show (primRef q).args[0]? = none from rfl, Program.making, primRef_ne_borrow, ha, hk, primRef_ref, hp] <;> rfl
+      simp [execStmt, rowAt_prim, show (primRef q).args[0]? = none from rfl, Program.making, primRef_ne_borrow, ha, hk, primRef_ref, hp] <;> rfl
   rw [hstep, he]
   simp only [execE, hp, ite_true]
   cases q.eval (args.map EV.v) with

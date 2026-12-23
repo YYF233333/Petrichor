@@ -27,6 +27,7 @@ structure SigmaRows (p : Program) : Prop where
   types : checkTypes p = .ok ()
   classes : checkClasses p = .ok ()
   storages : checkStorages p = .ok ()
+  prims : checkPrims p = .ok ()
   requests : checkRequests p = .ok ()
   callPres : p.callPres.length ≤ 1
   contracts : forIdx p.contracts.size (fun k => checkContract p (p.contracts[k]?.getD default)) = .ok ()
@@ -34,8 +35,8 @@ structure SigmaRows (p : Program) : Prop where
 
 theorem sigma_rows (h : checkSigma p = .ok ()) : SigmaRows p := by
   simp only [checkSigma, Except.bind_unit_ok, req_ok] at h
-  obtain ⟨pending, sizes, keys, -, types, classes, storages, requests, calls, contracts, marks⟩ := h
-  exact ⟨by simpa using pending, by simpa [Program.oversized] using sizes, keys, types, classes, storages, requests,
+  obtain ⟨pending, sizes, keys, -, types, classes, storages, prims, requests, calls, contracts, marks⟩ := h
+  exact ⟨by simpa using pending, by simpa [Program.oversized] using sizes, keys, types, classes, storages, prims, requests,
     of_decide_eq_true (Bool.and_eq_true_iff.mp calls).1, contracts, marks⟩
 
 structure SigmaFacts (p : Program) : Prop where
@@ -61,6 +62,7 @@ structure SigmaFacts (p : Program) : Prop where
   noIface : ∀ n, p.isIface n = false
   bases : ∀ k (hk : k < p.typeDecls.size) n b ps bas ifs,
     p.typeDecls[k] = .cls n (some b) ps false bas ifs → p.classBound b = false
+  prims : ∀ q ∈ p.prims, (p.kindOf q.result).isScalar = true
 
 theorem validatePos_ok {w : Where} {code : String} {pos : Array UInt32} {size : Nat}
     (h : validatePos w code pos size = .ok ()) : ∀ j (hj : j < pos.size), pos[j].toNat < size := by
@@ -125,7 +127,7 @@ theorem pending_noIface (h : p.pending = none) (n : String) : p.isIface n = fals
   cases d <;> simp at this ⊢
 
 theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
-  obtain ⟨hpend, sizes, -, hparts, hclasses, hs, hr, -, hc, -⟩ := sigma_rows h
+  obtain ⟨hpend, sizes, -, hparts, hclasses, hs, hq, hr, -, hc, -⟩ := sigma_rows h
   simp only [checkSigma, Except.bind_unit_ok, req_ok] at h
   obtain ⟨-, -, -, hctx, -⟩ := h
   simp only [Bool.and_eq_true, Array.all_eq_true_iff_forall_mem, List.all_eq_true,
@@ -135,7 +137,7 @@ theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
   refine ⟨sizes ("the type table", p.types.size) (by simp [Program.tableSizes]),
     sizes ("Σ③", p.storages.size) (by simp [Program.tableSizes]),
     hctx.1.1, parts_facts fun k hk => ?_, unowned_facts fun k hk => ?_, hctx.1.2, hctx.2, ticket_facts fun k hk => ?_, ?_, ?_, ?_, ?_, by simpa using htask.1.1,
-    by simpa using htask.1.2, fun hn => by simpa [hn] using htask.2, ?_, pending_noIface hpend, ?_⟩
+    by simpa using htask.1.2, fun hn => by simpa [hn] using htask.2, ?_, pending_noIface hpend, ?_, ?_⟩
   · have := forIdx_ok hparts k hk
     simp only [Except.bind_unit_ok, req_ok] at this
     exact ⟨this.1, this.2.2.1⟩
@@ -175,6 +177,11 @@ theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
     have := forIdx_ok hd k hk
     simp only [Array.getElem?_eq_getElem hk, Option.getD_some, he, Except.bind_unit_ok, req_ok] at this
     simpa using this.2
+  · intro q hq'
+    obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp hq'
+    have := forIdx_ok hq k hk
+    simp only [Except.bind_unit_ok, req_ok, Array.getElem?_eq_getElem hk, Option.getD_some, Bool.and_eq_true] at this
+    exact this.1.2
 
 theorem classDecl_mem {n : String} {d : Option String × Array String × Bool} (h : p.classDecl? n = some d) :
     ∃ k, ∃ hk : k < p.typeDecls.size, ∃ bas ifs, p.typeDecls[k] = .cls n d.1 d.2.1 d.2.2 bas ifs := by
