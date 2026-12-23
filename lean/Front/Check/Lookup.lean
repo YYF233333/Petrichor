@@ -84,8 +84,7 @@ def toInt (name : String) : Entry :=
 With a type in the second place it is `x is T`, and shows something. -/
 def isInstance : List Entry :=
   let script : Ty := .cls (.engine Front.Word.Script) []
-  [.plain [.variant, int] _ (.if_ (of1 Library.variant_isNil (.arg 0)) (of2 (core .eqInt) (.arg 1) (.int 0))
-      (of2 (core .eqInt) (of1 Library.variant_kind (.arg 0)) (.arg 1))),
+  [.plain [.variant, int] _ (of2 (core .eqInt) (of1 Library.variant_kind (.arg 0)) (.arg 1)),
    .plain [.variant, script] _ (of2 Library.variant_has_script (.arg 0) (.arg 1))]
 
 /-- `is_instance_valid(x)`: false for `None`. Of a `Variant`, the engine tells. -/

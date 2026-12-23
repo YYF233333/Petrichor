@@ -29,7 +29,7 @@ def words : List String :=
   Front.words.toList ++ ["Main", "Enemy", "Boss", "Data", "foe", "other", "label", "f", "g", "parent", "owner", "Node2D", "Sprite2D", "Camera2D",
     "Control", "Label", "Window", "Texture2D", "name", "text", "position", "get_name", "get_text", "get_position", "Game", "Music", "Gone", "x",
     "Input", "is_action_pressed", "split", "FileAccess", "open", "try_open", "get_open_error", "get_file_as_string", "try_get_file_as_string",
-    "try_lock", "push_back", "is_same_typed",
+    "try_lock", "push_back", "is_same_typed", "set_text", "tint", "set_tint",
     -- For Problems/Table/ByName.lean.
     "Hero", "Loose", "hero", "loose", "go", "shy", "hp", "mana", "spot", "hurt", "quiet", "kind", "reflect", "export", "_get", "Tween", "tween",
     "tween_property", "process_priority", "set_process_priority", "get_process_priority", "has_method", "set_indexed", "data", "n", "z"]
@@ -106,7 +106,10 @@ def members : List ((String × String) × HostMember) :=
    (("Node", "name"), .prop (.builtin .stringName) (some (.builtin .stringName)) (some (w "get_name")) none none none),
    (("Node", "get_name"), fn [] (.builtin .stringName)),
    -- Of a property that the engine reads as something else, and of one whose method is not in the API.
-   (("Label", "text"), .prop strT (some strT) (some (w "get_text")) none none none),
+   (("Label", "text"), .prop strT (some strT) (some (w "get_text")) (some (w "set_text")) none none),
+   (("Label", "set_text"), fn [p strT] .void),
+   (("Label", "tint"), .prop v2 (some v2) none (some (w "set_tint")) (some 4) none),
+   (("Label", "set_tint"), fn [p (.enum_ (.engine none (w "x")) []), p v2] .void),
    (("Label", "get_text"), fn [] (.builtin .stringName)),
    (("Control", "position"), .prop v2 (some v2) (some (w "get_position")) none none none),
    (("Resource", "duplicate"), fn [p (.builtin .bool) (some (.bool false))] (eng "Resource")),
@@ -374,6 +377,27 @@ def other := nm 1 "other"
 -- What only the engine says of an array (03 §3.5.2 point 2)
 #guard go (m (.array (l 1) [int 3]) "is_same_typed" [.array (l 20) [int 21]]) = .a (.builtin .bool)
 #guard go (m (.array (l 1) [int 3]) "split" []) = .err [("no_member", 2)]
+
+/-! ### How they are written -/
+
+/-- The row that `label.x = v` asks for, and whether its code keeps the rules. -/
+def writes (x : String) (t : View) : List String :=
+  match memberAt 9 "Label" (w x) with
+  | some (some (.engine k), .prop _ _ _ set index _) =>
+    match (Check.Engine.setter k (w x) t set index).run view {} with
+    | (.ok s, _) =>
+      let code : Vals [s.on, s.type.ty] → W (Val .void) := s.form.run names .none
+      let (program, why) := Sample.written code names (pure [])
+      why.toList ++ ((CoreE.EProgram.print program).splitOn "\n").filterMap fun l =>
+        if (l.splitOn "op[ask ").length == 2 then (l.splitOn "op[ask ")[1]? else none
+    | _ => ["no setter"]
+  | _ => ["no property"]
+
+#guard (writes "text" strT).map (·.endsWith ".set_text](x_1, x_2) @ℓ,") = [true]
+-- One of several that share a method, by its number.
+#guard (writes "tint" v2).map (·.endsWith ".set_tint](x_1, 4, x_2) @ℓ,") = [true]
+-- The setter is not in the API. The label is only lent for it.
+#guard (writes "position" v2).map (fun l => (l.splitOn "](").headD "") = ["variant.of[Vector2]", "object.set"]
 
 /-! ## Texts for names and paths -/
 
