@@ -139,12 +139,16 @@ def rootOf : Syntax.Expr → UInt32
 def notes (a : Option Syntax.Annotations) : List Name :=
   (a.map (·.items)).getD [] |>.map fun | .mk l n .. => ⟨.node l.id, (n.map (·.name)).getD 0⟩
 
-def variable_ (l : Syntax.Loc) (a : Option Syntax.Annotations) (pub : Bool) (n : Option Syntax.Ident) (t : Option Syntax.TypeExpr)
+def variable_ (way : String) (l : Syntax.Loc) (a : Option Syntax.Annotations) (pub : Bool) (n : Option Syntax.Ident) (t : Option Syntax.TypeExpr)
     (e : Option Syntax.Expr) : Var :=
   let first := e.map fun e => (rootOf e, expr k (rootOf e) e)
   let ty := ((typeOf k t).orElse fun _ => first.map (·.2.ty)).getD .void
-  { head := { loc := .node l.id, name := (n.map (·.name)).getD 0, pub, annotations := notes a }, piece := "", type := t.map (written k), ty
+  { head := { loc := .node l.id, name := (n.map (·.name)).getD 0, pub, annotations := notes a }, type := t.map (written k), ty
+    piece := way ++ (n.map (text ·.name)).getD ""
     start := if (notes a).any (·.id == id "late") then .late else .first, init := first.map fun (r, e) => (r, .mk e .same ty) }
+
+/-- The way to what stands in a class, by its key: behind `script` and the file. -/
+def way (key : String) : String := String.join (((key.splitOn ".").drop 2).map (· ++ "."))
 
 def param : Syntax.Param → Param
   | .mk l _ n t _ _ _ => ⟨.node l.id, (n.map (·.name)).getD 0, t.map (written k), (typeOf k t).getD .void⟩
@@ -161,20 +165,20 @@ def items (file : UInt32) (c : Class) (next : UInt32) : Nat → List Syntax.Item
       go { c with extends_ := some ⟨.node l.id, written k (.path p 0)⟩, base := (match typeOf k (some (.path p 0)) with
         | some (.cls b []) => b | _ => c.base) }
     | .var l a pub static n t _ e _ =>
-      let v := variable_ k l a pub n t e
+      let v := variable_ k (way c.key) l a pub n t e
       go (if static then { c with statics := c.statics ++ [v] } else { c with vars := c.vars ++ [v] })
-    | .const l a pub n t _ e => go { c with consts := c.consts ++ [variable_ k l a pub n t (some e)] }
+    | .const l a pub n t _ e => go { c with consts := c.consts ++ [variable_ k (way c.key) l a pub n t (some e)] }
     | .func l a pub static _ n _ (.present _ ps) t (some (.present b body)) =>
       let head : Head := { loc := .node l.id, name := (n.map (·.name)).getD 0, pub, annotations := notes a }
       let ret := (typeOf k t).getD .void
-      let f : Func := { head, piece := "", static, params := ps.map (param k), type := t.map (written k), ret, root := b.id,
+      let f : Func := { head, piece := way c.key ++ text head.name, static, params := ps.map (param k), type := t.map (written k), ret, root := b.id,
                         body := stmts k b.id ps.length body }
       go { c with funcs := c.funcs ++ [f] }
-    | .struct l a pub n _ (.present _ ms) =>
+    | .struct l a pub n' _ (.present _ ms) =>
       let fields := ms.filterMap fun
-        | .field l a n t _ e => some (variable_ k l a false n t e)
+        | .field l a n t _ e => some (variable_ k (way c.key ++ (n'.map (text ·.name)).getD "" ++ ".") l a false n t e)
         | _ => none
-      let head : Head := { loc := .node l.id, name := (n.map (·.name)).getD 0, pub, annotations := notes a }
+      let head : Head := { loc := .node l.id, name := (n'.map (·.name)).getD 0, pub, annotations := notes a }
       let s : Struct := { head, id := ⟨file, next⟩, key := s!"{c.key}.{text head.name}", outer := c.id, fields }
       let (c, cs, ss, next) := items file c (next + 1) fuel is
       (c, cs, s :: ss, next)
@@ -395,6 +399,11 @@ def several : List (List (B Syntax.Item)) := [named "Other" ++ [class_ (some "In
 #guard changed several (fun c => { c with key := if c.outer.isSome then "script.Inner" else c.key }) (fun s => s) == ["key"]
 #guard changed several (fun c => { c with key := "script.Hidden" }) (fun s => s) == ["1.3.1a"]
 #guard changed several (fun c => c) (fun s => { s with key := "script.S" }) == ["key"]
+#guard changed several (fun c => c) (fun s => { s with fields := s.fields.map fun f => { f with piece := "a" } }) == ["piece"]
+def nested : List (List (B Syntax.Item)) := [[class_ (some "Inner") [func "g" [] (ty "void") [], var "a" (some (ty "int")) none]]]
+#guard changed nested (fun c => c) (fun s => s) == []
+#guard changed nested (fun c => { c with funcs := c.funcs.map fun f => { f with piece := "g" } }) (fun s => s) == ["piece"]
+#guard changed nested (fun c => { c with statics := c.statics.map fun f => { f with piece := "" } }) (fun s => s) == ["piece"]
 #guard changed several (fun c => c) (fun s => { s with fields := s.fields.map fun f => { f with head := { f.head with pub := true } } }) == ["2.4.2"]
 
 def plain : Program := mirror { value := static } [source [x, main [print (nm "x")]]]
@@ -403,6 +412,6 @@ def told (p : Program) : List String := (p.report [source [x, main [print (nm "x
 #guard told { plain with names := (id "x", "count2") :: plain.names } == ["1.3.1a"]
 #guard told { plain with names := (0xFFFE0000, "x") :: plain.names } == ["1.3.1a"]
 #guard told { plain with names := plain.names.filter (·.2 != "Node") } == ["2.1.1.3"]
-#guard told { plain with names := plain.names.filter (·.2 != "x") } == ["1.4.1", "1.4.2"]
+#guard told { plain with names := plain.names.filter (·.2 != "x") } == ["1.4.1", "1.4.2", "piece"]
 
 end Meaning.Refused

@@ -25,7 +25,8 @@ open SyntaxKinds (BinaryOp)
 
 /-- §1.4.2 What is wrong: the rule, the file, and the number of the node in the source's tree of it.
 The rule `outside` says of a node that it names or is something left out, which is no breach. An
-item that is left out without a reason is the rule `left out`, and a wrong name in Core-E `key`. -/
+item that is left out without a reason is the rule `left out`, a wrong name of a class in Core-E
+`key`, and a wrong name for the places of errors `piece`. -/
 structure Breach where
   rule : String
   file : Nat
@@ -1138,6 +1139,19 @@ def Ctx.isKeyed (c : Ctx) : Bool :=
     | some _, none => false)
     && (c.P.structs.filter (·.outer == c.cls.id)).all fun s => s.key == behind c.cls.key s.head.name
 
+/-- §2.1.1.4 The names of the classes from the file's own to `c`, without that one. -/
+def Program.way (p : Program) : Nat → Class → Option (List String)
+  | 0, _ => none
+  | n + 1, c => match c.outer, c.name with
+    | none, _ => some []
+    | some o, some x => ((p.class? o).bind (p.way n)).map (· ++ [p.text x])
+    | some _, none => none
+
+/-- §4.1.3.1a Places of errors count within a piece, which is the way to its declaration from the class of the file. The rule
+`piece`. -/
+def Ctx.isPiece (c : Ctx) (loc : At) (inner : List String) (name : NameId) (piece : String) : List Breach :=
+  c.need "piece" loc (((c.P.way (c.P.classes.length + 1) c.cls).map (· ++ inner ++ [c.P.text name])).any (piece == ".".intercalate ·))
+
 /-- §2.1.1.3 §2.2.1 -/
 def Ctx.classIs (c : Ctx) : List Breach :=
   let k := c.cls
@@ -1155,6 +1169,8 @@ def Ctx.classIs (c : Ctx) : List Breach :=
     ++ c.need §"2.1.1.3" k.loc ((c.P.native (.script k.id)).any fun n => (engineClasses.lookup n).isSome)
     ++ c.need §"2.2.1" k.loc ((c.P.nouns k).map (·.1) ++ k.funcs.map (·.head.name)).Nodup
     ++ c.isNew ++ c.inTime
+    ++ (k.vars ++ k.statics ++ k.consts).flatMap (fun v => c.isPiece v.head.loc [] v.head.name v.piece)
+    ++ k.funcs.flatMap (fun f => c.isPiece f.head.loc [] f.head.name f.piece)
     ++ c.noted k.loc k.annotations .first false
     ++ k.vars.flatMap (fun v => c.variable v true ++ c.noted v.head.loc v.head.annotations v.start true
         ++ c.crosses v.head.annotations v.head.loc [v.ty] ++ shows v)
@@ -1174,7 +1190,7 @@ def Ctx.structIs (c : Ctx) (s : Struct) : List Breach :=
     ++ c.closed s.head.pub s.head.loc c.cls.id (s.fields.map (·.ty))
     ++ s.fields.flatMap fun f => c.variable f false ++ c.noted f.head.loc f.head.annotations f.start false
         ++ c.need §"2.1.2.1" f.head.loc (f.start == .first && f.head.annotations.isEmpty)
-        ++ c.need §"2.4.2" f.head.loc (!f.head.pub)
+        ++ c.need §"2.4.2" f.head.loc (!f.head.pub) ++ c.isPiece f.head.loc [c.P.text s.head.name] f.head.name f.piece
 
 /-! ## A program -/
 
