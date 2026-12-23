@@ -24,6 +24,14 @@ Examples for reading what has a name, and for calls with one signature (docs/spe
                                                 struct Crate: var item: Main; var count: int
                                                 const LIMIT: int = ...
                                                 var speed: int: set(v): ...
+                                                class Three: func _iter_init(state: Array) -> bool
+                                                    func _iter_next(state: Array) -> bool
+                                                    func _iter_get(state: Variant) -> int
+                                                interface Marked: var points: PackedVector2Array
+                                                    @readonly var fixed: PackedVector2Array
+                                                    var goal: Vector2
+                                                struct Bag: xs: Array[float]
+                                                static var level: int: get: ... set(v): ...
 
 `go d e goal` works `e` out in the code of the function `d`, and holds the code to
 `Check.Fit`. What the codes of errors are is in tests/front/diagnostics.txt.
@@ -37,7 +45,8 @@ def words : List String :=
   Front.words.toList ++ ["Base", "hp", "hurt", "n", "crit", "made", "total", "Main", "name", "other", "twin", "greet", "who", "pair",
     "a", "b", "many", "rest", "Pos", "x", "y", "Shape", "Dot", "Circle", "r", "done", "Hit", "area", "target", "Child", "sin", "abstract",
     "reflect", "nowhere", "z", "Dir", "Up", "Down", "maybe", "floats", "any_", "some_", "ages", "twins", "spot", "Crate", "item", "count",
-    "crate", "LIMIT", "speed", "v"]
+    "crate", "LIMIT", "speed", "v", "points", "size_only",
+    "Three", "state", "_iter_init", "_iter_next", "_iter_get", "Marked", "fixed", "goal", "Bag", "xs", "level"]
 
 /-- `any` and `some` are words of the language or of Lean. -/
 def w (s : String) : NameId := .ofNat (words.idxOf (if s = "some" then "some_" else if s = "any" then "any_" else s))
@@ -88,6 +97,17 @@ def decls : List (DeclId × Decl) :=
    (⟨2, 32⟩, { dn .var (2, 0) "crate" with typed := true }),
    (⟨2, 33⟩, { dn .const (2, 0) "LIMIT" with typed := true, init := true }),
    (⟨2, 34⟩, { dn .var (2, 0) "speed" with typed := true, setter := some .inline }),
+   (⟨2, 35⟩, dn .cls (2, 0) "Three"),
+   (⟨2, 36⟩, { dn .func (2, 35) "_iter_init" with body := true, params := [p "state"] }),
+   (⟨2, 37⟩, { dn .func (2, 35) "_iter_next" with body := true, params := [p "state"] }),
+   (⟨2, 38⟩, { dn .func (2, 35) "_iter_get" with body := true, params := [p "state"] }),
+   (⟨2, 39⟩, dn .iface (2, 0) "Marked"),
+   (⟨2, 40⟩, { dn .var (2, 39) "points" with typed := true }),
+   (⟨2, 41⟩, { dn .var (2, 39) "fixed" with typed := true, annotations := [Front.Word.readonly] }),
+   (⟨2, 42⟩, { dn .var (2, 39) "goal" with typed := true }),
+   (⟨2, 43⟩, dn .struct_ (2, 0) "Bag"),
+   (⟨2, 44⟩, { dn .field (2, 43) "xs" with typed := true }),
+   (⟨2, 45⟩, { dn .var (2, 0) "level" with typed := true, static := true, getter := some .inline, setter := some .inline }),
    (⟨3, 0⟩, { kind := .cls, parent := none, name := some (w "Child") }),
    (⟨3, 1⟩, { dn .func (3, 0) "hurt" with body := true, params := [p "n", p "crit" true] })]
 
@@ -95,6 +115,9 @@ def engine (s : String) : ClassRef := .engine (w s)
 def base : View := .cls (.script ⟨1, 0⟩) []
 def main : View := .cls (.script ⟨2, 0⟩) []
 def pos : View := .struct_ ⟨2, 4⟩ []
+def three : View := .cls (.script ⟨2, 35⟩) []
+def marked : View := .iface ⟨2, 39⟩ []
+def bag : View := .struct_ ⟨2, 43⟩ []
 def crate : View := .struct_ ⟨2, 29⟩ []
 def shape : View := .enum_ (.script ⟨2, 7⟩) []
 def hit : View := .iface ⟨2, 16⟩ []
@@ -112,6 +135,10 @@ def types : List ((DeclId × Front.Part) × View) :=
    ((⟨2, 24⟩, .value), .variant), ((⟨2, 25⟩, .value), .option (.array intT)), ((⟨2, 26⟩, .value), .dict strT intT), ((⟨2, 27⟩, .value), .array main),
    ((⟨2, 28⟩, .value), pos), ((⟨2, 30⟩, .value), main), ((⟨2, 31⟩, .value), intT), ((⟨2, 32⟩, .value), crate), ((⟨2, 33⟩, .value), intT),
    ((⟨2, 34⟩, .value), intT),
+   ((⟨2, 36⟩, .param 0), .builtin .bareArray), ((⟨2, 36⟩, .result), boolT), ((⟨2, 37⟩, .param 0), .builtin .bareArray), ((⟨2, 37⟩, .result), boolT),
+   ((⟨2, 38⟩, .param 0), .variant), ((⟨2, 38⟩, .result), intT),
+   ((⟨2, 40⟩, .value), .builtin .packedVector2Array), ((⟨2, 41⟩, .value), .builtin .packedVector2Array), ((⟨2, 42⟩, .value), .builtin .vector2),
+   ((⟨2, 44⟩, .value), .array fltT), ((⟨2, 45⟩, .value), intT),
    ((⟨3, 1⟩, .param 0), intT), ((⟨3, 1⟩, .param 1), boolT), ((⟨3, 1⟩, .result), intT)]
 
 def sin : HostFunc := { params := [{ name := 0, type := fltT }], result := fltT }
@@ -134,6 +161,10 @@ def fact : (f : Fact) → f.Ans
     else if c = engine "Node" then some { base := some (engine "Object"), depth := 1, create := some { params := [], result := .cls c [] } }
     else if c = engine "RefCounted" then some { base := some (engine "Object"), depth := 1, create := none }
     else none
+  | .hostMember (.cls c) m =>
+    let points : View := .builtin .packedVector2Array
+    if c = engine "Node" && m = w "points" then some (some c, .prop points (some points) none none none none)
+    else if c = engine "Node" && m = w "size_only" then some (some c, .prop points none none none none none) else none
   | .hostMember (.builtin .vector2) m => if m = w "x" || m = w "y" then some (none, .prop fltT (some fltT) none none none none) else none
   | f => (inferInstance : Inhabited f.Ans).default
 
@@ -153,7 +184,8 @@ def view : DeclView := ⟨fact, item⟩
 /-- `Main` is a RefCounted, so its values carry a holding. -/
 def weight : Ty → Emit.Weight
   | .option t => weight t
-  | t => if t = main.ty || t = hit.ty || t = crate.ty then { owns := true, object := true, seen := true } else Sample.weight t
+  | t => if t = main.ty || t = hit.ty || t = crate.ty || t = three.ty || t = marked.ty then { owns := true, object := true, seen := true }
+    else if t = bag.ty then { owns := true } else Sample.weight t
 
 def names : Names :=
   { Sample.names with

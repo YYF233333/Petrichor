@@ -454,6 +454,21 @@ private theorem full_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {ty : TyId}
   exact op_ok wrap hf hc rfl ih hs hw hfr hgen (forget_names c _) (fun hx => held_full hw hx a)
     (.pure x ty (opRef "Full" noRef) #[a]) (fun _ hn ht code => .full hc hk hn ht code) hend
 
+private theorem rep_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {t : TyId}
+    (hc : c.ctl = .exec (.rep t) l as) (ih : ∀ d, GenLt cx d c → GenOk cx d) : GenOk cx c := by
+  intro s ss ed s' hs hw _ hg
+  rw [exec_eq hc, gen.eq_def] at hg
+  dsimp only at hg
+  rw [← hc] at hg
+  obtain ⟨at_, h1⟩ := need_bind_ok hg
+  obtain ⟨none, h2⟩ := need_bind_ok h1
+  obtain rfl := List.isEmpty_iff.mp none
+  obtain ⟨x, u, hfr, hbody⟩ := bind_ok h2
+  obtain ⟨⟨ss', ed'⟩, z, hgen, hend⟩ := bind_ok hbody
+  exact op_ok wrap hf hc rfl ih hs hw hfr hgen (List.Subset.refl _) (fun _ => held_same hw x)
+    (.pure x (cx.sig.tyIdOf (.named "Type" #[t])) (opRef "type" noRef) #[])
+    (fun _ hn ht code => .rep hc (by simpa using at_) hn ht code) hend
+
 private theorem empty_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {ty : TyId}
     (hc : c.ctl = .exec (.empty ty) l as) (ih : ∀ d, GenLt cx d c → GenOk cx d) : GenOk cx c := by
   intro s ss ed t hs hw _ hg
@@ -613,6 +628,26 @@ private theorem prim_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {q : Prim}
     (.pure x (cx.sig.findTy q.sig.res) (primRef q) as.toArray)
     (fun _ hn hty code => .prim hc (by simpa using ht) hn hty code) hend
 
+private theorem row_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {id : UInt32}
+    (hc : c.ctl = .exec (.row id) l as) (ih : ∀ d, GenLt cx d c → GenOk cx d) : GenOk cx c := by
+  intro s ss ed t hs hw _ hg
+  rw [exec_eq hc, gen.eq_def] at hg
+  dsimp only at hg
+  rw [← hc] at hg
+  cases hr : cx.sig.prims[id.toNat]? with
+  | none => rw [hr] at hg; contradiction
+  | some r =>
+    simp only [hr] at hg
+    obtain ⟨at_, h1⟩ := need_bind_ok hg
+    obtain ⟨⟨⟩, w, ha, h2⟩ := bind_ok h1
+    obtain ⟨-, rfl⟩ := args_ok ha
+    obtain ⟨x, u, hfr, hbody⟩ := bind_ok h2
+    rw [emitStmt_eq] at hbody
+    obtain ⟨⟨ss', ed'⟩, z, hgen, hend⟩ := bind_ok hbody
+    exact op_ok wrap hf hc rfl ih hs hw hfr hgen (List.Subset.refl _) (fun _ => held_same hw x)
+      (.pure x r.result (rowRef r id) as.toArray)
+      (fun _ hn hty code => .row hc hr (by simpa using at_) hn hty code) hend
+
 private theorem swapIn_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {id : UInt32}
     (hc : c.ctl = .exec (.swapIn id) l as) (ih : ∀ d, GenLt cx d c → GenOk cx d) : GenOk cx c := by
   intro s ss ed t hs hw _ hg
@@ -675,6 +710,8 @@ theorem genOk_op_inline : GenStep Op1Cfg := by
   | exec o l as =>
     cases o with
     | prim q => exact prim_ok wrapChecks_ok gen_fresh hc ih
+    | row q => exact row_ok wrapChecks_ok gen_fresh hc ih
+    | rep t => exact rep_ok wrapChecks_ok gen_fresh hc ih
     | full ty => exact full_ok wrapChecks_ok gen_fresh hc ih
     | empty ty => exact empty_ok wrapChecks_ok gen_fresh hc ih
     | view ty => exact view_ok wrapChecks_ok gen_fresh hc ih
