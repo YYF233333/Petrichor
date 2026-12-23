@@ -48,22 +48,29 @@ def typeBy (why : Reason) (sc : Front.Scope) (void : Bool) (w : Written) : J σ 
 
 mutual
 
-/-- Every name with type arguments in a written type, and the arguments. -/
-def applied : Written → List (Written × List Written)
-  | .name .. | .preload .. | .value _ | .hole _ => []
-  | .member _ w _ | .option _ w => applied w
-  | .apply _ w args => (w, args) :: (applied w ++ appliedIn args)
-  | .func _ _ req opt rest ret => appliedIn req ++ appliedIn opt ++ appliedAt rest ++ appliedAt ret
+/-- `w` and every type that is written in it, each before its parts. -/
+def typesIn : Written → List Written
+  | w@(.name ..) | w@(.preload ..) | w@(.value _) | w@(.hole _) => [w]
+  | w@(.member _ o _) | w@(.option _ o) => w :: typesIn o
+  | w@(.apply _ o args) => w :: (typesIn o ++ writtenIn args)
+  | w@(.func _ _ req opt rest ret) => w :: (writtenIn req ++ writtenIn opt ++ writtenAt rest ++ writtenAt ret)
 
-def appliedIn : List Written → List (Written × List Written)
+def writtenIn : List Written → List Written
   | [] => []
-  | w :: ws => applied w ++ appliedIn ws
+  | w :: ws => typesIn w ++ writtenIn ws
 
-def appliedAt : Option Written → List (Written × List Written)
+def writtenAt : Option Written → List Written
   | none => []
-  | some w => applied w
+  | some w => typesIn w
 
 end
+
+/-- Every name with type arguments in a written type, and the arguments. -/
+def applied (w : Written) : List (Written × List Written) :=
+  (typesIn w).filterMap fun | .apply _ o args => some (o, args) | _ => none
+
+/-- The names in a written type that are looked up from where it stands. -/
+def roots (w : Written) : List NameId := (typesIn w).filterMap fun | .name _ n => some n | _ => none
 
 /-! ## Constraints -/
 
@@ -108,6 +115,8 @@ structure Spelt where
   why   : Reason
   scope : Front.Scope
   find  : Front.Find := .types
+  /-- The head of an inner class stands in the class around it too. -/
+  around : List DeclId := []
 
 /-- The type arguments `args` of `x`, each with the node where it is written. -/
 def meet (p : Piece) (Δ : Env) (x : Named) (args : List (UInt32 × Ty)) : J σ Unit := do
@@ -124,10 +133,62 @@ def meet (p : Piece) (Δ : Env) (x : Named) (args : List (UInt32 × Ty)) : J σ 
 /-- §2.7.2.1, §2.6.1, §3.6.2: the type arguments `args` of `of` keep every constraint, and the
 root of a scene is a `Node`. The errors stand at the arguments. -/
 def argsMeet_2_7_2_1 (at_ : Spelt) (Δ : Env) (of : Written) (args : List Written) : J σ Unit := do
-  let { piece := p, why, scope := sc, find } := at_
+  let { piece := p, why, scope := sc, find, .. } := at_
   match ← namedBy why sc find of with
   | x@(.decl ..) | x@.packedScene => meet p Δ x (← args.mapM fun w => return (w.at_, ← typeBy why sc false w))
   | _ => return
+
+/-- A step of a path: its node, the path up to there, and how it is looked up. -/
+structure PathStep where
+  node : UInt32
+  upTo : Written
+  find : Front.Find
+
+mutual
+
+/-- The paths in a written type, each from its first name on: its own first, which can be empty, and
+then those of its arguments. Whatever `find` is for the type itself, its arguments are types. -/
+def paths (find : Front.Find) : Written → List (List PathStep)
+  | w@(.name n _) | w@(.preload n _) => [[⟨n, w, find⟩]]
+  | w@(.member n o _) => match paths find o with
+    | own :: more => (own ++ [⟨n, w, find⟩]) :: more
+    | [] => [[⟨n, w, find⟩]]
+  | .option _ o => paths find o
+  | .apply _ o args => paths find o ++ pathsIn args
+  | .func _ _ req opt rest ret => [] :: (pathsIn req ++ pathsIn opt ++ pathsAt rest ++ pathsAt ret)
+  | .value _ | .hole _ => [[]]
+
+def pathsIn : List Written → List (List PathStep)
+  | [] => []
+  | w :: ws => paths .types w ++ pathsIn ws
+
+def pathsAt : Option Written → List (List PathStep)
+  | none => []
+  | some w => paths .types w
+
+end
+
+def symbolOf (at_ : Spelt) (s : PathStep) : J σ (Option Symbol) :=
+  looked at_.why (·.symbol at_.scope s.find s.upTo) fun m => Front.symbol_stays m at_.scope s.find s.upTo
+
+/-- What each name in a written type stands for, by its node. -/
+def symbolsOf (at_ : Spelt) (w : Written) : J σ (List (UInt32 × Symbol)) := do
+  return (← (paths at_.find w).flatten.mapM fun s => return (← symbolOf at_ s).map (s.node, ·)).filterMap id
+
+/-- §2.4.1: the place has the right to each step of the paths in a written type. What follows one that
+is refused is not looked at (§2.3.4). -/
+def rights_2_4_1 (at_ : Spelt) (w : Written) : J σ Unit :=
+  .each <| (paths at_.find w).map fun path => do
+    for s in path do
+      if let some (.decl d) ← symbolOf at_ s then
+        if let some e ← decl? d then
+          if let some n := e.name then
+            mayName_2_4_1 { piece := at_.piece, decl := at_.scope.decl, self := false } s.node n d e at_.around
+
+/-- What has to hold of a type wherever it is written, beside that its names are there: the place may
+use them, and each type argument keeps the constraints of what it is for. -/
+def spelt (at_ : Spelt) (Δ : Env) (w : Written) : List (J σ Unit) :=
+  rights_2_4_1 at_ w :: (applied w).map fun (of, args) => argsMeet_2_7_2_1 at_ Δ of args
 
 /-! ## Two constraints of one parameter -/
 
@@ -179,39 +240,43 @@ def constraints_2_7_3_1 (d : DeclId) (Δ : Env) (h : Head) : J σ Unit :=
 
 /-! Every type that the head of `d` writes, with where it is written. -/
 
-def writtenBounds (d : DeclId) (h : Head) : List (Spelt × Written) :=
-  (DeclView.writtenBounds h.typeParams).flatten.map fun w => (⟨.decl d, .item (.params d), { decl := d }, .types⟩, w)
+/-- Of the head of a class what stands around it. -/
+def outside (e : Decl) : List DeclId := if e.kind == .cls then e.parent.toList else []
 
-def writtenBase (d : DeclId) (h : Head) : List (Spelt × Written) :=
+def writtenBounds (d : DeclId) (e : Decl) (h : Head) : List (Spelt × Written) :=
+  (DeclView.writtenBounds h.typeParams).flatten.map fun w =>
+    ({ piece := .decl d, why := .item (.params d), scope := { decl := d }, around := outside e }, w)
+
+def writtenBase (d : DeclId) (e : Decl) (h : Head) : List (Spelt × Written) :=
   (DeclView.writtenBase h.extends_).toList.map fun w =>
-    (⟨.decl d, .item (.base d), { decl := d, under := some d }, .types⟩, w)
+    ({ piece := .decl d, why := .item (.base d), scope := { decl := d, under := some d }, around := outside e }, w)
 
 /-- Of a class those after `implements`, of an interface those after `extends`. -/
 def writtenIfaces (d : DeclId) (e : Decl) (h : Head) : List (Spelt × Written) :=
   let i : Item := if e.kind == .iface then .iface d else .cls d
-  (Written.ofTypes h.interfaces).map fun w => (⟨.decl d, .item i, { decl := d }, .types⟩, w)
+  (Written.ofTypes h.interfaces).map fun w =>
+    ({ piece := .decl d, why := .item i, scope := { decl := d }, around := outside e }, w)
 
 /-- The type of each part. The initializer of a constant is one if the constant names a type
 (§2.3.7), and stands in a tree of its own. Then `named`. -/
 def writtenParts (d : DeclId) (e : Decl) (h : Head) (pre : NameId) (named : Bool) : List (Spelt × Written) :=
   (e.parts.filterMap fun p => (h.typeOf p).map fun t =>
-    (⟨.decl d, .item (.type d p), { decl := d }, .types⟩, .ofType t)) ++
+    ({ piece := .decl d, why := .item (.type d p), scope := { decl := d } }, .ofType t)) ++
   (if named then h.init.toList else []).map fun x =>
-    (⟨.body ⟨d, .init⟩, .item (.alias d none), { decl := d }, .all⟩, .ofExpr pre x)
+    ({ piece := .body ⟨d, .init⟩, why := .item (.alias d none), scope := { decl := d }, find := .all }, .ofExpr pre x)
 
 def written (d : DeclId) (e : Decl) (h : Head) (pre : NameId) (named : Bool) : List (Spelt × Written) :=
-  writtenBounds d h ++ writtenBase d h ++ writtenIfaces d e h ++ writtenParts d e h pre named
+  writtenBounds d e h ++ writtenBase d e h ++ writtenIfaces d e h ++ writtenParts d e h pre named
 
 /-- The constant `d` names a type. -/
 def isAlias (d : DeclId) (e : Decl) : J σ Bool := if e.kind == .const then isType d e else pure false
 
-/-- What is wrong with the constraints in the head of `d`. -/
+/-- What is wrong with the types in the head of `d`. -/
 def heads (d : DeclId) (e : Decl) (h : Head) : J σ Unit := do
   let Δ ← scopeEnv d
   let named ← isAlias d e
   .each <| constraints_2_7_3_1 d Δ h ::
-    (written d e h Front.Word.preload named).flatMap fun (at_, w) => (applied w).map fun (of, args) =>
-      argsMeet_2_7_2_1 at_ Δ of args
+    (written d e h Front.Word.preload named).flatMap fun (at_, w) => spelt at_ Δ w
 
 end
 

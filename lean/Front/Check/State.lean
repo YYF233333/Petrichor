@@ -601,6 +601,11 @@ def tells (j : Judge St Unit) : Step where
   run v s := (k (f s)).run v s
   keeps h l := by rw [same l]; exact (k _).keeps h l
 
+/-- By a fact. -/
+@[inline] def byFact (f : Front.Fact) (k : f.Ans → Step) : Step where
+  run v s := (k (v.fact f)).run v s
+  keeps h l := by rw [h.facts]; exact (k _).keeps h l
+
 /-! ### Flow -/
 
 /-- The code is under no key. -/

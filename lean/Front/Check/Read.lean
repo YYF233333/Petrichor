@@ -355,6 +355,12 @@ def asValue (c : Cx) (n : UInt32) (t : Thing) (next : List Link) : Judge St (Opt
       return some { type, load := .of (Builtin.Host.asValue k x type.ty) }
     | .host _ _ (.method _) | .global _ (.utility _) | .language _ => Check.unwritten "functions" (c.at_ n)
     | .new _ => Check.unwritten "classes" (c.at_ n)
+    | .type (.decl d []) =>
+      -- The class of a file is its script (§2.3 point 5).
+      if next.isEmpty && (← decl? d).any (fun e => e.kind == .cls && e.parent.isNone) then
+        let script : View := .cls (.engine Front.Word.Script) []
+        return some { type := script, load := .free (Builtin.preloaded script.ty (← .fact (.path d.file))) }
+      else table t next
     | t => table t next
 
 /-! ## Its code -/
@@ -420,7 +426,7 @@ def noValue (c : Cx) (n : UInt32) (t : Thing) : Judge St Empty := do
   match t with
   | .decl .. => .refuse .noValue (c.at_ n)
   | .type (.decl d []) => match ← decl? d with
-    -- A class is its script (§2.3.7).
+    -- A class in a file is a script too (§2.3 point 5).
     | some { kind := .cls, .. } => Check.unwritten "classes" (c.at_ n)
     | _ => .refuse .noValue (c.at_ n)
   | .type (.decl d (_ :: _)) => match ← decl? d with

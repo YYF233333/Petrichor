@@ -515,7 +515,7 @@ def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
   | .overload ts true => s!"Several forms of this take {listed (ts.map (v.shownTy v.near))} equally well."
   | .overload ts false => s!"No form of this takes {listed (ts.map (v.shownTy v.near))}."
   | .needsTypeArgs ns => s!"Nothing here tells what {listed (ns.map v.text)} {if ns.length == 1 then "is" else "are"}. Write the types, as in \"Stack[int].new()\" or \"make[int]()\"."
-  | .abstractNew n => s!"{nameOf v n} is @abstract, so no object of it can be created."
+  | .abstractNew t => s!"{typeOf v t} is @abstract, so no object of it can be created."
   | .bindLengths =>
     "After this bind, the rest can take several numbers of arguments. Write the function type that is meant, or use a lambda."
   | .awaitPlace => "\"await\" can only stand in an async function."

@@ -92,6 +92,11 @@ structure Decl where
   annotations : List NameId := []
   deriving DecidableEq, Repr, Inhabited
 
+/-- The functions that each class has for itself (§2.2 point 2): `_init` for its objects, and
+`_static_init` for the class. A variable of the name is one like any other. -/
+def Decl.isInit (e : Decl) : Bool := e.kind == .func && e.name == some Word._init
+def Decl.isStaticInit (e : Decl) : Bool := e.kind == .func && e.name == some Word._static_init
+
 /-! ## Values -/
 
 /-- A value as far as it is known before the program runs: a constant's
@@ -1084,19 +1089,19 @@ types and the cases of an anonymous enum. A member that is not `pub` is listed
 as well, since it still takes the name; `pub := false` says that it serves no
 interface.
 
-Not listed: `_init` and `_static_init`, which every class has of its own
-(§2.2); type parameters (§2.2); declarations without a name. A name
+Not listed: the functions `_init` and `_static_init`, which every class has of its
+own (§2.2); type parameters (§2.2); declarations without a name. A name
 declared twice counts as its first declaration. -/
 
 /-- The names of `d` itself. -/
 def scriptNames (d : DeclId) : List NameId :=
   let own := (v.fact (.members d)).flatMap fun m =>
     match v.decl? m with
-    | some { name := some n, .. } => [n]
+    | some e@{ name := some n, .. } => if e.isInit || e.isStaticInit then [] else [n]
     -- The cases of an anonymous enum are names of the class.
     | some { kind := .enum_, name := none, .. } => (v.membersOf m .case).map (·.1)
     | _ => []
-  own.eraseDups.filter fun n => n != Word._init && n != Word._static_init
+  own.eraseDups
 
 /-- The class `d` or a script class above it declares the method `n` as `pub`,
 so that every method overriding it is public too (§2.4). `depth` bounds the

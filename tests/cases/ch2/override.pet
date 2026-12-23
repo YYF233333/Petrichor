@@ -190,6 +190,24 @@ class LeftOutWrongly extends Base:
 		return A.new()  #! mismatch at `A.new()`
 
 
+#> 2.2.2a: each class has its own `_init` and `_static_init`, but a variable of the name is one like any other
+class HasField:
+	var _init: int = 0  #! inherited at `_init`
+	var _static_init: int = 0
+
+class HasFieldToo extends HasField:
+	var _init: int = 0  #! inherited at `_init`
+	var _static_init: int = 0  #! inherited at `_static_init`
+
+class HasInit:
+	func _init() -> void: pass
+	static func _static_init() -> void: pass
+
+class HasInitToo extends HasInit:
+	func _init() -> void: pass
+	static func _static_init() -> void: pass
+
+
 #> 2.6.3.3a 2.6.3.3b: `super` calls the method above and is nothing else
 class Supers extends Base:
 	func gives() -> B:

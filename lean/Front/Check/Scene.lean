@@ -399,7 +399,7 @@ def refusal (d : DeclId) (e : Decl) (native : NameId) : J σ (Option (Mount × L
   if !(← paramsAt d).isEmpty then return some (.generic, there)
   let own ← nativeOf (← walkBound) (.script d)
   if !(← below [] (.cls (.engine native) []) (.cls (.engine own) [])) then return some (.base own native, there)
-  if let some (i, _) ← nearestInit Front.Word._init (← walkBound) (.script d) [] then
+  if let some (i, _) ← nearestInit (← walkBound) (.script d) [] then
     if (← decl? i).any (·.params.any fun p => !p.optional && !p.rest) then
       return some (.init, [.code (← placeOf i)])
   if native == own then return none

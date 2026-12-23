@@ -390,6 +390,20 @@ theorem types_stays (sc : Scope) (void : Bool) : ∀ xs, Stays (v.types sc void 
 
 end
 
+theorem symbol_stays (sc : Scope) (find : Find) (t : Written) : Stays (v.symbol sc find t) (w.symbol sc find t) := by
+  have of {a b : Option Meaning} (k : Known a b) : Stays (DeclView.symbol.of a) (DeclView.symbol.of b) := by
+    rcases k with ⟨r, rfl⟩ | rfl
+    · exact .inl ⟨r, _root_.rfl⟩
+    · exact .rfl
+  unfold DeclView.symbol
+  split
+  · exact of (meaning_known h ..)
+  · refine .bind (resolve_stays h sc find _) fun x => ?_
+    rw [← whole_same h.facts]
+    exact .bind .rfl fun t => of (typeMeaning_known h ..)
+  · rw [h.facts]; exact .rfl
+  · exact .rfl
+
 theorem typeAt_stays (sc : Scope) (void : Bool) (x : Written) : Stays (v.typeAt sc void x) (w.typeAt sc void x) := by
   unfold DeclView.typeAt
   exact (resolve_stays h sc .types x).bind fun y => by rw [← whole_same h.facts]; exact .rfl

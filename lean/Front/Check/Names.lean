@@ -298,6 +298,15 @@ where
       climb (fun c => ofFacts (publicHere · n c) fun _ _ f => by simp only [publicHere, DeclView.decl?, f]) (← walkBound) m
     | _ => return false
 
+/-- §2.4.1: the place `p` has the right to what it names at the node `at_`, the declaration `d`, or
+one of `others` has it. Every step of a path comes here, in an expression by `Member.use` and in a
+written type by `rights_2_4_1`. -/
+def mayName_2_4_1 (p : Site) (at_ : UInt32) (n : NameId) (d : DeclId) (e : Decl) (others : List DeclId := []) : J σ Unit := do
+  if ← mayUse p d then return
+  for o in others do
+    if ← mayUse { p with decl := o } d then return
+  .refuse (.notPub n) ⟨p.piece, .name at_⟩ [.code ⟨.decl d, if e.name.isSome then .name 0 else .node 0⟩]
+
 /-- Lets `p` use what it has found, or says why not. -/
 def Member.use (p : Site) (at_ : UInt32) (n : NameId) : Member → J σ Thing
   | .host o m => match m with
@@ -306,8 +315,8 @@ def Member.use (p : Site) (at_ : UInt32) (n : NameId) : Member → J σ Thing
     | .unknown => .refuse (.unknownMember n o) ⟨p.piece, .name at_⟩
     | m => return .host (.cls o) n m
   | .script d e args => do
-    if ← mayUse p d then thingOf d e args
-    else   .refuse (.notPub n) ⟨p.piece, .name at_⟩ [.code ⟨.decl d, if e.name.isSome then .name 0 else .node 0⟩]
+    mayName_2_4_1 p at_ n d e
+    thingOf d e args
 
 /-- What a declaration around the place has under `n`: its own type parameters, and a
 class or struct its members. `inner`: it is the one that the code belongs to; of the
@@ -529,10 +538,10 @@ where
 
 /-- The nearest `_init` of the scripts' classes from `c` up, with its owner's
 arguments (§2.4 point 1), and where the scripts end. -/
-def nearestInit (init : NameId) (k : Nat) (c : ClassRef) (args : List View) : J σ (Option (DeclId × List View)) :=
+def nearestInit (k : Nat) (c : ClassRef) (args : List View) : J σ (Option (DeclId × List View)) :=
   ascend (fun args d _ => do
-      match ← ownMember d init with
-      | some (m, _) => return .done (some (m, args))
+      match ← ownMember d Front.Word._init with
+      | some (m, e) => return if e.isInit then .done (some (m, args)) else .on args
       | none => return .on args)
     baseArgs (fun _ _ => pure none) k args c []
 
@@ -623,11 +632,10 @@ where
         | some (o, m) => (Member.host (o.getD c) m).use p at_ n
         | none => lacks (some (.cls c (args.map TyN.ty)))
       else
-        match ← nearestInit Front.Word._init (← walkBound) c args with
-        | none => return .new { cls := c, args, init := none }
-        | some (m, as) =>
-          if ← mayUse p m then return .new { cls := c, args, init := some (m, as) }
-          else .refuse (.notPub n) ⟨p.piece, .name at_⟩ [.code ⟨.decl m, .name 0⟩]
+        let init ← nearestInit (← walkBound) c args
+        if let some (m, _) := init then
+          if let some e ← decl? m then mayName_2_4_1 p at_ n m e
+        return .new { cls := c, args, init }
 
 /-! ### `super` -/
 

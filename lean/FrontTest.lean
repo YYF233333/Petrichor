@@ -325,7 +325,7 @@ def below (H : Hier) (b : ClassRef) : Nat → ClassRef → Bool
 `D ≤ Base`. -/
 def castThenN (v : DeclView) : Option View :=
   match v.meaning { decl := sA } .all (nameOf "D"), v.meaning { decl := sA } .types (nameOf "Base") with
-  | some (.named (.decl d [])), some (.named (.decl b [])) =>
+  | some (.named (.decl d []) _), some (.named (.decl b []) _) =>
     if below v.hier (.script b) 8 (.script d) then v.item (.type baseN .value) else none
   | _, _ => none
 
