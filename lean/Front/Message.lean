@@ -595,6 +595,8 @@ def Diag.text (view : DeclView) (d : Diag) : String :=
     s!"{d.issue.text v o d.also}{if fixed then "" else " Write \"async\" before \"func\"."}"
   | .code ⟨.body _, _⟩, .noMember n (some t@(.cls (.engine _) _)) =>
     s!"{typeOf v t} has no {nameOf v n}. If it is one of your own classes, test for that first, as in \"if x is Player:\"."
+  | .code _, .noMember n (some t@(.func true ..)) =>
+    s!"{typeOf v t} has no {nameOf v n}. Put it in a function that is not async, as in \"(func(): load().detach()).call_deferred()\"."
   | .code p, i => i.text v p.piece.owner d.also
   | at_, i => i.savedText v at_ d.also
 

@@ -45,7 +45,7 @@ def methods (receiver : Ty) (n : NameId) (around : Around := {}) : List Entry :=
     | .builtin .bareDict => under Table.bareDictMethods n
     | .builtin .string => under Table.textMethods n
     | .builtin .bareCallable => ofCallable n
-    | .signal _ ps => ofSignal ps n around
+    | .signal _ ps => ofSignal ps n
     | .task r => ofTask r n around
     | .packedScene t => ofScene t n
     | .func .. => ofFunction receiver n around.argument
