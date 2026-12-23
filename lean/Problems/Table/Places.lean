@@ -41,6 +41,13 @@ def aPos (n : Nat) : Expr :=
 #guard is [] .void [put 1 (nm 2 "speed") (int 3)]
 #guard is [] .void [put 1 (nm 2 "speed") (int 3) .plusEqual]
 
+-- The same behind an interface, unless it has the property as `@readonly`, and for a static property.
+#guard is [marked, vec] .void [put 1 (on 2 (x 3) [dot 4 "goal"]) (y 5)]
+#guard is [marked] .void [put 1 (on 2 (x 3) [dot 4 "goal", dot 5 "x"]) (zero 6) .plusEqual]
+#guard errs [marked] .void [put 1 (on 2 (x 3) [dot 4 "fixed"]) (on 5 (x 6) [dot 7 "points"])] [("not_writable", 2)]
+#guard is [] .void [put 1 (nm 2 "level") (int 3) .plusEqual]
+#guard is [] .void [put 1 (on 2 (nm 3 "Main") [dot 4 "level"]) (nm 5 "level")]
+
 /-! ## What cannot be written (§3.5.5 point 1) -/
 
 #guard errs [] .void [put 1 (nm 2 "LIMIT") (int 3)] [("not_writable", 2)]
@@ -58,6 +65,11 @@ def aPos (n : Nat) : Expr :=
 #guard errs [] .void [put 1 (on 2 (nm 3 "ages") [at_ 4 (int 5)]) (int 6)] [("mismatch", 5)]
 #guard is [] .void [put 1 (on 2 (nm 3 "ages") [at_ 4 (str 5)]) (int 6) .plusEqual]
 #guard is [] .void [put 1 (on 2 (nm 3 "floats") [at_ 4 (int 5)]) (zero 6) .starEqual]
+-- A name behind the dot is a key, unless a method has it (§3.5.2).
+#guard is [] .void [put 1 (on 2 (nm 3 "ages") [dot 4 "x"]) (int 6)]
+#guard is [] .void [put 1 (on 2 (nm 3 "ages") [dot 4 "x"]) (int 6) .plusEqual]
+#guard is [.dict .variant intT] .void [put 1 (on 2 (x 3) [dot 4 "x"]) (int 6)]
+#guard errs [.dict intT intT] .void [put 1 (on 2 (x 3) [dot 4 "x"]) (int 6)] [("mismatch", 4)]
 -- A struct is made anew, and goes to where it was: a local, a member, an element.
 #guard is [pos] .void [put 1 (on 2 (x 3) [dot 4 "x"]) (zero 5)]
 #guard is [] .void [put 1 (on 2 (nm 3 "spot") [dot 4 "x"]) (zero 5) .plusEqual]
@@ -79,6 +91,37 @@ def aPos (n : Nat) : Expr :=
 -- if x != None: x += 1. The old value is an `int`, and what is written an `int?` again.
 #guard func [opt intT] .void [if_ 10 (isSome 13 (x 15)) [put 16 (x 17) (int 18) .plusEqual, do_ (x 19)]] [17, 19] = (.a .void, [some intT, some (opt intT)])
 
+/-! ## Parts of what a test has shown (§3.7.1 point 4, §4.3.2 point 2) -/
+
+-- if x != None: x.x = 1.0; x. It is a `Pos` still, and in `x` stands a `Pos?`.
+#guard func [opt pos] .void [if_ 10 (isSome 13 (x 15)) [put 16 (on 17 (x 18) [dot 19 "x"]) (zero 20), do_ (x 21)]] [18, 21] = (.a .void, [some pos, some pos])
+-- The same with a struct that holds an object, which the code keeps beside `x`.
+#guard func [opt crate, main] .void
+  [if_ 10 (isSome 13 (x 15)) [put 16 (on 17 (x 18) [dot 19 "item"]) (y 20), do_ (x 21), put 22 (on 23 (x 24) [dot 25 "count"]) (int 26) .plusEqual, do_ (x 27)]] [21, 27]
+  = (.a .void, [some crate, some crate])
+#guard is [opt crate, main, boolT] .void
+  [if_ 10 (isSome 13 (x 15)) [if_ 30 (z 33) [put 16 (on 17 (x 18) [dot 19 "item"]) (y 20)], do_ (x 21)], set_ 40 "x" (.literal (l 42) .none)]
+
+/-! ## Methods that change what they are called on (§3.5.5 point 2, §4.3.2 point 3) -/
+
+/-- `e.append(a)` -/
+def append (n : Nat) (e : Expr) (ls : List Link) (a : Expr) : Stmt := do_ (on n e (ls ++ [dot (n + 5) "append", call (n + 6) [arg a]]))
+-- floats.append(1.0): shared, and it changes where it is. x.points.append(y): a copy, which goes back.
+#guard is [] .void [append 1 (nm 2 "floats") [] (zero 8)]
+#guard is [base, vec] .void [append 1 (x 2) [dot 3 "points"] (y 8)]
+#guard is [.builtin .packedVector2Array, vec] .void [append 1 (x 2) [] (y 8)]
+#guard errs [base, vec] .void [append 1 (x 2) [dot 3 "size_only"] (y 8)] [("not_writable", 3)]
+-- const a = [0.0]; a.append(0.0). What a variable got from it can be asked for that, and fails later.
+#guard errs [] .void [const_ 1 "a" (.array (l 2) [zero 3]), append 4 (nm 5 "a") [] (zero 8)] [("not_writable", 5)]
+#guard errs [] .void [const_ 1 "a" (.array (l 2) [zero 3]), put 4 (on 5 (nm 6 "a") [at_ 7 (int 8)]) (zero 9)] [("not_writable", 6)]
+#guard is [] .void [const_ 1 "a" (.array (l 2) [zero 3]), var_ 4 "b" (nm 5 "a"), append 6 (nm 7 "b") [] (zero 8)]
+-- An interface can have both kinds, so its property has to be one that can be set.
+#guard is [marked, vec] .void [append 1 (x 2) [dot 3 "points"] (y 8)]
+#guard is [marked, vec] .void [put 1 (on 2 (x 3) [dot 4 "points", at_ 5 (int 6)]) (y 7)]
+#guard is [marked] .void [put 1 (on 2 (x 3) [dot 4 "points", at_ 5 (int 6), dot 7 "x"]) (zero 8) .plusEqual]
+#guard errs [marked, vec] .void [append 1 (x 2) [dot 3 "fixed"] (y 8)] [("not_writable", 3)]
+#guard errs [marked, vec] .void [put 1 (on 2 (x 3) [dot 4 "fixed", at_ 5 (int 6)]) (y 7)] [("not_writable", 2)]
+
 /-! ## The order (§4.3.1, §4.3.2) -/
 
 -- x = y: the old object goes at once. x.item = y: what held it goes with it.
@@ -87,9 +130,10 @@ def aPos (n : Nat) : Expr :=
 
 -- crate.count += 1: the new `Crate` moves to where the old one was. What is copied is the `item` that
 -- both have.
-def copies (t : View) (ss : List Stmt) (what : String) : Nat :=
-  let text := ((written [t] .void (body .void ss)).1.print.splitOn "contract f").getD 1 ""
+def copies' (ts : List View) (ss : List Stmt) (what : String) : Nat :=
+  let text := ((written ts .void (body .void ss)).1.print.splitOn "contract f").getD 1 ""
   (text.splitOn s!"value.copy[{what}]").length - 1
+def copies (t : View) (ss : List Stmt) (what : String) : Nat := copies' [t] ss what
 #guard copies intT [put 1 (on 2 (nm 3 "crate") [dot 4 "count"]) (int 5) .plusEqual] "Script2_29" = 0
 #guard copies intT [put 1 (on 2 (nm 3 "crate") [dot 4 "count"]) (int 5) .plusEqual] "Script2_0" = 1
 

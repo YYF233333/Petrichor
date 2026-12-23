@@ -382,7 +382,7 @@ def signal (c s : NameId) (type : Ty) : Form [.cls (.engine c) []] type :=
 `Callable(x, "m")` with the signature `F`. So it equals one that GDScript has, and does not keep the
 object (§4.2.3 point 1). -/
 def asValue (c m : NameId) (F : Ty) : Form [.cls (.engine c) []] F :=
-  .row (ps := [object]) (fun N => request N (.num (.num `func.method.engine c.toNat) m.toNat) [] [0]
+  .row (ps := [object]) (fun N => request N (.num (.num `func.method.engine c.toNat) m.toNat) [] [0] { tag := "made" }
       (needs := fun _ => [.mk "" [.read (Library.rt_object_alive_family N) [.arg 0]] "ObjectFreed"])
       (text := fun _ => s!"func.method.engine.{N.host (.engine c)}.{N.field m}"))
     (.cons (asObject _ (.arg 0)) .nil)

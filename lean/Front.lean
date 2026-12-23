@@ -56,6 +56,7 @@ import Front.Check.Loop
 import Front.Check.Test
 import Front.Check.Flow
 import Front.Check.Place
+import Front.Check.Each
 import Front.Check.Written
 import Front.Check.Engine
 import Front.Check.ByName
@@ -74,6 +75,7 @@ import Front.Check.Initial
 import Front.Check.Body
 import Front.Check.Brackets
 import Front.Check.Project
+import Front.Check.Unit
 import Front.Check.Entry
 import Front.Check.Lookup
 import Front.Check.Host

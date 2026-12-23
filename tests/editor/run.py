@@ -13,7 +13,8 @@ projects are put together as real_projects() in tests/compiler/front/project_fil
 the converted scripts of tests/compiler/syntax-inputs, and of the original in thirdparty (or in
 the folder that PETRICHOR_ORIGINALS names) everything but the scripts that were converted. The
 tests take a file that a script names to be there; the editor rightly reports one that is
-missing.
+missing. It also reads every scene of theirs, and of a project of random scenes, by itself and
+from the engine (src/adapter/editor/scene_compare.h), and no node or connection may differ.
 
 Each project is copied to build/editor-projects with the libraries that `scons library
 target=editor` built, and the editor runs headless. It has the priority of whoever starts this:
@@ -92,6 +93,16 @@ def missing(project, line):
     return named and not os.path.exists(os.path.join(project, named.group(1)))
 
 
+def same_scenes(name, project):
+    with open(os.path.join(project, "scenes.txt"), encoding="utf-8") as file:
+        *lines, count = file.read().splitlines()
+    nodes = [line for line in lines if ": node: " in line]
+    for line in nodes:
+        print(f"{name}: {line}")
+    print(f"{name}: {count}")
+    return not nodes
+
+
 def reports(godot):
     different = 0
     for name, original in REAL.items():
@@ -114,7 +125,13 @@ def reports(godot):
         for line in sorted(set(found) - set(expected)):
             print(f"{name}: only in the editor: {line}")
         print(f"{name}: exit {code}, {len(found)} reports, and {len(lines) - len(found)} of missing files")
-        different += code != 0 or set(expected) != set(found)
+        same = same_scenes(name, project)
+        different += code != 0 or set(expected) != set(found) or not same
+    scenes = os.path.join(ROOT, "build", "editor-projects", "random")
+    shutil.rmtree(scenes, ignore_errors=True)
+    subprocess.run([sys.executable, os.path.join(ROOT, "tests", "compiler", "front", "random_scenes.py"), scenes, "1", "40"], check=True)
+    code = run(godot, scenes, "--reports")
+    different += not same_scenes("random", scenes) or code != 0
     return int(different > 0)
 
 

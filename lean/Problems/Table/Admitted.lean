@@ -73,7 +73,7 @@ def member (n : Nat) (e : Expr) (s : String) : Expr := .postfix (l n) e [dot (n 
 -- maybe = x
 #guard says [intT] .void [set_ 1 "maybe" (x 3)] = "admitted"
 -- return x + y, of floats
-#guard says [fltT, fltT] fltT [ret 1 (plus 2 (x 3) (y 4))] = "subset/pending in : prim addFloat: not implemented yet"
+#guard says [fltT, fltT] fltT [ret 1 (plus 2 (x 3) (y 4))] = "admitted"
 #guard says [strT] strT [ret 1 (x 2)] = "admitted"
 -- greet("a")
 #guard says [] .void [do_ (Lives.greet 10)] =

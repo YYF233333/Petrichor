@@ -621,6 +621,9 @@ inductive Part where
 inductive ConstAns where
   | failed
   | value (v : ConstVal)
+  /-- The default of a struct's field that is no constant. That is no error, unless a constant
+  uses the default (§3.6.3 point 1). -/
+  | loose
   deriving Inhabited
 
 /- What a body is of its owner. -/

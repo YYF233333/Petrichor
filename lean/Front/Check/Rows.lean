@@ -11,7 +11,9 @@ A row is found by a word and the number of the declaration, and gets its name fr
 - `func` the entry of a function, `new` that which creates an instance of a class;
 - `call`, `get`, `set` the slot of a method or an accessor, which a call through a class or an
   interface goes to;
-- `alive` whether the binding of an object still holds;
+- `getter`, `setter` the entry of an accessor, which a static property goes to;
+- `alive` whether the binding of an object still holds, `shares` whether it keeps what a property
+  of an interface gives;
 - `signal` the request that takes a signal from an object;
 - `func.static` and `func.method` before one of `func`, `new` and `call` the request that makes a
   value of that function.
@@ -61,6 +63,11 @@ def member (x c : DeclId) (C t : Ty) : Family :=
 
 def static (x : DeclId) (t : Ty) : Family := .mk (key `static x) [] [] t .readWrite true [] [] (some "SlotEmpty")
 
+/-- `rt.shares`: the object keeps the container that it gives for the property `x` of the interface `C`.
+Otherwise it gives a copy (§4.3.2 point 3). -/
+def shares (N : Names) (x : DeclId) (C : Ty) {on : Ty} : Row [on] (.builtin .bool) :=
+  reading N (key `shares x) fun _ => .mk (key `shares x) [] [C] (.builtin .bool) .read true [] [] (some "BindingTerminated")
+
 /-- What is known before the program runs, and nothing writes. -/
 def constant (x : DeclId) (t : Ty) : Family := .mk (key `static x) [] [] t .read true [] [] (some "SlotEmpty")
 
@@ -101,6 +108,10 @@ def make (ps : List Ty) (t : Ty) (tag : String) : Row ps t :=
 def signal (s : DeclId) (C t : Ty) (N : Names) : Row [receiver N C] t :=
   request N (key `signal s) [] [0]
 
+/-- An instance of the class `C`, whose variables are all still empty (§5.1.2). -/
+def instance_ (C : Ty) (N : Names) : Row [] C :=
+  request N `object.new [C] [] { yields := true, fails := true, types := [C], tag := "made" }
+
 /-- The instance is complete: its fields are looked at, and it goes to the program (§5.1.2). -/
 def deliver (C : Ty) (N : Names) : Row [C] C :=
   request N `object.deliver [C] [] { yields := true, fails := true } (moves := true)
@@ -125,16 +136,22 @@ inductive Way where
   /-- What the class of the receiver has in this slot of the class or interface `c`, whose
   objects have the type `C`. -/
   | slot (what : Lean.Name) (c : DeclId) (C : Ty)
+  /-- What stands in the property itself as its `get` or `set`, where that is static. -/
+  | accessor (what : Lean.Name)
   /-- The entry that creates an instance, which counts as no call of its own (§4.1.3). -/
   | create
-  /-- The entry that gives a field its default. -/
+  /-- The entry that gives a field its default, or a variable its first value. -/
   | default
+  /-- An entry that only the program itself enters, to create an instance or to initialize a class.
+  It counts as no call either. -/
+  | part (what : Lean.Name)
 
 def Way.key : Way → DeclId → Lean.Name
   | .entry, d => Rows.key `func d
-  | .slot what .., d => Rows.key what d
+  | .slot what .., d | .accessor what, d => Rows.key what d
   | .create, d => Rows.key `new d
   | .default, d => Rows.key `default d
+  | .part what, d => Rows.key what d
 
 /-- The contract of the function `d`, entered this way. `recv` is the type that the receiver has
 there. -/
@@ -156,7 +173,7 @@ def contract (d : DeclId) (way : Way) (recv : Option Ty) (s : Sig) (N : Names) :
       let nothing := w.tables.types[r.toNat]? == some (.tuple #[])
       let (i, contracts) := w.tables.contracts.get key fun _ =>
         { name := N.row (way.key d), typeParams := #[], inputs := (first ++ recv ++ args).toArray, outputs := if nothing then #[] else #[r]
-          delta := some !(way matches .create), thread := none, version := none, slot := way matches .slot .., pres
+          delta := some !(way matches .create | .part _), thread := none, version := none, slot := way matches .slot .., pres
           exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩], effects := #[] }
       -- A call counts, and raises an error where there are too many (§4.1.3 point 1).
       (i, { w with tables := { w.tables with contracts }.raised "CallDepth" })
@@ -180,7 +197,7 @@ Taking one runs nothing. Who calls it later goes to the entry or the slot by its
 
 /-- The static function `d`, or `C.new`: one value, however often it is taken (§4.2.3 point 3). -/
 def function (d : DeclId) (way : Way) (s : Sig) (F : Ty) (N : Names) : Row [] F :=
-  request N (`func.static ++ way.key d) [] [] (text := fun _ => "func.static." ++ N.row (way.key d))
+  request N (`func.static ++ way.key d) [] [] { tag := "made" } (text := fun _ => "func.static." ++ N.row (way.key d))
     (enters := some do let _ ← contract d way none s N; return N.row (way.key d))
 
 /-- The method `d` of an object, which has it in the slot of the class or interface `c`, whose
@@ -188,7 +205,12 @@ objects have the type `C`: one value for each object and what stands in its slot
 keep the object (§4.2.3 point 1). -/
 def method (d c : DeclId) (C : Ty) (s : Sig) (F : Ty) (N : Names) : Row [receiver N C] F :=
   let way : Way := .slot `call c C
-  request N (`func.method ++ way.key d) [] [0] (needs := fun _ => [alive c C]) (text := fun _ => "func.method." ++ N.row (way.key d))
+  request N (`func.method ++ way.key d) [] [0] { tag := "made" } (needs := fun _ => [alive c C]) (text := fun _ => "func.method." ++ N.row (way.key d))
     (enters := some do let _ ← contract d way (some (receiver N C)) s N; return N.row (way.key d))
+
+/-- A function value of its own each time: of the entry `name`, whose first operands it keeps, values
+of the types `ps`, and lends to each call (§4.2.3 point 4). -/
+def closure (key : Lean.Name) (name : String) (ps : List Ty) (F : Ty) (N : Names) : Row ps F :=
+  request N (`func.new ++ key) [] [] { tag := "made" } (text := fun _ => "func.new." ++ name) (enters := some (pure name))
 
 end Check.Rows

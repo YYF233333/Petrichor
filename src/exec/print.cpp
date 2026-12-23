@@ -320,6 +320,10 @@ struct Printer {
 		return a.program.call_pres.empty() ? "" : "call direct" + pres(a.program.call_pres);
 	}
 
+	std::string prim(const PrimDecl &q) const {
+		return "prim " + s(q.name) + type_args(q.targs) + "(" + types(q.params) + ") -> " + ty(q.result) + pres(q.pres);
+	}
+
 	std::string program() const {
 		const Program &p = a.program;
 		std::string out;
@@ -330,7 +334,7 @@ struct Printer {
 			out += type_decl(d) + "\n";
 		}
 		for (const PrimDecl &q : p.prims) {
-			out += "prim " + s(q.name) + type_args(q.targs) + "(" + types(q.params) + ") -> " + ty(q.result) + pres(q.pres) + "\n";
+			out += prim(q) + "\n";
 		}
 		for (const Storage &st : p.storages) {
 			out += storage(st) + "\n";
@@ -495,6 +499,10 @@ std::string print_type(const Artifact &p_artifact, TyId p_type) {
 
 std::string print_loc(const Artifact &p_artifact, const Loc &p_loc) {
 	return Printer{ p_artifact }.loc(p_loc);
+}
+
+std::string print_prim(const Artifact &p_artifact, uint32_t p_prim) {
+	return Printer{ p_artifact }.prim(p_artifact.program.prims[p_prim]);
 }
 
 std::string print_storage(const Artifact &p_artifact, uint32_t p_storage) {

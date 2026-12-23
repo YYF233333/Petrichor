@@ -70,6 +70,10 @@ public:
 	std::shared_ptr<const ResourceInfo> resource(base::FileId p_path, const base::Fingerprint &p_content) const;
 	std::shared_ptr<const scene::SceneModel> scene_model(base::FileId p_path, const std::string &p_embedded, const base::Fingerprint &p_content) const;
 
+	// How many answers have come so far. A state (project/state.h) that has missed one keeps
+	// waiting for it, as its facts do not change: with another number a new state is due.
+	uint64_t count() const;
+
 	void put_foreign_members(std::shared_ptr<const ForeignMembers> p_members);
 	void put_resource(base::FileId p_path, const base::Fingerprint &p_content, std::shared_ptr<const ResourceInfo> p_info);
 	void put_scene_model(std::shared_ptr<const scene::SceneModel> p_model);
@@ -89,6 +93,7 @@ private:
 		size_t operator()(const Key &p_key) const;
 	};
 	mutable std::mutex mutex_;
+	uint64_t count_ = 0;
 	std::unordered_map<Key, std::shared_ptr<const ForeignMembers>, KeyHash> foreign_;
 	std::unordered_map<Key, std::shared_ptr<const ResourceInfo>, KeyHash> resources_;
 	std::unordered_map<Key, std::shared_ptr<const scene::SceneModel>, KeyHash> scenes_;

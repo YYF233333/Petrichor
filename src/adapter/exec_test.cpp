@@ -7,6 +7,7 @@
 
 #ifdef TOOLS_ENABLED
 #include "adapter/editor/editor_project.h"
+#include "adapter/editor/scene_compare.h"
 
 #include <godot_cpp/classes/engine.hpp>
 #endif
@@ -42,6 +43,7 @@ void PetExecTest::_bind_methods() {
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("admit_core_e", "text"), &PetExecTest::admit_core_e);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("check_project"), &PetExecTest::check_project);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("hold_checks", "hold"), &PetExecTest::hold_checks);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("compare_scenes"), &PetExecTest::compare_scenes);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("log_tasks", "log"), &PetExecTest::log_tasks);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("task_log"), &PetExecTest::task_log);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("last_report"), &PetExecTest::last_report);
@@ -94,6 +96,14 @@ void PetExecTest::hold_checks(bool p_hold) {
 	if (EditorProject *project = Engine::get_singleton()->is_editor_hint() ? EditorProject::get() : nullptr) {
 		project->hold_checks(p_hold);
 	}
+#endif
+}
+
+PackedStringArray PetExecTest::compare_scenes() {
+#ifdef TOOLS_ENABLED
+	return petrichor::compare_scenes();
+#else
+	return PackedStringArray();
 #endif
 }
 

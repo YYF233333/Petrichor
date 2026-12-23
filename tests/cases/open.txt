@@ -1,0 +1,15 @@
+# What the checker still gets wrong in the cases. Made by `python tests/cases/run.py --accept`.
+elsewhere | ch1/refused | not_type | print(a[n](1))
+elsewhere | ch2/type-names | type_args | var c: Ints[int]
+elsewhere | ch5/refused | not_writable | print(Node.new(multiplayer = api))
+elsewhere | ch6/project/main | mismatch | UNIT.instantiate(speed = "fast")
+missed | ch3/relations | cycle | static var pong := ping.call()
+too much | ch3/infer | no_operator | print(c.call(1) + 1)
+too much | ch3/settling | mismatch | takes_int(f.call())
+too much | ch3/settling | mismatch | takes_int(f.call())
+too much | ch5/scenes/main | named_arg | EMPTY.instantiate(rank = Guard.Rank.LOW)
+too much | ch5/scenes/main | named_arg | ENEMY.instantiate(target = at)
+too much | ch5/scenes/main | named_arg | enemy.instantiate(target = at)
+too much | ch6/project/ignoring | mismatch | if get_node("/root/Config").volume > 1:
+too much | ch6/project/main | named_arg | UNIT.instantiate(speed = 3)
+too much | ch6/shared | mismatch | print(told.is_connected(with_more))

@@ -76,12 +76,12 @@ private theorem reply_facts {p : Program} {idx : Nat} (hs : checkSigma p = .ok (
     (hr : p.requests[r.toNat]? = some rq) (hy : rq.replies[idx]? = some y) :
     (rq.replies.toList.map Reply.tag).Nodup ∧
     (y.kind ≠ .normal → y.payload.size = 1 ∧ p.ownPos y.payload = #[]) := by
-  obtain ⟨_, _, keys, _, _, _, _, _, _, marks⟩ := sigma_rows hs
+  have ⟨keys, marks⟩ := And.intro (sigma_rows hs).keys (sigma_rows hs).marks
   have hr' := (Array.getElem?_eq_some_iff.mp hr).choose
   have hi := (Array.getElem?_eq_some_iff.mp hy).choose
   constructor
   · simp only [checkKeys, Except.bind_unit_ok] at keys
-    obtain ⟨_, _, _, _, _, _, _, _, reqs, _⟩ := keys
+    obtain ⟨_, _, _, _, _, _, _, _, _, reqs, _⟩ := keys
     have ht := forIdx_ok reqs _ hr'
     simp only [hr, Option.getD_some, reqKeys] at ht
     apply tags_nodup
