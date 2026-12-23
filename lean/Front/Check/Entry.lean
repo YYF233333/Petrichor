@@ -94,6 +94,10 @@ structure Entry where
   least : Nat
   result : List Ty → Ty
   asks : List Ask := []
+  /-- Its operands have these types as they are, and nothing is made one of them for it:
+  `int(v)` is for a Variant, and no `Vector2` becomes one there. Only `null` does, which has no
+  type of its own. -/
+  exact : Bool := false
   /-- It changes its receiver: not one that comes from a `const`, and a packed array has to be
   written back (§3.5.5). -/
   changes : Bool := false
