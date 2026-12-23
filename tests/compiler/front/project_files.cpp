@@ -119,6 +119,15 @@ std::shared_ptr<const snapshot::Snapshot> snapshot_of(const FileBytes &p_files, 
 		file.kind = p_kind;
 		file.text = std::move(p_text);
 		builder.set_resource(file.path, { p_type, "" });
+		if (!file.text && (p_kind == FileKind::TextScene || p_kind == FileKind::BinaryScene || p_kind == FileKind::TextResource || p_kind == FileKind::BinaryResource)) {
+			// Without an engine nothing reads a binary file, or one that is only taken to be there.
+			const auto model = std::make_shared<compiler::scene::SceneModel>();
+			model->key.path = file.path;
+			model->content = file.fingerprint();
+			model->origin = compiler::scene::Origin::Engine;
+			model->diagnostics.push_back({ base::Severity::Error, { file.path, file.fingerprint(), {} }, "Not read.", "", "", {} });
+			builder.set_scene_model(model);
+		}
 		builder.set_file(std::move(file));
 	};
 	std::set<std::string> named;
@@ -173,6 +182,9 @@ Transcript ProjectFiles::transcript() const {
 	decls().questions(questions);
 	facts().parts().names->questions(questions);
 	facts().parts().host->questions(questions);
+	for (const uint32_t file : facts().parts().scenes->files()) {
+		questions.push_back({ F::Saved{ file } });
+	}
 	for (const outline::Script &script : decls().scripts()) {
 		for (const std::string &text : strings_in(*script.tree)) {
 			questions.push_back({ F::Resource{ script.outline->file.index(), text } });
@@ -183,7 +195,7 @@ Transcript ProjectFiles::transcript() const {
 	std::set<wire::Bytes> seen;
 	for (const F &question : questions) {
 		Answered answered{ question, {} };
-		// Without scenes and scripts of other languages nothing has to be fetched.
+		// Without scripts of other languages nothing has to be fetched.
 		facts().answer(question, NoItems(), answered.answer);
 		const bool nothing = question.kind() == F::Kind::Resource && answered.answer == missing;
 		if (!nothing && seen.insert(wire::encode(question)).second) {

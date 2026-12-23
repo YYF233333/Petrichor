@@ -4,6 +4,7 @@
 
 #include <cstdlib>
 #include <fstream>
+#include <map>
 #include <sstream>
 
 using namespace petrichor::tests;
@@ -12,35 +13,22 @@ namespace {
 
 const std::filesystem::path PROJECTS = "tests/front/projects";
 
-class NoItems final : public petrichor::compiler::front::Items {
+// What the items of a sample were worked out to.
+class KnownItems final : public petrichor::compiler::front::Items {
 public:
-	const wire::Bytes *find(const wire::Item &) const override { return nullptr; }
-};
-
-// Whether the answer needs the facts about scenes.
-bool of_scenes(const Answered &p_answered) {
-	const wire::Fact &fact = std::get<wire::Fact>(p_answered.question);
-	switch (fact.kind()) {
-		case wire::Fact::Kind::Nodes:
-		case wire::Fact::Kind::Sharers:
-		case wire::Fact::Kind::Saved:
-			return true;
-		case wire::Fact::Kind::Autoloads: {
-			std::vector<wire::Autoload> autoloads;
-			bool found = !wire::decode(p_answered.answer, autoloads);
-			for (const wire::Autoload &autoload : autoloads) {
-				found = found || autoload.resource.if_is<wire::Resource::Scene>();
-			}
-			return found;
+	explicit KnownItems(const Transcript &p_transcript) {
+		for (const Answered &answered : p_transcript.items) {
+			answers_.emplace(wire::encode(std::get<wire::Item>(answered.question)), answered.answer);
 		}
-		case wire::Fact::Kind::Resource: {
-			wire::Resource resource;
-			return wire::decode(p_answered.answer, resource) && resource.if_is<wire::Resource::Scene>();
-		}
-		default:
-			return false;
 	}
-}
+	const wire::Bytes *find(const wire::Item &p_item) const override {
+		const auto found = answers_.find(wire::encode(p_item));
+		return found == answers_.end() ? nullptr : &found->second;
+	}
+
+private:
+	std::map<wire::Bytes, wire::Bytes> answers_;
+};
 
 std::string words_of(const wire::Bytes &p_bytes) {
 	std::ostringstream text;
@@ -71,7 +59,6 @@ TEST_CASE("the facts of the sample projects are those worked out by hand") {
 		return;
 	}
 	int compared = 0;
-	int left_out = 0;
 	for (const auto &entry : std::filesystem::directory_iterator(PROJECTS)) {
 		const std::string name = entry.path().filename().string();
 		CAPTURE(name);
@@ -82,13 +69,10 @@ TEST_CASE("the facts of the sample projects are those worked out by hand") {
 		}
 		const ProjectFiles project(entry.path(), {}, &*expected);
 		CHECK(project.numbered());
+		const KnownItems items(*expected);
 		for (const Answered &answered : expected->facts) {
-			if (of_scenes(answered)) {
-				left_out++;
-				continue;
-			}
 			wire::Bytes bytes;
-			CHECK_FALSE(project.facts().answer(std::get<wire::Fact>(answered.question), NoItems(), bytes));
+			CHECK_FALSE(project.facts().answer(std::get<wire::Fact>(answered.question), items, bytes));
 			const std::string question = words_of(wire::encode(answered.question));
 			CAPTURE(question);
 			CHECK(words_of(bytes) == words_of(answered.answer));
@@ -98,7 +82,7 @@ TEST_CASE("the facts of the sample projects are those worked out by hand") {
 			write_file(*folder / (name + ".transcript"), project.transcript().encode());
 		}
 	}
-	MESSAGE(compared << " facts compared, " << left_out << " about scenes left out");
+	MESSAGE(compared << " facts compared");
 }
 
 TEST_CASE("a project that takes over the tables of another one has the same facts") {

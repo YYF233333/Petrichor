@@ -59,7 +59,7 @@ def reported(program, library):
                 f.write(f"project {name}\n".encode())
                 for path, text in files.items():
                     f.write(f"file {len(text)} {path}\n".encode() + text + b"\n")
-        out = subprocess.run([program, into, library], capture_output=True)
+        out = subprocess.run([program.resolve(), into, library.resolve()], capture_output=True, cwd=ROOT)
     if out.returncode:
         raise SystemExit(f"{program}: exit code {out.returncode} {out.stderr.decode(errors='replace')}")
     for row in out.stdout.decode().split("\n"):
