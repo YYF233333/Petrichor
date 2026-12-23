@@ -22,50 +22,28 @@ local infixr:60 " ≫ " => Step.seq
 
 /-! ## What stands at the beginning -/
 
-/-- A parameter: its name, the block that it belongs to by its node (§2.3.2), and its type. -/
-structure Input where
-  name : Option NameId
-  node : UInt32
-  type : Judge St View
-
-def inputLocal (x : NameId) (node : UInt32) (t : Known View) : Local :=
-  { decl := { name := x, kind := .param, node, block := node }, type := t, constant := .error (.syntax node), alias := .ok none }
-
-/-- The parameters as locals, each a variable of the code. The entry has its own copies (§8.2.2), so
-nobody else can take them away. -/
-def Step.inputs (N : Names) (xs : List Input) : Step where
-  run v s := xs.foldl (init := s) fun s x =>
-    let (t, ds) := x.type.run v s
-    let (val, s) := s.emit (match t with
-      | .ok t => do
-        let i ← N.id t.ty
-        let y ← modifyGet (·.fresh ((x.name.map N.field).getD "p") i)
-        return some ⟨t.ty, .ofVar t.ty y i⟩
-      | .error _ => pure none : W (Option Any))
-    match x.name with
-    | none => s.say ds
-    | some n => (s.declare (inputLocal n x.node t)
-        { empty := .ok false, held := .ok {} } val).say ds
-  keeps {v w s t} h l := by
-    induction xs generalizing s t with
-    | nil => exact l
-    | cons x xs ih =>
-      simp only [List.foldl_cons]
-      refine ih ?_
-      cases x.name with
-      | none => exact (l.emit _ _).say (x.type.quiet h l)
-      | some n =>
-        have k : Local.Le (inputLocal n x.node (x.type.run v s).1) (inputLocal n x.node (x.type.run w t).1) :=
-          ⟨rfl, fun _ e => x.type.known h l e, fun _ e => e, fun _ e => e⟩
-        exact St.Le.say (St.Le.declare (l.emit _ _) k (fun _ e => e) (fun _ e => e) _ _) (x.type.quiet h l)
-
 /-- The value of `self` for the code of an entry, which has it as an operand (§4.3.1 point 3). -/
 def Cx.withSelf (c : Cx) : W Cx := do
   if !c.site.self then return c
   let t := Rows.receiver c.N c.view.ty
   let i ← c.N.id t
   let x ← modifyGet (·.fresh "self" i)
-  return { c with self := some ⟨t, .ofVar t x i⟩ }
+  return { c with self := some ⟨t, .ofVar t x i⟩, kept := ← c.N.id c.view.ty }
+
+/-- What the entry of a body is called. The defaults of parameters and annotations have none. -/
+def entryOf (d : DeclId) : CoreK.Role → Lean.Name
+  | .func => Rows.key `func d
+  | .getter => Rows.key `getter d
+  | .setter => Rows.key `setter d
+  | .init => Rows.key `default d
+  | .default _ | .annotation _ => .anonymous
+
+/-- What a body mentions. -/
+def mentions : (r : CoreK.Role) → r.Tree → List Syntax.Mention
+  | .func, t | .getter, t => Syntax.Mention.block t []
+  | .setter, (ps, t) => Syntax.Mention.params ps (Syntax.Mention.block t [])
+  | .init, t | .default _, t => Syntax.Mention.expr t []
+  | .annotation _, _ => []
 
 /-! ## Each kind of body -/
 
@@ -121,7 +99,8 @@ def bodyStep (c : Cx) (d : DeclId) (e : Decl) (at_ : Place) : (r : CoreK.Role) �
 def runBody (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (code : Emit.Writer) : St :=
   match v.decl? b.owner, (scopeEnv (σ := Unit) b.owner).run v () with
   | some e, (.ok Δ, _) =>
-    let c := Cx.of v N (.body b) b.owner Δ
+    let c := { Cx.of v N (.body b) b.owner Δ with
+      entry := entryOf b.owner b.role, lambdas := fun _ => Syntax.Mention.lambdas (mentions b.role t) }
     let (c, code) := (do
       let i ← modifyGet fun w => let (c, tables) := w.tables.named "Ctx"; (c, { w with tables })
       let ctx ← modifyGet (·.fresh "ctx" i)
