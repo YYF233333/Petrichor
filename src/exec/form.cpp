@@ -3,7 +3,6 @@
 #include "exec/print.h"
 
 #include <algorithm>
-#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -281,6 +280,15 @@ public:
 					f.like = x.args[0];
 					return f;
 				}
+				const bool array = name == "Array" && x.args.size() == 1;
+				const bool table = name == "Dictionary" && x.args.size() == 2;
+				for (const width::EngineType &e : width::ENGINE_TYPES) {
+					if (name == e.name && (x.args.empty() || array || table)) {
+						f.holds = e.held;
+						f.engine = x.args.empty() ? e.number : 0;
+						return plain(array ? ValueKind::ARRAY : (table ? ValueKind::DICTIONARY : ValueKind::ENGINE), e.slots);
+					}
+				}
 				if (x.args.empty()) {
 					static const std::pair<const char *, std::pair<ValueKind, uint32_t>> SCALARS[] = {
 						{ "int", { ValueKind::INT, width::INT } },
@@ -292,16 +300,6 @@ public:
 					for (const auto &[scalar, form] : SCALARS) {
 						if (name == scalar) {
 							return plain(form.first, form.second);
-						}
-					}
-					// By number of GDExtensionVariantType.
-					static const std::tuple<const char *, uint8_t, uint32_t> ENGINE[] = {
-						{ "Vector2", uint8_t(5), width::VECTOR2 },
-					};
-					for (const auto &[text, number, slots] : ENGINE) {
-						if (name == text) {
-							f.engine = number;
-							return plain(ValueKind::ENGINE, slots);
 						}
 					}
 					if (name == "bool") {

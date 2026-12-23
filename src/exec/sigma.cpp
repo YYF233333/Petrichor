@@ -111,7 +111,7 @@ struct Checker {
 	bool row(SigmaRow::Table p_table, const std::string &p_name, const std::string &p_line, const std::vector<k::TyId> &p_types) {
 		const std::optional<ops::SigmaName> found = ops::find_sigma_name(p_name);
 		if (!found) {
-			return fail(p_line, "the run time has no " + p_name);
+			return engine.binds(p_name) || fail(p_line, "the run time has no " + p_name);
 		}
 		if (!found->row) {
 			// An engine method's request.
@@ -119,7 +119,7 @@ struct Checker {
 			const std::vector<std::string> lines = p_table == SigmaRow::Table::REQUEST ? engine.method_lines(found->argument, type) : std::vector<std::string>();
 			if (lines.empty()) {
 				const std::string method(found->argument);
-				return fail(p_line, type.empty() ? "this engine has no method " + method + " that the run time calls" : method + " takes or gives a " + type + ", which does not cross between the run time and the engine yet");
+				return fail(p_line, type.empty() ? "this engine has no method " + method + " that the run time calls" : method + " takes or gives a " + type + ", which does not cross between the run time and the engine");
 			}
 			for (const std::string &line : lines) {
 				if (line == p_line) {

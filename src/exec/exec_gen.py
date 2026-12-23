@@ -32,11 +32,15 @@ def prims(rows_path, out_path):
 
 
 def widths(table_path, out_path):
-    rows = []
+    rows, types = [], []
     with open(table_path, encoding="utf-8") as file:
         for number, line in enumerate(file, 1):
             line = line.split("#")[0].strip()
-            if line:
+            if line.startswith("engine "):
+                m = re.fullmatch(r"engine +(\w+) +(\d+) +(\d+)(?:/(\d+))?( +held)?", line)
+                assert m, f"{table_path}:{number}: a type of the engine is NAME NUMBER SLOTS[/SLOTS] [held]"
+                types.append((m[1], int(m[2]), int(m[3]), int(m[4] or m[3]), bool(m[5])))
+            elif line:
                 kind, slots, _ = line.split(None, 2)
                 assert slots.isdigit(), f"{table_path}:{number}: the width is a number of slots"
                 rows.append((kind, int(slots)))
@@ -46,7 +50,15 @@ def widths(table_path, out_path):
         for kind, slots in rows:
             name = re.sub(r"(?<=[a-z])([A-Z])", r"_\1", kind).upper()
             out.write(f"constexpr uint32_t {name} = {slots};\n")
-        out.write("\n} // namespace petrichor::exec::width\n")
+        out.write("\n// The engine's own types, by their number in GDExtensionVariantType.\n")
+        out.write("struct EngineType {\n\tconst char *name;\n\tuint8_t number;\n\tuint32_t slots;\n\tbool held; // A value carries a holding.\n};\n")
+        for double in (True, False):
+            out.write("#ifdef REAL_T_IS_DOUBLE\n" if double else "#else\n")
+            out.write("constexpr EngineType ENGINE_TYPES[] = {\n")
+            for name, number, single, wide, held in types:
+                out.write(f'\t{{ "{name}", {number}, {wide if double else single}, {str(held).lower()} }},\n')
+            out.write("};\n")
+        out.write("#endif\n\n} // namespace petrichor::exec::width\n")
 
 
 if __name__ == "__main__":

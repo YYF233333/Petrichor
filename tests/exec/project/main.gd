@@ -167,7 +167,7 @@ func sigma() -> void:
 	OS.add_logger(errors)
 	var uncrossed := artifact("exec/k/sigma/uncrossed")
 	OS.remove_logger(errors)
-	check(uncrossed == null and "Node.set_name takes or gives a StringName" in "".join(errors.codes), "a method with a StringName is refused by that name: %s" % [errors.codes])
+	check(uncrossed == null and "GDExtensionManager.load_extension_from_function takes or gives a pointer" in "".join(errors.codes), "a method with a pointer is refused as such: %s" % [errors.codes])
 
 
 # spec §4.1.3: the call that would enter layer 1025 fails where it is made.
