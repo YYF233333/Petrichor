@@ -999,13 +999,14 @@ def loadCfg (cx : LCx) (c : Cfg) (t : TyId) (ps : List VarId) : Cfg :=
   { c with ctl := .ret (ps.map .var), loans := if cx.sig.owns t then c.loans.add ps (some .slot) else c.loans }
 
 /-- After `view(ty)` of `a` into `x`. Where `ty` carries a holding, the
-operand's moves to `x`. An `Unowned` has none and rests on what `a` does. -/
+operand's moves to `x`, which has one on nothing if the operand's type carries
+none. An `Unowned` has none and rests on what `a` does. -/
 def viewCfg (cx : LCx) (c : Cfg) (ty : TyId) (x : VarId) (a : Atom) : Cfg :=
   let own := cx.sig.owns ty
   { c with
     ctl := .ret [.var x]
     gam := if own then forget c.gam (movedVars c.held [a]) else c.gam
-    held := if own then fullHeld c.held x a else c.held
+    held := if own then (if heldVar c.held a then fullHeld c.held x a else c.held ++ [(c.lvl, x)]) else c.held
     loans := if own then c.loans else c.loans.add [x] (lenderOf c a) }
 
 /-- Of the payload `ps` of an arm of a `case`, of types `tys`, what is only lent. It
@@ -1385,25 +1386,31 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
   | .exec (.load s) l as => do
     let some sto := cx.sig.storages[s.toNat]? | throw "no storage"
     needArgs cx as sto.locators.toList (List.range sto.locators.size) s!"load {sto.name}" (slot := true)
-    let some k := sto.empty | throw s!"load {sto.name}: Σ③ names no error for an Empty slot"
-    let ⟨r, _hq⟩ ← raiser cx k
     let rt := loadTy cx.sig s
     need (rt != noRef) "Empty+ of the slot content is not declared"
     let x ← fresh "t" rt
-    -- `Full` goes on with the content; `Empty` is the family's error at the op's site.
+    -- `Full` goes on with the content. `Empty` is the family's error at the op's site, or
+    -- goes on with a zero.
     let ct := cx.sig.lentTy sto.content
     let got ← openBlock cx "got" c [ct]
     let got := { got with borrows := if cx.sig.owns sto.content then got.payload.map ({ var := ·, lender := .slot }) else [] }
     fill got (loadCfg cx c sto.content got.payload) (← gen cx (loadCfg cx c sto.content got.payload))
-    let bad ← openBlock cx "bad" c []
-    fill bad { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
+    let empty ← (match sto.empty with
+      | some k => do
+        let ⟨r, _hq⟩ ← raiser cx k
+        let bad ← openBlock cx "bad" c []
+        fill bad { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
+        pure { block := bad.block, args := #[] }
+      | none => do
+        let some zero := (cx.sig.kindOf sto.content).zero | throw s!"load {sto.name}: Σ③ names no error for an Empty slot"
+        pure { block := got.block, args := #[.lit zero] } : GenM Target)
     let z ← fresh "o" ct
     let bads ← (← raisers cx (opChecks cx (.load s) as)).mapM fun ⟨(f, r), _hq⟩ => do
       let bad ← openBlock cx "bad" c []
       fill bad { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
       pure (f, bad.block)
     wrapChecks cx c bads [] ([.load x rt (opRef sto.name s sto.targs) as.toArray],
-      .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := bad.block, args := #[] } },
+      .case (.var x) #[{ tag := "Empty", binds := #[], target := empty },
         { tag := "Full", binds := #[z], target := { block := got.block, args := #[.var z] } }])
   | .exec (.view ty) _ as => do
     let [a] := as | throw "view takes one value"
@@ -1413,9 +1420,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       | .unowned b => cx.sig.sub (cx.sig.deref at_) b
       | _ => false) "view: the value's type is not below it, or carries a holding that would be lost"
     need (!cx.sig.owns at_ || heldVar c.held a) "view: the value lost its holding"
-    -- Theorem 2 has no types of values, which would show that such a value has
-    -- nothing to release.
-    need (!cx.sig.owns ty || cx.sig.owns at_) "view: a holding for a value without one: not implemented yet"
+    need (a matches .var _) "view takes a variable"
     let x ← fresh "t" ty
     let (ss, ed) ← gen cx (viewCfg cx c ty x a)
     return (.pure x ty (opRef "view" noRef) #[a] :: ss, ed)
@@ -1668,6 +1673,23 @@ decreasing_by
 
 /-! ## Entries and programs -/
 
+/-- Each variable that a block's parameter or a statement of `ke` defines has the
+type there that the generator gave it. -/
+def typedAs (ke : Entry) (tys : Array TyId) : Bool :=
+  let ds := defSites ke
+  (List.range ds.size).all fun i =>
+    let d := ds[i]?.getD .none
+    match d with
+    | .param .. | .stmt .. => varTyAt ke d == tys[i]?.getD noRef
+    | _ => true
+
+/-- Where a parameter or a statement of `ke` defines `x`, it does so at the type `T x`. -/
+def TypesOk (ke : Entry) (T : VarId → TyId) : Prop :=
+  ∀ x, match siteOf (defSites ke) x with
+    | .param b k => varTyAt ke (.param b k) = T x
+    | .stmt b i => varTyAt ke (.stmt b i) = T x
+    | _ => True
+
 def lowerEntry (p : EProgram) (e : EEntry) : Except String Entry := do
   let some c := p.sigma.contractOf e.name | throw s!"no contract for {e.name}"
   unless e.params.map (·.2) == c.inputs.toList && e.outputs == c.outputs.toList do
@@ -1692,7 +1714,9 @@ def lowerEntry (p : EProgram) (e : EEntry) : Except String Entry := do
     -- would keep the initial bindings alive throughout generation.
     setBlock b0 (← typed xs) [] (← gen cx c0)
   let ((), s) ← go.run {}
-  return { name := e.name, typeParams := #[], inputs := c.inputs, outputs := c.outputs, blocks := s.blocks, vars := s.names }
+  let ke : Entry := { name := e.name, typeParams := #[], inputs := c.inputs, outputs := c.outputs, blocks := s.blocks, vars := s.names }
+  unless typedAs ke s.tys do throw s!"{e.name}: a variable has another type where it is defined"
+  return ke
 
 /-- The Core-E program and its Core-K lowering, or the first rule it breaks. -/
 def lowerChecked (p : EProgram) : Except String Program := do

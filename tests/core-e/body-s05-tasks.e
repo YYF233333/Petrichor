@@ -12,6 +12,7 @@ request task.start.script.Tasks.first_node(Ctx, script.Tasks) borrow [1] yields 
 request task.start.script.Tasks.wait_frames(Ctx, script.Tasks) borrow [1] yields { started(Task[()]) failed(Fault) fault }
 request task.detach(Task, script.Tasks) borrow [0, 1] { done() failed(Fault) fault }
 request task.release(Task) take [0] yields releases { done() }
+request value.drop[Object](Object) take [0] yields releases { done() }
 request task.wait_signal.SceneTree.node_added(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[Node]) failed(Fault) fault }
 request task.wait_signal.SceneTree.process_frame(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }
 request engine.call.Node.get_tree(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(SceneTree) null(Fault) fault }

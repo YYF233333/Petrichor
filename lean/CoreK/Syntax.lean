@@ -396,7 +396,8 @@ structure Storage where
   is not read-only (§4.4.4), or that a static slot is not of a class that
   failed to start. -/
   wpres : List Pre := []
-  /-- The program error a read raises when it finds the slot `Empty`. -/
+  /-- The program error a read raises when it finds the slot `Empty`. Where a line
+  names none, a read gives the zero of the content's type (`Kind.zero`). -/
   empty : Option String := none
   deriving Repr, DecidableEq, Inhabited
 

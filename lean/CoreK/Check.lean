@@ -299,11 +299,11 @@ def Program.sub (p : Program) (a t : TyId) : Bool :=
 def Program.releases (p : Program) (n : String) : Bool :=
   p.requests.any fun r => r.releases && (r.params[0]?.bind p.nameOf) == some n
 
-/-- A reference of class `n` carries a holding (§8.2.1): `n` or a base class is
-`RefCounted` or has a request that releases it. One for `Object` speaks for
-`Object` alone, whose values may be of any class. -/
+/-- A reference of class `n` carries a holding (§8.2.1): `n` is `Object`, whose
+values may be of any class, or `n` or a base class is `RefCounted` or has a
+request that releases it. One for `Object` speaks for `Object` alone. -/
 def Program.classHolds (p : Program) (n : String) : Bool :=
-  (p.chain n).any fun m => m == "RefCounted" || (p.releases m && (m == n || m != "Object"))
+  n == "Object" || (p.chain n).any fun m => m == "RefCounted" || (p.releases m && (m == n || m != "Object"))
 
 /-- A value of type `t` carries a holding for what it is itself, not for a part
 of it (§8.2.1). A type parameter, an existential and a type not taken yet

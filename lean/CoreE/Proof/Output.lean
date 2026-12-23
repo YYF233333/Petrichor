@@ -261,6 +261,16 @@ def ArmTo (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (live : Lis
     (∀ z ∈ zs, z ∉ live) ∧ (∀ y ∈ ps, y ∉ live) ∧ zs.Nodup ∧ ps.Nodup ∧
     Params ke T arm.target.block.toNat ps ∧ W arm.target.block.toNat = some (cb ps)
 
+/-- Where a load from `c` goes that finds its slot empty: to a block that asks for
+the error Σ③ names for the family, at the op's site, or, where it names none,
+to the block of a full one, with a zero. -/
+def EmptyTo (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (c : Cfg) (l : Loc) (sto : Storage)
+    (arm : Arm) (t : Target) : Prop :=
+  match sto.empty with
+  | some k => ∃ r, cx.p.failOf k = some r ∧ t.args = #[] ∧ Params ke T t.block.toNat [] ∧
+      W t.block.toNat = some { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
+  | none => ∃ zero, (cx.sig.kindOf sto.content).zero = some zero ∧ t = { block := arm.target.block, args := #[.lit zero] }
+
 /-- The configuration of the block a reply `y` leads to, given its payload
 parameters `ps`: a normal reply returns the payload with its `give` positions
 held, after the stop self-check; an error or a stop exits with it. -/
@@ -466,22 +476,22 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
         ss ed →
       OpImpl cx ke T W c [] (.pure x ty (opRef "Empty" noRef) #[] :: ss) ed
   /-- A slot read: `load`, then a `case` whose `Full` arm goes on with the
-  content in its block, and whose `Empty` arm goes to block `bad`, which asks
-  for the error Σ③ names for an empty slot, at the op's site. -/
-  | load {c : Cfg} {s : UInt32} {sto : Storage} {l : Loc} {as : List Atom} {x : VarId} {k : String}
-      {r : UInt32} {bad : BlockId} {arm : Arm} : c.ctl = .exec (.load s) l as → cx.sig.storages[s.toNat]? = some sto →
-      sto.empty = some k → cx.p.failOf k = some r → x ∉ c.live → T x = loadTy cx.sig s →
+  content in its block, and whose `Empty` arm goes where `EmptyTo` says. -/
+  | load {c : Cfg} {s : UInt32} {sto : Storage} {l : Loc} {as : List Atom} {x : VarId}
+      {none_ : Target} {arm : Arm} : c.ctl = .exec (.load s) l as → cx.sig.storages[s.toNat]? = some sto →
+      x ∉ c.live → T x = loadTy cx.sig s →
       ArmTo ke T W c.live arm "Full" [cx.sig.lentTy sto.content] (loadCfg cx c sto.content) →
-      Params ke T bad.toNat [] → W bad.toNat = some { c with ctl := .exec (.ask r) l [.lit (.loc l)] } →
+      EmptyTo cx ke T W c l sto arm none_ →
       as.length = sto.locators.size →
       OpImpl cx ke T W c [] [.load x (loadTy cx.sig s) (opRef sto.name s sto.targs) as.toArray]
-        (.case (.var x) #[{ tag := "Empty", binds := #[], target := { block := bad, args := #[] } }, arm])
+        (.case (.var x) #[{ tag := "Empty", binds := #[], target := none_ }, arm])
   /-- `view T`: the same object, with the binding where `T`'s values carry one;
-  where `T` carries a holding, the operand's moves to the result. -/
+  where `T` carries a holding, the operand's moves to the result, which has one
+  on nothing if the operand's type carries none. -/
   | view {c : Cfg} {ty : TyId} {l : Loc} {a : Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
       c.ctl = .exec (.view ty) l [a] →
       ((cx.sig.kindOf ty).isCls = true ∨ ∃ b, cx.sig.kindOf ty = .unowned b) → x ∉ c.live → T x = ty →
-      (cx.sig.owns ty = true → heldVar c.held a = true) →
+      (cx.sig.owns ty = true → heldVar c.held a = true ∨ ∃ z, a = .var z ∧ cx.sig.owns (T z) = false) →
       Impl cx ke T W (viewCfg cx c ty x a) ss ed →
       OpImpl cx ke T W c [] (.pure x ty (opRef "view" noRef) #[a] :: ss) ed
   /-- `make`: the holdings of the parts go over to the value. -/
@@ -552,6 +562,7 @@ def Block.BindsIn (n : Nat) (blk : Block) : Prop :=
 block 0 starts the entry body, and every witnessed block implements its
 configuration. -/
 structure Lowered (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) : Prop where
+  types : TypesOk ke T
   /-- The entry keeps its name, and so its contract. -/
   name : ke.name = cx.e.name
   /-- The entry's head is its contract's (`lowerEntry` checks it). -/
