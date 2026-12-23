@@ -99,7 +99,8 @@ inductive Expr where
   /-- §3.5.1a §3.5.1d -/
   | unary (loc : At) (op : UnaryOp) (of : Into) (ty : Ty)
   /-- §4.1.1.1a §3.5.1a §3.5.1e2 §3.5.1e3 The row is `op` with the types that the two
-  operands are converted to. A comparison of an `int` with a `float` converts neither. -/
+  operands are converted to. A comparison of an `int` with a `float` converts neither. For
+  `==`, the operand with fewer layers of `T?` is converted to as many as the other one has. -/
   | binary (loc : At) (op : BinaryOp) (left right : Into) (ty : Ty)
   /-- §4.1.1.2a `and`, or `or` where `isOr`. -/
   | logic (loc : At) (isOr : Bool) (left right : Expr)

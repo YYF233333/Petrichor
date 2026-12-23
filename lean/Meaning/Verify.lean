@@ -53,16 +53,21 @@ structure Ctx where
   cannot be made without it, as its first value or `_init` runs then. -/
   left : List (DeclId × String × Bool) := []
 
+/-- §1.4.2 §1.5 The node that a breach is reported at. An operator has no number of its own but that of its chain. -/
+def Ctx.node (c : Ctx) : At → UInt32
+  | .operator id _ => c.root + id
+  | loc => placed c.root loc
+
 /-- §3.1.1 -/
 def Ctx.need (c : Ctx) (rule : String) (loc : At) (ok : Bool) : List Breach :=
-  if ok then [] else [⟨rule, c.file, placed c.root loc⟩]
+  if ok then [] else [⟨rule, c.file, c.node loc⟩]
 
 /-- §2.4.1a §2.4.1c Whether code of the class can use what the class `of` declares. -/
 def Ctx.sees (c : Ctx) (of : DeclId) (pub : Bool) : Bool :=
   pub || of.file == c.cls.id.file || (c.P.supers c.cls).any (·.id == of)
 
 /-- §1.4.1.2a -/
-def Ctx.leftOut (c : Ctx) (loc : At) : List Breach := [⟨"outside", c.file, placed c.root loc⟩]
+def Ctx.leftOut (c : Ctx) (loc : At) : List Breach := [⟨"outside", c.file, c.node loc⟩]
 
 /-! ## Declarations in sight -/
 
@@ -222,11 +227,12 @@ def Ctx.typed (c : Ctx) (type : Option Written) (ty : Ty) : List Breach :=
 
 /-- §3.5.1a §3.5.1c §3.5.1e2 §3.5.1e3 §3.5.1e5 §3.5.2.2a The one row of an operator for operands of the types `s` and
 `t`: what each is converted to, and the type of the result. A comparison leaves its operands
-as they are (§4.4.2a). -/
+as they are (§4.4.2a), but `==` wraps the one with fewer layers of `T?` in `Some` (§3.5.1e2). -/
 def row (H : Hier) (op : BinaryOp) (s t : Ty) : Option (Ty × Ty × Ty) :=
   let int : Ty := .builtin .int
   let float : Ty := .builtin .float
   let compared (ok : Bool) := if ok then some (s, t, .builtin .bool) else none
+  let layered (s t : Ty) : Ty := (List.range (t.peel.1 - s.peel.1)).foldl (fun s _ => .option s) s
   match op with
   | .add | .subtract | .multiply | .divide | .modulo | .power =>
     if s.isNumber && t.isNumber then
@@ -236,7 +242,7 @@ def row (H : Hier) (op : BinaryOp) (s t : Ty) : Option (Ty × Ty × Ty) :=
     else if s.isText && t.isText then some (s, t, .builtin .string)
     else if s = t && (s.isArrayLike) then some (s, s, s) else none
   | .bitAnd | .bitOr | .bitXor | .shiftLeft | .shiftRight => if s = int && t = int then some (int, int, int) else none
-  | .equal | .notEqual => compared (Types.eqable H [] {} {} s t)
+  | .equal | .notEqual => if Types.eqable H [] {} {} s t then some (layered s t, layered t s, .builtin .bool) else none
   | .less | .lessEqual | .greater | .greaterEqual => compared (Types.orderable H [] s t)
   | .and | .or | .in_ | .notIn => none
 
@@ -875,8 +881,9 @@ def checkBody (c : Ctx) : List Stmt → List Breach
 
 /-- §5.1.1 §3.2.2g -/
 inductive Use where
-  | read (loc : At) (m : Member) (self : Bool)
-  | write (m : Member) (self : Bool)
+  /-- `own`: the slot of the object itself or a static one, and not that of any object. -/
+  | read (loc : At) (m : Member) (own : Bool)
+  | write (m : Member)
   | const (m : Member)
   | field (struct_ : DeclId) (name : NameId)
   /-- §5.1.1 Code of the program may run here. -/
@@ -943,16 +950,16 @@ def Slot.uses (reads : Bool) : Slot → List Use
   | .member loc e m => match e with
     | .here _ | .self .. => if reads then [.read loc m true] else []
     | e => e.uses ++ if reads then [.read loc m false] else []
-  | .static loc by_ m => by_.uses ++ if reads then [.read loc m false] else []
+  | .static loc by_ m => by_.uses ++ if reads then [.read loc m true] else []
   | .prop _ e _ | .key _ e .. => e.uses
   | .item _ e (.mk i _ _) | .entry _ e (.mk i _ _) => e.uses ++ i.uses
 
 end
 
-/-- §5.1.1 The slot itself, where it is written. -/
+/-- §5.1.1 The slot itself, where it is written. That of another object counts as well: a derived class can call
+`super(self)`, so what a parameter names can be the object that is being made. -/
 def Slot.written : Slot → List Use
-  | .member _ (.here _) m | .member _ (.self ..) m => [.write m true]
-  | .member _ _ m | .static _ _ m => [.write m false]
+  | .member _ _ m | .static _ _ m => [.write m]
   | .local .. | .prop .. | .item .. | .entry .. | .key .. => []
 
 /-- §4.3.2.1 §4.3.2.2 -/
@@ -974,8 +981,10 @@ def early (own : List Member) : List Member × Bool → List Use → List At × 
   | state, [] => ([], state)
   | (full, open_), use :: rest =>
     let (now, state) : List At × (List Member × Bool) := match use with
-      | .read loc m _ => (if own.contains m && !full.contains m && !open_ then [loc] else [], (full, open_))
-      | .write m _ => ([], (m :: full, open_))
+      | .read loc m true => (if own.contains m && !full.contains m && !open_ then [loc] else [], (full, open_))
+      -- Which object another way leads to is not certain.
+      | .read _ _ false => ([], (full, open_))
+      | .write m => ([], (m :: full, open_))
       | .call => ([], (full, true))
       | .const _ | .field .. => ([], (full, open_))
     let (later, state) := early own state rest
@@ -1152,6 +1161,20 @@ def Program.way (p : Program) : Nat → Class → Option (List String)
 def Ctx.isPiece (c : Ctx) (loc : At) (inner : List String) (name : NameId) (piece : String) : List Breach :=
   c.need "piece" loc (((c.P.way (c.P.classes.length + 1) c.cls).map (· ++ inner ++ [c.P.text name])).any (piece == ".".intercalate ·))
 
+/-- §2.1.1.3 Whether the class is that of a file and comes from a class of the engine that the slice does not have. -/
+def Ctx.isBeyond (c : Ctx) : Bool :=
+  c.cls.outer.isNone && (c.P.native (.script c.cls.id)).any fun n => engineHas "classes" n && (engineClasses.lookup n).isNone
+
+/-- §2.1.1.3 §2.3.3c The `extends` of the class. The class of a file is no item, so the clause itself says that it lies outside. -/
+def Ctx.extendsIs (c : Ctx) (around : List Class) (e : Extends) : List Breach :=
+  let k := c.cls
+  let named := match k.base, e.type with
+    | .engine n, .path _ (.mk _ x [] _) [] 0 => c.P.text x == c.P.text n && (c.P.typeNamed (k :: around.flatMap c.P.supers) x).isNone
+    | _, _ => false
+  -- §2.3.3c: the bases are not known yet, so only what stands in the class itself and around it.
+  (if c.isBeyond && named then [] else e.type.check c (k :: around.flatMap c.P.supers))
+    ++ c.need §"2.1.1.3" e.loc (e.type.ty == some (.cls k.base [])) ++ (if c.isBeyond then c.leftOut e.loc else [])
+
 /-- §2.1.1.3 §2.2.1 -/
 def Ctx.classIs (c : Ctx) : List Breach :=
   let k := c.cls
@@ -1160,13 +1183,12 @@ def Ctx.classIs (c : Ctx) : List Breach :=
   c.inOrder (k.vars.map (·.head.loc)) ++ c.inOrder (k.statics.map (·.head.loc)) ++ c.inOrder (k.consts.map (·.head.loc))
     ++ c.inOrder (k.funcs.map (·.head.loc))
     ++ (match k.extends_ with
-      -- §2.3.3c: the bases are not known yet, so only what stands in the class itself and around it.
-      | some e => e.type.check c (k :: around.flatMap c.P.supers) ++ c.need §"2.1.1.3" e.loc (e.type.ty == some (.cls k.base []))
+      | some e => c.extendsIs around e
       | none => c.need §"2.1.1.1" k.loc (match k.base with | .engine n => c.P.text n == "RefCounted" | .script _ => false))
     ++ c.need §"2.4.2" k.loc (k.outer.isSome || !k.pub) ++ c.need "key" k.loc c.isKeyed
     ++ c.need §"2.1.1.3" k.loc ((c.P.supers k).map (·.id)).Nodup
     -- §1.4.1.2a: a class of the engine that the slice does not have has no type either (`Program.global`).
-    ++ c.need §"2.1.1.3" k.loc ((c.P.native (.script k.id)).any fun n => (engineClasses.lookup n).isSome)
+    ++ c.need §"2.1.1.3" k.loc (c.isBeyond || (c.P.native (.script k.id)).any fun n => (engineClasses.lookup n).isSome)
     ++ c.need §"2.2.1" k.loc ((c.P.nouns k).map (·.1) ++ k.funcs.map (·.head.name)).Nodup
     ++ c.isNew ++ c.inTime
     ++ (k.vars ++ k.statics ++ k.consts).flatMap (fun v => c.isPiece v.head.loc [] v.head.name v.piece)
@@ -1327,12 +1349,14 @@ def Program.reportOf (p : Program) (sources : List Node) : Report :=
   let (outside, breaches) := found.partition (·.rule == "outside")
   let items := sources.zipIdx.flatMap fun (s, i) => s.items.map (i, ·)
   -- An item that names something outside, or stands in a class that is left out.
-  let touched (i : Nat) (item : Node) := outside.any fun b => b.file == i && (item.has b.node ||
+  let head (b : Breach) : Option Node := (sources[b.file]?.bind Node.head?).filter (·.has b.node)
+  let touched (i : Nat) (item : Node) := outside.any fun b => b.file == i && (item.has b.node || (head b).isSome ||
     (sources[i]?.bind (·.item b.node)).any (·.has item.id))
   { breaches, items := items.length, compared := (items.filter fun (i, item) => !touched i item).length
     outside := outside.map fun b =>
       { file := b.file, node := b.node
-        why := ((sources[b.file]?.bind (·.item b.node)).bind (Node.why k)).getD "what it names or makes is outside" } }
+        why := (((sources[b.file]?.bind (·.item b.node)).bind (Node.why k)).orElse fun _ => (head b).bind (·.reason k false)).getD
+          "what it names or makes is outside" } }
 
 /-- §1.4.1.2a -/
 def Program.report (p : Program) (sources : List Source) : Report := p.reportOf (sources.map (·.node))

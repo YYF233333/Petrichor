@@ -73,7 +73,9 @@ def operands (r l : UInt32) (i : UInt32) (a : Expr) : List (SyntaxKinds.BinaryOp
   | (op, b) :: rest =>
     let b := expr r b
     let (t, u) := k.binary op a b
-    operands r l (i + 1) (.binary (.operator (l - r) i) op (.mk a .same t) (.mk b .same t) u) rest
+    -- An operand that gets layers of `T?`.
+    let as_ (e : Expr) : Into := .mk e (if e.ty.peel.1 < t.peel.1 then .option else .same) t
+    operands r l (i + 1) (.binary (.operator (l - r) i) op (as_ a) (as_ b) u) rest
 
 def exprs (r : UInt32) : List Syntax.Expr → List Into
   | [] => []
@@ -122,7 +124,9 @@ def shift (r : UInt32) : Written → Written
   | w => w
 
 def typeOf : Option Syntax.TypeExpr → Option Ty
-  | some (.path (.mk _ (.mk _ n _) ms _) _) => some (k.type (text ((ms.getLast?.map fun | .mk _ n _ => n).getD n))).2
+  | some (.path (.mk _ (.mk _ n _) ms _) layers) =>
+    let t := (k.type (text ((ms.getLast?.map fun | .mk _ n _ => n).getD n))).2
+    some ((List.range layers.toNat).foldl (fun t _ => .option t) t)
   | _ => none
 
 def stmts (r : UInt32) (x : Local) : List Syntax.Stmt → List Stmt
@@ -152,9 +156,10 @@ def variable_ (way : String) (l : Syntax.Loc) (a : Option Syntax.Annotations) (p
     (e : Option Syntax.Expr) : Var :=
   let first := e.map fun e => (rootOf e, expr k (rootOf e) e)
   let ty := ((typeOf k t).orElse fun _ => first.map (·.2.ty)).getD .void
+  let kind (e : Expr) : Types.ConvKind := if e.ty.peel.1 < ty.peel.1 then .option else .same
   { head := { loc := .node l.id, name := (n.map (·.name)).getD 0, pub, annotations := notes a }, type := t.map (written k), ty
     piece := way ++ (n.map (text ·.name)).getD ""
-    start := if (notes a).any (·.id == id "late") then .late else .first, init := first.map fun (r, e) => (r, .mk e .same ty) }
+    start := if (notes a).any (·.id == id "late") then .late else .first, init := first.map fun (r, e) => (r, .mk e (kind e) ty) }
 
 /-- The way to what stands in a class, by its key: behind `script` and the file. -/
 def way (key : String) : String := String.join (((key.splitOn ".").drop 2).map (· ++ "."))
@@ -386,6 +391,29 @@ def named (s : String) : List (B Syntax.Item) := [return .className (← node) (
   func "_init" [] (ty "void") [print (nm "b")] false]] == ["5.1.1"]
 #guard breaks { value := own, call := fun _ l => (.static l .bare ⟨top, id "f"⟩, .void) } [[var "b" (some (ty "int")) none false (on := some "late"),
   main [], func "_init" [] (ty "void") [act (call "f"), print (nm "b")] false]] == []
+-- The slot of another object is not certain to be empty: `c` is there before the new one.
+def thing : Claims where
+  value s l := match s with
+    | "c" => .read (.local l 0 (id s)) (script 2)
+    | "x" => .read (.local l 1 (id s)) (script 1)
+    | "a" => .read (.local l 1 (id s)) (script 2)
+    | _ => .read (.member l (.here (script 2)) ⟨⟨0, 2⟩, id s⟩) (script 1)
+  member e s l := if s == "hp" then .read (.member l e ⟨⟨0, 1⟩, id s⟩) int else .read (.member l e ⟨⟨0, 2⟩, id s⟩) (script 1)
+  type := fun
+    | "S" => (.cls (.script ⟨0, 1⟩), script 1)
+    | "T" => (.cls (.script ⟨0, 2⟩), script 2)
+    | "int" => (.builtin .int, int)
+    | _ => (.void, .void)
+def dot (x m : String) : B Syntax.Expr := do return .postfix (← node) (← nm x) [.member (← node) (ident m)]
+def set (p e : B Syntax.Expr) : B Syntax.Stmt := do return .assign (← node) .equal (← p) (← e)
+def copies (params : List (String × B Syntax.TypeExpr)) (body : List (B Syntax.Stmt)) : List (B Syntax.Item) := [
+  class_ (some "S") [var "hp" (some (ty "int")) (some (num 1)) false],
+  class_ (some "T") [var "d" (some (ty "S")) none false, func "_init" params (ty "void") body false]]
+#guard breaks thing [copies [("c", ty "T")] [set (nm "d") (dot "c" "d")]] == []
+#guard breaks thing [copies [("c", ty "T")] [set (dot "c" "d") (nm "d")]] == ["5.1.1"]
+-- A write by another way may be to this object, as `super(self, x)` in a derived class makes it.
+#guard breaks thing [copies [("c", ty "T"), ("x", ty "S")] [set (dot "c" "d") (nm "x"), print (dot "d" "hp"), set (nm "d") (nm "x")]] == []
+#guard breaks thing [copies [("c", ty "T"), ("x", ty "S")] [print (dot "d" "hp"), set (nm "d") (nm "x")]] == ["5.1.1"]
 -- §2.5i What crosses to the host, and §2.1.2.1 a field without annotations.
 #guard breaks types [[struct "S" [("a", ty "int")], func "f" [("a", ty "S")] (ty "void") [] false]] == []
 #guard breaks types [[struct "S" [("a", ty "int")], func "f" [("a", ty "S")] (ty "void") [] false false (some "reflect")]] == ["2.5i"]
