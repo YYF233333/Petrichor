@@ -410,6 +410,21 @@ def runCases : List RunCase := [
   { file := "slots.e", entry := "total", args := [item 9, .int 2], store := [(("who", [item 9]), named 1)]
     script := [keeps [.int 7], keeps [.int 8], keeps [.int 1]]
     expect := "load who[ref9]=Full((ref1, (4, 5))); use(ref1); load who[ref9]=Full((ref1, (4, 5))); use(ref1); load who[ref9]=Full((ref1, (4, 5))); use(ref1) => ok(16) gives []" },
+  -- Two families and two requests of one name, for other types.
+  { file := "rows.e", entry := "get", args := [item 9]
+    store := [(("ready[Item]", [item 9]), .bool true), (("cell[Item]", [item 9]), .arm "Some" (.product [item 1]))]
+    script := [reply 0 [.arm "Some" (.product [item 1])]], expect := "load cell[Item][ref9]=Full(Some(ref1)); value.copy[Item?](Some(ref1)) => ok(Some(ref1)) gives [ref1]" },
+  { file := "rows.e", entry := "get", args := [item 9], script := [reply 0 [.fault 4]], expect := "rt.fail.NotReady(site) => fault(fault4) gives []" },
+  { file := "rows.e", entry := "put", args := [item 9, .arm "Some" (.product [item 2])]
+    store := [(("ready[Item]", [item 9]), .bool true), (("ready[int]", [item 9]), .bool true)], script := [reply 0 []], expect := "swap cell[Item][ref9]:Some(ref2)<-Empty => ok() gives []" },
+  -- What only a write needs is checked behind what a read needs too.
+  { file := "rows.e", entry := "put", args := [item 9, .arm "Some" (.product [item 2])]
+    store := [(("ready[Item]", [item 9]), .bool true)], script := [reply 0 [.fault 4], reply 0 []], expect := "rt.fail.ReadOnly(site); value.drop[Item?](Some(ref2)) => fault(fault4) gives []" },
+  { file := "rows.e", entry := "count", args := [item 9]
+    store := [(("ready[Item]", [item 9]), .bool true), (("cell[Item]", [item 9]), .arm "Some" (.product [item 1]))]
+    script := [.reply 0 [item 1] (({} : Store).insert (3, [item 1]) (.int 4)), reply 0 []], expect := "load cell[Item][ref9]=Full(Some(ref1)); value.copy[Item](ref1); load cell[int][ref1]=Full(4); release(ref1) => ok(5) gives []" },
+  -- A `match` with guards and patterns, over an enum with payloads.
+  { file := "match.e", entry := "script.A.func.worth", args := [.ctx .sync 0, .arm "Idle" .unit], script := [reply 0 []], expect := "value.drop[script.A.Order](Idle) => ok(0) gives []" },
   -- Reassigned in a loop: each old value goes at once; at the end b, then a.
   { file := "reloop.e", entry := "spin", args := [.int 2]
     script := [reply 0 [item 1], reply 0 [item 2], reply 0 [item 11], rel, reply 0 [item 12], rel, rel, rel]
@@ -838,13 +853,17 @@ def libraryRows (path : System.FilePath) : IO Bool := do
   report true path "each argument with a holding is taken or lent"
 
 /-- The programs of `pending/` use what the whole language needs. Until it is
-implemented the check refuses them by the name of the first form it does not
+implemented the check refuses them by the first form or name that it does not
 know, and never lowers one. -/
 def pending (path : System.FilePath) : IO Bool := do
   let .ok p := CoreE.parse (← IO.FS.readFile path) | report false path "does not parse"
   match checkE p with
   | .ok () => report false path "accepted, though it belongs to pending/"
-  | .error e => report (e.startsWith "subset/pending") path s!"refused: {e}"
+  | .error e =>
+    let known := ["subset/pending", "type has no lowering yet",
+      -- `inRange` is no check that Lean knows.
+      "sigma/pre in array.at:"]
+    report (known.any fun k => e.startsWith k) path s!"refused: {e}"
 
 private def checkAdmission (c : AdmissionCase) : IO Bool := do
   let .ok p := c.input | report false c.label "does not parse"

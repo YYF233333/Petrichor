@@ -304,7 +304,7 @@ def doReturn (st : State) (vs : List EV) : State :=
 `rt.task_plan` and the run's context is `run(t)`, the family and `t`. An
 entry without a `Ctx` input has no task whose plan it could read. -/
 def planOf (st : State) : Option (UInt32 × Nat) :=
-  match p.sigma.storageId? "rt.task_plan", st.ctx with
+  match p.sigma.storageId? "rt.task_plan" #[], st.ctx with
   | some s, some (.ctx .run t) => some (UInt32.ofNat s, t)
   | _, _ => none
 
@@ -651,7 +651,8 @@ def cleanE (st : State) (inp : Input) : List Nat → Next → State
 `call direct`). -/
 def failedPre (st : State) (o : Op) (args : List EV) : Option Pre :=
   let pres := match o with
-    | .load s | .swapIn s | .swapOut s => ((p.sigma.storages[s.toNat]?).map Storage.pres).getD []
+    | .load s => ((p.sigma.storages[s.toNat]?).map Storage.pres).getD []
+    | .swapIn s | .swapOut s => ((p.sigma.storages[s.toNat]?).map Storage.writePres).getD []
     | .ask r => ((p.sigma.requests[r.toNat]?).map Request.pres).getD []
     | .direct f => p.sigma.callPresOf (contract p ((p.entries[f.toNat]?).getD default))
     | _ => []

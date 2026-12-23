@@ -984,11 +984,12 @@ private theorem genCleanEnd {n : SNext} (hc : c.ctl = .clean [] n) (ih : r.Recur
     refine pureS fun _ => ?_
     apply bodyI <;> simp [codeBinds, Edge.armBinds, Edge.targets]
 
-private theorem releaseS {a : VarId} {ty pt : TyId} {name tag : String} {rel : UInt32} {b : BlockId}
+private theorem releaseS {a : VarId} {ty pt : TyId} {name tag : String} {rel : UInt32} {ts : Array TyId}
+    {b : BlockId}
     (hb : P → r.reserved b) :
     r.Spec P (do
       let edge (y : Atom) : Edge :=
-        .ask (opRef name rel) #[y] .none #[{ tag, binds := #[], target := {block := b, args := #[]} }]
+        .ask (opRef name rel ts) #[y] .none #[{ tag, binds := #[], target := {block := b, args := #[]} }]
       if ty == pt then return ([], edge (.var a)) else
       let v ← fresh "o" pt
       return ([.pure v pt (opRef "view" noRef) #[.var a]], edge (.var v))) r.body := by
