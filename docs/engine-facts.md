@@ -337,6 +337,7 @@
 | GDScript 重新加载时把 lambda 换成新版本中同一位置的 lambda，lambda 的个数、捕获或参数不同时使它失效 | `modules/gdscript/gdscript_compiler.cpp:3218-3255`；`modules/gdscript/gdscript.cpp:1425-1435` | §6.6.3 |
 | Array 和 Dictionary 的复制都经 `_ref`。来源的内部指针为空时，Array 报错，不复制；Dictionary 不检查，经空指针读写引用计数 | `core/variant/array.cpp:56-59, 208-213, 974-977`；`core/variant/dictionary.cpp:302-304, 751-756, 776-779` | §7.1.2 |
 | `Array` 与 `Dictionary` 赋值时，先增持新容器，再释放旧容器，最后才换指针。释放最后一个引用时，元素在内部结构析构的过程中析构，持最后一个引用的 `RefCounted` 当场被删并发出 `PREDELETE`；这时槽里的指针仍指向正在析构的结构，缓冲区已置空，`read_only` 已释放而未清空，引擎注释称这期间的访问是未定义行为。`Variant` 换成另一种类型时，先清旧值再改类型 | `core/variant/array.cpp:45-54, 56-83, 208-213, 990-992`；`core/variant/dictionary.cpp:302-317, 370-378`；`core/templates/cowdata.h:257-277`；`core/variant/variant.h:319-324`；`core/variant/variant.cpp:1145-1165, 1460-1465, 2686-2694, 2786-2791` | §4.1.2、§4.3.1、§8.2.3 |
+| 数组放开各项时从前往后，`clear`、`resize`、`assign` 与失去最后一个引用时都一样。字典从最后一个条目往前放，一个条目先放值、后放键。脚本实测 4.7.2 与 4.8 相同，4.4.1 的条目次序不同，其余两条相同 | `core/os/memory.h:251-257`；`core/templates/cowdata.h:245-275, 399`；`core/templates/hash_map.h:249-256`；`core/templates/pair.h:64-66` | §4.3.1 |
 | GDScript 的 `@tool` 作用于整个文件，内部类同样带标记 | `modules/gdscript/gdscript_compiler.cpp:2764, 3007` | §7.1.1 |
 | 编辑器中挂脚本时，只按所挂脚本能否实例化选择真实例或占位实例。GDScript 脚本不是抽象类，且带 `@tool` 或开启了脚本运行时才能实例化 | `core/object/object.cpp:1065-1072`；`modules/gdscript/gdscript.cpp:257-263` | §7.1.1 |
 | GDScript 实例的方法沿基类链查找，不看基类是否带 `@tool`；`new()` 也不看，在编辑器中照样创建真实例 | `modules/gdscript/gdscript.cpp:202-254, 1965-1979` | §7.1.1 |
