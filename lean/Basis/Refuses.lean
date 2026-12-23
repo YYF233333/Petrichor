@@ -1,3 +1,4 @@
+import Basis.Determined
 import Basis.Model
 
 /- What the commands of `Basis.Form` have to refuse, and what they have to take, tried with every build. -/
@@ -108,6 +109,27 @@ def toldApart : Choice Nat Nat (fun _ => True) where
   source n := "func f() -> int: return " ++ toString n
   example_ := 1
   apart := by decide
+
+/-- The same again in other words: the input is not left out. -/
+def toldAgain : Choice Nat Nat (fun _ => True) where
+  what := "Do not return zero."
+  reopen := "never"
+  taken n := if n = 0 then 0 else n
+  other _ := 0
+  taken_meets := trivial
+  other_meets := trivial
+  source n := "func f() -> int: return " ++ toString n
+  example_ := 1
+  apart := by decide
+
+theorem said_twice (r : Nat → Nat) : (Entry.mk (α := Nat → Nat) toldApart fun r => r).Says r ↔ (Entry.mk (α := Nat → Nat) toldAgain fun r => r).Says r := by
+  refine forall_congr' fun n => ?_
+  by_cases z : n = 0 <;> simp [toldApart, toldAgain, policy, z]
+
+/-- A choice that stands under two names is needed under neither. -/
+theorem not_twice (P : (Nat → Nat) → Prop) (rule : Nat → Nat) :
+    ¬ Determined P [⟨toldApart, fun r => r⟩, ⟨toldAgain, fun r => r⟩] rule := fun h =>
+  h.none_follows (i := 1) rfl fun r _ rest => (said_twice r).mp (rest 0 _ rfl (by decide))
 
 /-! ## Answers -/
 

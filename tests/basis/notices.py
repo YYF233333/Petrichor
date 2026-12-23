@@ -5,7 +5,7 @@
 Lake builds a module again only for inputs that it knows, so an answer of Godot
 or a clause of the spec could change and the build still say success. Each trial
 here changes one thing, builds, expects the refusal that is named, and puts the
-file back. Builds nine times, a few minutes in all; not a part of the build.
+file back. Builds eleven times, a few minutes in all; not a part of the build.
 What the commands of Basis/Form.lean refuse by themselves is tried in
 lean/Basis/Refuses.lean with every build.
 """
@@ -19,6 +19,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BASIS = ROOT / "lean" / "Basis"
 ANSWERS, RULES, PRINCIPLES = BASIS / "godot-4.8.json", ROOT / "tests" / "cases" / "rules.txt", ROOT / "docs" / "principles.md"
+CONVERT = BASIS / "Convert.lean"
 STRAY, TOP = BASIS / "Stray.lean", ROOT / "lean" / "Basis.lean"
 QUESTION = json.dumps("static func g(a: bool):\n\tvar b: int = a\n\treturn b\n")
 
@@ -46,6 +47,8 @@ def trials():
     yield "a clause is new", {RULES: swap(clause, clause + "\n2.6.1zz 000000000000 new")}, "2.6.1zz has no reasons"
     yield "a clause is gone", {RULES: swap(clause + "\n", "")}, "the spec has no 2.6.1a"
     yield "a principle is gone", {PRINCIPLES: swap("- 4.22 ", "- 4.29 ")}, "docs/principles.md has no 4.22"
+    yield "a choice names no rule", {CONVERT: swap("bears := [`Basis.nullableRule]", "bears := []")}, "Basis.layer_stays names no rule that it bears on"
+    yield "a choice bears on one more rule", {CONVERT: swap("bears := [`Basis.nullableRule]", "bears := [`Basis.nullableRule, `Basis.tableRule]")}, "Basis.table_determined does not list it"
     yield "a module that nothing imports", {STRAY: lambda _: "axiom stray : False\n"}, "Basis.lean does not import Basis.Stray"
     yield "an axiom written by hand", {STRAY: lambda _: "axiom stray : False\n", TOP: swap("import Basis.Audit\n", "import Basis.Audit\nimport Basis.Stray\n")}, "stray is an axiom"
 

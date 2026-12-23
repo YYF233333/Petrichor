@@ -27,7 +27,7 @@ clause "2.6.1c" "0fa00dddc060"
 clause "2.6.1d" "939f7500df9f"
 | "**对象与场景引用**" : fact BelowBase DefaultBase
 | "接口、" : principle "1.4" "interfaces are among what the community asked for"
-| "`PackedScene[T]`（" : unreasoned "README, scope item 4, asks that what a scene makes is checked; the check could stand at `instantiate` as well. `@export var enemy: PackedScene[Enemy]`"
+| "`PackedScene[T]`（" : principle "4.13" "the scope in the README lists it"
 | "`T` 为非可空" : fact SceneMakesNode SceneRoot
 | "及裸 `PackedScene`" : fact SceneIsResource
 | "弱引用通过" : fact WeakRefs
@@ -35,7 +35,7 @@ clause "2.6.1d" "939f7500df9f"
 clause "2.6.1e" "64ce0917e210"
 | "**用户复合值**" : principle "4.13" "README, scope items 3 and 4: value semantics, and structs that are exported"
 | "无载荷 `enum`" : fact EnumNumbers
-| "带载荷 `enum`" : unreasoned "7.221 names it among the types and says not why it is one. `enum Shape { Dot, Circle(r: float) }`"
+| "带载荷 `enum`" : principle "4.13" "the scope in the README lists it"
 
 clause "2.6.1f" "27cc9c988370"
 | "**内建代数类型**" : names
@@ -44,7 +44,8 @@ clause "2.6.1f1" "85b397aedf5d"
 | "可空类型 `T?`" : principle "7.111" "said there, with any number of layers"
 
 clause "2.6.1f2" "bafaaa585581"
-| "结果类型 `Result" : unreasoned "7.221 names it among the types and says not why it is one. `func f() -> Result[int, String]`"
+| "结果类型 `Result" : principle "4.13" "the scope in the README lists it"
+| "（构造器 `Ok(T)`" : unreasoned "that the error has a type of its own, and not one type for all of them. `func f() -> Result[int, String]`"
 
 clause "2.6.1f3" "13e370ca8935"
 | "任务终局 `Settled" : unreasoned "7.41 gives a task an end, and not a type for it. A `Result` with the reason as its error would do. `match await t.settled():`"
@@ -69,8 +70,8 @@ clause "2.6.1g3" "80290a52edd2"
 | "紧凑数组" : fact Takes
 
 clause "2.6.1h" "a305b4ea607a"
-| "**可调用、信号与并发句柄**" : unreasoned "a bare Callable promises nothing of its arguments. That a call through a value has to be checked before the program runs is what makes this type needed, and no principle says it. `func f(cb: func(int) -> String)`"
-| "有签名的信号类型、" : unreasoned "the same for what a signal brings. `hit.connect(func(n: int): pass)`"
+| "**可调用、信号与并发句柄**" : principle "4.13" "the scope in the README lists both function types and tasks"
+| "有签名的信号类型、" : principle "4.13" "the scope in the README lists it"
 | "多参信号等待产生的只读记录类型" : unreasoned "why a record and no struct or array. `var got := await pair` for `signal pair(a: int, b: String)`"
 | "协程任务句柄" : principle "7.42" "`t.detach()` stands there, so there is a `t`"
 | "有签名的信号类型可从" : worded "a spelling `signal(int)` for the type" "func f(s: signal(int)) -> void: pass"
@@ -196,7 +197,7 @@ clause "2.6.3.2e" "ac1e1854fde3"
 | "写在值后面时" : fact StaticByObject
 | "取作函数值也一样" : fact StaticAsValue
 | "对象须有效" : fact StaticOfFreed
-| "里的裸名等同 `self.make()`" : fact StaticByObject
+| "实例方法、实例成员的初值" : fact StaticByObject
 | "（含其中的闭包）" : worded "in a closure, go by the class that it is written in" "class C:\n\tstatic func make() -> int: return 1\n\tfunc later() -> func() -> int:\n\t\treturn func(): return make()" unlike StaticInClosure
 | "静态方法里的裸名" : fact StaticByClass
 

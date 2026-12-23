@@ -9,15 +9,37 @@ open Types
 
 universe u
 
+/-- A registered choice, and how to read off a rule what the choice asks. -/
+structure Entry (α : Type u) where
+  {Input Out : Type}
+  {Meets : (Input → Out) → Prop}
+  choice : Choice Input Out Meets
+  read : α → Input → Out
+
+/-- The rule does as the choice says wherever its two candidates differ. -/
+def Entry.Says {α : Type u} (e : Entry α) (rule : α) : Prop := ∀ i, e.choice.taken i ≠ e.choice.other i → e.read rule i = e.choice.taken i
+
 /-- `rule` follows from its base, and is not only described beside it:
 1. the base can be met,
 2. by `rule`,
 3. and by nothing else,
-4. and each choice is needed: without it another rule meets the rest. -/
-structure Determined {α : Type u} (Principles : α → Prop) (Choices : List (α → Prop)) (rule : α) : Prop where
-  holds : Principles rule ∧ ∀ c ∈ Choices, c rule
-  only : ∀ r, Principles r → (∀ c ∈ Choices, c r) → r = rule
-  needed : ∀ c ∈ Choices, ∃ r, Principles r ∧ (∀ d ∈ Choices, d = c ∨ d r) ∧ r ≠ rule
+4. and each choice is needed: without the entry at its place another rule meets the rest. -/
+structure Determined {α : Type u} (Principles : α → Prop) (Choices : List (Entry α)) (rule : α) : Prop where
+  holds : Principles rule ∧ ∀ e ∈ Choices, e.Says rule
+  only : ∀ r, Principles r → (∀ e ∈ Choices, e.Says r) → r = rule
+  needed : ∀ i, i < Choices.length → ∃ r, Principles r ∧ (∀ j e, Choices[j]? = some e → j ≠ i → e.Says r) ∧ r ≠ rule
+
+/-- So no choice stands twice, also not in other words, and none follows from the others. -/
+theorem Determined.none_follows {α : Type u} {P : α → Prop} {cs : List (Entry α)} {rule : α} (h : Determined P cs rule) {i : Nat} {e : Entry α}
+    (at_ : cs[i]? = some e) (follows : ∀ r, P r → (∀ j d, cs[j]? = some d → j ≠ i → d.Says r) → e.Says r) : False := by
+  obtain ⟨r, p, rest, n⟩ := h.needed i (List.getElem?_eq_some_iff.mp at_).1
+  refine n (h.only r p fun d m => ?_)
+  obtain ⟨j, e'⟩ := List.getElem?_of_mem m
+  by_cases s : j = i
+  · subst s
+    cases at_.symm.trans e'
+    exact follows r p rest
+  · exact rest j d e' s
 
 /-- Without a choice there is nothing more to show. -/
 theorem Determined.plain {α : Type u} {P : α → Prop} {rule : α} (h : ∀ r, P r ↔ r = rule) : Determined P [] rule :=
@@ -34,7 +56,14 @@ theorem two_ext {α : Type} {r s : α → α → Prop} (h : ∀ a b, r a b ↔ s
 
 /-! ## 02 §2.6 -/
 
-/-- `⊑` (02 §2.6.2 item 3): it promises nothing that some world breaks (3), and refuses nothing that holds in all (4.22). -/
+/-- `⊑` (02 §2.6.2 item 3): it promises nothing that some world breaks (3), and refuses nothing that holds in all (4.22).
+
+The base: `World` (Upcast.lean), 43 lines, and the two sentences here. What the type leaves out: time. `World.Is` has no moment, since a
+type says nothing of whether an object is alive or a script still on it (7.11, 7.112). And it has the same value on both sides, as a value
+that goes up is not made over (02 §2.6.2 item 3).
+
+`World` has no law for a class with type arguments, a struct, an enum with values or a record. So `⊑` between two of these is refused
+because nothing speaks for it, and not because something speaks against it (`record_could`). -/
 theorem keeps_determined (wf : Shaped H) : Determined
     (fun r : Legal H Δ → Legal H Δ → Prop =>
       (∀ s t, r s t → ∀ (W : World H Δ) v, W.Is s.1 v → W.Is t.1 v) ∧ ∀ s t, (∀ (W : World H Δ) v, W.Is s.1 v → W.Is t.1 v) → r s t) []
@@ -42,7 +71,7 @@ theorem keeps_determined (wf : Shaped H) : Determined
   .plain fun _ => ⟨fun ⟨a, b⟩ => two_ext fun s t => ⟨fun h => (keeps_derived wf s.2 t.2).mpr (a s t h), fun h => b s t ((keeps_derived wf s.2 t.2).mp h)⟩,
     fun e => e ▸ ⟨fun s t h => (keeps_derived wf s.2 t.2).mp h, fun s t h => (keeps_derived wf s.2 t.2).mpr h⟩⟩
 
-/-- `≤` between references to objects (02 §2.6.2 item 2), by the same two. -/
+/-- `≤` between references to objects (02 §2.6.2 item 2), by the same two, with the same base and the same left out. -/
 theorem below_determined (wf : Shaped H) : Determined
     (fun r : { t : Ty // ShapedTy H Δ t ∧ IsObject Δ t } → Shape H Δ → Prop =>
       (∀ s t, r s t → ∀ (W : World H Δ) v, W.Is s.1 v → W.Is t.1 v) ∧ ∀ s t, (∀ (W : World H Δ) v, W.Is s.1 v → W.Is t.1 v) → r s t) []
@@ -51,7 +80,7 @@ theorem below_determined (wf : Shaped H) : Determined
       ⟨fun h => (below_derived wf s.2.1 t.2 s.2.2).mpr (a s t h), fun h => b s t ((below_derived wf s.2.1 t.2 s.2.2).mp h)⟩,
     fun e => e ▸ ⟨fun s t h => (below_derived wf s.2.1 t.2 s.2.2).mp h, fun s t h => (below_derived wf s.2.1 t.2 s.2.2).mpr h⟩⟩
 
-/-- One type (02 §2.6.2 item 1): two types are one just where no world tells them apart. -/
+/-- One type (02 §2.6.2 item 1): two types are one just where no world tells them apart. The base and what is left out are those of `⊑`. -/
 theorem same_determined (wf : Shaped H) : Determined
     (fun r : Shape H Δ → Shape H Δ → Prop =>
       (∀ s t, r s t → ∀ (W : World H Δ) v, W.Is s.1 v ↔ W.Is t.1 v) ∧ ∀ s t, (∀ (W : World H Δ) v, W.Is s.1 v ↔ W.Is t.1 v) → r s t) []
@@ -84,9 +113,28 @@ theorem table_facts {gives} (takes : Takes gives) (loses : Loses gives) (copies 
   refine (table_derived takes loses copies bools keep ne).trans (and_congr_right fun _ => ?_)
   simp [rounds, tidies]
 
-/-- The table is determined by GDScript, principles 4.231 and 7.131, and two choices: whole numbers round, and a text becomes a path. -/
+open Classical in
+/-- Does the rule take the assignment? -/
+noncomputable def takesPair (r : Types.Builtin → Types.Builtin → Prop) (p : Pair) : Bool := decide (r p.1 p.2)
+
+theorem says_pairs {gives} {c : Choice Pair Bool (Exception gives)} {ps : List Pair} (h : c.taken = (ps.contains ·)) (o : c.other = fun _ => false)
+    (r : Types.Builtin → Types.Builtin → Prop) : (Entry.mk c takesPair).Says r ↔ ∀ p ∈ ps, r p.1 p.2 := by
+  simp only [Entry.Says, h, o, takesPair]
+  constructor
+  · intro k p m; simpa [m] using k p (by simp [m])
+  · intro k p n
+    have m : p ∈ ps := by simpa using n
+    simpa [m] using k p m
+
+/-- The table is determined by GDScript, principles 4.231 and 7.131, and two choices: whole numbers round, and a text becomes a path.
+
+The base: `TableBase`, 3 lines, over `Assigns`, `MakesOne` and `Renews` (Convert.lean) and the answers of Godot. What the type leaves out:
+what value comes, and whether one comes. It says which pairs are taken and no more. That the value is Godot's is 4.231. That a conversion
+between two of the engine's own types never stops with an error is seen in those that were run (`Loses`, `Kept`), and no principle says it. -/
 theorem table_determined {gives} (takes : Takes gives) (loses : Loses gives) (copies : Copies gives) (bools : BoolKept gives) (keep : Kept gives) :
-    Determined (TableBase gives) [fun r => ∀ p ∈ wholes, r p.1 p.2, fun r => ∀ p ∈ paths, r p.1 p.2] tableRule := by
+    Determined (TableBase gives) [⟨rounds takes loses, takesPair⟩, ⟨tidies takes loses, takesPair⟩] tableRule := by
+  have wholes_ (r) : (Entry.mk (rounds takes loses) takesPair).Says r ↔ ∀ p ∈ wholes, r p.1 p.2 := says_pairs rfl rfl r
+  have paths_ (r) : (Entry.mk (tidies takes loses) takesPair).Says r ↔ ∀ p ∈ paths, r p.1 p.2 := says_pairs rfl rfl r
   have facts {s t : Types.Builtin} (ne : s ≠ t) := table_facts takes loses copies bools keep (s := s) (t := t) ne
   have holds : TableBase gives tableRule := ⟨fun s t h => ⟨widens_apart h, ((facts (widens_apart h)).mp h).1⟩, fun s t h l => ((facts (widens_apart h)).mp h).2 l,
     fun s t ne a n => (facts ne).mpr ⟨a, fun l => absurd l n⟩⟩
@@ -105,54 +153,102 @@ theorem table_determined {gives} (takes : Takes gives) (loses : Loses gives) (co
     · exact n (.inl (lossy (sub _ m)))
     · obtain ⟨p, m, h⟩ := one
       exact ((congrFun (congrFun e p.1) p.2).mpr h).2 m
-  refine ⟨⟨holds, by simpa using some_⟩, fun r b c => ?_, ?_⟩
-  · simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at c
+  refine ⟨⟨holds, by simpa [wholes_, paths_] using some_⟩, fun r b c => ?_, ?_⟩
+  · simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, wholes_, paths_] at c
     refine two_ext fun s t => ⟨fun h => (facts (b.1 s t h).1).mpr ⟨(b.1 s t h).2, b.2.1 s t h⟩, fun h => ?_⟩
     by_cases l : MakesOne gives s t ∨ Renews gives s t
     · rcases List.mem_append.mp (holds.2.1 s t h l) with m | m
       · exact c.1 (s, t) m
       · exact c.2 (s, t) m
     · exact b.2.2 s t (widens_apart h) (holds.1 s t h).2 l
-  · simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
-    constructor
-    · obtain ⟨r, b, k, n⟩ := without wholes paths (fun _ => List.mem_append_left _) (by decide) some_.2 ⟨(.int, .float), by decide, .int⟩
-      exact ⟨r, b, ⟨.inl trivial, .inr k⟩, n⟩
-    · obtain ⟨r, b, k, n⟩ := without paths wholes (fun _ => List.mem_append_right _) (by decide) some_.1 ⟨(.string, .nodePath), by decide, .toPath⟩
-      exact ⟨r, b, ⟨.inr k, .inl trivial⟩, n⟩
+  · intro i l
+    match i, l with
+    | 0, _ =>
+      obtain ⟨r, b, k, n⟩ := without wholes paths (fun _ => List.mem_append_left _) (by decide) some_.2 ⟨(.int, .float), by decide, .int⟩
+      refine ⟨r, b, fun j e h ne => ?_, n⟩
+      match j, h with
+      | 0, _ => exact (ne rfl).elim
+      | 1, h => cases h; exact (paths_ r).mpr k
+    | 1, _ =>
+      obtain ⟨r, b, k, n⟩ := without paths wholes (fun _ => List.mem_append_right _) (by decide) some_.1 ⟨(.string, .nodePath), by decide, .toPath⟩
+      refine ⟨r, b, fun j e h ne => ?_, n⟩
+      match j, h with
+      | 0, h => cases h; exact (wholes_ r).mpr k
+      | 1, _ => exact (ne rfl).elim
 
-/-- `X ⇒ X??…`: one function (03 §3.1.1 item 3), of all that give a value of the target. -/
+/-- `X ⇒ X??…`: one function (03 §3.1.1 item 3), of all that give a value of the target.
+
+The base: `Wrap.Same` and `Apart`, 3 lines. What the type leaves out: failure, reading and identity. A layer goes around a value without a look at
+it, so there is nothing to fail or to read, and an option is no more than an option (7.111). -/
 theorem wrap_determined (m : Nat) : Determined (fun w : Wrap m => w.Same ∧ ∀ A, Apart (w A)) [] (fun _ a => full a m) :=
   .plain fun w => ⟨fun ⟨s, a⟩ => funext fun A => funext fun x => wrap_unique w s a A x, fun e => e ▸ wrap_meets m⟩
 
-/-- `S? ⇒ T?` where `S ⇒ T`. -/
+/-- `S? ⇒ T?` where `S ⇒ T`.
+
+The base: `Inside.Same` and `Apart`, 4 lines. What the type leaves out: that the conversion inside can fail and reads whether a script is on its
+object. `inside_failing` (Convert.lean) has that, and gives the same function: it fails where the conversion fails and with its error. That the
+conversion runs once is not shown and not seen: it changes nothing and runs no code of anybody. -/
 theorem inside_determined : Determined (fun u : Inside => u.Same ∧ ∀ A : Type, Apart (u A A id)) [] (fun _ _ f o => o.map f) :=
   .plain fun u => ⟨fun ⟨s, a⟩ => funext fun A => funext fun B => funext fun f => funext fun o => inside_unique u s a A B f o, fun e => e ▸ inside_meets⟩
 
-/-- `Result` and `Settled`, side by side (03 §3.1.1 item 4). -/
+/-- `Result` and `Settled`, side by side (03 §3.1.1 item 4).
+
+The base: `Sides.Same`, 3 lines. What the type leaves out is the same as for a layer, and `sidesM` is the function with it. Its uniqueness with
+failures is shown for a layer only. -/
 theorem sides_determined : Determined Sides.Same [] (fun _ _ _ _ f g r => r.map f g) :=
   .plain fun u => ⟨fun s => funext fun A => funext fun B => funext fun E => funext fun F => funext fun f => funext fun g => funext fun r =>
     sides_unique u s A B E F f g r, fun e => e ▸ sides_meets⟩
 
-/-- `T? ⇒ Variant?`: a value that is there goes in by its form, an empty one is empty or `NIL`, and two values stay two. That it is empty
-is a choice. -/
-theorem nullable_determined {T V : Type} (nil : V) (form : T → V) (k : Apart form) (n : ∀ t, form t ≠ nil) : Determined
-    (fun f : Option T → Option V => (∀ t, f (some t) = some (form t)) ∧ (f none = none ∨ f none = some nil) ∧ Apart f) [fun f => f none = none] (stays form) := by
-  have apart : Apart (stays form) := by
-    intro a b h; cases a <;> cases b <;> simp [stays] at h ⊢; exact k _ _ h
-  refine ⟨⟨⟨fun _ => rfl, .inl rfl, apart⟩, by simp [stays]⟩, fun r b c => ?_, ?_⟩
-  · funext o
-    cases o with
-    | none => simpa [stays] using c
-    | some t => exact b.1 t
-  · simp only [List.mem_singleton, forall_eq]
-    exact ⟨pressed nil form, ⟨fun _ => rfl, .inr rfl, fun a b h => (nullable_crosses nil form k).mpr n _ _ (Option.some.inj h)⟩, .inl trivial, fun e => nomatch congrFun e none⟩
+/-- `T? ⇒ Variant?` for every `T` with a form in the `Variant` `V`, whose empty value is `nil`. -/
+abbrev Nullable := ∀ T V : Type, V → (T → V) → Option T → Option V
 
-theorem nullable_determined_met : ∃ p : Prop, p := ⟨_, nullable_determined 0 Nat.succ (fun _ _ => Nat.succ.inj) fun _ => nofun⟩
-met nullable_determined by nullable_determined_met
+def nullableRule : Nullable := fun _ _ _ form => stays form
+
+/-- A value that is there goes in by its form, an empty one is empty or `NIL`, two values stay two (7.131), and all is done the same for
+every type, since the types are gone when the program runs. -/
+def NullableBase (r : Nullable) : Prop :=
+  (∀ T V nil form t, r T V nil form (some t) = some (form t)) ∧
+  (∀ T V nil form, r T V nil form none = none ∨ r T V nil form none = some nil) ∧
+  (∀ T V nil form, Apart form → (∀ t, form t ≠ nil) → Apart (r T V nil form)) ∧
+  ∀ T T' V V' (f : T → T') (g : V → V') nil form form', (∀ t, form' (f t) = g (form t)) → ∀ o, (r T V nil form o).map g = r T' V' (g nil) form' (o.map f)
+
+/-- What is empty stays empty. That is a choice: it could be `Some(NIL)`.
+
+The base: `NullableBase`, 5 lines. What the type leaves out: that `form` can fail, as above for a layer; and a container has the same identity in the
+`Variant` as outside of it (7.131, 7.21). -/
+theorem nullable_determined : Determined NullableBase [⟨layer_stays, fun r => r Nat (Option Nat) none some⟩] nullableRule := by
+  have says (r : Nullable) : (Entry.mk (α := Nullable) layer_stays fun r => r Nat (Option Nat) none some).Says r → r Nat (Option Nat) none some none = none :=
+    fun h => h none nofun
+  refine ⟨⟨⟨fun _ _ _ _ _ => rfl, fun _ _ _ _ => .inl rfl, fun T V nil form k _ a b h => ?_, fun _ _ _ _ _ _ _ _ _ e o => ?_⟩, ?_⟩, fun r b c => ?_, fun i l => ?_⟩
+  · cases a <;> cases b <;> simp [nullableRule, stays] at h ⊢; exact k _ _ h
+  · cases o <;> simp [nullableRule, stays, e]
+  · simp only [List.mem_singleton, forall_eq]; exact fun _ _ => rfl
+  · have at_ := says r (c _ (.head _))
+    funext T V nil form o
+    cases o with
+    | some t => exact b.1 T V nil form t
+    | none =>
+      have one := b.2.2.2 Nat Unit (Option Nat) Unit (fun _ => ()) (fun _ => ()) none some (fun _ => ()) (fun _ => rfl) none
+      have all := b.2.2.2 T Unit V Unit (fun _ => ()) (fun _ => ()) nil form (fun _ => ()) (fun _ => rfl) none
+      rw [at_] at one
+      have := all.trans one.symm
+      cases e : r T V nil form none with
+      | none => rfl
+      | some v => rw [e] at this; cases this
+  · obtain rfl : i = 0 := by simpa using l
+    refine ⟨fun _ _ nil form => pressed nil form, ⟨fun _ _ _ _ _ => rfl, fun _ _ _ _ => .inr rfl,
+      fun T V nil form k n a b h => (nullable_crosses nil form k).mpr n _ _ (Option.some.inj h), fun _ _ _ _ _ _ _ _ _ e o => ?_⟩, fun j e h n => ?_, fun e => ?_⟩
+    · cases o <;> simp [pressed, crosses, e]
+    · match j, h with
+      | 0, _ => exact (n rfl).elim
+    · exact nomatch congrFun (congrFun (congrFun (congrFun (congrFun e Unit) Nat) 0) fun _ => 0) none
 
 /-! ## 03 §3.1.3 -/
 
-/-- Which two classes exclude each other: allowed is what some object can be (4.22), and nothing else (3). -/
+/-- Which two classes exclude each other: allowed is what some object can be (4.22), and nothing else (3).
+
+The base: `OneObject` (Test.lean) and one line. What the type leaves out: time. An object can get another script, and the test asks for the one that it
+was held with (03 §3.1.3 item 2, a choice in words). -/
 theorem bases_determined (wf : Shaped H) : Determined
     (fun r : { t : Ty // ShapedTy H [] t ∧ ∃ c as, t = .cls c as } → { t : Ty // ShapedTy H [] t ∧ ∃ c as, t = .cls c as } → Prop =>
       ∀ s t, r s t ↔ ∃ o : OneObject H, o.Is s.1 ∧ o.Is t.1) [] (fun s t => BasesMeet H [] s.1 t.1) := by

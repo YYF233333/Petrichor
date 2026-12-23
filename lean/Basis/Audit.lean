@@ -1,4 +1,5 @@
 import Basis.Model
+import Basis.Determined
 
 /- What the whole has to keep to, beside what `Basis.Form` refuses line by line. -/
 
@@ -24,9 +25,50 @@ def reasonNames : Reason → Array Name
   | .follows ts _ => ts
   | _ => #[]
 
+/-- A theorem that a rule is determined, with the choices that it lists. -/
+structure Shown where
+  theorem_ : Name
+  rule : Name
+  choices : Array Name
+
+/-- What is shown of rules, and each registered choice with the rules that it bears on. -/
+def determined : MetaM (Array Shown × Array (Name × List Name)) := do
+  let env ← getEnv
+  let mut shown := #[]
+  let mut choices := #[]
+  for (n, info) in env.constants.map₁.toList do
+    let some i := env.getModuleIdxFor? n | continue
+    unless env.header.moduleNames[i.toNat]!.getRoot == `Basis && !(`Basis.Refuses).isPrefixOf n && !n.isInternal do continue
+    let isChoice (c : Name) : MetaM Bool := do
+      let some info := env.find? c | return false
+      return info.type.getForallBody.getAppFn.isConstOf ``Choice
+    let result := info.type.getForallBody
+    if info matches .thmInfo _ then
+      if result.isAppOfArity ``Determined 4 then
+        let args := result.getAppArgs
+        let names ← args[2]!.getUsedConstants.filterM fun c => isChoice c
+        let rule := (args[3]!.getUsedConstants.filter (env.getModuleIdxFor? · |>.any fun i => env.header.moduleNames[i.toNat]!.getRoot != `Init))[0]?
+        shown := shown.push ⟨n, args[3]!.getAppFn.constName?.getD (rule.getD .anonymous), names⟩
+    else if ← isChoice n then
+      let some value := info.value? | continue
+      let bears? ← lambdaTelescope value fun _ body => do
+        let made ← whnf body
+        -- Not the field of an `Entry`.
+        unless made.isAppOf ``Choice.mk do return none
+        return some (← unsafe evalExpr (List Name) (mkApp (mkConst ``List [.zero]) (mkConst ``Name)) made.appArg!)
+      let some bears := bears? | continue
+      choices := choices.push (n, bears)
+  return (shown, choices)
+
+/-- `#choices`: each choice, the rules that it bears on, and the theorems that show it to be needed. -/
+elab "#choices" : command => liftTermElabM do
+  let (shown, choices) ← determined
+  logInfo <| MessageData.joinSep (choices.toList.map fun (c, bears) =>
+    m!"{c} bears on {bears}: needed by {(shown.filter (·.choices.contains c)).toList.map (·.theorem_)}") "\n"
+
 /-- `#audit "2.6" "3.1"`: every clause of these sections has its reasons, for the text as it is; no axiom but Lean's three stands in
 this library or in what it speaks of; every premise is one that `asked` or `suppose` made and stands in the model; and what a theorem
-asks for beside can be met. -/
+asks for beside can be met; and every choice is needed for each rule that it bears on. -/
 elab "#audit " parts:str* : command => do
   let env ← getEnv
   let mut wrong : Array MessageData := #[]
@@ -65,6 +107,19 @@ elab "#audit " parts:str* : command => do
     let asks ← liftTermElabM (do asksOf (← getConstInfo t).type)
     unless asks.byHand.isEmpty do wrong := wrong.push m!"{t} assumes something of the engine that nobody asked: {asks.byHand.toList}"
     unless asks.others.isEmpty || shown.any (·.theorem_ == t) do wrong := wrong.push m!"no example meets what {t} asks for: {asks.others.toList}"
+  -- The choices: each is shown to be needed for every rule that it bears on, beside all others that bear on it.
+  let (shown, choices) ← liftTermElabM determined
+  for (c, bears) in choices do
+    if bears.isEmpty then wrong := wrong.push m!"{c} names no rule that it bears on"
+    for rule in bears do
+      let theirs := shown.filter (·.rule == rule)
+      if theirs.isEmpty then wrong := wrong.push m!"{c} bears on {rule}, and nothing shows that rule to be determined"
+      for s in theirs do
+        unless s.choices.contains c do wrong := wrong.push m!"{c} bears on {rule}, and {s.theorem_} does not list it"
+  for s in shown do
+    for c in s.choices do
+      unless choices.any fun (d, bears) => d == c && bears.contains s.rule do
+        wrong := wrong.push m!"{s.theorem_} lists {c}, which does not say that it bears on {s.rule}"
   -- The modules.
   for path in ← System.FilePath.walkDir "Basis" do
     if path.extension == some "lean" then

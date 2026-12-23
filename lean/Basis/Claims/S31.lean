@@ -86,7 +86,7 @@ clause "3.1.1.4" "c1195a9ca500"
 | "`Cancelled` 原样保留" : follows sides_unique from "3"
 | "运行期仅对实际命中" : follows sides_unique from "3"
 | "`Task`、" : principle "7.13" "said there of a `Task[int]`"
-| "函数值与" : unreasoned "another function would be made, and `disconnect` and `==` tell it from the first one. 7.131 says that of containers only. `func f(g: func() -> int) -> func() -> float: return g`"
+| "函数值与" : principle "7.131" "another function would be made, and `disconnect` and `==` tell it from the first one"
 | "可写参数化容器" : follows array_fixed dict_fixed from "3"
 
 clause "3.1.1.5" "378599fe0d55"

@@ -76,6 +76,7 @@ def rounds {gives} (t : Takes gives) (l : Loses gives) : Choice Pair Bool (Excep
   source := assignment
   example_ := (.int, .float)
   apart := by decide
+  bears := [`Basis.tableRule]
 
 def tidies {gives} (t : Takes gives) (l : Loses gives) : Choice Pair Bool (Exception gives) where
   what := "A String goes to a NodePath by itself. Two spellings of one path are the same, and what is no path is the empty one."
@@ -87,6 +88,7 @@ def tidies {gives} (t : Takes gives) (l : Loses gives) : Choice Pair Bool (Excep
   source := assignment
   example_ := (.string, .nodePath)
   apart := by decide
+  bears := [`Basis.tableRule]
 
 /-- GDScript assigns it, and it loses nothing, or stands among the exceptions. -/
 def Rule (gives : Question → String) (excused : Pair → Bool) (s t : Builtin) : Prop :=
@@ -429,6 +431,73 @@ theorem sides_iff_met : (∃ k, Conv SpecAudit.H [] {} (.settled (.builtin .int)
   (sides_iff (e := .builtin .int) (f := .builtin .int) (by simp) (by simp)).2.1
 met sides_iff by sides_iff_met
 
+/-! ## Conversions that can fail
+
+The functions above are functions of Lean: they cannot fail, read or change nothing, call nobody, and what they give has no identity. For a
+layer and a side itself that is so by the language: `T?` is no more than an option (7.111), and nothing about a value in hand has to be
+looked at to put it there. What is inside can fail and read: a script object goes into a `Variant` only while its script is on it (06 §6.1.1).
+It runs no code of anybody, so all that it reads it reads at one moment (3.23), and a conversion comes to `A → Except E B` there.
+
+These are the functions for chapter 4, for any `M` in which its conversions run. -/
+
+def insideM {M : Type → Type} [Monad M] {A B : Type} (f : A → M B) : Option A → M (Option B)
+  | none => pure none
+  | some a => some <$> f a
+
+def sidesM {M : Type → Type} [Monad M] {A B E F : Type} (f : A → M B) (g : E → M F) : A ⊕ E → M (B ⊕ F)
+  | .inl a => .inl <$> f a
+  | .inr e => .inr <$> g e
+
+/-- Where nothing fails they are the two from above. -/
+theorem insideM_pure {A B : Type} (f : A → B) (o : Option A) : insideM (M := Id) f o = o.map f := by cases o <;> rfl
+theorem sidesM_pure {A B E F : Type} (f : A → B) (g : E → F) (r : A ⊕ E) : sidesM (M := Id) f g r = r.map f g := by cases r <;> rfl
+
+/-- What an assignment does inside of a layer, for a conversion that can fail. -/
+abbrev InsideFailing := ∀ E A B : Type, (A → Except E B) → Option A → Except E (Option B)
+
+structure InsideFailing.Base (u : InsideFailing) : Prop where
+  /-- Where nothing fails it is `Inside`. -/
+  pure : ∀ E A B (f : A → B) o, u E A B (fun a => .ok (f a)) o = .ok (o.map f)
+  /-- It is the same for every type of errors, and of arguments. -/
+  same : ∀ E E' A A' B (h : E → E') (k : A → A') (f : A → Except E B) (f' : A' → Except E' B), (∀ a, f' (k a) = (f a).mapError h) →
+    ∀ o, u E' A' B f' (o.map k) = (u E A B f o).mapError h
+  /-- A failure is not taken for a value (7.331, 2.34). -/
+  fails : ∀ E A B (f : A → Except E B) a e, f a = .error e → ∀ o, u E A B f (some a) ≠ .ok o
+
+/-- Only one is left: it fails where the conversion fails, and with the same error. -/
+theorem inside_failing {u : InsideFailing} (b : u.Base) (E A B : Type) (f : A → Except E B) (o : Option A) : u E A B f o = insideM f o := by
+  cases o with
+  | none =>
+    have := b.same E E Empty A B id Empty.elim (fun e => e.elim) f nofun none
+    rw [show (none : Option A) = Option.map Empty.elim (none : Option Empty) from rfl, this,
+      show (fun e : Empty => (e.elim : Except E B)) = fun e => .ok (e.elim : B) from funext nofun, b.pure E Empty B (fun e => e.elim)]
+    rfl
+  | some a =>
+    cases h : f a with
+    | ok x =>
+      have := b.same E E Unit A B id (fun _ => a) (fun _ => .ok x) f (fun _ => h) (some ())
+      rw [show some a = Option.map (fun _ => a) (some ()) from rfl, this, b.pure E Unit B fun _ => x]
+      simp [insideM, h, Except.mapError, Functor.map, Except.map]
+    | error e =>
+      have at_ := b.same Unit E Unit A B (fun _ => e) (fun _ => a) (fun _ => .error ()) f (fun _ => h) (some ())
+      rw [show some a = Option.map (fun _ => a) (some ()) from rfl, at_]
+      cases k : u Unit Unit B (fun _ => .error ()) (some ()) with
+      | ok o => exact (b.fails Unit Unit B (fun _ => .error ()) () () rfl o k).elim
+      | error e' => simp [insideM, h, Except.mapError, Functor.map, Except.map]
+
+theorem insideM_base : InsideFailing.Base fun _ _ _ f => insideM f where
+  pure _ _ _ f o := by cases o <;> rfl
+  same _ _ _ _ _ h k f f' e o := by
+    cases o with
+    | none => rfl
+    | some a => simp only [Option.map, insideM, e a]; cases f a <;> rfl
+  fails _ _ _ f a e h o := by simp [insideM, h, Functor.map, Except.map]
+
+def notZero (n : Nat) : Except String Nat := if n = 0 then .error "zero" else .ok n
+
+theorem inside_failing_met : insideM notZero (some 0) = .error "zero" := (inside_failing insideM_base _ _ _ notZero _).symm.trans rfl
+met inside_failing by inside_failing_met
+
 /-! ## Into a `Variant`
 
 A value goes in by its form at the host, and nothing goes in as `NIL` (06 §6.1.1, there a choice). -/
@@ -475,6 +544,7 @@ def layer_stays : Choice (Option Nat) (Option (Option Nat)) Apart where
   source n := "func f() -> Variant?:\n\tvar n: int? = " ++ (match n with | none => "None" | some n => toString n) ++ "\n\treturn n\n"
   example_ := none
   apart := nofun
+  bears := [`Basis.nullableRule]
 
 /-- What generic code does that sees of its argument only the form at the host. -/
 def Blind (w : ∀ X : Type, (X → V) → X → Option V) : Prop := ∀ (X : Type) (form : X → V) (x : X), w X form x = w V id (form x)

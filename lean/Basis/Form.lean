@@ -21,7 +21,8 @@ open Lean Elab Command Term Meta
 
 /-- A choice of the language among the rules that `Meets` leaves open. A rule is a function that says what an input comes to, so
 that both candidates run on the same `example_`, and what they give has to differ. `source` writes an input down as a program. Data
-proves nothing, so a choice brings no contradiction. -/
+proves nothing, so a choice brings no contradiction. `bears` names every rule of the library that would be another one with `other`,
+also one of another section. -/
 structure Choice (Input Out : Type) (Meets : (Input → Out) → Prop) where
   what : String
   reopen : String
@@ -32,6 +33,7 @@ structure Choice (Input Out : Type) (Meets : (Input → Out) → Prop) where
   source : Input → String
   example_ : Input
   apart : taken example_ ≠ other example_
+  bears : List Name := []
 
 /-! ## Registers -/
 

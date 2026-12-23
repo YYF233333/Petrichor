@@ -78,7 +78,10 @@ def rounds : Choice Pair Bool Meets where
   source := …     -- an input as a program
   example_ := (.int, .float)
   apart := by decide  -- the two rules give something else for it
+  bears := [`Basis.tableRule]
 ```
+
+`bears` names every rule that would be another one with `other`, also a rule of another section. The build asks for each of them that a `Determined` theorem lists the choice, so a new choice that bears on an old rule asks for its proof again. `#choices` lists the choices with their rules and proofs.
 
 ## Give an example
 
@@ -86,7 +89,13 @@ A theorem with hypotheses says nothing if they cannot hold. `met T by e` proves 
 
 ## Show that a rule is determined
 
-`Determined Principles Choices rule` (`Determined.lean`) says four things at once: the base can be met, the rule meets it, nothing else does, and without any one of the choices another rule would. Only then does the rule follow from its base; a rule that merely meets it is described beside it. State it where the rule is a function or a relation whose base is small enough to read, with the types that the declarations allow as its inputs.
+`Determined Principles Choices rule` (`Determined.lean`) says four things at once: the base can be met, the rule meets it, nothing else does, and without any one of the choices another rule would. Only then does the rule follow from its base; a rule that merely meets it is described beside it. State it where the rule is a function or a relation, with the types that the declarations allow as its inputs, and only where the base can be said without the rule and is plainer than it. A base that repeats the rule in other words shows nothing.
+
+`Choices` is a list of `Entry`: a registered choice, and how to read off a rule what the choice asks. A choice is left out by its place in the list, so one that stands twice, also in other words, is needed at neither (`Determined.none_follows`).
+
+`Determined P [] rule` holds for any rule if `P` is made to fit. So whoever reads such a theorem has to read `P`. Say in the comment of the theorem where the base stands and how many lines it has.
+
+The type of the rule is a part of the base too, and nobody proves it. A function `A → B` of Lean cannot fail, reads and changes nothing, calls nobody, and what it gives has no identity. Uniqueness is then shown among such functions only. Say in the comment what the type leaves out, by which principle or clause that is so, or that nothing says it.
 
 ## What the build refuses
 
@@ -96,6 +105,7 @@ A theorem with hypotheses says nothing if they cannot hold. `met T by e` proves 
 - a claim that names something of another kind, or a principle that is not there;
 - a theorem or a choice that assumes something of the engine which nobody asked, also inside a definition or a field;
 - a theorem without an example, an example that assumes what it should show, and a choice whose rules give the same;
+- a choice that names no rule, one that bears on a rule whose `Determined` theorem does not list it, and one that is listed there and does not say so;
 - a module that `lean/Basis.lean` does not import.
 
 `python tests/basis/notices.py` changes each of these around the library, builds, and shows that it fails.
@@ -108,4 +118,7 @@ A theorem with hypotheses says nothing if they cannot hold. `met T by e` proves 
 - that an example stands for a rule that has more cases;
 - that `taken` is not the rule of the spec, unless a theorem says so, and that `source` writes down another program;
 - that a law in a hypothesis, such as those of `World` in `Upcast.lean`, does not hold of the language. The example shows that something meets it, and not that the language does;
+- a choice that bears on a rule and does not name it in `bears`;
+- what the type of a rule leaves out: that a conversion can fail, what it reads and when, which containers it makes, and whose code it calls;
+- that no law speaks of something. `World` has none for classes with type arguments, structs, enums with values and records. `⊑` between two of these is refused because nothing speaks for it, and not because something speaks against it;
 - a mistake in a reason that stands in words.
