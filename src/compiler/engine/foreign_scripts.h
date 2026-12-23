@@ -27,6 +27,8 @@ public:
 		uint32_t depth = 1;
 		// The last state that changed something here or in a script above.
 		uint64_t since = 0;
+		// Its `class_name`, if it has one.
+		std::optional<front::wire::NameId> global;
 	};
 	// How far below `Object` a class of the engine stands, or none if there is no such class.
 	using EngineDepth = std::function<std::optional<uint32_t>(front::wire::NameId)>;

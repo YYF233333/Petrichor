@@ -599,8 +599,9 @@ def member : Codec HostMember :=
     (by intro a; cases a <;> rfl) (by decide)
 
 def hostClass : Codec HostClass :=
-  ((option classRef).pair (nat.pair ((option hostFunc).pair (bool.pair bool)))).iso
-    (fun (a, b, c, d, e) => ⟨a, b, c, d, e⟩) (fun x => (x.base, x.depth, x.create, x.singleton, x.extension))
+  ((option classRef).pair (nat.pair ((option hostFunc).pair (bool.pair (bool.pair (option word)))))).iso
+    (fun (a, b, c, d, e, f) => ⟨a, b, c, d, e, f⟩)
+    (fun x => (x.base, x.depth, x.create, x.singleton, x.extension, x.global))
     (fun _ => rfl)
 
 def hostEnum : Codec HostEnum :=

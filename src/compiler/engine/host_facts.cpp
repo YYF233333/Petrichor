@@ -677,6 +677,7 @@ std::optional<wire::HostClass> HostFacts::host_class(const wire::ClassRef &p_cla
 		wire::HostClass made;
 		made.base = script->base;
 		made.depth = script->depth;
+		made.global = script->global;
 		return made;
 	}
 	const Data::Class *found = data_->find(p_class);

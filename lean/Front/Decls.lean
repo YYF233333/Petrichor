@@ -274,6 +274,8 @@ structure HostClass where
   /-- An extension brings it. Its objects may take further names, which ClassDB does not
   tell (`_set`). -/
   extension : Bool := false
+  /-- Of an external script its global name, by which the engine finds it. -/
+  global : Option NameId := none
   deriving DecidableEq, Inhabited
 
 def HostClass.entry (h : HostClass) : ClassEntry :=

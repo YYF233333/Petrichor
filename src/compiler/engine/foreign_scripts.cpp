@@ -31,7 +31,10 @@ ForeignScripts::ForeignScripts(base::ProjectTables &p_tables, const snapshot::Sn
 	};
 	const auto add = [&](uint32_t p_file, Script p_script, uint64_t p_above) {
 		const auto old = p_before ? p_before->scripts_.find(p_file) : scripts_.end();
-		const bool same = p_before && old != p_before->scripts_.end() && old->second.base == p_script.base && old->second.depth == p_script.depth;
+		if (const snapshot::ScriptClassInfo *info = p_snapshot.script_class(p_tables.paths.at(p_file)); info && info->global_name.is_valid()) {
+			p_script.global = info->global_name.index();
+		}
+		const bool same = p_before && old != p_before->scripts_.end() && old->second.base == p_script.base && old->second.depth == p_script.depth && old->second.global == p_script.global;
 		p_script.since = std::max(same ? old->second.since : p_revision, p_above);
 		scripts_.emplace(p_file, std::move(p_script));
 	};
