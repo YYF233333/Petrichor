@@ -132,6 +132,7 @@
 3.5.1 | vectors and matrices | a primitive the engine defines | catalogue.py | form | struct.e
 3.5.1 | and, or, not, conditions | case | - | runs | body-s01-operators.e
 3.5.1 | == and < on scalars, objects, functions | a primitive | eqFloat, eqIntFloat, text.eq, object.same, handle.same | form | upcast.e
+3.5.1 | == of a function or a signal with a bare one | ask | func.to_callable, signal.same_raw | row | -
 3.5.1 | == and < on values with parts, X, Variant | ask | value.eq, value.less | form | -
 3.5.1 | x in c | array: array.find; dictionary: dict.key; text and object: ask | array.find, dict.key, object.handles | form | -
 3.5.1 | fmt % arg | build the arguments, ask | text.format, value.text, variant.of | form | -

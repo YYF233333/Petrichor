@@ -25,7 +25,8 @@ def choices : Nat → List (List Ty)
 
 /-- A packed array settles the type of its items. -/
 def typesFor (name : String) (e : Builtin.Entry) : List (List Ty) :=
-  if name.startsWith "packed_" then [[.builtin .packedInt32Array, int], [.builtin .packedStringArray, str]]
+  if name.startsWith "packed_" then
+    [[.builtin .packedInt32Array, int], [.builtin .packedStringArray, str]].flatMap fun ts => (choices (e.vars - 2)).map (ts ++ ·)
   else choices e.vars
 
 /-- The errors that the program raises by a check of its own, and whether something in it can

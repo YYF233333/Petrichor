@@ -127,6 +127,10 @@ structure Candidate where
   exact : Bool := false
   /-- `Entry.own` -/
   own   : Bool := false
+  /-- The types that the operands told, and what they have to be able to do. That is asked of the one
+  that is chosen, so that the others report nothing. -/
+  types : List Ty := []
+  asks  : List Builtin.Ask := []
 
 /-- The candidate for the operands `ss`, where a bare container goes to a parameter that is one of
 Variants: a borrow of it is seen as that. No conversion does this (§3.1.1), so only an operation
@@ -151,7 +155,7 @@ def Candidate.bare (k : Candidate) (ss : List Shape) : Candidate :=
           else none
         return .cons x (← all (i + 1) ts)
     match all 0 k.wants with
-    | some es => { wants := Γ, gives := k.gives, form := .on es k.form }
+    | some es => { k with wants := Γ, form := .on es k.form }
     | none => k
 
 def fitsAll (Δ : Env) : List Shape → List Ty → Judge St Bool
@@ -190,10 +194,18 @@ def distinct : List Candidate → List (List Ty) → List Candidate
   | [], _ => []
   | c :: cs, seen => if seen.contains c.wants then distinct cs seen else c :: distinct cs (c.wants :: seen)
 
+/-- The type that an operand has by itself. A conditional has that of its arms, where it is one. -/
+def alone : Shape → Option Ty
+  | .val _ t _ => some t.ty
+  | .cond _ a b => match alone a, alone b with
+    | some s, some t => if s = t then some s else none
+    | _, _ => none
+  | _ => none
+
 /-- One candidate for the operands `ss`, or why there is none. One that wants of each operand
 what it is, beats all others, so no question is asked for it. -/
 def choose (w : Where) (n : UInt32) (cs : List Candidate) (ss : List Shape) (only : Bool := true) : Judge St Candidate := do
-  let types := ss.mapM fun | .val _ t _ => some t.ty | _ => none
+  let types := ss.mapM alone
   if let some ts := types then if let some c := cs.find? (·.wants = ts) then return c
   -- `null` has no other type than the one that its place wants.
   let cs := if ss matches [.none _] then cs else cs.filter (!·.exact)

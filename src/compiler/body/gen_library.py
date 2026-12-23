@@ -39,7 +39,7 @@ BY_HAND = {
     "func.method.script.C.self.m": "a function value", "signal.of.script.C.signal.s": "a signal", "signal.engine.Class.s": "a signal",
     "signal.emit": "a signal", "signal.connect": "connect", "signal.disconnect": "connect", "signal.connected": "connect",
     "signal.disconnect_async": "connect", "signal.connected_async": "connect",
-    "signal.to_raw": "Conv", "signal.from_raw": "Conv", "task.of": "a signal", "signal.wait": "await",
+    "signal.to_raw": "Conv", "signal.from_raw": "Conv", "signal.same_raw": "Conv", "task.of": "a signal", "signal.wait": "await",
     "signal.wait_raw": "await", "signal.connect_async": "connect",
     "task.start.script.C.func.f": "the start of a task", "task.wait": "await", "rt.ensure_class": "static state",
     "object.new": "construction", "object.deliver": "construction", "engine.call.Class.method": "the engine", "engine.new.Node": "the engine",

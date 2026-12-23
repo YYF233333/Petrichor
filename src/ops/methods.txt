@@ -127,10 +127,11 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 # which there is none (Color of an int, Transform2D of a Transform3D, Transform3D and Projection
 # of a Basis, a Quaternion or a Transform2D; core/variant/variant_construct.cpp:264-289 and
 # variant.cpp:560-890, 6b1d992).
-3.1.2 | T(v), v a Variant -> T | ask variant.construct(#0) | FloatToInt ConstructFailed
+3.1.2 | T(v), v a Variant -> T | ask variant.construct(#0) | FloatToInt ConstructFailed ElementType
 3.1.2 | Variant(x) -> Variant | ask value.encode(#0) | EncodeFailed
-3.1.2 | Array(x) -> Array | ask value.encode_array(#0) | EncodeFailed
-3.1.2 | Dictionary(x) -> Dictionary | ask value.encode_dict(#0) | EncodeFailed
+3.1.2 | Array(p), p a packed array -> Array | ask Array.new.P(#0), by the rule | -
+3.1.2 | Array(xs), xs an array -> Array | ask value.encode_array(#0) | EncodeFailed
+3.1.2 | Dictionary(d), d a dictionary -> Dictionary | ask value.encode_dict(#0) | EncodeFailed
 3.1.2 | T.try_from(v) -> Result[T, ConversionError] | ask value.decode(#0) | those of a default expression of T
 3.1.3.1 | x is T, x a Variant -> bool | case ask variant.as(#0) { None() -> false, Some(y) -> true } | -
 3.1.3.1 | x as T, x a Variant -> T? | ask variant.as(#0) | -
@@ -189,6 +190,8 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.1 | op ==(Object, Object) -> bool | object.same(view Object(#0), view Object(#1)) | -
 3.5.1 | op ==(func, func) -> bool | handle.same(#0, #1) | -
 3.5.1 | op ==(Signal, Signal) -> bool | handle.same(#0, #1) | -
+3.5.1 | op ==(func, Callable) -> bool | the == of two Callables on ask func.to_callable(#0) and #1 | -
+3.5.1 | op ==(signal(...), Signal) -> bool | ask signal.same_raw(#0, #1) | -
 3.5.1 | op ==(Task[T], Task[T]) -> bool | handle.same(#0, #1) | -
 3.5.1 | op ==(Vector2, Vector2), and the other types of the engine without identity -> bool | Vector2.eq.Vector2(#0, #1), by the rule | -
 3.5.1 | op ==(T?, None) -> bool | case borrow #0 { None() -> true, Some(x) -> false } | -
@@ -210,7 +213,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.1 | op <=(T, T), T with parts or a type parameter -> bool | ask value.at_most(#0, #1) | CyclicOrder
 3.5.1 | op >(A, B), >=(A, B) -> bool | B < A, B <= A on the operands already evaluated | -
 3.5.1 | op in(T, Array[S]) -> bool | notBool(ltInt(direct array.find(#1, #0, 0), 0)) | -
-3.5.1 | op in(T, PackedInt32Array) -> bool | ask PackedInt32Array.has(#1, #0), by the rule | -
+3.5.1 | op in(T, PackedInt32Array) -> bool | notBool(ltInt(direct packed.find(#1, #0, 0), 0)), and alike for the others | -
 3.5.1 | op in(T, [a, b]), a literal -> bool | evaluate #0, a, b into names, then == from left to right with or | -
 3.5.1 | op in(K, Dictionary[K, V]) -> bool | case @dict.key(#1, #0) { None() -> false, Some(k) -> true } | ElementType
 3.5.1 | op in(Variant, Dictionary) -> bool | ask dict.raw.has(#1, #0) | -
@@ -339,6 +342,11 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 4.5.1 | P.append(T), push_back(T) -> bool | ask packed.push(#0, #1) | -
 4.5.1 | P.insert(int, T) -> int | ask packed.insert(#0, i', #2) | IndexOutOfRange
 4.5.1 | P.remove_at(int) -> () | ask packed.remove(#0, i') | IndexOutOfRange
+4.5.1 | P.has(S) -> bool | notBool(ltInt(direct packed.find(#0, #1, 0), 0)) | -
+4.5.1 | P.find(S, int = 0) -> int | direct packed.find(#0, #1, #2) | -
+4.5.1 | P.rfind(S, int = -1) -> int | direct packed.rfind(#0, #1, #2) | -
+4.5.1 | P.count(S) -> int | direct packed.count(#0, #1) | -
+4.5.1 | P.erase(S) -> bool | ask packed.remove(#0, direct packed.find(#0, #1, 0)), if that is a place | -
 4.5.1 | P.resize(int) -> int | ask packed.resize(#0, #1) | ResizeNegative
 4.5.1 | P.slice(int, int = size()) -> P | ask PackedByteArray.slice(#0, #1, #2) and alike, by the rule, with the ends brought into range | -
 4.5.1 | P(P) -> P | ask packed.copy(#0) | -

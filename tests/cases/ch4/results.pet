@@ -239,3 +239,38 @@ func emptied() -> String:
 func renamed(to: String) -> String:
 	title = to
 	return to
+
+
+#> 3.1.2c 3.2.3: a condition between two `Variant` is constructed from by what it has in it
+#> call from_condition(true)
+#>   12
+#> call from_condition(false)
+#>   3
+@reflect func from_condition(first: bool) -> void:
+	var a: Variant = "12"
+	var b: Variant = 3.5
+	print(int(a if first else b))
+
+
+#> 3.2.1a 3.6.3.1: the value of a constant in a function takes the type that is written
+#> call typed_constants()
+#>   [] None [1, "a"] 2.0
+@reflect func typed_constants() -> void:
+	const EMPTY: Array[int] = []
+	const NONE: int? = None
+	const MIXED: Array = [1, "a"]
+	const TWO: float = 2
+	print(EMPTY, " ", NONE, " ", MIXED, " ", TWO)
+
+
+#> 2.3.7: a static variable is read and written by the second name of its class
+#> call by_second_name()
+#>   1 7
+class Meter:
+	static var shared: int = 1
+
+@reflect func by_second_name() -> void:
+	const M = Meter
+	var before := M.shared
+	M.shared = 7
+	print(before, " ", Meter.shared)

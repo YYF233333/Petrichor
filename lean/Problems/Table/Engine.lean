@@ -35,7 +35,7 @@ def words : List String :=
     "Mode", "Near", "Far", "keys", "Speed", "SLOW", "FAST", "NOPE", "is_typed_key", "tween_property", "process_priority", "set_process_priority", "get_process_priority", "has_method", "set_indexed", "data", "n", "z",
     -- For Problems/Table/Function.lean.
     "hurt", "pressed", "moved", "plain", "on_hurt", "on_boss", "far", "many", "strange", "twice", "wait", "Hittable", "hit", "User", "target", "act",
-    "run", "by", "y", "call_deferred", "is_valid", "is_same", "tween_callback", "loot", "Loot", "take", "odd", "cb", "o", "who", "loot2", "xs", "sure"]
+    "run", "by", "y", "call_deferred", "is_valid", "is_same", "tween_callback", "loot", "Loot", "take", "odd", "cb", "o", "who", "loot2", "xs", "sure", "sig", "get_connections"]
 def w (s : String) : NameId := .ofNat (words.idxOf s)
 def engine (s : String) : ClassRef := .engine (w s)
 def eng (s : String) : View := .cls (engine s) []
@@ -216,7 +216,8 @@ def go (e : Expr) (goal : Option View := none) (d : DeclId := ⟨1, 4⟩) (C : V
         match (s.slot e.id) with
         | { got := .val _, made := some v, .. } => ((v.checked t.ty).getD (nothing t.ty), s.code)
         | _ => (.lit t.ty .none 0, s.code)
-      match (Sample.written code names (pure [])).2 with
+      -- `enum Mode { Near, Far }` of Hero, for Problems/Table/ByName.lean.
+      match (Sample.written code names (pure [.enum "Enum5_8" false #[("Near", 0), ("Far", 1)]])).2 with
       | none => .a t
       | some why => .unfit why
     | _ => .unfit "no type"

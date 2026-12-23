@@ -545,11 +545,11 @@ def looseArgs : List Arg → Judge St (Option UInt32)
 end
 
 /-- What `e` is worth, which has been worked out. Only who needs it asks, for a constant that has to
-be computed is an error here. -/
-def worthOf (c : Cx) (e : Expr) : Judge St Worth := do
+be computed is an error here. With `goal`, as a value of that type. -/
+def worthOf (c : Cx) (e : Expr) (goal : Option View := none) : Judge St Worth := do
   match ← loose e with
   | some m => return .not m
-  | none => Constant.worth c e
+  | none => Constant.worth c e goal
 
 end
 

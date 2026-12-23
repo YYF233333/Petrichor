@@ -263,14 +263,25 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
             ≫ call c k ⟨m.id, true, none, true⟩ as (args c k.id 0 as) ≫ links c ⟨k.id, false, none, false⟩ ls
         | .call l as :: ls => args c l.id 0 as ≫ c.unwritten "classes" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
         | ls => .refused b.id (.refuse .superValue (c.at_ b.id)) ≫ links c ⟨b.id, false, none, false⟩ ls
-      | base => match ls, nameIn base with
+      | base =>
+        let array := expr c base
+        let other := array ≫ c.value base.id ≫ links c ⟨base.id, false, none, false⟩ ls
         -- What stands in parentheses is called like the name in it (§1.4.2).
-        | .call .. :: _, some (n, x) =>
-          let g : Place.Seg := { node := n, own := true }
-          Read.name c n x true ≫ read c g ls ≫ c.see n ≫ links c ⟨n, true, none, false⟩ ls none (some g)
-        | .call .. :: _, none => expr c base ≫ (if base matches .paren .. then c.unwritten "calls" base.id else .stay) ≫ c.value base.id
-          ≫ links c ⟨base.id, false, none, false⟩ ls
-        | _, _ => expr c base ≫ c.value base.id ≫ links c ⟨base.id, false, none, false⟩ ls)
+        let called := match nameIn base with
+          | some (n, x) =>
+            let g : Place.Seg := { node := n, own := true }
+            Read.name c n x true ≫ read c g ls ≫ c.see n ≫ links c ⟨n, true, none, false⟩ ls none (some g)
+          | none => (if base matches .paren .. then c.unwritten "calls" base.id else .stay) ≫ other
+        match ls with
+        | .member _ (some x) :: .call k [.value e] :: ls => match Operator.search? x.name false base with
+          | some s => array ≫ expr c e ≫ Operator.searches c k.id base.id e.id [] s ≫ links c ⟨k.id, false, none, false⟩ ls
+          | none => other
+        | .member _ (some x) :: .call k [.value e, .value i] :: ls => match Operator.search? x.name true base with
+          | some s => array ≫ expr c e ≫ c.valueFor i.id (pure (some (.builtin .int))) (expr c i)
+              ≫ Operator.searches c k.id base.id e.id [i.id] s ≫ links c ⟨k.id, false, none, false⟩ ls
+          | none => other
+        | .call .. :: _ => called
+        | _ => other)
     ≫ .same l.id ((ls.getLast?.map Link.id).getD base.id)
   | .binary l first rest => match rest with
     | (.and, _) :: _ => test fun to => connect c true to first.id (oneWay first true) (fun to => expr c first (some to)) rest
@@ -460,7 +471,7 @@ def stmt (c : Cx) : Stmt → Step
     else c.declaresOpen l.id x.name (t.map (c.written ·))
   | .const l (some x) t _ e =>
     if t.isNone && canName e then c.declaresAlias l.id x.name e.id (path c e (expr c e)) (Test.worthOf c e)
-    else c.declaresConst l.id x.name (t.map (c.written ·)) e.id (expr c e) (Test.worthOf c e)
+    else c.declaresConst l.id x.name (t.map (c.written ·)) e.id (expr c e) fun t => Test.worthOf c e t
   | .return_ l (some e) => c.returns l.id e.id (expr c e)
   | .return_ l none => if l.damaged then c.hole l.id else c.returnsNone l.id
   | .assign l op target e => assigns c l.id op target e.id (left c (Place.operator op).isSome target (expr c target)) (expr c e)

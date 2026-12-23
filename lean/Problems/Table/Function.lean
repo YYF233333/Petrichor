@@ -16,9 +16,11 @@ Problems/Table/Engine.lean with these classes more:
     pub func strange() -> Result[int, int]               var loot: Loot
     pub static func twice(x: int) -> int                 var odd: Result[int, int]
     pub func take(x: Result[int, int]) -> void           var cb: Callable
-    pub async func wait() -> void                        class_name Loot extends Resource
-                                                             signal pressed
-                                                             pub func plain() -> void
+    pub async func wait() -> void                        var sig: Signal
+                                                         @reflect signal quiet
+    class_name Loot extends Resource
+    signal pressed
+    pub func plain() -> void
 
 `go e` works `e` out in `User.f`, and `inHero e` in a method of Hero.
 -/
@@ -44,7 +46,8 @@ def decls : List (DeclId × Decl) :=
    (⟨5, 11⟩, { in_ 5 .func "wait" with async := true }), (⟨5, 12⟩, in_ 5 .func "take" [param "x"]),
    (⟨6, 0⟩, { class_ "Hittable" with kind := .iface }), (⟨6, 1⟩, { in_ 6 .func "hit" [param "by"] with body := false }),
    (⟨7, 0⟩, class_ "User"), (⟨7, 1⟩, in_ 7 .var "hero"), (⟨7, 2⟩, in_ 7 .var "target"), (⟨7, 3⟩, in_ 7 .var "act"), (⟨7, 4⟩, in_ 7 .func "f"),
-   (⟨7, 5⟩, in_ 7 .var "run"), (⟨7, 6⟩, in_ 7 .var "loot"), (⟨7, 7⟩, in_ 7 .var "odd"), (⟨7, 8⟩, in_ 7 .var "cb"),
+   (⟨7, 5⟩, in_ 7 .var "run"), (⟨7, 6⟩, in_ 7 .var "loot"), (⟨7, 7⟩, in_ 7 .var "odd"), (⟨7, 8⟩, in_ 7 .var "cb"), (⟨7, 9⟩, in_ 7 .var "sig"),
+   (⟨7, 10⟩, { in_ 7 .signal "quiet" with annotations := [w "reflect"] }),
    (⟨8, 0⟩, class_ "Loot"), (⟨8, 1⟩, in_ 8 .signal "pressed"), (⟨8, 2⟩, in_ 8 .func "plain")]
 
 def callable (name : String) : Option HostMember :=
@@ -52,6 +55,8 @@ def callable (name : String) : Option HostMember :=
   | "call_deferred" => some (.method { params := [], rest := some .variant, result := .void })
   | "is_valid" => some (fn [] (.builtin .bool))
   | "is_same" => some (fn [p (.builtin .bareCallable)] (.builtin .bool))
+  | "get_name" => some (fn [] (.builtin .stringName))
+  | "get_connections" => some (fn [] (.builtin .bareArray))
   | _ => none
 
 def fact : (f : Fact) → f.Ans
@@ -59,7 +64,8 @@ def fact : (f : Fact) → f.Ans
   | .members x => if x.file < 5 then Engine.fact (.members x) else (decls.filter (·.2.parent == some x)).map (·.1)
   | .named x m => if x.file < 5 then Engine.fact (.named x m) else (decls.filter fun e => e.2.name == some m && e.2.parent == some x).map (·.1)
   | .global n => if n = w "Hero" then [.decl ⟨5, 0⟩] else if n = w "Hittable" then [.decl ⟨6, 0⟩] else Engine.fact (.global n)
-  | .hostMember (.builtin .bareCallable) n => (callable (words.getD n.toNat "")).map (none, ·)
+  | .hostMember (.builtin .bareCallable) n | .hostMember (.builtin .bareSignal) n => (callable (words.getD n.toNat "")).map (none, ·)
+  | .operators _ op b => if op = SyntaxKinds.BinaryOp.equal.code && b matches .bareCallable | .bareSignal then [(some (.builtin b), .builtin .bool)] else []
   | .hostMember (.cls c) n =>
     if n = w "tween_callback" then some (some (engine "Node"), fn [p (.builtin .bareCallable)] .void) else Engine.fact (.hostMember (.cls c) n)
   | f => Engine.fact f
@@ -86,6 +92,7 @@ def item : (i : Front.Item) → i.Ans
   | .type ⟨7, 5⟩ _ => some (func [] .void true)
   | .type ⟨7, 6⟩ _ => some (script 8)
   | .type ⟨7, 8⟩ _ => some (.builtin .bareCallable)
+  | .type ⟨7, 9⟩ _ => some (.builtin .bareSignal)
   | .type ⟨7, 4⟩ .result | .type ⟨8, _⟩ .result => some .void
   | .base ⟨8, 0⟩ => some ⟨engine "Resource", []⟩
   | .cls ⟨8, 0⟩ => ⟨{ base := ⟨engine "Resource", []⟩, implements := [], depth := 3 }, false⟩
@@ -173,5 +180,26 @@ def mapped (f : Expr) : Expr := .postfix (l 0) (.array (l 5) [int 6]) [dot 2 "ma
 #guard go (ofHero "take" [dot 3 "call_deferred", call 4 [nm 20 "odd"]]) = .err [("no_value", 0), ("lacks", 3)]
 #guard go (.postfix (l 0) (nm 1 "run") [dot 2 "call_deferred", call 4 []]) = .err [("no_member", 2)]
 #guard go (.postfix (l 0) (nm 1 "run") [dot 2 "call", call 4 []]) = .a (.task .void)
+
+/-! ## The other members of `Signal` (§3.4.1) -/
+
+#guard go (ofHero "hurt" [dot 3 "get_name", call 4 []]) = .a (.builtin .stringName)
+#guard go (.postfix (l 0) (nm 1 "sig") [dot 3 "get_name", call 4 []]) = .a (.builtin .stringName)
+#guard go (ofHero "hurt" [dot 3 "nowhere"]) = .err [("no_member", 3)]
+-- The engine has only the connections of the signals that it knows.
+#guard go (.postfix (l 0) (nm 1 "quiet") [dot 3 "get_connections", call 4 []]) = .a (.builtin .bareArray)
+#guard go (ofHero "hurt" [dot 3 "get_connections", call 4 []]) = .err [("mismatch", 3)]
+
+/-! ## `==` with what the engine has (§3.5.1) -/
+
+def same (a b : Expr) (op : SyntaxKinds.BinaryOp := .equal) : Expr := .binary (l 0) a [(op, b)]
+
+#guard go (same (heros 20 "plain") (nm 30 "cb")) = .a (.builtin .bool)
+#guard go (same (nm 30 "cb") (heros 20 "plain") .notEqual) = .a (.builtin .bool)
+#guard go (same (nm 30 "cb") (nm 31 "cb")) = .a (.builtin .bool)
+#guard go (same (nm 30 "sig") (nm 31 "quiet")) = .a (.builtin .bool)
+#guard go (same (nm 30 "sig") (heros 20 "pressed")) = .err [("no_operator", 999)]
+#guard go (same (heros 20 "strange") (nm 30 "cb")) = .err [("no_operator", 999)]
+#guard go (same (nm 30 "sig") (nm 31 "cb")) = .err [("no_operator", 999)]
 
 end Problems.Table.Function

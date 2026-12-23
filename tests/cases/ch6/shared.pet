@@ -320,3 +320,75 @@ func with_more(n: int, more: int) -> void:
 async func waits_for(r: Resource, who: String) -> void:
 	await r.changed
 	print(who)
+
+
+#> 3.5.1e2 4.4.2g: a function and a signal equal the bare ones that were made of them
+#> needs Godot
+#> call bare_ones()
+#>   true false
+#>   true false
+@reflect func bare_ones() -> void:
+	var c: Callable = with_more
+	print(c == with_more, " ", c == seven)
+	var s: Signal = told
+	var t: Signal = renamed
+	print(s == told, " ", t == told)
+
+
+#> 4.4.2g 4.2.2.2b: a signal of the engine equals the bare one also when its object is gone
+#> needs Godot
+#> call object_gone()
+#>   true
+#>   true
+@reflect func object_gone() -> void:
+	var n := Node.new()
+	var typed := n.renamed
+	var raw: Signal = typed
+	print(raw == typed)
+	n.free()
+	print(raw == typed)
+
+
+#> 4.4.2g: a signal whose script instance is gone equals no bare one, which is no error, and that of a new instance does
+#> needs Godot
+#> call instance_gone()
+#>   true
+#>   false
+#>   false true
+@reflect func instance_gone() -> void:
+	var loud := Loud.new()
+	loud.queue_free()
+	var typed := loud.said
+	var raw: Signal = typed
+	print(raw == typed)
+	put(loud, None)
+	print(raw == typed)
+	var n: Node = loud
+	put(n, Loud)
+	print(raw == typed, " ", raw == (n as Loud).unwrap().said)
+
+func put(n: Node, s: Script?) -> void:
+	n.set_script(s)
+
+class Loud extends Node:
+	@reflect signal said
+	signal whispered
+
+
+#> 4.4.2g 6.1.1g: a signal without `@reflect` that comes in a variable equals no bare one
+#> needs Godot
+#> call by_variable()
+#>   true
+#>   false
+@reflect func by_variable() -> void:
+	var loud := Loud.new()
+	loud.queue_free()
+	print(stands_for(loud, true))
+	print(stands_for(loud, false))
+
+func stands_for(loud: Loud, open: bool) -> bool:
+	var name := "said" if open else "whispered"
+	var typed := loud.said
+	if !open:
+		typed = loud.whispered
+	return Signal(loud, name) == typed

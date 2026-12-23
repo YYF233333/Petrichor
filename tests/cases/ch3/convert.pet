@@ -452,3 +452,58 @@ func look(c: Callable) -> void:
 	print(c is func() -> int, " ", c is func() -> String)
 	print(c is func() -> Result[int, int])
 	print((c as func() -> int).unwrap().call())
+
+
+#> 3.1.2f 3.1.2c: a Variant with an Array in it gives that very array, one with a packed array a new one
+#> call array_of_variant()
+#>   [1, 2, 3]
+#>   [1, 2] [1, 2, 3]
+@reflect func array_of_variant() -> void:
+	var xs: Array = [1, 2]
+	var held: Variant = xs
+	Array(held).append(3)
+	print(xs)
+	var packed: PackedInt32Array = [1, 2]
+	held = packed
+	var ys := Array(held)
+	ys.append(3)
+	print(packed, " ", ys)
+
+
+#> 3.1.2c: a Variant becomes a packed array or a dictionary by what it holds
+#> call containers_of_variant()
+#>   ["a", "b"]
+#>   { "k": 1, "j": 2 }
+#>   ! ConstructFailed at `PackedStringArray(number)`
+@reflect func containers_of_variant() -> void:
+	var names: Variant = ["a", "b"]
+	print(PackedStringArray(names))
+	var d := { "k": 1 }
+	var table: Variant = d
+	Dictionary(table)["j"] = 2
+	print(d)
+	var number: Variant = 5
+	print(PackedStringArray(number))
+
+
+#> 3.1.2d: an array of a packed array's items is a new one
+#> call other_kind()
+#>   ["a", "b"] ["a", "b", "c"]
+@reflect func other_kind() -> void:
+	var pieces := "a,b".split(",")
+	var xs := Array(pieces)
+	xs.append("c")
+	print(pieces, " ", xs)
+
+
+#> 3.1.2e: an encoding does not change the kind of a container
+#> call encoded_kind()
+#>   true false
+#>   [1, 2, 3]
+@reflect func encoded_kind() -> void:
+	var packed: PackedInt32Array = [1, 2]
+	var v := Variant(packed)
+	print(v is PackedInt32Array, " ", v is Array)
+	var xs: Array[int] = [1, 2]
+	Array(xs).append(3)
+	print(xs)
