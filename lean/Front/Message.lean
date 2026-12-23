@@ -528,7 +528,7 @@ def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
   | .noReturn t => s!"The function returns {typeOf v t}, but its end can be reached without a \"return\"."
   | .outsideLoop => "\"break\" and \"continue\" can only stand in a loop."
   | .notIterable t => s!"\"for\" cannot go through {typeOf v t}."
-  | .loopTypes ns => s!"The type of {listed (ns.map v.text)} changes with every round of this loop. Write its type."
+  | .loopTypes ns => s!"The type of {listed (ns.map v.text)} is not the same in every round of this loop. Write its type."
   | .notConst => "This must be a constant."
   | .constFails => "This always fails."
   | .notExhaustive [] => "This \"match\" needs a branch for everything else, such as \"_\"."

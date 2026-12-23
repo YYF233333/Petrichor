@@ -359,7 +359,12 @@ def candidates (c : Cx) (n : UInt32) (spot : CoreK.Spot) (on : Option Ty) (ss : 
       if count = 0 then pure (some known)
       else
         let opened := known ++ (List.range count).map fun i => Infer.opened n (known.length + i)
-        let tells := Infer.ofAll n (Builtin.spread e.rest (e.params opened) ss.length) ss
+        -- What is compared with a known type is one of it, if nothing else tells: `xs.find([])`.
+        let like := e.asks.filterMap fun
+          | .equals a b => if known.length ≤ a && b < known.length then some (Infer.Tell.to_ a (known.getD b .void))
+            else if known.length ≤ b && a < known.length then some (Infer.Tell.to_ b (known.getD a .void)) else none
+          | _ => none
+        let tells := Infer.ofAll n (Builtin.spread e.rest (e.params opened) ss.length) ss ++ like
         if es.isEmpty then do
           let goal ← look (.goal n)
           let tells := match goal with
