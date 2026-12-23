@@ -8,6 +8,9 @@ written once, as "for every legal course" (`Course`), and what is legal once as 
 
 Things have names here: the first object that comes to the outside is 0, and the first container. The numbers of a world,
 its temporaries and how many holds there are stand in nothing that is seen.
+
+Control goes out at a wait and between two entries, and nowhere else as yet. Printing, a property of the engine, an object that is
+made and one that goes give it away too (principle 7.32). Until their rules ask (`Ask`), the outside is only told of them.
 -/
 import Meaning.Steps
 

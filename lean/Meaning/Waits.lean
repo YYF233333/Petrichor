@@ -14,7 +14,7 @@ open Meaning.Trial (n as_ lit cls item itemTy int ints)
 
 /-! ## The program -/
 
-def names : List String := ["axis", "a", "b", "bump", "ever", "spin", "both", "add", "give", "lend", "take", "rows", "xs", "i", "append",
+def names : List String := ["axis", "a", "b", "bump", "ever", "spin", "both", "add", "give", "lend", "take", "turns", "item", "rows", "xs", "i", "append",
   "print", "Item", "new", "S", "Object", "RefCounted", "Resource", "PackedScene", "Node"]
 def id (s : String) : Types.NameId := .ofNat (names.idxOf s)
 def vec : Ty := .builtin .vector2i
@@ -49,6 +49,10 @@ static func add(xs: Array[int], i: int) -> void: xs.append(i)
 static async func give(xs: Array[int]) -> void: add(xs, await a())
 static func take(item: Item, i: int) -> void: print(i)
 static async func lend() -> void: take(Item.new(), await a())
+static async func turns() -> void:
+	while true:
+		var item := Item.new()
+		take(item, await a())
 
 Who runs `axis`, `a` and `b` chapter 5 says. Here the outside answers for them.
 -/
@@ -65,7 +69,10 @@ def p : Program where
         func "give" [("xs", ints)] [.expr (n 0) (.call (n 1) (.static (n 2) .bare ⟨cls, id "add"⟩) [as_ (var 3 0 "xs" ints), as_ (wait 4 "a")] .void)],
         func "take" [("item", itemTy), ("i", int)] [print 0 [var 3 1 "i" int]],
         func "lend" [] [.expr (n 0) (.call (n 1) (.static (n 2) .bare ⟨cls, id "take"⟩)
-          [as_ (.new (n 3) [⟨n 4, id "Item"⟩] ⟨n 5, id "new"⟩ (.script item) [] [] itemTy), as_ (wait 6 "a")] .void)]] },
+          [as_ (.new (n 3) [⟨n 4, id "Item"⟩] ⟨n 5, id "new"⟩ (.script item) [] [] itemTy), as_ (wait 6 "a")] .void)],
+        func "turns" [] [.loop (n 0) (.lit (n 1) (.bool true) (.builtin .bool)) [
+          .var (n 2) 0 (id "item") none itemTy (some (as_ (.new (n 3) [⟨n 4, id "Item"⟩] ⟨n 5, id "new"⟩ (.script item) [] [] itemTy))),
+          .expr (n 6) (.call (n 7) (.static (n 8) .bare ⟨cls, id "take"⟩) [as_ (var 9 0 "item" itemTy), as_ (wait 10 "a")] .void)]]] },
     { loc := n 0, name := some (id "Item"), outer := some cls, id := item, key := "script.A.Item", base := .engine (id "RefCounted") }] }]
 
 /-! ## Courses, and what they show -/
@@ -188,6 +195,10 @@ def ending (n : Nat) : List String := rounds n ++ [s!". cancelled [[{1 + 3 * n},
 -- Made longer and woken: from then on -1 is the new item.
 #guard here.gives [ever, wakes 0, answer 1 (.value (.int 0)) (becomes [v 4 2, v 50 50])]
   ["! axis() [[1, 2]]", "! axis() [[4, 2]]", "! axis() [[4, 2], [53, 50]]"]
+
+-- §4.3.1.2d: the variables of a round go at its end, before the next one, and also where the round is cancelled.
+#guard here.gives [call "turns", wakes 0 5, answer 1 .cancelled]
+  ["made 0: script.A.Item", "! a() [[1, 2]]", "5", "gone 0", "made 1: script.A.Item", "! a() [[1, 2]]", "gone 1", ". cancelled [[1, 2]]"]
 
 /-- A loop that never asks. Each number of steps shows more lines, and none an end. -/
 def spun (n : Nat) : List String := here.shows [call "spin"] n
