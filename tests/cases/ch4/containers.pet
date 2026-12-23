@@ -38,6 +38,30 @@ func say(text: String, value: int) -> int:
 	print("abc"[3])
 
 
+#> 4.5.1a: a part of a vector has no place that counts from the end, an item of an array has
+#> call part(1)
+#>   20.0
+#>   2.0
+#> call part(-1)
+#>   20.0
+#>   ! IndexOutOfRange at `v[i]`
+#> call part_written(-1)
+#>   [10.0, 5.0]
+#>   ! IndexOutOfRange at `v[at]`
+@reflect func part(i: int) -> void:
+	var v := Vector2(1, 2)
+	print([10.0, 20.0][i])
+	print(v[i])
+
+@reflect func part_written(at: int) -> void:
+	var v := Vector2(1, 2)
+	var xs := [10.0, 20.0]
+	xs[at] = 5.0
+	print(xs)
+	v[at] = 5.0
+	print("not reached")
+
+
 #> 4.5.1a 3.5.2.2d: `get` of a packed array gives the item itself, and fails where there is none
 #> call packed_get(-1)
 #>   3

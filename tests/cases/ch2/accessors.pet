@@ -83,6 +83,21 @@ class Dimmer extends Lamp:
 	print(Lamp.through_class())
 
 
+#> 2.2.4c 2.3.7h: an alias of the class is the class, so its accessor reaches the stored value by it
+#> call through_alias()
+#>   get shared
+#>   1
+@reflect func through_alias() -> void:
+	print(Meter.shared)
+
+class Meter:
+	static var shared: int = 1:
+		get:
+			const M = Meter
+			print("get shared")
+			return M.shared
+
+
 interface HasLevel:
 	var level: int
 
