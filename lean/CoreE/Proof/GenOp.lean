@@ -520,8 +520,6 @@ private theorem view_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {ty : TyId}
   obtain ⟨isVar, h3⟩ := need_bind_ok h2
   obtain ⟨x, u, hfr, hbody⟩ := bind_ok h3
   obtain ⟨⟨ss', ed'⟩, z, hgen, hend⟩ := bind_ok hbody
-  have kind : (cx.sig.kindOf ty).isCls = true ∨ ∃ b, cx.sig.kindOf ty = .unowned b := by
-    cases h : cx.sig.kindOf ty <;> simp_all [Kind.isCls]
   let d := viewCfg cx c ty x a
   refine op_typed (gam := d.gam) (loans := d.loans) (held := d.held) wrap hf hc rfl ih hs hw hfr hgen ?_ ?_
     (.pure x ty (opRef "view" noRef) #[a]) ?_ hend
@@ -535,7 +533,7 @@ private theorem view_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {ty : TyId}
       · exact held_add hw hx (List.Sublist.refl _)
     · exact held_same hw x
   · intro sf keep hn ht code
-    refine .view hc kind hn ht (fun _ => ?_) code
+    refine .view hc hn ht (fun own => ?_) code
     cases a with
     | lit _ => cases isVar
     | var z =>
@@ -546,9 +544,14 @@ private theorem view_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {ty : TyId}
           rw [Cfg.live, List.mem_eraseDups, hc]
           exact List.mem_append_right _ (by simp [SCtl.vars, atomVars])))
         have hty : aty = s.T z := (Prod.mk.inj (Except.ok.inj ha)).1.symm
-        refine .inr ⟨z, rfl, ?_⟩
-        rw [keep z hz, ← hty]
-        simpa [hh] using live
+        have free : cx.sig.owns aty = false := by simpa [hh] using live
+        -- Only a class above can carry a holding where the operand's type carries none.
+        refine .inr ⟨?_, z, rfl, by rw [keep z hz, ← hty]; exact free⟩
+        have same {b : TyId} (h : cx.sig.same aty b = true) : cx.sig.owns b = false := (same_kind h).1 ▸ free
+        cases k : cx.sig.kindOf ty with
+        | cls _ => rfl
+        | unowned _ | ref _ => rw [owns_of_no_parts (by rw [k]; rfl), Program.ownLeaf, k] at own; cases own
+        | _ => rw [k] at hk; rw [same hk] at own; cases own
 
 private theorem needFits_ok {ts : List TyId} {what : String} (h : needFits cx as ts what s = .ok ((), t)) :
     as.length = ts.length ∧ t = s := by
@@ -622,20 +625,21 @@ private theorem borrow_ok (wrap : GenWrapGoal) (hf : GenFreshGoal)
   obtain ⟨aty, v, ha, h1⟩ := bind_ok hg
   have := atom_state ha
   subst v
+  generalize (if cx.sig.isBorrow aty then aty else cx.sig.tyIdOf (.borrow aty)) = ty at h1
   obtain ⟨hb, h2⟩ := need_bind_ok h1
   obtain ⟨x, u, hfr, hbody⟩ := bind_ok h2
   obtain ⟨⟨ss', ed'⟩, z, hgen, hend⟩ := bind_ok hbody
   simp only [Bool.and_eq_true, bne_iff_ne] at hb
-  obtain ⟨b, kind⟩ : ∃ b, cx.sig.kindOf (cx.sig.tyIdOf (.borrow aty)) = .ref b := by
+  obtain ⟨b, kind⟩ : ∃ b, cx.sig.kindOf ty = .ref b := by
     have := hb.2
     unfold Program.isBorrow at this
     split at this
     · exact ⟨_, ‹_›⟩
     · cases this
-  let d := lentCfg cx c (cx.sig.tyIdOf (.borrow aty)) x a
+  let d := lentCfg cx c ty x a
   exact op_ok (gam := d.gam) (loans := d.loans) (held := d.held) wrap hf hc rfl ih hs hw hfr hgen
     (List.Subset.refl _) (fun _ => held_same hw x)
-    (.pure x (cx.sig.tyIdOf (.borrow aty)) (opRef "borrow" noRef) #[a])
+    (.pure x ty (opRef "borrow" noRef) #[a])
     (fun _ hn ht code => .borrow hc kind hn ht code) hend
 
 private theorem prim_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {q : Prim}

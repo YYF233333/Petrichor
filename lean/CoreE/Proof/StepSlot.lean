@@ -862,15 +862,14 @@ private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h
         simp [eventK, hblk, hp, hq, execStmt, Program.making, hk, opRef, evalAtoms, val, stepE, run, he, pass]
         rw [← hend] at next
         exact moved A1 hc run hx hv ht arg' rfl (Or.inl ⟨blk, hb, next⟩)
-  | @view _ ty _ a x _ _ hc' kind hx ht held next =>
+  | @view _ ty _ a x _ _ hc' hx ht held next =>
     rw [hc] at hc'; cases hc'; subst ed
     cases ha with
     | @cons ev _ _ _ arg tail =>
       cases tail
       have val : evalAtom fr.env a = some ev.v := arg.1
-      have hk : (∃ r, (kprog cx es).kindOf ty = .cls r) ∨ ∃ b, (kprog cx es).kindOf ty = .unowned b := by
-        rw [show (kprog cx es).kindOf ty = cx.sig.kindOf ty from kindOf_entries es ty]
-        exact kind.imp_left fun h => by cases e : cx.sig.kindOf ty <;> simp_all [Kind.isCls]
+      have hk : (∃ b, (kprog cx es).kindOf ty = .unowned b) ∨ ∀ b, (kprog cx es).kindOf ty ≠ .unowned b := by
+        cases (kprog cx es).kindOf ty <;> simp
       obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ :=
         statement (tr := tr) S A hc hb hss hx (cx.sig.viewVal ty ev.v)
       have ha' := args_written hc hx (LRel.cons arg LRel.nil) (cx.sig.viewVal ty ev.v)
@@ -881,8 +880,7 @@ private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h
         rw [tE_quiet run (by simp [eventE, run, he, pass]) (by simp [waitsE, he])]
         rw [← hend] at next
         simp only [viewCfg, LCx.sig] at next
-        rcases hk with ⟨_, hk⟩ | ⟨b, hk⟩
-        rotate_left
+        rcases hk with ⟨b, hk⟩ | hk
         · -- What the frame has as an `Unowned` counts as lent to it from then on.
           have hkE : cx.p.sigma.kindOf ty = .unowned b := (kindOf_entries es ty).symm.trans hk
           have ho : cx.p.sigma.owns ty = false := by
@@ -890,7 +888,7 @@ private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h
           have pure : execStmt (kprog cx es) ⟨[fr], st.store, .run⟩ fr [] (.pure x ty (opRef "view" noRef) #[a]) =
               (single { written fr x (cx.sig.viewVal ty ev.v) with
                 lent := fr.lent ++ (cx.sig.viewVal ty ev.v).tokens } st.store tr).1 := by
-            simp [execStmt, Program.making, hk, opRef, evalAtoms, val, viewVal_entries, single, written]
+            simp [execStmt, making_view, hk, opRef, evalAtoms, val, viewVal_entries, single, written]
           rw [pure]
           simp [eventK, hblk, hp, hq, stepE, run, he, pass]
           simp only [execE, ho, hkE, Bool.false_eq_true, ↓reduceIte] at next ⊢
@@ -899,10 +897,13 @@ private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h
             { A1 with lent := congrArg (· ++ _) A.lent }
           exact plain A1 hc run hx hv A1.agree (Or.inl ⟨blk, hb, next⟩)
         have hkE : ∀ b, cx.p.sigma.kindOf ty ≠ .unowned b := fun b e => by
-          rw [show (kprog cx es).kindOf ty = cx.p.sigma.kindOf ty from kindOf_entries es ty, e] at hk; cases hk
+          rw [show (kprog cx es).kindOf ty = cx.p.sigma.kindOf ty from kindOf_entries es ty] at hk; exact hk b e
         have pure : execStmt (kprog cx es) ⟨[fr], st.store, .run⟩ fr [] (.pure x ty (opRef "view" noRef) #[a]) =
             (single (written fr x (cx.sig.viewVal ty ev.v)) st.store tr).1 := by
-          simp [execStmt, Program.making, hk, opRef, evalAtoms, val, viewVal_entries, single, written]
+          cases e : (kprog cx es).kindOf ty <;>
+            first
+            | exact absurd e (hk _)
+            | simp [execStmt, making_view, e, opRef, evalAtoms, val, viewVal_entries, single, written]
         rw [pure]
         simp [eventK, hblk, hp, hq, stepE, run, he, pass]
         simp only [execE] at ⊢
@@ -916,12 +917,15 @@ private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h
             exact moves
           | false =>
             -- The operand's type carries none, so its object is one that nobody releases.
-            obtain ⟨z, rfl, hz⟩ := (held ho).resolve_left (by rw [hh]; simp)
+            obtain ⟨hcls, z, rfl, hz⟩ := (held ho).resolve_left (by rw [hh]; simp)
+            obtain ⟨_, hkc⟩ : ∃ r, (kprog cx es).kindOf ty = .cls r := by
+              rw [show (kprog cx es).kindOf ty = cx.sig.kindOf ty from kindOf_entries es ty]
+              cases e : cx.sig.kindOf ty <;> simp_all [Kind.isCls]
             have tagless : heldTag st.held ev = none := by
               cases e : heldTag st.held ev with
               | none => rfl
               | some t => exact absurd ((heldTag_atom A.held arg).1 t e).2 (by rw [hh]; simp)
-            have free : ev.v.tokens = [] := F.view hblk hp hq rfl rfl rfl hk
+            have free : ev.v.tokens = [] := F.view hblk hp hq rfl rfl rfl hkc
               (by simp [Program.entry, A.entry, S.entry]) S.lowered.types val ((owns_entries es _).trans hz)
             simp only [hh, Bool.false_eq_true, ↓reduceIte] at next
             rw [tagless]

@@ -77,6 +77,6 @@ def member (n : Nat) (e : Expr) (s : String) : Expr := .postfix (l n) e [dot (n 
 #guard says [strT] strT [ret 1 (x 2)] = "admitted"
 -- greet("a")
 #guard says [] .void [do_ (Lives.greet 10)] =
-  "subset/pending in : slot call.Script2_3: not implemented yet"
+  "a call through a slot or of another unit's entry has no lowering yet"
 
 end Problems.Table.Admitted

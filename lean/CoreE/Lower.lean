@@ -1418,7 +1418,10 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     need (match cx.sig.kindOf ty with
       | .cls _ => cx.sig.sub at_ ty && (cx.sig.owns ty || !cx.sig.owns at_)
       | .unowned b => cx.sig.sub (cx.sig.deref at_) b
-      | _ => false) "view: the value's type is not below it, or carries a holding that would be lost"
+      | .ref b => cx.sig.isBorrow ty && (match cx.sig.kindOf at_ with
+        | .ref u => cx.sig.sameLent u b
+        | _ => cx.sig.sameLent at_ b)
+      | _ => cx.sig.same at_ ty) "view: the value's type is not below it, or carries a holding that would be lost"
     need (!cx.sig.owns at_ || heldVar c.held a) "view: the value lost its holding"
     need (a matches .var _) "view takes a variable"
     let x ← fresh "t" ty
@@ -1443,7 +1446,9 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     return (.pure x ty { name := fieldOp f, args := #[t], ref := noRef } #[a] :: ss, ed)
   | .exec .borrow _ as => do
     let [a] := as | throw "borrow takes one value"
-    let ty := cx.sig.tyIdOf (.borrow (← atomTy cx a))
+    let at_ ← atomTy cx a
+    -- A borrow of a borrow is the borrow.
+    let ty := if cx.sig.isBorrow at_ then at_ else cx.sig.tyIdOf (.borrow at_)
     need (ty != noRef && cx.sig.isBorrow ty) "borrow: the borrow of the type is not declared"
     let x ← fresh "b" ty
     let (ss, ed) ← gen cx (lentCfg cx c ty x a)

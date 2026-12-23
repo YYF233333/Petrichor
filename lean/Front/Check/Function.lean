@@ -292,8 +292,8 @@ def leave (N : Names) (loc : Loc) (key : Lean.Name) (name : String) (into : Ente
       let body := Emit.finish leads (Emit.wrap holes holes.size frames ((last.map Emit.Last.whole).getD (.ret [])))
       let entry : DraftEntry := { name, params, outputs := output, body, vars := vars.mapIdx fun i n => s!"{n}_{i}", labels }
       let (_, contracts) := tables.contracts.get ⟨key, #[]⟩ fun _ =>
-        { name, typeParams := #[], inputs := (params.map (·.2)).toArray, outputs := output.toArray, delta := some true, thread := none
-          version := none, exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩], effects := #[] }
+        { name, typeParams := #[], inputs := (params.map (·.2)).toArray, outputs := output.toArray, delta := some true
+          version := none, exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩] }
       let tables := { tables with contracts, entries := tables.entries.push entry }.raised "CallDepth"
       { into.outer with tables, builtins, numbers }
   -- `self` is only lent to a method, and the function keeps it (§4.2.2).

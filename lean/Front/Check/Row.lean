@@ -323,7 +323,7 @@ where
     modifyGet fun w =>
       let (i, contracts) := w.tables.contracts.get key fun _ =>
         { name := key.name.toString, typeParams := typeParams.toArray, inputs := inputs.toArray, outputs, delta := some false
-          thread := none, version := none, exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩], effects := #[] }
+          version := none, exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩] }
       (i, { w with tables := { w.tables with contracts } })
 
 end Check

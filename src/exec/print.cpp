@@ -359,12 +359,8 @@ struct Printer {
 			if (c.delta) {
 				out += *c.delta ? " delta 1" : " delta 0";
 			}
-			out += c.thread ? " thread " + s(*c.thread) : "";
 			out += c.version ? " version " + s(*c.version) : "";
 			out += pres(c.pres);
-			if (!c.effects.empty()) {
-				out += " effects [" + names(c.effects) + "]";
-			}
 			out += " {";
 			for (const ExitSpec &x : c.exits) {
 				out += x.kind == ExitKind::OK ? " ok" : (x.kind == ExitKind::FAULT ? " fault" : " stop");

@@ -87,7 +87,7 @@ def written {ps : List Ty} {t : Ty} (m : Vals ps → W (Val t)) (N : Names := na
   let (sum, T) := T.type (.sum #[("Ok", #[("", a)]), ("Err", #[("", b)])]) {}
   let (_, T) := T.raiser "SlotEmpty"
   let k : Contract := { name := "f", typeParams := #[], inputs := (xs.map (·.2)).toArray, outputs := outputs.toArray, delta := some false
-                        thread := none, version := none, exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩], effects := #[] }
+                        version := none, exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩] }
   let sigma : Program := { types := T.types, typeDecls := #[.data "Result" #["T", "E"] sum] ++ decls.toArray, storages := T.storages.rows
                            prims := T.prims.rows, requests := T.requests.rows, contracts := T.contracts.rows.push k
                            insts := T.insts.rows, entries := #[] }

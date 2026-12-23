@@ -485,13 +485,13 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
       as.length = sto.locators.size →
       OpImpl cx ke T W c [] [.load x (loadTy cx.sig s) (opRef sto.name s sto.targs) as.toArray]
         (.case (.var x) #[{ tag := "Empty", binds := #[], target := none_ }, arm])
-  /-- `view T`: the same object, with the binding where `T`'s values carry one;
+  /-- `view T`: the same value, with the binding where `T`'s values carry one;
   where `T` carries a holding, the operand's moves to the result, which has one
   on nothing if the operand's type carries none. -/
   | view {c : Cfg} {ty : TyId} {l : Loc} {a : Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
       c.ctl = .exec (.view ty) l [a] →
-      ((cx.sig.kindOf ty).isCls = true ∨ ∃ b, cx.sig.kindOf ty = .unowned b) → x ∉ c.live → T x = ty →
-      (cx.sig.owns ty = true → heldVar c.held a = true ∨ ∃ z, a = .var z ∧ cx.sig.owns (T z) = false) →
+      x ∉ c.live → T x = ty →
+      (cx.sig.owns ty = true → heldVar c.held a = true ∨ (cx.sig.kindOf ty).isCls = true ∧ ∃ z, a = .var z ∧ cx.sig.owns (T z) = false) →
       Impl cx ke T W (viewCfg cx c ty x a) ss ed →
       OpImpl cx ke T W c [] (.pure x ty (opRef "view" noRef) #[a] :: ss) ed
   /-- `make`: the holdings of the parts go over to the value. -/

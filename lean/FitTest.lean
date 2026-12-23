@@ -16,7 +16,8 @@ def dir : System.FilePath := ".." / "tests" / "core-e"
 
 /-- Where the two differ on forms that `checkE` takes. -/
 def differ : List (String × String) :=
-  [("stale-drop.e", "a tuple with a value that has moved, which only its being dropped makes harmless")]
+  [("stale-drop.e", "a tuple with a value that has moved, which only its being dropped makes harmless"),
+   ("view-items.e", "of two types that are no classes the checker's `Sub` says whether one is above the other")]
 
 def files (d : System.FilePath) : IO (Array System.FilePath) := do
   return (((← d.readDir).map (·.path)).filter (·.extension == some "e")).qsort (·.toString < ·.toString)

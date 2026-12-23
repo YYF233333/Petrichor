@@ -806,10 +806,8 @@ def parseContract : P Contract := do
       | .int 1 => advance; pure (some true)
       | t => P.fail s!"expected 0 or 1, found {t.show}"
     else pure none
-  let thread ← if ← isKw "thread" then advance; pure (some (← ident)) else pure none
   let version ← if ← isKw "version" then advance; pure (some (← ident)) else pure none
   let pres ← parsePres
-  let effects ← if ← isKw "effects" then advance; listOf "[" "]" ident else pure #[]
   let exits ← braced do
     let kind ← match ← ident with
       | "ok" => pure ExitKind.ok
@@ -817,7 +815,7 @@ def parseContract : P Contract := do
       | "stop" => pure ExitKind.stop
       | k => P.fail s!"expected ok, fault or stop, found '{k}'"
     return { kind }
-  return { name, typeParams, inputs, outputs, ctxs, final, slot, delta, thread, version, pres, exits, effects }
+  return { name, typeParams, inputs, outputs, ctxs, final, slot, delta, version, pres, exits }
 
 def parseRawBlockContract : P RawBlockContract := do
   let line := ((← get).toks[(← get).pos]?.map (·.2)).getD 0
@@ -1132,10 +1130,8 @@ def Program.print (p : Program) : String := Id.run do
     match c.delta with
     | some d => out := out ++ (if d then " delta 1" else " delta 0")
     | none => pure ()
-    if let some t := c.thread then out := out ++ " thread " ++ t
     if let some v := c.version then out := out ++ " version " ++ v
     out := out ++ showPres ty c.pres
-    if !c.effects.isEmpty then out := out ++ " effects [" ++ commas c.effects.toList ++ "]"
     out := out ++ " {"
     for x in c.exits do
       out := out ++ " " ++ x.kind.tag

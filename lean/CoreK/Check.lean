@@ -1,30 +1,79 @@
 /-
 Admission checker for Core-K (spec §8.2.3).
 
-`check` implements invariants 1 and 2 on the subset described below, plus the
-pieces of invariant 5 that the soundness theorem needs (a `call` names an entry
-of the program that has a contract and is not final, each `end` is an exit
-that contract allows, and only a final entry's `end` hands holdings on). Invariants 3, 4 and 5 as a whole
-are behind `checkInv3`, `checkInv4` and `checkInv5`, which report that they are
-not implemented; `admit` runs all five. Before them, Σ and the program list
-each key of a table once (§8.2.2), and no table has more rows than a 32-bit
-word numbers.
+`check` decides whether a program may run. A program that passes never gets
+stuck in the semantics, and each entry leaves with the holdings that its exit
+says: theorem 1 (`CoreK.soundness`, `exits_clean`). Before the entries come Σ
+and the program itself: each key of a table is there once (§8.2.2), and no table
+has more rows than a 32-bit word numbers.
 
-Subset: no type parameters, existentials or function values. A fact says that a check primitive gives `true` on some atoms
-and slot reads, or that one slot read is `true`; a block contract lists the
-facts it needs, the `true` arm of a `case` on a `check` result adds the fact
-checked, and a primitive, slot access, request or call with a precondition
-runs only where its block's contract lists it. Facts that read slots do not
-survive a `call`, `ask` or `park`. Value types are `int`, `bool`, `Fault`, `Reason`, `Site`,
-`Ctx`, `()`, declared classes, `Empty+B` and `Ticket[B]` for one of the former
-`B`, and `&A` and `Unowned[A]` of a class. What a type is (`Kind`) and whether
-it carries a holding (`owns`) are defined for all types.
-`case` takes `bool` or `Empty+B`. Primitives are the builtin table `Prim`.
+Subset: no type parameters, existentials or function values, no calls of entries
+that are not in the program, no `Seg` or type descriptions as operands. What is
+outside is refused as `subset/...`. What a type is (`Kind`) and whether it
+carries a holding (`owns`) are defined for all types.
 
 The definition-site table the checker computes is validated by a separate
 local check before use, so a wrong computation can only reject a program, never
 admit one. Scope is local: a block sees its parameters, the variables its
 contract carries over, and what it defines itself.
+
+Who keeps each clause of §8.2.3. `rule/code` is a rule below. Theorem 2
+(`CoreE.lowering_preserves`) speaks of what the lowering writes alone, so whoever
+writes Core-K by hand sees to those clauses by themselves.
+
+1. Definitions and blocks
+   - Entry and definitions: `inv1/blocks`, `first-block`, `first-facts`,
+     `carried`, `contract-scope`, `redefined`, `undefined`, and theorem 1. What a
+     block holds follows from its types (`Ctx.blockHolds`). What a literal may
+     stand for: `Lit.fits`.
+   - A step and its arms: `inv1/unknown-op`, `static-args`, `arity`, `operand`,
+     `result`, `read-only`, `arm-cover`, `arm-extra`, `payload-arity`, `ticket`.
+     Every tag needs an arm: no evidence rules one out.
+   - What each edge carries: `checkArm` and `checkTarget`, that is
+     `inv2/edge-holds`, `inv1/edge-facts`, `inv3/escape`.
+   - Jumps: `inv1/no-block`, `target-arity`, `target-type`, `carried`, and the
+     three above. That `@loc` names the right place: tests only, since a site is
+     one value in both semantics.
+2. Holdings
+   - Balance on every edge: `inv2/...`, `sigma/owns`, `take`, `part`, and theorem 1.
+   - Out of the slot before the release: no form does otherwise, as only `swap`
+     takes a value out of a slot, and a request takes a holding before it runs.
+     That the binding is still there at the write: `inv4/pre`.
+   - The order of releases: theorem 2.
+   - A cleanup goes on where a release brings an error or a stop: it cannot, by
+     `sigma/release`.
+   - What the finisher gets: `inv2/leak`, `inv5/hand`. That it takes the child
+     tasks first: the run time (§5.3.2).
+3. Loans
+   - One from a slot ends with the next `swap`, and with a step that may run
+     other code: `inv3/yield`, `escape`, `inv2/moved`, and theorem 1 (`Stuck.dead`).
+   - What a loan rests on stays: `inv2/moved`, `inv3/contract`, `escape`,
+     `lender`, and theorem 1.
+   - No loan through a `park`: `inv3/escape` for one from a slot. One of the
+     caller's is not there, as a task borrows no input (`sigma/borrow`).
+   - What an entry was lent stays until it returns: for a `call` `inv2/moved`,
+     for a call from outside whoever calls (`Ready` in Statement.lean).
+   - An `Unowned`, or an engine object that nothing keeps, is not used after it
+     has gone: the preconditions in Σ, `rt.object_alive` and `rt.binding_live`.
+     tests/core-e/alive.py goes over the rows of the library.
+4. Facts
+   - What a step may have undone is forgotten: `Ctx.kept`, `inv1/edge-facts`,
+     `contract-scope`, and theorem 1. An answer guarantees nothing, since Σ has
+     no place to say so, except that a stop arm knows that the run is `run(t)`.
+   - Preconditions: `inv4/pre`, `inv1/domain`, and theorem 1 (`Stuck.badOp`).
+   - Which error a false one raises, and that nothing is evaluated twice: theorem 2.
+5. Exits, stops and depth
+   - Calls: `inv5/no-entry`, `no-contract`, `final-call`, `ctx`. That a request is
+     what the host really does: src/ops/library.e and whoever implements its rows.
+   - Exits: `inv5/exit`, `hand`, `inv1/arity`, `operand`, `inv2/leak`.
+   - A report comes after the tasks are closed: the run time (§4.1.3, §5.3.2).
+   - The check for a stop: whoever writes the program. Theorem 2 gives it for the
+     lowering (`CoreE.step_plan`).
+   - `sync(i)` never stops: `inv5/sync`, `ctx`, `sigma/ctx`.
+   - Depth: `inv4/pre`, for an entry whose contract says `delta 1`. That it says so
+     is left to whoever writes the contract. The `deep` arm: `inv1/arm-cover`.
+   - `park`: `inv5/park`, `sync`, `inv1/ticket`. That the ticket is of this wait and
+     is taken once, and what the sleeping frame keeps: the run time.
 -/
 import CoreK.Prims
 import Std.Data.HashSet.Lemmas
@@ -326,6 +375,33 @@ where
     | n + 1, front, seen =>
       let next := (front.flatMap fun u => (p.kindOf u).parts).eraseDups.filter (!seen.contains ·)
       front.any p.ownLeaf || (!next.isEmpty && go n next (seen ++ next))
+
+/-- The container that type `t` is, where its items are `Variant`s: `Array` and
+`Array[Variant]` are one, and so are `Dictionary` and `Dictionary[Variant, Variant]`. -/
+def Program.bareBox (p : Program) (t : TyId) : Option String :=
+  match p.types[t.toNat]? with
+  | some (.named n args) =>
+    if (n == "Array" || n == "Dictionary") && args.all (p.types[·.toNat]? == some (.named "Variant" #[])) then some n else none
+  | _ => none
+
+/-- A value of type `t` stands for itself, and is no object and no context. -/
+def Program.simple (p : Program) (t : TyId) : Bool :=
+  match p.kindOf t with
+  | .cls _ | .ctx | .opt _ | .ticket _ | .ref _ | .unowned _ | .other => false
+  | _ => true
+
+/-- Every value of type `a` is one of type `t` as it is (§8.2.1): the two are one type or one
+container, or `T?` of one, or of a class and a base class whose references look the same. -/
+def Program.same (p : Program) (a t : TyId) : Bool :=
+  let box (a t : TyId) := (p.bareBox a).isSome && p.bareBox a == p.bareBox t
+  p.owns a == p.owns t && (a == t && p.simple t || box a t || (match p.types[a.toNat]?, p.types[t.toNat]? with
+    | some (.option b), some (.option u) => p.owns b == p.owns u && (box b u || p.sub b u && p.kindOf b == p.kindOf u)
+    | _, _ => false))
+
+/-- A value of type `a`, only lent, can be seen as one of type `t`: it is one as it is, or an
+object of a class below. -/
+def Program.sameLent (p : Program) (a t : TyId) : Bool :=
+  p.same a t || p.sub a t && (p.owns t || !p.owns a)
 
 /-- The names of a product's items, in order. -/
 def Program.fieldNames (p : Program) (t : TyId) : List String :=
@@ -946,10 +1022,35 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
       req (cx.live S arg && cx.stable arg) w .inv2 "moved"
         fun _ => s!"statement {i}: view uses a value after it moved, or a borrow read from a slot"
       return S
+    | .ref a, "view" =>
+      -- The same, only lent: the operand keeps its holding, and `x` rests on what the
+      -- operand does (`Ctx.lender`).
+      let arg := args[0]?.getD (.lit .none)
+      req (args.size == 1 && cx.p.isBorrow ty && (match arg with
+        | .var z => cx.inScope b i z && (match cx.kind (cx.varTy z) with
+          | .ref u => cx.p.sameLent u a
+          | _ => cx.p.sameLent (cx.varTy z) a)
+        | .lit _ => false)) w .inv1 "operand"
+        fun _ => s!"statement {i}: view lends a value of the type, or of a class below"
+      req (cx.live S arg && cx.fresh b i arg) w .inv2 "moved"
+        fun _ => s!"statement {i}: view uses a value after it moved or went stale"
+      return S
+    | _, "view" =>
+      let arg := args[0]?.getD (.lit .none)
+      req (args.size == 1 && (match arg with
+        | .var z => cx.inScope b i z && cx.p.same (cx.varTy z) ty
+        | .lit _ => false)) w .inv1 "operand"
+        fun _ => s!"statement {i}: view takes a value that is one of the type as it is"
+      req (cx.live S arg && cx.fresh b i arg) w .inv2 "moved"
+        fun _ => s!"statement {i}: view uses a value after it moved or went stale"
+      -- The operand's holding moves to the result.
+      match arg with
+      | .var z => return refine S z #[x]
+      | .lit _ => return S
     | k, _ =>
       if op.name == "borrow" then
         req (op.args.isEmpty && args.size == 1 && (match arg with
-          | .var z => cx.inScope b i z && k == .ref (cx.varTy z)
+          | .var z => cx.inScope b i z && (k == .ref (cx.varTy z) || cx.p.isBorrow ty && ty == cx.varTy z)
           | .lit _ => false)) w .inv1 "operand" fun _ => s!"statement {i}: borrow lends one variable"
         req (cx.live S arg && cx.fresh b i arg) w .inv2 "moved"
           fun _ => s!"statement {i}: borrow of a value after it moved or went stale"
@@ -1100,6 +1201,7 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     req o.args.isEmpty w .subset "static-args" fun _ => s!"{o.name}: static arguments"
     let some ce := cx.p.entries[o.ref.toNat]? | fail w .inv5 "no-entry" fun _ => s!"no entry {o.name}"
     let some c := cx.p.contractOf ce.name | fail w .inv5 "no-contract" fun _ => s!"no contract {o.name}"
+    req c.typeParams.isEmpty w .inv5 "type-args" fun _ => s!"{o.name} is called without type arguments"
     req (!c.final) w .inv5 "final-call" fun _ => s!"{o.name} is a final entry, not entered by call"
     req (cx.c.ctxs.all (c.ctxs.contains ·)) w .inv5 "ctx"
       fun _ => s!"{o.name} does not accept every execution context this entry runs in"
@@ -1262,9 +1364,40 @@ def validatePos (w : Where) (code : String) (pos : Array UInt32) (size : Nat) : 
     req ((pos[k]?.map (fun i => decide (i.toNat < size))).getD false) w .sigma code
       fun _ => s!"position {k} out of range"
 
+/-- An operand or literal of a precondition gives a `k`. -/
+def Program.pargOk (p : Program) (tys : Array TyId) (k : Kind) : PArg → Bool
+  | .arg i => (tys[i]?.map fun t => p.kindOf (p.deref t) == k).getD false
+  | .lit l => l.fits k
+
+/-- A leaf of a precondition gives a `k`: an operand, a literal, or a read of
+a read-only family on operands or literals. -/
+def Program.leafOk (p : Program) (tys : Array TyId) (k : Kind) : PLeaf → Bool
+  | .val a => p.pargOk tys k a
+  | .read s ts ls =>
+    match p.storageNamed s ts with
+    | some st =>
+      st.access == .read && p.kindOf st.content == k && ls.length == st.locators.size &&
+        (ls.zip st.locators.toList).all fun (a, t) => p.pargOk tys (p.kindOf t) a
+    | none => false
+
+/-- Precondition `pr` of an op whose operands have types `tys` is a `bool`
+term: a check primitive on leaves, or one `bool` leaf. -/
+def Program.preOk (p : Program) (tys : Array TyId) (pr : Pre) : Bool :=
+  if pr.check.isEmpty then (match pr.args with
+    | [l] => p.leafOk tys .bool l
+    | _ => false)
+  else match Fn.byName pr.check with
+    | some q =>
+      q.res == .bool && q.args.length == pr.args.length &&
+        (q.args.zip pr.args).all fun (k, l) => p.leafOk tys k l
+    | none => false
+
 def checkContract (p : Program) (c : Contract) : CheckM Unit := do
   let w : Where := { entry := c.name }
-  req (c.typeParams.isEmpty && c.pres.isEmpty) w .subset "contract" fun _ => "type parameters or preconditions"
+  req (c.typeParams.isEmpty && (c.slot || c.pres.isEmpty)) w .subset "contract"
+    fun _ => "type parameters, or preconditions of an entry"
+  req (c.pres.all (p.preOk c.inputs)) w .sigma "pre"
+    fun _ => "a precondition is a bool term on the inputs and reads of read-only families"
   req ((c.inputs ++ c.outputs).all p.subsetTy) w .subset "type" fun _ => "contract type outside the subset"
   -- An input may be borrowed (`&A`); nothing else in a contract is a borrow. A
   -- result is no `Unowned` either: the caller would not know what it rests on.
@@ -1272,6 +1405,9 @@ def checkContract (p : Program) (c : Contract) : CheckM Unit := do
     "borrow" fun _ => "only an input is borrowed, and only as &A, and no result is an Unowned"
   -- An entry gets its context as an input (§8.2.3 point 5).
   req (c.outputs.all (p.kindOf · != .ctx)) w .sigma "ctx" fun _ => "an entry gives a Ctx as its result"
+  -- Whoever starts a task does not wait for it, so nobody keeps for it what it is lent (§8.2.3 point 3).
+  req (!(c.final && c.ctxs.contains .run) || !c.inputs.any p.isBorrow) w .sigma "borrow"
+    fun _ => "a task borrows an input, which nobody keeps until it ends"
 
 /-- The Σ⑤ marks a Core-E program reads: an error reply carries one `Fault`
 and a stop reply one `Reason`, neither handing over holdings; a release
@@ -1300,34 +1436,6 @@ def checkMarks (p : Program) : CheckM Unit :=
           r.replies.all (fun y => y.payload.map p.kindOf == #[.fault] && y.kind == .fault) && r.pres.isEmpty)
         w .sigma "fails" fun _ => "a request that raises an error takes its site, has one error reply and no precondition"
 
-/-- An operand or literal of a precondition gives a `k`. -/
-def Program.pargOk (p : Program) (tys : Array TyId) (k : Kind) : PArg → Bool
-  | .arg i => (tys[i]?.map fun t => p.kindOf t == k).getD false
-  | .lit l => l.fits k
-
-/-- A leaf of a precondition gives a `k`: an operand, a literal, or a read of
-a read-only family on operands or literals. -/
-def Program.leafOk (p : Program) (tys : Array TyId) (k : Kind) : PLeaf → Bool
-  | .val a => p.pargOk tys k a
-  | .read s ts ls =>
-    match p.storageNamed s ts with
-    | some st =>
-      st.access == .read && p.kindOf st.content == k && ls.length == st.locators.size &&
-        (ls.zip st.locators.toList).all fun (a, t) => p.pargOk tys (p.kindOf t) a
-    | none => false
-
-/-- Precondition `pr` of an op whose operands have types `tys` is a `bool`
-term: a check primitive on leaves, or one `bool` leaf. -/
-def Program.preOk (p : Program) (tys : Array TyId) (pr : Pre) : Bool :=
-  if pr.check.isEmpty then (match pr.args with
-    | [l] => p.leafOk tys .bool l
-    | _ => false)
-  else match Fn.byName pr.check with
-    | some q =>
-      q.res == .bool && q.args.length == pr.args.length &&
-        (q.args.zip pr.args).all fun (k, l) => p.leafOk tys k l
-    | none => false
-
 /-- The type names that no declaration may take: the language's types that
 have none (§2.6.1) and the internal ones (`TyNode`). -/
 def builtinTyNames : List String :=
@@ -1343,15 +1451,12 @@ semantics do not take yet. A type they do not take is refused where it is
 used (`subsetTy`), an operation where it stands. -/
 def Program.pending (p : Program) : Option String :=
   let marks (what name : String) (absent : Bool) : List String := if absent then [] else [s!"{what} {name}"]
-  (p.units.toList.map (s!"unit {·.name}") ++
-    p.insts.toList.map (s!"inst {·.name}") ++ p.impls.toList.map (fun i => s!"impl {i.owner}: {i.key}") ++
-    p.typeDecls.toList.flatMap (fun
+  (p.typeDecls.toList.flatMap (fun
       | .cls n _ _ _ baseArgs ifaces =>
         marks "the base class's type arguments of" n baseArgs.isEmpty ++ marks "the interfaces of" n ifaces.isEmpty
       | .iface n .. => [s!"interface {n}"]
       | .enum .. | .data .. => []) ++
-    p.requests.toList.flatMap (fun r => marks "the entry entered by" r.name r.enters.isNone) ++
-    p.contracts.toList.flatMap fun c => marks "slot" c.name (!c.slot)).head?
+    p.requests.toList.flatMap fun r => marks "the entry entered by" r.name r.enters.isNone).head?
 
 /-! ## Tables -/
 
@@ -1399,6 +1504,7 @@ def checkKeys (p : Program) : CheckM Unit := do
   reqKeys {} "the type table" (fun _ => "a type") p.types.toList
   reqKeys {} "the type names, builtin ones included" id (builtinTyNames ++ p.typeDecls.toList.map TypeDecl.name)
   reqKeys {} "Σ①" id (p.contracts.toList.map (·.name))
+  reqKeys {} "the type arguments of Σ①" (·.1) (p.insts.toList.map fun i => (i.name, i.targs))
   reqKeys {} "Σ③" (·.1) (p.storages.toList.map fun s => (s.name, s.targs))
   reqKeys {} "Σ④, those without a line included" (·.1)
     (Prim.all.toList.map (fun q => (q.name, #[])) ++ p.prims.toList.map fun q => (q.name, q.targs))
@@ -1504,6 +1610,35 @@ def checkRequests (p : Program) : CheckM Unit :=
       req (y.payload.all fun t => p.subsetTy t && !p.borrowish t) w .subset "request"
         fun _ => "reply type outside the subset"
 
+/-- The contract of row `i` at its type arguments. -/
+def Program.instContract (p : Program) (i : Inst) : Option Contract :=
+  (p.contractOf i.name).map fun c => { c with typeParams := #[], inputs := i.inputs, outputs := i.outputs }
+
+/-- A contract with type parameters says nothing by itself. It is called at the type
+arguments of a row only, and that row is checked. -/
+def checkContracts (p : Program) : CheckM Unit := do
+  forIdx p.contracts.size fun k =>
+    let c := p.contracts[k]?.getD default
+    if c.typeParams.isEmpty then checkContract p c else .ok ()
+  forIdx p.insts.size fun k =>
+    let i := p.insts[k]?.getD default
+    match p.instContract i with
+    | some c => if i.targs.isEmpty then fail { entry := i.name } .sigma "inst" fun _ => "no type arguments" else checkContract p c
+    | none => fail { entry := i.name } .sigma "inst" fun _ => "no contract of that name"
+
+/-- What a program says of others names rows that it has. That a row of another unit is
+the same there is for the loader to see to, and that an entry fits the slot that it
+implements for whoever writes the program (§8.2.2). -/
+def checkOthers (p : Program) : CheckM Unit := do
+  forIdx p.units.size fun k =>
+    let u := p.units[k]?.getD default
+    req (u.names.all fun n => p.typeDecls.any (·.name == n) || (p.contractOf n).isSome || p.storages.any (·.name == n))
+      { entry := u.name } .sigma "unit" fun _ => "it lists a name that no row has"
+  forIdx p.impls.size fun k =>
+    let i := p.impls[k]?.getD default
+    req (p.typeDecls.any (·.name == i.owner) && (p.contractOf i.entry).isSome) { entry := i.owner } .sigma "impl"
+      fun _ => s!"{i.key}: no type of that name, or no contract of the entry"
+
 /-- Σ tables the subset reads. -/
 def checkSigma (p : Program) : CheckM Unit := do
   req p.pending.isNone {} .subset "pending" fun _ => s!"{p.pending.getD ""}: not implemented yet"
@@ -1523,8 +1658,9 @@ def checkSigma (p : Program) : CheckM Unit := do
   checkRequests p
   req (p.callPres.length ≤ 1 && p.callPres.all (p.preOk #[])) { entry := "call direct" } .sigma "pre"
     fun _ => "the call key has at most one precondition, a bool term on reads of read-only families"
-  forIdx p.contracts.size fun k => checkContract p (p.contracts[k]?.getD default)
+  checkContracts p
   checkMarks p
+  checkOthers p
 
 /-- The entry against its contract λ, then every block. -/
 def checkEntry (p : Program) (eid : Nat) : CheckM Unit := do
@@ -1532,7 +1668,7 @@ def checkEntry (p : Program) (eid : Nat) : CheckM Unit := do
   let e := cx.e
   let w : Where := { entry := e.name }
   req (p.contractOf e.name).isSome w .inv1 "no-contract" fun _ => "no contract λ for this entry"
-  req (e.typeParams.isEmpty && e.inputs == cx.c.inputs && e.outputs == cx.c.outputs) w .inv1 "signature"
+  req (cx.c.typeParams.isEmpty && e.typeParams.isEmpty && e.inputs == cx.c.inputs && e.outputs == cx.c.outputs) w .inv1 "signature"
     fun _ => "entry head differs from its contract"
   req (cx.ds.size == e.vars.size) w .inv1 "vars" fun _ => "variable table"
   req (decide (0 < e.blocks.size)) w .inv1 "blocks" fun _ => "the entry has no block"
@@ -1543,23 +1679,9 @@ def checkEntry (p : Program) (eid : Nat) : CheckM Unit := do
     fun _ => "first block parameters differ from the entry inputs"
   forIdx e.blocks.size fun b => checkBlock cx b
 
-/-- Invariants 1 and 2 on the subset. -/
+/-- The program may run (§8.2.3). -/
 def check (p : Program) : CheckM Unit := do
   checkSigma p
   forIdx p.entries.size fun eid => checkEntry p eid
-
-def notImplemented (r : Rule) : CheckM Unit :=
-  fail {} r "not-implemented" fun _ => "this invariant is not checked yet"
-
-def checkInv3 (_ : Program) : CheckM Unit := notImplemented .inv3
-def checkInv4 (_ : Program) : CheckM Unit := notImplemented .inv4
-def checkInv5 (_ : Program) : CheckM Unit := notImplemented .inv5
-
-/-- Admission by all five invariants of §8.2.3. Fails until 3, 4 and 5 exist. -/
-def admit (p : Program) : CheckM Unit := do
-  check p
-  checkInv3 p
-  checkInv4 p
-  checkInv5 p
 
 end CoreK

@@ -310,7 +310,6 @@ structure Contract where
   final : Bool := false
   /-- Active call depth increment δ ∈ {0, 1}. -/
   delta : Option Bool
-  thread : Option String
   version : Option String
   /-- A slot: what every implementation of an overridable method, of an
   accessor or of an interface's requirement takes and gives, seen from a call
@@ -323,7 +322,6 @@ structure Contract where
   /-- The entry takes the holding of each input whose type carries one, and
   borrows an input typed `&A` until it returns. -/
   exits : Array ExitSpec
-  effects : Array String
   deriving Repr, DecidableEq, Inhabited
 
 /-- A contract with type parameters, or a slot of such a contract, at the type

@@ -173,8 +173,8 @@ def contract (d : DeclId) (way : Way) (recv : Option Ty) (s : Sig) (N : Names) :
       let nothing := w.tables.types[r.toNat]? == some (.tuple #[])
       let (i, contracts) := w.tables.contracts.get key fun _ =>
         { name := N.row (way.key d), typeParams := #[], inputs := (first ++ recv ++ args).toArray, outputs := if nothing then #[] else #[r]
-          delta := some !(way matches .create | .part _), thread := none, version := none, slot := way matches .slot .., pres
-          exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩], effects := #[] }
+          delta := some !(way matches .create | .part _), version := none, slot := way matches .slot .., pres
+          exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩] }
       -- A call counts, and raises an error where there are too many (§4.1.3 point 1).
       (i, { w with tables := { w.tables with contracts }.raised "CallDepth" })
 
