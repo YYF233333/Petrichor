@@ -2,6 +2,7 @@ import Basis.Engine
 import Basis.EngineTypes
 import Basis.EngineConvert
 import Basis.EngineAble
+import Basis.EngineInfer
 
 /-
 Godot 的一般规律。脚本只问了一两个例子，条文却把它当作对所有情形都成立的规律来用。这一步写在这里，由人来看：
@@ -144,6 +145,10 @@ behavior TypedRefuses "记着元素类型的数组和字典放不进类型不对
 behavior ArrayOrder "两个数组用 `<` 比较时，从头逐项比，第一处不同的项决定结果。前面都相同时，短的小。"
   shown by ArrayOrder
   open "只试了整数的数组。元素种类不同，如 `[1] < [\"a\"]`，没有问。"
+
+behavior NameKeys "`{a = 1}` 这种写法的键是 `StringName`，放进 `Dictionary[String, int]` 时变成 `String`。`{\"a\": 1}` 的键是 `String`。键类型写 `NodePath` 时，前一种写法放不进去，运行时报错，后一种可以。`var d := {a = 1}` 推断出的是不带类型的 `Dictionary`。"
+  shown by NameKeyInferred NameKeyText NameKeyName NameKeyBare NameKeyVariant NameKeyOfVariants TextKeyBare TextKeyByName NameKeyPath TextKeyPath NameKeyArgument
+  open "传参只试了一种键类型，返回值没有试。"
 
 /-! ## 重写 -/
 

@@ -4,6 +4,7 @@ import Basis.Whole
 import Basis.EngineTypes
 import Basis.EngineConvert
 import Basis.EngineAble
+import Basis.EngineInfer
 import Basis.Test
 
 /-

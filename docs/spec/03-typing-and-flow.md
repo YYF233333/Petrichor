@@ -83,7 +83,7 @@
   - `Some(e)` 给 `U?` 时只消耗最外一层，将 `U` 传给 `e`。目标非可空时，先要求 `Some(e)` 能独立定型，再核验单步赋值转换。`Some(a if c else b)` 等同 `Some(a) if c else Some(b)`。
   - `Ok(e)` / `Err(e)` 剥去目标外侧全部可空层后须得到 `Result[U, F]`，分别给 `e` 传 `U` 或 `F`。建好所选分支再补回外层 `Some`。
 - **需要内层形状的新建构造**：只有新建的非选项构造需要内层形状时，才剥去目标外侧多出的可空层。建成后从外面补回相同层数的 `Some`。例如 `var a: Array[int]?? = [1]` 构造为 `Some(Some([1]))`。
-  - 数组与字典字面量分别按目标的元素类型、键和值类型检查各项。`Packed*Array` 目标给出相应元素类型。裸容器或 `Variant` 目标建立裸容器，各项按 `Variant` 检查。
+  - 数组与字典字面量分别按目标的元素类型、键和值类型检查各项。`Packed*Array` 目标给出相应元素类型。裸容器或 `Variant` 目标建立裸容器，各项按 `Variant` 检查。Lua 风格的键（§1.4.2）作为 `String` 字面量按目标的键类型检查，只有按 `Variant` 检查时取 `StringName`，如目标是裸字典或 `Variant`。没有目标、键类型要靠推断时，它是 `String`（§3.2.3）。例如 `var d := {a = 1}` 得 `Dictionary[String, int]`，`var d: Dictionary[StringName, int] = {a = 1}` 和 `var d: Dictionary = {a = 1}` 的键都是 `&"a"`，`var d: Dictionary = {"a": 1}` 的键仍是 `"a"`。
   - lambda、`bind` 与未定的类型实参只按 §3.3、§3.5.4 的相应位置使用目标。新建 lambda 需要签名时也先剥去目标外层多出的可空层。省略形参类型时，按 §3.2.2 从目标签名的对应位置取类型。例如目标为 `(func() -> int)?` 时，按 `func() -> int` 建立 lambda，再包一层 `Some`。有签名函数目标 `G` 给未标 `-> R` 的 lambda 提供结果目标，各返回处做单步赋值转换。有显式结果时先按标注建立签名，再核验 `F ⊑ G`。`s.connect` 的同步回调只取参数目标。裸 `Callable` 或 `Variant` 不提供形参类型。
 - **已有值表达式**：先按其自身规则独立定型得到 `S`，再执行 §3.1.1 一次赋值检查 `S ⇒ T`。
 

@@ -8,6 +8,7 @@ import Basis.Claims.S26
 import Basis.Claims.S31
 import Basis.Claims.S27
 import Basis.Claims.S36
+import Basis.Claims.S32
 
 /-
 What the rules of the language rest on. The clauses of the spec stand in

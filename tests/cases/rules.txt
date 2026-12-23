@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint e63b952e35bc. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 009de5670771. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 14908b6e29f3 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。恰好以两个井号  ##  起头的注释可作为紧邻下一项声明
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -399,7 +399,7 @@
 3.2.1g2 2a247849caf3 Some(e)  给  U?  时只消耗最外一层，将  U  传给  e 。目标非可空时，先要求  Some(e)  能
 3.2.1g3 9a981614efeb Ok(e)  /  Err(e)  剥去目标外侧全部可空层后须得到  Result[U, F] ，分别给  e  传
 3.2.1h 30ebca3d81ce 需要内层形状的新建构造  ：只有新建的非选项构造需要内层形状时，才剥去目标外侧多出的可空层。建成后从外面补回相同层数的
-3.2.1h1 855044d0d014 数组与字典字面量分别按目标的元素类型、键和值类型检查各项。 Packed Array  目标给出相应元素类型。裸容器或
+3.2.1h1 143a07e9e343 数组与字典字面量分别按目标的元素类型、键和值类型检查各项。 Packed Array  目标给出相应元素类型。裸容器或 | Names before = and their keys; ch3/keys worked out for each target
 3.2.1h2 1de4b98f39bd lambda、 bind  与未定的类型实参只按 §3.3、§3.5.4 的相应位置使用目标。新建 lambda 需要签
 3.2.1i 5417ed71881a 已有值表达式  ：先按其自身规则独立定型得到  S ，再执行 §3.1.1 一次赋值检查  S ⇒ T 。
 3.2.2a a01a21a58af7 var x = e  与  var x := e  等价。变量、常量和字段省略类型时均按无目标规则推断初值。无初始化式的
