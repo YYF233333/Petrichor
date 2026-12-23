@@ -1576,11 +1576,6 @@ TreeBuilder::Done Parser::member() {
 		misplaced_clause();
 		return unfinished(decl, true);
 	}
-	const auto annotated = [&](std::string_view p_name) {
-		return std::any_of(names.begin(), names.end(), [&](TokenIndex p_token) { return tokens().text(p_token) == p_name; });
-	};
-	const bool is_export = std::any_of(names.begin(), names.end(), [&](TokenIndex p_token) { return starts_with(tokens().text(p_token), "export"); });
-	const bool is_onready = annotated("onready");
 	uint8_t attrs = 0;
 	if (at_word("pub")) {
 		advance();
@@ -1606,11 +1601,6 @@ TreeBuilder::Done Parser::member() {
 		report(at(), "Only variables and functions can be static.", code::MISPLACED);
 		attrs &= uint8_t(~attr::STATIC);
 	}
-	if (is_static && (is_export || is_onready)) {
-		const auto name = std::find_if(names.begin(), names.end(), [&](TokenIndex p_token) { return tokens().is_word(p_token, "onready") || starts_with(tokens().text(p_token), "export"); });
-		fail(*name, "A static variable cannot have @" + std::string(tokens().text(*name)) + ".", code::ANNOTATION);
-		return unfinished(decl, true);
-	}
 	for (const TokenIndex name : names) {
 		const std::string_view text = tokens().text(name);
 		if ((text == "rpc" || text == "abstract") && !at_kind(TokenKind::Func) && !(text == "abstract" && at_kind(TokenKind::Class))) {
@@ -1629,7 +1619,16 @@ TreeBuilder::Done Parser::member() {
 		advance();
 		return inner_class(decl, slots, attrs & attr::PUB);
 	}
+	// What a static member has, belongs to no object: of the annotations of members, only `@late`
+	// is for it too (spec 02 §2.5). The member stays, for those that name it.
+	const auto static_annotations = [&](const char *p_member) {
+		const auto name = std::find_if(names.begin(), names.end(), [&](TokenIndex p_token) { return tokens().text(p_token) != "late"; });
+		if (is_static && name != names.end()) {
+			report(*name, std::string(p_member) + " cannot have @" + std::string(tokens().text(*name)) + ".", code::ANNOTATION);
+		}
+	};
 	if (match(TokenKind::Var)) {
+		static_annotations("A static variable");
 		return member_var(decl, slots, attrs);
 	}
 
@@ -1661,10 +1660,11 @@ TreeBuilder::Done Parser::member() {
 		for (const TokenIndex name : names) {
 			const std::string_view text = tokens().text(name);
 			if (text != "rpc" && text != "abstract" && text != "reflect") {
-				fail(at(), "@" + std::string(text) + " is for variables.", code::ANNOTATION);
+				fail(name, "@" + std::string(text) + " is for variables.", code::ANNOTATION);
 				return unfinished(decl, true);
 			}
 		}
+		static_annotations("A static function");
 		advance();
 		const auto abstract = std::find_if(names.begin(), names.end(), [&](TokenIndex p_token) { return tokens().text(p_token) == "abstract"; });
 		return member_func(decl, slots, attrs, abstract == names.end() ? NO_TOKEN : *abstract);
@@ -1745,9 +1745,7 @@ TreeBuilder::Done Parser::member_func(const Start &p_decl, uint8_t p_slots, uint
 		p_slots |= bit(slot::Func::Return);
 	}
 	const bool body = p_abstract == NO_TOKEN || at_kind(TokenKind::Colon);
-	if (p_abstract != NO_TOKEN && (p_attrs & attr::STATIC)) {
-		report(p_abstract, "A function cannot be both @abstract and static.", code::ANNOTATION);
-	} else if (p_abstract != NO_TOKEN && body) {
+	if (p_abstract != NO_TOKEN && body && !(p_attrs & attr::STATIC)) {
 		report(p_abstract, "A function with @abstract has no body.", code::ANNOTATION);
 	}
 	check_optional(optional, body);

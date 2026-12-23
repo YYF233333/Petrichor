@@ -400,7 +400,7 @@ def bodySamples (n : String → NameId) (c : String → DeclId) : List (String �
    ("	print(max«(1, \"a\")»)", .overload [int, string] false),
    ("	print(max«(1, 2)»)", .overload [int, int] true),
    ("	var s := «Stack.new»()", .needsTypeArgs [n "T"]),
-   ("	«Key.new»()", .abstractNew (n "Key")),
+   ("	«Key.new»()", .abstractNew key),
    ("	var g := «f.bind(1)»", .bindLengths),
    ("func step() -> void: «await wait()»", .awaitPlace),
    ("	await «speed»", .notAwaitable int),
@@ -544,7 +544,7 @@ def right (base : World) (show_ : Bool) (path : System.FilePath) : IO Bool := do
     return good
 
 def prelude : String :=
-  "struct ConversionError:\n\tvar message: String\nenum CancelReason { REQUESTED, OWNER_FREED, AWAITED_FREED }\n"
+  "pub struct ConversionError:\n\tvar message: String\npub enum CancelReason { REQUESTED, OWNER_FREED, AWAITED_FREED }\n"
 
 /-- With the names of examples: only those, and with the texts of the errors. With `--samples`:
 the texts that tests/front/texts.py asks for. -/

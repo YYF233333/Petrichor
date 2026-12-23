@@ -93,9 +93,10 @@ public:
 	void wake(uint64_t p_ticket, const godot::Variant **p_args, int p_count);
 	bool ticket_live(uint64_t p_ticket);
 
-	// False where a reference's binding has ended, which goes out as null
-	// (spec §6.1.1).
+	// False where an object is gone or a reference's binding has ended, which
+	// goes out as null (spec §6.1.1); `gone` is the kind of that error.
 	static bool to_variant(const exec::Image &p_image, k::TyId p_type, const exec::Slot *p_slots, godot::Variant &r_value);
+	static const char *gone(const exec::Image &p_image, k::TyId p_type);
 	static bool to_slots(const exec::Image &p_image, k::TyId p_type, const godot::Variant &p_value, std::vector<exec::Slot> &r_out);
 	// A Fault of the run time's, of a kind of src/ops/ops.txt, without a site.
 	static exec::Slot fault(const char *p_kind);
@@ -113,14 +114,6 @@ public:
 	void clear();
 
 private:
-	struct EngineCall {
-		GDExtensionMethodBindPtr bind;
-		std::vector<const Crossing *> args; // After the receiver.
-		const Crossing *result; // Null: none.
-		uint32_t ok;
-		uint32_t null; // The reply of a null object, or none.
-		bool hold; // The object of the result needs a hold.
-	};
 	struct WaitSite {
 		godot::StringName signal;
 		uint32_t waiting;
@@ -145,7 +138,6 @@ private:
 	};
 
 	std::mutex mutex; // Over the bindings, the waits and the task list, which other threads reach.
-	std::deque<EngineCall> engine_calls;
 	std::deque<WaitSite> wait_sites;
 	std::deque<StartSite> start_sites;
 	std::vector<Wait> waits;
@@ -163,7 +155,6 @@ private:
 
 	static uint32_t fail(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t object_new(exec::Thread &p_thread, void *p_image, const exec::Slot *p_args, exec::Slot *r_payload);
-	static uint32_t engine_call(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t wait_signal(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t task_start(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t task_detach(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);

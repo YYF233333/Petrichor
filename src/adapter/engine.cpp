@@ -1,0 +1,536 @@
+#include "adapter/engine.h"
+
+#include "adapter/crossing.h"
+#include "adapter/runtime.h"
+#include "exec/widths.gen.h"
+#include "library/bind.h"
+#include "library/hold.h"
+#include "library/item.h"
+#include "library/native.h"
+#include "library/value.h"
+#include "ops/ops.h"
+
+#include <godot_cpp/classes/class_db_singleton.hpp>
+#include <godot_cpp/core/object.hpp>
+#include <godot_cpp/godot.hpp>
+#include <godot_cpp/templates/hash_map.hpp>
+
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <deque>
+#include <memory>
+#include <mutex>
+
+using namespace godot;
+
+namespace petrichor {
+
+namespace {
+
+using exec::Slot;
+using exec::TypeRecord;
+
+// The API's longest list has 14 (RenderingServer.environment_set_volumetric_fog).
+constexpr size_t MAX_ARGS = 32;
+
+std::string utf8(const String &p_text) {
+	return p_text.utf8().get_data();
+}
+
+int64_t number(const Dictionary &p_info, const char *p_key) {
+	return p_info.get(p_key, 0);
+}
+
+bool starts_with(const std::string &p_text, const char *p_prefix) {
+	return p_text.rfind(p_prefix, 0) == 0;
+}
+
+// What the engine says of itself ---------------------------------------------------
+
+bool holds(Variant::Type p_type) {
+	for (const exec::width::EngineType &e : exec::width::ENGINE_TYPES) {
+		if (e.number == p_type) {
+			return e.held;
+		}
+	}
+	return false;
+}
+
+// An Object may be RefCounted, as CoreK.Program.classHolds has it.
+ops::EngineType object_type(const StringName &p_class) {
+	return { utf8(p_class), true, p_class == StringName("Object") || ClassDBSingleton::get_singleton()->is_parent_class(p_class, "RefCounted") };
+}
+
+// The API lists a raw pointer as an int with a hint (core/variant/native_ptr.h:82;
+// 6b1d992). A program has none, and its ints are no addresses.
+bool is_pointer(const Dictionary &p_info) {
+	return number(p_info, "type") == Variant::INT && number(p_info, "hint") == PROPERTY_HINT_INT_IS_POINTER;
+}
+
+// None where its values do not cross.
+std::optional<ops::EngineType> engine_type(const Dictionary &p_info) {
+	const Variant::Type type = Variant::Type(number(p_info, "type"));
+	const Crossing *c = is_pointer(p_info) ? nullptr : find_crossing(type);
+	if (!c) {
+		return std::nullopt;
+	}
+	if (!c->text) {
+		const String cls = p_info.get("class_name", String());
+		return object_type(cls.is_empty() ? String("Object") : cls);
+	}
+	const int64_t hint = number(p_info, "hint");
+	const std::string items = utf8(p_info.get("hint_string", String()));
+	if (type == Variant::ARRAY && hint == PROPERTY_HINT_ARRAY_TYPE && !items.empty()) {
+		return ops::EngineType{ "Array[" + items + "]", false, true };
+	}
+	if (const size_t half = items.find(';'); type == Variant::DICTIONARY && hint == PROPERTY_HINT_DICTIONARY_TYPE && half != std::string::npos) {
+		return ops::EngineType{ "Dictionary[" + items.substr(0, half) + ", " + items.substr(half + 1) + "]", false, true };
+	}
+	return ops::EngineType{ c->text, false, holds(type) };
+}
+
+// The API has the empty type for a method without a result, and for a Variant.
+bool gives_value(const Dictionary &p_result) {
+	return number(p_result, "type") != Variant::NIL || (number(p_result, "usage") & PROPERTY_USAGE_NIL_IS_VARIANT);
+}
+
+// The methods that a class has of its own, by name. ClassDB makes a Dictionary
+// of each method for one question, so that the lists of the engine's own
+// classes are kept. An extension can be loaded anew with other methods.
+using Methods = HashMap<StringName, Dictionary>;
+std::mutex methods_mutex;
+HashMap<StringName, Methods> methods_kept;
+
+Methods methods_of(const StringName &p_class) {
+	Methods made;
+	for (const Variant &m : ClassDBSingleton::get_singleton()->class_get_method_list(p_class, true)) {
+		made[Dictionary(m)["name"]] = m;
+	}
+	return made;
+}
+
+// The method as this Godot's ClassDB lists it, of the class or a base of it;
+// empty where there is none.
+Dictionary method_info(const StringName &p_class, const StringName &p_method) {
+	ClassDBSingleton *db = ClassDBSingleton::get_singleton();
+	std::lock_guard<std::mutex> lock(methods_mutex);
+	for (StringName cls = p_class; !cls.is_empty() && db->class_exists(cls); cls = db->get_parent_class(cls)) {
+		const ClassDBSingleton::APIType from = db->class_get_api_type(cls);
+		if (from != ClassDBSingleton::API_CORE && from != ClassDBSingleton::API_EDITOR) {
+			const Methods own = methods_of(cls);
+			if (own.has(p_method)) {
+				return own[p_method];
+			}
+			continue;
+		}
+		if (!methods_kept.has(cls)) {
+			methods_kept[cls] = methods_of(cls);
+		}
+		if (const Dictionary *found = methods_kept[cls].getptr(p_method)) {
+			return *found;
+		}
+	}
+	return Dictionary();
+}
+
+GDExtensionMethodBindPtr method_bind(const StringName &p_class, const StringName &p_method, const Dictionary &p_info) {
+	return p_info.is_empty() ? nullptr : gdextension_interface::classdb_get_method_bind(p_class._native_ptr(), p_method._native_ptr(), number(p_info, "hash"));
+}
+
+} // namespace
+
+std::pair<StringName, StringName> split_member(std::string_view p_class_dot_member) {
+	const size_t dot = p_class_dot_member.rfind('.');
+	if (dot == std::string_view::npos) {
+		return {};
+	}
+	return { StringName(godot_string(p_class_dot_member.substr(0, dot))), StringName(godot_string(p_class_dot_member.substr(dot + 1))) };
+}
+
+std::optional<exec::EngineFacts::Method> GodotFacts::method(std::string_view p_class_dot_method, std::string &r_type) const {
+	const auto [cls, name] = split_member(p_class_dot_method);
+	const Dictionary info = method_info(cls, name);
+	if (info.is_empty()) {
+		return std::nullopt;
+	}
+	const auto crosses = [&](const Dictionary &p_info, std::optional<ops::EngineType> &r_made) {
+		r_made = engine_type(p_info);
+		if (!r_made) {
+			r_type = is_pointer(p_info) ? "pointer" : utf8(Variant::get_type_name(Variant::Type(number(p_info, "type"))));
+		}
+		return r_made.has_value();
+	};
+	const int64_t flags = number(info, "flags");
+	Method made;
+	if (!(flags & GDEXTENSION_METHOD_FLAG_STATIC)) {
+		made.operands.push_back(object_type(cls));
+	}
+	std::optional<ops::EngineType> type;
+	for (const Variant &arg : Array(info.get("args", Array()))) {
+		if (!crosses(arg, type)) {
+			return std::nullopt;
+		}
+		made.operands.push_back(*type);
+	}
+	if (flags & GDEXTENSION_METHOD_FLAG_VARARG) {
+		made.operands.push_back({ "Array", false, true });
+	}
+	const Dictionary result = info.get("return", Dictionary());
+	if (gives_value(result) && !crosses(result, made.result)) {
+		return std::nullopt;
+	}
+	return made;
+}
+
+std::optional<std::string> GodotFacts::signal_payload(std::string_view p_class_dot_signal) const {
+	const auto [cls, signal] = split_member(p_class_dot_signal);
+	ClassDBSingleton *db = ClassDBSingleton::get_singleton();
+	if (cls.is_empty() || !db->class_exists(cls) || !db->class_has_signal(cls, signal)) {
+		return std::nullopt;
+	}
+	const Array args = Dictionary(db->class_get_signal(cls, signal)).get("args", Array());
+	if (args.is_empty()) {
+		return "()";
+	}
+	const std::optional<ops::EngineType> type = args.size() == 1 ? engine_type(args[0]) : std::nullopt;
+	return type ? std::optional<std::string>(type->text) : std::nullopt;
+}
+
+bool GodotFacts::derives(std::string_view p_class, std::string_view p_base) const {
+	const StringName cls(godot_string(p_class)), base(godot_string(p_base));
+	ClassDBSingleton *db = ClassDBSingleton::get_singleton();
+	return db->class_exists(cls) && db->class_exists(base) && db->is_parent_class(cls, base);
+}
+
+bool GodotFacts::binds(const std::string &p_name) const {
+	return library::has_row(p_name) || is_engine_row(p_name);
+}
+
+namespace {
+
+// Calls ----------------------------------------------------------------------------
+
+struct Call {
+	GDExtensionMethodBindPtr bind = nullptr;
+	bool on_object = false; // The first operand is the receiver: the method is not static.
+	bool any = false; // The last operand is an Array of any more arguments.
+	struct Arg {
+		const Crossing *crossing;
+		const TypeRecord *type;
+	};
+	std::vector<Arg> args; // After the receiver.
+	const Crossing *result = nullptr; // Null: none.
+	const TypeRecord *result_type = nullptr;
+	bool hold = false; // The object of the result needs a hold.
+	uint32_t null = exec::NO_ANSWER; // The reply where the engine gives no object.
+	// engine.try: Class.get_open_error, and the Result[R, int] that it and the
+	// call make.
+	GDExtensionMethodBindPtr error = nullptr;
+	const TypeRecord *tried = nullptr;
+};
+
+void put_case(const TypeRecord &p_type, const char *p_tag, const Slot *p_value, Slot *r_slots) {
+	std::fill_n(r_slots, p_type.width, Slot(0));
+	const exec::Case &made = *p_type.find(p_tag);
+	std::copy_n(p_value, made.parts[0].width, r_slots + made.parts[0].offset);
+	r_slots[p_type.tag] = Slot(made.value);
+}
+
+uint32_t call_any(const Call &c, GDExtensionObjectPtr p_self, const Slot *p_args, Slot *r_payload) {
+	std::vector<Variant> given(c.args.size() - 1);
+	std::vector<GDExtensionConstVariantPtr> args;
+	const Slot *at = p_args;
+	for (size_t i = 0; i < given.size(); i++) {
+		c.args[i].crossing->give(*c.args[i].type, at, given[i]);
+		args.push_back(given[i]._native_ptr());
+		at += c.args[i].type->width;
+	}
+	const Array &more = library::lent<Array>(at);
+	for (int64_t i = 0; i < more.size(); i++) {
+		args.push_back(gdextension_interface::array_operator_index_const(&more, i));
+	}
+	Variant result;
+	GDExtensionCallError error;
+	gdextension_interface::object_method_bind_call(c.bind, p_self, args.data(), int64_t(args.size()), result._native_ptr(), &error);
+	if (c.result) {
+		// An int, or a Variant.
+		std::fill_n(r_payload, c.result->width, Slot(0));
+		c.result->receive(*c.result_type, result, r_payload);
+	}
+	return 0;
+}
+
+uint32_t call(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot *r_payload) {
+	const Call &c = *static_cast<const Call *>(p_context);
+	const GDExtensionObjectPtr self = c.on_object ? gdextension_interface::object_get_instance_from_id(p_args[0]) : nullptr;
+	const Slot *at = p_args + (c.on_object ? exec::width::OBJECT : 0);
+	// The program checked the receiver just before (rt.object_alive), so that
+	// only another thread can have freed it since.
+	const bool gone = c.on_object && !self;
+	if (gone && c.null != exec::NO_ANSWER) {
+		r_payload[0] = Runtime::fault("ObjectFreed");
+		return c.null;
+	}
+	const Lending lending(p_thread, c.on_object ? p_args[0] : 0);
+	if (c.any && !gone) {
+		return call_any(c, self, at, r_payload);
+	}
+	// The engine assigns its result to a value that is there already.
+	Slot out[library::MAX_NATIVE_WIDTH] = {};
+	const library::Native *native = c.result ? &library::native(c.result->type) : nullptr;
+	if (native && native->empty) {
+		native->empty(out, nullptr);
+	}
+	if (!gone) {
+		GDExtensionObjectPtr objects[MAX_ARGS];
+		GDExtensionConstTypePtr args[MAX_ARGS];
+		for (size_t i = 0; i < c.args.size(); i++) {
+			const Crossing &arg = *c.args[i].crossing;
+			args[i] = at;
+			if (arg.way == Crossing::PACKED) {
+				args[i] = library::packed_at(arg.type, at);
+			} else if (arg.way == Crossing::OBJECT) {
+				objects[i] = at[0] ? gdextension_interface::object_get_instance_from_id(at[0]) : nullptr;
+				args[i] = &objects[i];
+			}
+			at += arg.width;
+		}
+		gdextension_interface::object_method_bind_ptrcall(c.bind, self, args, out);
+	}
+	if (!c.result) {
+		return 0;
+	}
+	if (c.result->way == Crossing::IN_PLACE) {
+		std::copy_n(out, c.result->width, r_payload);
+		return 0;
+	}
+	if (c.result->way == Crossing::PACKED) {
+		library::share_packed(c.result->type, out, r_payload);
+		native->destroy(out);
+		return 0;
+	}
+	const GDExtensionObjectPtr returned = *reinterpret_cast<const GDExtensionObjectPtr *>(out);
+	if (!returned && c.tried) {
+		// Before anything else can set it anew (spec §6.2 第 3 点).
+		Slot code = 0;
+		gdextension_interface::object_method_bind_ptrcall(c.error, nullptr, nullptr, &code);
+		put_case(*c.tried, "Err", &code, r_payload);
+		return 0;
+	}
+	if (!returned && c.null != exec::NO_ANSWER) {
+		r_payload[0] = Runtime::fault("NullFromEngine");
+		return c.null;
+	}
+	const Slot object[2] = { returned ? gdextension_interface::object_get_instance_id(returned) : 0, 0 };
+	if (c.hold) {
+		library::hold_object(object[0]);
+	}
+	if (c.tried) {
+		put_case(*c.tried, "Ok", object, r_payload);
+	} else {
+		std::copy_n(object, 2, r_payload);
+	}
+	return 0;
+}
+
+// Objects ----------------------------------------------------------------------------
+
+uint32_t make(exec::Thread &, void *p_class, const Slot *, Slot *r_payload) {
+	// The Variant holds a RefCounted object as long as this function runs.
+	const Variant made = ClassDBSingleton::get_singleton()->instantiate(*static_cast<const StringName *>(p_class));
+	const Object *object = made;
+	if (!object) {
+		r_payload[0] = Runtime::fault("NullFromEngine");
+		return 1;
+	}
+	r_payload[0] = object->get_instance_id();
+	r_payload[1] = 0;
+	library::hold_object(r_payload[0]);
+	return 0;
+}
+
+uint32_t singleton(exec::Thread &, void *p_name, const Slot *, Slot *r_payload) {
+	const GDExtensionObjectPtr object = gdextension_interface::global_get_singleton(static_cast<const StringName *>(p_name)->_native_ptr());
+	if (!object) {
+		r_payload[0] = Runtime::fault("NullFromEngine");
+		return 1;
+	}
+	r_payload[0] = gdextension_interface::object_get_instance_id(object);
+	r_payload[1] = 0;
+	library::hold_object(r_payload[0]);
+	return 0;
+}
+
+uint32_t free_object(exec::Thread &p_thread, void *, const Slot *p_args, Slot *r_payload) {
+	const GDExtensionObjectPtr object = p_args[0] ? gdextension_interface::object_get_instance_from_id(p_args[0]) : nullptr;
+	bool refused = object && library::is_counted(p_args[0]);
+	for (const exec::Thread::Lent *l = p_thread.lent; l; l = l->outer) {
+		refused = refused || l->object == p_args[0];
+	}
+	if (!object || refused) {
+		r_payload[0] = Runtime::fault(object ? "FreeRefused" : "ObjectFreed");
+		return 1;
+	}
+	gdextension_interface::object_destroy(object);
+	return 0;
+}
+
+struct Autoload {
+	const StringName name;
+	std::atomic<uint64_t> node{ 0 };
+
+	explicit Autoload(const StringName &p_name) :
+			name(p_name) {}
+};
+
+struct AutoloadRow {
+	const Autoload *autoload;
+	const TypeRecord *type;
+};
+
+uint32_t read_autoload(exec::Thread &, void *p_context, const Slot *, Slot *r_payload) {
+	const AutoloadRow &row = *static_cast<const AutoloadRow *>(p_context);
+	Object *node = ObjectDB::get_instance(row.autoload->node.load(std::memory_order_acquire));
+	if (!node || !library::lend_item(*row.type, Variant(node), r_payload)) {
+		r_payload[0] = Runtime::fault("AutoloadMissing");
+		return 1;
+	}
+	return 0;
+}
+
+// What rows keep: contexts, by address.
+std::mutex kept_mutex;
+std::vector<std::shared_ptr<void>> kept;
+std::deque<Autoload> autoloads;
+
+template <class T>
+T *keep(T p_value) {
+	const auto made = std::make_shared<T>(std::move(p_value));
+	std::lock_guard<std::mutex> lock(kept_mutex);
+	kept.push_back(made);
+	return made.get();
+}
+
+Autoload &autoload_named(const StringName &p_name) {
+	std::lock_guard<std::mutex> lock(kept_mutex);
+	const auto found = std::find_if(autoloads.begin(), autoloads.end(), [&](const Autoload &a) { return a.name == p_name; });
+	return found == autoloads.end() ? autoloads.emplace_back(p_name) : *found;
+}
+
+// Binding ----------------------------------------------------------------------------
+
+bool bind_call(const exec::Image &p_image, const k::Request &r, std::string_view p_method, exec::RequestFn &r_fn, std::string &r_error) {
+	const auto [cls, method] = split_member(p_method);
+	const Dictionary info = method_info(cls, method);
+	Call c;
+	c.bind = method_bind(cls, method, info);
+	const int64_t flags = number(info, "flags");
+	c.on_object = !(flags & GDEXTENSION_METHOD_FLAG_STATIC);
+	c.any = flags & GDEXTENSION_METHOD_FLAG_VARARG;
+	if (!c.bind || r.params.size() > MAX_ARGS) {
+		r_error = "this run time does not call the method";
+		return false;
+	}
+	for (size_t i = c.on_object ? 1 : 0; i < r.params.size(); i++) {
+		const TypeRecord &type = p_image.record(r.params[i]);
+		c.args.push_back({ find_crossing(type), &type });
+		if (!c.args.back().crossing) {
+			r_error = "a value of " + p_image.type_text(r.params[i]) + " does not cross to the engine";
+			return false;
+		}
+	}
+	const Dictionary result = info.get("return", Dictionary());
+	if (gives_value(result)) {
+		c.result = find_crossing(Variant::Type(number(result, "type")));
+		c.result_type = &p_image.record(r.replies[0].payload[0]);
+	}
+	c.null = r.replies.size() == 2 && !r.replies[0].payload.empty() ? 1 : exec::NO_ANSWER;
+	if (starts_with(p_image.str(r.name), "engine.try.")) {
+		const StringName reads("get_open_error");
+		c.error = method_bind(cls, reads, method_info(cls, reads));
+		c.tried = &p_image.record(r.replies[0].payload[0]);
+		c.null = exec::NO_ANSWER;
+		if (!c.error || !c.tried->find("Ok") || !c.tried->find("Err")) {
+			r_error = "the class tells no reason";
+			return false;
+		}
+	}
+	if (c.result && c.result->way == Crossing::OBJECT) {
+		// The engine gives a Ref of a RefCounted class, which has a hold, and the
+		// bare address of any other object (core/variant/method_ptrcall.h; 6b1d992).
+		// One seen as Object may be RefCounted, and the program holds it.
+		const bool counted = ClassDBSingleton::get_singleton()->is_parent_class(StringName(result.get("class_name", String())), "RefCounted");
+		c.hold = !counted && c.result_type->holds;
+	}
+	r_fn = { &call, keep(std::move(c)) };
+	return true;
+}
+
+} // namespace
+
+bool is_engine_row(const std::string &p_name) {
+	return p_name == "engine.free" || starts_with(p_name, "engine.new.") || starts_with(p_name, "engine.try.") || starts_with(p_name, "engine.singleton.") || starts_with(p_name, "autoload.");
+}
+
+bool bind_engine(const exec::Image &p_image, uint32_t p_request, exec::RequestFn &r_fn, std::string &r_error) {
+	const k::Request &r = p_image.program().requests[p_request];
+	const std::string name = p_image.str(r.name), line = p_image.request_text(p_request);
+	const auto after = [&](const char *p_prefix) { return name.substr(std::strlen(p_prefix)); };
+	const auto same = [&](const std::string &p_line) {
+		if (line != p_line) {
+			r_error = "the run time's line is " + p_line;
+		}
+		return line == p_line;
+	};
+	if (starts_with(name, "engine.call.")) {
+		return bind_call(p_image, r, after("engine.call."), r_fn, r_error); // Its line is check_sigma's.
+	}
+	if (starts_with(name, "engine.try.")) {
+		const std::string method = after("engine.try.");
+		std::string type;
+		const std::optional<exec::EngineFacts::Method> facts = GodotFacts().method(method, type);
+		if (!facts || !facts->result || !facts->result->object) {
+			r_error = "this engine has no method " + method + " that gives an object";
+			return false;
+		}
+		std::string expected = ops::engine_sigma_line(method, facts->operands, std::nullopt, false, true);
+		expected.replace(expected.find("engine.call."), std::strlen("engine.call."), "engine.try.");
+		expected.replace(expected.rfind("{ ok() }"), std::string::npos, "{ ok(Result[" + facts->result->text + ", int]) failed(Fault) fault }");
+		return same(expected) && bind_call(p_image, r, method, r_fn, r_error);
+	}
+	if (starts_with(name, "engine.new.")) {
+		const std::string cls = after("engine.new.");
+		r_fn = { &make, keep(StringName(godot_string(cls))) };
+		return same("request " + name + "() yields { made(" + cls + ") failed(Fault) fault }");
+	}
+	if (starts_with(name, "engine.singleton.")) {
+		const std::string cls = after("engine.singleton.");
+		r_fn = { &singleton, keep(StringName(godot_string(cls))) };
+		return same("request " + name + "() { ok(" + cls + ") null(Fault) fault }");
+	}
+	if (starts_with(name, "autoload.")) {
+		const k::TyId given = r.replies.empty() || r.replies[0].payload.empty() ? exec::NO_TYPE : r.replies[0].payload[0];
+		if (given == exec::NO_TYPE || !same("request " + name + "() { ok(" + p_image.type_text(given) + ") failed(Fault) fault }")) {
+			return false;
+		}
+		r_fn = { &read_autoload, keep(AutoloadRow{ &autoload_named(StringName(godot_string(after("autoload.")))), &p_image.record(given) }) };
+		return true;
+	}
+	r_fn = { &free_object, nullptr };
+	return same("request engine.free(Object) borrow [0] yields { done() failed(Fault) fault }");
+}
+
+void set_autoload(const StringName &p_name, const Variant &p_node) {
+	const Object *node = p_node.get_type() == Variant::OBJECT ? static_cast<const Object *>(p_node) : nullptr;
+	autoload_named(p_name).node.store(node ? node->get_instance_id() : 0, std::memory_order_release);
+}
+
+void clear_engine() {
+	std::scoped_lock lock(kept_mutex, methods_mutex);
+	kept.clear();
+	autoloads.clear();
+	methods_kept.clear();
+}
+
+} // namespace petrichor

@@ -14,3 +14,7 @@
 
 - Derive tests from the spec, the engine and real code, not from the implementation (architecture §3). Keep a test only when it protects a spec rule or real script defect that no other test covers and is worth its run time and upkeep. Remove tests of engine behavior, implementation details or duplicates.
 - Run each new test on the commit before the change it covers, and show in the report that it fails there at the check it adds. This distinguishes the versions. The spec or the engine justifies the expectation.
+- Report a run by what it can show. A green run is not a proof that the change is right.
+  - Keep two numbers apart: how many checks ran (assertions, random programs, spellings of one scene), and how many independent points they test. A point is a rule or mechanism that can be wrong while the others hold, and that the run would then notice. Name the points, or say what they are counted by, such as the clauses that the cases cite.
+  - Say where each expectation comes from: worked out from the spec, the engine, a GDScript twin, or an earlier output of the same code. The last one shows a change and not a mistake.
+  - Say what the run cannot notice: what was skipped or is not written yet, what the expectation shares with the code, and the platform, sizes, orders and states that it did not try.

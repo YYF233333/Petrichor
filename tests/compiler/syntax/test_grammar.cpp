@@ -594,7 +594,7 @@ TEST_CASE("the arguments of annotations, and annotations before directives") {
 // 01 §1.4.1 items 2 and 3.
 TEST_CASE("functions without a body, and what a body is") {
 	check_members({
-			{ "@abstract static func f()\n", "1:2: annotation: A function cannot be both @abstract and static.\n" },
+			{ "@abstract static func f()\n", "1:2: annotation: A static function cannot have @abstract.\n" },
 			{ "@abstract func f(): pass\n", "1:2: annotation: A function with @abstract has no body.\n" },
 			{ "interface I:\n\tfunc f(x = ...)\n", "2:13: misplaced: Write the type of the parameter, as in \"x: int = ...\".\n" },
 			{ "func f():\n\t@warning_ignore_start(func(): pass)\n", "2:2: expected: A function needs a statement. Write \"pass\" if it does nothing.\n" },

@@ -32,8 +32,9 @@ std::string text(const Dictionary &p_info, const char *p_key) {
 	return utf8_of(p_info.get(p_key, String()));
 }
 
-// The fields of a PropertyInfo that tell its type, as core/extension/extension_api_dump.cpp
-// reads them (get_property_info_type_name(); 6b1d992).
+} // namespace
+
+// As core/extension/extension_api_dump.cpp reads them (get_property_info_type_name(); 6b1d992).
 snapshot::EngineType type_of(const Dictionary &p_info) {
 	snapshot::EngineType type;
 	type.variant = uint8_t(number(p_info, "type"));
@@ -53,6 +54,8 @@ snapshot::EngineType type_of(const Dictionary &p_info) {
 	}
 	return type;
 }
+
+namespace {
 
 std::vector<snapshot::EngineParam> params_of(const Dictionary &p_info) {
 	std::vector<snapshot::EngineParam> params;

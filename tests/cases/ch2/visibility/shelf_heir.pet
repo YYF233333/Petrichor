@@ -1,0 +1,7 @@
+extends Vault.Shelf  #! not_pub at `Shelf`
+# A class of a file, whose base is a class that only `Vault` and its heirs can use.
+
+
+#> 2.4.1c: also in the first lines of a file
+func label_of() -> String:
+	return label

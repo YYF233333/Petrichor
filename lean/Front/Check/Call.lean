@@ -170,8 +170,7 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
   | .new { cls := .engine k, .. } => return { ← ofEntries c n spot [.plain [] _ (Builtin.Host.new k)] none (given - named) with makes := .plain }
   | .new k@{ cls := .script d, init, .. } =>
     let some e ← decl? d | .stop (.syntax n)
-    if e.annotations.contains (← .fact (.name "abstract")) then
-      if let some x := e.name then .refuse (.abstractNew x) (c.at_ n)
+    if e.annotations.contains (← .fact (.name "abstract")) then .refuse (.abstractNew (.cls (.script d) (k.args.map TyN.ty))) (c.at_ n)
     if !k.args.isEmpty then missing c n "calls"
     let result : View := .cls (.script d) k.args
     match init with

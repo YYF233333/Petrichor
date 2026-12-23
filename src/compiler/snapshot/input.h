@@ -29,7 +29,8 @@ struct SceneKey;
 
 namespace petrichor::compiler::snapshot {
 
-// The members of another language's class, at this version of its script.
+// The members of another language's class. `source` is of all scripts of other languages
+// together: the types in one can come from another, as in `var x := Helper.count()`.
 struct ForeignMembersRequest {
 	base::FileId script;
 	base::Fingerprint source;

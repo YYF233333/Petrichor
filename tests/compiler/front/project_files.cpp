@@ -2,6 +2,7 @@
 
 #include "compiler/syntax/tree_wire.h"
 #include "front/engine_table.h"
+#include "front/gdscript_members.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -280,10 +281,10 @@ std::shared_ptr<const snapshot::Snapshot> snapshot_of(const FileBytes &p_files, 
 			continue;
 		}
 		const auto [file_kind, type] = kind->second;
-		if (file_kind == FileKind::Script) {
+		if (file_kind == FileKind::Script || file_kind == FileKind::GDScript) {
 			const std::shared_ptr<const base::SourceText> text = base::SourceText::make(bytes);
 			add_file(path, file_kind, type, text);
-			if (p_options.assume_files) {
+			if (p_options.assume_files && file_kind == FileKind::Script) {
 				named.merge(strings_in(*syntax::parse(r_tables.paths.intern(path), text)));
 			}
 		} else if (file_kind == FileKind::TextScene || file_kind == FileKind::TextResource) {
@@ -306,12 +307,39 @@ std::shared_ptr<const snapshot::Snapshot> snapshot_of(const FileBytes &p_files, 
 ProjectFiles::ProjectFiles(const std::filesystem::path &p_folder, ProjectOptions p_options, const Transcript *p_numbers) :
 		tables_(std::make_shared<base::ProjectTables>()) {
 	numbered_ = !p_numbers || number(*p_numbers, *tables_);
-	state_ = std::make_unique<project::State>(project::State::Shared{ tables_.get(), &inputs_ }, snapshot_of(files_in(p_folder), *tables_, p_options, &assumed_), nullptr);
+	const FileBytes files = files_in(p_folder);
+	state_ = std::make_unique<project::State>(project::State::Shared{ tables_.get(), &inputs_ }, snapshot_of(files, *tables_, p_options, &assumed_), nullptr);
+	read_members(files);
 }
 
 ProjectFiles::ProjectFiles(const FileBytes &p_files, const ProjectFiles *p_before, ProjectOptions p_options) :
 		tables_(p_before ? p_before->tables_ : std::make_shared<base::ProjectTables>()),
-		state_(std::make_unique<project::State>(project::State::Shared{ tables_.get(), &inputs_ }, snapshot_of(p_files, *tables_, p_options, &assumed_), p_before ? p_before->state_.get() : nullptr)) {}
+		state_(std::make_unique<project::State>(project::State::Shared{ tables_.get(), &inputs_ }, snapshot_of(p_files, *tables_, p_options, &assumed_), p_before ? p_before->state_.get() : nullptr)) {
+	read_members(p_files);
+}
+
+void ProjectFiles::read_members(const FileBytes &p_files) {
+	const auto kind_of = [&](const std::string &p_name) {
+		const auto found = facts().parts().names->global(tables_->names.intern(p_name).index());
+		const std::vector<wire::Global> &meanings = std::get<0>(found);
+		const wire::Global::Host *host = meanings.empty() ? nullptr : meanings[0].if_is<wire::Global::Host>();
+		return host && host->c.if_is<wire::ClassRef::Engine>() ? NameKind::Engine : (host || (!meanings.empty() && meanings[0].if_is<wire::Global::Decl>()) ? NameKind::Script : NameKind::None);
+	};
+	for (const base::FileId file : state().snapshot().files()) {
+		if (compiler::engine::is_foreign_script(state().snapshot().file(file)->kind)) {
+			const std::string path(tables_->paths.text(file).substr(6));
+			const auto text = p_files.find(path);
+			auto members = std::make_shared<snapshot::ForeignMembers>(extension_of(path) == ".gd" && text != p_files.end() ? read_gdscript(text->second, kind_of) : snapshot::ForeignMembers());
+			members->script = file;
+			members->source = facts().parts().host->foreign_version();
+			inputs_.put_foreign_members(std::move(members));
+		}
+	}
+}
+
+const snapshot::ForeignMembers &ProjectFiles::members(base::FileId p_script) const {
+	return *inputs_.foreign_members(p_script, facts().parts().host->foreign_version());
+}
 
 // The path in a call such as `get_node("A")` that begins at the token.
 static std::optional<std::string> path_argument(const syntax::ParsedFile &p_file, syntax::TokenIndex p_token) {

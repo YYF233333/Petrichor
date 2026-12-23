@@ -151,9 +151,9 @@ def decl (kind : DeclKind) (parent : DeclId) (name : String) : Decl :=
 
 def shared : List (DeclId × Decl) :=
   [(preludeFile, { kind := .cls, parent := none, name := none }),
-   (conversionError, decl .struct_ preludeFile "ConversionError"),
+   (conversionError, { decl .struct_ preludeFile "ConversionError" with pub := true }),
    (message, { decl .field conversionError "message" with typed := true }),
-   (cancelReason, decl .enum_ preludeFile "CancelReason"),
+   (cancelReason, { decl .enum_ preludeFile "CancelReason" with pub := true }),
    (⟨0, 4⟩, decl .case cancelReason "REQUESTED"),
    (⟨0, 5⟩, decl .case cancelReason "OWNER_FREED"),
    (⟨0, 6⟩, decl .case cancelReason "AWAITED_FREED"),

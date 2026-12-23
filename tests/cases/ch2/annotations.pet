@@ -47,6 +47,14 @@ func run() -> void:
 @onready static var early := 1  #! annotation at `onready`
 
 
+#> 2.5e 2.5h 2.5i 2.5j 2.5k: what is for a member of an object is for no static one
+@reflect static var told_of := 1  #! annotation at `reflect`
+@export static var shown_too := 1  #! annotation at `export`
+@reflect static func called() -> int: return told_of + shown_too  #! annotation at `reflect`
+@rpc static func sent() -> void: pass  #! annotation at `rpc`
+@abstract static func open()  #! annotation at `abstract`
+
+
 #> 2.5l: a warning can be ignored where it would come, and nothing else can
 @warning_ignore("onready_export")
 @onready @export var ignored := 1
