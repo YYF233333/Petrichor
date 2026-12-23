@@ -3,6 +3,7 @@
 #ifdef TOOLS_ENABLED
 #include "adapter/editor/script_header.h"
 #endif
+#include "adapter/classes.h"
 #include "exec/exec.h"
 
 #include <godot_cpp/classes/resource_format_loader.hpp>
@@ -15,28 +16,18 @@
 #include <string>
 #include <vector>
 
-// A script whose code is a Core-K artifact: that of a .pet (build.h), or a
-// .petk itself. The artifact declares one class named script.<Name>, whose
-// base is the script's; the engine reaches its host entries C.extends.m as
-// methods m, C.class.attach runs as each instance is made, and the storage
-// families member.C.s are its members, kept with the instance. Its Σ is the
+// A class whose code is in a Core-K artifact: that of a .pet (build.h), or a
+// .petk itself. The script that is loaded is the class of the file; each class
+// inside of it has a script of its own on the same image (of_class). The
+// engine reaches the host entries C.extends.m as methods m, those of the bases
+// too, C.class.attach runs as each instance is made, and the storage families
+// member.C.s are its members, kept with the instance. The artifact's Σ is the
 // run time's (Runtime::check_sigma).
 //
 // In the editor a .pet has its text too, and is there without an artifact as long as it has
 // an error.
 
 namespace petrichor {
-
-namespace k = exec::k;
-
-// A member of the script's class: storage member.C.s, whose cell Empty+T
-// each instance keeps at `offset`.
-struct Member {
-	godot::StringName name;
-	k::TyId content;
-	uint32_t offset;
-	uint32_t width; // Of T; the cell has one slot more, Full or Empty.
-};
 
 struct PetInstance;
 
@@ -48,15 +39,16 @@ protected:
 
 public:
 	std::shared_ptr<const exec::Image> image;
-	std::string cls; // script.<Name>.
-	godot::StringName base;
-	godot::HashMap<godot::StringName, uint32_t> methods; // m: the entry C.extends.m.
+	const ScriptClass *cls = nullptr; // Of the image.
+	godot::Ref<PetScript> parent; // That of the script's class that it extends.
+	godot::StringName base; // The engine's class.
+	godot::HashMap<godot::StringName, uint32_t> methods; // m: the entry C.extends.m, or a base's.
+	std::vector<uint32_t> notifications; // C.extends._notification of each class that has one, the base's first.
 	// What the host runs on an object that the script is attached to (spec
 	// §5.1.2): C.class.attach(Ctx, C). The front end in C++ calls it
 	// C.class.new, which in the new one makes the object itself.
 	int32_t create = -1;
-	std::vector<Member> members;
-	uint32_t member_slots = 0;
+	godot::HashMap<godot::StringName, const Member *> members; // With those of the bases.
 
 #ifdef TOOLS_ENABLED
 	// The text of a .pet, and what it says of the class.
@@ -74,16 +66,24 @@ public:
 
 	// Takes over the artifact, or pushes an error that names `p_origin`.
 	bool take_artifact(const uint8_t *p_data, size_t p_size, const godot::String &p_origin, const std::vector<uint8_t> &p_lines = {});
-	// Fills in what the image declares of its class, or says why it is no
-	// script.
-	bool read(std::string &r_error);
+	// Fills in what the image has of the class, or says why it is no script.
+	bool read(const ScriptClass &p_class, std::string &r_error);
+	// Of a class whose code the image has: the script that there is, or a new
+	// one. Null with an error pushed where it cannot be one.
+	static godot::Ref<PetScript> of_class(const exec::Image &p_image, const ScriptClass &p_class);
+	// Of the class of that name in the program that was loaded last with its
+	// code, or null where none is there.
+	static godot::Ref<PetScript> named(const std::string &p_class);
+	// Notes where the classes of a program are, before it is bound.
+	static void remember(const exec::Image &p_image, const ProgramClasses &p_classes);
+	static bool is_known(const std::string &p_class);
 	int32_t find(const godot::StringName &p_method) const;
 	const Member *member(const godot::StringName &p_name) const;
 
-	// An object of the base class of the image's script, bound to it, before
+	// An object of the engine's class that the class extends, bound to it, before
 	// anything has set its members (object.new), with one hold if it is
 	// RefCounted. Null where the engine makes none.
-	static const PetInstance *make(const exec::Image *p_image);
+	static const PetInstance *make(const exec::Image &p_image, const ScriptClass &p_class);
 	// The path of the source of an image's script, or "" where it has none.
 	static godot::String source_path(const exec::Image *p_image);
 	~PetScript();
@@ -92,7 +92,7 @@ public:
 
 	bool _editor_can_reload_from_file() override { return false; }
 	bool _can_instantiate() const override;
-	godot::Ref<godot::Script> _get_base_script() const override { return godot::Ref<godot::Script>(); }
+	godot::Ref<godot::Script> _get_base_script() const override { return parent; }
 	godot::StringName _get_global_name() const override;
 	bool _inherits_script(const godot::Ref<godot::Script> &p_script) const override;
 	godot::StringName _get_instance_base_type() const override { return base; }
@@ -156,13 +156,9 @@ struct PetInstance {
 	static void unbind(uint64_t p_binding);
 };
 
-// The one class named script.<Name> that the image declares, or "" with why.
-std::string script_class(const exec::Image &p_image, std::string &r_error);
-// Where the cell of the image's storage member.C.s lies in an instance; past
-// the last member for the storage count.
-uint32_t member_offset(const exec::Image &p_image, uint32_t p_storage);
 // Binds member.C.s to the cells of the object's binding to a script of the
-// image. An object without one reads Empty and keeps nothing.
+// image, of the class C or one that extends it. An object without one reads
+// Empty and keeps nothing.
 bool bind_member(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error);
 
 class PetLoader : public godot::ResourceFormatLoader {

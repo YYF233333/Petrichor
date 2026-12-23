@@ -1,6 +1,6 @@
 """Compares what the compiler reports for the cases with their marks.
 
-    python tests/cases/run.py [CASES] [--front DIR] [--program EXE] [--library LIB] [--parser] [--mutants [MOST]] [--pairs SEEDS] [--only TEXT] [--warnings] [--accept]
+    python tests/cases/run.py [CASES] [--front DIR] [--program EXE] [--library LIB] [--parser] [--mutants [MOST]] [--pairs SEEDS] [--only TEXT] [--warnings] [--accept] [--write FILE] [--against FILE]
 
 - CASES is the folder with the cases (its README.md says what a mark is), this one
   without it. It can be that of another worktree.
@@ -17,6 +17,8 @@
 - --only takes the programs with TEXT in their names, and shows all that is reported
   for them.
 - --warnings lists the warnings and hints without a mark, which are no failure.
+- --write lists the marks with how each has come out, and --against compares them with
+  such a list of another revision, one by one (states.py).
 
 What is counted, by the part of the checker that answers for the mark:
 
@@ -26,12 +28,12 @@ What is counted, by the part of the checker that answers for the mark:
 - waiting: no report, and a part that it needs is not written yet;
 - too much: an error without a mark. In a program without marks every error is.
 
-The run fails with any that is elsewhere, missed or too much. So it can run from the
-first part on, and a part that gets written has to find its marks from then on.
-OPEN lists those that are known and wait for their repair, by file, code and line of
-code. One that is not in it fails the run, and so does one of it that is gone, so the
-list only gets shorter. --accept writes it anew; its diff is what a change has repaired.
-For the pairs a line `pairs | CODE`, written by hand, stands for all errors of the code.
+OPEN lists each mark that is not found, and each error without a mark, by the file, the
+title of its case, the code and the line of code. The run fails with whatever is not in
+it, so that a mark that was found cannot begin to wait unseen, and with whatever is gone
+from it. --accept says the same and writes it anew; its diff is what a change has repaired, and what it has
+lost. The pairs have lines of their own there, for the seeds that a run takes. The run of
+the mutants, of some programs or of the parser alone takes what waits as it is.
 
 Which part a mark is of follows from the rules in the case's title and the code, by the
 tables `diagnostics.txt` and `parts.txt` in DIR (tests/front). They leave several parts
@@ -57,6 +59,8 @@ import subprocess
 import sys
 import tempfile
 
+import states
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PROGRAM = ROOT / "tests" / "compiler" / "bin" / ("case_reports.exe" if sys.platform == "win32" else "case_reports")
 LIBRARY = ROOT / "tests" / "exec" / "project" / "bin" / ("petrichor_admit.windows.x86_64.dll" if sys.platform == "win32" else "libpetrichor_admit.linux.x86_64.so")
@@ -64,8 +68,6 @@ STATES = ("found", "elsewhere", "missed", "waiting")
 LEFT_OUT = re.compile(r"could not compile (\w+): not written yet\.")
 SECONDS = 600
 OPEN = pathlib.Path(__file__).parent / "open.txt"
-WRONG = ("elsewhere", "missed", "too much")
-SHOWN = 60
 ENDS = 10  # So often a process can end early before the run gives up.
 
 File = collections.namedtuple("File", "path bytes line source")  # `line` is that of its first line in `source`.
@@ -260,30 +262,48 @@ class Parts:
 # The comparison.
 
 
-def compare(project, reports, parts, r_count, r_wrong):
-    """Counts by (part, state), and puts what is wrong into r_wrong as (source:line, mark, reports)."""
+def names_of(project, places):
+    """The name of each (path, line, what): the file, the title of the case above it, what, and the line of code.
+
+    A second one with all the same has a number, in the order of the text."""
+    files, names, times = {f.path: f for f in project.files}, [], collections.Counter()
+    for path, line, what in places:
+        file = files.get(path)
+        above = file.bytes.decode(errors="replace").splitlines()[:line] if file else []
+        # A program with planted mistakes has the name of its case and a number.
+        source = re.sub(r"(\.pet)?(\+\d+)?$", "", file.source) if file else path
+        title = next((m[1] for l in reversed(above) if (m := re.fullmatch(rf"#> (?:(?:{index.ADDRESS} ?)+|{index.GODOT}): (.+)", l))), "")
+        name = f"{source}{': ' + title if title else ''} | {what} | {above[-1].strip() if above else ''}"
+        times[name] += 1
+        names.append(name + (f" ({times[name]})" if times[name] > 1 else ""))
+    return names
+
+
+def compare(project, reports, parts, r_count, r_wrong, r_states):
+    """Counts by (part, state), and puts what is wrong into r_wrong as (source:line, mark, reports, name).
+
+    r_states gets how each mark has come out, by its name, and each error without a mark."""
     where = lambda path, line: next((f"{f.source}:{f.line + line - 1}" for f in project.files if f.path == path), path)
     gaps = [(m[1], r) for r in reports if r.code == "internal" and (m := LEFT_OUT.search(r.text))]
     left = [r for r in reports if r.code != "internal" or not LEFT_OUT.search(r.text)]
-    def add(kind, path, line, mark, code, near):
-        file = next((f for f in project.files if f.path == path), None)
-        text = file.bytes.decode(errors="replace").splitlines()[line - 1:line] if file else []
-        # A program with planted mistakes has the name of its case and a number.
-        name = re.sub(r"(\.pet)?(\+\d+)?$", "", file.source) if file else path
-        key = f"pairs | {code}" if name.startswith("pairs/") else f"{kind} | {name} | {code} | {''.join(text).strip()}"
-        r_wrong[kind].append((where(path, line), mark, near, key))
+
+    def add(kind, at, mark, near, name):
+        r_wrong[kind].append((at, mark, near, name))
+        # Several mutants of a program have marks of the same name.
+        if kind != "waiting" or r_states.get(name, "found") == "found":
+            r_states[name] = kind
 
     fits = lambda m, r: m.path == r.path and m.line == r.line and m.begin <= r.column < m.end and m.code == r.code
     missing = []
-    for mark in project.marks:
+    for mark, name in zip(project.marks, names_of(project, [(m.path, m.line, m.code) for m in project.marks])):
         report = next((r for r in left if fits(mark, r)), None)
         if report:
             left.remove(report)
-        else:
-            missing.append(mark)
-        if report:
             r_count[name_of(parts.of(mark)), "found"] += 1
-    for mark in missing:
+            r_states.setdefault(name, "found")
+        else:
+            missing.append((mark, name))
+    for mark, name in missing:
         near = [r for r in left if (r.path, r.line) == (mark.path, mark.line) and r.severity == "error"]
         near = [r for r in near if r.code == mark.code] or [r for r in near if mark.begin <= r.column < mark.end] or near
         answer = parts.of(mark)
@@ -297,11 +317,13 @@ def compare(project, reports, parts, r_count, r_wrong):
         r_count[name_of(answer), state] += 1
         if near:
             left.remove(near[0])
-        if state in ("elsewhere", "missed"):
-            add(state, mark.path, mark.line, f"{mark.code} at `{mark.piece}`", mark.code, near[:1])
+        add(state, where(mark.path, mark.line), f"{mark.code} at `{mark.piece}`", near[:1], name)
+    errors = [r for r in left if r.severity == "error"]
+    for r, name in zip(errors, names_of(project, [(r.path, r.line, f"{r.code or 'no code'} without a mark") for r in errors])):
+        add("too much", where(r.path, r.line), "", [r], name)
     for r in left:
-        kind = "too much" if r.severity == "error" else "without a mark"
-        add(kind, r.path, r.line, "", r.code or "no code", [r])
+        if r.severity != "error":
+            r_wrong["without a mark"].append((where(r.path, r.line), "", [r], ""))
     return {part for part, _ in gaps}
 
 
@@ -337,6 +359,8 @@ def main():
     options.add_argument("--only")
     options.add_argument("--warnings", action="store_true")
     options.add_argument("--accept", action="store_true")
+    options.add_argument("--write", type=pathlib.Path)
+    options.add_argument("--against", type=pathlib.Path)
     given = options.parse_args()
     if not given.parser and not given.library.is_file():
         print(f"{given.library} is not there: build it with `scons lean_library`, or give --parser to try the parser alone")
@@ -354,47 +378,34 @@ def main():
     reports, runs = reports_of(projects, [given.program.resolve(), *([] if given.parser else [given.library.resolve()])], ended)
     if given.pairs:
         reports = {p.name: [r for r in reports[p.name] if not refused(p, r)] for p in projects if p.name in reports}
-    parts, waits = Parts(given.front, runs), collections.Counter()
+    parts, waits, came_out = Parts(given.front, runs), collections.Counter(), {}
     for project in projects:
         if project.name in reports:
-            waits.update(compare(project, reports[project.name], parts, count, wrong))
+            waits.update(compare(project, reports[project.name], parts, count, wrong, came_out))
             for r in reports[project.name] if given.only else []:
                 print(f"{project.name} {r.path}:{r.line}:{r.column + 1} {r.severity} {r.code}: {r.text}")
 
     whole = given.mutants is None and not (given.pairs or given.only or given.parser)
-    keys = collections.Counter(key for kind in WRONG for *_, key in wrong[kind])
-    listed = collections.Counter(l for l in OPEN.read_text(encoding="utf-8").splitlines() if l and not l.startswith("#")) if OPEN.exists() else collections.Counter()
-    if given.accept:
-        if not whole or ended:
-            print("--accept wants a run of all cases that comes to its end")
-            return 1
-        listed = keys + collections.Counter(l for l in listed if l.startswith("pairs | "))
-        lines = "".join(f"{key}\n" for key in sorted(listed.elements()))
-        OPEN.write_text("# What the checker still gets wrong in the cases. Made by `python tests/cases/run.py --accept`.\n" + lines, encoding="utf-8", newline="\n")
-    known, gone = 0, sorted(l for l in (listed - keys).elements() if (whole or given.pairs) and l.startswith("pairs | ") == bool(given.pairs))
-    left = collections.Counter(listed)
-    for kind in WRONG:
-        fresh = []
-        for entry in wrong[kind]:
-            if left[entry[3]] > 0:
-                known += 1
-                left[entry[3]] -= whole
-            else:
-                fresh.append(entry)
-        wrong[kind] = fresh
+    listed = states.read(OPEN)
+    # What this run says something about: the pairs of the seeds that it takes, or all but the pairs.
+    seeds = {f"pairs/{n}" for n in range(1, (given.pairs or 0) + 1)}
+    mine = lambda name: name.split(" | ")[0] in seeds if given.pairs else not name.startswith("pairs/")
+    now = {name: state for name, state in came_out.items() if state != "found"}
+    changed = [c for c in states.changes({n: state for n, state in listed.items() if mine(n)}, now) if whole or given.pairs or c[2]]
+    # Without all cases, what only waits is of no account.
+    fresh = {name for name, was, is_ in changed if is_ and (whole or is_ != "waiting")}
+    if given.mutants is not None:
+        # A mistake may be planted in the line of one that is known.
+        by_code = lambda name: name.split(" | ")[:2]
+        listed_so = [by_code(name) for name in listed]
+        fresh = {name for name in fresh if by_code(name) not in listed_so}
+    known = sum(state != "waiting" for state in now.values()) - sum(now[name] != "waiting" for name in fresh)
 
-    for kind, what in ("elsewhere", "a report at another place or of another code"), ("missed", "no report"), ("too much", "an error without a mark"), ("without a mark", "warnings and hints"):
-        found = wrong[kind]
-        if not found or kind == "without a mark" and not given.warnings:
-            continue
-        print(f"\n{kind}: {what}")
-        for at, mark, near, _ in found[:SHOWN]:
-            print(f"  {at}" + (f" {mark}" if mark else "") + "".join(f"{', but' if mark else ''} {r.code or 'no code'} at column {r.column + 1}: {r.text}" for r in near))
-        if len(found) > SHOWN:
-            print(f"  and {len(found) - SHOWN} more")
-    if gone:
-        print(f"\ngone, and still in {OPEN.name}: take them out with --accept")
-        print("".join(f"  {key}\n" for key in gone[:SHOWN]), end="")
+    for kind, what in ("waiting", f"found before or new, and not in {OPEN.name}"), ("elsewhere", "a report at another place or of another code"), ("missed", "no report"), ("too much", "an error without a mark"), ("without a mark", "warnings and hints"):
+        found = [w for w in wrong[kind] if w[3] in fresh] if kind != "without a mark" else wrong[kind] if given.warnings else []
+        states.show(f"{kind}: {what}", [f"{at}" + (f" {mark}" if mark else "") + "".join(f"{', but' if mark else ''} {r.code or 'no code'} at column {r.column + 1}: {r.text}" for r in near) for at, mark, near, _ in found])
+    gone = [name for name, _, is_ in changed if is_ is None]
+    states.show(f"found now, or gone, and still in {OPEN.name}: take them out with --accept", gone)
     for project, why in ended:
         print(f"\nthe program ended in {project.name}: {why}")
 
@@ -406,11 +417,22 @@ def main():
     unmarked = sum(not p.marks for p in projects)
     if len(reports) + len(ended) < len(projects):
         print(f"{len(projects) - len(reports) - len(ended)} programs were not run, as the program ended {len(ended)} times")
-    bad = sum(len(wrong[kind]) for kind in WRONG) + len(gone) + len(ended)
-    print(f"{len(projects)} programs, {unmarked} without marks; {len(wrong['too much'])} errors too much" + (f"; {known} known from {OPEN.name}" if known else ""))
+    much = sum(name in fresh for *_, name in wrong["too much"])
+    print(f"{len(projects)} programs, {unmarked} without marks; {much} errors too much" + (f"; {known} known from {OPEN.name}" if known else ""))
+    if given.write:
+        states.write(given.write, came_out)
+    if given.against:
+        states.against(given.against, came_out)
     if waits:
         print("programs with something left out, by the part that is not written:", ", ".join(f"{p} {n}" for p, n in waits.most_common()))
-    return 1 if bad else 0
+    if given.accept:
+        if not (whole or given.pairs and not given.only) or ended:
+            print("--accept wants a run of all cases, or of the pairs, that comes to its end")
+            return 1
+        listed = {name: state for name, state in listed.items() if not mine(name)} | now
+        states.write(OPEN, listed, "The marks that the checker does not find yet, and what it reports without one. Made by `python tests/cases/run.py --accept`.")
+        return 0
+    return 1 if fresh or gone or ended else 0
 
 
 if __name__ == "__main__":

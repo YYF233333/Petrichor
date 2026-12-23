@@ -1,6 +1,7 @@
 """Runs the programs of the cases in Godot and compares what is seen with their comments.
 
-    python tests/cases/steps.py [GODOT] [--only TEXT] [--accept] [--program EXE] [--library LIB]
+    python tests/cases/steps.py [GODOT] [--only TEXT] [--accept] [--write FILE] [--against FILE]
+                                [--program EXE] [--library LIB]
 
 The checker writes the Core-E of each program (`scons case_reports lean_library`), Lean lowers and
 admits it, and the run time of `scons library` takes the steps of each case (README.md) in a headless
@@ -19,10 +20,14 @@ A case that cannot be run is not passed. These are counted by the reason, on eve
 Where a file as a whole does not run, each of its cases gets a program of its own, without what the
 case does not reach (cut.py). The count says how many ran so.
 
-runs.txt has how many cases of each program run, which may only grow, and the cases whose result
-is known to be wrong, which may only become fewer. The run fails with whatever differs from it,
-so that nothing falls out of the runs without a word. --accept writes it anew; its diff is what a
-change has done. --only takes the programs with TEXT in their names, and shows all that is seen.
+runs.txt has the name of each case that runs, whether its file runs as a whole or it was cut out,
+and whether its result is known to be wrong. The run fails with whatever differs from it, so that
+nothing falls out of the runs without a word. --accept says the same and writes it anew; its diff is
+what a change has done. --only takes the programs with TEXT in their names, and shows all that is seen.
+
+Two totals cannot be compared, as each revision has cases of its own. --write lists the cases with
+how each has come out, and --against compares with such a list from another revision: the cases that
+both have, one by one, and beside them those that came and went.
 """
 
 import argparse
@@ -39,6 +44,7 @@ import time
 import cut
 import index
 import run
+import states
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -47,7 +53,7 @@ RUNS = HERE / "runs.txt"
 WORK = ROOT / "build" / "cases-run"
 SECONDS = 30  # So long may a case last.
 ENDS = 40  # So often may Godot end early before the run gives up.
-ERROR = re.compile(r"ProgramError: (\w+)(?: at (\S+))? \((.*)\)")
+ERROR = re.compile(r"ProgramError: (\w+)(?: at (\S+))? \(.*?\)(?:: .*)?")
 SHOWN = 40
 OWNER = {"no program": "the checker", "not admitted": "the lowering and admission", "not loaded": "the run time"}
 
@@ -58,7 +64,8 @@ Case = collections.namedtuple("Case", "key program path source line steps")
 
 def cases(projects):
     found = []
-    for path, line, rules, title, lines, program in index.cases():
+    for whole in index.cases():
+        path, line, _, _, lines, program = whole
         steps = [("new", [])]
         for _, body in lines:
             if body.startswith("   "):
@@ -76,7 +83,7 @@ def cases(projects):
             name = (program.relative_to(HERE).as_posix()).removesuffix(".pet")
         own = path.name if isinstance(program, tuple) or program == path else path.relative_to(program).as_posix()
         if not projects[name].marks:
-            found.append(Case(f"{source} | {' '.join(rules)}: {title}", name, own, source, line, steps))
+            found.append(Case(index.name_of(whole), name, own, source, line, steps))
     return found
 
 
@@ -281,14 +288,8 @@ def attempt(some, projects, given, seen):
     return waits
 
 
-def main():
-    options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    options.add_argument("godot", nargs="?", default=GODOT)
-    options.add_argument("--only")
-    options.add_argument("--accept", action="store_true")
-    options.add_argument("--program", type=pathlib.Path, default=run.PROGRAM)
-    options.add_argument("--library", type=pathlib.Path, default=run.LIBRARY)
-    given = options.parse_args()
+def prepare():
+    """Makes the project anew that Godot runs."""
     run.index = index
 
     shutil.rmtree(WORK, ignore_errors=True)
@@ -297,6 +298,18 @@ def main():
     (WORK / ".godot").mkdir()
     (WORK / ".godot" / "extension_list.cfg").write_text("res://petrichor.gdextension\n", encoding="utf-8", newline="\n")
 
+
+def main():
+    options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    options.add_argument("godot", nargs="?", default=GODOT)
+    options.add_argument("--only")
+    options.add_argument("--accept", action="store_true")
+    options.add_argument("--write", type=pathlib.Path)
+    options.add_argument("--against", type=pathlib.Path)
+    options.add_argument("--program", type=pathlib.Path, default=run.PROGRAM)
+    options.add_argument("--library", type=pathlib.Path, default=run.LIBRARY)
+    given = options.parse_args()
+    prepare()
     projects = {p.name: p for p in run.cases()}
     every = cases(projects)
     some = [c for c in every if not given.only or given.only in c.program]
@@ -330,39 +343,26 @@ def main():
         for text, keys in engine.items():
             print(f"  {text}  ({len(keys)}, as in {keys[0]})")
 
-    counts = collections.Counter(c.program for c in ran)
-    text = RUNS.read_text(encoding="utf-8").splitlines() if RUNS.exists() else []
-    listed = [l for l in text if l and not l.startswith("#")]
-    known = {l for l in listed if " | " in l}
-    before = {l.rsplit(" ", 1)[0]: int(l.rsplit(" ", 1)[1]) for l in listed if " | " not in l}
-    if given.accept and not given.only:
-        RUNS.write_text(
-            "# How many cases of each program run in Godot. Made by `python tests/cases/steps.py --accept`.\n"
-            + "".join(f"{name} {n}\n" for name, n in sorted(counts.items()))
-            + "# The cases among them whose result is known to be wrong.\n"
-            + "".join(f"{key}\n" for key in sorted(wrong)),
-            encoding="utf-8",
-            newline="\n",
-        )
-        known, before = set(wrong), dict(counts)
+    came_out = {c.key: ("cut" if c.key in own else "whole") + (", wrong" if c.key in wrong else "") if c.key in seen else waits[c.key] for c in some}
+    ran_as = {c.key: came_out[c.key] for c in ran}
+    listed = states.read(RUNS)
     if given.only:
-        known, before = known & {c.key for c in some}, {n: k for n, k in before.items() if given.only in n}
+        listed = {key: state for key, state in listed.items() if key in came_out}
 
     at = {c.key: f"{c.source}:{c.line}" for c in some}
-    fresh = [key for key in wrong if key not in known]
+    fresh = [key for key in wrong if not listed.get(key, "").endswith("wrong")]
     for key in fresh[:SHOWN]:
         print(f"\nwrong: {at[key]} {key.split(' | ', 1)[1]}", *(f"  {line}" for line in wrong[key]), sep="\n")
     if len(fresh) > SHOWN:
         print(f"\nand {len(fresh) - SHOWN} more are wrong")
-    gone = sorted(known - set(wrong))
-    if gone:
-        print(f"\nno longer wrong, or not run, and still in {RUNS.name}:", *(f"  {key}" for key in gone), sep="\n")
-    moved = [(n, before.get(n, 0), counts[n]) for n in sorted({*before, *counts}) if before.get(n, 0) != counts[n]]
-    if moved:
-        print(f"\nother numbers of cases than in {RUNS.name}:", *(f"  {n}: {now} run, not {then}" for n, then, now in moved), sep="\n")
+    changed = states.changes(listed, ran_as)
+    states.show(f"in {RUNS.name}, and not run", [f"{key}\n    {came_out.get(key, 'there is no such case any more')}" for key, _, now in changed if now is None])
+    states.show("ran in its whole file, and only cut out of it now", [key for key, was, now in changed if was and now and was.startswith("whole") and now.startswith("cut")])
+    better = lambda was, now: not was or was.startswith("cut") and now.startswith("whole") or was.endswith("wrong") and not now.endswith("wrong")
+    states.show(f"better than in {RUNS.name}, which --accept takes in", [f"{now}: {key}" for key, was, now in changed if now and better(was, now)])
     print(f"\n{len(some)} cases with steps in {len({c.program for c in some})} programs")
     print(f"  {len(ran)} run, {sum(c.key in own for c in ran)} of them without the rest of their file")
-    print(f"  {len(ran) - len(wrong)} give what they should, {len(wrong)} do not" + (f" ({len(wrong) - len(fresh)} known)" if known else ""))
+    print(f"  {len(ran) - len(wrong)} give what they should, {len(wrong)} do not" + (f" ({len(wrong) - len(fresh)} known)" if len(wrong) > len(fresh) else ""))
     print(f"  {len(some) - len(ran)} are not run, by who has to go on and why:")
     table = collections.defaultdict(collections.Counter)
     for case in some:
@@ -373,7 +373,37 @@ def main():
         print(f"{reasons.total():5}  {state} ({OWNER.get(state, 'this runner')})")
         for why, n in reasons.most_common():
             print(f"      {n:5}  {why}")
-    return 1 if fresh or gone or moved else 0
+    if given.write:
+        states.write(given.write, came_out)
+    if given.against:
+        states.against(given.against, came_out)
+    if not given.only:
+        reach([c for c in ran if c.key not in wrong], every, sum(c.key in own for c in ran))
+    if given.accept and not given.only:
+        states.write(RUNS, ran_as, "The cases that run in Godot, whole or cut out of their file. Made by `python tests/cases/steps.py --accept`.")
+        return 0
+    return 1 if changed else 0
+
+
+def reach(right, every, cut_out):
+    """What the run tests, and what it cannot notice."""
+    spec, reasons = index.clauses(index.rules()), index.table("none.txt")
+    cites = lambda some: {a for rules in some for a in rules} & set(spec)
+    all_cited = cites(case[2] for case in index.cases())
+    steps_cited, shown = (cites(c.key.split(" | ")[1].partition(":")[0].split() for c in some) for some in (every, right))
+    lines = sum(len(wanted) for c in right for _, wanted in c.steps)
+    known = states.read(HERE / "seen.txt")
+    print(f"\nwhat was seen as it should be: {lines} lines and errors in {len(right)} cases. They cite {len(shown)} clauses of the spec.")
+    print(f"  Cases with steps cite {len(steps_cited)}, all cases {len(all_cited)}, of {len(spec)}. What each should show was worked out by hand from the spec.")
+    print(f"  In {sum(c.key in known for c in right)} of them the author knew what the program gives (seen.txt), so they show that a repair holds and no second reading of the spec.")
+    print("  clauses that no case cites (of these, none.txt says why):", end="")
+    for chapter in sorted({a[0] for a in spec}):
+        bare = [a for a in spec if a[0] == chapter and a not in all_cited]
+        print(f" chapter {chapter}: {len(bare)} ({sum(a in reasons for a in bare)})", end=";" if chapter != max(spec)[0] else "\n")
+    print("what this run cannot notice:")
+    print(f"  - what stands beside a case in its file: {cut_out} cases ran without it")
+    print(f"  - another platform than {sys.platform}, a release build, and the steps in another order than the written one")
+    print("  - a clause that is cited and not tried: that a case tests what it cites is the word of who wrote it")
 
 
 if __name__ == "__main__":

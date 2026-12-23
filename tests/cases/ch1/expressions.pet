@@ -179,3 +179,26 @@ class High extends Low:
 #>   1
 @reflect func deep() -> void:
 	print(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+
+
+class Grouped:
+	func _init(from: String) -> void:
+		print("made ", from)
+
+
+#> 1.4.2d: parentheses only group: around a class, a function, a method, and a call that gives nothing
+#> call grouped()
+#>   made here
+#>   made there
+#>   printed
+#>   printed twice
+#>   6
+@reflect func grouped() -> void:
+	(Grouped).new("here")
+	(Grouped.new)("there")
+	(print("printed"))
+	((print))("printed ", "twice")
+	print((self.three)() + (three)())
+
+func three() -> int:
+	return 3

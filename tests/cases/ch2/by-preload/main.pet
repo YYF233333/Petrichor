@@ -1,0 +1,10 @@
+# §2.3.5: a class that is reached by its path.
+
+
+#> 2.3.5a2: a script that is loaded with the class is the class itself, without a name for it first
+#> call direct()
+#>   3 8
+#>   own inside
+@reflect func direct() -> void:
+	print(preload("lib.pet").STEP, " ", preload("lib.pet").twice(4))
+	print(preload("lib.pet").new().own(), " ", preload("lib.pet").Inside.label())

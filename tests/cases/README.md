@@ -17,9 +17,22 @@ same program in GDScript.
 
 `python tests/cases/steps.py GODOT` runs every program that the compiler lowers so
 far in a headless Godot, and compares what is seen. It counts the cases that it
-cannot run by the reason. `runs.txt` says how many run of each program, and which
-of them are known to give something else. A change that makes more cases run, or
-repairs one, takes that in with `--accept`; nothing else changes this file.
+cannot run by the reason. `runs.txt` names each case that runs, whether its file
+runs as a whole or it was cut out, and which are known to give something else.
+`open.txt` names each mark that `python tests/cases/run.py` does not find yet, and
+each error without a mark. Both runs fail with whatever differs from their list, so
+a case that stops to run shows even if another one begins. A change that makes more
+cases run, or repairs one, takes that in with `--accept`; nothing else changes the
+files. To say how many more run than on another revision, compare the cases that both
+have: `--write FILE` there and `--against FILE` here.
+At its end the run says how many clauses of the spec the cases cite that ran, and
+what it cannot notice. `seen.txt` names the cases whose author knew what the program
+gives, as a case for a repair has it: they are no independent reading of the spec. Who
+writes such a case adds it there.
+
+`python tests/cases/functions.py GODOT` compares the type of each global function's
+result, for every type of its arguments, with what Godot gives. `functions.txt` has
+the differences and why.
 
 The programs whose names begin with `tables` have many values for the built-in
 functions. Their text without each `@reflect` is GDScript too, and
@@ -37,8 +50,8 @@ running program works out in C++. Both have to give the same, bit by bit, or fai
 together. The expressions are random, on values at the limits of their types. What
 both get wrong in the same way does not show, so the values stand in the cases of
 chapters 3 and 4. `python tests/cases/run.py --pairs 40` puts the programs of the
-seeds 1 to 40 through the compiler. The two values are not compared yet, as no run
-executes these programs.
+seeds 1 to 40 through the compiler. `python tests/cases/agree.py 4 GODOT` runs those of
+the seeds 1 to 4 and compares the two values of each pair.
 
 On 2026-12-23 a model of another maker, `gpt-6.3-astra`, worked out cases from
 the specification alone, without a result, a title or a mark:

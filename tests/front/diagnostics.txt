@@ -161,6 +161,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 1.4.1.5 | 它指向泛型文件类时缺类型实参 | type_args | the string
 1.4.2 | 语句前的 `annotation` 仅允许 | misplaced | the annotation's name
 1.4.2 | 只能跟在名字、成员 `.m` | expected | the (
+1.4.2 | 例外只有 `super`，它必须直接写成 | super_value | super
 1.4.2 | 括号函数类型不是值 | misplaced | the (
 1.4.2 | 同一字典字面量内禁止混用两种风格 | dict_style | the first entry in the other style
 1.4.2 | 所有位置实参必须排在具名实参之前 | param_order | the argument
@@ -369,6 +370,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.7.1.2 | 须可赋给 `String` 且在 | mismatch | msg
 3.7.1.5 | 只作用于本函数内最近的 | outside_loop | the statement
 3.7.2.2 | 时仍有未定项，则报编译错误 | loop_types | the loop
+3.7.2.2 | 一个循环外面已有八层循环时不再试算 | loop_types | the loop
 3.7.2.3 | 复核报错直接报告 | loop_types | any code of a body, at its own place
 3.7.3.1 | 未取视图的 `Variant`）报编译错误 | not_iterable | the source
 3.7.3.2 | 既不满足赋值转换又无合法视图关系的 | mismatch | the type of the loop's variable; for an item of a literal, the item
@@ -453,6 +455,8 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 1.3.2 | 转义值必须构成合法 | same: escape
 1.3.2 | 必须以空白或括号隔开 | says
 1.4.1.1 | 前后和中间可以有 | says
+1.4.1.1 | 写在类块开头时，前面同样可以有 | says
+1.4.1.2 | 空的类体须写它 | same
 1.4.1.3 | 接口要求和抽象方法均无函数体 | same
 1.4.1.4 | 不可空函数 | says
 1.4.2 | 与 `f?()` 报编译错误 | same

@@ -9,6 +9,7 @@ engine.gd beside it that has the same in GDScript (engine_rows.py). The run time
 methods. Exits with Godot's exit code, the number of answers that are wrong.
 """
 
+import collections
 import pathlib
 import shutil
 import subprocess
@@ -32,13 +33,22 @@ def main(argv):
     (project / "rows.e").write_text(rows.program(), encoding="utf-8", newline="\n")
     api = ROOT / "thirdparty" / "godot-cpp" / "gdextension" / "extension_api-4-8.json"
     (project / "calls.e").write_text(calls.generate(api)[0], encoding="utf-8", newline="\n")
-    program, script = engine_rows.generate(api)
+    program, script, left = engine_rows.generate(api)
     (project / "engine.e").write_text(program, encoding="utf-8", newline="\n")
     (project / "engine.gd").write_text(script, encoding="utf-8", newline="\n")
     (project / ".godot").mkdir(exist_ok=True)
     (project / ".godot" / "extension_list.cfg").write_text("res://petrichor.gdextension\n", encoding="utf-8", newline="\n")
     flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 0
-    return subprocess.run([*(argv or [GODOT]), "--headless", "--path", project, "--script", "res://main.gd"], timeout=300, creationflags=flags).returncode
+    wrong = subprocess.run([*(argv or [GODOT]), "--headless", "--path", project, "--script", "res://main.gd"], timeout=300, creationflags=flags).returncode
+    # Beside the numbers that Godot has printed: what they stand for, and what they leave out.
+    print("""the rows of library.e are asked on values of main.gd, whose answers were worked out from the spec by hand.
+the calls on the engine's types are rows times kinds of arguments, one set of values for each kind. GDScript works out what
+each has to give, by the same function of the engine: that shows whether a value goes in and out as it is, not whether the
+engine is right. These rows are not compared:""")
+    for why, n in collections.Counter(left.values()).most_common():
+        print(f"  {n:4}  {why}")
+    print("not tried: other platforms, a build with 64-bit vectors, two threads at once.")
+    return wrong
 
 
 if __name__ == "__main__":

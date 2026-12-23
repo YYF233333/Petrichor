@@ -1,0 +1,36 @@
+name: Spec
+
+# What stands on the text of the spec itself: whether each case in tests/cases was
+# worked out for the present text of its rule (rules.txt), and whether each rule that
+# makes an error has its line in tests/front/diagnostics.txt. Fast CI skips a push that
+# changes only Markdown, and Lean reads other files. It needs nothing but Python.
+on:
+  push:
+    branches: [dev, main, rebuild-0.6]
+    paths: &spec
+      - "docs/spec/**"
+      - "tests/cases/**"
+      - "tests/front/diagnostics.*"
+      - "lean/Front/Issue.lean"
+      - "src/ops/methods.txt"
+      - "skills/statements.md"
+      - ".github/workflows/spec.yml"
+  pull_request:
+    branches: [dev, main]
+    paths: *spec
+
+concurrency:
+  group: spec-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python tests/cases/index.py
+      - run: python tests/front/diagnostics.py

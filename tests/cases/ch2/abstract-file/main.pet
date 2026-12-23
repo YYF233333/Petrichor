@@ -1,0 +1,5 @@
+const Base := preload("base.pet")
+
+#> 2.1.1.5c: a file's class without a name is abstract like any other
+func makes_one() -> void:
+	print(Base.new())  #! abstract_new at `Base.new()`

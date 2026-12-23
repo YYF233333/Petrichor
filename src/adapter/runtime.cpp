@@ -3,6 +3,7 @@
 #include "adapter/crossing.h"
 #include "adapter/engine.h"
 #include "adapter/pet_script.h"
+#include "adapter/statics.h"
 #include "exec/function.h"
 #include "exec/sigma.h"
 #include "library/bind.h"
@@ -92,6 +93,36 @@ public:
 	}
 };
 
+// The texts that a program gives to its errors, in assert() and expect(), each by
+// the number in the uppermost bits of its fault. The oldest go when there are many:
+// such an error shows its kind alone.
+constexpr int MESSAGE_SHIFT = 44;
+
+class Messages {
+	static constexpr size_t KEPT = 1024;
+	std::mutex mutex;
+	uint64_t last = 0;
+	std::pair<uint64_t, std::string> kept[KEPT];
+
+public:
+	uint64_t keep(std::string p_text) {
+		const std::lock_guard<std::mutex> lock(mutex);
+		last = last + 1 < uint64_t(1) << (64 - MESSAGE_SHIFT) ? last + 1 : 1;
+		kept[last % KEPT] = { last, std::move(p_text) };
+		return last;
+	}
+	// As it follows the name of the error, or nothing.
+	std::string find(uint64_t p_number) {
+		const std::lock_guard<std::mutex> lock(mutex);
+		const auto &[number, text] = kept[p_number % KEPT];
+		return p_number && number == p_number && !text.empty() ? ": " + text : "";
+	}
+} messages;
+
+uint64_t kind_of_fault(Slot p_fault) {
+	return (p_fault >> 32 & ((1u << (MESSAGE_SHIFT - 32)) - 1)) - 1;
+}
+
 // "ok(1)", "stop(reason0)", "fault(CallDepth)".
 std::string outcome_text(const exec::Image &p_image, const std::string &p_entry, const exec::Outcome &p_outcome) {
 	if (p_outcome.status == exec::Outcome::STUCK) {
@@ -112,7 +143,7 @@ std::string outcome_text(const exec::Image &p_image, const std::string &p_entry,
 		case k::ExitKind::STOP:
 			return "stop(reason" + std::to_string(p_outcome.values[0]) + ")";
 		default: {
-			const uint64_t kind = (p_outcome.values[0] >> 32) - 1;
+			const uint64_t kind = kind_of_fault(p_outcome.values[0]);
 			return "fault(" + std::string(kind < ops::FAULTS_COUNT ? ops::FAULTS[kind].name : "?") + ")";
 		}
 	}
@@ -140,11 +171,17 @@ void Runtime::clear() {
 	tasks.clear();
 	wait_sites.clear();
 	start_sites.clear();
+	object_sites.clear();
 }
 
 // Σ ------------------------------------------------------------------------------
 
 bool Runtime::check_sigma(const exec::Image &p_image, std::string &r_error) {
+	// The rows on a program's own classes ask for them.
+	std::string why;
+	if (const ProgramClasses *classes = ProgramClasses::of(p_image, why)) {
+		PetScript::remember(p_image, *classes);
+	}
 	return exec::check_sigma(p_image, GodotFacts(), r_error);
 }
 
@@ -165,6 +202,9 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, const
 		};
 		r_fns = { callable, callable, [](exec::Thread &, void *, const Slot *, const Slot *, Slot *) {}, nullptr };
 		return true;
+	}
+	if (is_static_row(name) && p_types.empty()) {
+		return bind_static(p_image, p_storage, r_fns, r_error);
 	}
 	if (!p_types.empty()) {
 		r_error = "the run time has no storage family " + p_image.row_text(st.name, st.targs);
@@ -266,6 +306,9 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 	if (starts_with(name, "engine.") || is_engine_row(name)) {
 		return bind_engine(p_image, p_request, r_fn, r_error);
 	}
+	if (is_static_row(name)) {
+		return bind_ensure_class(p_image, p_request, p_types, r_fn, r_error);
+	}
 	std::lock_guard<std::mutex> lock(mutex);
 	if (!p_types.empty()) {
 		// object.new[C](Type[C]): an object with the binding of the program's
@@ -283,7 +326,25 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 			r_error = "object.new makes objects of a script's class";
 			return false;
 		}
-		r_fn = { &Runtime::object_new, const_cast<exec::Image *>(&p_image) };
+		const ProgramClasses *classes = ProgramClasses::of(p_image, r_error);
+		const ScriptClass *made = classes ? classes->find(cls) : nullptr;
+		if (!made) {
+			r_error = classes ? "an object of " + cls + ", a class of another file, is not implemented yet" : r_error;
+			return false;
+		}
+		object_sites.push_back({ &p_image, made });
+		r_fn = { &Runtime::object_new, &object_sites.back() };
+		return true;
+	}
+	// rt.fail_with.K(Site, String) borrow [1] { failed(Fault) fault }: raises it with
+	// a text of the program.
+	if (starts_with(name, "rt.fail_with.")) {
+		const ops::Fault *kind = ops::find_fault(name.substr(std::strlen("rt.fail_with.")));
+		if (!kind || p_image.request_text(p_request) != "request " + name + "(Site, String) borrow [1] { failed(Fault) fault }") {
+			r_error = "the run time's line for " + name + " is another";
+			return false;
+		}
+		r_fn = { &Runtime::fail_with, reinterpret_cast<void *>(uintptr_t(kind - ops::FAULTS)) };
 		return true;
 	}
 	// rt.fail.K(Site) fails K { failed(Fault) fault }: raises the ProgramError
@@ -335,13 +396,19 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 	return false;
 }
 
+uint32_t Runtime::fail_with(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
+	r_payload[0] = messages.keep(utf8_of(*reinterpret_cast<const String *>(p_args + 1))) << MESSAGE_SHIFT | (uint64_t(uintptr_t(p_context)) + 1) << 32 | uint32_t(p_args[0]);
+	return 0;
+}
+
 uint32_t Runtime::fail(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
 	r_payload[0] = (uint64_t(uintptr_t(p_context)) + 1) << 32 | uint32_t(p_args[0]);
 	return 0;
 }
 
-uint32_t Runtime::object_new(exec::Thread &, void *p_image, const Slot *, Slot *r_payload) {
-	const PetInstance *instance = PetScript::make(static_cast<const exec::Image *>(p_image));
+uint32_t Runtime::object_new(exec::Thread &, void *p_site, const Slot *, Slot *r_payload) {
+	const ObjectSite &site = *static_cast<const ObjectSite *>(p_site);
+	const PetInstance *instance = PetScript::make(*site.image, *site.cls);
 	if (!instance) {
 		r_payload[0] = make_fault("NullFromEngine");
 		return 1;
@@ -648,7 +715,7 @@ namespace {
 // The first block's parameters as the host fills them: the Ctx, the owner,
 // the arguments in turn. The owner of a bound class carries the binding the
 // host enters on (spec §8.2.2).
-bool arguments(const exec::Image &p_image, uint32_t p_entry, const PetInstance &p_self, Ctx p_ctx, const Variant **p_args, int p_count, std::vector<Slot> &r_slots, GDExtensionCallError &r_error) {
+bool arguments(const exec::Image &p_image, uint32_t p_entry, const PetInstance &p_self, Ctx p_ctx, const Variant **p_args, int p_count, std::vector<Slot> &r_slots, bool &r_dying, GDExtensionCallError &r_error) {
 	const std::vector<std::pair<k::VarId, k::TyId>> &params = p_image.program().entries[p_entry].blocks[0].params;
 	r_slots = { p_ctx.n, p_ctx.run, p_self.id };
 	if (params.size() >= 2 && kind_of(p_image, params[1].second) == ValueKind::BINDING) {
@@ -663,11 +730,11 @@ bool arguments(const exec::Image &p_image, uint32_t p_entry, const PetInstance &
 	// go: the receiver, unless the entry only borrows it, and the arguments.
 	std::vector<std::pair<size_t, const exec::TypeRecord *>> given;
 	if (const exec::TypeRecord &self = p_image.record(params[1].second); self.holds) {
-		if (!library::hold_object(p_self.id)) {
-			r_error.error = GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL;
-			return false;
+		// One that is being destroyed takes no hold, and still runs (spec §4.2.2 第 2 点).
+		r_dying = !library::hold_object(p_self.id);
+		if (!r_dying) {
+			given.emplace_back(2, &self);
 		}
-		given.emplace_back(2, &self);
 	}
 	for (int i = 0; i < p_count; i++) {
 		const k::TyId type = params[size_t(i) + 2].second;
@@ -694,6 +761,23 @@ std::atomic<uint64_t> next_sync{ 1 };
 
 } // namespace
 
+Slot Runtime::run_static(exec::Thread &p_thread, const exec::Image &p_image, uint32_t p_entry) {
+	const std::shared_ptr<const exec::Image> keep = p_image.shared_from_this();
+	const Ctx ctx{ next_sync++, 0 };
+	const Slot args[2] = { ctx.n, ctx.run };
+	exec::Outcome out;
+	{
+		Entered in(ctx);
+		out = exec::run_sync(p_thread, p_image, p_entry, args);
+	}
+	finish(p_image, out);
+	if (out.status == exec::Outcome::STUCK) {
+		report_stuck(p_image.entry(p_entry).name);
+		return fault("StaticFailed");
+	}
+	return out.exit == k::ExitKind::FAULT ? out.values[0] : 0;
+}
+
 Variant Runtime::call(const exec::Image &p_image, uint32_t p_entry, const PetInstance &p_self, const Variant **p_args, int p_count, GDExtensionCallError &r_error) {
 	r_error.error = GDEXTENSION_CALL_OK;
 	// The run may end the binding it runs on, set_script deleting the script
@@ -703,8 +787,13 @@ Variant Runtime::call(const exec::Image &p_image, uint32_t p_entry, const PetIns
 	const std::shared_ptr<const exec::Image> keep = p_image.shared_from_this();
 	const Ctx ctx{ next_sync++, 0 };
 	std::vector<Slot> slots;
-	if (!arguments(p_image, p_entry, p_self, ctx, p_args, p_count, slots, r_error)) {
+	bool is_dying = false;
+	if (!arguments(p_image, p_entry, p_self, ctx, p_args, p_count, slots, is_dying, r_error)) {
 		return Variant();
+	}
+	std::optional<library::Dying> dying;
+	if (is_dying) {
+		dying.emplace(p_self.id);
 	}
 	exec::Outcome out;
 	{
@@ -763,15 +852,15 @@ bool Runtime::to_slots(const exec::Image &p_image, k::TyId p_type, const Variant
 	return c->receive(p_image.record(p_type), p_value, r_out.data() + at);
 }
 
-// A Fault is the row of ops::FAULTS and the site where it arose, in the image
-// that raised it.
+// A Fault is the site where it arose, in the image that raised it, then the row of
+// ops::FAULTS, and the number of its message.
 Slot Runtime::fault(const char *p_kind) {
 	const ops::Fault *kind = ops::find_fault(p_kind);
 	return (uint64_t(kind - ops::FAULTS) + 1) << 32 | NO_SITE;
 }
 
 std::string Runtime::fault_text(const exec::Image &p_image, Slot p_fault) {
-	const uint64_t kind = (p_fault >> 32) - 1;
+	const uint64_t kind = kind_of_fault(p_fault);
 	const uint32_t site = uint32_t(p_fault);
 	std::string text = "ProgramError: ";
 	text += kind < ops::FAULTS_COUNT ? ops::FAULTS[kind].name : "?";
@@ -784,7 +873,8 @@ std::string Runtime::fault_text(const exec::Image &p_image, Slot p_fault) {
 void Runtime::report(const exec::Image &p_image, Slot p_fault, const std::string &p_entry) {
 	const uint32_t site = uint32_t(p_fault);
 	const std::string text = fault_text(p_image, p_fault);
-	last_report = text + " (" + p_entry + ")";
+	const std::string message = messages.find(p_fault >> MESSAGE_SHIFT);
+	last_report = text + " (" + p_entry + ")" + message;
 	const uint32_t line = site == NO_SITE ? 0 : p_image.line(site);
 	const std::string path = line ? utf8_of(PetScript::source_path(&p_image)) : "";
 	if (path.empty()) {
@@ -794,7 +884,7 @@ void Runtime::report(const exec::Image &p_image, Slot p_fault, const std::string
 	// As GDScript's errors: the engine shows the file and the line, and the
 	// editor goes there. The site names its function before the `#`.
 	const std::string &place = p_image.site(site);
-	const std::string what = text.substr(0, text.size() - place.size() - std::strlen(" at "));
+	const std::string what = text.substr(0, text.size() - place.size() - std::strlen(" at ")) + message;
 	gdextension_interface::print_script_error(what.c_str(), place.substr(0, place.rfind('#')).c_str(), path.c_str(), int32_t(line), true);
 }
 

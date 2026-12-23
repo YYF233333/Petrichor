@@ -304,3 +304,15 @@ class Spot extends Node:
 		print(s.label)
 		s.free()
 	print("end")
+
+
+#> 3.2.4h 3.7.3.2: an item of a literal is looked at in its own round, after what the one before has done
+#> call freed_on_the_way()
+#>   round
+#>   ! CastFailed at `for n: Node2D in [first, second]:`
+@reflect func freed_on_the_way() -> void:
+	var first: Node = Node2D.new()
+	var second: Node = Node2D.new()
+	for n: Node2D in [first, second]:
+		print("round")
+		second.free()

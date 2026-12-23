@@ -14,7 +14,7 @@ new, gone, moved or reads differently, and each case that names a rule which
 reads differently, so that it can be worked out again.
 
 - `--accept` alone takes the rules that only moved: their text is the same. It
-  renames them in the cases and in none.txt. So do this first, and write new
+  renames them in the cases, in none.txt and in the lists of names. So do this first, and write new
   cases with the new numbers afterwards.
 - `--accept RULE WHY` takes one rule that is new, gone or reads differently. WHY
   says which cases were worked out anew, or that only the wording has changed.
@@ -149,6 +149,11 @@ def cases():
     return found
 
 
+def name_of(case):
+    """How runs.txt and seen.txt name it."""
+    return f"{case[0].relative_to(HERE).as_posix()} | {' '.join(case[2])}: {case[3]}"
+
+
 def malformed(case, code, refused):
     """What is wrong with the form of a case; `code` is its program without
     comments, and `refused` whether that has marked errors."""
@@ -234,6 +239,11 @@ def take(rule, why, spec, moved):
     return None
 
 
+def clauses(spec):
+    """The addresses that a case should cite: those with a rule of their own and not a heading alone."""
+    return [a for a, (_, rule) in spec.items() if rule]
+
+
 def main(arguments):
     spec, errors, count = rules(), [], collections.Counter()
     now = {a: sha(text) for a, (text, _) in spec.items()}
@@ -254,10 +264,10 @@ def main(arguments):
         if not moved:
             print("no rule has only moved; take one that reads differently by --accept RULE WHY")
             return 1
+        head = re.compile(rf"^#> (?:{ADDRESS} ?)+:", re.M)
+        swap = lambda m: re.sub(ADDRESS, lambda a: moved.get(a[0], a[0]), m[0])
         for path in files():
             text = path.read_text(encoding="utf-8")
-            head = re.compile(rf"^#> (?:{ADDRESS} ?)+:", re.M)
-            swap = lambda m: re.sub(ADDRESS, lambda a: moved.get(a[0], a[0]), m[0])
             if (moved_to := head.sub(swap, text)) != text:
                 path.write_text(moved_to, encoding="utf-8", newline="\n")
                 # A title written after the text had changed has the new numbers already.
@@ -265,6 +275,9 @@ def main(arguments):
         reasons = (HERE / "none.txt").read_text(encoding="utf-8")
         reasons = re.sub(rf"^{ADDRESS}(?= )", lambda a: moved.get(a[0], a[0]), reasons, flags=re.M)
         (HERE / "none.txt").write_text(reasons, encoding="utf-8", newline="\n")
+        for name in "seen.txt", "runs.txt":
+            lists = (HERE / name).read_text(encoding="utf-8")
+            (HERE / name).write_text(re.sub(rf"(?<= \| )(?:{ADDRESS} ?)+(?=: )", swap, lists), encoding="utf-8", newline="\n")
         order = {a: n for n, a in enumerate(spec)}
         renamed = {moved.get(a, a): line for a, line in listed.items() if a in moved or a not in moved.values()}
         written(dict(sorted(renamed.items(), key=lambda l: order.get(l[0], len(order)))))
@@ -287,8 +300,14 @@ def main(arguments):
         text = path.read_text(encoding="utf-8")
         errors += misplaced(path, text, ";!")
         refused[program(path)] |= ";!" in text
+    names, known = set(), {l.partition(" | ")[2] for l in (HERE / "seen.txt").read_text(encoding="utf-8").splitlines() if l[:1] != "#"}
+    errors += [f"seen.txt: there is no case {name}" for name in sorted(known - {name_of(case) for case in found})]
     for case in found:
         path = case[0]
+        # runs.txt, open.txt and seen.txt have a case by its file and title.
+        if (path, case[3]) in names:
+            errors.append(f"{path.relative_to(HERE).as_posix()}:{case[1]}: another case of this file has the same title")
+        names.add((path, case[3]))
         errors += malformed(case, code[case[5]], refused[case[5]])
         for a in case[2]:
             count[a] += 1
@@ -299,7 +318,7 @@ def main(arguments):
     reasons = table("none.txt")
     errors += [f"none.txt: the spec has no rule {a}" for a in reasons if a not in spec]
     errors += [f"none.txt: {a} has a case" for a in reasons if count[a]]
-    wanted = [a for a, (_, rule) in spec.items() if rule]
+    wanted = clauses(spec)
     for chapter in "1234567":
         mine = [a for a in wanted if a[0] == chapter]
         bare = [a for a in mine if not count[a]]

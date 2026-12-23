@@ -1,35 +1,170 @@
-# How many cases of each program run in Godot. Made by `python tests/cases/steps.py --accept`.
-ch1/branches 1
-ch1/crlf 1
-ch1/expressions 2
-ch1/heads#4 1
-ch1/heads#5 1
-ch1/heads#6 1
-ch1/heads#7 1
-ch1/literals 8
-ch1/operators 7
-ch2/aliases 1
-ch2/default-values 1
-ch2/lookup 1
-ch3/common 1
-ch3/convert 15
-ch3/infer 1
-ch3/methods 1
-ch3/narrow 8
-ch3/numbers 3
-ch3/tables-numbers 12
-ch3/tags 1
-ch4/compare 6
-ch4/containers 1
-ch4/errors 1
-ch4/loops 4
-ch4/numbers 11
-ch4/sharing 1
-ch5/waiting 1
-ch6/engine 1
-ch6/tables-text 10
-ch6/text 1
-# The cases among them whose result is known to be wrong.
-ch3/tables-numbers.pet | 3.5.3c: to the nearest multiple; a whole step gives a whole number
-ch3/tags.pet | 3.1.3.3d: the tag of whole numbers does not say which enum they were
-ch5/waiting.pet | 5.3.4.2b: a time below zero fails at the call and leaves no task
+# The cases that run in Godot, whole or cut out of their file. Made by `python tests/cases/steps.py --accept`.
+whole | ch1/branches.pet | 1.1.5: an `if` with 300 branches is one level
+whole | ch1/crlf.pet | 1.1.1 1.3.2e 1.3.2g1: a text keeps the CR of its line, and behind `\` the LF alone
+cut | ch1/expressions.pet | 1.1.5: brackets within brackets, 100 deep
+cut | ch1/expressions.pet | 1.4.2c: a path in the tree takes every `/` and name that follows
+whole | ch1/heads.pet | 1.1.2 1.2.2b3: a file can end without a line break, in a block and behind a comment
+whole | ch1/heads.pet | 1.4.1 1.4.1.1b: an annotation without arguments can have its brackets
+whole | ch1/heads.pet | 1.4.1.1a: a comment may stand before `extends` in the block of a class too, a text as well
+whole | ch1/heads.pet | 1.4.1.1a: an inner class has them in its line or first in its block
+whole | ch1/heads.pet | 1.4.1.1a: or in one line
+whole | ch1/heads.pet | 1.4.1.1a: the parts of the head on lines of their own, the base first, with texts between
+whole | ch1/heads.pet | 1.4.1.1c: `@abstract` before a class within the file is about that class
+whole | ch1/heads.pet | 1.4.1.2a 1.4.1.2b: members of all kinds, several in a line, and `{` of an enum below its name
+cut | ch1/literals.pet | 1.3.1a: names in any script, told apart by capitals
+cut | ch1/literals.pet | 1.3.2c: whole numbers of three kinds, with `_` between the digits, up to 64 bits
+cut | ch1/literals.pet | 1.3.2d: a float has a point or an exponent, with digits on one side at least
+cut | ch1/literals.pet | 1.3.2e 1.3.2g1: every text can go on in the next line, and does not break where `\` ends it
+cut | ch1/literals.pet | 1.3.2e 1.3.2h: `&` and `^` before a quote make a name and a path
+cut | ch1/literals.pet | 1.3.2g1: escapes, by a letter or by the number of the character
+cut | ch1/literals.pet | 1.3.2g1: the halves of a character can be written in two ways
+cut | ch1/literals.pet | 1.3.2g2: in `r"..."` a backslash stays, and keeps a quote from ending the text
+cut | ch1/operators.pet | 1.5c 1.5n: `is` before `not`, `==` and `and`
+cut | ch1/operators.pet | 1.5d 1.5e 1.5t: powers before a sign, from the left, and a sign can begin the right side
+cut | ch1/operators.pet | 1.5e 1.5f 1.5g: the same rank goes from the left
+cut | ch1/operators.pet | 1.5g 1.5h 1.5i 1.5j 1.5k 1.5l: shifts after sums, then `&`, `^` and `|`, then comparisons
+cut | ch1/operators.pet | 1.5l 1.5m 1.5n 1.5s: comparisons before `in`, and `not` after both, also where it begins a right side
+cut | ch1/operators.pet | 1.5n 1.5o 1.5p: `and` before `or`, by words or by signs
+cut | ch1/operators.pet | 1.5q 1.5r 1.5y 1.5z: a conditional expression takes the next one as its last part, and `as` takes the whole
+cut | ch2/aliases.pet | 2.3.3c: a variable does not hide a type of its name where a type stands
+cut | ch2/default-values.pet | 2.2.3a4 4.3.1.2c: a variable in a loop starts empty in every round
+cut | ch2/lookup.pet | 2.3.3b: a name of the engine can be taken by the class
+cut | ch3/common.pet | 3.2.3.3b 3.2.3.3c: whole vectors become vectors of floats, texts of all kinds a String
+cut | ch3/convert.pet | 3.1.1.2a 4.4.1e: the nearest float, and of two equally near the even one
+cut | ch3/convert.pet | 3.1.1.2b 3.1.2a 2.1.4.1b: an enum becomes its number, a number an enum only if it has it
+cut | ch3/convert.pet | 3.1.1.3a 3.1.1.3b: an empty value that exists stays one layer in, a written `None` is the outermost
+cut | ch3/convert.pet | 3.1.1.4: a Result converts the side it has
+cut | ch3/convert.pet | 3.1.2a: `int(...)` cuts towards zero and refuses what does not fit
+cut | ch3/convert.pet | 3.1.2b: `int` and `float` read a string as the engine does, and give 0 where they find no number
+cut | ch3/convert.pet | 3.1.2b: what else stands in a string is left out, or ends the number
+cut | ch3/convert.pet | 3.1.2c 3.1.2a: a Variant becomes an int by what it holds
+cut | ch3/convert.pet | 3.1.2c: a Variant becomes a float or a bool by what it holds, and a string is no bool
+cut | ch3/convert.pet | 3.1.2c: a Variant takes no constructor that a known type does not have
+cut | ch3/convert.pet | 3.1.2c: a value of the engine is made by its constructor for what the Variant holds
+cut | ch3/convert.pet | 3.1.2c: the three kinds of text become each other, and nothing else becomes one of them
+cut | ch3/convert.pet | 3.1.2e: an encoding does not change the kind of a container
+cut | ch3/convert.pet | 3.1.2f 3.1.2c: a Variant with an Array in it gives that very array, one with a packed array a new one
+cut | ch3/convert.pet | 3.1.3.3b 3.1.3.3c: a typed array is seen again through a Variant as the same array, an untyped one is not
+cut | ch3/convert.pet | 3.1.3c 3.1.3.1: a view takes a Variant for what it is and converts nothing
+cut | ch3/convert.pet | 3.2.1f: each side of a conditional expression is converted to the whole target by itself
+cut | ch3/convert.pet | 3.2.1g2 3.2.1f: `Some` around a conditional expression is `Some` on either side
+cut | ch3/convert.pet | 3.2.1h1 3.1.1.5: a bare array keeps the kind of each item
+cut | ch3/from-projects.pet | 3.7.1.2b 3.7.1.2c 3.1.3a: `not x is T` with `or` and `continue`, and `as` after `is`
+cut | ch3/infer.pet | 3.2.4d 3.5.1e5: an array gives `%` its items, anything else is one item
+cut | ch3/infer.pet | 3.3.2a: of the engine's constructors the one that fits best
+cut | ch3/item-by-item.pet | 3.2.4a 3.2.4h: the items of a literal need no type in common
+cut, wrong | ch3/item-by-item.pet | 3.5.1e3: packed arrays have an order like others
+cut | ch3/items.pet | 3.2.4h 3.5.1e2: in an empty array nothing is found
+cut | ch3/items.pet | 3.2.4h 4.5.1f3: where to begin is counted as in any other array
+cut | ch3/items.pet | 3.2.4h: each item of an array that is written there is compared by itself
+cut, wrong | ch3/items.pet | 3.5.1e3 3.5.1e1: packed arrays are ordered by the first item that differs, then by their length
+cut | ch3/methods.pet | 3.5.3a: the constants of the engine
+cut | ch3/narrow.pet | 3.7.1 3.7.1.4b: a field of a local struct is narrowed like a variable, and by itself
+cut | ch3/narrow.pet | 3.7.1.2a 3.7.1.5: a test takes one layer off, for as long as it holds
+cut | ch3/narrow.pet | 3.7.1.2c: `and`, `or` and `not` pass on what each side has shown
+cut | ch3/narrow.pet | 3.7.1.4a: a member is not narrowed
+cut | ch3/narrow.pet | 3.7.1.4b: a new value takes the narrowing away, whatever it is
+cut | ch3/narrow.pet | 3.7.1.5a: what follows a branch that returns knows what the other branch knew
+cut | ch3/narrow.pet | 3.7.1.5c: where two ways meet, a variable is what it is on both
+cut | ch3/narrow.pet | 3.7.2 3.7.3.3a: a loop keeps the narrowing that every round keeps, and loses the other
+cut | ch3/narrow.pet | 3.7.3.3a: leaving a loop only where the value exists shows that it does
+cut | ch3/numbers.pet | 3.1.3: TYPE_OBJECT asks for the kind alone, so an empty object is one and null is none
+cut | ch3/numbers.pet | 3.1.3: `is_instance_of` with a type is `is`, also for what is known afterwards
+cut | ch3/numbers.pet | 3.5.3c: `wrap` counts with all 64 bits, which the engine's does not
+cut | ch3/numbers.pet | 3.5.3c: one float among the numbers makes the result a float, whichever is chosen
+cut | ch3/tables-numbers.pet | 3.5.3 4.4.1e: powers, roots and angles as the engine has them
+cut | ch3/tables-numbers.pet | 3.5.3: other ways from one number to another
+cut | ch3/tables-numbers.pet | 3.5.3: what kind of number a float is
+cut | ch3/tables-numbers.pet | 3.5.3c 3.5.1a: the rest takes the sign of the first number, or with `posmod` of the second
+cut | ch3/tables-numbers.pet | 3.5.3c: between two values, and beyond them
+cut | ch3/tables-numbers.pet | 3.5.3c: into a range, by its nearer end
+cut | ch3/tables-numbers.pet | 3.5.3c: into a range, round and round
+cut | ch3/tables-numbers.pet | 3.5.3c: rounding gives a number of the kind it was given, and halves go away from zero
+cut | ch3/tables-numbers.pet | 3.5.3c: rounding to an int fails where the number has no int
+cut | ch3/tables-numbers.pet | 3.5.3c: the smallest and the largest of two and more
+cut | ch3/tables-numbers.pet | 3.5.3c: to the nearest multiple; a whole step gives a whole number
+cut | ch3/tables-numbers.pet | 3.5.3c: with NAN, and with the limits the wrong way round, `minf` and `clampi` are other functions
+cut | ch3/tags.pet | 3.1.3.3d: nor does that of an array of arrays say what is in the inner ones
+cut | ch4/assign-interface.pet | 4.3.2.3b: every method that changes the array changes the copy, which is set; one that only looks sets nothing
+cut | ch4/binding.pet | 4.2.2.2c: an object that is being destroyed can read its members but not be held again
+cut | ch4/compare.pet | 3.5.1e1: a literal is built for the type of the other side
+cut | ch4/compare.pet | 4.4.2a: an int and a float are compared as numbers, not after rounding
+cut | ch4/compare.pet | 4.4.2b 3.5.1e2: what is in a Variant is compared by kind, text excepted
+cut | ch4/compare.pet | 4.4.2b: a freed object keeps its number, so it does not equal null
+cut | ch4/compare.pet | 4.4.2b: an empty object that the engine gives equals null
+cut | ch4/compare.pet | 4.4.2c 4.4.2d: the two zeros are equal, NaN is equal to nothing
+cut | ch4/compare.pet | 4.4.2f 3.5.1e2: the side with fewer layers is wrapped, then layer by layer
+cut | ch4/compare.pet | 4.4.2h: structs, enums and Results in the order of their declarations
+cut | ch4/compare.pet | 4.4.2h: the first place that differs decides, also when it holds a NaN
+cut | ch4/containers.pet | 4.5.1a 3.5.2.2d: `get` of a packed array gives the item itself, and fails where there is none
+cut | ch4/containers.pet | 4.5.1a: `insert` may add behind the last item, a negative place counts from the end
+cut | ch4/containers.pet | 4.5.1a: a packed array counts its places from the end too, where the engine's only reports an error
+cut | ch4/containers.pet | 4.5.1a: a part of a vector has no place that counts from the end, an item of an array has
+cut | ch4/containers.pet | 4.5.1d 4.2.1b: a packed array is shared by assignment and copied by its constructor
+cut | ch4/containers.pet | 4.5.1d: a deep copy keeps what was shared and what went in a circle
+cut | ch4/containers.pet | 4.5.1d: a duplicate has its own items, and shares what is in them unless it is deep
+cut | ch4/errors.pet | 4.1.3.1a: a compound assignment fails as a whole in its operation, and at the place in that of the read
+cut | ch4/errors.pet | 4.1.3.1c: an error is no value: `Err`, None and an error code are, and go on
+cut, wrong | ch4/keys.pet | 3.5.5.1 2.1.4.1b 4.4.4.2c: nor can the dictionary of an enum
+cut | ch4/keys.pet | 3.5.5.1 3.6.3.1 4.4.4.2c: a constant array cannot be changed through a variable either
+cut, wrong | ch4/keys.pet | 4.4.4.2c 4.1.3.1a: an item of a packed array inside of a read-only array cannot be written, as the array would have to take it back
+cut | ch4/keys.pet | 4.4.4.2c: `make_read_only` is for the array itself, not for those in it
+cut | ch4/loops.pet | 3.2.4h 3.7.3.2: an item of a literal is looked at in its own round, after what the one before has done
+cut | ch4/loops.pet | 3.7.3.3a: `break` and `continue` are for the innermost loop
+cut | ch4/loops.pet | 4.5.2: the loop's variable is a copy, a new value for it is not one for the array
+cut | ch4/loops.pet | 4.5.2a: a range at the end of int does not start again from below
+cut | ch4/loops.pet | 4.5.2a: a step of 0 is an error before the first round
+cut | ch4/loops.pet | 4.5.2b: a text gives its characters
+cut | ch4/loops.pet | 4.5.2c: another array in the variable changes nothing for the loop
+whole | ch4/numbers.pet | 3.5.1: an enum counts and compares as its number
+whole | ch4/numbers.pet | 3.5.1a: `/` cuts towards zero and `%` has the sign of the left side
+whole | ch4/numbers.pet | 3.5.3b 3.5.3c: functions that ask for one character, a character's number, or a float that fits
+whole | ch4/numbers.pet | 4.4.1a 3.5.1c: shifts keep the sign to the right and drop bits to the left
+whole | ch4/numbers.pet | 4.4.1a 3.6.3.2: int wraps around, in constants as at run time
+whole | ch4/numbers.pet | 4.4.1a: dividing by zero is an error for int, for either operator
+whole | ch4/numbers.pet | 4.4.1b: powers of int wrap, and with a negative exponent only 1 and -1 are left of them
+whole | ch4/numbers.pet | 4.4.1b: zero has no negative power
+whole | ch4/numbers.pet | 4.4.1c 3.5.1b: a vector of int is divided by the whole int
+whole | ch4/numbers.pet | 4.4.1c: and not by zero
+whole | ch4/numbers.pet | 4.4.1d: a narrower place keeps the low bits of an int and the nearest value of a float
+whole | ch4/numbers.pet | 4.4.1e: for float it is not
+cut | ch4/sharing.pet | 4.2.1a: options, enums and results copy the struct in them
+cut | ch4/sharing.pet | 4.2.1b: a new array in a variable leaves the others with the old one
+cut | ch5/ready.pet | 5.1.2.2b3: the instance of a scene has the first values and `_init` of its class, not the state of the node packed
+cut | ch5/static.pet | 3.6.3.3b 5.2.1a2: reading a constant that holds an array does
+cut | ch5/static.pet | 5.2 5.2.1a1: making an object sets up its class after the arguments and before the object
+cut | ch5/static.pet | 5.2.1a2: a class that uses a static variable of the class around it sets that one up
+cut | ch5/static.pet | 5.2.1a2: a variable of the base reached through the subclass sets up the base alone
+cut | ch5/static.pet | 5.2.1a2: and does so before it writes to it
+cut | ch5/static.pet | 5.2.1a2: writing a static variable does so after the right side, reading one before the value is read
+cut | ch5/static.pet | 5.2.1a3 4.1.1.1b1: calling a static method does so after the arguments and before the defaults
+cut | ch5/static.pet | 5.2.1b: a class within a class is one of its own
+cut | ch5/static.pet | 5.2.2.1b: the base first, then the variables in their order, then `_static_init`
+cut | ch5/static.pet | 5.2.2.2 5.2.2.1d1: a variable read before its turn is an error, and the class stays failed: each later use is an error of its own
+cut, wrong | ch6/by-name.pet | 6.3.1.1 6.3.2.1a 6.3.2.1f 6.1.1b: a method with `@reflect`, which fills in its defaults itself
+cut, wrong | ch6/by-name.pet | 6.3.2.1c: a name that nothing has goes to `_get` and `_set`, from the derived class to its base
+cut | ch6/encode.pet | 3.1.2d 6.4.1f 6.4.1g 6.4.1h: structs and cases become dictionaries with all their fields
+cut | ch6/encode.pet | 6.1.2.2e 3.1.1.2a 3.1.1.2c: what an assignment converts is converted on its way through a plain array
+cut | ch6/encode.pet | 6.1.2.2e 6.1.2.2f: through a plain array only what the array below it may hold gets in, and nothing is cut to fit
+cut | ch6/engine.pet | 6.2.2a: what the engine promises and does not give is an error
+cut | ch6/engine.pet | 6.2.3a: `try_` gives the reason where the engine only gives nothing
+cut | ch6/engine.pet | 6.2.3b2: nor one whose method the engine is just calling
+cut, wrong | ch6/engine.pet | 6.6.3.1d: a copy of a node has what is stored, and must not lack anything
+cut | ch6/freed.pet | 3.1.3.3e 6.1.2.2g1: an array with a node that is gone is not seen as an array of nodes, and is again without it
+cut | ch6/received.pet | 6.1.2.1a2 6.1.2.1a3 3.1.3c: looking at a value converts nothing, and nor does handing a container on
+cut | ch6/shared.pet | 6.3.2.1e: an error behind a call by name is reported there, and the caller gets nothing
+cut, wrong | ch6/shared.pet | 6.3.2.2a 6.3.2.2b: the engine's list of methods has what is published, with the defaults that are constant
+cut | ch6/tables-text.pet | 3.5.1e5 6.2.1: other numbers, texts and values in a format
+cut | ch6/tables-text.pet | 3.5.1e5 6.2.1: whole numbers in a format
+cut | ch6/tables-text.pet | 3.5.1e5: values that do not match their format
+cut | ch6/tables-text.pet | 6.2.1: a text changed
+cut | ch6/tables-text.pet | 6.2.1: a text for another language, and from bytes
+cut | ch6/tables-text.pet | 6.2.1: colors, rectangles and transforms
+cut | ch6/tables-text.pet | 6.2.1: parts of a text
+cut | ch6/tables-text.pet | 6.2.1: questions to a text
+cut | ch6/tables-text.pet | 6.2.1: vectors
+cut | ch6/tables-text.pet | 6.4.2a: floats, short where they can be
+cut | ch6/tables-text.pet | 6.4.2a: the engine's values as texts
+cut | ch6/text.pet | 6.4.2a 6.4.2b 6.4.2c: nil, enums, and cases without fields
+cut, wrong | ch6/text.pet | 6.4.2d: an array within itself prints as `...` there, one that is only shared prints whole
+cut | ch6/text.pet | 6.4.2e: text alone stands as it is, within another value in quotes and escaped

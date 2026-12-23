@@ -335,3 +335,14 @@ var a := 1
 @warning_ignore_start("onready_export")
 var a := 1
 @warning_ignore_restore()  #! expected at `)`
+
+
+#> 1.4.2d 2.6.3.3a: `super` stands directly before its call, without parentheses
+class Above:
+	func step(n: int) -> int:
+		return n
+
+class Below extends Above:
+	func step(n: int) -> int:
+		(super.step)(n)  #! super_value at `super`
+		return super.step(n)

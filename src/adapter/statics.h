@@ -1,0 +1,19 @@
+#pragma once
+
+#include "exec/exec.h"
+
+#include <cstdint>
+#include <string>
+
+// The static side of the classes in a program: their variables, and that each
+// class is set up once, by the first that needs it (spec §5.2).
+
+namespace petrichor {
+
+bool is_static_row(const std::string &p_name);
+// static.script.C.s: a variable of the class, for all threads.
+bool bind_static(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error);
+// rt.ensure_class[C](Ctx, Type[C]) { ready() failed(Fault) fault }.
+bool bind_ensure_class(const exec::Image &p_image, uint32_t p_request, const exec::Host::Types &p_types, exec::RequestFn &r_fn, std::string &r_error);
+
+} // namespace petrichor

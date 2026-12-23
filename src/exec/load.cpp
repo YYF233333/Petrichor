@@ -549,7 +549,6 @@ public:
 			}
 			case Edge::CALL: {
 				const Edge::Call &c = p_edge.as<Edge::Call>();
-				const Callee::Op *op = c.callee.if_is<Callee::Op>();
 				if (const TyNode::Func *f = called(l, c.callee)) {
 					for (ExitKind kind : { ExitKind::OK, ExitKind::FAULT, ExitKind::STOP }) {
 						const Arm *arm = find_arm(c.arms, exit_tag(kind));
@@ -559,12 +558,9 @@ public:
 					}
 					return true;
 				}
-				if (!op || op->r.ref >= p.entries.size()) {
-					return true; // Refused where the call is emitted.
-				}
-				const Contract *callee = contract_of(s(p.entries[op->r.ref].name));
+				const Contract *callee = contract_of(c.callee);
 				if (!callee) {
-					return true;
+					return true; // Refused where the call is emitted.
 				}
 				for (const ExitSpec &x : callee->exits) {
 					const Arm *arm = find_arm(c.arms, exit_tag(x.kind));
@@ -639,7 +635,7 @@ public:
 			case Lit::PATH: {
 				const Str text = lit.kind() == Lit::STR ? lit.as<Lit::Str>().text : (lit.kind() == Lit::NAME ? lit.as<Lit::Name>().text : lit.as<Lit::Path>().text);
 				auto [it, added] = texts.try_emplace({ lit.kind(), text }, 0);
-				if (added && !host.make_text(lit.kind(), s(text), image.texts.emplace_back(), it->second)) {
+				if (added && !host.make_text(lit.kind(), s(text), image.kept.emplace_back(), it->second)) {
 					return fail(LoadError::UNSUPPORTED, s(e.name) + ": the host has no value for a text literal");
 				}
 				value = it->second;
@@ -905,16 +901,8 @@ public:
 					if (!atom(e, p_entry, x.args[0], slot, w)) {
 						return false;
 					}
-					// view(x): x as a value of its class's base, which reads the same
-					// slots (spec §8.2.1).
-					TyId inner;
-					const auto reference = [&](TyId t) {
-						const ValueKind kind = image.kind(t, inner);
-						return kind == ValueKind::OBJECT || kind == ValueKind::BINDING || kind == ValueKind::TASK;
-					};
-					if (name == "view" && !(reference(x.ty) && reference(atom_type(l, x.args[0])))) {
-						return fail(LoadError::MALFORMED, s(e.name) + ": view takes one reference and gives one of the same slots");
-					}
+					// view(x): x as a value of a type above its own, such as a base of
+					// its class, which reads the same slots (spec §8.2.1).
 					const Part *part = field(x);
 					const uint32_t whole = part ? image.width(x.op.args[0]) : l.width[x.dst];
 					if (!expect(e, w, whole, name.c_str()) || (part && !expect(e, l.width[x.dst], part->width, "a field"))) {
@@ -1286,13 +1274,19 @@ public:
 				if (c.callee.if_is<Callee::Var>()) {
 					return call_function(e, p_entry, c, at);
 				}
-				if (!op) {
-					return fail(LoadError::UNSUPPORTED, s(e.name) + ": a call through the slot " + s(c.callee.as<Callee::Slot>().r.name));
+				const OpRef &r = op ? op->r : c.callee.as<Callee::Slot>().r;
+				const Contract *contract = contract_of(c.callee);
+				uint32_t entry;
+				if (!contract || !r.args.empty()) {
+					return fail(LoadError::UNSUPPORTED, s(e.name) + ": a call to " + image.row_text(r.name, r.args) + ", which is no entry or slot of the program");
 				}
-				if (op->r.ref >= p.entries.size() || !op->r.args.empty()) {
-					return fail(LoadError::MALFORMED, s(e.name) + ": a call to no entry of the program");
+				if (!entry_of(*contract, s(e.name) + ": a call to " + s(contract->name), entry)) {
+					return false;
 				}
-				const EntryInfo &callee = image.entries[op->r.ref];
+				const EntryInfo &callee = image.entries[entry];
+				if (callee.param_widths != widths_of(contract->inputs)) {
+					return fail(LoadError::UNSUPPORTED, s(e.name) + ": a call to " + s(contract->name) + ", as " + callee.name + " takes its values in another form");
+				}
 				if (callee.final) {
 					return fail(LoadError::MALFORMED, s(e.name) + ": a call to " + callee.name + ", which a task or the host starts");
 				}
@@ -1300,7 +1294,7 @@ public:
 				if (!operands(e, p_entry, c.args, callee.param_widths, "a call", ops)) {
 					return false;
 				}
-				emit({ OP_CALL, op->r.ref, 0, 0, 0, uint32_t(c.args.size()) });
+				emit({ OP_CALL, entry, 0, 0, 0, uint32_t(c.args.size()) });
 				for (size_t i = 0; i < c.args.size(); i++) {
 					emit({ ops[2 * i], callee.param_slots[i], ops[2 * i + 1] });
 				}
@@ -1312,7 +1306,7 @@ public:
 				for (ExecCtx x : image.entries[p_entry].contract->ctxs) {
 					may_run = may_run || x == ExecCtx::RUN;
 				}
-				for (const ExitSpec &x : callee.contract->exits) {
+				for (const ExitSpec &x : contract->exits) {
 					const Arm *a = find_arm(c.arms, exit_tag(x.kind));
 					if (!a && x.kind == ExitKind::STOP && !may_run) {
 						continue;
@@ -1406,6 +1400,37 @@ public:
 		return fail(LoadError::MALFORMED, s(e.name) + ": an edge of no known kind");
 	}
 
+	// The entry of the contract's name, or for a slot the one that a class of the
+	// program has in it. The receiver has that class: the program derives no
+	// second one that fills the slot, and no other program derives from it, as
+	// sigma_known takes no rows of other units.
+	bool entry_of(const Contract &c, const std::string &p_line, uint32_t &r_entry) {
+		std::string name = s(c.name);
+		if (c.slot) {
+			const auto fills = [&](const Impl &x) { return s(x.key) == s(c.name); };
+			const auto found = std::find_if(p.impls.begin(), p.impls.end(), fills);
+			if (found == p.impls.end()) {
+				return fail(LoadError::UNSUPPORTED, p_line + ": no class of the program has an entry in the slot " + name);
+			}
+			if (std::find_if(found + 1, p.impls.end(), fills) != p.impls.end()) {
+				return fail(LoadError::UNSUPPORTED, p_line + ": several classes of the program have an entry in the slot " + name);
+			}
+			name = s(found->entry);
+		}
+		const int32_t entry = image.find_entry(name);
+		r_entry = uint32_t(entry);
+		return entry >= 0 || fail(LoadError::UNSUPPORTED, p_line + ": the program has no entry " + name);
+	}
+
+	// The contract by which a direct call or one through a slot is made.
+	const Contract *contract_of(const Callee &p_callee) const {
+		if (const Callee::Slot *slot = p_callee.if_is<Callee::Slot>()) {
+			return contract_of(s(slot->r.name));
+		}
+		const Callee::Op *op = p_callee.if_is<Callee::Op>();
+		return op && op->r.ref < p.entries.size() ? contract_of(s(p.entries[op->r.ref].name)) : nullptr;
+	}
+
 	// func.new.E(captured...), func.static.E() and func.method.E(receiver) make
 	// a function of the entry E, or of the one in the slot E.
 	bool makes_function(uint32_t p_request) {
@@ -1418,24 +1443,12 @@ public:
 		if (!contract || contract->pres.size() > (kind == FunctionSite::METHOD ? 1 : 0) || (!contract->pres.empty() && s(contract->pres[0].fault) != "BindingTerminated")) {
 			return fail(LoadError::UNSUPPORTED, line + ": the executor cannot check what " + enters + " needs before a call");
 		}
-		std::string entry_name = enters;
-		if (contract->slot) {
-			const auto fills = [&](const Impl &x) { return s(x.key) == enters; };
-			const auto found = std::find_if(p.impls.begin(), p.impls.end(), fills);
-			if (found == p.impls.end()) {
-				return fail(LoadError::UNSUPPORTED, line + ": no class of the program has an entry in the slot " + enters);
-			}
-			if (std::find_if(found + 1, p.impls.end(), fills) != p.impls.end()) {
-				return fail(LoadError::UNSUPPORTED, line + ": several classes of the program have an entry in the slot " + enters);
-			}
-			entry_name = s(found->entry);
-		}
-		const int32_t entry = image.find_entry(entry_name);
-		if (entry < 0) {
-			return fail(LoadError::UNSUPPORTED, line + ": the program has no entry " + entry_name);
+		uint32_t entry;
+		if (!entry_of(*contract, line, entry)) {
+			return false;
 		}
 		// It takes the Ctx, these values, and then the function's parameters.
-		const EntryInfo &info = image.entries[uint32_t(entry)];
+		const EntryInfo &info = image.entries[entry];
 		const TyNode *made = r.replies.size() == 1 && r.replies[0].payload.size() == 1 ? node(r.replies[0].payload[0]) : nullptr;
 		const TyNode::Func *f = made ? made->if_is<TyNode::Func>() : nullptr;
 		if (!f || info.final) {
@@ -1457,7 +1470,7 @@ public:
 		if (info.param_widths != widths || (kind == FunctionSite::METHOD && !receives) || (kind == FunctionSite::STATIC && !bound.empty())) {
 			return fail(LoadError::MALFORMED, line + ": " + info.name + " takes other values");
 		}
-		image.functions.push_back(std::make_unique<const FunctionSite>(FunctionSite{ &image, uint32_t(entry), kind, std::move(bound) }));
+		image.functions.push_back(std::make_unique<const FunctionSite>(FunctionSite{ &image, entry, kind, std::move(bound) }));
 		const auto make = [](Thread &, void *p_site, const Slot *p_args, Slot *r_payload) -> uint32_t {
 			r_payload[0] = make_function(*static_cast<const FunctionSite *>(p_site), p_args);
 			return 0;

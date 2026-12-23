@@ -15,10 +15,12 @@
 #include <godot_cpp/godot.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <deque>
 #include <iterator>
+#include <map>
 #include <mutex>
 #include <unordered_map>
 #include <utility>
@@ -63,7 +65,7 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		std::vector<Slot> value;
 		if (!Runtime::to_slots(image, m->content, given, value)) {
 			// Answered here, so that the engine looks no further; the writer goes on (spec §6.3.2).
-			const String what = vformat("member %s: %s takes no %s %s", m->name, godot_string(image.type_text(m->content)), Variant::get_type_name(given.get_type()), given.stringify());
+			const String what = vformat("member %s: %s takes no %s %s", godot_string(m->name), godot_string(image.type_text(m->content)), Variant::get_type_name(given.get_type()), given.stringify());
 			Runtime::get().report(image, Runtime::fault("WriteRefused"), what.utf8().get_data());
 			return true;
 		}
@@ -80,12 +82,12 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		}
 		const Slot *cell = instance->members.get() + m->offset;
 		if (!cell[m->width]) {
-			Runtime::get().report(*instance->script->image, Runtime::fault("SlotEmpty"), "member " + std::string(String(m->name).utf8().get_data()));
+			Runtime::get().report(*instance->script->image, Runtime::fault("SlotEmpty"), "member " + m->name);
 		}
 		Variant &value = *reinterpret_cast<Variant *>(r_value);
 		value = Variant();
 		if (cell[m->width] && !Runtime::to_variant(*instance->script->image, m->content, cell, value)) {
-			Runtime::get().report(*instance->script->image, Runtime::fault(Runtime::gone(*instance->script->image, m->content)), "member " + std::string(String(m->name).utf8().get_data()));
+			Runtime::get().report(*instance->script->image, Runtime::fault(Runtime::gone(*instance->script->image, m->content)), "member " + m->name);
 		}
 		return true;
 	};
@@ -126,18 +128,30 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		}
 		call(self(p_instance), uint32_t(entry), reinterpret_cast<const Variant **>(const_cast<GDExtensionConstVariantPtr *>(p_args)), int(p_count), *reinterpret_cast<Variant *>(r_return), *r_error);
 	};
-	info.notification_func = [](GDExtensionScriptInstanceDataPtr p_instance, int32_t p_what, GDExtensionBool) {
+	// Each class's own `_notification`, the base's first, or last where the engine
+	// goes the other way (spec §6.3.2 第 3 点).
+	info.notification_func = [](GDExtensionScriptInstanceDataPtr p_instance, int32_t p_what, GDExtensionBool p_reversed) {
 		PetExecTest::mark_stack();
-		static const StringName notification("_notification");
-		const int32_t entry = self(p_instance)->script->find(notification);
-		if (entry < 0) {
+		// A copy: what runs can take the script off the object.
+		std::vector<uint32_t> entries = self(p_instance)->script->notifications;
+		if (entries.empty()) {
 			return;
 		}
+		if (p_reversed) {
+			std::reverse(entries.begin(), entries.end());
+		}
+		const uint64_t binding = self(p_instance)->binding;
 		const Variant what = int64_t(p_what);
 		const Variant *args[] = { &what };
-		Variant result;
-		GDExtensionCallError error;
-		call(self(p_instance), uint32_t(entry), args, 1, result, error);
+		for (const uint32_t entry : entries) {
+			PetInstance *instance = PetInstance::bound(binding);
+			if (!instance) {
+				return;
+			}
+			Variant result;
+			GDExtensionCallError error;
+			call(instance, entry, args, 1, result, error);
+		}
 	};
 	info.to_string_func = [](GDExtensionScriptInstanceDataPtr, GDExtensionBool *r_is_valid, GDExtensionStringPtr) { *r_is_valid = false; };
 	// Without it the engine answers false, and a RefCounted owner is never
@@ -155,12 +169,16 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		PetInstance *instance = self(p_instance);
 		PetInstance::unbind(instance->binding);
 		Runtime::get().close_root(instance->binding);
+		// The members of the class itself first, then those of its bases, each in
+		// the order of the program.
 		const exec::Image &image = *instance->script->image;
-		for (const Member &m : instance->script->members) {
-			Slot *cell = instance->members.get() + m.offset;
-			if (const exec::TypeRecord &type = image.record(m.content); cell[m.width] && type.drop) {
-				cell[m.width] = 0; // What the release runs finds it empty.
-				type.drop(type, cell);
+		for (const ScriptClass *cls = instance->script->cls; cls; cls = cls->base) {
+			for (const Member &m : cls->members) {
+				Slot *cell = instance->members.get() + m.offset;
+				if (const exec::TypeRecord &type = image.record(m.content); cell[m.width] && type.drop) {
+					cell[m.width] = 0; // What the release runs finds it empty.
+					type.drop(type, cell);
+				}
 			}
 		}
 		memdelete(instance);
@@ -248,49 +266,28 @@ void PetInstance::unbind(uint64_t p_binding) {
 	}
 }
 
-std::string script_class(const exec::Image &p_image, std::string &r_error) {
-	std::string found;
-	for (const k::TypeDecl &d : p_image.program().type_decls) {
-		const k::TypeDecl::Cls *c = d.if_is<k::TypeDecl::Cls>();
-		if (c && starts_with(p_image.str(c->name), "script.")) {
-			if (!found.empty()) {
-				r_error = "it declares the classes " + found + " and " + p_image.str(c->name) + ", and a script is one";
-				return std::string();
-			}
-			found = p_image.str(c->name);
-		}
-	}
-	if (found.empty()) {
-		r_error = "it declares no class script.<Name>";
-	}
-	return found;
-}
-
-uint32_t member_offset(const exec::Image &p_image, uint32_t p_storage) {
-	uint32_t offset = 0;
-	for (uint32_t i = 0; i < p_storage; i++) {
-		const k::Storage &st = p_image.program().storages[i];
-		if (starts_with(p_image.str(st.name), "member.")) {
-			offset += p_image.width(st.content) + 1;
-		}
-	}
-	return offset;
-}
-
 bool bind_member(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error) {
 	const k::Storage &st = p_image.program().storages[p_storage];
-	const std::string cls = script_class(p_image, r_error);
-	if (cls.empty()) {
+	const std::string name = p_image.str(st.name), prefix = "member.";
+	const size_t dot = name.rfind('.');
+	const std::string cls = dot > prefix.size() ? name.substr(prefix.size(), dot - prefix.size()) : "";
+	const ProgramClasses *classes = ProgramClasses::of(p_image, r_error);
+	if (!classes) {
 		return false;
 	}
-	const std::string name = p_image.str(st.name);
+	const ScriptClass *of = classes->find(cls);
+	if (!of) {
+		r_error = "the members of " + cls + ", a class of another file, are not implemented yet";
+		return false;
+	}
 	k::TyId inner = exec::NO_TYPE;
-	if (!starts_with(name, "member." + cls + ".") || name.find('.', 8 + cls.size()) != std::string::npos || st.access != k::Access::READ_WRITE || st.locators.size() != 1 || p_image.type_text(st.locators[0]) != cls || p_image.kind(st.locators[0], inner) != exec::ValueKind::BINDING || p_image.width(st.content) == exec::NO_FORM) {
+	const auto member = std::find_if(of->members.begin(), of->members.end(), [&](const Member &m) { return m.name == name.substr(dot + 1); });
+	if (member == of->members.end() || st.access != k::Access::READ_WRITE || st.locators.size() != 1 || p_image.type_text(st.locators[0]) != cls || p_image.kind(st.locators[0], inner) != exec::ValueKind::BINDING || member->width == exec::NO_FORM) {
 		r_error = "a member is member." + cls + ".<name>(" + cls + "): T, writable, of a T with slots, and " + cls + " is bound";
 		return false;
 	}
 	std::lock_guard<std::mutex> lock(member_mutex);
-	member_sites.push_back({ &p_image, member_offset(p_image, p_storage), p_image.width(st.content) });
+	member_sites.push_back({ &p_image, member->offset, member->width });
 	r_fns.load = [](exec::Thread &, void *p_site, const Slot *p_key, Slot *r_out) {
 		const MemberSite &site = *static_cast<const MemberSite *>(p_site);
 		const Slot *cell = cell_of(site, p_key);
@@ -320,22 +317,19 @@ void PetScript::_bind_methods() {
 	ClassDB::bind_vararg_method(METHOD_FLAGS_DEFAULT, "new", &PetScript::_new, MethodInfo(Variant::OBJECT, "new"));
 }
 
-bool PetScript::read(std::string &r_error) {
-	cls = script_class(*image, r_error);
-	if (cls.empty()) {
+bool PetScript::read(const ScriptClass &p_class, std::string &r_error) {
+	cls = &p_class;
+	base = StringName(godot_string(cls->engine));
+	if (!ClassDBSingleton::get_singleton()->class_exists(base)) {
+		r_error = cls->name + " extends " + cls->engine + ", which this Godot has no class of";
+		return false;
+	}
+	parent = cls->base ? of_class(*image, *cls->base) : Ref<PetScript>();
+	if (cls->base && parent.is_null()) {
+		r_error = cls->name + " extends " + cls->base->name + ", which is no script";
 		return false;
 	}
 	const k::Program &p = image->program();
-	for (const k::TypeDecl &d : p.type_decls) {
-		const k::TypeDecl::Cls *c = d.if_is<k::TypeDecl::Cls>();
-		if (c && image->str(c->name) == cls) {
-			base = c->base ? StringName(godot_string(image->str(*c->base))) : StringName("RefCounted");
-		}
-	}
-	if (!ClassDBSingleton::get_singleton()->class_exists(base)) {
-		r_error = cls + " extends " + String(base).utf8().get_data() + ", which this Godot has no class of";
-		return false;
-	}
 	// The host enters C.extends.m and C.class.new with sync(i), the owner and
 	// the arguments (Runtime::call).
 	const auto enterable = [&](uint32_t p_entry) {
@@ -348,43 +342,51 @@ bool PetScript::read(std::string &r_error) {
 		k::TyId inner;
 		// The owner is an Unowned[C] where the class's values carry a holding (spec §8.2.2).
 		const std::string owner = params.size() < 2 ? std::string() : image->type_text(params[1].second);
-		if (!sync || (owner != cls && owner != "Unowned[" + cls + "]") || image->kind(params[0].second, inner) != exec::ValueKind::CTX) {
-			r_error = info.name + " is no entry for the host: (Ctx, " + cls + " or an Unowned of it, ...) with the context sync";
+		if (!sync || (owner != cls->name && owner != "Unowned[" + cls->name + "]") || image->kind(params[0].second, inner) != exec::ValueKind::CTX) {
+			r_error = info.name + " is no entry for the host: (Ctx, " + cls->name + " or an Unowned of it, ...) with the context sync";
 			return false;
 		}
 		return true;
 	};
-	const std::string bridge = cls + ".extends.";
+	if (parent.is_valid()) {
+		methods = parent->methods;
+		members = parent->members;
+		notifications = parent->notifications;
+	}
+	const std::string bridge = cls->name + ".extends.";
+	const int32_t own = image->find_entry(bridge + "_notification");
+	if (own >= 0) {
+		notifications.push_back(uint32_t(own));
+	}
 	for (uint32_t i = 0; i < p.entries.size(); i++) {
 		const std::string &name = image->entry(i).name;
 		const size_t dot = starts_with(name, bridge) ? name.find('.', bridge.size()) : std::string::npos;
 		// C.extends.p.set of a property p with a setter: a write by the engine
 		// would go past it into the slot.
 		if (const std::string part = dot == std::string::npos ? "" : name.substr(dot + 1); part == "get" || part == "set") {
-			r_error = "the engine can reach " + name.substr(bridge.size(), dot - bridge.size()) + " of " + cls + ", and this run time does not run its " + part + "ter yet";
+			r_error = "the engine can reach " + name.substr(bridge.size(), dot - bridge.size()) + " of " + cls->name + ", and this run time does not run its " + part + "ter yet";
 			return false;
 		}
 		if (starts_with(name, bridge) && dot == std::string::npos) {
 			if (!enterable(i)) {
 				return false;
 			}
+			if (int32_t(i) == own) {
+				continue; // It is not called by name (spec §6.3.1).
+			}
 			methods.insert(StringName(godot_string(name.substr(bridge.size()))), i);
 		}
 	}
-	create = image->find_entry(cls + ".class.attach");
-	if (const int32_t made = image->find_entry(cls + ".class.new"); create < 0 && made >= 0 && p.entries[uint32_t(made)].blocks[0].params.size() == 2) {
+	create = image->find_entry(cls->name + ".class.attach");
+	if (const int32_t made = image->find_entry(cls->name + ".class.new"); create < 0 && made >= 0 && image->entry(uint32_t(made)).contract->outputs.empty()) {
 		create = made;
 	}
 	if (create >= 0 && !enterable(uint32_t(create))) {
 		return false;
 	}
-	for (uint32_t i = 0; i < p.storages.size(); i++) {
-		const std::string name = image->str(p.storages[i].name);
-		if (starts_with(name, "member." + cls + ".")) {
-			members.push_back({ StringName(godot_string(name.substr(8 + cls.size()))), p.storages[i].content, member_offset(*image, i), image->width(p.storages[i].content) });
-		}
+	for (const Member &m : cls->members) {
+		members.insert(StringName(godot_string(m.name)), &m);
 	}
-	member_slots = member_offset(*image, uint32_t(p.storages.size()));
 	return true;
 }
 
@@ -408,20 +410,18 @@ int32_t PetScript::find(const StringName &p_method) const {
 }
 
 const Member *PetScript::member(const StringName &p_name) const {
-	for (const Member &m : members) {
-		if (m.name == p_name) {
-			return &m;
-		}
-	}
-	return nullptr;
+	const Member *const *found = members.getptr(p_name);
+	return found ? *found : nullptr;
 }
 
 namespace {
 
 std::mutex scripts_mutex;
-// Of each image, one that a script had before it was loaded anew too, as its
-// code may still run.
-std::unordered_map<const exec::Image *, PetScript *> scripts;
+// Of each class of an image, one that a script had before it was loaded anew
+// too, as its code may still run.
+std::map<std::pair<const exec::Image *, std::string>, PetScript *> scripts;
+// The program that was loaded last with the code of each class.
+std::unordered_map<std::string, std::weak_ptr<const exec::Image>> homes;
 // Set while `make` attaches the script to its new object.
 thread_local bool making = false;
 
@@ -434,21 +434,66 @@ PetScript::~PetScript() {
 	}
 }
 
-static Ref<PetScript> script_of(const exec::Image *p_image) {
+// The script of the class that is there, or null.
+static Ref<PetScript> script_of(const exec::Image &p_image, const std::string &p_class) {
 	std::lock_guard<std::mutex> lock(scripts_mutex);
-	const auto found = scripts.find(p_image);
+	const auto found = scripts.find({ &p_image, p_class });
 	return found == scripts.end() ? Ref<PetScript>() : Ref<PetScript>(found->second);
 }
 
+Ref<PetScript> PetScript::of_class(const exec::Image &p_image, const ScriptClass &p_class) {
+	Ref<PetScript> script = script_of(p_image, p_class.name);
+	if (script.is_valid()) {
+		return script;
+	}
+	script.instantiate();
+	script->image = p_image.shared_from_this();
+	if (std::string why; !script->read(p_class, why)) {
+		UtilityFunctions::push_error(godot_string(why));
+		return Ref<PetScript>();
+	}
+	std::lock_guard<std::mutex> lock(scripts_mutex);
+	scripts[{ &p_image, p_class.name }] = script.ptr();
+	return script;
+}
+
+void PetScript::remember(const exec::Image &p_image, const ProgramClasses &p_classes) {
+	std::lock_guard<std::mutex> lock(scripts_mutex);
+	for (const auto &[name, cls] : p_classes.all()) {
+		homes[name] = p_image.weak_from_this();
+	}
+}
+
+bool PetScript::is_known(const std::string &p_class) {
+	std::lock_guard<std::mutex> lock(scripts_mutex);
+	const auto home = homes.find(p_class);
+	return home != homes.end() && !home->second.expired();
+}
+
+Ref<PetScript> PetScript::named(const std::string &p_class) {
+	std::shared_ptr<const exec::Image> home;
+	{
+		std::lock_guard<std::mutex> lock(scripts_mutex);
+		const auto found = homes.find(p_class);
+		home = found == homes.end() ? nullptr : found->second.lock();
+	}
+	std::string why;
+	const ProgramClasses *classes = home ? ProgramClasses::of(*home, why) : nullptr;
+	const ScriptClass *cls = classes ? classes->find(p_class) : nullptr;
+	return cls ? of_class(*home, *cls) : Ref<PetScript>();
+}
+
 String PetScript::source_path(const exec::Image *p_image) {
-	const Ref<PetScript> script = script_of(p_image);
+	std::string why;
+	const ProgramClasses *classes = ProgramClasses::of(*p_image, why);
+	const Ref<PetScript> script = classes ? script_of(*p_image, classes->file().name) : Ref<PetScript>();
 	const String path = script.is_valid() ? script->get_path() : String();
 	// An artifact that is loaded by itself has its source's name.
 	return path.ends_with(".petk") ? path.trim_suffix("k") : path;
 }
 
-const PetInstance *PetScript::make(const exec::Image *p_image) {
-	const Ref<PetScript> script = script_of(p_image);
+const PetInstance *PetScript::make(const exec::Image &p_image, const ScriptClass &p_class) {
+	const Ref<PetScript> script = of_class(p_image, p_class);
 	// The Variant holds a RefCounted object as long as this function runs.
 	const Variant made = script.is_valid() ? ClassDB::instantiate(script->base) : Variant();
 	Object *o = made;
@@ -488,14 +533,14 @@ void *PetScript::_instance_create(Object *p_for_object) const {
 	// GDScript does (modules/gdscript/gdscript.cpp:417-421; 6b1d992), an object
 	// of another class gets no instance.
 	if (!p_for_object->is_class(base)) {
-		ERR_PRINT(vformat("%s extends %s, so it can't be assigned to an object of type %s.", godot_string(cls), base, p_for_object->get_class()));
+		ERR_PRINT(vformat("%s extends %s, so it can't be assigned to an object of type %s.", godot_string(cls->name), base, p_for_object->get_class()));
 		return nullptr;
 	}
 	PetInstance *instance = memnew(PetInstance);
 	instance->owner = p_for_object;
 	instance->id = p_for_object->get_instance_id();
 	instance->script = Ref<PetScript>(this);
-	instance->members.reset(new Slot[member_slots]());
+	instance->members.reset(new Slot[cls->slots]());
 	instance->binding = PetInstance::bind(instance);
 	if (!instance->binding) {
 		ERR_PRINT("No more script bindings can be made: the table of bindings is full.");
@@ -559,13 +604,14 @@ bool PetScript::take_artifact(const uint8_t *p_data, size_t p_size, const String
 	exec::LoadError error;
 	image = exec::load(p_data, p_size, Runtime::get(), true, error, p_lines);
 	std::string why = error.detail;
-	if (!image || !read(why)) {
+	const ProgramClasses *classes = image ? ProgramClasses::of(*image, why) : nullptr;
+	if (!classes || !read(classes->file(), why)) {
 		image = nullptr;
 		UtilityFunctions::push_error(vformat("%s does not load: %s", p_origin, godot_string(why)));
 		return false;
 	}
 	std::lock_guard<std::mutex> lock(scripts_mutex);
-	scripts[image.get()] = this;
+	scripts[{ image.get(), cls->name }] = this;
 	return true;
 }
 
@@ -591,7 +637,7 @@ bool PetScript::_is_valid() const {
 	return image || has_source;
 }
 bool PetScript::_inherits_script(const Ref<Script> &p_script) const {
-	return p_script.ptr() == this || inherits_script(get_path(), p_script);
+	return p_script.ptr() == this || (parent.is_valid() && parent->_inherits_script(p_script)) || inherits_script(get_path(), p_script);
 }
 StringName PetScript::_get_global_name() const {
 	return header.class_name;
@@ -619,7 +665,7 @@ bool PetScript::_is_valid() const {
 	return image != nullptr;
 }
 bool PetScript::_inherits_script(const Ref<Script> &p_script) const {
-	return p_script.ptr() == this;
+	return p_script.ptr() == this || (parent.is_valid() && parent->_inherits_script(p_script));
 }
 StringName PetScript::_get_global_name() const {
 	return StringName();

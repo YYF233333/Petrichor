@@ -82,3 +82,42 @@ extends Node
 
 @reflect func shown() -> void:
 	print("shown")
+
+
+#> 1.4.1.1a: a comment may stand before `extends` in the block of a class too, a text as well
+#> call commented()
+#>   Node
+class Commented:
+	# What it is.
+	"""And more
+	of it."""
+	extends Node
+
+	var made := 1
+
+@reflect func commented() -> void:
+	var c := Commented.new()
+	print(c.get_class())
+	c.free()
+
+
+#> 1.4.1.2a: `pass` stands anywhere in a class or a struct, and does nothing
+#> call passes()
+#>   3
+class Passes:
+	pass
+	var a := 1
+	pass
+
+	func both(p: Pass) -> int:
+		return a + p.b
+
+	pass
+
+struct Pass:
+	pass
+	var b: int = 2
+	pass
+
+@reflect func passes() -> void:
+	print(Passes.new().both(Pass()))

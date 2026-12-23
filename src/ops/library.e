@@ -110,8 +110,8 @@ request array.new[T](Type[T]) { done(Array[T]) }
 request array.of[T](Seg[T]) take [0] { done(Array[T]) }
 request array.push[T](Array[T], T) take [1] borrow [0] pre @array.writable[T](#0) else ReadOnly { done() }
 request array.admit[T](Array[T], T) take [1] borrow [0] { done(T) failed(Fault) fault }
-request array.insert[T](Array[T], int, T) take [2] borrow [0] pre @array.writable[T](#0) else ReadOnly pre insertOk(#1, @array.size[T](#0)) else IndexOutOfRange { done() }
-request array.remove[T](Array[T], int) borrow [0] pre @array.writable[T](#0) else ReadOnly pre inRange(#1, @array.size[T](#0)) else IndexOutOfRange { done(T) failed(Fault) fault }
+request array.insert[T](Array[T], int, T) take [2] borrow [0] pre insertOk(#1, @array.size[T](#0)) else IndexOutOfRange pre @array.writable[T](#0) else ReadOnly { done() }
+request array.remove[T](Array[T], int) borrow [0] pre inRange(#1, @array.size[T](#0)) else IndexOutOfRange pre @array.writable[T](#0) else ReadOnly { done(T) failed(Fault) fault }
 request array.swap_all[T](Array[T], Array[T]) take [1] borrow [0] pre @array.writable[T](#0) else ReadOnly { done(Array[T]) }
 request array.duplicate[T](Array[T]) borrow [0] { done(Array[T]) }
 request array.rest[T](Array[T], int) borrow [0] { done(Seg[T]) }

@@ -136,7 +136,7 @@ bool receive_binding(const TypeRecord &p_type, const Variant &p_value, Slot *r_s
 	}
 	const Object *o = object_in(p_value);
 	const PetInstance *instance = o ? PetInstance::of(o->get_instance_id()) : nullptr;
-	if (!instance || instance->script->cls != class_of(p_type).name) {
+	if (!instance || !instance->script->cls->derives(class_of(p_type).name)) {
 		return false;
 	}
 	r_slots[0] = instance->id;
