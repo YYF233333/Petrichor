@@ -235,7 +235,18 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
             ≫ call c k ⟨m.id, true, none, true⟩ as (args c k.id 0 as) ≫ links c ⟨k.id, false, none, false⟩ ls
         | .call l as :: ls => args c l.id 0 as ≫ c.unwritten "classes" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
         | ls => .refused b.id (.refuse .superValue (c.at_ b.id)) ≫ links c ⟨b.id, false, none, false⟩ ls
-      | base => expr c base ≫ c.value base.id ≫ links c ⟨base.id, false, none, false⟩ ls)
+      | base =>
+        let array := expr c base
+        let other := array ≫ c.value base.id ≫ links c ⟨base.id, false, none, false⟩ ls
+        match ls with
+        | .member _ (some x) :: .call k [.value e] :: ls => match Operator.search? x.name false base with
+          | some s => array ≫ expr c e ≫ Operator.searches c k.id base.id e.id [] s ≫ links c ⟨k.id, false, none, false⟩ ls
+          | none => other
+        | .member _ (some x) :: .call k [.value e, .value i] :: ls => match Operator.search? x.name true base with
+          | some s => array ≫ expr c e ≫ c.valueFor i.id (pure (some (.builtin .int))) (expr c i)
+              ≫ Operator.searches c k.id base.id e.id [i.id] s ≫ links c ⟨k.id, false, none, false⟩ ls
+          | none => other
+        | _ => other)
     ≫ .same l.id ((ls.getLast?.map Link.id).getD base.id)
   | .binary l first rest => match rest with
     | (.and, _) :: _ => test fun to => connect c true to first.id (oneWay first true) (fun to => expr c first (some to)) rest

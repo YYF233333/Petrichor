@@ -394,7 +394,16 @@ def candidates (c : Cx) (n : UInt32) (spot : CoreK.Spot) (on : Option Ty) (ss : 
       if count = 0 then pure (some known)
       else
         let opened := known ++ (List.range count).map fun i => Infer.opened n (known.length + i)
-        -- What is compared with a known type is one of it, if nothing else tells: `xs.find([])`.
+        -- A literal that is compared with a known type is made for it: `xs.find([1])` (§3.5.1).
+        let ss := (ss.zip (Builtin.spread e.rest (e.params opened) ss.length)).map fun (s, p) =>
+          if !(Operator.isLiteral s || s matches .none _) then s else
+          let like : Builtin.Ask → Option Ty
+            | .equals a b => if p = Infer.opened n a then known[b]? else if p = Infer.opened n b then known[a]? else none
+            | _ => none
+          match e.asks.findSome? like with
+          | some t => .val s.at_ t.unnamed {}
+          | none => s
+        -- What is compared with a known type is one of it, if nothing else tells: `xs.find(Some([]))`.
         let like := e.asks.filterMap fun
           | .equals a b => if known.length ≤ a && b < known.length then some (Infer.Tell.to_ a (known.getD b .void))
             else if known.length ≤ b && a < known.length then some (Infer.Tell.to_ b (known.getD a .void)) else none

@@ -199,7 +199,7 @@ def same (a b : Expr) (op : SyntaxKinds.BinaryOp := .equal) : Expr := .binary (l
 #guard go (same (nm 30 "cb") (nm 31 "cb")) = .a (.builtin .bool)
 #guard go (same (nm 30 "sig") (nm 31 "quiet")) = .a (.builtin .bool)
 #guard go (same (nm 30 "sig") (heros 20 "pressed")) = .err [("no_operator", 999)]
-#guard go (same (heros 20 "strange") (nm 30 "cb")) = .err [("lacks", 999)]
+#guard go (same (heros 20 "strange") (nm 30 "cb")) = .err [("no_operator", 999)]
 #guard go (same (nm 30 "sig") (nm 31 "cb")) = .err [("no_operator", 999)]
 
 end Problems.Table.Function

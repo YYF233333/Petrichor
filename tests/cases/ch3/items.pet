@@ -1,0 +1,149 @@
+# §3.2.4 and §3.5.1: what looks for an item compares it by `==`, in every one of these places.
+extends RefCounted
+
+enum Way { A, B }
+
+struct Hit:
+	var damage: int = 0
+
+const BIG := 9007199254740993
+
+
+#> 3.2.4a 3.5.1e2: numbers are compared exactly, and no method rounds what it looks for
+#> call exactly()
+#>   false false -1 -1 0
+#>   false false -1 -1 0
+#>   false false -1 -1 0
+#>   true 0
+@reflect func exactly() -> void:
+	var near := 9007199254740992
+	print(near in [BIG, 0.0], " ", [BIG, 0.0].has(near), " ", [BIG, 0.0].find(near), " ", [BIG, 0.0].rfind(near), " ", [BIG, 0.0].count(near))
+	var floats: Array[float] = [9007199254740992.0]
+	print(BIG in floats, " ", floats.has(BIG), " ", floats.find(BIG), " ", floats.rfind(BIG), " ", floats.count(BIG))
+	var packed: PackedFloat64Array = [9007199254740992.0]
+	print(BIG in packed, " ", packed.has(BIG), " ", packed.find(BIG), " ", packed.rfind(BIG), " ", packed.count(BIG))
+	print(near in packed, " ", packed.find(near))
+
+
+#> 3.2.4g 3.2.4a: a packed array with narrow items does not cut what is looked for
+#> call narrow()
+#>   false false -1 0
+#>   false false -1 0
+#>   false true
+#>   false [1]
+@reflect func narrow() -> void:
+	var bytes: PackedByteArray = [1]
+	print(257 in bytes, " ", bytes.has(257), " ", bytes.find(257), " ", bytes.count(257))
+	var ints: PackedInt32Array = [1]
+	print(4294967297 in ints, " ", ints.has(4294967297), " ", ints.rfind(4294967297), " ", ints.count(4294967297))
+	var floats: PackedFloat32Array = [0.1, 0.5]
+	print(0.1 in floats, " ", 0.5 in floats)
+	print(bytes.erase(257), " ", bytes)
+
+
+#> 3.2.4g 3.2.4a: what is looked for has a type of its own
+#> call other_types()
+#>   true true 1
+#>   true true 1
+#>   true false
+#>   true true
+@reflect func other_types() -> void:
+	var ints: PackedInt32Array = [3, 2]
+	print(2.0 in ints, " ", ints.has(2.0), " ", ints.find(2.0))
+	var texts: PackedStringArray = ["a", "b"]
+	print(&"b" in texts, " ", texts.has(&"b"), " ", texts.find(&"b"))
+	var some: int? = 1
+	var none: int? = None
+	print(some in [1], " ", none in [1])
+	print(Way.B in ints or Way.B in [1], " ", [0, 1].has(Way.B))
+
+
+#> 3.2.4h: each item of an array that is written there is compared by itself
+#> call mixed(1)
+#>   0 0 1 true
+#> call mixed("a")
+#>   1 3 2 true
+#> call mixed(null)
+#>   -1 -1 0 false
+@reflect func mixed(v: Variant) -> void:
+	print([1, "a", 2.5, "a"].find(v), " ", [1, "a", 2.5, "a"].rfind(v), " ", [1, "a", 2.5, "a"].count(v), " ", [1, "a", 2.5, "a"].has(v))
+
+
+#> 3.2.4h 4.5.1f3: where to begin is counted as in any other array
+#> call from(0)
+#>   0 0
+#> call from(1)
+#>   2 0
+#> call from(3)
+#>   -1 2
+#> call from(-1)
+#>   -1 2
+#> call from(-9)
+#>   -1 2
+@reflect func from(i: int) -> void:
+	print(["a", &"b", "a"].find("a", i), " ", ["a", &"b", "a"].rfind("a", i))
+
+
+#> 3.2.4h: every item is worked out once, also behind the one that is found
+#> call each_once()
+#>   item 1
+#>   item 2
+#>   looked for
+#>   0
+@reflect func each_once() -> void:
+	print([say("item", 1), say("item", 2)].find(looked()))
+
+func say(text: String, n: int) -> int:
+	print(text, " ", n)
+	return n
+
+func looked() -> int:
+	print("looked for")
+	return 1
+
+
+#> 3.2.4h 3.5.1e2: in an empty array nothing is found
+#> call empty()
+#>   false false -1 -1 0
+@reflect func empty() -> void:
+	print(1 in [], " ", [].has(1), " ", [].find("a"), " ", [].rfind(None), " ", [].count(1.5))
+
+
+#> 3.2.4g 3.5.1e2: `None` is looked for among what can be `None`
+#> call nothing()
+#>   true true false
+#>   true 1
+@reflect func nothing() -> void:
+	var x: int? = None
+	var y: int? = 1
+	print(None in [x], " ", None in [None], " ", None in [y])
+	var xs: Array[int?] = [1, None]
+	print(None in xs, " ", xs.find(None))
+
+
+#> 3.2.4g 3.2.4b 3.5.1e1: a literal is made for the items that it is compared with
+#> call made_for()
+#>   true 0
+#>   true true
+#>   Some(1)
+@reflect func made_for() -> void:
+	var rows: Array[Array[float]] = [[1.0], []]
+	print(rows.has([1]), " ", rows.find([1]))
+	var any: Array[Variant] = [[1, "a"]]
+	print(any.has([1, "a"]), " ", [] in rows)
+	var table: Dictionary[int, Array[float]] = { 1: [1.0] }
+	print(table.find_key([1]))
+
+
+#> 3.2.1h1 3.5.1e1: a choice of literals is for the type on the other side
+#> call choices(true)
+#>   true [1] [1]
+#> call choices(false)
+#>   true [1] [1]
+@reflect func choices(c: bool) -> void:
+	var xs: Array[int] = [1]
+	print((xs if c else xs) == [1], " ", xs + ([] if c else []), " ", added(xs, c))
+
+func added(xs: Array[int], c: bool) -> Array[int]:
+	xs += [] if c else []
+	return xs

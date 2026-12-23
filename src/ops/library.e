@@ -232,6 +232,9 @@ contract array.find[X, S](Ctx, Type[X], Type[S], &Array[X], &S, int) -> (int) de
 contract array.rfind[X, S](Ctx, Type[X], Type[S], &Array[X], &S, int) -> (int) delta 0 { ok fault stop }
 contract array.count[X, S](Ctx, Type[X], Type[S], &Array[X], &S) -> (int) delta 0 { ok fault stop }
 contract array.erase[X, S](Ctx, Type[X], Type[S], &Array[X], &S) -> () delta 0 { ok fault stop }
+contract packed.find[P, S](Ctx, Type[P], Type[S], &P, &S, int) -> (int) delta 0 { ok fault stop }
+contract packed.rfind[P, S](Ctx, Type[P], Type[S], &P, &S, int) -> (int) delta 0 { ok fault stop }
+contract packed.count[P, S](Ctx, Type[P], Type[S], &P, &S) -> (int) delta 0 { ok fault stop }
 contract array.find_custom[X](Ctx, Type[X], &Array[X], &func(X) -> bool, int) -> (int) delta 0 { ok fault stop }
 contract array.rfind_custom[X](Ctx, Type[X], &Array[X], &func(X) -> bool, int) -> (int) delta 0 { ok fault stop }
 contract array.bsearch[X: Ord](Ctx, Type[X], &Array[X], &X, bool) -> (int) delta 0 { ok fault stop }

@@ -221,17 +221,16 @@ def Side.asNumber {Γ : List Ty} (s : Side) (x : Form Γ s.type) : Form Γ s.num
   if h : s.plain then by simpa [Side.number, h] using numberOf s.type x
   else by simpa [Side.number, h] using x
 
-/-- `x in c` for the containers of the engine, whose methods answer it. -/
-def inHost : (l r : Ty) → Option Entry
-  | .builtin l, .builtin r =>
-    if (r.elem?) == some l then
-      some (.plain [.builtin l, .builtin r] bool
-        (of2 (a := .builtin r) (b := .builtin l) (Host.row (Host.named r "has" [])) (.arg 1) (.arg 0)))
-    else do
-      let x ← asText (Γ := [.builtin l, .builtin r]) l (.arg 0)
-      let c ← asText (Γ := [.builtin l, .builtin r]) r (.arg 1)
-      return .plain [.builtin l, .builtin r] bool (of2 (Host.row (Host.named .string "contains")) c x)
-  | _, _ => none
+/-- `x in c` for a packed array, and for two texts, where a method of the engine answers it. -/
+def inHost (l r : Ty) : Option Entry := do
+  let .builtin b := r | none
+  if b.elem?.isSome then
+    return .plain [l, .builtin b] bool
+      (negated (of2 (core .ltInt) (of3 (Library.packed_find · (.builtin b) l) (.arg 1) (.arg 0) (.int 0)) (.int 0)))
+  let .builtin a := l | none
+  let x ← asText (Γ := [.builtin a, .builtin b]) a (.arg 0)
+  let c ← asText (Γ := [.builtin a, .builtin b]) b (.arg 1)
+  return .plain [.builtin a, .builtin b] bool (of2 (Host.row (Host.named .string "contains")) c x)
 
 /-- `x == v` for a `Variant` and a value that the engine can hold. -/
 def withVariant (l r : Ty) : Option Entry :=

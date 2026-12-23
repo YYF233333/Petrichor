@@ -100,7 +100,7 @@ def place (n : Nat) : Expr := .postfix (l n) (nm (n + 1) "Pos") [call (n + 2) [n
 #guard go (op .equal (nm 1 "any") (int 2)) = .a boolT
 #guard go (op .equal (nm 1 "any") (nm 2 "maybe")) = .a boolT
 #guard go (op .equal (nm 1 "any") (up 2)) = .a boolT
-#guard go (op .equal (nm 1 "any") (place 2)) = .err [("lacks", 0)]
+#guard go (op .equal (nm 1 "any") (place 2)) = .err [("no_operator", 0)]
 #guard go (op .equal (nm 1 "any") (nm 2 "any")) = .a boolT
 #guard go (op .equal (place 1) (place 6)) = .a boolT
 #guard go (op .equal (nm 1 "target") (nm 2 "other")) = .a boolT
@@ -220,5 +220,32 @@ def none_ : Is := .err [("no_value", 0)]
 #guard go (.postfix (l 0) (.paren (l 1) (vector 2 [flt 5, flt 6])) [.subscript (l 7) (int 8)]) = .a fltT
 #guard go (.postfix (l 0) (nm 1 "other") [.subscript (l 2) (int 3)]) = .err [("not_iterable", 1)]
 #guard go (.postfix (l 0) (nm 1 "any") [.subscript (l 2) (int 3)]) = .err [("not_iterable", 1)]
+
+/-! ## What looks for an item compares it by `==` (§3.2.4) -/
+
+/-- `[...].m(as)` at the node 0, whose call is the node 41. -/
+def looks (es : List Expr) (m : String) (as : List Expr) : Expr := .postfix (l 0) (.array (l 40) es) [dot 42 m, call 41 (as.map arg)]
+
+-- Each item of a literal by itself, so they need no common type.
+#guard go (looks [int 3, str 4, nm 5 "any"] "has" [nm 6 "any"]) = .a boolT
+#guard go (looks [int 3, flt 4] "find" [int 5]) = .a intT
+#guard go (looks [int 3, flt 4] "find" [int 5, int 6]) = .a intT
+#guard go (looks [int 3, flt 4] "rfind" [int 5, int 6]) = .a intT
+#guard go (looks [int 3, flt 4] "count" [int 5]) = .a intT
+#guard go (looks [int 3, str 4] "erase" [nm 5 "any"]) = none_
+#guard go (looks [] "rfind" [str 5, int 6]) = .a intT
+#guard go (looks [int 3, str 4] "has" [int 5]) = .err [("no_operator", 4)]
+#guard go (looks [int 3] "find" [int 5, str 6]) = .err [("mismatch", 6)]
+#guard go (looks [int 3, null 4] "has" [int 5]) = .err [("no_operator", 4)]
+#guard go (looks [null 3, nm 4 "maybe"] "has" [null 5]) = .a boolT
+-- What is looked for keeps its type, and a literal gets that of the items.
+#guard go (meth "floats" "has" [int 4]) = .a boolT
+#guard go (meth "floats" "has" [nm 4 "any"]) = .a boolT
+#guard go (meth "floats" "has" [str 4]) = .err [("no_operator", 3)]
+#guard go (.postfix (l 0) (on2 1 "PackedInt32Array" [items 5 [int 6]]) [dot 7 "find", call 8 [arg (flt 9), arg (int 10)]]) = .a intT
+#guard go (.postfix (l 0) (on2 1 "PackedInt32Array" [items 5 [int 6]]) [dot 7 "count", call 8 [arg (str 9)]]) = .err [("no_operator", 8)]
+#guard go (op .in_ (flt 2) (on2 3 "PackedInt32Array" [items 6 [int 7]])) = .a boolT
+#guard go (op .in_ (int 2) (str 3)) = .err [("mismatch", 2)]
+#guard go (op .in_ (null 2) (.array (l 3) [null 4])) = .a boolT
 
 end Problems.Table.Operators
