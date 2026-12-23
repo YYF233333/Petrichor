@@ -21,7 +21,7 @@ def spelling : List String :=
     "E", "U", "make", "hp", "tool", "sig", "c", "Node2D", "PackedInt32Array",
     "has", "find", "rfind", "erase", "size", "k", "duplicate", "s",
     "position", "paused", "script", "_ready", "_process", "_get", "_own",
-    "Object", "RefCounted", "Resource", "Node", "Color", "get_class", "resource_name", "add_child", "is_stopped", "sample", "origin", "bsearch"]
+    "Object", "RefCounted", "Resource", "Node", "Color", "get_class", "free", "resource_name", "add_child", "is_stopped", "sample", "origin", "bsearch"]
 def id (s : String) : Types.NameId := .ofNat (spelling.idxOf s)
 def text (n : Types.NameId) : String := spelling[n.toNat]?.getD "?"
 
@@ -358,6 +358,7 @@ def superOf : Claims := { value := static, type := fun
 -- §2.2.2a What the engine's class has, and what a base has.
 #guard breaks { value := static } [[var "reference" (some (ty "int")) none]] == ["2.2.2a"]
 #guard breaks { value := static } [[func "reference" [] (ty "void") []]] == ["2.2.2a"]
+#guard breaks { value := static } [[var "free" (some (ty "int")) none]] == ["2.2.2a"]
 /-- A struct whose fields can have defaults. -/
 def structure_ (s : String) (fields : List (String × B Syntax.TypeExpr × Option (B Syntax.Expr))) : B Syntax.Item := do
   let (loc, list) := (← node, ← node)
@@ -400,7 +401,7 @@ def behind_ (through : Bool) : List String :=
 def alsoHas (base name : String) : List String :=
   breaks { value := static, type := fun s => if s == base then (.cls (.engine (id s)), .cls (.engine (id s)) []) else (.void, .void) }
     [[class_ (some "Inner") [func name [] (ty "void") []] (some (ty base))]]
-#guard [("Object", "get_class"), ("RefCounted", "reference"), ("Resource", "resource_name"), ("Node", "add_child"), ("Timer", "is_stopped"),
+#guard [("Object", "get_class"), ("Object", "free"), ("RefCounted", "reference"), ("Resource", "resource_name"), ("Node", "add_child"), ("Timer", "is_stopped"),
   ("Gradient", "sample")].all fun (base, name) => alsoHas base name == ["2.2.2a"] && alsoHas base "make" == []
 def bases : Claims := { value := static, type := fun
   | "Base" => (.cls (.script ⟨0, 1⟩), script 1)

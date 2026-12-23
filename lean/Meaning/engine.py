@@ -13,9 +13,11 @@ SLICE = ["Object", "RefCounted", "Resource", "Node", "Timer", "Gradient"]
 
 
 def names(c):
+    """`free` is a method of every object that the description does not have (6b1d992 core/object/object.cpp:1990)."""
+    own = {"free"} if c["name"] == "Object" else set()
     enums = [n for e in c.get("enums", []) for n in [e["name"], *(v["name"] for v in e["values"])]]
     return sorted({x["name"] for k in ("methods", "properties", "signals", "constants", "members") for x in c.get(k, [])
-                   if not x.get("is_virtual")} | set(enums))
+                   if not x.get("is_virtual")} | set(enums) | own)
 
 
 api = json.load(open(sys.argv[1], encoding="utf-8"))
