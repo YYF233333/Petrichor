@@ -35,7 +35,7 @@ clause "3.5.1c" "806f76875ac9"
 | "左移补零，右移算术" : fact Bits
 
 clause "3.5.1d" "b5e8a3e74d4f"
-| "**严格布尔条件与逻辑**" : worded "take a number, a container or an object for a truth value, as GDScript does" "func f(n: Node?) -> void:\n\tif n:\n\t\tprint(n)" unlike TruthOfAnything
+| "**严格布尔条件与逻辑**" : worded "take a number, a container or an object for a truth value, as GDScript does" "func f(n: Node?) -> void:\n\tif n:\n\t\tprint(n)" unlike TruthOfAnything TruthOfFreed
 
 clause "3.5.1e" "e98a18e0375c"
 | "**相等、大小与包含**" : names

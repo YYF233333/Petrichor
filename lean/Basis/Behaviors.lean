@@ -4,6 +4,7 @@ import Basis.EngineConvert
 import Basis.EngineAble
 import Basis.EngineInfer
 import Basis.EngineOps
+import Basis.EngineMatch
 import Basis.EngineConstruct
 
 /-
@@ -300,9 +301,9 @@ behavior BitOperators "位运算只收整数和枚举，右移时符号跟着走
   open "只在 64 位 Windows 上问过，超出范围的移位在 C++ 里没有定义。常量写负的位数编译报错，没有放进脚本。"
   upstream "未查。"
 
-behavior TruthOfAnything "条件里什么都能写：`0`、空数组、空字符串和 `null` 算假，`5` 算真。"
-  shown by TruthOfAnything
-  open "没有问已释放的对象、空字典和 `Vector2()`。"
+behavior TruthOfAnything "条件里什么都能写：`0`、空数组、空字符串、`null` 和已释放的对象算假，`5` 算真。"
+  shown by TruthOfAnything TruthOfFreed
+  open "没有问空字典和 `Vector2()`。"
   upstream "未查。"
 
 behavior VariantOperators "`Variant` 可以直接参与运算、比较和下标，运行时才看里面的值，合不上就报错并中止。"
@@ -315,9 +316,9 @@ behavior EqualValues "整数与小数比较时，整数先转成小数，所以 
   open "没有问 `Vector2` 与 `Vector2i`。"
   upstream "未查。"
 
-behavior EqualReferences "两个对象是同一个才相等，写明的类型不相干也能比。都已释放的两个对象相等，也都等于 `null`。`Callable` 要同一个对象的同一个方法才相等。"
-  shown by ObjectsEqual ClassesApart FreedEqual FunctionsEqual
-  open "一个活着、一个已释放的没有问。"
+behavior EqualReferences "两个对象是同一个才相等，写明的类型不相干也能比。都已释放的两个对象相等，也都等于 `null`，但不等于还活着的对象。`Callable` 要同一个对象的同一个方法才相等。"
+  shown by ObjectsEqual ClassesApart FreedEqual FreedBesideAlive FunctionsEqual
+  open "两段一样的 lambda 不相等，没有放进脚本。"
   upstream "未查。"
 
 behavior EqualNull "什么类型都能与 `null` 比较，从不为空的 `int` 也可以，结果是假。"
@@ -343,6 +344,28 @@ behavior InOperator "`x in 字典` 按键的种类找，`1` 找不到 `1.0`，�
 behavior TextOperators "两段文本相加得到 `String`。`%` 右边是普通数组时逐项填入，是 `PackedInt32Array` 时只算一项。项数对不上时打印错误，给出没有填过的原文，函数继续执行。"
   shown by Concat Formats FormatShort FormatLong
   open "`%d` 收到字符串时会怎样，没有放进脚本。"
+  upstream "未查。"
+
+/-! ## `match` -/
+
+behavior MatchValues "`match` 的值要种类相同才算对上：`1.0` 对不上 `1`，字符串对得上同文的 `StringName`，NAN 对不上 NAN，已释放的对象对不上 `null`。写变量名时，用它当时的值来比。没有分支对上就什么也不做。"
+  shown by MatchNone MatchKinds MatchFloatByInt MatchVariable MatchNoNumber MatchFreed
+  open "`Vector2` 和对象没有问。"
+  upstream "未查。"
+
+behavior MatchBinds "`var x` 收下任何值，包括 `null`，`when` 里可以用它。一个分支用逗号写几种样子时，不能带 `var x`。名字不能与外面的变量相同。"
+  shown by MatchNull MatchGuard MatchBindOr MatchShadow
+  open "没有问同一个分支里写两次 `var x`。"
+  upstream "未查。"
+
+behavior MatchContainers "`[1, 2]` 要项数相同，末尾写 `..` 就只看前面几项，里面还能再写一层。带类型的数组一样，`PackedInt32Array` 对不上。`{\"a\": 1}` 要键的个数相同，末尾写 `..` 就只看写出的键，只写键就只问有没有。同一个键写两次算两个，只有一项的字典就对不上，末尾写了 `..` 也一样。"
+  shown by MatchArray MatchTyped MatchPacked MatchWithin MatchDictionary MatchKeyTwice
+  open "只试了整数的项和字符串的键。"
+  upstream "未查。"
+
+behavior MatchNotCounted "Godot 不数分支够不够：`true` 和 `false` 都写了，或枚举的每一项都写了，它仍认为可能一个也对不上。少写一项也不提醒。只有 `_` 或 `var x` 算全部收下，`[..]` 不算。写在 `_` 后面的分支不报错，永远轮不到。"
+  shown by MatchTruthValues MatchEnumCases MatchMissing MatchElse MatchOpenAll MatchAfterAll
+  open "后面的分支有没有警告，没有看。"
   upstream "未查。"
 
 /-! ## 重写 -/

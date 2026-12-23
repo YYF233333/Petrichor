@@ -21,6 +21,7 @@ asked BitsOfFloat : "static func g(x: float): return x & 1\n" => "refused" sayin
 asked ShiftBeyond : "static func f():\n\tvar one := 1\n\tvar all := 64\n\tvar back := -1\n\treturn [one << all, one << back, one >> all]\n" => "[1, -9223372036854775808, 1]"
 /-- A number is true unless it is 0, and a container, a text and an object unless they are empty. -/
 asked TruthOfAnything : "static func f():\n\tvar n := 5\n\tvar xs := []\n\tvar s := \"\"\n\tvar o: Node = null\n\treturn [1 if n else 0, 1 if xs else 0, 1 if s else 0, 1 if o else 0, not n, n and true]\n" => "[1, 0, 0, 0, false, true]"
+asked TruthOfFreed : "static func f():\n\tvar n := Node.new()\n\tn.free()\n\treturn 1 if n else 0\n" => "0"
 /-- A `Variant` goes into every operator, and what is in it is looked at then. -/
 asked VariantInOperators : "static func g(v: Variant): return [v + 1, v < 2, v[0] if v is Array else 0]\nstatic func f(): return g(1)\n" => "[2, true, 0]"
 asked VariantNotFit : "static func g(v: Variant): return v + 1\nstatic func f(): return g(\"a\")\n" => "fails" saying "1: Invalid operands 'String' and 'int' in operator '+'."
@@ -40,6 +41,8 @@ asked ObjectsEqual : "static func f():\n\tvar a := Node2D.new()\n\tvar b: Node =
 asked ClassesApart : "static func g(a: Node2D, b: Control): return a == b\n" => "compiles"
 /-- Freed objects are equal to each other and to `null`. -/
 asked FreedEqual : "static func f():\n\tvar a := Node.new()\n\tvar b := Node.new()\n\tvar alive := a == b\n\ta.free()\n\tb.free()\n\treturn [alive, a == b, a == null]\n" => "[false, true, true]"
+/-- And not to one that is there. -/
+asked FreedBesideAlive : "static func f():\n\tvar a := Node.new()\n\tvar b := Node.new()\n\ta.free()\n\tvar r := [a == b, b == null]\n\tb.free()\n\treturn r\n" => "[false, false]"
 /-- By what is in them: 1 is 1.0, and a text its name. -/
 asked VariantsEqual : "static func f():\n\tvar v: Variant = 1\n\tvar w: Variant = 1.0\n\tvar s: Variant = \"a\"\n\tvar n: Variant = &\"a\"\n\treturn [v == w, s == n, v == null, v == 1]\n" => "[true, true, false, true]"
 /-- Of two kinds that have nothing to do with each other it does not say `false`. -/
