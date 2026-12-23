@@ -1,0 +1,79 @@
+#include "exec/function.h"
+
+#include <algorithm>
+
+namespace petrichor::exec {
+
+Slot make_function(const FunctionSite &p_site, const Slot *p_bound) {
+	Function *f = new Function;
+	f->image = p_site.image->shared_from_this();
+	f->site = &p_site;
+	size_t width = 0;
+	for (const TypeRecord *type : p_site.bound) {
+		width += type->width;
+	}
+	f->bound.assign(p_bound, p_bound + width);
+	return Slot(uintptr_t(f));
+}
+
+bool hold_function(const TypeRecord &, const Slot *p_from, Slot *r_to) {
+	function_of(p_from[0]).holds.fetch_add(1, std::memory_order_relaxed);
+	r_to[0] = p_from[0];
+	return true;
+}
+
+void drop_function(const TypeRecord &, Slot *p_value) {
+	Function *f = &function_of(p_value[0]);
+	if (f->holds.fetch_sub(1, std::memory_order_acq_rel) != 1) {
+		return;
+	}
+	if (f->site->kind == FunctionSite::CLOSURE) {
+		// The last one captured goes first (spec §4.3.1).
+		const std::vector<const TypeRecord *> &types = f->site->bound;
+		Slot *at = f->bound.data() + f->bound.size();
+		for (size_t i = types.size(); i-- > 0;) {
+			at -= types[i]->width;
+			if (types[i]->drop) {
+				types[i]->drop(*types[i], at);
+			}
+		}
+	}
+	delete f;
+}
+
+bool same_function(Slot p_a, Slot p_b) {
+	const Function &a = function_of(p_a), &b = function_of(p_b);
+	return &a == &b || (a.site->kind != FunctionSite::CLOSURE && a.site->kind == b.site->kind && a.image == b.image && a.site->entry == b.site->entry && a.bound == b.bound);
+}
+
+uint64_t hash_function(Slot p_value) {
+	const Function &f = function_of(p_value);
+	if (f.site->kind == FunctionSite::CLOSURE) {
+		return p_value;
+	}
+	uint64_t hash = uint64_t(uintptr_t(f.image.get())) + f.site->entry;
+	for (Slot slot : f.bound) {
+		hash = (hash ^ slot) * 0x100000001b3; // FNV-1a's prime.
+	}
+	return hash;
+}
+
+const BindingRef *receiver_of(Slot p_function) {
+	const Function &f = function_of(p_function);
+	return f.site->kind == FunctionSite::METHOD ? reinterpret_cast<const BindingRef *>(f.bound.data()) : nullptr;
+}
+
+Outcome run_function(Thread &p_thread, Slot p_function, const Slot *p_args) {
+	const Function &f = function_of(p_function);
+	const EntryInfo &entry = f.image->entry(f.site->entry);
+	std::vector<Slot> args(p_args, p_args + width::CTX);
+	args.insert(args.end(), f.bound.begin(), f.bound.end());
+	const Slot *given = p_args + width::CTX;
+	for (size_t i = 1 + f.site->bound.size(); i < entry.param_widths.size(); i++) {
+		args.insert(args.end(), given, given + entry.param_widths[i]);
+		given += entry.param_widths[i];
+	}
+	return run_sync(p_thread, *f.image, f.site->entry, args.data());
+}
+
+} // namespace petrichor::exec
