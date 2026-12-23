@@ -123,7 +123,7 @@ theorem step_atom {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
       | lit l =>
         obtain ⟨hl, rfl⟩ := hres
         obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hl
-        refine ⟨{ v := w }, by simp [evalAtomE, hw], ?_, ?_, ?_⟩
+        refine ⟨{ v := w, image := true }, by simp [evalAtomE, hw], ?_, ?_, ?_, fun _ _ => .inl rfl⟩
         · simp [evalAtom, hw]
         · intro t ht; cases ht
         · intro z hz; cases hz
@@ -144,6 +144,8 @@ theorem step_atom {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
               todo := fun _ _ h => by cases h
               vals := M.vals
               ledger := M.ledger
+              lent := M.lent
+              loans := M.loans
               tags := M.tags
               envTags := M.envTags
               kontTags := M.kontTags

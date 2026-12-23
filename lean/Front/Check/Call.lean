@@ -185,11 +185,16 @@ def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (args : List Engine.
     | some on => match ← look (.type on) with
       | t => ofEntries c n (Builtin.methods t.ty x) (some t.ty) given
     | none =>
+      if let some w := wrapOf x then
+        if given != 1 then .refuse (.argCount 1 (some 1) given) (c.at_ n)
+        return { target := .wrap w, params := [.void], least := 1, result := .void, waits := true }
       if x = Front.Word.preload then ofEntries c n (← Engine.preload c args).toList none given
       else ofEntries c n (Builtin.called x given (← Engine.aroundCalled x args)) none given (x = Front.Word.len)
   | .host _ _ (.method _) => missing c n "engine"
   | _ => value
 where
+  wrapOf (x : NameId) : Option Wrap :=
+    if x = Front.Word.Some then some .some else if x = Front.Word.Ok then some .ok else if x = Front.Word.Err then some .err else none
   /-- With one argument the language encodes it (§3.1.2). The others are the engine's own. -/
   bare (b : Builtin) (given : Nat) : Judge St Callee := do
     if given = 1 then ofEntries c n (Builtin.explicit (.builtin b)) none given
@@ -356,26 +361,46 @@ def ofPacked (ss : List Shape) (ks : List Choice.Candidate) : List Choice.Candid
     | same => same
   | _ => ks
 
-/-- The call of the signature that takes the arguments best, at the types that they tell. `on`
-is the node of the value before the dot, the first operand of each. -/
-def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
-  Step.parts n (on.toList ++ args.map (·.node)) (α := Operator.Ready)
-    (fun ss => do
-      let k ← look (.callee n)
-      let .oneOf es := k.target | .stop (.syntax n)
-      let recv ← match on with
-        | some on => (some ·.ty) <$> look (.type on)
-        | none => pure none
-      let ks ← candidates c n recv (ss.drop on.toList.length) es
-      Operator.ready c n ss (← Choice.choose c.where_ n (ofPacked ss (ks.map (·.bare ss))) ss))
-    fun _ _ a ps => a.run c n ps
+/-- The one of these signatures that takes the operands `ss` of the call `n` best, at the types that
+they tell. `on` is the node of the value before the dot, the first operand of each. -/
+def choice (c : Cx) (n : UInt32) (on : Option UInt32) (es : Judge St (List Builtin.Entry)) (ss : List Shape) : Judge St ((t : View) × Operator.Ready ss t) := do
+  let es ← es
+  let recv ← match on with
+    | some on => (some ·.ty) <$> look (.type on)
+    | none => pure none
+  let ks ← candidates c n recv (ss.drop on.toList.length) es
+  Operator.ready c n ss (← Choice.choose c.where_ n (ofPacked ss (ks.map (·.bare ss))) ss)
+
+/-- The call of that signature. -/
+def among (c : Cx) (n : UInt32) (on : Option UInt32) (args : List UInt32) (es : Judge St (List Builtin.Entry)) : Step :=
+  Step.parts n (on.toList ++ args) (α := Operator.Ready) (choice c n on es) fun _ _ a ps => a.run c n ps
+
+/-- The signatures that the callee has. -/
+def entries (n : UInt32) : Judge St (List Builtin.Entry) := do
+  let .oneOf es := (← look (.callee n)).target | .stop (.syntax n)
+  return es
+
+/-- The call of the signature that takes the arguments best. -/
+def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step := among c n on (args.map (·.node)) (entries n)
+
+/-- `Some(x)` and its kin, which wait for their type. -/
+def wrapped (w : Wrap) (n e : UInt32) : Step :=
+  match w with
+  | .some => .wraps n e (.some n) .some
+  | .ok => .wraps n e (.ok n) .ok
+  | .err => .wraps n e (.err n) .err
 
 /-- The call itself, once its arguments have run. -/
 def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
-  .by_ n n (fun k => if k.waits then chosen c n on args else written c n on args) fun k {v s r} h => by
+  .by_ n n (fun k => match k.target with
+      | .wrap w => wrapped w n ((args.head?.map (·.node)).getD n)
+      | _ => if k.waits then chosen c n on args else written c n on args) fun k {v s r} h => by
     split
-    · exact Step.only_parts _ _ _ _ h
-    · simp only [written]
-      exact Step.only_wrote h (Step.wrote_form n s _ _)
+    · rename_i w _
+      cases w <;> exact Step.only_wraps _ _ _ _ h
+    · split
+      · exact Step.only_parts _ _ _ _ h
+      · simp only [written]
+        exact Step.only_wrote h (Step.wrote_form n s _ _)
 
 end Check.Call

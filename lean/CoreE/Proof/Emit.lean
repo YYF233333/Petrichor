@@ -252,6 +252,10 @@ theorem reserve_new {b : BlockId} (hs : s.Ok) (h : reserve hint s = .ok (b, t)) 
     · exact hs.recs i r hr
 
 /-- `openBlock` reserves a block and numbers its payload's variables. -/
+theorem WF.passed {c : Cfg} {s : GS} (hw : WF c s) : WF c.passed s :=
+  ⟨fun v hv => hw.kept v ((List.mem_append.mp hv).elim (fun h => List.mem_append_left _ (passed_live h)) (List.mem_append_right _)),
+    hw.joins, hw.held, hw.outs⟩
+
 structure Opens (s t : GS) (ob : Opened) (ts : List TyId) : Prop where
   mid : ∃ r, NewBlock s r ob.block ∧ NewVars r t ob.payload ts
   params : ob.params = ob.payload.map fun x => (x, t.T x)

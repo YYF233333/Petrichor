@@ -68,7 +68,7 @@ struct Built {
 	std::vector<Span> objects;
 	std::map<std::pair<uint32_t, std::string>, Span> given;
 	std::vector<std::pair<Span, Span>> connections;
-	std::vector<Span> uses;
+	std::vector<std::pair<FilePtr, Span>> uses; // Also in the file of an animation.
 };
 
 // What the rest of the project gives. `file` is null while the engine has to read one.

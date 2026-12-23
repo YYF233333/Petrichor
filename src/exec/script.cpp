@@ -20,25 +20,16 @@ std::string show_object(uint64_t p_id) {
 	return (p_id & COUNTED ? "ref" : "obj") + std::to_string(p_id & ~COUNTED);
 }
 
+// As CoreK.Value.show writes the value.
 std::string show(const Image &p_image, TyId p_type, const Slot *p_slots) {
-	TyId inner = NO_TYPE;
-	switch (p_image.kind(p_type, inner)) {
+	const Form &f = p_image.form(p_type);
+	switch (f.kind) {
 		case ValueKind::INT:
 			return std::to_string(int64_t(p_slots[0]));
-		case ValueKind::BOOL:
-			return p_slots[0] ? "true" : "false";
-		// An engine object's second slot is not read.
-		case ValueKind::OBJECT:
-			return show_object(p_slots[0]);
 		case ValueKind::TASK:
 			return "#" + std::to_string(p_slots[0]);
-		// An object and the binding the reference carries: obj1@1.
-		case ValueKind::BINDING:
-			return show_object(p_slots[0]) + "@" + std::to_string(p_slots[1]);
 		case ValueKind::CTX:
 			return (p_slots[1] ? "run" : "sync") + std::to_string(p_slots[0]);
-		case ValueKind::TUPLE:
-			return p_image.width(p_type) == 0 ? "()" : "?";
 		case ValueKind::FAULT:
 			return "fault" + std::to_string(p_slots[0]);
 		case ValueKind::REASON:
@@ -47,22 +38,66 @@ std::string show(const Image &p_image, TyId p_type, const Slot *p_slots) {
 			return "site";
 		case ValueKind::TICKET:
 			return "ticket" + std::to_string(p_slots[0]);
-		case ValueKind::EMPTY_PLUS:
-			return p_slots[p_image.width(inner)] ? "Full(" + show(p_image, inner, p_slots) + ")" : "Empty";
 		default:
 			break;
 	}
-	return "?";
+	if (f.cases.empty()) {
+		switch (f.kind) {
+			// An engine object's second slot is not read.
+			case ValueKind::OBJECT:
+				return show_object(p_slots[0]);
+			// An object and the binding the reference carries: obj1@1.
+			case ValueKind::BINDING:
+				return show_object(p_slots[0]) + "@" + std::to_string(p_slots[1]);
+			default:
+				return "?";
+		}
+	}
+	const Case &c = f.case_of(p_slots);
+	std::string text = f.kind == ValueKind::TUPLE ? "" : c.tag;
+	if (!c.parts.empty() || f.kind == ValueKind::TUPLE) {
+		text += "(";
+		for (const Part &part : c.parts) {
+			text += (&part == &c.parts[0] ? "" : ", ") + show(p_image, part.type, p_slots + part.offset);
+		}
+		text += ")";
+	}
+	return text;
+}
+
+// The slots of a value that its form reads, 0 for the others: what is equal
+// where the values are.
+void clean(const Image &p_image, TyId p_type, const Slot *p_slots, Slot *r_out) {
+	const Form &f = p_image.form(p_type);
+	if (f.cases.empty() || f.kind == ValueKind::CTX) {
+		std::copy(p_slots, p_slots + f.width, r_out);
+		if (f.kind == ValueKind::OBJECT) {
+			r_out[1] = 0; // What a view left there.
+		}
+		return;
+	}
+	std::fill(r_out, r_out + f.width, Slot(0));
+	if (f.tagged) {
+		r_out[f.tag] = p_slots[f.tag];
+	}
+	for (const Part &part : f.case_of(p_slots).parts) {
+		clean(p_image, part.type, p_slots + part.offset, r_out + part.offset);
+	}
 }
 
 // What a value of the type has to release: CoreK.Value.tokens.
 void tokens(const Image &p_image, TyId p_type, const Slot *p_slots, std::vector<std::string> &r_out) {
-	TyId inner = NO_TYPE;
-	const ValueKind kind = p_image.kind(p_type, inner);
-	if (kind == ValueKind::TASK || ((kind == ValueKind::OBJECT || kind == ValueKind::BINDING) && p_slots[0] & COUNTED)) {
-		r_out.push_back(kind == ValueKind::TASK ? show(p_image, p_type, p_slots) : show_object(p_slots[0]));
-	} else if (kind == ValueKind::EMPTY_PLUS && p_slots[p_image.width(inner)]) {
-		tokens(p_image, inner, p_slots, r_out);
+	const Form &f = p_image.form(p_type);
+	if (f.kind == ValueKind::TASK) {
+		r_out.push_back(show(p_image, p_type, p_slots));
+	} else if (f.cases.empty() && (f.kind == ValueKind::OBJECT || f.kind == ValueKind::BINDING)) {
+		if (p_slots[0] & COUNTED) {
+			r_out.push_back(show_object(p_slots[0]));
+		}
+	} else if (!f.cases.empty() && f.kind != ValueKind::CTX) {
+		for (const Part &part : f.case_of(p_slots).parts) {
+			tokens(p_image, part.type, p_slots + part.offset, r_out);
+		}
 	}
 }
 
@@ -83,101 +118,134 @@ bool parse_object(const std::string &p_text, uint64_t &r_id) {
 	return true;
 }
 
-// A value of the type, written as Lean shows it, appended to `r_out`.
+// The items between the commas that no bracket encloses.
+std::vector<std::string> items(const std::string &p_text) {
+	std::vector<std::string> out;
+	int depth = 0;
+	size_t start = 0;
+	for (size_t i = 0; i < p_text.size(); i++) {
+		depth += p_text[i] == '(' ? 1 : (p_text[i] == ')' ? -1 : 0);
+		if (p_text[i] == ',' && depth == 0) {
+			out.push_back(p_text.substr(start, i - start));
+			start = i + 1;
+		}
+	}
+	if (!p_text.empty()) {
+		out.push_back(p_text.substr(start));
+	}
+	return out;
+}
+
+// A value of the type, written as Lean shows it but without blanks, appended
+// to `r_out`.
 bool parse_value(const Image &p_image, TyId p_type, const std::string &p_text, std::vector<Slot> &r_out) {
-	TyId inner = NO_TYPE;
+	const Form &f = p_image.form(p_type);
 	int64_t n = 0;
-	const auto prefixed = [&](const char *p_prefix) {
+	const auto one = [&](const char *p_prefix) {
 		const size_t len = std::char_traits<char>::length(p_prefix);
-		return p_text.compare(0, len, p_prefix) == 0 && number(p_text, len, n);
-	};
-	switch (p_image.kind(p_type, inner)) {
-		case ValueKind::INT:
-			if (!number(p_text, 0, n)) {
-				return false;
-			}
-			break;
-		case ValueKind::BOOL:
-			if (p_text != "true" && p_text != "false") {
-				return false;
-			}
-			n = p_text == "true";
-			break;
-		case ValueKind::TASK:
-			if (!prefixed("#")) {
-				return false;
-			}
-			break;
-		case ValueKind::OBJECT: {
-			uint64_t id = 0;
-			if (!parse_object(p_text, id)) {
-				return false;
-			}
-			r_out.push_back(Slot(id));
-			r_out.resize(r_out.size() + p_image.width(p_type) - 1);
-			return true;
-		}
-		case ValueKind::BINDING: {
-			const size_t at = p_text.find('@');
-			uint64_t id = 0;
-			int64_t b = 0;
-			if (at == std::string::npos || !parse_object(p_text.substr(0, at), id) || !number(p_text, at + 1, b)) {
-				return false;
-			}
-			r_out.push_back(Slot(id));
-			r_out.push_back(Slot(b));
-			return true;
-		}
-		case ValueKind::CTX:
-			if (prefixed("sync") || prefixed("run")) {
-				r_out.push_back(Slot(n));
-				r_out.push_back(p_text[0] == 'r');
-				return true;
-			}
+		if (p_text.compare(0, len, p_prefix) != 0 || !number(p_text, len, n)) {
 			return false;
-		case ValueKind::TUPLE:
-			return p_image.width(p_type) == 0 && p_text == "()";
+		}
+		r_out.push_back(Slot(n));
+		return true;
+	};
+	switch (f.kind) {
+		case ValueKind::INT:
+			return one("");
+		case ValueKind::TASK:
+			return one("#");
 		case ValueKind::FAULT:
-			if (!prefixed("fault")) {
-				return false;
-			}
-			break;
+			return one("fault");
 		case ValueKind::REASON:
-			if (!prefixed("reason")) {
-				return false;
-			}
-			break;
-		case ValueKind::SITE:
-			if (p_text != "site") {
-				return false;
-			}
-			break;
+			return one("reason");
 		case ValueKind::TICKET:
-			if (!prefixed("ticket")) {
+			return one("ticket");
+		case ValueKind::SITE:
+			r_out.push_back(0);
+			return p_text == "site";
+		case ValueKind::CTX: {
+			const bool run = p_text[0] == 'r';
+			if (!one(run ? "run" : "sync")) {
 				return false;
 			}
-			break;
-		case ValueKind::EMPTY_PLUS: {
-			const uint32_t w = p_image.width(inner);
-			if (p_text == "Empty") {
-				r_out.insert(r_out.end(), w, 0);
-				r_out.push_back(0);
-				return true;
-			}
-			if (p_text.size() < 6 || p_text.compare(0, 5, "Full(") != 0 || p_text.back() != ')') {
-				return false;
-			}
-			if (!parse_value(p_image, inner, p_text.substr(5, p_text.size() - 6), r_out)) {
-				return false;
-			}
-			r_out.push_back(1);
+			r_out.push_back(run);
 			return true;
 		}
 		default:
-			return false;
+			break;
 	}
-	r_out.push_back(Slot(n));
+	if (f.cases.empty()) {
+		const size_t at = f.kind == ValueKind::BINDING ? p_text.find('@') : p_text.size();
+		uint64_t id = 0;
+		if ((f.kind != ValueKind::OBJECT && f.kind != ValueKind::BINDING) || at == std::string::npos || !parse_object(p_text.substr(0, at), id) || (at < p_text.size() && !number(p_text, at + 1, n))) {
+			return false;
+		}
+		r_out.push_back(Slot(id));
+		r_out.push_back(Slot(n));
+		return true;
+	}
+	const size_t open = std::min(p_text.find('('), p_text.size());
+	const Case *c = f.find(f.kind == ValueKind::TUPLE ? "fields" : p_text.substr(0, open));
+	std::vector<std::string> parts;
+	if (open < p_text.size()) {
+		if (p_text.back() != ')') {
+			return false;
+		}
+		parts = items(p_text.substr(open + 1, p_text.size() - open - 2));
+	}
+	if (!c || (f.kind == ValueKind::TUPLE && open != 0) || parts.size() != c->parts.size()) {
+		return false;
+	}
+	std::vector<Slot> value;
+	for (size_t i = 0; i < parts.size(); i++) {
+		if (!parse_value(p_image, c->parts[i].type, parts[i], value)) {
+			return false;
+		}
+	}
+	value.resize(f.width);
+	if (f.tagged) {
+		value[f.tag] = Slot(c->value);
+	}
+	r_out.insert(r_out.end(), value.begin(), value.end());
 	return true;
+}
+
+std::string join(const std::vector<std::string> &p_items, const char *p_sep) {
+	std::string out;
+	for (size_t i = 0; i < p_items.size(); i++) {
+		out += (i ? p_sep : "") + p_items[i];
+	}
+	return out;
+}
+
+// A value of the type at random, as parse_value reads it. Each object is
+// another one, so that a value in the wrong place shows.
+std::string any_value(const Image &p_image, TyId p_type, std::mt19937_64 &r_random, int &r_objects) {
+	const Form &f = p_image.form(p_type);
+	if (f.cases.empty()) {
+		switch (f.kind) {
+			case ValueKind::INT:
+				return r_random() % 8 ? std::to_string(int(r_random() % 16) - 5) : std::to_string(int64_t(r_random()));
+			case ValueKind::OBJECT:
+				return "ref" + std::to_string(++r_objects);
+			case ValueKind::BINDING:
+				return "ref" + std::to_string(++r_objects) + "@1";
+			case ValueKind::FAULT:
+				return "fault" + std::to_string(r_random() % 9);
+			default:
+				return "";
+		}
+	}
+	const Case &c = f.cases[r_random() % f.cases.size()];
+	std::string text = f.kind == ValueKind::TUPLE ? "" : c.tag;
+	if (!c.parts.empty() || f.kind == ValueKind::TUPLE) {
+		std::vector<std::string> parts;
+		for (const Part &part : c.parts) {
+			parts.push_back(any_value(p_image, part.type, r_random, r_objects));
+		}
+		text += "(" + join(parts, ",") + ")";
+	}
+	return text;
 }
 
 std::vector<std::string> words(const std::string &p_text) {
@@ -189,17 +257,12 @@ std::vector<std::string> words(const std::string &p_text) {
 	return out;
 }
 
-std::string join(const std::vector<std::string> &p_items, const char *p_sep) {
-	std::string out;
-	for (size_t i = 0; i < p_items.size(); i++) {
-		out += (i ? p_sep : "") + p_items[i];
-	}
-	return out;
-}
-
 std::string list(const std::vector<std::string> &p_items) {
 	return "[" + join(p_items, ", ") + "]";
 }
+
+// A random run that asks more is left waiting, as Lean's then is.
+constexpr size_t MAX_RANDOM_ANSWERS = 300;
 
 class ScriptHost : public Host {
 public:
@@ -215,6 +278,10 @@ public:
 	std::map<Key, std::vector<Slot>> store;
 	std::deque<std::string> answers;
 	std::string error;
+	// Where it answers at random: its answers so far, as lines of a script.
+	std::mt19937_64 *random = nullptr;
+	int objects = 0;
+	std::vector<std::string> given;
 
 	bool bind_storage(const Image &p_image, uint32_t p_storage, StorageFns &r_fns, std::string &) override {
 		image = &p_image;
@@ -244,14 +311,10 @@ public:
 	Key key(uint32_t p_storage, const Slot *p_key) const {
 		Key k{ p_storage, {} };
 		for (TyId t : storage(p_storage).locators) {
-			const uint32_t w = image->width(t);
-			k.second.insert(k.second.end(), p_key, p_key + w);
-			p_key += w;
-			// What a view left there is no part of an engine object.
-			TyId inner = NO_TYPE;
-			if (image->kind(t, inner) == ValueKind::OBJECT) {
-				k.second.back() = 0;
-			}
+			const size_t at = k.second.size();
+			k.second.resize(at + image->width(t));
+			clean(*image, t, p_key, k.second.data() + at);
+			p_key += image->width(t);
 		}
 		return k;
 	}
@@ -314,16 +377,7 @@ public:
 			if (image->str(p.storages[i].name) != name) {
 				continue;
 			}
-			std::vector<std::string> keys;
-			std::string inner = p_text.substr(open + 1, close - open - 1);
-			for (size_t at = 0; !inner.empty();) {
-				const size_t comma = inner.find(',', at);
-				keys.push_back(inner.substr(at, comma - at));
-				if (comma == std::string::npos) {
-					break;
-				}
-				at = comma + 1;
-			}
+			const std::vector<std::string> keys = items(p_text.substr(open + 1, close - open - 1));
 			const Storage &st = p.storages[i];
 			Key k{ i, {} };
 			std::vector<Slot> value;
@@ -387,6 +441,15 @@ public:
 			p_args += h.image->width(t);
 		}
 		std::vector<std::string> w;
+		if (h.random && h.given.size() < MAX_RANDOM_ANSWERS) {
+			const size_t i = size_t((*h.random)() % r.replies.size());
+			std::string answer = "reply " + std::to_string(i);
+			for (TyId t : r.replies[i].payload) {
+				answer += " " + any_value(*h.image, t, *h.random, h.objects);
+			}
+			h.given.push_back(answer);
+			h.answers.push_back(answer);
+		}
 		if (!h.next("reply", w)) {
 			return NO_ANSWER;
 		}
@@ -460,13 +523,10 @@ bool parse_cases(const std::string &p_text, std::vector<ScriptCase> &r_cases, st
 	return true;
 }
 
-std::string run_case(const ScriptCase &p_case, const uint8_t *p_artifact, size_t p_size) {
-	ScriptHost host;
-	LoadError error;
-	std::shared_ptr<const Image> image = load(p_artifact, p_size, host, false, error);
-	if (!image) {
-		return "does not load: " + error.detail;
-	}
+namespace {
+
+// Runs a case on the image whose rows `host` has bound.
+std::string run_on(const ScriptCase &p_case, const std::shared_ptr<const Image> &image, ScriptHost &host) {
 	host.image = image.get();
 	const int32_t entry = image->find_entry(p_case.entry);
 	if (entry < 0) {
@@ -561,6 +621,41 @@ std::string run_case(const ScriptCase &p_case, const uint8_t *p_artifact, size_t
 		return status;
 	}
 	return join(host.events, "; ") + " => " + status;
+}
+
+} // namespace
+
+std::string run_case(const ScriptCase &p_case, const uint8_t *p_artifact, size_t p_size) {
+	ScriptHost host;
+	LoadError error;
+	const std::shared_ptr<const Image> image = load(p_artifact, p_size, host, false, error);
+	return image ? run_on(p_case, image, host) : "does not load: " + error.detail;
+}
+
+std::string random_cases(const std::string &p_program, const uint8_t *p_artifact, size_t p_size, std::mt19937_64 &r_random, std::string &r_error) {
+	ScriptHost host;
+	LoadError error;
+	const std::shared_ptr<const Image> image = load(p_artifact, p_size, host, true, error);
+	if (!image) {
+		r_error = p_program + " does not load: " + error.detail;
+		return "";
+	}
+	host.random = &r_random;
+	std::string out;
+	for (const Entry &e : image->program().entries) {
+		host.objects = 0;
+		host.events.clear();
+		host.given.clear();
+		ScriptCase c{ p_program, image->str(e.name), {}, {}, {}, {}, true, 0 };
+		for (const auto &[x, type] : e.blocks[0].params) {
+			c.args.push_back(any_value(*image, type, r_random, host.objects));
+		}
+		const std::string result = run_on(c, image, host);
+		std::vector<std::string> lines{ "case " + p_program + " " + c.entry + " " + join(c.args, " ") };
+		lines.insert(lines.end(), host.given.begin(), host.given.end());
+		out += join(lines, "\n") + "\nexpect " + result + "\n\n";
+	}
+	return out;
 }
 
 } // namespace petrichor::exec

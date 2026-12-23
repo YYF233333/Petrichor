@@ -1,7 +1,7 @@
 name: Fast CI
 
 # Not for a push that changes only Markdown, which no job here reads but the
-# tour that linux_smoke checks, or only what the Lean workflow builds. The
+# tour that linux_smoke checks, or only proofs and examples in lean/. The
 # build compiles the primitives of lean/Ops, with the Lean that the package
 # names, encodes the Core-K programs of the tests with lean/CoreK, runs
 # tests/exec/runs.txt on Lean's semantics of Core-K (corek-trace) and links
@@ -15,26 +15,10 @@ on:
       - "**"
       - "!**.md"
       - "docs/tour*.md"
-      - "!lean/**"
-      - "lean/Ops/**"
-      - "lean/Ops.lean"
-      - "lean/lakefile.toml"
-      - "lean/lake-manifest.json"
-      - "lean/lean-toolchain"
-      # The executor's artifact format and its tests (SConstruct): the syntax,
-      # its text and the checker, corek-trace, coree-test, which checks the
-      # stored lowerings, and Admit with admit, each with the modules it
-      # imports (format_gen.lean_files).
-      - "lean/CoreK/**"
-      - "lean/CoreE/**"
-      - "lean/KTrace.lean"
-      - "lean/MainE.lean"
-      - "lean/Admit.lean"
-      - "lean/AdmitMain.lean"
-      # And syntax-check's.
-      - "lean/Front/*.lean"
-      - "lean/Types/*.lean"
-      - "lean/SyntaxCheck.lean"
+      # The library that C++ links holds the whole checker, so all of Lean but what only
+      # proofs and examples have.
+      - "!lean/Problems/**"
+      - "!lean/**/Proof/**"
       - "!.github/workflows/lean.yml"
   pull_request:
     branches: [dev, main]
@@ -60,6 +44,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: git submodule update --init --depth 1 thirdparty/godot-cpp
+      # The scenes that belong to the converted scripts in tests/compiler/syntax-inputs.
+      - if: matrix.build == 'default'
+        run: git submodule update --init --depth 1 thirdparty/deck_builder_tutorial thirdparty/starter-kit-fps thirdparty/ring
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -84,13 +71,13 @@ jobs:
           (cd lean && lake exe front-test ../build/front-samples)
           inputs=tests/compiler/syntax-inputs
           PETRICHOR_SYNTAX_BYTES=build/syntax-bytes PETRICHOR_FRONT_SAMPLES=build/front-samples \
-            PETRICHOR_FRONT_FACTS=build/front-facts PETRICHOR_FRONT_PROJECTS="$inputs/deck;$inputs/fps;$inputs/ring/breakout;$inputs/project" \
+            PETRICHOR_FRONT_FACTS=build/front-facts PETRICHOR_FRONT_PROJECTS="$inputs/deck=thirdparty/deck_builder_tutorial;$inputs/fps=thirdparty/starter-kit-fps;$inputs/ring=thirdparty/ring;$inputs/project" \
             PETRICHOR_LEAN_LIBRARY=tests/exec/project/bin/libpetrichor_admit.linux.x86_64.so \
             tests/compiler/bin/compiler_tests
           (cd lean && lake exe syntax-check ../build/syntax-bytes && lake exe front-check ../build/front-facts)
           python tests/front/texts.py
           python tests/cases/index.py
-          python tests/cases/run.py && python tests/cases/run.py --mutants 5
+          python tests/cases/run.py && python tests/cases/run.py --mutants 5 && python tests/cases/run.py --pairs 40
           python src/ops/prims_c.py cross build/gen/ops/prims.gen.c build/gen/ops/include clang llvm-nm build/prims-cross
       - if: matrix.build == 'sanitized'
         env:

@@ -61,6 +61,8 @@ theorem step_push {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
                 · rw [hevs] at hev; cases hev
                 · exact M.kontTags g hg ev hev
               ctlTags := by intro ev hev; simp [Ctl.evs] at hev
+              lent := M.lent
+              loans := M.loans
               envSize := M.envSize
               depth := by rw [hdepth]; exact M.depth
               kont := ⟨vs, fun _ h => h, KontRel.frame (hrel _) hfo hvf hk⟩

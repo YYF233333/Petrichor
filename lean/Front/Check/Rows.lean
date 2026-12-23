@@ -57,6 +57,9 @@ def member (x c : DeclId) (C t : Ty) : Family :=
 
 def static (x : DeclId) (t : Ty) : Family := .mk (key `static x) [] [] t .readWrite true [] [] (some "SlotEmpty")
 
+/-- What is known before the program runs, and nothing writes. -/
+def constant (x : DeclId) (t : Ty) : Family := .mk (key `static x) [] [] t .read true [] [] (some "SlotEmpty")
+
 def read (N : Names) (x c : DeclId) (C : Ty) (on : Any) (t : Ty) (loc : Loc) : W (Val t) := do
   let on ← place N C false loc on
   (reading (ps := [on.1]) N (key `member x) fun _ => member x c C t).run N (.cons on.2 .nil) loc
@@ -72,6 +75,9 @@ def ensure (C : Ty) (N : Names) : Row [] .void :=
 
 def readStatic (N : Names) (x : DeclId) (t : Ty) (loc : Loc) : W (Val t) :=
   (reading (ps := []) N (key `static x) fun _ => static x t).run N .nil loc
+
+def readConstant (N : Names) (x : DeclId) (t : Ty) (loc : Loc) : W (Val t) :=
+  (reading (ps := []) N (key `static x) fun _ => constant x t).run N .nil loc
 
 def writeStatic (N : Names) (x : DeclId) {t : Ty} (v : Val t) (loc : Loc) : W Unit := do
   let _ ← (writing (ps := []) N t fun _ => static x t).run N (.cons v .nil) loc

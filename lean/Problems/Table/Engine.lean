@@ -29,10 +29,10 @@ def words : List String :=
   Front.words.toList ++ ["Main", "Enemy", "Boss", "Data", "foe", "other", "label", "f", "g", "parent", "owner", "Node2D", "Sprite2D", "Camera2D",
     "Control", "Label", "Window", "Texture2D", "name", "text", "position", "get_name", "get_text", "get_position", "Game", "Music", "Gone", "x",
     "Input", "is_action_pressed", "split", "FileAccess", "open", "try_open", "get_open_error", "get_file_as_string", "try_get_file_as_string",
-    "try_lock", "push_back", "is_same_typed", "set_text", "tint", "set_tint",
+    "try_lock", "push_back", "can_instantiate", "is_same_typed", "set_text", "tint", "set_tint",
     -- For Problems/Table/ByName.lean.
     "Hero", "Loose", "hero", "loose", "go", "shy", "hp", "mana", "spot", "hurt", "quiet", "kind", "reflect", "export", "_get", "Tween", "tween",
-    "tween_property", "process_priority", "set_process_priority", "get_process_priority", "has_method", "set_indexed", "data", "n", "z"]
+    "Mode", "Near", "Far", "keys", "Speed", "SLOW", "FAST", "NOPE", "is_typed_key", "tween_property", "process_priority", "set_process_priority", "get_process_priority", "has_method", "set_indexed", "data", "n", "z"]
 def w (s : String) : NameId := .ofNat (words.idxOf s)
 def engine (s : String) : ClassRef := .engine (w s)
 def eng (s : String) : View := .cls (engine s) []
@@ -112,6 +112,8 @@ def members : List ((String × String) × HostMember) :=
    (("Label", "set_tint"), fn [p (.enum_ (.engine none (w "x")) []), p v2] .void),
    (("Label", "get_text"), fn [] (.builtin .stringName)),
    (("Control", "position"), .prop v2 (some v2) (some (w "get_position")) none none none),
+   (("PackedScene", "instantiate"), fn [p intT (some (.int 0))] node),
+   (("PackedScene", "can_instantiate"), fn [] (.builtin .bool)),
    (("Resource", "duplicate"), fn [p (.builtin .bool) (some (.bool false))] (eng "Resource")),
    (("FileAccess", "open"),
      .method { params := [p strT], result := .option (eng "FileAccess"), static := true, error := some (w "get_open_error") }),
@@ -341,6 +343,9 @@ def other := nm 1 "other"
 #guard go (f "preload" (path "gone.tscn")) = .err [("no_file", 20)]
 #guard go (f "preload" []) = .err [("arg_count", 9)]
 #guard go (.postfix (l 0) (nm 1 "preload") [call 9 (path "a.tscn"), dot 11 "instantiate", call 12 []]) = .a main
+-- The engine's method of the same name gives a Node. What only the engine has is there too.
+#guard go (.postfix (l 0) (nm 1 "preload") [call 9 (path "../dark.tscn"), dot 11 "instantiate", call 12 []]) = .a node
+#guard go (.postfix (l 0) (nm 1 "preload") [call 9 (path "a.tscn"), dot 11 "can_instantiate", call 12 []]) = .a (.builtin .bool)
 -- From the project, and only when the call runs.
 #guard go (f "load" (path "ui/a.tscn")) = .a (.option (.packedScene main))
 #guard go (f "load" (path "a.tscn")) = .a (.option (eng "Resource"))

@@ -1,4 +1,4 @@
-import Front.Check.Cx
+import Front.Check.Meet
 
 /-
 The expressions of the part `goals`: literals, and `a if c else b`. Each of them waits until
@@ -81,9 +81,11 @@ def arm (n e : UInt32) (m : Step) : Step := (Step.want e (look (.goal n))).seq (
 
 /-- `v0 if c0 else v1 if c1 else last`. The rest of the chain has no node of its own, so it is
 put together at `n`, and becomes a part of what is before it. -/
-def chain (c : Cx) (n : UInt32) (last : UInt32 × Step) : List ((UInt32 × Step) × (UInt32 × Step)) → Step
+def chain (c : Cx) (n : UInt32) (last : UInt32 × Step) : List ((UInt32 × Step) × (UInt32 × (Way → Way → Step))) → Step
   | [] => (arm n last.1 last.2).seq (.same n last.1)
   | ((v, a), (k, test)) :: rest =>
-    (c.valueFor k (pure (some (.builtin .bool))) test).seq (.either n k v n (arm n v a) (chain c n last rest))
+    let yes : Way := ⟨k, .yes⟩
+    let no : Way := ⟨k, .no⟩
+    c.either n v n yes no (test yes no) (arm n v a) (chain c n last rest)
 
 end Check.Literal

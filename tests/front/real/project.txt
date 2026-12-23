@@ -1,12 +1,12 @@
-105 files, 3716 calls, 148 made again
-language/accessor_check.pet:20: misplaced at `async`: A setter or getter cannot be async.
+105 files, 3750 calls, 160 made again
+language/accessor_check.pet:20: misplaced at `async`: "set" cannot be async. Move the part that waits into an async function, and start it with ".detach()".
 language/coroutine_check.pet:31: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
 language/coroutine_check.pet:34: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
 language/coroutine_check.pet:37: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
 language/coroutine_check.pet:91: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
-language/export_check.pet:14: lacks at `Order`: The inspector cannot edit "ExportCheck.Order", so it cannot be exported.
-language/export_revert.pet:18: lacks at `Order`: The inspector cannot edit "res://language/export_revert.pet.Order", so it cannot be exported.
-language/export_revert.pet:19: lacks at `Hit?`: The inspector cannot edit "res://language/export_revert.pet.Hit?", so it cannot be exported.
+language/export_check.pet:14: lacks at `Order`: The inspector cannot edit "Order", so it cannot be exported.
+language/export_revert.pet:18: lacks at `Order`: The inspector cannot edit "Order", so it cannot be exported.
+language/export_revert.pet:19: lacks at `Hit?`: The inspector cannot edit "Hit?", so it cannot be exported.
 language/export_revert.pet:20: lacks at `Result[int, String]`: The inspector cannot edit "Result[int, String]", so it cannot be exported.
 language/export_revert.pet:21: lacks at `Result[int?, String]`: The inspector cannot edit "Result[int?, String]", so it cannot be exported.
 language/gd_view_check.pet:6: undeclared at `GdViewBase`: There is no type "GdViewBase" here.
@@ -19,15 +19,18 @@ language/gd_view_check.pet:35: undeclared at `GdViewChild`: There is no type "Gd
 language/gd_view_check.pet:38: undeclared at `GdViewBase`: There is no type "GdViewBase" here.
 language/gd_view_check.pet:43: no_file at `("preload_unit.gd")`: There is no file "preload_unit.gd".
 language/gd_view_check.pet:76: undeclared at `GdViewBase`: There is no type "GdViewBase" here.
-language/inherit_child.pet:16: override at `map`: Parameter 1 of "map" does not take everything that the function it overrides or implements takes.
-language/inherit_child.pet:33: override at `kept`: Parameter 1 of "kept" does not take everything that the function it overrides or implements takes.
-language/inherit_child.pet:35: override at `found`: "found" can return something that the function it overrides or implements does not promise.
-language/inherit_child.pet:37: override at `any`: "any" can return something that the function it overrides or implements does not promise.
-language/inherit_child.pet:39: override at `count`: "count" can return something that the function it overrides or implements does not promise.
-language/inherit_child.pet:41: override at `some_count`: "some_count" can return something that the function it overrides or implements does not promise.
-language/inherit_child.pet:43: override at `deep_count`: "deep_count" can return something that the function it overrides or implements does not promise.
-language/inherit_child.pet:45: override at `counted`: Parameter 1 of "counted" does not take everything that the function it overrides or implements takes.
-language/inherit_child.pet:47: override at `layer_hit`: "layer_hit" can return something that the function it overrides or implements does not promise.
-language/inherit_child.pet:49: override at `layer_maker`: "layer_maker" can return something that the function it overrides or implements does not promise.
+language/inherit_child.pet:16: override at `map`: "map" overrides a function that takes "int", so "value" cannot ask for "int?".
+language/inherit_child.pet:33: override at `kept`: "kept" overrides a function that takes "Node?", so "value" cannot ask for "Node??".
+language/inherit_child.pet:35: override at `found`: "found" overrides a function that returns "Node??", so it cannot return "Node?".
+language/inherit_child.pet:37: override at `any`: "any" overrides a function that returns "Variant?", so it cannot return "Variant".
+language/inherit_child.pet:39: override at `count`: "count" overrides a function that returns "int??", so it cannot return "int?".
+language/inherit_child.pet:41: override at `some_count`: "some_count" overrides a function that returns "int??", so it cannot return "int?".
+language/inherit_child.pet:43: override at `deep_count`: "deep_count" overrides a function that returns "int???", so it cannot return "int?".
+language/inherit_child.pet:45: override at `counted`: "counted" overrides a function that takes "int?", so "value" cannot ask for "int??".
+language/inherit_child.pet:47: override at `layer_hit`: "layer_hit" overrides a function that returns "InheritBase.LayerHit??", so it cannot return "InheritBase.LayerHit?".
+language/inherit_child.pet:49: override at `layer_maker`: "layer_maker" overrides a function that returns "(func() -> int)??", so it cannot return "(func() -> int)?".
 language/static_child.pet:11: inherited at `label`: "StaticCheck", which this class extends, already has "label". Choose another name.
-language/values_check.pet:293: no_file at `("gradient.tres")`: There is no file "gradient.tres".
+language/export_base.tscn:9: mismatch at `later`: Expected "ExportCheck.Order", found "Dictionary".
+language/inherit_base.tscn:7: not_by_name at `_entered`: A scene can only connect to a function marked @reflect. Add @reflect to "_entered" in "InheritBase".
+language/inherit_leaf.tscn:4: not_by_name at `Inherited`: The engine finds "_entered" by its name only if it is marked @reflect.
+language/inherit_leaf.tscn:8: not_by_name at `tick`: A scene can only connect a signal marked @reflect. Add @reflect to "tick" in "InheritBase".

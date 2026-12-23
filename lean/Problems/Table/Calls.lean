@@ -20,7 +20,10 @@ Examples for reading what has a name, and for calls with one signature (docs/spe
                                                 enum Dir { Up, Down }
                                                 var maybe: int?, floats: Array[float], any: Variant
                                                 var some: Array[int]?, ages: Dictionary[String, int]
-                                                var twins: Array[Main]
+                                                var twins: Array[Main], spot: Pos, crate: Crate
+                                                struct Crate: var item: Main; var count: int
+                                                const LIMIT: int = ...
+                                                var speed: int: set(v): ...
 
 `go d e goal` works `e` out in the code of the function `d`, and holds the code to
 `Check.Fit`. What the codes of errors are is in tests/front/diagnostics.txt.
@@ -33,7 +36,8 @@ open Front (Decl DeclView Fact HostFunc ParamDecl)
 def words : List String :=
   Front.words.toList ++ ["Base", "hp", "hurt", "n", "crit", "made", "total", "Main", "name", "other", "twin", "greet", "who", "pair",
     "a", "b", "many", "rest", "Pos", "x", "y", "Shape", "Dot", "Circle", "r", "done", "Hit", "area", "target", "Child", "sin", "abstract",
-    "reflect", "nowhere", "z", "Dir", "Up", "Down", "maybe", "floats", "any_", "some_", "ages", "twins"]
+    "reflect", "nowhere", "z", "Dir", "Up", "Down", "maybe", "floats", "any_", "some_", "ages", "twins", "spot", "Crate", "item", "count",
+    "crate", "LIMIT", "speed", "v"]
 
 /-- `any` and `some` are words of the language or of Lean. -/
 def w (s : String) : NameId := .ofNat (words.idxOf (if s = "some" then "some_" else if s = "any" then "any_" else s))
@@ -77,6 +81,13 @@ def decls : List (DeclId × Decl) :=
    (⟨2, 25⟩, { dn .var (2, 0) "some" with typed := true }),
    (⟨2, 26⟩, { dn .var (2, 0) "ages" with typed := true }),
    (⟨2, 27⟩, { dn .var (2, 0) "twins" with typed := true }),
+   (⟨2, 28⟩, { dn .var (2, 0) "spot" with typed := true }),
+   (⟨2, 29⟩, dn .struct_ (2, 0) "Crate"),
+   (⟨2, 30⟩, { dn .field (2, 29) "item" with typed := true }),
+   (⟨2, 31⟩, { dn .field (2, 29) "count" with typed := true }),
+   (⟨2, 32⟩, { dn .var (2, 0) "crate" with typed := true }),
+   (⟨2, 33⟩, { dn .const (2, 0) "LIMIT" with typed := true, init := true }),
+   (⟨2, 34⟩, { dn .var (2, 0) "speed" with typed := true, setter := some .inline }),
    (⟨3, 0⟩, { kind := .cls, parent := none, name := some (w "Child") }),
    (⟨3, 1⟩, { dn .func (3, 0) "hurt" with body := true, params := [p "n", p "crit" true] })]
 
@@ -84,6 +95,7 @@ def engine (s : String) : ClassRef := .engine (w s)
 def base : View := .cls (.script ⟨1, 0⟩) []
 def main : View := .cls (.script ⟨2, 0⟩) []
 def pos : View := .struct_ ⟨2, 4⟩ []
+def crate : View := .struct_ ⟨2, 29⟩ []
 def shape : View := .enum_ (.script ⟨2, 7⟩) []
 def hit : View := .iface ⟨2, 16⟩ []
 def boolT : View := .builtin .bool
@@ -98,6 +110,8 @@ def types : List ((DeclId × Front.Part) × View) :=
    ((⟨2, 14⟩, .param 0), intT), ((⟨2, 14⟩, .param 1), .array intT), ((⟨2, 14⟩, .result), intT),
    ((⟨2, 17⟩, .result), fltT), ((⟨2, 18⟩, .value), hit), ((⟨2, 22⟩, .value), .option intT), ((⟨2, 23⟩, .value), .array fltT),
    ((⟨2, 24⟩, .value), .variant), ((⟨2, 25⟩, .value), .option (.array intT)), ((⟨2, 26⟩, .value), .dict strT intT), ((⟨2, 27⟩, .value), .array main),
+   ((⟨2, 28⟩, .value), pos), ((⟨2, 30⟩, .value), main), ((⟨2, 31⟩, .value), intT), ((⟨2, 32⟩, .value), crate), ((⟨2, 33⟩, .value), intT),
+   ((⟨2, 34⟩, .value), intT),
    ((⟨3, 1⟩, .param 0), intT), ((⟨3, 1⟩, .param 1), boolT), ((⟨3, 1⟩, .result), intT)]
 
 def sin : HostFunc := { params := [{ name := 0, type := fltT }], result := fltT }
@@ -120,6 +134,7 @@ def fact : (f : Fact) → f.Ans
     else if c = engine "Node" then some { base := some (engine "Object"), depth := 1, create := some { params := [], result := .cls c [] } }
     else if c = engine "RefCounted" then some { base := some (engine "Object"), depth := 1, create := none }
     else none
+  | .hostMember (.builtin .vector2) m => if m = w "x" || m = w "y" then some (none, .prop fltT (some fltT) none none none none) else none
   | f => (inferInstance : Inhabited f.Ans).default
 
 def baseOf (c : DeclId) : ClassApp :=
@@ -138,7 +153,7 @@ def view : DeclView := ⟨fact, item⟩
 /-- `Main` is a RefCounted, so its values carry a holding. -/
 def weight : Ty → Emit.Weight
   | .option t => weight t
-  | t => if t = main.ty || t = hit.ty then { owns := true, object := true, seen := true } else Sample.weight t
+  | t => if t = main.ty || t = hit.ty || t = crate.ty then { owns := true, object := true, seen := true } else Sample.weight t
 
 def names : Names :=
   { Sample.names with
@@ -150,6 +165,7 @@ def typeDecls : W (List CoreK.TypeDecl) := do
   let f ← names.id fltT.ty
   let node (n : CoreK.TyNode) : W CoreK.TyId := modifyGet fun w => let (i, tables) := w.tables.type n {}; (i, { w with tables })
   return [.data (names.decl ⟨2, 4⟩) #[] (← node (.record #[("x", f), ("y", f)])),
+    .data (names.decl ⟨2, 29⟩) #[] (← node (.record #[("item", ← names.id main.ty), ("count", ← names.id intT.ty)])),
     .data (names.enum ⟨2, 7⟩) #[] (← node (.sum #[("Dot", #[]), ("Circle", #[("r", f)])])),
     .data (names.enum ⟨2, 19⟩) #[] (← node (.sum #[("Up", #[]), ("Down", #[])]))]
 

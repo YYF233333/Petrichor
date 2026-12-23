@@ -6,7 +6,7 @@ storage rt.depth(): int ro
 request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request rt.fail.IndexOutOfRange(Site) fails IndexOutOfRange { failed(Fault) fault }
 request rt.fail.ReadOnly(Site) fails ReadOnly { failed(Fault) fault }
-request value.copy[in.X._0](Type[in.X._0], in.X._0) borrow [1] yields { done(in.X._0) failed(Fault) fault }
+request value.copy[in.X._0](Type[in.X._0], in.X._0) borrow [1] { done(in.X._0) failed(Fault) fault }
 request value.drop[Array[in.X._0]](Type[in.X._0], Array[in.X._0]) take [1] yields releases { done() }
 request value.copy[Array[int]](Array[int]) borrow [0] { done(Array[int]) }
 request value.drop[Array[int]](Array[int]) take [0] yields releases { done() }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "exec/form.h"
 #include "exec/kformat.gen.h"
 #include "exec/value.h"
 
@@ -42,27 +43,6 @@ struct RequestFn {
 constexpr uint32_t NO_ANSWER = 0xFFFFFFFF;
 
 class Image;
-
-constexpr uint32_t NO_FORM = 0xFFFFFFFF;
-constexpr k::TyId NO_TYPE = 0xFFFFFFFF;
-
-// The kinds of value of src/exec/widths.txt, by which a host reads and
-// writes slots.
-enum class ValueKind {
-	INT,
-	BOOL,
-	OBJECT, // A class without bound, or T? of one.
-	BINDING, // A bound class (spec §8.2.2), or T? of one.
-	FAULT,
-	REASON,
-	SITE,
-	TICKET,
-	TASK,
-	CTX,
-	EMPTY_PLUS,
-	TUPLE,
-	OTHER,
-};
 
 // Binds what a program declares to what runs it. Each method reports why it
 // cannot in `r_error`. A request is bound for each set of static arguments
@@ -122,14 +102,15 @@ public:
 	const k::Artifact &artifact() const { return source; }
 	const k::Program &program() const { return source.program; }
 	const std::string &str(k::Str p_index) const { return source.str(p_index); }
-	// Slots of a value of the type; NO_FORM for a type this executor has no form for.
-	uint32_t width(k::TyId p_type) const { return p_type < widths.size() ? widths[p_type] : NO_FORM; }
+	// How a value of the type sits in slots. A borrow &A and an Unowned[A]
+	// have A's form.
+	const Form &form(k::TyId p_type) const;
+	uint32_t width(k::TyId p_type) const { return form(p_type).width; }
 	// The canonical text of the type and of a Σ row, as the program declares it.
 	std::string type_text(k::TyId p_type) const;
 	std::string storage_text(uint32_t p_storage) const;
 	std::string request_text(uint32_t p_request) const;
-	// The kind of the type; the A of Ticket[A] and Empty+A in `r_inner`. A
-	// borrow &A and an Unowned[A] are A's kind: they have A's slots.
+	// The kind of the type; the A of Ticket[A] and Empty+A in `r_inner`.
 	ValueKind kind(k::TyId p_type, k::TyId &r_inner) const;
 	// The entry of the name, or -1.
 	int32_t find_entry(const std::string &p_name) const;
@@ -141,7 +122,7 @@ public:
 
 	// Internal to the executor.
 	k::Artifact source;
-	std::vector<uint32_t> widths;
+	std::vector<Form> forms;
 	std::vector<uint32_t> code;
 	std::vector<EntryInfo> entries;
 	std::vector<StorageFns> storages;

@@ -410,6 +410,8 @@ structure SavedUse where
   name   : String
   /-- Of a method track: the arguments. -/
   args   : List ConstVal
+  /-- The file itself gives the animation or the synchronizer to the node. The name can
+  stand in a resource file that several scenes use. -/
   own    : Bool := true
   deriving Inhabited
 

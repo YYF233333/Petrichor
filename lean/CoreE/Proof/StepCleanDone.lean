@@ -261,31 +261,11 @@ private theorem live_sub (J : JoinOk cx ke T W base defs b live atK plans) :
     show atomVars [] = [] from rfl, List.not_mem_nil, or_false] at hz ⊢
   left
   rcases hz with ((gam | held) | joins) | sk
-  · left; left; left
-    rw [mem_atomVars, List.mem_filterMap] at gam
-    obtain ⟨a, ha, eq⟩ := gam
-    rw [forget, Array.toList_map, List.mem_map] at ha
-    obtain ⟨v, hv, rfl⟩ := ha
-    rw [mem_atomVars, List.mem_filterMap]
-    refine ⟨v, hv, ?_⟩
-    cases v with
-    | none => exact eq
-    | some a =>
-      cases a with
-      | lit => exact eq
-      | var x =>
-        simp only [id_eq] at eq
-        split at eq <;> first | contradiction | exact eq
+  · exact .inl (.inl (.inl (names_forget gam)))
   · obtain ⟨s, hs, eq⟩ := List.mem_map.mp held
     exact .inl (.inl (.inr (List.mem_map.mpr ⟨s, (List.mem_filter.mp hs).1, eq⟩)))
   · exact .inl (.inr joins)
   · exact .inr sk
-
-private theorem LRel.get {α β : Type} {R : α → β → Prop} :
-    ∀ {l1 : List α} {l2 : List β}, LRel R l1 l2 → ∀ i (h1 : i < l1.length) (h2 : i < l2.length), R l1[i] l2[i]
-  | _, _, .nil, _, h1, _ => absurd h1 (Nat.not_lt_zero _)
-  | _, _, .cons h _, 0, _, _ => h
-  | _, _, .cons _ t, i + 1, h1, h2 => LRel.get t i (by simpa using h1) (by simpa using h2)
 
 private theorem LRel.ofGet {α β : Type} {R : α → β → Prop} :
     ∀ {l1 : List α} {l2 : List β}, l1.length = l2.length →
@@ -485,7 +465,7 @@ private theorem take_values {co : Cfg} {fr' : CoreK.Frame} {E : Array (Option EV
   · intro ev a hl below' hv
     have hv : evalAtom fr.env a = some ev.v ∧ ValRel σ st.held c.held ev a := hv
     have had : Arrives V as ys a a := .keep fun z hz => sub z (hl z hz)
-    refine ⟨(read had).trans hv.1, ?_, ?_⟩
+    refine ⟨(read had).trans hv.1, ?_, ?_, hv.2.3⟩
     · intro u hu hm
       obtain ⟨b, hb, e⟩ := src hm
       have lt := below' u hu
@@ -549,7 +529,7 @@ private theorem take_values {co : Cfg} {fr' : CoreK.Frame} {E : Array (Option EV
       subst hki
       obtain ⟨b, hb, rfl⟩ := tag hm
       have hb' : τ (st.tags + k) = ys[k]'(by omega) := by rw [← mk, back b hb]; exact hτ
-      refine ⟨(read had).trans hv.1, ?_, ?_⟩
+      refine ⟨(read had).trans hv.1, ?_, ?_, fun _ h => by cases h⟩
       · intro u hu _
         cases hu
         exact congrArg Atom.var hb'.symm
@@ -564,7 +544,7 @@ private theorem take_values {co : Cfg} {fr' : CoreK.Frame} {E : Array (Option EV
         cases hm : st.held.any (·.tag == t)
         · rfl
         · exact absurd (by simp [heldTag, et, hm]) hs
-      refine ⟨(read had).trans hv.1, ?_, ?_⟩
+      refine ⟨(read had).trans hv.1, ?_, ?_, fun _ h => by cases h⟩
       · intro u hu hm
         obtain ⟨b, hb, e⟩ := src hm
         have lt := below _ (List.getElem_mem hi) u hu
@@ -674,14 +654,15 @@ private theorem enter_def (S : Setting cx ke T W eid es) (M : Match cx ke T W ei
     (typed : VarsTyped T as pl.info.params)
     (modes : ∀ ma ∈ pl.info.modes.zip as, heldVar c.held ma.2 = (ma.1 != .none))
     (arrived : c.held = arrival pl.info as) :
-    let co := defCfg base atK ps body pl plans b live
+    ∃ l, let co := defCfg (defBase base l b live) atK ps body pl plans b live
     let fr' := { fr with block := pl.info.block.toNat, pc := 0, env := fr.env.bind pl.ys (evs.map EV.v) }
     ps.length = evs.length ∧ ∃ τ, Match cx ke T W eid τ
       { st with ctl := .eval body, env := EEnv.bind st.env (ps.map Prod.fst) (takeOver st evs).2,
                 held := (takeOver st evs).1.held, tags := st.tags + evs.length }
       co fr' (vj ++ ps.map Prod.fst) := by
+  obtain ⟨_, lvl, entry, hm, hp, ⟨dest, hb, hps⟩, len, ht, fresh, nd, l, hw⟩ := J.plan _ hd
+  refine ⟨l, ?_⟩
   intro co fr'
-  obtain ⟨_, lvl, entry, hm, hp, ⟨dest, hb, hps⟩, len, ht, fresh, nd, hw⟩ := J.plan _ hd
   have param (y : VarId) (hy : y ∈ pl.ys) : (y, T y) ∈ dest.params.toList := by
     rw [hps]; exact List.mem_map_of_mem (f := fun z => (z, T z)) hy
   have bound : ∀ y ∈ pl.ys, y.toNat < fr.env.size := by
@@ -732,6 +713,8 @@ private theorem enter_def (S : Setting cx ke T W eid es) (M : Match cx ke T W ei
            tags := ?_
            envTags := bind_tags (fun i ev t e et => Nat.lt_of_lt_of_le (M.envTags i ev t e et) grow) newTags
            kontTags := fun f hf ev he t et => Nat.lt_of_lt_of_le (M.kontTags f hf ev he t et) grow
+           lent := M.lent
+           loans := M.loans
            envSize := (Env.size_bind ..).trans M.envSize
            envESize := (EEnv.size_bind ..).trans M.envESize
            depth := dep
@@ -748,6 +731,8 @@ private theorem enter_def (S : Setting cx ke T W eid es) (M : Match cx ke T W ei
   · have old := Agree.keep keep ag (fun _ hv => hv) (fun v _ z hz => by
       rw [J.live_eq]
       exact mem_live_gam (v := v.toNat) hz)
+    replace old := agree_sub old (gam' := forget (forget base.gam l.slots) (atK.map Prod.snd))
+      fun i a h => forget_swap h
     exact agree_bind (x := x1) (env := st.env) (xs := ps.map Prod.fst) old args (by simp [len])
       (fun v hv => by rw [M.envESize]; exact (names v hv).1)
   · intro a ha
@@ -795,12 +780,12 @@ private theorem jump_step (S : Setting cx ke T W eid es) (M : Match cx ke T W ei
   obtain ⟨defs, k, _, _, js, rest, vj, hk, hh, hj, _, kr, _⟩ := kont
   obtain ⟨base, b, live, atK, plans, J, rfl, target, ag, dep, sc⟩ := join_frame kr hk
   obtain ⟨ps, body, pl, found, hd, rfl⟩ := jump_target J hh hj M.labels hf
-  obtain ⟨_, _, _, _, _, ⟨dest, hdest, hp⟩, _, _, _, _, hw⟩ := J.plan _ hd
+  obtain ⟨_, _, _, _, _, ⟨dest, hdest, hp⟩, _, _, _, _, _, hw⟩ := J.plan _ hd
   have labels := M.labels
   rw [hj, List.map_append] at labels
   have tags := M.ctlTags
   rw [he, Ctl.evs] at tags
-  obtain ⟨len, τ, after⟩ := enter_def S M J hd target ag (by rw [hk]; exact dep)
+  obtain ⟨_, len, τ, after⟩ := enter_def S M J hd target ag (by rw [hk]; exact dep)
     sc (List.nodup_append.mp labels).1 ha tags ht hm har
   have hent : (kprog cx es).entry fr.entry = ke := by simp [Program.entry, M.entry, S.entry]
   have stepK := quiet_jump (h := h) (tr := tr) (p := kprog cx es) (T := T) (ps := pl.ys)

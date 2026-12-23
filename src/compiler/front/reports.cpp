@@ -153,6 +153,9 @@ Places::Places(const base::ProjectTables &p_tables, const outline::DeclFacts &p_
 		tables_(&p_tables), decls_(&p_decls), scenes_(p_scenes) {}
 
 std::optional<base::Location> Places::range(const wire::Stand &p_stand) const {
+	if (const auto *saved = p_stand.if_is<wire::Stand::Saved>()) {
+		return scenes_ ? scenes_->place(saved->file, saved->spot) : std::nullopt;
+	}
 	const auto *code = p_stand.if_is<wire::Stand::Code>();
 	if (!code) {
 		return std::nullopt;
@@ -384,6 +387,27 @@ Severity severity_of(wire::Severity p_severity) {
 	return Severity::Hint;
 }
 
+std::string autoload_text(const wire::Stand::Autoload &p_autoload, const Places &p_places) {
+	const base::NameTable &names = p_places.tables().names;
+	return "The autoload \"" + std::string(names.text(names.at(p_autoload.name))) + "\"";
+}
+
+Diagnostic diagnostic_of(const wire::Shown &p_shown, const base::Location &p_location, const Places &p_places) {
+	Diagnostic report;
+	report.severity = severity_of(p_shown.severity);
+	report.location = p_location;
+	report.message = p_shown.text;
+	(report.severity == Severity::Error ? report.code : report.warning) = p_shown.code;
+	for (const wire::Stand &also : p_shown.also) {
+		if (const auto place = p_places.range(also)) {
+			report.related.push_back({ *place, p_shown.note });
+		} else if (const auto *autoload = also.if_is<wire::Stand::Autoload>()) {
+			report.related.push_back({ {}, autoload_text(*autoload, p_places) + " in project.godot." });
+		}
+	}
+	return report;
+}
+
 // The reports, each code once at a place: the first that comes.
 class Collection {
 public:
@@ -392,7 +416,10 @@ public:
 
 	void add(Diagnostic p_report) {
 		const Span span = p_report.location.span;
-		const std::string &code = p_report.severity == Severity::Error ? p_report.code : p_report.warning;
+		std::string code = p_report.severity == Severity::Error ? p_report.code : p_report.warning;
+		if (code == "internal") {
+			code += p_report.message; // Two defects of the compiler are not one mistake.
+		}
 		if (seen_.emplace(p_report.location.file.index(), span.begin, span.end, code).second) {
 			reports.push_back(std::move(p_report));
 		}
@@ -408,20 +435,7 @@ public:
 			if (!location || (p_here && location->file != script_.tree->file)) {
 				continue;
 			}
-			Diagnostic report;
-			report.severity = severity_of(shown.severity);
-			report.location = *location;
-			report.message = shown.text;
-			(report.severity == Severity::Error ? report.code : report.warning) = shown.code;
-			for (const wire::Stand &also : shown.also) {
-				if (const auto place = places_.range(also)) {
-					report.related.push_back({ *place, shown.note });
-				} else if (const auto *autoload = also.if_is<wire::Stand::Autoload>()) {
-					const base::NameTable &names = places_.tables().names;
-					report.related.push_back({ {}, "The autoload \"" + std::string(names.text(names.at(autoload->name))) + "\" in project.godot." });
-				}
-			}
-			add(std::move(report));
+			add(diagnostic_of(shown, *location, places_));
 		}
 	}
 
@@ -526,6 +540,35 @@ std::vector<Diagnostic> reports_of(uint32_t p_file, const Store &p_store, const 
 		show(error);
 	}
 	base::sort_for_output(p_places.tables().paths, reports);
+	return reports;
+}
+
+std::vector<Diagnostic> reports_of_saved(std::optional<uint32_t> p_file, const Store &p_store, const Places &p_places) {
+	const Result *result = p_store.saved(p_file);
+	wire::SavedSaid said;
+	if (!result || result->checked != p_store.state() || !wire::decode(result->said, said)) {
+		return {};
+	}
+	std::vector<Diagnostic> reports;
+	for (const wire::Shown &shown : said.reports) {
+		if (const auto *autoload = shown.at_.if_is<wire::Stand::Autoload>()) {
+			Diagnostic report = diagnostic_of(shown, {}, p_places);
+			report.message = autoload_text(*autoload, p_places) + " in project.godot: " + report.message;
+			reports.push_back(std::move(report));
+			continue;
+		}
+		std::optional<base::Location> location = p_places.range(shown.at_);
+		if (!location && p_file) {
+			// No mistake about a place, and no file without a text, hides an error.
+			location = base::Location{ p_places.tables().paths.at(*p_file), {}, {} };
+		}
+		if (location) {
+			reports.push_back(diagnostic_of(shown, *location, p_places));
+		}
+	}
+	if (p_file) {
+		base::sort_for_output(p_places.tables().paths, reports);
+	}
 	return reports;
 }
 

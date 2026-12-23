@@ -105,22 +105,24 @@ private def Target (cx : LCx) (c : Cfg) (ts : List TyId) (cb : List VarId → Cf
     (∀ y ∈ ps, y ∉ c.live) ∧ ps.Nodup ∧ Params (sf.entry cx) sf.T b.toNat ps ∧
     sf.W b.toNat = some (cb ps)
 
+/-- `lent` says what the opened block's parameters rest on. -/
 private def makeBlock (cx : LCx) (hint : String) (base : Cfg) (ts : List TyId)
-    (cb : List VarId → Cfg) : GenM Opened := do
+    (cb : List VarId → Cfg) (lent : Opened → List Loan) : GenM Opened := do
   let ob ← openBlock cx hint base ts
-  fill ob (cb ob.payload) (← gen cx (cb ob.payload))
+  fill { ob with borrows := lent ob } (cb ob.payload) (← gen cx (cb ob.payload))
   pure ob
 
 private theorem block_build (d : Step cx c) {ts : List TyId} {cb : List VarId → Cfg}
-    {hint : String} {base : Cfg} (ready : Ready cx c ts cb) :
-    Builds cx c (makeBlock cx hint base ts cb) (fun ob => Target cx c ts cb ob.block) := by
+    {hint : String} {base : Cfg} (ready : Ready cx c ts cb) {lent : Opened → List Loan} :
+    Builds cx c (makeBlock cx hint base ts cb lent) (fun ob => Target cx c ts cb ob.block) := by
   intro s t ob hs hw h
   unfold makeBlock at h
-  obtain ⟨o, u, hopen, h⟩ := bind_ok h
+  obtain ⟨o₀, u, hopen, h⟩ := bind_ok h
+  have ho := (open_new hs hopen).lends (lent o₀)
   obtain ⟨⟨ss, ed⟩, v, hg, h⟩ := bind_ok h
   obtain ⟨⟨⟩, w, hf, he⟩ := bind_ok h
   obtain ⟨rfl, rfl⟩ := pure_ok he
-  have ho := open_new hs hopen
+  let o : Opened := { o₀ with borrows := lent o₀ }
   obtain ⟨_, nb, vars⟩ := ho.mid
   obtain ⟨hw', hc, hsk, hlt⟩ := ready (nb.grows.wf hw) vars
   obtain ⟨hv, post⟩ := d.ih _ hlt _ _ _ _ ho.ok hw' hc hg
@@ -139,6 +141,19 @@ private theorem block_build (d : Step cx c) {ts : List TyId} {cb : List VarId �
     exact ⟨⟨o.payload, ho.length, ho.typed gf, ho.not_live hw, ho.nodup, f.target kept (ho.params_in gf)⟩,
       f.recorded ho.id ho.size impl recs⟩
 
+private theorem with_lent (d : Step cx c) {ts : List TyId} {cb : List VarId → Cfg}
+    {hint : String} {base : Cfg} {f : Opened → GenM α} {P : α → GS → Prop} (lent : Opened → List Loan)
+    (ready : Ready cx c ts cb)
+    (hf : ∀ o, Builds cx c (f o) (fun a sf => Target cx c ts cb o.block sf → P a sf)) :
+    Builds cx c (do
+      let ob ← openBlock cx hint base ts
+      fill { ob with borrows := lent ob } (cb ob.payload) (← gen cx (cb ob.payload))
+      f ob) P := by
+  have h : Builds cx c (makeBlock cx hint base ts cb lent >>= f) P :=
+    bind_build (block_build d ready) hf
+  simp only [makeBlock, bind_assoc, pure_bind] at h
+  exact @h
+
 private theorem with_block (d : Step cx c) {ts : List TyId} {cb : List VarId → Cfg}
     {hint : String} {base : Cfg} {f : Opened → GenM α} {P : α → GS → Prop}
     (ready : Ready cx c ts cb)
@@ -146,11 +161,8 @@ private theorem with_block (d : Step cx c) {ts : List TyId} {cb : List VarId →
     Builds cx c (do
       let ob ← openBlock cx hint base ts
       fill ob (cb ob.payload) (← gen cx (cb ob.payload))
-      f ob) P := by
-  have h : Builds cx c (makeBlock cx hint base ts cb >>= f) P :=
-    bind_build (block_build d ready) hf
-  simp only [makeBlock, bind_assoc, pure_bind] at h
-  exact @h
+      f ob) P :=
+  with_lent d (·.borrows) ready hf
 
 /- The operand checks inspect the generator state without changing it. -/
 
@@ -327,19 +339,19 @@ private theorem checked_build (d : Step cx c) (wrap : GenWrapGoal) (hc : c.ctl =
   exact ⟨ht, g.toGrows, fun _ _ => g.same hs.toSized (fun i _ => out i),
     fun sf hk _ => ⟨fun hb => hp a sf (fun hr => .op hc (post sf hk hb hr)), ht.recorded_of_empty cfg⟩⟩
 
-private theorem got_ready {ts : List TyId} (hc : c.ctl = .exec o l as) :
-    Ready cx c ts (fun ps => { c with ctl := .ret (ps.map .var) }) := by
+private theorem got_ready {ts : List TyId} {ty : TyId} (hc : c.ctl = .exec o l as) :
+    Ready cx c ts (loadCfg cx c ty) := by
   intro s t ps hw hv
   have w := hv.grows.wf hw
-  refine ⟨⟨fun v h => ?_, w.joins, w.held, w.outs⟩, by simp [CtlOk], fun _ h => h, ?_⟩
-  · simp only [Cfg.kept, List.mem_append, Cfg.live, List.mem_eraseDups, SCtl.vars, atomVars_map_var] at h
+  refine ⟨⟨fun v h => ?_, w.joins, w.held, w.outs⟩, by simp [CtlOk, loadCfg], fun _ h => h, ?_⟩
+  · simp only [loadCfg, Cfg.kept, List.mem_append, Cfg.live, List.mem_eraseDups, SCtl.vars, atomVars_map_var] at h
     rcases h with (h | h) | h
     · apply w.kept
       simp only [Cfg.kept, List.mem_append, Cfg.live, List.mem_eraseDups]
       exact .inl (.inl h)
     · exact (hv.bounds v h).2
     · exact w.kept _ (List.mem_append_right _ h)
-  · simp [GenLt, Prod.lex_def, Cfg.msr, hc, SCtl.sz]
+  · simp [GenLt, Prod.lex_def, Cfg.msr, loadCfg, hc, SCtl.sz]
 
 private theorem raiser_build {k : String} {f : {r // cx.quiet r = true} → GenM α} {P : α → GS → Prop}
     (hf : ∀ r, cx.p.failOf k = some r.val → Builds cx c (f r) P) :
@@ -363,8 +375,6 @@ private theorem load_build (d : Step cx c) (wrap : GenWrapGoal) {sid : UInt32}
   | some sto =>
     apply args_build
     intro hl
-    apply need_build
-    intro _
     cases hk : sto.empty with
     | none => exact throw_build
     | some k =>
@@ -374,7 +384,8 @@ private theorem load_build (d : Step cx c) (wrap : GenWrapGoal) {sid : UInt32}
       intro _
       apply bind_build fresh_build
       intro x
-      apply with_block d (got_ready hctl)
+      apply with_lent d
+        (fun ob => if cx.sig.owns sto.content then ob.payload.map ({ var := ·, lender := .slot }) else []) (got_ready hctl)
       intro got
       apply with_block d (bad_ready hctl hr r.property)
       intro bad
@@ -393,7 +404,7 @@ private theorem load_build (d : Step cx c) (wrap : GenWrapGoal) {sid : UInt32}
 
 private def afterTake (c : Cfg) (as : List Atom) (take : Array UInt32)
     (held : List (Nat × VarId)) : Cfg :=
-  { c with ctl := .ret [], held, gam := forget c.gam (movedVars c.held (picks as.toArray take)) }
+  { c.passed with ctl := .ret [], held, gam := forget c.passed.gam (movedVars c.held (picks as.toArray take)) }
 
 private theorem after_wf {take : Array UInt32} {held : List (Nat × VarId)}
     (ht : takeS c.held as take.toList = some held) (w : WF c s) : WF (afterTake c as take held) s := by
@@ -402,19 +413,7 @@ private theorem after_wf {take : Array UInt32} {held : List (Nat × VarId)}
   simp only [afterTake, Cfg.kept, Cfg.live, List.mem_eraseDups, List.mem_append, SCtl.vars,
     atomVars, List.filterMap_nil, List.not_mem_nil, or_false] at hv ⊢
   rcases hv with (((h | h) | h) | h) | h
-  · refine .inl (.inl (.inl (.inl (.inl ?_))))
-    obtain ⟨a, ha, he⟩ := List.mem_filterMap.mp (mem_atomVars.mp h)
-    change a = _ at he
-    subst a
-    simp only [forget, Array.toList_map, List.mem_map] at ha
-    obtain ⟨a, ha, he⟩ := ha
-    apply mem_atomVars.mpr
-    refine List.mem_filterMap.mpr ⟨a, ha, ?_⟩
-    cases a with
-    | none => cases he
-    | some a => cases a with
-      | lit => cases he
-      | var => simp only at he; split at he <;> cases he; rfl
+  · exact .inl (.inl (.inl (.inl (.inl (names_forget (names_forget h))))))
   · exact .inl (.inl (.inl (.inl (.inr (sub.subset h)))))
   · exact .inl (.inl (.inl (.inr h)))
   · exact .inl (.inl (.inr h))
@@ -645,7 +644,7 @@ private theorem quiet_checks {r : UInt32} {rq : Request} (hr : cx.sig.requests[r
 private def askTarget (cx : LCx) (c : Cfg) (as : List Atom) (rq : Request) (held : List (Nat × VarId))
     (arm : Arm) (y : Reply) (sf : GS) : Prop :=
   ArmTo (sf.entry cx) sf.T sf.W c.live arm y.tag y.payload.toList
-    (replyCfg cx { c with gam := forget c.gam (movedVars c.held (picks as.toArray rq.take)) } held y)
+    (replyCfg cx { c.passed with gam := forget c.passed.gam (movedVars c.held (picks as.toArray rq.take)) } held y)
 
 private theorem ask_build (d : Step cx c) (wrap : GenWrapGoal) (hs : checkSigma cx.sig = .ok ())
     {r : UInt32} (hc : c.ctl = .exec (.ask r) l as) : Builds cx c (gen cx c) (Implements cx c) := by
@@ -698,7 +697,7 @@ private theorem ask_build (d : Step cx c) (wrap : GenWrapGoal) (hs : checkSigma 
 private def callTarget (cx : LCx) (c : Cfg) (as : List Atom) (ce : Contract) (held : List (Nat × VarId))
     (arm : Arm) (x : ExitSpec) (sf : GS) : Prop :=
   ArmTo (sf.entry cx) sf.T sf.W c.live arm x.kind.tag (exitReply cx ce x).payload.toList
-    (replyCfg cx (callArm cx { c with gam := forget c.gam (movedVars c.held (picks as.toArray (cx.sig.ownPos ce.inputs))) }
+    (replyCfg cx (callArm cx { c.passed with gam := forget c.passed.gam (movedVars c.held (picks as.toArray (cx.sig.ownPos ce.inputs))) }
       as ce x.kind) held (exitReply cx ce x))
 
 private theorem direct_build (d : Step cx c) (wrap : GenWrapGoal) {f : UInt32}

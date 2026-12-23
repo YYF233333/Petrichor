@@ -29,10 +29,15 @@ import Problems.Table.Loans
 import Problems.Table.Walk
 import Problems.Table.Ways
 import Problems.Table.Tests
+import Problems.Table.Lives
+import Problems.Table.Flow
+import Problems.Table.Places
 import Problems.Table.Calls
 import Problems.Table.Engine
 import Problems.Table.ByName
 import Problems.Table.Operators
+import Problems.Table.Constants
+import Problems.Table.Weights
 import Problems.Table.Builtin
 
 /-

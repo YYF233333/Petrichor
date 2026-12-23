@@ -108,6 +108,15 @@ theorem doubt_at (f : Flow) (r : Reason) (k : FlowKey) :
       | k => f.at_ k := by
   cases k <;> rfl
 
+/-- Nobody knows any more what is reached, assigned or shown. -/
+def lost (f : Flow) (r : Reason) : Flow :=
+  { f with live := .error r, now := f.now.map fun _ => ⟨.error r, .error r⟩, shown := [], rest := .error r }
+
+theorem Le.lost (f g : Flow) (r : Reason) : Le (f.lost r) g := fun k x h => by
+  cases k with
+  | empty y | held y => cases e : f.now[y]? <;> simp [Flow.at_, Flow.lost, Flow.local_, unset, e] at h
+  | _ => simp [Flow.at_, Flow.lost, Flow.seen] at h
+
 /-- What a test with an error shows, is no more than what one without it does. -/
 theorem Le.doubt {f g h : Flow} (l : Le f g) (r : Reason) (e : ∀ k, (∀ p, k ≠ .shown p) → k ≠ .rest → h.at_ k = g.at_ k) :
     Le (f.doubt r) h := fun k i m => by
@@ -196,7 +205,7 @@ theorem St.Le.declare {s t : St} (l : St.Le s t) {a b : Local} (h : Local.Le a b
       have old := Except.ok.inj (l.at_ (.named z) _ rfl)
       simp only [St.at_, St.declare, Except.ok.injEq, Std.HashMap.getD_insert, ← h.decl, ← c] at x ⊢
       split at x <;> rename_i d <;> simp only [d, ite_true]
-      · exact x
+      · rw [← x, Except.ok.inj (l.at_ (.named a.decl.name) _ rfl)]
       · rw [← x]; exact old
     | _ => exact l.at_ _ i x
   reports := l.reports
@@ -213,10 +222,11 @@ def scope (m : Step) : Step where
     | named n => exact l.at_ (.named n) x e
     | _ => exact k.at_ _ x e
 
-/-- What the code holds of the local `x` beside it goes, before the local itself is assigned. -/
-def dropKept (x : LocalId) (kept : Array Kept) : W (Array Kept) :=
+/-- What the code holds of a local beside it goes, before the local itself is assigned. `gone` says
+which of it does. -/
+def dropKept (goes : Kept → Bool) (kept : Array Kept) : W (Array Kept) :=
   kept.mapM fun k => do
-    if k.root ≠ x || k.val.2.x.vacant then return k
+    if !goes k || k.val.2.x.vacant then return k
     let ⟨t, v⟩ := k.val
     let e ← modifyGet (·.emptyPlus v.x.type)
     let full ← modifyGet (·.bind "old" e (.op (.full e) [.atom v.x.atom] .none))
@@ -241,9 +251,16 @@ that gives the value, which decides nothing. -/
     let x := s.any n
     let b := s.emit (match x with
       | some ⟨t, x⟩ => do return some ⟨t, ← x.out start.1 loc⟩
-      | none => fun w => (none, (w.out start.1 none loc).2))
+      | none => fun w => (none, w.done start.1 loc))
     k b.1 v b.2
   keeps h l := keeps _ _ h ((m.keeps h (l.emit _ _)).emit _ _)
+
+/-- `m` as a statement of its own, at whose end its temporaries go (§4.3.1). -/
+def alone (loc : CoreK.Loc) (m : Step) : Step where
+  run v s :=
+    let start := s.emit (·.start)
+    ((m.run v start.2).emit fun w => ((), w.done start.1 loc)).2
+  keeps h l := (m.keeps h (l.emit _ _)).emit _ _
 
 /-- What a value is known to be when a local has it. That it was read from somewhere, is not known
 of the local. -/
@@ -256,43 +273,52 @@ theorem heldOf_mono {s t : St} (l : St.Le s t) (n : UInt32) (x : Trace) (h : hel
   | ok y => rw [(l.slot n).trace y e]; rw [e] at h; exact h
 
 /-- A local that gets its value from the node `n`. That of a constant can be known. -/
-def localOf (d : LocalDecl) (n : UInt32) (t : Known View) (s : St) : Local :=
-  { decl := d, type := t, constant := if d.kind = .const then (s.slot n).worth else .error (.syntax d.node), alias := .ok none }
+def localOf (d : LocalDecl) (n : UInt32) (t : Known View) (alias : Known (Option Front.Named)) (s : St) : Local :=
+  { decl := d, type := t, constant := if d.kind = .const then (s.slot n).worth else .error (.syntax d.node), alias }
 
-theorem localOf_le {s t : St} (l : St.Le s t) (d : LocalDecl) (n : UInt32) {a b : Known View} (h : ∀ i, a = .ok i → b = .ok i) :
-    Local.Le (localOf d n a s) (localOf d n b t) :=
-  ⟨rfl, h, known_ite (l.slot n).worth fun _ e => e, fun _ e => e⟩
+theorem localOf_le {s t : St} (l : St.Le s t) (d : LocalDecl) (n : UInt32) {a b : Known View} (h : ∀ i, a = .ok i → b = .ok i)
+    {x y : Known (Option Front.Named)} (k : ∀ i, x = .ok i → y = .ok i) : Local.Le (localOf d n a x s) (localOf d n b y t) :=
+  ⟨rfl, h, known_ite (l.slot n).worth fun _ e => e, k⟩
 
-/-- `var x = e`, where `m` works out `e` at the node `n`. -/
-def declare (N : Names) (d : LocalDecl) (name : String) (n : UInt32) (loc : CoreK.Loc) (t : Judge St View) (m : Step) : Step :=
+/-- `var x = e`, where `m` works out `e` at the node `n`. `alias` is the type that `x` stands for from
+here on, if it is one (§2.3.7). -/
+def declare (N : Names) (d : LocalDecl) (name : String) (n : UInt32) (loc : CoreK.Loc) (t : Judge St View) (m : Step)
+    (alias : Judge St (Option Front.Named) := pure none) : Step :=
   out n loc m (fun b v s =>
     let (t, ds) := t.run v s
     let held := heldOf s n
-    let x := localOf d n t s
+    let (a, es) := alias.run v s
+    let x := localOf d n t a s
     let val := s.emit (match b with | some ⟨t, b⟩ => do return some ⟨t, ← b.var N name⟩ | none => pure none)
-    (val.2.declare x { empty := .ok false, held } val.1).say ds)
+    (val.2.declare x { empty := .ok false, held } val.1).say (ds ++ es))
   fun a b {v w s u} h l => by
     exact St.Le.say (St.Le.declare (l.emit _ _) (m := { empty := .ok false, held := heldOf s n }) (n := { empty := .ok false, held := heldOf u n })
-      (localOf_le l d n fun _ e => t.known h l e) (fun _ e => e) (heldOf_mono l n) _ _) (t.quiet h l)
+      (localOf_le l d n (fun _ e => t.known h l e) fun _ e => alias.known h l e) (fun _ e => e) (heldOf_mono l n) _ _)
+      ((t.quiet h l).append (alias.quiet h l))
 
-/-- `x = e`, for the whole of the local `x`. -/
-def assign (N : Names) (x : LocalId) (name : String) (n : UInt32) (loc : CoreK.Loc) (m : Step) : Step :=
-  out n loc m (fun b _ s =>
+/-- The local that is `old` now gets the value `v`, and what it was goes at once (§4.3.1 point 2).
+Without `old`, it has had none yet. -/
+def into (N : Names) (name : String) (loc : CoreK.Loc) (old v : Option Any) : W (Option Any) := do
+  let some ⟨t, v⟩ := v | return none
+  let b ← v.kept loc
+  match old with
+  | none => return some ⟨t, ← b.var N name⟩
+  | some ⟨_, y⟩ => match y.checked t with
+    | some y => return some ⟨t, ← y.assign N name b⟩
+    | none => return none
+
+/-- The whole of the local `x` becomes what the node `n` has given. It goes on in the same
+statement, whose temporaries go later. -/
+def assign (N : Names) (x : LocalId) (name : String) (n : UInt32) (loc : CoreK.Loc) : Step where
+  run _ s :=
     let held := heldOf s n
     let old := s.flow.vals.getD x none
     let kept := s.flow.kept
-    let r := s.emit do
-      let kept ← dropKept x kept
-      let val ← (match b, old with
-        | some ⟨t, b⟩, some ⟨_, y⟩ => match y.checked t with
-          | some y => do return some ⟨t, ← y.assign N name b⟩
-          | none => pure none
-        | some ⟨t, b⟩, none => do return some ⟨t, ← b.var N name⟩
-        | none, _ => pure none : W (Option Any))
-      return (kept, val)
-    r.2.mapFlow fun f => ((f.forget (·.local_ == x)).give x { empty := .ok false, held } r.1.2).holding r.1.1)
-  fun a b {v w s u} _ l => by
-    exact (l.emit _ _).mapFlow fun k => ((k.forget _).give x (a := { empty := .ok false, held := heldOf s n })
+    let v := s.any n
+    let r := s.emit do return (← dropKept (·.root = x) kept, ← into N name loc old v)
+    r.2.mapFlow fun f => ((f.forget (·.local_ == x)).give x { empty := .ok false, held } r.1.2).holding r.1.1
+  keeps {_ _ s u} _ l :=
+    (l.emit _ _).mapFlow fun k => ((k.forget _).give x (a := { empty := .ok false, held := heldOf s n })
       (b := { empty := .ok false, held := heldOf u n }) (fun _ e => e) (heldOf_mono l n) _ _).holding _ _
 
 /-- Whether the value of `n` is known now, and which it is. -/

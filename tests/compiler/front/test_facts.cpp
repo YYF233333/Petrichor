@@ -1,5 +1,8 @@
+#include "compiler/base/stack.h"
 #include "compiler/front/input.h"
+#include "compiler/front/solver.h"
 #include "doctest.h"
+#include "front/lean_library.h"
 #include "front/project_files.h"
 
 #include <cstdlib>
@@ -8,6 +11,7 @@
 #include <sstream>
 
 using namespace petrichor::tests;
+namespace front = petrichor::compiler::front;
 
 namespace {
 
@@ -28,6 +32,19 @@ public:
 
 private:
 	std::map<wire::Bytes, wire::Bytes> answers_;
+};
+
+class StoredItems final : public front::Items {
+public:
+	explicit StoredItems(const front::Store &p_store) :
+			store_(p_store) {}
+	const wire::Bytes *find(const wire::Item &p_item) const override {
+		const front::Result *result = store_.right(wire::encode(p_item));
+		return result ? &result->answer : nullptr;
+	}
+
+private:
+	const front::Store &store_;
 };
 
 std::string words_of(const wire::Bytes &p_bytes) {
@@ -111,24 +128,34 @@ TEST_CASE("a project that takes over the tables of another one has the same fact
 	CHECK(facts(ProjectFiles(scene)).size() == facts(ProjectFiles(files_in(scene), before.get())).size());
 }
 
-// Transcripts and inputs of real scripts, for front-check and for measurements:
-// PETRICHOR_FRONT_PROJECTS has the folders, with `;` between them.
+// Transcripts and inputs of real scripts, for front-check and for measurements.
 TEST_CASE("projects that the environment names are written down") {
-	const char *projects = std::getenv("PETRICHOR_FRONT_PROJECTS");
 	const auto folder = facts_folder();
-	if (!projects || !folder) {
-		MESSAGE("no PETRICHOR_FRONT_PROJECTS or PETRICHOR_FRONT_FACTS");
+	if (!folder) {
+		MESSAGE("no PETRICHOR_FRONT_FACTS");
 		return;
 	}
-	std::istringstream list(projects);
-	for (std::string path; std::getline(list, path, ';');) {
+	for (const auto &[name, files] : real_projects()) {
 		ProjectOptions options;
 		options.assume_files = true;
-		const ProjectFiles project(path, options);
-		const std::string name = std::filesystem::path(path).filename().string();
-		const Transcript transcript = project.transcript();
+		const ProjectFiles project(files, nullptr, options);
+		// Which class stands on a node rests on the bases, which Lean works out.
+		front::Store store;
+		const front::ScriptInputs inputs(project.decls());
+		if (lean_front()) {
+			front::Solver solver(lean_front(), store);
+			CHECK(petrichor::compiler::base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
+				solver.set_state(project.facts(), inputs);
+				for (const auto &script : project.decls().scripts()) {
+					CHECK(std::holds_alternative<front::Done>(solver.items(inputs.heads(script.outline->file.index()), front::StopFlag{ front::Stop::No })));
+				}
+			}));
+		}
+		const StoredItems items(store);
+		const Transcript transcript = project.transcript(lean_front() ? &items : nullptr);
 		write_file(*folder / (name + ".transcript"), transcript.encode());
-		const petrichor::compiler::front::ScriptInputs inputs(project.decls());
+		// The inputs of an earlier run can have other numbers.
+		std::filesystem::remove_all(*folder / name);
 		size_t declarations = 0;
 		for (const auto &[file, decls] : transcript.decls) {
 			write_file(*folder / name / (std::to_string(file) + ".file"), inputs.file(file));
