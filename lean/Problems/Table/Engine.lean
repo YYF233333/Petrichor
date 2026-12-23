@@ -77,6 +77,8 @@ def nodes : List ((UInt32 × String) × Nodes) :=
    -- a.tscn has it and b.tscn cannot be read; and with a third scene, which lacks it.
    ((1, "Lit"), ⟨[on "Sprite2D"], [], true⟩),
    ((1, "HalfLit"), ⟨[on "Sprite2D"], [13], true⟩),
+   ((1, "Head/Cam"), ⟨[on "Camera2D"], [], false⟩),
+   ((1, "Foe/Gun"), ⟨[on "Sprite2D"], [12], false⟩),
    ((2, "../Head"), ⟨[on "Sprite2D"], [], false⟩),
    ((2, "Eye"), ⟨[on "Camera2D"], [12], true⟩)]
 
@@ -290,6 +292,13 @@ def other := nm 1 "other"
 #guard go (m other "get_node_or_null" (path "None")) = .a (.option node)
 #guard go (m foe "get_node" (path "Eye")) = .a (eng "Camera2D")
 #guard go (m (nm 1 "label") "get_node" (path "Head")) = .a node
+
+-- From a node at a path that is known, as if it were one path.
+#guard go (m (.getNode (l 1) (some "Head")) "get_node" (path "Cam")) = .a (eng "Camera2D")
+#guard go (m (.paren (l 1) (.getNode (l 3) (some "Head"))) "get_node_or_null" (path "Cam")) = .a (.option (eng "Camera2D"))
+#guard go (m (.getNode (l 1) (some "Foe")) "get_node" (path "Gun")) = .err [("no_node", 20)]
+#guard go (m (.getNode (l 1) (some "Foe")) "get_node" (path "..")) = .a main
+#guard go (m (.getNode (l 1) (some "/root/Music")) "get_node" (path "Cam")) = .a node
 
 /-! ## `@parent`, `@owner` (§6.6.2 point 3) -/
 

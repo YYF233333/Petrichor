@@ -312,7 +312,8 @@ def self (c : Cx) (n : UInt32) : Step :=
 
 /-- `$Path` and `%Unique`. -/
 def path (c : Cx) (n : UInt32) (path : Option String) : Step :=
-  Step.leaf n (Engine.written c n path) fun _ f vals => Load.run c n c.self vals (.of f)
+  (Step.leaf n (Engine.written c n path) fun _ f vals => Load.run c n c.self vals (.of f)).seq
+    (Step.trace n (pure { node := path }))
 
 end Read
 

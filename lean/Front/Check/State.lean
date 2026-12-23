@@ -153,6 +153,8 @@ structure Trace where
   /-- The constant whose value it is part of, which nothing can change
   (§3.5.5). -/
   const  : Option DeclId := none
+  /-- It is the node at this path from `self` (§6.6.2 point 2). -/
+  node   : Option String := none
   deriving DecidableEq, Inhabited
 
 /-- What tests have shown of a path: the type it is read as, and how many layers of

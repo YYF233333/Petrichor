@@ -162,7 +162,7 @@ def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (args : List Engine.
   | .host (.cls (.engine k)) x (.method f) =>
     if let some e ← Engine.tried k x f then return ← ofEntries c n [e] none given
     let of ← if f.static then pure .void else Engine.receiver c on
-    let k ← ofEntries c n (Builtin.Host.ofClass k x f (← Engine.around c n k x f of on.isNone args)).toList none given
+    let k ← ofEntries c n (Builtin.Host.ofClass k x f (← Engine.around c n k x f of on args)).toList none given
     return { k with meant := ← ByName.names c n f of args }
   | .host (.builtin b) x (.method f) =>
     let name ← .fact (.text x)
