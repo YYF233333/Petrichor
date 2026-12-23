@@ -44,15 +44,15 @@ private theorem impl_eval {e : Expr} {ss : List Stmt} {ed : Edge}
   | silent hs hi => exact ⟨_, hs, hi⟩
   | _ => simp_all
 
-private theorem match_push {x : Expr} {f : CoreE.Frame} {sk : List SFrame} {js : List JInfo} {lvl : Nat}
+private theorem match_push {x : Expr} {f : CoreE.Frame} {sk : List SFrame} {js : List JInfo} {lvl : Nat} {loans : Loans}
     (M : Match cx ke T W eid σ st c fr vs)
-    (code : CodeAt cx ke T W st.store { c with ctl := .eval x, sk := sk, joins := js, lvl := lvl } fr)
+    (code : CodeAt cx ke T W st.store { c with ctl := .eval x, sk := sk, joins := js, lvl := lvl, loans } fr)
     (hx : scopeOk cx.e vs (js.map (·.label)) x = .ok ())
     (hf : f.evs = []) (hd : depth (f :: st.kont) = lvl)
     (hk : KontRel cx ke T W (Match.ctx σ st c fr) (f :: st.kont) sk js vs)
     (hl : (js.map (·.label)).Nodup) :
     Match cx ke T W eid σ { st with ctl := .eval x, kont := f :: st.kont }
-      { c with ctl := .eval x, sk := sk, joins := js, lvl := lvl } fr vs := by
+      { c with ctl := .eval x, sk := sk, joins := js, lvl := lvl, loans } fr vs := by
   refine { M with
     code := code
     ctl := rfl
@@ -105,7 +105,7 @@ theorem step_push_rest :
   simp only [KontOk, hcc] at kont
   obtain ⟨vf, hvf, hk⟩ := kont
   cases hs with
-  | @case x _ _ _ h hlive hbase =>
+  | @case x _ _ _ _ h hlive hbase =>
     rw [hcc] at h; cases h
     rw [scopeOk, Scope.scopeOk, except_bind_ok] at hscope
     refine match_push M code hscope.1 rfl M.depth (.frame rfl hscope.2 hvf ?_) M.labels

@@ -27,6 +27,28 @@ theorem mem_atomVars {z : VarId} {as : List Atom} : z ∈ atomVars as ↔ Atom.v
     | lit _ => cases e
   · intro h; exact ⟨_, h, rfl⟩
 
+/-- What `gam` still names once some names retired, it named before. -/
+theorem names_forget {gam : Array (Option Atom)} {ks : List VarId} {z : VarId}
+    (h : z ∈ atomVars ((forget gam ks).toList.filterMap id)) : z ∈ atomVars (gam.toList.filterMap id) := by
+  rw [mem_atomVars, List.mem_filterMap] at h ⊢
+  obtain ⟨a, ha, eq⟩ := h
+  rw [forget, Array.toList_map, List.mem_map] at ha
+  obtain ⟨v, hv, rfl⟩ := ha
+  refine ⟨v, hv, ?_⟩
+  cases v with
+  | none => exact eq
+  | some a =>
+    cases a with
+    | lit => exact eq
+    | var x =>
+      simp only [id_eq] at eq
+      split at eq <;> first | contradiction | exact eq
+
+/-- After a step that ends the loans from slots, nothing more is live. -/
+theorem passed_live {c : Cfg} {z : VarId} (h : z ∈ c.passed.live) : z ∈ c.live := by
+  simp only [Cfg.live, List.mem_eraseDups, List.mem_append] at h ⊢
+  exact h.imp_left (Or.imp_left (Or.imp_left (Or.imp_left names_forget)))
+
 theorem atomVars_map_var (l : List VarId) : atomVars (l.map .var) = l := by
   induction l with
   | nil => rfl

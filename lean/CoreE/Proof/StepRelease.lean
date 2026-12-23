@@ -207,7 +207,7 @@ private theorem Cleaning.waiting (A : Cleaning cx ke T W eid σ st c fr vs a tod
           ctlTags := by rw [A.he]; cases next <;> exact A.below }
 
 private def afterCfg (c : Cfg) (x : VarId) (ts : List VarId) (sn : SNext) : Cfg :=
-  { c with ctl := .clean ts sn, held := c.held.filter (·.2 != x), gam := forget c.gam [x] }
+  { c.passed with ctl := .clean ts sn, held := c.held.filter (·.2 != x), gam := forget c.passed.gam [x] }
 
 private theorem Cleaning.split (A : Cleaning cx ke T W eid σ st c fr vs a todo next sn) :
     st.held.Perm (a :: st.held.filter (·.tag != a.tag)) :=
@@ -261,7 +261,7 @@ private theorem Cleaning.dropped {ids : List Value} {store : Store}
   refine ⟨rfl, A.run, rfl, fun _ => ⟨d, { fr with block := n.toNat, pc := 0, held := ids },
     rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩
   refine { A.toAgrees with
-    agree := fun v hv b hvb => ag v hv b (before_forget hvb)
+    agree := fun v hv b hvb => ag v hv b (before_forget (before_forget hvb))
     held := takeTag_rel A.held A.distinct (hheld _ (List.mem_cons_self ..))
     distinct := fun _ hi _ hj => A.distinct _ (sub.subset hi) _ (sub.subset hj)
     unique := A.unique.sublist (sub.map _)

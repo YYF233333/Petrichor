@@ -60,7 +60,7 @@ private theorem clean_nil (hc : c.ctl = .clean [] next)
       exact done hs _ _ fun _ _ => .endStop rfl hct.2 hct.1
 
 private def remaining (c : Cfg) (x : VarId) (todo : List VarId) (next : SNext) : Cfg :=
-  { c with ctl := .clean todo next, held := c.held.filter (·.2 != x), gam := forget c.gam [x] }
+  { c.passed with ctl := .clean todo next, held := c.held.filter (·.2 != x), gam := forget c.passed.gam [x] }
 
 private theorem remaining_wf (hc : c.ctl = .clean (x :: todo) next) (hw : WF c s) :
     WF (remaining c x todo next) s := by
@@ -70,18 +70,7 @@ private theorem remaining_wf (hc : c.ctl = .clean (x :: todo) next) (hw : WF c s
   simp only [remaining, Cfg.kept, Cfg.live, hc, SCtl.vars, List.mem_eraseDups, List.mem_append] at hv ⊢
   refine Or.imp_left ?_ hv
   refine Or.imp ?_ (Or.imp_left (List.mem_cons_of_mem x))
-  refine Or.imp_left (Or.imp_left (Or.imp ?_ (fun h => held.subset h)))
-  intro gam
-  rw [mem_atomVars, List.mem_filterMap, forget, Array.toList_map] at gam
-  obtain ⟨a, ha, eq⟩ := gam
-  obtain ⟨val, hval, rfl⟩ := List.mem_map.mp ha
-  rw [mem_atomVars, List.mem_filterMap]
-  refine ⟨val, hval, ?_⟩
-  match val with
-  | none | some (.lit _) => exact eq
-  | some (.var z) =>
-    simp only [id_eq] at eq
-    split at eq <;> first | contradiction | exact eq
+  exact Or.imp_left (Or.imp_left (Or.imp (fun h => names_forget (names_forget h)) (fun h => held.subset h)))
 
 private theorem remaining_ctl (hc : c.ctl = .clean (x :: todo) next) (hct : CtlOk cx c s) :
     CtlOk cx (remaining c x todo next) s := by

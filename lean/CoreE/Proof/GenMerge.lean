@@ -48,7 +48,7 @@ private theorem out_run {cx : LCx} {c : Cfg} {as : List Atom} {b : BlockId} {liv
     {k : List SFrame} {s s' : GS} {ss : List Stmt} {ed : Edge}
     (hc : c.ctl = .ret as) (hk : c.sk = .out b live0 :: k) (hb : b.toNat < s.outs.size)
     (hg : gen cx c s = .ok ((ss, ed), s')) :
-    let live := outLive (fun v => cx.sig.owns (s.T v)) c.held live0
+    let live := outLive (fun v => cx.sig.owns (s.T v) || (c.loans.lostAt b).contains v) c.held live0
     let args := outArgs c.held live as
     ∃ holds, holdPositions c.held live args = some holds ∧
       ss = [] ∧ ed = .jump { block := b, args := args.toArray } ∧
@@ -151,8 +151,8 @@ private theorem out_step (hf : GenFreshGoal) {cx : LCx} {c : Cfg} {as : List Ato
   have hvs (v : VarId) (h : v ∈ vs) : v.toNat < s.names.size := by
     apply hw.kept
     simp [Cfg.kept, Cfg.live, List.mem_eraseDups, hk, SFrame.vars, atomVars_map_var, h]
-  let keep := fun v => !cx.sig.owns (s.T v) || c.held.any (·.2 == v)
-  let live := outLive (fun v => cx.sig.owns (s.T v)) c.held (vs.map .var)
+  let keep := fun v => !(cx.sig.owns (s.T v) || (c.loans.lostAt b).contains v) || c.held.any (·.2 == v)
+  let live := outLive (fun v => cx.sig.owns (s.T v) || (c.loans.lostAt b).contains v) c.held (vs.map .var)
   have hl : live = (vs.filter keep).map .var := List.filter_map
   let hidden := hiddenOf c.held live as
   let args := outArgs c.held live as
@@ -187,7 +187,7 @@ private theorem out_step (hf : GenFreshGoal) {cx : LCx} {c : Cfg} {as : List Ato
       simpa [Array.getElem?_setIfInBounds, h] using hi
   · have hgrows := reach.toGrows.trans hkeep.toGrows
     have ht (v : VarId) (hm : v ∈ vs) := hgrows.T_eq hok.toSized (hvs v hm)
-    have hlive : live = outLive (fun v => cx.sig.owns (sf.T v)) c.held (vs.map .var) := by
+    have hlive : live = outLive (fun v => cx.sig.owns (sf.T v) || (c.loans.lostAt b).contains v) c.held (vs.map .var) := by
       unfold live outLive
       apply List.filter_congr
       intro a ha
@@ -222,23 +222,23 @@ private theorem out_step (hf : GenFreshGoal) {cx : LCx} {c : Cfg} {as : List Ato
     rw [hcfg, Array.getElem?_eq_none (by rw [hok.cfgs]; exact hi)] at he
     contradiction
 
-private def scrutinee (c : Cfg) (x : Expr) (arms : List (String × List EVar × Expr)) (b : BlockId) : Cfg :=
-  { c with ctl := .eval x, sk := [.case arms, .out b ((caseBase c x).live.map .var)] }
+private def scrutinee (cx : LCx) (c : Cfg) (x : Expr) (arms : List (String × List EVar × Expr)) (b : BlockId) : Cfg :=
+  { c with ctl := .eval x, sk := [.case arms, .out b ((caseBase c x).live.map .var)], loans := c.toMeet cx (.case x arms) b }
 
-private def resume (base : Cfg) (r : OutRec) (rs hs : List VarId) : Cfg :=
+private def resume (base : Cfg) (r : OutRec) (rs hs : List VarId) (l : Loans) : Cfg :=
   { base with ctl := .ret (rs.map .var), held := mergeHeld r (r.uses ++ rs ++ hs),
-              gam := forget base.gam (base.live.filter (!r.uses.contains ·)) }
+              gam := forget base.gam (base.live.filter (!r.uses.contains ·)), loans := l }
 
 private theorem case_run {cx : LCx} {c : Cfg} {x : Expr} {arms : List (String × List EVar × Expr)}
     {s s' : GS} {ss : List Stmt} {ed : Edge}
     (hc : c.ctl = .eval (.case x arms)) (hg : gen cx c s = .ok ((ss, ed), s')) :
     ∃ b s₀ s₁, reserve "out" s = .ok (b, s₀) ∧
-      gen cx (scrutinee c x arms b) s₀ = .ok ((ss, ed), s₁) ∧
+      gen cx (scrutinee cx c x arms b) s₀ = .ok ((ss, ed), s₁) ∧
       (s₁.outs[b.toNat]?.join = none ∧ s' = s₁ ∨
        ∃ r : OutRec, ∃ rs sr hs sp t code,
         s₁.outs[b.toNat]? = some (some r) ∧
         r.tys.mapM (fresh "r") s₁ = .ok (rs, sr) ∧ r.hide.mapM (fresh "h") sr = .ok (hs, sp) ∧
-        let co := resume (caseBase c x) r rs hs
+        let co := resume (caseBase c x) r rs hs ((caseBase c x).loans.met (c.toMeet cx (.case x arms) b) b)
         gen cx co sp = .ok (code, t) ∧
         fill ⟨b, r.uses, (rs ++ hs).map (fun v => (v, sp.T v)), rs ++ hs, [], []⟩ co code t = .ok ((), s')) := by
   rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
@@ -262,25 +262,15 @@ private theorem case_run {cx : LCx} {c : Cfg} {x : Expr} {arms : List (String ×
     exact ⟨b, s₀, s₁, hb, hx, .inr ⟨r, rs, sr, hs, sp, t, code, Option.join_eq_some_iff.mp hr,
       hrs, hhs, hco, hf⟩⟩
 
-private theorem forget_vars {gam : Array (Option Atom)} {ks : List VarId} {v : VarId}
-    (h : v ∈ atomVars ((forget gam ks).toList.filterMap id)) :
-    v ∈ atomVars (gam.toList.filterMap id) := by
-  simp only [mem_atomVars, forget, Array.toList_map, List.mem_filterMap, List.mem_map, id_eq] at h ⊢
-  obtain ⟨_, ⟨a, ha, rfl⟩, he⟩ := h
-  refine ⟨a, ha, ?_⟩
-  split at he
-  · split at he <;> simp_all
-  · exact he
-
 private theorem wf_ret {s : GS} {c : Cfg} (hw : WF c s) (ks rs : List VarId)
     (held : List (Nat × VarId)) (nd : (held.map (·.2)).Nodup)
     (hh : ∀ v ∈ held.map (·.2), v.toNat < s.names.size)
-    (hr : ∀ v ∈ rs, v.toNat < s.names.size) :
-    WF { c with gam := forget c.gam ks, ctl := .ret (rs.map .var), held } s := by
+    (hr : ∀ v ∈ rs, v.toNat < s.names.size) (loans : Loans := c.loans) :
+    WF { c with gam := forget c.gam ks, ctl := .ret (rs.map .var), held, loans } s := by
   refine ⟨fun v hv => ?_, hw.joins, nd, hw.outs⟩
   have h := hw.kept v
   simp only [Cfg.kept, Cfg.live, List.mem_eraseDups, List.mem_append, SCtl.vars, atomVars_map_var] at hv h
-  grind only [forget_vars]
+  grind only [names_forget]
 
 private theorem wf_base {s : GS} {c : Cfg} (hw : WF c s) (x : Expr) : WF (caseBase c x) s := by
   unfold caseBase
@@ -290,8 +280,8 @@ private theorem wf_base {s : GS} {c : Cfg} (hw : WF c s) (x : Expr) : WF (caseBa
   apply hw.kept
   simp only [Cfg.kept, Cfg.live, List.mem_eraseDups, List.mem_append, hm, or_true, true_or]
 
-private theorem wf_scrutinee {s : GS} {c : Cfg} {x : Expr} {arms : List (String × List EVar × Expr)}
-    {b : BlockId} (hw : WF c s) (hb : b.toNat < s.blocks.size) : WF (scrutinee c x arms b) s := by
+private theorem wf_scrutinee {cx : LCx} {s : GS} {c : Cfg} {x : Expr} {arms : List (String × List EVar × Expr)}
+    {b : BlockId} (hw : WF c s) (hb : b.toNat < s.blocks.size) : WF (scrutinee cx c x arms b) s := by
   refine ⟨fun v hv => ?_, hw.joins, hw.held, fun ob l ho => ?_⟩
   · rw [Cfg.kept, List.mem_append, Cfg.live, List.mem_eraseDups] at hv
     simp only [scrutinee, List.mem_append, List.flatMap_cons,
@@ -307,12 +297,12 @@ private theorem wf_scrutinee {s : GS} {c : Cfg} {x : Expr} {arms : List (String 
     obtain ⟨rfl, rfl⟩ := ho
     exact ⟨hb, _, rfl, (eraseDups_sublist_nodup _).2⟩
 
-private theorem wf_resume {s sp : GS} {base : Cfg} {r : OutRec} {rs hs : List VarId}
+private theorem wf_resume {s sp : GS} {m : Loans} {base : Cfg} {r : OutRec} {rs hs : List VarId}
     (hw : WF base s) (hr : r.Ok s.names.size) (a : NewVars s sp (rs ++ hs) (r.tys ++ r.hide)) :
-    WF (resume base r rs hs) sp := by
+    WF (resume base r rs hs m) sp := by
   have held := a.merge_held hr
   rw [← List.append_assoc] at held
-  exact wf_ret (a.grows.wf hw) _ rs _ held.2 held.1 (fun v hv => (a.bounds v (List.mem_append_left _ hv)).2)
+  exact wf_ret (a.grows.wf hw) _ rs _ held.2 held.1 (fun v hv => (a.bounds v (List.mem_append_left _ hv)).2) m
 
 private theorem case_step (hf : GenFreshGoal) {cx : LCx} {c : Cfg} {x : Expr}
     {arms : List (String × List EVar × Expr)} (hc : c.ctl = .eval (.case x arms))
@@ -321,8 +311,8 @@ private theorem case_step (hf : GenFreshGoal) {cx : LCx} {c : Cfg} {x : Expr}
   obtain ⟨b, s₀, s₁, hb, hx, rest⟩ := case_run hc hg
   have nb := reserve_new hok hb
   have lo := nb.grows.blocks
-  have hw₀ := wf_scrutinee (x := x) (arms := arms) (nb.grows.wf hw) nb.lt
-  have lt₀ : GenLt cx (scrutinee c x arms b) c := by
+  have hw₀ := wf_scrutinee (cx := cx) (x := x) (arms := arms) (nb.grows.wf hw) nb.lt
+  have lt₀ : GenLt cx (scrutinee cx c x arms b) c := by
     simp only [GenLt, Prod.lex_def, scrutinee, Cfg.msr, hc, SCtl.sz, skSz, SFrame.sz, Expr.sz]
     omega
   obtain ⟨ok₁, rec₁⟩ := ih _ lt₀ _ _ _ _ nb.ok hw₀ (by simp [CtlOk, scrutinee]) hx
@@ -333,7 +323,7 @@ private theorem case_step (hf : GenFreshGoal) {cx : LCx} {c : Cfg} {x : Expr}
   have finish (sf : GS) (keep : Keep s₀ s₁ sf) (merge : MergeOk cx sf b (base.live.map .var))
       (same : ∀ co, sf.W b.toNat = some co → SameBase co base) :
       Impl cx (sf.entry cx) sf.T sf.W c ss ed ∧ Recorded cx s₀.blocks.size s₁ sf := by
-    have pend : Pend cx (scrutinee c x arms b) sf := by
+    have pend : Pend cx (scrutinee cx c x arms b) sf := by
       intro ob l hm
       simp [scrutinee] at hm
       obtain ⟨rfl, rfl⟩ := hm
@@ -356,7 +346,7 @@ private theorem case_step (hf : GenFreshGoal) {cx : LCx} {c : Cfg} {x : Expr}
     · rw [eq, noCfg] at he
       cases he
     · rw [nb.size]; rw [nb.id] at eq; omega
-  · let co := resume base r rs hs
+  · let co := resume base r rs hs (base.loans.met (c.toMeet cx (.case x arms) b) b)
     have ar := fresh_types ok₁ hrs
     have a := ar.append (fresh_types ar.ok hhs)
     have g := nb.grows.trans reach.toGrows

@@ -1069,7 +1069,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           simp only [hst, Option.map_some, Option.getD_some] at this
           rw [(opt_payload hr hsub).2]
           rcases hkind with href | rfl
-          · rwa [Program.Fits, hasTy_ref (.inl href) (deref_leaf (Kind.isLeaf_of_base hsto))]
+          · rwa [Program.Fits, hasTy_ref (.inl href) (deref_plain hsto)]
           · exact this
         · exact fits_empty hr
   | swap x ty op args new =>
@@ -1112,7 +1112,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         · rcases borrowish_kind hb with ⟨c, hc⟩ | ⟨a, c, ha, hc⟩
           · rw [ctxOf_p, hty, hk] at hc; cases hc
           · rw [ctxOf_p, hty, hk] at ha; cases ha
-            rw [ctxOf_p] at hc; rw [hc] at hsto; cases hsto
+            rw [ctxOf_p] at hc; simp [Program.plainTy, hc] at hsto
       have hno : ∀ {l : List Value}, NoSwapAt (ctxOf p fr.entry) fr.block i → l ⊆ [] :=
         fun h => absurd hsi (h _ _ _ _ _)
       have hflat_x : flat (Env.bind fr.env [x] [old]) [x] = old.tokens := by
@@ -1141,7 +1141,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       | some a =>
         simp only [Except.bind_unit_ok, req_ok] at hchk
         obtain ⟨ha, hchk⟩ := hchk
-        obtain ⟨v, hv, hvt⟩ := atomOk_eval hcx hrel.env ArmOk.empty (subsetTy_of_base hsto) ha
+        obtain ⟨v, hv, hvt⟩ := atomOk_eval hcx hrel.env ArmOk.empty (subsetTy_of_plain hsto) ha
         have hstore' : p.storeOk (st.store.insert (op.ref, vs) v) :=
           storeOk_insert hstore (by simpa [hst] using hvt)
         have hrel := Rel.after_write G hb hrel hst hw (store' := st.store.insert (op.ref, vs) v)

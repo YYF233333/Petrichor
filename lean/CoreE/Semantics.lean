@@ -201,6 +201,13 @@ def slotTy (p : Program) (s : UInt32) : TyId :=
   | some st => p.findTy (.opt st.content)
   | none => noRef
 
+/-- What a `load` of a storage family gives: `Empty+` of the content, which is only
+lent where its type carries a holding. -/
+def loadTy (p : Program) (s : UInt32) : TyId :=
+  match p.storages[s.toNat]? with
+  | some st => p.findTy (.opt (p.lentTy st.content))
+  | none => noRef
+
 def depth : List Frame → Nat
   | [] => 0
   | .scope :: k => depth k + 1

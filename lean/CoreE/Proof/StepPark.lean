@@ -1,6 +1,7 @@
 /-
 Theorem 2, step 3: a wait (`park`), and what follows the wake.
 -/
+import CoreE.Proof.Lends
 import CoreE.Proof.Reply
 
 namespace CoreE
@@ -41,10 +42,10 @@ private theorem impl_park {ss : List Stmt} {ed : Edge} {a : Atom} {l : Loc}
     ss = [] ∧ ∃ z t₁ w t₂ deep, ed = .park a z t₁ w t₂ deep ∧
       z ∉ c.live ∧ w ∉ c.live ∧ t₁.args = #[.var z] ∧ t₂.args = #[.var w] ∧
       (∃ y, Params ke T t₁.block.toNat [y] ∧ y ∉ c.live ∧
-        W t₁.block.toNat = some (checkedCfg cx { c with ctl := .ret [.var y] }
-          (.ret [.var y]) { c with ctl := .ret [.var y] })) ∧
+        W t₁.block.toNat = some (checkedCfg cx { c.passed with ctl := .ret [.var y] }
+          (.ret [.var y]) { c.passed with ctl := .ret [.var y] })) ∧
       (∃ y, Params ke T t₂.block.toNat [y] ∧ y ∉ c.live ∧
-        W t₂.block.toNat = some (exitBy cx c .stop [.var y] c.held)) ∧
+        W t₂.block.toNat = some (exitBy cx c.passed .stop [.var y] c.held)) ∧
       DeepImpl cx ke T W c l deep ∧ cx.c.ctxs = [.run] := by
   cases hi with
   | silent hs => cases hs <;> simp_all
@@ -93,6 +94,7 @@ theorem step_park : CaseGoal fun _ st => ∃ t, st.ctl = .park t := by
   -- What either has read of slots does not count past the wait.
   have M' : Agrees cx ke T W eid σ { st with loans := [] } c { fr with loans := [] } vs :=
     { M.toAgrees with loans := rfl }
+  have go : ∀ {z}, z ∉ c.live → z ∉ c.passed.live := fun h hz => h (passed_live hz)
   apply sim_soon (by simp [hstack])
   -- Both machines ask the host with the same pending event and keep the
   -- same trace, including when the host gives no answer.
@@ -109,8 +111,8 @@ theorem step_park : CaseGoal fun _ st => ∃ t, st.ctl = .park t := by
   case stop reason store =>
     rw [← he, ← hrun]
     obtain ⟨y, hp, hy, htarget⟩ := hstop
-    obtain ⟨f, hf, hfb, hfp, A, _, hv⟩ := arm_lands_one S M' (by simp [hc]) hb
-      (by simp [hed, Edge.armBinds]) (by simp [hed, Edge.targets]) ha₂ hp hw hy "stop" reason
+    obtain ⟨f, hf, hfb, hfp, A, _, hv⟩ := arm_lands_one S M'.passed (by simp [hc]) hb
+      (by simp [hed, Edge.armBinds]) (by simp [hed, Edge.targets]) ha₂ hp (go hw) (go hy) "stop" reason
     rw [← hfb] at htarget
     simp only [hf]
     exact Or.inl (exit_all (st := { st with store, loans := [] }) (ks := { ks with stack := [f], store }) S { A with } hs rfl rfl
@@ -120,17 +122,17 @@ theorem step_park : CaseGoal fun _ st => ∃ t, st.ctl = .park t := by
     cases hfind : cx.p.sigma.callPres.find? (!·.holds cx.p.sigma store []) with
     | none =>
       obtain ⟨y, hp, hy, htarget⟩ := hresume
-      obtain ⟨f, hf, hfb, hfp, A, _, hv⟩ := arm_lands_one S M' (by simp [hc]) hb
-        (by simp [hed, Edge.armBinds]) (by simp [hed, Edge.targets]) ha₁ hp hz hy "resume" v
+      obtain ⟨f, hf, hfb, hfp, A, _, hv⟩ := arm_lands_one S M'.passed (by simp [hc]) hb
+        (by simp [hed, Edge.armBinds]) (by simp [hed, Edge.targets]) ha₁ hp (go hz) (go hy) "resume" v
       rw [← hfb] at htarget
       have kont := A.kont
       simp only [KontOk, hc] at kont
-      have A' : Agrees cx ke T W eid σ { st with loans := [] } { c with ctl := .ret [.var y] } f vs :=
+      have A' : Agrees cx ke T W eid σ { st with loans := [] } { c.passed with ctl := .ret [.var y] } f vs :=
         { A with kont := kont }
       simp only [(wake_check cx es store).mpr hfind, ite_true, hf]
       have top (tr) : (({ ks with stack := [f], store } : CoreK.State), tr) = single f store tr := by simp [single, hkr]
       rw [top]
-      exact checked_soon (st := { st with store, loans := [] }) S { A' with } rfl hrun (.cons (.plain (c := c) hv hy) .nil)
+      exact checked_soon (st := { st with store, loans := [] }) S { A' with } rfl hrun (.cons (.plain (c := c.passed) hv (go hy)) .nil)
         (by intro ev hm; cases List.mem_singleton.mp hm; intro t ht; cases ht) hfp htarget
     | some pr =>
       simp only [wake_check cx es store, hfind, reduceCtorEq, ite_false]
