@@ -5,6 +5,7 @@ import Basis.EngineTypes
 import Basis.EngineConvert
 import Basis.EngineAble
 import Basis.EngineInfer
+import Basis.EngineOps
 import Basis.EngineConstruct
 import Basis.Test
 

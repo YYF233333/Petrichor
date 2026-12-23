@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint ea9ad1dfa1aa. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 8a13a8f0a99b. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 14908b6e29f3 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。恰好以两个井号  ##  起头的注释可作为紧邻下一项声明
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -412,7 +412,7 @@
 3.2.3 e2718d6c25a6 无目标共同类型推断（ common(G) ） 当数组字面量元素（直接写在 §3.2.4 逐项位置上的另按该节）、字典字面
 3.2.3.1 cd13d8eca753 对齐可空深度  ：统计各已有值类型的  Option  层数、 None  字面量（要求深度 $\ge 1$）与显式
 3.2.3.2 e494669c0ad8 同构造向内收集  ：同型来源直接保留；全为新建数组/字典字面量时递归合并元素或键/值（如  [[], [1]]  推断为
-3.2.3.3 8a0403c17f01 标量、枚举与文本合并  （仅在非完全同型时触发）：
+3.2.3.3 54a735de4803 标量、枚举与文本合并  （仅在非完全同型时触发）。这张表单独列出，不随 §3.1.1 的赋值表增减： bool  能赋给 | Says that the list is its own; the cases stand
 3.2.3.3a 20ef42ab5c5a 不同无载荷枚举混用、或无载荷枚举与  int  混用 →  int ；再混有  float （或  int  与  fl
 3.2.3.3b e4e92e118a63 整数向量/矩形与对应浮点向量/矩形混用 → 对应浮点向量/矩形；
 3.2.3.3c 8b513140dd15 String 、 StringName 、 NodePath  任意混用 →  String 。

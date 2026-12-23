@@ -51,9 +51,9 @@ theorem key_determined : Determined KeyBase [⟨textKeys, id⟩] keyRule where
 
 /-! ## The common type
 
-What several sources have in common is the least type that each of them goes to: it goes itself to every other such type. For the engine's own
-types that is the whole of step 3 of 03 §3.2.3, but for the texts, which go to each other, so that one of them has to be chosen, and for the
-pairs in `unlisted`. -/
+Step 3 of 03 §3.2.3 has a list of its own, which does not follow the table of assignments (7.13). It is not made up either: whatever stands in
+it is the least type that both go to, one that goes itself to every other such type. Among texts, which go to each other, one had to be chosen.
+The pairs in `unlisted` have a least type too, and wait for real code. -/
 
 /-- The common type of two different types of the engine, as step 3 lists it. -/
 def commonOf (s t : Builtin) : Option Builtin :=
@@ -97,6 +97,10 @@ theorem common_is_least : ∀ s ∈ builtins, ∀ t ∈ builtins, s ≠ t → un
     (commonOf s t).all ((leastOf s t).contains ·) = true ∧ ((commonOf s t).isNone → leastOf s t = []) := by
   intro s m; clear m; cases s <;> decide +kernel
 
+theorem least_met : (commonOf .int .float).all ((leastOf .int .float).contains ·) = true ∧ ((commonOf .int .float).isNone → leastOf .int .float = []) :=
+  common_is_least .int (by decide) .float (by decide) (by decide) (by decide)
+met common_is_least by least_met
+
 /-- For these the least type is one, and the text refuses them. -/
 theorem unlisted_least : ∀ s ∈ builtins, ∀ t ∈ builtins, unlisted s t = true → commonOf s t = none ∧ (leastOf s t).length = 1 := by
   intro s m; clear m; cases s <;> decide +kernel
@@ -108,7 +112,7 @@ theorem two_least : ∀ s ∈ builtins, ∀ t ∈ builtins, s ≠ t → (leastOf
 /-- Two different types of the engine, but for the pairs in `unlisted`. -/
 abbrev Two := { p : Builtin × Builtin // p.1 ≠ p.2 ∧ unlisted p.1 p.2 = false }
 
-/-- The common type is a least one of those that both go to, and there is one wherever there is such a type (2.2, 4.22). -/
+/-- The common type is a least one of those that both go to, and but for the pairs that wait there is one wherever there is such a type. -/
 def LeastBase (r : Two → Option Builtin) : Prop :=
   ∀ p : Two, (∀ u, r p = some u → u ∈ leastOf p.1.1 p.1.2) ∧ (leastOf p.1.1 p.1.2 ≠ [] → r p ≠ none)
 
@@ -245,5 +249,32 @@ theorem common_pair {s t : Builtin} (ne : s ≠ t) {u : Ty} (h : Common H Δ [.v
     | @settled _ rs _ ty => subst g; have e := types_two ty; cases rs <;> simp at e
     | funcs ty _ all => subst g; obtain rfl := types_two ty; have a := all _ (.head _); simp [Ty.isFunc] at a
     | variant a => subst g; obtain ⟨_, a⟩ := a; simp at a
+
+/-- A group has one common type or none, whatever way it is found (03 §3.2.3). -/
+theorem common_one (wf : Shaped H) {gs : List Src} (w : ∀ g ∈ gs, ShapedSrc H Δ g) {s t : Ty} (h : Common H Δ gs s) (h' : Common H Δ gs t) : s = t := h.unique wf w _ h'
+
+theorem common_one_met : (.array SpecAudit.int : Ty) = .array SpecAudit.int := common_one SpecAudit.shaped (by simpa using ⟨.array (by simp), .array (by simpa using .val fun _ => .builtin _)⟩) SpecAudit.empty_and_one SpecAudit.empty_and_one
+met common_one by common_one_met
+
+/-- Each source can be built for it or converted to it. -/
+theorem common_fits {gs : List Src} {t : Ty} (h : Common H Δ gs t) {g : Src} (m : g ∈ gs) : Fits H Δ g t := by
+  cases h with
+  | mk _ _ _ fits => exact fits g m
+
+theorem common_fits_met : Fits SpecAudit.H [] (.array []) (.array SpecAudit.int) := common_fits SpecAudit.empty_and_one (.head _)
+met common_fits by common_fits_met
+
+theorem int_and_float : Common SpecAudit.H [] [.val {} (.builtin .int), .val {} (.builtin .float)] (.builtin .float) := by
+  refine .mk (n := 0) (u := .builtin .float) (by simp [Src.peel, TyN.peel]) (by simp [Src.peel, TyN.peel]) ?_ ?_
+  · have := Inside.numbers (H := SpecAudit.H) (Δ := []) (gs := [.val {} (.builtin .int), .val {} (.builtin .float)]) (ts := [.builtin .int, .builtin .float])
+      (by simp [Src.types, Src.ty?]) (by simp [SameType]) (by simp [Hier.isNumeric, Ty.isNumber])
+    simpa [Src.peel, TyN.peel] using this
+  · simp only [Ty.options, List.mem_cons, List.not_mem_nil, or_false]
+    rintro g (rfl | rfl)
+    · exact .val (.widen .int)
+    · exact .val (.same (by simp))
+
+theorem pair_met : ∃ b, (.builtin .float : Ty) = .builtin b ∧ commonOf .int .float = some b := common_pair (by decide) int_and_float
+met common_pair by pair_met
 
 end Basis

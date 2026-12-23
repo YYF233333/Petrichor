@@ -3,6 +3,7 @@ import Basis.EngineTypes
 import Basis.EngineConvert
 import Basis.EngineAble
 import Basis.EngineInfer
+import Basis.EngineOps
 import Basis.EngineConstruct
 
 /-
@@ -280,6 +281,68 @@ behavior FindsByKind "`1 in [1.0]` 为假，`1` 放进 `Array[float]` 里找却�
 behavior LoopItems "`for x: float in [1, 2.0]` 把每一项转成 `x` 的类型，`1.5` 给 `int` 时变成 `1`，类不符的编译报错。不写类型时，每一项原来是什么就是什么。"
   shown by LoopItems LoopItemsRefused LoopItemsPlain
   open "只试了直接写出来的数组。"
+  upstream "未查。"
+
+/-! ## 运算 -/
+
+behavior Arithmetic "两个整数相除向零取整，余数与被除数同号，`2 ** 3` 是整数。有一边是小数，结果就是小数。枚举在每种运算里都当整数用，两个不同枚举的项数值相同就算相等。除以零在运行中报错并中止。"
+  shown by IntArithmetic EnumCounts DividedByZero
+  open "没有试余数除以零，和最小的整数除以 `-1`。"
+  upstream "整数除法与余数写明。枚举部分见 EnumIsInt。动向未查。"
+
+behavior VectorArithmetic "`Vector2i` 除以整数或取余时，每个分量各自向零取整。除数只留低 32 位：除以 4294967298 等于除以 2。`Vector2i` 乘小数得到 `Vector2`。"
+  shown by VectorByInt VectorByBig VectorArithmetic
+  open "矩阵和其他向量没有问。"
+  upstream "未查。"
+
+behavior BitOperators "位运算只收整数和枚举，右移时符号跟着走。移动的位数超出 0 到 63 时不报错，只取它的低 6 位：移 64 位等于没有移。"
+  shown by Bits BitsOfFloat ShiftBeyond
+  open "只在 64 位 Windows 上问过，超出范围的移位在 C++ 里没有定义。常量写负的位数编译报错，没有放进脚本。"
+  upstream "未查。"
+
+behavior TruthOfAnything "条件里什么都能写：`0`、空数组、空字符串和 `null` 算假，`5` 算真。"
+  shown by TruthOfAnything
+  open "没有问已释放的对象、空字典和 `Vector2()`。"
+  upstream "未查。"
+
+behavior VariantOperators "`Variant` 可以直接参与运算、比较和下标，运行时才看里面的值，合不上就报错并中止。"
+  shown by VariantInOperators VariantNotFit
+  open "只试了加、小于和下标。"
+  upstream "未查。"
+
+behavior EqualValues "整数与小数比较时，整数先转成小数，所以 9007199254740993 与 9007199254740992.0 相等。`bool` 不能与数比较。`String` 与 `StringName` 同文相等。NAN 不等于自己，装着它的数组也不等于自己。两边都是 `Variant` 时，`1` 与 `1.0` 相等，数与字符串比较则报错并中止。"
+  shown by NumbersEqual BoolNoNumber TextsEqual NotANumber VariantsEqual VariantsApart
+  open "没有问 `Vector2` 与 `Vector2i`。"
+  upstream "未查。"
+
+behavior EqualReferences "两个对象是同一个才相等，写明的类型不相干也能比。都已释放的两个对象相等，也都等于 `null`。`Callable` 要同一个对象的同一个方法才相等。"
+  shown by ObjectsEqual ClassesApart FreedEqual FunctionsEqual
+  open "一个活着、一个已释放的没有问。"
+  upstream "未查。"
+
+behavior EqualNull "什么类型都能与 `null` 比较，从不为空的 `int` 也可以，结果是假。"
+  shown by NullEqual
+  open "只试了 `int` 和 `Node`。"
+  upstream "未查。"
+
+behavior EqualContainers "两个数组逐项比较，项的种类不同就不相等。都带类型时，类型不同就不相等。字典不看各项的次序。"
+  shown by ArraysEqual DictionariesEqual
+  open "带类型的字典没有问。"
+  upstream "未查。"
+
+behavior OrderOperators "数、两个 `String`、两个 `StringName`、`bool` 和向量能用 `<` 比大小。`String` 与 `StringName` 之间、`bool` 与数之间、字典和对象不能，编译报错。"
+  shown by TextsInOrder TextsMixedOrder BoolNoOrder BoolsInOrder VectorsInOrder DictionariesNoOrder ObjectsNoOrder
+  open "其他引擎类型没有逐一问。"
+  upstream "未查。"
+
+behavior InOperator "`x in 字典` 按键的种类找，`1` 找不到 `1.0`，字符串能找到同文的 `StringName`。`x in 字符串` 找子串，`x` 只能是文本。`x in 对象` 看有没有这个名字的属性，方法不算。对象已释放时打印错误并给出假，函数继续执行。"
+  shown by InDictionary InText NumberInText InObject InFreed
+  open "带类型的字典没有问。"
+  upstream "未查。"
+
+behavior TextOperators "两段文本相加得到 `String`。`%` 右边是普通数组时逐项填入，是 `PackedInt32Array` 时只算一项。项数对不上时打印错误，给出没有填过的原文，函数继续执行。"
+  shown by Concat Formats FormatShort FormatLong
+  open "`%d` 收到字符串时会怎样，没有放进脚本。"
   upstream "未查。"
 
 /-! ## 重写 -/
