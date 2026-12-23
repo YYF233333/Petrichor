@@ -19,7 +19,8 @@ def spelling : List String :=
     "Timer", "Resource2", "reference", "wait_time", "f", "g", "self", "_init", "Base", "Sub", "Inner", "late", "reflect",
     "float", "Account", "T", "Gradient", "Variant", "abs2", "name", "_notification", "what", "D",
     "E", "U", "make", "hp", "tool", "sig", "c", "Node2D", "PackedInt32Array",
-    "has", "find", "rfind", "erase", "size", "k", "duplicate", "s"]
+    "has", "find", "rfind", "erase", "size", "k", "duplicate", "s",
+    "position", "paused"]
 def id (s : String) : Types.NameId := .ofNat (spelling.idxOf s)
 def text (n : Types.NameId) : String := spelling[n.toNat]?.getD "?"
 

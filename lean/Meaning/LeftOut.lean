@@ -25,6 +25,8 @@ def report (k : Claims) (files : List (List (B Syntax.Item))) (out : List Nat :=
 
 /-- Refused by the rule `left out` alone. -/
 def stays (r : Report) : Bool := r.breaches.map (·.rule) == ["left out"]
+/-- The same where the rest has claims that `mirror` cannot make, as the type of a dictionary. -/
+def staysToo (r : Report) : Bool := r.breaches.any (·.rule == "left out")
 /-- Outside for these reasons, with no breach. -/
 def goes (r : Report) (whys : List String) : Bool := r.breaches.isEmpty && !r.accepted && r.outside.map (·.why) == whys
 
@@ -74,6 +76,59 @@ def at_ (e i : B Syntax.Expr) : B Syntax.Expr := do return .postfix (← node) (
 -- The reason is the first thing that is outside, and not a name of the item itself.
 #guard goes (report types [[f [Refused.act (call "f"), print (nm "a"), print (at_ (Trial.quoted "abc") (num 0))] [("a", ty "int")]]] [0])
   ["a character of a text"]
+
+/-! ## Keys behind a dot -/
+
+def dotted (e : B Syntax.Expr) (xs : List String) : B Syntax.Expr := do
+  return .postfix (← node) (← e) (← xs.mapM fun x => do return .member (← node) (ident x))
+/-- `Dictionary[String, t]` or `Array[t]`. -/
+def generic (s : String) (args : List (B Syntax.TypeExpr)) : B Syntax.TypeExpr := do
+  let (loc, part) := (← node, ← node)
+  return .path (.mk loc (.mk part (id s) (← args.mapM fun a => a)) [] none) 0
+def table (t : B Syntax.TypeExpr := ty "int") := generic "Dictionary" [ty "String", t]
+def entry (v : B Syntax.Expr) : B Syntax.Expr := do
+  return .dict (← node) [.named (← node) "k" (← v)]
+def uses (e : B Syntax.Expr) (params : List (String × B Syntax.TypeExpr) := []) := f [print e] params "g"
+
+-- §3.5.5 §4.5.1a: `d.c` with a dictionary before the dot is no reason, however the dictionary comes there.
+#guard stays (report types [[uses (dotted (nm "d") ["c"]) [("d", table)]]] [0])
+#guard staysToo (report types [[var "d" (some table) none, uses (dotted (nm "d") ["c"])]] [1])
+#guard staysToo (report types [[var "d" none (some (entry (num 1))), uses (dotted (nm "d") ["c"])]] [1])
+#guard stays (report types [[f [return .var (← node) (ident "d") none true (some (← entry (num 1))), print (dotted (nm "d") ["c"])]]] [0])
+#guard stays (report types [[uses (dotted (nm "d") ["a", "c"]) [("d", table table)]]] [0])
+#guard stays (report types [[uses (dotted (at_ (nm "d") (num 0)) ["c"]) [("d", generic "Array" [table])]]] [0])
+#guard staysToo (report types [[func "make" [] table [], uses (dotted (call "make") ["c"])]] [1])
+#guard staysToo (report types [[class_ (some "Inner") [var "d" (some table) none false], uses (dotted (nm "a") ["d", "c"]) [("a", ty "Inner")]]] [1])
+-- Also where the key has the name of a member of the engine, or of a function.
+#guard stays (report types [[uses (dotted (nm "d") ["position"]) [("d", table)]]] [0])
+#guard stays (report types [[f [], uses (dotted (nm "d") ["f"]) [("d", table)]]] [1])
+-- Where the source does not tell what stands before the dot, there is no reason either.
+#guard stays (report types [[uses (dotted (two .add (nm "a") (num 1)) ["c"]) [("a", ty "Variant")]]] [0])
+-- What names something that is left out has a reason: a signal of a class, of an object, and of the class itself.
+def sig : B Syntax.Item := do return .signal (← node) none false (ident "sig") none
+#guard goes (report types [[class_ (some "Inner") [], uses (dotted (nm "a") ["sig"]) [("a", ty "Inner")]]] [1])
+  ["the member sig, which nothing declares"]
+#guard goes (report types [[sig, uses (dotted (do return .self (← node)) ["sig"])]] [0, 1]) ["a signal", "the member sig, which nothing declares"]
+#guard goes (report types [[uses (dotted (nm "a") ["paused"]) [("a", ty "Timer")]]] [0]) ["the engine's member paused"]
+#guard goes (report types [[class_ (some "Inner") [], uses (dotted (do
+  return .postfix (← node) (← nm "Inner") [.member (← node) (ident "new"), .call (← node) []]) ["sig"])]] [1]) ["the member sig, which nothing declares"]
+
+-- A parameter hides a variable of the class.
+#guard goes (report types [[class_ (some "Inner") [], var "a" none (some (num 1)), uses (dotted (nm "a") ["sig"]) [("a", ty "Inner")]]] [2])
+  ["the member sig, which nothing declares"]
+
+/-! ## What a declaration tells of a text and of an object -/
+
+def remainder (a : B Syntax.Expr) : B Syntax.Expr := two .modulo a (num 4)
+#guard goes (report types [[var "s" none (some (Trial.quoted "a %s")), uses (remainder (nm "s"))]] [1]) ["a format"]
+#guard goes (report types [[uses (remainder (nm "s")) [("s", ty "String")]]] [0]) ["a format"]
+#guard stays (report types [[uses (remainder (nm "s")) [("s", ty "int")]]] [0])
+#guard goes (report types [[uses (at_ (nm "s") (num 0)) [("s", ty "String")]]] [0]) ["a character of a text"]
+#guard stays (report types [[uses (at_ (nm "s") (num 0)) [("s", generic "Array" [ty "int"])]]] [0])
+def duplicates (e : B Syntax.Expr) : B Syntax.Expr := do
+  return .postfix (← node) (← e) [.member (← node) (ident "duplicate"), .call (← node) []]
+#guard goes (report types [[uses (duplicates do return .self (← node))]] [0]) ["the method duplicate"]
+#guard stays (report types [[uses (duplicates (nm "s")) [("s", generic "Array" [ty "int"])]]] [0])
 
 /-! ## The class of a file -/
 

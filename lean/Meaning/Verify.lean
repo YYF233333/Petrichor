@@ -1372,7 +1372,7 @@ def Program.reportOf (p : Program) (sources : List Node) : Report :=
   { breaches, items := items.length, compared := (items.filter fun (i, item) => !touched i item).length
     outside := outside.map fun b =>
       { file := b.file, node := b.node
-        why := (((sources[b.file]?.bind (·.item b.node)).bind (Node.why k)).orElse fun _ => (head b).bind (·.reason k false)).getD
+        why := (((sources[b.file]?.bind (·.item b.node)).bind (Node.why k)).orElse fun _ => (head b).bind (·.reason k false [])).getD
           "what it names or makes is outside" } }
 
 /-- §1.4.1.2a -/

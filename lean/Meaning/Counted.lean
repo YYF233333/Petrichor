@@ -214,6 +214,20 @@ def deepest : Handed :=
     | _ => false
   | .error _ => false
 
+/-- §6.1.2.2c §6.1.2.2e Here both runs agree and are wrong, so that only a case shows it: ch6/encode.pet:182 and
+ch6/received.pet:164. An `Array[int]` keeps the type of its items also behind a bare `Array`, where a write converts
+or ends in `ElementType`. `World` has no such type in a container, and puts in what comes. -/
+def throughBare : Except Out CoreK.Value :=
+  let E : Env := { program := { files := [], names := [] }, enter := fun _ => later "no body" }
+  let act : M CoreK.Value := do
+    let ints ← keep (← fromWorld (·.newBox (.array #[.int 1, .int 2])))
+    let _ ← E.callOn (.node 0) ints (.builtin .bareArray) "append" [.builtin .string] [.text .string "a"]
+    return ints
+  match act.run { world := {}, frame := { place := fun _ => .none } } with
+  | (.ok v, s) => .ok (.product ((s.world.array? v).getD #[]).toList)
+  | (.error e, _) => .error e
+#guard match throughBare with | .ok v => v.items == [CoreK.Value.int 1, .int 2, .text .string "a"] | .error _ => false
+
 /-! ### The file of `Item`, and the mark in what is handed over -/
 
 -- What the runner stands for is what the file says.
