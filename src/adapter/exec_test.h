@@ -44,6 +44,9 @@ public:
 	// In the editor, holds up every check from now on, or lets them go on
 	// (EditorProject::hold_checks).
 	static void hold_checks(bool p_hold);
+	// In the editor, what the engine reads of the project's scenes otherwise than the front
+	// end does (editor/scene_compare.h).
+	static godot::PackedStringArray compare_scenes();
 
 	// The machine stack at each notification that reaches a script instance,
 	// with the call depth there: address, depth, address, depth...
