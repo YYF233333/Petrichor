@@ -80,6 +80,9 @@ jobs:
       - name: Check that each rule of the spec has its questions and its errors
         working-directory: .
         run: python tests/front/coverage.py && python tests/front/diagnostics.py && python tests/front/parts.py
+      - name: Check that each rule has a line in Core-E, and that the library's rows look whether an object is there
+        working-directory: .
+        run: python tests/core-e/coverage.py && python tests/core-e/alive.py
       - run: lean --version
       - run: python ../tools/check_lean_modules.py
       # The limit of 1200 MB a module is held on Windows, where the authors build. The

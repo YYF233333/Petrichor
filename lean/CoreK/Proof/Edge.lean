@@ -344,7 +344,8 @@ theorem enter_ok {store : Store} (hc : check p = .ok ()) {eid : Nat} (he : eid <
     obtain ⟨h1, h2⟩ := lentTokens_mem (p := p) (ts := c.inputs.toList) (vs := vs) (k := k) (by simpa using hki) hkv
     simp only [Array.getElem_toList] at h1 h2
     refine ⟨fun a ha => h1 a (.inr ha), h2, fun hb => ?_⟩
-    obtain ⟨a, ha⟩ := (contractOf_facts G.sigma hcon).borrows _ (Array.getElem_mem hki) hb
+    obtain ⟨a, ha⟩ := (contractOf_facts G.sigma hcon
+      (by rw [Option.some.inj (hcon.symm.trans G.entry.contract)]; exact G.entry.closed)).borrows _ (Array.getElem_mem hki) hb
     have L := lender_param hs (by rw [hty]; exact borrowish_lent hb)
     rw [hty, ctxOf_e, hfirst, Option.bind_some, ite_eq_left hb] at L
     rw [L]

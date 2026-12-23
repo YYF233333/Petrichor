@@ -85,6 +85,12 @@ def EProgram.complete (p : EProgram) : EProgram :=
     if p.sigma.storages.any (·.name == "rt.task_plan") then
       discard <| Types.intern (.borrow (← Types.intern (.named "Task" #[])))
   let ((), types) := (do slots; Types.rounds p.sigma 8 : StateM Types.Table Unit).run p.sigma.types
-  { p with sigma := { p.sigma with types } }
+  -- `op[borrow]` lends a value of any type.
+  let lend : StateM Types.Table Unit := do
+    let p := { p.sigma with types }
+    for k in List.range types.size do
+      let t := UInt32.ofNat k
+      if p.plainTy t && p.kindOf t != .ctx then discard <| Types.intern (.borrow t)
+  { p with sigma := { p.sigma with types := (lend.run types).2 } }
 
 end CoreE

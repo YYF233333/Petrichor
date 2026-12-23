@@ -412,8 +412,10 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
       above c b
       return some ([val (cx.t t) none (lenderOf v)], h.holds, h.epoch)
     if (cx.t t).isRef then
-      -- A bare container, borrowed as one of Variants (`Front.Check.Entry`).
-      need ((cx.t t).row?.any fun b => v.ty.row?.any (oneContainer cx.p b)) s!"{what}: not one container"
+      -- Lent as the type itself, as a class above, or a bare container as one of Variants
+      -- (`Front.Check.Entry`).
+      need ((cx.t t).row?.any fun b => v.ty.row?.any fun u => u == b || cx.p.sub u b || oneContainer cx.p b u)
+        s!"{what}: neither one container nor a class below"
       return some ([val (cx.t t) none (lenderOf v)], h.holds, h.epoch)
     need from_.isNone s!"{what}: an unowned reference as something that is kept"
     if let some u := v.ty.row? then above u t

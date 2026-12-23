@@ -171,8 +171,8 @@ private theorem lowered_start (cx : LCx) (hs : checkSigma cx.sig = .ok ())
     (hcf : s1.cfgs = #[none]) (hgen : gen cx (startCfg cx xs) s1 = .ok ((ss, ed), s2))
     (hp0 : blk0.params.toList = xs.map fun y => (y, s1.T y)) (hs0 : blk0.stmts.toList = ss) (he0 : blk0.edge = ed) :
     let sf : GS := { s2 with blocks := s2.blocks.setIfInBounds 0 blk0, cfgs := s2.cfgs.setIfInBounds 0 (some (startCfg cx xs)) }
-    Lowered cx (sf.entry cx) sf.T sf.W := by
-  intro sf
+    TypesOk (sf.entry cx) sf.T → Lowered cx (sf.entry cx) sf.T sf.W := by
+  intro sf types
   have hx : ∀ x ∈ xs, x.toNat < s1.names.size := fun x hx => by
     obtain ⟨i, hi', rfl⟩ := List.getElem_of_mem hx
     rw [hi i hi', hn, ← hl]; exact hi'
@@ -219,7 +219,7 @@ private theorem lowered_start (cx : LCx) (hs : checkSigma cx.sig = .ok ())
     rw [hp0, List.map_map] at hm
     obtain ⟨z, hz, rfl⟩ := List.mem_map.1 hm
     have := hx z hz; simp at hy; omega
-  refine ⟨rfl, hh, hsc, ⟨xs, ⟨blk0, hsf0, ?_⟩, hl, ?_, ?_, hW0⟩, ?_, ?_, ?_, ?_⟩
+  refine ⟨types, rfl, hh, hsc, ⟨xs, ⟨blk0, hsf0, ?_⟩, hl, ?_, ?_, hW0⟩, ?_, ?_, ?_, ?_⟩
   · rw [hp0]; exact List.map_congr_left fun y hy => by rw [hT y hy]
   · refine List.Pairwise.of_map UInt32.toNat (fun a b h e => h (congrArg _ e)) (?_ : List.Nodup _)
     have : xs.map UInt32.toNat = List.range xs.length :=
@@ -253,6 +253,19 @@ private theorem lowered_start (cx : LCx) (hs : checkSigma cx.sig = .ok ())
     · intro h5; rw [h5, hb] at h4; exact absurd h4 (by decide)
     · simp [Cfg.refs, startCfg] at h4
 
+/-- What `lowerEntry` checks last. -/
+private theorem typesOk_of {ke : Entry} {tys : Array TyId} (h : typedAs ke tys = true) :
+    TypesOk ke fun x => (tys[x.toNat]?).getD noRef := by
+  intro x
+  by_cases hx : x.toNat < (defSites ke).size
+  · have := List.all_eq_true.mp h x.toNat (List.mem_range.mpr hx)
+    simp only [siteOf]
+    cases hd : (defSites ke)[x.toNat]?.getD .none <;> simp only [hd] at this ⊢ <;> exact beq_iff_eq.mp this
+  · have : siteOf (defSites ke) x = .none := by
+      simp only [siteOf, Array.getElem?_eq_none (Nat.le_of_not_lt hx), Option.getD_none]
+    rw [this]
+    trivial
+
 /-- B4: an entry `lowerEntry` lowers has a witness. -/
 theorem lowerEntry_lowered (p : EProgram) (e : EEntry) (ke : Entry) (hs : checkSigma p.sigma = .ok ())
     (h : lowerEntry p e = .ok ke) :
@@ -272,8 +285,12 @@ theorem lowerEntry_lowered (p : EProgram) (e : EEntry) (ke : Entry) (hs : checkS
   case isFalse => simp [throw, throwThe, MonadExceptOf.throw] at h
   obtain ⟨⟨⟩, hsc, h⟩ := Except.bind_ok_iff.mp h
   obtain ⟨⟨⟨⟩, sf⟩, hgo, h⟩ := Except.bind_ok_iff.mp h
+  split at h
+  case isFalse => simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
+  rename_i typed
   simp only [pure, Except.pure, Except.ok.injEq] at h
   subst h
+  have types := typesOk_of typed
   obtain ⟨b0, sr, hr, hgo⟩ := bind_ok hgo
   obtain ⟨xs, s1, hxs, hgo⟩ := bind_ok hgo
   obtain ⟨ps, s1', hps, hgo⟩ := bind_ok hgo
@@ -289,7 +306,7 @@ theorem lowerEntry_lowered (p : EProgram) (e : EEntry) (ke : Entry) (hs : checkS
   obtain ⟨_, rfl⟩ := hset
   simp at hi hn ht hb ho hcf
   exact ⟨c, _, _, rfl, lowered_start { p, e, c } hs hh hsc xs _ _ ss ed _ hl hi hn ht (by simp [hb]) ho hcf hgen
-    (by simp) (by simp) rfl⟩
+    (by simp) (by simp) rfl types⟩
 
 /-! ## B5: a witness for every checked program -/
 

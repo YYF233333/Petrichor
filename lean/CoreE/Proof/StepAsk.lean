@@ -81,7 +81,7 @@ private theorem reply_facts {p : Program} {idx : Nat} (hs : checkSigma p = .ok (
   have hi := (Array.getElem?_eq_some_iff.mp hy).choose
   constructor
   · simp only [checkKeys, Except.bind_unit_ok] at keys
-    obtain ⟨_, _, _, _, _, _, _, _, _, reqs, _⟩ := keys
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, reqs, _⟩ := keys
     have ht := forIdx_ok reqs _ hr'
     simp only [hr, Option.getD_some, reqKeys] at ht
     apply tags_nodup

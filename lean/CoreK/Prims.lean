@@ -141,6 +141,14 @@ def Lit.fits : Kind → Lit → Bool
 
 /-! ## Primitives without a line -/
 
+/-- The zero of a number, `false`: what a family that names no error for an empty
+slot gives where one is empty. -/
+def Kind.zero : Kind → Option Lit
+  | .int => some (.int 0)
+  | .bool => some (.bool false)
+  | .float => some (.float 0)
+  | _ => none
+
 structure PrimSig where
   args : List Kind
   res : Kind

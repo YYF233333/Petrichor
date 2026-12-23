@@ -100,7 +100,7 @@ theorem endOk_spec {eid b n : Nat} {S : List VarId} {fr : Frame} {vals : Array A
     have hxk : x.kind = .ok := by simpa using Array.find?_some hx
     simp only [hx, Except.bind_unit_ok, req_ok, beq_iff_eq, exitGive, hxk, exitTys, ctxOf_p] at hchk
     obtain ⟨hlen, hvals, hfin, hchk⟩ := hchk
-    have CF := contractOf_facts G.sigma G.entry.contract
+    have CF := contractOf_facts G.sigma G.entry.contract G.entry.closed
     obtain ⟨vs, hvs, hvty⟩ := atoms_eval (ctxOf_p p eid) hrel.env ArmOk.empty (as := vals)
       (ts := (ctxOf p eid).c.outputs) hlen CF.outputs (fun j hj => by simpa using forIdx_ok hvals j hj)
     split at hchk
@@ -417,11 +417,11 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         | none => simp [hcon] at hchk
         | some c =>
           simp only [hcon, Except.bind_unit_ok, req_ok] at hchk
-          obtain ⟨hfin, hctxs, hlen, hargs, hstable, hpre, hchk⟩ := hchk
+          obtain ⟨closed, hfin, hctxs, hlen, hargs, hstable, hpre, hchk⟩ := hchk
           have hlen := beq_iff_eq.mp hlen
           have haccept := List.contains_iff_mem.mp (List.all_eq_true.mp hctxs ec hrel.accepts)
           have hfin : c.final = false := by simpa using hfin
-          have CF := contractOf_facts G.sigma hcon
+          have CF := contractOf_facts G.sigma hcon closed
           obtain ⟨vs, hvs, hvty⟩ := atoms_eval_of_typed (p := p) (env := fr.env) hlen (fun j hj => by
             refine inputOk_eval hcx hrel.env ?_ (req_ok.mp (forIdx_ok hargs j hj))
             have hi : j < c.inputs.size := hlen ▸ hj
@@ -648,7 +648,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
     have hc0 : (p.contractOf (p.entry fr.entry).name).getD default = (ctxOf p fr.entry).c := rfl
     simp only [hc0, hx, hvs, hh, he]
     have outs := fun j (h : j < (ctxOf p fr.entry).c.outputs.size) =>
-      (contractOf_facts G.sigma G.entry.contract).plain _ (Array.getElem_mem h)
+      (contractOf_facts G.sigma G.entry.contract G.entry.closed).plain _ (Array.getElem_mem h)
     exact deliver_ok (k := .ok) hc hrun hstore hcallers G.entry.contract (Array.mem_of_find?_eq_some hx)
       (by simpa using Array.find?_some hx) (by simp) (hrel.context.eval hvs)
       (fun e => by simpa [exitTys] using hvty.1)
