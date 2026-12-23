@@ -4,7 +4,7 @@ world. The right Core-E shows what the tree shows. Three wrong ones, which `chec
 do not. The verifier takes the tree, and refuses five that differ from it in one choice.
 -/
 import CoreE.Lower
-import Meaning.Host
+import Meaning.Compare
 import Meaning.Run
 import Meaning.Verify
 
@@ -188,7 +188,7 @@ contract script.A.func.demo(Ctx) -> () delta 1 { ok fault stop }
 "
 
 /-- `update` is the middle statement of `go`, and `given` the argument of `take`. -/
-def core (i : Int64) (update given : String) : Except String CoreE.EProgram := CoreE.parse (rows ++ s!"
+def coreText (i : Int64) (update given : String) : String := rows ++ s!"
 script.A.func.right(ctx: Ctx, ys: Array[int]) -> (int) \{
     seq(op[ask rt.print](\"right\") @right#func_4,
     seq(op[ask array.push[int]](ys, 5) @right#func_10, return(10)))
@@ -215,7 +215,9 @@ script.A.func.demo(ctx: Ctx) -> () \{
         op[ask rt.print](op[ask text.concat](\"got \", op[ask value.text[int]](got) @demo#func_4) @demo#func_4) @demo#func_4
     }
 }
-")
+"
+
+def core (i : Int64) (update given : String) : Except String CoreE.EProgram := CoreE.parse (coreText i update given)
 
 def right := "let (r) = op[direct script.A.func.right](ctx, op[ask value.copy[Array[int]]](xs) @go#func_19) @go#func_18 in "
 def index := "let (i) = op[direct script.A.func.index](ctx) @go#func_15 in "
@@ -224,6 +226,10 @@ def write := "let (j) = op[indexFrom](i, n) @go#func_12 in
   let (old) = op[swapIn array.at[int]](xs, j, op[addInt](op[load array.at[int]](xs, j) @go#func_12, r) @go#func_9) @go#func_9 in
   values()"
 def copied := "op[ask value.copy[script.A.Item]](t) @demo#func_8"
+
+/-- The whole comparison (`Meaning.Compare`), of two calls in one world. -/
+def compares (i : Int64) (update : String) : Compare.Answer :=
+  Compare.compare (program i) [coreText i update copied] [.call "go" [], .call "demo" []]
 
 /-- Nothing is held any more. -/
 def free (w : World) : Bool := w.boxes.all (·.holds == 0) && !w.objects.any (·.alive)
@@ -264,6 +270,15 @@ def outside := "! IndexOutOfRange at CoreK.Loc.code \"go\" (some (CoreK.Role.fun
 #guard both (shows 0 (right ++ index ++ size ++ write) copied "demo") ["made 0: script.A.Item", "got 1", "gone 0"]
 #guard caught (shows 0 (right ++ index ++ size ++ write) "t" "demo")
   ["made 0: script.A.Item", "got 1", "gone 0"] ["made 0: script.A.Item", "gone 0", "got 1"]
+
+#guard compares (-1) (right ++ index ++ size ++ write) matches .same
+#guard compares 7 (right ++ index ++ size ++ write) matches .same
+#guard compares (-1) (index ++ right ++ size ++ write) matches .differs "seen" 0 ..
+-- The error of the write stands at the operator, and not at the link.
+#guard compares 7 (right ++ index ++ size ++ write.replace "xs, j) @go#func_12, r)" "xs, j) @go#func_9, r)") matches .places 0 ..
+-- One more hold, which the scope lets go of, is nothing that a user could see.
+#guard compares (-1) ("let (more) = op[ask value.copy[Array[int]]](xs) @go#func_19 in " ++ right ++ index ++ size ++ write)
+  matches .same
 
 /-! ## The verifier -/
 
