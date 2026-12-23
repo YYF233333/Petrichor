@@ -268,3 +268,18 @@ func with_default(a: int?, b: int = a?, c: int = say("not reached", 1)) -> int?:
 #>   after
 #> call unwrap_none()
 #>   ! UnwrapFailed at `no.unwrap()`
+
+
+#> 4.1.1.1b 4.4.4.2a: a dictionary that is written out is made, and its keys are frozen, before what follows
+#> call literal_before_call()
+#>   { [1, 2]: 1 } 0
+#>   [{ [1, 2, 3]: 1 }] 0
+var grown: Array[int] = [1, 2]
+
+@reflect func literal_before_call() -> void:
+	print({grown: 1}, " ", grow())
+	print([{grown: 1}], " ", grow())
+
+func grow() -> int:
+	grown.append(3)
+	return 0

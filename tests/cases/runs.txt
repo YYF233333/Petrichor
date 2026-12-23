@@ -2,6 +2,8 @@
 ch1/branches 1
 ch1/crlf 1
 ch1/expressions 2
+ch1/heads#1 1
+ch1/heads#2 1
 ch1/heads#3 1
 ch1/heads#4 1
 ch1/heads#5 1
@@ -14,26 +16,35 @@ ch2/default-values 1
 ch2/lookup 1
 ch3/common 1
 ch3/convert 15
+ch3/from-projects 1
 ch3/infer 1
 ch3/methods 1
 ch3/narrow 8
-ch3/numbers 3
+ch3/numbers 4
 ch3/tables-numbers 12
 ch3/tags 1
-ch4/compare 6
-ch4/containers 1
-ch4/errors 1
-ch4/keys 2
-ch4/loops 4
-ch4/numbers 11
+ch4/assign-interface 1
+ch4/binding 1
+ch4/compare 8
+ch4/containers 6
+ch4/errors 2
+ch4/keys 4
+ch4/loops 6
+ch4/numbers 12
 ch4/sharing 1
-ch5/static 6
-ch5/waiting 1
-ch6/engine 1
+ch4/tables-containers 1
+ch5/ready 1
+ch5/static 8
+ch6/engine 3
+ch6/freed 1
+ch6/shared 2
 ch6/tables-text 10
 ch6/text 1
 # The cases among them whose result is known to be wrong.
-ch3/tables-numbers.pet | 3.5.3c: to the nearest multiple; a whole step gives a whole number
-ch3/tags.pet | 3.1.3.3d: the tag of whole numbers does not say which enum they were
+ch4/assign-interface.pet | 4.3.2.3b: every method that changes the array changes the copy, which is set; one that only looks sets nothing
+ch4/binding.pet | 4.2.2.2c: an object that is being destroyed can read its members but not be held again
 ch4/keys.pet | 3.5.5.1 2.1.4.1b 4.4.4.2c: nor can the dictionary of an enum
-ch5/waiting.pet | 5.3.4.2b: a time below zero fails at the call and leaves no task
+ch4/keys.pet | 4.4.4.2c 4.1.3.1a: an item of a packed array inside of a read-only array cannot be written, as the array would have to take it back
+ch5/ready.pet | 5.1.2.2b3: the instance of a scene has the first values and `_init` of its class, not the state of the node packed
+ch6/engine.pet | 6.6.3.1d: a copy of a node has what is stored, and must not lack anything
+ch6/shared.pet | 6.3.2.2a 6.3.2.2b: the engine's list of methods has what is published, with the defaults that are constant

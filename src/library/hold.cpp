@@ -47,7 +47,27 @@ bool hold_object(uint64_t p_id) {
 	return object && object->reference();
 }
 
+namespace {
+
+thread_local const Dying *dying = nullptr;
+
+} // namespace
+
+Dying::Dying(uint64_t p_object) :
+		object(p_object), outer(dying) {
+	dying = this;
+}
+
+Dying::~Dying() {
+	dying = outer;
+}
+
 void release_object(uint64_t p_id) {
+	for (const Dying *d = dying; d; d = d->outer) {
+		if (d->object == p_id) {
+			return;
+		}
+	}
 	if (RefCounted *object = counted(p_id); object && object->unreference()) {
 		memdelete(object);
 	}

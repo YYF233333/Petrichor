@@ -32,7 +32,7 @@ script.A.func.bump(ctx: Ctx, rows: Array[Vector2i]) -> () {
         let (j_0) = op[indexFrom](-1, op[load array.size[Vector2i]](rows) @bump#func_4) @bump#func_4 in
         let (old_0) = op[load array.at[Vector2i]](rows, j_0) @bump#func_4 in
         seq(
-            op[swapIn array.at[Vector2i]](rows, j_0, op[Vector2i.with_axis](old_0, axis_0, op[addInt](op[Vector2i.axis](old_0, axis_0) @bump#func_7, 3) @bump#func_1) @bump#func_1) @bump#func_1,
+            op[swapIn array.at[Vector2i]](rows, j_0, op[Vector2i.with_axis](old_0, axis_0, op[addInt](op[Vector2i.axis](old_0, axis_0) @bump#func_7, 3) @bump#func_1) @bump#func_1) @bump#func_4,
             values()
         )
     }

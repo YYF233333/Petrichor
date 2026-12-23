@@ -128,18 +128,30 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		}
 		call(self(p_instance), uint32_t(entry), reinterpret_cast<const Variant **>(const_cast<GDExtensionConstVariantPtr *>(p_args)), int(p_count), *reinterpret_cast<Variant *>(r_return), *r_error);
 	};
-	info.notification_func = [](GDExtensionScriptInstanceDataPtr p_instance, int32_t p_what, GDExtensionBool) {
+	// Each class's own `_notification`, the base's first, or last where the engine
+	// goes the other way (spec §6.3.2 第 3 点).
+	info.notification_func = [](GDExtensionScriptInstanceDataPtr p_instance, int32_t p_what, GDExtensionBool p_reversed) {
 		PetExecTest::mark_stack();
-		static const StringName notification("_notification");
-		const int32_t entry = self(p_instance)->script->find(notification);
-		if (entry < 0) {
+		// A copy: what runs can take the script off the object.
+		std::vector<uint32_t> entries = self(p_instance)->script->notifications;
+		if (entries.empty()) {
 			return;
 		}
+		if (p_reversed) {
+			std::reverse(entries.begin(), entries.end());
+		}
+		const uint64_t binding = self(p_instance)->binding;
 		const Variant what = int64_t(p_what);
 		const Variant *args[] = { &what };
-		Variant result;
-		GDExtensionCallError error;
-		call(self(p_instance), uint32_t(entry), args, 1, result, error);
+		for (const uint32_t entry : entries) {
+			PetInstance *instance = PetInstance::bound(binding);
+			if (!instance) {
+				return;
+			}
+			Variant result;
+			GDExtensionCallError error;
+			call(instance, entry, args, 1, result, error);
+		}
 	};
 	info.to_string_func = [](GDExtensionScriptInstanceDataPtr, GDExtensionBool *r_is_valid, GDExtensionStringPtr) { *r_is_valid = false; };
 	// Without it the engine answers false, and a RefCounted owner is never
@@ -339,8 +351,13 @@ bool PetScript::read(const ScriptClass &p_class, std::string &r_error) {
 	if (parent.is_valid()) {
 		methods = parent->methods;
 		members = parent->members;
+		notifications = parent->notifications;
 	}
 	const std::string bridge = cls->name + ".extends.";
+	const int32_t own = image->find_entry(bridge + "_notification");
+	if (own >= 0) {
+		notifications.push_back(uint32_t(own));
+	}
 	for (uint32_t i = 0; i < p.entries.size(); i++) {
 		const std::string &name = image->entry(i).name;
 		const size_t dot = starts_with(name, bridge) ? name.find('.', bridge.size()) : std::string::npos;
@@ -353,6 +370,9 @@ bool PetScript::read(const ScriptClass &p_class, std::string &r_error) {
 		if (starts_with(name, bridge) && dot == std::string::npos) {
 			if (!enterable(i)) {
 				return false;
+			}
+			if (int32_t(i) == own) {
+				continue; // It is not called by name (spec §6.3.1).
 			}
 			methods.insert(StringName(godot_string(name.substr(bridge.size()))), i);
 		}

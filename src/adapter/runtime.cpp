@@ -669,7 +669,7 @@ namespace {
 // The first block's parameters as the host fills them: the Ctx, the owner,
 // the arguments in turn. The owner of a bound class carries the binding the
 // host enters on (spec §8.2.2).
-bool arguments(const exec::Image &p_image, uint32_t p_entry, const PetInstance &p_self, Ctx p_ctx, const Variant **p_args, int p_count, std::vector<Slot> &r_slots, GDExtensionCallError &r_error) {
+bool arguments(const exec::Image &p_image, uint32_t p_entry, const PetInstance &p_self, Ctx p_ctx, const Variant **p_args, int p_count, std::vector<Slot> &r_slots, bool &r_dying, GDExtensionCallError &r_error) {
 	const std::vector<std::pair<k::VarId, k::TyId>> &params = p_image.program().entries[p_entry].blocks[0].params;
 	r_slots = { p_ctx.n, p_ctx.run, p_self.id };
 	if (params.size() >= 2 && kind_of(p_image, params[1].second) == ValueKind::BINDING) {
@@ -684,11 +684,11 @@ bool arguments(const exec::Image &p_image, uint32_t p_entry, const PetInstance &
 	// go: the receiver, unless the entry only borrows it, and the arguments.
 	std::vector<std::pair<size_t, const exec::TypeRecord *>> given;
 	if (const exec::TypeRecord &self = p_image.record(params[1].second); self.holds) {
-		if (!library::hold_object(p_self.id)) {
-			r_error.error = GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL;
-			return false;
+		// One that is being destroyed takes no hold, and still runs (spec §4.2.2 第 2 点).
+		r_dying = !library::hold_object(p_self.id);
+		if (!r_dying) {
+			given.emplace_back(2, &self);
 		}
-		given.emplace_back(2, &self);
 	}
 	for (int i = 0; i < p_count; i++) {
 		const k::TyId type = params[size_t(i) + 2].second;
@@ -741,8 +741,13 @@ Variant Runtime::call(const exec::Image &p_image, uint32_t p_entry, const PetIns
 	const std::shared_ptr<const exec::Image> keep = p_image.shared_from_this();
 	const Ctx ctx{ next_sync++, 0 };
 	std::vector<Slot> slots;
-	if (!arguments(p_image, p_entry, p_self, ctx, p_args, p_count, slots, r_error)) {
+	bool is_dying = false;
+	if (!arguments(p_image, p_entry, p_self, ctx, p_args, p_count, slots, is_dying, r_error)) {
 		return Variant();
+	}
+	std::optional<library::Dying> dying;
+	if (is_dying) {
+		dying.emplace(p_self.id);
 	}
 	exec::Outcome out;
 	{

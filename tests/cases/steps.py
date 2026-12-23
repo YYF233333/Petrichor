@@ -1,6 +1,7 @@
 """Runs the programs of the cases in Godot and compares what is seen with their comments.
 
-    python tests/cases/steps.py [GODOT] [--only TEXT] [--accept] [--program EXE] [--library LIB]
+    python tests/cases/steps.py [GODOT] [--only TEXT] [--accept] [--write FILE] [--against FILE]
+                                [--program EXE] [--library LIB]
 
 The checker writes the Core-E of each program (`scons case_reports lean_library`), Lean lowers and
 admits it, and the run time of `scons library` takes the steps of each case (README.md) in a headless
@@ -23,6 +24,10 @@ runs.txt has how many cases of each program run, which may only grow, and the ca
 is known to be wrong, which may only become fewer. The run fails with whatever differs from it,
 so that nothing falls out of the runs without a word. --accept writes it anew; its diff is what a
 change has done. --only takes the programs with TEXT in their names, and shows all that is seen.
+
+Two totals cannot be compared, as each revision has cases of its own. --write lists the cases with
+how each has come out, and --against compares with such a list from another revision: the cases that
+both have, one by one, and beside them those that came and went.
 """
 
 import argparse
@@ -39,6 +44,7 @@ import time
 import cut
 import index
 import run
+import states
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -297,6 +303,8 @@ def main():
     options.add_argument("godot", nargs="?", default=GODOT)
     options.add_argument("--only")
     options.add_argument("--accept", action="store_true")
+    options.add_argument("--write", type=pathlib.Path)
+    options.add_argument("--against", type=pathlib.Path)
     options.add_argument("--program", type=pathlib.Path, default=run.PROGRAM)
     options.add_argument("--library", type=pathlib.Path, default=run.LIBRARY)
     given = options.parse_args()
@@ -377,6 +385,11 @@ def main():
         print(f"{reasons.total():5}  {state} ({OWNER.get(state, 'this runner')})")
         for why, n in reasons.most_common():
             print(f"      {n:5}  {why}")
+    came_out = {c.key: ("wrong" if c.key in wrong else "right") if c.key in seen else waits[c.key] for c in some}
+    if given.write:
+        states.write(given.write, came_out)
+    if given.against:
+        states.against(given.against, came_out)
     if not given.only:
         reach([c for c in ran if c.key not in wrong], every, sum(c.key in own for c in ran))
     return 1 if fresh or gone or moved else 0

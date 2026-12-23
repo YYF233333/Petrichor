@@ -1,6 +1,6 @@
 """Compares what the compiler reports for the cases with their marks.
 
-    python tests/cases/run.py [CASES] [--front DIR] [--program EXE] [--library LIB] [--parser] [--mutants [MOST]] [--pairs SEEDS] [--only TEXT] [--warnings] [--accept]
+    python tests/cases/run.py [CASES] [--front DIR] [--program EXE] [--library LIB] [--parser] [--mutants [MOST]] [--pairs SEEDS] [--only TEXT] [--warnings] [--accept] [--write FILE] [--against FILE]
 
 - CASES is the folder with the cases (its README.md says what a mark is), this one
   without it. It can be that of another worktree.
@@ -17,6 +17,8 @@
 - --only takes the programs with TEXT in their names, and shows all that is reported
   for them.
 - --warnings lists the warnings and hints without a mark, which are no failure.
+- --write lists the marks with how each has come out, and --against compares them with
+  such a list of another revision, one by one (states.py).
 
 What is counted, by the part of the checker that answers for the mark:
 
@@ -56,6 +58,8 @@ import re
 import subprocess
 import sys
 import tempfile
+
+import states
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PROGRAM = ROOT / "tests" / "compiler" / "bin" / ("case_reports.exe" if sys.platform == "win32" else "case_reports")
@@ -260,8 +264,10 @@ class Parts:
 # The comparison.
 
 
-def compare(project, reports, parts, r_count, r_wrong):
-    """Counts by (part, state), and puts what is wrong into r_wrong as (source:line, mark, reports)."""
+def compare(project, reports, parts, r_count, r_wrong, r_states):
+    """Counts by (part, state), and puts what is wrong into r_wrong as (source:line, mark, reports).
+
+    r_states gets how each mark has come out, as states.py has it."""
     where = lambda path, line: next((f"{f.source}:{f.line + line - 1}" for f in project.files if f.path == path), path)
     gaps = [(m[1], r) for r in reports if r.code == "internal" and (m := LEFT_OUT.search(r.text))]
     left = [r for r in reports if r.code != "internal" or not LEFT_OUT.search(r.text)]
@@ -273,6 +279,12 @@ def compare(project, reports, parts, r_count, r_wrong):
         key = f"pairs | {code}" if name.startswith("pairs/") else f"{kind} | {name} | {code} | {''.join(text).strip()}"
         r_wrong[kind].append((where(path, line), mark, near, key))
 
+    def came_out(mark, state):
+        file = next((f for f in project.files if f.path == mark.path), None)
+        key = f"{file.source if file else mark.path} | {mark.code} at `{mark.piece}`"
+        n = sum(k.partition(" #")[0] == key for k in r_states)
+        r_states[key + (f" #{n + 1}" if n else "")] = {"found": "right", "waiting": "waiting"}.get(state, "wrong")
+
     fits = lambda m, r: m.path == r.path and m.line == r.line and m.begin <= r.column < m.end and m.code == r.code
     missing = []
     for mark in project.marks:
@@ -283,6 +295,7 @@ def compare(project, reports, parts, r_count, r_wrong):
             missing.append(mark)
         if report:
             r_count[name_of(parts.of(mark)), "found"] += 1
+            came_out(mark, "found")
     for mark in missing:
         near = [r for r in left if (r.path, r.line) == (mark.path, mark.line) and r.severity == "error"]
         near = [r for r in near if r.code == mark.code] or [r for r in near if mark.begin <= r.column < mark.end] or near
@@ -295,6 +308,7 @@ def compare(project, reports, parts, r_count, r_wrong):
             waits = not parts.there(answer) or gaps and answer != {"parser"}
         state = "elsewhere" if near else "waiting" if waits else "missed"
         r_count[name_of(answer), state] += 1
+        came_out(mark, state)
         if near:
             left.remove(near[0])
         if state in ("elsewhere", "missed"):
@@ -337,6 +351,8 @@ def main():
     options.add_argument("--only")
     options.add_argument("--warnings", action="store_true")
     options.add_argument("--accept", action="store_true")
+    options.add_argument("--write", type=pathlib.Path)
+    options.add_argument("--against", type=pathlib.Path)
     given = options.parse_args()
     if not given.parser and not given.library.is_file():
         print(f"{given.library} is not there: build it with `scons lean_library`, or give --parser to try the parser alone")
@@ -354,10 +370,10 @@ def main():
     reports, runs = reports_of(projects, [given.program.resolve(), *([] if given.parser else [given.library.resolve()])], ended)
     if given.pairs:
         reports = {p.name: [r for r in reports[p.name] if not refused(p, r)] for p in projects if p.name in reports}
-    parts, waits = Parts(given.front, runs), collections.Counter()
+    parts, waits, came_out = Parts(given.front, runs), collections.Counter(), {}
     for project in projects:
         if project.name in reports:
-            waits.update(compare(project, reports[project.name], parts, count, wrong))
+            waits.update(compare(project, reports[project.name], parts, count, wrong, came_out))
             for r in reports[project.name] if given.only else []:
                 print(f"{project.name} {r.path}:{r.line}:{r.column + 1} {r.severity} {r.code}: {r.text}")
 
@@ -408,6 +424,10 @@ def main():
         print(f"{len(projects) - len(reports) - len(ended)} programs were not run, as the program ended {len(ended)} times")
     bad = sum(len(wrong[kind]) for kind in WRONG) + len(gone) + len(ended)
     print(f"{len(projects)} programs, {unmarked} without marks; {len(wrong['too much'])} errors too much" + (f"; {known} known from {OPEN.name}" if known else ""))
+    if given.write:
+        states.write(given.write, came_out)
+    if given.against:
+        states.against(given.against, came_out)
     if waits:
         print("programs with something left out, by the part that is not written:", ", ".join(f"{p} {n}" for p, n in waits.most_common()))
     return 1 if bad else 0
