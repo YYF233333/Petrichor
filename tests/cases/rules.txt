@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 5a3260060983. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 4fafec591893. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 14908b6e29f3 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。恰好以两个井号  ##  起头的注释可作为紧邻下一项声明
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -681,7 +681,7 @@
 4.5.1a 5a94be493047 下标与单步取值  ：负下标  i < 0  按当次长度  n  换算为  n + i ， get(i) 、 insert
 4.5.1b b0d65b21ee77 双参  get 、 get_or_add  与枚举顺序  ：字典按插入顺序枚举，删除后重插排到末尾。双参  d.get(
 4.5.1c 1320bc78116f 单参  d.get_or_add(k)   ：初查命中时直接交付现值。缺键时，  先保住初查选定的键图，再生成一次值类型
-4.5.1d 50c2808ee38d 复制与切片  ：同型显式构造  Packed Array(existing)  始终新建并返回一份  独立可写的紧凑数组
+4.5.1d 284bc8d899f8 复制与切片  ：同型显式构造  Packed Array(existing)  始终新建并返回一份  独立可写的紧凑数组
 4.5.1e 4bc3b6676500 批量写与排序  ： append_array 、 assign 、 fill 、 merge 、 merged 、 re
 4.5.1e1 1a04ab308f49 resize(n)  在  n < 0  时报  ProgramError ， n <= size()  保留前  n
 4.5.1e2 e6b53ffceb8d 字典  merge 、 merged  与  assign    按源枚举序准备全部条目。 merge(src, ove
