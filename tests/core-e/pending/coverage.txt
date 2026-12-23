@@ -96,7 +96,7 @@
 3.1.1.4 | Result by arms | case, convert, make | make | form | late-index.e
 3.1.1.5 | to Variant, Array, Dictionary, Callable, Signal | ask | variant.of, func.to_callable, signal.to_raw | row | -
 3.1.2 | T(e), E(n), int(f) | a primitive, or ask where it may fail | intOfFloat, enum.of | form | enum-closed.e
-3.1.2 | Variant(e), T.try_from(v) | direct of the library | value.encode, value.decode | form | -
+3.1.2 | Variant(e), T.try_from(v) | ask | value.encode, value.decode | form | -
 3.1.3.1 | is, as from Variant | ask, case on the option | variant.as | row | -
 3.1.3.2 | is, as from an engine type: the binding now | ask | object.as | row | -
 3.1.3.2 | is, as from a script or interface type: its own binding | ask | object.recast | row | -
@@ -132,8 +132,8 @@
 3.5.1 | vectors and matrices | a primitive the engine defines | catalogue.py | form | struct.e
 3.5.1 | and, or, not, conditions | case | - | runs | body-s01-operators.e
 3.5.1 | == and < on scalars, objects, functions | a primitive | eqFloat, eqIntFloat, text.eq, object.same, handle.same | form | upcast.e
-3.5.1 | == and < on values with parts, X, Variant | direct of the library | value.eq, value.less | form | -
-3.5.1 | x in c | array: array.find; dictionary: dict.find; text and object: ask | array.find, dict.find, object.handles | form | -
+3.5.1 | == and < on values with parts, X, Variant | ask | value.eq, value.less | form | -
+3.5.1 | x in c | array: array.find; dictionary: dict.key; text and object: ask | array.find, dict.key, object.handles | form | -
 3.5.1 | fmt % arg | build the arguments, ask | text.format, value.text, variant.of | form | -
 3.5.2.1 | methods of T? and Result | case on the receiver after the operands; value for the callback | make, value | form | -
 3.5.2.2 | container methods | ask for one step, direct of the library for a whole operation | array.map, array.sort, dict.get, array.push | form | -
@@ -165,7 +165,7 @@
 3.7.3.2 | for x: T with a view | the test, and an error where it fails | variant.as, object.as, rt.fail.K | row | -
 3.7.3.3 | exits of loops | joins | - | runs | loop.e
 3.8.1 | patterns | case on a borrowed subject, one join definition for each next try | borrow | form | match.e
-3.8.1 | sequence and dictionary patterns, Variant subjects | sizes and items read one by one | array.at, dict.find, variant.as | form | -
+3.8.1 | sequence and dictionary patterns, Variant subjects | sizes and items read one by one | array.at, dict.key, dict.value, variant.as | form | -
 3.8.2 | exhaustive match | a last arm that cannot be reached raises NoMatch | rt.fail.K | form | match.e
 3.8.3 | exhaustiveness | - | - | static | -
 4.1.1.1 | operands left to right | operands of op, let | - | runs | order.e
@@ -194,15 +194,15 @@
 4.3.1.4 | in which order a value lets its parts go | one release request for the value, which lets them go in reverse | value.drop | form | struct.e
 4.3.2.1 | right side first | let | - | runs | order.e
 4.3.2.2 | place in segments, late negative index | let of each index, then size, load, swapIn at one index | indexFrom, array.at, array.size | form | copy-path.e
-4.3.2.2 | d[k] op= rhs keeps the key it found | the frozen key from dict.find | dict.find, dict.at, dict.set | form | -
+4.3.2.2 | d[k] op= rhs keeps the key it found | the frozen key from dict.lock | dict.lock, dict.at, dict.set | form | -
 4.3.2.3 | shared or copied property | Empty+container: Full where it was read, Empty where it is read later | rt.shares.script.C.self.p.get | form | shared-copy.e
 4.4.1 | integers and floats | primitives | wrapInt32, wrapUint8, float32 | form | -
-4.4.2 | equality, order, same key | direct of the library, or a primitive for a scalar | value.eq, value.less, value.same_key | form | -
-4.4.3.1 | equality on cyclic graphs | the library body | value.eq | form | -
-4.4.3.2 | order on cyclic graphs | the library body | value.less | form | -
-4.4.3.3 | hash of a key | the library body | value.hash | form | -
+4.4.2 | equality, order, same key | ask, or a primitive for a scalar | value.eq, value.less, dict.key | form | -
+4.4.3.1 | equality on cyclic graphs | the request | value.eq | form | -
+4.4.3.2 | order on cyclic graphs | the request | value.less | form | -
+4.4.3.3 | hash of a key | the request | value.hash | form | -
 4.4.4.1 | typed and bare dictionaries | different rows | dict.get, dict.raw.get | form | -
-4.4.4.2 | freezing a new key | inside dict.set | value.freeze, dict.set | form | -
+4.4.4.2 | freezing a new key | inside dict.put | dict.put, dict.set | form | -
 4.5.1 | reading and writing items | load, swapIn | array.at, packed.at | row | copy-path.e
 4.5.1 | whole operations on containers | direct of the library | array.sort, array.resize, dict.merge | form | -
 4.5.2 | for over int, range, text, arrays | join with a counter | rangeHas, text.at, array.at | form | for-held.e
@@ -253,8 +253,8 @@
 6.3.2.3 | property lists, notifications | direct of each layer's entry by the adapter | - | outside | -
 6.3.3 | functions to and from Callable | ask | func.to_callable, func.from_callable | row | -
 6.3.4 | signals to and from Signal | ask | signal.to_raw, signal.from_raw | row | -
-6.4.1 | Variant(x), T.try_from(v) | direct of the library | value.encode, value.decode, impl default.x | form | -
-6.4.2 | str, print, % | direct of the library, by the description's names | value.text | form | text.e
+6.4.1 | Variant(x), T.try_from(v) | ask | value.encode, value.decode, impl default.x | form | -
+6.4.2 | str, print, % | ask, by the description's names | value.text | form | text.e
 6.5.1.1 | exported leaves | the adapter's tables | record | outside | -
 6.5.1.2 | containers are leaves | - | - | static | -
 6.5.1.3 | leaves need a native form | - | - | static | -
