@@ -3,6 +3,7 @@ import Front.Check.Call
 import Front.Check.Flow
 import Front.Check.Place
 import Front.Check.Loop
+import Front.Check.Each
 
 /-
 The way through a body: one line for each form of the syntax, which gives the parts of the
@@ -124,7 +125,7 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
   | .lambda l .. => value (c.unwritten "functions" l.id)
   -- A function of the language goes before what is declared (§2.3).
   | .postfix l (.name _ Front.Word.is_instance_of) [.call k [.value e, .value t]] =>
-    test fun to => c.testInstance l.id e.id k.id t (expr c e)
+    test fun to => c.testInstance l.id e k.id t (expr c e)
       (expr (c.orType t) t ≫ Call.among c k.id none [e.id, t.id] (pure Builtin.isInstance)) to
   | .postfix l base ls => value <|
     -- What the place wants is for the last link, which can go by it.
@@ -162,7 +163,7 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
     | _ => value (expr c e ≫ Operator.unary c l.id e.id op)
   | .await l e => value (expr c e ≫ c.unwritten "tasks" l.id)
   | .cast l e t => value (c.valueFor e.id (pure none) (expr c e) ≫ c.cast l.id e.id (Front.Written.ofType t).at_ (c.written t))
-  | .typeTest l negated e t => test fun to => c.testType l.id e.id t (expr c e) (if negated then to.swap else to)
+  | .typeTest l negated e t => test fun to => c.testType l.id e t (expr c e) (if negated then to.swap else to)
   | .hole l _ => value (c.hole l.id)
 where
   keyId : DictEntry → Option UInt32
@@ -348,6 +349,11 @@ end
 def _root_.Check.Cx.inLoop (c : Cx) (n : UInt32) : Cx :=
   { c with inside := { c.inside with loop := some n, depth := c.inside.depth + 1 } }
 
+/-- The node of a body, to which its `return`s leave, and the block of the parameters (§2.3.2). -/
+def root : Syntax.Block → UInt32
+  | .present l _ => l.id
+  | .missing _ => 0
+
 mutual
 
 /-- Runs `s`. A statement has no value. -/
@@ -365,7 +371,7 @@ def stmt (c : Cx) : Stmt → Step
     else c.declaresConst l.id x.name (t.map (c.written ·)) e.id (expr c e) (Test.worthOf c e)
   | .return_ l (some e) => c.returns l.id e.id (expr c e)
   | .return_ l none => if l.damaged then c.hole l.id else c.returnsNone l.id
-  | .assign l op target e => match Place.names target with
+  | .assign l op target e => match Test.names target with
     | some (x, fields) => .on (fun s => (s.names.getD x []).head?) (fun k => (Except.ok.inj (k.at_ (.named x) _ rfl)).symm) fun y =>
       assigns c l.id op target e (y.map fun y => { local_ := y, fields })
     | none => assigns c l.id op target e none
@@ -374,9 +380,28 @@ def stmt (c : Cx) : Stmt → Step
   -- Each test of the condition is a segment of its own, whose temporaries go before the body.
   | .while_ l e b =>
     let yes : Way := ⟨e.id, .yes⟩
-    c.loops l.id c.inside.depth (assignedBlock b)
+    c.loops l.id ⟨l.id, .again⟩ c.inside.depth (assignedBlock b)
       (c.region yes (expr c e (some (yes, ⟨l.id, .out⟩))) ≫ block (c.inLoop l.id) b ≫ .leave ⟨l.id, .again⟩)
-  | .for_ l _ _ e _ => c.runs e.id (expr c e) ≫ c.unwrittenHere "flow" l.id
+  | .for_ l x t e b =>
+    let x := x.map fun x => (x.name, root b)
+    let t := t.map fun t => ((Front.Written.ofType t).at_, c.written t)
+    let xs := assignedBlock b
+    let body := block (c.inLoop l.id) b
+    let one (e : Expr) : UInt32 × Step := (e.id, expr c e)
+    match e with
+    -- In the head of a loop no array is made of a range (§4.5.2). A function of the language goes
+    -- before what is declared (§2.3).
+    | .postfix _ (.name _ Front.Word.range) [.call _ [.value last]] => c.eachIn l.id x t none (one last) none (Each.someIn c none last none) xs body
+    | .postfix _ (.name _ Front.Word.range) [.call _ [.value first, .value last]] =>
+      c.eachIn l.id x t (some (one first)) (one last) none (Each.someIn c (some first) last none) xs body
+    | .postfix _ (.name _ Front.Word.range) [.call _ [.value first, .value last, .value step]] =>
+      c.eachIn l.id x t (some (one first)) (one last) (some (one step)) (Each.someIn c (some first) last (some step)) xs body
+    | e =>
+      -- The items of a literal are for the type that is written (§3.7.3 point 1).
+      let goal : Judge St (Option Types.View) := match t, e with
+        | some (_, t), .array .. => (fun t => some (.array t)) <$> t
+        | _, _ => pure none
+      c.eachOf l.id x t e.id (expr c e) goal (Each.some? c e) xs body
   | .match_ l e _ => c.runs e.id (expr c e) ≫ c.unwrittenHere "patterns" l.id
   | .break_ l => match c.inside.loop with
     | some n => .leave ⟨n, .out⟩
@@ -403,11 +428,6 @@ def stmts (c : Cx) : List Stmt → Step
   | s :: ss => stmt c s ≫ stmts c ss
 
 end
-
-/-- The node of a body, to which its `return`s leave, and the block of the parameters (§2.3.2). -/
-def root : Syntax.Block → UInt32
-  | .present l _ => l.id
-  | .missing _ => 0
 
 /-- The body `b` of a function that gives what `gives` says, or whose `return`s decide that. The
 parameters are there already, with `root b` as their block. `at_` is where an error stands that its

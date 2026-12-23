@@ -499,14 +499,6 @@ where
     | .subscript l e :: ls => go l.id ({ node := l.id, on := some on, index := some e.id } :: before) ls
     | k :: ls => go k.id [] ls
 
-open Syntax in
-/-- The name and the fields behind it, if it is nothing else. -/
-def Place.names : Expr → Option (Types.NameId × List Types.NameId)
-  | .paren _ e => names e
-  | .name _ x => some (x, [])
-  | .postfix _ (.name _ x) ls => (ls.mapM fun | Link.member _ (some y) => some y.name | _ => none).map (x, ·)
-  | _ => none
-
 /-- The operator of `op=`. -/
 def Place.operator : SyntaxKinds.AssignOp → Option SyntaxKinds.BinaryOp
   | .equal => none

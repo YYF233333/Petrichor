@@ -87,9 +87,10 @@ def aPos (n : Nat) : Expr :=
 
 -- crate.count += 1: the new `Crate` moves to where the old one was. What is copied is the `item` that
 -- both have.
-def copies (t : View) (ss : List Stmt) (what : String) : Nat :=
-  let text := ((written [t] .void (body .void ss)).1.print.splitOn "contract f").getD 1 ""
+def copies' (ts : List View) (ss : List Stmt) (what : String) : Nat :=
+  let text := ((written ts .void (body .void ss)).1.print.splitOn "contract f").getD 1 ""
   (text.splitOn s!"value.copy[{what}]").length - 1
+def copies (t : View) (ss : List Stmt) (what : String) : Nat := copies' [t] ss what
 #guard copies intT [put 1 (on 2 (nm 3 "crate") [dot 4 "count"]) (int 5) .plusEqual] "Script2_29" = 0
 #guard copies intT [put 1 (on 2 (nm 3 "crate") [dot 4 "count"]) (int 5) .plusEqual] "Script2_0" = 1
 
