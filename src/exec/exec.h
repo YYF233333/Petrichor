@@ -68,6 +68,10 @@ public:
 	virtual bool bind_storage(const Image &p_image, uint32_t p_storage, const Types &p_types, StorageFns &r_fns, std::string &r_error) = 0;
 	virtual bool bind_request(const Image &p_image, uint32_t p_request, const Types &p_types, RequestFn &r_fn, std::string &r_error) = 0;
 	virtual bool bind_prim(const Image &p_image, uint32_t p_prim, const Types &p_types, PrimFn &r_fn, std::string &r_error);
+	// The value in one slot of a String, StringName or NodePath that a program
+	// spells out. Its uses borrow it from the image (spec §8.1), which keeps
+	// `r_kept` as long as it lives. False: the host has no such values.
+	virtual bool make_text(k::Lit::Kind p_kind, const std::string &p_text, std::shared_ptr<const void> &r_kept, Slot &r_value) { return false; }
 	// The records of the types that its programs name (exec/type_record.h). By
 	// default those that all hosts without `copy` and `drop` share.
 	virtual TypeRecords &records();
@@ -149,6 +153,7 @@ public:
 	std::vector<PrimFn> prims; // By primitive, where the host supplies it.
 	std::vector<std::string> sites;
 	std::vector<CallPre> call_pres;
+	std::vector<std::shared_ptr<const void>> texts; // What keeps the text literals.
 };
 
 // Loads an artifact. Without `p_require_admission`, a program that no checker

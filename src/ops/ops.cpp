@@ -145,16 +145,16 @@ std::string sigma_line(const SigmaRow &p_row, std::string_view p_argument, const
 	return sigma_fill(p_row, sigma_template(p_row), p_argument, p_types);
 }
 
-std::string engine_sigma_line(std::string_view p_class_dot_method, const std::vector<EngineType> &p_operands, const std::optional<EngineType> &p_result, bool p_non_null) {
+std::string engine_sigma_line(std::string_view p_class_dot_method, const std::vector<EngineType> &p_operands, const std::optional<EngineType> &p_result, bool p_non_null, bool p_held_alone) {
 	RequestLine line;
 	line.name = std::string(ENGINE_CALL.name) + "." + std::string(p_class_dot_method);
 	for (size_t i = 0; i < p_operands.size(); i++) {
 		line.args.push_back(p_operands[i].text);
+		if (p_operands[i].held || (p_operands[i].object && ENGINE_CALL.borrow_objects && !p_held_alone)) {
+			line.borrows.push_back(uint32_t(i));
+		}
 		if (!p_operands[i].object) {
 			continue;
-		}
-		if (ENGINE_CALL.borrow_objects) {
-			line.borrows.push_back(uint32_t(i));
 		}
 		const std::string_view pre = ENGINE_CALL.object_pre_text;
 		std::string text;

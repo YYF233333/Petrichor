@@ -81,7 +81,8 @@ public:
 	const Member *member(const godot::StringName &p_name) const;
 
 	// An object of the base class of the image's script, bound to it, before
-	// anything has set its members (object.new). Null where the engine makes none.
+	// anything has set its members (object.new), with one hold if it is
+	// RefCounted. Null where the engine makes none.
 	static const PetInstance *make(const exec::Image *p_image);
 	~PetScript();
 	// An object of the base class with this script, as GDScript's new().
