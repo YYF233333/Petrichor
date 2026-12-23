@@ -65,14 +65,15 @@ enum class ValueKind : uint8_t {
 	String,
 	StringName,
 	NodePath,
-	// A built-in value written as a constructor: `Vector2(1, 2)`, `Color(…)`,
-	// `PackedInt32Array(…)`, `Array[int]([…])` (text is the constructor as
-	// written, children its arguments).
+	// A math value or a packed array: `Vector2(1, 2)`, `PackedInt32Array(…)`, and `RID()`,
+	// `Signal()`, `Callable()`. text: the type. What is in it no rule reads.
 	Construct,
-	Array, // children: the elements; text: the element type, empty if untyped
-	Dictionary, // children: key, value, key, value, …; text: "K;V" if typed
+	Array, // children: the elements; see Value::types
+	Dictionary, // children: key, value, key, value, …; see Value::types
+	Type, // text: a type of the engine, as in `Array[Node]`
 	ExtResource, // text: the ext_resource id (see Model::ext_resources)
 	SubResource, // text: the sub_resource id
+	File, // `Resource("res://…")`, text: the path, or the uid if there is no path
 	// An object stored inline (engine: an object without a path), with its
 	// class in text and its properties as children of kind Property.
 	Object,
@@ -91,13 +92,21 @@ struct Value {
 	uint32_t text = NONE; // into Model::strings
 	uint32_t first_child = 0;
 	uint32_t child_count = 0;
+	// Of a typed Array 1 and of a typed Dictionary 2: so many of the first children are
+	// the types of what is in it, each a Type or a reference to a script.
+	uint32_t types = 0;
 	int64_t integer = 0; // Bool, Int
 	double real = 0.0; // Float
+	base::Span span; // As written, of a text without its quotes; empty unless Origin::Text.
 };
 
 struct PropertyValue {
 	uint32_t name = NONE; // into Model::strings
 	uint32_t value = NONE; // into Model::values
+	base::Span span; // of the name; empty unless Origin::Text
+	// The paths in the value stand for the nodes themselves (`node_paths` in the
+	// header of the node).
+	bool to_nodes = false;
 };
 
 // Whether a node's script is set by this layer, cleared by it, or left as
@@ -125,6 +134,7 @@ struct Node {
 	uint32_t type = NONE;
 	uint32_t instance = NONE; // ext_resource id of the instanced scene; for the root, the inherited base scene
 	uint32_t instance_placeholder = NONE; // a path, for an instance placeholder
+	uint32_t owner_path = NONE; // as `parent_path`; usually none, for the root
 	ScriptSetting script_setting = ScriptSetting::Inherited;
 	uint32_t script = NONE; // the value (ExtResource or SubResource) when Set
 	std::vector<uint32_t> groups; // into strings
@@ -143,6 +153,7 @@ struct Connection {
 	std::vector<uint32_t> binds; // into values
 	int32_t unbinds = 0;
 	base::Span span;
+	base::Span signal_span, method_span; // of the names
 };
 
 struct ExtResource {
@@ -193,6 +204,7 @@ public:
 	std::vector<SubResource> sub_resources;
 	// A resource's own `[resource]` properties.
 	uint32_t first_own_property = 0, own_property_count = 0;
+	base::Span own_span; // its header
 	bool own_converted = false;
 
 	// What the reader found wrong with the file itself (malformed text), in

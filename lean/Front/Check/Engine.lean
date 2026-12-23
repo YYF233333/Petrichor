@@ -172,7 +172,7 @@ def held : Resource → Option Ty
   | .script _ => some (.cls (.engine Front.Word.Script) [])
   | .scene (some c) => some (.packedScene (.cls c []))
   | .scene none => some (.cls (.engine Front.Word.PackedScene) [])
-  | .other c => some (.cls (.engine c) [])
+  | .other c s => some (.cls (s.getD (.engine c)) [])
   | .unknown => some resourceTy
 
 /-- `path` from the folder of the file `within`, as a path in the project. One with another

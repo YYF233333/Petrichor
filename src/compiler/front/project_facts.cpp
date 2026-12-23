@@ -32,7 +32,7 @@ std::optional<Missing> ProjectFacts::answer(const wire::Fact &p_fact, const Item
 	const outline::DeclFacts &decls = *parts_.decls;
 	const names::NameFacts &names = *parts_.names;
 	const engine::HostFacts &host = *parts_.host;
-	const scene::Scenes &scenes = *parts_.scenes;
+	const scene::SceneFacts &scenes = *parts_.scenes;
 	const base::ProjectTables &tables = *parts_.tables;
 	using F = wire::Fact;
 	switch (p_fact.kind()) {

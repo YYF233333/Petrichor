@@ -83,7 +83,7 @@ def nodes : List ((UInt32 × String) × Nodes) :=
    ((2, "Eye"), ⟨[on "Camera2D"], [12], true⟩)]
 
 def files : List (String × Resource) :=
-  [("res://ui/a.tscn", .scene (some (.script ⟨1, 0⟩))), ("res://ui/icon.png", .other (w "Texture2D")), ("res://main.pet", .script (.script ⟨1, 0⟩)),
+  [("res://ui/a.tscn", .scene (some (.script ⟨1, 0⟩))), ("res://ui/icon.png", .other (w "Texture2D") none), ("res://main.pet", .script (.script ⟨1, 0⟩)),
    ("res://dark.tscn", .scene none), ("res://odd.res", .unknown)]
 
 def error : View := .enum_ (.engine none Front.Word.Error) []
