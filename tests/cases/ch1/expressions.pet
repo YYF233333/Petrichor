@@ -152,7 +152,7 @@ func one_more(v: Variant) -> int?:
 		(Hit(damage = 1)): print("as a value")
 		_: print("none")
 	match 0:
-		self.process_priority: print("member")
+		process_priority: print("member")
 		_: print("none")
 
 

@@ -46,8 +46,16 @@ def constParts (deeper : Deeper) : Read (Option TypeExpr × Bool × Expr) := do
   | (type, inferred, some value) => return (type, inferred, value)
   | (_, _, none) => refuse "1.4.1" "a constant has a value"
 
-/-- [1.4.2] `simple_stmt` -/
+/-- Whether a value is a lambda, also one in parentheses. -/
+def isLambda : Expr → Bool
+  | .lambda .. => true
+  | .paren _ inner => isLambda inner
+  | _ => false
+
+/-- [1.4.2] `simple_stmt`. A lambda alone is none. -/
 def simple (deeper : Deeper) : Read Stmt := do
+  -- Its body takes the rest of the line, so nothing can call it.
+  if ← atFunc then refuse "1.4.2" "nothing calls a lambda that stands alone"
   match ← next with
   | .word "var" => placed do
     take
@@ -81,7 +89,9 @@ def simple (deeper : Deeper) : Read Stmt := do
     | some op =>
       take
       return (.assign · op value (← deeper.expr loosest))
-    | none => return (.expr · value)
+    | none =>
+      if isLambda value then refuse "1.4.2" "nothing calls a lambda that stands alone"
+      return (.expr · value)
 where
   word (make : Loc → Stmt) : Read Stmt := placed do take; return make
 
@@ -170,7 +180,7 @@ def statements (deeper : Deeper) (inBlock : Bool) : Read (List Stmt) := do
       onlyNotes ("warning_ignore" :: regions)
       if !inBlock then
         take
-        refuse "1.4.2" "an annotation stands in a block, in the line above its statement"
+        refuse "1.4.2" "an annotation stands above the line with the body"
       let (name, note) ← annotation deeper
       if regions.contains name then
         if !(← atLine) then refuse "1.4.1.1e" "a line break follows the directive"

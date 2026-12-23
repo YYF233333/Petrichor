@@ -20,8 +20,8 @@ behavior CommentToEnd "从 `#` 到行尾是注释，字符串里的 `#` 不算�
   open "没有试写在 `\\` 后面的注释，见另一条。"
   upstream "写明。"
 
-behavior DocLines "`##` 开头的注释进入文档。写在成员或它的注解上面、紧挨着的几行，或写在成员同一行后面的一条，说明这个成员。第一个成员前面、不紧挨着它的第一段说明整个文件。两处都写时，这个成员用同一行后面的。写在注解和成员之间的不说明这个成员：第一个成员的归了整个文件，别的成员的不见了。"
-  shown by DocAbove DocOfFile DocBetween DocBoth
+behavior DocLines "`##` 开头的注释进入文档。写在成员或它的注解上面、紧挨着的几行，或写在成员同一行后面的一条，说明这个成员。第一个成员前面、不紧挨着它的第一段说明整个文件。两处都写时，这个成员用同一行后面的，写在第一个成员上面的归了整个文件。写在注解和成员之间的不说明这个成员：第一个成员的归了整个文件，别的成员的不见了。"
+  shown by DocAbove DocOfFile DocBetween DocBoth DocBothFirst
   open "只试了 `@export` 和变量，没有试函数、信号和内部类。`@tutorial` 这类标记没有试。看的是 `--doctool` 写出来的文档，没有看编辑器里的提示。"
   upstream "写明。手册说，说明要写在成员或它的注解上面，注解要紧挨着成员。写在两者之间的那一种没有提。"
 
@@ -74,8 +74,8 @@ behavior MatchShape "`match x:` 的分支要另起一行写成缩进块，`x` �
 
 /-! ## lambda -/
 
-behavior LambdaForm "lambda 可以有名字、参数类型、默认值、`...rest` 和返回类型，必须有函数体，不能单独成一句。要直接调用，先用括号括起来再写 `.call()`。"
-  shown by LambdaForms LambdaNoBody LambdaAlone LambdaCallable
+behavior LambdaForm "lambda 可以有名字、参数类型、默认值、`...rest` 和返回类型，必须有函数体，不能单独成一句，加了括号也不能。要直接调用，先用括号括起来再写 `.call()`。"
+  shown by LambdaForms LambdaNoBody LambdaAlone LambdaWithin LambdaCallable
   open "名字起什么作用没有问。"
   upstream "写明。proposals#8857 要让有名字的 lambda 单独成句，没有定。"
 
@@ -136,8 +136,8 @@ behavior NumberEnds "数字后面不能紧接字母、其他文字的数字或�
   open "音标和其他文字的数字各试了一个。"
   upstream "只是实现如此，每种情形都有专门的报错。"
 
-behavior TextForms "字符串用一对单引号或双引号，或两边各三个，都能直接跨行，里面的 CRLF 原样留下。引号前紧接 `&` 是 `StringName`，`^` 是 `NodePath`，`r` 是原样字符串，不能叠用。所以 `a &\"b\"` 里的 `&` 不是运算符，隔一个空格或加括号才是。里面不能直接写 11 个改变文字方向的字符，U+200E、U+200F、U+202A 到 U+202E、U+2066 到 U+2069，写成 `\\u202E` 可以。"
-  shown by Texts TextLines Prefixes PrefixesTwo PrefixTouches PrefixUntyped PrefixApart TextDirection TextDirectionOther
+behavior TextForms "字符串用一对单引号或双引号，或两边各三个，都能直接跨行，里面的 CRLF 原样留下。引号前紧接 `&` 是 `StringName`，`^` 是 `NodePath`，`r` 是原样字符串，不能叠用。所以 `a &\"b\"` 里的 `&` 不是运算符，隔一个空格或加括号才是。里面不能直接写 11 个改变文字方向的字符，U+200E、U+200F、U+202A 到 U+202E、U+2066 到 U+2069，各种写法的字符串都一样，写成 `\\u202E` 可以。"
+  shown by Texts TextLines Prefixes PrefixesTwo PrefixTouches PrefixUntyped PrefixApart TextDirection TextDirectionForms TextDirectionOther
   open "同类的 U+061C 可以直接写。别的看不见的字符没有逐个试。"
   upstream "写明。改变文字方向的字符报错没有文档。加 `f\"…\"` 的提案只多出写法。proposals#157"
 
@@ -190,7 +190,7 @@ behavior ExtendsPath "`extends \"res://a.gd\".Inner` 继承那个文件里的内
   open "只试了两层。"
   upstream "写明。4.8 起不能用这种写法继承自己文件里的类。godot#121171"
 
-behavior FileNotes "`@tool`、`@icon` 和 `@static_unload` 说明整个文件，必须写在 `class_name` 和 `extends` 之前。`@abstract` 和 `@warning_ignore` 也可以写在那里，彼此先后随意，写在后面时说明后面的成员。文件开头的 `@abstract` 后面先遇到内部类时，归那个内部类，中间隔着 `@warning_ignore(…)`、`@warning_ignore_start(…)` 或字符串也一样，隔着 `@tool` 时归整个文件。文件里除了 `@warning_ignore(…)` 什么都没有也可以，写在文件末尾而前面有别的就不行。写了 `@export` 这类成员的注解以后，不能再写 `class_name` 或 `extends`。"
+behavior FileNotes "`@tool`、`@icon` 和 `@static_unload` 说明整个文件，必须写在 `class_name` 和 `extends` 之前。`@abstract` 和 `@warning_ignore` 也可以写在那里，彼此先后随意，写在后面时说明后面的成员。文件开头的 `@abstract` 后面先遇到内部类时，归那个内部类，中间隔着 `@warning_ignore(…)`、`@warning_ignore_start(…)`、`@export_group(…)` 或字符串也一样，隔着 `@tool` 时归整个文件。文件里除了 `@warning_ignore(…)` 什么都没有也可以，写在文件末尾而前面有别的就不行。写了 `@export` 这类成员的注解以后，不能再写 `class_name` 或 `extends`。"
   shown by FileAnnotations FileAnnotationLate MemberAnnotationLate AbstractFile AbstractInner AbstractTwice WarningBeforeHead WarningBeforeHeadOver WarningAlone WarningLast WarningInHead MemberAnnotationHead
   open "先后只试了 `@warning_ignore` 在前的几种。文件开头的 `@abstract` 后面是函数时归谁，只看到连写两个时报错。`@warning_ignore` 写在文件开头管住哪些警告，没有问。"
   upstream "写明。隔着什么时 `@abstract` 归谁，没有文档。"
@@ -244,10 +244,15 @@ behavior StatementsWritten "赋值是语句，不能连写，也不能放进表�
   open "`breakpoint` 只看了能否编译。"
   upstream "在改的只有两句，都只多出写法：`for k, v in d` 和 `if var x := f():` 各有 PR。其余写明。godot#121877、godot#98538"
 
-behavior StatementNotes "函数里的语句前可以写 `@warning_ignore(…)`，在同一行或上一行都行，中间可以隔着 `@warning_ignore_start(…)`，不能写 `@export`。它管住后面遇到的第一条语句，那条语句已经在块外面时也算；直到函数结束都没有语句时报错。那条语句是 `if a:` 这类时，它管到这一行末尾，同一行的块也算，换行写的块不算。写在 `if a:`、`else:`、`while a:` 或 `for i in n:` 的同一行时，它自己就算这个块的内容，跟在它后面的语句不属于这个块，总会执行，而且不报错。在函数、lambda、访问器和 `match` 分支的同一行里这样写报错。"
-  shown by StatementAnnotation StatementAnnotationWrong NoteNeeded NoteReachesStatement NoteReachesNext NoteReachesOut NoteAboveLine NoteAboveBlock NoteAtEnd NoteInLine NoteInLineOther NoteInLineBranch
+behavior StatementNotes "函数里的语句前可以写 `@warning_ignore(…)`，在同一行或上一行都行，中间可以隔着 `@warning_ignore_start(…)`，不能写 `@export`。它管住后面遇到的第一条语句，那条语句已经在块外面时也算；直到函数结束都没有语句时报错。写在 `if a:`、`else:`、`while a:` 或 `for i in n:` 的同一行时，它自己就算这个块的内容，跟在它后面的语句不属于这个块，总会执行，而且不报错。在函数、lambda、访问器和 `match` 分支的同一行里这样写报错。"
+  shown by StatementAnnotation StatementAnnotationWrong NoteNeeded NoteReachesStatement NoteReachesNext NoteReachesOut NoteAtEnd NoteInLine NoteInLineOther NoteInLineBranch
   open "别的注解只试了 `@export`。"
   upstream "有争议。同行的块里后面的语句跑到块外，维护者说可能算缺陷，早晚会改，没有 PR。其余有测试。godot#106764"
+
+behavior NoteReach "`@warning_ignore(…)` 写在函数、内部类、`if`、`for`、`while`、`match` 或 `match` 分支的上一行时，管到它们那一行的末尾：写在同一行的块也算，换行写的缩进块不算，下一行的 `else` 也不算。写在变量和别的语句上面时，整条都算，里面的 lambda 写成缩进块也算。`@warning_ignore_start(…)` 从写它的地方管到 `@warning_ignore_restore(…)`，没有时到文件末尾。已经在管时再写一次开始，或没有在管时写结束，都报错。没有可管的警告时什么也不说。编译错误管不了。"
+  shown by NoteAboveLine NoteAboveBlock NoteAboveElse NoteAboveLambda NoteRegion NoteRegionOver NoteRegionTwice NoteUnused NoteOfError
+  open "只用一种警告试过，它在默认设置下当作错误。用 `\\` 接成一行的只管到第一行末尾，没有写成脚本。"
+  upstream "有测试。主干上没有改。"
 
 /-! ## 表达式 -/
 

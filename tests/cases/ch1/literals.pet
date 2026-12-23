@@ -11,10 +11,12 @@ func match(n: int) -> int:
 #> call whole()
 #>   1000 10 255 3 31
 #>   9223372036854775807 -9223372036854775808
+#>   true true
 #>   9223372036854775807
 @reflect func whole() -> void:
 	print(1_000, " ", 0b1010, " ", 0xFF, " ", 0B1_1, " ", 0X1f)
 	print(0x7FFF_FFFF_FFFF_FFFF, " ", -9223372036854775808)
+	print(-0x8000_0000_0000_0000 == -9223372036854775808, " ", -0b1000000000000000000000000000000000000000000000000000000000000000 == -9223372036854775808)
 	print(9223372036854775807)
 
 
@@ -140,3 +142,17 @@ func kept_in[get](v: get) -> get:
 #>   123 15 1.5 1500.0
 @reflect func trailing() -> void:
 	print(123_, " ", 0xF_, " ", 1_.5_, " ", 1_.5_e3_)
+
+#> 1.3.2e: a character that turns the direction of a text can be one by its number
+#> call turned()
+#>   8238
+@reflect func turned() -> void:
+	print("a\u202Eb".unicode_at(1))
+
+
+#> 1.3.1a: a name that looks like a word of the language is one of its own
+#> call looks_like_as()
+#>   5
+@reflect func looks_like_as() -> void:
+	var аs := 5
+	print(аs)

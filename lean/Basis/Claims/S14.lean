@@ -85,10 +85,8 @@ clause "1.4.1.1b" "f21858c75246"
 | "文件起始处的" : fact FileAnnotations FileAnnotationLate
 | "、`@parent`" : principle "4.22" "they are about the class of the file, as the three before them"
 
-clause "1.4.1.1c" "e10c85310a84"
+clause "1.4.1.1c" "26fc44e84e0c"
 | "文件起始处的 `@abstract`" : fact AbstractInner AbstractFile
-| "遇到另一条注解即停" : unreasoned "`@abstract`, `@warning_ignore(...)` and `class A`, one below the other: in Godot `A` is abstract, and here the class of the file is, without a word" unlike AbstractInner
-| "紧接 `[pub]" : fact AbstractInner
 | "例如文件以" : worded "both belong to the method, as in Godot, where they are an error (AbstractTwice)" "@abstract @abstract func f()" unlike AbstractTwice
 
 clause "1.4.1.1d" "a70e405ca271"
@@ -154,7 +152,7 @@ clause "1.4.1.3a" "d280df2a06a8"
 clause "1.4.1.3b" "23432e155595"
 | "接口要求" : principle "1.4" "an interface asks for a method, and does not give one"
 | "和抽象方法均无" : fact BodyAbstract BodyAbstractWrong
-| "可省形参用" : principle "4.21" "a value there would say what a call without it gets, and what it gets is the value of the method that runs. 52 of 128,556 scripts have one, 39 of them copies of the addon gdUnit4, and need `= ...`" unlike AbstractDefault AbstractDefaultUsed
+| "可省形参用" : pending "`@abstract func f(a: int = 1)`, where the value does nothing: a call without it gets the value of the method that runs. 52 of 128,556 scripts have one, 39 of them copies of the addon gdUnit4, and need `a: int = ...`" unlike AbstractDefault AbstractDefaultUsed
 | "须写出类型" : principle "3" "without a value nothing says of which type it is"
 | "有体函数的可省形参" : principle "4.21" "a call that leaves it out would have no value for it"
 

@@ -111,8 +111,8 @@ def functionType (deeper : Deeper) : Read Expr := do
   | .sign ".", .word "try_from", .sign "(" => return .type (← since first) type
   | _, _, _ => refuse "1.4.2f3" "the type of a function is no value"
 
-/-- [1.3.2c] `9223372036854775808`, which only a `-` can stand directly before, and nothing
-behind it that would take it first. -/
+/-- [1.3.2c] `2^63`, which only a `-` can stand directly before, and nothing behind it that
+would take it first. -/
 def limit : Read Expr := do
   if (← read).minus != some (← get).index then refuse "1.3.2c" "more than 2^63 - 1"
   let value ← placed do take; return (.literal · .twoTo63)

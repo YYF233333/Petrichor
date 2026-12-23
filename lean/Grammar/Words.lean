@@ -104,12 +104,17 @@ def number (token : Token) (size : Nat) (dot : Bool) (cs : List Char) : Found To
   | c :: _ => if continuesName c then .error ("1.3.2f", "a letter or a digit touches the number") else .ok (token, size)
   | [] => .ok (token, size)
 
+/-- [1.3.2c] What a whole number is by its value. Only a `-` can make an `int` of `2^63`. -/
+def whole (value : Nat) : Except (String × String) Token :=
+  if value < 2 ^ 63 then .ok (.literal (.int value.toUInt64.toInt64))
+  else if value = 2 ^ 63 then .ok (.literal .twoTo63)
+  else .error ("1.3.2c", "more than 2^63 - 1")
+
 /-- [1.3.2c] Behind `0x` or `0b`: a whole number of base 16 or 2. -/
 def based (base : Nat) (cs : List Char) : Found Token :=
   let got := digits base cs
   if got.count = 0 then .error ("1.3.2c", "no digit behind the prefix")
-  else if got.value ≥ 2 ^ 63 then .error ("1.3.2c", "more than 2^63 - 1")
-  else number (.literal (.int got.value.toUInt64.toInt64)) (2 + got.size) false (cs.drop got.size)
+  else (whole got.value).bind fun token => number token (2 + got.size) false (cs.drop got.size)
 
 /-- [1.3.2d] The binary64 nearest to `value * 10 ^ ten`, of two that are as near the
 even one, and `INF` from halfway behind the largest one on. Its bits. -/
@@ -152,27 +157,23 @@ def exponent? : List Char → Option (Int × Nat)
 
 /-- A number of base ten. -/
 def decimal (cs : List Char) : Found Token :=
-  let whole := digits 10 cs
-  let cs := cs.drop whole.size
+  let first := digits 10 cs
+  let cs := cs.drop first.size
   -- [1.3.2f] Two points behind a number are a sign of their own.
   let (point, part) : Nat × Digits := match cs with
     | '.' :: '.' :: _ => (0, {})
     | '.' :: cs => (1, digits 10 cs)
     | _ => (0, {})
   let cs := cs.drop (point + part.size)
-  let size := whole.size + point + part.size
+  let size := first.size + point + part.size
   match exponent? cs, point with
-  | none, 0 =>
-    -- [1.3.2c]
-    if whole.value < 2 ^ 63 then number (.literal (.int whole.value.toUInt64.toInt64)) size true cs
-    else if whole.value = 2 ^ 63 then number (.literal .twoTo63) size true cs
-    else .error ("1.3.2c", "more than 2^63 - 1")
+  | none, 0 => (whole first.value).bind fun token => number token size true cs
   | tail, _ =>
     -- [1.3.2d], [1.3.2f1], [1.3.2f2]
     let (ten, more) : Int × Nat := match tail with
       | some found => found
       | none => (0, 0)
-    let value := nearest (whole.value * 10 ^ part.count + part.value) (ten - part.count)
+    let value := nearest (first.value * 10 ^ part.count + part.value) (ten - part.count)
     number (.literal (.float value)) (size + more) (point = 0) (cs.drop more)
 
 /-! ## Texts -/
@@ -192,6 +193,11 @@ def escapes : List (Char × Char) := [
   ('a', '\x07'), ('b', '\x08'), ('f', '\x0C'), ('n', '\n'), ('r', '\r'), ('t', '\t'), ('v', '\x0B'),
   ('\\', '\\'), ('"', '"'), ('\'', '\'')]
 
+/-- [1.3.2e] The characters that turn the direction of a text. Only an escape can stand for one. -/
+def turnsDirection (c : Char) : Bool :=
+  let n := c.toNat
+  n = 0x200E || n = 0x200F || (0x202A ≤ n && n ≤ 0x202E) || (0x2066 ≤ n && n ≤ 0x2069)
+
 /-- [1.3.2g1] `u` and four digits, or `U` and six: the number, and how many characters. -/
 def numbered? : List Char → Option (Nat × Nat)
   | 'u' :: cs => read 4 cs
@@ -203,7 +209,7 @@ where
     if ds.length = size then return (ds.foldl (· * 16 + ·) 0, 1 + size) else none
 
 /-- [1.3.2g1] What the characters behind a `\` stand for, and how many they are. Two
-halves of a character in UTF-16 stand for it together. -/
+halves of a character in UTF-16 stand for it together. No text of Godot has a 0. -/
 def escape? (cs : List Char) : Option (List Char × Nat) :=
   match cs with
   | '\n' :: _ => some ([], 1)
@@ -221,7 +227,7 @@ def escape? (cs : List Char) : Option (List Char × Nat) :=
             else none
           | none => none
         | _ => none
-      else if high.isValidChar then some ([.ofNat high], size)
+      else if high.isValidChar ∧ high ≠ 0 then some ([.ofNat high], size)
       else none
   | [] => none
 
@@ -232,6 +238,7 @@ def textBody (raw : Bool) (quotes : List Char) : List Char → (skip size : Nat)
   | _ :: cs, skip + 1, size, value => textBody raw quotes cs skip (size + 1) value
   | c :: cs, 0, size, value =>
     if quotes.isPrefixOf (c :: cs) then .ok (String.ofList value.reverse, size + quotes.length)
+    else if turnsDirection c then .error ("1.3.2e", "a character that turns the direction of the text")
     else if c != '\\' then textBody raw quotes cs 0 (size + 1) (c :: value)
     else if raw then match cs with
       -- [1.3.2g2] It stays in the value, and so does a quote or another `\` behind it.
@@ -241,7 +248,7 @@ def textBody (raw : Bool) (quotes : List Char) : List Char → (skip size : Nat)
       | [] => .error ("1.3.3", "a text that does not end")
     else match escape? cs with
       | some (chars, skip) => textBody raw quotes cs skip (size + 1) (chars.reverse ++ value)
-      | none => .error ("1.3.2g1", "no such escape, or half a character")
+      | none => .error ("1.3.2g1", "no such escape, half a character, or 0")
 
 /-- [1.3.2e] A text from its first quote on, which is `quote`; `cs` stands behind it. -/
 def quoted (kind : Kind) (quote : Char) (cs : List Char) : Found Token :=

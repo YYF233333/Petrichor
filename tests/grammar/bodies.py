@@ -230,8 +230,8 @@ def main(count=100000, seed=1):
         text.word("func", "f", "(", ")", ":")
         text.body(write)
         case = "".join(text.out) + "\n", f"(file (funcDecl f 2:(list) 4:(block {shown})))", shown
-        if text.stuck:
-            stuck[text.stuck].append(case)
+        if text.stuck or back.ALONE.search(shown):
+            stuck[text.stuck or "1.4.2 a lambda alone is no statement"].append(case)
         else:
             cases.append(case)
     seen.compare("random", cases, False)

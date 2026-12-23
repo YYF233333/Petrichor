@@ -11,12 +11,14 @@ clause "1.1.1" "39401d4ed75d"
 | "换行符支持" : fact CrLf
 | "注释与字符串之外" : fact CrAlone CrInComment CrInText
 
-clause "1.1.2" "352b584bf4f1"
+clause "1.1.2" "a42ac6b5e96a"
 | "**注释与文档注释**" : fact Comments
 | "以 `##` 起头" : fact DocAbove
 | "紧贴在声明" : principle "4.22" "a text right above a declaration is about it, whether an annotation stands before the text or not. In Godot such a text is about the class, or about nothing" unlike DocBetween
 | "或其注解上方" : fact DocAbove
 | "或写在声明同一行" : fact DocAbove
+| "两处都写时" : principle "4.22" "the text above touches its declaration, so it is not about the file. In Godot it is about the file where the declaration is the first one" unlike DocBothFirst
+| "用同一行之后的" : fact DocBoth
 | "第一个成员之前" : fact DocOfFile
 
 clause "1.1.3" "63c777dc4319"
@@ -35,7 +37,7 @@ clause "1.1.3b" "b3b8dc0e8bbd"
 | "括号内也可以" : fact SlashInBrackets
 | "例外是紧跟在" : fact LambdaSlashInBrackets
 
-clause "1.1.4" "ad1446e1f0fa"
+clause "1.1.4" "b96df24bf870"
 | "**分号分隔**" : fact Semicolon
 | "只有最后一条" : fact SemicolonBeforeIf SemicolonBody
 | "行末可选尾随" : fact SemicolonLast
@@ -44,8 +46,8 @@ clause "1.1.4" "ad1446e1f0fa"
 | "结构体与接口的成员" : principle "4.22" "they are members, as those of a class"
 | "同行函数体" : fact SemicolonBody LambdaSemicolon
 | "，其中的 `;` 分隔" : principle "4.22" "one behind the last statement as well, before the comma of what stands around a lambda, as at the end of a line" unlike LambdaSemicolonLast
-| "访问器块内的" : contradicts "the grammar of 1.4.1, and Godot (AccessorForms): two that name a function can stand in one line of the block, `get = a, set = b`"
-| "`,` 只分隔" : fact AccessorForms AccessorBetween AccessorCommaBody
+| "访问器块内，" : fact AccessorForms AccessorBetween
+| "内联的 `get:`" : fact AccessorForms AccessorCommaBody
 | "块内的 `;`" : fact AccessorSemicolon
 
 clause "1.1.5" "dd66f9ae75d0"
@@ -165,7 +167,7 @@ clause "1.3.1a" "ea66abc786d0"
 | "各种文字的字母" : fact Names NamesGoOn NameLetters
 | "箭头" : fact NamesRefused
 | "标识符按码点" : fact Names NamesSameLook
-| "，不做大小写折叠" : unreasoned "a name that looks like a word of the language, as `аs` with a Cyrillic `а`, which Godot refuses and has tests for. `var аs := 1`" unlike NameLikeWord
+| "，不做大小写折叠" : principle "4.21" "a name that looks like a word of the language, as `аs` with a Cyrillic `а`, is a name: taking it changes the meaning of no code, and refusing it takes a table of all characters that look alike. To be opened again if somebody misreads real code for it" unlike NameLikeWord
 
 clause "1.3.1b" "ff3d60816977"
 | "**硬保留字**" : fact Reserved ReservedElsewhere
@@ -202,11 +204,11 @@ clause "1.3.2b" "9546ea3a3027"
 | "（两者语义等价）" : worded "`null` for a `Variant` only, and `None` for an option only" "var a: int? = null"
 | "无独立内在类型" : principle "7.111" "each `T?` has a `None` of its own, so what stands there says which one it is"
 
-clause "1.3.2c" "096dcc880d35"
+clause "1.3.2c" "2f2677ba438c"
 | "| 整数字面量" : fact WholeNumbers NumbersRefused
 | "每个数字后面" : fact WholeNumbers UnderscoreLast NumbersRefused
 | "上限为" : principle "4.21" "in Godot a number that does not fit becomes another one, and the program goes on: the largest one with an error of the engine, or one from the other end without" unlike LiteralOver
-| "只有十进制的" : worded "the other two ways of writing as well, as in Godot. 1 of 128,556 scripts writes `-0x8000000000000000`, and has the smallest number there" "-0x8000000000000000" unlike LiteralLeast
+| "例外是 `2^63`" : fact LiteralLeast
 
 clause "1.3.2d" "971135fcfd7a"
 | "| 浮点字面量" : fact Floats
@@ -214,10 +216,11 @@ clause "1.3.2d" "971135fcfd7a"
 | "按最近可表示值" : choice nearest_number unlike FloatNearest FloatZeros FloatExponent
 | "上溢得" : fact FloatOver
 
-clause "1.3.2e" "cf9c20779054"
+clause "1.3.2e" "bd9d9f1f42aa"
 | "| 字符串与名称" : fact Texts
 | "均允许直接跨行" : fact TextLines
-| "并保留原文" : unreasoned "`\"a\\u202Eb\"` with the character itself, one of 11 that turn the direction of a text. Godot refuses them outside of an escape, and nothing here says anything of them" unlike TextDirection
+| "里面不能直接写" : fact TextDirection TextDirectionForms
+| "须写成转义" : fact TextDirectionOther
 | "引号（单引" : fact Prefixes PrefixesTwo
 
 clause "1.3.2f" "43fce1b08200"
@@ -234,12 +237,12 @@ clause "1.3.2f2" "19c9e669a326"
 clause "1.3.2g" "d7d6bd4dff45"
 | "**字符串转义**" : names
 
-clause "1.3.2g1" "0397db054ebe"
+clause "1.3.2g1" "ff7a45b99a0f"
 | "普通字符串" : fact Escapes EscapesRefused
 | "与 `\\UXXXXXX`" : principle "4.21" "nothing else stands behind a `\\`. Before a CR alone Godot loses the character behind it, without a word" unlike SlashCr
-| "转义值必须构成" : unreasoned "`\"\\u0000\"`: 0 is such a value, and a text of Godot cannot hold it. Godot has U+FFFD there, and nothing here says what stands there" unlike EscapeZero
-| "（成对的 UTF-16" : fact Halves HalfAlone
+| "转义值必须构成" : fact Halves HalfAlone
 | "或超界值" : principle "4.21" "there is no character of that number, and Godot has U+FFFD there without a word" unlike EscapeOver
+| "`\\u0000` 与" : principle "4.21" "a text of Godot cannot hold this character, and Godot has U+FFFD there without a word. 4 of 128,556 scripts, of 4 projects, write it, each for a text that no other one is, and can take another character" unlike EscapeZero
 | "反斜杠紧接 `LF`" : fact SlashLf
 | "反斜杠紧接 `CRLF`" : fact SlashCrLf
 
@@ -271,14 +274,14 @@ clause "1.4" "8d0ff3a9057d"
 | "产生式里不写行尾" : fact ElseSameLine ClassInLine Semicolon
 | "注解与它的声明" : fact AnnotationLines StatementAnnotation MatchBranches
 
-clause "1.4.2" "b14eef4775d7"
+clause "1.4.2" "b3e13d80e21f"
 | "语句与表达式" : names
 | "stmt = " : fact StatementAnnotation NoteReachesStatement
 | "stmt_line = " : fact Semicolon SemicolonAlone
 | "{ { annotation } simple_stmt" : principle "4.21" "a line begins with a statement. In Godot one that begins with `;` goes on with the line above it, so that `; c()` below `if a: b()` is in the `if`" unlike SemicolonBegins SemicolonBeginsBody
-| "( simple_stmt [ \";\" ] | compound" : pending "a line of `;` alone below another statement or member, which does nothing. 1 of 128,556 scripts has one" unlike SemicolonLine
+| "( simple_stmt [ \";\" ] | compound" : pending "a line of `;` alone below another statement or member, which does nothing. 1 of 128,556 scripts has one, and can leave it out" unlike SemicolonLine
 | "simple_stmt = " : fact Statements StatementsWrong ReturnBare Breakpoint BreakpointValue
-| "| expr [ assign_op" : unreasoned "a lambda alone, `func(): pass`, is a statement here, and nothing can call it. Godot refuses it" unlike LambdaAlone
+| "| expr [ assign_op" : fact Statements LambdaWithin
 | "| \"return\"" : fact Statements ReturnBare
 | "assign_op = " : fact Assignments AssignmentGrouped
 | "compound_stmt = " : fact Bodies StatementsWrong
@@ -290,6 +293,7 @@ clause "1.4.2" "b14eef4775d7"
 | "与语句之间" : fact NoteReachesStatement NoteReachesNext
 | "同行体与 lambda" : principle "4.21" "in Godot the annotation is the whole body of an `if` or a loop then, and the statement behind it always runs, once, without a word. In functions, lambdas and branches of `match` Godot refuses it (NoteInLineOther)" unlike NoteInLine NoteInLineBranch
 | "分支之间可以" : fact MatchPassAmong MatchOther
+| "lambda 单独作" : fact LambdaAlone
 | "表达式（`expr`" : names
 
 clause "1.4.2a" "b44992fd7d05"
@@ -460,7 +464,7 @@ clause "1.5za" "e3886ff2f9c8"
 
 clause "1.5zb" "46442227630e"
 | "| `(x as T).m()`" : fact TypeTakesPoint CastNotCalled
-| "`as T` 与 `is T` 之后的" : principle "1.4" "`Cache[int].Entry` is a class within another one, so a point behind a type goes on with it, as in Godot but for the containers. 5 of 128,556 scripts, of one project, have `x as Dictionary[A, B].merged(y)`" unlike CastContainer
+| "`as T` 与 `is T` 之后的" : pending "`x as Dictionary[A, B].merged(y)`, which calls the method of what `as` gives, as Godot does behind the brackets of a container. A point behind a type goes on with the type here, since `Cache[int].Entry` is a class within another one. 5 of 128,556 scripts, of one project, have it, and need parentheses, `(x as Dictionary[A, B]).merged(y)`" unlike CastContainer
 
 clause "1.6" "4a8d68c0f2ef"
 | "模式句法" : fact PatternsOfOne PatternsOfList PatternsOfDictionary PatternsNested
@@ -482,10 +486,10 @@ clause "1.6.3" "8a966a950a80"
 | "形如 `type_path(...)`" : worded "a sign of its own takes a struct apart" "match hit:\n\tHit{damage = 1}: pass" unlike PatternCallParts
 | "否则按值模式" : fact PatternCall
 
-clause "1.6.4" "dc90fa50291d"
+clause "1.6.4" "ffb40e5be4c0"
 | "**值模式的表达式" : fact PatternsOfOne PatternNames PatternCall
-| "或属性访问链" : unreasoned "what can stand before the first point: `self.x` and `f().x` are such chains, and Godot takes a name alone" unlike PatternSelf
-| "（非常量函数调用" : fact PatternCallValue
+| "或以标识符开头" : fact PatternNames PatternSelf
+| "（`self.x`" : fact PatternSelf PatternCallValue
 | "若需将某个常量" : worded "a sign of its own for a value" "match hit:\n\t(Hit(1, false)): pass"
 
 end Basis

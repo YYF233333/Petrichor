@@ -206,3 +206,17 @@ func plus # A remark between.
 
 @reflect func shown() -> void:
 	print(plus(1, 3))
+
+#> 1.4.1.1c: also with a text, a region and a `@warning_ignore` between them
+#> call shown()
+#>   made
+@abstract
+"A text."
+@warning_ignore_start("onready_export")
+@warning_ignore_restore("onready_export")
+@warning_ignore("onready_export")
+class Shape:
+	pass
+
+@reflect func shown() -> void:
+	print("made")

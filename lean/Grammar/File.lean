@@ -11,8 +11,21 @@ open Types (NameId)
 /-- [1.4.1.1b] At the begin of a file they belong to its class. -/
 def ofFile : List String := ["tool", "icon", "static_unload", "parent", "owner"]
 
-/-- [1.4.1.1c] Whether an `@abstract` before this belongs to it: a method or an inner class. -/
-def takesAbstract : Read Bool := do
+/-- [1.4.1.1c] Whether an `@abstract` before this belongs to a method or an inner class. Texts, regions, groups and
+`@warning_ignore` can stand before that one. -/
+def takesAbstract (deeper : Deeper) : Read Bool := do
+  let _ ← many do
+    match ← next, ← ahead 0 with
+    | .literal (.string _), _ =>
+      take
+      nextLine
+      return some ()
+    | .sign "@", .word name =>
+      if name != "warning_ignore" && !regions.contains name && !exportGroups.contains name then return none
+      let _ ← annotation deeper
+      nextLine
+      return some ()
+    | _, _ => return none
   let _ ← takes (.word "pub")
   if ← isNext (.word "class") then return true
   let _ ← takes (.word "static")
@@ -31,9 +44,10 @@ def beforeHead (deeper : Deeper) (ignores : Bool) : Read (Option (String × Item
     if regions.contains name && !(← atLine) then refuse "1.4.1.1e" "a line break has to follow"
     nextLine
     let behind ← get
-    if name == "abstract" && (← takesAbstract) then
-      set left
-      return none
+    if name == "abstract" && (← takesAbstract deeper) then
+      -- The declaration reads its own annotations. A text can stand before it here only.
+      set (if behind.here.token matches .literal (.string _) then behind else left)
+      return if behind.here.token matches .literal (.string _) then some (name, .annotation note) else none
     set behind
     return some (name, .annotation note)
   | .literal (.string _), _ =>

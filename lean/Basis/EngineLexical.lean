@@ -60,8 +60,9 @@ asked DocOfFile : (docs "file" ["## one\nextends Node\nvar a = 1\n", "extends No
 asked DocBetween : (docs "between" ["extends Node\n@export\n## one\nvar a = 1\n", "extends Node\n## one\n@export\n## two\nvar a = 1\n",
   "extends Node\nvar b = 1\n@export\n## one\nvar a = 1\n"]) => "[[\"one\", \"\"], [\"\", \"one\"], [\"\", \"\"]]"
 /-- Above the member, and behind it as well: the one behind it counts. -/
-asked DocBoth : (docs "both" ["extends Node\n## one\nvar a = 1 ## two\n",
-  "extends Node\nvar b = 1\n## one\nvar a = 1 ## two\n"]) => "[[\"one\", \"two\"], [\"\", \"two\"]]"
+asked DocBoth : (docs "both" ["extends Node\nvar b = 1\n## one\nvar a = 1 ## two\n"]) => "[[\"\", \"two\"]]"
+/-- At the first member the lines above it are about the class then. -/
+asked DocBothFirst : (docs "both_first" ["extends Node\n## one\nvar a = 1 ## two\n"]) => "[[\"one\", \"two\"]]"
 
 asked BracketLines : (run ["return [max(1,", "", "# x", "  2), {", "'a': [", "3]}]"]) => "[2, { \"a\": [3] }]"
 /-- Of a type outside of other brackets. -/
@@ -359,22 +360,24 @@ asked PrefixUntyped : (c ∈ ["func h(a): return a &\"b\"\n", "func h(a): return
     => "refused" saying "1: Parse Error: Expected end of statement after return statement, found \"Literal\" instead."
 /-- The characters that turn the direction of a text. -/
 asked TextDirection : (c ∈ [("\u200e", "2: Parse Error: Invisible text direction control character present in the string, escape it (\"\\u200e\") to avoid confusion."), ("\u200f", "2: Parse Error: Invisible text direction control character present in the string, escape it (\"\\u200f\") to avoid confusion."), ("\u202a", "2: Parse Error: Invisible text direction control character present in the string, escape it (\"\\u202a\") to avoid confusion."), ("\u202b", "2: Parse Error: Invisible text direction control character present in the string, escape it (\"\\u202b\") to avoid confusion."), ("\u202c", "2: Parse Error: Invisible text direction control character present in the string, escape it (\"\\u202c\") to avoid confusion."), ("\u202d", "2: Parse Error: Invisible text direction control character present in the string, escape it (\"\\u202d\") to avoid confusion."), ("\u202e", "2: Parse Error: Invisible text direction control character present in the string, escape it (\"\\u202e\") to avoid confusion."), ("\u2066", "2: Parse Error: Invisible text direction control character present in the string, escape it (\"\\u2066\") to avoid confusion."), ("\u2067", "2: Parse Error: Invisible text direction control character present in the string, escape it (\"\\u2067\") to avoid confusion."), ("\u2068", "2: Parse Error: Invisible text direction control character present in the string, escape it (\"\\u2068\") to avoid confusion."), ("\u2069", "2: Parse Error: Invisible text direction control character present in the string, escape it (\"\\u2069\") to avoid confusion.")].zipIdx) (.script (11001 + c.2) (value ("\"a" ++ c.1.1 ++ "b\""))) => "refused" saying c.1.2
+/-- In every form of a text. -/
+asked TextDirectionForms : (c ∈ [("'a\u202eb'", "2: Parse Error: Invisible text direction control character present in the string, escape it (\"\\u202e\") to avoid confusion."), ("\"\"\"a\u202eb\"\"\"", "2: Parse Error: Invisible text direction control character present in the string, escape it (\"\\u202e\") to avoid confusion."), ("&'a\u202eb'", "2: Parse Error: Invisible text direction control character present in the string, escape it (\"\\u202e\") to avoid confusion."), ("^'a\u202eb'", "2: Parse Error: Invisible text direction control character present in the string, escape it (\"\\u202e\") to avoid confusion."), ("r'a\u202eb'", "2: Parse Error: Invisible text direction control character present in the string, use regular string literal instead of r-string.")].zipIdx) (.script (11012 + c.2) (value c.1.1)) => "refused" saying c.1.2
 /-- Another character of this kind, and an escaped one. -/
 asked TextDirectionOther : (value "[\"a\u061cb\".unicode_at(1), \"a\\u202Eb\".unicode_at(1)]") => "[1564, 8238]"
 
 asked TwoPoints : (run ["match [1, 2]:", "\t[1, ..]: return 5"]) => "5"
 /-- A number, and then `..` as a sign of its own. -/
-asked NumberThenPoints : (c ∈ ["1..", "1.5..", "0xFF..", "1e3.."].zipIdx) (.script (11012 + c.2) (value c.1))
+asked NumberThenPoints : (c ∈ ["1..", "1.5..", "0xFF..", "1e3.."].zipIdx) (.script (11017 + c.2) (value c.1))
     => "refused" saying "2: Parse Error: Expected end of statement after return statement, found \"..\" instead."
 asked NumberTouch : (n ∈ ["1.x", "1abc", "1if true else 2", "1.5x"].zipIdx) (.script (10250 + n.2) (value n.1))
     => "refused" saying "2: Parse Error: Invalid numeric notation."
 /-- A mark, and a digit of another script. -/
-asked NumberTouchOther : (c ∈ ["1\u0301", "1٣"].zipIdx) (.script (11016 + c.2) (value c.1)) => "refused" saying "2: Parse Error: Invalid numeric notation."
+asked NumberTouchOther : (c ∈ ["1\u0301", "1٣"].zipIdx) (.script (11021 + c.2) (value c.1)) => "refused" saying "2: Parse Error: Invalid numeric notation."
 asked NumberPoint : (n ∈ [("1.5.y", "2: Parse Error: Cannot use a decimal point twice in a number."),
   ("0xFF.y", "2: Parse Error: Cannot use a decimal point in a hexadecimal number."),
   ("0b1.y", "2: Parse Error: Cannot use a decimal point in a binary number.")].zipIdx) (.script (10260 + n.2) (value n.1.1)) => "refused" saying n.1.2
 /-- Behind an exponent the point asks for a member, as behind parentheses. -/
-asked NumberExponentPoint : (c ∈ ["1e3.y", "(1e3).y"].zipIdx) (.script (11018 + c.2) (value c.1))
+asked NumberExponentPoint : (c ∈ ["1e3.y", "(1e3).y"].zipIdx) (.script (11023 + c.2) (value c.1))
     => "refused" saying "2: Parse Error: Cannot find member \"y\" in base \"float\". | 2: Parse Error: Cannot find member \"y\" in base \"float\"."
 asked Escapes : (value "['\\a\\b\\f\\n\\r\\t\\v\\\\\\\"\\''.length(), '\\u0041\\U000042', '\\n'.unicode_at(0)]") => "[10, \"AB\", 10]"
 asked EscapesRefused : (t ∈ [("'\\q'", "2: Parse Error: Invalid escape in string."),
@@ -394,13 +397,13 @@ asked SlashCrLf : "static func f():\n\treturn ['a\\\r\nb'.length(), 'a\\\r\nb'.u
 /-- Before a CR alone the backslash stays, and the character behind the CR is lost. -/
 asked SlashCr : "static func f():\n\treturn range(4).map(func(i): return 'a\\\rbc'.unicode_at(i))\n" => "[97, 92, 65533, 99]"
 asked Raw : (value "[r\"a\\\"b\".length(), r\"a\\\\\".length(), r'\\n'.length()]") => "[4, 3, 2]"
-asked RawEnd : (c ∈ ["r\"a\\\"", "r'a\\'", "r\"\"\"a\\\"\"\""].zipIdx) (.script (11020 + c.2) (value c.1)) => "refused" saying "2: Parse Error: Unterminated string."
+asked RawEnd : (c ∈ ["r\"a\\\"", "r'a\\'", "r\"\"\"a\\\"\"\""].zipIdx) (.script (11025 + c.2) (value c.1)) => "refused" saying "2: Parse Error: Unterminated string."
 asked Longest : (value "[2**3, 1<<2, 3>=3, true&&false, 5--3, 2*-3, 3>-1]") => "[8, 4, true, false, 8, -6, true]"
 /-- With a blank within it is another sign. -/
 asked SignsApart : (c ∈ [(run ["var a = 3", "a ** = 2"], "3: Parse Error: Expected expression after \"**\" operator."),
   (run ["var a = 3", "a << = 2"], "3: Parse Error: Expected expression after \"<<\" operator."),
   ("func g() - > int: return 1\n", "1: Parse Error: Expected end of statement after bodyless function declaration, found \"-\" instead.")].zipIdx)
-    (.script (11023 + c.2) c.1.1) => "refused" saying c.1.2
+    (.script (11028 + c.2) c.1.1) => "refused" saying c.1.2
 asked SignsJoined : (value "[- -2, 2---3, 1++2, 2**-1, ~-2, !!true]") => "[2, -1, 3, 0, 1, true]"
 asked Unknown : (c ∈ [("1 ` 2", "2: Parse Error: Expected end of statement after return statement, found \"`\" instead."),
   ("1 ? 2 : 3", "2: Parse Error: Unexpected \"?\" in source."), ("\"a", "2: Parse Error: Unterminated string."), ("'a", "2: Parse Error: Unterminated string."),
@@ -409,7 +412,7 @@ asked Unknown : (c ∈ [("1 ` 2", "2: Parse Error: Expected end of statement aft
   ("{1: 2", "2: Parse Error: Expected closing \"}\" after dictionary elements."), ("1)", "2: Parse Error: Closing \")\" doesn't have an opening counterpart."),
   ("1]", "2: Parse Error: Closing \"]\" doesn't have an opening counterpart."), ("1}", "2: Parse Error: Closing \"}\" doesn't have an opening counterpart."),
   ("[1)", "2: Parse Error: Closing \")\" doesn't have an opening counterpart."),
-  ("[1}", "2: Parse Error: Closing \"}\" doesn't have an opening counterpart.")].zipIdx) (.script (11026 + c.2) (value c.1.1)) => "refused" saying c.1.2
+  ("[1}", "2: Parse Error: Closing \"}\" doesn't have an opening counterpart.")].zipIdx) (.script (11031 + c.2) (value c.1.1)) => "refused" saying c.1.2
 
 /-! ## Lists -/
 
@@ -417,7 +420,7 @@ asked Trailing : ("enum { A, B, }\nstatic func g(a, b,): return a\n" ++ value "[
 asked TrailingRefused : (c ∈ [("(1,)", "2: Parse Error: Expected closing \")\" after grouping expression."),
   ("[1][0,]", "2: Parse Error: Expected \"]\" after subscription index."),
   ("[,]", "2: Parse Error: Expected expression as array element.")].zipIdx) (.script (10300 + c.2) (value c.1.1)) => "refused" saying c.1.2
-asked TrailingType : (c ∈ ["var a: Array[int,]\n", "var a: Dictionary[int, String,]\n"].zipIdx) (.script (11040 + c.2) c.1)
+asked TrailingType : (c ∈ ["var a: Array[int,]\n", "var a: Dictionary[int, String,]\n"].zipIdx) (.script (11045 + c.2) c.1)
     => "refused" saying "1: Parse Error: Expected type for collection after \",\"."
 asked TrailingOutside : (run ["match 1:", "\t1, 2,: return 3"]) => "refused" saying "3: Parse Error: Expected expression for match pattern."
 def accessors (block : String) : String := "var x:" ++ block ++ "\nfunc a(): return 1\nfunc b(v): pass\n"
@@ -425,18 +428,18 @@ asked AccessorForms : (c ∈ [" get = a, set = b", " set = b, get = a", "\n\tget
   (.script (10320 + c.2) (accessors c.1)) => "compiles"
 /-- Behind the last one, or behind a body. -/
 asked AccessorSemicolon : (c ∈ [" get = a;", " get = a, set = b;", "\n\tget = a;", "\n\tget = a,\n\tset = b;",
-  "\n\tget: return 1;\n\tset(v): pass;"].zipIdx) (.script (11042 + c.2) (accessors c.1)) => "compiles"
+  "\n\tget: return 1;\n\tset(v): pass;"].zipIdx) (.script (11047 + c.2) (accessors c.1)) => "compiles"
 /-- Between two that name a function there has to be a comma. -/
 asked AccessorBetween : (c ∈ ["\n\tget = a\n\tset = b", "\n\tget = a;\n\tset = b",
-  "\n\tget = a; set = b"].zipIdx) (.script (11047 + c.2) (accessors c.1)) => "refused" saying "2: Parse Error: Expected end of indented block for property."
+  "\n\tget = a; set = b"].zipIdx) (.script (11052 + c.2) (accessors c.1)) => "refused" saying "2: Parse Error: Expected end of indented block for property."
 /-- And none behind the last one. -/
 asked AccessorCommaLast : (c ∈ [(" get = a,", "1: Parse Error: Inline setter/getter setting cannot span across multiple lines (use \"\\\\\"\" if needed)."),
   (" get = a, set = b,", "1: Parse Error: Expected end of statement after property declaration, found \",\" instead."),
   ("\n\tget = a,", "2: Parse Error: Expected end of statement after property declaration, found \"Dedent\" instead."),
   ("\n\tget = a,\n\tset = b,", "3: Parse Error: Expected end of statement after property declaration, found \",\" instead.")].zipIdx)
-    (.script (11050 + c.2) (accessors c.1.1)) => "refused" saying c.1.2
+    (.script (11055 + c.2) (accessors c.1.1)) => "refused" saying c.1.2
 asked AccessorMixed : (c ∈ [("\n\tget = a,\n\tset(v): pass", "3: Parse Error: Expected \"=\" after \"set\""),
-  ("\n\tget: return 1\n\tset = b", "3: Parse Error: Expected \"(\" after \"set\".")].zipIdx) (.script (11054 + c.2) (accessors c.1.1)) => "refused" saying c.1.2
+  ("\n\tget: return 1\n\tset = b", "3: Parse Error: Expected \"(\" after \"set\".")].zipIdx) (.script (11059 + c.2) (accessors c.1.1)) => "refused" saying c.1.2
 asked AccessorCommaBody : (accessors "\n\tget: return 1,\n\tset(v): pass")
     => "refused" saying "2: Parse Error: Expected end of statement after return statement, found \",\" instead."
 asked AccessorsRead : "var x: get = a, set = b\nvar y:\n\tset(v): y = v\n\tget: return 7\nvar n = 0\nfunc a(): return 5\nfunc b(v): n = v\nstatic func f():\n\tvar o := new()\n\to.x = 3\n\treturn [o.x, o.n, o.y]\n" => "[5, 3, 7]"
@@ -453,12 +456,12 @@ asked HeadWrong : (c ∈ [("extends Node class_name LexicalE\n", "1: Parse Error
     (.script (10340 + c.2) c.1.1) => "refused" saying c.1.2
 asked HeadNotes : "\"a\"\n@warning_ignore_start(\"unused_variable\")\nextends Node\n\"b\"\nclass_name LexicalI\n" => "compiles"
 /-- With a `;` between them both orders are taken. -/
-asked HeadOneLine : (c ∈ ["extends Node; class_name LexicalS\n", "class_name LexicalT; extends Node\n"].zipIdx) (.script (11056 + c.2) c.1) => "compiles"
+asked HeadOneLine : (c ∈ ["extends Node; class_name LexicalS\n", "class_name LexicalT; extends Node\n"].zipIdx) (.script (11061 + c.2) c.1) => "compiles"
 /-- Between the two, a text can stand and this cannot. -/
 asked HeadRegion : (c ∈ [("extends Node\n@warning_ignore_start(\"unused_variable\")\nclass_name LexicalU\n",
   "3: Parse Error: Unexpected \"class_name\" in class body."),
   ("class_name LexicalV\n@warning_ignore_start(\"unused_variable\")\nextends Node\n",
-  "3: Parse Error: Unexpected \"extends\" in class body.")].zipIdx) (.script (11058 + c.2) c.1.1) => "refused" saying c.1.2
+  "3: Parse Error: Unexpected \"extends\" in class body.")].zipIdx) (.script (11063 + c.2) c.1.1) => "refused" saying c.1.2
 asked InnerHead : (c ∈ ["class A extends Node:\n\tpass\n", "class A:\n\textends Node\n",
   "class A:\n\textends Node; var a = 1\n"].zipIdx) (.script (10350 + c.2) c.1) => "compiles"
 asked InnerHeadWrong : (c ∈ [("class A extends Node:\n\textends Node\n", "2: Parse Error: Cannot use \"extends\" more than once in the same class."),
@@ -474,22 +477,23 @@ def based (path : String) : String :=
   "static func f():\n\tFileAccess.open(\"res://base.gd\", FileAccess.WRITE).store_string(\"class Inner:\\n\\tconst K = 12\\n\\tclass Deep:\\n\\t\\tconst K = 18\\n\")\n" ++
   "\tvar s := GDScript.new()\n\ts.source_code = 'extends \"res://base.gd\"" ++ path ++ "\\nfunc k(): return K\\n'\n\treturn s.new().k() if s.reload() == OK else 0\n"
 asked BasePath : (c ∈ [(".Inner", "12", ""), (".Inner.Deep", "18", ""),
-  ("", "0", "2: Parse Error: Identifier \"K\" not declared in the current scope.")].zipIdx) (.script (11060 + c.2) (based c.1.1)) => c.1.2.1 saying c.1.2.2
+  ("", "0", "2: Parse Error: Identifier \"K\" not declared in the current scope.")].zipIdx) (.script (11065 + c.2) (based c.1.1)) => c.1.2.1 saying c.1.2.2
 asked FileAnnotations : (c ∈ ["@tool\n@icon(\"res://a.png\")\n@static_unload\nextends Node\n", "@tool extends Node\n",
   "@tool()\nextends Node\n"].zipIdx) (.script (10370 + c.2) c.1) => "compiles"
 asked FileAnnotationLate : (c ∈ [("extends Node\n@tool\nvar a = 1\n",
   "2: Parse Error: Annotation \"@tool\" must be at the top of the script, before \"extends\" and \"class_name\"."),
-  ("extends Node\n@icon(\"res://a.png\")\nvar a = 1\n", "2: Parse Error: Annotation \"@icon\" must be at the top of the script, before \"extends\" and \"class_name\"."), ("extends Node\n@static_unload\nvar a = 1\n", "2: Parse Error: Annotation \"@static_unload\" must be at the top of the script, before \"extends\" and \"class_name\"."), ("class_name LexicalJ\n@tool\nextends Node\n", "2: Parse Error: Annotation \"@tool\" must be at the top of the script, before \"extends\" and \"class_name\".")].zipIdx) (.script (11063 + c.2) c.1.1) => "refused" saying c.1.2
+  ("extends Node\n@icon(\"res://a.png\")\nvar a = 1\n", "2: Parse Error: Annotation \"@icon\" must be at the top of the script, before \"extends\" and \"class_name\"."), ("extends Node\n@static_unload\nvar a = 1\n", "2: Parse Error: Annotation \"@static_unload\" must be at the top of the script, before \"extends\" and \"class_name\"."), ("class_name LexicalJ\n@tool\nextends Node\n", "2: Parse Error: Annotation \"@tool\" must be at the top of the script, before \"extends\" and \"class_name\".")].zipIdx) (.script (11068 + c.2) c.1.1) => "refused" saying c.1.2
 /-- These two are also about members, and can stand behind the head for that. -/
 asked MemberAnnotationLate : (c ∈ ["extends Node\n@abstract\nclass A:\n\tpass\n", "extends Node\n@warning_ignore(\"unused_variable\")\nvar a = 1\n",
-  "class_name LexicalW\n@export var a = 1\n"].zipIdx) (.script (11067 + c.2) c.1) => "compiles"
+  "class_name LexicalW\n@export var a = 1\n"].zipIdx) (.script (11072 + c.2) c.1) => "compiles"
 asked AbstractFile : (c ∈ ["@abstract\nclass_name LexicalK\n", "@abstract extends Node\n"].zipIdx) (.script (10390 + c.2) c.1) => "compiles"
 /-- Both belong to the method. -/
 asked AbstractTwice : "@abstract @abstract func g()\n" => "refused" saying "1: Parse Error: \"@abstract\" annotation can only be used once per function. | 1: Parse Error: Class \""
 /-- Whether `A` is abstract if these lines stand between `@abstract` and it. If it is not, the class of the file is. -/
 asked AbstractInner : (c ∈ [("", "true"), ("# x\n", "true"), ("@warning_ignore(\"unused_variable\")\n", "true"),
-  ("@warning_ignore_start(\"unused_variable\")\n", "true"), ("\"a\"\n", "true"), ("@tool\n", "false"),
-  ("@static_unload\n", "false")].zipIdx) (.script (11070 + c.2) ("@abstract\n" ++ c.1.1 ++ "class A:\n\tpass\nstatic func f():\n\tvar a: GDScript = A\n\treturn a.is_abstract()\n")) => c.1.2
+  ("@warning_ignore_start(\"unused_variable\")\n", "true"), ("\"a\"\n", "true"), ("@export_group(\"a\")\n", "true"),
+  ("\"a\"\n@warning_ignore_start(\"unused_variable\")\n@warning_ignore(\"unused_variable\")\n", "true"), ("@tool\n", "false"), ("@static_unload\n", "false"),
+  ("\"a\"\n@tool\n", "false")].zipIdx) (.script (11075 + c.2) ("@abstract\n" ++ c.1.1 ++ "class A:\n\tpass\nstatic func f():\n\tvar a: GDScript = A\n\treturn a.is_abstract()\n")) => c.1.2
 asked MemberAnnotationHead : (c ∈ [("@export\nextends Node\n", "2: Parse Error: Unexpected \"extends\" in class body."),
   ("@export\nclass_name LexicalL\n", "2: Parse Error: Unexpected \"class_name\" in class body.")].zipIdx) (.script (10400 + c.2) c.1.1) => "refused" saying c.1.2
 asked WarningBeforeHead : "@warning_ignore(\"unused_variable\")\nextends Node\n" => "compiles"
@@ -497,10 +501,10 @@ asked WarningBeforeHeadOver : (c ∈ ["@tool\n", "\"a\"\n", "@abstract\n", "@war
   (.script (10810 + c.2) ("@warning_ignore(\"unused_variable\")\n" ++ c.1 ++ "extends Node\n")) => "compiles"
 /-- A file with nothing else. -/
 asked WarningAlone : (c ∈ ["@warning_ignore(\"empty_file\")\n# x\n", "@warning_ignore(\"unused_variable\")\n@warning_ignore_start(\"unused_variable\")\n",
-  "@warning_ignore(\"unused_variable\")\n\"a\"\n"].zipIdx) (.script (11077 + c.2) c.1) => "compiles"
+  "@warning_ignore(\"unused_variable\")\n\"a\"\n"].zipIdx) (.script (11085 + c.2) c.1) => "compiles"
 /-- But behind the head or a member something has to follow. -/
 asked WarningLast : (c ∈ ["var a = 1\n@warning_ignore(\"unused_variable\")\n",
-  "extends Node\n@warning_ignore(\"unused_variable\")\n"].zipIdx) (.script (11080 + c.2) c.1)
+  "extends Node\n@warning_ignore(\"unused_variable\")\n"].zipIdx) (.script (11088 + c.2) c.1)
     => "refused" saying "2: Parse Error: Annotation \"@warning_ignore\" does not precede a valid target, so it will have no effect."
 asked WarningInHead : "class_name LexicalO\n@warning_ignore(\"unused_variable\")\nextends Node\n"
     => "refused" saying "3: Parse Error: Unexpected \"extends\" in class body."
@@ -509,7 +513,7 @@ asked AnnotationLines : (c ∈ ["@export\nvar a: int = 1\n", "@export\n\n# x\n@w
 asked AnnotationSpace : "@ export var a: int = 1\n" => "refused" saying "1: Parse Error: Expected annotation identifier after \"@\"."
 asked AnnotationIndented : "@export\n\tvar a: int = 1\n" => "refused" saying "2: Parse Error: Unexpected \"Indent\" in class body."
 /-- With nothing behind it that it could be about. -/
-asked AnnotationAlone : (c ∈ ["@export\n", "@export pass\n"].zipIdx) (.script (11082 + c.2) c.1)
+asked AnnotationAlone : (c ∈ ["@export\n", "@export pass\n"].zipIdx) (.script (11090 + c.2) c.1)
     => "refused" saying "1: Parse Error: Annotation \"@export\" does not precede a valid target, so it will have no effect."
 asked AnnotationNoArguments : (c ∈ [("@warning_ignore()\nvar a = 1\n",
   "1: Parse Error: Annotation \"@warning_ignore\" requires at least 1 arguments, but 0 were given."),
@@ -522,7 +526,7 @@ asked AnnotationNoArguments : (c ∈ [("@warning_ignore()\nvar a = 1\n",
   ("@export_group\nvar a = 1\n", "1: Parse Error: Annotation \"@export_group\" requires at least 1 arguments, but 0 were given."),
   ("@export_category\nvar a = 1\n", "1: Parse Error: Annotation \"@export_category\" requires at least 1 arguments, but 0 were given."),
   ("@export_subgroup\nvar a = 1\n", "1: Parse Error: Annotation \"@export_subgroup\" requires at least 1 arguments, but 0 were given.")].zipIdx)
-    (.script (11084 + c.2) c.1.1) => "refused" saying c.1.2
+    (.script (11092 + c.2) c.1.1) => "refused" saying c.1.2
 asked AnnotationArguments : "@export_range(0, 1,) var a = 1\n@export_enum(\"A\", \"B\") var b = 1\n" => "compiles"
 asked RegionLine : (c ∈ [("@warning_ignore_start(\"unused_variable\") var a = 1\n", "1: Parse Error: Expected newline after a standalone annotation."),
   ("@warning_ignore_start(\"unused_variable\")\n@warning_ignore_restore(\"unused_variable\") var a = 1\n",
@@ -530,10 +534,10 @@ asked RegionLine : (c ∈ [("@warning_ignore_start(\"unused_variable\") var a = 
   ("@export_group(\"A\") var a = 1\n", "1: Parse Error: Expected newline after a standalone annotation."),
   ("@export_group(\"A\"); var a = 1\n", "1: Parse Error: Expected newline after a standalone annotation."),
   ("@export_category(\"A\") var a = 1\n", "1: Parse Error: Expected newline after a standalone annotation."),
-  ("@export_subgroup(\"A\") var a = 1\n", "1: Parse Error: Expected newline after a standalone annotation.")].zipIdx) (.script (11094 + c.2) c.1.1)
+  ("@export_subgroup(\"A\") var a = 1\n", "1: Parse Error: Expected newline after a standalone annotation.")].zipIdx) (.script (11102 + c.2) c.1.1)
     => "refused" saying c.1.2
 /-- In lines of their own, behind another member in its line, and at the end of the file. -/
-asked RegionForms : (c ∈ ["@warning_ignore_start(\"unused_variable\")\nvar a = 1\n@warning_ignore_restore(\"unused_variable\")\n@export_category(\"A\")\n@export_group(\"A\")\n@export_subgroup(\"A\")\nvar b = 1\n", "var a = 1; @export_group(\"A\")\nvar b = 1\n", "var a = 1\n@export_group(\"A\")\n"].zipIdx) (.script (11100 + c.2) c.1) => "compiles"
+asked RegionForms : (c ∈ ["@warning_ignore_start(\"unused_variable\")\nvar a = 1\n@warning_ignore_restore(\"unused_variable\")\n@export_category(\"A\")\n@export_group(\"A\")\n@export_subgroup(\"A\")\nvar b = 1\n", "var a = 1; @export_group(\"A\")\nvar b = 1\n", "var a = 1\n@export_group(\"A\")\n"].zipIdx) (.script (11108 + c.2) c.1) => "compiles"
 asked RegionBehindOther : (c ∈ ["@export\n@warning_ignore_start(\"unused_variable\")\nvar a: int\n",
   "@export @export_group(\"A\")\nvar a: int\n"].zipIdx) (.script (10440 + c.2) c.1) => "compiles"
 
@@ -541,9 +545,9 @@ asked RegionBehindOther : (c ∈ ["@export\n@warning_ignore_start(\"unused_varia
 def shows (before : String) : String :=
   before ++ "var a: int = 1\nstatic func f():\n\tfor p in new().get_property_list(): if p.name == \"a\": return p.usage & PROPERTY_USAGE_EDITOR != 0\n"
 asked NoteReaches : (c ∈ ["@export\n", "@export\n@export_group(\"A\")\n", "@export\n@warning_ignore_start(\"unused_variable\")\n",
-  "@export\n\n# x\n@warning_ignore(\"unused_variable\")\n"].zipIdx) (.script (11103 + c.2) (shows c.1)) => "true"
+  "@export\n\n# x\n@warning_ignore(\"unused_variable\")\n"].zipIdx) (.script (11111 + c.2) (shows c.1)) => "true"
 /-- Over a text and a `pass`. -/
-asked NoteReachesOver : (c ∈ ["@export\n\"a\"\n", "@export \"a\"\n", "@export pass\n"].zipIdx) (.script (11107 + c.2) (shows c.1)) => "true"
+asked NoteReachesOver : (c ∈ ["@export\n\"a\"\n", "@export \"a\"\n", "@export pass\n"].zipIdx) (.script (11115 + c.2) (shows c.1)) => "true"
 asked NoteReachesNot : (c ∈ ["", "@export_group(\"A\")\n"].zipIdx) (.script (10850 + c.2) (shows c.1)) => "false"
 asked NoteWithoutMember : (c ∈ [("@export\n@export_group(\"A\")\n",
   "2: Parse Error: Annotation \"@export\" does not precede a valid target, so it will have no effect."),
@@ -568,11 +572,11 @@ asked EnumNumbers : "enum E { A, B = 5, C }\nstatic func f(): return [E.A, E.B, 
 
 /-- At a member `get` and `set` begin the accessors, also where a class has the name. -/
 asked GetMember : (c ∈ [("class get:\n\tpass\nvar x: get = null\n", "3: Parse Error: Expected getter function name after \"=\"."),
-  ("class set:\n\tpass\nvar x: set = null\n", "3: Parse Error: Expected setter function name after \"=\".")].zipIdx) (.script (11110 + c.2) c.1.1)
+  ("class set:\n\tpass\nvar x: set = null\n", "3: Parse Error: Expected setter function name after \"=\".")].zipIdx) (.script (11118 + c.2) c.1.1)
     => "refused" saying c.1.2
 /-- Without a `=` as well. -/
 asked GetMemberAlone : (c ∈ ["class get:\n\tpass\nvar x: get\n",
-  "class set:\n\tpass\nvar x: set\n"].zipIdx) (.script (11112 + c.2) c.1)
+  "class set:\n\tpass\nvar x: set\n"].zipIdx) (.script (11120 + c.2) c.1)
     => "refused" saying "3: Parse Error: Property with inline code must go to an indented block."
 asked GetMemberAccessor : "class get:\n\tpass\nfunc h(): return null\nvar x: get = h\n" => "compiles"
 /-- With another name it is a type. -/
@@ -597,7 +601,7 @@ asked AbstractDefaultUsed : "@abstract class A:\n\t@abstract func g(a = 1)\n\tfu
 asked Inferred : "const B := 2\nvar d : = 4\nvar e: = 5\nfunc g(c := 3): return c\nstatic func f():\n\tvar a := 1\n\tvar n := new()\n\treturn [a, B, n.d, n.e, n.g()]\n" => "[1, 2, 4, 5, 3]"
 /-- The variable has the type of its first value then. -/
 asked InferredHolds : (c ∈ [["var a := 1", "a = 'x'"], ["var a : = 1",
-  "a = 'x'"]].zipIdx) (.script (11114 + c.2) (run c.1))
+  "a = 'x'"]].zipIdx) (.script (11122 + c.2) (run c.1))
     => "refused" saying "3: Parse Error: Cannot assign a value of type \"String\" as \"int\". | 3: Parse Error: Value of type \"String\" cannot be assigned to a variable of type \"int\"."
 /-- And with `=` alone it has none. -/
 asked InferredNot : (run ["var a = 1", "a = 'x'", "return a"]) => "x"
@@ -611,7 +615,7 @@ asked ParamsWrong : (c ∈ [("a = 1, b", "1: Parse Error: Cannot have mandatory 
   ("...a, b", "1: Parse Error: Cannot have parameters after the rest parameter."), ("...a = []", "1: Parse Error: The rest parameter cannot have a default value."),
   ("a b", "1: Parse Error: Expected closing \")\" after function parameters.")].zipIdx) (.script (10480 + c.2) ("func g(" ++ c.1.1 ++ "): pass\n"))
     => "refused" saying c.1.2
-asked RestTyped : (c ∈ ["func g(...a: Array[int]): pass\n", "var a = func(...b: Array[int]): pass\n"].zipIdx) (.script (11116 + c.2) c.1)
+asked RestTyped : (c ∈ ["func g(...a: Array[int]): pass\n", "var a = func(...b: Array[int]): pass\n"].zipIdx) (.script (11124 + c.2) c.1)
     => "refused" saying "1: Parse Error: Typed arrays are currently not supported for the rest parameter."
 /-- It takes a value of any type. -/
 asked ParamColonAlone : "static func g(a :, b : ): return [a, b]\nstatic func f(): return [g(1, 'x'), g(null, 2.5)]\n" => "[[1, \"x\"], [<null>, 2.5]]"
@@ -619,17 +623,17 @@ asked ParenBelow : "func g # x\n(a): return a\n" => "compiles"
 asked ParenDeep : "func g\n\t(a): return a\n" => "refused" saying "2: Parse Error: Expected end of file."
 asked SignalForms : "signal a\nsignal b()\nsignal c(d: int, e: String,)\n" => "compiles"
 asked SignalUntyped : "signal a(b, c)\n" => "compiles"
-asked SignalDefault : (c ∈ ["signal a(b = 1)\n", "signal a(b: int = 1)\n"].zipIdx) (.script (11118 + c.2) c.1)
+asked SignalDefault : (c ∈ ["signal a(b = 1)\n", "signal a(b: int = 1)\n"].zipIdx) (.script (11126 + c.2) c.1)
     => "refused" saying "1: Parse Error: Signal parameters cannot have a default value."
 asked TypeForms : "class A:\n\tclass B:\n\t\tpass\nvar a: A.B\nvar b: Array[int]\nvar c: Dictionary[int, String]\nfunc g() -> void: pass\n" => "compiles"
 asked TypeInner : "class A:\n\tclass B:\n\t\tpass\nvar a: Array[A.B]\nvar b: Dictionary[A, A.B]\n" => "compiles"
-asked TypeNested : (c ∈ ["var a: Array[Array[int]]\n", "var a: Dictionary[int, Array[int]]\n"].zipIdx) (.script (11120 + c.2) c.1)
+asked TypeNested : (c ∈ ["var a: Array[Array[int]]\n", "var a: Dictionary[int, Array[int]]\n"].zipIdx) (.script (11128 + c.2) c.1)
     => "refused" saying "1: Parse Error: Nested typed collections are not supported."
 /-- Forms of types that Godot has not. -/
 asked TypeFunction : (c ∈ [("var a: func(int) -> int\n", "1: Parse Error: Expected end of statement after variable declaration, found \"func\" instead."),
   ("var a: Array[func(int)]\n", "1: Parse Error: Expected type for collection after \"[\"."),
   ("var a: (int)\n", "1: Parse Error: Expected end of statement after variable declaration, found \"(\" instead."),
-  ("var a: int?\n", "1: Parse Error: Expected end of statement after variable declaration, found \"?\" instead.")].zipIdx) (.script (11122 + c.2) c.1.1)
+  ("var a: int?\n", "1: Parse Error: Expected end of statement after variable declaration, found \"?\" instead.")].zipIdx) (.script (11130 + c.2) c.1.1)
     => "refused" saying c.1.2
 
 /-! ## Statements -/
@@ -661,33 +665,73 @@ asked NoteNeeded : (c ∈ [(["var v: Variant = 1", "var k := v", "return k"],
   "3: Parse Error: The variable type is being inferred from a Variant value, so it will be typed as Variant. (Warning treated as error.)"),
   (["var v: Variant = 1", "@warning_ignore_start(\"unused_variable\")", "var k := v", "return k"],
   "4: Parse Error: The variable type is being inferred from a Variant value, so it will be typed as Variant. (Warning treated as error.)")].zipIdx)
-    (.script (11126 + c.2) (run c.1.1)) => "refused" saying c.1.2
+    (.script (11134 + c.2) (run c.1.1)) => "refused" saying c.1.2
 /-- `@warning_ignore` takes it away, also with lines for warnings between them. -/
 asked NoteReachesStatement : (c ∈ [["var v: Variant = 1", "@warning_ignore(\"inference_on_variant\")", "var k := v", "return k"],
   ["var v: Variant = 1", "@warning_ignore(\"inference_on_variant\")", "@warning_ignore_start(\"unused_variable\")", "@warning_ignore_restore(\"unused_variable\")",
   "var k := v", "return k"], ["var v: Variant = 1", "@warning_ignore(\"inference_on_variant\") var k := v",
-  "return k"]].zipIdx) (.script (11128 + c.2) (run c.1)) => "1"
+  "return k"]].zipIdx) (.script (11136 + c.2) (run c.1)) => "1"
 /-- And only for the first statement behind it. -/
 asked NoteReachesNext : (c ∈ [(["var v: Variant = 1", "@warning_ignore(\"inference_on_variant\")", "pass", "var k := v", "return k"],
   "5: Parse Error: The variable type is being inferred from a Variant value, so it will be typed as Variant. (Warning treated as error.)"),
   (["var v: Variant = 1", "if true:", "\t@warning_ignore(\"inference_on_variant\")", "\tpass", "var k := v", "return k"],
   "6: Parse Error: The variable type is being inferred from a Variant value, so it will be typed as Variant. (Warning treated as error.)")].zipIdx)
-    (.script (11131 + c.2) (run c.1.1)) => "refused" saying c.1.2
+    (.script (11139 + c.2) (run c.1.1)) => "refused" saying c.1.2
 /-- With nothing behind it in its block or in its line, it is about the next statement outside. -/
 asked NoteReachesOut : (c ∈ [["var v: Variant = 1", "if true:", "\tpass", "\t@warning_ignore(\"inference_on_variant\")", "var k := v", "return k"],
-  ["var v: Variant = 1", "if false: @warning_ignore(\"inference_on_variant\")", "var k := v", "return k"]].zipIdx) (.script (11133 + c.2) (run c.1)) => "1"
+  ["var v: Variant = 1", "if false: @warning_ignore(\"inference_on_variant\")", "var k := v", "return k"]].zipIdx) (.script (11141 + c.2) (run c.1)) => "1"
 /-- Above a line with a body in it, it is about the whole line. -/
-asked NoteAboveLine : (c ∈ [["var v: Variant = 1", "@warning_ignore(\"inference_on_variant\")", "if true: var k := v", "return 1"],
-  ["var v: Variant = 1", "@warning_ignore(\"inference_on_variant\")", "for i in 1: var k := v", "return 1"],
-  ["var v: Variant = 1", "@warning_ignore(\"inference_on_variant\")", "var g = func(): var k := v", "return 1"]].zipIdx) (.script (11135 + c.2) (run c.1)) => "1"
+asked NoteAboveLine : (c ∈ [run ["var v: Variant = 1", "@warning_ignore(\"inference_on_variant\")", "if true: var k := v", "return 1"],
+  run ["var v: Variant = 1", "@warning_ignore(\"inference_on_variant\")", "for i in 1: var k := v", "return 1"],
+  run ["var v: Variant = 1", "@warning_ignore(\"inference_on_variant\")", "while v != 1: var k := v", "return 1"],
+  run ["var v: Variant = 1", "match v:", "\t@warning_ignore(\"inference_on_variant\")", "\t_: var k := v", "return 1"],
+  run ["var v: Variant = 1", "@warning_ignore(\"inference_on_variant\")", "var g = func(): var k := v", "return 1"],
+  "@warning_ignore(\"inference_on_variant\")\nstatic func g(v: Variant): var k := v\nstatic func f():\n\treturn 1\n",
+  "@warning_ignore(\"inference_on_variant\")\nclass A: func g(v: Variant): var k := v\nstatic func f():\n\treturn 1\n"].zipIdx) (.script (11143 + c.2) c.1) => "1"
 /-- And not about a block below it. -/
-asked NoteAboveBlock : (run ["var v: Variant = 1", "@warning_ignore(\"inference_on_variant\")", "if true:", "\tvar k := v",
-  "return 1"]) => "refused" saying "5: Parse Error: The variable type is being inferred from a Variant value, so it will be typed as Variant. (Warning treated as error.)"
+asked NoteAboveBlock : (c ∈ [(run ["var v: Variant = 1", "@warning_ignore(\"inference_on_variant\")", "if true:", "\tvar k := v", "return 1"],
+  "5: Parse Error: The variable type is being inferred from a Variant value, so it will be typed as Variant. (Warning treated as error.)"),
+  (run ["var v: Variant = 1", "@warning_ignore(\"inference_on_variant\")", "match v:", "\t_: var k := v", "return 1"],
+  "5: Parse Error: The variable type is being inferred from a Variant value, so it will be typed as Variant. (Warning treated as error.)"),
+  (run ["var v: Variant = 1", "match v:", "\t@warning_ignore(\"inference_on_variant\")", "\t_:", "\t\tvar k := v", "return 1"],
+  "6: Parse Error: The variable type is being inferred from a Variant value, so it will be typed as Variant. (Warning treated as error.)"),
+  ("@warning_ignore(\"inference_on_variant\")\nfunc g(v: Variant):\n\tvar k := v\n",
+  "3: Parse Error: The variable type is being inferred from a Variant value, so it will be typed as Variant. (Warning treated as error.)"),
+  ("@warning_ignore(\"inference_on_variant\")\nclass A:\n\tfunc g(v: Variant): var k := v\n",
+  "3: Parse Error: The variable type is being inferred from a Variant value, so it will be typed as Variant. (Warning treated as error.)"),
+  ("var v: Variant = 1\n@warning_ignore(\"inference_on_variant\")\nvar x:\n\tget: var k := v; return k\n",
+  "4: Parse Error: The variable type is being inferred from a Variant value, so it will be typed as Variant. (Warning treated as error.)")].zipIdx)
+    (.script (11150 + c.2) c.1.1) => "refused" saying c.1.2
+/-- Nor about the next line of the `if`. -/
+asked NoteAboveElse : (c ∈ [["var v: Variant = 1", "@warning_ignore(\"inference_on_variant\")", "if false: pass", "elif true: var k := v", "return 1"],
+  ["var v: Variant = 1", "@warning_ignore(\"inference_on_variant\")", "if false: pass", "else: var k := v",
+  "return 1"]].zipIdx) (.script (11156 + c.2) (run c.1))
+    => "refused" saying "5: Parse Error: The variable type is being inferred from a Variant value, so it will be typed as Variant. (Warning treated as error.)"
+/-- But of any other statement, and of the value of a variable, a lambda is a part with its block. -/
+asked NoteAboveLambda : (c ∈ [run ["var v: Variant = 1", "@warning_ignore(\"inference_on_variant\")", "var g = func():", "\tvar k := v", "return 1"],
+  run ["var v: Variant = 1", "@warning_ignore(\"inference_on_variant\")", "print_verbose(func():", "\tvar k := v", ")", "return 1"],
+  "static var v: Variant = 1\n@warning_ignore(\"inference_on_variant\")\nvar x = func():\n\tvar k := v\nstatic func f():\n\treturn 1\n"].zipIdx)
+    (.script (11158 + c.2) c.1) => "1"
+/-- A region goes to its end, and without one to the end of the file. -/
+asked NoteRegion : (c ∈ ["@warning_ignore_start(\"inference_on_variant\")\nfunc g(v: Variant):\n\tvar k := v\n@warning_ignore_restore(\"inference_on_variant\")\n",
+  "@warning_ignore_start(\"inference_on_variant\")\nfunc g(v: Variant):\n\tvar k := v\n"].zipIdx) (.script (11161 + c.2) c.1) => "compiles"
+asked NoteRegionOver : "@warning_ignore_start(\"inference_on_variant\")\nvar x = 1\n@warning_ignore_restore(\"inference_on_variant\")\nfunc g(v: Variant):\n\tvar k := v\n" => "refused" saying "5: Parse Error: The variable type is being inferred from a Variant value, so it will be typed as Variant. (Warning treated as error.)"
+/-- Begun twice, or ended without a begin. -/
+asked NoteRegionTwice : (c ∈ [("@warning_ignore_start(\"inference_on_variant\")\n@warning_ignore_start(\"inference_on_variant\")\nvar x = 1\n",
+  "2: Parse Error: Warning \"INFERENCE_ON_VARIANT\" is already being ignored by \"@warning_ignore_start\" at line 1."),
+  ("@warning_ignore_restore(\"inference_on_variant\")\nvar x = 1\n",
+  "1: Parse Error: Warning \"INFERENCE_ON_VARIANT\" is not being ignored by \"@warning_ignore_start\".")].zipIdx) (.script (11163 + c.2) c.1.1)
+    => "refused" saying c.1.2
+/-- Nothing is said where there is no warning. -/
+asked NoteUnused : "@warning_ignore(\"unused_variable\")\nvar x = 1\n" => "compiles"
+/-- An error stays one. -/
+asked NoteOfError : (run ["@warning_ignore(\"inference_on_variant\")", "var k: int = \"a\"",
+  "return k"]) => "refused" saying "3: Parse Error: Cannot assign a value of type \"String\" as \"int\". | 3: Parse Error: Cannot assign a value of type String to variable \"k\" with specified type int."
 /-- Before the end of the function. -/
 asked NoteAtEnd : (c ∈ [(["pass", "@warning_ignore(\"unused_variable\")"],
   "3: Parse Error: Annotation \"@warning_ignore\" does not precede a valid target, so it will have no effect."),
   (["if true:", "\tpass", "\t@warning_ignore(\"unused_variable\")"],
-  "4: Parse Error: Annotation \"@warning_ignore\" does not precede a valid target, so it will have no effect.")].zipIdx) (.script (11138 + c.2) (run c.1.1))
+  "4: Parse Error: Annotation \"@warning_ignore\" does not precede a valid target, so it will have no effect.")].zipIdx) (.script (11165 + c.2) (run c.1.1))
     => "refused" saying c.1.2
 /-- Behind the `:` in the same line the annotation is the whole body, and the statement behind it always runs, once. In a line of its own the statement stands in the block. -/
 asked NoteInLine : (c ∈ [(["if false: @warning_ignore(\"unused_variable\") return 1", "return 2"], "1"),
@@ -695,20 +739,24 @@ asked NoteInLine : (c ∈ [(["if false: @warning_ignore(\"unused_variable\") ret
   (["if true: pass", "else: @warning_ignore(\"unused_variable\") return 1", "return 2"], "1"),
   (["while false: @warning_ignore(\"unused_variable\") return 1", "return 2"], "1"),
   (["var n = 0", "for i in 3: @warning_ignore(\"unused_variable\") n += 1", "return n"], "1"),
-  (["var n = 0", "for i in 3:", "\t@warning_ignore(\"unused_variable\") n += 1", "return n"], "3")].zipIdx) (.script (11140 + c.2) (run c.1.1)) => c.1.2
+  (["var n = 0", "for i in 3:", "\t@warning_ignore(\"unused_variable\") n += 1", "return n"], "3")].zipIdx) (.script (11167 + c.2) (run c.1.1)) => c.1.2
 /-- In a function, a lambda and an accessor it leaves no body. -/
 asked NoteInLineOther : (c ∈ [("func g(): @warning_ignore(\"unused_variable\") pass\n",
   "1: Parse Error: Annotation \"@warning_ignore\" does not precede a valid target, so it will have no effect."),
   ("var a = func(): @warning_ignore(\"unused_variable\") pass\n",
   "1: Parse Error: Annotation \"@warning_ignore\" does not precede a valid target, so it will have no effect."),
   ("var a:\n\tget: @warning_ignore(\"unused_variable\") return 1\n",
-  "2: Parse Error: Expected end of indented block for property.")].zipIdx) (.script (11146 + c.2) c.1.1) => "refused" saying c.1.2
+  "2: Parse Error: Expected end of indented block for property.")].zipIdx) (.script (11173 + c.2) c.1.1) => "refused" saying c.1.2
 /-- And in a branch of `match` the statement cannot follow either. -/
 asked NoteInLineBranch : (c ∈ [(["match 1:", "\t1: @warning_ignore(\"unused_variable\") return 1", "\t_: return 3", "return 2"], "refused",
   "3: Parse Error: Expected expression for match pattern."), (["match 1:", "\t2: @warning_ignore(\"unused_variable\")", "\t_: return 3", "return 2"], "3",
-  "")].zipIdx) (.script (11149 + c.2) (run c.1.1)) => c.1.2.1 saying c.1.2.2
-asked LambdaAlone : (run ["func(): pass", "return 1"])
+  "")].zipIdx) (.script (11176 + c.2) (run c.1.1)) => c.1.2.1 saying c.1.2.2
+/-- Also with a name, as a function within another one is written elsewhere. -/
+asked LambdaAlone : (c ∈ [["func(): pass"], ["(func(): pass)"], ["func g(): pass"], ["func():", "\tpass"], ["if true: func(): pass"],
+  ["var g = func(): func(): pass"]].zipIdx) (.script (11178 + c.2) (run c.1))
     => "refused" saying "2: Parse Error: Standalone lambdas cannot be accessed. Consider assigning it to a variable."
+/-- As a part of a statement it is a value. -/
+asked LambdaWithin : (run ["(func(): pass).call()", "[func(): pass]", "return 1"]) => "1"
 
 /-! ## Values -/
 
@@ -728,7 +776,7 @@ asked DictionariesWrong : (c ∈ [("{a = 1, 'b': 2}", "2: Parse Error: Expected 
 /-- Parentheses around the key change nothing. A name there is the key and not what it stands for. -/
 asked DictionaryParen : (c ∈ [(value "[{('a') = 1}, {(a) = 1}]", "[{ &\"a\": 1 }, { &\"a\": 1 }]"),
   ("const a = 'b'\nstatic func f():\n\treturn [{a = 1}, {(a) = 1}, {a: 1}]\n",
-  "[{ &\"a\": 1 }, { &\"a\": 1 }, { \"b\": 1 }]")].zipIdx) (.script (11151 + c.2) c.1.1) => c.1.2
+  "[{ &\"a\": 1 }, { &\"a\": 1 }, { \"b\": 1 }]")].zipIdx) (.script (11184 + c.2) c.1.1) => c.1.2
 asked DictionaryKeys : (value "[{a = 1} == {'a' = 1}, typeof({a = 1}.keys()[0]), typeof({'a' = 1}.keys()[0]), typeof({'a': 1}.keys()[0])]") => "[true, 21, 21, 4]"
 asked Paths : ("extends Node\nfunc g(a, b): return [$A, $A/B, $A / B, $\"A\"/B, $%A, %A, %A/B, $A/%B, $/root/A, $ A, %\"A\", $\"../A\", $A.name, $A/B.name, a % b, a %b, $when]\n") => "compiles"
 /-- Which node `path` finds in a scene of the script, a child `A` and its child `B`. -/
@@ -736,11 +784,11 @@ def found (path : String) : String :=
   "extends Node\nfunc g(): return " ++ path ++ "\nstatic func f():\n\tvar r := new()\n\tvar a := Node.new()\n\tvar b := Node.new()\n\ta.name = 'A'\n\tb.name = 'B'\n\tr.add_child(a)\n\ta.add_child(b)\n" ++
   "\tfor n in [a, b]:\n\t\tn.owner = r\n\t\tn.unique_name_in_owner = true\n\tvar found = r.g()\n\tvar out = {r: 'r', a: 'A', b: 'B'}.get(found, 'none') if found is Node else str(found)\n\tr.free()\n\treturn out\n"
 asked PathNodes : (c ∈ ["$A/B", "$A / B", "$\"A\"/B", "$A/\"B\"", "$\"A/B\"", "%B", "$%B", "%A/B", "$%A/B",
-  "$A/%B"].zipIdx) (.script (11153 + c.2) (found c.1)) => "B"
+  "$A/%B"].zipIdx) (.script (11186 + c.2) (found c.1)) => "B"
 asked PathNodesOther : (c ∈ [("$A", "A"), ("%A", "A"), ("%\"A\"", "A"), ("$A.name", "A"), ("$A/B.name", "B"),
-  ("$\"A/..\"", "r")].zipIdx) (.script (11163 + c.2) (found c.1.1)) => c.1.2
+  ("$\"A/..\"", "r")].zipIdx) (.script (11196 + c.2) (found c.1.1)) => c.1.2
 /-- Behind a value or a parenthesis these signs are operators. -/
-asked PathOperator : (c ∈ [("($A.get_child_count()) / 2", "0"), ("7 %4", "3"), ("[$A, 7 % 4][1]", "3")].zipIdx) (.script (11169 + c.2) (found c.1.1)) => c.1.2
+asked PathOperator : (c ∈ [("($A.get_child_count()) / 2", "0"), ("7 %4", "3"), ("[$A, 7 % 4][1]", "3")].zipIdx) (.script (11202 + c.2) (found c.1.1)) => c.1.2
 asked PathsWrong : (c ∈ [("$2", "2: Parse Error: Expected node path as string or identifier after \"$\"."),
   ("$A/", "2: Parse Error: Unexpected \"Newline\" in node path."), ("$../A", "2: Parse Error: Expected node path as string or identifier after \"$\"."),
   ("$&\"A\"", "2: Parse Error: Expected node path as string or identifier after \"$\"."),
@@ -760,20 +808,20 @@ asked CallsGrouped : "class A:\n\tpass\nstatic func f():\n\t(str(1))\n\t(print_v
 asked CallNamed : (c ∈ [(value "max(1, b = 2)", "2: Parse Error: Assignment is not allowed inside an expression."),
   ("static func g(a): return a\nstatic func f():\n\treturn g(a = 2)\n", "3: Parse Error: Assignment is not allowed inside an expression."),
   ("static func g(a): return a\nstatic func f():\n\treturn g(b = 2)\n",
-  "3: Parse Error: Assignment is not allowed inside an expression.")].zipIdx) (.script (11172 + c.2) c.1.1) => "refused" saying c.1.2
+  "3: Parse Error: Assignment is not allowed inside an expression.")].zipIdx) (.script (11205 + c.2) c.1.1) => "refused" saying c.1.2
 
 /-! ## Patterns -/
 
 def matching (subject pattern : String) : String := "const q = 1\nstatic func f():\n\tmatch " ++ subject ++ ":\n\t\t" ++ pattern ++ ": return 1\n\treturn 0\n"
 asked PatternsOfOne : (c ∈ ["_", "var x", "1", "q", "(1)", "(q)", "1, 2", "1 if true else 2", "3 - 2", "1 when true",
-  "var x when x == 1"].zipIdx) (.script (11175 + c.2) (matching "1" c.1)) => "1"
-asked PatternsOfOneNot : (c ∈ ["2", "2, 3", "1 when false", "var x when x == 2", "[1]", "{1: _}"].zipIdx) (.script (11186 + c.2) (matching "1" c.1)) => "0"
+  "var x when x == 1"].zipIdx) (.script (11208 + c.2) (matching "1" c.1)) => "1"
+asked PatternsOfOneNot : (c ∈ ["2", "2, 3", "1 when false", "var x when x == 2", "[1]", "{1: _}"].zipIdx) (.script (11219 + c.2) (matching "1" c.1)) => "0"
 asked PatternsOfList : (c ∈ ["[1, 2]", "[1, ..]", "[..]", "[1, ..,]", "[1, 2,]", "[var x, _]", "[_, 2]",
-  "var x"].zipIdx) (.script (11192 + c.2) (matching "[1, 2]" c.1)) => "1"
-asked PatternsOfListNot : (c ∈ ["[1]", "[2, ..]", "[1, 2, 3]", "[_]", "[1, 2, _, ..]"].zipIdx) (.script (11200 + c.2) (matching "[1, 2]" c.1)) => "0"
-asked PatternsOfDictionary : (c ∈ ["{'a': 1}", "{'a'}", "{'a': var x}", "{..}", "{'a': _, }"].zipIdx) (.script (11205 + c.2) (matching "{'a': 1}" c.1)) => "1"
-asked PatternsOfDictionaryNot : (c ∈ ["{'a': 2}", "{'b'}", "{'b', ..}", "{}", "{'a', 'b'}"].zipIdx) (.script (11210 + c.2) (matching "{'a': 1}" c.1)) => "0"
-asked PatternsNested : (c ∈ ["[{'k': [var x, ..]}]", "[{'k': [1, 2]}]", "[{'k', ..}]"].zipIdx) (.script (11215 + c.2) (matching "[{'k': [1, 2]}]" c.1)) => "1"
+  "var x"].zipIdx) (.script (11225 + c.2) (matching "[1, 2]" c.1)) => "1"
+asked PatternsOfListNot : (c ∈ ["[1]", "[2, ..]", "[1, 2, 3]", "[_]", "[1, 2, _, ..]"].zipIdx) (.script (11233 + c.2) (matching "[1, 2]" c.1)) => "0"
+asked PatternsOfDictionary : (c ∈ ["{'a': 1}", "{'a'}", "{'a': var x}", "{..}", "{'a': _, }"].zipIdx) (.script (11238 + c.2) (matching "{'a': 1}" c.1)) => "1"
+asked PatternsOfDictionaryNot : (c ∈ ["{'a': 2}", "{'b'}", "{'b', ..}", "{}", "{'a', 'b'}"].zipIdx) (.script (11243 + c.2) (matching "{'a': 1}" c.1)) => "0"
+asked PatternsNested : (c ∈ ["[{'k': [var x, ..]}]", "[{'k': [1, 2]}]", "[{'k', ..}]"].zipIdx) (.script (11248 + c.2) (matching "[{'k': [1, 2]}]" c.1)) => "1"
 asked PatternsWrong : (c ∈ [("_.x", "4: Parse Error: Expected \":\" or \"when\" after \"match\" patterns."),
   ("[1].x", "4: Parse Error: Expected \":\" or \"when\" after \"match\" patterns."),
   ("[1] + [2]", "4: Parse Error: Expected \":\" or \"when\" after \"match\" patterns."),
@@ -786,31 +834,31 @@ asked PatternsWrong : (c ∈ [("_.x", "4: Parse Error: Expected \":\" or \"when\
   ("{.., 'a': 1}", "4: Parse Error: The \"..\" pattern must be the last element in the pattern dictionary."),
   ("{.., 'a', ..}", "4: Parse Error: The \"..\" pattern must be the last element in the pattern dictionary."),
   ("{a = 1}", "4: Parse Error: Assignment is not allowed inside an expression."),
-  ("1, 2,", "4: Parse Error: Expected expression for match pattern.")].zipIdx) (.script (11218 + c.2) (matching "1" c.1.1)) => "refused" saying c.1.2
+  ("1, 2,", "4: Parse Error: Expected expression for match pattern.")].zipIdx) (.script (11251 + c.2) (matching "1" c.1.1)) => "refused" saying c.1.2
 /-- What stands behind `..` in a dictionary is counted and not looked at. -/
 asked PatternRestFirst : (c ∈ [("{'a': 1}", "1"), ("{'b': 2}", "1"), ("{'a': 1, 'b': 2}", "1"),
-  ("{}", "0")].zipIdx) (.script (11232 + c.2) (matching c.1.1 "{.., 'a'}")) => c.1.2
+  ("{}", "0")].zipIdx) (.script (11265 + c.2) (matching c.1.1 "{.., 'a'}")) => c.1.2
 asked PatternRestLast : (c ∈ [("{'a': 1}", "1"), ("{'b': 2}", "0"), ("{'a': 1, 'b': 2}", "1"),
-  ("{}", "0")].zipIdx) (.script (11236 + c.2) (matching c.1.1 "{'a', ..}")) => c.1.2
+  ("{}", "0")].zipIdx) (.script (11269 + c.2) (matching c.1.1 "{'a', ..}")) => c.1.2
 /-- In parentheses what begins with `[` or `{` is a value, and no constant one. -/
-asked PatternParen : (c ∈ ["([1])", "({})"].zipIdx) (.script (11240 + c.2) (matching "[1]" c.1))
+asked PatternParen : (c ∈ ["([1])", "({})"].zipIdx) (.script (11273 + c.2) (matching "[1]" c.1))
     => "refused" saying "4: Parse Error: Expression in match pattern must be a constant expression, an identifier, or an attribute access (\"A.B\")."
-asked PatternParenDictionary : (c ∈ ["({})"].zipIdx) (.script (11242 + c.2) (matching "{}" c.1))
+asked PatternParenDictionary : (c ∈ ["({})"].zipIdx) (.script (11275 + c.2) (matching "{}" c.1))
     => "refused" saying "4: Parse Error: Expression in match pattern must be a constant expression, an identifier, or an attribute access (\"A.B\")."
-asked PatternCall : (c ∈ ["Vector2(1, 2)", "(Vector2(1, 2))"].zipIdx) (.script (11243 + c.2) (matching "Vector2(1, 2)" c.1)) => "1"
+asked PatternCall : (c ∈ ["Vector2(1, 2)", "(Vector2(1, 2))"].zipIdx) (.script (11276 + c.2) (matching "Vector2(1, 2)" c.1)) => "1"
 /-- It is a value, and nothing within it is a pattern. -/
-asked PatternCallParts : (c ∈ ["Vector2(var x, 2)"].zipIdx) (.script (11245 + c.2) (matching "Vector2(1, 2)" c.1))
+asked PatternCallParts : (c ∈ ["Vector2(var x, 2)"].zipIdx) (.script (11278 + c.2) (matching "Vector2(1, 2)" c.1))
     => "refused" saying "4: Parse Error: Expected expression as the function argument."
 /-- Names and what follows a point are read each time. -/
 asked PatternNames : (c ∈ ["n", "(n)", "d.a", "n, 3", "n when true"].zipIdx)
-    (.script (11246 + c.2) ("static func g(n, d):\n\tmatch 1:\n\t\t" ++ c.1 ++ ": return true\n\treturn false\nstatic func f(): return [g(1, {a = 1}), g(2, {a = 2})]\n")) => "[true, false]"
+    (.script (11279 + c.2) ("static func g(n, d):\n\tmatch 1:\n\t\t" ++ c.1 ++ ": return true\n\treturn false\nstatic func f(): return [g(1, {a = 1}), g(2, {a = 2})]\n")) => "[true, false]"
 /-- Nothing else that is not known before the program runs. -/
-asked PatternCallValue : (c ∈ [("n + 0", "3: Parse Error: Expression in match pattern must be a constant expression, an identifier, or an attribute access (\"A.B\")."), ("d['a']", "5: Parse Error: Expression in match pattern must be a constant expression, an identifier, or an attribute access (\"A.B\")."), ("abs(n)", "3: Parse Error: Expression in match pattern must be a constant expression, an identifier, or an attribute access (\"A.B\")."), ("int(n)", "3: Parse Error: Expression in match pattern must be a constant expression, an identifier, or an attribute access (\"A.B\")."), ("d.get('a')", "3: Parse Error: Expression in match pattern must be a constant expression, an identifier, or an attribute access (\"A.B\")."), ("n if true else 2", "3: Parse Error: Expression in match pattern must be a constant expression, an identifier, or an attribute access (\"A.B\")."), ("-n", "3: Parse Error: Expression in match pattern must be a constant expression, an identifier, or an attribute access (\"A.B\").")].zipIdx) (.script (11251 + c.2) ("static func g(n, d):\n\tmatch 1:\n\t\t" ++ c.1.1 ++ ": return true\n\treturn false\nstatic func f(): return [g(1, {a = 1}), g(2, {a = 2})]\n")) => "refused" saying c.1.2
+asked PatternCallValue : (c ∈ [("n + 0", "3: Parse Error: Expression in match pattern must be a constant expression, an identifier, or an attribute access (\"A.B\")."), ("d['a']", "5: Parse Error: Expression in match pattern must be a constant expression, an identifier, or an attribute access (\"A.B\")."), ("abs(n)", "3: Parse Error: Expression in match pattern must be a constant expression, an identifier, or an attribute access (\"A.B\")."), ("int(n)", "3: Parse Error: Expression in match pattern must be a constant expression, an identifier, or an attribute access (\"A.B\")."), ("d.get('a')", "3: Parse Error: Expression in match pattern must be a constant expression, an identifier, or an attribute access (\"A.B\")."), ("n if true else 2", "3: Parse Error: Expression in match pattern must be a constant expression, an identifier, or an attribute access (\"A.B\")."), ("-n", "3: Parse Error: Expression in match pattern must be a constant expression, an identifier, or an attribute access (\"A.B\").")].zipIdx) (.script (11284 + c.2) ("static func g(n, d):\n\tmatch 1:\n\t\t" ++ c.1.1 ++ ": return true\n\treturn false\nstatic func f(): return [g(1, {a = 1}), g(2, {a = 2})]\n")) => "refused" saying c.1.2
 /-- What stands before the point has to be a name as well. -/
 asked PatternSelf : (c ∈ ["var x = 1\nfunc g():\n\tmatch 1:\n\t\tself.x: return 1\n",
-  "static func h(): return {a = 1}\nfunc g():\n\tmatch 1:\n\t\th().a: return 1\n"].zipIdx) (.script (11258 + c.2) c.1)
+  "static func h(): return {a = 1}\nfunc g():\n\tmatch 1:\n\t\th().a: return 1\n"].zipIdx) (.script (11291 + c.2) c.1)
     => "refused" saying "4: Parse Error: Expression in match pattern must be a constant expression, an identifier, or an attribute access (\"A.B\")."
-asked PatternBindTwo : (c ∈ ["1, var x", "var x, 1"].zipIdx) (.script (11260 + c.2) (matching "1" c.1))
+asked PatternBindTwo : (c ∈ ["1, var x", "var x, 1"].zipIdx) (.script (11293 + c.2) (matching "1" c.1))
     => "refused" saying "4: Parse Error: Cannot use a variable bind with multiple patterns."
 asked MatchBranches : (run ["match 1:", "\t@warning_ignore(\"unreachable_pattern\")", "\t1: return 1", "return 2"]) => "1"
 asked MatchPass : (run ["match 1:", "\tpass", "return 2"]) => "2"
