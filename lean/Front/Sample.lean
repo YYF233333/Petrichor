@@ -74,12 +74,44 @@ def names : List String := words.toList ++ own
 /-- `_0`, `_1`, ... have numbers from here on. -/
 def positions : Nat := 1000000
 
+/-! The proofs have the kernel look up each name of the sample. It takes a lot of memory for the characters
+of a text and to compare texts, and little for its bytes and for numbers: hence the tree. -/
+
+/-- The bytes of a text as one number. -/
+def key (s : String) : Nat := s.toByteArray.data.toList.foldl (fun n b => n * 256 + b.toNat) 1
+
+inductive Tree where
+  | leaf
+  | node (l : Tree) (key place : Nat) (r : Tree)
+
+namespace Tree
+
+/-- The first place of a key counts. -/
+def insert (k i : Nat) : Tree → Tree
+  | leaf => node leaf k i leaf
+  | node l m j r => bif Nat.beq k m then node l m j r else bif Nat.blt k m then node (insert k i l) m j r else node l m j (insert k i r)
+
+def find (k : Nat) : Tree → Option Nat
+  | leaf => none
+  | node l m j r => bif Nat.beq k m then some j else bif Nat.blt k m then find k l else find k r
+
+end Tree
+
+/-- The places of `names`. -/
+def places : Tree := names.zipIdx.foldl (fun t (s, i) => t.insert (key s) i) .leaf
+
+/-- The number behind the `_` of `_0`, `_1`, ... -/
+def position? (s : String) : Option Nat :=
+  bif s.toByteArray.data.toList.head? == some 95 then
+    match s.toList with
+    | '_' :: c :: cs => if (c :: cs).all Char.isDigit then some (Nat.ofDigitChars 10 (c :: cs) 0) else none
+    | _ => none
+  else none
+
 def nameOf (s : String) : NameId :=
-  match s.toList with
-  | '_' :: c :: cs =>
-    if (c :: cs).all Char.isDigit then .ofNat (positions + Nat.ofDigitChars 10 (c :: cs) 0)
-    else .ofNat (names.idxOf s)
-  | _ => .ofNat (names.idxOf s)
+  match position? s with
+  | some i => .ofNat (positions + i)
+  | none => .ofNat ((places.find (key s)).getD names.length)
 
 def textOf (n : NameId) : String :=
   if positions ≤ n.toNat then "_" ++ toString (n.toNat - positions) else names.getD n.toNat ""
