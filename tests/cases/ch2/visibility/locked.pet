@@ -1,0 +1,17 @@
+class_name Locked
+# Its `_init` is not `pub`, so only this file and derived classes can make one.
+
+var size: int
+
+func _init(s: int) -> void:
+	size = s
+
+pub static func make() -> Locked:
+	return Locked.new(1)
+
+pub class Still extends Locked:
+	pass
+
+pub class Free extends Locked:
+	pub func _init() -> void:
+		super(2)

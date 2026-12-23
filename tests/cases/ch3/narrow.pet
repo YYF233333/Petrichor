@@ -1,0 +1,208 @@
+# §3.7 at run time. `print` shows a value as its type at that place has it: a
+# variable of type `int?` prints `Some(1)`, and `1` where a test has narrowed it.
+
+struct Part:
+	var size: int? = 1
+	var id: int = 7
+
+var member: int? = 1
+
+
+#> 3.7.1.2a 3.7.1.5: a test takes one layer off, for as long as it holds
+#> call one_layer()
+#>   Some(Some(5))
+#>   Some(5)
+#>   5
+#>   Some(5)
+#>   Some(Some(5))
+@reflect func one_layer() -> void:
+	var x: int?? = 5
+	print(x)
+	if x != None:
+		print(x)
+		if x != None:
+			print(x)
+		print(x)
+	print(x)
+
+
+#> 3.7.1.5a: what follows a branch that returns knows what the other branch knew
+#> call after_return()
+#>   1
+#>   3
+@reflect func after_return() -> void:
+	var x: int? = 1
+	if x == None:
+		return
+	print(x)
+	var y: int? = 3
+	if y == None or y < 0:
+		return
+	print(y)
+
+
+#> 3.7.1.4b: a new value takes the narrowing away, whatever it is
+#> call assigned()
+#>   1
+#>   Some(2)
+@reflect func assigned() -> void:
+	var x: int? = 1
+	if x != None:
+		print(x)
+		x = 2
+		print(x)
+
+
+#> 3.7.1.5c: where two ways meet, a variable is what it is on both
+#> call joined(true)
+#>   Some(1)
+#>   Some(1)
+#> call joined(false)
+#>   Some(9)
+#>   Some(9)
+@reflect func joined(c: bool) -> void:
+	var x: int? = 1
+	if c:
+		if x == None:
+			return
+	else:
+		x = 9
+	print(x)
+	var y: int?? = x
+	if c:
+		if y == None or y == None:
+			return
+	elif y == None:
+		return
+	print(y)
+
+
+#> 3.7.1.2c: `and`, `or` and `not` pass on what each side has shown
+#> call logic()
+#>   2
+#>   2
+#>   Some(1)
+#>   1
+@reflect func logic() -> void:
+	var x: int? = 1
+	if x != None and x > 0:
+		print(x + 1)
+	print(0 if x == None else x + 1)
+	print(x)
+	if not (x == None):
+		print(x)
+
+
+#> 3.7.2 3.7.3.3a: a loop keeps the narrowing that every round keeps, and loses the other
+#> call loops()
+#>   1 Some(1)
+#>   1 Some(2)
+#>   1 Some(3)
+@reflect func loops() -> void:
+	var kept: int? = 1
+	var lost: int? = 1
+	if kept == None or lost == None:
+		return
+	var n := 0
+	while n < 2:
+		print(kept, " ", lost)
+		n += 1
+		lost = n + 1
+	print(kept, " ", lost)
+
+
+#> 3.7.3.3a: leaving a loop only where the value exists shows that it does
+#> call left_loop()
+#>   4
+@reflect func left_loop() -> void:
+	var x: int? = None
+	var n := 0
+	while x == None:
+		n += 2
+		if n > 3:
+			x = n
+	print(x)
+
+
+#> 3.7.1 3.7.1.4b: a field of a local struct is narrowed like a variable, and by itself
+#> call fields()
+#>   1
+#>   Some(2)
+#>   Part(size = Some(2), id = 8)
+@reflect func fields() -> void:
+	var p := Part()
+	if p.size != None:
+		p.id = 8
+		print(p.size)
+		p.size = 2
+		print(p.size)
+	print(p)
+
+
+#> 3.7.1.4a: a member is not narrowed
+#> call members()
+#>   Some(1)
+@reflect func members() -> void:
+	if member != None:
+		print(member)
+
+
+#> 3.3.5b 3.7.1.2a: a lambda takes the narrowed value with it
+#> call captured()
+#>   1
+#>   Some(1)
+@reflect func captured() -> void:
+	var x: int? = 1
+	var before := func(): return x
+	if x != None:
+		var narrowed := func(): return x
+		x = None
+		print(narrowed.call())
+	print(before.call())
+
+
+#> 3.7.1.2b: `is` on a Variant gives the value its type
+#> call tested()
+#>   3
+#>   text a
+#>   other
+@reflect func tested() -> void:
+	show_kind(2)
+	show_kind("a")
+	show_kind(2.5)
+
+func show_kind(v: Variant) -> void:
+	if v is int:
+		print(v + 1)
+	elif v is String:
+		print("text " + v)
+	else:
+		print("other")
+
+
+#> 3.8.1b 3.8.1a: `var x` in a pattern binds the whole value, `Some(var x)` one layer less
+#> call patterns()
+#>   Some(Some(5))
+#>   Some(5)
+#>   5
+@reflect func patterns() -> void:
+	var v: int?? = 5
+	match v:
+		None: print("not this one")
+		var x: print(x)
+	match v:
+		Some(var x): print(x)
+		None: print("not this one")
+	match v:
+		Some(Some(var x)): print(x)
+		_: print("not this one")
+
+
+#> 3.8.1a: what a guard shows holds in its branch
+#> call guard()
+#>   6
+@reflect func guard() -> void:
+	var v: int? = 5
+	match v:
+		var x when x != None: print(x + 1)
+		_: print("not this one")

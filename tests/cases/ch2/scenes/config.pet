@@ -1,0 +1,3 @@
+extends Node
+
+pub var volume := 5

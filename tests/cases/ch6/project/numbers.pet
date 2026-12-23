@@ -1,0 +1,7 @@
+class_name Numbers
+extends Node
+# What numbers.tscn stores for it is checked against this.
+
+#> 6.1.2.1a1 6.6.1: numbers stored in a scene are converted by the same rule as others that come from outside
+@export var level: int = 1
+@export var speed: float = 0.5

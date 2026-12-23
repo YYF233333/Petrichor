@@ -68,9 +68,14 @@ public:
 	// Puts it in the place of the one before. If the answer has the bytes that it had, the
 	// results that rest on it stay right.
 	void put_item(wire::Bytes p_item, Result p_result);
-	// The results of the items whose owner (Front.Item.owner) is in the file, in the
-	// order of the items' bytes. Of an alias that the `extends` of a class reads, the
-	// owner is the alias, wherever the class is.
+	// The state that the solver works on.
+	uint64_t state() const { return state_; }
+	// The result of an item if it is known to be right in that state, else null. The others
+	// may be of a declaration that an edit has taken away.
+	const Result *right(const wire::Bytes &p_item) const;
+	// Those of the items whose owner (Front.Item.owner) is in the file, in the order of the
+	// items' bytes. Of an alias that the `extends` of a class reads, the owner is the
+	// alias, wherever the class is.
 	std::vector<const Result *> items_of(uint32_t p_file) const;
 	const Result *file(uint32_t p_file) const;
 	void put_file(uint32_t p_file, Result p_result);
@@ -92,6 +97,7 @@ private:
 	std::unordered_map<uint32_t, std::vector<const wire::Bytes *>> keys_;
 	std::unordered_map<uint32_t, std::unique_ptr<const Result>> files_;
 	std::unordered_map<std::optional<uint32_t>, std::unique_ptr<const Result>> saved_;
+	uint64_t state_ = 0;
 };
 
 } // namespace petrichor::compiler::front

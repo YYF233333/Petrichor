@@ -1,0 +1,141 @@
+# §6.1 to §6.5 for the checker: what may go to the engine, by itself, by name or as an export.
+extends Node
+
+struct Hit:
+	var damage: int = 1
+
+struct Deep:
+	var hit: Hit = Hit()
+	var marks: Array[int] = []
+	var target: Node? = None
+
+struct Chained:
+	var next: Array[Chained] = []
+
+enum Load { Nothing, Filled(n: int) }
+
+enum Way { UP, DOWN }
+
+signal secret(n: int)
+@reflect signal open(n: int)
+
+
+#> 6.1.1 6.1.1d 6.1.1e 6.1.1f: what becomes a Variant or a bare container by itself
+func to_variant(one: int?, two: int??, h: Hit, r: Result[int, int], t: Task[int]) -> void:
+	var v: Variant = one
+	v = two  #! mismatch at `two`
+	v = h  #! mismatch at `h`
+	v = r  #! mismatch at `r`
+	v = t  #! mismatch at `t`
+	v = Way.UP
+
+func containers(ints: Array[int?], nodes: Array[Node?], hits: Array[Hit], ways: Dictionary[String, int]) -> void:
+	var v: Variant = nodes
+	v = ints  #! mismatch at `ints`
+	v = hits  #! mismatch at `hits`
+	v = ways
+	var bare: Array = nodes
+	bare = hits  #! mismatch at `hits`
+
+func functions(f: func(int) -> int, g: func(Hit) -> void, h: async func() -> void) -> void:
+	var c: Callable = f
+	c = g  #! mismatch at `g`
+	c = h  #! mismatch at `h`
+
+
+#> 6.3.3c: a bare signal takes only functions that the engine could call for their result
+func bare_signal(s: Signal) -> void:
+	open.connect(gives_hit)
+	s.connect(gives_int)
+	s.connect(gives_hit)  #! mismatch at `gives_hit`
+
+func gives_hit(n: int) -> Hit:
+	return Hit()
+
+func gives_int(n: int) -> int:
+	return n
+
+
+#> 6.2.1c 6.2.1: what the engine calls runs through at once, and takes all that the engine gives
+class Virtuals extends Node:
+	func _process(delta: float, more: int = 0) -> void: pass
+	func _physics_process() -> void: pass  #! override at `_physics_process`
+	func _input(event: InputEventKey) -> void: pass  #! override at `_input`
+	async func _ready() -> void: pass  #! override at `_ready`
+	@reflect async func later() -> void: pass  #! modifier at `later`
+
+
+#> 6.2.2a 6.2.2c: `None` goes where the engine is known to take it, and comes from where it may
+func nulls(area: Area3D, node: Node) -> void:
+	node.set_owner(None)
+	node.add_child(None)  #! mismatch at `None`
+	var tree: SceneTree = node.get_tree()
+	var parent: Node = node.get_parent()  #! mismatch at `node.get_parent()`
+	area.body_shape_entered.connect(func(rid: RID, body: Node?, a: int, b: int): print(body))
+	area.body_shape_entered.connect(func(rid: RID, body: Node3D, a: int, b: int): print(body))  #! mismatch at `func(rid: RID, body: Node3D, a: int, b: int): print(body)`
+
+
+#> 6.2.2b: only a written class name says what is found
+func found(node: Node, name: String) -> void:
+	labels(node.find_children("*", "Label"))
+	labels(node.find_children("*", name))  #! mismatch at `node.find_children("*", name)`
+
+func labels(ls: Array[Label]) -> void:
+	pass
+
+
+#> 6.3.1.1 6.3.1a: what is published by name has types of the engine and no name that the engine has
+class Publishes extends Node:
+	@reflect func echo[X](x: X) -> void: pass  #! annotation at `reflect`
+	@reflect func takes(h: Hit) -> void: pass  #! lacks at `Hit`
+	@reflect var many: Array[Hit] = []  #! lacks at `Array[Hit]`
+	@export var name := ""  #! inherited at `name`
+	@export var script: int = 1  #! inherited at `script`
+
+class Base extends Node:
+	@reflect func moved(x: int) -> void: pass
+
+class Longer extends Base:
+	func moved(x: int, by: Hit = Hit()) -> void: pass
+
+class Longest extends Base:
+	@reflect func moved(x: int, by: Hit = Hit()) -> void: pass  #! lacks at `by: Hit`
+
+class Again extends Base:
+	@reflect func moved(x: int, by: Hit = Hit()) -> void: pass  #! lacks at `by: Hit`
+
+
+#> 6.3.2.3: the functions that the engine asks for names have the engine's signature
+class Hooks extends Node:
+	func _get(name: StringName) -> void: pass  #! override at `_get`
+	func _set(name: StringName, value: Variant) -> bool: return false
+	func _get_property_list() -> Array: return []  #! override at `_get_property_list`
+
+
+#> 6.4.1b 6.4.1c 6.4.1d: what can be written as data
+func data(h: Hit, t: Task[int], r: Result[Hit, Array[int?]]) -> void:
+	print(Variant(h), Variant(r))
+	print(Variant(t))  #! lacks at `t`
+	print(Variant(open))
+	print(Variant(secret))  #! not_by_name at `secret`
+	print(Variant(Some(secret)))  #! not_by_name at `secret`
+	print(Load.try_from(1))
+	print(Task[int].try_from(1))  #! lacks at `Task[int]`
+
+
+#> 6.5.1.1 6.5.1.2 6.5.1.3 6.5.1.4: what can be exported
+class Exports extends Node:
+	@export var hit: Hit = Hit()
+	@export var deep: Deep = Deep()
+	@export var count: int? = None
+	@export var node: Node2D? = None
+	@export var way: Way
+	@export var nodes: Array[Node] = []
+	@export var hits: Array[Hit]  #! lacks at `Array[Hit]`
+	@export var maybe: Hit?  #! lacks at `Hit?`
+	@export var numbers: Array[int?]  #! lacks at `Array[int?]`
+	@export var chained: Chained  #! lacks at `Chained`
+	@export var load_: Load = Load.Nothing  #! lacks at `load_: Load`
+	@export var result: Result[int, int] = Ok(1)  #! lacks at `Result[int, int]`
+	@export var call_: Callable  #! lacks at `Callable`
+	@export var id: RID  #! lacks at `RID`

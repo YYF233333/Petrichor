@@ -19,13 +19,19 @@ abbrev intTy : View := .builtin .int
 abbrev boolTy : View := .builtin .bool
 abbrev strTy : View := .builtin .string
 
-def St.local_ (s : St) (name : NameId) (node : UInt32) (kind : LocalKind) (t : Known View) (v : Option Any) : St :=
-  s.declare { decl := { name, kind, node }, type := t, constant := .error (.syntax later), alias := .ok none }
-    { empty := .ok v.isNone, held := .ok {} } v
+def St.named (s : St) (name : NameId) (node : UInt32) (kind : LocalKind) (t : Known View) (v : Option Any) : St :=
+  match s with
+  | { slots, locals, names, flow := { live, now, vals, shown, rest, kept }, exits, reports, code } =>
+    let x := locals.size
+    { slots, exits, reports, code
+      locals := locals.push ⟨{ name, kind, node }, t, .error (.syntax later), .ok none⟩
+      names := names.insert name (x :: names.getD name [])
+      flow := { live, shown, rest, kept, now := now.put x { empty := .ok false, held := .ok {} } default, vals := vals.put x v none } }
 
 def St.assignLocal (s : St) (x : LocalId) (v : Option Any) : St :=
-  s.mapFlow fun
-    | { live, now, vals, shown, rest, kept } => { live, now, shown, rest, kept, vals := vals.put x v none }
+  match s with
+  | { slots, locals, names, flow := { live, now, vals, shown, rest, kept }, exits, reports, code } =>
+    { slots, locals, names, exits, reports, code, flow := { live, now, shown, rest, kept, vals := vals.put x v none } }
 
 /-! ## Statements -/
 
@@ -49,7 +55,7 @@ def atomOf (vals : Array (Option Any)) (x : Nat) : Option Atom := (vals.getD x n
 stand there is looked at and not written. -/
 def assign (c : Cx) (n : UInt32) (target e : Expr) : Step :=
   let into (l : UInt32) (on : Option UInt32) : Step :=
-    let found : Judge St (Option Read.Found) := do Read.valueOf c l (← look (.thing l)) on.isNone
+    let found : Judge St (Option Read.Found) := do Read.valueOf c l (← look (.thing l)) on on.isNone
     (c.valueFor e.id (do return (← found).map (·.type)) (Walk.expr c e)).seq <|
       Step.maybe n (on.toList ++ [e.id]) (α := fun _ => Read.Found) (do return (← found).map fun f => ⟨.void, {}, f⟩) fun t f xs _ => do
         let (on, x) := match on, xs with
@@ -93,7 +99,7 @@ def stmt (c : Cx) (v : DeclView) (st : Syntax.Stmt) (s : St) : St :=
     match e with
     | none =>
       let s := closeRun s o
-      s.local_ x.name l.id .var (written.getD (.error (.syntax later))) none
+      s.named x.name l.id .var (written.getD (.error (.syntax later))) none
     | some e =>
       let s := match written with
         | some (.ok t) => (c.valueFor e.id (pure (some t)) (Walk.expr c e)).run v s
@@ -102,8 +108,8 @@ def stmt (c : Cx) (v : DeclView) (st : Syntax.Stmt) (s : St) : St :=
       match b with
       | some ⟨t, b⟩ =>
         let (y, s) := s.emit (b.var c.N (nameText v x.name))
-        s.local_ x.name e.id .var (.ok t) (some ⟨t.ty, y⟩)
-      | none => s.local_ x.name e.id .var (written.getD (s.slot e.id).got.type) none
+        s.named x.name e.id .var (.ok t) (some ⟨t.ty, y⟩)
+      | none => s.named x.name e.id .var (written.getD (s.slot e.id).got.type) none
   | .assign l op target e =>
     let (o, s) := openBlock s
     let own : Option (LocalId × UInt32 × NameId) := match target with | .name l x => (s.names.getD x []).head?.map (·, l.id, x) | _ => none
@@ -158,8 +164,8 @@ def stmt (c : Cx) (v : DeclView) (st : Syntax.Stmt) (s : St) : St :=
     let s := match x, item with
       | some x, .ok t =>
         let (y, s) := s.emit fun w => let (i, w) := c.N.id t.ty w; let (y, w) := w.fresh "item" i; (Val.ofVar t.ty y i, w)
-        s.local_ x.name l.id .loop item (some ⟨t.ty, y⟩)
-      | some x, _ => s.local_ x.name l.id .loop item none
+        s.named x.name l.id .loop item (some ⟨t.ty, y⟩)
+      | some x, _ => s.named x.name l.id .loop item none
       | none, _ => s
     let s := loop (suite c v b) s
     { s with names }

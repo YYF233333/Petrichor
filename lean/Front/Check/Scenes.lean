@@ -62,7 +62,9 @@ def deliver (t : Ty) (N : Names) : Row [t] t := request N `object.deliver [t] []
 
 def delivered {Γ : List Ty} {t : Ty} (x : Form Γ t) : Form Γ t := of1 (deliver t) x
 
-/-- An object of the class `b`, which is known to be a `t`. -/
+/-- An object of the class `b`, which is known to be a `t`: the engine copies the class with the
+object. No kind of error is for an engine that does something else, and `NullFromEngine` is the
+nearest: it broke what its API promises. -/
 def knownAs {Γ : List Ty} {b : Ty} (t : Ty) (x : Form Γ b) : Form Γ t :=
   if h : b = t then h ▸ x else promised "NullFromEngine" (of1 (Library.object_as · t) (asObject b x))
 
@@ -101,9 +103,31 @@ def load (wanted : Option Ty) : Entry :=
   .plain [string] (.option t) (of1 (Library.resource_load · t) (.arg 0))
 
 /-- `preload(path)`, whose path is the one in the project that was found for it. -/
-def preloaded (t : Ty) (path : String) : Form [] t := of1 (Library.resource_preloaded · t) (.text path)
+def preloaded {Γ : List Ty} (t : Ty) (path : String) : Form Γ t := of1 (Library.resource_preloaded · t) (.text path)
 
 namespace Host
+
+/-! ## Properties by name
+
+An extension cannot reach the accessors that begin with `_`, as the one that sets the `position`
+of a `Control`: the engine leaves them out of its API. Such a property is read and written by its
+name, which goes to the same accessor. -/
+
+/-- `x.name` for a property of the type `t`. -/
+def readByName (c : Ty) (name : String) (t : Ty) : Form [c] t :=
+  let got : Form [c] .variant := of2 Library.object_get (asObject c (.arg 0)) (.text name .name)
+  match t with
+  | .variant => got
+  -- `null` is of no type.
+  | .option t => of1 (Library.variant_as · t) got
+  | t => promised "NullFromEngine" (of1 (Library.variant_as · t) got)
+
+/-- `x.name = v`. -/
+def writeByName (c : Ty) (name : String) (t : Ty) : Form [c, t] .void :=
+  let to (v : Form [c, t] .variant) : Form [c, t] .void := of3 Library.object_set (asObject c (.arg 0)) (.text name .name) v
+  if h : t = .variant then to (h ▸ .arg 1) else to (of1 (Library.variant_of · t) (.arg 1))
+
+/-! ## Methods with what the project says -/
 
 /-- The method `m` that the class `c` of the engine declares: `x.m(...)`, where `x` is seen as
 a `c`, or `C.m(...)` of a static one. `x` is the first operand. -/

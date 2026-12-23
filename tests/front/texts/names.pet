@@ -1,0 +1,53 @@
+class_name Door
+extends Node
+
+const LIMIT := 5
+var speed := 1
+signal opened
+enum { SHUT }
+func open() -> void: pass
+
+class Lock:
+	var key := 1
+
+func a(x: Limit) -> void: pass
+func b(x: LIMIT) -> void: pass
+func c(x: speed) -> void: pass
+func d(x: opened) -> void: pass
+func e(x: SHUT) -> void: pass
+func f() -> open: pass
+func g(x: name) -> void: pass
+func h(x: Lock.Key) -> void: pass
+#---
+extends Node
+
+const DOOR = preload("no_door.pet")
+#---
+const FIRST = SECOND
+const SECOND = THIRD
+const THIRD = FIRST
+#---
+const FIRST = FIRST
+#---
+class Door extends Gate:
+	pass
+class Gate extends Door:
+	pass
+#---
+interface Lockable extends Closable:
+	pass
+interface Closable extends Lockable:
+	pass
+#---
+class Door extends Gate:
+	pass
+class Wood extends speed:
+	var speed := 1
+class Iron extends name:
+	pass
+class Glass[T: Gate] implements Gate:
+	const PANE = Array[Gate]
+class Sorted[T: Ord]:
+	pass
+class Steel extends Sorted[Gate]:
+	pass

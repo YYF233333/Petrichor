@@ -1,0 +1,179 @@
+# Rules of chapters 4 and 5 that meet: a wait in the middle of something, and an end while it lasts.
+
+signal go(value: int)
+
+var kept: Task[void]? = None
+
+@reflect func emit_go(value: int) -> void:
+	go.emit(value)
+
+@reflect func stop() -> void:
+	kept.unwrap().cancel()
+	print("stopped")
+
+func start(t: Task[void]) -> void:
+	t.detach()
+	kept = t
+
+
+#> 4.5.3.2 4.3.1.1d 5.3.2.2a: a match that waits in a guard holds its subject, until a stop or a branch
+#> call wait_in_guard()
+#> call emit_go(0)
+#> call stop()
+#>   drop subject
+#>   stopped
+#> call wait_in_guard()
+#> call emit_go(1)
+#>   branch
+#>   drop subject
+@reflect func wait_in_guard() -> void:
+	start(guarded())
+
+async func guarded() -> void:
+	match Item.new("subject"):
+		var i when await go == 1: print("branch")
+		var i when await go == 2: print("not this one ", i.name)
+
+
+class Steps extends Item:
+	func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return true
+
+	func _iter_next(state: Array) -> bool:
+		state[0] = (state[0] as int).unwrap() + 1
+		return true
+
+	func _iter_get(state: Variant) -> Item:
+		return Item.new("x" + str(state))
+
+
+#> 4.3.1.2c 4.3.1.2e 5.3.2.2a: a loop that waits keeps its item and its source, a stop releases them from the inside out
+#> call wait_in_loop()
+#>   x1
+#> call emit_go(1)
+#>   drop y1
+#>   drop x1
+#>   x2
+#> call stop()
+#>   drop y2
+#>   drop x2
+#>   drop source
+#>   drop own
+#>   stopped
+@reflect func wait_in_loop() -> void:
+	start(looped())
+
+async func looped() -> void:
+	var own := Item.new("own")
+	var n := 0
+	for x in Steps.new("source"):
+		n += 1
+		var y := Item.new("y" + str(n))
+		print(x.name)
+		await go
+
+
+#> 4.1.1.1b1 5.3.1b: a default may wait, the rest of the call comes after it
+#> call wait_in_default()
+#>   argument
+#>   after
+#> call emit_go(4)
+#>   second 8
+#>   body 1 4 8
+@reflect func wait_in_default() -> void:
+	start(with_defaults(say("argument", 1)))
+	print("after")
+
+func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+func say_twice(text: String, value: int) -> int:
+	print(text, " ", 2 * value)
+	return 2 * value
+
+async func with_defaults(a: int, b: int = await go, c: int = say_twice("second", b)) -> void:
+	print("body ", a, " ", b, " ", c)
+
+
+#> 4.3.2.1 4.3.2.2b: the array on the left is found after the right side has waited
+#> call wait_on_the_right()
+#> call replace()
+#>   [0]
+#>   [7]
+var numbers: Array[int] = [0]
+
+@reflect func wait_on_the_right() -> void:
+	start(store())
+
+async func store() -> void:
+	numbers[0] = await go
+
+@reflect func replace() -> void:
+	var before := numbers
+	numbers = [0]
+	go.emit(7)
+	print(before)
+	print(numbers)
+
+
+#> 3.7.1.4c 4.2.2.2a: a narrowed node that is freed during a wait is an error where it is used
+#> call wait_narrowed()
+#>   Unit
+#>   ! BindingTerminated at `n.kind`
+class Unit extends Node:
+	var kind := "Unit"
+
+@reflect func wait_narrowed() -> void:
+	var u := Unit.new()
+	start(uses(u))
+	u.free()
+	go.emit(0)
+
+async func uses(n: Node) -> void:
+	if n is Unit:
+		print(own_kind(n))
+		await go
+		print(n.kind)
+
+func own_kind(u: Unit) -> String:
+	return u.kind
+
+
+#> 5.3.4.1 3.4.4a: `await` first, then `?` on what it gives
+#> call wait_and_leave()
+#>   waiting
+#>   None
+#>   Some(6)
+@reflect func wait_and_leave() -> void:
+	print("waiting")
+	show(add_one(None)).detach()
+	show(add_one(5)).detach()
+
+async func show(t: Task[int?]) -> void:
+	print(await t)
+
+async func add_one(x: int?) -> int?:
+	return await itself(x)? + 1
+
+async func itself(x: int?) -> int?:
+	return x
+
+
+#> 5.3.2.2c 4.1.3.1b: an error while a child waits: reported, the child stopped, then the own holds
+#> call fails_with_child()
+#>   ! IntDivByZero at `1 / zero`
+#>   drop child
+#>   drop own
+@reflect func fails_with_child() -> void:
+	start(fails(0))
+
+async func fails(zero: int) -> void:
+	var own := Item.new("own")
+	var t := child()
+	print(1 / zero)
+
+async func child() -> void:
+	var held := Item.new("child")
+	await go

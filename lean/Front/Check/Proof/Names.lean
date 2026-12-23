@@ -51,73 +51,81 @@ theorem host_total {v : DeclView} (s : St) (n : NameId) (c : ClassRef) (args : L
     show (Judge.bind _ _).run v s = _
     simp [Judge.bind, Judge.fact, h, pure, Judge.pure]
 
-theorem inherited_from {v : DeclView} (facts : FactsOk v) (items : ItemsOk v) (s : St) (n : NameId) {ds : List DeclId}
-    (len : ds.length ≤ (v.fact .counts).classes) (all : ∀ d e, v.decl? d = some e → e.kind = .cls → d ∈ ds) :
-    ∀ k c args (seen : List DeclId), v.declared c → Based v c → seen.Nodup →
+/-! ## Up the bases -/
+
+section
+variable {α β : Type} {v : DeclView} {s : St} {look : α → DeclId → Front.Decl → Judge St (Ascent α β)}
+  {next : α → DeclId → List Ty → Judge St α} {top : α → ClassRef → Judge St β}
+
+/-- What a search comes to on its way up from a class. -/
+inductive Ascends (v : DeclView) (s : St) (look : α → DeclId → Front.Decl → Judge St (Ascent α β))
+    (next : α → DeclId → List Ty → Judge St α) (top : α → ClassRef → Judge St β) : α → ClassRef → β → Prop where
+  | top {a : α} {c : ClassRef} {b : β} :
+      (∀ d, c = .script d → v.decl? d = none) → (top a c).run v s = (.ok b, []) → Ascends v s look next top a c b
+  | done {a : α} {d : DeclId} {e : Front.Decl} {b : β} :
+      v.decl? d = some e → (look a d e).run v s = (.ok (.done b), []) → Ascends v s look next top a (.script d) b
+  | up {a a' a'' : α} {d : DeclId} {e : Front.Decl} {up : ClassApp} {b : β} :
+      v.decl? d = some e → (look a d e).run v s = (.ok (.on a'), []) → v.item (.base d) = some up →
+      (next a' d up.args).run v s = (.ok a'', []) → Ascends v s look next top a'' up.cls b →
+      Ascends v s look next top a (.script d) b
+
+private theorem ascend_from (items : ItemsOk v) {ds : List DeclId}
+    (len : ds.length ≤ (v.fact .counts).classes) (all : ∀ d e, v.decl? d = some e → e.kind = .cls → d ∈ ds)
+    (looks : ∀ a d e, ∃ r, (look a d e).run v s = (.ok r, []))
+    (nexts : ∀ a d as, ∃ r, (next a d as).run v s = (.ok r, []))
+    (tops : ∀ a c, (∀ d, c = .script d → v.decl? d = none) → ∃ r, (top a c).run v s = (.ok r, [])) :
+    ∀ k a c (seen : List DeclId), v.declared c → Based v c → seen.Nodup →
       (∀ d ∈ seen, d ∈ ds ∧ ∀ e, v.cls? c = some e → ∀ e', v.cls? (.script d) = some e' → e.depth < e'.depth) →
       v.walkBound ≤ k + seen.length →
-      ∃ x, (inherited (σ := St) n k c args).run v s = (.ok x, []) ∧
-      match x with
-      | some m => Inherits v n c args m
-      | none => ∀ m, ¬ Inherits v n c args m := by
+      ∃ b, (ascend look next top k a c seen).run v s = (.ok b, []) ∧ Ascends v s look next top a c b := by
   intro k
   induction k with
   | zero =>
-    intro c args seen dc good nd below fuel
+    intro a c seen dc good nd below fuel
     have := subset_length seen ds nd fun d m => (below d m).1
     simp only [DeclView.walkBound] at fuel
     omega
   | succ k ih =>
-    intro c args seen dc good nd below fuel
+    intro a c seen dc good nd below fuel
     cases c with
     | engine c =>
-      unfold inherited
-      exact host_total s n _ args (by intro d h; cases h)
+      have no : ∀ d, ClassRef.engine c = .script d → v.decl? d = none := by intro d h; cases h
+      obtain ⟨b, run⟩ := tops a _ no
+      exact ⟨b, by unfold ascend; exact run, .top no run⟩
     | script d =>
+      have fresh : d ∉ seen := fun m => by
+        obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp dc
+        exact Nat.lt_irrefl _ ((below d m).2 e he e he)
+      have q : (decl? (σ := St) d).run v s = (.ok (v.decl? d), []) := rfl
+      unfold ascend
+      simp only [List.contains_eq_mem, fresh, decide_false, Bool.false_eq_true, ↓reduceIte]
+      simp only [run_bind _ _ v s _ q]
       cases hd : v.decl? d with
       | none =>
-        unfold inherited
-        have q : (decl? (σ := St) d).run v s = (.ok none, []) := by
-          show (_, _) = _; rw [← hd]; rfl
-        simp only [run_bind _ _ v s _ q]
-        exact host_total s n _ args (by intro x h; cases h; exact hd)
+        have no : ∀ x, ClassRef.script d = .script x → v.decl? x = none := by intro x h; cases h; exact hd
+        obtain ⟨b, run⟩ := tops a _ no
+        exact ⟨b, run, .top no run⟩
       | some e =>
         have kind : e.kind = .cls := by
           simp only [DeclView.declared, DeclView.cls?, hd] at dc
           by_cases h : e.kind = .cls
           · exact h
           · simp [h] at dc
-        have q : (decl? (σ := St) d).run v s = (.ok (some e), []) := by
-          show (_, _) = _; rw [← hd]; rfl
-        unfold inherited
-        simp only [run_bind _ _ v s _ q]
-        cases hn : v.fact (.named d n) with
-        | cons m rest =>
-          obtain ⟨me, _, hm, _⟩ := (facts.named d n m).mp (by simp [hn])
-          have o : (ownMember (σ := St) d n).run v s = (.ok (some (m, me)), []) := by
-            unfold ownMember
-            rw [run_bind _ _ v s (m :: rest) (by show (_, _) = _; rw [hn])]
-            show (Judge.bind _ _).run v s = _
-            have : (decl? (σ := St) m).run v s = (.ok (some me), []) := by
-              show (_, _) = _; rw [← hm]; rfl
-            simp [Judge.bind, this, pure, Judge.pure]
-          rw [run_bind _ _ v s _ o]
-          exact ⟨some (.script m me args), rfl, .own hd (by simp [hn]) hm⟩
-        | nil =>
-          have o : (ownMember (σ := St) d n).run v s = (.ok none, []) := by
-            unfold ownMember
-            rw [run_bind _ _ v s [] (by show (_, _) = _; rw [hn])]
-            rfl
-          rw [run_bind _ _ v s _ o]
+        obtain ⟨r, first⟩ := looks a d e
+        simp only [run_bind _ _ v s _ first]
+        cases r with
+        | done b => exact ⟨b, rfl, .done hd first⟩
+        | on a' =>
           have hb := good d rfl d e .refl hd kind
           obtain ⟨_, _, up, hup, deep⟩ := items.cls d e hd kind
           generalize hbb : (v.item (.cls d)).says.base = b at hb hup
           have here : v.cls? (.script d) = some ⟨v.env d, some b, (v.item (.cls d)).says.implements, (v.item (.cls d)).says.depth⟩ := by
             simp [DeclView.cls?, hd, kind, hbb]
-          have fresh : d ∉ seen := fun m => by
-            have := (below d m).2 _ here _ here
-            omega
-          obtain ⟨x, run, says⟩ := ih b.cls (through (v.scopeIds d) args b.args) (d :: seen) (by simp [DeclView.declared, hup])
+          have base : (Judge.item (σ := St) (.base d)).run v s = (.ok (some b), []) := by
+            show (v.answers _, _) = _
+            simp [DeclView.answers, hb, Item.failed]
+          obtain ⟨a'', step⟩ := nexts a' d b.args
+          obtain ⟨x, run, says⟩ := ih a'' b.cls (d :: seen) (by simp [DeclView.declared, hup])
             (by
               intro b' eb x ex dx
               obtain ⟨bc, ba⟩ := b
@@ -135,20 +143,35 @@ theorem inherited_from {v : DeclView} (facts : FactsOk v) (items : ItemsOk v) (s
                 have := (below x m).2 _ here _ h2
                 simp only at this
                 omega) (by simp only [List.length_cons]; omega)
-          have i : (Judge.item (σ := St) (.base d)).run v s = (.ok (some b), []) := by
-            show (v.answers _, _) = _
-            simp [DeclView.answers, hb, Item.failed]
-          have p : (paramsAt (σ := St) d).run v s = (.ok (v.scopeIds d), []) := rfl
-          rw [run_bind _ _ v s _ i, run_bind _ _ v s _ p]
-          refine ⟨x, run, ?_⟩
-          cases x with
-          | some m => exact .up hd hn hb says
-          | none =>
-            intro m i
-            cases i with
-            | own _ a => simp [hn] at a
-            | up _ _ a r => rw [hb] at a; cases a; exact says _ r
-            | host no => simp [no d rfl] at hd
+          simp only [run_bind _ _ v s _ base, run_bind _ _ v s _ step]
+          exact ⟨x, run, .up hd first hb step says⟩
+
+/-- Every search comes to an answer, where the classes above have their bases. -/
+theorem ascend_iff (facts : FactsOk v) (items : ItemsOk v)
+    (looks : ∀ a d e, ∃ r, (look a d e).run v s = (.ok r, []))
+    (nexts : ∀ a d as, ∃ r, (next a d as).run v s = (.ok r, []))
+    (tops : ∀ a c, (∀ d, c = .script d → v.decl? d = none) → ∃ r, (top a c).run v s = (.ok r, []))
+    (a : α) {c : ClassRef} (dc : v.declared c) (based : Based v c) :
+    ∃ b, (ascend look next top v.walkBound a c []).run v s = (.ok b, []) ∧ Ascends v s look next top a c b := by
+  obtain ⟨ds, len, all⟩ := facts.classes
+  exact ascend_from items len all looks nexts tops _ a c [] dc based .nil (fun _ m => nomatch m) (by simp)
+end
+
+theorem ownMember_eq (v : DeclView) (s : St) (d : DeclId) (n : NameId) :
+    (ownMember d n).run v s =
+      (.ok ((v.fact (.named d n)).head?.bind fun x => (v.decl? x).map (x, ·)), []) := by
+  unfold ownMember
+  rw [run_bind _ _ v s (v.fact (.named d n)) rfl]
+  cases v.fact (.named d n) <;> rfl
+
+private theorem inherited_look (v : DeclView) (s : St) (n : NameId) (args : List View) (d : DeclId) (e : Front.Decl) :
+    (inherited.look n args d e).run v s = (.ok (
+      match (v.fact (.named d n)).head?.bind fun x => (v.decl? x).map (x, ·) with
+      | some (m, e) => .done (some (.script m e args))
+      | none => .on args), []) := by
+  unfold inherited.look
+  rw [run_bind _ _ v s _ (ownMember_eq v s d n)]
+  split <;> rename_i h <;> simp only [h] <;> rfl
 
 /-- `inherited` ends, and finds the member that `Inherits` says, or none. -/
 theorem inherited_iff {v : DeclView} (facts : FactsOk v) (items : ItemsOk v) (s : St) (n : NameId) {c : ClassRef}
@@ -157,8 +180,49 @@ theorem inherited_iff {v : DeclView} (facts : FactsOk v) (items : ItemsOk v) (s 
       match x with
       | some m => Inherits v n c args m
       | none => ∀ m, ¬ Inherits v n c args m := by
-  obtain ⟨ds, len, all⟩ := facts.classes
-  exact inherited_from facts items s n len all _ c args [] dc based .nil (fun _ m => nomatch m) (by simp)
+  obtain ⟨x, run, way⟩ := ascend_iff (look := inherited.look n) (next := baseArgs) (top := fun _ => inherited.hostOf n)
+    facts items (fun a d e => ⟨_, inherited_look v s n a d e⟩) (fun _ _ _ => ⟨_, rfl⟩)
+    (fun a c no => let ⟨x, run, _⟩ := host_total s n c a no; ⟨x, run⟩) args dc based
+  refine ⟨x, run, ?_⟩
+  clear run dc based
+  induction way with
+  | @top a c b no run =>
+    obtain ⟨y, run', says⟩ := host_total s n c a no
+    rw [run] at run'
+    cases run'
+    exact says
+  | @done a d e b hd run =>
+    rw [inherited_look] at run
+    cases hn : v.fact (.named d n) with
+    | nil => simp [hn] at run
+    | cons m rest =>
+      obtain ⟨me, _, hm, _⟩ := (facts.named d n m).mp (by simp [hn])
+      simp only [hn, List.head?_cons, Option.bind_some, hm, Option.map_some, Prod.mk.injEq, Except.ok.injEq,
+        Ascent.done.injEq, and_true] at run
+      subst run
+      exact .own hd (by simp [hn]) hm
+  | @up a a' a'' d e b x hd run hb next _ ih =>
+    rw [inherited_look] at run
+    cases hn : v.fact (.named d n) with
+    | cons m rest =>
+      obtain ⟨me, _, hm, _⟩ := (facts.named d n m).mp (by simp [hn])
+      simp [hn, hm] at run
+    | nil =>
+      simp only [hn, List.head?_nil, Option.bind_none, Prod.mk.injEq, Except.ok.injEq, Ascent.on.injEq, and_true] at run
+      subst run
+      have : through (v.scopeIds d) a b.args = a'' := by
+        have p : (baseArgs (σ := St) a d b.args).run v s = (.ok (through (v.scopeIds d) a b.args), []) := rfl
+        rw [p] at next
+        simpa using next
+      subst this
+      cases x with
+      | some m => exact .up hd hn hb ih
+      | none =>
+        intro m i
+        cases i with
+        | own _ a => simp [hn] at a
+        | up _ _ a r => rw [hb] at a; cases a; exact ih _ r
+        | host no => simp [no d rfl] at hd
 
 variable {v : DeclView} {n : NameId} {d : DeclId} {e : Front.Decl}
 
@@ -247,64 +311,70 @@ theorem Based.up {b : DeclId} {args : List Ty} (good : Based v (.script d))
 private def Tests (v : DeclView) (s : St) (test : DeclId → Judge St Bool) (f : DeclId → Bool) : Prop :=
   ∀ c, (test c).run v s = (.ok (f c), [])
 
-private theorem climb_from (items : ItemsOk v) (s : St) {test : DeclId → Judge St Bool} {f : DeclId → Bool}
-    (gives : Tests v s test f) {ds : List DeclId}
-    (len : ds.length ≤ (v.fact .counts).classes) (all : ∀ d e, v.decl? d = some e → e.kind = .cls → d ∈ ds) :
-    ∀ k d e (seen : List DeclId), v.decl? d = some e → e.kind = .cls → Based v (.script d) →
-      seen.Nodup → (∀ x ∈ seen, x ∈ ds ∧ (v.item (.cls d)).says.depth < (v.item (.cls x)).says.depth) →
-      v.walkBound ≤ k + seen.length →
-      ∃ b, (climb test k d).run v s = (.ok b, []) ∧ (b = true ↔ ∃ m, Derives v m d ∧ f m = true) := by
-  intro k
-  induction k with
-  | zero =>
-    intro d e seen _ _ _ nd below fuel
-    have := subset_length seen ds nd fun x h => (below x h).1
-    simp only [DeclView.walkBound] at fuel
-    omega
-  | succ k ih =>
-    intro d e seen hd kind good nd below fuel
-    rw [climb, run_bind _ _ v s _ (gives d)]
-    cases here : f d with
-    | true => exact ⟨true, rfl, iff_of_true rfl ⟨d, .refl, here⟩⟩
-    | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    have hb := good d rfl d e .refl hd kind
-    obtain ⟨base, _, up, hup, deep⟩ := items.cls d e hd kind
-    generalize (v.item (.cls d)).says.base = a at hb base hup
-    obtain ⟨c, args⟩ := a
-    rw [run_bind _ _ v s _ (run_base s hb)]
+private theorem climb_way (items : ItemsOk v) {s : St} {test : DeclId → Judge St Bool} {f : DeclId → Bool}
+    (gives : Tests v s test f) {top : Unit → ClassRef → Judge St Bool} (none : ∀ c, (top () c).run v s = (.ok false, []))
+    {u : Unit} {c : ClassRef} {b : Bool}
+    (way : Ascends v s (fun _ d _ => do return if ← test d then Ascent.done true else .on ()) (fun _ _ _ => pure ()) top u c b) :
+    match c with
+    | .engine _ => b = false
+    | .script d => ∀ e, v.decl? d = some e → e.kind = .cls → Based v (.script d) →
+      (b = true ↔ ∃ m, Derives v m d ∧ f m = true) := by
+  have looks (d : DeclId) : (do return if ← test d then Ascent.done true else .on () : Judge St (Ascent Unit Bool)).run v s =
+      (.ok (if f d then .done true else .on ()), []) := run_bind _ _ v s _ (gives d)
+  induction way with
+  | @top _ c b no run =>
+    rw [none] at run
+    cases run
     cases c with
-    | engine c =>
-      refine ⟨false, rfl, iff_of_false (by decide) ?_⟩
-      rintro ⟨m, h, t⟩
-      cases h with
-      | refl => rw [here] at t; cases t
-      | up h => rw [hb] at h; cases h
-    | script c =>
-      obtain ⟨o, ho⟩ := Option.isSome_iff_exists.mp (base.2 c rfl)
-      by_cases kc : o.kind = .cls
-      case neg => simp [DeclView.cls?, ho, kc] at hup
-      simp [DeclView.cls?, ho, kc] at hup
-      subst up
-      have fresh : d ∉ seen := fun h => Nat.lt_irrefl _ (below d h).2
-      obtain ⟨b, run, spec⟩ := ih c o (d :: seen) ho kc (good.up hb)
-        (List.nodup_cons.mpr ⟨fresh, nd⟩) (by
-          intro x hx
-          rcases List.mem_cons.mp hx with rfl | hx
-          · exact ⟨all _ e hd kind, deep⟩
-          · exact ⟨(below x hx).1, Nat.lt_trans deep (below x hx).2⟩)
-        (by simp only [List.length_cons]; omega)
-      refine ⟨b, run, spec.trans ⟨fun ⟨m, h, t⟩ => ⟨m, .up hb h, t⟩, ?_⟩⟩
-      rintro ⟨m, h, t⟩
-      cases h with
-      | refl => rw [here] at t; cases t
-      | up h r => rw [hb] at h; cases h; exact ⟨m, r, t⟩
+    | engine => rfl
+    | script d => intro e hd; rw [no d rfl] at hd; cases hd
+  | @done _ d _ b hd run =>
+    intro _ _ _ _
+    rw [looks] at run
+    split at run
+    · next h => cases run; exact iff_of_true rfl ⟨_, .refl, h⟩
+    · cases run
+  | @up _ _ _ d e a b hd run hb _ _ ih =>
+    intro x hx kind good
+    rw [looks] at run
+    split at run
+    · cases run
+    · next here =>
+      obtain ⟨c, args⟩ := a
+      cases c with
+      | engine c =>
+        cases ih
+        refine iff_of_false (by decide) ?_
+        rintro ⟨m, h, t⟩
+        cases h with
+        | refl => exact here t
+        | up h => rw [hb] at h; cases h
+      | script c =>
+        rw [hd] at hx; cases hx
+        have hb' := good d rfl d e .refl hd kind
+        obtain ⟨base, _, up, hup, _⟩ := items.cls d e hd kind
+        rw [← Option.some.inj (hb.symm.trans hb')] at base hup
+        obtain ⟨o, ho⟩ := Option.isSome_iff_exists.mp (base.2 c rfl)
+        have kc : o.kind = .cls := by
+          by_cases kc : o.kind = .cls
+          · exact kc
+          · simp [DeclView.cls?, ho, kc] at hup
+        refine (ih o ho kc (good.up hb)).trans ⟨fun ⟨m, h, t⟩ => ⟨m, .up hb h, t⟩, ?_⟩
+        rintro ⟨m, h, t⟩
+        cases h with
+        | refl => exact absurd t here
+        | up h r => rw [hb] at h; cases h; exact ⟨m, r, t⟩
 
 theorem climb_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) {test : DeclId → Judge St Bool} {f : DeclId → Bool}
     (gives : Tests v s test f) (hd : v.decl? d = some e) (kind : e.kind = .cls) (good : Based v (.script d)) :
     ∃ b, (climb test v.walkBound d).run v s = (.ok b, []) ∧ (b = true ↔ ∃ m, Derives v m d ∧ f m = true) := by
-  obtain ⟨ds, len, all⟩ := facts.classes
-  exact climb_from items s gives len all _ d e [] hd kind good .nil (by simp) (by simp)
+  have looks (a : Unit) (d : DeclId) (_ : Front.Decl) :
+      (do return if ← test d then Ascent.done true else .on () : Judge St (Ascent Unit Bool)).run v s =
+        (.ok (if f d then .done true else .on ()), []) := run_bind _ _ v s _ (gives d)
+  obtain ⟨b, run, way⟩ := ascend_iff (look := fun _ d _ => do return if ← test d then .done true else .on ())
+    (next := fun _ _ _ => pure ()) (top := fun _ _ => pure false) facts items (fun a d e => ⟨_, looks a d e⟩)
+    (fun _ _ _ => ⟨_, rfl⟩) (fun _ _ _ => ⟨_, rfl⟩) () (c := .script d) (by simp [DeclView.declared, DeclView.cls?, hd, kind]) good
+  exact ⟨b, run, climb_way items gives (fun _ => rfl) way e hd kind good⟩
 
 private theorem derives_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Site)
     (good : ∀ c ∈ v.around p.decl, Based v (.script c)) (m : DeclId) :
@@ -423,13 +493,6 @@ theorem mayUse_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Site) (
     exact mayUse_go facts items s p good d e above he h
 
 /-! ## One declaration in the search for a bare name -/
-
-theorem ownMember_eq (v : DeclView) (s : St) (d : DeclId) (n : NameId) :
-    (ownMember d n).run v s =
-      (.ok ((v.fact (.named d n)).head?.bind fun x => (v.decl? x).map (x, ·)), []) := by
-  unfold ownMember
-  rw [run_bind _ _ v s (v.fact (.named d n)) rfl]
-  cases v.fact (.named d n) <;> rfl
 
 private theorem bind_member {s : St} {β : Type} {j : Judge St (Option Member)}
     {k : Option Member → Judge St β} {P : Except Reason β × List Diag → Prop} (Q : Member → Prop)
@@ -652,36 +715,50 @@ def BareAnswer (v : DeclView) (s : St) (p : Site) (at_ : UInt32) (n : NameId)
 def Unskipped (v : DeclView) (d : DeclId) : Prop :=
   ∀ x e, Derives v x d → v.decl? x = some e → e.skipped = false
 
-/-- Even a prefix of the chain cannot report a skipped declaration. -/
-private theorem hidden_up (s : St) (k : Nat) (d : DeclId) (good : Based v (.script d))
+private theorem hidden_up (facts : FactsOk v) (items : ItemsOk v) (s : St) (d : DeclId) (good : Based v (.script d))
     (whole : Unskipped v d) :
-    (hidden.up k d).run v s = (.ok none, []) := by
-  induction k generalizing d with
-  | zero => rfl
-  | succ k ih =>
-    rw [hidden.up, run_bind _ _ v s _ (run_decl s d)]
+    (hidden.up v.walkBound d).run v s = (.ok none, []) := by
+  have way : ∀ {u c b}, Ascends v s hidden.look (fun _ _ _ => pure ()) (fun _ _ => pure none) u c b →
+      (∀ d, c = .script d → Unskipped v d) → b = none := by
+    intro u c b way
+    induction way with
+    | top _ run => intro _; cases run; rfl
+    | @done _ d e _ hd run =>
+      intro whole
+      simp only [hidden.look, whole d rfl d e .refl hd, Bool.false_eq_true, ↓reduceIte] at run
+      split at run <;> cases run
+      rfl
+    | @up _ _ _ d e a _ hd _ hb _ _ ih =>
+      intro whole
+      refine ih fun x hx y o h => whole d rfl y o (.up (c := d) (args := a.args) ?_ h)
+      rw [hb, ← hx]
+  by_cases kind : ∃ e, v.decl? d = some e ∧ e.kind = .cls
+  · obtain ⟨e, hd, kind⟩ := kind
+    obtain ⟨b, run, h⟩ := ascend_iff (s := s) (look := hidden.look) (next := fun _ _ _ => pure ()) (top := fun _ _ => pure none)
+      facts items (fun _ _ _ => ⟨_, rfl⟩) (fun _ _ _ => ⟨_, rfl⟩) (fun _ _ _ => ⟨_, rfl⟩) () (c := .script d)
+      (by simp [DeclView.declared, DeclView.cls?, hd, kind]) good
+    rw [way h fun x hx => by cases hx; exact whole] at run
+    exact run
+  · show (ascend _ _ _ ((v.fact .counts).classes + 1) () (.script d) []).run v s = _
+    rw [ascend]
+    simp only [List.contains_nil, Bool.false_eq_true, ↓reduceIte, run_bind _ _ v s _ (run_decl s d)]
     cases hd : v.decl? d with
     | none => rfl
     | some e =>
-      by_cases kind : e.kind = .cls
-      · have hb := good d rfl d e .refl hd kind
-        simp only [whole d e .refl hd, kind, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-        generalize (v.item (.cls d)).says.base = b at hb
-        rw [run_bind _ _ v s _ (run_base s hb)]
-        obtain ⟨c, args⟩ := b
-        cases c with
-        | engine => rfl
-        | script c => exact ih c (good.up hb) fun x o h => whole x o (.up hb h)
-      · simp [whole d e .refl hd, kind]
+      have other : e.kind ≠ .cls := fun h => kind ⟨e, hd, h⟩
+      have first : (hidden.look (σ := St) () d e).run v s = (.ok (.done none), []) := by
+        simp [hidden.look, whole d e .refl hd, other]
         rfl
+      simp only [run_bind _ _ v s _ first]
+      rfl
 
-theorem hidden_eq (s : St) (ds : List DeclId) (good : ∀ d ∈ ds, Based v (.script d))
+theorem hidden_eq (facts : FactsOk v) (items : ItemsOk v) (s : St) (ds : List DeclId) (good : ∀ d ∈ ds, Based v (.script d))
     (whole : ∀ d ∈ ds, Unskipped v d) :
     (hidden ds).run v s = (.ok ((v.fact .headless).map .syntax), []) := by
   induction ds with
   | nil => rfl
   | cons d ds ih =>
-    have up := hidden_up s v.walkBound d (good d (.head _)) (whole d (.head _))
+    have up := hidden_up facts items s d (good d (.head _)) (whole d (.head _))
     have tail := ih (fun x m => good x (.tail _ m)) (fun x m => whole x (.tail _ m))
     rw [hidden, List.forIn_cons]
     simp only [Judge.bind, bind, run_bound, up]
@@ -695,7 +772,7 @@ def Outside (v : DeclView) (s : St) (p : Site) (at_ : UInt32) (n : NameId)
     (instances → Reports r .noSelf ⟨p.piece, .node at_⟩) ∧
     (¬ instances → Reports r (.undeclared n) ⟨p.piece, .name at_⟩))
 
-private theorem outside (s : St) (p : Site) (at_ : UInt32) (n : NameId)
+private theorem outside (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Site) (at_ : UInt32) (n : NameId)
     (good : ∀ d ∈ v.around p.decl, Based v (.script d))
     (whole : ∀ d ∈ v.around p.decl, Unskipped v d)
     (inner seen : Bool) :
@@ -706,7 +783,7 @@ private theorem outside (s : St) (p : Site) (at_ : UInt32) (n : NameId)
     rw [run_bind _ _ v s _ ht]
     rfl
   · intro none clear
-    have clean := hidden_eq s _ good whole
+    have clean := hidden_eq facts items s _ good whole
     rw [clear] at clean
     rw [run_bind _ _ v s _ none]
     simp only [run_bind _ _ v s _ (run_around v s p.decl), run_bind _ _ v s _ clean, Option.map_none]
@@ -746,7 +823,7 @@ private theorem bare_go (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Si
   induction ds generalizing inner seen with
   | nil =>
     refine ⟨by simp [scopesIn, First], fun _ => ?_⟩
-    simpa [HasMember] using outside s p at_ n good whole inner seen
+    simpa [HasMember] using outside facts items s p at_ n good whole inner seen
   | cons d ds ih =>
     have tail := ih (fun _ m => sub (.tail _ m))
     rw [scopesIn, bare.go, run_bind _ _ v s _ (run_decl s d)]

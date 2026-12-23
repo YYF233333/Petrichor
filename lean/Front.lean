@@ -54,9 +54,12 @@ import Front.Check.Meet
 import Front.Check.Test
 import Front.Check.Flow
 import Front.Check.Written
+import Front.Check.Engine
+import Front.Check.ByName
 import Front.Check.Read
 import Front.Check.Choice
 import Front.Check.Operator
+import Front.Check.Infer
 import Front.Check.Call
 import Front.Check.Walk
 import Front.Check.Entry

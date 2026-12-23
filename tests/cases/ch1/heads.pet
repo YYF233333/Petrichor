@@ -1,0 +1,84 @@
+#> each case is a program
+# §1.4.1 item 1: how a file can begin.
+
+#> 1.4.1.1a: the parts of the head on lines of their own, the base first, with texts between
+#> call shown()
+#>   Node2D
+extends Node2D
+"A text in between."
+class_name BaseFirst
+
+@reflect func shown() -> void:
+	print(get_class())
+
+#> 1.4.1.1a: or in one line
+#> call shown()
+#>   Node2D
+class_name OneLine extends Node2D
+
+@reflect func shown() -> void:
+	print(get_class())
+
+#> 1.4.1.1a: an inner class has them in its line or first in its block
+#> call shown()
+#>   1 2
+class A:
+	pub var n := 1
+
+class B extends A:
+	func _init() -> void: n = 2
+
+class C:
+	extends B
+
+@reflect func shown() -> void:
+	print(A.new().n, " ", C.new().n)
+
+#> 1.4.1.1c: `@abstract` before a class within the file is about that class
+#> call shown()
+#>   made
+@abstract
+
+# Not yet the class.
+class Shape:
+	pass
+
+@reflect func shown() -> void:
+	print("made")
+
+#> 1.4.1.2a 1.4.1.2b: members of all kinds, several in a line, and `{` of an enum below its name
+#> call shown()
+#>   1 2 0
+"""A text."""
+var a := 1; var b := 2;
+enum Kind
+{
+	FIRST,
+	SECOND,
+}
+class Empty:
+	pass
+
+@reflect func shown() -> void:
+	print(a, " ", b, " ", Kind.FIRST)
+	"A text in a function."
+
+#> 1.1.2 1.2.2b3: a file can end without a line break, in a block and behind a comment
+#> call shown()
+#>   shown
+## A comment about the next member.
+### And one about nothing.
+@reflect func shown() -> void: # Behind the colon.
+	if true:
+		print("shown") # At the end.
+
+#> 1.4.1 1.4.1.1b: an annotation without arguments can have its brackets
+#> call shown()
+#>   shown
+@tool()
+extends Node
+
+@onready() var a := 1
+
+@reflect func shown() -> void:
+	print("shown")

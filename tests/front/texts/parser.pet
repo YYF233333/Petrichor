@@ -1,0 +1,201 @@
+var width: int = 1_
+var width = 0xFF.y
+var width = 1.5.y
+var width = 0x
+var width = 0b12
+var width = 99999999999999999999
+#---
+var title := "door
+#---
+var title := "\uD800"
+var title := "\q"
+var title := "\u12"
+#---
+func open() -> void:
+	print(1))
+#---
+func open() -> void:
+	print([1)
+#---
+var width := 1 § 2
+#---
+func open() -> int:
+	return 1 + \
+#---
+func open() -> int:
+	return 1 \  # wide
+#---
+func open() -> void:
+	pass
+	    pass
+#---
+func open() -> void:
+	if true:
+			pass
+		pass
+#---
+func open(wide: bool) -> void:
+	if wide:
+	pass
+#---
+func open(a: bool, b: bool) -> void:
+	if a: if b: print(1)
+	else: print(2)
+#---
+var for := 1
+#---
+func open() -> void:
+	print(class)
+#---
+func open(a: int, b: int) -> void:
+	print(a b)
+#---
+func open()
+#---
+func open() -> void:
+	"only a string"
+#---
+func open(f: Callable) -> void:
+	f()()
+#---
+var width: int := 1
+#---
+class Lock: pass
+#---
+"a string"; var width := 1
+#---
+var title := &r"door"
+#---
+func open(xs: Array) -> void:
+	print(...xs)
+#---
+var part := $
+#---
+var a := { "b": 1, c = 2 }
+#---
+var a := { 1 = 2 }
+#---
+var f: func(int)? = None
+#---
+func open() -> void:
+	@export var width := 1
+#---
+func open(n: int = 1, m: int) -> void: pass
+#---
+func open(...ns: Array[int], m: int) -> void: pass
+#---
+func open(...ns: Array[int] = []) -> void: pass
+#---
+func open() -> void:
+	lock(a = 1, 2)
+#---
+var f: (func(int = ..., int) -> void)? = None
+#---
+func open(xs: Array) -> void:
+	match xs:
+		[.., 1]: pass
+#---
+class_name Door
+class_name Gate
+#---
+extends Node
+extends Node2D
+#---
+var width := 1
+extends Node
+#---
+class Lock:
+	class_name Key
+#---
+class Lock:
+	pass
+@icon("res://door.svg")
+#---
+@warning_ignore("onready_export")
+class_name Door
+#---
+@export
+@warning_ignore_start("onready_export")
+var width := 1
+#---
+@warning_ignore()
+var width := 1
+#---
+@warning_ignore("onready_export")
+#---
+@onready static var width := 1
+#---
+@rpc var width := 1
+#---
+@abstract var width := 1
+#---
+@export func open() -> void: pass
+#---
+@tool class Lock:
+	pass
+#---
+@readonly var width := 1
+#---
+@unknown var width := 1
+#---
+@abstract func open() -> void: pass
+#---
+@abstract static func open() -> void
+#---
+static class Lock:
+	pass
+#---
+static async func open() -> void: pass
+async static func close() -> void: pass
+#---
+signal opened(by)
+#---
+enum Kind {}
+#---
+var width: int:
+	get: return 1
+	get: return 2
+#---
+var width: int:
+	async get: return 1
+#---
+struct Hit:
+	pub var damage: int
+#---
+struct Hit:
+	const DAMAGE := 1
+#---
+struct Hit:
+	static var damage := 1
+#---
+struct Hit:
+	var damage: int: get = read
+#---
+interface Lockable:
+	func lock() -> void: pass
+#---
+interface Lockable:
+	func lock(hard: bool = true) -> void
+#---
+func open(hard: bool = ...) -> void: pass
+#---
+interface Lockable:
+	var width: int = 1
+#---
+interface Lockable:
+	pub var width: int
+#---
+interface Lockable:
+	const WIDTH := 1
+#---
+var None := 1
+#---
+class Lock:
+	func key() -> void:
+		var f := super.key
+#---
+var f := (func())
+#---
+enum Kind { WOOD = 1, IRON(age: int) }
+#---
+enum { IRON(age: int) }

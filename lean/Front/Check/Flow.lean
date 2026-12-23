@@ -82,7 +82,7 @@ def Cx.readOrType (c : Cx) (n : UInt32) (on : Option UInt32) (own : Bool) : Step
       match ← look (.thing n) with
       | .type _ => return none
       | t =>
-        let some f ← Read.valueOf c n t own | nomatch ← Read.noValue c n t
+        let some f ← Read.valueOf c n t on own | nomatch ← Read.noValue c n t
         return some ⟨f.type, f.trace, f.load⟩)
     fun _ l xs vals => l.run c n (match on with | some _ => xs.head?.join | none => c.self) vals
 

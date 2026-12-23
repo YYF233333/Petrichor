@@ -1,0 +1,2 @@
+class_name CardQueue
+extends Queue[Ranked.Card]

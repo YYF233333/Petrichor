@@ -404,8 +404,8 @@ abbrev atPath : List Ty := [.builtin .nodePath]
 #guard keeps (ofThe Front.Word.Node Front.Word.get_owner [] (.option nodeTy) (wanted enemy)) [0] == [(0, .option nodeTy)]
 #guard [none, some enemy].map (fun t => (Builtin.owner t).1) == [.option nodeTy, enemy]
 #guard [unfit (Builtin.owner none).2, unfit (Builtin.owner (some enemy)).2, unfit (Builtin.nodeAt enemy "%Head/Cam"),
-  unfit (Builtin.parentAs enemy), unfit (Builtin.autoload "Game" enemy), unfit (Builtin.preloaded (.packedScene enemy) "res://e.tscn"),
-  unfit (Builtin.preloaded resource "res://e.tres")] == List.replicate 7 none
+  unfit (Builtin.parentAs enemy), unfit (Builtin.autoload "Game" enemy), unfit (Builtin.preloaded (Γ := []) (.packedScene enemy) "res://e.tscn"),
+  unfit (Builtin.preloaded (Γ := []) resource "res://e.tres")] == List.replicate 7 none
 #guard ((codeOf [.plain [nodeTy] _ (Builtin.nodeAt enemy "%Head/Cam")] 1).splitOn "node.get[Script3_7]](x_1, ^\"%Head/Cam\")").length == 2
 
 -- `node.shoot.rpc(3, "a")` and `rpc_id(1, 3, "a")`
@@ -422,6 +422,10 @@ abbrev atPath : List Ty := [.builtin .nodePath]
 #guard (Builtin.called Front.Word.load 1).flatMap (fun e => keeps (some e) [1]) == [(1, .option resource)]
 #guard (Builtin.called Front.Word.load 1 (wanted (.packedScene enemy))).flatMap (fun e => keeps (some e) [1]) ==
   [(1, .option (.packedScene enemy))]
+
+-- `control.position`, whose setter is not in the API; of what can be null, `null` is None.
+#guard [str, .variant, .option nodeTy, v2].flatMap (fun t => [unfit (Builtin.Host.readByName nodeTy "position" t),
+  unfit (Builtin.Host.writeByName nodeTy "position" t)]) == List.replicate 8 none
 
 -- A copy has the type of what is copied, where the flags keep the script.
 #guard keeps (ofThe Front.Word.Node Front.Word.duplicate [int] nodeTy (wanted enemy)) [1] == [(1, enemy)]

@@ -1,0 +1,64 @@
+# §6.5.2 item 2: an exported struct without a value yet, which the engine fills in field by field.
+extends Node
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+	var target: Node? = None
+
+static func rolled() -> float:
+	print("default speed")
+	return 1.5
+
+@export @late var shot: Shot:
+	set(v):
+		print("set ", v.damage)
+		shot = v
+
+@reflect func damage_of() -> void:
+	print(self.shot.damage)
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+
+@reflect func read(leaf: String) -> void:
+	print(get("shot/" + leaf))
+
+
+#> 6.5.2.2b 6.5.2.2c: the first field brings in the defaults, and the last one stores the whole
+#> needs Godot
+#> call write("damage", 5)
+#>   default speed
+#>   set 5
+#> call read("speed")
+#>   1.5
+#> call write("damage", 6)
+#>   set 6
+
+#> 6.5.2.2a 6.5.2.2c: until it is whole its fields can be read by name, and the struct cannot
+#> needs Godot
+#> call write("speed", 3.0)
+#> call read("speed")
+#>   3.0
+#> call read("damage")
+#>   <null>
+#> call damage_of()
+#>   ! SlotEmpty at `self.shot`
+#> call write("damage", 5)
+#>   set 5
+#> call read("speed")
+#>   3.0
+
+#> 6.5.2.2a: a value that does not fit takes nothing away
+#> needs Godot
+#> call write("speed", 3.0)
+#> call write("speed", null)
+#>   ! WriteRefused at `set("shot/" + leaf, value)`
+#> call write("speed", "text")
+#>   ! WriteRefused at `set("shot/" + leaf, value)`
+#> call read("speed")
+#>   3.0
+#> call write("damage", null)
+#>   ! WriteRefused at `set("shot/" + leaf, value)`
+#> call damage_of()
+#>   ! SlotEmpty at `self.shot`
