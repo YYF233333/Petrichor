@@ -4,7 +4,7 @@ A statement says in Lean what the spec says: a relation on types, a verifier of 
 
 ## Four readings
 
-A misreading gets through only if four readings of the spec share it. Each has an author of its own.
+A misreading that one reading makes can show where another reads differently. That needs an input that both were tried on, so four readings lower the risk and do not exclude it: two that share a wrong relation, and two that never met the input, let it through. Each reading has an author of its own.
 
 | Reading | Reads | Does not read |
 |---|---|---|

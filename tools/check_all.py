@@ -1,0 +1,197 @@
+"""Runs all checks on one state of the sources, and says later whether a commit has passed them.
+
+    python tools/check_all.py --godot EXE [--only STEP,...]
+    python tools/check_all.py --verify [COMMIT]
+
+A run writes to a folder of its own, build/check/<time>-<tree>: the log of each step, and at
+the end result.json with the exit code of each. It counts only for the sources that it began
+with: the tracked files are read into a git tree before and after, and a run during which they
+changed is worth nothing, whatever its steps say.
+
+--verify looks for a run on exactly the tree of COMMIT (HEAD without one) in which every step
+below ended with 0. A step that is missing, that failed or that came later into this list is
+named, and the exit code is 1. A push of the main line asks for it (skills/merge.md).
+
+What it does not say: anything of another platform (CI has Linux and macOS), of a release
+build, or of what a step itself skips. Each step prints that in its log.
+"""
+
+import argparse
+import concurrent.futures
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+RUNS = ROOT / "build" / "check"
+EXE = ".exe" if os.name == "nt" else ""
+INPUTS = "tests/compiler/syntax-inputs"
+PROJECTS = ";".join(f"{INPUTS}/{name}" + (f"={original}" if original else "") for name, original in (
+    ("deck", "thirdparty/deck_builder_tutorial"), ("fps", "thirdparty/starter-kit-fps"), ("ring", "thirdparty/ring"), ("project", "")))
+LIBRARY = {"win32": "petrichor_admit*.dll", "darwin": "*petrichor_admit*.dylib"}.get(sys.platform, "libpetrichor_admit*.so")
+
+PY = [sys.executable]
+FORMAT = [*PY, "src/exec/format_gen.py", "lean/CoreK/Syntax.lean", "lean/CoreK/Check.lean", "build/gen/exec/kformat.gen.h", "build/gen/exec/kformat.gen.cpp", "build/gen/lean"]
+# Stages, one after another. The steps of a stage run beside each other, those of an inner list in their order.
+STAGES = [
+    [["format", FORMAT], ["kinds", [*PY, "src/compiler/syntax/gen_lean_kinds.py"]], ["words", [*PY, "src/compiler/language_gen.py"]], ["rows", [*PY, "src/compiler/body/gen_library.py"]]],
+    [["lake", ["lake", "build"]]],
+    [["front-test", ["lean:front-test", "../build/front-samples"]], ["corek-test", ["lean:corek-test"]], ["coree-test", ["lean:coree-test"]],
+     ["fit-test", ["lean:fit-test"]], ["decl-test", ["lean:decl-test"]], ["modules", ["cd:lean", *PY, "../tools/check_lean_modules.py"]],
+     *([name, [*PY, f"tests/front/{name}.py"]] for name in ("coverage", "diagnostics", "parts")),
+     ["scons", ["scons", "-j6", "library", "lean_library", "case_reports", "compiler_tests", "build/gen/exec/fixtures.gen.inc"]]],
+    [[["compiler-tests", ["compiler-tests"]], ["syntax-check", ["lean:syntax-check", "../build/syntax-bytes"]], ["front-check", ["lean:front-check", "../build/front-facts"]]],
+     [["texts", [*PY, "tests/front/texts.py"]], ["index", [*PY, "tests/cases/index.py"]], ["cases", [*PY, "tests/cases/run.py"]],
+      ["mutants", [*PY, "tests/cases/run.py", "--mutants", "5"]], ["pairs", [*PY, "tests/cases/run.py", "--pairs", "40"]], ["godot", [*PY, "tests/exec/run.py", "GODOT"]]],
+     [["editor", [*PY, "tests/editor/run.py", "GODOT"]], ["editor-real", [*PY, "tests/editor/run.py", "GODOT", "--reports"]]],
+     ["library", [*PY, "tests/library/run.py", "GODOT"]], ["steps", [*PY, "tests/cases/steps.py", "GODOT"]]],
+]
+
+
+def steps_of(stages):
+    for item in stages:
+        if isinstance(item[0], str):
+            yield item
+        else:
+            yield from steps_of(item)
+
+
+STEPS = [name for name, _ in steps_of(STAGES)]
+
+
+def git(*args, **env):
+    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, encoding="utf-8", check=True, env={**os.environ, **env}).stdout.strip()
+
+
+def tree():
+    """The tree of the tracked files as they are on the disk."""
+    with tempfile.TemporaryDirectory() as folder:
+        index = str(pathlib.Path(folder, "index"))
+        git("read-tree", "HEAD", GIT_INDEX_FILE=index)
+        git("add", "-u", ".", GIT_INDEX_FILE=index)
+        return git("write-tree", GIT_INDEX_FILE=index)
+
+
+def tool(name):
+    if found := shutil.which(name):
+        return [found]
+    if name == "scons" and (script := pathlib.Path.home() / "scoop/apps/scons/current/scons.py").is_file():
+        return [sys.executable, str(script)]
+    if name == "lake":
+        version = (ROOT / "lean/lean-toolchain").read_text(encoding="utf-8").strip().replace("/", "--").replace(":", "---")
+        if (path := pathlib.Path.home() / f".elan/toolchains/{version}/bin/lake{EXE}").is_file():
+            return [str(path)]
+    raise SystemExit(f"{name} is not on the path")
+
+
+def run(step, folder, godot):
+    name, command = step
+    cwd, env = ROOT, dict(os.environ)
+    command = [godot if part == "GODOT" else part for part in command]
+    if command[0] == "cd:lean":
+        cwd, command = ROOT / "lean", command[1:]
+    elif command[0].startswith("lean:"):
+        cwd, command = ROOT / "lean", [str(ROOT / "lean/.lake/build/bin" / (command[0][5:] + EXE)), *command[1:]]
+    elif command[0] == "lake":
+        cwd, command = ROOT / "lean", [*tool("lake"), *command[1:]]
+    elif command[0] == "scons":
+        env.pop("TMPDIR", None)
+        command = [*tool("scons"), *command[1:]]
+    elif command[0] == "compiler-tests":
+        library = sorted((ROOT / "tests/exec/project/bin").glob(LIBRARY))
+        shutil.rmtree(ROOT / "build/syntax-bytes", ignore_errors=True)
+        env.update(PETRICHOR_SYNTAX_BYTES="build/syntax-bytes", PETRICHOR_LEAN_LIBRARY=str(library[0]) if library else "missing", PETRICHOR_FRONT_SAMPLES="build/front-samples",
+                   PETRICHOR_FRONT_FACTS="build/front-facts", PETRICHOR_FRONT_PROJECTS=PROJECTS)
+        command = [str(ROOT / "tests/compiler/bin" / ("compiler_tests" + EXE))]
+    started = time.time()
+    with open(folder / f"{name}.log", "wb") as log:
+        try:
+            code = subprocess.run(command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT).returncode
+        except OSError as problem:
+            log.write(str(problem).encode())
+            code = -1
+    print(f"{name}: {code} ({time.time() - started:.0f} s)", flush=True)
+    return name, code
+
+
+def chain(item, folder, godot):
+    return [run(item, folder, godot)] if isinstance(item[0], str) else [run(step, folder, godot) for step in item]
+
+
+def check(godot, only):
+    before, head = tree(), git("rev-parse", "HEAD")
+    folder = RUNS / f"{time.strftime('%m%d-%H%M%S')}-{before[:10]}"
+    folder.mkdir(parents=True)
+    for name in ("front-samples", "front-facts"):
+        (ROOT / "build" / name).mkdir(parents=True, exist_ok=True)
+    print(f"{folder.relative_to(ROOT).as_posix()}: tree {before[:10]}, on {head[:10]}", flush=True)
+    codes = {}
+    for stage in STAGES:
+        chosen = [[step for step in ([item] if isinstance(item[0], str) else item) if not only or step[0] in only] for item in stage]
+        with concurrent.futures.ThreadPoolExecutor(len(stage)) as threads:
+            for done in threads.map(lambda item: chain(item, folder, godot), [item for item in chosen if item]):
+                codes.update(done)
+        if any(codes.get(name) for name in ("format", "kinds", "words", "rows", "lake", "scons")):
+            break
+    after = tree()
+    # A new file that nobody has added is on this disk and in no commit.
+    strangers = git("ls-files", "--others", "--exclude-standard", "--", "src", "lean", "tests", "tools", "docs", ".github").split("\n")
+    result = {"tree": before, "tree at the end": after, "head": head, "not in git": [name for name in strangers if name], "steps": codes, "not run": [name for name in STEPS if name not in codes]}
+    unfinished = folder / "result.part"
+    unfinished.write_text(json.dumps(result, indent=1), encoding="utf-8")
+    unfinished.replace(folder / "result.json")
+    print("failed:", ", ".join(name for name, code in codes.items() if code) or "none")
+    print("not run:", ", ".join(result["not run"]) or "none")
+    if after != before:
+        print("worth nothing: these changed while it ran:", git("diff", "--name-only", before, after).replace("\n", ", "))
+    return problems(result, before)
+
+
+def problems(result, wanted):
+    """Why a run does not show that the tree passes: nothing, if it does."""
+    found = [] if result["tree"] == result["tree at the end"] == wanted else ["the sources changed while it ran"]
+    found += [f"not in git: {name}" for name in result.get("not in git", ["unknown, the result is of an older form"])]
+    codes = result["steps"]
+    return found + [f"{name} was not run" for name in STEPS if name not in codes] + [f"{name} failed" for name in STEPS if codes.get(name)]
+
+
+def verify(commit):
+    wanted = git("rev-parse", f"{commit}^{{tree}}")
+    runs = []
+    for path in sorted(RUNS.glob("*/result.json")):
+        result = json.loads(path.read_text(encoding="utf-8"))
+        if result["tree"] == wanted:
+            runs.append((path.parent.name, problems(result, wanted)))
+    if not runs:
+        print(f"{commit}: no run of tools/check_all.py on its tree {wanted[:10]}")
+        return 1
+    # A run of some steps takes nothing back that a full one has shown, unless one of them failed.
+    name, wrong = ([run for run in runs if not run[1] or any(why.endswith(" failed") for why in run[1])] or runs)[-1]
+    print(f"{commit}: {name}: " + ("; ".join(wrong) or "all steps passed"))
+    return 1 if wrong else 0
+
+
+def main():
+    options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    options.add_argument("--godot")
+    options.add_argument("--only", help="names of steps with commas; such a run never counts as a pass")
+    options.add_argument("--verify", nargs="?", const="HEAD", metavar="COMMIT")
+    given = options.parse_args()
+    if given.verify:
+        return verify(given.verify)
+    if not given.godot:
+        options.error("--godot EXE, the engine that the tests run in")
+    only = set(given.only.split(",")) if given.only else set()
+    if unknown := only - set(STEPS):
+        options.error(f"no such step: {', '.join(sorted(unknown))}; there are {', '.join(STEPS)}")
+    return 1 if check(given.godot, only) else 0
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.exit(main())

@@ -1,5 +1,11 @@
 #!/bin/sh
-# Tells what CI last found on the branch. The push goes on either way.
+# Tells what CI last found on the branch. A push to a main line needs a full run of
+# tools/check_all.py on exactly the tree that it pushes. `git push --no-verify` goes past it.
 command -v python >/dev/null 2>&1 || exit 0
-python tools/last_ci.py "$@"
-exit 0
+refs=$(cat)
+printf '%s\n' "$refs" | python tools/last_ci.py "$@"
+printf '%s\n' "$refs" | while read -r _ commit target _; do
+	case $target in
+	refs/heads/dev | refs/heads/main | refs/heads/rebuild-0.6) python tools/check_all.py --verify "$commit" || exit 1 ;;
+	esac
+done
