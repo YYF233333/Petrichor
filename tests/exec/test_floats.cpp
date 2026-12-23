@@ -19,8 +19,8 @@ using namespace petrichor::exec;
 
 class NoHost : public Host {
 public:
-	bool bind_storage(const Image &, uint32_t, StorageFns &, std::string &) override { return false; }
-	bool bind_request(const Image &, uint32_t, const std::vector<k::TyId> &, RequestFn &, std::string &) override { return false; }
+	bool bind_storage(const Image &, uint32_t, const Types &, StorageFns &, std::string &) override { return false; }
+	bool bind_request(const Image &, uint32_t, const Types &, RequestFn &, std::string &) override { return false; }
 };
 
 std::shared_ptr<const Image> load_unadmitted(const char *p_path, LoadError &r_error) {

@@ -6,6 +6,10 @@
 #include "ops/prims.gen.h"
 
 #include <godot_cpp/core/object.hpp>
+#include <godot_cpp/variant/vector2.hpp>
+#include <godot_cpp/variant/vector2i.hpp>
+
+#include <cstring>
 
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
 #error a bool that ptrcall takes or gives is the first byte of its slot
@@ -18,7 +22,10 @@ namespace petrichor {
 namespace {
 
 using exec::Slot;
+using exec::TypeRecord;
 using exec::ValueKind;
+
+static_assert(sizeof(Vector2) == exec::width::VECTOR2 * sizeof(Slot), "a Vector2 of two 32-bit floats");
 
 Object *object_of(Slot p_id) {
 	return p_id ? ObjectDB::get_instance(p_id) : nullptr;
@@ -28,10 +35,9 @@ Object *object_in(const Variant &p_value) {
 	return p_value.get_type() == Variant::OBJECT ? static_cast<Object *>(p_value) : nullptr;
 }
 
-// The name of a class without type arguments, or "".
-std::string class_name(const exec::Image &p_image, k::TyId p_type) {
-	const k::TyNode::Named *n = p_type < p_image.program().types.size() ? p_image.program().types[p_type].if_is<k::TyNode::Named>() : nullptr;
-	return n && n->args.empty() ? p_image.str(n->name) : std::string();
+// The class of a reference: of T?, which has its slots, T.
+const TypeRecord &class_of(const TypeRecord &p_type) {
+	return p_type.cases.empty() ? p_type : *p_type.cases[1].parts[0].type;
 }
 
 bool give_int(const Slot *p_slots, Variant &r_value) {
@@ -62,7 +68,7 @@ bool give_binding(const Slot *p_slots, Variant &r_value) {
 }
 
 // An int, or a float that is one: JSON.parse reads every number as a float.
-bool receive_int(const exec::Image &, k::TyId, const Variant &p_value, Slot *r_slots) {
+bool receive_int(const TypeRecord &, const Variant &p_value, Slot *r_slots) {
 	if (p_value.get_type() == Variant::INT) {
 		r_slots[0] = Slot(int64_t(p_value));
 		return true;
@@ -78,12 +84,12 @@ bool receive_int(const exec::Image &, k::TyId, const Variant &p_value, Slot *r_s
 	return pet_eq_int_float(r_slots[0], value);
 }
 
-bool receive_bool(const exec::Image &, k::TyId, const Variant &p_value, Slot *r_slots) {
+bool receive_bool(const TypeRecord &, const Variant &p_value, Slot *r_slots) {
 	r_slots[0] = p_value.get_type() == Variant::BOOL && bool(p_value);
 	return p_value.get_type() == Variant::BOOL;
 }
 
-bool receive_float(const exec::Image &, k::TyId, const Variant &p_value, Slot *r_slots) {
+bool receive_float(const TypeRecord &, const Variant &p_value, Slot *r_slots) {
 	if (p_value.get_type() == Variant::INT) {
 		r_slots[0] = ops::bits_of(pet_float_of_int(uint64_t(int64_t(p_value))));
 		return true;
@@ -96,10 +102,9 @@ bool receive_float(const exec::Image &, k::TyId, const Variant &p_value, Slot *r
 }
 
 // Of the declared class, which engine calls take as given.
-bool receive_object(const exec::Image &p_image, k::TyId p_type, const Variant &p_value, Slot *r_slots) {
+bool receive_object(const TypeRecord &p_type, const Variant &p_value, Slot *r_slots) {
 	const Object *o = object_in(p_value);
-	const std::string cls = class_name(p_image, p_type);
-	if (!o || (!cls.empty() && !o->is_class(godot_string(cls)))) {
+	if (!o || !o->is_class(godot_string(class_of(p_type).name))) {
 		return false;
 	}
 	r_slots[0] = uint64_t(o->get_instance_id());
@@ -109,14 +114,30 @@ bool receive_object(const exec::Image &p_image, k::TyId p_type, const Variant &p
 
 // A reference of a script's class takes the binding the object has now, which
 // must be of that class (spec §6.1.1).
-bool receive_binding(const exec::Image &p_image, k::TyId p_type, const Variant &p_value, Slot *r_slots) {
+bool receive_binding(const TypeRecord &p_type, const Variant &p_value, Slot *r_slots) {
 	const Object *o = object_in(p_value);
 	const PetInstance *instance = o ? PetInstance::of(o->get_instance_id()) : nullptr;
-	if (!instance || instance->script->cls != class_name(p_image, p_type)) {
+	if (!instance || instance->script->cls != class_of(p_type).name) {
 		return false;
 	}
 	r_slots[0] = instance->id;
 	r_slots[1] = instance->binding;
+	return true;
+}
+
+bool give_vector2(const Slot *p_slots, Variant &r_value) {
+	Vector2 value;
+	std::memcpy(&value, p_slots, sizeof(value));
+	r_value = value;
+	return true;
+}
+
+bool receive_vector2(const TypeRecord &, const Variant &p_value, Slot *r_slots) {
+	if (p_value.get_type() != Variant::VECTOR2 && p_value.get_type() != Variant::VECTOR2I) {
+		return false;
+	}
+	const Vector2 value = p_value.get_type() == Variant::VECTOR2 ? Vector2(p_value) : Vector2(Vector2i(p_value));
+	std::memcpy(r_slots, &value, sizeof(value));
 	return true;
 }
 
@@ -127,13 +148,14 @@ const Crossing CROSSINGS[] = {
 	{ ValueKind::FLOAT, Variant::FLOAT, "float", exec::width::FLOAT, true, give_float, receive_float },
 	{ ValueKind::OBJECT, Variant::OBJECT, nullptr, exec::width::OBJECT, false, give_object, receive_object },
 	{ ValueKind::BINDING, Variant::OBJECT, nullptr, exec::width::BINDING, false, give_binding, receive_binding },
+	{ ValueKind::ENGINE, Variant::VECTOR2, "Vector2", exec::width::VECTOR2, true, give_vector2, receive_vector2 },
 };
 
 } // namespace
 
-const Crossing *find_crossing(ValueKind p_kind) {
+const Crossing *find_crossing(const TypeRecord &p_type) {
 	for (const Crossing &c : CROSSINGS) {
-		if (c.kind == p_kind) {
+		if (c.kind == p_type.kind && (c.kind != ValueKind::ENGINE || c.type == p_type.engine)) {
 			return &c;
 		}
 	}

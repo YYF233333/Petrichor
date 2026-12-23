@@ -17,7 +17,10 @@
 #include <atomic>
 #include <cstring>
 #include <deque>
+#include <iterator>
 #include <mutex>
+#include <unordered_map>
+#include <utility>
 
 using namespace godot;
 
@@ -352,7 +355,10 @@ bool PetScript::read(std::string &r_error) {
 			methods.insert(StringName(godot_string(name.substr(bridge.size()))), i);
 		}
 	}
-	create = image->find_entry(cls + ".class.new");
+	create = image->find_entry(cls + ".class.attach");
+	if (const int32_t made = image->find_entry(cls + ".class.new"); create < 0 && made >= 0 && p.entries[uint32_t(made)].blocks[0].params.size() == 2) {
+		create = made;
+	}
 	if (create >= 0 && !enterable(uint32_t(create))) {
 		return false;
 	}
@@ -394,7 +400,42 @@ const Member *PetScript::member(const StringName &p_name) const {
 	return nullptr;
 }
 
-// The instance is the object's before C.class.new runs, so that its members are
+namespace {
+
+std::mutex scripts_mutex;
+// Of each image, one that a script had before it was loaded anew too, as its
+// code may still run.
+std::unordered_map<const exec::Image *, PetScript *> scripts;
+// Set while `make` attaches the script to its new object.
+thread_local bool making = false;
+
+} // namespace
+
+PetScript::~PetScript() {
+	std::lock_guard<std::mutex> lock(scripts_mutex);
+	for (auto it = scripts.begin(); it != scripts.end();) {
+		it = it->second == this ? scripts.erase(it) : std::next(it);
+	}
+}
+
+const PetInstance *PetScript::make(const exec::Image *p_image) {
+	Ref<PetScript> script;
+	{
+		std::lock_guard<std::mutex> lock(scripts_mutex);
+		const auto found = scripts.find(p_image);
+		script = found == scripts.end() ? Ref<PetScript>() : Ref<PetScript>(found->second);
+	}
+	Object *o = script.is_valid() ? static_cast<Object *>(ClassDB::instantiate(script->base)) : nullptr;
+	if (!o) {
+		return nullptr;
+	}
+	making = true;
+	o->set_script(script);
+	making = false;
+	return PetInstance::of(o->get_instance_id());
+}
+
+// The instance is the object's before C.class.attach runs, so that its members are
 // there to write, as modules/gdscript/gdscript.cpp:168 does (6b1d992).
 // Object::set_script stores the same pointer afterwards
 // (core/object/object.cpp:1068).
@@ -420,7 +461,7 @@ void *PetScript::_instance_create(Object *p_for_object) const {
 	}
 	void *bound = gdextension_interface::script_instance_create3(&INSTANCE_INFO, instance);
 	gdextension_interface::object_set_script_instance(p_for_object->_owner, bound);
-	if (create >= 0) {
+	if (create >= 0 && !std::exchange(making, false)) {
 		GDExtensionCallError error;
 		Runtime::get().call(*image, uint32_t(create), *instance, nullptr, 0, error);
 	}
@@ -478,8 +519,11 @@ bool PetScript::take_artifact(const uint8_t *p_data, size_t p_size, const String
 	if (!image || !read(why)) {
 		image = nullptr;
 		UtilityFunctions::push_error(vformat("%s does not load: %s", p_origin, godot_string(why)));
+		return false;
 	}
-	return image != nullptr;
+	std::lock_guard<std::mutex> lock(scripts_mutex);
+	scripts[image.get()] = this;
+	return true;
 }
 
 Ref<PetScript> PetScript::of_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin) {

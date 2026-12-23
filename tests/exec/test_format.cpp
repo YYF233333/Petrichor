@@ -16,11 +16,11 @@ using namespace petrichor::exec;
 // Binds every storage family and request to one that does nothing.
 class NullHost : public Host {
 public:
-	bool bind_storage(const Image &, uint32_t, StorageFns &r_fns, std::string &) override {
+	bool bind_storage(const Image &, uint32_t, const Types &, StorageFns &r_fns, std::string &) override {
 		r_fns = { [](Thread &, void *, const Slot *, Slot *) {}, [](Thread &, void *, const Slot *, Slot *) {}, [](Thread &, void *, const Slot *, const Slot *, Slot *) {}, nullptr };
 		return true;
 	}
-	bool bind_request(const Image &, uint32_t, const std::vector<k::TyId> &, RequestFn &r_fn, std::string &) override {
+	bool bind_request(const Image &, uint32_t, const Types &, RequestFn &r_fn, std::string &) override {
 		r_fn = { [](Thread &, void *, const Slot *, Slot *) { return 0u; }, nullptr };
 		return true;
 	}
