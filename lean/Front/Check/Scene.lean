@@ -248,13 +248,21 @@ inductive ByName where
   | script (d : DeclId) (e : Decl) (args : List View)
   | host (m : HostMember)
 
-/-- The member that the object has under `n`: its script's, or that of the class it really is. -/
+/-- What the host's classes of the object have under `n`. -/
+def hostMemberAt (c : NodeClass) (n : NameId) : J σ (Option HostMember) := do
+  let own := (← .fact (.hostMember (.cls (.engine c.native)) n)).map (·.2)
+  let some r := c.script | return own
+  match ← .fact (.hostMember (.cls r) n) with
+  | some (_, .unknown) => return own <|> some .unknown
+  | some (_, m) => return some m
+  | none => return own
+
+/-- The member that the object has under `n`: its script's, or that of the class it really is.
+`HostMember.unknown` if neither has one and it has a script that nobody knows the members of. -/
 def memberAt (c : NodeClass) (n : NameId) : J σ (Option ByName) := do
   if let some (d, _) ← ownClass c then
     if let some (.script m x args) ← inherited n (← walkBound) (.script d) [] then return some (.script m x args)
-  for r in c.script.toList ++ [.engine c.native] do
-    if let some (_, m) ← .fact (.hostMember (.cls r) n) then return some (.host m)
-  return none
+  return (← hostMemberAt c n).map .host
 
 /-- A property as the host sees it. -/
 inductive Property where
@@ -265,7 +273,10 @@ inductive Property where
   /-- A part that is not in the type before it. -/
   | lacks (n : NameId) (of : Ty)
   | host (m : HostMember)
+  /-- Neither the script nor the engine's class declares it. -/
+  | missing
   | unknown
+  deriving DecidableEq
 
 /-- The rest of a name through the fields of a struct. -/
 def slotIn (ds : List DeclId) (t : View) : List String → J σ Property
@@ -306,9 +317,54 @@ def slotAt (c : NodeClass) (key : String) : J σ Property := do
           return ← slotIn [m] (t.subst ((← paramsAt o).zip args)) rest
       own := some m
   let whole ← .fact (.name key)
-  for r in c.script.toList ++ [.engine c.native] do
-    if let some (_, m) ← .fact (.hostMember (.cls r) whole) then return .host m
-  return match own with | some m => .hidden n m | none => .unknown
+  if let some m ← hostMemberAt c whole then return .host m
+  return match own with | some m => .hidden n m | none => .missing
+
+/-- Names without a slash that nodes of the class take in C++, though ClassDB does not list them:
+those of older versions, or any name (engine 6b1d992, `X::_set` of each class X under scene/ and
+modules/). -/
+def unlisted : List (String × List String) :=
+  [("CSGBox3D", ["width", "height", "depth"]), ("GridMap", ["data", "baked_meshes"]),
+   ("MultiplayerSpawner", ["_spawnable_scene_count"]), ("TileMap", ["format", "cell_quadrant_size"]),
+   ("AnimatedSprite2D", ["frames"]), ("AnimatedSprite3D", ["frames"]), ("AudioListener2D", ["current"]),
+   ("AudioListener3D", ["current"]), ("PointLight2D", ["mode"]),
+   ("NavigationAgent2D", ["time_horizon", "target_location"]),
+   ("NavigationAgent3D", ["time_horizon", "target_location", "agent_height_offset"]),
+   ("NavigationLink2D", ["start_location", "end_location"]), ("NavigationLink3D", ["start_location", "end_location"]),
+   ("NavigationRegion2D", ["navpoly"]), ("NavigationRegion3D", ["navmesh"]),
+   ("TouchScreenButton", ["normal", "pressed"]),
+   ("Bone2D", ["auto_calculate_length_and_angle", "length", "bone_angle", "default_length"]),
+   ("Skeleton2D", ["modification_stack"]), ("PhysicalBone3D", ["bone_name"]), ("Decal", ["extents"]),
+   ("FogVolume", ["extents"]), ("GPUParticlesCollisionBox3D", ["extents"]),
+   ("GPUParticlesCollisionSDF3D", ["extents"]), ("GPUParticlesCollisionHeightField3D", ["extents"]),
+   ("GPUParticlesAttractorBox3D", ["extents"]), ("GPUParticlesAttractorVectorField3D", ["extents"]),
+   ("ReflectionProbe", ["extents"]), ("VoxelGI", ["extents"]),
+   ("GeometryInstance3D", ["use_in_baked_light", "use_dynamic_gi"]), ("AnimationMixer", ["libraries"]),
+   ("AnimationPlayer", ["method_call_mode", "playback_process_mode", "playback_active"]),
+   ("AnimationTree", ["process_callback"]), ("ItemList", ["items"]), ("PopupMenu", ["items"]),
+   ("Label", ["valign", "align"]), ("RichTextLabel", ["bbcode_text"]),
+   ("TextureRect", ["expand", "ignore_texture_size"]), ("InstancePlaceholder", []), ("MissingNode", []),
+   ("OpenXRCompositionLayer", [])]
+
+/-- The object may have the property `s`, though nothing declares it: a name with a slash is one that
+the engine makes for the single object, such as `theme_override_colors/font_color`, and code that
+answers for names can have any (§7.1.2). -/
+def mayHave (c : NodeClass) (s : String) : J σ Bool := do
+  if s.contains '/' then return true
+  if (← .fact (.hostClass (.engine c.native))).any (·.extension) then return true
+  for hook in ["_get", "_set"] do
+    if let some (.script ..) ← memberAt c (← .fact (.name hook)) then return true
+  for (cls, names) in unlisted do
+    if names.isEmpty || names.contains s then
+      if ← below [] (.cls (.engine c.native) []) (.cls (.engine (← .fact (.name cls))) []) then return true
+  return false
+
+/-- The file puts another script on the object, and with it `find` gives something else than in the
+scene inside. If it does not, a mistake about it is one of that scene, and has its error there. -/
+def changes {α : Type} [BEq α] (o : SavedObject) (find : NodeClass → J σ α) : J σ Bool := do
+  if !o.own then return false
+  let some was := o.was | return true
+  return (← find was) != (← find o.cls)
 
 /-! ## Scripts on objects -/
 
@@ -486,7 +542,7 @@ def given_6_6_1 (k : InFile) (at_ : Stand) (c : NodeClass) (key : String) (v : C
   | .hidden n d => .report ⟨.notByName n, at_, [.code (← placeOf d)]⟩
   | .lacks n t => .report ⟨.noMember n (some t), at_, []⟩
   | .host (.prop _ (some t) ..) => if let some why := engineMisfit t.ty v then .report ⟨why, at_, []⟩
-  | .host _ | .unknown => return
+  | .host _ | .unknown | .missing => return
 
 /-! ## Names of methods and signals -/
 
@@ -505,6 +561,33 @@ def openedBy : Nat → DeclId → Decl → List View → (seen : List DeclId := 
       openedBy k m' x' (args'.map (·.subst (ps.zip args))) (m :: seen)
     | some (.host _ (.method f)) => return if f.virtual && !f.static then some (.host f) else none
     | _ => return none
+
+/-- The method furthest up that `m` overrides, itself if it overrides none: where `@reflect` opens the name
+for all of them. -/
+def firstOf : Nat → DeclId → Decl → List View → (seen : List DeclId := []) → J σ (DeclId × List View)
+  | 0, m, _, args, _ => return (m, args)
+  | k + 1, m, x, args, seen => do
+    let (some c, some n) := (x.parent, x.name) | return (m, args)
+    if x.kind != .func || seen.contains m then return (m, args)
+    match ← aboveOf c n with
+    | some (.script m' x' args') =>
+      let ps ← paramsAt c
+      firstOf k m' x' (args'.map (·.subst (ps.zip args))) (m :: seen)
+    | _ => return (m, args)
+
+/-- What a call or a connection by the name `n` reaches on the object: a member of the host, or the
+declaration that decides whether the name is open, and whether it is. -/
+def reached (n : NameId) (c : NodeClass) : J σ (Option (HostMember ⊕ DeclId × Bool × List View)) := do
+  match ← memberAt c n with
+  | none => return none
+  | some (.host m) => return some (.inl m)
+  | some (.script m x args) =>
+    match ← openedBy (← walkBound) m x args with
+    | some (.script d _ as) => return some (.inr (d, true, as))
+    | some (.host f) => return some (.inl (.method f))
+    | _ =>
+      let (d, as) ← firstOf (← walkBound) m x args
+      return some (.inr (d, false, as))
 
 def Origin.least : Origin → Nat
   | .script _ e _ => (e.params.filter fun p => !p.optional && !p.rest).length
@@ -567,6 +650,7 @@ def method_7_1_2 (k : InFile) (at_ : Stand) (c : NodeClass) (n : NameId) (args :
       | some o => takes_7_1_2 k at_ n o there args
       | none => .report ⟨.notByName n, at_, there⟩
   | some (.host (.method f)) => takes_7_1_2 k at_ n (.host f) [] args
+  | some (.host .unknown) => return
   | _ => noMember k at_ c n
 
 /-- What the signal `n` of the object gives, or the report that there is none by this name. -/
@@ -585,6 +669,7 @@ def signalAt (k : InFile) (at_ : Stand) (c : NodeClass) (n : NameId) : J σ (Opt
         | none => .stop (.item (.type m (.param i)))
         | some t => return t.subst scope)
   | some (.host (.signal (.signal _ ts))) => return some ts
+  | some (.host .unknown) => return none
   | _ => lacking
 where
   lacking : J σ (Option (List View)) := do
@@ -607,17 +692,21 @@ arrives. -/
 def connection_7_1_2 (k : InFile) (file : UInt32) (i : Nat) (c : SavedConnection) : J σ Unit := do
   let some source := k.objects[c.source]? | return
   let signal ← .fact (.name c.signal)
-  -- Of an inner scene, it can only have become wrong by another script on one of the ends.
-  let stand (s : SavedSpot) : Option Stand :=
-    if c.own then some (.saved file s)
-    else ((c.target.toList ++ [c.source]).find? k.owns).map fun o => .saved file (.object (.ofNat o))
-  let some there := stand (.signal (.ofNat i)) | return
-  let some at_ := stand (.method (.ofNat i)) | return
+  let method ← .fact (.name c.method)
+  if !c.own then
+    let sends ← changes source (reached signal)
+    let gets ← match c.target.bind (k.objects[·]?) with
+      | some target => changes target (reached method)
+      | none => pure false
+    if !sends && !gets then return
+  let stand (s : SavedSpot) (ends : List Nat) : Option Stand :=
+    if c.own then some (.saved file s) else (ends.find? k.owns).map fun o => .saved file (.object (.ofNat o))
+  let some there := stand (.signal (.ofNat i)) ([c.source] ++ c.target.toList) | return
+  let some at_ := stand (.method (.ofNat i)) (c.target.toList ++ [c.source]) | return
   let gives ← signalAt k there source.cls signal
   let some target := c.target.bind (k.objects[·]?) |
     if k.whole && c.own then .report ⟨.noNode "", at_, []⟩
     return
-  let method ← .fact (.name c.method)
   match gives with
   | some ts =>
     match SavedConnection.passes c source.cls ts with
@@ -626,23 +715,29 @@ def connection_7_1_2 (k : InFile) (file : UInt32) (i : Nat) (c : SavedConnection
   | none => return
 
 /-- §7.1.2: what an animation or a synchronizer names. The first part of a path is a property of the
-object; each further one is a member of a value type, as far as the types go. -/
+object, which it has to have; each further one is a member of a value type, as far as the types go. -/
 def use_7_1_2 (k : InFile) (file : UInt32) (i : Nat) (u : SavedUse) : J σ Unit := do
   let some at_ := (if u.own then some (.saved file (.use (.ofNat i)))
     else (u.target.toList.find? k.owns).map fun o => .saved file (.object (.ofNat o)) : Option Stand) | return
   let some target := u.target.bind (k.objects[·]?) |
     if k.whole then .report ⟨.animationTarget, at_, []⟩
     return
+  let first :: rest := u.name.splitOn ":" | return
+  if !u.own then
+    let changed ← match u.kind with
+      | .property => changes target (slotAt · first)
+      | _ => do changes target (reached (← .fact (.name u.name)))
+    if !changed then return
   match u.kind with
   | .method => method_7_1_2 k at_ target.cls (← .fact (.name u.name)) (u.args.map .inr)
   | .signal => discard (signalAt k at_ target.cls (← .fact (.name u.name)))
   | .property =>
-    let first :: rest := u.name.splitOn ":" | return
     match ← slotAt target.cls first with
     | .value _ t => parts at_ t rest
     | .host (.prop get ..) => parts at_ get rest
     | .hidden n d => .report ⟨.notByName n, at_, [.code (← placeOf d)]⟩
     | .lacks n t => .report ⟨.noMember n (some t), at_, []⟩
+    | .missing => if !(← mayHave target.cls first) then noMember k at_ target.cls (← .fact (.name first))
     | .host _ | .unknown => return
 where
   parts (at_ : Stand) : View → List String → J σ Unit
@@ -672,11 +767,9 @@ def object (k : InFile) (file : UInt32) (s : Saved) (i : Nat) (o : SavedObject) 
         if o.own || o.placed || other.own then [relation_6_6_2_3 k at_ d p name other.cls] else []
       | _, _ => []
     .each <|
-      (o.given.filterMap fun x =>
-        -- A value that was right can be wrong for another script.
-        if x.own then some (given_6_6_1 k (.saved file (.given (.ofNat i) x.name)) o.cls x.name x.value)
-        else if o.own then some (given_6_6_1 k at_ o.cls x.name x.value)
-        else none) ++
+      (o.given.map fun x => do
+        if x.own then given_6_6_1 k (.saved file (.given (.ofNat i) x.name)) o.cls x.name x.value
+        else if ← changes o (slotAt · x.name) then given_6_6_1 k at_ o.cls x.name x.value) ++
       related .parent "parent" o.parent ++ related .owner "owner" o.owner ++
       (if i == 0 && isScene && s.role == .entry then [asRoot_6_6_2_3 at_ d] else []) ++
       -- A scene that others use may leave a value to them (§6.6.1).

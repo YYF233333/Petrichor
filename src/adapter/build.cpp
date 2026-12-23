@@ -65,6 +65,8 @@ std::shared_ptr<const snapshot::EngineApiTable> engine_table() {
 			cls.name = utf8(name);
 			cls.parent = utf8(db->get_parent_class(name));
 			cls.can_instantiate = db->can_instantiate(name);
+			const ClassDBSingleton::APIType api = db->class_get_api_type(name);
+			cls.is_extension = api == ClassDBSingleton::API_EXTENSION || api == ClassDBSingleton::API_EDITOR_EXTENSION;
 			for (const Variant &m : db->class_get_method_list(name, true)) {
 				const Dictionary info = m;
 				const int64_t flags = info.get("flags", 0);

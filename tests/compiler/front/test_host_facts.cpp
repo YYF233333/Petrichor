@@ -169,3 +169,64 @@ TEST_CASE("the methods of the engine that its API file does not tell in full") {
 	CHECK(method("Node", "_get").virtual_);
 	CHECK(method("Node", "_get").result == wire::View{ wire::View::Variant{} });
 }
+
+TEST_CASE("a script of another language has what the engine's class has, and more that nobody knows") {
+	FileBytes files = {
+		{ "actor.gd", "class_name Actor extends Node2D\n" },
+		{ "hero.gd", "extends Actor\n" },
+		{ "tool.gd", "extends \"hero.gd\"\n" },
+		{ "plain.gd", "var x\n" },
+		{ "one.gd", "extends \"two.gd\"\n" },
+		{ "two.gd", "extends \"one.gd\"\n" },
+		{ "below.gd", "extends \"one.gd\"\n" },
+		{ "code.cs", "" },
+		{ "own.pet", "class_name Own\n" },
+	};
+	ProjectFiles project(files, nullptr);
+	const auto number = [&](const char *p_name) { return project.tables().names.intern(p_name).index(); };
+	const auto engine = [&](const char *p_name) { return wire::ClassRef{ wire::ClassRef::Engine{ number(p_name) } }; };
+	const auto script = [&](const char *p_path) { return wire::ClassRef{ wire::ClassRef::Script{ { project.tables().paths.intern(std::string("res://") + p_path).index(), 0 } } }; };
+	const auto base = [&](const char *p_path) { return project.facts().parts().host->host_class(script(p_path)).value().base.value(); };
+	const auto depth = [&](const wire::ClassRef &p_class) { return project.facts().parts().host->host_class(p_class).value().depth; };
+	CHECK(base("actor.gd") == engine("Node2D"));
+	CHECK(base("hero.gd") == script("actor.gd"));
+	CHECK(base("tool.gd") == script("hero.gd"));
+	CHECK(base("plain.gd") == engine("RefCounted"));
+	// Of these only that they are objects: a circle, and a file of which nobody told anything.
+	CHECK(base("one.gd") == engine("Object"));
+	CHECK(base("two.gd") == engine("Object"));
+	CHECK(base("below.gd") == script("one.gd"));
+	CHECK(base("code.cs") == engine("Object"));
+	for (const char *path : { "actor.gd", "hero.gd", "tool.gd", "plain.gd", "one.gd", "two.gd", "below.gd", "code.cs" }) {
+		CAPTURE(path);
+		CHECK(depth(script(path)) == depth(base(path)) + 1);
+	}
+	CHECK_FALSE(project.facts().parts().host->host_class(script("own.pet")));
+	CHECK_FALSE(project.facts().parts().host->host_class(script("nowhere.gd")));
+
+	const auto member = [&](const wire::ClassRef &p_class, const char *p_name) {
+		return std::get<0>(project.facts().parts().host->member({ wire::HostRef::Cls{ p_class } }, number(p_name)));
+	};
+	REQUIRE(member(script("tool.gd"), "position"));
+	CHECK(member(script("tool.gd"), "position")->first == engine("Node2D"));
+	CHECK(member(script("tool.gd"), "position")->second.if_is<wire::HostMember::Prop>());
+	REQUIRE(member(script("tool.gd"), "swing"));
+	CHECK(member(script("tool.gd"), "swing")->first == script("tool.gd"));
+	CHECK(member(script("tool.gd"), "swing")->second.if_is<wire::HostMember::Unknown>());
+	CHECK_FALSE(member(engine("Node2D"), "swing"));
+
+	// Another base is a change for each class below it, and for no other.
+	files["actor.gd"] = "class_name Actor extends Node3D\n";
+	files.erase("plain.gd");
+	const ProjectFiles next(files, &project);
+	const auto since = [&](const char *p_path) { return next.facts().parts().host->since(script(p_path)); };
+	CHECK(next.facts().parts().host->host_class(script("actor.gd")).value().base == engine("Node3D"));
+	for (const char *path : { "actor.gd", "hero.gd", "tool.gd", "plain.gd" }) {
+		CAPTURE(path);
+		CHECK(since(path) == next.state().revision());
+	}
+	for (const char *path : { "one.gd", "two.gd", "below.gd", "code.cs" }) {
+		CAPTURE(path);
+		CHECK(since(path) < next.state().revision());
+	}
+}

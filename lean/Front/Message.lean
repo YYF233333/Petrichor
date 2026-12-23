@@ -72,7 +72,7 @@ def hostKind : Front.HostMember → Option String
   | .prop .. => some "a property"
   | .signal _ => some "a signal"
   | .const .. => some "a constant"
-  | .enum_ _ | .cls _ => none
+  | .enum_ _ | .cls _ | .unknown => none
 
 section
 variable (v : DeclView)
@@ -352,6 +352,7 @@ def Issue.text (v : DeclView) (d : DeclId) (also : List Stand) : Issue → Strin
     | none => s!"There is no type {nameOf v n} here."
   | .noMember n (some t) => s!"{typeOf v t} has no {nameOf v n}."
   | .noMember n none => s!"There is no {nameOf v n} in it."
+  | .unknownMember n c => s!"It is not known whether {typeOf v (.cls c [])} has {nameOf v n}."
   | .ambiguousMember n => s!"Several constraints have a different {nameOf v n}, so it is not clear which is meant."
   | .notPub n => s!"{nameOf v n} is not pub, so only the class that declares it can use it."
   | .noSelf => "There is no object here. Static functions, constants and the defaults of a struct's fields have no \"self\"."

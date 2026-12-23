@@ -281,6 +281,9 @@ private:
 			return;
 		}
 		if (p_node.script_setting != ScriptSetting::Inherited) {
+			if (live.cls_from != file_) {
+				live.script_inside = live.script;
+			}
 			live.script = std::nullopt;
 			live.cls_from = file_;
 			if (p_node.script_setting == ScriptSetting::Set) {

@@ -373,6 +373,10 @@ There is no "Key" in it.
          ^^
 "Node" has no "hp".
 
+    door.start()    # Door is a class of GDScript
+         ^^^^^
+It is not known whether "Door" has "start".
+
 ## ambiguous_member
 
     x.title()    # x: T, and T: Named & Sized

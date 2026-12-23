@@ -77,6 +77,7 @@ base::Fingerprint table_fingerprint(const std::vector<EngineClass> &p_classes) {
 		builder.add_string(engine_class.parent);
 		builder.add_u8(engine_class.can_instantiate);
 		builder.add_u8(engine_class.is_singleton);
+		builder.add_u8(engine_class.is_extension);
 		builder.add_u32(uint32_t(engine_class.methods.size()));
 		for (const EngineMethod &method : engine_class.methods) {
 			builder.add_string(method.name);

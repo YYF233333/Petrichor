@@ -369,6 +369,7 @@ def bodySamples (n : String → NameId) (c : String → DeclId) : List (String �
   let result : Ty := .result int string
   [("	print(«speeed»)", .undeclared (n "speeed")),
    ("	node.«hp» -= 1", .noMember (n "hp") (some node)),
+   ("	door.«start»()    # Door is a class of GDScript", .unknownMember (n "start") (.script (c "Door"))),
    ("	x.«title»()    # x: T, and T: Named & Sized", .ambiguousMember (n "title")),
    ("	door.«speed» = 2", .notPub (n "speed")),
    ("static func make() -> void: print(«speed»)", .noSelf),
