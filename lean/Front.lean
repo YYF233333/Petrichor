@@ -73,6 +73,7 @@ import Front.Check.Initial
 import Front.Check.Body
 import Front.Check.Brackets
 import Front.Check.Project
+import Front.Check.Unit
 import Front.Check.Entry
 import Front.Check.Lookup
 import Front.Check.Host
