@@ -1,7 +1,7 @@
 type Object = class
 storage rt.depth(): int ro
 request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
-request func.new.script.A.func.mix() enters script.A.func.mix { made(func(int, int =, ...int) -> int) }
+request func.static.script.A.func.mix() enters script.A.func.mix { made(func(int, int =, ...int) -> int) }
 request func.new.script.A.func.demo.as._0(func(int, int =, ...int) -> int, int) take [0] enters script.A.func.demo.as._0 { made(func(int) -> int) }
 request value.drop[func(int) -> int](func(int) -> int) take [0] yields releases { done() }
 request array.of[int](Seg[int]) take [0] { done(Array[int]) }
@@ -31,7 +31,7 @@ script.A.func.demo.as._0(ctx: Ctx, f: &func(int, int =, ...int) -> int, b1: int,
 
 script.A.func.demo(ctx: Ctx) -> (int) {
     let (g_0) = scope s_0 {
-        op[ask func.new.script.A.func.demo.as._0](op[ask func.new.script.A.func.mix]() @demo#func_8, 4) @demo#func_10
+        op[ask func.new.script.A.func.demo.as._0](op[ask func.static.script.A.func.mix]() @demo#func_8, 4) @demo#func_10
     } in
     return(scope s_1 {
         op[value](ctx, g_0, 10) @demo#func_16

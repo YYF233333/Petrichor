@@ -36,16 +36,6 @@ variable (c : Cx) (n : UInt32)
 /-- The call is right in itself, but this checker cannot do it yet. -/
 def missing {α : Type} (part : String) : Judge St α := Check.unwritten part (c.at_ n)
 
-/-- What the parameters of the function `d` take, at the arguments `args` for the scopes around
-it: those that have to be given, how many, and the tail. -/
-def takes (d : DeclId) (args : List View) : List Front.ParamDecl → Nat → Judge St (List View × Nat × Option View)
-  | [], _ => pure ([], 0, none)
-  | p :: ps, i => do
-    let t ← Read.typeAt d (.param i) args
-    if p.rest then return ([], 0, some (match t with | .array t => t | _ => .variant))
-    let (ts, least, rest) ← takes d args ps (i + 1)
-    return (t :: ts, if p.optional then 0 else least + 1, rest)
-
 /-- The function or method `d` of a script. `own`: nothing stands before its name, or `super`,
 which goes to the method itself. -/
 def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) : Judge St Callee := do
@@ -54,7 +44,7 @@ def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) :
   if super && !e.body then
     let some name := e.name | .stop (.syntax n)
     .refuse (.noBody name) (c.at_ n)
-  let (params, least, rest) ← takes d args e.params 0
+  let (params, least, rest) ← Read.takes d args e.params 0
   let result ← Read.typeAt d .result args
   let some p := e.parent | .stop (.syntax n)
   let some o ← decl? p | .stop (.syntax n)
@@ -122,7 +112,7 @@ def ofEntries (es : List Builtin.Entry) (on : Option Ty) (given : Nat) (alone : 
   | [], _ :: _ => .refuse (.argCount ((es.map (·.least)).foldl min given) none given) (c.at_ n)
   | es, _ =>
     -- What the arguments are for, as far as all agree.
-    let wants := (es.filter (!·.exact)).map fun e => Builtin.spread e.rest (e.params (known e)) given
+    let wants := (es.filter fun e => !e.exact && !e.bound).map fun e => Builtin.spread e.rest (e.params (known e)) given
     let params := (List.range given).map fun i => match wants.map (·[i]?) with
       | some t :: ts => if ts.all (· == some t) then t.unnamed else .void
       | _ => .void
@@ -168,7 +158,7 @@ def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (args : List Engine.
     | some (m, args) =>
       let some i ← decl? m | .stop (.syntax n)
       if !args.isEmpty then missing c n "calls"
-      let (params, least, rest) ← takes m args i.params 0
+      let (params, least, rest) ← Read.takes m args i.params 0
       return { target := .create k, params, least, rest, result }
   | .host (.cls (.engine k)) x (.method f) =>
     if let some e ← Engine.tried k x f then return ← ofEntries c n [e] none given
@@ -178,7 +168,8 @@ def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (args : List Engine.
   | .host (.builtin b) x (.method f) =>
     let name ← .fact (.text x)
     let of ← if f.static then pure (.builtin b) else Engine.receiver c on
-    let e := if of.ty = .builtin b then Builtin.Host.method b name f else Builtin.Host.onContainer of.ty b name f
+    let e := if of.ty = .builtin b then Builtin.Host.method b name f
+      else if of matches .func .. then Builtin.onFunction of.ty name f else Builtin.Host.onContainer of.ty b name f
     ofEntries c n e.toList (some of.ty) given
   | .global x (.utility f) => ofEntries c n (Builtin.Host.utility (← .fact (.text x)) f given).toList none given
   | .language x => match on with
@@ -356,12 +347,23 @@ def ofPacked (ss : List Shape) (ks : List Choice.Candidate) : List Choice.Candid
     | same => same
   | _ => ks
 
+/-- Where a function is wanted whose result nobody looks at, an async one goes to the signature for
+one, and any other to that for its result, which can be none (§3.4.1). -/
+def ofKind (c : Cx) (es : List Builtin.Entry) (ss : List Shape) : Judge St (List Builtin.Entry) := do
+  if !es.any (·.bound) then return es
+  match ss with
+  | .val m f@(.func true ..) _ :: _ =>
+    if !(← look (.trace m)).bound then .refuse (.mismatch f.ty (((es.filter (!·.bound)).flatMap (·.params [.void])).headD .void)) (c.at_ m)
+    return es.filter (·.bound)
+  | .val _ (.func false _ _ _ r) _ :: _ => return (es.filter (!·.bound)).map (·.at_ [r.ty])
+  | _ => return (es.filter (!·.bound)).map (·.at_ [.void])
+
 /-- The call of the one of these signatures that takes the arguments best, at the types that they
 tell. `on` is the node of the value before the dot, the first operand of each. -/
 def among (c : Cx) (n : UInt32) (on : Option UInt32) (args : List UInt32) (es : Judge St (List Builtin.Entry)) : Step :=
   Step.parts n (on.toList ++ args) (α := Operator.Ready)
     (fun ss => do
-      let es ← es
+      let es ← ofKind c (← es) (ss.drop on.toList.length)
       let recv ← match on with
         | some on => (some ·.ty) <$> look (.type on)
         | none => pure none

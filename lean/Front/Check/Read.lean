@@ -100,6 +100,9 @@ inductive Load : View → Type where
   | field {t : View} (S : Ty) (x : NameId) : Load t
   | case {t : View} (tag : NameId) : Load t
   | signal {t : View} (s : DeclId) (C : Ty) : Load t
+  /-- The function `d` itself, which `way` reaches: with an `R`, a method of it. -/
+  | function {t : View} (d : DeclId) (s : Rows.Sig) : Load t
+  | method {t : View} (d c : DeclId) (C : Ty) (s : Rows.Sig) : Load t
   | autoload {t : View} (name : NameId) : Load t
   /-- What the language or the engine has, with nothing before the dot, or with an `R`. -/
   | free {t : View} (f : Form [] t.ty) : Load t
@@ -131,6 +134,16 @@ def typeAt (d : DeclId) (p : Front.Part) (args : List View) : Judge St View := d
   match ← .item (.type d p) with
   | none => .stop (.item (.type d p))
   | some t => if args.isEmpty then return t else return t.subst ((← paramsAt d).zip args)
+
+/-- What the parameters of the function `d` take, at the arguments `args` for the scopes around
+it: those that have to be given, how many, and the tail. -/
+def takes (d : DeclId) (args : List View) : List Front.ParamDecl → Nat → Judge St (List View × Nat × Option View)
+  | [], _ => pure ([], 0, none)
+  | p :: ps, i => do
+    let t ← typeAt d (.param i) args
+    if p.rest then return ([], 0, some (match t with | .array t => t | _ => .variant))
+    let (ts, least, rest) ← takes d args ps (i + 1)
+    return (t :: ts, if p.optional then 0 else least + 1, rest)
 
 /-- The value of the member `d` of a script. `own`: the name stands alone, or behind `self`. -/
 def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (own : Bool) : Judge St (Option Found) := do
@@ -212,6 +225,29 @@ def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (own : Bool) 
   | .key _ => Check.unwritten "calls" (c.at_ n)
   | .type _ | .new _ | .singleton _ | .global .. => return none
 
+/-! ## A function as a value (§3.3 point 3) -/
+
+/-- The function `d` of a script, at the arguments `args` for the scopes around it. -/
+def function (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List View) : Judge St Found := do
+  if e.async then Check.unwritten "tasks" (c.at_ n)
+  if !args.isEmpty || !e.typeParams.isEmpty then Check.unwritten "calls" (c.at_ n)
+  let (params, least, rest) ← takes d args e.params 0
+  let result ← typeAt d .result args
+  let some p := e.parent | .stop (.syntax n)
+  let some o ← decl? p | .stop (.syntax n)
+  let (req, opt) := (params.take least, params.drop least)
+  let s : Rows.Sig := { req := req.map TyN.ty, opt := opt.map TyN.ty, rest := rest.map TyN.ty, result := result.ty }
+  let type := View.mkFunc false req opt rest result
+  if e.static then
+    -- Who calls the value does not know the class, which has to be initialized first (§5.2.1).
+    if !(o.kind matches .struct_) then if !(← around c.site.decl).contains p then Check.unwritten "classes" (c.at_ n)
+    return { type, load := .function d s }
+  match o.kind with
+  -- A value keeps what it was taken from (§4.2.3 point 2), so it is made by an entry of its own.
+  | .struct_ => Check.unwritten "functions" (c.at_ n)
+  | .iface => return { type, load := .method d p (.iface p []) s }
+  | _ => return { type, load := .method d p (.cls (.script p) []) s }
+
 /-! ## The name of an enum
 
 It is a type, and as a value a read-only dictionary of its cases, by their names in the order of
@@ -267,6 +303,24 @@ where
       (.seq (Builtin.of1 (Library.dict_freeze · _ E) (.arg 0)) (.arg 0))
     some (.keep (.row (Library.dict_new · _ E) .nil) made)
 
+/-- What `t` is as a value though it has none of its own: a function, or an enum. In front of
+arguments it is what the call goes to. -/
+def asValue (c : Cx) (n : UInt32) (t : Thing) (next : List Link) : Judge St (Option Found) := do
+  match next with
+  | .call .. :: _ | .typeArgs .. :: _ => return none
+  | _ => match t with
+    | .decl d args => match ← decl? d with
+      | some e => if e.kind == .func then some <$> function c n d e args else return none
+      | none => return none
+    | .host (.cls (.engine k)) x (.method f) =>
+      if f.static then Check.unwritten "functions" (c.at_ n)
+      let (req, opt) := f.params.partition (·.default.isNone)
+      let type := View.mkFunc false (req.map (·.type)) (opt.map (·.type)) f.rest f.result
+      return some { type, load := .of (Builtin.Host.asValue k x type.ty) }
+    | .host _ _ (.method _) | .global _ (.utility _) | .language _ => Check.unwritten "functions" (c.at_ n)
+    | .new _ => Check.unwritten "classes" (c.at_ n)
+    | t => table t next
+
 /-! ## Its code -/
 
 /-- A local that has its value: the flow keeps what it is called now. -/
@@ -300,10 +354,10 @@ def Load.run (c : Cx) (n : UInt32) (on : Option Any) (vals : Array (Option Any))
     | none => pure none
   | t, .case tag => some <$> (Rows.make [] t.ty (c.N.field tag)).run c.N .nil (c.loc n)
   | t, .signal s C => on.mapM fun on => do
-    let ⟨_, on⟩ ← Rows.place c.N C false (c.loc n) on
-    match on.checked (Rows.receiver c.N C) with
-    | some on => (Rows.signal s C t.ty c.N).run c.N (.cons on .nil) (c.loc n)
-    | none => return nothing t.ty
+    (Rows.signal s C t.ty c.N).run c.N (.cons (← Rows.asReceiver c.N C false (c.loc n) on) .nil) (c.loc n)
+  | t, .function d s => some <$> (Rows.function d .entry s t.ty c.N).run c.N .nil (c.loc n) "f"
+  | t, .method d p C s => on.mapM fun on => do
+    (Rows.method d p C s t.ty c.N).run c.N (.cons (← Rows.asReceiver c.N C false (c.loc n) on) .nil) (c.loc n) "f"
   | t, .autoload x => some <$> (request (r := t.ty) c.N (.num `autoload x.toNat) [] [] { fails := true, tag := "ok" }
       (text := fun _ => s!"autoload.{c.N.field x}")).run c.N .nil (c.loc n)
   | _, .free f => some <$> f.run c.N (c.loc n) .nil
@@ -320,9 +374,7 @@ def Load.run (c : Cx) (n : UInt32) (on : Option Any) (vals : Array (Option Any))
 /-- What `t` is where a value is wanted and it is none. -/
 def noValue (c : Cx) (n : UInt32) (t : Thing) : Judge St Empty := do
   match t with
-  | .decl d _ => match ← decl? d with
-    | some { kind := .func, .. } => Check.unwritten "functions" (c.at_ n)
-    | _ => .refuse .noValue (c.at_ n)
+  | .decl .. => .refuse .noValue (c.at_ n)
   | .type (.decl d []) => match ← decl? d with
     -- A class is its script (§2.3.7).
     | some { kind := .cls, .. } => Check.unwritten "classes" (c.at_ n)
@@ -343,7 +395,7 @@ def step (c : Cx) (n : UInt32) (on : Option UInt32) (own : Bool) (next : List Li
       let t ← look (.thing n)
       match ← valueOf c n t on own with
       | some f => return some ⟨f.type, f.trace, f.load⟩
-      | none => match ← table t next with
+      | none => match ← asValue c n t next with
         | some f => return some ⟨f.type, f.trace, f.load⟩
         | none => if next.isEmpty then nomatch ← noValue c n t else return none)
     fun _ l xs vals => l.run c n (match on with | some _ => xs.head?.join | none => c.self) vals
@@ -371,7 +423,16 @@ def member (c : Cx) (n base : UInt32) (thing : Bool) (x : NameId) : Step :=
         if !isTable then return ← static c.site n t x
       | .global _ (.enum_ _) => Check.unwritten "names" (c.at_ n)
       | _ => pure ()
-    Check.member c.site n (← look (.type base)) x
+    let on ← look (.type base)
+    let m ← Check.member c.site n on x
+    if let (.func _ req opt rest _, .host ..) := (on, m) then handedOver (← .fact (.text x)) on.ty ((req ++ opt ++ rest.toList).map TyN.ty)
+    return m
+where
+  /-- The function goes to the engine, which can hold it only if it can hold what goes through it.
+  `call_deferred` drops the result. -/
+  handedOver (name : String) (f : Ty) (ps : List Ty) : Judge St Unit :=
+    .each <| (if name = "call_deferred" then ps else [f]).map fun t =>
+      .demand (Front.mayHave c.Δ .native t) (Front.mayHave_no · ·) (.lacks t .native) ⟨c.site.piece, .name n⟩
 
 /-- `self` as a value. -/
 def self (c : Cx) (n : UInt32) : Step :=

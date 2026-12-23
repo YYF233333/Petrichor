@@ -117,11 +117,11 @@
 3.3.2 | overloads of the engine | the row chosen | - | static | -
 3.3.3 | obj.m as a value | ask | func.method.script.C.self.m | form | -
 3.3.3 | x.unwrap, arr.append as a value | func.new of an adapter entry, the receiver captured | func.new.script.C.func.f | form | closure.e
-3.3.3 | C.m, C.new as a value | func.new of the entry, nothing captured | func.new.script.C.func.f | form | bind.e
+3.3.3 | C.m, C.new as a value | func.static of the entry | func.static.script.C.func.f | form | bind.e
 3.3.4 | f.bind(b) | func.new of an adapter entry with f and b captured | func.new.script.C.func.f, value | form | bind.e
 3.3.5 | lambda | func.new of its entry with copies captured | func.new.script.C.func.f, value.copy | form | closure.e
 3.4.1 | connect, disconnect, is_connected, emit | ask | signal.connect, signal.disconnect, signal.connected, signal.emit | row | -
-3.4.1 | connect of an async method | ask, with the receiver | signal.connect_async | row | -
+3.4.1 | connect of an async method | ask; the function knows its receiver | signal.connect_async | row | -
 3.4.2 | calling an async function | ask; the started task is the result | task.start.script.C.func.f | runs | body-counter.e
 3.4.2 | t.cancel(), t.detach(), t.settled() | ask | task.cancel, task.detach, task.settled | row | body-counter.e
 3.4.2 | Task.delay, Task.of, Task.any, Task.all | ask; tasks go in as view Task | task.delay, task.of, task.any, task.all | row | -
@@ -183,7 +183,7 @@
 4.2.2.2 | the binding | references of bound classes; the precondition of each slot | rt.binding_live.script.C | runs | view-binding.e
 4.2.3.1 | identity of a method value | made by the request; compared by handle.same | func.method.script.C.self.m, handle.same | form | -
 4.2.3.2 | a value's method as a function | a new identity each time | func.new.script.C.func.f | form | -
-4.2.3.3 | identity of static methods and C.new | func.new without captures gives one identity for one entry | func.new.script.C.func.f | form | bind.e
+4.2.3.3 | identity of static methods and C.new | func.static gives one identity for one entry | func.static.script.C.func.f | form | bind.e
 4.2.3.4 | identity of closures and bind | a new identity each time | func.new.script.C.func.f | form | closure.e
 4.3.1.1 | temporaries | scope | - | runs | scopes.e
 4.3.1.1 | a temporary as an argument | let in the scope of the statement; the call takes a copy where its release can be seen | value.copy | row | temp-arg.e

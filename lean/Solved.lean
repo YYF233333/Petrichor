@@ -34,6 +34,7 @@ import Problems.Table.Flow
 import Problems.Table.Calls
 import Problems.Table.Engine
 import Problems.Table.ByName
+import Problems.Table.Function
 import Problems.Table.Operators
 import Problems.Table.Builtin
 

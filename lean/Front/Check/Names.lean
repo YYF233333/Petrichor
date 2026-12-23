@@ -494,6 +494,13 @@ def member (p : Site) (at_ : UInt32) (t : View) (n : NameId) : J σ Thing := do
     match ← .fact (.hostMember bare n) with
     | some (_, .method f) => return .host bare n (.method f)
     | _ => language
+  | .func async .. =>
+    if Builtin.hasMethod t.ty n then return .language n
+    -- The others are those of the `Callable` that a synchronous one is handed over as (§3.3 point 1).
+    if async then lacks
+    match ← .fact (.hostMember (.builtin .bareCallable) n) with
+    | some (_, .method f) => return .host (.builtin .bareCallable) n (.method f)
+    | _ => lacks
   | t =>
     -- `scene.instantiate()` knows the root that the engine's method does not.
     if t matches .packedScene _ then if Builtin.hasMethod t.ty n then return .language n
