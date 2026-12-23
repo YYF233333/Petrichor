@@ -280,15 +280,13 @@ def structs : Setting := setting (holding [array (.array (.struct_ (class_ 9) []
 /-! ## What the outside may not do -/
 
 def lawful (s : Setting) (acts : List Act) : Bool := s.legal (s.course acts)
-/-- The outside answers the older request first. -/
-def older : Act := .wait 0 .done id
 #guard [
   -- An object that is counted, one that is gone, and one whose property the engine is just giving (§6.2.3b1, §6.2.3b2).
   (coloured, [.enter (.free (o 0 true))]), (unit, [free, free]),
   (ranked, [call "ranked" [h 0, o 0], .at_ "get 0.process_priority" free]),
   -- A script of another class of the engine, on an object that is gone, and one whose `_init` asks for something.
   (coloured, [.enter (.script (o 0 true) (some (class_ 5)))]), (unit, [free, script none]), (coloured, [.enter (.script (o 0 true) (some (class_ 2)))]),
-  -- To go on with a wait where it is told something, and to say how it lets go.
+  -- To answer what nobody asked, and to say how it lets go.
   (nothing_, [call "deep", .at_ "d" (wakes 0)]), (numbers, [.enter (.release [h 0])]),
   -- The class of an object, and whether it is there, change by an entry and not by writing.
   (unit, [.enter (.step none (.call "deep" [])) fun r => { r with objects := r.objects.map (·.map ({ · with alive := false })) }]),
