@@ -1,0 +1,211 @@
+# §3.7 for the checker: what a variable is known to be, and where that ends.
+# `wants_int` and `wants_two` take a variable only while it is just that.
+
+struct Part:
+	var size: int? = 1
+	var other: int? = 1
+
+class Holder:
+	var size: int? = 1
+	var part: Part = Part()
+	const FIXED: int? = 1
+
+func wants_int(x: int) -> void:
+	pass
+
+func wants_optional(x: int?) -> void:
+	pass
+
+func changes() -> void:
+	pass
+
+
+#> 3.7.1.2a 3.7.1.2c: each side of a test knows what the test showed, and no more
+func sides(x: int?, y: int?, on: bool) -> void:
+	if x != None:
+		wants_int(x)
+	else:
+		wants_int(x)  #! mismatch at `x`
+	if None == x:
+		return
+	wants_int(x)
+	if y != None or on:
+		wants_int(y)  #! mismatch at `y`
+	if y != None and on:
+		wants_int(y)
+	else:
+		wants_int(y)  #! mismatch at `y`
+	if not (y == None or on):
+		wants_int(y)
+	if y == None or y > 0:
+		pass
+	var z := y if y != None else 0
+	wants_int(z)
+
+
+#> 3.7.1.2c: a conditional expression as a condition joins its sides
+func conditional(x: int?, y: int?, on: bool) -> void:
+	if x != None if on else x != None:
+		wants_int(x)
+	if x != None if on else y != None:
+		wants_int(x)  #! mismatch at `x`
+
+
+#> 3.7.1.2c: `assert` shows nothing to what follows
+func asserted(x: int?) -> void:
+	assert(x != None)
+	wants_int(x)  #! mismatch at `x`
+
+
+#> 3.7.1.4a: a member, an item and what a function gives are not known the second time
+func others(h: Holder, xs: Array[int?], d: Dictionary[String, int?]) -> void:
+	if h.size != None:
+		wants_int(h.size)  #! mismatch at `h.size`
+	if xs[0] != None:
+		wants_int(xs[0])  #! mismatch at `xs[0]`
+	if d["a"] != None:
+		wants_int(d["a"])  #! mismatch at `d["a"]`
+	if h.part.size != None:
+		wants_int(h.part.size)  #! mismatch at `h.part.size`
+	var size := h.size
+	if size != None:
+		changes()
+		wants_int(size)
+
+
+#> 3.7.1 3.7.1.4b: a field of a local struct is known, until it or the whole is written
+func fields(p: Part) -> void:
+	if p.size == None or p.other == None:
+		return
+	wants_int(p.size)
+	p.other = None
+	wants_int(p.size)
+	wants_int(p.other)  #! mismatch at `p.other`
+	p = Part()
+	wants_int(p.size)  #! mismatch at `p.size`
+
+
+#> 3.7.1.4b: a new value ends it, also if the value is sure to be there
+func written(x: int?) -> void:
+	if x != None:
+		x = 2
+		wants_int(x)  #! mismatch at `x`
+	if x != None:
+		x += 1
+		wants_int(x)  #! mismatch at `x`
+
+
+#> 3.7.1.5a 3.7.1.5c: ways that meet keep what both knew, ways that end do not count
+func meet(x: int??, on: bool) -> void:
+	if on:
+		if x == None or x == None:
+			return
+		wants_int(x)
+	else:
+		if x == None:
+			return
+	wants_optional(x)
+	wants_int(x)  #! mismatch at `x`
+
+func ends(x: int?, on: bool) -> void:
+	while on:
+		if x == None:
+			break
+		wants_int(x)
+	wants_int(x)  #! mismatch at `x`
+	for i in 3:
+		if x == None:
+			continue
+		wants_int(x)
+
+
+class Base extends Node:
+	var kind := 1
+
+class Left extends Base:
+	var only_left := 1
+
+class Right extends Base:
+	pass
+
+
+#> 3.7.1.2b: `is` makes it the class tested, or keeps what is known already
+func tested(n: Node, b: Base, maybe: Base?, l: Left) -> void:
+	if n is Base:
+		print(n.kind)
+	if n is not Base:
+		return
+	print(n.kind)
+	if maybe is Left:
+		print(maybe.only_left)
+	else:
+		print(maybe.kind)  #! no_member at `kind`
+	if l is Base:
+		print(l.only_left)
+	if b is Left and b.only_left > 0:
+		pass
+	if b is not Left or b.only_left > 0:
+		pass
+	if b is Left or b.kind > 0:
+		print(b.only_left)  #! no_member at `only_left`
+
+
+#> 3.7.1.5d: two classes that meet become one of them that holds both, or what was written
+func classes_meet(n: Node) -> void:
+	if n is Base or n is Left:
+		print(n.kind)
+	if n is Left or n is Right:
+		print(n.kind)  #! no_member at `kind`
+
+
+#> 3.7.2 3.7.1.4b: in a loop, what a later round changes is not known in the first
+func loops(x: int?, y: int?, n: int) -> void:
+	if x == None or y == None:
+		return
+	for i in n:
+		wants_int(x)
+		wants_int(y)  #! mismatch at `y`
+		if i > 3:
+			y = None
+	wants_int(x)
+	wants_int(y)  #! mismatch at `y`
+
+func inner_loops(x: int?, n: int) -> void:
+	if x == None:
+		return
+	for i in n:
+		for j in n:
+			wants_int(x)  #! mismatch at `x`
+		x = None
+
+func ends_round(x: int?, n: int) -> void:
+	if x == None:
+		return
+	for i in n:
+		wants_int(x)
+		if i > 3:
+			x = None
+			break
+
+
+#> 3.3.5b 3.7.1.2a: a lambda knows what was known where it was made
+func lambdas(x: int?) -> void:
+	var early := func(): wants_int(x)  #! mismatch at `x`
+	if x == None:
+		return
+	var late := func(): wants_int(x)
+	x = None
+	late.call()
+
+
+#> 3.8.1b 3.8.1a: a pattern takes a layer off only where it writes `Some`, a guard shows what it tests
+func patterns(x: int??, y: int?) -> void:
+	match x:
+		None: pass
+		var a: wants_optional(a)  #! mismatch at `(a)`
+	match x:
+		Some(var a): wants_optional(a)
+		None: pass
+	match y:
+		var a when a != None: wants_int(a)
+		var a: wants_int(a)  #! mismatch at `(a)`

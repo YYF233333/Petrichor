@@ -1,0 +1,131 @@
+# §2.3 items 5 to 7 for the checker: names of types, and what is none.
+
+class Stack[T]:
+	var items: Array[T] = []
+
+struct Point:
+	var x: int = 0
+
+enum Kind { A, B }
+
+enum Load { Nothing, Filled(n: int) }
+
+const Ints = Stack[int]
+const Stacked = Stack
+const Maybe = int?
+const P = Point
+const L = Load
+const First = Kind.A
+
+
+#> 2.3.7f3 2.3.5b 2.7.2.5: only classes of this language and plain enums have a value by their name
+func without_value() -> void:
+	print(P)  #! no_value at `P`
+	print(Point)  #! no_value at `Point`
+	print(L)  #! no_value at `L`
+	print(Ints)  #! no_value at `Ints`
+	print(Maybe)  #! no_value at `Maybe`
+	print(Node)  #! no_value at `Node`
+	var all := [Node, Node2D]  #! no_value at `Node`  #! no_value at `Node2D`
+
+
+#> 2.3.3c 2.3.7c 2.3.7d: a value is not found where a type stands, and a path that ends at one is no type
+func not_types(a: First) -> void:  #! undeclared at `First`
+	var b: Kind.A  #! not_type at `Kind.A`
+
+
+#> 2.7.2.1a 2.7.2.2 2.7.2.6a 2.7.2.6b: as many type arguments as there are parameters
+func how_many() -> void:
+	var a: Stacked  #! type_args at `Stacked`
+	var b: Stack[int, int]  #! type_args at `Stack[int, int]`
+	var c: Ints[int]  #! type_args at `[int]`
+	var d: Point[int]  #! type_args at `Point[int]`
+	var e: Stacked[int]
+
+
+#> 2.7.2.1c: a type argument is a type
+func not_a_type_argument() -> void:
+	var a: Array[First]  #! undeclared at `First`
+
+
+#> 2.3.3c: a name that is nowhere is no type in a class's header either
+class NoBase extends Nowhere:  #! undeclared at `Nowhere`
+	pass
+class ValueForBase extends amount:  #! undeclared at `amount`
+	var amount := 1
+class NoArgument extends Stack[Nowhere]:  #! undeclared at `Nowhere`
+	pass
+class NoInterface implements Nowhere:  #! undeclared at `Nowhere`
+	pass
+func no_bound[T: Nowhere](x: T) -> void:  #! undeclared at `Nowhere`
+	pass
+
+
+#> 2.3.7j: an alias does not lead back to itself
+const Round = Other  #! cycle at `Round`
+const Other = Round  #! cycle at `Other`
+
+
+#> 2.3.7i: an alias means the same in the head of its class and inside it
+class Old:
+	class Kindred:
+		pass
+
+class Kindred extends Old:
+	pass
+
+class Heir extends A:
+	const A = Kindred  #! two_meanings at `A`
+
+
+#> 2.3.6e 2.3.6f: a type parameter shares its name with a parameter, but not with a type beside it
+func named[T](x: T, T: int) -> T:
+	return x
+
+class Twice[T, U, T]:  #! duplicate at `T]`
+	pass
+
+class Clash[T]:
+	class T:  #! duplicate at `T`
+		pass
+
+class HasType:
+	class U:
+		pass
+
+class ClashAbove[U] extends HasType:  #! duplicate at `U`
+	pass
+
+
+#> 2.7.3.3b 2.3.6d: a type within a generic one is another for every type argument
+class Cache[X]:
+	class Entry:
+		var held: X? = None
+
+func entries() -> void:
+	var a: Cache[int].Entry = Cache[int].Entry.new()
+	var b: Cache[int].Entry = Cache[String].Entry.new()  #! mismatch at `Cache[String].Entry.new()`
+	var c: Cache.Entry  #! type_args at `Cache.Entry`
+
+
+#> 2.7.2.4a 2.7.2.4b 3.3.3b: a generic function is a value once its type arguments are known
+func same[X](x: X) -> X:
+	return x
+
+func as_value() -> void:
+	var a := same  #! needs_type_args at `same`
+	var b := same[int]
+	var c: func(String) -> String = same
+	b.call("a")  #! mismatch at `"a"`
+	c.call("a")
+
+
+#> 2.7.1.1b: what has no type parameters of its own uses those around it
+class Uses[X]:
+	signal given(x: X)
+	const Several = Array[X]
+
+	func _init(first: X) -> void:
+		var all: Several = [first]
+		var f := func(x: X) -> X: return x
+		given.emit(f.call(all[0]))

@@ -1,0 +1,112 @@
+# §2.2 item 4: which accessor runs, and what goes past it.
+
+class Lamp:
+	var level: int = 1:
+		get = read_level
+	var wish: int = 1:
+		set = write_wish
+	static var count: int = 1:
+		get:
+			print("get count")
+			return count
+		set(v):
+			print("set count ", v)
+			count = v
+
+	func read_level() -> int:
+		print("read")
+		return level
+
+	func write_wish(v: int, extra: int = 100) -> void:
+		print("write ", v)
+		wish = v + extra
+
+	static func through_class() -> int:
+		Lamp.count += 1
+		return count
+
+class Dimmer extends Lamp:
+	var twice: int:
+		get:
+			return level * 2
+
+	func read_level() -> int:
+		return super.read_level() + 10
+
+
+#> 2.2.4a: a direction without an accessor goes straight to the stored value
+#> call one_direction()
+#>   read
+#>   5
+#>   write 7
+#>   107
+@reflect func one_direction() -> void:
+	var l := Lamp.new()
+	l.level = 5
+	print(l.level)
+	l.wish = 7
+	print(l.wish)
+
+
+#> 2.2.4c: an accessor called as a method is still the accessor
+#> call called_directly()
+#>   read
+#>   1
+#>   write 1
+#>   3
+@reflect func called_directly() -> void:
+	var l := Lamp.new()
+	print(l.read_level())
+	l.write_wish(1, 2)
+	print(l.wish)
+
+
+#> 2.2.4c 2.6.3.3c: the base's accessor reaches the stored value also through `super`
+#> call through_super()
+#>   read
+#>   11
+#>   read
+#>   22
+@reflect func through_super() -> void:
+	var d := Dimmer.new()
+	print(d.level)
+	print(d.twice)
+
+
+#> 2.2.4c: a static property has the same rules
+#> call static_property()
+#>   get count
+#>   set count 2
+#>   get count
+#>   2
+@reflect func static_property() -> void:
+	print(Lamp.through_class())
+
+
+interface HasLevel:
+	var level: int
+
+class Wall implements HasLevel:
+	pub var level: int = 1:
+		get:
+			print("wall get")
+			return level
+		set(v):
+			print("wall set ", v)
+			level = v
+
+class Floor implements HasLevel:
+	pub var level: int = 2
+
+
+#> 2.6.3.4a: a property of an interface is the property of the class
+#> call by_interface()
+#>   wall get
+#>   wall set 6
+#>   wall get
+#>   6
+#>   7
+@reflect func by_interface() -> void:
+	for h: HasLevel in [Wall.new(), Floor.new()]:
+		h.level += 5
+		print(h.level)

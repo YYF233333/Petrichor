@@ -1,0 +1,17 @@
+# §1.1.1: a file with a mark of its encoding in front and CR LF at the ends of its lines.
+const TEXT := "a
+b"
+
+
+#> 1.1.1 1.3.2e 1.3.2g1: a text keeps the CR of its line, and behind `\` the LF alone
+#> written with CR LF
+#> call shown()
+#>   true
+#>   true
+#>   3
+@reflect func shown() -> void:
+	print(TEXT == "a\r\nb")
+	print("a\
+b" == "a\nb")
+	print(1 + \
+		2)

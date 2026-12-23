@@ -1,0 +1,14 @@
+@parent(Node2D)
+class_name Tower
+extends Node2D
+
+#> 2.5d 6.6.2.3: `@parent` gives the parent its type, by each way that asks for one
+func above() -> void:
+	node_2d(get_parent())
+	node_2d($"..")
+	node_2d(get_node(".."))
+	node_2d(get_node_or_null(".."))  #! mismatch at `get_node_or_null("..")`
+	node_2d(owner)  #! mismatch at `owner`
+
+func node_2d(n: Node2D) -> void:
+	pass

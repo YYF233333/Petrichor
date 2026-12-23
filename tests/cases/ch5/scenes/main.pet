@@ -1,0 +1,22 @@
+# §5.1.2 and §6.6.3: what a scene gives to a member and what the code has to give.
+
+const FILLED := preload("filled.tscn")
+const EMPTY := preload("empty.tscn")
+const ENEMY := preload("enemy.tscn")
+
+
+#> 5.1.2.2d2 6.6.3.1b: a scene that is known is asked for what it stores
+func known(at: Node2D) -> void:
+	FILLED.instantiate()
+	EMPTY.instantiate()  #! missing_fields at `()`
+	EMPTY.instantiate(rank = Guard.Rank.LOW)
+	ENEMY.instantiate()  #! missing_fields at `()`
+	ENEMY.instantiate(target = at)
+
+
+#> 5.1.2.2d2b 6.6.3.1b: of one that is not known, only what no scene can store is missing for certain
+func not_known(guard: PackedScene[Guard], enemy: PackedScene[Enemy], any: PackedScene, at: Node2D) -> void:
+	guard.instantiate()
+	enemy.instantiate()  #! missing_fields at `()`
+	enemy.instantiate(target = at)
+	any.instantiate()

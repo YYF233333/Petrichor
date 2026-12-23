@@ -1,0 +1,8 @@
+@owner(Unit)
+class_name Part
+extends Node2D
+
+#> 6.6.2.3a 6.6.2.3c: `@owner` gives the property its type, the method gives any node or none
+func whose() -> int:
+	var loose: Unit = get_owner()  #! mismatch at `get_owner()`
+	return owner.speed

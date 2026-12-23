@@ -1,0 +1,72 @@
+# §6.6.2 item 2 and §6.6.3 item 2: a path that the checker knows, and what is there when it is used.
+# The host makes its object from the script alone, so it has no child at first.
+extends Node
+
+func put(node: Node) -> void:
+	node.name = "Title"
+	add_child(node)
+
+
+#> 6.6.2.2d: `get_node_or_null` gives `None` where nothing is, and fails where something else is
+#> needs Godot
+#> call or_none()
+#>   nothing
+#>   a label
+#>   ! NodeMissing at `get_node_or_null("Title")`
+@reflect func or_none() -> void:
+	look()
+	var label := Label.new()
+	put(label)
+	look()
+	label.free()
+	put(Timer.new())
+	look()
+
+func look() -> void:
+	var title := get_node_or_null("Title")
+	print("nothing" if title == None else "a label")
+
+
+#> 6.6.2.2d: `$` fails in both cases
+#> needs Godot
+#> call nothing_there()
+#>   ! NodeMissing at `$Title`
+#> call other_there()
+#>   ! NodeMissing at `$Title`
+@reflect func nothing_there() -> void:
+	text_of_title()
+
+@reflect func other_there() -> void:
+	put(Timer.new())
+	text_of_title()
+
+func text_of_title() -> void:
+	print($Title.text)
+
+
+#> 6.6.3.2b: a file that turns out to be something else is an error of its `load`
+#> needs Godot
+#> call other_resource()
+#>   true
+#>   ! ResourceType at `load("res://board.tscn")`
+@reflect func other_resource() -> void:
+	print(board() != None)
+	var other := Resource.new()
+	other.take_over_path("res://board.tscn")
+	print(board() != None)
+
+func board() -> PackedScene?:
+	return load("res://board.tscn")
+
+
+#> 6.6.3.2d: a resource that asks for itself while it is loaded would wait for ever
+#> needs Godot
+#> call waits_for_itself()
+#>   ! LoadCycle at `load("res://circle.tres")`
+#>   after
+@reflect func waits_for_itself() -> void:
+	begin("res://circle.tres")
+	print("after")
+
+func begin(path: String) -> void:
+	load(path)

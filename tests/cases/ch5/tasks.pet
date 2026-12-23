@@ -1,0 +1,301 @@
+# §5.3.1 and §5.3.2: when a task runs, to whom it belongs, and what happens when that ends.
+
+signal go(value: int)
+
+var kept: Task[void]? = None
+
+@reflect func emit_go(value: int) -> void:
+	go.emit(value)
+	print("emitted")
+
+async func wait(name: String) -> int:
+	var held := Item.new(name)
+	print(name, " starts")
+	var value := await go
+	print(name, " got ", value)
+	return value * 10
+
+async func fail(zero: int) -> int:
+	print("failing")
+	return 1 / zero
+
+
+#> 5.3.1 5.3.1b 5.3.1a1: a call runs the function up to its first wait; what the host's call leaves behind is stopped
+#> call left_behind()
+#>   a starts
+#>   after
+#>   drop a
+#> call emit_go(1)
+#>   emitted
+@reflect func left_behind() -> void:
+	var t := wait("a")
+	print("after")
+
+
+#> 5.3.1c1: a detached task goes on
+#> call detached()
+#>   a starts
+#>   after
+#> call emit_go(1)
+#>   a got 1
+#>   drop a
+#>   emitted
+@reflect func detached() -> void:
+	wait("a").detach()
+	print("after")
+
+
+#> 5.3.1a1 5.3.2.2a 4.3.1.2e: a function called on the way keeps no task, the host's call stops them before it releases its own
+#> call through_helper()
+#>   a starts
+#>   drop helper
+#>   after
+#>   drop a
+#>   drop own
+@reflect func through_helper() -> void:
+	var own := Item.new("own")
+	start_in_helper()
+	print("after")
+
+func start_in_helper() -> void:
+	var h := Item.new("helper")
+	var t := wait("a")
+
+
+#> 5.3.4.1 5.3.2.2c: whoever waits goes on when the task has released what it held
+#> call awaited()
+#>   parent starts
+#>   a starts
+#> call emit_go(2)
+#>   a got 2
+#>   drop a
+#>   parent has 20
+#>   drop parent
+#>   emitted
+@reflect func awaited() -> void:
+	parent().detach()
+
+async func parent() -> void:
+	var held := Item.new("parent")
+	print("parent starts")
+	print("parent has ", await wait("a"))
+
+
+#> 4.1.1.1a 4.3.1.1b: what is evaluated before a wait stays, what follows comes after it
+#> call wait_in_expression()
+#>   left
+#>   a starts
+#> call emit_go(1)
+#>   a got 1
+#>   drop a
+#>   right
+#>   111
+#>   drop t
+#>   emitted
+@reflect func wait_in_expression() -> void:
+	sum().detach()
+
+func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+async func sum() -> void:
+	print(say("left", len(Item.new("t").name)) + await wait("a") + say("right", 100))
+
+
+#> 5.3.2 5.3.2.1a 5.3.2.2b: stopping a task stops those below it, each child before its parent, the older child first
+#> call tree()
+#>   a starts
+#>   b starts
+#>   c starts
+#>   stopping
+#>   drop a
+#>   drop inner
+#>   drop b
+#>   drop c
+#>   drop root
+#>   stopped
+@reflect func tree() -> void:
+	var top := root()
+	print("stopping")
+	top.cancel()
+	print("stopped")
+
+async func root() -> void:
+	var held := Item.new("root")
+	var one := middle()
+	var b := wait("b")
+	var c := wait("c")
+	await go
+
+async func middle() -> void:
+	var held := Item.new("inner")
+	await wait("a")
+
+
+#> 5.3.1a2 5.3.2.2a 5.3.3a: a task that returns stops the tasks it leaves unfinished, then hands over its value
+#> call returns_early()
+#>   a starts
+#>   returning
+#>   drop a
+#>   drop own
+#>   5
+@reflect func returns_early() -> void:
+	show_result().detach()
+
+async func show_result() -> void:
+	print(await with_unfinished())
+
+async func with_unfinished() -> int:
+	var own := Item.new("own")
+	var t := wait("a")
+	return say("returning", 5)
+
+
+#> 5.3.1b: a task that fails at once is still a task, and the caller goes on
+#> call fails_at_once()
+#>   failing
+#>   ! IntDivByZero at `1 / zero`
+#>   after
+@reflect func fails_at_once() -> void:
+	var t := fail(0)
+	print("after")
+
+
+#> 5.3.4.1 5.3.2.2c: waiting for a task that failed fails, without a second report
+#> call awaits_failed()
+#>   failing
+#>   ! IntDivByZero at `1 / zero`
+#>   before
+#>   drop own
+@reflect func awaits_failed() -> void:
+	await_failed().detach()
+
+async func await_failed() -> void:
+	var own := Item.new("own")
+	var t := fail(0)
+	print("before")
+	print("not reached ", await t)
+
+
+#> 5.3.2.2c: a task fails with a child that failed, although it never waited for it
+#> call child_failed()
+#>   failing
+#>   ! IntDivByZero at `1 / zero`
+#>   goes on
+#> call child_failed_detached()
+#>   failing
+#>   ! IntDivByZero at `1 / zero`
+#>   goes on
+#>   5
+@reflect func child_failed() -> void:
+	show_parent(false).detach()
+
+@reflect func child_failed_detached() -> void:
+	show_parent(true).detach()
+
+async func show_parent(let_go: bool) -> void:
+	print(await parent_of_failed(let_go))
+
+async func parent_of_failed(let_go: bool) -> int:
+	var t := fail(0)
+	if let_go:
+		t.detach()
+	return say("goes on", 5)
+
+
+#> 5.3.1b 4.1.1.1b1: the arguments of an async call are the caller's, its defaults the task's
+#> call argument_fails()
+#>   ! IntDivByZero at `1 % zero`
+#> call default_fails()
+#>   default
+#>   ! IntDivByZero at `2 % zero`
+#>   after
+@reflect func argument_fails() -> void:
+	var zero := 0
+	var t := with_default(1 % zero)
+	print("not reached")
+
+@reflect func default_fails() -> void:
+	var t := with_default(1)
+	print("after")
+
+async func with_default(a: int, b: int = bad_default(0)) -> void:
+	print("not reached")
+
+func bad_default(zero: int) -> int:
+	print("default")
+	return 2 % zero
+
+
+#> 5.3.1d1 5.3.1c1: the object that a task was detached to may stop it, another one may not
+#> call keep()
+#>   a starts
+#> call stop_kept()
+#>   drop a
+#>   stopped
+#>   stopped
+#> call keep()
+#>   a starts
+#> call stop_as_other()
+#>   ! TaskNotOwner at `t.cancel()`
+@reflect func keep() -> void:
+	var t := wait_void()
+	t.detach()
+	kept = t
+
+async func wait_void() -> void:
+	await wait("a")
+
+@reflect func stop_kept() -> void:
+	kept.unwrap().cancel()
+	print("stopped")
+	kept.unwrap().cancel()
+	print("stopped")
+
+@reflect func stop_as_other() -> void:
+	Other.new().stop(kept.unwrap())
+
+class Other:
+	func stop(t: Task[void]) -> void:
+		t.cancel()
+
+
+#> 5.3.1c1: a task is handed over once
+#> call twice()
+#>   a starts
+#>   ! TaskNotOwner at `handed.detach()`
+@reflect func twice() -> void:
+	var t := wait("a")
+	hand_over(t)
+	hand_over(t)
+
+func hand_over(handed: Task[int]) -> void:
+	handed.detach()
+
+
+#> 5.3.2.1b: a task that stops itself runs no further than the call that did it, not even in a function it has called
+#> call stop_from_within()
+#>   waiting
+#> call emit_go(1)
+#>   stopping
+#>   drop helper
+#>   drop own
+#>   emitted
+@reflect func stop_from_within() -> void:
+	var t := stops_itself()
+	t.detach()
+	kept = t
+
+async func stops_itself() -> void:
+	var own := Item.new("own")
+	print("waiting")
+	await go
+	stop_helper()
+	print("not reached")
+
+func stop_helper() -> void:
+	var h := Item.new("helper")
+	print("stopping")
+	kept.unwrap().cancel()
+	print("not reached")
