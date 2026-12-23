@@ -25,6 +25,11 @@ local infixr:60 " ≫ " => Step.seq
 /-- The value of `self` for the code of an entry, which has it as an operand (§4.3.1 point 3). -/
 def Cx.withSelf (c : Cx) : W Cx := do
   if !c.site.self then return c
+  -- A struct is a value, which its method borrows (§2.1.2 point 3).
+  if let .struct_ .. := c.view then
+    let i ← c.N.id c.view.ty
+    let x ← modifyGet (·.freshLent "self" i)
+    return { c with self := some ⟨c.view.ty, .ofVar c.view.ty x i⟩, kept := i }
   let t := Rows.receiver c.N c.view.ty
   let i ← c.N.id t
   let x ← modifyGet (·.fresh "self" i)

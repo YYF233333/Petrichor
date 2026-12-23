@@ -84,14 +84,16 @@ def onRest (self ps : List Ty) (result : Ty) (form : (Γ : List Ty) → Form Γ 
 
 def object : Ty := .cls (.engine Front.Word.Object) []
 
-/-- `x` as a `t`, without a copy. What has no holding, as a `Node`, cannot be lent: seen as an `Object`
-it is a new value, whose holding is of nothing (08 §8.2.1). -/
+/-- `x` as a `t`, without a copy: a borrow of it, `op[view &T](x)`. What has no holding, as a `Node`,
+cannot be lent: seen as an `Object` it is a new value, whose holding is of nothing (08 §8.2.1). -/
 def seenAs {s : Ty} (t : Ty) (loads : Bool) (N : Names) : Row [s] t :=
   let owns := N.owns s
-  { name := `view, lent := [0], loads := owns && loads, part := owns && !loads, op := fun _ r => pure (.view r)
-    pack := if owns then some fun loc es => pure (es.map fun e => .op .borrow [e] loc) else none }
+  { name := `view, lent := [0], loads := owns && loads, part := owns && !loads
+    op := fun _ r => do
+      if !owns then return .view r
+      modifyGet fun w => let (b, tables) := w.tables.type (.borrow r) {}; (.view b, { w with tables }) }
 
-/-- The value, seen as a `t` and only lent, so nothing is copied: `op[view T](op[borrow](x))`.
+/-- The value, seen as a `t` and only lent, so nothing is copied.
 Whoever asks for it knows that its type goes up to `t`. -/
 def lentAs {Γ : List Ty} {s : Ty} (t : Ty) (x : Form Γ s) : Form Γ t :=
   of1 (seenAs t true) x

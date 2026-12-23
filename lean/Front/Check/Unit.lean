@@ -22,6 +22,8 @@ open Front (DeclView Decl DeclKind BodyId ParamDecl)
 structure Making where
   code    : Emit.Writer := {}
   entries : Array DraftEntry := #[]
+  /-- Which entry a class of the file puts into which slot. -/
+  impls   : Array Impl := #[]
   /-- What keeps the file from having a program, and in which declaration. -/
   because : List (String × DeclId) := []
 
@@ -76,9 +78,9 @@ def needsStart (c : DeclId) : Bool := (chain v c).any (hasStart v)
 
 /-- Runs `m` on the tables of all, and leaves them. -/
 def write {α : Type} (m : W α) : M α := modifyGet fun s =>
-  let { code := { tables, builtins, numbers, .. }, entries, because } := s
+  let { code := { tables, builtins, numbers, .. }, entries, impls, because } := s
   let (a, code) := m { tables, builtins, numbers }
-  (a, { code, entries, because })
+  (a, { code, entries, impls, because })
 
 /-- The entry whose code is in the writer. Its first `count` variables are the operands. -/
 def finished (name : String) (count : Nat) (result : Ty) : W DraftEntry := do
@@ -122,22 +124,27 @@ def made (name : String) (ts : List (String × Ty)) (result : Ty) (m : List Any 
 /-- The entry that `m` makes of the code of the body `b`. What the check of it reports, an error or a
 part that is not written yet, keeps the file from having a program. -/
 def body (b : BodyId) (t : b.role.Tree) (m : W DraftEntry) (front : W Unit := pure ()) : M Unit :=
-  modify fun { code := { tables, builtins, numbers, .. }, entries, because } =>
+  modify fun { code := { tables, builtins, numbers, .. }, entries, impls, because } =>
     match runBody v N b t { tables, builtins, numbers } front with
     | { code, reports, .. } =>
       let (e, code) := m code
       let why := (reports.filter (·.isError)).reverse.map fun d => (match d.issue with | .internal part => part | i => i.code, b.owner)
-      { code, entries := entries.push e, because := because ++ why }
+      { code, entries := entries.push e, impls, because := because ++ why }
 
 /-! ## Functions and initial values -/
 
 /-- The type of `self` in the code of the class `c`, as its entries take it. -/
-def selfOf (c : DeclId) : Ty := Rows.receiver N (.cls (.script c) [])
+def selfIn (c : DeclId) : Ty := Rows.receiver N (.cls (.script c) [])
+
+/-- The type of `self` in the code of the class or struct `c`, as its entries take it. -/
+def selfOf (c : DeclId) : Ty := match v.decl? c with
+  | some { kind := .struct_, .. } => .struct_ c []
+  | _ => selfIn N c
 
 /-- The default of the parameter `i` of the function `d`, as an entry that borrows the parameters
 before it. -/
 def given (c d : DeclId) (e : Decl) (s : Rows.Sig) (i : Nat) (t : Syntax.Expr) : M Unit := do
-  let recv := if e.static then none else some (selfOf N c)
+  let recv := if e.static then none else some (selfOf v N c)
   let some r := (s.req ++ s.opt)[i]? | without "a type with an error" d
   let before := (s.req ++ s.opt).take i
   let _ ← write (Rows.contract d (.part (.num `given i)) recv { req := before, result := r } N)
@@ -205,7 +212,7 @@ def function (c d : DeclId) (e : Decl) (t : Syntax.Block) : M Unit := do
   if e.async then return ← without "async" d
   if s.rest.isSome then return ← without "any number of arguments" d
   if !isPlain v d then return ← without "type parameters" d
-  let recv := if e.static then none else some (selfOf N c)
+  let recv := if e.static then none else some (selfOf v N c)
   let _ ← write (Rows.contract d .entry recv s N)
   let name := N.row (Rows.key `func d)
   let count := 1 + recv.toList.length + s.req.length
@@ -216,7 +223,7 @@ def function (c d : DeclId) (e : Decl) (t : Syntax.Block) : M Unit := do
 /-- The initial value of a variable or a constant of `c`, as an entry that gives it. -/
 def initial (c d : DeclId) (t : Syntax.Expr) : M Unit := do
   let some r := type? v d .value | without "a type with an error" d
-  let recv := if hasSelf v d then some (selfOf N c) else none
+  let recv := if hasSelf v d then some (selfOf v N c) else none
   let _ ← write (Rows.contract d .default recv { req := [], result := r } N)
   body v N ⟨d, .init⟩ t (finished N (N.row (Rows.key `default d)) (1 + recv.toList.length) r)
 
@@ -245,9 +252,9 @@ def isMarked (e : Decl) (name : String) : Bool := e.annotations.contains (v.fact
 /-- Its variables get their first values, in the order of the source: all but those with `@late`, which
 stay empty, and those with `@onready`, which wait for the node (§5.1.1). -/
 def fields (c : DeclId) : M Unit := do
-  let _ ← write (Rows.contract c (.part `fields) (some (selfOf N c)) { req := [], result := .void } N)
+  let _ ← write (Rows.contract c (.part `fields) (some (selfOf v N c)) { req := [], result := .void } N)
   let C : Ty := .cls (.script c) []
-  made N (N.row (Rows.key `fields c)) [("self", selfOf N c)] .void fun xs => do
+  made N (N.row (Rows.key `fields c)) [("self", selfOf v N c)] .void fun xs => do
     let some self := xs.head? | return none
     for (x, e) in members v c do
       if e.kind == .var && !e.static && !isMarked v e "late" && !isMarked v e "onready" then alone do
@@ -307,13 +314,13 @@ def begin_ (c : DeclId) (self : Any) (init : Option (DeclId × DeclId × Rows.Si
     let on ← Rows.asReceiver N (.cls (.script k) []) true .none self
     if ran then Call.lives N k (.cls (.script k) []) ⟨_, on⟩ .none
     ran := ran || (members v k).any fun (_, x) => x.kind == .var && !x.static
-    let _ ← (Rows.call k (.part `fields) (some (selfOf N k)) { req := [], result := .void } [] N).run N (.cons on .nil) .none
+    let _ ← (Rows.call k (.part `fields) (some (selfIn N k)) { req := [], result := .void } [] N).run N (.cons on .nil) .none
   if let some (k, d, s) := init then
     let on ← Rows.asReceiver N (.cls (.script k) []) true .none self
     if ran then Call.lives N k (.cls (.script k) []) ⟨_, on⟩ .none
     let ts := (s.req ++ s.opt).take args.length
     if let some vs := Vals.of (args.map some) ts then
-      let row := Rows.call d .entry (some (selfOf N k)) { s with result := .void } ts N
+      let row := Rows.call d .entry (some (selfIn N k)) { s with result := .void } ts N
       let row := match packed with | some x => { row with pack := some fun _ es => pure (es ++ [Code.atom (.var x)]) } | none => row
       let _ ← row.run N (.cons on vs) .none
 
@@ -371,23 +378,40 @@ def entered (c d : DeclId) (e : Decl) : M Unit := do
     let self :: args := xs | return none
     let on ← Rows.asReceiver N C true .none self
     let some vs := Vals.of (args.map some) s.req | return none
-    let r ← (Rows.call d .entry (some (selfOf N c)) all s.req N).run N (.cons on vs) .none
+    let r ← (Rows.call d .entry (some (selfIn N c)) all s.req N).run N (.cons on vs) .none
     return if s.result = .void then none else some ⟨all.result, r⟩
 
 /-! ## What stands in a slot -/
 
-/-- The entries that the class `c` puts into the slots of the classes and interfaces above it, as far
-as the program calls through them. -/
-def impls (c : DeclId) (T : Emit.Tables) : List Impl :=
+/-- These interfaces and all above them. -/
+def ifacesAbove (ds : List DeclId) : List DeclId :=
+  go v.walkBound ds []
+where
+  go : Nat → List DeclId → List DeclId → List DeclId
+    | 0, _, seen | _, [], seen => seen.reverse
+    | fuel + 1, d :: ds, seen =>
+      if seen.contains d then go fuel ds seen else go fuel ((v.item (.iface d)).says.parents.map (·.iface) ++ ds) (d :: seen)
+
+/-- The entries that the class `c` puts into slots: its methods into its own and those of the classes
+and interfaces above it, and into those of an interface that it is the first to implement also a method
+from a class above. For the rest, a call goes up the bases to the nearest line (08 §8.2.2). They are all
+here, called or not, since the calls can stand in other files. -/
+def fills (c : DeclId) : M Unit := do
   let up := chain v c
-  let ifaces := (up.flatMap fun k => (v.item (.cls k)).says.implements.map (·.iface)).eraseDups
-  let mine := up.flatMap fun k => (members v k).filter fun (_, e) => e.kind == .func && !e.static && e.body
-  (up ++ ifaces).flatMap fun k => (members v k).filterMap fun (m, e) =>
-    if e.kind != .func || e.static then none else
-      let slot := Rows.key `call m
-      if !T.contracts.ids.contains ⟨slot, #[]⟩ then none else
-        (mine.find? fun (_, x) => x.name == e.name).map fun (d, _) =>
-          { owner := N.decl c, key := N.row slot, entry := N.row (Rows.key `func d) }
+  let ifaces (k : DeclId) : List DeclId := (v.item (.cls k)).says.implements.map (·.iface)
+  let old := ifacesAbove v (up.drop 1 |>.flatMap ifaces)
+  let new := (ifacesAbove v (ifaces c)).filter (!old.contains ·)
+  let methods (k : DeclId) := (members v k).filter fun (_, e) => e.kind == .func && !e.static && e.name != some Front.Word._init
+  for (T, isNew, make) in up.map (fun k => (k, false, (.cls (.script k) [] : Ty))) ++ old.map (fun i => (i, false, .iface i []))
+      ++ new.map (fun i => (i, true, .iface i [])) do
+    if isNew && (members v T).any (·.2.kind == .var) then without "accessors" c
+    for (m, e) in methods T do
+      let some (k, d, _) := up.findSome? fun k => (methods k).findSome? fun (d, x) => if x.name == e.name && x.body then some (k, d, x) else none | continue
+      if k != c && !isNew then continue
+      let (some slot, some own) := (sig? v m e, (v.decl? d).bind (sig? v d ·)) | without "a type with an error" m
+      let _ ← write (Rows.contract m (.slot `call T make) (some (Rows.receiver N make)) slot N)
+      let _ ← write (Rows.contract d .entry (some (selfOf v N k)) own N)
+      modify fun s => { s with impls := s.impls.push { owner := N.decl c, key := N.row (Rows.key `call m), entry := N.row (Rows.key `func d) } }
 
 /-! ## The lines of Σ -/
 
@@ -403,6 +427,12 @@ def hostBase (c : ClassRef) : Option ClassRef := (v.fact (.hostClass c)).bind (�
 /-- The line of a type that the program names, and what else that names. -/
 def line (t : Ty) : W (Option TypeDecl × List Ty) := do
   match t with
+  -- The one class of the engine that the language gives a type parameter (§6.6.3), also where a value has
+  -- it without an argument.
+  | .packedScene _ | .cls (.engine Front.Word.PackedScene) _ =>
+    let base := (hostBase v (.engine Front.Word.PackedScene)).toList
+    let root := match t with | .packedScene root => [root] | _ => []
+    return (some (.cls "PackedScene" (base.head?.map N.host) #["N"] false #[] #[]), root ++ base.map fun b => (.cls b [] : Ty))
   | .cls c@(.engine _) _ =>
     let base := hostBase v c
     return (some (.cls (N.host c) (base.map N.host) #[] false #[] #[]), (base.map fun b => (.cls b [] : Ty)).toList)
@@ -432,19 +462,27 @@ def line (t : Ty) : W (Option TypeDecl × List Ty) := do
         | _, _, _ => none
       let first := cases.foldl (init := []) fun got (x, n) => if got.any (·.2 == n) then got else got ++ [(x, n)]
       return (some (.enum (N.enum d) false first.toArray), [])
-  -- The one class of the engine that the language gives a type parameter (§6.6.3).
-  | .packedScene t => return (some (.cls "PackedScene" (hostBase v (.engine Front.Word.PackedScene) |>.map N.host) #["N"] false #[] #[]),
-      t :: ((hostBase v (.engine Front.Word.PackedScene)).map fun b => (.cls b [] : Ty)).toList)
-  | _ => return (none, [])
+  -- No line of its own, and those of what it is made of.
+  | .option t | .array t | .task t | .settled t => return (none, [t])
+  | .dict a b | .result a b => return (none, [a, b])
+  | .record _ ts | .signal _ ts => return (none, ts)
+  | .func _ req opt rest r => return (none, req ++ opt ++ rest.toList ++ [r])
+  | .void | .variant | .builtin _ | .param _ | .enum_ (.engine ..) _ => return (none, [])
 
-/-- The lines of all types that `todo` names, down to the last. `fuel` is more than there are types. -/
-def lines : (fuel : Nat) → (todo seen : List Ty) → List TypeDecl → W (List TypeDecl)
+/-- The file that declares the type. -/
+def home : Ty → Option UInt32
+  | .cls (.script d) _ | .struct_ d _ | .iface d _ | .enum_ (.script d) _ => some d.file
+  | _ => none
+
+/-- The lines of all types that `todo` names, down to the last, each with its file. `fuel` is more than
+there are types. -/
+def lines : (fuel : Nat) → (todo seen : List Ty) → List (Option UInt32 × TypeDecl) → W (List (Option UInt32 × TypeDecl))
   | 0, _, _, ds => return ds
   | _, [], _, ds => return ds
   | fuel + 1, t :: todo, seen, ds => do
     if seen.contains t then lines fuel todo seen ds else
       let (d, more) ← line v N t
-      lines fuel (more ++ todo) (t :: seen) (d.toList ++ ds)
+      lines fuel (more ++ todo) (t :: seen) (d.toList.map (home t, ·) ++ ds)
 
 end
 
@@ -470,55 +508,97 @@ def drops (T : Emit.Tables) (p : CoreK.Program) : Array CoreK.Request :=
       some { name := "value.drop", targs := #[t], params := #[t], take := #[0], borrows := #[], yields := true, releases := true
              replies := #[{ tag := "done", payload := #[] }] }
 
+/-- The file whose declaration a contract or a storage family is made of, if it is one. -/
+def fileOf (key : Emit.RowKey) : Option UInt32 :=
+  match key.name with
+  | .num (.num _ file) _ => if key.name.getRoot == `in then none else some (.ofNat file)
+  | _ => none
+
+/-- What the program has from other files, for the loader to compare. It has no fingerprint yet, so each
+line is compared. -/
+def units (v : DeclView) (file : UInt32) (types : List (Option UInt32 × TypeDecl)) (T : Emit.Tables) : Array UnitRef :=
+  let rows {α : Type} (rs : Emit.Rows α) (name : α → String) : List (Option UInt32 × String) :=
+    rs.ids.toList.filterMap fun (key, i) => rs.rows[i.toNat]?.map fun x => (fileOf key, name x)
+  let all := (types.map fun (f, d) => (f, d.name)) ++ rows T.contracts (·.name) ++ rows T.storages (·.name)
+  let others := all.filterMap fun (f, x) => f.bind fun f => if f == file then none else some (f, x)
+  let files := (others.map (·.1)).eraseDups.mergeSort (· ≤ ·)
+  (files.map fun f =>
+    let path := v.fact (.path f)
+    { name := if path.isEmpty then "library" else path, print := "0"
+      names := ((others.filter (·.1 == f)).map (·.2)).eraseDups.mergeSort (· ≤ ·) |>.toArray : UnitRef }).toArray
+
 /-! ## The program -/
 
 variable (v : DeclView) (N : Names)
 
-def ofClass (bodies : List ((b : BodyId) × b.role.Tree)) (c : DeclId) (e : Decl) : M Unit := do
-  if !isPlain v c then return ← without "type parameters" c
+/-- The entry of each body in the class, the struct or the case `c`. -/
+def bodiesOf (bodies : List ((b : BodyId) × b.role.Tree)) (c : DeclId) : M Unit := do
   for ⟨b, t⟩ in bodies do
     if let some x := v.decl? b.owner then
       if x.parent == some c then match b, t with
         | ⟨d, .func⟩, t =>
           function v N c d x t
           if isEntered v c x then entered v N c d x
-        | ⟨d, .init⟩, t => if x.kind == .var || isStored v d x then initial v N c d t
+        | ⟨d, .init⟩, t => if x.kind matches .var | .field || isStored v d x then initial v N c d t
         | ⟨d, .default i⟩, t => match sig? v d x with
           | some s => given v N c d x s i t
           | none => without "a type with an error" d
         -- What it says is no code: the editor and the host take it from the declaration.
         | ⟨_, .annotation _⟩, _ => pure ()
         | ⟨d, .getter⟩, _ | ⟨d, .setter⟩, _ => without "accessors" d
+
+def ofClass (bodies : List ((b : BodyId) × b.role.Tree)) (c : DeclId) (e : Decl) : M Unit := do
+  if !isPlain v c then return ← without "type parameters" c
+  bodiesOf v N bodies c
   storages v N c
   fields v N c
+  fills v N c
   if hasStart v c then start v N c
   if !isMarked v e "abstract" then ready v N c
   if !isMarked v e "abstract" then create v N c
 
+/-- A struct has its methods, and its defaults, which the library enters too (08 §8.2.2). -/
+def ofStruct (bodies : List ((b : BodyId) × b.role.Tree)) (c : DeclId) : M Unit := do
+  if !isPlain v c then return ← without "type parameters" c
+  if hasStart v c then return ← without "constants of a struct" c
+  bodiesOf v N bodies c
+  for (d, e) in members v c do
+    if e.kind == .field && e.init then
+      if let some x := e.name then
+        modify fun s => { s with impls := s.impls.push { owner := N.decl c, key := "default." ++ N.field x, entry := N.row (Rows.key `default d) } }
+
 /-- The program of a file. Or what keeps it from having one, for whoever works on the compiler: an error,
 or something that no part writes yet, each with the declaration that it is in. -/
 def program (f : Front.FileInput) : Except (List (String × DeclId)) CoreE.EProgram :=
-  let classes := (f.heads.map (·.1)).filterMap fun d => (v.decl? d).bind fun e => if e.kind == .cls then some (d, e) else none
   let ((), m) := (show M Unit from do
-    for (d, e) in classes do ofClass v N f.bodies d e
+    for (d, _) in f.heads do
+      let some e := v.decl? d | continue
+      match e.kind with
+      | .cls => ofClass v N f.bodies d e
+      | .struct_ => ofStruct v N f.bodies d
+      | .case => bodiesOf v N f.bodies d
+      | _ => pure ()
     -- What an annotation says is no code, and neither are the numbers of an enum's cases.
     for ⟨b, _⟩ in f.bodies do
       match b.role, (v.decl? b.owner).bind fun x => x.parent.bind v.decl? with
-      | .annotation _, _ | _, some { kind := .cls, .. } | _, some { kind := .enum_, payload := false, .. } => pure ()
-      | _, _ => without "code of a struct or an enum" b.owner).run {}
+      | .annotation _, _ | _, some { kind := .cls, .. } | _, some { kind := .struct_, .. } | _, some { kind := .case, .. }
+      | _, some { kind := .enum_, payload := false, .. } => pure ()
+      | _, _ => without "code of an enum or an interface" b.owner).run {}
   -- Behind those of declarations, those that code makes function values of.
   let all := m.entries ++ m.code.tables.entries
   let act : W CoreE.EProgram := do
     let named := ((← get).numbers.toList.mergeSort fun a b => a.2 ≤ b.2).map (·.1)
     let decls ← lines v N 100000 named [] []
-    let decls := ((← library) ++ decls).foldl (init := []) fun ds d => if ds.any (·.name == d.name) then ds else ds ++ [d]
+    let own : List (Option UInt32 × TypeDecl) := (← library).map fun d => (none, d)
+    let decls := (own ++ decls).foldl (init := ([] : List (Option UInt32 × TypeDecl))) fun ds d =>
+      if ds.any fun x => x.2.name == d.2.name then ds else ds ++ [d]
     let _ ← Family.id N (.mk `rt.depth [] [] (.builtin .int) .read false [] [] none)
     let T := (← get).tables
     let entries := (all.toList.filterMap DraftEntry.entry?).toArray
     let sigma : Program :=
-      { types := T.types, typeDecls := decls.toArray, prims := T.prims.rows, storages := T.storages.rows
+      { types := T.types, typeDecls := (decls.map (·.2)).toArray, prims := T.prims.rows, storages := T.storages.rows
         requests := T.requests.rows, contracts := T.contracts.rows, insts := T.insts.rows
-        impls := (classes.flatMap fun (d, _) => impls v N d T).toArray
+        impls := m.impls, units := units v f.file decls T
         callPres := [{ check := "depthOk", args := [.read "rt.depth" #[] []], fault := "CallDepth" }], entries := #[] }
     return { sigma := { sigma with requests := sigma.requests ++ drops T sigma }, entries }
   -- A class with type parameters needs a line that has them, and a description of each in its code.
