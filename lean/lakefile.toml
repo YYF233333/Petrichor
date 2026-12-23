@@ -211,6 +211,19 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 name = "Front"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
+# Chapter 1 of docs/spec as a function from the bytes of a file to the tree of
+# Front.Syntax, which nothing of the front end imports.
+[[lean_lib]]
+name = "Grammar"
+globs = ["Grammar.*"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# Reads files by it and writes their trees.
+[[lean_exe]]
+name = "grammar"
+root = "GrammarMain"
+moreLeanArgs = ["-j1", "-M1200"]
+
 # The trees and the inputs of calls that C++ writes, held to lean/Front.
 [[lean_exe]]
 name = "syntax-check"
