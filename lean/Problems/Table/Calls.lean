@@ -24,6 +24,9 @@ Examples for reading what has a name, and for calls with one signature (docs/spe
                                                 struct Crate: var item: Main; var count: int
                                                 const LIMIT: int = ...
                                                 var speed: int: set(v): ...
+                                                class Three: func _iter_init(state: Array) -> bool
+                                                    func _iter_next(state: Array) -> bool
+                                                    func _iter_get(state: Variant) -> int
 
 `go d e goal` works `e` out in the code of the function `d`, and holds the code to
 `Check.Fit`. What the codes of errors are is in tests/front/diagnostics.txt.
@@ -37,7 +40,8 @@ def words : List String :=
   Front.words.toList ++ ["Base", "hp", "hurt", "n", "crit", "made", "total", "Main", "name", "other", "twin", "greet", "who", "pair",
     "a", "b", "many", "rest", "Pos", "x", "y", "Shape", "Dot", "Circle", "r", "done", "Hit", "area", "target", "Child", "sin", "abstract",
     "reflect", "nowhere", "z", "Dir", "Up", "Down", "maybe", "floats", "any_", "some_", "ages", "twins", "spot", "Crate", "item", "count",
-    "crate", "LIMIT", "speed", "v", "points", "size_only"]
+    "crate", "LIMIT", "speed", "v", "points", "size_only",
+    "Three", "state", "_iter_init", "_iter_next", "_iter_get"]
 
 /-- `any` and `some` are words of the language or of Lean. -/
 def w (s : String) : NameId := .ofNat (words.idxOf (if s = "some" then "some_" else if s = "any" then "any_" else s))
@@ -88,6 +92,10 @@ def decls : List (DeclId × Decl) :=
    (⟨2, 32⟩, { dn .var (2, 0) "crate" with typed := true }),
    (⟨2, 33⟩, { dn .const (2, 0) "LIMIT" with typed := true, init := true }),
    (⟨2, 34⟩, { dn .var (2, 0) "speed" with typed := true, setter := some .inline }),
+   (⟨2, 35⟩, dn .cls (2, 0) "Three"),
+   (⟨2, 36⟩, { dn .func (2, 35) "_iter_init" with body := true, params := [p "state"] }),
+   (⟨2, 37⟩, { dn .func (2, 35) "_iter_next" with body := true, params := [p "state"] }),
+   (⟨2, 38⟩, { dn .func (2, 35) "_iter_get" with body := true, params := [p "state"] }),
    (⟨3, 0⟩, { kind := .cls, parent := none, name := some (w "Child") }),
    (⟨3, 1⟩, { dn .func (3, 0) "hurt" with body := true, params := [p "n", p "crit" true] })]
 
@@ -95,6 +103,7 @@ def engine (s : String) : ClassRef := .engine (w s)
 def base : View := .cls (.script ⟨1, 0⟩) []
 def main : View := .cls (.script ⟨2, 0⟩) []
 def pos : View := .struct_ ⟨2, 4⟩ []
+def three : View := .cls (.script ⟨2, 35⟩) []
 def crate : View := .struct_ ⟨2, 29⟩ []
 def shape : View := .enum_ (.script ⟨2, 7⟩) []
 def hit : View := .iface ⟨2, 16⟩ []
@@ -112,6 +121,8 @@ def types : List ((DeclId × Front.Part) × View) :=
    ((⟨2, 24⟩, .value), .variant), ((⟨2, 25⟩, .value), .option (.array intT)), ((⟨2, 26⟩, .value), .dict strT intT), ((⟨2, 27⟩, .value), .array main),
    ((⟨2, 28⟩, .value), pos), ((⟨2, 30⟩, .value), main), ((⟨2, 31⟩, .value), intT), ((⟨2, 32⟩, .value), crate), ((⟨2, 33⟩, .value), intT),
    ((⟨2, 34⟩, .value), intT),
+   ((⟨2, 36⟩, .param 0), .builtin .bareArray), ((⟨2, 36⟩, .result), boolT), ((⟨2, 37⟩, .param 0), .builtin .bareArray), ((⟨2, 37⟩, .result), boolT),
+   ((⟨2, 38⟩, .param 0), .variant), ((⟨2, 38⟩, .result), intT),
    ((⟨3, 1⟩, .param 0), intT), ((⟨3, 1⟩, .param 1), boolT), ((⟨3, 1⟩, .result), intT)]
 
 def sin : HostFunc := { params := [{ name := 0, type := fltT }], result := fltT }
@@ -157,7 +168,7 @@ def view : DeclView := ⟨fact, item⟩
 /-- `Main` is a RefCounted, so its values carry a holding. -/
 def weight : Ty → Emit.Weight
   | .option t => weight t
-  | t => if t = main.ty || t = hit.ty || t = crate.ty then { owns := true, object := true, seen := true } else Sample.weight t
+  | t => if t = main.ty || t = hit.ty || t = crate.ty || t = three.ty then { owns := true, object := true, seen := true } else Sample.weight t
 
 def names : Names :=
   { Sample.names with

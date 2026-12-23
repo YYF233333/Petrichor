@@ -428,12 +428,7 @@ def stmt (c : Cx) : Stmt → Step
       c.eachIn l.id x t (some (one first)) (one last) none (Each.someIn c (some first) last none) xs body
     | .postfix _ (.name _ Front.Word.range) [.call _ [.value first, .value last, .value step]] =>
       c.eachIn l.id x t (some (one first)) (one last) (some (one step)) (Each.someIn c (some first) last (some step)) xs body
-    | e =>
-      -- The items of a literal are for the type that is written (§3.7.3 point 1).
-      let goal : Judge St (Option Types.View) := match t, e with
-        | some (_, t), .array .. => (fun t => some (.array t)) <$> t
-        | _, _ => pure none
-      c.eachOf l.id x t e.id (expr c e) goal (Each.some? c e) xs body
+    | e => c.eachOf l.id x t e.id (expr c e) (e matches .array ..) (Each.some? c e) xs body
   | .match_ l e _ => c.runs e.id (expr c e) ≫ c.unwrittenHere "patterns" l.id
   | .break_ l => match c.inside.loop with
     | some n => .leave ⟨n, .out⟩

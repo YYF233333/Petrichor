@@ -119,6 +119,10 @@ def item (t : View) (type : Option TypeExpr := none) : Is × List (Option View) 
 #guard item (.builtin .bareDict) = (.a .void, [some .variant])
 #guard item (.builtin .packedInt32Array) = (.a .void, [some intT])
 #guard item (.builtin .packedStringArray) = (.a .void, [some strT])
+-- An object says itself where to begin and whether to go on.
+#guard item three = (.a .void, [some intT])
+#guard item three (some (ty 6 "float")) = (.a .void, [some fltT])
+#guard (item main).1 = .err [("not_iterable", 3)]
 #guard (item fltT).1 = .err [("not_iterable", 3)]
 #guard (item (opt intT)).1 = .err [("not_iterable", 3)]
 #guard (item .variant).1 = .err [("not_iterable", 3)]
@@ -135,6 +139,12 @@ def item (t : View) (type : Option TypeExpr := none) : Is × List (Option View) 
 #guard item (.builtin .bareArray) (some (ty 6 "Main")) = (.a .void, [some main])
 #guard (item strT (some (ty 6 "int"))).1 = .err [("mismatch", 6)]
 #guard func [] .void [for_ 1 (arr 10 [int 13, int 14]) [do_ (v 4)] (some (ty 6 "float"))] [4] = (.a .void, [some fltT])
+
+-- Each item of a literal goes for the type by itself: as it is, by a conversion, or by a test in its round.
+#guard func [node, base] .void [for_ 1 (arr 10 [x 13, y 14]) [do_ (v 4)] (some (ty 6 "Base"))] [4] = (.a .void, [some base])
+#guard func [opt main, main] .void [for_ 1 (arr 10 [x 13, y 14]) [do_ (v 4)] (some (ty 6 "Main"))] [4] = (.a .void, [some main])
+#guard func [.variant] .void [for_ 1 (arr 10 [x 13, int 14]) [do_ (v 4)] (some (ty 6 "float"))] [4] = (.a .void, [some fltT])
+#guard errs [node, strT] .void [for_ 1 (arr 10 [x 13, y 14]) [] (some (ty 6 "Base"))] [("mismatch", 14)]
 
 /-! ## Names of a loop (§2.3.2) -/
 
@@ -171,6 +181,12 @@ def after (e : Expr) : Is := (func [main, intT] main [varT 1 "a" (ty 2 "Main"), 
 
 /-! ## When objects go (§4.3.1) -/
 
+-- for v in x: greet("a"), where `x` is an object. r1 is the first state, r2 and r7 are the arrays that
+-- `_iter_init` and `_iter_next` get. The old state goes when the new one is there, and the array with the
+-- question, so before the round.
+#guard order (lives [three] .void [for_ 10 (x 13) [do_ (Lives.greet 20)]] ["true", "true", "true", "false"])
+  ["variant.of", "array.new", "array.push", "a call", "r1 goes", "r3 goes", "r2 goes", "r4 goes", "a call", "a call", "r6 goes",
+    "array.new", "array.push", "a call", "r8 goes", "r7 goes", "r9 goes", "r5 goes", "a slot goes", "it returns", "x goes"]
 -- for v in x: var a = Main.new(1); greet("a"). The locals of a round go before its item, both before the next one.
 #guard order (lives [.array main] .void [for_ 10 (x 13) [var_ 1 "a" (new 2), do_ (Lives.greet 20)], do_ (Lives.greet 30)] ["true", "true", "false"])
   ["a call", "a call", "r2 goes", "r1 goes", "a slot goes", "a call", "a call", "r4 goes", "r3 goes", "a slot goes", "a call", "r5 goes", "it returns", "x goes"]
