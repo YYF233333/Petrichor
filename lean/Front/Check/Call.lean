@@ -102,8 +102,6 @@ def ofEntries (spot : CoreK.Spot) (es : List Builtin.Entry) (on : Option Ty) (gi
     let ts := (on.bind e.known).getD []
     ts ++ (List.range (e.vars - ts.length)).map fun i => Infer.opened n (ts.length + i)
   if fits.any (·.extra.isSome) then missing c n "tasks"
-  if fits.any (·.changes) then
-    if let some (.builtin b) := on then if b.elem?.isSome then missing c n "places"
   match fits, es with
   | [], [] => missing c n "engine"
   | [e], _ =>

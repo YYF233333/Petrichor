@@ -356,7 +356,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 4.5.2 | for x in Array[T] -> () | join over a counter, @array.size and copy @array.at read again each round | ElementType
 4.5.2 | for x in P, a packed array -> () | join over a counter, @packed.size and @packed.at read again each round | -
 4.5.2 | for x in Dictionary[K, V] -> () | ask dict.keys(#0), then as an array | ElementType
-4.5.2 | for x in Object -> () | dispatch of _iter_init, _iter_next and _iter_get, or ask object.call for an object known by its class only, with a new array of one item each round | BoxChanged ObjectFreed
+4.5.2 | for x in Object -> () | dispatch of _iter_init, _iter_next and _iter_get, or ask object.call for a class of another language that has them, with a new array of one item each round | BoxChanged ObjectFreed
 4.5.2 | for x: T in source, an item of another type -> () | the conversion, or the test as x as T, None raises CastFailed | CastFailed
 
 ## Global functions

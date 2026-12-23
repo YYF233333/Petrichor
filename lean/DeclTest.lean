@@ -422,6 +422,8 @@ def bodySamples (n : String → NameId) (c : String → DeclId) : List (String �
    ("func «open»(times: int) -> int:", .noReturn int),
    ("	«break»", .outsideLoop),
    ("	for x in «1.5»: pass", .notIterable float),
+   ("	for x in «node»: pass", .notIterable node (.lacks "_iter_init")),
+   ("	print(«speed»[0])", .notIterable int .subscript),
    ("	while true: «f» = func(x = f.call()): return x", .loopTypes [n "f"]),
    ("const FIRST = «randi()»", .notConst),
    ("const FIRST = «1 / 0»", .constFails),

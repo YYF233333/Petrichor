@@ -361,7 +361,7 @@ def subscriptOf (c : Cx) (n base : UInt32) (ss : List Shape) : Judge St ((t : Vi
           | _ => pure (none, none)
       match k with
       | some k => ready c n ss k view
-      | none => .refuse (.notIterable t.ty) (c.at_ base)
+      | none => .refuse (.notIterable t.ty .subscript) (c.at_ base)
 
 /-- `base[index]`, read. -/
 def subscript (c : Cx) (n base index : UInt32) : Step :=
