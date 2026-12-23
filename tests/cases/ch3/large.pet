@@ -1,0 +1,16 @@
+# §3.6.3 point 2: a value of more than 65,536 items is made when the script is loaded.
+
+const EDGE := range(0, 65536)
+const MANY := range(0, 100000)
+
+enum Size { AT_EDGE = len(EDGE) }
+
+
+#> 3.6.3.2: a constant may have more items than the compiler works out
+#> call large()
+#>   65536 65535
+#>   100000 99999
+@reflect func large() -> void:
+	var size: int = Size.AT_EDGE
+	print(size, " ", EDGE[65535])
+	print(len(MANY), " ", MANY[99999])
