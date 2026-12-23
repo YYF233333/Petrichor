@@ -79,6 +79,17 @@ def aPos (n : Nat) : Expr :=
 -- if x != None: x += 1. The old value is an `int`, and what is written an `int?` again.
 #guard func [opt intT] .void [if_ 10 (isSome 13 (x 15)) [put 16 (x 17) (int 18) .plusEqual, do_ (x 19)]] [17, 19] = (.a .void, [some intT, some (opt intT)])
 
+/-! ## Parts of what a test has shown (§3.7.1 point 4, §4.3.2 point 2) -/
+
+-- if x != None: x.x = 1.0; x. It is a `Pos` still, and in `x` stands a `Pos?`.
+#guard func [opt pos] .void [if_ 10 (isSome 13 (x 15)) [put 16 (on 17 (x 18) [dot 19 "x"]) (zero 20), do_ (x 21)]] [18, 21] = (.a .void, [some pos, some pos])
+-- The same with a struct that holds an object, which the code keeps beside `x`.
+#guard func [opt crate, main] .void
+  [if_ 10 (isSome 13 (x 15)) [put 16 (on 17 (x 18) [dot 19 "item"]) (y 20), do_ (x 21), put 22 (on 23 (x 24) [dot 25 "count"]) (int 26) .plusEqual, do_ (x 27)]] [21, 27]
+  = (.a .void, [some crate, some crate])
+#guard is [opt crate, main, boolT] .void
+  [if_ 10 (isSome 13 (x 15)) [if_ 30 (z 33) [put 16 (on 17 (x 18) [dot 19 "item"]) (y 20)], do_ (x 21)], set_ 40 "x" (.literal (l 42) .none)]
+
 /-! ## The order (§4.3.1, §4.3.2) -/
 
 -- x = y: the old object goes at once. x.item = y: what held it goes with it.

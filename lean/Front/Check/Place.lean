@@ -270,11 +270,7 @@ def chain (c : Cx) (n : UInt32) : List Seg → Judge St (List Into)
     let back ← match i, gs with
       | .inside e _, p :: _ => isLate p e.of
       | i, _ => pure i.anew
-    if !back then return [i]
-    if let p :: _ := gs then
-      -- A test has shown more of the whole than it is declared as.
-      if (← look (.type p.node)).ty != (← wants c p n).ty then Check.unwritten "places" (c.at_ n)
-    return i :: (← chain c n gs)
+    if back then return i :: (← chain c n gs) else return [i]
 where
   /-- The container is a copy, which has to go back to where it is from. -/
   isLate (p : Seg) (t : Ty) : Judge St Bool := do
@@ -376,16 +372,44 @@ def parts (c : Cx) (n : UInt32) (S : Ty) (old : Val S) (x : NameId) (a : Any) : 
 /-- A whole that is made for its place. No expression of the program has it, so it moves there. -/
 def whole {t : Ty} (v : Val t) : Any := ⟨t, .ofVar' t { v.x with inner := true }⟩
 
+/-- The type of what goes there. -/
+def Into.takes (s : St) : Into → Option Ty
+  | .local_ x => ((s.local x).type.toOption).map TyN.ty
+  | .slot _ _ _ t | .setter _ _ _ t | .static _ _ t | .part _ t _ => some t
+  | .host p => some p.type.ty
+  | .inside e _ | .element e _ => some e.type.ty
+  | .field _ x ps => ps.lookup x
+
+/-- `a` as a `t`: a test has taken off layers that the place still has (§4.3.2 point 2). The value as
+the test has shown it comes back too, held by itself. -/
+def under (c : Cx) (v : DeclView) (s : St) (loc : CoreK.Loc) (a : Any) (t : Ty) : W (Option (Any × Option Any)) := do
+  if a.1 = t then return some (a, none)
+  let (.ok (some h), _) := (convert { at_ := default, is := a.1, wants := t, Δ := c.Δ } a.1 t).run v s | return none
+  let some b ← Step.into c.N "kept" loc none (some a) | return none
+  if e : b.1 = a.1 then return some (⟨t, ← h.run c.N loc (e ▸ b.2)⟩, some b) else return none
+
+/-- What a write leaves for the locals: the local that gets this whole, and what tests have shown of
+paths that lead to what was written. -/
+structure Anew where
+  local_ : LocalId
+  val    : Any
+  shown  : List (Path × Any) := []
+
 /-- Writes `a`. If it makes the whole of a local anew, that is what comes back. -/
-def write (c : Cx) (s : St) : List Seg → List Into → Any → W (Option (LocalId × Any))
+def write (c : Cx) (view : DeclView) (s : St) (shown : List (Path × Any)) : List Seg → List Into → Any → W (Option Anew)
   | g :: gs, i :: is, a => do
     let loc := c.loc g.node
+    let some t := i.takes s | return none
+    let some (a, was) ← under c view s loc a t | return none
+    let shown := match was, (s.slot g.node).trace with
+      | some b, .ok { path := some p, .. } => (p, b) :: shown
+      | _, _ => shown
     let on := match g.on with | some m => s.any m | none => c.self
-    let last (m : Any → W Unit) : W (Option (LocalId × Any)) := do
+    let last (m : Any → W Unit) : W (Option Anew) := do
       if let some on := on then m on
       return none
     match i with
-    | .local_ x => return some (x, a)
+    | .local_ x => return some { local_ := x, val := a, shown }
     | .slot x k C t => last fun on => do if let some v := a.2.checked t then Rows.write c.N x k C on v loc
     | .setter x k C t => last fun on => do
       let on ← Rows.place c.N C true loc on
@@ -405,32 +429,37 @@ def write (c : Cx) (s : St) : List Seg → List Into → Any → W (Option (Loca
       let some k := g.index.bind s.any | return none
       let (some x, some k, some v) := (x.checked e.of, k.2.checked e.key, a.2.checked e.type.ty) | return none
       let _ ← f.run c.N loc (.cons x (.cons k (.cons v .nil)))
-      write c s gs is on
+      write c view s shown gs is on
     | .element e f =>
       let (some on, some k) := (on, g.index.bind s.any) | return none
       let (some x, some k, some v) := (on.2.checked e.of, k.2.checked e.key, a.2.checked e.type.ty) | return none
-      write c s gs is (whole (← f.run c.N loc (.cons x (.cons k (.cons v .nil)))))
+      write c view s shown gs is (whole (← f.run c.N loc (.cons x (.cons k (.cons v .nil)))))
     | .part R t f =>
       let some on := on | return none
       let (some x, some v) := (on.2.checked R, a.2.checked t) | return none
-      write c s gs is (whole (← f.run c.N loc (.cons x (.cons v .nil))))
+      write c view s shown gs is (whole (← f.run c.N loc (.cons x (.cons v .nil))))
     | .field S x ps =>
       let some old := on.bind (·.2.checked S) | return none
       let some vs ← parts c g.node S old x a ps | return none
-      write c s gs is (whole (← (Rows.make (ps.map (·.2)) S "").run c.N vs loc))
+      write c view s shown gs is (whole (← (Rows.make (ps.map (·.2)) S "").run c.N vs loc))
   | _, _, _ => return none
 
 /-- What the code calls everything once `p` has the value `a`, where `x` is what the local has
 then. What a test has shown of its other fields was read from the old value, so it gets copies of
 its own. -/
-def renew (c : Cx) (n : UInt32) (f : Flow) (p : Path) (a : Any) : W Flow.Called := do
+def renew (c : Cx) (n : UInt32) (f : Flow) (p : Path) (new : Anew) : W Flow.Called := do
   let N := c.N
   let changed (q : Path) : Bool := q.local_ == p.local_ && p.fields.isPrefixOf q.fields
   let isOf (k : Kept) (x : Seen) : Bool := match x.val with | some v => (Meet.var v).isSome && Meet.var v == Meet.var k.val | none => false
-  let mut kept ← Step.dropKept (fun k => k.root = p.local_ && (p.fields.isEmpty || f.shown.any fun x => changed x.path && isOf k x)) f.kept
+  let anew (q : Path) : Option Any := (new.shown.find? (·.1 == q)).map (·.2)
+  let mut kept ← Step.dropKept (fun k => k.root = p.local_ && (p.fields.isEmpty || f.shown.any fun x => (changed x.path || (anew x.path).isSome) && isOf k x)) f.kept
   let mut seen := []
   for x in f.shown do
     if changed x.path then continue
+    if let some v := anew x.path then
+      if N.owns v.1 then kept := kept.push { root := p.local_, val := v }
+      seen := (x.path, v) :: seen
+      continue
     match x.val with
     | some v =>
       if x.path.local_ == p.local_ && N.owns v.1 && !kept.any (isOf · x) then
@@ -440,7 +469,7 @@ def renew (c : Cx) (n : UInt32) (f : Flow) (p : Path) (a : Any) : W Flow.Called 
       else seen := (x.path, v) :: seen
     | none => pure ()
   let name := ((← get).vars[((f.vals.getD p.local_ none).bind Meet.var).elim 0 (·.toNat)]?).getD "x"
-  let val ← Step.into N name (c.loc n) (f.vals.getD p.local_ none) (some a)
+  let val ← Step.into N name (c.loc n) (f.vals.getD p.local_ none) (some new.val)
   return { vals := f.vals.put p.local_ val none, kept, seen := fun q => seen.lookup q }
 
 /-- What is known once the path `root` has a value of which `held` is known. -/
@@ -466,8 +495,8 @@ def store (c : Cx) (n value : UInt32) (gs : List Seg) (root : Option Path) : Ste
     let r := s.emit do
       let some a := bare.any value | return Meet.calledOn bare.flow
       let .ok is := is | return Meet.calledOn bare.flow
-      match ← write c bare gs.reverse is a with
-      | some (x, a) => renew c n bare.flow ((root.filter (·.local_ == x)).getD { local_ := x }) a
+      match ← write c v bare [] gs.reverse is a with
+      | some new => renew c n bare.flow ((root.filter (·.local_ == new.local_)).getD { local_ := new.local_ }) new
       | none => return Meet.calledOn bare.flow
     (r.2.mapFlow fun f => (behind root held f).revalue r.1).say ds
   keeps {v w s t} h l := by

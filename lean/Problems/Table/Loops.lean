@@ -61,6 +61,9 @@ def early (n : Nat) (e : Expr) : Stmt := if_ n e [ret (n + 5)]
 #guard func [opt main, opt main, boolT] .void
   [early 1 (isNone 20 (x 22)), while_ 10 (z 13) [do_ (x 30), set_ 14 "x" (y 16), early 40 (isNone 50 (x 52))], do_ (x 31)] [30, 31]
   = (.a .void, [some main, some main])
+-- A part of it is written, and it is known all the same.
+#guard func [opt crate, main, boolT] .void
+  [early 1 (isNone 20 (x 22)), while_ 30 (z 33) [put 40 (on 41 (x 42) [dot 43 "count"]) (int 44) .plusEqual], do_ (x 50)] [50] = (.a .void, [some crate])
 -- while x == None: x = y. Behind it `x` is known.
 #guard func [opt main, opt main] .void [while_ 10 (isNone 20 (x 22)) [set_ 14 "x" (y 16)], do_ (x 31)] [31] = (.a .void, [some main])
 #guard func [Tests.object, Tests.object, boolT] .void
