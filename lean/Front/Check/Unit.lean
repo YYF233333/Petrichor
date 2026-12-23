@@ -22,7 +22,8 @@ open Front (DeclView Decl DeclKind BodyId ParamDecl)
 structure Making where
   code    : Emit.Writer := {}
   entries : Array DraftEntry := #[]
-  because : List Reason := []
+  /-- What keeps the file from having a program, and in which declaration. -/
+  because : List (String × DeclId) := []
 
 abbrev M := StateM Making
 
@@ -31,8 +32,8 @@ variable (v : DeclView) (N : Names)
 
 /-! ## The declarations -/
 
-/-- `d` cannot be written yet. -/
-def without (d : DeclId) : M Unit := modify fun m => { m with because := m.because ++ [.internal (declPlace v d)] }
+/-- `d` keeps the file from having a program, as it has something that no part writes yet. -/
+def without (what : String) (d : DeclId) : M Unit := modify fun m => { m with because := m.because ++ [(what, d)] }
 
 def fact (f : Front.Fact) : f.Ans := v.fact f
 
@@ -125,7 +126,7 @@ def body (b : BodyId) (t : b.role.Tree) (m : W DraftEntry) (front : W Unit := pu
     match runBody v N b t { tables, builtins, numbers } front with
     | { code, reports, .. } =>
       let (e, code) := m code
-      let why := (reports.filter (·.isError)).reverse.filterMap fun d => match d.at_ with | .code p => some (.here p) | _ => none
+      let why := (reports.filter (·.isError)).reverse.map fun d => (match d.issue with | .internal part => part | i => i.code, b.owner)
       { code, entries := entries.push e, because := because ++ why }
 
 /-! ## Functions and initial values -/
@@ -137,7 +138,7 @@ def selfOf (c : DeclId) : Ty := Rows.receiver N (.cls (.script c) [])
 before it. -/
 def given (c d : DeclId) (e : Decl) (s : Rows.Sig) (i : Nat) (t : Syntax.Expr) : M Unit := do
   let recv := if e.static then none else some (selfOf N c)
-  let some r := (s.req ++ s.opt)[i]? | without v d
+  let some r := (s.req ++ s.opt)[i]? | without "a type with an error" d
   let before := (s.req ++ s.opt).take i
   let _ ← write (Rows.contract d (.part (.num `given i)) recv { req := before, result := r } N)
   body v N ⟨d, .default i⟩ t (finished N (N.row (Rows.key (.num `given i) d)) (1 + recv.toList.length + i) r)
@@ -200,8 +201,10 @@ def unpacked (d : DeclId) (recv : Option Ty) (s : Rows.Sig) (args : EVar) (e : D
 
 /-- The function `d` of the class `c`. -/
 def function (c d : DeclId) (e : Decl) (t : Syntax.Block) : M Unit := do
-  let some s := sig? v d e | without v d
-  if e.async || s.rest.isSome || !isPlain v d then return ← without v d
+  let some s := sig? v d e | without "a type with an error" d
+  if e.async then return ← without "async" d
+  if s.rest.isSome then return ← without "any number of arguments" d
+  if !isPlain v d then return ← without "type parameters" d
   let recv := if e.static then none else some (selfOf N c)
   let _ ← write (Rows.contract d .entry recv s N)
   let name := N.row (Rows.key `func d)
@@ -212,7 +215,7 @@ def function (c d : DeclId) (e : Decl) (t : Syntax.Block) : M Unit := do
 
 /-- The initial value of a variable or a constant of `c`, as an entry that gives it. -/
 def initial (c d : DeclId) (t : Syntax.Expr) : M Unit := do
-  let some r := type? v d .value | without v d
+  let some r := type? v d .value | without "a type with an error" d
   let recv := if hasSelf v d then some (selfOf N c) else none
   let _ ← write (Rows.contract d .default recv { req := [], result := r } N)
   body v N ⟨d, .init⟩ t (finished N (N.row (Rows.key `default d)) (1 + recv.toList.length) r)
@@ -232,7 +235,7 @@ def begun (d : DeclId) (e : Decl) (self : Option Any) : W (Option Any) := do
 /-! ## What a class has beside its functions (§5.1.1, §5.1.2, §5.2.2) -/
 
 /-- Its variables get their first values, in the order of the source. -/
-def fields (c : DeclId) (e : Decl) : M Unit := do
+def fields (c : DeclId) : M Unit := do
   let _ ← write (Rows.contract c (.part `fields) (some (selfOf N c)) { req := [], result := .void } N)
   let C : Ty := .cls (.script c) []
   made N (N.row (Rows.key `fields c)) [("self", selfOf N c)] .void fun xs => do
@@ -241,8 +244,14 @@ def fields (c : DeclId) (e : Decl) : M Unit := do
       if e.kind == .var && !e.static then
         if let some ⟨t, val⟩ ← begun v N x e (some self) then Rows.write N x c C self (t := t) val .none
     return none
-where
-  _unused := e
+
+/-- The storage of its variables. The host lays an object out by these rows and keeps the values of a
+scene in them, so a variable has its row also where no code uses it. -/
+def storages (c : DeclId) : M Unit := do
+  for (x, e) in members v c do
+    if e.kind == .var then
+      if let some t := type? v x .value then
+        let _ ← write (Family.id N (if e.static then Rows.static x t else Rows.member x c (.cls (.script c) []) t))
 
 /-- Its constants and static variables get their values, and then `_static_init` runs. -/
 def start (c : DeclId) : M Unit := do
@@ -283,7 +292,7 @@ def create (c : DeclId) : M Unit := do
   let C : Ty := .cls (.script c) []
   let init := init? v c
   let sig := init.bind fun (_, d, e) => sig? v d e
-  if init.isSome && sig.isNone then return ← without v c
+  if init.isSome && sig.isNone then return ← without "a type with an error" c
   let init := do let (k, d, _) ← init; return (k, d, ← sig)
   let s : Rows.Sig := sig.getD { req := [], result := .void }
   let starts : W Unit := do if needsStart v c then let _ ← (Rows.ensure C N).run N .nil .none
@@ -315,12 +324,14 @@ def isEntered (c : DeclId) (e : Decl) : Bool :=
     | _, _ => false)
 
 def entered (c d : DeclId) (e : Decl) : M Unit := do
-  let some all := sig? v d e | without v d
+  let some all := sig? v d e | without "a type with an error" d
   -- The engine gives as many as it has itself, and what a class adds has a default (§6.3.1).
   let given := match (Project.native v (.script c)).bind fun n => e.name.bind fun x => v.fact (.hostMember (.cls n) x) with
     | some (_, .method f) => f.params.length
     | _ => all.req.length
-  if e.async || (all.packs && given != all.req.length) then return ← without v d
+  -- What an async function is entered by is said where it is written.
+  if e.async then return
+  if all.packs && given != all.req.length then return ← without "defaults for the host" d
   let s : Rows.Sig := { req := all.req, result := all.result }
   let C : Ty := .cls (.script c) []
   let _ ← write (Rows.contract d .host (some C) s N)
@@ -427,27 +438,12 @@ def drops (T : Emit.Tables) (p : CoreK.Program) : Array CoreK.Request :=
       some { name := "value.drop", targs := #[t], params := #[t], take := #[0], borrows := #[], yields := true, releases := true
              replies := #[{ tag := "done", payload := #[] }] }
 
-/-- For whoever works on the compiler: what a file has no program for. -/
-def whyNot (v : DeclView) : Reason → String
-  | .here p => "error " ++ at_ p
-  | .item _ => "item"
-  | .syntax _ => "syntax"
-  | .internal p => "not written " ++ at_ p
-where
-  at_ (p : Place) : String :=
-    let (d, piece) := match p.piece with
-      | .decl d => (d, "")
-      | .body b => (b.owner, match b.role with
-        | .func => " func" | .init => " init" | .default i => s!" default{i}" | .getter => " get" | .setter => " set" | .annotation i => s!" annotation{i}")
-    let spot := match p.spot with | .node n | .name n | .operator n _ => n
-    s!"{v.pathText d}{piece} {spot}"
-
 /-! ## The program -/
 
 variable (v : DeclView) (N : Names)
 
 def ofClass (bodies : List ((b : BodyId) × b.role.Tree)) (c : DeclId) (e : Decl) : M Unit := do
-  if !isPlain v c then return ← without v c
+  if !isPlain v c then return ← without "type parameters" c
   for ⟨b, t⟩ in bodies do
     if let some x := v.decl? b.owner then
       if x.parent == some c then match b, t with
@@ -457,17 +453,26 @@ def ofClass (bodies : List ((b : BodyId) × b.role.Tree)) (c : DeclId) (e : Decl
         | ⟨d, .init⟩, t => if x.kind == .var || isStored v d x then initial v N c d t
         | ⟨d, .default i⟩, t => match sig? v d x with
           | some s => given v N c d x s i t
-          | none => without v d
-        | ⟨d, .annotation _⟩, _ => if x.kind matches .var | .func then pure () else without v d
-        | ⟨d, _⟩, _ => without v d
-  fields v N c e
+          | none => without "a type with an error" d
+        -- What it says is no code: the editor and the host take it from the declaration.
+        | ⟨_, .annotation _⟩, _ => pure ()
+        | ⟨d, .getter⟩, _ | ⟨d, .setter⟩, _ => without "accessors" d
+  storages v N c
+  fields v N c
   if hasStart v c then start v N c
   if !e.annotations.contains (v.fact (.name "abstract")) then create v N c
 
-/-- The program of a file, or why there is none. -/
-def program (f : Front.FileInput) : Except (List Reason) CoreE.EProgram :=
+/-- The program of a file. Or what keeps it from having one, for whoever works on the compiler: an error,
+or something that no part writes yet, each with the declaration that it is in. -/
+def program (f : Front.FileInput) : Except (List (String × DeclId)) CoreE.EProgram :=
   let classes := (f.heads.map (·.1)).filterMap fun d => (v.decl? d).bind fun e => if e.kind == .cls then some (d, e) else none
-  let ((), m) := (classes.forM fun (d, e) => ofClass v N f.bodies d e : M Unit).run {}
+  let ((), m) := (show M Unit from do
+    for (d, e) in classes do ofClass v N f.bodies d e
+    -- What an annotation says is no code, and neither are the numbers of an enum's cases.
+    for ⟨b, _⟩ in f.bodies do
+      match b.role, (v.decl? b.owner).bind fun x => x.parent.bind v.decl? with
+      | .annotation _, _ | _, some { kind := .cls, .. } | _, some { kind := .enum_, payload := false, .. } => pure ()
+      | _, _ => without "code of a struct or an enum" b.owner).run {}
   -- Behind those of declarations, those that code makes function values of.
   let all := m.entries ++ m.code.tables.entries
   let act : W CoreE.EProgram := do
@@ -485,9 +490,14 @@ def program (f : Front.FileInput) : Except (List Reason) CoreE.EProgram :=
     return { sigma := { sigma with requests := sigma.requests ++ drops T sigma }, entries }
   -- A class with type parameters needs a line that has them, and a description of each in its code.
   let generic := (m.code.numbers.toList.map (·.1)).flatMap fun t => match t with
-    | .cls (.script d) _ | .struct_ d _ | .iface d _ | .enum_ (.script d) _ => if isPlain v d then [] else [Reason.internal (declPlace v d)]
+    | .cls (.script d) _ | .struct_ d _ | .iface d _ | .enum_ (.script d) _ => if isPlain v d then [] else [("type parameters", d)]
     | _ => []
-  let gaps := all.toList.flatMap (·.body.gaps) ++ generic
-  if !(m.because ++ gaps).isEmpty then .error (m.because ++ gaps) else .ok (act m.code).1
+  -- Where a body has no report of its own, another call has said why.
+  let gaps := (all.toList.flatMap (·.body.gaps)).map fun
+    | .item i => ("an item that failed", i.owner)
+    | .here p | .internal p => ("a gap", match p.piece with | .decl d => d | .body b => b.owner)
+    | .syntax file => ("a gap of the syntax", ⟨file, 0⟩)
+  let why := m.because ++ generic
+  if !why.isEmpty then .error why else if !gaps.isEmpty then .error gaps else .ok (act m.code).1
 
 end Check.Unit

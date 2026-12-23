@@ -1,12 +1,12 @@
 import Front.Check.Flow
+import Front.Check.Inner
 import Front.Check.Mention
 
 /-
 Lambdas (§3.3 point 5), and the parameters of every body.
 
-A lambda is an entry of its own. What it uses of the code around it stands in front of its
-parameters, and the request that makes the function value keeps copies of that
-(tests/core-e/pending/closure.e). A place in the code has the entry of the function around it.
+A lambda is an entry of its own (Inner.lean), which is lent what it uses of the code around it. A place in
+the code has the entry of the function around it.
 
 The body is checked where the lambda stands, in the state of the code around it: the locals
 there are captured ones, of the types that they can be read as at that moment, and nobody can
@@ -210,21 +210,10 @@ structure Entered where
   /-- The number of the first parameter. -/
   first : EVar
 
-/-- A variable for a value of the type `t` that somebody else has. -/
-def borrowed (N : Names) (hint : String) (t : Ty) : W (EVar × Any) := do
-  let i ← N.id t
-  let x ← modifyGet (·.freshLent hint i)
-  return (x, ⟨t, .ofVar t x i⟩)
-
 /-- A writer for the entry, with a variable for all that it could use. `self` is a `C`, whose number
 is `i`. -/
 def enter (N : Names) (self : Option Any) (i : TyId) (locals : Array NameId) (f : Flow) : W Entered := do
-  let outer ← modifyGet fun w => match w with
-    | { tables, builtins, numbers, frames, .. } =>
-      ({ w with tables := {}, builtins := #[], numbers := {}, frames }, { tables, builtins, numbers })
-  let c ← modifyGet fun w => let (c, tables) := w.tables.named "Ctx"; (c, { w with tables })
-  let ctx ← modifyGet (·.fresh "ctx" c)
-  modify ({ · with ctx })
+  let outer ← Inner.begin_
   let x ← modifyGet (·.fresh "self" i)
   let mut all := match self with | some val => [{ path := none, val, var := x }] | none => []
   let mut vals := #[]
@@ -234,7 +223,7 @@ def enter (N : Names) (self : Option Any) (i : TyId) (locals : Array NameId) (f 
       | _ => f.vals.getD y none
     match val with
     | some val =>
-      let (var, x) ← borrowed N (N.field (locals.getD y 0)) val.1
+      let (var, x) ← Inner.variable_ N (N.field (locals.getD y 0)) val.1
       all := { path := some ⟨y, []⟩, val, var } :: all
       vals := vals.push (some x)
     | none => vals := vals.push none
@@ -242,7 +231,7 @@ def enter (N : Names) (self : Option Any) (i : TyId) (locals : Array NameId) (f 
   for s in f.shown do
     if !s.path.fields.isEmpty then
       if let some val := s.val then
-        let (var, x) ← borrowed N "part" val.1
+        let (var, x) ← Inner.variable_ N "part" val.1
         all := { path := some s.path, val, var } :: all
         seen := (s.path, x) :: seen
   return { outer, all, names := { vals, kept := #[], seen := fun p => seen.lookup p }, first := .ofNat (← get).vars.size }
@@ -278,22 +267,7 @@ def valsOf : (xs : List Any) → Vals (xs.map (·.1))
 gives an `r`. `key` and `name` are those of the entry, and `count` is how many parameters it has. -/
 def leave (N : Names) (loc : Loc) (key : Lean.Name) (name : String) (into : Entered) (used : List Outside) (count : Nat) (F r : Ty) :
     W (Val F) := do
-  let output ← if r = .void then pure [] else (fun i => [i]) <$> N.id r
-  let typeOf (x : EVar) : W TyId := return (← get).types.getD x.toNat 0
-  let kept ← used.mapM fun o => return (o.var, ← typeOf o.var)
-  let own ← (List.range count).mapM fun i => do
-    let x := into.first + .ofNat i
-    return (x, ← typeOf x)
-  let params := ((← get).ctx, ← typeOf (← get).ctx) :: kept ++ own
-  modify fun w => match w with
-    | { tables, builtins, numbers, frames, last, holes, leads, loans, vars, types, labels, .. } =>
-      let body := Emit.finish leads (Emit.Writer.shapes { tables, types, loans }) (Emit.wrap holes holes.size frames ((last.map Emit.Last.whole).getD (.ret [])))
-      let entry : DraftEntry := { name, params, outputs := output, body, vars := vars.mapIdx fun i n => s!"{n}_{i}", labels }
-      let (_, contracts) := tables.contracts.get ⟨key, #[]⟩ fun _ =>
-        { name, typeParams := #[], inputs := (params.map (·.2)).toArray, outputs := output.toArray, delta := some true, thread := none
-          version := none, exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩], effects := #[] }
-      let tables := { tables with contracts, entries := tables.entries.push entry }.raised "CallDepth"
-      { into.outer with tables, builtins, numbers }
+  Inner.finish N key name into.outer (used.map (·.var)) ((List.range count).map fun i => into.first + .ofNat i) r true
   -- `self` is only lent to a method, and the function keeps it (§4.2.2).
   let xs ← used.mapM fun o => match o.path with
     | none => match o.val.1 with
