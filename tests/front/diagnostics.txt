@@ -569,7 +569,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 6.6.3.3 | 提示重启游戏 | tool
 6.6.3.3 | 严禁热补槽 | runs
 6.6.3.3 | 严禁将占位旧数据 | tool
-7.1.1 | *2 | runs
+7.1.1 | *3 | runs
 7.1.2 | *6 | tool
 7.1.2 | 禁止将过期诊断贴到新文本上 | tool
 7.1.2 | 遇到任何确定的编译错误时 | tool
