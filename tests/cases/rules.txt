@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint d384353081ae. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint d96ecffcaddd. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 14908b6e29f3 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。恰好以两个井号  ##  起头的注释可作为紧邻下一项声明
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -286,8 +286,8 @@
 2.6.3.2d 1e370a604905 宿主看到同一个值的赋值  ：方法覆盖方法或实现接口方法时，第 1 点中每个  P_G(i) ⊑ P_F(i)  和  R | Accessors have a rule of their own; the other cases stand
 2.6.3.2e 47f77ab143a0 静态方法的选取  ：写在类名后面时按这个类选取，如  C.make() 。写在值后面时按对象的实际类选取，如  c.ma | Bare names; ch2/static-names, static-runs and stands worked out anew
 2.6.3.3 5048e79c40d7 基类直接调用（ super ）  ：
-2.6.3.3a cec4079e2cb4 super  仅允许在类的方法（实例方法、静态方法、内联访问器、 _init  及其内嵌闭包）中以直接调用形式  sup | ch2/override.pet and ch2/stands.pet worked out anew for static functions; the others have super in an object
-2.6.3.3b 539a30ea1445 查找起点静态固定在  书写该调用的外围方法所在类的直接基类  ，沿继承链向上选取最近的同名方法，静态方法中只能选取静态方 | ch2/forms.pet and ch2/stands.pet worked out anew for `super._init`; the others call other methods
+2.6.3.3a f5d8b0ad8e1f super  只能以直接调用的形式写在类里。 super.m(args...)  可以写在方法（实例方法、静态方法、内联 | super.m() in first values; ch2/super-values and forms; the other cases stand
+2.6.3.3b 8604ff5d70f5 查找起点静态固定在  书写该调用的类的直接基类  ，沿继承链向上选取最近的同名方法，静态方法中只能选取静态方法（ sup | The class at hand instead of the method around it; the cases stand
 2.6.3.3c cc1f631609f6 运行期以当前同一接收者  self  及原绑定直接进入所选基类实现（即使由更深层子类分派进入，该处  super  的查
 2.6.3.4 2d8de1623f66 接口属性与信号履约  ：
 2.6.3.4a f164ee9c18e2 类实现接口成员必须依靠  公开（ pub ）实例成员  （可来自本类声明、基类继承或引擎原生基类已有的公开成员）。

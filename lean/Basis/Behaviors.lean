@@ -278,8 +278,8 @@ behavior NamedSetter "`set = s` 的函数 `s` 恰好收一个参数，写入的�
   open "类只试了 `Node` 与 `Node2D`。"
   upstream "没有文档。源码里两个类型的位置是反的，没有查到议题。"
 
-behavior NamedGetter "`get = g` 的函数给出的值原样就是属性的值：`float` 属性配返回 `int` 的，读到的是整数。`Node2D` 属性不能配返回 `Node` 的。"
-  shown by GetterConverts GetterNarrow
+behavior NamedGetter "`get = g` 的函数给出的值原样就是属性的值：`float` 属性配返回 `int` 的，读到的是整数。`Node2D` 属性不能配返回 `Node` 的。`g` 可以带 `...args`。"
+  shown by GetterConverts GetterNarrow GetterRest
   open "只试了这两对类型。"
   upstream "未查。"
 
@@ -305,13 +305,13 @@ behavior StaticInClosure "在 lambda 里直接写静态函数的名字时，lamb
   open "只试了用到一个变量的情形。"
   upstream "只是实现如此，没有任何地方提到。静态函数里的名字若改了走法，它会跟着变。godot#72973"
 
-behavior SuperBySource "`super.m()` 从写它的那个类的上一层开始找，不管对象实际是哪个类。在 lambda、静态函数、成员变量的初值和 `get` 里也一样。静态函数里只能找到静态函数。被它调用的方法再调用别的方法时，仍按对象实际的类。"
-  shown by SuperBySource SuperStaysVirtual SuperInLambda SuperInStatic SuperInMembers SuperToStatic SuperNoInstance
+behavior SuperBySource "`super.m()` 从写它的那个类的上一层开始找，不管对象实际是哪个类。在 lambda、静态函数、成员变量的初值、参数的默认值和 `get` 里也一样。静态函数和静态变量的初值里只能找到静态函数。被它调用的方法再调用别的方法时，仍按对象实际的类。"
+  shown by SuperBySource SuperStaysVirtual SuperInLambda SuperInStatic SuperInMembers SuperInDefaults SuperInStaticMember SuperToStatic SuperNoInstance
   open "继承最多试了三层。"
   upstream "写明，有测试。没有要改的提案。"
 
-behavior SuperOnlyCalls "`super` 只能用来调用，不能取成 `Callable`，也不能读父类的变量。lambda 里不能写不带名字的 `super()`。上一层没有写函数体时，编译报错，如 `super._ready()`。"
-  shown by SuperNoValue SuperNoField SuperShortInLambda SuperHook SuperAbstract
+behavior SuperOnlyCalls "`super` 只能用来调用，不能取成 `Callable`，也不能读父类的变量。不带名字的 `super()` 不能写在 lambda 和成员变量的初值里，可以写在参数的默认值里。上一层没有写函数体时，编译报错，如 `super._ready()`。"
+  shown by SuperNoValue SuperNoField SuperShortInLambda SuperShortInMember SuperHook SuperAbstract
   open "引擎回调只问了 `_ready()`。"
   upstream "在改。有 PR 让 `super()` 能调到引擎用 C++ 写的回调，4.x，还没有合并。取成 `Callable` 有提案，没有里程碑。godot#123141、proposals#15274"
 

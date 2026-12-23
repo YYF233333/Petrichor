@@ -24,6 +24,8 @@ waiting | ch2/forms: an object is initialized again only by the `_init` above, w
 waiting | ch2/forms: an object is initialized again only by the `_init` above, whose parameters are known | init_call | self._init()
 waiting | ch2/forms: an object is initialized again only by the `_init` above, whose parameters are known | init_call | var f := i._init
 waiting | ch2/forms: numbers of cases, and the parts of a case | unnamed_field | Parted.ONE(1, 2) (2)
+missed | ch2/forms: outside of a method `super` needs a name, and in a static value it finds static methods | misplaced | var short: String = super()
+too much | ch2/forms: outside of a method `super` needs a name, and in a static value it finds static methods | no_self without a mark | static var fine: String = super.made()
 too much | ch2/generic: `T` to `T?` adds a layer for every `T`, also for one that has layers | mismatch without a mark | return x
 waiting | ch2/interface: an abstract class makes no object of its own | abstract_new | var later := Shape.new
 missed | ch2/leaks: nor as the bound of its own type parameter | leaks | pub class Held[T: Hidden]:
@@ -55,6 +57,8 @@ missed | ch2/static-names: a closure, a function value, a default value and an a
 missed | ch2/static-names: a closure, a function value, a default value and an accessor within a static function are the same | two_meanings | static func by_default(n: int = make()) -> int: return n
 missed | ch2/static-names: a closure, a function value, a default value and an accessor within a static function are the same | two_meanings | var f := func() -> int: return make()
 too much | ch2/static-runs | inherited without a mark | static func make() -> int: return 2
+too much | ch2/super-values | inherited without a mark | static func made() -> String: return "Below"
+too much | ch2/super-values | no_self without a mark | static var shared: String = super.made()
 waiting | ch2/type-names: a generic function is a value once its type arguments are known | mismatch | b.call("a")
 waiting | ch2/type-names: a generic function is a value once its type arguments are known | needs_type_args | var a := same
 waiting | ch2/type-names: a type within a generic one is another for every type argument | mismatch | var b: Cache[int].Entry = Cache[String].Entry.new()

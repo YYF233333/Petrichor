@@ -220,15 +220,16 @@ clause "2.6.3.2e" "47f77ab143a0"
 clause "2.6.3.3" "5048e79c40d7"
 | "**基类直接调用" : names
 
-clause "2.6.3.3a" "cec4079e2cb4"
-| "`super` 仅允许" : unreasoned "why not in the first value of a member, where GDScript takes it. `var x := super.m()`" unlike SuperInMembers
-| "静态方法、内联访问器" : fact SuperInStatic SuperInMembers
-| "及其内嵌闭包）" : fact SuperInLambda
-| "`super(args...)`（等价" : principle "4.22" "in a closure the method around it is still the one that it stands in" unlike SuperShortInLambda
-| "`struct` 方法内禁用" : principle "4.21" "a struct has no base, so there is nothing that it could mean"
+clause "2.6.3.3a" "f5d8b0ad8e1f"
+| "`super` 只能以" : fact SuperNoValue
+| "`super.m(args...)` 可以" : fact SuperBySource SuperInStatic SuperInMembers SuperInDefaults SuperInLambda
+| "静态变量的初值同" : fact SuperInMembers SuperInStaticMember
+| "`super(args...)` 等价" : principle "4.22" "in a closure the method around it is still the one that it stands in" unlike SuperShortInLambda
+| "所以只能写在方法里" : fact SuperInDefaults SuperShortInMember
+| "`struct` 内禁用" : principle "4.21" "a struct has no base, so there is nothing that it could mean"
 | "且**禁止将 `super`" : fact SuperNoValue SuperNoField
 
-clause "2.6.3.3b" "539a30ea1445"
+clause "2.6.3.3b" "8604ff5d70f5"
 | "查找起点静态固定" : fact SuperBySource
 | "沿继承链向上" : fact SuperBySource SuperToStatic
 | "静态方法中只能" : fact SuperNoInstance

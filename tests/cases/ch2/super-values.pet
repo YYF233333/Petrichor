@@ -1,0 +1,28 @@
+# §2.6.3 item 3: `super` in the first value of a member and in the default of a parameter.
+
+class Base:
+	func name() -> String: return "Base"
+	static func made() -> String: return "Base"
+
+class Below extends Base:
+	var first: String = super.name()
+	var later: String = (func() -> String: return super.name()).call()
+	static var shared: String = super.made()
+	func name() -> String: return "Below"
+	static func made() -> String: return "Below"
+	func by_name(s: String = super.name()) -> String: return s
+	func own() -> String: return name()
+
+class Lowest extends Below:
+	func name(s: String = super()) -> String: return "Lowest, " + s
+
+
+#> 2.6.3.3a 2.6.3.3b: it goes to the class above the one that it is written in
+#> call values()
+#>   Base Base Base Base
+#>   Base Base Lowest, Below
+@reflect func values() -> void:
+	var b := Below.new()
+	print(b.first, " ", b.later, " ", Below.shared, " ", b.by_name())
+	var l := Lowest.new()
+	print(l.first, " ", l.by_name(), " ", l.own())

@@ -209,3 +209,14 @@ class Unfit:
 	func keep(v: Node2D) -> void: pass
 	func keep_text(v: String) -> void: pass
 	func give_part() -> float: return 0.5
+
+
+#> 2.6.3.3a 2.6.3.3b: outside of a method `super` needs a name, and in a static value it finds static methods
+class Named:
+	func name() -> String: return ""
+	static func made() -> String: return ""
+
+class Values extends Named:
+	var short: String = super()  #! misplaced at `super`
+	static var of_object: String = super.name()  #! no_self at `super.name`
+	static var fine: String = super.made()

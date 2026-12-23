@@ -88,6 +88,7 @@ asked SetterMore : "class C:\n\tvar x: int:\n\t\tset = s\n\tfunc s(v: int, n: in
 /-- The value of an `int` getter goes through as it is, though the property is a `float`. -/
 asked GetterConverts : "class C:\n\tvar x: float:\n\t\tget = g\n\tfunc g() -> int: return 4\nstatic func f(): return typeof(C.new().x) == TYPE_INT\n" => "true"
 asked GetterNarrow : "class C:\n\tvar x: Node2D:\n\t\tget = g\n\tfunc g() -> Node: return null\n" => "refused" saying "2: Parse Error: Function with return type \"Node\" cannot be used as getter for a property of type \"Node2D\"."
+asked GetterRest : "class C:\n\tvar x: int:\n\t\tget = g\n\tfunc g(...r: Array) -> int: return r.size()\nstatic func f(): return C.new().x\n" => "0"
 asked OverHook : "class D extends Node:\n\tfunc _input(event: Variant): pass\n" => "compiles"
 /-- A default value is that of the method that runs. -/
 asked OverOwnDefault : "class C:\n\tfunc m(x: int = 1): return x\nclass D extends C:\n\tfunc m(x: int = 2): return x\nstatic func f():\n\tvar c: C = D.new()\n\treturn c.m()\n" => "2"
@@ -169,6 +170,11 @@ asked SuperInLambda : "class C:\n\tfunc m(): return \"C\"\nclass D extends C:\n\
 asked SuperShortInLambda : "class C:\n\tfunc m(): return \"C\"\nclass D extends C:\n\tfunc m(): return (func(): return super()).call()\n" => "refused" saying "4: Parse Error: Cannot use `super()` inside a lambda."
 /-- The first value of a member and of a static one, and an accessor. -/
 asked SuperInMembers : "class C:\n\tfunc m(): return \"C\"\n\tstatic func s(): return \"C\"\nclass D extends C:\n\tvar x = super.m()\n\tstatic var y = super.s()\n\tvar z:\n\t\tget: return super.m()\n\tfunc m(): return \"D\"\n\tstatic func s(): return \"D\"\nstatic func f():\n\tvar d := D.new()\n\treturn [d.x, D.y, d.z]\n" => shown [callee (classes ["D", "C"]) (classes ["D", "C"]) .object false .above 0, callee (fixed ["D", "C"]) nobody .static false .above 0, callee (classes ["D", "C"]) (classes ["D", "C"]) .object false .above 0]
+/-- The default value of a parameter is a part of its function, so `super()` stands for that one too. -/
+asked SuperInDefaults : "class C:\n\tfunc m(): return \"C\"\n\tstatic func s(): return \"C\"\nclass D extends C:\n\tfunc m(k = super()): return k\n\tfunc g(k = super.m()): return k\n\tstatic func s(k = super.s()): return k\nstatic func f(): return [D.new().m(), D.new().g(), D.s()]\n" => shown [callee (classes ["D", "C"]) (classes ["D", "C"]) .object false .above 0, callee (classes ["D", "C"]) (classes ["D", "C"]) .object false .above 0, callee (fixed ["D", "C"]) nobody .static false .above 0]
+/-- Outside of a function there is no name to go by. -/
+asked SuperShortInMember : "class C:\n\tfunc m(): return \"C\"\nclass D extends C:\n\tvar x = super()\n" => "refused" saying "4: Parse Error: Cannot use implicit \"super\" call outside of a function."
+asked SuperInStaticMember : "class C:\n\tfunc m(): return \"C\"\nclass D extends C:\n\tstatic var y = super.m()\n" => ran (callee (classes ["D", "C"]) nobody .once false .above 0) saying "4: Parse Error: Cannot call non-static function \"m()\" from a static variable initializer."
 asked SuperInStatic : (statics ++ "class E extends D:\n\tstatic func make(): return \"E\" + super()\nstatic func f(): return [D.above(), E.above(), E.make()]\n") => shown [callee (fixed ["D", "C"]) nobody .static false .above 0, callee (fixed ["D", "C"]) nobody .static false .above 0, (callee (fixed ["E", "D", "C"]) nobody .static false .above 0).map ("E" ++ ·)]
 /-- `super._init` runs the one above the class that it is written in. -/
 asked SuperInit : "class C:\n\tvar n := 0\n\tfunc _init(k: int = 5): n += k\nclass D extends C:\n\tfunc _init(): super(2)\n\tfunc again():\n\t\tsuper._init(10)\n\t\treturn n\nclass E extends D:\n\tfunc _init(): n = 100\nstatic func f(): return [D.new().again(), E.new().again()]\n" => "[12, 110]"
