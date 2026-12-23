@@ -1,0 +1,253 @@
+# §6.3 and §6.5.2: what the engine reaches by name, and how it is answered.
+# Names that lead nowhere come through a parameter, since the checker looks at
+# those that are written in the call (§7.1.2).
+extends Node
+
+func reach(name: StringName) -> Variant:
+	return call(name)
+
+func reach_with(name: StringName, a: Variant) -> Variant:
+	return call(name, a)
+
+func reach_with_three(name: StringName, a: Variant, b: Variant, c: Variant) -> Variant:
+	return call(name, a, b, c)
+
+func read(name: StringName) -> Variant:
+	return get(name)
+
+func write(name: StringName, value: Variant) -> void:
+	set(name, value)
+
+enum Way { UP, DOWN }
+
+struct Hit:
+	var damage: int = 1
+	var at: Vector2i
+
+struct Offset:
+	var y: int = 10
+
+@reflect signal told(n: int)
+
+@reflect var hp: int = 5:
+	set(v):
+		print("set ", v)
+		hp = v
+@reflect var doubled: int:
+	get:
+		return hp * 2
+@export var hit: Hit = Hit(at = Vector2i(1, 2))
+var hidden_value := 3
+
+@reflect func add(a: int, b: int = a + 1) -> int:
+	return a + b
+
+@reflect func go(way: Way) -> Way:
+	return way
+
+@reflect func total(xs: Array[int]) -> int:
+	xs.append(1)
+	return xs.size()
+
+func hidden() -> int:
+	return 1
+
+
+#> 6.3.1.1 6.3.2.1a 6.3.2.1f 6.1.1b: a method with `@reflect`, which fills in its defaults itself
+#> needs Godot
+#> call calls()
+#>   3
+#>   6
+#>   1
+@reflect func calls() -> void:
+	print(call("add", 1))
+	print(call("add", 1, 5))
+	print(call("go", 1))
+
+
+#> 6.3.1 6.3.2.1d 6.1.1b: any other method, or arguments that do not fit, and the call fails
+#> needs Godot
+#> call not_published()
+#>   ! CallFailed at `call(name)`
+#> call wrong_kind()
+#>   ! CallFailed at `call(name, a)`
+#> call too_many()
+#>   ! CallFailed at `call(name, a, b, c)`
+#> call no_such_case()
+#>   ! CallFailed at `call(name, a)`
+@reflect func not_published() -> void:
+	print(reach("hidden"))
+
+@reflect func wrong_kind() -> void:
+	print(reach_with("add", "x"))
+
+@reflect func too_many() -> void:
+	print(reach_with_three("add", 1, 2, 3))
+
+@reflect func no_such_case() -> void:
+	print(reach_with("go", 5))
+
+
+#> 6.1.2.2a 6.1.2.2b 6.1.2.2e: an array comes in as itself if its tag is the one asked for
+#> needs Godot
+#> call typed_array()
+#>   3
+#>   [1, 2, 1]
+#> call untyped_array()
+#>   ! CallFailed at `call(name, a)`
+@reflect func typed_array() -> void:
+	var xs: Array[int] = [1, 2]
+	print(call("total", xs))
+	print(xs)
+
+@reflect func untyped_array() -> void:
+	var bare: Array = [1, 2]
+	print(reach_with("total", bare))
+
+
+#> 6.3.2.1b 6.3.1.2: properties by name go through their accessors, others and the struct itself have no name
+#> needs Godot
+#> call properties()
+#>   5 10
+#>   set 6
+#>   6
+#>   <null> <null>
+#>   true false
+@reflect func properties() -> void:
+	print(get("hp"), " ", get("doubled"))
+	set("hp", 6)
+	print(hp)
+	print(read("hidden_value"), " ", read("hit"))
+	print("hp" in self, " ", "hidden_value" in self)
+
+
+#> 6.3.2.1d 2.2.4a: a value that does not fit, or is for a method, is turned away with an error, and the writer goes on
+#> needs Godot
+#> call refused()
+#>   ! WriteRefused at `set(name, value)`
+#>   ! WriteRefused at `set(name, value)`
+#>   5 10 3
+@reflect func refused() -> void:
+	write("hp", "text")
+	write("doubled", 1)
+	write("add", 1)
+	write("hidden_value", 9)
+	print(hp, " ", doubled, " ", hidden_value)
+
+
+#> 6.5.1.1 6.5.2.1a 6.5.2.1b: an exported struct is read and written field by field
+#> needs Godot
+#> call leaves()
+#>   1 (1, 2)
+#>   ! WriteRefused at `set(name, value)`
+#>   ! WriteRefused at `set(name, value)`
+#>   Hit(damage = 4, at = (1, 2))
+@reflect func leaves() -> void:
+	print(get("hit/damage"), " ", get("hit/at"))
+	set("hit/damage", 4)
+	write("hit/at", null)
+	write("hit/damage", "text")
+	print(hit)
+
+
+#> 6.3.2.1b 6.3.3a: a method read by name is a function of this object
+#> needs Godot
+#> call method_by_name()
+#>   5
+#>   true false
+@reflect func method_by_name() -> void:
+	print((get("add") as Callable).unwrap().call(2))
+	print(given(add) == given(add), " ", Callable(self, "add") == given(add))
+
+func given(c: Callable) -> Callable:
+	return c
+
+
+#> 6.3.1.1 6.3.2.2a: a signal with `@reflect` can be connected and emitted by name
+#> needs Godot
+#> call signal_by_name()
+#>   told 3
+@reflect func signal_by_name() -> void:
+	connect("told", func(n: int): print("told ", n))
+	emit_signal("told", 3)
+
+
+class First extends Node:
+	@reflect func moved(x: int) -> String:
+		return "first"
+
+class Second extends First:
+	func moved(x: int, by: Offset = Offset()) -> String:
+		return str(x) + " " + str(by.y)
+
+
+#> 6.3.1: an override is reached by the name and the arguments that its base has published
+#> needs Godot
+#> call as_published()
+#>   1 10
+#>   2 3
+#>   ! CallFailed at `n.call(name, 1, 2)`
+@reflect func as_published() -> void:
+	var s := Second.new()
+	s.queue_free()
+	print(s.call("moved", 1))
+	print(s.moved(2, Offset(y = 3)))
+	print(call_with_two(s, "moved"))
+
+func call_with_two(n: Node, name: StringName) -> Variant:
+	return n.call(name, 1, 2)
+
+
+class Dynamic extends Node:
+	var stored := 0
+
+	func _get(name: StringName) -> Variant:
+		return stored if name == &"extra" else null
+
+	func _set(name: StringName, value: Variant) -> bool:
+		if name == &"extra" and value is int:
+			stored = value
+			return true
+		return false
+
+class Deeper extends Dynamic:
+	func _get(name: StringName) -> Variant:
+		print("asked for ", name)
+		return null
+
+
+#> 6.3.2.1g 6.1.1: an object that is gone cannot be asked by name; Godot reports it, and goes on with false or null
+#> needs Godot
+#> call asks_gone("in")
+#>   ! ObjectFreed at `"name" in gone`
+#> call asks_gone("get")
+#>   ! ObjectFreed at `gone.get("name")`
+#> call asks_gone("set")
+#>   ! ObjectFreed at `gone.set("name", "a")`
+@reflect func asks_gone(how: String) -> void:
+	var gone := Node.new()
+	gone.free()
+	match how:
+		"in": print("name" in gone)
+		"get": print(gone.get("name"))
+		"set": gone.set("name", "a")
+	print("not reached")
+
+
+#> 6.3.2.1c: a name that nothing has goes to `_get` and `_set`, from the derived class to its base
+#> needs Godot
+#> call dynamic()
+#>   asked for extra
+#>   5
+#>   asked for other
+#>   <null>
+#>   asked for extra
+#>   5
+@reflect func dynamic() -> void:
+	var d := Deeper.new()
+	d.queue_free()
+	d.set("extra", 5)
+	print(d.get("extra"))
+	print(d.get("other"))
+	d.set("extra", "text")
+	print(d.get("extra"))

@@ -1,0 +1,289 @@
+# §4.4.2 and §4.4.3: `==`, `<` and which keys are the same.
+
+struct Pair:
+	var a: float
+	var b: float
+
+enum Shape { Dot, Box(w: int, h: int), Ring(r: float) }
+
+enum Tree { Leaf, Branch(kids: Array[Tree]) }
+
+signal moved()
+
+func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+
+#> 4.4.2a: an int and a float are compared as numbers, not after rounding
+#> call int_and_float()
+#>   false
+#>   true
+#>   true
+#>   false
+@reflect func int_and_float() -> void:
+	var big := 9007199254740993
+	print(big == 9007199254740992.0)
+	print(big > 9007199254740992.0)
+	print(2 == 2.0)
+	print(big in [9007199254740992.0])
+
+
+#> 4.4.2: each side of a comparison is evaluated once, from the left
+#> call evaluated_once()
+#>   a
+#>   b
+#>   true
+#>   c
+#>   d
+#>   false
+@reflect func evaluated_once() -> void:
+	print(say("a", 1) <= say("b", 1))
+	print(say("c", 1) > say("d", 1))
+
+
+#> 4.4.2b 3.5.1e2: what is in a Variant is compared by kind, text excepted
+#> call variants()
+#>   false
+#>   false
+#>   true
+#>   true
+#>   true
+#>   false
+@reflect func variants() -> void:
+	var i: Variant = 1
+	var f: Variant = 1.0
+	var t: Variant = "a"
+	var nil: Variant = null
+	var none: int? = None
+	print(i == f)
+	print(f == 1)
+	print(i == 1)
+	print(t == &"a")
+	print(nil == null)
+	print(none == nil)
+
+
+#> 4.4.2c 4.4.2d: the two zeros are equal, NaN is equal to nothing
+#> call special_floats()
+#>   true
+#>   false
+#>   false
+#>   true
+#>   false
+#>   false
+#>   false
+#>   false
+@reflect func special_floats() -> void:
+	var nan := NAN
+	print(0.0 == -0.0)
+	print(-0.0 < 0.0)
+	print(nan == nan)
+	print(nan != nan)
+	print(nan <= nan)
+	print(nan >= 1.0)
+	print(nan in [nan])
+	var xs := [1.0, nan]
+	print(xs == xs)
+
+
+#> 4.4.2f 3.5.1e2: the side with fewer layers is wrapped, then layer by layer
+#> call options()
+#>   true
+#>   true
+#>   false
+#>   false
+#>   true
+#>   true
+#>   false
+@reflect func options() -> void:
+	var one: int? = 1
+	var deep_one: int?? = 1
+	var none: int? = None
+	var some_none: int?? = none
+	var deep_none: int?? = None
+	print(one == deep_one)
+	print(none == some_none)
+	print(none == deep_none)
+	print(some_none == None)
+	print(none < one)
+	print(deep_none < some_none)
+	print(one < one)
+
+
+#> 4.4.2h: structs, enums and Results in the order of their declarations
+#> call composites()
+#>   true
+#>   false
+#>   true
+#>   true
+#>   false
+#>   true
+#>   true
+@reflect func composites() -> void:
+	print(Pair(a = 1, b = 2) == Pair(b = 2, a = 1))
+	print(Pair(a = 1, b = NAN) == Pair(a = 1, b = NAN))
+	print(Pair(a = 1, b = 9) < Pair(a = 2, b = 0))
+	print(Shape.Dot < Shape.Box(w = 0, h = 0))
+	print(Shape.Ring(r = 0) < Shape.Box(w = 9, h = 9))
+	print(Shape.Box(w = 1, h = 2) < Shape.Box(w = 1, h = 3))
+	var good: Result[int, int] = Ok(9)
+	var bad: Result[int, int] = Err(0)
+	print(good < bad)
+
+
+#> 4.4.2h: the first place that differs decides, also when it holds a NaN
+#> call sequences()
+#>   true
+#>   false
+#>   true
+#>   false
+#>   false
+#>   false
+#>   true
+@reflect func sequences() -> void:
+	var one := [1]
+	var one_zero := [1, 0]
+	print(one < one_zero)
+	print(one_zero < one)
+	print([1, 9] < [2])
+	var x := [1.0, NAN, 1.0]
+	var y := [1.0, NAN, 2.0]
+	print(x < y)
+	print(y < x)
+	print(x <= x)
+	print([1.0, NAN] < [2.0, 0.0])
+
+
+#> 4.4.2h: dictionaries are equal whatever the order of their keys, which are matched by kind
+#> call dictionaries()
+#>   true
+#>   false
+#>   true
+#>   false
+#>   true
+@reflect func dictionaries() -> void:
+	var a := {"x": 1, "y": 2}
+	var b := {"y": 2, "x": 1}
+	print(a == b)
+	b["y"] = 3
+	print(a == b)
+	var bare: Dictionary = {1: [1], 2: 2}
+	var other: Dictionary = {2: 2, 1: [1]}
+	print(bare == other)
+	var floats: Dictionary = {1.0: [1], 2: 2}
+	print(bare == floats)
+	var nan_key: Dictionary[float, int] = {NAN: 1}
+	var nan_too: Dictionary[float, int] = {NAN: 1}
+	print(nan_key == nan_too)
+
+
+#> 4.4.2 3.5.1e2: a container is compared by its items, not by the type it was made with
+#> call typed_and_bare()
+#>   true
+#>   true
+#>   true
+#>   false
+@reflect func typed_and_bare() -> void:
+	var xs: Array[int] = [1, 2]
+	var bare: Array = [1, 2]
+	var v: Variant = xs
+	print(v == bare)
+	print(xs == bare)
+	print(v == [1, 2])
+	print(bare == [1.0, 2.0])
+
+
+#> 3.5.1e1: a literal is built for the type of the other side
+#> call literals()
+#>   true
+#>   false
+#>   false
+#>   true
+@reflect func literals() -> void:
+	var fs: Array[float] = [1.0, 2.0]
+	var none: Array[int]? = None
+	var v: Variant = [1, 2.0]
+	print(fs == [1, 2])
+	print(none == [])
+	print(fs != [1, 2])
+	print(v == [1, 2.0])
+
+
+#> 4.4.2g: objects and signals by what they are, not by what they hold
+#> call identities()
+#>   true
+#>   false
+#>   true
+#>   false
+#>   drop a
+#>   drop a
+@reflect func identities() -> void:
+	var a := Item.new("a")
+	var b := Item.new("a")
+	var o: Object = a
+	print(o == a)
+	print(a == b)
+	print(moved == moved)
+	print(a == b or moved != moved)
+
+
+#> 4.4.3 4.4.3.1: arrays that hold themselves are equal if no path tells them apart
+#> call endless()
+#>   true
+#>   true
+#>   false
+#>   true
+#>   false
+@reflect func endless() -> void:
+	var a: Array = []
+	a.append(a)
+	var b: Array = []
+	b.append(b)
+	print(a == b)
+	var around: Array = [a]
+	print(around == a)
+	var ended: Array = [[]]
+	print(ended == a)
+	var p: Array = [1]
+	p.append(p)
+	var q: Array = [1]
+	q.append([1, q])
+	print(p == q)
+	var r: Array = [1]
+	r.append([2, r])
+	print(p == r)
+
+
+#> 4.4.3.2: comparing them for order is false if they are equal, and an error if nothing on the way decides
+#> call endless_order()
+#>   false
+#>   true
+#>   ! CyclicOrder at `first < longer`
+@reflect func endless_order() -> void:
+	var first: Array[Tree] = []
+	first.append(Tree.Branch(kids = first))
+	var same: Array[Tree] = []
+	same.append(Tree.Branch(kids = same))
+	print(first < same)
+	var leaf: Array[Tree] = [Tree.Leaf]
+	print(leaf < first)
+	var longer: Array[Tree] = []
+	longer.append(Tree.Branch(kids = longer))
+	longer.append(Tree.Leaf)
+	print(first < longer)
+
+
+#> 4.4.3.3 4.4.3.1: equal ones are one key, however they are built
+#> call endless_keys()
+#>   7
+#>   1
+@reflect func endless_keys() -> void:
+	var a: Array = []
+	a.append(a)
+	var around: Array = [a]
+	var d: Dictionary[Variant, int] = {}
+	d[a] = 7
+	print(d[around])
+	d[around] = 8
+	print(len(d))

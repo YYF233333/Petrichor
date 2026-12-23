@@ -1,0 +1,177 @@
+# §5.1 for the checker: which members a construction has to give.
+
+class Needs:
+	var target: Item
+	var count: int
+	var note: String?
+
+
+#> 5.1.2.2d1 5.1.2.2d2a: a member without a first value, whose type has none either, is given by name
+func by_name(t: Item) -> void:
+	Needs.new(target = t)
+	Needs.new(count = 1)  #! missing_fields at `(count = 1)`
+
+
+class Sets:
+	var target: Item
+	var other: Item
+
+	func _init(t: Item, early: bool) -> void:
+		target = t
+		if early:
+			other = t
+			return
+		other = Item.new("")
+
+class SetsOnce:
+	var target: Item
+
+	func _init(t: Item, early: bool) -> void:
+		if early:
+			return
+		target = t
+
+class SetsByHelper:
+	var target: Item
+
+	func _init(t: Item) -> void:
+		set_target(t)
+
+	func set_target(t: Item) -> void:
+		target = t
+
+
+#> 5.1.2.2d2: `_init` counts if it writes the member itself on every way out
+func by_init(t: Item) -> void:
+	Sets.new(t, true)
+	SetsOnce.new(t, true)  #! missing_fields at `(t, true)`
+	SetsOnce.new(t, true, target = t)
+	SetsByHelper.new(t)  #! missing_fields at `(t)`
+
+
+class Below extends Sets:
+	var more: Item
+
+	func _init(t: Item) -> void:
+		super(t, false)
+		more = t
+
+class BelowAlone extends Sets:
+	func _init(t: Item) -> void:
+		target = t
+
+
+#> 5.1.2.2d2: the base's `_init` counts if it is called
+func by_super(t: Item) -> void:
+	Below.new(t)
+	BelowAlone.new(t)  #! missing_fields at `(t)`
+
+
+class Computed:
+	var target: Item:
+		get:
+			return Item.new("made")
+
+class ComputedPartly:
+	var ready := false
+	var target: Item:
+		get:
+			return target if ready else Item.new("made")
+
+
+#> 5.1.2.2d1 2.2.4d: a member whose getter never reads the stored value need not be given
+func by_getter() -> void:
+	Computed.new()
+	ComputedPartly.new()  #! missing_fields at `()`
+
+
+#> 5.1.1: a first value may not read a member that comes after it, a method that it calls may
+class ReadsEarly:
+	var first: int = second  #! empty_slot at `second`
+	var second: int = 2
+	var third: int = second
+	var fourth: int = fifth()
+
+	func fifth() -> int:
+		return sixth
+
+	var sixth: int = 6
+
+
+#> 5.1.1 5.2.2.1b: nor a static one another that comes after it
+class ReadsStaticEarly:
+	static var tick := tock + 1  #! empty_slot at `tock`
+	static var tock: int = 1
+	static var after := tock + ReadsStaticEarly.tock
+	static var by_name: int = ReadsStaticEarly.last  #! empty_slot at `last`
+	static var called := read_last()
+	static var last: int = 2
+
+	static func read_last() -> int:
+		return last
+
+class MayBeWritten:
+	static var first: int = write_second()
+	static var third: int = second
+	static var second: int = 2
+
+	static func write_second() -> int:
+		second = 1
+		return second
+
+
+#> 5.1.1: `_init` may not read what neither a first value nor code before it can have written
+class InitReads:
+	var given: Item
+	var noted: Item
+	@late var later: int
+
+	func _init(t: Item) -> void:
+		var early := given  #! empty_slot at `given`
+		var number := later  #! empty_slot at `later`
+		given = t
+		note(t)
+		print(given.name, noted.name)
+		noted = t
+
+	func note(t: Item) -> void:
+		noted = t
+
+class FilledBefore:
+	var length := fill()
+	var filled: Item
+
+	func _init(t: Item) -> void:
+		print(filled.name)
+		filled = t
+
+	func fill() -> int:
+		filled = Item.new("early")
+		return 5
+
+
+class Late:
+	@late var target: Item
+
+
+#> 5.1.1.3 5.1.2.2d1: a `@late` member need not be given
+func late() -> void:
+	Late.new()
+
+
+#> 5.1.2.2c: what is set by name while an object is made is a member that can be seen and written, and each once
+func configured(api: MultiplayerAPI) -> void:
+	Late.new(target = Item.new("a"))
+	Late.new(nowhere = 1)  #! no_member at `nowhere`
+	Late.new(target = Item.new("a"), target = Item.new("b"))  #! duplicate at `target = Item.new("b")`
+	Account.new(balance = 1)  #! not_pub at `balance`
+	print(Node.new(multiplayer = api))  #! not_writable at `multiplayer`
+
+
+#> 5.2.2.1: where a class begins there is no object that could keep a task
+class Begins:
+	static async func work() -> void:
+		pass
+
+	static func _static_init() -> void:
+		work().detach()  #! no_self at `detach`

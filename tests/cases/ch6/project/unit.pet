@@ -1,0 +1,10 @@
+class_name Unit
+extends Node2D
+# What the scenes here store for it is checked against this.
+
+pub struct Hit:
+	var damage: int = 1
+	var target: Node2D? = None
+
+@export pub var speed: int = 1
+@export pub var hit: Hit = Hit()

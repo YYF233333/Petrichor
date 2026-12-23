@@ -1,0 +1,201 @@
+# §6.4.1: values as data of the engine, and back.
+
+struct Hit:
+	var name: String
+	var damage: int = 1
+	var by: Hit2? = None
+
+struct Hit2:
+	var id: int
+
+enum Order { IDLE, MOVE(to: Vector2i, fast: bool) }
+
+enum Side { LEFT = 1, RIGHT = 2 }
+
+
+#> 3.1.2b 6.4.1f 6.4.1g 6.4.1h: structs and cases become dictionaries with all their fields
+#> call encoded()
+#>   { "name": "a", "damage": 1, "by": <null> }
+#>   { "$variant": "MOVE", "to": (1, 2), "fast": true }
+#>   { "$variant": "IDLE" }
+#>   { "$variant": "Err", "error": 3 }
+#>   2
+@reflect func encoded() -> void:
+	print(Variant(Hit(name = "a")))
+	print(Variant(Order.MOVE(fast = true, to = Vector2i(1, 2))))
+	print(Variant(Order.IDLE))
+	var bad: Result[int, int] = Err(3)
+	print(Variant(bad))
+	print(Variant(Side.RIGHT))
+
+
+#> 6.4.1i: only where nil could mean two things a layer is written down
+#> call layers()
+#>   <null>
+#>   7
+#>   <null>
+#>   { "$variant": "Some", "value": <null> }
+#>   { "$variant": "Some", "value": 7 }
+#>   Ok(Some(None))
+#>   Ok(None)
+@reflect func layers() -> void:
+	var none: int? = None
+	var one: int? = 7
+	print(Variant(none))
+	print(Variant(one))
+	var deep: int?? = None
+	print(Variant(deep))
+	deep = none
+	print(Variant(deep))
+	var v := Variant(deep)
+	deep = one
+	print(Variant(deep))
+	print(int??.try_from(v))
+	print(int?.try_from(null))
+
+
+#> 3.1.2c 6.4.1n 6.4.1o: decoding fills in defaults, takes whole floats for ints, and says no without an error
+#> call decoded()
+#>   Ok(Hit(name = "a", damage = 1, by = None))
+#>   Ok(Hit(name = "a", damage = 4, by = Some(Hit2(id = 5))))
+#>   false
+#>   false
+#>   true
+#>   false
+@reflect func decoded() -> void:
+	print(Hit.try_from({"name": "a", "more": 1}))
+	print(Hit.try_from({"name": "a", "damage": 4.0, "by": {"id": 5}}))
+	print(Hit.try_from({"damage": 4}).ok() != None)
+	print(int.try_from(2.5).ok() != None)
+	print(Side.try_from(2.0).ok() == Side.RIGHT)
+	print(Side.try_from(3).ok() != None)
+
+
+#> 6.4.1j 6.4.1m: an array that needs no change is shared, one that does is new
+#> call arrays()
+#>   [1, 2, 3]
+#>   [Some(1), None]
+#>   [1, 2]
+@reflect func arrays() -> void:
+	var ints: Array[int] = [1, 2]
+	var same := Array[int].try_from(ints).unwrap()
+	same.append(3)
+	print(ints)
+	print(Array[int?].try_from([1, null]).unwrap())
+	var floats: Array = [1.0, 2.0]
+	var whole := Array[int].try_from(floats).unwrap()
+	floats.clear()
+	print(whole)
+
+
+#> 3.1.2b 6.4.1j: `Array(...)` and `Dictionary(...)` give the same container if the engine can hold it, and else a new one
+#> call containers()
+#>   [1, 2, 3]
+#>   [{ "id": 4 }] [Hit2(id = 4), Hit2(id = 5)]
+#>   { "a": <null>, "b": 2 }
+@reflect func containers() -> void:
+	var ints: Array[int] = [1, 2]
+	Array(ints).append(3)
+	print(ints)
+	var hits: Array[Hit2] = [Hit2(id = 4)]
+	var data := Array(hits)
+	hits.append(Hit2(id = 5))
+	print(data, " ", hits)
+	var table: Dictionary[String, int?] = {"a": None, "b": 2}
+	print(Dictionary(table))
+
+
+signal secret()
+
+
+#> 6.4.1d: a signal without `@reflect` is not given to the engine, nor is an array made for it
+#> call hidden_signal()
+#>   ! EncodeFailed at `Variant([secret])`
+@reflect func hidden_signal() -> void:
+	print(Variant([secret]))
+
+
+var whole_numbers: Array[int] = [1, 2]
+
+#> 6.1.2.2e 3.1.1.2a 3.1.1.2c: what an assignment converts is converted on its way through a plain array
+#> call written_plain()
+#>   [2.0, 1.0]
+#>   [&"n", &"a"] ["t", "b"] [^"a/b"]
+#>   [(1.0, 2.0)] [[P: (0.0, 0.0), S: (1.0, 2.0)]]
+#> call name_as_path()
+#>   ! ElementType at `plain_paths.append(&"a")`
+@reflect func written_plain() -> void:
+	var floats: Array[float] = [0.5]
+	var plain: Array = floats
+	plain.append(1)
+	plain[0] = 2
+	print(floats)
+	var names: Array[StringName] = [&"n"]
+	plain = names
+	plain.append("a")
+	var texts: Array[String] = ["t"]
+	plain = texts
+	plain.append(&"b")
+	var paths: Array[NodePath] = []
+	plain = paths
+	plain.append("a/b")
+	print(names, " ", texts, " ", paths)
+	var points: Array[Vector2] = []
+	plain = points
+	plain.append(Vector2i(1, 2))
+	var areas: Array[Rect2] = []
+	plain = areas
+	plain.append(Rect2i(0, 0, 1, 2))
+	print(points, " ", areas)
+
+@reflect func name_as_path() -> void:
+	var paths: Array[NodePath] = []
+	var plain_paths: Array = paths
+	plain_paths.append(&"a")
+
+
+#> 3.5.2.2a 3.1.1.2a: `append_array` and `assign` convert the items of a plain array, all or none
+#> call from_plain([1, 2.5])
+#>   [0.5, 1.0, 2.5]
+#>   [1.0, 2.5]
+#> call half_from_plain()
+#>   ! ElementType at `half_numbers.append_array(mixed)`
+#> call half_after()
+#>   [0.5]
+@reflect func from_plain(plain: Array) -> void:
+	var floats: Array[float] = [0.5]
+	floats.append_array(plain)
+	print(floats)
+	floats.assign(plain)
+	print(floats)
+
+var half_numbers: Array[float] = [0.5]
+
+@reflect func half_from_plain() -> void:
+	var mixed: Array = [1, "a"]
+	half_numbers.append_array(mixed)
+
+@reflect func half_after() -> void:
+	print(half_numbers)
+
+
+#> 6.1.2.2e 6.1.2.2f: through a plain array only what the array below it may hold gets in, and nothing is cut to fit
+#> call write_plain("a")
+#>   ! ElementType at `plain.append(v)`
+#> call write_plain(1.5)
+#>   ! ElementType at `plain.append(v)`
+#> call write_plain(true)
+#>   ! ElementType at `plain.append(v)`
+#> call replace_first("a")
+#>   ! ElementType at `plain[0] = v`
+#> call write_plain(3)
+#>   [1, 2, 3]
+@reflect func write_plain(v: Variant) -> void:
+	var plain: Array = whole_numbers
+	plain.append(v)
+	print(whole_numbers)
+
+@reflect func replace_first(v: Variant) -> void:
+	var plain: Array = whole_numbers
+	plain[0] = v
+	print(whole_numbers)

@@ -1,0 +1,7 @@
+@parent(Sprite2D)
+class_name HighTower
+extends Tower
+
+#> 2.5d: a derived class asks for a closer type
+func sprite() -> Sprite2D:
+	return get_parent()

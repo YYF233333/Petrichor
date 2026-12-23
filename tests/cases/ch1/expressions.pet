@@ -1,0 +1,181 @@
+# §1.4.2 and the rest of §1.5 and §1.6: what `[...]`, `?` and `$` belong to.
+extends Node
+
+class Reads:
+	func try_from(n: int) -> int:
+		return n + 1
+
+class Cache[K]:
+	class Entry:
+		pub var keys: Array[K] = []
+
+struct Hit:
+	var damage: int = 1
+
+func first[T](xs: Array[T]) -> T?:
+	return None if xs.is_empty() else xs[0]
+
+func is_even(n: int) -> bool:
+	return n % 2 == 0
+
+
+#> 1.4.2f1 1.4.2f5a 1.4.1.4c: `[...]` behind a generic name has types, behind another a place
+#> call brackets()
+#>   Some(5) 5
+#>   Some(true)
+#>   [1.0]
+@reflect func brackets() -> void:
+	var xs := [5, 6]
+	print(first[int](xs), " ", xs[0])
+	var tests: Array[func(int) -> bool] = [is_even]
+	print(first[func(int) -> bool](tests).map(func(f): return f.call(2)))
+	var entry := Cache[float].Entry.new()
+	entry.keys.append(1)
+	print(entry.keys)
+
+
+#> 1.4.2f2 1.4.2f3 1.4.2f5b: before `.try_from` a whole type can stand, with all its `?`
+#> call types()
+#>   Ok(None) Ok(Some(3))
+#>   Ok(None)
+#>   Ok({  })
+@reflect func types() -> void:
+	print(int??.try_from(null), " ", int?.try_from(3))
+	print((func(int) -> bool)?.try_from(null))
+	print(Dictionary[String, int??].try_from({}))
+
+
+#> 1.4.2f5d: before a value's own `try_from` the `?` leaves the function
+#> call value()
+#>   Some(6)
+#>   None
+@reflect func value() -> void:
+	print(read_by(Reads.new()))
+	print(read_by(None))
+
+func read_by(x: Reads?) -> int?:
+	return x?.try_from(5)
+
+
+#> 1.4.1.4a 1.4.1.4b: a function type without a result gives nothing, and `?` behind one is for its result
+#> call function_types()
+#>   called
+#>   Some(2) true
+@reflect func function_types() -> void:
+	var plain: func() = func(): print("called")
+	plain.call()
+	var maybe: func() -> int? = func(): return 2
+	var none: (func() -> int)? = None
+	print(maybe.call(), " ", none == None)
+
+
+#> 1.4.2c: a path in the tree takes every `/` and name that follows
+#> needs Godot
+#> call paths()
+#>   if
+#>   if
+#>   if!
+@reflect func paths() -> void:
+	var a := Node.new()
+	a.name = "A"
+	add_child(a)
+	var b := Node.new()
+	b.name = "if"
+	a.add_child(b)
+	print($A/if.name)
+	print($"A"/"if".name)
+	print($A/if.name + "!")
+
+
+#> 1.5v: `await` waits for what `[...]` gives, and `?` comes after both
+#> call indexed()
+#>   Some(7)
+#>   None
+@reflect func indexed() -> void:
+	show_second(1).detach()
+	show_second(None).detach()
+
+async func show_second(a: int?) -> void:
+	print(await second(a))
+
+async func second(a: int?) -> int?:
+	return await several(a?)[1]?
+
+func several(n: int) -> Array[Task[int?]]:
+	return [gives(n), gives(n + 6)]
+
+async func gives(n: int) -> int?:
+	return n
+
+
+#> 1.5w: a `?` in brackets comes before `await`
+#> call inside()
+#>   None
+#>   Some(3)
+@reflect func inside() -> void:
+	show_given(None).detach()
+	show_given(number()).detach()
+
+async func number() -> int:
+	return 3
+
+async func show_given(t: Task[int]?) -> void:
+	print(await waited(t))
+
+async func waited(t: Task[int]?) -> int?:
+	return await (t?)
+
+
+#> 1.5za 1.5zb: what follows a type belongs to it, unless the view stands in brackets
+#> call viewed()
+#>   Some(6) None
+#>   true
+@reflect func viewed() -> void:
+	print(one_more(5), " ", one_more("a"))
+	var v: Variant = 5
+	print((v as int).unwrap() == 5)
+
+func one_more(v: Variant) -> int?:
+	return (v as int)? + 1
+
+
+#> 1.6.1 1.6.3 1.6.4 1.3.1c2: a pattern in brackets is a value, one with a type's name takes it apart
+#> call patterns()
+#>   apart 1
+#>   as a value
+#>   member
+@reflect func patterns() -> void:
+	match Hit():
+		Hit(var damage): print("apart ", damage)
+	match Hit():
+		(Hit(damage = 2)): print("another")
+		(Hit(damage = 1)): print("as a value")
+		_: print("none")
+	match 0:
+		self.process_priority: print("member")
+		_: print("none")
+
+
+class Low:
+	func same[T](x: T) -> T:
+		return x
+
+class High extends Low:
+	func same[T](x: T) -> T:
+		print("high")
+		return super.same[T](x)
+
+
+#> 1.4.2a 1.4.2f1: the base's method takes type arguments, too
+#> call by_super()
+#>   high
+#>   3
+@reflect func by_super() -> void:
+	print(High.new().same[int](3))
+
+
+#> 1.1.5: brackets within brackets, 100 deep
+#> call deep()
+#>   1
+@reflect func deep() -> void:
+	print(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))

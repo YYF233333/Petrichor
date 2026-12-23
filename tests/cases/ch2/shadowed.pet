@@ -1,0 +1,31 @@
+# §2.7.1 items 3 and 4: names of constraints that something nearer has taken.
+
+class Ord:
+	pub var rank := 1
+
+class Below extends Ord:
+	pass
+
+
+#> 2.7.1.3b 2.7.1.3c1: the class is meant, so its objects fit and numbers do not
+func ranked[T: Ord](x: T) -> int:
+	return x.rank
+
+func uses(b: Below) -> void:
+	ranked(b)
+	ranked[int](1)  #! not_below at `int`
+
+
+#> 2.7.1.3c2: and the body has nothing of what the hidden constraint says
+func least[T: Ord](a: T, b: T) -> bool:
+	return a < b  #! lacks at `<`
+
+
+#> 2.7.1.4: a method has type parameters of its own, and cannot ask more of those of its class
+class Holder[T]:
+	func smallest[U: Default](xs: Array[U]) -> U:
+		var x: U
+		return x if xs.is_empty() else xs[0]
+
+	func largest(xs: Array[T]) -> T:
+		return xs.max()  #! lacks at `max`

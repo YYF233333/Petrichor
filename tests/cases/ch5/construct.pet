@@ -1,0 +1,269 @@
+# §5.1: what happens, and in which order, until a new object is handed over.
+
+func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+static func show(text: String, value: int) -> int:
+	print(text)
+	return value
+
+
+struct Shot:
+	var power: int = show("default power", 1)
+	var angle: int
+	var spread: int = show("default spread", 3)
+
+
+#> 5.1.2.1: the fields given in the order written, then the missing ones in the order declared
+#> call struct_order()
+#>   angle
+#>   default power
+#>   default spread
+#>   Shot(power = 1, angle = 2, spread = 3)
+#>   spread
+#>   angle
+#>   default power
+#>   Shot(power = 1, angle = 5, spread = 4)
+@reflect func struct_order() -> void:
+	print(Shot(angle = say("angle", 2)))
+	print(Shot(spread = say("spread", 4), angle = say("angle", 5)))
+
+
+enum Move { Stay, Go(x: int, y: int) }
+
+#> 5.1.2.1: the fields of an enum's case in the order written
+#> call enum_order()
+#>   y
+#>   x
+#>   Move.Go(x = 1, y = 2)
+@reflect func enum_order() -> void:
+	print(Move.Go(y = say("y", 2), x = say("x", 1)))
+
+
+class Base:
+	var a := show("Base a", 1)
+	var b := show("Base b", 2)
+
+	func _init(x: int) -> void:
+		print("Base init ", x, " ", describe())
+
+	func describe() -> String:
+		return "base"
+
+class Derived extends Base:
+	var c := show("Derived c", 3)
+	var name: String:
+		set(v):
+			print("set name ", v)
+			name = v
+	var size: int = 0:
+		set(v):
+			print("set size ", v)
+			size = v
+
+	func _init(x: int, y: int = show("default y", 9)) -> void:
+		print("Derived init ", x, " ", y)
+		super(x + y)
+		size = 7
+		print("Derived done")
+
+	func describe() -> String:
+		return "derived with c " + str(c)
+
+
+#> 5.1.1.1 5.1.2.2a 5.1.2.2b2 5.1.2.2c: arguments, first values from the base on, `_init`, then what is configured by name
+#> call object_order()
+#>   size
+#>   x
+#>   name
+#>   Base a
+#>   Base b
+#>   Derived c
+#>   default y
+#>   Derived init 1 9
+#>   Base init 10 derived with c 3
+#>   set size 7
+#>   Derived done
+#>   set size 5
+#>   set name n
+#>   5
+@reflect func object_order() -> void:
+	var size := say("size", 5)
+	var d := Derived.new(say("x", 1), size = size, name = text("n"))
+	print(d.size)
+
+func text(t: String) -> String:
+	print("name")
+	return t
+
+
+#> 5.1.2.2a 4.1.1.2b: an argument that leaves by `?` leaves before anything is made
+#> call argument_leaves()
+#>   x
+#>   None
+@reflect func argument_leaves() -> void:
+	print(try_make(None))
+
+func try_make(name: String?) -> int?:
+	var d := Derived.new(say("x", 1), name = name?)
+	return d.size
+
+
+class Quiet extends Base:
+	var c := show("Quiet c", 3)
+
+	func _init() -> void:
+		print("Quiet init")
+
+
+#> 5.1.2.2b2: a base's `_init` runs only where the derived one calls it, its first values always
+#> call without_super()
+#>   Base a
+#>   Base b
+#>   Quiet c
+#>   Quiet init
+@reflect func without_super() -> void:
+	Quiet.new()
+
+
+class Plain extends Base:
+	var c := show("Plain c", 3)
+
+
+#> 5.1.2.2b2: without an `_init` of its own a class is made by the base's
+#> call inherited_init()
+#>   x
+#>   Base a
+#>   Base b
+#>   Plain c
+#>   Base init 4 base
+@reflect func inherited_init() -> void:
+	Plain.new(say("x", 4))
+
+
+class Announced:
+	var text := describe()
+
+	func describe() -> String:
+		return "announced"
+
+class Counted extends Announced:
+	var amount: int = 3
+
+	func describe() -> String:
+		print("describe")
+		return str(self.amount)
+
+
+#> 5.1.1 5.1.1.1: a member read before its turn has no value, not the default of its type
+#> call read_too_early()
+#>   describe
+#>   ! SlotEmpty at `self.amount`
+@reflect func read_too_early() -> void:
+	Counted.new()
+	print("not reached")
+
+
+class Written:
+	var writes: int = write_later()
+	var later: int = 5
+	var no_value: int
+	var kept: Item
+	var last: int = show("last", 0)
+
+	func write_later() -> int:
+		later = 1
+		no_value = 1
+		kept = Item.new("k1")
+		return 0
+
+
+#> 5.1.1.1: a member written before its turn gets its first value all the same, and stays as it is if it has none
+#> call written_too_early()
+#>   last
+#>   drop k1
+#>   5 0 k2
+#>   drop k2
+@reflect func written_too_early() -> void:
+	var w := Written.new(kept = Item.new("k2"))
+	print(w.later, " ", w.no_value, " ", w.kept.name)
+
+
+class Doubled:
+	var hp: int = 5:
+		set(v):
+			print("set hp ", v)
+			hp = 2 * v
+	var shield: int:
+		set(v):
+			print("set shield ", v)
+			shield = 2 * v
+
+
+#> 5.1.1.1: first values do not go through setters, later ones do
+#> call setters()
+#>   5 0
+#>   set hp 1
+#>   set shield 3
+#>   2 6
+@reflect func setters() -> void:
+	var d := Doubled.new()
+	print(d.hp, " ", d.shield)
+	d.hp = 1
+	d.shield = 3
+	print(d.hp, " ", d.shield)
+
+
+class Needs:
+	var target: Item
+	var optional: Item?
+
+
+#> 5.1.2.2c 5.1.2.2d: a member that has to be given is given by name
+#> call configured()
+#>   t None
+#>   drop t
+@reflect func configured() -> void:
+	var n := Needs.new(target = Item.new("t"))
+	print(n.target.name, " ", n.optional.map(func(i: Item): return len(i.name)))
+
+
+class Fussy:
+	var target: Item?:
+		set(v):
+			print("set")
+			target = v
+	var other: int:
+		set(v):
+			print("fails with ", target.map(func(i: Item): return len(i.name)))
+			other = 1 / (v - v)
+
+
+#> 5.1.2.2c: a setter that fails in the configuration ends it, what was set before is released
+#> call configuration_fails()
+#>   set
+#>   fails with Some(1)
+#>   ! IntDivByZero at `1 / (v - v)`
+#>   drop t
+@reflect func configuration_fails() -> void:
+	Fussy.new(target = Item.new("t"), other = 2)
+	print("not reached")
+
+
+class LateOne:
+	@late var value: int
+
+func value_of(x: LateOne) -> int:
+	return x.value
+
+
+#> 5.1.1.3 5.1.1: `@late` has no value until it is written, although its type has a default
+#> call late()
+#>   4
+#>   ! SlotEmpty at `x.value`
+@reflect func late() -> void:
+	var one := LateOne.new()
+	one.value = 4
+	print(value_of(one))
+	print(value_of(LateOne.new()))

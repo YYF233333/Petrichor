@@ -1,0 +1,7 @@
+class_name ByTypeA
+
+const B := preload("by_type_b.pet")
+
+#> 6.6.3.2a 6.6.3.2c: two files may name each other's types, but not wait for each other's values
+pub func partner() -> B?:
+	return None

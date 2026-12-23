@@ -1,0 +1,13 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://unit.pet" id="1"]
+
+[node name="Unit" type="Node2D"]
+script = ExtResource("1")
+speed = "fast"  ;! mismatch at `speed = "fast"`
+hit/damage = 4
+hit/size = 4  ;! no_member at `hit/size`
+
+[node name="Sign" type="Label" parent="."]
+
+[node name="Mark" type="Label" parent="."]

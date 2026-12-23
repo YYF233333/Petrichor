@@ -1,0 +1,99 @@
+# §3.6.3 and §2.1.4: what a constant can be made of, and when it has to be known.
+
+const SIZE := 4
+const CELL := Vector2i(SIZE, SIZE * 2)
+const NAMES: Array[String] = ["a", "b"]
+const TABLE := {"a": 1, "b": 2}
+const HALF := SIZE / 2.0 if SIZE > 2 else 0.0
+const TEXT := "size " + str(SIZE)
+const LENGTH := len(NAMES)
+const COLOR := Color.from_rgba8(255, 0, 0)
+const ROOT := sqrt(2.0)
+const MAYBE: int? = Some(1)
+const STATS := Stats(speed = 2)
+
+static var shared := 1
+var own := 1
+
+struct Stats:
+	var speed: int
+	var power: int = SIZE
+
+struct Rolled:
+	var value: int = roll()
+
+static func roll() -> int:
+	return 4
+
+
+#> 3.6.3.1: a constant is made of constants, without running any code of the project
+const FROM_CALL := roll()  #! not_const at `roll()`
+const FROM_STATIC := shared  #! not_const at `shared`
+const FROM_DEFAULT := Rolled()  #! not_const at `Rolled()`
+const FROM_OBJECT := Node.new()  #! not_const at `Node.new()`
+const FROM_LAMBDA := (func(): return 1).call()  #! not_const at `(func(): return 1).call()`
+const FROM_MEMBER := own  #! no_self at `own`
+
+
+#> 3.6.3.1: a side that is not taken has to be constant too
+const NOT_TAKEN := 1 if SIZE > 2 else roll()  #! not_const at `roll()`
+const CUT_SHORT := SIZE > 9 and shared > 0  #! not_const at `shared`
+
+
+#> 3.6.3.2 2.1.4.1a: the number of a case is known when the project is checked, and so are its parts
+enum Kind { FIRST = SIZE, SECOND = CELL.y, THIRD = TABLE["a"], FOURTH = LENGTH, NEXT }
+
+enum Late { ROOTED = int(ROOT) }  #! not_const at `int(ROOT)`
+
+enum Reddish { RED = COLOR.r8 }  #! not_const at `COLOR.r8`
+
+enum Halves { HALF_ONE = 0.5 }  #! mismatch at `0.5`
+
+enum Order_ { ONE = TWO, TWO = 2 }  #! later_case at `ONE = TWO`
+
+enum Flags { A = 1, B = 2, BOTH = A | B }
+
+
+#> 3.6.3.2: what is certain to fail in a constant is an error there, and not in a function
+const BY_ZERO := 1 / (SIZE - 4)  #! const_fails at `1 / (SIZE - 4)`
+const OUTSIDE := NAMES[2]  #! const_fails at `NAMES[2]`
+const FLOAT_BY_ZERO := 1.0 / 0.0
+
+func at_run_time() -> int:
+	return 1 / (SIZE - 4)
+
+
+#> 3.6.3.1: constants may stand in any order, not in a circle
+const AFTER := BEFORE + 1
+const BEFORE := 1
+const ONE_OF := OTHER_OF + 1  #! cycle at `ONE_OF`
+const OTHER_OF := ONE_OF + 1  #! cycle at `OTHER_OF`
+
+
+#> 3.5.5.1: a constant is not written, nor what it holds
+func writes() -> void:
+	SIZE = 5  #! not_writable at `SIZE`
+	NAMES[0] = "c"  #! not_writable at `NAMES`
+	NAMES.append("c")  #! not_writable at `NAMES`
+	CELL.x = 1  #! not_writable at `CELL.x`
+	var names := NAMES
+	names.append("c")
+
+
+#> 3.7.1.5a 3.7.3.3b: a condition that is constant leaves one way, a variable with a constant in it does not
+func one_way() -> int:
+	if SIZE == 4:
+		return 1
+
+func both_ways() -> int:  #! no_return at `both_ways`
+	var size := 4
+	if size == 4:
+		return 1
+
+func endless() -> int:
+	while SIZE > 0:
+		pass
+
+func not_endless() -> int:  #! no_return at `not_endless`
+	while SIZE > 0:
+		break
