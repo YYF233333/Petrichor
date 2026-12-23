@@ -1242,3 +1242,9 @@ No scene that uses this class has a node "Body".
     print(get_node("/root/Music"))
                    ^^^^^^^^^^^^^
 This finds whatever node is called "Music" when it runs. The autoload is "Music".
+
+## unused_ignore
+
+    @warning_ignore_start("onready_export")
+                          ^^^^^^^^^^^^^^^^
+Nothing here is reported as "onready_export", so there is nothing to ignore.

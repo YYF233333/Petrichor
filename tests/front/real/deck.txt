@@ -1,5 +1,6 @@
 117 files, 4041 calls, 346 made again
 characters/warrior/cards/warrior_big_slam.pet:30: not_pub at `duration`: "duration" is not pub, so only its own file and classes that extend "Status" can use it.
+custom_resources/battle_stats_pool.pet:12: not_pub at `battle_tier`: "battle_tier" is not pub, so only its own file and classes that extend "BattleStats" can use it.
 custom_resources/battle_stats_pool.pet:21: not_pub at `weight`: "weight" is not pub, so only its own file and classes that extend "BattleStats" can use it.
 custom_resources/card_pile.pet:58: not_pub at `id`: "id" is not pub, so only its own file and classes that extend "Card" can use it.
 custom_resources/character_stats.pet:39: not_pub at `cost`: "cost" is not pub, so only its own file and classes that extend "Card" can use it.
@@ -46,6 +47,7 @@ scenes/battle_reward/battle_reward.pet:87: not_pub at `uncommon_weight`: "uncomm
 scenes/battle_reward/battle_reward.pet:93: not_pub at `rare_weight`: "rare_weight" is not pub, so only its own file and classes that extend "RunStats" can use it.
 scenes/battle_reward/battle_reward.pet:95: not_pub at `rare_weight`: "rare_weight" is not pub, so only its own file and classes that extend "RunStats" can use it.
 scenes/battle_reward/battle_reward.pet:95: not_pub at `rare_weight`: "rare_weight" is not pub, so only its own file and classes that extend "RunStats" can use it.
+scenes/battle_reward/battle_reward.pet:101: not_pub at `rarity`: "rarity" is not pub, so only its own file and classes that extend "Card" can use it.
 scenes/battle_reward/battle_reward.pet:110: not_pub at `gold`: "gold" is not pub, so only its own file and classes that extend "RunStats" can use it.
 scenes/campfire/campfire.pet:12: not_pub at `max_health`: "max_health" is not pub, so only its own file and classes that extend "Stats" can use it.
 scenes/card_target_selector/card_target_selector.pet:48: not_pub at `card`: "card" is not pub, so only its own file and classes that extend "CardUI" can use it.
@@ -152,6 +154,7 @@ scenes/player/player.pet:33: not_pub at `art`: "art" is not pub, so only its own
 scenes/player/player_handler.pet:74: not_pub at `card`: "card" is not pub, so only its own file and classes that extend "CardUI" can use it.
 scenes/player/player_handler.pet:95: not_pub at `exhausts`: "exhausts" is not pub, so only its own file and classes that extend "Card" can use it.
 scenes/player/player_handler.pet:95: not_pub at `type`: "type" is not pub, so only its own file and classes that extend "Card" can use it.
+scenes/relic_handler/relic_handler.pet:23: not_pub at `relic`: "relic" is not pub, so only its own file and classes that extend "RelicUI" can use it.
 scenes/relic_handler/relic_handler.pet:31: not_pub at `relic`: "relic" is not pub, so only its own file and classes that extend "RelicUI" can use it.
 scenes/relic_handler/relic_handler.pet:43: not_pub at `id`: "id" is not pub, so only its own file and classes that extend "Relic" can use it.
 scenes/relic_handler/relic_handler.pet:48: not_pub at `relic`: "relic" is not pub, so only its own file and classes that extend "RelicUI" can use it.
@@ -215,6 +218,7 @@ scenes/run/run.pet:207: not_pub at `character`: "character" is not pub, so only 
 scenes/run/run.pet:216: not_pub at `type`: "type" is not pub, so only its own file and classes that extend "Room" can use it.
 scenes/shop/shop.pet:51: not_pub at `draftable_cards`: "draftable_cards" is not pub, so only its own file and classes that extend "CharacterStats" can use it.
 scenes/shop/shop.pet:58: not_pub at `card`: "card" is not pub, so only its own file and classes that extend "ShopCard" can use it.
+scenes/shop/shop.pet:69: not_pub at `id`: "id" is not pub, so only its own file and classes that extend "Relic" can use it.
 scenes/shop/shop.pet:79: not_pub at `relic`: "relic" is not pub, so only its own file and classes that extend "ShopRelic" can use it.
 scenes/shop/shop.pet:112: not_pub at `gold`: "gold" is not pub, so only its own file and classes that extend "RunStats" can use it.
 scenes/shop/shop.pet:118: not_pub at `gold`: "gold" is not pub, so only its own file and classes that extend "RunStats" can use it.
@@ -224,6 +228,7 @@ scenes/shop/shop_card.pet:42: not_pub at `card`: "card" is not pub, so only its 
 scenes/shop/shop_relic.pet:6: modifier at `set_relic`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
 scenes/shop/shop_relic.pet:21: not_pub at `gold`: "gold" is not pub, so only its own file and classes that extend "RunStats" can use it.
 scenes/shop/shop_relic.pet:40: not_pub at `relic`: "relic" is not pub, so only its own file and classes that extend "RelicUI" can use it.
+scenes/status_handler/status_handler.pet:18: not_pub at `type`: "type" is not pub, so only its own file and classes that extend "Status" can use it.
 scenes/status_handler/status_handler.pet:33: not_pub at `stack_type`: "stack_type" is not pub, so only its own file and classes that extend "Status" can use it.
 scenes/status_handler/status_handler.pet:36: not_pub at `id`: "id" is not pub, so only its own file and classes that extend "Status" can use it.
 scenes/status_handler/status_handler.pet:39: not_pub at `status`: "status" is not pub, so only its own file and classes that extend "StatusUI" can use it.
@@ -255,6 +260,7 @@ scenes/status_handler/status_ui.pet:39: not_pub at `stack_type`: "stack_type" is
 scenes/status_handler/status_ui.pet:39: not_pub at `stacks`: "stacks" is not pub, so only its own file and classes that extend "Status" can use it.
 scenes/status_handler/status_ui.pet:42: not_pub at `duration`: "duration" is not pub, so only its own file and classes that extend "Status" can use it.
 scenes/status_handler/status_ui.pet:43: not_pub at `stacks`: "stacks" is not pub, so only its own file and classes that extend "Status" can use it.
+scenes/treasure/treasure.pet:16: not_pub at `id`: "id" is not pub, so only its own file and classes that extend "Relic" can use it.
 scenes/ui/battle_ui.pet:23: not_pub at `card_pile`: "card_pile" is not pub, so only its own file and classes that extend "CardPileOpener" can use it.
 scenes/ui/battle_ui.pet:24: not_pub at `card_pile`: "card_pile" is not pub, so only its own file and classes that extend "CardPileView" can use it.
 scenes/ui/battle_ui.pet:25: not_pub at `card_pile`: "card_pile" is not pub, so only its own file and classes that extend "CardPileOpener" can use it.
