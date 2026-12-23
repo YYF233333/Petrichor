@@ -181,7 +181,7 @@ clause "2.6.3.2a" "3b5be8ee0e14"
 | "实例方法（以及" : fact OverParamUp OverOwnDefault
 | "静态方法可按同名" : fact StaticByClass StaticFitsResult StaticFitsParams StaticVariant
 | "两种不能互相覆盖" : fact OverByStatic StaticByInstance
-| "字段、属性、信号" : fact OverField OverSignal DeclaredAgain
+| "字段、属性、信号" : fact OverField OverSignal DeclaredAgain OverEngine
 | "及引擎非虚原生方法" : fact OverNative unlike OverNativeAnyway
 
 clause "2.6.3.2b" "9431a6408327"

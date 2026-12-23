@@ -53,6 +53,18 @@ def twoWritten : List (((MemberSort × String) × (MemberSort × String)) × Nat
 asked DeclaredAgain : (p ∈ twoWritten) (.script (8000 + p.2) ("class C:\n\t" ++ p.1.1.2 ++ "\nclass D extends C:\n\t" ++ p.1.2.2 ++ "\n")) =>
   if p.1.1.1.again p.1.2.1 then "compiles" else "refused"
   saying if p.1.1.1.again p.1.2.1 then "" else "4: Parse Error: "
+/-- What a class of the engine has under a name, and what a script declares there. -/
+def overEngine : List (((MemberSort × MemberSort) × String) × Nat) :=
+  [((.hook, .method), "func _process(_d): pass"), ((.native, .method), "func get_name() -> StringName: return &\"a\""),
+   ((.hook, .static), "static func _process(_d: float) -> void: pass"), ((.property, .field), "var name := 1"), ((.signal, .signal), "signal ready"), ((.signal, .field), "var ready := 1"),
+   ((.constant, .constant), "const NOTIFICATION_READY := 1")].zipIdx
+
+/-- A method that the engine does not call is refused as a warning, which a project can turn off. -/
+asked OverEngine : (p ∈ overEngine) (.script (8100 + p.2) ("class C extends Node:\n\t" ++ p.1.2 ++ "\n")) =>
+  if p.1.1.1.again p.1.1.2 then "compiles" else "refused"
+  saying if p.1.1.1.again p.1.1.2 then "" else "2: Parse Error: "
+/-- A name of the engine is free for a member of another kind: a method called as a signal or a property is, and a variable called as a method is. -/
+asked OverEngineTaken : "class C extends Node:\n\tvar get_name := 1\n\tfunc ready(): return 2\n\tfunc name(): return 3\n" => "compiles"
 /-- A class within a class may take any name of the class above, and each class sees its own. -/
 asked ClassAgain : "class C:\n\tclass m:\n\t\tstatic func who(): return \"C\"\n\tfunc up(): return m.who()\nclass D extends C:\n\tclass m:\n\t\tstatic func who(): return \"D\"\n\tfunc own(): return m.who()\nstatic func f(): return [C.m.who(), D.m.who(), D.new().up(), D.new().own()]\n" => "[\"C\", \"D\", \"C\", \"D\"]"
 

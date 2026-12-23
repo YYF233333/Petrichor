@@ -401,8 +401,8 @@ behavior OverrideOnlyMethods "子类不能重新声明父类的变量和信号�
   open "只试了 `get_name()`。"
   upstream "手册强烈反对关掉它，master 注明 5.x 改成不能关掉的错误。godot#124869"
 
-behavior DeclaredAgain "子类重新声明父类的名字时，只允许方法对方法、静态函数对静态函数。变量、常量、信号、枚举都不行。例外是内部类：两层都有同名的内部类时，各看见自己的。"
-  shown by DeclaredAgain ClassAgain StaticByInstance OverByStatic
+behavior DeclaredAgain "子类重新声明父类的名字时，只允许方法对方法、静态函数对静态函数。变量、常量、信号、枚举都不行。例外是内部类：两层都有同名的内部类时，各看见自己的。引擎的类也一样：`_process()` 这类由引擎调用的方法可以重写，`name`、`ready`、常量不能重新声明。引擎的其他方法重写时按警告拒绝，如 `get_name()`，工程可以关掉这个警告。但是种类不同时可以同名，如 `func ready()`、`var get_name`。"
+  shown by DeclaredAgain ClassAgain StaticByInstance OverByStatic OverEngine OverEngineTaken
   open "内部类与父类的变量、方法同名也能编译，没有放进脚本。"
   upstream "枚举和变量对函数有测试。有提案允许改父类的变量，没有里程碑。proposals#338"
 

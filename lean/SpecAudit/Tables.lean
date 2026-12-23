@@ -1,8 +1,9 @@
 import SpecAudit.Project
 import Types.Dec.Conv
 import Types.Dec.Finite
+import Types.Dec.Construct
 
-/-! The tables of 03 §3.6.1, §3.6.2, §3.5.1 and §3.1.3 and of 06 §6.1.1, cell by cell. `Hier.asks`, `Bound.Grants`, `Ty.isLeaf` and `Env.hostKind` are the base of what is
+/-! The tables of 03 §3.6.1, §3.6.2, §3.5.1, §3.1.2 and §3.1.3 and of 06 §6.1.1, cell by cell. `Hier.asks`, `Bound.Grants`, `Ty.isLeaf` and `Env.hostKind` are the base of what is
 derived there, so no theorem notices when a line of them is another one. The cells were worked out from the text. `has` decides `Has` (`has_iff`), so
 they are run and not proved. -/
 
@@ -125,5 +126,22 @@ def encoded : List (Origin × Ty × Bool) := [
   ({}, .signal () [int], true), (⟨.host⟩, .signal () [int], true), (⟨.hidden⟩, .signal () [int], false), (⟨.hidden⟩, .option (.signal () [int]), false),
   ({}, Name, true), ({}, .task int, false)]
 #guard encoded.filter (fun (o, t, r) => encodes H [] o t != r) == []
+
+/-- `T(e)` for `e` of a type (03 §3.1.2): which of its rules makes the value, or none if it is refused. -/
+def written : List (Ty × Ty × Option Construct) := [
+  (int, flt, some (.assign .widen)), (Dir, int, some (.assign .widen)), (int, int, some (.assign .same)), (flt, int, some (.engine .float)),
+  (str, int, some (.engine .string)), (int, Dir, some .case), (Way, Dir, some .case), (str, Dir, none), (int, Chain int, none), (int, Node, none), (Node, Node, none), (int, Name, none),
+  (.variant, int, some .byValue), (.variant, b .color, some .byValue), (.variant, b .bareArray, some .byValue), (.variant, b .bareDict, some .byValue),
+  (.variant, b .packedStringArray, some .byValue), (.variant, b .rid, none), (.variant, b .bareCallable, none), (.variant, b .bareSignal, none),
+  (b .packedStringArray, b .bareArray, some (.engine .packedStringArray)), (.array str, b .packedStringArray, some (.engine .bareArray)),
+  (.array int, b .bareArray, some .encode), (b .bareArray, b .bareArray, some .encode), (.array Name, b .bareArray, some .encode), (.array (.task int), b .bareArray, none),
+  (.dict str int, b .bareDict, some .encode), (b .bareDict, b .bareDict, some .encode), (.dict str (.option int), b .bareDict, some .encode), (.dict str (.task int), b .bareDict, none),
+  (.array int, b .bareDict, none), (.dict str int, b .bareArray, none), (Name, .variant, some .encode), (b .packedStringArray, .variant, some .encode), (.task int, .variant, none)]
+#guard written.filter (fun (s, t, r) => construct H [] {} s t != r) == []
+
+/-- What `await s` gives (02 §2.6.1): nothing, the one value, or a record with the names, or with `_0` and `_1` where nobody gives any. -/
+def two : List View := [.builtin .int, .builtin .string]
+#guard H.awaited none [] == .void && H.awaited (some [7]) [.builtin .int] == .builtin .int
+#guard H.awaited (some [7, 8]) two == .record [7, 8] two && H.awaited none two == .record [H.positional 0, H.positional 1] two
 
 end SpecAudit.Tables
