@@ -366,11 +366,11 @@ def leaves (t : Ty) (v : Front.ConstVal) : Bool :=
 #guard leaves (.builtin .transform2D) (.parts .transform2D (List.replicate 3 (.parts .vector2 [.float 0, .float 0])))
 -- What the host cannot tell has to be given.
 #guard !leaves (.option nodeTy) .later
--- A default that fits is not checked again, and an argument is.
+-- The row is that of the method, for calls with the argument and without: both have the same check.
 def narrow (v : Int64) (given : Nat) : Nat :=
   ((ofNode { params := [{ name := 0, type := .builtin .int, default := some (.int v), range := some .uint8 }], result := .void } given).filter
     fun l => (l.splitOn "fitsInt").length == 2).length
-#guard [narrow 255 0, narrow 256 0, narrow 255 1] == [0, 1, 1]
+#guard [narrow 255 0, narrow 256 0, narrow 255 1] == [1, 1, 1]
 
 /-- `light.light_energy`, whose getter takes the number of the parameter, and `= v`. -/
 def indexed : List (Option String) :=

@@ -10,6 +10,9 @@ everything is counted once for each different text.
 The table names what keeps the files without an error from having a program, and what the lowering says
 of an entry that it does not take. --list names the files and the entries.
 
+A row of one name has to be the same in every program: the run time compares it with its own as text,
+and one that differs was made from the first use of it, not from what it stands for. That fails.
+
 Needs `scons case_reports lean_library`, and coree-test, which `lake build` in lean/ makes.
 """
 
@@ -38,6 +41,24 @@ def lowering(unit):
     last = (lines or [error])[-1]
     entries = [line.partition(": ") for line in output(LOWERING, "entries", unit)[1]]
     return "" if last == "-- admitted" else last, [(name, "" if why == "lowered" else why) for name, _, why in entries]
+
+
+def rows(texts):
+    """name -> the lines that stand for it in some program. The names of a script's own rows have its
+    class in them, and several of the cases have a class of the same name."""
+    found = collections.defaultdict(set)
+    for text in texts:
+        for line in text.decode().split("\n\n")[0].splitlines():
+            kind, _, rest = line.partition(" ")
+            # The types behind the name are part of it, and can have brackets of their own.
+            depth, end = 0, len(rest)
+            for end, c in enumerate(rest):
+                if c == "(" and depth == 0:
+                    break
+                depth += (c in "([{") - (c in ")]}")
+            if kind in ("prim", "storage", "request", "contract", "inst") and "script." not in rest[:end]:
+                found[f"{kind} {rest[:end]}"].add(line)
+    return {name: lines for name, lines in found.items() if len(lines) > 1}
 
 
 def table(title, count):
@@ -103,7 +124,10 @@ def main():
     admitted = sum(not why for why, _ in answers.values())
     print(f"\n{len(set(texts.values()))} different files: {len(programs)} programs, {admitted} of them admitted; {len(without)} without an error have none")
     print(f"{len(taken)} different entries, {entries} of them with a lowering")
-    return 0
+    several = rows(programs)
+    for name, lines in several.items():
+        print(f"\n{name} is written in {len(lines)} ways:", *sorted(lines), sep="\n  ")
+    return 1 if several else 0
 
 
 if __name__ == "__main__":
