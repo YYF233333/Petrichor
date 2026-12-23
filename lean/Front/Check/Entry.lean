@@ -94,6 +94,9 @@ structure Entry where
   `int(v)` is for a Variant, and no `Vector2` becomes one there. Only `null` does, which has no
   type of its own. -/
   exact : Bool := false
+  /-- `T(x)` of a `T`. What becomes one by itself goes here and to no other: an enum becomes an
+  `int` and a `float`, and `int(e)` is the first (§3.1.2). -/
+  own : Bool := false
   /-- It changes its receiver: not one that comes from a `const`, and a packed array has to be
   written back (§3.5.5). -/
   changes : Bool := false

@@ -173,8 +173,10 @@ def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (args : List Engine.
     ofEntries c n e.toList (some of.ty) given
   | .global x (.utility f) => ofEntries c n (Builtin.Host.utility (← .fact (.text x)) f given).toList none given
   | .language x => match on with
-    | some on => match ← look (.type on) with
-      | t => ofEntries c n (Builtin.methods t.ty x) (some t.ty) given
+    | some on =>
+      let t ← look (.type on)
+      if t matches .func .. then if x == Front.Word.bind then missing c n "functions"
+      ofEntries c n (Builtin.methods t.ty x) (some t.ty) given
     | none =>
       if let some w := wrapOf x then
         if given != 1 then .refuse (.argCount 1 (some 1) given) (c.at_ n)
@@ -339,7 +341,7 @@ def candidates (c : Cx) (n : UInt32) (on : Option Ty) (ss : List Shape) : List B
           pure (some ts)
         else pure ((Infer.guess tells known.length count).map (known ++ ·))
     let more ← candidates c n on ss es
-    return match types.bind fun ts => (e.form ts ss.length).map fun form => ({ wants := _, gives := _, form, exact := e.exact } : Choice.Candidate) with
+    return match types.bind fun ts => (e.form ts ss.length).map fun form => ({ wants := _, gives := _, form, exact := e.exact, own := e.own } : Choice.Candidate) with
       | some k => k :: more
       | none => more
 

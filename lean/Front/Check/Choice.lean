@@ -129,6 +129,8 @@ structure Candidate where
   form  : Form wants gives
   /-- `Entry.exact` -/
   exact : Bool := false
+  /-- `Entry.own` -/
+  own   : Bool := false
 
 /-- The candidate for the operands `ss`, where a bare container goes to a parameter that is one of
 Variants: a borrow of it is seen as that. No conversion does this (§3.1.1), so only an operation
@@ -205,7 +207,7 @@ def choose (w : Where) (n : UInt32) (cs : List Candidate) (ss : List Shape) : Ju
   match cs with
   | [c] => return c
   | [] => .refuse (.overload (Shape.allTypes ss) false) (w.at_ n)
-  | cs => match ← best w.Δ ss cs with
+  | cs => match cs.find? (·.own) <|> (← best w.Δ ss cs) with
     | some c => return c
     | none => .refuse (.overload (Shape.allTypes ss) true) (w.at_ n)
 

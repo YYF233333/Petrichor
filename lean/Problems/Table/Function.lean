@@ -15,7 +15,7 @@ Problems/Table/Engine.lean with these classes more:
     pub func many(x: int, ...more: String) -> int        func f()
     pub func strange() -> Result[int, int]               var loot: Loot
     pub static func twice(x: int) -> int                 var odd: Result[int, int]
-    pub func take(x: Result[int, int]) -> void
+    pub func take(x: Result[int, int]) -> void           var cb: Callable
     pub async func wait() -> void                        class_name Loot extends Resource
                                                              signal pressed
                                                              pub func plain() -> void
@@ -44,7 +44,7 @@ def decls : List (DeclId × Decl) :=
    (⟨5, 11⟩, { in_ 5 .func "wait" with async := true }), (⟨5, 12⟩, in_ 5 .func "take" [param "x"]),
    (⟨6, 0⟩, { class_ "Hittable" with kind := .iface }), (⟨6, 1⟩, { in_ 6 .func "hit" [param "by"] with body := false }),
    (⟨7, 0⟩, class_ "User"), (⟨7, 1⟩, in_ 7 .var "hero"), (⟨7, 2⟩, in_ 7 .var "target"), (⟨7, 3⟩, in_ 7 .var "act"), (⟨7, 4⟩, in_ 7 .func "f"),
-   (⟨7, 5⟩, in_ 7 .var "run"), (⟨7, 6⟩, in_ 7 .var "loot"), (⟨7, 7⟩, in_ 7 .var "odd"),
+   (⟨7, 5⟩, in_ 7 .var "run"), (⟨7, 6⟩, in_ 7 .var "loot"), (⟨7, 7⟩, in_ 7 .var "odd"), (⟨7, 8⟩, in_ 7 .var "cb"),
    (⟨8, 0⟩, class_ "Loot"), (⟨8, 1⟩, in_ 8 .signal "pressed"), (⟨8, 2⟩, in_ 8 .func "plain")]
 
 def callable (name : String) : Option HostMember :=
@@ -85,6 +85,7 @@ def item : (i : Front.Item) → i.Ans
   | .type ⟨7, 3⟩ _ => some (func [intT] intT)
   | .type ⟨7, 5⟩ _ => some (func [] .void true)
   | .type ⟨7, 6⟩ _ => some (script 8)
+  | .type ⟨7, 8⟩ _ => some (.builtin .bareCallable)
   | .type ⟨7, 4⟩ .result | .type ⟨8, _⟩ .result => some .void
   | .base ⟨8, 0⟩ => some ⟨engine "Resource", []⟩
   | .cls ⟨8, 0⟩ => ⟨{ base := ⟨engine "Resource", []⟩, implements := [], depth := 3 }, false⟩
@@ -150,6 +151,13 @@ def fine (e : Expr) (goal : Option View := none) : Bool := go e goal = .err [("n
 #guard go (with_ "moved" "is_connected" [int 20]) = .err [("mismatch", 20)]
 -- An async one that is not known to be a method of an object.
 #guard go (with_ "pressed" "connect" [nm 20 "run"]) = .err [("mismatch", 20)]
+
+/-! ## Handed to a method of an array -/
+
+def mapped (f : Expr) : Expr := .postfix (l 0) (.array (l 5) [int 6]) [dot 2 "map", call 4 [f]]
+#guard go (mapped (nm 20 "act")) = .a (.array intT)
+-- A `Callable` does not say what it gives, so it is no `func(int) -> U` for any U.
+#guard go (mapped (nm 20 "cb")) = .err [("overload", 4)]
 
 /-! ## The other members of `Callable` (§3.3 point 1) -/
 
