@@ -47,7 +47,8 @@ func three() -> Array[Item]:
 	xs.clear()
 	print("cleared")
 	xs = three()
-	xs.assign([])
+	var none: Array[Item] = []
+	xs.assign(none)
 	print("assigned")
 
 
