@@ -274,11 +274,12 @@ clause "1.4.2a" "b44992fd7d05"
 | "`super(...)`" : fact SuperForms SuperWrong
 | "被调方法是泛型" : principle "1.4" "a method with type parameters is called with type arguments"
 
-clause "1.4.2b" "c92c06133ba0"
+clause "1.4.2b" "1edd3f099e4d"
 | "**字典字面量**" : fact Dictionaries
 | "Lua 风格的键" : fact Dictionaries DictionariesWrong
 | "（§1.3.2 中类型" : fact DictionariesWrong
-| "`{id = v}` 与" : contradicts "4.231: in Godot 4.8 the key is the name `&\"id\"` and no text (Dictionaries). `{a = 1}.keys()[0] is String`"
+| "`{id = v}` 与" : fact Dictionaries
+| "类型见" : names
 | "**同一字典字面量" : fact DictionariesWrong
 | "空字典为" : fact Dictionaries
 
