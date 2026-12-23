@@ -304,9 +304,8 @@ def sig (o : Op) (n : Nat) : Option Sig :=
       | [] => some [] | [y] => some y.payload.toList | _ => none
     return { args := r.params.toList.zipIdx.map fun (t, i) =>
                if r.borrows.contains (.ofNat i) then .lend (cx.t t) else cx.way t
-             result := normal.map cx.t, ends := r.yields
-             -- A copy has its own hold before anybody else runs.
-             yields := r.yields && r.name != "value.copy"
+             -- Others can run before any request answers (§8.2.2).
+             result := normal.map cx.t, ends := true, yields := r.yields
              checks := r.pres.map (·.fault), faults := r.replies.any (·.kind == .fault)
              stops := r.replies.any (·.kind == .stop), raises := !r.replies.any (·.kind == .normal) }
   | .direct f => do

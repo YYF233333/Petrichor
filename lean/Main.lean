@@ -128,7 +128,35 @@ def runCases : List RunCase := [
     store := [(("child", [item 1]), item 9)], expect := "stuck CoreK.Stuck.leak" },
   { file := "reject/inv2.edge-holds.double-release.k", entry := "adopt", args := [item 1, .int 3]
     store := [(("child", [item 1]), item 9)], script := [reply 0 [], reply 0 []]
-    expect := "stuck CoreK.Stuck.unheld" }
+    expect := "stuck CoreK.Stuck.unheld" },
+  { file := "accept/loan-slot-use.k", entry := "get", args := [item 1]
+    store := [(("child", [item 1]), item 9)], script := [reply 0 []], expect := "ok(1) gives []" },
+  { file := "accept/loan-case-held.k", entry := "get", args := [.arm "Give" (.product [item 2, .int 5])]
+    script := [reply 0 [], reply 0 []], expect := "ok(1) gives []" },
+  { file := "accept/loan-case-caller.k", entry := "get", args := [.arm "Give" (.product [item 2, .int 5])]
+    script := [reply 0 [], reply 0 []], expect := "ok(1) gives []" },
+  -- A loan used after what it rests on may have gone: past a request, a `swap` or a release,
+  -- or lent to code that runs before it is read.
+  { file := "reject/inv3.escape.slot-unnamed.k", entry := "get", args := [item 1]
+    store := [(("child", [item 1]), item 9)], script := [reply 0 []], expect := "stuck CoreK.Stuck.dead" },
+  { file := "reject/inv3.yield.slot-lent.k", entry := "get", args := [item 1]
+    store := [(("child", [item 1]), item 9)], script := [reply 0 []], expect := "stuck CoreK.Stuck.dead" },
+  { file := "reject/inv3.yield.slot-call.k", entry := "get", args := [item 1]
+    store := [(("child", [item 1]), item 9)], script := [reply 0 []], expect := "stuck CoreK.Stuck.dead" },
+  { file := "reject/inv3.yield.slot-swapped.k", entry := "get", args := [item 1]
+    store := [(("child", [item 1]), item 9)], script := [reply 0 []], expect := "stuck CoreK.Stuck.dead" },
+  { file := "reject/inv3.escape.slot-carried.k", entry := "get", args := [item 1]
+    store := [(("child", [item 1]), item 9)], script := [reply 0 [], reply 0 []], expect := "stuck CoreK.Stuck.dead" },
+  { file := "reject/inv3.escape.slot-over-ask.k", entry := "get", args := [item 1]
+    store := [(("child", [item 1]), item 9)], script := [reply 0 [], reply 0 []], expect := "stuck CoreK.Stuck.dead" },
+  { file := "reject/inv3.escape.case-held.k", entry := "get", args := [.arm "Give" (.product [item 2, .int 5])]
+    script := [reply 0 [], reply 0 []], expect := "stuck CoreK.Stuck.dead" },
+  { file := "reject/inv2.moved.case-held.k", entry := "get", args := [.arm "Give" (.product [item 2, .int 5])]
+    script := [reply 0 [], reply 0 []], expect := "stuck CoreK.Stuck.dead" },
+  { file := "reject/inv2.moved.field-held.k", entry := "get", args := [.product [item 2, .int 5]]
+    script := [reply 0 [], reply 0 []], expect := "stuck CoreK.Stuck.dead" },
+  { file := "reject/inv2.moved.borrow-held.k", entry := "get", args := [item 2]
+    script := [reply 0 [], reply 0 []], expect := "stuck CoreK.Stuck.dead" }
 ]
 
 /-- `check <file>` prints the first violation. -/

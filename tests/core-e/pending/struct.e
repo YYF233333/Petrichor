@@ -14,7 +14,7 @@ request array.push[String](Array[String], String) take [1] borrow [0] pre @array
 request value.copy[String](String) borrow [0] { done(String) }
 request value.copy[Array[String]](Array[String]) borrow [0] { done(Array[String]) }
 request value.drop[Array[String]](Array[String]) take [0] yields releases { done() }
-request value.copy[script.A.Pose](script.A.Pose) borrow [0] yields { done(script.A.Pose) failed(Fault) fault }
+request value.copy[script.A.Pose](script.A.Pose) borrow [0] { done(script.A.Pose) failed(Fault) fault }
 request value.drop[script.A.Pose](script.A.Pose) take [0] yields releases { done() }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.A.Pose.var.tags(Ctx) -> (Array[String]) delta 1 { ok fault stop }

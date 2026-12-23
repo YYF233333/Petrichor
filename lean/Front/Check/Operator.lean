@@ -83,6 +83,8 @@ def plain (op : BinaryOp) (l r : Ty) : Judge St (Option Candidate) := do
   if op matches .equal then
     if l = .variant && r ≠ .variant then has c n r .native
     if r = .variant && l ≠ .variant then has c n l .native
+  -- Beside a `Variant` a case of an enum is a value like any other.
+  let (a, b) := if l = .variant || r = .variant then ({ a with plain := false }, { b with plain := false }) else (a, b)
   match Builtin.binary op a b with
   | [] => ofHost op a b
   | e :: _ =>

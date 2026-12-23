@@ -55,7 +55,7 @@ theorem Rel.after_write {eid : Nat} (G : Good p eid) {b i : Nat} {S : List VarId
     rw [eq', hw] at ha
     contradiction
   refine ⟨hrel.env, hrel.scope, hrel.held, hrel.size, fun f hf => ?_, fun j hj x ty f hs => ?_,
-    hrel.accepts, hrel.context⟩
+    hrel.accepts, hrel.context, hrel.loans⟩
   · exact (keep ((G.blocks b hb).factScope f hf)).trans (hrel.facts f hf)
   · obtain ⟨hsc, hv⟩ := hrel.vals j hj x ty f hs
     exact ⟨hsc, by rw [ctxOf_p, keep hsc]; exact hv⟩
@@ -138,13 +138,17 @@ theorem valAt_of_not {cx : Ctx} {b i : Nat} {env : Env} {s : Stmt}
 
 /-- Defining the result of statement `i` of block `b`. -/
 theorem rel_define {eid : Nat} (G : Good p eid) {b i : Nat} {S S' : List VarId} {fr : Frame} {x : VarId}
-    {v : Value} {held' : List Value}
+    {v : Value} {held' lent' loans' : List Value}
     (hrel : Rel p ec store (ctxOf p eid) b i S fr) (hsite : siteOf (ctxOf p eid).ds x = .stmt b i)
     (hv : p.Fits v ((ctxOf p eid).varTy x)) (hctx : v.inCtx ec = true)
     (hS' : ∀ y ∈ S', y ∈ S ∨ y = x)
     (hheld : held'.Perm (flat (Env.bind fr.env [x] [v]) S'))
-    (hval : ValAt (ctxOf p eid) b i store (Env.bind fr.env [x] [v])) :
-    Rel p ec store (ctxOf p eid) b (i + 1) S' { fr with env := Env.bind fr.env [x] [v], held := held' } := by
+    (hval : ValAt (ctxOf p eid) b i store (Env.bind fr.env [x] [v]))
+    (hlent : fr.lent ⊆ lent') (hloans : NoSwapAt (ctxOf p eid) b i → fr.loans ⊆ loans')
+    (hnew : Backing (ctxOf p eid) b (i + 1) (Env.bind fr.env [x] [v]) lent' loans'
+      ((ctxOf p eid).fresh b (i + 1) (.var x) = true) ((ctxOf p eid).varTy x) ((ctxOf p eid).lender x) v) :
+    Rel p ec store (ctxOf p eid) b (i + 1) S'
+      { fr with env := Env.bind fr.env [x] [v], held := held', lent := lent', loans := loans' } := by
   have hx : x.toNat < fr.env.size := by
     rw [env_size_ds G hrel]; exact site_lt G.entry.back (by rw [hsite]; simp)
   have hkeep : ∀ y j, j ≤ i → (ctxOf p eid).inScope b j y = true →
@@ -154,8 +158,8 @@ theorem rel_define {eid : Nat} (G : Good p eid) {b i : Nat} {S S' : List VarId} 
     intro e; subst e
     have := inScope_le hj hy
     rw [not_inScope_stmt hsite] at this; cases this
-  rw [Env.bind_one] at hheld hval ⊢
-  refine ⟨?_, ?_, hheld, by simp [hrel.size], ?_, ?_, hrel.accepts, hrel.context.set x hctx⟩
+  rw [Env.bind_one] at hheld hval hnew ⊢
+  refine ⟨?_, ?_, hheld, by simp [hrel.size], ?_, ?_, hrel.accepts, hrel.context.set x hctx, ?_⟩
   · intro y hy
     rcases inScope_succ hy with hy | hy
     · obtain ⟨w, hw, hwt⟩ := hrel.env y hy
@@ -181,6 +185,15 @@ theorem rel_define {eid : Nat} (G : Good p eid) {b i : Nat} {S S' : List VarId} 
       rw [hkeep x' (j + 1) hj (inScope_stmt (site_of_stmt G hs)), heq,
         Fact.test_congr (fun y hy => hkeep y j (Nat.le_of_lt hj) (hsc.scope y hy)) (fun _ _ _ _ => rfl)]
     · exact hval
+  · intro y w hy hw
+    rcases inScope_succ hy with hy | hy
+    · have old := hrel.loans y w hy ((hkeep y i (Nat.le_refl i) hy).symm.trans hw)
+      refine old.step hlent (fun hl hf => ?_) fun z hz => hkeep z i (Nat.le_refl i) hz
+      obtain ⟨h1, h2⟩ := fresh_succ hy hl hf
+      exact ⟨h1, hloans h2⟩
+    · obtain rfl := same_stmt_dst G.entry.back hy hsite
+      obtain rfl : v = w := Option.some.inj ((Env.get_set_eq hx).symm.trans hw)
+      exact hnew
 
 /-- The holdings named before statement `i` do not mention its result. -/
 theorem flat_define {eid : Nat} {b i : Nat} {S : List VarId} {fr : Frame} {x : VarId} {v : Value}
@@ -213,23 +226,27 @@ theorem flat_move {env env' : Env} {S : List VarId} {z x : VarId}
 /-- A statement can leave the frame's holdings alone and change which
 variable names them, as in `Full` and an owning `view`. -/
 theorem rel_define_preserving {eid : Nat} (G : Good p eid) {b i : Nat} {S S' : List VarId}
-    {fr : Frame} {x : VarId} {v : Value}
+    {fr : Frame} {x : VarId} {v : Value} {lent' loans' : List Value}
     (hrel : Rel p ec store (ctxOf p eid) b i S fr) (hsite : siteOf (ctxOf p eid).ds x = .stmt b i)
     (hv : p.Fits v ((ctxOf p eid).varTy x)) (hctx : v.inCtx ec = true)
     (hS : S' = S ∨ (∃ z, S' = refine S z #[x] ∧ (fr.env.get z).map Value.tokens = some v.tokens) ∨
       S' = S ++ [x] ∧ v.tokens = [])
-    (hval : ValAt (ctxOf p eid) b i store (Env.bind fr.env [x] [v])) :
-    Rel p ec store (ctxOf p eid) b (i + 1) S' { fr with env := Env.bind fr.env [x] [v] } := by
+    (hval : ValAt (ctxOf p eid) b i store (Env.bind fr.env [x] [v]))
+    (hlent : fr.lent ⊆ lent') (hloans : NoSwapAt (ctxOf p eid) b i → fr.loans ⊆ loans')
+    (hnew : Backing (ctxOf p eid) b (i + 1) (Env.bind fr.env [x] [v]) lent' loans'
+      ((ctxOf p eid).fresh b (i + 1) (.var x) = true) ((ctxOf p eid).varTy x) ((ctxOf p eid).lender x) v) :
+    Rel p ec store (ctxOf p eid) b (i + 1) S'
+      { fr with env := Env.bind fr.env [x] [v], lent := lent', loans := loans' } := by
   rcases hS with rfl | ⟨z, rfl, hz⟩ | ⟨rfl, hz⟩
   · exact rel_define G hrel hsite hv hctx (fun _ hy => .inl hy)
-      (by rw [flat_define hrel hsite]; exact hrel.held) hval
+      (by rw [flat_define hrel hsite]; exact hrel.held) hval hlent hloans hnew
   rotate_left
   · have hx : x.toNat < fr.env.size := by
       rw [env_size_ds G hrel]; exact site_lt G.entry.back (by rw [hsite]; simp)
-    refine rel_define G hrel hsite hv hctx (fun y hy => by simpa using hy) ?_ hval
+    refine rel_define G hrel hsite hv hctx (fun y hy => by simpa using hy) ?_ hval hlent hloans hnew
     rw [flat_append, flat_define hrel hsite]
     simpa [flat, Env.bind_one, Env.get_set_eq hx, hz] using hrel.held
-  refine rel_define G hrel hsite hv hctx ?_ ?_ hval
+  refine rel_define G hrel hsite hv hctx ?_ ?_ hval hlent hloans hnew
   · intro y hy
     rw [refine_one] at hy
     obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hy
@@ -436,6 +453,20 @@ theorem fits_lentTy (hs : SigmaFacts p) {a : TyId} {v : Value} (hsub : p.subsetT
     rwa [Program.Fits, hasTy_ref (.inl hk) hd]
   · exact hv
 
+/-- A type that a `case` opens without taking its holding is a borrow. -/
+theorem opened_lent {t u : TyId} {arms : List (String × List TyId)} (h : p.opened t = (u, false))
+    (ha : p.armsOf u = some arms) : p.borrowish t = true := by
+  unfold Program.opened at h
+  split at h
+  · rename_i a hk; simp [Program.borrowish, hk]
+  · simp only [Prod.mk.injEq, Bool.not_eq_false'] at h
+    obtain ⟨rfl, h⟩ := h
+    simp only [Program.lent, Bool.or_eq_true] at h
+    refine h.resolve_right fun h => ?_
+    split at h
+    · rename_i c hk; simp [Program.armsOf, hk] at ha
+    · cases h
+
 /-- The value that a `case` takes apart. Its parts take over the holding only
 where the value is no borrow and holds none. -/
 theorem opened_ok {t u : TyId} {whole : Bool} {v : Value} (h : p.opened t = (u, whole)) (hv : p.Fits v t) :
@@ -445,6 +476,225 @@ theorem opened_ok {t u : TyId} {whole : Bool} {v : Value} (h : p.opened t = (u, 
   · rename_i hk
     exact ⟨fits_of_ref (.inl hk) hv, fun h => by cases h⟩
   · exact ⟨hv, fun h => ⟨rfl, by simpa using h⟩⟩
+
+/-- What a part has to release, the whole has. -/
+theorem items_tokens {v w : Value} {k : Nat} (h : v.items[k]? = some w) : w.tokens ⊆ v.tokens := by
+  induction v generalizing k with
+  | pair a b _ ih =>
+    cases k with
+    | zero =>
+      simp only [Value.items, List.getElem?_cons_zero, Option.some.injEq] at h
+      subst h; exact List.subset_append_left ..
+    | succ k =>
+      simp only [Value.items, List.getElem?_cons_succ] at h
+      exact (ih h).trans (List.subset_append_right ..)
+  | _ => simp [Value.items] at h
+
+theorem fieldAt_prod {t : TyId} {name : String} {r : Nat × TyId} (h : p.fieldAt t name = some r) :
+    ∃ ts, p.kindOf t = .prod ts := by
+  unfold Program.fieldAt at h
+  cases hk : p.kindOf t <;> simp only [hk] at h <;> try contradiction
+  exact ⟨_, rfl⟩
+
+/-- What a part is lent as is no context and no `Unowned`. -/
+theorem lentTy_kind (hs : SigmaFacts p) {t a : TyId} (ha : a ∈ (p.kindOf t).parts) :
+    p.kindOf (p.lentTy a) ≠ .ctx ∧ ∀ c, p.kindOf (p.lentTy a) ≠ .unowned c := by
+  unfold Program.lentTy
+  split
+  · by_cases hn : p.tyIdOf (.borrow a) = noRef
+    · rw [hn, kindOf_noRef hs.types]; exact ⟨by simp, by simp⟩
+    · rw [Program.kindOf, tyIdOf_get hs hn]; exact ⟨by simp, by simp⟩
+  · have := hs.parts.ok t a ha
+    constructor
+    · intro h; simp [Program.partOk, h] at this
+    · intro c h; simp [Program.partOk, h] at this
+
+/-! ## Uses -/
+
+theorem live_iff {cx : Ctx} {S : List VarId} {x : VarId} (h : cx.live S (.var x) = true) :
+    (cx.p.owns (cx.varTy x) = true → x ∈ S) ∧ ∀ z, cx.lender x = some (.held z) → z ∈ S := by
+  simp only [Ctx.live, Ctx.backed, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+  refine ⟨fun ho => ?_, fun z hz => ?_⟩
+  · rcases h.1 with h | h
+    · rw [ho] at h; cases h
+    · simpa using h
+  · simpa [hz] using h.2
+
+/-- What the check lets a step read, somebody holds: a variable that has not moved,
+whose loan counts still. `slots` says whether a loan from a slot will do. -/
+theorem Rel.reaches {eid : Nat} (G : Good p eid) {b i : Nat} {S : List VarId} {fr : Frame}
+    (hrel : Rel p ec store (ctxOf p eid) b i S fr) {slots : Bool} {x : VarId} {v : Value}
+    (hx : (ctxOf p eid).inScope b i x = true) (hv : fr.env.get x = some v)
+    (hl : (ctxOf p eid).live S (.var x) = true)
+    (hs : (ctxOf p eid).stable (.var x) = true ∨ slots = true ∧ (ctxOf p eid).fresh b i (.var x) = true) :
+    fr.reaches slots v = true := by
+  obtain ⟨own, lender⟩ := live_iff hl
+  obtain ⟨u, hu, hut⟩ := hrel.env x hx
+  obtain rfl : v = u := Option.some.inj (hv.symm.trans hu)
+  -- What a variable named by `S` has to release, the frame holds.
+  have held : ∀ y ∈ S, ∀ w, fr.env.get y = some w → w.tokens ⊆ fr.held := fun y hy w hw t ht =>
+    hrel.held.mem_iff.mpr (List.mem_flatMap.mpr ⟨y, hy, by simpa [hw] using ht⟩)
+  suffices h : ∀ t ∈ v.tokens, t ∈ fr.held ∨ t ∈ fr.lent ∨ slots = true ∧ t ∈ fr.loans by
+    simp only [Frame.reaches, List.all_eq_true, Bool.or_eq_true, Bool.and_eq_true, List.contains_iff_mem]
+    intro t ht
+    rcases h t ht with h | h | h
+    · exact .inl (.inl h)
+    · exact .inl (.inr h)
+    · exact .inr h
+  intro t ht
+  cases ho : p.owns ((ctxOf p eid).varTy x) with
+  | true => exact .inl (held x (own ho) v hv ht)
+  | false =>
+  cases hle : p.lent ((ctxOf p eid).varTy x) with
+  | false => rw [tokens_of_free G.sigma.parts hut hle ho] at ht; cases ht
+  | true =>
+  have B := hrel.loans x v hx hv
+  cases hb : p.borrowish ((ctxOf p eid).varTy x) with
+  | false =>
+    simp only [Program.lent, hb, Bool.false_or] at hle
+    split at hle
+    · rename_i c hk; exact .inr (.inl (B.unowned c hk ht))
+    · cases hle
+  | true =>
+    rcases B.rests hb with h | h
+    · rw [h] at ht; cases ht
+    · match hl : (ctxOf p eid).lender x, h with
+      | some .caller, h => exact .inr (.inl (h ht))
+      | some (.held z), h =>
+        have hz := lender z hl
+        obtain ⟨w, hw, -⟩ := hrel.env z (hrel.scope z hz)
+        rcases List.mem_append.mp (h.2 (hrel.scope z hz) w hw ht) with h | h
+        · exact .inl (held z hz w hw h)
+        · exact .inr (.inl h)
+      | some .slot, h =>
+        rcases hs with hs | ⟨h1, h2⟩
+        · rw [not_stable hl] at hs; cases hs
+        · rcases List.mem_append.mp (h h2 ht) with h | h
+          · exact .inr (.inr ⟨h1, h⟩)
+          · exact .inr (.inl h)
+
+theorem Rel.lends {eid : Nat} (G : Good p eid) {b i : Nat} {S : List VarId} {fr : Frame}
+    (hrel : Rel p ec store (ctxOf p eid) b i S fr) {slots : Bool} {args : Array Atom} {vs : List Value}
+    (hvs : evalAtoms fr.env args.toList = some vs) {pos : List Nat}
+    (h : ∀ j ∈ pos, ∀ x, args[j]? = some (.var x) → (ctxOf p eid).inScope b i x = true ∧
+      (ctxOf p eid).live S (.var x) = true ∧
+      ((ctxOf p eid).stable (.var x) = true ∨ slots = true ∧ (ctxOf p eid).fresh b i (.var x) = true)) :
+    fr.lends slots args vs pos = true := by
+  refine List.all_eq_true.mpr fun j hj => ?_
+  split
+  · rename_i x v ha hv
+    obtain ⟨h1, h2, h3⟩ := h j hj x ha
+    obtain ⟨hj1, ha⟩ := Array.getElem?_eq_some_iff.mp ha
+    obtain ⟨hj2, hv⟩ := List.getElem?_eq_some_iff.mp hv
+    have := (evalAtoms_spec hvs).2 j (by simpa using hj1) hj2
+    rw [Array.getElem_toList, ha, hv] at this
+    exact hrel.reaches G h1 this h2 h3
+  · rfl
+
+theorem lendOk_scope {cx : Ctx} {b i : Nat} {x : VarId} {t : TyId} {slot : Bool}
+    (h : cx.lendOk b i (.var x) t slot = true) : cx.inScope b i x = true := by
+  simp only [Ctx.lendOk, Bool.and_eq_true] at h; exact h.1
+
+theorem inputOk_scope {cx : Ctx} {b i : Nat} {x : VarId} {t : TyId} (h : cx.inputOk b i (.var x) t = true) :
+    cx.inScope b i x = true := by
+  unfold Ctx.inputOk at h
+  split at h
+  · exact lendOk_scope h
+  · simp only [Ctx.atomOk, Array.find?_empty, Bool.and_eq_true] at h; exact h.1
+
+theorem locators_lent {eid : Nat} (G : Good p eid) {b i : Nat} {S : List VarId} {fr : Frame}
+    (hrel : Rel p ec store (ctxOf p eid) b i S fr) {w : Where} {name : String} {args : Array Atom} {sto : Storage}
+    (h : locatorsOk (ctxOf p eid) b i S w name args sto = .ok ()) {vs : List Value}
+    (hvs : evalAtoms fr.env args.toList = some vs) : fr.lends true args vs (List.range args.size) = true := by
+  refine hrel.lends G hvs fun j hj x hx => ?_
+  have := forIdx_ok h j (List.mem_range.mp hj)
+  simp only [hx, Option.getD_some, Except.bind_unit_ok, req_ok, Bool.and_eq_true] at this
+  exact ⟨lendOk_scope this.1, this.2.1, .inr ⟨rfl, this.2.2⟩⟩
+
+theorem checkOk_reaches {eid : Nat} (G : Good p eid) {b i : Nat} {S : List VarId} {fr : Frame}
+    (hrel : Rel p ec store (ctxOf p eid) b i S fr) {f : Fact} (h : (ctxOf p eid).checkOk b i S f = true) :
+    f.reaches fr = true := by
+  have arg : ∀ a ∈ f.args.toList, ∃ k, (ctxOf p eid).cargOk b i S k a = true := by
+    intro a ha
+    unfold Ctx.checkOk at h
+    split at h
+    · simp only [Bool.and_eq_true] at h
+      exact ⟨_, Array.all_eq_true_iff_forall_mem.mp h.2 a (Array.mem_def.mpr ha)⟩
+    · split at h
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp ha
+        have hj' : j < f.args.size := by simpa using hj
+        have := List.all_eq_true.mp h.2 j (List.mem_range.mpr hj')
+        rw [Array.getElem?_eq_getElem hj', Option.getD_some] at this
+        exact ⟨_, by simpa using this⟩
+      · cases h
+  refine List.all_eq_true.mpr fun a ha => ?_
+  obtain ⟨k, hk⟩ := arg a ha
+  cases a with
+  | read s ts ls =>
+    simp only [Ctx.cargOk] at hk
+    split at hk
+    · simp only [Bool.and_eq_true] at hk
+      refine List.all_eq_true.mpr fun l hl => ?_
+      cases l with
+      | lit _ => rfl
+      | var x =>
+        obtain ⟨j, hj, he⟩ := List.mem_iff_getElem.mp hl
+        have hj' : j < ls.size := by simpa using hj
+        have := List.all_eq_true.mp hk.2 j (List.mem_range.mpr hj')
+        rw [Array.getElem?_eq_getElem hj', Option.getD_some, show ls[j] = .var x by simpa using he] at this
+        simp only [Bool.and_eq_true, Bool.or_eq_true] at this
+        have scope : (ctxOf p eid).inScope b i x = true := this.1.1.elim lendOk_scope (·.1)
+        obtain ⟨v, hv, -⟩ := hrel.env x scope
+        simp only [hv, Option.all_some]
+        exact hrel.reaches G scope hv this.1.2 (.inr ⟨rfl, this.2⟩)
+    · cases hk
+  | _ => rfl
+
+/-- What a pure statement makes of `z` and lends, a part or the whole of it, rests on
+what `z` does: on its holding, or on what lends it. -/
+theorem Rel.derived {eid : Nat} (G : Good p eid) {b i : Nat} {S : List VarId} {fr : Frame}
+    (hrel : Rel p ec store (ctxOf p eid) b i S fr) {x z : VarId} {s : Stmt} {v w : Value} {ok : Prop} {env' : Env}
+    (hsite : siteOf (ctxOf p eid).ds x = .stmt b i)
+    (hsi : ((ctxOf p eid).e.blocks[b]?).bind (·.stmts[i]?) = some s) (hsrc : s.source = some z)
+    (hz : (ctxOf p eid).inScope b i z = true) (hv : fr.env.get z = some v) (hw : w.tokens ⊆ v.tokens)
+    (hf : (ctxOf p eid).fresh b i (.var z) = true)
+    (hstat : p.lent ((ctxOf p eid).varTy x) = true →
+      p.owns ((ctxOf p eid).varTy z) = true ∨ (ctxOf p eid).lender x = (ctxOf p eid).lender z)
+    (hk : ∀ c, p.kindOf ((ctxOf p eid).varTy x) ≠ .unowned c) (hc : p.kindOf ((ctxOf p eid).varTy x) ≠ .ctx)
+    (hzu : p.borrowish ((ctxOf p eid).varTy x) = true → ∀ c, p.kindOf ((ctxOf p eid).varTy z) ≠ .unowned c)
+    (henv : env' = Env.bind fr.env [x] [w]) :
+    Backing (ctxOf p eid) b (i + 1) env' fr.lent fr.loans ok ((ctxOf p eid).varTy x) ((ctxOf p eid).lender x) w := by
+  refine ⟨fun c h => absurd h (hk c), fun h => absurd h hc, fun hb => ?_⟩
+  have keep : ∀ y, (ctxOf p eid).inScope b i y = true → env'.get y = fr.env.get y := by
+    intro y hy
+    rw [henv, Env.bind_one]
+    apply Env.get_set_ne
+    rintro rfl
+    rw [not_inScope_stmt hsite] at hy; cases hy
+  have hl := borrowish_lent (show p.borrowish _ = true from hb)
+  cases ho : p.owns ((ctxOf p eid).varTy z) with
+  | true =>
+    rw [lender_held (z := z) hsite hl ho (by rw [hsi]; exact hsrc)]
+    refine .inr ⟨.of_scope (inScope_mono hz), fun _ u hu => ?_⟩
+    · obtain rfl : u = v := Option.some.inj (hu.symm.trans ((keep z hz).trans hv))
+      exact hw.trans (List.subset_append_left ..)
+  | false =>
+    rw [(hstat hl).resolve_left (by rw [ho]; simp)]
+    cases hle : p.lent ((ctxOf p eid).varTy z) with
+    | false =>
+      obtain ⟨u, hu, hut⟩ := hrel.env z hz
+      obtain rfl : v = u := Option.some.inj (hv.symm.trans hu)
+      exact .inl (subset_nil (tokens_of_free G.sigma.parts hut hle ho ▸ hw))
+    | true =>
+      have hbz : p.borrowish ((ctxOf p eid).varTy z) = true := by
+        simp only [Program.lent, Bool.or_eq_true] at hle
+        refine hle.resolve_right fun h => ?_
+        split at h
+        · rename_i c hc; exact hzu hb c hc
+        · cases h
+      exact (((hrel.loans z v hz hv).rests hbz).sub hw).step (List.Subset.refl _)
+        (fun _ _ => ⟨hf, List.Subset.refl _⟩) keep
 
 /-- What a statement leaves: the frame one position on, still described. -/
 theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List Frame}
@@ -470,7 +720,13 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
   | pure x ty op args =>
     simp only [Stmt.dst, Stmt.ty] at hsite hty
     simp only [checkStmt, Except.bind_unit_ok, req_ok, Stmt.ty] at hchk
-    obtain ⟨hsub, hchk⟩ := hchk
+    obtain ⟨hsub, hstat₀, hchk⟩ := hchk
+    have hstat : ∀ z, args = #[.var z] → p.lent ((ctxOf p fr.entry).varTy x) = true →
+        p.owns ((ctxOf p fr.entry).varTy z) = true ∨ (ctxOf p fr.entry).lender x = (ctxOf p fr.entry).lender z := by
+      rintro z rfl hl
+      rw [hty] at hl
+      simpa [hcx, hl] using hstat₀
+    clear hstat₀
     split at hchk
     · -- A field: a part of the value, which stays held where it is.
       rename_i t htarg
@@ -480,7 +736,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       | some ka =>
         obtain ⟨k, a⟩ := ka
         simp only [hf, Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq, Except.pure_ok_iff] at hchk
-        obtain ⟨⟨⟨⟨-, h1⟩, harg⟩, rfl⟩, -, rfl⟩ := hchk
+        obtain ⟨⟨⟨⟨-, h1⟩, harg⟩, rfl⟩, ⟨-, hfr⟩, rfl⟩ := hchk
         obtain ⟨arg, rfl⟩ := Array.size_eq_one_iff.mp h1
         cases arg with
         | lit _ => simp at harg
@@ -494,7 +750,14 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             have := G.sigma.parts.ok t a hpart; simp [Program.partOk, hc] at this
           refine ⟨{ fr with env := Env.bind fr.env [x] [w] }, st.store, ?_, rfl, rfl, rfl,
             rel_define_preserving G hrel hsite ?_ (G.sigma.inCtx hwt hctx ec) (.inl rfl)
-              (valAt_of_not hsi (by simp)), hstore⟩
+              (valAt_of_not hsi (by simp)) (List.Subset.refl _) (fun _ => List.Subset.refl _)
+              (hrel.derived G hsite hsi rfl harg.1 hv (items_tokens hw) hfr (hstat z rfl)
+                (by rw [hty]; exact (lentTy_kind G.sigma hpart).2) (by rw [hty]; exact (lentTy_kind G.sigma hpart).1)
+                (fun _ c hc => by
+                  obtain ⟨ts, hp⟩ := fieldAt_prod hf
+                  rcases harg.2 with e | e
+                  · rw [e, hp] at hc; cases hc
+                  · rw [e] at hc; cases hc) rfl), hstore⟩
           · simp [execStmt, evalAtoms, evalAtom, hv, htarg, hf, hw]
           · rw [hty]; exact fits_lentTy G.sigma (by rw [← hcx]; exact hsub) hwt
     rename_i hnt
@@ -527,7 +790,8 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           rw [not_inScope_stmt hsite] at this; cases this
         refine ⟨{ fr with env := Env.bind fr.env [x] [p.made ty tag vs], held := h1 ++ (p.made ty tag vs).tokens },
           st.store, ?_, rfl, rfl, rfl, rel_define G hrel hsite (by rw [hty]; exact hfit) (hctx ec) ?_ ?_
-            (valAt_of_not hsi (by simp)), hstore⟩
+            (valAt_of_not hsi (by simp)) (List.Subset.refl _) (fun _ => List.Subset.refl _)
+            (.plain (by rw [hty]; exact hl) fun j _ e => by have := hctx .sync; rw [e] at this; cases this), hstore⟩
         · simp only [execStmt, hnt, hvs, hm]; simp [hasTys_length hv, he1]
         · intro y hy
           cases hchk
@@ -555,14 +819,35 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
     · -- `Full(a)`: the holding on `a`, if any, moves to the result.
       rename_i a hk hn
       simp only [Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq] at hchk
-      obtain ⟨⟨h1, h2⟩, -, hchk⟩ := hchk
+      obtain ⟨⟨h1, h2⟩, hlf, hchk⟩ := hchk
       have hk : p.kindOf ty = .opt a := by simpa [Ctx.kind, hcx] using hk
       obtain ⟨hka, hfull⟩ := opt_payload hk hsub
       obtain ⟨arg, rfl⟩ := Array.size_eq_one_iff.mp h1
       obtain ⟨v, hv, hvt⟩ := atomOk_eval hcx hrel.env ArmOk.empty hka (a := arg) h2
       refine ⟨{ fr with env := Env.bind fr.env [x] [.full v] }, st.store, ?_, rfl, rfl, rfl,
         rel_define_preserving G hrel hsite ?_ rfl ?_
-          (valAt_of_not hsi (by simp)), hstore⟩
+          (valAt_of_not hsi (by simp)) (List.Subset.refl _) (fun _ => List.Subset.refl _) ?_, hstore⟩
+      rotate_right
+      · -- `Full` of a borrow is as lent as the borrow.
+        have ref : p.borrowish ((ctxOf p fr.entry).varTy x) = true → ∃ c, p.kindOf a = .ref c := by
+          intro hb
+          rcases borrowish_kind hb with ⟨c, hc⟩ | ⟨a', c, ha, hc⟩
+          · rw [hty, hk] at hc; cases hc
+          · rw [hty, hk] at ha; cases ha; exact ⟨c, hc⟩
+        cases arg with
+        | lit l =>
+          refine ⟨fun c hc => ?_, fun hc => ?_, fun hb => ?_⟩
+          · rw [ctxOf_p, hty, hk] at hc; cases hc
+          · rw [ctxOf_p, hty, hk] at hc; cases hc
+          · obtain ⟨c, hc⟩ := ref hb
+            have : l.fits (p.kindOf a) = true := by simpa [Ctx.atomOk, Ctx.kind, hcx] using h2
+            rw [hc] at this; cases l <;> cases this
+        | var z =>
+          have h2 : (ctxOf p fr.entry).inScope fr.block i z = true ∧ (ctxOf p fr.entry).varTy z = a := by
+            simpa [Ctx.atomOk] using h2
+          exact hrel.derived G hsite hsi rfl h2.1 hv (List.Subset.refl _) (by simpa using hlf.2) (hstat z rfl)
+            (by rw [hty, hk]; simp) (by rw [hty, hk]; simp)
+            (fun hb c hc => by obtain ⟨c', h⟩ := ref hb; rw [h2.2, h] at hc; cases hc) rfl
       · rw [hn] at hnm
         simp [execStmt, evalAtoms, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
       · rw [hty, hfull]; exact hvt
@@ -579,7 +864,8 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       subst h1
       have hk : p.kindOf ty = .opt a := by simpa [Ctx.kind, hcx] using hk
       refine ⟨{ fr with env := Env.bind fr.env [x] [.empty] }, st.store, ?_, rfl, rfl, rfl,
-        rel_define_preserving G hrel hsite ?_ rfl ?_ (valAt_of_not hsi (by simp)), hstore⟩
+        rel_define_preserving G hrel hsite ?_ rfl ?_ (valAt_of_not hsi (by simp))
+          (List.Subset.refl _) (fun _ => List.Subset.refl _) (.empty rfl (by simp)), hstore⟩
       · rw [hn] at hnm
         simp [execStmt, evalAtoms, hk, hn, hnt, show p.making ty _ 0 = none from hnm]
       · rw [hty]; exact fits_empty hk
@@ -602,7 +888,8 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         obtain ⟨ra, rt, ha, ht, hr⟩ := G.sigma.sub_ref harg.1.2
         refine ⟨{ fr with env := Env.bind fr.env [x] [p.viewVal ty v] }, st.store, ?_, rfl, rfl, rfl,
           rel_define_preserving G hrel hsite ?_ (by rw [viewVal_inCtx]; exact hrel.context z v hv) ?_
-            (valAt_of_not hsi (by simp)), hstore⟩
+            (valAt_of_not hsi (by simp)) (List.Subset.refl _) (fun _ => List.Subset.refl _)
+            (.plain (by rw [hty]; exact lent_cls hk) (fun _ h => by rw [ctxOf_p, hty, hk] at h; cases h)), hstore⟩
         · rw [hn] at hnm
           simp [execStmt, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
         · rw [hty]; exact fits_view ha ht hr harg.2 hvt
@@ -627,9 +914,15 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         rw [hcx] at harg
         obtain ⟨ra, rc, ha, hc, hr⟩ := G.sigma.sub_ref harg.2
         have hva : p.Fits v (p.deref ((ctxOf p fr.entry).varTy z)) := fits_deref (deref_leaf (by rw [ha]; rfl)) hvt
-        refine ⟨{ fr with env := Env.bind fr.env [x] [p.viewVal ty v] }, st.store, ?_, rfl, rfl, rfl,
+        refine ⟨{ fr with env := Env.bind fr.env [x] [p.viewVal ty v], lent := fr.lent ++ (p.viewVal ty v).tokens },
+          st.store, ?_, rfl, rfl, rfl,
           rel_define_preserving G hrel hsite ?_ (by rw [viewVal_inCtx]; exact hrel.context z v hv) (.inl rfl)
-            (valAt_of_not hsi (by simp)), hstore⟩
+            (valAt_of_not hsi (by simp)) (List.subset_append_left ..) (fun _ => List.Subset.refl _)
+            ⟨fun _ _ => List.subset_append_right .., fun h => ?_, fun hb => ?_⟩,
+          hstore⟩
+        rotate_right 2
+        · rw [ctxOf_p, hty, hk] at h; cases h
+        · rcases borrowish_kind hb with ⟨c, hc⟩ | ⟨a, _, hc, -⟩ <;> · rw [ctxOf_p, hty, hk] at hc; cases hc
         · rw [hn] at hnm
           simp [execStmt, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
         · rw [hty]; exact fits_view_unowned hk ha hc hr (G.sigma.unowned _ _ hk) hva
@@ -640,7 +933,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         rename_i hn
         have hn := beq_iff_eq.mp hn
         simp only [Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq, Except.pure_ok_iff] at hchk
-        obtain ⟨⟨⟨-, h1⟩, harg⟩, -, rfl⟩ := hchk
+        obtain ⟨⟨⟨-, h1⟩, harg⟩, ⟨-, hfr⟩, rfl⟩ := hchk
         obtain ⟨arg, rfl⟩ := Array.size_eq_one_iff.mp h1
         cases arg with
         | lit _ => simp at harg
@@ -651,7 +944,13 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           obtain rfl := Kind.ref.inj (hk.symm.trans e)
           obtain ⟨v, hv, hvt⟩ := hrel.env z harg.1
           refine ⟨{ fr with env := Env.bind fr.env [x] [v] }, st.store, ?_, rfl, rfl, rfl,
-            rel_define_preserving G hrel hsite ?_ (hrel.context z v hv) (.inl rfl) (valAt_of_not hsi (by simp)), hstore⟩
+            rel_define_preserving G hrel hsite ?_ (hrel.context z v hv) (.inl rfl) (valAt_of_not hsi (by simp))
+              (List.Subset.refl _) (fun _ => List.Subset.refl _)
+              (hrel.derived G hsite hsi rfl harg.1 hv (List.Subset.refl _) (by simpa using hfr) (hstat z rfl)
+                (by rw [hty, hk]; simp) (by rw [hty, hk]; simp) (fun _ c hc => ?_) rfl), hstore⟩
+          rotate_right
+          · have : p.isBorrow ty = true := by simpa [Program.subsetTy, hcx, hk] using hsub
+            simp [Program.isBorrow, hk, hc] at this
           · rw [hn] at hnm
             simp [execStmt, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
           · rwa [hty, Program.Fits, hasTy_ref (.inl hk) hd]
@@ -684,7 +983,9 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         refine ⟨{ fr with env := Env.bind fr.env [x] [v], held := fr.held }, st.store, ?_, rfl, rfl, rfl,
           rel_define_preserving G hrel hsite ?_ (Value.inCtx_of_kind hvk
             (by rcases pr.sig_res with hr | hr <;> simp [hr]) ec)
-            (.inl rfl) (valAt_of_not hsi (by simp)), hstore⟩
+            (.inl rfl) (valAt_of_not hsi (by simp)) (List.Subset.refl _) (fun _ => List.Subset.refl _)
+            (.plain (by rcases pr.sig_res with hr | hr <;> simp [hty, Program.lent, Program.borrowish, ctxOf_p, hk, hr])
+              (fun _ h => by rcases pr.sig_res with hr | hr <;> rw [ctxOf_p, hty, hk, hr] at h <;> cases h)), hstore⟩
         · have hnb : op.name ≠ "borrow" := fun e =>
             ‹¬(op.name == "borrow") = true› (beq_iff_eq.mpr e)
           have hnm' : p.making ty op.name vs.length = none := by
@@ -704,8 +1005,9 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       simp [hv]
     let v := Value.bool (f.test p st.store fr.env)
     refine ⟨{ fr with env := Env.bind fr.env [x] [v] }, st.store, ?_, rfl, rfl, rfl,
-      rel_define_preserving G hrel hsite ?_ rfl (.inl rfl) ?_, hstore⟩
-    · simp only [execStmt, hvars, ite_true]; rfl
+      rel_define_preserving G hrel hsite ?_ rfl (.inl rfl) ?_ (List.Subset.refl _) (fun _ => List.Subset.refl _)
+        (.empty rfl (by simp [v])), hstore⟩
+    · simp only [execStmt, hvars, checkOk_reaches G hrel hf, Bool.not_true, Bool.false_eq_true, ite_false]; rfl
     · rw [hty]; exact fits_plain hk rfl rfl rfl
     · intro y t g h
       rw [hsi] at h; cases h
@@ -747,11 +1049,19 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       generalize hold : (match st.store[(op.ref, vs)]? with
         | some w => Value.full w
         | none => Value.empty) = old
-      refine ⟨{ fr with env := Env.bind fr.env [x] [old], held := fr.held }, st.store, ?_, rfl, rfl, rfl,
+      have hdead := locators_lent G hrel hargs hvs
+      refine ⟨{ fr with env := Env.bind fr.env [x] [old], held := fr.held, loans := fr.loans ++ old.tokens },
+        st.store, ?_, rfl, rfl, rfl,
         rel_define_preserving G hrel hsite ?_ (by rw [← hold]; split <;> rfl)
-          (.inl rfl) (valAt_of_not hsi (by simp)),
+          (.inl rfl) (valAt_of_not hsi (by simp)) (List.Subset.refl _) (fun _ => List.subset_append_left ..)
+          ⟨fun c hc => ?_, fun hc => ?_, fun hb => ?_⟩,
         hstore⟩
-      · subst hold; simp only [execStmt, hst, hvs, hpres, Bool.not_true, Bool.false_eq_true, ite_false]; rfl
+      rotate_right 3
+      · rw [ctxOf_p, hty, hr] at hc; cases hc
+      · rw [ctxOf_p, hty, hr] at hc; cases hc
+      · rw [lender_slot hsite (borrowish_lent hb) (by rw [hsi]; rfl)]
+        exact .inr fun _ => (List.subset_append_right ..).trans (List.subset_append_left ..)
+      · subst hold; simp only [execStmt, hst, hvs, hpres, hdead, Bool.not_true, Bool.false_eq_true, ite_false]; rfl
       · rw [hty, ← hold]
         split
         · rename_i w hw
@@ -791,6 +1101,20 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         · exact fits_empty hk
       have hx : x.toNat < fr.env.size := by
         rw [hxsize]; exact site_lt G.entry.back (by rw [hsite]; simp)
+      have hdead := locators_lent G hrel hargs hvs
+      -- What comes out of the slot is the frame's own.
+      have hnew : ∀ {b' i' env' lent' loans' ok l}, Backing (ctxOf p fr.entry) b' i' env' lent' loans' ok
+          ((ctxOf p fr.entry).varTy x) l old := by
+        intro b' i' env' lent' loans' ok l
+        refine ⟨fun c hc => ?_, fun hc => ?_, fun hb => ?_⟩
+        · rw [ctxOf_p, hty, hk] at hc; cases hc
+        · rw [ctxOf_p, hty, hk] at hc; cases hc
+        · rcases borrowish_kind hb with ⟨c, hc⟩ | ⟨a, c, ha, hc⟩
+          · rw [ctxOf_p, hty, hk] at hc; cases hc
+          · rw [ctxOf_p, hty, hk] at ha; cases ha
+            rw [ctxOf_p] at hc; rw [hc] at hsto; cases hsto
+      have hno : ∀ {l : List Value}, NoSwapAt (ctxOf p fr.entry) fr.block i → l ⊆ [] :=
+        fun h => absurd hsi (h _ _ _ _ _)
       have hflat_x : flat (Env.bind fr.env [x] [old]) [x] = old.tokens := by
         simp [flat, Env.bind_one, Env.get_set_eq hx]
       cases new with
@@ -800,11 +1124,11 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         have hrel := Rel.after_write G hb hrel hst hw (store' := st.store.erase (op.ref, vs))
           (fun k hne => by simp [HashMap.getElem?_erase, beq_iff_eq, show (op.ref, vs) ≠ k from
             fun e => hne (congrArg Prod.fst e)])
-        let fr1 : Frame := { fr with env := Env.bind fr.env [x] [old], held := if p.owns sto.content then fr.held ++ old.tokens else fr.held }
+        let fr1 : Frame := { fr with env := Env.bind fr.env [x] [old], held := if p.owns sto.content then fr.held ++ old.tokens else fr.held, loans := [] }
         refine ⟨fr1, st.store.erase (op.ref, vs), ?_,
           rfl, rfl, rfl, rel_define G hrel hsite (by rw [hty]; exact hold_ty) hold_ctx ?_ ?_
-            (valAt_of_not hsi (by simp)), storeOk_erase hstore⟩
-        · subst hold; simp only [execStmt, hst, hvs, hpres, Bool.not_true, Bool.false_eq_true, ite_false, fr1]; rfl
+            (valAt_of_not hsi (by simp)) (List.Subset.refl _) hno hnew, storeOk_erase hstore⟩
+        · subst hold; simp only [execStmt, hst, hvs, hpres, hdead, Bool.not_true, Bool.false_eq_true, ite_false, fr1]; rfl
         · intro y hy; split at hy
           · simp at hy; rcases hy with h | h
             · exact Or.inl h
@@ -833,11 +1157,11 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             obtain ⟨h1, he1, hp1, hsub1⟩ := takeAll_spec (env := fr.env) hrel.held htk
               (ws := [v]) (by simp [evalAtoms, hv])
             simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil] at he1
-            refine ⟨{ fr with env := Env.bind fr.env [x] [old], held := h1 ++ old.tokens },
+            refine ⟨{ fr with env := Env.bind fr.env [x] [old], held := h1 ++ old.tokens, loans := [] },
               st.store.insert (op.ref, vs) v, ?_, rfl, rfl, rfl,
               rel_define G hrel hsite (by rw [hty]; exact hold_ty) hold_ctx ?_ ?_
-                (valAt_of_not hsi (by simp)), hstore'⟩
-            · subst hold; simp only [execStmt, hst, hvs, hpres, Bool.not_true, Bool.false_eq_true, ite_false, hv, hown, ite_true, he1]; rfl
+                (valAt_of_not hsi (by simp)) (List.Subset.refl _) hno hnew, hstore'⟩
+            · subst hold; simp only [execStmt, hst, hvs, hpres, hdead, Bool.not_true, Bool.false_eq_true, ite_false, hv, hown, ite_true, he1]; rfl
             · intro y hy; simp at hy; rcases hy with h | h
               · exact Or.inl (hsub1 y h)
               · exact Or.inr h
@@ -851,10 +1175,10 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
               rw [e1]; exact hp1.append_right _
         · simp only [hown, Bool.false_eq_true, ite_false, Except.pure_ok_iff] at hchk
           subst hchk
-          refine ⟨{ fr with env := Env.bind fr.env [x] [old], held := fr.held },
+          refine ⟨{ fr with env := Env.bind fr.env [x] [old], held := fr.held, loans := [] },
             st.store.insert (op.ref, vs) v, ?_, rfl, rfl, rfl,
             rel_define_preserving G hrel hsite (by rw [hty]; exact hold_ty) hold_ctx (.inl rfl)
-              (valAt_of_not hsi (by simp)), hstore'⟩
-          · subst hold; simp [execStmt, hst, hvs, hpres, hv, hown]; rfl
+              (valAt_of_not hsi (by simp)) (List.Subset.refl _) hno hnew, hstore'⟩
+          · subst hold; simp [execStmt, hst, hvs, hpres, hdead, hv, hown]; rfl
 
 end CoreK
