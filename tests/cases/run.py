@@ -172,17 +172,19 @@ def refused(project, report):
 # The reports.
 
 
+def blob(project):
+    """As case_reports reads it."""
+    files = (f"file {len(f.bytes)} {f.path}\n".encode() + f.bytes + b"\n" for f in project.files)
+    return f"project {project.name}\n".encode() + b"".join(files)
+
+
 def reports_of(projects, command, r_ended):
     """name -> its reports. Where a process ends early goes into r_ended, and another one takes the rest."""
     found, runs, left = {}, set(), list(projects)
     while left:
         with tempfile.TemporaryDirectory() as folder:
             into, out = pathlib.Path(folder, "projects"), pathlib.Path(folder, "reports")
-            with into.open("wb") as f:
-                for p in left:
-                    f.write(f"project {p.name}\n".encode())
-                    for file in p.files:
-                        f.write(f"file {len(file.bytes)} {file.path}\n".encode() + file.bytes + b"\n")
+            into.write_bytes(b"".join(map(blob, left)))
             with out.open("wb") as f:
                 try:
                     # The program looks for the description of the engine from the root of the repository.

@@ -306,7 +306,7 @@ def Row.done {ps : List Ty} {r : Ty} (row : Row ps r) (op : Op) (i : TyId) (es :
     | some f => f loc es
   let e := Code.op op ((← row.before loc) ++ es) loc
   if row.loads || lent then return ⟨← modifyGet (·.load hint i e loc)⟩
-  if row.part then return ⟨{ (← modifyGet (·.bind hint i e)) with own := false }⟩
+  if row.part then return ⟨← modifyGet (·.bindPart hint i e)⟩
   if row.ends then modify (·.ends)
   if let some old := row.old then
     let _ ← modifyGet (·.bind "old" (← old) e)
@@ -404,7 +404,7 @@ def parts (N : Names) (loc : Loc) (lent : Bool) : (ps : List Ty) → W (List EVa
   | [] => pure ([], .nil)
   | p :: ps => do
     let i ← N.id p
-    let x ← modifyGet (·.fresh "p" i)
+    let x ← modifyGet (if lent then (·.fresh "p" i) else (·.freshLent "p" i))
     let loan ← if lent && N.owns p then modifyGet fun w =>
         (some w.loans.size, { w with
           holes := w.holes.push [], frames := .hole w.holes.size :: w.frames
