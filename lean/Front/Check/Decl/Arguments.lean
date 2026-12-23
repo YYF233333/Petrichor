@@ -119,20 +119,13 @@ where
 
 /-- What `@parent` or `@owner`, by its part and its name, says on the class `c` at `args`, or on the
 nearest one above that has it, with the place of the annotation. -/
-def marked (p : Part) (s : String) : Nat → DeclId → List View → J σ (Option (Ty × Place))
-  | 0, c, _ => .stop (.item (.cls c))
-  | k + 1, c, args => do
-    let some e ← decl? c | return none
-    match (← notes e).find? (·.1 == s) with
-    | some (_, _, j) =>
+def marked (p : Part) (s : String) (k : Nat) (c : DeclId) (args : List View) : J σ (Option (Ty × Place)) :=
+  ascend (fun args c e => do
+      let some (_, _, j) := (← notes e).find? (·.1 == s) | return .on args
       match ← .item (.type c p) with
       | none => .stop (.item (.type c p))
-      | some t => return some ((t.subst ((← paramsAt c).zip args)).ty, noteAt c j)
-    | none =>
-      match ← .item (.base c) with
-      | none => .stop (.item (.base c))
-      | some ⟨.engine _, _⟩ => return none
-      | some ⟨.script b, as⟩ => marked p s k b (through (← paramsAt c) args as)
+      | some t => return .done (some ((t.subst ((← paramsAt c).zip args)).ty, noteAt c j)))
+    baseArgs (fun _ _ => pure none) k args (.script c) []
 
 /-- §2.5, §6.6.2.3: what `@parent(T)` and `@owner(T)` name can be a node, and is below what the classes
 above name there. -/
