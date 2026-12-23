@@ -23,14 +23,15 @@ struct ProjectOptions {
 };
 
 // The bytes of each file, by its path from the root of the project ("ui/main.tscn").
-// Only those of scripts, text scenes, text resources, uids and project.godot are read.
+// Only those of .pet and .gd scripts, text scenes, text resources, uids and project.godot
+// are read.
 using FileBytes = std::map<std::string, std::string>;
 FileBytes files_in(const std::filesystem::path &p_folder);
 
 // Real projects, whose scripts were converted and are kept here. PETRICHOR_FRONT_PROJECTS has
 // them with `;` between them: the folder with the scripts, and after a `=` that of the
-// original, a submodule, for everything but its scripts. Its scenes, resources and settings
-// then name the converted scripts. One that is not fetched is left out.
+// original, a submodule, for everything else. Its scenes, resources and settings then name
+// the converted scripts. One that is not fetched is left out.
 struct RealProject {
 	std::string name;
 	FileBytes files;

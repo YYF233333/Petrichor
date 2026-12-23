@@ -1,0 +1,13 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://old.gd" id="1"]
+
+[node name="Mixed" type="Control"]
+
+[node name="Button" type="Button" parent="."]
+
+[node name="Old" type="Node" parent="."]
+script = ExtResource("1")
+
+[connection signal="pressed" from="Button" to="Old" method="old"]
+[connection signal="done" from="Old" to="Button" method="grab_focus"]

@@ -1,0 +1,516 @@
+#include "adapter/editor/editor_project.h"
+
+#ifdef TOOLS_ENABLED
+#include "adapter/admit.h"
+#include "adapter/editor/engine_classes.h"
+#include "adapter/text.h"
+#include "compiler/scene/scene_model.h"
+#include "compiler/syntax/parser.h"
+
+#include <godot_cpp/classes/class_db_singleton.hpp>
+#include <godot_cpp/classes/code_edit.hpp>
+#include <godot_cpp/classes/editor_file_system.hpp>
+#include <godot_cpp/classes/editor_file_system_directory.hpp>
+#include <godot_cpp/classes/editor_interface.hpp>
+#include <godot_cpp/classes/file_access.hpp>
+#include <godot_cpp/classes/project_settings.hpp>
+#include <godot_cpp/classes/resource_uid.hpp>
+#include <godot_cpp/classes/script.hpp>
+#include <godot_cpp/classes/script_editor.hpp>
+#include <godot_cpp/classes/script_editor_base.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <set>
+#include <thread>
+
+using namespace godot;
+
+namespace petrichor {
+
+namespace base = compiler::base;
+namespace front = compiler::front;
+namespace outline = compiler::outline;
+namespace project = compiler::project;
+namespace snapshot = compiler::snapshot;
+namespace syntax = compiler::syntax;
+using snapshot::FileKind;
+
+namespace {
+
+std::unique_ptr<EditorProject> opened;
+bool tried = false;
+
+FileKind kind_of(const std::string &p_path) {
+	static const std::map<std::string, FileKind> KINDS = {
+		{ "pet", FileKind::Script },
+		{ "gd", FileKind::GDScript },
+		{ "cs", FileKind::CSharp },
+		{ "tscn", FileKind::TextScene },
+		{ "scn", FileKind::BinaryScene },
+		{ "tres", FileKind::TextResource },
+		{ "res", FileKind::BinaryResource },
+	};
+	const auto found = KINDS.find(utf8_of(godot_string(p_path).get_extension().to_lower()));
+	return found == KINDS.end() ? FileKind::Other : found->second;
+}
+
+std::shared_ptr<const base::SourceText> read_text(const std::string &p_path) {
+	const PackedByteArray bytes = FileAccess::get_file_as_bytes(godot_string(p_path));
+	return base::SourceText::make(std::string(reinterpret_cast<const char *>(bytes.ptr()), size_t(bytes.size())));
+}
+
+// A path in the project's settings, which may be a uid.
+std::string settled(const String &p_path) {
+	return utf8_of(ResourceUID::ensure_path(p_path));
+}
+
+snapshot::ProjectSettings read_settings(base::ProjectTables &r_tables) {
+	snapshot::ProjectSettings settings;
+	ProjectSettings &from = *ProjectSettings::get_singleton();
+	if (const String main = from.get_setting("application/run/main_scene", String()); !main.is_empty()) {
+		settings.main_scene = r_tables.paths.intern(settled(main));
+	}
+	for (const Variant &property : Array(from.get_property_list())) {
+		const String name = Dictionary(property).get("name", String());
+		if (name.begins_with("input/")) {
+			settings.input_actions.push_back(utf8_of(name.trim_prefix("input/")));
+		} else if (name.begins_with("autoload/")) {
+			const String value = from.get_setting(name);
+			// Loading resolves the uid (main/main.cpp:4524; ed1daf0).
+			const std::string path = settled(value.trim_prefix("*"));
+			const FileKind kind = kind_of(path);
+			settings.autoloads.push_back({ r_tables.names.intern(utf8_of(name.trim_prefix("autoload/"))), r_tables.paths.intern(path), value.begins_with("*"), kind == FileKind::TextScene || kind == FileKind::BinaryScene });
+		}
+	}
+	return settings;
+}
+
+std::vector<snapshot::GlobalClass> read_global_classes(base::ProjectTables &r_tables) {
+	std::vector<snapshot::GlobalClass> classes;
+	for (const Variant &each : Array(ProjectSettings::get_singleton()->get_global_class_list())) {
+		const Dictionary entry = each;
+		const auto text = [&](const char *p_key) { return utf8_of(entry.get(p_key, String())); };
+		snapshot::GlobalClass cls;
+		cls.name = r_tables.names.intern(text("class"));
+		cls.path = r_tables.paths.intern(text("path"));
+		cls.language = text("language");
+		cls.base = text("base");
+		cls.icon = text("icon");
+		cls.is_abstract = entry.get("is_abstract", false);
+		cls.is_tool = entry.get("is_tool", false);
+		classes.push_back(std::move(cls));
+	}
+	return classes;
+}
+
+// The uids that a text writes. The engine does not list all that it knows.
+std::vector<std::string> uids_in(std::string_view p_text) {
+	std::vector<std::string> uids;
+	const std::string_view scheme = "uid://";
+	for (size_t at = p_text.find(scheme); at != std::string_view::npos; at = p_text.find(scheme, at + 1)) {
+		size_t end = at + scheme.size();
+		while (end < p_text.size() && std::isalnum(static_cast<unsigned char>(p_text[end]))) {
+			end++;
+		}
+		uids.emplace_back(p_text.substr(at, end - at));
+	}
+	return uids;
+}
+
+// What the class of a script of another language stands on. The editor's file system reads
+// it from the file without compiling it: the name of a class, the project's or the engine's
+// (editor/file_system/editor_file_system.cpp:2095-2105; 6b1d992).
+snapshot::ScriptClassInfo class_info(base::ProjectTables &r_tables, EditorFileSystem &r_system, const String &p_path, const Array &p_global_classes) {
+	snapshot::ScriptClassInfo info;
+	info.path = r_tables.paths.intern(utf8_of(p_path));
+	EditorFileSystemDirectory *folder = r_system.get_filesystem_path(p_path.get_base_dir());
+	const int32_t index = folder ? folder->find_file_index(p_path.get_file()) : -1;
+	if (index < 0) {
+		return info;
+	}
+	if (const String name = folder->get_file_script_class_name(index); !name.is_empty()) {
+		info.global_name = r_tables.names.intern(utf8_of(name));
+	}
+	String above = folder->get_file_script_class_extends(index);
+	for (int64_t steps = 0; steps <= p_global_classes.size() && !ClassDBSingleton::get_singleton()->class_exists(above); steps++) {
+		for (const Variant &each : p_global_classes) {
+			const Dictionary entry = each;
+			if (entry.get("class", String()) == Variant(above)) {
+				if (!info.base_script.is_valid()) {
+					info.base_script = r_tables.paths.intern(utf8_of(entry.get("path", String())));
+				}
+				above = entry.get("base", String());
+				break;
+			}
+		}
+	}
+	info.native_base = ClassDBSingleton::get_singleton()->class_exists(above) ? utf8_of(above) : std::string();
+	return info;
+}
+
+// Stands for a binary scene or resource, which nothing reads yet: what is in it counts as
+// unknown.
+std::shared_ptr<const compiler::scene::SceneModel> unread(const snapshot::FileEntry &p_file) {
+	const auto model = std::make_shared<compiler::scene::SceneModel>();
+	model->key.path = p_file.path;
+	model->content = p_file.fingerprint();
+	model->origin = compiler::scene::Origin::Engine;
+	model->diagnostics.push_back({ base::Severity::Error, { p_file.path, p_file.fingerprint(), {} }, "Not read.", "", "", {} });
+	return model;
+}
+
+// The code editor that shows the script, if it is the one in front.
+CodeEdit *shown(const String &p_path) {
+	ScriptEditor *editor = EditorInterface::get_singleton()->get_script_editor();
+	const Ref<Script> script = editor ? editor->get_current_script() : Ref<Script>();
+	ScriptEditorBase *current = script.is_valid() && script->get_path() == p_path ? editor->get_current_editor() : nullptr;
+	return current ? Object::cast_to<CodeEdit>(current->get_base_editor()) : nullptr;
+}
+
+// Empty for a check that has its reports.
+std::string why_not_done(const front::Ended &p_ended) {
+	if (const front::Failed *failed = std::get_if<front::Failed>(&p_ended)) {
+		return failed->why.empty() ? "no reason given" : failed->why;
+	}
+	if (const front::Needs *needs = std::get_if<front::Needs>(&p_ended)) {
+		return "it needs something from the engine that nobody reads yet (" + std::to_string(needs->inputs.size()) + ")";
+	}
+	return std::holds_alternative<front::Done>(p_ended) ? "" : "it was stopped";
+}
+
+Dictionary at(const base::Location &p_location, const syntax::ParsedFile &p_file) {
+	const base::SourcePosition position = p_file.lines.position(p_file.text().text(), p_location.span.begin);
+	Dictionary place;
+	place["line"] = position.line;
+	place["column"] = position.column;
+	return place;
+}
+
+} // namespace
+
+EditorProject *EditorProject::get() {
+	if (!opened && !tried) {
+		tried = true;
+		std::string why;
+		if (const PetrichorFront front = lean_front(why)) {
+			opened.reset(new EditorProject(front));
+		} else {
+			UtilityFunctions::push_error(vformat("Petrichor checks no scripts: %s", godot_string(why)));
+		}
+	}
+	return opened.get();
+}
+
+void EditorProject::close() {
+	opened.reset();
+}
+
+void EditorProject::read_disk() {
+	files_changed_ = false;
+	base::ProjectTables &tables = project_.tables();
+	snapshot::SnapshotBuilder builder(tables.paths, ++revision_, snapshot::Snapshot::View::Disk, engine_classes());
+	EditorFileSystem *system = EditorInterface::get_singleton()->get_resource_filesystem();
+	const Array global_classes = ProjectSettings::get_singleton()->get_global_class_list();
+	std::map<std::string, Known> files;
+	std::set<std::string> uids;
+	for (const auto &[path, stat] : walk_project(project_directory())) {
+		const auto known = files_.find(path);
+		Known now = known != files_.end() && known->second.stat == stat ? known->second : Known{ stat, nullptr, {} };
+		snapshot::FileEntry entry;
+		entry.path = tables.paths.intern(path);
+		const std::string type = system ? utf8_of(system->get_file_type(godot_string(path))) : std::string();
+		entry.kind = kind_of(path);
+		if (entry.kind == FileKind::Other && type == "PackedScene") {
+			entry.kind = FileKind::BinaryScene; // It is imported.
+		}
+		const bool binary = entry.kind == FileKind::BinaryScene || entry.kind == FileKind::BinaryResource;
+		if (entry.kind != FileKind::Other && !binary) {
+			if (!now.text) {
+				now.text = read_text(path);
+				now.uids = now.text ? uids_in(now.text->text()) : std::vector<std::string>();
+			}
+			entry.text = now.text;
+			entry.state = now.text ? snapshot::FileState::Present : snapshot::FileState::Unreadable; // It is too long.
+			uids.insert(now.uids.begin(), now.uids.end());
+			if (system && (entry.kind == FileKind::GDScript || entry.kind == FileKind::CSharp)) {
+				builder.set_script_class(class_info(tables, *system, godot_string(path), global_classes));
+			}
+		} else {
+			base::FingerprintBuilder content;
+			content.add_u64(uint64_t(stat.time));
+			content.add_u64(uint64_t(stat.size));
+			entry.content = content.finish();
+			if (binary) {
+				builder.set_scene_model(unread(entry));
+			}
+		}
+		builder.set_resource(entry.path, { type, "" });
+		builder.set_file(std::move(entry));
+		files.emplace(path, std::move(now));
+	}
+	files_ = std::move(files);
+	for (const auto &[path, open] : open_) {
+		if (open.text) {
+			const std::vector<std::string> own = uids_in(open.text->text());
+			uids.insert(own.begin(), own.end());
+		}
+	}
+	for (const std::string &uid : uids) {
+		const int64_t id = ResourceUID::get_singleton()->text_to_id(godot_string(uid));
+		if (id != ResourceUID::INVALID_ID && ResourceUID::get_singleton()->has_id(id)) {
+			builder.set_uid(uid, tables.paths.intern(utf8_of(ResourceUID::get_singleton()->get_id_path(id))));
+		}
+	}
+	builder.set_settings(read_settings(tables));
+	builder.set_global_classes(read_global_classes(tables));
+	disk_ = builder.build();
+	view_.reset();
+}
+
+std::shared_ptr<const EditorProject::Snapshot> EditorProject::editor_view() {
+	if (files_changed_) {
+		read_disk();
+	}
+	if (!view_) {
+		base::ProjectTables &tables = project_.tables();
+		std::vector<snapshot::FileEntry> texts;
+		for (const auto &[path, open] : open_) {
+			snapshot::FileEntry entry;
+			entry.path = tables.paths.intern(path);
+			const snapshot::FileEntry *saved = disk_->file(entry.path);
+			if (open.text && !(saved && saved->text && saved->text->fingerprint() == open.text->fingerprint())) {
+				entry.kind = FileKind::Script;
+				entry.text = open.text;
+				entry.unsaved = true;
+				texts.push_back(std::move(entry));
+			}
+		}
+		view_ = texts.empty() ? disk_ : disk_->with_files(tables.paths, ++revision_, snapshot::Snapshot::View::Editor, std::move(texts));
+	}
+	return view_;
+}
+
+Dictionary EditorProject::validate(const String &p_path, const String &p_text) {
+	const std::string path = utf8_of(p_path);
+	const base::FileId file = project_.tables().paths.intern(path);
+	const Text text = base::SourceText::make(utf8_of(p_text));
+	Open &open = open_[path];
+	if (!open.text || !text || open.text->fingerprint() != text->fingerprint()) {
+		open.text = text;
+		view_.reset();
+	}
+	const std::shared_ptr<const Snapshot> view = editor_view();
+	if (open.snapshot != view) {
+		if (open.snapshot) {
+			open.check.ticket.drop();
+		}
+		open.snapshot = view;
+		open.check = project_.check(view, { { file } }, front::Worker::Urgency::Awaited);
+	}
+	const front::Ended *ended = open.check.ticket.wait_for(std::chrono::milliseconds(PATIENCE));
+	open.late = !ended;
+	const std::string defect = ended ? why_not_done(*ended) : std::string();
+	if (ended && defect.empty()) {
+		open.last = open.check.found;
+	}
+
+	Dictionary result;
+	Array errors;
+	Array warnings;
+	bool valid = text != nullptr;
+	if (!text) {
+		Dictionary error;
+		error["line"] = 1;
+		error["column"] = 1;
+		error["path"] = p_path;
+		error["message"] = "The script is too long.";
+		errors.push_back(error);
+	} else if (!defect.empty()) {
+		valid = false;
+		Dictionary error;
+		error["line"] = 1;
+		error["column"] = 1;
+		error["path"] = p_path;
+		error["message"] = "This is a defect of the compiler, not of your code: it could not check the script: " + godot_string(defect);
+		errors.push_back(error);
+	}
+	const auto show = [&](const base::Diagnostic &p_report, const syntax::ParsedFile &p_file) {
+		Dictionary shown = at(p_report.location, p_file);
+		shown["message"] = godot_string(p_report.message);
+		if (p_report.severity == base::Severity::Error) {
+			valid = false;
+			shown["path"] = p_path;
+			errors.push_back(shown);
+			return;
+		}
+		// Hints too, for which the engine has no other place.
+		shown["start_line"] = shown["line"];
+		shown["end_line"] = shown["line"];
+		shown["string_code"] = godot_string(p_report.warning);
+		warnings.push_back(shown);
+	};
+	const outline::Script *script = nullptr;
+	if (open.last) {
+		script = open.last->state->decls().script(file.index());
+	}
+	const bool current = !open.late && defect.empty() && script;
+	std::shared_ptr<const syntax::ParsedFile> parsed;
+	if (!current && text) {
+		// What the text itself tells, and the last reports of the rest.
+		parsed = syntax::parse(file, text);
+		for (const base::Diagnostic &report : parsed->diagnostics) {
+			show(report, *parsed);
+		}
+	}
+	if (script && (current || errors.is_empty())) {
+		for (const project::Checked &checked : open.last->files) {
+			for (const base::Diagnostic &report : checked.reports) {
+				if (report.location.file == file && !unwritten(report)) {
+					show(report, *script->tree);
+				}
+			}
+		}
+	}
+	result["valid"] = valid;
+	result["errors"] = errors;
+	result["warnings"] = warnings;
+	result["safe_lines"] = PackedInt32Array();
+	result["functions"] = current ? functions_of(*script->tree, *script->outline) : (parsed ? functions_of(*parsed, *outline::build_outline(*parsed, project_.tables())) : PackedStringArray());
+	return result;
+}
+
+Dictionary EditorProject::validate_text(const String &p_path, const String &p_text) {
+	const Text text = base::SourceText::make(utf8_of(p_text));
+	Dictionary result;
+	result["valid"] = false;
+	result["errors"] = Array();
+	result["warnings"] = Array();
+	result["safe_lines"] = PackedInt32Array();
+	result["functions"] = PackedStringArray();
+	if (text) {
+		const std::shared_ptr<const syntax::ParsedFile> parsed = syntax::parse(project_.tables().paths.intern(utf8_of(p_path)), text);
+		result["valid"] = std::none_of(parsed->diagnostics.begin(), parsed->diagnostics.end(), [](const base::Diagnostic &p_report) { return p_report.severity == base::Severity::Error; });
+		result["functions"] = functions_of(*parsed, *outline::build_outline(*parsed, project_.tables()));
+	}
+	return result;
+}
+
+PackedStringArray EditorProject::functions_of(const syntax::ParsedFile &p_file, const outline::Outline &p_outline) {
+	PackedStringArray functions;
+	std::vector<std::string> prefixes(p_outline.decls.size());
+	for (uint32_t i = 1; i < p_outline.decls.size(); i++) {
+		const outline::Decl &decl = p_outline.decls[i];
+		if (!decl.name.is_valid()) {
+			continue;
+		}
+		const std::string name = prefixes[decl.parent] + std::string(project_.tables().names.text(decl.name));
+		prefixes[i] = name + ".";
+		if (decl.kind == base::DeclKind::Func) {
+			const uint32_t line = p_file.lines.position(p_file.text().text(), p_file.tokens.offset(decl.name_token)).line;
+			functions.push_back(godot_string(name + ":" + std::to_string(line)));
+		}
+	}
+	return functions;
+}
+
+bool EditorProject::unwritten(const base::Diagnostic &p_report) {
+	// Front.DeclView.unwritten in lean/Front/Entry.lean. This goes when the last part is there.
+	if (p_report.code != "internal" || p_report.message.find("not written yet") == std::string::npos) {
+		return false;
+	}
+	if (!told_unwritten_) {
+		told_unwritten_ = true;
+		UtilityFunctions::print("Petrichor does not check everything yet: an error in the body of a function may not be shown.");
+	}
+	return true;
+}
+
+std::string EditorProject::check_all() {
+	const project::Project::Check check = project_.check(editor_view(), std::nullopt, front::Worker::Urgency::Awaited);
+	if (const std::string defect = why_not_done(check.ticket.wait()); !defect.empty()) {
+		return defect;
+	}
+	std::string text;
+	for (const project::Checked &file : check.found->files) {
+		const syntax::ParsedFile &tree = *check.found->state->decls().script(file.file.index())->tree;
+		for (const base::Diagnostic &report : file.reports) {
+			if (!unwritten(report)) {
+				const base::Span span = report.location.span;
+				text += std::string(project_.tables().paths.text(file.file).substr(6)) + ":" + std::to_string(tree.lines.position(tree.text().text(), span.begin).line) + ": " + report.code + report.warning + " at `" + std::string(tree.text().text().substr(span.begin, span.size())) + "`: " + report.message + "\n";
+			}
+		}
+	}
+	return text;
+}
+
+void EditorProject::hold_checks(bool p_hold) {
+	if (p_hold && !held_) {
+		held_ = std::make_shared<std::atomic<bool>>(true);
+		project_.run([held = held_](front::Bench &r_bench) -> front::Ended {
+			while (*held && r_bench.stop == front::Stop::No) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+			return front::Done{};
+		});
+	} else if (!p_hold && held_) {
+		*held_ = false;
+		held_.reset();
+		project_.run([](front::Bench &) -> front::Ended { return front::Done{}; }).wait();
+	}
+}
+
+void EditorProject::closed(const String &p_path) {
+	if (opened) {
+		opened->forget_text(utf8_of(p_path));
+	}
+}
+
+void EditorProject::files_changed() {
+	if (opened) {
+		opened->files_changed_ = true;
+	}
+}
+
+void EditorProject::extensions_changed() {
+	forget_engine_classes();
+	files_changed();
+}
+
+void EditorProject::forget_text(const std::string &p_path) {
+	const auto found = open_.find(p_path);
+	if (found == open_.end()) {
+		return;
+	}
+	if (found->second.snapshot) {
+		found->second.check.ticket.drop();
+	}
+	open_.erase(found);
+	view_.reset();
+}
+
+void EditorProject::frame() {
+	if (opened) {
+		opened->ask_again();
+	}
+}
+
+void EditorProject::ask_again() {
+	for (auto &[path, open] : open_) {
+		if (!open.late || !open.check.ticket.poll()) {
+			continue;
+		}
+		// The script editor checks a text at this signal of the node around its code
+		// (editor/gui/code_editor.cpp:1735-1737, editor/script/script_editor_base.cpp:731; 6b1d992).
+		// A script behind another one stays late until it is in front: the engine checks it
+		// by itself only the first time that it gets there (script_editor_base.cpp:684-695).
+		if (CodeEdit *code = shown(godot_string(path)); code && code->get_parent()) {
+			code->get_parent()->emit_signal("validate_script");
+			return; // It has changed `open_`.
+		}
+	}
+}
+
+} // namespace petrichor
+#endif

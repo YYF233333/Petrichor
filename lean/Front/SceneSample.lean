@@ -102,10 +102,10 @@ def inner (values : List (String × ConstVal)) : List SavedValue := values.map f
 /-- hud.tscn as it opens. -/
 def hudSaved : Saved where
   objects :=
-    [⟨some ".", ofEngine "VBoxContainer", none, none, true, true, []⟩,
-     ⟨some "Start", ofScript "Button" myCtrl, some 0, some 0, true, true, own [("text", .int 3), ("skin", .object 3)]⟩,
-     ⟨some "Quit", ofScript "Button" myCtrl, some 0, some 0, true, true, own [("text", .int 1), ("skin", .object 3)]⟩,
-     ⟨none, ofEngine "StyleBoxFlat", none, none, true, true, own [("bg_color", .value .color)]⟩]
+    [⟨some ".", ofEngine "VBoxContainer", none, none, true, true, none, []⟩,
+     ⟨some "Start", ofScript "Button" myCtrl, some 0, some 0, true, true, none, own [("text", .int 3), ("skin", .object 3)]⟩,
+     ⟨some "Quit", ofScript "Button" myCtrl, some 0, some 0, true, true, none, own [("text", .int 1), ("skin", .object 3)]⟩,
+     ⟨none, ofEngine "StyleBoxFlat", none, none, true, true, none, own [("bg_color", .value .color)]⟩]
   connections := []
   uses := []
   partial_ := false
@@ -115,19 +115,19 @@ def hudSaved : Saved where
 instance stands and puts one value in the place of another. -/
 def mainSaved : Saved where
   objects :=
-    [⟨some ".", ofScript "Node2D" main, none, none, true, true, []⟩,
-     ⟨some "Menu", ofEngine "VBoxContainer", some 0, some 0, false, true, []⟩,
+    [⟨some ".", ofScript "Node2D" main, none, none, true, true, none, []⟩,
+     ⟨some "Menu", ofEngine "VBoxContainer", some 0, some 0, false, true, none, []⟩,
      -- hud.tscn stores 3, and main.tscn puts 5 in its place.
-     ⟨some "Menu/Start", ofScript "Button" myCtrl, some 1, some 1, false, false,
+     ⟨some "Menu/Start", ofScript "Button" myCtrl, some 1, some 1, false, false, none,
        own [("text", .int 5)] ++ inner [("skin", .object 5)]⟩,
-     ⟨some "Menu/Quit", ofScript "Button" myCtrl, some 1, some 1, false, false,
+     ⟨some "Menu/Quit", ofScript "Button" myCtrl, some 1, some 1, false, false, none,
        inner [("text", .int 1), ("skin", .object 5)]⟩,
-     ⟨some "Anim", ofEngine "AnimationPlayer", some 0, some 0, true, true,
+     ⟨some "Anim", ofEngine "AnimationPlayer", some 0, some 0, true, true, none,
        own [("unique_name_in_owner", .bool true), ("libraries/", .object 6)]⟩,
-     ⟨none, ofEngine "StyleBoxFlat", none, none, false, false, inner [("bg_color", .value .color)]⟩,
-     ⟨none, ofEngine "AnimationLibrary", none, none, true, true,
+     ⟨none, ofEngine "StyleBoxFlat", none, none, false, false, none, inner [("bg_color", .value .color)]⟩,
+     ⟨none, ofEngine "AnimationLibrary", none, none, true, true, none,
        own [("_data", .dict none [(.stringName "fade", .object 7)])]⟩,
-     ⟨none, ofEngine "Animation", none, none, true, true,
+     ⟨none, ofEngine "Animation", none, none, true, true, none,
        own [("length", .float 0x3FE0000000000000), ("tracks/0/type", .string "value"),
         ("tracks/0/path", .nodePath "Menu/Start:text"),
         ("tracks/0/keys", .dict none
@@ -141,7 +141,7 @@ def mainSaved : Saved where
 
 /-- A scene of one node, without a script. -/
 def single (native : String) (role : SavedRole) : Saved :=
-  ⟨[⟨some ".", ofEngine native, none, none, true, true, []⟩], [], [], false, role⟩
+  ⟨[⟨some ".", ofEngine native, none, none, true, true, none, []⟩], [], [], false, role⟩
 
 /-- What a path leads to from the nodes that run a class. -/
 def nodes : List ((DeclId × String) × Nodes) :=
@@ -234,7 +234,7 @@ def decls : List (DeclId × Decl) :=
    (gone, { decl .var main "gone" with init := true })]
 
 /-- Without the instance, of which nothing is known. -/
-def saved : Saved := ⟨[⟨some ".", ofScript "Node" main, none, none, true, true, []⟩], [], [], true, .entry⟩
+def saved : Saved := ⟨[⟨some ".", ofScript "Node" main, none, none, true, true, none, []⟩], [], [], true, .entry⟩
 
 def facts : (f : Fact) → f.Ans
   | .path f => paths.getD f.toNat ""

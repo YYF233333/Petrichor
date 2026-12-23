@@ -32,7 +32,10 @@ def words : List String :=
     "try_lock", "push_back", "can_instantiate", "is_same_typed", "set_text", "tint", "set_tint",
     -- For Problems/Table/ByName.lean.
     "Hero", "Loose", "hero", "loose", "go", "shy", "hp", "mana", "spot", "hurt", "quiet", "kind", "reflect", "export", "_get", "Tween", "tween",
-    "Mode", "Near", "Far", "keys", "Speed", "SLOW", "FAST", "NOPE", "is_typed_key", "tween_property", "process_priority", "set_process_priority", "get_process_priority", "has_method", "set_indexed", "data", "n", "z"]
+    "Mode", "Near", "Far", "keys", "Speed", "SLOW", "FAST", "NOPE", "is_typed_key", "tween_property", "process_priority", "set_process_priority", "get_process_priority", "has_method", "set_indexed", "data", "n", "z",
+    -- For Problems/Table/Function.lean.
+    "hurt", "pressed", "moved", "plain", "on_hurt", "on_boss", "far", "many", "strange", "twice", "wait", "Hittable", "hit", "User", "target", "act",
+    "run", "by", "y", "call_deferred", "is_valid", "is_same", "tween_callback", "loot", "Loot", "take", "odd"]
 def w (s : String) : NameId := .ofNat (words.idxOf s)
 def engine (s : String) : ClassRef := .engine (w s)
 def eng (s : String) : View := .cls (engine s) []
@@ -186,7 +189,7 @@ def view : DeclView := ⟨fact, item⟩
 /-- Resources are counted, and nodes are not. -/
 def names : Names :=
   let counted (t : Ty) : Bool := t matches .packedScene _ ||
-    [script 4, eng "FileAccess", eng "Resource", eng "Texture2D", eng "Script", eng "PackedScene"].any (·.ty == t)
+    [script 4, script 8, eng "FileAccess", eng "Resource", eng "Texture2D", eng "Script", eng "PackedScene"].any (·.ty == t)
   { Sample.names with
     weight := fun t => if counted t then { owns := true, object := true, seen := true } else Sample.weight t
     field := fun n => words.getD n.toNat "" }

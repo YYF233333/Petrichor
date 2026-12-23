@@ -324,7 +324,7 @@ def stmt (c : Cx) : Stmt → Step
   | .return_ l (some e) => c.returns l.id e.id (expr c e)
   | .return_ l none => if l.damaged then c.hole l.id else c.returnsNone l.id
   | .assign l op target e => match Place.names target with
-    | some (x, fields) => .on (fun s => (s.names.getD x []).head?) (fun k => (Except.ok.inj (k.at_ (.named x) _ rfl)).symm) fun y =>
+    | some (x, fields) => .on (fun s => (s.names.getD x []).head?) (fun k => congrArg List.head? (Except.ok.inj (k.at_ (.named x) _ rfl)).symm) fun y =>
       assigns c l.id op target e (y.map fun y => { local_ := y, fields })
     | none => assigns c l.id op target e none
   | .assert l e message => c.asserts l.id e.id (fun to => expr c e (some to)) (message.map fun m => (m.id, expr c m))

@@ -1,0 +1,10 @@
+class_name Hatch
+extends Node2D
+# Has what door.tscn stores, but not what it calls.
+
+@reflect signal opened
+
+@export pub var width: String = ""
+
+func shut() -> void:
+	pass

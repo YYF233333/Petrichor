@@ -12,7 +12,9 @@ A row is found by a word and the number of the declaration, and gets its name fr
 - `call`, `get`, `set` the slot of a method or an accessor, which a call through a class or an
   interface goes to;
 - `alive` whether the binding of an object still holds;
-- `signal` the request that takes a signal from an object.
+- `signal` the request that takes a signal from an object;
+- `func.static` and `func.method` before one of `func`, `new` and `call` the request that makes a
+  value of that function.
 
 `self` is an `Unowned[C]` in a class whose values carry a holding, and so is every receiver
 (§4.3.1 point 3). In Lean it has the type `unowned C`, so it cannot be kept by mistake.
@@ -28,15 +30,17 @@ def key (what : Lean.Name) (d : DeclId) : Lean.Name := .num (.num what d.file.to
 /-- The type that a receiver has for a method of `C`. -/
 def receiver (N : Names) (C : Ty) : Ty := if N.owns C then unowned C else C
 
-/-- The object `x` as a `C`, which is its class or stands above it, for a step that has it as a
-receiver or as the place of a slot. It is only lent. With `runs`, others can run while the
-step has it. -/
+/-- The object `x` as the receiver of a step for a `C`, which is its class or stands above it.
+It is only lent. With `runs`, others can run while the step has it. -/
+def asReceiver (N : Names) (C : Ty) (runs : Bool) (loc : Loc) (x : Any) : W (Val (receiver N C)) := do
+  if h : x.1 = receiver N C then return h ▸ x.2
+  let row : Row [x.1] (receiver N C) := { name := `view, op := fun _ r => pure (.view r), lent := [0], runs }
+  row.run N (.cons x.2 .nil) loc "self"
+
+/-- The same for the place of a slot, which can be a counted reference too. -/
 def place (N : Names) (C : Ty) (runs : Bool) (loc : Loc) (x : Any) : W Any := do
   if x.1 = C && !(runs && N.owns C) then return x
-  if x.1 = unowned C then return x
-  let r := receiver N C
-  let row : Row [x.1] r := { name := `view, op := fun _ r => pure (.view r), lent := [0], runs }
-  return ⟨r, ← row.run N (.cons x.2 .nil) loc "self"⟩
+  return ⟨_, ← asReceiver N C runs loc x⟩
 
 /-- `self` as a value that is kept: a reference of its own (§4.3.1 point 3). -/
 def hold (N : Names) (C : Ty) (loc : Loc) (x : Any) : W Any := do
@@ -132,6 +136,31 @@ def Way.key : Way → DeclId → Lean.Name
   | .create, d => Rows.key `new d
   | .default, d => Rows.key `default d
 
+/-- The contract of the function `d`, entered this way. `recv` is the type that the receiver has
+there. -/
+def contract (d : DeclId) (way : Way) (recv : Option Ty) (s : Sig) (N : Names) : W UInt32 := do
+  let key : Emit.RowKey := ⟨way.key d, #[]⟩
+  match (← get).tables.contracts.ids[key]? with
+  | some i => return i
+  | none =>
+    let r ← N.id s.result
+    let first ← frontTypes N true [] false
+    let recv ← recv.toList.mapM fun t => do
+      let i ← N.id t
+      if N.owns t then modifyGet fun w => let (b, tables) := w.tables.type (.borrow i) {}; (b, { w with tables }) else pure i
+    let args ← if s.packs then (fun p => [p.sum]) <$> Packed.of N s.req s.opt s.rest else N.ids s.req
+    let pres ← match way with
+      | .slot _ c C => Family.needs N [.mk "" [.read (.mk (Rows.key `alive c) [] [C] (.builtin .bool) .read true [] [] (some "BindingTerminated")) [.arg 1]] "BindingTerminated"]
+      | _ => pure []
+    modifyGet fun w =>
+      let nothing := w.tables.types[r.toNat]? == some (.tuple #[])
+      let (i, contracts) := w.tables.contracts.get key fun _ =>
+        { name := N.row (way.key d), typeParams := #[], inputs := (first ++ recv ++ args).toArray, outputs := if nothing then #[] else #[r]
+          delta := some !(way matches .create), thread := none, version := none, slot := way matches .slot .., pres
+          exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩], effects := #[] }
+      -- A call counts, and raises an error where there are too many (§4.1.3 point 1).
+      (i, { w with tables := { w.tables with contracts }.raised "CallDepth" })
+
 /-- The call of the function `d`, with operands of the types `args` after the receiver, if
 there is one. The entry gets its own copies of the arguments; the receiver is lent. -/
 def call (d : DeclId) (way : Way) (recv : Option Ty) (s : Sig) (args : List Ty) (N : Names) : Row (recv.toList ++ args) s.result where
@@ -143,26 +172,23 @@ def call (d : DeclId) (way : Way) (recv : Option Ty) (s : Sig) (args : List Ty) 
     let p ← Packed.of N s.req s.opt s.rest
     let n := if recv.isSome then 1 else 0
     return es.take n ++ [p.make loc (es.drop n)]
-  op _ r := do
-    let key : Emit.RowKey := ⟨way.key d, #[]⟩
-    match (← get).tables.contracts.ids[key]? with
-    | some i => return .via i
-    | none =>
-      let first ← frontTypes N true [] false
-      let recv ← recv.toList.mapM fun t => do
-        let i ← N.id t
-        if N.owns t then modifyGet fun w => let (b, tables) := w.tables.type (.borrow i) {}; (b, { w with tables }) else pure i
-      let args ← if s.packs then (fun p => [p.sum]) <$> Packed.of N s.req s.opt s.rest else N.ids s.req
-      let pres ← match way with
-        | .slot _ c C => Family.needs N [.mk "" [.read (.mk (Rows.key `alive c) [] [C] (.builtin .bool) .read true [] [] (some "BindingTerminated")) [.arg 1]] "BindingTerminated"]
-        | _ => pure []
-      modifyGet fun w =>
-        let nothing := w.tables.types[r.toNat]? == some (.tuple #[])
-        let (i, contracts) := w.tables.contracts.get key fun _ =>
-          { name := N.row (way.key d), typeParams := #[], inputs := (first ++ recv ++ args).toArray, outputs := if nothing then #[] else #[r]
-            delta := some !(way matches .create), thread := none, version := none, slot := way matches .slot .., pres
-            exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩], effects := #[] }
-        -- A call counts, and raises an error where there are too many (§4.1.3 point 1).
-        (.via i, { w with tables := { w.tables with contracts }.raised "CallDepth" })
+  op _ _ := .via <$> contract d way recv s N
+
+/-! ## Functions as values (§3.3 point 3)
+
+Taking one runs nothing. Who calls it later goes to the entry or the slot by its contract. -/
+
+/-- The static function `d`, or `C.new`: one value, however often it is taken (§4.2.3 point 3). -/
+def function (d : DeclId) (way : Way) (s : Sig) (F : Ty) (N : Names) : Row [] F :=
+  request N (`func.static ++ way.key d) [] [] (text := fun _ => "func.static." ++ N.row (way.key d))
+    (enters := some do let _ ← contract d way none s N; return N.row (way.key d))
+
+/-- The method `d` of an object, which has it in the slot of the class or interface `c`, whose
+objects have the type `C`: one value for each object and what stands in its slot. It does not
+keep the object (§4.2.3 point 1). -/
+def method (d c : DeclId) (C : Ty) (s : Sig) (F : Ty) (N : Names) : Row [receiver N C] F :=
+  let way : Way := .slot `call c C
+  request N (`func.method ++ way.key d) [] [0] (needs := fun _ => [alive c C]) (text := fun _ => "func.method." ++ N.row (way.key d))
+    (enters := some do let _ ← contract d way (some (receiver N C)) s N; return N.row (way.key d))
 
 end Check.Rows
