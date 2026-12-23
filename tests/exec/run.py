@@ -30,7 +30,8 @@ def run(args, timeout):
 
 
 def programs(project):
-    """Writes the Core-E of each script in tests/exec/pet, from its source, to pet/<name>.e."""
+    """Writes the program of each script in tests/exec/pet, from its source, as Core-E, as the
+    artifact that Lean admits, and the lines of the source: pet/<name>.e, .petk, .petk.lines."""
     folder = os.path.join(ROOT, "tests", "exec", "pet")
     program = os.path.join(ROOT, "tests", "compiler", "bin", "case_reports" + (".exe" if sys.platform == "win32" else ""))
     binaries = os.path.join(ROOT, "tests", "exec", "project", "bin")
@@ -49,11 +50,13 @@ def programs(project):
     said = subprocess.run([program, listed, library, out], cwd=ROOT, timeout=300, capture_output=True, encoding="utf-8")
     for name in names:
         stem = os.path.splitext(name)[0]
-        made = os.path.join(out, stem, name + ".e")
+        made = os.path.join(out, stem, stem + ".petk")
         if said.returncode != 0 or not os.path.exists(made):
-            print(f"The checker makes no program of tests/exec/pet/{name} (exit {said.returncode}):\n{said.stdout}{said.stderr}")
+            print(f"There is no program of tests/exec/pet/{name} (exit {said.returncode}):\n{said.stdout}{said.stderr}")
             return False
-        os.replace(made, os.path.join(out, stem + ".e"))
+        os.replace(made, os.path.join(out, stem + ".petk"))
+        os.replace(made + ".lines", os.path.join(out, stem + ".petk.lines"))
+        os.replace(os.path.join(out, stem, name + ".e"), os.path.join(out, stem + ".e"))
     return True
 
 

@@ -21,9 +21,11 @@ class Pinger:
 class Errors:
 	extends Logger
 	var codes := PackedStringArray()
+	var places := []
 
-	func _log_error(_function: String, _file: String, _line: int, code: String, _rationale: String, _editor_notify: bool, _error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+	func _log_error(function: String, file: String, line: int, code: String, _rationale: String, _editor_notify: bool, _error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
 		codes.append(code)
+		places.append([code, function, file, line])
 
 # Emits `source`'s changed when the notification 13 reaches it.
 class Emitter:
@@ -87,6 +89,8 @@ var failures := 0
 # Nodes with a script of tests/exec/pet, each with its twin in GDScript.
 var pairs := {}
 var numbers := Numbers.new()
+var divided := Errors.new()
+var divider: Node
 var drifter: Node2D
 var clock: Clock
 var prober: Node
@@ -589,15 +593,20 @@ func awaited_float() -> void:
 
 
 # Scripts from their source: the checker wrote their programs before this run
-# (tests/exec/run.py), and Lean lowers and admits them here. Beside each is a node
-# with a GDScript that does the same in the same frames.
+# (tests/exec/run.py), which load as in a game. Beside each is a node with a
+# GDScript that does the same in the same frames.
 func from_source() -> void:
 	OS.add_logger(numbers)
+	OS.add_logger(divided)
 	pair("move", Node2D.new(), Mover.new())
 	pair("count", Node.new(), Countdown.new())
 	pair("child", Node2D.new(), Reacher.new())
+	# Its second frame is an error, so it has no twin.
+	divider = Node.new()
+	divider.set_script(load("res://pet/divide.petk"))
+	root.add_child(divider)
+	check(PetExecTest.admit_core_e(FileAccess.get_file_as_bytes("res://pet/move.e")) == FileAccess.get_file_as_bytes("res://pet/move.petk"), "the program of move.pet, admitted in this process, is the artifact")
 	# In a scene, which sets the exported speed.
-	store("res://pet/spin.petk", PetExecTest.admit_core_e(FileAccess.get_file_as_bytes("res://pet/spin.e")))
 	store("res://pet/spin.tscn", """[gd_scene load_steps=2 format=3]
 [ext_resource type="Script" path="res://pet/spin.petk" id="1"]
 [node name="Spin" type="Node2D"]
@@ -614,7 +623,7 @@ func store(path: String, bytes: PackedByteArray) -> void:
 
 
 func pair(name: String, node: Node, twin: Node) -> void:
-	var script := PetExecTest.load_core_e("res://pet/%s.e" % name)
+	var script: Script = load("res://pet/%s.petk" % name)
 	check(script != null, "tests/exec/pet/%s.pet loads from its source" % name)
 	for each: Node in [node, twin]:
 		var arm := Node2D.new()
@@ -633,6 +642,10 @@ func add_pair(name: String, node: Node, twin: Node) -> void:
 # After ten frames.
 func same_as_twins() -> void:
 	OS.remove_logger(numbers)
+	OS.remove_logger(divided)
+	var by_zero := divided.places.filter(func(place: Array) -> bool: return "IntDivByZero" in place[0])
+	check(by_zero == [["ProgramError: IntDivByZero", "_process", "res://pet/divide.pet", 10]], "12 / parts names its file and line where parts is 0: %s" % [by_zero])
+	check(divider.get("rounds") == 9 and divider.get("share") == 12 / -8, "that frame ends there, and the others go on: %s, %s" % [divider.get("rounds"), divider.get("share")])
 	var same := func(name: String, of: Callable) -> void:
 		var got: Variant = of.call(pairs[name][0])
 		var want: Variant = of.call(pairs[name][1])
