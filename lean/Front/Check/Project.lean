@@ -159,6 +159,7 @@ def row (what : Lean.Name) (d : DeclId) : String :=
   | `call => of (owner v d) (.slot (.call x))
   | `get => of (owner v d) (.slot (.get x))
   | `set => of (owner v d) (.slot (.set x))
+  | `shares => "rt.shares." ++ of (owner v d) (.slot (.get x))
   | `new => of (v.typeName? d) .new
   | `attach => of (v.typeName? d) .attach
   | `host => of (owner v d) (.host (.call x))

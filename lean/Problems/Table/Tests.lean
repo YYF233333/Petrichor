@@ -230,7 +230,7 @@ def many (n : Nat) (op : SyntaxKinds.BinaryOp) : Expr := .binary (l 9) (z 10) ((
 
 def size (m : Cx → Step) : Nat :=
   let s := (m (cx none)).run view (params [strT, strT, boolT] names' [none, none, none] {})
-  Ways.count (Emit.finish s.code.leads (s.code.fold (.values [])))
+  Ways.count (s.code.finish (.values []))
 
 #guard (prog [strT, strT, boolT] (when_ 1 (many 200 .and) (set 1 strT (x 5)))).1 = .a strT
 #guard (prog [strT, strT, boolT] (when_ 1 (many 200 .or) (set 1 strT (x 5)))).1 = .a strT

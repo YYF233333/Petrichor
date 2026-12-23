@@ -92,7 +92,7 @@ def bodyStep (c : Cx) (d : DeclId) (e : Decl) (at_ : Place) : (r : CoreK.Role) �
     .inputs c.N [{ name := x, node := Walk.root t, type := partType d .value }] ≫ c.statements (pure .void) at_ t
   -- The number of a case is worked out as an item, and nothing runs for it.
   | .init, t => if e.kind == .case then .stay else c.initial (do saidBefore d e; partType d .value) t
-  | .default i, t => .inputs c.N (inputsOf d 0 (e.params.take i)) ≫ c.initial (partType d (.param i)) t
+  | .default i, t => .inputs c.N (inputsOf d 0 (e.params.take i)) (lent := true) ≫ c.initial (partType d (.param i)) t
   | .annotation _, .mk l _ _ as =>
     if as.isEmpty then .stay else c.unwritten "constants" l.id
 

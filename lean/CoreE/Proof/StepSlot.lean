@@ -745,7 +745,7 @@ private theorem heldTag_of {ev : EV} {a : Atom} (ha : VAgree (Match.ctx σ st c 
 
 /-- The ops that `step_slot_op` steps over. -/
 def slotOrValue : Op → Prop
-  | .load _ | .swapIn _ | .swapOut _ | .full _ | .empty _ | .view _ | .make .. | .field .. | .borrow => True
+  | .row _ | .rep _ | .load _ | .swapIn _ | .swapOut _ | .full _ | .empty _ | .view _ | .make .. | .field .. | .borrow => True
   | _ => False
 
 private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h (single fr st.store tr))
@@ -767,6 +767,49 @@ private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h
   | swapIn hc' hs last held hx ht next len =>
     rw [hc] at hc'; cases hc'; subst ed
     exact swap_in_step S F run he A hc ha pass hb hss hs last held hx ht next len
+  | @row _ q r _ _ x _ _ hc' hr at_ hx ht next =>
+    rw [hc] at hc'; cases hc'; subst ed
+    have hrE : cx.p.sigma.prims[q.toNat]? = some r := hr
+    have hrK : (kprog cx es).rowAt (rowRef r q).ref = some r := at_
+    have ok := pres_hold es (cx := cx) (st := st) (args := args) (pres := r.pres)
+      (by simpa [failedPre, hrE, firstFailure, LCx.sig] using pass)
+    have ev : evalAtoms fr.env as = some (args.map EV.v) := evalAtoms_of_lrel ha
+    obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ :=
+      statement (tr := tr) S A hc hb hss hx ((cx.p.sigma.rowVal r (args.map EV.v)).getD default)
+    have dead : fr.lends true as.toArray (args.map EV.v) (List.range as.length) = true := F.guard rfl fun hg inp => by
+      simp [CoreK.step, single, hblk, hp, hq, execStmt, hrK, ev, ok, hg, CoreK.State.stuck]
+    have lends := lends_of A.lent A.loans A.ledger ha dead
+    rw [← ha.length_eq] at lends
+    refine .one (fun _ => rfl) ?_
+    rw [step]
+    rw [tE_quiet run (by simp [eventE, run, he, pass]) (by simp [waitsE, he])]
+    have value : (kprog cx es).rowVal r (args.map EV.v) = cx.p.sigma.rowVal r (args.map EV.v) := rowVal_entries es r _
+    rw [← hend] at next
+    cases found : cx.p.sigma.rowVal r (args.map EV.v) with
+    | none =>
+      simp [eventK, hblk, hp, hq, execStmt, hrK, ev, ok, dead, value, found, stepE, run, he, pass, execE, lends, hrE]
+      exact ⟨rfl, rfl, rfl, fun e => by cases e⟩
+    | some v =>
+      simp [eventK, hblk, hp, hq, execStmt, hrK, ev, ok, dead, value, found, stepE, run, he, pass, execE, lends, hrE]
+      simp only [found, Option.getD_some] at A1 hv
+      have rel := plain (store := st.store) (tr := tr) A1 hc run hx hv A1.agree (Or.inl ⟨blk, hb, next⟩)
+      rw [run] at rel
+      exact rel
+  | @rep _ ty t _ x _ _ hc' at_ hx ht next =>
+    rw [hc] at hc'; cases hc'; subst ed
+    cases ha
+    have hd : (kprog cx es).described ty = some t := at_
+    have hk : (kprog cx es).kindOf ty = .type := described_kind hd
+    let v := Value.type (showTy cx.sig.types t)
+    obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ := statement (tr := tr) S A hc hb hss hx v
+    refine .one (fun _ => rfl) ?_
+    rw [step]
+    rw [tE_quiet run (by simp [eventE, run, he, pass]) (by simp [waitsE, he])]
+    simp [eventK, hblk, hp, hq, execStmt, Program.making, hk, hd, opRef, evalAtoms, stepE, run, he, pass, execE]
+    rw [← hend] at next
+    have rel := plain (store := st.store) (tr := tr) A1 hc run hx hv A1.agree (Or.inl ⟨blk, hb, next⟩)
+    rw [run] at rel
+    exact rel
   | @full _ ty b _ a x _ _ hc' kind hx ht next =>
     rw [hc] at hc'; cases hc'; subst ed
     cases ha with
@@ -860,7 +903,7 @@ private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h
       (making_entries es ty _ _).trans making
     have howns : (kprog cx es).owns = cx.sig.owns := funext (owns_entries es)
     obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ := statement (tr := tr) S A hc hb hss hx v
-    obtain ⟨typed, lent, facts, free⟩ := F.make hblk hp hq rfl (by simpa [opRef] using making') (by simpa using hvals)
+    obtain ⟨typed, lent, facts, free⟩ := F.make hblk hp hq rfl rfl (by simpa [opRef] using making') (by simpa using hvals)
     obtain ⟨-, perm⟩ := joined A ha parts facts typed lent howns
     obtain ⟨h1, erase, rest⟩ := eraseAll_perm perm
     rw [howns, made_entries] at free
@@ -957,9 +1000,10 @@ theorem step_slot_op :
   obtain ⟨pres, chk, fail⟩ : ∃ pres, opChecks cx o as = checksFor as pres ∧
       failedPre cx.p st o args = firstFailure cx st args pres := by
     cases o with
+    | row q => exact ⟨((cx.sig.prims[q.toNat]?).map PrimDecl.pres).getD [], rfl, rfl⟩
     | load s => exact ⟨((cx.sig.storages[s.toNat]?).map Storage.pres).getD [], rfl, rfl⟩
     | swapIn s | swapOut s => exact ⟨((cx.sig.storages[s.toNat]?).map Storage.writePres).getD [], rfl, rfl⟩
-    | full | empty | view | make | field | borrow => exact ⟨[], rfl, rfl⟩
+    | rep | full | empty | view | make | field | borrow => exact ⟨[], rfl, rfl⟩
     | _ => contradiction
   rw [chk] at hop
   right

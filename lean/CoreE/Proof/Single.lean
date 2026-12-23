@@ -382,9 +382,9 @@ theorem step_single : CaseGoal fun _ st => ∀ f args, st.ctl ≠ .exec (.direct
         obtain ⟨_, _, hs, _⟩ := r.2.2.2 he
         exact sim_one_step (by rw [hs]; rfl) (step_prim H.lowered H.entry r he hc hp)
     | ask => exact applyCase step_ask ⟨_, args, hc⟩
-    | load | swapIn | swapOut | full | empty | view | make | field | borrow =>
+    | row | rep | load | swapIn | swapOut | full | empty | view | make | field | borrow =>
       exact applyCase step_slot_op ⟨_, args, hc, trivial⟩
-    | row | rep | via | inst | value => exact applyCase step_pending ⟨_, args, hc, rfl⟩
+    | via | inst | value => exact applyCase step_pending ⟨_, args, hc, rfl⟩
   | park => exact applyCase step_park ⟨_, hc⟩
   | plan => exact applyCase step_plan ⟨_, _, _, hc⟩
   | clean todo next =>

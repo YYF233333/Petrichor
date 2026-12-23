@@ -349,13 +349,15 @@ structure Slot where
   goal   : Known (Option View)
   thing  : Known Thing
   callee : Known Callee
+  /-- What the code has read of it before it can read the value (`Place.half`). -/
+  early  : Option Any := none
 
 /-- Nobody asks a node before it has been checked. If somebody does, the reason
 that he gets holds nowhere, and `Out.bodyChecks` fails. -/
 def unset {α : Type} : Known α := .error (.syntax 0xFFFFFFFF)
 
 /-- A place wants nothing until it says so, and a value has no trace. -/
-instance : Inhabited Slot := ⟨⟨.no (.syntax 0xFFFFFFFF), (), unset, .ok {}, .ok none, unset, unset⟩⟩
+instance : Inhabited Slot := ⟨⟨.no (.syntax 0xFFFFFFFF), (), unset, .ok {}, .ok none, unset, unset, none⟩⟩
 
 structure Local where
   decl     : LocalDecl

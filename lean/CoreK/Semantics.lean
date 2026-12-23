@@ -21,64 +21,6 @@ import CoreK.Check
 namespace CoreK
 open Std
 
-/-- `v` has the form of a reference that looks like `r`. -/
-def Value.ofRef (v : Value) : Ref → Bool
-  | .object => match v with
-    | .obj _ => true
-    | _ => false
-  | .bound => match v with
-    | .bound _ _ => true
-    | _ => false
-  | .task => match v with
-    | .handle _ => true
-    | _ => false
-
-/-- `v` has the form of a value of kind `k`, which has no parts. -/
-def Value.ofKind (v : Value) : Kind → Bool
-  | .cls r => v.ofRef r
-  | .int => match v with
-    | .int _ => true
-    | _ => false
-  | .bool => match v with
-    | .bool _ => true
-    | _ => false
-  | .fault => match v with
-    | .fault _ => true
-    | _ => false
-  | .reason => match v with
-    | .reason _ => true
-    | _ => false
-  | .site => match v with
-    | .site => true
-    | _ => false
-  | .ctx => match v with
-    | .ctx _ _ => true
-    | _ => false
-  | .unit => match v with
-    | .unit => true
-    | _ => false
-  | .float => match v with
-    | .float _ => true
-    | _ => false
-  | .text k => match v with
-    | .text k' _ => k' == k
-    | _ => false
-  | .handle => match v with
-    | .handle _ => true
-    | _ => false
-  | .variant => match v with
-    | .variant _ => true
-    | _ => false
-  | .type => match v with
-    | .type _ => true
-    | _ => false
-  | .engine n => match v with
-    | .engine n' _ => n' == n
-    | _ => false
-  | .enum => match v with
-    | .int _ => true
-    | _ => false
-  | .prod _ | .sum _ | .opt _ | .ticket _ | .seg _ | .unowned _ | .ref _ | .other => false
 
 /-- `view(t)` of `v`: the same object, and the binding `v` carries only where
 `t`'s values carry one (§8.2.1). -/
@@ -157,8 +99,8 @@ def Program.readSlot (p : Program) (store : Store) (s : String) (ts : Array TyId
 /-- Primitive `pred` gives `true` on `vs`; with `pred` empty, `vs` is `[true]`. -/
 def predHolds (pred : String) (vs : List Value) : Bool :=
   if pred.isEmpty then vs == [.bool true]
-  else match Prim.byName pred with
-    | some q => q.eval vs == some (.bool true)
+  else match Fn.byName pred with
+    | some q => q.run vs == some (.bool true)
     | none => false
 
 /-- Precondition `pr` holds of operands `vs` on `store`. A read of an `Empty`
@@ -350,6 +292,28 @@ def Program.made (p : Program) (t : TyId) (tag : Option String) (vs : List Value
   | none, .seg _ => .seg (.product vs)
   | none, _ => .product vs
 
+/-- The number of `v`, of an enum without payloads. -/
+def Program.enumNumber (p : Program) (t : TyId) (v : Value) : Option Int64 :=
+  match v, p.types[t.toNat]? with
+  | .int n, _ => some n
+  | .arm tag _, some (.named n _) => p.typeDecls.findSome? fun
+    | .enum m _ cases => if m == n then (cases.find? (·.1 == tag)).map (·.2) else none
+    | _ => none
+  | _, _ => none
+
+/-- What the listed primitive `q` gives on `vs`: what its name means on operands
+of these kinds, or else what the host computes. -/
+def Program.rowVal (p : Program) (q : PrimDecl) (vs : List Value) : Option Value :=
+  let res := p.kindOf q.result
+  let host := hostVal res q vs
+  if q.name == "enum.int" && res == .int then
+    match vs, q.params.toList with
+    | [v], [t] => some (((p.enumNumber t v).map Value.int).getD host)
+    | _, _ => some host
+  else match (Fn.byName q.name).filter fun f => f.args == q.params.toList.map p.kindOf && f.res == res with
+    | some f => f.run vs
+    | none => some host
+
 def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
   let next (fr' : Frame) (store : Store) : State :=
     { st with stack := { fr' with pc := fr'.pc + 1 } :: rest, store }
@@ -363,7 +327,11 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
         | none => st.stuck .badOp
       let unowned (r : Value) : State :=
         next { fr with env := Env.bind fr.env [x] [r], lent := fr.lent ++ r.tokens } st.store
-      if let some t := op.args[0]? then
+      if let some q := p.rowAt op.ref then
+        if !q.pres.all (·.holds p st.store vs) then st.stuck .badOp else
+        if !fr.lends true args vs (List.range args.size) then st.stuck .dead else
+        next' (p.rowVal q vs)
+      else if let some t := op.args[0]? then
         match vs with
         | [v] => next' ((p.fieldAt t op.name).bind fun (k, _) => v.items[k]?)
         | _ => st.stuck .badOp
@@ -379,6 +347,8 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
         match p.kindOf ty, op.name, vs with
         | .opt _, "Full", [v] => some (.full v)
         | .opt _, "Empty", [] => some .empty
+        | .type, "type", [] => (p.described ty).map fun t => .type (showTy p.types t)
+        | .type, "type", _ => none
         | .opt _, "Full", _ => none
         | .opt _, "Empty", _ => none
         | .cls _, "view", [v] => some (p.viewVal ty v)

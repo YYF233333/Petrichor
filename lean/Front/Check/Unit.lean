@@ -83,7 +83,7 @@ def write {α : Type} (m : W α) : M α := modifyGet fun s =>
 def finished (name : String) (count : Nat) (result : Ty) : W DraftEntry := do
   let outputs ← if result = .void then pure [] else (fun i => [i]) <$> N.id result
   modifyGet fun w =>
-    let body := Emit.finish w.leads (Emit.wrap w.holes w.holes.size w.frames ((w.last.map Emit.Last.whole).getD (.ret [])))
+    let body := w.finish (.ret [])
     ({ name, params := (List.range count).map fun i => (.ofNat i, w.types.getD i 0), outputs, body
        vars := w.vars.mapIdx fun i n => s!"{n}_{i}", labels := w.labels }, w)
 
@@ -139,12 +139,8 @@ def given (c d : DeclId) (e : Decl) (s : Rows.Sig) (i : Nat) (t : Syntax.Expr) :
   let recv := if e.static then none else some (selfOf N c)
   let some r := (s.req ++ s.opt)[i]? | without v d
   let before := (s.req ++ s.opt).take i
-  let k ← write (Rows.contract d (.part (.num `given i)) recv { req := before, result := r } N)
-  body v N ⟨d, .default i⟩ t do
-    let e ← finished N (N.row (Rows.key (.num `given i) d)) (1 + recv.toList.length + i) r
-    -- What it borrows has the type of the contract, and in the code that of the value.
-    let types := (((← get).tables.contracts.rows[k.toNat]?).map (·.inputs.toList)).getD []
-    return { e with params := (e.params.zip types).map fun ((x, _), t) => (x, t) }
+  let _ ← write (Rows.contract d (.part (.num `given i)) recv { req := before, result := r } N)
+  body v N ⟨d, .default i⟩ t (finished N (N.row (Rows.key (.num `given i) d)) (1 + recv.toList.length + i) r)
 
 /-- The entry of a function of which some arguments can be left out: it takes all as one value, whose
 tag says how many there are (§8.2.1 point 3). Each arm goes to the first default that is missing, each
@@ -422,9 +418,12 @@ def library : W (List TypeDecl) := do
 /-- The request that lets go of a value, for each type that has something to release. What has, the
 writer has said of each type. -/
 def drops (T : Emit.Tables) (p : CoreK.Program) : Array CoreK.Request :=
+  let class_ (t : TyId) : Option String := if (p.kindOf t).isCls then p.nameOf t else none
   (Array.range p.types.size).filterMap fun i =>
     let t : TyId := .ofNat i
-    if !p.plainTy t || !T.owns t || p.requests.any (fun r => r.name == "value.drop" && r.targs == #[t]) then none else
+    -- One speaks for a class with all its type arguments.
+    let again := (class_ t).isSome && (List.range i).any fun j => T.owns (.ofNat j) && class_ (.ofNat j) == class_ t
+    if !p.plainTy t || !T.owns t || again || p.requests.any (fun r => r.name == "value.drop" && r.targs == #[t]) then none else
       some { name := "value.drop", targs := #[t], params := #[t], take := #[0], borrows := #[], yields := true, releases := true
              replies := #[{ tag := "done", payload := #[] }] }
 

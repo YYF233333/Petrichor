@@ -115,6 +115,17 @@ inductive Mount where
   | clash (names : List NameId)
   deriving DecidableEq, Repr, Inhabited
 
+/-- Why nothing can be taken out of a value one by one. -/
+inductive NoItems where
+  /-- `for x in e`, where the type has no items. -/
+  | loop
+  /-- `for x in e`, where the object has no such method. It is a text, since a name that no file
+  writes has no number. -/
+  | lacks (method : String)
+  /-- `e[i]` -/
+  | subscript
+  deriving DecidableEq, Repr, Inhabited
+
 inductive Issue where
   -- Names (§2.3, §2.4)
   | undeclared (name : NameId)
@@ -247,7 +258,7 @@ inductive Issue where
   /-- The end can be reached without a value. -/
   | noReturn (wants : Ty)
   | outsideLoop
-  | notIterable (type : Ty)
+  | notIterable (type : Ty) (why : NoItems := .loop)
   /-- The types at a loop's head do not settle (§3.7.2). -/
   | loopTypes (names : List NameId)
   -- Constants (§3.6.3)
@@ -376,7 +387,7 @@ def code : Issue → String
   | .returnsNothing _ => "returns_nothing"
   | .noReturn _ => "no_return"
   | .outsideLoop => "outside_loop"
-  | .notIterable _ => "not_iterable"
+  | .notIterable .. => "not_iterable"
   | .loopTypes _ => "loop_types"
   | .notConst => "not_const"
   | .constFails => "const_fails"
