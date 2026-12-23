@@ -94,11 +94,11 @@ def JoinCfg (c : Cfg) : Prop :=
   | .eval (.join ..) => True
   | _ => False
 
-/-- An op that goes on in the same block: a primitive, `Full`,
+/-- An op that goes on in the same block: a primitive, listed or not, `Full`,
 `Empty`, `view`, `swapIn`, `swapOut`. -/
 def Op1Cfg (c : Cfg) : Prop :=
   match c.ctl with
-  | .exec (.prim _) .. | .exec (.full _) .. | .exec (.empty _) .. | .exec (.view _) ..
+  | .exec (.prim _) .. | .exec (.row _) .. | .exec (.full _) .. | .exec (.empty _) .. | .exec (.view _) ..
   | .exec (.make ..) .. | .exec (.field ..) .. | .exec .borrow .. | .exec (.swapIn _) .. | .exec (.swapOut _) .. => True
   | _ => False
 
@@ -1258,11 +1258,15 @@ private theorem genExec {o : Op} {loc : Loc} {as : List Atom}
     unfold Gen
     rw [gen.eq_def]
     dsimp only
-  case row | rep | via | inst | value => all_goals exact throwS
+  case rep | via | inst | value => all_goals exact throwS
   case' prim =>
     refine nextS needS fun _ => nextS (forS ?_) fun _ => nextS needS fun _ => ?_
     · rintro ⟨a, t⟩ _
       exact bindRuns kindS fun _ => bindRuns needS fun _ => pureRuns
+  case' row =>
+    split
+    case h_2 => exact throwS
+    refine nextS needS fun _ => nextS argsS fun _ => ?_
   case' full =>
     split
     case h_2 => exact throwS

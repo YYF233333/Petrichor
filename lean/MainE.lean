@@ -423,6 +423,19 @@ def runCases : List RunCase := [
   { file := "rows.e", entry := "count", args := [item 9]
     store := [(("ready[Item]", [item 9]), .bool true), (("cell[Item]", [item 9]), .arm "Some" (.product [item 1]))]
     script := [.reply 0 [item 1] (({} : Store).insert (3, [item 1]) (.int 4)), reply 0 []], expect := "load cell[Item][ref9]=Full(Some(ref1)); value.copy[Item](ref1); load cell[int][ref1]=Full(4); release(ref1) => ok(5) gives []" },
+  -- Primitives that the program lists: with a precondition, on texts that are lent, by the
+  -- number of an enum, and one of the host, of which only that it gives the same again is known.
+  { file := "listed.e", entry := "wrap", args := [.int 7, .int 4], expect := "" },
+  { file := "listed.e", entry := "wrap", args := [.int 7, .int 0], script := [reply 0 [.fault 4]], expect := "" },
+  { file := "listed.e", entry := "named", args := [item 9, .text .string "axe"]
+    store := [(("title", [item 9]), .text .string "axe")], script := [reply 0 []], expect := "" },
+  { file := "listed.e", entry := "named", args := [item 9, .text .string "axe"]
+    store := [(("title", [item 9]), .text .string "sword")], script := [reply 0 []], expect := "" },
+  { file := "enum-closed.e", entry := "script.A.func.flip", args := [.ctx .sync 0, .arm "LEFT" .unit], expect := "" },
+  { file := "enum-closed.e", entry := "script.A.func.code", args := [.ctx .sync 0, .int 5]
+    script := [reply 0 [.arm "RIGHT" .unit]], expect := "" },
+  { file := "listed.e", entry := "side", args := [.arm "RIGHT" .unit], expect := "" },
+  { file := "listed.e", entry := "clamped", args := [.int 50], expect := "" },
   -- A `match` with guards and patterns, over an enum with payloads.
   { file := "match.e", entry := "script.A.func.worth", args := [.ctx .sync 0, .arm "Idle" .unit], script := [reply 0 []], expect := "value.drop[script.A.Order](Idle) => ok(0) gives []" },
   -- Reassigned in a loop: each old value goes at once; at the end b, then a.

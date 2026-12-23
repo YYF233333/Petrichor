@@ -1,8 +1,5 @@
 /-
-Run-time values, and what Σ④'s primitives give on them.
-
-The admission check reads the table too: a fact on literals alone is decided by
-evaluating its primitive (`Fact.ground`).
+Run-time values.
 -/
 import CoreK.Syntax
 
@@ -99,29 +96,5 @@ def Lit.value : Lit → Option Value
   | .name s => some (.text .name s)
   | .path s => some (.text .path s)
   | .none => Option.none
-
-def Prim.eval : Prim → List Value → Option Value
-  | .addInt, [.int a, .int b] => some (.int (a + b))
-  | .subInt, [.int a, .int b] => some (.int (a - b))
-  | .mulInt, [.int a, .int b] => some (.int (a * b))
-  | .negInt, [.int a] => some (.int (-a))
-  | .divInt, [.int a, .int b] => some (.int (a / b))
-  | .modInt, [.int a, .int b] => some (.int (a % b))
-  | .eqInt, [.int a, .int b] => some (.bool (a == b))
-  | .ltInt, [.int a, .int b] => some (.bool (a < b))
-  | .leInt, [.int a, .int b] => some (.bool (a ≤ b))
-  | .notBool, [.bool a] => some (.bool !a)
-  | .eqBool, [.bool a, .bool b] => some (.bool (a == b))
-  | .divisorOk, [.int b] => some (.bool (b != 0))
-  | .depthOk, [.int d] => some (.bool (d < 1024))
-  | .isRun, [.ctx c _] => some (.bool (c == .run))
-  | _, _ => none
-
-/-- The precondition of `q` holds of its operands `vs`. Outside it `q` still
-has a value (`divInt a 0 = 0`), which no run may use. -/
-def Prim.holds (q : Prim) (vs : List Value) : Bool :=
-  match q.pre with
-  | none => true
-  | some pr => pr.check.eval (pr.args.map fun k => vs.getD k default) == some (.bool true)
 
 end CoreK

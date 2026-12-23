@@ -26,7 +26,7 @@ local check before use, so a wrong computation can only reject a program, never
 admit one. Scope is local: a block sees its parameters, the variables its
 contract carries over, and what it defines itself.
 -/
-import CoreK.Value
+import CoreK.Prims
 import Std.Data.HashSet.Lemmas
 
 namespace CoreK
@@ -82,54 +82,6 @@ where
   termination_by n - i
 
 /-! ## Subset types -/
-
-/-- How a reference looks: the object alone, the object with a binding (a
-script class or an interface, §8.2.2), or a task, which is no object. -/
-inductive Ref where
-  | object | bound | task
-  deriving Repr, DecidableEq, Inhabited
-
-/-- What the values of a type look like, with a named type opened. -/
-inductive Kind where
-  | int | bool | fault | reason | site
-  /-- A class or an interface. -/
-  | cls (r : Ref)
-  /-- `Ctx`, the execution context. -/
-  | ctx
-  /-- `()`, the empty product, and a struct without fields. -/
-  | unit
-  | float
-  | text (k : TextKind)
-  /-- An array, dictionary, packed array, function value or signal. -/
-  | handle
-  | variant
-  /-- A type of the engine whose values have no identity. -/
-  | engine (type : String)
-  /-- `Type[T]`, the description of a type. -/
-  | type
-  /-- An open enum, whose values are numbers. A closed one is a sum. -/
-  | enum
-  /-- A tuple, record or struct with something in it. -/
-  | prod (ts : List TyId)
-  /-- A sum, `T?` included: each tag with the types of its payload. -/
-  | sum (arms : List (String × List TyId))
-  | opt (a : TyId)
-  | ticket (a : TyId)
-  /-- `Seg[W]`, any number of `W`s. -/
-  | seg (w : TyId)
-  /-- `Unowned[C]`: a reference to `C`'s object that does not keep it alive. No
-  theorem says that the object is there where one is used (`CoreK/Statement.lean`):
-  whoever takes one has to look. -/
-  | unowned (c : TyId)
-  /-- `&A`. -/
-  | ref (a : TyId)
-  /-- A type parameter, an existential, or a type not taken yet. -/
-  | other
-  deriving Repr, DecidableEq, Inhabited
-
-def Kind.isBase : Kind → Bool
-  | .int | .bool | .fault | .reason | .site | .cls _ | .ctx | .unit => true
-  | _ => false
 
 def Kind.isCls : Kind → Bool
   | .cls _ => true
@@ -446,7 +398,7 @@ def Program.plainTy (p : Program) (t : TyId) : Bool :=
 def Program.subsetTy (p : Program) (t : TyId) : Bool :=
   match p.kindOf t with
   | .opt a => p.plainTy a || p.isBorrow a
-  | .ticket a => (p.kindOf a).isBase && !p.owns a
+  | .ticket a => p.plainTy a && !p.owns a
   | .ref _ => p.isBorrow t
   | .unowned a => (p.kindOf a).isCls
   | _ => p.plainTy t
@@ -460,6 +412,10 @@ def Program.findTy (p : Program) (k : Kind) : TyId :=
 def Program.contractOf (p : Program) (name : String) : Option Contract :=
   p.contracts.find? (·.name == name)
 
+/-- The primitive that the program lists, where `ref` of an `OpRef` is one. -/
+def Program.rowAt (p : Program) (ref : UInt32) : Option PrimDecl :=
+  if ref == noRef || ref.toNat < Prim.all.size then none else p.prims[ref.toNat - Prim.all.size]?
+
 /-- The storage family `s` at the type arguments `ts`, and its index. -/
 def Program.storageId? (p : Program) (s : String) (ts : Array TyId) : Option Nat :=
   p.storages.findIdx? fun st => st.name == s && st.targs == ts
@@ -471,25 +427,6 @@ def Program.storageNamed (p : Program) (s : String) (ts : Array TyId) : Option S
 checks, where the entry counts a layer (δ = 1). -/
 def Program.callPresOf (p : Program) (c : Contract) : List Pre :=
   if c.delta == some true then p.callPres else []
-
-def Lit.fits : Kind → Lit → Bool
-  | .int, .int _ | .bool, .bool _ | .site, .loc _ | .float, .float _ => true
-  | .text .string, .str _ | .text .name, .name _ | .text .path, .path _ => true
-  | _, _ => false
-
-structure PrimSig where
-  args : List Kind
-  res : Kind
-
-def Prim.sig : Prim → PrimSig
-  | .addInt | .subInt | .mulInt | .divInt => ⟨[.int, .int], .int⟩
-  | .negInt => ⟨[.int], .int⟩
-  | .modInt => ⟨[.int, .int], .int⟩
-  | .eqInt | .ltInt | .leInt => ⟨[.int, .int], .bool⟩
-  | .notBool => ⟨[.bool], .bool⟩
-  | .eqBool => ⟨[.bool, .bool], .bool⟩
-  | .divisorOk | .depthOk => ⟨[.int], .bool⟩
-  | .isRun => ⟨[.ctx], .bool⟩
 
 /-! ## Definition sites -/
 
@@ -824,8 +761,8 @@ def CArg.litValue : CArg → Option Value
 /-- A fact on literals alone whose primitive gives `true` on them: it holds
 wherever it is read, so no block has to list it. -/
 def Fact.ground (f : Fact) : Bool :=
-  match Prim.byName f.pred, f.args.toList.mapM CArg.litValue with
-  | some q, some vs => q.eval vs == some (.bool true)
+  match Fn.byName f.pred, f.args.toList.mapM CArg.litValue with
+  | some q, some vs => q.run vs == some (.bool true)
   | _, _ => false
 
 /-- The precondition of primitive `q` on operands `args`, if it has one. -/
@@ -903,24 +840,25 @@ def Ctx.cargOk (cx : Ctx) (b i : Nat) (S : List VarId) (k : Kind) : CArg → Boo
 `bool` and takes its arguments, or its one argument is a `bool`. -/
 def Ctx.checkOk (cx : Ctx) (b i : Nat) (S : List VarId) (f : Fact) : Bool :=
   if f.pred.isEmpty then f.args.size == 1 && f.args.all (cx.cargOk b i S .bool)
-  else match Prim.byName f.pred with
+  else match Fn.byName f.pred with
     | some q =>
-      q.sig.res == .bool && q.sig.args.length == f.args.size &&
-        (List.range f.args.size).all fun j => cx.cargOk b i S (q.sig.args.getD j .other) (f.args[j]?.getD default)
+      q.res == .bool && q.args.length == f.args.size &&
+        (List.range f.args.size).all fun j => cx.cargOk b i S (q.args.getD j .other) (f.args[j]?.getD default)
     | none => false
 
 /-! ## Statements -/
 
-/-- The locators of a slot are borrowed for the step: each is a locator's type,
-a borrow of it, or an `Unowned` of it, and still usable. -/
-def locatorsOk (cx : Ctx) (b i : Nat) (S : List VarId) (w : Where) (name : String) (args : Array Atom)
-    (st : Storage) : CheckM Unit :=
+/-- The locators of a slot, and the operands of a primitive that the program
+lists, are borrowed for the step: each is of its type in `tys`, a borrow of it, or
+for a slot an `Unowned` of it, and still usable. -/
+def operandsOk (cx : Ctx) (b i : Nat) (S : List VarId) (w : Where) (name : String) (args : Array Atom)
+    (tys : Array TyId) (slot : Bool) : CheckM Unit :=
   forIdx args.size fun j => do
     let a := args[j]?.getD (.lit .none)
-    req (cx.lendOk b i a (st.locators[j]?.getD noRef) (slot := true)) w .inv1 "operand"
-      fun _ => s!"statement {i}: locator {j} of {name}"
+    req (cx.lendOk b i a (tys[j]?.getD noRef) slot) w .inv1 "operand"
+      fun _ => s!"statement {i}: operand {j} of {name}"
     req (cx.live S a && cx.fresh b i a) w .inv2 "moved"
-      fun _ => s!"statement {i}: locator {j} of {name} is used after it moved or went stale"
+      fun _ => s!"statement {i}: operand {j} of {name} is used after it moved or went stale"
 
 def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List VarId) := do
   let w := cx.where_ b
@@ -933,7 +871,15 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
     req (!cx.p.lent ty || (match arg with
       | .var z => cx.p.owns (cx.varTy z) || cx.lender x == cx.lender z
       | .lit _ => true)) w .inv3 "lender" fun _ => s!"statement {i}: what is lent rests on itself"
-    if let some t := op.args[0]? then
+    if let some q := cx.p.rowAt op.ref then
+      req (op.args == q.targs) w .inv1 "static-args" fun _ => s!"{op.name}: the row has other type arguments"
+      req (args.size == q.params.size) w .inv1 "arity" fun _ => s!"statement {i}: {op.name} arity"
+      operandsOk cx b i S w op.name args q.params (slot := false)
+      req (q.pres.all fun pr => cx.knows b [] (pr.inst args)) w .inv1 "domain"
+        fun _ => s!"statement {i}: {op.name} runs where its precondition is not known"
+      req (ty == q.result) w .inv1 "result" fun _ => s!"statement {i}: {op.name} result type"
+      return S
+    else if let some t := op.args[0]? then
       -- The product is lent, and so is a part that carries a holding.
       let some (_, a) := cx.p.fieldAt t op.name | fail w .inv1 "unknown-op" fun _ => s!"no {op.name} of that type"
       req (op.args.size == 1 && args.size == 1 && (match arg with
@@ -1014,7 +960,7 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
     let some st := cx.p.storages[op.ref.toNat]? | fail w .inv1 "unknown-op" fun _ => s!"no storage {op.name}"
     req (op.args == st.targs) w .inv1 "static-args" fun _ => s!"{op.name}: the row has other type arguments"
     req (args.size == st.locators.size) w .inv1 "arity" fun _ => s!"statement {i}: {op.name} arity"
-    locatorsOk cx b i S w op.name args st
+    operandsOk cx b i S w op.name args st.locators (slot := true)
     req (st.pres.all fun pr => cx.knows b [] (pr.inst args)) w .inv4 "pre"
       fun _ => s!"statement {i}: {op.name} runs where its precondition is not known"
     req (match cx.kind ty with
@@ -1026,7 +972,7 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
     let some st := cx.p.storages[op.ref.toNat]? | fail w .inv1 "unknown-op" fun _ => s!"no storage {op.name}"
     req (op.args == st.targs) w .inv1 "static-args" fun _ => s!"{op.name}: the row has other type arguments"
     req (args.size == st.locators.size) w .inv1 "arity" fun _ => s!"statement {i}: {op.name} arity"
-    locatorsOk cx b i S w op.name args st
+    operandsOk cx b i S w op.name args st.locators (slot := true)
     req (st.writePres.all fun pr => cx.knows b [] (pr.inst args)) w .inv4 "pre"
       fun _ => s!"statement {i}: {op.name} runs where its precondition is not known"
     req (cx.kind ty == .opt st.content) w .inv1 "result" fun _ => s!"statement {i}: swap gives Empty+ of the content"
@@ -1366,10 +1312,10 @@ def Program.preOk (p : Program) (tys : Array TyId) (pr : Pre) : Bool :=
   if pr.check.isEmpty then (match pr.args with
     | [l] => p.leafOk tys .bool l
     | _ => false)
-  else match Prim.byName pr.check with
+  else match Fn.byName pr.check with
     | some q =>
-      q.sig.res == .bool && q.sig.args.length == pr.args.length &&
-        (q.sig.args.zip pr.args).all fun (k, l) => p.leafOk tys k l
+      q.res == .bool && q.args.length == pr.args.length &&
+        (q.args.zip pr.args).all fun (k, l) => p.leafOk tys k l
     | none => false
 
 /-- The type names that no declaration may take: the language's types that
@@ -1387,7 +1333,7 @@ semantics do not take yet. A type they do not take is refused where it is
 used (`subsetTy`), an operation where it stands. -/
 def Program.pending (p : Program) : Option String :=
   let marks (what name : String) (absent : Bool) : List String := if absent then [] else [s!"{what} {name}"]
-  (p.units.toList.map (s!"unit {·.name}") ++ p.prims.toList.map (s!"prim {·.name}") ++
+  (p.units.toList.map (s!"unit {·.name}") ++
     p.insts.toList.map (s!"inst {·.name}") ++ p.impls.toList.map (fun i => s!"impl {i.owner}: {i.key}") ++
     p.typeDecls.toList.flatMap (fun
       | .cls n _ _ _ baseArgs ifaces =>
@@ -1409,7 +1355,7 @@ words too, with `0xFFFFFFFF` for none (src/exec/code.h and exec.h on
 rebuild-0.6). -/
 def Program.tableSizes (p : Program) : List (String × Nat) :=
   [("the type table", p.types.size), ("Σ①", p.contracts.size), ("Σ③", p.storages.size),
-    ("Σ⑤", p.requests.size), ("the entries", p.entries.size)] ++
+    ("Σ④", p.prims.size), ("Σ⑤", p.requests.size), ("the entries", p.entries.size)] ++
   p.requests.toList.flatMap (fun r => (s!"the parameters of {r.name}", r.params.size) ::
     r.replies.toList.map fun y => (s!"the payload of {r.name} {y.tag}", y.payload.size)) ++
   p.contracts.toList.flatMap (fun c =>
@@ -1436,15 +1382,16 @@ def reqKeys {α : Type} [BEq α] (w : Where) (table : String) (name : α → Str
 
 /-- Each key a lookup reads names one row of its table (§8.2.2). Types are
 hash-consed, so the type table lists a type once; the named types, the builtin
-ones included, Σ①, Σ③, Σ⑤ and the entries go by name, a request's replies by
+ones included, and Σ① to Σ⑤ and the entries go by name, a request's replies by
 tag, a contract's exits by kind; one request at most releases a given class
-(`EProgram.releaseOf`) or raises a given program error (`EProgram.failOf`).
-The builtin primitives Σ④ are distinct by definition. -/
+(`EProgram.releaseOf`) or raises a given program error (`EProgram.failOf`). -/
 def checkKeys (p : Program) : CheckM Unit := do
   reqKeys {} "the type table" (fun _ => "a type") p.types.toList
   reqKeys {} "the type names, builtin ones included" id (builtinTyNames ++ p.typeDecls.toList.map TypeDecl.name)
   reqKeys {} "Σ①" id (p.contracts.toList.map (·.name))
   reqKeys {} "Σ③" (·.1) (p.storages.toList.map fun s => (s.name, s.targs))
+  reqKeys {} "Σ④, those without a line included" (·.1)
+    (Prim.all.toList.map (fun q => (q.name, #[])) ++ p.prims.toList.map fun q => (q.name, q.targs))
   reqKeys {} "Σ⑤" (·.1) (p.requests.toList.map fun r => (r.name, r.targs))
   reqKeys {} "the entries" id (p.entries.toList.map (·.name))
   reqKeys {} "the release requests" id
@@ -1510,6 +1457,16 @@ def checkStorages (p : Program) : CheckM Unit :=
     req (st.writePres.all (p.preOk st.locators)) { entry := st.name } .sigma "pre"
       fun _ => "a precondition is a bool term on the locators and reads of read-only families"
 
+/-- A primitive only reads its operands, and gives a value that nobody has to
+release and that rests on nothing. -/
+def checkPrims (p : Program) : CheckM Unit :=
+  forIdx p.prims.size fun k => do
+    let q := p.prims[k]?.getD default
+    req (q.params.all (fun t => p.subsetTy t && !p.borrowish t) && (p.kindOf q.result).isScalar)
+      { entry := q.name } .subset "prim" fun _ => "operand or result type outside the subset"
+    req (q.pres.all (p.preOk q.params)) { entry := q.name } .sigma "pre"
+      fun _ => "a precondition is a bool term on the operands and reads of read-only families"
+
 def checkRequests (p : Program) : CheckM Unit :=
   forIdx p.requests.size fun k => do
     let r := p.requests[k]?.getD default
@@ -1552,6 +1509,7 @@ def checkSigma (p : Program) : CheckM Unit := do
   checkTypes p
   checkClasses p
   checkStorages p
+  checkPrims p
   checkRequests p
   req (p.callPres.length ≤ 1 && p.callPres.all (p.preOk #[])) { entry := "call direct" } .sigma "pre"
     fun _ => "the call key has at most one precondition, a bool term on reads of read-only families"

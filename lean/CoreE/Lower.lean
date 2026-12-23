@@ -509,6 +509,9 @@ def opRef (name : String) (ref : UInt32) (args : Array TyId := #[]) : OpRef := {
 
 def primRef (q : Prim) : OpRef := opRef q.name (UInt32.ofNat q.idx)
 
+/-- Row `q` of Σ④, whose primitive `r` is. -/
+def rowRef (r : PrimDecl) (q : UInt32) : OpRef := opRef r.name (UInt32.ofNat (Prim.all.size + q.toNat)) r.targs
+
 /-- Static mirror of `leaveTo`: holdings above level `d` whose variable is in
 `keep` move to `d`; the others are due, last established first. -/
 def leaveToS (held : List (Nat × VarId)) (d : Nat) (keep : List VarId) : List (Nat × VarId) × List VarId :=
@@ -868,6 +871,7 @@ def opChecks (cx : LCx) (o : Op) (as : List Atom) : List (Fact × String) :=
   let pres : List Pre := match o with
     | .load s => ((cx.sig.storages[s.toNat]?).map Storage.pres).getD []
     | .swapIn s | .swapOut s => ((cx.sig.storages[s.toNat]?).map Storage.writePres).getD []
+    | .row q => ((cx.sig.prims[q.toNat]?).map PrimDecl.pres).getD []
     | .ask r => ((cx.sig.requests[r.toNat]?).map Request.pres).getD []
     | .direct f => cx.sig.callPresOf (contract cx.p ((cx.p.entries[f.toNat]?).getD default))
     | _ => []
@@ -1062,7 +1066,7 @@ def Expr.passes (cx : LCx) (inner kept : Bool) : Expr → Option Bool
     let made (ty : TyId) : Option Bool := do return (← Expr.passAll cx inner kept es) && (kept || !cx.sig.owns ty)
     match o with
     | .make ty _ | .full ty | .empty ty | .view ty => made ty
-    | .prim _ | .load _ | .field .. | .borrow => Expr.passAll cx inner (!inner) es
+    | .prim _ | .row _ | .load _ | .field .. | .borrow => Expr.passAll cx inner (!inner) es
     | .ask r =>
       let _ ← Expr.passAll cx inner (!inner) es
       if (cx.sig.requests[r.toNat]?).any (·.replies.any (·.kind == .normal)) then some false else none
@@ -1345,6 +1349,14 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     need (rt != noRef) "result type not declared"
     let x ← fresh "t" rt
     emitStmt cx c l (opChecks cx (.prim q) as) (.pure x rt (primRef q) as.toArray)
+      (gen cx (retVar c x c.held)) fun r _hq =>
+      gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
+  | .exec (.row q) l as => do
+    let some r := cx.sig.prims[q.toNat]? | throw "no primitive"
+    need (cx.sig.rowAt (rowRef r q).ref == some r) s!"{r.name}: Σ④ has too many rows"
+    needArgs cx as r.params.toList (List.range r.params.size) r.name
+    let x ← fresh "t" r.result
+    emitStmt cx c l (opChecks cx (.row q) as) (.pure x r.result (rowRef r q) as.toArray)
       (gen cx (retVar c x c.held)) fun r _hq =>
       gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
   | .exec (.full ty) _ as => do

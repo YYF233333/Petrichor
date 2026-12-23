@@ -64,7 +64,7 @@ release. -/
 theorem Fair.make {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Block} {x : VarId} {ty : TyId}
     {op : OpRef} {args : Array Atom} {tag : Option String} {ts : List TyId} {vs : List Value}
     (F : Fair k h (⟨[fr], store, .run⟩, tr)) (hblk : fr.blk k = blk) (hpc : fr.pc < blk.stmts.size)
-    (hst : blk.stmts[fr.pc] = .pure x ty op args) (hno : op.args[0]? = none)
+    (hst : blk.stmts[fr.pc] = .pure x ty op args) (hnr : k.rowAt op.ref = none) (hno : op.args[0]? = none)
     (hm : k.making ty op.name args.size = some (tag, ts)) (hvs : evalAtoms fr.env args.toList = some vs) :
     k.hasTys vs ts = true ∧ (∀ u ∈ ts, k.lent u = false) ∧ PartFacts k ∧
       (k.owns ty = false → (k.made ty tag vs).tokens = []) := by
@@ -76,7 +76,7 @@ theorem Fair.make {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Bl
   have G := good F.checked hfe
   have hcx := ctxOf_p k fr.entry
   rw [hst] at hchk
-  simp only [checkStmt, Except.bind_unit_ok, req_ok, hno, hcx, hm, Bool.and_eq_true, beq_iff_eq] at hchk
+  simp only [checkStmt, Except.bind_unit_ok, req_ok, hnr, hno, hcx, hm, Bool.and_eq_true, beq_iff_eq] at hchk
   obtain ⟨-, -, ⟨-, hlen⟩, hargs, -⟩ := hchk
   obtain ⟨ws, hws, hfl⟩ := atoms_eval_of_typed (p := k) (ts := ts.toArray) (by simpa using hlen) fun j hj => by
     have := forIdx_ok hargs j hj

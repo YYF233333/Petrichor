@@ -517,6 +517,11 @@ def execE (st : State) (inp : Input) : Op → List EV → State
                      | .unowned _ => st.lent ++ v.tokens
                      | _ => st.lent }
   | .view _, _ => st.stuck .badOp
+  | .row q, args =>
+    if !st.lends true args (List.range args.length) then st.stuck .dead else
+    match (p.sigma.prims[q.toNat]?).bind fun r => p.sigma.rowVal r (args.map (·.v)) with
+    | some v => { st with ctl := .ret [{ v }] }
+    | none => st.stuck .badOp
   | .make ty tag, args =>
     match p.sigma.making ty (makeName tag) args.length with
     | some (tag, tys) =>
@@ -653,6 +658,7 @@ def failedPre (st : State) (o : Op) (args : List EV) : Option Pre :=
   let pres := match o with
     | .load s => ((p.sigma.storages[s.toNat]?).map Storage.pres).getD []
     | .swapIn s | .swapOut s => ((p.sigma.storages[s.toNat]?).map Storage.writePres).getD []
+    | .row q => ((p.sigma.prims[q.toNat]?).map PrimDecl.pres).getD []
     | .ask r => ((p.sigma.requests[r.toNat]?).map Request.pres).getD []
     | .direct f => p.sigma.callPresOf (contract p ((p.entries[f.toNat]?).getD default))
     | _ => []

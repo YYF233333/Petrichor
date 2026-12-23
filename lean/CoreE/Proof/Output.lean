@@ -445,6 +445,11 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
       c.ctl = .exec (.prim q) l as → cx.sig.findTy q.sig.res ≠ noRef → x ∉ c.live →
       T x = cx.sig.findTy q.sig.res → Impl cx ke T W { c with ctl := .ret [.var x] } ss ed →
       OpImpl cx ke T W c [] (.pure x (cx.sig.findTy q.sig.res) (primRef q) as.toArray :: ss) ed
+  /-- A primitive that the program lists. -/
+  | row {c : Cfg} {q : UInt32} {r : PrimDecl} {l : Loc} {as : List Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
+      c.ctl = .exec (.row q) l as → cx.sig.prims[q.toNat]? = some r → cx.sig.rowAt (rowRef r q).ref = some r →
+      x ∉ c.live → T x = r.result → Impl cx ke T W { c with ctl := .ret [.var x] } ss ed →
+      OpImpl cx ke T W c [] (.pure x r.result (rowRef r q) as.toArray :: ss) ed
   | full {c : Cfg} {ty b : TyId} {l : Loc} {a : Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
       c.ctl = .exec (.full ty) l [a] → cx.sig.kindOf ty = .opt b → x ∉ c.live → T x = ty →
       Impl cx ke T W { c with ctl := .ret [.var x], held := fullHeld c.held x a, gam := forget c.gam (movedVars c.held [a]) }

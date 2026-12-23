@@ -27,6 +27,13 @@ theorem kindOf_entries (t : TyId) : ({ p with entries := es } : Program).kindOf 
     rfl
   simp only [Program.kindOf, Program.namedKind, decl]
 
+/-- An operation that no row declares is none that the program lists. -/
+@[simp] theorem rowAt_noRef (p : Program) : p.rowAt noRef = none := rfl
+
+theorem rowVal_entries (q : PrimDecl) (vs : List Value) :
+    ({ p with entries := es } : Program).rowVal q vs = p.rowVal q vs := by
+  simp only [Program.rowVal, funext (kindOf_entries es), Program.enumNumber]
+
 theorem fieldAt_entries (t : TyId) (x : String) : ({ p with entries := es } : Program).fieldAt t x = p.fieldAt t x := by
   simp only [Program.fieldAt, kindOf_entries]; rfl
 
@@ -99,11 +106,6 @@ theorem subsetTy_ne_noRef (hs : p.types.size < noRef.toNat) {t : TyId} (h : p.su
 theorem subsetTy_of_base {t : TyId} (hk : (p.kindOf t).isBase = true) : p.subsetTy t = true := by
   cases h : p.kindOf t <;> rw [h] at hk <;> simp only [Kind.isBase, Bool.false_eq_true] at hk <;>
     simp [Program.subsetTy, Program.plainTy, h]
-
-/-- The kinds whose values have a form of their own (`Value.ofKind`) and no parts. -/
-def Kind.isLeaf : Kind → Bool
-  | .opt _ | .prod _ | .sum _ | .ticket _ | .seg _ | .unowned _ | .ref _ | .other => false
-  | _ => true
 
 theorem Kind.isLeaf_of_base {k : Kind} (h : k.isBase = true) : k.isLeaf = true := by
   cases k <;> first | rfl | cases h
@@ -586,16 +588,22 @@ theorem Prim.byName_name (q : Prim) : Prim.byName q.name = some q := by
 theorem Prim.name_nonempty (q : Prim) : q.name.isEmpty = false := by
   cases q <;> rfl
 
+theorem Fn.byName_name (q : Prim) : Fn.byName q.name = some (.ofPrim q) := by
+  simp [Fn.byName, Prim.byName_name]
+
+theorem Fn.name_nonempty {n : String} {f : Fn} (h : Fn.byName n = some f) : n.isEmpty = false := by
+  cases e : n.isEmpty with
+  | false => rfl
+  | true =>
+    obtain rfl := String.isEmpty_iff.mp e
+    exact absurd h (by rw [show Fn.byName "" = none from rfl]; simp)
+
 theorem Fact.ground_holds {f : Fact} (h : f.ground = true) (p : Program) (store : Store) (env : Env) :
     f.Holds p store env := by
   unfold Fact.ground at h
   split at h
   · rename_i q vs hq hvs
-    have hn : f.pred.isEmpty = false := by
-      have he : q.name = f.pred := by
-        unfold Prim.byName at hq
-        simpa using Array.find?_some hq
-      rw [← he, Prim.name_nonempty]
+    have hn : f.pred.isEmpty = false := Fn.name_nonempty hq
     simpa only [Fact.Holds, Fact.test, mapM_lit p store env _ vs hvs, predHolds, hn, Bool.false_eq_true,
       ite_false, hq] using h
   · simp at h
@@ -616,7 +624,7 @@ theorem factOf_holds_iff {q : Prim} {as : List Atom} (h : (factOf q as).Holds p 
     CArg.value_ofAtom, ← evalAtoms_mapM] at h
   split at h
   · rename_i vs he
-    exact ⟨vs, he, by simpa [predHolds, Prim.name_nonempty, Prim.byName_name] using h⟩
+    exact ⟨vs, he, by simpa [predHolds, Prim.name_nonempty, Fn.byName_name, Fn.ofPrim] using h⟩
   · contradiction
 
 /-- The direct variables and the slot locators are exactly what a fact reads from the frame. -/
@@ -845,10 +853,6 @@ theorem atoms_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {arm : ArmCtx} {env :
 
 /-! ## Primitives -/
 
-def Value.hasKinds : List Value → List Kind → Bool
-  | [], [] => true
-  | v :: vs, k :: ks => v.ofKind k && Value.hasKinds vs ks
-  | _, _ => false
 
 theorem Value.hasKinds_of_get : ∀ {vs : List Value} {ks : List Kind}, vs.length = ks.length →
     (∀ j (h1 : j < vs.length) (h2 : j < ks.length), vs[j].ofKind ks[j] = true) → Value.hasKinds vs ks = true
@@ -858,15 +862,5 @@ theorem Value.hasKinds_of_get : ∀ {vs : List Value} {ks : List Kind}, vs.lengt
     exact ⟨h 0 (by simp) (by simp),
       Value.hasKinds_of_get (by simpa using hl) (fun j h1 h2 => h (j + 1) (by simp; omega) (by simp; omega))⟩
   | [], _ :: _, hl, _ | _ :: _, [], hl, _ => by simp at hl
-
-theorem Prim.eval_ok (pr : Prim) (vs : List Value) (h : Value.hasKinds vs pr.sig.args = true) :
-    ∃ v, pr.eval vs = some v ∧ v.ofKind pr.sig.res = true := by
-  cases pr <;>
-  (rcases vs with _ | ⟨a, _ | ⟨b, _ | ⟨c, rest⟩⟩⟩ <;>
-    simp only [Prim.sig, Value.hasKinds, Bool.and_eq_true, Bool.false_eq_true, and_false,
-      and_true] at h) <;>
-  (first
-    | (cases a <;> cases b <;> simp_all [Value.ofKind, Prim.eval, Prim.sig])
-    | (cases a <;> simp_all [Value.ofKind, Prim.eval, Prim.sig]))
 
 end CoreK
