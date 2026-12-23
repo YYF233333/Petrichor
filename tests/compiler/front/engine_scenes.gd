@@ -6,6 +6,8 @@
 # engine_scenes.py copies a project so that this works without its assets.
 extends SceneTree
 
+const INHERITED := 32  # Object::CONNECT_INHERITED, which scripts do not see.
+
 var lines: PackedStringArray
 
 
@@ -48,7 +50,7 @@ func write_connections(root: Node, node: Node) -> void:
 			if not connection.flags & CONNECT_PERSIST or not target is Node:
 				continue
 			lines.append("connection %s %s %s %s %d %d %s" % [path_of(root, node), entry.name, path_of(root, target), callable.get_method(),
-					connection.flags & ~CONNECT_INHERITED, callable.get_unbound_arguments_count(), shown(callable.get_bound_arguments())])
+					connection.flags & ~INHERITED, callable.get_unbound_arguments_count(), shown(callable.get_bound_arguments())])
 	for child in node.get_children():
 		write_connections(root, child)
 

@@ -306,6 +306,17 @@ script = ExtResource("1")
 	CHECK(::saved(scene.project, scene.file("broken.tscn")).partial_);
 }
 
+TEST_CASE("a class that the engine has under another name, or not at all") {
+	Scene scene({
+			{ "old.tscn", "[gd_scene format=3]\n\n[node name=\"Old\" type=\"Position2D\"]\n" },
+			{ "gone.tscn", "[gd_scene format=3]\n\n[node name=\"Gone\" type=\"NodeOfAnExtension\"]\n" },
+	});
+	CHECK(scene.opened("old.tscn") == "node . Marker2D - owner -\n");
+	CHECK_FALSE(::saved(scene.project, scene.file("old.tscn")).partial_);
+	CHECK(scene.opened("gone.tscn") == "node . Node - owner -\n");
+	CHECK(::saved(scene.project, scene.file("gone.tscn")).partial_);
+}
+
 TEST_CASE("scenes that have themselves inside end") {
 	Scene scene({
 			{ "a.tscn", "[gd_scene format=3]\n\n[ext_resource type=\"PackedScene\" path=\"b.tscn\" id=\"1\"]\n\n[node name=\"A\" type=\"Node\"]\n\n[node name=\"B\" parent=\".\" instance=ExtResource(\"1\")]\n" },
