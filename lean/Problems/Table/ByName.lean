@@ -71,7 +71,13 @@ def fact : (f : Fact) → f.Ans
   | .builtin .bareCallable =>
     let new (ps : List HostParam) : HostFunc := { params := ps, result := .builtin .bareCallable }
     { (default : Front.HostBuiltin) with create := [new [], new [p (.builtin .bareCallable)], new [p (eng "Object"), p nameT]] }
+  | .builtin .color => { (default : Front.HostBuiltin) with
+      create := [new .color [], new .color [.color], new .color [.color, .float], new .color [.string]] }
+  | .builtin .aabb => { (default : Front.HostBuiltin) with create := [new .aabb [], new .aabb [.aabb], new .aabb [.vector3, .vector3]] }
+  | .builtin .rid => { (default : Front.HostBuiltin) with create := [new .rid [], new .rid [.rid]] }
   | f => Engine.fact f
+where
+  new (t : Builtin) (ps : List Builtin) : HostFunc := { params := ps.map fun b => p (.builtin b), result := .builtin t }
 
 def item : (i : Front.Item) → i.Ans
   | .type ⟨5, 1⟩ (.param i) => some (if i = 0 then intT else fltT)
@@ -156,5 +162,43 @@ def hp (n : Nat) : Expr := .postfix (l n) (nm (n + 100) "hero") [.member (l (n +
 #guard by_ (m tween "tween_property" [nm 20 "hero", text 21 "mana", flt 22, flt 23]) = [("not_by_name", 21)]
 #guard by_ (m tween "tween_property" [nm 20 "hero", text 21 "spot:z", flt 22, flt 23]) = [("no_member", 21)]
 #guard by_ (m tween "tween_property" [nm 20 "loose", text 21 "data", flt 22, flt 23]) = []
+
+/-! ## What a Variant holds, as a `T` (03 §3.1.2)
+
+`hero.get("hp")` gives a Variant. -/
+
+/-- `T(e)`, and what it gives. -/
+def made (T : String) (e : Expr) : Is := Engine.go (f T [e]) none ⟨7, 4⟩ (script 7) ⟨fact, item⟩
+def held : Expr := .postfix (l 20) (nm 21 "hero") [dot 22 "get", call 23 [text 24 "hp"]]
+
+#guard ["int", "float", "bool", "String", "StringName", "NodePath", "Color", "AABB"].map (made · held) =
+  [.int, .float, .bool, .string, .stringName, .nodePath, .color, .aabb].map fun b => .a (.builtin b)
+-- Nothing becomes a Variant for it.
+#guard made "int" (nm 20 "hero") = .err [("overload", 9)]
+#guard made "int" (.array (l 20) [int 21]) = .err [("overload", 9)]
+#guard made "Color" (int 20) = .err [("overload", 9)]
+#guard made "AABB" (int 20) = .err [("mismatch", 20)]
+#guard made "AABB" (nm 20 "hero") = .err [("mismatch", 20)]
+-- What has a type goes as before.
+#guard made "int" (flt 20) = .a intT
+#guard made "int" (text 20 "12") = .a intT
+#guard made "Color" (text 20 "red") = .a (.builtin .color)
+-- `null` is one, and has no constructor when it runs.
+#guard made "int" (.literal (l 20) .null) = .a intT
+#guard made "Color" (.literal (l 20) .null) = .a (.builtin .color)
+-- No container and no handle.
+#guard ["PackedInt32Array", "RID", "Callable"].map (made · held) = [.err [("overload", 9)], .err [("mismatch", 20)], .err [("mismatch", 20)]]
+
+/-! ## `is_instance_of` with a number or a script (03 §3.1.3 point 2) -/
+
+def tested (x y : Expr) : Is := Engine.go (f "is_instance_of" [x, y]) none ⟨7, 4⟩ (script 7) ⟨fact, item⟩
+def ofScript : Expr := .postfix (l 30) (nm 31 "preload") [call 32 [text 33 "res://main.pet"]]
+
+#guard tested held (int 30) = .a (.builtin .bool)
+#guard tested held ofScript = .a (.builtin .bool)
+-- Anything that the engine can hold.
+#guard tested (nm 20 "hero") (int 30) = .a (.builtin .bool)
+#guard tested (int 20) ofScript = .a (.builtin .bool)
+#guard tested held (text 30 "a") = .err [("overload", 9)]
 
 end Problems.Table.ByName

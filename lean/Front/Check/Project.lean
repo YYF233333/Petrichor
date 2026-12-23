@@ -33,35 +33,102 @@ where
       | some (.engine b) => engine k b
       | _ => false
 
-/-- What a value of the type holds. `fuel` bounds the structs in structs, of which there are no more
-than the project has. -/
-def weigh : (fuel : Nat) → Ty → Emit.Weight
-  | 0, _ => {}
-  | fuel + 1, t => match t with
-    | .void | .record [0xFFFFFFFF] _ => {}
-    | .builtin b =>
-      if [.string, .stringName, .nodePath].contains b || b.elem?.isSome then { owns := true }
-      else if [.bareArray, .bareDict, .bareSignal, .bareCallable].contains b then .handle
-      else {}
-    | .variant | .func .. | .task _ | .param _ => .handle
-    | .signal .. => { owns := true }
-    | .cls c _ => if isCounted v c then object else {}
-    | .iface .. | .packedScene _ => object
-    | .array t | .settled t => { owns := true, seen := (weigh fuel t).seen }
-    | .dict a b => { owns := true, seen := (weigh fuel a).seen || (weigh fuel b).seen }
-    | .option t => weigh fuel t
-    | .result a b => (weigh fuel a).with (weigh fuel b)
-    | .record _ ts => (ts.map (weigh fuel)).foldl .with {}
-    | .struct_ s args => fields fuel s args
-    | .enum_ (.script e) args => ((v.fact (.members e)).map (fields fuel · args)).foldl .with {}
-    | .enum_ (.engine ..) _ => {}
-where
-  object : Emit.Weight := { owns := true, object := true, seen := true }
-  /-- Of a struct, or of a case. -/
-  fields (fuel : Nat) (d : DeclId) (args : List Ty) : Emit.Weight :=
-    ((v.fact (.members d)).map fun f => match v.decl? f, v.item (.type f .value) with
-      | some { kind := .field, .. }, some t => weigh fuel (if args.isEmpty then t.ty else t.ty.subst ((v.scopeIds d).zip args))
-      | _, _ => {}).foldl .with {}
+/-!
+A struct can contain itself in several places, and even with type arguments that grow
+(`Chain[Task[X]]`, §3.6.1). So no type is followed down. What counts of a declaration is only
+whether a value of it is a part of the value (`inside := false`) or stands in a container of it,
+where only `seen` counts, and the same for each of its type parameters. `weigh` looks at each such
+pair once.
+-/
+
+/-- A type to look at. `around` is how the declaration is looked at whose parameters it can name;
+none for the type that is asked for. -/
+structure Look where
+  type   : Ty
+  inside : Bool
+  around : Option Bool
+  deriving DecidableEq
+
+structure Weighing where
+  sum    : Emit.Weight := {}
+  /-- What is still to be looked at. -/
+  todo   : List Look
+  /-- Declarations whose fields have been. -/
+  decls  : List (DeclId × Bool) := []
+  /-- What each type parameter of them stands for, and how its values are looked at. -/
+  bound  : List ((TypeParamId × Bool) × Look) := []
+  asked  : List ((TypeParamId × Bool) × Bool) := []
+
+namespace Weighing
+
+def add (w : Weighing) (inside : Bool) (x : Emit.Weight) : Weighing :=
+  { w with sum := .with w.sum (if inside then { seen := x.seen } else x) }
+
+/-- `d` with the type arguments `args`, and the types of its fields. -/
+def enter (w : Weighing) (d : DeclId) (params : List TypeParamId) (args : List Ty) (from_ : Look) (fields : Unit → List Ty) : Weighing :=
+  let i := from_.inside
+  let w := (params.zip args).foldl (init := w) fun w (p, a) =>
+    let b := ((p, i), { from_ with type := a })
+    if w.bound.contains b then w else
+      let more := w.asked.filterMap fun (q, j) => if q = b.1 then some { b.2 with inside := j } else none
+      { w with bound := b :: w.bound, todo := more ++ w.todo }
+  if w.decls.contains (d, i) then w else
+    { w with decls := (d, i) :: w.decls, todo := (fields ()).map ({ type := ·, inside := i, around := some i }) ++ w.todo }
+
+/-- A value of the type parameter `p`. -/
+def ask (w : Weighing) (p : TypeParamId × Bool) (inside : Bool) : Weighing :=
+  if w.asked.contains (p, inside) then w else
+    let more := w.bound.filterMap fun (q, l) => if q = p then some { l with inside } else none
+    { w with asked := (p, inside) :: w.asked, todo := more ++ w.todo }
+
+end Weighing
+
+def object : Emit.Weight := { owns := true, object := true, seen := true }
+
+/-- The types of the fields of a struct or of a case. -/
+def fieldTypes (d : DeclId) : List Ty :=
+  (v.fact (.members d)).filterMap fun f => match v.decl? f with
+    | some { kind := .field, .. } => (v.item (.type f .value)).map (·.ty)
+    | _ => none
+
+def look (l : Look) (w : Weighing) : Weighing :=
+  let also (inside : Bool) (ts : List Ty) (w : Weighing) : Weighing := { w with todo := ts.map ({ l with type := ·, inside }) ++ w.todo }
+  let i := l.inside
+  match l.type with
+  | .void => w
+  | .builtin b =>
+    if [.string, .stringName, .nodePath].contains b || b.elem?.isSome then w.add i { owns := true }
+    else if [.bareArray, .bareDict, .bareSignal, .bareCallable].contains b then w.add i .handle
+    else w
+  | .variant | .func .. | .task _ => w.add i .handle
+  | .signal .. => w.add i { owns := true }
+  | .cls c _ => if isCounted v c then w.add i object else w
+  | .iface .. | .packedScene _ => w.add i object
+  | .array t | .settled t => also true [t] (w.add i { owns := true })
+  | .dict a b => also true [a, b] (w.add i { owns := true })
+  | .option t => also i [t] w
+  | .result a b => also i [a, b] w
+  | .record _ ts => also i ts w
+  | .struct_ s args => w.enter s (v.scopeIds s) args l fun _ => fieldTypes v s
+  | .enum_ (.script e) args => w.enter e (v.scopeIds e) args l fun _ => (v.fact (.members e)).flatMap (fieldTypes v)
+  | .enum_ (.engine ..) _ => w
+  | .param p => match l.around with
+    | none => w.add i .handle
+    | some a => w.ask (p, a) i
+
+/-- `fuel` counts the types that are looked at. There are at most four for each type in a field and
+each type argument in one, so a project would need 250,000 of them for `weigh` to run out. Then
+the type counts as one that can hold anything, and its values are held and let go like objects. -/
+def weighing : (fuel : Nat) → Weighing → Emit.Weight
+  | 0, _ => object
+  | fuel + 1, w => match w.todo with
+    | [] => w.sum
+    | l :: ls => if w.sum = object then object else weighing fuel (look v l { w with todo := ls })
+
+def start (t : Ty) : Weighing := { todo := [{ type := t, inside := false, around := none }], bound := [], asked := [] }
+
+/-- What a value of the type holds. -/
+def weigh (t : Ty) : Emit.Weight := weighing v 1000000 (start t)
 
 /-! ## What things are called -/
 
@@ -104,7 +171,7 @@ def names : Names where
   builtin := builtin v
   field := text v
   own := row v
-  weight := weigh v ((v.fact .counts).datas + 64)
+  weight := weigh v
   parts t := match t with
     | .struct_ s args => [("", fields s args)]
     | .enum_ (.script e) args => (v.fact (.members e)).filterMap fun c =>

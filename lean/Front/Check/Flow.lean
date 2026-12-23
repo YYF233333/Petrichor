@@ -52,7 +52,7 @@ def Cx.runs (c : Cx) (n : UInt32) (m : Step) : Step := .alone (c.loc n) (m ≫ c
 /-- The declaration at the node `n` has a name of its own in its block (§2.3.2). To be asked before
 the name means the new one. -/
 def Cx.fresh (c : Cx) (n : UInt32) (x : NameId) : Step := .report do
-  let some y ← look (.named x) | return
+  let y :: _ ← look (.named x) | return
   let some old := (← look .locals)[y]? | return
   if old.block = c.inside.block then .refuse (.duplicate x) ⟨c.site.piece, .name n⟩ [.code ⟨c.site.piece, .name old.node⟩]
 

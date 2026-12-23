@@ -19,8 +19,16 @@
 
 namespace petrichor::compiler::names {
 
-// The class of the root of a scene, which scene/scene_facts.h tells: none where it
-// cannot be known, as for a scene that is not there in full.
+bool is_script(snapshot::FileKind p_kind);
+
+// The file that a path in the file `p_within`, or in the project, leads to; none where it
+// leads out of the project or where no table has heard of such a path. Whether it is there
+// is for the snapshot to say.
+std::optional<uint32_t> find_file(const base::ProjectTables &p_tables, const snapshot::Snapshot &p_snapshot, std::optional<uint32_t> p_within, std::string_view p_path);
+
+// The class of the root of a scene, or of the resource in a resource file, which
+// scene/scene_facts.h tells: its script's, or that of the engine. None where it cannot be
+// known, as for a scene that is not there in full.
 class SceneRoots {
 public:
 	virtual ~SceneRoots() = default;

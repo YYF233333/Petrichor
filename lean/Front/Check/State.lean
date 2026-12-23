@@ -168,6 +168,8 @@ structure Trace where
   /-- The constant whose value it is part of, which nothing can change
   (§3.5.5). -/
   const  : Option DeclId := none
+  /-- It is the node at this path from `self` (§6.6.2 point 2). -/
+  node   : Option String := none
   deriving DecidableEq, Inhabited
 
 /-- What tests have shown of a path: the type it is read as, how many layers of `Option` of
@@ -324,7 +326,7 @@ abbrev Key.Val : Key → Type
   | .now k | .way _ _ k => k.Val
   | .ways _ => Nat
   | .locals => Array LocalDecl
-  | .named _ => Option LocalId
+  | .named _ => List LocalId
 
 /-! ## The state -/
 
@@ -485,7 +487,7 @@ def at_ (s : St) : (k : Key) → Known k.Val
   | .way w i k => match (s.to w)[i]? with | some e => e.flow.at_ k | none => unset
   | .ways w => .ok (s.to w).length
   | .locals => .ok (s.locals.map (·.decl))
-  | .named n => .ok ((s.names.getD n []).head?)
+  | .named n => .ok (s.names.getD n [])
 
 end St
 

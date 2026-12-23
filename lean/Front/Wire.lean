@@ -647,12 +647,12 @@ def global : Codec Global :=
     (by intro a; cases a <;> rfl) (by decide)
 
 def resource : Codec Resource :=
-  sum [⟨unit, fun _ => .missing⟩, ⟨classRef, .script⟩, ⟨option classRef, .scene⟩, ⟨word, .other⟩, ⟨unit, fun _ => .unknown⟩]
+  sum [⟨unit, fun _ => .missing⟩, ⟨classRef, .script⟩, ⟨option classRef, .scene⟩, ⟨word.pair (option classRef), fun (n, c) => .other n c⟩, ⟨unit, fun _ => .unknown⟩]
     (fun
       | .missing => ⟨0, ()⟩
       | .script c => ⟨1, c⟩
       | .scene c => ⟨2, c⟩
-      | .other n => ⟨3, n⟩
+      | .other n c => ⟨3, (n, c)⟩
       | .unknown => ⟨4, ()⟩)
     (by intro a; cases a <;> rfl) (by decide)
 
@@ -666,18 +666,22 @@ def nodes : Codec Nodes :=
 def counts : Codec Counts :=
   (nat.pair nat).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.classes, x.datas)) (fun _ => rfl)
 
+def savedValue : Codec SavedValue :=
+  (string.pair (constVal.pair bool)).iso (fun (a, b, c) => ⟨a, b, c⟩) (fun x => (x.name, x.value, x.own)) (fun _ => rfl)
+
 def savedObject : Codec SavedObject :=
-  ((option string).pair (nodeClass.pair ((option nat).pair ((option nat).pair (list (string.pair constVal)))))).iso
-    (fun (a, b, c, d, e) => ⟨a, b, c, d, e⟩) (fun x => (x.path, x.cls, x.parent, x.owner, x.given)) (fun _ => rfl)
+  ((option string).pair (nodeClass.pair ((option nat).pair ((option nat).pair (bool.pair (bool.pair (list savedValue))))))).iso
+    (fun (a, b, c, d, e, f, g) => ⟨a, b, c, d, e, f, g⟩)
+    (fun x => (x.path, x.cls, x.parent, x.owner, x.own, x.placed, x.given)) (fun _ => rfl)
 
 def savedConnection : Codec SavedConnection :=
-  (nat.pair (string.pair ((option nat).pair (string.pair (word.pair (nat.pair (list constVal))))))).iso
-    (fun (a, b, c, d, e, f, g) => ⟨a, b, c, d, e, f, g⟩)
-    (fun x => (x.source, x.signal, x.target, x.method, x.flags, x.unbinds, x.binds)) (fun _ => rfl)
+  (nat.pair (string.pair ((option nat).pair (string.pair (word.pair (nat.pair ((list constVal).pair bool))))))).iso
+    (fun (a, b, c, d, e, f, g, h) => ⟨a, b, c, d, e, f, g, h⟩)
+    (fun x => (x.source, x.signal, x.target, x.method, x.flags, x.unbinds, x.binds, x.own)) (fun _ => rfl)
 
 def savedUse : Codec SavedUse :=
-  ((option nat).pair (nameKind.pair (string.pair (list constVal)))).iso (fun (a, b, c, d) => ⟨a, b, c, d⟩)
-    (fun x => (x.target, x.kind, x.name, x.args)) (fun _ => rfl)
+  ((option nat).pair (nameKind.pair (string.pair ((list constVal).pair bool)))).iso (fun (a, b, c, d, e) => ⟨a, b, c, d, e⟩)
+    (fun x => (x.target, x.kind, x.name, x.args, x.own)) (fun _ => rfl)
 
 def savedRole : Codec SavedRole := enum [.entry, .used, .alone] (by intro b; cases b <;> decide) (by decide)
 

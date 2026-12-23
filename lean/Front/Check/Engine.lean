@@ -131,14 +131,16 @@ def receiver (c : Cx) (on : Option UInt32) : Judge St View :=
 
 /-- The name `x` alone means the autoload here: nothing nearer has that name. -/
 def means (c : Cx) (x : NameId) : Judge St Bool := do
-  if (← look (.named x)).isSome then return false
+  if !(← look (.named x)).isEmpty then return false
   for a in c.here.levels do
     if (← levelIn c.here x true a).1.isSome then return false
   return (← .fact (.global x)).any (· matches .autoload _)
 
-/-- The type of the node at `path`, seen from a receiver of the type `of`; `own`: it is the node
-that runs the code. A call puts the `?` of `get_node_or_null` around it. -/
-def nodeAt (c : Cx) (at_ : Place) (of : View) (own : Bool) (path : Option String) (maybe : Bool) (goal : Option View) : Judge St Ty := do
+/-- The type of the node at `path`, seen from a receiver of the type `of`. `from_`: the path to
+that from the node that runs the code, if it is known. A call puts the `?` of `get_node_or_null`
+around it. -/
+def nodeAt (c : Cx) (at_ : Place) (of : View) (from_ : Option String) (path : Option String) (maybe : Bool) (goal : Option View) :
+    Judge St Ty := do
   let some path := path | return nodeTy
   match goes path with
   | .parent => if maybe then return nodeTy else return (← relative .parent of).getD nodeTy
@@ -148,14 +150,18 @@ def nodeAt (c : Cx) (at_ : Place) (of : View) (own : Bool) (path : Option String
     let name ← .fact (.name x)
     if ← means c name then .report ⟨.rootPath name, .code at_, [.autoload name]⟩
     return t
-  | .near => if own then fromSelf c.Δ at_ of path maybe (asked goal) else fromOther of path
+  | .near => match from_ with
+    | some "" => fromSelf c.Δ at_ of path maybe (asked goal)
+    -- `$Head.get_node("Cam")` is `$Head/Cam`, but for a path that begins anew.
+    | some base => if (goes base) = .near then fromSelf c.Δ at_ c.view (base ++ "/" ++ path) maybe (asked goal) else fromOther of path
+    | none => fromOther of path
 
 /-- `$Path` and `%Unique`, which are `self.get_node(...)`. -/
 def written (c : Cx) (n : UInt32) (path : Option String) : Judge St ((t : View) × Form [nodeTy] t.ty) := do
   let some p := path | .stop (.syntax n)
   if !c.site.self then .refuse .noSelf (c.at_ n)
   if !(← below c.Δ c.view.ty nodeTy) then .refuse (.mismatch c.view.ty nodeTy) (c.at_ n)
-  let t ← nodeAt c (c.at_ n) c.view true (some p) false (← look (.goal n))
+  let t ← nodeAt c (c.at_ n) c.view (some "") (some p) false (← look (.goal n))
   return ⟨t.unnamed, Builtin.nodeAt _ p⟩
 
 /-! ## Resources (§6.6.3 point 2) -/
@@ -166,7 +172,7 @@ def held : Resource → Option Ty
   | .script _ => some (.cls (.engine Front.Word.Script) [])
   | .scene (some c) => some (.packedScene (.cls c []))
   | .scene none => some (.cls (.engine Front.Word.PackedScene) [])
-  | .other c => some (.cls (.engine c) [])
+  | .other c s => some (.cls (s.getD (.engine c)) [])
   | .unknown => some resourceTy
 
 /-- `path` from the folder of the file `within`, as a path in the project. One with another
@@ -218,15 +224,20 @@ def classNamed (name : String) (t : Ty) : Judge St (Option Ty) := do
   return if ← below [] found t then some found else none
 
 /-- What the project says of the call of `m`, which the class `k` of the engine declares, on a
-receiver of the type `of`. `own`: the receiver is the node that runs the code. -/
-def around (c : Cx) (n : UInt32) (k m : NameId) (f : HostFunc) (of : View) (own : Bool) (args : List Arg) :
+receiver of the type `of`, which is the node `on` before the dot, or else `self`. -/
+def around (c : Cx) (n : UInt32) (k m : NameId) (f : HostFunc) (of : View) (on : Option UInt32) (args : List Arg) :
     Judge St Builtin.Around := do
   let path := args.head?.bind Arg.text
   let at_ := c.at_ ((args.head?.map (·.node)).getD n)
   if k = Front.Word.Node then
+    let look_ (maybe : Bool) : Judge St Builtin.Around := do
+      let from_ ← (match on with
+        | some b => do return (← look (.trace b)).node
+        | none => pure (some "") : Judge St (Option String))
+      return { wanted := ← nodeAt c at_ of from_ path maybe (← look (.goal n)) }
     match m with
-    | Front.Word.get_node => return { wanted := ← nodeAt c at_ of own path false (← look (.goal n)) }
-    | Front.Word.get_node_or_null => return { wanted := ← nodeAt c at_ of own path true (← look (.goal n)) }
+    | Front.Word.get_node => return ← look_ false
+    | Front.Word.get_node_or_null => return ← look_ true
     | Front.Word.get_parent => return { wanted := ← relative .parent of }
     | Front.Word.duplicate =>
       -- Only with `DUPLICATE_SCRIPTS`, which the default has, does the copy get the script.
@@ -245,6 +256,16 @@ def around (c : Cx) (n : UInt32) (k m : NameId) (f : HostFunc) (of : View) (own 
   match f.filter.bind (args[·]?.bind Arg.text), f.result with
   | some name, .array t => return { wanted := ← classNamed name t.ty }
   | _, _ => return {}
+
+/-- `C.try_open(...)`, where `x` is not the name of the method `f` itself (`Names.static`). -/
+def tried (k x : NameId) (f : HostFunc) : Judge St (Option Builtin.Entry) := do
+  let some getter := f.error | return none
+  let some of := (← .fact (.text x)).dropPrefix? "try_" | return none
+  let error : Ty ← (do
+    match ← .fact (.hostMember (.cls (.engine k)) getter) with
+    | some (_, .method g) => return g.result.ty
+    | _ => return Builtin.errorTy)
+  return Builtin.Host.tried k (← .fact (.name of.toString)) f error
 
 /-! ## Properties -/
 
@@ -269,6 +290,27 @@ def property (k x : NameId) (t : View) (get : Option NameId) (index : Option Int
   | some (o, .method f) =>
     let above := match o with | some (.engine o) => o | _ => k
     return ((Builtin.Host.accessor above get { f with result := t } index []).map (⟨_, t, ·⟩)).getD byName
+  | _ => return byName
+
+/-- How a property of the engine is written, on an object of the type `on` with a value of the
+type `type`. -/
+structure Setter where
+  on   : Ty
+  type : View
+  form : Form [on, type.ty] .void
+
+/-- `obj.x = v`, where `x` takes a `t` through the method `set`. The caller has seen to it that the
+property can be written, for which `HostMember.prop` has no type otherwise. -/
+def setter (k x : NameId) (t : View) (set : Option NameId) (index : Option Int32) : Judge St Setter := do
+  let byName : Setter := ⟨_, t, Builtin.Host.writeByName (.cls (.engine k) []) (← .fact (.text x)) t.ty⟩
+  let some set := set | return byName
+  match ← .fact (.hostMember (.cls (.engine k)) set) with
+  | some (o, .method f) =>
+    let above := match o with | some (.engine o) => o | _ => k
+    -- What a setter gives back, nobody reads.
+    match Builtin.Host.accessor above set f index [t.ty] with
+    | some form => return ⟨_, t, .seq form .unit⟩
+    | none => return byName
   | _ => return byName
 
 end Check.Engine

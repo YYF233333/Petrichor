@@ -80,6 +80,13 @@ def snappedInt (l r : Builtin) : Option Entry := do
 def toInt (name : String) : Entry :=
   .plain [float] _ (of1 Library.intOfFloat (.row (Host.row (r := float) fun _ => .str `util name) (.cons (.arg 0) .nil)))
 
+/-- `is_instance_of(x, TYPE_INT)` and `is_instance_of(x, script)`, which only test (§3.1.3 point 2).
+With a type in the second place it is `x is T`, and shows something. -/
+def isInstance : List Entry :=
+  let script : Ty := .cls (.engine Front.Word.Script) []
+  [.plain [.variant, int] _ (of2 (core .eqInt) (of1 Library.variant_kind (.arg 0)) (.arg 1)),
+   .plain [.variant, script] _ (of2 Library.variant_has_script (.arg 0) (.arg 1))]
+
 /-- `is_instance_valid(x)`: false for `None`. Of a `Variant`, the engine tells. -/
 def isValid : Entry where
   vars := 1
@@ -113,6 +120,7 @@ def called (n : NameId) (given : Nat) (around : Around := {}) : List Entry :=
   | Front.Word.printt => [onAny given .void fun ts => (joined ts "\t").map (of1 Library.rt_print)]
   | Front.Word.prints => [onAny given .void fun ts => (joined ts " ").map (of1 Library.rt_print)]
   | Front.Word.is_instance_valid => [isValid]
+  | Front.Word.is_instance_of => isInstance
   | Front.Word.print_debug => [onAny given .void fun ts => (joined ts).map (of1 Library.rt_print_debug)]
   | Front.Word.print_stack => [.plain [] _ (.row Library.rt_print_stack .nil)]
   | Front.Word.get_stack => [.plain [] _ (.row Library.rt_stack .nil)]
@@ -305,13 +313,21 @@ def packedFrom (b : Builtin) : List Entry :=
     [.plain [.array (.builtin e)] _ (of1 (Library.packed_from_array · (.builtin b) (.builtin e)) (.arg 0)),
      .plain [.builtin .bareArray] _ (of1 (Library.packed_from_array · (.builtin b) .variant) (of1 asArray (.arg 0)))]
 
+/-- `T(v)` of a Variant: what it holds decides how it is converted (§3.1.2). No container and
+no handle of the engine is made this way. -/
+def fromVariant (b : Builtin) : List Entry :=
+  let there : Bool := match b with
+    | .bareArray | .bareDict | .bareCallable | .bareSignal | .rid => false
+    | b => b.elem?.isNone
+  if there then [{ Entry.plain [.variant] _ (of1 (Library.variant_construct · (.builtin b)) (.arg 0)) with exact := true }] else []
+
 /-- `T(...)` for a type that the language makes itself. -/
 def explicit (t : Ty) : List Entry :=
   match t with
   | .variant => [encoded .variant Library.value_encode]
   | .builtin .bareArray => [encoded _ Library.value_encode_array]
   | .builtin .bareDict => [encoded _ Library.value_encode_dict]
-  | .builtin b => written t ++ Table.explicit b ++ packedFrom b
+  | .builtin b => written t ++ Table.explicit b ++ packedFrom b ++ fromVariant b
   -- One without fields. The engine's take any number, a script's only those of its cases.
   | .enum_ (.engine o n) [] => [.plain [int] (.enum_ (.engine o n) []) (.openEnum (.arg 0))]
   | .enum_ (.script _) _ => [.plain [int] t (of1 (Library.enum_of · t) (.arg 0))]
