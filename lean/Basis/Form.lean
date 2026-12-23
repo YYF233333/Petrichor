@@ -110,14 +110,21 @@ initialize mets : SimplePersistentEnvExtension Met (Array Met) ←
 /-- Lake builds this library again when the file changes (`needs` in lakefile.toml). -/
 def answersPath : System.FilePath := "Basis" / "godot-4.8.json"
 
-initialize answersRead : IO.Ref (Option (Std.HashMap String String)) ← IO.mkRef none
+/-- An answer, and what Godot printed with it: when it loaded the script, and when that ran. -/
+structure Answer where
+  out : String
+  said : String
 
-def answers : IO (Std.HashMap String String) := do
+initialize answersRead : IO.Ref (Option (Std.HashMap String Answer)) ← IO.mkRef none
+
+def answers : IO (Std.HashMap String Answer) := do
   if let some m ← answersRead.get then return m
   let text ← IO.FS.readFile answersPath
-  let read : Except String (Std.HashMap String String) := do
+  let read : Except String (Std.HashMap String Answer) := do
     let all ← (← (← Json.parse text).getObjVal? "answers").getObj?
-    all.foldlM (init := {}) fun m code answer => return m.insert code (← (← answer.getArrVal? 0).getStr?)
+    all.foldlM (init := {}) fun m code answer => do
+      let part (i : Nat) : Except String String := do (← answer.getArrVal? i).getStr?
+      return m.insert code ⟨← part 0, " | ".intercalate ([← part 1, ← part 2].filter (· ≠ ""))⟩
   let m ← IO.ofExcept read
   answersRead.set (some m)
   return m
@@ -125,41 +132,59 @@ def answers : IO (Std.HashMap String String) := do
 /-- With this variable of the environment, `asked` writes its questions to the file that it names. -/
 def asking : IO (Option String) := IO.getEnv "BASIS_ASK"
 
-def check (asked : List (Question × String)) : CommandElabM Unit := do
+/-- Godot gives these answers, and prints what stands behind them: words of its message, or nothing. So a script that is refused or stops
+says which error it is about, and one that goes on after an error says so. -/
+def check (asked : List (Question × String × String)) : CommandElabM Unit := do
   if let some path ← asking then
     let h ← IO.FS.Handle.mk path .append
-    for (q, _) in asked do h.putStrLn (Json.str q.code).compress
+    for (q, _, _) in asked do h.putStrLn (Json.str q.code).compress
     return
   let known ← answers
-  for (q, out) in asked do
+  for (q, out, words) in asked do
     match known[q.code]? with
     | none => throwError "Godot has not been asked this (tools/ask_godot.py):\n{q.code}"
-    | some k => unless k == out do throwError "Godot gives \"{k}\" and not \"{out}\" for:\n{q.code}"
+    | some k =>
+      unless k.out == out do throwError "Godot gives \"{k.out}\" and not \"{out}\" for:\n{q.code}"
+      if words == "" && k.said != "" then throwError "Godot also prints \"{k.said}\", and no `saying` expects it, for:\n{q.code}"
+      unless words == "" || (k.said.splitOn words).length > 1 do throwError "Godot prints \"{k.said}\" and not \"{words}\" for:\n{q.code}"
 
-def scriptsOf (asked : List (Question × String)) : Array (Nat × String) :=
-  asked.toArray.filterMap fun | (.script n _, out) => some (n, out) | _ => none
+def scriptsOf (asked : List (Question × String × String)) : Array (Nat × String) :=
+  asked.toArray.filterMap fun | (.script n _, out, _) => some (n, out) | _ => none
 
-def evalAsked (e : Term) : CommandElabM (List (Question × String)) := liftTermElabM do
-  let type ← elabType (← `(List (Question × String)))
+def evalAsked (e : Term) : CommandElabM (List (Question × String × String)) := liftTermElabM do
+  let type ← elabType (← `(List (Question × String × String)))
   let e ← elabTermEnsuringType e type
   synthesizeSyntheticMVarsNoPostponing
-  unsafe evalExpr (List (Question × String)) type (← instantiateMVars e)
+  unsafe evalExpr (List (Question × String × String)) type (← instantiateMVars e)
 
-/-- `asked Name : code => out`: the engine answers `out` to the script `code`. -/
-elab doc:(docComment)? "asked " id:ident " : " code:term:max " => " out:term : command => do
+/-- What Godot prints with an answer. -/
+syntax sayingWords := " saying " term
+syntax upstreamWords := &" upstream " str
+
+def wordsOf : Option (TSyntax ``sayingWords) → CommandElabM Term
+  | some s => match s with
+    | `(sayingWords| saying $t) => return t
+    | _ => throwUnsupportedSyntax
+  | none => `("")
+
+/-- `asked Name : code => out saying words`: the engine answers `out` to the script `code` and prints `words`, with the line in the script
+before them. Where it prints nothing, `saying` is left out. -/
+elab doc:(docComment)? "asked " id:ident " : " code:term:max " => " out:term said:(sayingWords)? : command => do
+  let words ← wordsOf said
   let number := (hash ((← getCurrNamespace) ++ id.getId).toString).toNat
   let q ← `(Question.script $(Syntax.mkNumLit (toString number)) $code)
-  let told ← evalAsked (← `([($q, $out)]))
+  let told ← evalAsked (← `([($q, $out, $words)]))
   check told
   let gives := mkIdent `gives
   elabCommand (← `($[$doc]? structure $id ($gives : Question → String) : Prop where
     $(mkIdent `says):ident : $gives $q = $out))
   modifyEnv (premises.addEntry · ⟨(← getCurrNamespace) ++ id.getId, false, scriptsOf told⟩)
 
-/-- `asked Name : (x ∈ all) question => out`: the engine answers `out` to `question` for each `x`. A `question` that is a script
+/-- `asked Name : (x ∈ all) question => out saying words`: the engine answers `out` to `question` for each `x`. A `question` that is a script
 needs a number for each `x` that no other script has. -/
-elab doc:(docComment)? "asked " id:ident " : " "(" x:ident " ∈ " all:term ") " q:term:max " => " out:term : command => do
-  let told ← evalAsked (← `(List.map (fun $x => ($q, $out)) $all))
+elab doc:(docComment)? "asked " id:ident " : " "(" x:ident " ∈ " all:term ") " q:term:max " => " out:term said:(sayingWords)? : command => do
+  let words ← wordsOf said
+  let told ← evalAsked (← `(List.map (fun $x => ($q, $out, $words)) $all))
   check told
   let gives := mkIdent `gives
   elabCommand (← `($[$doc]? structure $id ($gives : Question → String) : Prop where
@@ -167,7 +192,7 @@ elab doc:(docComment)? "asked " id:ident " : " "(" x:ident " ∈ " all:term ") "
   modifyEnv (premises.addEntry · ⟨(← getCurrNamespace) ++ id.getId, false, scriptsOf told⟩)
 
 /-- `suppose Name (gives) tried trials : statement`: a premise for more values than the engine can be asked about. The
-answers to `trials`, a list of questions with what they gave, stand behind it. -/
+answers to `trials`, a list of questions with what they gave and printed, stand behind it. -/
 elab doc:(docComment)? "suppose " id:ident "(" g:ident ")" " tried " trials:term:max " : " says:term : command => do
   check (← evalAsked trials)
   elabCommand (← `($[$doc]? structure $id ($g : Question → String) : Prop where $(mkIdent `says):ident : $says))
@@ -175,7 +200,7 @@ elab doc:(docComment)? "suppose " id:ident "(" g:ident ")" " tried " trials:term
 
 /-- `behavior Name "a rule of Godot" shown by P… open "what is not asked" upstream "what is said there"`: the rule for which the answers `P`
 stand. It is written for a user of GDScript. -/
-elab "behavior " id:ident law:str &" shown " &"by " ps:ident+ " open " left:str said:(&" upstream " str)? : command => do
+elab "behavior " id:ident law:str &" shown " &"by " ps:ident+ " open " left:str said:(upstreamWords)? : command => do
   let known := premises.getState (← getEnv)
   let mut shown := #[]
   for p in ps do
@@ -183,7 +208,9 @@ elab "behavior " id:ident law:str &" shown " &"by " ps:ident+ " open " left:str 
     unless known.any (·.name == n) do throwErrorAt p "{n} is no answer of Godot"
     shown := shown.push n
   let upstream := match said with
-    | some s => (s.raw[1].isStrLit?).getD ""
+    | some s => match s with
+      | `(upstreamWords| upstream $text) => text.getString
+      | _ => ""
     | none => ""
   modifyEnv (behaviors.addEntry · ⟨id.getId, law.getString, shown, left.getString, upstream⟩)
 

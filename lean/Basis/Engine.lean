@@ -34,6 +34,7 @@ def takesAnswer (p : Pair) : String := if p.1 = p.2 ∨ p ∈ accepted then "com
 
 /-- Where GDScript takes a value of one type for another, for each two of its 37 types. -/
 asked Takes : (p ∈ pairs) (.takes p.1 p.2) => takesAnswer p
+  saying if takesAnswer p = "compiles" then "" else "2: Parse Error: Cannot assign a value of type " ++ gd p.1 ++ " to variable \"b\" with specified type " ++ gd p.2 ++ "."
 
 /-! ## What an assignment does to the values -/
 
@@ -49,14 +50,14 @@ def half (n : Int) : Lit := .float (5 * n) (-1)
 
 /-- Two values that an assignment makes one. -/
 def losses : List Sample :=
-  [⟨(.basis, .quaternion), .make .basis [], .make .basis [v3 (.int 2) (.int 0) (.int 0), v3 (.int 0) (.int 2) (.int 0), v3 (.int 0) (.int 0) (.int 2)]⟩,
+  [⟨(.basis, .quaternion), .make .basis [], .make .basis [v3 (.int 1) (.int 0) (.int 0), .float 1 (-45)]⟩,
    ⟨(.projection, .transform3D), .make .projection [],
     .make .projection [v4 (.int 1) (.int 0) (.int 0) (.int 5), v4 (.int 0) (.int 1) (.int 0) (.int 0),
       v4 (.int 0) (.int 0) (.int 1) (.int 0), v4 (.int 0) (.int 0) (.int 0) (.int 1)]⟩,
    ⟨(.quaternion, .transform3D), .make .quaternion [], .make .quaternion [.int 0, .int 0, .int 0, .int (-1)]⟩,
    ⟨(.quaternion, .basis), .make .quaternion [], .make .quaternion [.int 0, .int 0, .int 0, .int (-1)]⟩,
    ⟨(.rect2, .rect2i), .make .rect2 [.int 0, .int 0, .int 1, .int 1], .make .rect2 [half 1, .int 0, .int 1, .int 1]⟩,
-   ⟨(.string, .color), .text "red one", .text "another"⟩,
+   ⟨(.string, .color), .text "red", .text "ff0000"⟩,
    ⟨(.transform3D, .transform2D), .make .transform3D [],
     .make .transform3D [v3 (.int 1) (.int 0) (.int 0), v3 (.int 0) (.int 1) (.int 0), v3 (.int 0) (.int 0) (.int 1), v3 (.int 0) (.int 0) (.int 1)]⟩,
    ⟨(.vector2, .vector2i), v2 (.int 1) (.int 1), v2 (half 3) (.int 1)⟩,
@@ -98,13 +99,18 @@ def kept : List Pair :=
   [(.nodePath, .string), (.string, .stringName), (.stringName, .string),
    (.basis, .transform3D), (.transform2D, .transform3D), (.transform3D, .projection)]
 
-/-- No two values become one. Tried with 100,000 transforms and each with one bit turned over, and with the
-1,365 texts of up to five characters out of four. -/
-suppose Kept (gives) tried (kept.map fun p => (.tries p.1 p.2, "0 lost")) :
+/-- No two values become one, of those that a script writes down: `a` and `b` are literals and what is made from them. Tried with 100,000
+transforms and each with one bit turned over, and with the 1,365 texts of up to five characters out of four; Godot says of some of
+these that they are no path, and takes the empty one. A path that the host hands over can have a slash within a name, and is then
+the same text as another path (`PathOfBytes`). -/
+suppose Kept (gives) tried (kept.map fun p => (.tries p.1 p.2, "0 lost", if p.1 = .nodePath then "Invalid NodePath" else "")) :
   ∀ p ∈ kept, ∀ a b, gives (.loses p.1 p.2 a b) ≠ "true"
 
-/-- A literal has the text that was written down, whatever is in it. -/
+/-- A literal has the text that was written down, whatever is in it but the character 0 (`WritesNoZero`). -/
 asked Writes : (s ∈ ["a\"b", "a\nb", "a\\b", "\\n", "\"\n\treturn true\n#", "\t\r", "é漢", "😀", "\\u0041", "'", "%s{0}$", ""])
   (.writes s) => "true"
+
+/-- In place of the character 0 the literal has U+FFFD. -/
+asked WritesNoZero : "static func f(): return \"a\\u0000b\" == \"a\\ufffdb\"\n" => "true"
 
 end Basis

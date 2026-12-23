@@ -16,13 +16,15 @@ clause "3.1.1" "a75873a30134"
 | "变量初始化、赋值" : principle "4.61" "one rule for every place that has a type"
 | "（**不搜索多步隐式转换链**" : follows no_chain from "4.231"
 | "静态结果为 `void`" : fact NothingAlone
+| "如 `-> void` 调用" : principle "2.31" "the type says that there is no value, and `null` would be one" unlike AwaitNothing
 | "**严禁作为变量初值" : fact NothingToVariable NothingToArgument NothingToItem
-| "`return expr` 操作数" : fact NothingToReturn
+| "`return expr` 操作数" : fact NothingToReturn NothingToValue unlike NothingFromNothing
 | "或参与 `common(G)`" : follows void_converts from "3"
 
 clause "3.1.1.1" "de4624bf6036"
 | "**保值上转**" : follows keeps_derived from "3" "4.22"
 | "直接保留原值" : fact UpKeepsObject UpDoesNotLook
+| "不探活对象" : principle "7.112" "a reference stays what it was when its object is gone" unlike UpLooksAtArgument UpLooksAtField
 
 clause "3.1.1.2" "27602545de23"
 | "**拓宽与文本互转**" : names
@@ -96,9 +98,10 @@ clause "3.1.1.5" "378599fe0d55"
 | "`T? → Variant` 仅在" : follows nullable_crosses from "7.131"
 | "故 `Variant?` 不可" : follows variant_does_not from "7.131"
 | "交给裸 `Array`、" : fact ArrayToBare ArrayShared
+| "只接受各自对应的" : principle "7.131" "`Array` of a packed one is another array" unlike Copies
 | "例如整数不能" : fact IntToArray
 | "含用户结构体的" : principle "7.131" "each item would have to be encoded, into another array"
-| "没有原生表示的 `Array[int?]`" : fact NullToTyped
+| "没有原生表示的 `Array[int?]`" : principle "7.22" "said there: what has no form at the host does not cross by itself"
 
 clause "3.1.2a" "4e78517bf491"
 | "`T(e)`：" : fact IntOf
@@ -118,16 +121,16 @@ clause "3.1.2b" "1d4c543d21ef"
 
 clause "3.1.2c" "ca74dc936308"
 | "`T(v)` 的 `v`" : fact IntOfVariant
-| "`T` 为 `int`、" : fact IntOfVariant
+| "`T` 为 `int`、" : fact IntOfVariant OfVariant
 | "没有相应构造就报" : fact IntOfNull IntOfVector
 
 clause "3.1.2d" "5d4a26695b45"
-| "**换容器种类**" : fact ArrayOfPacked
-| "各项依次放进" : fact ArrayOfPacked
+| "**换容器种类**" : fact ArrayOfPacked PackedOfArray
+| "各项依次放进" : fact ArrayOfPacked PackedOfArray
 
 clause "3.1.2e" "9e159dd82869"
-| "**数据编码**" : principle "7.22" "what has no form at the host does not cross by itself, so it is written"
-| "编码不换容器种类" : fact PackedInVariant
+| "**数据编码**" : principle "7.22" "what has no form at the host does not cross by itself, so it is written" unlike VariantNotCalled
+| "编码不换容器种类" : principle "4.61" "it is the value that the assignment would put there (`PackedInVariant`)"
 
 clause "3.1.2f" "84b6dd825c34"
 | "`Array(e)` 属于" : worded "go by what is in it when the program runs, for every `e`" "func f(xs: Array[int?]) -> Array:\n\treturn Array(xs)"
@@ -140,17 +143,19 @@ clause "3.1.3" "32bcb1df9393"
 | "视图测试与安全转型" : pending "`func f(v: Variant) -> bool: return v is int?` would be true for `null` and for an int"
 | "或带有类或接口上界" : follows below_derived from "3"
 | "后者按本次代入的类型" : principle "3.32" "the type put in is known where the call is"
-| "（`is not` 为" : fact IsByKind
-| "当第二参数为运行期" : fact IsInstanceOf
+| "（`is not` 为" : fact IsNot
+| "`is_instance_of(v, T)` 当" : principle "4.61" "one question, whichever way it is written" unlike InstanceOfName InstanceOfNever
+| "当第二参数为运行期" : fact IsInstanceOf InstanceOfScript unlike InstanceOfScriptFreed
 | "其中 `TYPE_*`" : fact KindOfFreed
 | "检测宿主对象当前" : fact KindOfFreed
 | "| 源类型 `S`" : names
 
 clause "3.1.3a" "4fd3839f3632"
 | "| `S` 无可空外层" : follows keeps_derived from "3"
-| "恒为 `true`" : fact IsSure
-| "（不探活）" : principle "7.112" "a reference stays what it was when its object is gone" unlike IsOnFreed
+| "恒为 `true`" : follows keeps_derived from "3" unlike SureUntilUnscripted
+| "（不探活）" : principle "7.112" "a reference stays what it was when its object is gone" unlike SureOfFreed
 | "| 类型为 **`T`**" : follows cast_type from "3"
+| "原样保留句柄" : principle "7.112" "the same" unlike AsOfFreed
 
 clause "3.1.3b" "bfaba1abc82c"
 | "| `S` 含一层" : fact IsNullFalse
@@ -160,16 +165,16 @@ clause "3.1.3b" "bfaba1abc82c"
 
 clause "3.1.3c" "1fc972afb70b"
 | "| 需动态获取新视图" : fact IsByClass IsByKind
-| "| 类型为 **`T?`**" : follows cast_type no_value_need from "3" "7.111" unlike IsByClass
-| "普通不符（" : principle "7.111" "what is not there is `None`"
+| "| 类型为 **`T?`**" : follows cast_type no_value_need from "3" "7.111"
+| "普通不符（" : principle "7.111" "what is not there is `None`" unlike IsOnFreed AsOnOther
 
 clause "3.1.3.1" "bfeed59e600f"
-| "**无视图关系报编译错误**" : fact IsNeverValue IsNeverNumber IsNeverClass AsNeverClass
+| "**无视图关系报编译错误**" : pending "Godot refuses it today (`IsNeverValue`, `IsNeverClass`), and two pull requests make it `false` or a warning (godot#125966, godot#83559). Refused, no code changes its meaning whichever way that goes. The lead has decided so, and principle A1.3 will say it"
 | "`is` / `as` 不做数值舍入" : principle "2.1" "to see a value under another type and to make another value vary apart, and `T(x)` is there for the second" unlike AsConverts
 | "整数转用户枚举" : principle "2.1" "the same, and `E(n)` makes it" unlike NumberAsEnum
 | "或容器逐项复制" : principle "2.1" "the same, and `Array(p)` makes it" unlike AsCopies
 | "`Variant` 只能直接" : principle "2.1" "what is in it is looked at and not made over. The migration has to write `float(v)` for `v as float`" unlike AsInVariant
-| "已定型可写容器" : follows array_fixed dict_fixed from "3"
+| "已定型可写容器" : follows array_fixed dict_fixed from "3" unlike AsLeavesLabel
 | "对对象与接口" : follows bases_derived from "3"
 | "允许试探不要求" : principle "4.22" "what the test means is settled without such a class: it gives false"
 
@@ -181,6 +186,7 @@ clause "3.1.3.1a" "20c8eb6f3044"
 clause "3.1.3.1b" "358fed0dbc3a"
 | "**同名要求**" : principle "3" "one object has one member for a name, so both must be content with it. That the text finds every such pair and no other is shown only for bases (`bases_derived`) and for a type below the other (`Types.compatible_of_sub`)"
 | "引擎原生类不提同名要求" : fact ScriptOnDerivedIs
+| "脚本成员与原生成员" : principle "3" "`b: Button` says that `b.text` is a String" unlike MemberOfScript
 | "例如 `class MyCtrl" : follows bases_derived from "3" "4.22" unlike ScriptOnDerived
 | "比较时计入继承项" : principle "3" "the object has it, wherever it is declared"
 | "种类不同则互斥" : principle "3" "one name is a method or a field"
@@ -220,10 +226,10 @@ clause "3.1.3.1e" "3e30a1e23db7"
 
 clause "3.1.3.2" "64c868e073e3"
 | "**原生类与脚本绑定分离**" : fact ScriptOnDerivedIs
-| "例如 `class MyCtrl" : follows bases_derived from "3" "4.22" unlike ScriptOnDerived
+| "例如 `class MyCtrl" : follows bases_derived from "3" "4.22" unlike AsOnDerived
 
 clause "3.1.3.2a" "ba90a39965f6"
-| "从已持有的脚本/接口引用" : worded "go by the script that the object has now" "func f(x: Damageable) -> bool:\n\treturn x is Enemy"
+| "从已持有的脚本/接口引用" : worded "go by the script that the object has now" "func f(x: Damageable) -> bool:\n\treturn x is Enemy" unlike BoundAgain
 
 clause "3.1.3.2b" "9127f19e36b1"
 | "从原生对象类型" : principle "3.24" "nothing is known of the script, so it is looked at now"
@@ -242,8 +248,8 @@ clause "3.1.3.3b" "9145f1473129"
 | "不得凭存储身份" : principle "2.22" "the same storage is not the same type"
 
 clause "3.1.3.3c" "f525ebd0820b"
-| "从裸 `Array` /" : fact LabelNeeded LabelShows
-| "或由实际原生定型" : fact LabelExact
+| "从裸 `Array` /" : principle "3" "a view with a type promises what is in it" unlike AsLeavesLabel
+| "或由实际原生定型" : fact LabelNeeded LabelShows LabelExact
 | "两种情形均须当场" : principle "3.24" "what is in it now is known only by looking"
 
 clause "3.1.3.3d" "40071c7456c2"
@@ -253,13 +259,14 @@ clause "3.1.3.3d" "40071c7456c2"
 | "仅凭外层的数组标签" : fact LabelOneLevel
 
 clause "3.1.3.3e" "7a0d2dc837d0"
-| "例如从 `v: Variant`" : fact LabelHoldsNull LabelExact
+| "例如从 `v: Variant`" : fact LabelExact
+| "非空要求与对象存活" : principle "3" "the label says nothing of either" unlike LabelHoldsNull
 | "若数组含 `NIL`" : follows no_value_need from "3"
 | "已取到 `Array[Node]`" : principle "7.32" "others can write into it, so each read is checked"
 
 clause "3.1.3.3f" "7b617ba52c76"
 | "通用标签满足" : follows array_fixed from "3" unlike LabelVariant
-| "`Array[int?]` 与" : fact NullToTyped
+| "`Array[int?]` 与" : principle "3" "a label for whole numbers has no room for `null` (`NullAmongInts`), and an array without one promises no numbers (`NullInBare`)"
 | "需要时改用" : names
 
 clause "3.1.3.3g" "28fe3d90efcb"

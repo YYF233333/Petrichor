@@ -10,8 +10,11 @@ nothing is written, so another version can be asked to see what depends on it.
 
 A question is a script. Its answer is `refused` if it does not compile,
 `compiles` if it does and has no `f()`, `fails` if its `f()` stops with an
-error, and otherwise what `f()` gives. Whatever error Godot printed stands
-behind the answer, for a reader; no premise uses it.
+error, and otherwise what `f()` gives. Behind the answer stands what Godot
+printed when it loaded the script, and then what it printed when `f()` ran, each
+message with its line in the script. A premise has to say which message it
+expects (`saying`), so a script that is refused for another reason than the one
+it is about does not pass, and neither does one that runs into an error on its way.
 """
 
 import json
@@ -27,8 +30,10 @@ ANSWERS = LEAN / "Basis" / "godot-4.8.json"
 RUN = '''extends SceneTree
 class Ear extends Logger:
 	var heard := PackedStringArray()
-	func _log_error(_function: String, _file: String, _line: int, code: String, rationale: String, _editor: bool, _type: int, _traces: Array[ScriptBacktrace]) -> void:
-		heard.append(rationale if rationale else code)
+	func _log_error(_function: String, _file: String, line: int, code: String, rationale: String, _editor: bool, type: int, traces: Array[ScriptBacktrace]) -> void:
+		if type != Logger.ERROR_TYPE_SCRIPT:
+			line = traces[0].get_frame_line(0) if traces and traces[0].get_frame_count() else 0
+		heard.append("%d: %s" % [line, rationale if rationale else code])
 func _init() -> void:
 	var ear := Ear.new()
 	OS.add_logger(ear)
@@ -38,13 +43,16 @@ func _init() -> void:
 		var s := GDScript.new()
 		s.source_code = code
 		var answer := "refused"
+		var loading := ""
 		if s.reload() == OK:
 			answer = "compiles"
 			if code.contains("static func f()"):
+				loading = " | ".join(ear.heard)
 				ear.heard.clear()
 				var got: Variant = s.call("f")
 				answer = "fails" if got == null and ear.heard else str(got)
-		out[code] = [answer, " | ".join(ear.heard)]
+		var last := " | ".join(ear.heard)
+		out[code] = [answer, loading, last] if code.contains("static func f()") and answer != "refused" else [answer, last, ""]
 	OS.remove_logger(ear)
 	var file := FileAccess.open("res://answers.json", FileAccess.WRITE)
 	file.store_string(JSON.stringify({"engine": Engine.get_version_info().string, "answers": out}, "\\t", false))
@@ -85,8 +93,8 @@ def main(arguments):
     differ = {c: (old["answers"].get(c, ["not asked"])[0], a) for c, a in new["answers"].items() if old["answers"].get(c, [None])[0] != a[0]}
     gone = [c for c in old["answers"] if c not in new["answers"]]
     print(f"{new['engine']} answered {len(new['answers'])} questions; {len(differ)} differ from {old['engine'] or 'nothing'}, {len(gone)} are no longer asked")
-    for code, (was, (now, said)) in list(differ.items())[:200 if len(arguments) == 1 else 0]:
-        print(f"\n{code.rstrip()}\n  was {was}, now {now}" + (f": {said[:300]}" if said else ""))
+    for code, (was, (now, *said)) in list(differ.items())[:200 if len(arguments) == 1 else 0]:
+        print(f"\n{code.rstrip()}\n  was {was}, now {now}" + (f": {' | '.join(said)[:300]}" if any(said) else ""))
     if arguments[1:]:
         lines = [json.dumps(c, ensure_ascii=False) + ": " + json.dumps(a, ensure_ascii=False) for c, a in new["answers"].items()]
         text = '{"engine": ' + json.dumps(new["engine"]) + ', "answers": {\n' + ",\n".join(lines) + "\n}}\n"

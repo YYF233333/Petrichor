@@ -15,7 +15,7 @@ asked NameKeyBare : (keyKind ": Dictionary =" "{a = 1}") => "StringName"
 asked NameKeyVariant : (keyKind ": Variant =" "{a = 1}") => "StringName"
 asked NameKeyOfVariants : (keyKind ": Dictionary[Variant, int] =" "{a = 1}") => "StringName"
 /-- No `StringName` becomes a `NodePath`: the engine prints an error, and the dictionary stays empty. -/
-asked NameKeyPath : (keyKind ": Dictionary[NodePath, int] =" "{a = 1}") => "fails"
+asked NameKeyPath : (keyKind ": Dictionary[NodePath, int] =" "{a = 1}") => "fails" saying "2: Attempted to set a variable of type 'StringName' into a TypedDictionary.Key of incompatible type 'NodePath'."
 asked TextKeyPath : (keyKind ": Dictionary[NodePath, int] =" "{\"a\": 1}") => "NodePath"
 asked NameKeyArgument : "static func g(d: Dictionary[String, int]): return type_string(typeof(d.keys()[0]))\nstatic func f(): return g({a = 1})\n" => "String"
 /-- What is quoted before `:` is a text. -/
