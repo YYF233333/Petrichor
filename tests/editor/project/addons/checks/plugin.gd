@@ -38,7 +38,7 @@ func _write_reports() -> void:
 func _run() -> void:
 	await scanned()
 	EditorInterface.set_main_screen_editor("Script")
-	for test: Callable in [names, typing, other_files, colors, formatting, large, saving]:
+	for test: Callable in [names, typing, other_files, colors, formatting, late, behind, saving]:
 		await test.call()
 	print("%d failures" % failures)
 	get_tree().quit(int(failures > 0))
@@ -154,21 +154,49 @@ func formatting() -> void:
 	await shown(code)
 
 
-# A script whose check takes longer than the editor waits.
-func large() -> void:
+func frames(count: int) -> void:
+	for i in count:
+		await get_tree().process_frame
+
+
+# A check that takes longer than the editor waits. The answer comes while somebody asks who
+# shows no errors: the list of members, right after each validation
+# (editor/script/script_text_editor.cpp:177; 6b1d992).
+func late() -> void:
 	var code := await open("res://enemy.pet")
 	var text := code.text
-	var lines := PackedStringArray([text])
-	for i in 8000:
-		lines.append("\nfunc f%d(at: Vector2) -> Vector2:\n\treturn at" % i)
-	code.text = "\n".join(lines) + "\n\nvar other: Enmy?\n"
+	PetExecTest.hold_checks(true)
+	code.text = text + "\nvar other: int = (\n"
+	code.get_parent().emit_signal("validate_script")
+	check(message(code).contains("never closed"), "what the parser finds does not wait: %s" % message(code))
+	code.text = text + "\nvar other: Enmy?\n"
 	var begun := Time.get_ticks_msec()
 	code.get_parent().emit_signal("validate_script")
 	var waited := Time.get_ticks_msec() - begun
-	check(not message(code), "the editor waited %d ms, and has nothing yet: %s" % [waited, message(code)])
-	while not message(code) and Time.get_ticks_msec() - begun < 20000:
-		await get_tree().process_frame
-	check(message(code).contains("Enmy"), "after %d ms it shows the error by itself: %s" % [Time.get_ticks_msec() - begun, message(code)])
+	check(waited < 2000 and not message(code), "the editor goes on after %d ms, with nothing yet: %s" % [waited, message(code)])
+	PetExecTest.hold_checks(false)
+	EditorInterface.get_script_editor().get_current_editor().emit_signal("_validation_updated")
+	await frames(10)
+	check(message(code).contains("Enmy"), "the error is shown by itself, though the list of members asked first: %s" % message(code))
+	code.text = text
+	await check_shown(code, "", "the text before")
+
+
+# The answer comes while another script is in front.
+func behind() -> void:
+	var code := await open("res://enemy.pet")
+	var text := code.text
+	PetExecTest.hold_checks(true)
+	code.text = text + "\nvar other: Enmy?\n"
+	code.get_parent().emit_signal("validate_script")
+	check(not message(code), "nothing yet: %s" % message(code))
+	await open("res://player.pet")
+	PetExecTest.hold_checks(false)
+	await frames(10)
+	check(EditorInterface.get_script_editor().get_current_script().resource_path == "res://player.pet", "another script is in front")
+	await open("res://enemy.pet")
+	await frames(10)
+	check(message(code).contains("Enmy"), "the error is shown when the script is in front again: %s" % message(code))
 	code.text = text
 	await check_shown(code, "", "the text before")
 

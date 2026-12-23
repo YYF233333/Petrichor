@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <chrono>
 #include <set>
+#include <thread>
 
 using namespace godot;
 
@@ -168,6 +169,17 @@ CodeEdit *shown(const String &p_path) {
 	return current ? Object::cast_to<CodeEdit>(current->get_base_editor()) : nullptr;
 }
 
+// Empty for a check that has its reports.
+std::string why_not_done(const front::Ended &p_ended) {
+	if (const front::Failed *failed = std::get_if<front::Failed>(&p_ended)) {
+		return failed->why.empty() ? "no reason given" : failed->why;
+	}
+	if (const front::Needs *needs = std::get_if<front::Needs>(&p_ended)) {
+		return "it needs something from the engine that nobody reads yet (" + std::to_string(needs->inputs.size()) + ")";
+	}
+	return std::holds_alternative<front::Done>(p_ended) ? "" : "it was stopped";
+}
+
 Dictionary at(const base::Location &p_location, const syntax::ParsedFile &p_file) {
 	const base::SourcePosition position = p_file.lines.position(p_file.text().text(), p_location.span.begin);
 	Dictionary place;
@@ -283,8 +295,8 @@ std::shared_ptr<const EditorProject::Snapshot> EditorProject::editor_view() {
 Dictionary EditorProject::validate(const String &p_path, const String &p_text) {
 	const std::string path = utf8_of(p_path);
 	const base::FileId file = project_.tables().paths.intern(path);
-	Open &open = open_[path];
 	const Text text = base::SourceText::make(utf8_of(p_text));
+	Open &open = open_[path];
 	if (!open.text || !text || open.text->fingerprint() != text->fingerprint()) {
 		open.text = text;
 		view_.reset();
@@ -299,10 +311,9 @@ Dictionary EditorProject::validate(const String &p_path, const String &p_text) {
 	}
 	const front::Ended *ended = open.check.ticket.wait_for(std::chrono::milliseconds(PATIENCE));
 	open.late = !ended;
-	if (ended && std::holds_alternative<front::Done>(*ended)) {
+	const std::string defect = ended ? why_not_done(*ended) : std::string();
+	if (ended && defect.empty()) {
 		open.last = open.check.found;
-	} else if (const front::Failed *failed = ended ? std::get_if<front::Failed>(ended) : nullptr) {
-		UtilityFunctions::push_error(vformat("Petrichor could not check %s: %s", p_path, godot_string(failed->why)));
 	}
 
 	Dictionary result;
@@ -315,6 +326,14 @@ Dictionary EditorProject::validate(const String &p_path, const String &p_text) {
 		error["column"] = 1;
 		error["path"] = p_path;
 		error["message"] = "The script is too long.";
+		errors.push_back(error);
+	} else if (!defect.empty()) {
+		valid = false;
+		Dictionary error;
+		error["line"] = 1;
+		error["column"] = 1;
+		error["path"] = p_path;
+		error["message"] = "This is a defect of the compiler, not of your code: it could not check the script: " + godot_string(defect);
 		errors.push_back(error);
 	}
 	const auto show = [&](const base::Diagnostic &p_report, const syntax::ParsedFile &p_file) {
@@ -336,7 +355,7 @@ Dictionary EditorProject::validate(const String &p_path, const String &p_text) {
 	if (open.last) {
 		script = open.last->state->decls().script(file.index());
 	}
-	const bool current = !open.late && script;
+	const bool current = !open.late && defect.empty() && script;
 	std::shared_ptr<const syntax::ParsedFile> parsed;
 	if (!current && text) {
 		// What the text itself tells, and the last reports of the rest.
@@ -358,26 +377,42 @@ Dictionary EditorProject::validate(const String &p_path, const String &p_text) {
 	result["errors"] = errors;
 	result["warnings"] = warnings;
 	result["safe_lines"] = PackedInt32Array();
+	result["functions"] = current ? functions_of(*script->tree, *script->outline) : (parsed ? functions_of(*parsed, *outline::build_outline(*parsed, project_.tables())) : PackedStringArray());
+	return result;
+}
+
+Dictionary EditorProject::validate_text(const String &p_path, const String &p_text) {
+	const Text text = base::SourceText::make(utf8_of(p_text));
+	Dictionary result;
+	result["valid"] = false;
+	result["errors"] = Array();
+	result["warnings"] = Array();
+	result["safe_lines"] = PackedInt32Array();
+	result["functions"] = PackedStringArray();
+	if (text) {
+		const std::shared_ptr<const syntax::ParsedFile> parsed = syntax::parse(project_.tables().paths.intern(utf8_of(p_path)), text);
+		result["valid"] = std::none_of(parsed->diagnostics.begin(), parsed->diagnostics.end(), [](const base::Diagnostic &p_report) { return p_report.severity == base::Severity::Error; });
+		result["functions"] = functions_of(*parsed, *outline::build_outline(*parsed, project_.tables()));
+	}
+	return result;
+}
+
+PackedStringArray EditorProject::functions_of(const syntax::ParsedFile &p_file, const outline::Outline &p_outline) {
 	PackedStringArray functions;
-	if (current) {
-		// The named functions, those of an inner class behind its name, as GDScript lists them
-		// (modules/gdscript/gdscript_editor.cpp:134-144; ed1daf0).
-		std::vector<std::string> prefixes(script->outline->decls.size());
-		for (uint32_t i = 1; i < script->outline->decls.size(); i++) {
-			const outline::Decl &decl = script->outline->decls[i];
-			if (!decl.name.is_valid()) {
-				continue;
-			}
-			const std::string name = prefixes[decl.parent] + std::string(project_.tables().names.text(decl.name));
-			prefixes[i] = name + ".";
-			if (decl.kind == base::DeclKind::Func) {
-				const uint32_t line = script->tree->lines.position(script->tree->text().text(), script->tree->tokens.offset(decl.name_token)).line;
-				functions.push_back(godot_string(name + ":" + std::to_string(line)));
-			}
+	std::vector<std::string> prefixes(p_outline.decls.size());
+	for (uint32_t i = 1; i < p_outline.decls.size(); i++) {
+		const outline::Decl &decl = p_outline.decls[i];
+		if (!decl.name.is_valid()) {
+			continue;
+		}
+		const std::string name = prefixes[decl.parent] + std::string(project_.tables().names.text(decl.name));
+		prefixes[i] = name + ".";
+		if (decl.kind == base::DeclKind::Func) {
+			const uint32_t line = p_file.lines.position(p_file.text().text(), p_file.tokens.offset(decl.name_token)).line;
+			functions.push_back(godot_string(name + ":" + std::to_string(line)));
 		}
 	}
-	result["functions"] = functions;
-	return result;
+	return functions;
 }
 
 bool EditorProject::unwritten(const base::Diagnostic &p_report) {
@@ -394,8 +429,8 @@ bool EditorProject::unwritten(const base::Diagnostic &p_report) {
 
 std::string EditorProject::check_all() {
 	const project::Project::Check check = project_.check(editor_view(), std::nullopt, front::Worker::Urgency::Awaited);
-	if (const front::Failed *failed = std::get_if<front::Failed>(&check.ticket.wait())) {
-		return failed->why;
+	if (const std::string defect = why_not_done(check.ticket.wait()); !defect.empty()) {
+		return defect;
 	}
 	std::string text;
 	for (const project::Checked &file : check.found->files) {
@@ -408,6 +443,22 @@ std::string EditorProject::check_all() {
 		}
 	}
 	return text;
+}
+
+void EditorProject::hold_checks(bool p_hold) {
+	if (p_hold && !held_) {
+		held_ = std::make_shared<std::atomic<bool>>(true);
+		project_.run([held = held_](front::Bench &r_bench) -> front::Ended {
+			while (*held && r_bench.stop == front::Stop::No) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+			return front::Done{};
+		});
+	} else if (!p_hold && held_) {
+		*held_ = false;
+		held_.reset();
+		project_.run([](front::Bench &) -> front::Ended { return front::Done{}; }).wait();
+	}
 }
 
 void EditorProject::closed(const String &p_path) {
@@ -447,14 +498,16 @@ void EditorProject::frame() {
 
 void EditorProject::ask_again() {
 	for (auto &[path, open] : open_) {
-		if (open.late && open.check.ticket.poll()) {
-			open.late = false;
-			// The script editor checks a text at this signal of the node around its code
-			// (editor/gui/code_editor.cpp:1735-1737, editor/script/script_editor_base.cpp:731; 6b1d992).
-			if (CodeEdit *code = shown(godot_string(path)); code && code->get_parent()) {
-				code->get_parent()->emit_signal("validate_script");
-				return; // It has changed `open_`.
-			}
+		if (!open.late || !open.check.ticket.poll()) {
+			continue;
+		}
+		// The script editor checks a text at this signal of the node around its code
+		// (editor/gui/code_editor.cpp:1735-1737, editor/script/script_editor_base.cpp:731; 6b1d992).
+		// A script behind another one stays late until it is in front: the engine checks it
+		// by itself only the first time that it gets there (script_editor_base.cpp:684-695).
+		if (CodeEdit *code = shown(godot_string(path)); code && code->get_parent()) {
+			code->get_parent()->emit_signal("validate_script");
+			return; // It has changed `open_`.
 		}
 	}
 }

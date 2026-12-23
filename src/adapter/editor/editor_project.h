@@ -6,6 +6,7 @@
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/string.hpp>
 
+#include <atomic>
 #include <map>
 #include <memory>
 #include <optional>
@@ -35,9 +36,17 @@ public:
 	// What ScriptLanguageExtension::_validate gives for the text that a script has in the
 	// editor, which it has for everybody from then on.
 	godot::Dictionary validate(const godot::String &p_path, const godot::String &p_text);
+	// The same for a caller that shows no errors: the list of members asks for the functions
+	// right after each validation (editor/script/script_text_editor.cpp:171-177; 6b1d992).
+	// From the text alone, with the parser's errors. It must not count as an answer: reports
+	// that come late would go to a caller that throws them away, and nothing would ask again.
+	godot::Dictionary validate_text(const godot::String &p_path, const godot::String &p_text);
 	// Every report of the project, with those of each script together: a line for each, with
 	// its path, line and code, what stands at its place, and the message. It waits for all.
 	std::string check_all();
+	// For the tests, a check that takes long: from now on none begins. With false they go on,
+	// and all that were asked for have ended when it returns.
+	void hold_checks(bool p_hold);
 
 	// What follows may be called at any time, and does not open the project.
 
@@ -60,6 +69,9 @@ private:
 	// The files, with the texts that stand in the editor. The same object as long as nothing
 	// changes.
 	std::shared_ptr<const Snapshot> editor_view();
+	// The named functions with their lines, those of an inner class behind its name, as
+	// GDScript lists them (modules/gdscript/gdscript_editor.cpp:134-144; ed1daf0).
+	godot::PackedStringArray functions_of(const compiler::syntax::ParsedFile &p_file, const compiler::outline::Outline &p_outline);
 	void ask_again();
 	// Whether it only says that no part of the checker does something yet. The first time it
 	// tells so in the output panel.
@@ -77,13 +89,18 @@ private:
 		Text text;
 		std::shared_ptr<const Snapshot> snapshot;
 		compiler::project::Project::Check check;
-		// The script editor has been given something else meanwhile.
+		// The script editor shows this text without the answer of `check`. Only a validation
+		// that has the answer, for a caller that shows it, takes this back. So whoever else
+		// asks, and whatever is in front when the answer comes: it is kept, and `ask_again`
+		// has the script validated as soon as the editor can show it. Otherwise a script with
+		// an error would look right until its text changes.
 		bool late = false;
 		// The last reports there were.
 		std::shared_ptr<const compiler::project::Checks> last;
 	};
 
 	compiler::project::Project project_;
+	std::shared_ptr<std::atomic<bool>> held_;
 	bool files_changed_ = true;
 	bool told_unwritten_ = false;
 	std::map<std::string, Known> files_;

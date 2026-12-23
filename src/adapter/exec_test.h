@@ -41,6 +41,9 @@ public:
 	// In the editor, every report of the project's scripts, a line each
 	// (EditorProject::check_all).
 	static godot::String check_project();
+	// In the editor, holds up every check from now on, or lets them go on
+	// (EditorProject::hold_checks).
+	static void hold_checks(bool p_hold);
 
 	// The machine stack at each notification that reaches a script instance,
 	// with the call depth there: address, depth, address, depth...

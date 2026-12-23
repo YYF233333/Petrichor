@@ -63,10 +63,10 @@ Ref<Script> PetLanguage::_make_template(const String &p_template, const String &
 	Ref<PetScript> script;
 	script.instantiate();
 	script->_set_source_code((p_template.is_empty() ? String(EMPTY_TEMPLATE) : p_template)
-									 .replace("_BASE_", p_base_class_name)
-									 .replace("_CLASS_SNAKE_CASE_", p_class_name.to_snake_case())
-									 .replace("_CLASS_", p_class_name.to_pascal_case())
-									 .replace("_TS_", "\t"));
+					.replace("_BASE_", p_base_class_name)
+					.replace("_CLASS_SNAKE_CASE_", p_class_name.to_snake_case())
+					.replace("_CLASS_", p_class_name.to_pascal_case())
+					.replace("_TS_", "\t"));
 	return script;
 }
 
@@ -87,10 +87,10 @@ TypedArray<Dictionary> PetLanguage::_get_built_in_templates(const StringName &p_
 
 /* The script editor */
 
-Dictionary PetLanguage::_validate(const String &p_script, const String &p_path, bool, bool, bool, bool) const {
+Dictionary PetLanguage::_validate(const String &p_script, const String &p_path, bool, bool p_errors, bool, bool) const {
 #ifdef TOOLS_ENABLED
 	if (EditorProject *project = EditorProject::get()) {
-		return project->validate(p_path, p_script);
+		return p_errors ? project->validate(p_path, p_script) : project->validate_text(p_path, p_script);
 	}
 #endif
 	Dictionary result;
