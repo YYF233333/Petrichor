@@ -84,7 +84,7 @@ func with_two(n: Node2D, m: float) -> void:
 	pass
 
 
-#> 3.4.1c: an async method of an object can be connected, no other async function can
+#> 3.4.1d: an async method of an object can be connected, no other async function can
 var stored: async func(Node2D) -> void = later
 
 async func later(n: Node2D) -> void:

@@ -65,7 +65,6 @@
 6.1.2.1b what a program can see of it is in the cases for 6.1.2.2a
 6.1.2.1c that nothing is released too early shows in the cases for 4.3.1.1
 6.1.2.3a the cases for 3.6.1e and 4.4.4.2 show it
-6.1.2.3b the case for 4.4.4.2a and 4.4.2g shows it
 6.1.2.3c the cases for 3.6.1e show it
 6.2.1a every call of the engine here uses it
 6.2.1b every call of the engine here uses it
