@@ -464,6 +464,15 @@ theorem signature_iff {F G : FuncSig} : Keeps H Δ F.raw G.raw ↔
     cases a
     exact .func n (fun i q p' e e' => p i p' q e e') r
 
+/-- A method that takes two numbers of arguments takes every number between them. So one that has to serve several takes all from the least to the
+largest, and the smallest set that it can take is that interval (03 §3.1.3 point 1). -/
+theorem accepts_between {F : FuncSig} {a b n : Nat} (ha : F.Accepts a) (hb : F.Accepts b) (l : a ≤ n) (u : n ≤ b) : F.Accepts n :=
+  ⟨Nat.le_trans ha.1 l, hb.2.imp id fun h => Nat.le_trans u h⟩
+
+theorem between_met : (⟨false, [], [.variant, .variant], none, .void⟩ : FuncSig).Accepts 1 :=
+  accepts_between (a := 0) (b := 2) ⟨by simp, .inr (by simp)⟩ ⟨by simp, .inr (by simp)⟩ (by omega) (by omega)
+met accepts_between by between_met
+
 /-- A property of an interface is a function that reads and, unless it is `@readonly`, one that writes (02 §2.6.3 item 4). -/
 theorem property_derived {u t t' : Ty} {w : Option Ty} (ps : List Ty) :
     (Fulfils H Δ (.prop u w) (.prop t none) ↔ Keeps H Δ (.func false [] [] none u) (.func false [] [] none t)) ∧

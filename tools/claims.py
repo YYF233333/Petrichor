@@ -26,7 +26,7 @@ import index  # noqa: E402
 
 SECTIONS = re.findall(r'"([^"]+)"', re.search(r"^#audit (.*)", (ROOT / "lean" / "Basis.lean").read_text(encoding="utf-8"), re.M)[1])
 UNLIKE = "unlike"
-KINDS = ["fact", "follows", "choice", "worded", "principle", "assumed", "unreasoned", "contradicts", "names"]
+KINDS = ["fact", "follows", "choice", "worded", "principle", "assumed", "pending", "unreasoned", "contradicts", "names"]
 TEXT = r'"(?:\\.|[^"\\])*"'
 
 

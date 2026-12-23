@@ -92,7 +92,7 @@ clause "3.1.1.5" "378599fe0d55"
 | "**跨界原生目标**" : principle "7.22" "said there"
 | "`T? → Variant` 仅在" : follows nullable_crosses from "7.131"
 | "故 `Variant?` 不可" : follows variant_does_not from "7.131"
-| "交给裸 `Array`、" : fact ArrayToBare
+| "交给裸 `Array`、" : fact ArrayToBare ArrayShared
 | "例如整数不能" : fact IntToArray
 | "含用户结构体的" : principle "7.221" "a struct has no form at the host"
 | "没有原生表示的 `Array[int?]`" : fact NullToTyped
@@ -133,7 +133,7 @@ clause "3.1.2g" "c1e62fbbb9ce"
 | "`T.try_from(v)`" : worded "a `T?`, without the reason" "func f(v: Variant) -> void:\n\tprint(int.try_from(v))"
 
 clause "3.1.3" "32bcb1df9393"
-| "视图测试与安全转型" : unreasoned "`v is int?` would be true for `null` and for an int, and nothing says what is wrong with it (4.22). `func f(v: Variant) -> bool: return v is int?`"
+| "视图测试与安全转型" : pending "`func f(v: Variant) -> bool: return v is int?` would be true for `null` and for an int"
 | "或带有类或接口上界" : follows below_derived from "3"
 | "后者按本次代入的类型" : principle "3.32" "the type put in is known where the call is"
 | "（`is not` 为" : fact IsByKind
@@ -161,10 +161,10 @@ clause "3.1.3c" "1fc972afb70b"
 
 clause "3.1.3.1" "bfeed59e600f"
 | "**无视图关系报编译错误**" : fact IsNeverValue IsNeverNumber IsNeverClass AsNeverClass
-| "`is` / `as` 不做数值舍入" : unreasoned "GDScript's `as` converts: `1.9 as int` is 1. It is written, so 7.131 does not speak of it. The text has `int(x)` for that, and says nowhere why `as` is no second one. `func f(x: float) -> int: return x as int`" unlike AsConverts
-| "整数转用户枚举" : unreasoned "the same question: `n as E`" unlike NumberAsEnum
-| "或容器逐项复制" : unreasoned "the same question: `p as Array` for a `p: PackedInt32Array`" unlike AsCopies
-| "`Variant` 只能直接" : fact IsByKind
+| "`is` / `as` 不做数值舍入" : principle "2.1" "to see a value under another type and to make another value vary apart, and `T(x)` is there for the second" unlike AsConverts
+| "整数转用户枚举" : principle "2.1" "the same, and `E(n)` makes it" unlike NumberAsEnum
+| "或容器逐项复制" : principle "2.1" "the same, and `Array(p)` makes it" unlike AsCopies
+| "`Variant` 只能直接" : principle "2.1" "what is in it is looked at and not made over. The migration has to write `float(v)` for `v as float`" unlike AsInVariant
 | "已定型可写容器" : follows array_fixed dict_fixed from "3"
 | "对对象与接口" : follows bases_derived from "3"
 | "允许试探不要求" : principle "4.22" "what the test means is settled without such a class: it gives false"
@@ -191,7 +191,7 @@ clause "3.1.3.1c" "b41228a26f13"
 | "方法类型参数按" : follows generic_stands from "3"
 | "对齐后的类型参数只取" : principle "3" "what only one side promises, the method cannot use for the other"
 | "一个实现须能接受" : follows signature_iff from "3"
-| "取覆盖各调用域" : unreasoned "the smallest interval that has all numbers of arguments in it. A method takes every number between two that it takes, so a gap cannot stay; that is a fact of the syntax (01) and stands in no theorem here. `f()` and `f(x: int, y: int)`"
+| "取覆盖各调用域" : follows accepts_between from "3"
 | "每个位置取所有" : follows signature_iff from "3"
 | "结果取公共保值下界" : follows signature_iff from "3"
 | "检查完各固定前缀后" : principle "6.2" "a way to compute it"

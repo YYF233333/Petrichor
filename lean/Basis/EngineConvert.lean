@@ -57,6 +57,8 @@ asked AsCopies : "static func f():\n\tvar p := PackedInt32Array([1])\n\tvar a: V
 asked AsConverts : "static func f(): return [1.9 as int, 1 as float]\n" => "[1, 1.0]"
 asked IsByClass : "static func f():\n\tvar n := Node2D.new()\n\tvar o: Node = n\n\tvar r := [o is Node2D, o is Sprite2D, (o as Sprite2D) == null, (o as Node2D) == n]\n\tn.free()\n\treturn r\n" => "[true, false, true, true]"
 asked IsByKind : "static func f():\n\tvar v: Variant = 1\n\treturn [v is float, v is int]\n" => "[false, true]"
+/-- `as` converts what is in a `Variant` too: 1 is no `float`, and yet `v as float` is 1.0. The migration has to write `float(v)`. -/
+asked AsInVariant : "static func f():\n\tvar v: Variant = 1\n\tvar w: Variant = 1.9\n\treturn [v is float, v as float, w as int]\n" => "[false, 1.0, 1]"
 asked IsOnFreed : "static func f():\n\tvar n: Variant = Node2D.new()\n\tn.free()\n\treturn n is Node\n" => "fails"
 asked IsInstanceOf : "static func f(): return [is_instance_of(1, TYPE_INT), is_instance_of(null, TYPE_OBJECT)]\n" => "[true, false]"
 asked KindOfFreed : "static func f():\n\tvar n: Node = Node2D.new()\n\tn.free()\n\treturn [is_instance_of(n, TYPE_OBJECT), is_instance_valid(n)]\n" => "[true, false]"

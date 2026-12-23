@@ -12,8 +12,9 @@ clause "2.6.1a" "bba3ea551175"
 | "以及 `Task[void]`" : principle "4.22" "an async function without a result has a task too, and its end can be looked at"
 
 clause "2.6.1b" "c7a86da6813e"
-| "**宿主通用域**" : fact IntoVariant
-| "不具备任意成员点号访问" : unreasoned "principle 3 forbids to promise what `v.anything` gives, and not to look for it when the program runs, as GDScript does. `func f(v: Variant) -> Variant: return v.anything`" unlike VariantMember
+| "**宿主通用域**" : fact IntoVariant VariantKeepsKind
+| "不具备任意成员" : principle "7.233" "a member of our own classes is found by its name only where `@reflect` says so, and `pub` does not imply that (2.25)" unlike VariantMember
+| "点号访问" : worded "find what the engine declares by its name when the program runs, and stop with an error if there is none" "func f(v: Variant) -> Variant:\n\treturn v.x" unlike VariantMember VariantNoMember
 | "或隐式拆箱能力" : follows no_value_need from "3" unlike OutOfVariant
 
 clause "2.6.1c" "0fa00dddc060"
@@ -89,7 +90,7 @@ clause "2.6.2.1b" "f0b706a62132"
 | "（形参名表另行" : worded "the names are part of the type, so two signals with other names do not go into one array" "signal left(a: int, b: int)\nsignal right(x: int, y: int)\nfunc f(on: bool) -> void:\n\tvar s := left if on else right"
 
 clause "2.6.2.1c" "fe3ddea79f31"
-| "多参信号等待产生的只读记录" : unreasoned "the names count here and not in the signal that it comes from. `var r := await left if on else await right` is refused, `await (left if on else right)` is not"
+| "多参信号等待产生的只读记录" : pending "`var r := await left if on else await right` for two signals of one type with other names: the common record would have the names that `await (left if on else right)` gives it"
 
 clause "2.6.2.2" "755bef9c9be1"
 | "**名义子类型" : follows below_derived from "3" "4.22"
@@ -130,7 +131,7 @@ clause "2.6.2.3c" "0e3ca2ce65fa"
 clause "2.6.2.3d" "5924462815f0"
 | "`void` 仅满足" : follows void_alone from "3"
 | "可写参数化容器 `Array[T]`" : follows keeps_derived array_fixed dict_fixed from "3"
-| "及其他参数化类型" : unreasoned "a record and a struct are values: nobody writes into one through another name. With the law that a record is its parts, `record_could` has a record of Node2Ds as one of Nodes in every world, and `record_refused` that the text refuses it. `struct Pair[A, B]: var a: A; var b: B`, `func f(p: Pair[Node2D, int]) -> Pair[Node, int]: return p`"
+| "及其他参数化类型" : pending "a record and a struct are values: nobody writes into one through another name. `func f(p: Pair[Node2D, int]) -> Pair[Node, int]: return p` would give the same pair. For a record `record_could` proves it. For a struct it goes only where no field has the type in an array or as a parameter"
 
 clause "2.6.3.1" "ceef957337e8"
 | "**函数签名覆盖判据" : follows signature_iff from "3" "4.22"
@@ -145,7 +146,7 @@ clause "2.6.3.1a" "2c82a7d10de2"
 
 clause "2.6.3.1b" "53434f3b17bb"
 | "**实参个数覆盖**" : fact OverMoreOptional OverMoreRequired OverLessOptional OverMoreRest
-| "`F` 可在末尾" : follows signature_iff from "3" "4.22"
+| "`F` 可在末尾" : fact OverOwnDefault OverMoreOptional
 
 clause "2.6.3.1c" "f5c7ba49f3c3"
 | "**参数逆变、结果协变" : fact OverResultDown OverResultUp OverParamUp OverParamDown

@@ -53,6 +53,8 @@ inductive Reason where
   /-- What a principle says at this place, in words only. -/
   | principle (number why : String)
   | supposed (premises : Array Name)
+  /-- Refused though what it would mean is settled, until real code asks for it (principles 4.22 and 6.3). -/
+  | pending (what : String)
   | unreasoned (why : String)
   | contradicts (why : String)
   /-- Gives something a name, and claims nothing. -/
@@ -288,6 +290,7 @@ syntax &"choice " ident+ : basis_reason
 syntax &"worded " str str : basis_reason
 syntax &"principle " str str : basis_reason
 syntax &"assumed " ident+ : basis_reason
+syntax &"pending " str : basis_reason
 syntax &"unreasoned " str : basis_reason
 syntax &"contradicts " str : basis_reason
 syntax &"names" : basis_reason
@@ -327,6 +330,7 @@ def readReason : TSyntax `basis_reason → CommandElabM Reason
   | `(basis_reason| worded $o $p) => return .worded o.getString p.getString
   | `(basis_reason| principle $n $w) => return .principle (← holdNumber n) w.getString
   | `(basis_reason| assumed $ids*) => return .supposed (← names ids "supposed premise" (isPremise true))
+  | `(basis_reason| pending $w) => return .pending w.getString
   | `(basis_reason| unreasoned $w) => return .unreasoned w.getString
   | `(basis_reason| contradicts $w) => return .contradicts w.getString
   | `(basis_reason| names) => return .names

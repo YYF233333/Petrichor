@@ -24,7 +24,7 @@ In a file named `Engine….lean` that imports only `Basis.Form`:
 asked TextToPath : "static func g(s: String) -> NodePath: return s\n" => "compiles"
 ```
 
-A question is a whole script. The answer is `refused`, `compiles`, what `static func f()` gives, or `fails` if `f()` stops with an error. Then run
+A question is a whole script. The answer is `refused`, `compiles`, what `static func f()` gives, or `fails` if `f()` stops with an error. Where a claim is about what happens, ask for a value: that a script compiles says nothing of what it does. Then run
 
 ```
 python tools/ask_godot.py GODOT --accept
@@ -56,6 +56,7 @@ A claim is named by the words that it starts with and goes to the start of the n
 | `assumed P…` | supposed for all inputs |
 | `principle "n" "why"` | what principle `n` says here, in words |
 | `worded "the other rule" "program"` | a choice whose other candidate stands in words |
+| `pending "program and what it would mean"` | refused until real code asks for it, though its meaning is settled (4.22, 6.3) |
 | `unreasoned "program and what is missing"` | nobody has found a reason |
 | `contradicts "what, and a program"` | it goes against a principle, a fact or another clause |
 | `names` | a heading, or a pointer to the clause that has the claim |
@@ -82,6 +83,10 @@ def rounds : Choice Pair Bool Meets where
 ## Give an example
 
 A theorem with hypotheses says nothing if they cannot hold. `met T by e` proves that they can and makes the theorem `T.can_be_met`: `e` applies `T` to values for which they hold, or proves the statement itself. The build asks for it for every theorem that a claim names, unless all it asks for are answers of Godot, which the model gives. The example of a theorem about the engine takes `answer`, the engine of `Model.lean`, and no other.
+
+## Show that a rule is determined
+
+`Determined Principles Choices rule` (`Determined.lean`) says four things at once: the base can be met, the rule meets it, nothing else does, and without any one of the choices another rule would. Only then does the rule follow from its base; a rule that merely meets it is described beside it. State it where the rule is a function or a relation whose base is small enough to read, with the types that the declarations allow as its inputs.
 
 ## What the build refuses
 
