@@ -13,6 +13,7 @@ lean/Basis/Refuses.lean with every build.
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -54,12 +55,27 @@ def trials():
     yield "an axiom written by hand", {STRAY: lambda _: "axiom stray : False\n", TOP: swap("import Basis.Audit\n", "import Basis.Audit\nimport Basis.Stray\n")}, "stray is an axiom"
 
 
+def counts():
+    """tools/claims.py goes on where #audit does not ask for a section yet."""
+    before = TOP.read_bytes()
+    try:
+        TOP.write_text(re.sub(r'(^#audit .*) "[^"]+"', r"\1", before.decode("utf-8"), flags=re.M), encoding="utf-8", newline="\n")
+        done = subprocess.run([sys.executable, ROOT / "tools" / "claims.py"], capture_output=True, encoding="utf-8", check=False)
+    finally:
+        TOP.write_bytes(before)
+    if done.returncode == 0 and "\npartly: " in done.stdout:
+        print("counted: a section that is not whole")
+        return 0
+    print("NOT COUNTED: a section that is not whole\n" + (done.stdout + done.stderr)[-1500:])
+    return 1
+
+
 def main():
     code, said = build()
     if code:
         print("the build fails before anything has changed:\n" + said[-2000:])
         return 1
-    failed = 0
+    failed = counts()
     for what, changes, expected in trials():
         before = {path: path.read_bytes() if path.exists() else None for path in changes}
         try:

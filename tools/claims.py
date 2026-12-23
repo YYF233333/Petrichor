@@ -11,7 +11,7 @@ is, and that what a claim names is a theorem, a choice or an answer of Godot.
 
 Prints a table of the claims by section and kind, and how many of them say that
 GDScript does otherwise (`unlike`), and what a person has to read of the questions
-to Godot. `--list` prints the claims of a kind, or
+to Godot. The row `partly` has the clauses of sections that #audit does not ask for yet. `--list` prints the claims of a kind, or
 those `unlike`, with their text, and `--clause` those of one clause. Exits with 1 if a
 claim does not stand in its clause.
 """
@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT / "tests" / "cases"))
 import index  # noqa: E402
 
 SECTIONS = re.findall(r'"([^"]+)"', re.search(r"^#audit (.*)", (ROOT / "lean" / "Basis.lean").read_text(encoding="utf-8"), re.M)[1])
-UNLIKE = "unlike"
+UNLIKE, PARTLY = "unlike", "partly"
 KINDS = ["fact", "follows", "choice", "given", "worded", "principle", "assumed", "pending", "unreasoned", "contradicts", "names"]
 TEXT = r'"(?:\\.|[^"\\])*"'
 
@@ -46,7 +46,8 @@ def read():
 
 
 def section(address):
-    return next(s for s in SECTIONS if re.match(re.escape(s) + r"(?!\d)", address))
+    """The section that #audit asks for as a whole, or `partly` for a clause of one that it does not ask for yet."""
+    return next((s for s in SECTIONS if re.match(re.escape(s) + r"(?!\d)", address)), PARTLY)
 
 
 def asked():
@@ -101,11 +102,13 @@ def main(arguments):
             for _, kind, named, _ in found:
                 rows[section(address)][kind] += 1
                 rows[section(address)][UNLIKE] += UNLIKE in named
-        shown = [s for s in SECTIONS if s in rows]
+        shown = [s for s in [*SECTIONS, PARTLY] if s in rows]
         rows["all"] = sum((rows[s] for s in shown), collections.Counter())
         print("section  clauses  claims  " + "  ".join([*KINDS, UNLIKE]))
         for s in [*shown, "all"]:
             print(f"{s:7}  {rows[s]['clauses']:7}  {sum(rows[s][k] for k in KINDS):6}  " + "  ".join(f"{rows[s][k]:{len(k)}}" for k in [*KINDS, UNLIKE]))
+        if PARTLY in rows:
+            print(f"{PARTLY}: not every clause of the section has its reasons yet: " + " ".join(a for a in parts if section(a) == PARTLY))
         print("asked of Godot: %d scripts with a gap, each for a list of cases, and %d single ones; supposed for all inputs: %d" % asked())
         print("\n".join(wrong) or "each claim stands in its clause")
     return bool(wrong)
