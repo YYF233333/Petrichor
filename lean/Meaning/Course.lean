@@ -52,27 +52,19 @@ def Items.map (f : Value → Value) : Items → Items
   | .array xs => .array (xs.map f)
   | .dict es => .dict (es.map fun (k, v) => (f k, f v))
 
-mutual
-
 /-- §4.1.3.1a An observation by names. An object that is told of for the first time gets its name here. -/
-def Names.tell (ns : Names) : Obs → Names × Obs
-  | .made n c => let ns := ns.with (World.ref n true); (ns, .made (ns.objects.idxOf n) c)
-  | .gone n => let ns := ns.with (World.ref n true); (ns, .gone (ns.objects.idxOf n))
-  | .prop n x v => let ns := ns.with (World.ref n true); (ns, .prop (ns.objects.idxOf n) x v)
-  | .anyOrder parts => let (ns, parts) := ns.tellParts parts; (ns, .anyOrder parts)
-  | o => (ns, o)
+def Names.tell (ns : Names) (o : Obs) : Names × Obs :=
+  let named (n : Nat) : Names × Nat := let ns := ns.with (World.ref n true); (ns, ns.objects.idxOf n)
+  match o with
+  | .made n c => ((named n).1, .made (named n).2 c)
+  | .gone n => ((named n).1, .gone (named n).2)
+  | .prop n x v => ((named n).1, .prop (named n).2 x v)
+  | .line _ | .fault .. => (ns, o)
 
 /-- §4.1.3.1a -/
 def Names.tellAll (ns : Names) : List Obs → Names × List Obs
   | [] => (ns, [])
   | o :: os => let (ns, o) := ns.tell o; let (ns, os) := ns.tellAll os; (ns, o :: os)
-
-/-- §4.3.1.4 -/
-def Names.tellParts (ns : Names) : List (List Obs) → Names × List (List Obs)
-  | [] => (ns, [])
-  | p :: ps => let (ns, p) := ns.tellAll p; let (ns, ps) := ns.tellParts ps; (ns, p :: ps)
-
-end
 
 /-! ## What the outside can reach -/
 
@@ -255,16 +247,21 @@ def reachNow (start : Reach) (seen : List Seen) : Reach :=
 
 /-- §4.1.2.1 §4.1.3.1 §4.1.3.1d **What is legal**: the move `m` behind the course `h`, by what was seen in it. -/
 def Program.legal (p : Program) (start : Reach) (h : List Move) (seen : List Seen) (m : Move) : Bool :=
-  handed h seen && p.reaches (reachNow start seen) m.reach && match m.what with
+  -- §4.3.1.4: where a dictionary goes, the host decides which entry is next, and does nothing else.
+  let order := (pending h seen).findSome? fun | (n, .next left) => some (n, left) | _ => none
+  if let some (n, left) := order then
+    handed h seen && m.reach == reachNow start seen && match m.what with | .answer k (.nth i) => k == n && i < left | _ => false
+  else handed h seen && p.reaches (reachNow start seen) m.reach && match m.what with
   | .enter self .new => self.isNone
   | .enter self (.call name args) => (p.classes.head?.bind fun c => (p.supers c).findSome? fun d =>
       (d.funcs.find? (p.text ·.head.name == name)).map (c, ·)).any fun (c, f) =>
     (args ++ self.toList).all m.reach.has && args.length == f.params.length
       && ((f.params.zip args).all fun (x, v) => p.fits m.reach 100 x.ty v)
       && (match self with | none => f.static | some v => !f.static && p.fits m.reach 100 (.cls (.script c.id) []) v)
-  | .answer n a => (pending h seen).any fun (i, .wait f _) => i == n && match a with
-    | .value v => ((p.class? f.of).bind (·.func? f.name)).any fun f => m.reach.has v && p.fits m.reach 100 f.ret v
-    | .failed | .cancelled => true
+  | .answer n a => (pending h seen).any fun (i, q) => i == n && match q, a with
+    | .wait f _, .value v => ((p.class? f.of).bind (·.func? f.name)).any fun f => m.reach.has v && p.fits m.reach 100 f.ret v
+    | .wait .., .failed | .wait .., .cancelled => true
+    | _, _ => false
 
 /-- §4.1.2.1 **For all that the outside may do**: each move of `h` is legal behind those before it. Where a run is cut in the last
 move, no other one follows. -/
@@ -316,7 +313,7 @@ def Session.at_ (s : Session) : Stop → Session
   | .cut => { s with cut := true }
   | .asks q w go =>
     let out := w.reach s.names
-    let q : Ask := match q with | .wait f args => .wait f (args.map out.1.out)
+    let q : Ask := match q with | .wait f args => .wait f (args.map out.1.out) | .next left => .next left
     { s with world := w, names := out.1, waiting := (s.stops, go) :: s.waiting, stops := s.stops + 1, seen := s.seen ++ [Seen.asks q out.2] }
   | .ends r w =>
     -- §4.3.1.2d: the value comes with a hold, which the outside takes over.

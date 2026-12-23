@@ -6,7 +6,7 @@ compares each run with one of the Core-E that is handed over with them.
 
 TREES has a line for each program (`Handed.line`), CASES is the directory of the programs, as
 tests/cases, or as random_pet.py writes them: a case without results counts for the comparison
-alone. What the text leaves open (`Obs.anyOrder`) may come in any order. An error has to be of
+alone. The host is a quiet one (`Run.end_`). An error has to be of
 the kind that the case names, and begin in the piece of the program that it quotes.
 
 "The same" is said only of a program that the verifier accepts (`Report.accepted`): no breach, and
@@ -128,14 +128,11 @@ def dropsByGone (h : Handed) : Except String Bool :=
 
 /-! ## What a run shows -/
 
-/-- §4.3.1.4 What a user sees, with what may come in any order. -/
+/-- What a user sees. -/
 inductive Shown where
   | line (s : String)
   | fault (kind : String) (loc : CoreK.Loc)
-  | any (parts : List (List Shown))
   deriving Inhabited
-
-mutual
 
 /-- `drops`: an `Item` that goes says so, with its name as it was then. Nothing changes it after that: a statement holds every
 object that it reaches (`Slot.locate`), so none is written that is gone. -/
@@ -149,41 +146,25 @@ def shown (drops : Bool) (w : World) : Obs → List Shown
       else []
     | none => [.line "an object that is not there is gone"]
   | .made .. | .prop .. => []
-  | .anyOrder parts => [.any (shownParts drops w parts)]
 
-def shownAll (drops : Bool) (w : World) : List Obs → List Shown
-  | [] => []
-  | o :: os => shown drops w o ++ shownAll drops w os
-
-def shownParts (drops : Bool) (w : World) : List (List Obs) → List (List Shown)
-  | [] => []
-  | p :: ps => shownAll drops w p :: shownParts drops w ps
-
-end
+def shownAll (drops : Bool) (w : World) (os : List Obs) : List Shown := os.flatMap (shown drops w)
 
 /-- Whether an error at `loc` is the one that a case quotes as `piece`. -/
 abbrev Places := CoreK.Loc → String → Bool
 
-/-- What is left of the lines of a case behind what a run shows, in every order that is open. -/
-def eat (at_ : Places) : Nat → List Shown → List String → List (List String)
-  | 0, _, _ => []
-  | _, [], ls => [ls]
-  | fuel + 1, .line s :: rest, l :: ls => if s == l then eat at_ fuel rest ls else []
-  | fuel + 1, .fault kind loc :: rest, l :: ls =>
-    match (l.dropEnd 1).toString.splitOn " at `" with
-    | k :: piece => if (k == "! " ++ kind || k == "! ?") && at_ loc (" at `".intercalate piece) then eat at_ fuel rest ls else []
-    | [] => []
-  | fuel + 1, .any parts :: rest, ls =>
-    if parts.isEmpty then eat at_ fuel rest ls else
-    (List.range parts.length).flatMap fun i =>
-      (eat at_ fuel (parts[i]?.getD []) ls).flatMap fun ls => eat at_ fuel (.any (parts.eraseIdx i) :: rest) ls
-  | _, _ :: _, [] => []
+/-- Whether a run shows the lines of a case. -/
+def fits (at_ : Places) : List Shown → List String → Bool
+  | .line s :: rest, l :: ls => s == l && fits at_ rest ls
+  | .fault kind loc :: rest, l :: ls =>
+    (match (l.dropEnd 1).toString.splitOn " at `" with
+      | k :: piece => (k == "! " ++ kind || k == "! ?") && at_ loc (" at `".intercalate piece)
+      | [] => false) && fits at_ rest ls
+  | rest, ls => rest.isEmpty && ls.isEmpty
 
 /-- As a case writes it. -/
-partial def write (quote : CoreK.Loc → String) : Shown → List String
+def write (quote : CoreK.Loc → String) : Shown → List String
   | .line s => [s]
   | .fault kind loc => [s!"! {kind} at {quote loc}"]
-  | .any parts => ["any order {"] ++ parts.flatMap (fun p => p.flatMap (write quote) ++ ["|"]) ++ ["}"]
 
 /-! ## Programs -/
 
@@ -254,7 +235,7 @@ where
           let seen := shownAll drops w w.log.toList
           -- What the first object shows as it is made counts only where the case has the step.
           if s.call.isNone && s.seen.isEmpty && c.steps.length < rest.length + 1 then go rest w root
-          else if (eat at_ 10000 seen s.seen).any (·.isEmpty) then go rest w root
+          else if fits at_ seen s.seen then go rest w root
           else .differs s.seen (seen.flatMap (write quote))
 
 /-! ## The count -/

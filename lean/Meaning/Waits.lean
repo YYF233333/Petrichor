@@ -14,7 +14,7 @@ open Meaning.Trial (n as_ lit cls item itemTy int ints)
 
 /-! ## The program -/
 
-def names : List String := ["axis", "a", "b", "bump", "ever", "spin", "both", "add", "give", "lend", "take", "turns", "item", "rows", "xs", "i", "append",
+def names : List String := ["axis", "a", "b", "bump", "ever", "spin", "both", "add", "give", "lend", "take", "turns", "item", "keeps", "d", "rows", "xs", "i", "append",
   "print", "Item", "new", "S", "Object", "RefCounted", "Resource", "PackedScene", "Node"]
 def id (s : String) : Types.NameId := .ofNat (names.idxOf s)
 def vec : Ty := .builtin .vector2i
@@ -53,6 +53,7 @@ static async func turns() -> void:
 	while true:
 		var item := Item.new()
 		take(item, await a())
+static async func keeps(d: Dictionary[Item, Item]) -> void: await a()
 
 Who runs `axis`, `a` and `b` chapter 5 says. Here the outside answers for them.
 -/
@@ -70,6 +71,7 @@ def p : Program where
         func "take" [("item", itemTy), ("i", int)] [print 0 [var 3 1 "i" int]],
         func "lend" [] [.expr (n 0) (.call (n 1) (.static (n 2) .bare ⟨cls, id "take"⟩)
           [as_ (.new (n 3) [⟨n 4, id "Item"⟩] ⟨n 5, id "new"⟩ (.script item) [] [] itemTy), as_ (wait 6 "a")] .void)],
+        func "keeps" [("d", .dict itemTy itemTy)] [.expr (n 0) (wait 1 "a")],
         func "turns" [] [.loop (n 0) (.lit (n 1) (.bool true) (.builtin .bool)) [
           .var (n 2) 0 (id "item") none itemTy (some (as_ (.new (n 3) [⟨n 4, id "Item"⟩] ⟨n 5, id "new"⟩ (.script item) [] [] itemTy))),
           .expr (n 6) (.call (n 7) (.static (n 8) .bare ⟨cls, id "take"⟩) [as_ (var 9 0 "item" itemTy), as_ (wait 10 "a")] .void)]]] },
@@ -119,6 +121,7 @@ def Seen.shows : Seen → String
   | .told (.fault k (.code f _ (.node i))) => s!"{k} at {f}:{i}"
   | .told o => (Obs.showsAll [o]).headD ""
   | .asks (.wait f xs) r => s!"! {p.text f.name}({", ".intercalate (xs.map Value.shows)})" ++ inReach r
+  | .asks (.next left) _ => s!"? one of {left}"
   | .ends (.ok _) r => "." ++ inReach r
   | .ends (.error .fault) r => ". fault" ++ inReach r
   | .ends (.error .cancelled) r => ". cancelled" ++ inReach r
@@ -221,6 +224,26 @@ def give : Act := call "give" [.handle 0]
 #guard here.gives [call "lend", wakes 0 5] ["made 0: script.A.Item", "! a() [[1, 2]]", "5", "gone 0", ". [[1, 2]]"]
 #guard here.gives [call "lend", answer 0 .cancelled] ["made 0: script.A.Item", "! a() [[1, 2]]", "gone 0", ". cancelled [[1, 2]]"]
 
+/-! ## The entries of a dictionary go as the host says (§4.3.1.4) -/
+
+/-- The outside holds a dictionary with three entries, each of an object and another one, and nothing else holds these. -/
+def table : Setting where
+  world :=
+    let w := (List.range 6).foldl (fun w _ => (w.newObject "script.A.Item" true []).1) p.start
+    let o (n : Nat) : Value := World.ref n true
+    let (w, d) := w.newBox (.dict #[(o 0, o 1), (o 2, o 3), (o 4, o 5)]) (.dict itemTy itemTy)
+    { w.hold d with theirs := [d], log := #[] }
+/-- The outside lets go of it while it waits, so it goes at the end of the function. -/
+def keeps : List Act := [call "keeps" [.handle 0], answer 0 (.value (.int 0)) leaves]
+def takes (n i : Nat) : Act := answer n (.nth i)
+def lines (go : List Nat) : List String := go.map fun n => s!"gone {n}"
+/-- What is seen behind the answer to the wait. -/
+def Setting.behind (s : Setting) (acts : List Act) : List String := (s.shows acts).drop 1
+def lawful (s : Setting) (acts : List Act) : Bool := p.courseIn s.start s.meaning 100 (s.course acts)
+#guard [([0, 0], [1, 0, 3, 2, 5, 4]), ([2, 1], [5, 4, 3, 2, 1, 0]), ([1, 0], [3, 2, 1, 0, 5, 4])].all fun (picks, go) =>
+  let acts := keeps ++ [takes 1 (picks.headD 0), takes 2 (picks.getLastD 0)]
+  lawful table acts && table.behind acts == ["? one of 3"] ++ lines (go.take 2) ++ ["? one of 2"] ++ lines (go.drop 2) ++ [". -"]
+
 /-! ## What the outside sees, and what it may do -/
 
 -- §4.2.1b: a world with three more containers, which the outside cannot reach. All it sees is the same.
@@ -247,6 +270,9 @@ def box (f : Box → Box) (r : Reach) : Reach := { r with boxes := r.boxes.map (
   [call "bump"], [call "bump" [.int 1]], [call "give" [.handle 0]], [call "missing"],
   -- 32 bits in each part of a `Vector2i`.
   [bump, answer 0 (.value (.int 0)) (becomes [v 4294967296 0])]].all (refuses here)
+-- §4.3.1.4: of three entries it takes one that is there, and does nothing else meanwhile.
+#guard [keeps ++ [takes 1 3], keeps ++ [call "lend"], keeps ++ [answer 1 (.value (.int 0))], keeps ++ [answer 1 (.nth 0) fun r => { r with holds := [.obj 0x8000000000000001] }]].all
+  (refuses table)
 -- It may make an array of its own, hold it, and put it where the type allows.
 def another (r : Reach) : Reach := { r with holds := r.holds ++ [.handle 1], boxes := r.boxes ++ [some { ty := rows, items := .array #[v 8 8] }] }
 #guard here.gives [bump, answer 0 (.value (.int 0)) another, call "bump" [.handle 1], wakes 2 1]
@@ -275,8 +301,8 @@ def byHand (slip : Slip) (box : Value) : M Value := do
   let E : Env := ⟨p⟩
   let root : Root := .item box (-1)
   let wait : M Value := do
-    if slip matches .twice then let _ ← ask (.wait ⟨cls, id "axis"⟩ [])
-    ask (.wait ⟨cls, id "axis"⟩ [])
+    if slip matches .twice then let _ ← waitFor ⟨cls, id "axis"⟩ []
+    waitFor ⟨cls, id "axis"⟩ []
   let whole (inside : M Value → M Value) : M Value := inside do
     let _ ← keep box
     let before ← if slip matches .all | .place | .vector then some <$> E.fetch (n 2) vec true root else pure none

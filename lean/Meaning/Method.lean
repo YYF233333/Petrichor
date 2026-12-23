@@ -105,13 +105,15 @@ def place (i : Int64) (n : Nat) : M Nat := do
 /-- §4.4.1d What the container keeps of a value. -/
 def in_ (v : Value) : M Value := takenIn c.loc c.box v
 
-/-- §4.5.1e §4.1.2.2 The array gets the items `xs`: what comes in is held before what goes is let go, in any order. -/
-def become (xs : Array Value) (come go : List Value) : M Unit :=
-  onWorld fun w => ((come.foldl World.hold w).setArray c.box xs).letAllGo go
+/-- §4.5.1e §4.1.2.2 §4.3.1.4 The array gets the items `xs`: what comes in is held before what goes is let go. -/
+def become (xs : Array Value) (come go : List Value) : M Unit := do
+  onWorld fun w => (come.foldl World.hold w).setArray c.box xs
+  release go
 
-/-- §4.5.1e -/
-def becomeDict (es : Array (Value × Value)) (come go : List Value) : M Unit :=
-  onWorld fun w => ((come.foldl World.hold w).setDict c.box es).letAllGo go
+/-- §4.5.1e §4.3.1.4 -/
+def becomeDict (es : Array (Value × Value)) (come : List Value) (go : Array (Value × Value)) : M Unit := do
+  onWorld fun w => (come.foldl World.hold w).setDict c.box es
+  releaseItems (.dict go)
 
 /-- §4.2.1b A new container for a result. -/
 def fresh (items : Items) : M Value := do
@@ -309,7 +311,7 @@ def merge (more : List (Value × Value)) (over : Bool) : M Unit := do
     let es ← c.entries
     if !over && ((← world).entry? es k).isSome then return go
     return go ++ (← fromWorld (·.put c.box k x))
-  onWorld (·.letAllGo go)
+  release go
 
 /-- §3.5.2.2b §4.5.1a §4.5.1b §4.5.1c §4.5.1e2 §4.5.1e3 §4.5.1f3 On a dictionary with keys of the type `key`. -/
 def dict (key : Ty) (name : String) (types : List Ty) (convert : Option ((Value → Value) × (Value → Value)))
@@ -323,7 +325,7 @@ def dict (key : Ty) (name : String) (types : List Ty) (convert : Option ((Value 
   | "is_empty", [] => keep (.bool es.isEmpty)
   | "is_read_only", [] => keep (.bool ((← world).readOnly c.box))
   | "make_read_only", [] => onWorld (·.onBox c.box ({ · with readOnly := true })); unit
-  | "clear", [] => c.writable; c.becomeDict #[] [] (Items.dict es).values; unit
+  | "clear", [] => c.writable; c.becomeDict #[] [] es; unit
   | "has", [k] => keep (.bool (← entry k).isSome)
   | "has_all", [ks] =>
     let some ks := (← world).array? ks | later "not an array"
@@ -338,7 +340,7 @@ def dict (key : Ty) (name : String) (types : List Ty) (convert : Option ((Value 
     c.writable
     let (k, x) ← takenInto c.loc c.box k x
     let go ← fromWorld (·.put c.box k x)
-    onWorld (·.letAllGo go)
+    release go
     keep unstated
   | "get_or_add", k :: x => match ← entry k with
     | some (_, x) => keep (← out c.loc c.box c.item x)
@@ -363,7 +365,7 @@ def dict (key : Ty) (name : String) (types : List Ty) (convert : Option ((Value 
     c.writable
     match ← entry k with
     | some (j, x) =>
-      c.becomeDict (es.eraseIdxIfInBounds j) [] [(es[j]?.map (·.1)).getD .unit, x]
+      c.becomeDict (es.eraseIdxIfInBounds j) [] #[((es[j]?.map (·.1)).getD .unit, x)]
       keep (.bool true)
     | none => keep (.bool false)
   | "keys", [] => keep (← fromWorld (·.newBox (.array (es.map (·.1))) (.array key)))
@@ -384,7 +386,7 @@ def dict (key : Ty) (name : String) (types : List Ty) (convert : Option ((Value 
     let new ← c.fresh (.dict #[])
     { c with box := new }.merge more true
     let ds := ((← world).dict? new).getD #[]
-    c.becomeDict ds (Items.dict ds).values (Items.dict es).values
+    c.becomeDict ds (Items.dict ds).values es
     unit
   | "duplicate", deep =>
     if deep == [Value.bool true] then keep (← fromWorld (·.deepCopy c.box)) else c.fresh (.dict es)
@@ -396,7 +398,7 @@ def dict (key : Ty) (name : String) (types : List Ty) (convert : Option ((Value 
   | "sort", [] =>
     c.writable
     let ks ← c.sorted (es.toList.map (·.1))
-    c.becomeDict (ks.filterMap fun k => (es.find? (·.1 == k))).toArray [] []
+    c.becomeDict (ks.filterMap fun k => (es.find? (·.1 == k))).toArray [] #[]
     unit
   | _, _ => later s!"the method {name}"
 

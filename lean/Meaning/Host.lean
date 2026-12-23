@@ -479,7 +479,7 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
     if w.readOnly v then fails "ReadOnly" else
     let some es := w.dict? v | throw "dict.raw.erase: no dictionary"
     match (w.entry? es (bare k)).bind fun j => es[j]?.map (j, ·) with
-    | some (j, l, x) => give ((w.setDict v (es.eraseIdxIfInBounds j)).letAllGo [l, x]) [.bool true]
+    | some (j, l, x) => give ((w.setDict v (es.eraseIdxIfInBounds j)).letAllGo [x, l]) [.bool true]
     | none => give w [.bool false]
   | "rt.ensure_class", [_, c] =>
     let (w, ok) ← setUp p enter loc (bases p (described c)) w

@@ -52,16 +52,23 @@ inductive Enter where
   | const (c : Class) (v : Var)
   /-- §4.3.1.1c A round of a loop and those after it, in the layer of its function. -/
   | round (cond : Expr) (body : List Stmt)
+  /-- §4.3.1.4 What was in a container goes, as this has ended or has given it up. -/
+  | emptied (items : Items)
+  /-- §4.3.1.4 The last hold on an object is gone. -/
+  | ended (object : Nat)
 
 /-- §4.3.1.2d What comes back: a value, or of a loop the one that a `return` in it gives. -/
 @[reducible] def Enter.Gives : Enter → Type
   | .round .. => Option Value
+  | .emptied _ | .ended _ => Unit
   | _ => Value
 
 /-- §4.1.2.1 What only the outside can say. While it is asked, it does whatever is legal (`Meaning.Course`). -/
 inductive Ask where
   /-- §4.3.1.1b How the task ends that `func(args)` starts. -/
   | wait (func : Member) (args : List Value)
+  /-- §4.3.1.4 Which of the entries of a dictionary that are left goes next, by its place among them. -/
+  | next (left : Nat)
   deriving DecidableEq, Repr
 
 /-- §4.1.3.1 -/
@@ -71,6 +78,8 @@ inductive Answer where
   | failed
   /-- §4.3.1.1b The one who asks is stopped. -/
   | cancelled
+  /-- §4.3.1.4 -/
+  | nth (i : Nat)
   deriving DecidableEq, Repr
 
 /-- §4.1.1.1b What a run does next. -/
@@ -127,12 +136,49 @@ def fault {α : Type} (kind : String) (loc : At) : M α := do
   throw .fault
 
 /-- §4.1.2.1 §4.1.3.1 §4.3.1.2e The one place where a rule gives control away. Meanwhile all that is held stays held. -/
-def ask (q : Ask) : M Value := do
-  let answer : Answer ← ExceptT.mk fun s => .asks q s.world fun a w => .done (.ok a, { s with world := w })
-  match answer with
+def ask (q : Ask) : M Answer := ExceptT.mk fun s => .asks q s.world fun a w => .done (.ok a, { s with world := w })
+
+/-- §4.1.3.1 §4.3.1.1b -/
+def waitFor (func : Member) (args : List Value) : M Value := do
+  match ← ask (.wait func args) with
   | .value v => return v
   | .failed => throw .fault
   | .cancelled => throw .cancelled
+  | .nth _ => later "no answer to a wait"
+
+/-! ## Letting go -/
+
+/-- §4.2.2.1 §4.3.1.4 A place gives these values up, one after the other, and the parts of each in the reverse of their order. What
+nobody holds any more ends, with all that it leads to, before the next one goes. -/
+def release (vs : List Value) : M Unit :=
+  (vs.flatMap fun v => (World.held v).reverse).forM fun v => do
+    onWorld (World.addTo (-1) · v)
+    let w ← world
+    match v with
+    | .handle n => match w.boxes[n]? with
+      | some { holds := 0, items, .. } =>
+        onWorld fun w => { w with boxes := w.boxes.modify n fun b => { b with items := .array #[] } }
+        goInto (.emptied items)
+      | _ => return
+    | v => match World.object? v with
+      | some n => if (w.objects[n]?).any fun o => o.holds == 0 && o.counted && o.alive then goInto (.ended n)
+      | none => return
+
+/-- §4.3.1.4 Of an entry the value goes before the key, and which entry goes next the host says. There are `n`. -/
+def releaseEntries : Nat → List (Value × Value) → M Unit
+  | 0, _ => return
+  | n + 1, es => do
+    let i ← if n == 0 then pure 0 else match ← ask (.next es.length) with
+      | .nth i => pure i
+      | _ => later "no answer to the next entry"
+    let some (k, x) := es[i]? | later "no such entry"
+    release [x, k]
+    releaseEntries n (es.eraseIdx i)
+
+/-- §4.3.1.4 -/
+def releaseItems : Items → M Unit
+  | .array xs => release xs.toList
+  | .dict es => if (Items.dict es).values.all (World.held · |>.isEmpty) then return else releaseEntries es.size es.toList
 
 /-! ## Temporaries -/
 
@@ -157,14 +203,15 @@ def takeOver (places : List Nat) : M Unit := do
   let rest := temps.zipIdx.map fun (v, i) => if places.contains (temps.length - i) then .unit else v
   let taken := temps.zipIdx.filterMap fun (v, i) => if places.contains (temps.length - i) then some v else none
   modify fun s => { s with frame := { s.frame with temps := rest } }
-  onWorld fun w => taken.foldl World.letGo w
+  release taken
 
 /-- §4.3.1.1b §4.3.1.2d `x`, and `after` whichever way it ends. -/
-def finally_ {α : Type} (x : M α) (after : State → State) : M α :=
+def finally_ {α : Type} (x : M α) (after : M Unit) : M α :=
   ExceptT.mk do
     let r ← x.run
-    modify after
-    return r
+    match ← after.run with
+    | .ok _ => return r
+    | .error e => return .error e
 
 /-- §5.2.2.1d1 `x`, and what it leaves behind when it ends well or not. -/
 def whether {α : Type} (x : M α) (good bad : World → World) : M α :=
@@ -177,8 +224,10 @@ def whether {α : Type} (x : M α) (good bad : World → World) : M α :=
 def statement {α : Type} (x : M α) : M α := do
   let outer := (← get).frame.temps
   modify fun s => { s with frame := { s.frame with temps := [] } }
-  finally_ x fun s =>
-    { s with world := s.frame.temps.foldl World.letGo s.world, frame := { s.frame with temps := outer } }
+  finally_ x do
+    let mine := (← get).frame.temps
+    modify fun s => { s with frame := { s.frame with temps := outer } }
+    release mine
 
 /-! ## Variables -/
 
@@ -203,14 +252,15 @@ def writeLocal (x : Local) (v : Value) : M Unit := do
   onWorld (·.hold v)
   modify fun s =>
     { s with frame := { s.frame with locals := s.frame.locals.map fun l => if l.1 == x then (x, some v) else l } }
-  if let some old := old then onWorld (·.letGo old)
+  release old.toList
 
 /-- §4.3.1.2d At the end of a block its variables go, the last one first. -/
 def block {α : Type} (x : M α) : M α := do
   let outer := (← get).frame.locals.length
-  finally_ x fun s =>
-    let (mine, rest) := s.frame.locals.splitAt (s.frame.locals.length - outer)
-    { s with world := (mine.filterMap (·.2)).foldl World.letGo s.world, frame := { s.frame with locals := rest } }
+  finally_ x do
+    let (mine, rest) := (← get).frame.locals.splitAt ((← get).frame.locals.length - outer)
+    modify fun s => { s with frame := { s.frame with locals := rest } }
+    release (mine.filterMap (·.2))
 
 /-- §4.1.3.2a §4.1.3.2b3 §4.3.1.2d A body as one more layer, called at `loc`. Its result comes with one hold, which the
 caller takes over. At its end the variables go in reverse, then the parameters from right to
@@ -220,15 +270,18 @@ def layer (loc : At) (place : At → CoreK.Loc) (self : Option Value) (args : Li
   if 1024 ≤ caller.depth then fault "CallDepth" loc
   let locals := (args.zipIdx.map fun (v, x) => (x, some v)).reverse
   set { world := args.foldl World.hold caller.world, depth := caller.depth + 1, frame := { place, self, locals } : State }
-  finally_ body fun s =>
-    { caller with world := (s.frame.locals.filterMap (·.2)).foldl World.letGo s.world }
+  finally_ body do
+    let mine := (← get).frame.locals
+    modify fun s => { s with frame := { s.frame with locals := [] } }
+    release (mine.filterMap (·.2))
+    modify fun s => { caller with world := s.world }
 
 /-- §3.6.3.2 A constant is worked out as the class is loaded, apart from what runs. Its errors are the compiler's, and
 nothing in it can be seen. -/
 def atLoad (x : M Value) : M Value := do
   let caller ← get
   set { caller with depth := 0, frame := { place := fun _ => .none } : State }
-  let v ← finally_ x fun s => { caller with world := s.world }
+  let v ← finally_ x (modify fun s => { caller with world := s.world })
   if (← world).log.size != caller.world.log.size then later "§3.6.3.1 refuses this constant"
   return v
 

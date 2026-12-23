@@ -381,74 +381,22 @@ def itemCase := "#> 4.3.1.1b: an item\n#> call go()\n#>   drop a\n#>   end\n"
 -- One that goes at the end of the function instead is seen.
 #guard (Counted.count (itemProgram (newItem ++ say "end")) itemCase).core.differs == 1
 
-/-! ## Orders that the text leaves open -/
+/-! ## Letting go -/
 
-/-- Whether a Core-E that shows `core` agrees with a tree that shows `tree`. -/
-def agree (tree core : List Obs) : Bool := Compare.agrees true { log := tree.toArray } { log := core.toArray }
-def two : Obs := .anyOrder [[.gone 0], [.gone 1]]
-def fin : Obs := .line "end"
--- §4.3.1.4: either item first, and nothing else.
-#guard agree [two, fin] [.gone 0, .gone 1, fin] && agree [two, fin] [.gone 1, .gone 0, fin] && agree [two, fin] [two, fin]
-#guard agree [two, fin] [.anyOrder [[.gone 1], [.gone 0]], fin]
-#guard [[.gone 0, fin, .gone 1], [fin, .gone 0, .gone 1], [.gone 0, fin], [.gone 0, .gone 0, .gone 1, fin], [.gone 0, .gone 1], []].all
-  (!agree [two, fin] ·)
--- What the text puts in an order stays in it, also where the Core-E leaves it open.
-#guard !agree [.gone 0] [two] && !agree [.gone 0, .gone 1] [two] && !agree [.gone 0, .gone 1] [.gone 1, .gone 0]
--- An item with items of its own goes as a whole, and they in any order.
-def three : Obs := .anyOrder [[two], [.gone 2]]
-#guard [[.gone 0, .gone 1, .gone 2], [.gone 2, .gone 1, .gone 0], [.gone 2, two], [three]].all (agree [three] ·)
-#guard [[.gone 0, .gone 2, .gone 1], [.anyOrder [[.gone 0], [.gone 1], [.gone 2]]]].all (!agree [three] ·)
-
-/-- `[Item.new("a"), Item.new("b")]` and `print("end")`, with the Core-E `body`. -/
-def twoItems (body : String) : Handed :=
-  let source := [Refused.source [Counted.f [Refused.act (do return .array (← Trial.node) [← Counted.item "a", ← Counted.item "b"]), Counted.say "end"] "go"],
-    Refused.source Counted.itemFile]
-  let p := Refused.mirror { Counted.claims [] with item := Counted.itemTy } source
-  { name := "o"
-    program := { p with files := p.files.zipIdx.map fun (f, i) =>
-      if i == 0 then { f with classes := f.classes.map ({ · with key := "script.A" }) } else f }
-    files := source.zipIdx.map fun (s, i) => HandedFile.make (if i == 0 then "t.pet" else "lib/item.pet") s []
-      (.text (if i == 0 then text itemRows body (itemNew ++ Counted.new) else "")) (if i == 0 then none else some Cases.itemDrop) }
-def itemAs (x : String) := let_ x (s!"op[direct script.Item.class.new](ctx, {ask "value.copy[String]" "\"a\""}) @go#func_1")
--- A Core-E without the array lets the items go one by one, the last one first.
-#guard Compare.Handed.compare (twoItems (do_ ("scope s_7 { " ++ itemAs "i" ++ itemAs "j" ++ "values() }") ++ say "end")) [.call "go" []] matches .same
-#guard Compare.Handed.compare (twoItems (itemAs "i" ++ do_ ("scope s_7 { " ++ itemAs "j" ++ "values() }") ++ say "end")) [.call "go" []]
-  matches .differs "seen" ..
-
-/-! ## Constants -/
-
-def constRows := "
-storage static.script.A.D(): Array[int] shared empty SlotEmpty
-request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
-request value.copy[Array[int]](Array[int]) borrow [0] { done(Array[int]) }
-request array.freeze[int](Array[int]) borrow [0] { done() }
-request rt.ensure_class[script.A](Ctx, Type[script.A]) yields { ready() failed(Fault) fault }
-request object.deliver[script.A](script.A) take [0] yields { done(script.A) failed(Fault) fault }
-request object.new[script.A](Type[script.A]) yields { made(script.A) failed(Fault) fault }
-contract script.A.class.new(Ctx) -> (script.A) delta 0 { ok fault stop }
-contract script.A.class.static(Ctx) -> () ctx sync final { ok fault }"
-def ensure := do_ "op[ask rt.ensure_class[script.A]](ctx, op[type script.A]() @go#func_1) @go#func_1"
-def readD := let_ "r" "op[load static.script.A.D]() @go#func_1" ++ let_ "t" (ask "value.copy[Array[int]]" "r") ++ print "Array[int]" "t"
-def fills (items : List Int) := "script.A.class.static(ctx: Ctx) -> () {\n seq(scope s_0 {\n" ++ ints "a" items
-  ++ do_ (ask "array.freeze[int]" "a") ++ let_ "old" "op[swapIn static.script.A.D](a) @D#init_1" ++ "values() }, return())\n}\n"
-
-open Meaning.Refused (source mirror const func ty nm) in
-/-- `const D := [1, 2]` and `func go(): print(D)`, with Core-E that puts `items` into the slot of `D` as the class is loaded. -/
-def withConst (items : List Int) (body := ensure ++ readD) : Handed :=
-  let s := source [const "D" (do return .array (← Trial.node) [← Trial.number 1, ← Trial.number 2]),
-    func "go" [] (ty "void") [Refused.print (nm "D")]]
-  let p := mirror { value := fun s l => .const l .bare ⟨⟨0, 0⟩, Refused.id s⟩ (.array (.builtin .int)) } [s]
-  { name := "c"
-    program := { p with files := p.files.map fun f => { f with classes := f.classes.map ({ · with key := "script.A" }) } }
-    files := [HandedFile.make "c.pet" s [] (.text (text constRows body (fills items ++ Counted.new)))] }
-def constant (h : Handed) : Cases.Total := Counted.count h "#> 3.6.3.1: a constant\n#> call go()\n#>   [1, 2]\n"
--- §3.6.3.1: the Core-E keeps the constant in a slot of the class, which nobody can see.
-#guard (constant (withConst [1, 2])).good && (constant (withConst [1, 2])).core.same == 1
--- Another value in the slot is seen where it is printed, and also where it is not.
-#guard (constant (withConst [1, 3])).core.differs == 1
-#guard Compare.Handed.compare (withConst [1, 3] (ensure ++ say "[1, 2]")) [.call "go" []] matches .differs "left" ..
-#guard Compare.Handed.compare (withConst [1, 2] (ensure ++ say "[1, 2]")) [.call "go" []] matches .same
--- One that is read before it is filled is empty, and does not come from the tree.
-#guard Compare.Handed.compare (withConst [1, 2] readD) [.call "go" []] matches .differs "seen" ..
+/-- The objects, by their numbers, in the order in which they go with the last hold on a container, for a quiet host. -/
+def gone (items : List Value → Items) (ty : Types.Ty) : List Nat :=
+  let w := (List.range 4).foldl (fun w _ => (w.newObject "script.Item" true []).1) ({} : World)
+  let (w, box) := w.newBox (items ((List.range 4).map (World.ref · true))) ty
+  ((w.hold box).letGo box).log.toList.filterMap fun | .gone n => some n | _ => none
+def some4 (f : Value → Value → Value → Value → Items) : List Value → Items
+  | [a, b, c, d] => f a b c d
+  | _ => .array #[]
+-- §4.3.1.4: an array from the first item on, a struct in it from its last part on, what is in an inner array before the next item.
+#guard gone (.array ·.toArray) (.array .variant) == [0, 1, 2, 3]
+#guard gone (some4 fun a b c d => .array #[.product [a, b], .product [c, d]]) (.array .variant) == [1, 0, 3, 2]
+-- Of an entry the value and then the key. The quiet host takes the last entry first.
+#guard gone (some4 fun a b c d => .dict #[(a, b), (c, d)]) (.dict .variant .variant) == [3, 2, 1, 0]
+-- One that somebody else holds stays, and a second hold in the same array is one hold.
+#guard gone (some4 fun a b _ d => .array #[a, b, a, d]) (.array .variant) == [1, 0, 3]
 
 end Meaning.Hosted

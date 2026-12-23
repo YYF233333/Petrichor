@@ -37,10 +37,7 @@ inductive Obs where
   | gone (object : Nat)
   /-- §3.5.5.2 §6.2.1 A property of an engine object is read (`none`) or written. -/
   | prop (object : Nat) (name : String) (value : Option String)
-  /-- §4.3.1.4 What happens as the items of a container go, one part for each item. The text
-  leaves their order open. -/
-  | anyOrder (parts : List (List Obs))
-  deriving Repr, Inhabited
+  deriving DecidableEq, Repr, Inhabited
 
 /-- §4.2.2.1 §5.1.1 `slots` has the variables by class and name, those of the base first and each
 class's in the order of their declarations, `none` while one has no value. -/
@@ -176,50 +173,6 @@ def addTo (d : Int) (w : World) (v : Value) : World :=
 /-- §4.2.2.1 One more place holds `v`. -/
 def hold (w : World) (v : Value) : World := (held v).foldl (addTo 1) w
 
-/-- §4.3.1.4 Several things of a container go at once by `go`, in an order that the text leaves open. -/
-def inAnyOrder (go : World → Value → World) (w : World) (vs : List Value) : World :=
-  let (w, parts) := vs.foldl (init := (w, ([] : List (Array Obs)))) fun (w, parts) x =>
-    let w' := go { w with log := #[] } x
-    ({ w' with log := w.log }, if w'.log.isEmpty then parts else parts ++ [w'.log])
-  match parts with
-  | [] => w
-  | [part] => { w with log := w.log ++ part }
-  | _ => w.say (.anyOrder (parts.map Array.toList))
-
-/-- §4.3.1.4 A place gives `v` up: the parts of a value in the reverse of their order, the
-variables of an object that nobody holds any more after it, the last ones first, and the
-items of a container in an order that the text leaves open. `fuel` is at least the number
-of holds there are. -/
-def drop : Nat → World → Value → World
-  | 0, w, _ => w
-  | fuel + 1, w, v => (held v).reverse.foldl (init := w) fun w v =>
-    let w := addTo (-1) w v
-    match v with
-    | .handle n =>
-      match w.boxes[n]? with
-      | some { holds := 0, items, .. } =>
-        let w := { w with boxes := w.boxes.modify n fun b => { b with items := .array #[] } }
-        inAnyOrder (drop fuel) w items.values
-      | _ => w
-    | v => match object? v with
-      | none => w
-      | some n => match w.objects[n]? with
-        | some o =>
-          if o.holds == 0 && o.counted && o.alive then
-            let w := { w with objects := w.objects.modify n fun o => { o with alive := false } }.say (.gone n)
-            o.slots.reverse.foldl (fun w s => (s.2.map (drop fuel w)).getD w) w
-          else w
-        | none => w
-
-/-- §4.2.2.1 -/
-def holds (w : World) : Nat := 1 + (w.boxes.map (·.holds)).sum + (w.objects.map (·.holds)).sum
-
-/-- §4.3.1.4 -/
-def letGo (w : World) (v : Value) : World := drop w.holds w v
-
-/-- §4.3.1.4 One operation takes these out of a container. -/
-def letAllGo (w : World) (vs : List Value) : World := inAnyOrder (drop w.holds) w vs
-
 /-- §4.2.1b A new container, which nobody holds yet. It holds its items. -/
 def newBox (w : World) (items : Items) (ty : Ty) : World × Value :=
   let w := items.values.foldl hold w
@@ -278,26 +231,21 @@ def written (slots : List ((String × String) × Option Value)) (key : String ×
   if (slots.lookup key).isSome then slots.map fun (k, old) => (k, if k == key then some v else old)
   else slots ++ [(key, some v)]
 
-/-- §4.3.1.2b A new value is in the slot before the old one goes. -/
-def setSlot (w : World) (object : Nat) (key : String × String) (v : Value) : World :=
+/-- §4.3.1.2b A new value is in the slot before the old one goes, which it gives. -/
+def setSlot (w : World) (object : Nat) (key : String × String) (v : Value) : World × List Value :=
   let old := w.slot object key
   let w := w.hold v
-  let w := { w with objects := w.objects.modify object fun o => { o with slots := written o.slots key v } }
-  (old.map w.letGo).getD w
+  ({ w with objects := w.objects.modify object fun o => { o with slots := written o.slots key v } }, old.toList)
 
 /-- §4.3.1.2b -/
-def setStatic (w : World) (key : String × String) (v : Value) : World :=
+def setStatic (w : World) (key : String × String) (v : Value) : World × List Value :=
   let old := (w.statics.lookup key).join
   let w := w.hold v
-  let w := { w with statics := written w.statics key v }
-  (old.map w.letGo).getD w
+  ({ w with statics := written w.statics key v }, old.toList)
 
 end World
 
-mutual
-
-/-- §4.3.1.4 A log as text, in which parts whose order is open stand in the order of their
-own texts. Two logs show a user the same exactly where these texts are equal. -/
+/-- §4.1.3.1a -/
 def Obs.shows : Obs → String
   | .line s => s
   | .fault kind loc => s!"! {kind} at {reprStr loc}"
@@ -305,18 +253,8 @@ def Obs.shows : Obs → String
   | .gone n => s!"gone {n}"
   | .prop n x none => s!"get {n}.{x}"
   | .prop n x (some v) => s!"set {n}.{x} {v}"
-  | .anyOrder parts => "any order {" ++ " | ".intercalate ((Obs.showsParts parts).mergeSort (· ≤ ·)) ++ "}"
 
-/-- §4.3.1.4 -/
-def Obs.showsAll : List Obs → List String
-  | [] => []
-  | o :: os => o.shows :: Obs.showsAll os
-
-/-- §4.3.1.4 -/
-def Obs.showsParts : List (List Obs) → List String
-  | [] => []
-  | os :: rest => "\n".intercalate (Obs.showsAll os) :: Obs.showsParts rest
-
-end
+/-- §4.1.3.1a -/
+def Obs.showsAll (os : List Obs) : List String := os.map Obs.shows
 
 end Meaning

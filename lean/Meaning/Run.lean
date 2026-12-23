@@ -230,10 +230,10 @@ def Env.fetch (E : Env) (loc : At) (t : Ty) (raw : Bool) : Root → M (Root × V
 would cut off does not go there. -/
 def Env.store (E : Env) (loc : At) (v : Value) : Root → M Unit
   | .local x => writeLocal x v
-  | .member n key => onWorld (·.setSlot n key v)
+  | .member n key => do release (← fromWorld (·.setSlot n key v))
   | .static of key => do
     E.setup loc of
-    onWorld (·.setStatic key v)
+    release (← fromWorld (·.setStatic key v))
   | .prop n x => do
     if let .int i := v then
       if int32Properties.contains x && Ops.wrapInt32 i != i then fault "NarrowInt" loc
@@ -246,19 +246,19 @@ def Env.store (E : Env) (loc : At) (v : Value) : Root → M Unit
     onWorld fun w =>
       let w := (w.hold v).say (.prop n x (some (w.shown .plain v)))
       { w with objects := w.objects.modify n set }
-    if let some old := old then onWorld (·.letGo old)
+    release old.toList
   | .item box i => do
     let w ← world
     let some xs := w.array? box | later "not an array"
     let some j := World.place i xs.size | fault "IndexOutOfRange" loc
     if w.readOnly box then fault "ReadOnly" loc
     let v ← takenIn loc box v
-    onWorld fun w => ((w.hold v).setArray box (xs.set! j v)).letGo (xs[j]?.getD .unit)
+    onWorld fun w => (w.hold v).setArray box (xs.set! j v)
+    release xs[j]?.toList
   | .entry box k => do
     if (← world).readOnly box then fault "ReadOnly" loc
     let (k, v) ← takenInto loc box k v
-    let go ← fromWorld (·.put box k v)
-    onWorld (·.letAllGo go)
+    release (← fromWorld (·.put box k v))
 
 /-- §4.3.2.2c §4.5.1a What lies in a value behind some steps. -/
 def Inner.get : List Inner → Value → M Value
@@ -322,7 +322,7 @@ def Env.create (E : Env) (loc : At) (c : Class) (args : List Value) (config : Li
         | none => E.default loc v.ty
       if let some x := first then
         let place ← last
-        onWorld (·.setSlot n (key d v) x)
+        release (← fromWorld (·.setSlot n (key d v) x))
         takeOver [place]
   -- §5.1.2.2b2: the nearest `_init`, once.
   if let some f := supers.findSome? fun d => d.funcs.find? (E.program.text ·.head.name == "_init") then
@@ -330,7 +330,7 @@ def Env.create (E : Env) (loc : At) (c : Class) (args : List Value) (config : Li
   -- §5.1.2.2c: in the order written.
   for (x, v) in config do
     let some (d, f) := slots.find? fun (_, f) => f.head.name == x | later "no such member"
-    onWorld (·.setSlot n (key d f) v)
+    release (← fromWorld (·.setSlot n (key d f) v))
   -- §5.1.2.2d3
   let w ← world
   if slots.any fun (d, v) => v.start == .first && (w.slot n (key d v)).isNone then fault "RequiredMissing" loc
@@ -372,8 +372,7 @@ def Expr.eval (E : Env) (raw : Bool := false) : Expr → M Value
     let v ← keep (← fromWorld (·.newBox (.dict #[]) t))
     -- §4.1.1.1d: all are evaluated before the first is written.
     for ((k, _), (x, _)) in made do
-      let go ← fromWorld (·.put v (bare k) (bare x))
-      onWorld (·.letAllGo go)
+      release (← fromWorld (·.put v (bare k) (bare x)))
     takeOver (made.flatMap fun ((_, i), (_, j)) => [i, j])
     return v
   | .unary _ op e _ => do keep (← operateOne op (← e.eval E))
@@ -393,7 +392,7 @@ def Expr.eval (E : Env) (raw : Bool := false) : Expr → M Value
     handedOver (← E.enter (.func loc g self (vs.map (·.1))))
   | .await _ f args _ => do
     let vs ← Into.evalAll E args
-    keep (← ask (.wait f (vs.map (·.1))))
+    keep (← waitFor f (vs.map (·.1)))
   -- §3.2.4h: each item is compared as what it is. What a method makes of the answers is as for an array of `bool` in which
   -- `true` is looked for.
   | .method loc (.array _ items .void) link args _ => do
@@ -600,7 +599,7 @@ def Env.setUp (E : Env) (loc : At) (c : Class) : M Unit := do
         | none => E.default loc v.ty
       if let some x := first then
         let place ← last
-        onWorld (·.setStatic (key v) x)
+        release (← fromWorld (·.setStatic (key v) x))
         takeOver [place]
   if let some f := c.funcs.find? (E.program.text ·.head.name == "_static_init") then
     let _ ← E.enter (.func loc f none [])
@@ -635,7 +634,8 @@ def Env.body (E : Env) : (what : Enter) → M what.Gives
       onWorld (·.hold x)
       return x
     let x ← fromWorld (·.freeze made)
-    onWorld fun w => ({ w.hold x with consts := (key, x) :: w.consts }).letGo made
+    onWorld fun w => { w.hold x with consts := (key, x) :: w.consts }
+    release [made]
     return x
   | .round cond body => do
     let .bool go ← statement (cond.eval E) | later "not a bool"
@@ -643,6 +643,11 @@ def Env.body (E : Env) : (what : Enter) → M what.Gives
     match ← block (runAll E body) with
     | some v => return some v
     | none => E.enter (.round cond body)
+  | .emptied items => releaseItems items
+  | .ended n => do
+    let some o := (← world).objects[n]? | later "no object"
+    onWorld fun w => { w with objects := w.objects.modify n ({ · with alive := false }) }.say (.gone n)
+    release (o.slots.reverse.filterMap (·.2))
 
 /-! ## Steps -/
 
@@ -664,18 +669,29 @@ def Program.enter (p : Program) : Nat → (what : Enter) → State → Run (Exce
 def Program.act {α : Type} (p : Program) (n : Nat) (x : M α) (s : State) : Run (Except Out α × State) :=
   (x.run.run s).within (p.enter n)
 
-/-- §4.1.3.1 The end of a run that asks nothing. -/
+/-- §4.1.3.1 §4.3.1.4 The end of a run with a quiet host: it changes nothing, and lets the last entry of a dictionary go first, as
+Godot 4.8 does (6b1d992 core/templates/hash_map.h:250). -/
 def Run.end_ {α : Type} (s : State) : Run (Except Out α × State) → Except Out α × State
   | .done r => r
   | .passes _ r => r.end_ s
-  | .asks .. => (.error (.later "it waits"), s)
+  | .asks (.next left) w go => (go (.nth (left - 1)) w).end_ s
+  | .asks (.wait ..) .. => (.error (.later "it waits"), s)
   | .enters .. | .cut => (.error (.later "bodies"), s)
 
-/-- §4.1.3.1 An action by itself, where nobody answers. The steps are more than §4.1.3.2a allows, by the classes that are
-set up on the way, which count no layer. -/
-def Program.alone {α : Type} (p : Program) (x : M α) (w : World) (place : At → CoreK.Loc := fun _ => .none) : Except Out α × State :=
+/-- §4.1.3.1 An action by itself, with a quiet host. The steps are more than §4.1.3.2a allows, by the classes that are set up on
+the way, which count no layer, and by what is in one another as it goes. -/
+def Program.alone {α : Type} (p : Program) (x : M α) (w : World) (place : At → CoreK.Loc := fun _ => .none) (steps : Nat := 4096) :
+    Except Out α × State :=
   let s : State := { world := w, frame := { place } }
-  (p.act 4096 x s).end_ s
+  (p.act steps x s).end_ s
+
+/-- §4.3.1.4 What `Meaning.Act` does as these values are let go, with a quiet host. No code of a program runs by it. Each thing ends
+once, so there are steps enough. -/
+def World.letAllGo (w : World) (vs : List Value) : World :=
+  (Program.alone { files := [], names := [] } (release vs) w (steps := w.boxes.size + w.objects.size + 1)).2.world
+
+/-- §4.3.1.4 -/
+def World.letGo (w : World) (v : Value) : World := w.letAllGo [v]
 
 /-- §5.1.2.2 §6.3.2.1 What the host does, as the cases of tests/cases write it. -/
 inductive HostStep where

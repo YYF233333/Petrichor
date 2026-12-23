@@ -3,8 +3,8 @@ Whether a run of a program's tree and one of its Core-E show the same, in the sa
 host. The answer has parts, each asked only where the one before agrees:
 
 1. what is seen: lines, kinds of errors, objects made and gone, properties of the engine
-   written and read, in the same order. Where the text leaves an order open (`Obs.anyOrder`), the
-   Core-E may have each one that is open to the tree, and may leave open no more;
+   written and read, in the same order. Where the order is the host's (§4.3.1.4), both have the same
+   quiet host (`Run.end_`);
 2. the world that is left: every object with its holds, and the values of all variables that
    can still be reached, down to which containers are the same;
 3. the places of the errors, by the node and not by a line.
@@ -107,58 +107,14 @@ inductive Answer where
   | notRun (why : String)
   deriving Repr
 
-mutual
-
-/-- An observation without the places of errors. -/
+/-- An observation without the place of an error. -/
 def bald : Obs → Obs
   | .fault k _ => .fault k .none
-  | .anyOrder ps => .anyOrder (baldParts ps)
   | o => o
-
-def baldAll : List Obs → List Obs
-  | [] => []
-  | o :: os => bald o :: baldAll os
-
-def baldParts : List (List Obs) → List (List Obs)
-  | [] => []
-  | p :: ps => baldAll p :: baldParts ps
-
-end
 
 /-- What is seen, with the places of errors or without. -/
 def seen (places : Bool) (w : World) : List String :=
-  Obs.showsAll (if places then w.log.toList else baldAll w.log.toList)
-
-mutual
-
-/-- §4.3.1.4 What is left of the Core-E's observations behind the tree's, in each way in which they agree. The parts of an open
-order come one after the other, each of them whole. -/
-def behind : Nat → List Obs → List Obs → List (List Obs)
-  | 0, _, _ => []
-  | _, [], ls => [ls]
-  | fuel + 1, .anyOrder parts :: rest, ls =>
-    let parts := parts.filter (!·.isEmpty)
-    if parts.isEmpty then behind fuel rest ls else
-    (match ls with
-      | .anyOrder others :: more => if paired fuel parts (others.filter (!·.isEmpty)) then behind fuel rest more else []
-      | _ => []) ++ (List.range parts.length).flatMap fun i =>
-        (behind fuel (parts[i]?.getD []) ls).flatMap fun ls => behind fuel (.anyOrder (parts.eraseIdx i) :: rest) ls
-  | fuel + 1, o :: rest, l :: ls => if Obs.showsAll [o] == Obs.showsAll [l] then behind fuel rest ls else []
-  | _, _ :: _, [] => []
-
-/-- §4.3.1.4 Whether an order that is open on both sides has the same parts. -/
-def paired : Nat → List (List Obs) → List (List Obs) → Bool
-  | 0, _, _ => false
-  | _, [], others => others.isEmpty
-  | fuel + 1, p :: ps, others => (List.range others.length).any fun j =>
-    (behind fuel p (others[j]?.getD [])).any (·.isEmpty) && paired fuel ps (others.eraseIdx j)
-
-end
-
-/-- §4.3.1.4 Whether what is seen of the Core-E is something that the tree allows, with the places of errors or without. -/
-def agrees (places : Bool) (tree core : World) : Bool :=
-  let log (w : World) := if places then w.log.toList else baldAll w.log.toList
-  (behind 100000 (log tree) (log core)).any (·.isEmpty)
+  Obs.showsAll (if places then w.log.toList else w.log.toList.map bald)
 
 /-- §4.1.3.1d The entry that a step of the host enters, and its operands behind the context. -/
 def entry (p : Program) (root : Option Value) : HostStep → Option (String × List Value)
@@ -199,9 +155,9 @@ def steps (p : Program) (core : CoreE.EProgram) (t : Host.Tables) : Nat → Worl
           | .new, some [object] => (v, some object)
           | _, some vs => (vs.foldl World.letGo v, root')
           | _, none => (v, root')
-        if !agrees false w v then .differs "seen" n (seen false w) (seen false v)
+        if seen false w != seen false v then .differs "seen" n (seen false w) (seen false v)
         else if left (filled w v) != left v then .differs "left" n (left (filled w v)) (left v)
-        else if !agrees true w v then .places n (seen true w) (seen true v)
+        else if seen true w != seen true v then .places n (seen true w) (seen true v)
         else steps p core t (n + 1) w v root root' rest
 
 /-- A program that the verifier has accepted, against the Core-E of its files. -/
