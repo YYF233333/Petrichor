@@ -15,17 +15,14 @@ import pathlib
 import random
 import sys
 
+# Without the `_notification` of tests/cases/lib/item.pet, which is outside of the slice: with it no
+# program would be accepted. Both runs log by themselves when the last hold on an object is gone.
 ITEM = """class_name Item
-# Says when the last hold on it is gone.
 
 pub var name: String
 
 pub func _init(n: String) -> void:
 	name = n
-
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_PREDELETE:
-		print("drop ", name)
 """
 
 # What a type is called here, and as it is written.

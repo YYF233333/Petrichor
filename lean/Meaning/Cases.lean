@@ -6,9 +6,12 @@ compares each run with one of the Core-E that is handed over with them.
 
 TREES has a line for each program (`Handed.line`), CASES is the directory of the programs, as
 tests/cases, or as random_pet.py writes them: a case without results counts for the comparison
-alone. A case counts only on trees that the verifier accepts. What the text leaves open
-(`Obs.anyOrder`) may come in any order. An error has to be of the kind that the case names, and
-begin in the piece of the program that it quotes.
+alone. What the text leaves open (`Obs.anyOrder`) may come in any order. An error has to be of
+the kind that the case names, and begin in the piece of the program that it quotes.
+
+"The same" is said only of a program that the verifier accepts (`Report.accepted`): no breach, and
+nothing in it outside of the slice. A run of a program with something outside is counted "in part",
+and a program with a breach is not run. Every case is counted once, with why it was not run.
 -/
 import Meaning.Compare
 import Meaning.Coverage
@@ -172,6 +175,7 @@ inductive Answer where
   | differs (want got : List String)
   /-- The case is not of the slice, or the trees lack something. -/
   | notRun (why : String)
+  deriving Repr
 
 /-- §6.3.2.1d The arguments of the host as the parameters take them. -/
 def arguments (p : Program) (name : String) (args : List Value) : Option (List Value) := do
@@ -180,13 +184,19 @@ def arguments (p : Program) (name : String) (args : List Value) : Option (List V
   if f.params.length != args.length then none else
   (f.params.zip args).mapM fun (x, v) => received x.ty v
 
-/-- The steps of a case for the comparison, which begin with the object of the program's class. -/
-def Case.hosts (c : Case) (p : Program) : Option (List HostStep) :=
-  if c.other.isSome then none else do
-    let steps ← c.steps.mapM fun s => match s.call with
-      | none => some HostStep.new
-      | some (f, args) => (arguments p f args).map (.call f)
-    return if (c.steps.head?.map (·.call.isNone)).getD false then steps else .new :: steps
+/-- Why the host cannot take a step, if it cannot. -/
+def absent (p : Program) (name : String) (args : List Value) : Option String :=
+  if (arguments p name args).isSome then none else some s!"no tree of `{name}` that takes these arguments"
+
+/-- The steps of a case for the comparison, which begin with the object of the program's class, or why there are none. -/
+def Case.hosts (c : Case) (p : Program) : Except String (List HostStep) := do
+  if let some what := c.other then throw s!"the step `{what}`"
+  let steps ← c.steps.mapM fun s => match s.call with
+    | none => pure HostStep.new
+    | some (f, args) => match arguments p f args with
+      | some vs => pure (.call f vs)
+      | none => throw ((absent p f args).getD "")
+  return if (c.steps.head?.map (·.call.isNone)).getD false then steps else .new :: steps
 
 /-- One case, from a new world on. -/
 def Case.run (c : Case) (p : Program) (at_ : Places) (quote : CoreK.Loc → String) : Answer :=
@@ -203,7 +213,7 @@ where
         | none => some HostStep.new
         | some (f, args) => (arguments p f args).map (.call f)
       match step with
-      | none => .notRun "the function is outside"
+      | none => .notRun ((s.call.bind fun (f, args) => absent p f args).getD "")
       | some step => match p.step { w with log := #[] } root step with
         | .error (.later what) => .notRun what
         | .error .fault => .notRun "a fault"
@@ -214,58 +224,161 @@ where
           else if (eat at_ 10000 seen s.seen).any (·.isEmpty) then go rest w root
           else .differs s.seen (seen.flatMap (write quote))
 
-structure Total where
-  coverage : Coverage.Report := {}
-  /-- Of the comparison: the same, other results, other places of errors, not run. -/
-  agree : Nat := 0
-  other : Nat := 0
-  places : Nat := 0
-  apart : Nat := 0
-  programs : Nat := 0
-  refused : Nat := 0
-  same : Nat := 0
-  differs : Nat := 0
-  notRun : Nat := 0
+/-! ## The count -/
+
+/-- §1.4.1.2a What the verifier says of a program. -/
+inductive Standing where
+  | accepted
+  /-- Nothing is wrong in what was compared, but something was not: why, for each. -/
+  | outside (why : List String)
+  | breach (rules : List String)
+  /-- The line cannot be read, or has no file. -/
+  | unread (why : String)
+  deriving Repr
+
+def standing (r : Report) : Standing :=
+  if r.accepted then .accepted
+  else if r.breaches.isEmpty then .outside (r.outside.map (·.why))
+  else .breach (r.breaches.map fun b => s!"{b.rule} at {b.file}:{b.node}")
+
+/-- What came of the runs of one case, on the trees and against Core-E. `none`: the case has no results to hold the trees to. -/
+structure Outcome where
+  case_ : Case
+  tree : Option Answer
+  core : Compare.Answer
+
+/-- A program with all its cases. -/
+structure Verdict where
+  name : String
+  standing : Standing
+  outcomes : List Outcome := []
   items : Nat := 0
   compared : Nat := 0
 
-def program (h : Handed) (dir : System.FilePath) (t : Total) : IO Total := do
+/-- All that is said of a program, from what was handed over and the text of its first file. -/
+def judge (h : Handed) (text : String) : Verdict :=
+  let text := text.replace "\r" ""
   let report := h.program.reportOf (h.files.map (·.source))
-  let mut t := { t with programs := t.programs + 1, items := t.items + report.items, compared := t.compared + report.compared }
-  unless report.breaches.isEmpty do
-    IO.println s!"REFUSED {h.name}: {report.breaches.map fun b => (b.rule, b.file, b.node)}"
-    return { t with refused := t.refused + 1 }
-  let some first := h.files.head? | return t
-  let text := (← IO.FS.readFile (dir / first.path)).replace "\r" ""
-  let byte (loc : CoreK.Loc) := (first.starts.find? (·.place == loc)).map (·.byte)
-  let at_ (loc : CoreK.Loc) (piece : String) : Bool :=
-    match byte loc, find text piece with
-    | some b, some (first, stop) => first ≤ b && b < stop
-    | _, _ => false
-  let quote (loc : CoreK.Loc) := match byte loc with
-    | some b => s!"byte {b}, line {((String.fromUTF8! (text.toUTF8.extract 0 b)).splitOn "\n").length}, {reprStr loc}"
-    | none => reprStr loc
-  t := { t with coverage := t.coverage.add h }
-  for c in cases text do
-    match c.hosts h.program with
-    | none => t := { t with apart := t.apart + 1 }
-    | some steps => match Compare.Handed.compare h steps with
-      | .same => t := { t with agree := t.agree + 1 }
-      | .notRun why => t := { t with apart := t.apart + 1 }; IO.println s!"not compared {h.name}:{c.line}: {why}"
-      | .differs what n tree core =>
-        t := { t with other := t.other + 1 }
-        IO.println s!"OTHER {what} {h.name}:{c.line} {c.rules}, step {n}\n  tree   {tree}\n  Core-E {core}"
-      | .places n tree core =>
-        t := { t with places := t.places + 1 }
-        IO.println s!"PLACE {h.name}:{c.line} {c.rules}, step {n}\n  tree   {tree}\n  Core-E {core}"
-    if c.steps.all (·.seen.isEmpty) then continue
-    match c.run h.program at_ quote with
-    | .same => t := { t with same := t.same + 1 }; IO.println s!"same {h.name}:{c.line} {c.rules}"
-    | .differs want got =>
-      t := { t with differs := t.differs + 1 }
-      IO.println s!"DIFFERS {h.name}:{c.line} {c.rules}: {c.title}\n  want {want}\n  got  {got}"
-    | .notRun why => t := { t with notRun := t.notRun + 1 }; IO.println s!"not run {h.name}:{c.line} {c.rules}: {why}"
-  return t
+  let v : Verdict := { name := h.name, standing := standing report, items := report.items, compared := report.compared }
+  match h.files.head?, standing report with
+  | none, _ => { v with standing := .unread "no file" }
+  | some _, .breach rules =>
+    -- Trees that break a rule mean nothing, so nothing is run.
+    let why := s!"the verifier refuses the program: {rules}"
+    { v with outcomes := (cases text).map fun c => { case_ := c, tree := some (.notRun why), core := .notRun why } }
+  | some first, _ =>
+    let byte (loc : CoreK.Loc) := (first.starts.find? (·.place == loc)).map (·.byte)
+    let at_ (loc : CoreK.Loc) (piece : String) : Bool :=
+      match byte loc, find text piece with
+      | some b, some (first, stop) => first ≤ b && b < stop
+      | _, _ => false
+    let quote (loc : CoreK.Loc) := match byte loc with
+      | some b => s!"byte {b}, line {((String.fromUTF8! (text.toUTF8.extract 0 b)).splitOn "\n").length}, {reprStr loc}"
+      | none => reprStr loc
+    { v with outcomes := (cases text).map fun c =>
+      { case_ := c
+        tree := if c.steps.all (·.seen.isEmpty) then none else some (c.run h.program at_ quote)
+        core := match c.hosts h.program with
+          | .error why => .notRun why
+          | .ok steps => Compare.Handed.compare h steps } }
+
+/-- What is counted of the runs of one kind. A run of a program that is not accepted has names of its own. -/
+structure Row where
+  same : Nat := 0
+  differs : Nat := 0
+  /-- Of the comparison: only the places of errors differ. -/
+  places : Nat := 0
+  partSame : Nat := 0
+  partDiffers : Nat := 0
+  partPlaces : Nat := 0
+  notRun : Nat := 0
+  why : Coverage.Counts := []
+  deriving Repr
+
+/-- What a run gave, whatever it was. -/
+inductive Gave where
+  | same | differs | places
+  | notRun (why : String)
+
+def Row.add (r : Row) (accepted : Bool) : Gave → Row
+  | .notRun why => { r with notRun := r.notRun + 1, why := r.why.add why }
+  | .same => if accepted then { r with same := r.same + 1 } else { r with partSame := r.partSame + 1 }
+  | .differs => if accepted then { r with differs := r.differs + 1 } else { r with partDiffers := r.partDiffers + 1 }
+  | .places => if accepted then { r with places := r.places + 1 } else { r with partPlaces := r.partPlaces + 1 }
+
+def Row.runs (r : Row) : Nat := r.same + r.differs + r.places + r.partSame + r.partDiffers + r.partPlaces + r.notRun
+
+structure Total where
+  accepted : Nat := 0
+  outside : Nat := 0
+  breach : Nat := 0
+  unread : Nat := 0
+  /-- Why something was not compared, by item. -/
+  left : Coverage.Counts := []
+  cases : Row := {}
+  core : Row := {}
+  items : Nat := 0
+  compared : Nat := 0
+  /-- Of the accepted programs alone. -/
+  coverage : Coverage.Report := {}
+
+def Total.add (t : Total) (v : Verdict) : Total :=
+  let t := { t with items := t.items + v.items, compared := t.compared + v.compared }
+  let (t, ok) := match v.standing with
+    | .accepted => ({ t with accepted := t.accepted + 1 }, true)
+    | .outside why => ({ t with outside := t.outside + 1, left := why.foldl (·.add ·) t.left }, false)
+    | .breach _ => ({ t with breach := t.breach + 1 }, false)
+    | .unread _ => ({ t with unread := t.unread + 1 }, false)
+  v.outcomes.foldl (init := t) fun t o =>
+    let cases := match o.tree with
+      | none => t.cases
+      | some .same => t.cases.add ok .same
+      | some (.differs ..) => t.cases.add ok .differs
+      | some (.notRun why) => t.cases.add ok (.notRun why)
+    let core := t.core.add ok (match o.core with
+      | .same => .same
+      | .differs .. => .differs
+      | .places .. => .places
+      | .notRun why => .notRun why)
+    { t with cases, core }
+
+/-- Something accepted ran and gave the same, and nothing at all is wrong. What was not run or lies outside is no fault, but alone
+it is no success either. -/
+def Total.good (t : Total) : Bool :=
+  0 < t.cases.same + t.core.same && t.breach + t.unread == 0
+    && [t.cases, t.core].all fun r => r.differs + r.places + r.partDiffers + r.partPlaces == 0
+
+def Row.lines (r : Row) (what : String) : List String :=
+  [s!"{what}: {r.runs}, of these on accepted programs: {r.same} the same, {r.differs} differ, {r.places} with other places of errors",
+   s!"  in part, on programs with something outside: {r.partSame} without a difference, {r.partDiffers} differ, {r.partPlaces} with other places of errors",
+   s!"  not run: {r.notRun}"] ++ r.why.map fun (why, n) => s!"    {n} {why}"
+
+def Total.lines (t : Total) : List String :=
+  [s!"programs: {t.accepted} accepted, {t.outside} with something outside, {t.breach} refused, {t.unread} not read",
+   s!"items: {t.items}, of these {t.compared} with nothing outside in them"]
+    ++ t.left.map (fun (why, n) => s!"  outside {n}: {why}")
+    ++ t.cases.lines "cases with results" ++ t.core.lines "against Core-E" ++ t.coverage.lines
+
+/-- What there is to look at in a program. -/
+def Verdict.lines (v : Verdict) : List String :=
+  let part := if v.standing matches .accepted then "" else " in part"
+  (match v.standing with
+    | .accepted => [s!"accepted {v.name}"]
+    | .outside why => [s!"outside {v.name}: {why}"]
+    | .breach rules => [s!"REFUSED {v.name}: {rules}"]
+    | .unread why => [s!"UNREAD {v.name}: {why}"])
+  ++ v.outcomes.flatMap fun o =>
+    let at_ := s!"{v.name}:{o.case_.line} {o.case_.rules}"
+    (match o.tree with
+      | none => []
+      | some .same => [s!"{if part == "" then "same" else "no difference" ++ part} {at_}"]
+      | some (.differs want got) => [s!"DIFFERS{part} {at_}: {o.case_.title}\n  want {want}\n  got  {got}"]
+      | some (.notRun why) => [s!"not run {at_}: {why}"])
+    ++ match o.core with
+      | .same => []
+      | .differs what n tree core => [s!"OTHER {what}{part} {at_}, step {n}\n  tree   {tree}\n  Core-E {core}"]
+      | .places n tree core => [s!"PLACE{part} {at_}, step {n}\n  tree   {tree}\n  Core-E {core}"]
+      | .notRun why => [s!"not compared {at_}: {why}"]
 
 end Meaning.Cases
 
@@ -274,10 +387,13 @@ def main (args : List String) : IO UInt32 := do
   let [trees, dir] := args | IO.eprintln "Cases.lean TREES CASES"; return 2
   let mut t : Cases.Total := {}
   for line in (← IO.FS.lines trees) do
-    match Handed.read line with
-    | .ok h => t ← Cases.program h dir t
-    | .error e => IO.println s!"UNREAD {(line.take 80).toString}: {e}"
-  IO.println s!"{t.programs} programs, {t.refused} refused; {t.compared} of {t.items} items with nothing outside; cases: {t.same} the same, {t.differs} differ, {t.notRun} not run"
-  IO.println s!"against Core-E: {t.agree} the same, {t.other} other results, {t.places} other places of errors, {t.apart} not compared"
-  for l in t.coverage.lines do IO.println l
-  return if t.differs + t.refused + t.other + t.places == 0 then 0 else 1
+    let (v, h) ← match Handed.read line with
+      | .error e => pure (({ name := (line.take 80).toString, standing := .unread e } : Cases.Verdict), none)
+      | .ok h => match h.files.head? with
+        | none => pure ({ name := h.name, standing := .unread "no file" }, none)
+        | some first => pure (Cases.judge h (← IO.FS.readFile (System.FilePath.mk dir / first.path)), some h)
+    for l in v.lines do IO.println l
+    t := t.add v
+    if let (.accepted, some h) := (v.standing, h) then t := { t with coverage := t.coverage.add h }
+  for l in t.lines do IO.println l
+  return if t.good then 0 else 1
