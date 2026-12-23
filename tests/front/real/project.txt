@@ -83,6 +83,9 @@ language/lambda_check.pet:287: mismatch at `func() -> int?: return None`: Expect
 language/lambda_check.pet:288: mismatch at `func() -> int?: return None`: Expected "func() -> int???", found "func() -> int?".
 language/lambda_check.pet:291: mismatch at `func() -> Variant: return null`: Expected "func() -> Variant?", found "func() -> Variant".
 language/lambda_check.pet:404: mismatch at `g`: Expected "func(int) -> int", found "Callable".
+language/lambda_check.pet:405: mismatch at `g`: Expected "func(int) -> int", found "Callable".
+language/lambda_check.pet:407: mismatch at `a[0].call(1)`: Expected "int", found "Variant".
+language/lambda_check.pet:407: mismatch at `d[1].call(3)`: Expected "int", found "Variant".
 language/lambda_check.pet:419: mismatch at `g`: Expected "func(int) -> int", found "Callable".
 language/lambda_check.pet:421: mismatch at `a[0].call(1)`: Expected "int", found "Variant".
 language/lambda_check.pet:421: mismatch at `d[1].call(3)`: Expected "int", found "Variant".
