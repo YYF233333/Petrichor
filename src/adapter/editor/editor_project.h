@@ -56,7 +56,7 @@ public:
 	// extension came or went. What it is about is read when somebody asks next.
 	static void files_changed();
 	static void extensions_changed();
-	// To be called at every frame: has a script checked again whose reports came late.
+	// To be called at every frame (`ask_again`).
 	static void frame();
 
 private:
@@ -72,6 +72,13 @@ private:
 	// The named functions with their lines, those of an inner class behind its name, as
 	// GDScript lists them (modules/gdscript/gdscript_editor.cpp:134-144; ed1daf0).
 	godot::PackedStringArray functions_of(const compiler::syntax::ParsedFile &p_file, const compiler::outline::Outline &p_outline);
+	// Has the script in front validated when its check has ended late, and when a file, the
+	// settings or the text of another script is not what the check was about. The engine
+	// validates only after an edit and the first time that a script is in front
+	// (editor/script/script_editor_base.cpp:684-695; 6b1d992). So whatever came while
+	// something else was in front, or while somebody asked who shows no errors, is made up
+	// for as soon as the editor can show it: no script with an error looks right until
+	// somebody types.
 	void ask_again();
 	// Whether it only says that no part of the checker does something yet. The first time it
 	// tells so in the output panel.
@@ -90,10 +97,7 @@ private:
 		std::shared_ptr<const Snapshot> snapshot;
 		compiler::project::Project::Check check;
 		// The script editor shows this text without the answer of `check`. Only a validation
-		// that has the answer, for a caller that shows it, takes this back. So whoever else
-		// asks, and whatever is in front when the answer comes: it is kept, and `ask_again`
-		// has the script validated as soon as the editor can show it. Otherwise a script with
-		// an error would look right until its text changes.
+		// that has the answer, for a caller that shows it, takes this back (see `ask_again`).
 		bool late = false;
 		// The last reports there were.
 		std::shared_ptr<const compiler::project::Checks> last;

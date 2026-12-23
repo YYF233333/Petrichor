@@ -497,18 +497,20 @@ void EditorProject::frame() {
 }
 
 void EditorProject::ask_again() {
-	for (auto &[path, open] : open_) {
-		if (!open.late || !open.check.ticket.poll()) {
-			continue;
-		}
-		// The script editor checks a text at this signal of the node around its code
-		// (editor/gui/code_editor.cpp:1735-1737, editor/script/script_editor_base.cpp:731; 6b1d992).
-		// A script behind another one stays late until it is in front: the engine checks it
-		// by itself only the first time that it gets there (script_editor_base.cpp:684-695).
-		if (CodeEdit *code = shown(godot_string(path)); code && code->get_parent()) {
-			code->get_parent()->emit_signal("validate_script");
-			return; // It has changed `open_`.
-		}
+	const Ref<Script> script = open_.empty() ? Ref<Script>() : EditorInterface::get_singleton()->get_script_editor()->get_current_script();
+	const auto found = script.is_valid() ? open_.find(utf8_of(script->get_path())) : open_.end();
+	if (found == open_.end()) {
+		return;
+	}
+	const Open &open = found->second;
+	const bool outdated = files_changed_ || !view_ || open.snapshot != view_;
+	if (!outdated && !(open.late && open.check.ticket.poll())) {
+		return;
+	}
+	// The script editor checks a text at this signal of the node around its code
+	// (editor/gui/code_editor.cpp:1735-1737, editor/script/script_editor_base.cpp:731; 6b1d992).
+	if (CodeEdit *code = shown(script->get_path()); code && code->get_parent()) {
+		code->get_parent()->emit_signal("validate_script");
 	}
 }
 
