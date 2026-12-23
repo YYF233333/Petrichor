@@ -1,7 +1,35 @@
 # How many cases of each program run in Godot. Made by `python tests/cases/steps.py --accept`.
 ch1/branches 1
 ch1/crlf 1
+ch1/expressions 2
+ch1/heads#4 1
+ch1/heads#5 1
 ch1/heads#6 1
 ch1/heads#7 1
+ch1/literals 8
+ch1/operators 7
+ch2/aliases 1
+ch2/default-values 1
+ch2/lookup 1
+ch3/common 1
+ch3/convert 15
+ch3/infer 1
+ch3/methods 1
+ch3/narrow 8
+ch3/numbers 3
+ch3/tables-numbers 12
+ch3/tags 1
+ch4/compare 6
+ch4/containers 1
+ch4/errors 1
+ch4/loops 4
+ch4/numbers 11
+ch4/sharing 1
+ch5/waiting 1
+ch6/engine 1
+ch6/tables-text 10
+ch6/text 1
 # The cases among them whose result is known to be wrong.
-ch1/crlf.pet | 1.1.1 1.3.2e 1.3.2g1: a text keeps the CR of its line, and behind `\` the LF alone
+ch3/tables-numbers.pet | 3.5.3c: to the nearest multiple; a whole step gives a whole number
+ch3/tags.pet | 3.1.3.3d: the tag of whole numbers does not say which enum they were
+ch5/waiting.pet | 5.3.4.2b: a time below zero fails at the call and leaves no task
