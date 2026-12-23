@@ -241,9 +241,16 @@ that gives the value, which decides nothing. -/
     let x := s.any n
     let b := s.emit (match x with
       | some ⟨t, x⟩ => do return some ⟨t, ← x.out start.1 loc⟩
-      | none => fun w => (none, (w.out start.1 none loc).2))
+      | none => fun w => (none, w.done start.1 loc))
     k b.1 v b.2
   keeps h l := keeps _ _ h ((m.keeps h (l.emit _ _)).emit _ _)
+
+/-- `m` as a statement of its own, at whose end its temporaries go (§4.3.1). -/
+def alone (loc : CoreK.Loc) (m : Step) : Step where
+  run v s :=
+    let start := s.emit (·.start)
+    ((m.run v start.2).emit fun w => ((), w.done start.1 loc)).2
+  keeps h l := (m.keeps h (l.emit _ _)).emit _ _
 
 /-- What a value is known to be when a local has it. That it was read from somewhere, is not known
 of the local. -/

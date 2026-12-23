@@ -35,12 +35,8 @@ def errors (s : St) : List (String × UInt32) :=
   (s.reports.map fun d => (d.issue.code, match d.at_ with
     | .code ⟨_, .node n⟩ | .code ⟨_, .name n⟩ | .code ⟨_, .operator n _⟩ => n | _ => 999)).mergeSort (·.2 ≤ ·.2)
 
-/-- What becomes of the program `m`, and the types of the nodes `at_` in it. -/
-def prog (ts : List View) (m : Cx → Step) (at_ : List UInt32 := []) : Is × List (Option View) :=
-  let s := (m (cx none)).run view (params ts names' (ts.map fun _ => none) {})
-  let types := at_.map fun n => match (s.slot n).got with | .val t | .waits (.val _ t _) => some t | _ => none
-  if !(missing s).isEmpty then (.unwritten (missing s).reverse, types)
-  else if !s.reports.isEmpty then (.err (errors s), types) else
+/-- The code of the program `m`, and why it does not keep the rules, if it does not. -/
+def written (ts : List View) (m : Cx → Step) : CoreE.EProgram × Option String :=
   let y := ts.getD 1 .void
   let code : Vals (Rows.receiver names main.ty :: ts.map TyN.ty) → W (Val y.ty)
     | .cons self vs => fun w =>
@@ -48,8 +44,18 @@ def prog (ts : List View) (m : Cx → Step) (at_ : List UInt32 := []) : Is × Li
       match (s.flow.vals.getD 1 none).bind fun v => v.2.checked y.ty with
       | some v => (v, s.code)
       | none => (nothing y.ty, s.code.stop (.code (.gap (.syntax 1) [])))
-  match (Sample.written code names typeDecls).2 with
-  | none => (.a y, types)
+  Sample.written code names typeDecls
+
+def program (ts : List View) (m : Cx → Step) : CoreE.EProgram := (written ts m).1
+
+/-- What becomes of the program `m`, and the types of the nodes `at_` in it. -/
+def prog (ts : List View) (m : Cx → Step) (at_ : List UInt32 := []) : Is × List (Option View) :=
+  let s := (m (cx none)).run view (params ts names' (ts.map fun _ => none) {})
+  let types := at_.map fun n => match (s.slot n).got with | .val t | .waits (.val _ t _) => some t | _ => none
+  if !(missing s).isEmpty then (.unwritten (missing s).reverse, types)
+  else if !s.reports.isEmpty then (.err (errors s), types) else
+  match (written ts m).2 with
+  | none => (.a (ts.getD 1 .void), types)
   | some why => (.unfit why, types)
 
 /-- `if e: yes else: no`, at the node `n`. -/
@@ -63,7 +69,7 @@ def set (x : LocalId) (t : View) (e : Expr) (c : Cx) : Step :=
   .assign c.N x (names'.getD x "") e.id (c.loc e.id) (c.valueFor e.id (pure (some t)) (Walk.expr c e))
 
 /-- The expression alone. -/
-def run (e : Expr) (c : Cx) : Step := c.valueFor e.id (pure none) (Walk.expr c e)
+def run (e : Expr) (c : Cx) : Step := .alone (c.loc e.id) (c.valueFor e.id (pure none) (Walk.expr c e))
 
 def then_ (m k : Cx → Step) (c : Cx) : Step := m c ≫ k c
 

@@ -179,7 +179,7 @@ def runBody (v : DeclView) (N : Names) (b : Body) (code : Emit.Writer) : St :=
       | some x => match v.item (.type b.id.owner (.param i)) with
         | some t =>
           let (y, s) := s.emit fun w => let (i, w) := c.N.id t.ty w; let (y, w) := w.fresh "p" i; (Val.ofVar t.ty y i, w)
-          s.declare x 0 .param (.ok t) (some ⟨t.ty, y⟩)
+          s.local_ x 0 .param (.ok t) (some ⟨t.ty, y⟩)
         | none => s.local_ x 0 .param (.error (.syntax later)) none
   match b.id, b.tree with
   | ⟨_, .func⟩, t | ⟨_, .getter⟩, t => suite c v t (params s)

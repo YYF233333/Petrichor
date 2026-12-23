@@ -629,10 +629,20 @@ def out (outer : Outer) (v : Option Val) (loc : Loc) : Code × Writer :=
     | some v => let (v, w) := w.keep v loc true false; (some v, w)
   let last := match v with | some v => .atom v.atom | none => .values []
   let b := w.hand
-  if !(w.held b.floor b.frames).isEmpty then w.close outer last else
+  if !(w.held b.floor b.frames).isEmpty then
+    let (code, w) := w.close outer last
+    -- Nothing comes out of a block that leaves, and nothing gets behind it.
+    if b.last.isSome then (last, w.stop (.code code)) else (code, w)
+  else
   let w := w.back outer
   if w.last.isSome then (last, w) else
   (last, { w with frames := b.frames ++ w.frames, last := b.last, parted := if b.parted = 0 then w.parted else UInt32.ofNat w.vars.size })
+
+/-- Ends a block of which nobody wants a value. -/
+def done (outer : Outer) (loc : Loc) : Writer :=
+  match w.out outer none loc with
+  | (.values [], w) => w
+  | (code, w) => w.push (.run code)
 
 /-- The type `Empty+A`. -/
 def emptyPlus (i : TyId) : TyId × Writer :=
