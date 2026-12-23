@@ -91,9 +91,9 @@ private theorem goesBare_iff (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ 
   · intro h
     cases h <;> exact (value_has wf w).mpr (by assumption)
 
-private theorem room_iff (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s) {n : Nat} :
-    room H Δ n s t = true ↔ (t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n = 0) := by
-  simp only [room, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, value_has wf w]
+private theorem room_iff (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s) {n m : Nat} :
+    room H Δ n m s t = true ↔ (t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n < m) := by
+  simp only [room, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, bne_iff_ne, value_has wf w]
   grind
 
 end Conv
@@ -336,7 +336,7 @@ private theorem wrap (h : Conv H Δ o s t k) (p : preserves k = true) (n : Nat) 
         (.option (ih.preserves_iff.mp rfl))
 
 private theorem lift_layers {n m : Nat} (hs : ∀ u, s ≠ .option u) (ht : ∀ u, t ≠ .option u)
-    (pos : 1 ≤ m) (le : n ≤ m) (r : t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n = 0)
+    (pos : 1 ≤ m) (le : n ≤ m) (r : t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n < m)
     (h : Conv H Δ o s t k) :
     Conv H Δ o (Ty.options n s) (Ty.options m t) (layers n m k) := by
   unfold layers
@@ -496,7 +496,7 @@ private theorem keeps_variant (u : Keeps H Δ s .variant) : s = .variant := by
 private theorem option_inputs (w : ShapedTy H Δ s) (h : Conv H Δ o s t k)
     (pos : 1 ≤ t.peel.1) :
     s.peel.1 ≤ t.peel.1 ∧
-    (t.peel.2 = .variant → s.peel.2 ≠ .variant → Has H Δ .notNil s.peel.2 ∨ s.peel.1 = 0) ∧
+    (t.peel.2 = .variant → s.peel.2 ≠ .variant → Has H Δ .notNil s.peel.2 ∨ s.peel.1 < t.peel.1) ∧
     ∃ l, Conv H Δ o s.peel.2 t.peel.2 l := by
   by_cases u : Keeps H Δ s t
   · obtain ⟨e, inner⟩ := keeps_peel u
@@ -633,9 +633,9 @@ private theorem layers_kept (w : ShapedTy H Δ s) (u : Keeps H Δ s t) (pos : 1 
   rw [v] at inner
   exact absurd (keeps_variant inner) ne
 
-/-- For a native instance `U?`, the layer is already present. Its payload
-crosses without using NIL, so this case cannot recur under another layer. -/
-private theorem layers_host (h : ToHost H Δ o s) (r : Has H Δ .notNil s ∨ n = 0)
+/-- A native instance `U?` brings a layer, and the target has room for it. Its
+payload crosses without using NIL, so it brings no second one. -/
+private theorem layers_host (h : ToHost H Δ o s) (r : Has H Δ .notNil s ∨ n < m)
     (pos : 1 ≤ m) (le : n ≤ m) :
     ∃ k, Conv H Δ o (Ty.options n s) (Ty.options m .variant) k := by
   by_cases flat : ∀ u, s ≠ .option u
@@ -643,7 +643,6 @@ private theorem layers_host (h : ToHost H Δ o s) (r : Has H Δ .notNil s ∨ n 
     exact ⟨_, lift_layers flat (by simp) pos le (fun _ _ => r) c⟩
   obtain ⟨u, rfl⟩ : ∃ u, s = .option u := by simpa using flat
   have z := r.resolve_left (not_has_no rfl)
-  subst n
   have inner : ToHost H Δ o u ∧ Has H Δ .notNil u := by
     cases h with
     | native h => exact ⟨.native (has_part h rfl (.head _)), has_part h rfl (.tail _ (.head _))⟩
@@ -652,11 +651,12 @@ private theorem layers_host (h : ToHost H Δ o s) (r : Has H Δ .notNil s ∨ n 
   have hu : ∀ v, u ≠ .option v := by
     rintro v rfl
     exact not_has_no rfl inner.2
-  exact ⟨_, lift_layers (n := 1) hu (by simp) pos pos (fun _ _ => .inl inner.2) c⟩
+  have more : Ty.options n (.option u) = Ty.options (n + 1) u := options_add n 1 u
+  exact ⟨_, more ▸ lift_layers hu (by simp) pos z (fun _ _ => .inl inner.2) c⟩
 
 private theorem layers_subst (wf : Shaped H) (hσ : Meets H Δ Δ' σ) (fill : Fills H Δ Δ' σ)
     (w : ShapedTy H Δ s) (ht : ∀ u, t ≠ .option u) (pos : 1 ≤ m) (le : n ≤ m)
-    (r : t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n = 0) (c : Conv H Δ o s t k)
+    (r : t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n < m) (c : Conv H Δ o s t k)
     (inst : Conv H Δ' o (s.subst σ) (t.subst σ) l) :
     ∃ k', Conv H Δ' o (Ty.options n (s.subst σ)) (Ty.options m (t.subst σ)) k' := by
   by_cases u : Keeps H Δ s t

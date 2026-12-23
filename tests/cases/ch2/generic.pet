@@ -46,6 +46,24 @@ func of_type[X: Node](nodes: Array[Node]) -> int:
 	print(wrapped[Variant](null))
 
 
+func opened[T: Native](x: T) -> Variant?:
+	return x
+
+func opened_twice[T: Native](x: T?) -> Variant??:
+	return x
+
+#> 3.1.1.3d: into a nullable `Variant`, the layers of the type put in stay, and the others go around
+#> call by_type()
+#>   Some(1) None Some(<null>)
+#>   Some(Some(5)) Some(None)
+#>   Some(Some(7)) Some(None) None
+@reflect func by_type() -> void:
+	var none: int? = None
+	print(opened(1), " ", opened(none), " ", opened[Variant](null))
+	print(opened_twice[int](5), " ", opened_twice[int](None))
+	print(opened_twice[int?](7), " ", opened_twice[int?](none), " ", opened_twice[int?](None))
+
+
 #> 2.7.1.2b1 2.7.1.2b2 2.7.1.2d: what is asked of a type argument is done as its type does it
 #> call abilities()
 #>   0

@@ -45,10 +45,10 @@ def atom (H : Hier) (Δ : Env) (o : Origin) (s t : Ty) : Option ConvKind :=
     | .signal .., .builtin .bareSignal => if toHost H Δ o s then some .toBare else none
     | _, _ => none
 
-/-- For a nullable Variant target, the placement of layers already present
-must be independent of the type substituted for a parameter (03:21). -/
-def room (H : Hier) (Δ : Env) (n : Nat) (s t : Ty) : Bool :=
-  n == 0 || t != .variant || s == .variant || has H Δ .notNil s
+/-- A nullable Variant target has room for the layer that the type substituted
+for a parameter may bring (03 §3.1.1 item 3). -/
+def room (H : Hier) (Δ : Env) (n m : Nat) (s t : Ty) : Bool :=
+  decide (n < m) || t != .variant || s == .variant || has H Δ .notNil s
 
 /-- Carry the kind up from the payloads to avoid a fresh upcast search at each level. -/
 def preserves (k : ConvKind) : Bool := k == .same || k == .upcast
@@ -77,7 +77,7 @@ def conv (H : Hier) (Δ : Env) (o : Origin) (s t : Ty) : Option ConvKind :=
   | s, .option b =>
     let n := s.peel.1
     let m := b.peel.1 + 1
-    if n ≤ m && room H Δ n s.peel.2 b.peel.2 then
+    if n ≤ m && room H Δ n m s.peel.2 b.peel.2 then
       (conv H Δ o s.peel.2 b.peel.2).map (layers n m)
     else none
   | .result a e, .result b f => do

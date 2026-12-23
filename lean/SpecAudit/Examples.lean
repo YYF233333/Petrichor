@@ -30,7 +30,7 @@ theorem x_to_variant : Conv H Nat' {} (.param X) .variant .toVariant ∧
   have v : Conv H Nat' {} (.param X) .variant .toVariant := .toVariant (by simp) (.native x_native)
   refine ⟨v, ?_⟩
   refine .option (n := 0) (m := 1) (s := .param X) (t := .variant) (by simp) (by simp)
-    (Nat.le_refl _) (Nat.zero_le _) (fun _ _ => .inr rfl) (fun h => ?_) v
+    (Nat.le_refl _) (Nat.zero_le _) (fun _ _ => .inr (by omega)) (fun h => ?_) v
   cases h with
   | sub h => have := x_alone h; cases this
 
@@ -52,7 +52,7 @@ theorem conv_option {Δ : Env} {o : Origin} {s t a b : Ty} {n m : Nat} {k : Conv
     (h : Conv H Δ o a b k) (ea : a = Ty.options n s) (eb : b = Ty.options m t) (hm : 1 ≤ m)
     (hs : ∀ u, s ≠ .option u) (ht : ∀ u, t ≠ .option u) :
     a = b ∨ Keeps H Δ a b ∨
-      (n ≤ m ∧ (t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n = 0) ∧ ∃ o k, Conv H Δ o s t k) := by
+      (n ≤ m ∧ (t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n < m) ∧ ∃ o k, Conv H Δ o s t k) := by
   obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le' hm
   cases h with
   | same => exact .inl rfl
@@ -88,10 +88,10 @@ theorem no_layer_lost : (¬ ∃ k, Conv H [] {} (.option (.option int)) (.option
         cases e; exact n rfl
       · omega
 
-/-- `func f[X: Native](a: X?) -> Variant??: return a` is an error (03:21): for
-`X = int` the value gets a layer, so that `f(None)` would be `Some(None)`, and
-for `X = int?` both layers stay, so that it would be `None`. -/
-theorem layer_unknown : (¬ ∃ k, Conv H Nat' {} (.option (.param X)) (.option (.option .variant)) k) ∧
+/-- `func f[X: Native](a: X?) -> Variant??: return a` goes by the type put in (03
+§3.1.1 item 3): for `X = int` the value gets a layer, so that `f(None)` is
+`Some(None)`, and for `X = int?` both layers stay, so that it is `None`. -/
+theorem layer_by_type : Conv H Nat' {} (.option (.param X)) (.option (.option .variant)) .option ∧
     Conv H [] {} (.option int) (.option (.option .variant)) .option ∧
     Conv H [] {} (.option (.option int)) (.option (.option .variant)) .option := by
   have v : Conv H [] {} int .variant .toVariant := .toVariant (by simp) (.native (has_yes (by simp) rfl))
@@ -110,17 +110,11 @@ theorem layer_unknown : (¬ ∃ k, Conv H Nat' {} (.option (.param X)) (.option 
       (by omega) (fun _ _ => .inl (has_yes (by simp) rfl)) flat v,
     .option (n := 2) (m := 2) (s := int) (t := .variant) (by simp) (by simp) (by omega)
       (by omega) (fun _ _ => .inl (has_yes (by simp) rfl)) flat v⟩
-  rintro ⟨k, h⟩
-  rcases conv_option h (s := .param X) (t := .variant) (n := 1) (m := 2) rfl rfl (by omega)
-    (by simp) (by simp) with e | h | ⟨_, room, _⟩
-  · cases e
-  · cases h with
-    | sub h => cases h.head.resolve_right id
-    | option h => cases h with | sub h => cases x_alone h
-  · rcases room rfl (by simp) with h | h
-    · obtain ⟨b, e, n⟩ := has_param.mp h
-      cases e; exact n rfl
-    · omega
+  refine .option (n := 1) (m := 2) (s := .param X) (t := .variant) (by simp) (by simp) (by omega) (by omega)
+    (fun _ _ => .inr (by omega)) (fun h => ?_) x_to_variant.1
+  cases h with
+  | sub h => cases h.head.resolve_right id
+  | option h => cases h with | sub h => cases x_alone h
 
 /-! ## Common types (03:94-105) -/
 
