@@ -98,7 +98,10 @@ def dictEntry (deeper : Deeper) (before : List DictEntry) : Read DictEntry := pl
 /-- [1.4.2f2], [1.4.2f3] The type of a function in parentheses, which is no value: only
 `.try_from(` can follow it. -/
 def functionType (deeper : Deeper) : Read Expr := do
-  let first := (← get).index
+  let { here, behind, index := first, .. } ← get
+  let inner := (here :: behind).find? (·.token != .sign "(")
+  if !inner.any fun word => word.token == .word "func" || word.token == .word "async" then
+    refuse "1.4.2f3" "this can be a value"
   let type ← deeper.type
   if !isFunction type then refuse "1.4.2f3" "this can be a value"
   match ← next, ← ahead 0, ← ahead 1 with
@@ -197,11 +200,14 @@ def argument (deeper : Deeper) (before : List Arg) : Read Arg := do
     return (.named · name (← deeper.expr loosest))
   else return .value (← deeper.expr loosest)
 
-/-- [1.5a], [1.5b] One more link behind what ends in `before`; a `?` only if `question`. -/
+/-- [1.5a], [1.5b] One more link behind what ends in `before`, which it puts a level lower; a
+`?` only if `question`. -/
 def link (deeper : Deeper) (question : Bool) (before : Tail) : Read (Option Link) := do
+  let found (rest : Read (Loc → Link)) : Read (Option Link) :=
+    return some (← placed do lower deeper; rest)
   match ← next, before with
   | .sign "[", .superArgs => refuse "1.4.2a" "`super` calls a method"
-  | .sign "[", _ => return some <| ← placed do
+  | .sign "[", _ => found do
     let value : Read (Loc → Link) := do
       let index ← brackets "[" "]" (deeper.expr loosest)
       if before.calls && !likeType index then refuse "1.4.2a" "`super` calls a method"
@@ -210,11 +216,11 @@ def link (deeper : Deeper) (question : Bool) (before : Tail) : Read (Option Link
     if before = .other ∨ before = .typeArgs then value
     else either (return (.typeArgs · (← onlyTypeArgs deeper))) value
   | .sign "(", .other => refuse "1.4.2d" "only what has a name can be called"
-  | .sign "(", _ => return some (← placed do return (.call · (← listed "(" ")" true (argument deeper)).1))
+  | .sign "(", _ => found do return (.call · (← listed "(" ")" true (argument deeper)).1)
   | _, .superName | _, .superArgs => refuse "1.4.2a" "`super` calls a method"
-  | .sign ".", _ => return some (← placed do take; return (.member · (← ident Token.memberName?)))
+  | .sign ".", _ => found do take; return (.member · (← ident Token.memberName?))
   | _, .super => refuse "1.4.2a" "`super` calls a method"
-  | .sign "?", _ => if question then return some (← placed do take; return .try_) else return none
+  | .sign "?", _ => if question then found do take; return .try_ else return none
   | _, _ => return none
 
 /-- [1.5a], [1.5b] `base`, which began with the word `first`, with the links behind it. -/
@@ -246,13 +252,12 @@ def operand (deeper : Deeper) (rank : Nat) : Read Expr := do
     linked deeper (own < rank) first (.await (← since first) value)
   | _ => linked deeper (2 < rank) first (← atom deeper)
 
-/-- `left op right`, which goes on with the operators of the same rank in `left`. -/
-def chain (loc : Loc) (left : Expr) (op : BinaryOp) (right : Expr) : Expr :=
+/-- Where `left` ends in operators of the rank of `op`: its first operand and the rest, with
+which `op` goes on. -/
+def sameRank (left : Expr) (op : BinaryOp) : Option (Expr × List (BinaryOp × Expr)) :=
   match left with
-  | .binary _ first rest =>
-    if rest.all (·.1.level = op.level) then .binary loc first (rest ++ [(op, right)])
-    else .binary loc left [(op, right)]
-  | _ => .binary loc left [(op, right)]
+  | .binary _ first rest => if rest.all (·.1.level = op.level) then some (first, rest) else none
+  | _ => none
 
 /-- `value if condition else last`, in one with those in `last`. -/
 def choice (loc : Loc) (value condition last : Expr) : Expr :=
@@ -267,11 +272,17 @@ def expr (deeper : Deeper) (rank : Nat) : Read Expr := do
   repeated (← operand deeper rank) fun left => do
     let some ⟨own, words, role⟩ ← operator Role.joins | return none
     if own ≥ rank then return none
+    let before := match role with
+      | .between op => sameRank left op
+      | _ => none
+    -- [1.1.5b], [1.1.5c]
+    if before.isNone || role = .between .power then lower deeper
     words.forM fun _ => take
     match role with
     | .between op =>
       let right ← deeper.expr own
-      return some (chain (← since first) left op right)
+      let (start, rest) := before.getD (left, [])
+      return some (.binary (← since first) start (rest ++ [(op, right)]))
     | .test negated =>
       let type ← deeper.type
       return some (.typeTest (← since first) negated left type)

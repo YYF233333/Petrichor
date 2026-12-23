@@ -42,12 +42,23 @@ clause "1.1.4" "0cc364cfef88"
 | "`,` 只分隔" : fact AccessorForms AccessorCommaBody
 | "块内的 `;`" : principle "4.22" "a `;` at the end of a line changes nothing anywhere else; Godot refuses it here (AccessorSemicolon)"
 
-clause "1.1.5" "a84855692ae5"
+clause "1.1.5" "dd66f9ae75d0"
 | "**嵌套上限**" : principle "7.33" "a source must not end the editor by its depth. Godot has no limit (Deep)"
-| "最多 256 层" : unreasoned "why 256; and one cannot count, as nothing says whether `a` stands a level inside of `a + b`, or `1 as int` inside of `1 as int as float`"
-| "一个 `if` 的" : worded "each `elif` is one level deeper, as `else: if` is" "if a: b()\nelif c: d()"
+| "最多 256 层" : unreasoned "why 256"
 | "一个类型末尾" : unreasoned "why there is a limit of its own, and why 255. `var a: int??` with 256 of them"
 | "超出时" : principle "7.33" "nothing else is left where the compiler cannot go on"
+| "层数这样数" : names
+
+clause "1.1.5a" "d0d3b0b21c28"
+| "最外面的是" : names
+| "一个 `if` 的" : worded "each `elif` is one level deeper, as `else: if` is" "if a: b()\nelif c: d()"
+
+clause "1.1.5b" "8d5b981d5a02"
+| "表达式后面" : principle "7.33" "a step of the compiler that goes down into the operand goes as deep as there are links, which is what the limit is there for"
+
+clause "1.1.5c" "3d62180eab17"
+| "其余左结合" : worded "each operator puts what stands before it one level deeper, as `**` does. Long sums are written, and a step can take the operands of one rank one after another" "a + b - c"
+| "条件表达式的" : worded "all of them on one level, as the `elif` of an `if`" "a if b else c if d else e"
 
 clause "1.2.1" "a793ceb0151e"
 | "**缩进字符一致性**" : fact BlankLines

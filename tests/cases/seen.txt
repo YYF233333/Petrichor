@@ -6,6 +6,7 @@
 # A new case of this kind gets its line here with the case; tests/cases/index.py checks the names.
 review | ch1/branches.pet | 1.1.5: an `if` with 300 branches is one level
 review | ch1/expressions.pet | 1.1.5: brackets within brackets, 100 deep
+author | ch1/expressions.pet | 1.1.5c: a sum is one level, however long
 review | ch1/expressions.pet | 1.4.2a 1.4.2f1: the base's method takes type arguments, too
 review | ch1/expressions.pet | 1.4.2d: parentheses only group: around a class, a function, a method, and a call that gives nothing
 review | ch1/expressions.pet | 1.6.1 1.6.3 1.6.4 1.3.1c2: a pattern in brackets is a value, one with a type's name takes it apart
@@ -20,6 +21,7 @@ review | ch1/literals.pet | 1.4.1.2e 1.3.1d: behind a variable's `:` the word `g
 author | ch1/literals.pet | 1.4.1.2e: a variable of a function has no accessors, so `get` behind its `:` is a type also before `=`
 run | ch1/operators.pet | 1.5d 1.5e 1.5t: powers before a sign, from the left, and a sign can begin the right side
 review | ch1/refused.pet | 1.1.4: a comma stands between accessors by name, not behind one that is written out
+author | ch1/refused.pet | 1.1.5b: each `as` puts what stands before it a level lower
 run | ch1/refused.pet | 1.2.3a: a body says `pass` if it does nothing
 review | ch1/refused.pet | 1.3 1.3.3a: of `:==` the first two signs belong together
 review | ch1/refused.pet | 1.3.1b: behind a dot a word can stand and no sign

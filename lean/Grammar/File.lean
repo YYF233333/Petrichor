@@ -55,11 +55,12 @@ def levels : Nat → Deeper
   | 0 => .none
   | n + 1 =>
     let deeper := levels n
-    { expr := expr deeper
-      type := type deeper
-      pattern := pattern deeper
-      statements := statements deeper
-      members := members deeper false }
+    { left := n + 1
+      expr := fun rank => inside (expr deeper rank)
+      type := inside (type deeper)
+      pattern := inside (pattern deeper)
+      statements := fun inBlock => inside (statements deeper inBlock)
+      members := inside (members deeper false) }
 
 /-- The names of a file, each once, by where they first stand, and their numbers. -/
 def namesOf (words : List Word) : Array String × Std.HashMap String NameId :=

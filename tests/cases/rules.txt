@@ -1,11 +1,14 @@
-# docs/spec, chapters 1 to 7, fingerprint c6d661238d77. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint e1c36a33c219. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 14908b6e29f3 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。恰好以两个井号  ##  起头的注释可作为紧邻下一项声明
 1.1.3 63c777dc4319 显式与隐式续行  ：
 1.1.3a f06a25997cae 成对的圆括号  () 、方括号  [] 、花括号  {}  内部忽略普通换行，直到对应闭括号为止（多行 lambda 体
 1.1.3b 5679b49ee688 括号外，显式续行的反斜杠  \  后须紧跟换行符，中间不得有空白或注释。跳过空行、纯空白行和纯注释行，将下一有效行并入当 | only an exception was named that 1.2.4a2 has already; the case for 1.2.4a2 shows it
 1.1.4 0cc364cfef88 分号分隔  ：同一逻辑行内的多条语句可用  ;  分隔，只有最后一条可以是复合语句，行末可选尾随  ; 。类、结构体与接
-1.1.5 a84855692ae5 嵌套上限  ：语句、表达式、类型、模式与内部类一层套一层，最多 256 层，一个  if  的各个  elif  与
+1.1.5 dd66f9ae75d0 嵌套上限  ：语句、表达式、类型、模式与内部类一层套一层，最多 256 层；一个类型末尾最多 255 个  ? 。超出时 | how the levels are counted moved to its three points
+1.1.5a d0d3b0b21c28 最外面的是第一层，直接写在它里面的是下一层。一个  if  的各个  elif  与  else  是同一层。 | was in 1.1.5; the case with 300 branches rests on it
+1.1.5b 8d5b981d5a02 表达式后面每接一段  . 、 (...) 、 [...] 、 ? 、 is 、 as  或     ，前面的整段就深一层 | new: a chain of 256 `as` is worked out anew in refused.pet
+1.1.5c 3d62180eab17 其余左结合的同级运算连写不加深，如  a + b - c  的三个数在同一层。条件表达式的  else  后面又是条件表 | new: a sum of 300 numbers is worked out anew in expressions.pet
 1.2.1 a793ceb0151e 缩进字符一致性  ：空行、纯空白行与纯注释行不参与缩进计算；显式续行和括号内续行中用于对齐的空白也不参与缩进比较，以外层
 1.2.2 fc1ef5a464ea 块进出记号  ：
 1.2.2a 1ea796310af0 首个有效逻辑行从缩进基准  0  开始。

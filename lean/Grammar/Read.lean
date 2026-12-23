@@ -53,6 +53,8 @@ structure Left where
   afterBlock : Bool := false
   /-- What the class around has had so far. -/
   had : List Had := []
+  /-- How many levels there are below what is being read, as far as it is read ([1.1.5]). -/
+  height : Nat := 0
 
 abbrev Read := ReaderT Around (StateT Left (Except Refusal))
 
@@ -220,9 +222,10 @@ def either {α : Type} (one other : Read α) : Read α := fun around left =>
 
 /-! ## One level further in -/
 
-/-- [1.1.5] What can be read inside of itself: each of these is one level deeper than
-what asks for it. -/
+/-- [1.1.5] What can be read inside of itself, one level below what asks for it. -/
 structure Deeper where
+  /-- How many levels can stand below what asks for these. -/
+  left : Nat
   /-- An expression whose operators all bind tighter than this rank (Grammar.Ranks). -/
   expr : (rank : Nat) → Read Expr
   type : Read TypeExpr
@@ -234,7 +237,21 @@ structure Deeper where
 
 /-- [1.1.5] -/
 def Deeper.none : Deeper :=
-  let over {α : Type} : Read α := refuse "1.1.5" "more than 256 levels"
-  ⟨fun _ => over, over, over, fun _ => over, over⟩
+  let over {α : Type} : Read α := refuse "1.1.5a" "more than 256 levels"
+  ⟨0, fun _ => over, over, over, fun _ => over, over⟩
+
+/-- [1.1.5a] What `part` reads stands a level below what asks for it. -/
+def inside {α : Type} (part : Read α) : Read α := do
+  let before := (← get).height
+  modify ({ · with height := 0 })
+  let found ← part
+  modify fun left => { left with height := max before (left.height + 1) }
+  return found
+
+/-- [1.1.5b] What is read of an expression becomes a part of a longer one, and stands a level below it. -/
+def lower (deeper : Deeper) : Read Unit := do
+  let height := (← get).height + 1
+  if height > deeper.left then refuse "1.1.5b" "more than 256 levels"
+  modify ({ · with height })
 
 end Grammar
