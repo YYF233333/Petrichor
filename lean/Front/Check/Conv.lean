@@ -48,6 +48,19 @@ def How.run (N : Names) (loc : Loc) : {s t : Ty} → How s t → Val s → W (Va
       .cons (fun (.cons x .nil) => block (do (makeOk N).run N (.cons (← h.run N loc x) .nil) loc) loc) <|
       .cons (fun (.cons x .nil) => block (do (makeErr N).run N (.cons (← k.run N loc x) .nil) loc) loc) .nil
 
+/-- The same on an operand of a larger operation. -/
+def How.form : {Γ : List Ty} → {s t : Ty} → How s t → Form Γ s → Form Γ t
+  | _, _, _, .same, x => x
+  | _, _, _, .up h, x => .row (fun _ => viewed h) (.cons x .nil)
+  | _, _, _, .row r, x => .row r (.cons x .nil)
+  | _, _, _, .seq h k, x => k.form (h.form x)
+  | _, _, _, .wrap h, x => .row makeSome (.cons (h.form x) .nil)
+  | Γ, _, _, .under h, x => .case x (fun _ => .option)
+      (.cons (.row makeNone .nil) (.cons (.row makeSome (.cons (h.form (.arg Γ.length (by simp))) .nil)) .nil))
+  | Γ, _, _, .result h k, x => .case x (fun _ => .result)
+      (.cons (.row makeOk (.cons (h.form (.arg Γ.length (by simp))) .nil))
+        (.cons (.row makeErr (.cons (k.form (.arg Γ.length (by simp))) .nil)) .nil))
+
 /-- Numbers, vectors, enums and texts (§3.1.1 point 2). -/
 def widen : (s t : Ty) → Judge St (Option (How s t))
   | .builtin .int, .builtin .float => return some (.row Library.floatOfInt)
@@ -106,8 +119,20 @@ def crosses (f : From) : List Ty → Judge St Unit
 def isOpen (f : From) : Judge St Unit :=
   if f.origin.signal = .host then pure () else .refuse (.mismatch f.is f.wants) f.at_
 
-/-- `signal.to_raw`, whose type argument is the product of the parameters. -/
-def toRaw (s : Ty) (N : Names) : Row [s] (.builtin .bareSignal) := request N `signal.to_raw [s] [0] { fails := true }
+/-! Rows whose type argument is the product of the parameters. -/
+
+def toRaw (ps : List Ty) (N : Names) : Row [.signal () ps] (.builtin .bareSignal) :=
+  request N `signal.to_raw [payload ps] [0] { fails := true }
+
+/-- Whether a `Signal` stands for the other one (§4.4.2). Nothing is handed over for it. -/
+def sameRaw (ps : List Ty) (N : Names) : Row [.signal () ps, .builtin .bareSignal] (.builtin .bool) :=
+  request N `signal.same_raw [payload ps] [0, 1]
+
+/-- A container or a function as what the engine has for it, if it can hold it, which nobody asks here. -/
+def toBare : (s t : Ty) → Option (How s t)
+  | .array _, .builtin .bareArray | .dict .., .builtin .bareDict => some (.row (Library.container_bare · _ _))
+  | s, .builtin .bareCallable => if s matches .func .. then some (.row (Library.func_to_callable · s)) else none
+  | _, _ => none
 
 /-- To a type that only the engine reads (§3.1.1 point 5). -/
 def deliver (f : From) : (s t : Ty) → Option (Judge St (How s t))
@@ -120,17 +145,13 @@ def deliver (f : From) : (s t : Ty) → Option (Judge St (How s t))
     crosses f [s]
     if f.tight then .demand (Front.mayHave f.Δ .notNil s) (Front.mayHave_no · ·) (.mismatch f.is f.wants) f.at_
     return .row (Library.variant_of · _)
-  | s@(.array _), .builtin .bareArray | s@(.dict ..), .builtin .bareDict => some do
-    crosses f [s]
-    return .row (Library.container_bare · _ _)
-  | s, .builtin .bareCallable => if !(s matches .func ..) then none else some do
-    crosses f [s]
-    return .row (Library.func_to_callable · s)
   | .signal _ ps, .builtin .bareSignal => some do
     isOpen f
     crosses f ps
-    return .row (toRaw _)
-  | _, _ => none
+    return .row (toRaw ps)
+  | s, t => (toBare s t).map fun h => do
+    crosses f [s]
+    return h
 
 /-- A type parameter that can stand for a `T?` (§3.1.1 point 3). -/
 def mayBeNullable (Δ : Env) : Ty → Bool

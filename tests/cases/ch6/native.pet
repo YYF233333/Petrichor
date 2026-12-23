@@ -124,6 +124,15 @@ func data(h: Hit, t: Task[int], r: Result[Hit, Array[int?]]) -> void:
 	print(Task[int].try_from(1))  #! lacks at `Task[int]`
 
 
+#> 6.4.1b 6.4.1d 3.1.2e: `Array(xs)` and `Dictionary(d)` write data as well, so what is inside has to be data
+func containers_as_data(tasks: Array[Task[int]], names: Dictionary[String, Task[int]], hits: Array[Hit], bare: Array, packed: PackedInt32Array) -> void:
+	print(Array(tasks))  #! lacks at `tasks`
+	print(Array(tasks)[0])  #! lacks at `tasks`
+	print(Dictionary(names))  #! lacks at `names`
+	print(Array([tasks[0]]))  #! lacks at `[tasks[0]]`
+	print(Array(hits), Array(bare), Array(packed), Dictionary({ "a": hits }))
+
+
 #> 6.5.1.1 6.5.1.2 6.5.1.3 6.5.1.4: what can be exported
 class Exports extends Node:
 	@export var hit: Hit = Hit()

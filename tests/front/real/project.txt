@@ -1,9 +1,7 @@
 105 files, 5031 calls, 209 made again
 language/accessor_check.pet:20: misplaced at `async`: "set" cannot be async. Move the part that waits into an async function, and start it with ".detach()".
-language/container_check.pet:290: no_member at `get_name`: "signal(int)" has no "get_name".
 language/container_check.pet:299: not_by_name at `"tally"`: The engine finds "tally" by its name only if it is marked @reflect.
 language/container_check.pet:300: not_by_name at `"bump"`: The engine finds "bump" by its name only if it is marked @reflect.
-language/container_check.pet:302: no_operator at `==`: "==" does not take "Callable" and "func(int) -> void".
 language/container_check.pet:302: not_by_name at `"pinged"`: The engine finds "pinged" by its name only if it is marked @reflect.
 language/container_check.pet:302: no_operator at `==`: "==" does not take "Signal" and "signal()".
 language/container_check.pet:332: mismatch at `root`: Expected "Variant", found "Twig".
@@ -32,8 +30,8 @@ language/coroutine_check.pet:31: undeclared at `CoroutineBridge`: There is no ty
 language/coroutine_check.pet:34: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
 language/coroutine_check.pet:37: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
 language/coroutine_check.pet:91: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
-language/coroutine_check.pet:165: lacks at `tasks`: "Array[Task[int]]" cannot be converted to "Variant".
-language/coroutine_check.pet:165: lacks at `==`: The engine has no type for "Task[int]", so it cannot use this.
+language/coroutine_check.pet:165: lacks at `tasks`: "Task[int]" cannot be converted to "Variant".
+language/coroutine_check.pet:165: no_operator at `==`: "==" does not take "Variant" and "Task[int]".
 language/endless_default.pet:8: mismatch at `Link()`: Expected "Variant", found "Link".
 language/export_check.pet:13: lacks at `order`: The inspector cannot edit "Order", so it cannot be exported.
 language/export_check.pet:14: lacks at `Order`: The inspector cannot edit "Order", so it cannot be exported.
@@ -101,7 +99,6 @@ language/values_check.pet:296: no_file at `"icons/annotation.svg"`: There is no 
 language/values_check.pet:365: not_iterable at `[0]`: "Variant" has no elements for "[...]".
 language/values_check.pet:365: not_iterable at `[0]`: "Variant" has no elements for "[...]".
 language/values_check.pet:407: no_member at `instantiate`: "PackedScene[res://language/nodes_check.pet]?" has no "instantiate".
-language/values_check.pet:447: no_member at `get_object`: "signal()" has no "get_object".
 language/variant_check.pet:110: mismatch at `Hit(damage = 3)`: Expected "Variant", found "Hit".
 language/export_base.tscn:7: mismatch at `hit`: Expected "ExportCheck.Hit", found "Dictionary".
 language/export_base.tscn:8: mismatch at `order`: Expected "ExportCheck.Order", found "Dictionary".

@@ -340,6 +340,8 @@ BY_HAND = {
     "op ==(String, String), either a StringName": BY_KIND,
     "op ==(Object, Object)": KINDS,
     "op ==(func, func)": KINDS,
+    "op ==(func, Callable)": KINDS,
+    "op ==(signal(...), Signal)": KINDS,
     "op ==(Vector2, Vector2), and the other types of the engine without identity": ENGINE,
     "op ==(T?, None)": KINDS,
     "op ==(Variant, null)": KINDS,
@@ -351,7 +353,7 @@ BY_HAND = {
     "op <(T, T), T with parts or a type parameter": KINDS,
     "op <=(T, T), T with parts or a type parameter": KINDS,
     "op >(A, B), >=(A, B)": OTHER_OP,
-    "op in(T, PackedInt32Array)": ENGINE,
+    "op in(T, PackedInt32Array)": BY_KIND,
     "op in(T, [a, b]), a literal": LITERAL,
     "op in(String, String)": ENGINE,
     "op not in(A, B)": OTHER_OP,
@@ -375,6 +377,7 @@ BY_HAND = {
     "P(Array)": WORDS,
     "P[i]": INDEX,
     "P[i] = v": INDEX,
+    "P.erase(S)": WORDS,
     "P.get(int)": AS,
     "P.set(int, T)": AS,
     "P.slice(int, int = size())": ENGINE,
@@ -548,8 +551,10 @@ class Entry:
         walk(self.code)
         if self.kind == "op" and self.name == "in" and self.types[1][0] == "Array":
             out.append(".equals 0 1")
-        if not self.recv or self.recv == ("var", "P"):
+        if not self.recv:
             return out
+        if self.recv == ("var", "P"):
+            return out + [f".equals {self.vars.index(v)} {self.vars.index('T')}" for t in self.types for v in variables(t) if v not in "PT"]
         # A variable that neither the receiver nor the result nor a function names is that
         # of an argument which only meets the items of the receiver.
         given = variables(self.recv) if self.recv else []

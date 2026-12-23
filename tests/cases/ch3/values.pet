@@ -48,6 +48,8 @@ func conversions(node: Node) -> void:
 	print(String(3))  #! overload at `(3)`
 	print(Vector2("(1, 2)"))  #! overload at `("(1, 2)")`
 	print(Color(5))  #! overload at `(5)`
+	print(Array(1))  #! overload at `(1)`
+	print(Dictionary(true))  #! overload at `(true)`
 	print(Node(node))  #! not_callable at `Node`
 	print(Color("red"), String(&"a"), NodePath("a/b"), Vector2(Vector2i(1, 2)))
 

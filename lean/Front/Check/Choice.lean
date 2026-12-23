@@ -127,6 +127,10 @@ structure Candidate where
   exact : Bool := false
   /-- `Entry.own` -/
   own   : Bool := false
+  /-- The types that the operands told, and what they have to be able to do. That is asked of the one
+  that is chosen, so that the others report nothing. -/
+  types : List Ty := []
+  asks  : List Builtin.Ask := []
 
 /-- The candidate for the operands `ss`, where a bare container goes to a parameter that is one of
 Variants: a borrow of it is seen as that. No conversion does this (§3.1.1), so only an operation
@@ -151,7 +155,7 @@ def Candidate.bare (k : Candidate) (ss : List Shape) : Candidate :=
           else none
         return .cons x (← all (i + 1) ts)
     match all 0 k.wants with
-    | some es => { wants := Γ, gives := k.gives, form := .on es k.form }
+    | some es => { k with wants := Γ, form := .on es k.form }
     | none => k
 
 def fitsAll (Δ : Env) : List Shape → List Ty → Judge St Bool
