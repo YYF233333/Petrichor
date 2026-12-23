@@ -394,6 +394,19 @@ const Member *PetScript::member(const StringName &p_name) const {
 	return nullptr;
 }
 
+// In the editor a script does not run, and its objects have placeholders, as with GDScript
+// (modules/gdscript/gdscript.cpp:257-263; 6b1d992).
+bool PetScript::_can_instantiate() const {
+	return image != nullptr && !Engine::get_singleton()->is_editor_hint();
+}
+
+// The engine's own. An object has its script only through an instance
+// (core/object/object.cpp:1049-1079; 6b1d992): without one the editor would lose
+// the script and all that is stored for it, and save the scene or resource so.
+void *PetScript::_placeholder_instance_create(Object *p_for_object) const {
+	return gdextension_interface::placeholder_script_instance_create(PetLanguage::get_singleton()->_owner, _owner, p_for_object->_owner);
+}
+
 // The instance is the object's before C.class.new runs, so that its members are
 // there to write, as modules/gdscript/gdscript.cpp:168 does (6b1d992).
 // Object::set_script stores the same pointer afterwards
@@ -503,6 +516,9 @@ void PetScript::set_source(const String &p_source, const String &p_path) {
 bool PetScript::_is_valid() const {
 	return image || has_source;
 }
+bool PetScript::_inherits_script(const Ref<Script> &p_script) const {
+	return p_script.ptr() == this || inherits_script(get_path(), p_script);
+}
 StringName PetScript::_get_global_name() const {
 	return header.class_name;
 }
@@ -527,6 +543,9 @@ bool PetScript::_is_abstract() const {
 #else
 bool PetScript::_is_valid() const {
 	return image != nullptr;
+}
+bool PetScript::_inherits_script(const Ref<Script> &p_script) const {
+	return p_script.ptr() == this;
 }
 StringName PetScript::_get_global_name() const {
 	return StringName();

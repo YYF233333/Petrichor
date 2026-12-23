@@ -11,6 +11,7 @@
 #include <godot_cpp/classes/editor_file_system.hpp>
 #include <godot_cpp/classes/editor_interface.hpp>
 #include <godot_cpp/classes/editor_toaster.hpp>
+#include <godot_cpp/classes/editor_undo_redo_manager.hpp>
 #include <godot_cpp/classes/gd_extension_manager.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/classes/script_editor.hpp>
@@ -77,6 +78,13 @@ void PetEditorPlugin::_enter_tree() {
 	files->connect("script_classes_updated", callable_mp(this, &PetEditorPlugin::files_changed));
 	// Such as the main scene and the autoloads.
 	ProjectSettings::get_singleton()->connect("settings_changed", callable_mp(this, &PetEditorPlugin::files_changed));
+	// Each action in a scene, its undo and its redo (editor/editor_undo_redo_manager.cpp:298,
+	// 327, 380; ed1daf0). Saving is among them, and so is what comes to another tab.
+	for (const char *signal : { "history_changed", "version_changed" }) {
+		get_undo_redo()->connect(signal, callable_mp(this, &PetEditorPlugin::scenes_changed));
+	}
+	connect("scene_changed", callable_mp(this, &PetEditorPlugin::scenes_changed).unbind(1));
+	connect("scene_closed", callable_mp(this, &PetEditorPlugin::scenes_changed).unbind(1));
 	for (const char *signal : { "extension_loaded", "extension_unloading" }) {
 		GDExtensionManager::get_singleton()->connect(signal, callable_mp(this, &PetEditorPlugin::extensions_changed).unbind(1));
 	}
@@ -92,6 +100,10 @@ void PetEditorPlugin::_exit_tree() {
 
 void PetEditorPlugin::files_changed() {
 	EditorProject::files_changed();
+}
+
+void PetEditorPlugin::scenes_changed() {
+	EditorProject::scenes_changed();
 }
 
 void PetEditorPlugin::extensions_changed() {

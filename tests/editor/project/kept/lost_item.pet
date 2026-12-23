@@ -1,0 +1,3 @@
+extends Nowhere
+
+@export var weight: float = 1.0

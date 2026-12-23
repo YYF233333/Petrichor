@@ -1,0 +1,43 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://kept/runs.pet" id="1"]
+[ext_resource type="Script" path="res://kept/right.pet" id="2"]
+[ext_resource type="Script" path="res://kept/body_error.pet" id="3"]
+[ext_resource type="Script" path="res://kept/no_syntax.pet" id="4"]
+[ext_resource type="Script" path="res://kept/renamed.pet" id="5"]
+[ext_resource type="Script" path="res://kept/no_class.pet" id="6"]
+[ext_resource type="Script" path="res://kept/old.gd" id="7"]
+[ext_resource type="Resource" path="res://kept/item.tres" id="8"]
+
+[node name="Kept" type="Node2D"]
+
+[node name="runs" type="Node2D" parent="."]
+script = ExtResource("1")
+position = Vector2(1, 2)
+
+[node name="right" type="Node2D" parent="." node_paths=PackedStringArray("target")]
+script = ExtResource("2")
+speed = 2.5
+target = NodePath("../runs")
+names = Array[String](["a", "b"])
+
+[node name="body_error" type="Node2D" parent="."]
+script = ExtResource("3")
+speed = 2.5
+
+[node name="no_syntax" type="Node2D" parent="."]
+script = ExtResource("4")
+speed = 2.5
+item = ExtResource("8")
+
+[node name="renamed" type="Node2D" parent="."]
+script = ExtResource("5")
+speed = 2.5
+
+[node name="no_class" type="Node2D" parent="."]
+script = ExtResource("6")
+speed = 2.5
+
+[node name="old" type="Node2D" parent="."]
+script = ExtResource("7")
+speed = 2.5

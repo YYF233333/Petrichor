@@ -32,6 +32,7 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	godot::Ref<PetHighlighter> highlighter;
 
 	void files_changed();
+	void scenes_changed();
 	void extensions_changed();
 	void script_closed(const godot::Ref<godot::Script> &p_script);
 
