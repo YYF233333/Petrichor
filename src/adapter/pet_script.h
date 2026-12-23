@@ -43,6 +43,7 @@ public:
 	godot::Ref<PetScript> parent; // That of the script's class that it extends.
 	godot::StringName base; // The engine's class.
 	godot::HashMap<godot::StringName, uint32_t> methods; // m: the entry C.extends.m, or a base's.
+	std::vector<uint32_t> notifications; // C.extends._notification of each class that has one, the base's first.
 	// What the host runs on an object that the script is attached to (spec
 	// §5.1.2): C.class.attach(Ctx, C). The front end in C++ calls it
 	// C.class.new, which in the new one makes the object itself.

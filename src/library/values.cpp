@@ -37,6 +37,10 @@ void rows::value_drop(const Type &, Owned) {}
 // (spec §5.1.2) is not checked yet: the program does not say which members
 // those are, and an empty one can also be @late (BACKLOG.md).
 Or<ObjectRef> rows::object_deliver(const Type &C, ObjectRef a0) {
+	if (C.kind == exec::ValueKind::OBJECT) {
+		// Of an engine's class, such as the root of a scene: the object itself.
+		return gdextension_interface::object_get_instance_from_id(a0.id) ? Or<ObjectRef>(a0) : Or<ObjectRef>(FaultKind::ObjectFreed);
+	}
 	if (binding_holds(a0.binding)) {
 		return a0;
 	}
