@@ -168,7 +168,7 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
   | .super l => value (.refused l.id (.refuse .superValue (c.at_ l.id)))
   | .type l _ => value (c.unwritten "names" l.id)
   | .getNode l p => value (Read.path c l.id p)
-  | .lambda l async name ps ret b => value (c.lambdaOf l async name ps ret b (block (c.ofLambda b) b))
+  | .lambda l async name ps ret b => value (c.lambdaOf l async name ps ret b fun c => block c b)
   -- A function of the language goes before what is declared (§2.3).
   | .postfix l (.name _ Front.Word.is_instance_of) [.call k [.value e, .value t]] =>
     test fun to => c.testInstance l.id e.id k.id t (expr c e)

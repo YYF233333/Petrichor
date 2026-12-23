@@ -150,7 +150,38 @@ def nested : List Stmt := act_ (void_ [var_ 20 "n" (fun_ 21 [] [do_ (nm 24 "o"),
 #guard errs .void (act_ (fun_ 10 [par 12 "n" (ty 13 "int"), par 14 "n" (ty 15 "int")] [])) [("duplicate", 14)]
 #guard errs .void (act_ (fun_ 10 [] [ret 14 (some (int 15))] (some (ty 18 "String")))) [("mismatch", 15)]
 #guard errs .void (act_ (fun_ 10 [] [if_ 14 (nm 17 "sure") [ret 18 (some (int 19))]] (some (ty 20 "int")))) [("no_return", 10)]
--- What its `return`s give, does not count yet.
-#guard run .void (act_ (fun_ 10 [] [ret 14 (some (int 15))])) = .unwritten ["functions"]
+
+/-! ## What it gives, by its `return`s -/
+
+/-- `return func(...): ss`, and its type. -/
+def gives (ps : List Param) (ss : List Stmt) : Option View :=
+  let s := (body .void (act_ (fun_ 10 ps ss)) (context (act_ (fun_ 10 ps ss)))).run view (params (inputs.map fun _ => none) {})
+  match (s.slot 10).got with | .val (.func _ _ _ _ r) => some r | _ => none
+
+#guard is .void (act_ (fun_ 10 [] [ret 14 (some (int 15))]))
+#guard gives [] [ret 14 (some (int 15))] = some intT
+#guard gives [] [do_ (int 15)] = some .void
+-- if sure: return x else: return 1.5
+#guard is .void (act_ (fun_ 10 [] [if_ 14 (nm 17 "sure") [ret 18 (some (nm 19 "x"))] (some [ret 20 (some (flt 21))])]))
+#guard gives [] [if_ 14 (nm 17 "sure") [ret 18 (some (nm 19 "x"))] (some [ret 20 (some (flt 21))])] = some (.builtin .float)
+-- if sure: return None else: return x
+#guard is .void (act_ (fun_ 10 [] [if_ 14 (nm 17 "sure") [ret 18 (some (.literal (l 19) .none))] (some [ret 20 (some (nm 21 "x"))])]))
+#guard gives [] [if_ 14 (nm 17 "sure") [ret 18 (some (.literal (l 19) .none))] (some [ret 20 (some (nm 21 "x"))])] = some (.option intT)
+-- One that is not reached does not count, and has to fit.
+#guard gives [] [ret 14 (some (nm 15 "x")), ret 16 (some (bool 17))] = some intT
+#guard errs .void (act_ (fun_ 10 [] [ret 14 (some (nm 15 "x")), ret 16 (some (bool 17))])) [("mismatch", 17)]
+#guard errs .void (act_ (fun_ 10 [] [if_ 14 (nm 17 "sure") [ret 18 (some (nm 19 "x"))] (some [ret 20 (some (str 21))])])) [("no_common_type", 10)]
+#guard errs .void (act_ (fun_ 10 [] [ret 14 (some (.array (l 15) []))])) [("untyped", 10)]
+#guard errs .void (act_ (fun_ 10 [] [if_ 14 (nm 17 "sure") [ret 18 (some (nm 19 "x"))] (some [ret 20])])) [("returns_nothing", 20)]
+#guard errs .void (act_ (fun_ 10 [] [if_ 14 (nm 17 "sure") [ret 18 (some (nm 19 "x"))]])) [("no_return", 10)]
+-- An error in it is said once.
+#guard errs .void (act_ (fun_ 10 [] [do_ (nm 14 "nowhere"), ret 15 (some (nm 16 "x"))])) [("undeclared", 14)]
+#guard errs .void (act_ (fun_ 10 [] [ret 15 (some (nm 16 "nowhere"))])) [("undeclared", 16)]
+-- return xs.map(func(n): return [n])
+#guard is (.array (.array intT)) [ret 1 (some (m_ 40 (nm 43 "xs") "map" [fun_ 10 [par 12 "n"] [ret 14 (some (.array (l 15) [nm 16 "n"]))]]))]
+-- var act = func(): return func(): return loot2
+#guard is .void (act_ (fun_ 10 [] [ret 14 (some (fun_ 20 [] [ret 24 (some (nm 25 "loot2"))]))]))
+#guard gives [] [ret 14 (some (fun_ 20 [] [ret 24 (some (nm 25 "loot2"))]))] = some (func [] (script 8))
+#guard [0, 1].map (fun i => takes (act_ (fun_ 10 [] [ret 14 (some (fun_ 20 [] [ret 24 (some (nm 25 "loot2"))]))])) i) = [["loot2"], ["loot2"]]
 
 end Problems.Table.Lambda

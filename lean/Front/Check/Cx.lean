@@ -22,7 +22,8 @@ open Types CoreK Out Syntax
 structure Inside where
   /-- The node of the function, to whose `WayKind.out` each `return` leads. -/
   fn    : UInt32 := 0
-  /-- What it gives. None if its `return`s decide that (§3.2.2). -/
+  /-- What it gives. None where that is looked for in its `return`s (§3.2.2): then each leaves its
+  value as it is, and a mark at its own node if it is reached. -/
   gives : Option (Judge St View) := some (pure .void)
   /-- The block, in which each name stands once (§2.3.2). -/
   block : UInt32 := 0

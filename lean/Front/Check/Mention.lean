@@ -136,35 +136,35 @@ def lambdas (ms : List Mention) : List UInt32 := ms.filterMap fun | .lambda n =>
 
 end Mention
 
-/-! ## Whether a function gives something -/
+/-! ## What a function gives -/
 
 mutual
 
-/-- It has a `return` with a value, those of lambdas aside. -/
-def Stmt.gives : Stmt → Bool
-  | .return_ _ (some _) => true
-  | .if_ _ bs (some (.mk _ b)) => ifsGive bs || blockGives b
-  | .if_ _ bs none => ifsGive bs
-  | .while_ _ _ b | .for_ _ _ _ _ b => blockGives b
-  | .match_ _ _ (.present _ bs) => matchesGive bs
+/-- Each `return` with a value, by its node, and the value. Those of lambdas are not among them. -/
+def Stmt.returns : Stmt → List (UInt32 × Expr)
+  | .return_ l (some e) => [(l.id, e)]
+  | .if_ _ bs (some (.mk _ b)) => returnsIfs bs ++ returnsBlock b
+  | .if_ _ bs none => returnsIfs bs
+  | .while_ _ _ b | .for_ _ _ _ _ b => returnsBlock b
+  | .match_ _ _ (.present _ bs) => returnsMatches bs
   | .match_ _ _ (.missing _) | .return_ _ none | .var .. | .const .. | .expr .. | .assign .. | .assert .. | .pass _ | .break_ _
-  | .continue_ _ | .breakpoint _ | .annotation _ | .skipped _ | .hole .. => false
+  | .continue_ _ | .breakpoint _ | .annotation _ | .skipped _ | .hole .. => []
 
-def blockGives : Part (List Stmt) → Bool
-  | .present _ ss => anyGives ss
-  | .missing _ => false
+def returnsBlock : Part (List Stmt) → List (UInt32 × Expr)
+  | .present _ ss => returnsAll ss
+  | .missing _ => []
 
-def anyGives : List Stmt → Bool
-  | [] => false
-  | s :: ss => s.gives || anyGives ss
+def returnsAll : List Stmt → List (UInt32 × Expr)
+  | [] => []
+  | s :: ss => s.returns ++ returnsAll ss
 
-def ifsGive : List IfBranch → Bool
-  | [] => false
-  | .mk _ _ b :: bs => blockGives b || ifsGive bs
+def returnsIfs : List IfBranch → List (UInt32 × Expr)
+  | [] => []
+  | .mk _ _ b :: bs => returnsBlock b ++ returnsIfs bs
 
-def matchesGive : List MatchBranch → Bool
-  | [] => false
-  | .mk _ _ _ b :: bs => blockGives b || matchesGive bs
+def returnsMatches : List MatchBranch → List (UInt32 × Expr)
+  | [] => []
+  | .mk _ _ _ b :: bs => returnsBlock b ++ returnsMatches bs
 
 end
 

@@ -14,6 +14,10 @@ assign them. Its code goes to a writer of its own. Behind it, the state is what 
 
 What it captures, the body tells once it is checked: the names in it are gone through in the
 order of the source, and the first mention of each counts.
+
+Where nothing says what it gives, its `return`s do (§3.2.2). Then the body is checked twice, the
+first time to find that out, without a report and without code. So a lambda in the `return` of
+such a lambda is checked four times.
 -/
 
 namespace Check
@@ -324,6 +328,21 @@ def Cx.lambda (c : Cx) (n fn : UInt32) (count : Nat) (ms : Unit → List Mention
     have b := (k.without ⟨fn, .out⟩).back l
     exact Step.wrote_le b n _ _ (fun _ e => type.known h b e) (type.quiet h b)
 
+/-- The locals inside, where nobody wants the code. -/
+def Flow.Called.nameless : Flow.Called := { vals := #[], kept := #[], seen := fun _ => none }
+
+/-- The body of the lambda with the node `fn`, only to see what is in it: `m` as in `Cx.lambda`. What it
+says and writes is dropped, and the nodes keep what became of them. -/
+def Step.glance (fn : UInt32) (m : Step) : Step where
+  run v s :=
+    let (locals, names, flow, reports) := (s.locals, s.names, s.flow, s.reports)
+    let s := s.emit fun w => (w, {})
+    let u := ((m.run v (s.2.inside .nameless)).without ⟨fn, .out⟩).back locals names flow
+    { u with reports, code := s.1 }
+  keeps h l := by
+    have k := (((m.keeps h ((l.emit (fun w => (w, ({} : Emit.Writer))) (fun w => (w, {}))).inside .nameless .nameless)).without ⟨fn, .out⟩).back l)
+    exact ⟨fun q x e => k.at_ q x e, l.reports⟩
+
 /-! ## Its signature (§3.2.2) -/
 
 /-- What the place of the lambda `n` wants: the parameters, the tail and the result, if it is a
@@ -343,6 +362,23 @@ def signed (n : UInt32) : Judge St View := do
   | some t => return t
   | none => .stop (.syntax n)
 
+/-- What the reached ones of these `return`s have in common. -/
+def returned (c : Cx) (n : UInt32) (rs : List (UInt32 × Syntax.Expr)) : Judge St View := do
+  let mut ss := []
+  for (r, e) in rs do
+    if (← look (.goal r)).isSome then
+      let s ← match ← look (.got e.id) with
+        | .val t => pure (.val e.id t (← look (.trace e.id)).origin)
+        | .waits s => pure s
+        | .no r => .stop r
+      ss := ss ++ [s]
+  if ss.isEmpty then return .void
+  let t ← together c.where_ n ss
+  if !Shape.anyNamed ss then return t.unnamed
+  match viewOf t ss with
+  | some t => return t
+  | none => Check.unwritten "goals" (c.at_ n)
+
 /-- The context of the body `b` of a lambda. -/
 def Cx.ofLambda (c : Cx) (b : Syntax.Block) : Cx :=
   let fn := Walk.root b
@@ -350,9 +386,9 @@ def Cx.ofLambda (c : Cx) (b : Syntax.Block) : Cx :=
     self := c.self.map fun _ => ⟨c.view.ty, .ofVar c.view.ty Function.selfVar c.kept⟩
     inside := { fn, gives := some (signed fn), block := fn } }
 
-/-- A lambda, with the check of its body `b` in `c.ofLambda b`. -/
+/-- A lambda, whose body `b` is checked by `body` in a context that comes from `c.ofLambda b`. -/
 def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.Ident) (ps : Syntax.Params) (ret : Option Syntax.TypeExpr)
-    (b : Syntax.Block) (body : Step) : Step :=
+    (b : Syntax.Block) (body : Cx → Step) : Step :=
   let n := l.id
   let later (part : String) : Judge St View := Check.unwritten part (c.at_ n)
   let params := match ps with | .present _ ps => ps | .missing _ => []
@@ -376,22 +412,27 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
           | some (ts, rest, _) =>
             let some t := ts[p.2]? <|> rest | .refuse (.needsType ((x.map (·.name)).getD 0)) ⟨c.site.piece, .name k.id⟩
             if Infer.settled t.ty then return t else later "functions"
-    let result : Step := .want fn <| some <$> match ret with
-      | some t => c.written t true
+    let returns := Syntax.returnsBlock b
+    -- None if the `return`s decide.
+    let said : Judge St (Option View) := match ret with
+      | some t => some <$> c.written t true
       | none => do
         match ← wanted n with
-        | some (_, _, r) => if Infer.settled r.ty then return r
+        | some (_, _, r) => if Infer.settled r.ty then return some r
         | none => pure ()
-        if Syntax.blockGives b then later "functions" else return .void
+        return if returns.isEmpty then some .void else none
+    let glanced : Cx := { inner with self := none, inside := { inner.inside with gives := none } }
     let declared (p : Syntax.Param) : Step := match p with
       | .mk k _ x _ _ _ _ =>
         (match x with | some x => inner.fresh k.id x.name | none => .stay) ≫ .inputs c.N [{ name := x.map (·.name), node := fn, type := signed k.id }]
-    .each (params.zipIdx.map sign) ≫ result ≫
-      c.lambda n fn params.length ms (do
+    .each (params.zipIdx.map sign)
+      ≫ (if ret.isSome || returns.isEmpty then .stay else .glance fn (.each (params.map declared) ≫ body glanced))
+      ≫ .want fn (do match ← said with | some t => return some t | none => some <$> returned c n returns)
+      ≫ c.lambda n fn params.length ms (do
         let ts ← params.mapM fun | .mk k .. => signed k.id
         let r ← signed fn
         return ⟨.mkFunc false ts [] none r, r.ty⟩)
-        (.each (params.map declared) ≫ .alone (c.loc n) (body ≫ inner.ends (c.at_ n)
+        (.each (params.map declared) ≫ .alone (c.loc n) (body inner ≫ inner.ends (c.at_ n)
           ≫ { run := fun _ s => s.ends ⟨fn, .out⟩ (.ret []), keeps := fun _ l => l.ends _ _ _ }))
 
 end Check
