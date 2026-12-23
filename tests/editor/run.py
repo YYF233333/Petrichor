@@ -9,13 +9,16 @@ runs tests/editor/project: what somebody sees who writes .pet scripts there
 
 has the editor report on the projects of tests/front/real, whose files are in
 tests/compiler/syntax-inputs, and holds that to what the compiler tests report there. So the
-editor gives the front end what the tests read from the files.
+editor gives the front end what the tests read from the files. Those projects are kept without
+some of their scenes and pictures: the tests take a file that a script names to be there, and
+the editor rightly reports it as missing.
 
 Each project is copied to build/editor with the libraries that `scons library
 target=editor` built, and the editor runs headless at below-normal priority.
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -49,19 +52,27 @@ def run(godot, source, name, argument):
     return subprocess.run([godot, "--headless", "--editor", "--path", project, "--", argument], timeout=600, creationflags=flags).returncode, project
 
 
+def missing(source, line):
+    """Whether the line reports a file that is indeed not in the project."""
+    named = re.search(r': no_file at `\("res://([^"]*)"\)`', line)
+    return named and not os.path.exists(os.path.join(source, named.group(1)))
+
+
 def reports(godot):
     different = 0
     for name, folder in REAL.items():
-        code, project = run(godot, os.path.join(ROOT, "tests", "compiler", "syntax-inputs", *folder.split("/")), name, "--reports")
+        source = os.path.join(ROOT, "tests", "compiler", "syntax-inputs", *folder.split("/"))
+        code, project = run(godot, source, name, "--reports")
         with open(os.path.join(ROOT, "tests", "front", "real", name + ".txt"), encoding="utf-8") as file:
             expected = file.read().splitlines()[1:]
         with open(os.path.join(project, "reports.txt"), encoding="utf-8") as file:
-            found = file.read().splitlines()
+            lines = file.read().splitlines()
+        found = [line for line in lines if not missing(source, line)]
         for line in sorted(set(expected) - set(found)):
             print(f"{name}: only in the tests: {line}")
         for line in sorted(set(found) - set(expected)):
             print(f"{name}: only in the editor: {line}")
-        print(f"{name}: exit {code}, {len(found)} reports")
+        print(f"{name}: exit {code}, {len(found)} reports, and {len(lines) - len(found)} of files that are not kept here")
         different += code != 0 or set(expected) != set(found)
     return int(different > 0)
 

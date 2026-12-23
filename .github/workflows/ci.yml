@@ -106,7 +106,8 @@ jobs:
   # library and the Lean library beside it (scons library) run
   # tests/exec/project/main.gd headless (tests/exec/run.py) on the artifacts
   # that the build encodes and, for the lowered programs, on their Core-E,
-  # which Lean lowers and admits in the engine's process. It fails with any
+  # which Lean lowers and admits in the engine's process. On Linux also the
+  # script editor with .pet scripts (tests/editor/run.py). It fails with any
   # check.
   exec_godot:
     name: ${{ matrix.platform }} exec in Godot
@@ -167,6 +168,12 @@ jobs:
           # Git Bash has no unzip on the Windows images from win22/20261207 on.
           if [ "$RUNNER_OS" = Windows ]; then 7z x -bso0 godot.zip -ogodot; else unzip -q godot.zip -d godot; fi
       - run: python tests/exec/run.py godot/${{ matrix.binary }}
+      - name: Type into the script editor
+        if: matrix.platform == 'linux'
+        run: python tests/editor/run.py godot/${{ matrix.binary }}
+      - name: Report on real projects from the editor
+        if: matrix.platform == 'linux'
+        run: python tests/editor/run.py godot/${{ matrix.binary }} --reports
 
   # Off on rebuild-0.6: it builds the editor library and runs tests/engine
   # and tests/acceptance, which went with the 0.5 implementation.
