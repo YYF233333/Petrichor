@@ -14,8 +14,7 @@ clause "2.6.1a" "bba3ea551175"
 
 clause "2.6.1b" "c7a86da6813e"
 | "**宿主通用域**" : fact IntoVariant VariantKeepsKind
-| "不具备任意成员" : principle "7.233" "a member of our own classes is found by its name only where `@reflect` says so, and `pub` does not imply that (2.25)" unlike VariantMember
-| "点号访问" : worded "find what the engine declares by its name when the program runs, and stop with an error if there is none" "func f(v: Variant) -> Variant:\n\treturn v.x" unlike VariantMember VariantNoMember
+| "不具备任意成员" : worded "find what the engine declares by its name when the program runs, and stop with an error if there is none" "func f(v: Variant) -> Variant:\n\treturn v.x" unlike VariantMember VariantNoMember
 | "或隐式拆箱能力" : follows no_value_need from "3" unlike OutOfVariant
 
 clause "2.6.1c" "0fa00dddc060"
@@ -179,7 +178,7 @@ clause "2.6.3.2b" "9431a6408327"
 | "若同一方法" : principle "3.1" "each one by itself does not give all of them together"
 
 clause "2.6.3.2c" "d88bd2115e29"
-| "覆盖引擎虚函数时，还必须为同步函数" : principle "7.221" "an async function has no form at the host"
+| "覆盖引擎虚函数时，还必须为同步函数" : worded "let the host start it, and take its task for no answer" "extends Node\nasync func _ready() -> void:\n\tawait get_tree().process_frame"
 | "能接收宿主传入" : fact OverHookMore OverHookNarrow
 | "并交出符合宿主协议" : fact OverHookResult
 | "例如 `_iter_get" : principle "4.22" "whatever it gives is what the loop takes"
@@ -219,7 +218,7 @@ clause "2.6.3.3b" "539a30ea1445"
 | "沿继承链向上" : fact SuperBySource SuperToStatic
 | "静态方法中只能" : fact SuperNoInstance
 | "（`super._init(...)`" : fact SuperInit
-| "核验当前位置的" : principle "7.231" "`pub` holds for what stands in the source"
+| "核验当前位置的" : principle "4.61" "the rule of `pub` for every use of a member (§2.4)"
 | "目标若为无函数体" : fact SuperHook SuperAbstract
 
 clause "2.6.3.3c" "cc1f631609f6"
@@ -229,7 +228,7 @@ clause "2.6.3.4" "2d8de1623f66"
 | "**接口属性与信号履约**" : names
 
 clause "2.6.3.4a" "f164ee9c18e2"
-| "类实现接口成员" : principle "7.231" "who has the interface may use the member, and `pub` says who may"
+| "类实现接口成员" : worded "let the interface open what the class keeps to itself" "interface Hits:\n\tfunc hit() -> void\nclass A implements Hits:\n\tfunc hit() -> void: pass"
 | "（可来自本类声明" : principle "4.22" "an inherited member is a member"
 
 clause "2.6.3.4b" "7d0daa9d72ba"

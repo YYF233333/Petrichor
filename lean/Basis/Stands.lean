@@ -255,4 +255,12 @@ theorem one_for_all_met : OneEntry SpecAudit.H [] [plainMethod.sig, plainMethod.
   one_for_all SpecAudit.shaped ⟨by simp, fun _ h => by cases h⟩ (fun _ _ h => by cases h) (F := plainMethod.sig) plain_shaped (by simp; exact ⟨rfl, fun _ => id, nofun, .inl (.refl _)⟩)
 met one_for_all by one_for_all_met
 
+/-- Whether one member can stand for all is decided by a function, so the search through the places of `...xs` has an end. -/
+theorem one_decided (wf : Shaped H) (Δ : Env) (ks : List MemberKind) : (.unknown ∈ ks ∨ Meet.known H Δ ks = true) ↔ OneFor H Δ ks :=
+  Meet.oneFor_iff wf Δ ks
+
+theorem one_decided_met : (.unknown ∈ ([] : List MemberKind) ∨ Meet.known SpecAudit.H [] [] = true) ↔ OneFor SpecAudit.H [] [] :=
+  one_decided SpecAudit.shaped _ _
+met one_decided by one_decided_met
+
 end Basis

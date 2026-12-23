@@ -96,7 +96,7 @@ clause "3.1.1.5" "378599fe0d55"
 | "故 `Variant?` 不可" : follows variant_does_not from "7.131"
 | "交给裸 `Array`、" : fact ArrayToBare ArrayShared
 | "例如整数不能" : fact IntToArray
-| "含用户结构体的" : principle "7.221" "a struct has no form at the host"
+| "含用户结构体的" : principle "7.131" "each item would have to be encoded, into another array"
 | "没有原生表示的 `Array[int?]`" : fact NullToTyped
 
 clause "3.1.2a" "4e78517bf491"
@@ -124,7 +124,7 @@ clause "3.1.2d" "5d4a26695b45"
 | "各项依次放进" : fact ArrayOfPacked
 
 clause "3.1.2e" "9e159dd82869"
-| "**数据编码**" : principle "7.222" "only what has `data(T)` is encoded, and only where it is written"
+| "**数据编码**" : principle "7.22" "what has no form at the host does not cross by itself, so it is written"
 | "编码不换容器种类" : fact PackedInVariant
 
 clause "3.1.2f" "84b6dd825c34"
@@ -199,7 +199,7 @@ clause "3.1.3.1c" "18b28cbceb4a"
 | "参数可取公共保值" : follows one_for_all from "4.22"
 | "结果可取公共保值" : follows one_for_all from "4.22"
 | "`Variant` 和引擎自有类型" : follows one_for_all from "4.22"
-| "检查完各固定前缀后" : principle "6.2" "a way to compute it"
+| "检查完各固定前缀后" : follows one_decided from "3"
 | "例如 `f()` 和" : follows signature_iff from "3"
 
 clause "3.1.3.1d" "eb901a1c3dcc"
@@ -270,6 +270,6 @@ clause "3.1.3.3h" "a6618b1be6bd"
 | "仅凭参数个数" : principle "3" "one call that went well says nothing of the next"
 | "目标签名有没有可能" : principle "4.23" "the test is allowed and gives false"
 | "取得有签名的信号视图" : principle "2.42" "the source and its declaration are the proof"
-| "新取脚本信号还须" : principle "7.233" "only what is marked `@reflect` is open by name"
+| "新取脚本信号还须" : principle "2.25" "the source is asked for the signal by its name"
 
 end Basis
