@@ -89,7 +89,6 @@ language/language_check.pet:199: mismatch at `o.ok_or("none")`: Expected "Varian
 language/language_check.pet:199: mismatch at `o.ok_or_else(func(): return "missing")`: Expected "Variant", found "Result[int, String]".
 language/language_check.pet:216: mismatch at `func(v: Vector2) -> float: return v.x + v.y`: Expected "func(Vector2i) -> float", found "func(Vector2) -> float".
 language/language_check.pet:304: undeclared at `Registered`: "Registered" is not declared here.
-language/must_assign_creator.pet:10: named_arg at `target`: The arguments of a function have no names. Write the value without "target =".
 language/preload_exported.pet:4: no_member at `ran`: "Script" has no "ran". If it is one of your own classes, test for that first, as in "if x is Player:".
 language/preload_typed.pet:4: no_member at `ran`: "Script" has no "ran". If it is one of your own classes, test for that first, as in "if x is Player:".
 language/preload_valued.pet:4: no_member at `ran`: "Script" has no "ran". If it is one of your own classes, test for that first, as in "if x is Player:".
