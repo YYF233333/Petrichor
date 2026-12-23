@@ -20,6 +20,7 @@ import Front.Proof.Naming
 import Front.Proof.Native
 import Front.Proof.Resolve
 import Front.Proof.Sample
+import Front.Proof.SampleNames
 import Front.Proof.Told
 import Front.TreeWire
 import Front.InputWire
