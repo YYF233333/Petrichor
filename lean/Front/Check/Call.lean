@@ -239,7 +239,7 @@ def counted (k : Callee) (args : List Given) (damaged : Bool) : Judge St Callee 
   | target =>
     if let some (x, at_) := args.findSome? (·.name) then
       if target matches .create _ then missing c n "classes"
-      else .refuse (.namedArg x) ⟨c.site.piece, .name at_⟩
+      else .refuse (.namedArg x none) ⟨c.site.piece, .name at_⟩
     let given := args.length
     if !damaged && (given < k.least || (k.rest.isNone && given > k.params.length)) then
       .refuse (.argCount k.least (if k.rest.isNone then some k.params.length else none) given) (c.at_ n)
@@ -251,7 +251,7 @@ where
     | g :: gs, seen => match g.name with
       | none => .refuse (.unnamedField (k.fields.map (·.1))) (c.at_ g.node)
       | some (x, at_) => do
-        if !k.fields.any (·.1 == x) then .refuse (.namedArg x) ⟨c.site.piece, .name at_⟩
+        if !k.fields.any (·.1 == x) then .refuse (.namedArg x (some (k.fields.map (·.1)))) ⟨c.site.piece, .name at_⟩
         if seen.contains x then .refuse (.duplicate x) ⟨c.site.piece, .name at_⟩
         named k gs (x :: seen)
 
