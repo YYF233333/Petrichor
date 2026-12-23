@@ -51,8 +51,10 @@ import Front.Check.Goal
 import Front.Check.Cx
 import Front.Check.Local
 import Front.Check.Meet
+import Front.Check.Loop
 import Front.Check.Test
 import Front.Check.Flow
+import Front.Check.Place
 import Front.Check.Written
 import Front.Check.Engine
 import Front.Check.ByName

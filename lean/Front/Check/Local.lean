@@ -222,10 +222,11 @@ def scope (m : Step) : Step where
     | named n => exact l.at_ (.named n) x e
     | _ => exact k.at_ _ x e
 
-/-- What the code holds of the local `x` beside it goes, before the local itself is assigned. -/
-def dropKept (x : LocalId) (kept : Array Kept) : W (Array Kept) :=
+/-- What the code holds of a local beside it goes, before the local itself is assigned. `gone` says
+which of it does. -/
+def dropKept (goes : Kept → Bool) (kept : Array Kept) : W (Array Kept) :=
   kept.mapM fun k => do
-    if k.root ≠ x || k.val.2.x.vacant then return k
+    if !goes k || k.val.2.x.vacant then return k
     let ⟨t, v⟩ := k.val
     let e ← modifyGet (·.emptyPlus v.x.type)
     let full ← modifyGet (·.bind "old" e (.op (.full e) [.atom v.x.atom] .none))
@@ -295,24 +296,29 @@ def declare (N : Names) (d : LocalDecl) (name : String) (n : UInt32) (loc : Core
       (localOf_le l d n (fun _ e => t.known h l e) fun _ e => alias.known h l e) (fun _ e => e) (heldOf_mono l n) _ _)
       ((t.quiet h l).append (alias.quiet h l))
 
-/-- `x = e`, for the whole of the local `x`. -/
-def assign (N : Names) (x : LocalId) (name : String) (n : UInt32) (loc : CoreK.Loc) (m : Step) : Step :=
-  out n loc m (fun b _ s =>
+/-- The local that is `old` now gets the value `v`, and what it was goes at once (§4.3.1 point 2).
+Without `old`, it has had none yet. -/
+def into (N : Names) (name : String) (loc : CoreK.Loc) (old v : Option Any) : W (Option Any) := do
+  let some ⟨t, v⟩ := v | return none
+  let b ← v.kept loc
+  match old with
+  | none => return some ⟨t, ← b.var N name⟩
+  | some ⟨_, y⟩ => match y.checked t with
+    | some y => return some ⟨t, ← y.assign N name b⟩
+    | none => return none
+
+/-- The whole of the local `x` becomes what the node `n` has given. It goes on in the same
+statement, whose temporaries go later. -/
+def assign (N : Names) (x : LocalId) (name : String) (n : UInt32) (loc : CoreK.Loc) : Step where
+  run _ s :=
     let held := heldOf s n
     let old := s.flow.vals.getD x none
     let kept := s.flow.kept
-    let r := s.emit do
-      let kept ← dropKept x kept
-      let val ← (match b, old with
-        | some ⟨t, b⟩, some ⟨_, y⟩ => match y.checked t with
-          | some y => do return some ⟨t, ← y.assign N name b⟩
-          | none => pure none
-        | some ⟨t, b⟩, none => do return some ⟨t, ← b.var N name⟩
-        | none, _ => pure none : W (Option Any))
-      return (kept, val)
-    r.2.mapFlow fun f => ((f.forget (·.local_ == x)).give x { empty := .ok false, held } r.1.2).holding r.1.1)
-  fun a b {v w s u} _ l => by
-    exact (l.emit _ _).mapFlow fun k => ((k.forget _).give x (a := { empty := .ok false, held := heldOf s n })
+    let v := s.any n
+    let r := s.emit do return (← dropKept (·.root = x) kept, ← into N name loc old v)
+    r.2.mapFlow fun f => ((f.forget (·.local_ == x)).give x { empty := .ok false, held } r.1.2).holding r.1.1
+  keeps {_ _ s u} _ l :=
+    (l.emit _ _).mapFlow fun k => ((k.forget _).give x (a := { empty := .ok false, held := heldOf s n })
       (b := { empty := .ok false, held := heldOf u n }) (fun _ e => e) (heldOf_mono l n) _ _).holding _ _
 
 /-- Whether the value of `n` is known now, and which it is. -/

@@ -163,6 +163,7 @@ def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (own : Bool) : 
     let some x := e.name | return none
     return some { type := ← typeAt d .value args, load := .field (.struct_ p (args.map TyN.ty)) x }
   | .case =>
+    if !args.isEmpty then Check.unwritten "calls" (c.at_ n)
     -- One with fields is built by a call.
     if !(← .fact (.members d)).isEmpty then return none
     let some x := e.name | return none

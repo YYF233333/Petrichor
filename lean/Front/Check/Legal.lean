@@ -228,7 +228,7 @@ def lawful (v : DeclView) : DeclView where
 /-- Why the answer for `d` is no though its own head breaks nothing: something in it has an
 error, or an alias that it names or one of its parts is not legal. -/
 def notLegal (v : DeclView) (d : DeclId) (e : Decl) (h : Head) : List Reason :=
-  let failed := (e.parts.map (Item.type d) ++ (match e.kind with
+  let failed := ((if (v.aliased d e).isSome then [] else e.parts.map (Item.type d)) ++ (match e.kind with
       | .cls => [.cls d] | .iface => [.iface d]
       | .case => if (e.parent.bind v.decl?).any (·.payload) then [] else [.const d]
       | _ => [])).filter
@@ -248,7 +248,9 @@ def solveLegal (v : DeclView) (d : DeclId) (h : Head) : Answer (.legal d) :=
   | none => { ans := false, because := [.syntax d.file] }
   | some e =>
     let (x, ds) := (Judge.once (heads d e h)).run v ()
-    let because := (match x with | .error (.here _) | .ok _ => [] | .error r => [r]) ++ notLegal v d e h
+    let because := (match x with | .error (.here _) | .ok _ => [] | .error r => [r]) ++ notLegal v d e h ++
+      -- The file's own call reports it (`meanings_2_3_7`).
+      (if e.kind == .cls && !v.faulty d e then (v.twoMeanings d (DeclView.writtenBase h.extends_)).toList else [])
     let lawful := !v.faulty d e && wfEnv v.hier (v.env d) &&
       (v.upperTys d e ++ v.partTys d e).all (wfTy v.hier (v.env d))
     if !ds.isEmpty || !because.isEmpty then { ans := false, diags := ds, because }

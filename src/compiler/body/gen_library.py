@@ -116,7 +116,7 @@ def lean_type(text, letters):
     if text == "Task":
         return "anyTask"
     if text == "ConversionError":
-        return "N.conversionError"
+        return "(.struct_ Front.conversionError [])"
     if text in LETTERS:
         letters.add(text)
         return text

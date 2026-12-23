@@ -154,6 +154,8 @@ TEST_CASE("projects that the environment names are written down") {
 		const StoredItems items(store);
 		const Transcript transcript = project.transcript(lean_front() ? &items : nullptr);
 		write_file(*folder / (name + ".transcript"), transcript.encode());
+		// The inputs of an earlier run can have other numbers.
+		std::filesystem::remove_all(*folder / name);
 		size_t declarations = 0;
 		for (const auto &[file, decls] : transcript.decls) {
 			write_file(*folder / name / (std::to_string(file) + ".file"), inputs.file(file));

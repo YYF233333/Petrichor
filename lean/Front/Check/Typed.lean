@@ -55,8 +55,6 @@ structure Names where
   /-- The parts of a struct, and of an enum with fields under the name of each case. Their
   rows in Σ are made of the same. -/
   parts   : View → List (String × List View)
-  /-- The struct of the prelude (§6.4.1). -/
-  conversionError : Ty
 
 /-- A reference to an object that does not keep it: `Unowned[C]` (§8.2.2). So a method gets
 `self` in a class whose values carry a holding (§4.3.1 point 3). No program can name the type.
@@ -362,6 +360,10 @@ def block {t : Ty} (m : W (Val t)) (loc : Loc) : W (Block t) := do
 /-- The same, but a block that holds nothing beside the value goes on in the one around it. -/
 def Val.out {t : Ty} (v : Val t) (outer : Emit.Writer.Outer) (loc : Loc) : W (Block t) :=
   return ⟨← (fun w => w.out outer (if t = .void then none else some v.x) loc : W Code)⟩
+
+/-- `v` for a place that keeps it, in the block at hand. -/
+def Val.kept {t : Ty} (v : Val t) (loc : Loc) : W (Block t) :=
+  return ⟨.atom (← modifyGet (·.keep v.x loc true false)).atom⟩
 
 /-- A block that does not end, and so gives whatever is wanted. -/
 def leaves (t : Ty) (m : W Code) : W (Block t) := do
