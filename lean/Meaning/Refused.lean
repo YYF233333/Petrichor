@@ -17,7 +17,7 @@ open Meaning.Trial (B node)
 def spelling : List String :=
   Trial.names ++ ["a", "b", "x", "n", "count", "pow", "hash", "d", "String", "Dictionary", "S", "Hidden", "Other", "Sprite2D",
     "Timer", "Resource2", "reference", "wait_time", "f", "g", "self", "_init", "Base", "Sub", "Inner", "late", "reflect",
-    "float", "Account", "T", "Gradient", "Variant", "abs2"]
+    "float", "Account", "T", "Gradient", "Variant", "abs2", "name", "_notification", "what"]
 def id (s : String) : Types.NameId := .ofNat (spelling.idxOf s)
 def text (n : Types.NameId) : String := spelling[n.toNat]?.getD "?"
 
@@ -33,6 +33,8 @@ structure Claims where
   member : Expr → String → At → Expr := fun e s l => .field l e (id s) (.builtin .int)
   binary : SyntaxKinds.BinaryOp → Expr → Expr → Ty × Ty := fun _ a _ => (a.ty, a.ty)
   item : Ty := .builtin .int
+  /-- `C.new(...)` for the name `C`. -/
+  new : String → Option (Types.ClassRef × Ty) := fun _ => none
 
 /-- The numbers of `super` and of the member in `super.m`, with parentheses or without. -/
 def superIn : Syntax.Expr → Option (UInt32 × UInt32 × Types.NameId)
@@ -56,6 +58,12 @@ def expr (r : UInt32) : Syntax.Expr → Expr
   | .postfix _ b ls => match superIn b, ls with
     -- The method of the class `Base`, which is number 1, without arguments.
     | some (s, m, n), [.call l _] => .call (.node (l.id - r)) (.super (.node (s - r)) (some (.node (m - r))) ⟨⟨0, 1⟩, n⟩) [] (.builtin .int)
+    | _, [.member m (some x), .call l as] =>
+      let as := args r as
+      match (match b with | .name c n => (k.new (text n)).map (c, n, ·) | _ => none) with
+      | some (c, n, ref, t) =>
+        .new (.node (l.id - r)) [⟨.node (c.id - r), n⟩] ⟨.node (m.id - r), x.name⟩ ref (as.map fun a => .mk a .same a.ty) [] t
+      | none => .here .void
     | _, ls => links r (expr r b) (match b with | .name l n => some (l.id, text n) | _ => none) ls
   | _ => .here .void
 

@@ -34,6 +34,9 @@ structure HandedFile where
   source : Node
   starts : List Start
   core : CoreText
+  /-- The text of what was cut out of the file before it was read and compiled, for the runner to answer for it
+  (`Cases.itemDrop`). A line without this field has a whole file. -/
+  cut : Option String := none
   deriving Lean.ToJson, Lean.FromJson
 
 /-- §2.1.1.1 -/
@@ -46,11 +49,13 @@ structure Handed where
   deriving Lean.ToJson, Lean.FromJson
 
 /-- §2.1.1.1 One file of a program, from the parser's tree of all of it. -/
-def HandedFile.make (path : String) (source : Source) (starts : List Start) (core : CoreText) : HandedFile where
+def HandedFile.make (path : String) (source : Source) (starts : List Start) (core : CoreText) (cut : Option String := none) :
+    HandedFile where
   path
   source := source.node
   starts
   core
+  cut
 
 /-- §2.1.1.1 The line of a file of programs. -/
 def Handed.line (h : Handed) : String := (Lean.toJson h).compress
