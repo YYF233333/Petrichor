@@ -275,8 +275,33 @@ name = "reentry_lean"
 path = "Meaning/Reentry.lean"
 text = true
 
-# `needs` has every file that `include_str` takes in: Lake does not see those by itself.
 [[lean_lib]]
 name = "Meaning"
-needs = ["rules_txt", "engine_txt", "item_pet", "trial_lean", "refused_lean", "counted_lean", "hosted_lean", "leftout_lean", "waits_lean", "reentry_lean"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# The modules of Meaning that take in a file by `include_str`, which Lake does not see by itself, each with its files
+# in `needs`. They are apart so that a change of such a file builds no other module again. Lake gives a module to the
+# last library here that has it, so these stand behind Meaning.
+[[lean_lib]]
+name = "MeaningRules"
+roots = ["Meaning.Rules"]
+needs = ["rules_txt"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "MeaningSlice"
+roots = ["Meaning.Slice"]
+needs = ["engine_txt"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "MeaningCounted"
+roots = ["Meaning.Counted"]
+needs = ["item_pet"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "MeaningClauses"
+roots = ["Meaning.Clauses"]
+needs = ["trial_lean", "refused_lean", "counted_lean", "hosted_lean", "leftout_lean", "waits_lean", "reentry_lean"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]

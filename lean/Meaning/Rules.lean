@@ -2,7 +2,8 @@
 The clauses of docs/spec by address, as tests/cases/index.py names and fingerprints them, and
 `§"4.3.2.1"`: an address in the code, which the build refuses where there is no such clause.
 -/
-import Lean
+import Lean.Elab.Command
+import Lean.Elab.Eval
 
 namespace Meaning
 open Lean Elab Term
