@@ -42,14 +42,20 @@ def received (t : Ty) (v : Value) : Option Value :=
   | 0, .builtin .nodePath, .text k s => if k == .name then none else some (.text .path s)
   | _, _, _ => none
 
+/-- §6.1.2.1a1 The same, where `none` is certain to be an error. What an object, a container or a `T?` needs is not stated. -/
+def admits (t : Ty) (v : Value) : Except String (Option Value) :=
+  match received t v, t with
+  | some x, _ => .ok (some x)
+  | none, .array _ | none, .dict .. | none, .builtin .bareArray | none, .builtin .bareDict | none, .cls .. | none, .option _ =>
+    .error "§6.1.2: receiving this type"
+  | none, _ => .ok none
+
 /-- §6.1.2.1a1 A value that came without its type, or an error at `loc`. -/
 def receive (loc : At) (t : Ty) (v : Value) : M Value :=
-  match received t v with
-  | some x => return x
-  | none => match t, bare v with
-    | .array _, _ | .dict .., _ | .builtin .bareArray, _ | .builtin .bareDict, _ | .cls .., _ | .option _, _ =>
-      later "§6.1.2: receiving this type"
-    | _, _ => fault "ElementType" loc
+  match admits t v with
+  | .ok (some x) => return x
+  | .ok none => fault "ElementType" loc
+  | .error what => later what
 
 /-- §4.4.1d §6.1.2.2e What the array `box` keeps of a value that is written into it at `loc`. What comes through a bare array is taken
 as what the array was made for. -/

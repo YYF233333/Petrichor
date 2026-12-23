@@ -332,10 +332,17 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
   let targ (i : Nat) : Except String Ty := match r.targs[i]? with
     | some id => ty p id
     | none => .error s!"{r.name} without a type"
-  -- §6.1.2.2e: what a value from a bare container becomes in one that was made for the type `t`.
-  let taken (t : Option Ty) (v : Value) : Option Value := match t, v with
-    | some t, .variant _ => if t == .variant then some v else received t v
-    | _, v => some v
+  -- §6.1.2.2e: the values that go into a container behind a bare one, each as what the container was made for, or an error behind
+  -- which `takes` is let go. These are `array.admit`, `dict.put` and `dict.raw.set`. The other rows that write into an array
+  -- promise nothing here: a value that was not admitted goes in as it is, and shows.
+  let taking (vs : List (Option Ty × Value)) (takes : List Value) (go : List Value → Except String Given) : Except String Given := do
+    let vs ← vs.mapM fun
+      | (some t, .variant v) => if t == .variant then pure (some (.variant v)) else admits t (.variant v)
+      | (_, v) => pure (some v)
+    match vs.mapM fun v => v with
+    | some vs => go vs
+    | none => return .fault (takes.foldl World.letGo (w.say (.fault "ElementType" loc)))
+  let own (v : Value) : Option Ty × Option Ty := (((w.box? v).bind (entryOf ·.ty)).map (·.1), ((w.box? v).bind (entryOf ·.ty)).map (·.2))
   match r.name, args with
   | "rt.print", [.text _ s] => give (w.say (.line s)) []
   | "rt.release", [v] | "value.drop", [v] => give (w.letGo v) []
@@ -376,9 +383,9 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
   | "array.push", [v, x] =>
     let some xs := w.array? v | throw "array.push: no array"
     give (w.setArray v (xs.push (bare x))) []
-  | "array.admit", [v, x] => match taken ((w.box? v).bind (elementOf ·.ty)) x with
-    | some y => give w [seenAs (← targ 0) y]
-    | none => fails "ElementType"
+  | "array.admit", [v, x] =>
+    let t ← targ 0
+    taking [((w.box? v).bind (elementOf ·.ty), x)] [x] fun xs => give w (xs.map (seenAs t))
   | "array.insert", [v, .int i, x] =>
     let some xs := w.array? v | throw "array.insert: no array"
     let i := i.toInt.toNat
@@ -429,14 +436,14 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
     let some es := w.dict? v | throw "dict.duplicate: no dictionary"
     held (w.newBox (.dict es) (((w.box? v).map (·.ty)).getD .void))
   | "dict.put", [v, k, x] =>
-    let own := (w.box? v).bind (entryOf ·.ty)
-    let (some k', some x') := (taken (own.map (·.1)) k, taken (own.map (·.2)) x) | fails "ElementType"
-    -- `put` holds the value itself, so the hold that came with it goes, and that on the old one leaves with it.
-    let (w, old) := w.put v (bare k') (bare x')
-    let w := w.letGo x
-    match old with
-    | [] => give w [none_]
-    | o :: _ => give w [some_ (seenAs (← targ 1) o)]
+    let t ← targ 1
+    taking [((own v).1, k), ((own v).2, x)] [x] fun
+      | [k, y] => do
+        -- `put` holds the value itself, so the hold that came with it goes, and that on the old one leaves with it.
+        let (w, old) := w.put v (bare k) (bare y)
+        let w := w.letGo x
+        give w [match old with | [] => none_ | o :: _ => some_ (seenAs t o)]
+      | _ => throw "dict.put"
   | "dict.take", [v, k] =>
     let some es := w.dict? v | throw "dict.take: no dictionary"
     match (w.entry? es k).bind fun j => es[j]?.map (j, ·) with
@@ -461,10 +468,13 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
     let some es := w.dict? v | throw "dict.raw.has: no dictionary"
     give w [.bool (w.entry? es (bare k)).isSome]
   | "dict.raw.set", [v, k, x] =>
-    if w.readOnly v then fails "ReadOnly" else
-    let (w, old) := w.put v (bare k) (bare x)
-    -- `put` holds what it stores, so the two holds that came go.
-    give (((w.letAllGo old).letGo x).letGo k) []
+    if w.readOnly v then return .fault (((w.say (.fault "ReadOnly" loc)).letGo x).letGo k) else
+    taking [((own v).1, k), ((own v).2, x)] [x, k] fun
+      | [l, y] =>
+        let (w, old) := w.put v (bare l) (bare y)
+        -- `put` holds what it stores, so the two holds that came go.
+        give (((w.letAllGo old).letGo x).letGo k) []
+      | _ => throw "dict.raw.set"
   | "dict.raw.erase", [v, k] =>
     if w.readOnly v then fails "ReadOnly" else
     let some es := w.dict? v | throw "dict.raw.erase: no dictionary"

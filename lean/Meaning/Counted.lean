@@ -248,6 +248,17 @@ def table := through (.dict (.builtin .string) (.builtin .float)) (.dict #[(.tex
 #guard table "set" [any (name "a"), any (.int 1)] == ([.text .string "a", number 1], [])
 #guard table "set" [any (.text .string "b"), any (.text .string "text")] == ([.text .string "a", number 0.5], ["ElementType"])
 
+/-- §6.1.2.2e Whether nothing is stated of this value on its way through a bare array into one of the type `t`. -/
+def isOpen (t : Ty) (v : Value) : Bool :=
+  let p : Program := { files := [], names := [] }
+  let act : M Value := do
+    let box ← keep (← fromWorld (·.newBox (.array #[]) (.array t)))
+    (Env.mk p).callOn (.node 0) box (.builtin .bareArray) "append" [.variant] [v]
+  (p.alone act {}).1 matches .error (.later "§6.1.2: receiving this type")
+-- An object, a container and a `T?` are not stated yet. An object among numbers is certain to be wrong.
+#guard isOpen (.cls (.engine 0) []) (any (World.ref 0 true)) && isOpen (.array (.builtin .int)) (any (.handle 0)) && isOpen (.option (.cls (.engine 0) [])) (any .unit)
+#guard !isOpen (.builtin .float) (any (World.ref 0 true)) && floats "append" [any (World.ref 0 true)] == ([number 0.5], ["ElementType"])
+
 /-- §6.1.2.2d §6.1.2.2f `items[0]` of the type `t`, where the object behind it has another script now than the reference in the array. -/
 def readAgain (ty t : Ty) (item : Value) : Option Value :=
   let (w, v) := ({} : World).newObject "Unit" true []

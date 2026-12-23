@@ -117,6 +117,42 @@ request array.admit[Variant](Array[Variant], Variant) take [1] borrow [0] { done
 #guard gives (admitted (ask "variant.of[String]" (ask "value.copy[String]" "\"x\""))) [failed "ElementType"]
 #guard gives (admitted (ask "variant.of[int]" "3")) ["[1, 3]"]
 
+/-- `Dictionary(d)[key] = value` for each pair, and `print(d)`, for a `Dictionary[String, float]`. -/
+def rawSet (pairs : List (String × String)) := shows (bareRows ++ "
+request text.name(String) borrow [0] { done(StringName) }
+request variant.of[StringName](StringName) take [0] { done(Variant) failed(Fault) fault }
+request dict.new[String, float](Type[String], Type[float]) { done(Dictionary[String, float]) }
+request value.copy[Dictionary[String, float]](Dictionary[String, float]) borrow [0] { done(Dictionary[String, float]) }
+request container.bare[Dictionary[String, float]](Dictionary[String, float]) take [0] { done(Dictionary) failed(Fault) fault }
+request dict.raw.set(Dictionary, Variant, Variant) take [1, 2] borrow [0] yields { done() failed(Fault) fault }
+request value.text[Dictionary[String, float]](Dictionary[String, float]) borrow [0] yields { done(String) failed(Fault) fault }
+request value.drop[StringName](StringName) take [0] yields releases { done() }
+request value.drop[Dictionary](Dictionary) take [0] yields releases { done() }
+request value.drop[Dictionary[String, float]](Dictionary[String, float]) take [0] yields releases { done() }")
+  (let_ "d" (ask "dict.new[String, float]" "op[type String]() @go#func_1, op[type float]() @go#func_1")
+    ++ let_ "b" (ask "container.bare[Dictionary[String, float]]" (ask "value.copy[Dictionary[String, float]]" "d"))
+    ++ String.join (pairs.map fun (k, x) => do_ (ask "dict.raw.set" s!"b, {k}, {x}")) ++ print "Dictionary[String, float]" "d")
+def aText (s : String) := ask "variant.of[String]" (ask "value.copy[String]" s!"\"{s}\"")
+-- §6.1.2.2e, ch6/received.pet:164.
+#guard gives (rawSet [(aText "a", ask "variant.of[int]" "1"), (ask "variant.of[StringName]" (ask "text.name" "\"b\""), ask "variant.of[int]" "2")])
+  ["{ \"a\": 1.0, \"b\": 2.0 }"]
+#guard gives (rawSet [(aText "a", ask "variant.of[int]" "1"), (aText "b", aText "text")]) [failed "ElementType"]
+
+/-- `Array(a).append(item)` for a new `Array[type]`. -/
+def admittedTo (type item : String) := shows (bareRows ++ s!"
+request variant.of[Array[int]](Array[int]) take [0] \{ done(Variant) failed(Fault) fault }
+request array.new[{type}](Type[{type}]) \{ done(Array[{type}]) }
+request container.bare[Array[{type}]](Array[{type}]) take [0] \{ done(Array[Variant]) failed(Fault) fault }
+request array.admit[Variant](Array[Variant], Variant) take [1] borrow [0] \{ done(Variant) failed(Fault) fault }")
+  (let_ "b" (ask s!"container.bare[Array[{type}]]" (ask s!"array.new[{type}]" s!"op[type {type}]() @go#func_1"))
+    ++ do_ (ask "array.push[Variant]" s!"b, {ask "array.admit[Variant]" s!"b, {item}"}"))
+-- §6.1.2.2e speaks of objects, containers and `T?` as well, and nothing here states them: such a run ends without an answer. An
+-- object among numbers is certain to be wrong.
+def anItem := ask "variant.of[script.Item]" (ask "object.new[script.Item]" "op[type script.Item]() @go#func_1")
+#guard [("script.Item", anItem), ("script.Item?", anItem), ("Array[int]", ask "variant.of[Array[int]]" (ask "array.new[int]" "op[type int]() @go#func_1"))].all
+  fun (t, x) => stops (admittedTo t x) "§6.1.2: receiving this type"
+#guard gives (admittedTo "float" anItem) ["made 0: script.Item", failed "ElementType", "gone 0"]
+
 def dictRows := "
 storage dict.writable[int, int](Dictionary[int, int]): bool ro shared
 request dict.new[int, int](Type[int], Type[int]) { done(Dictionary[int, int]) }
@@ -174,9 +210,9 @@ def held (out : String) := let_ "h" ("scope s_9 { " ++ let_ "i" (ask "object.new
   ["made 0: script.Item", "made 1: script.Item", "gone 0", "behind", "gone 1"]
 
 def rawRows := bareRows ++ "
-request dict.new[int, int](Type[int], Type[int]) { done(Dictionary[int, int]) }
-request dict.freeze[int, int](Dictionary[int, int]) borrow [0] { done() }
-request container.bare[Dictionary[int, int]](Dictionary[int, int]) take [0] { done(Dictionary) failed(Fault) fault }
+request dict.new[Variant, Variant](Type[Variant], Type[Variant]) { done(Dictionary[Variant, Variant]) }
+request dict.freeze[Variant, Variant](Dictionary[Variant, Variant]) borrow [0] { done() }
+request container.bare[Dictionary[Variant, Variant]](Dictionary[Variant, Variant]) take [0] { done(Dictionary) failed(Fault) fault }
 request dict.raw.get(Dictionary, Variant) borrow [0, 1] yields { done(Variant?) failed(Fault) fault }
 request dict.raw.set(Dictionary, Variant, Variant) take [1, 2] borrow [0] yields { done() failed(Fault) fault }
 request dict.raw.has(Dictionary, Variant) borrow [0, 1] yields { done(bool) failed(Fault) fault }
@@ -184,12 +220,12 @@ request dict.raw.erase(Dictionary, Variant) borrow [0, 1] yields { done(bool) fa
 request value.text[Dictionary](Dictionary) borrow [0] yields { done(String) failed(Fault) fault }
 request value.text[Variant?](Variant?) borrow [0] yields { done(String) failed(Fault) fault }
 request value.drop[Dictionary](Dictionary) take [0] yields releases { done() }
-request value.drop[Dictionary[int, int]](Dictionary[int, int]) take [0] yields releases { done() }
+request value.drop[Dictionary[Variant, Variant]](Dictionary[Variant, Variant]) take [0] yields releases { done() }
 request value.drop[Variant?](Variant?) take [0] yields releases { done() }"
 def key (n : Int) := ask "variant.of[int]" s!"{n}"
 def raw (freeze : Bool) (body : String) := shows rawRows
-  (let_ "e" (ask "dict.new[int, int]" "op[type int]() @go#func_1, op[type int]() @go#func_1")
-    ++ (if freeze then do_ (ask "dict.freeze[int, int]" "e") else "") ++ let_ "d" (ask "container.bare[Dictionary[int, int]]" "e") ++ body)
+  (let_ "e" (ask "dict.new[Variant, Variant]" "op[type Variant]() @go#func_1, op[type Variant]() @go#func_1")
+    ++ (if freeze then do_ (ask "dict.freeze[Variant, Variant]" "e") else "") ++ let_ "d" (ask "container.bare[Dictionary[Variant, Variant]]" "e") ++ body)
 def put (k v : Int) := do_ (ask "dict.raw.set" s!"d, {key k}, {key v}")
 -- §4.4.4.1b §4.5.1a: a bare dictionary is written, read, asked and emptied as the other ones.
 #guard gives (raw false (put 1 5 ++ put 2 6 ++ put 1 7 ++ print "Dictionary" "d" ++ print "Variant?" (ask "dict.raw.get" s!"d, {key 1}")
