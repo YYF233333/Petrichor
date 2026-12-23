@@ -3,6 +3,7 @@ import Basis.EngineTypes
 import Basis.EngineConvert
 import Basis.EngineAble
 import Basis.EngineInfer
+import Basis.EngineConstruct
 
 /-
 Godot 的一般规律。脚本只问了一两个例子，条文却把它当作对所有情形都成立的规律来用。这一步写在这里，由人来看：
@@ -75,6 +76,14 @@ behavior IntOf "`int(x)` 对小数去掉小数部分，对字符串挑出其中�
 behavior IntOfNone "`int(x)` 对 NAN、无穷和超出 64 位的数不报错，给出最小的整数。"
   shown by IntOfNone
   open "只在 64 位 Windows 上问过。这在 C++ 里没有定义，别的处理器可能给出别的数。"
+
+behavior WrittenConversion "写出来的转换 `T(x)` 只有两种能编译：`x` 本来就能赋给 `T`，或者 `T` 有一个收这种值的构造函数。`x` 是 `Variant` 时都能编译。"
+  shown by Constructs CallableOfVariant PackedOfPacked
+  open "只问了引擎自带的 37 种类型、一个参数的写法。编译通过的不一定能运行：不同的 `Packed` 数组之间互转、装着 `5` 的 `Callable(v)` 都在运行时报错。"
+
+behavior PackedOfAny "用普通数组构造 `PackedInt32Array` 这类数组时，每一项都改成那种类型，改不了的变成 `0`，不报错。"
+  shown by PackedOfAny
+  open "只试了 32 位整数。字符串数组会把别的值写成文本，没有放进脚本。"
 
 behavior ArrayOf "`Array(x)` 对 `PackedStringArray` 这类数组给出一个新数组，对普通数组给出原来那个，不复制。`x` 是 `Variant` 时按里面实际的值来定。"
   shown by ArrayOfPacked ArrayOfArray ArrayOfVariant ArrayOfVariantPacked
@@ -168,6 +177,10 @@ behavior OverrideCounts "重写的方法要能收下原方法能收的每一种�
 behavior OverrideOnlyMethods "子类不能重新声明父类的变量和信号，也不能重写引擎类里不是回调的方法，如 `get_name()`。"
   shown by OverField OverSignal OverNative
   open "常量、枚举和内部类没有问。重写引擎普通方法是一条默认当作错误的警告，工程设置里可以关掉。"
+
+behavior DeclaredAgain "子类重新声明父类的名字时，只允许方法对方法、静态函数对静态函数。变量、常量、信号、枚举都不行。例外是内部类：它可以用父类的任何名字，两层各看见自己的。"
+  shown by DeclaredAgain ClassAgain
+  open "内部类对别的成员只试了能否编译，两边都是内部类时才看了运行结果。"
 
 behavior OverrideHooks "重写 `_process()` 这类引擎回调时，参数个数、参数类型和返回类型都要合引擎的要求，参数可以放宽成 `Variant`。"
   shown by OverHookMore OverHookNarrow OverHookResult OverHook

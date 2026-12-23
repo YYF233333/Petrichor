@@ -5,6 +5,7 @@ import Basis.EngineTypes
 import Basis.EngineConvert
 import Basis.EngineAble
 import Basis.EngineInfer
+import Basis.EngineConstruct
 import Basis.Test
 
 /-
@@ -42,6 +43,7 @@ answers_of_scripts
 def answer : Question → String
   | .script n _ => scriptAnswer n
   | .takes s t => takesAnswer (s, t)
+  | .makes s t => makesAnswer (s, t)
   | .loses s t _ _ => if s ≠ .bool ∧ (s, t) ∈ losses.map (·.types) then "true" else "false"
   | .copies .. => "true"
   | .tries .. => "0 lost"
@@ -52,6 +54,7 @@ def answer : Question → String
 namespace Model
 
 theorem Takes : Takes answer := ⟨fun _ _ => rfl⟩
+theorem Godot.Constructs : Godot.Constructs answer := ⟨fun _ _ => rfl⟩
 theorem Loses : Loses answer := ⟨by decide +kernel⟩
 theorem Copies : Copies answer := ⟨fun _ _ => rfl⟩
 theorem BoolKept : BoolKept answer := ⟨by decide +kernel⟩

@@ -78,7 +78,7 @@ clause "2.7.1.3d" "4499c03000c8"
 
 clause "2.7.1.4" "472e05d0140c"
 | "**约束的范围**" : principle "3.32" "the parameters of a method are open where the class is written"
-| "但不能为所属声明的" : pending "`class Stack[T]` with a method that asks for `T: Ord` as the `sort()` of `Array[T]` does. What it means is settled there, and there is no way to write it"
+| "但不能为所属声明的" : pending "`class Stack[T]` with a method that asks for `T: Ord`, as the `sort()` of `Array[T]` does. What it means is settled there. `static func sort[T: Ord](s: Stack[T])` does the same, and no real code shows that it is not enough"
 | "§2.7.3 第 2 项所说" : names
 
 clause "2.7.2.1" "3b74375c6e90"

@@ -7,5 +7,6 @@ import Types.Proof.Steps
 import Types.Proof.Bounds
 import Types.Proof.Downcast
 import Types.Proof.Conv
+import Types.Dec.Construct
 import Types.Proof.Common
 import Types.Proof.Names

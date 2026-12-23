@@ -121,6 +121,8 @@ inductive Question where
   | script (id : Nat) (code : String)
   /-- Does GDScript take an `s` where a `t` is declared? -/
   | takes (s t : Builtin)
+  /-- May one write `t(a)` for an `a: s`? -/
+  | makes (s t : Builtin)
   /-- Are the values `a` and `b` of type `s` different, and the same as a `t`? -/
   | loses (s t : Builtin) (a b : Lit)
   /-- Does the array `a` of type `s` keep its length when the `t` that it became gets one item more? -/
@@ -166,6 +168,7 @@ def Question.code : Question → String
     "enum E { A, B }\nenum F { A, B }\nclass C:\n\tfunc m(x: " ++ s.code ++ "): pass\n\tfunc n() -> " ++ t.code ++ ":\n\t\tvar r: " ++ t.code ++
       "\n\t\treturn r\nclass D extends C:\n\tfunc m(x: " ++ t.code ++ "): pass\n\tfunc n() -> " ++ s.code ++ ":\n\t\tvar r: " ++ s.code ++ "\n\t\treturn r\n"
   | .script _ code => code
+  | .makes s t => "static func g(a: " ++ gd s ++ "): return " ++ gd t ++ "(a)\n"
   | .takes s t => "static func g(a: " ++ gd s ++ "):\n\tvar b: " ++ gd t ++ " = a\n\treturn b\n"
   | .loses s t a b =>
     "static func f():\n\tvar x: " ++ gd s ++ " = " ++ a.code ++ "\n\tvar y: " ++ gd s ++ " = " ++ b.code ++

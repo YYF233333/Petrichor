@@ -62,7 +62,7 @@ clause "3.6.1.3" "39fe041a316f"
 | "调用处须逐项证明" : follows checked_once from "3"
 | "每项能力由一项约束" : follows bounds_apart from "3"
 | "`Native` 也证明" : follows capability_implies from "3"
-| "不从几项约束合起来" : pending "`func f[T: NativeKey & Ord](x: T?) -> Variant: return x`. No type that both let in has an empty value, so `T?` crosses for each of them (`key_and_order`)"
+| "不从几项约束合起来" : principle "2.2" "neither bound says that `T` has no empty value. It holds of the types that there are (`key_and_order`), and one more type could change that"
 | "类型有表示方案仍须" : names
 
 clause "3.6.2" "d13ba9f3ba8d"

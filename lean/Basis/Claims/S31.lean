@@ -1,4 +1,5 @@
 import Basis.Convert
+import Basis.Construct
 import Basis.Whole
 import Basis.Stands
 import Basis.Test
@@ -101,12 +102,13 @@ clause "3.1.1.5" "378599fe0d55"
 
 clause "3.1.2a" "4e78517bf491"
 | "`T(e)`：" : fact IntOf
-| "`x` 能赋给目标类型时" : principle "4.61" "one meaning for a conversion, written or not"
+| "`x` 能赋给目标类型时" : follows written_is_assigned from "4.61"
 | "`int(f)` 对浮点" : fact IntOf
 | "交付前核验结果有限" : principle "7.331" "the engine casts it in C++, where this is undefined" unlike IntOfNone
 | "`E(n)` 核验封闭枚举" : principle "2.31" "a value of `E` is one of its cases"
-| "原生数学值构造" : fact Takes
-| "类和接口没有这种写法" : fact ClassNotCalled
+| "原生数学值构造" : fact Constructs PackedOfPacked
+| "类和接口没有这种写法" : follows no_class from "4.231"
+| "`Node(x)` 报编译错误" : fact ClassNotCalled
 | "结构体只能按字段名" : worded "by position too, as an engine type" "struct P:\n\tvar x: int\nfunc f() -> P:\n\treturn P(1)"
 
 clause "3.1.2b" "1d4c543d21ef"

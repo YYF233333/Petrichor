@@ -1,9 +1,10 @@
 import Basis.Form
+import Types.Spec.Select
 
 /- What Godot answers about types, declarations and overriding (02 §2.6, §2.7). One script for each premise. -/
 
 namespace Basis.Godot
-open Types (Builtin)
+open Types (Builtin MethodFacts Chain callee)
 
 asked VoidNoParam : "static func g(a: void): pass\n" => "refused"
 asked VoidNoVariable : "static func g():\n\tvar a: void\n" => "refused"
@@ -69,22 +70,38 @@ asked OverLessOptional : (over "func m(x: int = 0): pass" "func m(x: int): pass"
 asked OverMoreRest : (over "func m(x: int): pass" "func m(x: int, ...rest: Array): pass") => "compiles"
 asked OverVoidByValue : (over "func m() -> void: pass" "func m() -> int: return 0") => "refused"
 asked OverValueByVoid : (over "func m() -> int: return 0" "func m() -> void: pass") => "refused"
+/-! ### Which method runs
+
+The answers are what `callee` (Types/Spec/Select.lean) says of the calls in the script. -/
+
+/-- What Godot prints for a list of texts, or for one. -/
+def shown (found : List (Option String)) : String := "[" ++ String.intercalate ", " (found.map fun c => "\"" ++ c.getD "refused" ++ "\"") ++ "]"
+def ran (found : Option String) : String := found.getD "refused"
+
+/-- Classes from the lowest up, each of which declares the one method that the script calls. -/
+def classes (names : List String) (f : MethodFacts := {}) : Chain String := names.map (·, fun _ => some f)
+def fixed (names : List String) : Chain String := classes names { static := true }
+/-- A class that does not declare it, above others. -/
+def without (name : String) (above : Chain String) : Chain String := (name, fun _ => none) :: above
+/-- In a static method there is no object. -/
+def nobody : Chain String := []
+
 def statics : String := "class C:\n\tstatic func make(): return \"C\"\n\tstatic func via(): return make()\n\tfunc by_self(): return self.make()\n\tfunc by_name(): return make()\nclass D extends C:\n\tstatic func make(): return \"D\"\n\tstatic func above(): return super.make()\n"
 /-- A static function of the same name goes by the class before the dot, and in a static function by the class it is written in. -/
-asked StaticByClass : (statics ++ "static func f(): return [C.make(), D.make(), D.via()]\n") => "[\"C\", \"D\", \"C\"]"
+asked StaticByClass : (statics ++ "static func f(): return [C.make(), D.make(), D.via()]\n") => shown [callee nobody nobody true (.ofClass (fixed ["C"])) 0, callee nobody nobody true (.ofClass (fixed ["D", "C"])) 0, callee (fixed ["C"]) nobody true .bare 0]
 /-- Through an instance it goes by the class of the object, also behind a bare name in an instance method. -/
-asked StaticByObject : (statics ++ "static func f():\n\tvar c: C = D.new()\n\treturn [c.make(), c.by_self(), c.by_name(), C.new().by_name()]\n") => "[\"D\", \"D\", \"D\", \"C\"]"
+asked StaticByObject : (statics ++ "static func f():\n\tvar c: C = D.new()\n\treturn [c.make(), c.by_self(), c.by_name(), C.new().by_name()]\n") => shown [callee nobody (fixed ["D", "C"]) true .ofValue 0, callee (fixed ["C"]) (fixed ["D", "C"]) false .ofValue 0, callee (fixed ["C"]) (fixed ["D", "C"]) false .bare 0, callee (fixed ["C"]) (fixed ["C"]) false .bare 0]
 asked StaticFitsResult : (over "static func m() -> int: return 1" "static func m() -> String: return \"\"") => "refused"
 asked StaticFitsParams : (over "static func m(x: int): pass" "static func m(): pass") => "refused"
 asked StaticVariant : "class C:\n\tstatic func m(x: int) -> Variant: return x\nclass D extends C:\n\tstatic func m(x: Variant) -> int: return 7\nstatic func f():\n\tvar c: C = D.new()\n\treturn c.m(3)\n" => "7"
 /-- In a closure Godot goes by the class that it is written in, unless the closure has something else of the object in it. -/
 asked StaticInClosure : (statics.replace "\tfunc by_name(" "\tvar k := 1\n\tfunc bare():\n\t\tvar g := func(): return make()\n\t\treturn g.call()\n\tfunc beside():\n\t\tvar g := func(): return [make(), k]\n\t\treturn g.call()\n\tfunc by_name(" ++ "static func f(): return [D.new().bare(), D.new().beside()]\n") => "[\"C\", [\"D\", 1]]"
 /-- A static function taken as a value from an object, and called where the object is gone. -/
-asked StaticAsValue : (statics ++ "static func g(c: C) -> Callable: return c.make\nstatic func f(): return [g(D.new()).call(), g(C.new()).call()]\n") => "[\"D\", \"C\"]"
+asked StaticAsValue : (statics ++ "static func g(c: C) -> Callable: return c.make\nstatic func f(): return [g(D.new()).call(), g(C.new()).call()]\n") => shown [callee nobody (fixed ["D", "C"]) true .ofValue 0, callee nobody (fixed ["C"]) true .ofValue 0]
 asked StaticOfFreed : "class C extends Node:\n\tstatic func make(): return 1\nstatic func f():\n\tvar c := C.new()\n\tc.free()\n\treturn c.make()\n" => "fails"
 /-- From an object `super` finds a static function above as well. -/
-asked SuperToStatic : (statics ++ "class E extends C:\n\tstatic func make(): return \"E\"\n\tfunc up(): return super.make()\nstatic func f(): return E.new().up()\n") => "C"
-asked SuperNoInstance : "class C:\n\tfunc m(): return 1\nclass D extends C:\n\tstatic func n(): return super.m()\n" => "refused"
+asked SuperToStatic : (statics ++ "class E extends C:\n\tstatic func make(): return \"E\"\n\tfunc up(): return super.make()\nstatic func f(): return E.new().up()\n") => ran (callee (fixed ["E", "C"]) (fixed ["E", "C"]) false .above 0)
+asked SuperNoInstance : "class C:\n\tfunc m(): return 1\nclass D extends C:\n\tstatic func n(): return super.m()\n" => ran (callee (without "D" (classes ["C"])) nobody true .above 0)
 asked StaticByInstance : (over "static func m(): pass" "func m(): pass") => "refused"
 asked OverByStatic : (over "func m(): pass" "static func m(): pass") => "refused"
 asked OverField : (over "var x := 1" "var x := 2") => "refused"
@@ -96,18 +113,18 @@ asked OverHookResult : "class D extends Node:\n\tfunc _get_configuration_warning
 
 /-! ## `super` -/
 
-asked SuperBySource : "class C:\n\tfunc m() -> String: return \"C\"\nclass D extends C:\n\tfunc m() -> String: return \"D\" + super.m()\n\tfunc n() -> String: return super.m()\nclass E extends D:\n\tfunc m() -> String: return \"E\" + super()\nstatic func f(): return [E.new().m(), E.new().n()]\n" => "[\"EDC\", \"C\"]"
-asked SuperStaysVirtual : "class C:\n\tfunc m() -> String: return name()\n\tfunc name() -> String: return \"C\"\nclass D extends C:\n\tfunc m() -> String: return super.m()\n\tfunc name() -> String: return \"D\"\nstatic func f(): return D.new().m()\n" => "D"
+asked SuperBySource : "class C:\n\tfunc m() -> String: return \"C\"\nclass D extends C:\n\tfunc m() -> String: return \"D\" + super.m()\n\tfunc n() -> String: return super.m()\nclass E extends D:\n\tfunc m() -> String: return \"E\" + super()\nstatic func f(): return [E.new().m(), E.new().n()]\n" => shown [do return "E" ++ (← callee (classes ["E", "D", "C"]) (classes ["E", "D", "C"]) false .above 0) ++ (← callee (classes ["D", "C"]) (classes ["E", "D", "C"]) false .above 0), callee (classes ["D", "C"]) (classes ["E", "D", "C"]) false .above 0]
+asked SuperStaysVirtual : "class C:\n\tfunc m() -> String: return name()\n\tfunc name() -> String: return \"C\"\nclass D extends C:\n\tfunc m() -> String: return super.m()\n\tfunc name() -> String: return \"D\"\nstatic func f(): return D.new().m()\n" => ran (callee (classes ["C"]) (classes ["D", "C"]) false .bare 0)
 asked SuperNoValue : "class C:\n\tfunc m(): pass\nclass D extends C:\n\tfunc m():\n\t\tvar s = super.m\n\t\treturn s\n" => "refused"
 asked SuperNoField : "class C:\n\tvar x := 1\nclass D extends C:\n\tfunc m(): return super.x\n" => "refused"
 asked SuperInLambda : "class C:\n\tfunc m(): return 1\nclass D extends C:\n\tfunc m(): return (func(): return super.m()).call()\nstatic func f(): return D.new().m()\n" => "1"
-asked SuperInStatic : (statics ++ "class E extends D:\n\tstatic func make(): return \"E\" + super()\nstatic func f(): return [D.above(), E.above(), E.make()]\n") => "[\"C\", \"C\", \"ED\"]"
+asked SuperInStatic : (statics ++ "class E extends D:\n\tstatic func make(): return \"E\" + super()\nstatic func f(): return [D.above(), E.above(), E.make()]\n") => shown [callee (fixed ["D", "C"]) nobody true .above 0, callee (fixed ["D", "C"]) nobody true .above 0, (callee (fixed ["E", "D", "C"]) nobody true .above 0).map ("E" ++ ·)]
 /-- `super._init` runs the one above the class that it is written in. -/
 asked SuperInit : "class C:\n\tvar n := 0\n\tfunc _init(k: int = 5): n += k\nclass D extends C:\n\tfunc _init(): super(2)\n\tfunc again():\n\t\tsuper._init(10)\n\t\treturn n\nclass E extends D:\n\tfunc _init(): n = 100\nstatic func f(): return [D.new().again(), E.new().again()]\n" => "[12, 110]"
 /-- A bare `_init` runs that of the object's own class, whose parameters nothing holds to those of the class at hand. -/
 asked OwnInit : "class C:\n\tvar n := 0\n\tfunc _init(): n += 1\n\tfunc again():\n\t\t_init()\n\t\treturn n\nclass D extends C:\n\tfunc _init(k: int = 7): n += k\nstatic func f(): return [C.new().again(), D.new().again()]\n" => "[2, 14]"
 asked OwnInitArguments : "class C:\n\tfunc _init(): pass\n\tfunc again():\n\t\t_init()\n\t\treturn \"ran\"\nclass D extends C:\n\tfunc _init(k: int): pass\nstatic func f(): return D.new(1).again()\n" => "fails"
-asked SuperHook : "class D extends Node:\n\tfunc _ready(): super._ready()\n" => "refused"
-asked SuperAbstract : "@abstract class C:\n\t@abstract func m()\nclass D extends C:\n\tfunc m(): super.m()\n" => "refused"
+asked SuperHook : "class D extends Node:\n\tfunc _ready(): super._ready()\n" => ran (callee (classes ["D"] ++ classes ["Node"] { body := false }) (classes ["D"]) false .above 0)
+asked SuperAbstract : "@abstract class C:\n\t@abstract func m()\nclass D extends C:\n\tfunc m(): super.m()\n" => ran (callee (classes ["D"] ++ classes ["C"] { body := false }) (classes ["D"]) false .above 0)
 
 end Basis.Godot

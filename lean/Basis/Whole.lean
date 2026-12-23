@@ -192,11 +192,11 @@ def Excused (p : Pair) : Prop := p ∈ wholes ++ paths
 
 theorem table_any {s t : Types.Builtin} : Types.Widens H (.builtin s) (.builtin t) ↔ tableRule s t := ours_iff.trans ours_iff.symm
 
-/-- Where a number goes among the engine's own types: to `int`, or where the table says. -/
-theorem enum_as_number {t : Types.Builtin} : (∃ k, Conv H [] o (.builtin .int) (.builtin t) k) ↔ t = .int ∨ Types.Widens H (.builtin .int) (.builtin t) := by
+/-- Where one of the engine's own types goes among the others: to itself, or where the table says. -/
+theorem own_goes {Δ : Env} {s t : Types.Builtin} : (∃ k, Conv H Δ o (.builtin s) (.builtin t) k) ↔ t = s ∨ Types.Widens H (.builtin s) (.builtin t) := by
   constructor
   · rintro ⟨k, c⟩
-    generalize a : (Types.TyN.builtin .int : Ty) = s at c
+    generalize a : (Types.TyN.builtin s : Ty) = s' at c
     generalize e : (Types.TyN.builtin t : Ty) = u at c
     cases c with
     | same => subst a; cases e; exact .inl rfl
@@ -213,7 +213,7 @@ theorem enum_as_number {t : Types.Builtin} : (∃ k, Conv H [] o (.builtin .int)
 /-- An enum goes just where its number goes, so it needs no rule of its own (4.6), and it is rounded as its number is. -/
 theorem enum_goes {e : EnumRef} {as : List Ty} {t : Types.Builtin} (p : H.isPlainEnum e = true) :
     Types.Widens H (.enum_ e as) (.builtin t) ↔ ∃ k, Conv H [] o (.builtin .int) (.builtin t) k := by
-  rw [enum_as_number]
+  rw [own_goes]
   constructor
   · intro w; cases w with
     | enumInt => exact .inl rfl
@@ -264,7 +264,7 @@ theorem conv_meant (takes : Takes gives) (loses : Loses gives) (copies : Copies 
       · subst e; exact ⟨_, .same (by simp)⟩
       · exact ⟨_, .widen (table_any.mpr ((table e).mpr ⟨a, l⟩))⟩
     | enum p _ ih =>
-      rcases enum_as_number.mp (ih (.builtin _)) with rfl | w
+      rcases own_goes.mp (ih (.builtin _)) with rfl | w
       · exact ⟨_, .widen (.enumInt p)⟩
       · cases w; exact ⟨_, .widen (.enumFloat p)⟩
     | @host o s h =>

@@ -1,0 +1,57 @@
+import Basis.Engine
+import Basis.EngineConvert
+import Basis.EngineTypes
+import Types.Dec.Construct
+import Types.Spec.Select
+import SpecAudit.Project
+
+/-
+Godot's answers held against the functions that say what `T(e)` does, what may be
+declared again, and which method a call runs (03 §3.1.2, 02 §2.6.3).
+-/
+
+namespace Basis
+open Types (Builtin Construct MemberSort MethodFacts Chain Named NameId callee)
+
+/-! ## `T(e)` -/
+
+/-- One of the engine's own types goes to another (03 §3.1.1). -/
+def goes (s t : Builtin) : Bool := s = t || Types.Conv.widens SpecAudit.H (.builtin s) (.builtin t)
+
+/-- `construct` for two of the engine's own types: `constructs_is` in Basis/Construct.lean. -/
+def constructs (s t : Builtin) : Bool := goes s t || t.madeFrom.any (goes s)
+
+/-- GDScript compiles these too. The first four go by conversions that are not implicit here. Every other fails when it runs, whatever
+the value is (`PackedOfPacked`). -/
+def onlyThere (p : Pair) : Bool :=
+  p ∈ [(.transform3D, .transform2D), (.quaternion, .transform3D), (.quaternion, .projection), (.int, .color)] ||
+  (packed.contains p.1 && packed.contains p.2)
+
+def makesAnswer (p : Pair) : String := if constructs p.1 p.2 || onlyThere p then "compiles" else "refused"
+
+namespace Godot
+
+asked Constructs : (p ∈ pairs) (.makes p.1 p.2) => makesAnswer p
+asked PackedOfPacked : "static func f(): return PackedInt32Array(PackedFloat64Array([1.0]))\n" => "fails"
+/-- For a `Variant` it compiles for every type, and for these three there is nothing that could be called. -/
+asked CallableOfVariant : "static func f():\n\tvar v: Variant = 5\n\treturn Callable(v)\n" => "fails"
+/-- An item that does not fit becomes another one. -/
+asked PackedOfAny : "static func f():\n\tvar xs: Array = [\"a\", 1.5, null, 3]\n\treturn PackedInt32Array(xs)\n" => "[0, 1, 0, 3]"
+
+/-! ## Declaring again -/
+
+/-- The members that a script can write, as GDScript has them. -/
+def written : List (MemberSort × String) :=
+  [(.field, "var m := 1"), (.constant, "const m := 1"), (.enumCase, "enum { m }"), (.signal, "signal m"), (.nested, "enum m { A }"),
+   (.method, "func m(): pass"), (.static, "static func m(): pass"), (.field, "static var m := 1")]
+
+def twoWritten : List (((MemberSort × String) × (MemberSort × String)) × Nat) := (written.flatMap fun a => written.map (a, ·)).zipIdx
+
+asked DeclaredAgain : (p ∈ twoWritten) (.script (8000 + p.2) ("class C:\n\t" ++ p.1.1.2 ++ "\nclass D extends C:\n\t" ++ p.1.2.2 ++ "\n")) =>
+  if p.1.1.1.again p.1.2.1 then "compiles" else "refused"
+/-- A class within a class may take any name of the class above, and each class sees its own. -/
+asked ClassAgain : "class C:\n\tclass m:\n\t\tstatic func who(): return \"C\"\n\tfunc up(): return m.who()\nclass D extends C:\n\tclass m:\n\t\tstatic func who(): return \"D\"\n\tfunc own(): return m.who()\nstatic func f(): return [C.m.who(), D.m.who(), D.new().up(), D.new().own()]\n" => "[\"C\", \"D\", \"C\", \"D\"]"
+
+end Godot
+
+end Basis

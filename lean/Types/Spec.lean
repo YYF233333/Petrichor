@@ -7,12 +7,14 @@ import Types.Spec.Conv
 import Types.Spec.Common
 import Types.Spec.Names
 import Types.Spec.Cover
+import Types.Spec.Select
 
 /-
 Which rule of docs/spec is stated where. A rule is named by its section and
 point; the definitions cite chapter:line.
 
   §2.1.1, §2.6.2-2  bases, `implements`, ends     ClassEntry, IfaceEntry, Sub, Shaped
+  §2.2.2, §2.6.3-2  what may be declared again    MemberSort.again
   §2.2-3            table of default values       Hier.asks .default, Hier.enumHasZero
   §2.6.1            the types                     TyN, Builtin
   §2.6.1            where `void` may stand        ShapedTy
@@ -25,6 +27,7 @@ point; the definitions cite chapter:line.
   §2.6.3-1          one signature for another     FuncSig.Accepts, FuncSig.at, Keeps.func, Shares
   §2.6.3-1          one method for another        Enters, Stands, Replaces, OneEntry
   §2.6.3-2, §6.1.1  the same value at the host   Env.hostKind, Stays
+  §2.6.3-2, -3      which method a call runs      callee
   §2.6.3-4          properties and signals        Fulfils
   §2.7.1-2, -4      constraints                   Bound, Upper, Cap, WfEnv
   §2.7.2-1          number and constraints of     ShapedTy, Satisfies, ArgsMeet, WfTy
@@ -35,6 +38,7 @@ point; the definitions cite chapter:line.
                     once                          finite_subst_iff
   §3.1.1            S ⇒ T and its rule            Conv, ConvKind, Widens, ToHost
   §3.1.2            Variant(e), Array(e), ...     Encodes
+  §3.1.2            what `T(e)` does              construct (Types/Dec/Construct.lean)
   §3.1.3, table     type of `e as T`              CastsTo
   §3.1.3            what may follow `is`          IsTarget
   §3.1.3-1          object types that exclude     CanMeet, Compatible, BasesMeet, Asks, OneFor
@@ -64,13 +68,13 @@ Left to the checker, which has the names, expressions or control flow that the
 rule speaks of. Where a rule rests on a relation from here, it is in brackets.
 
   §2.1.3            the most specific of several inherited requirements (Fulfils, Sub)
-  §2.2-1, -2        unique names, what may be redeclared
-  §2.6.3-2, -3      which method overrides which, engine virtuals, `super` (Replaces)
+  §2.2-1            unique names
+  §2.6.3-2          that an override of a method of the engine fits its caller (Replaces)
   §2.6.3-4          that the member which meets an interface is `pub`: `Fulfils`
                     does not see it (Member.pub)
   §2.7.1-3          looking up the five constraint names
   §2.7.2-2 to -7    where type arguments may be left out, aliases
-  §3.1.2            `T(e)`, `T.try_from(v)`: tables of constructors (Has .data)
+  §3.1.2            `T.try_from(v)` (Has .data), and constructors with several values
   §3.2.2            types of declarations without an annotation (Common)
   §3.2.4            operands used item by item: the sources come from the operation (Conv, Eqable)
   §3.3              calls, ranking of overloads, `bind`, lambdas (Conv, FuncSig.Accepts, Keeps)

@@ -3,6 +3,8 @@ import Basis.Behaviors
 import Basis.Determined
 import Basis.Whole
 import Basis.Able
+import Basis.Construct
+import Basis.Select
 import Basis.Refuses
 import Basis.Claims.S26
 import Basis.Claims.S31
