@@ -1,6 +1,6 @@
 """The type of each global function's result, by the types of its arguments: the checker against Godot.
 
-    python tests/cases/functions.py [GODOT] [--program EXE] [--library LIB] [--show]
+    python tests/cases/functions.py [GODOT] [--program EXE] [--library LIB] [--show] [--all]
 
 No rule of the checker can notice a line that is missing from its table, as `floor(Vector2i)` was.
 The set is finite, so this goes through it: every utility function of the engine's API and `len`,
@@ -13,8 +13,10 @@ the static type of the same call.
   numbers or of the type of the first.
 - One with typed arguments gets every type in one place, with fitting values in the others.
 
-functions.txt lists what the language has otherwise on purpose, each with its rule. The run fails
-with a difference that is not in it, and with a line of it that no difference needs any more.
+functions.txt lists the differences. Those behind `## On purpose` have the rule of the spec that says
+so, those behind `## Wrong` are mistakes of the checker that wait for their repair, and those behind
+`## Open` wait for a sentence of the spec. The run fails with a difference that is not in it, and with
+a line of it that no difference needs any more.
 """
 
 import argparse
@@ -62,6 +64,7 @@ VALUES = {
     "Dictionary": ["{1: 2}"],
     "Array": ["[1, 2]"],
     **{t: [v] for t, v in PACKED.items()},
+    "PackedByteArray": ["var_to_bytes(1)"],  # So that bytes_to_var() has something to read.
 }
 NUMBERS = ("int", "float")
 # Not called: they end the program or wait for a random number's state, and have no type to compare.
@@ -133,7 +136,7 @@ def in_godot(asked, godot):
     if not (WORK / "out.json").exists():
         sys.exit("Godot does not come to the end:\n" + said.stdout.decode(errors="replace")[-3000:])
     found = json.loads((WORK / "out.json").read_text(encoding="utf-8"))
-    return {(k.split(" ")[0], tuple(k.split(" ")[1:])): sorted(v) for k, v in found.items()}
+    return {(k.split(" ")[0], tuple(k.split()[1:])): sorted(v) for k, v in found.items()}
 
 
 def of_checker(asked, program, library):
@@ -170,6 +173,8 @@ def of_checker(asked, program, library):
 def like(static, results):
     """Whether the results have the static type."""
     static = static.removesuffix("?")
+    if static == "Variant":
+        return True
     return [{"Node": "Object", "WeakRef": "Object"}.get(static, static.partition("[")[0])] == results
 
 
@@ -179,6 +184,7 @@ def main():
     options.add_argument("--program", type=pathlib.Path, default=run.PROGRAM)
     options.add_argument("--library", type=pathlib.Path, default=run.LIBRARY)
     options.add_argument("--show", action="store_true", help="every call that both take, with its type")
+    options.add_argument("--all", action="store_true", help="all differences")
     given = options.parse_args()
     shutil.rmtree(WORK, ignore_errors=True)
     WORK.mkdir(parents=True)
@@ -193,12 +199,13 @@ def main():
                 question.append((f.name, types))
     ours, why = of_checker(list(dict.fromkeys(question)), given.program, given.library)
 
-    listed = []
-    for line in LISTED.read_text(encoding="utf-8").splitlines() if LISTED.exists() else []:
-        if line and not line.startswith("#"):
-            call, own, other, rule = (x.strip() for x in line.split(" | "))
-            listed.append((call, own, other, rule))
-    used, wrong, same, known = set(), [], 0, 0
+    listed, state = [], ""
+    for line in LISTED.read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            state = line[3:]
+        elif line and not line.startswith("#"):
+            listed.append((*(x.strip() for x in line.split(" | ")), state))
+    used, wrong, same, known = set(), [], 0, collections.Counter()
     for call, static in ours.items():
         godot = theirs.get(call, [])
         if static is None and not godot or static is not None and godot and like(static, godot):
@@ -207,20 +214,20 @@ def main():
                 print(f"{call[0]}({', '.join(call[1])}) -> {static}")
             continue
         text, own, other = f"{call[0]}({', '.join(call[1])})", static or "refused", " or ".join(godot) or "refused"
-        line = next((l for l in listed if fnmatch.fnmatchcase(text, l[0]) and l[1] in ("*", own) and l[2] in ("*", other)), None)
+        line = next((l for l in listed if fnmatch.fnmatchcase(text, l[0]) and fnmatch.fnmatchcase(own, l[1]) and fnmatch.fnmatchcase(other, l[2])), None)
         if line:
             used.add(line)
-            known += 1
+            known[line[-1]] += 1
         else:
             wrong.append(f"{text}: {own}, in Godot {other}" + (f"  ({why[call]})" if call in why else ""))
-    for line in wrong[:200]:
+    for line in wrong[: None if given.all else 60]:
         print(line)
-    if len(wrong) > 200:
-        print(f"and {len(wrong) - 200} more")
+    if len(wrong) > 60 and not given.all:
+        print(f"and {len(wrong) - 60} more; --all shows them")
     idle = [l for l in listed if l not in used]
     for line in idle:
-        print(f"no difference needs this line any more: {' | '.join(line)}")
-    print(f"{len(ours)} calls of {len({f.name for f in asked})} functions: {same} alike, {known} otherwise on purpose by {len(used)} lines, {len(wrong)} wrong")
+        print(f"no difference needs this line any more: {' | '.join(line[:-1])}")
+    print(f"{len(ours)} calls of {len({f.name for f in asked})} functions: {same} alike, {known['On purpose']} otherwise on purpose, {known['Wrong']} known to be wrong, {known['Open']} open, {len(wrong)} new")
     return 1 if wrong or idle else 0
 
 

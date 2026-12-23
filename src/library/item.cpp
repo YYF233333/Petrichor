@@ -75,10 +75,9 @@ bool is_native_key(const Type &p_type) {
 bool is_ready(const Type &p_type, std::string &r_why) {
 	const bool table = p_type.kind == ValueKind::DICTIONARY;
 	if (table || p_type.kind == ValueKind::ARRAY) {
-		// A container of a script's objects is typed with the script, which the
-		// run time does not find by its class yet.
-		const bool of_script = std::any_of(p_type.args.begin(), p_type.args.end(), [](const Type *p_arg) { return p_arg && p_arg->kind == ValueKind::BINDING; });
-		if (of_script || !is_native(p_type) || (table && !is_native_key(*p_type.args[0]))) {
+		// A class of another file has no program here yet.
+		const bool known = std::all_of(p_type.args.begin(), p_type.args.end(), [](const Type *p_arg) { return !p_arg || p_arg->kind != ValueKind::BINDING || knows_class(*p_arg); });
+		if (!known || !is_native(p_type) || (table && !is_native_key(*p_type.args[0]))) {
 			r_why = p_type.text;
 			return false;
 		}

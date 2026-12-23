@@ -3,6 +3,7 @@
 #include "adapter/crossing.h"
 #include "adapter/engine.h"
 #include "adapter/pet_script.h"
+#include "adapter/statics.h"
 #include "exec/function.h"
 #include "exec/sigma.h"
 #include "library/bind.h"
@@ -140,11 +141,17 @@ void Runtime::clear() {
 	tasks.clear();
 	wait_sites.clear();
 	start_sites.clear();
+	object_sites.clear();
 }
 
 // Σ ------------------------------------------------------------------------------
 
 bool Runtime::check_sigma(const exec::Image &p_image, std::string &r_error) {
+	// The rows on a program's own classes ask for them.
+	std::string why;
+	if (const ProgramClasses *classes = ProgramClasses::of(p_image, why)) {
+		PetScript::remember(p_image, *classes);
+	}
 	return exec::check_sigma(p_image, GodotFacts(), r_error);
 }
 
@@ -165,6 +172,9 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, const
 		};
 		r_fns = { callable, callable, [](exec::Thread &, void *, const Slot *, const Slot *, Slot *) {}, nullptr };
 		return true;
+	}
+	if (is_static_row(name) && p_types.empty()) {
+		return bind_static(p_image, p_storage, r_fns, r_error);
 	}
 	if (!p_types.empty()) {
 		r_error = "the run time has no storage family " + p_image.row_text(st.name, st.targs);
@@ -266,6 +276,9 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 	if (starts_with(name, "engine.") || is_engine_row(name)) {
 		return bind_engine(p_image, p_request, r_fn, r_error);
 	}
+	if (is_static_row(name)) {
+		return bind_ensure_class(p_image, p_request, p_types, r_fn, r_error);
+	}
 	std::lock_guard<std::mutex> lock(mutex);
 	if (!p_types.empty()) {
 		// object.new[C](Type[C]): an object with the binding of the program's
@@ -283,7 +296,14 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 			r_error = "object.new makes objects of a script's class";
 			return false;
 		}
-		r_fn = { &Runtime::object_new, const_cast<exec::Image *>(&p_image) };
+		const ProgramClasses *classes = ProgramClasses::of(p_image, r_error);
+		const ScriptClass *made = classes ? classes->find(cls) : nullptr;
+		if (!made) {
+			r_error = classes ? "an object of " + cls + ", a class of another file, is not implemented yet" : r_error;
+			return false;
+		}
+		object_sites.push_back({ &p_image, made });
+		r_fn = { &Runtime::object_new, &object_sites.back() };
 		return true;
 	}
 	// rt.fail.K(Site) fails K { failed(Fault) fault }: raises the ProgramError
@@ -340,8 +360,9 @@ uint32_t Runtime::fail(exec::Thread &, void *p_context, const Slot *p_args, Slot
 	return 0;
 }
 
-uint32_t Runtime::object_new(exec::Thread &, void *p_image, const Slot *, Slot *r_payload) {
-	const PetInstance *instance = PetScript::make(static_cast<const exec::Image *>(p_image));
+uint32_t Runtime::object_new(exec::Thread &, void *p_site, const Slot *, Slot *r_payload) {
+	const ObjectSite &site = *static_cast<const ObjectSite *>(p_site);
+	const PetInstance *instance = PetScript::make(*site.image, *site.cls);
 	if (!instance) {
 		r_payload[0] = make_fault("NullFromEngine");
 		return 1;
@@ -693,6 +714,23 @@ bool arguments(const exec::Image &p_image, uint32_t p_entry, const PetInstance &
 std::atomic<uint64_t> next_sync{ 1 };
 
 } // namespace
+
+Slot Runtime::run_static(exec::Thread &p_thread, const exec::Image &p_image, uint32_t p_entry) {
+	const std::shared_ptr<const exec::Image> keep = p_image.shared_from_this();
+	const Ctx ctx{ next_sync++, 0 };
+	const Slot args[2] = { ctx.n, ctx.run };
+	exec::Outcome out;
+	{
+		Entered in(ctx);
+		out = exec::run_sync(p_thread, p_image, p_entry, args);
+	}
+	finish(p_image, out);
+	if (out.status == exec::Outcome::STUCK) {
+		report_stuck(p_image.entry(p_entry).name);
+		return fault("StaticFailed");
+	}
+	return out.exit == k::ExitKind::FAULT ? out.values[0] : 0;
+}
 
 Variant Runtime::call(const exec::Image &p_image, uint32_t p_entry, const PetInstance &p_self, const Variant **p_args, int p_count, GDExtensionCallError &r_error) {
 	r_error.error = GDEXTENSION_CALL_OK;

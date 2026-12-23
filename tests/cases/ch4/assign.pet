@@ -153,6 +153,148 @@ async func add_at_axis() -> void:
 	go.emit(more_points())
 
 
+var waiting: Task[void]? = None
+
+@reflect func start_late() -> void:
+	keep(add_late(points))
+
+func keep(t: Task[void]) -> void:
+	t.detach()
+	waiting = t
+
+async func add_late(late: Array[Vector2i]) -> void:
+	var own := Item.new("own")
+	late[last(Item.new("argument"))][await go] += 3
+	print("added")
+
+func last(item: Item) -> int:
+	return -1
+
+@reflect func watch() -> void:
+	watcher(waiting.unwrap()).detach()
+
+async func watcher(t: Task[void]) -> void:
+	match await t.settled():
+		Finished: print("finished")
+		Cancelled(var reason): print("cancelled ", reason)
+
+@reflect func grow() -> void:
+	more_points()
+
+@reflect func empty() -> void:
+	points.clear()
+
+@reflect func lock() -> void:
+	points.make_read_only()
+
+@reflect func emit_go(axis: int) -> void:
+	go.emit(axis)
+	print(points)
+
+@reflect func stop_late() -> void:
+	waiting.unwrap().cancel()
+	print(points)
+
+
+#> 4.3.2.2c 4.3.1.1b: a place with a wait in it, when nobody changes the array and when it has grown
+#> call start_late()
+#> call watch()
+#> call emit_go(0)
+#>   drop argument
+#>   added
+#>   drop own
+#>   finished
+#>   [(4, 2)]
+#> call start_late()
+#> call grow()
+#> call emit_go(1)
+#>   drop argument
+#>   added
+#>   drop own
+#>   [(9, 9), (20, 24)]
+
+
+#> 4.3.2.2c 4.5.1a 5.3.2.2a: when the array is empty after the wait, the index fails and nothing is stored
+#> call start_late()
+#> call empty()
+#> call emit_go(0)
+#>   ! IndexOutOfRange at `late[last(Item.new("argument"))]`
+#>   drop argument
+#>   drop own
+#>   []
+
+
+#> 4.3.2.2c 4.4.4.2c 5.3.2.2a: when it is read-only after the wait, the write of the vector fails
+#> call start_late()
+#> call lock()
+#> call emit_go(0)
+#>   ! ReadOnly at `late[last(Item.new("argument"))]`
+#>   drop argument
+#>   drop own
+#>   [(1, 2)]
+
+
+#> 4.3.2.2c 5.3.2.2a 5.3.4.1: a task that is stopped in the wait reads and writes nothing, and who waits for it learns the reason
+#> call start_late()
+#> call watch()
+#> call grow()
+#> call stop_late()
+#>   drop argument
+#>   drop own
+#>   cancelled 0
+#>   [(9, 9), (20, 21)]
+
+
+#> 4.3.2.2c 5.3.2.1b: a task that is stopped before the wait begins does not wait
+#> call start_stopped()
+#> call watch()
+#> call emit_go(0)
+#>   stops
+#>   drop early
+#>   drop own
+#>   cancelled 0
+#>   [(1, 2)]
+@reflect func start_stopped() -> void:
+	keep(add_stopped(points))
+
+async func add_stopped(rows: Array[Vector2i]) -> void:
+	var own := Item.new("own")
+	await go
+	rows[last(Item.new("early"))][await stops()] += 3
+	print("not reached")
+
+async func stops() -> int:
+	print("stops")
+	waiting.unwrap().cancel()
+	print("not reached")
+	return 0
+
+
+#> 4.1.3.2a 4.3.2.2c: where 1024 calls are active when the wait ends, the task fails and the place is not touched
+#> call start_bare()
+#> call emit_deep(1021)
+#>   [(4, 2)]
+#> call start_bare()
+#> call emit_deep(1022)
+#>   ! CallDepth at `bare[-1][await go]`
+#>   [(4, 2)]
+@reflect func start_bare() -> void:
+	add_bare(points).detach()
+
+async func add_bare(bare: Array[Vector2i]) -> void:
+	bare[-1][await go] += 3
+
+@reflect func emit_deep(n: int) -> void:
+	deeper(n)
+	print(points)
+
+func deeper(n: int) -> void:
+	if n == 0:
+		go.emit(0)
+	else:
+		deeper(n - 1)
+
+
 #> 4.3.2.2b 4.3.2.2c: the array itself is taken before the index, only its item after
 #> call array_taken()
 #>   [(5, 5)]

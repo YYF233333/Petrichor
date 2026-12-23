@@ -65,6 +65,52 @@ func given_back(start: A?, n: int) -> void:
 	takes_a(a)
 
 
+#> 3.7.2.2d: a loop inside of eight others may not change what is known at its head, and may stand there otherwise
+func ninth_changes(start: A?, n: int) -> void:
+	for i1 in n:
+		for i2 in n:
+			for i3 in n:
+				for i4 in n:
+					for i5 in n:
+						for i6 in n:
+							for i7 in n:
+								for i8 in n:
+									var a := start
+									if a == None:
+										return
+									for i9 in n:  #! loop_types at `for i9 in n:`
+										a = start
+
+func eighth_changes(start: A?, n: int) -> void:
+	for i1 in n:
+		for i2 in n:
+			for i3 in n:
+				for i4 in n:
+					for i5 in n:
+						for i6 in n:
+							for i7 in n:
+								var a := start
+								if a == None:
+									return
+								for i8 in n:
+									a = start
+
+func ninth_only_reads(start: A?, n: int) -> void:
+	for i1 in n:
+		for i2 in n:
+			for i3 in n:
+				for i4 in n:
+					for i5 in n:
+						for i6 in n:
+							for i7 in n:
+								for i8 in n:
+									var a := start
+									if a == None:
+										return
+									for i9 in n:
+										takes_a(a)
+
+
 #> 3.7.3.3b 3.7.3.3d: a loop that is known to run has run, behind it
 func known_to_run() -> void:
 	var a: A

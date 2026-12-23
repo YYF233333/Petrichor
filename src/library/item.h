@@ -91,6 +91,9 @@ bool has_script(const godot::Object *p_object, const Variant &p_script);
 // of the class; and the engine class and the script of the class.
 bool lend_reference(const Type &p_class, uint64_t p_object, Slot *r_slots);
 Tag class_tag(const Type &p_class);
+// Whether the script of the class can be had, which the engine types a
+// container of its objects by.
+bool knows_class(const Type &p_class);
 // Whether the script instance is there that a reference was formed with.
 bool binding_holds(uint64_t p_binding);
 

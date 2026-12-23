@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 // The executor of Core-K (spec §8.2.2): it loads an artifact into an image of
@@ -165,7 +166,10 @@ public:
 	std::vector<std::string> sites;
 	std::vector<uint32_t> site_lines;
 	std::vector<CallPre> call_pres;
-	std::vector<std::shared_ptr<const void>> texts; // What keeps the text literals.
+	// Lives as long as the image: what keeps its text literals, and what a host
+	// makes for it while it loads.
+	mutable std::vector<std::shared_ptr<const void>> kept;
+	void keep(std::shared_ptr<const void> p_held) const { kept.push_back(std::move(p_held)); }
 };
 
 // Loads an artifact. Without `p_require_admission`, a program that no checker

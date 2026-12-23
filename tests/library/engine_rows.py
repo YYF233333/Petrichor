@@ -64,7 +64,7 @@ def left_out(name, params, result, body, line):
 
 
 def generate(api_path):
-    """The program, and the GDScript."""
+    """The program, the GDScript, and why each row is left out."""
     api = json.loads(pathlib.Path(api_path).read_text(encoding="utf-8"))
     all_rows = rows(api)
     made, table, functions, out = program.Program(), [], [], {}
@@ -101,4 +101,4 @@ const ROWS := [
 const LEFT_OUT := {json.dumps(out, indent=chr(9))}
 
 """ + "\n".join(functions)
-    return made.text(), script
+    return made.text(), script, out

@@ -162,6 +162,7 @@ jobs:
       - run: python tests/exec/run.py godot/${{ matrix.binary }}
       - run: python tests/library/run.py godot/${{ matrix.binary }}
       - run: python tests/cases/steps.py godot/${{ matrix.binary }}
+      - run: python tests/cases/functions.py godot/${{ matrix.binary }}
       - name: Type into the script editor
         if: matrix.platform == 'linux'
         run: python tests/editor/run.py godot/${{ matrix.binary }}
