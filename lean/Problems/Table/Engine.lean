@@ -1,4 +1,5 @@
 import Problems.Table.Calls
+import CoreE.Text
 
 /-
 Examples for what the project says of the engine's objects (docs/spec 06 §6.2 and §6.6), in a
@@ -364,5 +365,21 @@ def other := nm 1 "other"
 -- What only the engine says of an array (03 §3.5.2 point 2)
 #guard go (m (.array (l 1) [int 3]) "is_same_typed" [.array (l 20) [int 21]]) = .a (.builtin .bool)
 #guard go (m (.array (l 1) [int 3]) "split" []) = .err [("no_member", 2)]
+
+/-! ## Texts for names and paths -/
+
+/-- The code of `e` converts a text when it runs. -/
+def converts (e : Expr) (goal : Option View := none) : Bool :=
+  let code : Vals [Rows.receiver names main.ty] → W (Val .void) := fun | .cons self .nil => fun w =>
+    let cx := context view ⟨1, 4⟩ main (some ⟨_, self⟩)
+    (nothing .void, ((cx.valueFor e.id (pure goal) (Walk.expr cx e)).run view { code := w }).code)
+  ((CoreE.EProgram.print (Sample.written code names (pure [])).1).splitOn "text.").length != 1
+
+#guard !converts (m (nm 1 "Input") "is_action_pressed" [text 20 "jump"])
+#guard !converts (f "get_node" [text 20 "Head"])
+#guard !converts (text 0 "a") (some (.option (.builtin .stringName)))
+#guard converts (m (nm 1 "Input") "is_action_pressed" [.postfix (l 20) (nm 21 "label") [dot 22 "text"]])
+#guard go (text 0 "a") (some (.option (.builtin .stringName))) = .a (.option (.builtin .stringName))
+#guard go (text 0 "a") = .a strT
 
 end Problems.Table.Engine
