@@ -2,6 +2,8 @@
 
 #include "compiler/front/reports.h"
 
+#include <algorithm>
+
 namespace petrichor::compiler::project {
 
 using front::Ended;
@@ -39,9 +41,9 @@ const std::shared_ptr<const State> &Project::go_to(front::Bench &r_bench, const 
 	return state_;
 }
 
-Project::Check Project::check(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::optional<std::vector<base::FileId>> p_files, front::Worker::Urgency p_urgency) {
+Project::Check Project::check(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::optional<std::vector<base::FileId>> p_files, front::Worker::Urgency p_urgency, bool p_programs) {
 	const auto found = std::make_shared<Checks>();
-	front::Job job = [this, snapshot = std::move(p_snapshot), wanted = std::move(p_files), found](front::Bench &r_bench) -> Ended {
+	front::Job job = [this, snapshot = std::move(p_snapshot), wanted = std::move(p_files), p_programs, found](front::Bench &r_bench) -> Ended {
 		const std::shared_ptr<const State> state = go_to(r_bench, snapshot);
 		std::vector<uint32_t> files;
 		if (wanted) {
@@ -75,7 +77,16 @@ Project::Check Project::check(std::shared_ptr<const snapshot::Snapshot> p_snapsh
 		const front::Places places(tables_, state->decls(), &scenes);
 		std::vector<Checked> checked;
 		for (const uint32_t file : files) {
-			checked.push_back({ tables_.paths.at(file), front::reports_of(file, r_bench.store, places, state->decls()), r_bench.store.file(file)->answer });
+			checked.push_back({ tables_.paths.at(file), front::reports_of(file, r_bench.store, places, state->decls()), r_bench.store.file(file)->answer, {} });
+			const std::vector<base::Diagnostic> &reports = checked.back().reports;
+			// What no part of the checker does yet is no error of the script. The unit says it.
+			if (!p_programs || std::any_of(reports.begin(), reports.end(), [](const base::Diagnostic &p_report) { return p_report.severity == base::Severity::Error && p_report.code != "internal"; })) {
+				continue;
+			}
+			ended = r_bench.solver.unit(file, r_bench.stop, checked.back().program);
+			if (!std::holds_alternative<front::Done>(ended)) {
+				return ended;
+			}
 		}
 		for (const std::optional<uint32_t> file : saved) {
 			found->saved.push_back({ file ? std::optional<base::FileId>(tables_.paths.at(*file)) : std::nullopt, front::reports_of_saved(file, r_bench.store, places) });

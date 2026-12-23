@@ -1,4 +1,4 @@
-class_name Control extends Node
+class_name Controls extends Node
 
 func classify(n: int) -> int:
 	var kind := 0
