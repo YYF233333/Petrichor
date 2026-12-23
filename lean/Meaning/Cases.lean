@@ -1,15 +1,17 @@
 /-
-Runs the cases of tests/cases on the trees that are handed over, by the meaning alone.
+Runs the cases of tests/cases on the trees that are handed over, by the meaning alone, and
+compares each run with one of the Core-E that is handed over with them.
 
     lake env lean --run Meaning/Cases.lean TREES CASES
 
-TREES has a line for each program (`Handed.line`), CASES is the directory tests/cases. A case
-counts only on trees that the verifier accepts. What the text leaves open (`Obs.anyOrder`) may
-come in any order. An error has to be of the kind that the case names, and begin in the piece
-of the program that it quotes.
+TREES has a line for each program (`Handed.line`), CASES is the directory of the programs, as
+tests/cases, or as random_pet.py writes them: a case without results counts for the comparison
+alone. A case counts only on trees that the verifier accepts. What the text leaves open
+(`Obs.anyOrder`) may come in any order. An error has to be of the kind that the case names, and
+begin in the piece of the program that it quotes.
 -/
-import Meaning.Hand
-import Meaning.Verify
+import Meaning.Compare
+import Meaning.Coverage
 
 namespace Meaning.Cases
 open CoreK (Value)
@@ -178,6 +180,14 @@ def arguments (p : Program) (name : String) (args : List Value) : Option (List V
   if f.params.length != args.length then none else
   (f.params.zip args).mapM fun (x, v) => received x.ty v
 
+/-- The steps of a case for the comparison, which begin with the object of the program's class. -/
+def Case.hosts (c : Case) (p : Program) : Option (List HostStep) :=
+  if c.other.isSome then none else do
+    let steps ← c.steps.mapM fun s => match s.call with
+      | none => some HostStep.new
+      | some (f, args) => (arguments p f args).map (.call f)
+    return if (c.steps.head?.map (·.call.isNone)).getD false then steps else .new :: steps
+
 /-- One case, from a new world on. -/
 def Case.run (c : Case) (p : Program) (at_ : Places) (quote : CoreK.Loc → String) : Answer :=
   match c.other with
@@ -205,6 +215,12 @@ where
           else .differs s.seen (seen.flatMap (write quote))
 
 structure Total where
+  coverage : Coverage.Report := {}
+  /-- Of the comparison: the same, other results, other places of errors, not run. -/
+  agree : Nat := 0
+  other : Nat := 0
+  places : Nat := 0
+  apart : Nat := 0
   programs : Nat := 0
   refused : Nat := 0
   same : Nat := 0
@@ -229,7 +245,20 @@ def program (h : Handed) (dir : System.FilePath) (t : Total) : IO Total := do
   let quote (loc : CoreK.Loc) := match byte loc with
     | some b => s!"byte {b}, line {((String.fromUTF8! (text.toUTF8.extract 0 b)).splitOn "\n").length}, {reprStr loc}"
     | none => reprStr loc
+  t := { t with coverage := t.coverage.add h }
   for c in cases text do
+    match c.hosts h.program with
+    | none => t := { t with apart := t.apart + 1 }
+    | some steps => match Compare.Handed.compare h steps with
+      | .same => t := { t with agree := t.agree + 1 }
+      | .notRun why => t := { t with apart := t.apart + 1 }; IO.println s!"not compared {h.name}:{c.line}: {why}"
+      | .differs what n tree core =>
+        t := { t with other := t.other + 1 }
+        IO.println s!"OTHER {what} {h.name}:{c.line} {c.rules}, step {n}\n  tree   {tree}\n  Core-E {core}"
+      | .places n tree core =>
+        t := { t with places := t.places + 1 }
+        IO.println s!"PLACE {h.name}:{c.line} {c.rules}, step {n}\n  tree   {tree}\n  Core-E {core}"
+    if c.steps.all (·.seen.isEmpty) then continue
     match c.run h.program at_ quote with
     | .same => t := { t with same := t.same + 1 }; IO.println s!"same {h.name}:{c.line} {c.rules}"
     | .differs want got =>
@@ -249,4 +278,6 @@ def main (args : List String) : IO UInt32 := do
     | .ok h => t ← Cases.program h dir t
     | .error e => IO.println s!"UNREAD {(line.take 80).toString}: {e}"
   IO.println s!"{t.programs} programs, {t.refused} refused; {t.compared} of {t.items} items with nothing outside; cases: {t.same} the same, {t.differs} differ, {t.notRun} not run"
-  return if t.differs + t.refused == 0 then 0 else 1
+  IO.println s!"against Core-E: {t.agree} the same, {t.other} other results, {t.places} other places of errors, {t.apart} not compared"
+  for l in t.coverage.lines do IO.println l
+  return if t.differs + t.refused + t.other + t.places == 0 then 0 else 1
