@@ -66,9 +66,10 @@ Reached Open::walk(uint32_t p_from, const Path &p_path) const {
 		if (nodes[node].closed) {
 			return { Reached::Unknown };
 		}
+		const uint32_t from = node;
 		node = name[0] == '%' ? unique(node, name.substr(1)) : child(node, name);
 		if (node == NONE) {
-			return { Reached::Nowhere };
+			return { from == 0 && name[0] == '%' ? Reached::OfOwner : Reached::Nowhere };
 		}
 	}
 	return { Reached::Node, node };
