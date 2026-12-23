@@ -73,11 +73,11 @@ whether `b` is odd, of others it is 0. Precondition `b ≥ 0 ∨ a ≠ 0`. -/
       if b &&& (1 : UInt64).toInt64 == (0 : UInt64).toInt64 then (1 : UInt64).toInt64 else a
     else (0 : UInt64).toInt64
   else
-    if b &&& (1 : UInt64).toInt64 == (0 : UInt64).toInt64 then powInt (a * a) (b >>> (1 : UInt64).toInt64)
-    else a * powInt (a * a) (b >>> (1 : UInt64).toInt64)
+    let half := powInt a (b >>> (1 : UInt64).toInt64)
+    if b &&& (1 : UInt64).toInt64 == (0 : UInt64).toInt64 then half * half else a * (half * half)
 termination_by b.toInt.toNat
-decreasing_by all_goals
-  rename_i h _
+decreasing_by
+  rename_i h
   rw [Int64.le_iff_toInt_le, zero_toInt] at h
   rw [half_toInt]
   omega
@@ -247,12 +247,6 @@ theorem posmodInt_toInt (a b : Int64) : (posmodInt a b).toInt = a.toInt.fmod b.t
   · exact add (by omega)
   · exact add (by omega)
 
-theorem bmod_pow (x : Int) (m n : Nat) : ((x.bmod m) ^ n).bmod m = (x ^ n).bmod m := by
-  induction n with
-  | zero => simp
-  | succ n ih =>
-    rw [Int.pow_succ, Int.pow_succ, Int.mul_bmod_bmod, ← Int.bmod_mul_bmod, ih, Int.bmod_mul_bmod]
-
 theorem lowBit_toInt (b : Int64) : (b &&& (1 : UInt64).toInt64).toInt = b.toInt % 2 := by
   have e : (b &&& (1 : UInt64).toInt64).toBitVec = b.toBitVec &&& 1#64 := by
     rw [Int64.toBitVec_and]; rfl
@@ -267,7 +261,7 @@ theorem lowBit_toInt (b : Int64) : (b &&& (1 : UInt64).toInt64).toInt = b.toInt 
 theorem powInt_toInt (a b : Int64) (h : 0 ≤ b.toInt) :
     (powInt a b).toInt = (a.toInt ^ b.toInt.toNat).bmod (2 ^ 64) := by
   generalize e : b.toInt.toNat = n
-  induction n using Nat.strongRecOn generalizing a b with
+  induction n using Nat.strongRecOn generalizing b with
   | ind n ih =>
     unfold powInt
     by_cases z : b.toInt = 0
@@ -277,14 +271,16 @@ theorem powInt_toInt (a b : Int64) (h : 0 ≤ b.toInt) :
       simp
     · have hb : ¬ b ≤ (0 : UInt64).toInt64 := by rw [Int64.le_iff_toInt_le, zero_toInt]; omega
       have hh := half_toInt b
-      have half := ih (n / 2) (by omega) (a * a) (b >>> (1 : UInt64).toInt64) (by omega) (by omega)
-      rw [Int64.toInt_mul, bmod_pow, show a.toInt * a.toInt = a.toInt ^ 2 by rw [Int.pow_succ, Int.pow_one], ← Int.pow_mul] at half
+      have half := ih (n / 2) (by omega) (b >>> (1 : UInt64).toInt64) (by omega) (by omega)
+      have square : (powInt a (b >>> (1 : UInt64).toInt64) * powInt a (b >>> (1 : UInt64).toInt64)).toInt =
+          (a.toInt ^ (n / 2 + n / 2)).bmod (2 ^ 64) := by
+        rw [Int64.toInt_mul, half, Int.bmod_mul_bmod, Int.mul_bmod_bmod, Int.pow_add]
       have low : (b &&& (1 : UInt64).toInt64 == (0 : UInt64).toInt64) = decide (n % 2 = 0) := by
         rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_iff, ← Int64.toInt_inj, zero_toInt, lowBit_toInt]; omega
       simp only [hb, ↓reduceIte, low, decide_eq_true_eq]
       split
-      · rw [half]; congr 2; omega
-      · rw [Int64.toInt_mul, half, Int.mul_bmod_bmod, Int.mul_comm, ← Int.pow_succ]; congr 2; omega
+      · rw [square]; congr 2; omega
+      · rw [Int64.toInt_mul, square, Int.mul_bmod_bmod, Int.mul_comm, ← Int.pow_succ]; congr 2; omega
 
 /-- One below 0 gives the quotient `1 / a^-b`, truncated toward zero (§4.4.1). -/
 theorem powInt_neg (a b : Int64) (h : b.toInt < 0) (ha : a.toInt ≠ 0) :
