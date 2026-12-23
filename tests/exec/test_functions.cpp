@@ -1,0 +1,153 @@
+#include "doctest.h"
+#include "exec/function.h"
+#include "fixtures.h"
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+// Values of function types (spec §8.2.1 第 3 点, §4.2.3). The programs load
+// without admission: Lean's checker takes no request that names an entry yet.
+
+namespace {
+
+using namespace petrichor::exec;
+using petrichor::exec::Slot;
+
+std::vector<Slot> released; // The ObjectIDs, in order.
+
+class FunctionRecords : public TypeRecords {
+	void hold(TypeRecord &r_type) override {
+		if (r_type.kind == ValueKind::FUNC) {
+			r_type.copy = hold_function;
+			r_type.drop = drop_function;
+		} else {
+			r_type.drop = [](const TypeRecord &, Slot *p_value) { released.push_back(p_value[0]); };
+		}
+	}
+};
+
+class FunctionHost : public Host {
+public:
+	FunctionRecords types;
+	std::vector<std::string> asked;
+	Slot live = 0; // The one binding that holds.
+
+	TypeRecords &records() override { return types; }
+
+	bool bind_storage(const Image &p_image, uint32_t p_storage, const Types &, StorageFns &r_fns, std::string &) override {
+		const auto callable = [](Thread &, void *p_live, const Slot *p_key, Slot *r_out) {
+			const BindingRef *receiver = receiver_of(p_key[0]);
+			r_out[0] = !receiver || receiver->binding == *static_cast<const Slot *>(p_live);
+			r_out[1] = 1;
+		};
+		r_fns = { callable, callable, nullptr, &live };
+		return p_image.str(p_image.program().storages[p_storage].name) == "rt.callable";
+	}
+
+	bool bind_request(const Image &p_image, uint32_t p_request, const Types &, RequestFn &, std::string &r_error) override {
+		asked.push_back(p_image.request_text(p_request));
+		r_error = "not the host's";
+		return false;
+	}
+};
+
+std::shared_ptr<const Image> load_functions(const char *p_path, Host &p_host, LoadError &r_error) {
+	const petrichor::tests::Fixture *f = petrichor::tests::find_fixture(p_path);
+	REQUIRE_MESSAGE(f, p_path);
+	return load(f->artifact, f->size, p_host, false, r_error);
+}
+
+struct Program {
+	FunctionHost host;
+	std::shared_ptr<const Image> image;
+
+	Program() {
+		LoadError error;
+		image = load_functions("exec/k/functions/values.k", host, error);
+		REQUIRE_MESSAGE(bool(image), error.detail);
+		released.clear();
+	}
+
+	std::vector<Slot> run(const char *p_entry, const std::vector<Slot> &p_args) {
+		const Outcome out = run_sync(this_thread(), *image, uint32_t(image->find_entry(p_entry)), p_args.data());
+		CHECK(out.status == Outcome::DONE);
+		CHECK(out.exit == k::ExitKind::OK);
+		return out.values;
+	}
+	Slot call(Slot p_function, Slot p_number) { return run("call", { 0, 0, p_function, p_number })[0]; }
+	void drop(Slot p_function) { drop_function(TypeRecord(), &p_function); }
+};
+
+TEST_CASE("A closure enters its entry with what it captured, and lets go of that with its last hold") {
+	Program p;
+	// Two objects with a number between them.
+	const std::vector<Slot> made = p.run("closure", { 0, 0, 80, 0, 7, 90, 0, 5 });
+	REQUIRE(made.size() == 2);
+	CHECK(made[1] == 12);
+	CHECK(p.call(made[0], 1) == 1008);
+	Slot copy;
+	CHECK(hold_function(TypeRecord(), &made[0], &copy));
+	CHECK(same_function(copy, made[0]));
+	p.drop(made[0]);
+	CHECK(released.empty());
+	CHECK(p.call(copy, 2) == 1009);
+
+	const Slot other = p.run("closure", { 0, 0, 80, 0, 7, 90, 0, 5 })[0];
+	CHECK(!same_function(copy, other));
+	p.drop(other);
+	released.clear();
+	p.drop(copy);
+	CHECK(released == std::vector<Slot>{ 90, 80 });
+	CHECK(p.host.asked.empty());
+}
+
+TEST_CASE("A static method is one function each time it is taken") {
+	Program p;
+	const Slot a = p.run("static", {})[0], b = p.run("static", {})[0];
+	CHECK(a != b);
+	CHECK(same_function(a, b));
+	CHECK(hash_function(a) == hash_function(b));
+	CHECK(p.call(a, 21) == 1042);
+	CHECK(!receiver_of(a));
+	p.drop(a);
+	p.drop(b);
+}
+
+TEST_CASE("A method is one function for each receiver, which it names and does not hold") {
+	Program p;
+	p.host.live = 3;
+	const Slot a = p.run("method", { 90, 3 })[0], b = p.run("method", { 90, 3 })[0];
+	const Slot other = p.run("method", { 91, 3 })[0], rebound = p.run("method", { 90, 4 })[0];
+	CHECK(same_function(a, b));
+	CHECK(hash_function(a) == hash_function(b));
+	CHECK(!same_function(a, other));
+	CHECK(!same_function(a, rebound));
+	REQUIRE(receiver_of(a));
+	CHECK(receiver_of(a)->object_id == 90);
+	// By the entry that its class has in the slot, as long as the binding holds.
+	CHECK(p.call(a, 5) == 1105);
+	CHECK(p.call(rebound, 5) == Slot(-1));
+	const Slot args[] = { 0, 0, 6 };
+	const Outcome out = run_function(this_thread(), a, args);
+	CHECK(out.status == Outcome::DONE);
+	CHECK(out.values == std::vector<Slot>{ 106 });
+	for (Slot f : { a, b, other, rebound }) {
+		p.drop(f);
+	}
+	CHECK(released.empty());
+}
+
+TEST_CASE("A program whose function values the executor cannot call is refused by the row") {
+	FunctionHost host;
+	LoadError error;
+	CHECK(!load_functions("exec/k/functions/no-impl.k", host, error));
+	CHECK(error.kind == LoadError::UNSUPPORTED);
+	CHECK(error.detail.find("no class of the program has an entry in the slot script.A.self.plus") != std::string::npos);
+	INFO(error.detail);
+	CHECK(!load_functions("exec/k/functions/left-out.k", host, error));
+	CHECK(error.kind == LoadError::UNSUPPORTED);
+	CHECK(error.detail.find("func(int, int =) -> int, which has parameters that can be left out") != std::string::npos);
+}
+
+} // namespace
