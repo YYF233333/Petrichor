@@ -233,6 +233,14 @@ def Into.anew : Into → Bool
 /-- The place at the node `n` cannot be written. -/
 def refuse {α : Type} (c : Cx) (n : UInt32) (why : Out.Fixed) : Judge St α := .refuse (.notWritable why) (c.at_ n)
 
+/-- What the node `n` gives is part of a constant, one of a script or of this function. What a variable
+got from one is not, though changing it fails when the program runs (§3.5.5 point 1). -/
+def isConst (n : UInt32) : Judge St Bool := do
+  let t ← look (.trace n)
+  if t.const.isSome then return true
+  let some p := t.path | return false
+  return (← look .locals)[p.local_]?.any (·.kind == .const)
+
 /-- Why the local `x` cannot be assigned, if it cannot (§3.5.5). -/
 def fixed (x : LocalId) : Judge St (Option Out.Fixed) := do
   let some d := (← look .locals)[x]? | return none
@@ -274,7 +282,7 @@ def intoDecl (c : Cx) (g : Seg) (n : UInt32) (d : DeclId) (args : List View) : J
 /-- Where a value goes that is assigned to what `g` stands for. `n` is where an error stands. -/
 def into (c : Cx) (g : Seg) (n : UInt32) : Judge St Into := do
   if let (some e, some on) := (← elementOf c g, g.on) then
-    if (← look (.trace on)).const.isSome then refuse c on .const
+    if ← isConst on then refuse c on .const
     if let some f := e.write then return .inside e f
     if let some f := e.anew then return .element e f
     refuse c n .string
@@ -670,7 +678,7 @@ def isBorrowed {t : View} (l : Load t) : Bool := isCopy l && Builtin.isPacked t.
 /-- Behind the call `n` of a method on `on`: nobody changes a constant (§3.5.5 point 1). -/
 def unchanged (c : Cx) (n on : UInt32) : Step := .report do
   let .oneOf es := (← look (.callee n)).target | return
-  if es.any (·.changes) && (← look (.trace on)).const.isSome then refuse c on .const
+  if es.any (·.changes) then if ← isConst on then refuse c on .const
 
 /-- Behind the call of a method that changes the packed array at `g`: a copy goes back to the property. -/
 def back (c : Cx) (g : Seg) : Step where

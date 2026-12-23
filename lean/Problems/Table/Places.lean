@@ -111,6 +111,10 @@ def append (n : Nat) (e : Expr) (ls : List Link) (a : Expr) : Stmt := do_ (on n 
 #guard is [base, vec] .void [append 1 (x 2) [dot 3 "points"] (y 8)]
 #guard is [.builtin .packedVector2Array, vec] .void [append 1 (x 2) [] (y 8)]
 #guard errs [base, vec] .void [append 1 (x 2) [dot 3 "size_only"] (y 8)] [("not_writable", 3)]
+-- const a = [0.0]; a.append(0.0). What a variable got from it can be asked for that, and fails later.
+#guard errs [] .void [const_ 1 "a" (.array (l 2) [zero 3]), append 4 (nm 5 "a") [] (zero 8)] [("not_writable", 5)]
+#guard errs [] .void [const_ 1 "a" (.array (l 2) [zero 3]), put 4 (on 5 (nm 6 "a") [at_ 7 (int 8)]) (zero 9)] [("not_writable", 6)]
+#guard is [] .void [const_ 1 "a" (.array (l 2) [zero 3]), var_ 4 "b" (nm 5 "a"), append 6 (nm 7 "b") [] (zero 8)]
 -- An interface can have both kinds, so its property has to be one that can be set.
 #guard is [marked, vec] .void [append 1 (x 2) [dot 3 "points"] (y 8)]
 #guard is [marked, vec] .void [put 1 (on 2 (x 3) [dot 4 "points", at_ 5 (int 6)]) (y 7)]

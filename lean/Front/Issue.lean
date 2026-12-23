@@ -119,8 +119,9 @@ inductive Mount where
 inductive NoItems where
   /-- `for x in e`, where the type has no items. -/
   | loop
-  /-- `for x in e`, where the object has no such method. -/
-  | lacks (method : NameId)
+  /-- `for x in e`, where the object has no such method. It is a text, since a name that no file
+  writes has no number. -/
+  | lacks (method : String)
   /-- `e[i]` -/
   | subscript
   deriving DecidableEq, Repr, Inhabited
