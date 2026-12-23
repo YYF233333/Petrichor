@@ -240,7 +240,7 @@ def after (start new : Value) (parts : List (String ⊕ Int64)) : Except String 
   let names := parts.filterMap fun | .inl x => some x | _ => none
   let steps := parts.map fun
     | .inl x => Step.field (.node 0) (.ofNat (names.idxOf x)) (.builtin .int)
-    | .inr i => .index (.node 0) (.mk (.lit (.node 0) (if i < 0 then .twoTo63 else .int i) (.builtin .int)) .same (.builtin .int)) (.builtin .int)
+    | .inr i => .index (.node 0) (.mk (.unary (.node 0) .negate (.mk (.lit (.node 0) (.int (-i)) (.builtin .int)) .same (.builtin .int)) (.builtin .int)) .same (.builtin .int)) (.builtin .int)
   let p : Program := { files := [], names := names.zipIdx.map fun (x, i) => (.ofNat i, x) }
   alone (p := p) do
     declare 0 (some start)
@@ -264,6 +264,7 @@ def tenth : Float := (0.1 : Float).toFloat32.toFloat
 #guard (after (engine "Transform3D" (List.replicate 12 0)) (real 0.5) [.inl "origin", .inl "x"]).toOption
   == some (engine "Transform3D" [0, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, 0, 0])
 -- §4.5.1a: no part is counted from the end.
+#guard after (whole2 0 0) (.int 1) [.inr (-1)] matches .error "IndexOutOfRange"
 #guard after (whole2 0 0) (.int 1) [.inr 2] matches .error "IndexOutOfRange"
 
 /-! ## Copies of packed arrays, and hashes -/
