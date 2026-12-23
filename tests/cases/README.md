@@ -17,11 +17,18 @@ same program in GDScript.
 
 `python tests/cases/steps.py GODOT` runs every program that the compiler lowers so
 far in a headless Godot, and compares what is seen. It counts the cases that it
-cannot run by the reason. `runs.txt` says how many run of each program, and which
-of them are known to give something else. A change that makes more cases run, or
-repairs one, takes that in with `--accept`; nothing else changes this file.
+cannot run by the reason. `runs.txt` names each case that runs, whether its file
+runs as a whole or it was cut out, and which are known to give something else.
+`open.txt` names each mark that `python tests/cases/run.py` does not find yet, and
+each error without a mark. Both runs fail with whatever differs from their list, so
+a case that stops to run shows even if another one begins. A change that makes more
+cases run, or repairs one, takes that in with `--accept`; nothing else changes the
+files. To say how many more run than on another revision, compare the cases that both
+have: `--write FILE` there and `--against FILE` here.
 At its end the run says how many clauses of the spec the cases cite that ran, and
-what it cannot notice.
+what it cannot notice. `seen.txt` names the cases whose author knew what the program
+gives, as a case for a repair has it: they are no independent reading of the spec. Who
+writes such a case adds it there.
 
 `python tests/cases/functions.py GODOT` compares the type of each global function's
 result, for every type of its arguments, with what Godot gives. `functions.txt` has

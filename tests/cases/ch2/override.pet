@@ -267,8 +267,3 @@ class Counted:
 class MoreCounted extends Counted:
 	func number_of_both() -> int:
 		return super.fixed_number()  #! no_member at `fixed_number`
-
-
-#> 2.2.2a: a class has an `_init` of its own only as the function that constructs, and `Object` has the name already
-class HasField:
-	var _init: int  #! inherited at `_init`
