@@ -70,6 +70,9 @@ inductive Ask where
   /-- §4.1.2.4a What a read of a slot of the type `t` gives while the old value of this slot goes. The text leaves it open. It is a value of
   the type, and not the old one, which nobody holds any more. `done`: the new value, which is in the slot. -/
   | slot (t : Types.Ty)
+  /-- §4.5.1d What stands for a resource of the class `cls` in a copy that `duplicate_deep` makes with this mode: a new one that the engine
+  has made of it, or, with `done`, the resource itself. -/
+  | copy (resource : Value) (cls : String) (mode : Int64)
   /-- §4.1.2.2 To go on. It is told of a line, an error, an object that was made or is gone, or a property that is read or was written, and
   code of others can run by it: one that hears of the line, a destructor, an accessor. -/
   | tells (o : Obs)

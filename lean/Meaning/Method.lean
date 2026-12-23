@@ -300,7 +300,6 @@ def array (name : String) (types : List Ty) (convert : Option (Value → Value))
     unit
   | "duplicate", deep =>
     if deep == [Value.bool true] then keep (← fromWorld (·.deepCopy c.box)) else c.fresh (.array xs)
-  | "duplicate_deep", _ => keep (← fromWorld (·.deepCopy c.box))
   | "slice", .int begin :: rest =>
     let (stop, step, deep) ← match rest with
       | [] => pure ((n : Int), (1 : Int), false)
@@ -415,7 +414,6 @@ def dict (key : Ty) (name : String) (types : List Ty) (convert : Option ((Value 
     unit
   | "duplicate", deep =>
     if deep == [Value.bool true] then keep (← fromWorld (·.deepCopy c.box)) else c.fresh (.dict es)
-  | "duplicate_deep", _ => keep (← fromWorld (·.deepCopy c.box))
   | "find_key", [x] =>
     let w ← world
     match es.find? fun (_, y) => w.equal (types.headD .variant) c.item x (seenAs c.item y) with

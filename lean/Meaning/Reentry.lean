@@ -96,6 +96,8 @@ class Dying:
 	func _notification(what: int) -> void:
 		print("dies")
 		self.keeper.append(self)
+static func copies(gs: Array[Gradient]) -> void: print(gs.duplicate_deep())
+static func keyed(table: Dictionary[Gradient, int]) -> void: print(table.duplicate_deep(2))
 class Last:
 	static var any: Variant
 	static var rows: Array
@@ -149,7 +151,10 @@ def q : Program where
           func "opens" [] (twice (slotOfLast "any") .variant (new 5 10 "Last") (lit 8 1)),
           func "empties" [] (twice (slotOfLast "rows") bareArray (.array (n 4) [.mk (new 5 10 "Last") .same .variant] bareArray) (.array (n 8) [] bareArray)),
           func "lifts" [] (twice (slotOfLast "one") (.option lastT) (new 5 10 "Last") (.lit (n 8) .none (.option lastT))),
-          func "gives" [] (twice ofKeeper .variant (new 5 10 "Last") (lit 8 2))] },
+          func "gives" [] (twice ofKeeper .variant (new 5 10 "Last") (lit 8 2)),
+          func "copies" [("gs", .array gradient)] [print 0 [.method (n 1) (var 2 0 "gs" (.array gradient)) ⟨n 3, id "duplicate_deep"⟩ [] (.array gradient)]],
+          func "keyed" [("table", .dict gradient int)]
+            [print 0 [.method (n 1) (var 2 0 "table" (.dict gradient int)) ⟨n 3, id "duplicate_deep"⟩ [as_ (lit 4 2)] (.dict gradient int)]]] },
       inner 1 "Item" rc,
       inner 2 "Holder" rc [] [method "_init" [("xs", ints)] [print 0 [var 3 0 "xs" ints]]],
       inner 3 "Base" rc [] [method "_notification" [("what", int)] [print 0 [.lit (n 3) (.string "base ") (.builtin .string), var 4 0 "what" int]]],
@@ -284,6 +289,27 @@ def another (ty : Ty) (xs : List Value) (r : Reach) : Reach := { r with boxes :=
 -- The clause is about arrays, dictionaries and `Variant` alone: this read has its value.
 #guard nothing_.gives [call "lifts"] (last ["<null>[]None<null>", "<null>[]None<null>"])
 
+/-! ## A deep copy with resources in it (§4.5.1d) -/
+
+/-- An array with one gradient in it twice. -/
+def gradients : Setting := setting (holding [fun w =>
+  let (w, g) := object "Gradient" true [] w
+  array (.array gradient) [g, g] w])
+def makes (cls : String) (r : Reach) : Reach := { r with objects := r.objects ++ [some { cls, counted := true }] }
+def copied := "? copy Gradient o0 by 1"
+-- The engine says whether there is a new one, once for each resource. Both places of the copy have the same, and it goes with the copy.
+#guard gradients.gives [call "copies" [h 0]] [copied, "[<Gradient#0>, <Gradient#0>]", ". [o0, o0]"]
+#guard gradients.gives [call "copies" [h 0], .at_ copied (.says (.value (o 1 true)) (makes "Gradient"))]
+  [copied, "[<Gradient#1>, <Gradient#1>]", "gone 1", ". [o0, o0]"]
+-- §4.1.2.3: what is to be copied is fixed before the engine has control.
+#guard gradients.gives [call "copies" [h 0], .at_ copied (.done (writes []))] [copied, "[<Gradient#0>, <Gradient#0>]", "gone 0", ". []"]
+-- A key as well.
+def gradientKey : Setting := setting (holding [fun w =>
+  let (w, g) := object "Gradient" true [] w
+  w.newBox (.dict #[(g, .int 7)]) (.dict gradient int)])
+#guard gradientKey.gives [call "keyed" [h 0], .at_ "? copy Gradient o0 by 2" (.says (.value (o 1 true)) (makes "Gradient"))]
+  ["? copy Gradient o0 by 2", "{ <Gradient#1>: 7 }", "gone 1", ". [o0, 7]"]
+
 /-! ## An object that is freed, or gets another script -/
 
 def unit : Setting := setting (holding [aUnit])
@@ -351,6 +377,9 @@ def lawful (s : Setting) (acts : List Act) : Bool := s.legal (s.course acts)
   (nothing_, [call "opens", reads (.int 7)]), (nothing_, [call "opens", reads (.variant (.handle 5))]),
   (nothing_, [call "empties", reads (.handle 0) (another floats [.float 0])]),
   (nothing_, [call "opens", .at_ slot (call "deep")]), (numbers, [call "opens", .at_ slot (.done (writes [.int 7]))]),
+  -- §4.5.1d: a copy of another class, and one that was there before.
+  (gradients, [call "copies" [h 0], .at_ copied (.says (.value (o 1 true)) (makes "Resource"))]),
+  (gradients, [call "copies" [h 0], .at_ copied (.says (.value (o 0 true)))]),
   -- To answer what nobody asked, and to say how it lets go.
   (nothing_, [call "deep", .at_ "d" (wakes 0)]), (numbers, [.enter (.release [h 0])]),
   -- The class of an object, and whether it is there, change by an entry and not by writing.

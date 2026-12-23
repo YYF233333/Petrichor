@@ -285,6 +285,9 @@ def Program.legal (p : Program) (start : Reach) (h : List Move) (seen : List See
     | .answer n a => open_.any fun (i, q) => i == n && match q, a with
       | .wait f _, .value v => ((p.class? f.of).bind (·.func? f.name)).any fun f => m.reach.has v && p.fits m.reach 100 f.ret v
       | .wait .., .failed | .wait .., .cancelled => true
+      -- §4.5.1d: a copy is of the same class, and is new.
+      | .copy _ cls _, .value v => top.any (·.1 == n) && (World.object? v).any fun k =>
+        (reachNow start seen).objects.length ≤ k && ((m.reach.objects[k]?).join).any (·.cls == cls)
       | _, _ => false
 
 /-- §4.1.2.1 **For all that the outside may do**: each move of `h` is legal behind those before it. Where a run is cut in the last
@@ -313,6 +316,7 @@ def Names.ask (ns : Names) : Ask → Names × Ask
   | .wait f args => (ns, .wait f (args.map ns.out))
   | .next left => (ns, .next left)
   | .slot t => (ns, .slot t)
+  | .copy r cls mode => ((ns.with r), .copy ((ns.with r).out r) cls mode)
   | .tells o => let (ns, o) := ns.tell o; (ns, .tells o)
 
 /-- §4.1.3.1 A run goes as far as it can. Then control is outside, unless the run was cut. -/

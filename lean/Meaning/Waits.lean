@@ -16,7 +16,7 @@ open Meaning.Trial (n as_ lit cls item itemTy int ints)
 
 def names : List String := ["axis", "a", "b", "bump", "ever", "spin", "both", "add", "give", "lend", "take", "turns", "item", "keeps", "d", "said", "line", "node", "ranked", "process_priority", "coloured", "offsets", "colours", "g", "Holder", "_init", "held",
   "swapped", "items", "emptied", "clear", "Base", "Sub", "_notification", "what", "dies", "Dying", "keeper", "kept", "Unit", "Elite", "hp", "hit", "hits",
-  "sets", "lost", "again", "units", "u", "deep", "Struct", "first", "grown", "resize", "Gradient", "loses", "rests", "opens", "empties", "lifts", "gives", "Last", "any", "rows", "one", "Keeper", "rows", "xs", "i", "append",
+  "sets", "lost", "again", "units", "u", "deep", "Struct", "first", "grown", "resize", "Gradient", "loses", "rests", "opens", "empties", "lifts", "gives", "copies", "gs", "duplicate_deep", "keyed", "table", "Last", "any", "rows", "one", "Keeper", "rows", "xs", "i", "append",
   "print", "Item", "new", "S", "Object", "RefCounted", "Resource", "PackedScene", "Node"]
 def id (s : String) : Types.NameId := .ofNat (names.idxOf s)
 def vec : Ty := .builtin .vector2i
@@ -102,6 +102,7 @@ def Seen.shows : Seen → String
   | .asks (.wait f xs) r => s!"! {p.text f.name}({", ".intercalate (xs.map Value.shows)})" ++ inReach r
   | .asks (.next left) _ => s!"? one of {left}"
   | .asks (.slot _) _ => "? a slot"
+  | .asks (.copy r cls mode) _ => s!"? copy {cls} {Value.shows r} by {mode}"
   | .ends (.ok _) r => "." ++ inReach r
   | .ends (.error .fault) r => ". fault" ++ inReach r
   | .ends (.error .cancelled) r => ". cancelled" ++ inReach r
@@ -146,7 +147,7 @@ structure Course where
 
 /-- What the outside is told of or asked for and has not answered, the newest first, with its number, up to a question for an entry. -/
 def Course.heard (c : Course) : List (Nat × Ask) :=
-  ((pending c.moves c.now.seen).filter fun (_, q) => !(q matches .wait ..)).takeWhile fun (_, q) => q matches .tells _ | .slot _
+  ((pending c.moves c.now.seen).filter fun (_, q) => !(q matches .wait ..)).takeWhile fun (_, q) => q matches .tells _ | .slot _ | .copy ..
 
 def Setting.then_ (s : Setting) (steps : Nat) (c : Course) (what : What) (change : Reach → Reach := fun r => r) : Course :=
   let m : Move := ⟨what, change (reachNow s.start c.now.seen)⟩

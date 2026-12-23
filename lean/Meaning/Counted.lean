@@ -356,9 +356,9 @@ def copied (cls name : String) (args : List Value) : Except String String :=
 -- ch4/tables-containers.pet:162.
 #guard [("duplicate", []), ("duplicate", [.bool true]), ("duplicate_deep", []), ("duplicate_deep", [.int 1])].map (fun (m, args) => copied "RefCounted" m args)
   matches [.ok "[[1, 9], <RefCounted#0>]", .ok "[[1], <RefCounted#0>]", .ok "[[1], <RefCounted#0>]", .ok "[[1], <RefCounted#0>]"]
--- Godot 4.8 keeps the resource in the first two of these, and makes a new one in the last.
+-- Godot 4.8 keeps the resource in the first two of these, and makes a new one in the last, also of one from a file.
 #guard [("duplicate", [.bool true]), ("duplicate_deep", [.int 0]), ("duplicate_deep", [])].map (fun (m, args) => copied "Gradient" m args)
-  matches [.ok "[[1], <Gradient#0>]", .ok "[[1], <Gradient#0>]", .error "§4.5.1d: a resource in a deep copy"]
+  matches [.ok "[[1], <Gradient#0>]", .ok "[[1], <Gradient#0>]", .ok "[[1], <Gradient#1>]"]
 -- §4.5.1e1: new places behind a bare array are filled by its own type, those of a bare one with nothing.
 #guard ints "resize" [.int 3] == ([.int 1, .int 2, .int 0], []) && floats "resize" [.int 2] == ([number 0.5, number 0], [])
 #guard through (.array (.cls (.engine 0) [])) (.array #[]) "resize" [.int 1] == ([.unit], [])

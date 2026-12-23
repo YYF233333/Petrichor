@@ -182,16 +182,33 @@ def Env.default (E : Env) (loc : At) (t : Ty) : M (Option Value) :=
   | .builtin b => if (packedNames.map (·.2)).contains b then new (.array #[]) else return none
   | _ => return none
 
-/-- §4.5.1d Whether a value has a resource in it. By its mode, `duplicate_deep` copies these as well (6b1d992
-core/variant/variant_setget.cpp:1992), and the text says nothing of them. -/
-def Program.hasResource (p : Program) (w : World) (v : Value) : Bool :=
-  (w.objectsIn v).any fun n => (w.objects[n]?).any fun o =>
-    (engineChain engineClasses.length (((p.classes.find? (·.key == o.cls)).bind fun k => p.native (.script k.id)).getD o.cls)).contains "Resource"
+/-- §4.5.1d `duplicate_deep` with its mode: the containers are copied at once, and then the engine is asked for each resource in the copy,
+once. It alone says which ones it copies, and what of the resources in them (6b1d992 core/io/resource.cpp:566). -/
+def Env.duplicateDeep (E : Env) (box : Value) (mode : Int64) : M Value := do
+  let copy ← keep (← fromWorld (·.deepCopy box))
+  if mode == 0 then return copy
+  if mode != 1 && mode != 2 then later "§4.5.1d: a mode that the engine does not have"
+  let w ← world
+  let (keys, mine) := (w.boxesIn copy).partition fun n => (w.boxes[n]?).any (·.frozen)
+  let mut new := []
+  for n in w.objectsIn copy do
+    let some o := w.objects[n]? | later "no object"
+    let native := ((E.program.classes.find? (·.key == o.cls)).bind fun k => E.program.native (.script k.id)).getD o.cls
+    if (engineChain engineClasses.length native).contains "Resource" then
+      if keys.any fun k => (w.objectsIn (.handle k)).contains n then later "§4.5.1d: a resource inside of a key"
+      match ← ask (.copy (World.ref n o.counted) o.cls mode) with
+      | .done => pure ()
+      | .value v => new := (n, ← keep v) :: new
+      | _ => later "§4.5.1d: a resource of a class of the program"
+  release (← fromWorld (·.exchange mine new))
+  return copy
 
 /-- §3.5.2.2 A method of a container of the type `self`, on arguments of the types `types`. -/
 def Env.callOn (E : Env) (loc : At) (box : Value) (self : Ty) (name : String) (types : List Ty) (args : List Value) : M Value := do
   let from_ (s t : Ty) (v : Value) : Value := convert s t (seenAs s v)
-  if name == "duplicate_deep" && args != [.int 0] && E.program.hasResource (← world) box then later "§4.5.1d: a resource in a deep copy" else
+  if name == "duplicate_deep" then
+    let .int mode := args.headD (.int 1) | later "a mode is an int"
+    return ← E.duplicateDeep box mode
   match elementOf self, entryOf self with
   | some item, _ =>
     let items := match types.head? with
@@ -775,6 +792,10 @@ Godot 4.8 does (6b1d992 core/templates/hash_map.h:250). -/
 def Run.end_ {α : Type} (s : State) : Run (Except Out α × State) → Except Out α × State
   | .done r => r
   | .asks (.tells _) w go | .asks (.slot _) w go => (go .done w).end_ s
+  -- §4.5.1d: Godot 4.8 copies each resource that lies in the container itself.
+  | .asks (.copy r _ _) w go => match w.again r with
+    | some (w, v) => (go (.value v) w).end_ s
+    | none => (go .failed w).end_ s
   | .asks (.next left) w go => (go (.nth (left - 1)) w).end_ s
   | .asks (.wait ..) .. => (.error (.later "it waits"), s)
   | .enters .. | .cut => (.error (.later "bodies"), s)

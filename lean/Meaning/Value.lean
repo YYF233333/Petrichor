@@ -255,12 +255,37 @@ def deepCopy (w : World) (v : Value) : World × Value :=
   let (c, v) := copy false w.deep { world := w } v
   (c.world, v)
 
+/-- §4.5.1d The containers in a value, also in one another. -/
+def boxesIn (w : World) (v : Value) : List Nat :=
+  let boxes (vs : List Value) : List Nat := (vs.flatMap things).filterMap fun | .handle n => some n | _ => none
+  (List.range w.boxes.size).foldl (init := (boxes [v]).eraseDups) fun ns _ =>
+    (ns ++ boxes (ns.flatMap fun n => (w.boxes[n]?.map (·.items.values)).getD [])).eraseDups
+
 /-- §4.5.1d The objects in a value, through all the containers in it. -/
 def objectsIn (w : World) (v : Value) : List Nat :=
-  let within (ns : List Nat) : List Value := ns.flatMap fun n => ((w.boxes[n]?.map (·.items.values)).getD []).flatMap things
-  let boxes (vs : List Value) : List Nat := vs.filterMap fun | .handle n => some n | _ => none
-  let all := (List.range w.boxes.size).foldl (fun ns _ => (ns ++ boxes (within ns)).eraseDups) (boxes (things v))
-  ((things v ++ within all).filterMap object?).eraseDups
+  ((v :: (w.boxesIn v).flatMap fun n => (w.boxes[n]?.map (·.items.values)).getD []).flatMap things |>.filterMap object?).eraseDups
+
+/-- §4.5.1d Other objects in the places of some in the containers `ns`, and what these held before. -/
+def exchange (w : World) (ns : List Nat) (new : List (Nat × Value)) : World × List Value :=
+  let other := mapThings fun v => ((object? v).bind fun n => new.lookup n).getD v
+  ns.foldl (init := (w, [])) fun (w, gone) n => match w.boxes[n]? with
+    | none => (w, gone)
+    | some b =>
+      let items : Items := match b.items with
+        | .array xs => .array (xs.map other)
+        | .dict es => .dict (es.map fun (k, x) => (other k, other x))
+      ((items.values.foldl hold w).onBox (.handle n) ({ · with items }), gone ++ b.items.values)
+
+/-- §4.5.1d A new object as the engine makes one of a resource: with its properties, and a container in one is another one. None of a class
+of the program, whose script would run. -/
+def again (w : World) (resource : Value) : Option (World × Value) := do
+  let o ← (object? resource).bind (w.objects[·]?)
+  if !(o.isA.getD []).isEmpty || !o.slots.isEmpty then none
+  let (w, v) := w.newObject o.cls o.counted []
+  let (w, props) := o.props.foldl (init := (w, [])) fun (w, props) (x, p) =>
+    let (w, p) := match w.box? p with | some b => w.newBox b.items b.ty | none => (w, p)
+    (w.hold p, props ++ [(x, p)])
+  return ({ w with objects := w.objects.modify (w.objects.size - 1) ({ · with props, isA := o.isA }) }, v)
 
 /-- §4.4.4.2c What a read hands out of a container, a struct or a constant: a packed array that is
 frozen comes as a copy of its own. -/

@@ -307,7 +307,7 @@ def missing : List (String × String) := [
   ("4.3.2.3a", "interfaces and getters"), ("4.3.2.3b", "interfaces"), ("4.3.2.3c", "a method as a value"),
   ("4.4.2b", "an object of number zero"), ("4.4.2h", "enums and Result"),
   ("4.4.3.3", "that `hash()` gives such a value"), ("4.4.4.2a", "`for`"), ("4.5.1a", "a character of a text, and the parts of what is no whole-number vector"),
-  ("4.5.1d", "resources in `duplicate_deep`"),
+  ("4.5.1d", "resources of a class of the program in `duplicate_deep`, and one in a container that is a key"),
   ("4.5.1e", "`shuffle` and `sort_custom`"), ("4.5.1f2", "`find_custom`, `rfind_custom` and `bsearch_custom`"), ("4.5.1f3", "`in`"),
   ("6.1.1", "what the values do on their way"), ("6.1.1a", "what the values do on their way"),
   ("6.1.1c", "what the values do on their way"), ("6.1.1d", "what the values do on their way"),
