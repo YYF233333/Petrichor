@@ -69,6 +69,5 @@ On the owner's laptop, also read the relevant files in the primary checkout. Pub
 | Commit on Windows | `local/commit.md` |
 | Read CI runs | `local/ci.md` |
 | Launch Codex | `local/codex.md` |
-| Verify reported findings through isolated reproductions | `local/review-filter.md` |
 | Read the engine source, or locate tools, session records, corpus data or original results | `AGENTS.local.md` |
 | Find private project files or maintain the lead's startup and handoff | `local/README.md` |
