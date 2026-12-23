@@ -30,13 +30,14 @@ def Cx.withSelf (c : Cx) : W Cx := do
   let x ← modifyGet (·.fresh "self" i)
   return { c with self := some ⟨t, .ofVar t x i⟩, kept := ← c.N.id c.view.ty }
 
-/-- What the entry of a body is called. The defaults of parameters and annotations have none. -/
+/-- What the entry of a body is called. An annotation has none. -/
 def entryOf (d : DeclId) : CoreK.Role → Lean.Name
   | .func => Rows.key `func d
   | .getter => Rows.key `getter d
   | .setter => Rows.key `setter d
   | .init => Rows.key `default d
-  | .default _ | .annotation _ => .anonymous
+  | .default i => Rows.key (.num `given i) d
+  | .annotation _ => .anonymous
 
 /-- What a body mentions. -/
 def mentions : (r : CoreK.Role) → r.Tree → List Syntax.Mention
@@ -91,12 +92,13 @@ def bodyStep (c : Cx) (d : DeclId) (e : Decl) (at_ : Place) : (r : CoreK.Role) �
     .inputs c.N [{ name := x, node := Walk.root t, type := partType d .value }] ≫ c.statements (pure .void) at_ t
   -- The number of a case is worked out as an item, and nothing runs for it.
   | .init, t => if e.kind == .case then .stay else c.initial (do saidBefore d e; partType d .value) t
-  | .default i, t => .inputs c.N (inputsOf d 0 (e.params.take i)) ≫ c.initial (partType d (.param i)) t
+  | .default i, t => .inputs c.N (inputsOf d 0 (e.params.take i)) (lent := true) ≫ c.initial (partType d (.param i)) t
   | .annotation _, .mk l _ _ as =>
     if as.isEmpty then .stay else c.unwritten "constants" l.id
 
-/-- What the check of a body finds, on a writer that others have used before. -/
-def runBody (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (code : Emit.Writer) : St :=
+/-- What the check of a body finds, on a writer that others have used before. `front` makes the
+operands between `self` and the parameters. -/
+def runBody (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (code : Emit.Writer) (front : W Unit := pure ()) : St :=
   match v.decl? b.owner, (scopeEnv (σ := Unit) b.owner).run v () with
   | some e, (.ok Δ, _) =>
     let c := { Cx.of v N (.body b) b.owner Δ with
@@ -106,6 +108,7 @@ def runBody (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (code : Em
       let ctx ← modifyGet (·.fresh "ctx" i)
       modify ({ · with ctx })
       let c ← c.withSelf
+      front
       let _ ← modifyGet (·.start)
       return c : W Cx) code
     -- Another name for a type has no value (§2.3.7).

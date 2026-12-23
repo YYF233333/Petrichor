@@ -148,6 +148,7 @@ def row (what : Lean.Name) (d : DeclId) : String :=
     | some t => (Front.Sym.of t w).text
     | none => s!"{what}.?{d.file}_{d.path}"
   match what with
+  | .num `given i => of (owner v d) (.code (.given x i))
   | `decl => v.pathText d
   | `member => of (owner v d) (.member x)
   | `static => of (owner v d) (.static x)
@@ -160,15 +161,19 @@ def row (what : Lean.Name) (d : DeclId) : String :=
   | `set => of (owner v d) (.slot (.set x))
   | `shares => "rt.shares." ++ of (owner v d) (.slot (.get x))
   | `new => of (v.typeName? d) .new
+  | `attach => of (v.typeName? d) .attach
+  | `host => of (owner v d) (.host (.call x))
   | `fields => of (v.typeName? d) .fields
   | `start => of (v.typeName? d) .start
   | `alive => "rt.binding_live." ++ typeText v d
-  | `signal => "signal." ++ of (owner v d) (.signal x)
+  | `signal => "signal.of." ++ of (owner v d) (.signal x)
   | w => s!"{w}.{typeText v d}"
 
 def names : Names where
   host
-    | .engine n => (Front.Sym.engine (text v n)).text
+    -- The one class of the engine that has a type parameter in the language (§6.6.3), and any argument
+    -- without one.
+    | .engine n => if n = Front.Word.PackedScene then "PackedScene" else (Front.Sym.engine (text v n)).text
     | .script d => typeText v d
   decl := typeText v
   enum := typeText v

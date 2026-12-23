@@ -46,13 +46,14 @@ def inputLocal (x : NameId) (node : UInt32) (t : Known View) : Local :=
 
 /-- The parameters as locals, each a variable of the code. The entry has its own copies (§8.2.2), so
 nobody else can take them away. -/
-def Step.inputs (N : Names) (xs : List Input) : Step where
+def Step.inputs (N : Names) (xs : List Input) (lent : Bool := false) : Step where
   run v s := xs.foldl (init := s) fun s x =>
     let (t, ds) := x.type.run v s
     let (val, s) := s.emit (match t with
       | .ok t => do
         let i ← N.id t.ty
-        let y ← modifyGet (·.fresh ((x.name.map N.field).getD "p") i)
+        let hint := (x.name.map N.field).getD "p"
+        let y ← modifyGet (if lent then (·.freshLent hint i) else (·.fresh hint i))
         return some ⟨t.ty, .ofVar t.ty y i⟩
       | .error _ => pure none : W (Option Any))
     match x.name with
@@ -212,7 +213,7 @@ structure Entered where
 /-- A variable for a value of the type `t` that somebody else has. -/
 def borrowed (N : Names) (hint : String) (t : Ty) : W (EVar × Any) := do
   let i ← N.id t
-  let x ← modifyGet (·.fresh hint i)
+  let x ← modifyGet (·.freshLent hint i)
   return (x, ⟨t, .ofVar t x i⟩)
 
 /-- A writer for the entry, with a variable for all that it could use. `self` is a `C`, whose number
@@ -278,18 +279,15 @@ gives an `r`. `key` and `name` are those of the entry, and `count` is how many p
 def leave (N : Names) (loc : Loc) (key : Lean.Name) (name : String) (into : Entered) (used : List Outside) (count : Nat) (F r : Ty) :
     W (Val F) := do
   let output ← if r = .void then pure [] else (fun i => [i]) <$> N.id r
-  let borrow (i : TyId) : W TyId := do
-    if !(← get).tables.owns i then return i
-    modifyGet fun w => let (b, tables) := w.tables.type (.borrow i) {}; (b, { w with tables })
   let typeOf (x : EVar) : W TyId := return (← get).types.getD x.toNat 0
-  let kept ← used.mapM fun o => return (o.var, ← borrow (← typeOf o.var))
+  let kept ← used.mapM fun o => return (o.var, ← typeOf o.var)
   let own ← (List.range count).mapM fun i => do
     let x := into.first + .ofNat i
     return (x, ← typeOf x)
   let params := ((← get).ctx, ← typeOf (← get).ctx) :: kept ++ own
   modify fun w => match w with
-    | { tables, builtins, numbers, frames, last, holes, leads, vars, labels, .. } =>
-      let body := Emit.finish leads (Emit.wrap holes holes.size frames ((last.map Emit.Last.whole).getD (.ret [])))
+    | { tables, builtins, numbers, frames, last, holes, leads, loans, vars, types, labels, .. } =>
+      let body := Emit.finish leads (Emit.Writer.shapes { tables, types, loans }) (Emit.wrap holes holes.size frames ((last.map Emit.Last.whole).getD (.ret [])))
       let entry : DraftEntry := { name, params, outputs := output, body, vars := vars.mapIdx fun i n => s!"{n}_{i}", labels }
       let (_, contracts) := tables.contracts.get ⟨key, #[]⟩ fun _ =>
         { name, typeParams := #[], inputs := (params.map (·.2)).toArray, outputs := output.toArray, delta := some true, thread := none

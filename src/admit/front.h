@@ -81,8 +81,9 @@ typedef enum PetrichorFrontJob {
 	// has no name there (a list of optional strings). Nothing beside it.
 	PETRICHOR_FRONT_TEXTS = 5,
 	// Input: every tree of one file (Front.InputWire.file). Answer: its program as the text
-	// of Core-E, or nothing where a part of it has an error or is not written yet. Nothing
-	// beside it: the errors are those of its items. To be made after them.
+	// of Core-E. Where a part of it has an error or is not written yet, the line `none` and
+	// then a line for each such place, for whoever works on the compiler. Nothing beside it:
+	// the errors are those of its items. To be made after them.
 	PETRICHOR_FRONT_UNIT = 6,
 } PetrichorFrontJob;
 
