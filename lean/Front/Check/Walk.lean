@@ -1,5 +1,6 @@
 import Front.Check.Literal
 import Front.Check.Call
+import Front.Check.Brackets
 import Front.Check.Flow
 
 /-
@@ -133,6 +134,9 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
         | .member l (some x) :: .call k as :: ls =>
           Step.means l.id (above c.site b.id x.name) ≫ call c k ⟨l.id, true, none, true⟩ as (args c k.id 0 as)
             ≫ links c ⟨k.id, false, none, false⟩ ls
+        | .member l (some x) :: .subscript m e :: .call k as :: ls =>
+          Step.means l.id (above c.site b.id x.name) ≫ Step.means m.id (Brackets.applied c m.id ⟨l.id, true⟩ [.ofArg Front.Word.preload e])
+            ≫ call c k ⟨m.id, true, none, true⟩ as (args c k.id 0 as) ≫ links c ⟨k.id, false, none, false⟩ ls
         | .call l as :: ls => args c l.id 0 as ≫ c.unwritten "classes" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
         | ls => .refused b.id (.refuse .superValue (c.at_ b.id)) ≫ links c ⟨b.id, false, none, false⟩ ls
       | base => expr c base ≫ c.value base.id ≫ links c ⟨base.id, false, none, false⟩ ls)
@@ -217,8 +221,14 @@ def links (c : Cx) (b : Base) : List Link → Step
       | some x => Read.member c l.id b.node b.thing x.name ≫ Read.step c l.id (some b.node) false ls ≫ c.see l.id (some b.node)
       | none => c.hole l.id) ≫ links c ⟨l.id, true, some b.node, false⟩ ls
   | .call l as :: ls => call c l b as (args c l.id 0 as) ≫ links c ⟨l.id, false, none, false⟩ ls
-  | .subscript l e :: ls => expr c e ≫ Operator.subscript c l.id b.node e.id ≫ links c ⟨l.id, false, none, false⟩ ls
-  | .typeArgs l _ :: ls => c.unwritten "calls" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
+  | .subscript l e :: ls =>
+    (if b.thing then Brackets.step c l.id ⟨b.node, b.super⟩ [.ofArg Front.Word.preload e] fun c => expr c e ≫ Operator.subscript c l.id b.node e.id
+      else .means l.id (pure .value) ≫ expr c e ≫ Operator.subscript c l.id b.node e.id)
+      ≫ (if ls.isEmpty then Brackets.last c l.id false else .stay) ≫ links c ⟨l.id, true, b.on, b.super⟩ ls
+  | .typeArgs l ts :: ls =>
+    (if b.thing then .means l.id (Brackets.applied c l.id ⟨b.node, b.super⟩ (Front.Written.ofTypes ts)) else .means l.id (pure .value))
+      ≫ Brackets.severalOf c l.id b.node ≫ (if ls.isEmpty then Brackets.last c l.id false else .stay)
+      ≫ links c ⟨l.id, true, b.on, b.super⟩ ls
   | .try_ l :: ls => c.unwritten "tasks" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
 
 def args (c : Cx) (n : UInt32) (i : Nat) : List Arg → Step
@@ -229,20 +239,24 @@ def args (c : Cx) (n : UInt32) (i : Nat) : List Arg → Step
 
 end
 
-/-- A path that can name a type, with its value if it does not. Type arguments come with `calls`. -/
+/-- A path that can name a type, with its value if it does not. -/
 def path (c : Cx) (e : Expr) : Step := match e with
   | .name l x => Read.name c l.id x ≫ c.readOrType l.id none true ≫ c.see l.id
   | .postfix l (.name b x) ls =>
-    Read.name c b.id x ≫ Read.step c b.id none true ls ≫ c.see b.id ≫ go b.id ls ≫ .same l.id ((ls.getLast?.map Link.id).getD b.id)
+    Read.name c b.id x ≫ Read.step c b.id none true ls ≫ c.see b.id ≫ go ⟨b.id, true, none, false⟩ ls ≫ .same l.id ((ls.getLast?.map Link.id).getD b.id)
   | e => expr c e
 where
-  go (on : UInt32) : List Link → Step
+  go (b : Base) : List Link → Step
     | [] => .stay
-    | .member l (some x) :: ls => Read.member c l.id on true x.name
-        ≫ (if ls.isEmpty then c.readOrType l.id (some on) false else Read.step c l.id (some on) false ls)
-        ≫ c.see l.id (some on) ≫ go l.id ls
+    | .member l (some x) :: ls => Read.member c l.id b.node true x.name
+        ≫ (if ls.isEmpty then c.readOrType l.id (some b.node) false else Read.step c l.id (some b.node) false ls)
+        ≫ c.see l.id (some b.node) ≫ go ⟨l.id, true, some b.node, false⟩ ls
     | .member l none :: _ => c.hole l.id
-    | k :: ls => c.unwritten "names" k.id ≫ go k.id ls
+    | .subscript l e :: ls => (Brackets.step c l.id ⟨b.node, false⟩ [.ofArg Front.Word.preload e] fun c => expr c e ≫ Operator.subscript c l.id b.node e.id)
+        ≫ (if ls.isEmpty then Brackets.last c l.id true else .stay) ≫ go ⟨l.id, true, b.on, false⟩ ls
+    | .typeArgs l ts :: ls => .means l.id (Brackets.applied c l.id ⟨b.node, false⟩ (Front.Written.ofTypes ts)) ≫ Brackets.severalOf c l.id b.node
+        ≫ (if ls.isEmpty then Brackets.last c l.id true else .stay) ≫ go ⟨l.id, true, b.on, false⟩ ls
+    | k :: ls => c.unwritten "names" k.id ≫ go ⟨k.id, false, none, false⟩ ls
 
 /-- Whether `e` can name a type at all. -/
 def canName : Expr → Bool

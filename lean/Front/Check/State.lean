@@ -92,6 +92,8 @@ inductive Thing where
   | part (i : Nat) (type : View)
   /-- `d.hp` for `d["hp"]` (§3.5.2). -/
   | key (name : NameId)
+  /-- Nothing but its own value: `xs[0]`. -/
+  | value
   deriving DecidableEq, Inhabited
 
 inductive Wrap where

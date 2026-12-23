@@ -147,6 +147,7 @@ def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (args : List Engine.
     | .struct_ => ofFields c n d (args.map Ty.unnamed) none (.struct_ d (args.map Ty.unnamed))
     | .enum_ => ofEntries c n (Builtin.explicit (.enum_ (.script d) args)) none given
     | _ => .refuse (.notCallable (.cls (.script d) args)) (c.at_ n)
+  | .type (.type (.struct_ d args)) => ofFields c n d (args.map Ty.unnamed) none (.struct_ d (args.map Ty.unnamed))
   | .type (.type t) => match t with
     | .builtin b =>
       return { ← ofEntries c n (Builtin.explicit t ++ Builtin.Host.create b (← .fact (.builtin b))) none given with

@@ -222,7 +222,7 @@ def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (own : Bool) 
     | none => return none
   | .part .. => Check.unwritten "tasks" (c.at_ n)
   | .key _ => Check.unwritten "calls" (c.at_ n)
-  | .type _ | .new _ | .singleton _ | .global .. => return none
+  | .type _ | .new _ | .singleton _ | .global .. | .value => return none
 
 /-! ## The name of an enum
 

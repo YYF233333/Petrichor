@@ -359,6 +359,8 @@ def links (b : Before) (a : Option Ans) : List Link → Judge St Ans
       | _ => pure (.error (.not l.id))
     links ⟨l.id, none⟩ (some x) ls
   | .subscript l e :: ls => do
+    -- Type arguments, and no subscript.
+    if !((← look (.thing l.id)) matches .value) then return ← links ⟨l.id, b.on⟩ none ls
     let i ← expr e
     let x : Ans ← match all [a.getD (.error (.not b.node)), i] with
       | .error w => pure (.error w)
@@ -366,7 +368,8 @@ def links (b : Before) (a : Option Ans) : List Link → Judge St Ans
         let ⟨_, r⟩ ← Operator.subscriptOf c l.id b.node ss
         pure (applied c l.id (.node l.id) r ls)
     links ⟨l.id, none⟩ (some x) ls
-  | .typeArgs l _ :: _ | .try_ l :: _ => return .error (.not l.id)
+  | .typeArgs l _ :: ls => links ⟨l.id, b.on⟩ none ls
+  | .try_ l :: _ => return .error (.not l.id)
 where
   /-- A struct, or a case with fields. A field that is left out has its default, which has to be
   a constant as well (§3.6.3 point 1). -/

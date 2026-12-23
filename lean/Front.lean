@@ -69,6 +69,7 @@ import Front.Check.Call
 import Front.Check.Walk
 import Front.Check.Initial
 import Front.Check.Body
+import Front.Check.Brackets
 import Front.Check.Project
 import Front.Check.Entry
 import Front.Check.Lookup
