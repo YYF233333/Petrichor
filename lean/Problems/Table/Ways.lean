@@ -1,4 +1,4 @@
-import Front.Check.Local
+import Front.Check.Flow
 import Front.Check.Literal
 import Front.Check.Sample
 import Front.Sample
@@ -57,7 +57,7 @@ def unfit (ts : List View) (m : Step) : Option String :=
 def get (n : UInt32) (x : LocalId) (t : View) : Step :=
   .leaf n (α := fun _ => Unit) (pure ⟨t, ()⟩) fun t _ vals => pure ((vals.getD x none).bind fun v => v.2.checked t.ty)
 
-def set (x : LocalId) (n : UInt32) (m : Step) : Step := .assign cx.N x s!"x{x}" n (cx.loc n) m
+def set (x : LocalId) (n : UInt32) (m : Step) : Step := cx.statement n (.seq m (.assign cx.N x s!"x{x}" n (cx.loc n)))
 
 /-- `if c: yes else: no`, where the local 0 is `c`. -/
 def if_ (n : UInt32) (yes no : Step) : Step :=

@@ -66,7 +66,7 @@ def when_ (n : Nat) (e : Expr) (yes : Cx â†’ Step := fun _ => .stay) (no : Cx â†
 
 /-- `x = e`, for the `x`-th parameter, of the type `t`. -/
 def set (x : LocalId) (t : View) (e : Expr) (c : Cx) : Step :=
-  .assign c.N x (names'.getD x "") e.id (c.loc e.id) (c.valueFor e.id (pure (some t)) (Walk.expr c e))
+  c.statement e.id (.seq (c.valueFor e.id (pure (some t)) (Walk.expr c e)) (.assign c.N x (names'.getD x "") e.id (c.loc e.id)))
 
 /-- The expression alone. -/
 def run (e : Expr) (c : Cx) : Step := .alone (c.loc e.id) (c.valueFor e.id (pure none) (Walk.expr c e))

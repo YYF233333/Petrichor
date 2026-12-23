@@ -47,12 +47,40 @@ def Cx.unwrittenHere (c : Cx) (part : String) (n : UInt32) : Step :=
 /-- `m` works the node `n` out as a statement. -/
 def Cx.runs (c : Cx) (n : UInt32) (m : Step) : Step := .alone (c.loc n) (m ≫ c.settle n)
 
+/-- What the locals and the values beside them are called has changed. -/
+def renamed (a b : Flow) : Bool :=
+  a.kept.size != b.kept.size || (List.range a.kept.size).any (fun k => !Meet.Cell.same (a.kept[k]?.map (·.val)) (b.kept[k]?.map (·.val)))
+    || (List.range a.vals.size).any fun x => !Meet.Cell.same (a.vals.getD x none) (b.vals.getD x none)
+
+/-- `m` as the statement at `n`, which can assign to locals. Its temporaries go at its end, so behind
+what the locals were before (§4.3.1). -/
+def Cx.statement (c : Cx) (n : UInt32) (m : Step) : Step where
+  run v s :=
+    let before := s.flow
+    let start := s.emit (·.start)
+    let s := m.run v start.2
+    let flow := s.flow
+    let bare := { s with code := {} }
+    let names := s.emit (ends v bare before flow start.1)
+    names.2.withFlow (flow.revalue names.1)
+  keeps h l :=
+    have k := m.keeps h (l.emit (·.start) (·.start))
+    (k.emit _ _).onFlow (k.now.revalue _ _)
+where
+  ends (v : DeclView) (s : St) (before flow : Flow) (outer : Emit.Writer.Outer) : W Flow.Called := do
+    if !renamed before flow then
+      modify (·.done outer (c.loc n))
+      return Meet.calledOn flow
+    let way ← modifyGet (·.leave)
+    let block ← modifyGet fun w => (w.hand, w.back outer)
+    return (← Meet.code c.N (c.loc n) c.Δ false v s before (way.toList.map (flow, ·)) flow block).1
+
 /-! ## Declarations -/
 
 /-- The declaration at the node `n` has a name of its own in its block (§2.3.2). To be asked before
 the name means the new one. -/
 def Cx.fresh (c : Cx) (n : UInt32) (x : NameId) : Step := .report do
-  let some y ← look (.named x) | return
+  let y :: _ ← look (.named x) | return
   let some old := (← look .locals)[y]? | return
   if old.block = c.inside.block then .refuse (.duplicate x) ⟨c.site.piece, .name n⟩ [.code ⟨c.site.piece, .name old.node⟩]
 
@@ -90,21 +118,6 @@ def Cx.readOrType (c : Cx) (n : UInt32) (on : Option UInt32) (own : Bool) : Step
         let some f ← Read.valueOf c n t on own | nomatch ← Read.noValue c n t
         return some ⟨f.type, f.trace, f.load⟩)
     fun _ l xs vals => l.run c n (match on with | some _ => xs.head?.join | none => c.self) vals
-
-/-! ## Assigning to a whole local -/
-
-/-- Why the local `x` cannot be assigned, if it cannot (§3.5.5). -/
-def fixed (x : LocalId) : Judge St (Option Out.Fixed) := do
-  let some d := (← look .locals)[x]? | return none
-  match d.kind with
-  | .const => return some .const
-  | .captured | .self => return some .captured
-  | _ => return none
-
-/-- `x = e`, where the name at `n` means the local `x` and `m` works `e` out. -/
-def Cx.sets (c : Cx) (n : UInt32) (x : LocalId) (name : NameId) (e : UInt32) (m : Step) : Step :=
-  .means n (pure (.local x)) ≫ .report (do if let some why ← fixed x then .refuse (.notWritable why) (c.at_ n))
-    ≫ .assign c.N x (c.N.field name) e (c.loc n) (c.valueFor e (some <$> look (.declared x)) m)
 
 /-- Whether a variable of this type has a value without one that is written (§2.2.3). -/
 def hasDefault (Δ : Env) : View → Judge St Bool

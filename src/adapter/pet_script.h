@@ -1,8 +1,12 @@
 #pragma once
 
+#ifdef TOOLS_ENABLED
+#include "adapter/editor/script_header.h"
+#endif
 #include "exec/exec.h"
 
 #include <godot_cpp/classes/resource_format_loader.hpp>
+#include <godot_cpp/classes/resource_format_saver.hpp>
 #include <godot_cpp/classes/script_extension.hpp>
 #include <godot_cpp/classes/script_language.hpp>
 #include <godot_cpp/templates/hash_map.hpp>
@@ -17,6 +21,9 @@
 // methods m, C.class.new runs as each instance is made, and the storage
 // families member.C.s are its members, kept with the instance. Its Σ is the
 // run time's (Runtime::check_sigma).
+//
+// In the editor a .pet has its text too, and is there without an artifact as long as it has
+// an error.
 
 namespace petrichor {
 
@@ -46,12 +53,22 @@ public:
 	std::vector<Member> members;
 	uint32_t member_slots = 0;
 
+#ifdef TOOLS_ENABLED
+	// The text of a .pet, and what it says of the class.
+	bool has_source = false;
+	godot::String source;
+	ScriptHeader header;
+	void set_source(const godot::String &p_source, const godot::String &p_path);
+#endif
+
 	// The script of an artifact, or of Core-E text that Lean lowers and admits
 	// in this process (admit_core_e). Null where it does not load, with why
 	// pushed as an error that names `p_origin`.
 	static godot::Ref<PetScript> of_artifact(const uint8_t *p_data, size_t p_size, const godot::String &p_origin);
 	static godot::Ref<PetScript> of_core_e(const godot::PackedByteArray &p_text, const godot::String &p_origin);
 
+	// Takes over the artifact, or pushes an error that names `p_origin`.
+	bool take_artifact(const uint8_t *p_data, size_t p_size, const godot::String &p_origin);
 	// Fills in what the image declares of its class, or says why it is no
 	// script.
 	bool read(std::string &r_error);
@@ -64,26 +81,26 @@ public:
 	bool _editor_can_reload_from_file() override { return false; }
 	bool _can_instantiate() const override { return image != nullptr; }
 	godot::Ref<godot::Script> _get_base_script() const override { return godot::Ref<godot::Script>(); }
-	godot::StringName _get_global_name() const override { return godot::StringName(); }
+	godot::StringName _get_global_name() const override;
 	bool _inherits_script(const godot::Ref<godot::Script> &p_script) const override { return p_script.ptr() == this; }
 	godot::StringName _get_instance_base_type() const override { return base; }
 	void *_instance_create(godot::Object *p_for_object) const override;
 	void *_placeholder_instance_create(godot::Object *p_for_object) const override { return nullptr; }
 	bool _instance_has(godot::Object *p_object) const override;
-	bool _has_source_code() const override { return false; }
-	godot::String _get_source_code() const override { return godot::String(); }
-	void _set_source_code(const godot::String &p_code) override {}
+	bool _has_source_code() const override;
+	godot::String _get_source_code() const override;
+	void _set_source_code(const godot::String &p_code) override;
 	godot::Error _reload(bool p_keep_state) override { return godot::OK; }
 	godot::StringName _get_doc_class_name() const override { return godot::StringName(); }
 	godot::TypedArray<godot::Dictionary> _get_documentation() const override { return {}; }
-	godot::String _get_class_icon_path() const override { return godot::String(); }
+	godot::String _get_class_icon_path() const override;
 	bool _has_method(const godot::StringName &p_method) const override { return find(p_method) >= 0; }
 	bool _has_static_method(const godot::StringName &p_method) const override { return false; }
 	godot::Variant _get_script_method_argument_count(const godot::StringName &p_method) const override;
 	godot::Dictionary _get_method_info(const godot::StringName &p_method) const override;
-	bool _is_tool() const override { return false; }
-	bool _is_valid() const override { return image != nullptr; }
-	bool _is_abstract() const override { return false; }
+	bool _is_tool() const override;
+	bool _is_valid() const override;
+	bool _is_abstract() const override;
 	godot::ScriptLanguage *_get_language() const override;
 	bool _has_script_signal(const godot::StringName &p_signal) const override { return false; }
 	godot::TypedArray<godot::Dictionary> _get_script_signal_list() const override { return {}; }
@@ -142,5 +159,20 @@ public:
 	godot::String _get_resource_type(const godot::String &p_path) const override;
 	godot::Variant _load(const godot::String &p_path, const godot::String &p_original_path, bool p_use_sub_threads, int32_t p_cache_mode) const override;
 };
+
+#ifdef TOOLS_ENABLED
+// Writes the text of a .pet, for the script editor.
+class PetSaver : public godot::ResourceFormatSaver {
+	GDCLASS(PetSaver, godot::ResourceFormatSaver);
+
+protected:
+	static void _bind_methods() {}
+
+public:
+	godot::Error _save(const godot::Ref<godot::Resource> &p_resource, const godot::String &p_path, uint32_t p_flags) override;
+	bool _recognize(const godot::Ref<godot::Resource> &p_resource) const override;
+	godot::PackedStringArray _get_recognized_extensions(const godot::Ref<godot::Resource> &p_resource) const override;
+};
+#endif
 
 } // namespace petrichor

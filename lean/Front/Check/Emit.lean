@@ -187,6 +187,8 @@ structure Val where
   loan : Option Nat := none
   /-- It is a variable without a value yet: `Empty+A`, of which `type` is the `A`. -/
   vacant : Bool := false
+  /-- No expression of the program gives it, so nobody sees when it goes. -/
+  inner : Bool := false
   deriving Inhabited
 
 inductive Frame where
@@ -412,7 +414,7 @@ def keep (v : Val) (loc : Loc) (moves runs : Bool) : Val × Writer :=
   -- A literal text belongs to the program and is lent like any other value.
   if !h.owns then (v, w)
   else
-    let gives := moves || !h.seen
+    let gives := moves || !h.seen || v.inner
     -- One that can move once it is a copy, needs no second one.
     let w := match v.loan, v.atom with
       | some i, .var x => if gives && w.floor ≤ x then w.lock i else w

@@ -131,6 +131,8 @@ def runCases : List RunCase := [
     expect := "stuck CoreK.Stuck.unheld" },
   { file := "accept/loan-slot-use.k", entry := "get", args := [item 1]
     store := [(("child", [item 1]), item 9)], script := [reply 0 []], expect := "ok(1) gives []" },
+  { file := "accept/loan-slot-carried.k", entry := "get", args := [item 1]
+    store := [(("child", [item 1]), item 9)], script := [reply 0 []], expect := "ok(1) gives []" },
   { file := "accept/loan-case-held.k", entry := "get", args := [.arm "Give" (.product [item 2, .int 5])]
     script := [reply 0 [], reply 0 []], expect := "ok(1) gives []" },
   { file := "accept/loan-case-caller.k", entry := "get", args := [.arm "Give" (.product [item 2, .int 5])]

@@ -42,6 +42,7 @@
 
 #include "compiler/front/solver.h"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -68,6 +69,8 @@ public:
 	const Ended *poll() const;
 	// Waits for its end. Never on the worker's own thread.
 	const Ended &wait() const;
+	// Waits no longer than this, and gives null if it has not ended.
+	const Ended *wait_for(std::chrono::milliseconds p_time) const;
 	// Nobody needs it any more. It ends soon, as Dropped, or as it would have if it was
 	// nearly done.
 	void drop();

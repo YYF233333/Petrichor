@@ -13,6 +13,7 @@
 
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace petrichor::compiler::project {
@@ -52,6 +53,9 @@ public:
 	// in the background nobody needs the result once the files are others: whoever posts the
 	// next one drops the last, or the project goes back to the older state for it.
 	Check check(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::optional<std::vector<base::FileId>> p_files, front::Worker::Urgency p_urgency);
+
+	// Runs something else on the thread, after the checks that were posted as Awaited before.
+	front::Ticket run(front::Job p_job) { return worker_.post(std::move(p_job), front::Worker::Urgency::Awaited); }
 
 	// Ends every job, and waits for the thread. Only then may the Lean library go.
 	void stop() { worker_.stop(); }

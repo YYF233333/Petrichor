@@ -1,0 +1,5 @@
+extends Node
+
+
+pub func play(sound: String) -> void:
+	print(sound)
