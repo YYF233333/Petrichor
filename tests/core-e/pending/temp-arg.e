@@ -4,7 +4,7 @@ type script.A.Item = class extends RefCounted bound
 storage rt.depth(): int ro
 request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request value.copy[String](String) borrow [0] { done(String) }
-request value.copy[script.A.Item](script.A.Item) borrow [0] yields { done(script.A.Item) failed(Fault) fault }
+request value.copy[script.A.Item](script.A.Item) borrow [0] { done(script.A.Item) failed(Fault) fault }
 request value.drop[String](String) take [0] releases { done() }
 request value.drop[script.A.Item](script.A.Item) take [0] yields releases { done() }
 request text.concat(String, String) borrow [0, 1] { done(String) }

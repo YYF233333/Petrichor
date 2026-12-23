@@ -46,6 +46,9 @@ structure SigmaFacts (p : Program) : Prop where
   unowned : ∀ t c, p.kindOf t = .unowned c → p.owns c = true
   contents : ∀ s ∈ p.storages, p.kindOf s.content ≠ .ctx
   replies : ∀ r ∈ p.requests, ∀ y ∈ r.replies, ∀ t ∈ y.payload, p.kindOf t ≠ .ctx
+  /-- Neither a ticket nor a reply brings a borrow. -/
+  tickets : ∀ t a, p.kindOf t = .ticket a → p.lent a = false
+  replyPlain : ∀ r ∈ p.requests, ∀ y ∈ r.replies, ∀ t ∈ y.payload, p.borrowish t = false
   storage : ∀ k (hk : k < p.storages.size), (p.kindOf p.storages[k].content).isBase = true
   reqTake : ∀ k (hk : k < p.requests.size) j (hj : j < p.requests[k].take.size),
     p.requests[k].take[j].toNat < p.requests[k].params.size
@@ -101,6 +104,17 @@ theorem unowned_facts (h : ∀ k, k < p.types.size → (match p.kindOf (UInt32.o
   simp only [UInt32.ofNat_toNat, hk, Bool.and_eq_true] at this
   exact this.2
 
+theorem ticket_facts (h : ∀ k, k < p.types.size → (match p.kindOf (UInt32.ofNat k) with
+      | .ticket a => !p.lent a
+      | _ => true) = true) (t a : TyId) (hk : p.kindOf t = .ticket a) : p.lent a = false := by
+  have ht : t.toNat < p.types.size := by
+    apply Classical.byContradiction
+    intro hn
+    have : p.types[t.toNat]? = none := Array.getElem?_eq_none (Nat.le_of_not_lt hn)
+    simp [Program.kindOf, this] at hk
+  have := h t.toNat ht
+  simpa only [UInt32.ofNat_toNat, hk, Bool.not_eq_true'] using this
+
 theorem pending_noIface (h : p.pending = none) (n : String) : p.isIface n = false := by
   simp only [Program.pending, List.head?_eq_none_iff, List.append_eq_nil_iff, List.flatMap_eq_nil_iff] at h
   have hd := h.1.1.1.1.2
@@ -120,14 +134,27 @@ theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
   obtain ⟨htask, hd⟩ := hclasses
   refine ⟨sizes ("the type table", p.types.size) (by simp [Program.tableSizes]),
     sizes ("Σ③", p.storages.size) (by simp [Program.tableSizes]),
-    hctx.1.1, parts_facts fun k hk => ?_, unowned_facts fun k hk => ?_, hctx.1.2, hctx.2, ?_, ?_, ?_, by simpa using htask.1.1,
+    hctx.1.1, parts_facts fun k hk => ?_, unowned_facts fun k hk => ?_, hctx.1.2, hctx.2, ticket_facts fun k hk => ?_, ?_, ?_, ?_, ?_, by simpa using htask.1.1,
     by simpa using htask.1.2, fun hn => by simpa [hn] using htask.2, ?_, pending_noIface hpend, ?_⟩
   · have := forIdx_ok hparts k hk
     simp only [Except.bind_unit_ok, req_ok] at this
     exact ⟨this.1, this.2.2.1⟩
   · have := forIdx_ok hparts k hk
     simp only [Except.bind_unit_ok, req_ok] at this
-    exact this.2.2.2
+    exact this.2.2.2.1
+  · have := forIdx_ok hparts k hk
+    simp only [Except.bind_unit_ok, req_ok] at this
+    exact this.2.2.2.2
+  · intro r hr' y hy t ht
+    obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp hr'
+    obtain ⟨j, hj, rfl⟩ := Array.mem_iff_getElem.mp hy
+    have := forIdx_ok hr k hk
+    simp only [Array.getElem?_eq_getElem hk, Option.getD_some, Except.bind_unit_ok, req_ok] at this
+    have := forIdx_ok this.2.2.2.2.2 j hj
+    simp only [Array.getElem?_eq_getElem hj, Option.getD_some, req_ok] at this
+    have := Array.all_eq_true_iff_forall_mem.mp this t ht
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at this
+    exact this.2
   · intro k hk
     have := forIdx_ok hs k hk
     simp only [Except.bind_unit_ok, req_ok, Array.getElem?_eq_getElem hk, Option.getD_some, Bool.and_eq_true] at this
@@ -406,15 +433,27 @@ theorem SigmaFacts.inCtx (hs : SigmaFacts p) {t : TyId} {v : Value}
 structure ContractFacts (p : Program) (c : Contract) : Prop where
   inputs : ∀ j (hj : j < c.inputs.size), p.subsetTy c.inputs[j] = true
   outputs : ∀ j (hj : j < c.outputs.size), p.subsetTy c.outputs[j] = true
+  /-- An input is lent as `&A` only, a result not at all, and no result is a context. -/
+  borrows : ∀ t ∈ c.inputs, p.borrowish t = true → ∃ a, p.kindOf t = .ref a
+  plain : ∀ t ∈ c.outputs, p.lent t = false ∧ p.kindOf t ≠ .ctx
 
 theorem contract_facts {c : Contract} (h : checkContract p c = .ok ()) : ContractFacts p c := by
   simp only [checkContract, Except.bind_unit_ok, req_ok] at h
   have hall := Array.all_get h.2.1
-  refine ⟨fun j hj => ?_, fun j hj => ?_⟩
+  refine ⟨fun j hj => ?_, fun j hj => ?_, fun t ht hb => ?_, fun t ht => ?_⟩
   · have := hall j (by simp; omega)
     rwa [Array.getElem_append_left hj] at this
   · have := hall (c.inputs.size + j) (by simp; omega)
     simpa [Array.getElem_append_right] using this
+  · have := Array.all_eq_true_iff_forall_mem.mp (Bool.and_eq_true_iff.mp h.2.2.1).1 t ht
+    simp only [hb, Bool.not_true, Bool.or_false] at this
+    unfold Program.isBorrow at this
+    split at this
+    · exact ⟨_, ‹_›⟩
+    · cases this
+  · have h1 := Array.all_eq_true_iff_forall_mem.mp (Bool.and_eq_true_iff.mp h.2.2.1).2 t ht
+    have h2 := Array.all_eq_true_iff_forall_mem.mp h.2.2.2 t ht
+    exact ⟨by simpa using h1, bne_iff_ne.mp h2⟩
 
 theorem contractOf_mem {name : String} {c : Contract} (h : p.contractOf name = some c) :
     ∃ k, ∃ hk : k < p.contracts.size, p.contracts[k] = c := by

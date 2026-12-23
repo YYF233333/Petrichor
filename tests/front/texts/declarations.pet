@@ -1,0 +1,107 @@
+class_name Door
+extends Node
+
+var width
+func open(speed): pass
+func open_all(...doors): pass
+
+var hp: int
+signal hp
+class Name:
+	pass
+var name := "door"
+func new() -> void: pass
+
+func _init() -> int: return 1
+static func _static_init(x: int) -> void: pass
+
+enum Last { TOP = 9223372036854775807, OVER }
+#---
+extends Node
+
+async func _init() -> void: pass
+func _static_init() -> void: pass
+#---
+extends Node
+
+func _init[T]() -> void: pass
+#---
+class_name Door
+extends Node
+
+class Lock:
+	pass
+pub var lock: Lock? = None
+pub interface Lockable:
+	func lock_up() -> bool
+	var strength: int
+	@readonly var age: int
+	signal locked(by: Node)
+pub interface Closable:
+	func lock_up() -> int
+interface Both extends Lockable, Closable:
+	pass
+
+class Iron implements Lockable:
+	pass
+class Wood implements Lockable:
+	func lock_up() -> bool: return true
+	pub var strength := 1.5
+	pub var age := 1
+	pub func locked() -> void: pass
+#---
+class Gate:
+	func open(speed: int) -> int: return speed
+	func shut(hard: bool) -> void: pass
+	async func wait() -> void: pass
+	func swap[T](x: T) -> T: return x
+	func lift(a: int, b: int) -> void: pass
+	static func make() -> void: pass
+	var width := 1
+
+class Door extends Gate:
+	func open(speed: int) -> float: return 1.0
+	func shut(hard: int) -> void: pass
+	func wait() -> void: pass
+	func swap[T: Ord](x: T) -> T: return x
+	func lift(a: int) -> void: pass
+	static func make() -> void: pass
+	var width := 2
+#---
+extends Node
+
+var a: int: get = missing
+var b: int: get = get_b
+func get_b() -> String: return ""
+var c: int: set = set_c
+func set_c(x: String) -> void: pass
+var d: int: get = get_d
+func get_d(x: int) -> int: return x
+var e: int: set = set_e
+func set_e(x: int) -> int: return x
+var f: int: set = set_f
+func set_f() -> void: pass
+var g: int: set = set_g
+async func set_g(x: int) -> void: pass
+var h: int: get = get_h
+static func get_h() -> int: return 1
+static var i: int: get = get_i
+func get_i() -> int: return 1
+#---
+class_name Player
+=== other.pet
+class_name Player
+#---
+class_name Node2D
+#---
+class_name Result
+#---
+class_name ConversionError
+#---
+class_name Music
+=== music.pet
+extends Node
+=== project.godot
+[autoload]
+
+Music="*res://music.pet"

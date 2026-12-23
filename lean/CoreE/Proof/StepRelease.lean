@@ -4,6 +4,7 @@ avoid `Cfg.kept`, which adds what each `join` in scope records as read after
 it (`JInfo.after`). An exit's cleanup keeps `Match.todo`'s account of the
 frame through the release.
 -/
+import CoreE.Proof.Lends
 import CoreE.Proof.Case
 
 namespace CoreE
@@ -334,8 +335,12 @@ private theorem ask_step {o : VarId}
   have hq : cx.p.sigma.requests[r.toNat]? = some rq := R.req
   have hq' : (kprog cx es).requests[r.toNat]? = some rq := R.req
   have args : evalAtoms fr.env #[Atom.var o].toList = some [w] := by simp [evalAtoms, hv]
+  have dead : ({ fr with held := ids } : CoreK.Frame).lends (!rq.yields) #[.var o] [w]
+      (rq.borrows.toList.map (·.toNat)) = true := F.guard rfl fun hg inp => by
+    rw [hstep]
+    simp [execEdge, single, hblk, ed, askEdge, opRef, args, hq', pres, tokens, erase, hg, CoreK.State.stuck]
   simp only [cleanE, req, execEdge, hblk, ed, askEdge, opRef, args, hq', pres, List.all_nil,
-    Bool.not_true, Bool.false_eq_true, ite_false, tokens, erase]
+    Bool.not_true, Bool.false_eq_true, ite_false, tokens, erase, dead]
   cases inp with
   | none => exact A.waiting code
   | stop | resume => exact ⟨rfl, rfl, rfl, fun e => by cases e⟩
@@ -355,8 +360,10 @@ private theorem ask_step {o : VarId}
       simp [findArm, ← Array.find?_toList]
     have empty : (kprog cx es).ownPos y.payload = #[] := by simp [Program.ownPos, payload]
     simp only [hq, Option.bind_some, R.reply, find, empty]
-    simp [takeArm, goto, single, pickTokens, hd', hps, evalAtoms, Env.bind]
-    exact A.dropped S.lowered R.target perm
+    simp [takeArm, goto, single, pickTokens, Program.lentTokens, hd', hps, evalAtoms, Env.bind]
+    have A' : Cleaning cx ke T W eid σ { st with loans := [] } c { fr with loans := [] } vs a todo next sn :=
+      { A with loans := rfl }
+    exact A'.dropped S.lowered R.target perm
 
 theorem releaseArg_tokens (p : EProgram) (r : UInt32) (ty : TyId) (w : Value) :
     (releaseArg p r ty w).tokens = w.tokens := by

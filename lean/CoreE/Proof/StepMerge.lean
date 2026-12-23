@@ -125,7 +125,12 @@ private theorem merge_values {owned : VarId → Bool} {ws : List Value} {fr' : C
     rw [read _ _ hi, ← arrive_type ht hi]
     exact M.vals h hh
   · intro ev a d had hv
-    refine ⟨(read _ _ had).trans hv.1, ?_, ?_⟩
+    refine ⟨(read _ _ had).trans hv.1, ?_, ?_, fun l hl => ?_⟩
+    rotate_right
+    · -- A literal stays one on the way into a block.
+      subst hl
+      cases had with
+      | keep _ => exact hv.2.3 _ rfl
     · intro t ht hm
       have ha : a = .var (σ t) := hv.2.1 t ht hm
       rw [ha] at had
@@ -263,6 +268,8 @@ theorem step_merge :
            tags := M.tags
            envTags := M.envTags
            kontTags := M.kontTags
+           lent := M.lent
+           loans := M.loans
            envSize := (Env.size_bind fr.env ps ws).trans M.envSize
            depth := hdepth
            kont := by simp only [KontOk, ho]; exact ⟨vk, fun _ hv => hv, hkr⟩
@@ -367,6 +374,8 @@ private theorem merge_step (H : Setting cx ke T W eid es) (M : Match cx ke T W e
            tags := M.tags
            envTags := M.envTags
            kontTags := htags
+           lent := M.lent
+           loans := M.loans
            envSize := (Env.size_bind fr.env ps ws).trans M.envSize
            depth := hdp.trans hlvl.symm
            kont := ?_

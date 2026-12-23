@@ -48,8 +48,8 @@ def resolved (p : Piece) (sc : Front.Scope) (void : Bool) (w : Written) : Judge 
   run v _ := match v.typeAt sc void w with
     | .ok t => (.ok t, [])
     | .error (.quiet r) => (.error r, [])
-    | .error (.value at_) => (.error (.here ⟨p, .node at_⟩), [ofWhy p at_ .notType])
-    | .error (.error at_ why) => (.error (.here ⟨p, .node at_⟩), [ofWhy p at_ why])
+    | .error (.value at_) => (.error (.here ⟨p, .node at_⟩), [ofWhy p none at_ .notType])
+    | .error (.error at_ why) => (.error (.here ⟨p, .node at_⟩), [ofWhy p none at_ why])
   known {v w' s t a} m _ h := by
     rcases Front.typeAt_stays m sc void w with ⟨r, e⟩ | e
     · simp [e] at h

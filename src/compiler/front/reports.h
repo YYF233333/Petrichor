@@ -48,7 +48,7 @@ private:
 //   in their order, those inside bodies too. Each stands at the name of one warning, so a
 //   directive can be right for one name and wrong for the next:
 //   - the hint `unused_ignore` for a name that leaves nothing out, unless something in its
-//     reach has an error;
+//     reach has an error, or the file has something that was not checked;
 //   - the error `annotation` for a name in `@warning_ignore_start` that is off already;
 //   - the error `annotation` for a name in `@warning_ignore_restore` that is not off.
 //   A start without a restore lasts to the end of the file.

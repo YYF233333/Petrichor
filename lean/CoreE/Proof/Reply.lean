@@ -132,7 +132,7 @@ theorem results_agree (A : Agrees cx ke T W eid σ st c fr vs)
     have hv : j < vals.length := by simpa [results] using hi
     have hev := hg j hi' hv
     simp only [results, List.getElem_map, List.getElem_zipIdx, Nat.zero_add] at hev ⊢
-    refine ⟨hev, ?_, ?_⟩
+    refine ⟨hev, ?_, ?_, fun _ h => by cases h⟩
     · intro t ht _
       obtain ⟨i, hx, rfl⟩ := Option.map_eq_some_iff.mp ht
       obtain ⟨hlt, heq, _⟩ := List.idxOf?_eq_some_iff.mp hx
@@ -193,7 +193,7 @@ theorem acquire_agrees (A : Agrees cx ke T W eid σ st c fr vs)
   have keep : Keeps (Match.ctx σ st c fr) x c.live st.tags vs := by
     refine ⟨?_, fun _ _ => rfl, fun v _ ev h t ht => A.envTags v.toNat ev t h ht⟩
     intro ev a hV hb hv
-    refine ⟨hv.1, ?_, ?_⟩
+    refine ⟨hv.1, ?_, ?_, hv.2.3⟩
     · intro t ht hm
       obtain ⟨b, ha, e⟩ := List.any_eq_true.mp hm
       have et := beq_iff_eq.mp e
