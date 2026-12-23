@@ -124,7 +124,7 @@ theorem says_pairs {gives} {c : Choice Pair Bool (Exception gives)} {ps : List P
     have m : p ∈ ps := by simpa using n
     simpa [m] using k p m
 
-/-- The table is determined by GDScript, principles 4.231 and 7.131, and two choices: whole numbers round, and a text becomes a path.
+/-- The table is determined by GDScript, principles 4.231 and 7.131, and two choices: whole numbers round, and a text and a path become each other.
 
 The base: `TableBase`, 3 lines, over `Assigns`, `MakesOne` and `Renews` (Convert.lean) and the answers of Godot. What the type leaves out:
 what value comes, and whether one comes. It says which pairs are taken and no more. That the value is Godot's is 4.231. That a conversion
@@ -139,7 +139,7 @@ theorem table_determined {gives} (takes : Takes gives) (loses : Loses gives) (co
   have some_ : (∀ p ∈ wholes, tableRule p.1 p.2) ∧ ∀ p ∈ paths, tableRule p.1 p.2 := by
     constructor <;> intro p m <;> simp only [wholes, paths, List.mem_cons, List.not_mem_nil, or_false] at m
     · rcases m with rfl | rfl | rfl | rfl | rfl <;> constructor
-    · subst m; constructor
+    · rcases m with rfl | rfl <;> constructor
   have lossy {p : Pair} (m : p ∈ wholes ++ paths) : MakesOne gives p.1 p.2 := by
     have : ∀ p ∈ wholes ++ paths, p ∈ losses.map (·.types) ∧ p.1 ≠ .bool := by decide +kernel
     exact makes_one loses (this p m).1 (this p m).2

@@ -43,10 +43,12 @@ clause "3.1.1.2b" "01f2d7e2247b"
 | "反向从整数到枚举" : follows no_case from "2.31" unlike NumberToEnum
 | "必须显式写 `E(n)`" : given spelling unlike EnumNotCalled
 
-clause "3.1.1.2c" "283f4b8fc18c"
+clause "3.1.1.2c" "a0fa8a46001b"
 | "`String ↔ StringName`" : follows table_derived from "4.231" "7.131"
 | "、`String ↔ NodePath`" : choice tidies
 | "可隐式按文本互转" : fact TextToText
+| "`String` 与 `NodePath` 之间" : choice tidies
+| "宿主交来的 `NodePath`" : fact PathOfBytes
 | "但 **`StringName`" : follows no_chain from "4.231"
 
 clause "3.1.1.2d" "536ab215503f"

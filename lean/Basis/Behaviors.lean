@@ -26,15 +26,15 @@ behavior AssignLoses "自动转换装不下原值时会改掉它，程序照常�
   open "每一对类型只试了一两个值。取偶数只在 `int` 到 `float` 上试过。小数赋给 `int` 默认有警告，其余损失没有，脚本没有看警告。"
   upstream "劝阻。小数去掉小数部分写在文档里，默认有警告。没有要改的提案。"
 
-behavior AssignKeeps "下面这些自动转换不丢东西，脚本里写出来的两个不同的值，转换后仍然不同：`bool` 到 `int` 和 `float`，`String` 与 `StringName` 互转，`NodePath` 到 `String`，`Basis` 和 `Transform2D` 到 `Transform3D`，`Transform3D` 到 `Projection`。"
-  shown by BoolKept Kept BoolToNumber TextToText TransformWiden
-  open "`bool` 全试过。其余是抽样：每种变换十万个，文本是由 `a`、`/`、`:`、`.` 组成的 1,365 段。含 NAN 的变换与自己也不相等，抽样看不出它们。"
+behavior AssignKeeps "下面这些自动转换不丢东西，两个不同的值，转换后仍然不同：`bool` 到 `int` 和 `float`，`String` 与 `StringName` 互转，`Basis` 和 `Transform2D` 到 `Transform3D`，`Transform3D` 到 `Projection`。"
+  shown by BoolKept Kept BoolToNumber TransformWiden TransformBits TextOfCodes
+  open "`bool` 全试过。其余是抽样：每种变换先试十万个，再逐位比过两万个，其中含有 NAN。文本是由 `a`、`/`、`:`、`.` 组成的 1,365 段，和六段带有不成字符的编码的。"
   upstream "`bool` 到数有争议，有 PR 要去掉，没有里程碑。其余只是实现如此，文档没有说不丢东西。godot#40336、godot#112695"
 
-behavior PathOfBytes "从字节读回来的 `NodePath` 可以有一段名字里带着 `/`。它与分成两段的 `a/b` 不相等，转成 `String` 却是同一段文字。"
-  shown by PathOfBytes
-  open "只试了改过一个字节的数据。引擎自己会不会给出这样的路径，没有查。"
-  upstream "未查。"
+behavior PathToText "`NodePath` 能直接赋给 `String`，得到它的文字。从字节读回来的路径可以有一段名字本身就是 `a/b`，它与分成 `a`、`b` 两段的不相等，转成文字却相同，也转不回来。节点自己不会叫这样的名字：`/` 和 `:` 会被换成 `_`。"
+  shown by PathOfBytes TextToText NodeNames
+  open "除了读字节，引擎还有没有别的途径给出这样的路径，没有查。"
+  upstream "手册写着可以与 `String` 互相赋值，没有提这种情形。动向未查。"
 
 behavior PackedCopies "普通数组和 `PackedInt32Array` 这类数组互相赋值，得到的是一个新数组，改它不影响原来的。"
   shown by Copies

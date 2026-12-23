@@ -72,6 +72,8 @@ cut | ch3/numbers.pet | 3.1.3: TYPE_OBJECT asks for the kind alone, so an empty 
 cut | ch3/numbers.pet | 3.1.3: `is_instance_of` with a type is `is`, also for what is known afterwards
 cut | ch3/numbers.pet | 3.5.3c: `wrap` counts with all 64 bits, which the engine's does not
 cut | ch3/numbers.pet | 3.5.3c: one float among the numbers makes the result a float, whichever is chosen
+whole | ch3/paths.pet | 3.1.1.2c: a path of one name with a slash in it and one of two names are one text, and the text is the second
+whole | ch3/paths.pet | 3.1.1.2c: two spellings are one path
 cut | ch3/tables-numbers.pet | 3.5.3 4.4.1e: powers, roots and angles as the engine has them
 cut | ch3/tables-numbers.pet | 3.5.3: other ways from one number to another
 cut | ch3/tables-numbers.pet | 3.5.3: what kind of number a float is

@@ -13,7 +13,7 @@
 2. **拓宽与文本互转**：
    - `int → float`、整数向量/整数矩形到对应浮点向量/浮点矩形（如 `Vector2i → Vector2`、`Rect2i → Rect2`）：按 IEEE 754 最近可表示值（中点取偶）舍入。
    - 无载荷枚举 `E → int`（取底层整数值）或 `E → float`（取整数后按上述规则舍入）；反向从整数到枚举**禁止隐式转换**，必须显式写 `E(n)`。
-   - `String ↔ StringName`、`String ↔ NodePath` 可隐式按文本互转；但 **`StringName` 与 `NodePath` 之间禁止直接隐式互转**（不绕经 `String`）。
+   - `String ↔ StringName`、`String ↔ NodePath` 可隐式按文本互转。`String` 与 `NodePath` 之间两个方向都可能丢掉区别：`"a/b"` 与 `"a//b"` 转成同一个 `NodePath`。宿主交来的 `NodePath` 可以有一段名字本身就是 `a/b`，它与分成 `a`、`b` 两段的转成同一段文本，转不回原来的路径。但 **`StringName` 与 `NodePath` 之间禁止直接隐式互转**（不绕经 `String`）。
    - `bool → int` 与 `bool → float`（`false` 得 `0`，`true` 得 `1`）、`Basis → Transform3D`（原点为零）、`Transform2D → Transform3D`、`Transform3D → Projection`：与 GDScript 相同，不同的值转换后仍然不同。反向均禁止隐式转换。
 3. **可空层对齐（`Option` 包装）**：
    - 设源类型完整外层 `Option` 深度为 $n$，目标类型完整外层 `Option` 深度为 $m$（$m \ge 1$）：必须满足 $n \le m$。保留源值现有的 $n$ 层 `Some`/`None` 标签（若其中某层为 `None` 则保持该层为空，不转换内层），仅当 $n$ 层全存在时对最内载荷递归执行转换，最后在最外侧补包 $m - n$ 层 `Some`。

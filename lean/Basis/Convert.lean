@@ -61,7 +61,7 @@ theorem exceptions {gives} (t : Takes gives) (l : Loses gives) {ps : List Pair}
 theorem no_exceptions {gives} : Exception gives fun _ => false := fun _ h => nomatch h
 
 def wholes : List Pair := [(.int, .float), (.vector2i, .vector2), (.vector3i, .vector3), (.vector4i, .vector4), (.rect2i, .rect2)]
-def paths : List Pair := [(.string, .nodePath)]
+def paths : List Pair := [(.string, .nodePath), (.nodePath, .string)]
 
 /-- An assignment as a program, whose types have the same names in both languages. -/
 def assignment (p : Pair) : String := "func f(a: " ++ gd p.1 ++ ") -> " ++ gd p.2 ++ ":\n\treturn a\n"
@@ -79,8 +79,8 @@ def rounds {gives} (t : Takes gives) (l : Loses gives) : Choice Pair Bool (Excep
   bears := [`Basis.tableRule, `Basis.assignRule]
 
 def tidies {gives} (t : Takes gives) (l : Loses gives) : Choice Pair Bool (Exception gives) where
-  what := "A String goes to a NodePath by itself. Two spellings of one path are the same, and what is no path is the empty one."
-  reopen := "a project finds nothing at a path that it wrote wrong, and sees no error"
+  what := "A String goes to a NodePath by itself, and back. Two spellings of one path become one, and what is no path becomes the empty one. Two paths of other names become one text, and the text leads back to one of them only. The owner takes it because it is common and seldom does harm."
+  reopen := "a project finds nothing at a path that it wrote wrong, or takes one path for another, and sees no error"
   taken := (paths.contains ·)
   other := fun _ => false
   taken_meets := exceptions t l (by decide)
