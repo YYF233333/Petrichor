@@ -24,6 +24,7 @@ enum class Scalar : uint8_t {
 	NONE,
 	INT,
 	BOOL,
+	FLOAT,
 	CTX, // Only isRun takes one.
 };
 
@@ -36,15 +37,11 @@ struct PrimInfo {
 	Slot (*eval)(Slot, Slot); // Outside the code: a wake's check of the call key.
 };
 
-#define PETRICHOR_EVAL_1(m_c) [](Slot a, Slot) { return Slot(m_c(a)); }
-#define PETRICHOR_EVAL_2(m_c) [](Slot a, Slot b) { return Slot(m_c(a, b)); }
 const PrimInfo PRIMS[] = {
-#define PETRICHOR_PRIM(m_name, m_c, m_arity, m_result, m_a0, m_a1) { #m_name, OP_PRIM_##m_name, m_arity, Scalar::m_result, { Scalar::m_a0, Scalar::m_a1 }, PETRICHOR_EVAL_##m_arity(m_c) },
+#define PETRICHOR_PRIM(m_name, m_c, m_arity, m_result, m_a0, m_a1) { #m_name, OP_PRIM_##m_name, m_arity, Scalar::m_result, { Scalar::m_a0, Scalar::m_a1 }, [](Slot a, [[maybe_unused]] Slot b) -> Slot { return PETRICHOR_CALL_##m_arity(m_c, m_result, m_a0, m_a1, a, b); } },
 #include "exec/prims.gen.inc"
 #undef PETRICHOR_PRIM
 };
-#undef PETRICHOR_EVAL_1
-#undef PETRICHOR_EVAL_2
 
 // Keeps a frame of reasonable size.
 constexpr uint64_t MAX_FRAME = 1 << 20;
@@ -94,7 +91,7 @@ public:
 	// What of Σ this executor does not run yet (CoreK.Program.pending). An
 	// admitted program has none of it: the checker refuses it too.
 	bool sigma_known() {
-		const char *what = !p.units.empty() ? "rows of other units" : (!p.prims.empty() ? "listed primitives" : (!p.insts.empty() ? "calls at type arguments" : (!p.impls.empty() ? "calls through slots" : nullptr)));
+		const char *what = !p.units.empty() ? "rows of other units" : (!p.insts.empty() ? "calls at type arguments" : (!p.impls.empty() ? "calls through slots" : nullptr));
 		for (const Storage &st : p.storages) {
 			what = !st.targs.empty() ? "storage families with type arguments" : (!st.wpres.empty() ? "preconditions of writing" : what);
 		}
@@ -105,6 +102,19 @@ public:
 			what = c.slot || !c.pres.empty() ? "slots" : what;
 		}
 		return !what || fail(LoadError::UNSUPPORTED, std::string("the program has ") + what);
+	}
+
+	// Each primitive that the program lists is the one that runs here, with
+	// its types and its precondition.
+	bool prims_known() {
+		for (uint32_t i = 0; i < p.prims.size(); i++) {
+			const std::string line = print_prim(image.source, i);
+			const ops::Prim *row = ops::find_prim(s(p.prims[i].name));
+			if (!row || line != row->line) {
+				return fail(LoadError::UNBOUND, "Σ: " + line + ": the run time" + (row ? "'s line is " + std::string(row->line) : " has no " + s(p.prims[i].name)));
+			}
+		}
+		return true;
 	}
 
 	// Types ------------------------------------------------------------
@@ -126,7 +136,18 @@ public:
 	}
 
 	Scalar scalar(TyId p_type) const {
-		return is_named(p_type, "int") ? Scalar::INT : (is_named(p_type, "bool") ? Scalar::BOOL : (is_named(p_type, "Ctx") ? Scalar::CTX : Scalar::NONE));
+		switch (image.form(p_type).kind) {
+			case ValueKind::INT:
+				return is_named(p_type, "int") ? Scalar::INT : Scalar::NONE;
+			case ValueKind::BOOL:
+				return Scalar::BOOL;
+			case ValueKind::FLOAT:
+				return Scalar::FLOAT;
+			case ValueKind::CTX:
+				return Scalar::CTX;
+			default:
+				return Scalar::NONE;
+		}
 	}
 
 	// Why the executor cannot run a value of the type.
@@ -917,7 +938,16 @@ public:
 		if (!lit) {
 			return scalar(atom_type(l, a));
 		}
-		return lit->l.kind() == Lit::INT ? Scalar::INT : (lit->l.kind() == Lit::BOOL ? Scalar::BOOL : Scalar::NONE);
+		switch (lit->l.kind()) {
+			case Lit::INT:
+				return Scalar::INT;
+			case Lit::BOOL:
+				return Scalar::BOOL;
+			case Lit::FLOAT:
+				return Scalar::FLOAT;
+			default:
+				return Scalar::NONE;
+		}
 	}
 
 	// PRIM_x dst a0 [a1] on operands of the kinds that x takes.
@@ -1313,6 +1343,9 @@ public:
 		}
 		if (!make_forms(image.source, image.forms, foreign)) {
 			return fail(LoadError::MALFORMED, foreign);
+		}
+		if (!prims_known()) {
+			return false;
 		}
 		if (!host.check_sigma(image, foreign)) {
 			return fail(LoadError::UNBOUND, foreign);

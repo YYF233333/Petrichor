@@ -6,7 +6,8 @@
   (tests/compiler/ops/test_ops.cpp), each value as its bits;
 - the same results as theorems that the kernel checks by evaluating the
   definitions, so that what the compiled code computed is what the proofs
-  are about.
+  are about. `float32` gives none: `Float.toFloat32` is opaque to the
+  kernel. The other operations on `Float` it evaluates on `Float.Model`.
 -/
 import Ops.Table
 
@@ -15,6 +16,7 @@ namespace Ops
 inductive Val where
   | int (v : Int64)
   | bool (b : Bool)
+  | float (v : Float)
 
 def Ty.values : Ty → List Val
   | .int => [0, 1, -1, 2, -2, 3, -3, 7, -7,
@@ -22,15 +24,22 @@ def Ty.values : Ty → List Val
       1023, 1024, 1025, 2147483647, -2147483648, 2147483648, 4294967296, -4294967296,
       4611686018427387904, -4611686018427387904, 1000000007, -1000000007].map .int
   | .bool => [.bool false, .bool true]
+  -- 0.0, -0.0, 1.0, -1.5, 2.5, 0.1, the least above 0, the greatest, both infinities, `NAN`,
+  -- 2^53, 2^63, the float below it and -2^63. tests/exec/float_rows.py has more.
+  | .float => [0, 0x8000000000000000, 0x3ff0000000000000, 0xbff8000000000000, 0x4004000000000000,
+      0x3fb999999999999a, 1, 0x7fefffffffffffff, 0x7ff0000000000000, 0xfff0000000000000, 0x7ff8000000000000,
+      0x4340000000000000, 0x43e0000000000000, 0x43dfffffffffffff, 0xc3e0000000000000].map (.float <| .ofBits ·)
 
 def Ty.ofVal : (t : Ty) → Val → Option t.denote
   | .int, .int v => some v
   | .bool, .bool b => some b
+  | .float, .float v => some v
   | _, _ => none
 
 def Ty.toVal : (t : Ty) → t.denote → Val
   | .int, v => .int v
   | .bool, b => .bool b
+  | .float, v => .float v
 
 def apply : (as : List Ty) → (r : Ty) → Fn as r → List Val → Option Val
   | [], r, f, [] => some (r.toVal f)
@@ -40,12 +49,21 @@ def apply : (as : List Ty) → (r : Ty) → Fn as r → List Val → Option Val
 def Val.cpp : Val → String
   | .int v => if v == Int64.minValue then "uint64_t(INT64_MIN)" else s!"uint64_t(INT64_C({v.toInt}))"
   | .bool b => if b then "1" else "0"
+  | .float v => s!"UINT64_C({v.toBits})"
 
 def Val.lean : Val → String
   | .int v =>
     if v == Int64.minValue then "Int64.minValue"
     else if v.toInt < 0 then s!"(-{(-v).toInt} : Int64)" else s!"({v.toInt} : Int64)"
   | .bool b => toString b
+  | .float v => s!"(Float.ofBits {v.toBits})"
+
+/-- That the row gives `y`, as a bool in Lean; a float by its bits, as `NAN` equals nothing. -/
+def fact (name : String) (xs : List Val) (y : Val) : String :=
+  let call := s!"{name} {" ".intercalate (xs.map Val.lean)}"
+  match y with
+  | .float v => s!"({call}).toBits == {v.toBits}"
+  | y => s!"{call} == {y.lean}"
 
 /-- Every row as a name and a function on values. -/
 structure Row where
@@ -77,8 +95,11 @@ def main (args : List String) : IO UInt32 := do
     for xs in inputs r.args do
       let some y := r.run xs | throw <| IO.userError s!"{r.name} does not take its own argument types"
       inc := inc ++ s!"\{ \"{r.name}\", \{ {", ".intercalate (xs.map Val.cpp)} }, {y.cpp} },\n"
-      facts := facts.push s!"{r.name} {" ".intercalate (xs.map Val.lean)} == {y.lean}"
-    lean := lean ++ s!"\ntheorem vectors_{r.name} : ({" && ".intercalate facts.toList}) = true := by decide\n"
+      facts := facts.push (fact r.name xs y)
+    unless r.name == "float32" do
+      -- The kernel keeps what it has computed until a theorem ends.
+      for i in [0 : facts.size : 25] do
+        lean := lean ++ s!"\ntheorem vectors_{r.name}_{i} : ({" && ".intercalate (facts.extract i (i + 25)).toList}) = true := by decide +kernel\n"
   IO.FS.writeFile incOut inc
   IO.FS.writeFile leanOut lean
   return 0
