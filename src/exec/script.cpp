@@ -1,7 +1,10 @@
 #include "exec/script.h"
 
 #include <charconv>
+#include <cinttypes>
+#include <cstdio>
 #include <deque>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -20,12 +23,21 @@ std::string show_object(uint64_t p_id) {
 	return (p_id & COUNTED ? "ref" : "obj") + std::to_string(p_id & ~COUNTED);
 }
 
+// The bits of a float, as CoreK.hexBits writes them.
+std::string show_float(uint64_t p_bits) {
+	char text[19];
+	std::snprintf(text, sizeof(text), "0x%016" PRIx64, p_bits);
+	return text;
+}
+
 // As CoreK.Value.show writes the value.
 std::string show(const Image &p_image, TyId p_type, const Slot *p_slots) {
 	const Form &f = p_image.form(p_type);
 	switch (f.kind) {
 		case ValueKind::INT:
 			return std::to_string(int64_t(p_slots[0]));
+		case ValueKind::FLOAT:
+			return show_float(p_slots[0]);
 		case ValueKind::TASK:
 			return "#" + std::to_string(p_slots[0]);
 		case ValueKind::CTX:
@@ -152,6 +164,15 @@ bool parse_value(const Image &p_image, TyId p_type, const std::string &p_text, s
 	switch (f.kind) {
 		case ValueKind::INT:
 			return one("");
+		case ValueKind::FLOAT: {
+			uint64_t bits = 0;
+			const char *end = p_text.data() + p_text.size();
+			if (p_text.size() != 18 || p_text.compare(0, 2, "0x") != 0 || std::from_chars(p_text.data() + 2, end, bits, 16).ptr != end) {
+				return false;
+			}
+			r_out.push_back(bits);
+			return true;
+		}
 		case ValueKind::TASK:
 			return one("#");
 		case ValueKind::FAULT:
@@ -226,6 +247,13 @@ std::string any_value(const Image &p_image, TyId p_type, std::mt19937_64 &r_rand
 		switch (f.kind) {
 			case ValueKind::INT:
 				return r_random() % 8 ? std::to_string(int(r_random() % 16) - 5) : std::to_string(int64_t(r_random()));
+			case ValueKind::FLOAT: {
+				// 0, -0, 1.5, the infinities, a NaN of each sign, one with a payload,
+				// the least number above 0, or any bits.
+				static const uint64_t BITS[] = { 0, 0x8000000000000000, 0x3ff8000000000000, 0x7ff0000000000000, 0xfff0000000000000, 0x7ff8000000000000, 0xfff8000000000000, 0x7ff8000000000123, 1 };
+				const size_t i = size_t(r_random() % 12);
+				return show_float(i < std::size(BITS) ? BITS[i] : r_random());
+			}
 			case ValueKind::OBJECT:
 				return "ref" + std::to_string(++r_objects);
 			case ValueKind::BINDING:

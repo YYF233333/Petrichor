@@ -17,7 +17,7 @@
 # ticket7, site, Empty, Full(V),
 # sync0 and run1 (contexts). A value with parts is written without blanks:
 # () and (ref1,5) for a tuple, record or struct, None and Some(ref1) for a T?,
-# LEFT and Give(ref1,3) for an enum.
+# LEFT and Give(ref1,3) for an enum. A float is its bits: 0x3ff8000000000000 is 1.5.
 #
 # The cases are the run cases of lean/MainE.lean, on the Core-K that
 # `coree-test lower` gives for tests/core-e (in exec/k/lowered), those of
@@ -25,11 +25,11 @@
 # lowered/unicode-names.k, lowered/exists-names.k and exec/k/names.k, which
 # is tests/exec/e/names.e lowered), and runs of the functions of the front
 # end's samples (tests/core-e/body-*.e, in exec/k/lowered) that the host
-# cannot enter, and those on values with parts (exec/k/products.k,
-# exec/k/sums.k and exec/k/forms, from tests/exec/e); the build checks
-# each expectation against Lean's semantics (corek-trace). Left out: the cases whose host answers outside Σ
-# (tests/core-e/wrongtype.e) and the runs of programs that admission rejects;
-# the executor assumes both away.
+# cannot enter, and those on floats and values with parts (exec/k/products.k,
+# exec/k/sums.k, exec/k/floats.k and exec/k/forms, from tests/exec/e); the
+# build checks each expectation against Lean's semantics (corek-trace). Left
+# out: the cases whose host answers outside Σ (tests/core-e/wrongtype.e) and
+# the runs of programs that admission rejects; the executor assumes both away.
 
 case exec/k/lowered/merge-move.k f true
 reply 0 ref9
@@ -1164,3 +1164,37 @@ case core-k/check/accept/loan-case-caller.k get Give(ref1,3)
 reply 0
 reply 0
 expect show(ref1); show(ref1) => ok(1) gives []
+
+case exec/k/forms/float.k f 0x3ff8000000000000
+expect  => ok(0x3ff8000000000000) gives []
+
+case exec/k/forms/float.k f 0x7ff8000000000123
+expect  => ok(0x7ff8000000000123) gives []
+
+case exec/k/floats.k pick true
+expect  => ok(0x3ff8000000000000) gives []
+
+case exec/k/floats.k pick false
+expect  => ok(0x8000000000000000) gives []
+
+case exec/k/floats.k pack 0x8000000000000000
+expect  => ok(At((0x8000000000000000, 0x7ff0000000000000), Some(0x8000000000000000))) gives []
+
+case exec/k/floats.k turn 3 (0x3ff8000000000000,0xfff0000000000000)
+expect  => ok((0xfff0000000000000, 0x3ff8000000000000)) gives []
+
+case exec/k/floats.k most Miss
+expect  => ok(0x7ff8000000000000) gives []
+
+case exec/k/floats.k most At((0x3ff8000000000000,0x0000000000000000),None)
+expect  => ok(0x3ff8000000000000) gives []
+
+case exec/k/floats.k most At((0x3ff8000000000000,0x0000000000000000),Some(0x0000000000000000))
+expect  => ok(0x0000000000000000) gives []
+
+case exec/k/floats.k most Id(4)
+expect  => ok(0x0000000000000001) gives []
+
+case exec/k/floats.k asked 0x7ff8000000000123
+reply 0 0x8000000000000000
+expect weigh(0x7ff8000000000123, At((0x7ff8000000000123, 0x7ff8000000000123), None)) => ok((0x8000000000000000, true)) gives []
