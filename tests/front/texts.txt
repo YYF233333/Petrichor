@@ -666,7 +666,7 @@ A static variable cannot have @onready.
 @rpc is for functions.
 
     @export func open() -> void: pass
-            ^^^^
+     ^^^^^^
 @export is for variables.
 
     @readonly var width := 1
@@ -679,7 +679,7 @@ A function with @abstract has no body.
 
     @abstract static func open() -> void
      ^^^^^^^^
-A function cannot be both @abstract and static.
+A static function cannot have @abstract.
 
     @onready class Key:
     ^^^^^^^^

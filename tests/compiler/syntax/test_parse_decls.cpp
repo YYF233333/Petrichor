@@ -199,6 +199,9 @@ TEST_CASE("declarations that the parser refuses") {
 	CHECK(errors_of("struct Hit:\n\tvar : int\n\nfunc f() -> void:\n\tHit(3)\n") == Errors{ "2:6: Expected a field name, found \":\"." });
 	CHECK(has_error("extends Node\n@export static var a := 1\n", "A static variable cannot have @export."));
 	CHECK(has_error("extends Node\n@onready static var a := 1\n", "A static variable cannot have @onready."));
+	CHECK(has_error("@reflect static var a := 1\n", "A static variable cannot have @reflect."));
+	CHECK(has_error("extends Node\n@rpc static func a(): pass\n", "A static function cannot have @rpc."));
+	CHECK(errors_of("@late static var a: Node\n").empty());
 	CHECK(has_error("extends Node\nstatic const A := 1\n", "Only variables and functions can be static."));
 	CHECK(has_error("extends Node\nvar y: int = 0:\n\tset(a):\n\t\tpass\n\tset(b):\n\t\tpass\n", "The property already has a \"set\"."));
 	CHECK(has_error("extends Node\nvar y := 1\n@abstract var x := 1\n", "@abstract is for classes and functions."));
