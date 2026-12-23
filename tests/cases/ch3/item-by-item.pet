@@ -1,0 +1,175 @@
+# §3.2.4 and §3.2.1: what a value is compared with item by item, and which literals and
+# lambdas take their type from what is done with them.
+
+var n: float = 0.5
+var big := 9007199254740993
+
+
+#> 3.2.4a 3.2.4g 3.2.4h: numbers are compared exactly, whatever the type of the items is
+#> call exact()
+#>   false false
+#>   false false
+#>   false true
+#>   false false
+@reflect func exact() -> void:
+	var packed := PackedFloat64Array([9007199254740992.0])
+	print(packed.has(big), " ", big in packed)
+	print([9007199254740992.0].has(big), " ", big in [9007199254740992.0, 0.5])
+	print([9007199254740993, 0.0].has(9007199254740992), " ", [9007199254740993, 0.0].has(big))
+	print(PackedByteArray([1]).has(257), " ", 4294967297 in PackedInt32Array([1]))
+
+
+#> 3.2.4a 3.2.4h: the items of a literal need no type in common
+#> call mixed()
+#>   true false
+#>   1 2 0
+@reflect func mixed() -> void:
+	var v: Variant = "x"
+	print([1, "x"].has(v), " ", [].has(1))
+	print([1, "x"].find(v), " ", ["x", 1, "x"].count(v), " ", ["x", 1].rfind(v))
+
+
+#> 3.2.4a 3.2.4g: the value may be of any type that `==` takes beside the items, one that can be missing or a bare array too
+#> call other_types()
+#>   true true false
+#>   true true
+#>   false true 0
+#>   true true
+@reflect func other_types() -> void:
+	var some: int? = 1
+	var missing: int? = None
+	print(some in [1], " ", None in [missing], " ", None in [some])
+	var bare: Array = [1]
+	var ints: Array[int] = [1]
+	print(bare in [ints], " ", 1 in bare)
+	var half := 0.5
+	print(half in PackedInt32Array([0, 1]), " ", 1.0 in PackedInt32Array([1]), " ", PackedInt32Array([1]).find(1.0))
+	var name := &"q"
+	print(name in PackedStringArray(["q"]), " ", some in PackedInt64Array([1]))
+
+
+#> 3.2.1b 3.2.4a 3.2.4b: a literal that is looked for is made as the items are
+#> call literal_looked_for()
+#>   true 0
+#>   Some(5)
+#>   true
+#>   false true
+@reflect func literal_looked_for() -> void:
+	var rows: Array[Array[float]] = [[1]]
+	print(rows.has([1]), " ", rows.find([1]))
+	var table: Dictionary[int, Array[float]] = {5: [1]}
+	print(table.find_key([1]))
+	var anything: Array[Variant] = [[1, "a"]]
+	print(anything.has([1, "a"]))
+	var by_row: Dictionary[Array[int], int] = {[]: 1}
+	print([] in rows, " ", [] in by_row)
+
+
+#> 3.2.1 3.2.1b 3.2.1c 3.2.1d 3.2.1f: beside a condition too, and in one, a literal takes the type of the other side
+#> call literal_in_condition()
+#>   false
+#>   [1.0]
+#>   [1.0, 3.0]
+@reflect func literal_in_condition() -> void:
+	var xs: Array[float] = [1]
+	print((xs if big > 0 else xs) == [])
+	xs += [2] if big < 0 else []
+	print(xs)
+	print(xs + ([] if big < 0 else [3]))
+
+
+#> 3.2.1g2 3.2.1g3 3.2.1h2: a lambda inside of `Some`, `Ok` or `Err` has the signature that is asked for
+#> call lambda_inside()
+#>   2.0 3.0 4.0
+@reflect func lambda_inside() -> void:
+	match bad():
+		Ok(var _x): print("not reached")
+		Err(var f): print(maybe().unwrap().call(2), " ", good().unwrap().call(3), " ", f.call(4))
+
+func maybe() -> (func(int) -> float)?:
+	return Some(func(x): return x)
+
+func good() -> Result[func(int) -> float, String]:
+	return Ok(func(x): return x)
+
+func bad() -> Result[int, func(int) -> float]:
+	return Err(func(x): return x)
+
+
+#> 3.5.4.1 3.2.1h2: what `map` has to give says what its lambda gives
+#> call mapped_to()
+#>   [1.0, 2.0]
+#>   [[], []]
+#>   [None, None]
+@reflect func mapped_to() -> void:
+	var ints := [1, 2]
+	var floats: Array[float] = ints.map(func(i): return i)
+	print(floats)
+	var rows: Array[Array[int]] = ints.map(func(_i): return [])
+	print(rows)
+	var none: Array[int?] = ints.map(func(_i): return None)
+	print(none)
+
+
+#> 3.1.2c 3.2.3: a condition between two `Variant` is one, and is constructed from like any other
+#> call from_condition("12", true)
+#>   12
+@reflect func from_condition(v: Variant, first: bool) -> void:
+	print(int(v if first else v))
+
+
+#> 3.2.2c: a parameter without a type takes that of its default, which can be a parameter before it
+#> call from_parameter()
+#>   3 4
+@reflect func from_parameter() -> void:
+	print(same_number(3), " ", same_number(3, 4))
+
+func same_number(n: int, m = n) -> int:
+	return m
+
+
+#> 1.4.2d: what stands in parentheses is called like the name in it
+#> call in_parentheses()
+#>   1 8
+@reflect func in_parentheses() -> void:
+	print((abs)(-1), " ", (twice)(4))
+
+func twice(x: int) -> int:
+	return x * 2
+
+
+#> 3.5.1e3: packed arrays have an order like others
+#> call packed_order()
+#>   true true false
+@reflect func packed_order() -> void:
+	print(PackedInt32Array([1, 2]) < PackedInt32Array([1, 3]), " ", PackedFloat64Array([1.0]) >= PackedFloat64Array([0.5, 9]), " ", PackedStringArray(["b"]) <= PackedStringArray(["a", "c"]))
+
+
+#> 3.2.1a 3.6.3.1: the first value of a local constant takes the type that is written
+#> call local_constants()
+#>   [] None [1, "a"]
+#>   3
+@reflect func local_constants() -> void:
+	const EMPTY: Array[int] = []
+	const NONE: int? = None
+	const MIXED: Array = [1, "a"]
+	print(EMPTY, " ", NONE, " ", MIXED)
+	print(first_of_constant())
+
+# 3.7.3.3b: a constant that is not empty has a first round, so nothing is missing behind the loop.
+func first_of_constant() -> int:
+	const XS: Array[int] = [3]
+	for x in XS:
+		return x
+
+
+#> 2.6.1f4: the reasons of a stop are numbers with names, and an error of a conversion has a message
+#> call names_of_the_language()
+#>   0 1 2
+#>   true
+@reflect func names_of_the_language() -> void:
+	print(CancelReason.REQUESTED, " ", CancelReason.OWNER_FREED, " ", CancelReason.AWAITED_FREED)
+	var v: Variant = "x"
+	match int.try_from(v):
+		Ok(var _n): print("not reached")
+		Err(var e): print(len(e.message) > 0)

@@ -523,3 +523,27 @@ func counted() -> Counted:
 	var one := Counted.new()
 	one.total = 4
 	print(Counted.total)
+
+
+class Eraser:
+	var from: Dictionary[Variant, String]
+
+	func _init(d: Dictionary[Variant, String]) -> void:
+		from = d
+
+	func _to_string() -> String:
+		from.erase("x")
+		return "erased"
+
+
+#> 4.3.2.2d 3.5.2.2b: `d.x op= v` writes to the key that it has found, also when that is gone by then
+#> call key_kept()
+#>   { &"x": "<erased>" }
+#>   { &"x": "<erased>" }
+@reflect func key_kept() -> void:
+	var by_name: Dictionary[Variant, String] = {&"x": "<%s>"}
+	by_name.x %= Eraser.new(by_name)
+	print(by_name)
+	var by_index: Dictionary[Variant, String] = {&"x": "<%s>"}
+	by_index["x"] %= Eraser.new(by_index)
+	print(by_index)

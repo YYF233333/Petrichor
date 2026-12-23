@@ -144,7 +144,7 @@ signal hidden()
 func deferred() -> void:
 	add.call_deferred(1, 2)
 	add.call_deferred(1, "b")  #! mismatch at `"b"`
-	var sum: int = add.call_deferred(1, 2)  #! mismatch at `add.call_deferred(1, 2)`
+	var sum: int = add.call_deferred(1, 2)  #! no_value at `add.call_deferred(1, 2)`
 
 async func waits() -> void:
 	pass

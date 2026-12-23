@@ -186,3 +186,37 @@ class Broken:
 #>   ! StaticFailed at `Broken.first`
 @reflect func fails() -> void:
 	print("not reached ", Broken.first)
+
+
+class Around:
+	static var total: int = show("Around total", 5)
+
+	static func _static_init() -> void:
+		print("Around set up")
+
+	class Within:
+		static func read() -> int:
+			return total
+
+		static func write() -> void:
+			total = show("written", 9)
+			print(total)
+
+
+#> 5.2.1a2: a class that uses a static variable of the class around it sets that one up
+#> call read_within()
+#>   Around total
+#>   Around set up
+#>   5
+@reflect func read_within() -> void:
+	print(Around.Within.read())
+
+
+#> 5.2.1a2: and does so before it writes to it
+#> call write_within()
+#>   written
+#>   Around total
+#>   Around set up
+#>   9
+@reflect func write_within() -> void:
+	Around.Within.write()

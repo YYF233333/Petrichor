@@ -27,7 +27,6 @@
 2.6.1f1 names a type; its rules are elsewhere
 2.6.1f2 names a type; its rules are elsewhere
 2.6.1f3 names a type; its rules are elsewhere
-2.6.1f4 names types; their rules are elsewhere
 2.6.1g1 names types; their rules are elsewhere
 2.6.1g2 names types; their rules are elsewhere
 2.6.1g3 names types; their rules are elsewhere
