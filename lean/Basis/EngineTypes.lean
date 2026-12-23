@@ -77,6 +77,14 @@ asked StaticByObject : (statics ++ "static func f():\n\tvar c: C = D.new()\n\tre
 asked StaticFitsResult : (over "static func m() -> int: return 1" "static func m() -> String: return \"\"") => "refused"
 asked StaticFitsParams : (over "static func m(x: int): pass" "static func m(): pass") => "refused"
 asked StaticVariant : "class C:\n\tstatic func m(x: int) -> Variant: return x\nclass D extends C:\n\tstatic func m(x: Variant) -> int: return 7\nstatic func f():\n\tvar c: C = D.new()\n\treturn c.m(3)\n" => "7"
+/-- In a closure Godot goes by the class that it is written in, unless the closure has something else of the object in it. -/
+asked StaticInClosure : (statics.replace "\tfunc by_name(" "\tvar k := 1\n\tfunc bare():\n\t\tvar g := func(): return make()\n\t\treturn g.call()\n\tfunc beside():\n\t\tvar g := func(): return [make(), k]\n\t\treturn g.call()\n\tfunc by_name(" ++ "static func f(): return [D.new().bare(), D.new().beside()]\n") => "[\"C\", [\"D\", 1]]"
+/-- A static function taken as a value from an object, and called where the object is gone. -/
+asked StaticAsValue : (statics ++ "static func g(c: C) -> Callable: return c.make\nstatic func f(): return [g(D.new()).call(), g(C.new()).call()]\n") => "[\"D\", \"C\"]"
+asked StaticOfFreed : "class C extends Node:\n\tstatic func make(): return 1\nstatic func f():\n\tvar c := C.new()\n\tc.free()\n\treturn c.make()\n" => "fails"
+/-- From an object `super` finds a static function above as well. -/
+asked SuperToStatic : (statics ++ "class E extends C:\n\tstatic func make(): return \"E\"\n\tfunc up(): return super.make()\nstatic func f(): return E.new().up()\n") => "C"
+asked SuperNoInstance : "class C:\n\tfunc m(): return 1\nclass D extends C:\n\tstatic func n(): return super.m()\n" => "refused"
 asked StaticByInstance : (over "static func m(): pass" "func m(): pass") => "refused"
 asked OverByStatic : (over "func m(): pass" "static func m(): pass") => "refused"
 asked OverField : (over "var x := 1" "var x := 2") => "refused"

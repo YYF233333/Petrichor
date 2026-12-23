@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint cc1ba48801fb. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 84bea5a9a679. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 14908b6e29f3 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。恰好以两个井号  ##  起头的注释可作为紧邻下一项声明
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -168,7 +168,7 @@
 2.1.4.2b f74485552dc8 带载荷枚举名不生成运行时字典值表（不可作为普通运行期值读取）。两类枚举（含引擎原生枚举）都可以经无显式类型标注的  co
 2.2.1 3a6f27758956 名称唯一性与禁止重载  ：同一类/结构体/接口同一层级的成员名（字段、方法、常量、信号、嵌套类型、匿名枚举项）必须唯一。
 2.2.2 594faf78d22f 继承成员与构造/静态初始化入口约束  ：
-2.2.2a 89f21d4b9acd 除覆盖（Override）基类可覆盖实例方法，以及各层各自独立的构造入口  _init 、静态初始化入口  _stati
+2.2.2a 3ea362920ed2 除覆盖（Override）基类的实例方法和静态方法（§2.6.3），以及各层各自独立的构造入口  _init 、静态初始 | static functions left the list of what may not be declared again; ch2/override.pet has them
 2.2.2b 5b51f6ae0bd9 _init  必须声明为非  static 、同步（非  async ）、非  @abstract  且返回  void
 2.2.3 6e2b54034e4f 变量修饰与默认初值  ：
 2.2.3a d9503239dce3 类型默认值表（未写初始化式且未标  @late  /  @onready  时采用）：   类型   类型默认值
@@ -200,7 +200,7 @@
 2.3.5a3 6e6cc93a0e2a 在值位置求值为对应的  Script  资源对象。
 2.3.5b 4e45d4a50ac6 引擎原生类名（如  Node 、 Vector2 ）可作类型、构造前缀  Node.new()  或静态成员前缀，但
 2.3.5c a9dc060ca174 与引擎类或脚本同名的工程 Autoload 单例在值位置求值为当前登记的单例实例对象，在类型位置指代该单例对应的类。
-2.3.5d bf8af77df088 通过值表达式限定静态成员（如  expr.STATIC_CONST  或  expr.static_func() ）合法
+2.3.5d 96d3d7c719c8 通过值表达式限定静态成员（如  expr.STATIC_CONST  或  expr.static_func() ）合法 | says now by which class a static function behind a value is found; the cases here have none declared twice
 2.3.6 6261189a2222 类型参数的作用域  （类型参数表见 §2.7.1）：
 2.3.6a 06e0ad832d38 类型参数在所属声明的整个范围内可见，包括同一张参数表的全部约束、基类与接口、签名、成员（含静态成员）、嵌套声明，以及归属
 2.3.6b 464cd6144508 同一张参数表内的约束可以互相引用，不看先后，如  [T: Comparable[T]] 、 [K, V: Source[
@@ -280,13 +280,14 @@
 2.6.3.1c f5c7ba49f3c3 参数逆变、结果协变（仅限保值上转  ⊑ ）  ：对  G  允许的每个参数位置  i （含固定前缀及双方均进入变长尾后的
 2.6.3.1d 0f50486e2fd2 泛型方法覆盖  ：若方法自身带类型参数，实现  F  与承诺  G  的方法类型参数个数必须相同；按绑定序号对齐为同一组
 2.6.3.2 c3cdf906a2f0 类方法覆盖规则  ：
-2.6.3.2a 2c098bfb2d11 仅实例方法（以及引擎虚函数）可按同名覆盖基类实例方法；静态方法、字段、属性、信号及引擎非虚原生方法均不可同名覆盖。
+2.6.3.2a 3b5be8ee0e14 实例方法（以及引擎虚函数）可按同名覆盖基类的实例方法，静态方法可按同名覆盖基类的静态方法，两种不能互相覆盖。字段、属性、 | ch2/override.pet worked out anew: a static function below one of its name
 2.6.3.2b 9431a6408327 若同一方法同时覆盖基类方法并承担一个或多个接口义务，其签名必须逐一满足全部被覆盖与被实现的契约。
 2.6.3.2c d88bd2115e29 覆盖引擎虚函数时，还必须为同步函数、能接收宿主传入的完整参数域并交出符合宿主协议的返回类型。例如  _iter_get(
 2.6.3.2d b86a51998463 宿主看到同一个值的赋值  ：方法覆盖方法、实现接口方法或充当具名访问器时，第 1 点中每个  P_G(i) ⊑ P_F( | new: a Variant, a number or a bare container stands for what the host sees as the same; ch2/override.pet and ch2/stands.pet
+2.6.3.2e ac1e1854fde3 静态方法的选取  ：写在类名后面时按这个类选取，如  C.make() 。写在值后面时按对象的实际类选取，如  c.ma | new: ch2/stands.pet, worked out from the text and the same in GDScript, but for the closure
 2.6.3.3 5048e79c40d7 基类直接调用（ super ）  ：
-2.6.3.3a 35fb946be218 super  仅允许在类的实例上下文（实例方法、内联实例访问器、 _init  及其内嵌闭包）中以直接调用形式  sup
-2.6.3.3b 5ed4d0422a2a 查找起点静态固定在  书写该调用的外围方法所在类的直接基类  ，沿继承链向上选取最近的同名实例方法（基类  _init
+2.6.3.3a cec4079e2cb4 super  仅允许在类的方法（实例方法、静态方法、内联访问器、 _init  及其内嵌闭包）中以直接调用形式  sup | ch2/override.pet and ch2/stands.pet worked out anew for static functions; the others have super in an object
+2.6.3.3b 4e3a7e1b21e0 查找起点静态固定在  书写该调用的外围方法所在类的直接基类  ，沿继承链向上选取最近的同名方法，静态方法中只能选取静态方 | ch2/override.pet: from an object super finds a static function too; the others stay
 2.6.3.3c cc1f631609f6 运行期以当前同一接收者  self  及原绑定直接进入所选基类实现（即使由更深层子类分派进入，该处  super  的查
 2.6.3.4 2d8de1623f66 接口属性与信号履约  ：
 2.6.3.4a f164ee9c18e2 类实现接口成员必须依靠  公开（ pub ）实例成员  （可来自本类声明、基类继承或引擎原生基类已有的公开成员）。
@@ -724,7 +725,7 @@
 5.2.1a 35246d15db95 触发静态初始化的操作（及精确插入时点）  ：
 5.2.1a1 ba54b9fce657 创建真实脚本实例  （ C.new 、构造函数值调用、宿主挂载真实例）：目标为实际待创建的类  C ；在显式实参与具名配
 5.2.1a2 c06f5176f08d 读写静态变量，或主动读取需运行时数据的类常量（§3.6.3）  ：目标为  声明该静态成员的类  （经子类名  Sub.
-5.2.1a3 c0e0f6a8ed33 调用静态方法（含经静态方法值调用）  ：目标为  声明该静态方法的类  ；在全部显式实参与  bind  尾参求完之后、
+5.2.1a3 b2d08e785dd8 调用静态方法（含经静态方法值调用）  ：目标为  声明该静态方法的类  （按对象选取时，是选出的那个方法）；在全部显式实 | says which function counts where the object decides; no case here has two
 5.2.1b e81874be8d21 不触发静态初始化的操作  ：仅在类型/ is / as  位置提及类名；获取  Script  资源（ preload
 5.2.2 c904e35b7480 独立同步范围  I 、重入与多线程竞争 每个具体类状态维护四态机： Cold （未开始）→  Running(τ, I)
 5.2.2.1 f9cf97574264 独立同步范围  I （防触发者取消打断）  ：

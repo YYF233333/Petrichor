@@ -191,14 +191,26 @@ class NotGeneric extends Base:
 	func same(x: A) -> A: return x  #! override at `same`
 
 
-#> 2.6.3.2a 2.2.2: only a method that belongs to an instance can be declared again
+#> 2.6.3.2a 2.2.2: only a method can be declared again, a static one by a static one
 class Again extends Base:
 	var field := 2  #! inherited at `field`
 	const LIMIT := 2  #! inherited at `LIMIT`
 	signal fired()  #! inherited at `fired`
-	static func fixed() -> int: return 2  #! inherited at `fixed`
+	static func fixed() -> int: return 2
 	var gives: B?  #! inherited at `gives`
 	static func count(a: int) -> void: pass  #! inherited at `count`
+
+class AgainForInstance extends Base:
+	func fixed() -> int: return 2  #! inherited at `fixed`
+
+class AgainWider extends Base:
+	static func fixed(n: int = 0) -> int: return n
+
+class AgainOther extends Base:
+	static func fixed() -> String: return ""  #! override at `fixed`
+
+class AgainFewer extends AgainWider:
+	static func fixed() -> int: return 1  #! override at `fixed`
 
 class AgainOfEngine extends Node:
 	func get_child_count() -> int: return 0  #! inherited at `get_child_count`
@@ -281,8 +293,9 @@ class Supers extends Base:
 		super(x)  #! no_member at `super`
 		super.gives()
 
-	static func at_class() -> void:
-		super.nothing()  #! no_self at `super`
+	static func at_class() -> int:
+		super.nothing()  #! no_self at `super.nothing`
+		return super.fixed()
 
 
 class Many:
@@ -301,7 +314,7 @@ func takes_rest() -> void:
 	many.takes(1, 2, 3)
 
 
-#> 2.6.3.3b: `super.m()` enters a method with a body of an object, which one of the engine's hooks has not
+#> 2.6.3.3b: `super.m()` enters a method with a body, which one of the engine's hooks has not
 class Ready extends Node:
 	func _ready() -> void:
 		super._ready()  #! no_body at `super._ready()`
@@ -312,4 +325,4 @@ class Counted:
 
 class MoreCounted extends Counted:
 	func number_of_both() -> int:
-		return super.fixed_number()  #! no_member at `fixed_number`
+		return super.fixed_number()

@@ -163,9 +163,10 @@ clause "2.6.3.1d" "0f50486e2fd2"
 clause "2.6.3.2" "c3cdf906a2f0"
 | "**类方法覆盖规则**" : names
 
-clause "2.6.3.2a" "2c098bfb2d11"
-| "仅实例方法" : fact OverByStatic
-| "静态方法、" : contradicts "principle 4.231: GDScript takes a static function of the same name in the class below (OverStatic), and no principle asks for the difference. `class C: static func make(): pass`, `class D extends C: static func make(): pass`"
+clause "2.6.3.2a" "3b5be8ee0e14"
+| "实例方法（以及" : fact OverParamUp OverOwnDefault
+| "静态方法可按同名" : fact StaticByClass StaticFitsResult StaticFitsParams StaticVariant
+| "两种不能互相覆盖" : fact OverByStatic StaticByInstance
 | "字段、属性、信号" : fact OverField OverSignal
 | "及引擎非虚原生方法" : fact OverNative
 
@@ -190,18 +191,28 @@ clause "2.6.3.2d" "b86a51998463"
 | "经 `G` 调用时" : fact OverParamVariant OverResultVariant OverEnum OverArray OverHook
 | "所以 `Task[int]`" : principle "7.13" "said there of `Task[int]` and `Task[float]`"
 
+clause "2.6.3.2e" "ac1e1854fde3"
+| "**静态方法的选取**" : fact StaticByClass
+| "写在值后面时" : fact StaticByObject
+| "取作函数值也一样" : fact StaticAsValue
+| "对象须有效" : fact StaticOfFreed
+| "里的裸名等同 `self.make()`" : fact StaticByObject
+| "（含其中的闭包）" : worded "in a closure, go by the class that it is written in" "class C:\n\tstatic func make() -> int: return 1\n\tfunc later() -> func() -> int:\n\t\treturn func(): return make()" unlike StaticInClosure
+| "静态方法里的裸名" : fact StaticByClass
+
 clause "2.6.3.3" "5048e79c40d7"
 | "**基类直接调用" : names
 
-clause "2.6.3.3a" "35fb946be218"
+clause "2.6.3.3a" "cec4079e2cb4"
 | "`super` 仅允许" : fact SuperBySource SuperInLambda
-| "静态上下文与" : contradicts "principle 4.231: GDScript takes `super.m()` in a static function (SuperInStatic). It goes with the static functions of 2.6.3.2a: where none may have the name of one above, `super` has nothing to tell apart. `class D extends C: static func n(): return super.m()`"
+| "静态方法、内联访问器" : fact SuperInStatic
 | "`struct` 方法内禁用" : principle "4.21" "a struct has no base, so there is nothing that it could mean"
 | "且**禁止将 `super`" : fact SuperNoValue SuperNoField
 
-clause "2.6.3.3b" "5ed4d0422a2a"
+clause "2.6.3.3b" "4e3a7e1b21e0"
 | "查找起点静态固定" : fact SuperBySource
-| "沿继承链向上" : fact SuperBySource
+| "沿继承链向上" : fact SuperBySource SuperToStatic
+| "静态方法中只能" : fact SuperNoInstance
 | "（基类 `_init`" : unreasoned "GDScript takes `super._init()` in any method (SuperInit). That an object is not initialized twice is said nowhere as a principle. `func reset(): super._init()`"
 | "核验当前位置的" : principle "7.231" "`pub` holds for what stands in the source"
 | "目标若为无函数体" : fact SuperHook SuperAbstract

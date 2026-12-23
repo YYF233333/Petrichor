@@ -77,3 +77,72 @@ class Loose extends Store:
 	var s: Store = Loose.new()
 	var t: Task[Variant] = s.later()
 	print(await t)
+
+
+class Kind:
+	var made: String = make()
+	static func make() -> String: return "Kind"
+	static func by_class() -> String: return make()
+	func by_self() -> String: return self.make()
+	func by_name() -> String: return make()
+	func in_closure() -> String:
+		var f := func() -> String: return make()
+		return f.call()
+	func as_value() -> String:
+		var f := make
+		return f.call()
+
+class Lower extends Kind:
+	static func make() -> String: return "Lower"
+	static func above() -> String: return super.make()
+	func both() -> String: return super.make() + make()
+
+class Lowest extends Lower:
+	static func make() -> String: return "Lowest of " + super()
+
+
+#> 2.6.3.2e: behind a class, and by a bare name in a static function, that class says which one runs
+#> call by_class()
+#>   Kind
+#>   Lower
+#>   Lowest of Lower
+#>   Kind
+@reflect func by_class() -> void:
+	print(Kind.make())
+	print(Lower.make())
+	print(Lowest.make())
+	print(Lowest.by_class())
+
+
+#> 2.6.3.2e: behind a value, and by a bare name in an object, the class of the object says it
+#> call by_object()
+#>   Lower
+#>   Lower
+#>   Lower
+#>   Lower
+#>   Lower
+#>   Lower
+#>   Lower
+#>   Kind
+@reflect func by_object() -> void:
+	var k: Kind = Lower.new()
+	print(k.make())
+	print(k.by_self())
+	print(k.by_name())
+	print(k.in_closure())
+	print(k.as_value())
+	print(k.made)
+	var f := k.make
+	print(f.call())
+	print(Kind.new().by_name())
+
+
+#> 2.6.3.3a 2.6.3.3b: `super` goes to the class above the one that it is written in, also in a static function
+#> call above()
+#>   Kind
+#>   Kind
+#>   KindLowest of Lower
+@reflect func above() -> void:
+	print(Lower.above())
+	print(Lowest.above())
+	print(Lowest.new().both())
