@@ -383,7 +383,7 @@ void Lines::check_indentation() {
 		indent_char_ = indentation[0];
 	}
 	if (indentation.find_first_not_of(indent_char_) != std::string_view::npos) {
-		error(blanks, "Indentation mixes tabs and spaces.", code::INDENT);
+		error(blanks, indent_char_ == '\t' ? "This file is indented with tabs, and this line has spaces." : "This file is indented with spaces, and this line has tabs.", code::INDENT);
 	}
 }
 
@@ -391,7 +391,7 @@ bool Lines::check_misaligned() {
 	if (!ended_deeper_ && width_ >= layers_.back().width) {
 		return false;
 	}
-	error(indentation_before(tokens_, cursor_), "Indentation does not match any outer block.", code::INDENT);
+	error(indentation_before(tokens_, cursor_), "The indentation of this line matches no block before it.", code::INDENT);
 	return true;
 }
 

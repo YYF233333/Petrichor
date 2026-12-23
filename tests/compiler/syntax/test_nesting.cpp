@@ -111,7 +111,7 @@ const std::vector<std::pair<const char *, Nesting (*)(int)>> &nestings() {
 }
 
 std::string message() {
-	return "Code nested more than 256 levels deep would overflow the compiler's stack; split it up, as into variables or functions.";
+	return "This is nested more than 256 levels deep. Move a part of it into a variable or a function.";
 }
 
 std::string position(const std::string &p_source, size_t p_offset) {

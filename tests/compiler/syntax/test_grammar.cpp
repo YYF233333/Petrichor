@@ -65,15 +65,16 @@ TEST_CASE("lines continue over blank and comment lines, which have no indentatio
 			// Inside brackets it does nothing.
 			{ "var a := f(1 + \\\n\t2, \\\n\n  # note\n3 \\\n)\n", "VarDecl:a{INFERRED}(Initializer=PostfixChain(f CallLink(BinaryChain(1 + 2) 3)))" },
 			{ "var a := 1 \\\n\n# note\n", "1:12: expected: \"\\\" joins the next line to this one, and there is none.\n" },
-			{ "func f():\n\tpass\nfunc g():\n  pass\n", "4:1: indent: Indentation mixes tabs and spaces.\n" },
+			{ "var a := 1 + \\\n", "1:14: expected: \"\\\" joins the next line to this one, and there is none.\n" },
+			{ "func f():\n\tpass\nfunc g():\n  pass\n", "4:1: indent: This file is indented with tabs, and this line has spaces.\n" },
 			// Of every line that is a block's, the branches of its statements too.
-			{ "func f():\n\tif a:\n\t\tpass\n else:\n\t\tpass\n", "4:1: indent: Indentation mixes tabs and spaces.\n" },
-			{ "func f():\n\tg(func(): if a:\n\t\tpass\n else: pass)\n", "4:1: indent: Indentation mixes tabs and spaces.\n" },
-			{ "class A:\n\tvar a = func():\n\t\tpass\n : get=f\n", "4:1: indent: Indentation mixes tabs and spaces.\n" },
-			{ "class A:\n\tenum B\n {C}\n", "3:1: indent: Indentation mixes tabs and spaces.\n" },
+			{ "func f():\n\tif a:\n\t\tpass\n else:\n\t\tpass\n", "4:1: indent: This file is indented with tabs, and this line has spaces.\n" },
+			{ "func f():\n\tg(func(): if a:\n\t\tpass\n else: pass)\n", "4:1: indent: This file is indented with tabs, and this line has spaces.\n" },
+			{ "class A:\n\tvar a = func():\n\t\tpass\n : get=f\n", "4:1: indent: This file is indented with tabs, and this line has spaces.\n" },
+			{ "class A:\n\tenum B\n {C}\n", "3:1: indent: This file is indented with tabs, and this line has spaces.\n" },
 			{ "func f():\n\tg((func():\n\t\tpass\n .h()))\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink(Paren(PostfixChain(Lambda:-(Params=List Body=Block(PassStmt)) .h CallLink)))))))" },
-			{ "func f():\n \tpass\n", "2:1: indent: Indentation mixes tabs and spaces.\n" },
-			{ "var a := \"\xC3\xA9\" # \xE2\x82\nvar b\xFF := 1\n", "1:16: encoding: The file is not UTF-8 text here.\n" },
+			{ "func f():\n \tpass\n", "2:1: indent: This file is indented with spaces, and this line has tabs.\n" },
+			{ "var a := \"\xC3\xA9\" # \xE2\x82\nvar b\xFF := 1\n", "1:16: encoding: This is not UTF-8. Save the file as UTF-8.\n" },
 	});
 }
 
@@ -97,7 +98,7 @@ TEST_CASE("semicolons separate statements, of which only the last may be compoun
 
 // 01 §1.2 item 3: the branch goes to the only `if` that can take it.
 TEST_CASE("an elif or else after a body on one line that ends in an if") {
-	const std::string either = " could belong to either \"if\" before it; write the one-line body as an indented block.\n";
+	const std::string either = " could belong to either \"if\" before it. Write the one-line body as an indented block.\n";
 	check_members({
 			{ "func f():\n\tif a: b()\n\telse: if c: d()\n\telif e: g()\n\telse: h()\n", "FuncDecl:f(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(ExprStmt(PostfixChain(b CallLink)))) ElseBranch(Block(IfStmt(IfBranch(Condition=c Body=Block(ExprStmt(PostfixChain(d CallLink)))) IfBranch(Condition=e Body=Block(ExprStmt(PostfixChain(g CallLink)))) ElseBranch(Block(ExprStmt(PostfixChain(h CallLink))))))))))" },
 			{ "func f():\n\tif a:\n\t\tb()\n\telse: if c:\n\t\td()\n\telse:\n\t\te()\n", "FuncDecl:f(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(ExprStmt(PostfixChain(b CallLink)))) ElseBranch(Block(IfStmt(IfBranch(Condition=c Body=Block(ExprStmt(PostfixChain(d CallLink)))) ElseBranch(Block(ExprStmt(PostfixChain(e CallLink))))))))))" },
@@ -138,9 +139,9 @@ TEST_CASE("a lambda ends with its line, its block, or the comma or bracket after
 	check_values({
 			{ "[func(): return 1, func(): pass; return 2]", "ArrayLiteral(Lambda:-(Params=List Body=Block(ReturnStmt(1))) Lambda:-(Params=List Body=Block(PassStmt ReturnStmt(2))))" },
 			{ "f(func(): return g(1,\n\t\t2))", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(ReturnStmt(PostfixChain(g CallLink(1 2)))))))" },
-			{ "[func(): return $A/\n\tB]", "2:20: expected: Expected an expression, found line break.\n" },
-			{ "[func(): return 1 +\n\t2]", "2:20: expected: Expected an expression, found line break.\n" },
-			{ "[func(): if a:\nb()]", "2:14: expected: Expected an indented block, found identifier.\n" },
+			{ "[func(): return $A/\n\tB]", "2:20: expected: Expected an expression, found the end of the line.\n" },
+			{ "[func(): return 1 +\n\t2]", "2:20: expected: Expected an expression, found the end of the line.\n" },
+			{ "[func(): if a:\nb()]", "2:14: expected: The next line has to be indented.\n" },
 			// The line ends the lambda, and the array has another value.
 			{ "[func(): return 1\n\t, 2]", "ArrayLiteral(Lambda:-(Params=List Body=Block(ReturnStmt(1))) 2)" },
 			{ "f(func():\n\t\tpass\n, 2)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(PassStmt)) 2))" },
@@ -151,9 +152,9 @@ TEST_CASE("a lambda ends with its line, its block, or the comma or bracket after
 			{ "f(\n\t\tfunc():\n\t\t\tpass\n\t, 2)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(PassStmt)) 2))" },
 			{ "f(\n\t\tfunc():\n\t\t\tif a:\n\t\t\t\tpass\n\t\t)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(PassStmt)))))))" },
 			{ "f(\n\t\tfunc():\n\tpass)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(PassStmt))))" },
-			{ "f(func():\n, 2)", "2:9: expected: Expected an indented block, found \",\".\n" },
+			{ "f(func():\n, 2)", "2:9: expected: The next line has to be indented.\n" },
 			{ "f(func():\n\tmatch a:\n\t\t1: g(func():\n\t\t\tpass), 3)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(MatchStmt(Subject=a Branches=List(MatchBranch(Patterns=List(ValuePattern(1)) Body=Block(ExprStmt(PostfixChain(g CallLink(Lambda:-(Params=List Body=Block(PassStmt))))))))))) 3))" },
-			{ "f(func():\n\t\tpass\n\tpass)", "4:1: indent: Indentation does not match any outer block.\n" },
+			{ "f(func():\n\t\tpass\n\tpass)", "4:1: indent: The indentation of this line matches no block before it.\n" },
 			// Also in a block of the lambda's block.
 			{ "f(func():\n\t\tif a:\n\t\t\tg(), 2)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(IfStmt(IfBranch(Condition=a Body=Block(ExprStmt(PostfixChain(g CallLink))))))) 2))" },
 			{ "f(func():\n\t\twhile a:\n\t\t\tif b: g(), 2)", "PostfixChain(f CallLink(Lambda:-(Params=List Body=Block(WhileStmt(Condition=a Body=Block(IfStmt(IfBranch(Condition=b Body=Block(ExprStmt(PostfixChain(g CallLink))))))))) 2))" },
@@ -186,7 +187,7 @@ TEST_CASE("the block of a lambda ends before a line of the block around, and bra
 			{ "var x = [func():\n return 1\nif c else f]\n", "VarDecl:x(Initializer=ArrayLiteral(TernaryChain(Lambda:-(Params=List Body=Block(ReturnStmt(1))) c f)))" },
 			{ "var x = [func(): return 1\nif c else f]\n", "VarDecl:x(Initializer=ArrayLiteral(TernaryChain(Lambda:-(Params=List Body=Block(ReturnStmt(1))) c f)))" },
 			{ "var x=f(func(a=func():\n pass\n pass):pass)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List(Param:a(Default=Lambda:-(Params=List Body=Block(PassStmt PassStmt)))) Body=Block(PassStmt)))))" },
-			{ "var x=f(func(a=func():\npass):pass)\n", "1:22: expected: Expected an indented block, found \"pass\".\n" },
+			{ "var x=f(func(a=func():\npass):pass)\n", "1:22: expected: The next line has to be indented.\n" },
 			// A comma at the start of a line ends it too, at whatever depth it stands.
 			{ "var x=f(\n\tfunc(n):\n\t\treturn n\n\t,\n\t5\n)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List(Param:n) Body=Block(ReturnStmt(n))) 5)))" },
 			{ "var x=f(\n\tfunc(n):\n\t\treturn n\n\t\t\t,\n\t5\n)\n", "VarDecl:x(Initializer=PostfixChain(f CallLink(Lambda:-(Params=List(Param:n) Body=Block(ReturnStmt(n))) 5)))" },
@@ -225,21 +226,21 @@ TEST_CASE("the words of the grammar that are names elsewhere") {
 			{ "func f():\n\tmatch (x):\n\t\t_: pass\n", "FuncDecl:f(Params=List Body=Block(MatchStmt(Subject=Paren(x) Branches=List(MatchBranch(Patterns=List(WildcardPattern) Body=Block(PassStmt))))))" },
 			{ "func f():\n\tmatch [a, b]:\n\t\t_: pass\n", "FuncDecl:f(Params=List Body=Block(MatchStmt(Subject=ArrayLiteral(a b) Branches=List(MatchBranch(Patterns=List(WildcardPattern) Body=Block(PassStmt))))))" },
 			{ "func f():\n\tmatch -x:\n\t\t_: pass\n", "FuncDecl:f(Params=List Body=Block(MatchStmt(Subject=Unary:-(x) Branches=List(MatchBranch(Patterns=List(WildcardPattern) Body=Block(PassStmt))))))" },
-			{ "func f():\n\tmatch x\n", "2:9: expected: Expected \":\", found line break.\n" },
+			{ "func f():\n\tmatch x\n", "2:9: expected: Expected \":\", found the end of the line.\n" },
 			// The lambda's own name is a bare name in its body.
-			{ "var f = func None(): pass\n", "1:14: misplaced: None cannot be a function name: a bare None is always the empty Option.\n" },
+			{ "var f = func None(): pass\n", "1:14: misplaced: \"None\" is the empty value, like null, so it cannot be a name.\n" },
 	});
 }
 
 TEST_CASE("an underscore in a number stands between two of its digits") {
 	check_values({
-			{ "1_000 + 0x_F", "2:11: number: A \"_\" in a number stands between two digits.\n" },
-			{ "1__0", "2:2: number: A \"_\" in a number stands between two digits.\n" },
-			{ "1_", "2:2: number: A \"_\" in a number stands between two digits.\n" },
-			{ "0b1_", "2:4: number: A \"_\" in a number stands between two digits.\n" },
-			{ "1_.5", "2:2: number: A \"_\" in a number stands between two digits.\n" },
-			{ "1._5", "2:3: number: A \"_\" in a number stands between two digits.\n" },
-			{ "1_e5", "2:2: number: A \"_\" in a number stands between two digits.\n" },
+			{ "1_000 + 0x_F", "2:11: number: In a number, \"_\" can only stand between two digits.\n" },
+			{ "1__0", "2:2: number: In a number, \"_\" can only stand between two digits.\n" },
+			{ "1_", "2:2: number: In a number, \"_\" can only stand between two digits.\n" },
+			{ "0b1_", "2:4: number: In a number, \"_\" can only stand between two digits.\n" },
+			{ "1_.5", "2:2: number: In a number, \"_\" can only stand between two digits.\n" },
+			{ "1._5", "2:3: number: In a number, \"_\" can only stand between two digits.\n" },
+			{ "1_e5", "2:2: number: In a number, \"_\" can only stand between two digits.\n" },
 			{ "[1_0, 0xF_f, 0b1_0, 1_0.2_5e1_0]", "ArrayLiteral(10 255 2 102500000000.000000)" },
 	});
 }
@@ -258,7 +259,7 @@ TEST_CASE("the head of a file") {
 			{ "implements I\nextends B\n", "2:1: misplaced: \"extends\" comes before \"implements\".\n" },
 			{ "implements I extends B\n", "1:14: misplaced: \"extends\" comes before \"implements\".\n" },
 			{ "class_name A\nclass_name B\n", "2:1: twice: The class already has a name.\n" },
-			{ "pass\nextends B\n", "2:1: misplaced: \"extends\" belongs to the class header, before the members.\n" },
+			{ "pass\nextends B\n", "2:1: misplaced: \"extends\" comes before the variables and functions of the class.\n" },
 	});
 }
 
@@ -269,8 +270,8 @@ TEST_CASE("the head of an inner class") {
 			{ "class X:\n\textends Y\n\timplements I\n", "ClassDecl:X(Body=Block(ExtendsClause(Y) ImplementsClause(I)))" },
 			{ "class X implements I extends Y:\n\tpass\n", "1:22: misplaced: \"extends\" comes before \"implements\".\n" },
 			{ "class X:\n\timplements I\n\textends Y\n", "3:2: misplaced: \"extends\" comes before \"implements\".\n" },
-			{ "class X extends Y: pass\n", "1:20: expected: Expected a line break, found \"pass\".\n" },
-			{ "struct X: pass\n", "1:11: expected: Expected a line break, found \"pass\".\n" },
+			{ "class X extends Y: pass\n", "1:20: expected: Expected the end of the line, found \"pass\".\n" },
+			{ "struct X: pass\n", "1:11: expected: The body of a struct begins on the next line.\n" },
 	});
 }
 
@@ -299,12 +300,12 @@ TEST_CASE("any member takes annotations, and directives stand alone") {
 			{ "@reflect func f(): pass\n", "FuncDecl:f(Annotations=List(Annotation:reflect) Params=List Body=Block(PassStmt))" },
 			{ "@warning_ignore(\"x\") const A := 1\n@warning_ignore(\"x\",)\nstruct S:\n\tpass\n", "ConstDecl:A{INFERRED}(Annotations=List(Annotation:warning_ignore{PARENS}(\"x\")) Initializer=1) StructDecl:S(Annotations=List(Annotation:warning_ignore{PARENS}(\"x\")) Body=Block(PassStmt))" },
 			{ "var a := 1\n@export_group(\"x\", \"y\")\n@warning_ignore_start(\"x\")\nvar b := 1\n", "VarDecl:a{INFERRED}(Initializer=1) Annotation:export_group{PARENS}(\"x\" \"y\") Annotation:warning_ignore_start{PARENS}(\"x\") VarDecl:b{INFERRED}(Initializer=1)" },
-			{ "@export_group\nvar b := 1\n", "1:14: expected: Expected \"(\", found line break.\n" },
-			{ "func f():\n\t@warning_ignore_start\n\tpass\n", "2:23: expected: Expected \"(\", found line break.\n" },
+			{ "@export_group\nvar b := 1\n", "1:14: expected: Expected \"(\", found the end of the line.\n" },
+			{ "func f():\n\t@warning_ignore_start\n\tpass\n", "2:23: expected: Expected \"(\", found the end of the line.\n" },
 			{ "func f():\n\t@warning_ignore(\"x\") pass\n\t@warning_ignore_restore(\"x\")\n", "FuncDecl:f(Params=List Body=Block(Annotation:warning_ignore{PARENS}(\"x\") PassStmt Annotation:warning_ignore_restore{PARENS}(\"x\")))" },
 			{ "func f():\n\tpass\n\t@warning_ignore(\"x\")\n", "3:3: expected: @warning_ignore is for the statement after it, and none follows.\n" },
-			{ "var a := 1\n@onready @export_group(\"x\") var b := 1\n", "2:2: misplaced: @onready stands before a declaration, not before @export_group.\n2:29: expected: Expected a line break, found \"var\".\n" },
-			{ "var a := 1\n@export\n", "3:1: expected: Expected a declaration, found end of file.\n" },
+			{ "var a := 1\n@onready @export_group(\"x\") var b := 1\n", "2:2: misplaced: @onready stands before a declaration, not before @export_group.\n2:29: expected: Expected the end of the line, found \"var\".\n" },
+			{ "var a := 1\n@export\n", "3:1: expected: Expected a declaration, found the end of the file.\n" },
 	});
 }
 
@@ -312,13 +313,13 @@ TEST_CASE("functions") {
 	check_members({
 			{ "func first[T: Node, U](items: Array[T], n := 1, ...rest: Array[U]) -> T?: return\n", "FuncDecl:first(TypeParams=List(TypeParam:T(Node) TypeParam:U) Params=List(Param:items(Type=Array[T]) Param:n{INFERRED}(Default=1) Param:rest{REST}(Type=Array[U])) Return=T? Body=Block(ReturnStmt))" },
 			{ "@abstract\nclass X:\n\t@abstract func f[T](a: T, b: int = ...) -> T\n", "ClassDecl:X(Annotations=List(Annotation:abstract) Body=Block(FuncDecl:f(Annotations=List(Annotation:abstract) TypeParams=List(TypeParam:T) Params=List(Param:a(Type=T) Param:b{ELIDED}(Type=int)) Return=T)))" },
-			{ "func f(a = 1, b): pass\n", "1:15: param_order: A parameter after one that may be left out needs a default value too.\n" },
-			{ "func f(...a, b): pass\n", "1:14: param_order: The rest parameter must be the last.\n" },
-			{ "func f(...a = []): pass\n", "1:13: misplaced: The rest parameter cannot have a default value.\n" },
-			{ "func f(a: int = ...): pass\n", "1:17: misplaced: `...` stands for a default value where a function has no body; write the default here.\n" },
-			{ "@abstract func f(a: int = 1)\n", "1:27: misplaced: Without a body, a parameter that may be left out is written `x: T = ...`.\n" },
-			{ "@abstract func f(a := ...)\n", "1:23: misplaced: `...` says nothing of the parameter's type; write `x: T = ...`.\n" },
-			{ "func f()\n", "1:9: expected: Expected \":\", found line break.\n" },
+			{ "func f(a = 1, b): pass\n", "1:15: param_order: A parameter before this one can be left out, so this one needs a default value too.\n" },
+			{ "func f(...a, b): pass\n", "1:14: param_order: The parameter with \"...\" takes all further arguments, so it has to be the last.\n" },
+			{ "func f(...a = []): pass\n", "1:13: misplaced: The parameter with \"...\" takes all further arguments, so it has no default value.\n" },
+			{ "func f(a: int = ...): pass\n", "1:17: misplaced: \"= ...\" is for functions without a body. Write the default value here.\n" },
+			{ "@abstract func f(a: int = 1)\n", "1:27: misplaced: A function without a body does not say the default value. Write \"= ...\" instead.\n" },
+			{ "@abstract func f(a := ...)\n", "1:23: misplaced: Write the type of the parameter, as in \"x: int = ...\".\n" },
+			{ "func f()\n", "1:9: expected: Expected \":\", found the end of the line.\n" },
 	});
 }
 
@@ -326,9 +327,9 @@ TEST_CASE("functions") {
 TEST_CASE("a function's body has a statement") {
 	check_members({
 			{ "func f():\n\t\"What f does.\"\n\tpass\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(\"What f does.\") PassStmt))" },
-			{ "func f():\n\t\"What f does.\"\n", "2:2: expected: This function has only a comment for its body; write `pass` when it does nothing.\n" },
-			{ "func f(): \"What f does.\"\n", "1:11: expected: This function has only a comment for its body; write `pass` when it does nothing.\n" },
-			{ "struct S:\n\tfunc f():\n\t\t@warning_ignore_start(\"x\")\n", "3:3: expected: This function has only a comment for its body; write `pass` when it does nothing.\n" },
+			{ "func f():\n\t\"What f does.\"\n", "2:2: expected: A function needs a statement. Write \"pass\" if it does nothing.\n" },
+			{ "func f(): \"What f does.\"\n", "1:11: expected: A function needs a statement. Write \"pass\" if it does nothing.\n" },
+			{ "struct S:\n\tfunc f():\n\t\t@warning_ignore_start(\"x\")\n", "3:3: expected: A function needs a statement. Write \"pass\" if it does nothing.\n" },
 	});
 }
 
@@ -341,8 +342,8 @@ TEST_CASE("type parameters stand after the names of types and functions") {
 			{ "func f[T: ]():\n\tpass\n", "1:11: expected: Expected a type name, found \"]\".\n" },
 			{ "func f[T: int?]():\n\tpass\n", "1:14: expected: Expected \"]\", found \"?\".\n" },
 			{ "func f[T: A & (B)]():\n\tpass\n", "1:15: expected: Expected a type name, found \"(\".\n" },
-			{ "func f[None]():\n\tpass\n", "1:8: misplaced: None cannot be a type parameter name: a bare None is always the empty Option.\n" },
-			{ "signal s[T](a: T)\n", "1:9: expected: Expected a line break, found \"[\".\n" },
+			{ "func f[None]():\n\tpass\n", "1:8: misplaced: \"None\" is the empty value, like null, so it cannot be a name.\n" },
+			{ "signal s[T](a: T)\n", "1:9: expected: Expected the end of the line, found \"[\".\n" },
 			{ "const C[T] := 1\n", "1:8: expected: Expected \"=\", found \"[\".\n" },
 			{ "enum [T] { A }\n", "1:6: expected: Expected \"{\", found \"[\".\n" },
 			{ "var f = func[T](a: T): pass\n", "1:13: expected: Expected \"(\", found \"[\".\n" },
@@ -355,10 +356,10 @@ TEST_CASE("the members of structs and interfaces") {
 					"StructDecl:S(Body=Block(Annotation:warning_ignore_start{PARENS}(\"x\") CommentString VarDecl:a(Annotations=List(Annotation:warning_ignore{PARENS}(\"x\")) Type=int Initializer=1) FuncDecl:f{STATIC ASYNC}(Annotations=List(Annotation:warning_ignore{PARENS}(\"x\")) TypeParams=List(TypeParam:T) Params=List(Param:a(Type=T)) Body=Block(PassStmt)) PassStmt Annotation:warning_ignore_restore{PARENS}(\"x\")))" },
 			{ "interface I:\n\t@warning_ignore_start(\"x\")\n\t@readonly @warning_ignore(\"x\")\n\tvar a: int\n\t@warning_ignore(\"x\") signal s(a: int)\n\t@warning_ignore(\"x\")\n\tasync func f[T](a: T, b: int = ..., ...c: Array) -> T\n\tpass\n",
 					"InterfaceDecl:I(Body=Block(Annotation:warning_ignore_start{PARENS}(\"x\") VarDecl:a(Annotations=List(Annotation:readonly Annotation:warning_ignore{PARENS}(\"x\")) Type=int) SignalDecl:s(Annotations=List(Annotation:warning_ignore{PARENS}(\"x\")) Params=List(Field:a(int))) FuncDecl:f{ASYNC}(Annotations=List(Annotation:warning_ignore{PARENS}(\"x\")) TypeParams=List(TypeParam:T) Params=List(Param:a(Type=T) Param:b{ELIDED}(Type=int) Param:c{REST}(Type=Array)) Return=T) PassStmt))" },
-			{ "struct S:\n\t@export_group(\"x\")\n\tvar a: int\n", "2:3: misplaced: @export_group stands among the members of a class.\n" },
-			{ "interface I:\n\t@export_group(\"x\")\n\tvar a: int\n", "2:3: misplaced: @export_group stands among the members of a class.\n" },
-			{ "interface I:\n\t\"What I is.\"\n", "2:2: expected: Expected a property, a signal or a method, found string.\n" },
-			{ "interface I:\n\tfunc f(a: int = 1)\n", "2:18: misplaced: Without a body, a parameter that may be left out is written `x: T = ...`.\n" },
+			{ "struct S:\n\t@export_group(\"x\")\n\tvar a: int\n", "2:3: misplaced: @export_group can only stand in a class.\n" },
+			{ "interface I:\n\t@export_group(\"x\")\n\tvar a: int\n", "2:3: misplaced: @export_group can only stand in a class.\n" },
+			{ "interface I:\n\t\"What I is.\"\n", "2:2: expected: Expected \"var\", \"signal\" or \"func\", found \"What I is.\".\n" },
+			{ "interface I:\n\tfunc f(a: int = 1)\n", "2:18: misplaced: A function without a body does not say the default value. Write \"= ...\" instead.\n" },
 	});
 }
 
@@ -366,8 +367,8 @@ TEST_CASE("types") {
 	check_members({
 			{ "var x: Cache[int, String,].in[func()].Entry??\n", "VarDecl:x(Type=Cache[int, String].in[FuncType(Params=List)].Entry?\?)" },
 			{ "var x: (func(int, String = ..., ...Array[int]) -> async func() -> int?)?\n", "VarDecl:x(Type=(FuncType(Params=List(FuncTypeParam(int) FuncTypeParam{ELIDED}(String) FuncTypeParam{REST}(Array[int])) Return=FuncType{ASYNC}(Params=List Return=int?)))?)" },
-			{ "var x: func(...Array, int)\n", "1:23: param_order: The rest parameter must be the last.\n" },
-			{ "var x: func(...Array = ...)\n", "1:22: misplaced: The rest parameter cannot have a default value.\n" },
+			{ "var x: func(...Array, int)\n", "1:23: param_order: The parameter with \"...\" takes all further arguments, so it has to be the last.\n" },
+			{ "var x: func(...Array = ...)\n", "1:22: misplaced: The parameter with \"...\" takes all further arguments, so it has no default value.\n" },
 			{ "var x: A[]\n", "1:10: expected: Expected a type name, found \"]\".\n" },
 			{ "var x: (A,)\n", "1:10: expected: Expected \")\", found \",\".\n" },
 	});
@@ -394,27 +395,27 @@ TEST_CASE("types and type arguments in expressions") {
 			{ "first[int,](x)", "PostfixChain(first TypeArgsLink(int) CallLink(x))" },
 			{ "Dictionary[String, int??].try_from(v)", "PostfixChain(Dictionary TypeArgsLink(String int?\?) .try_from CallLink(v))" },
 			{ "int??.try_from(v)", "PostfixChain(int TryLink TryLink .try_from CallLink(v))" },
-			{ "a[1, 2]", "2:3: expected: Expected a type name, found integer.\n" },
+			{ "a[1, 2]", "2:3: expected: Expected a type name, found \"1\".\n" },
 			{ "f()[1, 2]", "2:6: expected: Expected \"]\", found \",\".\n" },
 			// Only what may be type arguments comes before a call.
-			{ "a[0][1](x)", "2:8: expected: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
-			{ "f()[0](x)", "2:7: expected: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
-			{ "func(int) -> int", "2:17: expected: Expected \":\", found line break.\n" },
-			{ "(func())", "2:1: misplaced: A function type is no value; it stands before .try_from or among type arguments.\n" },
-			{ "[(func())?]", "2:2: misplaced: A function type is no value; it stands before .try_from or among type arguments.\n" },
-			{ "(func()).other()", "2:1: misplaced: A function type is no value; it stands before .try_from or among type arguments.\n" },
-			{ "f()[(func())]", "2:5: misplaced: A function type is no value; it stands before .try_from or among type arguments.\n" },
+			{ "a[0][1](x)", "2:8: expected: A function value is called with \".call(...)\".\n" },
+			{ "f()[0](x)", "2:7: expected: A function value is called with \".call(...)\".\n" },
+			{ "func(int) -> int", "2:17: expected: Expected \":\", found the end of the line.\n" },
+			{ "(func())", "2:1: misplaced: A function type is not a value. It can stand before \".try_from\" or among type arguments.\n" },
+			{ "[(func())?]", "2:2: misplaced: A function type is not a value. It can stand before \".try_from\" or among type arguments.\n" },
+			{ "(func()).other()", "2:1: misplaced: A function type is not a value. It can stand before \".try_from\" or among type arguments.\n" },
+			{ "f()[(func())]", "2:5: misplaced: A function type is not a value. It can stand before \".try_from\" or among type arguments.\n" },
 	});
 }
 
 TEST_CASE("arguments and dictionaries") {
 	check_values({
 			{ "f(1, a = 2,)", "PostfixChain(f CallLink(1 NamedArg:a(2)))" },
-			{ "f(a = 1, 2)", "2:10: param_order: An argument without a name comes before the named ones.\n" },
+			{ "f(a = 1, 2)", "2:10: param_order: An argument without a name comes before those with one.\n" },
 			{ "{a = 1, \"b c\" = 2,}", "DictLiteral(NamedEntry:\"a\"(1) NamedEntry:\"b c\"(2))" },
 			{ "{a: 1, \"b\": 2,}", "DictLiteral(DictEntry(Key=a Value=1) DictEntry(Key=\"b\" Value=2))" },
 			{ "{a = 1, b: 2}", "2:10: dict_style: A dictionary is written with \":\" or \"=\" after every key, not both.\n" },
-			{ "{&\"a\" = 1}", "2:2: expected: A key written with \"=\" is a name or a string, as in { key = value }.\n" },
+			{ "{&\"a\" = 1}", "2:2: expected: Before \"=\" stands a name or a string, as in \"{ key = value }\". Write \":\" after any other key.\n" },
 			{ "(1,)", "2:3: expected: Expected \")\", found \",\".\n" },
 	});
 }
@@ -442,19 +443,19 @@ TEST_CASE("variables, their accessors, and enums over lines") {
 			{ "var a: int:\n\tset = f,\n\tget:\n\t\treturn 1\n", "VarDecl:a(Type=int Accessors=AccessorList(NamedAccessor:f{SETTER} GetterDecl(Block(ReturnStmt(1)))))" },
 			{ "var a:\n\tget(): return 1\n\tset(v): pass\n", "VarDecl:a(Accessors=AccessorList(GetterDecl(Block(ReturnStmt(1))) SetterDecl(Params=List(Param:v) Body=Block(PassStmt))))" },
 			{ "enum E\n{ A, B = 2 }\nenum\n\n# note\n{ C }\n", "EnumDecl:E(Values=List(EnumValue:A EnumValue:B(Value=2))) EnumDecl:-(Values=List(EnumValue:C))" },
-			{ "enum E\nvar a := 1\n", "1:7: expected: Expected \"{\", found line break.\n" },
+			{ "enum E\nvar a := 1\n", "1:7: expected: Expected \"{\", found the end of the line.\n" },
 	});
 }
 
 // 02 §2.1.4: what of an enum the parser finds.
 TEST_CASE("the values of an enum have numbers or payloads, and payloads need its name") {
-	const std::string mixed = " misplaced: The values of an enum have numbers or payloads, not some the one and some the other.\n";
+	const std::string mixed = " misplaced: In one enum, either all values have numbers or some carry data, as in \"Fire(heat: int)\", but not both.\n";
 	check_members({
 			{ "enum E { A, B, C(x: int) }\n", "EnumDecl:E(Values=List(EnumValue:A EnumValue:B EnumValue:C(Payload=List(Field:x(int)))))" },
 			{ "enum E { A = 1, B(x: int) }\n", "1:18:" + mixed },
 			{ "enum E { A(x: int), B = 1 }\n", "1:23:" + mixed },
-			{ "enum E { A(x: int) = 1 }\n", "1:20: misplaced: An enum value has a number or a payload, not both.\n" },
-			{ "enum { A, B(x: int) }\n", "1:12: misplaced: The values of an enum without a name have no payload.\n" },
+			{ "enum E { A(x: int) = 1 }\n", "1:20: misplaced: An enum value has a number or carries data, not both.\n" },
+			{ "enum { A, B(x: int) }\n", "1:12: misplaced: Only the values of an enum with a name can carry data.\n" },
 	});
 }
 
@@ -462,28 +463,28 @@ TEST_CASE("the values of an enum have numbers or payloads, and payloads need its
 // place, all else is no member.
 TEST_CASE("what cannot stand in a struct or an interface") {
 	check_members({
-			{ "struct S:\n\tconst A := 1\n", "2:2: misplaced: Expected a field or a method, found \"const\".\n" },
-			{ "struct S:\n\tstatic var a := 1\n", "2:2: misplaced: A struct has no static variables.\n" },
-			{ "struct S:\n\tstruct T:\n\t\tvar a: int\n", "2:2: misplaced: Expected a field or a method, found identifier.\n" },
-			{ "struct S:\n\tpub var a: int\n", "2:2: misplaced: A struct's fields and methods are visible wherever it is, so they take no pub.\n" },
-			{ "struct S:\n\ta = 1\n", "2:2: expected: Expected a field or a method, found identifier.\n" },
-			{ "interface I:\n\tconst A := 1\n", "2:2: misplaced: Expected a property, a signal or a method, found \"const\".\n" },
-			{ "interface I:\n\tstatic func f()\n", "2:2: misplaced: Expected a property, a signal or a method, found \"static\".\n" },
-			{ "interface I:\n\tpub func f()\n", "2:2: misplaced: What an interface asks for is visible wherever it is, so it takes no pub.\n" },
-			{ "interface I:\n\tvar a: int = 1\n", "2:13: misplaced: An interface asks for a property and gives it no value.\n" },
-			{ "interface I:\n\tvar a: int: get = b\n", "2:12: misplaced: An interface asks for a property and gives it no setter or getter.\n" },
-			{ "interface I:\n\treturn\n", "2:2: expected: Expected a property, a signal or a method, found \"return\".\n" },
+			{ "struct S:\n\tconst A := 1\n", "2:2: misplaced: Expected \"var\" or \"func\", found \"const\".\n" },
+			{ "struct S:\n\tstatic var a := 1\n", "2:2: misplaced: A struct cannot have static variables.\n" },
+			{ "struct S:\n\tstruct T:\n\t\tvar a: int\n", "2:2: misplaced: Expected \"var\" or \"func\", found \"struct\".\n" },
+			{ "struct S:\n\tpub var a: int\n", "2:2: misplaced: The fields and functions of a struct are always public. Leave out \"pub\".\n" },
+			{ "struct S:\n\ta = 1\n", "2:2: expected: Expected \"var\" or \"func\", found \"a\".\n" },
+			{ "interface I:\n\tconst A := 1\n", "2:2: misplaced: Expected \"var\", \"signal\" or \"func\", found \"const\".\n" },
+			{ "interface I:\n\tstatic func f()\n", "2:2: misplaced: Expected \"var\", \"signal\" or \"func\", found \"static\".\n" },
+			{ "interface I:\n\tpub func f()\n", "2:2: misplaced: Everything in an interface is public. Leave out \"pub\".\n" },
+			{ "interface I:\n\tvar a: int = 1\n", "2:13: misplaced: A property in an interface has no value. The class that implements it gives one.\n" },
+			{ "interface I:\n\tvar a: int: get = b\n", "2:12: misplaced: A property in an interface has no \"get\" or \"set\". Only @readonly can stand before it.\n" },
+			{ "interface I:\n\treturn\n", "2:2: expected: Expected \"var\", \"signal\" or \"func\", found \"return\".\n" },
 	});
 }
 
 TEST_CASE("signals") {
 	check_members({
 			{ "signal s\nsignal s()\nsignal s(a: int, b: A[T],)\n", "SignalDecl:s SignalDecl:s(Params=List) SignalDecl:s(Params=List(Field:a(int) Field:b(A[T])))" },
-			{ "signal s(a)\n", "1:11: expected: A signal's parameter needs a type, as in `a: int`.\n" },
-			{ "signal s(a, b: int)\n", "1:11: expected: A signal's parameter needs a type, as in `a: int`.\n" },
+			{ "signal s(a)\n", "1:11: expected: A signal's parameter needs a type, as in \"a: int\".\n" },
+			{ "signal s(a, b: int)\n", "1:11: expected: A signal's parameter needs a type, as in \"a: int\".\n" },
 			{ "signal s(a: int = 1)\n", "1:17: misplaced: A signal's parameter cannot have a default value.\n" },
 			{ "signal s(a := 1)\n", "1:13: misplaced: A signal's parameter cannot have a default value.\n" },
-			{ "signal s(...a: Array)\n", "1:10: misplaced: A signal cannot have a rest parameter.\n" },
+			{ "signal s(...a: Array)\n", "1:10: misplaced: A signal cannot have a parameter with \"...\".\n" },
 	});
 }
 
@@ -494,15 +495,15 @@ TEST_CASE("patterns") {
 		{ "{\"a\": var a, \"b\", ..}", "DictPattern(DictPatternEntry(Key=\"a\" Value=BindPattern:a) DictPatternEntry(Key=\"b\") RestPattern)" },
 		{ "Cache[int, String].Hit(1, damage = var d, ..,)", "ConstructorPattern(Type=Cache[int, String].Hit Parts=List(ValuePattern(1) FieldPattern:damage(BindPattern:d) RestPattern))" },
 		{ "Some(None), (Some(1)), A.B", "ConstructorPattern(Type=Some Parts=List(ValuePattern(None))) ValuePattern(Paren(PostfixChain(Some CallLink(1)))) ValuePattern(PostfixChain(A .B))" },
-		{ "[.., 1]", "3:4: rest_place: `..` ends an array pattern.\n" },
-		{ "Hit(.., ..)", "3:7: rest_place: `..` ends a constructor pattern.\n" },
+		{ "[.., 1]", "3:4: rest_place: \"..\" has to be the last item of the pattern.\n" },
+		{ "Hit(.., ..)", "3:7: rest_place: \"..\" has to be the last item of the pattern.\n" },
 		{ "[1, . .]", "3:7: expected: Expected an expression, found \".\".\n" },
 	};
 	check(cases, "func f():\n\tmatch v:\n\t\t", ": pass\n", "File(FuncDecl:f(Params=List Body=Block(MatchStmt(Subject=v Branches=List(MatchBranch(Patterns=List(", ") Body=Block(PassStmt)))))))");
 }
 // 01 §1.4.2.
 TEST_CASE("what may be called, and super") {
-	const std::string uncallable = " expected: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n";
+	const std::string uncallable = " expected: A function value is called with \".call(...)\".\n";
 	check_values({
 			{ "(f)(x)", "PostfixChain(Paren(f) CallLink(x))" },
 			{ "f()()", "2:4:" + uncallable },
@@ -510,11 +511,11 @@ TEST_CASE("what may be called, and super") {
 			{ "super(1)", "PostfixChain(super CallLink(1))" },
 			{ "super.m(1)", "PostfixChain(super .m CallLink(1))" },
 			{ "super.m[int](1)", "PostfixChain(super .m SubscriptLink(int) CallLink(1))" },
-			{ "super", "2:1: super_value: super can only be called, as in super() or super.step().\n" },
-			{ "super.m", "2:1: super_value: super can only be called, as in super() or super.step().\n" },
-			{ "super.m.n()", "2:1: super_value: super can only be called, as in super() or super.step().\n" },
-			{ "super.m[int].n()", "2:1: super_value: super can only be called, as in super() or super.step().\n" },
-			{ "super.m + 1", "2:1: super_value: super can only be called, as in super() or super.step().\n" },
+			{ "super", "2:1: super_value: \"super\" can only be called, as in \"super()\" or \"super.step()\".\n" },
+			{ "super.m", "2:1: super_value: \"super\" can only be called, as in \"super()\" or \"super.step()\".\n" },
+			{ "super.m.n()", "2:1: super_value: \"super\" can only be called, as in \"super()\" or \"super.step()\".\n" },
+			{ "super.m[int].n()", "2:1: super_value: \"super\" can only be called, as in \"super()\" or \"super.step()\".\n" },
+			{ "super.m + 1", "2:1: super_value: \"super\" can only be called, as in \"super()\" or \"super.step()\".\n" },
 	});
 }
 
@@ -561,26 +562,26 @@ TEST_CASE("the arguments of annotations, and annotations before directives") {
 			{ "@export(func()) var x\n", "VarDecl:x(Annotations=List(Annotation:export{PARENS}(TypeOperand(FuncType(Params=List)))))" },
 			{ "@tool()\nvar x\n", "Annotation:tool{PARENS} VarDecl:x" },
 			{ "@owner(T,) @tool @parent(T,)\n@icon(\"a\",)\nvar x\n", "Annotation:owner{PARENS}(TypeOperand(T)) Annotation:tool Annotation:parent{PARENS}(TypeOperand(T)) Annotation:icon{PARENS}(\"a\") VarDecl:x" },
-			{ "@icon(1)\n", "1:7: annotation: @icon takes the path to the icon.\n" },
-			{ "@icon(\"a\", \"b\")\n", "1:7: annotation: @icon takes the path to the icon.\n" },
-			{ "@owner\n", "1:7: expected: Expected \"(\", found line break.\n" },
+			{ "@icon(1)\n", "1:7: annotation: @icon takes the path of an image, as in \"@icon(\"res://icon.svg\")\".\n" },
+			{ "@icon(\"a\", \"b\")\n", "1:7: annotation: @icon takes the path of an image, as in \"@icon(\"res://icon.svg\")\".\n" },
+			{ "@owner\n", "1:7: expected: Expected \"(\", found the end of the line.\n" },
 			{ "@warning_ignore(\"x\") @warning_ignore_start(\"y\")\nvar z\n", "Annotation:warning_ignore{PARENS}(\"x\") Annotation:warning_ignore_start{PARENS}(\"y\") VarDecl:z" },
 			{ "var a\n@export @warning_ignore_start(\"y\")\nvar z\n", "2:2: misplaced: @export stands before a declaration, not before @warning_ignore_start.\n" },
 			{ "@warning_ignore(\"x\") @abstract @abstract func f()\n", "FuncDecl:f(Annotations=List(Annotation:warning_ignore{PARENS}(\"x\") Annotation:abstract Annotation:abstract) Params=List)" },
-			{ "@export\nclass_name C\nvar x\n", "1:2: misplaced: @export stands before a member, not before the class header.\n" },
-			{ "@warning_ignore(\"x\")\nclass_name D\nextends C\n", "1:2: misplaced: @warning_ignore stands before a member, not before the class header.\n" },
-			{ "@warning_ignore(\"x\") @tool\nextends C\n", "1:2: misplaced: @warning_ignore stands before a member, not before the class header.\n" },
-			{ "var x\n@warning_ignore(\"x\")\nextends C\n", "3:1: misplaced: \"extends\" belongs to the class header, before the members.\n" },
+			{ "@export\nclass_name C\nvar x\n", "1:2: misplaced: @export is for a declaration, and what follows is the header of the class.\n" },
+			{ "@warning_ignore(\"x\")\nclass_name D\nextends C\n", "1:2: misplaced: @warning_ignore is for a declaration, and what follows is the header of the class.\n" },
+			{ "@warning_ignore(\"x\") @tool\nextends C\n", "1:2: misplaced: @warning_ignore is for a declaration, and what follows is the header of the class.\n" },
+			{ "var x\n@warning_ignore(\"x\")\nextends C\n", "3:1: misplaced: \"extends\" comes before the variables and functions of the class.\n" },
 			{ "@warning_ignore(\"x\")\n@export_group(\"g\")\nvar x\n", "1:2: misplaced: @warning_ignore stands before a declaration, not before @export_group.\n" },
 			{ "@warning_ignore(\"x\")\n@warning_ignore_restore(\"y\")\n", "1:2: expected: @warning_ignore is for the declaration after it, and none follows.\n" },
 			{ "func f():\n\tpass\n\t@warning_ignore(\"x\")\n\t@warning_ignore_restore(\"y\")\n", "3:3: expected: @warning_ignore is for the statement after it, and none follows.\n" },
 			{ "func f(): @warning_ignore(\"x\")\n", "1:12: expected: @warning_ignore is for the statement after it, and none follows.\n" },
-			{ "@warning_ignore\nvar x\n", "1:16: expected: Expected \"(\", found line break.\n" },
+			{ "@warning_ignore\nvar x\n", "1:16: expected: Expected \"(\", found the end of the line.\n" },
 			{ "@warning_ignore()\nvar x\n", "1:17: expected: Expected the name of a warning, found \")\".\n" },
 			{ "@warning_ignore_start()\nvar x\n", "1:23: expected: Expected the name of a warning, found \")\".\n" },
-			{ "@export_group(\"a\"); var x\n", "1:19: expected: Expected a line break, found \";\".\n" },
-			{ "func f():\n\t@warning_ignore_start(\"a\"); pass\n", "2:28: expected: Expected a line break, found \";\".\n" },
-			{ "func f():\n\tpass; @warning_ignore_start(\"a\")\n\tpass\n", "2:9: misplaced: @warning_ignore_start stands on a line of its own.\n" },
+			{ "@export_group(\"a\"); var x\n", "1:19: expected: Expected the end of the line, found \";\".\n" },
+			{ "func f():\n\t@warning_ignore_start(\"a\"); pass\n", "2:28: expected: Expected the end of the line, found \";\".\n" },
+			{ "func f():\n\tpass; @warning_ignore_start(\"a\")\n\tpass\n", "2:9: misplaced: @warning_ignore_start needs a line of its own.\n" },
 			{ "func f():\n\ta; if b:\n\t\t@warning_ignore_start(\"x\")\n\t\tpass\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(a) IfStmt(IfBranch(Condition=b Body=Block(Annotation:warning_ignore_start{PARENS}(\"x\") PassStmt)))))" },
 			{ "@abstract() func f()\n", "FuncDecl:f(Annotations=List(Annotation:abstract{PARENS}) Params=List)" },
 			{ "@abstract()\nclass C:\n\tpass\n", "ClassDecl:C(Annotations=List(Annotation:abstract{PARENS}) Body=Block(PassStmt))" },
@@ -593,10 +594,10 @@ TEST_CASE("the arguments of annotations, and annotations before directives") {
 // 01 §1.4.1 items 2 and 3.
 TEST_CASE("functions without a body, and what a body is") {
 	check_members({
-			{ "@abstract static func f()\n", "1:2: annotation: An abstract function is a method of the object, so it cannot be static.\n" },
-			{ "@abstract func f(): pass\n", "1:2: annotation: An abstract function has no body.\n" },
-			{ "interface I:\n\tfunc f(x = ...)\n", "2:13: misplaced: `...` says nothing of the parameter's type; write `x: T = ...`.\n" },
-			{ "func f():\n\t@warning_ignore_start(func(): pass)\n", "2:2: expected: This function has only a comment for its body; write `pass` when it does nothing.\n" },
+			{ "@abstract static func f()\n", "1:2: annotation: A function cannot be both @abstract and static.\n" },
+			{ "@abstract func f(): pass\n", "1:2: annotation: A function with @abstract has no body.\n" },
+			{ "interface I:\n\tfunc f(x = ...)\n", "2:13: misplaced: Write the type of the parameter, as in \"x: int = ...\".\n" },
+			{ "func f():\n\t@warning_ignore_start(func(): pass)\n", "2:2: expected: A function needs a statement. Write \"pass\" if it does nothing.\n" },
 	});
 }
 
@@ -606,10 +607,10 @@ TEST_CASE("get and set as types, and what ends the line of an accessor or a comm
 			{ "var x: get\nvar y: set[T]\n", "VarDecl:x(Type=get) VarDecl:y(Type=set[T])" },
 			{ "var z: get = f, set = g\n", "VarDecl:z(Accessors=AccessorList(NamedAccessor:f NamedAccessor:g{SETTER}))" },
 			{ "var x:\n\tget=f;\nvar y:\n\tget=f,\n\tset=g;\n", "VarDecl:x(Accessors=AccessorList(NamedAccessor:f)) VarDecl:y(Accessors=AccessorList(NamedAccessor:f NamedAccessor:g{SETTER}))" },
-			{ "var x:\n\tget=f; set=g\n", "2:9: expected: Expected a line break, found identifier.\n" },
+			{ "var x:\n\tget=f; set=g\n", "2:9: expected: Expected the end of the line, found \"set\".\n" },
 			{ "var x; \"doc\"\n", "VarDecl:x CommentString" },
-			{ "\"doc\"; var y\n", "1:6: expected: Expected a line break after a comment string.\n" },
-			{ "\"doc\";\n", "1:6: expected: Expected a line break after a comment string.\n" },
+			{ "\"doc\"; var y\n", "1:6: expected: A string used as a comment has a line to itself.\n" },
+			{ "\"doc\";\n", "1:6: expected: A string used as a comment has a line to itself.\n" },
 	});
 }
 
@@ -617,9 +618,9 @@ TEST_CASE("get and set as types, and what ends the line of an accessor or a comm
 TEST_CASE("the bytes a file may have, numbers before a dot, and surrogates") {
 	check_members({
 			{ "\xEF\xBB\xBFvar x=1\n", "VarDecl:x(Initializer=1)" },
-			{ "var x=1 \xEF\xBB\xBF\n", "1:9: expected: Expected a line break, found identifier.\n" },
-			{ "var\rx=1\n", "1:4: character: This carriage return ends no line without a line feed after it.\n" },
-			{ "var x=\\\n\r#c\n1\n", "2:1: character: This carriage return ends no line without a line feed after it.\n" },
+			{ "var x=1 \xEF\xBB\xBF\n", "1:9: expected: Expected the end of the line, found \"﻿\".\n" },
+			{ "var\rx=1\n", "1:4: character: This line ends with a carriage return alone. Save the file with LF or CR LF at the ends of lines.\n" },
+			{ "var x=\\\n\r#c\n1\n", "2:1: character: This line ends with a carriage return alone. Save the file with LF or CR LF at the ends of lines.\n" },
 			{ "var x=1 # a\rb\r\n", "VarDecl:x(Initializer=1)" },
 	});
 	const std::string smile = "\"\xF0\x9F\x98\x80\"";
@@ -629,12 +630,12 @@ TEST_CASE("the bytes a file may have, numbers before a dot, and surrogates") {
 			{ "1.5.y", "2:4: number: Cannot use a decimal point twice in a number.\n" },
 			{ "0xFF.y", "2:5: number: Cannot use a decimal point in a hexadecimal number.\n" },
 			{ "9223372036854775807 - -9223372036854775808", "BinaryChain(9223372036854775807 - Unary:-(2^63))" },
-			{ "9223372036854775808", "2:1: number: The largest int is 9223372036854775807; only -9223372036854775808 goes further.\n" },
-			{ "1 - 9223372036854775808", "2:5: number: The largest int is 9223372036854775807; only -9223372036854775808 goes further.\n" },
-			{ "-(9223372036854775808)", "2:3: number: The largest int is 9223372036854775807; only -9223372036854775808 goes further.\n" },
-			{ "-9223372036854775808 ** 2", "2:2: number: The largest int is 9223372036854775807; only -9223372036854775808 goes further.\n" },
-			{ "-9223372036854775808 .abs()", "2:2: number: The largest int is 9223372036854775807; only -9223372036854775808 goes further.\n" },
-			{ "~9223372036854775808", "2:2: number: The largest int is 9223372036854775807; only -9223372036854775808 goes further.\n" },
+			{ "9223372036854775808", "2:1: number: The largest \"int\" is 9223372036854775807.\n" },
+			{ "1 - 9223372036854775808", "2:5: number: The largest \"int\" is 9223372036854775807.\n" },
+			{ "-(9223372036854775808)", "2:3: number: The largest \"int\" is 9223372036854775807.\n" },
+			{ "-9223372036854775808 ** 2", "2:2: number: The largest \"int\" is 9223372036854775807.\n" },
+			{ "-9223372036854775808 .abs()", "2:2: number: The largest \"int\" is 9223372036854775807.\n" },
+			{ "~9223372036854775808", "2:2: number: The largest \"int\" is 9223372036854775807.\n" },
 			{ "0b11.y", "2:5: number: Cannot use a decimal point in a binary number.\n" },
 			{ "\"\\uD83D\\uDE00\" + \"\\uD83D\\U00DE00\" + \"\\U00D83D\\uDE00\" + \"\\U00D83D\\U00DE00\"", "BinaryChain(" + smile + " + " + smile + " + " + smile + " + " + smile + ")" },
 	});

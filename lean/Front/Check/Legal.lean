@@ -161,7 +161,7 @@ def constraints_2_7_3_1 (d : DeclId) (Δ : Env) (h : Head) : J σ Unit :=
         let t ← typeBy (.item (.params d)) { decl := d } false w
         let at_ : Place := ⟨.decl d, .node n⟩
         found := found ++ before.map fun (m, s) =>
-          .refuted (fun v => if apart Δ s t v then some (.boundsExclude, [.code ⟨.decl d, .node m⟩]) else none)
+          .refuted (fun v => if apart Δ s t v then some (.boundsExclude s t, [.code ⟨.decl d, .node m⟩]) else none)
             (fun h x k => by
               split at k
               · rename_i a

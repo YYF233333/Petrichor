@@ -361,20 +361,27 @@ def ofPacked (ss : List Shape) (ks : List Choice.Candidate) : List Choice.Candid
     | same => same
   | _ => ks
 
-/-- The signature of the call `n` that takes the operands `ss` best, at the types that they tell.
-`on` is the node of the value before the dot, the first operand of each. -/
-def choice (c : Cx) (n : UInt32) (on : Option UInt32) (ss : List Shape) : Judge St ((t : View) × Operator.Ready ss t) := do
-      let k ← look (.callee n)
-      let .oneOf es := k.target | .stop (.syntax n)
-      let recv ← match on with
-        | some on => (some ·.ty) <$> look (.type on)
-        | none => pure none
-      let ks ← candidates c n recv (ss.drop on.toList.length) es
-      Operator.ready c n ss (← Choice.choose c.where_ n (ofPacked ss (ks.map (·.bare ss))) ss)
+/-- The one of these signatures that takes the operands `ss` of the call `n` best, at the types that
+they tell. `on` is the node of the value before the dot, the first operand of each. -/
+def choice (c : Cx) (n : UInt32) (on : Option UInt32) (es : Judge St (List Builtin.Entry)) (ss : List Shape) : Judge St ((t : View) × Operator.Ready ss t) := do
+  let es ← es
+  let recv ← match on with
+    | some on => (some ·.ty) <$> look (.type on)
+    | none => pure none
+  let ks ← candidates c n recv (ss.drop on.toList.length) es
+  Operator.ready c n ss (← Choice.choose c.where_ n (ofPacked ss (ks.map (·.bare ss))) ss)
+
+/-- The call of that signature. -/
+def among (c : Cx) (n : UInt32) (on : Option UInt32) (args : List UInt32) (es : Judge St (List Builtin.Entry)) : Step :=
+  Step.parts n (on.toList ++ args) (α := Operator.Ready) (choice c n on es) fun _ _ a ps => a.run c n ps
+
+/-- The signatures that the callee has. -/
+def entries (n : UInt32) : Judge St (List Builtin.Entry) := do
+  let .oneOf es := (← look (.callee n)).target | .stop (.syntax n)
+  return es
 
 /-- The call of the signature that takes the arguments best. -/
-def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
-  Step.parts n (on.toList ++ args.map (·.node)) (α := Operator.Ready) (choice c n on) fun _ _ a ps => a.run c n ps
+def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step := among c n on (args.map (·.node)) (entries n)
 
 /-- `Some(x)` and its kin, which wait for their type. -/
 def wrapped (w : Wrap) (n e : UInt32) : Step :=

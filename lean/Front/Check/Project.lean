@@ -134,7 +134,7 @@ def weigh (t : Ty) : Emit.Weight := weighing v 1000000 (start t)
 
 def text (n : NameId) : String := v.fact (.text n)
 
-def builtin (b : Builtin) : String := v.shown (.builtin b)
+def builtin (b : Builtin) : String := text v (Front.builtinName b)
 
 def typeText (d : DeclId) : String := ((v.typeSym? d).map (·.text)).getD s!"script.?{d.file}_{d.path}"
 

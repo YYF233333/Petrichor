@@ -769,6 +769,7 @@ private:
 		made.owner_path = text_of(p_header, "owner");
 		made.index = number_of(p_header, "index", -1);
 		made.span = p_header.span;
+		made.name_span = field(p_header, "name")->span;
 		if (const Value *groups = field(p_header, "groups")) {
 			for (uint32_t i = 0; i < groups->child_count; i++) {
 				made.groups.push_back(model_->values[model_->children[groups->first_child + i]].text);

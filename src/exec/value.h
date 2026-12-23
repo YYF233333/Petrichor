@@ -24,7 +24,7 @@ struct TicketId {
 
 static_assert(SLOT_BYTES == 8, "a slot is 8 bytes");
 static_assert(sizeof(int64_t) == width::INT * SLOT_BYTES, "int");
-static_assert(width::BOOL == 1 && width::TAG == 1, "bool and the tag of Empty+A take one slot each");
+static_assert(width::BOOL == 1 && width::TAG == 1 && width::ENUM == 1, "a bool, a tag and the number of an enum take one slot each");
 static_assert(sizeof(uint64_t) == width::FAULT * SLOT_BYTES, "a Fault is a handle");
 static_assert(sizeof(uint64_t) == width::REASON * SLOT_BYTES, "a Reason is a CancelReason");
 static_assert(sizeof(uint64_t) == width::SITE * SLOT_BYTES, "a Site is an index");

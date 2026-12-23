@@ -1,4 +1,4 @@
-117 files, 2759 calls, 195 made again
+117 files, 2919 calls, 245 made again
 scenes/card_ui/card_ui.pet:11: modifier at `_set_card`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
 scenes/relic_handler/relic_ui.pet:4: modifier at `set_relic`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
 scenes/shop/shop_card.pet:6: modifier at `set_card`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
@@ -11,3 +11,41 @@ scenes/ui/mana_ui.pet:4: modifier at `_set_char_stats`: The function that reads 
 scenes/ui/reward_button.pet:4: modifier at `set_reward_icon`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
 scenes/ui/reward_button.pet:5: modifier at `set_reward_text`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
 scenes/ui/status_tooltip.pet:4: modifier at `set_status`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
+scenes/battle_reward/battle_reward.tscn:98: not_by_name at `_on_back_button_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_back_button_pressed" in "BattleReward".
+scenes/campfire/campfire.tscn:117: not_by_name at `_on_fade_out_finished`: An animation can only use a member marked @reflect. Add @reflect to "_on_fade_out_finished" in "Campfire".
+scenes/campfire/campfire.tscn:199: not_by_name at `_on_rest_button_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_rest_button_pressed" in "Campfire".
+scenes/card_target_selector/card_target_selector.tscn:25: not_by_name at `_on_area_2d_area_entered`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_area_2d_area_entered" in "res://scenes/card_target_selector/card_target_selector.pet".
+scenes/card_target_selector/card_target_selector.tscn:26: not_by_name at `_on_area_2d_area_exited`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_area_2d_area_exited" in "res://scenes/card_target_selector/card_target_selector.pet".
+scenes/card_ui/card_ui.tscn:65: not_by_name at `_on_gui_input`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_gui_input" in "CardUI".
+scenes/card_ui/card_ui.tscn:66: not_by_name at `_on_mouse_entered`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_mouse_entered" in "CardUI".
+scenes/card_ui/card_ui.tscn:67: not_by_name at `_on_mouse_exited`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_mouse_exited" in "CardUI".
+scenes/card_ui/card_ui.tscn:68: not_by_name at `_on_drop_point_detector_area_entered`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_drop_point_detector_area_entered" in "CardUI".
+scenes/card_ui/card_ui.tscn:69: not_by_name at `_on_drop_point_detector_area_exited`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_drop_point_detector_area_exited" in "CardUI".
+scenes/enemy/enemy.tscn:52: not_by_name at `_on_area_entered`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_area_entered" in "Enemy".
+scenes/enemy/enemy.tscn:53: not_by_name at `_on_area_exited`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_area_exited" in "Enemy".
+scenes/event_rooms/event_room_button.tscn:9: not_by_name at `_on_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_pressed" in "EventRoomButton".
+scenes/map/map_room.tscn:77: not_by_name at `_on_map_room_selected`: An animation can only use a member marked @reflect. Add @reflect to "_on_map_room_selected" in "MapRoom".
+scenes/map/map_room.tscn:113: not_by_name at `_on_input_event`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_input_event" in "MapRoom".
+scenes/relic_handler/relic_tooltip.tscn:68: not_by_name at `_on_gui_input`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_gui_input" in "RelicTooltip".
+scenes/relic_handler/relic_ui.tscn:92: not_by_name at `_on_gui_input`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_gui_input" in "RelicUI".
+scenes/shop/shop.tscn:202: not_by_name at `_on_back_button_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_back_button_pressed" in "Shop".
+scenes/shop/shop_card.tscn:47: not_by_name at `_on_buy_button_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_buy_button_pressed" in "ShopCard".
+scenes/shop/shop_relic.tscn:47: not_by_name at `_on_buy_button_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_buy_button_pressed" in "ShopRelic".
+scenes/status_handler/status_handler.tscn:12: not_by_name at `_on_gui_input`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_gui_input" in "StatusHandler".
+scenes/treasure/treasure.tscn:114: not_by_name at `_on_treasure_opened`: An animation can only use a member marked @reflect. Add @reflect to "_on_treasure_opened" in "Treasure".
+scenes/treasure/treasure.tscn:232: not_by_name at `_on_treasure_chest_gui_input`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_treasure_chest_gui_input" in "Treasure".
+scenes/ui/card_menu_ui.tscn:17: not_by_name at `_on_visuals_gui_input`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_visuals_gui_input" in "CardMenuUI".
+scenes/ui/card_menu_ui.tscn:18: not_by_name at `_on_visuals_mouse_entered`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_visuals_mouse_entered" in "CardMenuUI".
+scenes/ui/card_menu_ui.tscn:19: not_by_name at `_on_visuals_mouse_exited`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_visuals_mouse_exited" in "CardMenuUI".
+scenes/ui/card_tooltip_popup.tscn:56: not_by_name at `_on_gui_input`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_gui_input" in "CardTooltipPopup".
+scenes/ui/character_selector.tscn:193: not_by_name at `_on_start_button_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_start_button_pressed" in "res://scenes/ui/character_selector.pet".
+scenes/ui/character_selector.tscn:194: not_by_name at `_on_warrior_button_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_warrior_button_pressed" in "res://scenes/ui/character_selector.pet".
+scenes/ui/character_selector.tscn:195: not_by_name at `_on_wizard_button_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_wizard_button_pressed" in "res://scenes/ui/character_selector.pet".
+scenes/ui/character_selector.tscn:196: not_by_name at `_on_assassin_button_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_assassin_button_pressed" in "res://scenes/ui/character_selector.pet".
+scenes/ui/main_menu.tscn:126: not_by_name at `_on_continue_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_continue_pressed" in "res://scenes/ui/main_menu.pet".
+scenes/ui/main_menu.tscn:127: not_by_name at `_on_new_run_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_new_run_pressed" in "res://scenes/ui/main_menu.pet".
+scenes/ui/main_menu.tscn:128: not_by_name at `_on_exit_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_exit_pressed" in "res://scenes/ui/main_menu.pet".
+scenes/ui/reward_button.tscn:43: not_by_name at `_on_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_pressed" in "RewardButton".
+scenes/ui/status_view.tscn:63: not_by_name at `_on_gui_input`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_gui_input" in "StatusView".
+scenes/ui/status_view.tscn:64: not_by_name at `_on_back_button_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_back_button_pressed" in "StatusView".
+scenes/win_screen/win_screen.tscn:86: not_by_name at `_on_main_menu_button_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_main_menu_button_pressed" in "WinScreen".

@@ -354,7 +354,7 @@ def links (b : Before) (a : Option Ans) : List Link → Judge St Ans
         match all ((if b.on.isSome then a.toList else []) ++ args) with
         | .error w => pure (.error w)
         | .ok ⟨ss, ls⟩ =>
-          let ⟨_, r⟩ ← Call.choice c l.id b.on ss
+          let ⟨_, r⟩ ← Call.choice c l.id b.on (Call.entries l.id) ss
           pure (applied c l.id (.node l.id) r ls)
       | _ => pure (.error (.not l.id))
     links ⟨l.id, none⟩ (some x) ls

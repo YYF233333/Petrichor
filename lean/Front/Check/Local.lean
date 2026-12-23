@@ -205,7 +205,7 @@ theorem St.Le.declare {s t : St} (l : St.Le s t) {a b : Local} (h : Local.Le a b
       have old := Except.ok.inj (l.at_ (.named z) _ rfl)
       simp only [St.at_, St.declare, Except.ok.injEq, Std.HashMap.getD_insert, ← h.decl, ← c] at x ⊢
       split at x <;> rename_i d <;> simp only [d, ite_true]
-      · exact x
+      · rw [← x, Except.ok.inj (l.at_ (.named a.decl.name) _ rfl)]
       · rw [← x]; exact old
     | _ => exact l.at_ _ i x
   reports := l.reports

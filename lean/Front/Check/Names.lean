@@ -496,6 +496,8 @@ def member (p : Site) (at_ : UInt32) (t : View) (n : NameId) : J σ Thing := do
     | some (_, .method f) => return .host bare n (.method f)
     | _ => language
   | t =>
+    -- `scene.instantiate()` knows the root that the engine's method does not.
+    if t matches .packedScene _ then if Builtin.hasMethod t.ty n then return .language n
     match ← membersOf n t with
     | some (some m) => m.use p at_ n
     | some none => several ⟨p.piece, .name at_⟩

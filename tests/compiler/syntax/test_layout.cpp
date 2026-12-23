@@ -333,7 +333,7 @@ TEST_CASE("a bracket never closed leaves the brackets of other declarations pair
 			for (const std::string &text : { bad + other, other + bad, bad + other + bad }) {
 				const Read found = read(text);
 				CHECK_MESSAGE(found.tree.find(tree) != std::string::npos, text, "\ngives\n", found.errors, found.tree, "\nwithout\n", tree);
-				CHECK_MESSAGE(found.errors.find("Unmatched") == std::string::npos, text, "\ngives\n", found.errors);
+				CHECK_MESSAGE(found.errors.find("closes nothing") == std::string::npos, text, "\ngives\n", found.errors);
 			}
 		}
 	}

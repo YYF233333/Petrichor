@@ -68,7 +68,7 @@ def workFile (f : FileInput) : FileOut :=
 the declaration `at_`. -/
 def texts (at_ : Option DeclId) (ts : List Types.View) : List (Option String) :=
   match at_ with
-  | none => ts.map fun t => some (v.shown t)
+  | none => ts.map fun t => some (v.shown none t)
   | some d => ts.map fun t => (v.writeAt { decl := d } t.ty).map v.source
 
 /-- The answer and what is said beside it, or none if the input is not what the job

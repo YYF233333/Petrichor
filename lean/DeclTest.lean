@@ -370,14 +370,13 @@ def bodySamples (n : String → NameId) (c : String → DeclId) : List (String �
   [("	print(«speeed»)", .undeclared (n "speeed")),
    ("	node.«hp» -= 1", .noMember (n "hp") (some node)),
    ("	x.«title»()    # x: T, and T: Named & Sized", .ambiguousMember (n "title")),
-   ("	door.«speed» = 2", .notPub (n "speed")),
    ("static func make() -> void: print(«speed»)", .noSelf),
    ("	«door._init»()", .initCall),
    ("	«super.title()»", .noBody (n "title")),
    ("	load(«\"res://no.png\"»)", .noFile "res://no.png"),
    ("enum Mode { OPEN = «SHUT», SHUT }", .laterCase (n "SHUT")),
    ("const «FIRST» = SECOND + 1", .cycle [.const (c "FIRST"), .const (c "SECOND")]),
-   ("static var «speed» := other", .cycle [.type (c "speed") .value, .type (c "target") .value]),
+   ("static var «speed» := target", .cycle [.type (c "speed") .value, .type (c "target") .value]),
    ("class_name «Door»", .cycle [.loaded (c "Door").file, .loaded 2]),
    ("	speed = «1.5»", .mismatch float int),
    ("	mode = «1»", .mismatch int mode),
@@ -431,11 +430,11 @@ def bodySamples (n : String → NameId) (c : String → DeclId) : List (String �
    ("		«[var a, 1]», [1, var b]: pass", .alternatives (n "a")),
    ("	print(«$Body»)", .noNode "Body"),
    ("	door.call(«\"step\"»)", .notByName (n "step")),
-   ("func open[T: Node & «Resource»](x: T) -> void: pass", .boundsExclude),
+   ("func open[T: Node & «Resource»](x: T) -> void: pass", .boundsExclude (.cls (.engine (n "Resource")) []) node),
    ("class Iron extends «Lock»:    # Lock has a class Lock too", .twoMeanings (n "Lock")),
    ("enum Last { TOP = 9223372036854775807, «OVER» }", .enumOverflow),
    ("	«key.amount» = 1", .sharedResource),
-   ("	Input.is_action_pressed(«\"jump\"»)", .textConversion),
+   ("	Input.is_action_pressed(«action»)    # action: String", .textConversion (some (n "action")) string (.builtin .stringName)),
    ("	print(get_node_or_null(«\"Body\"»))", .nodeNowhere "Body"),
    ("	print(get_node(«\"/root/Music\"»))", .rootPath (n "Music")),
    ("	var x := «Loop()»", .lacks (.struct_ (c "Loop") []) .finite),
@@ -458,7 +457,7 @@ def savedSamples (n : String → NameId) (c : String → DeclId) :
    ("[node «name=\"Door\"» type=\"Node\" parent=\".\"]", .object 1, .notBelow node node2D, []),
    ("[node «name=\"Door\"» type=\"Node\" parent=\".\"]", .object 1, .mount .abstract, []),
    ("[node «name=\"Door\"» type=\"Node\" parent=\".\"]", .object 1, .mount .generic, []),
-   ("[node «name=\"Door\"» type=\"Timer\" parent=\".\"]", .object 1, .mount .base, []),
+   ("[node «name=\"Door\"» type=\"Timer\" parent=\".\"]", .object 1, .mount (.base (n "Node2D") (n "Timer")), []),
    ("[node «name=\"Door\"» type=\"Node\" parent=\".\"]", .object 1, .mount .init, []),
    ("[node «name=\"Door\"» type=\"Node\"]", .object 0, .mount .owner, []),
    ("[node «name=\"Door\"» type=\"Button\" parent=\".\"]", .object 1, .mount (.clash [n "text"]), []),
@@ -467,8 +466,9 @@ def savedSamples (n : String → NameId) (c : String → DeclId) :
    ("[connection signal=\"opened\" from=\".\" to=\".\" «method=\"shut\"»]", .method 0, .noMember (n "shut") (some (.cls (.script (c "Door")) [])), []),
    ("[connection signal=\"opened\" from=\".\" to=\".\" «method=\"step\"»]", .method 0, .notByName (n "step"), [c "step"]),
    ("[connection «signal=\"opened\"» from=\".\" to=\".\" method=\"step\"]", .signal 0, .notByName (n "opened"), [c "opened"]),
-   ("[connection signal=\"pressed\" from=\".\" to=\".\" «method=\"open\"»]", .method 0, .override (n "open") .count, [c "open"]),
-   ("[connection signal=\"toggled\" from=\".\" to=\".\" «method=\"open\"»]", .method 0, .override (n "open") (.param 0), [c "open"]),
+   ("[connection signal=\"pressed\" from=\".\" to=\".\" «method=\"open\"»]", .method 0, .override (n "open") (.count (1, some 1) (0, some 0)), [c "open"]),
+   ("[connection signal=\"pressed\" from=\".\" to=\".\" «method=\"step\"» unbinds=1]", .method 0, .override (n "step") (.unbinds 1 0), [c "step"]),
+   ("[connection signal=\"toggled\" from=\".\" to=\".\" «method=\"open\"»]", .method 0, .override (n "open") (.param 0 int (some (.builtin .bool))), [c "open"]),
    ("tracks/0/path = «NodePath(\".:speed\")»", .use 0, .notByName (n "speed"), [c "speed"]),
    ("tracks/0/path = «NodePath(\"Body:position\")»", .use 0, .animationTarget, [])]
 
@@ -477,19 +477,20 @@ issue is of. -/
 def sampleRows (base : World) : Except String (List String) := do
   let p ← Toy.read sampleText base.names
   let made := base.made ++ p.made
-  let extra := ["speeed", "hp", "a", "times", "Music", "onready", "shut", "Node2D", "f", "text", "Lock"]
+  let extra := ["speeed", "hp", "a", "times", "Music", "onready", "shut", "Node2D", "f", "text", "Lock", "action"]
   let w : World := { base with
     made, names := p.names ++ (extra.filter (!p.names.contains ·)).toArray, paths := p.paths ++ [(2, "res://gate.pet")], files := []
     byId := made.foldl (fun t m => t.insert m.id m) {}
     under := made.foldr (fun m t => match m.decl.parent with | some q => t.insert q (m.id :: t.getD q []) | none => t) {} }
   let v := w.view w.known
   let find (s : String) : DeclId := ((p.made.find? fun m => m.decl.name == some (w.name s)).map (·.id)).getD ⟨1, 0⟩
+  let hidden : Out.Diag := ⟨.notPub (w.name "speed"), .code ⟨.body ⟨⟨2, 0⟩, .func⟩, .node 1⟩, [.code (Out.declPlace v (find "speed"))]⟩
   let row (line : String) (d : Out.Diag) : String := s!"{d.issue.code}\u001f{line}\u001f{d.text v}"
   let place (i : Out.Issue) : Out.Stand :=
     match i with
     | .cycle (x :: _) => .code ⟨.decl x.owner, .name 0⟩
     | _ => .code ⟨.body ⟨find "open", .func⟩, .node 1⟩
-  return (bodySamples w.name find).map (fun (line, i) => row line ⟨i, place i, []⟩) ++
+  return row "	door.«speed» = 2    # in another file" hidden :: (bodySamples w.name find).map (fun (line, i) => row line ⟨i, place i, []⟩) ++
     (savedSamples w.name find).map fun (line, spot, i, also) =>
       row line ⟨i, .saved 2 spot, also.map fun d => .code (Out.declPlace v d)⟩
 

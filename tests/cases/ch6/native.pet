@@ -87,6 +87,7 @@ func labels(ls: Array[Label]) -> void:
 #> 6.3.1.1 6.3.1a: what is published by name has types of the engine and no name that the engine has
 class Publishes extends Node:
 	@reflect func echo[X](x: X) -> void: pass  #! annotation at `reflect`
+	@rpc func tell[X](x: X) -> void: pass  #! annotation at `rpc`
 	@reflect func takes(h: Hit) -> void: pass  #! lacks at `Hit`
 	@reflect var many: Array[Hit] = []  #! lacks at `Array[Hit]`
 	@export var name := ""  #! inherited at `name`
