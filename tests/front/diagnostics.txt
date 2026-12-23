@@ -540,7 +540,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 5.3.6.1 | 严禁跨线程直接唤醒 | runs
 5.3.6.1 | 且严禁消耗、摘除或断开 | runs
 5.3.6.2 | 非重入区与跨线程终止的两步清理 | runs
-6.1 | *38 | runs
+6.1 | *39 | runs
 6.1.1 | 严禁传递悬垂旧指针 | runs
 6.2 | *6 | runs
 6.2.1 | 须在依赖前报错 | runs
@@ -585,4 +585,4 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 7.3.2.4 | 严禁基类与派生类各自独立 | tool
 7.3.2.5 | 严禁伪造通过 | tool
 7.3.2.5 | 严禁迁移工具通过乱补空值 | tool
-6.1.2.2 | 元素是已释放的对象时不报错 | runs
+6.1.2.2 | 读出它不报错 | runs
