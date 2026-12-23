@@ -340,6 +340,8 @@ BY_HAND = {
     "op ==(String, String), either a StringName": BY_KIND,
     "op ==(Object, Object)": KINDS,
     "op ==(func, func)": KINDS,
+    "op ==(func, Callable)": KINDS,
+    "op ==(signal(...), Signal)": KINDS,
     "op ==(Vector2, Vector2), and the other types of the engine without identity": ENGINE,
     "op ==(T?, None)": KINDS,
     "op ==(Variant, null)": KINDS,

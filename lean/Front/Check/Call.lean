@@ -192,7 +192,10 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
     let name ← .fact (.text x)
     let of ← if f.static then pure (.builtin b) else Engine.receiver c on
     let e := if of.ty = .builtin b then Builtin.Host.method b name f
-      else if of matches .func .. then Builtin.onFunction of.ty name f else Builtin.Host.onContainer of.ty b name f
+      else match of.ty with
+        | .func .. => Builtin.onFunction of.ty name f
+        | .signal () ps => Builtin.Host.onSeen _ _ (toRaw ps) (Builtin.Host.method b name f)
+        | t => Builtin.Host.onContainer t b name f
     ofEntries c n spot e.toList (some of.ty) given
   | .global x (.utility f) => ofEntries c n spot (Builtin.Host.utility (← .fact (.text x)) f given).toList none given
   | .language x => match on with
@@ -225,9 +228,14 @@ where
       cap_2_7_2_1 c.Δ ⟨c.site.piece, .name base⟩ u .toVariant
       ofEntries c n (.name base) [.plain [.variant] _ (Builtin.of1 (Library.value_decode · u) (.arg 0))] none args.length
     else ofEntries c n (.name base) (Builtin.statics t x {}) none args.length
-  /-- With one argument the language encodes it (§3.1.2). The others are the engine's own. -/
+  /-- With one argument its type says what that means (§3.1.2). The others are the engine's own. -/
   bare (b : Builtin) (given : Nat) : Judge St Callee := do
-    if given = 1 then ofEntries c n ((args.head?.map (.node ·.node)).getD (.node n)) (Builtin.explicit (.builtin b)) none given
+    if given = 1 then
+      -- Of a packed array the engine puts the items into a new one.
+      let packed := (Builtin.Host.create b (← .fact (.builtin b))).filter fun e => match e.params [] with
+        | [.builtin p] => p.elem?.isSome
+        | _ => false
+      ofEntries c n ((args.head?.map (.node ·.node)).getD (.node n)) (packed.map ({ · with exact := true }) ++ Builtin.explicit (.builtin b)) none given false true
     else ofEntries c n (.node n) (Builtin.Host.create b (← .fact (.builtin b))) none given
   /-- It has a value. A function value is called by its method `call` (§3.3 point 1). -/
   value {α : Type} : Judge St α := do
@@ -426,11 +434,20 @@ def ofKind (c : Cx) (es : List Builtin.Entry) (ss : List Shape) : Judge St (List
   | .val _ (.func false _ _ _ r) _ :: _ => return (es.filter (!·.bound)).map (·.at_ [r.ty])
   | _ => return (es.filter (!·.bound)).map (·.at_ [.void])
 
+/-- A signature that is only for arguments of just its types goes first, and is none for others.
+`null` has no type, and `int(null)` is one of a `Variant`. -/
+def exactly (es : List Builtin.Entry) (ss : List Shape) : List Builtin.Entry :=
+  if !es.any (·.exact) then es else
+  let ts := ss.mapM fun | .val _ t _ => some t.ty | _ => none
+  match ts.bind fun ts => es.find? fun e => e.exact && e.params [] = ts with
+  | some e => [e]
+  | none => if ss matches [.none _] then es else es.filter (!·.exact)
+
 /-- The one of these signatures that takes the operands `ss` of the call `n` best, at the types that
 they tell. `on` is the node of the value before the dot, the first operand of each. -/
 def choice (c : Cx) (n : UInt32) (on : Option UInt32) (es : Judge St (CoreK.Spot × List Builtin.Entry)) (ss : List Shape) : Judge St ((t : View) × Operator.Ready ss t) := do
   let (spot, es) ← es
-  let es ← ofKind c es (ss.drop on.toList.length)
+  let es := exactly (← ofKind c es (ss.drop on.toList.length)) (ss.drop on.toList.length)
   let recv ← match on with
     | some on => (some ·.ty) <$> look (.type on)
     | none => pure none

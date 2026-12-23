@@ -1,6 +1,7 @@
 # §3.3 items 3 and 4 and §3.4.1 for the checker: functions as values, and what a signal can call.
 
 signal hit(what: Node2D)
+@reflect signal open(n: int)
 
 class Needs:
 	var item: Item
@@ -136,3 +137,18 @@ func chosen(f: func(Node) -> Sprite2D, g: func(Node2D) -> Node, h: func(int) -> 
 
 func general(fs: Array[func(Node2D) -> Node]) -> void:
 	pass
+
+
+#> 3.4.1c1 3.4.1c2: every signal tells where it is from, and the engine knows the connections of an open one
+func about_signals() -> void:
+	print(hit.get_name(), hit.get_object() == self, hit.get_object_id(), hit.is_null())
+	print(open.has_connections(), open.get_connections().size())
+	print(hit.has_connections())  #! mismatch at `has_connections`
+	print(hit.nowhere())  #! no_member at `nowhere`
+
+
+#> 3.5.1e2: a function and a signal are compared with bare ones, if they could be handed over
+func with_bare(c: Callable, s: Signal) -> void:
+	print(c == add, add != c, s == open, open == s)
+	print(s == hit)  #! no_operator at `s == hit`
+	print(s == add)  #! no_operator at `s == add`

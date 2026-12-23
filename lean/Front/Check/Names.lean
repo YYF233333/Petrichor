@@ -503,6 +503,11 @@ def member (p : Site) (at_ : UInt32) (t : View) (n : NameId) : J σ Thing := do
     match ← .fact (.hostMember (.builtin .bareCallable) n) with
     | some (_, .method f) => return .host (.builtin .bareCallable) n (.method f)
     | _ => lacks
+  | .signal .. =>
+    if Builtin.hasMethod t.ty n then return .language n
+    match ← .fact (.hostMember (.builtin .bareSignal) n) with
+    | some (_, .method f) => return .host (.builtin .bareSignal) n (.method f)
+    | _ => lacks
   | t =>
     -- `scene.instantiate()` knows the root that the engine's method does not.
     if t matches .packedScene _ then if Builtin.hasMethod t.ty n then return .language n

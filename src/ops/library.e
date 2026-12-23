@@ -159,6 +159,7 @@ request signal.wait[P](Signal[P]) borrow [0] yields { waiting(Ticket[Answer[P]])
 request signal.wait_raw(Signal) borrow [0] yields { waiting(Ticket[Answer[Variant]]) failed(Fault) fault }
 request signal.to_raw[P](Signal[P]) borrow [0] { done(Signal) failed(Fault) fault }
 request signal.from_raw[P](Signal) borrow [0] { done(Signal[P]?) }
+request signal.same_raw[P](Signal[P], Signal) borrow [0, 1] { done(bool) }
 request task.start.script.C.func.f(Ctx, T) take [1] yields enters script.C.func.f { started(Task[R]) failed(Fault) fault }
 request task.wait[R](Task[R]) borrow [0] yields { waiting(Ticket[Answer[R]]) failed(Fault) fault }
 request task.detach[script.C](Ctx, Task, script.C) borrow [1, 2] { done() failed(Fault) fault }

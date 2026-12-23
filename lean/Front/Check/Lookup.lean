@@ -313,20 +313,37 @@ def packedFrom (b : Builtin) : List Entry :=
     [.plain [.array (.builtin e)] _ (of1 (Library.packed_from_array · (.builtin b) (.builtin e)) (.arg 0)),
      .plain [.builtin .bareArray] _ (of1 (Library.packed_from_array · (.builtin b) .variant) (of1 asArray (.arg 0)))]
 
-/-- `T(v)` of a Variant: what it holds decides how it is converted (§3.1.2). No container and
-no handle of the engine is made this way. -/
+/-- `T(v)` of a Variant: what it holds decides how it is converted (§3.1.2). No handle of the engine is
+made this way. -/
 def fromVariant (b : Builtin) : List Entry :=
   let there : Bool := match b with
-    | .bareArray | .bareDict | .bareCallable | .bareSignal | .rid => false
-    | b => b.elem?.isNone
+    | .bareCallable | .bareSignal | .rid => false
+    | _ => true
   if there then [{ Entry.plain [.variant] _ (of1 (Library.variant_construct · (.builtin b)) (.arg 0)) with exact := true }] else []
+
+/-- `Array(xs)` and `Dictionary(d)`: what the engine knows such a one as (§6.4.1). -/
+def bareOf : Builtin → List Entry
+  | .bareArray =>
+    [{ vars := 1, params := fun | [t] => [.array t] | _ => [], least := 1, result := fun _ => .builtin .bareArray, asks := [.has 0 .toVariant]
+       form := fun
+        | [t], 1 => some (of1 (Library.value_encode_array · (.array t)) (.arg 0))
+        | _, _ => none },
+     .plain [.builtin .bareArray] _ (of1 (Library.value_encode_array · (.builtin .bareArray)) (.arg 0))]
+  | .bareDict =>
+    [{ vars := 2, params := fun | [k, v] => [.dict k v] | _ => [], least := 1, result := fun _ => .builtin .bareDict
+       asks := [.has 0 .toVariant, .has 1 .toVariant]
+       form := fun
+        | [k, v], 1 => some (of1 (Library.value_encode_dict · (.dict k v)) (.arg 0))
+        | _, _ => none },
+     .plain [.builtin .bareDict] _ (of1 (Library.value_encode_dict · (.builtin .bareDict)) (.arg 0))]
+  | _ => []
 
 /-- `T(...)` for a type that the language makes itself. -/
 def explicit (t : Ty) : List Entry :=
   match t with
   | .variant => [encoded .variant Library.value_encode]
-  | .builtin .bareArray => [encoded _ Library.value_encode_array]
-  | .builtin .bareDict => [encoded _ Library.value_encode_dict]
+  | .builtin .bareArray => fromVariant .bareArray ++ bareOf .bareArray
+  | .builtin .bareDict => fromVariant .bareDict ++ bareOf .bareDict
   | .builtin b => (written t ++ Table.explicit b ++ packedFrom b ++ fromVariant b).map fun e => { e with own := e.params [] = [t] }
   -- One without fields. The engine's take any number, a script's only those of its cases.
   | .enum_ (.engine o n) [] => [.plain [int] (.enum_ (.engine o n) []) (.openEnum (.arg 0))]

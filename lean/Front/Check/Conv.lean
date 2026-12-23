@@ -106,8 +106,14 @@ def crosses (f : From) : List Ty → Judge St Unit
 def isOpen (f : From) : Judge St Unit :=
   if f.origin.signal = .host then pure () else .refuse (.mismatch f.is f.wants) f.at_
 
-/-- `signal.to_raw`, whose type argument is the product of the parameters. -/
-def toRaw (s : Ty) (N : Names) : Row [s] (.builtin .bareSignal) := request N `signal.to_raw [s] [0] { fails := true }
+/-! Rows whose type argument is the product of the parameters. -/
+
+def toRaw (ps : List Ty) (N : Names) : Row [.signal () ps] (.builtin .bareSignal) :=
+  request N `signal.to_raw [payload ps] [0] { fails := true }
+
+/-- Whether a `Signal` stands for the other one (§4.4.2). Nothing is handed over for it. -/
+def sameRaw (ps : List Ty) (N : Names) : Row [.signal () ps, .builtin .bareSignal] (.builtin .bool) :=
+  request N `signal.same_raw [payload ps] [0, 1]
 
 /-- To a type that only the engine reads (§3.1.1 point 5). -/
 def deliver (f : From) : (s t : Ty) → Option (Judge St (How s t))
@@ -129,7 +135,7 @@ def deliver (f : From) : (s t : Ty) → Option (Judge St (How s t))
   | .signal _ ps, .builtin .bareSignal => some do
     isOpen f
     crosses f ps
-    return .row (toRaw _)
+    return .row (toRaw ps)
   | _, _ => none
 
 /-- A type parameter that can stand for a `T?` (§3.1.1 point 3). -/

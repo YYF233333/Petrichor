@@ -194,8 +194,9 @@ def held : Expr := .postfix (l 20) (nm 21 "hero") [dot 22 "get", call 23 [text 2
 -- `null` is one, and has no constructor when it runs.
 #guard made "int" (.literal (l 20) .null) = .a intT
 #guard made "Color" (.literal (l 20) .null) = .a (.builtin .color)
--- No container and no handle.
-#guard ["PackedInt32Array", "RID", "Callable"].map (made · held) = [.err [("overload", 9)], .err [("overload", 9)], .err [("overload", 9)]]
+#guard made "PackedInt32Array" held = .a (.builtin .packedInt32Array)
+-- No handle.
+#guard ["RID", "Callable"].map (made · held) = [.err [("overload", 9)], .err [("overload", 9)]]
 
 /-! ## `is_instance_of` with a number or a script (03 §3.1.3 point 2) -/
 

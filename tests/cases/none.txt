@@ -61,7 +61,6 @@
 5.2.2.3 needs two threads that meet in a given order
 5.3.6.2 needs the end of an object at a place where the engine runs no code, or a thread that ends
 6.1.1a the cases of chapters 4 and 6 pass such values everywhere
-6.1.1g the cases for 6.3.1.1, 6.4.1d and 6.3.4b show it
 6.1.2.1b what a program can see of it is in the cases for 6.1.2.2a
 6.1.2.1c that nothing is released too early shows in the cases for 4.3.1.1
 6.1.2.3a the cases for 3.6.1e and 4.4.4.2 show it

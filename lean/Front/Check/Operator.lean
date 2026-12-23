@@ -73,6 +73,30 @@ def under {u v : Ty} (f : Form [u, v] bool) : (n : Nat) → Form [layers n u, la
 /-- Asks for `t` to have the ability `cap`. -/
 def has (t : Ty) (cap : Cap) : Judge St Unit := cap_2_7_2_1 c.Δ at_ t cap
 
+/-- `==` between a function and a `Callable`, or a signal and a `Signal`. The function is compared as the
+engine has it, which it keeps its identity as (§6.3.3). -/
+def withBare (l r : Ty) : Judge St (Option Candidate) := do
+  let callable : Ty := .builtin .bareCallable
+  match l, r with
+  | .func false .., .builtin .bareCallable => do
+    has c at_ l .native
+    let raw : Form [l, callable] callable := of1 (Library.func_to_callable · l) (.arg 0)
+    return (← asBare).map fun f => { wants := [l, callable], gives := _, form := .on (.cons raw (.cons (.arg 1) .nil)) f }
+  | .builtin .bareCallable, .func false .. => do
+    has c at_ r .native
+    let raw : Form [callable, r] callable := of1 (Library.func_to_callable · r) (.arg 1)
+    return (← asBare).map fun f => { wants := [callable, r], gives := _, form := .on (.cons (.arg 0) (.cons raw .nil)) f }
+  | .signal () ps, .builtin .bareSignal => do
+    .each (ps.map (has c at_ · .native))
+    return some { wants := [.signal () ps, _], gives := bool, form := of2 (sameRaw ps) (.arg 0) (.arg 1) }
+  | .builtin .bareSignal, .signal () ps => do
+    .each (ps.map (has c at_ · .native))
+    return some { wants := [_, .signal () ps], gives := bool, form := of2 (sameRaw ps) (.arg 1) (.arg 0) }
+  | _, _ => return none
+where
+  asBare : Judge St (Option (Form [.builtin .bareCallable, .builtin .bareCallable] bool)) := do
+    return (← ofHost .equal { type := .builtin .bareCallable } { type := .builtin .bareCallable }).bind (onTypes _ · bool)
+
 /-- `l op r` on values of just these types, where neither gets layers of `Option` to be like the
 other; `none` if there is no such operator. `op` is not one that is the opposite of another. -/
 def plain (op : BinaryOp) (l r : Ty) : Judge St (Option Candidate) := do
@@ -91,7 +115,11 @@ def plain (op : BinaryOp) (l r : Ty) : Judge St (Option Candidate) := do
   -- Beside a `Variant` a case of an enum is a value like any other.
   let (a, b) := if l = .variant || r = .variant then ({ a with plain := false }, { b with plain := false }) else (a, b)
   match Builtin.binary op a b with
-  | [] => ofHost op a b
+  | [] => match op with
+    | .equal => match ← withBare c at_ l r with
+      | some k => return some k
+      | none => ofHost op a b
+    | op => ofHost op a b
   | e :: _ =>
     let ts : List Ty := match e.vars, op, r with
       | 0, _, _ => []
@@ -280,6 +308,13 @@ def itemTypes (c : Cx) (t : Option Ty) (noneToo : Bool) : List Shape → Judge S
     let (x, xs) ← .both one (itemTypes c t noneToo ss)
     return x :: xs
 
+/-- `s`, a `t`, is a signal that the engine does not know, beside a `u` that is one of the engine's: no such
+one stands for it. -/
+def isHidden (s : Shape) (t u : Ty) : Bool :=
+  match s, (peel t).2, (peel u).2 with
+  | .val _ _ from_, .signal .., .builtin .bareSignal => from_.signal == .hidden
+  | _, _, _ => false
+
 /-- What the `i`-th operator of the node `n` is on operands of these shapes, which are those of `l`
 and `r`. -/
 def binaryOf (c : Cx) (n l r : UInt32) (op : BinaryOp) (i : Nat) : (ss : List Shape) → Judge St ((t : View) × Use ss t) :=
@@ -314,6 +349,7 @@ where
     if y matches .none _ then Check.unwritten "tests" (c.at_ n)
     let (a, b) ← types c op x y
     if a = .void || b = .void then .refuse .noValue (c.at_ (if a = .void then l else r))
+    if isHidden x a b || isHidden y b a then .refuse (.noOperator op a b) at_
     let found ← match op, a with
       | .modulo, .builtin .string => do formatOne at_ .string (← side c.Δ b)
       | .modulo, .builtin .stringName => do formatOne at_ .stringName (← side c.Δ b)

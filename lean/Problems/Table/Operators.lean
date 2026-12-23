@@ -28,6 +28,7 @@ def more : (f : Fact) → f.Ans
       create := [fn [] vec, fn [vec] vec, fn [.builtin .vector2i] vec, fn [fltT, fltT] vec], index := some fltT }
   | .builtin .packedInt32Array => { (default : Fact.Ans (.builtin .packedInt32Array)) with
       create := [fn [] packed, fn [packed] packed, fn [.builtin .bareArray] packed] }
+  | .builtin .bareArray => { (default : Fact.Ans (.builtin .bareArray)) with create := [fn [] (.builtin .bareArray), fn [packed] (.builtin .bareArray)] }
   | .builtin .bareDict => { (default : Fact.Ans (.builtin .bareDict)) with create := [fn [] (.builtin .bareDict), fn [.builtin .bareDict] (.builtin .bareDict)] }
   | .builtin .color => { (default : Fact.Ans (.builtin .color)) with create := [fn [color, fltT] color, fn [strT, fltT] color, fn [fltT, fltT, fltT] color] }
   -- The engine has functions of these names too, which take any `Variant`.
@@ -193,6 +194,11 @@ def none_ : Is := .err [("no_value", 0)]
 #guard go (on "len" [items 3 [int 4, int 5]]) = .a intT
 #guard go (on "len" [items 3 []]) = .err [("untyped", 3)]
 #guard go (on "PackedInt32Array" [items 3 [int 4, int 5]]) = .a packed
+-- What a `Variant` holds decides, and is found out when it runs (§3.1.2).
+#guard go (on "PackedInt32Array" [on2 3 "Variant" [int 6]]) = .a packed
+#guard go (on "Array" [on2 3 "Variant" [int 6]]) = .a (.builtin .bareArray)
+#guard go (on "Dictionary" [on2 3 "Variant" [int 6]]) = .a (.builtin .bareDict)
+#guard go (on "Array" [on2 3 "PackedInt32Array" [items 6 [int 7]]]) = .a (.builtin .bareArray)
 #guard go (on "PackedInt32Array" [items 3 []]) = .a packed
 #guard go (on "PackedInt32Array" [items 3 [str 4]]) = .err [("mismatch", 4)]
 #guard go (on "Dictionary" []) = .a (.builtin .bareDict)

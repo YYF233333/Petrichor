@@ -471,13 +471,21 @@ def member (c : Cx) (n base : UInt32) (thing : Bool) (x : NameId) : Step :=
       | _ => pure ()
     let on ← look (.type base)
     let m ← Check.member c.site n on x
-    if let (.func _ req opt rest _, .host ..) := (on, m) then handedOver (← .fact (.text x)) on.ty ((req ++ opt ++ rest.toList).map TyN.ty)
+    if let (.signal _ ps, .host ..) := (on, m) then
+      if !(ofSource.contains (← .fact (.text x))) then
+        if (← look (.trace base)).origin.signal != .host then .refuse (.mismatch on.ty (.builtin .bareSignal)) ⟨c.site.piece, .name n⟩
+        handedOver (ps.map TyN.ty)
+    -- `call_deferred` drops the result.
+    if let (.func _ req opt rest _, .host ..) := (on, m) then
+      handedOver (if (← .fact (.text x)) = "call_deferred" then (req ++ opt ++ rest.toList).map TyN.ty else [on.ty])
     return m
 where
-  /-- The function goes to the engine, which can hold it only if it can hold what goes through it.
-  `call_deferred` drops the result. -/
-  handedOver (name : String) (f : Ty) (ps : List Ty) : Judge St Unit :=
-    .each <| (if name = "call_deferred" then ps else [f]).map fun t =>
+  /-- What a signal tells of itself, for which nobody looks into the engine's table (§3.4.1). -/
+  ofSource : List String := ["get_name", "get_object", "get_object_id", "is_null"]
+  /-- The function or the signal goes to the engine, which can hold it only if it can hold what goes
+  through it. -/
+  handedOver (ts : List Ty) : Judge St Unit :=
+    .each <| ts.map fun t =>
       .demand (Front.mayHave c.Δ .native t) (Front.mayHave_no · ·) (.lacks t .native) ⟨c.site.piece, .name n⟩
 
 /-- `self` as a value. -/
