@@ -13,8 +13,12 @@
 #include <godot_cpp/classes/editor_toaster.hpp>
 #include <godot_cpp/classes/editor_undo_redo_manager.hpp>
 #include <godot_cpp/classes/gd_extension_manager.hpp>
+#include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
+#include <godot_cpp/classes/scene_tree.hpp>
 #include <godot_cpp/classes/script_editor.hpp>
+
+#include <algorithm>
 
 using namespace godot;
 
@@ -66,6 +70,8 @@ void PetEditorPlugin::_enter_tree() {
 	prepare_engine_classes();
 	code_menu.instantiate();
 	add_context_menu_plugin(EditorContextMenuPlugin::CONTEXT_SLOT_SCRIPT_EDITOR_CODE, code_menu);
+	exporter.instantiate();
+	add_export_plugin(exporter);
 	highlighter.instantiate();
 	EditorInterface::get_singleton()->get_script_editor()->register_syntax_highlighter(highlighter);
 	// editor/plugins/editor_plugin.cpp:284-289 (ed1daf0).
@@ -96,6 +102,15 @@ void PetEditorPlugin::_exit_tree() {
 	highlighter.unref();
 	remove_context_menu_plugin(code_menu);
 	code_menu.unref();
+	remove_export_plugin(exporter);
+	// An export from the command line ends with 0 whatever its messages say
+	// (editor/editor_node.cpp:1478-1496; 6b1d992). A game that lacks a script does not pass
+	// for a good one there, although the spec promises no exit code (§7.1.2).
+	const PackedStringArray args = OS::get_singleton()->get_cmdline_args();
+	if (exporter->has_failed() && std::any_of(args.begin(), args.end(), [](const String &p_arg) { return p_arg.begins_with("--export-"); })) {
+		get_tree()->quit(1);
+	}
+	exporter.unref();
 }
 
 void PetEditorPlugin::files_changed() {

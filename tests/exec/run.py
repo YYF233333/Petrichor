@@ -87,9 +87,86 @@ def built_by_lean(godot, project):
                 wrong.append(made + " is not what case_reports wrote")
     if text.count("res://later.pet does not run yet: ") != 1:
         wrong.append("it does not say once why later.pet has no program")
-    if os.path.exists(os.path.join(built, "later.petk")):
-        wrong.append("the program of an earlier build of later.pet is still there")
+    with open(os.path.join(built, "later.petk"), "rb") as file:
+        if not file.read().startswith(b"none\n"):
+            wrong.append("a game would run what an earlier build made of later.pet")
     print("FAIL the editor's build with PETRICHOR_FRONT=lean: " + "; ".join(wrong) + "\n" + text if wrong else f"ok   the editor builds {len(scripts)} scripts with PETRICHOR_FRONT=lean, and says why it has no program of another", flush=True)
+    return not wrong
+
+
+def exported(godot, project):
+    """An export of the scripts count.pet and divide.pet: a game that has their programs and no
+    source, and that runs. A script without a program makes the export end with 1. The game
+    says why that script does not run, and runs the others of the scene.
+
+    The pack alone, since an export of a whole game needs the engine's templates. So the
+    editor's own program runs it, beside the pack of the same name and the libraries, where the
+    engine looks for them (core/config/project_settings.cpp:732-759,
+    platform/windows/os_windows.cpp:478-482; 6b1d992)."""
+    folder = os.path.join(ROOT, "build", "exec-export")
+    shutil.rmtree(folder, ignore_errors=True)
+    game, run = os.path.join(folder, "project"), os.path.join(folder, "run")
+    os.makedirs(os.path.join(game, ".godot"))
+    os.makedirs(run)
+    shutil.copytree(os.path.join(project, "bin"), os.path.join(game, "bin"))
+    for name in ("petrichor.gdextension", os.path.join(".godot", "extension_list.cfg")):
+        shutil.copy(os.path.join(project, name), os.path.join(game, name))
+    for name in ("count.pet", "divide.pet"):
+        shutil.copy(os.path.join(ROOT, "tests", "exec", "pet", name), game)
+
+    def write(name, text):
+        with open(os.path.join(game, name), "w", encoding="utf-8", newline="\n") as out:
+            out.write(text)
+
+    platform = {"win32": "Windows Desktop", "darwin": "macOS"}.get(sys.platform, "Linux")
+    write("project.godot", 'config_version=5\n\n[application]\n\nconfig/name="Exported"\nrun/main_scene="res://main.tscn"\n')
+    write("export_presets.cfg", f'[preset.0]\n\nname="Game"\nplatform="{platform}"\nrunnable=true\nexport_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\nexport_path=""\n\n[preset.0.options]\n')
+
+    def scene(*scripts):
+        text = f"[gd_scene load_steps={len(scripts) + 1} format=3]\n\n"
+        text += "".join(f'[ext_resource type="Script" path="res://{name}.pet" id="{name}"]\n' for name in scripts)
+        text += '\n[node name="Main" type="Node"]\n'
+        text += "".join(f'\n[node name="{name}" type="Node" parent="."]\nscript = ExtResource("{name}")\n' for name in scripts)
+        write("main.tscn", text)
+
+    scene("count", "divide")
+
+    def export(*options):
+        made = os.path.join(run, "game.pck")
+        said = subprocess.run([godot, "--headless", "--path", game, *options, "--export-pack", "Game", made], timeout=600, capture_output=True, encoding="utf-8", errors="replace", env={**os.environ, "PETRICHOR_FRONT": "lean"})
+        with open(made, "rb") as file:
+            return said.returncode, said.stdout + said.stderr, file.read()
+
+    def play():
+        said = subprocess.run([program, "--headless", "--quit-after", "8"], cwd=run, timeout=120, capture_output=True, encoding="utf-8", errors="replace")
+        return said.stdout + said.stderr
+
+    program = os.path.join(run, "game.exe" if sys.platform == "win32" else "game")
+    shutil.copy(godot.replace("_console.exe", ".exe"), program)
+    for name in os.listdir(os.path.join(project, "bin")):
+        shutil.copy(os.path.join(project, "bin", name), run)
+    wrong = []
+
+    def check(holds, what, text):
+        if not holds:
+            wrong.append(what + "\n" + text)
+
+    for debug in (True, False):
+        code, text, pack = export(*(["--export-debug", "Game"] if debug else []))
+        what = "a debug export" if debug else "a release export"
+        check(code == 0, f"{what} ends with {code}", text)
+        check(b"count.petk" in pack and b"divide.petk" in pack, f"{what} has no programs", text)
+        check(b"12 / parts" not in pack and b"extends Node" not in pack, f"{what} has the source", text)
+        text = play()
+        check("\n9\n8\n7\n" in text.replace("\r", ""), f"count.pet does not count in {what}", text)
+        check("IntDivByZero" in text and ("(res://divide.pet:10)" in text) == debug, f"{what} names the line of an error, or not, against what it should", text)
+    write("later.pet", "extends Node\n\nfunc _ready() -> void:\n\tawait get_tree().process_frame\n")
+    scene("later", "count")
+    code, text, pack = export()
+    check(code == 1 and "runs without the script res://later.pet, as it has no program: " in text, f"an export without a program for later.pet ends with {code}", text)
+    text = play()
+    check("res://later.pet does not run: " in text and "\n9\n8\n7\n" in text.replace("\r", ""), "count.pet does not run beside a script without a program", text)
+    print("FAIL an export: " + "\n".join(wrong) if wrong else "ok   exported games run their scripts without the source, and a script without a program makes the export fail", flush=True)
     return not wrong
 
 
@@ -132,7 +209,7 @@ def main(argv):
     code = run([godot, "--headless", "--build-solutions", "--path", project, "--quit"], 600)
     if code != 0:
         return code
-    if not built_by_lean(godot, project):
+    if not built_by_lean(godot, project) or not exported(godot, project):
         return 1
     return run([godot, "--headless", "--path", project, "--script", script, *user], 600)
 
