@@ -10,9 +10,11 @@ Project::Project(PetrichorFront p_front) :
 		worker_(p_front) {}
 
 const std::shared_ptr<const State> &Project::go_to(front::Bench &r_bench, const std::shared_ptr<const snapshot::Snapshot> &p_snapshot) {
-	if (state_ && &state_->snapshot() == p_snapshot.get()) {
+	const uint64_t inputs = inputs_.count();
+	if (state_ && &state_->snapshot() == p_snapshot.get() && inputs == state_inputs_) {
 		return state_;
 	}
+	state_inputs_ = inputs;
 	// A job that gives way meanwhile is not missed: whatever comes next needs these texts
 	// parsed too.
 	auto next = std::make_shared<const State>(State::Shared{ &tables_, &inputs_ }, p_snapshot, state_.get());
@@ -59,10 +61,24 @@ Project::Check Project::check(std::shared_ptr<const snapshot::Snapshot> p_snapsh
 		if (!std::holds_alternative<front::Done>(ended)) {
 			return ended;
 		}
-		const front::Places places(tables_, state->decls(), nullptr);
+		const scene::SceneFacts &scenes = *state->facts().parts().scenes;
+		std::vector<std::optional<uint32_t>> saved;
+		if (!wanted) {
+			saved.push_back(std::nullopt);
+			const std::vector<uint32_t> all = scenes.files();
+			saved.insert(saved.end(), all.begin(), all.end());
+			ended = r_bench.solver.saved(saved, r_bench.stop);
+			if (!std::holds_alternative<front::Done>(ended)) {
+				return ended;
+			}
+		}
+		const front::Places places(tables_, state->decls(), &scenes);
 		std::vector<Checked> checked;
 		for (const uint32_t file : files) {
 			checked.push_back({ tables_.paths.at(file), front::reports_of(file, r_bench.store, places, state->decls()), r_bench.store.file(file)->answer });
+		}
+		for (const std::optional<uint32_t> file : saved) {
+			found->saved.push_back({ file ? std::optional<base::FileId>(tables_.paths.at(*file)) : std::nullopt, front::reports_of_saved(file, r_bench.store, places) });
 		}
 		found->state = state;
 		found->files = std::move(checked);

@@ -152,11 +152,15 @@ def row (what : Lean.Name) (d : DeclId) : String :=
   | `member => of (owner v d) (.member x)
   | `static => of (owner v d) (.static x)
   | `func => of (owner v d) (.code (.func x))
+  | `getter => of (owner v d) (.code (.get x))
+  | `setter => of (owner v d) (.code (.set x))
   | `default => of (owner v d) (.code (.init x))
   | `call => of (owner v d) (.slot (.call x))
   | `get => of (owner v d) (.slot (.get x))
   | `set => of (owner v d) (.slot (.set x))
   | `new => of (v.typeName? d) .new
+  | `fields => of (v.typeName? d) .fields
+  | `start => of (v.typeName? d) .start
   | `alive => "rt.binding_live." ++ typeText v d
   | `signal => "signal." ++ of (owner v d) (.signal x)
   | w => s!"{w}.{typeText v d}"
@@ -179,7 +183,6 @@ def names : Names where
         | some { kind := .case, name := some x, .. } => some (text v x, fields c args)
         | _ => none
     | _ => []
-  conversionError := .struct_ Front.conversionError []
 where
   fields (d : DeclId) (args : List View) : List View :=
     let ps := v.scopeIds d

@@ -244,6 +244,44 @@ TEST_CASE("a circle of classes costs no more questions in a large project") {
 	}
 }
 
+// A call that has to wait for an item begins again. When one call checked all bodies of a file,
+// it began again for each constant that a function needed, and 60 constants with their functions
+// took seven seconds.
+TEST_CASE("the questions of a file grow with its size and not with its square") {
+	if (!lean_front()) {
+		return;
+	}
+	const auto questions = [](int p_pairs) {
+		std::string text = "class_name Pairs\n";
+		for (int i = 0; i < p_pairs; i++) {
+			const std::string n = std::to_string(i);
+			text += "\nconst C" + n + " := " + n + " * 2\nfunc f" + n + "(x: int) -> int:\n\treturn x + C" + n + "\n";
+		}
+		const ProjectFiles project({ { "pairs.pet", text } }, nullptr);
+		const front::ScriptInputs inputs(project.decls());
+		std::vector<uint32_t> files;
+		for (const auto &script : project.decls().scripts()) {
+			files.push_back(script.outline->file.index());
+		}
+		front::Store store;
+		front::Solver solver(lean_front(), store);
+		CHECK(base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
+			solver.set_state(project.facts(), inputs);
+			check_done(solver.files(files, GO));
+		}));
+		return solver.counts().questions;
+	};
+	const uint64_t few = questions(40);
+	const uint64_t more = questions(80);
+	const uint64_t many = questions(160);
+	CAPTURE(few);
+	CAPTURE(more);
+	CAPTURE(many);
+	CHECK(more > few);
+	// Twice as many for twice the size. With the square it is four times, less what is linear.
+	CHECK(2 * (many - more) <= 5 * (more - few));
+}
+
 // What comes of the real projects is in tests/front/real: each report with its place, but not
 // what no part of the checker does yet. The GDScript classes and some of the files that the
 // scripts name are not kept with them.

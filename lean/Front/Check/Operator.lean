@@ -24,7 +24,7 @@ abbrev bool : Ty := .builtin .bool
 abbrev string : Ty := .builtin .string
 
 section
-variable (c : Cx) (n : UInt32)
+variable (c : Cx) (at_ : Place)
 
 /-! ## What there is for two types -/
 
@@ -71,7 +71,7 @@ def under {u v : Ty} (f : Form [u, v] bool) : (n : Nat) → Form [layers n u, la
           (.cons (.on (.cons (.arg 2) (.cons (.arg 3) .nil)) (under f n)) .nil))) .nil))
 
 /-- Asks for `t` to have the ability `cap`. -/
-def has (t : Ty) (cap : Cap) : Judge St Unit := cap_2_7_2_1 c.Δ (c.at_ n) t cap
+def has (t : Ty) (cap : Cap) : Judge St Unit := cap_2_7_2_1 c.Δ at_ t cap
 
 /-- `l op r` on values of just these types, where neither gets layers of `Option` to be like the
 other; `none` if there is no such operator. `op` is not one that is the opposite of another. -/
@@ -80,9 +80,14 @@ def plain (op : BinaryOp) (l r : Ty) : Judge St (Option Candidate) := do
   let b ← side c.Δ r
   -- Cases of two enums are not to be compared, though both are numbers.
   if a.plain && b.plain && l ≠ r && op matches .equal | .less | .lessEqual | .greater | .greaterEqual then return none
+  -- Two values of a type parameter have an order if its constraints say so, whatever else it is.
+  let (a, b) := if l = r && l matches .param _ && op matches .less | .lessEqual | .greater | .greaterEqual then
+    ({ a with object := false }, { b with object := false }) else (a, b)
+  -- Only arrays of one type add up.
+  if l ≠ r && op matches .add && l matches .array _ && r matches .array _ then return none
   if op matches .equal then
-    if l = .variant && r ≠ .variant then has c n r .native
-    if r = .variant && l ≠ .variant then has c n l .native
+    if l = .variant && r ≠ .variant then has c at_ r .native
+    if r = .variant && l ≠ .variant then has c at_ l .native
   -- Beside a `Variant` a case of an enum is a value like any other.
   let (a, b) := if l = .variant || r = .variant then ({ a with plain := false }, { b with plain := false }) else (a, b)
   match Builtin.binary op a b with
@@ -94,15 +99,20 @@ def plain (op : BinaryOp) (l r : Ty) : Judge St (Option Candidate) := do
       | _, .in_, .array s => [l, s]
       | _, .add, .array t => [t]
       | _, _, _ => [l]
-    for ask in e.asks do if let .has i cap := ask then has c n (ts.getD i .void) cap
+    for ask in e.asks do if let .has i cap := ask then has c at_ (ts.getD i .void) cap
     return (e.form ts 2).map fun form => { wants := _, gives := _, form }
 
 /-- `l == r`. The one with fewer layers of `Option` gets more of them around it. -/
 def equal (l r : Ty) : Judge St (Option Candidate) := do
-  if l = r then plain c n .equal l r else
+  if l = r then plain c at_ .equal l r else
   let (i, u) := peel l
   let (k, v) := peel r
-  return (← plain c n .equal u v).bind fun k' => (onTypes [u, v] k' bool).map fun f =>
+  -- A container is compared with a bare one as a bare one.
+  let (u, v) := match u, v with
+    | .array _, .builtin .bareArray | .builtin .bareArray, .array _ => (.builtin .bareArray, .builtin .bareArray)
+    | .dict .., .builtin .bareDict | .builtin .bareDict, .dict .. => (.builtin .bareDict, .builtin .bareDict)
+    | u, v => (u, v)
+  return (← plain c at_ .equal u v).bind fun k' => (onTypes [u, v] k' bool).map fun f =>
     { wants := [layers (max i k) u, layers (max i k) v], gives := _, form := under f _ }
 
 /-- `x == None` for an `x` of the type `t`, if it can be that. -/
@@ -111,21 +121,21 @@ def isNone (t : Ty) : Option (Form [t] bool) := Builtin.isNone t
 /-- `l op r` on values of these types; `none` if there is no such operator. -/
 def find (op : BinaryOp) (l r : Ty) : Judge St (Option Candidate) :=
   match op with
-  | .equal => equal c n l r
-  | .notEqual => (·.bind opposite) <$> equal c n l r
+  | .equal => equal c at_ l r
+  | .notEqual => (·.bind opposite) <$> equal c at_ l r
   | .in_ => inside l r
   | .notIn => (·.bind opposite) <$> inside l r
-  | op => plain c n op l r
+  | op => plain c at_ op l r
 where
   /-- Each item of `r` is compared as `==` does it (§3.2.4). -/
   inside (l r : Ty) : Judge St (Option Candidate) := do
     match r with
-    | .array s => if (← equal c n l s).isNone then return none
+    | .array s => if (← equal c at_ l s).isNone then return none
     | .builtin b => match b.elem? with
-      | some e => if (← equal c n l (.builtin e)).isNone then return none
+      | some e => if (← equal c at_ l (.builtin e)).isNone then return none
       | none => pure ()
     | _ => pure ()
-    plain c n .in_ l r
+    plain c at_ .in_ l r
 
 /-! ## The items of an array literal -/
 
@@ -166,7 +176,7 @@ def formatOne (l : Builtin) (r : Side) : Judge St (Option Candidate) :=
     return (Builtin.asText (Γ := [.builtin l, .array (.builtin b)] ++ [.builtin .bareArray]) l (.arg 0)).map fun t =>
       { wants := [.builtin l, .array (.builtin b)], gives := _
         form := .keep (of1 (Library.value_encode_array · (.array (.builtin b))) (.arg 1)) (of2 Library.text_format t (of1 Builtin.asArray (.arg 2))) }
-  | .array _ => Check.unwritten "calls" (c.at_ n)
+  | .array _ => Check.unwritten "calls" at_
   | _ => return format l [r]
 
 /-- The first of `es` that holds. -/
@@ -177,20 +187,20 @@ def any {Γ : List Ty} : List (Form Γ bool) → Form Γ bool
 
 /-- `x == e` for the items `ts` of an array, where `x` is the first operand. An item `None` has the
 type of `x`, and is no question of its value. -/
-def among (l : Ty) (ts : List (Ty × Bool)) : Judge St (Option Candidate) := do
+def among (l : Ty) (ts : List (Ty × Bool)) (nodes : List UInt32) : Judge St (Option Candidate) := do
   let Γ := l :: ts.map (·.1)
   let rec go : Nat → List (Ty × Bool) → Judge St (List (Form Γ bool))
     | _, [] => pure []
     | i, (t, none_) :: ts => do
       let f : Option (Form Γ bool) ← if none_ then pure ((isNone l).bind fun f => if h : Γ[0]? = some l then some (.on (.cons (.arg 0 h) .nil) f) else none)
         else do
-          let some k ← equal c n l t | pure none
+          let some k ← equal c at_ l t | pure none
           pure <| (onTypes k.wants k bool).bind fun f =>
             if h : k.wants = [l, t] then if a : Γ[0]? = some l then if b : Γ[i]? = some t then
               some (.on (.cons (.arg 0 a) (.cons (.arg i b) .nil)) (h ▸ f)) else none else none else none
       match f with
       | some f => return f :: (← go (i + 1) ts)
-      | none => .refuse (.noOperator .equal l (if none_ then .option .void else t)) (c.at_ n)
+      | none => .refuse (.noOperator .equal l (if none_ then .option .void else t)) (((nodes[i - 1]?).map c.at_).getD at_)
   let es ← go 1 ts
   return some { wants := Γ, gives := _, form := any es }
 
@@ -283,7 +293,7 @@ def binaryOf (c : Cx) (n l r : UInt32) (op : BinaryOp) (i : Nat) : (ss : List Sh
         match op with
         | .in_ | .notIn => do
           let t ← own
-          let some k ← among c n t (← itemTypes c (some t) true es) | refuse t (.array .void)
+          let some k ← among c at_ t (← itemTypes c (some t) true es) (es.map (·.at_)) | refuse t (.array .void)
           let some k := if op matches .in_ then some k else opposite k | refuse t (.array .void)
           let ⟨t, r⟩ ← ready c n (x :: es) k
           return ⟨t, .items r⟩
@@ -305,9 +315,9 @@ where
     let (a, b) ← types c op x y
     if a = .void || b = .void then .refuse .noValue (c.at_ (if a = .void then l else r))
     let found ← match op, a with
-      | .modulo, .builtin .string => do formatOne c n .string (← side c.Δ b)
-      | .modulo, .builtin .stringName => do formatOne c n .stringName (← side c.Δ b)
-      | _, _ => find c n op a b
+      | .modulo, .builtin .string => do formatOne at_ .string (← side c.Δ b)
+      | .modulo, .builtin .stringName => do formatOne at_ .stringName (← side c.Δ b)
+      | _, _ => find c at_ op a b
     match found with
     | some k =>
       let ⟨t, r⟩ ← ready c n ss k

@@ -27,12 +27,21 @@ struct Checked {
 	front::wire::Bytes artifact;
 };
 
+// A scene or resource file, or without one the autoloads of the project's settings.
+struct CheckedSaved {
+	std::optional<base::FileId> file;
+	std::vector<base::Diagnostic> reports;
+};
+
 struct Checks {
 	// It has the texts, lines and declarations that the reports point into.
 	std::shared_ptr<const State> state;
 	// In the order in which they were asked for. A file that is no script in the snapshot is
 	// left out.
 	std::vector<Checked> files;
+	// The autoloads and every scene and resource, where all scripts were asked for. Two can
+	// have the same report, about an animation that both of them use.
+	std::vector<CheckedSaved> saved;
 };
 
 class Project {
@@ -49,7 +58,7 @@ public:
 		// end.
 		std::shared_ptr<const Checks> found;
 	};
-	// Works these scripts out, or without a list every one. Any thread may ask. Of a check
+	// Works these scripts out, or without a list all that the project has. Any thread may ask. Of a check
 	// in the background nobody needs the result once the files are others: whoever posts the
 	// next one drops the last, or the project goes back to the older state for it.
 	Check check(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::optional<std::vector<base::FileId>> p_files, front::Worker::Urgency p_urgency);
@@ -67,6 +76,7 @@ private:
 	snapshot::InputStore inputs_;
 	// Of the worker's thread alone: the solver's state.
 	std::shared_ptr<const State> state_;
+	uint64_t state_inputs_ = 0; // What was there when it was made (`InputStore::count`).
 	// Last, so that the thread has ended when the others go.
 	front::Worker worker_;
 };

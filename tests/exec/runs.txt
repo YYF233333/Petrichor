@@ -1165,6 +1165,40 @@ reply 0
 reply 0
 expect show(ref1); show(ref1) => ok(1) gives []
 
+case exec/k/forms/float.k f 0x3ff8000000000000
+expect  => ok(0x3ff8000000000000) gives []
+
+case exec/k/forms/float.k f 0x7ff8000000000123
+expect  => ok(0x7ff8000000000123) gives []
+
+case exec/k/floats.k pick true
+expect  => ok(0x3ff8000000000000) gives []
+
+case exec/k/floats.k pick false
+expect  => ok(0x8000000000000000) gives []
+
+case exec/k/floats.k pack 0x8000000000000000
+expect  => ok(At((0x8000000000000000, 0x7ff0000000000000), Some(0x8000000000000000))) gives []
+
+case exec/k/floats.k turn 3 (0x3ff8000000000000,0xfff0000000000000)
+expect  => ok((0xfff0000000000000, 0x3ff8000000000000)) gives []
+
+case exec/k/floats.k most Miss
+expect  => ok(0x7ff8000000000000) gives []
+
+case exec/k/floats.k most At((0x3ff8000000000000,0x0000000000000000),None)
+expect  => ok(0x3ff8000000000000) gives []
+
+case exec/k/floats.k most At((0x3ff8000000000000,0x0000000000000000),Some(0x0000000000000000))
+expect  => ok(0x0000000000000000) gives []
+
+case exec/k/floats.k most Id(4)
+expect  => ok(0x0000000000000001) gives []
+
+case exec/k/floats.k asked 0x7ff8000000000123
+reply 0 0x8000000000000000
+expect weigh(0x7ff8000000000123, At((0x7ff8000000000123, 0x7ff8000000000123), None)) => ok((0x8000000000000000, true)) gives []
+
 # tests/core-e/slots.e: slots whose content has parts or a holding.
 case exec/k/lowered/slots.k shift ref9 3
 store pos[ref9]=(4,5)
@@ -1257,37 +1291,3 @@ case exec/k/checker.k field sync0 ref1@1 obj5@2
 store alive.Script1_0[obj5@2]=true
 store member.Script1_1[obj5@2]=40
 expect load member.Script1_1[obj5@2]=Full(40) => ok(40) gives []
-
-case exec/k/forms/float.k f 0x3ff8000000000000
-expect  => ok(0x3ff8000000000000) gives []
-
-case exec/k/forms/float.k f 0x7ff8000000000123
-expect  => ok(0x7ff8000000000123) gives []
-
-case exec/k/floats.k pick true
-expect  => ok(0x3ff8000000000000) gives []
-
-case exec/k/floats.k pick false
-expect  => ok(0x8000000000000000) gives []
-
-case exec/k/floats.k pack 0x8000000000000000
-expect  => ok(At((0x8000000000000000, 0x7ff0000000000000), Some(0x8000000000000000))) gives []
-
-case exec/k/floats.k turn 3 (0x3ff8000000000000,0xfff0000000000000)
-expect  => ok((0xfff0000000000000, 0x3ff8000000000000)) gives []
-
-case exec/k/floats.k most Miss
-expect  => ok(0x7ff8000000000000) gives []
-
-case exec/k/floats.k most At((0x3ff8000000000000,0x0000000000000000),None)
-expect  => ok(0x3ff8000000000000) gives []
-
-case exec/k/floats.k most At((0x3ff8000000000000,0x0000000000000000),Some(0x0000000000000000))
-expect  => ok(0x0000000000000000) gives []
-
-case exec/k/floats.k most Id(4)
-expect  => ok(0x0000000000000001) gives []
-
-case exec/k/floats.k asked 0x7ff8000000000123
-reply 0 0x8000000000000000
-expect weigh(0x7ff8000000000123, At((0x7ff8000000000123, 0x7ff8000000000123), None)) => ok((0x8000000000000000, true)) gives []

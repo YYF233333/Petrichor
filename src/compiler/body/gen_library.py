@@ -34,7 +34,7 @@ BY_HAND = {
     "rt.task_plan": "a wait", "rt.shares.script.C.self.p.get": "write-back", "rt.depth": "every call",
     "member.script.C.s": "a member", "leaf.script.C.s.x": "a member", "static.script.C.s": "a member", "static.script.G.s": "a member",
     "static.script.C.k": "a constant", "object.hold": "self as a value", "array.of": "a variadic tail", "array.rest": "a variadic tail",
-    "dict.entry": "a loop, two results", "dict.take": "two results", "func.new.script.C.func.f": "a function value",
+    "dict.take": "a pair", "func.new.script.C.func.f": "a function value",
     "func.static.script.C.func.f": "a function value", "func.method.engine.Class.m": "a function value",
     "func.method.script.C.self.m": "a function value", "signal.of.script.C.signal.s": "a signal", "signal.engine.Class.s": "a signal",
     "signal.emit": "a signal", "signal.connect": "connect", "signal.disconnect": "connect", "signal.connected": "connect",
@@ -117,7 +117,7 @@ def lean_type(text, letters):
     if text == "Task":
         return "anyTask"
     if text == "ConversionError":
-        return "N.conversionError"
+        return "(.struct_ Front.conversionError [])"
     if text in LETTERS:
         letters.add(text)
         return text

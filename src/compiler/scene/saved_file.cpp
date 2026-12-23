@@ -186,7 +186,9 @@ private:
 		if (reached.kind == Reached::Node) {
 			return { ConstVal::Object{ places_[reached.node] } };
 		}
-		return reached.kind == Reached::Nowhere && open_->whole ? ConstVal{ ConstVal::None{} } : ConstVal{ ConstVal::Later{} };
+		// The engine looks for it while the root has no owner yet.
+		const bool nowhere = reached.kind == Reached::Nowhere || reached.kind == Reached::OfOwner;
+		return nowhere && open_->whole ? ConstVal{ ConstVal::None{} } : ConstVal{ ConstVal::Later{} };
 	}
 
 	// The type of a typed container's elements.
@@ -338,7 +340,7 @@ std::shared_ptr<Built> build(const FilePtr &p_file, const OpenPtr &p_open, wire:
 			if (p_base.kind == Reached::Node && !path.empty()) {
 				target = opened->walk(p_base.node, path);
 			}
-			if (target.kind == Reached::Above || target.kind == Reached::Unknown || path.absolute) {
+			if (target.kind == Reached::Above || target.kind == Reached::OfOwner || target.kind == Reached::Unknown || path.absolute) {
 				return; // Whatever stands around the scene.
 			}
 			wire::SavedUse written;

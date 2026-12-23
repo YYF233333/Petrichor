@@ -1,0 +1,19 @@
+#pragma once
+
+#include <godot_cpp/classes/resource.hpp>
+#include <godot_cpp/classes/resource_loader.hpp>
+
+namespace petrichor {
+
+// The resource at a path as the engine's loader gives it, or null. Not by the methods of
+// godot-cpp: a Variant that is made from the Ref that they return releases a script of this
+// language once too often, and the next one that goes with it ends the program.
+inline godot::Ref<godot::Resource> load_resource(const godot::String &p_path) {
+	return godot::ResourceLoader::get_singleton()->call("load", p_path);
+}
+// What a load on the engine's threads has given (ResourceLoader::load_threaded_request).
+inline godot::Ref<godot::Resource> loaded_resource(const godot::String &p_path) {
+	return godot::ResourceLoader::get_singleton()->call("load_threaded_get", p_path);
+}
+
+} // namespace petrichor

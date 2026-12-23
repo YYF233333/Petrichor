@@ -284,7 +284,7 @@ def generate_ops(target, source, env):
 ops_source = ops_gen_dir + "ops.gen.cpp"
 env.Command(
     ops_source,
-    [File("src/ops/ops.txt"), File(ops_gen_dir + "prims.rows.txt"), File("tests/core-e/pending/library.e"), File("src/ops/ops_gen.py")],
+    [File("src/ops/ops.txt"), File(ops_gen_dir + "prims.rows.txt"), File(ops_gen.LIBRARY), File("src/ops/ops_gen.py")],
     Action(generate_ops, "Generating $TARGET"),
 )
 # Objects and the static libraries go to build/, not next to the sources.
@@ -597,8 +597,10 @@ fixtures = env.Command(
 env.SideEffect(lake_runs, fixtures)
 sys.path.insert(0, Dir("tests/exec").abspath)
 import float_rows
+import int_rows
 
 env.Command(exec_gen_dir + "float_rows.gen.inc", File("tests/exec/float_rows.py"), Action(lambda target, source, env: float_rows.generate(str(target[0])), "Working out floats by exact arithmetic"))
+env.Command(exec_gen_dir + "int_rows.gen.inc", File("tests/exec/int_rows.py"), Action(lambda target, source, env: int_rows.generate(str(target[0])), "Working out ints by exact arithmetic"))
 
 Help(
     """

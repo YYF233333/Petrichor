@@ -201,9 +201,25 @@ where
   /-- A case without fields: the number that a plain enum has, or the case itself. -/
   caseOf (t : Thing) (_ : NameId) : Judge St ConstVal := do
     let .decl d _ := t | return .later
+    let some p := (← decl? d).bind (·.parent) | return .later
+    if (← decl? p).any (·.payload) then return .fields d []
     match ← .item (.const d) with
-    | .value v => return v
+    | .value (.int k) => return .enum_ (.script p) k
+    | .value _ | .loose => return .later
     | .failed => .stop (.item (.const d))
+
+/-- What has its own type before anything is done with it: a literal as an argument of `len`, the
+value `a if c else b` before a link. -/
+def settled (a : Ans) : Judge St Ans := do
+  match a with
+  | .error w => return .error w
+  | .ok ⟨.val n t o, l⟩ => return .ok ⟨.val n t o, l⟩
+  | .ok ⟨s, l⟩ =>
+    let t ← together c.where_ s.at_ [s]
+    let b ← fit c.where_ s t
+    match build c.N b l with
+    | .ok v => return ans s.at_ t.unnamed v
+    | .error e => return stopped s.at_ (.node s.at_) e
 
 mutual
 
@@ -249,7 +265,7 @@ def expr : Expr → Judge St Ans
         | .member .. :: _ | .subscript .. :: _ => value? (← named c b.id none none true)
         | _ => pure none
       | .super _ | .self _ => return .error (.not l.id)
-      | base => some <$> expr base
+      | base => some <$> (expr base >>= settled c)
     links ⟨base.id, none⟩ start ls
   | e => return .error (.not e.id)
 where
@@ -351,6 +367,8 @@ def links (b : Before) (a : Option Ans) : List Link → Judge St Ans
         | [.error w] => .error w
         | _ => .error (.not l.id)
       | .oneOf _ => do
+        if (← isPreload b.node) then pure (.error (.is .later)) else
+        let args ← if k.alone then args.mapM (settled c) else pure args
         match all ((if b.on.isSome then a.toList else []) ++ args) with
         | .error w => pure (.error w)
         | .ok ⟨ss, ls⟩ =>
@@ -359,6 +377,8 @@ def links (b : Before) (a : Option Ans) : List Link → Judge St Ans
       | _ => pure (.error (.not l.id))
     links ⟨l.id, none⟩ (some x) ls
   | .subscript l e :: ls => do
+    -- Type arguments, and no subscript.
+    if !((← look (.thing l.id)) matches .value) then return ← links ⟨l.id, b.on⟩ none ls
     let i ← expr e
     let x : Ans ← match all [a.getD (.error (.not b.node)), i] with
       | .error w => pure (.error w)
@@ -366,8 +386,14 @@ def links (b : Before) (a : Option Ans) : List Link → Judge St Ans
         let ⟨_, r⟩ ← Operator.subscriptOf c l.id b.node ss
         pure (applied c l.id (.node l.id) r ls)
     links ⟨l.id, none⟩ (some x) ls
-  | .typeArgs l _ :: _ | .try_ l :: _ => return .error (.not l.id)
+  | .typeArgs l _ :: ls => links ⟨l.id, b.on⟩ none ls
+  | .try_ l :: _ => return .error (.not l.id)
 where
+  /-- `preload`: a constant, whose value only loading gives. -/
+  isPreload (n : UInt32) : Judge St Bool := do
+    match ← look (.thing n) with
+    | .language x => return x = Front.Word.preload
+    | _ => return false
   /-- A struct, or a case with fields. A field that is left out has its default, which has to be
   a constant as well (§3.6.3 point 1). -/
   built (n : UInt32) (k : Callee) (tag : Option NameId) (given : List Call.Given) (args : List Ans) : Judge St Ans := do
@@ -396,6 +422,7 @@ where
         | none => do
           match ← .item (.const f) with
           | .value v => pure (.ok v)
+          | .loose => pure (.error (.not n))
           | .failed => .stop (.item (.const f))
       let vs ← values n k given args fs (i + 1)
       return match v, vs with
@@ -413,28 +440,33 @@ end
 mutual
 
 /-- What is left of `n` items once those of all layers of `v` are taken away; `none` if they are
-more. It stops there, so a value that doubles with each constant costs no more. -/
+more: the items of arrays, the entries of dictionaries, the characters of texts, and the fields of
+structs, without which a value could double with each constant and have no items. It stops there. -/
 def within (n : Nat) (v : ConstVal) : Option Nat :=
-  match n with
-  | 0 => none
-  | n + 1 => match v with
-    | .some v | .ok v | .err v => within n v
-    | .fields _ vs | .array _ vs | .parts _ vs => withinAll n vs
-    | .dict _ kvs => withinPairs n kvs
-    | .string s | .stringName s | .nodePath s => if s.utf8ByteSize ≤ n then some (n - s.utf8ByteSize) else none
-    | _ => some n
+  match v with
+  | .some v | .ok v | .err v => within n v
+  | .fields _ vs | .array _ vs => withinAll n vs
+  -- The items of a packed array are plain values, and so are the parts of a vector, which are none.
+  | .parts t vs => if t.elem?.isNone then some n else if vs.length ≤ n then some (n - vs.length) else none
+  | .dict _ kvs => withinPairs n kvs
+  | .string s | .stringName s | .nodePath s =>
+    let k := s.length
+    if k ≤ n then some (n - k) else none
+  | _ => some n
 termination_by structural v
 
 def withinAll (n : Nat) (vs : List ConstVal) : Option Nat :=
-  match vs with
-  | [] => some n
-  | v :: vs => do withinAll (← within n v) vs
+  match vs, n with
+  | [], n => some n
+  | _ :: _, 0 => none
+  | v :: vs, n + 1 => do withinAll (← within n v) vs
 termination_by structural vs
 
 def withinPairs (n : Nat) (vs : List (ConstVal × ConstVal)) : Option Nat :=
-  match vs with
-  | [] => some n
-  | (k, v) :: vs => do withinPairs (← within (← within n k) v) vs
+  match vs, n with
+  | [], n => some n
+  | _ :: _, 0 => none
+  | (k, v) :: vs, n + 1 => do withinPairs (← within (← within n k) v) vs
 termination_by structural vs
 
 end

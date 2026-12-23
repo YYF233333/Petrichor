@@ -351,9 +351,9 @@ There is no type "Limit" here.
               ^^^^
 "name" is a property, not a type.
 
-    print(speeed)
-          ^^^^^^
-"speeed" is not declared here.
+    lock(a = 1, 2)
+    ^^^^
+"lock" is not declared here.
 
 ## no_member
 
@@ -759,6 +759,10 @@ The function that sets a property cannot be async. Move the part that waits into
          ^^^^^^^
 "Lockable" asks for "lock_up", so it must be pub.
 
+    pub var strength := 1.5
+            ^^^^^^^^
+"Lockable" asks for a variable "strength" of type "int", and this one has the type "float".
+
     pub func locked() -> void: pass
              ^^^^^^
 "Lockable" asks for a signal "locked", and this is a function.
@@ -913,6 +917,10 @@ Nothing here tells what type this has. Write it, as in "var xs: Array[int] = []"
 
 ## not_callable
 
+    f()()
+    ^
+This is a function value. Call it with ".call(...)".
+
     speed()
     ^^^^^
 "int" cannot be called.
@@ -935,7 +943,7 @@ This takes at least 1 argument, not 0.
 
     open(times = 1)
          ^^^^^
-Only structs and enum values take arguments by name. Write the value alone.
+The arguments of a function have no names. Write the value without "times =".
 
 ## unnamed_field
 
@@ -1093,7 +1101,7 @@ The function returns "int", but its end can be reached without a "return".
 
     while true: f = func(x = f.call()): return x
                 ^
-The type of "f" changes with every round of this loop. Write its type.
+The type of "f" is not the same in every round of this loop. Write its type.
 
 ## not_const
 
@@ -1238,3 +1246,9 @@ No scene that uses this class has a node "Body".
     print(get_node("/root/Music"))
                    ^^^^^^^^^^^^^
 This finds whatever node is called "Music" when it runs. The autoload is "Music".
+
+## unused_ignore
+
+    @warning_ignore_start("onready_export")
+                          ^^^^^^^^^^^^^^^^
+Nothing here is reported as "onready_export", so there is nothing to ignore.

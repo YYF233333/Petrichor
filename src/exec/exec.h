@@ -93,7 +93,7 @@ struct CallPre {
 		Slot value;
 		std::vector<Slot> locators;
 	};
-	Slot (*prim)(Slot, Slot); // Null: the one leaf is the bool.
+	Slot (*prim)(const Slot *p_args); // Null: the one leaf is the bool.
 	std::vector<Leaf> leaves;
 };
 

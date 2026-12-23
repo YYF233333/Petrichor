@@ -80,6 +80,8 @@ struct Project : Inputs, Facts {
 	}
 
 	std::vector<Item> heads(uint32_t) const override { return headers; }
+	std::vector<Item> body_items(uint32_t) const override { return {}; }
+	Bytes whole(uint32_t p_file) const override { return file(p_file); }
 
 	uint64_t revision() const override { return state; }
 	uint64_t since(const Fact &p_fact) const override {

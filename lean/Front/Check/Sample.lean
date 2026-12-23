@@ -45,7 +45,7 @@ end
 
 def names : Names where
   host c := match c with | .engine n => Front.words.getD n.toNat s!"Engine{n}" | .script d => s!"Script{d.file}_{d.path}"
-  decl d := if d == ⟨0, 0⟩ then "ConversionError" else s!"Script{d.file}_{d.path}"
+  decl d := if d == Front.conversionError then "ConversionError" else s!"Script{d.file}_{d.path}"
   enum d := s!"Enum{d.file}_{d.path}"
   param p := s!"X{p.idx}"
   builtin := builtinName
@@ -53,7 +53,6 @@ def names : Names where
   own what d := s!"{what}.Script{d.file}_{d.path}"
   weight
   parts _ := []
-  conversionError := .struct_ ⟨0, 0⟩ []
 
 /-- Parameters of the types, with their names. -/
 def inputs (N : Names) : (ts : List Ty) → W (List (CoreE.EVar × TyId) × Vals ts)
@@ -95,10 +94,13 @@ def written {ps : List Ty} {t : Ty} (m : Vals ps → W (Val t)) (N : Names := na
   match d.entry? with
   | none => ({ sigma, entries := #[] }, some "the code has a gap")
   | some e =>
-    let p : CoreE.EProgram := { sigma, entries := #[e] }
-    match Fit.program p fun _ i => (T.weight i).owns with
-    | .ok _ => (p, none)
-    | .error why => (p, some why)
+    match T.entries.toList.mapM (·.entry?) with
+    | none => ({ sigma, entries := #[e] }, some "the code of a lambda has a gap")
+    | some inner =>
+      let p : CoreE.EProgram := { sigma, entries := #[e] ++ inner }
+      match Fit.program p fun _ i => (T.weight i).owns with
+      | .ok _ => (p, none)
+      | .error why => (p, some why)
 
 /-- Why the code of the form breaks a rule of Core-E, if it does. -/
 def unfit {ps : List Ty} {t : Ty} (f : Form ps t) : Option String := (written (f.run names .none)).2

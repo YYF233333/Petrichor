@@ -176,6 +176,7 @@ def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (own : Bool) : 
     let some x := e.name | return none
     return some { type := ← typeAt d .value args, load := .field (.struct_ p (args.map TyN.ty)) x }
   | .case =>
+    if !args.isEmpty then Check.unwritten "calls" (c.at_ n)
     -- One with fields is built by a call.
     if !(← .fact (.members d)).isEmpty then return none
     let some x := e.name | return none
@@ -235,7 +236,7 @@ def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (own : Bool) 
     | none => return none
   | .part .. => Check.unwritten "tasks" (c.at_ n)
   | .key _ => Check.unwritten "calls" (c.at_ n)
-  | .type _ | .new _ | .singleton _ | .global .. => return none
+  | .type _ | .new _ | .singleton _ | .global .. | .value => return none
 
 /-! ## A function as a value (§3.3 point 3) -/
 

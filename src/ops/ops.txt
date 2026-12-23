@@ -25,6 +25,8 @@ fault CallDepth         §4.1.3 第 2 点
 fault TaskNotOwner      §5.3.1
 fault SignalSourceGone  §5.3.4 第 2 点
 fault FloatToInt        §3.1.2
+fault IntPowNegative    §4.4.1
+fault ShiftRange        §4.4.1
 
 ## Source operators (§3.5.1): op SYMBOL(OPERANDS) -> RESULT = TERM
 # The operands are evaluated, left to right, before the term (§8.2.1). The

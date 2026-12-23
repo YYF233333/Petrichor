@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -41,8 +42,9 @@ public:
 	// From the text alone, with the parser's errors. It must not count as an answer: reports
 	// that come late would go to a caller that throws them away, and nothing would ask again.
 	godot::Dictionary validate_text(const godot::String &p_path, const godot::String &p_text);
-	// Every report of the project, with those of each script together: a line for each, with
-	// its path, line and code, what stands at its place, and the message. It waits for all.
+	// Every report of the project, first of the scripts, then of the settings, scenes and
+	// resources: a line for each, with its path, line and code, what stands at its place, and
+	// the message. It waits for all.
 	std::string check_all();
 	// For the tests, a check that takes long: from now on none begins. With false they go on,
 	// and all that were asked for have ended when it returns.
@@ -56,6 +58,8 @@ public:
 	// extension came or went. What it is about is read when somebody asks next.
 	static void files_changed();
 	static void extensions_changed();
+	// To be called when a scene that is open in the editor may have changed.
+	static void scenes_changed();
 	// To be called at every frame (`ask_again`).
 	static void frame();
 
@@ -66,9 +70,14 @@ private:
 	explicit EditorProject(PetrichorFront p_front) :
 			project_(p_front) {}
 
-	// The files, with the texts that stand in the editor. The same object as long as nothing
-	// changes.
+	// The files, with the texts and the scenes that stand in the editor. The same object as
+	// long as nothing changes.
 	std::shared_ptr<const Snapshot> editor_view();
+	void read_open_scenes();
+	// Gives the front end what a check needs of the engine: the models of scenes and
+	// resources that are no texts. The engine loads them on its own threads. True once all
+	// are there, so that the check can be made again. With `p_wait` it always is.
+	bool supply(const compiler::front::Needs &p_needs, bool p_wait);
 	// The named functions with their lines, those of an inner class behind its name, as
 	// GDScript lists them (modules/gdscript/gdscript_editor.cpp:134-144; ed1daf0).
 	godot::PackedStringArray functions_of(const compiler::syntax::ParsedFile &p_file, const compiler::outline::Outline &p_outline);
@@ -96,6 +105,7 @@ private:
 		Text text;
 		std::shared_ptr<const Snapshot> snapshot;
 		compiler::project::Project::Check check;
+		uint64_t inputs = 0; // What the engine had answered when it was asked for.
 		// The script editor shows this text without the answer of `check`. Only a validation
 		// that has the answer, for a caller that shows it, takes this back (see `ask_again`).
 		bool late = false;
@@ -106,6 +116,10 @@ private:
 	compiler::project::Project project_;
 	std::shared_ptr<std::atomic<bool>> held_;
 	bool files_changed_ = true;
+	bool scenes_changed_ = true;
+	// Those that differ from their files, by their paths.
+	std::map<std::string, std::shared_ptr<const compiler::scene::SceneModel>> scenes_;
+	std::set<std::string> loading_;
 	bool told_unwritten_ = false;
 	std::map<std::string, Known> files_;
 	std::map<std::string, Open> open_;

@@ -47,6 +47,10 @@ def op' (n : Nat) (o : BinaryOp) (a b : Expr) : Expr := .binary (l n) a [(o, b)]
 #guard worth (op .add (str 1) (nm 2 "name")) = .not 2
 #guard worth (.postfix (l 0) (nm 1 "Pos") [call 2 [named 3 "x" (.postfix (l 4) (nm 5 "other") [dot 6 "hp"]), named 7 "y" (flt 8)]]) = .not 5
 
+-- What stands before a link has a type of its own.
+#guard worth (.postfix (l 0) (.paren (l 1) (.ternary (l 2) [(.postfix (l 3) (nm 4 "Pos") [call 5 [named 6 "x" (flt 7), named 15 "y" (flt 16)]], bool 8)]
+  (.postfix (l 9) (nm 10 "Pos") [call 11 [named 12 "x" (flt 13), named 17 "y" (flt 18)]]))) [dot 14 "x"]) = .is (.float 0x3ff8000000000000)
+
 -- Only the arm that counts is computed, but the other one has to be a constant too.
 #guard worth (.ternary (l 0) [(int 1, bool 2)] (int 3 7)) = .is (.int 1)
 #guard worth (.ternary (l 0) [(int 1, .unary (l 2) .not (bool 4))] (int 3 7)) = .is (.int 7)

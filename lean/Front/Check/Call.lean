@@ -1,4 +1,5 @@
 import Front.Check.Read
+import Front.Check.Written
 import Front.Check.Tasks
 import Front.Check.Operator
 import Front.Check.Infer
@@ -26,6 +27,7 @@ open Front (HostMember)
 its name with the node that writes it. -/
 structure Given extends Engine.Arg where
   name : Option (NameId × UInt32) := none
+  lambda : Bool := false
   deriving Inhabited
 
 /-! ## What it goes to -/
@@ -74,22 +76,25 @@ def ofFields (d : DeclId) (args : List View) (tag : Option NameId) (result : Vie
   return { target := .build fields tag, params, least := 0, result, fields := names }
 
 /-- What the type variables `ts` of an entry have to be able to do (§2.7.1, §3.2.4, §3.5.2). -/
-def asks (ts : List Ty) : List Builtin.Ask → Judge St Unit
+def asks (spot : CoreK.Spot) (ts : List Ty) : List Builtin.Ask → Judge St Unit
   | [] => pure ()
   | .has i cap :: more => do
-    cap_2_7_2_1 c.Δ (c.at_ n) (ts.getD i .void) cap
-    asks ts more
+    -- A value that is left out has to come from somewhere, so that is about the arguments.
+    cap_2_7_2_1 c.Δ ⟨c.site.piece, if cap == .default then .node n else spot⟩ (ts.getD i .void) cap
+    asks spot ts more
   | .equals a b :: more => do
     let (x, y) := (ts.getD a .void, ts.getD b .void)
-    if (← Operator.equal c n x y).isNone then .refuse (.noOperator .equal x y) (c.at_ n)
-    asks ts more
+    if (← Operator.equal c (c.at_ n) x y).isNone then .refuse (.noOperator .equal x y) (c.at_ n)
+    asks spot ts more
   | .into a b :: more => do
     let (x, y) := (ts.getD a .void, ts.getD b .void)
     if x ≠ .variant then if !(← Choice.fits c.Δ (.val n x.unnamed {}) y) then .refuse (.mismatch x y) (c.at_ n)
-    asks ts more
+    asks spot ts more
 
-/-- An operation of the language or the engine, if there is one that takes so many arguments. -/
-def ofEntries (es : List Builtin.Entry) (on : Option Ty) (given : Nat) (alone : Bool := false) : Judge St Callee := do
+/-- An operation of the language or the engine, if there is one that takes so many arguments. `all`:
+where there are several, the error is that none takes these arguments, also if only one takes so
+many. -/
+def ofEntries (spot : CoreK.Spot) (es : List Builtin.Entry) (on : Option Ty) (given : Nat) (alone : Bool := false) (all : Bool := false) : Judge St Callee := do
   let many (e : Builtin.Entry) : Nat := (e.params (List.replicate e.vars .void)).length
   let fits := es.filter fun e => e.least ≤ given && (e.rest || given ≤ many e)
   -- The types that the receiver does not tell are open.
@@ -102,25 +107,35 @@ def ofEntries (es : List Builtin.Entry) (on : Option Ty) (given : Nat) (alone : 
   match fits, es with
   | [], [] => missing c n "engine"
   | [e], _ =>
+    if all && es.length > 1 then return open_ es
     let ts := known e
     let waits := !Infer.allSettled ts
-    if !waits then asks c n ts e.asks
+    if !waits then asks c n spot ts e.asks
     let ps := (e.params ts).map Ty.unnamed
-    return { target := .oneOf [e], least := e.least, result := (e.result ts).unnamed, waits
+    return { target := .oneOf [e], spot, least := e.least, result := (e.result ts).unnamed, waits
              params := if e.rest then ps.dropLast else ps, rest := if e.rest then ps.getLast? else none }
   | [], [e] => .refuse (.argCount e.least (if e.rest then none else some (many e)) given) (c.at_ n)
-  | [], _ :: _ => .refuse (.argCount ((es.map (·.least)).foldl min given) none given) (c.at_ n)
-  | es, _ =>
+  | [], _ :: _ =>
+    if all then return open_ es
+    .refuse (.argCount ((es.map (·.least)).foldl min given) none given) (c.at_ n)
+  | fits, _ =>
     -- What the arguments are for, as far as all agree.
-    let wants := (es.filter fun e => !e.exact && !e.bound).map fun e => Builtin.spread e.rest (e.params (known e)) given
+    let wants := (fits.filter fun e => !e.exact && !e.bound).map fun e => Builtin.spread e.rest (e.params (known e)) given
     let params := (List.range given).map fun i => match wants.map (·[i]?) with
       | some t :: ts => if ts.all (· == some t) then t.unnamed else .void
       | _ => .void
-    return { target := .oneOf es, params, least := given, result := .void, waits := true, alone }
+    return { open_ (if all then es else fits) with params, alone }
+where
+  /-- The arguments decide which of them it is. -/
+  open_ (es : List Builtin.Entry) : Callee :=
+    { target := .oneOf es, spot, params := List.replicate given .void, least := given, result := .void, waits := true }
 
 /-- What the thing `t` is called for with these arguments. `on` is the node before the dot. -/
-def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (args : List Engine.Arg) : Judge St Callee := do
+def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (args : List Engine.Arg) : Judge St Callee := do
   let given := args.length
+  -- The name of what is called, and of a conversion its argument.
+  let spot : CoreK.Spot := .name base
+  let argOr : CoreK.Spot := (args.head?.map (.node ·.node)).getD (.node n)
   match t with
   | .decl d args =>
     let some e ← decl? d | .stop (.syntax n)
@@ -134,24 +149,28 @@ def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (args : List Engine.
   | .type (.decl d args) =>
     let some e ← decl? d | .stop (.syntax n)
     match e.kind with
-    | .struct_ => ofFields c n d (args.map Ty.unnamed) none (.struct_ d (args.map Ty.unnamed))
-    | .enum_ => ofEntries c n (Builtin.explicit (.enum_ (.script d) args)) none given
+    | .struct_ =>
+      if !e.typeParams.isEmpty then missing c n "calls"
+      ofFields c n d (args.map Ty.unnamed) none (.struct_ d (args.map Ty.unnamed))
+    | .enum_ => ofEntries c n argOr (Builtin.explicit (.enum_ (.script d) args)) none given
     | _ => .refuse (.notCallable (.cls (.script d) args)) (c.at_ n)
+  | .type (.type (.struct_ d args)) => ofFields c n d (args.map Ty.unnamed) none (.struct_ d (args.map Ty.unnamed))
   | .type (.type t) => match t with
     | .builtin b =>
-      return { ← ofEntries c n (Builtin.explicit t ++ Builtin.Host.create b (← .fact (.builtin b))) none given with
+      return { ← ofEntries c n argOr (Builtin.explicit t ++ Builtin.Host.create b (← .fact (.builtin b))) none given false true with
         meant := ByName.ofPair b args }
     | t => match Builtin.explicit t with
       | [] => .refuse (.notCallable t) (c.at_ n)
-      | es => ofEntries c n es none given
+      | es => ofEntries c n argOr es none given
   | .type .array => bare .bareArray given
   | .type .dict => bare .bareDict given
   | .type .packedScene | .type .result | .type .task | .type .settled | .type .void | .type (.cap _) => missing c n "names"
-  | .new { cls := .engine k, .. } => ofEntries c n [.plain [] _ (Builtin.Host.new k)] none given
+  | .new { cls := .engine k, .. } => ofEntries c n spot [.plain [] _ (Builtin.Host.new k)] none given
   | .new k@{ cls := .script d, init, .. } =>
     let some e ← decl? d | .stop (.syntax n)
     if e.annotations.contains (← .fact (.name "abstract")) then
       if let some x := e.name then .refuse (.abstractNew x) (c.at_ n)
+    if !k.args.isEmpty then missing c n "calls"
     let result : View := .cls (.script d) k.args
     match init with
     | none => return { target := .create k, params := [], least := 0, result }
@@ -161,39 +180,52 @@ def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (args : List Engine.
       let (params, least, rest) ← Read.takes m args i.params 0
       return { target := .create k, params, least, rest, result }
   | .host (.cls (.engine k)) x (.method f) =>
-    if let some e ← Engine.tried k x f then return ← ofEntries c n [e] none given
+    if let some e ← Engine.tried k x f then return ← ofEntries c n spot [e] none given
     let of ← if f.static then pure .void else Engine.receiver c on
-    let k ← ofEntries c n (Builtin.Host.ofClass k x f (← Engine.around c n k x f of on args)).toList none given
+    let k ← ofEntries c n spot (Builtin.Host.ofClass k x f (← Engine.around c n k x f of on args)).toList none given
     return { k with meant := ← ByName.names c n f of args }
   | .host (.builtin b) x (.method f) =>
     let name ← .fact (.text x)
     let of ← if f.static then pure (.builtin b) else Engine.receiver c on
     let e := if of.ty = .builtin b then Builtin.Host.method b name f
       else if of matches .func .. then Builtin.onFunction of.ty name f else Builtin.Host.onContainer of.ty b name f
-    ofEntries c n e.toList (some of.ty) given
-  | .global x (.utility f) => ofEntries c n (Builtin.Host.utility (← .fact (.text x)) f given).toList none given
+    ofEntries c n spot e.toList (some of.ty) given
+  | .global x (.utility f) => ofEntries c n spot (Builtin.Host.utility (← .fact (.text x)) f given).toList none given
   | .language x => match on with
-    | some on => match ← look (.type on) with
-      | t => ofEntries c n (Builtin.methods t.ty x) (some t.ty) given
+    | some on => match ← look (.got on) with
+      | .no _ => match ← look (.thing on) with
+        | .type t => ofType t x
+        | _ => .stop (.syntax n)
+      | _ => do
+        let t ← look (.type on)
+        if t matches .func .. then if x == Front.Word.bind then missing c n "functions"
+        ofEntries c n spot (Builtin.methods t.ty x) (some t.ty) given
     | none =>
       if let some w := wrapOf x then
         if given != 1 then .refuse (.argCount 1 (some 1) given) (c.at_ n)
         return { target := .wrap w, params := [.void], least := 1, result := .void, waits := true }
-      if x = Front.Word.preload then ofEntries c n (← Engine.preload c args).toList none given
-      else ofEntries c n (Builtin.called x given (← Engine.aroundCalled x args)) none given (x = Front.Word.len)
+      if x = Front.Word.preload then ofEntries c n spot (← Engine.preload c args).toList none given
+      else ofEntries c n spot (Builtin.called x given (← Engine.aroundCalled x args)) none given (x = Front.Word.len)
   | .host _ _ (.method _) => missing c n "engine"
   | _ => value
 where
   wrapOf (x : NameId) : Option Wrap :=
     if x = Front.Word.Some then some .some else if x = Front.Word.Ok then some .ok else if x = Front.Word.Err then some .err else none
+  /-- A function that the type `t` has by itself. -/
+  ofType (t : Front.Named) (x : NameId) : Judge St Callee := do
+    if x = Front.Word.try_from then
+      let u ← Written.put c.site.piece base t []
+      cap_2_7_2_1 c.Δ ⟨c.site.piece, .name base⟩ u .toVariant
+      ofEntries c n (.name base) [.plain [.variant] _ (Builtin.of1 (Library.value_decode · u) (.arg 0))] none args.length
+    else ofEntries c n (.name base) (Builtin.statics t x {}) none args.length
   /-- With one argument the language encodes it (§3.1.2). The others are the engine's own. -/
   bare (b : Builtin) (given : Nat) : Judge St Callee := do
-    if given = 1 then ofEntries c n (Builtin.explicit (.builtin b)) none given
-    else ofEntries c n (Builtin.Host.create b (← .fact (.builtin b))) none given
+    if given = 1 then ofEntries c n ((args.head?.map (.node ·.node)).getD (.node n)) (Builtin.explicit (.builtin b)) none given
+    else ofEntries c n (.node n) (Builtin.Host.create b (← .fact (.builtin b))) none given
   /-- It has a value. A function value is called by its method `call` (§3.3 point 1). -/
   value {α : Type} : Judge St α := do
     match ← Read.valueOf c n t on on.isNone with
-    | some f => .refuse (.notCallable f.type.ty) (c.at_ n)
+    | some f => .refuse (.notCallable f.type.ty) (c.at_ base)
     | none => missing c n "calls"
 
 /-- The arguments go with the parameters, by number and by name. `damaged`: the parser has
@@ -201,14 +233,14 @@ skipped something among them. -/
 def counted (k : Callee) (args : List Given) (damaged : Bool) : Judge St Callee := do
   match k.target with
   | .build .. =>
-    named k args []
+    named k (if damaged then args.filter (·.name.isSome) else args) []
     let left := k.fields.filter fun (x, optional) => !optional && !args.any (·.name.any (·.1 == x))
     if !left.isEmpty && !damaged then .refuse (.missingFields (left.map (·.1))) (c.at_ n)
     return k
   | target =>
     if let some (x, at_) := args.findSome? (·.name) then
       if target matches .create _ then missing c n "classes"
-      else .refuse (.namedArg x) ⟨c.site.piece, .name at_⟩
+      else .refuse (.namedArg x none) ⟨c.site.piece, .name at_⟩
     let given := args.length
     if !damaged && (given < k.least || (k.rest.isNone && given > k.params.length)) then
       .refuse (.argCount k.least (if k.rest.isNone then some k.params.length else none) given) (c.at_ n)
@@ -220,7 +252,7 @@ where
     | g :: gs, seen => match g.name with
       | none => .refuse (.unnamedField (k.fields.map (·.1))) (c.at_ g.node)
       | some (x, at_) => do
-        if !k.fields.any (·.1 == x) then .refuse (.namedArg x) ⟨c.site.piece, .name at_⟩
+        if !k.fields.any (·.1 == x) then .refuse (.namedArg x (some (k.fields.map (·.1)))) ⟨c.site.piece, .name at_⟩
         if seen.contains x then .refuse (.duplicate x) ⟨c.site.piece, .name at_⟩
         named k gs (x :: seen)
 
@@ -294,13 +326,14 @@ def write (c : Cx) (n : UInt32) (k : Callee) (on : Option Any) (args : List (Giv
 def callee (c : Cx) (n base : UInt32) (on : Option UInt32) (super damaged : Bool) (args : List Given) : Step :=
   Step.calls n do
     let t ← look (.thing base)
-    counted c n (← ofThing c n t on super (args.map (·.toArg))) args damaged
+    counted c n (← ofThing c n t base on super (args.map (·.toArg))) args damaged
 
 /-- The argument `g`, which stands at the place `i` of the call `n`. `m` works it out. It
 becomes what its place wants, or waits where the signature is not chosen yet. -/
 def argument (c : Cx) (n : UInt32) (i : Nat) (g : Given) (m : Step) : Step :=
   let goal : Judge St (Option View) := do
-    return ((← look (.callee n)).param i (g.name.map (·.1))).filter fun t => t ≠ .void && Infer.settled t.ty
+    -- A lambda can do with the types that are known, as with the `int` of `func(int) -> U`.
+    return ((← look (.callee n)).param i (g.name.map (·.1))).filter fun t => t ≠ .void && (g.lambda || Infer.settled t.ty)
   (Step.want g.node goal).seq <| m.seq <|
     (Step.tells do ByName.argument c n i g.toArg (← look (.callee n)).meant).seq <|
     .by_ g.node n (fun k => if k.waits && !k.alone then .mark g.node else c.value g.node) fun k {v s r} h => by
@@ -319,7 +352,7 @@ def written (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Ste
 
 /-- One of the signatures `es` at the type of the receiver, for the arguments `ss`. What the
 types of the receiver leave open, the arguments tell, and then the place of the call. -/
-def candidates (c : Cx) (n : UInt32) (on : Option Ty) (ss : List Shape) : List Builtin.Entry → Judge St (List Choice.Candidate)
+def candidates (c : Cx) (n : UInt32) (spot : CoreK.Spot) (on : Option Ty) (ss : List Shape) : List Builtin.Entry → Judge St (List Choice.Candidate)
   | [] => pure []
   | e :: es => do
     let known := (on.bind e.known).getD []
@@ -328,18 +361,23 @@ def candidates (c : Cx) (n : UInt32) (on : Option Ty) (ss : List Shape) : List B
       if count = 0 then pure (some known)
       else
         let opened := known ++ (List.range count).map fun i => Infer.opened n (known.length + i)
-        let tells := Infer.ofAll n (Builtin.spread e.rest (e.params opened) ss.length) ss
+        -- What is compared with a known type is one of it, if nothing else tells: `xs.find([])`.
+        let like := e.asks.filterMap fun
+          | .equals a b => if known.length ≤ a && b < known.length then some (Infer.Tell.to_ a (known.getD b .void))
+            else if known.length ≤ b && a < known.length then some (Infer.Tell.to_ b (known.getD a .void)) else none
+          | _ => none
+        let tells := Infer.ofAll n (Builtin.spread e.rest (e.params opened) ss.length) ss ++ like
         if es.isEmpty then do
           let goal ← look (.goal n)
           let tells := match goal with
             | some t => if Infer.settled t.ty then tells ++ Infer.outward n (e.result opened) t.ty else tells
             | none => tells
           let ts := known ++ (← Infer.solve c.where_ n [] ss tells known.length count)
-          asks c n ts e.asks
+          asks c n spot ts e.asks
           pure (some ts)
         else pure ((Infer.guess tells known.length count).map (known ++ ·))
-    let more ← candidates c n on ss es
-    return match types.bind fun ts => (e.form ts ss.length).map fun form => ({ wants := _, gives := _, form, exact := e.exact } : Choice.Candidate) with
+    let more ← candidates c n spot on ss es
+    return match types.bind fun ts => (e.form ts ss.length).map fun form => ({ wants := _, gives := _, form, exact := e.exact, own := e.own } : Choice.Candidate) with
       | some k => k :: more
       | none => more
 
@@ -365,22 +403,24 @@ def ofKind (c : Cx) (es : List Builtin.Entry) (ss : List Shape) : Judge St (List
 
 /-- The one of these signatures that takes the operands `ss` of the call `n` best, at the types that
 they tell. `on` is the node of the value before the dot, the first operand of each. -/
-def choice (c : Cx) (n : UInt32) (on : Option UInt32) (es : Judge St (List Builtin.Entry)) (ss : List Shape) : Judge St ((t : View) × Operator.Ready ss t) := do
-  let es ← ofKind c (← es) (ss.drop on.toList.length)
+def choice (c : Cx) (n : UInt32) (on : Option UInt32) (es : Judge St (CoreK.Spot × List Builtin.Entry)) (ss : List Shape) : Judge St ((t : View) × Operator.Ready ss t) := do
+  let (spot, es) ← es
+  let es ← ofKind c es (ss.drop on.toList.length)
   let recv ← match on with
     | some on => (some ·.ty) <$> look (.type on)
     | none => pure none
-  let ks ← candidates c n recv (ss.drop on.toList.length) es
-  Operator.ready c n ss (← Choice.choose c.where_ n (ofPacked ss (ks.map (·.bare ss))) ss)
+  let ks ← candidates c n spot recv (ss.drop on.toList.length) es
+  Operator.ready c n ss (← Choice.choose c.where_ n (ofPacked ss (ks.map (·.bare ss))) ss (es.length ≤ 1 || ss matches [.array ..]))
 
 /-- The call of that signature. -/
-def among (c : Cx) (n : UInt32) (on : Option UInt32) (args : List UInt32) (es : Judge St (List Builtin.Entry)) : Step :=
+def among (c : Cx) (n : UInt32) (on : Option UInt32) (args : List UInt32) (es : Judge St (CoreK.Spot × List Builtin.Entry)) : Step :=
   Step.parts n (on.toList ++ args) (α := Operator.Ready) (choice c n on es) fun _ _ a ps => a.run c n ps
 
-/-- The signatures that the callee has. -/
-def entries (n : UInt32) : Judge St (List Builtin.Entry) := do
-  let .oneOf es := (← look (.callee n)).target | .stop (.syntax n)
-  return es
+/-- The signatures that the callee has, and where an error about its types stands. -/
+def entries (n : UInt32) : Judge St (CoreK.Spot × List Builtin.Entry) := do
+  let k ← look (.callee n)
+  let .oneOf es := k.target | .stop (.syntax n)
+  return (k.spot, es)
 
 /-- The call of the signature that takes the arguments best. -/
 def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step := among c n on (args.map (·.node)) (entries n)

@@ -1,8 +1,10 @@
 // Prints what the compiler reports for many small projects, for tests/cases/run.py.
 //
-//     case_reports PROJECTS [LIBRARY]
+//     case_reports PROJECTS [LIBRARY [PROGRAMS]]
 //
 // LIBRARY is the Lean library (`scons lean_library`). Without it only the parser speaks.
+// PROGRAMS is a folder that gets the Core-E of each file without an error that has a program,
+// as NAME/PATH.e.
 // PROJECTS is a file with one entry after the other:
 //
 //     project NAME
@@ -12,6 +14,7 @@
 //
 //     runs PART...            first of all: `parser`, and `lean` and `scenes` with a library
 //     report NAME PATH BEGIN END SEVERITY CODE TEXT       (offsets in bytes)
+//     counts NAME CALLS GIVEN-UP QUESTIONS        what the calls into Lean were
 //     done NAME               after a project, so that a crash shows in which it was
 //
 // One process for all of them, since the engine's classes have to be read only once.
@@ -23,8 +26,10 @@
 #include "front/load_front.h"
 #include "front/project_files.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -98,8 +103,8 @@ const char *name_of(base::Severity p_severity) {
 // Prints the reports about projects, one after the other.
 class Printer {
 public:
-	explicit Printer(PetrichorFront p_front) :
-			front_(p_front) {}
+	Printer(PetrichorFront p_front, std::string p_programs) :
+			front_(p_front), programs_(std::move(p_programs)) {}
 
 	void check(const Project &p_project) {
 		// The tables of the project before have the engine's classes already.
@@ -149,6 +154,27 @@ private:
 		if (std::holds_alternative<front::Done>(ended)) {
 			ended = solver.saved(saved_files(), go);
 		}
+		if (!programs_.empty() && std::holds_alternative<front::Done>(ended)) {
+			const front::Places places(project_->tables(), project_->decls(), project_->facts().parts().scenes.get());
+			for (const auto &script : project_->decls().scripts()) {
+				const uint32_t file = script.outline->file.index();
+				// A part that is not written yet is no error of the file, and the unit knows it.
+				const std::vector<base::Diagnostic> reports = reports_of(file, r_store, places, project_->decls());
+				if (std::any_of(reports.begin(), reports.end(), [](const base::Diagnostic &p_report) { return p_report.severity == base::Severity::Error && p_report.code != "internal"; })) {
+					continue;
+				}
+				const std::string_view path = project_->tables().paths.text(script.outline->file);
+				front::wire::Bytes program;
+				ended = solver.unit(file, go, program);
+				if (!path.empty() && !program.empty()) {
+					const std::filesystem::path to = std::filesystem::path(programs_) / p_project.name / (std::string(path.substr(6)) + ".e");
+					std::filesystem::create_directories(to.parent_path());
+					std::ofstream(to, std::ios::binary).write(reinterpret_cast<const char *>(program.data()), std::streamsize(program.size()));
+				}
+			}
+		}
+		const front::Solver::Counts &counts = solver.counts();
+		std::printf("counts\t%s\t%llu calls\t%llu given up\t%llu questions\n", p_project.name.c_str(), static_cast<unsigned long long>(counts.calls), static_cast<unsigned long long>(counts.given_up), static_cast<unsigned long long>(counts.questions));
 		if (!std::holds_alternative<front::Done>(ended)) {
 			const auto *failed = std::get_if<front::Failed>(&ended);
 			base::Diagnostic report;
@@ -168,6 +194,7 @@ private:
 	}
 
 	PetrichorFront front_;
+	std::string programs_;
 	std::unique_ptr<tests::ProjectFiles> project_;
 };
 
@@ -201,7 +228,7 @@ int main(int p_count, char **p_arguments) {
 	}
 	std::printf(front ? "runs\tparser\tlean\tscenes\n" : "runs\tparser\n");
 	const bool ran = base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
-		Printer printer(front);
+		Printer printer(front, p_count > 3 ? p_arguments[3] : "");
 		for (const Project &project : projects) {
 			printer.check(project);
 			std::printf("done\t%s\n", project.name.c_str());
