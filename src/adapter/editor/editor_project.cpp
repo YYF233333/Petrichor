@@ -433,13 +433,35 @@ std::string EditorProject::check_all() {
 		return defect;
 	}
 	std::string text;
+	std::set<std::string> lines; // Two scenes can use one animation.
+	const auto add = [&](const base::Diagnostic &p_report, const std::shared_ptr<const base::SourceText> &p_text) {
+		std::string line = p_report.location.file.is_valid() ? std::string(project_.tables().paths.text(p_report.location.file).substr(6)) : "project.godot";
+		const std::string place = ": " + p_report.code + p_report.warning;
+		if (p_text) {
+			const base::Span span = p_report.location.span;
+			line += ":" + std::to_string(base::LineTable(p_text->text()).position(p_text->text(), span.begin).line) + place + " at `" + std::string(p_text->text().substr(span.begin, span.size())) + "`";
+		} else {
+			line += place;
+		}
+		line += ": " + p_report.message + "\n";
+		if (lines.insert(line).second) {
+			text += line;
+		}
+	};
+	const auto text_of = [&](base::FileId p_file) {
+		const snapshot::FileEntry *entry = p_file.is_valid() ? check.found->state->snapshot().file(p_file) : nullptr;
+		return entry ? entry->text : nullptr;
+	};
 	for (const project::Checked &file : check.found->files) {
-		const syntax::ParsedFile &tree = *check.found->state->decls().script(file.file.index())->tree;
 		for (const base::Diagnostic &report : file.reports) {
 			if (!unwritten(report)) {
-				const base::Span span = report.location.span;
-				text += std::string(project_.tables().paths.text(file.file).substr(6)) + ":" + std::to_string(tree.lines.position(tree.text().text(), span.begin).line) + ": " + report.code + report.warning + " at `" + std::string(tree.text().text().substr(span.begin, span.size())) + "`: " + report.message + "\n";
+				add(report, text_of(report.location.file));
 			}
+		}
+	}
+	for (const project::CheckedSaved &saved : check.found->saved) {
+		for (const base::Diagnostic &report : saved.reports) {
+			add(report, text_of(report.location.file));
 		}
 	}
 	return text;
