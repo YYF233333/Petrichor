@@ -12,7 +12,7 @@ Check engine behavior against the Godot source commit pinned in `docs/engine-fac
 
 ## Design
 
-Design and engineering decisions follow from the numbered principles in [`docs/principles.md`](docs/principles.md). For what principle 4.5 asks of code, see [Implementation](skills/implementation.md).
+Design and engineering decisions follow from the numbered principles in [`docs/principles.md`](docs/principles.md). For what principle E3.1 asks of code, see [Implementation](skills/implementation.md).
 
 ## Writing
 
@@ -28,10 +28,10 @@ Make every text self-contained for its reader, including replies, agent instruct
 
 - Fix a small gap or make a cheap fix in the area at hand now rather than deferring it, and clean up debt in touched code. When fitting a change cleanly requires a structural adjustment first, pause and propose it rather than patching around the existing shape.
 - To reject a behavioral defect, run its reproduction at the current commit or show the covering test.
-- Decide what follows from the numbered principles and from facts, also where users can perceive the result. List it in the report for the owner to overrule, with the principle's number and the evidence that would reopen it. List a case left open as a compile error as a pending choice (`docs/principles.md` 6.3).
+- Decide what follows from the numbered principles and from facts, also where users can perceive the result. List it in the report for the owner to overrule, with the principle's number and the evidence that would reopen it. List a case left open as a compile error as a pending choice (`docs/principles.md` E4.2).
 - The owner answers for the principles. Ask first, through the lead, only about:
   - a principle that is missing, conflicts with another or needs changing. Merge the cases that share a root and ask about the principle, not the cases;
-  - whether evidence is strong enough (4.3), and which of several maximal consistent sets to take (5.22);
+  - whether evidence is strong enough (E3.2), and which of several maximal consistent sets to take (E4.1);
   - an act that cannot be undone or that outsiders see, such as a push to a branch not yet cleared, a release or an announcement.
 - Lead with what could change the owner's decision. Show where observations differ from expectations and what the owner may have missed. Identify your own assumptions as yours. Approval covers the choice presented, including its scope.
 - Tell collaborators what decision is open and what depends on it. When a finding changes the expected benefit, scope or next action, send the observation and its source while the choice is still open. Continue work that stands either way.

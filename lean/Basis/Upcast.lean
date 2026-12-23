@@ -8,8 +8,8 @@ import Basis.Form
 
 A `World` is any collection of values that fits the declarations. It says of each
 type what its values can be asked to do, and nothing more: what a world leaves
-open, no rule may promise (principle 3), and what holds in every world is allowed
-(principle 4.22). So `s ⊑ t` is what holds in every world: each value of `s` is, as
+open, no rule may promise (principle A6.1), and what holds in every world is allowed
+(principle A2.3). So `s ⊑ t` is what holds in every world: each value of `s` is, as
 it stands, a value of `t`. `keeps_derived` shows that the text says the same, by a
 world of its own in which nothing holds that need not.
 -/
@@ -480,7 +480,7 @@ theorem property_derived {u t t' : Ty} {w : Option Ty} (ps : List Ty) :
 /-! ## What the text refuses without a reason from here
 
 A record is read and never written. With the law that it is its parts, a record of `Node2D`s would be one of `Node`s in every
-world, so the text is narrower than principles 3 and 4.22 ask for. -/
+world, so the text is narrower than principles A6.1 and A2.3 ask for. -/
 
 theorem record_could (W : World H Δ) (parts : List NameId → W.V → List W.V → Prop)
     (record : ∀ ns ts v, W.Is (.record ns ts) v ↔ ∃ us : List W.V, parts ns v us ∧ us.length = ts.length ∧ ∀ (i : Nat) t u, ts[i]? = some t → us[i]? = some u → W.Is t u)

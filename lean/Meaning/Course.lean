@@ -10,7 +10,7 @@ Things have names here: the first object that comes to the outside is 0, and the
 its temporaries and how many holds there are stand in nothing that is seen.
 
 Control goes out wherever a run asks (`Ask`): at a wait, and with everything that the outside is told of. It comes back with the
-answer. Until then the outside can also begin entries of its own, one within the other (principle 7.32).
+answer. Until then the outside can also begin entries of its own, one within the other (principle A6.2).
 -/
 import Meaning.Steps
 
@@ -133,7 +133,7 @@ def World.after (w : World) (ns : Names) (r : Reach) : World × Names × List Va
 
 /-! ## What is legal
 
-The outside may do what no rule of the engine or of this language keeps from it (principle 7.32). -/
+The outside may do what no rule of the engine or of this language keeps from it (principle A6.2). -/
 
 section
 variable (p : Program) (r : Reach)

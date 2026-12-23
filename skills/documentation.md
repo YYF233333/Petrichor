@@ -4,7 +4,7 @@
 - While the shared tree is on a brief's branch (`git branch --show-current`), commit documentation from a worktree of `dev` in your scratchpad.
 - Write `AGENTS.md`, skills, agent definitions and persistent notes for a fresh session, as positive rules with explicit scope.
 - A change of what the spec means follows [Statements of the spec](statements.md#when-the-spec-changes): it brings a case that tells the old from the new, and says for each changed rule what was worked out anew.
-- List each open question in your report as a pending choice (`docs/principles.md` 6.3) for the lead to collect, rather than adding it to `docs/spec/`.
+- List each open question in your report as a pending choice (`docs/principles.md` E4.2) for the lead to collect, rather than adding it to `docs/spec/`.
 - A rewrite of the spec that is meant to keep its rules has no size target. Its acceptance lists each normative statement it removes or moves and where that statement now stands.
 - When moving to a newer engine commit, run `tools/update_engine_facts.py` and re-read the facts it lists.
 

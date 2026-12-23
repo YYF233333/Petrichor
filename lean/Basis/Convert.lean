@@ -6,12 +6,12 @@ import Basis.Upcast
 /-
 03 §3.1.1: which assignments convert, and what they make of a value.
 
-Between two of the engine's own types the rule is GDScript's (principle 4.231),
+Between two of the engine's own types the rule is GDScript's (principle A1.2),
 unless an assignment makes one value of two or another container (principle
-7.131), and the exceptions from that are choices. GDScript has no `T?`, `Result`
+A4.1), and the exceptions from that are choices. GDScript has no `T?`, `Result`
 and `Settled`. There a conversion is allowed where the rules around it leave it
-one meaning (principle 4.22): a function that does the same for every type, as
-generic code has to (principle 3), and keeps two values apart.
+one meaning (principle A2.3): a function that does the same for every type, as
+generic code has to (principle A6.1), and keeps two values apart.
 -/
 
 namespace Basis
@@ -42,7 +42,7 @@ theorem assigns_iff {gives} (h : Takes gives) {s t : Builtin} (ne : s ≠ t) : A
   rw [a, takesAnswer]
   by_cases m : (s, t) ∈ accepted <;> simp [m, ne]
 
-/-- An exception from principle 7.131 is one that GDScript has too. -/
+/-- An exception from principle A4.1 is one that GDScript has too. -/
 def Exception (gives : Question → String) (excused : Pair → Bool) : Prop :=
   ∀ p, excused p = true → Assigns gives p.1 p.2 ∧ MakesOne gives p.1 p.2
 
@@ -120,7 +120,7 @@ theorem bool_kept {gives} (h : BoolKept gives) {t : Builtin} (m : t = .int ∨ t
   rw [this] at e
   exact absurd e (by decide)
 
-/-- **03 §3.1.1 item 2, between two of the engine's types**, is what GDScript does, principle 7.131 and the two choices. -/
+/-- **03 §3.1.1 item 2, between two of the engine's types**, is what GDScript does, principle A4.1 and the two choices. -/
 theorem table_derived {gives} (takes : Takes gives) (loses : Loses gives) (copies : Copies gives) (bools : BoolKept gives)
     (keep : Kept gives) {H : Hier} {s t : Builtin} (ne : s ≠ t) :
     Types.Widens H (.builtin s) (.builtin t) ↔
@@ -153,7 +153,7 @@ theorem table_derived {gives} (takes : Takes gives) (loses : Loses gives) (copie
 
 /-! ## Layers of `T?` -/
 
-/-- `f` makes no two values one (principle 7.131). -/
+/-- `f` makes no two values one (principle A4.1). -/
 def Apart {A B : Type} (f : A → B) : Prop := ∀ a b, f a = f b → a = b
 
 /-- `A` under `n` layers of `?`. -/
@@ -173,7 +173,7 @@ def full {A : Type} (a : A) : (n : Nat) → Opt n A
 /-- What `X ⇒ X??…` with `m` layers makes of a value, for every type `X`. -/
 abbrev Wrap (m : Nat) := ∀ A : Type, A → Opt m A
 
-/-- Generic code knows of `X` only that it is a type, so it does the same whatever `X` is (principle 3). -/
+/-- Generic code knows of `X` only that it is a type, so it does the same whatever `X` is (principle A6.1). -/
 def Wrap.Same {m : Nat} (w : Wrap m) : Prop := ∀ (A B : Type) (f : A → B) (a : A), w B (f a) = Opt.map f m (w A a)
 
 theorem map_const_or_full {A : Type} : (m : Nat) → (x : Opt m Unit) →
@@ -434,9 +434,9 @@ met sides_iff by sides_iff_met
 /-! ## Conversions that can fail
 
 The functions above are functions of Lean: they cannot fail, read or change nothing, call nobody, and what they give has no identity. For a
-layer and a side itself that is so by the language: `T?` is no more than an option (7.111), and nothing about a value in hand has to be
+layer and a side itself that is so by the language: `T?` is no more than an option (A3.2), and nothing about a value in hand has to be
 looked at to put it there. What is inside can fail and read: a script object goes into a `Variant` only while its script is on it (06 §6.1.1).
-It runs no code of anybody, so all that it reads it reads at one moment (3.23), and a conversion comes to `A → Except E B` there.
+It runs no code of anybody, so all that it reads it reads at one moment (A6.2), and a conversion comes to `A → Except E B` there.
 
 These are the functions for chapter 4, for any `M` in which its conversions run. -/
 
@@ -461,7 +461,7 @@ structure InsideFailing.Base (u : InsideFailing) : Prop where
   /-- It is the same for every type of errors, and of arguments. -/
   same : ∀ E E' A A' B (h : E → E') (k : A → A') (f : A → Except E B) (f' : A' → Except E' B), (∀ a, f' (k a) = (f a).mapError h) →
     ∀ o, u E' A' B f' (o.map k) = (u E A B f o).mapError h
-  /-- A failure is not taken for a value (7.331, 2.34). -/
+  /-- A failure is not taken for a value (A7.2, A7.1). -/
   fails : ∀ E A B (f : A → Except E B) a e, f a = .error e → ∀ o, u E A B f (some a) ≠ .ok o
 
 /-- Only one is left: it fails where the conversion fails, and with the same error. -/

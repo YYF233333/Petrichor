@@ -46,7 +46,7 @@ structure Premise where
   deriving Inhabited
 
 inductive Reason where
-  /-- What the engine does (principle 4.231), by these premises. -/
+  /-- What the engine does (principle A1.2), by these premises. -/
   | fact (premises : Array Name)
   /-- By these theorems, which rest on these principles. -/
   | follows (theorems : Array Name) (principles : Array String)
@@ -59,7 +59,7 @@ inductive Reason where
   /-- What a principle says at this place, in words only. -/
   | principle (number why : String)
   | supposed (premises : Array Name)
-  /-- Refused though what it would mean is settled, until real code asks for it (principles 4.22 and 6.3). -/
+  /-- Refused though what it would mean is settled, until real code asks for it (principles A2.3 and E4.2). -/
   | pending (what : String)
   | unreasoned (why : String)
   | contradicts (why : String)
@@ -70,7 +70,7 @@ inductive Reason where
 structure Claim where
   start : String
   reason : Reason
-  /-- Answers of the engine that show that GDScript does otherwise. Principle 4.231 asks for the reason of every such claim. -/
+  /-- Answers of the engine that show that GDScript does otherwise. Principle A1.2 asks for the reason of every such claim. -/
   differs : Array Name := #[]
   deriving Inhabited
 

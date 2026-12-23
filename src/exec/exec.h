@@ -15,7 +15,7 @@
 // executable code and runs its entries. It checks at load what the bytes must
 // satisfy for it to run them without touching memory outside its frames, in
 // time linear in their size, and nothing at run time that admission
-// guarantees (principle 2.4). It knows nothing of Godot: the storage families
+// guarantees (principle A6.3). It knows nothing of Godot: the storage families
 // (Σ③) and requests (Σ⑤) that a program uses are bound at load by a Host.
 
 namespace petrichor::exec {

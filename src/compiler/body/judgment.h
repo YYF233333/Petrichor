@@ -12,7 +12,7 @@
 //
 // A group is solved in rounds (Round). A round's readings and diagnostics are
 // its own and are dropped whole unless the solver commits that round, once
-// (principle 3.34). So are the Core-E fragments it builds: a fragment is made
+// (principle E2.3). So are the Core-E fragments it builds: a fragment is made
 // in a round and placed by the assembly after the commit, in evaluation
 // order, which may differ from the order typing needed (pipeline memo §5.1).
 // A dropped round's nodes are rewound where they are the last built, and

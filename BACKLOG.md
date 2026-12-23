@@ -43,7 +43,7 @@ Refactorings that unify split concepts or remove debt, taken in this order. Each
 
 By release, as architecture §5 (step 12) themes them; each takes what the one before leaves.
 
-- 0.7, the semantics that would change what legal code means: the pending choices that change it (`docs/principles.md` 6.3), which 0.9 needs settled (architecture §5, step 13); checks that refuse legal code (Language); the defects of Runtime.
+- 0.7, the semantics that would change what legal code means: the pending choices that change it (`docs/principles.md` E4.2), which 0.9 needs settled (architecture §5, step 13); checks that refuse legal code (Language); the defects of Runtime.
 - 0.8, the tools the spec names: its warnings and hints, with the IR's liveness (Editor, Performance); the debugger's gaps and the call stack across `await` and deferred calls; function times in the profiler; diagnostics that serve programs. Also the editor's gaps, such as the panel of errors. The project then stays at 0.8 for outside projects.
 - 0.8.x, while it stays: native code, generated and delivered as concluded by 0.6; the agent evaluation; what promotion needs; performance; and the migration tool by outside reports.
 - Outside trials widen by release, and each contact brings measurements of the other side's project:

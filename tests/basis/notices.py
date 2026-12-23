@@ -49,7 +49,7 @@ def trials():
     yield "the text of a clause has changed", {RULES: swap(clause, clause.replace(print_, "0" * 12))}, "2.6.1a reads differently"
     yield "a clause is new", {RULES: swap(clause, clause + "\n2.6.1zz 000000000000 new")}, "2.6.1zz has no reasons"
     yield "a clause is gone", {RULES: swap(clause + "\n", "")}, "the spec has no 2.6.1a"
-    yield "a principle is gone", {PRINCIPLES: swap("- 4.22 ", "- 4.29 ")}, "docs/principles.md has no 4.22"
+    yield "a principle is gone", {PRINCIPLES: swap("- A2.3 ", "- A2.9 ")}, "docs/principles.md has no A2.3"
     yield "the scope is another one", {SCOPE: swap("在 GDScript 已有的类型之外", "在 GDScript 的类型之外")}, "docs/spec/README.md does not list the types of the scope"
     for library, needs, reader, name in (
             ("BasisAnswers", '"godot_answers"', "Basis.Engine", "godot_answers"), ("BasisRefuses", '"godot_answers", "principles"', "Basis.Refuses", "godot_answers"),

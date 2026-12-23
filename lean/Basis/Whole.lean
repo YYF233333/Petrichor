@@ -11,13 +11,13 @@ open Types
 
 variable {gives : Question → String} {H : Hier} {ex : Pair → Prop} {press : Prop} {o : Origin}
 
-/-- What has a meaning as an assignment. An inductive relation has what its steps give and nothing else, and that is principle 4.2: what nothing
+/-- What has a meaning as an assignment. An inductive relation has what its steps give and nothing else, and that is principle A2.1: what nothing
 gives a meaning is not added. `ex` has the pairs that lose something and are taken all the same, and `press` says whether an `X??` goes into
 a `Variant?`. -/
 inductive Meant (gives : Question → String) (H : Hier) (ex : Pair → Prop) (press : Prop) : Origin → Ty → Ty → Prop where
-  /-- What goes up needs nothing done (4.22). `void` has no value. -/
+  /-- What goes up needs nothing done (A2.3). `void` has no value. -/
   | up {o : Origin} {s t : Ty} : s ≠ .void → Types.Keeps H [] s t → Meant gives H ex press o s t
-  /-- GDScript's assignments (4.231), but for what makes one value of two or another container (7.131). -/
+  /-- GDScript's assignments (A1.2), but for what makes one value of two or another container (A4.1). -/
   | own {o : Origin} {s t : Types.Builtin} : Assigns gives s t → (MakesOne gives s t ∨ Renews gives s t → ex (s, t)) →
       Meant gives H ex press o (.builtin s) (.builtin t)
   /-- An enum goes where its number goes (`EnumToNumber`). -/
@@ -210,7 +210,7 @@ theorem own_goes {Δ : Env} {s t : Types.Builtin} : (∃ k, Conv H Δ o (.builti
     · exact ⟨_, .same (by simp)⟩
     · exact ⟨_, .widen w⟩
 
-/-- An enum goes just where its number goes, so it needs no rule of its own (4.6), and it is rounded as its number is. -/
+/-- An enum goes just where its number goes, so it needs no rule of its own (E3.3), and it is rounded as its number is. -/
 theorem enum_goes {e : EnumRef} {as : List Ty} {t : Types.Builtin} (p : H.isPlainEnum e = true) :
     Types.Widens H (.enum_ e as) (.builtin t) ↔ ∃ k, Conv H [] o (.builtin .int) (.builtin t) k := by
   rw [own_goes]

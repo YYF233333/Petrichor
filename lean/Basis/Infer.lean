@@ -51,7 +51,7 @@ theorem key_determined : Determined KeyBase [⟨textKeys, id⟩] keyRule where
 
 /-! ## The common type
 
-Step 3 of 03 §3.2.3 has a list of its own, which does not follow the table of assignments (7.13). It is not made up either: whatever stands in
+Step 3 of 03 §3.2.3 has a list of its own, which does not follow the table of assignments (A3.4). It is not made up either: whatever stands in
 it is the least type that both go to, one that goes itself to every other such type. Among texts, which go to each other, one had to be chosen.
 The pairs in `unlisted` have a least type too, and wait for real code. -/
 

@@ -67,7 +67,7 @@ holds RefCounted retain rt.retain release rt.release
 ## Runtime requests (Σ⑤): request NAME(ARGUMENTS) yields|noyield [borrow I...]
 ##   [take I...] [releases] [fails K] [pre TERM else FAULT] -> REPLY | REPLY ...
 # yields: the request may run code that the language does not control
-# (principle 3.211) while it still reads what it borrows. One that answers a
+# (principle A6.2) while it still reads what it borrows. One that answers a
 # fault reports it after that (§4.1.3), which reaches the Loggers of a script
 # whatever stands here. borrow: arguments borrowed for the request; take:
 # arguments whose holding it consumes; releases: a release request; fails K:
@@ -98,7 +98,7 @@ whole finish_task §5.3.2
 ##   [borrow objects] [pre TERM else FAULT] [null FAULT]
 # A call of an engine method asks the request NAME[Class.method], whose row
 # the compiler makes from the method as the snapshot's EngineApiTable
-# gives it, the one source of engine signatures (principle 2.41: a project
+# gives it, the one source of engine signatures (principle E2.1: a project
 # calls classes of other extensions, which no JSON lists), by this rule, and
 # the runtime makes from ClassDB by the same rule (ops.h engine_sigma_line):
 #   - it takes the receiver, unless the method is static, then the method's

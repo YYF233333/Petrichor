@@ -58,10 +58,10 @@ theorem two_ext {α : Type} {r s : α → α → Prop} (h : ∀ a b, r a b ↔ s
 
 /-! ## 02 §2.6 -/
 
-/-- `⊑` (02 §2.6.2 item 3): it promises nothing that some world breaks (3), and refuses nothing that holds in all (4.22).
+/-- `⊑` (02 §2.6.2 item 3): it promises nothing that some world breaks (A6.1), and refuses nothing that holds in all (A2.3).
 
 The base: `World` (Upcast.lean), 43 lines, and the two sentences here. What the type leaves out: time. `World.Is` has no moment, since a
-type says nothing of whether an object is alive or a script still on it (7.11, 7.112). And it has the same value on both sides, as a value
+type says nothing of whether an object is alive or a script still on it (A3.2, A3.2). And it has the same value on both sides, as a value
 that goes up is not made over (02 §2.6.2 item 3).
 
 `World` has no law for a class with type arguments, a struct, an enum with values or a record. So `⊑` between two of these is refused
@@ -95,8 +95,8 @@ met same_determined by same_determined_met
 
 /-! ## 03 §3.1.1 -/
 
-/-- The assignments between two of the engine's own types that are taken: only those of GDScript (4.231); one that makes one value of two
-or another container only as a written exception (7.131), and the exceptions on the list are two; and each other one of GDScript's (4.231). -/
+/-- The assignments between two of the engine's own types that are taken: only those of GDScript (A1.2); one that makes one value of two
+or another container only as a written exception (A4.1), and the exceptions on the list are two; and each other one of GDScript's (A1.2). -/
 def TableBase (gives : Question → String) (r : Types.Builtin → Types.Builtin → Prop) : Prop :=
   (∀ s t, r s t → s ≠ t ∧ Assigns gives s t) ∧
   (∀ s t, r s t → MakesOne gives s t ∨ Renews gives s t → (s, t) ∈ wholes ++ paths) ∧
@@ -124,7 +124,7 @@ theorem says_pairs {gives} {c : Choice Pair Bool (Exception gives)} {ps : List P
     have m : p ∈ ps := by simpa using n
     simpa [m] using k p m
 
-/-- The table is determined by GDScript, principles 4.231 and 7.131, and two choices: whole numbers round, and a text and a path become each other.
+/-- The table is determined by GDScript, principles A1.2 and A4.1, and two choices: whole numbers round, and a text and a path become each other.
 
 The base: `TableBase`, 3 lines, over `Assigns`, `MakesOne` and `Renews` (Convert.lean) and the answers of Godot. What the type leaves out:
 what value comes, and whether one comes. It says which pairs are taken and no more. That the value is Godot's is 4.231. That a conversion
@@ -177,7 +177,7 @@ theorem table_determined {gives} (takes : Takes gives) (loses : Loses gives) (co
 /-- `X ⇒ X??…`: one function (03 §3.1.1 item 3), of all that give a value of the target.
 
 The base: `Wrap.Same` and `Apart`, 3 lines. What the type leaves out: failure, reading and identity. A layer goes around a value without a look at
-it, so there is nothing to fail or to read, and an option is no more than an option (7.111). -/
+it, so there is nothing to fail or to read, and an option is no more than an option (A3.2). -/
 theorem wrap_determined (m : Nat) : Determined (fun w : Wrap m => w.Same ∧ ∀ A, Apart (w A)) [] (fun _ a => full a m) :=
   .plain fun w => ⟨fun ⟨s, a⟩ => funext fun A => funext fun x => wrap_unique w s a A x, fun e => e ▸ wrap_meets m⟩
 
@@ -202,7 +202,7 @@ abbrev Nullable := ∀ T V : Type, V → (T → V) → Option T → Option V
 
 def nullableRule : Nullable := fun _ _ _ form => stays form
 
-/-- A value that is there goes in by its form, an empty one is empty or `NIL`, two values stay two (7.131), and all is done the same for
+/-- A value that is there goes in by its form, an empty one is empty or `NIL`, two values stay two (A4.1), and all is done the same for
 every type, since the types are gone when the program runs. -/
 def NullableBase (r : Nullable) : Prop :=
   (∀ T V nil form t, r T V nil form (some t) = some (form t)) ∧
@@ -213,7 +213,7 @@ def NullableBase (r : Nullable) : Prop :=
 /-- What is empty stays empty. That is a choice: it could be `Some(NIL)`.
 
 The base: `NullableBase`, 5 lines. What the type leaves out: that `form` can fail, as above for a layer; and a container has the same identity in the
-`Variant` as outside of it (7.131, 7.21). -/
+`Variant` as outside of it (A4.1, A5.3). -/
 theorem nullable_determined : Determined NullableBase [⟨layer_stays, fun r => r Nat (Option Nat) none some⟩] nullableRule := by
   have says (r : Nullable) : (Entry.mk (α := Nullable) layer_stays fun r => r Nat (Option Nat) none some).Says r → r Nat (Option Nat) none some none = none :=
     fun h => h none nofun
@@ -243,7 +243,7 @@ theorem nullable_determined : Determined NullableBase [⟨layer_stays, fun r => 
 
 /-! ## 03 §3.1.3 -/
 
-/-- Which two classes exclude each other: allowed is what some object can be (4.22), and nothing else (3).
+/-- Which two classes exclude each other: allowed is what some object can be (A2.3), and nothing else (A6.1).
 
 The base: `OneObject` (Test.lean) and one line. What the type leaves out: time. An object can get another script, and the test asks for the one that it
 was held with (03 §3.1.3 item 2, a choice in words). -/
@@ -262,7 +262,7 @@ met bases_determined by bases_determined_met
 /-- The type of `e as T`, where the test is allowed (03 §3.1.3, the table): `T` or `T?`.
 
 The base: the three sentences here, over `World`. What the type leaves out: time, as for `⊑`. A script that is taken off its object changes what a test
-finds and not the type that it gives (7.112). -/
+finds and not the type that it gives (A3.2). -/
 noncomputable def castRule (H : Hier) (Δ : Env) : Legal H Δ → Legal H Δ → Ty := by
   classical exact fun s t => if Keeps H Δ s.1 t.1 then t.1 else .option t.1
 
@@ -270,9 +270,9 @@ theorem cast_determined : Determined
     (fun r : Legal H Δ → Legal H Δ → Ty =>
       -- It says that a value may not be one, or says nothing of it.
       (∀ s t, r s t = t.1 ∨ r s t = .option t.1) ∧
-      -- It promises a `T` only where every value is one (3).
+      -- It promises a `T` only where every value is one (A6.1).
       (∀ s t, r s t = t.1 → ∀ (W : World H Δ) v, W.Is s.1 v → W.Is t.1 v) ∧
-      -- And does so wherever that is certain (4.22).
+      -- And does so wherever that is certain (A2.3).
       ∀ s t, (∀ (W : World H Δ) v, W.Is s.1 v → W.Is t.1 v) → r s t = t.1) [] (castRule H Δ) := by
   have ne (t : Ty) : Types.TyN.option t ≠ t := fun e => by simpa using congrArg sizeOf e
   refine .plain fun r => ⟨fun ⟨a, b, c⟩ => two_eq fun s t => ?_, ?_⟩

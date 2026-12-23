@@ -60,14 +60,14 @@ In `Claims/`, with the address from `tests/cases/index.py` and the fingerprint f
 ```lean
 clause "2.6.3.1b" "53434f3b17bb"
 | "**实参个数覆盖**" : fact OverMoreOptional OverMoreRequired
-| "`F` 可在末尾" : follows signature_iff from "3" "4.22"
+| "`F` 可在末尾" : follows signature_iff from "A6.1" "A2.3"
 ```
 
 A claim is named by the words that it starts with and goes to the start of the next one, so no part of the text is left out. `python tools/claims.py` checks that and counts the claims.
 
 | Reason | Is |
 |---|---|
-| `fact P…` | Godot does it so, and by 4.231 so do we; `P` are answers |
+| `fact P…` | Godot does it so, and by A1.2 so do we; `P` are answers |
 | `follows T… from "n"…` | the theorems `T` show it, from the principles `n` |
 | `choice C…` | a `Choice` |
 | `assumed P…` | supposed for all inputs |
@@ -75,12 +75,12 @@ A claim is named by the words that it starts with and goes to the start of the n
 | `given spelling` | a mere spelling: with another name everywhere, no program is taken or refused otherwise or does anything else |
 | `principle "n" "why"` | what principle `n` says here, in words |
 | `worded "the other rule" "program"` | a choice whose other candidate stands in words |
-| `pending "program and what it would mean"` | refused until real code asks for it, though its meaning is settled (4.22, 6.3) |
+| `pending "program and what it would mean"` | refused until real code asks for it, though its meaning is settled (A2.3, E4.2) |
 | `unreasoned "program and what is missing"` | nobody has found a reason |
 | `contradicts "what, and a program"` | it goes against a principle, a fact or another clause |
 | `names` | a heading, or a pointer to the clause that has the claim. Nothing that a program shows goes here |
 
-Behind any reason, `unlike P…` names answers that show that GDScript does otherwise. By 4.231 such a claim needs a principle or a choice.
+Behind any reason, `unlike P…` names answers that show that GDScript does otherwise. By A1.2 such a claim needs a principle or a choice.
 
 The reasons in words are what a person vouches for. Use one only where nothing better can be had. `principle` is for what the principle asks for, so that the opposite would go against it. Where it only names the thing, write `unreasoned`: that is a result, and no reason has to be found for it.
 

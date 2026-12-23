@@ -173,7 +173,7 @@ where
       exact f.fields _ _ _ _ _ s e g m
 
 /-- **The capabilities of §3.6.1 are the largest that fit the table**: a type has one unless a finite path through the declarations comes to
-something that lacks it. So `Chain[X]` is ordered where `X` is, though its tail is a `Chain[X]` again (principle 4.22: a refusal needs
+something that lacks it. So `Chain[X]` is ordered where `X` is, though its tail is a `Chain[X]` again (principle A2.3: a refusal needs
 something wrong). -/
 theorem has_largest (wf : Shaped H) :
     FitsTable H (fun P t => ShapedTy H [] t ∧ Has H [] P t) ∧
