@@ -5,6 +5,12 @@
 #include "adapter/runtime.h"
 #include "exec/script.h"
 
+#ifdef TOOLS_ENABLED
+#include "adapter/editor/editor_project.h"
+
+#include <godot_cpp/classes/engine.hpp>
+#endif
+
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/core/class_db.hpp>
 
@@ -34,6 +40,8 @@ void PetExecTest::_bind_methods() {
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("run_cases", "runs", "dir"), &PetExecTest::run_cases);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("load_core_e", "path"), &PetExecTest::load_core_e);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("admit_core_e", "text"), &PetExecTest::admit_core_e);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("check_project"), &PetExecTest::check_project);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("hold_checks", "hold"), &PetExecTest::hold_checks);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("log_tasks", "log"), &PetExecTest::log_tasks);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("task_log"), &PetExecTest::task_log);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("last_report"), &PetExecTest::last_report);
@@ -70,6 +78,23 @@ PackedStringArray PetExecTest::run_cases(const String &p_runs, const String &p_d
 
 Ref<Script> PetExecTest::load_core_e(const String &p_path) {
 	return PetScript::of_core_e(FileAccess::get_file_as_bytes(p_path), p_path);
+}
+
+String PetExecTest::check_project() {
+#ifdef TOOLS_ENABLED
+	EditorProject *project = Engine::get_singleton()->is_editor_hint() ? EditorProject::get() : nullptr;
+	return project ? godot_string(project->check_all()) : String();
+#else
+	return String();
+#endif
+}
+
+void PetExecTest::hold_checks(bool p_hold) {
+#ifdef TOOLS_ENABLED
+	if (EditorProject *project = Engine::get_singleton()->is_editor_hint() ? EditorProject::get() : nullptr) {
+		project->hold_checks(p_hold);
+	}
+#endif
 }
 
 PackedByteArray PetExecTest::admit_core_e(const PackedByteArray &p_text) {

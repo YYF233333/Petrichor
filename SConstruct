@@ -468,7 +468,7 @@ if "library" in COMMAND_LINE_TARGETS:
     if env["target"] == "editor":
         library_env.Prepend(LIBS=[compiler_library])
     library_env.Textfile(build_dir + "/gen/admit/library.gen.h", [f'#define PETRICHOR_ADMIT_LIBRARY "{admit_name}"'])
-    library = library_env.SharedLibrary("tests/exec/project/bin/petrichor" + env["suffix"] + env["SHLIBSUFFIX"], Glob(build_dir + "/src/adapter/*.cpp"))
+    library = library_env.SharedLibrary("tests/exec/project/bin/petrichor" + env["suffix"] + env["SHLIBSUFFIX"], Glob(build_dir + "/src/adapter/*.cpp") + Glob(build_dir + "/src/adapter/editor/*.cpp"))
     library_env.NoCache(library)
     Alias("library", library)
 

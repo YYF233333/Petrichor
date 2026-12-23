@@ -163,7 +163,7 @@ def WaitAt (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
         (o : VarId) (w : Value), c.ctl = .clean (x :: todo) next ∧
         cx.p.releaseOf (T x) = some rel ∧ cx.sig.requests[rel.toNat]? = some rq ∧ rq.replies[0]? = some y ∧
         Params ke T n.toNat [] ∧
-        W n.toNat = some { c with ctl := .clean todo next, held := c.held.filter (·.2 != x), gam := forget c.gam [x] } ∧
+        W n.toNat = some { c.passed with ctl := .clean todo next, held := c.held.filter (·.2 != x), gam := forget c.passed.gam [x] } ∧
         blk.edge = .ask (opRef rq.name rel) #[.var o] .none
           #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }] ∧
         evalAtom fr.env (.var o) = some (releaseArg cx.p rel (T x) w) ∧
@@ -290,8 +290,8 @@ def WitOk (p : EProgram) (es : Array Entry) (wit : Nat → Wit) : Prop :=
 on `as`, awaits the callee's exit, `held1` being what it still holds: the
 moved names retire (`replyCfg` continues from it). -/
 def callCfg (cx : LCx) (c : Cfg) (as : List Atom) (ce : Contract) (held1 : List (Nat × VarId)) : Cfg :=
-  { c with ctl := .ret [], held := held1,
-           gam := forget c.gam (movedVars c.held (picks as.toArray (cx.sig.ownPos ce.inputs))) }
+  { c.passed with ctl := .ret [], held := held1,
+                  gam := forget c.passed.gam (movedVars c.held (picks as.toArray (cx.sig.ownPos ce.inputs))) }
 
 /-- A caller of entry `eid` suspended at `op[direct f]` with `f` the entry
 `callee` above it on the stack: the Core-E state as `callE` keeps it, the

@@ -58,16 +58,12 @@ inductive Extra where
   | self
   /-- The same, or None where there is none. -/
   | selfOrNone
-  /-- The object of the async method that is connected: `s.connect(node.run)` (§3.4.1). -/
-  | target
   deriving DecidableEq, Repr, Inhabited
 
 /-- What the types of the operands do not tell a lookup. -/
 structure Around where
   /-- The class of `self`, if the code is that of an object. -/
   self   : Option Ty := none
-  /-- The argument is an async method of an object of this class, known as such (§3.4.1). -/
-  target : Option Ty := none
   /-- The type of the only argument, where no type variable can stand for what it says: of
   the signal in `Task.of(s)`, and of the array in `f.callv(xs)`. -/
   argument : Option Ty := none
@@ -101,6 +97,10 @@ structure Entry where
   /-- It changes its receiver: not one that comes from a `const`, and a packed array has to be
   written back (§3.5.5). -/
   changes : Bool := false
+  /-- It takes an async function, which has to be the method of an object and known as such. For
+  any other there is a signature beside it, whose type variable is what the function gives
+  (§3.4.1). -/
+  bound : Bool := false
   /-- What it becomes at these types, over the receiver and the arguments that are given.
   Defaults are inside. `none` for another number of types or arguments. -/
   form : (ts : List Ty) → (given : Nat) → Option (Form (receiver ts ++ spread rest (params ts) given) (result ts))
@@ -114,6 +114,11 @@ def plain (params : List Ty) (result : Ty) (form : Form params result) : Entry w
   result := fun _ => result
   form := fun _ given =>
     if h : given = params.length then some (by subst h; simpa [spread] using form) else none
+
+/-- The entry where its type variables are `ts`. -/
+def at_ (e : Entry) (ts : List Ty) : Entry :=
+  { e with vars := 0, known := fun t => (e.known t).map fun _ => [], receiver := fun _ => e.receiver ts, params := fun _ => e.params ts
+           result := fun _ => e.result ts, form := fun _ given => e.form ts given }
 
 /-- The code of an entry without type variables on two operands, if they are of these
 types. -/

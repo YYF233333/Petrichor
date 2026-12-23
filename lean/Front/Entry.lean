@@ -2,6 +2,7 @@ import Front.Ask
 import Front.Check.Decl.Items
 import Front.Check.Decl.Tables
 import Front.Check.Scene
+import Front.Check.Project
 import Front.InputDecode
 import Front.OutWire
 import Front.Text
@@ -50,7 +51,7 @@ def workItem (i : Item) (src : i.Source) : Answer i :=
   match v.header? i src with
   | some (ans, r) =>
     { ans, diags := r.errors.map fun (at_, why) => ofWhy (i.piece src) i.under at_ why, because := r.because }
-  | none => (Check.declItem v i src).getD <|
+  | none => ((Check.declItem v i src).orElse fun _ => Check.valueItem v (Check.Project.names v) i src).getD <|
     let (diag, why) := v.unwritten (part i) i.owner
     { ans := (inferInstance : Inhabited i.Ans).default, diags := [diag], because := [why] }
 
@@ -58,9 +59,10 @@ def workItem (i : Item) (src : i.Source) : Answer i :=
 in a header meets its constraints has to be known also where nothing names the declaration. -/
 def workFile (f : FileInput) : FileOut :=
   let (diag, why) := v.unwritten "files" ⟨f.file, 0⟩
+  let N := Check.Project.names v
   let faulty := (f.heads.map (·.1)).filter fun d => !v.item (.legal d)
   { decls := f.heads.filterMap fun (d, h) => (v.decl? d).map fun e => (d, Check.declOut v d e h)
-    bodies := [], diags := [diag], program := .error (why :: faulty.map (.item <| .legal ·)) }
+    bodies := f.bodies.map fun ⟨b, t⟩ => (b, Check.Project.body v N b t), diags := [diag], program := .error (why :: faulty.map (.item <| .legal ·)) }
 
 /-- `PETRICHOR_FRONT_TEXTS`: as messages show the types, or as they can be written in
 the declaration `at_`. -/

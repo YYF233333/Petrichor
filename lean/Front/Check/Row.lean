@@ -135,9 +135,11 @@ structure Does where
   unit   : Bool := false
 
 /-- The request `name` at `types`. The row is found by the name, which is made of numbers
-where it comes from a declaration or the engine: `text` is only asked when it is new. -/
+where it comes from a declaration or the engine: `text` is only asked when it is new, and so is
+`enters`, which gives the entry that the request wraps, with its contract. -/
 def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List Ty) (lent : List Nat) (does : Does := {})
-    (needs : Unit → List Need := fun _ => []) (moves : Bool := false) (text : Unit → String := fun _ => N.row name) : Row ps r where
+    (needs : Unit → List Need := fun _ => []) (moves : Bool := false) (text : Unit → String := fun _ => N.row name)
+    (enters : Option (W String) := none) : Row ps r where
   name
   lent
   moves
@@ -156,6 +158,7 @@ def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List
       let ps ← ps
       let unit ← if does.unit then (fun u => [u]) <$> N.id .void else pure []
       let pres ← Family.needs N (needs ())
+      let enters ← match enters with | some m => some <$> m | none => pure none
       let n := first.length
       modifyGet fun w =>
         let (fault, tables) := w.tables.named "Fault"
@@ -165,7 +168,7 @@ def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List
         let (i, requests) := tables.requests.get key fun _ =>
           { name := text (), targs := ts.toArray, params := (first ++ ps ++ unit).toArray
             take := at_ fun i => !lent.contains i
-            borrows := at_ lent.contains, yields := does.yields, pres
+            borrows := at_ lent.contains, yields := does.yields, enters, pres
             replies := #[{ tag := does.tag, payload := if nothing then #[] else #[r] }] ++
               if does.fails then #[{ tag := does.fault, payload := #[fault], kind := .fault }] else #[] }
         (.ask i, { w with tables := { tables with requests } })

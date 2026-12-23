@@ -789,7 +789,7 @@ open Types SyntaxKinds
 /-! ## Lookups -/
 
 def byWord (rows : List (UInt32 × List Entry)) : Array (List Entry) :=
-  rows.foldl (fun a (w, es) => a.set! w.toNat es) (Array.replicate Front.words.size [])
+  rows.foldl (fun a (w, es) => a.setIfInBounds w.toNat es) (Array.replicate Front.words.size [])
 
 {owners}
 

@@ -1,4 +1,5 @@
-#include "adapter/build.h"
+#include "adapter/editor/editor_plugin.h"
+#include "adapter/editor/editor_project.h"
 #include "adapter/exec_test.h"
 #include "adapter/pet_language.h"
 #include "adapter/pet_script.h"
@@ -7,6 +8,7 @@
 #include <godot_cpp/classes/editor_plugin_registration.hpp>
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
+#include <godot_cpp/classes/resource_saver.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/godot.hpp>
 
@@ -15,12 +17,17 @@ using namespace petrichor;
 
 static PetLanguage *language = nullptr;
 static Ref<PetLoader> loader;
+#ifdef TOOLS_ENABLED
+static Ref<PetSaver> saver;
+#endif
 
 static void initialize_petrichor(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
-		GDREGISTER_INTERNAL_CLASS(PetBuild);
-		EditorPlugins::add_by_type<PetBuild>();
+		GDREGISTER_INTERNAL_CLASS(PetHighlighter);
+		GDREGISTER_INTERNAL_CLASS(PetCodeMenu);
+		GDREGISTER_INTERNAL_CLASS(PetEditorPlugin);
+		EditorPlugins::add_by_type<PetEditorPlugin>();
 	}
 #endif
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
@@ -36,12 +43,18 @@ static void initialize_petrichor(ModuleInitializationLevel p_level) {
 	Engine::get_singleton()->register_script_language(language);
 	loader.instantiate();
 	ResourceLoader::get_singleton()->add_resource_format_loader(loader);
+#ifdef TOOLS_ENABLED
+	GDREGISTER_INTERNAL_CLASS(PetSaver);
+	saver.instantiate();
+	ResourceSaver::get_singleton()->add_resource_format_saver(saver);
+#endif
 }
 
 static void uninitialize_petrichor(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
-		EditorPlugins::remove_by_type<PetBuild>();
+		EditorPlugins::remove_by_type<PetEditorPlugin>();
+		EditorProject::close();
 	}
 #endif
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
@@ -50,6 +63,10 @@ static void uninitialize_petrichor(ModuleInitializationLevel p_level) {
 	Runtime::get().clear();
 	ResourceLoader::get_singleton()->remove_resource_format_loader(loader);
 	loader.unref();
+#ifdef TOOLS_ENABLED
+	ResourceSaver::get_singleton()->remove_resource_format_saver(saver);
+	saver.unref();
+#endif
 	Engine::get_singleton()->unregister_script_language(language);
 	memdelete(language);
 	language = nullptr;
