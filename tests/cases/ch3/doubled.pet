@@ -1,0 +1,51 @@
+# §3.6.3 point 2: D40 would have 2^40 items, so a compiler that worked it out would never end.
+# D16 has 65,536, which is the most.
+
+const D0 := [1]
+const D1 := D0 + D0
+const D2 := D1 + D1
+const D3 := D2 + D2
+const D4 := D3 + D3
+const D5 := D4 + D4
+const D6 := D5 + D5
+const D7 := D6 + D6
+const D8 := D7 + D7
+const D9 := D8 + D8
+const D10 := D9 + D9
+const D11 := D10 + D10
+const D12 := D11 + D11
+const D13 := D12 + D12
+const D14 := D13 + D13
+const D15 := D14 + D14
+const D16 := D15 + D15
+const D17 := D16 + D16
+const D18 := D17 + D17
+const D19 := D18 + D18
+const D20 := D19 + D19
+const D21 := D20 + D20
+const D22 := D21 + D21
+const D23 := D22 + D22
+const D24 := D23 + D23
+const D25 := D24 + D24
+const D26 := D25 + D25
+const D27 := D26 + D26
+const D28 := D27 + D27
+const D29 := D28 + D28
+const D30 := D29 + D29
+const D31 := D30 + D30
+const D32 := D31 + D31
+const D33 := D32 + D32
+const D34 := D33 + D33
+const D35 := D34 + D34
+const D36 := D35 + D35
+const D37 := D36 + D36
+const D38 := D37 + D37
+const D39 := D38 + D38
+const D40 := D39 + D39
+
+
+#> 3.6.3.2: what is made when the script is loaded gives no number of a case
+enum At { EDGE = len(D16) }
+enum Over { EDGE = len(D17) }  #! not_const at `len(D17)`
+enum Far { LAST = len(D40), NEXT }  #! not_const at `len(D40)`
+enum Whole { LAST = len(range(0, 65537)) }  #! not_const at `len(range(0, 65537))`

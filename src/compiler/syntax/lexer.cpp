@@ -102,6 +102,7 @@ public:
 			return base == 2 ? p_char == '0' || p_char == '1' : is_digit(p_char) || (base == 16 && ((p_char >= 'a' && p_char <= 'f') || (p_char >= 'A' && p_char <= 'F')));
 		};
 		bool misplaced = false; // Reported once a number.
+		bool refused = false; // A point that the number cannot have.
 		const auto take_digits = [&]() {
 			bool after_digit = false;
 			while (digit(peek()) || peek() == '_') {
@@ -109,7 +110,7 @@ public:
 					digits.push_back(char(peek()));
 				} else if (!misplaced && !(after_digit && digit(peek(1)))) {
 					misplaced = true;
-					error(at, at + 1, "A \"_\" in a number stands between two digits.", code::NUMBER);
+					error(at, at + 1, "In a number, \"_\" can only stand between two digits.", code::NUMBER);
 				}
 				after_digit = peek() != '_';
 				advance();
@@ -124,6 +125,7 @@ public:
 				take_digits();
 			} else {
 				error(at, at + 1, std::string("Cannot use a decimal point in a ") + (base == 16 ? "hexadecimal" : "binary") + " number.", code::NUMBER);
+				refused = true;
 			}
 		}
 		if (base == 10 && (peek() == 'e' || peek() == 'E')) {
@@ -141,18 +143,27 @@ public:
 		}
 		if (point && peek() == '.' && peek(1) != '.') {
 			error(at, at + 1, "Cannot use a decimal point twice in a number.", code::NUMBER);
+			refused = true;
+		}
+		// What is behind such a point belongs to the wrong number. It is no member, which the
+		// type of the number would be said to lack.
+		if (refused && is_identifier_char(peek(1))) {
+			advance();
+			while (is_identifier_char(peek())) {
+				advance();
+			}
 		}
 		// A digit the base does not have, or a letter, ends the number in an
 		// error: 0b102, 0xFG, 12px.
-		const bool trailing = is_identifier_char(peek());
+		const bool trailing = !refused && is_identifier_char(peek());
 		while (is_identifier_char(peek())) {
 			advance();
 		}
 		if (digits.empty()) {
-			error(start, at, "Expected digits after the number prefix.", code::NUMBER);
+			error(start, at, "Expected digits after \"" + std::string(source.substr(start, 2)) + "\".", code::NUMBER);
 			digits = "0";
 		} else if (trailing) {
-			error(start, at, "Invalid numeric notation.", code::NUMBER);
+			error(start, at, "\"" + std::string(source.substr(start, at - start)) + "\" is not a number.", code::NUMBER);
 		}
 		return result;
 	}
@@ -304,7 +315,7 @@ private:
 					}
 				}
 				if ((code >= 0xD800 && code <= 0xDFFF) || code > 0x10FFFF) {
-					error(p_begin, at, "Invalid Unicode code point in escape sequence.", code::ESCAPE);
+					error(p_begin, at, "\"" + std::string(source.substr(p_begin, at - p_begin)) + "\" is not a character.", code::ESCAPE);
 				} else {
 					append_utf8(r_value, code);
 				}
@@ -313,7 +324,7 @@ private:
 			default:
 				break;
 		}
-		error(p_begin, at, "Unknown escape sequence.", code::ESCAPE);
+		error(p_begin, at, "There is no escape \"" + std::string(source.substr(p_begin, at - p_begin)) + "\". For a backslash write \"\\\\\".", code::ESCAPE);
 	}
 
 	bool hex_digits(uint32_t p_begin, int p_count, uint32_t &r_code) {
@@ -327,7 +338,7 @@ private:
 			} else if (c >= 'A' && c <= 'F') {
 				digit = c - 'A' + 10;
 			} else {
-				error(p_begin, at, "This escape has " + std::to_string(p_count) + " hexadecimal digits, not " + std::to_string(i) + ".", code::ESCAPE);
+				error(p_begin, at, std::string(p_count == 4 ? "\"\\u\"" : "\"\\U\"") + " needs " + std::to_string(p_count) + " hexadecimal digits, not " + std::to_string(i) + ".", code::ESCAPE);
 				return false;
 			}
 			r_code = r_code << 4 | digit;
@@ -521,7 +532,7 @@ class Lexer : Scanner {
 		result.brackets = std::move(pairing.brackets);
 		for (const TokenIndex token : pairing.unmatched) {
 			const base::Span span = result.tokens.span(token);
-			error(span.begin, span.end, "Unmatched \"" + std::string(result.tokens.text(token)) + "\".", code::BRACKET);
+			error(span.begin, span.end, "This \"" + std::string(result.tokens.text(token)) + "\" closes nothing.", code::BRACKET);
 			result.tokens.drop_bracket(token);
 		}
 	}
@@ -564,7 +575,7 @@ class Lexer : Scanner {
 		push(TokenKind::Int, start);
 		const IntBits bits = int_bits(number);
 		if (bits.overflow || (number.base == 10 && bits.value > TWO_TO_63)) {
-			error(start, at, "Integer literal is too large for int.", code::NUMBER);
+			error(start, at, "The largest \"int\" is 9223372036854775807.", code::NUMBER);
 		}
 	}
 
@@ -600,7 +611,7 @@ class Lexer : Scanner {
 			case TokenKind::Invalid:
 				advance();
 				trivia(TokenKind::Invalid, start);
-				error(start, at, std::string("Unexpected character \"") + char(c) + "\".", code::CHARACTER);
+				error(start, at, c == '\\' ? "\"\\\" has to be the last character of its line." : std::string("Unexpected character \"") + char(c) + "\".", code::CHARACTER);
 				return;
 			default:
 				break;
@@ -652,7 +663,7 @@ public:
 		for (uint32_t i = 0; i < source.size();) {
 			const size_t size = (unsigned char)source[i] < 0x80 ? 1 : base::utf8_character(source.substr(i));
 			if (size == 0) {
-				error(i, i + 1, "The file is not UTF-8 text here.", code::ENCODING);
+				error(i, i + 1, "This is not UTF-8. Save the file as UTF-8.", code::ENCODING);
 				return;
 			}
 			i += uint32_t(size);
@@ -663,7 +674,7 @@ public:
 	// which is an error, as in GDScript; the first is reported.
 	void carriage_return() {
 		if (peek(1) != '\n' && !stray_return) {
-			error(at, at + 1, "This carriage return ends no line without a line feed after it.", code::CHARACTER);
+			error(at, at + 1, "This line ends with a carriage return alone. Save the file with LF or CR LF at the ends of lines.", code::CHARACTER);
 			stray_return = true;
 		}
 		advance();

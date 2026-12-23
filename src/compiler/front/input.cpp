@@ -340,7 +340,26 @@ std::vector<wire::Item> ScriptInputs::heads(uint32_t p_file) const {
 	return found;
 }
 
+std::vector<wire::Item> ScriptInputs::body_items(uint32_t p_file) const {
+	const outline::Script &script = *decls_->script(p_file);
+	std::vector<wire::Item> found;
+	for (const auto &[id, place] : decls_->declarations(p_file)) {
+		for (const Code &code : bodies_of(script, place)) {
+			found.push_back({ wire::Item::Body{ { id, code.role } } });
+		}
+	}
+	return found;
+}
+
 wire::Bytes ScriptInputs::file(uint32_t p_file) const {
+	return file(p_file, false);
+}
+
+wire::Bytes ScriptInputs::whole(uint32_t p_file) const {
+	return file(p_file, true);
+}
+
+wire::Bytes ScriptInputs::file(uint32_t p_file, bool p_bodies) const {
 	const outline::Script &script = *decls_->script(p_file);
 	const outline::Outline &outline = *script.outline;
 	const syntax::SyntaxTree &tree = script.tree->tree;
@@ -357,8 +376,10 @@ wire::Bytes ScriptInputs::file(uint32_t p_file) const {
 
 	std::vector<std::pair<wire::DeclId, Code>> bodies;
 	for (const auto &[id, place] : declarations) {
-		for (Code &code : bodies_of(script, place)) {
-			bodies.emplace_back(id, std::move(code));
+		if (p_bodies) {
+			for (Code &code : bodies_of(script, place)) {
+				bodies.emplace_back(id, std::move(code));
+			}
 		}
 	}
 	input.word(uint32_t(bodies.size()));

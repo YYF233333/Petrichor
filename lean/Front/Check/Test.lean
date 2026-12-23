@@ -3,6 +3,7 @@ import Front.Check.Written
 import Front.Check.Conv
 import Front.Check.Read
 import Front.Check.Common
+import Front.Check.Constant
 
 /-
 Values with two exits (§3.1.3, §3.7.1): `is`, `as`, `== None`, `and`, `or`, `not`, and what these
@@ -269,6 +270,8 @@ structure Asked where
   /-- It can hold, and it can fail. -/
   canYes : Bool := true
   canNo  : Bool := true
+  /-- The node whose value the code looks at, if it is another. -/
+  of     : Option UInt32 := none
   code   : Names → CoreK.Loc → Any → W Parted
 
 /-- The value of the node `e` is tested at `n`: where the test holds the flow goes to `yes`, and else
@@ -277,7 +280,7 @@ def _root_.Check.Cx.asks (c : Cx) (n e : UInt32) (yes no : Way) (j : Judge St As
   run v s :=
     let p := (s.slot e).trace.map (·.path)
     let (x, ds) := j.run v s
-    let js := s.emit (match x, s.any e with
+    let js := s.emit (match x, s.any ((x.toOption.bind (·.of)).getD e) with
       | .ok a, some y => match a.canYes, a.canNo with
         | true, true | false, false => a.code c.N (c.loc n) y
         | true, false => onward [] none
@@ -371,8 +374,8 @@ def _root_.Check.Cx.cast (c : Cx) (n e at_ : UInt32) (t : Judge St View) : Step 
 
 /-! ## Constants
 
-Which value a condition has, only the part `constants` can say in general. Until then this tells
-the expressions that are no constant for sure, and those that need no computing. -/
+Most conditions are no constant, and their first name says so. Only the others are computed
+(`Front.Check.Constant`). -/
 
 section
 open Syntax
@@ -424,7 +427,9 @@ def looseLinks : List Link → Judge St (Option UInt32)
   | [] => return none
   | .member .. :: ls | .typeArgs .. :: ls => looseLinks ls
   | .call _ as :: ls => do match ← looseArgs as with | none => looseLinks ls | r => return r
-  | .subscript _ e :: ls => do match ← loose e with | none => looseLinks ls | r => return r
+  | .subscript l e :: ls => do
+    if !((← look (.thing l.id)) matches .value) then return ← looseLinks ls
+    match ← loose e with | none => looseLinks ls | r => return r
   | .try_ l :: _ => return some l.id
 
 def looseArgs : List Arg → Judge St (Option UInt32)
@@ -433,23 +438,12 @@ def looseArgs : List Arg → Judge St (Option UInt32)
 
 end
 
-/-- What `e` is worth, which has been worked out. -/
+/-- What `e` is worth, which has been worked out. Only who needs it asks, for a constant that has to
+be computed is an error here. -/
 def worthOf (c : Cx) (e : Expr) : Judge St Worth := do
   match ← loose e with
   | some m => return .not m
-  | none => known e
-where
-  known : Expr → Judge St Worth
-    | .paren _ e => known e
-    | .literal _ (.bool b) => return .is (.bool b)
-    | .literal _ .none | .literal _ .null => return .is .none
-    -- What it is, nobody asks: it is no `bool`.
-    | .literal .. => return .is .later
-    | .name l _ => do
-      match ← look (.thing l.id) with
-      | .local x => look (.constant x)
-      | _ => Check.unwritten "constants" (c.at_ l.id)
-    | e => Check.unwritten "constants" (c.at_ e.id)
+  | none => Constant.worth c e
 
 end
 
@@ -467,11 +461,32 @@ def _root_.Check.Cx.decides (c : Cx) (e : Syntax.Expr) (m : Step) (to : Exits) :
 /-- The value of the condition `e`, which `m` tests. -/
 def _root_.Check.Cx.asValue (c : Cx) (e : Syntax.Expr) (m : Exits → Step) : Step :=
   let to := exits e.id
-  (c.truth e.id to.1 to.2 (m to)).seq (.worth e.id (worthOf c e))
+  c.truth e.id to.1 to.2 (m to)
 
 /-- `e is t` at `n`, where `m` works out `e`. -/
 def _root_.Check.Cx.testType (c : Cx) (n e : UInt32) (t : Syntax.TypeExpr) (m : Step) (to : Exits) : Step :=
   (c.valueFor e (pure none) m).seq (c.asks n e to.1 to.2 (isAsked c e (Front.Written.ofType t).at_ (c.written t)))
+
+/-- `c` for `t`, which can be a type or a value. -/
+def _root_.Check.Cx.orType (c : Cx) (t : Syntax.Expr) : Cx :=
+  { c with unlessType := some do if ← c.isTypeArg t then .stop (.syntax t.id) }
+
+/-- `is_instance_of(e, t)` at `n`, where `m` works out `e`. With a type it is `e is t`. Else the
+engine compares, for a `Script` or a number that stands for a kind, and that shows nothing (§3.1.3).
+Then `call`, which has `t` from `Cx.orType`, leaves its result at the node `k`. -/
+def _root_.Check.Cx.testInstance (c : Cx) (n e k : UInt32) (t : Syntax.Expr) (m call : Step) (to : Exits) : Step :=
+  (c.valueFor e (do return if ← c.isTypeArg t then none else some .variant) m).seq <| call.seq <|
+    c.asks n e to.1 to.2 do
+      match ← c.typeArg t with
+      | some u => isAsked c e t.id (pure u)
+      | none =>
+        let _ ← look (.type k)
+        return { shown := none, of := some k, code := onBool }
+where
+  onBool (_ : Names) (_ : CoreK.Loc) (v : Any) : W Parted := do
+    let some b := v.2.checked (.builtin .bool) | return {}
+    let some [yes, no] ← modifyGet (·.split (.atom b.x.atom) [("true", []), ("false", [])]) | return {}
+    return { yes := [yes], no := [no] }
 
 /-- `e != None` at `n`, where `m` works out `e`. -/
 def _root_.Check.Cx.testSome (c : Cx) (n : UInt32) (op : SyntaxKinds.BinaryOp) (e : Syntax.Expr) (m : Step) (to : Exits) : Step :=

@@ -94,11 +94,11 @@ theorem findTy_kind {k : Kind} (h : p.findTy k ≠ noRef) : p.kindOf (p.findTy k
 theorem subsetTy_ne_noRef (hs : p.types.size < noRef.toNat) {t : TyId} (h : p.subsetTy t = true) :
     t ≠ noRef := by
   intro e; subst e
-  simp [Program.subsetTy, Program.subsetTy.plainTy, kindOf_noRef hs] at h
+  simp [Program.subsetTy, Program.plainTy, kindOf_noRef hs] at h
 
 theorem subsetTy_of_base {t : TyId} (hk : (p.kindOf t).isBase = true) : p.subsetTy t = true := by
   cases h : p.kindOf t <;> rw [h] at hk <;> simp only [Kind.isBase, Bool.false_eq_true] at hk <;>
-    simp [Program.subsetTy, Program.subsetTy.plainTy, h]
+    simp [Program.subsetTy, Program.plainTy, h]
 
 /-- The kinds whose values have a form of their own (`Value.ofKind`) and no parts. -/
 def Kind.isLeaf : Kind → Bool
@@ -235,9 +235,12 @@ theorem fits_plain {v : Value} {t : TyId} {k : Kind} (hk : p.kindOf t = k) (h : 
     (hb : k.isLeaf = true) (hc : k.isCls = false) : p.Fits v t :=
   hasTy_ofKind (hk ▸ hb) (hk ▸ h) (countedOk_of_kind h hc t)
 
-theorem subsetTy_of_plain {t : TyId} (h : Program.subsetTy.plainTy p t = true) : p.subsetTy t = true := by
+theorem subsetTy_of_plain {t : TyId} (h : p.plainTy t = true) : p.subsetTy t = true := by
   unfold Program.subsetTy
-  split <;> first | exact h | (rename_i hk; simp [Program.subsetTy.plainTy, hk] at h)
+  split <;> first | exact h | (rename_i hk; simp [Program.plainTy, hk] at h)
+
+theorem deref_plain {t : TyId} (h : p.plainTy t = true) : p.deref t = t :=
+  deref_self fun c => by constructor <;> (intro hk; simp [Program.plainTy, hk] at h)
 
 theorem subsetTy_of_borrow {t : TyId} (h : p.isBorrow t = true) : p.subsetTy t = true := by
   obtain ⟨a, ha, -⟩ := isBorrow_ref h
@@ -636,7 +639,7 @@ theorem Fact.mem_vars {f : Fact} {y : VarId} :
 
 theorem Fact.test_congr {env' : Env} {store' : Store} {f : Fact}
     (he : ∀ y ∈ f.vars, env'.get y = env.get y)
-    (hs : ∀ s ts ls, CArg.read s ts ls ∈ f.args.toList → p.readSlot store' s = p.readSlot store s) :
+    (hs : ∀ s ts ls, CArg.read s ts ls ∈ f.args.toList → p.readSlot store' s ts = p.readSlot store s ts) :
     f.test p store' env' = f.test p store env := by
   unfold Fact.test
   rw [mapM_congr (g := CArg.value p store env) (fun a ha => ?_)]
@@ -679,14 +682,14 @@ theorem Pre.test_inst {as : Array Atom} {vs : List Value} (h : evalAtoms env as.
   simp only [Pre.inst, Fact.test, List.toList_toArray, List.mapM_map, Pre.holds]
   let leaf : PLeaf → Option Value
     | .val a => arg a
-    | .read s _ ls => (ls.mapM arg).bind (p.readSlot store s)
+    | .read s ts ls => (ls.mapM arg).bind (p.readSlot store s ts)
   rw [mapM_congr (g := leaf) (fun a _ => ?_)]
   · rfl
   cases a with
   | val a => exact (CArg.value_ofAtom p store env (atom a)).trans (ha a)
   | read s ts ls =>
-    change (evalAtoms env (ls.map atom).toArray.toList).bind (p.readSlot store s) =
-      (ls.mapM arg).bind (p.readSlot store s)
+    change (evalAtoms env (ls.map atom).toArray.toList).bind (p.readSlot store s ts) =
+      (ls.mapM arg).bind (p.readSlot store s ts)
     simp [evalAtoms_mapM, Function.comp_def, ha]
 
 theorem pres_hold {cx : Ctx} {b : Nat} {as : Array Atom} {vs : List Value} {pres : List Pre}

@@ -29,10 +29,13 @@ def words : List String :=
   Front.words.toList ++ ["Main", "Enemy", "Boss", "Data", "foe", "other", "label", "f", "g", "parent", "owner", "Node2D", "Sprite2D", "Camera2D",
     "Control", "Label", "Window", "Texture2D", "name", "text", "position", "get_name", "get_text", "get_position", "Game", "Music", "Gone", "x",
     "Input", "is_action_pressed", "split", "FileAccess", "open", "try_open", "get_open_error", "get_file_as_string", "try_get_file_as_string",
-    "try_lock", "push_back", "is_same_typed",
+    "try_lock", "push_back", "can_instantiate", "is_same_typed", "set_text", "tint", "set_tint",
     -- For Problems/Table/ByName.lean.
     "Hero", "Loose", "hero", "loose", "go", "shy", "hp", "mana", "spot", "hurt", "quiet", "kind", "reflect", "export", "_get", "Tween", "tween",
-    "tween_property", "process_priority", "set_process_priority", "get_process_priority", "has_method", "set_indexed", "data", "n", "z"]
+    "Mode", "Near", "Far", "keys", "Speed", "SLOW", "FAST", "NOPE", "is_typed_key", "tween_property", "process_priority", "set_process_priority", "get_process_priority", "has_method", "set_indexed", "data", "n", "z",
+    -- For Problems/Table/Function.lean.
+    "hurt", "pressed", "moved", "plain", "on_hurt", "on_boss", "far", "many", "strange", "twice", "wait", "Hittable", "hit", "User", "target", "act",
+    "run", "by", "y", "call_deferred", "is_valid", "is_same", "tween_callback", "loot", "Loot", "take", "odd", "cb"]
 def w (s : String) : NameId := .ofNat (words.idxOf s)
 def engine (s : String) : ClassRef := .engine (w s)
 def eng (s : String) : View := .cls (engine s) []
@@ -106,9 +109,14 @@ def members : List ((String × String) × HostMember) :=
    (("Node", "name"), .prop (.builtin .stringName) (some (.builtin .stringName)) (some (w "get_name")) none none none),
    (("Node", "get_name"), fn [] (.builtin .stringName)),
    -- Of a property that the engine reads as something else, and of one whose method is not in the API.
-   (("Label", "text"), .prop strT (some strT) (some (w "get_text")) none none none),
+   (("Label", "text"), .prop strT (some strT) (some (w "get_text")) (some (w "set_text")) none none),
+   (("Label", "set_text"), fn [p strT] .void),
+   (("Label", "tint"), .prop v2 (some v2) none (some (w "set_tint")) (some 4) none),
+   (("Label", "set_tint"), fn [p (.enum_ (.engine none (w "x")) []), p v2] .void),
    (("Label", "get_text"), fn [] (.builtin .stringName)),
    (("Control", "position"), .prop v2 (some v2) (some (w "get_position")) none none none),
+   (("PackedScene", "instantiate"), fn [p intT (some (.int 0))] node),
+   (("PackedScene", "can_instantiate"), fn [] (.builtin .bool)),
    (("Resource", "duplicate"), fn [p (.builtin .bool) (some (.bool false))] (eng "Resource")),
    (("FileAccess", "open"),
      .method { params := [p strT], result := .option (eng "FileAccess"), static := true, error := some (w "get_open_error") }),
@@ -181,7 +189,7 @@ def view : DeclView := ⟨fact, item⟩
 /-- Resources are counted, and nodes are not. -/
 def names : Names :=
   let counted (t : Ty) : Bool := t matches .packedScene _ ||
-    [script 4, eng "FileAccess", eng "Resource", eng "Texture2D", eng "Script", eng "PackedScene"].any (·.ty == t)
+    [script 4, script 8, eng "FileAccess", eng "Resource", eng "Texture2D", eng "Script", eng "PackedScene"].any (·.ty == t)
   { Sample.names with
     weight := fun t => if counted t then { owns := true, object := true, seen := true } else Sample.weight t
     field := fun n => words.getD n.toNat "" }
@@ -338,6 +346,9 @@ def other := nm 1 "other"
 #guard go (f "preload" (path "gone.tscn")) = .err [("no_file", 20)]
 #guard go (f "preload" []) = .err [("arg_count", 9)]
 #guard go (.postfix (l 0) (nm 1 "preload") [call 9 (path "a.tscn"), dot 11 "instantiate", call 12 []]) = .a main
+-- The engine's method of the same name gives a Node. What only the engine has is there too.
+#guard go (.postfix (l 0) (nm 1 "preload") [call 9 (path "../dark.tscn"), dot 11 "instantiate", call 12 []]) = .a node
+#guard go (.postfix (l 0) (nm 1 "preload") [call 9 (path "a.tscn"), dot 11 "can_instantiate", call 12 []]) = .a (.builtin .bool)
 -- From the project, and only when the call runs.
 #guard go (f "load" (path "ui/a.tscn")) = .a (.option (.packedScene main))
 #guard go (f "load" (path "a.tscn")) = .a (.option (eng "Resource"))
@@ -374,6 +385,27 @@ def other := nm 1 "other"
 -- What only the engine says of an array (03 §3.5.2 point 2)
 #guard go (m (.array (l 1) [int 3]) "is_same_typed" [.array (l 20) [int 21]]) = .a (.builtin .bool)
 #guard go (m (.array (l 1) [int 3]) "split" []) = .err [("no_member", 2)]
+
+/-! ### How they are written -/
+
+/-- The row that `label.x = v` asks for, and whether its code keeps the rules. -/
+def writes (x : String) (t : View) : List String :=
+  match memberAt 9 "Label" (w x) with
+  | some (some (.engine k), .prop _ _ _ set index _) =>
+    match (Check.Engine.setter k (w x) t set index).run view {} with
+    | (.ok s, _) =>
+      let code : Vals [s.on, s.type.ty] → W (Val .void) := s.form.run names .none
+      let (program, why) := Sample.written code names (pure [])
+      why.toList ++ ((CoreE.EProgram.print program).splitOn "\n").filterMap fun l =>
+        if (l.splitOn "op[ask ").length == 2 then (l.splitOn "op[ask ")[1]? else none
+    | _ => ["no setter"]
+  | _ => ["no property"]
+
+#guard (writes "text" strT).map (·.endsWith ".set_text](x_1, x_2) @ℓ,") = [true]
+-- One of several that share a method, by its number.
+#guard (writes "tint" v2).map (·.endsWith ".set_tint](x_1, 4, x_2) @ℓ,") = [true]
+-- The setter is not in the API. The label is only lent for it.
+#guard (writes "position" v2).map (fun l => (l.splitOn "](").headD "") = ["variant.of[Vector2]", "object.set"]
 
 /-! ## Texts for names and paths -/
 

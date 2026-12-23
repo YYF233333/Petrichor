@@ -281,15 +281,18 @@ def nowhere (sc : Scope) : Option Out.Reason :=
 /-- Why a written type is none. -/
 inductive Why where
   | undeclared (n : NameId)
-  | noMember (n : NameId)
-  | notType
+  | noMember (n : NameId) (of : Ty)
+  /-- A value, or a name that only a constraint can use. -/
+  | notType (is : Option Named)
+  /-- The member `n` of the type `of` is a value. -/
+  | valueOf (n : NameId) (of : Ty)
   /-- A type that `extends` or `implements` cannot name (§2.1.1). -/
-  | notBase
+  | notBase (is : Ty)
   /-- A type that is no constraint (§2.7.1). -/
-  | notBound
+  | notBound (is : Ty)
   /-- §2.7.2: type arguments are written in full, and only where the
   declaration takes them. -/
-  | arity (want got : Nat)
+  | arity (of : Named) (want got : Nat)
   /-- `void` stands only as a result (§2.6.1). -/
   | void
   /-- The type after `...` is an array (§3.2.2). -/
@@ -317,7 +320,7 @@ def tyOf (k : DeclKind) (d : DeclId) (args : List Ty) : Option Ty :=
 
 /-- A declaration or built-in type at the type arguments `args`. -/
 def put (at_ : UInt32) (x : Named) (args : List Ty) : Res Ty :=
-  let wrong (n : Nat) : Res Ty := .error (.error at_ (.arity n args.length))
+  let wrong (n : Nat) : Res Ty := .error (.error at_ (.arity x n args.length))
   match x, args with
   | .type t, [] => .ok t
   | .type _, _ => wrong 0
@@ -325,7 +328,7 @@ def put (at_ : UInt32) (x : Named) (args : List Ty) : Res Ty :=
     if args.length = v.arity d then
       match (v.decl? d).bind fun e => tyOf e.kind d (outer ++ args) with
       | some t => .ok t
-      | none => .error (.error at_ .notType)
+      | none => .error (.error at_ (.notType (some x)))
     else wrong (v.arity d)
   | .array, [] => .ok (.builtin .bareArray)
   | .array, [t] => .ok (.array t)
@@ -343,7 +346,7 @@ def put (at_ : UInt32) (x : Named) (args : List Ty) : Res Ty :=
   | .settled, [t] => .ok (.settled t)
   | .settled, _ => wrong 1
   | .void, _ => .error (.error at_ .void)
-  | .cap _, _ => .error (.error at_ .notType)
+  | .cap _, _ => .error (.error at_ (.notType (some x)))
 
 /-- `x[...]` gives it type arguments. After any other name the brackets are a
 subscript (§1.4.2). -/
@@ -383,11 +386,11 @@ def memberOf (sc : Scope) (find : Find) (at_ : UInt32) (x : Named) (n : NameId) 
   let t ← v.whole false at_ x
   match v.typeMeaning sc.under find t n with
   | some (.named x) => .ok x
-  | some .value => .error (.value at_)
+  | some .value => .error (if find == .types then .error at_ (.valueOf n t) else .value at_)
   | some (.failed why) => .error (.quiet why)
   | none =>
     let within := match t with | .cls (.script d) _ => [d] | _ => []
-    .error (notFound find at_ (v.hidden sc.under within) (.noMember n))
+    .error (notFound find at_ (v.hidden sc.under within) (.noMember n t))
 
 /-- The element type of a variadic tail written `...t`: `t` is an array. -/
 def restOf (at_ : UInt32) : Ty → Res (Option Ty)
@@ -465,7 +468,7 @@ def Report.at_ (node : UInt32) (why : Why) : Report := { errors := [(node, why)]
 
 /-- An expression for a value where a type has to stand is an error. -/
 def Fail.report : Fail → Report
-  | .value at_ => .at_ at_ .notType
+  | .value at_ => .at_ at_ (.notType none)
   | .error at_ why => .at_ at_ why
   | .quiet why => { because := [why] }
 
@@ -486,8 +489,9 @@ def solveBase (c : DeclId) : Option Written → Option ClassApp × Report
     match v.typeAt { decl := c, under := some c } false w with
     | .ok (.cls (.engine n) args) => (some ⟨.engine n, args⟩, {})
     | .ok (.cls (.script d) args) =>
-      if (v.decl? d).isSome then (some ⟨.script d, args⟩, {}) else (none, .at_ w.at_ .notBase)
-    | .ok _ => (none, .at_ w.at_ .notBase)
+      if (v.decl? d).isSome then (some ⟨.script d, args⟩, {})
+      else (none, .at_ w.at_ (.notBase (.cls (.script d) args)))
+    | .ok t => (none, .at_ w.at_ (.notBase t))
     | .error e => (none, e.report)
 
 /-- Whether each alias through which `extends` finds the base of `c` names the
@@ -513,7 +517,7 @@ def solveBound (d : DeclId) (b : Bound) (w : Written) : Except Fail Bound :=
     match ← v.whole false w.at_ x with
     | .cls c args => .ok { b with uppers := b.uppers ++ [.cls ⟨c, args⟩] }
     | .iface i args => .ok { b with uppers := b.uppers ++ [.iface ⟨i, args⟩] }
-    | _ => .error (.error w.at_ .notBound)
+    | t => .error (.error w.at_ (.notBound t))
   | .error e => .error e
 
 /-- `params d`, from the constraints of each parameter. One with an error is
@@ -532,7 +536,7 @@ def solveIfaces (d : DeclId) (ws : List Written) : List IfaceApp × Bool × Repo
   ws.foldr (init := ([], false, {})) fun w (is, fault, r) =>
     match v.typeAt { decl := d } false w with
     | .ok (.iface i args) => (⟨i, args⟩ :: is, fault, r)
-    | .ok _ => (is, true, .at_ w.at_ .notBase ++ r)
+    | .ok t => (is, true, .at_ w.at_ (.notBase t) ++ r)
     | .error e => (is, true, e.report ++ r)
 
 /-- One more than the deepest of `is`, 0 if there is none. -/

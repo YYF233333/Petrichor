@@ -64,6 +64,30 @@ func say(text: String, value: int) -> int:
 	print(none == nil)
 
 
+#> 4.4.2b: an empty object that the engine gives equals null
+#> needs Godot
+#> call empty_object()
+#>   true true false
+@reflect func empty_object() -> void:
+	var sprite := Sprite2D.new()
+	var empty: Variant = sprite.get("texture")
+	print(empty == null, " ", null == empty, " ", empty != null)
+	sprite.free()
+
+
+# In GDScript a freed object equals null.
+#> 4.4.2b: a freed object keeps its number, so it does not equal null
+#> call freed_object()
+#>   false true
+#>   false true
+@reflect func freed_object() -> void:
+	var node := Node.new()
+	var v: Variant = node
+	print(v == null, " ", v != null)
+	node.free()
+	print(v == null, " ", v != null)
+
+
 #> 4.4.2c 4.4.2d: the two zeros are equal, NaN is equal to nothing
 #> call special_floats()
 #>   true

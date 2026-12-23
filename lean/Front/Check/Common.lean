@@ -1,7 +1,7 @@
 import Language.Table
 
 /-
-Operations of tests/core-e/pending/methods.txt that src/compiler/language_gen.py cannot read
+Operations of src/ops/methods.txt that src/compiler/language_gen.py cannot read
 (its BY_HAND says why), written by hand. Each names its line.
 -/
 
@@ -89,6 +89,13 @@ Whoever asks for it knows that its type goes up to `t`. -/
 def lentAs {Γ : List Ty} {s : Ty} (t : Ty) (x : Form Γ s) : Form Γ t :=
   let lent : Row [s] s := { name := `borrow, lent := [0], loads := true, op := fun _ _ => pure .borrow }
   let seen : Row [s] t := { name := `view, lent := [0], loads := true, op := fun _ r => pure (.view r) }
+  of1 (fun _ => seen) (of1 (fun _ => lent) x)
+
+/-- The same for an operand of a step, and only for that: it is lent as long as the value is,
+so a step in which others run needs no copy of it. A block cannot give it on. -/
+def operandAs {Γ : List Ty} {s : Ty} (t : Ty) (x : Form Γ s) : Form Γ t :=
+  let lent : Row [s] s := { name := `borrow, lent := [0], part := true, op := fun _ _ => pure .borrow }
+  let seen : Row [s] t := { name := `view, lent := [0], part := true, op := fun _ r => pure (.view r) }
   of1 (fun _ => seen) (of1 (fun _ => lent) x)
 
 /-- For a class, an interface, a scene, or a parameter below one of them. -/

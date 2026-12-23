@@ -1,6 +1,7 @@
 /-
 Theorem 2, step 4: a run and its lowering's, started together, are related.
 -/
+import CoreE.Proof.Lends
 import CoreE.Proof.Case
 
 namespace CoreE
@@ -121,7 +122,7 @@ private theorem input_holds (cx : LCx) (xs : List VarId) (vs : List Value) :
 private theorem input_val {cx : LCx} {xs : List VarId} (vs : List Value) (v : Value)
     (hx : xs.length = cx.e.params.length) (hn : xs.Nodup) {j : Nat} (hj : j < xs.length) :
     ValRel (inputVar cx xs) ((owned cx).zipIdx.map (inputHold cx vs))
-      ((owned cx).map fun i => (0, xs.getD i 0)) ⟨v, (owned cx).idxOf? j⟩ (.var xs[j]) := by
+      ((owned cx).map fun i => (0, xs.getD i 0)) { v, tag := (owned cx).idxOf? j } (.var xs[j]) := by
   have hg : xs.getD j 0 = xs[j] := by simp [List.getD_eq_getElem?_getD, hj]
   constructor
   · intro t ht _
@@ -134,6 +135,7 @@ private theorem input_val {cx : LCx} {xs : List VarId} (vs : List Value) (v : Va
       ((var_of_tag xs ht).symm.trans (he.trans hg.symm))
     subst i
     exact ⟨h.tag, ht, he, List.any_eq_true.mpr ⟨h, hm, by simp⟩⟩
+  · intro l h; cases h
 
 private theorem input_bindings {cx : LCx} {xs : List VarId} {vs : List Value} {env : Env}
     (hx : xs.length = cx.e.params.length) (hv : vs.length = cx.e.params.length) (hn : xs.Nodup)
@@ -187,7 +189,9 @@ private theorem start_match {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Na
     {kp : Program} {eid : Nat} {vs : List Value} (store : Store)
     (low : Lowered cx ke T W) (he : kp.entry eid = ke) (hv : vs.length = cx.e.params.length)
     (hfit : ∀ pv ∈ cx.e.params.zip vs, cx.sig.kindOf pv.1.2 = .ctx →
-      ∃ k n, pv.2 = .ctx k n ∧ k ∈ cx.c.ctxs) :
+      ∃ k n, pv.2 = .ctx k n ∧ k ∈ cx.c.ctxs)
+    (hlent : cx.p.sigma.lentTokens (cx.e.params.map (·.2)) vs =
+      kp.lentTokens ((kp.contractOf ke.name).getD default).inputs.toList vs) :
     ∃ c σ, W 0 = some c ∧ Match cx ke T W eid σ (startE cx.p cx.e vs store) c
       (enter kp eid vs (pickTokens vs (cx.sig.ownPos cx.c.inputs))) (cx.e.params.map (·.1)) := by
   obtain ⟨xs, ⟨blk, hb, hp⟩, hx, hn, hty, hw⟩ := low.start
@@ -220,6 +224,8 @@ private theorem start_match {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Na
     tags := ?_
     envTags := ?_
     kontTags := by intro f hf; cases hf
+    lent := hlent
+    loans := rfl
     envSize := by simp
     depth := rfl
     kont := ⟨_, fun _ h => h, .nil⟩
@@ -295,7 +301,11 @@ theorem start_rel :
   have hkc : kp.contractOf (kp.entry eid).name = some (wit eid).cx.c := by
     rw [hk, low.name]
     exact hcon
-  obtain ⟨c, σ, _, hm⟩ := start_match store low hk hv fits
+  have hlent : (wit eid).cx.p.sigma.lentTokens ((wit eid).cx.e.params.map (·.2)) vs =
+      kp.lentTokens ((kp.contractOf (wit eid).ke.name).getD default).inputs.toList vs := by
+    rw [← hk, hkc, hp, low.head.1]
+    exact (lentTokens_entries p.sigma es _ vs).symm
+  obtain ⟨c, σ, _, hm⟩ := start_match store low hk hv fits hlent
   unfold LCx.sig at hm
   rw [hp] at hm
   refine ⟨hid, ?_, fun _ => .nil⟩

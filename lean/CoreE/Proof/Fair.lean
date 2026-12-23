@@ -77,7 +77,7 @@ theorem Fair.make {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Bl
   have hcx := ctxOf_p k fr.entry
   rw [hst] at hchk
   simp only [checkStmt, Except.bind_unit_ok, req_ok, hno, hcx, hm, Bool.and_eq_true, beq_iff_eq] at hchk
-  obtain ⟨-, ⟨-, hlen⟩, hargs, -⟩ := hchk
+  obtain ⟨-, -, ⟨-, hlen⟩, hargs, -⟩ := hchk
   obtain ⟨ws, hws, hfl⟩ := atoms_eval_of_typed (p := k) (ts := ts.toArray) (by simpa using hlen) fun j hj => by
     have := forIdx_ok hargs j hj
     simp only [req_ok] at this

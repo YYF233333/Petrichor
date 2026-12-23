@@ -112,6 +112,20 @@ func changed(k: Array[int]) -> int:
 	print(1 in floats)
 
 
+#> 4.4.2b: null and an empty object are two keys, though they are equal
+#> needs Godot
+#> call empty_keys()
+#>   2 1 2
+@reflect func empty_keys() -> void:
+	var sprite := Sprite2D.new()
+	var empty: Variant = sprite.get("texture")
+	sprite.free()
+	var d: Dictionary[Variant, int] = {}
+	d[empty] = 1
+	d[null] = 2
+	print(len(d), " ", d[empty], " ", d[null])
+
+
 #> 4.4.2c 4.4.2d 4.4.2e: NaN finds NaN, a zero the other zero, a name the same text
 #> call special()
 #>   4

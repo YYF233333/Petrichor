@@ -4,6 +4,7 @@ avoid `Cfg.kept`, which adds what each `join` in scope records as read after
 it (`JInfo.after`). An exit's cleanup keeps `Match.todo`'s account of the
 frame through the release.
 -/
+import CoreE.Proof.Lends
 import CoreE.Proof.Case
 
 namespace CoreE
@@ -206,7 +207,7 @@ private theorem Cleaning.waiting (A : Cleaning cx ke T W eid σ st c fr vs a tod
           ctlTags := by rw [A.he]; cases next <;> exact A.below }
 
 private def afterCfg (c : Cfg) (x : VarId) (ts : List VarId) (sn : SNext) : Cfg :=
-  { c with ctl := .clean ts sn, held := c.held.filter (·.2 != x), gam := forget c.gam [x] }
+  { c.passed with ctl := .clean ts sn, held := c.held.filter (·.2 != x), gam := forget c.passed.gam [x] }
 
 private theorem Cleaning.split (A : Cleaning cx ke T W eid σ st c fr vs a todo next sn) :
     st.held.Perm (a :: st.held.filter (·.tag != a.tag)) :=
@@ -260,7 +261,7 @@ private theorem Cleaning.dropped {ids : List Value} {store : Store}
   refine ⟨rfl, A.run, rfl, fun _ => ⟨d, { fr with block := n.toNat, pc := 0, held := ids },
     rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩
   refine { A.toAgrees with
-    agree := fun v hv b hvb => ag v hv b (before_forget hvb)
+    agree := fun v hv b hvb => ag v hv b (before_forget (before_forget hvb))
     held := takeTag_rel A.held A.distinct (hheld _ (List.mem_cons_self ..))
     distinct := fun _ hi _ hj => A.distinct _ (sub.subset hi) _ (sub.subset hj)
     unique := A.unique.sublist (sub.map _)
@@ -293,7 +294,7 @@ private structure ReleaseSpec (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : 
   target : W n.toNat = some (afterCfg c x ts sn)
 
 private def askEdge (r : UInt32) (rq : Request) (y : Reply) (n : BlockId) (o : VarId) : Edge :=
-  .ask (opRef rq.name r) #[.var o] .none
+  .ask (opRef rq.name r rq.targs) #[.var o] .none
     #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }]
 
 private theorem ask_step {o : VarId}
@@ -329,13 +330,17 @@ private theorem ask_step {o : VarId}
     exact both _
   intro tr'
   have host := F.reply hblk endpc ed R.req (vals := [w]) (by simp [evalAtoms, hv])
-  rw [show tr ++ [Event.ask (opRef rq.name r).ref [w]] = pending from rfl] at host
+  rw [show tr ++ [Event.ask (opRef rq.name r rq.targs).ref [w]] = pending from rfl] at host
   generalize h pending = inp at host ⊢
   have hq : cx.p.sigma.requests[r.toNat]? = some rq := R.req
   have hq' : (kprog cx es).requests[r.toNat]? = some rq := R.req
   have args : evalAtoms fr.env #[Atom.var o].toList = some [w] := by simp [evalAtoms, hv]
+  have dead : ({ fr with held := ids } : CoreK.Frame).lends (!rq.yields) #[.var o] [w]
+      (rq.borrows.toList.map (·.toNat)) = true := F.guard rfl fun hg inp => by
+    rw [hstep]
+    simp [execEdge, single, hblk, ed, askEdge, opRef, args, hq', pres, tokens, erase, hg, CoreK.State.stuck]
   simp only [cleanE, req, execEdge, hblk, ed, askEdge, opRef, args, hq', pres, List.all_nil,
-    Bool.not_true, Bool.false_eq_true, ite_false, tokens, erase]
+    Bool.not_true, Bool.false_eq_true, ite_false, tokens, erase, dead]
   cases inp with
   | none => exact A.waiting code
   | stop | resume => exact ⟨rfl, rfl, rfl, fun e => by cases e⟩
@@ -355,8 +360,10 @@ private theorem ask_step {o : VarId}
       simp [findArm, ← Array.find?_toList]
     have empty : (kprog cx es).ownPos y.payload = #[] := by simp [Program.ownPos, payload]
     simp only [hq, Option.bind_some, R.reply, find, empty]
-    simp [takeArm, goto, single, pickTokens, hd', hps, evalAtoms, Env.bind]
-    exact A.dropped S.lowered R.target perm
+    simp [takeArm, goto, single, pickTokens, Program.lentTokens, hd', hps, evalAtoms, Env.bind]
+    have A' : Cleaning cx ke T W eid σ { st with loans := [] } c { fr with loans := [] } vs a todo next sn :=
+      { A with loans := rfl }
+    exact A'.dropped S.lowered R.target perm
 
 theorem releaseArg_tokens (p : EProgram) (r : UInt32) (ty : TyId) (w : Value) :
     (releaseArg p r ty w).tokens = w.tokens := by

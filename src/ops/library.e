@@ -76,7 +76,7 @@ storage dict.size[K, V](Dictionary[K, V]): int ro shared
 storage dict.writable[K, V](Dictionary[K, V]): bool ro shared
 request rt.fail.K(Site) fails K { failed(Fault) fault }
 request rt.fail_with.K(Site, String) borrow [1] { failed(Fault) fault }
-request value.copy[T](T) borrow [0] yields { done(T) failed(Fault) fault }
+request value.copy[T](T) borrow [0] { done(T) failed(Fault) fault }
 request value.drop[T](T) take [0] yields releases { done() }
 request object.hold[script.C](Unowned[script.C]) yields { done(script.C) failed(Fault) fault }
 request text.concat(String, String) borrow [0, 1] { done(String) }
@@ -124,19 +124,21 @@ request dict.raw.set(Dictionary, Variant, Variant) take [1, 2] borrow [0] yields
 request dict.raw.has(Dictionary, Variant) borrow [0, 1] yields { done(bool) failed(Fault) fault }
 request dict.raw.erase(Dictionary, Variant) borrow [0, 1] yields { done(bool) failed(Fault) fault }
 request func.new.script.C.func.f(T) take [0] enters script.C.func.f { made(func(int) -> int) }
-request func.method.script.C.self.m(script.C) borrow [0] enters script.C.self.m { made(func(int) -> int) }
+request func.static.script.C.func.f() enters script.C.func.f { made(func(int) -> int) }
+request func.method.script.C.self.m(script.C) borrow [0] enters script.C.self.m pre @rt.binding_live.script.C(#0) else BindingTerminated { made(func(int) -> int) }
+request func.method.engine.Class.m(Object) borrow [0] pre @rt.object_alive(#0) else ObjectFreed { made(func(T) -> R) }
 request func.to_callable[func(int) -> int](func(int) -> int) take [0] { done(Callable) }
 request func.from_callable[func(int) -> int](Callable) borrow [0] { done((func(int) -> int)?) }
 request callable.call(Callable, Array) borrow [0, 1] yields { done(Variant) failed(Fault) fault }
 request callable.callv(Callable, Array) borrow [0, 1] yields { done(Variant) }
 request signal.of.script.C.signal.s(script.C) borrow [0] { done(Signal[P]) }
 request signal.engine.Class.s(Object) borrow [0] { done(Signal[P]) }
-request signal.connect[P](Signal[P], func(P) -> (), int) take [1] borrow [0] yields { done() failed(Fault) fault }
-request signal.connect_async[P, script.C](Signal[P], script.C, func(P) -> Task[()], int) take [2] borrow [0, 1] yields { done() failed(Fault) fault }
+request signal.connect[P, R](Signal[P], func(P) -> R, int) take [1] borrow [0] yields { done() failed(Fault) fault }
+request signal.connect_async[P](Signal[P], func(P) -> Task[()], int) take [1] borrow [0] yields { done() failed(Fault) fault }
 request signal.disconnect_async[P](Signal[P], func(P) -> Task[()]) borrow [0, 1] yields { done() failed(Fault) fault }
 request signal.connected_async[P](Signal[P], func(P) -> Task[()]) borrow [0, 1] { done(bool) }
-request signal.disconnect[P](Signal[P], func(P) -> ()) borrow [0, 1] yields { done() failed(Fault) fault }
-request signal.connected[P](Signal[P], func(P) -> ()) borrow [0, 1] { done(bool) }
+request signal.disconnect[P, R](Signal[P], func(P) -> R) borrow [0, 1] yields { done() failed(Fault) fault }
+request signal.connected[P, R](Signal[P], func(P) -> R) borrow [0, 1] { done(bool) }
 request signal.emit[P](Signal[P], P) borrow [0, 1] yields { done() failed(Fault) fault }
 request signal.wait[P](Signal[P]) borrow [0] yields { waiting(Ticket[Answer[P]]) failed(Fault) fault }
 request signal.wait_raw(Signal) borrow [0] yields { waiting(Ticket[Answer[Variant]]) failed(Fault) fault }
@@ -180,6 +182,7 @@ request variant.of[T](T) take [0] { done(Variant) failed(Fault) fault }
 request variant.as[T](Type[T], Variant) borrow [1] yields { done(T?) failed(Fault) fault }
 request variant.accept[T](Type[T], Variant) borrow [1] yields { done(T) refused(CallError) }
 request variant.construct[T](Type[T], Variant) borrow [1] { done(T) failed(Fault) fault }
+request variant.has_script(Variant, Script) borrow [0, 1] { done(bool) }
 request rt.print(String) borrow [0] yields { done() }
 request rt.print_debug(Site, String) borrow [1] yields { done() }
 request rt.print_stack(Site) yields { done() }

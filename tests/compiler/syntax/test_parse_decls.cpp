@@ -109,12 +109,12 @@ struct Parsed {
 
 // test_checker.cpp:12-21.
 TEST_CASE("a class annotation is reported once, and the header after it still reads") {
-	CHECK(joined(errors_of("@tool\n@tool\nclass_name X\nextends Node\n")) == "2:2: The class already has @tool.\n");
+	CHECK(joined(errors_of("@tool\n@tool\nclass_name X\nextends Node\n")) == "2:2: @tool is written twice.\n");
 	CHECK(joined(errors_of("@icon(\"res://a#b.svg\") class_name X extends Node\n")) == "");
 	// GDScript takes a string literal, and only once (modules/gdscript/gdscript_parser.cpp:4422-4440, 4465-4473).
-	CHECK(joined(errors_of("@icon(\"\")\nextends Node\n")) == "1:7: @icon takes the path to the icon.\n");
-	CHECK(contains(joined(errors_of("const ICON := \"a.svg\"\n@icon(ICON)\nextends Node\n")), "belongs to the class header"));
-	CHECK(contains(joined(errors_of("@icon(\"a.svg\")\n@icon(\"b.svg\")\nextends Node\n")), "The class already has @icon."));
+	CHECK(joined(errors_of("@icon(\"\")\nextends Node\n")) == "1:7: @icon takes the path of an image, as in \"@icon(\"res://icon.svg\")\".\n");
+	CHECK(contains(joined(errors_of("const ICON := \"a.svg\"\n@icon(ICON)\nextends Node\n")), "@icon comes before the variables and functions of the class."));
+	CHECK(contains(joined(errors_of("@icon(\"a.svg\")\n@icon(\"b.svg\")\nextends Node\n")), "@icon is written twice."));
 	CHECK(joined(errors_of("@static_unload\nextends Node\n")) == "");
 	CHECK(joined(errors_of("extends Node\n@export pub var x := 1\n")) == "");
 }
@@ -122,7 +122,7 @@ TEST_CASE("a class annotation is reported once, and the header after it still re
 // test_checker.cpp:23-27; modules/gdscript/gdscript_parser.cpp:798-806, 1182-1190, 2177-2182.
 TEST_CASE("a string on a line of its own is a comment") {
 	CHECK(errors_of("\"What the class is for.\"\nclass_name X\nextends Node\n'Its state.'\nvar x := 1\nr\"a\\b\"\n\nfunc f() -> int:\n\t\"What f gives.\"\n\treturn x\n").empty());
-	CHECK(contains(joined(errors_of("extends Node\n\"a\" var x := 1\n")), "Expected a line break after a comment string."));
+	CHECK(contains(joined(errors_of("extends Node\n\"a\" var x := 1\n")), "A string used as a comment has a line to itself."));
 }
 
 // test_checker.cpp:29-41. Spec §2.2: the keywords this language adds are
@@ -132,25 +132,25 @@ TEST_CASE("pub, struct, interface, implements, async and None are names elsewher
 					"pub func struct(implements: int) -> int:\n\tvar async := implements + pub\n\treturn async\n")
 					.empty());
 	// A bare None is always the empty Option, so nothing its bare name reaches is named None.
-	CHECK(has_error("extends Node\nvar None := 1\n", "None cannot be a variable name: a bare None is always the empty Option."));
-	CHECK(has_error("extends Node\n\n\nfunc None():\n\tpass\n", "None cannot be a function name"));
-	CHECK(has_error("extends Node\nenum { None, Guess }\n", "None cannot be the name of a value"));
-	CHECK(has_error("extends Node\n\n\nstruct Hit:\n\tvar None := 0\n", "None cannot be a field name"));
+	CHECK(has_error("extends Node\nvar None := 1\n", "\"None\" is the empty value, like null, so it cannot be a name."));
+	CHECK(has_error("extends Node\n\n\nfunc None():\n\tpass\n", "\"None\" is the empty value"));
+	CHECK(has_error("extends Node\nenum { None, Guess }\n", "\"None\" is the empty value"));
+	CHECK(has_error("extends Node\n\n\nstruct Hit:\n\tvar None := 0\n", "\"None\" is the empty value"));
 	// No class could implement an interface member named None.
-	CHECK(has_error("extends Node\n\n\ninterface Named:\n\tfunc None() -> void\n", "None cannot be a method name"));
+	CHECK(has_error("extends Node\n\n\ninterface Named:\n\tfunc None() -> void\n", "\"None\" is the empty value"));
 }
 
 // test_checker.cpp:43-61; modules/gdscript/gdscript_parser.cpp:187, 5238-5298.
 TEST_CASE("@rpc applies to functions, and the other member annotations to variables") {
 	CHECK(errors_of("extends Node\n@rpc(\"any_peer\", \"call_local\", \"unreliable\", 1)\npub func hit(amount: int):\n\tpass\n\n@rpc\npub func sync_state():\n\tpass\n").empty());
-	CHECK(contains(joined(errors_of("extends Node\n@rpc\nvar x := 1\n")), "@rpc applies to functions."));
-	CHECK(contains(joined(errors_of("extends Node\n@export\nfunc f():\n\tpass\n")), "@export applies to variables."));
+	CHECK(contains(joined(errors_of("extends Node\n@rpc\nvar x := 1\n")), "@rpc is for functions."));
+	CHECK(contains(joined(errors_of("extends Node\n@export\nfunc f():\n\tpass\n")), "@export is for variables."));
 }
 
 // test_checker.cpp:63-71; modules/gdscript/gdscript_parser.cpp:182-184.
 TEST_CASE("@warning_ignore stands before members and statements, and its regions anywhere") {
 	CHECK(errors_of("extends Node\n@warning_ignore_start(\"unused_variable\")\n@warning_ignore(\"unused_parameter\")\nfunc f(x: int):\n\t@warning_ignore(\"integer_division\")\n\tvar y := x / 2\n\t@warning_ignore_start(\"narrowing_conversion\")\n\tprint(y)\n\t@warning_ignore_restore(\"narrowing_conversion\")\n@warning_ignore_restore(\"unused_variable\")\n@warning_ignore(\"x\")\nvar z := 1\n").empty());
-	CHECK(contains(joined(errors_of(in_function("@export pub var y := 1"))), "A statement takes only @warning_ignore."));
+	CHECK(contains(joined(errors_of(in_function("@export pub var y := 1"))), "@export cannot stand inside a function."));
 }
 
 // test_checker.cpp:435-461, the parser's part: what parses without a syntax
@@ -177,19 +177,19 @@ TEST_CASE("assert takes its condition and message in parentheses") {
 // test_checker.cpp:555-560, test_inner_classes.cpp:238-240. Spec §2.1.
 TEST_CASE("the class header comes before the members, and only the file's class has one with class_name") {
 	CHECK(has_error("class_name A\nclass_name B\nextends Node\n", "already has a name"));
-	CHECK(has_error("extends Node\nvar a := 1\nclass_name A\n", "class header"));
-	CHECK(has_error("extends Node\n\nfunc f():\n\tpass\n\nextends Node2D\n", "class header"));
-	CHECK(has_error("extends Node\nclass Shot:\n\tclass_name Shot\n", "class_name belongs to the file's class."));
-	CHECK(has_error("extends Node\nclass Shot:\n\t@icon(\"res://a.svg\")\n\tvar x := 1\n", "@icon belongs to the file's class."));
-	CHECK(has_error("extends Node\nclass Shot:\n\tvar x := 1\n\textends Node\n", "\"extends\" belongs to the class header, before the members."));
+	CHECK(has_error("extends Node\nvar a := 1\nclass_name A\n", "comes before the variables and functions of the class"));
+	CHECK(has_error("extends Node\n\nfunc f():\n\tpass\n\nextends Node2D\n", "comes before the variables and functions of the class"));
+	CHECK(has_error("extends Node\nclass Shot:\n\tclass_name Shot\n", "\"class_name\" is for the class of the file. An inner class has its name after \"class\"."));
+	CHECK(has_error("extends Node\nclass Shot:\n\t@icon(\"res://a.svg\")\n\tvar x := 1\n", "@icon is for the class of the file, not for an inner class."));
+	CHECK(has_error("extends Node\nclass Shot:\n\tvar x := 1\n\textends Node\n", "\"extends\" comes before the variables and functions of the class."));
 }
 
 // test_rest.cpp:22-28: the parser's part; a rest parameter's type is checked later.
 TEST_CASE("a rest parameter is the last, without a default, and not a signal's") {
 	CHECK(errors_of("func f(...rest) -> void:\n\tpass\n").empty());
-	CHECK(has_error("func f(...rest: Array = []) -> void:\n\tpass\n", "cannot have a default value"));
-	CHECK(has_error("func f(...rest: Array, last: int) -> void:\n\tpass\n", "must be the last"));
-	CHECK(has_error("signal said(...words: Array)\n", "A signal cannot have a rest parameter"));
+	CHECK(has_error("func f(...rest: Array = []) -> void:\n\tpass\n", "so it has no default value"));
+	CHECK(has_error("func f(...rest: Array, last: int) -> void:\n\tpass\n", "so it has to be the last"));
+	CHECK(has_error("signal said(...words: Array)\n", "A signal cannot have a parameter with \"...\""));
 }
 
 // test_structs.cpp:35-36, test_static_vars.cpp:83-88, test_accessors.cpp:56,
@@ -197,13 +197,13 @@ TEST_CASE("a rest parameter is the last, without a default, and not a signal's")
 TEST_CASE("declarations that the parser refuses") {
 	// A field not yet named.
 	CHECK(errors_of("struct Hit:\n\tvar : int\n\nfunc f() -> void:\n\tHit(3)\n") == Errors{ "2:6: Expected a field name, found \":\"." });
-	CHECK(has_error("extends Node\n@export static var a := 1\n", "@export cannot be applied to a static variable."));
-	CHECK(has_error("extends Node\n@onready static var a := 1\n", "@onready cannot be applied to a static variable."));
+	CHECK(has_error("extends Node\n@export static var a := 1\n", "A static variable cannot have @export."));
+	CHECK(has_error("extends Node\n@onready static var a := 1\n", "A static variable cannot have @onready."));
 	CHECK(has_error("extends Node\nstatic const A := 1\n", "Only variables and functions can be static."));
-	CHECK(has_error("extends Node\nvar y: int = 0:\n\tset(a):\n\t\tpass\n\tset(b):\n\t\tpass\n", "The property already has a setter."));
-	CHECK(has_error("extends Node\nvar y := 1\n@abstract var x := 1\n", "@abstract applies to classes and functions."));
-	CHECK(has_error("extends Node\n@readonly\nvar x: int = 1\n", "@readonly is only for interface properties."));
-	CHECK(has_error("pub interface Kind:\n\tfunc a():\n\t\tpass\n", "Default methods of interfaces are not supported yet."));
+	CHECK(has_error("extends Node\nvar y: int = 0:\n\tset(a):\n\t\tpass\n\tset(b):\n\t\tpass\n", "The property already has a \"set\"."));
+	CHECK(has_error("extends Node\nvar y := 1\n@abstract var x := 1\n", "@abstract is for classes and functions."));
+	CHECK(has_error("extends Node\n@readonly\nvar x: int = 1\n", "@readonly is only for the properties of an interface."));
+	CHECK(has_error("pub interface Kind:\n\tfunc a():\n\t\tpass\n", "A function in an interface has no body. The class that implements it writes one."));
 }
 
 // The tree of each declaration, as cst.h lays it out; what the outline and
@@ -275,7 +275,7 @@ TEST_CASE("a property keeps its accessors under it, in a block or on its line") 
 // Spec 01 §1.4.1: at least one `enum_case`.
 TEST_CASE("an enum without values is reported and kept") {
 	const Parsed parsed("extends Node\nenum E {}\n");
-	CHECK(joined(diagnostic_lines(*parsed.file)) == "2:9: An enum has at least one value.\n");
+	CHECK(joined(diagnostic_lines(*parsed.file)) == "2:9: An enum needs at least one value.\n");
 	CHECK(parsed.kinds(parsed.slot(parsed.item(NodeKind::EnumDecl), slot::Enum::Values)).empty());
 }
 
@@ -283,7 +283,7 @@ TEST_CASE("an enum without values is reported and kept") {
 // them synchronous.
 TEST_CASE("an async accessor is reported and kept") {
 	const Parsed parsed("extends Node\nvar x: int:\n\tasync set(v):\n\t\tpass\n\tget():\n\t\treturn 2\n");
-	CHECK(joined(diagnostic_lines(*parsed.file)) == "3:2: A setter or getter cannot be async.\n");
+	CHECK(joined(diagnostic_lines(*parsed.file)) == "3:2: \"set\" cannot be async. Move the part that waits into an async function, and start it with \".detach()\".\n");
 	CHECK(parsed.kinds(parsed.slot(parsed.item(NodeKind::VarDecl), slot::Var::Accessors)) == Kinds{ NodeKind::SetterDecl, NodeKind::GetterDecl });
 }
 
@@ -291,7 +291,7 @@ TEST_CASE("an async accessor is reported and kept") {
 // `.` may be a keyword, and a comma may end a list of types.
 TEST_CASE("a type path is its segments, each with its type arguments") {
 	const Parsed parsed("extends A[int].B\nvar x: Cache[int, String,].Entry[C].in?\nvar y: A.\n");
-	CHECK(joined(diagnostic_lines(*parsed.file)) == "3:10: Expected a type name, found line break.\n");
+	CHECK(joined(diagnostic_lines(*parsed.file)) == "3:10: Expected a type name, found the end of the line.\n");
 	const NodeIndex base = parsed.slot(parsed.item(NodeKind::ExtendsClause), slot::Extends::Target);
 	CHECK(sexpr(*parsed.file, base) == "TypeName(TypeSegment(TypeName(int)) B)");
 	const NodeIndex x = parsed.slot(parsed.item(NodeKind::VarDecl), slot::Var::Type);

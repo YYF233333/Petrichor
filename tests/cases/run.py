@@ -1,15 +1,19 @@
 """Compares what the compiler reports for the cases with their marks.
 
-    python tests/cases/run.py [CASES] [--front DIR] [--program EXE] [--library LIB] [--mutants [MOST]] [--only TEXT] [--warnings]
+    python tests/cases/run.py [CASES] [--front DIR] [--program EXE] [--library LIB] [--parser] [--mutants [MOST]] [--pairs SEEDS] [--only TEXT] [--warnings] [--accept]
 
 - CASES is the folder with the cases (its README.md says what a mark is), this one
   without it. It can be that of another worktree.
 - --program names the `case_reports` that every program goes through, in one process.
   Without it that is the one that `scons case_reports` builds in this tree. It can be
   that of another worktree.
-- --library names the Lean library that `scons lean_library` builds, also from another
-  worktree. Without it only the parser speaks, and all other marks wait.
+- --library names the Lean library that finds all but the parser's errors. Without it
+  that is the one that `scons lean_library` builds in this tree. It can be that of
+  another worktree.
+- --parser does without the library: only the parser speaks, and all other marks wait.
 - --mutants takes the programs that mutants.py makes, at most MOST from each one (20).
+- --pairs takes the programs that pairs.py makes from the seeds 1 to SEEDS. In them the
+  compiler may report that a constant always fails, and nothing else.
 - --only takes the programs with TEXT in their names, and shows all that is reported
   for them.
 - --warnings lists the warnings and hints without a mark, which are no failure.
@@ -24,6 +28,9 @@ What is counted, by the part of the checker that answers for the mark:
 
 The run fails with any that is elsewhere, missed or too much. So it can run from the
 first part on, and a part that gets written has to find its marks from then on.
+OPEN lists those that are known and wait for their repair, by file, code and line of
+code. One that is not in it fails the run, and so does one of it that is gone, so the
+list only gets shorter. --accept writes it anew; its diff is what a change has repaired.
 
 Which part a mark is of follows from the rules in the case's title and the code, by the
 tables `diagnostics.txt` and `parts.txt` in DIR (tests/front). They leave several parts
@@ -51,9 +58,12 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PROGRAM = ROOT / "tests" / "compiler" / "bin" / ("case_reports.exe" if sys.platform == "win32" else "case_reports")
+LIBRARY = ROOT / "tests" / "exec" / "project" / "bin" / ("petrichor_admit.windows.x86_64.dll" if sys.platform == "win32" else "libpetrichor_admit.linux.x86_64.so")
 STATES = ("found", "elsewhere", "missed", "waiting")
 LEFT_OUT = re.compile(r"could not compile (\w+): not written yet\.")
 SECONDS = 600
+OPEN = pathlib.Path(__file__).parent / "open.txt"
+WRONG = ("elsewhere", "missed", "too much")
 SHOWN = 60
 ENDS = 10  # So often a process can end early before the run gives up.
 
@@ -146,6 +156,18 @@ def mutated(most):
                 yield Project(f"{project.name}+{n}", [file, *project.files[1:]], [m._replace(rules=()) for m in marks])
 
 
+def paired(seeds):
+    import pairs
+
+    for seed in range(1, seeds + 1):
+        yield Project(f"pairs/{seed}", [File("pairs.pet", pairs.program(str(seed), pairs.make(seed)).encode(), 1, f"pairs/{seed}")], [])
+
+
+def refused(project, report):
+    """Whether it is only that the constant of a pair always fails."""
+    return report.code == "const_fails" and project.files[0].bytes.splitlines()[report.line - 1].startswith(b"const C")
+
+
 # The reports.
 
 
@@ -162,7 +184,8 @@ def reports_of(projects, command, r_ended):
                         f.write(f"file {len(file.bytes)} {file.path}\n".encode() + file.bytes + b"\n")
             with out.open("wb") as f:
                 try:
-                    process = subprocess.run([command[0], into, *command[1:]], stdout=f, stderr=subprocess.PIPE, timeout=SECONDS)
+                    # The program looks for the description of the engine from the root of the repository.
+                    process = subprocess.run([command[0], into, *command[1:]], stdout=f, stderr=subprocess.PIPE, timeout=SECONDS, cwd=ROOT)
                     why = f"exit code {process.returncode} {process.stderr.decode(errors='replace').strip()}"
                 except subprocess.TimeoutExpired:
                     why = f"no end after {SECONDS} s"
@@ -239,6 +262,13 @@ def compare(project, reports, parts, r_count, r_wrong):
     where = lambda path, line: next((f"{f.source}:{f.line + line - 1}" for f in project.files if f.path == path), path)
     gaps = [(m[1], r) for r in reports if r.code == "internal" and (m := LEFT_OUT.search(r.text))]
     left = [r for r in reports if r.code != "internal" or not LEFT_OUT.search(r.text)]
+    def add(kind, path, line, mark, code, near):
+        file = next((f for f in project.files if f.path == path), None)
+        text = file.bytes.decode(errors="replace").splitlines()[line - 1:line] if file else []
+        # A program with planted mistakes has the name of its case and a number.
+        name = re.sub(r"(\.pet)?(\+\d+)?$", "", file.source) if file else path
+        r_wrong[kind].append((where(path, line), mark, near, f"{kind} | {name} | {code} | {''.join(text).strip()}"))
+
     fits = lambda m, r: m.path == r.path and m.line == r.line and m.begin <= r.column < m.end and m.code == r.code
     missing = []
     for mark in project.marks:
@@ -264,10 +294,10 @@ def compare(project, reports, parts, r_count, r_wrong):
         if near:
             left.remove(near[0])
         if state in ("elsewhere", "missed"):
-            r_wrong[state].append((where(mark.path, mark.line), f"{mark.code} at `{mark.piece}`", near[:1]))
+            add(state, mark.path, mark.line, f"{mark.code} at `{mark.piece}`", mark.code, near[:1])
     for r in left:
         kind = "too much" if r.severity == "error" else "without a mark"
-        r_wrong[kind].append((where(r.path, r.line), "", [r]))
+        add(kind, r.path, r.line, "", r.code or "no code", [r])
     return {part for part, _ in gaps}
 
 
@@ -296,21 +326,30 @@ def main():
     options.add_argument("cases", nargs="?", type=pathlib.Path, default=pathlib.Path(__file__).parent)
     options.add_argument("--front", type=pathlib.Path, default=ROOT / "tests" / "front")
     options.add_argument("--program", type=pathlib.Path, default=PROGRAM)
-    options.add_argument("--library", type=pathlib.Path)
+    options.add_argument("--library", type=pathlib.Path, default=LIBRARY)
+    options.add_argument("--parser", action="store_true")
     options.add_argument("--mutants", nargs="?", type=int, const=20)
+    options.add_argument("--pairs", type=int)
     options.add_argument("--only")
     options.add_argument("--warnings", action="store_true")
+    options.add_argument("--accept", action="store_true")
     given = options.parse_args()
+    if not given.parser and not given.library.is_file():
+        print(f"{given.library} is not there: build it with `scons lean_library`, or give --parser to try the parser alone")
+        return 1
     global index
     sys.path.insert(0, str(given.cases.resolve()))
     import index
 
-    projects = [p for p in (cases() if given.mutants is None else mutated(given.mutants)) if not given.only or given.only in p.name]
+    made = paired(given.pairs) if given.pairs else cases() if given.mutants is None else mutated(given.mutants)
+    projects = [p for p in made if not given.only or given.only in p.name]
     if not projects:
         print("no such program")
         return 1
     count, wrong, ended = collections.Counter(), collections.defaultdict(list), []
-    reports, runs = reports_of(projects, [given.program, *([given.library] if given.library else [])], ended)
+    reports, runs = reports_of(projects, [given.program.resolve(), *([] if given.parser else [given.library.resolve()])], ended)
+    if given.pairs:
+        reports = {p.name: [r for r in reports[p.name] if not refused(p, r)] for p in projects if p.name in reports}
     parts, waits = Parts(given.front, runs), collections.Counter()
     for project in projects:
         if project.name in reports:
@@ -318,15 +357,39 @@ def main():
             for r in reports[project.name] if given.only else []:
                 print(f"{project.name} {r.path}:{r.line}:{r.column + 1} {r.severity} {r.code}: {r.text}")
 
+    whole = given.mutants is None and not (given.pairs or given.only or given.parser)
+    keys = collections.Counter(key for kind in WRONG for *_, key in wrong[kind])
+    if given.accept:
+        if not whole or ended:
+            print("--accept wants a run of all cases that comes to its end")
+            return 1
+        lines = "".join(f"{key}\n" for key in sorted(keys.elements()))
+        OPEN.write_text("# What the checker still gets wrong in the cases. Made by `python tests/cases/run.py --accept`.\n" + lines, encoding="utf-8", newline="\n")
+    listed = collections.Counter(l for l in OPEN.read_text(encoding="utf-8").splitlines() if l and not l.startswith("#")) if OPEN.exists() else collections.Counter()
+    known, gone = 0, sorted((listed - keys).elements()) if whole else []
+    left = collections.Counter(listed)
+    for kind in WRONG:
+        fresh = []
+        for entry in wrong[kind]:
+            if left[entry[3]] > 0:
+                known += 1
+                left[entry[3]] -= whole
+            else:
+                fresh.append(entry)
+        wrong[kind] = fresh
+
     for kind, what in ("elsewhere", "a report at another place or of another code"), ("missed", "no report"), ("too much", "an error without a mark"), ("without a mark", "warnings and hints"):
         found = wrong[kind]
         if not found or kind == "without a mark" and not given.warnings:
             continue
         print(f"\n{kind}: {what}")
-        for at, mark, near in found[:SHOWN]:
+        for at, mark, near, _ in found[:SHOWN]:
             print(f"  {at}" + (f" {mark}" if mark else "") + "".join(f"{', but' if mark else ''} {r.code or 'no code'} at column {r.column + 1}: {r.text}" for r in near))
         if len(found) > SHOWN:
             print(f"  and {len(found) - SHOWN} more")
+    if gone:
+        print(f"\ngone, and still in {OPEN.name}: take them out with --accept")
+        print("".join(f"  {key}\n" for key in gone[:SHOWN]), end="")
     for project, why in ended:
         print(f"\nthe program ended in {project.name}: {why}")
 
@@ -338,8 +401,8 @@ def main():
     unmarked = sum(not p.marks for p in projects)
     if len(reports) + len(ended) < len(projects):
         print(f"{len(projects) - len(reports) - len(ended)} programs were not run, as the program ended {len(ended)} times")
-    bad = len(wrong["too much"]) + total["elsewhere"] + total["missed"] + len(ended)
-    print(f"{len(projects)} programs, {unmarked} without marks; {len(wrong['too much'])} errors too much")
+    bad = sum(len(wrong[kind]) for kind in WRONG) + len(gone) + len(ended)
+    print(f"{len(projects)} programs, {unmarked} without marks; {len(wrong['too much'])} errors too much" + (f"; {known} known from {OPEN.name}" if known else ""))
     if waits:
         print("programs with something left out, by the part that is not written:", ", ".join(f"{p} {n}" for p, n in waits.most_common()))
     return 1 if bad else 0

@@ -149,10 +149,10 @@ def Program.storeOk (p : Program) (s : Store) : Prop :=
 
 /-! ## Facts on the store -/
 
-/-- The content of slot `s(vs)` of the family named `s`; `none` where the slot
-is `Empty` or no family has the name. -/
-def Program.readSlot (p : Program) (store : Store) (s : String) (vs : List Value) : Option Value :=
-  (p.storageId? s).bind fun i => store[(UInt32.ofNat i, vs)]?
+/-- The content of slot `s[ts](vs)`; `none` where the slot is `Empty` or no
+family has that key. -/
+def Program.readSlot (p : Program) (store : Store) (s : String) (ts : Array TyId) (vs : List Value) : Option Value :=
+  (p.storageId? s ts).bind fun i => store[(UInt32.ofNat i, vs)]?
 
 /-- Primitive `pred` gives `true` on `vs`; with `pred` empty, `vs` is `[true]`. -/
 def predHolds (pred : String) (vs : List Value) : Bool :=
@@ -169,7 +169,7 @@ def Pre.holds (p : Program) (store : Store) (vs : List Value) (pr : Pre) : Bool 
     | .lit l => l.value
   let leaf : PLeaf → Option Value
     | .val a => arg a
-    | .read s _ ls => (ls.mapM arg).bind (p.readSlot store s)
+    | .read s ts ls => (ls.mapM arg).bind (p.readSlot store s ts)
   match pr.args.mapM leaf with
   | some ws => predHolds pr.check ws
   | none => false
@@ -204,12 +204,22 @@ def eraseAll (held : List Value) : List Value → Option (List Value)
   | [] => some held
   | o :: os => if held.contains o then eraseAll (held.erase o) os else none
 
+/-- A running entry. What its values have to release (`Value.tokens`) somebody
+holds: the frame itself (`held`), somebody else for as long as the frame runs
+(`lent`), or a slot, until its next change (`loans`). -/
 structure Frame where
   entry : Nat
   block : Nat
   pc : Nat
   env : Env
   held : List Value
+  /-- Of the inputs typed `&A`, and the run's own task. What the frame has as an
+  `Unowned` counts as well: it may outlive its object, and whoever takes one looks
+  whether the object is there. -/
+  lent : List Value := []
+  /-- What the frame read of slots since its last `swap`, call, request or `park`,
+  each of which may change a slot. -/
+  loans : List Value := []
   deriving Inhabited
 
 inductive Stuck where
@@ -219,6 +229,8 @@ inductive Stuck where
   | unheld
   /-- Holdings were left at an `end`. -/
   | leak
+  /-- A value was lent on, or named a slot, that nobody holds any more. -/
+  | dead
   | noArm
   | noBlock
   | noEntry
@@ -261,6 +273,26 @@ def Frame.blk (fr : Frame) : Block := ((p.entry fr.entry).blocks[fr.block]?).get
 
 def State.stuck (st : State) (why : Stuck) : State := { st with status := .stuck why }
 
+/-- Somebody holds what `v` has to release: the frame, or who lends it the value.
+What it read of slots counts where `slots` says so. -/
+def Frame.reaches (fr : Frame) (slots : Bool) (v : Value) : Bool :=
+  v.tokens.all fun t => fr.held.contains t || fr.lent.contains t || (slots && fr.loans.contains t)
+
+/-- The operands `as`, whose values are `vs`, may be read at positions `pos` by
+somebody who gets them lent. The program's image keeps the literals. -/
+def Frame.lends (fr : Frame) (slots : Bool) (as : Array Atom) (vs : List Value) (pos : List Nat) : Bool :=
+  pos.all fun j => match as[j]?, vs[j]? with
+    | some (.var _), some v => fr.reaches slots v
+    | _, _ => true
+
+/-- What the values `vs` of types `ts` bring that somebody else holds for as long
+as the frame runs: borrows, the task of a `Ctx`, and what an `Unowned` refers to. -/
+def Program.lentTokens (p : Program) (ts : List TyId) (vs : List Value) : List Value :=
+  (ts.zip vs).flatMap fun (t, v) => match p.kindOf t, v with
+    | .ctx, .ctx .run i => [.handle i]
+    | .ref _, v | .unowned _, v => v.tokens
+    | _, _ => []
+
 /-- Enters `t` with parallel binding of its parameters. -/
 def goto (fr : Frame) (t : Target) : Except Stuck Frame :=
   match (p.entry fr.entry).blocks[t.block.toNat]?, evalAtoms fr.env t.args.toList with
@@ -279,19 +311,28 @@ def enter (eid : Nat) (vs : List Value) (taken : List Value) : Frame :=
   let first := e.blocks[0]?.getD default
   { entry := eid, block := 0, pc := 0
     env := Env.bind (Array.replicate e.vars.size none) (first.params.toList.map (·.1)) vs
-    held := taken }
+    held := taken
+    lent := p.lentTokens ((p.contractOf e.name).getD default).inputs.toList vs }
 
 /-- The value of fact argument `a` in a frame: a read gives the slot's content. -/
 def CArg.value (p : Program) (store : Store) (env : Env) : CArg → Option Value
   | .var x => env.get x
   | .lit l => l.value
-  | .read s _ ls => (evalAtoms env ls.toList).bind (p.readSlot store s)
+  | .read s ts ls => (evalAtoms env ls.toList).bind (p.readSlot store s ts)
 
 /-- Fact `f` holds in a frame. A read of an `Empty` slot makes it false. -/
 def Fact.test (p : Program) (store : Store) (env : Env) (f : Fact) : Bool :=
   match f.args.toList.mapM (CArg.value p store env) with
   | some vs => predHolds f.pred vs
   | none => false
+
+/-- The values that name the slots fact `f` reads are there. -/
+def Fact.reaches (fr : Frame) (f : Fact) : Bool :=
+  f.args.toList.all fun
+    | .read _ _ ls => ls.toList.all fun
+      | .var x => (fr.env.get x).all (fr.reaches true)
+      | .lit _ => true
+    | _ => true
 
 /-- The variables fact `f` reads. -/
 def Fact.vars (f : Fact) : List VarId :=
@@ -320,6 +361,8 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
       let next' (r : Option Value) : State := match r with
         | some v => next { fr with env := Env.bind fr.env [x] [v] } st.store
         | none => st.stuck .badOp
+      let unowned (r : Value) : State :=
+        next { fr with env := Env.bind fr.env [x] [r], lent := fr.lent ++ r.tokens } st.store
       if let some t := op.args[0]? then
         match vs with
         | [v] => next' ((p.fieldAt t op.name).bind fun (k, _) => v.items[k]?)
@@ -331,6 +374,7 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
         match eraseAll fr.held (vs.flatMap Value.tokens) with
         | some held => next { fr with env := Env.bind fr.env [x] [v], held := held ++ v.tokens } st.store
         | none => st.stuck .unheld
+      else if let (.unowned _, "view", [v]) := (p.kindOf ty, op.name, vs) then unowned (p.viewVal ty v)
       else next' <|
         match p.kindOf ty, op.name, vs with
         | .opt _, "Full", [v] => some (.full v)
@@ -339,7 +383,6 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
         | .opt _, "Empty", _ => none
         | .cls _, "view", [v] => some (p.viewVal ty v)
         | .cls _, "view", _ => none
-        | .unowned _, "view", [v] => some (p.viewVal ty v)
         | .unowned _, "view", _ => none
         | _, "borrow", [v] => some v
         | _, "borrow", _ => none
@@ -350,16 +393,18 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
     | _, none => st.stuck .undefined
     | some sto, some vs =>
       if !sto.pres.all (·.holds p st.store vs) then st.stuck .badOp else
+      if !fr.lends true args vs (List.range args.size) then st.stuck .dead else
       let v := match st.store[(op.ref, vs)]? with
         | some w => Value.full w
         | none => .empty
-      next { fr with env := Env.bind fr.env [x] [v] } st.store
+      next { fr with env := Env.bind fr.env [x] [v], loans := fr.loans ++ v.tokens } st.store
   | .swap x _ op args new =>
     match p.storages[op.ref.toNat]?, evalAtoms fr.env args.toList with
     | none, _ => st.stuck .badOp
     | _, none => st.stuck .undefined
     | some sto, some vs =>
-      if !sto.pres.all (·.holds p st.store vs) then st.stuck .badOp else
+      if !sto.writePres.all (·.holds p st.store vs) then st.stuck .badOp else
+      if !fr.lends true args vs (List.range args.size) then st.stuck .dead else
       let key := (op.ref, vs)
       let old := match st.store[key]? with
         | some w => Value.full w
@@ -367,7 +412,7 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
       match new with
       | none =>
         let held := if p.owns sto.content then fr.held ++ old.tokens else fr.held
-        next { fr with env := Env.bind fr.env [x] [old], held } (st.store.erase key)
+        next { fr with env := Env.bind fr.env [x] [old], held, loans := [] } (st.store.erase key)
       | some a =>
         match evalAtom fr.env a with
         | none => st.stuck .undefined
@@ -375,12 +420,12 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
           match (if p.owns sto.content then eraseAll fr.held v.tokens else some fr.held) with
           | some h =>
             let h := if p.owns sto.content then h ++ old.tokens else h
-            next { fr with env := Env.bind fr.env [x] [old], held := h } (st.store.insert key v)
+            next { fr with env := Env.bind fr.env [x] [old], held := h, loans := [] } (st.store.insert key v)
           | none => st.stuck .unheld
   | .check x _ f =>
-    if f.vars.all fun y => (fr.env.get y).isSome then
-      next { fr with env := Env.bind fr.env [x] [.bool (f.test p st.store fr.env)] } st.store
-    else st.stuck .undefined
+    if !(f.vars.all fun y => (fr.env.get y).isSome) then st.stuck .undefined else
+    if !f.reaches fr then st.stuck .dead else
+    next { fr with env := Env.bind fr.env [x] [.bool (f.test p st.store fr.env)] } st.store
 
 /-- Hands an exit of the top frame to its caller, or finishes the run. Only a
 run's own entry hands holdings to the finisher. -/
@@ -455,25 +500,38 @@ def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State
         let taken := pickTokens vs (p.ownPos c.inputs)
         match eraseAll fr.held taken with
         | none => st.stuck .unheld
-        | some held => { st with stack := enter p o.ref.toNat vs taken :: { fr with held } :: rest }
+        | some held =>
+          -- The callee may change a slot, so what is read of one is not lent to it.
+          let fr := { fr with held }
+          if !fr.lends false args vs ((List.range args.size).filter fun j => p.isBorrow (c.inputs[j]?.getD noRef))
+          then st.stuck .dead
+          else { st with stack := enter p o.ref.toNat vs taken :: { fr with loans := [] } :: rest }
   | .ask o args _ arms =>
     match p.requests[o.ref.toNat]?, evalAtoms fr.env args.toList with
     | none, _ => st.stuck .badOp
     | _, none => st.stuck .undefined
     | some r, some vs =>
       if !r.pres.all (·.holds p st.store vs) then st.stuck .badOp else
-      match eraseAll fr.held (pickTokens vs r.take), inp with
-      | none, _ => st.stuck .unheld
-      | some held, .reply idx ans store =>
-        match r.replies[idx]? with
-        | none => st.stuck .badInput
-        | some y =>
-          match findArm arms y.tag with
-          | none => st.stuck .noArm
-          | some arm => move (takeArm p { fr with held } arm ans (pickTokens ans (p.ownPos y.payload))) store
-      | some _, .none => st
-      | some _, _ => st.stuck .badInput
+      match eraseAll fr.held (pickTokens vs r.take) with
+      | none => st.stuck .unheld
+      | some held =>
+        -- `yields` says that other code may run before the request has read what it
+        -- borrows, so that a slot may have changed by then (§8.2.2).
+        if !({ fr with held } : Frame).lends (!r.yields) args vs (r.borrows.toList.map (·.toNat)) then st.stuck .dead else
+        match inp with
+        | .reply idx ans store =>
+          match r.replies[idx]? with
+          | none => st.stuck .badInput
+          | some y =>
+            match findArm arms y.tag with
+            | none => st.stuck .noArm
+            | some arm =>
+              let lent := fr.lent ++ p.lentTokens y.payload.toList ans
+              move (takeArm p { fr with held, lent, loans := [] } arm ans (pickTokens ans (p.ownPos y.payload))) store
+        | .none => st
+        | _ => st.stuck .badInput
   | .park _ z t1 r t2 t3 =>
+    let fr := { fr with loans := [] }
     match inp with
     | .resume v store =>
       if p.callPres.all (·.holds p store []) then

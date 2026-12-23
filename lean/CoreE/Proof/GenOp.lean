@@ -279,16 +279,7 @@ private theorem checks_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) (hc : c.ctl =
 private def NamesFrom (c : Cfg) (gam : Array (Option Atom)) : Prop :=
   atomVars (gam.toList.filterMap id) ⊆ atomVars (c.gam.toList.filterMap id)
 
-private theorem forget_names (c : Cfg) (ks : List VarId) : NamesFrom c (forget c.gam ks) := by
-  intro v hv
-  obtain ⟨a, ha, he⟩ := List.mem_filterMap.mp hv
-  refine List.mem_filterMap.mpr ⟨a, ?_, he⟩
-  simp only [forget, Array.toList_map, List.mem_filterMap, List.mem_map, id_eq] at ha
-  obtain ⟨_, ⟨x, hx, rfl⟩, h⟩ := ha
-  refine List.mem_filterMap.mpr ⟨x, hx, ?_⟩
-  match x with
-  | some (.var y) => simp only at h; split at h <;> first | contradiction | exact h
-  | some (.lit _) | none => exact h
+private theorem forget_names (c : Cfg) (ks : List VarId) : NamesFrom c (forget c.gam ks) := fun _ hv => names_forget hv
 
 private def HeldFrom (c : Cfg) (x : VarId) (held : List (Nat × VarId)) : Prop :=
   (held.map Prod.snd).Nodup ∧ held.map Prod.snd ⊆ x :: c.held.map Prod.snd
@@ -343,7 +334,7 @@ private theorem held_full {x : VarId} (hw : WF c s) (hx : x ∉ c.live) (a : Ato
     rw [fullHeld, refineS_one]
     exact held_rename hw hx (List.Sublist.refl _) y
 
-private theorem wf_ret {gam : Array (Option Atom)} {loans : List (VarId × VarId)} {held : List (Nat × VarId)}
+private theorem wf_ret {gam : Array (Option Atom)} {loans : Loans} {held : List (Nat × VarId)}
     {x : VarId}
     (hw : WF c s) (hx : x.toNat < s.names.size) (hn : NamesFrom c gam) (hh : HeldFrom c x held) :
     WF (retVar { c with gam, loans } x held) s := by
@@ -360,7 +351,7 @@ private theorem op_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) (hc : c.ctl = .ex
     (rank : (SCtl.exec o l as).rank cx.quiet = 1) (ih : ∀ d, GenLt cx d c → GenOk cx d)
     (hs : s.Ok) (hw : WF c s)
     {hint : String} {ty : TyId} {x : VarId} {v : GS} (freshX : fresh hint ty s = .ok (x, v))
-    {gam : Array (Option Atom)} {loans : List (VarId × VarId)} {held : List (Nat × VarId)} {ss : List Stmt} {ed : Edge}
+    {gam : Array (Option Atom)} {loans : Loans} {held : List (Nat × VarId)} {ss : List Stmt} {ed : Edge}
     (hg : gen cx (retVar { c with gam, loans } x held) v = .ok ((ss, ed), u))
     (hn : NamesFrom c gam) (hh : x ∉ c.live → HeldFrom c x held)
     (stmt : Stmt) (emit : ∀ sf : GS, x ∉ c.live → sf.T x = ty →
@@ -644,8 +635,8 @@ private theorem swapIn_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {id : UInt32}
       obtain ⟨x, u, hfr, hbody⟩ := bind_ok h4
       rw [emitStmt_eq] at hbody
       obtain ⟨⟨ss', ed'⟩, z, hgen, hend⟩ := bind_ok hbody
-      refine op_ok wrap hf hc rfl ih hs hw hfr hgen (forget_names c _) ?_
-        (.swap x (slotTy cx.sig id) (opRef sto.name id) as.dropLast.toArray (some new))
+      refine op_ok wrap hf hc rfl ih hs hw hfr hgen (fun _ hv => names_forget (names_forget hv)) ?_
+        (.swap x (slotTy cx.sig id) (opRef sto.name id sto.targs) as.dropLast.toArray (some new))
         (fun _ hn ht code => .swapIn hc hsto hlast (fun h => by simpa [h] using held)
           hn ht code (by simpa using len)) hend
       intro hx
@@ -670,8 +661,8 @@ private theorem swapOut_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {id : UInt32
     obtain ⟨x, u, hfr, hbody⟩ := bind_ok h3
     rw [emitStmt_eq] at hbody
     obtain ⟨⟨ss', ed'⟩, z, hgen, hend⟩ := bind_ok hbody
-    refine op_ok wrap hf hc rfl ih hs hw hfr hgen (List.Subset.refl _) ?_
-      (.swap x (slotTy cx.sig id) (opRef sto.name id) as.toArray none)
+    refine op_ok wrap hf hc rfl ih hs hw hfr hgen (forget_names c _) ?_
+      (.swap x (slotTy cx.sig id) (opRef sto.name id sto.targs) as.toArray none)
       (fun _ hn ht code => .swapOut hc hsto hn ht code (by simpa using len)) hend
     intro hx
     split

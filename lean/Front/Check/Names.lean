@@ -413,20 +413,21 @@ where
 
 /-! ### Members -/
 
-/-- Of several members that upper bounds or parent interfaces give under one name, the
-one that serves for all of them (§2.1.3 point 2, §2.7.3 point 1); `none` if there is no
-such one. It rests on `Fulfils`, and is decided with the relations. -/
-opaque mostSpecific (ms : List Member) : J σ (Option Member)
-
 def Member.isSame : Member → Member → Bool
   | .script d _ as, .script e _ bs => d == e && as == bs
   | .host c m, .host d k => c == d && m == k
   | _, _ => false
 
-def pick (ms : List Member) : J σ (Option (Option Member)) :=
+/-- The one that several upper bounds or parent interfaces give under one name. `some none`: they
+have different ones. -/
+def pick (ms : List Member) : Option (Option Member) :=
   match ms with
-  | [] => pure none
-  | m :: rest => if rest.all m.isSame then pure (some (some m)) else do return some (← mostSpecific ms)
+  | [] => none
+  | m :: rest => some (if rest.all m.isSame then some m else none)
+
+/-- Different members have the name at `at_`. One of them can serve for all the others (§2.1.3 point
+2, §2.7.3 point 1), by `Fulfils`, and only if none does it is an error (`Issue.ambiguousMember`). -/
+def several {α : Type} (at_ : Place) : J σ α := .refuse (.internal "names: not written yet") at_
 
 /-- The members `n` that an interface asks for itself, or else its parents
 (§2.1.3 point 2). `k` is above its depth. -/
@@ -445,7 +446,7 @@ def ofIface (n : NameId) : Nat → DeclId → List View → J σ (List Member)
       return found
 
 /-- What the type `t` has under `n`: `none` if nothing, `some none` if it has several
-and none serves for all. -/
+in different forms. -/
 def membersOf (n : NameId) (t : View) : J σ (Option (Option Member)) := do
   match t with
   | .cls c args =>
@@ -459,7 +460,7 @@ def membersOf (n : NameId) (t : View) : J σ (Option (Option Member)) := do
     match ← ofIface n (← .item (.iface i)).says.depth.succ i args with
     -- Every interface is below `Object` (§2.6.2 point 2).
     | [] => return (← inherited n 0 (.engine Front.Word.Object) []).map some
-    | ms => pick ms
+    | ms => return pick ms
   | .packedScene _ => return (← inherited n 0 (.engine Front.Word.PackedScene) []).map some
   | .struct_ d args => return (← ownMember d n).map fun (m, e) => some (.script m e args)
   | .builtin b =>
@@ -482,11 +483,11 @@ def member (p : Site) (at_ : UInt32) (t : View) (n : NameId) : J σ Thing := do
     for u in b.uppers do
       match ← membersOf n (plain u.ty) with
       | some (some m) => found := found ++ [m]
-      | some none => .refuse (.ambiguousMember n) ⟨p.piece, .name at_⟩
+      | some none => several ⟨p.piece, .name at_⟩
       | none => pure ()
-    match ← pick found with
+    match pick found with
     | some (some m) => m.use p at_ n
-    | some none => .refuse (.ambiguousMember n) ⟨p.piece, .name at_⟩
+    | some none => several ⟨p.piece, .name at_⟩
     | none => language
   | .builtin _ =>
     -- The language's table goes before the engine's (§3.5.2 point 2).
@@ -501,10 +502,19 @@ def member (p : Site) (at_ : UInt32) (t : View) (n : NameId) : J σ Thing := do
     match ← .fact (.hostMember bare n) with
     | some (_, .method f) => return .host bare n (.method f)
     | _ => language
+  | .func async .. =>
+    if Builtin.hasMethod t.ty n then return .language n
+    -- The others are those of the `Callable` that a synchronous one is handed over as (§3.3 point 1).
+    if async then lacks
+    match ← .fact (.hostMember (.builtin .bareCallable) n) with
+    | some (_, .method f) => return .host (.builtin .bareCallable) n (.method f)
+    | _ => lacks
   | t =>
+    -- `scene.instantiate()` knows the root that the engine's method does not.
+    if t matches .packedScene _ then if Builtin.hasMethod t.ty n then return .language n
     match ← membersOf n t with
     | some (some m) => m.use p at_ n
-    | some none => .refuse (.ambiguousMember n) ⟨p.piece, .name at_⟩
+    | some none => several ⟨p.piece, .name at_⟩
     | none => language
 where
   lacks {α : Type} : J σ α := .refuse (.noMember n (some t.ty)) ⟨p.piece, .name at_⟩
@@ -578,7 +588,7 @@ where
     | some (m, e) =>
       if (Member.script m e args).static then (Member.script m e args).use p at_ n
       else .refuse .noSelf ⟨p.piece, .node at_⟩
-    | none => lacks t
+    | none => if n == Front.Word.try_from then return .language n else lacks t
   cls (c : ClassRef) (args : List View) : J σ Thing := do
     if n == Front.Word.new then create c args
     else
@@ -587,6 +597,7 @@ where
       | none =>
         if let .script d := c then
           if let some r ← hidden [d] then .stop r
+        if n == Front.Word.try_from then return .language n
         if let some m ← tryForm c then return m
         lacks (some (.cls c (args.map TyN.ty)))
   /-- `FileAccess.try_open`: a static method of the engine that also says why it gives nothing

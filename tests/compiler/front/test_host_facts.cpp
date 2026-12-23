@@ -359,7 +359,7 @@ func untyped(x):
 TEST_CASE("the facts ask for the members of a script before they tell of one") {
 	namespace snapshot = petrichor::compiler::snapshot;
 	petrichor::compiler::base::ProjectTables tables;
-	const snapshot::InputStore inputs;
+	snapshot::InputStore inputs;
 	const petrichor::compiler::project::State state({ &tables, &inputs }, snapshot_of({ { "a.gd", "class_name A extends Node\n" } }, tables), nullptr);
 	const wire::ClassRef cls{ wire::ClassRef::Script{ { tables.paths.intern("res://a.gd").index(), 0 } } };
 	const auto &host = *state.facts().parts().host;
@@ -371,6 +371,18 @@ TEST_CASE("the facts ask for the members of a script before they tell of one") {
 	REQUIRE(request);
 	CHECK(tables.paths.text(request->script) == "res://a.gd");
 	CHECK(request->source == host.foreign_version());
+
+	// Of an exported variable the engine tells the item types as `24/34:Node`.
+	auto members = std::make_shared<snapshot::ForeignMembers>();
+	members->script = request->script;
+	members->source = request->source;
+	members->properties.push_back({ "friends", { 28, "", 31, "24/34:A", 0 } });
+	members->properties.push_back({ "levels", { 27, "", 38, "4/0:;2/1:0,10", 0 } });
+	inputs.put_foreign_members(members);
+	const auto type = [&](const char *p_name) { return std::get<0>(host.member({ wire::HostRef::Cls{ cls } }, tables.names.intern(p_name).index()))->second.if_is<wire::HostMember::Prop>()->read; };
+	const auto value = [](B p_type) { return wire::View{ wire::View::Builtin{ p_type } }; };
+	CHECK(type("friends") == wire::View{ wire::View::Array{ wire::Box<wire::View>(wire::View{ wire::View::Cls{ cls, {} } }) } });
+	CHECK(type("levels") == wire::View{ wire::View::Dict{ wire::Box<wire::View>(value(B::String)), wire::Box<wire::View>(value(B::Int)) } });
 }
 
 // PETRICHOR_FRONT_SCRIPTS names folders with a project, with `;` between them. What the tests

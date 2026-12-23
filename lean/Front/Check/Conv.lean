@@ -97,7 +97,9 @@ def isAbove (Δ : Env) (s t : Ty) : Judge St (Option (PLift (Above s t))) :=
 def crosses (f : From) : List Ty → Judge St Unit
   | [] => pure ()
   | t :: ts => do
-    .demand (Front.mayHave f.Δ .native t) (Front.mayHave_no · ·) (.mismatch f.is f.wants) f.at_
+    -- What a type parameter stands for may have no form for the engine, and a constraint would say so.
+    if t matches .param _ then .demand (Front.mayHave f.Δ .native t) (Front.mayHave_no · ·) (.lacks t .native) f.at_
+    else .demand (Front.mayHave f.Δ .native t) (Front.mayHave_no · ·) (.mismatch f.is f.wants) f.at_
     crosses f ts
 
 /-- The signal is known to be open to the host (§6.1.1). -/

@@ -12,6 +12,7 @@ project of Problems/Table/Engine.lean with three classes more:
     var mana: int                                   var hero: Hero
     @reflect signal hurt(n: int)                    var loose: Loose
     signal quiet                                    var tween: Tween
+    pub enum Mode { Near, Far }
 
 `by e` works `e` out in a method of User and says which errors there are, at which nodes.
 -/
@@ -31,6 +32,8 @@ def more : List (DeclId × Decl) :=
   [(⟨5, 0⟩, cls "Hero"), (⟨5, 1⟩, in_ 5 .func "go" ["reflect"] [param "n", param "kind" true]), (⟨5, 2⟩, in_ 5 .func "shy" [] [param "n"]),
    (⟨5, 3⟩, { in_ 5 .var "hp" ["export"] with pub := true }), (⟨5, 4⟩, in_ 5 .var "spot" ["export"]), (⟨5, 5⟩, in_ 5 .var "mana"),
    (⟨5, 6⟩, in_ 5 .signal "hurt" ["reflect"] [param "n"]), (⟨5, 7⟩, in_ 5 .signal "quiet"),
+   (⟨5, 8⟩, { in_ 5 .enum_ "Mode" with pub := true }), (⟨5, 9⟩, { kind := .case, parent := some ⟨5, 8⟩, name := some (w "Near") }),
+   (⟨5, 10⟩, { kind := .case, parent := some ⟨5, 8⟩, name := some (w "Far") }),
    (⟨6, 0⟩, cls "Loose"), (⟨6, 1⟩, in_ 6 .var "data"), (⟨6, 2⟩, in_ 6 .func "_get" [] [param "name"]),
    (⟨7, 0⟩, { kind := .cls, parent := none, name := none }), (⟨7, 1⟩, in_ 7 .var "hero"), (⟨7, 2⟩, in_ 7 .var "loose"), (⟨7, 3⟩, in_ 7 .var "tween"),
    (⟨7, 4⟩, in_ 7 .func "f")]
@@ -51,7 +54,8 @@ def methods : List ((String × String) × HostMember) :=
    (("Tween", "tween_property"),
      .method { params := [p (eng "Object"), p pathT, p .variant, p fltT], result := .void, names := named 1 .property (some 0) (some 2) false true }),
    (("Node", "process_priority"), .prop intT (some intT) (some (w "get_process_priority")) (some (w "set_process_priority")) none none),
-   (("Node", "set_process_priority"), fn [p intT] .void)]
+   (("Node", "set_process_priority"), fn [p intT] .void),
+   (("Node", "Speed"), .enum_ false)]
 
 def memberOf : Nat → String → NameId → Option (Option ClassRef × HostMember)
   | 0, _, _ => none
@@ -68,6 +72,10 @@ def fact : (f : Fact) → f.Ans
   | .hostClass c => if c = engine "Tween" then some { base := some (engine "Object"), depth := 1, create := none } else Engine.fact (.hostClass c)
   | .hostMember (.cls (.engine c)) n => (memberOf 9 (words.getD c.toNat "") n).or (Engine.fact (.hostMember (.cls (.engine c)) n))
   | .hostMember (.builtin .vector2) n => if n = w "x" then some (none, .prop fltT (some fltT) none none none none) else none
+  | .global n => if n = w "Hero" then [.decl ⟨5, 0⟩] else Engine.fact (.global n)
+  | .hostEnum (some k) n =>
+    if k = Front.Word.Node && n = w "Speed" then some { cases := [(w "SLOW", 0), (w "FAST", 4)], bitfield := false, hasZero := true } else none
+  | .hostMember (.builtin .bareDict) n => if n = w "is_typed_key" then some (none, fn [] (.builtin .bool)) else none
   | .builtin .bareCallable =>
     let new (ps : List HostParam) : HostFunc := { params := ps, result := .builtin .bareCallable }
     { (default : Front.HostBuiltin) with create := [new [], new [p (.builtin .bareCallable)], new [p (eng "Object"), p nameT]] }
@@ -177,8 +185,8 @@ def held : Expr := .postfix (l 20) (nm 21 "hero") [dot 22 "get", call 23 [text 2
 #guard made "int" (nm 20 "hero") = .err [("overload", 9)]
 #guard made "int" (.array (l 20) [int 21]) = .err [("overload", 9)]
 #guard made "Color" (int 20) = .err [("overload", 9)]
-#guard made "AABB" (int 20) = .err [("mismatch", 20)]
-#guard made "AABB" (nm 20 "hero") = .err [("mismatch", 20)]
+#guard made "AABB" (int 20) = .err [("overload", 9)]
+#guard made "AABB" (nm 20 "hero") = .err [("overload", 9)]
 -- What has a type goes as before.
 #guard made "int" (flt 20) = .a intT
 #guard made "int" (text 20 "12") = .a intT
@@ -187,6 +195,42 @@ def held : Expr := .postfix (l 20) (nm 21 "hero") [dot 22 "get", call 23 [text 2
 #guard made "int" (.literal (l 20) .null) = .a intT
 #guard made "Color" (.literal (l 20) .null) = .a (.builtin .color)
 -- No container and no handle.
-#guard ["PackedInt32Array", "RID", "Callable"].map (made · held) = [.err [("overload", 9)], .err [("mismatch", 20)], .err [("mismatch", 20)]]
+#guard ["PackedInt32Array", "RID", "Callable"].map (made · held) = [.err [("overload", 9)], .err [("overload", 9)], .err [("overload", 9)]]
+
+/-! ## `is_instance_of` with a number or a script (03 §3.1.3 point 2) -/
+
+def tested (x y : Expr) : Is := Engine.go (f "is_instance_of" [x, y]) none ⟨7, 4⟩ (script 7) ⟨fact, item⟩
+def ofScript : Expr := .postfix (l 30) (nm 31 "preload") [call 32 [text 33 "res://main.pet"]]
+
+#guard tested held (int 30) = .a (.builtin .bool)
+#guard tested held ofScript = .a (.builtin .bool)
+-- Anything that the engine can hold.
+#guard tested (nm 20 "hero") (int 30) = .a (.builtin .bool)
+-- That is a type (§2.3 point 7), so it is `20 is Main`.
+#guard tested (int 20) ofScript = .err [("not_testable", 30)]
+#guard tested held (text 30 "a") = .err [("overload", 9)]
+
+/-! ## The name of an enum as a value (02 §2.1.4 point 1) -/
+
+def onEnum (C E : String) (ls : List Link) : Is :=
+  Engine.go (.postfix (l 0) (nm 1 C) (dot 2 E :: ls)) none ⟨7, 4⟩ (script 7) ⟨fact, item⟩
+def modeT : View := .enum_ (.script ⟨5, 8⟩) []
+def speedT : View := .enum_ (.engine (some Front.Word.Node) (w "Speed")) []
+
+#guard onEnum "Hero" "Mode" [] = .a (.dict strT modeT)
+#guard onEnum "Node" "Speed" [] = .a (.dict strT speedT)
+#guard onEnum "Hero" "Mode" [dot 3 "keys", call 4 []] = .a (.array strT)
+#guard onEnum "Node" "Speed" [dot 3 "keys", call 4 []] = .a (.array strT)
+-- One of the engine's own methods.
+#guard onEnum "Hero" "Mode" [dot 3 "is_typed_key", call 4 []] = .a (.builtin .bool)
+-- A case is one, and what is neither is no key.
+#guard onEnum "Node" "Speed" [dot 3 "FAST"] = .a speedT
+#guard onEnum "Hero" "Mode" [dot 3 "NOPE"] = .err [("no_member", 3)]
+#guard onEnum "Node" "Speed" [dot 3 "NOPE"] = .err [("no_member", 3)]
+-- `int(Hero.Mode(1))` and its kin: of the types that an enum becomes, the one that is written.
+#guard ["int", "float", "bool"].map (fun t => Engine.go (Engine.f t [.postfix (l 20) (nm 21 "Hero") [dot 22 "Mode", call 23 [int 24]]]) none ⟨7, 4⟩
+  (script 7) ⟨fact, item⟩) = [.a intT, .a fltT, .a (.builtin .bool)]
+-- The type goes on: `Hero.Mode(1)`.
+#guard onEnum "Hero" "Mode" [call 3 [int 4]] = .a modeT
 
 end Problems.Table.ByName

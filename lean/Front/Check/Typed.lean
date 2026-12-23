@@ -55,8 +55,6 @@ structure Names where
   /-- The parts of a struct, and of an enum with fields under the name of each case. Their
   rows in Σ are made of the same. -/
   parts   : View → List (String × List View)
-  /-- The struct of the prelude (§6.4.1). -/
-  conversionError : Ty
 
 /-- A reference to an object that does not keep it: `Unowned[C]` (§8.2.2). So a method gets
 `self` in a class whose values carry a holding (§4.3.1 point 3). No program can name the type.
@@ -265,7 +263,7 @@ structure Row (ps : List Ty) (r : Ty) where
   keeps and somebody could see go, and the statement has the temporaries to its end
   (§4.3.1). -/
   moves  : Bool := false
-  /-- Others can run before it answers, or it writes a slot: loans end. -/
+  /-- It is a request or a call, or it writes a slot: loans end. -/
   ends   : Bool := false
   /-- Others can run while it still reads its operands. What a slot lends does not last so
   long. -/
@@ -363,6 +361,10 @@ def block {t : Ty} (m : W (Val t)) (loc : Loc) : W (Block t) := do
 def Val.out {t : Ty} (v : Val t) (outer : Emit.Writer.Outer) (loc : Loc) : W (Block t) :=
   return ⟨← (fun w => w.out outer (if t = .void then none else some v.x) loc : W Code)⟩
 
+/-- `v` for a place that keeps it, in the block at hand. -/
+def Val.kept {t : Ty} (v : Val t) (loc : Loc) : W (Block t) :=
+  return ⟨.atom (← modifyGet (·.keep v.x loc true false)).atom⟩
+
 /-- A block that does not end, and so gives whatever is wanted. -/
 def leaves (t : Ty) (m : W Code) : W (Block t) := do
   let outer ← modifyGet (·.start)
@@ -453,17 +455,13 @@ def Val.subject {s : Ty} (N : Names) (v : Val s) (loc : Loc) : W Code := do
 def Val.cases {s t : Ty} (N : Names) {tags : List (String × List Ty)} (_ : Splits N s tags) (v : Val s) (arms : Arms t tags)
     (loc : Loc) : W (Val t) := do
   let i ← N.id t
+  -- The copy of one part ends the loan of the next one, so two of them need the whole.
+  if tags.any fun (_, ps) => (ps.filter N.owns).length ≥ 2 then
+    if let some i := v.x.loan then modify (·.lock i)
   -- If the loan has ended before this, it is a copy that is looked at.
   let e ← v.subject N loc
   let as ← arms.run N loc (← lentNow v.x)
   let r ← (fun w => w.branch e as (if t = .void then none else some i) : W (Option Emit.Val))
-  return ⟨r.getD { atom := .lit .none, type := 0 }⟩
-
-/-- `yes` or `no`, two blocks that are written already. -/
-def Val.choose {t : Ty} (c : Val (.builtin .bool)) (N : Names) (yes no : Block t) (loc : Loc) : W (Val t) := do
-  let i ← N.id t
-  let e ← c.subject N loc
-  let r ← (fun w => w.branch e [("false", [], no.code), ("true", [], yes.code)] (if t = .void then none else some i) : W (Option Emit.Val))
   return ⟨r.getD { atom := .lit .none, type := 0 }⟩
 
 /-! ## Ways out -/

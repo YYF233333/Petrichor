@@ -292,7 +292,7 @@ unsafe def run (folder : Option System.FilePath) (p : Project) (expected : Optio
   unless twice == p.twice do
     throw <| .userError s!"{p.name}: two meanings at {repr twice}, not {repr p.twice}"
   for ((d, q), t) in p.shows do
-    let is := (v.item (.type d q)).map v.shown
+    let is := (v.item (.type d q)).map (v.shown none)
     unless is == t do
       throw <| .userError s!"{p.name}: {repr (Item.type d q)} is {is}, not {t}"
   if let some v := expected then

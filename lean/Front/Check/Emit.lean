@@ -156,12 +156,12 @@ def raiserWith (k : String) (string : TyId) : UInt32 × Tables :=
   (i, { t with requests })
 
 /-- `value.copy[T]`. A copy of an object can find it gone (§4.2.2); one of a text or a
-container cannot. -/
+container cannot. It has a hold of its own before anybody else runs, so it does not yield. -/
 def copy (a : TyId) : UInt32 × Tables :=
   let object := (t.weight a).object
   let (fault, t) := t.named "Fault"
   let (i, requests) := t.requests.get ⟨`value.copy, #[a]⟩ fun _ =>
-    { name := "value.copy", targs := #[a], params := #[a], take := #[], borrows := #[0], yields := object
+    { name := "value.copy", targs := #[a], params := #[a], take := #[], borrows := #[0], yields := false
       replies := #[{ tag := "done", payload := #[a] }] ++
         if object then #[{ tag := "failed", payload := #[fault], kind := .fault }] else #[] }
   (i, { t with requests })
@@ -187,6 +187,8 @@ structure Val where
   loan : Option Nat := none
   /-- It is a variable without a value yet: `Empty+A`, of which `type` is the `A`. -/
   vacant : Bool := false
+  /-- No expression of the program gives it, so nobody sees when it goes. -/
+  inner : Bool := false
   deriving Inhabited
 
 inductive Frame where
@@ -246,10 +248,10 @@ be a copy, made where it was read.
 The name `var` stands for what was read, and once that is a copy, for the copy, while `raw`
 stands for what was read. So whatever was written with `var` before stays right.
 
-**The copy of an object can run others itself**, for it can find the object gone and report
-that. It then ends the loans of what was read before it. That can be found out after they were
-used: in `f(h.a, h.b)` the copy of `h.b` stands before the use of `h.a`. So a loan remembers its
-last use, and `Writer.lock` secures those that such a copy would break. -/
+**The copy is a request, and others can run before any request answers** (08 §8.2.2). So it ends
+the loans of what was read before it. That can be found out after they were used: in
+`f(h.a, h.b)` the copy of `h.b` stands before the use of `h.a`. So a loan remembers its last use,
+and `Writer.lock` secures those that such a copy would break. -/
 structure Loan where
   var   : EVar
   raw   : EVar
@@ -289,13 +291,13 @@ structure Writer where
   leads  : Std.HashMap Label (Label × List Code) := {}
   /-- What stands in each hole. -/
   holes  : Array (List Frame) := #[]
-  /-- Rises with each step that can run other code or writes a slot. Loans from slots end
+  /-- Rises with each request and each step that writes a slot. Loans from slots end
   with it. `epochs` is the last number given: ways that meet had different ones. -/
   epoch  : Nat := 0
   epochs : Nat := 0
   loans  : Array Loan := #[]
-  /-- The newest variable that a copy made later stands for, if that copy can run others. A
-  loan from before it has ended since. -/
+  /-- The newest variable that a copy made later stands for. A loan from before it has ended
+  since. -/
   past   : EVar := 0
   /-- The names whose values have moved. -/
   spent  : Std.HashSet EVar := {}
@@ -368,19 +370,14 @@ def lockBefore : (n : Nat) → (at_ : EVar) → (epoch : Nat) → Writer → Wri
   | n + 1, at_, epoch, w =>
     let l := w.loans.getD n default
     if l.epoch < epoch then w
-    else if l.epoch = epoch && !l.copied && at_ ≤ l.last then
-      let object := (w.tables.weight l.type).object
-      lockBefore n (if object then l.var else at_) epoch (w.copyLoan n l)
+    else if l.epoch = epoch && !l.copied && at_ ≤ l.last then lockBefore n l.var epoch (w.copyLoan n l)
     else lockBefore n at_ epoch w
 
 /-- What the loan `i` lent is there to stay. -/
 def lock (i : Nat) : Writer :=
   let l := w.loans.getD i default
   if l.copied then w else
-  let w := w.copyLoan i l
-  if (w.tables.weight l.type).object then
-    lockBefore i l.var l.epoch { w with past := max w.past l.var }
-  else w
+  lockBefore i l.var l.epoch { w.copyLoan i l with past := max w.past l.var }
 
 /-- The loan has not ended yet, where the code is now. -/
 def lends (l : Loan) : Bool := !l.copied && l.epoch = w.epoch && w.past ≤ l.var
@@ -417,7 +414,7 @@ def keep (v : Val) (loc : Loc) (moves runs : Bool) : Val × Writer :=
   -- A literal text belongs to the program and is lent like any other value.
   if !h.owns then (v, w)
   else
-    let gives := moves || !h.seen
+    let gives := moves || !h.seen || v.inner
     -- One that can move once it is a copy, needs no second one.
     let w := match v.loan, v.atom with
       | some i, .var x => if gives && w.floor ≤ x then w.lock i else w
@@ -427,8 +424,7 @@ def keep (v : Val) (loc : Loc) (moves runs : Bool) : Val × Writer :=
     else
       let (r, tables) := w.tables.copy v.type
       let (c, w) := { w with tables }.bind "c" v.type (.op (.ask r) [.atom a] loc)
-      let w := if h.object then w.ends else w
-      (c, w.spend c)
+      (c, w.ends.spend c)
 
 /-! ### Blocks -/
 
@@ -455,12 +451,24 @@ structure Outer where
 @[inline] def back (outer : Outer) : Writer :=
   { w with frames := outer.frames, last := outer.last, floor := outer.floor, parted := outer.parted, around := w.around.tail }
 
-/-- Something with a name from `floor` on, which goes when its block ends, can run code of the
-program. -/
+/-- A slot lends what the name stands for. -/
+def isLent (x : EVar) : Bool := find 0 w.loans.size w.loans.size
+where
+  /-- The loans stand in the order of their names. -/
+  find (lo hi : Nat) : (fuel : Nat) → Bool
+    | 0 => false
+    | fuel + 1 =>
+      if hi ≤ lo then false else
+      let i := (lo + hi) / 2
+      let l := w.loans.getD i default
+      if l.var = x then !l.copied else if l.var < x then find (i + 1) hi fuel else find lo i fuel
+
+/-- Something with a name from `floor` on has a holding that goes when its block ends, which is a
+request. -/
 def lets (floor : UInt32) : Bool :=
   (List.range (w.types.size - floor.toNat)).any fun i =>
     let x := floor + .ofNat i
-    (w.tables.weight (w.types.getD x.toNat 0)).seen && !w.spent.contains x
+    w.tables.owns (w.types.getD x.toNat 0) && !w.spent.contains x && !w.isLent x
 
 /-- Ends the block with `last`, which a scope of its own surrounds: its temporaries go
 here, the last made first, and the value that it gives stays. -/
@@ -540,18 +548,6 @@ def flat (holes : Array (List Frame)) : (depth : Nat) → List Frame → List Fr
   | d, f :: fs => f :: flat holes d fs
 termination_by d fs => (d, fs)
 
-/-- A slot lends what the name stands for. -/
-def isLent (x : EVar) : Bool := find 0 w.loans.size w.loans.size
-where
-  /-- The loans stand in the order of their names. -/
-  find (lo hi : Nat) : (fuel : Nat) → Bool
-    | 0 => false
-    | fuel + 1 =>
-      if hi ≤ lo then false else
-      let i := (lo + hi) / 2
-      let l := w.loans.getD i default
-      if l.var = x then !l.copied else if l.var < x then find (i + 1) hi fuel else find lo i fuel
-
 /-- What the frames hold at their end, the oldest first, so that somebody has to let it go. All
 of it has a name from `first` on. A variable of a block around them stands in its place there,
 under whatever name. Where the code parts, nothing older moves any more (`parted`), so if they
@@ -559,7 +555,8 @@ hold nothing at their end, they hold nothing at any way out either. -/
 def held (first : EVar) (frames : List Frame) : List EVar :=
   let (_, xs) := (flat w.holes w.holes.size frames).foldr (init := ([], [])) fun f (outside, xs) =>
     let owned (x : EVar) := w.tables.owns (w.types.getD x.toNat 0) && !w.isLent x
-    let place (outside xs : List EVar) (x at_ : EVar) := if at_ < first || outside.contains at_ then (x :: outside, xs) else (outside, x :: xs)
+    let place (outside xs : List EVar) (x at_ : EVar) :=
+      if at_ < first || outside.contains at_ then (x :: outside, xs) else (outside, x :: xs.filter (· != at_))
     match f with
     | .bind [x] (.replace y _) => place outside xs x y
     | .bind ys _ => (outside, (ys.filter owned).reverse ++ xs)
@@ -581,18 +578,27 @@ structure Param where
   args : List Code
   deriving Inhabited
 
+/-- The code of the block `b`, which ends with `last` if it has not ended before. It gets a scope if
+it holds something. -/
+def whole (b : Outer) (last : Code := .values []) : Code × Writer :=
+  let code := wrap w.holes w.holes.size b.frames ((b.last.map Last.whole).getD last)
+  if (w.held b.floor b.frames).isEmpty then (code, w) else
+  let w := if w.lets b.floor then w.ends else w
+  (.scope s!"s_{w.scopes}" code, { w with scopes := w.scopes + 1 })
+
+/-- The head of a join to which the ways `js` lead. -/
+def joins (js : List Jump) (ps : List Param) : (Label × List JParam) × Writer :=
+  let (to, w) := w.label "next"
+  let leads := js.zipIdx.foldl (init := w.leads) fun t (j, i) => t.insert j.label (to, ps.map fun p => p.args.getD i (.values []))
+  ((to, ps.map fun p => (p.var, p.type, p.hold)), { w with leads })
+
 /-- The code goes on where the ways `js` out of the block `b` meet. If there are none, it ends
 with the block. -/
 def meet (b : Outer) (js : List Jump) (ps : List Param) : Writer :=
-  let code := wrap w.holes w.holes.size b.frames ((b.last.map Last.whole).getD (.values []))
-  let (code, w) := if (w.held b.floor b.frames).isEmpty then (code, w) else
-    let w := if w.lets b.floor then w.ends else w
-    (.scope s!"s_{w.scopes}" code, { w with scopes := w.scopes + 1 })
+  let (code, w) := w.whole b
   if js.isEmpty then w.stop (.code code) else
-  let (to, w) := w.label "next"
-  let leads := js.zipIdx.foldl (init := w.leads) fun t (j, i) => t.insert j.label (to, ps.map fun p => p.args.getD i (.values []))
-  let w := { w with leads }
-  w.push (.next to (ps.map fun p => (p.var, p.type, p.hold)) code)
+  let ((to, ps), w) := w.joins js ps
+  w.push (.next to ps code)
 
 /-- The frames of the block `b` and the arm in which it goes on, if it ends with the way `l`. -/
 def _root_.Check.Emit.Writer.Outer.follow (b : Outer) (l : Label) : Option (List Frame) :=
@@ -619,10 +625,20 @@ def out (outer : Outer) (v : Option Val) (loc : Loc) : Code × Writer :=
     | some v => let (v, w) := w.keep v loc true false; (some v, w)
   let last := match v with | some v => .atom v.atom | none => .values []
   let b := w.hand
-  if !(w.held b.floor b.frames).isEmpty then w.close outer last else
+  if !(w.held b.floor b.frames).isEmpty then
+    let (code, w) := w.close outer last
+    -- Nothing comes out of a block that leaves, and nothing gets behind it.
+    if b.last.isSome then (last, w.stop (.code code)) else (code, w)
+  else
   let w := w.back outer
   if w.last.isSome then (last, w) else
   (last, { w with frames := b.frames ++ w.frames, last := b.last, parted := if b.parted = 0 then w.parted else UInt32.ofNat w.vars.size })
+
+/-- Ends a block of which nobody wants a value. -/
+def done (outer : Outer) (loc : Loc) : Writer :=
+  match w.out outer none loc with
+  | (.values [], w) => w
+  | (code, w) => w.push (.run code)
 
 /-- The type `Empty+A`. -/
 def emptyPlus (i : TyId) : TyId × Writer :=

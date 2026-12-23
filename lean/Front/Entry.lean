@@ -2,6 +2,7 @@ import Front.Ask
 import Front.Check.Decl.Items
 import Front.Check.Decl.Tables
 import Front.Check.Scene
+import Front.Check.Project
 import Front.InputDecode
 import Front.OutWire
 import Front.Text
@@ -45,17 +46,29 @@ def part : Item → String
   | .required _ => "classes"
   | _ => "files"
 
+/-- A body by itself, so that a change in one checks no other. What others need to know of it
+(`Summary`) is not worked out yet, and the parts that ask for it say so. -/
+def bodyItem : (i : Item) → i.Source → Option (Answer i)
+  | .body b, t =>
+    let o := Check.Project.body v (Check.Project.names v) b t
+    let missing := o.diags.filterMap fun d => match d.issue, d.at_ with
+      | .internal _, .code p => some (.internal p)
+      | _, _ => none
+    some { ans := o.summary, diags := o.diags, because := missing.take 1 }
+  | _, _ => none
+
 /-- `PETRICHOR_FRONT_ITEM` -/
 def workItem (i : Item) (src : i.Source) : Answer i :=
   match v.header? i src with
   | some (ans, r) =>
     { ans, diags := r.errors.map fun (at_, why) => ofWhy (i.piece src) i.under at_ why, because := r.because }
-  | none => (Check.declItem v i src).getD <|
+  | none => (((Check.declItem v i src).orElse fun _ => Check.valueItem v (Check.Project.names v) i src).orElse fun _ => bodyItem v i src).getD <|
     let (diag, why) := v.unwritten (part i) i.owner
     { ans := (inferInstance : Inhabited i.Ans).default, diags := [diag], because := [why] }
 
 /-- `PETRICHOR_FRONT_FILE`. The file asks for `legal` of each declaration in it: whether a type
-in a header meets its constraints has to be known also where nothing names the declaration. -/
+in a header meets its constraints has to be known also where nothing names the declaration. Its
+bodies are items (`bodyItem`), so the input has none. -/
 def workFile (f : FileInput) : FileOut :=
   let (diag, why) := v.unwritten "files" ⟨f.file, 0⟩
   let faulty := (f.heads.map (·.1)).filter fun d => !v.item (.legal d)
@@ -66,7 +79,7 @@ def workFile (f : FileInput) : FileOut :=
 the declaration `at_`. -/
 def texts (at_ : Option DeclId) (ts : List Types.View) : List (Option String) :=
   match at_ with
-  | none => ts.map fun t => some (v.shown t)
+  | none => ts.map fun t => some (v.shown none t)
   | some d => ts.map fun t => (v.writeAt { decl := d } t.ty).map v.source
 
 /-- The answer and what is said beside it, or none if the input is not what the job

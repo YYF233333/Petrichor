@@ -173,6 +173,23 @@ TEST_CASE("worker: jobs may post and tickets support several waiters past destru
 	CHECK(std::holds_alternative<Done>(child.wait()));
 }
 
+TEST_CASE("worker: whoever waits for a time has the job later all the same") {
+	Worker worker(test_front);
+	if (!started(worker)) {
+		return;
+	}
+	Signal leave;
+	const Ticket ticket = worker.post([&](Bench &) {
+		leave.wait();
+		return Done{};
+	},
+			Urgency::Awaited);
+	CHECK(ticket.wait_for(std::chrono::milliseconds(1)) == nullptr);
+	leave.send();
+	const Ended &result = ticket.wait();
+	CHECK(ticket.wait_for(std::chrono::milliseconds(0)) == &result);
+}
+
 TEST_CASE("worker: drop cannot be overwritten by giving way") {
 	Worker worker(test_front);
 	if (!started(worker)) {

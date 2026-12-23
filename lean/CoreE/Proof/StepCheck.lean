@@ -38,6 +38,13 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {st : State} {σ : Nat → VarId} {vs : List EVar} {q : Prim} {args : List EV} {l : Loc} {as : List Atom}
   {s : CoreK.State} {tr : List Event}
 
+/-- A primitive's precondition reads no slot. -/
+private theorem factOf_reaches {q : Prim} {as : List Atom} {fr : CoreK.Frame} : (factOf q as).reaches fr = true := by
+  refine List.all_eq_true.mpr fun a ha => ?_
+  simp only [factOf, List.toList_toArray, List.mem_map] at ha
+  obtain ⟨b, -, rfl⟩ := ha
+  cases b <;> rfl
+
 private theorem op_prim {ss : List Stmt} {ed : Edge}
     (hi : OpImpl cx ke T W c [] ss ed) (hc : c.ctl = .exec (.prim q) l as) :
     ∃ x rest, ss = .pure x (cx.sig.findTy q.sig.res) (primRef q) as.toArray :: rest ∧
@@ -160,7 +167,7 @@ theorem step_prim_pre :
     simp only [Stmt.dst] at hbound A
     have h1 : tK (kprog cx es) h (s, tr) = ({ s with stack := [fr1] }, tr) := by
       rw [hstep]
-      simp [execStmt, hvars, htest, fr1]
+      simp [execStmt, hvars, show f.reaches fr = true from factOf_reaches, htest, fr1]
     have h2 : tK (kprog cx es) h ({ s with stack := [fr1] }, tr) = ({ s with stack := [fr2] }, tr) := by
       refine check_case (ks := { s with stack := [fr1] }) (fr := fr1) (b := b)
         (dest := if b then dest else err) hr rfl hblk hend hedge ?_ ?_
@@ -177,7 +184,7 @@ theorem step_prim_pre :
           fr2, rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩
         refine { toAgrees := { A with kont := by simpa only [KontOk, hcc, Match.ctx] using A.kont }
                  code := Or.inl ⟨err, herr, himpl⟩
-                 ctl := ⟨rfl, LRel.cons ⟨rfl, (fun _ ht => by cases ht), fun _ hz => by cases hz⟩ LRel.nil⟩
+                 ctl := ⟨rfl, LRel.cons ⟨rfl, (fun _ ht => by cases ht), (fun _ hz => by cases hz), fun _ _ => .inr rfl⟩ LRel.nil⟩
                  wellScoped := by intro _ he; cases he
                  todo := fun _ _ h => by cases h
                  ctlTags := by intro ev hev t ht; simp [Ctl.evs] at hev; subst hev; cases ht }

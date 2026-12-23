@@ -12,6 +12,7 @@
 //
 //     runs PART...            first of all: `parser`, and `lean` and `scenes` with a library
 //     report NAME PATH BEGIN END SEVERITY CODE TEXT       (offsets in bytes)
+//     counts NAME CALLS GIVEN-UP QUESTIONS        what the calls into Lean were
 //     done NAME               after a project, so that a crash shows in which it was
 //
 // One process for all of them, since the engine's classes have to be read only once.
@@ -38,6 +39,9 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
 #endif
 
 namespace base = petrichor::compiler::base;
@@ -146,6 +150,8 @@ private:
 		if (std::holds_alternative<front::Done>(ended)) {
 			ended = solver.saved(saved_files(), go);
 		}
+		const front::Solver::Counts &counts = solver.counts();
+		std::printf("counts\t%s\t%llu calls\t%llu given up\t%llu questions\n", p_project.name.c_str(), static_cast<unsigned long long>(counts.calls), static_cast<unsigned long long>(counts.given_up), static_cast<unsigned long long>(counts.questions));
 		if (!std::holds_alternative<front::Done>(ended)) {
 			const auto *failed = std::get_if<front::Failed>(&ended);
 			base::Diagnostic report;
@@ -173,6 +179,16 @@ private:
 int main(int p_count, char **p_arguments) {
 #ifdef _WIN32
 	_setmode(_fileno(stdout), _O_BINARY);
+	// All cases take 50 MB. A checker that grows without end on one of them then fails that
+	// program, and does not take the memory of the machine.
+	JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+	limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+	limits.ProcessMemoryLimit = size_t{ 2 } << 30;
+	const HANDLE job = CreateJobObjectW(nullptr, nullptr);
+	if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) || !AssignProcessToJobObject(job, GetCurrentProcess())) {
+		std::fprintf(stderr, "no limit on memory could be set\n");
+		return 2;
+	}
 #endif
 	std::ifstream file(p_count > 1 ? p_arguments[1] : "", std::ios::binary);
 	const std::string bytes{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };

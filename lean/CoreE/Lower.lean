@@ -125,6 +125,19 @@ structure JInfo where
   after : List VarId
   deriving Inhabited
 
+/-- What the variables that are only lent rest on (§8.2.3 point 3). -/
+structure Loans where
+  /-- Each of them with the held variable, while which is held it may be used, or the
+  slot that it was read from. One that has ended is not here. -/
+  on : List (VarId × Lender) := []
+  /-- Those whose loan from a slot has ended, where a continuation still names them: an
+  operand that was read before, or what an enclosing merge could carry. -/
+  gone : List VarId := []
+  /-- For each merge block ahead, the variables that slots lent and that do not reach
+  it: `gone` before, or since a way there may end the loan (`Expr.passes`). -/
+  lost : List (BlockId × List VarId) := []
+  deriving Inhabited
+
 structure Cfg where
   ctl : SCtl
   /-- Core-E variable to the atom holding its value. -/
@@ -140,9 +153,7 @@ structure Cfg where
   /-- The variable of the entry's first `Ctx` input, the run's context: a
   `call` passes it on, and the stop self-check reads it. -/
   ctxVar : Option VarId := none
-  /-- Each `Unowned` that `view` took from a held variable, with that variable:
-  it is used only while the variable is held (§8.2.1). -/
-  loans : List (VarId × VarId) := []
+  loans : Loans := {}
   deriving Inhabited
 
 /-! ## Measure -/
@@ -470,9 +481,11 @@ def heldVar (held : List (Nat × VarId)) : Atom → Bool
   | .var x => held.any (·.2 == x)
   | .lit _ => false
 
-/-- What `a` rests on (`Cfg.loans`) is among `held`. -/
+/-- What `a` rests on (`Cfg.loans`) is there: among `held`, or a slot that nobody wrote since. -/
 def backed (c : Cfg) (held : List (Nat × VarId)) : Atom → Bool
-  | .var x => (c.loans.lookup x).all fun z => heldVar held (.var z)
+  | .var x => !c.loans.gone.contains x && match c.loans.on.lookup x with
+    | some (.held z) => heldVar held (.var z)
+    | _ => true
   | .lit _ => true
 
 /-- No operand reads a variable whose type carries a holding after the holding
@@ -489,10 +502,10 @@ def unmoved (cx : LCx) (c : Cfg) (as : List Atom) : GenM Bool := do
 name would not show. -/
 def loose (c : Cfg) (as : List Atom) : Bool :=
   as.all fun
-    | .var x => (c.loans.lookup x).isNone
+    | .var x => (c.loans.on.lookup x).isNone
     | .lit _ => true
 
-def opRef (name : String) (ref : UInt32) : OpRef := { name, args := #[], ref }
+def opRef (name : String) (ref : UInt32) (args : Array TyId := #[]) : OpRef := { name, args, ref }
 
 def primRef (q : Prim) : OpRef := opRef q.name (UInt32.ofNat q.idx)
 
@@ -776,7 +789,7 @@ def openBlock (cx : LCx) (hint : String) (c : Cfg) (extra : List TyId) : GenM Op
   let b ← reserve hint
   let zs ← extra.mapM (fresh "z")
   let tys := (← get).tys
-  let uses := c.carried fun y => cx.sig.owns ((tys[y.toNat]?).getD noRef)
+  let uses := c.carried fun y => cx.sig.owns ((tys[y.toNat]?).getD noRef) || c.loans.gone.contains y
   -- A block on a path to a stop carries the Ctx known to be run(t), and knows it.
   match c.runCtx with
   | some v =>
@@ -794,7 +807,7 @@ context and Σ's `rt.task_plan`, where the entry may run in run(t). Core-E's
 `planOf` reads the same context and family. -/
 def planVar (cx : LCx) (c : Cfg) : Option (VarId × UInt32) :=
   if !cx.c.ctxs.contains .run then none else
-  match cx.sig.storageId? "rt.task_plan", c.ctxVar with
+  match cx.sig.storageId? "rt.task_plan" #[], c.ctxVar with
   | some s, some v => some (v, UInt32.ofNat s)
   | _, _ => none
 
@@ -821,7 +834,7 @@ def planned (cx : LCx) (c : Cfg) (cv : VarId) (s : UInt32) (goCfg : Cfg) (goBody
   let ck ← openBlock cx "chk" { c with runCtx := some cv } [tref]
   let pl ← fresh "plan" pty
   let r ← fresh "r" (sto.content)
-  setBlock ck.block ck.params ck.uses ([.load pl pty (opRef sto.name s) #[.var (ck.payload.headD 0)]],
+  setBlock ck.block ck.params ck.uses ([.load pl pty (opRef sto.name s sto.targs) #[.var (ck.payload.headD 0)]],
     .case (.var pl) #[{ tag := "Empty", binds := #[], target := { block := go.block, args := #[] } },
       { tag := "Full", binds := #[r], target := { block := halt.block, args := #[.var r] } }]) ck.facts
   let i ← fresh "i" intTy
@@ -853,7 +866,8 @@ the error raised where it is false. A check on literals alone that holds is
 left out: Core-K admission knows it. -/
 def opChecks (cx : LCx) (o : Op) (as : List Atom) : List (Fact × String) :=
   let pres : List Pre := match o with
-    | .load s | .swapIn s | .swapOut s => ((cx.sig.storages[s.toNat]?).map Storage.pres).getD []
+    | .load s => ((cx.sig.storages[s.toNat]?).map Storage.pres).getD []
+    | .swapIn s | .swapOut s => ((cx.sig.storages[s.toNat]?).map Storage.writePres).getD []
     | .ask r => ((cx.sig.requests[r.toNat]?).map Request.pres).getD []
     | .direct f => cx.sig.callPresOf (contract cx.p ((cx.p.entries[f.toNat]?).getD default))
     | _ => []
@@ -872,8 +886,8 @@ borrow type, an `Unowned` of it, or a value of the locator class or one of its
 subclasses. -/
 def checkLocators (p : Program) (tys : Array TyId) (f : Fact) : Bool :=
   f.args.all fun
-    | .read name _ args =>
-      match p.storageNamed name with
+    | .read name ts args =>
+      match p.storageNamed name ts with
       | none => false
       | some st =>
         st.access == .read && args.size == st.locators.size &&
@@ -950,9 +964,35 @@ def callArm (cx : LCx) (c : Cfg) (as : List Atom) (ce : Contract) (k : ExitKind)
 /-- `c` with the result of an operation in `x`, holdings `held`. -/
 def retVar (c : Cfg) (x : VarId) (held : List (Nat × VarId)) : Cfg := { c with ctl := .ret [.var x], held }
 
-/-- The held variable that `a` rests on: itself, or the one it was taken from. -/
-def lenderOf (c : Cfg) (a : Atom) : Option VarId :=
-  if heldVar c.held a then some (argVar a) else c.loans.lookup (argVar a)
+/-- The variables that slots lend. -/
+def Loans.slots (l : Loans) : List VarId := l.on.filterMap fun (x, b) => if b == .slot then some x else none
+
+/-- `x` rests on `l`, if on anything. -/
+def Loans.add (ls : Loans) (xs : List VarId) (l : Option Lender) : Loans :=
+  match l with
+  | some l => { ls with on := xs.map (·, l) ++ ls.on }
+  | none => ls
+
+/-- `c` after a step in which others may have run, or which wrote a slot: the loans
+from slots have ended, and the names of what they lent retire. -/
+abbrev Cfg.passed (c : Cfg) : Cfg :=
+  { c with
+    gam := forget c.gam c.loans.slots
+    loans := { c.loans with
+      on := c.loans.on.filter (·.2 != .slot)
+      gone := if c.loans.slots.isEmpty then c.loans.gone else
+        let still := c.sk.flatMap SFrame.vars
+        c.loans.slots.filter still.contains ++ c.loans.gone } }
+
+/-- What a part of `a`, or `a` lent on, rests on: `a` where it is held, else what
+`a` does. -/
+def lenderOf (c : Cfg) (a : Atom) : Option Lender :=
+  if heldVar c.held a then some (.held (argVar a)) else c.loans.on.lookup (argVar a)
+
+/-- `c` with `ps`, the content of a slot of type `t`: where that carries a holding,
+the slot only lends it. -/
+def loadCfg (cx : LCx) (c : Cfg) (t : TyId) (ps : List VarId) : Cfg :=
+  { c with ctl := .ret (ps.map .var), loans := if cx.sig.owns t then c.loans.add ps (some .slot) else c.loans }
 
 /-- After `view(ty)` of `a` into `x`. Where `ty` carries a holding, the
 operand's moves to `x`. An `Unowned` has none and rests on what `a` does. -/
@@ -962,12 +1002,17 @@ def viewCfg (cx : LCx) (c : Cfg) (ty : TyId) (x : VarId) (a : Atom) : Cfg :=
     ctl := .ret [.var x]
     gam := if own then forget c.gam (movedVars c.held [a]) else c.gam
     held := if own then fullHeld c.held x a else c.held
-    loans := if own then c.loans else ((lenderOf c a).map ((x, ·))).toList ++ c.loans }
+    loans := if own then c.loans else c.loans.add [x] (lenderOf c a) }
 
-/-- The payload `ps` of an arm of a `case` on `x`, of types `tys`: what is only
-lent in it rests on what `x` does. -/
-def armLoans (cx : LCx) (c : Cfg) (x : VarId) (tys : List TyId) (ps : List VarId) : List (VarId × VarId) :=
-  ((ps.zip tys).filter (cx.sig.lent ·.2)).flatMap fun (z, _) => (lenderOf c (.var x)).toList.map (z, ·)
+/-- Of the payload `ps` of an arm of a `case`, of types `tys`, what is only lent. It
+rests on what the value of the `case` does. -/
+def armLent (cx : LCx) (tys : List TyId) (ps : List VarId) : List VarId := ((ps.zip tys).filter (cx.sig.lent ·.2)).map (·.1)
+
+/-- What the contract of the arm's block says of them. -/
+def armBorrows (cx : LCx) (c : Cfg) (x : VarId) (tys : List TyId) (ps : List VarId) : List Loan :=
+  match lenderOf c (.var x) with
+  | some l => (armLent cx tys ps).map ({ var := ·, lender := l })
+  | none => []
 
 /-- What the block of an arm of a `case` on `x` carries besides its payload.
 Where the payload takes over `x`'s holding, `x` is not among it. -/
@@ -982,7 +1027,7 @@ def armCfg (cx : LCx) (c : Cfg) (x : VarId) (whole : Bool) (tys : List TyId) (xs
     (k : List SFrame) (ps : List VarId) : Cfg :=
   { c with ctl := .eval body, sk := k, gam := bindG (forget c.gam (movedVars c.held [.var x])) xs (ps.map .var)
            held := if whole then refineS c.held x (cx.sig.ownArgs ps tys) else c.held
-           loans := armLoans cx c x tys ps ++ c.loans }
+           loans := c.loans.add (armLent cx tys ps) (lenderOf c (.var x)) }
 
 /-- `make` may take what `as`, of types `tys`, hold: each part whose type
 carries a holding has one, and none is given twice. -/
@@ -1002,11 +1047,68 @@ def makeCfg (cx : LCx) (c : Cfg) (ty : TyId) (x : VarId) (as : List Atom) : Cfg 
       | some l => (c.held.filter fun h => h.2 == l || !moved.contains h.2).map fun (n, y) => (n, if y == l then x else y)
       | none => if cx.sig.owns ty then c.held ++ [(c.lvl, x)] else c.held }
 
+/-- Whether `e` can come to an end with a value, and if so, whether all that slots lent
+before it is still lent then: `none` where it only leaves, by a `jump`, a `return` or an
+error. A step that lets others run or writes a slot ends the loans, and so does the
+release at the end of a `scope`. `inner` says that a `scope` of `e`'s surrounds this
+part, and `kept` that what the part gives is not released in `e`. So where a value with
+a holding is made in a `scope` and not given out of it, the loans end. -/
+def Expr.passes (cx : LCx) (inner kept : Bool) : Expr → Option Bool
+  | .atom _ => some true
+  | .values es => Expr.passAll cx inner kept es
+  | .let_ _ a b | .seq a b => do return (← a.passes cx inner (!inner)) && (← b.passes cx inner kept)
+  | .scope _ a => a.passes cx true kept
+  | .op o es _ => do
+    let made (ty : TyId) : Option Bool := do return (← Expr.passAll cx inner kept es) && (kept || !cx.sig.owns ty)
+    match o with
+    | .make ty _ | .full ty | .empty ty | .view ty => made ty
+    | .prim _ | .load _ | .field .. | .borrow => Expr.passAll cx inner (!inner) es
+    | .ask r =>
+      let _ ← Expr.passAll cx inner (!inner) es
+      if (cx.sig.requests[r.toNat]?).any (·.replies.any (·.kind == .normal)) then some false else none
+    | _ => (Expr.passAll cx inner (!inner) es).map fun _ => false
+  | .await a _ | .replace _ a => (a.passes cx inner (!inner)).map fun _ => false
+  | .case a arms => do
+    let a ← a.passes cx inner (!inner)
+    return a && (← Expr.passArms cx inner kept arms)
+  -- A definition of a `join` is entered by a `jump`, before which others may have run.
+  | .join defs a => match Expr.passDefs cx inner kept defs, a.passes cx inner kept with
+    | none, b => b
+    | some _, _ => some false
+  | .jump .. | .ret _ | .fail .. => none
+where
+  Expr.passAll (cx : LCx) (inner kept : Bool) : List Expr → Option Bool
+    | [] => some true
+    | e :: es => do return (← e.passes cx inner kept) && (← Expr.passAll cx inner kept es)
+  /-- Where ways meet, each that comes there has to keep the loans. -/
+  Expr.passArms (cx : LCx) (inner kept : Bool) : List (String × List EVar × Expr) → Option Bool
+    | [] => none
+    | (_, _, e) :: as => match e.passes cx inner kept, Expr.passArms cx inner kept as with
+      | none, b | b, none => b
+      | some a, some b => some (a && b)
+  Expr.passDefs (cx : LCx) (inner kept : Bool) : List (Label × List JParam × Expr) → Option Bool
+    | [] => none
+    | (_, _, e) :: ds => match e.passes cx inner kept, Expr.passDefs cx inner kept ds with
+      | none, b | b, none => b
+      | some a, some b => some (a && b)
+
+/-- The loans of `c` where `e` begins, whose ways meet in block `b`. -/
+@[irreducible] def Cfg.toMeet (cx : LCx) (c : Cfg) (e : Expr) (b : BlockId) : Loans :=
+  let lost := if (e.passes cx false true).getD true then [] else c.loans.slots
+  { c.loans with lost := (b, lost ++ c.loans.gone) :: c.loans.lost }
+
+/-- The variables that do not reach the merge block `b`. -/
+def Loans.lostAt (ls : Loans) (b : BlockId) : List VarId := (ls.lost.lookup b).getD []
+
+/-- The loans `ls` behind the merge block `b`, on the ways to which they were `ways`. -/
+@[irreducible] def Loans.met (ls ways : Loans) (b : BlockId) : Loans :=
+  { ls with on := ls.on.filter (!(ways.lostAt b).contains ·.1), gone := ways.lostAt b }
+
 /-- After a lent `x` was read from `a`: it rests on what `a` does. -/
 def lentCfg (cx : LCx) (c : Cfg) (ty : TyId) (x : VarId) (a : Atom) : Cfg :=
   { c with
     ctl := .ret [.var x]
-    loans := if cx.sig.lent ty then ((lenderOf c a).map ((x, ·))).toList ++ c.loans else c.loans }
+    loans := if cx.sig.lent ty then c.loans.add [x] (lenderOf c a) else c.loans }
 
 def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
   match hc : c.ctl with
@@ -1026,7 +1128,8 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       -- The merge's frame lists all the code after it can read; a path's jump
       -- carries those it still may (`outLive`).
       let ob ← reserve "out"
-      let body ← gen cx { c with ctl := .eval x, sk := [.case arms, .out ob (base.live.map Atom.var)] }
+      let loans := c.toMeet cx (.case x arms) ob
+      let body ← gen cx { c with ctl := .eval x, sk := [.case arms, .out ob (base.live.map Atom.var)], loans }
       match ((← get).outs[ob.toNat]?).join with
       | none => pure ()
       | some r =>
@@ -1034,7 +1137,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         let hs ← r.hide.mapM (fresh "h")
         -- Names of what the arriving paths no longer hold retire.
         let co : Cfg := { base with ctl := .ret (rs.map Atom.var), held := mergeHeld r (r.uses ++ rs ++ hs),
-                                    gam := forget base.gam (base.live.filter (!r.uses.contains ·)) }
+                                    gam := forget base.gam (base.live.filter (!r.uses.contains ·)), loans := base.loans.met loans ob }
         setBlock ob (← typed (rs ++ hs)) r.uses (← gen cx co)
         record ob co
       return body
@@ -1063,6 +1166,9 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       let ob ← reserve "out"
       let live := baseOut.live
       let outF : SFrame := .out ob (live.map Atom.var)
+      let loans := c.toMeet cx (.join defs x) ob
+      -- A definition is entered by a `jump`, before which others may have run.
+      let cd := { c with loans, sk := [outF] }.passed
       let plans ← defs.mapM fun (h, ps, _) => do
         let ys ← ps.mapM fun (y, t, _) => fresh (cx.e.vars[y.toNat]?.getD "p") t
         let modes : List KHold := ps.map fun (_, _, m) =>
@@ -1076,29 +1182,30 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
             | some (_, y) => (l, y)
             | none => (l, v)) ++
           ms.filterMap fun (m, y) => if m == .append then some (c.lvl, y) else none
-        let start : Cfg := { c with ctl := .ret [], gam := gam0, held, sk := [outF] }
+        let start : Cfg := { cd with ctl := .ret [], gam := forget cd.gam (atK.map (·.2)), held, sk := [outF] }
         let b ← reserve s!"{cx.e.labels[h.toNat]?.getD "j"}_"
         let tys : List TyId := ps.map fun (_, t, _) => t
         let gtys := (← get).tys
-        let uses := (start.carried fun y => cx.sig.owns ((gtys[y.toNat]?).getD noRef)).filter fun v => !ys.contains v
+        let uses := (start.carried fun y => cx.sig.owns ((gtys[y.toNat]?).getD noRef) || cd.loans.gone.contains y).filter
+          fun v => !ys.contains v
         let j : JInfo := { label := h, block := b, lvl := c.lvl, entry := c.held, modes := modes, params := tys, uses := uses,
                            after := live }
         return (h, ys, held, j)
       let joins := c.joins ++ plans.map (·.2.2.2)
       for ⟨((_, ps, body), (_, ys, held, j)), hmem⟩ in (defs.zip plans).attach do
-        let ch : Cfg := { c with ctl := .eval body, gam := bindG gam0 (ps.map (·.1)) (ys.map Atom.var), held,
-                                 joins, sk := [outF] }
+        let ch : Cfg := { cd with ctl := .eval body, gam := bindG (forget cd.gam (atK.map (·.2))) (ps.map (·.1)) (ys.map Atom.var),
+                                  held, joins, sk := [outF] }
         have : body.sz ≤ Expr.defsSz defs := Expr.sz_le_defs (List.of_mem_zip hmem).1
         setBlock j.block (← typed ys) j.uses (← gen cx ch)
         record j.block ch
-      let body ← gen cx { c with ctl := .eval x, joins, sk := [outF] }
+      let body ← gen cx { c with ctl := .eval x, joins, sk := [outF], loans }
       match ((← get).outs[ob.toNat]?).join with
       | none => pure ()
       | some r =>
         let rs ← r.tys.mapM (fresh "r")
         let hs ← r.hide.mapM (fresh "h")
         let co : Cfg := { baseOut with ctl := .ret (rs.map Atom.var), held := mergeHeld r (r.uses ++ rs ++ hs),
-                                       gam := forget baseOut.gam (live.filter (!r.uses.contains ·)) }
+                                       gam := forget baseOut.gam (live.filter (!r.uses.contains ·)), loans := baseOut.loans.met loans ob }
         setBlock ob (← typed (rs ++ hs)) r.uses (← gen cx co)
         record ob co
       return body
@@ -1132,7 +1239,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         let vs := done ++ [a]
         -- A following seq discards the tuple without reading any of its operands.
         need (← unmoved cx c (if k matches .seq _ :: _ then [] else vs))
-          "an operand is used after its holding moved"
+          "an operand is used after its holding moved or its loan ended"
         gen cx { c with ctl := .ret vs, sk := k }
       | _, _ => arityErr
     | .let_ xs b :: k => do
@@ -1146,7 +1253,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       match as, rest with
       | [a], x :: xs => gen cx { c with ctl := .eval x, sk := .op o l (done ++ [a]) xs :: k }
       | [a], [] => do
-        need (← unmoved cx c (done ++ [a])) "an operand is used after its holding moved"
+        need (← unmoved cx c (done ++ [a])) "an operand is used after its holding moved or its loan ended"
         gen cx { c with ctl := .exec o l (done ++ [a]), sk := k }
       | _, _ => arityErr
     | .await l :: k =>
@@ -1170,7 +1277,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
           need (!tys.contains noRef) "case: the borrow of a part is not declared"
           need (xs.length == tys.length) "case arm binds another number of values"
           let ob ← openBlock cx tag (armOpen c x whole k) tys
-          let ob := { ob with borrows := (armLoans cx c x tys ob.payload).map fun (z, y) => { var := z, lender := .held y } }
+          let ob := { ob with borrows := armBorrows cx c x tys ob.payload }
           let cb := armCfg cx c x whole tys xs body k ob.payload
           have : body.sz ≤ Expr.armsSz arms := Expr.sz_le_arms hmem
           fill ob cb (← gen cx cb)
@@ -1217,7 +1324,8 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     | .out b live0 :: _ => do
       need (loose c as) "a result rests on a holding, which it would not show where the paths merge"
       let tys := (← get).tys
-      let live := outLive (fun y => cx.sig.owns ((tys[y.toNat]?).getD noRef)) c.held live0
+      -- What does not reach the merge is never held, so it stays behind like what moved.
+      let live := outLive (fun y => cx.sig.owns ((tys[y.toNat]?).getD noRef) || (c.loans.lostAt b).contains y) c.held live0
       -- Holdings on values no name reaches after the merge go along as extra arguments.
       let hidden := (c.held.map (·.2)).filter fun x => !live.contains (.var x) && !as.contains (.var x)
       let args := as ++ hidden.map Atom.var
@@ -1258,23 +1366,24 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
   | .exec (.load s) l as => do
     let some sto := cx.sig.storages[s.toNat]? | throw "no storage"
     needArgs cx as sto.locators.toList (List.range sto.locators.size) s!"load {sto.name}" (slot := true)
-    need (!cx.sig.owns sto.content) s!"load {sto.name}: a content that carries a holding is read as a borrow, outside the subset"
     let some k := sto.empty | throw s!"load {sto.name}: Σ③ names no error for an Empty slot"
     let ⟨r, _hq⟩ ← raiser cx k
-    let rt := slotTy cx.sig s
+    let rt := loadTy cx.sig s
     need (rt != noRef) "Empty+ of the slot content is not declared"
     let x ← fresh "t" rt
     -- `Full` goes on with the content; `Empty` is the family's error at the op's site.
-    let got ← openBlock cx "got" c [sto.content]
-    fill got { c with ctl := .ret (got.payload.map Atom.var) } (← gen cx { c with ctl := .ret (got.payload.map Atom.var) })
+    let ct := cx.sig.lentTy sto.content
+    let got ← openBlock cx "got" c [ct]
+    let got := { got with borrows := if cx.sig.owns sto.content then got.payload.map ({ var := ·, lender := .slot }) else [] }
+    fill got (loadCfg cx c sto.content got.payload) (← gen cx (loadCfg cx c sto.content got.payload))
     let bad ← openBlock cx "bad" c []
     fill bad { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
-    let z ← fresh "o" sto.content
+    let z ← fresh "o" ct
     let bads ← (← raisers cx (opChecks cx (.load s) as)).mapM fun ⟨(f, r), _hq⟩ => do
       let bad ← openBlock cx "bad" c []
       fill bad { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
       pure (f, bad.block)
-    wrapChecks cx c bads [] ([.load x rt (opRef sto.name s) as.toArray],
+    wrapChecks cx c bads [] ([.load x rt (opRef sto.name s sto.targs) as.toArray],
       .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := bad.block, args := #[] } },
         { tag := "Full", binds := #[z], target := { block := got.block, args := #[.var z] } }])
   | .exec (.view ty) _ as => do
@@ -1336,7 +1445,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     for (a, t) in as.zip ce.inputs.toList do
       if cx.sig.isBorrow t && heldVar c.held a then
         need (heldVar held a) s!"direct {ke.name} lends a value it also takes"
-    let c1 : Cfg := { c with ctl := .ret [], held, gam := forget c.gam (movedVars c.held (picks as.toArray take)) }
+    let c1 : Cfg := { c.passed with ctl := .ret [], held, gam := forget c.passed.gam (movedVars c.held (picks as.toArray take)) }
     -- A sync context never stops: a caller that runs only in sync(i) takes no stop arm.
     let exits := ce.exits.toList.filter fun x => x.kind != .stop || cx.c.ctxs.contains .run
     let arms ← exits.mapM fun x => do
@@ -1379,8 +1488,8 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     need (!own || heldVar c.held new) "storing into an owning slot needs a held value"
     let x ← fresh "old" rt
     let held := if own then (c.held.filter (·.2 != match new with | .var y => y | _ => 0)) ++ [(c.lvl, x)] else c.held
-    emitStmt cx c l (opChecks cx (.swapIn s) as) (.swap x rt (opRef sto.name s) as.dropLast.toArray (some new))
-      (gen cx (retVar { c with gam := forget c.gam (movedVars c.held [new]) } x held)) fun r _hq =>
+    emitStmt cx c l (opChecks cx (.swapIn s) as) (.swap x rt (opRef sto.name s sto.targs) as.dropLast.toArray (some new))
+      (gen cx (retVar { c.passed with gam := forget c.passed.gam (movedVars c.held [new]) } x held)) fun r _hq =>
       gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
   | .exec (.swapOut s) l as => do
     let some sto := cx.sig.storages[s.toNat]? | throw "no storage"
@@ -1390,8 +1499,8 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     need (rt != noRef) "Empty+ of the slot content is not declared"
     let x ← fresh "old" rt
     let held := if cx.sig.owns sto.content then c.held ++ [(c.lvl, x)] else c.held
-    emitStmt cx c l (opChecks cx (.swapOut s) as) (.swap x rt (opRef sto.name s) as.toArray none)
-      (gen cx (retVar c x held)) fun r _hq =>
+    emitStmt cx c l (opChecks cx (.swapOut s) as) (.swap x rt (opRef sto.name s sto.targs) as.toArray none)
+      (gen cx (retVar c.passed x held)) fun r _hq =>
       gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
   | .exec (.ask r) l as => do
     let some rq := cx.sig.requests[r.toNat]? | throw "no request"
@@ -1402,7 +1511,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       let a := as.getD j.toNat (.lit .none)
       !heldVar c.held a || heldVar held a) s!"{rq.name} lends a value it also takes"
     need ((rq.replies.toList.filter (·.kind == .normal)).length ≤ 1) s!"{rq.name} has more than one normal reply"
-    let c1 : Cfg := { c with ctl := .ret [], held, gam := forget c.gam (movedVars c.held (picks as.toArray rq.take)) }
+    let c1 : Cfg := { c.passed with ctl := .ret [], held, gam := forget c.passed.gam (movedVars c.held (picks as.toArray rq.take)) }
     let arms ← rq.replies.toList.mapM fun y => do
       let tys := y.payload.toList
       let zs ← tys.mapM (fresh "y")
@@ -1424,7 +1533,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
           fill ob ce (← gen cx ce)
           pure ob.block
       return ({ tag := y.tag, binds := zs.toArray, target := { block := target, args := (zs.map Atom.var).toArray } } : Arm)
-    let run : List Stmt × Edge := ([], .ask (opRef rq.name r) as.toArray l arms.toArray)
+    let run : List Stmt × Edge := ([], .ask (opRef rq.name r rq.targs) as.toArray l arms.toArray)
     if _h0 : cx.quiet r = true then return run else
     let bads ← (← raisers cx (opChecks cx (.ask r) as)).mapM fun ⟨(f, r'), _hq⟩ => do
       let bad ← openBlock cx "bad" c []
@@ -1438,7 +1547,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     need (reasonTy cx != noRef) "the stop exit needs Reason"
     let .var q := t | throw "await on a literal"
     let .ticket rt := cx.sig.kindOf (← varTyG q) | throw "await needs a Ticket[B]"
-    let c1 : Cfg := { c with ctl := .ret [] }
+    let c1 : Cfg := { c.passed with ctl := .ret [] }
     let ok ← openBlock cx "woke" c1 [rt]
     let co : Cfg := { c1 with ctl := .ret (ok.payload.map Atom.var) }
     -- A wait that resumes is checked for a planned stop, as is one about to
@@ -1446,7 +1555,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     match planVar cx co with
     | some (cv, s) => fill ok { co with ctl := .plan cv s (.ret (ok.payload.map Atom.var)) } (← gen cx { co with ctl := .plan cv s (.ret (ok.payload.map Atom.var)) })
     | none => fill ok co (← gen cx co)
-    let eb := exitBy cx c .stop [] c.held
+    let eb := exitBy cx c.passed .stop [] c.held
     let st ← openBlock cx "stopped" eb [reasonTy cx]
     let ce := exitBy cx eb .stop (st.payload.map Atom.var) eb.held
     fill st ce (← gen cx ce)
@@ -1502,7 +1611,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let some rq := cx.sig.requests[rel.toNat]? | throw "no release request"
     let some y := rq.replies[0]? | throw "the release request has no reply"
     -- A released value's names retire with its holding.
-    let nb : Cfg := { c with ctl := .clean todo next, held := c.held.filter (·.2 != x), gam := forget c.gam [x] }
+    let nb : Cfg := { c.passed with ctl := .clean todo next, held := c.held.filter (·.2 != x), gam := forget c.passed.gam [x] }
     let n ← openBlock cx "rel" nb []
     fill n nb (← gen cx nb)
     -- The request takes its class without type arguments, or a base class: a
@@ -1510,7 +1619,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let pt := (rq.params[0]?).getD noRef
     let rel1 (a : VarId) (ty : TyId) : GenM (List Stmt × Edge) := do
       let edge (b : Atom) : Edge :=
-        .ask (opRef rq.name rel) #[b] .none #[{ tag := y.tag, binds := #[], target := { block := n.block, args := #[] } }]
+        .ask (opRef rq.name rel rq.targs) #[b] .none #[{ tag := y.tag, binds := #[], target := { block := n.block, args := #[] } }]
       if ty == pt then return ([], edge (.var a)) else
       let v ← fresh "o" pt
       return ([.pure v pt (opRef "view" noRef) #[.var a]], edge (.var v))
@@ -1528,7 +1637,7 @@ decreasing_by
   all_goals
     simp_wf
     try simp only [Cfg.msr, exitBy_sz, exitBy_sk] at *
-    simp only [Prod.lex_def, jumpCfg, retVar, viewCfg, makeCfg, lentCfg, armCfg, caseBase, SCtl.sz, SCtl.todo, SCtl.rank, SCtl.flag,
+    simp only [Prod.lex_def, jumpCfg, retVar, loadCfg, viewCfg, makeCfg, lentCfg, armCfg, caseBase, SCtl.sz, SCtl.todo, SCtl.rank, SCtl.flag,
       skSz, SFrame.sz, Expr.sz, Expr.szs, hc, List.length_cons, wfParam] at *
     try simp only [_hq, ↓reduceIte] at *
     try simp only [_h0, Bool.false_eq_true, ↓reduceIte] at *

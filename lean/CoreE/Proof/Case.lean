@@ -233,6 +233,26 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {c co : Cfg} {sE : State} {fr : CoreK.Frame} {σ : Nat → VarId} {vs : List EVar}
   {b : BlockId} {live0 as args : List Atom} {ps V : List VarId}
 
+/-- With fewer names it agrees as well. -/
+theorem agree_sub {x : CoreE.Ctx} {gam gam' : Array (Option Atom)} (h : Agree x gam vs)
+    (sub : ∀ (i : Nat) (a : Atom), gam'[i]? = some (some a) → gam[i]? = some (some a)) : Agree x gam' vs :=
+  fun v hv a ha => h v hv a (sub _ a ha)
+
+theorem forget_swap {gam : Array (Option Atom)} {ks ls : List VarId} {i : Nat} {a : Atom}
+    (h : (forget (forget gam ks) ls)[i]? = some (some a)) : (forget gam ls)[i]? = some (some a) := by
+  simp only [forget, Array.getElem?_map, Option.map_eq_some_iff] at h ⊢
+  obtain ⟨_, ⟨b, hb, rfl⟩, h⟩ := h
+  refine ⟨b, hb, ?_⟩
+  cases b with
+  | none => cases h
+  | some b =>
+    cases b with
+    | lit => exact h
+    | var z =>
+      by_cases hz : ks.contains z = true
+      · simp only [hz, ite_true] at h; cases h
+      · simp only [hz, Bool.false_eq_true, ite_false] at h; exact h
+
 theorem agree_forget {x : CoreE.Ctx} {gam : Array (Option Atom)} (h : Agree x gam vs)
     (ks : List VarId) : Agree x (forget gam ks) vs := by
   intro v hv a ha
@@ -404,7 +424,7 @@ theorem plan_cases (A : Agrees cx ke T W eid σ st c fr vs) :
   | none => left; simp [planVar, hcv, planOf, A.noCtx hcv]
   | some cv =>
     obtain ⟨_, k, n, he, hv, hk⟩ := A.runCtx cv hcv
-    cases hslot : cx.p.sigma.storageId? "rt.task_plan" with
+    cases hslot : cx.p.sigma.storageId? "rt.task_plan" #[] with
     | none => left; simp [planVar, LCx.sig, planOf, hslot]
     | some i =>
       cases k with
@@ -880,7 +900,7 @@ theorem arm_lands (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st
 /-- A value that brings no holding, in a variable the frame no longer reads. -/
 theorem VAgree.plain {x : VarId} {v : Value} (hv : evalAtom fr.env (.var x) = some v) (hx : x ∉ c.live) :
     VAgree (Match.ctx σ st c fr) { v } (.var x) := by
-  refine ⟨hv, (fun _ ht => by cases ht), ?_⟩
+  refine ⟨hv, (fun _ ht => by cases ht), ?_, fun _ h => by cases h⟩
   intro z hz held
   cases hz
   obtain ⟨a, ha, he⟩ := List.any_eq_true.mp held

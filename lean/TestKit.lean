@@ -64,9 +64,14 @@ structure RunCase where
 /-- The `RefCounted` object `ref<n>` (`CoreK.showObject`). -/
 def item (n : UInt64) : Value := .obj (0x8000000000000000 ||| n)
 
+/-- A row as an op names it: `value.copy[Item]`. -/
+def rowText (p : Program) (name : String) (targs : Array TyId) : String := name ++ showArgs (showTy p.types) targs
+
+def familyText (p : Program) (s : Storage) : String := rowText p s.name s.targs
+
 def storeOf (p : Program) (xs : List Slot) : Store :=
   xs.foldl (init := {}) fun m ((name, loc), v) =>
-    m.insert (UInt32.ofNat ((p.storages.findIdx? (·.name == name)).getD 0), loc) v
+    m.insert (UInt32.ofNat ((p.storages.findIdx? (familyText p · == name)).getD 0), loc) v
 
 def reply (idx : Nat) (vs : List Value) : Input := .reply idx vs {}
 
@@ -86,11 +91,11 @@ def showStatus : Status → String
 def showEvent (p : Program) : Event → String
   | .load s key got => s!"load {slot s key}={got.show}"
   | .swap s key new old => s!"swap {slot s key}:{(new.map Value.show).getD "Empty"}<-{old.show}"
-  | .ask r args => s!"{(p.requests[r.toNat]?.map (·.name)).getD "?"}({showVs args})"
+  | .ask r args => s!"{(p.requests[r.toNat]?.map fun q => rowText p q.name q.targs).getD "?"}({showVs args})"
   | .park t => s!"await {t.show}"
 where
   slot (s : UInt32) (key : List Value) : String :=
-    s!"{(p.storages[s.toNat]?.map (·.name)).getD "?"}[{showVs key}]"
+    s!"{(p.storages[s.toNat]?.map (familyText p)).getD "?"}[{showVs key}]"
 
 def showRun (p : Program) (st : Status) (tr : List Event) : String :=
   "; ".intercalate (tr.map (showEvent p)) ++ " => " ++ showStatus st
