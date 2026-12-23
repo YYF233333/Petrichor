@@ -89,7 +89,7 @@ def typeOf (t : Ty) : String := quoted (v.shownTy v.near t)
 def declOf (d : DeclId) : String :=
   match (v.decl? d).bind (·.name) with
   | some n => nameOf v n
-  | none => quoted ((v.fact (.path d.file)).splitOn "/").getLast!
+  | none => quoted (((v.fact (.path d.file)).splitOn "/").getLastD "")
 
 /-- The class, interface, struct or enum in which something is declared, by its full name. -/
 def homeOf (d : DeclId) : Option String := ((v.decl? d).bind (·.parent)).map fun p => v.shownDecl v.near p []
@@ -306,7 +306,7 @@ def takenText (v : About) (d : DeclId) (n : NameId) : String :=
     | .decl o =>
       if o == d then none
       else if v.fact (.path o.file) == "" then some s!"The language already has a type {nameOf v n}."
-      else some s!"{quoted ((v.fact (.path o.file)).splitOn "/").getLast!} already has the class_name {nameOf v n}."
+      else some s!"{quoted (((v.fact (.path o.file)).splitOn "/").getLastD "")} already has the class_name {nameOf v n}."
     | .autoload _ => some s!"An autoload already has the name {nameOf v n}."
     | .host _ => some s!"Godot already has a class {nameOf v n}."
     | _ => none
