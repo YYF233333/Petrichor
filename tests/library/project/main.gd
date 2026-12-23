@@ -30,17 +30,19 @@ func ask(name: String, types: Array, args: Array):
 		called += "__set"
 	if not rows.has_method(called):
 		return NOT_YET if name in NEVER_EMPTY else "no method " + called
-	var before := PetExecTest.last_report()
 	var got = rows.callv(called, args)
-	var report := PetExecTest.last_report()
-	if report != before or (got == null and report.ends_with("." + called + ")")):
-		return report.get_slice(": ", 1).get_slice(" ", 0)
-	return [got]
+	var report := PetExecTest.take_report()
+	return report.get_slice(": ", 1).get_slice(" ", 0) if report else [got]
 
 func expect(got, want, what: String) -> void:
 	if typeof(got) != typeof(want) or var_to_str(got) != var_to_str(want):
 		wrong += 1
 		print("  %s: %s, not %s" % [what, var_to_str(got).left(200), var_to_str(want)])
+
+# Whether a call takes the container, which the engine has typed for it: what it
+# holds has to fit the language's type too, but for objects that are gone.
+func enters(type: String, container, takes: bool) -> void:
+	expect(rows.callv(method("value.copy", [type], ""), [container]) != null, takes, "%s takes %s" % [type, container])
 
 func is_(name: String, types: Array, args: Array, want) -> void:
 	var shown := str(args)
@@ -159,6 +161,11 @@ func _initialize() -> void:
 	is_("value.eq_to", ["int", "float"], [9007199254740993, 9007199254740992.0], [false])
 	is_("value.eq_to", ["String", "StringName"], ["a", &"a"], [true])
 	is_("value.eq_to", ["int?", "int"], [1, 1], [true])
+	is_("value.eq_to", ["int?", "Variant"], [1, 1], [true])
+	is_("value.eq_to", ["int?", "Variant"], [null, null], [false])
+	is_("value.eq_to", ["int?", "Variant"], [1, 1.0], [false])
+	is_("value.eq_to", ["Array[Node?]", "Array"], [Array([null], TYPE_OBJECT, &"Node", null), [null]], [true])
+	is_("value.eq", ["Variant"], [[1], [1.0]], [false])
 	is_("value.less", ["int"], [1, 2], [true])
 	is_("value.less", ["float"], [NAN, 1.0], [false])
 	is_("value.less", ["int?"], [null, -5], [true])
@@ -250,7 +257,14 @@ func _initialize() -> void:
 	self_ring.clear()
 	ring_copy.clear()
 	counts()
+	entry()
+	expect(PetExecTest.finds_binding(0), false, "the handle 0")
+	rows = null
+	expect(PetExecTest.finds_binding(0), false, "the handle 0 after a binding has ended")
 	print("%d asked, %d wrong" % [count, wrong])
+	var calls = load("res://calls_test.gd").new()
+	calls.run(self)
+	wrong += calls.wrong + int(not calls.done)
 	wrong += load("res://engine_test.gd").new().run()
 	done = true
 	quit(wrong)
@@ -306,3 +320,26 @@ func counts() -> void:
 	held("variant.as", R, func(o): return [o], 0)
 	held("container.bare", ["Array[RefCounted]"], func(o): return [objects.call([o])], 0)
 	held("text.format", [], func(o): return ["%s", [o]], 0)
+
+func entry() -> void:
+	var alive := Node.new()
+	var gone := Node.new()
+	var nodes: Array[Node] = [alive, gone]
+	var table: Dictionary[Node, int] = {null: 1, alive: 2, gone: 3}
+	gone.free()
+	enters("Array[Node]", nodes, true)
+	enters("Array[Array[Node]]", Array([nodes], TYPE_ARRAY, &"", null), true)
+	enters("Dictionary[Node?, int]", table, true)
+	var other: Dictionary[Node, int] = table.duplicate()
+	expect(other.size(), 2, "the engine's own copy of a table with a key that is gone")
+	is_("value.eq", ["Dictionary[Node?, int]"], [table, table], [true])
+	is_("value.eq", ["Dictionary[Node?, int]"], [table, other], [false])
+	is_("value.freeze", ["Dictionary[Node?, int]"], [table], [other])
+	nodes.append(null)
+	enters("Array[Node]", nodes, false)
+	enters("Array[Node?]", nodes, true)
+	enters("Array[Array[Node]]", Array([nodes], TYPE_ARRAY, &"", null), false)
+	enters("Array[script.Rows.Mode]", Array([1, 2], TYPE_INT, &"", null), true)
+	enters("Array[script.Rows.Mode]", Array([1, 3], TYPE_INT, &"", null), false)
+	enters("Array[Node]", [alive], false)
+	alive.free()

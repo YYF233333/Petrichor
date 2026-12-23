@@ -631,13 +631,7 @@ public:
 				value = lit.as<Lit::Float>().bits;
 				break;
 			case Lit::LOC: {
-				const std::string text = print_loc(image.source, lit.as<Lit::Loc>().l);
-				auto [it, added] = site_index.try_emplace(text, image.sites.size());
-				if (added) {
-					image.sites.push_back(text);
-					image.site_lines.push_back(lines.line(image.source, lit.as<Lit::Loc>().l));
-				}
-				value = it->second;
+				value = site_of(lit.as<Lit::Loc>().l);
 				break;
 			}
 			case Lit::STR:
@@ -657,6 +651,17 @@ public:
 		r_slot = literal(p_entry, value);
 		r_width = 1;
 		return true;
+	}
+
+	// The number of the place (Image::site).
+	uint32_t site_of(const Loc &p_loc) {
+		const std::string text = print_loc(image.source, p_loc);
+		auto [it, added] = site_index.try_emplace(text, image.sites.size());
+		if (added) {
+			image.sites.push_back(text);
+			image.site_lines.push_back(lines.line(image.source, p_loc));
+		}
+		return uint32_t(it->second);
 	}
 
 	// The slot of the frame that holds the number.
@@ -715,7 +720,8 @@ public:
 			end += ops[i + 1];
 		}
 		// Some of a T? that its reference tells is the reference.
-		const bool tells = f.cases.size() > 1 && (f.tagged || p_case.parts.empty());
+		// The number of an enum is its value, also of its only case.
+		const bool tells = f.kind == ValueKind::ENUM || (f.cases.size() > 1 && (f.tagged || p_case.parts.empty()));
 		const Piece tag{ tells ? literal(p_entry, Slot(p_case.value)) : 0, tells ? 1u : 0u };
 		if (end == f.tag) {
 			pieces.push_back(tag);
@@ -1347,6 +1353,8 @@ public:
 				code.push_back(uint32_t(r.replies.size()));
 				const size_t offsets = code.size();
 				code.resize(code.size() + r.replies.size());
+				const auto fault = std::find_if(r.replies.begin(), r.replies.end(), [](const Reply &y) { return y.kind == ReplyKind::FAULT; });
+				emit({ fault == r.replies.end() ? NO_ANSWER : uint32_t(fault - r.replies.begin()), a.loc.kind() == Loc::NONE ? NO_SITE : site_of(a.loc) });
 				for (size_t i = 0; i < r.replies.size(); i++) {
 					const Arm *y = find_arm(a.arms, s(r.replies[i].tag).c_str());
 					if (!y) {

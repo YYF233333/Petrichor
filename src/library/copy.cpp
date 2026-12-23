@@ -53,10 +53,16 @@ struct Copier {
 		// Keys stay frozen in a copy that is not (spec §4.4.4 point 2).
 		Copier frozen{ true, -1, {}, nullptr };
 		Copier &of_keys = freeze ? *this : (keys ? *keys : *(keys = &frozen));
-		const Array names = from.keys();
-		for (int64_t i = 0; i < names.size(); i++) {
-			const Variant key = of_keys.copy(names[i]);
-			Variant value = copy(*static_cast<const Variant *>(gdextension_interface::dictionary_operator_index_const(&from, names[i]._native_ptr())));
+		const Entries entries(from);
+		for (int64_t i = 0; i < entries.size; i++) {
+			const Variant key = of_keys.copy(entries.key(i));
+			if (from.get_typed_key_builtin() == Variant::OBJECT && type_of(key) == Variant::OBJECT && *payload(key) && !gdextension_interface::object_get_instance_from_id(*payload(key))) {
+				// A debug build of the engine puts no object that is gone into a
+				// typed dictionary, so that its duplicate() leaves the entry out
+				// too (core/variant/container_type_validate.cpp:53-64; 6b1d992).
+				continue;
+			}
+			Variant value = copy(entries.value(i));
 			std::swap(*static_cast<Variant *>(gdextension_interface::dictionary_operator_index(&to, key._native_ptr())), value);
 		}
 		if (keys == &frozen) {

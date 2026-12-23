@@ -78,6 +78,11 @@ public:
 	virtual TypeRecords &records();
 };
 
+// The low half of a Fault is the number of its place (Image::site). A request
+// whose host does not know the place leaves this there, and the executor puts
+// that of the request.
+constexpr uint32_t NO_SITE = 0xFFFFFFFF;
+
 struct LoadError {
 	enum Kind {
 		CORRUPT, // The bytes are no artifact of this format, or do not match their hash.
@@ -196,6 +201,13 @@ struct Frame;
 class Thread {
 public:
 	int64_t depth = 0;
+	// The objects that calls between the host and a program borrow as their
+	// receivers now, the innermost first. The host keeps the list.
+	struct Lent {
+		uint64_t object;
+		const Lent *outer;
+	};
+	const Lent *lent = nullptr;
 
 	// The area's top, which `release` returns to after `push`es above it.
 	struct Mark {

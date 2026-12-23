@@ -95,7 +95,7 @@ def marks_in(path, text, encoding, sign, rules):
 
 def written(text):
     """The bytes of a program as a line below its title asks for them, and their encoding."""
-    asked = set(text.splitlines()[1:2])
+    asked = {line for line in text.splitlines() if line.startswith("#> written ")}
     if "#> written with CR LF" in asked:
         return b"\xef\xbb\xbf" + text.replace("\n", "\r\n").encode(), "utf-8"
     encoding = "latin-1" if "#> written in Latin-1" in asked else "utf-8"

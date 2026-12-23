@@ -149,11 +149,14 @@ std::string engine_sigma_line(std::string_view p_class_dot_method, const std::ve
 	RequestLine line;
 	line.name = std::string(ENGINE_CALL.name) + "." + std::string(p_class_dot_method);
 	for (size_t i = 0; i < p_operands.size(); i++) {
-		line.args.push_back(p_operands[i].text);
+		line.args.push_back(p_operands[i].text + (p_operands[i].null ? "?" : ""));
 		if (p_operands[i].held || (p_operands[i].object && ENGINE_CALL.borrow_objects && !p_held_alone)) {
 			line.borrows.push_back(uint32_t(i));
 		}
-		if (!p_operands[i].object) {
+		if (const auto &range = p_operands[i].range) {
+			line.pres.push_back("pre fitsInt(#" + std::to_string(i) + ", " + std::to_string(range->first) + ", " + std::to_string(range->second) + ") else NarrowInt");
+		}
+		if (!p_operands[i].object || p_operands[i].null) {
 			continue;
 		}
 		const std::string_view pre = ENGINE_CALL.object_pre_text;

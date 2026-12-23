@@ -9,6 +9,7 @@
 
 #include <godot_cpp/core/object.hpp>
 
+#include <algorithm>
 #include <array>
 #include <string>
 
@@ -55,14 +56,16 @@ bool give_float(const TypeRecord &, const Slot *p_slots, Variant &r_value) {
 }
 
 bool give_object(const TypeRecord &, const Slot *p_slots, Variant &r_value) {
-	r_value = object_of(p_slots[0]);
-	return true;
+	// None is the empty value, and no object that is gone goes out (spec §6.1.1).
+	Object *object = object_of(p_slots[0]);
+	r_value = object ? Variant(object) : Variant();
+	return object || !p_slots[0];
 }
 
 // The object goes out only while the binding holds (spec §6.1.1).
 bool give_binding(const TypeRecord &, const Slot *p_slots, Variant &r_value) {
 	const bool holds = !p_slots[0] || PetInstance::bound(p_slots[1]);
-	r_value = holds ? Variant(object_of(p_slots[0])) : Variant();
+	r_value = holds && p_slots[0] ? Variant(object_of(p_slots[0])) : Variant();
 	return holds;
 }
 
@@ -101,7 +104,21 @@ bool receive_float(const TypeRecord &, const Variant &p_value, Slot *r_slots) {
 }
 
 // Of the declared class, which engine calls take as given.
+// None of a T?: the empty value or an empty object, but not one that is gone
+// (spec §6.1.1).
+bool receive_none(const TypeRecord &p_type, const Variant &p_value, Slot *r_slots) {
+	const Variant::Type held = library::type_of(p_value);
+	if (p_type.cases.empty() || !(held == Variant::NIL || (held == Variant::OBJECT && !*library::payload(p_value)))) {
+		return false;
+	}
+	std::fill_n(r_slots, p_type.width, Slot(0));
+	return true;
+}
+
 bool receive_object(const TypeRecord &p_type, const Variant &p_value, Slot *r_slots) {
+	if (receive_none(p_type, p_value, r_slots)) {
+		return true;
+	}
 	const Object *o = object_in(p_value);
 	if (!o || !o->is_class(godot_string(class_of(p_type).name))) {
 		return false;
@@ -114,6 +131,9 @@ bool receive_object(const TypeRecord &p_type, const Variant &p_value, Slot *r_sl
 // A reference of a script's class takes the binding the object has now, which
 // must be of that class (spec §6.1.1).
 bool receive_binding(const TypeRecord &p_type, const Variant &p_value, Slot *r_slots) {
+	if (receive_none(p_type, p_value, r_slots)) {
+		return true;
+	}
 	const Object *o = object_in(p_value);
 	const PetInstance *instance = o ? PetInstance::of(o->get_instance_id()) : nullptr;
 	if (!instance || instance->script->cls != class_of(p_type).name) {

@@ -33,7 +33,7 @@
 //   CALLV    fn ok fault stop n (src width)*n
 //            as CALL, by the function in the slot fn: the Ctx comes first, and
 //            what the function has bound goes behind it
-//   ASK      request payload n (slot width)*n m arm_offset*m
+//   ASK      request payload n (slot width)*n m arm_offset*m fault site
 //            one arm per reply of Σ⑤; payload: the slots of the largest reply
 //            arm: pc k (dst width)*k
 //   PARK     ticket resume_pc resume_bind width stop_pc stop_bind type deep_pc

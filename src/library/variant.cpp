@@ -102,9 +102,21 @@ FaultKind rows::container_bare(const Type &, Owned a0, Slot *r0) {
 }
 
 // `v as T` looks at the value alone and converts nothing (spec §6.1.2 point 1).
+// Whether the type that the engine's container has for its items is as much as
+// the language's says: a whole number can be of any enum, and an array of
+// arrays does not tell what is in the inner ones (spec §3.1.3 point 3).
+bool tag_proves(const Type &p_item) {
+	return p_item.kind != exec::ValueKind::ENUM && p_item.kind != exec::ValueKind::ARRAY && p_item.kind != exec::ValueKind::DICTIONARY;
+}
+
 FaultKind rows::variant_as(const Type &T, const Variant &a1, Slot *r0) {
 	std::fill_n(r0, T.width, Slot(0));
-	const bool is = copy_out(T, a1, r0);
+	bool is = true;
+	if (T.kind == exec::ValueKind::ARRAY || T.kind == exec::ValueKind::DICTIONARY) {
+		Slot slots[MAX_NATIVE_WIDTH];
+		is = std::all_of(T.args.begin(), T.args.end(), [](const Type *t) { return tag_proves(*t); }) && lend_item(T, a1, slots) && is_sound(T, slots, false);
+	}
+	is = is && copy_out(T, a1, r0);
 	if (!T.spare) {
 		r0[T.width] = is;
 	}

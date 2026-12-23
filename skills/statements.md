@@ -44,7 +44,7 @@ The spec alone says what the language is. A statement follows it.
 
 - **Tied both ways.** Each definition of a statement names its clause and the fingerprint of the text that it was written from. A clause whose text has changed fails the build until its definitions are confirmed. A clause without a definition stands in a list with the reason. A definition without a clause does not exist.
 - **A change of meaning brings a case that tells the old from the new.** The author of the cases works it out from the new text, not whoever changes the statement. It fails on the old statement. A change of wording leaves the result of every case as it was.
-- **One rule at a time.** For each rule that `tests/cases/index.py` reports as changed, the commit says which cases were worked out anew, or that only the wording changed. Never take all of them without that, also while `--accept` still allows it.
+- **One rule at a time.** `tests/cases/index.py` names the cases of each rule that reads differently. `--accept RULE WHY` takes one rule: WHY says which cases were worked out anew, or that only the wording changed, and stands behind the rule in rules.txt. The commit says the same.
 - **What is behind is listed.** Clauses that the spec has and a statement does not follow yet are printed with every run. The list is empty before a release.
 
 ## What this does not find
