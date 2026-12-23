@@ -44,6 +44,11 @@ func conversions(node: Node) -> void:
 	print(int("1"), float(2), int(3))
 	print(int(Vector2(1, 2)))  #! overload at `(Vector2(1, 2))`
 	print(float(node))  #! overload at `(node)`
+	print(bool("x"))  #! overload at `("x")`
+	print(String(3))  #! overload at `(3)`
+	print(Vector2("(1, 2)"))  #! overload at `("(1, 2)")`
+	print(Color(5))  #! overload at `(5)`
+	print(Color("red"), String(&"a"), NodePath("a/b"), Vector2(Vector2i(1, 2)))
 
 
 #> 3.2.1: `Ok` and `Err` make a result and nothing else
