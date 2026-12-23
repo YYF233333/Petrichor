@@ -248,7 +248,7 @@ def quoted (kind : Kind) (quote : Char) (cs : List Char) : Found Token :=
 
 def isQuote (c : Char) : Bool := c == '"' || c == '\''
 
-/-- [1.3] The longest word that the characters begin with. -/
+/-- [1.3], [1.3.3] The longest word that the characters begin with. -/
 def word (cs : List Char) : Found Token :=
   match cs with
   -- [1.3.2e], [1.3.2h] A prefix touches the quote.

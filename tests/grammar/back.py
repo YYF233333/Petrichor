@@ -215,8 +215,9 @@ def members(n):
         yield f"var x : get = {t}", f"(varDecl x 1:(typeName (typeSegment get)) 2:{s})"
         yield f"var x = {t} : get = f", f"(varDecl x 2:{s} 3:(accessorList (namedAccessor f)))"
         yield f"@ a ( {t} ) var x", f"(varDecl x 0:(list (annotation #128 a {s})))"
-        yield f"@ parent ( {t} )", f"(annotation #128 parent {s})"
+        yield f"@ icon ( {t} )", f"(annotation #128 icon {s})"
     for (t, s), in parts(n - 1, types):
+        yield f"@ parent ( {t} )", f"(annotation #128 parent (typeOperand 0:{s}))"
         yield f"var x : {t}", f"(varDecl x 1:{s})"
         yield f"var x : {t} : get = f", f"(varDecl x 1:{s} 3:(accessorList (namedAccessor f)))"
 
@@ -328,7 +329,7 @@ DECIDED = [
     ("1.2.4a", "the body of a lambda takes the rest of its line", lambda text, tree, one, other: "(lambda" in tree),
     ("1.4.2f5", "one type in brackets that can be a value stays one until names tell",
      lambda text, tree, one, other: (one, other) == ("typeArgsLink", "subscriptLink")),
-    ("1.4.2f1", "type arguments stand behind a name", lambda text, tree, one, other: "(typeArgsLink" in tree and one[:4] == "1.4 "),
+    ("1.4.2f1", "type arguments stand behind a name", lambda text, tree, one, other: "(typeArgsLink" in tree and other == ""),
     ("1.5zb", "what follows a type behind `as` or `is` belongs to it", lambda text, tree, one, other: re.search(r"\(postfixChain \((cast|typeTest)", tree)),
     ("1.4.2d", "only what has a name can be called", lambda text, tree, one, other: one.startswith("1.4.2d")),
     ("1.4.2f3", "a type stands for a value only as that of a function before `.try_from`", lambda text, tree, one, other: "(typeOperand" in tree),

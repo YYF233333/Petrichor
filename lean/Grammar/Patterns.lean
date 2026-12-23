@@ -37,7 +37,7 @@ def constructor (deeper : Deeper) : Read Pattern := placed do
   | .sign "," | .sign ":" | .sign ")" | .sign "]" | .sign "}" | .word "when" => return (.constructor · path parts)
   | _ => refuse "1.6.3" "the pattern goes on"
 
-/-- [1.6], [1.6.1] -/
+/-- [1.6], [1.6.1], [1.3.1c2] -/
 def pattern (deeper : Deeper) : Read Pattern := do
   match ← next with
   | .word "_" => placed do take; return .wildcard

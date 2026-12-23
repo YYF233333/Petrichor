@@ -1,6 +1,8 @@
 import Basis.Convert
 import Basis.EngineTypes
 import Basis.EngineConvert
+import Basis.EngineLexical
+import Basis.EngineRanks
 import Basis.Test
 
 /-

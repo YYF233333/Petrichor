@@ -94,6 +94,12 @@ asked AccessorsInLine : "var x: get: return 1\n" => "refused"
 /-! ## Lambdas -/
 
 asked LambdaToComma : (run ["return [func(): return 1, func(): return 2].size()"]) => "2"
+/-- What the last statement cannot take ends the body as well: the `:` and the `else` of what stands around the lambda. -/
+asked LambdaToColon : (c ∈ [["return {func(): return 1: 2}.size()"], ["return [5 if func(): return 1 else 6].size()"], ["if func(): return 1: return 1"], ["match func(): return 1:", "\t_: return 1"]].zipIdx)
+  (.script (10710 + c.2) (run c.1)) => "1"
+asked LambdaToAccessor : "var x = func(): pass: set = s\nfunc s(v): pass\n" => "compiles"
+/-- But not an operator or a point. -/
+asked LambdaNotBehind : (c ∈ ["pass.x", "pass + 1", "pass if true else 2"].zipIdx) (.script (10720 + c.2) (value ("[func(): " ++ c.1 ++ "]"))) => "refused"
 asked LambdaSemicolon : (run ["return [func(): pass; return 7, 3][0].call()"]) => "7"
 asked LambdaSemicolonLast : (run ["return [func(): pass;, 3].size()"]) => "refused"
 asked LambdaLineInBrackets : (run ["return [func(): return 1", "].size()"]) => "1"
@@ -115,6 +121,8 @@ asked LambdaGoesOn : (c ∈ [["return [func():", "\treturn 1", ".bind(1)].size()
 asked LambdaCallable : (run ["return (func(): return 1).call()"]) => "1"
 asked LambdaSetter : "var x = func():\n\tpass\n: set = s\nfunc s(v): pass\n" => "compiles"
 asked ValueSetter : "var x = 1\n: set = s\nfunc s(v): pass\n" => "refused"
+/-- Without a body it is no value. -/
+asked LambdaNoBody : (c ∈ ["[func()]", "[func() -> int]", "(func())"].zipIdx) (.script (10700 + c.2) (value c.1)) => "refused"
 asked LambdaForms : (run ["var g = func name(a: int, b = 2, ...c) -> int: return a + b", "return g.call(1)"]) => "3"
 
 /-! ## Words -/
@@ -206,6 +214,8 @@ asked BasePath : ("static func f():\n\tvar h := FileAccess.open(\"res://base.gd\
 asked FileAnnotations : (c ∈ ["@tool\n@icon(\"res://a.png\")\n@static_unload\nextends Node\n", "@tool extends Node\n", "@tool()\nextends Node\n"].zipIdx) (.script (10370 + c.2) c.1) => "compiles"
 asked FileAnnotationLate : (c ∈ ["extends Node\n@tool\nvar a = 1\n", "class_name LexicalJ\n@tool\nextends Node\n"].zipIdx) (.script (10380 + c.2) c.1) => "refused"
 asked AbstractFile : (c ∈ ["@abstract\nclass_name LexicalK\n", "@abstract extends Node\n"].zipIdx) (.script (10390 + c.2) c.1) => "compiles"
+/-- Both belong to the method. -/
+asked AbstractTwice : "@abstract @abstract func g()\n" => "refused"
 /-- The class of the file is not the one that is abstract. -/
 asked AbstractInner : "@abstract\n# x\nclass A:\n\tpass\nstatic func f(): return new() != null\nstatic func new_a(): pass\n" => "true"
 asked MemberAnnotationHead : (c ∈ ["@export\nextends Node\n", "@export\nclass_name LexicalL\n"].zipIdx) (.script (10400 + c.2) c.1) => "refused"
