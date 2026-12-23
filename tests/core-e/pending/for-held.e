@@ -10,7 +10,7 @@ request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) 
 request rt.fail.IndexOutOfRange(Site) fails IndexOutOfRange { failed(Fault) fault }
 request rt.fail.ReadOnly(Site) fails ReadOnly { failed(Fault) fault }
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
-request value.copy[script.A.Item](script.A.Item) borrow [0] yields { done(script.A.Item) failed(Fault) fault }
+request value.copy[script.A.Item](script.A.Item) borrow [0] { done(script.A.Item) failed(Fault) fault }
 request value.copy[Array[script.A.Item]](Array[script.A.Item]) borrow [0] { done(Array[script.A.Item]) }
 request rt.release(RefCounted) take [0] yields releases { done() }
 request value.drop[Array[script.A.Item]](Array[script.A.Item]) take [0] yields releases { done() }

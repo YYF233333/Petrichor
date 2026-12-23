@@ -265,7 +265,7 @@ structure Row (ps : List Ty) (r : Ty) where
   keeps and somebody could see go, and the statement has the temporaries to its end
   (§4.3.1). -/
   moves  : Bool := false
-  /-- Others can run before it answers, or it writes a slot: loans end. -/
+  /-- It is a request or a call, or it writes a slot: loans end. -/
   ends   : Bool := false
   /-- Others can run while it still reads its operands. What a slot lends does not last so
   long. -/
@@ -457,6 +457,9 @@ def Val.subject {s : Ty} (N : Names) (v : Val s) (loc : Loc) : W Code := do
 def Val.cases {s t : Ty} (N : Names) {tags : List (String × List Ty)} (_ : Splits N s tags) (v : Val s) (arms : Arms t tags)
     (loc : Loc) : W (Val t) := do
   let i ← N.id t
+  -- The copy of one part ends the loan of the next one, so two of them need the whole.
+  if tags.any fun (_, ps) => (ps.filter N.owns).length ≥ 2 then
+    if let some i := v.x.loan then modify (·.lock i)
   -- If the loan has ended before this, it is a copy that is looked at.
   let e ← v.subject N loc
   let as ← arms.run N loc (← lentNow v.x)

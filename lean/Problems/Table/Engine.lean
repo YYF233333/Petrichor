@@ -1,4 +1,5 @@
 import Problems.Table.Calls
+import CoreE.Text
 
 /-
 Examples for what the project says of the engine's objects (docs/spec 06 §6.2 and §6.6), in a
@@ -27,10 +28,11 @@ open Problems.Table.Walk (Is l int flt str bool intT strT)
 def words : List String :=
   Front.words.toList ++ ["Main", "Enemy", "Boss", "Data", "foe", "other", "label", "f", "g", "parent", "owner", "Node2D", "Sprite2D", "Camera2D",
     "Control", "Label", "Window", "Texture2D", "name", "text", "position", "get_name", "get_text", "get_position", "Game", "Music", "Gone", "x",
-    "Input", "is_action_pressed", "split",
+    "Input", "is_action_pressed", "split", "FileAccess", "open", "try_open", "get_open_error", "get_file_as_string", "try_get_file_as_string",
+    "try_lock", "push_back", "can_instantiate", "is_same_typed", "set_text", "tint", "set_tint",
     -- For Problems/Table/ByName.lean.
     "Hero", "Loose", "hero", "loose", "go", "shy", "hp", "mana", "spot", "hurt", "quiet", "kind", "reflect", "export", "_get", "Tween", "tween",
-    "tween_property", "process_priority", "set_process_priority", "get_process_priority", "has_method", "set_indexed", "data", "n", "z"]
+    "Mode", "Near", "Far", "keys", "Speed", "SLOW", "FAST", "NOPE", "is_typed_key", "tween_property", "process_priority", "set_process_priority", "get_process_priority", "has_method", "set_indexed", "data", "n", "z"]
 def w (s : String) : NameId := .ofNat (words.idxOf s)
 def engine (s : String) : ClassRef := .engine (w s)
 def eng (s : String) : View := .cls (engine s) []
@@ -52,7 +54,7 @@ def decls : List (DeclId × Decl) :=
 def above : List (String × String) :=
   [("Node", "Object"), ("Node2D", "Node"), ("Sprite2D", "Node2D"), ("Camera2D", "Node2D"), ("Control", "Node"), ("Label", "Control"),
    ("Window", "Node"), ("RefCounted", "Object"), ("Resource", "RefCounted"), ("PackedScene", "Resource"), ("Texture2D", "Resource"),
-   ("Script", "Resource"), ("Input", "Object")]
+   ("Script", "Resource"), ("Input", "Object"), ("FileAccess", "RefCounted")]
 def depth : Nat → String → Nat
   | 0, _ => 0
   | k + 1, c => match above.lookup c with | some b => depth k b + 1 | none => 0
@@ -72,13 +74,19 @@ def nodes : List ((UInt32 × String) × Nodes) :=
    ((1, "None"), ⟨[], [11, 12], false⟩),
    ((1, "Dark"), ⟨[], [], true⟩),
    ((1, "HalfDark"), ⟨[], [11], true⟩),
+   -- a.tscn has it and b.tscn cannot be read; and with a third scene, which lacks it.
+   ((1, "Lit"), ⟨[on "Sprite2D"], [], true⟩),
+   ((1, "HalfLit"), ⟨[on "Sprite2D"], [13], true⟩),
+   ((1, "Head/Cam"), ⟨[on "Camera2D"], [], false⟩),
+   ((1, "Foe/Gun"), ⟨[on "Sprite2D"], [12], false⟩),
    ((2, "../Head"), ⟨[on "Sprite2D"], [], false⟩),
    ((2, "Eye"), ⟨[on "Camera2D"], [12], true⟩)]
 
 def files : List (String × Resource) :=
-  [("res://ui/a.tscn", .scene (some (.script ⟨1, 0⟩))), ("res://ui/icon.png", .other (w "Texture2D")), ("res://main.pet", .script (.script ⟨1, 0⟩)),
+  [("res://ui/a.tscn", .scene (some (.script ⟨1, 0⟩))), ("res://ui/icon.png", .other (w "Texture2D") none), ("res://main.pet", .script (.script ⟨1, 0⟩)),
    ("res://dark.tscn", .scene none), ("res://odd.res", .unknown)]
 
+def error : View := .enum_ (.engine none Front.Word.Error) []
 def p (type : View) (default : Option Front.ConstVal := none) : HostParam := { name := 0, type, default }
 def fn (ps : List HostParam) (result : View) : HostMember := .method { params := ps, result }
 def node := eng "Node"
@@ -98,10 +106,20 @@ def members : List ((String × String) × HostMember) :=
    (("Node", "name"), .prop (.builtin .stringName) (some (.builtin .stringName)) (some (w "get_name")) none none none),
    (("Node", "get_name"), fn [] (.builtin .stringName)),
    -- Of a property that the engine reads as something else, and of one whose method is not in the API.
-   (("Label", "text"), .prop strT (some strT) (some (w "get_text")) none none none),
+   (("Label", "text"), .prop strT (some strT) (some (w "get_text")) (some (w "set_text")) none none),
+   (("Label", "set_text"), fn [p strT] .void),
+   (("Label", "tint"), .prop v2 (some v2) none (some (w "set_tint")) (some 4) none),
+   (("Label", "set_tint"), fn [p (.enum_ (.engine none (w "x")) []), p v2] .void),
    (("Label", "get_text"), fn [] (.builtin .stringName)),
    (("Control", "position"), .prop v2 (some v2) (some (w "get_position")) none none none),
+   (("PackedScene", "instantiate"), fn [p intT (some (.int 0))] node),
+   (("PackedScene", "can_instantiate"), fn [] (.builtin .bool)),
    (("Resource", "duplicate"), fn [p (.builtin .bool) (some (.bool false))] (eng "Resource")),
+   (("FileAccess", "open"),
+     .method { params := [p strT], result := .option (eng "FileAccess"), static := true, error := some (w "get_open_error") }),
+   (("FileAccess", "get_file_as_string"),
+     .method { params := [p strT], result := strT, static := true, error := some (w "get_open_error") }),
+   (("FileAccess", "get_open_error"), .method { params := [], result := error, static := true }),
    (("Input", "is_action_pressed"), fn [p (.builtin .stringName), p (.builtin .bool) (some (.bool false))] (.builtin .bool))]
 
 def memberAt : Nat → String → NameId → Option (Option ClassRef × HostMember)
@@ -136,6 +154,10 @@ def fact : (f : Fact) → f.Ans
     if n = w "split" then
       some (none, fn [p strT (some (.string "")), flag, p intT (some (.int 0))] (.builtin .packedStringArray))
     else none
+  | .hostMember (.builtin .bareArray) n =>
+    if n = w "push_back" then some (none, fn [p .variant] .void)
+    else if n = w "is_same_typed" then some (none, fn [p (.builtin .bareArray)] (.builtin .bool))
+    else none
   | .nodes (.script d) path => (nodes.lookup (d.file, path)).getD default
   | .autoloads =>
     [⟨"Game", .script (.script ⟨1, 0⟩), true⟩, ⟨"Music", .scene (some (engine "Node2D")), false⟩, ⟨"Gone", .scene none, true⟩]
@@ -164,7 +186,7 @@ def view : DeclView := ⟨fact, item⟩
 /-- Resources are counted, and nodes are not. -/
 def names : Names :=
   let counted (t : Ty) : Bool := t matches .packedScene _ ||
-    [script 4, eng "Resource", eng "Texture2D", eng "Script", eng "PackedScene"].any (·.ty == t)
+    [script 4, eng "FileAccess", eng "Resource", eng "Texture2D", eng "Script", eng "PackedScene"].any (·.ty == t)
   { Sample.names with
     weight := fun t => if counted t then { owns := true, object := true, seen := true } else Sample.weight t
     field := fun n => words.getD n.toNat "" }
@@ -232,6 +254,11 @@ def other := nm 1 "other"
 -- What could not be read is not missing; a scene that was read, and lacks it, is.
 #guard go (at_ "Dark") = .a node
 #guard go (at_ "HalfDark") = .err [("no_node", 0)]
+-- The type is that of the scenes that could be read, whatever the others have.
+#guard go (at_ "Lit") = .a (eng "Sprite2D")
+#guard go (at_ "Lit") (some (eng "Camera2D")) = .err [("not_testable", 0)]
+#guard files_ (at_ "HalfLit") = (some (eng "Sprite2D"), [13])
+#guard go (f "get_node_or_null" (path "Lit")) = .a (.option (eng "Sprite2D"))
 -- No scene uses the class, or none is known.
 #guard go (at_ "Nowhere") = .a node
 #guard go (.getNode (l 0) none) = .unfit "no type"
@@ -271,6 +298,13 @@ def other := nm 1 "other"
 #guard go (m foe "get_node" (path "Eye")) = .a (eng "Camera2D")
 #guard go (m (nm 1 "label") "get_node" (path "Head")) = .a node
 
+-- From a node at a path that is known, as if it were one path.
+#guard go (m (.getNode (l 1) (some "Head")) "get_node" (path "Cam")) = .a (eng "Camera2D")
+#guard go (m (.paren (l 1) (.getNode (l 3) (some "Head"))) "get_node_or_null" (path "Cam")) = .a (.option (eng "Camera2D"))
+#guard go (m (.getNode (l 1) (some "Foe")) "get_node" (path "Gun")) = .err [("no_node", 20)]
+#guard go (m (.getNode (l 1) (some "Foe")) "get_node" (path "..")) = .a main
+#guard go (m (.getNode (l 1) (some "/root/Music")) "get_node" (path "Cam")) = .a node
+
 /-! ## `@parent`, `@owner` (§6.6.2 point 3) -/
 
 #guard go (at_ "..") = .a node
@@ -309,6 +343,9 @@ def other := nm 1 "other"
 #guard go (f "preload" (path "gone.tscn")) = .err [("no_file", 20)]
 #guard go (f "preload" []) = .err [("arg_count", 9)]
 #guard go (.postfix (l 0) (nm 1 "preload") [call 9 (path "a.tscn"), dot 11 "instantiate", call 12 []]) = .a main
+-- The engine's method of the same name gives a Node. What only the engine has is there too.
+#guard go (.postfix (l 0) (nm 1 "preload") [call 9 (path "../dark.tscn"), dot 11 "instantiate", call 12 []]) = .a node
+#guard go (.postfix (l 0) (nm 1 "preload") [call 9 (path "a.tscn"), dot 11 "can_instantiate", call 12 []]) = .a (.builtin .bool)
 -- From the project, and only when the call runs.
 #guard go (f "load" (path "ui/a.tscn")) = .a (.option (.packedScene main))
 #guard go (f "load" (path "a.tscn")) = .a (.option (eng "Resource"))
@@ -334,5 +371,53 @@ def other := nm 1 "other"
 #guard go (f "find_children" [text 20 "*"]) = .a (.array node)
 #guard go (m (nm 1 "Input") "is_action_pressed" [text 20 "jump"]) = .a (.builtin .bool)
 #guard go (m (.postfix (l 1) (nm 3 "label") [dot 4 "text"]) "split" [text 20 ","]) = .a (.builtin .packedStringArray)
+
+-- `try_`, where the engine says why there is nothing (§6.2 point 3)
+#guard go (m (nm 1 "FileAccess") "open" [text 20 "a"]) = .a (.option (eng "FileAccess"))
+#guard go (m (nm 1 "FileAccess") "try_open" [text 20 "a"]) = .a (.result (eng "FileAccess") error)
+#guard go (m (nm 1 "FileAccess") "try_get_file_as_string" [text 20 "a"]) = .a (.result strT error)
+#guard go (m (nm 1 "FileAccess") "try_open" []) = .err [("arg_count", 10)]
+#guard go (m (nm 1 "FileAccess") "try_get_open_error" []) = .err [("no_member", 2)]
+#guard go (m (nm 1 "FileAccess") "try_lock" []) = .err [("no_member", 2)]
+-- What only the engine says of an array (03 §3.5.2 point 2)
+#guard go (m (.array (l 1) [int 3]) "is_same_typed" [.array (l 20) [int 21]]) = .a (.builtin .bool)
+#guard go (m (.array (l 1) [int 3]) "split" []) = .err [("no_member", 2)]
+
+/-! ### How they are written -/
+
+/-- The row that `label.x = v` asks for, and whether its code keeps the rules. -/
+def writes (x : String) (t : View) : List String :=
+  match memberAt 9 "Label" (w x) with
+  | some (some (.engine k), .prop _ _ _ set index _) =>
+    match (Check.Engine.setter k (w x) t set index).run view {} with
+    | (.ok s, _) =>
+      let code : Vals [s.on, s.type.ty] → W (Val .void) := s.form.run names .none
+      let (program, why) := Sample.written code names (pure [])
+      why.toList ++ ((CoreE.EProgram.print program).splitOn "\n").filterMap fun l =>
+        if (l.splitOn "op[ask ").length == 2 then (l.splitOn "op[ask ")[1]? else none
+    | _ => ["no setter"]
+  | _ => ["no property"]
+
+#guard (writes "text" strT).map (·.endsWith ".set_text](x_1, x_2) @ℓ,") = [true]
+-- One of several that share a method, by its number.
+#guard (writes "tint" v2).map (·.endsWith ".set_tint](x_1, 4, x_2) @ℓ,") = [true]
+-- The setter is not in the API. The label is only lent for it.
+#guard (writes "position" v2).map (fun l => (l.splitOn "](").headD "") = ["variant.of[Vector2]", "object.set"]
+
+/-! ## Texts for names and paths -/
+
+/-- The code of `e` converts a text when it runs. -/
+def converts (e : Expr) (goal : Option View := none) : Bool :=
+  let code : Vals [Rows.receiver names main.ty] → W (Val .void) := fun | .cons self .nil => fun w =>
+    let cx := context view ⟨1, 4⟩ main (some ⟨_, self⟩)
+    (nothing .void, ((cx.valueFor e.id (pure goal) (Walk.expr cx e)).run view { code := w }).code)
+  ((CoreE.EProgram.print (Sample.written code names (pure [])).1).splitOn "text.").length != 1
+
+#guard !converts (m (nm 1 "Input") "is_action_pressed" [text 20 "jump"])
+#guard !converts (f "get_node" [text 20 "Head"])
+#guard !converts (text 0 "a") (some (.option (.builtin .stringName)))
+#guard converts (m (nm 1 "Input") "is_action_pressed" [.postfix (l 20) (nm 21 "label") [dot 22 "text"]])
+#guard go (text 0 "a") (some (.option (.builtin .stringName))) = .a (.option (.builtin .stringName))
+#guard go (text 0 "a") = .a strT
 
 end Problems.Table.Engine

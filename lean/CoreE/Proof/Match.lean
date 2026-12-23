@@ -214,6 +214,9 @@ structure Agrees (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
   tags : ∀ h ∈ sE.held, h.tag < sE.tags
   envTags : ∀ (v : Nat) (ev : EV) (t : Nat), (sE.env[v]?).join = some ev → ev.tag = some t → t < sE.tags
   kontTags : ∀ f ∈ sE.kont, ∀ ev ∈ f.evs, ev.Below sE.tags
+  /-- Both sides know the same of what is only lent to them. -/
+  lent : sE.lent = fr.lent
+  loans : sE.loans = fr.loans
   envSize : fr.env.size = ke.vars.size
   /-- Core-E's environment has a place for every variable of the entry. -/
   envESize : sE.env.size = cx.e.vars.size

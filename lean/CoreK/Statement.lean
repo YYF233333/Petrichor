@@ -2,6 +2,23 @@
 What the soundness of Core-K admission states, apart from its proof
 (`CoreK/Proof/Soundness.lean`): the conditions of a call from outside, and what
 a frame holds when it reaches an `end`.
+
+What it does not state. The semantics goes on where one of these happens, so the
+theorem would not show a mistake that `check` made there:
+- An `Unowned` is used after its object has gone, also one viewed from a value
+  that the frame held and has released.
+- An argument, a stored value or a result is of another type than Σ says. The
+  invariant of the proof has the types of all variables (`EnvOk`).
+- A `park` or an `end stop` runs in `sync(i)`, or a `park` outside a task. A `call`
+  enters a final entry, or one that does not accept the context. An entry gives a
+  `Ctx` as its result.
+- A block uses a variable that its contract does not list. The value is there.
+- A value of a type that contains itself is never released. Nothing in the value
+  is counted, though an executor keeps it in memory of its own.
+
+Two rules of §8.2.3 `check` does not look at either: the order in which holdings
+are released, which the front end writes and theorem 2 keeps, and the check for a
+stop after each step.
 -/
 import CoreK.Semantics
 

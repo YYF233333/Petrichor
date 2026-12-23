@@ -158,7 +158,26 @@ def child : View := .cls (.script ⟨3, 0⟩) []
 def instanceOf (n : Nat) (e t : Expr) : Expr := .postfix (l n) (nm (n + 1) "is_instance_of") [call (n + 2) [arg e, arg t]]
 #guard prog [object, main] (when_ 1 (instanceOf 10 (x 13) (nm 14 "Main")) (set 1 main (x 20))) [20] = (.a main, [some main])
 #guard prog [node, node] (when_ 1 (instanceOf 10 (x 13) (nm 14 "Main"))) = (.err [("not_testable", 14)], [])
-#guard (prog [node, node] (when_ 1 (instanceOf 10 (x 13) (y 14)))).1 = .unwritten ["tests"]
+-- if is_instance_of(x, Array[int]): y = x
+def arrayOf (n : Nat) (t : Expr) : Expr := .postfix (l n) (nm (n + 1) "Array") [.subscript (l (n + 2)) t]
+#guard prog [.variant, .array intT] (when_ 1 (instanceOf 10 (x 13) (arrayOf 14 (nm 18 "int"))) (set 1 (.array intT) (x 20))) [20] =
+  (.a (.array intT), [some (.array intT)])
+#guard prog [.variant, boolT] (when_ 1 (instanceOf 10 (x 13) (arrayOf 14 (nm 18 "nowhere")))) = (.err [("undeclared", 18)], [])
+-- if is_instance_of(x, 4): y = x. A number that stands for a kind shows nothing.
+#guard prog [object, object] (when_ 1 (instanceOf 10 (x 13) (int 14)) (set 1 object (x 20))) [20] = (.a object, [some object])
+#guard prog [object, main] (when_ 1 (instanceOf 10 (x 13) (int 14)) (set 1 main (x 20))) = (.err [("mismatch", 20)], [])
+-- The two ways out, with `not`, `and` and `or`, and as a value.
+#guard prog [object, intT, boolT] (when_ 1 (bin 9 (not_ 8 (instanceOf 10 (x 13) (y 14))) .and (z 15))) = (.a intT, [])
+#guard prog [object, boolT, intT] (set 1 boolT (bin 9 (instanceOf 10 (x 13) (z 14)) .or (instanceOf 16 (x 19) (nm 20 "Main")))) = (.a boolT, [])
+#guard prog [opt object, boolT, intT] (set 1 boolT (instanceOf 10 (x 13) (z 14))) = (.a boolT, [])
+#guard prog [object, boolT] (set 1 boolT (instanceOf 10 (null 13) (int 14))) = (.a boolT, [])
+-- if is_instance_of(20, z) or is_instance_of(x, z), with z: Script
+#guard prog [node, boolT, .cls (.engine Front.Word.Script) []] (when_ 1 (bin 9 (instanceOf 10 (int 13) (z 14)) .or (instanceOf 15 (x 18) (z 19)))) =
+  (.a boolT, [])
+-- What is neither.
+#guard prog [node, node] (when_ 1 (instanceOf 10 (x 13) (y 14))) = (.err [("overload", 12)], [])
+#guard prog [node, node] (when_ 1 (instanceOf 10 (x 13) (nm 14 "nowhere"))) = (.err [("undeclared", 14)], [])
+#guard prog [node, node] (when_ 1 (instanceOf 10 (nm 13 "nowhere") (int 14))) = (.err [("undeclared", 13)], [])
 -- As values.
 #guard prog [node, opt base] (set 1 (opt base) (as_ 10 (x 11) (ty 12 "Base"))) [10] = (.a (opt base), [some (opt base)])
 #guard prog [base, node] (set 1 node (as_ 10 (x 11) (ty 12 "Node"))) [10] = (.a node, [some node])

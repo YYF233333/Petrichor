@@ -213,7 +213,7 @@ theorem split_agrees (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .ret
   have keep : Keeps (Match.ctx σ st c fr) ⟨σ', held', refineS c.held x own, st.env, fr.env⟩ c.live n vs := by
     refine ⟨?_, fun _ _ => rfl, fun u _ ev e t => A.envTags u.toNat ev t e⟩
     intro ev d hV below h
-    refine ⟨h.1, ?_, ?_⟩
+    refine ⟨h.1, ?_, ?_, h.2.3⟩
     · intro t ht hm
       obtain ⟨b, hb, rfl⟩ : ∃ b ∈ held', b.tag = t := by simpa using hm
       rcases src b hb with hb' | hb'
@@ -267,7 +267,7 @@ theorem split_agrees (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .ret
     · exact Nat.lt_of_lt_of_le (A.tags b hb) (Nat.le_add_right _ _)
   · have agree : LRel (VAgree ⟨σ', held', refineS c.held x own, st.env, fr.env⟩ · <| .var ·)
         (partsOf cx.p a n ws tys).1 ps := by
-      refine P.parts.imp fun ev _ y hy h => ⟨h.1, ?_, ?_⟩
+      refine P.parts.imp fun ev _ y hy h => ⟨h.1, ?_, ?_, fun _ h => by cases h⟩
       · intro t ht _
         rcases h.2 with ⟨b, -, e, hb⟩ | ⟨e, -⟩
         · cases e.symm.trans ht; exact congrArg Atom.var hb.symm

@@ -21,7 +21,7 @@ public:
 		std::shared_ptr<const outline::DeclFacts> decls;
 		std::shared_ptr<const names::NameFacts> names;
 		std::shared_ptr<const engine::HostFacts> host;
-		std::shared_ptr<const scene::Scenes> scenes;
+		std::shared_ptr<const scene::SceneFacts> scenes;
 	};
 	ProjectFacts(Parts p_parts, uint64_t p_revision);
 

@@ -48,6 +48,17 @@
 	print(is_instance_of(item, kinds[0]), " ", is_instance_of(item, kinds[1]))
 
 
+#> 3.1.3: TYPE_OBJECT asks for the kind alone, so an empty object is one and null is none
+#> needs Godot
+#> call empty_kind()
+#>   true false false
+@reflect func empty_kind() -> void:
+	var sprite := Sprite2D.new()
+	var empty: Variant = sprite.get("texture")
+	print(is_instance_of(empty, TYPE_OBJECT), " ", is_instance_of(null, TYPE_OBJECT), " ", is_instance_valid(empty))
+	sprite.free()
+
+
 #> 3.1.3 6.1.1: an object that is gone is still an object for `is_instance_of`, and has no number any more
 #> call gone()
 #>   true true true

@@ -18,6 +18,7 @@ func e(x: SHUT) -> void: pass
 func f() -> open: pass
 func g(x: name) -> void: pass
 func h(x: Lock.Key) -> void: pass
+func i(x: Lock.key) -> void: pass
 #---
 extends Node
 

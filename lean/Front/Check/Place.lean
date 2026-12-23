@@ -182,6 +182,7 @@ inductive Into where
   | slot (x k : DeclId) (C t : Ty)
   | setter (x k : DeclId) (C t : Ty)
   | static (x : DeclId) (ensure : Option Ty) (t : Ty)
+  | host (s : Engine.Setter)
   /-- Into the container before the brackets. -/
   | inside (e : Element) (f : Form [e.of, e.key, e.type.ty] .void)
   /-- What stands before is made anew with it. -/
@@ -247,6 +248,8 @@ def into (c : Cx) (g : Seg) (n : UInt32) : Judge St Into := do
   | .decl d args => intoDecl c g n d args
   | .host (.builtin b) x (.prop t ..) => return .part _ _ (Builtin.Host.member b (← .fact (.text x)) t.ty).2
   | .host (.cls _) _ (.prop _ none ..) => refuse c n .readonly
+  | .host (.cls (.engine k)) x (.prop _ (some t) _ set index _) => return .host (← Engine.setter k x t set index)
+  -- Of a script in another language (§7.3.1).
   | .host (.cls _) _ (.prop ..) => Check.unwritten "engine" (c.at_ n)
   | _ => refuse c n .const
 
@@ -392,6 +395,10 @@ def write (c : Cx) (s : St) : List Seg → List Into → Any → W (Option (Loca
       if let some C := ensure then let _ ← (Rows.ensure C c.N).run c.N .nil loc
       if let some v := a.2.checked t then Rows.writeStatic c.N x v loc
       return none
+    | .host p => last fun on => do
+      let ⟨_, on⟩ ← Read.asIs c g.node p.on on
+      let (some on, some v) := (on.checked p.on, a.2.checked p.type.ty) | return
+      let _ ← p.form.run c.N loc (.cons on (.cons v .nil))
     | .inside e f =>
       let some on := on | return none
       let ⟨_, x⟩ ← Read.asIs c g.node e.of on

@@ -424,8 +424,9 @@ abbrev atPath : List Ty := [.builtin .nodePath]
   [(1, .option (.packedScene enemy))]
 
 -- `control.position`, whose setter is not in the API; of what can be null, `null` is None.
-#guard [str, .variant, .option nodeTy, v2].flatMap (fun t => [unfit (Builtin.Host.readByName nodeTy "position" t),
-  unfit (Builtin.Host.writeByName nodeTy "position" t)]) == List.replicate 8 none
+-- Also of an object that is counted, as an `Image`.
+#guard [str, .variant, .option nodeTy, v2].flatMap (fun t => [nodeTy, resource, Builtin.object].flatMap fun c =>
+  [unfit (Builtin.Host.readByName c "position" t), unfit (Builtin.Host.writeByName c "position" t)]) == List.replicate 24 none
 
 -- A copy has the type of what is copied, where the flags keep the script.
 #guard keeps (ofThe Front.Word.Node Front.Word.duplicate [int] nodeTy (wanted enemy)) [1] == [(1, enemy)]

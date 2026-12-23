@@ -158,6 +158,7 @@ var width: int:
 #---
 var width: int:
 	async get: return 1
+	async set(x): pass
 #---
 struct Hit:
 	pub var damage: int

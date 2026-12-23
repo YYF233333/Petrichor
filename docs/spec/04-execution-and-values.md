@@ -121,7 +121,7 @@
 | 值类别 | 值相等（`==`） | 排序（`<`） | 语言字典同键关系 |
 |---|---|---|---|
 | 直接 `int` 与 `float` | 按精确数学值比较（不先把大整数舍入为浮点数，故 `9007199254740993 == 9007199254740992.0` 为 `false`） | 按精确数学值比较（遇 `NaN` 恒 `false`） | 若字典键类型为具体 `int` 或 `float`，实参先按目标键类型做单步赋值转换再判同键 |
-| `Variant` 与原生表示值 | 按选项层对齐后比较原生种类与值（除 `String`/`StringName` 同文相等外不混种：`Variant(1) == Variant(1.0)` 与 `Variant(1.0) == 1` 均为 **`false`**）；裸 `Variant == None` **仅 `NIL` 为 `true`**（种类为 `OBJECT` 且编号为零的空对象载体不等于 `None`/`NIL`） | 动态 `Variant` 不可直接 `<` | **不同种不同键**：`1` 与 `1.0`、以及 `NIL` 与编号为零的空对象载体在 `Dictionary[Variant, V]` 中均为独立键（在共享 `Dictionary[Obj?, V]` 上遇双空键并存报 `ProgramError`，见 §6.1.2）。例外是 `String` 与 `StringName`，同文即同键 |
+| `Variant` 与原生表示值 | 按选项层对齐后比较原生种类与值（除 `String`/`StringName` 同文相等外不混种：`Variant(1) == Variant(1.0)` 与 `Variant(1.0) == 1` 均为 **`false`**）；`NIL` 与编号为零的空对象互等，故裸 `Variant == None` 对两者均为 `true`，如没有贴图时的 `sprite.get("texture") == null`。已释放的对象保留旧编号，不等于 `None` | 动态 `Variant` 不可直接 `<` | **不同种不同键**：`1` 与 `1.0`、以及 `NIL` 与编号为零的空对象载体在 `Dictionary[Variant, V]` 中均为独立键（在共享 `Dictionary[Obj?, V]` 上遇双空键并存报 `ProgramError`，见 §6.1.2）。例外是 `String` 与 `StringName`，同文即同键 |
 | 浮点 `+0.0` 与 `-0.0` | 相等（`true`） | `false` | 同键 |
 | 浮点 `NaN` | **不等于任何值（含自身）**；含 `NaN` 元素的数组 `a == a` 为 `false` | 与任何值比较均为 `false` | **同种浮点类型的 `NaN` 归一为同键**（可正常存入语言字典并查回） |
 | `String` 与 `StringName` | 按 Unicode 码点序列比较，同文相等 | 码点字典序 | 同文同键 |

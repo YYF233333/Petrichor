@@ -3,7 +3,7 @@ type RefCounted = class extends Object
 type script.A.Ammo = class extends RefCounted bound
 storage rt.depth(): int ro
 request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
-request value.copy[script.A.Ammo](script.A.Ammo) borrow [0] yields { done(script.A.Ammo) failed(Fault) fault }
+request value.copy[script.A.Ammo](script.A.Ammo) borrow [0] { done(script.A.Ammo) failed(Fault) fault }
 request value.drop[Object](Object) take [0] yields releases { done() }
 request value.drop[script.A.Ammo?](script.A.Ammo?) take [0] yields releases { done() }
 request object.as[script.A.Ammo](Object) borrow [0] { done(script.A.Ammo?) }

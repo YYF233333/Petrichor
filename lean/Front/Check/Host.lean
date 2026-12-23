@@ -340,11 +340,11 @@ def asDeclared (c m : NameId) (f : HostFunc) : Option Entry :=
     let self : List Ty := if f.static then [] else [.cls (.engine c) []]
     entry self f.params (f.rest.map (·.ty)) f.result.ty (fun _ => some []) (fun rs => call c m rs) (fun Γ f => allAlive Γ f)
 
-/-- `C.try_m(...)` of a method that gives a `T?`: `T`, or the `error` that says why not (§6.2
-point 3). -/
+/-- `C.try_m(...)` of a method that gives nothing when it fails, a `T?` or an empty value: a `T`,
+or the `error` that says why not (§6.2 point 3). -/
 def tried (c m : NameId) (f : HostFunc) (error : Ty) : Option Entry :=
-  match error, f.result.ty with
-  | .enum_ (.engine o n) [], .option t =>
+  match error, (match f.result.ty with | .option t => t | t => t : Ty) with
+  | .enum_ (.engine o n) [], t =>
     let self : List Ty := if f.static then [] else [.cls (.engine c) []]
     let row {ps : List Ty} (ranges : List (Option Front.IntRange)) (N : Names) : Row ps (.result t (.enum_ (.engine o n) [])) :=
       request N (.num (.num `engine.try c.toNat) m.toNat) [] (List.range ps.length) { yields := true, fails := true, tag := "ok" }

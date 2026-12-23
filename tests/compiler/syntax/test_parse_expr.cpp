@@ -22,7 +22,7 @@ using syntax::ParsedFile;
 using syntax::SyntaxTree;
 using syntax::UnaryOp;
 
-const char *const NESTED_TOO_DEEP = "Code nested more than 256 levels deep would overflow the compiler's stack; split it up, as into variables or functions.";
+const char *const NESTED_TOO_DEEP = "This is nested more than 256 levels deep. Move a part of it into a variable or a function.";
 
 std::string repeat(const std::string &p_text, int p_count) {
 	std::string result;
@@ -285,9 +285,9 @@ TEST_CASE("a prefix operator starts any operand and takes what follows as in GDS
 // Spec §2.4, §3.11; the syntax errors of tests/compiler/test_lambdas.cpp:42-53
 // and 121, and the function types the spec writes.
 TEST_CASE("a function type leaves out only its last parameters, never has default values, and may be None only in parentheses") {
-	CHECK(has_message(in_function("var f: func(int = ..., String) = func(a := 0, b := \"\"): pass"), "Only the last parameters of a function type may be left out"));
+	CHECK(has_message(in_function("var f: func(int = ..., String) = func(a := 0, b := \"\"): pass"), "A parameter before this one can be left out"));
 	CHECK(has_message(in_function("var f: func(int = 1) = func(a := 0): pass"), "Expected \"...\", as a function type has no default values"));
-	CHECK(has_message("extends Node\nvar f: func(int)? = null\n", "A function type that may be None is written in parentheses, as (func(int))?."));
+	CHECK(has_message("extends Node\nvar f: func(int)? = null\n", "Write a function type in parentheses before \"?\", as in \"(func(int))?\"."));
 
 	const auto elided = file_of(in_function("var f: func(int, String = ...) = func(a: int, b := \"\"): pass"));
 	CHECK(messages(*elided).empty());
@@ -366,9 +366,9 @@ TEST_CASE("the block of a lambda ends the expression around it, and the next lin
 // last (tests/compiler/test_match.cpp:51-63).
 TEST_CASE("`..` ends an array pattern") {
 	const std::string head = "func f(a: Array[int], d: Dictionary[String, int], h: Dictionary[float, String], p: PackedStringArray, s: String) -> int:\n";
-	CHECK(has_message(head + "\tmatch a:\n\t\t[.., 1]:\n\t\t\tpass\n\treturn 0\n", "`..` ends an array pattern."));
-	CHECK(has_message(head + "\tmatch a:\n\t\tHit(.., damage = 1):\n\t\t\tpass\n\treturn 0\n", "`..` ends a constructor pattern."));
-	CHECK(has_message(head + "\tmatch a:\n\t\tHit(.., ..):\n\t\t\tpass\n\treturn 0\n", "`..` ends a constructor pattern."));
+	CHECK(has_message(head + "\tmatch a:\n\t\t[.., 1]:\n\t\t\tpass\n\treturn 0\n", "\"..\" has to be the last item of the pattern."));
+	CHECK(has_message(head + "\tmatch a:\n\t\tHit(.., damage = 1):\n\t\t\tpass\n\treturn 0\n", "\"..\" has to be the last item of the pattern."));
+	CHECK(has_message(head + "\tmatch a:\n\t\tHit(.., ..):\n\t\t\tpass\n\treturn 0\n", "\"..\" has to be the last item of the pattern."));
 	const auto broken = file_of(head + "\tmatch a:\n\t\tHit[1](x):\n\t\t\tpass\n\treturn 0\n");
 	CHECK(shape(*broken, first_of(*broken, NodeKind::ConstructorPattern)) == "ConstructorPattern(TypeName(TypeSegment(Missing Error)) List(ValuePattern(x)))");
 	const auto valid = file_of(head + "\tmatch a:\n\t\t[1, var x, ..]:\n\t\t\treturn x\n\tmatch d:\n\t\t{\"hp\": var hp, \"mp\"}:\n\t\t\treturn hp\n\tmatch h:\n\t\t{1: var name}:\n\t\t\treturn name.length()\n\treturn 0\n");
@@ -383,7 +383,7 @@ TEST_CASE("a dictionary is written with \":\" or \"=\" after every key, not both
 	CHECK(has_message(in_function("var d: Dictionary[String, int] = {a = 1, \"b\": 2}"), "not both"));
 	CHECK(has_message(in_function("var d: Dictionary[String, int] = {\"b\": 2, a = 1}"), "not both"));
 	for (const char *key : { "1", "&\"a\"", "^\"a\"", "(\"a\")", "a.b" }) {
-		CHECK(has_message(in_function("var d = {" + std::string(key) + " = 2}"), "A key written with \"=\" is a name or a string, as in { key = value }."));
+		CHECK(has_message(in_function("var d = {" + std::string(key) + " = 2}"), "Before \"=\" stands a name or a string, as in \"{ key = value }\". Write \":\" after any other key."));
 	}
 	const std::pair<const char *, const char *> literals[] = {
 		{ "{ A = 1, \"b\" = 2, r'c' = A }", "DictLiteral(NamedEntry(1) NamedEntry(2) NamedEntry(A))" },
@@ -405,7 +405,7 @@ TEST_CASE("a node path after $ or % may have whitespace between its parts") {
 	const auto remainder = expression_of("x%2+7 % A.N");
 	CHECK(messages(*remainder).empty());
 	CHECK(shape(*remainder, root_expression(*remainder)) == "BinaryChain(BinaryChain(x 2) BinaryChain(7 PostfixChain(A .N)))");
-	CHECK(messages(*expression_of("$")) == "1:2: Expected a node path after \"$\", found line break.\n");
+	CHECK(messages(*expression_of("$")) == "1:2: Expected a node path after \"$\", found the end of the line.\n");
 }
 
 // A call takes the place of the name or member it calls, as before
@@ -430,13 +430,13 @@ TEST_CASE("a call follows only a name or a member, in parentheses or not") {
 		CHECK((file->has_errors() ? source + std::string(": ") + messages(*file) : shape(*file, root_expression(*file))) == std::string(tree));
 	}
 	const std::pair<const char *, const char *> not_calls[] = {
-		{ "f()()", "1:4: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
-		{ "a[0](x)", "1:5: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
-		{ "a[b + 1](x)", "1:9: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
-		{ "a[b][c](x)", "1:8: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
-		{ "a[0][1](x)", "1:8: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
-		{ "(f())(x)", "1:6: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
-		{ "(a + b)(x)", "1:8: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
+		{ "f()()", "1:4: A function value is called with \".call(...)\".\n" },
+		{ "a[0](x)", "1:5: A function value is called with \".call(...)\".\n" },
+		{ "a[b + 1](x)", "1:9: A function value is called with \".call(...)\".\n" },
+		{ "a[b][c](x)", "1:8: A function value is called with \".call(...)\".\n" },
+		{ "a[0][1](x)", "1:8: A function value is called with \".call(...)\".\n" },
+		{ "(f())(x)", "1:6: A function value is called with \".call(...)\".\n" },
+		{ "(a + b)(x)", "1:8: A function value is called with \".call(...)\".\n" },
 	};
 	for (const auto &[source, error] : not_calls) {
 		CHECK(source + std::string(": ") + messages(*expression_of(source)) == source + std::string(": ") + error);

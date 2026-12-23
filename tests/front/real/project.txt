@@ -1,4 +1,4 @@
-105 files, 3716 calls, 148 made again
+105 files, 3750 calls, 160 made again
 language/accessor_check.pet:20: misplaced at `async`: A setter or getter cannot be async.
 language/coroutine_check.pet:31: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
 language/coroutine_check.pet:34: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
@@ -30,4 +30,7 @@ language/inherit_child.pet:45: override at `counted`: Parameter 1 of "counted" d
 language/inherit_child.pet:47: override at `layer_hit`: "layer_hit" can return something that the function it overrides or implements does not promise.
 language/inherit_child.pet:49: override at `layer_maker`: "layer_maker" can return something that the function it overrides or implements does not promise.
 language/static_child.pet:11: inherited at `label`: "StaticCheck", which this class extends, already has "label". Choose another name.
-language/values_check.pet:293: no_file at `("gradient.tres")`: There is no file "gradient.tres".
+language/export_base.tscn:9: mismatch at `later`: Expected "ExportCheck.Order", found "Dictionary".
+language/inherit_base.tscn:7: not_by_name at `_entered`: A scene can only connect to a function marked @reflect. Add @reflect to "_entered" in "InheritBase".
+language/inherit_leaf.tscn:4: not_by_name at `Inherited`: The engine finds "_entered" by its name only if it is marked @reflect.
+language/inherit_leaf.tscn:8: not_by_name at `tick`: A scene can only connect a signal marked @reflect. Add @reflect to "tick" in "InheritBase".

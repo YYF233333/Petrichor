@@ -186,10 +186,10 @@ TEST_CASE("a bracket that is never closed is reported at the bracket, once") {
 }
 
 TEST_CASE("a missing comma is reported where it goes") {
-	CHECK(errors_of("func f():\n\tfoo(a b)\n") == Errors{ "2:8: Missing \",\" before this." });
-	CHECK(errors_of("func f():\n\tvar a = [1 2]\n") == Errors{ "2:13: Missing \",\" before this." });
-	CHECK(errors_of("func f(a: int b: int):\n\tpass\n") == Errors{ "1:15: Missing \",\" before this." });
-	CHECK(errors_of("func f():\n\tvar d = {\n\t\t\"a\": 1\n\t\t\"b\": 2,\n\t}\n") == Errors{ "4:3: Missing \",\" before this." });
+	CHECK(errors_of("func f():\n\tfoo(a b)\n") == Errors{ "2:8: Expected \",\", found \"b\"." });
+	CHECK(errors_of("func f():\n\tvar a = [1 2]\n") == Errors{ "2:13: Expected \",\", found \"2\"." });
+	CHECK(errors_of("func f(a: int b: int):\n\tpass\n") == Errors{ "1:15: Expected \",\", found \"b\"." });
+	CHECK(errors_of("func f():\n\tvar d = {\n\t\t\"a\": 1\n\t\t\"b\": 2,\n\t}\n") == Errors{ "4:3: Expected \",\", found \"b\"." });
 }
 
 // What is in brackets that do close keeps their lines, and each line tells its
@@ -200,15 +200,15 @@ TEST_CASE("after an error in brackets the parser goes on after their next comma,
 		CHECK(errors_of(p_text) == p_errors);
 		CHECK(tree_text(NamedParse(p_text), 0) == "File(" + p_tree + ")");
 	};
-	check("func f():\n\tg(a b, pass, c)\n\th()\n", { "2:6: Missing \",\" before this." }, "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink!(a b Missing c))) ExprStmt(PostfixChain(h CallLink))))");
+	check("func f():\n\tg(a b, pass, c)\n\th()\n", { "2:6: Expected \",\", found \"b\"." }, "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink!(a b Missing c))) ExprStmt(PostfixChain(h CallLink))))");
 	check("var x = [\n\t1 pass,\n\t2,\n\t3 pass,\n\t4,\n]\n", { "2:4: Expected \"]\", found \"pass\".", "4:4: Expected \"]\", found \"pass\"." }, "VarDecl:x(Initializer=ArrayLiteral!(1 2 3 4))");
-	check("var x = {\n\t\"a\": [\n\t\t1,\n\t\tsuper \"b\",\n\t],\n\t\"c\": 2,\n}\n", { "4:3: super can only be called, as in super() or super.step()." }, "VarDecl:x(Initializer=DictLiteral(DictEntry(Key=\"a\" Value=ArrayLiteral(1 super \"b\")) DictEntry(Key=\"c\" Value=2)))");
+	check("var x = {\n\t\"a\": [\n\t\t1,\n\t\tsuper \"b\",\n\t],\n\t\"c\": 2,\n}\n", { "4:3: \"super\" can only be called, as in \"super()\" or \"super.step()\"." }, "VarDecl:x(Initializer=DictLiteral(DictEntry(Key=\"a\" Value=ArrayLiteral(1 super \"b\")) DictEntry(Key=\"c\" Value=2)))");
 	check("var x = {, a: 1, , {}: func(, int, , bool)}\nvar y\n", { "1:10: Expected an expression, found \",\"." }, "VarDecl:x(Initializer=DictLiteral(Missing DictEntry(Key=a Value=1) Missing DictEntry(Key=DictLiteral Value=Lambda:-(Params=List(Param:int Param:bool) Body=Missing)))) VarDecl:y");
 	// The lambda after it, and the block and the rest of the line after them.
 	check("func f():\n\tg(a.,\n\t\tfunc():\n\t\t\th())\n", { "2:6: Expected a member name, found \",\"." }, "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink(PostfixChain(a .-) Lambda:-(Params=List Body=Block(ExprStmt(PostfixChain(h CallLink)))))))))");
 	check("func f():\n\tif (a pass).b:\n\t\tc()\n", { "2:8: Expected \")\", found \"pass\"." }, "FuncDecl:f(Params=List Body=Block(IfStmt(IfBranch(Condition=PostfixChain(Paren!(a) .b) Body=Block(ExprStmt(PostfixChain(c CallLink)))))))");
-	check("@export(a b) var x := 1\n@export @onready(1 2) var y := 2\n", { "1:11: Missing \",\" before this.", "2:20: Missing \",\" before this." }, "VarDecl!:x{INFERRED}(Initializer=1) VarDecl:y{INFERRED}(Annotations=List!(Annotation:export) Initializer=2)");
-	check("func f(a: int, 1, b: int) -> int:\n\treturn a\n", { "1:16: Expected a parameter name, found integer." }, "FuncDecl:f(Params=List(Param:a(Type=int) Param!:- Param:b(Type=int)) Return=int Body=Block(ReturnStmt(a)))");
+	check("@export(a b) var x := 1\n@export @onready(1 2) var y := 2\n", { "1:11: Expected \",\", found \"b\".", "2:20: Expected \",\", found \"2\"." }, "VarDecl!:x{INFERRED}(Initializer=1) VarDecl:y{INFERRED}(Annotations=List!(Annotation:export) Initializer=2)");
+	check("func f(a: int, 1, b: int) -> int:\n\treturn a\n", { "1:16: Expected a parameter name, found \"1\"." }, "FuncDecl:f(Params=List(Param:a(Type=int) Param!:- Param:b(Type=int)) Return=int Body=Block(ReturnStmt(a)))");
 }
 
 TEST_CASE("a bracket is not closed by one of another shape that closes another") {
@@ -239,41 +239,41 @@ TEST_CASE("a bracket never closed over thousands of lines is one error and one r
 }
 
 TEST_CASE("a closing bracket that closes none is reported as unmatched") {
-	CHECK(errors_of("func f():\n\tfoo(a, b))\n") == Errors{ "2:11: Unmatched \")\"." });
+	CHECK(errors_of("func f():\n\tfoo(a, b))\n") == Errors{ "2:11: This \")\" closes nothing." });
 }
 
 TEST_CASE("one cause gives one error") {
-	CHECK(errors_of("func f():\n\tif x:\n\t\tpass\n\t  y = 1\n") == Errors{ "4:1: Indentation mixes tabs and spaces." });
-	CHECK(errors_of("func f():\n\tpass\n    pass\n") == Errors{ "3:1: Indentation mixes tabs and spaces." });
-	CHECK(errors_of("func f():\n    if x:\n        pass\n  y = 1\n") == Errors{ "4:1: Indentation does not match any outer block." });
-	CHECK(errors_of("func f():\n\tif x > 0\n\t\tpass\n") == Errors{ "2:10: Expected \":\", found line break." });
-	CHECK(errors_of("func f()\n\tpass\n") == Errors{ "1:9: Expected \":\", found line break." });
+	CHECK(errors_of("func f():\n\tif x:\n\t\tpass\n\t  y = 1\n") == Errors{ "4:1: This file is indented with tabs, and this line has spaces." });
+	CHECK(errors_of("func f():\n\tpass\n    pass\n") == Errors{ "3:1: This file is indented with tabs, and this line has spaces." });
+	CHECK(errors_of("func f():\n    if x:\n        pass\n  y = 1\n") == Errors{ "4:1: The indentation of this line matches no block before it." });
+	CHECK(errors_of("func f():\n\tif x > 0\n\t\tpass\n") == Errors{ "2:10: Expected \":\", found the end of the line." });
+	CHECK(errors_of("func f()\n\tpass\n") == Errors{ "1:9: Expected \":\", found the end of the line." });
 }
 
 TEST_CASE("the lines under what failed keep their statements and report nothing") {
 	const Parsed parsed("@rpc\n\tx = 1\n\ty = 2 3\n");
-	CHECK(errors_of("@rpc\n\tx = 1\n\ty = 2 3\n") == Errors{ "1:2: @rpc applies to functions." });
+	CHECK(errors_of("@rpc\n\tx = 1\n\ty = 2 3\n") == Errors{ "1:2: @rpc is for functions." });
 	const NodeIndex under = parsed.child(parsed.tree().root(), NodeKind::Error, 1);
 	REQUIRE(under != syntax::NO_NODE);
 	CHECK(parsed.kinds(parsed.child(under, NodeKind::Block)) == Kinds{ NodeKind::AssignStmt, NodeKind::AssignStmt, NodeKind::Error });
 }
 
 TEST_CASE("a mistake within a line is reported where it is") {
-	CHECK(errors_of("func f():\n\tx = a +\n\ty = 1\n") == Errors{ "2:9: Expected an expression, found line break." });
+	CHECK(errors_of("func f():\n\tx = a +\n\ty = 1\n") == Errors{ "2:9: Expected an expression, found the end of the line." });
 	// A string goes on to the next lines, as in GDScript (spec §2.2).
 	CHECK(errors_of("func f():\n\tvar s = \"abc\n\ty = 1\n") == Errors{ "2:10: Unterminated string." });
 	CHECK(errors_of("func f():\n\tvar s = \"abc") == Errors{ "2:10: Unterminated string." });
-	CHECK(errors_of("func f():\n\tx = 1\n\t\ty = 2\n") == Errors{ "3:3: Unexpected indentation." });
+	CHECK(errors_of("func f():\n\tx = 1\n\t\ty = 2\n") == Errors{ "3:3: This line is indented deeper, but the one before it begins no block." });
 }
 
 // Spec §2.2: a string that lacks its closing quote goes on through the code
 // after it, up to the next quote, as in GDScript.
 TEST_CASE("a syntax error right after a string that spans lines names the line the string starts on") {
-	CHECK(joined(errors_of("func f():\n\tlabel.text = \"Hello\n\tprint(\"done\")\n")) == "3:9: Expected a line break, found identifier. The string before it starts on line 2.\n3:13: Unterminated string.\n");
-	CHECK(joined(errors_of("func f():\n\tsay(\"Hello\n\tworld\" 2)\n")) == "3:9: Missing \",\" before this. The string before it starts on line 2.\n");
+	CHECK(joined(errors_of("func f():\n\tlabel.text = \"Hello\n\tprint(\"done\")\n")) == "3:9: Expected the end of the line, found \"done\". The string before it starts on line 2.\n3:13: Unterminated string.\n");
+	CHECK(joined(errors_of("func f():\n\tsay(\"Hello\n\tworld\" 2)\n")) == "3:9: Expected \",\", found \"2\". The string before it starts on line 2.\n");
 	// Not where the error does not follow the string, nor after one on a line.
 	CHECK(joined(errors_of("func f():\n\tsay(\"Hello\n\tworld\")\n\tx = = 1\n")) == "4:6: Expected an expression, found \"=\".\n");
-	CHECK(joined(errors_of("func f():\n\tsay(\"Hello world\" 2)\n")) == "2:20: Missing \",\" before this.\n");
+	CHECK(joined(errors_of("func f():\n\tsay(\"Hello world\" 2)\n")) == "2:20: Expected \",\", found \"2\".\n");
 }
 
 // B1 criterion (rewrite plan, "按规范的恢复测试"): a syntax error inside a
@@ -330,19 +330,19 @@ TEST_CASE("a syntax error in a function body stays in the body, and the declarat
 // recovery check).
 TEST_CASE("a value or a call where a match expects a branch, without a colon, is kept as a statement") {
 	const Parsed call("func f():\n\tmatch x:\n\t\t\n\t\t\tnotes.append(\"arm\")\n\tnotes.append(\"after\")\n");
-	CHECK(diagnostic_lines(*call.file) == Errors{ "4:23: Expected \":\", found line break." });
+	CHECK(diagnostic_lines(*call.file) == Errors{ "4:23: Expected \":\", found the end of the line." });
 	const NodeIndex branches = call.tree().slot(call.child(call.body(), NodeKind::MatchStmt), syntax::slot::Match::Branches);
 	REQUIRE(call.kinds(branches) == Kinds{ NodeKind::Error });
 	CHECK(call.kinds(call.child(branches, NodeKind::Error)) == Kinds{ NodeKind::ExprStmt, NodeKind::Block });
 	// The block under it is the old branch's body, its errors reported.
 	const Parsed value("func f():\n\tmatch x:\n\t\tcount\n\t\t\tvar y = = 1\n");
-	CHECK(diagnostic_lines(*value.file) == Errors{ "3:8: Expected \":\", found line break.", "4:12: Expected an expression, found \"=\"." });
+	CHECK(diagnostic_lines(*value.file) == Errors{ "3:8: Expected \":\", found the end of the line.", "4:12: Expected an expression, found \"=\"." });
 	const NodeIndex kept = value.child(value.tree().slot(value.child(value.body(), NodeKind::MatchStmt), syntax::slot::Match::Branches), NodeKind::Error);
 	REQUIRE(value.kinds(kept) == Kinds{ NodeKind::ExprStmt, NodeKind::Block });
 	CHECK(value.kinds(value.child(kept, NodeKind::Block)) == Kinds{ NodeKind::VarDecl });
 	// A pattern that is no value stays a pattern of its branch.
 	const Parsed bind("func f():\n\tmatch x:\n\t\tSome(var y)\n\t\t\tpass\n");
-	CHECK(diagnostic_lines(*bind.file) == Errors{ "3:14: Expected \":\", found line break." });
+	CHECK(diagnostic_lines(*bind.file) == Errors{ "3:14: Expected \":\", found the end of the line." });
 	const NodeIndex branch = bind.tree().slot(bind.child(bind.body(), NodeKind::MatchStmt), syntax::slot::Match::Branches);
 	CHECK(bind.kinds(branch) == Kinds{ NodeKind::MatchBranch });
 }
@@ -357,7 +357,7 @@ TEST_CASE("a value or a call where a match expects a branch, without a colon, is
 // sources are those two cuts, made small.
 TEST_CASE("a branch begun where a failed line left its line break has one pattern, a Missing one") {
 	const Parsed parsed("func f():\n\tmatch x:\n\t\t1: a b\n\t\t2:\n\t\t\tpass\n");
-	CHECK(diagnostic_lines(*parsed.file) == Errors{ "3:8: Expected a line break, found identifier." });
+	CHECK(diagnostic_lines(*parsed.file) == Errors{ "3:8: Expected the end of the line, found \"b\"." });
 	const NodeIndex branches = parsed.tree().slot(parsed.child(parsed.body(), NodeKind::MatchStmt), syntax::slot::Match::Branches);
 	REQUIRE(parsed.kinds(branches) == Kinds{ NodeKind::MatchBranch, NodeKind::MatchBranch, NodeKind::MatchBranch });
 	CHECK(parsed.kinds(parsed.child(branches, NodeKind::MatchBranch, 1)) == Kinds{ NodeKind::Missing, NodeKind::Block });

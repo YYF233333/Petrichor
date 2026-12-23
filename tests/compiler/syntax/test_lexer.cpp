@@ -276,11 +276,11 @@ TEST_CASE("an escape that is unknown or no code point is an error") {
 		}
 		return result;
 	};
-	CHECK(messages("\"\\q\"") == std::vector<std::string>{ "Unknown escape sequence." });
-	CHECK(messages("\"\\u00g0\"") == std::vector<std::string>{ "This escape has 4 hexadecimal digits, not 2." });
-	CHECK(messages("\"\\uD83D\"") == std::vector<std::string>{ "Invalid Unicode code point in escape sequence." });
-	CHECK(messages("\"\\uDE00\\uD83D\"") == std::vector<std::string>{ "Invalid Unicode code point in escape sequence.", "Invalid Unicode code point in escape sequence." });
-	CHECK(messages("\"\\U110000\"") == std::vector<std::string>{ "Invalid Unicode code point in escape sequence." });
+	CHECK(messages("\"\\q\"") == std::vector<std::string>{ "There is no escape \"\\q\". For a backslash write \"\\\\\"." });
+	CHECK(messages("\"\\u00g0\"") == std::vector<std::string>{ "\"\\u\" needs 4 hexadecimal digits, not 2." });
+	CHECK(messages("\"\\uD83D\"") == std::vector<std::string>{ "\"\\uD83D\" is not a character." });
+	CHECK(messages("\"\\uDE00\\uD83D\"") == std::vector<std::string>{ "\"\\uDE00\" is not a character.", "\"\\uD83D\" is not a character." });
+	CHECK(messages("\"\\U110000\"") == std::vector<std::string>{ "\"\\U110000\" is not a character." });
 }
 
 // modules/gdscript/gdscript_tokenizer.cpp:911-928, 1421-1423.
@@ -416,7 +416,7 @@ TEST_CASE("a closing bracket pairs with the last one open of its shape, or else 
 		CHECK(pairs == each.pairs);
 		std::vector<uint32_t> unmatched;
 		for (const base::Diagnostic &error : lexed.diagnostics) {
-			CHECK(error.message.substr(0, 9) == "Unmatched");
+			CHECK(error.message.find("closes nothing.") != std::string::npos);
 			CHECK(has_token(lexed.tokens, TokenKind::Invalid, error.location.span.begin));
 			unmatched.push_back(error.location.span.begin);
 		}

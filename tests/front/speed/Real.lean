@@ -295,13 +295,13 @@ def pad (n : Nat) (k : Nat) : String := let t := toString n; "".pushn ' ' (k - t
 def shown (v : DeclView) (d : Diag) : String :=
   let at_ : Out.Place := match d.at_ with | .code p => p | _ => default
   let args : String := match d.issue with
-    | .mismatch a b => s!"{v.shownTy a} for {v.shownTy b}"
-    | .noMember n t => s!"{v.fact (.text n)} of {(t.map v.shownTy).getD "-"}"
+    | .mismatch a b => s!"{v.shownTy none a} for {v.shownTy none b}"
+    | .noMember n t => s!"{v.fact (.text n)} of {(t.map (v.shownTy none)).getD "-"}"
     | .undeclared n | .notPub n => v.fact (.text n)
-    | .overload ts _ => s!"{ts.map v.shownTy}"
+    | .overload ts _ => s!"{ts.map (v.shownTy none)}"
     | .argCount a b c => s!"{a} to {b}, got {c}"
-    | .noOperator _ a b => s!"{v.shownTy a}, {v.shownTy b}"
-    | .noUnary _ a | .notIterable a => v.shownTy a
+    | .noOperator _ a b => s!"{v.shownTy none a}, {v.shownTy none b}"
+    | .noUnary _ a | .notIterable a => v.shownTy none a
     | _ => ""
   let (of_, role) : String × String := match at_.piece with
     | .body b => (nameOf v b.owner, (reprStr b.role).replace "CoreK.Role." "")

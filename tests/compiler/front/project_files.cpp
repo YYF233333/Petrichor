@@ -1,10 +1,14 @@
 #include "front/project_files.h"
 
+#include "compiler/syntax/tree_wire.h"
 #include "front/engine_table.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <set>
+#include <sstream>
 
 namespace petrichor::tests {
 
@@ -57,7 +61,11 @@ std::string type_in(const std::string &p_text) {
 }
 
 // The two sections of project.godot that the front end asks about.
-snapshot::ProjectSettings settings_of(const std::string &p_text, base::ProjectTables &r_tables) {
+snapshot::ProjectSettings settings_of(const std::string &p_text, const std::map<std::string, std::string> &p_uids, base::ProjectTables &r_tables) {
+	const auto file = [&](const std::string &p_path) {
+		const auto uid = p_uids.find(p_path);
+		return r_tables.paths.intern(uid == p_uids.end() ? p_path : uid->second);
+	};
 	snapshot::ProjectSettings settings;
 	std::string section;
 	for (size_t at = 0; at < p_text.size();) {
@@ -71,11 +79,11 @@ snapshot::ProjectSettings settings_of(const std::string &p_text, base::ProjectTa
 			const std::string key = line.substr(0, equals);
 			std::string value = line.substr(equals + 2, line.rfind('"') - equals - 2);
 			if (section == "application" && key == "run/main_scene") {
-				settings.main_scene = r_tables.paths.intern(value);
+				settings.main_scene = file(value);
 			} else if (section == "autoload") {
 				const bool singleton = value[0] == '*';
 				value = value.substr(singleton);
-				settings.autoloads.push_back({ r_tables.names.intern(key), r_tables.paths.intern(value), singleton, extension_of(value) == ".tscn" });
+				settings.autoloads.push_back({ r_tables.names.intern(key), file(value), singleton, extension_of(value) == ".tscn" });
 			}
 		}
 	}
@@ -103,13 +111,74 @@ FileBytes files_in(const std::filesystem::path &p_folder) {
 		const std::string path = entry.path().lexically_relative(p_folder).generic_string();
 		const auto kind = KINDS.find(extension_of(path));
 		wire::Bytes bytes;
-		if (path == "project.godot" || (kind != KINDS.end() && (kind->second.first == FileKind::Script || kind->second.first == FileKind::TextScene || kind->second.first == FileKind::TextResource))) {
+		if (path == "project.godot" || extension_of(path) == ".uid" || (kind != KINDS.end() && (kind->second.first == FileKind::Script || kind->second.first == FileKind::TextScene || kind->second.first == FileKind::TextResource))) {
 			bytes = file_bytes(entry.path());
 		}
 		files.emplace(path, std::string(bytes.begin(), bytes.end()));
 	}
 	return files;
 }
+
+std::vector<RealProject> real_projects() {
+	const char *named = std::getenv("PETRICHOR_FRONT_PROJECTS");
+	std::vector<RealProject> projects;
+	std::istringstream list(named ? named : "");
+	for (std::string entry; std::getline(list, entry, ';');) {
+		const size_t equals = entry.find('=');
+		const std::filesystem::path scripts = entry.substr(0, equals);
+		RealProject project{ scripts.filename().string(), files_in(scripts) };
+		if (equals != std::string::npos) {
+			const std::filesystem::path original = entry.substr(equals + 1);
+			if (!std::filesystem::exists(original / "project.godot")) {
+				std::fprintf(stderr, "without %s: nobody has fetched %s (git submodule update --init)\n", project.name.c_str(), original.string().c_str());
+				continue;
+			}
+			std::vector<std::string> converted;
+			for (const auto &file : project.files) {
+				if (extension_of(file.first) == ".pet") {
+					converted.push_back(file.first.substr(0, file.first.size() - 4));
+				}
+			}
+			for (auto &[path, bytes] : files_in(original)) {
+				const auto kind = KINDS.find(extension_of(path));
+				if (kind != KINDS.end() && (kind->second.first == FileKind::GDScript || kind->second.first == FileKind::CSharp)) {
+					continue; // Nobody could say here which members they have.
+				}
+				for (const std::string &script : converted) {
+					const std::string old = "res://" + script + ".gd\"";
+					for (size_t at = bytes.find(old); at != std::string::npos; at = bytes.find(old, at)) {
+						bytes.replace(at + old.size() - 4, 3, ".pet");
+					}
+				}
+				project.files[path] = std::move(bytes);
+			}
+		}
+		projects.push_back(std::move(project));
+	}
+	return projects;
+}
+
+namespace {
+
+// By their texts, as `uid://…`.
+std::map<std::string, std::string> uids_in(const FileBytes &p_files) {
+	std::map<std::string, std::string> uids;
+	for (const auto &[path, bytes] : p_files) {
+		const std::string extension = extension_of(path);
+		if (extension == ".uid") {
+			uids[bytes.substr(0, bytes.find_first_of("\r\n"))] = "res://" + path.substr(0, path.size() - 4);
+		} else if (extension == ".tscn" || extension == ".tres") {
+			const std::string header = bytes.substr(0, bytes.find('\n'));
+			const size_t at = header.find(" uid=\"");
+			if (at != std::string::npos) {
+				uids[header.substr(at + 6, header.find('"', at + 6) - at - 6)] = "res://" + path;
+			}
+		}
+	}
+	return uids;
+}
+
+} // namespace
 
 std::shared_ptr<const snapshot::Snapshot> snapshot_of(const FileBytes &p_files, base::ProjectTables &r_tables, ProjectOptions p_options, size_t *r_assumed) {
 	snapshot::SnapshotBuilder builder(r_tables.paths, 1, snapshot::Snapshot::View::Disk, engine_table());
@@ -119,13 +188,26 @@ std::shared_ptr<const snapshot::Snapshot> snapshot_of(const FileBytes &p_files, 
 		file.kind = p_kind;
 		file.text = std::move(p_text);
 		builder.set_resource(file.path, { p_type, "" });
+		if (!file.text && (p_kind == FileKind::TextScene || p_kind == FileKind::BinaryScene || p_kind == FileKind::TextResource || p_kind == FileKind::BinaryResource)) {
+			// Without an engine nothing reads a binary file, or one that is only taken to be there.
+			const auto model = std::make_shared<compiler::scene::SceneModel>();
+			model->key.path = file.path;
+			model->content = file.fingerprint();
+			model->origin = compiler::scene::Origin::Engine;
+			model->diagnostics.push_back({ base::Severity::Error, { file.path, file.fingerprint(), {} }, "Not read.", "", "", {} });
+			builder.set_scene_model(model);
+		}
 		builder.set_file(std::move(file));
 	};
+	const std::map<std::string, std::string> uids = uids_in(p_files);
+	for (const auto &[uid, path] : uids) {
+		builder.set_uid(uid, r_tables.paths.intern(path));
+	}
 	std::set<std::string> named;
 	for (const auto &[name, bytes] : p_files) {
 		const std::string path = "res://" + name;
 		if (name == "project.godot") {
-			builder.set_settings(settings_of(bytes, r_tables));
+			builder.set_settings(settings_of(bytes, uids, r_tables));
 		}
 		const auto kind = KINDS.find(extension_of(path));
 		if (kind == KINDS.end()) {
@@ -161,11 +243,33 @@ ProjectFiles::ProjectFiles(const std::filesystem::path &p_folder, ProjectOptions
 	state_ = std::make_unique<project::State>(project::State::Shared{ tables_.get(), &inputs_ }, snapshot_of(files_in(p_folder), *tables_, p_options, &assumed_), nullptr);
 }
 
-ProjectFiles::ProjectFiles(const FileBytes &p_files, const ProjectFiles *p_before) :
+ProjectFiles::ProjectFiles(const FileBytes &p_files, const ProjectFiles *p_before, ProjectOptions p_options) :
 		tables_(p_before ? p_before->tables_ : std::make_shared<base::ProjectTables>()),
-		state_(std::make_unique<project::State>(project::State::Shared{ tables_.get(), &inputs_ }, snapshot_of(p_files, *tables_), p_before ? p_before->state_.get() : nullptr)) {}
+		state_(std::make_unique<project::State>(project::State::Shared{ tables_.get(), &inputs_ }, snapshot_of(p_files, *tables_, p_options, &assumed_), p_before ? p_before->state_.get() : nullptr)) {}
 
-Transcript ProjectFiles::transcript() const {
+// The paths in a script that can lead to a node, and whether it is certain that they are
+// paths: after `$`, or in strings, also one after the other as in `$A.get_node("B")`.
+static std::map<std::string, bool> node_paths(const syntax::ParsedFile &p_file) {
+	std::map<std::string, bool> found;
+	const std::set<std::string> strings = strings_in(p_file);
+	for (const std::string &text : strings) {
+		found.emplace(text, false);
+	}
+	for (syntax::NodeIndex node = 0; node < p_file.tree.size(); node++) {
+		if (p_file.tree.kind(node) != syntax::NodeKind::GetNode) {
+			continue;
+		}
+		if (const std::optional<std::string> path = syntax::path_of(p_file.tree, p_file.tokens, node)) {
+			found[*path] = true;
+			for (const std::string &text : strings) {
+				found.emplace(*path + "/" + text, false);
+			}
+		}
+	}
+	return found;
+}
+
+Transcript ProjectFiles::transcript(const front::Items *p_items) const {
 	using F = wire::Fact;
 	using I = wire::Item;
 	Transcript transcript;
@@ -173,19 +277,50 @@ Transcript ProjectFiles::transcript() const {
 	decls().questions(questions);
 	facts().parts().names->questions(questions);
 	facts().parts().host->questions(questions);
+	for (const uint32_t file : facts().parts().scenes->files()) {
+		questions.push_back({ F::Saved{ file } });
+	}
 	for (const outline::Script &script : decls().scripts()) {
 		for (const std::string &text : strings_in(*script.tree)) {
 			questions.push_back({ F::Resource{ script.outline->file.index(), text } });
 			questions.push_back({ F::Resource{ std::nullopt, text } });
 		}
 	}
+	std::map<std::string, bool> paths;
+	if (p_items) {
+		for (const outline::Script &script : decls().scripts()) {
+			for (const auto &[path, certain] : node_paths(*script.tree)) {
+				paths[path] = paths[path] || certain;
+			}
+		}
+		for (const outline::Script &script : decls().scripts()) {
+			// From a class that stands on no node, no string leads to one.
+			const wire::ClassRef cls{ wire::ClassRef::Script{ { script.outline->file.index(), 0 } } };
+			wire::Bytes bytes;
+			wire::Nodes nodes;
+			const bool stands = !facts().answer({ F::Nodes{ cls, "." } }, *p_items, bytes) && wire::decode(bytes, nodes) && !nodes.hits.empty();
+			for (const auto &[path, certain] : paths) {
+				if (stands || certain) {
+					questions.push_back({ F::Nodes{ cls, path } });
+				}
+			}
+		}
+	}
 	const wire::Bytes missing = wire::encode(wire::Resource{ wire::Resource::Missing{} });
+	const wire::Bytes no_nodes = wire::encode(wire::Nodes{});
+	const NoItems none;
+	const front::Items &items = p_items ? *p_items : none;
 	std::set<wire::Bytes> seen;
 	for (const F &question : questions) {
 		Answered answered{ question, {} };
-		// Without scenes and scripts of other languages nothing has to be fetched.
-		facts().answer(question, NoItems(), answered.answer);
-		const bool nothing = question.kind() == F::Kind::Resource && answered.answer == missing;
+		// Without scripts of other languages nothing has to be fetched.
+		facts().answer(question, items, answered.answer);
+		bool nothing = question.kind() == F::Kind::Resource && answered.answer == missing;
+		if (const F::Nodes *of = question.if_is<F::Nodes>()) {
+			// Of a string that leads to no node, nothing says that it is a path.
+			wire::Nodes nodes;
+			nothing = answered.answer == no_nodes || (!paths.at(of->path) && wire::decode(answered.answer, nodes) && nodes.hits.empty());
+		}
 		if (!nothing && seen.insert(wire::encode(question)).second) {
 			transcript.facts.push_back(std::move(answered));
 		}

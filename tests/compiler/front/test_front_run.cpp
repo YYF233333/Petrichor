@@ -10,6 +10,8 @@
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <optional>
+#include <set>
 #include <sstream>
 
 // The solver over the front end in Lean.
@@ -94,10 +96,15 @@ Run run_files(ProjectFiles &p_project) {
 	CHECK(base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
 		solver.set_state(p_project.facts(), inputs);
 		check_done(solver.files(files, GO));
+		std::vector<std::optional<uint32_t>> saved(1);
+		for (const uint32_t file : p_project.facts().parts().scenes->files()) {
+			saved.push_back(file);
+		}
+		check_done(solver.saved(saved, GO));
 	}));
 
 	Run run{ files.size(), solver.counts(), "", 0 };
-	const front::Places places(p_project.tables(), p_project.decls(), nullptr);
+	const front::Places places(p_project.tables(), p_project.decls(), p_project.facts().parts().scenes.get());
 	std::ostringstream text;
 	for (const auto &script : p_project.decls().scripts()) {
 		const std::string_view source = script.tree->text().text();
@@ -108,6 +115,30 @@ Run run_files(ProjectFiles &p_project) {
 			}
 			const std::string_view before = source.substr(0, report.location.span.begin);
 			text << p_project.tables().paths.text(script.outline->file).substr(6) << ':' << 1 + std::count(before.begin(), before.end(), '\n') << ": " << (report.code.empty() ? report.warning : report.code) << " at `" << source.substr(report.location.span.begin, report.location.span.size()) << "`: " << report.message << '\n';
+		}
+	}
+	std::vector<std::optional<uint32_t>> saved(1); // The autoloads, then the scenes and resources.
+	for (const uint32_t file : p_project.facts().parts().scenes->files()) {
+		saved.push_back(file);
+	}
+	std::set<std::string> lines;
+	for (const std::optional<uint32_t> file : saved) {
+		for (const base::Diagnostic &report : front::reports_of_saved(file, store, places)) {
+			std::ostringstream line;
+			line << (file ? p_project.tables().paths.text(report.location.file).substr(6) : "project.godot");
+			const petrichor::compiler::snapshot::FileEntry *entry = file ? p_project.state().snapshot().file(report.location.file) : nullptr;
+			if (entry && entry->text) {
+				const std::string_view source = entry->text->text();
+				const std::string_view before = source.substr(0, report.location.span.begin);
+				line << ':' << 1 + std::count(before.begin(), before.end(), '\n') << ": " << (report.code.empty() ? report.warning : report.code) << " at `" << source.substr(report.location.span.begin, report.location.span.size()) << '`';
+			} else {
+				line << ": " << (report.code.empty() ? report.warning : report.code);
+			}
+			line << ": " << report.message << '\n';
+			// Two scenes can use one animation.
+			if (lines.insert(line.str()).second) {
+				text << line.str();
+			}
 		}
 	}
 	run.reports = text.str();
@@ -213,26 +244,23 @@ TEST_CASE("a circle of classes costs no more questions in a large project") {
 	}
 }
 
-// PETRICHOR_FRONT_PROJECTS, as in test_facts.cpp. What comes of those that are kept in the
-// repository is in tests/front/real: each report with its place, but not what no part of
-// the checker does yet. The GDScript classes and some of the files that they name are not
-// kept with them.
+// What comes of the real projects is in tests/front/real: each report with its place, but not
+// what no part of the checker does yet. The GDScript classes and some of the files that the
+// scripts name are not kept with them.
 TEST_CASE("the solver over Lean goes through the files of real projects") {
-	const char *projects = std::getenv("PETRICHOR_FRONT_PROJECTS");
-	if (!projects || !lean_front()) {
+	if (!lean_front()) {
 		return;
 	}
-	std::istringstream list(projects);
-	for (std::string path; std::getline(list, path, ';');) {
-		CAPTURE(path);
+	for (const RealProject &real : real_projects()) {
+		CAPTURE(real.name);
 		ProjectOptions options;
 		options.assume_files = true;
-		ProjectFiles project(path, options);
+		ProjectFiles project(real.files, nullptr, options);
 		const Run run = run_files(project);
 		std::ostringstream text;
 		text << run.files << " files, " << run.counts.calls << " calls, " << run.counts.given_up << " made again\n"
 			 << run.reports;
-		const std::string name = std::filesystem::path(path).filename().string() + ".txt";
+		const std::string name = real.name + ".txt";
 		MESSAGE(name << ": " << run.counts.questions << " questions, " << run.unwritten << " not written yet");
 		const std::filesystem::path expected = "tests/front/real/" + name;
 		const std::filesystem::path found = "build/tests/real/" + name;

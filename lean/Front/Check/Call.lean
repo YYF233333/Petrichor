@@ -122,7 +122,7 @@ def ofEntries (es : List Builtin.Entry) (on : Option Ty) (given : Nat) (alone : 
   | [], _ :: _ => .refuse (.argCount ((es.map (·.least)).foldl min given) none given) (c.at_ n)
   | es, _ =>
     -- What the arguments are for, as far as all agree.
-    let wants := es.map fun e => Builtin.spread e.rest (e.params (known e)) given
+    let wants := (es.filter (!·.exact)).map fun e => Builtin.spread e.rest (e.params (known e)) given
     let params := (List.range given).map fun i => match wants.map (·[i]?) with
       | some t :: ts => if ts.all (· == some t) then t.unnamed else .void
       | _ => .void
@@ -171,10 +171,15 @@ def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (args : List Engine.
       let (params, least, rest) ← takes m args i.params 0
       return { target := .create k, params, least, rest, result }
   | .host (.cls (.engine k)) x (.method f) =>
+    if let some e ← Engine.tried k x f then return ← ofEntries c n [e] none given
     let of ← if f.static then pure .void else Engine.receiver c on
-    let k ← ofEntries c n (Builtin.Host.ofClass k x f (← Engine.around c n k x f of on.isNone args)).toList none given
+    let k ← ofEntries c n (Builtin.Host.ofClass k x f (← Engine.around c n k x f of on args)).toList none given
     return { k with meant := ← ByName.names c n f of args }
-  | .host (.builtin b) x (.method f) => ofEntries c n (Builtin.Host.method b (← .fact (.text x)) f).toList (some (.builtin b)) given
+  | .host (.builtin b) x (.method f) =>
+    let name ← .fact (.text x)
+    let of ← if f.static then pure (.builtin b) else Engine.receiver c on
+    let e := if of.ty = .builtin b then Builtin.Host.method b name f else Builtin.Host.onContainer of.ty b name f
+    ofEntries c n e.toList (some of.ty) given
   | .global x (.utility f) => ofEntries c n (Builtin.Host.utility (← .fact (.text x)) f given).toList none given
   | .language x => match on with
     | some on => match ← look (.type on) with
@@ -338,7 +343,7 @@ def candidates (c : Cx) (n : UInt32) (on : Option Ty) (ss : List Shape) : List B
           pure (some ts)
         else pure ((Infer.guess tells known.length count).map (known ++ ·))
     let more ← candidates c n on ss es
-    return match types.bind fun ts => (e.form ts ss.length).map fun form => ({ wants := _, gives := _, form } : Choice.Candidate) with
+    return match types.bind fun ts => (e.form ts ss.length).map fun form => ({ wants := _, gives := _, form, exact := e.exact } : Choice.Candidate) with
       | some k => k :: more
       | none => more
 
@@ -351,19 +356,24 @@ def ofPacked (ss : List Shape) (ks : List Choice.Candidate) : List Choice.Candid
     | same => same
   | _ => ks
 
-/-- The call of the signature that takes the arguments best, at the types that they tell. `on`
-is the node of the value before the dot, the first operand of each. -/
-def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
-  Step.parts n (on.toList ++ args.map (·.node)) (α := Operator.Ready)
+/-- The call of the one of these signatures that takes the arguments best, at the types that they
+tell. `on` is the node of the value before the dot, the first operand of each. -/
+def among (c : Cx) (n : UInt32) (on : Option UInt32) (args : List UInt32) (es : Judge St (List Builtin.Entry)) : Step :=
+  Step.parts n (on.toList ++ args) (α := Operator.Ready)
     (fun ss => do
-      let k ← look (.callee n)
-      let .oneOf es := k.target | .stop (.syntax n)
+      let es ← es
       let recv ← match on with
         | some on => (some ·.ty) <$> look (.type on)
         | none => pure none
       let ks ← candidates c n recv (ss.drop on.toList.length) es
       Operator.ready c n ss (← Choice.choose c.where_ n (ofPacked ss (ks.map (·.bare ss))) ss))
     fun _ _ a ps => a.run c n ps
+
+/-- The same for the callee. -/
+def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
+  among c n on (args.map (·.node)) do
+    let .oneOf es := (← look (.callee n)).target | .stop (.syntax n)
+    return es
 
 /-- The call itself, once its arguments have run. -/
 def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
