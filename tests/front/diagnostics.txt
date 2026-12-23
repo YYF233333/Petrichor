@@ -305,6 +305,8 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.2.4 | 编译错误：int 不能与空字面量判等 | no_operator | the item
 3.2.4 | 编译错误：格式化参数不确定类型 | untyped | the item
 3.3.1 | 显式实参按调用处所见静态签名 | arg_count, mismatch, not_callable | the arguments; the argument; what is called
+3.3.1 | 各形参须有原生表示 | lacks, arg_count, mismatch | the name of the member: native; the arguments; the argument
+3.3.1 | 函数值没有这些成员 | no_member | the name
 3.3.2 | 无适用候选或剩余多项均报编译错误 | overload | the arguments
 3.3.2 | 在 `"a"` 处报编译错误 | mismatch | the element of the literal
 3.3.3 | 须确定唯一操作和调用签名 | overload | the name

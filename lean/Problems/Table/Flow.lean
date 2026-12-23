@@ -142,6 +142,10 @@ def order (r : Except String (List String)) (want : List String) : Bool := Lives
 -- var a = Main.new(1); var b = Main.new(1); a = Main.new(1); greet("a")
 #guard order (lives [] .void [var_ 1 "a" (new 2), var_ 7 "b" (new 8), set_ 13 "a" (new 15), do_ (Lives.greet 20)] [])
   ["a call", "a call", "a call", "r1 goes", "a call", "r4 goes", "r2 goes", "r3 goes", "it returns"]
+-- x = Main.new(1).twin: the old object goes at once, and the new one, of which nobody needs more than
+-- `twin`, at the end of the statement.
+#guard order (lives [main] .void [set_ 1 "x" (.postfix (l 3) (new 4) [dot 9 "twin"]), do_ (Lives.greet 20)] [])
+  ["a call", "x goes", "r1 goes", "a call", "r2 goes", "it returns", "a slot goes"]
 -- if x: var a = Main.new(1)
 -- greet("a")
 #guard order (lives [boolT] .void [if_ 10 (x 13) [var_ 1 "a" (new 2)], do_ (Lives.greet 20)] ["true"])
