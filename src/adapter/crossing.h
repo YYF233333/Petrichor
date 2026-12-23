@@ -18,10 +18,14 @@ struct Crossing {
 	// width as int64_t, a float of 32 or 64 bits as double, a bool as one byte
 	// (core/variant/method_ptrcall.h:146-169; 6b1d992). An object is an
 	// ObjectID in its slots, but an Object * there.
-	bool in_place;
+	enum Way {
+		IN_PLACE,
+		OBJECT,
+		PACKED, // The slot has a pointer to what holds the array (exec/widths.txt).
+	} way;
 	// False where a reference's binding has ended, which goes out as null
 	// (spec §6.1.1).
-	bool (*give)(const exec::Slot *p_slots, godot::Variant &r_value);
+	bool (*give)(const exec::TypeRecord &p_type, const exec::Slot *p_slots, godot::Variant &r_value);
 	// The receiving conversion (spec §6.1.2 第 1 点) to a type of this kind;
 	// false where the value does not satisfy the type.
 	bool (*receive)(const exec::TypeRecord &p_type, const godot::Variant &p_value, exec::Slot *r_slots);

@@ -76,6 +76,7 @@ public:
 	const Program &p;
 	std::vector<Layout> layouts;
 	std::unordered_map<std::string, uint64_t> site_index;
+	std::map<std::pair<Lit::Kind, Str>, Slot> texts;
 	std::vector<bool> storage_used, request_used;
 	std::unordered_map<std::string, uint32_t> storage_index, prim_index; // By row_key.
 
@@ -631,8 +632,19 @@ public:
 				value = it->second;
 				break;
 			}
+			case Lit::STR:
+			case Lit::NAME:
+			case Lit::PATH: {
+				const Str text = lit.kind() == Lit::STR ? lit.as<Lit::Str>().text : (lit.kind() == Lit::NAME ? lit.as<Lit::Name>().text : lit.as<Lit::Path>().text);
+				auto [it, added] = texts.try_emplace({ lit.kind(), text }, 0);
+				if (added && !host.make_text(lit.kind(), s(text), image.texts.emplace_back(), it->second)) {
+					return fail(LoadError::UNSUPPORTED, s(e.name) + ": the host has no value for a text literal");
+				}
+				value = it->second;
+				break;
+			}
 			default:
-				return fail(LoadError::UNSUPPORTED, s(e.name) + ": a literal of a kind the executor has no form for");
+				return fail(LoadError::MALFORMED, s(e.name) + ": a literal that fits no type");
 		}
 		r_slot = literal(p_entry, value);
 		r_width = 1;

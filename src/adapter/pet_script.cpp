@@ -5,6 +5,7 @@
 #include "adapter/exec_test.h"
 #include "adapter/pet_language.h"
 #include "adapter/runtime.h"
+#include "library/hold.h"
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
 #include <godot_cpp/classes/engine.hpp>
@@ -137,8 +138,8 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 	info.get_script_func = [](GDExtensionScriptInstanceDataPtr p_instance) -> GDExtensionObjectPtr { return self(p_instance)->script->_owner; };
 	info.is_placeholder_func = [](GDExtensionScriptInstanceDataPtr) -> GDExtensionBool { return false; };
 	info.get_language_func = [](GDExtensionScriptInstanceDataPtr) -> GDExtensionScriptLanguagePtr { return PetLanguage::get_singleton()->_owner; };
-	// The binding ends: root(b) closes, whose tasks stop, then the Task
-	// handles that members keep go. Engine methods the tasks call on the
+	// The binding ends: root(b) closes, whose tasks stop, then what the
+	// members hold goes. Engine methods the tasks call on the
 	// object reach it still: Object::_predelete deletes the script instance
 	// before ~Object takes its id out of ObjectDB (core/object/object.cpp:150,
 	// 2430; 6b1d992).
@@ -148,10 +149,10 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		Runtime::get().close_root(instance->binding);
 		const exec::Image &image = *instance->script->image;
 		for (const Member &m : instance->script->members) {
-			const Slot *cell = instance->members.get() + m.offset;
-			k::TyId inner = exec::NO_TYPE;
-			if (cell[m.width] && image.kind(m.content, inner) == exec::ValueKind::TASK) {
-				Runtime::get().release(reinterpret_cast<TaskRecord *>(uintptr_t(cell[0])));
+			Slot *cell = instance->members.get() + m.offset;
+			if (const exec::TypeRecord &type = image.record(m.content); cell[m.width] && type.drop) {
+				cell[m.width] = 0; // What the release runs finds it empty.
+				type.drop(type, cell);
 			}
 		}
 		memdelete(instance);
@@ -425,14 +426,20 @@ const PetInstance *PetScript::make(const exec::Image *p_image) {
 		const auto found = scripts.find(p_image);
 		script = found == scripts.end() ? Ref<PetScript>() : Ref<PetScript>(found->second);
 	}
-	Object *o = script.is_valid() ? static_cast<Object *>(ClassDB::instantiate(script->base)) : nullptr;
+	// The Variant holds a RefCounted object as long as this function runs.
+	const Variant made = script.is_valid() ? ClassDB::instantiate(script->base) : Variant();
+	Object *o = made;
 	if (!o) {
 		return nullptr;
 	}
 	making = true;
 	o->set_script(script);
 	making = false;
-	return PetInstance::of(o->get_instance_id());
+	const PetInstance *instance = PetInstance::of(o->get_instance_id());
+	if (instance) {
+		library::hold_object(instance->id);
+	}
+	return instance;
 }
 
 // In the editor a script does not run, and its objects have placeholders, as with GDScript

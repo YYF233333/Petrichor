@@ -114,12 +114,16 @@ class Table:
                 if not line:
                     continue
                 kind, _, rest = line.partition(" ")
-                assert kind in ("fault", "op", "storage", "holds", "request", "call", "whole", "engine-call", "method"), f"{where}: unknown kind {kind}"
+                assert kind in ("op", "storage", "holds", "request", "call", "whole", "engine-call", "method"), f"{where}: unknown kind {kind}"
                 getattr(self, "_" + kind.replace("-", "_"))(rest, where)
 
-    def _fault(self, rest, where):
-        name, _, spec = rest.partition(" ")
-        self._add(self.faults, "fault", name, spec.strip(), where)
+    def read_faults(self, path):
+        """The kinds of ProgramError, `fault NAME | SPEC | WHEN` in methods.txt."""
+        with open(path, encoding="utf-8") as file:
+            for number, line in enumerate(file, 1):
+                if line.startswith("fault "):
+                    name, spec, _ = (cell.strip() for cell in line.removeprefix("fault ").split("|", 2))
+                    self._add(self.faults, "fault", name, "§" + spec, f"{path}:{number}")
 
     def _op(self, rest, where):
         symbol, operands, rest = _head(rest, where)
@@ -507,6 +511,7 @@ class _Pool:
 
 # The rows that the front end calls beside those of ops.txt.
 LIBRARY = "src/ops/library.e"
+METHODS = "src/ops/methods.txt"
 
 
 def _prim_line(name, p):
@@ -529,9 +534,10 @@ _FROM_SLOT = {"float": "float_of({})"}
 _TO_SLOT = {"float": "bits_of({})"}
 
 
-def generate(ops_path, prims_path, library_path, out_path):
+def generate(ops_path, prims_path, library_path, methods_path, out_path):
     table = Table()
     table.read_prims(prims_path)
+    table.read_faults(methods_path)
     table.read(ops_path)
     table.check(*_library_prims(library_path))
 

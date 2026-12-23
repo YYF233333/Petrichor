@@ -274,7 +274,7 @@ env.SideEffect(lake_runs, env.Command(lean_outputs + lean_headers, lean_sources(
 
 def generate_ops(target, source, env):
     try:
-        ops_gen.generate(str(source[0]), str(source[1]), str(source[2]), str(target[0]))
+        ops_gen.generate(*(str(s) for s in source[:4]), str(target[0]))
     except AssertionError as error:
         print(error)
         return 1
@@ -284,7 +284,7 @@ def generate_ops(target, source, env):
 ops_source = ops_gen_dir + "ops.gen.cpp"
 env.Command(
     ops_source,
-    [File("src/ops/ops.txt"), File(ops_gen_dir + "prims.rows.txt"), File(ops_gen.LIBRARY), File("src/ops/ops_gen.py")],
+    [File("src/ops/ops.txt"), File(ops_gen_dir + "prims.rows.txt"), File(ops_gen.LIBRARY), File(ops_gen.METHODS), File("src/ops/ops_gen.py")],
     Action(generate_ops, "Generating $TARGET"),
 )
 # Objects and the static libraries go to build/, not next to the sources.
@@ -471,7 +471,24 @@ if "library" in COMMAND_LINE_TARGETS:
     if env["target"] == "editor":
         library_env.Prepend(LIBS=[compiler_library])
     library_env.Textfile(build_dir + "/gen/admit/library.gen.h", [f'#define PETRICHOR_ADMIT_LIBRARY "{admit_name}"'])
-    library = library_env.SharedLibrary("tests/exec/project/bin/petrichor" + env["suffix"] + env["SHLIBSUFFIX"], Glob(build_dir + "/src/adapter/*.cpp") + Glob(build_dir + "/src/adapter/editor/*.cpp"))
+    # The rows of src/ops/library.e, and those of the engine's own types.
+    sys.path.insert(0, Dir("src/library").abspath)
+    import builtin_rows
+    import gen_rows
+
+    library_gen_dir = build_dir + "/gen/library/"
+    engine_api = File("thirdparty/godot-cpp/gdextension/extension_api-" + env["api_version"].replace(".", "-") + ".json")
+    library_env.Command(
+        [library_gen_dir + f for f in ("rows.gen.h", "rows.gen.cpp", "faults.gen.h")],
+        [File(ops_gen.LIBRARY), File(ops_gen.METHODS), File("src/library/rows.txt"), File("src/library/gen_rows.py"), File("src/compiler/body/gen_library.py")],
+        Action(lambda target, source, env: gen_rows.generate(gen_rows.pathlib.Path(str(target[0])).parent), "Generating $TARGETS"),
+    )
+    library_env.Command(
+        library_gen_dir + "builtins.gen.inc",
+        [engine_api, File("src/library/builtin_rows.py")],
+        Action(lambda target, source, env: builtin_rows.generate(str(source[0]), str(target[0])), "Generating $TARGET"),
+    )
+    library = library_env.SharedLibrary("tests/exec/project/bin/petrichor" + env["suffix"] + env["SHLIBSUFFIX"], Glob(build_dir + "/src/adapter/*.cpp") + Glob(build_dir + "/src/adapter/editor/*.cpp") + Glob(build_dir + "/src/library/*.cpp") + [library_gen_dir + "rows.gen.cpp"])
     library_env.NoCache(library)
     Alias("library", library)
 
