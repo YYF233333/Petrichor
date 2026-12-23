@@ -44,7 +44,17 @@ class Clock:
 		delta = p_delta
 
 
+# What tests/exec/pet/move.pet does, in GDScript.
+class Mover:
+	extends Node2D
+
+	func _process(delta: float) -> void:
+		position.x += 100.0 * delta
+
+
 var failures := 0
+var moved: Node2D
+var mover: Mover
 var drifter: Node2D
 var clock: Clock
 var prober: Node
@@ -89,6 +99,7 @@ func _initialize() -> void:
 	rebind()
 	floats()
 	maker()
+	from_source()
 
 
 func ended(entry_and_exit: String) -> bool:
@@ -537,6 +548,21 @@ func awaited_float() -> void:
 	bar.free()
 
 
+# A script from its source: the checker wrote its program before this run
+# (tests/exec/run.py), and Lean lowers and admits it here. It moves its node in
+# each frame, as a GDScript beside it does.
+func from_source() -> void:
+	var script := PetExecTest.load_core_e("res://pet/move.e")
+	check(script != null, "tests/exec/pet/move.pet loads from its source")
+	moved = Node2D.new()
+	moved.set_script(script)
+	moved.position = Vector2(0.1, 5)
+	mover = Mover.new()
+	mover.position = moved.position
+	root.add_child(moved)
+	root.add_child(mover)
+
+
 # Connected before the counters' waits, so called before them in each emission.
 func on_frame() -> void:
 	frames += 1
@@ -563,10 +589,12 @@ func _process(_delta: float) -> bool:
 		check(counter_node.get("count") == 0 and not ended("script.Counter.tick ok()"), "_ready started tick, which sleeps until the first frame")
 		freed_counter.free()
 		check(ended("script.Counter.tick stop(reason1)"), "freeing a node stops the tick it owns with OWNER_FREED")
-	if frames >= 1:
+	if frames == 1:
 		check(counter_node.get("count") == 2, "a frame later tick's step(10) made count 2: %s" % counter_node.get("count"))
 		check(clock.delta >= 0.0 and drifter.get("last") == clock.delta, "the engine calls _process(delta) with the frame's delta: %s" % drifter.get("last"))
 		check(drifter.rotation == Vector2(clock.delta, 0).x, "_process turns its node by it: %s" % drifter.rotation)
+	if frames >= 10:
+		check(moved.position.x > 0.1 and moved.position == mover.position, "after ten frames move.pet has moved its node as GDScript moves another: %s, %s" % [moved.position, mover.position])
 		print("%d failed" % failures)
 		quit(failures)
 	return false
