@@ -495,10 +495,6 @@ TAGS = {"None": ("option", ["None", "Some"]), "Some": ("option", ["None", "Some"
 SIZES = {"Array": "array.size", "Dictionary": "dict.size", "var": "packed.size"}
 
 
-# The rows that change a packed array, which has no `ReadOnly`.
-PACKED_WRITES = {"packed.push", "packed.insert", "packed.remove", "packed.resize"}
-
-
 # The same method of a bare container, whose items are Variants (§3.5.2 point 2), is made of
 # the line for `Array[T]` or `Dictionary[K, V]`: it is handed over in a view (§8.2.2).
 # These give a bare one again.
@@ -524,22 +520,9 @@ class Entry:
         self.vars = list(dict.fromkeys(packed + [v for t in every for v in variables(t)]))
         self.least = sum(1 for _, d in params if d is None)
         self.asks = self.find_asks()
-        self.changes = "ReadOnly" in self.faults or bool(PACKED_WRITES & self.called(code))
 
     def operand(self, i):
         return ([self.recv] if self.recv else []) + self.types if i is None else self.operand(None)[i]
-
-    def called(self, e):
-        out = {e[1]} if e[0] in ("ask", "direct", "load", "prim") else set()
-        for part in e[1:]:
-            for x in part if isinstance(part, list) else [part]:
-                if isinstance(x, tuple) and x and isinstance(x[0], str):
-                    if len(x) == 3 and x[0] in TAGS and isinstance(x[1], list):
-                        out |= self.called(x[2])
-                    elif x[0] in ("arg", "index", "lit", "copy", "raise", "make", "case", "ask", "direct", "load", "value",
-                                  "prim", "bound", "seq"):
-                        out |= self.called(x)
-        return out
 
     def find_asks(self):
         out = []
@@ -697,8 +680,6 @@ class Entry:
         lines += [f"  least := {self.least}", f"  result := {fun(bare if stays else lean(self.result), '.void')}"]
         if self.asks:
             lines.append(f"  asks := [{', '.join(self.asks)}]")
-        if self.changes:
-            lines.append("  changes := true")
         # What a row gives beside, such as the items that `clear` has taken out, goes when
         # the statement ends.
         drops = self.result == ("void",) and self.code[0] in ("ask", "direct") and self.rows[self.code[1]][3]

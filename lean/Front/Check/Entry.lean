@@ -97,9 +97,6 @@ structure Entry where
   /-- `T(x)` of a `T`. What becomes one by itself goes here and to no other: an enum becomes an
   `int` and a `float`, and `int(e)` is the first (§3.1.2). -/
   own : Bool := false
-  /-- It changes its receiver: not one that comes from a `const`, and a packed array has to be
-  written back (§3.5.5). -/
-  changes : Bool := false
   /-- It takes an async function, which has to be the method of an object and known as such. For
   any other there is a signature beside it, whose type variable is what the function gives
   (§3.4.1). -/

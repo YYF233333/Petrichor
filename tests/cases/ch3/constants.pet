@@ -109,3 +109,28 @@ func endless() -> int:
 func not_endless() -> int:  #! no_return at `not_endless`
 	while SIZE > 0:
 		break
+
+
+const ROWS := [[1, 2], [3]]
+const LISTS := {"a": [1]}
+const LISTED := Listed(items = [1])
+
+struct Listed:
+	var items: Array[int] = []
+
+
+#> 3.5.5.1 3.6.3.1: what a constant holds inside is part of it, however deep, until a variable has it
+func writes_inside() -> void:
+	const OWN := [[1]]
+	ROWS[0][0] = 5  #! not_writable at `ROWS[0]`
+	ROWS[0][0] += 5  #! not_writable at `ROWS[0]`
+	ROWS[0].append(5)  #! not_writable at `ROWS[0]`
+	LISTS["a"].append(5)  #! not_writable at `LISTS["a"]`
+	LISTS["a"].clear()  #! not_writable at `LISTS["a"]`
+	LISTED.items.append(5)  #! not_writable at `LISTED.items`
+	OWN[0][0] = 5  #! not_writable at `OWN[0]`
+	var row := ROWS[0]
+	row[0] = 5
+	row.append(5)
+	var _more := ROWS[0].duplicate()
+	print(ROWS[0].size(), ROWS[0][0], LISTED.items.find(1))

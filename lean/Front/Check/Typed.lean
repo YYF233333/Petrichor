@@ -351,6 +351,12 @@ structure Block (t : Ty) where
 def Val.give {t : Ty} (v : Val t) (outer : Emit.Writer.Outer) (loc : Loc) : W (Block t) :=
   return ⟨← (fun w => w.give outer (if t = .void then none else some v.x) loc : W Code)⟩
 
+/-- What stands here has code that nobody can make, as a write of a value that has none. So it is a gap, and
+does not go without a word. -/
+def lost {α : Type} (n : UInt32) (a : α) : W α := do
+  modify (·.push (.run (.gap (.syntax n) [])))
+  return a
+
 /-- `m` in a block of its own, whose value stays when its temporaries go. -/
 def block {t : Ty} (m : W (Val t)) (loc : Loc) : W (Block t) := do
   let outer ← modifyGet (·.start)

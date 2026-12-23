@@ -165,7 +165,14 @@ def fact : (f : Fact) → f.Ans
     let points : View := .builtin .packedVector2Array
     if c = engine "Node" && m = w "points" then some (some c, .prop points (some points) none none none none)
     else if c = engine "Node" && m = w "size_only" then some (some c, .prop points none none none none none) else none
-  | .hostMember (.builtin .vector2) m => if m = w "x" || m = w "y" then some (none, .prop fltT (some fltT) none none none none) else none
+  | .hostMember (.builtin b) m =>
+    let method (ps : List View) (r : View) (changes : Bool) : Option (Option ClassRef × Front.HostMember) :=
+      some (none, .method { params := ps.map fun t => { name := 0, type := t }, result := r, changes })
+    if b = .packedVector2Array then
+      if m = w "append" then method [.builtin .vector2] boolT true else if m = w "clear" then method [] .void true
+      else if m = w "size" then method [] intT false else none
+    else if b = .bareArray then if m = w "append" then method [.variant] .void true else none
+    else if b != .vector2 then none else if m = w "x" || m = w "y" then some (none, .prop fltT (some fltT) none none none none) else none
   | f => (inferInstance : Inhabited f.Ans).default
 
 def baseOf (c : DeclId) : ClassApp :=
@@ -184,6 +191,7 @@ def view : DeclView := ⟨fact, item⟩
 /-- `Main` is a RefCounted, so its values carry a holding. -/
 def weight : Ty → Emit.Weight
   | .option t => weight t
+  | .result a b => (weight a).with (weight b)
   | t => if t = main.ty || t = hit.ty || t = crate.ty || t = three.ty || t = marked.ty then { owns := true, object := true, seen := true }
     else if t = bag.ty then { owns := true } else Sample.weight t
 
