@@ -1,19 +1,19 @@
 type Object = class
 type Node = class extends Object
-type script.Control = class extends Node bound
+type script.Controls = class extends Node bound
 type Task[R] = class
 storage rt.task_plan(Task): Reason ro shared
 request rt.fail.IntDivByZero(Site) fails IntDivByZero { failed(Fault) fault }
-contract script.Control.class.new(Ctx, script.Control) -> () ctx sync final { ok fault }
-contract script.Control.classify(Ctx, script.Control, int) -> (int) delta 1 { ok fault stop }
-contract script.Control.count_down(Ctx, script.Control, int) -> (int) delta 1 { ok fault stop }
-contract script.Control.grid(Ctx, script.Control, int, int) -> (int) delta 1 { ok fault stop }
+contract script.Controls.class.new(Ctx, script.Controls) -> () ctx sync final { ok fault }
+contract script.Controls.classify(Ctx, script.Controls, int) -> (int) delta 1 { ok fault stop }
+contract script.Controls.count_down(Ctx, script.Controls, int) -> (int) delta 1 { ok fault stop }
+contract script.Controls.grid(Ctx, script.Controls, int, int) -> (int) delta 1 { ok fault stop }
 
-script.Control.class.new(ctx: Ctx, self: script.Control) -> () {
+script.Controls.class.new(ctx: Ctx, self: script.Controls) -> () {
     values()
 }
 
-script.Control.classify(ctx: Ctx, self: script.Control, n_0: int) -> (int) {
+script.Controls.classify(ctx: Ctx, self: script.Controls, n_0: int) -> (int) {
     let (kind_0) = 0 in
     let (n_2, kind_3) = join {
         next(n_1: int, kind_2: int) = values(n_1, kind_2)
@@ -37,7 +37,7 @@ script.Control.classify(ctx: Ctx, self: script.Control, n_0: int) -> (int) {
     })
 }
 
-script.Control.count_down(ctx: Ctx, self: script.Control, n_0: int) -> (int) {
+script.Controls.count_down(ctx: Ctx, self: script.Controls, n_0: int) -> (int) {
     let (total_0) = 0 in
     let (total_4) = join {
         head(n_1: int, total_1: int) = case scope c_0 {
@@ -69,7 +69,7 @@ script.Control.count_down(ctx: Ctx, self: script.Control, n_0: int) -> (int) {
     return(total_4)
 }
 
-script.Control.grid(ctx: Ctx, self: script.Control, rows_0: int, columns_0: int) -> (int) {
+script.Controls.grid(ctx: Ctx, self: script.Controls, rows_0: int, columns_0: int) -> (int) {
     let (cells_0) = 0 in
     let (r_0) = 0 in
     let (cells_4) = join {

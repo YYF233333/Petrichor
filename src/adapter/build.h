@@ -24,8 +24,16 @@ godot::String artifact_path(const godot::String &p_script);
 struct Built {
 	godot::String path;
 	std::vector<uint8_t> artifact;
+	std::vector<uint8_t> lines; // The artifact's table of lines (exec/lines.h).
 	std::vector<std::string> errors; // "path:line:column: message", or Lean's reason
+	// Why a script without an error has no artifact: something that the checker, or Lean's
+	// admission, does not do yet.
+	std::string without;
 };
+
+// Whether the checker in Lean makes the programs: with PETRICHOR_FRONT=lean in the
+// environment. This goes with the front end in C++ (compiler/first_step.h).
+bool lean_builds();
 
 // The project's .pet scripts through the front end and Lean, each reading the
 // names of all; `p_only` keeps the one at that path.

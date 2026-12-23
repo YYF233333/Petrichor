@@ -60,6 +60,39 @@ def programs(project):
     return True
 
 
+def built_by_lean(godot, project):
+    """The editor's build with the checker in Lean, of the same scripts and one that has no
+    program yet: it writes what case_reports wrote, and says of the other why it has none."""
+    lean = os.path.join(ROOT, "build", "exec-lean")
+    shutil.rmtree(lean, ignore_errors=True)
+    built = os.path.join(lean, ".godot", "petrichor")
+    os.makedirs(built)
+    shutil.copytree(os.path.join(project, "bin"), os.path.join(lean, "bin"))
+    for name in ("petrichor.gdextension", "project.godot", os.path.join(".godot", "extension_list.cfg")):
+        shutil.copy(os.path.join(project, name), os.path.join(lean, name))
+    scripts = [n for n in sorted(os.listdir(os.path.join(ROOT, "tests", "exec", "pet"))) if n.endswith(".pet")]
+    for name in scripts:
+        shutil.copy(os.path.join(ROOT, "tests", "exec", "pet", name), lean)
+    with open(os.path.join(lean, "later.pet"), "w", encoding="utf-8", newline="\n") as out:
+        out.write("extends Node\n\nfunc _ready() -> void:\n\tawait get_tree().process_frame\n")
+    with open(os.path.join(built, "later.petk"), "w", encoding="utf-8") as out:
+        out.write("what an earlier build made of it")
+    said = subprocess.run([godot, "--headless", "--build-solutions", "--path", lean, "--quit"], timeout=600, capture_output=True, encoding="utf-8", errors="replace", env={**os.environ, "PETRICHOR_FRONT": "lean"})
+    text = said.stdout + said.stderr
+    wrong = [] if said.returncode == 0 else [f"exit {said.returncode}"]
+    for name in scripts:
+        for made in (name + "k", name + "k.lines"):
+            one, other = os.path.join(built, made), os.path.join(project, "pet", made)
+            if not os.path.exists(one) or open(one, "rb").read() != open(other, "rb").read():
+                wrong.append(made + " is not what case_reports wrote")
+    if text.count("res://later.pet does not run yet: ") != 1:
+        wrong.append("it does not say once why later.pet has no program")
+    if os.path.exists(os.path.join(built, "later.petk")):
+        wrong.append("the program of an earlier build of later.pet is still there")
+    print("FAIL the editor's build with PETRICHOR_FRONT=lean: " + "; ".join(wrong) + "\n" + text if wrong else f"ok   the editor builds {len(scripts)} scripts with PETRICHOR_FRONT=lean, and says why it has no program of another", flush=True)
+    return not wrong
+
+
 def main(argv):
     godot = GODOT
     script = "res://main.gd"
@@ -99,6 +132,8 @@ def main(argv):
     code = run([godot, "--headless", "--build-solutions", "--path", project, "--quit"], 600)
     if code != 0:
         return code
+    if not built_by_lean(godot, project):
+        return 1
     return run([godot, "--headless", "--path", project, "--script", script, *user], 600)
 
 
