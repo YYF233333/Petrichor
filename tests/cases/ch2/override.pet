@@ -1,0 +1,206 @@
+# §2.6.3 and §2.2: which declarations in a derived class are accepted for one above.
+
+class A:
+	pass
+
+class B extends A:
+	pass
+
+class C extends B:
+	pass
+
+
+class Base:
+	var field := 1
+	const LIMIT := 1
+	signal fired()
+
+	func count(a: int) -> void:
+		pass
+
+	func optional(a: int, b: int = 0) -> void:
+		pass
+
+	func rest(...xs: Array[B]) -> void:
+		pass
+
+	func takes(x: B) -> void:
+		pass
+
+	func gives() -> B:
+		return B.new()
+
+	func gives_maybe() -> B?:
+		return None
+
+	func number(x: int) -> int:
+		return x
+
+	func nothing() -> void:
+		pass
+
+	async func waits() -> B:
+		return B.new()
+
+	func list() -> Array[B]:
+		return []
+
+	func result() -> Result[B, String]:
+		return Ok(B.new())
+
+	func same[T: A](x: T) -> T:
+		return x
+
+	static func fixed() -> int:
+		return 1
+
+
+#> 2.6.3.1b: an override takes every number of arguments that the method above takes
+class CountTooMany extends Base:
+	func count(a: int, b: int) -> void: pass  #! override at `count`
+
+class CountTooFew extends Base:
+	func count() -> void: pass  #! override at `count`
+
+class CountMore extends Base:
+	func count(a: int, b: int = 0, ...more: Array[int]) -> void: pass
+
+class CountRest extends Base:
+	func count(...all: Array[int]) -> void: pass
+
+class NoLongerOptional extends Base:
+	func optional(a: int, b: int) -> void: pass  #! override at `optional`
+
+class RestCutShort extends Base:
+	func rest(a: B? = None, b: B? = None) -> void: pass  #! override at `rest`
+
+class RestAsOptional extends Base:
+	func rest(a: A = A.new(), ...xs: Array[A]) -> void: pass
+
+
+#> 2.6.3.1c: it takes the same or something above, and gives the same or something below
+class TakesAbove extends Base:
+	func takes(x: A) -> void: pass
+
+class TakesBelow extends Base:
+	func takes(x: C) -> void: pass  #! override at `takes`
+
+class GivesBelow extends Base:
+	func gives() -> C: return C.new()
+
+class GivesAbove extends Base:
+	func gives() -> A: return A.new()  #! override at `gives`
+
+class GivesNarrower extends Base:
+	func gives_maybe() -> C?: return None
+
+
+#> 2.6.3.1c 3.1.1: what would have to be converted does not count, however small
+class GivesWithoutLayer extends Base:
+	func gives_maybe() -> B: return B.new()  #! override at `gives_maybe`
+
+class TakesLayer extends Base:
+	func takes(x: B?) -> void: pass  #! override at `takes`
+
+class TakesFloat extends Base:
+	func number(x: float) -> int: return 1  #! override at `number`
+
+class GivesFloat extends Base:
+	func number(x: int) -> float: return 1  #! override at `number`
+
+class TakesVariant extends Base:
+	func number(x: Variant) -> int: return 1  #! override at `number`
+
+class GivesSomething extends Base:
+	func nothing() -> int: return 1  #! override at `nothing`
+
+
+#> 2.6.2.3b 2.6.2.3d: a Result, a task and `T?` vary with their parts, an array does not
+class ResultBelow extends Base:
+	func result() -> Result[C, String]: return Ok(C.new())
+
+class ListBelow extends Base:
+	func list() -> Array[C]: return []  #! override at `list`
+
+class WaitsBelow extends Base:
+	async func waits() -> C: return C.new()
+
+
+#> 2.6.3.1a: async stays async
+class NoLongerWaits extends Base:
+	func waits() -> B: return B.new()  #! override at `waits`
+
+class WaitsNow extends Base:
+	async func gives() -> B: return B.new()  #! override at `gives`
+
+
+#> 2.6.3.1d: a generic override has as many type parameters and asks no more of them
+class SameWider extends Base:
+	func same[X](x: X) -> X: return x
+
+class SameNarrower extends Base:
+	func same[X: B](x: X) -> X: return x  #! override at `same`
+
+class SameOther extends Base:
+	func same[X: A & Ord](x: X) -> X: return x  #! override at `same`
+
+class NotGeneric extends Base:
+	func same(x: A) -> A: return x  #! override at `same`
+
+
+#> 2.6.3.2a 2.2.2: only a method that belongs to an instance can be declared again
+class Again extends Base:
+	var field := 2  #! inherited at `field`
+	const LIMIT := 2  #! inherited at `LIMIT`
+	signal fired()  #! inherited at `fired`
+	static func fixed() -> int: return 2  #! inherited at `fixed`
+	var gives: B?  #! inherited at `gives`
+	static func count(a: int) -> void: pass  #! inherited at `count`
+
+class AgainOfEngine extends Node:
+	func get_child_count() -> int: return 0  #! inherited at `get_child_count`
+	var name := ""  #! inherited at `name`
+
+class Below extends CountMore:
+	var field: int = 3  #! inherited at `field`
+
+
+#> 2.6.3.2c 6.2.1c: a method that the engine calls takes and gives what the engine expects, at once
+class ByEngine extends Node:
+	func _process(delta: float) -> void: pass
+	func _enter_tree() -> void: pass
+
+class ByEngineWrongly extends Node:
+	func _process(delta: int) -> void: pass  #! override at `_process`
+	func _physics_process() -> void: pass  #! override at `_physics_process`
+	async func _ready() -> void: pass  #! override at `_ready`
+
+
+#> 3.2.2b 3.2.2c 3.2.2d: types left out are those of the method above
+class LeftOut extends Base:
+	func takes(x):
+		var b: B = x
+	func gives():
+		return C.new()
+	func number(x):
+		return x + 1
+
+class LeftOutWrongly extends Base:
+	func gives():
+		return A.new()  #! mismatch at `A.new()`
+
+
+#> 2.6.3.3a 2.6.3.3b: `super` calls the method above and is nothing else
+class Supers extends Base:
+	func gives() -> B:
+		super()
+		super.number(1)
+		var f := super.gives  #! super_value at `super`
+		return super()
+
+	func more(x: int) -> void:
+		super(x)  #! no_member at `super`
+		super.gives()
+
+	static func at_class() -> void:
+		super.nothing()  #! no_self at `super`

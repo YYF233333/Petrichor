@@ -1,0 +1,237 @@
+# §3.5.3: the functions for numbers, with many values. See README.md: Godot can
+# run this text without each `@reflect`.
+
+#> 3.5.3c: rounding gives a number of the kind it was given, and halves go away from zero
+#> call rounded()
+#>   -3.0 -2.0 -3.0 3.0
+#>   -7 7 7 7
+#>   2.5 -1.0 0.0 -1 0
+#>   (-2.0, 1.0) (-1.0, 2.0) (-2.0, 2.0)
+#>   (3, 4) (-1, 0) (-1.0, 0.0, 1.0)
+@reflect func rounded() -> void:
+	print(floor(-2.5), " ", ceil(-2.5), " ", round(-2.5), " ", round(2.5))
+	print(floor(-7), " ", ceil(7), " ", round(7), " ", abs(-7))
+	print(abs(-2.5), " ", sign(-2.5), " ", sign(0.0), " ", sign(-7), " ", sign(0))
+	print(floor(Vector2(-1.5, 1.5)), " ", ceil(Vector2(-1.5, 1.5)), " ", round(Vector2(-1.5, 1.5)))
+	print(abs(Vector2i(-3, 4)), " ", sign(Vector2i(-3, 0)), " ", sign(Vector3(-0.5, 0, 2)))
+
+
+#> 3.5.3c: rounding to an int fails where the number has no int
+#> call to_ints()
+#>   -3 -2 -3 3 0
+#>   9007199254740992 -9223372036854775808
+#> call floor_of(9223372036854774784.0)
+#>   9223372036854774784
+#> call floor_of(9223372036854775808.0)
+#>   ! FloatToInt at `floori(x)`
+#> call ceil_of(-1e300)
+#>   ! FloatToInt at `ceili(x)`
+#> call round_of_nan()
+#>   ! FloatToInt at `roundi(NAN)`
+@reflect func to_ints() -> void:
+	print(floori(-2.5), " ", ceili(-2.5), " ", roundi(-2.5), " ", roundi(2.5), " ", roundi(-0.4))
+	print(floori(9007199254740993), " ", ceili(-9223372036854775808.0))
+
+@reflect func floor_of(x: float) -> void:
+	print(floori(x))
+
+@reflect func ceil_of(x: float) -> void:
+	print(ceili(x))
+
+@reflect func round_of_nan() -> void:
+	print(roundi(NAN))
+
+
+#> 3.5.3c: the smallest and the largest of two and more
+#> call smallest()
+#>   1 3 -1 7
+#>   0.5 1.5
+#>   -9223372036854775808 9223372036854775807
+#>   9007199254740992 9007199254740993
+@reflect func smallest() -> void:
+	print(min(3, 1, 2), " ", max(3, 1, 2), " ", min(-1, -1), " ", max(2, 7))
+	print(min(0.5, 1.5), " ", max(0.5, 1.5, 1.25))
+	print(mini(-9223372036854775807 - 1, 0), " ", maxi(9223372036854775807, 0))
+	print(min(9007199254740993, 9007199254740992), " ", max(9007199254740993, 9007199254740992))
+
+
+#> 3.5.3c: into a range, by its nearer end
+#> call clamped()
+#>   3 0 2
+#>   0.5 1.0 0.0
+#>   3 0.0 (1.0, 0.0)
+@reflect func clamped() -> void:
+	print(clamp(5, 0, 3), " ", clamp(-1, 0, 3), " ", clamp(2, 0, 3))
+	print(clamp(0.5, 0.0, 1.0), " ", clamp(1.5, 0.0, 1.0), " ", clamp(-1.5, 0.0, 1.0))
+	print(clampi(7, 0, 3), " ", clampf(-0.5, 0.0, 1.0), " ", Vector2(3, -3).clamp(Vector2(0, 0), Vector2(1, 1)))
+
+
+#> 3.5.3c: with NAN, and with the limits the wrong way round, `minf` and `clampi` are other functions
+#> call edges()
+#>   nan 1.0 1.0 nan
+#>   nan 1.0 3.0 nan
+#>   1.0 nan 1.0 nan
+#>   1 1 1.0 nan 0.5
+#>   3 1 3.0 nan
+@reflect func edges() -> void:
+	print(min(NAN, 1.0), " ", min(1.0, NAN), " ", min(3.0, NAN, 1.0), " ", min(NAN, 3.0, 1.0))
+	print(max(NAN, 1.0), " ", max(1.0, NAN), " ", max(1.0, NAN, 3.0), " ", max(NAN, 1.0, 3.0))
+	print(minf(NAN, 1.0), " ", minf(1.0, NAN), " ", maxf(NAN, 1.0), " ", maxf(1.0, NAN))
+	print(clamp(2, 3, 1), " ", clamp(5, 3, 1), " ", clamp(0.5, 3.0, 1.0), " ", clamp(NAN, 0.0, 1.0), " ", clamp(0.5, NAN, 1.0))
+	print(clampi(2, 3, 1), " ", clampi(5, 3, 1), " ", clampf(0.5, 3.0, 1.0), " ", clampf(NAN, 0.0, 1.0))
+
+
+#> 3.5.3c: into a range, round and round
+#> call wrapped()
+#>   2 2 0 -1 2
+#>   2.5 2.5 2
+@reflect func wrapped() -> void:
+	print(wrap(5, 0, 3), " ", wrap(-1, 0, 3), " ", wrap(3, 0, 3), " ", wrap(-7, -3, 3), " ", wrap(5, 2, 2))
+	print(wrap(5.5, 0.0, 3.0), " ", wrapf(-0.5, 0.0, 3.0), " ", wrapi(10, 0, 4))
+
+
+#> 3.5.3c 3.5.1a: the rest takes the sign of the first number, or with `posmod` of the second
+#> call rests()
+#>   -1 1 -1 0
+#>   2 -2 -1 0
+#> call rest_of(0)
+#>   ! IntDivByZero at `posmod(7, n)`
+@reflect func rests() -> void:
+	print(-7 % 3, " ", 7 % -3, " ", -7 % -3, " ", 6 % -3)
+	print(posmod(-7, 3), " ", posmod(7, -3), " ", posmod(-7, -3), " ", posmod(6, -3))
+
+@reflect func rest_of(n: int) -> void:
+	print(posmod(7, n))
+
+
+#> 3.5.3c: between two values, and beyond them
+#> call between()
+#>   2.5 3.0 15.0 -5.0
+#>   (1.0, 2.0) (0.5, 0.5, 0.5, 0.5) 3.0
+@reflect func between() -> void:
+	print(lerp(0, 10, 0.25), " ", lerp(1, 3, 1), " ", lerp(0.0, 10.0, 1.5), " ", lerp(0, 10, -0.5))
+	print(lerp(Vector2(0, 0), Vector2(2, 4), 0.5), " ", lerp(Color(0, 0, 0, 0), Color(1, 1, 1, 1), 0.5), " ", lerpf(2, 4, 0.5))
+
+
+#> 3.5.3c: to the nearest multiple; a whole step gives a whole number
+#> call stepped()
+#>   7.5 -2.0 5.5 7.0
+#>   5 10 -5 -10 5
+#>   10 10 7.5
+#>   (1.5, 3.0) (5, 10)
+#> call step_from(9223372036854775807, 0)
+#>   ! FloatToInt at `snapped(n, step)`
+@reflect func stepped() -> void:
+	print(snapped(7.3, 0.5), " ", snapped(-2.5, 1.0), " ", snapped(5.5, 0.0), " ", snapped(7, 0.5))
+	print(snapped(7, 5), " ", snapped(8, 5), " ", snapped(-7, 5), " ", snapped(-8, 5), " ", snapped(5, 0))
+	print(snapped(7.6, 5), " ", snappedi(7.6, 5), " ", snappedf(7.3, 0.5))
+	print(snapped(Vector2(1.3, 2.7), Vector2(0.5, 1.0)), " ", snapped(Vector2i(7, 8), Vector2i(5, 5)))
+
+@reflect func step_from(n: int, step: int) -> void:
+	print(snapped(n, step))
+
+
+#> 3.5.3c: `range` as a value leaves its end out in both directions
+#> call ranges()
+#>   [0, 1, 2, 3] [2, 3, 4] []
+#>   [5, 4, 3] [0, 3, 6, 9] [0, -2, -4]
+#>   [] [] [3]
+#> call range_by(0)
+#>   ! StepZero at `range(0, 4, step)`
+@reflect func ranges() -> void:
+	print(range(4), " ", range(2, 5), " ", range(5, 2))
+	print(range(5, 2, -1), " ", range(0, 10, 3), " ", range(0, -5, -2))
+	print(range(-1), " ", range(0, 5, -1), " ", range(3, 4, 100))
+
+@reflect func range_by(step: int) -> void:
+	print(range(0, 4, step))
+
+
+#> 3.1.2a: numbers from texts, from truth values and from each other
+#> call converted("12", "-5", "12abc")
+#>   12 -5 12
+#>   12.0 -5.0 12.0
+#> call converted("a1b2", "1.9", "")
+#>   12 1 0
+#>   0.0 1.9 0.0
+#> call converted(" 7 ", "x", "1e3")
+#>   7 0 13
+#>   7.0 0.0 1000.0
+#> call numbers()
+#>   2 -2 1 0
+#>   true false true
+#>   3.0 1.0 7 2.5
+@reflect func converted(a: String, b: String, c: String) -> void:
+	print(int(a), " ", int(b), " ", int(c))
+	print(float(a), " ", float(b), " ", float(c))
+
+@reflect func numbers() -> void:
+	var n := 7
+	var x := 2.5
+	var yes := true
+	print(int(2.9), " ", int(-2.9), " ", int(yes), " ", int(not yes))
+	print(bool(n), " ", bool(n - 7), " ", bool(-n))
+	print(float(3), " ", float(yes), " ", int(n), " ", float(x))
+
+
+#> 3.5.3: other ways from one number to another
+#> needs Godot
+#> call others()
+#>   0.25 50.0 -50.0
+#>   0.5 0.15625 1.0
+#>   2.0 0.0 5.0 0.25
+#>   1.0 1.0 0.0
+#>   -1.5 1.5 -1.5
+@reflect func others() -> void:
+	print(inverse_lerp(0.0, 10.0, 2.5), " ", remap(5, 0, 10, 0, 100), " ", remap(-5, 0, 10, 0, 100))
+	print(smoothstep(0, 10, 5), " ", smoothstep(0, 10, 2.5), " ", smoothstep(0, 10, 11))
+	print(move_toward(0, 5, 2), " ", move_toward(5, 0, 10), " ", move_toward(5, 5, 1), " ", ease(0.5, 2.0))
+	print(pingpong(5.0, 3.0), " ", pingpong(1.0, 3.0), " ", pingpong(1.0, 0.0))
+	print(fmod(-7.5, 3.0), " ", fposmod(-7.5, 3.0), " ", fposmod(7.5, -3.0))
+
+
+#> 3.5.3 4.4.1e: powers, roots and angles as the engine has them
+#> needs Godot
+#> call powers()
+#>   1024.0 0.5 nan
+#>   3.0 nan 1.0 0.0 -inf
+#>   0.0 1.0 1.5707963267949 3.14159265358979 180.0
+#>   8 1 0
+@reflect func powers() -> void:
+	print(pow(2, 10), " ", pow(2, -1), " ", pow(-8.0, 0.5))
+	print(sqrt(9), " ", sqrt(-1), " ", exp(0), " ", log(1), " ", log(0))
+	print(sin(0), " ", cos(0), " ", atan2(1, 0), " ", deg_to_rad(180), " ", rad_to_deg(PI))
+	print(nearest_po2(5), " ", step_decimals(0.25), " ", step_decimals(5))
+
+
+#> 3.5.3: what kind of number a float is
+#> needs Godot
+#> call kinds()
+#>   true true false
+#>   true true false true
+@reflect func kinds() -> void:
+	print(is_equal_approx(0.1 + 0.2, 0.3), " ", is_zero_approx(0.000001), " ", is_zero_approx(0.001))
+	print(is_nan(NAN), " ", is_inf(-INF), " ", is_finite(INF), " ", is_finite(1e300))
+
+
+#> 3.5.3: the functions for values of any type
+#> needs Godot
+#> call any_type()
+#>   0 1 2 3 4 21 28 27
+#>   int Array 12 1
+#>   [1, 2.0, "a", &"b", null, Vector2(1, 2)]
+#>   { "a": [1, 2.5] } [1, "a"]
+#>   true false false true true
+#>   true false
+#>   1 a 2.5
+#>   1	a	2.5
+@reflect func any_type() -> void:
+	print(typeof(null), " ", typeof(true), " ", typeof(1), " ", typeof(1.0), " ", typeof("a"), " ", typeof(&"a"), " ", typeof([]), " ", typeof({}))
+	print(type_string(typeof(1)), " ", type_string(typeof([])), " ", type_convert("12", TYPE_INT), " ", type_convert(1.9, TYPE_INT))
+	print(var_to_str([1, 2.0, "a", &"b", null, Vector2(1, 2)]))
+	print(str_to_var("{\"a\": [1, 2.5]}"), " ", bytes_to_var(var_to_bytes([1, "a"])))
+	var xs := [1, 2]
+	print(is_same(1, 1), " ", is_same(1, 1.0), " ", is_same(xs, [1, 2]), " ", is_same(xs, xs), " ", is_same("a", "a"))
+	print(hash([1, "a"]) == hash([1, "a"]), " ", hash("a") == hash("b"))
+	prints(1, "a", 2.5)
+	printt(1, "a", 2.5)

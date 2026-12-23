@@ -1,0 +1,202 @@
+# §4.2.2 and §3.1.3: references to an object that lost its script, got a new one, or is gone.
+
+interface Named:
+	@readonly var title: String
+
+class Unit extends Node implements Named:
+	pub var title: String = "unit"
+	var hp: int = 5
+
+	func strip_and_read(also: Node) -> int:
+		also.set_script(null)
+		print("goes on")
+		return self.hp
+
+class Elite extends Unit:
+	pass
+
+class Other extends Node:
+	var hp: int = 9
+
+func gone(text: String) -> Unit:
+	var u := Unit.new()
+	print(text)
+	u.free()
+	return u
+
+
+#> 4.2.2.2a 3.1.3.2a 3.1.3.2b: a reference stays with the script instance it was made for, one of an engine type sees the new one
+#> needs Godot
+#> call new_script()
+#>   true
+#>   false
+#>   true
+#>   5
+#>   ! BindingTerminated at `which.hp`
+@reflect func new_script() -> void:
+	var old: Unit = Elite.new()
+	old.queue_free()
+	old.hp = 6
+	var n: Node = old
+	replace_script(n, Elite)
+	print(n == old)
+	print(old is Elite)
+	print(n is Elite)
+	print((n as Unit).unwrap().hp)
+	print(hp_of(old))
+
+func hp_of(which: Unit) -> int:
+	return which.hp
+
+func replace_script(n: Node, s: Script) -> void:
+	n.set_script(null)
+	n.set_script(s)
+
+
+#> 4.2.2.2a 5.3.1a3: setting the same script again keeps the script instance
+#> needs Godot
+#> call same_script()
+#>   6
+@reflect func same_script() -> void:
+	var u := Unit.new()
+	u.hp = 6
+	u.set_script(Unit)
+	print(u.hp)
+	u.free()
+
+
+#> 4.2.2.2b: an engine member asks for the object alone, whatever the type of the reference
+#> needs Godot
+#> call as_node()
+#>   Bob
+#>   None
+#>   0
+#>   ! BindingTerminated at `u.title`
+@reflect func as_node() -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	n.name = "Bob"
+	n.set_script(null)
+	print(n.name)
+	print((n as Unit).map(func(x: Unit): return x.hp))
+	print(u.get_child_count())
+	print(u.title)
+
+
+#> 4.2.2.2a: a method goes on when its object loses its script, but reads no member any more
+#> needs Godot
+#> call lost_in_method()
+#>   goes on
+#>   ! BindingTerminated at `self.hp`
+@reflect func lost_in_method() -> void:
+	var u := Unit.new()
+	u.queue_free()
+	print(u.strip_and_read(u))
+
+
+#> 4.2.2.2b 3.1.3a 3.1.3c: a view of an object that lost its script is refused quietly, what is certain is not looked at
+#> needs Godot
+#> call view_of_lost()
+#>   true
+#>   false
+#>   None
+@reflect func view_of_lost() -> void:
+	var u: Unit = Elite.new()
+	var n: Node = u
+	n.queue_free()
+	n.set_script(null)
+	print(u is Named)
+	print(u is Elite)
+	print((u as Elite).map(func(e: Elite): return e.hp))
+
+
+#> 4.2.2.2b 4.4.2g: comparing, passing on and testing for None ask for nothing
+#> call freed_compared()
+#>   a
+#>   b
+#>   true
+#>   false
+#>   false
+#>   false
+@reflect func freed_compared() -> void:
+	var a := gone("a")
+	var b := gone("b")
+	var also: Node = a
+	print(also == a)
+	print(a == b)
+	var maybe: Unit? = a
+	print(maybe == None)
+	print(is_instance_valid(a))
+
+
+#> 4.2.2.2b: using a freed object is an error, of its script and of the engine
+#> needs Godot
+#> call freed_script()
+#>   a
+#>   ! BindingTerminated at `gone("a").hp`
+#> call freed_engine()
+#>   b
+#>   ! ObjectFreed at `n.get_child_count()`
+@reflect func freed_script() -> void:
+	print(gone("a").hp)
+
+@reflect func freed_engine() -> void:
+	var n: Node = gone("b")
+	print(n.get_child_count())
+
+
+#> 3.1.3a 3.1.3c: `is` and `as` for a type that is certain do not look at the object
+#> call freed_views()
+#>   a
+#>   true
+#>   true
+#>   false
+#>   None
+@reflect func freed_views() -> void:
+	var u := gone("a")
+	print(u is Node)
+	print(u as Node == u)
+	var n: Node = u
+	print(n is Unit)
+	print((n as Unit).map(func(x: Unit): return x.hp))
+
+
+#> 3.7.1.4c: a narrowed variable keeps the script instance that the test found
+#> needs Godot
+#> call narrowed_then_changed()
+#>   9
+#>   ! BindingTerminated at `n.hp`
+@reflect func narrowed_then_changed() -> void:
+	var n: Node = Unit.new()
+	n.queue_free()
+	if n is Unit:
+		replace_script(n, Other)
+		print((n as Node as Other).unwrap().hp)
+		replace_script(n, Unit)
+		print(n.hp)
+
+class Keeper:
+	var kept: Array[Object] = []
+
+class Dying:
+	var keeper: Keeper
+	var note := "still readable"
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print(note)
+			keeper.kept.append(self)
+			print("not reached")
+
+
+#> 4.2.2.2c: an object that is being destroyed can read its members but not be held again
+#> call held_while_dying()
+#>   still readable
+#>   ! HoldRefused at `keeper.kept.append(self)`
+#>   0
+@reflect func held_while_dying() -> void:
+	var k := Keeper.new()
+	if true:
+		var d := Dying.new(keeper = k)
+	print(len(k.kept))

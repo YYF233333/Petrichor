@@ -1,0 +1,346 @@
+# §4.2 and §4.3: places where a value that something holds gets a second holder.
+# The second one must not take it away from the first, nor hold it for longer
+# than it should. Here: handing on, reading, storing.
+
+struct Bag:
+	var item: Item
+	var n: int = 0
+
+enum Shape { Nothing, Give(item: Item, count: int) }
+
+class Holder:
+	static var shared: Item? = None
+	var item: Item = Item.new("m")
+
+	func clear() -> int:
+		item = Item.new("n")
+		return 0
+
+	func current() -> Item:
+		return item
+
+class Shown extends Item:
+	func show() -> int:
+		print("show ", name)
+		return 1
+
+	func next() -> Shown:
+		return Shown.new(name + "+")
+
+	func me() -> Shown:
+		return self
+
+	func pass_on(to: func(Item) -> int) -> int:
+		return to.call(self)
+
+	func stay(items: Array[Item]) -> void:
+		items.append(self)
+
+func take(x: Item) -> int:
+	print("take ", x.name)
+	return 1
+
+func pair(x: Item, y: Item) -> int:
+	print("pair ", x.name, " ", y.name)
+	return 2
+
+func with_number(x: Item, n: int) -> int:
+	print("got ", x.name, " ", n)
+	return 3
+
+
+#> 4.3.1.1a 4.3.1.2d: an argument from a variable leaves the variable its value
+#> call from_variable()
+#>   take a
+#>   still a
+#>   drop a
+@reflect func from_variable() -> void:
+	var a := Item.new("a")
+	take(a)
+	print("still ", a.name)
+
+
+#> 4.3.1.1a 4.3.1.2d: also when it is given twice
+#> call given_twice()
+#>   pair a a
+#>   still a
+#>   drop a
+@reflect func given_twice() -> void:
+	var a := Item.new("a")
+	pair(a, a)
+	print("still ", a.name)
+
+
+#> 4.3.1.1b: a receiver made on the way lives until the end of the statement, each of a chain
+#> call receivers()
+#>   show a
+#>   drop a
+#>   after
+#>   show b+
+#>   drop b+
+#>   drop b
+#>   after
+#>   show c
+#>   got 1
+#>   drop c
+@reflect func receivers() -> void:
+	Shown.new("a").show()
+	print("after")
+	Shown.new("b").next().show()
+	print("after")
+	print("got ", Shown.new("c").show())
+
+
+#> 4.2.1c 4.3.1.2b: after `var b := a` both hold it, whichever gets a new value
+#> call first_reassigned()
+#>   a c
+#>   drop a
+#>   drop c
+#> call second_reassigned()
+#>   a c
+#>   drop c
+#>   drop a
+@reflect func first_reassigned() -> void:
+	var a := Item.new("a")
+	var b := a
+	a = Item.new("c")
+	print(b.name, " ", a.name)
+
+@reflect func second_reassigned() -> void:
+	var a := Item.new("a")
+	var b := a
+	b = Item.new("c")
+	print(a.name, " ", b.name)
+
+
+#> 4.3.1.2b: a variable assigned to itself, or from what it holds, loses nothing
+#> call to_itself()
+#>   kept a
+#>   kept m
+#>   drop a
+#>   kept a2
+#>   drop m
+#>   drop a2
+@reflect func to_itself() -> void:
+	var a := Item.new("a")
+	a = a
+	print("kept ", a.name)
+	var h := Holder.new()
+	h.item = h.item
+	print("kept ", h.item.name)
+	a = Item.new(a.name + "2")
+	print("kept ", a.name)
+
+
+#> 4.3.1.2d: what a function returns is held by the caller, and by whoever had it before
+#> call returned()
+#>   a
+#>   b m
+#>   take c
+#>   drop m
+#>   drop n
+#>   drop b
+#>   drop c
+#>   drop a
+@reflect func returned() -> void:
+	var a := of_variable()
+	print(a.name)
+	var b := Item.new("b")
+	var same := of_parameter(b)
+	b = Item.new("c")
+	var h := Holder.new()
+	var m := h.current()
+	h.clear()
+	print(same.name, " ", m.name)
+	take(b)
+
+func of_variable() -> Item:
+	var a := Item.new("a")
+	return a
+
+func of_parameter(x: Item) -> Item:
+	return x
+
+
+#> 4.3.1.3: `self` as a value is held like any other
+#> call self_as_value()
+#>   kept a
+#>   take b
+#>   got 1
+#>   drop b
+#>   in the array c
+#>   drop c
+#>   drop a
+@reflect func self_as_value() -> void:
+	var a := Shown.new("a").me()
+	print("kept ", a.name)
+	print("got ", Shown.new("b").pass_on(take))
+	var items: Array[Item] = []
+	Shown.new("c").stay(items)
+	print("in the array ", items[0].name)
+	items.clear()
+
+
+#> 4.1.1.1b 4.3.1.1a 4.3.1.1b: an argument read from a member is held while the next one changes the member
+#> call member_changed()
+#>   got m 0
+#>   result 3
+#>   drop m
+#>   after n
+#>   drop n
+@reflect func member_changed() -> void:
+	var h := Holder.new()
+	print("result ", with_number(h.item, h.clear()))
+	print("after ", h.item.name)
+
+
+#> 4.1.1.1b 4.3.1.1a 4.3.1.1b: so is one read from an array or a dictionary that is emptied
+#> call element_changed()
+#>   got a 0
+#>   result 3
+#>   drop a
+#>   got b 0
+#>   result 3
+#>   drop b
+#>   after
+@reflect func element_changed() -> void:
+	var items := [Item.new("a")]
+	print("result ", with_number(items[0], emptied(items)))
+	var table := {"k": Item.new("b")}
+	print("result ", with_number(table["k"], without_k(table)))
+	print("after")
+
+func emptied(items: Array[Item]) -> int:
+	items.clear()
+	return 0
+
+func without_k(table: Dictionary[String, Item]) -> int:
+	table.erase("k")
+	return 0
+
+
+#> 4.2.1a 4.3.1.2b: a field read from a struct stays when the struct gets a new value
+#> call field_read()
+#>   a c
+#>   drop a
+#>   drop c
+@reflect func field_read() -> void:
+	var bag := Bag(item = Item.new("a"))
+	var i := bag.item
+	bag = Bag(item = Item.new("c"))
+	print(i.name, " ", bag.item.name)
+
+
+#> 3.7.1.2a 4.3.1.2b: using a narrowed value leaves the variable whole
+#> call narrowed()
+#>   take a
+#>   still a
+#>   drop a
+#>   after
+@reflect func narrowed() -> void:
+	var x: Item? = Item.new("a")
+	if x != None:
+		take(x)
+		print("still ", x.name)
+	x = None
+	print("after")
+
+
+#> 4.3.1.2b 4.2.2.1: a member, a static variable, an element and an entry hold it beside the variable
+#> call stored()
+#>   drop m
+#>   drop old
+#>   drop older
+#>   stored
+#>   a a a
+#>   leaving
+#>   drop b
+#> call let_go()
+#>   shared a
+#>   drop a
+@reflect func stored() -> void:
+	var a := Item.new("a")
+	var h := Holder.new()
+	var items := [Item.new("old")]
+	var table := {"k": Item.new("older")}
+	h.item = a
+	items[0] = a
+	table["k"] = a
+	Holder.shared = a
+	print("stored")
+	a = Item.new("b")
+	print(h.item.name, " ", items[0].name, " ", table["k"].name)
+	print("leaving")
+
+@reflect func let_go() -> void:
+	print("shared ", Holder.shared.unwrap().name)
+	Holder.shared = None
+
+
+#> 4.2.1b 4.3.1.2b: an array holds it for each place, and a literal like a method
+#> call in_containers()
+#>   variable gone
+#>   first gone
+#>   one of two gone
+#>   both gone
+#>   drop a
+#>   table gone
+#>   drop b
+@reflect func in_containers() -> void:
+	var a := Item.new("a")
+	var items: Array[Item] = []
+	items.append(a)
+	var two := [a, a]
+	var table := {"k": a}
+	a = Item.new("b")
+	print("variable gone")
+	items.clear()
+	print("first gone")
+	two.pop_back()
+	print("one of two gone")
+	two.pop_back()
+	print("both gone")
+	table.clear()
+	print("table gone")
+
+
+#> 4.2.1a 4.3.1.2b: a struct, an option and a case of an enum hold it too
+#> call in_values()
+#>   a a a 2
+#>   case gone
+#>   option gone
+#>   drop a
+#>   struct gone
+#>   drop b
+@reflect func in_values() -> void:
+	var a := Item.new("a")
+	var bag := Bag(item = a)
+	var some := Some(a)
+	var shape := Shape.Give(item = a, count = 2)
+	a = Item.new("b")
+	match shape:
+		Shape.Give(var item, var count): print(bag.item.name, " ", some.unwrap().name, " ", item.name, " ", count)
+		Shape.Nothing: pass
+	shape = Shape.Nothing
+	print("case gone")
+	some = None
+	print("option gone")
+	bag = Bag(item = a)
+	print("struct gone")
+
+
+#> 4.2.1a: a copy of a struct holds the same item, and changing the one leaves the other
+#> call copy_changed()
+#>   0 1
+#>   a a
+#>   a c
+#>   drop c
+#>   drop a
+@reflect func copy_changed() -> void:
+	var bag := Bag(item = Item.new("a"))
+	var c := bag
+	c.n += 1
+	print(bag.n, " ", c.n)
+	print(bag.item.name, " ", c.item.name)
+	c.item = Item.new("c")
+	print(bag.item.name, " ", c.item.name)

@@ -1,0 +1,270 @@
+# §4.1.1 and §3.3: what an expression evaluates, in which order and how often.
+
+const LIMIT := 7
+
+static func double(x: int) -> int:
+	return 2 * x
+
+func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+func yes(text: String, value: bool) -> bool:
+	print(text)
+	return value
+
+func none(text: String) -> int?:
+	print(text)
+	return None
+
+func me() -> Probe:
+	print("me")
+	return Probe.new()
+
+class Probe:
+	const SIZE := 3
+
+	static func half(x: int) -> int:
+		return x / 2
+
+	func pair(a: int, b: int) -> String:
+		return str(a) + str(b)
+
+
+#> 4.1.1.1a: operands from left to right, whatever binds tighter
+#> call operands()
+#>   a
+#>   b
+#>   c
+#>   -5
+#>   d
+#>   e
+#>   true
+@reflect func operands() -> void:
+	print(say("a", 1) - say("b", 2) * say("c", 3))
+	print(say("d", 2) > say("e", 1))
+
+
+#> 4.1.1.1b: the receiver, then the arguments, then the call
+#> call receiver_first()
+#>   me
+#>   x
+#>   y
+#>   12
+#>   function
+#>   z
+#>   5
+@reflect func receiver_first() -> void:
+	print(me().pair(say("x", 1), say("y", 2)))
+	print(pick().call(say("z", 4)))
+
+func pick() -> func(int) -> int:
+	print("function")
+	return func(x: int): return x + 1
+
+
+#> 4.1.1.1b1 3.3.1b: `callv` takes the function, then the array, and checks before it enters
+#> call by_array(2)
+#>   function
+#>   array
+#>   3
+#> call by_array(0)
+#>   function
+#>   array
+#>   ! CallArgs at `pick().callv(numbers(n))`
+@reflect func by_array(n: int) -> void:
+	print(pick().callv(numbers(n)))
+
+func numbers(n: int) -> Array[int]:
+	print("array")
+	return [n] if n > 0 else []
+
+
+#> 4.1.1.1c 2.3.5d: a static member reached through a value evaluates the value once
+#> call through_value()
+#>   me
+#>   3
+#>   me
+#>   arg
+#>   4
+@reflect func through_value() -> void:
+	print(me().SIZE)
+	print(me().half(say("arg", 8)))
+
+
+#> 4.1.1.1b2 3.5.2.1: the methods of `T?` evaluate their arguments even if they do not use them
+#> call option_arguments()
+#>   default
+#>   1
+#>   message
+#>   1
+#>   default
+#>   2
+#>   Some(1)
+#>   error
+#>   Ok(1)
+@reflect func option_arguments() -> void:
+	var one: int? = 1
+	var no: int? = None
+	print(one.unwrap_or(say("default", 2)))
+	print(one.expect(message()))
+	print(no.unwrap_or(say("default", 2)))
+	print(one.or(no))
+	var r: Result[int, int] = one.ok_or(say("error", 5))
+	print(r)
+
+func message() -> String:
+	print("message")
+	return "nothing there"
+
+
+#> 4.1.1.1b2: a function is evaluated in any case and called only for the case it is for
+#> call option_callbacks()
+#>   making
+#>   None
+#>   making
+#>   calling 1
+#>   Some(2)
+#>   other
+#>   9
+#>   making
+#>   Err(4)
+#>   Err(8)
+@reflect func option_callbacks() -> void:
+	var one: int? = 1
+	var no: int? = None
+	print(no.map(make()))
+	print(one.map(make()))
+	print(no.unwrap_or_else(func(): return say("other", 9)))
+	var bad: Result[int, int] = Err(4)
+	print(bad.map(make()))
+	print(bad.map_err(func(e: int): return e * 2))
+
+func make() -> func(int) -> int:
+	print("making")
+	return func(x: int): return say("calling " + str(x), x * 2)
+
+
+#> 3.5.2.1 4.1.1.1b2: `unwrap` of nothing and `expect` of an error fail after the arguments
+#> call unwrap_none()
+#>   ! UnwrapFailed at `no.unwrap()`
+#> call expect_err()
+#>   message
+#>   ! ExpectFailed at `bad.expect(message())`
+@reflect func unwrap_none() -> void:
+	var no: int? = None
+	print(no.unwrap())
+
+@reflect func expect_err() -> void:
+	var bad: Result[int, int] = Err(4)
+	print(bad.expect(message()))
+
+
+#> 4.1.1.1d: a dictionary literal evaluates every key and value before it stores the first
+#> call literal()
+#>   k1
+#>   v1
+#>   k2
+#>   v2
+#>   2
+#>   [[1], 2]
+@reflect func literal() -> void:
+	var d := {say("k1", 1): say("v1", 1), say("k2", 2): say("v2", 2)}
+	print(len(d))
+	var k: Array[int] = [1, 2]
+	var shared: Dictionary[Variant, int] = {k: 1, k.pop_at(1): 2}
+	print(shared.keys())
+
+
+#> 4.1.1.1d 4.4.4.2b: a key written twice keeps its place and takes the later value
+#> call literal_twice()
+#>   [1, 2]
+#>   30
+@reflect func literal_twice() -> void:
+	var d := {1: 10, 2: 20, 1: 30}
+	print(d.keys())
+	print(d[1])
+
+
+#> 4.1.1.2a: `and` and `or` stop as soon as the result is known
+#> call short_circuit()
+#>   a
+#>   false
+#>   b
+#>   true
+#>   c
+#>   d
+#>   e
+#>   true
+@reflect func short_circuit() -> void:
+	print(yes("a", false) and yes("not a", true))
+	print(yes("b", true) or yes("not b", true))
+	print(yes("c", true) and yes("d", false) or yes("e", true))
+
+
+#> 4.1.1.2a: a conditional expression evaluates the condition first and one side
+#> call conditional()
+#>   condition
+#>   else
+#>   2
+@reflect func conditional() -> void:
+	print(say("then", 1) if yes("condition", false) else say("else", 2))
+
+
+#> 4.1.1.2b 3.4.4a: `?` evaluates its operand once and skips all that is left
+#> call left_early()
+#>   a
+#>   b
+#>   None
+@reflect func left_early() -> void:
+	print(sum())
+
+func sum() -> int?:
+	print("not reached ", say("a", 1) + none("b")? + say("c", 3))
+	return 0
+
+
+#> 3.4.4b: the error alone is converted to what the function returns
+#> call error_converted()
+#>   Some(Err(7.0))
+#>   Some(Ok(true))
+@reflect func error_converted() -> void:
+	print(positive(Err(7)))
+	print(positive(Ok(7)))
+
+func positive(r: Result[int, int]) -> Result[bool, float]?:
+	return Ok(r? > 0)
+
+
+#> 4.1.1.1b1 3.4.4c2: a default that leaves by `?` leaves the function called, not the caller
+#> call default_leaves()
+#>   None
+#>   after
+@reflect func default_leaves() -> void:
+	print(with_default(None))
+	print("after")
+
+func with_default(a: int?, b: int = a?, c: int = say("not reached", 1)) -> int?:
+	print("nor this")
+	return b + c
+
+
+#> 4.1.1.3a: `assert` evaluates its message only when it fails
+#> call asserted(true)
+#>   condition
+#>   after
+#> call asserted(false)
+#>   condition
+#>   message
+#>   ! AssertFailed at `assert(yes("condition", ok), message())`
+@reflect func asserted(ok: bool) -> void:
+	assert(yes("condition", ok), message())
+	print("after")
+
+
+#> 4.1.1.3b: a release build has no `assert`, but every other check
+#> release build
+#> call asserted(false)
+#>   after
+#> call unwrap_none()
+#>   ! UnwrapFailed at `no.unwrap()`

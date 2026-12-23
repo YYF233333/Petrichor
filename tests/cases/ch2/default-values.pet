@@ -1,0 +1,80 @@
+# §2.2 item 3: what a variable without a first value holds.
+
+class All:
+	var option: int?
+	var any: Variant
+	var flag: bool
+	var whole: int
+	var number: float
+	var text: String
+	var name_: StringName
+	var path: NodePath
+	var at: Vector2
+	var turn: Transform2D
+	var call_: Callable
+	var list: Array[int]
+	var table: Dictionary[String, int]
+	var bare: Array
+	var packed: PackedInt32Array
+	var kind: Kind
+	var side: Side
+	var point: Point
+
+enum Kind { SECOND = 1, FIRST = 0 }
+
+struct Point:
+	var x: int = 3
+	var marks: Array[int] = []
+
+
+#> 2.2.3a1 2.2.3a2: nothing, false, zero and the empty texts
+#> call plain()
+#>   None <null> false 0 0.0
+#>   0 true true
+@reflect func plain() -> void:
+	var all := All.new()
+	print(all.option, " ", all.any, " ", all.flag, " ", all.whole, " ", all.number)
+	print(len(all.text), " ", all.name_ == &"", " ", all.path == ^"")
+
+
+#> 2.2.3a3: values of the engine as it makes them without arguments
+#> call of_engine()
+#>   (0.0, 0.0) true true
+@reflect func of_engine() -> void:
+	var all := All.new()
+	print(all.at, " ", all.turn == Transform2D.IDENTITY, " ", all.call_.is_null())
+
+
+#> 2.2.3a4: an empty container, another one each time
+#> call containers()
+#>   [1] {  } [] []
+#>   []
+@reflect func containers() -> void:
+	var all := All.new()
+	all.list.append(1)
+	print(all.list, " ", all.table, " ", all.bare, " ", all.packed)
+	print(All.new().list)
+
+
+#> 2.2.3a5 2.2.3a6: the case with number 0, and a struct from its own defaults
+#> call of_types()
+#>   0 0 Point(x = 3, marks = [])
+#>   []
+@reflect func of_types() -> void:
+	var all := All.new()
+	print(all.kind, " ", all.side, " ", all.point)
+	all.point.marks.append(1)
+	print(All.new().point.marks)
+
+
+#> 2.2.3a4 4.3.1.2c: a variable in a loop starts empty in every round
+#> call every_round()
+#>   [0] 0
+#>   [1] 0
+@reflect func every_round() -> void:
+	for i in 2:
+		var xs: Array[int]
+		var n: int
+		xs.append(i)
+		print(xs, " ", n)
+		n += 5

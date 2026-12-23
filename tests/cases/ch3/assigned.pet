@@ -1,0 +1,152 @@
+# §3.7.1 and §3.2.2 for the checker: values that have to be there, and functions that have to give one.
+
+class Thing:
+	var size := 1
+
+	func bigger() -> Thing?:
+		return None
+
+
+#> 3.7.1.1: a variable is read only where every way has given it a value
+func every_way(on: bool) -> void:
+	var a: Thing
+	if on:
+		a = Thing.new()
+	print(a)  #! unassigned at `a`
+	var b: Thing
+	if on:
+		b = Thing.new()
+	else:
+		b = Thing.new()
+	print(b)
+	var n: int
+	print(n)
+
+func ways_that_end(on: bool) -> void:
+	var a: Thing
+	if on:
+		a = Thing.new()
+	else:
+		return
+	print(a)
+
+func by_match(n: int, m: int?) -> void:
+	var a: Thing
+	match n:
+		1: a = Thing.new()
+		2: a = Thing.new()
+	print(a)  #! unassigned at `a`
+	var b: Thing
+	match m:
+		None: b = Thing.new()
+		Some(_): b = Thing.new()
+	print(b)
+
+func by_loop(n: int) -> void:
+	var a: Thing
+	for i in n:
+		a = Thing.new()
+	print(a)  #! unassigned at `a`
+	var b: Thing
+	for i in 3:
+		b = Thing.new()
+	print(b)
+	var c: Thing
+	while true:
+		c = Thing.new()
+		if n > 1:
+			break
+	print(c)
+	var d: Thing
+	while true:
+		if n > 1:
+			break
+		d = Thing.new()
+	print(d)  #! unassigned at `d`
+
+
+#> 3.7.1.1 3.3.5b: taking a variable into a lambda or changing a part of it reads it
+struct Point:
+	var x: int
+	var y: int = 0
+
+func other_reads() -> void:
+	var a: Thing
+	var f := func(): return a  #! unassigned at `a`
+	var p: Point
+	p.y = 1  #! unassigned at `p`
+	var q: Point
+	q = Point(x = 1)
+	q.y = 1
+
+
+#> 3.2.2f: a function gives a value on every way that ends, or on none
+func missing(n: int) -> int:  #! no_return at `missing`
+	if n > 1:
+		return 1
+
+func complete(n: int) -> int:
+	if n > 1:
+		return 1
+	else:
+		return 2
+
+func by_open_match(n: int) -> int:  #! no_return at `by_open_match`
+	match n:
+		1: return 1
+		2: return 2
+
+func by_closed_match(on: bool) -> int:
+	match on:
+		true: return 1
+		false: return 2
+
+func by_endless_loop(n: int) -> int:
+	while true:
+		n += 1
+		if n > 9:
+			return n
+
+func by_loop_with_end(n: int) -> int:  #! no_return at `by_loop_with_end`
+	while true:
+		if n > 9:
+			break
+
+func by_condition(n: int) -> int:  #! no_return at `by_condition`
+	while n > 0:
+		return n
+
+func mixed(n: int) -> int:
+	if n > 1:
+		return  #! returns_nothing at `return`
+	return 1
+
+func gives_none() -> void:
+	return 1  #! returns_value at `return 1`
+
+func left_out(n: int):
+	if n > 1:
+		return 1  #! returns_value at `return 1`
+
+
+#> 3.2.2e: the results of a lambda without a written type decide together
+func lambdas() -> void:
+	var f := func(n: int):
+		if n > 1:
+			return 1
+		return 2.5
+	var g: func(int) -> float = f
+	var h := func(n: int):  #! no_common_type at `func(n: int):`
+		if n > 1:
+			return 1
+		return "a"
+	var i := func(n: int):  #! no_return at `func(n: int):`
+		if n > 1:
+			return 1
+
+
+#> 3.7.1.5b: what is never reached is checked all the same
+func unreached() -> int:
+	return 1
+	var a: int = "a"  #! mismatch at `"a"`
+	b = 2  #! undeclared at `b`

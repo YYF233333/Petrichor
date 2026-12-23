@@ -59,12 +59,12 @@ theorem hostMeaning (s : SameBut c v w) (f : Find) (h : HostRef) (n : NameId) :
     v.hostMeaning f h n = w.hostMeaning f h n := by
   simp only [DeclView.hostMeaning, s.facts]
 
-theorem inherited (s : SameBut c v w) (hu : c = none ∨ u = c) (f : Find) (n : NameId) (k : Nat) : ∀ d as,
-    v.inherited u f n k d as = w.inherited u f n k d as := by
+theorem inherited (s : SameBut c v w) (hu : c = none ∨ u = c) (f : Find) (n : NameId) (k : Nat) : ∀ d as seen,
+    v.inherited u f n k d as seen = w.inherited u f n k d as seen := by
   induction k with
-  | zero => intro d as; rfl
+  | zero => intro d as seen; rfl
   | succ k ih =>
-    intro d as
+    intro d as seen
     unfold DeclView.inherited
     split
     · rfl

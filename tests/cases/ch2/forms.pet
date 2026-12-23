@@ -1,0 +1,183 @@
+# Chapter 2: declarations that are wrong by themselves.
+
+class A:
+	pass
+
+
+#> 2.2.2b: `_init` and `_static_init` have a form of their own
+class Inits:
+	func _init() -> int: return 1  #! signature at `_init`
+
+class StaticInit:
+	static func _init() -> void: pass  #! modifier at `_init`
+
+class AsyncInit:
+	async func _init() -> void: pass  #! modifier at `_init`
+
+class GenericInit:
+	func _init[T](x: T) -> void: pass  #! modifier at `_init`
+
+class StaticInits:
+	func _static_init() -> void: pass  #! modifier at `_static_init`
+
+class StaticInitsWith:
+	static func _static_init(n: int) -> void: pass  #! signature at `_static_init`
+
+class InitsWell:
+	func _init(a: int, b := 1) -> void: pass
+	static func _static_init() -> void: pass
+
+
+#> 2.2.2b 2.6.3.3b: an object is not initialized again
+func again(i: InitsWell) -> void:
+	i._init(1)  #! init_call at `_init`
+	var f := i._init  #! init_call at `_init`
+
+class Below extends InitsWell:
+	func _init() -> void:
+		super(1)
+
+	func later() -> void:
+		super._init(1)  #! init_call at `super._init(1)`
+
+
+#> 2.2.2a: `new` is taken
+class News:
+	func new() -> void: pass  #! reserved at `new`
+
+interface NewsToo:
+	func new() -> void  #! reserved at `new`
+
+
+#> 2.2.1: a name stands once in a class, whatever it names
+class Twice:
+	var a := 1
+	func a() -> void: pass  #! duplicate at `a`
+	enum { B, C }
+	const B := 1  #! duplicate at `B`
+	func f(x: int) -> void: pass
+	func f(x: String) -> void: pass  #! duplicate at `f`
+
+
+#> 2.2.4b: an accessor by name has the form of one and belongs where its property does
+class Accessors:
+	var ok: int = 1:
+		get = read, set = write
+	var wrong_type: int = 1:
+		get = read_text  #! signature at `read_text`
+	var wrong_kind: int = 1:
+		get = read_static  #! modifier at `read_static`
+	var wrong_time: int = 1:
+		get = read_late  #! modifier at `read_late`
+	var missing: int = 1:
+		get = read_nothing  #! undeclared at `read_nothing`
+
+	func read() -> int: return 1
+	func write(v: int, more := 1) -> void: pass
+	func read_text() -> String: return ""
+	static func read_static() -> int: return 1
+	async func read_late() -> int: return 1
+
+
+#> 2.2.3b 2.2.3c 2.5: annotations that contradict themselves or their place
+class Marks extends Node:
+	@late var a: int = 1  #! annotation at `late`
+	@onready var b: int  #! annotation at `onready`
+	@late @onready var c: int  #! annotation at `onready`
+	@onready var d := get_child_count()
+	@late var e: int
+	@abstract var f := 1  #! annotation at `abstract`
+	@unknown var g := 1  #! undeclared at `unknown`
+
+class NoNode:
+	@onready var a := 1  #! annotation at `onready`
+	@rpc func b() -> void: pass  #! annotation at `rpc`
+
+
+#> 2.2.3a 3.2.2a: a member without a value and without a type says neither
+class Untold:
+	var a  #! needs_type at `a`
+	var b = None  #! untyped at `None`
+	var c := []  #! untyped at `[]`
+	func f(x) -> void: pass  #! needs_type at `x`
+	func g(x = 1) -> void: pass
+
+
+#> 2.6.1a: `void` is the result of a function and of a task, and nothing else
+class Voids:
+	var a: Array[void] = []  #! void_place at `void`
+	func f(x: void) -> void: pass  #! void_place at `x: void`
+	func g(t: Task[void], s: Settled[void]) -> void: pass
+
+
+#> 2.1.1.3: what can be extended
+class OfValue extends int:  #! not_base at `int`
+	pass
+
+class OfStruct extends S:  #! not_base at `S`
+	pass
+
+class OfInterface extends I:  #! not_base at `I`
+	pass
+
+class OfClass implements A:  #! not_base at `A`
+	pass
+
+class OfOwn extends Inner:
+	class Inner:
+		pass
+
+struct S:
+	pass
+
+interface I:
+	pass
+
+
+#> 2.1.4.1a 2.1.4.2a: numbers of cases, and the parts of a case
+enum Overflows { LAST = 9223372036854775807, OVER }  #! enum_overflow at `OVER`
+
+enum Parted { ONE(a: int, b: int) }
+
+func parted() -> void:
+	Parted.ONE(a = 1, b = 2)
+	Parted.ONE(a = 1)  #! missing_fields at `(a = 1)`
+	Parted.ONE(1, 2)  #! unnamed_field at `1` #! unnamed_field at `2`
+	Parted.ONE(a = 1, b = 2, c = 3)  #! named_arg at `c`
+	print(Parted)  #! no_value at `Parted`
+
+
+#> 2.3.2: a name stands once in a block, and a deeper block can take it again
+func blocks(a: int) -> void:
+	var a := 1  #! duplicate at `a`
+	var b := 1
+	if a > 0:
+		var b := "b"
+		print(b)
+	var b := 2  #! duplicate at `b`
+	for i in 3:
+		var i := 1  #! duplicate at `i`
+	for i in 3:
+		pass
+
+
+#> 2.3.1: a variable begins after its own first value
+var outside := 1
+
+func begins() -> void:
+	print(later)  #! undeclared at `later`
+	var later := 1
+	var outside := outside + 1
+	print(outside)
+
+
+#> 2.1.1.4: a class within a class has no object of the outer one
+class Outer:
+	var own := 1
+	const SHARED := 2
+	static var counted := 3
+
+	class Inner:
+		func f(o: Outer) -> int:
+			print(own)  #! no_self at `own`
+			return o.own + SHARED + counted

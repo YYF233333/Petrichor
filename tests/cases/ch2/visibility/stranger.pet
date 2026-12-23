@@ -1,0 +1,75 @@
+# A class that is not derived from any of the others.
+
+#> 2.4.1c 2.4.2: a class of another file gives what is `pub`, and of a struct or an enum every part
+func allowed(v: Vault) -> void:
+	v.title = "a"
+	v.opened.emit("me")
+	print(v.title, v.open().total, v.open().text(), Vault.OPEN_RATE)
+	print(Vault.Level.TWO, Vault.Drawer.new().label, Vault.Receipt(total = 1))
+	var made := Vault.new(title = "b")
+	var f := made.open
+	print(f.call())
+
+
+#> 2.4.1a: it does not give its other variables, methods, constants, signals and types
+func members(v: Vault) -> void:
+	print(v.balance)  #! not_pub at `balance`
+	v.balance = 1  #! not_pub at `balance`
+	print(v.secret())  #! not_pub at `secret`
+	var f := v.secret  #! not_pub at `secret`
+	print(Vault.RATE)  #! not_pub at `RATE`
+	Vault.count = 1  #! not_pub at `count`
+	v.changed.emit()  #! not_pub at `changed`
+
+func types() -> void:
+	var a: Vault.Mode  #! not_pub at `Mode`
+	var b := Vault.Note()  #! not_pub at `Note`
+	var c := Vault.Mode.LOW  #! not_pub at `Mode`
+
+func configured() -> void:
+	Vault.new(balance = 1)  #! not_pub at `balance`
+
+
+#> 2.4.1c: every step on the way has to be `pub`
+func steps() -> void:
+	print(Vault.Shelf.make())  #! not_pub at `Shelf`
+	print(Vault.Drawer.new().hidden)  #! not_pub at `hidden`
+
+
+#> 2.4.5: what the engine may use by name is not `pub` for that
+func by_name(v: Vault) -> void:
+	print(v.limit)  #! not_pub at `limit`
+	v.by_name()  #! not_pub at `by_name`
+	print(v.call("by_name"))
+
+
+#> 2.2.4b: a property can be `pub` when its accessor is not
+func accessor(v: Vault) -> void:
+	print(v.safe)
+	print(v.read_safe())  #! not_pub at `read_safe`
+
+
+#> 2.4.4: what an override opens is open through the class that opened it
+func overridden(h: Heir) -> void:
+	print(h.open(), h.secret())
+	var v: Vault = h
+	print(v.open())
+	print(v.secret())  #! not_pub at `secret`
+
+
+#> 2.4.1b: `new` is as visible as the nearest `_init`
+func constructors() -> void:
+	print(Vault.new(), Locked.make(), Locked.Free.new())
+	Locked.new(1)  #! not_pub at `new`
+	Locked.Still.new(1)  #! not_pub at `new`
+	var f := Locked.new  #! not_pub at `new`
+
+
+#> 2.4.1a: a class in this file that is derived can use it, the class around it still cannot
+class Own extends Vault:
+	func uses(v: Vault) -> int:
+		return v.balance + balance
+
+func through_own(o: Own) -> void:
+	print(o.uses(o))
+	print(o.balance)  #! not_pub at `balance`
