@@ -353,7 +353,10 @@ def mayHave (c : NodeClass) (s : String) : J σ Bool := do
   if s.contains '/' then return true
   if (← .fact (.hostClass (.engine c.native))).any (·.extension) then return true
   for hook in ["_get", "_set"] do
-    if let some (.script ..) ← memberAt c (← .fact (.name hook)) then return true
+    let n ← .fact (.name hook)
+    if let some (.script ..) ← memberAt c n then return true
+    if let some s := c.script then
+      if let some (some (.script _), _) ← .fact (.hostMember (.cls s) n) then return true
   for (cls, names) in unlisted do
     if names.isEmpty || names.contains s then
       if ← below [] (.cls (.engine c.native) []) (.cls (.engine (← .fact (.name cls))) []) then return true
@@ -396,7 +399,7 @@ def refusal (d : DeclId) (e : Decl) (native : NameId) : J σ (Option (Mount × L
   if !(← paramsAt d).isEmpty then return some (.generic, there)
   let own ← nativeOf (← walkBound) (.script d)
   if !(← below [] (.cls (.engine native) []) (.cls (.engine own) [])) then return some (.base own native, there)
-  if let some (i, _) ← nearestInit Front.Word._init (← walkBound) (.script d) [] then
+  if let some (i, _) ← nearestInit (← walkBound) (.script d) [] then
     if (← decl? i).any (·.params.any fun p => !p.optional && !p.rest) then
       return some (.init, [.code (← placeOf i)])
   if native == own then return none
@@ -671,7 +674,9 @@ def signalAt (k : InFile) (at_ : Stand) (c : NodeClass) (n : NameId) : J σ (Opt
         match ← .item (.type m (.param i)) with
         | none => .stop (.item (.type m (.param i)))
         | some t => return t.subst scope)
-  | some (.host (.signal (.signal _ ts))) => return some ts
+  | some (.host (.signal t)) =>
+    -- What one of an external script brings nobody knows.
+    return match t with | .signal _ ts => some ts | _ => none
   | some (.host .unknown) => return none
   | _ => lacking
 where

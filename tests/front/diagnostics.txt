@@ -31,7 +31,7 @@ dangling_else | error | parser | tokens | the ifs that could take it | -
 # Of Lean: Out.Issue has the arguments.
 undeclared | error | parser, item, decl, body | name | - | name
 no_member | error | item, decl, body, scene | name | - | name; the type that lacks it
-ambiguous_member | error | body | name | the bounds | name
+ambiguous_member | error | body | name | the members | name
 not_pub | error | item, decl, body | name | the declaration | name
 no_self | error | body | node | - | -
 super_value | error | parser, body | node | - | -
@@ -77,7 +77,7 @@ unnamed_field | error | body | node | the fields | names
 missing_fields | error | body, file, scene | node | the fields | names
 overload | error | item, body | node | - | types of the arguments; whether several fit
 needs_type_args | error | item, body | node | - | names
-abstract_new | error | body | node | the class | name
+abstract_new | error | body | node | the class | type
 bind_lengths | error | body | node | - | -
 await_place | error | item, body | node | - | -
 not_awaitable | error | body | node | - | type

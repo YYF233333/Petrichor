@@ -51,6 +51,8 @@ struct FileEntry {
 	// For files without text here: what the snapshot builder hashed to tell
 	// versions apart (the file's bytes, or for an imported scene its import
 	// hash, target architecture §4 S5). Zero when nothing could be hashed.
+	// For a C# script beside its text: the version of the built assembly,
+	// where its members come from.
 	base::Fingerprint content;
 	// Whether this entry comes from the editor's unsaved state rather than
 	// from disk (an open script's buffer, an unsaved scene).

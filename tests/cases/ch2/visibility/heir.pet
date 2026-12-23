@@ -32,6 +32,20 @@ class Helper:
 		return Vault.RATE  #! not_pub at `RATE`
 
 
+#> 2.4.1a: a type that is not `pub` can be written where its members can be used
+const Racks = Vault.Shelf
+
+func typed(m: Mode, notes: Array[Note], r: Racks) -> Vault.Shelf?:
+	return None
+
+class Rack extends Shelf implements Kept:
+	pub func keep() -> int: return 1
+
+class Hand:
+	var mode: Mode?  #! not_pub at `Mode`
+	var notes: Array[Vault.Note] = []  #! not_pub at `Note`
+
+
 #> 2.4.4: a method that overrides a `pub` one is `pub`, one that overrides another can become it
 func open() -> Receipt:
 	return Receipt(total = 1)

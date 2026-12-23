@@ -14,86 +14,12 @@ open Front (DeclView Decl DeclKind Head Item Written Named HostMember)
 section
 variable {σ : Type} [Info σ]
 
-/-! ## Names of types
-
-Which declaration a name means, where `Front.Resolve` tells the type that it stands for. An alias
-is a declaration of its own here. The search goes the same way as `DeclView.meaning`, and starts
-once that has found a type. -/
-
-/-- What the class `c` has under `n`, itself or inherited. `under` as in `Front.Scope`. -/
-def symbolIn (under : Option DeclId) (find : Front.Find) (n : NameId) (k : Nat) (c : ClassRef) :
-    J σ (Option Symbol) :=
-  ascend (fun _ d _ => look d) (fun _ _ _ => pure ()) (fun _ => ofHost) k () c []
-where
-  look (d : DeclId) : J σ (Ascent Unit (Option Symbol)) := do
-    for m in ← .fact (.named d n) do
-      let some e ← decl? m | continue
-      if ← isTypeUnder m e then return .done (some (.decl m))
-      if find != .types then return .done (some (.decl m))
-    return if under == some d then .done none else .on ()
-  isTypeUnder (m : DeclId) (e : Decl) : J σ Bool := do
-    if e.kind matches .cls | .struct_ | .iface | .enum_ then return true
-    if e.kind != .const || e.typed then return false
-    match ← .item (.alias m under) with
-    | .named _ => return true
-    | .value => return false
-    | .failed => .stop (.item (.alias m under))
-  ofHost (c : ClassRef) : J σ (Option Symbol) := do
-    match ← .fact (.hostMember (.cls c) n) with
-    | some (_, .cls x) => return some (.hostClass x)
-    | some (o, .enum_ _) => return some (.hostMember (.cls (o.getD c)) n)
-    | some (o, _) => return if find == .types then none else some (.hostMember (.cls (o.getD c)) n)
-    | none => return none
-
-/-- What `n` means at a place where a type can stand (§2.3 point 3). -/
-def symbolAt (sc : Front.Scope) (find : Front.Find) (n : NameId) : J σ (Option Symbol) := do
-  for d in ← around sc.decl do
-    let some e ← decl? d | continue
-    if let some i := e.typeParams.idxOf? n then return some (.typeParam ⟨d, i⟩)
-    if e.kind == .cls then
-      if let some s ← symbolIn sc.under find n (← walkBound) (.script d) then return some s
-  for g in ← .fact (.global n) do
-    match g with
-    | .decl d => return some (.decl d)
-    | .host c => return some (.hostClass c)
-    | .autoload _ | .enum_ _ => return some (.global n)
-    | .const .. | .utility _ => if find != .types then return some (.global n)
-  return if (Front.languageType (← text n)).isSome then some (.language n) else none
-
-/-- What each name in a written type stands for, by its node. -/
-def symbolsOf (at_ : Spelt) : Written → J σ (List (UInt32 × Symbol))
-  | .name a n => do return (← symbolAt at_.scope at_.find n).toList.map (a, ·)
-  | .member a of n => do
-    let more ← symbolsOf at_ of
-    let found ← (match ← namedBy at_.why at_.scope at_.find of with
-      | .decl d _ => do symbolIn at_.scope.under at_.find n (← walkBound) (.script d)
-      | .type (.cls c _) => do symbolIn at_.scope.under at_.find n (← walkBound) c
-      | .type (.builtin b) => pure (some (.hostMember (.builtin b) n))
-      | _ => pure none : J σ (Option Symbol))
-    return more ++ found.toList.map (a, ·)
-  | .option _ of => symbolsOf at_ of
-  | .apply _ of args => do return (← symbolsOf at_ of) ++ (← all args)
-  | .func _ _ req opt rest ret => do return (← all req) ++ (← all opt) ++ (← one rest) ++ (← one ret)
-  | .preload a path => do
-    match ← .fact (.resource (some at_.scope.decl.file) path) with
-    | .script (.script d) => return [(a, .file d.file)]
-    | _ => return []
-  | .value _ | .hole _ => pure []
-where
-  -- Type arguments are types in any case.
-  all : List Written → J σ (List (UInt32 × Symbol))
-    | [] => pure []
-    | w :: ws => do return (← symbolsOf { at_ with find := .types } w) ++ (← all ws)
-  one : Option Written → J σ (List (UInt32 × Symbol))
-    | none => pure []
-    | some w => symbolsOf { at_ with find := .types } w
-
 /-! ## Aliases with two meanings -/
 
 /-- §2.3.7: an alias that `extends` names is there what it is elsewhere. What the class inherits is
 not searched for its base, so `const A = Kind` can mean two things in it. -/
-def meanings_2_3_7 (d : DeclId) (h : Head) : J σ Unit :=
-  .each <| (writtenBase d h).map fun (at_, w) => do
+def meanings_2_3_7 (d : DeclId) (e : Decl) (h : Head) : J σ Unit :=
+  .each <| (writtenBase d e h).map fun (at_, w) => do
     for (_, s) in ← symbolsOf at_ w do
       if let .decl k := s then
         let some e ← decl? k | return
@@ -122,9 +48,8 @@ where
 
 /-- §2.4.1, §2.4.2: of `d` and the declarations around it those that not everyone can use, each
 with the class whose member it is. What belongs to a struct, an interface or an enum is as public
-as that is, and the class of a file is there for all, as are the two types of the language. -/
+as that is, and the class of a file is there for all. -/
 def privates (d : DeclId) : J σ (List (DeclId × DeclId)) := do
-  if d == Front.conversionError || d == Front.cancelReason then return []
   let mut found := []
   let ds ← around d
   for (x, p) in ds.zip (ds.drop 1) do
@@ -200,7 +125,7 @@ def leaks_2_4_3 (d : DeclId) (e : Decl) (s : Head) : J σ Unit := do
   if !isShown then return
   let mine ← privates d
   let named ← isAlias d e
-  let trees := (if e.kind == .func then writtenBounds d s else []) ++
+  let trees := (if e.kind == .func then writtenBounds d e s else []) ++
     (if ifaceIs then writtenIfaces d e s else []) ++
     writtenParts d e s Front.Word.preload named
   .each <|

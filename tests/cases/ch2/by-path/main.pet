@@ -1,0 +1,35 @@
+extends RefCounted
+# Classes without a name are reached by the paths of their files.
+
+
+#> 2.3.5a2: a script that is named by its path gives what its class has
+#> call by_path()
+#>   7 3 1
+#>   5
+#>   1 a
+#>   10 11
+@reflect func by_path() -> void:
+	var box := preload("tool_box.pet").new(7)
+	print(box.weight, " ", preload("tool_box.pet").SIZE, " ", preload("tool_box.pet").open())
+	print(preload("tool_box.pet").Tool.count())
+	print(int(preload("tool_box.pet").Kind.LARGE), " ", preload("tool_box.pet").Label(text = "a").text)
+	preload("tool_box.pet").opened = 10
+	print(preload("tool_box.pet").opened, " ", preload("tool_box.pet").open())
+
+
+#> 2.3.7: the same through a constant in a function
+#> call by_alias()
+#>   4 3
+@reflect func by_alias() -> void:
+	const Box = preload("tool_box.pet")
+	var box: Box = Box.new(4)
+	print(box.weight, " ", Box.SIZE)
+
+
+#> 2.3.5a3: alone it is the script
+#> call as_value()
+#>   true
+@reflect func as_value() -> void:
+	const Box = preload("tool_box.pet")
+	var s: Script = preload("tool_box.pet")
+	print(s == Box)

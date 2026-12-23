@@ -138,11 +138,8 @@ def level_2_3_6 (d : DeclId) (e : Decl) (h : Head) : J σ Unit := do
 
 /-! ## `new`, `_init` and `_static_init` -/
 
-/-- It is a method of a class, and called `s`. -/
-def isMethod (e : Decl) (s : String) : J σ Bool := do
-  let some n := e.name | return false
+def inClass (e : Decl) : J σ Bool := do
   let some p := e.parent | return false
-  if e.kind != .func || !(← named n s) then return false
   return (← decl? p).any (·.kind == .cls)
 
 /-- §2.2.2: no method of a class or an interface is called `new`. -/
@@ -159,7 +156,7 @@ def without (d : DeclId) (not_ : List (Bool × Modifier)) : J σ Unit := do
 
 /-- §2.2.2, §2.7.1.1: `_init` belongs to the object, runs to its end and gives nothing. -/
 def init_2_2_2 (d : DeclId) (e : Decl) : J σ Unit := do
-  if ← isMethod e "_init" then
+  if e.isInit && (← inClass e) then
     .each
       [ without d [(e.static, .static), (e.async, .async), (← marked e "abstract", .abstract),
           (!e.typeParams.isEmpty, .typeParams)],
@@ -176,7 +173,7 @@ where
 /-- §2.2.2, §2.7.1.1: `_static_init` is static, takes nothing, runs to its end and gives
 nothing. -/
 def staticInit_2_2_2 (d : DeclId) (e : Decl) : J σ Unit := do
-  if ← isMethod e "_static_init" then
+  if e.isStaticInit && (← inClass e) then
     let at_ ← placeOf d
     .each
       [ if e.static then pure () else .refuse (.modifier .static true) at_,

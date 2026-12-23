@@ -63,7 +63,13 @@ public:
 	// with `p_items`, which know the bases of the classes.
 	Transcript transcript(const compiler::front::Items *p_items = nullptr) const;
 
+	// The members of a script in GDScript, read from its text (gdscript_members.h).
+	const compiler::snapshot::ForeignMembers &members(compiler::base::FileId p_script) const;
+
 private:
+	// Puts the members of all scripts of other languages where the facts ask for them.
+	void read_members(const FileBytes &p_files);
+
 	std::shared_ptr<compiler::base::ProjectTables> tables_;
 	compiler::snapshot::InputStore inputs_;
 	bool numbered_ = true;

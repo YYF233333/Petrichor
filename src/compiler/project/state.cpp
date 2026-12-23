@@ -19,6 +19,28 @@ outline::Script script_of(base::ProjectTables &p_tables, base::FileId p_file, co
 	return script;
 }
 
+// The classes that a type in another language can name: those with a class_name, but for
+// generic ones, which the engine does not know by it (docs/spec 02 §2.1.1).
+engine::ForeignScripts::Named named_classes(const outline::DeclFacts &p_decls, const snapshot::Snapshot &p_snapshot) {
+	engine::ForeignScripts::Named named;
+	const auto add = [&](base::NameId p_name, base::FileId p_file) {
+		named.emplace(p_name.index(), front::wire::ClassRef{ front::wire::ClassRef::Script{ { p_file.index(), 0 } } });
+	};
+	for (const outline::Script &script : p_decls.scripts()) {
+		const outline::ClassHeader &cls = script.outline->file_class();
+		if (cls.class_name.is_valid() && script.outline->decls[cls.decl].type_params == syntax::NO_NODE) {
+			add(cls.class_name, script.outline->file);
+		}
+	}
+	for (const snapshot::GlobalClass &cls : p_snapshot.global_classes()) {
+		const snapshot::FileEntry *file = p_snapshot.file(cls.path);
+		if (file && engine::is_foreign_script(file->kind)) {
+			add(cls.name, cls.path);
+		}
+	}
+	return named;
+}
+
 } // namespace
 
 front::ProjectFacts::Parts State::parts(const Shared &p_shared, const std::shared_ptr<const snapshot::Snapshot> &p_snapshot, const State *p_before, uint64_t p_revision) {
@@ -39,7 +61,7 @@ front::ProjectFacts::Parts State::parts(const Shared &p_shared, const std::share
 	front::ProjectFacts::Parts parts;
 	parts.tables = &tables;
 	parts.decls = std::make_shared<const outline::DeclFacts>(tables, std::move(scripts), before ? before->decls.get() : nullptr, p_revision);
-	parts.host = std::make_shared<const engine::HostFacts>(tables, p_snapshot, *p_shared.inputs, before ? before->host.get() : nullptr, p_revision);
+	parts.host = std::make_shared<const engine::HostFacts>(tables, p_snapshot, *p_shared.inputs, named_classes(*parts.decls, *p_snapshot), before ? before->host.get() : nullptr, p_revision);
 	parts.scenes = std::make_shared<const scene::SceneFacts>(tables, p_snapshot, *p_shared.inputs, before ? before->scenes.get() : nullptr, p_revision);
 	parts.names = std::make_shared<const names::NameFacts>(tables, p_snapshot, *parts.decls, *parts.host, *parts.scenes, before ? before->names.get() : nullptr, p_revision);
 	return parts;
