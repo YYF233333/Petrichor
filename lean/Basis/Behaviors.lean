@@ -311,9 +311,9 @@ behavior VariantOperators "`Variant` 可以直接参与运算、比较和下标�
   open "只试了加、小于和下标。"
   upstream "未查。"
 
-behavior EqualValues "整数与小数比较时，整数先转成小数，所以 9007199254740993 与 9007199254740992.0 相等。`bool` 不能与数比较。`String` 与 `StringName` 同文相等。NAN 不等于自己，装着它的数组也不等于自己。两边都是 `Variant` 时，`1` 与 `1.0` 相等，数与字符串比较则报错并中止。"
-  shown by NumbersEqual BoolNoNumber TextsEqual NotANumber VariantsEqual VariantsApart
-  open "没有问 `Vector2` 与 `Vector2i`。"
+behavior EqualValues "整数与小数比较时，整数先转成小数，所以 9007199254740993 与 9007199254740992.0 相等。`bool` 不能与数比较。`String` 与 `StringName` 同文相等。NAN 不等于自己，装着它的数组也不等于自己。`Variant` 里的数也这样比，所以 JSON 读出的 `2.0` 等于 `2`。`Variant` 里的数与字符串、`bool` 与数、`Vector2` 与 `Vector2i` 比较时报错并中止。"
+  shown by NumbersEqual BoolNoNumber TextsEqual NotANumber VariantsEqual VariantsRounded JsonNumbers VariantsApart VariantBool VariantVectors
+  open "别的两种不同的值没有逐一问。"
   upstream "未查。"
 
 behavior EqualReferences "两个对象是同一个才相等，写明的类型不相干也能比。都已释放的两个对象相等，也都等于 `null`，但不等于还活着的对象。`Callable` 要同一个对象的同一个方法才相等。"
@@ -326,14 +326,19 @@ behavior EqualNull "什么类型都能与 `null` 比较，从不为空的 `int` 
   open "只试了 `int` 和 `Node`。"
   upstream "未查。"
 
-behavior EqualContainers "两个数组逐项比较，项的种类不同就不相等。都带类型时，类型不同就不相等。字典不看各项的次序。"
-  shown by ArraysEqual DictionariesEqual
+behavior EqualContainers "两个数组逐项比较，项的种类不同就不相等，所以 `[1]` 不等于 `[1.0]`，字典的键和值也这样比。都带类型时，类型不同就不相等。字典不看各项的次序。"
+  shown by ArraysEqual KindsWithin DictionariesEqual
   open "带类型的字典没有问。"
   upstream "未查。"
 
 behavior OrderOperators "数、两个 `String`、两个 `StringName`、`bool` 和向量能用 `<` 比大小。`String` 与 `StringName` 之间、`bool` 与数之间、字典和对象不能，编译报错。"
   shown by TextsInOrder TextsMixedOrder BoolNoOrder BoolsInOrder VectorsInOrder DictionariesNoOrder ObjectsNoOrder
   open "其他引擎类型没有逐一问。"
+  upstream "未查。"
+
+behavior ItemsLookedFor "`in`、`has()`、`find()`、`rfind()`、`count()`、`erase()` 和 `find_key()` 在不带类型的容器里按种类找，`1` 找不到 `1.0`，直接写出来的数组也一样。容器带类型时，要找的值先变成项的类型，所以 `Array[float]` 里能用 `1` 找到 `1.0`，`Array[int]` 里用 `1.5` 也能找到 `1`。"
+  shown by ItemsByKind ItemsByType ItemsCut
+  open "`erase()` 只试了不带类型的数组。带类型的字典只试了 `find_key()`。"
   upstream "未查。"
 
 behavior InOperator "`x in 字典` 按键的种类找，`1` 找不到 `1.0`，字符串能找到同文的 `StringName`。`x in 字符串` 找子串，`x` 只能是文本。`x in 对象` 看有没有这个名字的属性，方法不算。对象已释放时打印错误并给出假，函数继续执行。"
@@ -348,8 +353,8 @@ behavior TextOperators "两段文本相加得到 `String`。`%` 右边是普通�
 
 /-! ## `match` -/
 
-behavior MatchValues "`match` 的值要种类相同才算对上：`1.0` 对不上 `1`，字符串对得上同文的 `StringName`，NAN 对不上 NAN，已释放的对象对不上 `null`。写变量名时，用它当时的值来比。没有分支对上就什么也不做。"
-  shown by MatchNone MatchKinds MatchFloatByInt MatchVariable MatchNoNumber MatchFreed
+behavior MatchValues "`match` 的值要种类相同才算对上：`1.0` 对不上 `1`，字符串对得上同文的 `StringName`，`Variant` 写成的样子也按种类比，NAN 对不上 NAN，已释放的对象对不上 `null`。写变量名时，用它当时的值来比。没有分支对上就什么也不做。"
+  shown by MatchNone MatchKinds MatchFloatByInt MatchVariantPattern MatchVariable MatchNoNumber MatchFreed
   open "`Vector2` 和对象没有问。"
   upstream "未查。"
 

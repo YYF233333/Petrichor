@@ -2,6 +2,7 @@ import Basis.Infer
 import Basis.Able
 import Basis.Whole
 import Basis.EngineConvert
+import Basis.EngineOps
 
 /- The claims of 03 §3.2. -/
 
@@ -170,10 +171,12 @@ clause "3.2.3.6" "d67ebc3a9200"
 | "**`Variant` 不兜底**" : worded "take `Variant` where nothing else is in common" "func f() -> void:\n\tvar xs := [1, \"a\"]" unlike InferredBare
 | "（外侧仍保留第 1 步" : names
 
-clause "3.2.4" "aaca1c0a1e0d"
+clause "3.2.4" "7e9eb2723416"
 | "逐项使用的序列操作数" : principle "4.22" "each item has an operation of its own, so nothing asks for a type of all"
 | "字典的 `in` 与 `has`" : names
-| "判等前 `x` 不转换成元素类型" : principle "4.61" "`x in s` asks for each item what `==` asks" unlike HasByValue
+| "判等前 `x` 不转换成元素类型" : principle "4.61" "`x in s` asks for each item what `==` asks" unlike HasByValue ItemsCut
+| "有一处例外，与 GDScript 相同" : fact ItemsByKind
+| "容器的项写明为数时没有" : fact ItemsByType
 
 clause "3.2.4a" "73096cdee279"
 | "| `x in s`、" : names

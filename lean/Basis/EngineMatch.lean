@@ -10,6 +10,8 @@ asked MatchNull : "static func f():\n\tvar v: Variant = null\n\tmatch v:\n\t\tva
 /-- A value pattern goes by the kind of the value, and a text is its name. -/
 asked MatchKinds : "static func g(v):\n\tmatch v:\n\t\t\"a\": return \"text\"\n\t\t1: return \"int\"\n\t\t1.0: return \"float\"\n\treturn \"none\"\nstatic func f(): return [g(&\"a\"), g(\"a\"), g(1), g(1.0)]\n" => "[\"text\", \"text\", \"int\", \"float\"]"
 asked MatchFloatByInt : "static func f():\n\tmatch 1.0:\n\t\t1: return \"same\"\n\treturn \"none\"\n" => "none"
+/-- A `Variant` for a pattern goes by its kind too. -/
+asked MatchVariantPattern : "static func g(x: float, v: Variant):\n\tmatch x:\n\t\tv: return \"same\"\n\treturn \"none\"\nstatic func f(): return [g(1.0, 1), g(1.0, 1.0)]\n" => "[\"none\", \"same\"]"
 /-- A name is the value that it has when the branch is tried. -/
 asked MatchVariable : "static func f():\n\tvar n := 3\n\tmatch 3:\n\t\tn: return \"same\"\n\treturn \"none\"\n" => "same"
 /-- The length counts, unless `..` stands at the end. -/

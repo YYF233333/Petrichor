@@ -45,10 +45,18 @@ asked FreedEqual : "static func f():\n\tvar a := Node.new()\n\tvar b := Node.new
 asked FreedBesideAlive : "static func f():\n\tvar a := Node.new()\n\tvar b := Node.new()\n\ta.free()\n\tvar r := [a == b, b == null]\n\tb.free()\n\treturn r\n" => "[false, false]"
 /-- By what is in them: 1 is 1.0, and a text its name. -/
 asked VariantsEqual : "static func f():\n\tvar v: Variant = 1\n\tvar w: Variant = 1.0\n\tvar s: Variant = \"a\"\n\tvar n: Variant = &\"a\"\n\treturn [v == w, s == n, v == null, v == 1]\n" => "[true, true, false, true]"
+/-- As without a `Variant`, the whole number is rounded first. -/
+asked VariantsRounded : "static func g(v: Variant, w: Variant): return [v == w, v != w]\nstatic func f(): return g(9007199254740993, 9007199254740992.0)\n" => "[true, false]"
+/-- JSON gives each number as a `float`, and it is found equal to the whole one. -/
+asked JsonNumbers : "static func f():\n\tvar data: Dictionary = JSON.parse_string(\"{\\\"version\\\": 2}\")\n\treturn [type_string(typeof(data[\"version\"])), data[\"version\"] == 2, data[\"version\"] == 3]\n" => "[\"float\", true, false]"
 /-- Of two kinds that have nothing to do with each other it does not say `false`. -/
 asked VariantsApart : "static func g(v: Variant): return v == \"1\"\nstatic func f(): return g(1)\n" => "fails" saying "1: Invalid operands 'int' and 'String' in operator '=='."
+asked VariantBool : "static func g(v: Variant): return v == 1\nstatic func f(): return g(true)\n" => "fails" saying "1: Invalid operands 'bool' and 'int' in operator '=='."
+asked VariantVectors : "static func g(v: Variant): return v == Vector2i(1, 2)\nstatic func f(): return g(Vector2(1, 2))\n" => "fails" saying "1: Invalid operands 'Vector2' and 'Vector2i' in operator '=='."
 /-- Two arrays with a type have to have one type, and the bare one goes by the items and their kinds. -/
 asked ArraysEqual : "static func f():\n\tvar ints: Array[int] = [1]\n\tvar floats: Array[float] = [1]\n\tvar bare: Array = [1]\n\treturn [ints == bare, floats == bare, ints == floats]\n" => "[true, false, false]"
+/-- Inside of containers a number is one of its kind, also where two of them stand in a `Variant`. -/
+asked KindsWithin : "static func g(v: Variant, w: Variant): return v == w\nstatic func f(): return [[1] == [1.0], g([1], [1.0]), {1: 2} == {1: 2.0}, {1: 2} == {1.0: 2}]\n" => "[false, false, false, false]"
 /-- The order of the entries does not count. -/
 asked DictionariesEqual : "static func f():\n\tvar a := {1: 2, 3: 4}\n\tvar b := {3: 4, 1: 2}\n\treturn a == b\n" => "true"
 asked NotANumber : "static func f():\n\tvar x := NAN\n\treturn [x == x, [x] == [x], 0.0 == -0.0]\n" => "[false, false, true]"
@@ -59,6 +67,12 @@ asked DictionariesNoOrder : "static func g(a: Dictionary, b: Dictionary): return
 asked ObjectsNoOrder : "static func g(a: Node, b: Node): return a < b\n" => "refused" saying "1: Parse Error: Invalid operands \"Node\" and \"Node\" for \"<\" operator."
 /-- A key is looked for by its kind, and a text is its name. -/
 asked InDictionary : "static func f():\n\tvar d := {1.0: \"a\"}\n\treturn [1 in d, 1.0 in d, \"a\" in {&\"a\": 1}]\n" => "[false, true, true]"
+/-- What looks for an item goes by its kind too, in a container that has no type and in an array that is written there. -/
+asked ItemsByKind : "static func g(v: Variant):\n\tvar vs: Array[Variant] = [1.0]\n\tvar r := [v in vs, vs.has(v), vs.find(v), vs.rfind(v), vs.count(v), v in [1.0], [1.0].has(v), {\"a\": 1.0}.find_key(v)]\n\tvs.erase(v)\n\treturn r + [vs.size()]\nstatic func f(): return g(1)\n" => "[false, false, -1, -1, 0, false, false, <null>, 1]"
+/-- A container with a type makes what is looked for one of its items first, so a number is found. -/
+asked ItemsByType : "static func g(v: Variant):\n\tvar fs: Array[float] = [1.0]\n\tvar d: Dictionary[String, float] = {\"a\": 1.0}\n\tvar p := PackedFloat64Array([1.0])\n\treturn [v in fs, fs.has(v), fs.find(v), fs.rfind(v), fs.count(v), d.find_key(v), v in p, p.has(v)]\nstatic func f(): return g(1)\n" => "[true, true, 0, 0, 1, \"a\", true, true]"
+/-- And 1.5 is made 1. -/
+asked ItemsCut : "static func g(v: Variant):\n\tvar ns: Array[int] = [1]\n\treturn ns.has(v)\nstatic func f(): return g(1.5)\n" => "true"
 asked InText : "static func f(): return [\"b\" in \"abc\", &\"b\" in \"abc\", \"d\" in \"abc\"]\n" => "[true, true, false]"
 asked NumberInText : "static func g(n: int): return n in \"abc\"\n" => "refused" saying "1: Parse Error: Invalid operands \"int\" and \"String\" for \"in\" operator."
 /-- Whether it has a property of that name. A method is none. -/

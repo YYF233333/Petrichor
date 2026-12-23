@@ -121,7 +121,7 @@
 | 值类别 | 值相等（`==`） | 排序（`<`） | 语言字典同键关系 |
 |---|---|---|---|
 | 直接 `int` 与 `float` | 按精确数学值比较（不先把大整数舍入为浮点数，故 `9007199254740993 == 9007199254740992.0` 为 `false`） | 按精确数学值比较（遇 `NaN` 恒 `false`） | 若字典键类型为具体 `int` 或 `float`，实参先按目标键类型做单步赋值转换再判同键 |
-| `Variant` 与原生表示值 | 按选项层对齐后比较原生种类与值（除 `String`/`StringName` 同文相等外不混种：`Variant(1) == Variant(1.0)` 与 `Variant(1.0) == 1` 均为 **`false`**）；`NIL` 与编号为零的空对象互等，故裸 `Variant == None` 对两者均为 `true`，如没有贴图时的 `sprite.get("texture") == null`。已释放的对象保留旧编号，不等于 `None` | 动态 `Variant` 不可直接 `<` | **不同种不同键**：`1` 与 `1.0`、以及 `NIL` 与编号为零的空对象载体在 `Dictionary[Variant, V]` 中均为独立键（在共享 `Dictionary[Obj?, V]` 上遇双空键并存报 `ProgramError`，见 §6.1.2）。例外是 `String` 与 `StringName`，同文即同键 |
+| `Variant` 与原生表示值 | 按选项层对齐后比较原生种类与值。`==` 两侧的值都是数时按精确数学值比较，`Variant(1) == Variant(1.0)` 与 `Variant(1.0) == 1` 均为 **`true`**。`String`/`StringName` 同文相等，其余异种不等。这两个值里面的每一层，如数组的项、字典的键和值、结构体的字段，其中的 `Variant` 仍分种类：装着 `[1]` 与 `[1.0]` 的两个 `Variant` 不相等。`NIL` 与编号为零的空对象互等，故裸 `Variant == None` 对两者均为 `true`，如没有贴图时的 `sprite.get("texture") == null`。已释放的对象保留旧编号，不等于 `None` | 动态 `Variant` 不可直接 `<` | **不同种不同键**：`1` 与 `1.0`、以及 `NIL` 与编号为零的空对象载体在 `Dictionary[Variant, V]` 中均为独立键（在共享 `Dictionary[Obj?, V]` 上遇双空键并存报 `ProgramError`，见 §6.1.2）。例外是 `String` 与 `StringName`，同文即同键 |
 | 浮点 `+0.0` 与 `-0.0` | 相等（`true`） | `false` | 同键 |
 | 浮点 `NaN` | **不等于任何值（含自身）**；含 `NaN` 元素的数组 `a == a` 为 `false` | 与任何值比较均为 `false` | **同种浮点类型的 `NaN` 归一为同键**（可正常存入语言字典并查回） |
 | `String` 与 `StringName` | 按 Unicode 码点序列比较，同文相等 | 码点字典序 | 同文同键 |
@@ -169,7 +169,7 @@ v == bare  # true，不看 v 所装数组的 int 标签
 - **高阶遍历、查找与二分**：
   - `map`、`filter`、`any`、`all`、`reduce` 按 §4.5.2 数组逐轮协议推进（每轮读当时实际长度；`filter` 在调谓词前先保住当轮元素原值，谓词返 `true` 时收集该原值而不重读原下标；`any` 首真短路返 `true`/空返 `false`，`all` 首假短路返 `false`/空返 `true`）。`reduce(fn[, init])` **按调用点是否省略 `init` 决定起点**：只要显式给出 `init`（**即使值为 `None` 或 `NIL`**）即以 `init` 为初值从下标 `0` 起累积（空数组返回 `init`）；仅省略 `init` 时以首元素为初值从下标 `1` 起累积，空数组且省略 `init` 报 `ProgramError`。
   - `find_custom`、`rfind_custom`、`bsearch`、`bsearch_custom` 在首次调用谓词或比较前按 §4.1.2 **收齐起始序列**。普通数组的 `find`/`find_custom` 正向起点 `< 0` 或 `>= n` 直接返 `-1`；`rfind`/`rfind_custom` 在空数组上返回 `-1`，在非空数组上把负起点先加一次 `n`（默认 `-1` 即 `n - 1`），结果仍 `< 0` 或 `>= n` 时改为 `n - 1`，再从起点向前查找。对按同一比较关系排好序的输入，`bsearch(_custom)` 在 `before = true`（默认）返回等价段前插入下标，`before = false` 返回等价段后下标。
-  - 数组 `find`/`rfind`/`count`/`has`/`in`/`erase`（删首项返 `void`）及字典 `find_key(v)`（返回枚举序中第一个相符的键）**按值相等 `==` 匹配**；字典 `has`/`has_all`/`in`/`erase`（返 `bool`）**按该字典的查键关系匹配**。
+  - 数组 `find`/`rfind`/`count`/`has`/`in`/`erase`（删首项返 `void`）及字典 `find_key(v)`（返回枚举序中第一个相符的键）**按值相等 `==` 匹配**，`Variant` 里的数见 §3.2.4 的例外；字典 `has`/`has_all`/`in`/`erase`（返 `bool`）**按该字典的查键关系匹配**。
 
 ### 4.5.2 `for` 迭代逐轮协议
 `for x [: T] in source:` 先求一次 `source` 并建立迭代状态；每轮取出当前项 `v: S` 后：若 `S ⇒ T` 成立则按 §3.1.1 执行单步赋值转换（**其中保值上转 `S ⊑ T` 不探活对象**），否则按显式标注 `T` 核验动态视图下转、从 `Variant` 取原生值并做接收转换（§6.1.2 第 1 点）或按静态层数差剥离外侧多余 `Option` 层（被剥离的每层均须为 `Some`，保留内层剩余可空层）——**单项不符或被剥层为空直接报 `ProgramError`，绝不静默跳过该元素**；仅当本轮正常结束或执行本层 `continue` 时才在释放本轮局部与迭代变量后推进到下一轮：

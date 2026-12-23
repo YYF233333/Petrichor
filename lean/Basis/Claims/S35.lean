@@ -46,7 +46,7 @@ clause "3.5.1e1" "2f6942deb974"
 | "两侧都是这类字面量时" : principle "3.32" "neither side says anything of the other" unlike ComparedLiteral
 | "xs == [1.5]" : principle "4.61" "an item goes to its place as an assignment does"
 
-clause "3.5.1e2" "b0c26cf1ce3f"
+clause "3.5.1e2" "e5de44c9eb05"
 | "`==`、`!=` 返回 `bool`" : names
 | "两个空字面量相等" : fact NullEqual
 | "空字面量仅允许与可空类型" : principle "4.21" "an `int` is never empty, so the question shows a mistake" unlike NullEqual
@@ -61,7 +61,11 @@ clause "3.5.1e2" "b0c26cf1ce3f"
 | "同型值间" : principle "4.22" "one type, one meaning"
 | "不同类型参数的可写容器" : worded "take the comparison, which is `false` whatever is in them, as GDScript does" "func f(a: Array[int], b: Array[float]) -> bool:\n\treturn a == b" unlike ArraysEqual
 | "以及 **`Variant` 与具备" : fact VariantsEqual
-| "其余异种不等如" : principle "4.61" "as between the items of two arrays and the keys of a dictionary, which GDScript tells apart by kind too (`ComparedLiteral`, `InDictionary`)" unlike VariantsEqual VariantsApart
+| "两边装的都是数" : fact VariantsEqual JsonNumbers
+| "按精确数学值比较，如" : principle "7.131" "the same as without a `Variant`" unlike VariantsRounded
+| "`String`/`StringName` 同文相等，其余" : fact VariantsEqual
+| "其余异种不等" : principle "4.22" "each side is a value, and they are not the same one" unlike VariantsApart VariantBool VariantVectors
+| "容器内容按 §4.4.2 比较" : fact KindsWithin
 | "注意 `x: int? = None`" : follows wrap_unique from "3" "7.131"
 | "裸 `Array` 或裸 `Dictionary` 与" : fact ArraysEqual
 | "裸 `Callable` 或裸 `Signal` 与" : fact FunctionsEqual
