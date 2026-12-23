@@ -80,6 +80,14 @@ def snappedInt (l r : Builtin) : Option Entry := do
 def toInt (name : String) : Entry :=
   .plain [float] _ (of1 Library.intOfFloat (.row (Host.row (r := float) fun _ => .str `util name) (.cons (.arg 0) .nil)))
 
+/-- `is_instance_of(x, TYPE_INT)` and `is_instance_of(x, script)`, which only test (§3.1.3 point 2).
+With a type in the second place it is `x is T`, and shows something. -/
+def isInstance : List Entry :=
+  let script : Ty := .cls (.engine Front.Word.Script) []
+  [.plain [.variant, int] _ (.if_ (of1 Library.variant_isNil (.arg 0)) (of2 (core .eqInt) (.arg 1) (.int 0))
+      (of2 (core .eqInt) (of1 Library.variant_kind (.arg 0)) (.arg 1))),
+   .plain [.variant, script] _ (of2 Library.variant_has_script (.arg 0) (.arg 1))]
+
 /-- `is_instance_valid(x)`: false for `None`. Of a `Variant`, the engine tells. -/
 def isValid : Entry where
   vars := 1
@@ -113,6 +121,7 @@ def called (n : NameId) (given : Nat) (around : Around := {}) : List Entry :=
   | Front.Word.printt => [onAny given .void fun ts => (joined ts "\t").map (of1 Library.rt_print)]
   | Front.Word.prints => [onAny given .void fun ts => (joined ts " ").map (of1 Library.rt_print)]
   | Front.Word.is_instance_valid => [isValid]
+  | Front.Word.is_instance_of => isInstance
   | Front.Word.print_debug => [onAny given .void fun ts => (joined ts).map (of1 Library.rt_print_debug)]
   | Front.Word.print_stack => [.plain [] _ (.row Library.rt_print_stack .nil)]
   | Front.Word.get_stack => [.plain [] _ (.row Library.rt_stack .nil)]
