@@ -283,6 +283,8 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.1.1.5 | 不可隐式赋给 `Variant` | mismatch | the value
 3.1.1.5 | 不能隐式退化为裸 `Array` | mismatch | the value
 3.1.2 | 显式类型构造或数值/文本转换 | overload | the arguments; a type that no T(e) converts
+3.1.2 | 类和接口没有这种写法 | not_callable | what is called
+3.1.2 | 结构体只能按字段名构造 | unnamed_field | an argument without a name
 3.1.3 | 目标 `T` 必须是非可空且非 | bad_target | the type
 3.1.3.1 | 无视图关系报编译错误 | not_testable | the type
 3.1.3.1 | 直接互斥时报编译错误 | not_testable | the type
@@ -517,7 +519,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.7.1.4 | 严禁在使用点向当前对象重新探测新绑定 | runs
 3.8 | *4 | says
 3.8.1 | 严禁隐式拆包 | says
-3.5.5 | *1 | says
+3.5.5 | *2 | says
 4 | *38 | runs
 4.1.3.1 | 禁止当作数据捕获 | runs
 4.1.3.1 | 类型显示名写法相同 | says

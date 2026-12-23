@@ -36,8 +36,9 @@ struct Names:
 		return 1
 
 
-#> 2.1.2.2: a struct is made by the names of its fields, each of them once
-func made() -> void:
+#> 2.1.2.2 3.1.2a: a struct is made by the names of its fields, each of them once
+func made(p: Point) -> void:
+	print(Point(p))  #! unnamed_field at `p`
 	print(Point(x = 1), Point(y = 2, x = 1))
 	print(Point(1, 2))  #! unnamed_field at `1`  #! unnamed_field at `2`
 	print(Point(x = 1, z = 2))  #! named_arg at `z`
