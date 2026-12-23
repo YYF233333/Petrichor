@@ -1,0 +1,79 @@
+# §2.6.3: which method runs through a type above, and what it is given.
+
+enum Mode { LOW, HIGH }
+
+interface Puts:
+	func put(x: int) -> Variant
+
+class Store implements Puts:
+	pub func put(x: int) -> Variant: return x
+	func pick(m: Mode) -> int: return 0
+	func add(xs: Array[int]) -> Array: return []
+	func maybe(n: int) -> int?: return n
+	async func later() -> Variant: return 0
+
+class Loose extends Store:
+	var last: int = 0:
+		set = keep
+
+	pub func put(x: Variant) -> int:
+		print(x is int, " ", x)
+		return 7
+
+	func pick(m: int) -> Mode:
+		print(m + 1)
+		return Mode.HIGH
+
+	func add(xs: Array) -> Array[int]:
+		xs.append(3)
+		return [9]
+
+	func maybe(n: int?) -> int:
+		return n ?? 0
+
+	async func later() -> int:
+		return 5
+
+	func keep(v: Variant) -> void:
+		print(v is int, " ", v)
+
+
+#> 2.6.3.2d: a Variant, a number or a bare array stands for what is given, and the caller gets what the type above says
+#> call through_above()
+#>   true 3
+#>   7
+#>   2
+#>   1
+#>   [1, 2, 3]
+#>   [9]
+#>   Some(4)
+@reflect func through_above() -> void:
+	var s: Store = Loose.new()
+	print(s.put(3))
+	print(s.pick(Mode.HIGH))
+	var xs: Array[int] = [1, 2]
+	var got := s.add(xs)
+	print(xs)
+	print(got)
+	print(s.maybe(4))
+
+
+#> 2.6.3.2d: the same through an interface, and by the setter of a property
+#> call through_others()
+#>   true 3
+#>   7
+#>   true 6
+@reflect func through_others() -> void:
+	var p: Puts = Loose.new()
+	print(p.put(3))
+	var l := Loose.new()
+	l.last = 6
+
+
+#> 2.6.3.2d: a task has the result that the type above says, once it ends
+#> call waited()
+#>   5
+@reflect async func waited() -> void:
+	var s: Store = Loose.new()
+	var t: Task[Variant] = s.later()
+	print(await t)

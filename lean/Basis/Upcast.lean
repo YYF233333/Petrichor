@@ -495,21 +495,6 @@ theorem property_derived {u t t' : Ty} {w : Option Ty} (ps : List Ty) :
     exact ⟨fun ⟨a, _, e, b⟩ => by cases e; exact ⟨a, b⟩, fun ⟨a, b⟩ => ⟨a, v, rfl, b⟩⟩
   · rintro ⟨_, _, e, _⟩; cases e
 
-/-- What was proved of a generic method that stands for another holds for all type arguments that the other takes (02 §2.6.3
-item 1): the signatures fit, and the bounds that it asks for are met. -/
-theorem generic_stands (wf : Shaped H) {Δ' : Env} {σ : Subst Unit} {F G : MethodSig} (r : Replaces H Δ F G)
-    (hσ : Meets H (G.typeParams ++ Δ) Δ' σ) :
-    Keeps H Δ' ((F.at G.typeParams).ty.subst σ) (G.sig.ty.subst σ) ∧
-    ∀ p a, (p, a) ∈ F.typeParams.zip (G.typeParams.map TypeParam.ty) → ∀ u ∈ p.bound.uppers,
-      Sub H Δ' (a.subst σ) ((u.ty.subst (.of F.typeParams (G.typeParams.map TypeParam.ty))).subst σ) :=
-  ⟨r.2.subst wf hσ, fun p a m u mu => ((r.1.2 p a m).1 u mu).subst wf hσ⟩
-
-def plainMethod : MethodSig := ⟨[], ⟨false, [], [], none, .void⟩⟩
-
-theorem generic_met : Keeps SpecAudit.H [] ((plainMethod.at []).ty.subst []) (plainMethod.sig.ty.subst []) :=
-  (generic_stands (Δ := []) (F := plainMethod) (G := plainMethod) SpecAudit.shaped ⟨⟨rfl, nofun⟩, .refl _⟩ nofun).1
-met generic_stands by generic_met
-
 /-! ## What the text refuses without a reason from here
 
 A record is read and never written. With the law that it is its parts, a record of `Node2D`s would be one of `Node`s in every

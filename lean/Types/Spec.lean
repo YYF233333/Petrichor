@@ -1,5 +1,6 @@
 import Types.Spec.Sub
 import Types.Spec.Cap
+import Types.Spec.Assign
 import Types.Spec.Meet
 import Types.Spec.Wf
 import Types.Spec.Conv
@@ -21,8 +22,9 @@ point; the definitions cite chapter:line.
                                                   Hier.awaited
   §2.6.2-2          S ≤ T                         Sub
   §2.6.2-3          S ⊑ T                         Keeps
-  §2.6.3-1          one signature for another     FuncSig.Accepts, FuncSig.at, Keeps.func, Replaces,
-                                                  Shares
+  §2.6.3-1          one signature for another     FuncSig.Accepts, FuncSig.at, Keeps.func, Shares
+  §2.6.3-1          one method for another        Enters, Stands, Replaces, OneEntry
+  §2.6.3-2, §6.1.1  the same value at the host   Env.hostKind, Stays
   §2.6.3-4          properties and signals        Fulfils
   §2.7.1-2, -4      constraints                   Bound, Upper, Cap, WfEnv
   §2.7.2-1          number and constraints of     ShapedTy, Satisfies, ArgsMeet, WfTy

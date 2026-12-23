@@ -383,9 +383,21 @@ theorem oneFor_back {Δ : Env} (e : CleanEnv v Δ) {ks : List MemberKind} (ne : 
     have s' := shares_back h cm s
     have nm : ms ≠ [] := by rintro rfl; exact ne (by simpa using k)
     have e' := cleanEnv_append e (shares_clean h cm nm s')
-    refine .method ms n Γ k l s' (hasLower_back h (fun t m => ?_) b)
-    obtain ⟨m', hm, rfl⟩ := List.mem_map.mp m
-    exact ((cm m' hm).at e').ty
+    have at_ : ∀ F ∈ ms.map (·.at Γ), SigClean v (Γ ++ Δ) F := by
+      intro F m
+      obtain ⟨m', hm, rfl⟩ := List.mem_map.mp m
+      exact (cm m' hm).at e'
+    have inside {t : Ty} (c : Clean v (Γ ++ Δ) t) : Clean v (Γ ++ Δ) t.inside := by cases t <;> exact c
+    have rets : ∀ t ∈ ((ms.map (·.at Γ)).map (·.ret)).map (·.inside), Clean v (Γ ++ Δ) t := by
+      intro t m
+      obtain ⟨u, mu, rfl⟩ := List.mem_map.mp m
+      obtain ⟨F, hF, rfl⟩ := List.mem_map.mp mu
+      exact inside (at_ F hF).2.2.2
+    refine .method ms n Γ k l s' ⟨b.1, b.2.1.imp (hasLower_back h rets) fun q => ⟨q.1, hasLower_back h (fun t m => rets t (List.mem_filter.mp m).1) q.2⟩,
+      fun i => (b.2.2 i).imp (hasUpper_back h fun t m => ?_) fun q t m => ((agree h (Γ ++ Δ)).has _ _ (.inl rfl)).mpr (q t m)⟩
+    obtain ⟨u, mu, rfl⟩ := List.mem_map.mp m
+    obtain ⟨F, hF, x⟩ := List.mem_filterMap.mp mu
+    exact inside ((at_ F hF).at x)
 
 theorem fulfils_back {Δ : Env} (e : CleanEnv v Δ) {m r : MemberKind} (cm : KindClean v Δ m) (cr : KindClean v Δ r)
     (f : Fulfils w.hier Δ m r) : Fulfils v.hier Δ m r := by
@@ -393,9 +405,18 @@ theorem fulfils_back {Δ : Env} (e : CleanEnv v Δ) {m r : MemberKind} (cm : Kin
   split at f
   · rename_i F _ G _
     have e' := cleanEnv_append e cr.1
-    refine replaces_back h (fun p m => (e' p.id).1) ((cm.at e').ty.1) ?_ f
     obtain ⟨_, _, cg⟩ := cr
-    exact (cg.scope e').ty.2
+    have cF := cm.at e'
+    have cG := cg.scope e'
+    have a := agree h (G.typeParams ++ Δ)
+    have back {s t : Ty} (cs : Clean v (G.typeParams ++ Δ) s) (ct : Clean v (G.typeParams ++ Δ) t)
+        (k : Enters w.hier (G.typeParams ++ Δ) s t) : Enters v.hier (G.typeParams ++ Δ) s t :=
+      k.imp (a.keeps _ _ cs.1 ct.2).mpr fun ⟨⟨_, c⟩, m, n, e⟩ =>
+        ⟨⟨_, (conv_same h cs.1 ct.2).mpr c⟩, (a.has _ _ (.inl rfl)).mpr m, (a.has _ _ (.inl rfl)).mpr n, e⟩
+    refine ⟨satisfies_back h (fun x m => ?_) f.1, f.2.1, f.2.2.1, fun i p' p x y => back (cG.at x) (cF.at y) (f.2.2.2.1 i p' p x y),
+      back cF.2.2.2 cG.2.2.2 f.2.2.2.2⟩
+    obtain ⟨p, _, rfl⟩ := List.mem_map.mp m
+    exact (e' p.id).1
   · exact (keeps_rel h cm.1.1 cr.1.2).mpr f
   · obtain ⟨a, x, hx, b⟩ := f
     exact ⟨(keeps_rel h cm.1.1 cr.1.2).mpr a, x, hx, (keeps_rel h (cr.2 _ rfl).1 (cm.2 x hx).2).mpr b⟩

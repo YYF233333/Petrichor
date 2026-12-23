@@ -53,8 +53,14 @@ asked OverParamWiden : (over "func m(x: int): pass" "func m(x: float): pass") =>
 /-- Called through the class above, the value arrives as it is. -/
 asked OverParamVariant : "class C:\n\tfunc m(x: int): return x\nclass D extends C:\n\tfunc m(x: Variant): return [typeof(x) == TYPE_INT, x]\nstatic func f():\n\tvar c: C = D.new()\n\treturn c.m(3)\n" => "[true, 3]"
 asked OverResultVariant : "class C:\n\tfunc m() -> Variant: return 1\nclass D extends C:\n\tfunc m() -> int: return 5\nstatic func f():\n\tvar c: C = D.new()\n\tvar v: Variant = c.m()\n\treturn v\n" => "5"
-asked OverVariantParam : (over "func m(x: Variant): pass" "func m(x: int): pass") => "refused"
-asked OverVariantResult : (over "func m() -> int: return 0" "func m() -> Variant: return 0") => "refused"
+/-- Of the 2,025 pairs, those under which Godot sees the same value, and those where only a look at the value says whether it is a `t`. -/
+asked OverPairs : (p ∈ triedPairs) (.stands p.1 p.2) => if p.1.same p.2 || p.1.unproved p.2 then "compiles" else "refused"
+/-- The value goes through as it is: the number of an enum, and an array with its type. -/
+asked OverEnum : "enum E { A, B }\nclass C:\n\tfunc m(x: E) -> int: return 0\nclass D extends C:\n\tfunc m(x: int) -> E:\n\t\treturn E.B if x == 1 else E.A\nstatic func f():\n\tvar c: C = D.new()\n\treturn [c.m(E.B), c.m(E.A)]\n" => "[1, 0]"
+asked OverArray : "class C:\n\tfunc m(xs: Array[int]) -> Array: return []\nclass D extends C:\n\tfunc m(xs: Array) -> Array[int]:\n\t\txs.append(3)\n\t\treturn xs\nstatic func f():\n\tvar c: C = D.new()\n\tvar xs: Array[int] = [1, 2]\n\tvar ys := c.m(xs)\n\treturn [xs, is_same(xs, ys), ys.get_typed_builtin() == TYPE_INT]\n" => "[[1, 2, 3], true, true]"
+/-- The setter of a property and a method that the engine calls stand for a signature too. -/
+asked OverSetter : "class C:\n\tvar n := 0\n\tvar x: int:\n\t\tset = s\n\tfunc s(v: Variant): n = v + 1\nstatic func f():\n\tvar c := C.new()\n\tc.x = 4\n\treturn c.n\n" => "5"
+asked OverHook : "class D extends Node:\n\tfunc _input(event: Variant): pass\n" => "compiles"
 /-- A default value is that of the method that runs. -/
 asked OverOwnDefault : "class C:\n\tfunc m(x: int = 1): return x\nclass D extends C:\n\tfunc m(x: int = 2): return x\nstatic func f():\n\tvar c: C = D.new()\n\treturn c.m()\n" => "2"
 asked OverMoreOptional : (over "func m(x: int): pass" "func m(x: int, y: int = 0): pass") => "compiles"

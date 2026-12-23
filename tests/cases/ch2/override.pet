@@ -95,21 +95,64 @@ class GivesNarrower extends Base:
 	func gives_maybe() -> C?: return None
 
 
-#> 2.6.3.1c 3.1.1: what would have to be converted does not count, however small
+#> 2.6.3.2d 3.1.1: where the host sees the same value, an assignment is enough
 class GivesWithoutLayer extends Base:
-	func gives_maybe() -> B: return B.new()  #! override at `gives_maybe`
+	func gives_maybe() -> B: return B.new()
 
 class TakesLayer extends Base:
-	func takes(x: B?) -> void: pass  #! override at `takes`
+	func takes(x: B?) -> void: pass
+
+class TakesVariant extends Base:
+	func number(x: Variant) -> int: return 1
+
+enum Mode { LOW, HIGH }
+
+class Same:
+	func mode(x: Mode) -> int: return 0
+	func ints(xs: Array[int]) -> Array: return []
+	func table(d: Dictionary[String, int]) -> Dictionary: return {}
+	func call(f: func(int) -> int) -> void: pass
+	func maybe(x: int) -> int?: return None
+	async func later() -> Variant: return 0
+
+class SameBelow extends Same:
+	func mode(x: int) -> Mode: return Mode.HIGH
+	func ints(xs: Array) -> Array[int]: return [1]
+	func table(d: Dictionary) -> Dictionary[String, int]: return {}
+	func call(f: Callable) -> void: pass
+	func maybe(x: int?) -> int: return 1
+	async func later() -> int: return 1
+
+
+#> 2.6.3.2d 2.6.3.1c: where it sees another value, or none, the types have to go up unchanged
+struct Blow:
+	var damage: int
+
+class Other:
+	func text(x: String) -> void: pass
+	func packed(x: PackedInt32Array) -> void: pass
+	func blow(x: Blow) -> void: pass
+	func blows(xs: Array[Blow]) -> void: pass
+	func maybe(x: int?) -> void: pass
+	func any() -> int: return 0
+	func task(t: Task[int]) -> void: pass
+	func back(f: func() -> int) -> void: pass
+
+class OtherBelow extends Other:
+	func text(x: StringName) -> void: pass  #! override at `text`
+	func packed(x: Array) -> void: pass  #! override at `packed`
+	func blow(x: Variant) -> void: pass  #! override at `blow`
+	func blows(xs: Array) -> void: pass  #! override at `blows`
+	func maybe(x: int) -> void: pass  #! override at `maybe`
+	func any() -> Variant: return 0  #! override at `any`
+	func task(t: Task[Variant]) -> void: pass  #! override at `task`
+	func back(f: func() -> Variant) -> void: pass  #! override at `back`
 
 class TakesFloat extends Base:
 	func number(x: float) -> int: return 1  #! override at `number`
 
 class GivesFloat extends Base:
 	func number(x: int) -> float: return 1  #! override at `number`
-
-class TakesVariant extends Base:
-	func number(x: Variant) -> int: return 1  #! override at `number`
 
 class GivesSomething extends Base:
 	func nothing() -> int: return 1  #! override at `nothing`
@@ -174,6 +217,9 @@ class ByEngineWrongly extends Node:
 	func _process(delta: int) -> void: pass  #! override at `_process`
 	func _physics_process() -> void: pass  #! override at `_physics_process`
 	async func _ready() -> void: pass  #! override at `_ready`
+
+class ByEngineLoosely extends Node:
+	func _input(event: Variant) -> void: pass
 
 
 #> 3.2.2b 3.2.2c 3.2.2d: types left out are those of the method above

@@ -1,5 +1,4 @@
-import Types.Spec.Sub
-import Types.Spec.Cap
+import Types.Spec.Assign
 
 /-
 When a type meets the constraints of a parameter, when a method may stand for
@@ -51,12 +50,23 @@ def MethodSig.subst (σ : Subst Unit) (m : MethodSig) : MethodSig :=
       ⟨ownParam p.2, { p.1.bound with uppers := p.1.bound.uppers.map (·.subst σ) }⟩
     sig := m.sig.subst σ }
 
+/-- A method may be given an `s` where it takes a `t` (02 §2.6.3 item 2). Its entry
+and its exit can make an assignment that the host does not notice. A function
+value and a task have no such place, so `⊑` does not include this. -/
+def Enters (H : Hier) (Δ : Env) (s t : Ty) : Prop := Keeps H Δ s t ∨ Stays H Δ s t
+
+/-- The signature `F` of a method stands for the signature `G` of the one that is
+overridden or asked for: as `⊑` between functions, but for `Enters`. -/
+def Stands (H : Hier) (Δ : Env) (F G : FuncSig) : Prop :=
+  F.async = G.async ∧ (∀ n, G.Accepts n → F.Accepts n) ∧
+  (∀ i p' p, G.at i = some p' → F.at i = some p → Enters H Δ p' p) ∧ Enters H Δ F.ret G.ret
+
 /-- Method `F` may override or implement `G` (02:203-207): both have the same
 number of type parameters, what `G` declares of them proves what `F` asks for,
 and `F`'s signature stands for `G`'s. -/
 def Replaces (H : Hier) (Δ : Env) (F G : MethodSig) : Prop :=
   Satisfies H (G.typeParams ++ Δ) F.typeParams (G.typeParams.map TypeParam.ty) ∧
-  Keeps H (G.typeParams ++ Δ) (F.at G.typeParams).ty G.sig.ty
+  Stands H (G.typeParams ++ Δ) (F.at G.typeParams) G.sig
 
 /-- A member of kind `m` does what a requirement `r` asks for (02:203-207,
 02:217-220). Whether it is public is a condition of its own. -/
@@ -190,6 +200,34 @@ def Shares (H : Hier) (Δ : Env) (ms : List MethodSig) (n : Nat) (Γ : List Type
       ∀ m ∈ ms, ∃ (p : TypeParam) (v : Upper), m.typeParams[i]? = some p ∧ v ∈ p.bound.uppers ∧
         Sub H (Γ ++ Δ) (v.ty.subst (.of m.typeParams (Γ.map TypeParam.ty))) u.ty
 
+/-- `t` without its outermost layer of `Option`. No more than one crosses. -/
+def TyN.inside {N : Type} : TyN N → TyN N
+  | .option t => t
+  | t => t
+
+/-- What crosses to `t` has its kind, and `t` asks for no more. -/
+def TyN.onlyKind {N : Type} : TyN N → Bool
+  | .variant | .builtin _ => true
+  | _ => false
+
+/-- One parameter can take what each of `ts` takes: it has a type above them, or
+is a `Variant`. -/
+def OneParam (H : Hier) (Δ : Env) (ts : List Ty) : Prop :=
+  HasUpper H Δ (ts.map (·.inside)) ∨ ∀ t ∈ ts, Has H Δ .native t
+
+/-- One result can be given for each of `ts`: it has a type below them, or it has
+their kind at the host and a type below those that ask for more than the kind. -/
+def OneResult (H : Hier) (Δ : Env) (ts : List Ty) : Prop :=
+  HasLower H Δ (ts.map (·.inside)) ∨
+  (∃ k, k ≠ .nothing ∧ ∀ t ∈ ts, Δ.hostKind t = .any ∨ Δ.hostKind t = k) ∧
+  HasLower H Δ ((ts.map (·.inside)).filter (!·.onlyKind))
+
+/-- One method can stand for each of `fs` (03 §3.1.3 point 1): never refused where
+one could (`OneEntry.of`). Where none can and it is not refused, the test is
+allowed and never true. -/
+def OneEntry (H : Hier) (Δ : Env) (fs : List FuncSig) : Prop :=
+  (∃ a, ∀ f ∈ fs, f.async = a) ∧ OneResult H Δ (fs.map (·.ret)) ∧ ∀ i, OneParam H Δ (fs.filterMap (·.at i))
+
 def MemberKind.method? : MemberKind → Option MethodSig
   | .method m _ => some m
   | _ => none
@@ -208,7 +246,7 @@ inductive OneFor (H : Hier) (Δ : Env) (ks : List MemberKind) : Prop where
       ks = rs.map (.prop · none) → HasLower H Δ rs → OneFor H Δ ks
   | method (ms : List MethodSig) (n : Nat) (Γ : List TypeParam) :
       ks.map MemberKind.method? = ms.map some → (∀ m ∈ ms, m.typeParams.length = n) →
-      Shares H Δ ms n Γ → HasLower H (Γ ++ Δ) (ms.map fun m => (m.at Γ).ty) →
+      Shares H Δ ms n Γ → OneEntry H (Γ ++ Δ) (ms.map (·.at Γ)) →
       OneFor H Δ ks
 
 /-- One object can have what `s` and what `t` ask for (03:42-44). It says

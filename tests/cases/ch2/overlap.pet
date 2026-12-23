@@ -15,6 +15,9 @@ interface GivesControl:
 interface GivesInt:
 	func make() -> int
 
+interface GivesAny:
+	func make() -> Variant
+
 interface Later:
 	async func make() -> Node
 
@@ -47,6 +50,32 @@ func tests(p: Plain, n: GivesNode, hp: Hp, t: Told) -> void:
 	print(hp is HpFloat)  #! not_testable at `HpFloat`
 	print(hp is HpMethod)  #! not_testable at `HpMethod`
 	print(t is ToldText)  #! not_testable at `ToldText`
+
+
+interface TakesInt:
+	func use(x: int) -> Array
+
+interface TakesText:
+	func use(x: String) -> Array[int]
+
+interface TakesBlow:
+	func use(x: Blow) -> Array
+
+interface GivesTexts:
+	func use(x: int) -> Array[String]
+
+struct Blow:
+	var damage: int
+
+
+#> 3.1.3.1c 2.6.3.2d: one method can take a Variant for all, and what it gives has the kind that each wants
+func tests_by_kind(n: GivesNode, i: TakesInt, t: TakesText, g: GivesInt) -> void:
+	print(n is GivesAny)
+	print(g is GivesAny)
+	print(i is TakesText)
+	print(i is GivesTexts)
+	print(t is GivesTexts)  #! not_testable at `GivesTexts`
+	print(i is TakesBlow)  #! not_testable at `TakesBlow`
 
 
 #> 2.1.3.2a 2.1.3.2b: parents that ask for the same are one, of others one has to serve for all

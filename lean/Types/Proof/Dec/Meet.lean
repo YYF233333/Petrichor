@@ -1,4 +1,6 @@
 import Types.Dec.Meet
+import Types.Proof.Conv
+import Types.Proof.Bounds
 import Types.Proof.Dec.Order
 import Types.Proof.Dec.Cap
 import Types.Proof.Dec.Finite
@@ -123,10 +125,275 @@ theorem satisfies_iff (wf : Shaped H) (Δ : Env) (ps : List TypeParam) (args : L
   · rintro ⟨h, d⟩ c hc
     exact ⟨h c hc, fun eq => d (eq ▸ hc)⟩
 
+/-- What is asked of a value on its way to the host. -/
+def Facet.ofForm : Facet → Prop
+  | .native | .elem | .key | .object | .notNil => True
+  | _ => False
+
+private theorem asks_form (H : Hier) {P : Facet} (f : P.ofForm) (t : Ty) :
+    (∀ ps args tys, H.asks P t ≠ .fields ps args tys) ∧ ∀ ps, H.asks P t = .parts ps → ∀ q ∈ ps, q.1.ofForm := by
+  have ok {b : Bool} : (∀ ps args tys, ask b ≠ .fields ps args tys) ∧ ∀ ps, ask b = .parts ps → ∀ q ∈ ps, q.1.ofForm := by
+    unfold ask yes; split <;> simp <;> rintro _ rfl <;> simp
+  cases P <;> first | exact f.elim | skip
+  all_goals
+    cases t <;> simp only [Hier.asks] <;>
+      first
+      | exact ok
+      | (rename_i a _ _ _ _; cases a <;> simp [yes, funcParts, Facet.ofForm] <;> grind [Facet.ofForm])
+      | (simp [yes]; done)
+      | (refine ⟨by simp, ?_⟩; intro ps e; cases e; simp [Facet.ofForm])
+
+theorem hasForm_iff (H : Hier) (Δ : Env) {P : Facet} (f : P.ofForm) (t : Ty) : hasForm H Δ P t = true ↔ Has H Δ P t := by
+  induction h : Capability.cost t using Nat.strongRecOn generalizing P t with
+  | _ n ih =>
+    subst h
+    by_cases p : ∃ p, t = .param p
+    · obtain ⟨p, rfl⟩ := p
+      rw [hasForm, has_param]
+      simp [Option.any_eq_true]
+    have np : ∀ q, t ≠ .param q := fun q e => p ⟨q, e⟩
+    have forms := asks_form H f t
+    have small := Capability.asks_cost H P t
+    rw [hasForm.eq_2 _ _ _ _ np]
+    split
+    · rename_i ps e
+      rw [e] at small
+      have each (q : Facet × Ty) (m : q ∈ ps) := ih _ (Nat.lt_of_le_of_lt (Capability.cost_mem (List.mem_map_of_mem m)) small) (forms.2 _ e q m) q.2 rfl
+      simp only [List.all_eq_true, List.mem_attach, forall_const, Subtype.forall]
+      exact ⟨fun h => has_of_parts np e fun Q u m => (each (Q, u) m).mp (h (Q, u) m), fun h q m => (each q m).mpr (has_part h e m)⟩
+    · rename_i other
+      cases e : H.asks P t with
+      | no => simp [not_has_no e]
+      | parts ps => exact absurd e (other ps)
+      | fields ps args tys => exact absurd e (forms.1 _ _ _)
+
+theorem object_kind {t : Ty} (h : IsObject Δ t) : Δ.hostKind t = .object := by
+  cases t <;> first | rfl | exact h.elim | skip
+  obtain ⟨b, e, n⟩ := h
+  simp [Env.hostKind, e, n]
+
+/-- Going up unchanged keeps the kind. -/
+theorem Keeps.kind {s t : Ty} (h : Keeps H Δ s t) : Δ.hostKind s = Δ.hostKind t := by
+  induction h with
+  | sub h =>
+    rcases h.head with e | o
+    · rw [e]
+    · rcases h.tail with e | o'
+      · rw [e]
+      · rw [object_kind o, object_kind o']
+  | option _ ih => exact ih
+  | _ => rfl
+
+theorem inside_flat {t : Ty} (n : ∀ u, t ≠ .option u) : t.inside = t := by
+  cases t <;> first | rfl | exact absurd rfl (n _)
+
+theorem Keeps.inside {s t : Ty} (h : Keeps H Δ s t) : Keeps H Δ s.inside t.inside := by
+  by_cases o : ∃ u, s = .option u
+  · obtain ⟨u, rfl⟩ := o
+    obtain ⟨v, rfl, k⟩ := option_left h
+    exact k
+  · by_cases o' : ∃ u, t = .option u
+    · obtain ⟨u, rfl⟩ := o'
+      obtain ⟨v, rfl, _⟩ := option_right h
+      exact absurd ⟨v, rfl⟩ o
+    · rwa [inside_flat fun u e => o ⟨u, e⟩, inside_flat fun u e => o' ⟨u, e⟩]
+
+/-- What crosses has at most one layer, and then neither a second nor a
+`Variant` in it. -/
+theorem crosses_inside {t : Ty} (h : Has H Δ .native t) : Has H Δ .native t.inside ∧ (∀ u, t.inside ≠ .option u) ∧
+    ((∀ u, t ≠ .option u) ∨ t = .option t.inside ∧ t.inside ≠ .variant) := by
+  by_cases o : ∃ u, t = .option u
+  · obtain ⟨u, rfl⟩ := o
+    have n := has_part h rfl (.tail _ (.head _))
+    exact ⟨has_part h rfl (.head _), by rintro v rfl; exact not_has_no rfl n, .inr ⟨rfl, by rintro rfl; exact not_has_no rfl n⟩⟩
+  · have n : ∀ u, t ≠ .option u := fun u e => o ⟨u, e⟩
+    rw [inside_flat n]
+    exact ⟨h, n, .inl n⟩
+
+theorem inside_options {n : Nat} {s : Ty} (hs : ∀ u, s ≠ .option u) (h : Has H Δ .native (Ty.options n s)) :
+    n ≤ 1 ∧ (Ty.options n s).inside = s := by
+  match n with
+  | 0 => exact ⟨by omega, inside_flat hs⟩
+  | 1 => exact ⟨by omega, rfl⟩
+  | n + 2 => exact ((crosses_inside h).2.1 _ rfl).elim
+
+/-- What `Stays` comes down to: the target is a `Variant`, or inside a layer says
+no more than the kind, or is above the source there. -/
+theorem Stays.within {s t : Ty} (h : Stays H Δ s t) :
+    t = .variant ∨ (∃ b, t.inside = .builtin b) ∨ Keeps H Δ s.inside t.inside := by
+  obtain ⟨⟨k, c⟩, ns, nt, _⟩ := h
+  by_cases hk : Keeps H Δ s t
+  · exact .inr (.inr hk.inside)
+  cases c with
+  | same => exact (hk (.refl _)).elim
+  | upcast _ _ k => exact (hk k).elim
+  | widen w => cases w <;> exact .inr (.inl ⟨_, rfl⟩)
+  | toVariant => exact .inl rfl
+  | toArray | toDict | toCallable | toSignal => exact .inr (.inl ⟨_, rfl⟩)
+  | result | settled => exact absurd ns (not_has_no rfl)
+  | @option _ s t n m _ hs ht pos _ _ _ c =>
+    obtain ⟨m1, et⟩ := inside_options ht nt
+    obtain rfl : m = 1 := by omega
+    obtain ⟨_, es⟩ := inside_options hs ns
+    have ns' := (crosses_inside ns).1
+    rw [es] at ns'
+    rw [es, et]
+    by_cases hk : Keeps H Δ s t
+    · exact .inr (.inr hk)
+    cases c with
+    | same => exact (hk (.refl _)).elim
+    | upcast _ _ k => exact (hk k).elim
+    | widen w => cases w <;> exact .inr (.inl ⟨_, rfl⟩)
+    | toVariant => exact ((crosses_inside nt).2.2.elim (fun n => (n _ rfl).elim) fun n => (n.2 rfl).elim)
+    | toArray | toDict | toCallable | toSignal => exact .inr (.inl ⟨_, rfl⟩)
+    | result | settled => exact absurd ns' (not_has_no rfl)
+    | @option _ _ _ _ m _ _ _ pos =>
+      cases m with
+      | zero => omega
+      | succ => exact (ht _ rfl).elim
+
+private theorem crosses_nonvoid {t : Ty} (h : Has H Δ .native t) : t ≠ .void := by rintro rfl; exact not_has_no rfl h
+
+/-- Where no layer is in the way, one kind on both sides makes the assignment. -/
+private theorem assign_kind {a t : Ty} (na : Has H Δ .native a) (fa : ∀ u, a ≠ .option u)
+    (h : stays.within H Δ a t = true) (wf : Shaped H) : (∃ k, Conv H Δ {} a t k) ∧ Δ.hostKind a = Δ.hostKind t := by
+  by_cases b : ∃ b, t = .builtin b
+  · obtain ⟨b, rfl⟩ := b
+    replace h : Δ.hostKind a = .kind b := by simpa [stays.within] using h
+    refine ⟨?_, h⟩
+    cases a with
+    | builtin b' => cases h; exact ⟨_, .same (by simp)⟩
+    | enum_ e as =>
+      cases h
+      refine ⟨_, .widen (.enumInt ?_)⟩
+      by_cases p : H.isPlainEnum e = true
+      · exact p
+      · exact (not_has_no (by simp [Hier.asks, ask, p]) na).elim
+    | array => cases h; exact ⟨_, .toArray na⟩
+    | dict => cases h; exact ⟨_, .toDict na⟩
+    | func => cases h; exact ⟨_, .toCallable na⟩
+    | signal => exact (not_has_no rfl na).elim
+    | option => exact (fa _ rfl).elim
+    | param p => simp only [Env.hostKind] at h; split at h <;> cases h
+    | _ => cases h
+  · have k : Keeps H Δ a t := by
+      refine (keeps_iff wf Δ a t).mp ?_
+      unfold stays.within at h
+      split at h
+      · exact (b ⟨_, rfl⟩).elim
+      · exact h
+    refine ⟨?_, k.kind⟩
+    by_cases e : a = t
+    · subst e; exact ⟨_, .same (crosses_nonvoid na)⟩
+    · exact ⟨_, .upcast (crosses_nonvoid na) e k⟩
+
+private theorem within_of (wf : Shaped H) {a t : Ty} (h : (∃ b, t = .builtin b) ∨ Keeps H Δ a t) (e : Δ.hostKind a = Δ.hostKind t) :
+    stays.within H Δ a t = true := by
+  unfold stays.within
+  split
+  · rw [e]; simp [Env.hostKind]
+  · rename_i n
+    exact (keeps_iff wf Δ a t).mpr (h.resolve_left fun ⟨b, e⟩ => n b e)
+
+theorem stays_iff (wf : Shaped H) (Δ : Env) (s t : Ty) : stays H Δ s t = true ↔ Stays H Δ s t := by
+  simp only [stays, Bool.and_eq_true, hasForm_iff H Δ (P := .native) trivial]
+  constructor
+  · rintro ⟨⟨ns, nt⟩, h⟩
+    refine ⟨?_, ns, nt, ?_⟩ <;> split at h
+    · by_cases e : s = .variant
+      · subst e; exact ⟨_, .same (by simp)⟩
+      · exact ⟨_, .toVariant e (.native ns)⟩
+    · rename_i t
+      obtain ⟨na, fa, la⟩ := crosses_inside ns
+      obtain ⟨_, ft, lt⟩ := crosses_inside nt
+      have nv : t ≠ .variant := lt.elim (fun n => (n _ rfl).elim) (·.2)
+      obtain ⟨k, c⟩ := (assign_kind na fa h wf).1
+      by_cases hk : Keeps H Δ s (.option t)
+      · by_cases e : s = .option t
+        · subst e; exact ⟨_, .same (by simp)⟩
+        · exact ⟨_, .upcast (crosses_nonvoid ns) e hk⟩
+      rcases la with flat | ⟨e, _⟩
+      · rw [inside_flat flat] at c
+        exact ⟨_, .option (n := 0) (m := 1) flat ft (Nat.le_refl _) (Nat.zero_le _) (fun v => (nv v).elim) hk c⟩
+      · rw [e] at hk ⊢
+        exact ⟨_, .option (n := 1) (m := 1) fa ft (Nat.le_refl _) (Nat.le_refl _) (fun v => (nv v).elim) hk c⟩
+    · obtain ⟨e, h⟩ := Bool.and_eq_true_iff.mp h
+      have e := eq_of_beq e
+      have flat := (crosses_inside ns).2.1
+      rw [e] at flat
+      exact (assign_kind ns flat h wf).1
+    · exact .inl rfl
+    · rename_i t
+      obtain ⟨na, fa, la⟩ := crosses_inside ns
+      have k := (assign_kind na fa h wf).2
+      rcases la with flat | ⟨e, _⟩
+      · rw [inside_flat flat] at k; exact .inr k
+      · rw [e]; exact .inr k
+    · obtain ⟨e, h⟩ := Bool.and_eq_true_iff.mp h
+      have e := eq_of_beq e
+      have flat := (crosses_inside ns).2.1
+      rw [e] at flat
+      exact .inr (assign_kind ns flat h wf).2
+  · intro h
+    refine ⟨⟨h.2.1, h.2.2.1⟩, ?_⟩
+    have w := h.within
+    obtain ⟨⟨k, c⟩, ns, nt, e⟩ := h
+    have kind_in {u : Ty} (n : Has H Δ .native u) : Δ.hostKind u.inside = Δ.hostKind u := by
+      cases u <;> rfl
+    split
+    · rfl
+    · rename_i t
+      have nv : t ≠ .variant := (crosses_inside nt).2.2.elim (fun n => (n _ rfl).elim) (·.2)
+      have na : Δ.hostKind (.option t) ≠ .any := by
+        have flat := (crosses_inside nt).2.1
+        intro a
+        cases t <;> first | exact nv rfl | exact flat _ rfl | (cases a; done) | (simp only [Env.hostKind] at a; split at a <;> cases a)
+      exact within_of wf (w.resolve_left (by simp)) ((kind_in ns).trans (e.resolve_left na))
+    · rename_i nv no
+      have ft : t.inside = t := inside_flat no
+      have na : Δ.hostKind t ≠ .any := by
+        intro a
+        cases t <;> first | exact nv rfl | exact no _ rfl | (cases a; done) | (simp only [Env.hostKind] at a; split at a <;> cases a)
+      have flat : ∀ u, s ≠ .option u := by
+        intro u o
+        cases c with
+        | same => exact no _ o
+        | upcast _ _ k => subst o; obtain ⟨v, rfl, _⟩ := option_left k; exact no _ rfl
+        | widen w => cases w <;> cases o
+        | @option _ _ _ _ m _ _ _ pos => cases m with
+          | zero => omega
+          | succ => exact no _ rfl
+        | toVariant => exact nv rfl
+        | _ => cases o
+      rw [inside_flat flat]
+      rw [inside_flat flat, ft] at w
+      exact Bool.and_eq_true_iff.mpr ⟨beq_self_eq_true _, within_of wf (w.resolve_left nv) (e.resolve_left na)⟩
+
+theorem enters_iff (wf : Shaped H) (Δ : Env) (s t : Ty) : enters H Δ s t = true ↔ Enters H Δ s t := by
+  rw [enters, Enters, Bool.or_eq_true, keeps_iff wf, stays_iff wf]
+
+theorem stands_iff (wf : Shaped H) (Δ : Env) (F G : FuncSig) : stands H Δ F G = true ↔ Stands H Δ F G := by
+  simp only [stands, Stands, Bool.and_eq_true, beq_iff_eq, FuncSig.covers_iff, enters_iff wf, List.all_eq_true, List.mem_range, and_assoc]
+  refine and_congr_right fun _ => and_congr_right fun _ => and_congr_left fun _ => ⟨fun h i p' p e' e => ?_, fun h i _ => ?_⟩
+  · have tail {s : FuncSig} {j k : Nat} (hj : s.req.length + s.opt.length ≤ j) (hk : s.req.length + s.opt.length ≤ k) : s.at j = s.at k := by
+      rw [s.at_ge j hj, s.at_ge k hk]
+    by_cases l : i < max (F.req.length + F.opt.length) (G.req.length + G.opt.length) + 1
+    · have := h i l
+      rw [e', e] at this
+      exact (enters_iff wf ..).mp this
+    · have := h _ (Nat.lt_succ_self _)
+      rw [← tail (k := i) (Nat.le_max_right _ _) (by omega) (s := G), ← tail (k := i) (Nat.le_max_left _ _) (by omega) (s := F)] at *
+      rw [e', e] at this
+      exact (enters_iff wf ..).mp this
+  · split
+    · rename_i p' p e' e
+      exact (enters_iff wf ..).mpr (h i p' p e' e)
+    · rfl
+
 theorem replaces_iff (wf : Shaped H) (Δ : Env) (F G : MethodSig) :
     replaces H Δ F G = true ↔ Replaces H Δ F G := by
   unfold replaces Replaces
-  rw [Bool.and_eq_true, satisfies_iff wf, keeps_iff wf]
+  rw [Bool.and_eq_true, satisfies_iff wf, stands_iff wf]
   intro a m
   obtain ⟨p, h, rfl⟩ := List.mem_map.mp m
   apply ShapedTy.param
@@ -681,10 +948,101 @@ theorem shared_spec (wf : Shaped H) (Δ : Env) {ms : List MethodSig} (ne : ms �
     split <;> rename_i test <;> simp [object_eq, test]
 
 
-private theorem shared_lower (wf : Shaped H) {ms : List MethodSig} {n : Nat} {Γ' : Env}
+private theorem oneParam_iff (wf : Shaped H) (Δ : Env) (ts : List Ty) : oneParam H Δ ts = true ↔ OneParam H Δ ts := by
+  simp only [oneParam, OneParam, Bool.or_eq_true, hasUpper_iff wf, List.all_eq_true, hasForm_iff H Δ (P := .native) trivial]
+
+private theorem oneResult_iff (wf : Shaped H) (Δ : Env) (ts : List Ty) : oneResult H Δ ts = true ↔ OneResult H Δ ts := by
+  have : Inhabited HostKind := ⟨.any⟩
+  simp only [oneResult, OneResult, Bool.or_eq_true, Bool.and_eq_true, hasLower_iff wf, same_iff]
+  refine or_congr Iff.rfl (and_congr_left fun _ => ?_)
+  simp only [Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not, List.mem_filter, List.mem_map, bne_iff_ne, ne_eq,
+    and_imp, forall_exists_index, forall_apply_eq_imp_iff₂]
+  constructor
+  · rintro ⟨⟨k, all⟩, no⟩
+    by_cases a : ∃ t ∈ ts, Δ.hostKind t ≠ .any
+    · obtain ⟨t, m, n⟩ := a
+      refine ⟨k, ?_, fun u m => Decidable.or_iff_not_imp_left.mpr (all u m)⟩
+      rintro rfl
+      exact no ⟨⟨t, m, all t m n⟩, by simp⟩
+    · exact ⟨.any, by simp, fun t m => .inl (Decidable.byContradiction fun n => a ⟨t, m, n⟩)⟩
+  · rintro ⟨k, n, all⟩
+    refine ⟨⟨k, fun t m a => (all t m).resolve_left a⟩, ?_⟩
+    rintro ⟨⟨t, m, e⟩, a⟩
+    exact n (((all t m).resolve_left (by rw [e]; exact a)).symm.trans e)
+
+private theorem oneEntry_iff (wf : Shaped H) (Δ : Env) (fs : List FuncSig) : oneEntry H Δ fs = true ↔ OneEntry H Δ fs := by
+  simp only [oneEntry, OneEntry, Bool.and_eq_true, same_iff, List.forall_mem_map, oneResult_iff wf, oneParam_iff wf, List.all_eq_true,
+    List.mem_range, and_assoc]
+  refine and_congr_right fun _ => and_congr_right fun _ => ⟨fun h i => ?_, fun h i _ => h i⟩
+  by_cases l : i < largest arity fs + 1
+  · exact h i l
+  · rw [tail_at fs i (by omega), ← tail_at fs _ (Nat.le_refl _)]
+    exact h _ (Nat.lt_succ_self _)
+
+private theorem kind_env (e : SameBounds Δ Γ) (t : Ty) : Δ.hostKind t = Γ.hostKind t := by
+  match t with
+  | .param p =>
+    have : ((Δ.bound? p).any fun b => !b.uppers.isEmpty) = (Γ.bound? p).any fun b => !b.uppers.isEmpty := by
+      rw [Bool.eq_iff_iff]
+      simp only [Option.any_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff_exists_mem]
+      constructor <;> rintro ⟨b, eb, u, m⟩
+      · obtain ⟨b', eb', m'⟩ := (e p u).mp ⟨b, eb, m⟩; exact ⟨b', eb', u, m'⟩
+      · obtain ⟨b', eb', m'⟩ := (e p u).mpr ⟨b, eb, m⟩; exact ⟨b', eb', u, m'⟩
+    simp only [Env.hostKind, this]
+  | .option t => exact kind_env e t
+  | .void | .variant | .builtin _ | .enum_ _ _ | .cls _ _ | .iface _ _ | .packedScene _ | .array _ | .dict _ _ | .func _ _ _ _ _
+  | .signal _ _ | .struct_ _ _ | .result _ _ | .task _ | .settled _ | .record _ _ => rfl
+
+private theorem uppers_env (wf : Shaped H) (e : SameBounds Δ Γ) {ts : List Ty} (h : HasUpper H Δ ts) : HasUpper H Γ ts := by
+  refine h.transfer ⟨?_, ?_⟩ ts (fun _ => Iff.rfl)
+  · intro t a
+    cases t with
+    | param p =>
+      obtain ⟨b, eq, ne⟩ := a
+      obtain ⟨u, m⟩ := List.exists_mem_of_ne_nil _ ne
+      obtain ⟨b', eq', m'⟩ := (e p u).mp ⟨b, eq, m⟩
+      exact ⟨b', eq', List.ne_nil_of_mem m'⟩
+    | _ => exact a
+  · have eq (s t : Ty) : Sub H Δ s t ↔ Sub H Γ s t :=
+      ⟨fun a => change_env wf a (.inr e), fun a => change_env wf a (.inr fun p u => (e p u).symm)⟩
+    simp only [BasesAndRootsMeet, BasesMeet, OnOneChain, eq]
+    intros
+    assumption
+
+/-- What the parameters of two scopes grant is the same where their bounds are
+and neither names a capability that the other does not. -/
+private theorem grants_append (ps qs : Env) (ids : ps.map (·.id) = qs.map (·.id))
+    (same : ∀ i : Nat, ∀ p q : TypeParam, ps[i]? = some p → qs[i]? = some q →
+      p.bound.caps = q.bound.caps ∧ SameSet p.bound.uppers q.bound.uppers) (r : Need) (g : Env.Grants (ps ++ Δ) r) : Env.Grants (qs ++ Δ) r := by
+  induction ps generalizing qs with
+  | nil => cases qs <;> simp_all
+  | cons p ps ih =>
+    cases qs with
+    | nil => cases ids
+    | cons q qs =>
+      obtain ⟨head, tail⟩ := List.cons.inj ids
+      obtain ⟨caps, uppers⟩ := same 0 p q rfl rfl
+      have rest := ih qs tail fun i => same (i+1)
+      cases r with
+      | never => exact g
+      | of x P =>
+        obtain ⟨b, e, gb⟩ := g
+        by_cases h : q.id = x
+        · simp only [List.cons_append, Env.bound?, List.find?_cons, head, h, beq_self_eq_true, Option.map_some, Option.some.injEq] at e
+          subst e
+          refine ⟨q.bound, by simp [Env.bound?, h], ?_⟩
+          have ne : p.bound.uppers ≠ [] ↔ q.bound.uppers ≠ [] := by
+            constructor <;> intro n <;> obtain ⟨u, m⟩ := List.exists_mem_of_ne_nil _ n
+            · exact List.ne_nil_of_mem ((uppers u).mp m)
+            · exact List.ne_nil_of_mem ((uppers u).mpr m)
+          cases P <;> simpa [Bound.Grants, caps, ne] using gb
+        · have : Env.Grants (ps ++ Δ) (.of x P) := ⟨b, by simpa [Env.bound?, List.find?_cons, head, h] using e, gb⟩
+          obtain ⟨b', e', gb'⟩ := rest this
+          exact ⟨b', by simpa [Env.bound?, List.find?_cons, h] using e', gb'⟩
+
+private theorem shared_entry (wf : Shaped H) {ms : List MethodSig} {n : Nat} {Γ' : Env}
     (a : Shares H Δ ms n Γ) (b : Shares H Δ ms n Γ')
-    (l : HasLower H (Γ ++ Δ) (ms.map fun m => (m.at Γ).ty)) :
-    HasLower H (Γ' ++ Δ) (ms.map fun m => (m.at Γ').ty) := by
+    (l : OneEntry H (Γ ++ Δ) (ms.map (·.at Γ))) : OneEntry H (Γ' ++ Δ) (ms.map (·.at Γ')) := by
   have ids := a.1.trans b.1.symm
   have args : Γ.map TypeParam.ty = Γ'.map TypeParam.ty := by
     have e := congrArg (List.map (TyN.param (N := Unit))) ids
@@ -695,25 +1053,40 @@ private theorem shared_lower (wf : Shaped H) {ms : List MethodSig} {n : Nat} {Γ
     intro i p q hp hq u
     rw [(a.2 i p hp).2 u, (b.2 i q hq).2 u, args]
     simp only [sub_nominal (Δ := Γ ++ Δ) (Γ := Γ' ++ Δ) wf]
-  simp only [MethodSig.at, args] at l ⊢
-  exact lower_env wf env l
+  have grants (r : Need) : Env.Grants (Γ ++ Δ) r → Env.Grants (Γ' ++ Δ) r := by
+    refine grants_append Γ Γ' ids (fun i p q hp hq => ⟨(a.2 i p hp).1.trans (b.2 i q hq).1.symm, fun u => ?_⟩) r
+    rw [(a.2 i p hp).2 u, (b.2 i q hq).2 u, args]
+    simp only [sub_nominal (Δ := Γ ++ Δ) (Γ := Γ' ++ Δ) wf]
+  have same : ms.map (·.at Γ) = ms.map (·.at Γ') := by simp only [MethodSig.at, args]
+  rw [← same]
+  exact ⟨l.1, l.2.1.imp (lower_env wf env) fun ⟨⟨k, n, a⟩, b⟩ => ⟨⟨k, n, fun t m => kind_env env t ▸ a t m⟩, lower_env wf env b⟩,
+    fun i => (l.2.2 i).imp (uppers_env wf env) fun h t m r nr => grants r (h t m r nr)⟩
 
 private theorem methods_iff (wf : Shaped H) (Δ : Env) (ms : List MethodSig) :
     methods H Δ ms = true ↔ ms ≠ [] ∧ ∃ n Γ, (∀ m ∈ ms, m.typeParams.length = n) ∧
-      Shares H Δ ms n Γ ∧ HasLower H (Γ ++ Δ) (ms.map fun m => (m.at Γ).ty) := by
+      Shares H Δ ms n Γ ∧ OneEntry H (Γ ++ Δ) (ms.map (·.at Γ)) := by
   cases ms with
   | nil => simp [methods]
   | cons m ms =>
     have sh := shared_spec wf Δ (ms := m :: ms) (by simp) m.typeParams.length
-    simp only [methods, Bool.and_eq_true, List.all_eq_true, beq_iff_eq, hasLower_iff wf,
+    simp only [methods, Bool.and_eq_true, List.all_eq_true, beq_iff_eq, oneEntry_iff wf,
       List.forall_mem_cons]
     constructor
     · rintro ⟨eq, l⟩
       exact ⟨by simp, _, _, ⟨rfl, eq⟩, sh, l⟩
     · rintro ⟨_, _, _, ⟨rfl, eq⟩, a, l⟩
-      exact ⟨eq, shared_lower wf a sh l⟩
+      exact ⟨eq, shared_entry wf a sh l⟩
 
 end Meet
+
+theorem OneEntry.set {fs gs : List FuncSig} (h : OneEntry H Δ fs) (s : SameSet fs gs) : OneEntry H Δ gs := by
+  obtain ⟨⟨a, ha⟩, r, p⟩ := h
+  have rets := s.map (·.ret)
+  have inside := rets.map (·.inside)
+  refine ⟨⟨a, fun f m => ha f ((s f).mpr m)⟩, r.imp (·.set _ inside) fun ⟨⟨k, n, a⟩, l⟩ =>
+    ⟨⟨k, n, fun t m => a t ((rets t).mpr m)⟩, l.set _ fun t => by simp only [List.mem_filter, inside t]⟩, fun i => ?_⟩
+  have at_ := s.filterMap (·.at i)
+  exact (p i).imp (·.set _ (at_.map _)) fun h t m => h t ((at_ t).mpr m)
 
 theorem OneFor.set {ks ks' : List MemberKind} (h : OneFor H Δ ks) (s : SameSet ks ks') :
     OneFor H Δ ks' := by
@@ -731,7 +1104,7 @@ theorem OneFor.set {ks ks' : List MemberKind} (h : OneFor H Δ ks) (s : SameSet 
     have m := s.map MemberKind.method?
     rw [eq] at m
     obtain ⟨ms', e, k⟩ := of_map_inj (by simp) m
-    refine .method ms' n Γ e (fun x h => len x ((k x).mpr h)) ?_ (l.set _ (k.map _))
+    refine .method ms' n Γ e (fun x h => len x ((k x).mpr h)) ?_ (l.set (k.map _))
     simpa only [Shares, k _] using shares
 
 namespace Meet

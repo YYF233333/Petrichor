@@ -1,91 +1,13 @@
 import Types.Spec.Meet
 
 /-
-What a value of one type can do where another is wanted: implicit conversion
-(§3.1.1), `==` and `<` (§3.5.1), `is` and `as` (§3.1.3).
+What a value can do beside being assigned (`Conv`): encoding (§6.4), `==` and `<`
+(§3.5.1), `is` and `as` (§3.1.3).
 -/
 
 namespace Types
 
-/-! ## Implicit conversion `s ⇒ t` -/
-
-/-- Which signal an expression is known to give. -/
-inductive SignalOrigin where
-  /-- Nothing is known, as for a variable. -/
-  | unknown
-  /-- One of the engine, or a script's that is marked `@reflect` (06:20). -/
-  | host
-  /-- A script's signal without the mark. -/
-  | hidden
-  deriving DecidableEq, Repr, Inhabited
-
-/-- What is known of the expression whose value converts, beyond its type. It
-holds of the signal inside the layers of `Option` that the expression itself
-puts around it: `Some(ping)` is known as well as `ping`. -/
-structure Origin where
-  signal : SignalOrigin := .unknown
-  deriving DecidableEq, Repr, Inhabited
-
-/-- Which rule of 03:12-23 converts. Migration reads it from the front end:
-`toVariant` and `toBare` hand the value over untyped. -/
-inductive ConvKind where
-  /-- The types are the same. -/
-  | same
-  /-- `s ⊑ t`, and they differ. -/
-  | upcast
-  /-- A number, vector, transform, enum or text converts (03 §3.1.1 item 2). -/
-  | widen
-  /-- Layers of `Option` stay or are added, the value inside may convert
-  (03:17-21). -/
-  | option
-  | result
-  | settled
-  | toVariant
-  /-- To a bare `Array`, `Dictionary`, `Callable` or `Signal`. -/
-  | toBare
-  deriving DecidableEq, Hashable, Repr, Inhabited
-
-/-- 03 §3.1.1 item 2. `StringName` and `NodePath` do not convert to each other. -/
-inductive Widens (H : Hier) : Ty → Ty → Prop where
-  | int : Widens H (.builtin .int) (.builtin .float)
-  | vector2 : Widens H (.builtin .vector2i) (.builtin .vector2)
-  | vector3 : Widens H (.builtin .vector3i) (.builtin .vector3)
-  | vector4 : Widens H (.builtin .vector4i) (.builtin .vector4)
-  | rect2 : Widens H (.builtin .rect2i) (.builtin .rect2)
-  | enumInt {e : EnumRef} {as : List Ty} :
-      H.isPlainEnum e = true → Widens H (.enum_ e as) (.builtin .int)
-  | enumFloat {e : EnumRef} {as : List Ty} :
-      H.isPlainEnum e = true → Widens H (.enum_ e as) (.builtin .float)
-  | toName : Widens H (.builtin .string) (.builtin .stringName)
-  | ofName : Widens H (.builtin .stringName) (.builtin .string)
-  | toPath : Widens H (.builtin .string) (.builtin .nodePath)
-  | ofPath : Widens H (.builtin .nodePath) (.builtin .string)
-  | boolInt : Widens H (.builtin .bool) (.builtin .int)
-  | boolFloat : Widens H (.builtin .bool) (.builtin .float)
-  | basis : Widens H (.builtin .basis) (.builtin .transform3D)
-  | plane : Widens H (.builtin .transform2D) (.builtin .transform3D)
-  | space : Widens H (.builtin .transform3D) (.builtin .projection)
-
-/-- `t` under `n` more layers of `Option`. -/
-def Ty.options : Nat → Ty → Ty
-  | 0, t => t
-  | n + 1, t => .option (Ty.options n t)
-
-/-- The outer layers of `Option`, and the type inside them. -/
-def TyN.peel {N : Type} : TyN N → Nat × TyN N
-  | .option t => (t.peel.1 + 1, t.peel.2)
-  | t => (0, t)
-
-/-- A value of type `t` crosses to the host as it is (§6.1.1). A signal does
-only when its source is known to be open to the host (06:20). -/
-inductive ToHost (H : Hier) (Δ : Env) (o : Origin) : Ty → Prop where
-  | native {t : Ty} : Has H Δ .native t → ToHost H Δ o t
-  | signal {ps : List Ty} :
-      o.signal = .host → (∀ p ∈ ps, Has H Δ .native p) → ToHost H Δ o (.signal () ps)
-  /-- A signal never crosses as `NIL`, so one layer of `Option` crosses too
-  (06:17). -/
-  | nullable {ps : List Ty} :
-      o.signal = .host → (∀ p ∈ ps, Has H Δ .native p) → ToHost H Δ o (.option (.signal () ps))
+/-! ## Encoding -/
 
 /-- `Variant(e)`, `Array(e)` and `Dictionary(e)` encode a value of type `t`
 (06:115-121). A signal that is known to be hidden from the host is refused,
@@ -93,48 +15,6 @@ also inside `Some`; of one that comes through a variable the run time
 decides. -/
 def Encodes (H : Hier) (Δ : Env) (o : Origin) (t : Ty) : Prop :=
   Has H Δ .data t ∧ ∀ ps, t.peel.2 = .signal () ps → o.signal ≠ .hidden
-
-/-- `s ⇒ t`, with the rule that applies (03:9-23). A `void` value converts to
-nothing (03:10). -/
-inductive Conv (H : Hier) (Δ : Env) : Origin → Ty → Ty → ConvKind → Prop where
-  | same {o : Origin} {t : Ty} : t ≠ .void → Conv H Δ o t t .same
-  | upcast {o : Origin} {s t : Ty} : s ≠ .void → s ≠ t → Keeps H Δ s t → Conv H Δ o s t .upcast
-  | widen {o : Origin} {s t : Ty} : Widens H s t → Conv H Δ o s t .widen
-  /-- `s` has `n` layers and `t` has `m ≥ n`: the `n` layers stay, the value
-  inside converts, and `m - n` new layers go around it (03:18).
-
-  A parameter `X` that is only known to be `Native` may stand for a type with a
-  layer of its own, and the conversion then keeps that layer (03 §3.1.1 item 3):
-  which layers are new goes by the type that `X` stands for. So the target needs
-  room for one layer more than the source shows. `X? ⇒ Variant?` would press an
-  `int??` into `Variant?`. A type that is known always meets this premise
-  (`notNil_known`). -/
-  | option {o : Origin} {s t : Ty} {n m : Nat} {k : ConvKind} :
-      (∀ u, s ≠ .option u) → (∀ u, t ≠ .option u) → 1 ≤ m → n ≤ m →
-      (t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n < m) →
-      ¬ Keeps H Δ (Ty.options n s) (Ty.options m t) →
-      Conv H Δ o s t k →
-      Conv H Δ o (Ty.options n s) (Ty.options m t) .option
-  /-- 03:22. -/
-  | result {o : Origin} {a b e f : Ty} {k l : ConvKind} :
-      ¬ Keeps H Δ (.result a e) (.result b f) → Conv H Δ {} a b k → Conv H Δ {} e f l →
-      Conv H Δ o (.result a e) (.result b f) .result
-  /-- 03 §3.1.1 item 4. A cancellation has nothing that could convert. -/
-  | settled {o : Origin} {a b : Ty} {k : ConvKind} :
-      ¬ Keeps H Δ (.settled a) (.settled b) → Conv H Δ {} a b k →
-      Conv H Δ o (.settled a) (.settled b) .settled
-  /-- 03:23. -/
-  | toVariant {o : Origin} {s : Ty} :
-      s ≠ .variant → ToHost H Δ o s → Conv H Δ o s .variant .toVariant
-  | toArray {o : Origin} {t : Ty} :
-      Has H Δ .native (.array t) → Conv H Δ o (.array t) (.builtin .bareArray) .toBare
-  | toDict {o : Origin} {k v : Ty} :
-      Has H Δ .native (.dict k v) → Conv H Δ o (.dict k v) (.builtin .bareDict) .toBare
-  | toCallable {o : Origin} {a : Bool} {ps qs : List Ty} {r : Option Ty} {t : Ty} :
-      Has H Δ .native (.func a ps qs r t) →
-      Conv H Δ o (.func a ps qs r t) (.builtin .bareCallable) .toBare
-  | toSignal {o : Origin} {ps : List Ty} :
-      ToHost H Δ o (.signal () ps) → Conv H Δ o (.signal () ps) (.builtin .bareSignal) .toBare
 
 /-! ## Equality and order -/
 

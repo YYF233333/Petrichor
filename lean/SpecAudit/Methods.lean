@@ -15,7 +15,7 @@ open Types
 theorem oneFor_methods {G : Hier} {Δ : Env} {ks : List MemberKind} (h : OneFor G Δ ks)
     (un : .unknown ∉ ks) {M : MethodSig} {f : Bool} (m : .method M f ∈ ks) :
     ∃ ms n Γ, ks.map MemberKind.method? = ms.map some ∧ (∀ m ∈ ms, m.typeParams.length = n) ∧
-      Shares G Δ ms n Γ ∧ HasLower G (Γ ++ Δ) (ms.map fun m => (m.at Γ).ty) := by
+      Shares G Δ ms n Γ ∧ OneEntry G (Γ ++ Δ) (ms.map (·.at Γ)) := by
   cases h with
   | unknown h => exact absurd h un
   | signal ps h => cases h _ m
@@ -23,28 +23,25 @@ theorem oneFor_methods {G : Hier} {Δ : Env} {ks : List MemberKind} (h : OneFor 
   | readonly rs e => subst e; simp at m
   | method ms n Γ e l s w => exact ⟨ms, n, Γ, e, l, s, w⟩
 
-/-- Of two functions with a lower bound, the results have one, and the
-parameters at each position an upper bound. -/
-theorem lower_parts {G : Hier} {Δ : Env} {ts : List Ty} (h : HasLower G Δ ts) {f g : FuncSig}
-    (hf : f.raw ∈ ts) (hg : g.raw ∈ ts) :
-    (∃ rs, HasLower G Δ rs ∧ f.ret ∈ rs ∧ g.ret ∈ rs) ∧
-    ∀ i p q, f.at i = some p → g.at i = some q → ∃ ps, HasUpper G Δ ps ∧ p ∈ ps ∧ q ∈ ps := by
-  have inj {a b : FuncSig} (e : a.raw = b.raw) : a = b := by
-    cases a; cases b; simp only [FuncSig.raw, TyN.func.injEq] at e; simp [e]
-  cases h with
-  | same t h =>
-    cases inj ((h _ hf).trans (h _ hg).symm)
-    refine ⟨⟨[f.ret], .same f.ret (by simp), by simp⟩, fun i p q a b => ?_⟩
-    cases a.symm.trans b
-    exact ⟨[p], .same p (by simp), by simp⟩
-  | objects h => exact (h _ hf).elim
-  | func a _ r p =>
-    obtain ⟨f', mf, ef⟩ := List.mem_map.mp hf
-    obtain ⟨g', mg, eg⟩ := List.mem_map.mp hg
-    cases inj ef; cases inj eg
-    exact ⟨⟨_, r, List.mem_map_of_mem mf, List.mem_map_of_mem mg⟩, fun i p' q a b =>
-      ⟨_, p i, List.mem_filterMap.mpr ⟨_, mf, a⟩, List.mem_filterMap.mpr ⟨_, mg, b⟩⟩⟩
-  | _ => simp [FuncSig.raw] at hf
+/-- Of two methods that one can stand for, results that ask for more than a kind
+have a lower bound, and the parameters at each position an upper one, or both
+cross to the host. -/
+theorem entry_parts {G : Hier} {Δ : Env} {fs : List FuncSig} (h : OneEntry G Δ fs) {f g : FuncSig}
+    (hf : f ∈ fs) (hg : g ∈ fs) :
+    (f.ret.inside.onlyKind = false → g.ret.inside.onlyKind = false →
+      ∃ rs, HasLower G Δ rs ∧ f.ret.inside ∈ rs ∧ g.ret.inside ∈ rs) ∧
+    ∀ i p q, f.at i = some p → g.at i = some q →
+      (∃ ps, HasUpper G Δ ps ∧ p.inside ∈ ps ∧ q.inside ∈ ps) ∨ Has G Δ .native p ∧ Has G Δ .native q := by
+  obtain ⟨_, r, p⟩ := h
+  refine ⟨fun a b => ?_, fun i a b ea eb => ?_⟩
+  · have ins {f : FuncSig} (h : f ∈ fs) : f.ret.inside ∈ (fs.map (·.ret)).map (·.inside) :=
+      List.mem_map_of_mem (List.mem_map_of_mem h)
+    rcases r with l | ⟨_, l⟩
+    · exact ⟨_, l, ins hf, ins hg⟩
+    · exact ⟨_, l, List.mem_filter.mpr ⟨ins hf, by simp [a]⟩, List.mem_filter.mpr ⟨ins hg, by simp [b]⟩⟩
+  · have ma : a ∈ fs.filterMap (·.at i) := List.mem_filterMap.mpr ⟨f, hf, ea⟩
+    have mb : b ∈ fs.filterMap (·.at i) := List.mem_filterMap.mpr ⟨g, hg, eb⟩
+    exact (p i).imp (fun u => ⟨_, u, List.mem_map_of_mem ma, List.mem_map_of_mem mb⟩) fun h => ⟨h _ ma, h _ mb⟩
 
 /-! ## The declarations -/
 
@@ -139,7 +136,7 @@ theorem served {Δ : Env} {s t : Ty} {F G : MethodSig} (h : Compatible H Δ s t)
     (kF : ∀ u m, Demands H Δ 52 s u m → m.kind = .method F false)
     (kG : ∀ u m, Demands H Δ 52 t u m → m.kind = .method G false) :
     ∃ ms n Γ, F ∈ ms ∧ G ∈ ms ∧ (∀ m ∈ ms, m = F ∨ m = G) ∧ (∀ m ∈ ms, m.typeParams.length = n) ∧
-      Shares H Δ ms n Γ ∧ HasLower H (Γ ++ Δ) (ms.map fun m => (m.at Γ).ty) := by
+      Shares H Δ ms n Γ ∧ OneEntry H (Γ ++ Δ) (ms.map (·.at Γ)) := by
   obtain ⟨m, d⟩ := hs
   obtain ⟨m', d'⟩ := ht
   obtain ⟨ks, one, all⟩ := h.open_ 52 s m t m' d d' (.inr i) (by
@@ -193,9 +190,16 @@ theorem no_capture : ¬ CanMeet H [par (did 80) 0, par (did 14) 0] (Cell (pOf (d
         · obtain ⟨p, v, e, m, _⟩ := h _ hF; cases e; cases m
       cases b; simp_all
     subst eb
-    have := (lower_parts w (List.mem_map_of_mem hF) (List.mem_map_of_mem hG)).2 0 _ _ rfl rfl
-    obtain ⟨ps, up, a, b⟩ := this
-    exact no_upper (by decide) rfl a b up
+    rcases (entry_parts w (List.mem_map_of_mem hF) (List.mem_map_of_mem hG)).2 0 _ _ rfl rfl with ⟨ps, up, a, b⟩ | ⟨form, _⟩
+    · exact no_upper (by decide) rfl a b up
+    · -- Nor does a free one have a form at the host, as a `Variant` would ask for.
+      have form : Has H ([⟨ownParam 0, {}⟩] ++ [par (did 80) 0, par (did 14) 0]) .native (pOf (did 80) 0) := form
+      obtain ⟨b, e, g⟩ := has_param.mp form
+      obtain rfl : b = {} := (Option.some.inj e).symm
+      rcases g with g | g | g
+      · cases g
+      · cases g
+      · exact g rfl
 
 /-- `func f[U: Node]() -> U` and `func f[U: Node]() -> Resource` cannot be one
 method: what both say of `U` stays known, and no object is a `Node` and a
@@ -212,7 +216,7 @@ theorem no_common_result (Δ : Env) : ¬ CanMeet H Δ MakesOwn MakesRes := by
     obtain ⟨b, rfl⟩ := one_param sh.1
     have node : .cls ⟨.engine 4, []⟩ ∈ b.uppers := ((sh.2 0 _ rfl).2 _).mpr (.inr fun m hm => by
       rcases only m hm with rfl | rfl <;> exact ⟨_, .cls ⟨.engine 4, []⟩, rfl, .head _, .refl _⟩)
-    obtain ⟨rs, low, a, c⟩ := (lower_parts w (List.mem_map_of_mem hF) (List.mem_map_of_mem hG)).1
+    obtain ⟨rs, low, a, c⟩ := (entry_parts w (List.mem_map_of_mem hF) (List.mem_map_of_mem hG)).1 rfl rfl
     replace a : .param (ownParam 0) ∈ rs := a
     cases low with
     | same t h => have := (h _ a).trans (h _ c).symm; cases this

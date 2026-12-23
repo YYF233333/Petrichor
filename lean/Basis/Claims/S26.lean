@@ -1,5 +1,6 @@
 import Basis.Upcast
 import Basis.Convert
+import Basis.Stands
 import Basis.EngineTypes
 
 /- The claims of 02 §2.6. -/
@@ -133,11 +134,12 @@ clause "2.6.2.3d" "5924462815f0"
 | "可写参数化容器 `Array[T]`" : follows keeps_derived array_fixed dict_fixed from "3"
 | "及其他参数化类型" : pending "a record and a struct are values: nobody writes into one through another name. `func f(p: Pair[Node2D, int]) -> Pair[Node, int]: return p` would give the same pair. For a record `record_could` proves it. For a struct it goes only where no field has the type in an array or as a parameter"
 
-clause "2.6.3.1" "ceef957337e8"
+clause "2.6.3.1" "49e4c797f119"
 | "**函数签名覆盖判据" : follows signature_iff from "3" "4.22"
-| "> **关键约束**" : fact OverResultWiden OverParamWiden
-| "所以 `func g(x: Variant)`" : contradicts "principle 4.231: GDScript takes it (OverParamVariant), and `-> int` for `-> Variant` too (OverResultVariant). The reason in the text is how a value is stored, and by 7.12 a type does not go by that. `class C: func g(x: int): pass`, `class D extends C: func g(x: Variant): pass`"
-| "`async func f() -> int`" : follows signature_iff inside_iff from "3"
+| "> **关键约束**" : follows signature_iff from "3"
+| "方法接替方法时" : names
+| "所以 `func() -> int`" : principle "7.13" "a function value can only be called, and a function that wraps it would be another one (7.131)"
+| "`async func f() -> int`" : fact OverPairs
 | "`func show(x: float)`" : follows signature_iff from "3"
 | "`async func make() -> Node2D`" : follows signature_iff inside_iff from "3" "4.22"
 
@@ -175,6 +177,18 @@ clause "2.6.3.2c" "d88bd2115e29"
 | "能接收宿主传入" : fact OverHookMore OverHookNarrow
 | "并交出符合宿主协议" : fact OverHookResult
 | "例如 `_iter_get" : principle "4.22" "whatever it gives is what the loop takes"
+
+clause "2.6.3.2d" "b86a51998463"
+| "**宿主看到同一个值的赋值**" : follows stands_derived from "4.231" "3"
+| "实现接口方法或" : principle "4.22" "an interface is asked for as a class above is"
+| "充当具名访问器时" : fact OverSetter
+| "也就是两边都有原生表示" : pending "`func m(x: Hit?)` over `func m(x: Hit)` for a struct `Hit`: the entry could put the layer around it as well, and there is no value at the host to go by"
+| "并且跨界载体的种类相同" : follows enters_kind from "4.231"
+| "或者目标是 `Variant`" : follows enters_variant from "4.231"
+| "例如 `func g(x: Variant)" : fact OverPairs OverEnum OverArray
+| "`int` 和 `float`、" : fact OverPairs
+| "经 `G` 调用时" : fact OverParamVariant OverResultVariant OverEnum OverArray OverHook
+| "所以 `Task[int]`" : principle "7.13" "said there of `Task[int]` and `Task[float]`"
 
 clause "2.6.3.3" "5048e79c40d7"
 | "**基类直接调用" : names

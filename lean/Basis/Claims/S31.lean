@@ -1,4 +1,5 @@
 import Basis.Convert
+import Basis.Stands
 import Basis.Test
 import Basis.EngineConvert
 import Basis.EngineTypes
@@ -185,15 +186,18 @@ clause "3.1.3.1b" "358fed0dbc3a"
 | "可写属性须同型" : follows property_derived from "3"
 | "全为只读属性时" : follows property_derived from "3"
 
-clause "3.1.3.1c" "b41228a26f13"
+clause "3.1.3.1c" "18b28cbceb4a"
 | "**可覆盖方法**" : principle "3" "one method has to serve both"
 | "同步性须一致" : follows signature_iff from "3"
 | "方法类型参数按" : follows generic_stands from "3"
 | "对齐后的类型参数只取" : principle "3" "what only one side promises, the method cannot use for the other"
-| "一个实现须能接受" : follows signature_iff from "3"
+| "一个实现须能逐一" : follows one_for_all from "3" "4.22"
 | "取覆盖各调用域" : follows accepts_between from "3"
-| "每个位置取所有" : follows signature_iff from "3"
-| "结果取公共保值下界" : follows signature_iff from "3"
+| "每个位置单独判断" : follows one_for_all from "4.22"
+| "不计最外的可空层" : principle "4.23" "a layer more is an assignment. Where the type inside does not cross there is none, and the test is allowed all the same and never true"
+| "参数可取公共保值" : follows one_for_all from "4.22"
+| "结果可取公共保值" : follows one_for_all from "4.22"
+| "`Variant` 和引擎自有类型" : follows one_for_all from "4.22"
 | "检查完各固定前缀后" : principle "6.2" "a way to compute it"
 | "例如 `f()` 和" : follows signature_iff from "3"
 

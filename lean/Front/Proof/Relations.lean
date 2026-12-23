@@ -313,18 +313,6 @@ theorem wfTy_back (h : v.Mends w) {Δ : Env} {t : Ty} (o : ∀ u, Occurs u t →
       exact e ▸ k y' hy'
   | _ => trivial
 
-/-! ## Members -/
-
-/-- `F` may stand for `G` under the constraints of `G`'s own type parameters. -/
-theorem replaces_back (h : v.Mends w) {Δ : Env} {F G : MethodSig}
-    (a : ∀ p ∈ G.typeParams, Free v (lows v.own (G.typeParams ++ Δ) true p.ty))
-    (l : Free v (lows v.own (G.typeParams ++ Δ) true (F.at G.typeParams).ty))
-    (u : Free v (lows v.own (G.typeParams ++ Δ) false G.sig.ty)) (c : Replaces w.hier Δ F G) :
-    Replaces v.hier Δ F G := by
-  refine ⟨satisfies_back h (fun x m => ?_) c.1, (keeps_rel h l u).mpr c.2⟩
-  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp m
-  exact a p hp
-
 /-! ## `is` and `as` -/
 
 /-- Beside two types of objects, whose members are compared, `is` rests on what
