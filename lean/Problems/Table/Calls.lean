@@ -37,7 +37,7 @@ def words : List String :=
   Front.words.toList ++ ["Base", "hp", "hurt", "n", "crit", "made", "total", "Main", "name", "other", "twin", "greet", "who", "pair",
     "a", "b", "many", "rest", "Pos", "x", "y", "Shape", "Dot", "Circle", "r", "done", "Hit", "area", "target", "Child", "sin", "abstract",
     "reflect", "nowhere", "z", "Dir", "Up", "Down", "maybe", "floats", "any_", "some_", "ages", "twins", "spot", "Crate", "item", "count",
-    "crate", "LIMIT", "speed", "v"]
+    "crate", "LIMIT", "speed", "v", "points", "size_only"]
 
 /-- `any` and `some` are words of the language or of Lean. -/
 def w (s : String) : NameId := .ofNat (words.idxOf (if s = "some" then "some_" else if s = "any" then "any_" else s))
@@ -134,6 +134,10 @@ def fact : (f : Fact) → f.Ans
     else if c = engine "Node" then some { base := some (engine "Object"), depth := 1, create := some { params := [], result := .cls c [] } }
     else if c = engine "RefCounted" then some { base := some (engine "Object"), depth := 1, create := none }
     else none
+  | .hostMember (.cls c) m =>
+    let points : View := .builtin .packedVector2Array
+    if c = engine "Node" && m = w "points" then some (some c, .prop points (some points) none none none none)
+    else if c = engine "Node" && m = w "size_only" then some (some c, .prop points none none none none none) else none
   | .hostMember (.builtin .vector2) m => if m = w "x" || m = w "y" then some (none, .prop fltT (some fltT) none none none none) else none
   | f => (inferInstance : Inhabited f.Ans).default
 

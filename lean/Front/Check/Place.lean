@@ -556,6 +556,50 @@ where
     | .subscript l e :: ls => go l.id ({ node := l.id, on := some on, index := some e.id } :: before) ls
     | k :: ls => go k.id [] ls
 
+namespace Place
+open Types CoreK Out
+open Front (DeclView)
+open Read (Load)
+
+/-! ## Methods that change what they are called on (§4.3.2 point 3) -/
+
+/-- The next links call a method that changes a packed array. -/
+def changes : List Syntax.Link → Bool
+  | .member _ (some x) :: .call .. :: _ => (Builtin.methods (.builtin .packedByteArray) x.name).any (·.changes)
+  | _ => false
+
+/-- A property of the engine gives a copy of its packed array. If a method changes that, it is read
+behind the arguments and written back. Every other array is shared, and changes where it is. -/
+def isBorrowed {t : View} (l : Load t) : Bool := isCopy l && Builtin.isPacked t.ty
+
+/-- Behind the call `n` of a method on `on`: nobody changes a constant (§3.5.5 point 1). -/
+def unchanged (c : Cx) (n on : UInt32) : Step := .report do
+  let .oneOf es := (← look (.callee n)).target | return
+  if es.any (·.changes) && (← look (.trace on)).const.isSome then refuse c on .const
+
+/-- Behind the call of a method that changes the packed array at `g`: a copy goes back to the property. -/
+def back (c : Cx) (g : Seg) : Step where
+  run v s :=
+    let (is, ds) := (goes c g).run v s
+    let bare := { s with code := {} }
+    let r := s.emit (match is, bare.any g.node with
+      | .ok is, some a => do let _ ← write c v bare [] [g] is a
+      | _, _ => pure () : W Unit)
+    r.2.say ds
+  keeps h l := (l.emit _ _).say ((goes c g).quiet h l)
+where
+  goes (c : Cx) (g : Seg) : Judge St (List Into) := do
+    let t ← look (.thing g.node)
+    let some f ← Read.valueOf c g.node t g.on g.own | return []
+    if !Builtin.isPacked f.type.ty then return []
+    -- Whether an interface's property is a copy, only the object tells.
+    if let .decl d _ := t then
+      if let some p := (← decl? d).bind (·.parent) then
+        if (← decl? p).any (·.kind == .iface) then Check.unwritten "places" (c.at_ g.node)
+    if isBorrowed f.load then chain c g.node [g] else return []
+
+end Place
+
 /-- The operator of `op=`. -/
 def Place.operator : SyntaxKinds.AssignOp → Option SyntaxKinds.BinaryOp
   | .equal => none

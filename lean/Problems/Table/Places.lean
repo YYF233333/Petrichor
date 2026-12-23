@@ -95,6 +95,16 @@ def aPos (n : Nat) : Expr :=
 #guard is [opt crate, main, boolT] .void
   [if_ 10 (isSome 13 (x 15)) [if_ 30 (z 33) [put 16 (on 17 (x 18) [dot 19 "item"]) (y 20)], do_ (x 21)], set_ 40 "x" (.literal (l 42) .none)]
 
+/-! ## Methods that change what they are called on (§3.5.5 point 2, §4.3.2 point 3) -/
+
+/-- `e.append(a)` -/
+def append (n : Nat) (e : Expr) (ls : List Link) (a : Expr) : Stmt := do_ (on n e (ls ++ [dot (n + 5) "append", call (n + 6) [arg a]]))
+-- floats.append(1.0): shared, and it changes where it is. x.points.append(y): a copy, which goes back.
+#guard is [] .void [append 1 (nm 2 "floats") [] (zero 8)]
+#guard is [base, vec] .void [append 1 (x 2) [dot 3 "points"] (y 8)]
+#guard is [.builtin .packedVector2Array, vec] .void [append 1 (x 2) [] (y 8)]
+#guard errs [base, vec] .void [append 1 (x 2) [dot 3 "size_only"] (y 8)] [("not_writable", 3)]
+
 /-! ## The order (§4.3.1, §4.3.2) -/
 
 -- x = y: the old object goes at once. x.item = y: what held it goes with it.

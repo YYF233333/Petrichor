@@ -406,8 +406,10 @@ def noValue (c : Cx) (n : UInt32) (t : Thing) : Judge St Empty := do
 
 /-- The value of what the name or link `n` stands for, if it is one. `on` is the node before
 the dot; without one, a member is that of `self`. `own`: the name stands alone or behind
-`self`. `next`: the links behind it. Without one it has to be a value. -/
-def step (c : Cx) (n : UInt32) (on : Option UInt32) (own : Bool) (next : List Link) : Step :=
+`self`. `next`: the links behind it. Without one it has to be a value. `later`: it is read behind
+this. -/
+def step (c : Cx) (n : UInt32) (on : Option UInt32) (own : Bool) (next : List Link)
+    (later : {t : View} → Load t → Bool := fun _ => false) : Step :=
   Step.maybe n on.toList (α := Load)
     (do
       let t ← look (.thing n)
@@ -416,7 +418,7 @@ def step (c : Cx) (n : UInt32) (on : Option UInt32) (own : Bool) (next : List Li
       | none => match ← asValue c n t next with
         | some f => return some ⟨f.type, f.trace, f.load⟩
         | none => if next.isEmpty then nomatch ← noValue c n t else return none)
-    fun _ l xs vals => l.run c n (match on with | some _ => xs.head?.join | none => c.self) vals
+    fun _ l xs vals => if later l then pure none else l.run c n (match on with | some _ => xs.head?.join | none => c.self) vals
 
 /-- What the name `x` alone stands for (§2.3). `called`: arguments stand behind it. -/
 def name (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Step :=
