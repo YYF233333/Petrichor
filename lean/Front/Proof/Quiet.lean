@@ -328,7 +328,7 @@ theorem memberOf_stays (sc : Scope) (find : Find) (at_ : UInt32) (x : Named) (n 
     cases m : v.typeMeaning sc.under find t n with
     | some x => cases x <;> exact .rfl
     | none =>
-      refine .inr (congrArg (fun r => Except.error (DeclView.notFound find at_ r (.noMember n)))
+      refine .inr (congrArg (fun r => Except.error (DeclView.notFound find at_ r (.noMember n t)))
         (hidden_same h fun d hd => ?_))
       split at hd
       · cases List.mem_singleton.mp hd
@@ -477,12 +477,12 @@ theorem bound_cases (v : DeclView) (d : DeclId) (x : Written) :
         match ← v.whole false x.at_ y with
         | .cls c args => .ok { b with uppers := b.uppers ++ [.cls ⟨c, args⟩] }
         | .iface i args => .ok { b with uppers := b.uppers ++ [.iface ⟨i, args⟩] }
-        | _ => .error (.error x.at_ .notBound) : Except DeclView.Fail Bound) = .error e) ∨
+        | t => .error (.error x.at_ (.notBound t)) : Except DeclView.Fail Bound) = .error e) ∨
         ∃ f : Bound → Bound, ∀ b : Bound, (do
         match ← v.whole false x.at_ y with
         | .cls c args => .ok { b with uppers := b.uppers ++ [.cls ⟨c, args⟩] }
         | .iface i args => .ok { b with uppers := b.uppers ++ [.iface ⟨i, args⟩] }
-        | _ => .error (.error x.at_ .notBound) : Except DeclView.Fail Bound) = .ok (f b) := by
+        | t => .error (.error x.at_ (.notBound t)) : Except DeclView.Fail Bound) = .ok (f b) := by
       cases v.whole false x.at_ y with
       | error e => exact .inl ⟨e, fun _ => rfl⟩
       | ok t =>

@@ -49,6 +49,17 @@ class Wood implements Lockable:
 	pub var strength := 1.5
 	pub var age := 1
 	pub func locked() -> void: pass
+class Glass implements Lockable:
+	pub func lock_up(hard: bool) -> bool: return hard
+	pub var strength: int:
+		get: return 1
+	pub var age := 1
+	pub signal locked(by: String)
+class Steel implements Lockable:
+	pub async func lock_up() -> bool: return true
+	pub var strength := 1
+	pub var age := 1
+	pub signal locked(by: Node)
 #---
 class Gate:
 	func open(speed: int) -> int: return speed
@@ -67,6 +78,13 @@ class Door extends Gate:
 	func lift(a: int) -> void: pass
 	static func make() -> void: pass
 	var width := 2
+#---
+extends Node
+
+func _process(delta: int) -> void: pass
+func _ready() -> int: return 1
+func _input() -> void: pass
+async func _exit_tree() -> void: pass
 #---
 extends Node
 

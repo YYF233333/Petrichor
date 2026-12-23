@@ -119,6 +119,15 @@ def valueNamed (under : Option DeclId) (d : DeclId) (n : NameId) : Option (Strin
     | .utility _ => some ("a function", none)
     | _ => none
 
+/-- The name behind which type arguments stand. -/
+def namedText : Front.Named → String
+  | .type t => v.shownTy v.near t
+  | .decl d _ => ((v.decl? d).bind (·.name)).elim "" v.text
+  | .array => "Array" | .dict => "Dictionary" | .packedScene => "PackedScene" | .result => "Result"
+  | .task => "Task" | .settled => "Settled" | .void => "void"
+  | .cap .default => "Default" | .cap .ord => "Ord" | .cap .native => "Native"
+  | .cap .toVariant => "ToVariant" | .cap .nativeKey => "NativeKey"
+
 /-- The class of the engine that declares `n` and that `c` extends, over how many ever. -/
 def engineHome (c : DeclId) (n : NameId) : Option String :=
   (v.chain none v.walkBound c).findSome? fun b =>
@@ -249,22 +258,59 @@ where
   by_ (a : Option Front.Accessor) : String :=
     match a with | some (.named n) => nameOf v n | _ => "the function"
 
-def Mismatch.text (name : String) : Mismatch → String
-  | .kind => s!"{name} is not of the same kind as what it overrides or implements."
-  | .async => s!"{name} must be async if the function that it overrides or implements is, and only then."
-  | .count => s!"{name} cannot take every number of arguments that the function it overrides or implements takes."
-  | .param i => s!"Parameter {i + 1} of {name} does not take everything that the function it overrides or implements takes."
-  | .result => s!"{name} can return something that the function it overrides or implements does not promise."
-  | .type => s!"{name} must have the type of what it overrides or implements."
-  | .typeParams =>
-    s!"{name} must have the type parameters of the function that it overrides or implements, and ask no more of them."
-  | .pub => s!"{name} must be pub, because an interface asks for it."
-  | .write => s!"{name} must be writable, because an interface asks for it."
+/-- How many arguments: `(1, some 2)` is `1 to 2`. -/
+def numberText : Nat × Option Nat → String
+  | (a, none) => s!"at least {a}"
+  | (a, some b) => if a == b then (if a == 0 then "none" else toString a) else s!"{a} to {b}"
 
-/-- Of a connection or an animation in a file (§7.1.2). -/
-def Mismatch.savedText (name : String) : Mismatch → String
-  | .param i => s!"Parameter {i + 1} of {name} does not take what it is given here."
-  | _ => s!"{name} takes another number of arguments than it is given here."
+def argumentsText (n : Nat × Option Nat) : String :=
+  match n with
+  | (0, some 0) => "no arguments"
+  | (1, some 1) | (1, none) => s!"{numberText n} argument"
+  | _ => s!"{numberText n} arguments"
+
+/-- §2.6.3: the member `d` with the name `n` does not do what the one that `also` leads to asks
+for. Without one there, a class of the engine has it. -/
+def overrideText (v : About) (d : DeclId) (also : List Stand) (n : NameId) (why : Mismatch) : String :=
+  let asked := (pointed also).head?
+  let asker := (asked.bind fun o => ((v.decl? o).bind (·.parent))).bind fun p =>
+    if (v.decl? p).any (·.kind == .iface) then some (quoted (v.shownDecl v.near p [])) else none
+  let name := nameOf v n
+  let function (which : String) : String := match asker with
+    | some i => s!"{i} asks for a function {name} that {which}"
+    | none => s!"{name} overrides a function that {which}"
+  let asks := s!"{asker.getD "The base class"} asks for"
+  let kindOf (o : Option DeclId) := ((o.bind v.decl?).bind valueKind).getD "something else"
+  let result (t : Ty) := if t == .void then "nothing" else typeOf v t
+  match why with
+  | .kind => s!"{asks} {kindOf asked} {name}, and this is {kindOf (some d)}."
+  | .async =>
+    if (v.decl? d).any (·.async) then s!"{function "is not async"}, so it cannot be async."
+    else match asker with
+      | some i => s!"{i} asks for an async function {name}, so it must be async."
+      | none => s!"{name} overrides an async function, so it must be async too."
+  | .count is wants => s!"{function s!"takes {argumentsText wants}"}. This one takes {numberText is}."
+  | .unbinds .. => s!"{name} is given too few arguments."
+  | .param i is wants =>
+    let param := (((v.decl? d).bind (·.params[i]?)).bind (·.name)).elim s!"parameter {i + 1}" (nameOf v)
+    match wants with
+    | some t => s!"{function s!"takes {typeOf v t}"}, so {param} cannot ask for {typeOf v is}."
+    | none => s!"{param} cannot be {typeOf v is}."
+  | .result is wants => s!"{function s!"returns {result wants}"}, so it cannot return {result is}."
+  | .type is wants => s!"{asks} {kindOf asked} {name} of type {typeOf v wants}, and this one has the type {typeOf v is}."
+  | .typeParams =>
+    let other := match asker with | some i => s!"that {i} asks for" | none => "that it overrides"
+    s!"{name} needs the type parameters of the function {other}, with no further constraints."
+  | .pub => s!"{asks} {name}, so it must be pub."
+  | .write => s!"{asks} a variable {name} that can be set, and this one cannot."
+
+/-- A connection or an animation (`who`) in a file calls the function `n` (§7.1.2). -/
+def callText (v : About) (who : String) (n : NameId) : Mismatch → String
+  | .count is wants => s!"{who} gives {argumentsText wants}, but {nameOf v n} takes {numberText is}."
+  | .unbinds drops gives => s!"{who} drops {counted drops "argument"}, but the signal gives {numberText (gives, some gives)}."
+  | .param _ is (some t) => s!"{who} gives {typeOf v t} where {nameOf v n} takes {typeOf v is}."
+  | .param i is none => s!"{who} gives no {typeOf v is} for parameter {i + 1} of {nameOf v n}."
+  | _ => s!"{who} cannot call {nameOf v n}."
 
 def Fixed.text : Fixed → String
   | .const => "A constant cannot be changed."
@@ -274,10 +320,11 @@ def Fixed.text : Fixed → String
   | .temporary => "This is a copy that nothing keeps, so a change to it would be lost."
   | .string => "The characters of a string cannot be changed. Build a new one."
 
-def Mount.text (v : About) : Mount → String
+/-- `what` says of the object that the script is on, or cannot be on, that it is of a class. -/
+def Mount.text (v : About) (what : String) : Mount → String
   | .abstract => "The class of this script is @abstract, so no object can have it."
   | .generic => "The class of this script needs type arguments, which cannot be given here."
-  | .base => "The script extends another class than that of this object."
+  | .base own is => s!"This script extends {nameOf v own}, but {what} {quoted (v.text is)}."
   | .init => "\"_init\" of this script needs arguments, which cannot be given here."
   | .owner => "The class of this script is marked @owner, but the root of a scene has no owner."
   | .clash names =>
@@ -368,15 +415,30 @@ def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
   | .taken n => takenText v d n
   | .reserved n => s!"{nameOf v n} creates an object, as in \"Unit.{v.text n}()\", so no function can have this name."
   | .noFile path => s!"There is no file {quoted path}."
-  | .notType => "This is not a type."
-  | .typeArgs 0 _ => "This takes no type arguments."
-  | .typeArgs want got => s!"This takes {counted want "type argument"}, not {got}."
+  | .notType (some (.cap c)) =>
+    let cap := namedText v (.cap c)
+    s!"{quoted cap} is a condition for type parameters, as in \"func f[T: {cap}](x: T)\"."
+  | .notType _ => "This is a value, not a type."
+  | .typeArgs x 0 _ => s!"{quoted (namedText v x)} takes no type arguments."
+  | .typeArgs x want _ =>
+    let sample := s!"{namedText v x}[{", ".intercalate (List.replicate want "int")}]"
+    s!"{quoted (namedText v x)} needs {counted want "type argument"}, as in {quoted sample}."
   | .voidPlace => "\"void\" can only be the result of a function, or stand in \"Task[void]\" and \"Settled[void]\"."
-  | .notBase =>
-    "This type cannot stand here. A class extends a class and implements interfaces, and an interface extends interfaces."
-  | .notBound =>
-    "A type parameter can ask for a class, an interface, \"Default\", \"Ord\", \"Native\", \"ToVariant\" or \"NativeKey\", but not for this."
-  | .boundsExclude => "No type meets this constraint together with the others."
+  | .notBase t =>
+    let iface := (v.decl? d).any (·.kind == .iface)
+    match t with
+    | .iface .. => s!"{typeOf v t} is an interface. Write \"implements {v.shownTy v.near t}\"."
+    | .cls c _ =>
+      if iface then s!"An interface extends only interfaces, and {typeOf v t} is a class."
+      else if (match c with | .script o => (v.decl? o).isNone | .engine _ => false) then
+        s!"A class cannot extend {typeOf v t}, which is a script in another language."
+      else s!"{typeOf v t} is a class. Write \"extends {v.shownTy v.near t}\"."
+    | _ =>
+      if iface then s!"An interface extends only interfaces, and {typeOf v t} is not one."
+      else s!"A class extends another class and implements interfaces, and {typeOf v t} is neither."
+  | .notBound t =>
+    s!"A type parameter can ask for a class, an interface, \"Default\", \"Ord\", \"Native\", \"ToVariant\" or \"NativeKey\", but not for {typeOf v t}."
+  | .boundsExclude s t => s!"Nothing can be both {typeOf v s} and {typeOf v t}."
   | .notBelow is wants =>
     let does := if wants matches .iface .. then "implement" else "extend"
     s!"{typeOf v is} does not {does} {typeOf v wants}."
@@ -391,12 +453,15 @@ def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
   | .modifier what missing => what.text v d missing
   | .signature is wants => signatureText v d is wants
   | .mismatch is wants => mismatchText v true d is wants
-  | .override n why => why.text (nameOf v n)
+  | .override n why => overrideText v d also n why
   | .unimplemented ns =>
     let names := listed (ns.map v.text)
     let repair := s!"Write {if ns.length == 1 then "it" else "them"} here, or mark the class @abstract."
+    let own := (pointed also).any fun o => ((v.decl? o).bind (·.parent)) == some d
     match homesOf v also with
-    | [a] => s!"{quoted a} asks for {names}. {repair}"
+    | [a] =>
+      if own then s!"This class has the @abstract {if ns.length == 1 then "function" else "functions"} {names}, so it must be @abstract too."
+      else s!"{quoted a} asks for {names}. {repair}"
     | _ => s!"This class lacks {names}. {repair}"
   | .parentsClash n =>
     let who := homesOf v also
@@ -449,7 +514,7 @@ def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
   | .alternatives n => s!"Every alternative of this branch must bind {nameOf v n}, with the same type."
   | .noNode path => s!"A scene that uses this class has no node {quoted path}."
   | .notByName n => s!"The engine finds {nameOf v n} by its name only if it is marked @reflect."
-  | .mount why => why.text v
+  | .mount why => why.text v "the object is a"
   | .internal what =>
     s!"This is a defect of the compiler, not of your code: it could not compile {what}. Please report it with this file."
   | .onreadyExport => "@onready overwrites the value from the inspector. Use only one of @export and @onready."
@@ -465,7 +530,10 @@ def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
 /-- What a scene or a resource names is in a script, and is repaired there or in the inspector. -/
 def Issue.savedText (v : About) (at_ : Stand) (also : List Stand) (i : Issue) : String :=
   match at_, i with
-  | _, .override n why => why.savedText (nameOf v n)
+  | .saved _ (.use _), .override n why => callText v "This animation" n why
+  | _, .override n why => callText v "This connection" n why
+  | .autoload _, .mount why => why.text v "an autoload is a"
+  | _, .mount why => why.text v "the object is a"
   | _, .mismatch is wants => mismatchText v false ⟨0, 0⟩ is wants
   | _, .missingFields ns =>
     s!"{listed (ns.map v.text)} {if ns.length == 1 then "has no value here. Set it" else "have no value here. Set them"} in the inspector."
@@ -497,6 +565,8 @@ def Diag.text (view : DeclView) (d : Diag) : String :=
     match (v.decl? p).bind fun e => (e.params.find? (·.rest)).bind (·.name) with
     | some n => s!"\"...{v.text n}\" is the array of all further arguments, so write \"...{v.text n}: Array[int]\"."
     | none => d.issue.text v p d.also
+  | .code ⟨.body _, _⟩, .noMember n (some t@(.cls (.engine _) _)) =>
+    s!"{typeOf v t} has no {nameOf v n}. If it is one of your own classes, test for that first, as in \"if x is Player:\"."
   | .code p, i => i.text v p.piece.owner d.also
   | at_, i => i.savedText v at_ d.also
 
@@ -515,7 +585,7 @@ def Issue.alsoText : Issue → String
   | .duplicate _ => "The first one."
   | .override .. => "It has to fit this."
   | .taken _ => "The other one."
-  | .boundsExclude => "The other constraint."
+  | .boundsExclude .. => "The other constraint."
   | .notBelow .. | .lacks .. => "This has the name of the constraint, and hides it."
   | .cycle _ => "The next one."
   | .annotation .. => "The other annotation."
