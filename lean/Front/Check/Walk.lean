@@ -269,14 +269,13 @@ def stmt (c : Cx) : Stmt → Step
   | .assign l op target e => match op, target with
     | .equal, .name t x => .on (fun s => (s.names.getD x []).head?) (fun k => (Except.ok.inj (k.at_ (.named x) _ rfl)).symm) fun
       | some y => c.sets t.id y x e.id (expr c e)
-      | none => c.runs e.id (expr c e) ≫ c.unwritten "places" l.id
-    | _, target => c.runs target.id (expr c target) ≫ c.runs e.id (expr c e) ≫ c.unwritten "places" l.id
+      | none => .alone (c.loc e.id) (expr c e) ≫ c.unwrittenHere "places" l.id
+    | _, target => .alone (c.loc target.id) (expr c target) ≫ .alone (c.loc e.id) (expr c e) ≫ c.unwrittenHere "places" l.id
   | .assert l e message => c.asserts l.id e.id (fun to => expr c e (some to)) (message.map fun m => (m.id, expr c m))
   | .if_ l bs last => c.branches l.id (ifs c bs) (match last with | some (.mk _ b) => block c b | none => .stay)
-  | .while_ l e b => c.runs e.id (expr c e) ≫ block c b ≫ c.unwritten "flow" l.id
-  | .for_ l _ _ e b => c.runs e.id (expr c e) ≫ block c b ≫ c.unwritten "flow" l.id
-  | .match_ l e bs => c.runs e.id (expr c e) ≫ (match bs with | .present _ bs => cases c bs | .missing _ => .stay) ≫ c.unwritten "patterns" l.id
-  | .break_ l | .continue_ l => c.unwritten "flow" l.id
+  | .while_ l e _ | .for_ l _ _ e _ => c.runs e.id (expr c e) ≫ c.unwrittenHere "flow" l.id
+  | .match_ l e _ => c.runs e.id (expr c e) ≫ c.unwrittenHere "patterns" l.id
+  | .break_ l | .continue_ l => c.unwrittenHere "flow" l.id
   | .breakpoint l => c.breaks l.id
   | .pass _ | .skipped _ | .annotation _ => .stay
   | .hole l _ => c.hole l.id
@@ -285,10 +284,6 @@ def stmt (c : Cx) : Stmt → Step
 def ifs (c : Cx) : List IfBranch → List (UInt32 × (Exits → Step) × Step)
   | [] => []
   | .mk _ e b :: bs => (e.id, (fun to => expr c e (some to)), block c b) :: ifs c bs
-
-def cases (c : Cx) : List MatchBranch → Step
-  | [] => .stay
-  | .mk _ _ guard b :: bs => (match guard with | some e => c.runs e.id (expr c e) | none => .stay) ≫ block c b ≫ cases c bs
 
 /-- The names of a block end with it. What it holds ends with the code around it. -/
 def block (c : Cx) : Syntax.Block → Step
@@ -300,5 +295,20 @@ def stmts (c : Cx) : List Stmt → Step
   | s :: ss => stmt c s ≫ stmts c ss
 
 end
+
+/-- The node of a body, to which its `return`s leave, and the block of the parameters (§2.3.2). -/
+def root : Syntax.Block → UInt32
+  | .present l _ => l.id
+  | .missing _ => 0
+
+/-- The body `b` of a function that gives what `gives` says, or whose `return`s decide that. The
+parameters are there already, with `root b` as their block. `at_` is where an error stands that its
+end can be reached. -/
+def body (c : Cx) (gives : Option (Judge St Types.View)) (at_ : Place) (b : Syntax.Block) : Step :=
+  let c := { c with inside := { fn := root b, gives } }
+  block c b ≫ match b with
+    | .present .. => c.ends at_
+    -- What it does, the parser could not read.
+    | .missing _ => .stay
 
 end Check.Walk

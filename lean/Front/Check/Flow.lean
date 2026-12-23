@@ -39,6 +39,11 @@ def Cx.settle (c : Cx) (n : UInt32) : Step where
     | val a => rw [e] at lt; cases f : (t.slot n).got <;> rw [f] at lt <;> first | exact l | exact lt.elim
     | waits a => rw [e] at lt; cases f : (t.slot n).got <;> rw [f] at lt <;> first | exact k | exact lt.elim
 
+/-- The statement at `n` belongs to a part that is not written yet. What it would do to the flow is not
+known, and no other error follows from that. -/
+def Cx.unwrittenHere (c : Cx) (part : String) (n : UInt32) : Step :=
+  c.unwritten part n ≫ { run := fun _ s => s.mapFlow (·.lost (.here (c.at_ n))), keeps := fun _ l => l.mapFlow fun _ => .lost _ _ _ }
+
 /-- `m` works the node `n` out as a statement. -/
 def Cx.runs (c : Cx) (n : UInt32) (m : Step) : Step := .alone (c.loc n) (m ≫ c.settle n)
 

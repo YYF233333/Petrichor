@@ -108,6 +108,15 @@ theorem doubt_at (f : Flow) (r : Reason) (k : FlowKey) :
       | k => f.at_ k := by
   cases k <;> rfl
 
+/-- Nobody knows any more what is reached, assigned or shown. -/
+def lost (f : Flow) (r : Reason) : Flow :=
+  { f with live := .error r, now := f.now.map fun _ => ⟨.error r, .error r⟩, shown := [], rest := .error r }
+
+theorem Le.lost (f g : Flow) (r : Reason) : Le (f.lost r) g := fun k x h => by
+  cases k with
+  | empty y | held y => cases e : f.now[y]? <;> simp [Flow.at_, Flow.lost, Flow.local_, unset, e] at h
+  | _ => simp [Flow.at_, Flow.lost, Flow.seen] at h
+
 /-- What a test with an error shows, is no more than what one without it does. -/
 theorem Le.doubt {f g h : Flow} (l : Le f g) (r : Reason) (e : ∀ k, (∀ p, k ≠ .shown p) → k ≠ .rest → h.at_ k = g.at_ k) :
     Le (f.doubt r) h := fun k i m => by
