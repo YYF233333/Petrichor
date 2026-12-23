@@ -73,13 +73,16 @@ def suite (deeper : Deeper) : Read Block := placed do
   return (.present · body)
 
 /-- [1.2.4] The body of a lambda. Its lines count again, and it stands in the line of
-the statement around it ([1.2.4b]). In brackets no `if` around it ends with it. -/
+the statement around it ([1.2.4b]). In brackets no `if` around it ends with it. It goes on
+to the end of the line, or to the comma or the bracket behind the lambda ([1.2.4a]). -/
 def lambdaBody (deeper : Deeper) : Read Block :=
   withReader (fun around => { around with
       inBrackets := false
       enclosed := around.enclosed || around.inBrackets
       openIf := around.openIf && !around.inBrackets }) do
-    suite deeper
+    let body ← suite deeper
+    if !(← atLine) && !(← atOuter) then refuse "1.2.4a" "the rest of the line belongs to the lambda"
+    return body
 
 /-- [1.2.3b] Whether an `if` that ends here goes on with `word` in the next line. -/
 def goesOn (word : String) : Read Bool := do

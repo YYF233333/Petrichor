@@ -4,8 +4,11 @@
 
 A body is written behind its `:` or as a block, whichever comes out, and behind a lambda in brackets the rest of the
 line goes on in the next one. `Text` states §1.2 a second time, for writing: where no layout of the chosen kind can say what the
-tree says, it stops and names the clause. So each source that it does write has to come back as the same tree, but for
-operators, whose ranks are the matter of back.py; parentheses stand around most operands with an operator.
+tree says, it names the clause (`stuck`) and writes on as if it could. So
+
+- each source that it can write has to come back as the same tree, but for operators, whose ranks are the matter of
+  back.py; parentheses stand around most operands with an operator;
+- none of the others may come back as its tree.
 """
 
 import collections
@@ -14,10 +17,6 @@ import sys
 
 import back
 import reader
-
-
-class Stuck(Exception):
-    """No source with this layout has this tree, by the clause."""
 
 
 class Text:
@@ -29,6 +28,11 @@ class Text:
         self.ended = None
         # Whether an `if` of this line that could take an `else` ended just now, and whether one is around this place.
         self.open, self.around = False, False
+        # The first clause by which no source with this layout has the tree.
+        self.stuck = None
+
+    def stop(self, why):
+        self.stuck = self.stuck or why
 
     def line(self, width):
         self.out.append("\n" + "\t" * width)
@@ -38,14 +42,17 @@ class Text:
         for word in words:
             outer = word in (")", "]", "}", ",")
             if self.ended and not self.brackets:
-                raise Stuck("1.2.4f nothing follows the block of a lambda" if self.ended == "block" else "1.2.4a the line belongs to the lambda")
-            if self.ended and not (outer and self.rng.random() < 0.7):
+                self.stop("1.2.4f nothing follows the block of a lambda" if self.ended == "block" else "1.2.4a the line belongs to the lambda")
+            elif self.ended == "body" and not outer and self.rng.random() < 0.1:
+                self.stop("1.2.4a the line belongs to the lambda")
+            elif self.ended and not (outer and self.rng.random() < 0.7):
                 # Behind a block a line that stands no deeper than the statement, but for one that begins with a bracket or a comma.
-                # An `else` of the same width would belong to an `if` of the body (1.2.4a4).
+                # An `else` of the same width would belong to an `if` at the end of the body (1.2.4a4).
                 widths = range(self.width + 1) if self.ended == "block" and not outer else range(6)
-                self.line(self.rng.choice([w for w in widths if word != "else" or w != self.width] or [99]))
-                if self.out[-1] == "\n" + "\t" * 99:
-                    raise Stuck("1.2.3b an `else` that an `if` would take")
+                free = [w for w in widths if word != "else" or w != self.width or not self.open]
+                if not free:
+                    self.stop("1.2.3b an `else` that an `if` would take")
+                self.line(self.rng.choice(free or [0]))
             elif not self.ended and self.brackets and self.rng.random() < 0.05:
                 self.line(self.rng.randrange(6))
             self.ended, self.open = None, False
@@ -60,7 +67,7 @@ class Text:
     def branch(self, word):
         """`elif` or `else` in a line of its own."""
         if self.open or self.around:
-            raise Stuck("1.2.3b two could take the `else`")
+            self.stop("1.2.3b two could take the `else`")
         self.line(self.width)
         self.word(word)
 
@@ -216,20 +223,24 @@ class Trees:
 
 def main(count=100000, seed=1):
     rng = random.Random(seed)
-    seen, cases, stuck = back.Seen(), [], collections.Counter()
+    seen, cases, stuck = back.Seen(), [], collections.defaultdict(list)
     for _ in range(count):
         write, shown = Trees(rng).body(rng.randrange(2, 16))
         text = Text(rng)
         text.word("func", "f", "(", ")", ":")
-        try:
-            text.body(write)
-        except Stuck as why:
-            stuck[str(why)] += 1
-            continue
-        cases.append(("".join(text.out) + "\n", f"(file (funcDecl f 2:(list) 4:(block {shown})))", shown))
+        text.body(write)
+        case = "".join(text.out) + "\n", f"(file (funcDecl f 2:(list) 4:(block {shown})))", shown
+        if text.stuck:
+            stuck[text.stuck].append(case)
+        else:
+            cases.append(case)
     seen.compare("random", cases, False)
     known = seen.report() and all(clause == "1.5" for clause, _ in seen.groups)
-    print("not written:", dict(stuck.most_common()))
+    for why, some in stuck.items():
+        got = reader.lines([text for text, _, _ in some])
+        read = [text for (text, tree, _), result in zip(some, got) if result == tree]
+        known &= not read
+        print(f"  no source by {why}: {len(some)}, {len(read)} read" + (f", as {min(read, key=len)!r}" if read else ""))
     lines = collections.Counter(min(text.count("\n"), 12) for text, *_ in cases)
     print("line breaks:", dict(sorted(lines.items())), " nodes:", max(shown.count("(") for *_, shown in cases))
     return not known
