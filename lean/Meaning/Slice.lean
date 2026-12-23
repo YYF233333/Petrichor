@@ -275,7 +275,7 @@ def Node.reason (k : Known) (called : Bool) (before : List Node) : Node → Opti
     | .outside form => some form
     | .annotation n => if annotationNames.contains n then none else some s!"the annotation {n}"
     | .func n .. =>
-      if callbacks.contains n || engineHas "virtuals" n then some s!"the engine calls {n}" else Node.reasonAll k [] parts
+      if callbacks.contains n || (engineNames.any fun (w, ns) => w.startsWith "virtuals:" && ns.contains n) then some s!"the engine calls {n}" else Node.reasonAll k [] parts
     | .const .. => if (parts.getLast?).any (·.isNoun k.nouns) then some "a constant that stands for a type" else Node.reasonAll k [] parts
     | .name n =>
       if k.aliases.contains n then some "a constant that stands for a type"

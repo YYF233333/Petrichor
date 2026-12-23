@@ -14,6 +14,7 @@ of parts differ. Names are compared as they are spelled, each side by its own ta
 - What the parser could not read is `broken`, and a form outside of the slice `outside`. No tree has
   either.
 -/
+import Grammar.Words
 import Meaning.Tree
 
 namespace Meaning
@@ -77,9 +78,7 @@ def Node.chain (id : UInt32) : List Node → Node
   | nodes => .mk id false .chain nodes
 
 /-- §1.3.1a -/
-def isName (s : String) : Bool :=
-  let letter (c : Char) := c.isAlpha || c == '_' || 127 < c.val
-  s.toList.head?.any letter && s.all fun c => letter c || c.isDigit
+def isName (s : String) : Bool := s.toList.head?.any Grammar.beginsName && s.all Grammar.continuesName
 
 /-- §1.4.1 §1.4.2 Whether a source can say this and be a program of the slice. A tree can say `broken` too, so it is not enough
 that both sides say the same. -/

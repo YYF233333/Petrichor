@@ -324,13 +324,15 @@ def any (v : Value) : Value := .variant v
 def number (x : Float) : Value := .float x.toBits
 def name (s : String) : Value := .text .name s
 def ints := through (.array (.builtin .int)) (.array #[.int 1, .int 2])
--- ch6/encode.pet:182.
-#guard [.text .string "a", number 1.5, .bool true].all fun v => ints "append" [any v] == ([.int 1, .int 2], ["ElementType"])
+-- §3.1.1.2d §6.1.2.1a, ch6/encode.pet:182.
+#guard [.text .string "a", number 1.5].all fun v => ints "append" [any v] == ([.int 1, .int 2], ["ElementType"])
 #guard ints "set" [.int 0, any (.text .string "a")] == ([.int 1, .int 2], ["ElementType"])
-#guard ints "append" [any (.int 3)] == ([.int 1, .int 2, .int 3], [])
+#guard ints "append" [any (.int 3)] == ([.int 1, .int 2, .int 3], []) && ints "append" [any (.bool true)] == ([.int 1, .int 2, .int 1], [])
 -- ch6/encode.pet:114. An `int` goes into an `Array[float]` as a `float`, and texts take the kind of the array.
 def floats := through (.array (.builtin .float)) (.array #[number 0.5])
 #guard floats "append" [any (.int 1)] == ([number 0.5, number 1], []) && floats "set" [.int 0, any (.int 2)] == ([number 2], [])
+  && floats "append" [any (.bool false)] == ([number 0.5, number 0], [])
+#guard through (.array (.builtin .nodePath)) (.array #[]) "append" [any (.text .string "a//b")] == ([.text .path "a/b"], [])
 #guard through (.array (.builtin .stringName)) (.array #[name "n"]) "append" [any (.text .string "a")] == ([name "n", name "a"], [])
 #guard through (.array (.builtin .string)) (.array #[.text .string "t"]) "append" [any (name "b")] == ([.text .string "t", .text .string "b"], [])
 #guard through (.array (.builtin .nodePath)) (.array #[]) "append" [any (name "a")] == ([], ["ElementType"])
@@ -393,6 +395,51 @@ def old : Value := .bound 0x8000000000000001 1
 #guard readAgain (.array (.struct_ ⟨0, 0⟩ [])) (.struct_ ⟨0, 0⟩ []) (.product [old]) == some (.product [old])
 -- §6.1.2.2f: the outside can leave nothing where an object has to be.
 #guard readAgain (.array unit) unit .unit == none && (readAgain (.array (.option unit)) (.option unit) none_).isSome
+
+-- §3.2.4 §4.5.1f3: `1` among the items `1.0`, and `1.0` in a Variant among `1`. Godot 4.8 says the same of the first two.
+def asked (ty : Ty) (has : Items) (name : String) (type : Ty) (x : Value) : String :=
+  let p : Program := { files := [], names := [] }
+  let act : M String := do
+    let box ← keep (← fromWorld (·.newBox has ty))
+    let v ← (Env.mk p).callOn (.node 0) box ty name [type] [x]
+    return (← world).shown .plain v
+  match (p.alone act {}).1 with | .ok s => s | .error _ => "an error"
+def ones := Items.array #[any (number 1), any (.int 1)]
+#guard asked (.array .variant) ones "find" int (.int 1) == "1" && asked (.builtin .bareArray) ones "find" int (.int 1) == "1"
+#guard asked (.array .variant) ones "count" .variant (any (number 1)) == "1" && asked (.array .variant) ones "has" int (.int 2) == "false"
+#guard asked (.array (.builtin .float)) (.array #[number 1, number 1]) "count" .variant (any (.int 1)) == "2"
+#guard asked (.array (.option int)) (.array #[some_ (.int 1)]) "has" .variant (any (number 1)) == "true"
+#guard asked (.dict int .variant) (.dict #[(.int 4, any (number 1)), (.int 5, any (.int 1))]) "find_key" int (.int 1) == "Some(5)"
+#guard asked (.dict int (.builtin .float)) (.dict #[(.int 4, number 1)]) "find_key" int (.int 1) == "Some(4)"
+/-- §4.4.2b Whether the Variants with `[a]` and `[b]` in them are equal. -/
+def within (a b : Value) : Bool :=
+  let (w, x) := ({} : World).newBox (.array #[any a]) (.builtin .bareArray)
+  let (w, y) := w.newBox (.array #[any b]) (.builtin .bareArray)
+  w.equal .variant .variant (any x) (any y)
+#guard ({} : World).equal (.option int) .variant (some_ (.int 1)) (any (number 1)) && !within (.int 1) (number 1) && within (.int 1) (.int 1) && within (.text .string "a") (name "a") && ({} : World).equal .variant .variant (any (.int 1)) (any (number 1))
+
+-- §3.1.1.2d, ch3/convert.pet: a truth value as a number, also within `T?`. A text is none.
+#guard convert (.builtin .bool) int (.bool true) == .int 1 && convert (.builtin .bool) (.builtin .float) (.bool false) == number 0
+  && convert (.option (.builtin .bool)) (.option int) (some_ (.bool true)) == some_ (.int 1) && convert (.builtin .bool) .variant (.bool true) == any (.bool true)
+-- §3.1.1.2c, ch3/paths.pet, and what Godot 4.8 makes of these.
+#guard [("a//b", "a/b"), ("/a/", "/a"), ("//", "/"), ("a:b:", "a:b"), ("a:", "a"), (":b", ":b"), ("a::b", ""), ("", ""), ("/a//b:x:y", "/a/b:x:y")].all fun (s, t) =>
+  convert (.builtin .string) (.builtin .nodePath) (.text .string s) == .text .path t && literal (.nodePath s) (.builtin .nodePath) == .text .path t
+
+/-- §4.3.1.4, ch4/containers-go.pet: the objects that go as a method takes them out of an array of four. -/
+def takenOut (name : String) (args : List Value) : List Nat :=
+  let p : Program := { files := [], names := [] }
+  let act : M Nat := do
+    let items ← (List.range 4).mapM fun _ => fromWorld (·.newObject "script.Item" true [])
+    let box ← fromWorld (·.newBox (.array items.toArray) (.builtin .bareArray))
+    onWorld (·.hold box)
+    let other ← keep (← fromWorld (·.newBox (.array #[]) (.builtin .bareArray)))
+    let args := if name == "assign" then [other] else args
+    let _ ← (Env.mk p).callOn (.node 0) box (.builtin .bareArray) name (args.map fun _ => if name == "assign" then .builtin .bareArray else int) args
+    return (← world).log.size
+  match p.alone act {} with
+  | (.ok n, s) => (s.world.log.toList.take n).filterMap fun | .gone i => some i | _ => none
+  | _ => []
+#guard takenOut "resize" [.int 1] == [1, 2, 3] && takenOut "clear" [] == [0, 1, 2, 3] && takenOut "assign" [] == [0, 1, 2, 3]
 
 -- §6.1.1e §6.1.2.2c: `Array[Node?]` is one of `Node`, and what is in an inner array the outer one does not say.
 #guard mark (.option unit) == some unit && mark (.array (.builtin .int)) == some (.builtin .bareArray) && mark .variant == some .variant

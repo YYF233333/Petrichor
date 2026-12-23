@@ -28,7 +28,7 @@ lines = [
     ["builtins", *sorted(builtin)],
     ["functions", *sorted(f["name"] for f in api["utility_functions"])],
     *(["members:" + n, *names(classes[n])] for n in SLICE),
-    ["virtuals", *sorted({m["name"] for n in SLICE for m in classes[n].get("methods", []) if m["is_virtual"]})],
+    *(["virtuals:" + n, *sorted(m["name"] for m in classes[n].get("methods", []) if m["is_virtual"])] for n in SLICE),
     ["methods:Dictionary", *sorted(m["name"] for m in builtin["Dictionary"]["methods"])],
     ["parts", *sorted({n for c in builtin.values() for n in names(c) if not any(m["name"] == n for m in c.get("methods", []))})],
 ]

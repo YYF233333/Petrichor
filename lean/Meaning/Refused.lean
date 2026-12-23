@@ -21,7 +21,8 @@ def spelling : List String :=
     "E", "U", "make", "hp", "tool", "sig", "c", "Node2D", "PackedInt32Array",
     "has", "find", "rfind", "erase", "size", "k", "duplicate", "s",
     "position", "paused", "script", "_ready", "_process", "_get", "_own",
-    "Object", "RefCounted", "Resource", "Node", "Color", "get_class", "free", "resource_name", "add_child", "is_stopped", "sample", "origin", "bsearch"]
+    "Object", "RefCounted", "Resource", "Node", "Color", "get_class", "free", "resource_name", "add_child", "is_stopped", "sample", "origin", "bsearch",
+    "Low", "Beside", "make", "other", "by_name", "by_make", "pick", "first", "shared", "_static_init", "v", "w", "StringName"]
 def id (s : String) : Types.NameId := .ofNat (spelling.idxOf s)
 def text (n : Types.NameId) : String := spelling[n.toNat]?.getD "?"
 
@@ -43,6 +44,15 @@ structure Claims where
   method : String → Option Ty := fun _ => none
   /-- The type of an array literal. -/
   literal : Ty := .array item
+  /-- What `x.m(...)` calls where `m` is a function of a class. -/
+  on : String → Option (At → Expr → Callee × Ty) := fun _ => none
+  /-- The method that `super(...)` stands for, and the class above. -/
+  above : Member := ⟨⟨0, 1⟩, 0⟩
+  /-- What a call of `super` gives. -/
+  gives : Ty := .builtin .int
+  /-- The type of a dictionary literal, and how a name before `=` becomes its key. -/
+  table : Ty := .builtin .bareDict
+  key : Types.ConvKind × Ty := (.toVariant, .variant)
   /-- The struct that `S(...)` makes for the name `S`. -/
   make : String → Option Types.DeclId := fun _ => none
 
@@ -65,17 +75,20 @@ def expr (r : UInt32) : Syntax.Expr → Expr
   | .unary l op e => let e := expr r e; .unary (.node (l.id - r)) op (.mk e .same e.ty) e.ty
   | .binary l a rest => operands r l.id 0 (expr r a) rest
   | .paren _ e => expr r e
+  | .dict l es => .dict (.node (l.id - r)) (entries r es) k.table
+  | .postfix _ (.super s) [.call l _] => .call (.node (l.id - r)) (.super (.node (s.id - r)) none k.above) [] k.gives
   | .postfix _ b ls => match superIn b, ls with
-    -- The method of the class `Base`, which is number 1, without arguments.
-    | some (s, m, n), [.call l _] => .call (.node (l.id - r)) (.super (.node (s - r)) (some (.node (m - r))) ⟨⟨0, 1⟩, n⟩) [] (.builtin .int)
-    | _, [.member m (some x), .call l as] =>
+    -- A method without arguments.
+    | some (s, m, n), [.call l _] => .call (.node (l.id - r)) (.super (.node (s - r)) (some (.node (m - r))) ⟨k.above.of, n⟩) [] k.gives
+    | _, .member m (some x) :: .call l as :: ls =>
       let as := args r as
-      match (match b with | .name c n => (k.new (text n)).map (c, n, ·) | _ => none) with
+      links r (match (match b with | .name c n => if text x.name == "new" then (k.new (text n)).map (c, n, ·) else none | _ => none) with
       | some (c, n, ref, t) =>
         .new (.node (l.id - r)) [⟨.node (c.id - r), n⟩] ⟨.node (m.id - r), x.name⟩ ref (as.map fun a => .mk a .same a.ty) [] t
-      | none => match k.method (text x.name) with
-        | some t => .method (.node (l.id - r)) (expr r b) ⟨.node (m.id - r), x.name⟩ (as.map fun a => .mk a .same a.ty) t
-        | none => .here .void
+      | none => match k.on (text x.name), k.method (text x.name) with
+        | some f, _ => let (f, t) := f (.node (m.id - r)) (expr r b); .call (.node (l.id - r)) f (as.map fun a => .mk a .same a.ty) t
+        | none, some t => .method (.node (l.id - r)) (expr r b) ⟨.node (m.id - r), x.name⟩ (as.map fun a => .mk a .same a.ty) t
+        | none, none => .here .void) none ls
     | _, ls => links r (expr r b) (match b with | .name l n => some (l.id, text n) | _ => none) ls
   | _ => .here .void
 
@@ -92,6 +105,10 @@ def exprs (r : UInt32) : List Syntax.Expr → List Into
   | [] => []
   | e :: es => let e := expr r e; .mk e .same e.ty :: exprs r es
 
+def entries (r : UInt32) : List Syntax.DictEntry → List Entry
+  | .named l s e :: es => let e := expr r e; .named (.node (l.id - r)) s k.key.1 k.key.2 (.mk e .toVariant .variant) :: entries r es
+  | _ => []
+
 def args (r : UInt32) : List Syntax.Arg → List Expr
   | [] => []
   | .value e :: es | .named _ _ e :: es => expr r e :: args r es
@@ -103,6 +120,11 @@ def given (r : UInt32) : List Syntax.Arg → List Named
 
 def links (r : UInt32) (e : Expr) (name : Option (UInt32 × String)) : List Syntax.Link → Expr
   | [] => e
+  | .member m (some x) :: .call l as :: ls =>
+    let as := args r as
+    links r (match k.on (text x.name) with
+      | some f => let (f, t) := f (.node (m.id - r)) e; .call (.node (l.id - r)) f (as.map fun a => .mk a .same a.ty) t
+      | none => .here .void) none ls
   | .member l n :: ls => links r (k.member e ((n.map (text ·.name)).getD "") (.node (l.id - r))) none ls
   | .call l as :: ls =>
     let fields := given r as
@@ -175,7 +197,7 @@ def variable_ (way : String) (l : Syntax.Loc) (a : Option Syntax.Annotations) (p
     (e : Option Syntax.Expr) : Var :=
   let first := e.map fun e => (rootOf e, expr k (rootOf e) e)
   let ty := ((typeOf k t).orElse fun _ => first.map (·.2.ty)).getD .void
-  let kind (e : Expr) : Types.ConvKind := if e.ty.peel.1 < ty.peel.1 then .option else .same
+  let kind (e : Expr) : Types.ConvKind := if e.ty.peel.1 < ty.peel.1 then .option else if e.ty == ty then .same else if ty == .variant then .toVariant else .upcast
   { head := { loc := .node l.id, name := (n.map (·.name)).getD 0, pub, annotations := notes a }, type := t.map (written k), ty
     piece := way ++ (n.map (text ·.name)).getD ""
     start := if (notes a).any (·.id == id "late") then .late else .first, init := first.map fun (r, e) => (r, .mk e (kind e) ty) }
@@ -331,7 +353,10 @@ def x : B Syntax.Item := var "x" (some (ty "int")) (some (num 1))
 -- §2.2.3 A variable is no constant, and §3.3.1a no function.
 #guard breaks { value := constant } [[x, main [print (nm "x")]]] == ["2.2.3"]
 #guard breaks { value := static, call := fun _ l => (.static l .bare ⟨top, id "x"⟩, .void) } [[x, main [act (call "x")]]] == ["3.3.1a"]
--- §1.3.2c `2^63` only behind a minus.
+-- §1.3.1a, ch1/literals.pet: letters and digits of any script, and no other character.
+#guard ["größe", "名前", "_2", "a٣"].all isName && ["a→b", "→", "2a", "a b", "a\u00a0b", "٣a", ""].all (!isName ·)
+-- §1.3.2c `2^63` only behind a minus, and nothing below zero without one.
+#guard breaks { value := static } [[main [print (num (-1))]]] == ["1.3.2c"]
 #guard breaks { value := static } [[main [print do return .unary (← node) .negate (.literal (← node) .twoTo63)]]] == []
 #guard breaks { value := static } [[main [print do return .literal (← node) .twoTo63]]] == ["1.3.2c"]
 #guard breaks { value := static } [[main [print do return .unary (← node) .negate (.paren (← node) (.literal (← node) .twoTo63))]]] == ["1.4.2"]
@@ -547,6 +572,201 @@ def madeUp (t : Ty) : List String :=
 -- §3.2.1b Two literals have the type of their items, whatever they could have.
 def compare (t : Ty) : Claims := { value := static, item := t, binary := fun _ a _ => (a.ty, .builtin .bool) }
 #guard breaks (compare int) [[main [print (two .equal (do return .array (← node) []) (do return .array (← node) []))]]] == ["3.2.3"]
+
+/-! ## Which function a name means
+
+`Base` is class 1 and `Sub` class 2 of the file, which `f` belongs to. -/
+
+def base : Types.DeclId := ⟨0, 1⟩
+def sub : Types.DeclId := ⟨0, 2⟩
+/-- `t`: the type of what the functions give. `x`: that of a parameter. -/
+def family (t : Ty := int) (x : Ty := t) : Claims where
+  value s l :=
+    if ["Base", "Sub"].contains s then .read (.static l (.named [⟨l, id s⟩]) ⟨base, id "shared"⟩) .void
+    else if s == "x" then .read (.local l 0 (id s)) x
+    else if s == "v" then .read (.static l .bare ⟨top, id s⟩) (script 1)
+    else .read (.static l .bare ⟨top, id s⟩) t
+  call s l := (if s == "by_name" then .method l (.here (script 1)) ⟨base, id s⟩ else .static l .bare ⟨base, id s⟩, t)
+  member e s l := match e with
+    | .read (.static _ (.named p) _) .void => .read (.static l (.named p) ⟨if s == "shared" then sub else base, id s⟩) t
+    | e => .read (.member l e ⟨sub, id s⟩) t
+  on s := if s == "new" then none else some fun l e =>
+    let of (isSub : Bool) : Member := ⟨if s == "by_make" || isSub && s == "make" then sub else base, id s⟩
+    match e with
+    | .read (.static _ (.named p) _) .void => (.static l (.named p) (of (p.any (·.id == id "Sub"))), t)
+    | e => (if ["by_name", "g"].contains s then .method l e (of false) else .static l (.through e) (of (e.ty == script 2)), t)
+  new := fun | "Base" => some (.script base, script 1) | "Sub" => some (.script sub, script 2) | "Low" => some (.script ⟨0, 3⟩, script 3) | _ => none
+  type := fun
+    | "Base" => (.cls (.script base), script 1)
+    | "Sub" => (.cls (.script sub), script 2)
+    | "void" => (.void, .void)
+    | "String" => (.builtin .string, .builtin .string)
+    | _ => (.builtin .int, int)
+def gives (s : String) (e : B Syntax.Expr) (static := true) : B Syntax.Item := func s [] (ty "int") [Trial.give e] static
+/-- What is behind a name: `C.new().m()`, `C.m()`, `x.m()`, `C.m`. -/
+def behind (x : String) (links : List (B Syntax.Link)) : B Syntax.Expr := do return .postfix (← node) (← nm x) (← links.mapM fun l => l)
+def calls_ (m : String) (args : List (B Syntax.Expr) := []) : List (B Syntax.Link) :=
+  [return .member (← node) (ident m), return .call (← node) (← args.mapM fun a => return .value (← a))]
+def new_ (c m : String) : B Syntax.Expr := behind c (calls_ "new" ++ calls_ m)
+/-- `super()` and `super.m()` -/
+def above : Option String → B Syntax.Expr
+  | none => return .postfix (← node) (.super (← node)) [.call (← node) []]
+  | some m => do
+    let all ← node
+    return .postfix all (.postfix (← node) (.super (← node)) [.member (← node) (ident m)]) [.call (← node) []]
+def classes (inBase inSub : List (B Syntax.Item)) (body : List (B Syntax.Stmt) := []) (more : List (B Syntax.Item) := []) : List (B Syntax.Item) :=
+  [class_ (some "Base") inBase, class_ (some "Sub") inSub (some (ty "Base"))] ++ more ++ [main body]
+/-- What the tree prints, without the objects that come and go. -/
+def says (k : Claims) (items : List (B Syntax.Item)) : List String :=
+  ((prints k items).getD ["refused"]).filter fun l => !l.startsWith "made" && !l.startsWith "gone"
+def one : B Syntax.Item := gives "make" (num 1)
+def two_ : B Syntax.Item := gives "make" (num 2)
+def make_ : B Syntax.Expr := call "make"
+
+-- §2.6.3.2e, ch2/static-runs.pet: in a method the object says which one, and so it does in the first value of a member.
+#guard says family (classes [one, gives "by_name" make_ false] [two_] [print (new_ "Base" "by_name"), print (new_ "Sub" "by_name")]) == ["1", "2"]
+#guard says { family with member := fun e s l => .read (.member l e ⟨base, id s⟩) int } (classes [one, var "first" (some (ty "int")) (some make_) false] [two_]
+  [print (behind "Sub" (calls_ "new" ++ [return .member (← node) (ident "first")]))]) == ["2"]
+-- Behind a class it is that of the class, and behind a value that of the object, whatever type the value has.
+#guard says family (classes [one] [two_] [print (behind "Base" (calls_ "make")), print (behind "Sub" (calls_ "make")), print (new_ "Sub" "make")]) == ["1", "2", "2"]
+/-- A variable of the type `Base` that has an object of `Sub`. -/
+def v : B Syntax.Item := var "v" (some (ty "Base")) (some (behind "Sub" (calls_ "new")))
+#guard says family (classes [one] [two_] [print (behind "v" (calls_ "make"))] [v]) == ["2"]
+-- ch2/static-names.pet: in a static function a bare name could mean two. Without a class below that declares it, and behind the name of the
+-- class, it means one.
+#guard breaks family [classes [one, gives "other" make_] [two_]] == ["2.6.3.2e"]
+#guard says family (classes [one, gives "other" make_] [] [print (behind "Sub" (calls_ "other"))]) == ["1"]
+#guard says family (classes [one, gives "other" (behind "Base" (calls_ "make"))] [two_] [print (behind "Sub" (calls_ "other"))]) == ["1"]
+-- The class below counts however far it is, and one that stands beside does not.
+def far (at_ : String) : List String :=
+  breaks { family with type := fun s => if s == "Beside" then (.cls (.script ⟨0, 3⟩), script 3) else family.type s }
+    [classes [one] [gives "other" make_] [] [class_ (some "Beside") [] (some (ty at_)), class_ (some "Low") [two_] (some (ty "Beside"))]]
+#guard far "Sub" == ["2.6.3.2e"] && far "Base" == []
+-- A function of a class around is another one than that of a class below.
+#guard breaks { family with call := fun s l => (.static l .bare ⟨top, id s⟩, int) }
+  [[class_ (some "Base") [gives "other" make_], class_ (some "Sub") [two_] (some (ty "Base")), one]] == []
+-- ch2/static-runs.pet: the first value of a static variable is found for its class alone, and `_static_init` runs for it alone.
+#guard says family (classes [var "first" (some (ty "int")) (some make_), one] [two_] [print (behind "Sub" [return .member (← node) (ident "first")])]) == ["1"]
+#guard says family (classes [func "_static_init" [] (ty "void") [print make_], one] [two_] [print (behind "Sub" (calls_ "make"))]) == ["1", "2"]
+-- §5.2.1a3: the class of the function that the object chooses is set up first, and that has failed here while there is an object already.
+#guard
+  let p := mirror { family with call := fun s l => (.static l .bare ⟨if s == "make" then base else top, id s⟩, int) } [source (classes [one]
+    [two_, var "a" (some (ty "int")) (some (call "other")), var "b" (some (ty "int")) (some (two .divide (num 1) (num 0)))]
+    [act (behind "Sub" (calls_ "make"))]
+    [var "v" (some (ty "Base")) (some (behind "Base" (calls_ "new"))),
+      func "other" [] (ty "int") [set (nm "v") (behind "Sub" (calls_ "new")), Trial.give (num 1)],
+      func "g" [] (ty "void") [print (behind "v" (calls_ "make"))]])]
+  match p.run p.start none [.call "f" [], .call "g" []] with
+  | .ok w => ((Obs.showsAll w.log.toList).filter (·.startsWith "!")).map (fun l => ((l.splitOn " ")[1]?).getD "") == ["IntDivByZero", "StaticFailed"]
+  | .error _ => false
+-- What a class around declares is no member of the object, also where the object has it from there: `Sub` is of the file's class and declares
+-- it again, and the file's class is of `Base`, which stands in it.
+def extends_ (base : String) : B Syntax.Item := do
+  let l ← node
+  match ← ty base with
+  | .path p _ => return .extends_ ⟨l, .path p⟩
+  | _ => return .skipped l
+#guard says { family with
+      call := fun s l => (.static l .bare ⟨top, id s⟩, int)
+      type := fun s => if s == "Low" then (.cls (.script top), script 0) else family.type s }
+    [return .className (← node) (ident "Low") none, extends_ "Base", class_ (some "Base") [gives "by_name" make_ false],
+      class_ (some "Sub") [two_] (some (ty "Low")), one, main [print (new_ "Sub" "by_name")]]
+  == ["1"]
+-- §2.6.3.2a: a static method for a static one, and one of an object for such a one.
+#guard breaks family [classes [one] [gives "make" (num 2) false]] == ["2.6.3.2a"] && breaks family [classes [gives "make" (num 1) false] [two_]] == ["2.6.3.2a"]
+#guard breaks family [classes [one] [func "make" [] (ty "String") [Trial.give (Trial.quoted "2")]]] == ["2.6.3.2d"]
+
+-- §2.6.3.3a, ch2/super-values.pet: `super` with a name in first values and in static functions. Its class is that above the code.
+def withSuper : List (B Syntax.Item) := classes [one, gives "g" (num 5) false]
+  [var "shared" (some (ty "int")) (some (above (some "make"))), two_, gives "by_make" (above (some "make")), gives "g" (num 6) false,
+    var "first" (some (ty "int")) (some (above (some "g"))) false]
+  [print (behind "Sub" [return .member (← node) (ident "shared")]), print (behind "Sub" (calls_ "by_make")),
+    print (behind "Sub" (calls_ "new" ++ [return .member (← node) (ident "first")]))]
+#guard says family withSuper == ["1", "1", "5"]
+-- Without a name it stands for the method around it, so there has to be one.
+def superIn_ (item : B Syntax.Item) : List String := breaks { family with above := ⟨base, id "make"⟩ } [classes [one] [item]]
+#guard superIn_ (gives "make" (above none)) == [] && superIn_ (var "a" (some (ty "int")) (some (above none))) == ["2.6.3.3a"]
+  && superIn_ (gives "other" (above none)) == ["2.6.3.3a"]
+#guard breaks { family with type := fun s => if s == "S" then (.struct_ ⟨0, 3⟩, .struct_ ⟨0, 3⟩ []) else family.type s }
+  [classes [one] [structure_ "S" [("a", ty "int", some (above (some "make")))]]] == ["2.6.3.3a"]
+-- §2.6.3.3b §2.2.2b: in a static function it finds static ones alone, and `_init` can run again from a method of the object.
+def reaches (m : String) (static : Bool) : List String :=
+  breaks family [classes [one, gives "g" (num 5) false, func "_init" [] (ty "void") [] false] [gives "other" (above (some m)) static]]
+#guard reaches "make" true == [] && reaches "make" false == [] && reaches "g" false == [] && reaches "g" true == ["2.6.3.3b"]
+#guard !(reaches "_init" false).contains "2.6.3.3a" && (reaches "_init" true).contains "2.6.3.3a"
+  && (breaks family [classes [func "_init" [] (ty "void") [] false] [var "a" none (some (above (some "_init"))) false]]).contains "2.6.3.3a"
+
+-- §2.6.3.3b §5.1.2.2d2: `super()` in an `_init` runs the one above, which gives `d` its value, and `super.g()` does not.
+def startsAbove (m : Option String) : List String :=
+  breaks { thing with
+      value := fun _ l => .read (.member l (.here (script 2)) ⟨⟨0, 2⟩, id "d"⟩) (script 1)
+      new := fun s => if s == "Low" then some (.script ⟨0, 3⟩, script 3) else some (.script ⟨0, 1⟩, script 1)
+      above := ⟨⟨0, 2⟩, id "_init"⟩, gives := .void }
+    [[class_ (some "S") [], class_ (some "T") [var "d" (some (ty "S")) none false,
+        func "_init" [] (ty "void") [set (nm "d") (behind "S" (calls_ "new"))] false, func "g" [] (ty "void") [] false],
+      class_ (some "Low") [func "_init" [] (ty "void") [act (above m)] false] (some (ty "T")), main [act (behind "Low" (calls_ "new"))]]]
+#guard startsAbove none == [] && startsAbove (some "g") == ["5.1.2.2d2a"]
+
+-- §2.6.3.2d §4.1.1.1b1, ch2/override.pet: a method can take and give what the host sees as the same. The call gives and gets what `Base` says.
+def maybeInt : B Syntax.TypeExpr := return match ← ty "int" with | .path p _ => .path p 1 | t => t
+def g (x t : B Syntax.TypeExpr) (body : List (B Syntax.Stmt)) : B Syntax.Item := func "g" [("x", x)] t body false
+#guard says (family (x := .option int)) (classes [g (ty "int") (ty "int") [Trial.give (num 1)]] [g maybeInt (ty "int") [print (nm "x"), Trial.give (num 7)]]
+  [print (behind "v" (calls_ "g" [num 3]))] [v]) == ["Some(3)", "7"]
+#guard says (family (.option int)) (classes [func "g" [] maybeInt [Trial.give (nm "w")] false] [func "g" [] (ty "int") [Trial.give (num 7)] false]
+  [print (behind "v" (calls_ "g"))] [v, var "w" (some maybeInt) (some (num 1))]) == ["Some(7)"]
+#guard breaks family [classes [g maybeInt (ty "int") [Trial.give (num 1)]] [g (ty "int") (ty "int") [Trial.give (num 1)]]] == ["2.6.3.2d"]
+
+-- §3.1.1, ch3/returns.pet and ch3/returns-refused.pet: what gives nothing can stand behind `return` where it is said that nothing is given.
+def tells : Claims := { value := local_ 0, call := fun s l => (.static l .bare ⟨top, id s⟩, .void), type := types.type }
+def untyped (s : String) (body : List (B Syntax.Stmt)) (static := true) : B Syntax.Item := do
+  return .func (← node) none false static false (ident s) none (.present (← node) []) none (some (.present (← node) (← body.mapM fun s => s)))
+def g_ (static := true) : B Syntax.Item := func "g" [] (ty "void") [print (num 1)] static
+#guard says tells [g_, func "a" [] (ty "void") [Trial.give (call "g"), print (num 2)], main [act (call "a"), print (num 3)]] == ["1", "3"]
+#guard breaks tells [[g_, untyped "a" [Trial.give (call "g")]]] == ["3.1.1"] && !(breaks tells [[g_, func "a" [] (ty "int") [Trial.give (call "g")]]]).isEmpty
+#guard breaks tells [[g_, func "a" [] (ty "void") [Trial.give (num 1)]]] == ["3.1.1"]
+#guard breaks { tells with type := family.type } [[class_ (some "Base") [g_ false], class_ (some "Sub") [untyped "g" [Trial.give (call "a")] false] (some (ty "Base")),
+  func "a" [] (ty "void") []]] == []
+
+-- §2.2.2a, ch2/override.pet: the functions that the engine calls are its own names too. `_static_init` is none of them.
+def ofNode (name : String) : List String :=   -- `Timer` is a Node.
+  breaks bases [[class_ (some "Inner") [var name (some (ty "int")) (some (num 0)) false] (some (ty "Timer"))]]
+#guard ["_init", "_ready", "_process", "_get", "_notification"].all (ofNode · == ["2.2.2a"]) && ofNode "_static_init" == [] && ofNode "make" == []
+
+-- §3.5.1e2 §4.4.2b §6.1.2.1a3, ch4/compare.pet: two numbers in Variants by their values. Two NAN are not equal, and what is within is compared by kind.
+def held (x y : B Syntax.Expr) (op : SyntaxKinds.BinaryOp := .equal) : List String :=
+  says { looks with value := static .variant, binary := fun _ _ _ => (.variant, .builtin .bool), type := fun | "void" => (.void, .void) | _ => (.variant, .variant) }
+    [var "v" (some (ty "Variant")) (some x), var "w" (some (ty "Variant")) (some y), main [print (two op (nm "v") (nm "w"))]]
+#guard held (num 2) (flt 2) == ["true"] && held (flt 2) (num 2) == ["true"] && held (num 2) (flt 2) .notEqual == ["false"] && held (num 2) (flt 2.5) == ["false"]
+#guard held (num 9007199254740993) (flt 9007199254740992) == ["false"] && held (num 1) (do return .literal (← node) (.bool true)) == ["false"]
+#guard held (num 1) (Trial.quoted "1") == ["false"] && held (flt (0.0 / 0.0)) (flt (0.0 / 0.0)) == ["false"]
+-- §3.2.4: written items are told apart by the kind of what a Variant has. Those of an array of numbers are not.
+def seeks (m : String) (es : List (B Syntax.Expr)) (x : B Syntax.Expr) : List String :=
+  says { looks with value := static .variant, type := fun | "void" => (.void, .void) | _ => (.variant, .variant) }
+    (var "v" (some (ty "Variant")) (some x) :: look m es [nm "v"])
+#guard seeks "has" [num 1, num 2] (flt 1) == ["false"] && seeks "has" [num 1, num 2] (num 1) == ["true"] && seeks "find" [flt 2, num 1, flt 1] (flt 1) == ["2"]
+  && seeks "count" [num 1, Trial.quoted "a", flt 1] (num 1) == ["1"]
+def inFloats (x : B Syntax.Expr) : List String :=
+  says { looks with value := fun s l => static (if s == "k" then .array (.builtin .float) else .variant) s l, literal := .array (.builtin .float)
+                    type := fun | "void" => (.void, .void) | _ => (.variant, .variant) }
+    [var "k" none (some (list [flt 1])), var "v" (some (ty "Variant")) (some x), main [print (behind "k" (calls_ "has" [nm "v"]))]]
+#guard inFloats (num 1) == ["true"] && inFloats (num 2) == ["false"]
+
+-- §3.2.1h1 §1.4.2b, ch3/keys.pet: `{a = 1}` for a bare dictionary has a StringName, and for keys that are texts these.
+def keyedBy (key : Types.ConvKind × Ty) (table : Ty) (args : List String) : List String :=
+  let d : B Syntax.Expr := do return .dict (← node) [.named (← node) "a" (← num 1)]
+  says { value := static table, table, key, type := fun
+      | "Dictionary" => (.builtin .bareDict, table)
+      | "String" => (.builtin .string, .builtin .string)
+      | "StringName" => (.builtin .stringName, .builtin .stringName)
+      | "Variant" => (.variant, .variant)
+      | _ => (.void, .void) }
+    [var "d" (some do
+        let (loc, part) := (← node, ← node)
+        return .path (.mk loc (.mk part (id "Dictionary") (← args.mapM fun s => ty s)) [] none) 0) (some d), main [print (nm "d")]]
+#guard keyedBy (.toVariant, .variant) (.builtin .bareDict) [] == ["{ &\"a\": 1 }"]
+#guard keyedBy (.same, .builtin .string) (.dict (.builtin .string) .variant) ["String", "Variant"] == ["{ \"a\": 1 }"]
+#guard keyedBy (.widen, .builtin .stringName) (.dict (.builtin .stringName) .variant) ["StringName", "Variant"] == ["{ &\"a\": 1 }"]
+#guard keyedBy (.same, .builtin .stringName) (.dict (.builtin .stringName) .variant) ["StringName", "Variant"] == ["refused"]
 
 /-! ## Numbers and names -/
 

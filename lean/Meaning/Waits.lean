@@ -375,7 +375,7 @@ def byHand (slip : Slip) (box : Value) : M Value := do
     let new ← operate (n 1) .add int int old (.int 3)
     E.store (n 2) (← Inner.set new [.index (n 5) i] vector) place
     return .unit
-  layer (.node 0) (.code "bump" (some .func)) none [box] (whole (if slip matches .holds then fun x => x else statement))
+  layer (.node 0) none (.code "bump" (some .func)) none [box] (whole (if slip matches .holds then fun x => x else statement))
 
 def slipped (slip : Slip) : Setting where
   form := fun steps w e => match e with
@@ -390,5 +390,9 @@ def noticed (slip : Slip) : List Nat :=
 -- holds in the world tells it.
 #guard noticed .none == []
 #guard [Slip.all, .place, .vector, .twice, .cancelled, .holds].map noticed == [[2], [2], [2], [1, 2, 3, 4], [5], [1, 2, 3, 4, 5]]
+
+-- §3.1.1.2c: the outside gives no path that is written otherwise.
+#guard [("a/b", true), ("a//b", false), ("a::b", false)].all fun (s, ok) =>
+  ({ files := [], names := [] } : Program).fits {} 9 (.builtin .nodePath) (.text .path s) == ok
 
 end Meaning.Waits

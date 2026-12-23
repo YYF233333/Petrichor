@@ -28,6 +28,8 @@ structure Frame where
   /-- §4.1.3.1a -/
   place : At → CoreK.Loc
   self : Option Value := none
+  /-- §2.6.3.2e The class that the code is written in. -/
+  cls : Option Types.DeclId := none
   /-- §4.3.1.2a The variables and parameters, the last one that was reached first. -/
   locals : List (Local × Option Value) := []
   /-- §4.3.1.1b What the statement has made so far, the last one first. -/
@@ -41,9 +43,9 @@ structure State where
 /-- §4.1.3.2b What a body can enter, with the place that a layer too many is an error of. -/
 inductive Enter where
   /-- §4.1.3.2b1 -/
-  | func (loc : At) (f : Func) (self : Option Value) (args : List Value)
-  /-- §4.1.3.2b2 A first value, or the default of a field. It has no place of its own to be called from. -/
-  | init (loc : At) (v : Var) (self : Option Value)
+  | func (loc : At) (c : Class) (f : Func) (self : Option Value) (args : List Value)
+  /-- §4.1.3.2b2 A first value, or the default of a field, which has no class here. It has no place of its own to be called from. -/
+  | init (loc : At) (c : Option Class) (v : Var) (self : Option Value)
   /-- §5.2.2.1 -/
   | setup (loc : At) (c : Class)
   /-- §3.6.3.2 -/
@@ -298,11 +300,11 @@ def block {α : Type} (x : M α) : M α := do
 /-- §4.1.3.2a §4.1.3.2b3 §4.3.1.2d A body as one more layer, called at `loc`. Its result comes with one hold, which the
 caller takes over. At its end the variables go in reverse, then the parameters from right to
 left. -/
-def layer (loc : At) (place : At → CoreK.Loc) (self : Option Value) (args : List Value) (body : M Value) : M Value := do
+def layer (loc : At) (cls : Option Types.DeclId) (place : At → CoreK.Loc) (self : Option Value) (args : List Value) (body : M Value) : M Value := do
   let caller ← get
   if 1024 ≤ caller.world.depth then fault "CallDepth" loc
   let locals := (args.zipIdx.map fun (v, x) => (x, some v)).reverse
-  set { world := { args.foldl World.hold caller.world with depth := caller.world.depth + 1 }, frame := { place, self, locals } : State }
+  set { world := { args.foldl World.hold caller.world with depth := caller.world.depth + 1 }, frame := { place, self, cls, locals } : State }
   finally_ body do
     let mine := (← get).frame.locals
     modify fun s => { s with frame := { s.frame with locals := [] } }

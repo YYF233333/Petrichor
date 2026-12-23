@@ -46,6 +46,10 @@ structure Ctx where
   ret : Ty := .void
   /-- §2.6.3.3a The function that the code is in. -/
   func : Option NameId := none
+  /-- §3.1.1 Whether something says what the function gives: a type behind `->`, or a method that it overrides. -/
+  said : Bool := false
+  /-- §2.6.3.3a Whether the code is a first value in a struct. -/
+  inStruct : Bool := false
   /-- §3.7.1.1 Name, type and whether it has a value, by number. A body of this slice is one
   block without branches, so no paths meet. -/
   locals : List (NameId × Ty × Bool) := []
@@ -457,7 +461,7 @@ where
       | none => c.need rule loc false
       | some t => c.isType rule n.loc (some t) t.means ++ behind t.means ns
 
-/-- §2.3.5a2 The class of a script that a path means, if it means one. `Ctx.isPath` says whether it may. -/
+/-- §2.3.5a §2.3.5a2 The class of a script that a path means, if it means one. `Ctx.isPath` says whether it may. -/
 def Program.classNamed (p : Program) (scopes : List Class) (path : Path) : Option DeclId :=
   match path with
   | [] => none
@@ -500,7 +504,7 @@ where
   running : List (Class × Func) → List Func
     | [] => []
     | (_, f) :: rest =>
-      let calls := (reached f).any fun | .expr _ (.call _ (.super ..) ..) => true | _ => false
+      let calls := (reached f).any fun | .expr _ (.call _ (.super _ _ m) ..) => P.text m.name == "_init" | _ => false
       f :: if calls then running rest else []
 
 /-! ## Expressions -/
@@ -535,7 +539,7 @@ def Entry.srcs : List Entry → List Types.Src × List Types.Src
 
 end
 
-/-- §3.2.1h §3.2.1h1 §3.2.3 §3.2.3.1 §3.2.3.2 §3.2.3.3a §3.2.3.3b §3.2.3.3c §3.2.3.6 The type `t` of a literal, where `want` is asked for or nothing is. -/
+/-- §3.2.1h §3.2.1h1 §3.2.3 §3.2.3.1 §3.2.3.2 §3.2.3.3 §3.2.3.3a §3.2.3.3b §3.2.3.3c §3.2.3.6 The type `t` of a literal, where `want` is asked for or nothing is. -/
 def Ctx.built (c : Ctx) (want : Option Ty) (e : Expr) (loc : At) (t bare : Ty) : List Breach :=
   match want with
   | some w => c.need §"3.2.1h" loc (t == if w.peel.2 == .variant then bare else w.peel.2)
@@ -586,7 +590,8 @@ mutual
 /-- §3.2.1 `want` is the type that the place asks for, `none` where it asks for none. -/
 def Expr.check (c : Ctx) (want : Option Ty) : Expr → List Breach
   | .lit loc v t => match v with
-    | .int _ => c.need §"1.3.2c" loc (t = .builtin .int)
+    -- What goes below zero has a minus of its own, and no way to write a number goes past `2^63 - 1`.
+    | .int n => c.need §"1.3.2c" loc (t = .builtin .int && 0 ≤ n)
     | .twoTo63 => c.need §"1.3.2c" loc false
     | .float _ => c.need §"1.3.2d" loc (t = .builtin .float)
     | .bool _ => c.need §"1.3.2a" loc (t = .builtin .bool)
@@ -702,7 +707,7 @@ def Expr.checkAll (c : Ctx) : List Expr → List Breach
   | [] => []
   | e :: es => e.check c none ++ c.need §"3.5.3b" e.loc (e.ty != .void) ++ Expr.checkAll c es
 
-/-- §3.1.1 §3.2.1i §2.6.2 §2.6.2.2a §2.6.2.3a §2.6.2.3b §2.6.2.3d The conversion is there and is the one that `s ⇒ t` says: `Types.conv`, of
+/-- §3.1.1 §3.2.1i §2.6.2 §2.6.2.2 §2.6.2.2a §2.6.2.3 §2.6.2.3a §2.6.2.3b §2.6.2.3d The conversion is there and is the one that `s ⇒ t` says: `Types.conv`, of
 which the slice needs the classes and their bases, `T?`, and containers that are the same or nothing. -/
 def Into.check (c : Ctx) : Into → List Breach
   | .mk e kind t => e.check c (some t) ++ c.need §"3.1.1" e.loc (Types.conv c.H [] {} e.ty t == some kind)
@@ -744,12 +749,12 @@ def Into.areTo : List Ty → List Into → Bool
   | t :: ts, .mk _ _ u :: es => u == t && Into.areTo ts es
   | _, _ => false
 
-/-- §1.4.2b §3.1.1 -/
+/-- §1.4.2b §3.2.1h1 -/
 def Entry.checkAll (c : Ctx) : List Entry → List Breach
   | [] => []
   | .pair _ k v :: es => k.check c ++ v.check c ++ Entry.checkAll c es
   | .named loc _ kind to v :: es => v.check c
-      ++ c.need §"3.1.1" loc (Types.conv c.H [] {} (.builtin .string) to == some kind) ++ Entry.checkAll c es
+      ++ c.need §"3.2.1h1" loc (Types.conv c.H [] {} (.builtin .string) to == some kind) ++ Entry.checkAll c es
 
 /-- §3.2.1h1 -/
 def Entry.allTo (k v : Ty) : List Entry → Bool
@@ -783,9 +788,18 @@ def Owner.check (c : Ctx) (loc : At) (m : Member) (called : Bool) : Owner → Li
     | .cls (.script d) [] => c.found loc m (c.on d m.name) true
     | _ => c.need §"2.3.5d" loc false
 
-/-- §2.6.3.2a §2.6.3.3a §2.6.3.3b -/
+/-- §2.6.3.2e A bare name of a static method in another one, where a class below this one declares it again: it could mean either. The first
+values of static variables and `_static_init` run for this class alone. -/
+def Ctx.oneMeaning (c : Ctx) (loc : At) (m : Member) : List Breach :=
+  let inStatic := !c.self && c.func.any (c.P.text · != "_static_init")
+  if !inStatic || (c.P.supers c.cls).all (·.id != m.of) then [] else
+  let below := c.P.classes.filter fun k => k.id != c.cls.id && (c.P.supers k).any (·.id == c.cls.id)
+  (if below.any fun k => c.left.any fun (o, x, _) => o == k.id && x == c.P.text m.name then c.leftOut loc else [])
+    ++ c.need §"2.6.3.2e" loc (below.all fun k => (k.func? m.name).isNone)
+
+/-- §2.6.3.2a §2.6.3.2e §2.6.3.3a §2.6.3.3b -/
 def Callee.check (c : Ctx) : Callee → List Breach
-  | .static loc by_ m => by_.check c loc m true
+  | .static loc by_ m => by_.check c loc m true ++ (if by_ matches .bare then c.oneMeaning loc m else [])
   | .method loc e m => e.check c none ++ (match e with
     | .here _ => c.found loc m (c.bare m.name) false ++ c.need §"2.3.3a" loc (!(isPreset (c.P.text m.name)))
     | _ => match e.ty with
@@ -794,8 +808,10 @@ def Callee.check (c : Ctx) : Callee → List Breach
       ++ c.need §"2.2.2b" loc (c.P.text m.name != "_init")
   | .super loc link m =>
     let name := if link.isSome then some m.name else c.func
-    c.need §"2.6.3.3a" loc (c.self && name == some m.name && (c.P.text m.name != "_init" || c.func == some m.name))
-      ++ c.found loc m (c.find (c.P.supers c.cls).tail m.name) false
+    let found := c.find (c.P.supers c.cls).tail m.name
+    let onClass := match found with | .member _ what => what.onClass | _ => false
+    c.need §"2.6.3.3a" loc (!c.inStruct && name == some m.name && (c.P.text m.name != "_init" || c.self && c.func.isSome))
+      ++ c.need §"2.6.3.3b" loc (c.self || onClass) ++ c.found loc m found onClass
 
 /-- §2.3.4 §2.4.1a What a lookup found is the member, may be used from here, and is or is not one `onClass`. -/
 def Ctx.found (c : Ctx) (loc : At) (m : Member) (found : Found) (onClass : Bool) : List Breach :=
@@ -891,7 +907,10 @@ def Stmt.check (c : Ctx) : Stmt → List Breach × Ctx
         && Types.conv c.H [] {} p.ty left == some leftKind && Types.conv c.H [] {} result p.ty == some back), c)
   | .expr _ e => (e.check c none, c)
   | .ret loc none => (c.need §"3.2.2f" loc (c.ret == .void), c)
-  | .ret loc (some e) => (e.check c ++ c.need §"3.2.1a" loc (e.to == c.ret && c.ret != .void), c)
+  | .ret loc (some e) => (if c.ret == .void then
+      -- What gives nothing can stand there where it is said that the function gives nothing.
+      match e with | .mk e kind to => e.check c none ++ c.need §"3.1.1" loc (c.said && e.ty == .void && kind == .same && to == .void)
+    else e.check c ++ c.need §"3.2.1a" loc (e.to == c.ret), c)
   | .loop loc .. => (c.leftOut loc, c)
   | .pass _ => ([], c)
 
@@ -1110,7 +1129,7 @@ def Ctx.variable (c : Ctx) (v : Var) (self : Bool) : List Breach :=
 /-- §2.6.3.2a §3.2.2c §3.2.2d The function of a base that one overrides. -/
 def Ctx.overridden (c : Ctx) (f : Func) : Found := c.find (c.P.supers c.cls).tail f.head.name
 
-/-- §2.2.2b §2.3.2 §2.6.3.2a §2.6.3.1b §2.6.3.1c §3.2.2b §3.2.2c §3.2.2d §3.2.2f A signature replaces another one as `Types.replaces` has it.
+/-- §2.2.2b §2.3.2 §2.6.3.2a §2.6.3.2d §2.6.3.1 §2.6.3.1b §2.6.3.1c §3.1.1 §3.2.2b §3.2.2c §3.2.2d §3.2.2f A signature replaces another one as `Types.replaces` has it.
 No parameter of the slice can be left out. -/
 def Ctx.function (c : Ctx) (f : Func) : List Breach :=
   let name := c.P.text f.head.name
@@ -1136,10 +1155,10 @@ def Ctx.function (c : Ctx) (f : Func) : List Breach :=
     ++ (match above with
       | some g =>
         let sig (h : Func) : Types.MethodSig := { sig := { async := false, req := h.params.map (·.ty), opt := [], rest := none, ret := h.ret } }
-        c.need §"2.6.3.2a" f.head.loc (!f.static && !g.static && Types.replaces c.H [] (sig f) (sig g))
+        c.need §"2.6.3.2a" f.head.loc (f.static == g.static) ++ c.need §"2.6.3.2d" f.head.loc (Types.replaces c.H [] (sig f) (sig g))
       | none => [])
     ++ c.crosses f.head (f.ret :: f.params.map (·.ty))
-    ++ checkBody { c with root := f.root, self := !f.static, ret := f.ret, func := some f.head.name
+    ++ checkBody { c with root := f.root, self := !f.static, ret := f.ret, func := some f.head.name, said := f.type.isSome || above.isSome
                           locals := f.params.map fun p => (p.name, p.ty, true) } f.body
     ++ c.need §"3.2.2f" f.head.loc (f.ret == .void || f.body.any fun | .ret .. => true | _ => false)
 
@@ -1154,12 +1173,15 @@ def Program.nouns (p : Program) (c : Class) : List (NameId × At) :=
     ++ (p.structs.filter (·.outer == c.id)).map (fun s => (s.head.name, s.head.loc))
     ++ (p.classes.filter (·.outer == some c.id)).filterMap fun d => d.name.map (·, d.loc)
 
-/-- §2.2.2a What a class declares is new: the bases have nothing by the name, but for a method that is overridden. -/
+/-- §2.2.2a What a class declares is new: the bases have nothing by the name, but for a method that is overridden. The functions that the
+engine calls are names of its own, and `_init` is one of them (6b1d992 core/object/object.cpp:1998). -/
 def Ctx.isNew (c : Ctx) : List Breach :=
   let bases := (c.P.supers c.cls).tail
   let native (name : NameId) := c.P.engineMember c.cls name
+  let called (name : NameId) := callbacks.contains (c.P.text name) || c.P.text name == "_init" || (c.P.native (.script c.cls.id)).any fun n =>
+    (engineChain engineClasses.length n).any fun e => engineHas s!"virtuals:{e}" (c.P.text name)
   let left (name : NameId) := c.left.any fun (o, n, _) => bases.any (·.id == o) && n == c.P.text name
-  (c.P.nouns c.cls).flatMap (fun (name, loc) => c.need §"2.2.2a" loc (!native name && !left name && bases.all fun b =>
+  (c.P.nouns c.cls).flatMap (fun (name, loc) => c.need §"2.2.2a" loc (!native name && !called name && !left name && bases.all fun b =>
       (b.func? name).isNone && (c.P.nouns b).all (·.1 != name)))
     ++ c.cls.funcs.flatMap fun f => c.need §"2.2.2a" f.head.loc (!native f.head.name && bases.all fun b =>
       (c.P.nouns b).all (·.1 != f.head.name))
@@ -1260,7 +1282,7 @@ def Ctx.structIs (c : Ctx) (s : Struct) : List Breach :=
   c.inOrder (s.fields.map (·.head.loc)) ++ c.need §"2.1.2.1" s.head.loc (s.fields.map (·.head.name)).Nodup
     ++ c.noted s.head.loc s.head.annotations .first false
     ++ c.closed s.head.pub s.head.loc c.cls.id (s.fields.map (·.ty))
-    ++ s.fields.flatMap fun f => c.variable f false ++ c.noted f.head.loc f.head.annotations f.start false
+    ++ s.fields.flatMap fun f => { c with inStruct := true }.variable f false ++ c.noted f.head.loc f.head.annotations f.start false
         ++ c.need §"2.1.2.1" f.head.loc (f.start == .first && f.head.annotations.isEmpty)
         ++ c.need §"2.4.2" f.head.loc (!f.head.pub) ++ c.isPiece f.head.loc [c.P.text s.head.name] f.head.name f.piece
 

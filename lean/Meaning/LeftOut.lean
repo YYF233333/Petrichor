@@ -77,6 +77,12 @@ def at_ (e i : B Syntax.Expr) : B Syntax.Expr := do return .postfix (← node) (
 #guard goes (report types [[f [Refused.act (call "f"), print (nm "a"), print (at_ (Trial.quoted "abc") (num 0))] [("a", ty "int")]]] [0])
   ["a character of a text"]
 
+-- §2.6.3.2e: whether `make` means one function in `other` depends on the file's class, which is of `Base` and has a `make` that is left out.
+def below (body : B Syntax.Expr) : List (B Syntax.Item) :=
+  [Refused.extends_ "Base", class_ (some "Base") [Refused.one, Refused.gives "other" Refused.make_], Refused.gives "make" body]
+#guard goes (report Refused.family [below (at_ (Trial.quoted "abc") (num 0))] [2]) ["a character of a text", "what it names or makes is outside"]
+#guard (report Refused.family [below (num 2)]).breaches.map (·.rule) == ["2.6.3.2e"]
+
 /-! ## Keys behind a dot -/
 
 def dotted (e : B Syntax.Expr) (xs : List String) : B Syntax.Expr := do

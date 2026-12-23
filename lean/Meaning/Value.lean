@@ -37,6 +37,19 @@ def things : Value → List Value
   | .handle n => [.handle n]
   | v => match v with | .obj _ | .bound .. => [v] | _ => []
 
+/-- §3.1.1.2c §1.3.2e What a path is made of, as text: its names without empty ones, and what stands behind a `:`. So `a//b` is the path `a/b`. The
+engine makes an empty one of a path that has an empty name behind a `:` (6b1d992 core/string/node_path.cpp:419). -/
+def pathText (s : String) : String :=
+  let (names, rest) := match s.splitOn ":" with
+    | names :: rest => (names, if rest.getLast? == some "" then rest.dropLast else rest)
+    | [] => ("", [])
+  if rest.contains "" then "" else
+  (if names.startsWith "/" then "/" else "") ++ "/".intercalate ((names.splitOn "/").filter (· != ""))
+    ++ String.join (rest.map (":" ++ ·))
+
+/-- §3.2.1h1 §1.4.2b The type of the key `a` in `{a = 1}`, whose keys are of the type `t`: a `StringName` where these are `Variant`. -/
+def nameKey (t : Ty) : Ty := if t.peel.2 == .variant then .builtin .stringName else .builtin .string
+
 /-- §3.5.2.2 What the text leaves to the engine and nothing here knows, as what `insert` gives. It shows as `?`. -/
 def unstated : Value := .engine "unstated" []
 
@@ -168,14 +181,27 @@ def payloads : Value → Value → Option (Value × Value)
   | .arm "None" _, _ | _, .arm "None" _ => none
   | a, b => some (a, b)
 
-/-- §4.4.2a §3.5.1e2 `a == b` for operands of the types `s` and `t`. -/
+/-- §4.4.2b -/
+def bareOnes (both : Option (Value × Value)) : Option (Value × Value) := both.map fun (a, b) => (bare a, bare b)
+
+/-- §4.4.2a §4.4.2b §3.5.1e2 §6.1.2.1a3 `a == b` for operands of the types `s` and `t`. Two numbers are compared by their exact values, also in a
+`Variant`. What lies in the two, as the items of an array, is compared by kind. -/
 def equal (w : World) (s t : Ty) (a b : Value) : Bool :=
   let (m, n) := (s.peel.1, t.peel.1)
   let (a, b) := (layered m n a, layered n m b)
-  match payloads a b with
+  match bareOnes (payloads a b) with
   | some (.int i, .float x) => Ops.eqIntFloat i (.ofBits x)
   | some (.float x, .int i) => Ops.eqIntFloat i (.ofBits x)
   | _ => w.alike false w.deep [] a b
+
+/-- §3.2.4 §4.5.1f3 Whether an item of the type `t` is the `x` of the type `s` that is looked for. That is `x == item`, but for two numbers of
+different kinds: they are apart if the type of the item is `Variant`, and if the items are written out, where that of `x` is. -/
+def isItem (w : World) (written : Bool) (s t : Ty) (x item : Value) : Bool :=
+  let kinds := payloads (layered s.peel.1 t.peel.1 x) (layered t.peel.1 s.peel.1 item)
+  let apart := match bareOnes kinds with
+    | some (.int _, .float _) | some (.float _, .int _) => t == .variant || written && s == .variant
+    | _ => false
+  !apart && w.equal s t x item
 
 /-- §4.4.2h §4.4.3.2 `a < b` for two values of one type, `none` where a circle never decides. The
 first place that is not equal decides, also where it holds a `NAN`. -/

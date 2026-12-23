@@ -21,12 +21,14 @@ open Types (Ty DeclId ClassRef NameId)
 
 /-! ## Values -/
 
-/-- §3.1.1.2a §3.1.1.2c §3.1.1.5 -/
+/-- §3.1.1.2a §3.1.1.2c §3.1.1.2d §3.1.1.5 -/
 def widen : Ty → Ty → Value → Value
   | .builtin .int, .builtin .float, .int n => .float (Ops.floatOfInt n).toBits
+  | .builtin .bool, .builtin .int, .bool b => .int (if b then 1 else 0)
+  | .builtin .bool, .builtin .float, .bool b => .float (if b then 1 else 0 : Float).toBits
   | _, .builtin .string, .text _ s => .text .string s
   | _, .builtin .stringName, .text _ s => .text .name s
-  | _, .builtin .nodePath, .text _ s => .text .path s
+  | _, .builtin .nodePath, .text k s => .text .path (if k == .path then s else pathText s)
   | _, .variant, v => .variant (bare v)
   | _, _, v => v
 
@@ -55,7 +57,7 @@ def literal (l : Syntax.Literal) (t : Ty) : Value :=
   | .float bits => .float bits
   | .string s => .text .string s
   | .stringName s => .text .name s
-  | .nodePath s => .text .path s
+  | .nodePath s => .text .path (pathText s)
   | .bool b => .bool b
   | .null | .none => if t == .variant then .variant .unit else none_
 
@@ -126,9 +128,10 @@ structure Env where
 def Env.enter (_ : Env) : (what : Enter) → M what.Gives := goInto
 
 /-- §2.3.4 -/
-def Program.func (p : Program) (m : Member) : M Func := do
-  let some f := (p.class? m.of).bind (·.func? m.name) | later "no such function"
-  return f
+def Program.member (p : Program) (m : Member) : M (Class × Func) := do
+  let some c := p.class? m.of | later "no such class"
+  let some f := c.func? m.name | later "no such function"
+  return (c, f)
 
 /-- §5.2.1a §5.2.1b -/
 def Env.setup (E : Env) (loc : At) (of : DeclId) : M Unit := do
@@ -148,12 +151,12 @@ def there (loc : At) (v : Value) : M Nat := do
   if ((← world).objects[n]?).all (!·.alive) then fault "ObjectFreed" loc
   return n
 
-/-- §2.6.3.2 §4.2.2.2a §5.1.1.1 The function that a method means on an object: the nearest from its own class on. -/
-def Env.dispatch (E : Env) (loc : At) (object : Value) (m : Member) : M Func := do
+/-- §2.6.3.2 §2.6.3.2e §4.2.2.2a §5.1.1.1 The function that a method means on an object, and its class: the nearest from its own class on. -/
+def Env.dispatch (E : Env) (loc : At) (object : Value) (m : Member) : M (Class × Func) := do
   let some o := (← world).objects[← bound loc object]? | later "no object"
   let some c := E.program.classes.find? (·.key == o.cls) | later "no such class"
-  let some f := (E.program.supers c).findSome? (·.func? m.name) | later "no such function"
-  return f
+  let some found := (E.program.supers c).findSome? fun d => (d.func? m.name).map (d, ·) | later "no such function"
+  return found
 
 /-- §2.2.3a §2.2.3a1 §2.2.3a2 §2.2.3a4 §2.2.3a6 §2.2.3a7 The value that a type has by itself, as a temporary. -/
 def Env.default (E : Env) (loc : At) (t : Ty) : M (Option Value) :=
@@ -174,7 +177,7 @@ def Env.default (E : Env) (loc : At) (t : Ty) : M (Option Value) :=
     let some s := E.program.struct? d | later "no such struct"
     if s.fields.any (·.init.isNone) then return none
     let made ← s.fields.mapM fun f => do
-      let x ← handedOver (← E.enter (.init loc f none))
+      let x ← handedOver (← E.enter (.init loc none f none))
       return (x, ← last)
     let v ← keep (.product (made.map (·.1)))
     takeOver (made.map (·.2))
@@ -223,18 +226,29 @@ def Env.callOn (E : Env) (loc : At) (box : Value) (self : Ty) (name : String) (t
     Call.dict { loc, box, item, default := E.default loc item } key name types entries args
   | _, _ => later "not a container"
 
-/-- §2.6.3.2 §2.6.3.3b §4.1.1.1b §4.2.2.2a What is called at `loc`, when the arguments are there: they can have taken the script from the object. -/
-def Callee.target (E : Env) (loc : At) (object : Option Value) : Callee → M Func
-  | .static _ _ m => do
-    E.setup loc m.of                                                -- §5.2.1a3
-    E.program.func m
+/-- §2.6.3.2d §4.1.1.1b1 Arguments of the types that a call sees, as the function takes them that is chosen for it. -/
+def Func.handsTo (seen chosen : Func) (args : List Value) : List Value :=
+  ((seen.params.zip chosen.params).zip args).map fun ((s, t), v) => convert s.ty t.ty v
+
+/-- §2.3.5d §2.6.3.2 §2.6.3.2e §2.6.3.3b §4.1.1.1b §4.2.2.2a §5.2.1a3 What is called at `loc`, when the arguments are there: they can have taken the script from the object. -/
+def Callee.target (E : Env) (loc : At) (object : Option Value) : Callee → M (Class × Func)
+  | .static at_ _ m => match object with
+    | none => do
+      E.setup loc m.of
+      E.program.member m
+    | some o => do
+      let (c, f) ← E.dispatch at_ o m
+      E.setup loc c.id
+      return (c, f)
   | .method at_ _ m => do
     let some o := object | later "no object"
     E.dispatch at_ o m
   | .super at_ _ m => do
-    let some o := object | later "no object"
-    let _ ← bound at_ o
-    E.program.func m
+    let (c, f) ← E.program.member m
+    if f.static then E.setup loc m.of else
+      let some o := object | later "no object"
+      let _ ← bound at_ o
+    return (c, f)
 
 /-! ## Places -/
 
@@ -265,7 +279,7 @@ def delivered (t : Ty) (slot : Nat × (String × String)) (now : Value) : M Valu
   | .done => return now
   | _ => later "no answer to a read"
 
-/-- §4.3.1.2b §4.1.2.4a The new value is in the slot, and the old one goes. -/
+/-- §4.3.1.2b §4.1.2.4 §4.1.2.4a The new value is in the slot, and the old one goes. -/
 def overwrite (slot : Nat × (String × String)) (set : World → World × List Value) : M Unit := do
   let old ← fromWorld set
   onWorld fun w => { w with giving := slot :: w.giving }
@@ -414,15 +428,15 @@ def Env.build (E : Env) (loc : At) (c : Class) (object : Value) (args : List Val
   for (d, v) in slots do
     if v.start == .first then
       let first ← match v.init with
-        | some _ => pure (some (← handedOver (← E.enter (.init loc v (some object)))))
+        | some _ => pure (some (← handedOver (← E.enter (.init loc d v (some object)))))
         | none => E.default loc v.ty
       if let some x := first then
         let place ← last
         E.store loc x (.member object (E.program.slotKey d v))
         takeOver [place]
   -- §5.1.2.2b2: the nearest `_init`, once.
-  if let some f := supers.findSome? fun d => d.funcs.find? (E.program.text ·.head.name == "_init") then
-    let _ ← E.enter (.func loc f (some object) args)
+  if let some (d, f) := supers.findSome? fun d => (d.funcs.find? (E.program.text ·.head.name == "_init")).map (d, ·) then
+    let _ ← E.enter (.func loc d f (some object) args)
   -- §5.1.2.2c: in the order written.
   for (x, v) in config do
     let some (d, f) := slots.find? fun (_, f) => f.head.name == x | later "no such member"
@@ -453,7 +467,7 @@ def Env.create (E : Env) (loc : At) (c : Class) (args : List Value) (config : Li
 
 mutual
 
-/-- §4.1.1.1 §4.1.1.1c §4.1.1.1d §4.1.1.2a §4.3.1.1b §4.3.2.3b §4.3.2.3c §5.1.2.1 §5.1.2.2a §5.2.1a3 §3.6.3.3a §3.6.3.3b §3.2.4h The value,
+/-- §4.1.1.1 §4.1.1.1c §4.1.1.1d §4.1.1.2a §4.3.1.1b §4.3.2.3 §4.3.2.3b §4.3.2.3c §5.1.2.1 §5.1.2.2a §5.2.1a3 §3.6.3.3a §3.6.3.3b §3.2.4h The value,
 which is the last temporary now. `raw`: it is a container to go into. One that is read
 out of another one is not copied for that, so a write into a packed array that is frozen is
 refused and not lost (§4.4.4.2c). -/
@@ -498,8 +512,9 @@ def Expr.eval (E : Env) (raw : Bool := false) : Expr → M Value
   | .call loc f args _ => do
     let self ← f.eval E
     let vs ← Into.evalAll E args
-    let g ← f.target E loc self
-    handedOver (← E.enter (.func loc g self (vs.map (·.1))))
+    let (c, g) ← f.target E loc self
+    let (_, seen) ← E.program.member f.func
+    return convert g.ret seen.ret (← handedOver (← E.enter (.func loc c g (if g.static then none else self) (seen.handsTo g (vs.map (·.1))))))
   | .await loc f args _ => do
     let vs ← Into.evalAll E args
     keep (← waitFor loc f (vs.map (·.1)))
@@ -510,7 +525,7 @@ def Expr.eval (E : Env) (raw : Bool := false) : Expr → M Value
     let vs ← Into.evalAll E args
     let (some s, x :: more) := ((Into.types args).head?, vs.map (·.1)) | later "nothing to look for"
     let w ← world
-    let hits := ((Into.types items).zip made).map fun (t, v, _) => Value.bool (w.equal s t x v)
+    let hits := ((Into.types items).zip made).map fun (t, v, _) => Value.bool (w.isItem true s t x v)
     let box ← keep (← fromWorld (·.newBox (.array hits.toArray) (.array (.builtin .bool))))
     E.callOn loc box (.array (.builtin .bool)) (E.program.text link.id) [.builtin .bool] (.bool true :: more)
   | .method loc e link args _ => do
@@ -541,7 +556,7 @@ def Expr.eval (E : Env) (raw : Bool := false) : Expr → M Value
     let some s := E.program.struct? d | later "no such struct"
     let given ← Named.evalAll E fields
     let others ← (s.fields.filter fun f => (given.lookup f.head.name).isNone).mapM fun f => do
-      let x ← handedOver (← E.enter (.init loc f none))
+      let x ← handedOver (← E.enter (.init loc none f none))
       return (f.head.name, x, ← last)
     let all := given ++ others
     let v ← keep (.product (s.fields.filterMap fun f => (all.lookup f.head.name).map (·.1)))
@@ -604,7 +619,8 @@ def Entry.evalAll (E : Env) : List Entry → M (List ((Value × Nat) × (Value �
     let v := (← v.eval E, ← last)
     return (k, v) :: (← Entry.evalAll E es)
   | .named _ s _ to v :: es => do
-    let k := (← keep (convert (.builtin .string) to (.text .string s)), ← last)
+    let named := nameKey to
+    let k := (← keep (convert named to (convert (.builtin .string) named (.text .string s))), ← last)
     let v := (← v.eval E, ← last)
     return (k, v) :: (← Entry.evalAll E es)
 
@@ -613,13 +629,17 @@ def Owner.eval (E : Env) : Owner → M Unit
   | .bare | .named _ => return
   | .through e => do let _ ← e.eval E
 
-/-- §4.1.1.1b The object that the function runs on. -/
+/-- §2.6.3.2e §4.1.1.1b The object that says which function it is. A bare name of what the class has, and not one around it, means that of `self`. -/
 def Callee.eval (E : Env) : Callee → M (Option Value)
-  | .static _ by_ _ => do
-    by_.eval E
-    return none
+  | .static _ by_ m => match by_ with
+    | .bare => do
+      let f := (← get).frame
+      let its := ((f.cls.bind E.program.class?).map E.program.supers).getD []
+      return if its.any (·.id == m.of) then f.self else none
+    | .named _ => return none
+    | .through e => return some (← e.eval E)
   | .method _ e _ => return some (← e.eval E)
-  | .super .. => return some (← self)
+  | .super .. => return (← get).frame.self
 
 /-- §4.3.2.2a §4.3.2.2b From the outside in. A container is read here, before the index is evaluated, and its
 element is not. -/
@@ -708,23 +728,23 @@ def Env.setUp (E : Env) (loc : At) (c : Class) : M Unit := do
   for v in c.statics do
     if v.start == .first then
       let first ← match v.init with
-        | some _ => pure (some (← handedOver (← E.enter (.init loc v none))))
+        | some _ => pure (some (← handedOver (← E.enter (.init loc c v none))))
         | none => E.default loc v.ty
       if let some x := first then
         let place ← last
         overwrite (0, key v) (·.setStatic (key v) x)
         takeOver [place]
   if let some f := c.funcs.find? (E.program.text ·.head.name == "_static_init") then
-    let _ ← E.enter (.func loc f none [])
+    let _ ← E.enter (.func loc c f none [])
   let w ← world
   if c.statics.any fun v => v.start == .first && (w.statics.lookup (key v)).join.isNone then
     fault "RequiredMissing" loc
 
-/-- §4.1.3.2a §4.1.3.2b §4.3.1.1c §5.2.2.1a §5.2.2.1d1 §5.2.2.2 -/
+/-- §4.1.3.2a §4.1.3.2b §4.3.1.1c §5.2.2.1a §5.2.2.1d §5.2.2.1d1 §5.2.2.2 -/
 def Env.body (E : Env) : (what : Enter) → M what.Gives
-  | .func loc f self args => layer loc (.code f.piece (some .func)) self args (return (← runAll E f.body).getD .unit)
-  | .init loc v self => match v.init with
-    | some (_, e) => layer loc (.code v.piece (some .init)) self [] <| statement do
+  | .func loc c f self args => layer loc c.id (.code f.piece (some .func)) self args (return (← runAll E f.body).getD .unit)
+  | .init loc c v self => match v.init with
+    | some (_, e) => layer loc (c.map (·.id)) (.code v.piece (some .init)) self [] <| statement do
         let x ← e.eval E
         onWorld (·.hold x)
         return x
@@ -768,7 +788,7 @@ def Env.body (E : Env) : (what : Enter) → M what.Gives
       for what in [1, 3] do
         for d in E.program.supers c do
           if let some f := d.funcs.find? (E.program.text ·.head.name == "_notification") then
-            byItself (E.enter (.func (.node 0) f (some object) [.int what]))
+            byItself (E.enter (.func (.node 0) d f (some object) [.int what]))
     let slots := (((← world).objects[n]?).map (·.slots)).getD []
     onObject ({ · with alive := false, binding := 0 })
     say (.gone n)
@@ -843,7 +863,7 @@ def Program.takes (p : Program) (root : Option Value) (step : HostStep) : M Valu
     let some (d, f) := (p.supers c).findSome? fun d => (d.funcs.find? (p.text ·.head.name == name)).map (d, ·)
       | later s!"no function {name}"
     if f.static then E.setup (.node 0) d.id
-    E.enter (.func (.node 0) f (if f.static then none else root) args)
+    E.enter (.func (.node 0) d f (if f.static then none else root) args)
 
 /-- §4.2.2.2a Another script on an object, `c` or none. The old one ends at once, then its variables go, the last one first. The same
 one again changes nothing. -/

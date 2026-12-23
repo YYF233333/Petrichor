@@ -26,20 +26,22 @@ structure Call where
   /-- §2.2.3a -/
   default : M (Option Value)
 
-/-- §6.1.2.1a1 §4.1.2.3 A value that came without its type, as one of the type `t`, if it can be one. -/
+/-- §3.1.1.2d §6.1.2.1a §6.1.2.1a1 §4.1.2.3 A value that came without its type, as one of the type `t`, if it can be one. -/
 def received (t : Ty) (v : Value) : Option Value :=
   match t.peel.1, t.peel.2, bare v with
   | 0, .variant, v => some (.variant v)
   | 0, .builtin .int, .int n => some (.int n)
+  | 0, .builtin .int, .bool b => some (.int (if b then 1 else 0))
   | 0, .builtin .int, .float b =>
     let x := Float.ofBits b
     if Ops.floatFitsInt x && Ops.floatOfInt (Ops.intOfFloat x) == x then some (.int (Ops.intOfFloat x)) else none
   | 0, .builtin .float, .float b => some (.float b)
+  | 0, .builtin .float, .bool b => some (.float (if b then 1 else 0 : Float).toBits)
   | 0, .builtin .float, .int n => some (.float (Ops.floatOfInt n).toBits)
   | 0, .builtin .bool, .bool b => some (.bool b)
   | 0, .builtin .string, .text _ s => some (.text .string s)
   | 0, .builtin .stringName, .text k s => if k == .path then none else some (.text .name s)
-  | 0, .builtin .nodePath, .text k s => if k == .name then none else some (.text .path s)
+  | 0, .builtin .nodePath, .text k s => if k == .name then none else some (.text .path (if k == .path then s else pathText s))
   | _, _, _ => none
 
 /-- §6.1.2.1a1 The same, where `none` is certain to be an error. What an object, a container or a `T?` needs is not stated. -/
@@ -165,7 +167,7 @@ def sliced (n : Nat) (begin stop step : Int) : List Nat :=
 /-- §4.5.1f2 The first item from a place on that is equal to a value of the type `t`. -/
 def found (t : Ty) (x : Value) (xs : Array Value) (places : List Nat) : M Value := do
   let w ← world
-  let hit := places.find? fun j => w.equal t c.item x (seenAs c.item (xs[j]?.getD .unit))
+  let hit := places.find? fun j => w.isItem false t c.item x (seenAs c.item (xs[j]?.getD .unit))
   return .int ((hit.map Int64.ofNat).getD (-1))
 
 /-- §3.5.2.2a §4.1.2.3 §6.1.2.2e The items of another array, each converted, or none. `convert` is `none` where they have
@@ -268,7 +270,7 @@ def array (name : String) (types : List Ty) (convert : Option (Value → Value))
     if packed then keep unstated else unit
   | "count", [x] =>
     let w ← world
-    keep (.int (.ofNat (xs.toList.countP fun y => w.equal (types.headD .variant) c.item x (seenAs c.item y))))
+    keep (.int (.ofNat (xs.toList.countP fun y => w.isItem false (types.headD .variant) c.item x (seenAs c.item y))))
   | "has", [x] => match ← c.found (types.headD .variant) x xs (List.range n) with
     | .int j => keep (.bool (0 ≤ j))
     | _ => later "find"
@@ -416,7 +418,7 @@ def dict (key : Ty) (name : String) (types : List Ty) (convert : Option ((Value 
     if deep == [Value.bool true] then keep (← fromWorld (·.deepCopy c.box)) else c.fresh (.dict es)
   | "find_key", [x] =>
     let w ← world
-    match es.find? fun (_, y) => w.equal (types.headD .variant) c.item x (seenAs c.item y) with
+    match es.find? fun (_, y) => w.isItem false (types.headD .variant) c.item x (seenAs c.item y) with
     | some (k, _) => keep (some_ (← out c.loc c.box key k))
     | none => keep none_
   | "sort", [] =>

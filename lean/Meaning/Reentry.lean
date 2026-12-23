@@ -433,7 +433,7 @@ def lawful (s : Setting) (acts : List Act) : Bool := s.legal (s.course acts)
 def byHand (f : String) (body : List Value → M Unit) (s : Setting) : Setting :=
   { s with form := fun steps w e => match e with
       | .step _ (.call g args) =>
-        if g == f then q.act steps (layer (.node 0) (.code f (some .func)) none args (do statement (body args); return .unit))
+        if g == f then q.act steps (layer (.node 0) none (.code f (some .func)) none args (do statement (body args); return .unit))
           { world := w, frame := { place := fun _ => .none } }
         else q.form steps w e
       | _ => q.form steps w e }
@@ -499,10 +499,10 @@ def slips : List Slip := [
   { what := "a method: the script is asked for before the arguments alone", of := "hits", setting := unit, acts := [call "hits" [o 0], .at_ "s" free]
     body := fun wrong args => do
       let u := args.headD .unit
-      let f ← E.dispatch (n 2) u ⟨class_ 5, id "hit"⟩
+      let (c, f) ← E.dispatch (n 2) u ⟨class_ 5, id "hit"⟩
       sayS
       if !wrong then let _ ← E.dispatch (n 2) u ⟨class_ 5, id "hit"⟩
-      let v ← handedOver (← E.enter (.func (n 1) f (some u) [.int 0]))
+      let v ← handedOver (← E.enter (.func (n 1) c f (some u) [.int 0]))
       say (.line (← text v)) },
   { what := "a method: another script is taken for the old one", of := "hits", setting := unit, acts := [call "hits" [o 0], .at_ "s" (script (some 6))]
     body := fun wrong args => do
@@ -510,8 +510,8 @@ def slips : List Slip := [
       sayS
       let now : Value := World.scriptRef 0 false (((← world).objects[0]?.map (·.binding)).getD 0)
       let u := if wrong then now else u
-      let f ← E.dispatch (n 2) u ⟨class_ 5, id "hit"⟩
-      let v ← handedOver (← E.enter (.func (n 1) f (some u) [.int 0]))
+      let (c, f) ← E.dispatch (n 2) u ⟨class_ 5, id "hit"⟩
+      let v ← handedOver (← E.enter (.func (n 1) c f (some u) [.int 0]))
       say (.line (← text v)) },
   { what := "a property: whether the object is there is asked before the right side", of := "sets", setting := unit
     acts := [call "sets" [o 0], .at_ "s" free]

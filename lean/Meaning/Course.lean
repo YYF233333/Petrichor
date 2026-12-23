@@ -146,7 +146,8 @@ def Program.fits : Nat → Ty → Value → Bool
     match t, v with
     | .variant, .variant _ | .void, .unit => true
     | .builtin .int, .int _ | .builtin .float, .float _ | .builtin .bool, .bool _ | .builtin .string, .text .string _
-    | .builtin .stringName, .text .name _ | .builtin .nodePath, .text .path _ => true
+    | .builtin .stringName, .text .name _ => true
+    | .builtin .nodePath, .text .path s => pathText s == s
     | .builtin .vector2i, .engine "Vector2i" xs => xs.length == 2 && xs.all fun x => Ops.wrapInt32 x.toInt64 == x.toInt64
     | .option _, .arm "None" .unit => true
     | .option t, .arm "Some" (.pair v .unit) => Program.fits n t v
