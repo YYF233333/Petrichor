@@ -189,4 +189,16 @@ def held : Expr := .postfix (l 20) (nm 21 "hero") [dot 22 "get", call 23 [text 2
 -- No container and no handle.
 #guard ["PackedInt32Array", "RID", "Callable"].map (made · held) = [.err [("overload", 9)], .err [("mismatch", 20)], .err [("mismatch", 20)]]
 
+/-! ## `is_instance_of` with a number or a script (03 §3.1.3 point 2) -/
+
+def tested (x y : Expr) : Is := Engine.go (f "is_instance_of" [x, y]) none ⟨7, 4⟩ (script 7) ⟨fact, item⟩
+def ofScript : Expr := .postfix (l 30) (nm 31 "preload") [call 32 [text 33 "res://main.pet"]]
+
+#guard tested held (int 30) = .a (.builtin .bool)
+#guard tested held ofScript = .a (.builtin .bool)
+-- Anything that the engine can hold.
+#guard tested (nm 20 "hero") (int 30) = .a (.builtin .bool)
+#guard tested (int 20) ofScript = .a (.builtin .bool)
+#guard tested held (text 30 "a") = .err [("overload", 9)]
+
 end Problems.Table.ByName

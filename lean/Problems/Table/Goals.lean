@@ -52,7 +52,7 @@ def Ex.make (n : UInt32) : Ex → W (((s : Shape) × Parts s) × UInt32)
     let (⟨t, q⟩, m) ← b.make m
     let no ← openArm outer start
     let spot ← mark
-    return (⟨.cond n s t, .cond c yes p no q spot⟩, m)
+    return (⟨.cond n s t, .cond (.value c) yes p no q spot⟩, m)
 
 def Ex.makeAll (n : UInt32) : List Ex → W (((ss : List Shape) × PartsAll ss) × UInt32)
   | [] => return (⟨[], .nil⟩, n)

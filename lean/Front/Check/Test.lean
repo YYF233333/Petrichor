@@ -433,7 +433,8 @@ def looseArgs : List Arg → Judge St (Option UInt32)
 
 end
 
-/-- What `e` is worth, which has been worked out. -/
+/-- What `e` is worth, which has been worked out. Only who needs it asks, for a constant that has to
+be computed is an error here. -/
 def worthOf (c : Cx) (e : Expr) : Judge St Worth := do
   match ← loose e with
   | some m => return .not m
@@ -467,11 +468,19 @@ def _root_.Check.Cx.decides (c : Cx) (e : Syntax.Expr) (m : Step) (to : Exits) :
 /-- The value of the condition `e`, which `m` tests. -/
 def _root_.Check.Cx.asValue (c : Cx) (e : Syntax.Expr) (m : Exits → Step) : Step :=
   let to := exits e.id
-  (c.truth e.id to.1 to.2 (m to)).seq (.worth e.id (worthOf c e))
+  c.truth e.id to.1 to.2 (m to)
 
 /-- `e is t` at `n`, where `m` works out `e`. -/
 def _root_.Check.Cx.testType (c : Cx) (n e : UInt32) (t : Syntax.TypeExpr) (m : Step) (to : Exits) : Step :=
   (c.valueFor e (pure none) m).seq (c.asks n e to.1 to.2 (isAsked c e (Front.Written.ofType t).at_ (c.written t)))
+
+/-- `is_instance_of(e, t)` at `n`, where `m` works out `e`. -/
+def _root_.Check.Cx.testInstance (c : Cx) (n e : UInt32) (t : Syntax.Expr) (m : Step) (to : Exits) : Step :=
+  (c.valueFor e (pure none) m).seq (c.asks n e to.1 to.2 do
+    match ← c.typeArg t with
+    | some u => isAsked c e t.id (pure u)
+    -- A `Script`, or a number of the engine for a type, which only the running program compares.
+    | none => Check.unwritten "tests" (c.at_ t.id))
 
 /-- `e != None` at `n`, where `m` works out `e`. -/
 def _root_.Check.Cx.testSome (c : Cx) (n : UInt32) (op : SyntaxKinds.BinaryOp) (e : Syntax.Expr) (m : Step) (to : Exits) : Step :=

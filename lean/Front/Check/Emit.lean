@@ -559,7 +559,8 @@ hold nothing at their end, they hold nothing at any way out either. -/
 def held (first : EVar) (frames : List Frame) : List EVar :=
   let (_, xs) := (flat w.holes w.holes.size frames).foldr (init := ([], [])) fun f (outside, xs) =>
     let owned (x : EVar) := w.tables.owns (w.types.getD x.toNat 0) && !w.isLent x
-    let place (outside xs : List EVar) (x at_ : EVar) := if at_ < first || outside.contains at_ then (x :: outside, xs) else (outside, x :: xs)
+    let place (outside xs : List EVar) (x at_ : EVar) :=
+      if at_ < first || outside.contains at_ then (x :: outside, xs) else (outside, x :: xs.filter (· != at_))
     match f with
     | .bind [x] (.replace y _) => place outside xs x y
     | .bind ys _ => (outside, (ys.filter owned).reverse ++ xs)
@@ -581,18 +582,27 @@ structure Param where
   args : List Code
   deriving Inhabited
 
+/-- The code of the block `b`, which ends with `last` if it has not ended before. It gets a scope if
+it holds something. -/
+def whole (b : Outer) (last : Code := .values []) : Code × Writer :=
+  let code := wrap w.holes w.holes.size b.frames ((b.last.map Last.whole).getD last)
+  if (w.held b.floor b.frames).isEmpty then (code, w) else
+  let w := if w.lets b.floor then w.ends else w
+  (.scope s!"s_{w.scopes}" code, { w with scopes := w.scopes + 1 })
+
+/-- The head of a join to which the ways `js` lead. -/
+def joins (js : List Jump) (ps : List Param) : (Label × List JParam) × Writer :=
+  let (to, w) := w.label "next"
+  let leads := js.zipIdx.foldl (init := w.leads) fun t (j, i) => t.insert j.label (to, ps.map fun p => p.args.getD i (.values []))
+  ((to, ps.map fun p => (p.var, p.type, p.hold)), { w with leads })
+
 /-- The code goes on where the ways `js` out of the block `b` meet. If there are none, it ends
 with the block. -/
 def meet (b : Outer) (js : List Jump) (ps : List Param) : Writer :=
-  let code := wrap w.holes w.holes.size b.frames ((b.last.map Last.whole).getD (.values []))
-  let (code, w) := if (w.held b.floor b.frames).isEmpty then (code, w) else
-    let w := if w.lets b.floor then w.ends else w
-    (.scope s!"s_{w.scopes}" code, { w with scopes := w.scopes + 1 })
+  let (code, w) := w.whole b
   if js.isEmpty then w.stop (.code code) else
-  let (to, w) := w.label "next"
-  let leads := js.zipIdx.foldl (init := w.leads) fun t (j, i) => t.insert j.label (to, ps.map fun p => p.args.getD i (.values []))
-  let w := { w with leads }
-  w.push (.next to (ps.map fun p => (p.var, p.type, p.hold)) code)
+  let ((to, ps), w) := w.joins js ps
+  w.push (.next to ps code)
 
 /-- The frames of the block `b` and the arm in which it goes on, if it ends with the way `l`. -/
 def _root_.Check.Emit.Writer.Outer.follow (b : Outer) (l : Label) : Option (List Frame) :=
@@ -619,10 +629,20 @@ def out (outer : Outer) (v : Option Val) (loc : Loc) : Code × Writer :=
     | some v => let (v, w) := w.keep v loc true false; (some v, w)
   let last := match v with | some v => .atom v.atom | none => .values []
   let b := w.hand
-  if !(w.held b.floor b.frames).isEmpty then w.close outer last else
+  if !(w.held b.floor b.frames).isEmpty then
+    let (code, w) := w.close outer last
+    -- Nothing comes out of a block that leaves, and nothing gets behind it.
+    if b.last.isSome then (last, w.stop (.code code)) else (code, w)
+  else
   let w := w.back outer
   if w.last.isSome then (last, w) else
   (last, { w with frames := b.frames ++ w.frames, last := b.last, parted := if b.parted = 0 then w.parted else UInt32.ofNat w.vars.size })
+
+/-- Ends a block of which nobody wants a value. -/
+def done (outer : Outer) (loc : Loc) : Writer :=
+  match w.out outer none loc with
+  | (.values [], w) => w
+  | (code, w) => w.push (.run code)
 
 /-- The type `Empty+A`. -/
 def emptyPlus (i : TyId) : TyId × Writer :=
