@@ -103,7 +103,7 @@ author | ch3/items.pet | 3.2.4h: each item of an array that is written there is 
 author | ch3/items.pet | 3.2.4h: every item is worked out once, also behind the one that is found
 author | ch3/items.pet | 3.5.1e3 3.5.1e1: packed arrays are ordered by the first item that differs, then by their length
 review | ch3/places.pet | 3.5.5.1: brackets do not change whether something can be written
-review | ch3/settling.pet | 3.7.2.2d: a loop inside of eight others may not change what is known at its head, and may stand there otherwise
+review | ch3/settling.pet | 3.7.2.2d: a loop may change what is known at its head, however many loops stand around it
 author | ch3/values.pet | 3.1.2a: a type makes itself only from what it can be made from
 review | ch4/assign-interface.pet | 4.3.2.3 4.2.2.2: a script that was lost before the statement fails before the argument or the index
 author | ch4/assign-interface.pet | 4.3.2.3a: an array of the script's own is changed where it is by all of them, and never set

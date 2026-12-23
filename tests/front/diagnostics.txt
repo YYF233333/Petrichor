@@ -370,7 +370,6 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.7.1.2 | 须可赋给 `String` 且在 | mismatch | msg
 3.7.1.5 | 只作用于本函数内最近的 | outside_loop | the statement
 3.7.2.2 | 时仍有未定项，则报编译错误 | loop_types | the loop
-3.7.2.2 | 一个循环外面已有八层循环时不再试算 | loop_types | the loop
 3.7.2.3 | 复核报错直接报告 | loop_types | any code of a body, at its own place
 3.7.3.1 | 未取视图的 `Variant`）报编译错误 | not_iterable | the source
 3.7.3.2 | 既不满足赋值转换又无合法视图关系的 | mismatch | the type of the loop's variable; for an item of a literal, the item

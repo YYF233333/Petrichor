@@ -134,6 +134,7 @@ waiting | ch3/places: what `?` leaves with fits what the function returns | try_
 waiting | ch3/relations: a signal's type is what it carries, that of its record also the names | mismatch | r = await to
 waiting | ch3/relations: a type argument comes from all arguments together, or from where the result goes | mismatch | floats(whole)
 waiting | ch3/relations: a type argument comes from all arguments together, or from where the result goes | needs_type_args | var n := nothing()
+too much | ch3/settling: a loop may change what is known at its head, however many loops stand around it | loop_types without a mark | for i9 in n:
 too much | ch3/settling: a `Callable` keeps its signature in a loop that keeps giving it the same | mismatch without a mark | takes_int(f.call())
 too much | ch3/settling: a `Callable` keeps its signature in a loop that keeps giving it the same | mismatch without a mark | takes_int(f.call()) (2)
 waiting | ch3/settling: a loop whose types never settle needs one to be written | loop_types | while on:

@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 7a012ec9cceb. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint df2fdece5998. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 14908b6e29f3 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。恰好以两个井号  ##  起头的注释可作为紧邻下一项声明
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -556,7 +556,7 @@
 3.7.2.2a 9e7d4644a386 在连接 $F_i \to H_i$ 后的依赖图上求强连通分量，按  前驱分量优先  的拓扑顺序逐组求解（内层嵌套循环在外
 3.7.2.2b 4465ec581f9f 对当前分量，令 $H$ 为本组首入事实 $E$，已访问状态集  seen  初始为空。每轮开始时，若 $H$ 已在  s
 3.7.2.2c f8f9bacd7c34 每轮在  同一 $H$   下计算本组全部 $F_i(H) = \text{meet}(E_i, B_i(H))$。同轮
-3.7.2.2d f7b5573aaca5 令 $N_i$ 取已确定的 $F_i$，未定项暂留 $H_i$。若 $N \neq H$，同步令 $H := N$ 继续 | a bound on loops was added; no case has nine in each other but the new one
+3.7.2.2d 93f7bef355a1 令 $N_i$ 取已确定的 $F_i$，未定项暂留 $H_i$。若 $N \neq H$，同步令 $H := N$ 继续 | the bound on loops is taken out again; its case is turned around: nine loops are legal
 3.7.2.2e bf86317a4f43 若 $N = H$ 且本组无未定项，固定发布本组 $H$。若出现振荡，或 $N = H$ 时仍有未定项，则报编译错误。指
 3.7.2.3 73130f951f5d 最终单次全量复核  ：所有循环头固定后，在该确定头环境下对完整循环体（含未参与推断的正文、死代码段、捕获与默认式）执行一
 3.7.3.1 fc7478691386 合法迭代源与产出类型  S   ： for x [: T] in source:  求一次  source 。 int

@@ -65,7 +65,7 @@ func given_back(start: A?, n: int) -> void:
 	takes_a(a)
 
 
-#> 3.7.2.2d: a loop inside of eight others may not change what is known at its head, and may stand there otherwise
+#> 3.7.2.2d: a loop may change what is known at its head, however many loops stand around it
 func ninth_changes(start: A?, n: int) -> void:
 	for i1 in n:
 		for i2 in n:
@@ -78,7 +78,7 @@ func ninth_changes(start: A?, n: int) -> void:
 									var a := start
 									if a == None:
 										return
-									for i9 in n:  #! loop_types at `for i9 in n:`
+									for i9 in n:
 										a = start
 
 func eighth_changes(start: A?, n: int) -> void:
