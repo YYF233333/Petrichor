@@ -26,39 +26,52 @@ structure Around where
   /-- An `if` of the same line, around this place, could take an `else` in the next
   one, if this one ends here ([1.2.3b]). -/
   openIf : Bool := false
+  /-- The number of the word behind the `-` that stands directly before this place ([1.3.2c]). -/
+  minus : Option UInt32 := none
   /-- Every name of the file with its number. -/
   names : Std.HashMap String NameId
-  /-- All words of the file. -/
-  words : Array Word
+  /-- How many words the file has. -/
+  size : Nat
 
-/-- What is left to read. -/
+/-- [1.4.1.1a] What the order of a class's head depends on. -/
+inductive Had where
+  | className | extends_ | implements | member
+  deriving DecidableEq
+
+/-- What is left to read, and what later places depend on. -/
 structure Left where
   /-- The next word. -/
   here : Word
   behind : List Word
-  /-- How many words stand before it. -/
+  /-- The byte behind the last word. -/
+  last : Nat := 0
+  /-- How many words stand before the next one. -/
   index : UInt32 := 0
-  /-- What the first line that stands deeper began with ([1.2.1]). -/
+  /-- Whether the first line that stands deeper began with tabs ([1.2.1]). -/
   tabs : Option Bool := none
-  /-- Nothing was read since a block ended. -/
+  /-- Nothing was read since a block ended ([1.2.4f]). -/
   afterBlock : Bool := false
+  /-- What the class around has had so far. -/
+  had : List Had := []
 
 abbrev Read := ReaderT Around (StateT Left (Except Refusal))
 
 /-! ## Words -/
 
-def refuse {α : Type} (clause what : String) : Read α := do
-  throw ⟨(← get).here.place, clause, what⟩
-
-/-- Refuses the word of a number. -/
-def refuseAt {α : Type} (index : UInt32) (clause what : String) : Read α := do
-  match (← read).words[index.toNat]? with
-  | some word => throw ⟨word.place, clause, what⟩
-  | none => refuse clause what
-
 /-- [1.2.2b] Whether the next word begins a line that counts. -/
 def atLine : Read Bool := do
   return !(← read).inBrackets && (← get).here.start.isSome
+
+/-- Refuses the next word. The end of a line is a word, too, and stands behind the last one of
+the line; a block ends with the last of its lines. So a refusal stands at the first word up to
+which no source can begin. -/
+def refuse {α : Type} (clause what : String) : Read α := do
+  let left ← get
+  throw ⟨if ← atLine then left.last else left.here.place, clause, what⟩
+
+/-- Refuses how far in the next line stands. -/
+def refuseLine {α : Type} (clause what : String) : Read α := do
+  throw ⟨(← get).here.place, clause, what⟩
 
 /-- The next word, or `newline` where the line ends before it. -/
 def next : Read Token := do
@@ -79,7 +92,7 @@ def take : Read Unit := do
   if ← atLine then refuse "1.4" "the line ends too early"
   match left.behind with
   | word :: behind =>
-    set { left with here := word, behind, index := left.index + 1, afterBlock := false }
+    set { left with here := word, behind, last := left.here.stop, index := left.index + 1, afterBlock := false }
   | [] => refuse "1.4" "the file ends too early"
 
 def isNext (token : Token) : Read Bool := return (← next) == token
@@ -146,7 +159,7 @@ def declared : Read Ident := do
 /-- From `start` on, `step` after `step` as long as there is one. Each takes a word at
 least, so there are no more of them than words. -/
 def repeated {σ : Type} (start : σ) (step : σ → Read (Option σ)) : Read σ := do
-  go ((← read).words.size + 1) start
+  go ((← read).size + 1) start
 where
   go : Nat → σ → Read σ
     | 0, _ => refuse "1.4" "something is read without end"
@@ -173,30 +186,31 @@ def brackets {α : Type} (first last : String) (inner : Read α) : Read α := do
     need last
     return value
 
-/-- [1.4] A list in brackets, which can end in a comma, and whether it does. -/
-def listed {α : Type} (first last : String) (item : Read α) : Read (List α × Bool) :=
+/-- [1.4] A list in brackets, which can end in a comma, and whether it does. An item can depend
+on those before it, the last of them first. `empty`: the list can be without any. -/
+def listed {α : Type} (first last : String) (empty : Bool) (item : (before : List α) → Read α) :
+    Read (List α × Bool) :=
   brackets first last do
-    if ← isNext (.sign last) then return ([], false)
-    let one ← item
-    let more ← many do
-      if (← isNext (.sign ",")) && (← ahead 0) != .sign last then take; return some (← item)
-      else return none
-    return (one :: more, ← takes (.sign ","))
+    if ← isNext (.sign last) then
+      if empty then return ([], false) else refuse "1.4" "the brackets are empty"
+    let found ← repeated [← item []] fun found => do
+      if !(← isNext (.sign ",")) || (← ahead 0) == .sign last then return none
+      take
+      return some ((← item found) :: found)
+    return (found.reverse, ← takes (.sign ","))
 
 def list {α : Type} (first last : String) (item : Read α) : Read (List α) := do
-  return (← listed first last item).1
+  return (← listed first last true fun _ => item).1
 
 /-- A list with an item at least. -/
 def list1 {α : Type} (first last : String) (item : Read α) : Read (List α) := do
-  match ← list first last item with
-  | [] => refuse "1.4" "the brackets are empty"
-  | items => return items
+  return (← listed first last false fun _ => item).1
 
 def optional {α : Type} (there : Read Bool) (item : Read α) : Read (Option α) := do
   if ← there then return some (← item) else return none
 
-/-- What `one` reads, or what `other` does where `one` refuses the words. If both do,
-the one that came further says why. -/
+/-- What `one` reads, or what `other` does where `one` refuses the words. Where both do, the
+one that came further says why. -/
 def either {α : Type} (one other : Read α) : Read α := fun around left =>
   match one around left with
   | .ok found => .ok found
@@ -204,27 +218,7 @@ def either {α : Type} (one other : Read α) : Read α := fun around left =>
     | .ok found => .ok found
     | .error second => .error (if first.place > second.place then first else second)
 
-/-- What `one` reads, or nothing where it refuses the words. -/
-def attempt {α : Type} (one : Read α) : Read (Option α) := fun around left =>
-  match one around left with
-  | .ok (found, left) => .ok (some found, left)
-  | .error _ => .ok (none, left)
-
 /-! ## One level further in -/
-
-/-- [1.4.1.1a] What an item is for the head of its class. -/
-inductive Standing where
-  | className | extends_ | implements
-  /-- A text or a region of ignored warnings, which can stand between the others. -/
-  | note
-  | member
-  deriving DecidableEq
-
-/-- An item of a class or a file, and the number of its first word. -/
-structure Piece where
-  first : UInt32
-  standing : Standing
-  item : Item
 
 /-- [1.1.5] What can be read inside of itself: each of these is one level deeper than
 what asks for it. -/
@@ -236,7 +230,7 @@ structure Deeper where
   /-- The statements in a line of a block, or behind a `:`. -/
   statements : (inBlock : Bool) → Read (List Stmt)
   /-- The members in a line of an inner class. -/
-  members : Read (List Piece)
+  members : Read (List Item)
 
 /-- [1.1.5] -/
 def Deeper.none : Deeper :=

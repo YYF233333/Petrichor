@@ -17,8 +17,8 @@ def lineWidth : Read Nat := do
   | none => refuse "1.2.2b" "no line begins here"
   | some ⟨0, 0⟩ => return 0
   | some ⟨spaces, tabs⟩ =>
-    if spaces > 0 && tabs > 0 then refuse "1.2.1" "spaces and tabs before one line"
-    if left.tabs.any (· != (tabs > 0)) then refuse "1.2.1" "spaces before one line and tabs before another"
+    if spaces > 0 && tabs > 0 then refuseLine "1.2.1" "spaces and tabs before one line"
+    if left.tabs.any (· != (tabs > 0)) then refuseLine "1.2.1" "spaces before one line and tabs before another"
     set { left with tabs := some (tabs > 0) }
     return spaces + tabs
 
@@ -44,9 +44,9 @@ def linesAt {α : Type} (width : Nat) (line : Read (List α)) : Read (List α) :
     if (← get).here.token == .end_ || (← atOuter) then return none
     if !(← atLine) then refuse "1.1.4" "something follows in the same line"
     let next ← lineWidth
-    if next > width then refuse "1.2.2b1" "deeper without a `:` before it"
+    if next > width then refuseLine "1.2.2b1" "deeper without a `:` before it"
     if next < width then
-      if next > outer then refuse "1.2.2b2" "a depth that no line around has"
+      if next > outer then refuseLine "1.2.2b2" "a depth that no line around has"
       return none
     enterLine
     return some (← line)
@@ -64,7 +64,7 @@ def block {α : Type} (line : Read (List α)) : Read (List α) := do
 the same line or the next one. -/
 def nextLine : Read Unit := do
   if (← atLine) && (← get).here.token != .end_ then
-    if (← lineWidth) != (← read).width then refuse "1.2.2b" "the lines stand at different depths"
+    if (← lineWidth) != (← read).width then refuseLine "1.2.2b" "the lines stand at different depths"
     enterLine
 
 /-- [1.2.3a] `suite`: what stands behind the `:` in the same line, or a block. -/
@@ -85,7 +85,7 @@ def lambdaBody (deeper : Deeper) : Read Block :=
 def goesOn (word : String) : Read Bool := do
   if !(← atLine) || (← get).here.token != .word word then return false
   if (← lineWidth) != (← read).width then return false
-  if (← read).openIf then refuse "1.2.3b" "more than one `if` could take it"
+  if (← read).openIf then refuseLine "1.2.3b" "more than one `if` could take it"
   enterLine
   return true
 

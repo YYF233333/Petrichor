@@ -8,13 +8,11 @@ open Syntax
 
 /-- [1.6] What a list in a pattern holds: its items, and a `..` behind them ([1.6.2]). -/
 def withRest {α : Type} (first last : String) (item : Read α) : Read (List α × Option Loc) := do
-  let one : Read (α ⊕ Loc) := do
+  let one (before : List (α ⊕ Loc)) : Read (α ⊕ Loc) := do
+    if before.any (·.isRight) then refuse "1.6.2" "`..` is not the last part"
     if ← isNext (.sign "..") then return .inr (← placed do take; return id) else return .inl (← item)
-  let found ← list first last one
-  match found.dropWhile (·.isLeft) with
-  | [] => return (found.filterMap (·.getLeft?), none)
-  | [.inr rest] => return (found.filterMap (·.getLeft?), some rest)
-  | _ => refuse "1.6.2" "`..` stands at the end only"
+  let (found, _) ← listed first last true one
+  return (found.filterMap (·.getLeft?), found.findSome? (·.getRight?))
 
 /-- [1.6] `pattern_part` -/
 def patternPart (deeper : Deeper) : Read ConstructorPart := do

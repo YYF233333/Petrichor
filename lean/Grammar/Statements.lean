@@ -15,16 +15,14 @@ def regions : List String := ["warning_ignore_start", "warning_ignore_restore"]
 def exportGroups : List String := ["export_category", "export_group", "export_subgroup"]
 
 /-- [1.4.1] `annotation_arg`: a value, or a type that no value can be written like. -/
-def annotationArg (deeper : Deeper) : Read Expr := do
-  let first := (← get).index
-  let type ← attempt do
+def annotationArg (deeper : Deeper) : Read Expr := either type (deeper.expr loosest)
+where
+  type : Read Expr := do
+    let first := (← get).index
     let type ← deeper.type
     if !isFunction type then refuse "1.4.1" "this can be a value"
     if !(← isNext (.sign ",")) && !(← isNext (.sign ")")) then refuse "1.4.1" "the type goes on"
-    return type
-  match type with
-  | some type => return .type (← since first) type
-  | none => deeper.expr loosest
+    return .type (← since first) type
 
 /-- [1.4.1] `annotation`, with its name. The groups and the regions are written with
 brackets, and what is about warnings names one at least ([1.4.1.1e]). -/
@@ -33,29 +31,21 @@ def annotation (deeper : Deeper) : Read (String × Annotation) := do
   need "@"
   let some text := (← next).identifier? | refuse "1.4.1" "the annotation has no name"
   let name ← identifier
+  let warns := regions.contains text || text == "warning_ignore"
   let parens ← isNext (.sign "(")
-  let args ← if parens then list "(" ")" (annotationArg deeper) else pure []
-  if (regions.contains text || text == "warning_ignore") && args.isEmpty then
-    refuse "1.4.1.1e" "no warning is named"
-  if exportGroups.contains text && !parens then refuse "1.4.1" "the brackets are missing"
-  return (text, .mk (← since first) (some name) parens args)
+  if !parens && (warns || exportGroups.contains text) then refuse "1.4.1" "the brackets are missing"
+  let args ← if parens then listed "(" ")" (!warns) fun _ => annotationArg deeper else pure ([], false)
+  return (text, .mk (← since first) (some name) parens args.1)
 
 /-! ## Simple statements -/
 
-/-- [1.4.1.2e] Whether the `:` that is next opens accessors and no type. -/
-def opensAccessors : Read Bool := do
-  match ← next, ← ahead 0, ← ahead 1 with
-  | .sign ":", .word "get", .sign "=" | .sign ":", .word "set", .sign "=" | .sign ":", .newline, _ => return true
-  | _, _, _ => return false
-
 /-- [1.4.1] `var_decl` behind its name: the type, whether it is left to the value, and the value. -/
-def varParts (deeper : Deeper) : Read (Option TypeExpr × Bool × Option Expr) := do
-  if ← opensAccessors then return (none, false, none)
-  typeAndValue deeper (deeper.expr loosest)
+def varParts (deeper : Deeper) : Read (Option TypeExpr × Bool × Option Expr) :=
+  typeAndValue deeper fun _ => deeper.expr loosest
 
 /-- [1.4.1] `const_decl` behind its name. -/
 def constParts (deeper : Deeper) : Read (Option TypeExpr × Bool × Expr) := do
-  match ← typeAndValue deeper (deeper.expr loosest) with
+  match ← varParts deeper with
   | (type, inferred, some value) => return (type, inferred, value)
   | (_, _, none) => refuse "1.4.1" "a constant has a value"
 
@@ -81,10 +71,13 @@ def simple (deeper : Deeper) : Read Stmt := do
   | .word "pass" => word .pass
   | .word "assert" => placed do
     take
-    match ← list "(" ")" (deeper.expr loosest) with
-    | [condition] => return (.assert · condition none)
-    | [condition, message] => return (.assert · condition (some message))
-    | _ => refuse "1.4.2" "`assert` takes a condition and a message"
+    let (condition, message) ← brackets "(" ")" do
+      let condition ← deeper.expr loosest
+      let more := (← isNext (.sign ",")) && (← ahead 0) != .sign ")"
+      let message ← optional (if more then takes (.sign ",") else return false) (deeper.expr loosest)
+      let _ ← takes (.sign ",")
+      return (condition, message)
+    return (.assert · condition message)
   | _ => placed do
     let value ← deeper.expr loosest
     match (← next).text?.bind (List.lookup · assignments) with
@@ -121,39 +114,36 @@ def matchBranch (deeper : Deeper) : Read MatchBranch := placed do
   need ":"
   return (.mk · patterns guard (← suite deeper))
 
-/-- [1.3.1d], [1.4.2] `"match" expr ":"` and a block below it. Where these do not follow,
-`match` is a name. -/
-def matchStmt? (deeper : Deeper) : Read (Option Stmt) := do
-  let first := (← get).index
-  let some subject ← attempt do
-      need "match"
-      let subject ← deeper.expr loosest
-      need ":"
-      if !(← atLine) then refuse "1.2.3c" "the branches begin in a line of their own"
-      return subject
-    | return none
+/-- [1.4.2] `"match" expr ":"` and a block below it. -/
+def matchStmt (deeper : Deeper) : Read Stmt := placed do
+  need "match"
+  let subject ← deeper.expr loosest
+  need ":"
   let branches ← placed do return (.present · (← block do return [← matchBranch deeper]))
-  return some (.match_ (← since first) subject branches)
+  return (.match_ · subject branches)
 
-/-- [1.4.2] `compound_stmt` -/
-def compound? (deeper : Deeper) : Read (Option Stmt) := do
+/-- [1.4.2] A statement, and whether it is a compound one. -/
+def statement (deeper : Deeper) : Read (Bool × Stmt) := do
   match ← next with
-  | .word "if" => return some (← ifStmt deeper)
-  | .word "while" => return some <| ← placed do
+  | .word "if" => return (true, ← ifStmt deeper)
+  | .word "while" => return (true, ← placed do
     take
     let condition ← deeper.expr loosest
     need ":"
-    return (.while_ · condition (← suite deeper))
-  | .word "for" => return some <| ← placed do
+    return (.while_ · condition (← suite deeper)))
+  | .word "for" => return (true, ← placed do
     take
     let name ← declared
     let type ← optional (takes (.sign ":")) deeper.type
     need "in"
     let iterable ← deeper.expr loosest
     need ":"
-    return (.for_ · (some name) type iterable (← suite deeper))
-  | .word "match" => matchStmt? deeper
-  | _ => return none
+    return (.for_ · (some name) type iterable (← suite deeper)))
+  -- [1.3.1d] Where no `:` and block follow, `match` is a name.
+  | .word "match" => either (return (true, ← matchStmt deeper)) do
+    let named ← simple deeper
+    if ← atEnd then return (false, named) else refuse "1.1.4" "something follows in the same line"
+  | _ => return (false, ← simple deeper)
 
 /-! ## Lines of statements -/
 
@@ -164,18 +154,21 @@ def statements (deeper : Deeper) (inBlock : Bool) : Read (List Stmt) := do
   let (found, _) ← repeated ([], true) fun (found, more) => do
     if !more then return none
     if ← isNext (.sign "@") then
-      let first := (← get).index
+      match ← ahead 0 with
+      | .word name =>
+        if !regions.contains name && name != "warning_ignore" then
+          take
+          refuse "1.4.2" "not an annotation of a statement"
+      | _ => pure ()
       let (name, note) ← annotation deeper
       if regions.contains name then
         if !(← atLine) then refuse "1.4.1.1e" "a line break follows the directive"
         return some (.annotation note :: found, false)
-      if name != "warning_ignore" then refuseAt first "1.4.2" "not an annotation of a statement"
       if inBlock then nextLine
       return some (.annotation note :: found, true)
-    if let some last ← compound? deeper then return some (last :: found, false)
-    let one ← simple deeper
-    if ← takes (.sign ";") then return some (one :: found, !(← atEnd))
-    return some (one :: found, false)
+    let (compound, one) ← statement deeper
+    let more ← if compound then pure false else if ← takes (.sign ";") then pure !(← atEnd) else pure false
+    return some (one :: found, more)
   return found.reverse
 
 end Grammar

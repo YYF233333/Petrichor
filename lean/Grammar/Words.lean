@@ -89,20 +89,21 @@ def digits (base : Nat) : List Char → (got : Digits := {}) → Digits
     | none => got
   | [], got => got
 
-/-- [1.3.2f], [1.3.2f1] What cannot touch the end of a number: a letter or a digit, and,
-unless `dot`, a point. -/
-def endsNumber (dot : Bool) : List Char → Bool
-  | c :: _ => !continuesName c && (c != '.' || dot)
-  | [] => true
+/-- [1.3.2f], [1.3.2f1] The number `token`, if nothing touches its end that cannot: a letter or a
+digit, and, unless `dot`, a point. `cs` stands behind it. -/
+def number (token : Token) (size : Nat) (dot : Bool) (cs : List Char) : Found Token :=
+  match cs with
+  | '.' :: _ => if dot then .ok (token, size) else .error ("1.3.2f1", "a point touches the number")
+  | c :: _ => if continuesName c then .error ("1.3.2f", "a letter or a digit touches the number") else .ok (token, size)
+  | [] => .ok (token, size)
 
 /-- [1.3.2c] Behind `0x` or `0b`: a whole number of base 16 or 2. The numbers from
 `2^63` on are the negative ones of the same 64 bits. -/
 def based (base : Nat) (cs : List Char) : Found Token :=
   let got := digits base cs
   if got.count = 0 then .error ("1.3.2c", "no digit behind the prefix")
-  else if !endsNumber false (cs.drop got.size) then .error ("1.3.2f1", "something touches the number")
   else if got.value ≥ 2 ^ 64 then .error ("1.3.2c", "more than 64 bits")
-  else .ok (.literal (.int got.value.toUInt64.toInt64), 2 + got.size)
+  else number (.literal (.int got.value.toUInt64.toInt64)) (2 + got.size) false (cs.drop got.size)
 
 /-- [1.3.2d] The binary64 nearest to `value * 10 ^ ten`, of two that are as near the
 even one, and `INF` from halfway behind the largest one on. Its bits. -/
@@ -157,17 +158,16 @@ def decimal (cs : List Char) : Found Token :=
   match exponent? cs, point with
   | none, 0 =>
     -- [1.3.2c]
-    if !endsNumber true cs then .error ("1.3.2f", "something touches the number")
-    else if whole.value < 2 ^ 63 then .ok (.literal (.int whole.value.toUInt64.toInt64), size)
-    else if whole.value = 2 ^ 63 then .ok (.literal .twoTo63, size)
+    if whole.value < 2 ^ 63 then number (.literal (.int whole.value.toUInt64.toInt64)) size true cs
+    else if whole.value = 2 ^ 63 then number (.literal .twoTo63) size true cs
     else .error ("1.3.2c", "more than 2^63 - 1")
   | tail, _ =>
     -- [1.3.2d], [1.3.2f1], [1.3.2f2]
     let (ten, more) : Int × Nat := match tail with
       | some found => found
       | none => (0, 0)
-    if !endsNumber (point = 0) (cs.drop more) then .error ("1.3.2f1", "something touches the number")
-    else .ok (.literal (.float (nearest (whole.value * 10 ^ part.count + part.value) (ten - part.count))), size + more)
+    let value := nearest (whole.value * 10 ^ part.count + part.value) (ten - part.count)
+    number (.literal (.float value)) (size + more) (point = 0) (cs.drop more)
 
 /-! ## Texts -/
 
@@ -238,7 +238,7 @@ def textBody (raw : Bool) (quotes : List Char) : List Char → (skip size : Nat)
       | none => .error ("1.3.2g1", "no such escape, or half a character")
 
 /-- [1.3.2e] A text from its first quote on, which is `quote`; `cs` stands behind it. -/
-def text (kind : Kind) (quote : Char) (cs : List Char) : Found Token :=
+def quoted (kind : Kind) (quote : Char) (cs : List Char) : Found Token :=
   let three := [quote, quote].isPrefixOf cs
   let quotes := if three then [quote, quote, quote] else [quote]
   (textBody (kind matches .raw) quotes (if three then cs.drop 2 else cs) 0 quotes.length []).map
@@ -261,7 +261,7 @@ def word (cs : List Char) : Found Token :=
   | '0' :: 'x' :: cs | '0' :: 'X' :: cs => based 16 cs
   | '0' :: 'b' :: cs | '0' :: 'B' :: cs => based 2 cs
   | c :: more =>
-    if isQuote c then text .string c more
+    if isQuote c then quoted .string c more
     else if c.isDigit || (c == '.' && more.head?.any Char.isDigit) then decimal cs
     else if beginsName c then
       let name := cs.takeWhile continuesName
@@ -272,6 +272,6 @@ def word (cs : List Char) : Found Token :=
   | [] => .ok (.end_, 0)
 where
   prefixed (kind : Kind) (quote : Char) (cs : List Char) : Found Token :=
-    (text kind quote cs).map fun (token, size) => (token, 1 + size)
+    (quoted kind quote cs).map fun (token, size) => (token, 1 + size)
 
 end Grammar

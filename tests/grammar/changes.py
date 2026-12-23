@@ -25,7 +25,7 @@ import cases
 import reader
 
 NODE = re.compile(r"\((\w+)@(\d+)-(\d+)|\)|\"(?:[^\"\\]|\\.)*\"")
-WORD = re.compile(rb"#[^\n]*|[&^r]?(\"\"\"|'''|\"|')|[A-Za-z_\x80-\xff][\w\x80-\xff]*|\d[\w.]*|[ \t\r\n\\]+|.", re.S)
+WORD = re.compile(rb"#[^\n]*|[&^r]?(\"\"\"|'''|\"|')|[A-Za-z_\x80-\xff][\w\x80-\xff]*|\.?\d[\w.]*|[ \t\r\n\\]+|\.\.\.?|\*\*=?|<<=?|>>=?|&&|\|\||->|[-:=!<>+*/%&^|]=|.", re.S)
 # Nodes whose parts are a list in brackets that can end in a comma, if it has a part.
 LISTS = {"arrayLiteral", "dictLiteral", "callLink"}
 SIMPLE = {"varDecl", "constDecl", "exprStmt", "assignStmt", "returnStmt", "assertStmt", "passStmt", "breakStmt",
@@ -57,8 +57,7 @@ def tree(text):
 
 
 def words(source):
-    """Where the words stand, roughly: a sign of several characters is several words, but a gap between
-    two words that has characters is one."""
+    """Where the words stand, as near as the changes need it."""
     found, at = [], 0
     while at < len(source):
         word = WORD.match(source, at)

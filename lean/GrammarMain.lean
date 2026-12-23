@@ -7,6 +7,9 @@ Reads files by chapter 1 of the spec (`Grammar.read`).
     grammar show FILE            its tree as text, with the bytes where each node stands
     grammar trees [LIST]         for each file: its tree as text without places, on one line
     grammar places [LIST]        the same with places
+    grammar lines                the same as `trees` for each line of the standard input, which is a
+                                 source with the character 1 in place of its line breaks
+    grammar words                the words of each of these lines, with a tab behind each
     grammar wire FOLDER [LIST]   for each file its tree in the bytes of Front.TreeWire
 
 LIST names a file with a path in each line, `-` or nothing the standard input. Each line of the
@@ -130,6 +133,20 @@ end
 
 /-! ## Files -/
 
+def tokenText : Token → String
+  | .word name => s!"word {name}"
+  | .sign name => s!"sign {name}"
+  | .literal value => (Show.data ⟨#[], none⟩ (.value value)).trimAscii.toString
+  | .end_ | .newline => ""
+
+/-- The words of a source, a tab behind each, and why it has no more of them. -/
+def wordsText (source : ByteArray) : String :=
+  let found := wordsOf source
+  let why := match found.refusal with
+    | some no => s!"! {no.place} {no.clause} {no.what}"
+    | none => ""
+  String.join (found.words.map (tokenText ·.token ++ "\t")) ++ why
+
 def lineOf (bytes : ByteArray) (place : Nat) : String :=
   let before := bytes.toList.take place
   let line := before.count 10 + 1
@@ -159,6 +176,12 @@ def each (list : Option String) (how : Source → Show) : IO UInt32 := do
     | .ok (source, root) => IO.println s!"{path}\t{(how source).tree root}"
   return 0
 
+/-- Writes a line about each line of the standard input. -/
+def eachLine (what : ByteArray → String) : IO UInt32 := do
+  for line in (← (← IO.getStdin).readToEnd).splitOn "\n" do
+    if line != "" then IO.println (what (line.map fun c => if c == '\x01' then '\n' else c).toUTF8)
+  return 0
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["show", path] =>
@@ -167,6 +190,10 @@ def main (args : List String) : IO UInt32 := do
     | .ok (source, root) => IO.println (Show.tree ⟨source.names, some source.words⟩ root); return 0
   | "trees" :: list => each list.head? fun source => ⟨source.names, none⟩
   | "places" :: list => each list.head? fun source => ⟨source.names, some source.words⟩
+  | ["lines"] => eachLine fun source => match readFile source with
+    | .error no => no
+    | .ok (source, root) => Show.tree ⟨source.names, none⟩ root
+  | ["words"] => eachLine wordsText
   | "wire" :: folder :: list =>
     IO.FS.createDirAll folder
     let mut n := 0
@@ -182,5 +209,5 @@ def main (args : List String) : IO UInt32 := do
       n := n + 1
     return 0
   | _ =>
-    IO.eprintln "grammar show FILE | trees [LIST] | places [LIST] | wire FOLDER [LIST]"
+    IO.eprintln "grammar show FILE | trees [LIST] | places [LIST] | lines | words | wire FOLDER [LIST]"
     return 2

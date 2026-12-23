@@ -25,33 +25,35 @@ def typePath (deeper : Deeper) : Read TypePath := placed do
     if ← takes (.sign ".") then return some (← typeSegment deeper Token.memberName?) else return none
   return (.mk · root members none)
 
-/-- [1.4.1.3c] What a list of parameters says of one of them. -/
+/-- [1.4.1.3c] What the order of parameters depends on. -/
 structure Given where
   /-- Written `...xs`. -/
   rest : Bool
   /-- A call can leave it out. -/
   optional : Bool
 
-/-- [1.4.1.3c] Those that a call can leave out come behind those that it cannot, and `...xs`
-is the last one and has no default. -/
-def inOrder : List Given → Bool
-  | [] => true
-  | one :: more =>
-    if one.rest then !one.optional && more.isEmpty
-    else inOrder more && (!one.optional || more.all fun other => other.rest || other.optional)
+/-- [1.4.1.3c] A parameter behind `before`: what has to be given stands before what can be left out,
+and `...xs`, which has no default, is the last one. -/
+def inOrder {α : Type} (before : List Given) (item : Read (Given × α)) : Read (Given × α) := do
+  if before.any (·.rest) then refuse "1.4.1.3c" "`...` is not the last parameter"
+  let (given, found) ← item
+  if !given.rest && !given.optional && before.any (·.optional) then
+    refuse "1.4.1.3c" "a parameter that has to be given stands behind one that can be left out"
+  return (given, found)
 
-/-- [1.4.1.4] `[ "..." ] type [ "=" "..." ]` -/
-def funcTypeParam (deeper : Deeper) : Read FuncTypeParam := placed do
+/-- [1.4.1.4] `func_param_type` -/
+def funcTypeParam (deeper : Deeper) : Read (Given × FuncTypeParam) := do
+  let first := (← get).index
   let rest ← takes (.sign "...")
   let type ← deeper.type
-  let elided ← takes (.sign "=")
+  let elided ← if rest then pure false else takes (.sign "=")
   if elided then need "..."
-  return (.param · rest elided type)
+  return (⟨rest, elided⟩, .param (← since first) rest elided type)
 
-/-- [1.4.1.3c] -/
-def givenType : FuncTypeParam → Given
-  | .param _ rest elided _ => ⟨rest, elided⟩
-  | .missing _ => ⟨false, false⟩
+/-- [1.4.1.3c] A list of parameters in brackets. -/
+def parameters {α : Type} (item : Read (Given × α)) : Read (Part (List α)) := placed do
+  let (found, _) ← listed "(" ")" true fun before => inOrder (before.map (·.1)) item
+  return (.present · (found.map (·.2)))
 
 /-- `[ "async" ] "func"`, which begins the type of a function and a lambda. -/
 def atFunc : Read Bool := do
@@ -64,10 +66,7 @@ def type (deeper : Deeper) : Read TypeExpr := do
   if ← atFunc then placed do
     let async ← takes (.word "async")
     need "func"
-    let params ← placed do
-      let items ← list "(" ")" (funcTypeParam deeper)
-      if !inOrder (items.map givenType) then refuse "1.4.1.3c" "the parameters are out of order"
-      return (.present · items)
+    let params ← parameters (funcTypeParam deeper)
     let ret ← optional (takes (.sign "->")) deeper.type
     return (.func · async params ret)
   else if ← isNext (.sign "(") then placed do
@@ -107,8 +106,7 @@ def isFunction : TypeExpr → Bool
 /-- [1.4.2f3], [1.4.2f4] `type_args` that cannot be a place in a value: several types, a comma
 behind one, or the type of a function. -/
 def onlyTypeArgs (deeper : Deeper) : Read (List TypeExpr) := do
-  match ← listed "[" "]" deeper.type with
-  | ([], _) => refuse "1.4.1" "the brackets are empty"
+  match ← listed "[" "]" false fun _ => deeper.type with
   | ([one], false) =>
     if !isFunction one then refuse "1.4.2f3" "this can be a value, too"
     return [one]
