@@ -8,8 +8,8 @@ Such a type comes from the project: the class at `$Head` in the scenes that moun
 what `@parent(T)` promises, the root of a scene file. The checker's part `engine` finds it and
 says it by `Around.wanted`. Without it, each entry gives what holds anywhere.
 
-Not here: `C.new(...)` and the members that `scene.instantiate(hp = 3)` sets, which are the
-construction of an instance (§5.1.2). `delivered` is the step that ends both.
+The members that `scene.instantiate(hp = 3)` sets are written between `instantiated` and
+`delivered`, by the call (Call.lean), as those of `C.new(hp = 3)` are.
 -/
 
 namespace Check.Builtin
@@ -68,10 +68,10 @@ nearest: it broke what its API promises. -/
 def knownAs {Γ : List Ty} {b : Ty} (t : Ty) (x : Form Γ b) : Form Γ t :=
   if h : b = t then h ▸ x else promised "NullFromEngine" (of1 (Library.object_as · t) (asObject b x))
 
-/-- What the engine made and may have failed to, as a new instance that is a `t`. -/
+/-- What the engine made and may have failed to, as a `t`. -/
 def arrived {Γ : List Ty} : (r : Ty) → (t : Ty) → Form Γ r → Form Γ t
-  | .option b, t, x => delivered (knownAs t (promised (t := b) "NullFromEngine" x))
-  | _, t, x => delivered (knownAs t x)
+  | .option b, t, x => knownAs t (promised (t := b) "NullFromEngine" x)
+  | _, t, x => knownAs t x
 
 /-- `scene.instantiate(...)` before its members are set: the engine has made it, and its root is
 a `t`. -/
@@ -127,6 +127,10 @@ def writeByName (c : Ty) (name : String) (t : Ty) : Form [c, t] .void :=
   let to (v : Form [c, t] .variant) : Form [c, t] .void := of3 Library.object_set (operandAs object (.arg 0)) (.text name .name) v
   if h : t = .variant then to (h ▸ .arg 1) else to (of1 (Library.variant_of · t) (.arg 1))
 
+/-- The same of a bare `PackedScene`, whose method `f` is. -/
+def instantiatedAny (f : HostFunc) : Option Entry :=
+  (asDeclared Front.Word.PackedScene Front.Word.instantiate f).map (·.andThen f.result.ty nodeTy fun _ x => arrived f.result.ty nodeTy x)
+
 /-! ## Methods with what the project says -/
 
 /-- The method `m` that the class `c` of the engine declares: `x.m(...)`, where `x` is seen as
@@ -150,10 +154,10 @@ def ofClass (c m : NameId) (f : HostFunc) (around : Around := {}) : Option Entry
   | Front.Word.duplicate | Front.Word.duplicate_deep =>
     if node || c = Front.Word.Resource then
       let t := around.wanted.getD (core r)
-      plain.map (·.andThen r t fun _ x => arrived r t x)
+      plain.map (·.andThen r t fun _ x => delivered (arrived r t x))
     else plain
   | Front.Word.instantiate =>
-    if c = Front.Word.PackedScene then plain.map (·.andThen r nodeTy fun _ x => arrived r nodeTy x) else plain
+    if c = Front.Word.PackedScene then (instantiatedAny f).map (·.andThen nodeTy nodeTy fun _ x => delivered x) else plain
   | _ => match f.filter, r, around.wanted with
     -- The class that an argument names (§6.2 point 2).
     | some _, .array b, some t => plain.map (·.andThen r (.array t) fun _ x =>
