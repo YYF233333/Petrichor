@@ -86,6 +86,8 @@ const ValueType VALUE_TYPES[] = {
 constexpr uint8_t INT = 2;
 constexpr uint8_t OBJECT = 24;
 
+} // namespace
+
 std::optional<wire::Builtin> value_type(std::string_view p_name) {
 	for (const ValueType &type : VALUE_TYPES) {
 		if (p_name == type.name) {
@@ -94,6 +96,8 @@ std::optional<wire::Builtin> value_type(std::string_view p_name) {
 	}
 	return std::nullopt;
 }
+
+namespace {
 
 const char *name_of(wire::Builtin p_type) {
 	for (const ValueType &type : VALUE_TYPES) {
