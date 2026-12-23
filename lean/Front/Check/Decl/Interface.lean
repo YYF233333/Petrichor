@@ -104,19 +104,12 @@ def parents_2_1_3_2 (d : DeclId) (e : Decl) : J σ Unit := do
 def isAbstract (e : Decl) : J σ Bool := do return e.annotations.contains (← .fact (.name "abstract"))
 
 /-- The class `c` at `args`, and the abstract classes right above it. -/
-def openAbove : Nat → DeclId → List View → J σ (List (DeclId × List View))
-  | 0, c, _ => .stop (.item (.cls c))
-  | k + 1, c, args => do
-    match ← .item (.base c) with
-    | none => .stop (.item (.base c))
-    | some ⟨.script b, as⟩ =>
-      match ← decl? b with
-      | some o =>
-        if ← isAbstract o then
-          return (c, args) :: (← openAbove k b (through (← paramsAt c) args as))
-        return [(c, args)]
-      | none => return [(c, args)]
-    | some _ => return [(c, args)]
+def openAbove (k : Nat) (c : DeclId) (args : List View) : J σ (List (DeclId × List View)) :=
+  ascend (fun (found, args) d e => do
+      if found.isEmpty || (← isAbstract e) then return .on (found ++ [(d, args)], args)
+      return .done found)
+    (fun (found, args) d as => do return (found, ← baseArgs args d as)) (fun (found, _) _ => pure found)
+    k ([], args) (.script c) []
 
 /-- The member may be used by everyone that may use its class (§2.4.4): it is `pub`, or
 overrides a method that is. -/

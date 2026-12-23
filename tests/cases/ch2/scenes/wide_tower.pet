@@ -1,0 +1,4 @@
+#> 2.5d: and not for a wider one
+@parent(Node)  #! not_below at `Node`
+class_name WideTower
+extends Tower

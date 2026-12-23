@@ -261,12 +261,14 @@ theorem hostMeaning_ok (ok : FactsOk v) {Δ : Env} {f : Find} {h : HostRef} {n :
     | _ => simp only at hx; split at hx <;> simp at hx
 
 theorem inherited_ok (ok : FactsOk v) (nm : NamesOk v) {Δ : Env} {u : Option DeclId} {f : Find}
-    {n : NameId} (k : Nat) {d : DeclId} {args : List Ty} (ha : ArgsOk v Δ d args) :
-    MeaningOk v Δ (v.inherited u f n k d args) := by
-  induction k generalizing d args with
+    {n : NameId} (k : Nat) {d : DeclId} {args : List Ty} (seen : List DeclId) (ha : ArgsOk v Δ d args) :
+    MeaningOk v Δ (v.inherited u f n k d args seen) := by
+  induction k generalizing d args seen with
   | zero => intro x hx; simp [DeclView.inherited] at hx
   | succ k ih =>
     unfold DeclView.inherited
+    split
+    · intro x hx; simp at hx
     split
     · intro x hx; simp at hx
     · split
@@ -288,13 +290,13 @@ theorem inherited_ok (ok : FactsOk v) (nm : NamesOk v) {Δ : Env} {u : Option De
               obtain ⟨t, ht, rfl⟩ := List.mem_map.mp m
               exact (hs t ht).subst ha.fills
             · cases this
-        exact (ownMeaning_ok ok nm ha').orElse (ih ha')
+        exact (ownMeaning_ok ok nm ha').orElse (ih _ ha')
       · exact hostMeaning_ok ok
 
 theorem classMeaning_ok (ok : FactsOk v) (nm : NamesOk v) {Δ : Env} {u : Option DeclId} {f : Find}
     {d : DeclId} {args : List Ty} {n : NameId} (ha : ArgsOk v Δ d args) :
     MeaningOk v Δ (v.classMeaning u f d args n) :=
-  (ownMeaning_ok ok nm ha).orElse (inherited_ok ok nm _ ha)
+  (ownMeaning_ok ok nm ha).orElse (inherited_ok ok nm _ _ ha)
 
 theorem levelMeaning_ok (ok : FactsOk v) (nm : NamesOk v) {u : Option DeclId} {f : Find}
     {d : DeclId} {n : NameId} : MeaningOk v (v.env d) (v.levelMeaning u f n d) := by

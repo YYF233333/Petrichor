@@ -1,0 +1,149 @@
+# §3.1 to §3.5 for the checker: calls, operators, and what a literal needs.
+
+class Thing:
+	pub var size := 1
+
+class Hides:
+	var size := 1
+
+interface Sized:
+	@readonly var size: int
+
+@abstract class Shape:
+	@abstract func area() -> float
+
+class Square extends Shape:
+	func area() -> float:
+		return super()  #! no_body at `super()`
+
+func one(a: int, b: String = "") -> int:
+	return a
+
+
+#> 3.3.1a: a call gives as many arguments as are asked for, each of its type
+func counts() -> void:
+	one()  #! arg_count at `()`
+	one(1, "a", 2)  #! arg_count at `(1, "a", 2)`
+	one("a")  #! mismatch at `"a"`
+	one(1.5)  #! mismatch at `1.5`
+	one(a = 1)  #! named_arg at `a`
+	Thing.new(1)  #! arg_count at `(1)`
+	Thing.new(size = 2)
+	Thing.new(colour = 2)  #! no_member at `colour`
+
+
+#> 3.3.1a: only functions are called, a function value by `call`
+func called(n: int, f: func(int) -> int) -> void:
+	n(1)  #! not_callable at `n`
+	f.call(1)
+	f.call("a")  #! mismatch at `"a"`
+	f(1)  #! not_callable at `f`
+
+
+#> 3.3.2c: a constructor of the engine that fits, and only one
+func constructors(v: Vector2) -> void:
+	print(Vector2(1, 2), Vector2(v), Color(1, 1, 1))
+	print(Vector2("a", 1))  #! overload at `("a", 1)`
+	print(Vector2(1, 2, 3))  #! overload at `(1, 2, 3)`
+
+
+#> 3.3.2b: a literal in a packed array's constructor is made for that array, not first as a bare one
+func packed_literals(bare: Array) -> void:
+	print(PackedInt32Array([]), PackedFloat32Array([1, 2.5]), PackedInt32Array(bare))
+	print(PackedInt32Array(["a"]))  #! mismatch at `"a"`
+	print(PackedInt32Array([1, 1.5]))  #! mismatch at `1.5`
+	print(PackedStringArray([1]))  #! mismatch at `1`
+
+
+#> 3.5.1a 3.5.1c 3.5.1d: operators take what they are for
+func operators(v: Variant, s: String, b: bool, t: Thing) -> void:
+	print(v + 1)  #! no_operator at `+`
+	print(s + 1)  #! no_operator at `+`
+	print(1.5 << 2)  #! no_operator at `<<`
+	print(~1.5)  #! no_unary at `~`
+	print(-s)  #! no_unary at `-`
+	print(not s)  #! mismatch at `s`
+	print(b and t)  #! mismatch at `t`
+	print(t < t)  #! no_operator at `<`
+	print(v < 1)  #! no_operator at `<`
+	print(v == 1, s == &"a", b == true)
+	print(b == 1)  #! no_operator at `==`
+	print(s == 1)  #! no_operator at `==`
+	print(t == None)  #! no_operator at `==`
+	print(v.size)  #! no_member at `size`
+
+enum One { A }
+enum Two { A }
+
+func enums(o: One, t: Two) -> void:
+	print(o == t)  #! no_operator at `==`
+	print(o == 0, o + t, o < 1)
+	var n: int = o
+	var back: One = 0  #! mismatch at `0`
+	var made: One = One(0)
+
+
+#> 3.2.1 3.2.3.1: a literal of nothing needs a place that says of what
+func literals() -> void:
+	var a := []  #! untyped at `[]`
+	var b := None  #! untyped at `None`
+	var c := {}  #! untyped at `{}`
+	var d := [None]  #! untyped at `[None]`
+	var e: Array[int] = []
+	print([])  #! untyped at `[]`
+	print([].is_empty())  #! untyped at `[]`
+	e = [] if e.is_empty() else [1]
+	e += []
+	for x in []: pass  #! untyped at `[]`
+	var f := Ok(1)  #! untyped at `Ok(1)`
+	var g := Some(1)
+
+
+#> 3.2.3.2 3.2.3.4: containers that exist fix the type of the literals beside them
+func together(ints: Array[int], floats: Array[float], n: Node2D, c: Control) -> void:
+	var a := [ints, [1]]
+	var b := [ints, floats]  #! no_common_type at `[ints, floats]`
+	var e := [n, c]
+	var f: Array[Node] = [n, c]
+	var g: Array[CanvasItem] = e
+
+
+#> 3.1.3 3.1.3.1 3.1.3.1b: what `is` and `as` can ask for
+func views(t: Thing, h: Hides, v: Variant, n: Node, xs: Array[Node2D]) -> void:
+	print(t is Thing?)  #! bad_target at `Thing?`
+	print(v is int, v is Array, v is Sized)
+	print(t is Sized, n is Sized)
+	print(h is Sized)  #! not_testable at `Sized`
+	print(t is Node)  #! not_testable at `Node`
+	print(n is String)  #! not_testable at `String`
+	print(1 as float)  #! not_testable at `float`
+	print(xs as Array[Node])  #! not_testable at `Array[Node]`
+	print(v as Array[int?])  #! not_testable at `Array[int?]`
+
+func views_open[X, Y: Node](n: Node) -> void:
+	print(n is X)  #! bad_target at `X`
+	print(n is Y)
+
+
+#> 3.7.3.1 3.7.3.2: what a loop goes over, and as what
+func loops(v: Variant, ints: Array[int], ns: Array[Node], t: Thing) -> void:
+	for x in 1.5: pass  #! not_iterable at `1.5`
+	for x in v: pass  #! not_iterable at `v`
+	for x in t: pass  #! not_iterable at `t`
+	for x: String in ints: pass  #! mismatch at `String`
+	for x: float in ints: pass
+	for x: Node2D in ns: pass
+	for x: int in [1, "a"]: pass  #! mismatch at `"a"`
+
+
+#> 3.6.2: a value that would have to hold itself without end is never made
+struct Endless:
+	var again: Endless
+
+struct Ends:
+	var again: Ends? = None
+	var more: Array[Ends] = []
+
+func made(e: Endless) -> void:
+	Ends()
+	Endless(again = e)  #! lacks at `Endless(again = e)`

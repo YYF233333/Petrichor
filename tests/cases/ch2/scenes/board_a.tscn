@@ -1,0 +1,10 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://board.pet" id="1"]
+
+[node name="Board" type="Control"]
+script = ExtResource("1")
+
+[node name="Title" type="Label" parent="."]
+
+[node name="Extra" type="Label" parent="."]

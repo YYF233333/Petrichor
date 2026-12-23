@@ -1,0 +1,7 @@
+class_name Shelf[T]
+
+pub var items: Array[T] = []
+
+pub func put(x: T) -> int:
+	items.append(x)
+	return items.size()

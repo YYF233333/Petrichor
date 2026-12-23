@@ -36,7 +36,8 @@ private:
 };
 
 // The reports of a file: those of the parser, of its items, of its declarations and
-// bodies, and of the cycles that it is part of.
+// bodies, and of the cycles that it is part of. Only from results that are known to be
+// right in the state of the store, which has to be that of the places.
 //
 // - Two with the same code at the same place are one: an item and a file can find the
 //   same error, and the types in its text can differ. The one of the file counts.
@@ -48,7 +49,7 @@ private:
 //   in their order, those inside bodies too. Each stands at the name of one warning, so a
 //   directive can be right for one name and wrong for the next:
 //   - the hint `unused_ignore` for a name that leaves nothing out, unless something in its
-//     reach has an error;
+//     reach has an error, or the file has something that was not checked;
 //   - the error `annotation` for a name in `@warning_ignore_start` that is off already;
 //   - the error `annotation` for a name in `@warning_ignore_restore` that is not off.
 //   A start without a restore lasts to the end of the file.

@@ -60,27 +60,6 @@ NodeIndex child_of_kind(const syntax::SyntaxTree &p_tree, NodeIndex p_node, Node
 	return NO_NODE;
 }
 
-NodeIndex type_params_of(const syntax::SyntaxTree &p_tree, NodeIndex p_node) {
-	switch (p_tree.kind(p_node)) {
-		case NodeKind::File: {
-			const NodeIndex clause = child_of_kind(p_tree, p_node, NodeKind::ClassNameClause);
-			return clause == NO_NODE ? NO_NODE : p_tree.slot(clause, slot::ClassName::TypeParams);
-		}
-		case NodeKind::ClassDecl:
-			return p_tree.slot(p_node, slot::Class::TypeParams);
-		case NodeKind::FuncDecl:
-			return p_tree.slot(p_node, slot::Func::TypeParams);
-		case NodeKind::EnumDecl:
-			return p_tree.slot(p_node, slot::Enum::TypeParams);
-		case NodeKind::StructDecl:
-			return p_tree.slot(p_node, slot::Struct::TypeParams);
-		case NodeKind::InterfaceDecl:
-			return p_tree.slot(p_node, slot::Interface::TypeParams);
-		default:
-			return NO_NODE;
-	}
-}
-
 uint64_t key(uint32_t p_decl, NameId p_name) {
 	return uint64_t(p_decl) << 32 | p_name;
 }
@@ -158,8 +137,8 @@ struct DeclFacts::File {
 		decl.typed = p_decl.type.node != NO_NODE;
 		decl.payload = p_decl.flags & PAYLOADS;
 		decl.skipped = p_decl.flags & SKIPPED;
-		if (const NodeIndex list = type_params_of(tree, p_decl.node); list != NO_NODE) {
-			for (const NodeIndex param : tree.children(list)) {
+		if (p_decl.type_params != NO_NODE) {
+			for (const NodeIndex param : tree.children(p_decl.type_params)) {
 				if (tree.kind(param) == NodeKind::TypeParam) {
 					decl.type_params.push_back(p_script.names->of(syntax::name_token(tree, p_script.tree->tokens, param)).index());
 				}

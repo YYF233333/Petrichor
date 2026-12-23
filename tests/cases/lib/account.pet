@@ -1,0 +1,11 @@
+class_name Account
+# A class of another file, with members that are its own.
+
+pub var owner_name := ""
+var balance := 0
+
+pub static func open() -> Account:
+	return Account.new()
+
+static func secret() -> int:
+	return 4

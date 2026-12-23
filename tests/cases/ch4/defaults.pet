@@ -1,0 +1,173 @@
+# §4.1.1 item 1 and §3.3 item 1: which function's defaults are evaluated, when and how often.
+
+func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+
+#> 4.1.1.1b1: defaults come after all arguments, in the order of the parameters, and see those before them
+#> call after_arguments()
+#>   arg
+#>   b
+#>   c
+#>   [1, 11, 111]
+#>   arg b
+#>   c
+#>   [1, 5, 105]
+@reflect func after_arguments() -> void:
+	print(three(say("arg", 1)))
+	print(three(1, say("arg b", 5)))
+
+func three(a: int, b: int = say("b", a + 10), c: int = say("c", b + 100)) -> Array[int]:
+	return [a, b, c]
+
+
+#> 4.1.1.1b1: each call without the argument evaluates the default anew
+#> call anew()
+#>   [1]
+#>   [2]
+#>   [7, 3]
+@reflect func anew() -> void:
+	print(append_to(1))
+	print(append_to(2))
+	print(append_to(3, [7]))
+
+func append_to(x: int, xs: Array[int] = []) -> Array[int]:
+	xs.append(x)
+	return xs
+
+
+#> 4.1.1.1b1: the rest of the arguments is a new array in every call, also when it is empty
+#> call rest()
+#>   [0]
+#>   [0]
+#>   [0, 9]
+#>   [4, 5, 2]
+@reflect func rest() -> void:
+	var a := counted()
+	var b := counted()
+	print(a)
+	a.append(9)
+	print(b)
+	print(a)
+	print(counted(4, 5))
+
+func counted(...xs: Array[int]) -> Array[int]:
+	xs.append(len(xs))
+	return xs
+
+
+class Base:
+	func hit(power: int = say_base()) -> String:
+		return "base " + str(power)
+
+	func say_base() -> int:
+		print("default of Base")
+		return 1
+
+	func all(...xs: Array[int]) -> String:
+		return "all " + str(xs)
+
+
+class Derived extends Base:
+	func hit(power: int = say_derived(), extra: int = power * 10) -> String:
+		return "derived " + str(power) + " " + str(extra)
+
+	func say_derived() -> int:
+		print("default of Derived")
+		return 2
+
+	func all(first: int = say_derived(), second: int = 20, ...xs: Array[int]) -> String:
+		return str(first) + " " + str(second) + " " + str(xs)
+
+
+interface Hits:
+	func hit(power: int = ...) -> String
+
+class Hitter implements Hits:
+	pub func hit(power: int = 40) -> String:
+		return "hitter " + str(power)
+
+
+#> 4.1.1.1b1 3.3.1a 2.6.3.1b: the default is that of the method that runs, not of the type that is seen
+#> call of_the_method()
+#>   default of Derived
+#>   derived 2 20
+#>   derived 5 50
+#>   hitter 40
+@reflect func of_the_method() -> void:
+	var b: Base = Derived.new()
+	print(b.hit())
+	print(b.hit(5))
+	var h: Hits = Hitter.new()
+	print(h.hit())
+
+
+#> 4.1.1.1b1 2.6.3.3c: `super` runs the base's method with the base's default
+#> call of_super()
+#>   default of Base
+#>   base 1
+@reflect func of_super() -> void:
+	print(Louder.new().quiet())
+
+class Louder extends Base:
+	func hit(power: int = 99) -> String:
+		return "louder " + str(power)
+
+	func quiet() -> String:
+		return super.hit()
+
+
+#> 4.1.1.1b1 3.3.1a: arguments that go to the rest of the type seen fill the parameters of the method that runs
+#> call regrouped()
+#>   default of Derived
+#>   2 20 []
+#>   7 20 []
+#>   7 8 []
+#>   7 8 [9, 10]
+@reflect func regrouped() -> void:
+	var b: Base = Derived.new()
+	print(b.all())
+	print(b.all(7))
+	print(b.all(7, 8))
+	print(b.all(7, 8, 9, 10))
+
+
+#> 4.1.1.1b1 4.2.3.1: a method taken as a value evaluates its defaults when it is called
+#> call as_value()
+#>   taken
+#>   default of Derived
+#>   derived 2 20
+@reflect func as_value() -> void:
+	var b: Base = Derived.new()
+	var f := b.hit
+	print("taken")
+	print(f.call())
+
+
+#> 3.3.4a: `bind` evaluates what it adds once, and adds it after the arguments of the call
+#> call bound()
+#>   bound
+#>   made
+#>   [1, 2, 3]
+#>   [4, 2, 3]
+#>   [6, 5, 4]
+@reflect func bound() -> void:
+	var f := listed.bind(say("bound", 2), 3)
+	print("made")
+	print(f.call(1))
+	print(f.call(4))
+	print(listed.bind(4).bind(5).call(6))
+
+func listed(a: int, b: int, c: int) -> Array[int]:
+	return [a, b, c]
+
+
+#> 3.3.4a 3.1.1.2a: a bound value is converted where it lands
+#> call bound_converted()
+#>   1 2.0
+@reflect func bound_converted() -> void:
+	print(mixed.bind(2).call(1))
+
+func mixed(a: int, b: float) -> String:
+	return str(a) + " " + str(b)

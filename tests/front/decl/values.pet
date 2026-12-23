@@ -1,0 +1,34 @@
+class_name Values
+
+# Names of values where a type is wanted: only types are looked up there, and the text says
+# what the name is.
+
+const LIMIT = 5
+var speed: int
+signal hit
+enum { IDLE }
+func run(): pass
+
+func by_constant(x: LIMIT): #! undeclared
+	pass
+func by_variable(x: speed): #! undeclared
+	pass
+func by_signal(x: hit): #! undeclared
+	pass
+func by_enum_value(x: Array[IDLE]): #! undeclared
+	pass
+func by_function() -> run: #! undeclared
+	pass
+
+class Inner extends Base:
+	func from_around(x: LIMIT): #! undeclared
+		pass
+	func from_above(x: START): #! undeclared
+		pass
+	func from_engine(x: name): #! undeclared
+		pass
+	func from_nowhere(x: Limit): #! undeclared
+		pass
+
+class Base extends Node:
+	const START = 1

@@ -145,6 +145,31 @@ private:
 	std::vector<Line> lines_; // by line
 };
 
+NodeIndex type_params_of(const syntax::SyntaxTree &p_tree, NodeIndex p_node) {
+	switch (p_tree.kind(p_node)) {
+		case NodeKind::File: {
+			for (const NodeIndex child : p_tree.children(p_node)) {
+				if (p_tree.kind(child) == NodeKind::ClassNameClause) {
+					return p_tree.slot(child, slot::ClassName::TypeParams);
+				}
+			}
+			return NO_NODE;
+		}
+		case NodeKind::ClassDecl:
+			return p_tree.slot(p_node, slot::Class::TypeParams);
+		case NodeKind::FuncDecl:
+			return p_tree.slot(p_node, slot::Func::TypeParams);
+		case NodeKind::EnumDecl:
+			return p_tree.slot(p_node, slot::Enum::TypeParams);
+		case NodeKind::StructDecl:
+			return p_tree.slot(p_node, slot::Struct::TypeParams);
+		case NodeKind::InterfaceDecl:
+			return p_tree.slot(p_node, slot::Interface::TypeParams);
+		default:
+			return NO_NODE;
+	}
+}
+
 class Builder {
 public:
 	Builder(const syntax::ParsedFile &p_file, base::ProjectTables &p_tables, Outline &r_outline) :
@@ -164,6 +189,7 @@ public:
 		Decl file_class;
 		file_class.id = { file_.file, tables_.decl_paths.root() };
 		file_class.node = tree_.root();
+		file_class.type_params = type_params_of(tree_, tree_.root());
 		out_.decls.push_back(file_class);
 		positions_.push_back(NONE);
 		open(0, tree_.root(), tree_.root(), Context::Class);
@@ -230,6 +256,7 @@ private:
 		decl.end = index + 1;
 		decl.node = p_node;
 		decl.name_token = p_name;
+		decl.type_params = type_params_of(tree_, p_node);
 		decl.first_annotation = uint32_t(out_.annotations.size());
 		decl.first_param = uint32_t(out_.params.size());
 		decl.first_body = uint32_t(out_.bodies.size());
@@ -864,6 +891,7 @@ private:
 			builder.add_u32(tables_.decl_paths.step(decl.id.path).ordinal);
 			builder.add_u32(decl.flags);
 			add_type(builder, decl.type);
+			add_type(builder, { decl.type_params });
 			builder.add_u32(decl.annotation_count);
 			for (uint32_t i = 0; i < decl.annotation_count; i++) {
 				add_subtree(builder, out_.annotations[decl.first_annotation + i].node);

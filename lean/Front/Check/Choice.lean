@@ -130,6 +130,32 @@ structure Candidate where
   /-- `Entry.exact` -/
   exact : Bool := false
 
+/-- The candidate for the operands `ss`, where a bare container goes to a parameter that is one of
+Variants: a borrow of it is seen as that. No conversion does this (§3.1.1), so only an operation
+that says what it does with a bare one has such a parameter (`Infer.inward`). -/
+def Candidate.bare (k : Candidate) (ss : List Shape) : Candidate :=
+  let kind : Shape × Ty → Ty
+    | (.val _ (.builtin .bareArray) _, .array .variant) => .builtin .bareArray
+    | (.val _ (.builtin .bareDict) _, .dict .variant .variant) => .builtin .bareDict
+    | (_, t) => t
+  let Γ := (ss.zip k.wants).map kind
+  if Γ = k.wants then k
+  else
+    let rec all : (i : Nat) → (ts : List Ty) → Option (Forms Γ ts)
+      | _, [] => some .nil
+      | i, t :: ts => do
+        let x : Form Γ t ←
+          if h : Γ[i]? = some t then some (.arg i h)
+          else if h : Γ[i]? = some (.builtin .bareArray) then
+            if g : t = .array .variant then some (g ▸ .row Builtin.asArray (.cons (.arg i h) .nil)) else none
+          else if h : Γ[i]? = some (.builtin .bareDict) then
+            if g : t = .dict .variant .variant then some (g ▸ .row Builtin.asDictionary (.cons (.arg i h) .nil)) else none
+          else none
+        return .cons x (← all (i + 1) ts)
+    match all 0 k.wants with
+    | some es => { wants := Γ, gives := k.gives, form := .on es k.form }
+    | none => k
+
 def fitsAll (Δ : Env) : List Shape → List Ty → Judge St Bool
   | [], [] => pure true
   | s :: ss, t :: ts => do if ← fits Δ s t then fitsAll Δ ss ts else return false
@@ -161,6 +187,11 @@ where
       if ← beats Δ ss c (before ++ after) then return some c else go n (c :: before) after
     | _, _, _ => pure none
 
+/-- Of several that want the same, as the language's `P(P)` and the engine's, the first. -/
+def distinct : List Candidate → List (List Ty) → List Candidate
+  | [], _ => []
+  | c :: cs, seen => if seen.contains c.wants then distinct cs seen else c :: distinct cs (c.wants :: seen)
+
 /-- One candidate for the operands `ss`, or why there is none. One that wants of each operand
 what it is, beats all others, so no question is asked for it. -/
 def choose (w : Where) (n : UInt32) (cs : List Candidate) (ss : List Shape) : Judge St Candidate := do
@@ -168,7 +199,7 @@ def choose (w : Where) (n : UInt32) (cs : List Candidate) (ss : List Shape) : Ju
   if let some ts := types then if let some c := cs.find? (·.wants = ts) then return c
   -- `null` has no other type than the one that its place wants.
   let cs := if ss matches [.none _] then cs else cs.filter (!·.exact)
-  let cs ← match cs with
+  let cs ← match distinct cs [] with
     | [c] => pure [c]
     | cs => possible w.Δ ss cs
   match cs with

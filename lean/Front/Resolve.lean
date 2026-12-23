@@ -178,22 +178,23 @@ def hostMeaning (find : Find) (h : HostRef) (n : NameId) : Option Meaning :=
   | none, _ => none
 
 /-- What the class `d` inherits under the name `n`: from its nearest base
-first. The walk ends at the class whose base is being looked for. `k` is more
-than the number of classes, so it runs out only where `extends` leads back, and
-at a class on that circle, whose `cls` fails. Nothing here asks for `cls`, so the
-reason can name one that is still to be worked out. -/
+first. The walk ends at the class whose base is being looked for, and where
+`extends` leads back to a class in `seen`: that one is on a circle, so its `cls`
+fails. Nothing here asks for `cls`, so the reason can name one that is still to be
+worked out. `k` is more than the number of classes, so it never runs out. -/
 def inherited (under : Option DeclId) (find : Find) (n : NameId) :
-    Nat → DeclId → List Ty → Option Meaning
-  | 0, d, _ => some (.failed (.item (.cls d)))
-  | k + 1, d, args =>
+    Nat → DeclId → List Ty → (seen : List DeclId) → Option Meaning
+  | 0, d, _, _ => some (.failed (.item (.cls d)))
+  | k + 1, d, args, seen =>
     if under = some d then none
+    else if seen.contains d then some (.failed (.item (.cls d)))
     else
       match v.item (.base d) with
       | none => some (.failed (.item (.base d)))
       | some ⟨.script b, as⟩ =>
         if (v.decl? b).isSome then
           let as := as.map (Ty.subst (v.substAt d args))
-          v.ownMeaning under find b as n <|> inherited under find n k b as
+          v.ownMeaning under find b as n <|> inherited under find n k b as (d :: seen)
         else v.hostMeaning find (.cls (.script b)) n
       | some ⟨c, _⟩ => v.hostMeaning find (.cls c) n
 
@@ -202,7 +203,7 @@ def walkBound : Nat := (v.fact .counts).classes + 1
 /-- A nested name of the class `d`, its own or inherited: `C.n`. -/
 def classMeaning (under : Option DeclId) (find : Find) (d : DeclId) (args : List Ty) (n : NameId) :
     Option Meaning :=
-  v.ownMeaning under find d args n <|> v.inherited under find n v.walkBound d args
+  v.ownMeaning under find d args n <|> v.inherited under find n v.walkBound d args []
 
 /-- Of a type parameter and a member of one scope with one name, an expression means
 the member if it is a value (§2.3). -/
@@ -253,7 +254,7 @@ def meaning (sc : Scope) (find : Find) (n : NameId) : Option Meaning :=
 /-! ## Names that are nowhere -/
 
 /-- The scripts' classes that `inherited` goes through from `d` on, `d`
-included. -/
+included. It is for a search that has found nothing, so there is no circle. -/
 def chain (under : Option DeclId) : Nat → DeclId → List DeclId
   | 0, _ => []
   | k + 1, d =>

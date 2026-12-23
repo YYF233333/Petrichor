@@ -1,0 +1,2 @@
+#> 1.4.1.5: a path as the base says no types, so it cannot name a generic class
+extends "res://pool_file.pet"  #! type_args at `"res://pool_file.pet"`

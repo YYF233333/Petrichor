@@ -105,18 +105,16 @@ def ownClass (c : NodeClass) : J σ (Option (DeclId × Decl)) := do
   return (← decl? d).map (d, ·)
 
 /-- The class of the engine under `c`. -/
-def nativeOf : Nat → ClassRef → J σ NameId
-  | _, .engine n => return n
-  | 0, .script d => .stop (.item (.cls d))
-  | k + 1, .script d => do
-    match ← decl? d with
-    | some _ =>
-      match ← .item (.base d) with
-      | none => .stop (.item (.base d))
-      | some b => nativeOf k b.cls
-    | none =>
-      match ← .fact (.hostClass (.script d)) with
-      | some { base := some b, .. } => nativeOf k b
+def nativeOf (k : Nat) (c : ClassRef) : J σ NameId :=
+  ascend (fun _ _ _ => pure (.on ())) (fun _ _ _ => pure ()) (fun _ => ofHost k) k () c []
+where
+  /-- Above a script of another language. -/
+  ofHost : Nat → ClassRef → J σ NameId
+    | _, .engine n => return n
+    | 0, _ => return Front.Word.Object
+    | k + 1, c => do
+      match ← .fact (.hostClass c) with
+      | some { base := some b, .. } => ofHost k b
       | _ => return Front.Word.Object
 
 /-! ## The value of a type -/
@@ -326,11 +324,13 @@ def slotAt (c : NodeClass) (key : String) : J σ Property := do
 /-! ## Scripts on objects -/
 
 /-- What the host finds by a name in the class `c`, itself or inherited, at `args`. -/
-def shownNames : Nat → DeclId → List View → J σ (List (String × DeclId))
-  | 0, c, _ => .stop (.item (.cls c))
-  | k + 1, c, args => do
-    if (← decl? c).isNone then return []
-    let mut found := []
+def shownNames (k : Nat) (c : DeclId) (args : List View) : J σ (List (String × DeclId)) :=
+  ascend look (fun (found, args) c as => do return (found, ← baseArgs args c as)) (fun (found, _) _ => pure found)
+    k ([], args) (.script c) []
+where
+  look : List (String × DeclId) × List View → DeclId → Decl → J σ (Ascent _ _)
+  | (before, args), c, _ => do
+    let mut found := before
     for m in ← .fact (.members c) do
       let some e ← decl? m | continue
       let some n := e.name | continue
@@ -341,10 +341,7 @@ def shownNames : Nat → DeclId → List View → J σ (List (String × DeclId))
           for (leaf, _) in ← leavesOf ((← .fact .counts).datas + 2) (← text n) (t.subst ((← paramsAt c).zip args)) do
             found := found ++ [(leaf, m)]
       else if ← isShown e then found := found ++ [(← text n, m)]
-    match ← .item (.base c) with
-    | none => .stop (.item (.base c))
-    | some ⟨.engine _, _⟩ => return found
-    | some ⟨.script b, as⟩ => return found ++ (← shownNames k b (through (← paramsAt c) args as))
+    return .on (found, args)
 
 /-- §2.1.1.5, §2.1.1.6, §5.1.2.2, §6.3.1.4: why the engine cannot put the class `d` on an object of the
 engine's class `native`, if it cannot. -/
@@ -505,17 +502,18 @@ def given_6_6_1 (k : InFile) (at_ : Stand) (c : NodeClass) (key : String) (v : C
 /-! ## Names of methods and signals -/
 
 /-- The method as calls by name reach it: the one that opened the name, itself or the nearest above that
-it overrides (§6.3.1). -/
-def openedBy : Nat → DeclId → Decl → List View → J σ (Option Origin)
-  | 0, _, _, _ => return none
-  | k + 1, m, x, args => do
+it overrides (§6.3.1). On a circle of classes it comes to a method in `seen` again. -/
+def openedBy : Nat → DeclId → Decl → List View → (seen : List DeclId := []) → J σ (Option Origin)
+  | 0, _, _, _, _ => return none
+  | k + 1, m, x, args, seen => do
+    if seen.contains m then return none
     if x.kind != .func || x.static then return none
     if ← isShown x then return some (.script m x args)
     let (some c, some n) := (x.parent, x.name) | return none
     match ← aboveOf c n with
     | some (.script m' x' args') =>
       let ps ← paramsAt c
-      openedBy k m' x' (args'.map (·.subst (ps.zip args)))
+      openedBy k m' x' (args'.map (·.subst (ps.zip args))) (m :: seen)
     | some (.host _ (.method f)) => return if f.virtual && !f.static then some (.host f) else none
     | _ => return none
 

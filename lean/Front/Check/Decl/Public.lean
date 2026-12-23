@@ -21,20 +21,16 @@ is a declaration of its own here. The search goes the same way as `DeclView.mean
 once that has found a type. -/
 
 /-- What the class `c` has under `n`, itself or inherited. `under` as in `Front.Scope`. -/
-def symbolIn (under : Option DeclId) (find : Front.Find) (n : NameId) : Nat → ClassRef → J σ (Option Symbol)
-  | 0, .script d => .stop (.item (.cls d))
-  | k + 1, .script d => do
-    if (← decl? d).isNone then return ← ofHost (.script d)
+def symbolIn (under : Option DeclId) (find : Front.Find) (n : NameId) (k : Nat) (c : ClassRef) :
+    J σ (Option Symbol) :=
+  ascend (fun _ d _ => look d) (fun _ _ _ => pure ()) (fun _ => ofHost) k () c []
+where
+  look (d : DeclId) : J σ (Ascent Unit (Option Symbol)) := do
     for m in ← .fact (.named d n) do
       let some e ← decl? m | continue
-      if ← isTypeUnder m e then return some (.decl m)
-      if find != .types then return some (.decl m)
-    if under == some d then return none
-    match ← .item (.base d) with
-    | none => .stop (.item (.base d))
-    | some b => symbolIn under find n k b.cls
-  | _, .engine c => ofHost (.engine c)
-where
+      if ← isTypeUnder m e then return .done (some (.decl m))
+      if find != .types then return .done (some (.decl m))
+    return if under == some d then .done none else .on ()
   isTypeUnder (m : DeclId) (e : Decl) : J σ Bool := do
     if e.kind matches .cls | .struct_ | .iface | .enum_ then return true
     if e.kind != .const || e.typed then return false

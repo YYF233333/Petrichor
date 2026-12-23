@@ -1,0 +1,46 @@
+class_name Door
+extends Node
+
+struct Hit:
+	var damage: int
+enum Kind { WOOD, IRON }
+interface Lockable:
+	func lock() -> void
+class Stack[T]:
+	pass
+class Sorted[T: Ord]:
+	pass
+class Pool[T: Node]:
+	pass
+class Locks[T: Lockable]:
+	pass
+class Slots[T: Default]:
+	pass
+class Loops:
+	struct Loop:
+		var next: Loop
+
+var a: Ord
+var b: Kind.WOOD
+var c: Stack
+var d: Stack[int, int]
+var e: Hit[int]
+var f: Array[void] = []
+var g: Sorted[Node]? = None
+var h: Pool[int]? = None
+var i: Pool[Resource]? = None
+var j: Locks[Node]? = None
+var k: Slots[Loops.Loop]? = None
+
+class Iron extends int:
+	pass
+class Wood extends Lockable:
+	pass
+class Glass implements Resource:
+	pass
+interface Closable extends Resource:
+	pass
+
+func l[T: Hit](x: T) -> void: pass
+func m[T: Node & Resource](x: T) -> void: pass
+func n(...xs: int) -> void: pass

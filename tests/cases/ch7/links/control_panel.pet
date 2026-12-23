@@ -1,0 +1,31 @@
+class_name ControlPanel
+extends Control
+# What the connections in control_panel.tscn call.
+
+const OTHERS := [preload("labelled.tscn"), preload("holder.tscn")]
+
+
+#> 7.1.2c1: what a scene connects a signal to is there, is published, and takes what the signal brings
+@reflect func on_pressed() -> void:
+	print("pressed")
+
+@reflect func on_toggled(on: bool) -> void:
+	print(on)
+
+@reflect func takes_number(n: int) -> void:
+	print(n)
+
+func not_published() -> void:
+	pass
+
+
+#> 7.1.2c2: a path in a text is followed part by part
+func moves() -> void:
+	create_tween().tween_property(self, "position:x", 1.0, 1.0)
+	create_tween().tween_property(self, "position:q", 1.0, 1.0)  #! no_member at `"position:q"`
+
+
+#> 6.6.2.2b: a path that no scene has gives nothing, which is worth a hint
+func looks() -> void:
+	print(get_node_or_null("Button"))
+	print(get_node_or_null("Nowhere"))  #! node_nowhere at `"Nowhere"`

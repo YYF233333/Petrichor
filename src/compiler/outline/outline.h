@@ -115,6 +115,7 @@ struct Decl {
 	syntax::NodeIndex node = syntax::NO_NODE;
 	syntax::TokenIndex name_token = syntax::NO_TOKEN;
 	TypeSyntax type; // Var, Const, Field, PayloadField; for Func the return type
+	syntax::NodeIndex type_params = syntax::NO_NODE; // the list `[T, U]`; of the file class that of its `class_name`
 	uint32_t first_annotation = 0, annotation_count = 0; // into Outline::annotations
 	uint32_t first_param = 0, param_count = 0; // into Outline::params: Func, Signal, Setter's value
 	uint32_t first_body = 0, body_count = 0; // into Outline::bodies, in source order
@@ -127,16 +128,15 @@ struct Decl {
 	// Const and Var whose initializer is exactly `preload("literal")`: the
 	// literal, not yet made absolute (spec §2.1). Empty otherwise.
 	std::string preload_path;
-	// Of this declaration alone: its kind, name, ordinal, flags, written types,
-	// annotations with their arguments' tokens, parameters (names, types,
-	// flags, whether a default is written; not the defaults themselves, which
-	// are bodies), which bodies it has (roles and indices, not what they hold),
-	// a property's accessors (which there are, the functions of `set = f` and
-	// `get = g`), its preload literal, class
-	// header. For an EnumValue and a Field also its position among its
-	// siblings, which is meaningful (implicit enum values, field order); for an
-	// Interface its `extends` list. Not its children, not what its bodies hold,
-	// not its doc comment, no offsets.
+	// Of this declaration alone: its kind, name, ordinal, flags, written types, type
+	// parameters, annotations with their arguments' tokens, parameters (names, types,
+	// flags, whether a default is written; not the defaults themselves, which are bodies),
+	// which bodies it has (roles and indices, not what they hold), a property's accessors
+	// (which there are, the functions of `set = f` and `get = g`), its preload literal,
+	// class header. For an EnumValue and a Field also its position among its siblings,
+	// which is meaningful (implicit enum values, field order); for an Interface its
+	// `extends` list. Not its children, not what its bodies hold, not its doc comment, no
+	// offsets.
 	base::Fingerprint shape;
 };
 
