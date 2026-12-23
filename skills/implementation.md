@@ -17,4 +17,5 @@
 - Report a run by what it can show. A green run is not a proof that the change is right.
   - Keep two numbers apart: how many checks ran (assertions, random programs, spellings of one scene), and how many independent points they test. A point is a rule or mechanism that can be wrong while the others hold, and that the run would then notice. Name the points, or say what they are counted by, such as the clauses that the cases cite.
   - Say where each expectation comes from: worked out from the spec, the engine, a GDScript twin, or an earlier output of the same code. The last one shows a change and not a mistake.
+  - Put two numbers side by side only when the same test counted the same set on two named commits. Otherwise give the new number alone and say why there is no earlier one. Report the results that speak against the change with the others, and say what a number stands in for: "admitted" is not "runs right".
   - Say what the run cannot notice: what was skipped or is not written yet, what the expectation shares with the code, and the platform, sizes, orders and states that it did not try.
