@@ -151,9 +151,9 @@ where
   none_ {α : Type} (why : Out.NoItems) : Judge St α := .refuse (.notIterable t.ty why) (c.at_ e)
   /-- The method takes an array, or without `array` a `Variant`. -/
   method (name : String) (array : Option Builtin := none) : Judge St Callee := do
-    let some m ← membersOf (← .fact (.name name)) t | none_ (.lacks name)
+    let found ← membersOf (← .fact (.name name)) t
     -- One of the engine is no method that a class has written: only a script or another language has them.
-    let some (.script d x args) := m | none_ (if m.isSome then .lacks name else .loop)
+    let some (.script d x args) := (← Member.forAll c.site.decl found) <|> found.head? | none_ (.lacks name)
     if x.kind != .func || x.async || x.static then none_ .loop
     if !(← mayUse c.site d) then none_ .loop
     let k ← Call.ofFunction c e d x args false

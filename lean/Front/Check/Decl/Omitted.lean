@@ -26,21 +26,27 @@ inductive Origin where
   /-- A hook, whose signature the language fixes. -/
   | fixed (s : FuncSig)
 
-/-- What the method `e` of a class or interface `c` stands for. An interface counts if `c` names it, or an
+/-- What the method `d` of a class or interface `c` stands for. An interface counts if `c` names it, or an
 abstract class above that has no method of the name: any other class above has a method that
-answers for its interfaces, and that one is the source then. -/
-def origins (e : Decl) : J σ (List Origin) := do
+answers for its interfaces, and that one is the source then. Each interface asks for one thing
+under the name, the one that serves for all its parents (§2.1.3 point 2). -/
+def origins (d : DeclId) (e : Decl) : J σ (List Origin) := do
   let some n := e.name | return []
   let some c := e.parent | return []
   if !isInstance e then return []
   let some o ← decl? c | return []
   let args := (← paramsAt c).map .param
-  let ofNeeds (rs : List Asked) : List Origin :=
-    (rs.filter fun r => r.name == n && isInstance r.decl).map fun r => .script r.member r.decl r.args
+  let asked (is : List IfaceApp) (ids : List TypeParamId) (args : List View) : J σ (List Origin) := do
+    return (← is.mapM fun j => do
+      let rs := (← needsIn [j] ids args).filter fun r => r.name == n && isInstance r.decl
+      -- If none serves for all, the interface has the error (`parentsClash`).
+      match (← Member.forAll d (rs.map Asked.is)) <|> (rs.map Asked.is).head? with
+      | some (.script m x as) => return some (Origin.script m x as)
+      | _ => return none).filterMap id
   match o.kind with
-  | .iface => return ofNeeds (← needsIn (← .item (.iface c)).says.parents (← paramsAt c) args)
+  | .iface => asked (← .item (.iface c)).says.parents (← paramsAt c) args
   | .cls =>
-    if (← named n "_init") || (← named n "_static_init") then return []
+    if e.isInit || e.isStaticInit then return []
     let up : List Origin ← (do
       match ← aboveOf c n with
       | some (.script m x as) => return if isInstance x then [.script m x as] else []
@@ -50,7 +56,7 @@ def origins (e : Decl) : J σ (List Origin) := do
     let mut found := up
     let holder := match up with | [.script _ x _] => x.parent | _ => none
     for (b, as) in (← openAbove (← walkBound) c args).takeWhile fun a => some a.1 != holder do
-      found := found ++ ofNeeds (← needsIn (← .item (.cls b)).says.implements (← paramsAt b) as)
+      found := found ++ (← asked (← .item (.cls b)).says.implements (← paramsAt b) as)
     return found
   | _ => return []
 
@@ -89,7 +95,7 @@ def oneOf : List View → Option View
 /-- §3.2.2: the type that the part `p` of the method `d` has because of what the method stands for;
 `none` if that gives none, or several. A rest parameter takes every argument from its place on. -/
 def given_3_2_2 (d : DeclId) (e : Decl) (p : Part) : J σ (Option View) := do
-  let from_ ← origins e
+  let from_ ← origins d e
   let own : List View := (List.range e.typeParams.length).map fun i => .param ⟨d, i⟩
   match p with
   | .result =>
@@ -107,7 +113,8 @@ def given_3_2_2 (d : DeclId) (e : Decl) (p : Part) : J σ (Option View) := do
     let some q := e.params[i]? | return none
     let mut found := []
     for o in from_ do
-      let places := if q.rest then (List.range (o.fixedCount + 1)).drop i else [i]
+      -- From its place on to the first one behind the parameters of `o`, or its own.
+      let places := if q.rest then (List.range (max i o.fixedCount + 1)).drop i else [i]
       for j in places do
         if let some t ← argAt own j o then found := found ++ [t]
     return (oneOf found).map fun t => if q.rest then .array t else t

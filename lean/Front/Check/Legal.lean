@@ -20,15 +20,6 @@ variable {σ : Type} [Info σ]
 
 /-! ## Types that are written -/
 
-/-- The type parameters in scope in `d`, once no constraint around it has an error. -/
-def scopeEnv (d : DeclId) : J σ Env :=
-  .rests (fun v => ((v.around d).filter (v.arity · != 0)).map Item.params) (·.env d)
-    { firm := fun v i m => by obtain ⟨a, _, rfl⟩ := List.mem_map.mp m; rfl
-      same := fun {v w} h ok => by
-        refine ⟨?_, Front.env_same h fun a m n => ok (.params a) ?_⟩
-        · simp only [Front.around_same h.facts, Front.arity_same h.facts]
-        · exact List.mem_map_of_mem (List.mem_filter.mpr ⟨m, by simpa using n⟩) }
-
 /-- The answer of a lookup of types. `why` is where an error in it was reported, if it is not
 the lookup that says so. -/
 def looked {α : Type} (why : Reason) (f : DeclView → DeclView.Res α)
@@ -73,10 +64,6 @@ def applied (w : Written) : List (Written × List Written) :=
 def roots (w : Written) : List NameId := (typesIn w).filterMap fun | .name _ n => some n | _ => none
 
 /-! ## Constraints -/
-
-/-- `s ≤ t` (§2.6.2). -/
-def below (Δ : Env) (s t : Ty) : J σ Bool :=
-  .rests (Front.orderReads Δ s t) (fun v => sub v.hier Δ s t) (Front.sub_reads Δ s t)
 
 def _root_.Types.Cap.ability : Cap → Ability
   | .default => .default
