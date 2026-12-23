@@ -2,6 +2,7 @@ import Front.Check.Literal
 import Front.Check.Call
 import Front.Check.Flow
 import Front.Check.Place
+import Front.Check.Loop
 
 /-
 The way through a body: one line for each form of the syntax, which gives the parts of the
@@ -306,6 +307,47 @@ def assigns (c : Cx) (n : UInt32) (op : SyntaxKinds.AssignOp) (target e : Expr) 
     c.statement n (expr c e ≫ left c true target ≫ Place.fill c gs true
       ≫ .want n (some <$> Place.wants c last target.id) ≫ Operator.binary c n last.node e.id op 0 ≫ Place.result c n e.id ≫ Place.store c target.id n gs root)
 
+/-! ## Statements -/
+
+/-- What `target` assigns to, if that can stand in a local. -/
+def assigned : Expr → List Loop.Assigned
+  | .paren _ e => assigned e
+  | .name l x => [{ name := x, whole := true, node := l.id }]
+  | .postfix l (.name _ x) _ => [{ name := x, whole := false, node := l.id }]
+  | _ => []
+
+mutual
+
+/-- The assignments in `s`, for the head of a loop around it. -/
+def assignedIn : Stmt → List Loop.Assigned
+  | .assign _ _ target _ => assigned target
+  | .if_ _ bs last => assignedBranches bs ++ (match last with | some (.mk _ b) => assignedBlock b | none => [])
+  | .while_ _ _ b | .for_ _ _ _ _ b => assignedBlock b
+  | .match_ _ _ bs => match bs with | .present _ bs => assignedCases bs | .missing _ => []
+  | _ => []
+
+def assignedBranches : List IfBranch → List Loop.Assigned
+  | [] => []
+  | .mk _ _ b :: bs => assignedBlock b ++ assignedBranches bs
+
+def assignedCases : List MatchBranch → List Loop.Assigned
+  | [] => []
+  | .mk _ _ _ b :: bs => assignedBlock b ++ assignedCases bs
+
+def assignedBlock : Syntax.Block → List Loop.Assigned
+  | .present _ ss => assignedAll ss
+  | .missing _ => []
+
+def assignedAll : List Stmt → List Loop.Assigned
+  | [] => []
+  | s :: ss => assignedIn s ++ assignedAll ss
+
+end
+
+/-- The code of a loop at `n`. -/
+def _root_.Check.Cx.inLoop (c : Cx) (n : UInt32) : Cx :=
+  { c with inside := { c.inside with loop := some n, depth := c.inside.depth + 1 } }
+
 mutual
 
 /-- Runs `s`. A statement has no value. -/
@@ -329,9 +371,19 @@ def stmt (c : Cx) : Stmt → Step
     | none => assigns c l.id op target e none
   | .assert l e message => c.asserts l.id e.id (fun to => expr c e (some to)) (message.map fun m => (m.id, expr c m))
   | .if_ l bs last => c.branches l.id (ifs c bs) (match last with | some (.mk _ b) => block c b | none => .stay)
-  | .while_ l e _ | .for_ l _ _ e _ => c.runs e.id (expr c e) ≫ c.unwrittenHere "flow" l.id
+  -- Each test of the condition is a segment of its own, whose temporaries go before the body.
+  | .while_ l e b =>
+    let yes : Way := ⟨e.id, .yes⟩
+    c.loops l.id c.inside.depth (assignedBlock b)
+      (c.region yes (expr c e (some (yes, ⟨l.id, .out⟩))) ≫ block (c.inLoop l.id) b ≫ .leave ⟨l.id, .again⟩)
+  | .for_ l _ _ e _ => c.runs e.id (expr c e) ≫ c.unwrittenHere "flow" l.id
   | .match_ l e _ => c.runs e.id (expr c e) ≫ c.unwrittenHere "patterns" l.id
-  | .break_ l | .continue_ l => c.unwrittenHere "flow" l.id
+  | .break_ l => match c.inside.loop with
+    | some n => .leave ⟨n, .out⟩
+    | none => .report (.refuse .outsideLoop (c.at_ l.id))
+  | .continue_ l => match c.inside.loop with
+    | some n => .leave ⟨n, .again⟩
+    | none => .report (.refuse .outsideLoop (c.at_ l.id))
   | .breakpoint l => c.breaks l.id
   | .pass _ | .skipped _ | .annotation _ => .stay
   | .hole l _ => c.hole l.id
