@@ -1,4 +1,4 @@
-105 files, 3785 calls, 212 made again
+105 files, 5034 calls, 212 made again
 language/accessor_check.pet:20: misplaced at `async`: "set" cannot be async. Move the part that waits into an async function, and start it with ".detach()".
 language/container_check.pet:290: no_member at `get_name`: "signal(int)" has no "get_name".
 language/container_check.pet:299: not_by_name at `"tally"`: The engine finds "tally" by its name only if it is marked @reflect.
