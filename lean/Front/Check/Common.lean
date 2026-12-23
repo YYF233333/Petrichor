@@ -84,14 +84,16 @@ def onRest (self ps : List Ty) (result : Ty) (form : (Γ : List Ty) → Form Γ 
 
 def object : Ty := .cls (.engine Front.Word.Object) []
 
-/-- `x` as a `t`, without a copy. What has no holding, as a `Node`, cannot be lent: seen as an `Object`
-it is a new value, whose holding is of nothing (08 §8.2.1). -/
+/-- `x` as a `t`, without a copy: a borrow of it, `op[view &T](x)`. What has no holding, as a `Node`,
+cannot be lent: seen as an `Object` it is a new value, whose holding is of nothing (08 §8.2.1). -/
 def seenAs {s : Ty} (t : Ty) (loads : Bool) (N : Names) : Row [s] t :=
   let owns := N.owns s
-  { name := `view, lent := [0], loads := owns && loads, part := owns && !loads, op := fun _ r => pure (.view r)
-    pack := if owns then some fun loc es => pure (es.map fun e => .op .borrow [e] loc) else none }
+  { name := `view, lent := [0], loads := owns && loads, part := owns && !loads
+    op := fun _ r => do
+      if !owns then return .view r
+      modifyGet fun w => let (b, tables) := w.tables.type (.borrow r) {}; (.view b, { w with tables }) }
 
-/-- The value, seen as a `t` and only lent, so nothing is copied: `op[view T](op[borrow](x))`.
+/-- The value, seen as a `t` and only lent, so nothing is copied.
 Whoever asks for it knows that its type goes up to `t`. -/
 def lentAs {Γ : List Ty} {s : Ty} (t : Ty) (x : Form Γ s) : Form Γ t :=
   of1 (seenAs t true) x
@@ -350,6 +352,23 @@ def slicePacked (b : Builtin) : List Entry :=
   [onSelf P [int, int] P two,
    onSelf P [int] P (.on (.cons (.arg 0) (.cons (.arg 1) (.cons (of1 (Library.packed_size · P) (.arg 0)) .nil))) two)]
 
+/-- `p.erase(x)` of a packed array, which looks for `x` by `==` (§3.2.4). The engine's own methods would first
+make an item of it, which rounds a number and cuts it (6b1d992, core/variant/variant_call.cpp:2805). -/
+def erasePacked (b e : Builtin) : Entry :=
+  let P : Ty := .builtin b
+  { vars := 2
+    known := fun t => if t = P then some [.builtin e] else none
+    receiver := fun _ => [P]
+    params := fun | [_, s] => [s] | _ => []
+    least := 1
+    result := fun _ => .builtin .bool
+    asks := [.equals 1 0]
+    form := fun
+      | [_, s], 1 => some <|
+        .keep (of3 (Library.packed_find · P s) (.arg 0) (.arg 1) (.int 0)) <|
+        .if_ (of2 (core .ltInt) (.arg 2) (.int 0)) (.bool false) (.seq (of2 (Library.packed_remove · P) (.arg 0) (.arg 2)) (.bool true))
+      | _, _ => none }
+
 /-- `d.merged(e, overwrite)`: `merge` on a copy (§4.5.1). -/
 def merged : Entry where
   vars := 4
@@ -426,6 +445,7 @@ def byHand (self : Ty) (n : NameId) : List Entry :=
     | some e, Front.Word.get => [onSelf (.builtin b) [int] (.builtin e) (indexPacked b e).read]
     | some e, Front.Word.set => setAt (indexPacked b e)
     | some _, Front.Word.slice => slicePacked b
+    | some e, Front.Word.erase => [erasePacked b e]
     | _, _ => []
   | _, _ => []
 

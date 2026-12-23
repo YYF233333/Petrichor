@@ -963,6 +963,14 @@ std::string print(const Program &p_program, const types::TypeTable &p_types, con
 		// request that yields (spec §8.2.3 第 5 条).
 		sigma.add(ops::sigma_row(ops::SigmaRow::Table::STORAGE, uint32_t(ops::find_storage("rt.task_plan") - ops::STORAGES)), "", {});
 	}
+	// A wait on a signal views its source as an Object, whose holding the lowering releases. The
+	// table of this front end (ops.txt) has no row for each type, as library.e has.
+	for (const auto &[order, line] : sigma.requests) {
+		if (line.rfind("request task.wait_signal.", 0) == 0) {
+			sigma.requests.emplace(order - 1, "request value.drop[Object](Object) take [0] yields releases { done() }");
+			break;
+		}
+	}
 	for (const std::string &name : sigma.named) {
 		if (name == "Task") {
 			task = true;
