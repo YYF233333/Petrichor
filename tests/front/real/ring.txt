@@ -28,7 +28,6 @@ breakout/scenes/drops/short/short_drop.pet:5: not_pub at `effect_last_time`: "ef
 breakout/scenes/drops/slow/slow_drop.pet:5: not_pub at `effect_multiplier`: "effect_multiplier" is not pub, so only its own file and classes that extend "Drop_Info" can use it.
 breakout/scenes/enemies/base/enemy.pet:159: not_by_name at `"current_speed"`: The engine finds "current_speed" by its name only if it is marked @reflect.
 breakout/scenes/managers/breakout_manager.pet:107: not_pub at `consumable_info`: "consumable_info" is not pub, so only its own file and classes that extend "Consumable" can use it.
-breakout/scenes/managers/breakout_manager.pet:142: overload at `(init_message["selected_policy"])`: No form of this takes "Variant".
 breakout/scenes/managers/resource_manager.pet:135: not_pub at `drop_percent_level`: "drop_percent_level" is not pub, so only its own file and classes that extend "Drop_Info" can use it.
 breakout/scenes/managers/resource_manager.pet:146: not_pub at `drop_percent_level`: "drop_percent_level" is not pub, so only its own file and classes that extend "Drop_Info" can use it.
 breakout/scenes/managers/resource_manager.pet:156: not_pub at `drop_id`: "drop_id" is not pub, so only its own file and classes that extend "Drop_Info" can use it.

@@ -398,7 +398,7 @@ def written (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Ste
 
 /-- One of the signatures `es` at the type of the receiver, for the arguments `ss`. What the
 types of the receiver leave open, the arguments tell, and then the place of the call. -/
-def candidates (c : Cx) (n : UInt32) (spot : CoreK.Spot) (on : Option Ty) (ss : List Shape) : List Builtin.Entry → Judge St (List Choice.Candidate)
+def candidates (c : Cx) (n : UInt32) (on : Option Ty) (ss : List Shape) : List Builtin.Entry → Judge St (List Choice.Candidate)
   | [] => pure []
   | e :: es => do
     let known := (on.bind e.known).getD []
@@ -427,12 +427,11 @@ def candidates (c : Cx) (n : UInt32) (spot : CoreK.Spot) (on : Option Ty) (ss : 
           let tells := match goal with
             | some t => if Infer.settled t.ty then tells ++ Infer.outward n (e.result opened) t.ty else tells
             | none => tells
-          let ts := known ++ (← Infer.solve c.where_ n [] ss tells known.length count)
-          asks c n spot ts e.asks
-          pure (some ts)
+          pure (some (known ++ (← Infer.solve c.where_ n [] ss tells known.length count)))
         else pure ((Infer.guess tells known.length count).map (known ++ ·))
-    let more ← candidates c n spot on ss es
-    return match types.bind fun ts => (e.form ts ss.length).map fun form => ({ wants := _, gives := _, form, exact := e.exact, own := e.own } : Choice.Candidate) with
+    let more ← candidates c n on ss es
+    return match types.bind fun ts => (e.form ts ss.length).map fun form =>
+        ({ wants := _, gives := _, form, exact := e.exact, own := e.own, types := ts, asks := e.asks } : Choice.Candidate) with
       | some k => k :: more
       | none => more
 
@@ -473,8 +472,10 @@ def choice (c : Cx) (n : UInt32) (on : Option UInt32) (es : Judge St (CoreK.Spot
   let recv ← match on with
     | some on => (some ·.ty) <$> look (.type on)
     | none => pure none
-  let ks ← candidates c n spot recv (ss.drop on.toList.length) es
-  Operator.ready c n ss (← Choice.choose c.where_ n (ofPacked ss (ks.map (·.bare ss))) ss (es.length ≤ 1 || ss matches [.array ..]))
+  let ks ← candidates c n recv (ss.drop on.toList.length) es
+  let k ← Choice.choose c.where_ n (ofPacked ss (ks.map (·.bare ss))) ss (es.length ≤ 1 || ss matches [.array ..])
+  asks c n spot k.types k.asks
+  Operator.ready c n ss k
 
 /-- The call of that signature. -/
 def among (c : Cx) (n : UInt32) (on : Option UInt32) (args : List UInt32) (es : Judge St (CoreK.Spot × List Builtin.Entry)) : Step :=
