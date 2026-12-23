@@ -115,7 +115,7 @@ name, which goes to the same accessor. -/
 
 /-- `x.name` for a property of the type `t`. -/
 def readByName (c : Ty) (name : String) (t : Ty) : Form [c] t :=
-  let got : Form [c] .variant := of2 Library.object_get (asObject c (.arg 0)) (.text name .name)
+  let got : Form [c] .variant := of2 Library.object_get (operandAs object (.arg 0)) (.text name .name)
   match t with
   | .variant => got
   -- `null` is of no type.
@@ -124,7 +124,7 @@ def readByName (c : Ty) (name : String) (t : Ty) : Form [c] t :=
 
 /-- `x.name = v`. -/
 def writeByName (c : Ty) (name : String) (t : Ty) : Form [c, t] .void :=
-  let to (v : Form [c, t] .variant) : Form [c, t] .void := of3 Library.object_set (asObject c (.arg 0)) (.text name .name) v
+  let to (v : Form [c, t] .variant) : Form [c, t] .void := of3 Library.object_set (operandAs object (.arg 0)) (.text name .name) v
   if h : t = .variant then to (h ▸ .arg 1) else to (of1 (Library.variant_of · t) (.arg 1))
 
 /-! ## Methods with what the project says -/

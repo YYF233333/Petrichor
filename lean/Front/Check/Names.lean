@@ -487,6 +487,13 @@ def member (p : Site) (at_ : UInt32) (t : View) (n : NameId) : J σ Thing := do
     match ← membersOf n t with
     | some (some (.host _ m)) => return .host (match t with | .builtin b => .builtin b | _ => default) n m
     | _ => language
+  | .array _ | .dict .. =>
+    if Builtin.hasMethod t.ty n then return .language n
+    -- What the language does not say of them, the engine does of the bare one.
+    let bare : HostRef := .builtin (if t matches .array _ then .bareArray else .bareDict)
+    match ← .fact (.hostMember bare n) with
+    | some (_, .method f) => return .host bare n (.method f)
+    | _ => language
   | t =>
     match ← membersOf n t with
     | some (some m) => m.use p at_ n
@@ -573,7 +580,16 @@ where
       | none =>
         if let .script d := c then
           if let some r ← hidden [d] then .stop r
+        if let some m ← tryForm c then return m
         lacks (some (.cls c (args.map TyN.ty)))
+  /-- `FileAccess.try_open`: a static method of the engine that also says why it gives nothing
+  (§6.2 point 3). The engine has no method of this name, so it comes with the one that is
+  behind it. -/
+  tryForm (c : ClassRef) : J σ (Option Thing) := do
+    let some of := (← .fact (.text n)).dropPrefix? "try_" | return none
+    match ← .fact (.hostMember (.cls c) (← .fact (.name of.toString))) with
+    | some (o, .method f) => return if f.error.isSome then some (.host (.cls (o.getD c)) n (.method f)) else none
+    | _ => return none
   /-- `C.new` is as public as the nearest `_init`, and public without one (§2.4
   point 1). What an engine class or an external script takes, the host says. -/
   create (c : ClassRef) (args : List View) : J σ Thing := do

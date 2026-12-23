@@ -21,10 +21,6 @@ wire::ClassRef script_class(uint32_t p_file) {
 	return wire::ClassRef{ wire::ClassRef::Script{ { p_file, 0 } } };
 }
 
-bool is_script(FileKind p_kind) {
-	return p_kind == FileKind::Script || p_kind == FileKind::GDScript || p_kind == FileKind::CSharp || p_kind == FileKind::OtherScript;
-}
-
 // `p_path` from the folder `p_folder`, which ends with a slash, without `.` and `..`.
 // Empty where it leads out of the project.
 std::string joined(std::string_view p_folder, std::string_view p_path) {
@@ -52,6 +48,24 @@ std::string joined(std::string_view p_folder, std::string_view p_path) {
 }
 
 } // namespace
+
+bool is_script(FileKind p_kind) {
+	return p_kind == FileKind::Script || p_kind == FileKind::GDScript || p_kind == FileKind::CSharp || p_kind == FileKind::OtherScript;
+}
+
+std::optional<uint32_t> find_file(const base::ProjectTables &p_tables, const snapshot::Snapshot &p_snapshot, std::optional<uint32_t> p_within, std::string_view p_path) {
+	if (p_path.substr(0, 6) == "uid://") {
+		const base::FileId file = p_snapshot.uid_path(p_path);
+		return file.is_valid() ? std::optional<uint32_t>(file.index()) : std::nullopt;
+	}
+	std::string_view folder = PROJECT;
+	if (p_within) {
+		const std::string_view from = p_tables.paths.text(p_tables.paths.at(*p_within));
+		folder = from.substr(0, from.rfind('/') + 1);
+	}
+	const base::FileId file = p_tables.paths.find(joined(folder, p_path));
+	return file.is_valid() ? std::optional<uint32_t>(file.index()) : std::nullopt;
+}
 
 struct NameFacts::Data {
 	// What the project gives a name, in the order of the answer. The class of an
@@ -85,17 +99,7 @@ struct NameFacts::Data {
 
 	// The file that a path leads to, or null where it leads to none.
 	std::optional<uint32_t> find(std::optional<uint32_t> p_within, std::string_view p_path) const {
-		if (p_path.substr(0, 6) == "uid://") {
-			const base::FileId file = snapshot->uid_path(p_path);
-			return file.is_valid() ? std::optional<uint32_t>(file.index()) : std::nullopt;
-		}
-		std::string_view folder = PROJECT;
-		if (p_within) {
-			const std::string_view from = tables->paths.text(tables->paths.at(*p_within));
-			folder = from.substr(0, from.rfind('/') + 1);
-		}
-		const base::FileId file = tables->paths.find(joined(folder, p_path));
-		return file.is_valid() ? std::optional<uint32_t>(file.index()) : std::nullopt;
+		return find_file(*tables, *snapshot, p_within, p_path);
 	}
 
 	Answer<wire::Resource> resource_of(uint32_t p_file) const {
@@ -127,7 +131,17 @@ struct NameFacts::Data {
 		if (info->type.empty()) {
 			return wire::Resource{ wire::Resource::Unknown{} };
 		}
-		return wire::Resource{ wire::Resource::Other{ tables->names.intern(info->type).index() } };
+		std::optional<wire::ClassRef> script;
+		if (file->kind == FileKind::TextResource || file->kind == FileKind::BinaryResource) {
+			const Answer<std::optional<wire::ClassRef>> cls = scenes->root(p_file);
+			if (const Missing *missing = std::get_if<Missing>(&cls)) {
+				return *missing;
+			}
+			if (const std::optional<wire::ClassRef> &found = std::get<0>(cls); found && found->if_is<wire::ClassRef::Script>()) {
+				script = found;
+			}
+		}
+		return wire::Resource{ wire::Resource::Other{ tables->names.intern(info->type).index(), script } };
 	}
 
 	uint64_t since_file(uint32_t p_file) const {

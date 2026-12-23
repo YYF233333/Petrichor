@@ -127,6 +127,8 @@ structure Candidate where
   wants : List Ty
   gives : Ty
   form  : Form wants gives
+  /-- `Entry.exact` -/
+  exact : Bool := false
 
 /-- The candidate for the operands `ss`, where a bare container goes to a parameter that is one of
 Variants: a borrow of it is seen as that. No conversion does this (§3.1.1), so only an operation
@@ -195,6 +197,8 @@ what it is, beats all others, so no question is asked for it. -/
 def choose (w : Where) (n : UInt32) (cs : List Candidate) (ss : List Shape) : Judge St Candidate := do
   let types := ss.mapM fun | .val _ t _ => some t.ty | _ => none
   if let some ts := types then if let some c := cs.find? (·.wants = ts) then return c
+  -- `null` has no other type than the one that its place wants.
+  let cs := if ss matches [.none _] then cs else cs.filter (!·.exact)
   let cs ← match distinct cs [] with
     | [c] => pure [c]
     | cs => possible w.Δ ss cs
