@@ -2,6 +2,7 @@
 
 #include "adapter/crossing.h"
 #include "adapter/runtime.h"
+#include "adapter/statics.h"
 #include "exec/widths.gen.h"
 #include "library/bind.h"
 #include "library/hold.h"
@@ -204,7 +205,7 @@ bool GodotFacts::derives(std::string_view p_class, std::string_view p_base) cons
 }
 
 bool GodotFacts::binds(const std::string &p_name) const {
-	return library::has_row(p_name) || is_engine_row(p_name);
+	return library::has_row(p_name) || is_engine_row(p_name) || is_static_row(p_name);
 }
 
 namespace {

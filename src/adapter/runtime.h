@@ -1,5 +1,6 @@
 #pragma once
 
+#include "adapter/classes.h"
 #include "adapter/text.h"
 #include "exec/exec.h"
 
@@ -82,6 +83,9 @@ public:
 	// arguments in turn. A ProgramError is reported here and gives null with
 	// CALL_OK (spec §4.1.3).
 	godot::Variant call(const exec::Image &p_image, uint32_t p_entry, const PetInstance &p_self, const godot::Variant **p_args, int p_count, GDExtensionCallError &r_error);
+	// Runs C.class.static, which sets the static variables of a class, in a
+	// sync(I) of its own (spec §5.2.2 第 1 点). 0, or its Fault.
+	exec::Slot run_static(exec::Thread &p_thread, const exec::Image &p_image, uint32_t p_entry);
 	// The binding ends and its root(b) closes: the tasks it owns or runs a
 	// method of stop with OWNER_FREED (spec §5.3.3).
 	void close_root(uint64_t p_binding);
@@ -114,6 +118,10 @@ public:
 	void clear();
 
 private:
+	struct ObjectSite {
+		const exec::Image *image;
+		const ScriptClass *cls;
+	};
 	struct WaitSite {
 		godot::StringName signal;
 		uint32_t waiting;
@@ -138,6 +146,7 @@ private:
 	};
 
 	std::mutex mutex; // Over the bindings, the waits and the task list, which other threads reach.
+	std::deque<ObjectSite> object_sites;
 	std::deque<WaitSite> wait_sites;
 	std::deque<StartSite> start_sites;
 	std::vector<Wait> waits;
@@ -154,7 +163,7 @@ private:
 	std::shared_ptr<TaskRecord> find(TaskRecord *p_task);
 
 	static uint32_t fail(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
-	static uint32_t object_new(exec::Thread &p_thread, void *p_image, const exec::Slot *p_args, exec::Slot *r_payload);
+	static uint32_t object_new(exec::Thread &p_thread, void *p_site, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t wait_signal(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t task_start(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t task_detach(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);

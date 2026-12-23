@@ -53,6 +53,7 @@ engine.singleton.Name src/adapter
 engine.new.Node src/adapter
 engine.try.Class.method src/adapter
 engine.free src/adapter
+rt.ensure_class src/adapter
 task.start.script.C.func.f src/adapter
 task.wait src/adapter
 task.detach src/adapter
@@ -91,7 +92,6 @@ task.of
 task.delay
 task.all
 task.any
-rt.ensure_class
 resource.preloaded
 resource.load
 scene.instantiate

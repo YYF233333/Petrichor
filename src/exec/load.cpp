@@ -639,7 +639,7 @@ public:
 			case Lit::PATH: {
 				const Str text = lit.kind() == Lit::STR ? lit.as<Lit::Str>().text : (lit.kind() == Lit::NAME ? lit.as<Lit::Name>().text : lit.as<Lit::Path>().text);
 				auto [it, added] = texts.try_emplace({ lit.kind(), text }, 0);
-				if (added && !host.make_text(lit.kind(), s(text), image.texts.emplace_back(), it->second)) {
+				if (added && !host.make_text(lit.kind(), s(text), image.kept.emplace_back(), it->second)) {
 					return fail(LoadError::UNSUPPORTED, s(e.name) + ": the host has no value for a text literal");
 				}
 				value = it->second;
