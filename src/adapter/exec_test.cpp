@@ -116,6 +116,8 @@ PackedByteArray PetExecTest::admit_core_e(const PackedByteArray &p_text) {
 	if (petrichor::admit_core_e(p_text.ptr(), size_t(p_text.size()), artifact, why)) {
 		out.resize(int64_t(artifact.size()));
 		std::memcpy(out.ptrw(), artifact.data(), artifact.size());
+	} else {
+		UtilityFunctions::push_error(godot_string(why));
 	}
 	return out;
 }

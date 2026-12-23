@@ -644,24 +644,33 @@ bool arguments(const exec::Image &p_image, uint32_t p_entry, const PetInstance &
 		r_error.expected = int32_t(params.size() - 2);
 		return false;
 	}
-	std::vector<size_t> starts;
+	// Where the values begin that the entry gets with a hold of its own, and lets
+	// go: the receiver, unless the entry only borrows it, and the arguments.
+	std::vector<std::pair<size_t, const exec::TypeRecord *>> given;
+	if (const exec::TypeRecord &self = p_image.record(params[1].second); self.holds) {
+		if (!library::hold_object(p_self.id)) {
+			r_error.error = GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL;
+			return false;
+		}
+		given.emplace_back(2, &self);
+	}
 	for (int i = 0; i < p_count; i++) {
 		const k::TyId type = params[size_t(i) + 2].second;
-		starts.push_back(r_slots.size());
+		const size_t start = r_slots.size();
 		if (!Runtime::to_slots(p_image, type, *p_args[i], r_slots)) {
 			const Crossing *c = find_crossing(p_image.record(type));
 			r_error.error = GDEXTENSION_CALL_ERROR_INVALID_ARGUMENT;
 			r_error.argument = i;
 			r_error.expected = c ? c->type : Variant::NIL;
 			// The entry does not run, so nobody else lets the ones before it go.
-			for (int j = 0; j < i; j++) {
-				const exec::TypeRecord &before = p_image.record(params[size_t(j) + 2].second);
-				if (before.drop) {
-					before.drop(before, r_slots.data() + starts[size_t(j)]);
+			for (const auto &[at, held] : given) {
+				if (held->drop) {
+					held->drop(*held, r_slots.data() + at);
 				}
 			}
 			return false;
 		}
+		given.emplace_back(start, &p_image.record(type));
 	}
 	return true;
 }
