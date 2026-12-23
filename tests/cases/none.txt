@@ -70,7 +70,6 @@
 6.3.2.2c2 says in which form the engine is given the list
 6.3.2.2c3 says in which form the engine is given the list
 6.3.3d 5.3.5.2c and 5.3.5.1c have the cases
-6.4.1 the cases for its points and its table show it
 6.4.1a the cases for 3.6.1d and 6.4.1 show it
 6.4.1e the cases for 6.4.1f to 6.4.1i show it
 6.5.2 its items have the cases
