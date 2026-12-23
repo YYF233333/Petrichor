@@ -138,9 +138,26 @@ TEST_CASE("A method is one function for each receiver, which it names and does n
 	CHECK(released.empty());
 }
 
-TEST_CASE("A program whose function values the executor cannot call is refused by the row") {
+TEST_CASE("A call through a slot enters what the class has in it") {
 	FunctionHost host;
 	LoadError error;
+	const std::shared_ptr<const Image> image = load_functions("exec/k/functions/slot.k", host, error);
+	REQUIRE_MESSAGE(bool(image), error.detail);
+	const Slot args[] = { 0, 0, 90, 3, 5 };
+	const Outcome out = run_sync(this_thread(), *image, uint32_t(image->find_entry("call")), args);
+	CHECK(out.status == Outcome::DONE);
+	CHECK(out.values == std::vector<Slot>{ 105 });
+}
+
+TEST_CASE("A program that calls what the executor cannot enter is refused by the row") {
+	FunctionHost host;
+	LoadError error;
+	CHECK(!load_functions("exec/k/functions/slot-form.k", host, error));
+	CHECK(error.kind == LoadError::UNSUPPORTED);
+	CHECK(error.detail == "call: a call to script.A.self.plus, as script.A.func.plus takes its values in another form");
+	CHECK(!load_functions("exec/k/functions/slot-two.k", host, error));
+	CHECK(error.kind == LoadError::UNSUPPORTED);
+	CHECK(error.detail == "call: a call to script.A.self.plus: several classes of the program have an entry in the slot script.A.self.plus");
 	CHECK(!load_functions("exec/k/functions/no-impl.k", host, error));
 	CHECK(error.kind == LoadError::UNSUPPORTED);
 	CHECK(error.detail.find("no class of the program has an entry in the slot script.A.self.plus") != std::string::npos);

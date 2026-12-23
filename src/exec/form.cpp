@@ -144,12 +144,15 @@ public:
 		}
 	}
 
-	// CoreK.Program.classHolds: a reference of the class carries a holding.
-	// One for Object speaks for Object alone.
+	// CoreK.Program.classHolds: a reference of the class carries a holding. One
+	// of Object always does, as its object may be of any class.
 	bool class_holds(const std::string &p_name) const {
+		if (p_name == "Object") {
+			return true;
+		}
 		std::string at = p_name;
 		for (size_t i = 0; i <= p.type_decls.size(); i++) { // The bases of an admitted program end.
-			if (at == "RefCounted" || (released.count(at) && (at == p_name || at != "Object"))) {
+			if (at == "RefCounted" || (released.count(at) && at != "Object")) {
 				return true;
 			}
 			const auto d = decls.find(at);

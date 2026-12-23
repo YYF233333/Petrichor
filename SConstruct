@@ -544,6 +544,13 @@ def fixture_stem(k):
     return exec_gen_dir + "fixtures/" + k[len("tests/") : -len(".k")].replace("/", "-")
 
 
+def run_on_files(lake, program, args):
+    """Runs a program of lean/ on all of them, some at a time: Windows takes a command line of
+    32767 characters at most."""
+    for i in range(0, len(args), 50):
+        subprocess.run([lake, "exe", program, *args[i : i + 50]], cwd="lean", check=True, capture_output=True, encoding="utf-8")
+
+
 def encode_fixtures(target, source, env):
     lake = shutil.which("lake")
     if not lake:
@@ -558,7 +565,7 @@ def encode_fixtures(target, source, env):
     args = [f"{os.path.abspath(p)}={stem}" for p, stem in zip(programs, stems)]
     try:
         subprocess.run([lake, "-q", "build", "KArtifact", "k-artifact"], cwd="lean", check=True, capture_output=True, encoding="utf-8")
-        subprocess.run([lake, "exe", "k-artifact", *args], cwd="lean", check=True, capture_output=True, encoding="utf-8")
+        run_on_files(lake, "k-artifact", args)
         subprocess.run([lake, "-q", "build", "corek-trace"], cwd="lean", check=True, capture_output=True, encoding="utf-8")
         traced = subprocess.run([lake, "exe", "corek-trace", "--print", os.path.abspath(str(source[0])), os.path.abspath("tests")], cwd="lean", check=True, capture_output=True, encoding="utf-8").stdout
         stale = stale_lowerings(lake)
@@ -575,7 +582,7 @@ def encode_fixtures(target, source, env):
     lowered = [(e, os.path.abspath(fixture_stem(k))) for e, k in lowered_programs()]
     try:
         subprocess.run([lake, "-q", "build", "admit"], cwd="lean", check=True, capture_output=True, encoding="utf-8")
-        subprocess.run([lake, "exe", "admit", *(f"{os.path.abspath(e)}={stem}.petk" for e, stem in lowered)], cwd="lean", check=True, capture_output=True, encoding="utf-8")
+        run_on_files(lake, "admit", [f"{os.path.abspath(e)}={stem}.petk" for e, stem in lowered])
     except subprocess.CalledProcessError as error:
         print(f"{' '.join(error.cmd[:4])} failed:\n{error.stdout}{error.stderr}")
         return 1
