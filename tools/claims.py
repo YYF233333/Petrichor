@@ -8,8 +8,9 @@ follow in the order of the text, so that no part of a clause is without a
 reason. Lean checks the rest: that every clause is there, for the text as it
 is, and that what a claim names is a theorem, a choice or an answer of Godot.
 
-Prints a table of the claims by section and kind. `--list` prints the claims of
-a kind with their text, and `--clause` those of one clause. Exits with 1 if a
+Prints a table of the claims by section and kind, and how many of them say that
+GDScript does otherwise (`unlike`). `--list` prints the claims of a kind, or
+those `unlike`, with their text, and `--clause` those of one clause. Exits with 1 if a
 claim does not stand in its clause.
 """
 
@@ -24,6 +25,7 @@ sys.path.insert(0, str(ROOT / "tests" / "cases"))
 import index  # noqa: E402
 
 SECTIONS = re.findall(r'"([^"]+)"', re.search(r"^#audit (.*)", (ROOT / "lean" / "Basis.lean").read_text(encoding="utf-8"), re.M)[1])
+UNLIKE = "unlike"
 KINDS = ["fact", "follows", "choice", "worded", "principle", "assumed", "unreasoned", "contradicts", "names"]
 TEXT = r'"(?:\\.|[^"\\])*"'
 
@@ -63,19 +65,20 @@ def main(arguments):
     wanted, one = [b for a, b in zip(arguments, arguments[1:]) if a == "--list"], [b for a, b in zip(arguments, arguments[1:]) if a == "--clause"]
     for address, found in parts.items():
         for text, kind, named, said in found:
-            if kind in wanted or address in one:
+            if kind in wanted or address in one or (UNLIKE in wanted and UNLIKE in named):
                 print(f"{address} [{kind} {' '.join(named)}] {text}\n" + "".join(f"    {s}\n" for s in said))
     if not wanted and not one:
         rows = collections.defaultdict(collections.Counter)
         for address, found in parts.items():
             rows[section(address)]["clauses"] += 1
-            for _, kind, *_ in found:
+            for _, kind, named, _ in found:
                 rows[section(address)][kind] += 1
+                rows[section(address)][UNLIKE] += UNLIKE in named
         shown = [s for s in SECTIONS if s in rows]
         rows["all"] = sum((rows[s] for s in shown), collections.Counter())
-        print("section  clauses  claims  " + "  ".join(KINDS))
+        print("section  clauses  claims  " + "  ".join([*KINDS, UNLIKE]))
         for s in [*shown, "all"]:
-            print(f"{s:7}  {rows[s]['clauses']:7}  {sum(rows[s][k] for k in KINDS):6}  " + "  ".join(f"{rows[s][k]:{len(k)}}" for k in KINDS))
+            print(f"{s:7}  {rows[s]['clauses']:7}  {sum(rows[s][k] for k in KINDS):6}  " + "  ".join(f"{rows[s][k]:{len(k)}}" for k in [*KINDS, UNLIKE]))
         print("\n".join(wrong) or "each claim stands in its clause")
     return bool(wrong)
 

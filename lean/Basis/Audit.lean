@@ -24,20 +24,6 @@ def reasonNames : Reason → Array Name
   | .follows ts _ => ts
   | _ => #[]
 
-/-- Whether a theorem speaks of something that might not be there: it has a hypothesis that is no answer of the engine, or a variable
-of a type that is not known to have a value. -/
-def asksFor (type : Expr) : MetaM (List MessageData) := do
-  let (_, others) ← premisesOf type
-  let bare ← forallTelescope type fun xs _ => do
-    let mut bare := #[]
-    for x in xs do
-      let t ← inferType x
-      unless ← isProp t do
-        let some _ ← try synthInstance? (← mkAppM ``Nonempty #[t]) catch _ => pure none
-          | bare := bare.push (← addMessageContextFull m!"{x} : {t}")
-    return bare
-  return (others ++ bare).toList
-
 /-- `#audit "2.6" "3.1"`: every clause of these sections has its reasons, for the text as it is; no axiom but Lean's three stands in
 this library or in what it speaks of; every premise is one that `asked` or `suppose` made and stands in the model; and what a theorem
 asks for beside can be met. -/
@@ -76,8 +62,9 @@ elab "#audit " parts:str* : command => do
   -- What a theorem asks for.
   let shown := mets.getState env
   for t in theorems do
-    let others ← liftTermElabM (do asksFor (← getConstInfo t).type)
-    unless others.isEmpty || shown.any (·.theorem_ == t) do wrong := wrong.push m!"no example meets what {t} asks for: {others}"
+    let asks ← liftTermElabM (do asksOf (← getConstInfo t).type)
+    unless asks.byHand.isEmpty do wrong := wrong.push m!"{t} assumes something of the engine that nobody asked: {asks.byHand.toList}"
+    unless asks.others.isEmpty || shown.any (·.theorem_ == t) do wrong := wrong.push m!"no example meets what {t} asks for: {asks.others.toList}"
   -- The modules.
   for path in ← System.FilePath.walkDir "Basis" do
     if path.extension == some "lean" then

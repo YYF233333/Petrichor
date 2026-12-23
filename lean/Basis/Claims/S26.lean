@@ -13,8 +13,8 @@ clause "2.6.1a" "bba3ea551175"
 
 clause "2.6.1b" "c7a86da6813e"
 | "**宿主通用域**" : fact IntoVariant
-| "不具备任意成员点号访问" : principle "3" "a Variant may hold a value without the member; GDScript takes `v.anything` (VariantMember)"
-| "或隐式拆箱能力" : follows no_value_need from "3"
+| "不具备任意成员点号访问" : unreasoned "principle 3 forbids to promise what `v.anything` gives, and not to look for it when the program runs, as GDScript does. `func f(v: Variant) -> Variant: return v.anything`" unlike VariantMember
+| "或隐式拆箱能力" : follows no_value_need from "3" unlike OutOfVariant
 
 clause "2.6.1c" "0fa00dddc060"
 | "**原生标量与数学值**" : fact Takes
@@ -25,7 +25,7 @@ clause "2.6.1c" "0fa00dddc060"
 clause "2.6.1d" "939f7500df9f"
 | "**对象与场景引用**" : fact BelowBase DefaultBase
 | "接口、" : principle "1.4" "interfaces are among what the community asked for"
-| "`PackedScene[T]`（" : principle "4.13" "README, scope item 4: what a scene makes is checked"
+| "`PackedScene[T]`（" : unreasoned "README, scope item 4, asks that what a scene makes is checked; the check could stand at `instantiate` as well. `@export var enemy: PackedScene[Enemy]`"
 | "`T` 为非可空" : fact SceneMakesNode SceneRoot
 | "及裸 `PackedScene`" : fact SceneIsResource
 | "弱引用通过" : fact WeakRefs
@@ -33,7 +33,7 @@ clause "2.6.1d" "939f7500df9f"
 clause "2.6.1e" "64ce0917e210"
 | "**用户复合值**" : principle "4.13" "README, scope items 3 and 4: value semantics, and structs that are exported"
 | "无载荷 `enum`" : fact EnumNumbers
-| "带载荷 `enum`" : principle "7.221" "named there among the types of the language; no principle says why it is one"
+| "带载荷 `enum`" : unreasoned "7.221 names it among the types and says not why it is one. `enum Shape { Dot, Circle(r: float) }`"
 
 clause "2.6.1f" "27cc9c988370"
 | "**内建代数类型**" : names
@@ -42,11 +42,11 @@ clause "2.6.1f1" "85b397aedf5d"
 | "可空类型 `T?`" : principle "7.111" "said there, with any number of layers"
 
 clause "2.6.1f2" "bafaaa585581"
-| "结果类型 `Result" : principle "7.221" "named there among the types of the language; no principle says why it is one"
+| "结果类型 `Result" : unreasoned "7.221 names it among the types and says not why it is one. `func f() -> Result[int, String]`"
 
 clause "2.6.1f3" "13e370ca8935"
-| "任务终局 `Settled" : principle "7.41" "a task has an end that its owner can look at"
-| "［当 `R = void`" : principle "4.22" "nothing is left to write where a task ends with no value"
+| "任务终局 `Settled" : unreasoned "7.41 gives a task an end, and not a type for it. A `Result` with the reason as its error would do. `match await t.settled():`"
+| "［当 `R = void`" : worded "`Finished()` with empty parentheses" "match await t.settled():\n\tFinished: pass\n\tCancelled(var why): pass"
 
 clause "2.6.1f4" "09d3070fc55d"
 | "内建错误与原因" : worded "`ConversionError` with the path of the bad part as a field of its own" "match int.try_from(v):\n\tErr(var e): print(e.message)"
@@ -57,7 +57,7 @@ clause "2.6.1g" "a28996159744"
 
 clause "2.6.1g1" "15edc07658de"
 | "参数化语言容器" : fact ArrayFixed DictFixed
-| "其中语言字典" : principle "7.21" "a container that is a key is frozen, which the engine's dictionary does not do"
+| "其中语言字典" : names
 
 clause "2.6.1g2" "439c89b5dae2"
 | "裸原生容器视图" : fact Takes ArrayShared
@@ -67,10 +67,10 @@ clause "2.6.1g3" "80290a52edd2"
 | "紧凑数组" : fact Takes
 
 clause "2.6.1h" "a305b4ea607a"
-| "**可调用、信号与并发句柄**" : principle "3" "a bare Callable promises nothing of its arguments, so a call that is checked needs the signature"
-| "有签名的信号类型、" : principle "3" "the same for what a signal brings"
+| "**可调用、信号与并发句柄**" : unreasoned "a bare Callable promises nothing of its arguments. That a call through a value has to be checked before the program runs is what makes this type needed, and no principle says it. `func f(cb: func(int) -> String)`"
+| "有签名的信号类型、" : unreasoned "the same for what a signal brings. `hit.connect(func(n: int): pass)`"
 | "多参信号等待产生的只读记录类型" : unreasoned "why a record and no struct or array. `var got := await pair` for `signal pair(a: int, b: String)`"
-| "协程任务句柄" : principle "7.41" "a task has an owner, so there is something to own"
+| "协程任务句柄" : principle "7.42" "`t.detach()` stands there, so there is a `t`"
 | "有签名的信号类型可从" : worded "a spelling `signal(int)` for the type" "func f(s: signal(int)) -> void: pass"
 | "裸 `Signal` 不提供" : principle "3" "nothing says which signature it has"
 
@@ -100,7 +100,7 @@ clause "2.6.2.2a" "ae42f2658c87"
 | "（含省略时的默认基类）" : fact DefaultBase
 | "类的 `implements` 声明" : principle "1.4" "what an interface is for"
 | "核验同组声明的履约" : principle "3.33" "declarations that rest on each other are solved together"
-| "全部履约要求都须通过" : principle "3.34" "tried as often as needed, taken in once"
+| "全部履约要求都须通过" : principle "3.35" "looking for facts does not change what is there, so no edge is dropped"
 
 clause "2.6.2.2b" "c658de804928"
 | "任何接口 `I ≤ Object`" : worded "an interface that a struct can meet too, which is then below nothing" "interface I: pass\nfunc f(i: I) -> Object:\n\treturn i"
@@ -181,7 +181,7 @@ clause "2.6.3.3" "5048e79c40d7"
 clause "2.6.3.3a" "35fb946be218"
 | "`super` 仅允许" : fact SuperBySource SuperInLambda
 | "静态上下文与" : contradicts "principle 4.231: GDScript takes `super.m()` in a static function (SuperInStatic). It goes with the static functions of 2.6.3.2a: where none may have the name of one above, `super` has nothing to tell apart. `class D extends C: static func n(): return super.m()`"
-| "`struct` 方法内禁用" : principle "4.22" "a struct has no base"
+| "`struct` 方法内禁用" : principle "4.21" "a struct has no base, so there is nothing that it could mean"
 | "且**禁止将 `super`" : fact SuperNoValue SuperNoField
 
 clause "2.6.3.3b" "5ed4d0422a2a"
@@ -205,7 +205,7 @@ clause "2.6.3.4b" "7d0daa9d72ba"
 | "`@readonly var x: T`" : follows property_derived from "3" "4.22"
 | "可写 `var x: T`" : follows property_derived from "3" "4.22"
 | "脚本声明的属性读写同型" : follows property_derived from "3"
-| "引擎属性的读写类型" : principle "7.21" "whether an object may be missing is settled for the getter and the setter apart (06 §6.2.2). By kind of value no property of 4.8 differs, counted over ClassDB on 12-23"
+| "引擎属性的读写类型" : names
 
 clause "2.6.3.4c" "756af3c8ab50"
 | "`signal s(...)`" : follows property_derived signal_fixed from "3"

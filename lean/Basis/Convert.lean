@@ -264,6 +264,9 @@ theorem no_layer_less : {m n : Nat} → m < n → ¬ ∃ f : Opt n Empty → Opt
   | 0, _ + 1, _ => fun ⟨f, _⟩ => (f none).elim
   | _ + 1, _ + 1, l => fun ⟨f, h⟩ => no_layer_less (Nat.lt_of_succ_lt_succ l) (less_apart f h)
 
+theorem less_met : ¬ ∃ f : Opt 2 Empty → Opt 1 Empty, Apart f := no_layer_less (by decide)
+met no_layer_less by less_met
+
 /-- The text's condition on layers (03 §3.1.1 item 3), for two types whose own layers are known: no layer is lost, and
 what is inside converts. -/
 theorem layers_iff {H : Hier} {Δ : Env} {o : Origin} {s t : Ty} (hs : ∀ u, s ≠ .option u) (ht : ∀ u, t ≠ .option u)
@@ -455,6 +458,9 @@ met nullable_crosses by nullable_met
 theorem variant_does_not (nil : V) : ¬ Apart (crosses nil (id : V → V)) :=
   fun h => (nullable_crosses nil id fun _ _ => id).mp h nil rfl
 
+theorem variant_met : ¬ Apart (crosses 0 (id : Nat → Nat)) := variant_does_not 0
+met variant_does_not by variant_met
+
 def stays (form : T → V) : Option T → Option V := Option.map form
 def pressed (nil : V) (form : T → V) : Option T → Option V := fun o => some (crosses nil form o)
 
@@ -486,6 +492,31 @@ theorem open_needs_the_type_too (nil : V) (form : T → V) (w : ∀ X : Type, (X
   fun b => nomatch (atNullable.symm.trans (b _ _ _)).trans atVariant
 
 end
+
+/-! An assignment that goes by the type put in, as the text asks for: here `Nat` is the `Variant`, 0 its `NIL`, and `Option Unit` the
+type that is nullable by itself. -/
+
+theorem nullable_apart : Nat ≠ Option Unit := fun h => by
+  have few : ∀ a b c : Option Unit, a = b ∨ b = c ∨ a = c := by
+    intro a b c; cases a <;> cases b <;> cases c <;> simp
+  rw [← h] at few
+  exact absurd (few 0 1 2) (by decide)
+
+open Classical in
+noncomputable def byType (X : Type) (form : X → Nat) (x : X) : Option Nat :=
+  if h : X = Option Unit then (cast h x).map fun _ => 1 else some (form x)
+
+open Classical in
+noncomputable def byTypeInside (X : Type) (form : X → Nat) (o : Option X) : Option (Option Nat) :=
+  if h : X = Option Unit then (cast (congrArg Option h) o).map (·.map fun _ => 1) else some (o.map form)
+
+theorem open_met : ¬ Blind byType :=
+  open_needs_the_type 0 (fun _ : Unit => 1) byType (by simp [byType]) (by simp [byType, nullable_apart])
+met open_needs_the_type by open_met
+
+theorem open_met_too : ¬ ∀ (X : Type) (f : X → Nat) (o : Option X), byTypeInside X f o = byTypeInside Nat id (o.map f) :=
+  open_needs_the_type_too 0 (fun _ : Unit => 1) byTypeInside (by simp [byTypeInside]) (by simp [byTypeInside, nullable_apart])
+met open_needs_the_type_too by open_met_too
 
 /-- An open `X?` goes to more layers of `Variant` and not to as many: `X` may bring a layer (03 §3.1.1 item 3). Every
 instance of what is allowed is allowed too, by `Types.Conv.subst`. -/

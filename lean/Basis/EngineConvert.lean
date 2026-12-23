@@ -31,6 +31,7 @@ asked IntToArray : "static func g(n: int) -> Array: return n\n" => "refused"
 asked IntOf : "static func f(): return [int(1.9), int(-1.9), int(\"abc\"), int(\"1e3\"), float(\"1e3\"), int(\"12\"), int(true)]\n" => "[1, -1, 0, 13, 1000.0, 12, 1]"
 /-- GDScript gives a number for what is none. -/
 asked IntOfNone : "static func f(): return [int(1e30), int(NAN), int(INF)]\n" => "[-9223372036854775808, -9223372036854775808, -9223372036854775808]"
+asked PackedInVariant : "static func f():\n\tvar p := PackedInt32Array([1])\n\tvar v: Variant = p\n\tv.append(2)\n\treturn [typeof(v) == TYPE_PACKED_INT32_ARRAY, p.size()]\n" => "[true, 2]"
 asked ClassNotCalled : "static func g(n: Object): return Node(n)\n" => "refused"
 asked EnumNotCalled : "enum E { A }\nstatic func f(): return E(0)\n" => "refused"
 asked IntOfVariant : "static func f():\n\tvar v: Variant = 3.0\n\tvar w: Variant = \"12\"\n\treturn [int(v), int(w)]\n" => "[3, 12]"
@@ -49,6 +50,9 @@ asked IsNeverValue : "static func g(x: int): return x is String\n" => "refused"
 asked IsNeverNumber : "static func g(x: int): return x is float\n" => "refused"
 asked IsNeverClass : "static func g(n: Node2D): return n is Control\n" => "refused"
 asked AsNeverClass : "static func g(n: Node2D): return n as Control\n" => "refused"
+asked NumberAsEnum : "enum E { A, B = 5 }\nstatic func g(n: int) -> E: return n as E\nstatic func f(): return g(3)\n" => "3"
+/-- And it makes an array of a packed one. -/
+asked AsCopies : "static func f():\n\tvar p := PackedInt32Array([1])\n\tvar a: Variant = p as Array\n\ta.append(2)\n\treturn [typeof(a) == TYPE_ARRAY, p.size()]\n" => "[true, 1]"
 /-- `as` converts a number in GDScript. -/
 asked AsConverts : "static func f(): return [1.9 as int, 1 as float]\n" => "[1, 1.0]"
 asked IsByClass : "static func f():\n\tvar n := Node2D.new()\n\tvar o: Node = n\n\tvar r := [o is Node2D, o is Sprite2D, (o as Sprite2D) == null, (o as Node2D) == n]\n\tn.free()\n\treturn r\n" => "[true, false, true, true]"

@@ -91,4 +91,11 @@ elab "together " id:ident : command => liftTermElabM do
 -- **The premises can hold together.**
 together premises_together
 
+/-! Examples of theorems about the engine, which take the engine from here. -/
+
+theorem table_met : Types.Widens SpecAudit.H (.builtin .bool) (.builtin .int) ↔ Rule answer
+    (fun p => (rounds Model.Takes Model.Loses).taken p || (tidies Model.Takes Model.Loses).taken p) .bool .int :=
+  table_derived Model.Takes Model.Loses Model.Copies Model.BoolKept Model.Kept (by decide)
+met table_derived by table_met
+
 end Basis

@@ -58,9 +58,11 @@ A claim is named by the words that it starts with and goes to the start of the n
 | `worded "the other rule" "program"` | a choice whose other candidate stands in words |
 | `unreasoned "program and what is missing"` | nobody has found a reason |
 | `contradicts "what, and a program"` | it goes against a principle, a fact or another clause |
-| `names` | a heading |
+| `names` | a heading, or a pointer to the clause that has the claim |
 
-The reasons in words are what a person vouches for. Use one only where nothing better can be had, and do not look for a clever one: `unreasoned` is a result.
+Behind any reason, `unlike P…` names answers that show that GDScript does otherwise. By 4.231 such a claim needs a principle or a choice.
+
+The reasons in words are what a person vouches for. Use one only where nothing better can be had. `principle` is for what the principle asks for, so that the opposite would go against it. Where it only names the thing, write `unreasoned`: that is a result, and no reason has to be found for it.
 
 ## Write a choice
 
@@ -79,7 +81,7 @@ def rounds : Choice Pair Bool Meets where
 
 ## Give an example
 
-A theorem with hypotheses says nothing if they cannot hold. `met T by e` proves that they can and makes the theorem `T.can_be_met`: `e` applies `T` to values for which they hold, or proves the statement itself. The build asks for it for every theorem that a claim names, unless all it asks for are answers of Godot, which the model gives.
+A theorem with hypotheses says nothing if they cannot hold. `met T by e` proves that they can and makes the theorem `T.can_be_met`: `e` applies `T` to values for which they hold, or proves the statement itself. The build asks for it for every theorem that a claim names, unless all it asks for are answers of Godot, which the model gives. The example of a theorem about the engine takes `answer`, the engine of `Model.lean`, and no other.
 
 ## What the build refuses
 
@@ -87,6 +89,7 @@ A theorem with hypotheses says nothing if they cannot hold. `met T by e` proves 
 - a question without an answer, or with another one, and a premise that is not in the model;
 - a clause without reasons, with reasons for another text, or that the spec does not have;
 - a claim that names something of another kind, or a principle that is not there;
+- a theorem or a choice that assumes something of the engine which nobody asked, also inside a definition or a field;
 - a theorem without an example, an example that assumes what it should show, and a choice whose rules give the same;
 - a module that `lean/Basis.lean` does not import.
 
@@ -96,6 +99,7 @@ A theorem with hypotheses says nothing if they cannot hold. `met T by e` proves 
 
 - that a theorem does not say what the words of the claim say, or a claim is cut so that it hides one;
 - that a script does not ask what the claim says, or is refused for another reason. What Godot printed stands behind each answer for this;
+- an assumption inside of what a theorem concludes, such as `P gives` where `P` is defined as `A → B`;
 - that an example stands for a rule that has more cases;
 - that `taken` is not the rule of the spec, unless a theorem says so, and that `source` writes down another program;
 - that a law in a hypothesis, such as those of `World` in `Upcast.lean`, does not hold of the language. The example shows that something meets it, and not that the language does;
