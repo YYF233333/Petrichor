@@ -20,6 +20,8 @@ request task.start.script.Peer.child(Ctx, script.Peer) borrow [1] yields { start
 request task.start.script.Peer.linger(Ctx, script.Peer) borrow [1] yields { started(Task[()]) failed(Fault) fault }
 request task.detach(Task, script.Peer) borrow [0, 1] { done() failed(Fault) fault }
 request task.release(Task) take [0] yields releases { done() }
+request value.copy[Object](Object) borrow [0] { done(Object) failed(Fault) fault }
+request value.drop[Object](Object) take [0] yields releases { done() }
 request task.wait_signal.Node.ready(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }
 request task.wait_signal.Resource.changed(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }
 request engine.call.Object.notification(Object, int, bool) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }
@@ -37,7 +39,7 @@ contract script.Peer.child(Ctx, script.Peer) -> () ctx run final { ok fault stop
 contract script.Peer.linger(Ctx, script.Peer) -> () ctx run final { ok fault stop }
 contract script.Peer.start_linger(Ctx, script.Peer, Object, script.Peer) -> () delta 1 { ok fault stop }
 contract script.Peer.extends.start_linger(Ctx, script.Peer, Object, script.Peer) -> () ctx sync final { ok fault }
-contract script.Peer.dive(Ctx, script.Peer, int, Object) -> () delta 1 { ok fault stop }
+contract script.Peer.dive(Ctx, script.Peer, int, &Object) -> () delta 1 { ok fault stop }
 contract script.Peer.extends.dive(Ctx, script.Peer, int, Object) -> () ctx sync final { ok fault }
 
 script.Peer.var.n(ctx: Ctx, self: script.Peer) -> (int) {
@@ -77,7 +79,7 @@ script.Peer.extends.ping(ctx: Ctx, self: script.Peer, pinger: Object, other: Obj
 
 script.Peer.watch(ctx: Ctx, self: script.Peer) -> () {
     seq(
-        op[ask engine.call.Object.notification](op[load member.script.Peer.pinger](self) @watch#func_1, 77, false) @watch#func_2,
+        op[ask engine.call.Object.notification](op[ask value.copy[Object]](op[load member.script.Peer.pinger](self) @watch#func_1) @watch#func_1, 77, false) @watch#func_2,
         seq(
             await(op[ask task.wait_signal.Node.ready](op[view Object](op[load member.script.Peer.src](self) @watch#func_3) @watch#func_4) @watch#func_5) @watch#func_6,
             values()
@@ -112,8 +114,8 @@ script.Peer.linger(ctx: Ctx, self: script.Peer) -> () {
     scope s_0 {
         let (c) = op[view Task](op[ask task.start.script.Peer.child](ctx, op[load member.script.Peer.mate](self) @linger#func_1) @linger#func_2) @linger#func_3 in
         seq(
-            await(op[ask task.wait_signal.Resource.changed](op[load member.script.Peer.pinger](self) @linger#func_4) @linger#func_5) @linger#func_6,
-            op[ask engine.call.Object.notification](op[load member.script.Peer.pinger](self) @linger#func_7, 77, false) @linger#func_8
+            await(op[ask task.wait_signal.Resource.changed](op[ask value.copy[Object]](op[load member.script.Peer.pinger](self) @linger#func_4) @linger#func_4) @linger#func_5) @linger#func_6,
+            op[ask engine.call.Object.notification](op[ask value.copy[Object]](op[load member.script.Peer.pinger](self) @linger#func_7) @linger#func_7, 77, false) @linger#func_8
         )
     }
 }
@@ -134,7 +136,7 @@ script.Peer.extends.start_linger(ctx: Ctx, self: script.Peer, pinger: Object, ma
     op[direct script.Peer.start_linger](ctx, self, pinger, mate) @ℓ
 }
 
-script.Peer.dive(ctx: Ctx, self: script.Peer, k: int, target: Object) -> () {
+script.Peer.dive(ctx: Ctx, self: script.Peer, k: int, target: &Object) -> () {
     case scope c_0 {
         op[eqInt](k, 0) @dive#func_1
     } {

@@ -532,11 +532,15 @@ private theorem last_arg {u : CoreE.Ctx} {a : Atom} (ha : LRel (VAgree u) args a
       obtain ⟨ev, he, ha, hd⟩ := ih hl
       exact ⟨ev, he, ha, .cons hv hd⟩
 
-private theorem full_arm {arm : Arm} {bad : BlockId} {ty t : TyId}
+private theorem zero_value {k : Kind} {lit : Lit} (h : k.zero = some lit) : ∃ v, lit.value = some v := by
+  cases k <;> cases h <;> exact ⟨_, rfl⟩
+
+private theorem full_arm {arm first : Arm} {ty t : TyId}
     (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .exec o l as) (run : st.status = .run)
     (hb : ke.blocks[fr.block]? = some blk) (endpc : blk.stmts.toList.drop fr.pc = [])
-    (hed : blk.edge = .case (.var x) #[branch "Empty" bad, arm]) (hv : evalAtom fr.env (.var x) = some (.full v))
+    (hed : blk.edge = .case (.var x) #[first, arm]) (hfirst : first.tag = "Empty")
+    (hv : evalAtom fr.env (.var x) = some (.full v))
     (ha : ArmTo ke T W c.live arm "Full" [ty] (loadCfg cx c t)) :
     SimRel cx ke T W eid ({ st with ctl := .ret [{ v }] }, tr)
       (tK (kprog cx es) h (single fr st.store tr)) := by
@@ -546,11 +550,7 @@ private theorem full_arm {arm : Arm} {bad : BlockId} {ty t : TyId}
     simp [CoreK.Frame.blk, Program.entry, A.entry, S.entry, hb]
   obtain ⟨f, take, hfb, hpc, Af, _, hev⟩ := arm_lands (vals := [v]) S A (by simp [hc]) hb
     (by simp [hed, Edge.armBinds]) (by simp [hed, Edge.targets]) hz ha hp hzf hpf hzn hpn lz rfl fr.held []
-  have find : findArm #[branch "Empty" bad, arm] arm.tag = some arm := by
-    cases arm
-    simp only at tag
-    subst tag
-    rfl
+  have find : findArm #[first, arm] arm.tag = some arm := by simp [findArm, hfirst, tag]
   rw [single, case_step rfl rfl hblk endpc hed hv (by simp [caseTag, tag]) find take]
   exact plain (fr := { f with held := fr.held ++ [] }) { Af with ledger := by simpa using A.ledger } hc run (hpf y (by simp))
     (by simpa [evalAtoms, Option.bind_eq_some_iff] using hev) Af.agree
@@ -561,17 +561,38 @@ private theorem pres_hold (es : Array Entry) {pres : List Pre} (passed : firstFa
   change pres.all (·.holds cx.sig st.store (args.map EV.v)) = true
   simpa [firstFailure] using passed
 
-private theorem load_step {k : String} {r : UInt32} {bad : BlockId} {arm : Arm}
+/-- A load that finds an empty slot where its family names no error goes on with a zero. -/
+private theorem zero_arm {arm first : Arm} {ty t : TyId} {lit : Lit}
+    (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
+    (hc : c.ctl = .exec o l as) (run : st.status = .run)
+    (hb : ke.blocks[fr.block]? = some blk) (endpc : blk.stmts.toList.drop fr.pc = [])
+    (hed : blk.edge = .case (.var x) #[first, arm])
+    (hfirst : first = { tag := "Empty", binds := #[], target := { block := arm.target.block, args := #[.lit lit] } })
+    (hv : evalAtom fr.env (.var x) = some .empty) (hl : lit.value = some v)
+    (ha : ArmTo ke T W c.live arm "Full" [ty] (loadCfg cx c t)) :
+    SimRel cx ke T W eid ({ st with ctl := .ret [{ v }] }, tr)
+      (tK (kprog cx es) h (single fr st.store tr)) := by
+  obtain ⟨_, ps, _, _, _, _, lp, _, _, hpf, _, _, hp, hw⟩ := ha
+  obtain ⟨y, rfl⟩ := List.length_eq_one_iff.mp lp
+  have hblk : fr.blk (kprog cx es) = blk := by
+    simp [CoreK.Frame.blk, Program.entry, A.entry, S.entry, hb]
+  subst hfirst
+  obtain ⟨f, take, hfb, hpc, Af, hev⟩ := lit_lands (t := { block := arm.target.block, args := #[.lit lit] }) S A
+    (by simp [hc]) hb (by simp [hed, Edge.targets]) rfl hl hp (hpf y (by simp)) "Empty"
+  rw [single, case_step rfl rfl hblk endpc hed hv (by simp [caseTag]) (by simp [findArm]) take]
+  exact plain Af hc run (hpf y (by simp)) hev Af.agree (Or.inl (at_target S.lowered (hfb ▸ hw) hpc))
+
+private theorem load_step {none_ : Target} {arm : Arm}
     (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h (single fr st.store tr))
     (run : st.status = .run) (he : st.ctl = .exec (.load s) args)
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec (.load s) l as)
     (ha : LRel (VAgree (Match.ctx σ st c fr)) args as) (pass : failedPre cx.p st (.load s) args = none)
     (hb : ke.blocks[fr.block]? = some blk)
     (hss : blk.stmts.toList.drop fr.pc = [.load x (loadTy cx.sig s) (opRef sto.name s sto.targs) as.toArray])
-    (hed : blk.edge = .case (.var x) #[branch "Empty" bad, arm])
-    (hs : cx.sig.storages[s.toNat]? = some sto) (empty : sto.empty = some k) (fail : cx.p.failOf k = some r)
+    (hed : blk.edge = .case (.var x) #[{ tag := "Empty", binds := #[], target := none_ }, arm])
+    (hs : cx.sig.storages[s.toNat]? = some sto)
     (hx : x ∉ c.live) (har : ArmTo ke T W c.live arm "Full" [cx.sig.lentTy sto.content] (loadCfg cx c sto.content))
-    (hw : W bad.toNat = some { c with ctl := .exec (.ask r) l [.lit (.loc l)] }) :
+    (goes : EmptyTo cx ke T W c l sto arm none_) :
     Follows cx ke T W eid es h (tE cx.p cx.e h (st, tr)) (single fr st.store tr) := by
   let old := oldAt st.store (slotKey s args)
   let f := written fr x old
@@ -596,21 +617,35 @@ private theorem load_step {k : String} {r : UInt32} {bad : BlockId} {arm : Arm}
   change evalAtom g.env (.var x) = some (oldAt st.store (slotKey s args)) at hv
   replace A1 : Agrees cx ke T W eid σ { st with loans := st.loans ++ old.tokens } c g vs :=
     { A1 with loans := congrArg (· ++ old.tokens) A.loans }
-  simp only [execE, lends, Bool.not_true, Bool.false_eq_true, ite_false, hsE, Option.bind_some, empty, fail]
+  simp only [execE, lends, Bool.not_true, Bool.false_eq_true, ite_false, hsE]
   cases read : st.store[slotKey s args]? with
   | none =>
     simp only [oldAt, read] at hv
     replace A1 : Agrees cx ke T W eid σ st c g vs := by simpa [old, oldAt, read, Value.tokens] using A1
-    obtain ⟨err, herr, impl⟩ := S.lowered.blocks _ _ hw
-    refine .prepend (fun _ => rfl) load (Or.inr (Prod.ext run.symm rfl)) (.one (fun _ => rfl) ?_)
-    rw [branch_step (fr := g) (tag := "Empty") S A1 hblk hend hed hv rfl rfl herr]
-    exact error_rel (fr := enterBlock g bad) { A1 with } hc run (Or.inl ⟨err, herr, impl⟩)
+    cases hemp : sto.empty with
+    | some k =>
+      simp only [EmptyTo, hemp] at goes
+      obtain ⟨r, fail, hargs, -, hw⟩ := goes
+      obtain ⟨bad, args'⟩ := none_
+      obtain rfl : args' = #[] := hargs
+      obtain ⟨err, herr, impl⟩ := S.lowered.blocks _ _ hw
+      simp only [fail]
+      refine .prepend (fun _ => rfl) load (Or.inr (Prod.ext run.symm rfl)) (.one (fun _ => rfl) ?_)
+      rw [branch_step (fr := g) (tag := "Empty") S A1 hblk hend hed hv rfl rfl herr]
+      exact error_rel (fr := enterBlock g bad) { A1 with } hc run (Or.inl ⟨err, herr, impl⟩)
+    | none =>
+      simp only [EmptyTo, hemp] at goes
+      obtain ⟨zero, hzero, rfl⟩ := goes
+      obtain ⟨v, hval⟩ := zero_value hzero
+      simp only [show (cx.p.sigma.kindOf sto.content).zero = some zero from hzero, Option.bind_some, hval]
+      refine .prepend (fun _ => rfl) load (Or.inr (Prod.ext run.symm rfl)) (.one (fun _ => rfl) ?_)
+      exact zero_arm S A1 hc run hb hend hed rfl hv hval har
   | some w =>
     simp only [oldAt, read] at hv
     replace A1 : Agrees cx ke T W eid σ { st with loans := st.loans ++ w.tokens } c g vs := by
       simpa [old, oldAt, read, Value.tokens] using A1
     exact .prepend (fun _ => rfl) load (Or.inr (Prod.ext run.symm rfl))
-      (.one (fun _ => rfl) (full_arm S A1 hc run hb hend hed hv har))
+      (.one (fun _ => rfl) (full_arm S A1 hc run hb hend hed rfl hv har))
 
 private theorem owns_kprog (cx : LCx) (es : Array Entry) (ty : TyId) : (kprog cx es).owns ty = cx.sig.owns ty :=
   owns_entries es ty
@@ -758,9 +793,9 @@ private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h
     Follows cx ke T W eid es h (tE cx.p cx.e h (st, tr)) (single fr st.store tr) := by
   generalize hss : blk.stmts.toList.drop fr.pc = ss, hed : blk.edge = ed at hi
   cases hi with
-  | load hc' hs empty fail hx _ har _ hw _ =>
+  | load hc' hs hx _ har goes _ =>
     rw [hc] at hc'; cases hc'
-    exact load_step S F run he A hc ha pass hb hss hed hs empty fail hx har hw
+    exact load_step S F run he A hc ha pass hb hss hed hs hx har goes
   | swapOut hc' hs hx ht next _ =>
     rw [hc] at hc'; cases hc'; subst ed
     exact swap_out_step S F run he A hc ha pass hb hss hs hx ht next
@@ -827,15 +862,14 @@ private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h
         simp [eventK, hblk, hp, hq, execStmt, Program.making, hk, opRef, evalAtoms, val, stepE, run, he, pass]
         rw [← hend] at next
         exact moved A1 hc run hx hv ht arg' rfl (Or.inl ⟨blk, hb, next⟩)
-  | @view _ ty _ a x _ _ hc' kind hx ht held next =>
+  | @view _ ty _ a x _ _ hc' hx ht held next =>
     rw [hc] at hc'; cases hc'; subst ed
     cases ha with
     | @cons ev _ _ _ arg tail =>
       cases tail
       have val : evalAtom fr.env a = some ev.v := arg.1
-      have hk : (∃ r, (kprog cx es).kindOf ty = .cls r) ∨ ∃ b, (kprog cx es).kindOf ty = .unowned b := by
-        rw [show (kprog cx es).kindOf ty = cx.sig.kindOf ty from kindOf_entries es ty]
-        exact kind.imp_left fun h => by cases e : cx.sig.kindOf ty <;> simp_all [Kind.isCls]
+      have hk : (∃ b, (kprog cx es).kindOf ty = .unowned b) ∨ ∀ b, (kprog cx es).kindOf ty ≠ .unowned b := by
+        cases (kprog cx es).kindOf ty <;> simp
       obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ :=
         statement (tr := tr) S A hc hb hss hx (cx.sig.viewVal ty ev.v)
       have ha' := args_written hc hx (LRel.cons arg LRel.nil) (cx.sig.viewVal ty ev.v)
@@ -846,8 +880,7 @@ private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h
         rw [tE_quiet run (by simp [eventE, run, he, pass]) (by simp [waitsE, he])]
         rw [← hend] at next
         simp only [viewCfg, LCx.sig] at next
-        rcases hk with ⟨_, hk⟩ | ⟨b, hk⟩
-        rotate_left
+        rcases hk with ⟨b, hk⟩ | hk
         · -- What the frame has as an `Unowned` counts as lent to it from then on.
           have hkE : cx.p.sigma.kindOf ty = .unowned b := (kindOf_entries es ty).symm.trans hk
           have ho : cx.p.sigma.owns ty = false := by
@@ -855,7 +888,7 @@ private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h
           have pure : execStmt (kprog cx es) ⟨[fr], st.store, .run⟩ fr [] (.pure x ty (opRef "view" noRef) #[a]) =
               (single { written fr x (cx.sig.viewVal ty ev.v) with
                 lent := fr.lent ++ (cx.sig.viewVal ty ev.v).tokens } st.store tr).1 := by
-            simp [execStmt, Program.making, hk, opRef, evalAtoms, val, viewVal_entries, single, written]
+            simp [execStmt, making_view, hk, opRef, evalAtoms, val, viewVal_entries, single, written]
           rw [pure]
           simp [eventK, hblk, hp, hq, stepE, run, he, pass]
           simp only [execE, ho, hkE, Bool.false_eq_true, ↓reduceIte] at next ⊢
@@ -864,18 +897,43 @@ private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h
             { A1 with lent := congrArg (· ++ _) A.lent }
           exact plain A1 hc run hx hv A1.agree (Or.inl ⟨blk, hb, next⟩)
         have hkE : ∀ b, cx.p.sigma.kindOf ty ≠ .unowned b := fun b e => by
-          rw [show (kprog cx es).kindOf ty = cx.p.sigma.kindOf ty from kindOf_entries es ty, e] at hk; cases hk
+          rw [show (kprog cx es).kindOf ty = cx.p.sigma.kindOf ty from kindOf_entries es ty] at hk; exact hk b e
         have pure : execStmt (kprog cx es) ⟨[fr], st.store, .run⟩ fr [] (.pure x ty (opRef "view" noRef) #[a]) =
             (single (written fr x (cx.sig.viewVal ty ev.v)) st.store tr).1 := by
-          simp [execStmt, Program.making, hk, opRef, evalAtoms, val, viewVal_entries, single, written]
+          cases e : (kprog cx es).kindOf ty <;>
+            first
+            | exact absurd e (hk _)
+            | simp [execStmt, making_view, e, opRef, evalAtoms, val, viewVal_entries, single, written]
         rw [pure]
         simp [eventK, hblk, hp, hq, stepE, run, he, pass]
         simp only [execE] at ⊢
         by_cases ho : cx.p.sigma.owns ty = true <;> simp only [ho, Bool.false_eq_true, ↓reduceIte] at next ⊢
-        · have moves := moved (tr := tr) A1 hc run hx hv ht arg' (viewVal_tokens _ _) (Or.inl ⟨blk, hb, next⟩)
-          obtain ⟨t, tag⟩ : ∃ t, heldTag st.held ev = some t := heldTag_of arg (held ho)
-          rw [tag] at moves ⊢
-          exact moves
+        · cases hh : heldVar c.held a with
+          | true =>
+            simp only [hh, ↓reduceIte] at next
+            have moves := moved (tr := tr) A1 hc run hx hv ht arg' (viewVal_tokens _ _) (Or.inl ⟨blk, hb, next⟩)
+            obtain ⟨t, tag⟩ : ∃ t, heldTag st.held ev = some t := heldTag_of arg hh
+            rw [tag] at moves ⊢
+            exact moves
+          | false =>
+            -- The operand's type carries none, so its object is one that nobody releases.
+            obtain ⟨hcls, z, rfl, hz⟩ := (held ho).resolve_left (by rw [hh]; simp)
+            obtain ⟨_, hkc⟩ : ∃ r, (kprog cx es).kindOf ty = .cls r := by
+              rw [show (kprog cx es).kindOf ty = cx.sig.kindOf ty from kindOf_entries es ty]
+              cases e : cx.sig.kindOf ty <;> simp_all [Kind.isCls]
+            have tagless : heldTag st.held ev = none := by
+              cases e : heldTag st.held ev with
+              | none => rfl
+              | some t => exact absurd ((heldTag_atom A.held arg).1 t e).2 (by rw [hh]; simp)
+            have free : ev.v.tokens = [] := F.view hblk hp hq rfl rfl rfl hkc
+              (by simp [Program.entry, A.entry, S.entry]) S.lowered.types val ((owns_entries es _).trans hz)
+            simp only [hh, Bool.false_eq_true, ↓reduceIte] at next
+            rw [tagless]
+            have rel := acquired (st := st) (store := st.store) (tr := tr) A1 hc run hx hv ht
+              (.refl _) A1.held A1.ledger (fun _ ag => agree_forget ag _) (Or.inl ⟨blk, hb, by
+                rw [viewVal_tokens, free, List.append_nil]; exact next⟩)
+            rw [viewVal_tokens, free, List.append_nil] at rel
+            exact rel
         · exact plain A1 hc run hx hv A1.agree (Or.inl ⟨blk, hb, next⟩)
   | @empty _ ty b _ x _ _ hc' kind hx ht next =>
     rw [hc] at hc'; cases hc'; subst ed

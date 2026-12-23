@@ -43,8 +43,8 @@ def finish (N : Names) (key : Lean.Name) (name : String) (outer : Emit.Writer) (
       let body := Emit.finish leads (Emit.Writer.shapes { tables, types, loans }) (Emit.wrap holes holes.size frames ((last.map Emit.Last.whole).getD (.ret [])))
       let entry : DraftEntry := { name, params, outputs := output, body, vars := vars.mapIdx fun i n => s!"{n}_{i}", labels }
       let (_, contracts) := tables.contracts.get ⟨key, #[]⟩ fun _ =>
-        { name, typeParams := #[], inputs := (params.map (·.2)).toArray, outputs := output.toArray, delta := some counts, thread := none
-          version := none, exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩], effects := #[] }
+        { name, typeParams := #[], inputs := (params.map (·.2)).toArray, outputs := output.toArray, delta := some counts
+          version := none, exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩] }
       let tables := { tables with contracts, entries := tables.entries.push entry }
       { outer with tables := if counts then tables.raised "CallDepth" else tables, builtins, numbers }
 

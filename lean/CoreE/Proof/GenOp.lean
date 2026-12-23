@@ -347,14 +347,15 @@ private theorem wf_ret {gam : Array (Option Atom)} {loans : Loans} {held : List 
     ret, List.mem_cons, List.not_mem_nil] at hv old heldVars
   grind only
 
-private theorem op_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) (hc : c.ctl = .exec o l as)
+/-- `emit` may use that the variables from before keep their types. -/
+private theorem op_typed (wrap : GenWrapGoal) (hf : GenFreshGoal) (hc : c.ctl = .exec o l as)
     (rank : (SCtl.exec o l as).rank cx.quiet = 1) (ih : ∀ d, GenLt cx d c → GenOk cx d)
     (hs : s.Ok) (hw : WF c s)
     {hint : String} {ty : TyId} {x : VarId} {v : GS} (freshX : fresh hint ty s = .ok (x, v))
     {gam : Array (Option Atom)} {loans : Loans} {held : List (Nat × VarId)} {ss : List Stmt} {ed : Edge}
     (hg : gen cx (retVar { c with gam, loans } x held) v = .ok ((ss, ed), u))
     (hn : NamesFrom c gam) (hh : x ∉ c.live → HeldFrom c x held)
-    (stmt : Stmt) (emit : ∀ sf : GS, x ∉ c.live → sf.T x = ty →
+    (stmt : Stmt) (emit : ∀ sf : GS, (∀ y : VarId, y.toNat < s.names.size → sf.T y = s.T y) → x ∉ c.live → sf.T x = ty →
       Impl cx (sf.entry cx) sf.T sf.W (retVar { c with gam, loans } x held) ss ed →
       OpImpl cx (sf.entry cx) sf.T sf.W c [] (stmt :: ss) ed)
     {ss' : List Stmt} {ed' : Edge} (h : finishOp cx c o l as (stmt :: ss, ed) u = .ok ((ss', ed'), t)) :
@@ -372,12 +373,29 @@ private theorem op_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) (hc : c.ctl = .ex
   have low := var.grows.blocks
   have checks := checks_ok wrap hf hc rank ih body.ok (body.grows.wf wf)
     bound (Nat.le_trans low body.grows.blocks) h
-  have both := body.compose (R := fun sf => sf.T x = ty → Impl cx (sf.entry cx) sf.T sf.W c ss' ed')
-    checks low (fun sf code f ht => f (emit sf new ht code))
+  have both := body.compose (R := fun sf => (∀ y : VarId, y.toNat < s.names.size → sf.T y = s.T y) → sf.T x = ty →
+      Impl cx (sf.entry cx) sf.T sf.W c ss' ed')
+    checks low (fun sf code f keep ht => f (emit sf keep new ht code))
   refine ⟨both.ok, fun sf k p => ?_⟩
   obtain ⟨code, recs⟩ := both.sound sf ⟨k.toGrows, by rw [var.size]; exact k.same⟩ p
   rw [var.size] at recs
-  exact ⟨code (var.type_in (both.grows.trans k.toGrows)), recs⟩
+  have grown := both.grows.trans k.toGrows
+  exact ⟨code (fun _ hy => (var.grows.trans grown).T_eq hs.toSized hy) (var.type_in grown), recs⟩
+
+private theorem op_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) (hc : c.ctl = .exec o l as)
+    (rank : (SCtl.exec o l as).rank cx.quiet = 1) (ih : ∀ d, GenLt cx d c → GenOk cx d)
+    (hs : s.Ok) (hw : WF c s)
+    {hint : String} {ty : TyId} {x : VarId} {v : GS} (freshX : fresh hint ty s = .ok (x, v))
+    {gam : Array (Option Atom)} {loans : Loans} {held : List (Nat × VarId)} {ss : List Stmt} {ed : Edge}
+    (hg : gen cx (retVar { c with gam, loans } x held) v = .ok ((ss, ed), u))
+    (hn : NamesFrom c gam) (hh : x ∉ c.live → HeldFrom c x held)
+    (stmt : Stmt) (emit : ∀ sf : GS, x ∉ c.live → sf.T x = ty →
+      Impl cx (sf.entry cx) sf.T sf.W (retVar { c with gam, loans } x held) ss ed →
+      OpImpl cx (sf.entry cx) sf.T sf.W c [] (stmt :: ss) ed)
+    {ss' : List Stmt} {ed' : Edge} (h : finishOp cx c o l as (stmt :: ss, ed) u = .ok ((ss', ed'), t)) :
+    t.Ok ∧ ∀ sf, Keep s t sf → Pend cx c sf →
+      Impl cx (sf.entry cx) sf.T sf.W c ss' ed' ∧ Recorded cx s.blocks.size t sf :=
+  op_typed wrap hf hc rank ih hs hw freshX hg hn hh stmt (fun sf _ => emit sf) h
 
 private theorem for_ok {α β : Type} {xs : List α} {b y : β} {f : α → β → GenM (ForInStep β)}
     (h : forIn xs b f s = .ok (y, t)) (hf : ∀ a b z v, f a b s = .ok (z, v) → v = s) : t = s := by
@@ -499,23 +517,41 @@ private theorem view_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {ty : TyId}
   subst v
   obtain ⟨hk, h2⟩ := need_bind_ok h1
   obtain ⟨live, h2⟩ := need_bind_ok h2
-  obtain ⟨own, h3⟩ := need_bind_ok h2
+  obtain ⟨isVar, h3⟩ := need_bind_ok h2
   obtain ⟨x, u, hfr, hbody⟩ := bind_ok h3
   obtain ⟨⟨ss', ed'⟩, z, hgen, hend⟩ := bind_ok hbody
-  have kind : (cx.sig.kindOf ty).isCls = true ∨ ∃ b, cx.sig.kindOf ty = .unowned b := by
-    cases h : cx.sig.kindOf ty <;> simp_all [Kind.isCls]
   let d := viewCfg cx c ty x a
-  refine op_ok (gam := d.gam) (loans := d.loans) (held := d.held) wrap hf hc rfl ih hs hw hfr hgen ?_ ?_
+  refine op_typed (gam := d.gam) (loans := d.loans) (held := d.held) wrap hf hc rfl ih hs hw hfr hgen ?_ ?_
     (.pure x ty (opRef "view" noRef) #[a]) ?_ hend
   · simp only [d, viewCfg]; split
     · exact forget_names c _
     · exact List.Subset.refl _
   · intro hx
     simp only [d, viewCfg]; split
-    · exact held_full hw hx a
+    · split
+      · exact held_full hw hx a
+      · exact held_add hw hx (List.Sublist.refl _)
     · exact held_same hw x
-  · intro sf hn ht code
-    exact .view hc kind hn ht (fun h => by simp_all) code
+  · intro sf keep hn ht code
+    refine .view hc hn ht (fun own => ?_) code
+    cases a with
+    | lit _ => cases isVar
+    | var z =>
+      cases hh : heldVar c.held (.var z) with
+      | true => exact .inl rfl
+      | false =>
+        have hz : z.toNat < s.names.size := hw.kept z (List.mem_append_left _ (by
+          rw [Cfg.live, List.mem_eraseDups, hc]
+          exact List.mem_append_right _ (by simp [SCtl.vars, atomVars])))
+        have hty : aty = s.T z := (Prod.mk.inj (Except.ok.inj ha)).1.symm
+        have free : cx.sig.owns aty = false := by simpa [hh] using live
+        -- Only a class above can carry a holding where the operand's type carries none.
+        refine .inr ⟨?_, z, rfl, by rw [keep z hz, ← hty]; exact free⟩
+        have same {b : TyId} (h : cx.sig.same aty b = true) : cx.sig.owns b = false := (same_kind h).1 ▸ free
+        cases k : cx.sig.kindOf ty with
+        | cls _ => rfl
+        | unowned _ | ref _ => rw [owns_of_no_parts (by rw [k]; rfl), Program.ownLeaf, k] at own; cases own
+        | _ => rw [k] at hk; rw [same hk] at own; cases own
 
 private theorem needFits_ok {ts : List TyId} {what : String} (h : needFits cx as ts what s = .ok ((), t)) :
     as.length = ts.length ∧ t = s := by
@@ -589,20 +625,21 @@ private theorem borrow_ok (wrap : GenWrapGoal) (hf : GenFreshGoal)
   obtain ⟨aty, v, ha, h1⟩ := bind_ok hg
   have := atom_state ha
   subst v
+  generalize (if cx.sig.isBorrow aty then aty else cx.sig.tyIdOf (.borrow aty)) = ty at h1
   obtain ⟨hb, h2⟩ := need_bind_ok h1
   obtain ⟨x, u, hfr, hbody⟩ := bind_ok h2
   obtain ⟨⟨ss', ed'⟩, z, hgen, hend⟩ := bind_ok hbody
   simp only [Bool.and_eq_true, bne_iff_ne] at hb
-  obtain ⟨b, kind⟩ : ∃ b, cx.sig.kindOf (cx.sig.tyIdOf (.borrow aty)) = .ref b := by
+  obtain ⟨b, kind⟩ : ∃ b, cx.sig.kindOf ty = .ref b := by
     have := hb.2
     unfold Program.isBorrow at this
     split at this
     · exact ⟨_, ‹_›⟩
     · cases this
-  let d := lentCfg cx c (cx.sig.tyIdOf (.borrow aty)) x a
+  let d := lentCfg cx c ty x a
   exact op_ok (gam := d.gam) (loans := d.loans) (held := d.held) wrap hf hc rfl ih hs hw hfr hgen
     (List.Subset.refl _) (fun _ => held_same hw x)
-    (.pure x (cx.sig.tyIdOf (.borrow aty)) (opRef "borrow" noRef) #[a])
+    (.pure x ty (opRef "borrow" noRef) #[a])
     (fun _ hn ht code => .borrow hc kind hn ht code) hend
 
 private theorem prim_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {q : Prim}

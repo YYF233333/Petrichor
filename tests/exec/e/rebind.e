@@ -17,6 +17,7 @@ request task.start.script.Rebind.mark(Ctx, script.Rebind) borrow [1] yields { st
 request task.start.script.Rebind.linger(Ctx, script.Rebind) borrow [1] yields { started(Task[()]) failed(Fault) fault }
 request task.detach(Task, script.Rebind) borrow [0, 1] { done() failed(Fault) fault }
 request task.release(Task) take [0] yields releases { done() }
+request value.drop[Object](Object) take [0] yields releases { done() }
 request task.wait_signal.Node.renamed(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }
 request engine.call.Object.notification(Object, int, bool) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }
 request engine.call.Node.is_inside_tree(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(bool) }

@@ -30,12 +30,12 @@ structure SigmaRows (p : Program) : Prop where
   prims : checkPrims p = .ok ()
   requests : checkRequests p = .ok ()
   callPres : p.callPres.length ≤ 1
-  contracts : forIdx p.contracts.size (fun k => checkContract p (p.contracts[k]?.getD default)) = .ok ()
+  contracts : checkContracts p = .ok ()
   marks : checkMarks p = .ok ()
 
 theorem sigma_rows (h : checkSigma p = .ok ()) : SigmaRows p := by
   simp only [checkSigma, Except.bind_unit_ok, req_ok] at h
-  obtain ⟨pending, sizes, keys, -, types, classes, storages, prims, requests, calls, contracts, marks⟩ := h
+  obtain ⟨pending, sizes, keys, -, types, classes, storages, prims, requests, calls, contracts, marks, -⟩ := h
   exact ⟨by simpa using pending, by simpa [Program.oversized] using sizes, keys, types, classes, storages, prims, requests,
     of_decide_eq_true (Bool.and_eq_true_iff.mp calls).1, contracts, marks⟩
 
@@ -53,7 +53,8 @@ structure SigmaFacts (p : Program) : Prop where
   storage : ∀ k (hk : k < p.storages.size), p.plainTy p.storages[k].content = true
   reqTake : ∀ k (hk : k < p.requests.size) j (hj : j < p.requests[k].take.size),
     p.requests[k].take[j].toNat < p.requests[k].params.size
-  contracts : ∀ k (hk : k < p.contracts.size), checkContract p p.contracts[k] = .ok ()
+  contracts : ∀ k (hk : k < p.contracts.size), p.contracts[k].typeParams.isEmpty = true → checkContract p p.contracts[k] = .ok ()
+  insts : ∀ k (hk : k < p.insts.size), ∃ c, p.instContract p.insts[k] = some c ∧ checkContract p c = .ok ()
   task : p.classBound "Task" = false
   taskBase : p.baseOf "Task" = none
   taskCls : p.tyIdOf (.named "Task" #[]) ≠ noRef → (p.kindOf (p.tyIdOf (.named "Task" #[]))).isCls = true
@@ -119,7 +120,7 @@ theorem ticket_facts (h : ∀ k, k < p.types.size → (match p.kindOf (UInt32.of
 
 theorem pending_noIface (h : p.pending = none) (n : String) : p.isIface n = false := by
   simp only [Program.pending, List.head?_eq_none_iff, List.append_eq_nil_iff, List.flatMap_eq_nil_iff] at h
-  have hd := h.1.1.2
+  have hd := h.1
   unfold Program.isIface
   rw [Array.any_eq_false']
   intro d hm
@@ -130,13 +131,14 @@ theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
   obtain ⟨hpend, sizes, -, hparts, hclasses, hs, hq, hr, -, hc, -⟩ := sigma_rows h
   simp only [checkSigma, Except.bind_unit_ok, req_ok] at h
   obtain ⟨-, -, -, hctx, -⟩ := h
+  simp only [checkContracts, Except.bind_unit_ok] at hc
   simp only [Bool.and_eq_true, Array.all_eq_true_iff_forall_mem, List.all_eq_true,
     bne_iff_ne] at hctx
   simp only [checkClasses, Except.bind_unit_ok, req_ok, Bool.and_eq_true] at hclasses
   obtain ⟨htask, hd⟩ := hclasses
   refine ⟨sizes ("the type table", p.types.size) (by simp [Program.tableSizes]),
     sizes ("Σ③", p.storages.size) (by simp [Program.tableSizes]),
-    hctx.1.1, parts_facts fun k hk => ?_, unowned_facts fun k hk => ?_, hctx.1.2, hctx.2, ticket_facts fun k hk => ?_, ?_, ?_, ?_, ?_, by simpa using htask.1.1,
+    hctx.1.1, parts_facts fun k hk => ?_, unowned_facts fun k hk => ?_, hctx.1.2, hctx.2, ticket_facts fun k hk => ?_, ?_, ?_, ?_, ?_, ?_, by simpa using htask.1.1,
     by simpa using htask.1.2, fun hn => by simpa [hn] using htask.2, ?_, pending_noIface hpend, ?_, ?_⟩
   · have := forIdx_ok hparts k hk
     simp only [Except.bind_unit_ok, req_ok] at this
@@ -165,9 +167,18 @@ theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
     have := forIdx_ok hr k hk
     simp only [Array.getElem?_eq_getElem hk, Option.getD_some, Except.bind_unit_ok, req_ok] at this
     exact validatePos_ok this.2.2.1 j hj
+  · intro k hk closed
+    have := forIdx_ok hc.1 k hk
+    simpa [Array.getElem?_eq_getElem hk, closed] using this
   · intro k hk
-    have := forIdx_ok hc k hk
-    simpa [Array.getElem?_eq_getElem hk] using this
+    have := forIdx_ok hc.2 k hk
+    simp only [Array.getElem?_eq_getElem hk, Option.getD_some] at this
+    split at this
+    · rename_i c hi
+      split at this
+      · cases this
+      · exact ⟨c, hi, this⟩
+    · cases this
   · intro k hk n b ps bd bas ifs he
     have := forIdx_ok hd k hk
     simp only [Array.getElem?_eq_getElem hk, Option.getD_some, he, Except.bind_unit_ok, req_ok, Bool.and_eq_true,
@@ -375,6 +386,19 @@ theorem SigmaFacts.sub_ref (hs : SigmaFacts p) {a t : TyId} (hsub : p.sub a t = 
       cases hbn : p.classBound n <;> cases hbm : p.classBound m <;> simp_all [Ref.viewOk]
   · contradiction
 
+/-- What is lent as a type above is one of that type. -/
+theorem fits_lent {v : Value} {a t u : TyId} (hs : SigmaFacts p) (hk : p.kindOf t = .ref u) (hd : p.deref u = u)
+    (h : p.sameLent a u = true) (hv : p.Fits v a) : p.Fits (p.viewVal t v) t := by
+  rw [Program.Fits, hasTy_ref (.inl hk) hd]
+  rcases (Bool.or_eq_true _ _).mp h with h | h
+  · rw [viewVal_same (a := a) (by rwa [deref_ref (.inl hk)])]
+    exact fits_same h hv
+  · simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+    obtain ⟨ra, ru, ka, ku, hr⟩ := hs.sub_ref h.1
+    have : p.viewVal t v = p.viewVal u v := by simp only [Program.viewVal, deref_ref (.inl hk), hd]
+    rw [this]
+    exact fits_view ka ku hr h.2 hv
+
 /-- A view keeps the object, so the holdings that come with the value. -/
 theorem viewVal_tokens (t : TyId) (v : Value) : (p.viewVal t v).tokens = v.tokens := by
   unfold Program.viewVal; split <;> cases v <;> rfl
@@ -447,6 +471,7 @@ structure ContractFacts (p : Program) (c : Contract) : Prop where
 
 theorem contract_facts {c : Contract} (h : checkContract p c = .ok ()) : ContractFacts p c := by
   simp only [checkContract, Except.bind_unit_ok, req_ok] at h
+  replace h := h.2
   have hall := Array.all_get h.2.1
   refine ⟨fun j hj => ?_, fun j hj => ?_, fun t ht hb => ?_, fun t ht => ?_⟩
   · have := hall j (by simp; omega)
@@ -460,7 +485,7 @@ theorem contract_facts {c : Contract} (h : checkContract p c = .ok ()) : Contrac
     · exact ⟨_, ‹_›⟩
     · cases this
   · have h1 := Array.all_eq_true_iff_forall_mem.mp (Bool.and_eq_true_iff.mp h.2.2.1).2 t ht
-    have h2 := Array.all_eq_true_iff_forall_mem.mp h.2.2.2 t ht
+    have h2 := Array.all_eq_true_iff_forall_mem.mp h.2.2.2.1 t ht
     exact ⟨by simpa using h1, bne_iff_ne.mp h2⟩
 
 theorem contractOf_mem {name : String} {c : Contract} (h : p.contractOf name = some c) :
@@ -468,16 +493,17 @@ theorem contractOf_mem {name : String} {c : Contract} (h : p.contractOf name = s
   have := Array.mem_of_find?_eq_some h
   exact Array.mem_iff_getElem.mp this
 
-theorem contractOf_facts (hs : SigmaFacts p) {name : String} {c : Contract} (h : p.contractOf name = some c) :
-    ContractFacts p c := by
+theorem contractOf_facts (hs : SigmaFacts p) {name : String} {c : Contract} (h : p.contractOf name = some c)
+    (closed : c.typeParams.isEmpty = true) : ContractFacts p c := by
   obtain ⟨k, hk, rfl⟩ := contractOf_mem h
-  exact contract_facts (hs.contracts k hk)
+  exact contract_facts (hs.contracts k hk closed)
 
 
 /-! ## Entries -/
 
 structure EntryFacts (p : Program) (eid : Nat) : Prop where
   contract : p.contractOf (p.entry eid).name = some (ctxOf p eid).c
+  closed : (ctxOf p eid).c.typeParams.isEmpty = true
   inputs : (p.entry eid).inputs = (ctxOf p eid).c.inputs
   outputs : (p.entry eid).outputs = (ctxOf p eid).c.outputs
   dsSize : (ctxOf p eid).ds.size = (p.entry eid).vars.size
@@ -493,8 +519,8 @@ theorem ctxOf_p (p : Program) (eid : Nat) : (ctxOf p eid).p = p := rfl
 
 theorem entry_facts {eid : Nat} (h : checkEntry p eid = .ok ()) : EntryFacts p eid := by
   simp only [checkEntry, Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨hc, ⟨⟨-, hi⟩, ho⟩, hds, hne, hs, hb, hfp, hbl⟩ := h
-  refine ⟨?_, hi, ho, hds, hs, hb, of_decide_eq_true hne, hfp, forIdx_ok hbl⟩
+  obtain ⟨hc, ⟨⟨⟨closed, -⟩, hi⟩, ho⟩, hds, hne, hs, hb, hfp, hbl⟩ := h
+  refine ⟨?_, closed, hi, ho, hds, hs, hb, of_decide_eq_true hne, hfp, forIdx_ok hbl⟩
   obtain ⟨c, hc'⟩ := Option.isSome_iff_exists.mp hc
   simp only [ctxOf, Program.entry] at hc' ⊢
   rw [hc']; rfl

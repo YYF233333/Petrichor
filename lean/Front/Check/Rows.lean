@@ -198,8 +198,8 @@ def contract (d : DeclId) (way : Way) (recv : Option Ty) (s : Sig) (N : Names) :
       let (i, contracts) := w.tables.contracts.get key fun _ =>
         { name := N.row (way.key d), typeParams := #[], inputs := (first ++ recv ++ args).toArray, outputs := if nothing then #[] else #[r]
           ctxs := if way.isFinal then [.sync] else [.sync, .run], final := way.isFinal
-          delta := if way.isFinal then none else some !(way matches .create | .part _), thread := none, version := none, slot := way matches .slot .., pres
-          exits := if way.isFinal then #[⟨.ok⟩, ⟨.fault⟩] else #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩], effects := #[] }
+          delta := if way.isFinal then none else some !(way matches .create | .part _), version := none, slot := way matches .slot .., pres
+          exits := if way.isFinal then #[⟨.ok⟩, ⟨.fault⟩] else #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩] }
       -- A call counts, and raises an error where there are too many (§4.1.3 point 1).
       (i, { w with tables := { w.tables with contracts }.raised "CallDepth" })
 where

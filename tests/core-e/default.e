@@ -5,6 +5,7 @@ request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request array.new[int](Type[int]) { done(Array[int]) }
 request value.copy[Array[int]](Array[int]) borrow [0] { done(Array[int]) }
 request value.drop[Array[int]](Array[int]) take [0] yields releases { done() }
+request value.drop[{ A1(Array[int]), A2(Array[int], Array[int]) }]({ A1(Array[int]), A2(Array[int], Array[int]) }) take [0] yields releases { done() }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.A.func.extra(Ctx, Array[int]) -> (Array[int]) delta 1 { ok fault stop }
 contract script.A.func.put(Ctx, { A1(Array[int]), A2(Array[int], Array[int]) }) -> (int) delta 1 { ok fault stop }

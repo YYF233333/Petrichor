@@ -1,11 +1,12 @@
 type Object = class
 type RefCounted = class extends Object
 type script.A.Item = class extends RefCounted bound
-storage array.at[script.A.Item](Array[script.A.Item], int): script.A.Item shared pre inRange(#1, @array.size[script.A.Item](#0)) else IndexOutOfRange write pre @array.writable[script.A.Item](#0) else ReadOnly
+storage array.at[script.A.Item](Array[script.A.Item], int): script.A.Item shared pre inRange(#1, @array.size[script.A.Item](#0)) else IndexOutOfRange write pre @array.writable[script.A.Item](#0) else ReadOnly empty ElementType
 storage array.size[script.A.Item](Array[script.A.Item]): int ro shared
 storage array.writable[script.A.Item](Array[script.A.Item]): bool ro shared
 storage member.script.A.Item.price(script.A.Item): int shared pre @rt.binding_live.script.A.Item(#0) else BindingTerminated empty SlotEmpty
 storage rt.binding_live.script.A.Item(script.A.Item): bool ro shared empty BindingTerminated
+request rt.fail.ElementType(Site) fails ElementType { failed(Fault) fault }
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
 request rt.fail.IndexOutOfRange(Site) fails IndexOutOfRange { failed(Fault) fault }
 request rt.fail.ReadOnly(Site) fails ReadOnly { failed(Fault) fault }
