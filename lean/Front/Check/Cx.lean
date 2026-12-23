@@ -22,13 +22,17 @@ open Types CoreK Out Syntax
 structure Inside where
   /-- The node of the function, to whose `WayKind.out` each `return` leads. -/
   fn    : UInt32 := 0
-  /-- What it gives. None if its `return`s decide that (§3.2.2). -/
+  /-- What it gives. None where that is looked for in its `return`s (§3.2.2): then each leaves its
+  value as it is, and a mark at its own node if it is reached. -/
   gives : Option (Judge St View) := some (pure .void)
+  /-- The function has been gone through once with `gives := none`, right before this. So what the
+  `return`s of each lambda in it leave, stands at their nodes. -/
+  seen  : Bool := false
   /-- The block, in which each name stands once (§2.3.2). -/
   block : UInt32 := 0
   /-- The nearest loop in the function. -/
   loop  : Option UInt32 := none
-  /-- How many loops of the function stand around this. -/
+  /-- How many loops stand around this, those around a lambda too: their rounds multiply. -/
   depth : Nat := 0
 
 structure Cx where
@@ -41,6 +45,12 @@ structure Cx where
   /-- The value of `self`, and its type in the source. -/
   self : Option Any := none
   view : View := .void
+  /-- The number of that type, for who keeps `self`. -/
+  kept : TyId := 0
+  /-- The key of the entry whose code this is (`Names.row`), and the lambdas in it in the order of
+  the source, by which they are called. -/
+  entry   : Lean.Name := .anonymous
+  lambdas : Unit → List UInt32 := fun _ => []
   /-- The type parameters around it. -/
   Δ    : Env := []
   inside : Inside := {}

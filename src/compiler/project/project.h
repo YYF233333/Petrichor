@@ -76,6 +76,7 @@ private:
 	snapshot::InputStore inputs_;
 	// Of the worker's thread alone: the solver's state.
 	std::shared_ptr<const State> state_;
+	uint64_t state_inputs_ = 0; // What was there when it was made (`InputStore::count`).
 	// Last, so that the thread has ended when the others go.
 	front::Worker worker_;
 };

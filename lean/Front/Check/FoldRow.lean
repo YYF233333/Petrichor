@@ -53,26 +53,9 @@ def single (f : Float32) : V := flt f.toFloat
 def narrow (n : Int64) : V := .int n.toInt32.toInt64
 def fits (x : Float) : Bool := -9223372036854775808.0 ≤ x && x < 9223372036854775808.0
 
-def power (a b : Int64) : Answer :=
-  if b < 0 then
-    if a == 0 then .error (.fails "IntPowNegative")
-    else give (.int (if a == 1 || a == -1 then if b % 2 == 0 then 1 else a else 0))
-  else give (.int (loop 63 a b 1))
-where
-  loop : Nat → Int64 → Int64 → Int64 → Int64
-    | 0, _, _, acc => acc
-    | n + 1, x, e, acc =>
-      if e == 0 then acc else loop n (x * x) (e >>> 1) (if e &&& 1 == 0 then acc else acc * x)
-
-def posmod (a b : Int64) : Int64 :=
-  let x := Ops.modInt a b
-  if x != 0 && decide (x < 0) != decide (b < 0) then x + b else x
-
-def division (f : Int64 → Int64 → Int64) (a b : Int64) : Answer :=
-  if Ops.divisorOk b then give (.int (f a b)) else .error (.fails "IntDivByZero")
-
-def shiftOk (b : Int64) : Bool := 0 ≤ b && b < 64
-def indexFrom (i n : Int64) : Int64 := if i < 0 then n + i else i
+/-- A row with a precondition. -/
+def checked (ok : Bool) (kind : String) (v : Int64) : Answer :=
+  if ok then give (.int v) else .error (.fails kind)
 
 /-- Unordered is distinct from greater. A NaN stops lexicographic comparison. -/
 inductive Order where
@@ -104,39 +87,39 @@ def ints (name : Lean.Name) (a b : Int64) : Answer :=
   | `addInt => give (.int (Ops.addInt a b))
   | `subInt => give (.int (Ops.subInt a b))
   | `mulInt => give (.int (Ops.mulInt a b))
-  | `divInt => division Ops.divInt a b
-  | `modInt => division Ops.modInt a b
-  | `posmodInt => division posmod a b
-  | `powInt => power a b
-  | `powOk => give (.bool (a != 0 || b ≥ 0))
+  | `divInt => checked (Ops.divisorOk b) "IntDivByZero" (Ops.divInt a b)
+  | `modInt => checked (Ops.divisorOk b) "IntDivByZero" (Ops.modInt a b)
+  | `posmodInt => checked (Ops.divisorOk b) "IntDivByZero" (Ops.posmodInt a b)
+  | `powInt => checked (Ops.powOk a b) "IntPowNegative" (Ops.powInt a b)
+  | `powOk => give (.bool (Ops.powOk a b))
   | `eqInt => give (.bool (Ops.eqInt a b))
   | `ltInt => give (.bool (Ops.ltInt a b))
   | `leInt => give (.bool (Ops.leInt a b))
-  | `bitAnd => give (.int (a &&& b))
-  | `bitOr => give (.int (a ||| b))
-  | `bitXor => give (.int (a ^^^ b))
-  | `shiftLeft | `shiftRight =>
-    if shiftOk b then give (.int (if name == `shiftLeft then a <<< b else a >>> b)) else .error (.fails "ShiftRange")
-  | `indexFrom => give (.int (indexFrom a b))
-  | `inRange => give (.bool (0 ≤ a && a < b))
-  | `insertOk => give (.bool (0 ≤ a && a ≤ b))
+  | `bitAnd => give (.int (Ops.bitAnd a b))
+  | `bitOr => give (.int (Ops.bitOr a b))
+  | `bitXor => give (.int (Ops.bitXor a b))
+  | `shiftLeft => checked (Ops.shiftOk b) "ShiftRange" (Ops.shiftLeft a b)
+  | `shiftRight => checked (Ops.shiftOk b) "ShiftRange" (Ops.shiftRight a b)
+  | `indexFrom => give (.int (Ops.indexFrom a b))
+  | `inRange => give (.bool (Ops.inRange a b))
+  | `insertOk => give (.bool (Ops.insertOk a b))
   | _ => .error .later
 
 def scalars (name : Lean.Name) : Values → Answer
   | [.int a, .int b] => ints name a b
   | [.int a] => match name with
     | `negInt => give (.int (Ops.negInt a))
-    | `bitNot => give (.int (~~~a))
+    | `bitNot => give (.int (Ops.bitNot a))
     | `floatOfInt => give (flt a.toFloat)
-    | `wrapInt32 => give (narrow a)
-    | `wrapUint8 => give (.int (a.toUInt64 &&& 255).toInt64)
-    | `shiftOk => give (.bool (shiftOk a))
+    | `wrapInt32 => give (.int (Ops.wrapInt32 a))
+    | `wrapUint8 => give (.int (Ops.wrapUint8 a))
+    | `shiftOk => give (.bool (Ops.shiftOk a))
     | `divisorOk => give (.bool (Ops.divisorOk a))
     | `depthOk => give (.bool (Ops.depthOk a))
     | _ => .error .later
   | [.int a, .int b, .int c] => match name with
-    | `fitsInt => give (.bool (b ≤ a && a ≤ c))
-    | `rangeHas => give (.bool (if c < 0 then a > b else a < b))
+    | `fitsInt => give (.bool (Ops.fitsInt a b c))
+    | `rangeHas => give (.bool (Ops.rangeHas a b c))
     | _ => .error .later
   | [.bool a] => give (.bool (Ops.notBool a))
   | [.bool a, .bool b] => give (.bool (Ops.eqBool a b))
@@ -302,7 +285,7 @@ def matchPairs (key : Bool) : Entries → Buckets → Bool
 end
 
 def comparison (op : String) (x y : V) : Answer := do
-  let o ← cmp (op == "same_key") x y
+  let o ← cmp false x y
   give (.bool (test op o))
 
 /-- The types determine whether 1 can match 1.0 and how many Some tags to add. -/
@@ -998,7 +981,6 @@ def texts (name : Lean.Name) (t : Ty) (vs : Values) : Answer := do
   | `text.name, [.string s] => give (.stringName (← checkedText name s))
   | `text.path, [.string s] => give (.nodePath (← checkedText name s))
   | `text.of_name, [.stringName s] | `text.of_path, [.nodePath s] => text s
-  | `text.quoted, [.string s] => text (quote s)
   | `text.char, [.int n] =>
     let some c := scalarChar n | throw (.fails "CharCode")
     text (String.singleton c)
@@ -1017,7 +999,7 @@ def texts (name : Lean.Name) (t : Ty) (vs : Values) : Answer := do
     if s.isEmpty then text "" else do
       if s.length * n.toInt.toNat > limit then throw (.missing name)
       text (String.join (List.replicate n.toInt.toNat s))
-  | `value.text, [x] | `value.text_inside, [x] => text (← display name t (name == `value.text_inside) x)
+  | `value.text, [x] => text (← display name t false x)
   | _, _ => throw .later
 
 /-! ## Dictionary reads and writes
@@ -1084,7 +1066,7 @@ def hasAll (name : Lean.Name) : Values → Answer
   | _ => .error .later
 
 inductive DictOp where
-  | size | keys | values | copy | swap | find | lock | has | hasAll | get | read | set | erase | ensure | putIfAbsent
+  | size | keys | values | copy | swap | find | lock | has | hasAll | get | read | set | put | erase | ensure | putIfAbsent
 
 def found (name : Lean.Name) (op : DictOp) (t : Ty) (ps : Entries) (k v : V) (i : Nat) : Answer :=
   let p := pairAt ps i
@@ -1096,6 +1078,7 @@ def found (name : Lean.Name) (op : DictOp) (t : Ty) (ps : Entries) (k v : V) (i 
     | .get => give (.some p.2)
     | .read => give p.2
     | .set => store name .none (ps.set i (p.1, v))
+    | .put => store name (.some p.2) (ps.set i (p.1, v))
     | .erase => store name (.bool true) (ps.eraseIdx i)
     | .ensure | .putIfAbsent => give p.2 (.dict none ps)
     | _ => .error .later
@@ -1104,7 +1087,7 @@ def found (name : Lean.Name) (op : DictOp) (t : Ty) (ps : Entries) (k v : V) (i 
     | .find | .get => give .none
     | .has => give (.bool false)
     | .read | .lock => .error (.fails "KeyMissing")
-    | .set => store name .none (ps ++ [(k, v)])
+    | .set | .put => store name .none (ps ++ [(k, v)])
     | .putIfAbsent => store name v (ps ++ [(k, v)])
     | .ensure => do
       let d ← defaultValue name t
@@ -1276,16 +1259,6 @@ def dictBulk (name : Lean.Name) (ps : List Ty) (vs : Values) : Answer := do
     let ys ← mergeEntries name s t (if assign then [] else es) (entries v) (assign || arg vs 2 == .bool true)
     store name .none ys
   | `dict.sort => store name .none (es.mergeSort fun x y => !less y.1 x.1)
-  | `dict.put => store name .none (es ++ [(arg vs 2, arg vs 3)])
-  | `dict.store =>
-    let i := (← intArg v).toNat
-    let some (k, old) := es[i]? | throw (.fails "KeyMissing")
-    store name old (es.set i (k, arg vs 2))
-  | `dict.probe =>
-    let h := (intPart v).toUInt64
-    let start := ((← intArg (arg vs 2)) + 1).toNat
-    let i := start + (es.drop start).findIdx fun p => keyHash p.1 == h
-    give (num (if i < es.length then (i : Int) else -1))
   | _ => throw .later
 
 /- Encoding of data carried directly in the row types (§6.4.1). -/
@@ -1468,7 +1441,6 @@ def rule (name : Lean.Name) (ps : List Ty := []) : Rule :=
   | `value.eq | `object.same | `handle.same => .compare "eq"
   | `value.less => .compare "lt"
   | `value.at_most => .compare "le"
-  | `value.same_key => .compare "same_key"
   | `array.new | `array.of => .build .array
   | `array.size | `packed.size => .sequence .size
   | `array.writable | `dict.writable => .build .writable
@@ -1498,13 +1470,14 @@ def rule (name : Lean.Name) (ps : List Ty := []) : Rule :=
   | `dict.values => .table .values
   | `dict.duplicate => .table .copy
   | `dict.swap_all => .table .swap
-  | `dict.find => .table .find
+  | `dict.key => .table .find
   | `dict.lock => .table .lock
   | `dict.raw.has => .table .has
   | `dict.has_all | `Dictionary.has_all => .table .hasAll
-  | `dict.get | `dict.raw.get => .table .get
+  | `dict.get | `dict.value | `dict.raw.get => .table .get
   | `dict.at => .table .read
   | `dict.set | `dict.raw.set => .table .set
+  | `dict.put => .table .put
   | `dict.erase | `dict.raw.erase => .table .erase
   | `dict.get_or_add => .table .ensure
   | `dict.get_or_put => .table .putIfAbsent
@@ -1515,10 +1488,9 @@ def rule (name : Lean.Name) (ps : List Ty := []) : Rule :=
   | `dict.find_key => .search .findKey
   | `array.extreme | `array.bsearch | `array.range
   | `array.sort | `dict.merge | `dict.assign | `dict.sort
-  | `dict.put | `dict.store | `dict.probe
   | `value.default | `value.hash
-  | `value.text | `value.text_inside | `value.encode | `value.encode_array | `value.encode_dict
-  | `text.concat | `text.name | `text.path | `text.of_name | `text.of_path | `text.quoted | `text.char
+  | `value.text | `value.encode | `value.encode_array | `value.encode_dict
+  | `text.concat | `text.name | `text.path | `text.of_name | `text.of_path | `text.char
   | `text.ord | `text.at | `text.format | `text.eq | `text.length | `text.less | `String.contains | `String.repeat
   | `addInt | `subInt | `mulInt | `divInt | `modInt | `negInt | `eqInt | `ltInt | `leInt
   | `notBool | `eqBool | `divisorOk | `depthOk | `shiftOk | `powOk | `floatFitsInt | `inRange
@@ -1534,7 +1506,7 @@ def rule (name : Lean.Name) (ps : List Ty := []) : Rule :=
 def compute (name : Lean.Name) (ps : List Ty) (r : Ty) (vs : Values) : Answer :=
   match name with
   | `array.range => range name vs
-  | .str `text _ | `String.contains | `String.repeat | `value.text | `value.text_inside => texts name (ps.headD .void) vs
+  | .str `text _ | `String.contains | `String.repeat | `value.text => texts name (ps.headD .void) vs
   | `value.hash => give (.int (keyHash (arg vs 0)).toInt64)
   | `packed.new | `value.default | `RID.new | `Callable.new | `Signal.new => do give (← defaultValue name r)
   | `value.encode | `value.encode_array | `value.encode_dict => do
@@ -1580,7 +1552,7 @@ def Row.changes (name : Lean.Name) : Bool :=
   | `array.push | `array.insert | `array.remove | `array.swap_all | `array.freeze | `array.append_array
   | `array.assign | `array.fill | `array.resize | `array.sort | `array.sort_custom | `array.shuffle
   | `array.reverse | `array.pop | `array.erase | `packed.push | `packed.insert | `packed.remove | `packed.resize
-  | `dict.swap_all | `dict.freeze | `dict.put | `dict.store | `dict.take | `dict.raw.set | `dict.raw.erase | `dict.set
+  | `dict.swap_all | `dict.freeze | `dict.put | `dict.take | `dict.raw.set | `dict.raw.erase | `dict.set
   | `dict.get_or_add | `dict.get_or_put | `dict.erase | `dict.merge | `dict.assign | `dict.sort => true
   | _ =>
     if !(Folding.owner name).startsWith "Packed" then false else

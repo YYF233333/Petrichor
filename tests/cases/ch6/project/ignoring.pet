@@ -12,4 +12,4 @@ func in_its_body() -> void:
 	@warning_ignore("root_path")
 	var later := func() -> void:
 		print(get_node("/root/Config").volume)
-	later()
+	later.call()

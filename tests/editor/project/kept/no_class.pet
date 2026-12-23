@@ -1,0 +1,3 @@
+extends Nowhere
+
+@export var speed: float = 1.0

@@ -134,12 +134,7 @@ def weigh (t : Ty) : Emit.Weight := weighing v 1000000 (start t)
 
 def text (n : NameId) : String := v.fact (.text n)
 
-def builtin (b : Builtin) : String := match b with
-  | .bareArray => "Array"
-  | .bareDict => "Dictionary"
-  | .bareSignal => "Signal"
-  | .bareCallable => "Callable"
-  | b => text v (Front.builtinName b)
+def builtin (b : Builtin) : String := text v (Front.builtinName b)
 
 def typeText (d : DeclId) : String := ((v.typeSym? d).map (·.text)).getD s!"script.?{d.file}_{d.path}"
 
@@ -153,11 +148,13 @@ def row (what : Lean.Name) (d : DeclId) : String :=
     | some t => (Front.Sym.of t w).text
     | none => s!"{what}.?{d.file}_{d.path}"
   match what with
-  | .num `given i => of (owner v d) (.given (.func x) i)
+  | .num `given i => of (owner v d) (.code (.given x i))
   | `decl => v.pathText d
   | `member => of (owner v d) (.member x)
   | `static => of (owner v d) (.static x)
   | `func => of (owner v d) (.code (.func x))
+  | `getter => of (owner v d) (.code (.get x))
+  | `setter => of (owner v d) (.code (.set x))
   | `default => of (owner v d) (.code (.init x))
   | `call => of (owner v d) (.slot (.call x))
   | `get => of (owner v d) (.slot (.get x))
@@ -168,7 +165,7 @@ def row (what : Lean.Name) (d : DeclId) : String :=
   | `fields => of (v.typeName? d) .fields
   | `start => of (v.typeName? d) .start
   | `alive => "rt.binding_live." ++ typeText v d
-  | `signal => "signal." ++ of (owner v d) (.signal x)
+  | `signal => "signal.of." ++ of (owner v d) (.signal x)
   | w => s!"{w}.{typeText v d}"
 
 def names : Names where

@@ -83,6 +83,8 @@ structure TypeName where
 function. -/
 inductive CodeName where
   | func (m : String)
+  /-- The default of its `i`-th parameter. -/
+  | given (m : String) (i : Nat)
   /-- The initializer of a variable or constant, the default of a field. -/
   | init (x : String)
   | get (x : String)
@@ -114,8 +116,6 @@ inductive Of where
   | lambda (c : CodeName) (i : Nat)
   /-- What the function value of its `i`-th `bind` calls. -/
   | bind (c : CodeName) (i : Nat)
-  /-- The default of its `i`-th parameter. -/
-  | given (c : CodeName) (i : Nat)
   | slot (s : SlotName)
   /-- What the class puts into the slot `s` of the class or interface `t`, where
   its own function takes other parameters than the slot. -/
@@ -169,6 +169,7 @@ def TypeName.segs (t : TypeName) : List String := t.file.segs ++ t.inner
 
 def CodeName.segs : CodeName → List String
   | .func m => ["func", m]
+  | .given m i => ["func", m, "var", index i]
   | .init x => ["var", x]
   | .get x => ["var", x, "get"]
   | .set x => ["var", x, "set"]
@@ -193,7 +194,6 @@ def Of.tail : Of → List String
   | .code c => c.segs
   | .lambda c i => c.segs ++ ["in", index i]
   | .bind c i => c.segs ++ ["as", index i]
-  | .given c i => c.segs ++ ["var", index i]
   | .slot s => "self" :: s.segs
   | .impl t s => "as" :: t.segs ++ "self" :: s.segs
   | .host s => "extends" :: s.segs
@@ -243,7 +243,7 @@ def FileName.ok : FileName → Bool
 def TypeName.ok (t : TypeName) : Bool := t.file.ok && t.inner.all isIdent
 
 def CodeName.ok : CodeName → Bool
-  | .func m => isIdent m
+  | .func m | .given m _ => isIdent m
   | .init x | .get x | .set x => isIdent x
 
 def SlotName.ok : SlotName → Bool
@@ -251,7 +251,7 @@ def SlotName.ok : SlotName → Bool
 
 def Of.ok : Of → Bool
   | .member x | .static x | .signal x => isIdent x
-  | .code c | .lambda c _ | .bind c _ | .given c _ => c.ok
+  | .code c | .lambda c _ | .bind c _ => c.ok
   | .slot s | .host s => s.ok
   | .impl t s => t.ok && s.ok
   | _ => true

@@ -17,6 +17,7 @@
 using namespace petrichor::tests;
 namespace front = petrichor::compiler::front;
 namespace project = petrichor::compiler::project;
+namespace scene = petrichor::compiler::scene;
 namespace snapshot = petrichor::compiler::snapshot;
 using Urgency = front::Worker::Urgency;
 
@@ -125,4 +126,43 @@ TEST_CASE("a project gives what a new one would, whatever it is asked and in whi
 		CHECK(done(all, tables) == on_disk);
 	}
 	MESSAGE(finished << " checks in the background ended, " << dropped << " were dropped before");
+}
+
+TEST_CASE("a check that waits for the engine's model of a scene goes on once it is there") {
+	if (!lean_front()) {
+		return;
+	}
+	project::Project project(lean_front());
+	base::ProjectTables &tables = project.tables();
+	const FileBytes files{ { "gate.pet", "extends Node2D\nfunc open() -> void:\n\t$Door.queue_free()\n" }, { "gate.scn", "" } };
+	const base::FileId file = tables.paths.intern("res://gate.scn");
+	const std::vector<base::FileId> scripts{ tables.paths.intern("res://gate.pet") };
+	std::shared_ptr<const snapshot::Snapshot> now = snapshot_of(files, tables);
+	for (const std::string node : { "Window", "Door" }) {
+		CAPTURE(node);
+		// Another version of the file, which nobody has read.
+		snapshot::SnapshotBuilder builder(tables.paths, *now, now->revision() + 1, snapshot::Snapshot::View::Disk);
+		snapshot::FileEntry entry;
+		entry.path = file;
+		entry.kind = snapshot::FileKind::BinaryScene;
+		entry.content = base::fingerprint_of(node);
+		builder.set_file(entry);
+		now = builder.build();
+		const project::Project::Check waiting = project.check(now, scripts, Urgency::Awaited);
+		const front::Needs *needs = std::get_if<front::Needs>(&waiting.ticket.wait());
+		REQUIRE(needs);
+		REQUIRE(needs->inputs.size() == 1);
+		const snapshot::SceneModelRequest *request = std::get_if<snapshot::SceneModelRequest>(&needs->inputs[0]);
+		REQUIRE(request);
+		CHECK(request->path == file);
+		CHECK(request->content == entry.content);
+		const auto text = base::SourceText::make("[gd_scene format=3]\n[ext_resource type=\"Script\" path=\"res://gate.pet\" id=\"1\"]\n[node name=\"Gate\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n[node name=\"" + node + "\" type=\"Node\" parent=\".\"]\n");
+		const auto model = std::make_shared<scene::SceneModel>(*scene::read_text({ file, "" }, *text));
+		model->origin = scene::Origin::Engine;
+		model->content = entry.content;
+		project.inputs().put_scene_model(model);
+		// Of the same snapshot.
+		const Results results = done(project.check(now, scripts, Urgency::Awaited), tables);
+		CHECK((results.at("res://gate.pet").find("no_node") != std::string::npos) == (node == "Window"));
+	}
 }

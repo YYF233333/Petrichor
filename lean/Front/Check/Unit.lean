@@ -469,13 +469,15 @@ def ofClass (bodies : List ((b : BodyId) × b.role.Tree)) (c : DeclId) (e : Decl
 def program (f : Front.FileInput) : Except (List Reason) CoreE.EProgram :=
   let classes := (f.heads.map (·.1)).filterMap fun d => (v.decl? d).bind fun e => if e.kind == .cls then some (d, e) else none
   let ((), m) := (classes.forM fun (d, e) => ofClass v N f.bodies d e : M Unit).run {}
+  -- Behind those of declarations, those that code makes function values of.
+  let all := m.entries ++ m.code.tables.entries
   let act : W CoreE.EProgram := do
     let named := ((← get).numbers.toList.mergeSort fun a b => a.2 ≤ b.2).map (·.1)
     let decls ← lines v N 100000 named [] []
     let decls := ((← library) ++ decls).foldl (init := []) fun ds d => if ds.any (·.name == d.name) then ds else ds ++ [d]
     let _ ← Family.id N (.mk `rt.depth [] [] (.builtin .int) .read false [] [] none)
     let T := (← get).tables
-    let entries := (m.entries.toList.filterMap DraftEntry.entry?).toArray
+    let entries := (all.toList.filterMap DraftEntry.entry?).toArray
     let sigma : Program :=
       { types := T.types, typeDecls := decls.toArray, prims := T.prims.rows, storages := T.storages.rows
         requests := T.requests.rows, contracts := T.contracts.rows, insts := T.insts.rows
@@ -486,7 +488,7 @@ def program (f : Front.FileInput) : Except (List Reason) CoreE.EProgram :=
   let generic := (m.code.numbers.toList.map (·.1)).flatMap fun t => match t with
     | .cls (.script d) _ | .struct_ d _ | .iface d _ | .enum_ (.script d) _ => if isPlain v d then [] else [Reason.internal (declPlace v d)]
     | _ => []
-  let gaps := m.entries.toList.flatMap (·.body.gaps) ++ generic
+  let gaps := all.toList.flatMap (·.body.gaps) ++ generic
   if !(m.because ++ gaps).isEmpty then .error (m.because ++ gaps) else .ok (act m.code).1
 
 end Check.Unit

@@ -220,7 +220,7 @@ theorem segs_noDot {s : Sym} (ok : s.ok = true) : ∀ x ∈ s.segs, NoDot x := b
   have id {x : String} (h : isIdent x = true) := ident_noDot h
   have code {c : CodeName} (h : c.ok = true) : ∀ x ∈ c.segs, NoDot x := by
     cases c <;> simp only [CodeName.ok] at h <;> simp only [CodeName.segs, List.mem_cons, List.not_mem_nil, or_false] <;>
-      (intro x m; rcases m with rfl | rfl | rfl <;> first | exact id h | (unfold NoDot; decide))
+      (intro x m; rcases m with rfl | rfl | rfl | rfl <;> first | exact id h | (unfold NoDot; decide) | exact index_noDot _)
   have typ {t : TypeName} (h : t.ok = true) : ∀ x ∈ t.segs, NoDot x := by
     simp only [TypeName.ok, Bool.and_eq_true, List.all_eq_true] at h
     simp only [TypeName.segs, List.mem_append]
@@ -376,25 +376,31 @@ theorem unindex_index (i : Nat) : unindex (index i) = i := by
     simp [index, toString, String.toList_append, Nat.toList_repr]
   simp [unindex, this, Nat.ofDigitChars_ten_toDigits]
 
-/-- Reads back what stands after a type's name. -/
-def readCode : List String → Option (CodeName × List String)
-  | "func" :: m :: r => some (.func m, r)
-  | "var" :: x :: "get" :: r => some (.get x, r)
-  | "var" :: x :: "set" :: r => some (.set x, r)
-  | "var" :: x :: r => some (.init x, r)
+/-- The segments of the code that a name begins with, and what is left of it. -/
+def readCode : List String → Option (List String × List String)
+  | "func" :: m :: "var" :: i :: r => some (["func", m, "var", i], r)
+  | "func" :: m :: r => some (["func", m], r)
+  | "var" :: x :: "get" :: r => some (["var", x, "get"], r)
+  | "var" :: x :: "set" :: r => some (["var", x, "set"], r)
+  | "var" :: x :: r => some (["var", x], r)
   | _ => none
 
-theorem read_code (c : CodeName) : readCode c.segs = some (c, []) := by cases c <;> rfl
+theorem read_code (c : CodeName) : readCode c.segs = some (c.segs, []) := by cases c <;> rfl
 
-theorem read_more (c : CodeName) (k : String) (i : Nat) (h : k = "in" ∨ k = "as" ∨ k = "var") :
-    readCode (c.segs ++ [k, index i]) = some (c, [k, index i]) := by
-  rcases h with rfl | rfl | rfl <;> cases c <;> rfl
+theorem read_more (c : CodeName) (k : String) (i : Nat) (h : k = "in" ∨ k = "as") :
+    readCode (c.segs ++ [k, index i]) = some (c.segs, [k, index i]) := by
+  rcases h with rfl | rfl <;> cases c <;> rfl
 
-def Of.codeOf : Of → Option (CodeName × List String)
-  | .code c => some (c, [])
-  | .lambda c i => some (c, ["in", index i])
-  | .bind c i => some (c, ["as", index i])
-  | .given c i => some (c, ["var", index i])
+theorem code_inj {c c' : CodeName} (h : c.segs = c'.segs) : c = c' := by
+  cases c <;> cases c' <;> simp only [CodeName.segs, List.cons.injEq, and_true, true_and, reduceCtorEq, String.reduceEq,
+    false_and, and_false] at h
+  case given.given => rw [h.1, index_inj h.2]
+  all_goals rw [h]
+
+def Of.codeOf : Of → Option (List String × List String)
+  | .code c => some (c.segs, [])
+  | .lambda c i => some (c.segs, ["in", index i])
+  | .bind c i => some (c.segs, ["as", index i])
   | _ => none
 
 theorem read_tail {w : Of} (h : w.isField = false) : readCode w.tail = w.codeOf := by
@@ -402,7 +408,6 @@ theorem read_tail {w : Of} (h : w.isField = false) : readCode w.tail = w.codeOf 
   | code c => exact read_code c
   | lambda c i => exact read_more c _ i (by simp)
   | bind c i => exact read_more c _ i (by simp)
-  | given c i => exact read_more c _ i (by simp)
   | member | static => cases h
   | _ => rfl
 
@@ -429,8 +434,8 @@ theorem tail_inj {w w' : Of} (h : w.isField = false) (h' : w'.isField = false) (
     all_goals subst hw
     all_goals simp only [Prod.mk.injEq, List.cons.injEq, and_true, true_and, reduceCtorEq, String.reduceEq,
       false_and, and_false] at c
-    · rw [c]
-    all_goals rw [c.1, index_inj c.2]
+    · rw [code_inj c]
+    all_goals rw [code_inj c.1, index_inj c.2]
   | none =>
     rw [hw] at c
     have self_ends (s : SlotName) : Ends ("self" :: s.segs) := fun k r e => by
