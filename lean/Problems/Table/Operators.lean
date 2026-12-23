@@ -245,6 +245,13 @@ def looks (es : List Expr) (m : String) (as : List Expr) : Expr := .postfix (l 0
 #guard go (.postfix (l 0) (on2 1 "PackedInt32Array" [items 5 [int 6]]) [dot 7 "find", call 8 [arg (flt 9), arg (int 10)]]) = .a intT
 #guard go (.postfix (l 0) (on2 1 "PackedInt32Array" [items 5 [int 6]]) [dot 7 "count", call 8 [arg (str 9)]]) = .err [("no_operator", 8)]
 #guard go (op .in_ (flt 2) (on2 3 "PackedInt32Array" [items 6 [int 7]])) = .a boolT
+def bare (n : Nat) : Expr := on2 n "Array" [items (n + 4) []]
+#guard go (op .in_ (int 2) (bare 3)) = .a boolT
+#guard go (op .notIn (nm 2 "any") (bare 3)) = .a boolT
+#guard go (op .less (on2 1 "PackedInt32Array" [items 5 [int 6]]) (on2 7 "PackedInt32Array" [items 11 [int 12]])) = .a boolT
+#guard go (op .greaterEqual (on2 1 "PackedStringArray" [items 5 []]) (items 7 [str 8])) = .a boolT
+#guard go (op .less (on2 1 "PackedColorArray" [items 5 []]) (on2 7 "PackedColorArray" [items 11 []])) = .err [("no_operator", 0)]
+#guard go (op .less (bare 1) (bare 7)) = .err [("no_operator", 0)]
 #guard go (op .in_ (int 2) (str 3)) = .err [("mismatch", 2)]
 #guard go (op .in_ (null 2) (.array (l 3) [null 4])) = .a boolT
 

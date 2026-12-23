@@ -21,5 +21,9 @@ func refused(n: int, s: String, node: Node, hit: Hit, v: Variant, bare: Array, g
 	print(bare == [n, s, None])
 	print(n in PackedStringArray(["a"]))  #! no_operator at `n in PackedStringArray(["a"])`
 	print(PackedInt32Array([1]).has("a"))  #! no_operator at `("a")`
+	print(hit in bare)  #! no_operator at `hit in bare`
+	print(PackedColorArray([]) < PackedColorArray([]))  #! no_operator at `PackedColorArray([]) < PackedColorArray([])`
+	print(PackedInt32Array([]) < PackedInt64Array([]))  #! no_operator at `PackedInt32Array([]) < PackedInt64Array([])`
+	print(bare < bare)  #! no_operator at `bare < bare`
 	print(1 in s)  #! mismatch at `1`
 	print(1 in node)  #! mismatch at `1`

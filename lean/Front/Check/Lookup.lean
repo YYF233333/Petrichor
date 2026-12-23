@@ -173,7 +173,10 @@ def byTypes (op : BinaryOp) : (l r : Ty) → List Entry
     | none =>
       match (Table.binary op l r).or ((mixed op l r).map (.plain _ _)) with
       | some e => [e]
-      | none => (texts op l r).toList ++ if op matches .in_ && r == .bareDict then [Table.in__Variant_Dictionary] else []
+      | none =>
+        if op matches .in_ && r == .bareDict then [Table.in__Variant_Dictionary]
+        else if op matches .less | .lessEqual | .greater | .greaterEqual && l == r && l.elem?.isSome then [ordered op]
+        else (texts op l r).toList
   | l, r =>
     match op, r with
     | .in_, .array _ => [Table.in__T_Array]
@@ -221,12 +224,13 @@ def Side.asNumber {Γ : List Ty} (s : Side) (x : Form Γ s.type) : Form Γ s.num
   if h : s.plain then by simpa [Side.number, h] using numberOf s.type x
   else by simpa [Side.number, h] using x
 
-/-- `x in c` for a packed array, and for two texts, where a method of the engine answers it. -/
-def inHost (l r : Ty) : Option Entry := do
+/-- `x in c` for a bare or a packed array, and for two texts, where a method of the engine answers it. -/
+def inBuiltin (l r : Ty) : Option Entry := do
   let .builtin b := r | none
-  if b.elem?.isSome then
-    return .plain [l, .builtin b] bool
-      (negated (of2 (core .ltInt) (of3 (Library.packed_find · (.builtin b) l) (.arg 1) (.arg 0) (.int 0)) (.int 0)))
+  let found (at_ : Form [l, .builtin b] int) : Entry := .plain _ _ (negated (of2 (core .ltInt) at_ (.int 0)))
+  if e : b = .bareArray then
+    return found (of3 (Library.array_find · .variant l) (of1 asArray (.arg 1 (by rw [e]; rfl))) (.arg 0) (.int 0))
+  if b.elem?.isSome then return found (of3 (Library.packed_find · (.builtin b) l) (.arg 1) (.arg 0) (.int 0))
   let .builtin a := l | none
   let x ← asText (Γ := [.builtin a, .builtin b]) a (.arg 0)
   let c ← asText (Γ := [.builtin a, .builtin b]) b (.arg 1)
@@ -251,7 +255,7 @@ where
   inside : List Entry :=
     if r.object then [Table.in__StringName_Object]
     else match byTypes .in_ l.type r.type with
-      | [] => (inHost l.type r.type).toList
+      | [] => (inBuiltin l.type r.type).toList
       | es => es
   equal (op : BinaryOp) : List Entry :=
     if l.plain || r.plain then

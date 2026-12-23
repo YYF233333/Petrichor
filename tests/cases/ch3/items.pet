@@ -58,6 +58,19 @@ const BIG := 9007199254740993
 	print(Way.B in ints or Way.B in [1], " ", [0, 1].has(Way.B))
 
 
+#> 3.2.4g 3.5.1e4: the items of a bare array are `Variant`s, and each is compared as one
+#> call bare_array()
+#>   true false true
+#>   true true false
+#>   true true
+@reflect func bare_array() -> void:
+	var bare: Array = [1, "a", null]
+	var some: Variant = "a"
+	print(1.0 in bare, " ", 2 in bare, " ", 2 not in bare)
+	print(&"a" in bare, " ", some in bare, " ", Way.A in bare)
+	print(null in bare, " ", Way.B in bare)
+
+
 #> 3.2.4h: each item of an array that is written there is compared by itself
 #> call mixed(1)
 #>   0 0 1 true
@@ -147,3 +160,15 @@ func looked() -> int:
 func added(xs: Array[int], c: bool) -> Array[int]:
 	xs += [] if c else []
 	return xs
+
+
+#> 3.5.1e3 3.5.1e1: packed arrays are ordered by the first item that differs, then by their length
+#> call packed_order()
+#>   true false true true
+#>   true true
+#>   true false
+@reflect func packed_order() -> void:
+	var ints: PackedInt32Array = [1, 2]
+	print(ints < PackedInt32Array([1, 3]), " ", ints < ints, " ", ints <= ints, " ", PackedInt32Array([2]) > ints)
+	print(PackedStringArray(["a"]) < PackedStringArray(["a", ""]), " ", PackedVector2Array([Vector2(1, 0)]) >= PackedVector2Array([]))
+	print(ints < [1, 3], " ", [1, 3] <= ints)
