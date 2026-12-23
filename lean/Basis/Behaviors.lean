@@ -1,6 +1,7 @@
 import Basis.Engine
 import Basis.EngineTypes
 import Basis.EngineConvert
+import Basis.EngineAble
 
 /-
 Godot 的一般规律。脚本只问了一两个例子，条文却把它当作对所有情形都成立的规律来用。这一步写在这里，由人来看：
@@ -136,6 +137,14 @@ behavior TypedHolds "数组记着的元素类型只有一层，写不出 `Array[
   shown by LabelOneLevel LabelOfEnum LabelHoldsNull
   open "字典没有问。"
 
+behavior TypedRefuses "记着元素类型的数组和字典放不进类型不对的值。用 `append()` 写入时打印错误，数组不变，函数继续执行。用下标写入时报错并中止这个函数。"
+  shown by NullAmongInts NullInDictionary
+  open "只试了把 `null` 写进 `int` 的位置。`append()` 只试了数组，下标只试了字典。"
+
+behavior ArrayOrder "两个数组用 `<` 比较时，从头逐项比，第一处不同的项决定结果。前面都相同时，短的小。"
+  shown by ArrayOrder
+  open "只试了整数的数组。元素种类不同，如 `[1] < [\"a\"]`，没有问。"
+
 /-! ## 重写 -/
 
 behavior OverrideTypes "重写方法时，参数类型只能相同或更宽，返回类型只能相同或更窄。父类比子类宽，`Variant` 最宽，`int` 比枚举宽，`Array` 比 `Array[int]` 宽。要改动值才能转换的不算，如 `int` 与 `float`。值传进去时不变。属性的 `set` 函数也按这条。"
@@ -160,6 +169,10 @@ behavior OverrideHooks "重写 `_process()` 这类引擎回调时，参数个数
   open "只问了 `_process()`、`_input()` 和 `_get_configuration_warnings()`。"
 
 /-! ## 静态函数、`super` 与 `_init` -/
+
+behavior StaticVarShared "静态变量整个继承链只有一份，用子类名去读写也是父类的那一个。"
+  shown by StaticVarShared
+  open "只试了一层继承。"
 
 behavior StaticAgain "子类可以重新声明父类的静态函数，对参数和返回类型的要求与重写相同。写类名调用时用那个类的，通过对象调用时用对象实际的类的，取成 `Callable` 也一样。静态和非静态的不能互相重写。"
   shown by StaticByClass StaticByObject StaticAsValue StaticFitsResult StaticFitsParams StaticVariant StaticByInstance OverByStatic

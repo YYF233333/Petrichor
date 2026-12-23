@@ -286,6 +286,9 @@ theorem side_needed {Φ : TypeParamId → Prop} {v : Tree} {a e : Ty} :
   · rintro ⟨_, _, h, i⟩; cases h; exact i
   · exact fun i => ⟨_, _, rfl, i⟩
 
+theorem side_met : (Tree.ok .leaf).Is SpecAudit.H (fun _ => True) (.result SpecAudit.int .void) := side_needed.1.mpr rfl
+met side_needed by side_met
+
 /-- `struct Loop: var next: Loop = f()` has a default value and an order, going by its fields, and no value (§3.6.2). So a bound `Default` asks
 for a finite type beside. -/
 theorem default_builds_nothing : Has SpecAudit.H [] .default SpecAudit.Loop ∧ ¬ ∃ v : Tree, v.Is SpecAudit.H (fun _ => True) SpecAudit.Loop :=
@@ -294,6 +297,87 @@ theorem default_builds_nothing : Has SpecAudit.H [] .default SpecAudit.Loop ∧ 
 /-- Of `enum Grow[X] { End, Link(x: X, tail: Grow[Task[X]]) }` no type is ordered or can be encoded: the tail needs it of a task. -/
 theorem grow_never : (∀ t, ¬ Has SpecAudit.H [] .ord (SpecAudit.Grow t)) ∧ ∀ t, ¬ Has SpecAudit.H [] .data (SpecAudit.Grow t) :=
   ⟨fun t => SpecAudit.grow_never t _ (.inl rfl), fun t => SpecAudit.grow_never t _ (.inr rfl)⟩
+
+/-- `enum Chain[X] { End, Link(x: X, tail: Chain[X]) }` is ordered just where `X` is. -/
+theorem chain_ordered {t : Ty} (w : ShapedTy SpecAudit.H [] t) :
+    Has SpecAudit.H [] .ord (SpecAudit.Chain t) ↔ Has SpecAudit.H [] .ord t := by
+  have asks : ∃ g, SpecAudit.H.asks .ord (SpecAudit.Chain t) = .fields [SpecAudit.par (SpecAudit.did 40) 0] [t] g ∧
+      ∀ f ∈ g, f () = SpecAudit.pOf (SpecAudit.did 40) 0 ∨ f () = SpecAudit.Chain (SpecAudit.pOf (SpecAudit.did 40) 0) :=
+    ⟨_, rfl, by intro f m; simp only [List.flatMap_cons, List.flatMap_nil, List.map_cons, List.map_nil, List.append_nil, List.nil_append,
+      List.mem_cons, List.not_mem_nil, or_false] at m; rcases m with rfl | rfl <;> simp⟩
+  have first : ∃ g, SpecAudit.H.asks .ord (SpecAudit.Chain t) = .fields [SpecAudit.par (SpecAudit.did 40) 0] [t] g ∧
+      ∃ f ∈ g, f () = SpecAudit.pOf (SpecAudit.did 40) 0 := ⟨_, rfl, _, .head _, rfl⟩
+  have wc : ShapedTy SpecAudit.H [] (SpecAudit.Chain t) := .enum_ rfl rfl (by simpa using w)
+  have fits := (has_largest SpecAudit.shaped).1
+  constructor
+  · intro h
+    obtain ⟨g, a, f, m, e⟩ := first
+    have := fits.fields .ord _ _ _ _ ⟨wc, h⟩ a f m
+    rw [e] at this
+    exact this.2
+  · intro h
+    obtain ⟨g, b, all⟩ := asks
+    refine (has_largest SpecAudit.shaped).2 (fun P u => P = .ord ∧ u = SpecAudit.Chain t ∨ ShapedTy SpecAudit.H [] u ∧ Has SpecAudit.H [] P u)
+      ⟨?_, ?_, ?_⟩ .ord _ wc (.inl ⟨rfl, rfl⟩)
+    · rintro _ _ (⟨rfl, rfl⟩ | k) a
+      · rw [b] at a; cases a
+      · exact fits.no _ _ k a
+    · rintro _ _ ps (⟨rfl, rfl⟩ | k) a q m
+      · rw [b] at a; cases a
+      · exact .inr (fits.parts _ _ _ k a q m)
+    · rintro _ _ ps args tys (⟨rfl, rfl⟩ | k) a f m
+      · rw [b] at a; cases a
+        rcases all f m with e | e <;> rw [e]
+        · exact .inr ⟨w, h⟩
+        · exact .inl ⟨rfl, rfl⟩
+      · exact .inr (fits.fields _ _ _ _ _ k a f m)
+
+theorem chain_met : Has SpecAudit.H [] .ord (SpecAudit.Chain SpecAudit.int) := (chain_ordered (.builtin _)).mpr (has_yes (by simp) rfl)
+met chain_ordered by chain_met
+
+/-- There is a function that says which types have a capability, and a function in Lean comes to an end: also for a declaration that names
+itself with other arguments, as `Grow` does. -/
+theorem capability_decided (wf : Shaped H) {Δ : Env} {P : Facet} {t : Ty} (w : ShapedTy H Δ t) : has H Δ P t = true ↔ Has H Δ P t := has_iff wf w
+
+theorem decided_met : has SpecAudit.H [] .ord (SpecAudit.Chain SpecAudit.int) = true ↔ Has SpecAudit.H [] .ord (SpecAudit.Chain SpecAudit.int) :=
+  capability_decided SpecAudit.shaped (.enum_ rfl rfl (by simpa using .builtin _))
+met capability_decided by decided_met
+
+/-- What crosses can be encoded, and a key of a shared dictionary crosses (§3.6.1 item 3). -/
+theorem capability_implies {Δ : Env} (t : Ty) : (Has H Δ .native t → Has H Δ .data t) ∧ (Has H Δ .key t → Has H Δ .native t ∧ Has H Δ .data t) :=
+  have i := has_implies (H := H) (Δ := Δ) t
+  ⟨i.1, fun k => ⟨(i.2.2 k).2, i.1 (i.2.2 k).2⟩⟩
+
+/-- Of what can stand at the place of a type, only a `Variant` and a nullable one can be empty (§3.6.1 item 1). -/
+theorem two_can_be_empty {t : Ty} (w : ShapedTy H [] t) : Has H [] .notNil t ∨ t = .variant ∨ ∃ u, t = .option u := by
+  cases t with
+  | variant => exact .inr (.inl rfl)
+  | option u => exact .inr (.inr ⟨u, rfl⟩)
+  | void => cases w
+  | param p => cases w with | param h => simp [Env.bound?] at h
+  | _ => exact .inl (has_yes (by simp) rfl)
+
+theorem two_met : Has SpecAudit.H [] .notNil SpecAudit.int ∨ SpecAudit.int = .variant ∨ ∃ u, SpecAudit.int = .option u := two_can_be_empty (.builtin _)
+met two_can_be_empty by two_met
+
+/-- Every type that `T: NativeKey & Ord` lets in has no empty value, so its `T?` crosses. The text does not draw this from two bounds together. -/
+theorem key_and_order {t : Ty} (w : ShapedTy H [] t) (key : Has H [] .key t) (ord : Has H [] .ord t) : Has H [] .native (.option t) := by
+  have n := (capability_implies t).2 key |>.1
+  refine has_two (by simp) rfl n ?_
+  rcases two_can_be_empty w with h | rfl | ⟨u, rfl⟩
+  · exact h
+  · exact absurd key (not_has_no rfl)
+  · have o := has_part (Q := .object) key rfl (.head _)
+    have k := has_part (Q := .ord) ord rfl (.head _)
+    have w : ShapedTy H [] u := by cases w; assumption
+    cases u with
+    | param p => cases w with | param h => simp [Env.bound?] at h
+    | cls | iface | packedScene => exact absurd k (not_has_no rfl)
+    | _ => exact absurd o (not_has_no rfl)
+
+theorem key_and_order_met : Has SpecAudit.H [] .native (.option SpecAudit.int) :=
+  key_and_order (.builtin _) (has_yes (by simp) rfl) (has_yes (by simp) rfl)
+met key_and_order by key_and_order_met
 
 /-! ## What holds of a body holds of each use (02 §2.7.3)
 
