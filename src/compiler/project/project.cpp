@@ -59,10 +59,24 @@ Project::Check Project::check(std::shared_ptr<const snapshot::Snapshot> p_snapsh
 		if (!std::holds_alternative<front::Done>(ended)) {
 			return ended;
 		}
-		const front::Places places(tables_, state->decls(), nullptr);
+		const scene::SceneFacts &scenes = *state->facts().parts().scenes;
+		std::vector<std::optional<uint32_t>> saved;
+		if (!wanted) {
+			saved.push_back(std::nullopt);
+			const std::vector<uint32_t> all = scenes.files();
+			saved.insert(saved.end(), all.begin(), all.end());
+			ended = r_bench.solver.saved(saved, r_bench.stop);
+			if (!std::holds_alternative<front::Done>(ended)) {
+				return ended;
+			}
+		}
+		const front::Places places(tables_, state->decls(), &scenes);
 		std::vector<Checked> checked;
 		for (const uint32_t file : files) {
 			checked.push_back({ tables_.paths.at(file), front::reports_of(file, r_bench.store, places, state->decls()), r_bench.store.file(file)->answer });
+		}
+		for (const std::optional<uint32_t> file : saved) {
+			found->saved.push_back({ file ? std::optional<base::FileId>(tables_.paths.at(*file)) : std::nullopt, front::reports_of_saved(file, r_bench.store, places) });
 		}
 		found->state = state;
 		found->files = std::move(checked);

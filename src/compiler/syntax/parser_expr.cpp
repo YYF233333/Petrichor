@@ -465,7 +465,15 @@ Done Grammar::postfix(Done p_base, bool p_awaiting) {
 		const TokenKind kind = p_.peek();
 		const bool call = kind == TokenKind::ParenOpen && callable;
 		if (kind == TokenKind::ParenOpen && !call) {
+			// What it would give nobody knows, as with a member whose name is missing. So
+			// nothing more is said about the value.
+			if (!chained) {
+				chain = precede(p_base);
+				chained = true;
+			}
+			const Marker refused = open();
 			p_.fail(p_.at(), "A function value is called with \".call(...)\".");
+			close(refused, NodeKind::MemberLink);
 			break;
 		}
 		if (!call && kind != TokenKind::Period && kind != TokenKind::BracketOpen && (kind != TokenKind::Question || p_awaiting)) {
@@ -564,9 +572,14 @@ Done Grammar::call_arguments() {
 			by_name = true;
 		} else {
 			if (by_name) {
+				// Nobody knows for which parameter it is.
 				p_.report(p_.at(), "An argument without a name comes before those with one.", code::PARAM_ORDER);
+				const Marker misplaced = open();
+				expression();
+				close(misplaced, NodeKind::Error);
+			} else {
+				expression();
 			}
-			expression();
 		}
 		if (!p_.comma(brackets)) {
 			break;
