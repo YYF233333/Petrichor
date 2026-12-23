@@ -1,0 +1,29 @@
+# §3.2.4 and §3.5.1 for the checker: what looks for an item compares it by `==`, and is refused where `==` is.
+extends RefCounted
+
+struct Hit:
+	var damage: int = 0
+
+
+#> 3.2.4 3.5.1e2: what cannot be compared by `==` cannot be looked for either
+func refused(n: int, s: String, node: Node, hit: Hit, v: Variant, bare: Array, gaps: Array[Array[int?]]) -> void:
+	print(n in [1, null])  #! no_operator at `null`
+	print([1, null].has(n))  #! no_operator at `null`
+	print(n in ["a"])  #! no_operator at `"a"`
+	print(["a", 1].find(n))  #! no_operator at `"a"`
+	print(["a"].count(node))  #! no_operator at `"a"`
+	print(None in [1])  #! no_operator at `1`
+	print(bare in gaps)  #! no_operator at `bare in gaps`
+	print(gaps.has(bare))  #! no_operator at `(bare)`
+	print({ 1: gaps }.find_key(v))  #! no_operator at `(v)`
+	print(hit in [v])  #! no_operator at `v`
+	print(v == hit)  #! no_operator at `v == hit`
+	print(bare == [n, s, None])
+	print(n in PackedStringArray(["a"]))  #! no_operator at `n in PackedStringArray(["a"])`
+	print(PackedInt32Array([1]).has("a"))  #! no_operator at `("a")`
+	print(hit in bare)  #! no_operator at `hit in bare`
+	print(PackedColorArray([]) < PackedColorArray([]))  #! no_operator at `PackedColorArray([]) < PackedColorArray([])`
+	print(PackedInt32Array([]) < PackedInt64Array([]))  #! no_operator at `PackedInt32Array([]) < PackedInt64Array([])`
+	print(bare < bare)  #! no_operator at `bare < bare`
+	print(1 in s)  #! mismatch at `1`
+	print(1 in node)  #! mismatch at `1`

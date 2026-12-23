@@ -173,7 +173,10 @@ def byTypes (op : BinaryOp) : (l r : Ty) → List Entry
     | none =>
       match (Table.binary op l r).or ((mixed op l r).map (.plain _ _)) with
       | some e => [e]
-      | none => (texts op l r).toList ++ if op matches .in_ && r == .bareDict then [Table.in__Variant_Dictionary] else []
+      | none =>
+        if op matches .in_ && r == .bareDict then [Table.in__Variant_Dictionary]
+        else if op matches .less | .lessEqual | .greater | .greaterEqual && l == r && l.elem?.isSome then [ordered op]
+        else (texts op l r).toList
   | l, r =>
     match op, r with
     | .in_, .array _ => [Table.in__T_Array]
@@ -221,17 +224,17 @@ def Side.asNumber {Γ : List Ty} (s : Side) (x : Form Γ s.type) : Form Γ s.num
   if h : s.plain then by simpa [Side.number, h] using numberOf s.type x
   else by simpa [Side.number, h] using x
 
-/-- `x in c` for the containers of the engine, whose methods answer it. -/
-def inHost : (l r : Ty) → Option Entry
-  | .builtin l, .builtin r =>
-    if (r.elem?) == some l then
-      some (.plain [.builtin l, .builtin r] bool
-        (of2 (a := .builtin r) (b := .builtin l) (Host.row (Host.named r "has" [])) (.arg 1) (.arg 0)))
-    else do
-      let x ← asText (Γ := [.builtin l, .builtin r]) l (.arg 0)
-      let c ← asText (Γ := [.builtin l, .builtin r]) r (.arg 1)
-      return .plain [.builtin l, .builtin r] bool (of2 (Host.row (Host.named .string "contains")) c x)
-  | _, _ => none
+/-- `x in c` for a bare or a packed array, and for two texts, where a method of the engine answers it. -/
+def inBuiltin (l r : Ty) : Option Entry := do
+  let .builtin b := r | none
+  let found (at_ : Form [l, .builtin b] int) : Entry := .plain _ _ (negated (of2 (core .ltInt) at_ (.int 0)))
+  if e : b = .bareArray then
+    return found (of3 (Library.array_find · .variant l) (of1 asArray (.arg 1 (by rw [e]; rfl))) (.arg 0) (.int 0))
+  if b.elem?.isSome then return found (of3 (Library.packed_find · (.builtin b) l) (.arg 1) (.arg 0) (.int 0))
+  let .builtin a := l | none
+  let x ← asText (Γ := [.builtin a, .builtin b]) a (.arg 0)
+  let c ← asText (Γ := [.builtin a, .builtin b]) b (.arg 1)
+  return .plain [.builtin a, .builtin b] bool (of2 (Host.row (Host.named .string "contains")) c x)
 
 /-- `x == v` for a `Variant` and a value that the engine can hold. -/
 def withVariant (l r : Ty) : Option Entry :=
@@ -252,7 +255,7 @@ where
   inside : List Entry :=
     if r.object then [Table.in__StringName_Object]
     else match byTypes .in_ l.type r.type with
-      | [] => (inHost l.type r.type).toList
+      | [] => (inBuiltin l.type r.type).toList
       | es => es
   equal (op : BinaryOp) : List Entry :=
     if l.plain || r.plain then
@@ -313,20 +316,37 @@ def packedFrom (b : Builtin) : List Entry :=
     [.plain [.array (.builtin e)] _ (of1 (Library.packed_from_array · (.builtin b) (.builtin e)) (.arg 0)),
      .plain [.builtin .bareArray] _ (of1 (Library.packed_from_array · (.builtin b) .variant) (of1 asArray (.arg 0)))]
 
-/-- `T(v)` of a Variant: what it holds decides how it is converted (§3.1.2). No container and
-no handle of the engine is made this way. -/
+/-- `T(v)` of a Variant: what it holds decides how it is converted (§3.1.2). No handle of the engine is
+made this way. -/
 def fromVariant (b : Builtin) : List Entry :=
   let there : Bool := match b with
-    | .bareArray | .bareDict | .bareCallable | .bareSignal | .rid => false
-    | b => b.elem?.isNone
+    | .bareCallable | .bareSignal | .rid => false
+    | _ => true
   if there then [{ Entry.plain [.variant] _ (of1 (Library.variant_construct · (.builtin b)) (.arg 0)) with exact := true }] else []
+
+/-- `Array(xs)` and `Dictionary(d)`: what the engine knows such a one as (§6.4.1). -/
+def bareOf : Builtin → List Entry
+  | .bareArray =>
+    [{ vars := 1, params := fun | [t] => [.array t] | _ => [], least := 1, result := fun _ => .builtin .bareArray, asks := [.has 0 .toVariant]
+       form := fun
+        | [t], 1 => some (of1 (Library.value_encode_array · (.array t)) (.arg 0))
+        | _, _ => none },
+     .plain [.builtin .bareArray] _ (of1 (Library.value_encode_array · (.builtin .bareArray)) (.arg 0))]
+  | .bareDict =>
+    [{ vars := 2, params := fun | [k, v] => [.dict k v] | _ => [], least := 1, result := fun _ => .builtin .bareDict
+       asks := [.has 0 .toVariant, .has 1 .toVariant]
+       form := fun
+        | [k, v], 1 => some (of1 (Library.value_encode_dict · (.dict k v)) (.arg 0))
+        | _, _ => none },
+     .plain [.builtin .bareDict] _ (of1 (Library.value_encode_dict · (.builtin .bareDict)) (.arg 0))]
+  | _ => []
 
 /-- `T(...)` for a type that the language makes itself. -/
 def explicit (t : Ty) : List Entry :=
   match t with
   | .variant => [encoded .variant Library.value_encode]
-  | .builtin .bareArray => [encoded _ Library.value_encode_array]
-  | .builtin .bareDict => [encoded _ Library.value_encode_dict]
+  | .builtin .bareArray => fromVariant .bareArray ++ bareOf .bareArray
+  | .builtin .bareDict => fromVariant .bareDict ++ bareOf .bareDict
   | .builtin b => (written t ++ Table.explicit b ++ packedFrom b ++ fromVariant b).map fun e => { e with own := e.params [] = [t] }
   -- One without fields. The engine's take any number, a script's only those of its cases.
   | .enum_ (.engine o n) [] => [.plain [int] (.enum_ (.engine o n) []) (.openEnum (.arg 0))]

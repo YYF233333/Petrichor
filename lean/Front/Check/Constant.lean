@@ -37,6 +37,10 @@ inductive LeavesAll : List Shape → Type where
 
 end
 
+def LeavesAll.append : {ss ts : List Shape} → LeavesAll ss → LeavesAll ts → LeavesAll (ss ++ ts)
+  | _, _, .nil, ms => ms
+  | _, _, .cons l ls, ms => .cons l (ls.append ms)
+
 /-- What only loading gives, nobody knows whether making it fails. -/
 def sure (v : ConstVal) : Except Stop ConstVal := if v matches .later then .error .later else .ok v
 
@@ -157,7 +161,7 @@ def applied (n : UInt32) (spot : CoreK.Spot) {ss : List Shape} {t : View} (r : O
 
 def used (n : UInt32) (spot : CoreK.Spot) : {ss : List Shape} → {t : View} → Operator.Use ss t → LeavesAll ss → Ans
   | _, _, .whole r, ls => applied c n spot r ls
-  | _, _, .items r, .cons l (.cons (.array ls) .nil) => applied c n spot r (.cons l ls)
+  | _, _, .items r, .cons l (.cons (.array ls) ms) => applied c n spot r ((LeavesAll.cons l ls).append ms)
 
 /-- The place of the field `x` of the struct `s`. -/
 def fieldAt (s : DeclId) (x : NameId) : List DeclId → Nat → Judge St (Option Nat)
@@ -268,7 +272,22 @@ def expr : Expr → Judge St Ans
         | _ => pure none
       | .super _ | .self _ => return .error (.not l.id)
       | base => some <$> (expr base >>= settled c)
-    links ⟨base.id, none⟩ start ls
+    -- An array that is written there is looked through item by item.
+    let looked (s : Operator.Search) (k : UInt32) (as : List Ans) : Judge St Ans := do
+      match all (as.take 1 ++ start.toList ++ as.drop 1) with
+      | .error w => return .error w
+      | .ok ⟨ss, ls⟩ =>
+        let ⟨_, r⟩ ← Operator.searchOf c k s ss
+        return used c k (.node k) r ls
+    let other := links ⟨base.id, none⟩ start ls
+    match ls with
+    | .member _ (some x) :: .call k [.value e] :: ls => match Operator.search? x.name false base with
+      | some s => do links ⟨k.id, none⟩ (some (← looked s k.id [← expr e])) ls
+      | none => other
+    | .member _ (some x) :: .call k [.value e, .value i] :: ls => match Operator.search? x.name true base with
+      | some s => do links ⟨k.id, none⟩ (some (← looked s k.id [← expr e, ← expr i])) ls
+      | none => other
+    | _ => other
   | e => return .error (.not e.id)
 where
   /-- A name with a type or a function behind it has no value, and what follows can still have

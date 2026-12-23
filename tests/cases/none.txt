@@ -36,7 +36,6 @@
 2.6.2.3a the cases for 3.1.1.1 and 2.6.2.1 use it throughout
 2.7 introduces its sections by an example
 3.1.3.3a says what a word of its section means
-3.2.4 introduces its table
 3.6.1 says how the answer is found; the cases for its table show it
 3.7.2.1a says how the answer is found; the cases for 3.7.2.2 and 3.7.3.3 show it
 3.7.2.1c says how the answer is found; the cases for 3.7.2.2 show it
@@ -60,7 +59,6 @@
 5.2.2.3 needs two threads that meet in a given order
 5.3.6.2 needs the end of an object at a place where the engine runs no code, or a thread that ends
 6.1.1a the cases of chapters 4 and 6 pass such values everywhere
-6.1.1g the cases for 6.3.1.1, 6.4.1d and 6.3.4b show it
 6.1.2.1b what a program can see of it is in the cases for 6.1.2.2a
 6.1.2.1c that nothing is released too early shows in the cases for 4.3.1.1
 6.1.2.3a the cases for 3.6.1e and 4.4.4.2 show it

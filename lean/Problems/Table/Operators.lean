@@ -28,6 +28,7 @@ def more : (f : Fact) → f.Ans
       create := [fn [] vec, fn [vec] vec, fn [.builtin .vector2i] vec, fn [fltT, fltT] vec], index := some fltT }
   | .builtin .packedInt32Array => { (default : Fact.Ans (.builtin .packedInt32Array)) with
       create := [fn [] packed, fn [packed] packed, fn [.builtin .bareArray] packed] }
+  | .builtin .bareArray => { (default : Fact.Ans (.builtin .bareArray)) with create := [fn [] (.builtin .bareArray), fn [packed] (.builtin .bareArray)] }
   | .builtin .bareDict => { (default : Fact.Ans (.builtin .bareDict)) with create := [fn [] (.builtin .bareDict), fn [.builtin .bareDict] (.builtin .bareDict)] }
   | .builtin .color => { (default : Fact.Ans (.builtin .color)) with create := [fn [color, fltT] color, fn [strT, fltT] color, fn [fltT, fltT, fltT] color] }
   -- The engine has functions of these names too, which take any `Variant`.
@@ -99,7 +100,7 @@ def place (n : Nat) : Expr := .postfix (l n) (nm (n + 1) "Pos") [call (n + 2) [n
 #guard go (op .equal (nm 1 "any") (int 2)) = .a boolT
 #guard go (op .equal (nm 1 "any") (nm 2 "maybe")) = .a boolT
 #guard go (op .equal (nm 1 "any") (up 2)) = .a boolT
-#guard go (op .equal (nm 1 "any") (place 2)) = .err [("lacks", 0)]
+#guard go (op .equal (nm 1 "any") (place 2)) = .err [("no_operator", 0)]
 #guard go (op .equal (nm 1 "any") (nm 2 "any")) = .a boolT
 #guard go (op .equal (place 1) (place 6)) = .a boolT
 #guard go (op .equal (nm 1 "target") (nm 2 "other")) = .a boolT
@@ -193,6 +194,11 @@ def none_ : Is := .err [("no_value", 0)]
 #guard go (on "len" [items 3 [int 4, int 5]]) = .a intT
 #guard go (on "len" [items 3 []]) = .err [("untyped", 3)]
 #guard go (on "PackedInt32Array" [items 3 [int 4, int 5]]) = .a packed
+-- What a `Variant` holds decides, and is found out when it runs (§3.1.2).
+#guard go (on "PackedInt32Array" [on2 3 "Variant" [int 6]]) = .a packed
+#guard go (on "Array" [on2 3 "Variant" [int 6]]) = .a (.builtin .bareArray)
+#guard go (on "Dictionary" [on2 3 "Variant" [int 6]]) = .a (.builtin .bareDict)
+#guard go (on "Array" [on2 3 "PackedInt32Array" [items 6 [int 7]]]) = .a (.builtin .bareArray)
 #guard go (on "PackedInt32Array" [items 3 []]) = .a packed
 #guard go (on "PackedInt32Array" [items 3 [str 4]]) = .err [("mismatch", 4)]
 #guard go (on "Dictionary" []) = .a (.builtin .bareDict)
@@ -214,5 +220,39 @@ def none_ : Is := .err [("no_value", 0)]
 #guard go (.postfix (l 0) (.paren (l 1) (vector 2 [flt 5, flt 6])) [.subscript (l 7) (int 8)]) = .a fltT
 #guard go (.postfix (l 0) (nm 1 "other") [.subscript (l 2) (int 3)]) = .err [("not_iterable", 1)]
 #guard go (.postfix (l 0) (nm 1 "any") [.subscript (l 2) (int 3)]) = .err [("not_iterable", 1)]
+
+/-! ## What looks for an item compares it by `==` (§3.2.4) -/
+
+/-- `[...].m(as)` at the node 0, whose call is the node 41. -/
+def looks (es : List Expr) (m : String) (as : List Expr) : Expr := .postfix (l 0) (.array (l 40) es) [dot 42 m, call 41 (as.map arg)]
+
+-- Each item of a literal by itself, so they need no common type.
+#guard go (looks [int 3, str 4, nm 5 "any"] "has" [nm 6 "any"]) = .a boolT
+#guard go (looks [int 3, flt 4] "find" [int 5]) = .a intT
+#guard go (looks [int 3, flt 4] "find" [int 5, int 6]) = .a intT
+#guard go (looks [int 3, flt 4] "rfind" [int 5, int 6]) = .a intT
+#guard go (looks [int 3, flt 4] "count" [int 5]) = .a intT
+#guard go (looks [int 3, str 4] "erase" [nm 5 "any"]) = none_
+#guard go (looks [] "rfind" [str 5, int 6]) = .a intT
+#guard go (looks [int 3, str 4] "has" [int 5]) = .err [("no_operator", 4)]
+#guard go (looks [int 3] "find" [int 5, str 6]) = .err [("mismatch", 6)]
+#guard go (looks [int 3, null 4] "has" [int 5]) = .err [("no_operator", 4)]
+#guard go (looks [null 3, nm 4 "maybe"] "has" [null 5]) = .a boolT
+-- What is looked for keeps its type, and a literal gets that of the items.
+#guard go (meth "floats" "has" [int 4]) = .a boolT
+#guard go (meth "floats" "has" [nm 4 "any"]) = .a boolT
+#guard go (meth "floats" "has" [str 4]) = .err [("no_operator", 3)]
+#guard go (.postfix (l 0) (on2 1 "PackedInt32Array" [items 5 [int 6]]) [dot 7 "find", call 8 [arg (flt 9), arg (int 10)]]) = .a intT
+#guard go (.postfix (l 0) (on2 1 "PackedInt32Array" [items 5 [int 6]]) [dot 7 "count", call 8 [arg (str 9)]]) = .err [("no_operator", 8)]
+#guard go (op .in_ (flt 2) (on2 3 "PackedInt32Array" [items 6 [int 7]])) = .a boolT
+def bare (n : Nat) : Expr := on2 n "Array" [items (n + 4) []]
+#guard go (op .in_ (int 2) (bare 3)) = .a boolT
+#guard go (op .notIn (nm 2 "any") (bare 3)) = .a boolT
+#guard go (op .less (on2 1 "PackedInt32Array" [items 5 [int 6]]) (on2 7 "PackedInt32Array" [items 11 [int 12]])) = .a boolT
+#guard go (op .greaterEqual (on2 1 "PackedStringArray" [items 5 []]) (items 7 [str 8])) = .a boolT
+#guard go (op .less (on2 1 "PackedColorArray" [items 5 []]) (on2 7 "PackedColorArray" [items 11 []])) = .err [("no_operator", 0)]
+#guard go (op .less (bare 1) (bare 7)) = .err [("no_operator", 0)]
+#guard go (op .in_ (int 2) (str 3)) = .err [("mismatch", 2)]
+#guard go (op .in_ (null 2) (.array (l 3) [null 4])) = .a boolT
 
 end Problems.Table.Operators

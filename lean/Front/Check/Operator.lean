@@ -21,6 +21,7 @@ open Builtin (Side of1 of2 negated)
 open Choice (Candidate Builds)
 
 abbrev bool : Ty := .builtin .bool
+abbrev int : Ty := .builtin .int
 abbrev string : Ty := .builtin .string
 
 section
@@ -70,14 +71,18 @@ def under {u v : Ty} (f : Form [u, v] bool) : (n : Nat) → Form [layers n u, la
         (.cons (.case (.arg 1) (fun _ => .option) (.cons (.bool false)
           (.cons (.on (.cons (.arg 2) (.cons (.arg 3) .nil)) (under f n)) .nil))) .nil))
 
-/-- Asks for `t` to have the ability `cap`. -/
-def has (t : Ty) (cap : Cap) : Judge St Unit := cap_2_7_2_1 c.Δ at_ t cap
+/-- Asks for `t` to have the ability `cap`. Without it there is no such operator, which `why` says; of a type
+parameter it is said what its constraints lack. -/
+def has (why : Issue) (t : Ty) (cap : Cap) : Judge St Unit :=
+  if t matches .param _ then cap_2_7_2_1 c.Δ at_ t cap
+  else .demand (Front.mayHave c.Δ cap.facet t) Front.mayHave_no why at_
 
 /-- `l op r` on values of just these types, where neither gets layers of `Option` to be like the
 other; `none` if there is no such operator. `op` is not one that is the opposite of another. -/
 def plain (op : BinaryOp) (l r : Ty) : Judge St (Option Candidate) := do
   let a ← side c.Δ l
   let b ← side c.Δ r
+  let why : Issue := .noOperator op l r
   -- Cases of two enums are not to be compared, though both are numbers.
   if a.plain && b.plain && l ≠ r && op matches .equal | .less | .lessEqual | .greater | .greaterEqual then return none
   -- Two values of a type parameter have an order if its constraints say so, whatever else it is.
@@ -86,8 +91,8 @@ def plain (op : BinaryOp) (l r : Ty) : Judge St (Option Candidate) := do
   -- Only arrays of one type add up.
   if l ≠ r && op matches .add && l matches .array _ && r matches .array _ then return none
   if op matches .equal then
-    if l = .variant && r ≠ .variant then has c at_ r .native
-    if r = .variant && l ≠ .variant then has c at_ l .native
+    if l = .variant && r ≠ .variant then has c at_ why r .native
+    if r = .variant && l ≠ .variant then has c at_ why l .native
   -- Beside a `Variant` a case of an enum is a value like any other.
   let (a, b) := if l = .variant || r = .variant then ({ a with plain := false }, { b with plain := false }) else (a, b)
   match Builtin.binary op a b with
@@ -99,42 +104,121 @@ def plain (op : BinaryOp) (l r : Ty) : Judge St (Option Candidate) := do
       | _, .in_, .array s => [l, s]
       | _, .add, .array t => [t]
       | _, _, _ => [l]
-    for ask in e.asks do if let .has i cap := ask then has c at_ (ts.getD i .void) cap
+    for ask in e.asks do if let .has i cap := ask then has c at_ why (ts.getD i .void) cap
     return (e.form ts 2).map fun form => { wants := _, gives := _, form }
 
+/-! ## `==`, the one comparison
+
+`x == y`, `x in xs`, and what looks for an item, as `xs.find(x)`, all ask `equal`, or `equalTo` where one of
+the two can be `None` (§3.2.4, §3.5.1). -/
+
+/-- As what the engine has for both of them. -/
+def equalBare (b : Builtin) (l r : Ty) : Judge St (Option (Form [l, r] bool)) := do
+  let bare (t : Ty) : Judge St (Option (How t (.builtin b))) := do
+    if e : t = .builtin b then return some (e ▸ .same) else
+    has c at_ (.noOperator .equal l r) t .native
+    return toBare t (.builtin b)
+  let h ← bare l
+  let k ← bare r
+  let f ← plain c at_ .equal (.builtin b) (.builtin b)
+  return do
+    let f ← onTypes [.builtin b, .builtin b] (← f) bool
+    return .on (.cons ((← h).form (.arg 0)) (.cons ((← k).form (.arg 1)) .nil)) f
+
+/-- The bare type that one of these is, and the other one can be handed over as. -/
+def bareBeside : (l r : Ty) → Option Builtin
+  | .array _, .builtin .bareArray | .builtin .bareArray, .array _ => some .bareArray
+  | .dict .., .builtin .bareDict | .builtin .bareDict, .dict .. => some .bareDict
+  | .func false .., .builtin .bareCallable | .builtin .bareCallable, .func false .. => some .bareCallable
+  | _, _ => none
+
+/-- A signal and a bare one, by a rule of their own (§4.4.2). -/
+def equalSignal : (l r : Ty) → Option (List Ty × Form [l, r] bool)
+  | .signal () ps, .builtin .bareSignal => some (ps, of2 (sameRaw ps) (.arg 0) (.arg 1))
+  | .builtin .bareSignal, .signal () ps => some (ps, of2 (sameRaw ps) (.arg 1) (.arg 0))
+  | _, _ => none
+
+/-- On values that are no optional ones. A container and a function are compared with a bare one as what the
+engine has for them. -/
+def equalInside (l r : Ty) : Judge St (Option (Form [l, r] bool)) := do
+  if let some b := bareBeside l r then return ← equalBare c at_ b l r
+  if let some (ps, f) := equalSignal l r then
+    .each (ps.map (has c at_ (.noOperator .equal l r) · .native))
+    return some f
+  return (← plain c at_ .equal l r).bind (onTypes [l, r] · bool)
+
 /-- `l == r`. The one with fewer layers of `Option` gets more of them around it. -/
-def equal (l r : Ty) : Judge St (Option Candidate) := do
-  if l = r then plain c at_ .equal l r else
+def equal (l r : Ty) : Judge St (Option (Form [l, r] bool)) := do
   let (i, u) := peel l
   let (k, v) := peel r
-  -- A container is compared with a bare one as a bare one.
-  let (u, v) := match u, v with
-    | .array _, .builtin .bareArray | .builtin .bareArray, .array _ => (.builtin .bareArray, .builtin .bareArray)
-    | .dict .., .builtin .bareDict | .builtin .bareDict, .dict .. => (.builtin .bareDict, .builtin .bareDict)
-    | u, v => (u, v)
-  return (← plain c at_ .equal u v).bind fun k' => (onTypes [u, v] k' bool).map fun f =>
-    { wants := [layers (max i k) u, layers (max i k) v], gives := _, form := under f _ }
+  let some f ← equalInside c at_ u v | return none
+  if h : u = l ∧ v = r then return some (h.1 ▸ h.2 ▸ f) else
+  let m := max i k
+  if h : layers (m - i) l = layers m u ∧ layers (m - k) r = layers m v then
+    let a : Form [l, r] (layers m u) := h.1 ▸ (How.layers (m - i)).form (.arg 0)
+    let b : Form [l, r] (layers m v) := h.2 ▸ (How.layers (m - k)).form (.arg 1)
+    return some (.on (.cons a (.cons b .nil)) (under f m))
+  else return none
 
 /-- `x == None` for an `x` of the type `t`, if it can be that. -/
 def isNone (t : Ty) : Option (Form [t] bool) := Builtin.isNone t
 
-/-- `l op r` on values of these types; `none` if there is no such operator. -/
-def find (op : BinaryOp) (l r : Ty) : Judge St (Option Candidate) :=
+/-- One of the two that are compared: a value of a type, or `None`. -/
+inductive Operand where
+  | none_
+  | of (t : Ty)
+  deriving DecidableEq, Inhabited
+
+/-- What it is made as. Nobody reads a `None`, which is only asked for. -/
+def Operand.type : Operand → Ty
+  | .none_ => .option bool
+  | .of t => t
+
+def Operand.said : Operand → Ty
+  | .none_ => .option .void
+  | .of t => t
+
+/-- `x == y` for the operands `i` and `j`. -/
+def equalTo {Γ : List Ty} (x y : Operand) (i j : Nat) : Judge St (Option (Form Γ bool)) := do
+  match x, y with
+  | .none_, .none_ => return some (.bool true)
+  | .of t, .none_ => return alone t i
+  | .none_, .of t => return alone t j
+  | .of t, .of u =>
+    let f ← equal c at_ t u
+    return do
+      let f ← f
+      if a : Γ[i]? = some t then if b : Γ[j]? = some u then some (.on (.cons (.arg i a) (.cons (.arg j b) .nil)) f) else none else none
+where
+  alone (t : Ty) (i : Nat) : Option (Form Γ bool) := do
+    let f ← isNone t
+    if a : Γ[i]? = some t then some (.on (.cons (.arg i a) .nil) f) else none
+
+/-- The type of the items of `t`, among which something is looked for by `==`. -/
+def itemOf : Ty → Option Ty
+  | .array s => some s
+  | .builtin .bareArray => some .variant
+  | .builtin b => b.elem?.map .builtin
+  | _ => none
+
+/-- `l op r` on values of these types; `none` if there is no such operator. `left` is the place of the first. -/
+def find (left : Place) (op : BinaryOp) (l r : Ty) : Judge St (Option Candidate) :=
   match op with
-  | .equal => equal c at_ l r
-  | .notEqual => (·.bind opposite) <$> equal c at_ l r
-  | .in_ => inside l r
-  | .notIn => (·.bind opposite) <$> inside l r
+  | .equal => same
+  | .notEqual => (·.bind opposite) <$> same
+  | .in_ => inside
+  | .notIn => (·.bind opposite) <$> inside
   | op => plain c at_ op l r
 where
+  same : Judge St (Option Candidate) := do return (← equal c at_ l r).map fun f => { wants := _, gives := _, form := f }
   /-- Each item of `r` is compared as `==` does it (§3.2.4). -/
-  inside (l r : Ty) : Judge St (Option Candidate) := do
-    match r with
-    | .array s => if (← equal c at_ l s).isNone then return none
-    | .builtin b => match b.elem? with
-      | some e => if (← equal c at_ l (.builtin e)).isNone then return none
-      | none => pure ()
-    | _ => pure ()
+  inside : Judge St (Option Candidate) := do
+    match itemOf r with
+    | some s => if (← equal c at_ l s).isNone then return none
+    | none =>
+      -- A text looks for a text, and an object for the name of a property (§3.5.1).
+      if r matches .builtin .string | .builtin .stringName || (← side c.Δ r).object then
+        if !(l matches .builtin .string | .builtin .stringName) then .refuse (.mismatch l string) left
     plain c at_ .in_ l r
 
 /-! ## The items of an array literal -/
@@ -179,64 +263,126 @@ def formatOne (l : Builtin) (r : Side) : Judge St (Option Candidate) :=
   | .array _ => Check.unwritten "calls" at_
   | _ => return format l [r]
 
-/-- The first of `es` that holds. -/
-def any {Γ : List Ty} : List (Form Γ bool) → Form Γ bool
-  | [] => .bool false
-  | [e] => e
-  | e :: es => .if_ e (.bool true) ((List.append_nil Γ).symm ▸ any es)
+/-- What looks for an item in an array that is written there, as `[1, "a"].find(v)`. `x in [1, "a"]` is `has`. -/
+inductive Search where
+  | has | find | rfind | count | erase
+  deriving DecidableEq, Repr, Inhabited
 
-/-- `x == e` for the items `ts` of an array, where `x` is the first operand. An item `None` has the
-type of `x`, and is no question of its value. -/
-def among (l : Ty) (ts : List (Ty × Bool)) (nodes : List UInt32) : Judge St (Option Candidate) := do
-  let Γ := l :: ts.map (·.1)
-  let rec go : Nat → List (Ty × Bool) → Judge St (List (Form Γ bool))
+def Search.ofWord (n : NameId) : Option Search :=
+  if n = Front.Word.has then some .has else if n = Front.Word.find then some .find else if n = Front.Word.rfind then some .rfind
+  else if n = Front.Word.count then some .count else if n = Front.Word.erase then some .erase else none
+
+/-- It can be told where to begin. -/
+def Search.begins (s : Search) : Bool := s matches .find | .rfind
+
+/-- What the method `x` does with an array that is written before the dot, item by item (§3.2.4): `[1, "a"].find(v)`.
+So the array gets no type. `begins`: it is told where to begin. -/
+def search? (x : NameId) (begins : Bool) : Syntax.Expr → Option Search
+  | .array .. => (Search.ofWord x).filter fun s => !begins || s.begins
+  | .paren _ e => search? x begins e
+  | _ => none
+
+def Search.gives : Search → Ty
+  | .has => bool
+  | .find | .rfind | .count => int
+  | .erase => .void
+
+section
+variable {Γ : List Ty}
+
+def when {t : Ty} (e : Form Γ bool) (a b : Form Γ t) : Form Γ t :=
+  .if_ e ((List.append_nil Γ).symm ▸ a) ((List.append_nil Γ).symm ▸ b)
+
+/-- The place of the first of `es` that holds, and -1 without one. `es` stand with their places. -/
+def first : List (Int64 × Form Γ bool) → Form Γ int
+  | [] => .int (-1)
+  | (i, e) :: es => when e (.int i) (first es)
+
+/-- The result, where `es` say of each item whether it is the one. `from_` is where it is told to begin
+(§4.5.1). -/
+def Search.form (s : Search) (es : List (Form Γ bool)) (from_ : Option (Form Γ int)) : Form Γ s.gives :=
+  let n : Int64 := .ofNat es.length
+  let all := es.zipIdx.map fun (e, i) => (Int64.ofNat i, e)
+  match s with
+  | .has => es.foldr (fun e rest => match rest with | .bool false => e | rest => when e (.bool true) rest) (.bool false)
+  | .count => es.foldr (fun e rest => of2 (core .addInt) (when e (.int 1) (.int 0)) rest) (.int 0)
+  | .erase => .unit
+  | .find => match from_ with
+    | none => first all
+    | some b => when (of2 (core .ltInt) b (.int 0)) (.int (-1)) <|
+        first (all.map fun (i, e) => (i, when (of2 (core .leInt) b (.int i)) e (.bool false)))
+  | .rfind =>
+    match es, from_ with
+    | [], _ => .int (-1)
+    | _, none => first all.reverse
+    | _, some b =>
+      let b := when (of2 (core .ltInt) b (.int 0)) (of2 (core .addInt) b (.int n)) b
+      let b := when (of2 (core .ltInt) b (.int 0)) (.int (n - 1)) (when (of2 (core .leInt) (.int n) b) (.int (n - 1)) b)
+      first (all.reverse.map fun (i, e) => (i, when (of2 (core .leInt) (.int i) b) e (.bool false)))
+
+end
+
+/-- Looks for `x`, the first operand, among the items `ts` behind it, and after them stands where to begin, if
+`begins`. -/
+def among (s : Search) (x : Operand) (ts : List Operand) (nodes : List UInt32) (begins : Bool) : Judge St Candidate := do
+  let Γ := x.type :: ts.map (·.type) ++ (if begins then [int] else [])
+  let rec go : Nat → List Operand → Judge St (List (Form Γ bool))
     | _, [] => pure []
-    | i, (t, none_) :: ts => do
-      let f : Option (Form Γ bool) ← if none_ then pure ((isNone l).bind fun f => if h : Γ[0]? = some l then some (.on (.cons (.arg 0 h) .nil) f) else none)
-        else do
-          let some k ← equal c at_ l t | pure none
-          pure <| (onTypes k.wants k bool).bind fun f =>
-            if h : k.wants = [l, t] then if a : Γ[0]? = some l then if b : Γ[i]? = some t then
-              some (.on (.cons (.arg 0 a) (.cons (.arg i b) .nil)) (h ▸ f)) else none else none else none
-      match f with
+    | i, t :: ts => do
+      let at_ := ((nodes[i - 1]?).map c.at_).getD at_
+      match ← equalTo c at_ x t 0 i with
       | some f => return f :: (← go (i + 1) ts)
-      | none => .refuse (.noOperator .equal l (if none_ then .option .void else t)) (((nodes[i - 1]?).map c.at_).getD at_)
+      | none => .refuse (.noOperator .equal x.said t.said) at_
   let es ← go 1 ts
-  return some { wants := Γ, gives := _, form := any es }
+  let from_ : Option (Form Γ int) := if h : Γ[ts.length + 1]? = some int then if begins then some (.arg _ h) else none else none
+  return { wants := Γ, gives := _, form := s.form es from_ }
 
 /-! ## The types of the operands -/
 
-/-- A literal that is built for the type on the other side. -/
+/-- A literal that is built for the type on the other side, or a choice of such ones. -/
 def isLiteral : Shape → Bool
   | .array .. | .dict .. => true
+  | .cond _ a b => isLiteral a && isLiteral b
   | _ => false
 
 def isComparison (op : BinaryOp) : Bool :=
   op matches .equal | .notEqual | .less | .lessEqual | .greater | .greaterEqual
 
-/-- What the literal `s` is for, with a `t` on the other side. -/
-def targetOf (op : BinaryOp) (s : Shape) (t : Ty) : Option Ty :=
-  if !isLiteral s then none
-  else if isComparison op then some t
+/-- What a literal on the left is for, or with `right` one on the right, with a `t` on the other side. -/
+def targetOf (op : BinaryOp) (right : Bool) (t : Ty) : Option Ty :=
+  if isComparison op then some t
+  else if op matches .in_ | .notIn then
+    if right then none else match t with
+      | .dict k _ => some k
+      | .builtin .bareDict => some .variant
+      | t => itemOf t
   else if op matches .add then match t with
     | .array _ | .builtin .bareArray => some t
     | .builtin b => if b.elem?.isSome then some t else none
     | _ => none
   else none
 
+/-- The type that `s` has by itself. -/
+def own (s : Shape) : Judge St Ty :=
+  match s with
+  | .val _ t _ => pure t.ty
+  | s => together c.where_ s.at_ [s]
+
 /-- The types of both operands. A literal gets that of the other one, or its own. -/
 def types (op : BinaryOp) (l r : Shape) : Judge St (Ty × Ty) := do
-  match l, r with
-  | .val _ t _, .val _ u _ => return (t.ty, u.ty)
-  | .val _ t _, s => return (t.ty, ← other s t.ty)
-  | s, .val _ t _ => return (← other s t.ty, t.ty)
-  | l, r => .both (own l) (own r)
+  match isLiteral l, isLiteral r with
+  | false, true => do
+    let t ← own c l
+    return (t, ← other r true t)
+  | true, false => do
+    let t ← own c r
+    return (← other l false t, t)
+  | _, _ => .both (own c l) (own c r)
 where
-  own (s : Shape) : Judge St Ty := together c.where_ s.at_ [s]
-  other (s : Shape) (t : Ty) : Judge St Ty :=
-    match targetOf op s t with
+  other (s : Shape) (right : Bool) (t : Ty) : Judge St Ty :=
+    match targetOf op right t with
     | some t => pure t
-    | none => own s
+    | none => own c s
 
 end
 
@@ -257,77 +403,136 @@ def ready (c : Cx) (n : UInt32) (ss : List Shape) (k : Candidate) (view : Option
   let t := view.getD k.gives.unnamed
   if h : k.gives = t.ty then return ⟨t, k, how, h⟩ else .stop (.syntax n)
 
-/-- An operation on the operands as they are, or on the first one and the items of the second. -/
+/-- An operation on the operands as they are, or on the first one and the items of the second, with what stands
+behind it. -/
 inductive Use : List Shape → View → Type where
   | whole {ss : List Shape} {t : View} (r : Ready ss t) : Use ss t
-  | items {x : Shape} {m : UInt32} {es : List Shape} {t : View} (r : Ready (x :: es) t) : Use [x, .array m es] t
+  | items {x : Shape} {m : UInt32} {es more : List Shape} {t : View} (r : Ready (x :: es ++ more) t) : Use (x :: .array m es :: more) t
+
+def _root_.Check.PartsAll.append : {ss ts : List Shape} → PartsAll ss → PartsAll ts → PartsAll (ss ++ ts)
+  | _, _, .nil, qs => qs
+  | _, _, .cons p ps, qs => .cons p (ps.append qs)
 
 def Use.run (c : Cx) (n : UInt32) : {ss : List Shape} → {t : View} → Use ss t → PartsAll ss → W (Val t.ty)
   | _, _, .whole r, ps => r.run c n ps
-  | _, _, .items r, .cons p (.cons (.array ps) .nil) => r.run c n (.cons p ps)
+  | _, _, .items r, .cons p (.cons (.array ps) qs) => r.run c n ((PartsAll.cons p ps).append qs)
 
-/-- The types of the items `es`, each worked out by itself, and which of them are `None`. A
-literal among them is for a `t`, if there is one. -/
-def itemTypes (c : Cx) (t : Option Ty) (noneToo : Bool) : List Shape → Judge St (List (Ty × Bool))
+/-- The types of `es`, each worked out by itself. -/
+def eachOwn (c : Cx) : List Shape → Judge St (List Ty)
   | [] => pure []
   | s :: ss => do
-    let one : Judge St (Ty × Bool) := do
-      match s, t with
-      | .val m u _, _ => if u.ty = .void then .refuse .noValue (c.at_ m) else return (u.ty, false)
-      | .none _, some t => if noneToo then return (t, true) else (·, false) <$> together c.where_ s.at_ [s]
-      | s, some t => if isLiteral s then return (t, false) else (·, false) <$> together c.where_ s.at_ [s]
-      | s, none => (·, false) <$> together c.where_ s.at_ [s]
-    let (x, xs) ← .both one (itemTypes c t noneToo ss)
-    return x :: xs
+    let one : Judge St Ty := do
+      let t ← own c s
+      if t = .void then .refuse .noValue (c.at_ s.at_) else return t
+    let (t, ts) ← .both one (eachOwn c ss)
+    return t :: ts
+
+/-- `x` looked for among the items `es` of an array that is written there, each of which is an operand of
+`==` by itself (§3.2.4). A literal among them is for the type of `x`, and `x` as a literal for that of the
+items, if they have one. -/
+def search (c : Cx) (at_ : Place) (s : Search) (x : Shape) (es : List Shape) (begins : Bool) : Judge St Candidate := do
+  let simple (s : Shape) : Bool := !isLiteral s && !(s matches .none _)
+  let operand (like : Option Ty) (s : Shape) : Judge St Operand := do
+    match s, like with
+    | .none _, _ => return .none_
+    | s, some t => if isLiteral s then return .of t
+    | _, _ => pure ()
+    match ← eachOwn c [s] with
+    | [t] => return .of t
+    | _ => .stop (.syntax s.at_)
+  let like : Option Ty ← if simple x then do
+      match ← operand none x with
+      | .of t => pure (some t)
+      | .none_ => pure none
+    else pure none
+  let ts ← eachOwn c (es.filter simple)
+  let one := match ts.eraseDups with | [t] => some t | _ => none
+  let x ← match like with | some t => pure (.of t) | none => operand one x
+  let items ← go (operand (like.or one)) es
+  among c at_ s x items (es.map (·.at_)) begins
+where
+  go (f : Shape → Judge St Operand) : List Shape → Judge St (List Operand)
+    | [] => pure []
+    | s :: ss => do
+      let (x, xs) ← .both (f s) (go f ss)
+      return x :: xs
+
+/-- `s`, a `t`, is a signal that the engine does not know, beside a `u` that is one of the engine's: no such
+one stands for it. -/
+def isHidden (s : Shape) (t u : Ty) : Bool :=
+  match s, (peel t).2, (peel u).2 with
+  | .val _ _ from_, .signal .., .builtin .bareSignal => from_.signal == .hidden
+  | _, _, _ => false
 
 /-- What the `i`-th operator of the node `n` is on operands of these shapes, which are those of `l`
 and `r`. -/
 def binaryOf (c : Cx) (n l r : UInt32) (op : BinaryOp) (i : Nat) : (ss : List Shape) → Judge St ((t : View) × Use ss t) :=
   let at_ : Place := ⟨c.site.piece, .operator n (.ofNat i)⟩
+  let refuse {α : Type} (a b : Ty) : Judge St α := .refuse (.noOperator op a b) at_
   fun
       | [x, .array m es] => do
-        let refuse {α : Type} (a b : Ty) : Judge St α := .refuse (.noOperator op a b) at_
-        let own : Judge St Ty := match x with
-          | .val _ t _ => if t.ty = .void then .refuse .noValue (c.at_ l) else pure t.ty
-          | x => together c.where_ x.at_ [x]
         match op with
         | .in_ | .notIn => do
-          let t ← own
-          let some k ← among c at_ t (← itemTypes c (some t) true es) (es.map (·.at_)) | refuse t (.array .void)
-          let some k := if op matches .in_ then some k else opposite k | refuse t (.array .void)
-          let ⟨t, r⟩ ← ready c n (x :: es) k
-          return ⟨t, .items r⟩
+          let k ← search c at_ .has x es false
+          let some k := if op matches .in_ then some k else opposite k | .stop (.syntax n)
+          asItems x es k
         | .modulo => do
-          let t ← own
+          let [t] ← eachOwn c [x] | .stop (.syntax n)
           let .builtin b := t | refuse t (.array .void)
-          let ts ← itemTypes c none false es
-          let sides ← ts.mapM fun (t, _) => side c.Δ t
-          let some k := format b sides | refuse t (.array .void)
-          let ⟨t, r⟩ ← ready c n (x :: es) k
-          return ⟨t, .items r⟩
+          let ts ← eachOwn c es
+          let some k := format b (← ts.mapM (side c.Δ)) | refuse t (.array .void)
+          asItems x es k
         | _ => two at_ [x, .array m es] x (.array m es)
       | [x, y] => two at_ [x, y] x y
       | _ => .stop (.syntax n)
 where
+  asItems {m : UInt32} (x : Shape) (es : List Shape) (k : Candidate) : Judge St ((t : View) × Use [x, .array m es] t) := do
+    let ⟨t, r⟩ ← ready c n (x :: es ++ []) k
+    return ⟨t, .items r⟩
   two (at_ : Place) (ss : List Shape) (x y : Shape) : Judge St ((t : View) × Use ss t) := do
-    if x matches .none _ then Check.unwritten "tests" (c.at_ n)
-    if y matches .none _ then Check.unwritten "tests" (c.at_ n)
-    let (a, b) ← types c op x y
-    if a = .void || b = .void then .refuse .noValue (c.at_ (if a = .void then l else r))
-    let found ← match op, a with
-      | .modulo, .builtin .string => do formatOne at_ .string (← side c.Δ b)
-      | .modulo, .builtin .stringName => do formatOne at_ .stringName (← side c.Δ b)
-      | _, _ => find c at_ op a b
-    match found with
-    | some k =>
+    let whole (k : Option Candidate) (a b : Ty) : Judge St ((t : View) × Use ss t) := do
+      let some k := k | .refuse (.noOperator op a b) at_
       let ⟨t, r⟩ ← ready c n ss k
       return ⟨t, .whole r⟩
-    | none => .refuse (.noOperator op a b) at_
+    if x matches .none _ || y matches .none _ then
+      -- `None` is asked for, and has no type to be compared by.
+      let of (s : Shape) : Judge St Operand := if s matches .none _ then pure .none_ else .of <$> own c s
+      let (a, b) ← .both (of x) (of y)
+      match op, a, b with
+      | .equal, _, _ | .notEqual, _, _ => do
+        let k : Option Candidate := (← equalTo c at_ (Γ := [a.type, b.type]) a b 0 1).map fun f => { wants := _, gives := _, form := f }
+        whole (if op matches .equal then k else k.bind opposite) a.said b.said
+      | .in_, .none_, .of t | .notIn, .none_, .of t => do
+        let some s := targetOf op false t | .refuse (.noOperator op a.said t) at_
+        if (isNone s).isNone then .refuse (.noOperator op a.said t) at_
+        whole (← find c at_ (c.at_ l) op s t) a.said t
+      | _, _, _ => .refuse (.noOperator op a.said b.said) at_
+    else
+    let (a, b) ← types c op x y
+    if a = .void || b = .void then .refuse .noValue (c.at_ (if a = .void then l else r))
+    if isHidden x a b || isHidden y b a then .refuse (.noOperator op a b) at_
+    whole (← match op, a with
+      | .modulo, .builtin .string => do formatOne at_ .string (← side c.Δ b)
+      | .modulo, .builtin .stringName => do formatOne at_ .stringName (← side c.Δ b)
+      | _, _ => find c at_ (c.at_ l) op a b) a b
 
 /-- The `i`-th operator of the node `n`, on the values of `l` and `r`. Its result is that of `n`
 so far. -/
 def binary (c : Cx) (n l r : UInt32) (op : BinaryOp) (i : Nat) : Step :=
   Step.parts n [l, r] (α := Use) (binaryOf c n l r op i) fun _ _ a ps => a.run c n ps
+
+/-- What the call `n` of the method `s` is on an array that is written there, whose items are operands. The
+shapes are those of what is looked for, of the array, and of where to begin. -/
+def searchOf (c : Cx) (n : UInt32) (s : Search) : (ss : List Shape) → Judge St ((t : View) × Use ss t)
+  | x :: .array _ es :: more => do
+    if !(more.length = 0 || s.begins && more.length = 1) then .stop (.syntax n)
+    let ⟨t, r⟩ ← ready c n (x :: es ++ more) (← search c (c.at_ n) s x es !more.isEmpty)
+    return ⟨t, .items r⟩
+  | _ => .stop (.syntax n)
+
+/-- `[...].find(x)` and its kin at `n`: what the nodes `x`, `array` and `from_` give. -/
+def searches (c : Cx) (n array x : UInt32) (from_ : List UInt32) (s : Search) : Step :=
+  Step.parts n (x :: array :: from_) (α := Use) (searchOf c n s) fun _ _ a ps => a.run c n ps
 
 /-- What `op` is on an operand of this shape, which is that of `e`. -/
 def unaryOf (c : Cx) (n e : UInt32) (op : UnaryOp) (ss : List Shape) : Judge St ((t : View) × Ready ss t) := do
