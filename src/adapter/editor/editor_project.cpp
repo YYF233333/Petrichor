@@ -4,10 +4,13 @@
 #include "adapter/admit.h"
 #include "adapter/editor/engine_classes.h"
 #include "adapter/text.h"
+#include "compiler/scene/scene_model.h"
 #include "compiler/syntax/parser.h"
 
+#include <godot_cpp/classes/class_db_singleton.hpp>
 #include <godot_cpp/classes/code_edit.hpp>
 #include <godot_cpp/classes/editor_file_system.hpp>
+#include <godot_cpp/classes/editor_file_system_directory.hpp>
 #include <godot_cpp/classes/editor_interface.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
@@ -101,16 +104,60 @@ std::vector<snapshot::GlobalClass> read_global_classes(base::ProjectTables &r_ta
 	return classes;
 }
 
-// The uids that a script writes. The engine does not list all that it knows.
-void find_uids(std::string_view p_text, std::set<std::string> &r_uids) {
+// The uids that a text writes. The engine does not list all that it knows.
+std::vector<std::string> uids_in(std::string_view p_text) {
+	std::vector<std::string> uids;
 	const std::string_view scheme = "uid://";
 	for (size_t at = p_text.find(scheme); at != std::string_view::npos; at = p_text.find(scheme, at + 1)) {
 		size_t end = at + scheme.size();
 		while (end < p_text.size() && std::isalnum(static_cast<unsigned char>(p_text[end]))) {
 			end++;
 		}
-		r_uids.insert(std::string(p_text.substr(at, end - at)));
+		uids.emplace_back(p_text.substr(at, end - at));
 	}
+	return uids;
+}
+
+// What the class of a script of another language stands on. The editor's file system reads
+// it from the file without compiling it: the name of a class, the project's or the engine's
+// (editor/file_system/editor_file_system.cpp:2095-2105; 6b1d992).
+snapshot::ScriptClassInfo class_info(base::ProjectTables &r_tables, EditorFileSystem &r_system, const String &p_path, const Array &p_global_classes) {
+	snapshot::ScriptClassInfo info;
+	info.path = r_tables.paths.intern(utf8_of(p_path));
+	EditorFileSystemDirectory *folder = r_system.get_filesystem_path(p_path.get_base_dir());
+	const int32_t index = folder ? folder->find_file_index(p_path.get_file()) : -1;
+	if (index < 0) {
+		return info;
+	}
+	if (const String name = folder->get_file_script_class_name(index); !name.is_empty()) {
+		info.global_name = r_tables.names.intern(utf8_of(name));
+	}
+	String above = folder->get_file_script_class_extends(index);
+	for (int64_t steps = 0; steps <= p_global_classes.size() && !ClassDBSingleton::get_singleton()->class_exists(above); steps++) {
+		for (const Variant &each : p_global_classes) {
+			const Dictionary entry = each;
+			if (entry.get("class", String()) == Variant(above)) {
+				if (!info.base_script.is_valid()) {
+					info.base_script = r_tables.paths.intern(utf8_of(entry.get("path", String())));
+				}
+				above = entry.get("base", String());
+				break;
+			}
+		}
+	}
+	info.native_base = ClassDBSingleton::get_singleton()->class_exists(above) ? utf8_of(above) : std::string();
+	return info;
+}
+
+// Stands for a binary scene or resource, which nothing reads yet: what is in it counts as
+// unknown.
+std::shared_ptr<const compiler::scene::SceneModel> unread(const snapshot::FileEntry &p_file) {
+	const auto model = std::make_shared<compiler::scene::SceneModel>();
+	model->key.path = p_file.path;
+	model->content = p_file.fingerprint();
+	model->origin = compiler::scene::Origin::Engine;
+	model->diagnostics.push_back({ base::Severity::Error, { p_file.path, p_file.fingerprint(), {} }, "Not read.", "", "", {} });
+	return model;
 }
 
 // The code editor that shows the script, if it is the one in front.
@@ -119,13 +166,6 @@ CodeEdit *shown(const String &p_path) {
 	const Ref<Script> script = editor ? editor->get_current_script() : Ref<Script>();
 	ScriptEditorBase *current = script.is_valid() && script->get_path() == p_path ? editor->get_current_editor() : nullptr;
 	return current ? Object::cast_to<CodeEdit>(current->get_base_editor()) : nullptr;
-}
-
-// A part of the checker that does not exist yet reports each thing it would have to check
-// (Front.DeclView.unwritten in lean/Front/Entry.lean). That is no news for who writes a
-// script. This goes when the last part is there.
-bool unwritten(const base::Diagnostic &p_report) {
-	return p_report.code == "internal" && p_report.message.find("not written yet") != std::string::npos;
 }
 
 Dictionary at(const base::Location &p_location, const syntax::ParsedFile &p_file) {
@@ -160,38 +200,49 @@ void EditorProject::read_disk() {
 	base::ProjectTables &tables = project_.tables();
 	snapshot::SnapshotBuilder builder(tables.paths, ++revision_, snapshot::Snapshot::View::Disk, engine_classes());
 	EditorFileSystem *system = EditorInterface::get_singleton()->get_resource_filesystem();
+	const Array global_classes = ProjectSettings::get_singleton()->get_global_class_list();
 	std::map<std::string, Known> files;
 	std::set<std::string> uids;
 	for (const auto &[path, stat] : walk_project(project_directory())) {
 		const auto known = files_.find(path);
-		Known now = known != files_.end() && known->second.stat == stat ? known->second : Known{ stat, nullptr };
+		Known now = known != files_.end() && known->second.stat == stat ? known->second : Known{ stat, nullptr, {} };
 		snapshot::FileEntry entry;
 		entry.path = tables.paths.intern(path);
+		const std::string type = system ? utf8_of(system->get_file_type(godot_string(path))) : std::string();
 		entry.kind = kind_of(path);
-		if (entry.kind == FileKind::Script) {
+		if (entry.kind == FileKind::Other && type == "PackedScene") {
+			entry.kind = FileKind::BinaryScene; // It is imported.
+		}
+		const bool binary = entry.kind == FileKind::BinaryScene || entry.kind == FileKind::BinaryResource;
+		if (entry.kind != FileKind::Other && !binary) {
 			if (!now.text) {
 				now.text = read_text(path);
+				now.uids = now.text ? uids_in(now.text->text()) : std::vector<std::string>();
 			}
 			entry.text = now.text;
-			if (now.text) {
-				find_uids(now.text->text(), uids);
-			} else {
-				entry.state = snapshot::FileState::Unreadable; // It is too long.
+			entry.state = now.text ? snapshot::FileState::Present : snapshot::FileState::Unreadable; // It is too long.
+			uids.insert(now.uids.begin(), now.uids.end());
+			if (system && (entry.kind == FileKind::GDScript || entry.kind == FileKind::CSharp)) {
+				builder.set_script_class(class_info(tables, *system, godot_string(path), global_classes));
 			}
 		} else {
 			base::FingerprintBuilder content;
 			content.add_u64(uint64_t(stat.time));
 			content.add_u64(uint64_t(stat.size));
 			entry.content = content.finish();
+			if (binary) {
+				builder.set_scene_model(unread(entry));
+			}
 		}
-		builder.set_resource(entry.path, { system ? utf8_of(system->get_file_type(godot_string(path))) : std::string(), "" });
+		builder.set_resource(entry.path, { type, "" });
 		builder.set_file(std::move(entry));
 		files.emplace(path, std::move(now));
 	}
 	files_ = std::move(files);
 	for (const auto &[path, open] : open_) {
 		if (open.text) {
-			find_uids(open.text->text(), uids);
+			const std::vector<std::string> own = uids_in(open.text->text());
+			uids.insert(own.begin(), own.end());
 		}
 	}
 	for (const std::string &uid : uids) {
@@ -327,6 +378,18 @@ Dictionary EditorProject::validate(const String &p_path, const String &p_text) {
 	}
 	result["functions"] = functions;
 	return result;
+}
+
+bool EditorProject::unwritten(const base::Diagnostic &p_report) {
+	// Front.DeclView.unwritten in lean/Front/Entry.lean. This goes when the last part is there.
+	if (p_report.code != "internal" || p_report.message.find("not written yet") == std::string::npos) {
+		return false;
+	}
+	if (!told_unwritten_) {
+		told_unwritten_ = true;
+		UtilityFunctions::print("Petrichor does not check everything yet: an error in the body of a function may not be shown.");
+	}
+	return true;
 }
 
 std::string EditorProject::check_all() {

@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace petrichor {
 
@@ -60,12 +61,16 @@ private:
 	// changes.
 	std::shared_ptr<const Snapshot> editor_view();
 	void ask_again();
+	// Whether it only says that no part of the checker does something yet. The first time it
+	// tells so in the output panel.
+	bool unwritten(const compiler::base::Diagnostic &p_report);
 	void forget_text(const std::string &p_path);
 	void read_disk();
 
 	struct Known {
 		FileStat stat;
-		Text text; // Of a script of this language.
+		Text text; // Of a script of any language, and of a scene or resource that is a text.
+		std::vector<std::string> uids; // Those in the text.
 	};
 	// The last check of a script that is open.
 	struct Open {
@@ -80,6 +85,7 @@ private:
 
 	compiler::project::Project project_;
 	bool files_changed_ = true;
+	bool told_unwritten_ = false;
 	std::map<std::string, Known> files_;
 	std::map<std::string, Open> open_;
 	uint64_t revision_ = 0;
