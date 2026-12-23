@@ -55,7 +55,8 @@ def sentences():
 def lean_codes():
     """What `Issue.code` and `Issue.severity` say, by code."""
     text = ISSUE.read_text(encoding="utf-8")
-    names = dict(re.findall(r'^  \| \.(\w+)(?: (?:_|\.\.))? => "(\w+)"', text, re.M))
+    arms = re.findall(r'^  ((?:\| \.\w+(?: (?:_|\.\.))? )+)=> "(\w+)"', text, re.M)
+    names = {name: code for arm, code in arms for name in re.findall(r"\| \.(\w+)", arm)}
     severity = text[text.index("def severity"):text.index("def stands")]
     stands = text[text.index("def stands"):text.index("def fits")]
     of = {}

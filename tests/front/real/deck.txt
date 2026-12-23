@@ -1,16 +1,16 @@
 117 files, 2919 calls, 245 made again
-scenes/card_ui/card_ui.pet:11: modifier at `_set_card`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
-scenes/relic_handler/relic_ui.pet:4: modifier at `set_relic`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
-scenes/shop/shop_card.pet:6: modifier at `set_card`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
-scenes/shop/shop_relic.pet:6: modifier at `set_relic`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
-scenes/status_handler/status_ui.pet:4: modifier at `set_status`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
-scenes/ui/card_menu_ui.pet:9: modifier at `set_card`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
-scenes/ui/card_rewards.pet:8: modifier at `set_rewards`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
-scenes/ui/card_visuals.pet:4: modifier at `set_card`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
-scenes/ui/mana_ui.pet:4: modifier at `_set_char_stats`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
-scenes/ui/reward_button.pet:4: modifier at `set_reward_icon`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
-scenes/ui/reward_button.pet:5: modifier at `set_reward_text`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
-scenes/ui/status_tooltip.pet:4: modifier at `set_status`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
+scenes/card_ui/card_ui.pet:11: modifier at `_set_card`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
+scenes/relic_handler/relic_ui.pet:4: modifier at `set_relic`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
+scenes/shop/shop_card.pet:6: modifier at `set_card`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
+scenes/shop/shop_relic.pet:6: modifier at `set_relic`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
+scenes/status_handler/status_ui.pet:4: modifier at `set_status`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
+scenes/ui/card_menu_ui.pet:9: modifier at `set_card`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
+scenes/ui/card_rewards.pet:8: modifier at `set_rewards`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
+scenes/ui/card_visuals.pet:4: modifier at `set_card`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
+scenes/ui/mana_ui.pet:4: modifier at `_set_char_stats`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
+scenes/ui/reward_button.pet:4: modifier at `set_reward_icon`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
+scenes/ui/reward_button.pet:5: modifier at `set_reward_text`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
+scenes/ui/status_tooltip.pet:4: modifier at `set_status`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
 scenes/battle_reward/battle_reward.tscn:98: not_by_name at `_on_back_button_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_back_button_pressed" in "BattleReward".
 scenes/campfire/campfire.tscn:117: not_by_name at `_on_fade_out_finished`: An animation can only use a member marked @reflect. Add @reflect to "_on_fade_out_finished" in "Campfire".
 scenes/campfire/campfire.tscn:199: not_by_name at `_on_rest_button_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_rest_button_pressed" in "Campfire".
