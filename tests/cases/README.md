@@ -20,6 +20,8 @@ far in a headless Godot, and compares what is seen. It counts the cases that it
 cannot run by the reason. `runs.txt` says how many run of each program, and which
 of them are known to give something else. A change that makes more cases run, or
 repairs one, takes that in with `--accept`; nothing else changes this file.
+At its end the run says how many clauses of the spec the cases cite that ran, and
+what it cannot notice.
 
 `python tests/cases/functions.py GODOT` compares the type of each global function's
 result, for every type of its arguments, with what Godot gives. `functions.txt` has
@@ -41,8 +43,8 @@ running program works out in C++. Both have to give the same, bit by bit, or fai
 together. The expressions are random, on values at the limits of their types. What
 both get wrong in the same way does not show, so the values stand in the cases of
 chapters 3 and 4. `python tests/cases/run.py --pairs 40` puts the programs of the
-seeds 1 to 40 through the compiler. The two values are not compared yet, as no run
-executes these programs.
+seeds 1 to 40 through the compiler. `python tests/cases/agree.py 4 GODOT` runs those of
+the seeds 1 to 4 and compares the two values of each pair.
 
 On 2026-12-23 a model of another maker, `gpt-6.3-astra`, worked out cases from
 the specification alone, without a result, a title or a mark:

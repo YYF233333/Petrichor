@@ -2,6 +2,7 @@
 ch1/branches 1
 ch1/crlf 1
 ch1/expressions 2
+ch1/heads#3 1
 ch1/heads#4 1
 ch1/heads#5 1
 ch1/heads#6 1
@@ -22,9 +23,11 @@ ch3/tags 1
 ch4/compare 6
 ch4/containers 1
 ch4/errors 1
+ch4/keys 2
 ch4/loops 4
 ch4/numbers 11
 ch4/sharing 1
+ch5/static 6
 ch5/waiting 1
 ch6/engine 1
 ch6/tables-text 10
@@ -32,4 +35,5 @@ ch6/text 1
 # The cases among them whose result is known to be wrong.
 ch3/tables-numbers.pet | 3.5.3c: to the nearest multiple; a whole step gives a whole number
 ch3/tags.pet | 3.1.3.3d: the tag of whole numbers does not say which enum they were
+ch4/keys.pet | 3.5.5.1 2.1.4.1b 4.4.4.2c: nor can the dictionary of an enum
 ch5/waiting.pet | 5.3.4.2b: a time below zero fails at the call and leaves no task

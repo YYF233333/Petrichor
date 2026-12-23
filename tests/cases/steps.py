@@ -281,14 +281,8 @@ def attempt(some, projects, given, seen):
     return waits
 
 
-def main():
-    options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    options.add_argument("godot", nargs="?", default=GODOT)
-    options.add_argument("--only")
-    options.add_argument("--accept", action="store_true")
-    options.add_argument("--program", type=pathlib.Path, default=run.PROGRAM)
-    options.add_argument("--library", type=pathlib.Path, default=run.LIBRARY)
-    given = options.parse_args()
+def prepare():
+    """Makes the project anew that Godot runs."""
     run.index = index
 
     shutil.rmtree(WORK, ignore_errors=True)
@@ -297,6 +291,16 @@ def main():
     (WORK / ".godot").mkdir()
     (WORK / ".godot" / "extension_list.cfg").write_text("res://petrichor.gdextension\n", encoding="utf-8", newline="\n")
 
+
+def main():
+    options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    options.add_argument("godot", nargs="?", default=GODOT)
+    options.add_argument("--only")
+    options.add_argument("--accept", action="store_true")
+    options.add_argument("--program", type=pathlib.Path, default=run.PROGRAM)
+    options.add_argument("--library", type=pathlib.Path, default=run.LIBRARY)
+    given = options.parse_args()
+    prepare()
     projects = {p.name: p for p in run.cases()}
     every = cases(projects)
     some = [c for c in every if not given.only or given.only in c.program]
@@ -373,7 +377,28 @@ def main():
         print(f"{reasons.total():5}  {state} ({OWNER.get(state, 'this runner')})")
         for why, n in reasons.most_common():
             print(f"      {n:5}  {why}")
+    if not given.only:
+        reach([c for c in ran if c.key not in wrong], every, sum(c.key in own for c in ran))
     return 1 if fresh or gone or moved else 0
+
+
+def reach(right, every, cut_out):
+    """What the run tests, and what it cannot notice."""
+    spec, reasons = index.clauses(index.rules()), index.table("none.txt")
+    cites = lambda some: {a for rules in some for a in rules} & set(spec)
+    all_cited = cites(case[2] for case in index.cases())
+    steps_cited, shown = (cites(c.key.split(" | ")[1].partition(":")[0].split() for c in some) for some in (every, right))
+    lines = sum(len(wanted) for c in right for _, wanted in c.steps)
+    print(f"\nwhat was seen as it should be: {lines} lines and errors in {len(right)} cases. They cite {len(shown)} clauses of the spec.")
+    print(f"  Cases with steps cite {len(steps_cited)}, all cases {len(all_cited)}, of {len(spec)}. What each should show was worked out by hand from the spec.")
+    print("  clauses that no case cites (of these, none.txt says why):", end="")
+    for chapter in sorted({a[0] for a in spec}):
+        bare = [a for a in spec if a[0] == chapter and a not in all_cited]
+        print(f" chapter {chapter}: {len(bare)} ({sum(a in reasons for a in bare)})", end=";" if chapter != max(spec)[0] else "\n")
+    print("what this run cannot notice:")
+    print(f"  - what stands beside a case in its file: {cut_out} cases ran without it")
+    print(f"  - another platform than {sys.platform}, a release build, and the steps in another order than the written one")
+    print("  - a clause that is cited and not tried: that a case tests what it cites is the word of who wrote it")
 
 
 if __name__ == "__main__":

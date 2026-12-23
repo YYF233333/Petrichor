@@ -234,6 +234,11 @@ def take(rule, why, spec, moved):
     return None
 
 
+def clauses(spec):
+    """The addresses that a case should cite: those with a rule of their own and not a heading alone."""
+    return [a for a, (_, rule) in spec.items() if rule]
+
+
 def main(arguments):
     spec, errors, count = rules(), [], collections.Counter()
     now = {a: sha(text) for a, (text, _) in spec.items()}
@@ -299,7 +304,7 @@ def main(arguments):
     reasons = table("none.txt")
     errors += [f"none.txt: the spec has no rule {a}" for a in reasons if a not in spec]
     errors += [f"none.txt: {a} has a case" for a in reasons if count[a]]
-    wanted = [a for a, (_, rule) in spec.items() if rule]
+    wanted = clauses(spec)
     for chapter in "1234567":
         mine = [a for a in wanted if a[0] == chapter]
         bare = [a for a in mine if not count[a]]
