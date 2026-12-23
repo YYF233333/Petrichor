@@ -102,6 +102,7 @@ struct EngineClass {
 	std::string parent; // empty for Object
 	bool can_instantiate = false;
 	bool is_singleton = false; // reached by its class name, such as Input
+	bool is_extension = false; // from a GDExtension, and not from the engine itself
 	std::vector<EngineMethod> methods;
 	std::vector<EngineProperty> properties;
 	std::vector<EngineSignal> signals;

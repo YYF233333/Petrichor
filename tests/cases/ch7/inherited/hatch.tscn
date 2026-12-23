@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://door.tscn" id="1"]
+[ext_resource type="Script" path="res://hatch.pet" id="2"]
+
+[node name="Hatch" instance=ExtResource("1")]  ;! no_member at `name="Hatch"`  ;! not_by_name at `name="Hatch"`
+script = ExtResource("2")

@@ -116,20 +116,7 @@ private theorem live_call (ht : takeS c.held as (cx.sig.ownPos ce.inputs).toList
   simp only [callCfg, Cfg.live, List.mem_eraseDups, List.mem_append, SCtl.vars,
     atomVars, List.filterMap_nil, List.not_mem_nil, or_false]
   rintro z (((hz | hz) | hz) | hz)
-  · refine .inl (.inl (.inl (.inl ?_)))
-    have hm : Atom.var z ∈ (callCfg cx c as ce hs).gam.toList.filterMap id := mem_atomVars.mp hz
-    obtain ⟨a, ha, he⟩ := List.mem_filterMap.mp hm
-    change a = _ at he
-    subst a
-    simp only [callCfg, forget, Array.toList_map, List.mem_map] at ha
-    obtain ⟨a, ha, h⟩ := ha
-    apply mem_atomVars.mpr
-    refine List.mem_filterMap.mpr ⟨a, ha, ?_⟩
-    cases a with
-    | none => cases h
-    | some a => cases a with
-      | lit => cases h
-      | var => split at h <;> simp_all
+  · exact .inl (.inl (.inl (.inl (names_forget (names_forget hz)))))
   · exact .inl (.inl (.inl (.inr (sub.subset hz))))
   · exact .inl (.inl (.inr hz))
   · exact .inl (.inr hz)

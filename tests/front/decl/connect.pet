@@ -27,6 +27,9 @@ func _ready():
 class_name BelowConnected
 extends Connected
 func one(x: bool, y: int = 1):
+=== hooked.pet
+extends Node
+func _set(property: StringName, value: Variant) -> bool:
 === gap.pet
 # `???` is something that the parser has skipped, so any name can be there.
 class_name Gap
@@ -52,6 +55,8 @@ node . Node2D main.pet
 node B Button
 node A Area2D
 node T Timer
+node H Node hooked.pet
+node S AnimatedSprite2D
 node L Node2D below.pet
 	hit/damage = 1
 	hit/at_ = value Vector2
@@ -100,7 +105,11 @@ property . "place:x"
 property . "place:x:y" #! no_member
 property . "position:y"
 property . "position:q" #! no_member
-property . "nobody"
+property . "nobody" #! no_member
+property . "theme_override_colors/font_color"
+property H "nobody"
+property S "nobody" #! no_member
+property S "frames"
 property - "position" #! animation_target
 method T start (1.5)
 method T start ("a") #! override

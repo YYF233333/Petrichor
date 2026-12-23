@@ -1,5 +1,6 @@
 #pragma once
 
+#include "adapter/text.h"
 #include "exec/exec.h"
 
 #include <godot_cpp/variant/callable.hpp>
@@ -22,14 +23,6 @@
 namespace petrichor {
 
 namespace k = exec::k;
-
-// The engine's string of UTF-8 text, such as a program's names, which may
-// leave ASCII (spec §1.3.1). godot-cpp's String and StringName of a bare
-// char * read Latin-1 (thirdparty/godot-cpp/src/variant/char_string.cpp:71-73,
-// 373-375; 7d69bf2).
-inline godot::String godot_string(const std::string &p_text) {
-	return godot::String::utf8(p_text.data(), int64_t(p_text.size()));
-}
 
 // spec §5.3.3.
 enum StopReason : uint64_t {

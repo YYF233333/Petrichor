@@ -71,12 +71,7 @@ root = "DeclTest"
 moreLeanArgs = ["-j1", "-M1200"]
 
 # Measures a slice of the checker on the bodies of whole projects, from the transcripts
-# that C++ writes. Not a default target, as those are not in the repository.
-[[lean_lib]]
-name = "Slice"
-srcDir = "../tests/front/speed"
-moreLeanArgs = ["-j1", "-M1200"]
-
+# that C++ writes, which are not in the repository.
 [[lean_exe]]
 name = "front-real"
 srcDir = "../tests/front/speed"
@@ -176,12 +171,12 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 # of them changes; it then says that the script has to run.
 [[input_file]]
 name = "methods_txt"
-path = "../tests/core-e/pending/methods.txt"
+path = "../src/ops/methods.txt"
 text = true
 
 [[input_file]]
 name = "library_e"
-path = "../tests/core-e/pending/library.e"
+path = "../src/ops/library.e"
 text = true
 
 [[input_file]]
@@ -202,7 +197,7 @@ needs = ["methods_txt", "library_e", "language_gen_py", "gen_library_py"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 # The rows of the library that Core-E calls, which src/compiler/body/gen_library.py
-# writes into the build tree from tests/core-e/pending/library.e.
+# writes into the build tree from src/ops/library.e.
 [[lean_lib]]
 name = "Library"
 roots = ["Library", "LibraryCheck"]

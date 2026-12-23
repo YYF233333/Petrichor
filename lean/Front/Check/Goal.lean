@@ -245,8 +245,7 @@ def fit (w : Where) : (s : Shape) → (t : Ty) → Judge St (Build s t)
     | none => .refuse (.mismatch s.ty t) (w.at_ n)
   | .none _, .option _ => pure .none
   | .none _, .variant => pure .nil
-  -- Alone it has no type that could become this one.
-  | .none n, _ => .refuse .untyped (w.at_ n)
+  | .none n, t => .refuse (.mismatch (.option .void) t) (w.at_ n)
   | .cond _ a b, t => do
     let (a, b) ← .both (fit w a t) (fit w b t)
     return .cond a b
@@ -365,13 +364,10 @@ def Build.run (N : Names) (loc : UInt32 → Loc) : {s : Shape} → {t : Ty} → 
   | s, _, .then_ b h, p => do h.run N (loc s.at_) (← b.run N loc p)
   | .cond n _ _, _, .cond b d, .cond c x p y q spot => spot.fill do
     let start := (← get).epoch
-    let yes ← x.finish (b.run N loc p) (loc n)
-    let after := (← get).epoch
-    let no ← y.finish (d.run N loc q) (loc n)
-    let later := (← get).epoch
-    modify ({ · with epoch := start })
-    if after ≠ x.epoch || later ≠ y.epoch || x.epoch ≠ start || y.epoch ≠ start then modify (·.ends)
-    c.choose N yes no (loc n)
+    let v ← c.run N x y (b.run N loc p) (d.run N loc q) (loc n)
+    -- More can have run in the arms, and nothing lent outlasts that.
+    if (← get).epoch ≠ start || x.epoch ≠ start || y.epoch ≠ start then modify (·.ends)
+    return v
 where
   dict (N : Names) (loc : Loc) : {t k v : Ty} → DictFor t k v → List (Val k) → List (Val v) → W (Val t)
     | _, k, v, .dict, ks, vs => filled N loc k v ks vs

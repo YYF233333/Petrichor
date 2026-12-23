@@ -81,6 +81,15 @@ func narrowed(given: int?) -> int:
 	return 0
 
 
+#> 3.7.1.2a 3.7.1.2b: that a Variant is not null tells nothing of its type, `is` does
+func of_variant(value: Variant) -> int:
+	if value != null:
+		return value  #! mismatch at `value`
+	if value == null or value is not int:
+		return 0
+	return value
+
+
 #> 3.7.2 3.7.1.4b: a loop's head knows only what its first entry and every way back prove
 func walk(start: Node?, stay: bool) -> void:
 	var at := start

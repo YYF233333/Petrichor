@@ -1,4 +1,4 @@
-"""Writes the Lean module Library from tests/core-e/pending/library.e: for each row of the
+"""Writes the Lean module Library from src/ops/library.e: for each row of the
 library whose operands and result are types of the language, a definition whose type says
 what it takes and gives, such as
 
@@ -26,7 +26,7 @@ REPO = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "src"))
 import fresh
 
-DEFAULTS = (REPO / "tests/core-e/pending/library.e", REPO / "build/gen/lean")
+DEFAULTS = (REPO / "src/ops/library.e", REPO / "build/gen/lean")
 
 BY_HAND = {
     "rt.fail.K": "raise", "rt.fail_with.K": "raise with a message", "value.copy": "Emit.copy", "value.drop": "Emit.drop",
@@ -35,6 +35,7 @@ BY_HAND = {
     "member.script.C.s": "a member", "leaf.script.C.s.x": "a member", "static.script.C.s": "a member", "static.script.G.s": "a member",
     "static.script.C.k": "a constant", "object.hold": "self as a value", "array.of": "a variadic tail", "array.rest": "a variadic tail",
     "dict.entry": "a loop, two results", "dict.take": "two results", "func.new.script.C.func.f": "a function value",
+    "func.static.script.C.func.f": "a function value", "func.method.engine.Class.m": "a function value",
     "func.method.script.C.self.m": "a function value", "signal.of.script.C.signal.s": "a signal", "signal.engine.Class.s": "a signal",
     "signal.emit": "a signal", "signal.connect": "connect", "signal.disconnect": "connect", "signal.connected": "connect",
     "signal.disconnect_async": "connect", "signal.connected_async": "connect",
@@ -116,7 +117,7 @@ def lean_type(text, letters):
     if text == "Task":
         return "anyTask"
     if text == "ConversionError":
-        return "N.conversionError"
+        return "(.struct_ Front.conversionError [])"
     if text in LETTERS:
         letters.add(text)
         return text

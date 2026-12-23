@@ -24,15 +24,27 @@ namespace {
 
 using Results = std::map<std::string, std::string>;
 
-// The reports and the program of each script, by its path.
+// The reports and the program of each script, by its path, and the reports of everything
+// else that was checked.
 Results results_of(const project::Checks &p_checks, const base::ProjectTables &p_tables) {
 	Results results;
 	for (const project::Checked &file : p_checks.files) {
 		std::string text(file.artifact.begin(), file.artifact.end());
 		for (const base::Diagnostic &report : file.reports) {
-			text += '\n' + shown(report, p_tables);
+			// What no part of the checker does yet says so in the item that needs it, and some
+			// items are asked for by scenes and autoloads alone.
+			if (report.code != "internal" || report.message.find(": not written yet") == std::string::npos) {
+				text += '\n' + shown(report, p_tables);
+			}
 		}
 		CHECK(results.emplace(p_tables.paths.text(file.file), text).second);
+	}
+	for (const project::CheckedSaved &saved : p_checks.saved) {
+		std::string text;
+		for (const base::Diagnostic &report : saved.reports) {
+			text += report.location.file.is_valid() ? shown(report, p_tables) + '\n' : report.message + '\n';
+		}
+		CHECK(results.emplace("saved " + (saved.file ? std::string(p_tables.paths.text(*saved.file)) : "settings"), text).second);
 	}
 	return results;
 }
@@ -62,7 +74,7 @@ TEST_CASE("a project gives what a new one would, whatever it is asked and in whi
 	const FuzzSettings fuzz = fuzz_settings();
 	int dropped = 0;
 	int finished = 0;
-	for (const std::string folder : { "tests/front/projects/legal", "tests/front/projects/names", "tests/compiler/syntax-inputs/ring/breakout" }) {
+	for (const std::string folder : { "tests/front/projects/legal", "tests/front/projects/names", "tests/front/projects/scene", "tests/compiler/syntax-inputs/ring/breakout" }) {
 		CAPTURE(folder);
 		const uint64_t seed = fuzz.count ? fuzz.seed : 1;
 		std::mt19937_64 random(seed);

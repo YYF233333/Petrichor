@@ -33,7 +33,7 @@ def lines():
     for rule, what, asks in rows(HERE / "questions.txt", 3):
         if asks != "outside":
             yield "q", rule, f"{rule} | {what} | {asks}"
-    for cells in rows(HERE.parent / "core-e" / "pending" / "methods.txt", 4):
+    for cells in rows(HERE.parents[1] / "src" / "ops" / "methods.txt", 4):
         yield "m", cells[0], " | ".join(cells)
 
 

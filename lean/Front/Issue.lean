@@ -66,19 +66,23 @@ inductive Mismatch where
   another kind has `inherited`. -/
   | kind
   | async
-  /-- The numbers of arguments that a call can pass. -/
-  | count
-  | param (i : Nat)
-  | result
-  /-- The type of a property or of a signal's parameters. -/
-  | type
+  /-- The least and the most arguments, if there is a most: that the function takes, and that a
+  call can pass. -/
+  | count (is wants : Nat × Option Nat)
+  /-- A stored connection takes away more arguments than its signal gives. -/
+  | unbinds (drops gives : Nat)
+  /-- What the parameter `i` takes, and what a call passes there, if that has a type. -/
+  | param (i : Nat) (is : Ty) (wants : Option Ty)
+  | result (is wants : Ty)
+  /-- The type of a property or of a signal. -/
+  | type (is wants : Ty)
   /-- Its own type parameters or their constraints. -/
   | typeParams
   /-- An interface asks for a `pub` member. -/
   | pub
   /-- An interface asks for a property that can be written. -/
   | write
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Why a place cannot be written (§3.5.5). -/
 inductive Fixed where
@@ -100,8 +104,8 @@ inductive Mount where
   | abstract
   /-- It needs type arguments. -/
   | generic
-  /-- The object is not of the engine class that the script extends. -/
-  | base
+  /-- The object is of the engine class `is`, and the script extends `own`. -/
+  | base (own is : NameId)
   /-- `_init` needs arguments. -/
   | init
   /-- Marked `@owner`, on the root of a scene. -/
@@ -119,6 +123,9 @@ inductive Issue where
   | undeclaredType (name : NameId) (under : Option DeclId)
   /-- `of` is the type that lacks it, if it is one. -/
   | noMember (name : NameId) (of : Option Ty)
+  /-- Nobody knows which members the external script `of` has (`Front.HostMember.unknown`), and
+  a program cannot rest on a guess (§7.3.1). -/
+  | unknownMember (name : NameId) (of : ClassRef)
   /-- The upper bounds of a type parameter give different members (§2.7.3). -/
   | ambiguousMember (name : NameId)
   /-- Not `pub`, and used from outside. -/
@@ -145,16 +152,19 @@ inductive Issue where
   /-- No file is there (§6.6.3). -/
   | noFile (path : String)
   -- Types as written (§2.6, §2.7)
-  | notType
-  | typeArgs (want got : Nat)
+  /-- `is` is the name of a condition, or none if a value stands there. -/
+  | notType (is : Option Front.Named)
+  /-- The member `name` of the type `of` is a value, and stands where a type does. -/
+  | valueOf (name : NameId) (of : Ty)
+  | typeArgs (of : Front.Named) (want got : Nat)
   /-- `void` for a value (§2.6.1). -/
   | voidPlace
   /-- What `extends` or `implements` cannot name (§2.1.1). -/
-  | notBase
+  | notBase (is : Ty)
   /-- What no constraint can name (§2.7.1). -/
-  | notBound
+  | notBound (is : Ty)
   /-- Two constraints that no type meets (§2.7.3). -/
-  | boundsExclude
+  | boundsExclude (one other : Ty)
   /-- A type argument, or the type of `@parent` or `@owner`, that is not below
   the class or interface asked for. -/
   | notBelow (is wants : Ty)
@@ -270,7 +280,7 @@ inductive Issue where
   /-- It changes a resource that other places share (§7.1.2). -/
   | sharedResource
   /-- Text of one kind is made from another where that costs (§7.1.2). -/
-  | textConversion
+  | textConversion (of : Option NameId) (is wants : Ty)
   /-- `get_node_or_null` finds nothing in any scene (§6.6.2). -/
   | nodeNowhere (path : String)
   /-- `/root/X` finds a node by its name, not the autoload `X` (§6.6.2). -/
@@ -304,7 +314,7 @@ namespace Issue
 def code : Issue → String
   | .undeclared _ => "undeclared"
   | .undeclaredType .. => "undeclared"
-  | .noMember .. => "no_member"
+  | .noMember .. | .unknownMember .. => "no_member"
   | .ambiguousMember _ => "ambiguous_member"
   | .notPub _ => "not_pub"
   | .noSelf => "no_self"
@@ -316,12 +326,12 @@ def code : Issue → String
   | .taken _ => "taken"
   | .reserved _ => "reserved"
   | .noFile _ => "no_file"
-  | .notType => "not_type"
+  | .notType _ | .valueOf .. => "not_type"
   | .typeArgs .. => "type_args"
   | .voidPlace => "void_place"
-  | .notBase => "not_base"
-  | .notBound => "not_bound"
-  | .boundsExclude => "bounds_exclude"
+  | .notBase _ => "not_base"
+  | .notBound _ => "not_bound"
+  | .boundsExclude .. => "bounds_exclude"
   | .notBelow .. => "not_below"
   | .lacks .. => "lacks"
   | .twoMeanings _ => "two_meanings"
@@ -379,7 +389,7 @@ def code : Issue → String
   | .internal _ => "internal"
   | .onreadyExport => "onready_export"
   | .sharedResource => "shared_resource"
-  | .textConversion => "text_conversion"
+  | .textConversion .. => "text_conversion"
   | .nodeNowhere _ => "node_nowhere"
   | .rootPath _ => "root_path"
   | .orphanFields _ => "orphan_fields"
@@ -387,11 +397,12 @@ def code : Issue → String
 
 def severity : Issue → Severity
   | .onreadyExport | .sharedResource | .orphanFields _ | .animationTarget => .warning
-  | .textConversion | .nodeNowhere _ | .rootPath _ => .hint
+  | .textConversion .. | .nodeNowhere _ | .rootPath _ => .hint
   | _ => .error
 
 def stands : Issue → Stands
-  | .undeclared _ | .undeclaredType .. | .noMember .. | .ambiguousMember _ | .notPub _ | .duplicate _ | .inherited _
+  | .undeclared _ | .undeclaredType .. | .noMember .. | .unknownMember .. | .ambiguousMember _ | .notPub _
+  | .duplicate _ | .inherited _
   | .taken _ | .reserved _ | .needsType _ | .annotation .. | .modifier .. | .signature ..
   | .override .. | .parentsClash _ | .enumOverflow | .namedArg _ | .leaks _ | .onreadyExport
   | .unassigned _ | .emptySlot _ | .twoMeanings _ | .laterCase _ => .name
@@ -443,11 +454,12 @@ end Diag
 `at_` of the declaration's tree. `under` is that of the item (`Front.Item.under`). -/
 def ofWhy (p : Piece) (under : Option DeclId) (at_ : UInt32) : Front.DeclView.Why → Diag
   | .undeclared n => ⟨.undeclaredType n under, .code ⟨p, .name at_⟩, []⟩
-  | .noMember n => ⟨.noMember n none, .code ⟨p, .name at_⟩, []⟩
-  | .notType => ⟨.notType, .code ⟨p, .node at_⟩, []⟩
-  | .notBase => ⟨.notBase, .code ⟨p, .node at_⟩, []⟩
-  | .notBound => ⟨.notBound, .code ⟨p, .node at_⟩, []⟩
-  | .arity want got => ⟨.typeArgs want got, .code ⟨p, .node at_⟩, []⟩
+  | .noMember n t => ⟨.noMember n (some t), .code ⟨p, .name at_⟩, []⟩
+  | .notType x => ⟨.notType x, .code ⟨p, .node at_⟩, []⟩
+  | .valueOf n t => ⟨.valueOf n t, .code ⟨p, .node at_⟩, []⟩
+  | .notBase t => ⟨.notBase t, .code ⟨p, .node at_⟩, []⟩
+  | .notBound t => ⟨.notBound t, .code ⟨p, .node at_⟩, []⟩
+  | .arity x want got => ⟨.typeArgs x want got, .code ⟨p, .node at_⟩, []⟩
   | .void => ⟨.voidPlace, .code ⟨p, .node at_⟩, []⟩
   | .notArray t => ⟨.mismatch t (.builtin .bareArray), .code ⟨p, .node at_⟩, []⟩
   | .noFile path => ⟨.noFile path, .code ⟨p, .node at_⟩, []⟩

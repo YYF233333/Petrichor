@@ -125,7 +125,12 @@ private theorem merge_values {owned : VarId → Bool} {ws : List Value} {fr' : C
     rw [read _ _ hi, ← arrive_type ht hi]
     exact M.vals h hh
   · intro ev a d had hv
-    refine ⟨(read _ _ had).trans hv.1, ?_, ?_⟩
+    refine ⟨(read _ _ had).trans hv.1, ?_, ?_, fun l hl => ?_⟩
+    rotate_right
+    · -- A literal stays one on the way into a block.
+      subst hl
+      cases had with
+      | keep _ => exact hv.2.3 _ rfl
     · intro t ht hm
       have ha : a = .var (σ t) := hv.2.1 t ht hm
       rw [ha] at had
@@ -187,7 +192,7 @@ private theorem merge_kont {x x' : CoreE.Ctx} {k : List CoreE.Frame} {js : List 
 
 private theorem impl_out {ss : List Stmt} {ed : Edge} (hi : Impl cx ke T W c ss ed)
     (hc : c.ctl = .ret as) (hsk : c.sk = [.out b live0]) :
-    ss = [] ∧ ∃ co ps live, live = outLive (fun y => cx.sig.owns (T y)) c.held live0 ∧
+    ss = [] ∧ ∃ co ps live lost, live = outLive (fun y => cx.sig.owns (T y) || List.contains lost y) c.held live0 ∧
       ed = .jump { block := b, args := (outArgs c.held live as).toArray } ∧
       W b.toNat = some co ∧ Params ke T b.toNat ps ∧ ps.length = (outArgs c.held live as).length ∧
       holdPositions c.held live (outArgs c.held live as) ≠ none ∧
@@ -200,7 +205,7 @@ private theorem impl_out {ss : List Stmt} {ed : Edge} (hi : Impl cx ke T W c ss 
     rw [hsk] at hk
     cases he
     cases hk
-    exact ⟨rfl, _, _, _, hl, rfl, hw, hp, hlen, hpos, ho, hh, hf, nd, ht⟩
+    exact ⟨rfl, _, _, _, _, hl, rfl, hw, hp, hlen, hpos, ho, hh, hf, nd, ht⟩
   | _ => simp_all
 
 /-- Where Core-E returns from inside a `case` to what follows it, Core-K
@@ -220,7 +225,7 @@ theorem step_merge :
     cases he : sE.ctl <;> rw [he] at hctl <;> simp [CtlRel] at hctl
     exact ⟨_, rfl, hctl⟩
   obtain ⟨blk, hb, hi⟩ := codeAt_first M.code (by simp [hc])
-  obtain ⟨hend, co, ps, live, hl, hed, hw, ⟨dest, hd, hps⟩, hlen, hp, ho, hh, fresh, nd, ht⟩ :=
+  obtain ⟨hend, co, ps, live, _, hl, hed, hw, ⟨dest, hd, hps⟩, hlen, hp, ho, hh, fresh, nd, ht⟩ :=
     impl_out hi hc hsk
   obtain ⟨ws, he⟩ := eval_out M.toAgrees ha live
   let args := outArgs c.held live as
@@ -263,6 +268,8 @@ theorem step_merge :
            tags := M.tags
            envTags := M.envTags
            kontTags := M.kontTags
+           lent := M.lent
+           loans := M.loans
            envSize := (Env.size_bind fr.env ps ws).trans M.envSize
            depth := hdepth
            kont := by simp only [KontOk, ho]; exact ⟨vk, fun _ hv => hv, hkr⟩
@@ -323,7 +330,7 @@ private theorem merge_step (H : Setting cx ke T W eid es) (M : Match cx ke T W e
       Match cx ke T W eid σ' { sE with kont := k } co fr' vf := by
   obtain ⟨as, hc, ha⟩ := match_ret M hret
   obtain ⟨blk, hb, hi⟩ := codeAt_first M.code (by simp [hc])
-  obtain ⟨hend, co, ps, live, hl, hed, hw, ⟨dest, hd, hps⟩, hlen, hp, ho, hh, fresh, nd, ht⟩ :=
+  obtain ⟨hend, co, ps, live, _, hl, hed, hw, ⟨dest, hd, hps⟩, hlen, hp, ho, hh, fresh, nd, ht⟩ :=
     impl_out hi hc hsk
   obtain ⟨⟨ks, hgam⟩, hj, hlvl, hsk'⟩ := hout co hw
   obtain ⟨ws, he⟩ := eval_out M.toAgrees ha live
@@ -367,6 +374,8 @@ private theorem merge_step (H : Setting cx ke T W eid es) (M : Match cx ke T W e
            tags := M.tags
            envTags := M.envTags
            kontTags := htags
+           lent := M.lent
+           loans := M.loans
            envSize := (Env.size_bind fr.env ps ws).trans M.envSize
            depth := hdp.trans hlvl.symm
            kont := ?_

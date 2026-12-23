@@ -10,8 +10,7 @@ not implemented; `admit` runs all five. Before them, Σ and the program list
 each key of a table once (§8.2.2), and no table has more rows than a 32-bit
 word numbers.
 
-Subset: no type parameters, existentials, static arguments or
-function values. A fact says that a check primitive gives `true` on some atoms
+Subset: no type parameters, existentials or function values. A fact says that a check primitive gives `true` on some atoms
 and slot reads, or that one slot read is `true`; a block contract lists the
 facts it needs, the `true` arm of a `case` on a `check` result adds the fact
 checked, and a primitive, slot access, request or call with a precondition
@@ -118,7 +117,9 @@ inductive Kind where
   | ticket (a : TyId)
   /-- `Seg[W]`, any number of `W`s. -/
   | seg (w : TyId)
-  /-- `Unowned[C]`: a reference to `C`'s object that does not keep it alive. -/
+  /-- `Unowned[C]`: a reference to `C`'s object that does not keep it alive. No
+  theorem says that the object is there where one is used (`CoreK/Statement.lean`):
+  whoever takes one has to look. -/
   | unowned (c : TyId)
   /-- `&A`. -/
   | ref (a : TyId)
@@ -244,6 +245,7 @@ def Program.declKind (p : Program) (n : String) (args : List TyId) : Kind :=
         let ty := p.subst ps.toList args p.types.size
         match p.types[body.toNat]? with
         | some (.record fs) => some (.ofProd (fs.toList.map (ty ·.2)))
+        | some (.tuple as) => some (.ofProd (as.toList.map ty))
         | some (.sum arms) => some (.sum (arms.toList.map fun (tag, fs) => (tag, fs.toList.map (ty ·.2))))
         | _ => none
       else none).getD .other
@@ -435,19 +437,19 @@ def Program.ownPos (p : Program) (tys : Array TyId) : Array UInt32 :=
 def Program.ownArgs {α : Type} (p : Program) (as : List α) (tys : List TyId) : List α :=
   (as.zip tys).filterMap fun (a, t) => if p.owns t then some a else none
 
+/-- A type whose values stand for themselves: no borrow, no slot's content, no ticket. -/
+def Program.plainTy (p : Program) (t : TyId) : Bool :=
+  match p.kindOf t with
+  | .opt _ | .ticket _ | .ref _ | .unowned _ | .other => false
+  | _ => true
+
 def Program.subsetTy (p : Program) (t : TyId) : Bool :=
   match p.kindOf t with
-  | .opt a => plainTy p a || p.isBorrow a
+  | .opt a => p.plainTy a || p.isBorrow a
   | .ticket a => (p.kindOf a).isBase && !p.owns a
   | .ref _ => p.isBorrow t
   | .unowned a => (p.kindOf a).isCls
-  | _ => plainTy p t
-where
-  /-- A type whose values stand for themselves. -/
-  plainTy (p : Program) (t : TyId) : Bool :=
-    match p.kindOf t with
-    | .opt _ | .ticket _ | .ref _ | .unowned _ | .other => false
-    | _ => true
+  | _ => p.plainTy t
 
 /-- The first type id of kind `k`, or `noRef`. -/
 def Program.findTy (p : Program) (k : Kind) : TyId :=
@@ -458,10 +460,12 @@ def Program.findTy (p : Program) (k : Kind) : TyId :=
 def Program.contractOf (p : Program) (name : String) : Option Contract :=
   p.contracts.find? (·.name == name)
 
-/-- The storage family named `s`, and its index. -/
-def Program.storageId? (p : Program) (s : String) : Option Nat := p.storages.findIdx? (·.name == s)
+/-- The storage family `s` at the type arguments `ts`, and its index. -/
+def Program.storageId? (p : Program) (s : String) (ts : Array TyId) : Option Nat :=
+  p.storages.findIdx? fun st => st.name == s && st.targs == ts
 
-def Program.storageNamed (p : Program) (s : String) : Option Storage := (p.storageId? s).bind (p.storages[·]?)
+def Program.storageNamed (p : Program) (s : String) (ts : Array TyId) : Option Storage :=
+  (p.storageId? s ts).bind (p.storages[·]?)
 
 /-- What a `call` of an entry with contract `c` needs first: the call key's
 checks, where the entry counts a layer (δ = 1). -/
@@ -636,6 +640,13 @@ def Ctx.ctxCase (cx : Ctx) (b : Nat) : Bool :=
   | some (Edge.case (Atom.var x) _) => cx.kind (cx.varTy x) == .ctx
   | _ => false
 
+/-- The one variable that a `pure` statement makes its result of. -/
+def Stmt.source : Stmt → Option VarId
+  | .pure _ _ _ args => match args.toList with
+    | [.var z] => some z
+    | _ => none
+  | _ => none
+
 /-- The loan that the contract of `blk` names for its parameter `y`. -/
 def Block.loan (blk : Block) (y : VarId) : Option Lender :=
   (blk.contract.borrows.find? (·.var == y)).map (·.lender)
@@ -659,9 +670,9 @@ where
         | some l => some l
         | none => if cx.p.borrowish (cx.varTy x) then some .caller else none
       | .stmt b i =>
-        match (cx.e.blocks[b]?).bind (·.stmts[i]?) with
-        | some (.pure _ _ _ #[.var z]) => if cx.p.owns (cx.varTy z) then some (.held z) else go fuel z
-        | _ => some .slot
+        match ((cx.e.blocks[b]?).bind (·.stmts[i]?)).bind Stmt.source with
+        | some z => if cx.p.owns (cx.varTy z) then some (.held z) else go fuel z
+        | none => some .slot
       | _ => some .slot
 
 /-- What `a` rests on is still held. -/
@@ -689,16 +700,17 @@ def Ctx.noSwap (cx : Ctx) (b lo i : Nat) : Bool :=
   let ss := ((cx.e.blocks[b]?).map (·.stmts)).getD #[]
   (List.range i).all fun k => k < lo || !(ss[k]? matches some (Stmt.swap ..))
 
-/-- `a` at position `i` of block `b` is not a slot borrow gone stale: a parameter
-of this block, or read by a statement of it, with no `swap` since. -/
+/-- `a` at position `i` of block `b` is not a slot borrow gone stale: there was no
+`swap` since the statement of this block that read it, or since the block was entered.
+On the way into the block it was good (`slotReaches`). -/
 def Ctx.fresh (cx : Ctx) (b i : Nat) : Atom → Bool
   | .var x => !cx.slotBorrow x || (match siteOf cx.ds x with
-      | .param d _ => d == b && cx.noSwap b 0 i
-      | .stmt d j => d == b && cx.noSwap b (j + 1) i
+      | .param .. => cx.noSwap b 0 i
+      | .stmt d j => cx.noSwap b (if d == b then j + 1 else 0) i
       | _ => false)
   | .lit _ => true
 
-/-- `a` is no slot borrow: it may cross a yield, or be carried into another block. -/
+/-- `a` is no slot borrow: it may cross a yield. -/
 def Ctx.stable (cx : Ctx) : Atom → Bool
   | .var x => !cx.slotBorrow x
   | .lit _ => true
@@ -709,27 +721,33 @@ def substParam (params : Array (VarId × TyId)) (args : Array Atom) (y : VarId) 
   | some k => (args[k]?).getD (.var y)
   | none => .var y
 
-/-- What argument `x` of a target of block `b` rests on. The payload of a `case`
-rests on what the scrutinee does, whose type says which part of it is lent. That
-of an answer rests on nothing: Σ lets no reply, exit or ticket give a borrow. -/
+/-- What the payload of an arm of block `b` rests on: that of a `case` on what the
+scrutinee does, whose type says which part of it is lent, and that of an answer on
+nothing, as Σ lets no reply, exit or ticket give a borrow. -/
+def Ctx.payLender (cx : Ctx) (b : Nat) : Option Lender :=
+  -- The `run` arm lends the running task for as long as the run lasts.
+  if cx.ctxCase b then some .caller else
+  match (cx.e.blocks[b]?).map (·.edge) with
+  | some (Edge.case (Atom.var y) _) => cx.lender y
+  | _ => none
+
+/-- What argument `x` of a target of block `b` rests on. -/
 def Ctx.argLender (cx : Ctx) (b : Nat) (x : VarId) : Option Lender :=
   match siteOf cx.ds x with
-  | .arm .. =>
-    -- The `run` arm lends the running task for as long as the run lasts.
-    if cx.ctxCase b then some .caller else
-    match (cx.e.blocks[b]?).map (·.edge) with
-    | some (Edge.case (Atom.var y) _) => cx.lender y
-    | _ => none
+  | .arm .. => cx.payLender b
   | _ => cx.lender x
 
+/-- Block `b` ends in a step that runs no other code and changes no slot. -/
+def Ctx.quietEdge (cx : Ctx) (b : Nat) : Bool :=
+  match (cx.e.blocks[b]?).map (·.edge) with
+  | some (Edge.jump _) | some (Edge.case ..) => true
+  | _ => false
+
 /-- A borrow read from a slot reaches a target of block `b`, which has `n`
-statements, as argument `x`: no control is handed over on the way, and no `swap`
+statements, as argument or carried variable `x`: no control is handed over on the way, and no `swap`
 came since. `checkEdge` looks for that `swap` where `x` is of a `case`'s payload. -/
 def Ctx.slotReaches (cx : Ctx) (b n : Nat) (x : VarId) : Bool :=
-  (match (cx.e.blocks[b]?).map (·.edge) with
-    | some (Edge.jump _) | some (Edge.case ..) => true
-    | _ => false) &&
-  (siteOf cx.ds x matches .arm .. || cx.fresh b n (.var x))
+  cx.quietEdge b && (siteOf cx.ds x matches .arm .. || cx.fresh b n (.var x))
 
 /-- Argument `j` of a target of block `b` may stand for parameter `j` of block
 `tb`: what it rests on is there as long as the contract of `tb` says, or as the
@@ -743,11 +761,17 @@ def Ctx.lentTo (cx : Ctx) (b n : Nat) (tb : Block) (args : Array Atom) (j : Nat)
       | _, _ => true)
   | _, _ => true
 
-/-- Variable `x`, carried over an edge, rests on a holding that keeps its name:
-the target's parameters do not take it. -/
-def Ctx.lenderStays (cx : Ctx) (tb : Block) (args : Array Atom) (x : VarId) : Bool :=
+/-- Variable `x`, carried into block `tb`, number `t`, does not rest on a name that
+the block gives to another value. It may rest on a holding that is gone: then no
+use of it is live. The proof of theorem 1 needs this rule. No program is known that
+only this one refuses: on every path from the start the name is defined before `x`,
+so the block that defines it is entered before `x` is there to be carried. -/
+def Ctx.lenderStays (cx : Ctx) (t : Nat) (tb : Block) (args : Array Atom) (x : VarId) : Bool :=
   match cx.lender x with
-  | some (.held z) => substParam tb.params args z == .var z
+  | some (.held z) => (match siteOf cx.ds z with
+    | .param d _ => d != t || substParam tb.params args z == .var z
+    | .stmt d _ => d != t
+    | _ => true)
   | _ => true
 
 /-! ## Holdings -/
@@ -864,9 +888,9 @@ def Ctx.cargOk (cx : Ctx) (b i : Nat) (S : List VarId) (k : Kind) : CArg → Boo
   | .var x => cx.atomKindOk b i (.var x) k && cx.live S (.var x) && cx.fresh b i (.var x)
   | .lit l => l.fits k
   | .read s ts ls =>
-    match cx.p.storageNamed s with
+    match cx.p.storageNamed s ts with
     | some st =>
-      ts.isEmpty && st.access == .read && cx.kind st.content == k && ls.size == st.locators.size &&
+      st.access == .read && cx.kind st.content == k && ls.size == st.locators.size &&
         (List.range ls.size).all fun j =>
           let a := ls[j]?.getD (.lit .none)
           let t := st.locators[j]?.getD noRef
@@ -904,6 +928,11 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
   match s with
   | .pure x ty op args =>
     let arg := args[0]?.getD (.lit .none)
+    -- What is lent of a lent value rests on what that does. `Ctx.lender` finds the
+    -- same for both, unless the definitions refer to each other in a circle.
+    req (!cx.p.lent ty || (match arg with
+      | .var z => cx.p.owns (cx.varTy z) || cx.lender x == cx.lender z
+      | .lit _ => true)) w .inv3 "lender" fun _ => s!"statement {i}: what is lent rests on itself"
     if let some t := op.args[0]? then
       -- The product is lent, and so is a part that carries a holding.
       let some (_, a) := cx.p.fieldAt t op.name | fail w .inv1 "unknown-op" fun _ => s!"no {op.name} of that type"
@@ -966,7 +995,8 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
         req (op.args.isEmpty && args.size == 1 && (match arg with
           | .var z => cx.inScope b i z && k == .ref (cx.varTy z)
           | .lit _ => false)) w .inv1 "operand" fun _ => s!"statement {i}: borrow lends one variable"
-        req (cx.live S arg) w .inv2 "moved" fun _ => s!"statement {i}: borrow of a value after it moved"
+        req (cx.live S arg && cx.fresh b i arg) w .inv2 "moved"
+          fun _ => s!"statement {i}: borrow of a value after it moved or went stale"
         return S
       else
         let some prim := Prim.all[op.ref.toNat]? | fail w .inv1 "unknown-op" fun _ => s!"no primitive {op.name}"
@@ -982,7 +1012,7 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
         return S
   | .load _ ty op args =>
     let some st := cx.p.storages[op.ref.toNat]? | fail w .inv1 "unknown-op" fun _ => s!"no storage {op.name}"
-    req op.args.isEmpty w .subset "static-args" fun _ => s!"{op.name}: static arguments"
+    req (op.args == st.targs) w .inv1 "static-args" fun _ => s!"{op.name}: the row has other type arguments"
     req (args.size == st.locators.size) w .inv1 "arity" fun _ => s!"statement {i}: {op.name} arity"
     locatorsOk cx b i S w op.name args st
     req (st.pres.all fun pr => cx.knows b [] (pr.inst args)) w .inv4 "pre"
@@ -994,10 +1024,10 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
     return S
   | .swap x ty op args new =>
     let some st := cx.p.storages[op.ref.toNat]? | fail w .inv1 "unknown-op" fun _ => s!"no storage {op.name}"
-    req op.args.isEmpty w .subset "static-args" fun _ => s!"{op.name}: static arguments"
+    req (op.args == st.targs) w .inv1 "static-args" fun _ => s!"{op.name}: the row has other type arguments"
     req (args.size == st.locators.size) w .inv1 "arity" fun _ => s!"statement {i}: {op.name} arity"
     locatorsOk cx b i S w op.name args st
-    req (st.pres.all fun pr => cx.knows b [] (pr.inst args)) w .inv4 "pre"
+    req (st.writePres.all fun pr => cx.knows b [] (pr.inst args)) w .inv4 "pre"
       fun _ => s!"statement {i}: {op.name} runs where its precondition is not known"
     req (cx.kind ty == .opt st.content) w .inv1 "result" fun _ => s!"statement {i}: swap gives Empty+ of the content"
     req (st.access == .readWrite) w .inv1 "read-only" fun _ => s!"statement {i}: {op.name} is read-only"
@@ -1034,9 +1064,9 @@ def checkTarget (cx : Ctx) (b n : Nat) (arm : ArmCtx) (S : List VarId) (known : 
   forIdx tb.contract.uses.size fun j => do
     req (cx.inScope b n (tb.contract.uses[j]?.getD 0)) w .inv1 "carried"
       fun _ => s!"{tb.name} carries over {cx.varName (tb.contract.uses[j]?.getD 0)}, not available here"
-    req (cx.stable (.var (tb.contract.uses[j]?.getD 0))) w .inv3 "escape"
-      fun _ => s!"{tb.name} carries over a borrow read from a slot"
-    req (cx.lenderStays tb t.args (tb.contract.uses[j]?.getD 0)) w .inv3 "escape"
+    req (cx.stable (.var (tb.contract.uses[j]?.getD 0)) || cx.slotReaches b n (tb.contract.uses[j]?.getD 0)) w .inv3 "escape"
+      fun _ => s!"{tb.name} carries over a borrow read from a slot, which has ended"
+    req (cx.lenderStays t.block.toNat tb t.args (tb.contract.uses[j]?.getD 0)) w .inv3 "escape"
       fun _ => s!"{tb.name} carries over {cx.varName (tb.contract.uses[j]?.getD 0)}, and gives the name it rests on to another value"
   req ((S.map Atom.var).isPerm ((cx.blockHolds tb).map (substParam tb.params t.args))) w .inv2 "edge-holds"
     fun _ => s!"holdings on the edge to {tb.name} differ from its contract"
@@ -1146,8 +1176,8 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
           (exitGive cx c x.kind) arm
       | none => .ok ()
   | .ask o args _ arms =>
-    req o.args.isEmpty w .subset "static-args" fun _ => s!"{o.name}: static arguments"
     let some r := cx.p.requests[o.ref.toNat]? | fail w .inv1 "unknown-op" fun _ => s!"no request {o.name}"
+    req (o.args == r.targs) w .inv1 "static-args" fun _ => s!"{o.name}: the row has other type arguments"
     req (args.size == r.params.size) w .inv1 "arity" fun _ => s!"{o.name} takes {r.params.size}"
     forIdx args.size fun j => do
       let a := args[j]?.getD (.lit .none)
@@ -1224,7 +1254,7 @@ def checkBlock (cx : Ctx) (b : Nat) : CheckM Unit := do
     req ((blk.contract.facts[k]?.getD default).args.all fun
       | .var x => cx.inScope b 0 x
       | .lit _ => true
-      | .read s _ ls => ((cx.p.storageNamed s).map (·.access == .read)).getD false && ls.all fun
+      | .read s ts ls => ((cx.p.storageNamed s ts).map (·.access == .read)).getD false && ls.all fun
         | .var x => cx.inScope b 0 x
         | .lit _ => true) w .inv1 "contract-scope"
       fun _ => s!"contract fact {k} is not defined on arrival, or reads a family that is not read-only"
@@ -1284,6 +1314,8 @@ def checkContract (p : Program) (c : Contract) : CheckM Unit := do
   -- result is no `Unowned` either: the caller would not know what it rests on.
   req (c.inputs.all (fun t => p.isBorrow t || !p.borrowish t) && c.outputs.all (!p.lent ·)) w .sigma
     "borrow" fun _ => "only an input is borrowed, and only as &A, and no result is an Unowned"
+  -- An entry gets its context as an input (§8.2.3 point 5).
+  req (c.outputs.all (p.kindOf · != .ctx)) w .sigma "ctx" fun _ => "an entry gives a Ctx as its result"
 
 /-- The Σ⑤ marks a Core-E program reads: an error reply carries one `Fault`
 and a stop reply one `Reason`, neither handing over holdings; a release
@@ -1321,8 +1353,8 @@ def Program.pargOk (p : Program) (tys : Array TyId) (k : Kind) : PArg → Bool
 a read-only family on operands or literals. -/
 def Program.leafOk (p : Program) (tys : Array TyId) (k : Kind) : PLeaf → Bool
   | .val a => p.pargOk tys k a
-  | .read s _ ls =>
-    match p.storageNamed s with
+  | .read s ts ls =>
+    match p.storageNamed s ts with
     | some st =>
       st.access == .read && p.kindOf st.content == k && ls.length == st.locators.size &&
         (ls.zip st.locators.toList).all fun (a, t) => p.pargOk tys (p.kindOf t) a
@@ -1355,10 +1387,6 @@ semantics do not take yet. A type they do not take is refused where it is
 used (`subsetTy`), an operation where it stands. -/
 def Program.pending (p : Program) : Option String :=
   let marks (what name : String) (absent : Bool) : List String := if absent then [] else [s!"{what} {name}"]
-  let reads (name : String) (pres : List Pre) : List String :=
-    marks "type arguments of a read in a precondition of" name (pres.all (·.args.all fun
-      | .read _ ts _ => ts.isEmpty
-      | .val _ => true))
   (p.units.toList.map (s!"unit {·.name}") ++ p.prims.toList.map (s!"prim {·.name}") ++
     p.insts.toList.map (s!"inst {·.name}") ++ p.impls.toList.map (fun i => s!"impl {i.owner}: {i.key}") ++
     p.typeDecls.toList.flatMap (fun
@@ -1366,12 +1394,7 @@ def Program.pending (p : Program) : Option String :=
         marks "the base class's type arguments of" n baseArgs.isEmpty ++ marks "the interfaces of" n ifaces.isEmpty
       | .iface n .. => [s!"interface {n}"]
       | .enum .. | .data .. => []) ++
-    p.storages.toList.flatMap (fun s =>
-      marks "the type arguments of storage" s.name s.targs.isEmpty ++
-        marks "the write preconditions of storage" s.name s.wpres.isEmpty ++ reads s.name s.pres) ++
-    p.requests.toList.flatMap (fun r =>
-      marks "the type arguments of request" r.name r.targs.isEmpty ++ marks "the entry entered by" r.name r.enters.isNone ++
-        reads r.name r.pres) ++ reads "call direct" p.callPres ++
+    p.requests.toList.flatMap (fun r => marks "the entry entered by" r.name r.enters.isNone) ++
     p.contracts.toList.flatMap fun c => marks "slot" c.name (!c.slot)).head?
 
 /-! ## Tables -/
@@ -1456,6 +1479,10 @@ def checkTypes (p : Program) : CheckM Unit :=
     req (match p.kindOf t with
       | .unowned c => (p.kindOf c).isCls && p.owns c
       | _ => true) {} .sigma "unowned" fun _ => s!"type {k} is Unowned of a type that is no class or carries no holding"
+    -- What a wait gives comes from somewhere else, where nobody keeps it for the frame.
+    req (match p.kindOf t with
+      | .ticket a => !p.lent a
+      | _ => true) {} .sigma "ticket" fun _ => s!"type {k} is the ticket of a borrow or an Unowned"
 
 /-- The classes and their bases. -/
 def checkClasses (p : Program) : CheckM Unit := do
@@ -1477,10 +1504,10 @@ def checkClasses (p : Program) : CheckM Unit := do
 def checkStorages (p : Program) : CheckM Unit :=
   forIdx p.storages.size fun k => do
     let st := p.storages[k]?.getD default
-    req (st.locators.all (fun t => p.subsetTy t && !p.borrowish t) && (p.kindOf st.content).isBase)
+    req (st.locators.all (fun t => p.subsetTy t && !p.borrowish t) && p.plainTy st.content)
       { entry := st.name } .subset "storage"
       fun _ => "storage type outside the subset"
-    req (st.pres.all (p.preOk st.locators)) { entry := st.name } .sigma "pre"
+    req (st.writePres.all (p.preOk st.locators)) { entry := st.name } .sigma "pre"
       fun _ => "a precondition is a bool term on the locators and reads of read-only families"
 
 def checkRequests (p : Program) : CheckM Unit :=

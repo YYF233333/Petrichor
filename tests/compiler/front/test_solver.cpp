@@ -68,7 +68,7 @@ TEST_CASE("solver: a fact waits for the current answer and no question after a m
 	solver.set_state(project, project);
 	REQUIRE(done(solver.items({ node(0) }, GO)));
 	CHECK(solver.counts().given_up == 1);
-	CHECK(get(store, node(0)).asked.size() == 1);
+	CHECK(get(store, node(0)).asked->size() == 1);
 	CHECK(store.find(node(1)));
 	project.nodes[1].value = 3;
 	project.nodes[2].exists = true;
@@ -79,7 +79,7 @@ TEST_CASE("solver: a fact waits for the current answer and no question after a m
 	project.nodes[2].exists = false;
 	project.state++;
 	REQUIRE(done(solver.items({ node(0) }, GO)));
-	CHECK(get(store, node(0)).asked.size() == 1);
+	CHECK(get(store, node(0)).asked->size() == 1);
 }
 
 TEST_CASE("solver: a hundred thousand waits on an ordinary stack") {
@@ -136,15 +136,15 @@ TEST_CASE("solver: canonical cycles, two circles and the items outside them") {
 	const Result &leader = get(expected, node(1));
 	REQUIRE(leader.cycle);
 	CHECK(*leader.cycle == cycle);
-	REQUIRE(leader.asked.size() == 4);
+	REQUIRE(leader.asked->size() == 4);
 	const uint32_t order[] = { 1, 3, 2, 0 };
 	for (size_t i = 0; i < 4; i++) {
-		CHECK(leader.asked[i].question == wire::encode(Question{ fact(order[i]) }));
+		CHECK((*leader.asked)[i].question == wire::encode(Question{ fact(order[i]) }));
 	}
 	for (const Item &item : { node(2), node(3) }) {
 		const Result &other = get(expected, item);
 		CHECK(other.cycle == leader.cycle);
-		CHECK(other.asked.empty());
+		CHECK(other.asked->empty());
 		CHECK(other.said.empty());
 	}
 	REQUIRE(get(expected, node(4)).cycle);
@@ -159,10 +159,10 @@ TEST_CASE("solver: canonical cycles, two circles and the items outside them") {
 			CHECK(agree(expected, store, cycle));
 			const Result &other = get(store, node(1));
 			CHECK(other.input == leader.input);
-			REQUIRE(other.asked.size() == leader.asked.size());
-			for (size_t j = 0; j < leader.asked.size(); j++) {
-				CHECK(other.asked[j].question == leader.asked[j].question);
-				CHECK(other.asked[j].answer == leader.asked[j].answer);
+			REQUIRE(other.asked->size() == leader.asked->size());
+			for (size_t j = 0; j < leader.asked->size(); j++) {
+				CHECK((*other.asked)[j].question == (*leader.asked)[j].question);
+				CHECK((*other.asked)[j].answer == (*leader.asked)[j].answer);
 			}
 		}
 		std::shuffle(all.begin(), all.end(), random);
@@ -187,7 +187,7 @@ TEST_CASE("solver: an old question closes a new cycle and preserves just the pre
 	project.state++;
 	REQUIRE(done(solver.items({ node(0) }, GO)));
 	REQUIRE(get(store, node(0)).cycle);
-	CHECK(get(store, node(0)).asked.size() == 1);
+	CHECK(get(store, node(0)).asked->size() == 1);
 	CHECK(get(store, node(2)).checked == 1);
 	project.nodes[0].questions = { node(2), node(1) };
 	project.state++;
@@ -291,7 +291,7 @@ TEST_CASE("solver: edits repeat only the calls whose inputs or answers changed")
 		return solver.counts().calls + solver.counts().given_up - before;
 	};
 	CHECK(run() == 3);
-	CHECK(get(store, node(2)).asked.size() == 1);
+	CHECK(get(store, node(2)).asked->size() == 1);
 	const auto unchanged = run();
 	project.nodes[1].questions.push_back(node(2));
 	const auto equal = run();
@@ -315,8 +315,9 @@ TEST_CASE("solver: file summaries keep a current body and do not invent a cycle"
 	REQUIRE(done(solver.files({ 1 }, GO)));
 	CHECK(solver.counts().bodies_twice == 1);
 	CHECK_FALSE(get(store, body(0)).of_file);
-	CHECK(get(store, body(0)).asked.empty());
+	CHECK(get(store, body(0)).asked->empty());
 	CHECK(get(store, body(1)).of_file);
+	CHECK(get(store, body(1)).asked == store.file(1)->asked); // Not a copy.
 	CHECK(get(store, body(1)).answer == wire::encode(summary(37)));
 	CHECK(get(store, body(1)).said == wire::encode(wire::ItemSaid{ { report(37) }, {} }));
 	// The file asked for node 0. Now it asks for body 1 through another

@@ -127,6 +127,10 @@ structure Candidate where
   wants : List Ty
   gives : Ty
   form  : Form wants gives
+  /-- `Entry.exact` -/
+  exact : Bool := false
+  /-- `Entry.own` -/
+  own   : Bool := false
 
 /-- The candidate for the operands `ss`, where a bare container goes to a parameter that is one of
 Variants: a borrow of it is seen as that. No conversion does this (§3.1.1), so only an operation
@@ -192,16 +196,18 @@ def distinct : List Candidate → List (List Ty) → List Candidate
 
 /-- One candidate for the operands `ss`, or why there is none. One that wants of each operand
 what it is, beats all others, so no question is asked for it. -/
-def choose (w : Where) (n : UInt32) (cs : List Candidate) (ss : List Shape) : Judge St Candidate := do
+def choose (w : Where) (n : UInt32) (cs : List Candidate) (ss : List Shape) (only : Bool := true) : Judge St Candidate := do
   let types := ss.mapM fun | .val _ t _ => some t.ty | _ => none
   if let some ts := types then if let some c := cs.find? (·.wants = ts) then return c
+  -- `null` has no other type than the one that its place wants.
+  let cs := if ss matches [.none _] then cs else cs.filter (!·.exact)
   let cs ← match distinct cs [] with
-    | [c] => pure [c]
+    | [c] => if only then pure [c] else possible w.Δ ss [c]
     | cs => possible w.Δ ss cs
   match cs with
   | [c] => return c
   | [] => .refuse (.overload (Shape.allTypes ss) false) (w.at_ n)
-  | cs => match ← best w.Δ ss cs with
+  | cs => match cs.find? (·.own) <|> (← best w.Δ ss cs) with
     | some c => return c
     | none => .refuse (.overload (Shape.allTypes ss) true) (w.at_ n)
 

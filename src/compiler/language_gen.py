@@ -1,5 +1,5 @@
 """Writes what the language itself has, for Lean and for C++, from
-tests/core-e/pending/methods.txt: its operators, conversions, methods and functions.
+src/ops/methods.txt: its operators, conversions, methods and functions.
 
 So far that is the list of its words (`words` below). The name table of a project takes
 them in first, so a word has the same number everywhere, its place in the list, and nobody
@@ -29,8 +29,8 @@ import fresh
 import gen_library
 
 SCRIPT = "src/compiler/language_gen.py"
-METHODS = "tests/core-e/pending/methods.txt"
-LIBRARY = "tests/core-e/pending/library.e"
+METHODS = "src/ops/methods.txt"
+LIBRARY = "src/ops/library.e"
 
 BASIC = {"int": "int", "float": "float", "bool": "bool", "String": "string", "StringName": "stringName",
          "NodePath": "nodePath", "Vector2": "vector2", "Vector2i": "vector2i", "Vector3": "vector3", "Vector4": "vector4",
@@ -789,7 +789,7 @@ open Types SyntaxKinds
 /-! ## Lookups -/
 
 def byWord (rows : List (UInt32 × List Entry)) : Array (List Entry) :=
-  rows.foldl (fun a (w, es) => a.set! w.toNat es) (Array.replicate Front.words.size [])
+  rows.foldl (fun a (w, es) => a.setIfInBounds w.toNat es) (Array.replicate Front.words.size [])
 
 {owners}
 

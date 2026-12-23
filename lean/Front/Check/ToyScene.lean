@@ -19,7 +19,7 @@ The parent of a node is the one with the shorter path, and its owner the root. I
 `Array[int]([1])`, and `value Color` is any `Color`.
 
 A line that ends in `inner` says what a scene inside this one does, and a node with `instance`
-is the root of one.
+is the root of one. A value takes the place of an `inner` one with its name.
 -/
 
 namespace Check.Toy
@@ -148,7 +148,11 @@ def fileLine (f : File) (l : Line) : R File := do
     expect "="
     let v ← stored
     match f.objects.getLast? with
-    | some o => return { f with objects := f.objects.dropLast ++ [{ o with given := o.given ++ [(l.number, key, v, ← isInner)] }] }
+    | some o =>
+      let x := (l.number, key, v, ← isInner)
+      let isOver := fun (_, k, _, inner) => inner && k == key
+      let given := if o.given.any isOver then o.given.map fun y => if isOver y then x else y else o.given ++ [x]
+      return { f with objects := f.objects.dropLast ++ [{ o with given }] }
     | none => throw "a value of nothing"
   match ← word with
   | "role" =>
@@ -162,9 +166,9 @@ def fileLine (f : File) (l : Line) : R File := do
     let o := if ← isInner then { o with inner := true, below := true } else o
     return { f with objects := f.objects ++ [o] }
   | "resource" =>
-    let name ← word
-    return { f with objects := f.objects ++
-      [{ line := l.number, isNode := false, name, native := ← nameId (← word), script := ← script, inner := ← isInner }] }
+    let o : Object := { line := l.number, isNode := false, name := ← word, native := ← nameId (← word), script := ← script }
+    let inner ← isInner
+    return { f with objects := f.objects ++ [{ o with inner, below := inner }] }
   | "connect" =>
     let mut c : Connection :=
       { line := l.number, source := ← nodePath, signal := ← known (← word), target := ← nodePath, method := ← known (← word) }
@@ -240,11 +244,12 @@ def File.saved (f : File) : Saved :=
         cls := ⟨o.native, o.script.map fun p => .script ⟨fileOf paths p, 0⟩⟩
         parent := if o.isNode && o.name != "." then index (above o.name) else none
         owner := if o.isNode && o.name != "." then some 0 else none
-        given := o.given.map fun (_, k, v, _) => (k, val v) }
+        own := !o.inner, placed := !o.below
+        given := o.given.map fun (_, k, v, inner) => { name := k, value := val v, own := !inner } }
     connections := f.connections.map fun c =>
       { source := (index c.source).getD 0, signal := c.signal, target := index c.target, method := c.method
-        flags := c.flags, unbinds := c.unbinds, binds := c.binds.map val }
-    uses := f.uses.map fun u => { target := index u.target, kind := u.kind, name := u.name, args := u.args.map val }
+        flags := c.flags, unbinds := c.unbinds, binds := c.binds.map val, own := !c.inner }
+    uses := f.uses.map fun u => { target := index u.target, kind := u.kind, name := u.name, args := u.args.map val, own := !u.inner }
     partial_ := f.partial_
     role := f.role }
 

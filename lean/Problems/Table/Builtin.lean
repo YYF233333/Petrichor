@@ -203,13 +203,13 @@ def around : Builtin.Around := { self := some (.cls (.engine Front.Word.Node) []
   let signals : List (List Ty) := [[], [int], [str], [int, str], [str, .cls (.engine Front.Word.Node) [], .variant]]
   let words := (List.range Front.words.size).map UInt32.ofNat
   let sources : List (Ty × Builtin.Around) :=
-    signals.flatMap (fun ps => [(.signal () ps, {}), (.signal () ps, { target := around.self })]) ++
+    signals.map (.signal () ·, {}) ++
     [int, str, .void, .option str].flatMap (fun r => [(.task r, around), (.task r, {})]) ++
     [fn [] .void, fn [int, str] int, Ty.mkFunc true [int] [] none str, loose, Ty.mkFunc false [int] [int] none .void].map (·, {}) ++
     [fn [] int, fn [str, str] .void, Ty.mkFunc true [str] [] none str].map (·, { argument := some (.array str) })
   for (t, around) in sources do
     for w in words do
-      let (e, n) := wrongAt s!"{kindOf t}.{Front.words.getD w.toNat "?"}" (Builtin.methods t w around) [[]] (List.range 5)
+      let (e, n) := wrongAt s!"{kindOf t}.{Front.words.getD w.toNat "?"}" (Builtin.methods t w around) [[], [.void], [.option str]] (List.range 5)
       found := found ++ e
       forms := forms + n
   for argument in ([.signal () [], .signal () [int], .signal () [str], .signal () [int, str]] : List Ty) do
@@ -237,7 +237,8 @@ def codeOf (es : List Builtin.Entry) (given : Nat) : String :=
 #guard codeOf (Builtin.methods loose Front.Word.call) 0 == "no form"
 #guard (Builtin.methods (fn [int] int) Front.Word.callv { argument := some (.array str) }).isEmpty
 #guard (Builtin.methods (.task int) Front.Word.detach).map (·.extra) == [some .self]
-#guard (Builtin.methods (.signal () [int]) Front.Word.connect { target := some int }).map (·.extra) == [some .target]
+-- One signature for a function, and one for an async one.
+#guard (Builtin.methods (.signal () [int]) Front.Word.connect).map (·.bound) == [false, true]
 -- A task that waits for two values gives a record, which is their tuple in Core-E.
 #guard (Builtin.statics .task Front.Word.of { argument := some (.signal () [int, str]), names := [4, 5] }).map (·.result []) ==
   [.task (.record [4, 5] [int, str])]
@@ -424,8 +425,9 @@ abbrev atPath : List Ty := [.builtin .nodePath]
   [(1, .option (.packedScene enemy))]
 
 -- `control.position`, whose setter is not in the API; of what can be null, `null` is None.
-#guard [str, .variant, .option nodeTy, v2].flatMap (fun t => [unfit (Builtin.Host.readByName nodeTy "position" t),
-  unfit (Builtin.Host.writeByName nodeTy "position" t)]) == List.replicate 8 none
+-- Also of an object that is counted, as an `Image`.
+#guard [str, .variant, .option nodeTy, v2].flatMap (fun t => [nodeTy, resource, Builtin.object].flatMap fun c =>
+  [unfit (Builtin.Host.readByName c "position" t), unfit (Builtin.Host.writeByName c "position" t)]) == List.replicate 24 none
 
 -- A copy has the type of what is copied, where the flags keep the script.
 #guard keeps (ofThe Front.Word.Node Front.Word.duplicate [int] nodeTy (wanted enemy)) [1] == [(1, enemy)]

@@ -846,7 +846,7 @@ private theorem blockS {b : BlockId} {ys uses : List VarId} {d : Cfg} {next : Un
 /- Both case and join generate their continuation only if some path
    reached the merge. In either case they return the original body. -/
 
-private theorem mergeS {b : BlockId} {code : List Stmt × Edge} {base : Cfg}
+private theorem mergeS {b : BlockId} {code : List Stmt × Edge} {base : Cfg} {loans : Loans}
     (ih : r.Recur cx c) (hlt : 1 + skSz base.sk < c.msr)
     (ok : P → r.reserved b ∧ r.body code ∧ r.scope base) :
     r.Spec P (do
@@ -856,7 +856,7 @@ private theorem mergeS {b : BlockId} {code : List Stmt × Edge} {base : Cfg}
         let rs ← v.tys.mapM (fresh "r")
         let hs ← v.hide.mapM (fresh "h")
         let co : Cfg := {base with ctl := .ret (rs.map Atom.var), held := mergeHeld v (v.uses ++ rs ++ hs),
-                                   gam := forget base.gam (base.live.filter (!v.uses.contains ·))}
+                                   gam := forget base.gam (base.live.filter (!v.uses.contains ·)), loans}
         setBlock b (← typed (rs ++ hs)) v.uses (← gen cx co)
         record b co
       return code) r.body := by
@@ -891,9 +891,9 @@ private def plan (r : Range) (p : Label × List VarId × List (Nat × VarId) × 
   r.reserved p.2.2.2.block ∧ ∀ y ∈ p.2.1, r.newVar y
 
 private theorem joinScope {plans : List (Label × List VarId × List (Nat × VarId) × JInfo)}
-    {b : BlockId} {live : List Atom} {ctl : SCtl} {gam : Array (Option Atom)} {held : List (Nat × VarId)}
+    {b : BlockId} {live : List Atom} {ctl : SCtl} {gam : Array (Option Atom)} {held : List (Nat × VarId)} {loans : Loans}
     (hc : r.scope c) (hb : r.reserved b) (hp : ∀ p ∈ plans, r.plan p) :
-    r.scope {c with ctl, gam, held, joins := c.joins ++ plans.map (·.2.2.2), sk := [.out b live]} := by
+    r.scope {c with ctl, gam, held, joins := c.joins ++ plans.map (·.2.2.2), sk := [.out b live], loans} := by
   refine ⟨hc.1, ?_, ?_⟩
   · intro j hj
     rcases List.mem_append.mp hj with h | h
@@ -984,11 +984,12 @@ private theorem genCleanEnd {n : SNext} (hc : c.ctl = .clean [] n) (ih : r.Recur
     refine pureS fun _ => ?_
     apply bodyI <;> simp [codeBinds, Edge.armBinds, Edge.targets]
 
-private theorem releaseS {a : VarId} {ty pt : TyId} {name tag : String} {rel : UInt32} {b : BlockId}
+private theorem releaseS {a : VarId} {ty pt : TyId} {name tag : String} {rel : UInt32} {ts : Array TyId}
+    {b : BlockId}
     (hb : P → r.reserved b) :
     r.Spec P (do
       let edge (y : Atom) : Edge :=
-        .ask (opRef name rel) #[y] .none #[{ tag, binds := #[], target := {block := b, args := #[]} }]
+        .ask (opRef name rel ts) #[y] .none #[{ tag, binds := #[], target := {block := b, args := #[]} }]
       if ty == pt then return ([], edge (.var a)) else
       let v ← fresh "o" pt
       return ([.pure v pt (opRef "view" noRef) #[.var a]], edge (.var v))) r.body := by
@@ -1142,7 +1143,7 @@ private theorem genLoad {s : UInt32} {loc : Loc} {as : List Atom}
   dsimp only
   split
   case h_2 => exact throwS
-  refine nextS argsS fun _ => nextS needS fun _ => ?_
+  refine nextS argsS fun _ => ?_
   split
   case h_2 => exact throwS
   refine nextS raiserS ?_
@@ -1151,7 +1152,7 @@ private theorem genLoad {s : UInt32} {loc : Loc} {as : List Atom}
     fillGenS ih (smaller ?_) (fun h => ⟨h.2, h.1.1⟩) fun _ =>
     bindS openS fun bad => fillGenS ih ?_ (fun h => ⟨h.2, h.1.1.1⟩) fun _ =>
     bindS freshS fun z => checksS (loc := loc) ih rfl rfl ?_
-  · simp [Cfg.msr, SCtl.sz]
+  · simp [loadCfg, Cfg.msr, SCtl.sz]
   · simp [GenLt, Prod.lex_def, Cfg.msr, SCtl.sz, SCtl.rank, SCtl.todo, hq]
   · intro h
     refine ⟨h.1.1.1.1, ?_⟩

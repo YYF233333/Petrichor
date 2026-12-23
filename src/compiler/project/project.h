@@ -13,6 +13,7 @@
 
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace petrichor::compiler::project {
@@ -26,12 +27,21 @@ struct Checked {
 	front::wire::Bytes artifact;
 };
 
+// A scene or resource file, or without one the autoloads of the project's settings.
+struct CheckedSaved {
+	std::optional<base::FileId> file;
+	std::vector<base::Diagnostic> reports;
+};
+
 struct Checks {
 	// It has the texts, lines and declarations that the reports point into.
 	std::shared_ptr<const State> state;
 	// In the order in which they were asked for. A file that is no script in the snapshot is
 	// left out.
 	std::vector<Checked> files;
+	// The autoloads and every scene and resource, where all scripts were asked for. Two can
+	// have the same report, about an animation that both of them use.
+	std::vector<CheckedSaved> saved;
 };
 
 class Project {
@@ -48,10 +58,13 @@ public:
 		// end.
 		std::shared_ptr<const Checks> found;
 	};
-	// Works these scripts out, or without a list every one. Any thread may ask. Of a check
+	// Works these scripts out, or without a list all that the project has. Any thread may ask. Of a check
 	// in the background nobody needs the result once the files are others: whoever posts the
 	// next one drops the last, or the project goes back to the older state for it.
 	Check check(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::optional<std::vector<base::FileId>> p_files, front::Worker::Urgency p_urgency);
+
+	// Runs something else on the thread, after the checks that were posted as Awaited before.
+	front::Ticket run(front::Job p_job) { return worker_.post(std::move(p_job), front::Worker::Urgency::Awaited); }
 
 	// Ends every job, and waits for the thread. Only then may the Lean library go.
 	void stop() { worker_.stop(); }

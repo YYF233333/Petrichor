@@ -17,6 +17,17 @@ func scenes(path: String) -> void:
 	UNIT.instantiate(speed = "fast")  #! mismatch at `"fast"`
 
 
+#> 6.6.3.2a: `preload` of a resource file has the type of the script in it
+func resources() -> void:
+	var stats: Stats = preload("stats.tres")
+	health(preload("stats.tres").hp)
+	label(preload("stats.tres").hp)  #! mismatch at `preload("stats.tres").hp`
+	health(preload("stats.tres").mana)  #! no_member at `mana`
+
+func health(n: int) -> void:
+	pass
+
+
 #> 6.6.2.2c: a path from another object has a type only if every scene of its class says the same
 func other(u: Unit) -> void:
 	label(u.get_node("Sign"))

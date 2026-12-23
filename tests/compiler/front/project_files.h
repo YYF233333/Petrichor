@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace petrichor::tests {
 
@@ -22,9 +23,21 @@ struct ProjectOptions {
 };
 
 // The bytes of each file, by its path from the root of the project ("ui/main.tscn").
-// Only those of scripts, text scenes, text resources and project.godot are read.
+// Only those of .pet and .gd scripts, text scenes, text resources, uids and project.godot
+// are read.
 using FileBytes = std::map<std::string, std::string>;
 FileBytes files_in(const std::filesystem::path &p_folder);
+
+// Real projects, whose scripts were converted and are kept here. PETRICHOR_FRONT_PROJECTS has
+// them with `;` between them: the folder with the scripts, and after a `=` that of the
+// original, a submodule, for everything else. Its scenes, resources and settings then name
+// the converted scripts. One that is not fetched is left out.
+struct RealProject {
+	std::string name;
+	FileBytes files;
+};
+std::vector<RealProject> real_projects();
+
 // `r_assumed` is null or gets how many files were taken to be there.
 std::shared_ptr<const compiler::snapshot::Snapshot> snapshot_of(const FileBytes &p_files, compiler::base::ProjectTables &r_tables, ProjectOptions p_options = {}, size_t *r_assumed = nullptr);
 
@@ -35,7 +48,7 @@ public:
 	// `p_before` is another project, or null. The new one goes on with its tables of
 	// numbers and takes over what it knows about the engine, whose classes take longer to
 	// read than a small project. It need not outlive the call.
-	ProjectFiles(const FileBytes &p_files, const ProjectFiles *p_before);
+	ProjectFiles(const FileBytes &p_files, const ProjectFiles *p_before, ProjectOptions p_options = {});
 
 	// False if `p_numbers` could not be followed.
 	bool numbered() const { return numbered_; }
@@ -46,8 +59,9 @@ public:
 	size_t assumed() const { return assumed_; }
 
 	// Everything there is an answer about. Of items it has only those of the prelude, of
-	// which Front.FactsOk speaks.
-	Transcript transcript() const;
+	// which Front.FactsOk speaks. What paths lead to from the nodes of a class is in it only
+	// with `p_items`, which know the bases of the classes.
+	Transcript transcript(const compiler::front::Items *p_items = nullptr) const;
 
 private:
 	std::shared_ptr<compiler::base::ProjectTables> tables_;

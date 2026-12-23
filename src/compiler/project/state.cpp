@@ -6,17 +6,6 @@ namespace petrichor::compiler::project {
 
 namespace {
 
-// Of no scene is anything known.
-class NoScenes final : public scene::Scenes {
-public:
-	front::Answer<std::optional<front::wire::ClassRef>> root(uint32_t) const override { return std::optional<front::wire::ClassRef>(); }
-	uint64_t since_root(uint32_t) const override { return 1; }
-	front::Answer<front::wire::Nodes> nodes(const front::wire::ClassRef &, std::string_view, const front::Items &) const override { return front::wire::Nodes{ {}, {}, true }; }
-	front::Answer<std::vector<uint32_t>> sharers(front::wire::DeclId, std::string_view, const front::Items &) const override { return std::vector<uint32_t>(); }
-	front::Answer<std::optional<front::wire::Saved>> saved(uint32_t) const override { return std::optional<front::wire::Saved>(); }
-	uint64_t since_saved(uint32_t) const override { return 1; }
-};
-
 // The script with this text. What it shares with `p_before` stays the same object.
 outline::Script script_of(base::ProjectTables &p_tables, base::FileId p_file, const std::shared_ptr<const base::SourceText> &p_text, const outline::Script *p_before, uint64_t p_revision) {
 	if (p_before && p_before->tree->text().fingerprint() == p_text->fingerprint()) {
@@ -51,7 +40,7 @@ front::ProjectFacts::Parts State::parts(const Shared &p_shared, const std::share
 	parts.tables = &tables;
 	parts.decls = std::make_shared<const outline::DeclFacts>(tables, std::move(scripts), before ? before->decls.get() : nullptr, p_revision);
 	parts.host = std::make_shared<const engine::HostFacts>(tables, p_snapshot, *p_shared.inputs, before ? before->host.get() : nullptr, p_revision);
-	parts.scenes = before ? before->scenes : std::make_shared<const NoScenes>();
+	parts.scenes = std::make_shared<const scene::SceneFacts>(tables, p_snapshot, *p_shared.inputs, before ? before->scenes.get() : nullptr, p_revision);
 	parts.names = std::make_shared<const names::NameFacts>(tables, p_snapshot, *parts.decls, *parts.host, *parts.scenes, before ? before->names.get() : nullptr, p_revision);
 	return parts;
 }

@@ -515,6 +515,7 @@ TEST_CASE("The engine's table finds classes by name, lists them by name, and its
 		[](Class &r_class) { r_class.parent = "RefCounted"; },
 		[](Class &r_class) { r_class.can_instantiate = false; },
 		[](Class &r_class) { r_class.is_singleton = true; },
+		[](Class &r_class) { r_class.is_extension = true; },
 		[](Class &r_class) { r_class.methods[0].return_type.usage ^= 1; },
 		[](Class &r_class) { r_class.methods[0].params[0].type.class_name = "Node2D"; },
 		[](Class &r_class) { r_class.methods[0].params[1].default_value = "true"; },

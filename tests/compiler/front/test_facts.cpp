@@ -1,46 +1,51 @@
+#include "compiler/base/stack.h"
 #include "compiler/front/input.h"
+#include "compiler/front/solver.h"
 #include "doctest.h"
+#include "front/lean_library.h"
 #include "front/project_files.h"
 
 #include <cstdlib>
 #include <fstream>
+#include <map>
 #include <sstream>
 
 using namespace petrichor::tests;
+namespace front = petrichor::compiler::front;
 
 namespace {
 
 const std::filesystem::path PROJECTS = "tests/front/projects";
 
-class NoItems final : public petrichor::compiler::front::Items {
+// What the items of a sample were worked out to.
+class KnownItems final : public petrichor::compiler::front::Items {
 public:
-	const wire::Bytes *find(const wire::Item &) const override { return nullptr; }
+	explicit KnownItems(const Transcript &p_transcript) {
+		for (const Answered &answered : p_transcript.items) {
+			answers_.emplace(wire::encode(std::get<wire::Item>(answered.question)), answered.answer);
+		}
+	}
+	const wire::Bytes *find(const wire::Item &p_item) const override {
+		const auto found = answers_.find(wire::encode(p_item));
+		return found == answers_.end() ? nullptr : &found->second;
+	}
+
+private:
+	std::map<wire::Bytes, wire::Bytes> answers_;
 };
 
-// Whether the answer needs the facts about scenes.
-bool of_scenes(const Answered &p_answered) {
-	const wire::Fact &fact = std::get<wire::Fact>(p_answered.question);
-	switch (fact.kind()) {
-		case wire::Fact::Kind::Nodes:
-		case wire::Fact::Kind::Sharers:
-		case wire::Fact::Kind::Saved:
-			return true;
-		case wire::Fact::Kind::Autoloads: {
-			std::vector<wire::Autoload> autoloads;
-			bool found = !wire::decode(p_answered.answer, autoloads);
-			for (const wire::Autoload &autoload : autoloads) {
-				found = found || autoload.resource.if_is<wire::Resource::Scene>();
-			}
-			return found;
-		}
-		case wire::Fact::Kind::Resource: {
-			wire::Resource resource;
-			return wire::decode(p_answered.answer, resource) && resource.if_is<wire::Resource::Scene>();
-		}
-		default:
-			return false;
+class StoredItems final : public front::Items {
+public:
+	explicit StoredItems(const front::Store &p_store) :
+			store_(p_store) {}
+	const wire::Bytes *find(const wire::Item &p_item) const override {
+		const front::Result *result = store_.right(wire::encode(p_item));
+		return result ? &result->answer : nullptr;
 	}
-}
+
+private:
+	const front::Store &store_;
+};
 
 std::string words_of(const wire::Bytes &p_bytes) {
 	std::ostringstream text;
@@ -71,7 +76,6 @@ TEST_CASE("the facts of the sample projects are those worked out by hand") {
 		return;
 	}
 	int compared = 0;
-	int left_out = 0;
 	for (const auto &entry : std::filesystem::directory_iterator(PROJECTS)) {
 		const std::string name = entry.path().filename().string();
 		CAPTURE(name);
@@ -82,13 +86,10 @@ TEST_CASE("the facts of the sample projects are those worked out by hand") {
 		}
 		const ProjectFiles project(entry.path(), {}, &*expected);
 		CHECK(project.numbered());
+		const KnownItems items(*expected);
 		for (const Answered &answered : expected->facts) {
-			if (of_scenes(answered)) {
-				left_out++;
-				continue;
-			}
 			wire::Bytes bytes;
-			CHECK_FALSE(project.facts().answer(std::get<wire::Fact>(answered.question), NoItems(), bytes));
+			CHECK_FALSE(project.facts().answer(std::get<wire::Fact>(answered.question), items, bytes));
 			const std::string question = words_of(wire::encode(answered.question));
 			CAPTURE(question);
 			CHECK(words_of(bytes) == words_of(answered.answer));
@@ -98,7 +99,7 @@ TEST_CASE("the facts of the sample projects are those worked out by hand") {
 			write_file(*folder / (name + ".transcript"), project.transcript().encode());
 		}
 	}
-	MESSAGE(compared << " facts compared, " << left_out << " about scenes left out");
+	MESSAGE(compared << " facts compared");
 }
 
 TEST_CASE("a project that takes over the tables of another one has the same facts") {
@@ -127,27 +128,37 @@ TEST_CASE("a project that takes over the tables of another one has the same fact
 	CHECK(facts(ProjectFiles(scene)).size() == facts(ProjectFiles(files_in(scene), before.get())).size());
 }
 
-// Transcripts and inputs of real scripts, for front-check and for measurements:
-// PETRICHOR_FRONT_PROJECTS has the folders, with `;` between them.
+// Transcripts and inputs of real scripts, for front-check and for measurements.
 TEST_CASE("projects that the environment names are written down") {
-	const char *projects = std::getenv("PETRICHOR_FRONT_PROJECTS");
 	const auto folder = facts_folder();
-	if (!projects || !folder) {
-		MESSAGE("no PETRICHOR_FRONT_PROJECTS or PETRICHOR_FRONT_FACTS");
+	if (!folder) {
+		MESSAGE("no PETRICHOR_FRONT_FACTS");
 		return;
 	}
-	std::istringstream list(projects);
-	for (std::string path; std::getline(list, path, ';');) {
+	for (const auto &[name, files] : real_projects()) {
 		ProjectOptions options;
 		options.assume_files = true;
-		const ProjectFiles project(path, options);
-		const std::string name = std::filesystem::path(path).filename().string();
-		const Transcript transcript = project.transcript();
+		const ProjectFiles project(files, nullptr, options);
+		// Which class stands on a node rests on the bases, which Lean works out.
+		front::Store store;
+		const front::ScriptInputs inputs(project.decls());
+		if (lean_front()) {
+			front::Solver solver(lean_front(), store);
+			CHECK(petrichor::compiler::base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
+				solver.set_state(project.facts(), inputs);
+				for (const auto &script : project.decls().scripts()) {
+					CHECK(std::holds_alternative<front::Done>(solver.items(inputs.heads(script.outline->file.index()), front::StopFlag{ front::Stop::No })));
+				}
+			}));
+		}
+		const StoredItems items(store);
+		const Transcript transcript = project.transcript(lean_front() ? &items : nullptr);
 		write_file(*folder / (name + ".transcript"), transcript.encode());
-		const petrichor::compiler::front::ScriptInputs inputs(project.decls());
+		// The inputs of an earlier run can have other numbers.
+		std::filesystem::remove_all(*folder / name);
 		size_t declarations = 0;
 		for (const auto &[file, decls] : transcript.decls) {
-			write_file(*folder / name / (std::to_string(file) + ".file"), inputs.file(file));
+			write_file(*folder / name / (std::to_string(file) + ".file"), inputs.whole(file));
 			declarations += decls.size();
 		}
 		MESSAGE(name << ": " << transcript.decls.size() << " scripts, " << declarations << " declarations, " << transcript.facts.size() << " facts, " << project.assumed() << " files taken to be there");

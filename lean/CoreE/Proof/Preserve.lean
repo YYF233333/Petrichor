@@ -27,6 +27,28 @@ theorem mem_atomVars {z : VarId} {as : List Atom} : z ∈ atomVars as ↔ Atom.v
     | lit _ => cases e
   · intro h; exact ⟨_, h, rfl⟩
 
+/-- What `gam` still names once some names retired, it named before. -/
+theorem names_forget {gam : Array (Option Atom)} {ks : List VarId} {z : VarId}
+    (h : z ∈ atomVars ((forget gam ks).toList.filterMap id)) : z ∈ atomVars (gam.toList.filterMap id) := by
+  rw [mem_atomVars, List.mem_filterMap] at h ⊢
+  obtain ⟨a, ha, eq⟩ := h
+  rw [forget, Array.toList_map, List.mem_map] at ha
+  obtain ⟨v, hv, rfl⟩ := ha
+  refine ⟨v, hv, ?_⟩
+  cases v with
+  | none => exact eq
+  | some a =>
+    cases a with
+    | lit => exact eq
+    | var x =>
+      simp only [id_eq] at eq
+      split at eq <;> first | contradiction | exact eq
+
+/-- After a step that ends the loans from slots, nothing more is live. -/
+theorem passed_live {c : Cfg} {z : VarId} (h : z ∈ c.passed.live) : z ∈ c.live := by
+  simp only [Cfg.live, List.mem_eraseDups, List.mem_append] at h ⊢
+  exact h.imp_left (Or.imp_left (Or.imp_left (Or.imp_left names_forget)))
+
 theorem atomVars_map_var (l : List VarId) : atomVars (l.map .var) = l := by
   induction l with
   | nil => rfl
@@ -58,6 +80,12 @@ theorem LRel.length_eq {α β : Type} {R : α → β → Prop} :
     ∀ {l1 : List α} {l2 : List β}, LRel R l1 l2 → l1.length = l2.length
   | _, _, .nil => rfl
   | _, _, .cons _ t => by simp [LRel.length_eq t]
+
+theorem LRel.get {α β : Type} {R : α → β → Prop} :
+    ∀ {l1 : List α} {l2 : List β}, LRel R l1 l2 → ∀ i (h1 : i < l1.length) (h2 : i < l2.length), R l1[i] l2[i]
+  | _, _, .nil, _, h1, _ => absurd h1 (Nat.not_lt_zero _)
+  | _, _, .cons h _, 0, _, _ => h
+  | _, _, .cons _ t, i + 1, h1, h2 => LRel.get t i (by simpa using h1) (by simpa using h2)
 
 theorem LRel.imp {α β : Type} {R R' : α → β → Prop} :
     ∀ {l1 : List α} {l2 : List β}, LRel R l1 l2 → (∀ a ∈ l1, ∀ b ∈ l2, R a b → R' a b) → LRel R' l1 l2
@@ -187,10 +215,10 @@ theorem keeps_drop {x : Ctx} {t : Nat} {V : List VarId} {n : Nat} {vsE : List EV
     (htags : ∀ v ∈ vsE, ∀ ev, (x.envE[v.toNat]?).join = some ev → ev.Below n) :
     Keeps x { x with hE := x.hE.filter (·.tag != t), hS := x.hS.filter (·.2 != x.σ t) } V n vsE where
   agree := by
-    intro ev a _ _ ⟨he, h1, h2⟩
+    intro ev a _ _ ⟨he, h1, h2, h3⟩
     refine ⟨he, fun t' ht' hm => h1 t' ht' (by
       simp only [List.any_eq_true, List.mem_filter] at hm ⊢
-      obtain ⟨h, ⟨hh, -⟩, e⟩ := hm; exact ⟨h, hh, e⟩), fun z hz hm => ?_⟩
+      obtain ⟨h, ⟨hh, -⟩, e⟩ := hm; exact ⟨h, hh, e⟩), fun z hz hm => ?_, h3⟩
     simp only [List.any_eq_true, List.mem_filter, bne_iff_ne, ne_eq, beq_iff_eq] at hm
     obtain ⟨s, ⟨hs, hsne⟩, rfl⟩ := hm
     obtain ⟨t', ht', hσ, hlive⟩ := h2 s.2 hz (List.any_eq_true.mpr ⟨s, hs, by simp⟩)
@@ -211,8 +239,8 @@ theorem keeps_add {x : Ctx} {h : HoldE} {s : Nat × VarId} {V : List VarId} {n :
     Keeps x { x with σ := fun t => if t = h.tag then s.2 else x.σ t, hE := x.hE ++ [h], hS := x.hS ++ [s] }
       V n vsE where
   agree := by
-    intro ev a hV hb ⟨he, h1, h2⟩
-    refine ⟨he, fun t ht hm => ?_, fun z hz hm => ?_⟩
+    intro ev a hV hb ⟨he, h1, h2, h3⟩
+    refine ⟨he, fun t ht hm => ?_, fun z hz hm => ?_, h3⟩
     · have htn : t ≠ h.tag := fun e => by have := hb t ht; omega
       simp only [List.any_append, Bool.or_eq_true, List.any_cons, List.any_nil, Bool.or_false,
         beq_iff_eq] at hm

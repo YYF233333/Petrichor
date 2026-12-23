@@ -1,0 +1,6 @@
+class_name Gate
+extends Door
+# Has the mistakes of Door, and none more.
+
+func shut() -> void:
+	print("shut")

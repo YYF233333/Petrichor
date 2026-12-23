@@ -505,7 +505,7 @@ class _Pool:
 
 
 # The rows that the front end calls beside those of ops.txt.
-LIBRARY = "tests/core-e/pending/library.e"
+LIBRARY = "src/ops/library.e"
 
 
 def _prim_line(name, p):

@@ -10,8 +10,9 @@
 //
 // On the output, with tabs between the fields and one line for each:
 //
-//     runs PART...            first of all: `parser`, and `lean` with a library
+//     runs PART...            first of all: `parser`, and `lean` and `scenes` with a library
 //     report NAME PATH BEGIN END SEVERITY CODE TEXT       (offsets in bytes)
+//     counts NAME CALLS GIVEN-UP QUESTIONS        what the calls into Lean were
 //     done NAME               after a project, so that a crash shows in which it was
 //
 // One process for all of them, since the engine's classes have to be read only once.
@@ -28,13 +29,19 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
 #endif
 
 namespace base = petrichor::compiler::base;
@@ -103,16 +110,33 @@ public:
 			work(p_project, store);
 		}
 		base::ProjectTables &tables = project_->tables();
-		const front::Places places(tables, project_->decls(), nullptr);
+		const front::Places places(tables, project_->decls(), project_->facts().parts().scenes.get());
 		for (const auto &script : project_->decls().scripts()) {
 			for (const base::Diagnostic &report : reports_of(script.outline->file.index(), store, places, project_->decls())) {
 				const std::string_view path = tables.paths.text(report.location.file);
 				print(p_project, path.empty() ? std::string("prelude") : std::string(path.substr(6)), report);
 			}
 		}
+		std::set<std::tuple<std::string, uint32_t, uint32_t, std::string>> seen;
+		for (const std::optional<uint32_t> file : saved_files()) {
+			for (const base::Diagnostic &report : reports_of_saved(file, store, places)) {
+				const std::string path = file ? std::string(tables.paths.text(report.location.file).substr(6)) : "project.godot";
+				if (seen.emplace(path, report.location.span.begin, report.location.span.end, report.code + report.warning).second) {
+					print(p_project, path, report);
+				}
+			}
+		}
 	}
 
 private:
+	// The scenes and resources, and the autoloads.
+	std::vector<std::optional<uint32_t>> saved_files() const {
+		const std::vector<uint32_t> files = project_->facts().parts().scenes->files();
+		std::vector<std::optional<uint32_t>> all(files.begin(), files.end());
+		all.push_back(std::nullopt);
+		return all;
+	}
+
 	void work(const Project &p_project, front::Store &r_store) {
 		const front::StopFlag go{ front::Stop::No };
 		const front::ScriptInputs inputs(project_->decls());
@@ -122,7 +146,12 @@ private:
 		}
 		front::Solver solver(front_, r_store);
 		solver.set_state(project_->facts(), inputs);
-		const front::Ended ended = solver.files(files, go);
+		front::Ended ended = solver.files(files, go);
+		if (std::holds_alternative<front::Done>(ended)) {
+			ended = solver.saved(saved_files(), go);
+		}
+		const front::Solver::Counts &counts = solver.counts();
+		std::printf("counts\t%s\t%llu calls\t%llu given up\t%llu questions\n", p_project.name.c_str(), static_cast<unsigned long long>(counts.calls), static_cast<unsigned long long>(counts.given_up), static_cast<unsigned long long>(counts.questions));
 		if (!std::holds_alternative<front::Done>(ended)) {
 			const auto *failed = std::get_if<front::Failed>(&ended);
 			base::Diagnostic report;
@@ -150,6 +179,16 @@ private:
 int main(int p_count, char **p_arguments) {
 #ifdef _WIN32
 	_setmode(_fileno(stdout), _O_BINARY);
+	// All cases take 50 MB. A checker that grows without end on one of them then fails that
+	// program, and does not take the memory of the machine.
+	JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+	limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+	limits.ProcessMemoryLimit = size_t{ 2 } << 30;
+	const HANDLE job = CreateJobObjectW(nullptr, nullptr);
+	if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) || !AssignProcessToJobObject(job, GetCurrentProcess())) {
+		std::fprintf(stderr, "no limit on memory could be set\n");
+		return 2;
+	}
 #endif
 	std::ifstream file(p_count > 1 ? p_arguments[1] : "", std::ios::binary);
 	const std::string bytes{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
@@ -163,7 +202,7 @@ int main(int p_count, char **p_arguments) {
 		std::fprintf(stderr, "%s does not load\n", p_arguments[2]);
 		return 2;
 	}
-	std::printf(front ? "runs\tparser\tlean\n" : "runs\tparser\n");
+	std::printf(front ? "runs\tparser\tlean\tscenes\n" : "runs\tparser\n");
 	const bool ran = base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
 		Printer printer(front);
 		for (const Project &project : projects) {

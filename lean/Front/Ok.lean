@@ -50,7 +50,7 @@ def HostMember.tys : HostMember → List Ty
   | .method f => f.tys
   | .prop r w _ _ _ _ => r.ty :: (w.map TyN.ty).toList
   | .signal t | .const t _ => [t.ty]
-  | .enum_ _ | .cls _ => []
+  | .enum_ _ | .cls _ | .unknown => []
 
 /-- The class exists, here or on the host's side. -/
 def DeclView.declared (v : DeclView) (c : ClassRef) : Prop := (v.cls? c).isSome = true

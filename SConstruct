@@ -182,7 +182,7 @@ import language_gen
 
 lean_words = env.Command(
     [build_dir + "/gen/compiler/words.gen.h"] + ["build/gen/lean/Language/" + f for f in ("Words.lean", "Table.lean")],
-    [File("tests/core-e/pending/" + f) for f in ("methods.txt", "library.e")] + [File("src/" + f) for f in ("compiler/language_gen.py", "compiler/body/gen_library.py", "fresh.py")],
+    [File("src/ops/" + f) for f in ("methods.txt", "library.e")] + [File("src/" + f) for f in ("compiler/language_gen.py", "compiler/body/gen_library.py", "fresh.py")],
     Action(lambda target, source, env: language_gen.generate(str(target[0]), "build/gen/lean"), "Generating $TARGETS"),
 )
 
@@ -192,7 +192,7 @@ import gen_library
 
 lean_rows = env.Command(
     ["build/gen/lean/Library.lean", "build/gen/lean/LibraryCheck.lean"],
-    [File("tests/core-e/pending/library.e"), File("src/compiler/body/gen_library.py")],
+    [File("src/ops/library.e"), File("src/compiler/body/gen_library.py")],
     Action(lambda target, source, env: gen_library.generate(pathlib.Path(str(source[0])).absolute(), pathlib.Path("build/gen/lean").absolute()), "Generating $TARGETS"),
 )
 
@@ -284,7 +284,7 @@ def generate_ops(target, source, env):
 ops_source = ops_gen_dir + "ops.gen.cpp"
 env.Command(
     ops_source,
-    [File("src/ops/ops.txt"), File(ops_gen_dir + "prims.rows.txt"), File("tests/core-e/pending/library.e"), File("src/ops/ops_gen.py")],
+    [File("src/ops/ops.txt"), File(ops_gen_dir + "prims.rows.txt"), File(ops_gen.LIBRARY), File("src/ops/ops_gen.py")],
     Action(generate_ops, "Generating $TARGET"),
 )
 # Objects and the static libraries go to build/, not next to the sources.
@@ -471,7 +471,7 @@ if "library" in COMMAND_LINE_TARGETS:
     if env["target"] == "editor":
         library_env.Prepend(LIBS=[compiler_library])
     library_env.Textfile(build_dir + "/gen/admit/library.gen.h", [f'#define PETRICHOR_ADMIT_LIBRARY "{admit_name}"'])
-    library = library_env.SharedLibrary("tests/exec/project/bin/petrichor" + env["suffix"] + env["SHLIBSUFFIX"], Glob(build_dir + "/src/adapter/*.cpp"))
+    library = library_env.SharedLibrary("tests/exec/project/bin/petrichor" + env["suffix"] + env["SHLIBSUFFIX"], Glob(build_dir + "/src/adapter/*.cpp") + Glob(build_dir + "/src/adapter/editor/*.cpp"))
     library_env.NoCache(library)
     Alias("library", library)
 

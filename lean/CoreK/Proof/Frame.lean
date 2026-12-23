@@ -1,7 +1,7 @@
 /-
 The invariant on frames, and entering a block along an edge.
 -/
-import CoreK.Proof.Scope
+import CoreK.Proof.Loans
 
 namespace CoreK
 
@@ -54,12 +54,12 @@ only depend on families that statements cannot write. -/
 structure Fact.Scoped (cx : Ctx) (b i : Nat) (f : Fact) : Prop where
   scope : ∀ y ∈ f.vars, cx.inScope b i y = true
   read : ∀ s ts ls, CArg.read s ts ls ∈ f.args.toList →
-    ∃ sto, cx.p.storageNamed s = some sto ∧ sto.access = .read
+    ∃ sto, cx.p.storageNamed s ts = some sto ∧ sto.access = .read
 
 theorem Fact.scoped_of {cx : Ctx} {b i : Nat} {f : Fact}
     (hv : ∀ y, CArg.var y ∈ f.args.toList → cx.inScope b i y = true)
     (hr : ∀ s ts ls, CArg.read s ts ls ∈ f.args.toList →
-      (∃ sto, cx.p.storageNamed s = some sto ∧ sto.access = .read) ∧
+      (∃ sto, cx.p.storageNamed s ts = some sto ∧ sto.access = .read) ∧
       ∀ y, Atom.var y ∈ ls.toList → cx.inScope b i y = true) : f.Scoped cx b i := by
   refine ⟨fun y hy => ?_, fun s ts ls h => (hr s ts ls h).1⟩
   rcases mem_vars.mp hy with h | ⟨s, ts, ls, h, hm⟩
@@ -81,6 +81,8 @@ structure Rel (p : Program) (ec : ExecCtx) (store : Store) (cx : Ctx) (b i : Nat
   vals : ∀ j < i, ValAt cx b j store fr.env
   accepts : ec ∈ cx.c.ctxs
   context : fr.env.InCtx ec
+  loans : ∀ x v, cx.inScope b i x = true → fr.env.get x = some v →
+    Backing cx b i fr.env fr.lent fr.loans (cx.fresh b i (.var x) = true) (cx.varTy x) (cx.lender x) v
 
 /-- A running frame: its position passed the checker from some static state
 that describes it. -/
@@ -96,7 +98,8 @@ def ArmFacts (p : Program) (eid : Nat) (store : Store) (env : Env) (known : List
     ∀ y ∈ f.vars, ∀ bb jj kk, siteOf (ctxOf p eid).ds y ≠ .arm bb jj kk
 
 /-- A frame suspended at a call has a checked arm for every exit possible
-in the execution context. Its arm's facts hold in any store on return. -/
+in the execution context. Its arm's facts hold in any store on return, and what
+it had read of slots before the call counts no more. -/
 def CallerOk (p : Program) (ec : ExecCtx) (cf : Frame) (callee : Nat) : Prop :=
   cf.entry < p.entries.size ∧ cf.block < (p.entry cf.entry).blocks.size ∧
   cf.pc = (cf.blk p).stmts.size ∧
@@ -108,7 +111,7 @@ def CallerOk (p : Program) (ec : ExecCtx) (cf : Frame) (callee : Nat) : Prop :=
         (exitTys (ctxOf p cf.entry) c x.kind)
         (exitGive (ctxOf p cf.entry) c x.kind) arm = .ok () ∧
       ∀ store, ArmFacts p cf.entry store cf.env known) ∧
-    ∃ store, Rel p ec store (ctxOf p cf.entry) cf.block cf.pc S cf
+    ∃ store loans, Rel p ec store (ctxOf p cf.entry) cf.block cf.pc S { cf with loans }
 
 def CallersOk (p : Program) (ec : ExecCtx) : Nat → List Frame → Prop
   | _, [] => True
@@ -152,12 +155,15 @@ structure BlockFacts (cx : Ctx) (b : Nat) : Prop where
   params : ∀ k (hk : k < (cx.e.blocks[b]?.getD default).params.size),
     cx.p.subsetTy (cx.e.blocks[b]?.getD default).params[k].2 = true
   body : checkFrom cx b (cx.e.blocks[b]?.getD default) 0 (cx.blockHolds (cx.e.blocks[b]?.getD default)) = .ok ()
+  /-- A loan that the contract names rests on a holding of the block, or a slot. -/
+  lender : ∀ x l, (cx.e.blocks[b]?.getD default).loan x = some l →
+    l ≠ .caller ∧ ∀ h, l = .held h → h ∈ cx.blockHolds (cx.e.blocks[b]?.getD default)
 
 theorem block_facts {cx : Ctx} {b : Nat} (hsites : validateSites cx = .ok ()) (hlt : b < cx.e.blocks.size)
     (h : checkBlock cx b = .ok ()) : BlockFacts cx b := by
   simp only [checkBlock, Except.bind_unit_ok, req_ok] at h
-  obtain ⟨-, hf, hff, hfs, hu, hp, hb⟩ := h
-  refine ⟨fun h0 => ?_, fun h0 => ?_, fun f hf => ?_, fun x hx => ?_, fun k hk => ?_, hb⟩
+  obtain ⟨hlo, hf, hff, hfs, hu, hp, hb⟩ := h
+  refine ⟨fun h0 => ?_, fun h0 => ?_, fun f hf => ?_, fun x hx => ?_, fun k hk => ?_, hb, fun x l hx => ?_⟩
   · subst h0; simpa using hf
   · subst h0; rw [Ctx.facts_eq]; simpa using hff
   · rw [Ctx.facts_eq] at hf
@@ -186,6 +192,12 @@ theorem block_facts {cx : Ctx} {b : Nat} (hsites : validateSites cx = .ok ()) (h
         simp [Ctx.inScope, Ctx.carries, hs, this, Ctx.uses, hlt, hm]
   · have := forIdx_ok hp k hk
     simpa [Array.getElem?_eq_getElem hk] using this
+  · obtain ⟨lo, hm, rfl⟩ := Option.map_eq_some_iff.mp hx
+    have := Array.all_eq_true_iff_forall_mem.mp hlo lo (Array.mem_of_find?_eq_some hm)
+    simp only [Bool.and_eq_true] at this
+    constructor
+    · intro e; simp [e] at this
+    · intro h e; simpa [e] using this.2
 
 /-- Everything `check` says about one entry. -/
 structure Good (p : Program) (eid : Nat) : Prop where

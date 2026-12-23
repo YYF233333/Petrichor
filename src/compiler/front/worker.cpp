@@ -41,6 +41,11 @@ const Ended &Ticket::wait() const {
 	return *state_->end;
 }
 
+const Ended *Ticket::wait_for(std::chrono::milliseconds p_time) const {
+	std::unique_lock<std::mutex> lock(state_->mutex);
+	return state_->ready.wait_for(lock, p_time, [&] { return state_->end.has_value(); }) ? &*state_->end : nullptr;
+}
+
 void Ticket::drop() {
 	state_->drop();
 }

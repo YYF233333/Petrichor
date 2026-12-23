@@ -6,6 +6,24 @@
 
 namespace petrichor::compiler::syntax {
 
+std::optional<std::string> path_of(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_node) {
+	std::string path;
+	bool complete = false; // Whether a name ends it.
+	for (TokenIndex token = p_tree.begin_token(p_node); token < p_tree.end_token(p_node); token++) {
+		const TokenKind kind = p_tokens.kind(token);
+		if (is_trivia(kind)) {
+			continue;
+		}
+		complete = kind == TokenKind::String || is_name_like(kind);
+		if (kind == TokenKind::String) {
+			path += string_value(p_tokens, token);
+		} else if (kind != TokenKind::Dollar) {
+			path += p_tokens.text(token);
+		}
+	}
+	return complete ? std::optional<std::string>(std::move(path)) : std::nullopt;
+}
+
 namespace {
 
 constexpr uint8_t LIST_END = 255;
@@ -175,23 +193,10 @@ private:
 	// The names and strings of the path with its `/` and `%`, as the engine
 	// joins them (modules/gdscript/gdscript_parser.cpp:3609-3685; ed1daf0).
 	void node_path(NodeIndex p_node) {
-		std::string path;
-		bool complete = false; // Whether a name ends it.
-		for (TokenIndex token = tree_.begin_token(p_node); token < tree_.end_token(p_node); token++) {
-			const TokenKind kind = tokens_.kind(token);
-			if (is_trivia(kind)) {
-				continue;
-			}
-			complete = kind == TokenKind::String || is_name_like(kind);
-			if (kind == TokenKind::String) {
-				path += string_value(tokens_, token);
-			} else if (kind != TokenKind::Dollar) {
-				path += tokens_.text(token);
-			}
-		}
-		byte(complete);
-		if (complete) {
-			text(path);
+		const std::optional<std::string> path = path_of(tree_, tokens_, p_node);
+		byte(path.has_value());
+		if (path) {
+			text(*path);
 		}
 	}
 
@@ -241,6 +246,13 @@ NodeIndex child_of_kind(const SyntaxTree &p_tree, NodeIndex p_node, NodeKind p_k
 		}
 	}
 	return NO_NODE;
+}
+
+// What an inner class writes in its line, or as a line of its body, as a file does.
+NodeIndex clause_of(const SyntaxTree &p_tree, NodeIndex p_class, uint8_t p_slot, NodeKind p_kind) {
+	const NodeIndex written = p_tree.slot(p_class, p_slot);
+	const NodeIndex body = p_tree.slot(p_class, slot::Class::Body);
+	return written != NO_NODE || body == NO_NODE ? written : child_of_kind(p_tree, body, p_kind);
 }
 
 } // namespace
@@ -372,7 +384,7 @@ void CallInput::extends(const Piece &p_declaration) {
 		case NodeKind::File:
 			return option(p_declaration, child_of_kind(tree, root, NodeKind::ExtendsClause));
 		case NodeKind::ClassDecl:
-			return option(p_declaration, tree.slot(root, slot::Class::Extends));
+			return option(p_declaration, clause_of(tree, root, slot::Class::Extends, NodeKind::ExtendsClause));
 		default:
 			return option(p_declaration, NO_NODE);
 	}
@@ -385,7 +397,7 @@ void CallInput::interfaces(const Piece &p_declaration) {
 		case NodeKind::File:
 			return list(p_declaration, child_of_kind(tree, root, NodeKind::ImplementsClause));
 		case NodeKind::ClassDecl:
-			return list(p_declaration, tree.slot(root, slot::Class::Implements));
+			return list(p_declaration, clause_of(tree, root, slot::Class::Implements, NodeKind::ImplementsClause));
 		case NodeKind::InterfaceDecl:
 			return list(p_declaration, tree.slot(root, slot::Interface::Extends));
 		default:
