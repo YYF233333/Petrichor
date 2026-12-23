@@ -36,6 +36,13 @@ Three stops:
 2. Where a rule would search, backtrack or infer, stop and let the checker hand over more.
 3. When what is new in the verifier passes 3,000 lines, stop and report to the lead. The relations in `lean/Types` have about 2,360 for comparison.
 
+**Tried from both sides.** That a verifier accepts right trees says nothing by itself: one that ignores the source accepts them too. So its share of accepted programs decides nothing. Two trials do:
+
+- The source stays and the tree changes: one type, operation, conversion or name at a time.
+- The tree stays and only the source changes: each field of each node by itself, declarations and written types included. The nodes keep their numbers, since a shifted number is refused for the wrong reason. A refusal counts where it stands at the node that changed.
+
+Report both by the kind of change. A change that is accepted is a hole, or it stands on a list with the clause that makes it mean the same, as with parentheses. Whoever writes the trials does not write the verifier.
+
 A table is data. A missing line makes a wrong choice look like the best one, which no rule can notice. Compare the finite set with the engine, each function with each type, and list with its sentence what the spec has otherwise on purpose.
 
 ## When the spec changes
