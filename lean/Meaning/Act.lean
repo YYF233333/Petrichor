@@ -228,6 +228,16 @@ def finally_ {α : Type} (x : M α) (after : M Unit) : M α :=
     | .ok _ => return r
     | .error e => return .error e
 
+/-- §5.1.2.2d3 `x`, and `after` where it fails. -/
+def onFailure {α : Type} (x : M α) (after : M Unit) : M α :=
+  ExceptT.mk do
+    match ← x.run with
+    | .ok v => return .ok v
+    | .error (.later what) => return .error (.later what)
+    | .error e => match ← after.run with
+      | .ok _ => return .error e
+      | .error e => return .error e
+
 /-- §5.2.2.1d1 `x`, and what it leaves behind when it ends well or not. -/
 def whether {α : Type} (x : M α) (good bad : World → World) : M α :=
   ExceptT.mk do

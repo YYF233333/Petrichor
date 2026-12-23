@@ -432,6 +432,12 @@ def Env.build (E : Env) (loc : At) (c : Class) (object : Value) (args : List Val
   let w ← world
   if slots.any fun (d, v) => v.start == .first && (w.slot n (E.program.slotKey d v)).isNone then fault "RequiredMissing" loc
 
+/-- §5.1.2.2d3 The end of an object that was begun and is given to nobody. One that counts its holds goes with the last of them, and one
+that something else has freed meanwhile does not go again. -/
+def discard (object : Value) : M Unit := do
+  let some n := World.object? object | later "no object"
+  if ((← world).objects[n]?).any fun o => !o.counted && !o.ending then goInto (.ended n)
+
 /-- §5.2.1a1 §5.1.1.1 §5.1.2.2b2 §5.1.2.2c §5.1.2.2d3 A new object of the class `c`, for `C.new(...)` at `loc` or for the host. It is held from its
 allocation to the end of the statement. -/
 def Env.create (E : Env) (loc : At) (c : Class) (args : List Value) (config : List (NameId × Value)) : M Value := do
@@ -439,7 +445,7 @@ def Env.create (E : Env) (loc : At) (c : Class) (args : List Value) (config : Li
   let object ← keep (← make c.key (E.program.counted (.script c.id)) ((E.program.slots c).map fun (d, v) => (E.program.slotKey d v, none))
     ((E.program.supers c).map (·.id)))
   let allocated ← last
-  E.build loc c object args config
+  onFailure (E.build loc c object args config) (discard object)
   -- The hold from the allocation is that of the expression, which gives its value last.
   let value ← keep object
   takeOver [allocated]

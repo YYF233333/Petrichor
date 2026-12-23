@@ -16,7 +16,7 @@ open Meaning.Trial (n as_ lit cls item itemTy int ints)
 
 def names : List String := ["axis", "a", "b", "bump", "ever", "spin", "both", "add", "give", "lend", "take", "turns", "item", "keeps", "d", "said", "line", "node", "ranked", "process_priority", "coloured", "offsets", "colours", "g", "Holder", "_init", "held",
   "swapped", "items", "emptied", "clear", "Base", "Sub", "_notification", "what", "dies", "Dying", "keeper", "kept", "Unit", "Elite", "hp", "hit", "hits",
-  "sets", "lost", "again", "units", "u", "deep", "Struct", "first", "grown", "resize", "Gradient", "loses", "rests", "opens", "empties", "lifts", "gives", "copies", "gs", "duplicate_deep", "keyed", "table", "Last", "any", "rows", "one", "Keeper", "rows", "xs", "i", "append",
+  "sets", "lost", "again", "units", "u", "deep", "Struct", "first", "grown", "resize", "Gradient", "loses", "rests", "opens", "empties", "lifts", "gives", "copies", "gs", "duplicate_deep", "keyed", "table", "fails", "Broken", "nodes", "failsToo", "BrokenToo", "Last", "any", "rows", "one", "Keeper", "rows", "xs", "i", "append",
   "print", "Item", "new", "S", "Object", "RefCounted", "Resource", "PackedScene", "Node"]
 def id (s : String) : Types.NameId := .ofNat (names.idxOf s)
 def vec : Ty := .builtin .vector2i

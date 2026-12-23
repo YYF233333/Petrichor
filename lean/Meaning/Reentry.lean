@@ -97,6 +97,8 @@ class Dying:
 		print("dies")
 		self.keeper.append(self)
 static func copies(gs: Array[Gradient]) -> void: print(gs.duplicate_deep())
+static func fails(nodes: Array[Node]) -> void: Broken.new(nodes)
+static func failsToo(nodes: Array[RefCounted]) -> void: BrokenToo.new(nodes)
 static func keyed(table: Dictionary[Gradient, int]) -> void: print(table.duplicate_deep(2))
 class Last:
 	static var any: Variant
@@ -106,6 +108,13 @@ class Last:
 	func _notification(what: int) -> void: print(Last.any, Last.rows, Last.one, Last.keeper.any)
 class Keeper:
 	var any: Variant
+class Broken extends Node:
+	var kept: Item = Item.new()
+	func _init(nodes: Array[Node]) -> void:
+		nodes.append(self)
+		print("s")
+		print(1 / 0)
+class BrokenToo: as `Broken`, and it extends RefCounted
 struct Struct:
 	var first: int = said()
 -/
@@ -119,6 +128,13 @@ def ofKeeper : Slot := .member (n 2) (ofLast "keeper" keeperT) ⟨class_ 11, id 
 /-- The slot gets an object with a destructor, and then `v`. -/
 def twice (s : Slot) (ty : Ty) (first v : Expr) : List Stmt :=
   [first, v].map fun e => .assign (n 0) (.mk s ty []) (.mk e .same ty)
+/-- A class whose `_init` puts the object into an array and fails then. -/
+def broken (i : UInt32) (name : String) (base : Types.NameId) : Class :=
+  let ty : Ty := .cls (.engine base) []
+  inner i name (.engine base) [field "kept" itemT (some (as_ (new 0 1 "Item")))] [
+    method "_init" [("nodes", .array ty)] [
+      do_ (.method (n 1) (var 2 0 "nodes" (.array ty)) ⟨n 3, id "append"⟩ [.mk (.self (n 4) (typeOf i)) .upcast ty] .void),
+      says 0 "s", print 0 [.binary (n 7) .divide (as_ (lit 8 1)) (as_ (lit 9 0)) int]]]
 def q : Program where
   names := p.names
   files := [{
@@ -153,6 +169,8 @@ def q : Program where
           func "lifts" [] (twice (slotOfLast "one") (.option lastT) (new 5 10 "Last") (.lit (n 8) .none (.option lastT))),
           func "gives" [] (twice ofKeeper .variant (new 5 10 "Last") (lit 8 2)),
           func "copies" [("gs", .array gradient)] [print 0 [.method (n 1) (var 2 0 "gs" (.array gradient)) ⟨n 3, id "duplicate_deep"⟩ [] (.array gradient)]],
+          func "fails" [("nodes", .array node)] [do_ (new 1 12 "Broken" [var 4 0 "nodes" (.array node)])],
+          func "failsToo" [("nodes", refs)] [do_ (new 1 13 "BrokenToo" [var 4 0 "nodes" refs])],
           func "keyed" [("table", .dict gradient int)]
             [print 0 [.method (n 1) (var 2 0 "table" (.dict gradient int)) ⟨n 3, id "duplicate_deep"⟩ [as_ (lit 4 2)] (.dict gradient int)]]] },
       inner 1 "Item" rc,
@@ -169,7 +187,8 @@ def q : Program where
       { inner 10 "Last" rc [] [method "_notification" [("what", int)]
           [print 0 [ofLast "any" .variant, ofLast "rows" bareArray, ofLast "one" (.option lastT), .read ofKeeper .variant]]] with
         statics := [field "any" .variant, field "rows" bareArray, field "one" (.option lastT), field "keeper" keeperT (some (as_ (new 0 11 "Keeper")))] },
-      inner 11 "Keeper" rc [field "any" .variant]]
+      inner 11 "Keeper" rc [field "any" .variant],
+      broken 12 "Broken" (id "Node"), broken 13 "BrokenToo" (id "RefCounted")]
     structs := [{ head := { loc := n 0, name := id "Struct" }, id := class_ 9, key := "script.A.Struct", outer := cls
                   fields := [field "first" int (some (as_ (said 0)))] }] }]
 
@@ -288,6 +307,27 @@ def another (ty : Ty) (xs : List Value) (r : Reach) : Reach := { r with boxes :=
 #guard nothing_.gives [call "empties", reads (.handle 0) (another bareArray [.int 5])] (last [slot, "<null>[5]None<null>", slot, "<null>[]None<null>"] ". -")
 -- The clause is about arrays, dictionaries and `Variant` alone: this read has its value.
 #guard nothing_.gives [call "lifts"] (last ["<null>[]None<null>", "<null>[]None<null>"])
+
+/-! ## An object whose `_init` fails (§5.1.2.2d3) -/
+
+def empty : Setting := setting (holding [array (.array node) []])
+def begun : List String := ["made 0: script.A.Broken", "made 1: script.A.Item", "s"]
+def failed := "IntDivByZero at _init:7"
+-- It is given to nobody, and nobody counts a node, so it goes at once, behind the report of the error. The one that `_init` has put into
+-- an array is a reference to a freed object now.
+#guard empty.gives [call "fails" [h 0]] (begun ++ [failed, "gone 0", "gone 1", ". fault [o0]"])
+-- The outside frees it before the error. It does not go twice.
+#guard empty.gives [call "fails" [h 0], .at_ "s" (.enter (.free (o 0)))] (begun ++ ["gone 0", "gone 1", ". [o0]", failed, ". fault [o0]"])
+-- It frees it when it hears of the error.
+#guard empty.gives [call "fails" [h 0], .at_ failed (.enter (.free (o 0)))] (begun ++ [failed, "gone 0", "gone 1", ". [o0]", ". fault [o0]"])
+-- One that has lost its script meanwhile goes as well.
+#guard empty.gives [call "fails" [h 0], .at_ "s" (.enter (.script (o 0) none))] (begun ++ ["gone 1", ". [o0]", failed, "gone 0", ". fault [o0]"])
+
+-- One that counts its holds stays where `_init` has put it, and goes with the array.
+def emptyToo : Setting := setting (holding [array refs []])
+#guard emptyToo.gives [call "failsToo" [h 0]] ["made 0: script.A.BrokenToo", "made 1: script.A.Item", "s", failed, ". fault [o0]"]
+#guard emptyToo.gives [call "failsToo" [h 0], .enter (.step none (.call "deep" [])) (writes [])]
+  ["made 0: script.A.BrokenToo", "made 1: script.A.Item", "s", failed, ". fault [o0]", "gone 0", "gone 1", "d", ". []"]
 
 /-! ## A deep copy with resources in it (§4.5.1d) -/
 
