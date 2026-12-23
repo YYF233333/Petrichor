@@ -11,8 +11,9 @@ has the editor report on the projects of tests/front/real, and holds that to wha
 tests report there. So the editor gives the front end what the tests read from the files. The
 projects are put together as real_projects() in tests/compiler/front/project_files.cpp does it:
 the converted scripts of tests/compiler/syntax-inputs, and of the original in thirdparty (or in
-the folder that PETRICHOR_ORIGINALS names) everything but its scripts. The tests take a file
-that a script names to be there; the editor rightly reports one that is missing.
+the folder that PETRICHOR_ORIGINALS names) everything but the scripts that were converted. The
+tests take a file that a script names to be there; the editor rightly reports one that is
+missing.
 
 Each project is copied to build/editor-projects with the libraries that `scons library
 target=editor` built, and the editor runs headless. It has the priority of whoever starts this:
@@ -40,14 +41,20 @@ def copy_to(name, folder):
 
 
 def add_original(project, original):
-    """What the original has besides its scripts, whose converted ones are there already."""
-    scripts = []
+    """What the original has besides the scripts whose converted ones are there already."""
+    scripts = set()
     for folder, _, files in os.walk(project):
         if "project.godot" in files:
             os.remove(os.path.join(folder, "project.godot"))  # The original has one, maybe further up.
         inside = os.path.relpath(folder, project).replace(os.sep, "/")
-        scripts += [(inside + "/" + file).removeprefix("./")[: -len(".pet")] for file in files if file.endswith(".pet")]
-    shutil.copytree(original, project, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git", ".godot", "*.gd", "*.cs", "*.gd.uid", "*.cs.uid"))
+        scripts |= {(inside + "/" + file).removeprefix("./")[: -len(".pet")] for file in files if file.endswith(".pet")}
+
+    def left_out(folder, names):
+        inside = os.path.relpath(folder, original).replace(os.sep, "/")
+        converted = {(inside + "/" + name).removeprefix("./"): name for name in names}
+        return {".git", ".godot"} & set(names) | {name for path, name in converted.items() if path.removesuffix(".uid").removesuffix(".gd") in scripts}
+
+    shutil.copytree(original, project, dirs_exist_ok=True, ignore=left_out)
     for folder, _, files in os.walk(project):
         for file in files:
             if file.endswith((".tscn", ".tres", ".godot")):
