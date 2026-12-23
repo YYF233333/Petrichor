@@ -38,6 +38,8 @@ import Problems.Table.ByName
 import Problems.Table.Function
 import Problems.Table.Operators
 import Problems.Table.Constants
+import Problems.Table.Fold
+import Problems.P71
 import Problems.Table.Weights
 import Problems.Table.Builtin
 
