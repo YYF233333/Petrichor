@@ -117,8 +117,8 @@ clause "1.2.4" "340325a78ccc"
 
 clause "1.2.4a" "fae38b053e01"
 | "同行 `[async]" : fact LambdaToComma LambdaSemicolon LambdaForms LambdaNotBehind
-| "的函数体读到" : principle "4.21" "in Godot a second statement with no `;` before it, `func(): a() b()`, stands behind the lambda and not in it: it runs where the lambda is made, without a word" unlike LambdaNoSeparator
-| "、外层实参分隔逗号" : pending "in Godot the `:` or the `else` of what stands around the lambda ends its body, `{func(): return 1: 2}`; none of 128,556 scripts of 1,636 projects is refused for it. And an `else` can follow in the line for an `if` in the body: 3 scripts, of 2 projects, write a body over several lines so, each ending in a `\\`" unlike LambdaToColon LambdaToAccessor LambdaElseInLine
+| "的函数体读到" : principle "4.21" "in Godot a second statement with no `;` before it, `func(): a() b()`, stands behind the lambda and not in it: it runs where the lambda is made, without a word. 1 of 128,556 scripts has it, in lines joined by `\\`, and so sets a flag at once that it means to set after a timeout" unlike LambdaNoSeparator
+| "、外层实参分隔逗号" : pending "in Godot the `:` or the `else` of what stands around the lambda ends its body, `{func(): return 1: 2}`; none of 128,556 scripts of 1,636 projects is refused for it. And an `else` can follow in the line for an `if` in the body: 2 scripts, of one project, write a body over several lines so, each ending in a `\\`" unlike LambdaToColon LambdaToAccessor LambdaElseInLine
 | "外层处于忽略" : principle "4.22" "the lambda has ended, and what follows a value in brackets has its meaning already. In Godot nothing can go on there" unlike LambdaLineGoesOn
 | "，也在本行行尾" : fact LambdaLineInBrackets
 

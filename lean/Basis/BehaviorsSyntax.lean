@@ -23,7 +23,7 @@ behavior CommentToEnd "从 `#` 到行尾是注释，字符串里的 `#` 不算�
 behavior DocLines "`##` 开头的注释进入文档。写在成员或它的注解上面、紧挨着的几行，或写在成员同一行后面的一条，说明这个成员。第一个成员前面、不紧挨着它的第一段说明整个文件。两处都写时，这个成员用同一行后面的。写在注解和成员之间的不说明这个成员：第一个成员的归了整个文件，别的成员的不见了。"
   shown by DocAbove DocOfFile DocBetween DocBoth
   open "只试了 `@export` 和变量，没有试函数、信号和内部类。`@tutorial` 这类标记没有试。看的是 `--doctool` 写出来的文档，没有看编辑器里的提示。"
-  upstream "写明，`docs` 里有一页专讲怎样写。写在注解和成员之间的那一种，没有文档。"
+  upstream "写明。手册说，说明要写在成员或它的注解上面，注解要紧挨着成员。写在两者之间的那一种没有提。"
 
 behavior LinesInBrackets "圆括号、方括号、花括号里可以随意换行，行首的空白和注释都不管。例外有两个。类型 `Array[` 的方括号里不能换行，除非外面还有括号，如写在函数的参数表里。访问器的 `set(` 后面也不能换行。"
   shown by BracketLines MixedInBrackets BracketLinesType BracketLinesParam BracketLinesSet
