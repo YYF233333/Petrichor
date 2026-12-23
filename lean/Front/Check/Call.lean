@@ -196,11 +196,9 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
     ofEntries c n spot e.toList (some of.ty) given
   | .global x (.utility f) => ofEntries c n spot (Builtin.Host.utility (← .fact (.text x)) f given).toList none given
   | .language x => match on with
-    | some on => match ← look (.got on) with
-      | .no _ => match ← look (.thing on) with
-        | .type t => ofType t x
-        | _ => .stop (.syntax n)
-      | _ => do
+    | some on => do
+        -- An enum's name can be its table too, whose methods are not its own.
+        if let .type t ← look (.thing on) then if Builtin.hasStatic t x then return ← ofType t x
         let t ← look (.type on)
         if t matches .func .. then if x == Front.Word.bind then
           return { target := .bind, params := List.replicate given .void, least := given, result := .void, waits := true }

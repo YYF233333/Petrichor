@@ -185,4 +185,16 @@ def copies (t : View) (ss : List Stmt) (what : String) : Nat := copies' [t] ss w
 #guard copies intT [put 1 (on 2 (nm 3 "crate") [dot 4 "count"]) (int 5) .plusEqual] "Script2_29" = 0
 #guard copies intT [put 1 (on 2 (nm 3 "crate") [dot 4 "count"]) (int 5) .plusEqual] "Script2_0" = 1
 
+/-! ## What stands before the dot
+
+A type has no value, and a call names nothing. Each says so, so a call behind either finds what it goes to. -/
+
+def asks (what : String) (ts : List View) (s : Stmt) : Bool :=
+  let (p, missing) := written ts .void (body .void [s])
+  missing.isNone && (p.print.splitOn s!"op[ask {what}").length == 2
+-- Task.delay(0.0)
+#guard asks "task.delay" [] (do_ (on 1 (nm 2 "Task") [dot 3 "delay", call 4 [arg (zero 5)]]))
+-- (x).append(0.0)
+#guard asks "array.push[float]" [.array fltT] (do_ (on 1 (.paren (l 2) (x 3)) [dot 4 "append", call 5 [arg (zero 6)]]))
+
 end Problems.Table.Places
