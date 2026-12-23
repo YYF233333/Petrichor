@@ -423,6 +423,22 @@ def runCases : List RunCase := [
   { file := "rows.e", entry := "count", args := [item 9]
     store := [(("ready[Item]", [item 9]), .bool true), (("cell[Item]", [item 9]), .arm "Some" (.product [item 1]))]
     script := [.reply 0 [item 1] (({} : Store).insert (3, [item 1]) (.int 4)), reply 0 []], expect := "load cell[Item][ref9]=Full(Some(ref1)); value.copy[Item](ref1); load cell[int][ref1]=Full(4); release(ref1) => ok(5) gives []" },
+  -- Primitives that the program lists: with a precondition, on texts that are lent, by the
+  -- number of an enum, and one of the host, of which only that it gives the same again is known.
+  { file := "listed.e", entry := "wrap", args := [.int 7, .int 4], expect := " => ok(3) gives []" },
+  { file := "listed.e", entry := "wrap", args := [.int 7, .int 0], script := [reply 0 [.fault 4]], expect := "rt.fail.IntDivByZero(site) => fault(fault4) gives []" },
+  { file := "listed.e", entry := "named", args := [item 9, .text .string "axe"]
+    store := [(("title", [item 9]), .text .string "axe")], script := [reply 0 []], expect := "load title[ref9]=Full(\"axe\"); value.drop[String](\"axe\") => ok(3) gives []" },
+  { file := "listed.e", entry := "named", args := [item 9, .text .string "axe"]
+    store := [(("title", [item 9]), .text .string "sword")], script := [reply 0 []], expect := "load title[ref9]=Full(\"sword\"); load title[ref9]=Full(\"sword\"); value.drop[String](\"axe\") => ok(5) gives []" },
+  { file := "enum-closed.e", entry := "script.A.func.flip", args := [.ctx .sync 0, .arm "LEFT" .unit], expect := " => ok(RIGHT) gives []" },
+  { file := "enum-closed.e", entry := "script.A.func.code", args := [.ctx .sync 0, .int 5]
+    script := [reply 0 [.arm "RIGHT" .unit]], expect := "enum.of[script.A.Side](5) => ok(6) gives []" },
+  { file := "listed.e", entry := "side", args := [.arm "RIGHT" .unit], expect := " => ok(5) gives []" },
+  { file := "listed.e", entry := "clamped", args := [.int 50], expect := " => ok(0) gives []" },
+  -- The description of a type, as an operand.
+  { file := "types.e", entry := "make", args := [], script := [reply 0 [item 1]], expect := "object.new[Item](type Item) => ok(ref1) gives [ref1]" },
+  { file := "types.e", entry := "size", args := [], script := [reply 0 [.int 3]], expect := "text.of[Array[Item]](type Array[Item]) => ok(3) gives []" },
   -- A `match` with guards and patterns, over an enum with payloads.
   { file := "match.e", entry := "script.A.func.worth", args := [.ctx .sync 0, .arm "Idle" .unit], script := [reply 0 []], expect := "value.drop[script.A.Order](Idle) => ok(0) gives []" },
   -- Reassigned in a loop: each old value goes at once; at the end b, then a.
@@ -827,7 +843,7 @@ private def admissionCases : List AdmissionCase := [
     input := .ok badVars },
   { label := "scaling 500-stmt let chain", accept := true, input := .ok (scalingChain 500) },
   -- Operations without a lowering are refused where they stand, by name.
-  { label := "pending type", expectError := some "type has no lowering yet", input := CoreE.parse "
+  { label := "type undeclared", expectError := some "type: the type of its description is not declared", input := CoreE.parse "
     contract f(int) -> (int) { ok }
     f(n: int) -> (int) { seq(op[type int]() @ℓ, n) }" },
   { label := "pending value", expectError := some "a call of a function value has no lowering yet", input := CoreE.parse "
@@ -860,7 +876,7 @@ def pending (path : System.FilePath) : IO Bool := do
   match checkE p with
   | .ok () => report false path "accepted, though it belongs to pending/"
   | .error e =>
-    let known := ["subset/pending", "type has no lowering yet",
+    let known := ["subset/pending", "load array.size: Σ③ names no error for an Empty slot",
       -- `inRange` is no check that Lean knows.
       "sigma/pre in array.at:"]
     report (known.any fun k => e.startsWith k) path s!"refused: {e}"
@@ -877,7 +893,19 @@ private def checkAdmission (c : AdmissionCase) : IO Bool := do
     | .error v => report false c.label v.show
     | .ok () => report true c.label "accepted and admitted"
 
+/-- `entries <file>`: of each entry by itself whether it has a lowering, or what stops it. -/
+def lowerEach (src : String) : IO UInt32 := do
+  match CoreE.parse (← IO.FS.readFile src) with
+  | .error e => IO.eprintln s!"{src}: {e}"; return 1
+  | .ok p =>
+    for e in p.entries do
+      IO.println <| match lowerEntry p e with
+        | .ok _ => s!"{e.name}: lowered"
+        | .error why => s!"{e.name}: {why}"
+    return 0
+
 def main (args : List String) : IO UInt32 := do
+  if let ["entries", src] := args then return ← lowerEach src
   if let ["fmt", src, dst] := args then return ← format CoreE.parse CoreE.EProgram.print src dst
   if let ["lower", src] := args then return ← lowerFile src
   let trips := roundTrip CoreE.parse CoreE.EProgram.print (·.sigma.types)

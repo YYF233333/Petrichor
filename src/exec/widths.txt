@@ -7,6 +7,7 @@
 # kind      slots  contents
 int         1      int64, two's complement (spec §4.4.1)
 bool        1      0 or 1
+float       1      the bits of its IEEE 754 binary64 form (spec §4.4.1)
 Fault       1      handle of the run time's record of a ProgramError
 Reason      1      CancelReason: 0 REQUESTED, 1 OWNER_FREED, 2 AWAITED_FREED (spec §5.3.3)
 Site        1      index into the image's table of source positions
@@ -15,6 +16,7 @@ binding     2      ObjectID, then the handle of the script binding the reference
 enum        1      the number, of an open enum and of a closed one
 Ticket      1      index into the thread's ticket table, generation in the high 32 bits
 Task        1      address of the run time's task record
+Type        1      the address of the type's record (exec/type_record.h)
 Ctx         2      the sync(i) scope's serial or the task's address, then 0 for sync(i), 1 for run(t)
 # A value is read at every type that its own goes up to (spec §2.6.2 point 3)
 # from the same slots, and no upcast converts it, so an engine object takes
@@ -32,3 +34,46 @@ Ctx         2      the sync(i) scope's serial or the task's address, then 0 for 
 #   the engine is (core/object/object.cpp:2547-2553; 6b1d992). T?? has a tag.
 # The slots that a value does not use, such as T's in None, hold anything.
 tag         1      0 for Empty, None and an enum's first tag, 1 for Full and Some
+
+# The values of the engine's own types lie as ptrcall takes them. After `engine`:
+# the type, its number in GDExtensionVariantType, its slots, and `held` where a
+# value carries a holding, as CoreK.Kind has it. A packed array is a pointer to
+# what the Variants share that hold it (Variant::PackedArrayRef,
+# core/variant/variant.h:194; 6b1d992). An Array[T] and a Dictionary[K, V] lie
+# as the bare ones do. The slots after the `/` are those where vectors have
+# 64-bit floats (precision=double): nobody tests such a build yet.
+engine Variant            0   3/5   held
+engine String             4   1     held
+engine Vector2            5   1/2
+engine Vector2i           6   1
+engine Rect2              7   2/4
+engine Rect2i             8   2
+engine Vector3            9   2/3
+engine Vector3i           10  2
+engine Transform2D        11  3/6
+engine Vector4            12  2/4
+engine Vector4i           13  2
+engine Plane              14  2/4
+engine Quaternion         15  2/4
+engine AABB               16  3/6
+engine Basis              17  5/9
+engine Transform3D        18  6/12
+engine Projection         19  8/16
+engine Color              20  2
+engine StringName         21  1     held
+engine NodePath           22  1     held
+engine RID                23  1
+engine Callable           25  2     held
+engine Signal             26  2     held
+engine Dictionary         27  1     held
+engine Array              28  1     held
+engine PackedByteArray    29  1     held
+engine PackedInt32Array   30  1     held
+engine PackedInt64Array   31  1     held
+engine PackedFloat32Array 32  1     held
+engine PackedFloat64Array 33  1     held
+engine PackedStringArray  34  1     held
+engine PackedVector2Array 35  1     held
+engine PackedVector3Array 36  1     held
+engine PackedColorArray   37  1     held
+engine PackedVector4Array 38  1     held

@@ -4,6 +4,7 @@
 #include "adapter/pet_language.h"
 #include "adapter/pet_script.h"
 #include "adapter/runtime.h"
+#include "library/native.h"
 
 #include <godot_cpp/classes/editor_plugin_registration.hpp>
 #include <godot_cpp/classes/engine.hpp>
@@ -33,6 +34,7 @@ static void initialize_petrichor(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
+	library::init_natives();
 	GDREGISTER_INTERNAL_CLASS(PetLanguage);
 	GDREGISTER_CLASS(PetScript);
 	GDREGISTER_INTERNAL_CLASS(PetLoader);

@@ -1,0 +1,3 @@
+extends Item
+
+@export var weight: float = (

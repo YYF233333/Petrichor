@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <initializer_list>
 #include <optional>
 #include <string>
@@ -53,9 +54,23 @@ struct Prim {
 	// Decides a precondition; lean/Ops/Table.lean proves which.
 	bool is_check;
 	// The meaning, compiled from lean/Ops/Prims.lean. An int is passed as its
-	// two's complement bits, a bool as 0 or 1.
+	// two's complement bits, a bool as 0 or 1, a float as its binary64 bits.
 	uint64_t (*eval)(const uint64_t *p_args);
+	// The row as Core-K writes it: "prim addFloat(float, float) -> float".
+	const char *line;
 };
+
+inline double float_of(uint64_t p_bits) {
+	double value;
+	std::memcpy(&value, &p_bits, sizeof(value));
+	return value;
+}
+
+inline uint64_t bits_of(double p_value) {
+	uint64_t bits;
+	std::memcpy(&bits, &p_value, sizeof(bits));
+	return bits;
+}
 
 // A source operator on its operand types (spec §3.5.1).
 struct Operator {
@@ -310,12 +325,15 @@ std::string request_line(const RequestLine &p_line);
 struct EngineType {
 	std::string text;
 	bool object = false;
+	bool held = false; // A value carries a holding (spec §8.2.1).
 };
 // The Σ line of the request of a call to Class.method (ENGINE_CALL):
 // `p_operands` are the receiver, unless the method is static, and its
 // arguments; `p_result` is none for a method without a result; `p_non_null`
-// that src/compiler/binding_metadata.txt marks it returns-non-null.
-std::string engine_sigma_line(std::string_view p_class_dot_method, const std::vector<EngineType> &p_operands, const std::optional<EngineType> &p_result, bool p_non_null);
+// that src/compiler/binding_metadata.txt marks it returns-non-null. A program
+// may say of each object that it is lent, or of the values that carry a
+// holding alone (`p_held_alone`).
+std::string engine_sigma_line(std::string_view p_class_dot_method, const std::vector<EngineType> &p_operands, const std::optional<EngineType> &p_result, bool p_non_null, bool p_held_alone = false);
 
 // What a printed name of a storage family or request is: its row, none for an
 // engine method's request (ENGINE_CALL), and its static argument's text.

@@ -3,6 +3,8 @@
 #ifdef TOOLS_ENABLED
 #include "adapter/admit.h"
 #include "adapter/editor/engine_classes.h"
+#include "adapter/editor/scene_reader.h"
+#include "adapter/load.h"
 #include "adapter/text.h"
 #include "compiler/scene/scene_model.h"
 #include "compiler/syntax/parser.h"
@@ -13,7 +15,9 @@
 #include <godot_cpp/classes/editor_file_system_directory.hpp>
 #include <godot_cpp/classes/editor_interface.hpp>
 #include <godot_cpp/classes/file_access.hpp>
+#include <godot_cpp/classes/packed_scene.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
+#include <godot_cpp/classes/resource_loader.hpp>
 #include <godot_cpp/classes/resource_uid.hpp>
 #include <godot_cpp/classes/script.hpp>
 #include <godot_cpp/classes/script_editor.hpp>
@@ -150,14 +154,14 @@ snapshot::ScriptClassInfo class_info(base::ProjectTables &r_tables, EditorFileSy
 	return info;
 }
 
-// Stands for a binary scene or resource, which nothing reads yet: what is in it counts as
+// Stands for a scene or resource that the engine does not load: what is in it counts as
 // unknown.
-std::shared_ptr<const compiler::scene::SceneModel> unread(const snapshot::FileEntry &p_file) {
+std::shared_ptr<const compiler::scene::SceneModel> unread(const snapshot::SceneModelRequest &p_request) {
 	const auto model = std::make_shared<compiler::scene::SceneModel>();
-	model->key.path = p_file.path;
-	model->content = p_file.fingerprint();
+	model->key = { p_request.path, p_request.embedded };
+	model->content = p_request.content;
 	model->origin = compiler::scene::Origin::Engine;
-	model->diagnostics.push_back({ base::Severity::Error, { p_file.path, p_file.fingerprint(), {} }, "Not read.", "", "", {} });
+	model->diagnostics.push_back({ base::Severity::Error, { p_request.path, p_request.content, {} }, "Not read.", "", "", {} });
 	return model;
 }
 
@@ -167,6 +171,12 @@ CodeEdit *shown(const String &p_path) {
 	const Ref<Script> script = editor ? editor->get_current_script() : Ref<Script>();
 	ScriptEditorBase *current = script.is_valid() && script->get_path() == p_path ? editor->get_current_editor() : nullptr;
 	return current ? Object::cast_to<CodeEdit>(current->get_base_editor()) : nullptr;
+}
+
+// Whether it ended for the lack of models that the engine can give (`EditorProject::supply`).
+bool asks_for_scenes(const front::Ended &p_ended) {
+	const front::Needs *needs = std::get_if<front::Needs>(&p_ended);
+	return needs && std::all_of(needs->inputs.begin(), needs->inputs.end(), [](const snapshot::InputRequest &p_request) { return std::holds_alternative<snapshot::SceneModelRequest>(p_request); });
 }
 
 // Empty for a check that has its reports.
@@ -242,9 +252,6 @@ void EditorProject::read_disk() {
 			content.add_u64(uint64_t(stat.time));
 			content.add_u64(uint64_t(stat.size));
 			entry.content = content.finish();
-			if (binary) {
-				builder.set_scene_model(unread(entry));
-			}
 		}
 		builder.set_resource(entry.path, { type, "" });
 		builder.set_file(std::move(entry));
@@ -273,9 +280,13 @@ std::shared_ptr<const EditorProject::Snapshot> EditorProject::editor_view() {
 	if (files_changed_) {
 		read_disk();
 	}
+	if (scenes_changed_) {
+		read_open_scenes();
+	}
 	if (!view_) {
 		base::ProjectTables &tables = project_.tables();
-		std::vector<snapshot::FileEntry> texts;
+		snapshot::SnapshotBuilder builder(tables.paths, *disk_, ++revision_, snapshot::Snapshot::View::Editor);
+		bool same = scenes_.empty();
 		for (const auto &[path, open] : open_) {
 			snapshot::FileEntry entry;
 			entry.path = tables.paths.intern(path);
@@ -284,12 +295,74 @@ std::shared_ptr<const EditorProject::Snapshot> EditorProject::editor_view() {
 				entry.kind = FileKind::Script;
 				entry.text = open.text;
 				entry.unsaved = true;
-				texts.push_back(std::move(entry));
+				builder.set_file(std::move(entry));
+				same = false;
 			}
 		}
-		view_ = texts.empty() ? disk_ : disk_->with_files(tables.paths, ++revision_, snapshot::Snapshot::View::Editor, std::move(texts));
+		for (const auto &[path, model] : scenes_) {
+			snapshot::FileEntry entry;
+			entry.path = model->key.path;
+			entry.kind = disk_->file(entry.path)->kind;
+			entry.content = model->content;
+			entry.unsaved = true;
+			builder.set_file(std::move(entry));
+			builder.set_scene_model(model);
+		}
+		view_ = same ? disk_ : builder.build();
 	}
 	return view_;
+}
+
+void EditorProject::read_open_scenes() {
+	scenes_changed_ = false;
+	std::map<std::string, std::shared_ptr<const compiler::scene::SceneModel>> scenes;
+#if GODOT_VERSION_MINOR >= 7
+	EditorInterface &editor = *EditorInterface::get_singleton();
+	const PackedStringArray unsaved = editor.get_unsaved_scenes();
+	for (const Variant &each : unsaved.is_empty() ? Array() : Array(editor.get_open_scene_roots())) {
+		Node *root = Object::cast_to<Node>(each);
+		const String path = root ? root->get_scene_file_path() : String();
+		const base::FileId file = project_.tables().paths.intern(utf8_of(path));
+		Ref<PackedScene> packed;
+		packed.instantiate();
+		if (unsaved.has(path) && disk_->file(file) && packed->pack(root) == OK) {
+			scenes.emplace(utf8_of(path), read_scene(packed, file, std::nullopt));
+		}
+	}
+#endif
+	const auto same = [](const auto &p_one, const auto &p_other) { return p_one.first == p_other.first && p_one.second->content == p_other.second->content; };
+	if (!std::equal(scenes.begin(), scenes.end(), scenes_.begin(), scenes_.end(), same)) {
+		scenes_ = std::move(scenes);
+		view_.reset();
+	}
+}
+
+bool EditorProject::supply(const front::Needs &p_needs, bool p_wait) {
+	ResourceLoader &loader = *ResourceLoader::get_singleton();
+	bool all = true;
+	for (const snapshot::InputRequest &request : p_needs.inputs) {
+		const snapshot::SceneModelRequest *scene = std::get_if<snapshot::SceneModelRequest>(&request);
+		if (!scene || project_.inputs().scene_model(scene->path, scene->embedded, scene->content)) {
+			continue;
+		}
+		const std::string path(project_.tables().paths.text(scene->path));
+		const String file = godot_string(path);
+		// Not from the engine's cache, which can have what the file was before.
+		if (!loading_.count(path) && loader.load_threaded_request(file, "", false, ResourceLoader::CACHE_MODE_IGNORE) == OK) {
+			loading_.insert(path);
+		}
+		Ref<Resource> loaded;
+		if (loading_.count(path)) {
+			if (!p_wait && loader.load_threaded_get_status(file) == ResourceLoader::THREAD_LOAD_IN_PROGRESS) {
+				all = false;
+				continue;
+			}
+			loaded = loaded_resource(file);
+			loading_.erase(path);
+		}
+		project_.inputs().put_scene_model(loaded.is_valid() && scene->embedded.empty() ? read_scene(loaded, scene->path, scene->content) : unread(*scene));
+	}
+	return all;
 }
 
 Dictionary EditorProject::validate(const String &p_path, const String &p_text) {
@@ -302,14 +375,33 @@ Dictionary EditorProject::validate(const String &p_path, const String &p_text) {
 		view_.reset();
 	}
 	const std::shared_ptr<const Snapshot> view = editor_view();
+	const auto check = [&] {
+		open.inputs = project_.inputs().count();
+		open.check = project_.check(view, { { file } }, front::Worker::Urgency::Awaited);
+	};
 	if (open.snapshot != view) {
 		if (open.snapshot) {
 			open.check.ticket.drop();
 		}
 		open.snapshot = view;
-		open.check = project_.check(view, { { file } }, front::Worker::Urgency::Awaited);
+		check();
 	}
-	const front::Ended *ended = open.check.ticket.wait_for(std::chrono::milliseconds(PATIENCE));
+	const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(PATIENCE);
+	const auto wait = [&] {
+		return open.check.ticket.wait_for(std::max(std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now()), std::chrono::milliseconds(0)));
+	};
+	const front::Ended *ended = wait();
+	while (ended && asks_for_scenes(*ended)) {
+		if (!supply(std::get<front::Needs>(*ended), false)) {
+			ended = nullptr;
+			break;
+		}
+		if (project_.inputs().count() == open.inputs) {
+			break; // It has all that it asks for, and would ask again.
+		}
+		check();
+		ended = wait();
+	}
 	open.late = !ended;
 	const std::string defect = ended ? why_not_done(*ended) : std::string();
 	if (ended && defect.empty()) {
@@ -422,13 +514,21 @@ bool EditorProject::unwritten(const base::Diagnostic &p_report) {
 	}
 	if (!told_unwritten_) {
 		told_unwritten_ = true;
-		UtilityFunctions::print("Petrichor does not check everything yet: an error in the body of a function may not be shown.");
+		UtilityFunctions::print("Petrichor does not check everything yet, so some errors in the bodies of functions are not shown. Scripts with @tool do not run in the editor yet.");
 	}
 	return true;
 }
 
 std::string EditorProject::check_all() {
-	const project::Project::Check check = project_.check(editor_view(), std::nullopt, front::Worker::Urgency::Awaited);
+	project::Project::Check check = project_.check(editor_view(), std::nullopt, front::Worker::Urgency::Awaited);
+	for (uint64_t inputs = 0; asks_for_scenes(check.ticket.wait());) {
+		supply(std::get<front::Needs>(check.ticket.wait()), true);
+		if (project_.inputs().count() == inputs) {
+			break; // It has all that it asks for, and would ask again.
+		}
+		inputs = project_.inputs().count();
+		check = project_.check(editor_view(), std::nullopt, front::Worker::Urgency::Awaited);
+	}
 	if (const std::string defect = why_not_done(check.ticket.wait()); !defect.empty()) {
 		return defect;
 	}
@@ -495,6 +595,12 @@ void EditorProject::files_changed() {
 	}
 }
 
+void EditorProject::scenes_changed() {
+	if (opened) {
+		opened->scenes_changed_ = true;
+	}
+}
+
 void EditorProject::extensions_changed() {
 	forget_engine_classes();
 	files_changed();
@@ -524,14 +630,20 @@ void EditorProject::ask_again() {
 	if (found == open_.end()) {
 		return;
 	}
-	const Open &open = found->second;
-	const bool outdated = files_changed_ || !view_ || open.snapshot != view_;
-	if (!outdated && !(open.late && open.check.ticket.poll())) {
+	// Nobody sees it behind the scene editor, where every action would have it checked.
+	CodeEdit *code = shown(script->get_path());
+	if (!code || !code->is_visible_in_tree()) {
 		return;
 	}
-	// The script editor checks a text at this signal of the node around its code
-	// (editor/gui/code_editor.cpp:1735-1737, editor/script/script_editor_base.cpp:731; 6b1d992).
-	if (CodeEdit *code = shown(script->get_path()); code && code->get_parent()) {
+	const Open &open = found->second;
+	const bool outdated = files_changed_ || scenes_changed_ || !view_ || open.snapshot != view_;
+	const front::Ended *ended = open.late ? open.check.ticket.poll() : nullptr;
+	if (!outdated && ended && asks_for_scenes(*ended) && !supply(std::get<front::Needs>(*ended), false)) {
+		return;
+	}
+	if (outdated || ended) {
+		// The script editor checks a text at this signal of the node around its code
+		// (editor/gui/code_editor.cpp:1735-1737, editor/script/script_editor_base.cpp:731; 6b1d992).
 		code->get_parent()->emit_signal("validate_script");
 	}
 }

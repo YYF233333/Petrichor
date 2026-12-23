@@ -394,7 +394,7 @@ def bodySamples (n : String → NameId) (c : String → DeclId) : List (String �
    ("	open«()»", .argCount 1 (some 1) 0),
    ("	open«(1, 2, 3)»", .argCount 1 (some 2) 3),
    ("	open«()»", .argCount 1 none 0),
-   ("	open(«times» = 1)", .namedArg (n "times")),
+   ("	open(«times» = 1)", .namedArg (n "times") none),
    ("	var h := Hit(«1», \"a\")", .unnamedField [n "damage", n "kind"]),
    ("	var h := Hit«(damage = 1)»", .missingFields [n "kind"]),
    ("	print(max«(1, \"a\")»)", .overload [int, string] false),

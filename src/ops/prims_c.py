@@ -95,6 +95,18 @@ def extract(emitted, names, out_c, out_h):
         if used:
             raise ValueError(f"{name} ({module}) uses {', '.join(sorted(used))}, which the build leaves out")
     kept = [name for name in definitions if name in names]
+    # Native code compiles this file too. No line here stops
+    # -ffp-contract=fast, under which clang fuses two operations that it has
+    # inlined into one place: whoever compiles this must not pass it.
+    prologue = prologue + [
+        "// Each operation on a float rounds once, to binary64 (spec §4.4.1).",
+        "#if __FLT_EVAL_METHOD__ != 0 || defined(__FAST_MATH__)",
+        "#error this compiler keeps other bits of a float than the spec says",
+        "#endif",
+        "#if defined(__clang__)",
+        "#pragma STDC FP_CONTRACT OFF",
+        "#endif",
+    ]
     note = "from the C that Lean emitted for lean/Ops/Prims.lean by src/ops/prims_c.py. Do not edit."
     with open(out_c, "w", encoding="utf-8", newline="\n") as out:
         out.write(f"// The primitives, {note}\n")
@@ -151,7 +163,7 @@ def cross(source, include, clang, nm, out_dir):
     for target in TARGETS:
         for opt in ("-O0", "-O2"):
             obj = os.path.join(out_dir, f"prims.{target}{opt}.o")
-            subprocess.run([clang, f"--target={target}", "-nostdlibinc", "-std=c11", opt, "-I", include, "-c", source, "-o", obj], check=True)
+            subprocess.run([clang, f"--target={target}", "-nostdlibinc", "-std=c11", "-ffp-contract=off", opt, "-I", include, "-c", source, "-o", obj], check=True)
             print(f"{target} {opt}: {check(nm, obj, names)}")
 
 

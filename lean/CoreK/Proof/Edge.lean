@@ -98,7 +98,7 @@ theorem Rel.inRun {store : Store} {cx : Ctx} {b n : Nat} {S : List VarId} {fr : 
   split at ht
   · rename_i vs he
     have hv : Prim.isRun.eval vs = some (.bool true) := by
-      simpa [predHolds, Prim.name_nonempty, Prim.byName_name] using ht
+      simpa [predHolds, Prim.name_nonempty, Fn.byName_name, Fn.ofPrim] using ht
     unfold Prim.eval at hv
     split at hv <;> try contradiction
     · rename_i k i _
@@ -121,7 +121,7 @@ theorem isRunOf_ready {eid b n : Nat} {env : Env} {x : VarId} {i : Nat}
   obtain rfl := List.mem_singleton.mp hf
   constructor
   · simp [Fact.Holds, Fact.test, isRunOf, CArg.value, hv, predHolds, Prim.name_nonempty,
-      Prim.byName_name, Prim.eval]
+      Fn.byName_name, Fn.ofPrim, Prim.eval]
   · intro y hy
     simp [isRunOf, Fact.vars] at hy
     subst y; exact not_arm_of_scope hx

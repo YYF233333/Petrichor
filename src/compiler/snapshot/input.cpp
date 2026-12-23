@@ -83,23 +83,28 @@ std::shared_ptr<const scene::SceneModel> InputStore::scene_model(base::FileId p_
 	return find_answer(scenes_, key);
 }
 
+uint64_t InputStore::count() const {
+	std::lock_guard<std::mutex> lock(mutex_);
+	return count_;
+}
+
 // A second answer for the same key is dropped: whoever read the first keeps
 // reading what every later reader gets.
 void InputStore::put_foreign_members(std::shared_ptr<const ForeignMembers> p_members) {
 	Key key{ p_members->script.index(), p_members->source, {} };
 	std::lock_guard<std::mutex> lock(mutex_);
-	foreign_.emplace(std::move(key), std::move(p_members));
+	count_ += foreign_.emplace(std::move(key), std::move(p_members)).second;
 }
 
 void InputStore::put_resource(base::FileId p_path, const base::Fingerprint &p_content, std::shared_ptr<const ResourceInfo> p_info) {
 	std::lock_guard<std::mutex> lock(mutex_);
-	resources_.emplace(Key{ p_path.index(), p_content, {} }, std::move(p_info));
+	count_ += resources_.emplace(Key{ p_path.index(), p_content, {} }, std::move(p_info)).second;
 }
 
 void InputStore::put_scene_model(std::shared_ptr<const scene::SceneModel> p_model) {
 	Key key{ p_model->key.path.index(), p_model->content, p_model->key.embedded };
 	std::lock_guard<std::mutex> lock(mutex_);
-	scenes_.emplace(std::move(key), std::move(p_model));
+	count_ += scenes_.emplace(std::move(key), std::move(p_model)).second;
 }
 
 void InputStore::retain_only(const std::vector<base::Fingerprint> &p_live) {

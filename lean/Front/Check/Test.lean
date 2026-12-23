@@ -144,8 +144,8 @@ def opened {a : Ty} (v : Val (.option a)) : W (Option (Val a × Emit.Jump)) := d
   -- The part is used for as long as the arm goes on, so a loan does not do.
   let v : Val (.option a) ← if v.x.loan.isNone then pure v else .ofVar' _ <$> modifyGet (·.keep v.x loc false false)
   let i ← N.id a
-  let x ← modifyGet (·.fresh "p" i)
   let own := N.owns a && (← get).movable v.x
+  let x ← modifyGet (if own then (·.fresh "p" i) else (·.freshLent "p" i))
   let e ← if own then do modify (·.spend v.x); pure (.atom v.x.atom) else v.subject N loc
   let some [no, yes] ← modifyGet (·.split e [("None", []), ("Some", [x])]) | return none
   modify fun w => (w.resume yes.label).getD w
@@ -194,7 +194,7 @@ def someCode (v : Any) : W Parted := do
   match v with
   | ⟨.option a, x⟩ =>
     let i ← N.id a
-    let y ← modifyGet (·.fresh "p" i)
+    let y ← modifyGet (·.freshLent "p" i)
     let some [no, yes] ← modifyGet (·.split (← x.subject N loc) [("None", []), ("Some", [y])]) | return {}
     return { yes := [yes], no := [no], val := some ⟨a, .ofVar a y i⟩ }
   | ⟨.variant, x⟩ =>

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <godot_cpp/classes/script.hpp>
 #include <godot_cpp/variant/string.hpp>
 
 namespace petrichor {
@@ -22,6 +23,13 @@ struct ScriptHeader {
 ScriptHeader read_header(const godot::String &p_path, const godot::String &p_source);
 // The line of a method of the script's class, from 1, or -1.
 int32_t line_of_function(const godot::String &p_source, const godot::String &p_function);
+// Whether the class of the script at `p_path` stands below that of `p_other`, or is the same,
+// from the texts of the files. Also true where nobody can say it: a name above it that is
+// not there, or classes that extend each other in a circle. The engine asks before it puts an
+// object into a typed array or dictionary, and an array that has one wrong object ends up
+// empty (core/variant/container_type_validate.cpp:108, core/variant/array.cpp:230-237; 6b1d992). So
+// with a no, a list in a resource would be gone when somebody saves it.
+bool inherits_script(const godot::String &p_path, const godot::Ref<godot::Script> &p_other);
 // The engine's class under it, through the list that the project has of its classes.
 godot::String native_base(const ScriptHeader &p_header);
 

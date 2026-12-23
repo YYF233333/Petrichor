@@ -141,12 +141,6 @@ def bounds : Front.IntRange → Int64 × Int64
   | .uint16 => (0, 65535)
   | .uint32 | .char32 => (0, 4294967295)
 
-/-- What the call has to keep of `p`: nothing if it passes the default, which fits. -/
-def rangeOf (p : HostParam) (isGiven : Bool) : Option Front.IntRange :=
-  p.range.filter fun r => isGiven || match p.default with
-    | some (.int n) => n < (bounds r).1 || (bounds r).2 < n
-    | _ => true
-
 /-- `self` and the arguments that a call gives, which stand from `i` on, and the defaults of the
 other parameters. -/
 def filled {Γ : List Ty} (ps : List HostParam) : (i : Nat) → (self : List Ty) → Option (Forms Γ (self ++ ps.map (·.type.ty)))
@@ -165,20 +159,21 @@ it has to give that one too. -/
 def least (ps : List HostParam) : Nat := (ps.reverse.dropWhile fun p => (leftOut (Γ := []) p).isSome).length
 
 /-- An operation that is one row on `self` and the operands of the parameters `params`, with
-what `ranges` says of the numbers in them. If `rest`, any number of Variants follow, which the
+what `ranges` says of the numbers in them. That is the same for every call, also for one that passes a
+default: the row stands once in a program, for all calls. If `rest`, any number of Variants follow, which the
 row takes as one array; no such function of the engine has a default. -/
 def entry (self : List Ty) (params : List HostParam) (rest : Option Ty) (r : Ty) (known : Ty → Option (List Ty))
     (row : {ps : List Ty} → (ranges : List (Option Front.IntRange)) → Names → Row ps r)
     (first : (Γ : List Ty) → Form Γ r → Form Γ r := fun _ f => f) : Option Entry :=
   let ps := params.map (·.type.ty)
-  let ranges (given : Nat) := self.map (fun _ => none) ++ params.zipIdx.map fun (p, i) => rangeOf p (i < given)
+  let ranges := self.map (fun _ => none) ++ params.map (·.range)
   match rest with
   | none => some { known, receiver := fun _ => self, params := fun _ => ps, least := least params, result := fun _ => r
                    form := fun _ given =>
                      if given < least params || ps.length < given then none
-                     else (filled params 0 self).map fun es => first _ (.row (row (ranges given)) es) }
+                     else (filled params 0 self).map fun es => first _ (.row (row ranges) es) }
   | some .variant => some { onRest self ps r fun _ xs =>
-      (operandsAnd xs 0 (self ++ ps)).map fun es => first _ (.row (row (ranges ps.length)) es) with known }
+      (operandsAnd xs 0 (self ++ ps)).map fun es => first _ (.row (row ranges) es) with known }
   | some _ => none
 
 /-- The constructors `T(...)`. -/
@@ -290,8 +285,8 @@ is the answer `null` (§6.2 point 2). An `int` that it gives always fits: ptrcal
 (6b1d992, core/variant/method_ptrcall.h:149-168). -/
 def call (c m : NameId) (ranges : List (Option Front.IntRange)) {ps : List Ty} {r : Ty} (N : Names) : Row ps r :=
   request N (.num (.num `engine.call c.toNat) m.toNat) [] (List.range ps.length)
-    { yields := true, fails := isObject r, tag := "ok", fault := "null" } (fun _ => before N ps ranges)
-    (text := fun _ => s!"engine.call.{N.host (.engine c)}.{N.field m}")
+    { yields := true, fails := isObject r, tag := "ok", fault := "null", objects := true } (fun _ => before N ps ranges)
+    (text := fun _ => s!"engine.call.{N.field c}.{N.field m}")
 
 /-- An object that may be absent has to be alive if it is there. The row cannot look into a
 `T?`, so this stands before it. -/
@@ -352,7 +347,7 @@ def tried (c m : NameId) (f : HostFunc) (error : Ty) : Option Entry :=
     let self : List Ty := if f.static then [] else [.cls (.engine c) []]
     let row {ps : List Ty} (ranges : List (Option Front.IntRange)) (N : Names) : Row ps (.result t (.enum_ (.engine o n) [])) :=
       request N (.num (.num `engine.try c.toNat) m.toNat) [] (List.range ps.length) { yields := true, fails := true, tag := "ok" }
-        (fun _ => before N ps ranges) (text := fun _ => s!"engine.try.{N.host (.engine c)}.{N.field m}")
+        (fun _ => before N ps ranges) (text := fun _ => s!"engine.try.{N.field c}.{N.field m}")
     entry self f.params (f.rest.map (·.ty)) _ (fun _ => some []) row (fun Γ f => allAlive Γ f)
   | _, _ => none
 
@@ -375,7 +370,7 @@ def accessor (c m : NameId) (f : HostFunc) (index : Option Int32) (ps : List Ty)
 /-- `x.s` for the signal `s` that the class `c` declares. -/
 def signal (c s : NameId) (type : Ty) : Form [.cls (.engine c) []] type :=
   .row (ps := [object]) (fun N => request N (.num (.num `signal.engine c.toNat) s.toNat) [] [0]
-      (text := fun _ => s!"signal.engine.{N.host (.engine c)}.{N.field s}"))
+      (text := fun _ => s!"signal.engine.{N.field c}.{N.field s}"))
     (.cons (asObject _ (.arg 0)) .nil)
 
 /-- `x.m` as a value, for the method `m` that the class `c` declares: the engine's own
@@ -384,17 +379,17 @@ object (§4.2.3 point 1). -/
 def asValue (c m : NameId) (F : Ty) : Form [.cls (.engine c) []] F :=
   .row (ps := [object]) (fun N => request N (.num (.num `func.method.engine c.toNat) m.toNat) [] [0] { tag := "made" }
       (needs := fun _ => [.mk "" [.read (Library.rt_object_alive_family N) [.arg 0]] "ObjectFreed"])
-      (text := fun _ => s!"func.method.engine.{N.host (.engine c)}.{N.field m}"))
+      (text := fun _ => s!"func.method.engine.{N.field c}.{N.field m}"))
     (.cons (asObject _ (.arg 0)) .nil)
 
 /-- `Input` as a value: the object that has the name of its class. -/
 def singleton (c : NameId) : Form [] (.cls (.engine c) []) :=
   .row (fun N => request N (.num `engine.singleton c.toNat) [] [] { fails := true, tag := "ok", fault := "null" }
-    (text := fun _ => s!"engine.singleton.{N.host (.engine c)}")) .nil
+    (text := fun _ => s!"engine.singleton.{N.field c}")) .nil
 
 /-- `C.new()`. -/
 def new (c : NameId) : Form [] (.cls (.engine c) []) :=
   .row (fun N => request N (.num `engine.new c.toNat) [] [] { yields := true, fails := true, tag := "made" }
-    (text := fun _ => s!"engine.new.{N.host (.engine c)}")) .nil
+    (text := fun _ => s!"engine.new.{N.field c}")) .nil
 
 end Check.Builtin.Host

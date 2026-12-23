@@ -42,19 +42,39 @@ struct RequestFn {
 };
 constexpr uint32_t NO_ANSWER = 0xFFFFFFFF;
 
+// A primitive that lean/Ops/Table.lean has not, as a host gives it: it reads
+// its operands and writes its result where their slots are. The result
+// overlaps no operand.
+struct PrimFn {
+	void (*call)(void *p_context, const void *const *p_args, void *r_result);
+	void *context;
+};
+
 class Image;
 
-// Binds what a program declares to what runs it. Each method reports why it
-// cannot in `r_error`. A request is bound for each set of static arguments
-// that the program asks it with.
+// Binds what a program declares to what runs it, once for each row that it
+// uses. Each method reports why it cannot in `r_error`. `p_types` are the
+// records of the row's type arguments: {Item} for array.at[Item]. What a row
+// needs of them its function finds in the context, which stays as long as
+// the image does.
 class Host {
 public:
+	using Types = std::vector<const TypeRecord *>;
+
 	virtual ~Host() = default;
 	// Whether the program's Σ is the one the host runs, before any row is
 	// bound. A host that runs whatever Σ a program declares need not check.
 	virtual bool check_sigma(const Image &, std::string &) { return true; }
-	virtual bool bind_storage(const Image &p_image, uint32_t p_storage, StorageFns &r_fns, std::string &r_error) = 0;
-	virtual bool bind_request(const Image &p_image, uint32_t p_request, const std::vector<k::TyId> &p_static_args, RequestFn &r_fn, std::string &r_error) = 0;
+	virtual bool bind_storage(const Image &p_image, uint32_t p_storage, const Types &p_types, StorageFns &r_fns, std::string &r_error) = 0;
+	virtual bool bind_request(const Image &p_image, uint32_t p_request, const Types &p_types, RequestFn &r_fn, std::string &r_error) = 0;
+	virtual bool bind_prim(const Image &p_image, uint32_t p_prim, const Types &p_types, PrimFn &r_fn, std::string &r_error);
+	// The value in one slot of a String, StringName or NodePath that a program
+	// spells out. Its uses borrow it from the image (spec §8.1), which keeps
+	// `r_kept` as long as it lives. False: the host has no such values.
+	virtual bool make_text(k::Lit::Kind p_kind, const std::string &p_text, std::shared_ptr<const void> &r_kept, Slot &r_value) { return false; }
+	// The records of the types that its programs name (exec/type_record.h). By
+	// default those that all hosts without `copy` and `drop` share.
+	virtual TypeRecords &records();
 };
 
 struct LoadError {
@@ -93,7 +113,7 @@ struct CallPre {
 		Slot value;
 		std::vector<Slot> locators;
 	};
-	Slot (*prim)(Slot, Slot); // Null: the one leaf is the bool.
+	Slot (*prim)(const Slot *p_args); // Null: the one leaf is the bool.
 	std::vector<Leaf> leaves;
 };
 
@@ -102,13 +122,16 @@ public:
 	const k::Artifact &artifact() const { return source; }
 	const k::Program &program() const { return source.program; }
 	const std::string &str(k::Str p_index) const { return source.str(p_index); }
-	// How a value of the type sits in slots. A borrow &A and an Unowned[A]
-	// have A's form.
+	// How a value of the type sits in slots; one of kind OTHER and width
+	// NO_FORM where the executor has no form for it. A borrow &A has A's.
+	const TypeRecord &record(k::TyId p_type) const;
 	const Form &form(k::TyId p_type) const;
-	uint32_t width(k::TyId p_type) const { return form(p_type).width; }
+	uint32_t width(k::TyId p_type) const { return record(p_type).width; }
 	// The canonical text of the type and of a Σ row, as the program declares it.
 	std::string type_text(k::TyId p_type) const;
 	std::string storage_text(uint32_t p_storage) const;
+	// The name of a row with its type arguments: `array.at[Item]`.
+	std::string row_text(k::Str p_name, const std::vector<k::TyId> &p_types) const;
 	std::string request_text(uint32_t p_request) const;
 	// The kind of the type; the A of Ticket[A] and Empty+A in `r_inner`.
 	ValueKind kind(k::TyId p_type, k::TyId &r_inner) const;
@@ -116,6 +139,10 @@ public:
 	int32_t find_entry(const std::string &p_name) const;
 	const EntryInfo &entry(uint32_t p_entry) const { return entries[p_entry]; }
 	const std::string &site(uint64_t p_site) const { return sites[p_site]; }
+	// The line of the source where the site stands, from 1 on; 0 where the
+	// program came without its table of lines (exec/lines.h), or no source
+	// writes it.
+	uint32_t line(uint64_t p_site) const { return site_lines[p_site]; }
 	// Whether the call key's preconditions hold on the store now, where a
 	// read of an Empty slot fails one.
 	bool call_pres_hold(Thread &p_thread) const;
@@ -126,15 +153,19 @@ public:
 	std::vector<uint32_t> code;
 	std::vector<EntryInfo> entries;
 	std::vector<StorageFns> storages;
-	std::vector<RequestFn> asks; // One per bound pair of request and static arguments.
+	std::vector<RequestFn> asks; // By request, where the program asks it.
+	std::vector<PrimFn> prims; // By primitive, where the host supplies it.
 	std::vector<std::string> sites;
+	std::vector<uint32_t> site_lines;
 	std::vector<CallPre> call_pres;
+	std::vector<std::shared_ptr<const void>> texts; // What keeps the text literals.
 };
 
 // Loads an artifact. Without `p_require_admission`, a program that no checker
 // admitted loads too; only tests and benchmarks of programs outside the
-// checker's subset ask for that.
-std::shared_ptr<const Image> load(const uint8_t *p_data, size_t p_size, Host &p_host, bool p_require_admission, LoadError &r_error);
+// checker's subset ask for that. `p_lines` is the artifact's table of lines,
+// if there is one.
+std::shared_ptr<const Image> load(const uint8_t *p_data, size_t p_size, Host &p_host, bool p_require_admission, LoadError &r_error, const std::vector<uint8_t> &p_lines = {});
 
 // How a run of an entry ended, or that it stopped short.
 struct Outcome {

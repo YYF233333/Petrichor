@@ -223,9 +223,9 @@ inductive Issue where
   -- Calls (§3.3, §3.5.4)
   | notCallable (type : Ty)
   | argCount (min : Nat) (max : Option Nat) (got : Nat)
-  /-- `name = value` where arguments have no names, or a place for them that is
-  no field of the class. -/
-  | namedArg (name : NameId)
+  /-- An argument by name where there is none of that name: `fields` are those that a struct or
+  an enum's value has, `none` for a function, whose arguments have no names. -/
+  | namedArg (name : NameId) (fields : Option (List NameId))
   /-- An argument or a pattern for a field of a struct or a case that does not
   name it (§2.1.2, §3.8). `names` are the fields. -/
   | unnamedField (names : List NameId)
@@ -367,7 +367,7 @@ def code : Issue → String
   | .badTarget _ => "bad_target"
   | .notCallable _ => "not_callable"
   | .argCount .. => "arg_count"
-  | .namedArg _ => "named_arg"
+  | .namedArg .. => "named_arg"
   | .unnamedField _ => "unnamed_field"
   | .missingFields _ => "missing_fields"
   | .overload .. => "overload"
@@ -415,7 +415,7 @@ def stands : Issue → Stands
   | .undeclared _ | .undeclaredType .. | .noMember .. | .unknownMember .. | .ambiguousMember _ | .notPub _
   | .duplicate _ | .inherited _
   | .taken _ | .reserved _ | .needsType _ | .annotation .. | .modifier .. | .signature ..
-  | .override .. | .parentsClash _ | .enumOverflow | .namedArg _ | .leaks _ | .onreadyExport
+  | .override .. | .parentsClash _ | .enumOverflow | .namedArg .. | .leaks _ | .onreadyExport
   | .unassigned _ | .emptySlot _ | .twoMeanings _ | .laterCase _ => .name
   | .noUnary .. => .operator
   | .noOperator .. | .lacks .. => .nodeOrOperator

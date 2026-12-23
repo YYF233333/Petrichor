@@ -3,6 +3,11 @@ objects/player.pet:178: not_pub at `sound_shoot`: "sound_shoot" is not pub, so o
 objects/player.pet:186: not_pub at `muzzle_position`: "muzzle_position" is not pub, so only its own file and classes that extend "Weapon" can use it.
 objects/player.pet:188: not_pub at `cooldown`: "cooldown" is not pub, so only its own file and classes that extend "Weapon" can use it.
 objects/player.pet:192: not_pub at `shot_count`: "shot_count" is not pub, so only its own file and classes that extend "Weapon" can use it.
+objects/player.pet:193: not_pub at `spread`: "spread" is not pub, so only its own file and classes that extend "Weapon" can use it.
+objects/player.pet:193: not_pub at `spread`: "spread" is not pub, so only its own file and classes that extend "Weapon" can use it.
+objects/player.pet:194: not_pub at `spread`: "spread" is not pub, so only its own file and classes that extend "Weapon" can use it.
+objects/player.pet:194: not_pub at `spread`: "spread" is not pub, so only its own file and classes that extend "Weapon" can use it.
+objects/player.pet:205: not_pub at `damage`: "damage" is not pub, so only its own file and classes that extend "Weapon" can use it.
 objects/player.pet:219: not_pub at `min_knockback`: "min_knockback" is not pub, so only its own file and classes that extend "Weapon" can use it.
 objects/player.pet:219: not_pub at `max_knockback`: "max_knockback" is not pub, so only its own file and classes that extend "Weapon" can use it.
 objects/player.pet:226: not_pub at `knockback`: "knockback" is not pub, so only its own file and classes that extend "Weapon" can use it.

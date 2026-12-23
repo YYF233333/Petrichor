@@ -499,12 +499,17 @@ def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
   | .notTestable is target => s!"{typeOf v is} can never be {typeOf v target}."
   | .badTarget t =>
     s!"\"is\" and \"as\" cannot test for {typeOf v t}. They take a class, an interface or another type without \"?\"."
-  | .notCallable t => s!"{typeOf v t} cannot be called."
+  | .notCallable t => match t with
+    | .func .. | .builtin .bareCallable => "This is a function value. Call it with \".call(...)\"."
+    | .cls .. => s!"{typeOf v t} cannot be called. An object is made with \"{v.shownTy v.near t}.new(...)\"."
+    | _ => s!"{typeOf v t} cannot be called."
   | .argCount min none got => s!"This takes at least {counted min "argument"}, not {got}."
   | .argCount min (some max) got =>
     let takes := if min == max then counted min "argument" else s!"{min} to {counted max "argument"}"
     s!"This takes {takes}, not {got}."
-  | .namedArg _ => "Only structs and enum values take arguments by name. Write the value alone."
+  | .namedArg n none => s!"The arguments of a function have no names. Write the value without \"{v.text n} =\"."
+  | .namedArg n (some []) => s!"This has no {nameOf v n}, nor any other field."
+  | .namedArg n (some ns) => s!"This has no {nameOf v n}. It has {listed (ns.map v.text)}."
   | .unnamedField ns => s!"Write which field this is for: {listed (ns.map v.text)}, as in \"field = value\"."
   | .missingFields ns => s!"A value is missing for {listed (ns.map v.text)}."
   | .overload ts true => s!"Several forms of this take {listed (ts.map (v.shownTy v.near))} equally well."
@@ -512,7 +517,7 @@ def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
   | .needsTypeArgs ns => s!"Nothing here tells what {listed (ns.map v.text)} {if ns.length == 1 then "is" else "are"}. Write the types, as in \"Stack[int].new()\" or \"make[int]()\"."
   | .abstractNew n => s!"{nameOf v n} is @abstract, so no object of it can be created."
   | .bindLengths =>
-    "After this bind, the rest can take several numbers of arguments. Write the function type that is meant, or use a lambda."
+    "No one function type is left after this bind: too many arguments are bound, or the rest could be several numbers of them. Write the function type that is meant, or use a lambda."
   | .awaitPlace => "\"await\" can only stand in an async function."
   | .notAwaitable t => s!"{typeOf v t} cannot be awaited."
   | .tryPlace => "\"?\" can only stand in the body of a function."

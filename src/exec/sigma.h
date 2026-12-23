@@ -16,18 +16,23 @@ public:
 	virtual ~EngineFacts() = default;
 	// The lines that the request of a call to Class.method may print
 	// (ops::engine_sigma_line): none where the engine has no such method or
-	// it takes or gives a type that Σ does not spell.
-	virtual std::vector<std::string> method_lines(std::string_view p_class_dot_method) const = 0;
+	// it takes or gives a type whose values do not cross yet, which `r_type`
+	// then names.
+	virtual std::vector<std::string> method_lines(std::string_view p_class_dot_method, std::string &r_type) const = 0;
 	// The P of the Ticket[P] that a wait for Class.signal gives, "()" for a
 	// signal without arguments; none where the engine has no such signal or
 	// its arguments have no such type.
 	virtual std::optional<std::string> signal_payload(std::string_view p_class_dot_signal) const = 0;
 	// Whether the engine's class `p_class` derives from `p_base`.
 	virtual bool derives(std::string_view p_class, std::string_view p_base) const = 0;
+	// Whether the host has the row `p_name` from another table than ops.txt,
+	// and compares its line when it binds it.
+	virtual bool binds(const std::string &p_name) const { return false; }
 };
 
 // Whether the program's Σ is the run time's, src/ops/ops.txt: each storage
-// family and request is the line that the run time makes for its name, a
+// family and request is the line that the run time makes for its name (one
+// that takes types the host compares when it binds the row), a
 // program that calls declares the call key, and an engine class that the
 // program declares with a base derives from it. Else `r_error` names the line
 // that differs.

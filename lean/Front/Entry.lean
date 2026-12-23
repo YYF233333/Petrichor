@@ -2,7 +2,8 @@ import Front.Ask
 import Front.Check.Decl.Items
 import Front.Check.Decl.Tables
 import Front.Check.Scene
-import Front.Check.Project
+import Front.Check.Unit
+import CoreE.Text
 import Front.InputDecode
 import Front.OutWire
 import Front.Text
@@ -70,10 +71,10 @@ def workItem (i : Item) (src : i.Source) : Answer i :=
 in a header meets its constraints has to be known also where nothing names the declaration. Its
 bodies are items (`bodyItem`), so the input has none. -/
 def workFile (f : FileInput) : FileOut :=
-  let (diag, why) := v.unwritten "files" ⟨f.file, 0⟩
   let faulty := (f.heads.map (·.1)).filter fun d => !v.item (.legal d)
   { decls := f.heads.filterMap fun (d, h) => (v.decl? d).map fun e => (d, Check.declOut v d e h)
-    bodies := [], diags := [diag], program := .error (why :: faulty.map (.item <| .legal ·)) }
+    -- The program is a call of its own (`Check.Unit`).
+    bodies := [], program := .error (faulty.map (.item <| .legal ·)) }
 
 /-- `PETRICHOR_FRONT_TEXTS`: as messages show the types, or as they can be written in
 the declaration `at_`. -/
@@ -107,6 +108,12 @@ def call (job : UInt8) (input : ByteArray) : Option (ByteArray × ByteArray) :=
     (Wire.savedInput.decode input).map fun file => (.empty, Wire.savedSaid.encode ((Check.savedOut v file).said v))
   | 5 =>
     (Wire.texts.decode input).map fun (at_, ts) => ((Codec.list (Codec.option Codec.string)).encode (v.texts at_ ts), .empty)
+  | 6 =>
+    match InputWire.read InputWire.Get.file input with
+    | .ok (_, f) => match Check.Unit.program v (Check.Project.names v) f with
+      | .ok p => some (p.print.toUTF8, .empty)
+      | .error ws => some (("none\n" ++ "".intercalate (ws.eraseDups.map fun (what, d) => s!"{what}: {v.pathText d}\n")).toUTF8, .empty)
+    | .error _ => none
   | _ => none
 
 end DeclView

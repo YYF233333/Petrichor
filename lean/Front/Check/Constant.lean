@@ -208,6 +208,19 @@ where
     | .value _ | .loose => return .later
     | .failed => .stop (.item (.const d))
 
+/-- What has its own type before anything is done with it: a literal as an argument of `len`, the
+value `a if c else b` before a link. -/
+def settled (a : Ans) : Judge St Ans := do
+  match a with
+  | .error w => return .error w
+  | .ok ⟨.val n t o, l⟩ => return .ok ⟨.val n t o, l⟩
+  | .ok ⟨s, l⟩ =>
+    let t ← together c.where_ s.at_ [s]
+    let b ← fit c.where_ s t
+    match build c.N b l with
+    | .ok v => return ans s.at_ t.unnamed v
+    | .error e => return stopped s.at_ (.node s.at_) e
+
 mutual
 
 def expr : Expr → Judge St Ans
@@ -252,7 +265,7 @@ def expr : Expr → Judge St Ans
         | .member .. :: _ | .subscript .. :: _ => value? (← named c b.id none none true)
         | _ => pure none
       | .super _ | .self _ => return .error (.not l.id)
-      | base => some <$> expr base
+      | base => some <$> (expr base >>= settled c)
     links ⟨base.id, none⟩ start ls
   | e => return .error (.not e.id)
 where
@@ -353,9 +366,11 @@ def links (b : Before) (a : Option Ans) : List Link → Judge St Ans
           | .err => .ok ⟨.err l.id s, .err a⟩
         | [.error w] => .error w
         | _ => .error (.not l.id)
-      | .oneOf _ => do
+      | .oneOf es => do
         if (← isPreload b.node) then pure (.error (.is .later)) else
-        let args ← if k.alone then args.mapM settled else pure args
+        -- `get_child_count()` is one of `self`.
+        if b.on.isNone && es.any (fun e => !(e.receiver []).isEmpty) then pure (.error (.not l.id)) else
+        let args ← if k.alone then args.mapM (settled c) else pure args
         match all ((if b.on.isSome then a.toList else []) ++ args) with
         | .error w => pure (.error w)
         | .ok ⟨ss, ls⟩ =>
@@ -381,17 +396,6 @@ where
     match ← look (.thing n) with
     | .language x => return x = Front.Word.preload
     | _ => return false
-  /-- A literal that has its own type there, as an argument of `len`. -/
-  settled (a : Ans) : Judge St Ans := do
-    match a with
-    | .error w => return .error w
-    | .ok ⟨.val n t o, l⟩ => return .ok ⟨.val n t o, l⟩
-    | .ok ⟨s, l⟩ =>
-      let t ← together c.where_ s.at_ [s]
-      let b ← fit c.where_ s t
-      match build c.N b l with
-      | .ok v => return ans s.at_ t.unnamed v
-      | .error e => return stopped s.at_ (.node s.at_) e
   /-- A struct, or a case with fields. A field that is left out has its default, which has to be
   a constant as well (§3.6.3 point 1). -/
   built (n : UInt32) (k : Callee) (tag : Option NameId) (given : List Call.Given) (args : List Ans) : Judge St Ans := do

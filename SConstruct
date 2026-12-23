@@ -274,7 +274,7 @@ env.SideEffect(lake_runs, env.Command(lean_outputs + lean_headers, lean_sources(
 
 def generate_ops(target, source, env):
     try:
-        ops_gen.generate(str(source[0]), str(source[1]), str(target[0]))
+        ops_gen.generate(*(str(s) for s in source[:4]), str(target[0]))
     except AssertionError as error:
         print(error)
         return 1
@@ -284,7 +284,7 @@ def generate_ops(target, source, env):
 ops_source = ops_gen_dir + "ops.gen.cpp"
 env.Command(
     ops_source,
-    [File("src/ops/ops.txt"), File(ops_gen_dir + "prims.rows.txt"), File("src/ops/ops_gen.py")],
+    [File("src/ops/ops.txt"), File(ops_gen_dir + "prims.rows.txt"), File(ops_gen.LIBRARY), File(ops_gen.METHODS), File("src/ops/ops_gen.py")],
     Action(generate_ops, "Generating $TARGET"),
 )
 # Objects and the static libraries go to build/, not next to the sources.
@@ -343,6 +343,9 @@ compiler_library = compiler_env.StaticLibrary(build_dir + "/petrichor_compiler" 
 # compiles of it must refer to nothing of Lean's runtime (prims_c.py).
 prims_env = core_env.Clone()
 prims_env.Append(CPPPATH=[ops_gen_dir + "include"])
+# One rounding for each operation on floats. The file says the same to clang;
+# GCC takes it from the flag alone. clang-cl passes over the flag as it stands.
+prims_env.Append(CCFLAGS=["/clang:-ffp-contract=off" if env.get("is_msvc", False) else "-ffp-contract=off"])
 prims_object = prims_env.Object(ops_gen_dir + "prims.gen.c")
 
 
@@ -468,7 +471,24 @@ if "library" in COMMAND_LINE_TARGETS:
     if env["target"] == "editor":
         library_env.Prepend(LIBS=[compiler_library])
     library_env.Textfile(build_dir + "/gen/admit/library.gen.h", [f'#define PETRICHOR_ADMIT_LIBRARY "{admit_name}"'])
-    library = library_env.SharedLibrary("tests/exec/project/bin/petrichor" + env["suffix"] + env["SHLIBSUFFIX"], Glob(build_dir + "/src/adapter/*.cpp") + Glob(build_dir + "/src/adapter/editor/*.cpp"))
+    # The rows of src/ops/library.e, and those of the engine's own types.
+    sys.path.insert(0, Dir("src/library").abspath)
+    import builtin_rows
+    import gen_rows
+
+    library_gen_dir = build_dir + "/gen/library/"
+    engine_api = File("thirdparty/godot-cpp/gdextension/extension_api-" + env["api_version"].replace(".", "-") + ".json")
+    library_env.Command(
+        [library_gen_dir + f for f in ("rows.gen.h", "rows.gen.cpp", "faults.gen.h")],
+        [File(ops_gen.LIBRARY), File(ops_gen.METHODS), File("src/library/rows.txt"), File("src/library/gen_rows.py"), File("src/compiler/body/gen_library.py")],
+        Action(lambda target, source, env: gen_rows.generate(gen_rows.pathlib.Path(str(target[0])).parent), "Generating $TARGETS"),
+    )
+    library_env.Command(
+        library_gen_dir + "builtins.gen.inc",
+        [engine_api, File("src/library/builtin_rows.py")],
+        Action(lambda target, source, env: builtin_rows.generate(str(source[0]), str(target[0])), "Generating $TARGET"),
+    )
+    library = library_env.SharedLibrary("tests/exec/project/bin/petrichor" + env["suffix"] + env["SHLIBSUFFIX"], Glob(build_dir + "/src/adapter/*.cpp") + Glob(build_dir + "/src/adapter/editor/*.cpp") + Glob(build_dir + "/src/library/*.cpp") + [library_gen_dir + "rows.gen.cpp"])
     library_env.NoCache(library)
     Alias("library", library)
 
@@ -592,6 +612,12 @@ fixtures = env.Command(
     Action(encode_fixtures, "Encoding the Core-K test programs with k-artifact and admit"),
 )
 env.SideEffect(lake_runs, fixtures)
+sys.path.insert(0, Dir("tests/exec").abspath)
+import float_rows
+import int_rows
+
+env.Command(exec_gen_dir + "float_rows.gen.inc", File("tests/exec/float_rows.py"), Action(lambda target, source, env: float_rows.generate(str(target[0])), "Working out floats by exact arithmetic"))
+env.Command(exec_gen_dir + "int_rows.gen.inc", File("tests/exec/int_rows.py"), Action(lambda target, source, env: int_rows.generate(str(target[0])), "Working out ints by exact arithmetic"))
 
 Help(
     """
@@ -626,6 +652,6 @@ Alias("compiler_tests", compiler_tests)
 Default(compiler_tests)
 # What the compiler reports for the cases of tests/cases (run.py).
 case_sources = ["cases/case_reports"] + ["compiler/front/" + name for name in ("engine_table", "load_front", "project_files", "transcript")]
-case_reports = tests_env.Clone(LIBS=[compiler_library]).Program(bin_dir + "/case_reports", [tests_env.Object(build_dir + "/tests/" + source + ".cpp") for source in case_sources])
+case_reports = tests_env.Clone(LIBS=[compiler_library, exec_library, ops_library]).Program(bin_dir + "/case_reports", [tests_env.Object(build_dir + "/tests/" + source + ".cpp") for source in case_sources])
 Depends(case_reports, engine_api_file)
 Alias("case_reports", case_reports)

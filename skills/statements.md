@@ -1,0 +1,54 @@
+# Statements of the spec in Lean
+
+A statement says in Lean what the spec says: a relation on types, a verifier of what the checker decided, the meaning of a program. The checker is compared with it by proof, or by running both on many programs. That finds a difference which nobody thought of, but only if the statement is not wrong in the same way as the checker, stays small enough to be read, and follows the spec. The owner set these limits on 2026-12-23.
+
+## Four readings
+
+A misreading gets through only if four readings of the spec share it. Each has an author of its own.
+
+| Reading | Reads | Does not read |
+|---|---|---|
+| the checker, `lean/Front/Check` | everything | |
+| the statement | `docs/spec`, `docs/engine-facts.md`, the relations in `lean/Types`, Core-E's syntax and semantics | the checker, its commit messages, reports on its defects |
+| the cases, `tests/cases` | `docs/spec` | what the checker or the statement gives |
+| the review, by a model of another maker | the statement and `docs/spec` | the authors' reasons |
+
+- Give the author of a statement a checkout without `lean/Front/Check` (`git sparse-checkout`). Tell them that defects of the checker are known and will be used to test the statement, and not which ones.
+- A statement that runs gives the results of the cases first. Only then may it judge the checker.
+- Where the spec says that Godot does the same, a GDScript twin that runs in Godot is one more reading.
+- Where two readings differ, take it that the spec allows both until its text shows otherwise. Settle it in the spec. Do not adjust one side until both agree.
+
+## A verifier checks and does not search
+
+The checker hands over its answer: at each node the type, the operation and the conversions that it chose. The verifier says of each whether the rules allow it.
+
+| The verifier's | Not the verifier's |
+|---|---|
+| which conversions a place allows | where a type is inferred from |
+| that the chosen candidate fits and that none in the table is better, each looked at once | how the candidates are found |
+| that a name's declaration can be seen and may be used | texts, places, recovery and completion |
+| that a fact holds on each way into a place where ways meet | how the fact was found |
+| that the answer without its additions is the source: nothing lost, nothing twice | whether a table is right |
+
+Three stops:
+
+1. Each rule names its clause in the spec. One that cannot is not written.
+2. Where a rule would search, backtrack or infer, stop and let the checker hand over more.
+3. When what is new in the verifier passes 3,000 lines, stop and report to the lead. The relations in `lean/Types` have about 2,360 for comparison.
+
+A table is data. A missing line makes a wrong choice look like the best one, which no rule can notice. Compare the finite set with the engine, each function with each type, and list with its sentence what the spec has otherwise on purpose.
+
+## When the spec changes
+
+The spec alone says what the language is. A statement follows it.
+
+- **Tied both ways.** Each definition of a statement names its clause and the fingerprint of the text that it was written from. A clause whose text has changed fails the build until its definitions are confirmed. A clause without a definition stands in a list with the reason. A definition without a clause does not exist.
+- **A change of meaning brings a case that tells the old from the new.** The author of the cases works it out from the new text, not whoever changes the statement. It fails on the old statement. A change of wording leaves the result of every case as it was.
+- **One rule at a time.** For each rule that `tests/cases/index.py` reports as changed, the commit says which cases were worked out anew, or that only the wording changed. Never take all of them without that, also while `--accept` still allows it.
+- **What is behind is listed.** Clauses that the spec has and a statement does not follow yet are printed with every run. The list is empty before a release.
+
+## What this does not find
+
+- All readers took the text as it stands, and the text is not what the owner meant. Only use shows that.
+- A misreading in `lean/Types`, which the checker and the verifier share. The cases and the review look there.
+- Mistakes behind Core-E: the lowering and admission have their own theorems, and the run time in C++ its tests.

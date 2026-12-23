@@ -20,6 +20,7 @@ import Front.Proof.Naming
 import Front.Proof.Native
 import Front.Proof.Resolve
 import Front.Proof.Sample
+import Front.Proof.SampleNames
 import Front.Proof.Told
 import Front.TreeWire
 import Front.InputWire
@@ -54,6 +55,9 @@ import Front.Check.Meet
 import Front.Check.Loop
 import Front.Check.Test
 import Front.Check.Flow
+import Front.Check.Dest
+import Front.Check.Inner
+import Front.Check.Bind
 import Front.Check.Place
 import Front.Check.Each
 import Front.Check.Written
@@ -74,6 +78,7 @@ import Front.Check.Initial
 import Front.Check.Body
 import Front.Check.Brackets
 import Front.Check.Project
+import Front.Check.Unit
 import Front.Check.Entry
 import Front.Check.Lookup
 import Front.Check.Host

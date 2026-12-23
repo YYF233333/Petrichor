@@ -133,13 +133,16 @@ structure Does where
   /-- The row takes a `()` after its operands, as the values of a signal without
   parameters. -/
   unit   : Bool := false
+  /-- The run time borrows each object, also one whose reference carries no holding (src/ops/ops.txt,
+  `borrow objects`). -/
+  objects : Bool := false
 
 /-- The request `name` at `types`. The row is found by the name, which is made of numbers
 where it comes from a declaration or the engine: `text` is only asked when it is new, and so is
 `enters`, which gives the entry that the request wraps, with its contract. -/
-def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List Ty) (lent : List Nat) (does : Does := {})
+def request (N : Names) {Γ : List Ty} {r : Ty} (name : Lean.Name) (types : List Ty) (lent : List Nat) (does : Does := {})
     (needs : Unit → List Need := fun _ => []) (moves : Bool := false) (text : Unit → String := fun _ => N.row name)
-    (enters : Option (W String) := none) : Row ps r where
+    (enters : Option (W String) := none) : Row Γ r where
   name
   lent
   moves
@@ -155,6 +158,7 @@ def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List
     | some i => return .ask i
     | none =>
       let first ← frontTypes N does.ctx does.types does.site
+      let borrowed (i : Nat) : Bool := does.objects && lent.contains i && match Γ[i]? with | some (.cls ..) | some (.iface ..) | some (.packedScene _) => true | _ => false
       let ps ← ps
       let unit ← if does.unit then (fun u => [u]) <$> N.id .void else pure []
       let pres ← Family.needs N (needs ())
@@ -168,7 +172,8 @@ def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List
         let (i, requests) := tables.requests.get key fun _ =>
           { name := text (), targs := ts.toArray, params := (first ++ ps ++ unit).toArray
             take := at_ fun i => !lent.contains i
-            borrows := at_ lent.contains, yields := does.yields, enters, pres
+            borrows := ((List.range ps.length).filter fun i => lent.contains i && tables.owns (ps.getD i 0) || borrowed i).toArray.map (.ofNat <| n + ·)
+            yields := does.yields, enters, pres
             replies := #[{ tag := does.tag, payload := if nothing then #[] else #[r] }] ++
               if does.fails then #[{ tag := does.fault, payload := #[fault], kind := .fault }] else #[] }
         (.ask i, { w with tables := { tables with requests } })

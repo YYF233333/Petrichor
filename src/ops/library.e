@@ -74,16 +74,32 @@ storage packed.size[P](P): int ro shared
 storage packed.at[P](P, int): T shared pre inRange(#1, @packed.size[P](#0)) else IndexOutOfRange
 storage dict.size[K, V](Dictionary[K, V]): int ro shared
 storage dict.writable[K, V](Dictionary[K, V]): bool ro shared
+storage dict.value[K, V](Dictionary[K, V], K): V? ro shared empty ElementType
+storage dict.key[K, V](Dictionary[K, V], K): K? ro shared empty ElementType
 request rt.fail.K(Site) fails K { failed(Fault) fault }
 request rt.fail_with.K(Site, String) borrow [1] { failed(Fault) fault }
 request value.copy[T](T) borrow [0] { done(T) failed(Fault) fault }
 request value.drop[T](T) take [0] yields releases { done() }
+request value.eq[T](T, T) borrow [0, 1] { done(bool) }
+request value.eq_to[T, S](T, S) borrow [0, 1] { done(bool) }
+request value.hash[T](T) borrow [0] { done(int) }
+request value.less[T](T, T) borrow [0, 1] { done(bool) failed(Fault) fault }
+request value.at_most[T](T, T) borrow [0, 1] { done(bool) failed(Fault) fault }
+request value.default[T](Type[T]) yields { done(T) failed(Fault) fault }
+request value.text[T](T) borrow [0] yields { done(String) failed(Fault) fault }
+request value.freeze[T](T) borrow [0] { done(T) failed(Fault) fault }
+request value.deep_copy[T](T) borrow [0] { done(T) failed(Fault) fault }
+request value.deep_copy_resources[T](T, int) borrow [0] yields { done(T) failed(Fault) fault }
+request value.encode[T](T) take [0] { done(Variant) failed(Fault) fault }
+request value.encode_array[T](T) take [0] { done(Array) failed(Fault) fault }
+request value.encode_dict[T](T) take [0] { done(Dictionary) failed(Fault) fault }
+request value.native_option[T](T) take [0] { done(Variant?) failed(Fault) fault }
+request value.decode[T](Type[T], Variant) borrow [1] yields { done(Result[T, ConversionError]) failed(Fault) fault }
 request object.hold[script.C](Unowned[script.C]) yields { done(script.C) failed(Fault) fault }
 request text.concat(String, String) borrow [0, 1] { done(String) }
 request text.name(String) borrow [0] { done(StringName) }
 request text.path(String) borrow [0] { done(NodePath) }
 request text.of_name(StringName) borrow [0] { done(String) }
-request text.quoted(String) borrow [0] { done(String) }
 request text.of_path(NodePath) borrow [0] { done(String) }
 request text.char(int) { done(String) failed(Fault) fault }
 request text.ord(String) borrow [0] { done(int) failed(Fault) fault }
@@ -114,11 +130,10 @@ request dict.new[K, V](Type[K], Type[V]) { done(Dictionary[K, V]) }
 request dict.swap_all[K, V](Dictionary[K, V], Dictionary[K, V]) take [1] borrow [0] pre @dict.writable[K, V](#0) else ReadOnly { done(Dictionary[K, V]) }
 request dict.duplicate[K, V](Dictionary[K, V]) borrow [0] { done(Dictionary[K, V]) }
 request dict.freeze[K, V](Dictionary[K, V]) borrow [0] { done() }
-request dict.probe[K, V](Dictionary[K, V], int, int) borrow [0] { done(int) }
-request dict.entry[K, V](Dictionary[K, V], int) borrow [0] { done(K, V) failed(Fault) fault }
-request dict.put[K, V](Dictionary[K, V], int, K, V) take [2, 3] borrow [0] pre @dict.writable[K, V](#0) else ReadOnly { done() }
-request dict.store[K, V](Dictionary[K, V], int, V) take [2] borrow [0] pre @dict.writable[K, V](#0) else ReadOnly { done(V) failed(Fault) fault }
-request dict.take[K, V](Dictionary[K, V], int) borrow [0] pre @dict.writable[K, V](#0) else ReadOnly { done(K, V) failed(Fault) fault }
+request dict.put[K, V](Dictionary[K, V], K, V) take [2] borrow [0, 1] pre @dict.writable[K, V](#0) else ReadOnly { done(V?) failed(Fault) fault }
+request dict.take[K, V](Dictionary[K, V], K) borrow [0, 1] pre @dict.writable[K, V](#0) else ReadOnly { taken((K?, V?)?) failed(Fault) fault }
+request dict.keys[K, V](Dictionary[K, V]) borrow [0] { done(Array[K]) failed(Fault) fault }
+request dict.values[K, V](Dictionary[K, V]) borrow [0] { done(Array[V]) failed(Fault) fault }
 request dict.raw.get(Dictionary, Variant) borrow [0, 1] yields { done(Variant?) failed(Fault) fault }
 request dict.raw.set(Dictionary, Variant, Variant) take [1, 2] borrow [0] yields { done() failed(Fault) fault }
 request dict.raw.has(Dictionary, Variant) borrow [0, 1] yields { done(bool) failed(Fault) fault }
@@ -191,22 +206,6 @@ request rand.below(int) { done(int) }
 request rt.break(Site) yields { done() }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.C.self.m(Ctx, script.C, int) -> (int) slot delta 1 pre @rt.binding_live.script.C(#1) else BindingTerminated { ok fault stop }
-contract value.eq[X](Ctx, Type[X], &X, &X) -> (bool) delta 0 { ok fault stop }
-contract value.same_key[X](Ctx, Type[X], &X, &X) -> (bool) delta 0 { ok fault stop }
-contract value.hash[X](Ctx, Type[X], &X) -> (int) delta 0 { ok fault stop }
-contract value.less[X: Ord](Ctx, Type[X], &X, &X) -> (bool) delta 0 { ok fault stop }
-contract value.at_most[X: Ord](Ctx, Type[X], &X, &X) -> (bool) delta 0 { ok fault stop }
-contract value.default[X: Default](Ctx, Type[X]) -> (X) delta 0 { ok fault stop }
-contract value.text[X](Ctx, Type[X], &X) -> (String) delta 0 { ok fault stop }
-contract value.text_inside[X](Ctx, Type[X], &X) -> (String) delta 0 { ok fault stop }
-contract value.freeze[X](Ctx, Type[X], &X) -> (X) delta 0 { ok fault stop }
-contract value.deep_copy[X](Ctx, Type[X], &X) -> (X) delta 0 { ok fault stop }
-contract value.deep_copy_resources[X](Ctx, Type[X], &X, int) -> (X) delta 0 { ok fault stop }
-contract value.encode[X: ToVariant](Ctx, Type[X], X) -> (Variant) delta 0 { ok fault stop }
-contract value.encode_array[X: ToVariant](Ctx, Type[X], X) -> (Array) delta 0 { ok fault stop }
-contract value.encode_dict[X: ToVariant](Ctx, Type[X], X) -> (Dictionary) delta 0 { ok fault stop }
-contract value.native_option[X: Native](Ctx, Type[X], X) -> (Variant?) delta 0 { ok fault stop }
-contract value.decode[X: ToVariant](Ctx, Type[X], &Variant) -> (Result[X, ConversionError]) delta 0 { ok fault stop }
 contract array.map[X, Y](Ctx, Type[X], Type[Y], &Array[X], &func(X) -> Y) -> (Array[Y]) delta 0 { ok fault stop }
 contract array.filter[X](Ctx, Type[X], &Array[X], &func(X) -> bool) -> (Array[X]) delta 0 { ok fault stop }
 contract array.reduce[X, U](Ctx, Type[X], Type[U], &Array[X], &func(U, X) -> U, U) -> (U) delta 0 { ok fault stop }
@@ -237,7 +236,6 @@ contract array.rfind_custom[X](Ctx, Type[X], &Array[X], &func(X) -> bool, int) -
 contract array.bsearch[X: Ord](Ctx, Type[X], &Array[X], &X, bool) -> (int) delta 0 { ok fault stop }
 contract array.bsearch_custom[X](Ctx, Type[X], &Array[X], &X, &func(X, X) -> bool, bool) -> (int) delta 0 { ok fault stop }
 contract array.slice[X](Ctx, Type[X], &Array[X], int, int, int, bool) -> (Array[X]) delta 0 { ok fault stop }
-contract dict.find[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], &K) -> (K?) delta 0 { ok fault stop }
 contract dict.lock[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], &K) -> (K) delta 0 { ok fault stop }
 contract dict.has_all[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], &Array[K]) -> (bool) delta 0 { ok fault stop }
 contract dict.get[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], &K) -> (V?) delta 0 { ok fault stop }
@@ -246,8 +244,6 @@ contract dict.set[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], K, V) -> () de
 contract dict.get_or_add[K, V: Default](Ctx, Type[K], Type[V], &Dictionary[K, V], K) -> (V) delta 0 { ok fault stop }
 contract dict.get_or_put[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], K, V) -> (V) delta 0 { ok fault stop }
 contract dict.erase[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], &K) -> (bool) delta 0 { ok fault stop }
-contract dict.keys[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V]) -> (Array[K]) delta 0 { ok fault stop }
-contract dict.values[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V]) -> (Array[V]) delta 0 { ok fault stop }
 contract dict.merge[K, V, J, U](Ctx, Type[K], Type[V], Type[J], Type[U], &Dictionary[K, V], &Dictionary[J, U], bool) -> () delta 0 { ok fault stop }
 contract dict.assign[K, V, J, U](Ctx, Type[K], Type[V], Type[J], Type[U], &Dictionary[K, V], &Dictionary[J, U]) -> () delta 0 { ok fault stop }
 contract dict.sort[K: Ord, V](Ctx, Type[K], Type[V], &Dictionary[K, V]) -> () delta 0 { ok fault stop }

@@ -1,0 +1,152 @@
+#include "library/item.h"
+#include "library/rows.gen.h"
+
+#include <godot_cpp/variant/packed_byte_array.hpp>
+#include <godot_cpp/variant/packed_color_array.hpp>
+#include <godot_cpp/variant/packed_float32_array.hpp>
+#include <godot_cpp/variant/packed_float64_array.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
+#include <godot_cpp/variant/packed_int64_array.hpp>
+#include <godot_cpp/variant/packed_string_array.hpp>
+#include <godot_cpp/variant/packed_vector2_array.hpp>
+#include <godot_cpp/variant/packed_vector3_array.hpp>
+#include <godot_cpp/variant/packed_vector4_array.hpp>
+
+// The rows on packed arrays: packed.* of src/ops/library.e. All that have one
+// see its changes (spec §4.2.1): the array lies where the Variants that share
+// it point to (packed_at).
+
+using namespace godot;
+
+namespace petrichor::library {
+
+namespace {
+
+// Calls `p_do` with the array as godot-cpp has its type.
+template <class F>
+auto visit(Packed p_array, F p_do) {
+	const Variant::Type type = Variant::Type(p_array.type.engine);
+	void *at = const_cast<void *>(packed_at(type, p_array.at));
+	switch (type) {
+		case Variant::PACKED_BYTE_ARRAY:
+			return p_do(*static_cast<PackedByteArray *>(at));
+		case Variant::PACKED_INT32_ARRAY:
+			return p_do(*static_cast<PackedInt32Array *>(at));
+		case Variant::PACKED_INT64_ARRAY:
+			return p_do(*static_cast<PackedInt64Array *>(at));
+		case Variant::PACKED_FLOAT32_ARRAY:
+			return p_do(*static_cast<PackedFloat32Array *>(at));
+		case Variant::PACKED_FLOAT64_ARRAY:
+			return p_do(*static_cast<PackedFloat64Array *>(at));
+		case Variant::PACKED_STRING_ARRAY:
+			return p_do(*static_cast<PackedStringArray *>(at));
+		case Variant::PACKED_VECTOR2_ARRAY:
+			return p_do(*static_cast<PackedVector2Array *>(at));
+		case Variant::PACKED_VECTOR3_ARRAY:
+			return p_do(*static_cast<PackedVector3Array *>(at));
+		case Variant::PACKED_COLOR_ARRAY:
+			return p_do(*static_cast<PackedColorArray *>(at));
+		default:
+			return p_do(*static_cast<PackedVector4Array *>(at));
+	}
+}
+
+// An item in its slots, lent.
+template <class E>
+void lend(const E &p_item, Slot *r_slots) {
+	if constexpr (std::is_integral_v<E>) {
+		*r_slots = Slot(int64_t(p_item));
+	} else if constexpr (std::is_floating_point_v<E>) {
+		*r_slots = bits_of(double(p_item));
+	} else {
+		std::memcpy(static_cast<void *>(r_slots), static_cast<const void *>(&p_item), sizeof(E));
+	}
+}
+
+// An item for an array of E: the low bits of an int, the nearest float
+// (spec §4.4.1).
+template <class E>
+E item_of(const Slot *p_slots) {
+	if constexpr (std::is_integral_v<E>) {
+		return E(*p_slots);
+	} else if constexpr (std::is_floating_point_v<E>) {
+		return E(float_of(*p_slots));
+	} else {
+		return lent<E>(p_slots);
+	}
+}
+
+template <class A>
+using ItemOf = std::decay_t<decltype(std::declval<const A &>()[0])>;
+
+} // namespace
+
+int64_t rows::packed_size(const Type &, Packed a0) {
+	return visit(a0, [](const auto &p_array) { return int64_t(p_array.size()); });
+}
+
+void rows::packed_at(const Type &, Packed a0, int64_t a1, Slot *r0) {
+	visit(a0, [&](const auto &p_array) { lend(p_array[a1], r0); });
+}
+
+bool rows::packed_at_swap(const Type &, Packed a0, int64_t a1, const Slot *p_new, Slot *r_old) {
+	visit(a0, [&](auto &r_array) {
+		using E = ItemOf<std::decay_t<decltype(r_array)>>;
+		if constexpr (std::is_same_v<E, String>) {
+			// The two change places, each with its hold.
+			String &item = r_array[a1];
+			new (r_old) String(std::move(item));
+			item = p_new ? *Held<String>(p_new) : String();
+		} else {
+			lend(r_array[a1], r_old);
+			r_array[a1] = p_new ? item_of<E>(p_new) : E();
+		}
+	});
+	return true;
+}
+
+void rows::packed_new(const Type &P, Slot *r0) {
+	Variant made;
+	GDExtensionCallError error;
+	gdextension_interface::variant_construct(GDExtensionVariantType(P.engine), made._native_ptr(), nullptr, 0, &error);
+	into_slot(std::move(made), r0);
+}
+
+bool rows::packed_push(const Type &, Packed a0, Lent a1) {
+	return visit(a0, [&](auto &r_array) { return r_array.push_back(item_of<ItemOf<std::decay_t<decltype(r_array)>>>(a1.at)); });
+}
+
+int64_t rows::packed_insert(const Type &, Packed a0, int64_t a1, Lent a2) {
+	return visit(a0, [&](auto &r_array) { return int64_t(r_array.insert(a1, item_of<ItemOf<std::decay_t<decltype(r_array)>>>(a2.at))); });
+}
+
+void rows::packed_remove(const Type &, Packed a0, int64_t a1) {
+	visit(a0, [&](auto &r_array) { r_array.remove_at(a1); });
+}
+
+int64_t rows::packed_resize(const Type &, Packed a0, int64_t a1) {
+	return visit(a0, [&](auto &r_array) { return int64_t(r_array.resize(a1)); });
+}
+
+void rows::packed_copy(const Type &P, Packed a0, Slot *r0) {
+	const Variant::Type type = Variant::Type(P.engine);
+	share_packed(type, library::packed_at(type, a0.at), r0);
+}
+
+// Out of a constant or the key of a dictionary the item comes as an array of
+// its own, so that nobody changes what is frozen (spec §4.4.4 point 2).
+FaultKind rows::packed_item(const Type &P, List a0, int64_t a1, Slot *r0) {
+	const Array &array = a0.shared();
+	const Variant &item = *static_cast<const Variant *>(gdextension_interface::array_operator_index_const(&array, a1));
+	if (type_of(item) != Variant::Type(P.engine)) {
+		return FaultKind::ElementType;
+	}
+	if (array.is_read_only()) {
+		share_packed(type_of(item), inside(item), r0);
+	} else {
+		into_slot(Variant(item), r0);
+	}
+	return FaultKind::NONE;
+}
+
+} // namespace petrichor::library

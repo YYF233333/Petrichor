@@ -1,7 +1,12 @@
 #include "adapter/runtime.h"
 
+#include "adapter/crossing.h"
 #include "adapter/pet_script.h"
 #include "exec/sigma.h"
+#include "library/bind.h"
+#include "library/hold.h"
+#include "library/native.h"
+#include "library/value.h"
 #include "ops/ops.h"
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
@@ -10,6 +15,7 @@
 #include <godot_cpp/variant/callable_custom.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 
@@ -36,17 +42,8 @@ ValueKind kind_of(const exec::Image &p_image, k::TyId p_type) {
 	return p_image.kind(p_type, inner);
 }
 
-std::string name_of(const exec::Image &p_image, k::TyId p_type) {
-	const k::TyNode::Named *n = p_type < p_image.program().types.size() ? p_image.program().types[p_type].if_is<k::TyNode::Named>() : nullptr;
-	return n && n->args.empty() ? p_image.str(n->name) : std::string();
-}
-
 bool starts_with(const std::string &p_text, const char *p_prefix) {
 	return p_text.rfind(p_prefix, 0) == 0;
-}
-
-ValueKind kind_for(int64_t p_type) {
-	return p_type == Variant::INT ? ValueKind::INT : (p_type == Variant::BOOL ? ValueKind::BOOL : (p_type == Variant::OBJECT ? ValueKind::OBJECT : ValueKind::OTHER));
 }
 
 Object *object(Slot p_id) {
@@ -152,20 +149,42 @@ std::string utf8(const String &p_text) {
 	return p_text.utf8().get_data();
 }
 
-// A type of the engine's API as Σ spells it: int, bool or a class.
-std::optional<ops::EngineType> engine_type(const Dictionary &p_info) {
-	switch (int64_t(p_info.get("type", 0))) {
-		case Variant::INT:
-			return ops::EngineType{ "int", false };
-		case Variant::BOOL:
-			return ops::EngineType{ "bool", false };
-		case Variant::OBJECT: {
-			const String cls = p_info.get("class_name", String());
-			return ops::EngineType{ cls.is_empty() ? "Object" : utf8(cls), true };
+bool holds(Variant::Type p_type) {
+	for (const exec::width::EngineType &e : exec::width::ENGINE_TYPES) {
+		if (e.number == p_type) {
+			return e.held;
 		}
-		default:
-			return std::nullopt;
 	}
+	return false;
+}
+
+// An Object may be RefCounted, as CoreK.Program.classHolds has it.
+ops::EngineType object_type(const StringName &p_class) {
+	return { utf8(p_class), true, p_class == StringName("Object") || ClassDBSingleton::get_singleton()->is_parent_class(p_class, "RefCounted") };
+}
+
+// A type of the engine's API as Σ spells it, where its values cross.
+// The API lists a raw pointer as an int with a hint (core/variant/native_ptr.h:82;
+// 6b1d992). A program has none, and its ints are no addresses.
+bool is_pointer(const Dictionary &p_info) {
+	return int64_t(p_info.get("type", 0)) == Variant::INT && int64_t(p_info.get("hint", 0)) == PROPERTY_HINT_INT_IS_POINTER;
+}
+
+std::optional<ops::EngineType> engine_type(const Dictionary &p_info) {
+	const Crossing *c = is_pointer(p_info) ? nullptr : find_crossing(Variant::Type(int64_t(p_info.get("type", 0))));
+	if (!c) {
+		return std::nullopt;
+	}
+	if (c->text) {
+		return ops::EngineType{ c->text, false, holds(c->type) };
+	}
+	const String cls = p_info.get("class_name", String());
+	return object_type(cls.is_empty() ? String("Object") : cls);
+}
+
+// The API has the empty type for a method without a result, and for a Variant.
+bool gives_value(const Dictionary &p_result) {
+	return int64_t(p_result.get("type", 0)) != Variant::NIL || (int64_t(p_result.get("usage", 0)) & PROPERTY_USAGE_NIL_IS_VARIANT);
 }
 
 std::pair<StringName, StringName> split_member(std::string_view p_class_dot_member) {
@@ -195,7 +214,7 @@ Dictionary method_info(const StringName &p_class, const StringName &p_method) {
 // What this Godot's ClassDB says of its methods, signals and classes.
 class GodotFacts final : public exec::EngineFacts {
 public:
-	std::vector<std::string> method_lines(std::string_view p_class_dot_method) const override {
+	std::vector<std::string> method_lines(std::string_view p_class_dot_method, std::string &r_type) const override {
 		const auto [cls, method] = split_member(p_class_dot_method);
 		const Dictionary info = method_info(cls, method);
 		const int64_t flags = info.get("flags", 0);
@@ -204,30 +223,35 @@ public:
 		if (info.is_empty() || (flags & (GDEXTENSION_METHOD_FLAG_STATIC | GDEXTENSION_METHOD_FLAG_VARARG))) {
 			return {};
 		}
-		std::vector<ops::EngineType> operands{ { utf8(cls), true } };
+		const auto uncrossed = [&](const Dictionary &p_info) {
+			r_type = is_pointer(p_info) ? "pointer" : utf8(Variant::get_type_name(Variant::Type(int64_t(p_info.get("type", 0)))));
+			return std::vector<std::string>();
+		};
+		std::vector<ops::EngineType> operands{ object_type(cls) };
 		for (const Variant &arg : Array(info.get("args", Array()))) {
 			const std::optional<ops::EngineType> type = engine_type(arg);
 			if (!type) {
-				return {};
+				return uncrossed(arg);
 			}
 			operands.push_back(*type);
 		}
 		const Dictionary returned = info.get("return", Dictionary());
 		std::optional<ops::EngineType> result;
-		if (int64_t(returned.get("type", 0)) != Variant::NIL) {
+		if (gives_value(returned)) {
 			result = engine_type(returned);
 			if (!result) {
-				return {};
+				return uncrossed(returned);
 			}
-		} else if (int64_t(returned.get("usage", 0)) & PROPERTY_USAGE_NIL_IS_VARIANT) {
-			return {};
 		}
 		// Whether an object result is audited non-null is the compiler's
 		// (src/compiler/binding_metadata.txt), which this library lacks: the
 		// run time keeps either line, giving null as the line says.
-		std::vector<std::string> lines{ ops::engine_sigma_line(p_class_dot_method, operands, result, false) };
-		if (result && result->object) {
-			lines.push_back(ops::engine_sigma_line(p_class_dot_method, operands, result, true));
+		std::vector<std::string> lines;
+		for (const bool held_alone : { true, false }) {
+			lines.push_back(ops::engine_sigma_line(p_class_dot_method, operands, result, false, held_alone));
+			if (result && result->object) {
+				lines.push_back(ops::engine_sigma_line(p_class_dot_method, operands, result, true, held_alone));
+			}
 		}
 		return lines;
 	}
@@ -251,6 +275,8 @@ public:
 		ClassDBSingleton *db = ClassDBSingleton::get_singleton();
 		return db->class_exists(cls) && db->class_exists(base) && db->is_parent_class(cls, base);
 	}
+
+	bool binds(const std::string &p_name) const override { return library::has_row(p_name); }
 };
 
 } // namespace
@@ -261,9 +287,16 @@ bool Runtime::check_sigma(const exec::Image &p_image, std::string &r_error) {
 
 // Storage families -------------------------------------------------------------
 
-bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error) {
+bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, const Types &p_types, exec::StorageFns &r_fns, std::string &r_error) {
 	const k::Storage &st = p_image.program().storages[p_storage];
 	const std::string name = p_image.str(st.name);
+	if (library::has_row(name)) {
+		return library::bind_storage(p_image, p_storage, p_types, r_fns, r_error);
+	}
+	if (!p_types.empty()) {
+		r_error = "the run time has no storage family " + p_image.row_text(st.name, st.targs);
+		return false;
+	}
 	if (starts_with(name, "member.")) {
 		return bind_member(p_image, p_storage, r_fns, r_error);
 	}
@@ -300,20 +333,79 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, exec:
 	return false;
 }
 
+namespace {
+
+template <class T>
+void keep_text(const std::string &p_text, std::shared_ptr<const void> &r_kept, Slot &r_value) {
+	const auto text = std::make_shared<const T>(godot_string(p_text));
+	r_value = 0;
+	std::memcpy(&r_value, text.get(), sizeof(T));
+	r_kept = text;
+}
+
+} // namespace
+
+bool Runtime::make_text(exec::k::Lit::Kind p_kind, const std::string &p_text, std::shared_ptr<const void> &r_kept, Slot &r_value) {
+	if (p_kind == exec::k::Lit::STR) {
+		keep_text<String>(p_text, r_kept, r_value);
+	} else if (p_kind == exec::k::Lit::NAME) {
+		keep_text<StringName>(p_text, r_kept, r_value);
+	} else {
+		keep_text<NodePath>(p_text, r_kept, r_value);
+	}
+	return true;
+}
+
+bool Runtime::bind_prim(const exec::Image &p_image, uint32_t p_prim, const Types &p_types, exec::PrimFn &r_fn, std::string &r_error) {
+	return library::bind_prim(p_image, p_prim, p_types, r_fn, r_error);
+}
+
+exec::TypeRecords &Runtime::records() {
+	static struct : exec::TypeRecords {
+		void hold(exec::TypeRecord &r_type) override {
+			const library::Holding holding = library::holding_of(r_type);
+			r_type.copy = holding.copy;
+			r_type.drop = holding.drop;
+			if (r_type.kind == ValueKind::TASK) {
+				r_type.drop = [](const exec::TypeRecord &, Slot *p_task) { get().release(reinterpret_cast<TaskRecord *>(uintptr_t(*p_task))); };
+			}
+		}
+	} all;
+	return all;
+}
+
 // Requests -----------------------------------------------------------------------
 
 // Each row has the line that ops.txt makes for its name, which the loader
 // checked first (check_sigma): its name carries its static argument
 // (rt.fail.SlotEmpty for rt.fail[K]), and its replies come in the table's
 // order.
-bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const std::vector<k::TyId> &p_static, exec::RequestFn &r_fn, std::string &r_error) {
+bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const Types &p_types, exec::RequestFn &r_fn, std::string &r_error) {
 	const k::Request &r = p_image.program().requests[p_request];
 	const std::string name = p_image.str(r.name);
-	if (!p_static.empty()) {
-		r_error = "the run time's rows carry their static arguments in the name";
-		return false;
+	if (library::has_row(name)) {
+		return library::bind_request(p_image, p_request, p_types, r_fn, r_error);
 	}
 	std::lock_guard<std::mutex> lock(mutex);
+	if (!p_types.empty()) {
+		// object.new[C](Type[C]): an object with the binding of the program's
+		// own class C, whose members nothing has set yet.
+		const std::string cls = p_types[0]->text;
+		if (name != "object.new" || p_types.size() != 1) {
+			r_error = "the run time has no " + p_image.row_text(r.name, r.targs);
+			return false;
+		}
+		if (p_image.request_text(p_request) != "request object.new[" + cls + "](Type[" + cls + "]) yields { made(" + cls + ") failed(Fault) fault }") {
+			r_error = "the run time's line for object.new is another";
+			return false;
+		}
+		if (p_types[0]->kind != ValueKind::BINDING) {
+			r_error = "object.new makes objects of a script's class";
+			return false;
+		}
+		r_fn = { &Runtime::object_new, const_cast<exec::Image *>(&p_image) };
+		return true;
+	}
 	// rt.fail.K(Site) fails K { failed(Fault) fault }: raises the ProgramError
 	// K at the site.
 	if (r.fails) {
@@ -328,16 +420,23 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 		const Dictionary info = method_info(cls, method);
 		const GDExtensionMethodBindPtr bind = info.is_empty() ? nullptr : gdextension_interface::classdb_get_method_bind(cls._native_ptr(), method._native_ptr(), int64_t(info.get("hash", 0)));
 		const Dictionary result = info.get("return", Dictionary());
-		const ValueKind returned = kind_for(int64_t(result.get("type", 0)));
-		// A RefCounted result comes with a holding, which this run time does
-		// not take over yet.
-		if (!bind || r.params.size() > MAX_ENGINE_ARGS + 1 || (returned == ValueKind::OBJECT && ClassDBSingleton::get_singleton()->is_parent_class(StringName(result.get("class_name", String())), "RefCounted"))) {
+		const Crossing *returned = gives_value(result) ? find_crossing(Variant::Type(int64_t(result.get("type", 0)))) : nullptr;
+		if (!bind || r.params.size() > MAX_ENGINE_ARGS + 1) {
 			r_error = "this run time does not call the method";
 			return false;
 		}
-		EngineCall call{ bind, {}, returned, 0, r.replies.size() == 2 ? 1 : exec::NO_ANSWER };
+		// The engine gives a Ref of a RefCounted class, which has a hold, and the
+		// bare address of any other object (core/variant/method_ptrcall.h; 6b1d992).
+		// One seen as Object may be RefCounted, and the program holds it.
+		const bool counted = returned && returned->way == Crossing::OBJECT && ClassDBSingleton::get_singleton()->is_parent_class(StringName(result.get("class_name", String())), "RefCounted");
+		const bool hold = !counted && returned && returned->way == Crossing::OBJECT && p_image.record(r.replies[0].payload[0]).holds;
+		EngineCall call{ bind, {}, returned, 0, r.replies.size() == 2 ? 1 : exec::NO_ANSWER, hold };
 		for (size_t i = 1; i < r.params.size(); i++) {
-			call.args.push_back(kind_of(p_image, r.params[i]));
+			call.args.push_back(find_crossing(p_image.record(r.params[i])));
+			if (!call.args.back()) {
+				r_error = "a value of " + p_image.type_text(r.params[i]) + " does not cross to the engine";
+				return false;
+			}
 		}
 		engine_calls.push_back(call);
 		r_fn = { &Runtime::engine_call, &engine_calls.back() };
@@ -399,62 +498,61 @@ uint32_t Runtime::engine_call(exec::Thread &, void *p_context, const Slot *p_arg
 			r_payload[0] = make_fault("ObjectFreed");
 			return c.null;
 		}
-		if (c.result != ValueKind::OTHER) {
-			r_payload[0] = 0;
-		}
-		if (c.result == ValueKind::OBJECT) {
-			r_payload[1] = 0;
-		}
+		std::fill_n(r_payload, c.result ? c.result->width : 0, 0);
 		return c.ok;
 	}
-	int64_t ints[MAX_ENGINE_ARGS];
-	uint8_t bools[MAX_ENGINE_ARGS];
 	GDExtensionObjectPtr objects[MAX_ENGINE_ARGS];
 	GDExtensionConstTypePtr args[MAX_ENGINE_ARGS];
 	const Slot *at = p_args + exec::width::OBJECT; // After the receiver.
 	for (size_t i = 0; i < c.args.size(); i++) {
-		const Slot value = at[0];
-		at += c.args[i] == ValueKind::INT || c.args[i] == ValueKind::BOOL ? 1 : exec::width::OBJECT;
-		switch (c.args[i]) {
-			case ValueKind::INT:
-				ints[i] = int64_t(value);
-				args[i] = &ints[i];
-				break;
-			case ValueKind::BOOL:
-				bools[i] = value != 0;
-				args[i] = &bools[i];
-				break;
-			default:
-				objects[i] = value ? gdextension_interface::object_get_instance_from_id(value) : nullptr;
-				args[i] = &objects[i];
-				break;
+		args[i] = at;
+		if (c.args[i]->way == Crossing::PACKED) {
+			args[i] = library::packed_at(c.args[i]->type, at);
+		} else if (c.args[i]->way == Crossing::OBJECT) {
+			objects[i] = at[0] ? gdextension_interface::object_get_instance_from_id(at[0]) : nullptr;
+			args[i] = &objects[i];
+		}
+		at += c.args[i]->width;
+	}
+	// The engine assigns its result to a value that is there already.
+	Slot out[library::MAX_NATIVE_WIDTH] = {};
+	const library::Native *native = c.result ? &library::native(c.result->type) : nullptr;
+	if (native && native->empty) {
+		native->empty(out, nullptr);
+	}
+	gdextension_interface::object_method_bind_ptrcall(c.bind, self, args, out);
+	if (!c.result) {
+		return c.ok;
+	}
+	if (c.result->way == Crossing::IN_PLACE) {
+		std::copy_n(out, c.result->width, r_payload);
+	} else if (c.result->way == Crossing::PACKED) {
+		library::share_packed(c.result->type, out, r_payload);
+		native->destroy(out);
+	} else {
+		const GDExtensionObjectPtr returned = *reinterpret_cast<const GDExtensionObjectPtr *>(out);
+		if (!returned && c.null != exec::NO_ANSWER) {
+			r_payload[0] = make_fault("NullFromEngine");
+			return c.null;
+		}
+		r_payload[0] = returned ? gdextension_interface::object_get_instance_id(returned) : 0;
+		r_payload[1] = 0;
+		if (c.hold) {
+			library::hold_object(r_payload[0]);
 		}
 	}
-	union {
-		int64_t i;
-		uint8_t b;
-		GDExtensionObjectPtr o;
-	} result{};
-	gdextension_interface::object_method_bind_ptrcall(c.bind, self, args, &result);
-	switch (c.result) {
-		case ValueKind::INT:
-			r_payload[0] = Slot(result.i);
-			break;
-		case ValueKind::BOOL:
-			r_payload[0] = result.b != 0;
-			break;
-		case ValueKind::OBJECT:
-			if (!result.o && c.null != exec::NO_ANSWER) {
-				r_payload[0] = make_fault("NullFromEngine");
-				return c.null;
-			}
-			r_payload[0] = result.o ? gdextension_interface::object_get_instance_id(result.o) : 0;
-			r_payload[1] = 0;
-			break;
-		default:
-			break;
-	}
 	return c.ok;
+}
+
+uint32_t Runtime::object_new(exec::Thread &, void *p_image, const Slot *, Slot *r_payload) {
+	const PetInstance *instance = PetScript::make(static_cast<const exec::Image *>(p_image));
+	if (!instance) {
+		r_payload[0] = make_fault("NullFromEngine");
+		return 1;
+	}
+	r_payload[0] = instance->id;
+	r_payload[1] = instance->binding;
+	return 0;
 }
 
 // Tasks and waits ------------------------------------------------------------------
@@ -634,13 +732,13 @@ void Runtime::settle(const std::shared_ptr<TaskRecord> &p_task, exec::Outcome p_
 	}
 }
 
-// What a final exit hands to the finisher: each Task handle is released.
+// What a final exit hands to the finisher is let go, the last one first (spec
+// §4.2.1).
 void Runtime::finish(const exec::Image &p_image, const exec::Outcome &p_outcome) {
-	for (const auto &[type, slots] : p_outcome.hand) {
-		k::TyId inner = exec::NO_TYPE;
-		const ValueKind kind = p_image.kind(type, inner);
-		if (kind == ValueKind::TASK || (kind == ValueKind::EMPTY_PLUS && kind_of(p_image, inner) == ValueKind::TASK && slots[1])) {
-			release(reinterpret_cast<TaskRecord *>(uintptr_t(slots[0])));
+	for (auto at = p_outcome.hand.rbegin(); at != p_outcome.hand.rend(); ++at) {
+		if (const exec::TypeRecord &type = p_image.record(at->first); type.drop) {
+			std::vector<Slot> value = at->second;
+			type.drop(type, value.data());
 		}
 	}
 }
@@ -765,13 +863,22 @@ bool arguments(const exec::Image &p_image, uint32_t p_entry, const PetInstance &
 		r_error.expected = int32_t(params.size() - 2);
 		return false;
 	}
+	std::vector<size_t> starts;
 	for (int i = 0; i < p_count; i++) {
 		const k::TyId type = params[size_t(i) + 2].second;
+		starts.push_back(r_slots.size());
 		if (!Runtime::to_slots(p_image, type, *p_args[i], r_slots)) {
-			const ValueKind kind = kind_of(p_image, type);
+			const Crossing *c = find_crossing(p_image.record(type));
 			r_error.error = GDEXTENSION_CALL_ERROR_INVALID_ARGUMENT;
 			r_error.argument = i;
-			r_error.expected = kind == ValueKind::INT ? Variant::INT : (kind == ValueKind::BOOL ? Variant::BOOL : Variant::OBJECT);
+			r_error.expected = c ? c->type : Variant::NIL;
+			// The entry does not run, so nobody else lets the ones before it go.
+			for (int j = 0; j < i; j++) {
+				const exec::TypeRecord &before = p_image.record(params[size_t(j) + 2].second);
+				if (before.drop) {
+					before.drop(before, r_slots.data() + starts[size_t(j)]);
+				}
+			}
 			return false;
 		}
 	}
@@ -813,8 +920,13 @@ Variant Runtime::call(const exec::Image &p_image, uint32_t p_entry, const PetIns
 	}
 	const std::vector<k::TyId> &outputs = info.contract->outputs;
 	Variant result;
-	if (!outputs.empty() && !to_variant(p_image, outputs[0], out.values.data(), result)) {
-		report(p_image, fault("BindingTerminated"), info.name);
+	if (!outputs.empty()) {
+		if (!to_variant(p_image, outputs[0], out.values.data(), result)) {
+			report(p_image, fault("BindingTerminated"), info.name);
+		}
+		if (const exec::TypeRecord &given = p_image.record(outputs[0]); given.drop) {
+			given.drop(given, out.values.data());
+		}
 	}
 	return result;
 }
@@ -822,68 +934,22 @@ Variant Runtime::call(const exec::Image &p_image, uint32_t p_entry, const PetIns
 // Values ---------------------------------------------------------------------------
 
 bool Runtime::to_variant(const exec::Image &p_image, k::TyId p_type, const Slot *p_slots, Variant &r_value) {
-	switch (kind_of(p_image, p_type)) {
-		case ValueKind::INT:
-			r_value = int64_t(p_slots[0]);
-			return true;
-		case ValueKind::BOOL:
-			r_value = p_slots[0] != 0;
-			return true;
-		case ValueKind::OBJECT:
-			r_value = object(p_slots[0]);
-			return true;
-		case ValueKind::BINDING: {
-			// The object goes out only while the binding holds (spec §6.1.1).
-			const bool holds = !p_slots[0] || PetInstance::bound(p_slots[1]);
-			r_value = holds ? Variant(object(p_slots[0])) : Variant();
-			return holds;
-		}
-		default:
-			r_value = Variant();
-			return true;
+	const Crossing *c = find_crossing(p_image.record(p_type));
+	if (!c) {
+		r_value = Variant();
+		return true;
 	}
+	return c->give(p_image.record(p_type), p_slots, r_value);
 }
 
 bool Runtime::to_slots(const exec::Image &p_image, k::TyId p_type, const Variant &p_value, std::vector<Slot> &r_out) {
-	switch (kind_of(p_image, p_type)) {
-		case ValueKind::INT:
-			if (p_value.get_type() != Variant::INT) {
-				return false;
-			}
-			r_out.push_back(Slot(int64_t(p_value)));
-			return true;
-		case ValueKind::BOOL:
-			if (p_value.get_type() != Variant::BOOL) {
-				return false;
-			}
-			r_out.push_back(bool(p_value));
-			return true;
-		case ValueKind::OBJECT: {
-			// Of the declared class, which engine calls take as given.
-			Object *o = p_value.get_type() == Variant::OBJECT ? static_cast<Object *>(p_value) : nullptr;
-			const std::string cls = name_of(p_image, p_type);
-			if (!o || (!cls.empty() && !o->is_class(godot_string(cls)))) {
-				return false;
-			}
-			r_out.push_back(uint64_t(o->get_instance_id()));
-			r_out.push_back(0); // Read by no one (exec/widths.txt).
-			return true;
-		}
-		case ValueKind::BINDING: {
-			// A reference of a script's class takes the binding the object
-			// has now, which must be of that class (spec §6.1.1).
-			Object *o = p_value.get_type() == Variant::OBJECT ? static_cast<Object *>(p_value) : nullptr;
-			const PetInstance *instance = o ? PetInstance::of(o->get_instance_id()) : nullptr;
-			if (!instance || instance->script->cls != name_of(p_image, p_type)) {
-				return false;
-			}
-			r_out.push_back(instance->id);
-			r_out.push_back(instance->binding);
-			return true;
-		}
-		default:
-			return false;
+	const Crossing *c = find_crossing(p_image.record(p_type));
+	if (!c) {
+		return false;
 	}
+	const size_t at = r_out.size();
+	r_out.resize(at + p_image.width(p_type));
+	return c->receive(p_image.record(p_type), p_value, r_out.data() + at);
 }
 
 // A Fault is the row of ops::FAULTS and the site where it arose, in the image
@@ -905,8 +971,20 @@ std::string Runtime::fault_text(const exec::Image &p_image, Slot p_fault) {
 }
 
 void Runtime::report(const exec::Image &p_image, Slot p_fault, const std::string &p_entry) {
-	last_report = fault_text(p_image, p_fault) + " (" + p_entry + ")";
-	UtilityFunctions::push_error(godot_string(last_report));
+	const uint32_t site = uint32_t(p_fault);
+	const std::string text = fault_text(p_image, p_fault);
+	last_report = text + " (" + p_entry + ")";
+	const uint32_t line = site == NO_SITE ? 0 : p_image.line(site);
+	const std::string path = line ? utf8(PetScript::source_path(&p_image)) : "";
+	if (path.empty()) {
+		UtilityFunctions::push_error(godot_string(last_report));
+		return;
+	}
+	// As GDScript's errors: the engine shows the file and the line, and the
+	// editor goes there. The site names its function before the `#`.
+	const std::string &place = p_image.site(site);
+	const std::string what = text.substr(0, text.size() - place.size() - std::strlen(" at "));
+	gdextension_interface::print_script_error(what.c_str(), place.substr(0, place.rfind('#')).c_str(), path.c_str(), int32_t(line), true);
 }
 
 // Only a program that no checker admitted gets stuck (exec::Outcome::STUCK).

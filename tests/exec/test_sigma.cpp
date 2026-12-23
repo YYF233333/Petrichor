@@ -16,14 +16,26 @@ using namespace petrichor::exec;
 
 class Facts : public EngineFacts {
 public:
-	std::vector<std::string> method_lines(std::string_view p_name) const override {
-		const ops::EngineType node{ "Node", true }, tree{ "SceneTree", true }, object{ "Object", true }, integer{ "int", false }, boolean{ "bool", false };
+	std::vector<std::string> method_lines(std::string_view p_name, std::string &r_type) const override {
+		if (p_name == "GDExtensionManager.load_extension_from_function") {
+			r_type = "pointer";
+			return {};
+		}
+		const ops::EngineType node{ "Node", true }, tree{ "SceneTree", true }, object{ "Object", true }, integer{ "int", false }, boolean{ "bool", false }, real{ "float", false }, node_2d{ "Node2D", true }, timer{ "Timer", true }, vector2{ "Vector2", false };
 		const std::map<std::string, std::pair<std::vector<ops::EngineType>, std::optional<ops::EngineType>>> methods = {
 			{ "Node.get_tree", { { node }, tree } },
 			{ "Node.is_inside_tree", { { node }, boolean } },
 			{ "Node.queue_free", { { node }, std::nullopt } },
 			{ "SceneTree.get_frame", { { tree }, integer } },
 			{ "Object.notification", { { object, integer, boolean }, std::nullopt } },
+			{ "Node2D.set_rotation", { { node_2d, real }, std::nullopt } },
+			{ "Node2D.get_rotation", { { node_2d }, real } },
+			{ "Node2D.set_position", { { node_2d, vector2 }, std::nullopt } },
+			{ "Node2D.get_position", { { node_2d }, vector2 } },
+			{ "Timer.set_wait_time", { { timer, real }, std::nullopt } },
+			{ "Timer.get_wait_time", { { timer }, real } },
+			{ "Timer.set_one_shot", { { timer, boolean }, std::nullopt } },
+			{ "Timer.is_one_shot", { { timer }, boolean } },
 		};
 		const auto found = methods.find(std::string(p_name));
 		if (found == methods.end()) {
@@ -42,7 +54,7 @@ public:
 		return found == signals.end() ? std::nullopt : std::optional<std::string>(found->second);
 	}
 	bool derives(std::string_view p_class, std::string_view p_base) const override {
-		const std::map<std::string, std::string> parents = { { "MainLoop", "Object" }, { "SceneTree", "MainLoop" }, { "Node", "Object" }, { "RefCounted", "Object" }, { "Resource", "RefCounted" } };
+		const std::map<std::string, std::string> parents = { { "MainLoop", "Object" }, { "SceneTree", "MainLoop" }, { "Node", "Object" }, { "RefCounted", "Object" }, { "Resource", "RefCounted" }, { "Timer", "Node" }, { "CanvasItem", "Node" }, { "Node2D", "CanvasItem" } };
 		std::string at(p_class);
 		while (at != p_base) {
 			const auto parent = parents.find(at);
@@ -62,11 +74,11 @@ public:
 	bool check_sigma(const Image &p_image, std::string &r_error) override {
 		return exec::check_sigma(p_image, Facts(), r_error);
 	}
-	bool bind_storage(const Image &, uint32_t, StorageFns &r_fns, std::string &) override {
+	bool bind_storage(const Image &, uint32_t, const Types &, StorageFns &r_fns, std::string &) override {
 		r_fns = { [](Thread &, void *, const Slot *, Slot *) {}, [](Thread &, void *, const Slot *, Slot *) {}, [](Thread &, void *, const Slot *, const Slot *, Slot *) {}, nullptr };
 		return true;
 	}
-	bool bind_request(const Image &, uint32_t, const std::vector<k::TyId> &, RequestFn &r_fn, std::string &) override {
+	bool bind_request(const Image &, uint32_t, const Types &, RequestFn &r_fn, std::string &) override {
 		r_fn = { [](Thread &, void *, const Slot *, Slot *) { return 0u; }, nullptr };
 		return true;
 	}
@@ -91,7 +103,7 @@ LoadError load_fixture(const std::string &p_path) {
 TEST_CASE("The programs that run in Godot have the run time's Σ") {
 	// What the front end printed (tests/core-e/body-*.e as Lean lowers them),
 	// and the tests' own.
-	for (const char *path : { "exec/k/lowered/body-counter.k", "exec/k/lowered/body-s01-operators.k", "exec/k/lowered/body-s02-control.k", "exec/k/lowered/body-s03-members.k", "exec/k/lowered/body-s04-engine.k", "exec/k/lowered/body-s05-tasks.k", "exec/k/lowered/body-s06-names.k", "exec/k/lowered/body-s07-unicode.k", "exec/k/lowered/body-s08-flow.k", "exec/k/lowered/body-s09-no-extends.k", "exec/k/probe.k", "exec/k/peer.k", "exec/k/names.k", "exec/k/step1/int_loop.k", "exec/k/step1/int_loop_unchecked.k" }) {
+	for (const char *path : { "exec/k/lowered/body-counter.k", "exec/k/lowered/body-s01-operators.k", "exec/k/lowered/body-s02-control.k", "exec/k/lowered/body-s03-members.k", "exec/k/lowered/body-s04-engine.k", "exec/k/lowered/body-s05-tasks.k", "exec/k/lowered/body-s06-names.k", "exec/k/lowered/body-s07-unicode.k", "exec/k/lowered/body-s08-flow.k", "exec/k/lowered/body-s09-no-extends.k", "exec/k/probe.k", "exec/k/peer.k", "exec/k/names.k", "exec/k/engine-floats.k", "exec/k/step1/int_loop.k", "exec/k/step1/int_loop_unchecked.k" }) {
 		INFO(path);
 		CHECK(load_fixture(path).detail == "loaded");
 	}
@@ -107,12 +119,16 @@ TEST_CASE("A program whose Σ line differs from the run time's does not load") {
 	const LoadError name = load_fixture("exec/k/sigma/unknown-row.k");
 	CHECK(name.kind == LoadError::UNBOUND);
 	CHECK(name.detail == "Σ: storage rt.frame(): int ro: the run time has no rt.frame");
+	// A method that the engine has, with a type that has no row in
+	// src/adapter/crossing.cpp.
+	const LoadError uncrossed = load_fixture("exec/k/sigma/uncrossed.k");
+	CHECK(uncrossed.kind == LoadError::UNBOUND);
+	CHECK(uncrossed.detail == "Σ: request engine.call.GDExtensionManager.load_extension_from_function(GDExtensionManager, int, int) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(int) }: GDExtensionManager.load_extension_from_function takes or gives a pointer, which does not cross between the run time and the engine");
 }
 
 TEST_CASE("A form that the checker takes and the executor cannot run yet does not load") {
 	const std::pair<const char *, const char *> forms[] = {
-		{ "float", "f: x_0 has type float, which the executor has no form for" },
-		{ "text", "f: a request takes a type the executor has no form for" },
+		{ "text", "f: the host has no value for a text literal" },
 		// Core-K does not say who frees a value that contains itself.
 		{ "endless", "f: t_1 has type Link?, which the executor has no form for: Link contains itself" },
 	};

@@ -1,6 +1,8 @@
 #include "adapter/editor/script_header.h"
 
 #ifdef TOOLS_ENABLED
+#include "adapter/editor/project_files.h"
+#include "adapter/load.h"
 #include "adapter/text.h"
 #include "compiler/outline/outline.h"
 #include "compiler/syntax/parser.h"
@@ -10,6 +12,8 @@
 #include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
 
+#include <map>
+#include <mutex>
 #include <set>
 
 using namespace godot;
@@ -82,6 +86,75 @@ int32_t line_of_function(const String &p_source, const String &p_function) {
 		}
 	}
 	return -1;
+}
+
+namespace {
+
+// What a script extends, as the script writes it: a name, or the path of a file.
+struct Above {
+	FileStat stat;
+	String name;
+	String path;
+};
+
+Above above(const String &p_path) {
+	static std::mutex mutex;
+	static std::map<std::string, Above> known;
+	const std::lock_guard<std::mutex> lock(mutex);
+	Above &found = known[utf8_of(p_path)];
+	const FileStat now = file_stat(utf8_of(p_path)).value_or(FileStat());
+	if (found.stat != now) {
+		found = { now, "RefCounted", String() };
+		base::ProjectTables tables;
+		if (const auto text = base::SourceText::make(utf8_of(FileAccess::get_file_as_string(p_path)))) {
+			const auto file = syntax::parse(tables.paths.intern(utf8_of(p_path)), text);
+			const auto declarations = outline::build_outline(*file, tables);
+			const outline::BaseSyntax &written = declarations->file_class().base;
+			if (written.kind == outline::BaseSyntax::Kind::Names && !written.names.empty()) {
+				found.name = godot_string(tables.names.text(written.names[0]));
+			} else if (written.kind == outline::BaseSyntax::Kind::Path) {
+				found.name = String();
+				found.path = absolute(godot_string(written.path), p_path);
+			}
+		}
+	}
+	return found;
+}
+
+} // namespace
+
+bool inherits_script(const String &p_path, const Ref<Script> &p_other) {
+	const Array classes = ProjectSettings::get_singleton()->get_global_class_list();
+	std::set<String> seen;
+	for (String at = p_path; p_other.is_valid() && seen.insert(at).second;) {
+		if (at == p_other->get_path()) {
+			return true;
+		}
+		if (at.get_extension() != "pet") {
+			const Ref<Script> script = load_resource(at);
+			for (Ref<Script> next = script; next.is_valid(); next = next->get_base_script()) {
+				if (next == p_other) {
+					return true;
+				}
+			}
+			return script.is_null();
+		}
+		const Above next = above(at);
+		if (!next.name.is_empty() && ClassDBSingleton::get_singleton()->class_exists(next.name)) {
+			return false;
+		}
+		at = next.path;
+		for (const Variant &each : next.name.is_empty() ? Array() : classes) {
+			const Dictionary entry = each;
+			if (entry.get("class", String()) == Variant(next.name)) {
+				at = entry.get("path", String());
+			}
+		}
+		if (at.is_empty() || !FileAccess::file_exists(at)) {
+			return true;
+		}
+	}
+	return p_other.is_valid();
 }
 
 String native_base(const ScriptHeader &p_header) {

@@ -20,7 +20,7 @@ whose failure then is its own reason:
 namespace Check
 open Types CoreK Out
 open Syntax (Expr)
-open Front (DeclView Decl Item ConstVal ConstAns)
+open Front (DeclView Decl Item ConstVal ConstAns BodyId)
 
 /-! ## Where the code of a declaration stands -/
 
@@ -46,23 +46,58 @@ def hasSelf (v : DeclView) (d : DeclId) : Bool :=
 def Cx.of (v : DeclView) (N : Names) (piece : Piece) (d : DeclId) (Δ : Env) : Cx :=
   { N, here := Check.here v { piece, decl := d, self := hasSelf v d }, decl := N.own `decl d, view := selfOf v d, Δ }
 
+/-- What the entry of a body is called. An annotation has none. -/
+def entryOf (d : DeclId) : CoreK.Role → Lean.Name
+  | .func => Rows.key `func d
+  | .getter => Rows.key `getter d
+  | .setter => Rows.key `setter d
+  | .init => Rows.key `default d
+  | .default i => Rows.key (.num `given i) d
+  | .annotation _ => .anonymous
+
+/-- What a body mentions. -/
+def mentions : (r : CoreK.Role) → r.Tree → List Syntax.Mention
+  | .func, t | .getter, t => Syntax.Mention.block t []
+  | .setter, (ps, t) => Syntax.Mention.params ps (Syntax.Mention.block t [])
+  | .init, t | .default _, t => Syntax.Mention.expr t []
+  | .annotation _, _ => []
+
+/-- The parameters of the function `d` before the `n`-th, by its declaration. -/
+def inputsOf (d : DeclId) (block : UInt32) (ps : List Front.ParamDecl) : List Input :=
+  ps.zipIdx.map fun (p, i) => { name := p.name, node := block, type := typeAt i }
+where
+  typeAt (i : Nat) : Judge St View := do
+    match ← .item (.type d (.param i)) with
+    | some t => return t
+    | none => .stop (.item (.type d (.param i)))
+
+/-- The context of the body `t`. Its type and its code come from two walks, which start alike. -/
+def Cx.ofBody (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (Δ : Env) : Cx :=
+  { Cx.of v N (.body b) b.owner Δ with
+    live := !(b.role matches .default _) && !(v.decl? b.owner).any (·.params.any (·.optional))
+    entry := entryOf b.owner b.role, lambdas := fun _ => Syntax.Mention.lambdas (mentions b.role t) }
+
+/-- The parameters before the `i`-th, which its default can name (§2.2). It only borrows them. -/
+def Cx.earlier (c : Cx) (d : DeclId) (e : Decl) (i : Nat) : Step := .inputs c.N (inputsOf d 0 (e.params.take i)) (lent := true)
+
 /-- `m` on a new state, in the code of `d`, and what `k` then finds. A type parameter around it whose
 constraints have an error leaves nothing to say. -/
-def inside {α : Type} (v : DeclView) (N : Names) (piece : Piece) (d : DeclId) (m : Cx → Step) (k : Cx → Judge St α) :
+def inside {α : Type} (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (m : Cx → Step) (k : Cx → Judge St α) :
     Except Reason α × List Diag :=
-  match (scopeEnv (σ := Unit) d).run v () with
+  match (scopeEnv (σ := Unit) b.owner).run v () with
   | (.error r, ds) => (.error r, ds)
   | (.ok Δ, ds) =>
-    let c := Cx.of v N piece d Δ
+    let c := Cx.ofBody v N b t Δ
     let s := (m c).run v {}
     let (a, es) := (k c).run v s
     (a, ds ++ s.reports.reverse ++ es)
 
 /-! ## The answers -/
 
-/-- The type of the value `e`, which nothing around it says. -/
-def valueType (v : DeclView) (N : Names) (piece : Piece) (d : DeclId) (e : Expr) : Except Reason View × List Diag :=
-  inside v N piece d (fun c => c.valueFor e.id (pure none) (Walk.expr c e)) fun _ => look (.type e.id)
+/-- The type of the value `e`, which nothing around it says. `first` is what the code has before it. -/
+def valueType (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (e : Expr) (first : Cx → Step := fun _ => .stay) :
+    Except Reason View × List Diag :=
+  inside v N b t (fun c => (first c).seq (c.valueFor e.id (pure none) (Walk.expr c e))) fun _ => look (.type e.id)
 
 /-- The value of the constant `d`, or the number of the case `d`. -/
 def constantValue (v : DeclView) (N : Names) (d : DeclId) (e : Expr) : Except Reason ConstAns × List Diag :=
@@ -76,7 +111,7 @@ def constantValue (v : DeclView) (N : Names) (d : DeclId) (e : Expr) : Except Re
   match goal.run v {} with
   | (.error r, ds) => (.error r, ds)
   | (.ok t, _) =>
-    inside v N (.body ⟨d, .init⟩) d
+    inside v N ⟨d, .init⟩ e
       (fun c => (c.valueFor e.id (pure (some t)) (Walk.expr c e)).seq (.worth e.id (Constant.worth c e (some t)))) fun c => do
         -- Until each row is computed (`Front.Check.FoldRow`), nobody knows whether it is one.
         if (← look (.worth e.id)) matches .uncomputed .. then Check.unwritten "constants" (c.at_ e.id)
@@ -91,8 +126,9 @@ def constantValue (v : DeclView) (N : Names) (d : DeclId) (e : Expr) : Except Re
 
 /-- The items that rest on values. -/
 def valueItem (v : DeclView) (N : Names) : (i : Item) → i.Source → Option (Answer i)
-  | .type d (.param i), .inferred e => some (answerOf none some (valueType v N (.body ⟨d, .default i⟩) d e))
-  | .type d _, .inferred e => some (answerOf none some (valueType v N (.body ⟨d, .init⟩) d e))
+  | .type d (.param i), .inferred e =>
+    some (answerOf none some (valueType v N ⟨d, .default i⟩ e e fun c => match v.decl? d with | some x => c.earlier d x i | none => .stay))
+  | .type d _, .inferred e => some (answerOf none some (valueType v N ⟨d, .init⟩ e e))
   | .const d, some e => some (answerOf .failed id (constantValue v N d e))
   | _, _ => none
 

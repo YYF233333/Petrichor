@@ -1,4 +1,5 @@
 #include "exec/code.h"
+#include "exec/lines.h"
 #include "exec/print.h"
 #include "ops/prims.gen.h"
 
@@ -24,6 +25,7 @@ enum class Scalar : uint8_t {
 	NONE,
 	INT,
 	BOOL,
+	FLOAT,
 	CTX, // Only isRun takes one.
 };
 
@@ -32,19 +34,17 @@ struct PrimInfo {
 	Op op;
 	uint32_t arity;
 	Scalar result;
-	Scalar args[2];
-	Slot (*eval)(Slot, Slot); // Outside the code: a wake's check of the call key.
+	Scalar args[MAX_PRIM_ARITY];
+	Slot (*eval)(const Slot *p_args); // Outside the code: a wake's check of the call key.
 };
 
-#define PETRICHOR_EVAL_1(m_c) [](Slot a, Slot) { return Slot(m_c(a)); }
-#define PETRICHOR_EVAL_2(m_c) [](Slot a, Slot b) { return Slot(m_c(a, b)); }
 const PrimInfo PRIMS[] = {
-#define PETRICHOR_PRIM(m_name, m_c, m_arity, m_result, m_a0, m_a1) { #m_name, OP_PRIM_##m_name, m_arity, Scalar::m_result, { Scalar::m_a0, Scalar::m_a1 }, PETRICHOR_EVAL_##m_arity(m_c) },
+#define PETRICHOR_OPERAND(m_i) p_args[m_i]
+#define PETRICHOR_PRIM(m_name, m_c, m_arity, m_result, m_k0, m_k1, m_k2) { #m_name, OP_PRIM_##m_name, m_arity, Scalar::m_result, { Scalar::m_k0, Scalar::m_k1, Scalar::m_k2 }, [](const Slot *p_args) -> Slot { return PETRICHOR_CALL_##m_arity(m_c, m_result, PETRICHOR_OPERAND, m_k0, m_k1, m_k2); } },
 #include "exec/prims.gen.inc"
 #undef PETRICHOR_PRIM
+#undef PETRICHOR_OPERAND
 };
-#undef PETRICHOR_EVAL_1
-#undef PETRICHOR_EVAL_2
 
 // Keeps a frame of reasonable size.
 constexpr uint64_t MAX_FRAME = 1 << 20;
@@ -76,10 +76,12 @@ public:
 	LoadError &error;
 	const Program &p;
 	std::vector<Layout> layouts;
-	std::map<std::pair<uint32_t, std::vector<TyId>>, uint32_t> ask_sites;
 	std::unordered_map<std::string, uint64_t> site_index;
-	std::vector<bool> storage_used;
-	std::unordered_map<std::string, uint32_t> storage_index; // By name, which is unique in Σ③ while no row has type arguments (sigma_known).
+	std::map<std::pair<Lit::Kind, Str>, Slot> texts;
+	std::vector<bool> storage_used, request_used;
+	std::unordered_map<std::string, uint32_t> storage_index, prim_index; // By row_key.
+
+	Lines lines;
 
 	Loader(Image &p_image, Host &p_host, LoadError &r_error) :
 			image(p_image), host(p_host), error(r_error), p(p_image.source.program) {}
@@ -94,17 +96,61 @@ public:
 	// What of Σ this executor does not run yet (CoreK.Program.pending). An
 	// admitted program has none of it: the checker refuses it too.
 	bool sigma_known() {
-		const char *what = !p.units.empty() ? "rows of other units" : (!p.prims.empty() ? "listed primitives" : (!p.insts.empty() ? "calls at type arguments" : (!p.impls.empty() ? "calls through slots" : nullptr)));
-		for (const Storage &st : p.storages) {
-			what = !st.targs.empty() ? "storage families with type arguments" : (!st.wpres.empty() ? "preconditions of writing" : what);
-		}
+		const char *what = !p.units.empty() ? "rows of other units" : (!p.insts.empty() ? "calls at type arguments" : (!p.impls.empty() ? "calls through slots" : nullptr));
 		for (const Request &r : p.requests) {
-			what = !r.targs.empty() ? "requests with type arguments" : (r.enters ? "requests that name an entry" : what);
+			what = r.enters ? "requests that name an entry" : what;
 		}
 		for (const Contract &c : p.contracts) {
 			what = c.slot || !c.pres.empty() ? "slots" : what;
 		}
 		return !what || fail(LoadError::UNSUPPORTED, std::string("the program has ") + what);
+	}
+
+	// A row's name and type arguments, which together are its key.
+	std::string row_key(Str p_name, const std::vector<TyId> &p_types) const {
+		std::string key = s(p_name);
+		for (TyId t : p_types) {
+			key += "," + std::to_string(t);
+		}
+		return key;
+	}
+
+	// The records of a row's type arguments.
+	bool row_types(const std::string &p_line, const std::vector<TyId> &p_types, Host::Types &r_types) {
+		r_types.clear();
+		for (TyId t : p_types) {
+			if (image.width(t) == NO_FORM) {
+				return fail(LoadError::UNSUPPORTED, "Σ: " + p_line + ": it takes " + image.type_text(t) + no_form(t));
+			}
+			r_types.push_back(&image.record(t));
+		}
+		return true;
+	}
+
+	// Each primitive that the program lists is one that runs here: that of
+	// lean/Ops/Table.lean, with its types and its precondition, or the host's.
+	bool prims_known() {
+		image.prims.assign(p.prims.size(), {});
+		for (uint32_t i = 0; i < p.prims.size(); i++) {
+			const PrimDecl &q = p.prims[i];
+			prim_index.try_emplace(row_key(q.name, q.targs), i);
+			const std::string line = print_prim(image.source, i);
+			if (const ops::Prim *row = q.targs.empty() ? ops::find_prim(s(q.name)) : nullptr) {
+				if (line != row->line) {
+					return fail(LoadError::UNBOUND, "Σ: " + line + ": the run time's line is " + row->line);
+				}
+				continue;
+			}
+			Host::Types types;
+			std::string why;
+			if (!row_types(line, q.targs, types)) {
+				return false;
+			}
+			if (!host.bind_prim(image, i, types, image.prims[i], why)) {
+				return fail(LoadError::UNBOUND, "Σ: " + line + ": " + why);
+			}
+		}
+		return true;
 	}
 
 	// Types ------------------------------------------------------------
@@ -126,7 +172,18 @@ public:
 	}
 
 	Scalar scalar(TyId p_type) const {
-		return is_named(p_type, "int") ? Scalar::INT : (is_named(p_type, "bool") ? Scalar::BOOL : (is_named(p_type, "Ctx") ? Scalar::CTX : Scalar::NONE));
+		switch (image.record(p_type).kind) {
+			case ValueKind::INT:
+				return is_named(p_type, "int") ? Scalar::INT : Scalar::NONE;
+			case ValueKind::BOOL:
+				return Scalar::BOOL;
+			case ValueKind::FLOAT:
+				return Scalar::FLOAT;
+			case ValueKind::CTX:
+				return Scalar::CTX;
+			default:
+				return Scalar::NONE;
+		}
 	}
 
 	// Why the executor cannot run a value of the type.
@@ -186,13 +243,13 @@ public:
 		}
 		// Some(a) of a T? without a tag of its own is a's slots.
 		const Case *c = making(x);
-		return c && c->parts.size() == 1 && image.form(x.ty).cases.size() == 2 && !image.form(x.ty).tagged;
+		return c && c->parts.size() == 1 && image.record(x.ty).cases.size() == 2 && !image.record(x.ty).tagged;
 	}
 
 	// The part that `field.x[T]` reads, or null.
 	const Part *field(const Stmt::Pure &x) const {
 		const std::string &op = s(x.op.name);
-		const Form *of = op.rfind("field.", 0) == 0 && x.op.args.size() == 1 ? &image.form(x.op.args[0]) : nullptr;
+		const TypeRecord *of = op.rfind("field.", 0) == 0 && x.op.args.size() == 1 ? &image.record(x.op.args[0]) : nullptr;
 		if (of && of->width != NO_FORM && of->kind == ValueKind::TUPLE) {
 			for (const Part &part : of->cases[0].parts) {
 				if (op.compare(6, std::string::npos, part.name) == 0) {
@@ -207,7 +264,7 @@ public:
 	// of an Empty+A build, or null.
 	const Case *making(const Stmt::Pure &x) const {
 		const std::string &op = s(x.op.name);
-		const Form &f = image.form(x.ty);
+		const TypeRecord &f = image.record(x.ty);
 		if (f.width == NO_FORM) {
 			return nullptr;
 		}
@@ -474,14 +531,17 @@ public:
 		switch (p_edge.kind()) {
 			case Edge::CASE: {
 				const Edge::Case &c = p_edge.as<Edge::Case>();
-				for (const Case &of : image.form(atom_type(l, c.scrut)).cases) {
+				const TyId scrut = atom_type(l, c.scrut);
+				const std::vector<Case> &cases = image.record(scrut).cases;
+				for (size_t j = 0; j < cases.size(); j++) {
+					const Case &of = cases[j];
 					const Arm *arm = find_arm(c.arms, of.tag.c_str());
 					if (!arm) {
 						continue; // Refused where the case is emitted.
 					}
 					std::vector<std::pair<TyId, uint32_t>> payload;
-					for (const Part &part : of.parts) {
-						payload.push_back({ part.type, part.width });
+					for (size_t i = 0; i < of.parts.size(); i++) {
+						payload.push_back({ image.form(scrut).parts[j][i], of.parts[i].width });
 					}
 					if (!layout_binds(e, l, *arm, payload)) {
 						return false;
@@ -563,17 +623,32 @@ public:
 			case Lit::BOOL:
 				value = lit.as<Lit::Bool>().b;
 				break;
+			case Lit::FLOAT:
+				value = lit.as<Lit::Float>().bits;
+				break;
 			case Lit::LOC: {
 				const std::string text = print_loc(image.source, lit.as<Lit::Loc>().l);
 				auto [it, added] = site_index.try_emplace(text, image.sites.size());
 				if (added) {
 					image.sites.push_back(text);
+					image.site_lines.push_back(lines.line(image.source, lit.as<Lit::Loc>().l));
+				}
+				value = it->second;
+				break;
+			}
+			case Lit::STR:
+			case Lit::NAME:
+			case Lit::PATH: {
+				const Str text = lit.kind() == Lit::STR ? lit.as<Lit::Str>().text : (lit.kind() == Lit::NAME ? lit.as<Lit::Name>().text : lit.as<Lit::Path>().text);
+				auto [it, added] = texts.try_emplace({ lit.kind(), text }, 0);
+				if (added && !host.make_text(lit.kind(), s(text), image.texts.emplace_back(), it->second)) {
+					return fail(LoadError::UNSUPPORTED, s(e.name) + ": the host has no value for a text literal");
 				}
 				value = it->second;
 				break;
 			}
 			default:
-				return fail(LoadError::UNSUPPORTED, s(e.name) + ": a literal of a kind the executor has no form for");
+				return fail(LoadError::MALFORMED, s(e.name) + ": a literal that fits no type");
 		}
 		r_slot = literal(p_entry, value);
 		r_width = 1;
@@ -620,7 +695,7 @@ public:
 
 	// The parts and then the tag of a value that a statement makes.
 	bool make(const Entry &e, uint32_t p_entry, const Stmt::Pure &x, const Case &p_case) {
-		const Form &f = image.form(x.ty);
+		const TypeRecord &f = image.record(x.ty);
 		const uint32_t dst = layouts[p_entry].offset[x.dst];
 		std::vector<uint32_t> widths, ops;
 		for (const Part &part : p_case.parts) {
@@ -844,24 +919,24 @@ public:
 				if (const Case *c = making(x)) {
 					return make(e, p_entry, x, *c);
 				}
-				if (name == "make" || name.rfind("make.", 0) == 0 || name.rfind("field.", 0) == 0 || name == "borrow" || name == "view" || image.form(x.ty).kind == ValueKind::EMPTY_PLUS) {
+				if (name == "make" || name.rfind("make.", 0) == 0 || name.rfind("field.", 0) == 0 || name == "borrow" || name == "view" || image.record(x.ty).kind == ValueKind::EMPTY_PLUS) {
 					const TyId of = x.op.args.empty() ? x.ty : x.op.args[0];
 					return fail(LoadError::MALFORMED, s(e.name) + ": there is no " + name + " of " + image.type_text(of) + " on these operands");
 				}
-				if (!x.op.args.empty()) {
-					return fail(LoadError::UNSUPPORTED, s(e.name) + ": " + name + " with static arguments");
+				// type(): the record of the T of Type[T].
+				if (name == "type" && x.args.empty() && image.record(x.ty).kind == ValueKind::TYPE && image.record(x.ty).args[0]) {
+					emit({ OP_MOVE, l.offset[x.dst], literal(p_entry, Slot(uintptr_t(image.record(x.ty).args[0]))), width::TYPE });
+					return true;
 				}
-				std::vector<uint32_t> slots;
-				std::vector<Scalar> kinds;
+				Operands ops;
 				for (const Atom &a : x.args) {
 					uint32_t slot, w;
 					if (!atom(e, p_entry, a, slot, w)) {
 						return false;
 					}
-					slots.push_back(slot);
-					kinds.push_back(atom_scalar(l, a));
+					ops.add(slot, w, atom_scalar(l, a));
 				}
-				return primitive(e, name, l.offset[x.dst], scalar(x.ty), slots, kinds);
+				return primitive(e, x.op.name, x.op.args, l.offset[x.dst], l.width[x.dst], scalar(x.ty), ops);
 			}
 			case Stmt::LOAD:
 			case Stmt::SWAP: {
@@ -872,10 +947,10 @@ public:
 				if (op.ref >= p.storages.size()) {
 					return fail(LoadError::MALFORMED, s(e.name) + ": no storage family " + s(op.name));
 				}
-				if (!op.args.empty()) {
-					return fail(LoadError::UNSUPPORTED, s(e.name) + ": " + s(op.name) + " with static arguments");
-				}
 				const Storage &family = p.storages[op.ref];
+				if (op.args != family.targs) {
+					return fail(LoadError::MALFORMED, s(e.name) + ": " + s(op.name) + " on other types than its family's");
+				}
 				const uint32_t content = image.width(family.content);
 				if (content == NO_FORM) {
 					return fail(LoadError::UNSUPPORTED, s(family.name) + " holds a type the executor has no form for");
@@ -914,11 +989,68 @@ public:
 		if (!lit) {
 			return scalar(atom_type(l, a));
 		}
-		return lit->l.kind() == Lit::INT ? Scalar::INT : (lit->l.kind() == Lit::BOOL ? Scalar::BOOL : Scalar::NONE);
+		switch (lit->l.kind()) {
+			case Lit::INT:
+				return Scalar::INT;
+			case Lit::BOOL:
+				return Scalar::BOOL;
+			case Lit::FLOAT:
+				return Scalar::FLOAT;
+			default:
+				return Scalar::NONE;
+		}
 	}
 
-	// PRIM_x dst a0 [a1] on operands of the kinds that x takes.
-	bool primitive(const Entry &e, const std::string &p_name, uint32_t p_dst, Scalar p_result, const std::vector<uint32_t> &p_slots, const std::vector<Scalar> &p_kinds) {
+	struct Operands {
+		std::vector<uint32_t> slots, widths;
+		std::vector<Scalar> kinds;
+		void add(uint32_t p_slot, uint32_t p_width, Scalar p_kind) {
+			slots.push_back(p_slot);
+			widths.push_back(p_width);
+			kinds.push_back(p_kind);
+		}
+	};
+
+	// APPLY prim dst n slot*n, a primitive of the host's.
+	bool apply(const Entry &e, uint32_t p_prim, uint32_t p_dst, uint32_t p_width, const Operands &p_ops) {
+		const PrimDecl &q = p.prims[p_prim];
+		const std::string &name = s(q.name);
+		if (p_ops.slots.size() != q.params.size() || p_width != image.width(q.result)) {
+			return fail(LoadError::MALFORMED, s(e.name) + ": " + name + " takes other operands or gives another type");
+		}
+		if (q.params.size() > MAX_PRIM_ARGS) {
+			return fail(LoadError::UNSUPPORTED, s(e.name) + ": " + name + " takes more than " + std::to_string(MAX_PRIM_ARGS) + " operands");
+		}
+		for (size_t i = 0; i < p_ops.slots.size(); i++) {
+			if (!expect(e, p_ops.widths[i], image.width(q.params[i]), name.c_str())) {
+				return false;
+			}
+			if (p_ops.slots[i] < p_dst + p_width && p_dst < p_ops.slots[i] + p_ops.widths[i]) {
+				return fail(LoadError::MALFORMED, s(e.name) + ": " + name + " is given its own result");
+			}
+		}
+		emit({ OP_APPLY, p_prim, p_dst, uint32_t(p_ops.slots.size()) });
+		code.insert(code.end(), p_ops.slots.begin(), p_ops.slots.end());
+		return true;
+	}
+
+	// The program's row of the name and types whose function is the host's, or NO_SLOT.
+	uint32_t host_prim(Str p_name, const std::vector<TyId> &p_types) const {
+		const auto it = prim_index.find(row_key(p_name, p_types));
+		return it != prim_index.end() && image.prims[it->second].call ? it->second : NO_SLOT;
+	}
+
+	// PRIM_x dst a0 [a1 [a2]] on operands of the kinds that x takes, or the host's.
+	bool primitive(const Entry &e, Str p_op, const std::vector<TyId> &p_types, uint32_t p_dst, uint32_t p_width, Scalar p_result, const Operands &p_ops) {
+		if (const uint32_t row = host_prim(p_op, p_types); row != NO_SLOT) {
+			return apply(e, row, p_dst, p_width, p_ops);
+		}
+		if (!p_types.empty()) {
+			return fail(LoadError::UNBOUND, s(e.name) + ": no primitive " + image.row_text(p_op, p_types));
+		}
+		const std::string &p_name = s(p_op);
+		const std::vector<uint32_t> &p_slots = p_ops.slots;
+		const std::vector<Scalar> &p_kinds = p_ops.kinds;
 		// isRun(c), which Lean's Σ④ has for facts (CoreK.Prim.isRun) and the op
 		// table has not: the tag of the Ctx, 1 for run(t).
 		if (p_name == "isRun") {
@@ -978,7 +1110,7 @@ public:
 					kinds.push_back(kind);
 					continue;
 				}
-				const auto it = read->targs.empty() ? storage_index.find(s(read->s)) : storage_index.end();
+				const auto it = storage_index.find(row_key(read->s, read->targs));
 				const Storage *st = it == storage_index.end() ? nullptr : &p.storages[it->second];
 				if (!st || st->locators.size() != read->locs.size() || image.width(st->content) != 1) {
 					return fail(LoadError::UNSUPPORTED, "call direct: a precondition reads " + s(read->s) + ", which is no family of one-slot content on these locators");
@@ -1004,7 +1136,7 @@ public:
 				for (const PrimInfo &q : PRIMS) {
 					prim = name == q.name ? &q : prim;
 				}
-				if (!prim || prim->result != Scalar::BOOL || kinds.size() != prim->arity || kinds[0] != prim->args[0] || (prim->arity == 2 && kinds[1] != prim->args[1])) {
+				if (!prim || prim->result != Scalar::BOOL || kinds.size() != prim->arity || !std::equal(kinds.begin(), kinds.end(), prim->args)) {
 					return fail(LoadError::MALFORMED, "call direct: " + name + " is no check on these leaves");
 				}
 				out.prim = prim->eval;
@@ -1015,7 +1147,7 @@ public:
 	}
 
 	uint32_t read_family(const CArg::Read &p_read) const {
-		const auto it = p_read.targs.empty() ? storage_index.find(s(p_read.s)) : storage_index.end();
+		const auto it = storage_index.find(row_key(p_read.s, p_read.targs));
 		return it == storage_index.end() ? NO_SLOT : it->second;
 	}
 
@@ -1028,8 +1160,9 @@ public:
 		if (scalar(x.ty) != Scalar::BOOL) {
 			return fail(LoadError::MALFORMED, s(e.name) + ": a check gives a bool");
 		}
-		std::vector<uint32_t> slots, tags;
-		std::vector<Scalar> kinds;
+		const bool hosts = host_prim(x.f.pred, {}) != NO_SLOT;
+		Operands loaded;
+		std::vector<uint32_t> tags;
 		uint32_t at = l.reads;
 		for (const CArg &arg : x.f.args) {
 			switch (arg.kind()) {
@@ -1038,11 +1171,10 @@ public:
 					const Atom a = arg.kind() == CArg::VAR ? Atom{ Atom::Var{ arg.as<CArg::Var>().x } } : Atom{ Atom::Lit{ arg.as<CArg::Lit>().l } };
 					uint32_t slot, w;
 					const Scalar kind = atom_scalar(l, a);
-					if (!atom(e, p_entry, a, slot, w) || !expect(e, w, kind == Scalar::CTX ? width::CTX : 1, "an operand of a check")) {
+					if (!atom(e, p_entry, a, slot, w) || (!hosts && !expect(e, w, kind == Scalar::CTX ? width::CTX : 1, "an operand of a check"))) {
 						return false;
 					}
-					slots.push_back(slot);
-					kinds.push_back(kind);
+					loaded.add(slot, w, kind);
 					break;
 				}
 				case CArg::READ: {
@@ -1050,7 +1182,7 @@ public:
 					const uint32_t family = read_family(r);
 					const Storage &st = p.storages[family];
 					const uint32_t content = image.width(st.content);
-					if (content != 1) {
+					if (content != 1 && !hosts) {
 						return fail(LoadError::UNSUPPORTED, s(e.name) + ": a check reads " + s(st.name) + ", whose content is not one slot");
 					}
 					std::vector<uint32_t> ops;
@@ -1060,9 +1192,8 @@ public:
 					storage_used[family] = true;
 					emit({ OP_READ, family, at, uint32_t(r.locs.size()) });
 					code.insert(code.end(), ops.begin(), ops.end());
-					slots.push_back(at);
+					loaded.add(at, content, scalar(st.content));
 					tags.push_back(at + content);
-					kinds.push_back(scalar(st.content));
 					at += content + width::TAG;
 					break;
 				}
@@ -1070,11 +1201,11 @@ public:
 		}
 		const std::string &name = s(x.f.pred);
 		if (name.empty()) {
-			if (kinds.size() != 1 || kinds[0] != Scalar::BOOL) {
+			if (loaded.kinds.size() != 1 || loaded.kinds[0] != Scalar::BOOL) {
 				return fail(LoadError::MALFORMED, s(e.name) + ": a check without a primitive takes one bool");
 			}
-			emit({ OP_MOVE, l.offset[x.dst], slots[0], 1 });
-		} else if (!primitive(e, name, l.offset[x.dst], Scalar::BOOL, slots, kinds)) {
+			emit({ OP_MOVE, l.offset[x.dst], loaded.slots[0], 1 });
+		} else if (!primitive(e, x.f.pred, {}, l.offset[x.dst], l.width[x.dst], Scalar::BOOL, loaded)) {
 			return false;
 		}
 		if (!tags.empty()) {
@@ -1122,7 +1253,7 @@ public:
 				const TyId type = atom_type(layouts[p_entry], c.scrut);
 				const Atom::Lit *lit = c.scrut.if_is<Atom::Lit>();
 				static const std::vector<Case> BOOL = { { "false", 0, {} }, { "true", 1, {} } };
-				const std::vector<Case> &cases = lit && lit->l.kind() == Lit::BOOL ? BOOL : image.form(type).cases;
+				const std::vector<Case> &cases = lit && lit->l.kind() == Lit::BOOL ? BOOL : image.record(type).cases;
 				if (cases.empty()) {
 					return fail(LoadError::MALFORMED, s(e.name) + ": a case on " + (type == NO_TYPE ? "a literal" : image.type_text(type)));
 				}
@@ -1137,7 +1268,7 @@ public:
 				if (targets.size() == 1) {
 					return go(e, p_entry, *targets[0]);
 				}
-				return branch(e, p_entry, slot + (lit ? 0 : image.form(type).tag), cases, targets);
+				return branch(e, p_entry, slot + (lit ? 0 : image.record(type).tag), cases, targets);
 			}
 			case Edge::CALL: {
 				const Edge::Call &c = p_edge.as<Edge::Call>();
@@ -1192,10 +1323,10 @@ public:
 				if (!operands(e, p_entry, a.args, widths_of(r.params), "a request", ops)) {
 					return false;
 				}
-				uint32_t site;
-				if (!ask_site(a.op.ref, a.op.args, site)) {
-					return false;
+				if (a.op.args != r.targs) {
+					return fail(LoadError::MALFORMED, s(e.name) + ": " + s(a.op.name) + " on other types than its row's");
 				}
+				request_used[a.op.ref] = true;
 				uint32_t payload = 0;
 				for (const Reply &y : r.replies) {
 					uint32_t w = 0;
@@ -1204,7 +1335,7 @@ public:
 					}
 					payload = std::max(payload, w);
 				}
-				emit({ OP_ASK, site, payload, uint32_t(a.args.size()) });
+				emit({ OP_ASK, a.op.ref, payload, uint32_t(a.args.size()) });
 				code.insert(code.end(), ops.begin(), ops.end());
 				code.push_back(uint32_t(r.replies.size()));
 				const size_t offsets = code.size();
@@ -1260,25 +1391,6 @@ public:
 		return fail(LoadError::MALFORMED, s(e.name) + ": an edge of no known kind");
 	}
 
-	bool ask_site(uint32_t p_request, const std::vector<TyId> &p_static, uint32_t &r_site) {
-		auto [it, added] = ask_sites.try_emplace({ p_request, p_static }, uint32_t(image.asks.size()));
-		if (added) {
-			for (TyId t : p_static) {
-				if (t >= p.types.size()) {
-					return fail(LoadError::MALFORMED, "a static argument past the types");
-				}
-			}
-			RequestFn fn{};
-			std::string why;
-			if (!host.bind_request(image, p_request, p_static, fn, why)) {
-				return fail(LoadError::UNBOUND, image.request_text(p_request) + ": " + why);
-			}
-			image.asks.push_back(fn);
-		}
-		r_site = it->second;
-		return true;
-	}
-
 	bool emit_entry(uint32_t p_entry) {
 		const Entry &e = p.entries[p_entry];
 		EntryInfo &info = image.entries[p_entry];
@@ -1308,14 +1420,17 @@ public:
 		if (!sigma_known()) {
 			return false;
 		}
-		if (!make_forms(image.source, image.forms, foreign)) {
+		if (!make_forms(image.source, host.records(), image.forms, foreign)) {
 			return fail(LoadError::MALFORMED, foreign);
 		}
 		if (!host.check_sigma(image, foreign)) {
 			return fail(LoadError::UNBOUND, foreign);
 		}
+		if (!prims_known()) {
+			return false;
+		}
 		for (uint32_t i = 0; i < p.storages.size(); i++) {
-			storage_index.try_emplace(s(p.storages[i].name), i);
+			storage_index.try_emplace(row_key(p.storages[i].name, p.storages[i].targs), i);
 		}
 		image.entries.resize(p.entries.size());
 		layouts.resize(p.entries.size());
@@ -1325,6 +1440,7 @@ public:
 			}
 		}
 		storage_used.assign(p.storages.size(), false);
+		request_used.assign(p.requests.size(), false);
 		for (uint32_t i = 0; i < p.entries.size(); i++) {
 			if (!emit_entry(i)) {
 				return false;
@@ -1336,8 +1452,23 @@ public:
 		image.storages.resize(p.storages.size());
 		for (uint32_t i = 0; i < p.storages.size(); i++) {
 			std::string why;
-			if (storage_used[i] && !host.bind_storage(image, i, image.storages[i], why)) {
+			Host::Types types;
+			if (storage_used[i] && !row_types(image.storage_text(i), p.storages[i].targs, types)) {
+				return false;
+			}
+			if (storage_used[i] && !host.bind_storage(image, i, types, image.storages[i], why)) {
 				return fail(LoadError::UNBOUND, image.storage_text(i) + ": " + why);
+			}
+		}
+		image.asks.assign(p.requests.size(), {});
+		for (uint32_t i = 0; i < p.requests.size(); i++) {
+			std::string why;
+			Host::Types types;
+			if (request_used[i] && !row_types(image.request_text(i), p.requests[i].targs, types)) {
+				return false;
+			}
+			if (request_used[i] && !host.bind_request(image, i, types, image.asks[i], why)) {
+				return fail(LoadError::UNBOUND, image.request_text(i) + ": " + why);
 			}
 		}
 		return true;
@@ -1363,10 +1494,35 @@ const Form &Image::form(k::TyId p_type) const {
 	return p_type < forms.size() ? forms[p_type] : none;
 }
 
+const TypeRecord &Image::record(k::TyId p_type) const {
+	static const TypeRecord none;
+	const TypeRecord *r = form(p_type).record;
+	return r ? *r : none;
+}
+
 ValueKind Image::kind(k::TyId p_type, k::TyId &r_inner) const {
 	const Form &f = form(p_type);
 	r_inner = f.inner != NO_TYPE ? f.inner : r_inner;
-	return f.width == NO_FORM ? ValueKind::OTHER : f.kind;
+	return record(p_type).kind;
+}
+
+std::string Image::row_text(k::Str p_name, const std::vector<k::TyId> &p_types) const {
+	std::string text = str(p_name);
+	for (size_t i = 0; i < p_types.size(); i++) {
+		text += (i ? ", " : "[") + type_text(p_types[i]);
+	}
+	return p_types.empty() ? text : text + "]";
+}
+
+bool Host::bind_prim(const Image &p_image, uint32_t p_prim, const Types &, PrimFn &, std::string &r_error) {
+	const k::PrimDecl &q = p_image.program().prims[p_prim];
+	r_error = "the run time has no " + p_image.row_text(q.name, q.targs);
+	return false;
+}
+
+TypeRecords &Host::records() {
+	static TypeRecords plain;
+	return plain;
 }
 
 int32_t Image::find_entry(const std::string &p_name) const {
@@ -1378,7 +1534,7 @@ int32_t Image::find_entry(const std::string &p_name) const {
 	return -1;
 }
 
-std::shared_ptr<const Image> load(const uint8_t *p_data, size_t p_size, Host &p_host, bool p_require_admission, LoadError &r_error) {
+std::shared_ptr<const Image> load(const uint8_t *p_data, size_t p_size, Host &p_host, bool p_require_admission, LoadError &r_error, const std::vector<uint8_t> &p_lines) {
 	std::shared_ptr<Image> image = std::make_shared<Image>();
 	std::string why;
 	if (!k::decode(p_data, p_size, image->source, why)) {
@@ -1390,10 +1546,9 @@ std::shared_ptr<const Image> load(const uint8_t *p_data, size_t p_size, Host &p_
 		r_error = { LoadError::NOT_ADMITTED, "no checker of this build admitted the program" };
 		return nullptr;
 	}
-	if (!Loader(*image, p_host, r_error).run()) {
-		return nullptr;
-	}
-	return image;
+	Loader loader(*image, p_host, r_error);
+	loader.lines.read(p_lines.data(), p_lines.size(), h.body_hash); // Without it an error has no line.
+	return loader.run() ? image : nullptr;
 }
 
 } // namespace petrichor::exec

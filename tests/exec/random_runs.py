@@ -31,7 +31,7 @@ LEAN = os.path.join(ROOT, "lean", ".lake", "build", "bin")
 TESTS = os.path.join(ROOT, "tests", "compiler", "bin", "compiler_tests" + EXE)
 LIMIT = 300
 
-INT, BOOL, ITEM = ("int",), ("bool",), ("Item",)
+INT, BOOL, FLOAT, ITEM = ("int",), ("bool",), ("float",), ("Item",)
 
 
 class Var:
@@ -66,7 +66,7 @@ class Program:
         rng = self.rng
         self.decls["Side"] = ("enum", [("A", 0), ("B", 1), ("C", 2)][: rng.randint(1, 3)])
         self.decls["Far"] = ("enum", rng.sample([("P", -5), ("Q", 0), ("R", 3), ("S", 900), ("T", 2**62)], rng.randint(2, 5)))
-        self.pool = [INT, BOOL, ITEM, ("enum", "Side"), ("enum", "Far")]
+        self.pool = [INT, BOOL, FLOAT, ITEM, ("enum", "Side"), ("enum", "Far")]
         for i in range(rng.randint(2, 5)):
             if rng.random() < 0.5:
                 fields = [(f"f{k}", self.some_type()) for k in range(rng.randint(1, 4))]
@@ -237,6 +237,9 @@ class Program:
             if size > 0 and rng.random() < 0.6:
                 return self.op(rng.choice(("ltInt", "eqInt")), self.expr(INT, size - 1), self.expr(INT, size - 1))
             return rng.choice(("true", "false"))
+        if t == FLOAT:
+            # 0, -0, 1.5, the infinities and two NaNs. Core-E writes a float by its bits.
+            return rng.choice(("0x0000000000000000", "0x8000000000000000", "0x3ff8000000000000", "0x7ff0000000000000", "0xfff0000000000000", "0x7ff8000000000000", "0xfff8000000000123"))
         if t == ITEM:
             return self.ask(t, size)
         tag, parts = rng.choice(self.arms(t))

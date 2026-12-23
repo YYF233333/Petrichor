@@ -151,7 +151,8 @@ def fact : (f : Fact) → f.Ans
   | .hostClass (.engine m) =>
     let s := words.getD m.toNat ""
     if s == "Object" then some { base := none, depth := 0, create := none }
-    else (above.lookup s).map fun b => { base := some (engine b), depth := depth 9 s, create := none, singleton := s == "Input" }
+    else (above.lookup s).map fun b =>
+      { base := some (engine b), depth := depth 9 s, singleton := s == "Input", create := if s == "Label" then some { params := [], result := eng s } else none }
   | .hostMember (.cls (.engine c)) n => memberAt 9 (words.getD c.toNat "") n
   | .hostMember (.builtin .string) n =>
     if n = w "split" then
@@ -356,7 +357,32 @@ def other := nm 1 "other"
 #guard [("a/b.pet", "c.png"), ("a/b.pet", "../c/./d.png"), ("a/b.pet", "res://x//y.png"), ("a/b.pet", "uid://abc")].map
     (fun (a, b) => Check.Engine.absolute ("res://" ++ a) b) = ["res://a/c.png", "res://c/d.png", "res://x/y.png", "uid://abc"]
 
+/-! ## Members that are set by name on a new object (§5.1.2 point 2) -/
+
+/-- `x = e`, where the name stands at `n`. -/
+def set (n : Nat) (x : String) (e : Expr) : Arg := .named (l n) { name := w x, token := 0 } e
+def new (c : String) (as : List Arg) : Expr := .postfix (l 0) (nm 1 c) [dot 2 "new", .call (l 9) as]
+def instance_ (file : String) (as : List Arg) : Expr :=
+  .postfix (l 0) (nm 1 "preload") [call 9 (path file), dot 11 "instantiate", .call (l 12) as]
+def three := int 31 3
+
+#guard go (instance_ "a.tscn" [set 30 "foe" (nm 31 "foe")]) = .a main
+#guard go (instance_ "a.tscn" [.value (int 40), set 30 "foe" (nm 31 "foe"), set 32 "other" (.self (l 33))]) = .a main
+#guard go (new "Main" [set 30 "other" (nm 31 "other"), set 32 "name" (nm 33 "nowhere")]) = .err [("undeclared", 33)]
+#guard go (new "Main" [set 30 "other" (nm 31 "other")]) = .a main
+#guard go (new "Label" [set 30 "text" (text 31 "a")]) = .a (eng "Label")
+#guard go (instance_ "../dark.tscn" [set 30 "name" (text 31 "a")]) = .a node
+#guard go (instance_ "a.tscn" [set 30 "foe" three]) = .err [("mismatch", 31)]
+#guard go (instance_ "../dark.tscn" [set 30 "foe" (nm 31 "foe")]) = .err [("no_member", 30)]
+#guard go (new "Main" [set 30 "nowhere" three]) = .err [("no_member", 30)]
+#guard go (new "Main" [set 30 "f" three]) = .err [("not_writable", 30)]
+#guard go (new "Main" [set 30 "other" (nm 31 "other"), set 32 "other" (nm 33 "other")]) = .err [("duplicate", 32)]
+#guard go (.postfix (l 0) foe [dot 2 "duplicate", .call (l 9) [set 30 "other" (nm 31 "other")]]) = .err [("named_arg", 30)]
+
 /-! ## The engine's own members (§6.2) -/
+
+-- What a condition is worth as a constant is asked too, and a call on `self` is worth nothing.
+#guard go (.ternary (l 0) [(int 1, .binary (l 2) (.postfix (l 3) (nm 4 "get_node") [call 5 (path "Head"), dot 6 "name"]) [(.equal, text 7 "a")])] (int 8)) = .a intT
 
 #guard go (.postfix (l 0) foe [dot 2 "name"]) = .a (.builtin .stringName)
 #guard go (.postfix (l 0) (nm 1 "label") [dot 2 "text"]) = .a strT

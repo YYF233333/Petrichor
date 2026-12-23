@@ -1,6 +1,7 @@
 #pragma once
 
 #include "exec/exec.h"
+#include "ops/ops.h"
 
 #include <cstdint>
 
@@ -29,7 +30,7 @@
 //   CALL     entry ok fault stop n (src dst width)*n
 //            ok, fault and stop are offsets from the CALL to its arms, or 0:
 //            a stop that meets 0 leaves the run STUCK
-//   ASK      site payload n (slot width)*n m arm_offset*m
+//   ASK      request payload n (slot width)*n m arm_offset*m
 //            one arm per reply of Σ⑤; payload: the slots of the largest reply
 //            arm: pc k (dst width)*k
 //   PARK     ticket resume_pc resume_bind width stop_pc stop_bind type deep_pc
@@ -39,6 +40,7 @@
 //   END_FAULT src h slot*h
 //   END_STOP src h slot*h
 //   PRIM_x   dst a0 [a1]
+//   APPLY    prim dst n slot*n             a primitive of the host's, on the addresses of the slots
 
 namespace petrichor::exec {
 
@@ -62,6 +64,7 @@ enum Op : uint32_t {
 	OP_END_OK,
 	OP_END_FAULT,
 	OP_END_STOP,
+	OP_APPLY,
 #define PETRICHOR_PRIM(m_name, ...) OP_PRIM_##m_name,
 #include "exec/prims.gen.inc"
 #undef PETRICHOR_PRIM
@@ -69,6 +72,21 @@ enum Op : uint32_t {
 };
 
 constexpr uint32_t NO_SLOT = 0xFFFFFFFF;
+constexpr uint32_t MAX_PRIM_ARGS = 16; // Of a primitive of the host's.
+
+// A slot as an argument of a primitive's C function, and its result as a slot,
+// by the kinds of exec/prims.gen.inc.
+#define PETRICHOR_FROM_INT(m_slot) (m_slot)
+#define PETRICHOR_FROM_BOOL(m_slot) (m_slot)
+#define PETRICHOR_FROM_FLOAT(m_slot) ops::float_of(m_slot)
+#define PETRICHOR_TO_INT(m_value) Slot(m_value)
+#define PETRICHOR_TO_BOOL(m_value) Slot(m_value)
+#define PETRICHOR_TO_FLOAT(m_value) ops::bits_of(m_value)
+// m_at(i) is the slot of operand i.
+#define PETRICHOR_CALL_1(m_c, m_result, m_at, m_k0, m_k1, m_k2) PETRICHOR_TO_##m_result(m_c(PETRICHOR_FROM_##m_k0(m_at(0))))
+#define PETRICHOR_CALL_2(m_c, m_result, m_at, m_k0, m_k1, m_k2) PETRICHOR_TO_##m_result(m_c(PETRICHOR_FROM_##m_k0(m_at(0)), PETRICHOR_FROM_##m_k1(m_at(1))))
+#define PETRICHOR_CALL_3(m_c, m_result, m_at, m_k0, m_k1, m_k2) PETRICHOR_TO_##m_result(m_c(PETRICHOR_FROM_##m_k0(m_at(0)), PETRICHOR_FROM_##m_k1(m_at(1)), PETRICHOR_FROM_##m_k2(m_at(2))))
+constexpr uint32_t MAX_PRIM_ARITY = 3;
 
 // An activation record: the header of a frame, its slots right after it.
 struct alignas(8) Frame {

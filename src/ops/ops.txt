@@ -12,18 +12,8 @@
 # One row per line; `#` not followed by a digit starts a comment. Types are
 # written as the spec writes them. In a term, `#i` is the row's operand i,
 # `name(...)` applies a primitive and `@name(...)` loads a storage family.
-# `pre TERM else FAULT`: the lowering checks the bool TERM before the action
+# `pre TERM else FAULT`, a kind of src/ops/methods.txt: the lowering checks the bool TERM before the action
 # and asks rt.fail[FAULT] at the use's @loc where it is false.
-
-## Fault kinds (§4.1.3): fault NAME SPEC
-fault IntDivByZero      §4.4.1
-fault BindingTerminated §4.2.2 第 2 点
-fault ObjectFreed       §6.1.1
-fault NullFromEngine    §6.2 第 2 点
-fault SlotEmpty         §5.1.1
-fault CallDepth         §4.1.3 第 2 点
-fault TaskNotOwner      §5.3.1
-fault SignalSourceGone  §5.3.4 第 2 点
 
 ## Source operators (§3.5.1): op SYMBOL(OPERANDS) -> RESULT = TERM
 # The operands are evaluated, left to right, before the term (§8.2.1). The
