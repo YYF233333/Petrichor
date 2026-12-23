@@ -196,7 +196,7 @@ clause "1.3.2c" "096dcc880d35"
 clause "1.3.2d" "971135fcfd7a"
 | "| 浮点字面量" : fact Floats
 | "`_` 的写法" : fact Floats UnderscoreLast NumbersRefused
-| "按最近可表示值" : contradicts "4.231: Godot does not give the nearest number (FloatNearest). `5e-324` is 0 there and the smallest float here"
+| "按最近可表示值" : choice nearest_number
 | "上溢得" : fact FloatOver
 
 clause "1.3.2e" "cf9c20779054"

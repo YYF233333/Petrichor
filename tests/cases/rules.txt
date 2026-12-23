@@ -84,7 +84,7 @@
 1.4.1.5c 1b82e6976b16 基类的类型实参写在路径后，如  extends Pool[Bullet] 。路径字符串后面可以接内部类的名字，写法与类型 | worked out anew in inner-base
 1.4.2 84bac4ebcfe4 语句与表达式    ebnf stmt = stmt_line   { annotation } warning_ran | worked out anew in branches.pet and refused.pet; the others have no `match`
 1.4.2a b44992fd7d05 原子项  ：字面量、标识符、 self 、括号表达式  (expr) 、节点路径字面式、数组字面量  [e, ...]
-1.4.2b 1edd3f099e4d 字典字面量  ：支持冒号风格  {k: v, ...}  或 Lua 风格  {id = v, ...} 。Lua 风格 | of which type the key is, says 3.2.1 now; the cases read an entry by its text
+1.4.2b 1edd3f099e4d 字典字面量  ：支持冒号风格  {k: v, ...}  或 Lua 风格  {id = v, ...} 。Lua 风格 | only which type the key has moved to 3.2.1; the inferred one in lines.pet is still String
 1.4.2c 09ecbe287413 节点路径表达式  ： $  后接可选  /  与一个或多个以  /  分隔的路径段；每段可为标识符（含关键字）或字符串字
 1.4.2d b0605883b696 可调用的写法  ： (...)  只能跟在名字、成员  .m 、类型实参  [...] ，或括号括起来的这几种写法之后， | names the second exception, which the case for 1.6.4 in expressions.pet shows
 1.4.2e 59a4024e4f7f 调用实参  ： ([arg {"," arg} [","]]) ，其中  arg = [id "="] expr 。所有

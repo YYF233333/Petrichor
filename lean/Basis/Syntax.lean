@@ -1,5 +1,6 @@
 import Basis.EngineLexical
 import Basis.Ranks
+import Grammar.Words
 
 /-! Choices of 01: where the language takes another way than Godot, or one of several. -/
 
@@ -27,6 +28,38 @@ def minus_power : Choice MinusPower Int BlankIsOperator where
   source m := s!"func f() -> int: return -{if m.touches then "" else " "}{m.a} ** {m.b}"
   example_ := ⟨true, 2, 2⟩
   apart := by decide
+
+/-! ## A number with a fraction -/
+
+/-- `digits * 10 ^ ten`, as `0.1` is 1 and -1. -/
+structure Fraction where
+  digits : Nat
+  ten : Int
+
+/-- A whole number to 53 bits, of two that are as near the even one. -/
+def to53 (n : Nat) : Nat :=
+  let unit := 2 ^ (n.log2 - 52)
+  let whole := n / unit
+  let rest := 2 * (n % unit)
+  (if rest > unit ∨ (rest = unit ∧ whole % 2 = 1) then whole + 1 else whole) * unit
+
+/-- Up to 15 digits and a power of ten that is exact itself, Godot gives the nearest number, too. -/
+def NearestWhereShort (rule : Fraction → UInt64) : Prop :=
+  ∀ x, x.digits < 2 ^ 53 → x.ten.natAbs ≤ 22 → rule x = Grammar.nearest x.digits x.ten
+
+/-- 01 §1.3.2: the binary64 that is nearest to what is written. The other one rounds the digits first and the result again, which is
+the first of the steps in which Godot goes wrong (String::to_float, core/string/ustring.cpp); its powers of ten are rounded as well. -/
+def nearest_number : Choice Fraction UInt64 NearestWhereShort where
+  what := "A number with a fraction is the nearest one that a float can be. Godot reads numbers of up to 12 digits without an exponent so, and others in steps that each round. Of 5,000 random ones each, 1,344 with 17 digits and 474 with an exponent up to 30 came out next to the nearest one, and 2,684 with an exponent of 100 and more, of which 328 further off or as 0. Here one written number has one meaning, whatever steps read it."
+  reopen := "a project that is taken over depends on what Godot makes of such a number"
+  taken x := Grammar.nearest x.digits x.ten
+  other x := if x.digits < 2 ^ 53 then Grammar.nearest x.digits x.ten else Grammar.nearest (to53 x.digits) x.ten
+  taken_meets _ _ _ := rfl
+  other_meets x h _ := by simp [h]
+  source x := s!"func f() -> float: return {x.digits}e{x.ten}"
+  -- 9007199254740993.0, which Godot takes for another number than 9007199254740992.0 (FloatNearest).
+  example_ := ⟨90071992547409930, -1⟩
+  apart := by decide +kernel
 
 /-! ## An `else` that two could take -/
 
