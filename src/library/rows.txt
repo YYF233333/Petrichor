@@ -53,6 +53,9 @@ rt.fail_with.K src/adapter
 engine.call.Class.method src/adapter
 autoload.Name src/adapter
 engine.singleton.Name src/adapter
+engine.new.Node src/adapter
+engine.try.Class.method src/adapter
+engine.free src/adapter
 task.start.script.C.func.f src/adapter
 task.wait src/adapter
 task.detach src/adapter
@@ -91,9 +94,6 @@ task.delay
 task.all
 task.any
 rt.ensure_class
-engine.new.Node
-engine.try.Class.method
-engine.free
 resource.preloaded
 resource.load
 scene.instantiate

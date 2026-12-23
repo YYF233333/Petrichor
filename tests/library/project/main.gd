@@ -30,12 +30,9 @@ func ask(name: String, types: Array, args: Array):
 		called += "__set"
 	if not rows.has_method(called):
 		return NOT_YET if name in NEVER_EMPTY else "no method " + called
-	var before := PetExecTest.last_report()
 	var got = rows.callv(called, args)
-	var report := PetExecTest.last_report()
-	if report != before or (got == null and report.ends_with("." + called + ")")):
-		return report.get_slice(": ", 1).get_slice(" ", 0)
-	return [got]
+	var report := PetExecTest.take_report()
+	return report.get_slice(": ", 1).get_slice(" ", 0) if report else [got]
 
 func expect(got, want, what: String) -> void:
 	if typeof(got) != typeof(want) or var_to_str(got) != var_to_str(want):
@@ -260,6 +257,9 @@ func _initialize() -> void:
 	rows = null
 	expect(PetExecTest.finds_binding(0), false, "the handle 0 after a binding has ended")
 	print("%d asked, %d wrong" % [count, wrong])
+	var calls = load("res://calls_test.gd").new()
+	calls.run(self)
+	wrong += calls.wrong + int(not calls.done)
 	wrong += load("res://engine_test.gd").new().run()
 	done = true
 	quit(wrong)

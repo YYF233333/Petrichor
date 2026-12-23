@@ -77,7 +77,7 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		Variant &value = *reinterpret_cast<Variant *>(r_value);
 		value = Variant();
 		if (cell[m->width] && !Runtime::to_variant(*instance->script->image, m->content, cell, value)) {
-			Runtime::get().report(*instance->script->image, Runtime::fault("BindingTerminated"), "member " + std::string(String(m->name).utf8().get_data()));
+			Runtime::get().report(*instance->script->image, Runtime::fault(Runtime::gone(*instance->script->image, m->content)), "member " + std::string(String(m->name).utf8().get_data()));
 		}
 		return true;
 	};

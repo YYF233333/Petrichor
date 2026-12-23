@@ -147,11 +147,11 @@ class Program:
                     new = f"a{len(given)}"
                     self.method(name + "__set", given + [content], None, f"scope s {{\n        let (old) = op[swapIn {head}]({operands}, {new}) @m#func_1 in\n        values()\n    }}")
 
-    def text(self):
+    def text(self, types=("type Object = class", "type RefCounted = class extends Object", "type Node = class extends Object")):
         order = {"prim": 0, "storage": 1, "request": 2, "contract": 3}
         lines = sorted(self.lines.values(), key=lambda l: order[l.split()[0]])
         first = [l for l in lines if not l.startswith("contract")]
-        head = ["type Object = class", "type RefCounted = class extends Object", "type Node = class extends Object", f"type {CLASS} = class extends RefCounted bound", f"type {MODE} = enum {{ ON = 1, OFF = 2 }}"]
+        head = [*types, f"type {CLASS} = class extends RefCounted bound", f"type {MODE} = enum {{ ON = 1, OFF = 2 }}"]
         return "\n".join(head + first + [l for l in lines if l.startswith("contract")]) + "\n\n" + "\n".join(self.bodies)
 
 

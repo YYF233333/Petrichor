@@ -188,6 +188,13 @@ struct Frame;
 class Thread {
 public:
 	int64_t depth = 0;
+	// The objects that calls between the host and a program borrow as their
+	// receivers now, the innermost first. The host keeps the list.
+	struct Lent {
+		uint64_t object;
+		const Lent *outer;
+	};
+	const Lent *lent = nullptr;
 
 	// The area's top, which `release` returns to after `push`es above it.
 	struct Mark {

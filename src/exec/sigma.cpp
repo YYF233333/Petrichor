@@ -107,26 +107,58 @@ struct Checker {
 		return !*p_row.variables && (argument.empty() || argument == "K");
 	}
 
+	// A call of an engine method. Some facts are the compiler's alone
+	// (src/compiler/binding_metadata.txt): which object can be missing, among
+	// the arguments and as the result, and which int is narrower than 64 bits.
+	// The program's word is taken for these. They say what it checks before
+	// the call, and the run time passes null either way.
+	bool method(const k::Request &p_request, std::string_view p_name, const std::string &p_line) {
+		std::string type;
+		std::optional<EngineFacts::Method> found = engine.method(p_name, type);
+		if (!found) {
+			const std::string name(p_name);
+			return fail(p_line, type.empty() ? "this engine has no method " + name + " that the run time calls" : name + " takes or gives a " + type + ", which does not cross between the run time and the engine");
+		}
+		std::vector<ops::EngineType> &operands = found->operands;
+		for (size_t i = 0; i < operands.size() && i < p_request.params.size(); i++) {
+			operands[i].null = operands[i].object && image.type_text(p_request.params[i]) == operands[i].text + "?";
+		}
+		for (const k::Pre &pre : p_request.pres) {
+			if (image.str(pre.check) != "fitsInt" || pre.args.size() != 3) {
+				continue;
+			}
+			const auto arg = [&](size_t p_index) {
+				const k::PLeaf::Val *value = pre.args[p_index].if_is<k::PLeaf::Val>();
+				return value ? &value->a : nullptr;
+			};
+			const auto number = [&](size_t p_index) -> std::optional<int64_t> {
+				const k::PArg::Lit *lit = arg(p_index) ? arg(p_index)->if_is<k::PArg::Lit>() : nullptr;
+				return lit && lit->l.kind() == k::Lit::INT ? std::optional<int64_t>(lit->l.as<k::Lit::Int>().v) : std::nullopt;
+			};
+			const k::PArg::Arg *of = arg(0) ? arg(0)->if_is<k::PArg::Arg>() : nullptr;
+			if (of && of->i < operands.size() && operands[of->i].text == "int" && number(1) && number(2)) {
+				operands[of->i].range = { *number(1), *number(2) };
+			}
+		}
+		const bool null_fault = p_request.replies.size() > 1;
+		std::string expected;
+		for (const bool held_alone : { false, true }) {
+			expected = ops::engine_sigma_line(p_name, operands, found->result, null_fault, held_alone);
+			if (expected == p_line) {
+				return true;
+			}
+		}
+		return fail(p_line, "the run time's line is " + expected);
+	}
+
 	// The program's row named `p_name` against the run time's line for it.
-	bool row(SigmaRow::Table p_table, const std::string &p_name, const std::string &p_line, const std::vector<k::TyId> &p_types) {
+	bool row(SigmaRow::Table p_table, const std::string &p_name, const std::string &p_line, const std::vector<k::TyId> &p_types, const k::Request *p_request = nullptr) {
 		const std::optional<ops::SigmaName> found = ops::find_sigma_name(p_name);
 		if (!found) {
 			return engine.binds(p_name) || fail(p_line, "the run time has no " + p_name);
 		}
 		if (!found->row) {
-			// An engine method's request.
-			std::string type;
-			const std::vector<std::string> lines = p_table == SigmaRow::Table::REQUEST ? engine.method_lines(found->argument, type) : std::vector<std::string>();
-			if (lines.empty()) {
-				const std::string method(found->argument);
-				return fail(p_line, type.empty() ? "this engine has no method " + method + " that the run time calls" : method + " takes or gives a " + type + ", which does not cross between the run time and the engine");
-			}
-			for (const std::string &line : lines) {
-				if (line == p_line) {
-					return true;
-				}
-			}
-			return fail(p_line, "the run time's line is " + lines[0]);
+			return p_request ? method(*p_request, found->argument, p_line) : fail(p_line, "the run time has no " + p_name);
 		}
 		std::vector<std::string> texts;
 		if (found->row->table != p_table || !variables(*found->row, found->argument, p_types, texts)) {
@@ -153,7 +185,7 @@ struct Checker {
 				continue;
 			}
 			const k::Request &r = p.requests[i];
-			if (!row(SigmaRow::Table::REQUEST, image.str(r.name), image.request_text(i), r.params)) {
+			if (!row(SigmaRow::Table::REQUEST, image.str(r.name), image.request_text(i), r.params, &r)) {
 				return false;
 			}
 		}
