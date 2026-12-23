@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 84bea5a9a679. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint e63b952e35bc. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 14908b6e29f3 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。恰好以两个井号  ##  起头的注释可作为紧邻下一项声明
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -169,7 +169,7 @@
 2.2.1 3a6f27758956 名称唯一性与禁止重载  ：同一类/结构体/接口同一层级的成员名（字段、方法、常量、信号、嵌套类型、匿名枚举项）必须唯一。
 2.2.2 594faf78d22f 继承成员与构造/静态初始化入口约束  ：
 2.2.2a 3ea362920ed2 除覆盖（Override）基类的实例方法和静态方法（§2.6.3），以及各层各自独立的构造入口  _init 、静态初始 | static functions left the list of what may not be declared again; ch2/override.pet has them
-2.2.2b 5b51f6ae0bd9 _init  必须声明为非  static 、同步（非  async ）、非  @abstract  且返回  void
+2.2.2b 9f30636341c7 _init  必须声明为非  static 、同步（非  async ）、非  @abstract  且返回  void | ch2/forms.pet worked out anew: `super._init` in a method is no error now, the other three ways stay one
 2.2.3 6e2b54034e4f 变量修饰与默认初值  ：
 2.2.3a d9503239dce3 类型默认值表（未写初始化式且未标  @late  /  @onready  时采用）：   类型   类型默认值
 2.2.3a1 dfe5736eb605 T?  /  Variant    最外层  None  /  NIL
@@ -287,7 +287,7 @@
 2.6.3.2e ac1e1854fde3 静态方法的选取  ：写在类名后面时按这个类选取，如  C.make() 。写在值后面时按对象的实际类选取，如  c.ma | new: ch2/stands.pet, worked out from the text and the same in GDScript, but for the closure
 2.6.3.3 5048e79c40d7 基类直接调用（ super ）  ：
 2.6.3.3a cec4079e2cb4 super  仅允许在类的方法（实例方法、静态方法、内联访问器、 _init  及其内嵌闭包）中以直接调用形式  sup | ch2/override.pet and ch2/stands.pet worked out anew for static functions; the others have super in an object
-2.6.3.3b 4e3a7e1b21e0 查找起点静态固定在  书写该调用的外围方法所在类的直接基类  ，沿继承链向上选取最近的同名方法，静态方法中只能选取静态方 | ch2/override.pet: from an object super finds a static function too; the others stay
+2.6.3.3b 539a30ea1445 查找起点静态固定在  书写该调用的外围方法所在类的直接基类  ，沿继承链向上选取最近的同名方法，静态方法中只能选取静态方 | ch2/forms.pet and ch2/stands.pet worked out anew for `super._init`; the others call other methods
 2.6.3.3c cc1f631609f6 运行期以当前同一接收者  self  及原绑定直接进入所选基类实现（即使由更深层子类分派进入，该处  super  的查
 2.6.3.4 2d8de1623f66 接口属性与信号履约  ：
 2.6.3.4a f164ee9c18e2 类实现接口成员必须依靠  公开（ pub ）实例成员  （可来自本类声明、基类继承或引擎原生基类已有的公开成员）。

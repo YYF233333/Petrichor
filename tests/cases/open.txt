@@ -14,16 +14,15 @@ waiting | ch2/constraints: a type is written with all its arguments, a construct
 waiting | ch2/constraints: and so does one that is worked out | lacks | print(orders_too(A.new(), A.new()))
 waiting | ch2/constraints: and so does one that is worked out | not_below | two(A.new())
 waiting | ch2/declarations: names with one number are one case for a `match` | not_exhaustive | match s:
-waiting | ch2/forms: an object is not initialized again | init_call | i._init(1)
-waiting | ch2/forms: an object is not initialized again | init_call | super._init(1)
-waiting | ch2/forms: an object is not initialized again | init_call | var f := i._init
+waiting | ch2/forms: an object is initialized again only by the `_init` above, whose parameters are known | init_call | i._init(1)
+waiting | ch2/forms: an object is initialized again only by the `_init` above, whose parameters are known | init_call | var f := i._init
 waiting | ch2/forms: numbers of cases, and the parts of a case | unnamed_field | Parted.ONE(1, 2) (2)
 waiting | ch2/interface: an abstract class makes no object of its own | abstract_new | var later := Shape.new
 missed | ch2/leaks: nor as the bound of its own type parameter | leaks | pub class Held[T: Hidden]:
 missed | ch2/leaks: nor as the bound of its own type parameter | leaks | pub interface Takes[T: Hidden]:
 missed | ch2/leaks: nor as the bound of its own type parameter | leaks | pub struct Kept[T: Hidden]:
-waiting | ch2/override: `super.m()` enters a method with a body of an object, which one of the engine's hooks has not | no_body | super._ready()
-waiting | ch2/override: `super.m()` enters a method with a body of an object, which one of the engine's hooks has not | no_member | return super.fixed_number()
+waiting | ch2/override: `super.m()` enters a method with a body, which one of the engine's hooks has not | no_body | super._ready()
+waiting | ch2/override: `super.m()` enters a method with a body, which one of the engine's hooks has not | no_member | return super.fixed_number()
 waiting | ch2/override: `super` calls the method above and is nothing else | no_member | super(x)
 waiting | ch2/parts: a struct is made by the names of its fields, each of them once | unnamed_field | print(Point(1, 2)) (2)
 waiting | ch2/parts: a struct that holds itself can be named, and never made; with an end it can | lacks | print(Endless(next = e))

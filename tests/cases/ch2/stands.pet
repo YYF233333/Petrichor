@@ -146,3 +146,33 @@ class Lowest extends Lower:
 	print(Lower.above())
 	print(Lowest.above())
 	print(Lowest.new().both())
+
+
+class Counter:
+	var n: int = 0
+	func _init(k: int = 5) -> void: n += k
+
+class Restarted extends Counter:
+	func _init() -> void: super(2)
+	func again() -> int:
+		super._init(10)
+		return n
+	func by_default() -> int:
+		var f := func() -> void: super._init()
+		f.call()
+		return n
+
+class RestartedBelow extends Restarted:
+	func _init() -> void: n = 100
+
+
+#> 2.6.3.3b 2.2.2b: any method of an object may run the `_init` above the class that it is written in
+#> call restarted()
+#>   12
+#>   17
+#>   110
+@reflect func restarted() -> void:
+	var r := Restarted.new()
+	print(r.again())
+	print(r.by_default())
+	print(RestartedBelow.new().again())

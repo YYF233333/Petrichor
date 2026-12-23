@@ -209,11 +209,11 @@ clause "2.6.3.3a" "cec4079e2cb4"
 | "`struct` 方法内禁用" : principle "4.21" "a struct has no base, so there is nothing that it could mean"
 | "且**禁止将 `super`" : fact SuperNoValue SuperNoField
 
-clause "2.6.3.3b" "4e3a7e1b21e0"
+clause "2.6.3.3b" "539a30ea1445"
 | "查找起点静态固定" : fact SuperBySource
 | "沿继承链向上" : fact SuperBySource SuperToStatic
 | "静态方法中只能" : fact SuperNoInstance
-| "（基类 `_init`" : unreasoned "GDScript takes `super._init()` in any method (SuperInit). That an object is not initialized twice is said nowhere as a principle. `func reset(): super._init()`"
+| "（`super._init(...)`" : fact SuperInit
 | "核验当前位置的" : principle "7.231" "`pub` holds for what stands in the source"
 | "目标若为无函数体" : fact SuperHook SuperAbstract
 
