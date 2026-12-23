@@ -121,6 +121,19 @@ func hidden() -> int:
 	print("hp" in self, " ", "hidden_value" in self)
 
 
+# GDScript finds `hidden_value` and `hidden` as well.
+#> 3.5.1e4 6.3.1.1: `in` finds a property, a method or a signal, and of a script what is open by name
+#> needs Godot
+#> call names()
+#>   true true true
+#>   false false
+#>   true true true false
+@reflect func names() -> void:
+	print("hp" in self, " ", "add" in self, " ", "told" in self)
+	print("hidden_value" in self, " ", "hidden" in self)
+	print("name" in self, " ", "get_name" in self, " ", "ready" in self, " ", "none" in self)
+
+
 #> 6.3.2.1d 2.2.4a: a value that does not fit, or is for a method, is turned away with an error, and the writer goes on
 #> needs Godot
 #> call refused()

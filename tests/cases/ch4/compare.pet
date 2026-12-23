@@ -106,8 +106,9 @@ func say(text: String, value: int) -> int:
 #>   true false true
 @reflect func version() -> void:
 	var data: Variant = JSON.parse_string("{\"version\": 2}")
-	var version: Variant = data["version"]
-	print(version == 2, " ", version == 3, " ", version == 2.0)
+	if data is Dictionary:
+		var version: Variant = data["version"]
+		print(version == 2, " ", version == 3, " ", version == 2.0)
 
 
 # In GDScript a freed object equals null.

@@ -18,13 +18,13 @@ clause "3.8.1a" "6fc0adf445c3"
 | "且 **`when guard` 的真出口" : principle "3" "whoever is in the body has come through the guard"
 
 clause "3.8.1b" "750c38f28bd7"
-| "**严禁隐式拆包 `Option`**" : fact MatchNull
+| "**严禁隐式拆包 `Option`**" : principle "7.111" "a layer more or less is another value, and nobody has written one"
 | "唯有显式写 `Some(var x)`" : principle "7.111" "one `Some` is one layer"
 | "内建与参数化构造模式" : principle "4.22" "the value says which type it is"
 | "写出的类型实参须" : follows array_fixed from "3"
-| "值模式表达式须满足" : principle "4.61" "a value pattern asks what `==` asks" unlike MatchFloatByInt
+| "值模式表达式须满足" : principle "4.61" "a value pattern asks what `==` asks" unlike MatchFloatByInt MatchOther
 | "当前匹配位置或模式的类型是 `Variant` 时" : fact MatchKinds MatchVariantPattern
-| "用圆括号写成值模式的" : principle "4.22" "the place says what is written there"
+| "用圆括号写成值模式的" : principle "4.22" "the place says what is written there" unlike MatchBrackets
 
 clause "3.8.1c" "8d5c585251d1"
 | "结构体与带载荷枚举模式" : given spelling
@@ -36,8 +36,8 @@ clause "3.8.1d" "66d3ed54e768"
 | "**序列与字典模式（含 `Variant` 主体）**" : fact MatchArray MatchTyped MatchWithin
 | "与 `Packed*Array`（或动态" : principle "4.22" "a packed array has a length and items, and that is what the pattern asks for" unlike MatchPacked
 | "上无 `..` 要求长度恰为" : fact MatchArray
-| "字典模式 `{k: subpat" : fact MatchDictionary
-| "孤立键 `k_only`" : fact MatchDictionary
+| "字典模式 `{k: subpat" : fact MatchDictionary MatchKeyVariable unlike MatchKeyOther
+| "孤立键 `k_only`" : fact MatchDictionary MatchFreedItem unlike MatchKeyOther
 | "无 `..` 要求字典大小" : fact MatchDictionary
 | "**按同键去重后的不同键数**" : principle "3" "a dictionary has a key once, so the pattern asks for one entry" unlike MatchKeyTwice
 | "有 `..` 要求包含" : fact MatchDictionary
@@ -49,12 +49,12 @@ clause "3.8.2a" "dc80e52da23c"
 | "对 **用户封闭枚举" : worded "let what no branch takes fall through, as GDScript does" "enum Way { LEFT, RIGHT }\nfunc f(w: Way) -> void:\n\tmatch w:\n\t\tWay.LEFT: print(1)" unlike MatchMissing
 
 clause "3.8.2b" "344870da9673"
-| "对 **引擎开放枚举**" : worded "the same as for any number: what no branch takes falls through" "func f(k: Key) -> void:\n\tmatch k:\n\t\tKEY_A: print(1)" unlike MatchNone
+| "对 **引擎开放枚举**" : worded "the same as for any number: what no branch takes falls through" "func f(k: Key) -> void:\n\tmatch k:\n\t\tKEY_A: print(1)" unlike MatchEngineEnum
 
 clause "3.8.2c" "9978d4f4fa96"
 | "其余类型（**含 `bool`" : fact MatchNone
 | "**一旦某无守卫分支前缀" : follows Match.covered_derived from "3" "4.22" unlike MatchTruthValues MatchEnumCases
-| "则该前缀之后的分支" : follows Match.covered_sound from "3" unlike MatchAfterAll
+| "则该前缀之后的分支" : follows Match.covered_sound from "3"
 
 clause "3.8.3" "06fb5d757643"
 | "**整行矩阵穷尽性算法**" : follows Match.covered_derived from "3" "4.22"
