@@ -44,7 +44,49 @@ class Clock:
 		delta = p_delta
 
 
+# What the scripts of tests/exec/pet do, in GDScript.
+class Mover:
+	extends Node2D
+
+	func _process(delta: float) -> void:
+		position.x += 100.0 * delta
+
+class Countdown:
+	extends Node
+	var hp := 10
+
+	func _process(_delta: float) -> void:
+		hp -= 1
+		print(hp)
+
+class Spinner:
+	extends Node2D
+	var speed: float = 40.0
+
+	func _process(delta: float) -> void:
+		rotation += speed * delta
+
+class Reacher:
+	extends Node2D
+
+	func _ready() -> void:
+		var arm: Node2D = $Arm
+		arm.position = Vector2(3, 4)
+
+# The numbers that are printed while it is added as a logger.
+class Numbers:
+	extends Logger
+	var said := []
+
+	func _log_message(message: String, _error: bool) -> void:
+		if message.strip_edges().is_valid_int():
+			said.append(message.strip_edges().to_int())
+
+
 var failures := 0
+# Nodes with a script of tests/exec/pet, each with its twin in GDScript.
+var pairs := {}
+var numbers := Numbers.new()
 var drifter: Node2D
 var clock: Clock
 var prober: Node
@@ -88,6 +130,8 @@ func _initialize() -> void:
 	wrong_base()
 	rebind()
 	floats()
+	maker()
+	from_source()
 
 
 func ended(entry_and_exit: String) -> bool:
@@ -168,6 +212,11 @@ func sigma() -> void:
 	var uncrossed := artifact("exec/k/sigma/uncrossed")
 	OS.remove_logger(errors)
 	check(uncrossed == null and "GDExtensionManager.load_extension_from_function takes or gives a pointer" in "".join(errors.codes), "a method with a pointer is refused as such: %s" % [errors.codes])
+	errors = Errors.new()
+	OS.add_logger(errors)
+	var guarded := lowered("exec/k/accessor")
+	OS.remove_logger(errors)
+	check(guarded == null and "the engine can reach hp of script.Guarded, and this run time does not run its setter yet" in "".join(errors.codes), "a class with a setter is refused by the property's name: %s" % [errors.codes])
 
 
 # spec §4.1.3: the call that would enter layer 1025 fails where it is made.
@@ -474,9 +523,12 @@ func floats() -> void:
 	check(drift.get("speed") == 0.1 and drift.call("pace") == 0.1, "a float member keeps 0.1 in all 64 bits")
 	drift.set("speed", 2)
 	check(typeof(drift.get("speed")) == TYPE_FLOAT and drift.call("pace") == 2.0, "and takes the int 2 as 2.0")
+	var said := []
 	for x: Variant in [true, "3", null]:
 		drift.set("speed", x)
+		said.append(PetExecTest.last_report())
 	check(drift.get("speed") == 2.0, "but not true, a text or null: %s" % drift.get("speed"))
+	check(said == ["ProgramError: WriteRefused (member speed: float takes no bool true)", "ProgramError: WriteRefused (member speed: float takes no String 3)", "ProgramError: WriteRefused (member speed: float takes no Nil <null>)"], "and each of them is reported: %s" % [said])
 
 	# A Vector2 is the engine's own value in a slot.
 	var place := Vector2(0.1, -7.5)
@@ -505,6 +557,94 @@ func floats() -> void:
 	root.add_child(clock)
 
 
+# Objects that a script makes, and a script attached to one that is there
+# (spec §5.1.2; tests/exec/e/maker.e): both have their members set, once.
+func maker() -> void:
+	var first := Node.new()
+	first.set_script(lowered("exec/k/maker"))
+	check(first.get("n") == 5, "attaching a script runs its class.attach")
+	var second: Node = first.call("another", 8)
+	check(second != null and second != first and second.get_script() == first.get_script() and second.get("n") == 8 and first.get("n") == 5, "C.new() in a script makes another object of the class: %s" % second)
+	var third: Node = second.call("another", 9)
+	check(third.get("n") == 9 and second.get("n") == 8, "and that one can make a third")
+	third.free()
+	second.free()
+	first.free()
+
+
+# An awaited signal that carries a float. A slider tells its value only in the
+# tree (scene/gui/range.cpp:134-142; 6b1d992).
+func awaited_float() -> void:
+	var node := Node.new()
+	node.set_script(lowered("exec/k/maker"))
+	var bar := HSlider.new()
+	bar.step = 0
+	root.add_child(bar)
+	node.call("start_listen", bar)
+	check(node.get("heard") == 0.0, "listen sleeps until the slider moves")
+	bar.value = 0.1
+	check(node.get("heard") == 0.1, "and gets the float that value_changed carries: %s" % node.get("heard"))
+	node.free()
+	bar.free()
+
+
+# Scripts from their source: the checker wrote their programs before this run
+# (tests/exec/run.py), and Lean lowers and admits them here. Beside each is a node
+# with a GDScript that does the same in the same frames.
+func from_source() -> void:
+	OS.add_logger(numbers)
+	pair("move", Node2D.new(), Mover.new())
+	pair("count", Node.new(), Countdown.new())
+	pair("child", Node2D.new(), Reacher.new())
+	# In a scene, which sets the exported speed.
+	store("res://pet/spin.petk", PetExecTest.admit_core_e(FileAccess.get_file_as_bytes("res://pet/spin.e")))
+	store("res://pet/spin.tscn", """[gd_scene load_steps=2 format=3]
+[ext_resource type="Script" path="res://pet/spin.petk" id="1"]
+[node name="Spin" type="Node2D"]
+script = ExtResource("1")
+speed = 2.5
+""".to_utf8_buffer())
+	var spinner := Spinner.new()
+	spinner.speed = 2.5
+	add_pair("spin", (load("res://pet/spin.tscn") as PackedScene).instantiate(), spinner)
+
+
+func store(path: String, bytes: PackedByteArray) -> void:
+	FileAccess.open(path, FileAccess.WRITE).store_buffer(bytes)
+
+
+func pair(name: String, node: Node, twin: Node) -> void:
+	var script := PetExecTest.load_core_e("res://pet/%s.e" % name)
+	check(script != null, "tests/exec/pet/%s.pet loads from its source" % name)
+	for each: Node in [node, twin]:
+		var arm := Node2D.new()
+		arm.name = "Arm"
+		each.add_child(arm)
+	node.set_script(script)
+	add_pair(name, node, twin)
+
+
+func add_pair(name: String, node: Node, twin: Node) -> void:
+	pairs[name] = [node, twin]
+	root.add_child(node)
+	root.add_child(twin)
+
+
+# After ten frames.
+func same_as_twins() -> void:
+	OS.remove_logger(numbers)
+	var same := func(name: String, of: Callable) -> void:
+		var got: Variant = of.call(pairs[name][0])
+		var want: Variant = of.call(pairs[name][1])
+		check(got == want, "after ten frames %s.pet did what GDScript does: %s, %s" % [name, got, want])
+	check(pairs["move"][0].position.x > 0 and pairs["spin"][0].rotation > 0, "the nodes of move.pet and spin.pet moved at all")
+	same.call("move", func(node: Node2D) -> Vector2: return node.position)
+	same.call("count", func(node: Node) -> int: return node.get("hp"))
+	same.call("spin", func(node: Node2D) -> float: return node.rotation)
+	same.call("child", func(node: Node2D) -> Vector2: return node.get_node("Arm").position)
+	check(numbers.said.slice(0, 6) == [9, 9, 8, 8, 7, 7], "count.pet prints its numbers as GDScript does, in the same frames: %s" % [numbers.said])
+
+
 # Connected before the counters' waits, so called before them in each emission.
 func on_frame() -> void:
 	frames += 1
@@ -524,16 +664,19 @@ func _process(_delta: float) -> bool:
 	if frames == 0:
 		start_waits()
 		engine_call()
+		awaited_float()
 		deep_ready()
 		check(named.get("new") == 2, "s06's _ready sets new to create(), 2: %s" % named.get("new"))
 		named.free()
 		check(counter_node.get("count") == 0 and not ended("script.Counter.tick ok()"), "_ready started tick, which sleeps until the first frame")
 		freed_counter.free()
 		check(ended("script.Counter.tick stop(reason1)"), "freeing a node stops the tick it owns with OWNER_FREED")
-	if frames >= 1:
+	if frames == 1:
 		check(counter_node.get("count") == 2, "a frame later tick's step(10) made count 2: %s" % counter_node.get("count"))
 		check(clock.delta >= 0.0 and drifter.get("last") == clock.delta, "the engine calls _process(delta) with the frame's delta: %s" % drifter.get("last"))
 		check(drifter.rotation == Vector2(clock.delta, 0).x, "_process turns its node by it: %s" % drifter.rotation)
+	if frames >= 10:
+		same_as_twins()
 		print("%d failed" % failures)
 		quit(failures)
 	return false

@@ -1,0 +1,5 @@
+extends Node2D
+
+func _ready() -> void:
+	var arm: Node2D = $Arm
+	arm.position = Vector2(3, 4)
