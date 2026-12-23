@@ -78,12 +78,14 @@ clause "3.5.1e3" "439f725bac09"
 | "以及字段/载荷/元素递归" : worded "none of them has an order" "struct P:\n\tvar x: int\nfunc f(a: P, b: P) -> bool:\n\treturn a < b"
 | "与序列（`Array[T]`" : principle "4.22" "items that have an order give their sequence one, whatever holds them, and a sequence of others has none" unlike ArrayOrder OrderTyped OrderMixed OrderNan OrderPacked OrderPackedText
 
-clause "3.5.1e4" "2f8227f9ff7b"
+clause "3.5.1e4" "571ebc0aa896"
 | "`x in c` / `x not in c` 返回" : names
 | "`c` 为字典时要求" : principle "3" "a key of another type is in no such dictionary, so the question shows a mistake" unlike InTypedOther InTypedConverts
 | "`c` 为文本时要求" : fact InText NumberInText
 | "`c` 为对象时要求" : fact InObject InScript
-| "按名探测属性" : contradicts "4.231: GDScript finds methods and signals too, and no principle asks for less. `\"ready\" in node` would be false here" unlike InObject InScript
+| "看对象有没有叫这个名字的" : fact InObject
+| "脚本里声明的只算" : principle "7.23" "what others reach by a name is marked where it is declared" unlike InScript
+| "例如 `\"ready\" in node`" : fact InObject
 
 clause "3.5.1e5" "fc7354a55e6d"
 | "字符串连接与格式化" : fact Concat
