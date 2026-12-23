@@ -120,6 +120,7 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		&&L_END_OK,
 		&&L_END_FAULT,
 		&&L_END_STOP,
+		&&L_APPLY,
 #define PETRICHOR_PRIM(m_name, ...) &&L_PRIM_##m_name,
 #include "exec/prims.gen.inc"
 #undef PETRICHOR_PRIM
@@ -338,6 +339,18 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		fp = cp;
 		code = f->image->code.data();
 		pc = code + arm[0];
+		NEXT();
+	}
+
+	OP(APPLY) {
+		const PrimFn &fn = f->image->prims[pc[1]];
+		const uint32_t n = pc[3];
+		const void *args[MAX_PRIM_ARGS];
+		for (uint32_t i = 0; i < n; i++) {
+			args[i] = fp + pc[4 + i];
+		}
+		fn.call(fn.context, args, fp + pc[2]);
+		pc += 4 + n;
 		NEXT();
 	}
 

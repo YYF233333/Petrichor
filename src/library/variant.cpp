@@ -1,0 +1,208 @@
+#include "library/hold.h"
+#include "library/item.h"
+#include "library/rows.gen.h"
+#include "ops/prims.gen.h"
+
+#include <godot_cpp/classes/node.hpp>
+#include <godot_cpp/classes/script.hpp>
+#include <godot_cpp/classes/weak_ref.hpp>
+#include <godot_cpp/core/object.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
+
+#include <algorithm>
+
+// The rows on Variants, on objects by their class, and on nodes by their
+// place: variant.*, container.bare, object.*, node.* of src/ops/library.e.
+
+using namespace godot;
+
+namespace petrichor::library {
+
+namespace {
+
+// A value of the type out of the Variant, held once more, or None: an object
+// that is gone is no value of a class that somebody asks for (spec §4.2.2
+// point 2).
+bool copy_out(const Type &p_type, const Variant &p_value, Slot *r_slots) {
+	Slot slots[MAX_NATIVE_WIDTH];
+	if (is_gone(p_value) || !lend_item(p_type, p_value, slots)) {
+		return false;
+	}
+	return copy_value(p_type, slots, r_slots);
+}
+
+// A C? in the slots of C: the object seen as one, held, or None.
+bool cast(const Type &p_class, uint64_t p_id, Slot *r_slots) {
+	std::fill_n(r_slots, p_class.width, Slot(0));
+	const Object *object = p_id ? ObjectDB::get_instance(p_id) : nullptr;
+	return object && copy_out(p_class, Variant(object), r_slots);
+}
+
+Node *node(const ObjectRef &p_node) {
+	return Object::cast_to<Node>(ObjectDB::get_instance(p_node.id));
+}
+
+// The node seen as a C; the null one as None where the row takes that.
+FaultKind found(const Type &p_class, const Node *p_node, FaultKind p_other, Slot *r_slots) {
+	std::fill_n(r_slots, p_class.width, Slot(0));
+	return !p_node || cast(p_class, p_node->get_instance_id(), r_slots) ? FaultKind::NONE : p_other;
+}
+
+// The pairs that Variant::construct takes and T(x) does not, as T has no
+// constructor from such an x (src/ops/methods.txt, 3.1.2).
+bool only_variant(Variant::Type p_to, Variant::Type p_from) {
+	switch (p_to) {
+		case Variant::COLOR:
+			return p_from == Variant::INT;
+		case Variant::TRANSFORM2D:
+			return p_from == Variant::TRANSFORM3D;
+		case Variant::TRANSFORM3D:
+		case Variant::PROJECTION:
+			return p_from == Variant::BASIS || p_from == Variant::QUATERNION || p_from == Variant::TRANSFORM2D;
+		default:
+			return false;
+	}
+}
+
+Variant::Type held_type(const Type &p_type) {
+	switch (p_type.kind) {
+		case exec::ValueKind::INT:
+			return Variant::INT;
+		case exec::ValueKind::BOOL:
+			return Variant::BOOL;
+		case exec::ValueKind::FLOAT:
+			return Variant::FLOAT;
+		default:
+			return Variant::Type(p_type.engine);
+	}
+}
+
+} // namespace
+
+bool has_script(const Object *p_object, const Variant &p_script) {
+	Ref<Script> script = p_object->get_script();
+	while (script.is_valid() && Variant(script) != p_script) {
+		script = script->get_base_script();
+	}
+	return script.is_valid();
+}
+
+Or<Variant> rows::variant_of(const Type &T, Owned a0) {
+	if (is_option(T) && T.kind == exec::ValueKind::SUM) {
+		const auto &now = T.case_of(a0.lend().at);
+		return now.parts.empty() ? Variant() : to_item(*now.parts[0].type, a0.lend().at + now.parts[0].offset);
+	}
+	return into_item(std::move(a0));
+}
+
+// The same container without what the program knows of its items.
+FaultKind rows::container_bare(const Type &, Owned a0, Slot *r0) {
+	a0.into(r0);
+	return FaultKind::NONE;
+}
+
+// `v as T` looks at the value alone and converts nothing (spec §6.1.2 point 1).
+FaultKind rows::variant_as(const Type &T, const Variant &a1, Slot *r0) {
+	std::fill_n(r0, T.width, Slot(0));
+	const bool is = copy_out(T, a1, r0);
+	if (!T.spare) {
+		r0[T.width] = is;
+	}
+	return FaultKind::NONE;
+}
+
+// T(v): the conversion that T(x) is for an x of the type that v holds (spec
+// §3.1.2).
+FaultKind rows::variant_construct(const Type &T, const Variant &a1, Slot *r0) {
+	const Variant::Type to = held_type(T), from = type_of(a1);
+	if (to == Variant::INT && from == Variant::FLOAT) {
+		const double value = float_of(*payload(a1));
+		if (!pet_float_fits_int(value)) {
+			return FaultKind::FloatToInt;
+		}
+		*r0 = pet_int_of_float(value);
+		return FaultKind::NONE;
+	}
+	if (from == Variant::NIL || from == Variant::OBJECT || only_variant(to, from)) {
+		return FaultKind::ConstructFailed;
+	}
+	const Variant *args[] = { &a1 };
+	Variant made;
+	GDExtensionCallError error;
+	gdextension_interface::variant_construct(GDExtensionVariantType(to), made._native_ptr(), reinterpret_cast<const GDExtensionConstVariantPtr *>(args), 1, &error);
+	return error.error == GDEXTENSION_CALL_OK && take_item(T, made, r0) ? FaultKind::NONE : FaultKind::ConstructFailed;
+}
+
+bool rows::variant_has_script(const Variant &a0, ObjectRef a1) {
+	const Object *object = type_of(a0) == Variant::OBJECT ? ObjectDB::get_instance(*payload(a0)) : nullptr;
+	return object && has_script(object, ObjectDB::get_instance(a1.id));
+}
+
+void rows::object_as(const Type &C, ObjectRef a0, Slot *r0) {
+	cast(C, a0.id, r0);
+}
+
+// Out of a reference that a script's class has formed: one whose script
+// instance is gone is nothing any more (spec §4.2.2 point 2).
+void rows::object_recast(const Type &, const Type &C, ObjectRef a0, Slot *r0) {
+	if (binding_holds(a0.binding)) {
+		cast(C, a0.id, r0);
+	} else {
+		std::fill_n(r0, C.width, Slot(0));
+	}
+}
+
+Or<ObjectRef> rows::object_weakref(ObjectRef a0) {
+	Object *object = ObjectDB::get_instance(a0.id);
+	if (!object) {
+		return FaultKind::ObjectFreed;
+	}
+	const Variant made = UtilityFunctions::weakref(object);
+	const ObjectRef ref(*payload(made), 0);
+	hold_object(ref.id);
+	return ref;
+}
+
+void rows::object_weakref_get(const Type &C, ObjectRef a0, Slot *r0) {
+	const WeakRef *ref = Object::cast_to<WeakRef>(ObjectDB::get_instance(a0.id));
+	std::fill_n(r0, C.width, Slot(0));
+	if (ref) {
+		copy_out(C, const_cast<WeakRef *>(ref)->get_ref(), r0);
+	}
+}
+
+// spec §6.6.2 point 2.
+Or<ObjectRef> rows::node_get(const Type &C, ObjectRef a0, const NodePath &a1) {
+	Slot slots[2] = {};
+	const Node *at = node(a0);
+	const Node *other = at ? at->get_node_or_null(a1) : nullptr;
+	if (!other || !cast(C, other->get_instance_id(), slots)) {
+		return FaultKind::NodeMissing;
+	}
+	return ObjectRef(slots);
+}
+
+FaultKind rows::node_find(const Type &C, ObjectRef a0, const NodePath &a1, Slot *r0) {
+	const Node *at = node(a0);
+	return found(C, at ? at->get_node_or_null(a1) : nullptr, FaultKind::NodeMissing, r0);
+}
+
+FaultKind rows::node_parent(const Type &C, ObjectRef a0, Slot *r0) {
+	const Node *at = node(a0);
+	return found(C, at ? at->get_parent() : nullptr, FaultKind::ParentType, r0);
+}
+
+FaultKind rows::node_owner(const Type &C, ObjectRef a0, Slot *r0) {
+	const Node *at = node(a0);
+	return found(C, at ? at->get_owner() : nullptr, FaultKind::ParentType, r0);
+}
+
+void rows::rt_print(const String &a0) {
+	UtilityFunctions::print(a0);
+}
+
+int64_t rows::rand_below(int64_t a0) {
+	return UtilityFunctions::randi_range(0, a0 - 1);
+}
+
+} // namespace petrichor::library

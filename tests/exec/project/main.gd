@@ -167,7 +167,7 @@ func sigma() -> void:
 	OS.add_logger(errors)
 	var uncrossed := artifact("exec/k/sigma/uncrossed")
 	OS.remove_logger(errors)
-	check(uncrossed == null and "Node.set_name takes or gives a StringName" in "".join(errors.codes), "a method with a StringName is refused by that name: %s" % [errors.codes])
+	check(uncrossed == null and "GDExtensionManager.load_extension_from_function takes or gives a pointer" in "".join(errors.codes), "a method with a pointer is refused as such: %s" % [errors.codes])
 
 
 # spec §4.1.3: the call that would enter layer 1025 fails where it is made.
@@ -477,6 +477,13 @@ func floats() -> void:
 	for x: Variant in [true, "3", null]:
 		drift.set("speed", x)
 	check(drift.get("speed") == 2.0, "but not true, a text or null: %s" % drift.get("speed"))
+
+	# A Vector2 is the engine's own value in a slot.
+	var place := Vector2(0.1, -7.5)
+	check(drift.call("place", place) == place and drift.position == place and drift.get("home") == place, "a Vector2 goes through a method, a member and the engine: %s" % drift.position)
+	check(drift.call("place", Vector2i(3, -4)) == Vector2(3, -4), "a Vector2 parameter takes a Vector2i")
+	drift.set("home", 3)
+	check(drift.get("home") == Vector2(3, -4), "but no int: %s" % drift.get("home"))
 	drift.free()
 	var peer := Node.new()
 	peer.set_script(lowered("exec/k/peer"))
@@ -509,6 +516,11 @@ func on_frame() -> void:
 # runs this before it emits process_frame (scene/main/scene_tree.cpp:701, 714;
 # 6b1d992).
 func _process(_delta: float) -> bool:
+	# A script error ends the function it is in, and with it the way to the end below.
+	if Engine.get_process_frames() > 600:
+		printerr("FAIL a script error above kept the checks from their end")
+		quit(1)
+		return false
 	if frames == 0:
 		start_waits()
 		engine_call()

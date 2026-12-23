@@ -5,6 +5,7 @@
 #include "adapter/exec_test.h"
 #include "adapter/pet_language.h"
 #include "adapter/runtime.h"
+#include "library/hold.h"
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
 #include <godot_cpp/classes/engine.hpp>
@@ -17,7 +18,10 @@
 #include <atomic>
 #include <cstring>
 #include <deque>
+#include <iterator>
 #include <mutex>
+#include <unordered_map>
+#include <utility>
 
 using namespace godot;
 
@@ -134,8 +138,8 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 	info.get_script_func = [](GDExtensionScriptInstanceDataPtr p_instance) -> GDExtensionObjectPtr { return self(p_instance)->script->_owner; };
 	info.is_placeholder_func = [](GDExtensionScriptInstanceDataPtr) -> GDExtensionBool { return false; };
 	info.get_language_func = [](GDExtensionScriptInstanceDataPtr) -> GDExtensionScriptLanguagePtr { return PetLanguage::get_singleton()->_owner; };
-	// The binding ends: root(b) closes, whose tasks stop, then the Task
-	// handles that members keep go. Engine methods the tasks call on the
+	// The binding ends: root(b) closes, whose tasks stop, then what the
+	// members hold goes. Engine methods the tasks call on the
 	// object reach it still: Object::_predelete deletes the script instance
 	// before ~Object takes its id out of ObjectDB (core/object/object.cpp:150,
 	// 2430; 6b1d992).
@@ -145,10 +149,10 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		Runtime::get().close_root(instance->binding);
 		const exec::Image &image = *instance->script->image;
 		for (const Member &m : instance->script->members) {
-			const Slot *cell = instance->members.get() + m.offset;
-			k::TyId inner = exec::NO_TYPE;
-			if (cell[m.width] && image.kind(m.content, inner) == exec::ValueKind::TASK) {
-				Runtime::get().release(reinterpret_cast<TaskRecord *>(uintptr_t(cell[0])));
+			Slot *cell = instance->members.get() + m.offset;
+			if (const exec::TypeRecord &type = image.record(m.content); cell[m.width] && type.drop) {
+				cell[m.width] = 0; // What the release runs finds it empty.
+				type.drop(type, cell);
 			}
 		}
 		memdelete(instance);
@@ -352,7 +356,10 @@ bool PetScript::read(std::string &r_error) {
 			methods.insert(StringName(godot_string(name.substr(bridge.size()))), i);
 		}
 	}
-	create = image->find_entry(cls + ".class.new");
+	create = image->find_entry(cls + ".class.attach");
+	if (const int32_t made = image->find_entry(cls + ".class.new"); create < 0 && made >= 0 && p.entries[uint32_t(made)].blocks[0].params.size() == 2) {
+		create = made;
+	}
 	if (create >= 0 && !enterable(uint32_t(create))) {
 		return false;
 	}
@@ -394,6 +401,47 @@ const Member *PetScript::member(const StringName &p_name) const {
 	return nullptr;
 }
 
+namespace {
+
+std::mutex scripts_mutex;
+// Of each image, one that a script had before it was loaded anew too, as its
+// code may still run.
+std::unordered_map<const exec::Image *, PetScript *> scripts;
+// Set while `make` attaches the script to its new object.
+thread_local bool making = false;
+
+} // namespace
+
+PetScript::~PetScript() {
+	std::lock_guard<std::mutex> lock(scripts_mutex);
+	for (auto it = scripts.begin(); it != scripts.end();) {
+		it = it->second == this ? scripts.erase(it) : std::next(it);
+	}
+}
+
+const PetInstance *PetScript::make(const exec::Image *p_image) {
+	Ref<PetScript> script;
+	{
+		std::lock_guard<std::mutex> lock(scripts_mutex);
+		const auto found = scripts.find(p_image);
+		script = found == scripts.end() ? Ref<PetScript>() : Ref<PetScript>(found->second);
+	}
+	// The Variant holds a RefCounted object as long as this function runs.
+	const Variant made = script.is_valid() ? ClassDB::instantiate(script->base) : Variant();
+	Object *o = made;
+	if (!o) {
+		return nullptr;
+	}
+	making = true;
+	o->set_script(script);
+	making = false;
+	const PetInstance *instance = PetInstance::of(o->get_instance_id());
+	if (instance) {
+		library::hold_object(instance->id);
+	}
+	return instance;
+}
+
 // In the editor a script does not run, and its objects have placeholders, as with GDScript
 // (modules/gdscript/gdscript.cpp:257-263; 6b1d992).
 bool PetScript::_can_instantiate() const {
@@ -407,7 +455,7 @@ void *PetScript::_placeholder_instance_create(Object *p_for_object) const {
 	return gdextension_interface::placeholder_script_instance_create(PetLanguage::get_singleton()->_owner, _owner, p_for_object->_owner);
 }
 
-// The instance is the object's before C.class.new runs, so that its members are
+// The instance is the object's before C.class.attach runs, so that its members are
 // there to write, as modules/gdscript/gdscript.cpp:168 does (6b1d992).
 // Object::set_script stores the same pointer afterwards
 // (core/object/object.cpp:1068).
@@ -433,7 +481,7 @@ void *PetScript::_instance_create(Object *p_for_object) const {
 	}
 	void *bound = gdextension_interface::script_instance_create3(&INSTANCE_INFO, instance);
 	gdextension_interface::object_set_script_instance(p_for_object->_owner, bound);
-	if (create >= 0) {
+	if (create >= 0 && !std::exchange(making, false)) {
 		GDExtensionCallError error;
 		Runtime::get().call(*image, uint32_t(create), *instance, nullptr, 0, error);
 	}
@@ -491,8 +539,11 @@ bool PetScript::take_artifact(const uint8_t *p_data, size_t p_size, const String
 	if (!image || !read(why)) {
 		image = nullptr;
 		UtilityFunctions::push_error(vformat("%s does not load: %s", p_origin, godot_string(why)));
+		return false;
 	}
-	return image != nullptr;
+	std::lock_guard<std::mutex> lock(scripts_mutex);
+	scripts[image.get()] = this;
+	return true;
 }
 
 Ref<PetScript> PetScript::of_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin) {

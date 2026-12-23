@@ -1,5 +1,6 @@
 import Front.Check.Flow
 import Front.Check.Operator
+import Front.Check.Dest
 
 /-
 What is assigned to (§3.5.5, §4.3.2).
@@ -213,11 +214,9 @@ def item (c : Cx) (n on index : UInt32) (last : Bool) : Step :=
 
 inductive Into where
   | local_ (x : LocalId)
-  | slot (x k : DeclId) (C t : Ty)
-  | setter (x k : DeclId) (C t : Ty)
+  | member (d : Dest)
   | static (x : DeclId) (ensure : Option Ty) (t : Ty)
   | staticSet (f : DeclId) (way : Rows.Way) (ensure : Option Ty) (t : Ty)
-  | host (s : Engine.Setter)
   /-- Into the container before the brackets. -/
   | inside (e : Element) (f : Form [e.of, e.key, e.type.ty] .void)
   /-- What stands before is made anew with it. -/
@@ -255,7 +254,7 @@ def intoDecl (c : Cx) (g : Seg) (n : UInt32) (d : DeclId) (args : List View) : J
   let some k := e.parent | .stop (.syntax n)
   let some o ← decl? k | .stop (.syntax n)
   let C : Ty := if o.kind == .iface then .iface k (args.map TyN.ty) else .cls (.script k) (args.map TyN.ty)
-  let t := (← Read.typeAt d .value args).ty
+  let t ← Read.typeAt d .value args
   match e.kind with
   | .field =>
     if g.on.isNone then refuse c n .structSelf
@@ -268,15 +267,14 @@ def intoDecl (c : Cx) (g : Seg) (n : UInt32) (d : DeclId) (args : List View) : J
   | .var =>
     if o.kind == .iface then
       if e.annotations.contains Front.Word.readonly then refuse c n .readonly
-      return .setter d k C t
+      return .member (.setter d k C t.ty)
     let own ← Read.isOwn (.decl d args) g.on g.own
     let direct ← if (e.getter.isSome || e.setter.isSome) && own then Read.isAccessor c.site d k e else pure false
     if e.static then
       let ensure := if (← around c.site.decl).contains k then none else some C
-      if !direct then if let some (f, way) ← Read.staticAccessor d k args e true then return .staticSet f way ensure t
-      return .static d ensure t
-    if e.setter.isSome && !direct then return .setter d k C t
-    return .slot d k C t
+      if !direct then if let some (f, way) ← Read.staticAccessor d k args e true then return .staticSet f way ensure t.ty
+      return .static d ensure t.ty
+    return .member (if e.setter.isSome && !direct then .setter d k C t.ty else .slot d k C t.ty)
   | _ => refuse c n .const
 
 /-- Where a value goes that is assigned to what `g` stands for. `n` is where an error stands. -/
@@ -293,7 +291,7 @@ def into (c : Cx) (g : Seg) (n : UInt32) : Judge St Into := do
   | .decl d args => intoDecl c g n d args
   | .host (.builtin b) x (.prop t ..) => return .part _ _ (Builtin.Host.member b (← .fact (.text x)) t.ty).2
   | .host (.cls _) _ (.prop _ none ..) => refuse c n .readonly
-  | .host (.cls (.engine k)) x (.prop _ (some t) _ set index _) => return .host (← Engine.setter k x t set index)
+  | .host (.cls (.engine k)) x (.prop _ (some t) _ set index _) => return .member (.host (← Engine.setter k x t set index))
   -- Of a script in another language (§7.3.1).
   | .host (.cls _) _ (.prop ..) => Check.unwritten "engine" (c.at_ n)
   | _ => refuse c n .const
@@ -494,8 +492,8 @@ def whole {t : Ty} (v : Val t) : Any := ⟨t, .ofVar' t { v.x with inner := true
 /-- The type of what goes there. -/
 def Into.takes (s : St) : Into → Option Ty
   | .local_ x => ((s.local x).type.toOption).map TyN.ty
-  | .slot _ _ _ t | .setter _ _ _ t | .static _ _ t | .staticSet _ _ _ t | .part _ t _ => some t
-  | .host p => some p.type.ty
+  | .member d => some d.type
+  | .static _ _ t | .staticSet _ _ _ t | .part _ t _ => some t
   | .inside e _ | .element e _ => some e.type.ty
   | .field _ x ps => ps.lookup x
 
@@ -529,18 +527,7 @@ def write (c : Cx) (view : DeclView) (s : St) (shown : List (Path × Any)) : Lis
       return none
     match i with
     | .local_ x => return some { local_ := x, val := a, shown }
-    | .slot x k C t => last fun on => do if let some v := a.2.checked t then Rows.write c.N x k C on v loc
-    | .setter x k C t => last fun on => do
-      let ⟨R, on⟩ ← Rows.place c.N C true loc on
-      let some v := a.2.checked t | return
-      let set := Rows.call x (.slot `set k C) (some R) { req := [t], result := .void } [t]
-      match (s.slot g.node).early.bind (·.2.checked (.option t)) with
-      | none => let _ ← (set c.N).run c.N (.cons on (.cons v .nil)) loc
-      -- What the object keeps has been changed where it is.
-      | some e =>
-        let f : Form [.option t, R, t] .void := .case (.arg 0) (fun _ => .option)
-          (.cons (.row set (.cons (.arg 1) (.cons (.arg 2) .nil))) (.cons .unit .nil))
-        let _ ← f.run c.N loc (.cons e (.cons on (.cons v .nil)))
+    | .member d => last fun on => d.write c g.node on a (s.slot g.node).early
     | .static x ensure t =>
       if let some C := ensure then let _ ← (Rows.ensure C c.N).run c.N .nil loc
       if let some v := a.2.checked t then Rows.writeStatic c.N x v loc
@@ -550,10 +537,6 @@ def write (c : Cx) (view : DeclView) (s : St) (shown : List (Path × Any)) : Lis
       if let some v := a.2.checked t then
         let _ ← (Rows.call f way none { req := [t], result := .void } [t] c.N).run c.N (.cons v .nil) loc
       return none
-    | .host p => last fun on => do
-      let ⟨_, on⟩ ← Read.asIs c g.node p.on on
-      let (some on, some v) := (on.checked p.on, a.2.checked p.type.ty) | return
-      let _ ← p.form.run c.N loc (.cons on (.cons v .nil))
     | .inside e f =>
       let some on := on | return none
       let ⟨_, x⟩ ← Read.asIs c g.node e.of on
