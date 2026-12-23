@@ -5,7 +5,7 @@ import Basis.Syntax
 namespace Basis
 open Lexical
 
-clause "1.4.1" "d3e551b7763a"
+clause "1.4.1" "6fe5cf1a80a8"
 | "文件与声明" : names
 | "file = " : fact HeadForms HeadNotes FileAnnotations
 | "file_head = " : fact HeadForms HeadWrong
@@ -55,7 +55,6 @@ clause "1.4.1" "d3e551b7763a"
 | "export_group = " : fact RegionForms RegionLine
 | "warning_range_directive" : fact RegionForms RegionLine
 | "annotation_arg = " : fact AnnotationArguments
-| "path = " : unreasoned "no production uses it"
 | "type_path = " : fact TypeForms
 | "type_args = " : fact TypeForms
 | "member_name = " : fact AfterDot

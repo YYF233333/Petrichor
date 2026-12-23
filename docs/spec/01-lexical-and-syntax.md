@@ -172,7 +172,6 @@ warning_range_directive
                  = "@" ( "warning_ignore_start" | "warning_ignore_restore" )
                    "(" [ annotation_arg { "," annotation_arg } [ "," ] ] ")" ;
 annotation_arg   = type | expr ;
-path             = id { "." member_name } ;
 type_path        = id [ type_args ] { "." member_name [ type_args ] } ;
 type_args        = "[" type_list "]" ;
 member_name      = id | reserved_word ;
