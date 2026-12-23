@@ -279,7 +279,11 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 			out.status = Outcome::WAITING;
 			return out;
 		}
-		const uint32_t *arm = pc + pc[4 + 2 * n + 1 + reply];
+		const uint32_t *arms = pc + 4 + 2 * n, *place = arms + 1 + arms[0];
+		if (reply == place[0] && uint32_t(payload[0]) == NO_SITE) {
+			payload[0] = (payload[0] & ~Slot(NO_SITE)) | place[1];
+		}
+		const uint32_t *arm = pc + arms[1 + reply];
 		for (uint32_t i = 0; i < arm[1]; i++) {
 			copy(fp + arm[2 + 2 * i], payload, arm[3 + 2 * i]);
 			payload += arm[3 + 2 * i];

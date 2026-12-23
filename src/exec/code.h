@@ -30,7 +30,7 @@
 //   CALL     entry ok fault stop n (src dst width)*n
 //            ok, fault and stop are offsets from the CALL to its arms, or 0:
 //            a stop that meets 0 leaves the run STUCK
-//   ASK      request payload n (slot width)*n m arm_offset*m
+//   ASK      request payload n (slot width)*n m arm_offset*m fault site
 //            one arm per reply of Σ⑤; payload: the slots of the largest reply
 //            arm: pc k (dst width)*k
 //   PARK     ticket resume_pc resume_bind width stop_pc stop_bind type deep_pc

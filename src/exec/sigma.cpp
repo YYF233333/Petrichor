@@ -142,7 +142,7 @@ struct Checker {
 		}
 		const bool null_fault = p_request.replies.size() > 1;
 		std::string expected;
-		for (const bool held_alone : { false, true }) {
+		for (const bool held_alone : { true, false }) {
 			expected = ops::engine_sigma_line(p_name, operands, found->result, null_fault, held_alone);
 			if (expected == p_line) {
 				return true;

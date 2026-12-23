@@ -235,19 +235,19 @@ bool can_be_unsound(const Type &p_type) {
 	}
 }
 
-bool is_sound_item(const Type &p_type, const Variant &p_item) {
+bool is_sound_item(const Type &p_type, const Variant &p_item, bool p_gone) {
 	Slot slots[MAX_NATIVE_WIDTH];
-	return lend_item(p_type, p_item, slots) && ((p_type.kind != ValueKind::ARRAY && p_type.kind != ValueKind::DICTIONARY) || is_sound(p_type, slots));
+	return (p_gone || !is_gone(p_item)) && lend_item(p_type, p_item, slots) && ((p_type.kind != ValueKind::ARRAY && p_type.kind != ValueKind::DICTIONARY) || is_sound(p_type, slots, p_gone));
 }
 
 } // namespace
 
-bool is_sound(const Type &p_type, const Slot *p_container) {
+bool is_sound(const Type &p_type, const Slot *p_container, bool p_gone) {
 	if (p_type.kind == ValueKind::ARRAY) {
 		const Type &item = *p_type.args[0];
 		const Array &array = lent<Array>(p_container);
 		for (int64_t i = 0; can_be_unsound(item) && i < array.size(); i++) {
-			if (!is_sound_item(item, *static_cast<const Variant *>(gdextension_interface::array_operator_index_const(&array, i)))) {
+			if (!is_sound_item(item, *static_cast<const Variant *>(gdextension_interface::array_operator_index_const(&array, i)), p_gone)) {
 				return false;
 			}
 		}
@@ -264,7 +264,7 @@ bool is_sound(const Type &p_type, const Slot *p_container) {
 		const Variant &name = entries.key(i);
 		empty += type_of(name) == Variant::NIL || (type_of(name) == Variant::OBJECT && !*payload(name));
 		// Two kinds of None are two keys for the engine and one for the language.
-		if (empty > 1 || !is_sound_item(key, name) || !is_sound_item(value, entries.value(i))) {
+		if (empty > 1 || !is_sound_item(key, name, p_gone) || !is_sound_item(value, entries.value(i), p_gone)) {
 			return false;
 		}
 	}

@@ -137,3 +137,18 @@ func let_go(all: Array[Enemy]) -> void:
 
 @reflect func one(enemy: Enemy) -> void:
 	print("entered ", enemy)
+
+
+#> 3.1.3.3e 6.1.2.2g1: an array with a node that is gone is not seen as an array of nodes, and is again without it
+#> needs Godot
+#> call seen_again()
+#>   false None
+#>   true
+@reflect func seen_again() -> void:
+	var nodes: Array[Node] = [Node.new(), Node.new()]
+	nodes[0].free()
+	var v: Variant = nodes
+	print(v is Array[Node], " ", v as Array[Node])
+	nodes.remove_at(0)
+	print(v is Array[Node])
+	nodes[0].free()

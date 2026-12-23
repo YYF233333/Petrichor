@@ -66,8 +66,9 @@ public:
 // Whether all that is in a container from the host now can be read as the type
 // has it: what the engine's own type does not say, such as null where the
 // language allows none, an object of another script, a number outside of an
-// enum. An object that is gone is no fault (spec §6.1.2 points 1 to 3).
-bool is_sound(const Type &p_type, const Slot *p_container);
+// enum. An object that is gone is no fault where the host hands the container
+// over (spec §6.1.2 points 1 to 3), and one where `is` asks (§3.1.3 point 3).
+bool is_sound(const Type &p_type, const Slot *p_container, bool p_gone = true);
 
 // What a typed container of the engine is typed with, for these items.
 struct Tag {

@@ -14,7 +14,6 @@ addFloat lean/Ops
 subFloat lean/Ops
 mulFloat lean/Ops
 divFloat lean/Ops
-powFloat lean/Ops
 negFloat lean/Ops
 eqFloat lean/Ops
 ltFloat lean/Ops
@@ -25,7 +24,6 @@ leFloat lean/Ops
 leIntFloat lean/Ops
 leFloatInt lean/Ops
 posmodInt lean/Ops
-snapFloat lean/Ops
 floatOfInt lean/Ops
 intOfFloat lean/Ops
 float32 lean/Ops
@@ -35,7 +33,6 @@ fitsInt lean/Ops
 indexFrom lean/Ops
 rangeHas lean/Ops
 insertOk lean/Ops
-enum.int lean/Ops
 # What belongs to a script's class, to a task or to the running program.
 rt.binding_live.script.C src/adapter
 rt.not_placeholder.script.C src/adapter

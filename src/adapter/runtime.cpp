@@ -29,7 +29,7 @@ namespace {
 using exec::Slot;
 using exec::ValueKind;
 
-constexpr uint32_t NO_SITE = 0xFFFFFFFF;
+using exec::NO_SITE;
 // spec §4.1.3 第 2 点.
 constexpr int64_t MAX_DEPTH = 1024;
 
