@@ -1,4 +1,4 @@
-import Types.Spec.Cap
+import Types.Ty
 
 /-
 What the engine is asked. A question is data, and `Question.code` is the script

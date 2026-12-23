@@ -1,4 +1,5 @@
 import Basis.Able
+import Basis.Test
 import Basis.Upcast
 import Basis.EngineAble
 import Basis.EngineConvert
@@ -28,15 +29,15 @@ clause "2.7.1.1c" "01d64c386960"
 
 clause "2.7.1.2" "5e2a41231126"
 | "**约束**" : given spelling
-| "须同时满足" : principle "3" "the body relies on each of them"
+| "须同时满足" : follows bounds_derived from "3"
 | "每个约束是以下" : names
 
 clause "2.7.1.2a" "9f907951ac9d"
-| "类或接口，写作带" : principle "3" "the body can do with a value what every type below the bound can do"
+| "类或接口，写作带" : follows bounds_derived from "3"
 | "它给出名义上界" : follows bound_steps_once from "3"
 
 clause "2.7.1.2b" "0c84503bef93"
-| "下表的五个预置名之一" : principle "3" "what a body does with a value of `T` has to be promised for every `T`"
+| "下表的五个预置名之一" : follows bounds_derived from "3"
 | "它要求类型实参具备" : follows bounds_apart from "3"
 
 clause "2.7.1.2b1" "53784649ec90"
@@ -88,7 +89,7 @@ clause "2.7.2.1a" "9f388a5eabdb"
 | "写出的类型实参个数" : principle "3.32" "a parameter without an argument stays open, and nothing is guessed"
 
 clause "2.7.2.1b" "e24377e77536"
-| "每个类型实参都须满足" : follows checked_once from "3"
+| "每个类型实参都须满足" : follows checked_once bounds_derived from "3"
 
 clause "2.7.2.1c" "cc4678cc206b"
 | "类型实参表里的每一项" : principle "4.61" "a type is written in one way everywhere"
@@ -140,8 +141,8 @@ clause "2.7.3.1a" "acea9e7f89d1"
 
 clause "2.7.3.1b" "4b48bc07c367"
 | "类或接口约束给出上界" : follows bound_steps_once from "3"
-| "一个类型参数可以有多个上界" : principle "4.22" "each of them holds of the type that is put in"
-| "各上界之间不得按" : principle "4.21" "no type could be put in"
+| "一个类型参数可以有多个上界" : follows bounds_derived from "3"
+| "各上界之间不得按" : follows bases_derived from "3" "4.21"
 | "多个上界提供同名成员时" : principle "4.61" "the rule for an interface with several parents (§2.1.3)"
 | "没有唯一项时" : principle "3.32" "which member is meant is open"
 
@@ -167,14 +168,14 @@ clause "2.7.3.3" "abe1b06bfef6"
 | "**代入与具体类静态状态隔离**" : names
 
 clause "2.7.3.3a" "23a2613a9dd9"
-| "实例化时将全部类型实参" : principle "3.33" "an argument may name the parameter of another declaration, so they are put in together"
+| "实例化时将全部类型实参" : worded "put them in one after the other: `Pair[B, A]` would become `Pair[A, A]`" "struct Pair[A, B]:\n\tvar first: A\n\tvar second: B\nfunc turn[A, B](p: Pair[A, B]) -> Pair[B, A]:\n\treturn Pair(first = p.second, second = p.first)"
 
 clause "2.7.3.3b" "b5a2bd737a68"
 | "类型身份包含外层声明" : follows same_derived from "3"
-| "嵌套在参数化声明内部" : principle "3" "its fields can have the outer parameters in their types"
+| "嵌套在参数化声明内部" : worded "one nested type for all arguments of the outer one" "class Cache[T]:\n\tstruct Entry:\n\t\tvar value: T\nfunc f(e: Cache[String].Entry) -> Cache[int].Entry:\n\treturn e"
 
 clause "2.7.3.3c" "c1243c9e5655"
-| "**参数化类的每一组" : principle "3" "one variable cannot be an `Array[int]` and an `Array[String]`"
+| "**参数化类的每一组" : follows array_fixed from "3"
 | "通过类型别名或子类继承" : fact StaticVarShared
 
 clause "2.7.3.3d" "394951a0604a"
