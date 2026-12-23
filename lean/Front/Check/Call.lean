@@ -196,9 +196,9 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
     ofEntries c n spot e.toList (some of.ty) given
   | .global x (.utility f) => ofEntries c n spot (Builtin.Host.utility (← .fact (.text x)) f given).toList none given
   | .language x => match on with
-    | some on => match ← look (.thing on) with
-      | .type t => ofType t x
-      | _ => do
+    | some on => do
+        -- An enum's name can be its table too, whose methods are not its own.
+        if let .type t ← look (.thing on) then if Builtin.hasStatic t x then return ← ofType t x
         let t ← look (.type on)
         if t matches .func .. then if x == Front.Word.bind then
           return { target := .bind, params := List.replicate given .void, least := given, result := .void, waits := true }
@@ -349,7 +349,9 @@ def write (c : Cx) (n : UInt32) (k : Callee) (on : Option Any) (args : List (Giv
   let some made ← start c n k on args | return none
   if k.makes = .nothing then return some made
   for (d, _, a) in sets.zip (args.filter (·.1.name.isSome)) do
-    if let some a := a then d.write c n ⟨_, made⟩ a
+    match a with
+    | some a => d.write c n ⟨_, made⟩ a
+    | none => lost n ()
   if k.makes = .plain then return some made
   some <$> (Rows.deliver k.result.ty c.N).run c.N (.cons made .nil) (c.loc n)
 

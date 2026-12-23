@@ -122,6 +122,54 @@ def append (n : Nat) (e : Expr) (ls : List Link) (a : Expr) : Stmt := do_ (on n 
 #guard errs [marked, vec] .void [append 1 (x 2) [dot 3 "fixed"] (y 8)] [("not_writable", 3)]
 #guard errs [marked, vec] .void [put 1 (on 2 (x 3) [dot 4 "fixed", at_ 5 (int 6)]) (y 7)] [("not_writable", 2)]
 
+-- x.points.clear() changes the copy too, and size() does not. Neither is asked of the names in a list.
+def told (n : Nat) (e : Expr) (ls : List Link) (x : String) : Stmt := do_ (on n e (ls ++ [dot (n + 5) x, call (n + 6) []]))
+#guard is [base] .void [told 1 (x 2) [dot 3 "points"] "clear", told 11 (x 12) [dot 13 "size_only"] "size"]
+#guard errs [base] .void [told 1 (x 2) [dot 3 "size_only"] "clear"] [("not_writable", 3)]
+#guard errs [marked] .void [told 1 (x 2) [dot 3 "fixed"] "clear"] [("not_writable", 3)]
+#guard is [marked] .void [told 1 (x 2) [dot 3 "points"] "clear", told 11 (x 12) [dot 13 "fixed"] "size"]
+
+/-! ## What is part of a constant (§3.5.5 point 1) -/
+
+/-- const a = [[0.0]] -/
+def rows : Stmt := const_ 1 "a" (.array (l 2) [.array (l 3) [zero 4]])
+#guard errs [] .void [rows, put 10 (on 11 (nm 12 "a") [at_ 13 (int 14), at_ 15 (int 16)]) (zero 17)] [("not_writable", 13)]
+#guard errs [] .void [rows, put 10 (on 11 (nm 12 "a") [at_ 13 (int 14), at_ 15 (int 16)]) (zero 17) .plusEqual] [("not_writable", 13)]
+#guard errs [] .void [rows, append 10 (nm 11 "a") [at_ 12 (int 13)] (zero 20)] [("not_writable", 12)]
+#guard is [] .void [rows, var_ 10 "b" (on 11 (nm 12 "a") [at_ 13 (int 14)]), append 20 (nm 21 "b") [] (zero 28)]
+#guard is [] .void [rows, do_ (on 11 (nm 12 "a") [at_ 13 (int 14), at_ 15 (int 16)])]
+
+/-! ## A static property behind a value (§2.3 point 5) -/
+
+-- (x).total = 1, (x).total += 1 and a read of it. What stands before the dot has a value and no name.
+def behind (n : Nat) : Expr := on n (.paren (l (n + 1)) (x (n + 2))) [dot (n + 3) "total"]
+#guard is [base] .void [put 1 (behind 2) (int 6)]
+#guard is [base] .void [put 1 (behind 2) (int 6) .plusEqual]
+#guard is [base] intT [ret 1 (behind 2)]
+#guard errs [base] .void [put 1 (behind 2) (str 6)] [("mismatch", 6)]
+
+/-! ## A write that is there, and once -/
+
+/-- How often the code of `f` says `what`. -/
+def says (ts : List View) (ss : List Stmt) (what : String) : Nat :=
+  let text := ((written ts .void (body .void ss)).1.print.splitOn "contract f").getD 1 ""
+  (text.splitOn what).length - 1
+-- x[y] = 1.0 counts the place from the start once, and so do x[y] += 1.0 and x[y].x = 1.0 (§4.3.2 point 2).
+def at_y (op : SyntaxKinds.AssignOp) (ls : List Link := []) : List Stmt := [put 1 (on 2 (x 3) (at_ 4 (y 5) :: ls)) (zero 9) op]
+#guard says [.array fltT, intT] (at_y .equal) "indexFrom" = 1
+#guard says [.array fltT, intT] (at_y .plusEqual) "indexFrom" = 1
+#guard says [.array vec, intT] (at_y .equal [dot 6 "x"]) "indexFrom" = 1
+#guard says [.array vec, intT] (at_y .plusEqual [dot 6 "x"]) "indexFrom" = 1
+#guard says [.builtin .packedFloat32Array, intT] (at_y .plusEqual) "indexFrom" = 1
+#guard says [.dict intT fltT, intT] (at_y .plusEqual) "op[direct dict.lock" = 1
+#guard says [.dict strT fltT, intT] [put 1 (on 2 (x 3) [dot 4 "x"]) (zero 9) .plusEqual] "op[direct dict.lock" = 1
+-- A static property that is written is written.
+#guard says [base] [put 1 (behind 2) (int 6)] "swapIn static." = 1
+#guard says [base] [put 1 (behind 2) (int 6) .plusEqual] "swapIn static." = 1
+-- What changes a copy sets it, and what looks does not.
+#guard says [base] [told 1 (x 2) [dot 3 "points"] "clear"] "op[ask object.set]" = 1
+#guard says [base] [told 1 (x 2) [dot 3 "points"] "size"] "op[ask object.set]" = 0
+
 /-! ## The order (§4.3.1, §4.3.2) -/
 
 -- x = y: the old object goes at once. x.item = y: what held it goes with it.
@@ -136,5 +184,17 @@ def copies' (ts : List View) (ss : List Stmt) (what : String) : Nat :=
 def copies (t : View) (ss : List Stmt) (what : String) : Nat := copies' [t] ss what
 #guard copies intT [put 1 (on 2 (nm 3 "crate") [dot 4 "count"]) (int 5) .plusEqual] "Script2_29" = 0
 #guard copies intT [put 1 (on 2 (nm 3 "crate") [dot 4 "count"]) (int 5) .plusEqual] "Script2_0" = 1
+
+/-! ## What stands before the dot
+
+A type has no value, and a call names nothing. Each says so, so a call behind either finds what it goes to. -/
+
+def asks (what : String) (ts : List View) (s : Stmt) : Bool :=
+  let (p, missing) := written ts .void (body .void [s])
+  missing.isNone && (p.print.splitOn s!"op[ask {what}").length == 2
+-- Task.delay(0.0)
+#guard asks "task.delay" [] (do_ (on 1 (nm 2 "Task") [dot 3 "delay", call 4 [arg (zero 5)]]))
+-- (x).append(0.0)
+#guard asks "array.push[float]" [.array fltT] (do_ (on 1 (.paren (l 2) (x 3)) [dot 4 "append", call 5 [arg (zero 6)]]))
 
 end Problems.Table.Places
