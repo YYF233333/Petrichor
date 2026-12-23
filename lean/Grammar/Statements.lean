@@ -161,18 +161,21 @@ def statement (deeper : Deeper) : Read (Bool × Stmt) := do
 /-! ## Lines of statements -/
 
 /-- [1.1.4], [1.4.2] `stmt_line` and `stmt`: statements with `;` between them, the last of
-which can be a compound one. `inBlock`: the line is one of a block, so that an annotation can
-have its statement in the next one. -/
+which can be a compound one. `inBlock`: the line is one of a block. An annotation can have its
+statement in the next line then; a body in the line of its `:` has none. -/
 def statements (deeper : Deeper) (inBlock : Bool) : Read (List Stmt) := do
   let (found, _) ← repeated ([], true) fun (found, more) => do
     if !more then return none
     if ← isNext (.sign "@") then
       onlyNotes ("warning_ignore" :: regions)
+      if !inBlock then
+        take
+        refuse "1.4.2" "an annotation stands in a block, in the line above its statement"
       let (name, note) ← annotation deeper
       if regions.contains name then
         if !(← atLine) then refuse "1.4.1.1e" "a line break follows the directive"
         return some (.annotation note :: found, false)
-      if inBlock then nextLine
+      nextLine
       modify ({ · with owed := true })
       return some (.annotation note :: found, true)
     modify ({ · with owed := false })

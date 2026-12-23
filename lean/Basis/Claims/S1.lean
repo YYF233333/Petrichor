@@ -271,7 +271,7 @@ clause "1.4" "8d0ff3a9057d"
 | "产生式里不写行尾" : fact ElseSameLine ClassInLine Semicolon
 | "注解与它的声明" : fact AnnotationLines StatementAnnotation MatchBranches
 
-clause "1.4.2" "84bac4ebcfe4"
+clause "1.4.2" "b14eef4775d7"
 | "语句与表达式" : names
 | "stmt = " : fact StatementAnnotation NoteReachesStatement
 | "stmt_line = " : fact Semicolon SemicolonAlone
@@ -288,6 +288,7 @@ clause "1.4.2" "84bac4ebcfe4"
 | "（语句与 `match`" : fact StatementAnnotation StatementAnnotationWrong MatchBranches MatchOther MatchNoteLast
 | "归属它后面的第一条" : pending "`@warning_ignore(...)` as the last line of a block, which in Godot is about the next statement outside of it. None of 128,556 scripts of 1,636 projects is refused for it" unlike NoteReachesOut
 | "与语句之间" : fact NoteReachesStatement NoteReachesNext
+| "同行体与 lambda" : principle "4.21" "in Godot the annotation is the whole body of an `if` or a loop then, and the statement behind it always runs, once, without a word. In functions, lambdas and branches of `match` Godot refuses it (NoteInLineOther)" unlike NoteInLine NoteInLineBranch
 | "分支之间可以" : fact MatchPassAmong MatchOther
 | "表达式（`expr`" : names
 

@@ -368,3 +368,17 @@ func a(n: int) -> void:
 #> 1.3.1a: an arrow and a blank that does not break are no part of a name
 const a→b := 1  #! character at `→`
 const c d := 1  #! character at ` `
+
+#> 1.4.2: a body in the line of its `:` has no annotation
+func a(b: bool) -> void:
+	if b: @warning_ignore("onready_export") pass  #! misplaced at `warning_ignore`
+
+#> 1.4.2: also behind another statement of the line
+func a(b: bool) -> void:
+	while b: pass; @warning_ignore("onready_export") break  #! misplaced at `warning_ignore`
+
+#> 1.4.2: nor has the body of a function
+func a() -> void: @warning_ignore("onready_export") pass  #! misplaced at `warning_ignore`
+
+#> 1.4.2: or of a lambda
+var a := func() -> void: @warning_ignore("onready_export") pass  #! misplaced at `warning_ignore`

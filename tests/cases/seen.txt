@@ -6,6 +6,7 @@
 # A new case of this kind gets its line here with the case; tests/cases/index.py checks the names.
 review | ch1/branches.pet | 1.1.5: an `if` with 300 branches is one level
 author | ch1/branches.pet | 1.4.2: `@warning_ignore` before a branch of `match`, and `pass` among the branches
+author | ch1/branches.pet | 1.4.2: `@warning_ignore` in a block, above its statement and in its line
 review | ch1/expressions.pet | 1.1.5: brackets within brackets, 100 deep
 author | ch1/expressions.pet | 1.1.5c: a sum is one level, however long
 review | ch1/expressions.pet | 1.4.2a 1.4.2f1: the base's method takes type arguments, too
@@ -47,7 +48,11 @@ run | ch1/refused.pet | 1.4.1.2f: a function has a body
 review | ch1/refused.pet | 1.4.1.2f: a method with a body is not abstract
 author | ch1/refused.pet | 1.4.1.3b: what a call can leave out of a method without a body has its type written
 author | ch1/refused.pet | 1.4.2: `pass` is no branch
+author | ch1/refused.pet | 1.4.2: a body in the line of its `:` has no annotation
+author | ch1/refused.pet | 1.4.2: also behind another statement of the line
 author | ch1/refused.pet | 1.4.2: nor does a branch of `match`, and `pass` stands among them alone in its line
+author | ch1/refused.pet | 1.4.2: nor has the body of a function
+author | ch1/refused.pet | 1.4.2: or of a lambda
 review | ch1/refused.pet | 1.4.2d 2.6.3.3a: `super` stands directly before its call, without parentheses
 review | ch1/refused.pet | 1.4.2f3: the type of a function in brackets is no value
 review | ch1/refused.pet | 1.5zb: a type is not called

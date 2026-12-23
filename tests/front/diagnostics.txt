@@ -161,6 +161,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 1.4.1.3 | 只能作为最后一项 | param_order | the parameter after it; a default of its own is misplaced
 1.4.1.5 | 它指向泛型文件类时缺类型实参 | type_args | the string
 1.4.2 | 分支前的 `annotation` 仅允许 | misplaced | the annotation's name
+1.4.2 | 的同行函数体里不能写注解 | misplaced | the annotation's name; the message says to write a block, with the annotation in the line above the statement
 1.4.2 | 只能跟在名字、成员 `.m` | expected | the (
 1.4.2 | `super` 必须直接写成 | super_value | super
 1.4.2 | 括号函数类型不是值 | misplaced | the (

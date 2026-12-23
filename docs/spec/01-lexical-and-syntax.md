@@ -236,7 +236,7 @@ compound_stmt = "if" expr ":" suite { "elif" expr ":" suite } [ "else" ":" suite
 match_branch  = pattern { "," pattern } [ "when" expr ] ":" suite ;
 suite         = stmt_line | block(stmt) ;
 ```
-（语句与 `match` 分支前的 `annotation` 仅允许 `@warning_ignore(...)`，归属它后面的第一条语句或第一个分支，与语句之间可以隔着警告指令。分支之间可以单独一行写 `pass`，它什么也不做。）
+（语句与 `match` 分支前的 `annotation` 仅允许 `@warning_ignore(...)`，归属它后面的第一条语句或第一个分支，与语句之间可以隔着警告指令。同行体与 lambda 的同行函数体里不能写注解，如 `if a: @warning_ignore("unused_variable") f()` 报编译错误，须改写成缩进块，把注解写在 `f()` 的上一行。分支之间可以单独一行写 `pass`，它什么也不做。）
 
 表达式（`expr`，由以下原子项按 §1.5 运算符优先级与结合性归纳组合）原子项与复合形式：
 - **原子项**：字面量、标识符、`self`、括号表达式 `(expr)`、节点路径字面式、数组字面量 `[e, ...]`、字典字面量、lambda 表达式（`lambda_expr`）、`super(...)` / `super.m(...)`。被调方法是泛型方法时，`super` 或 `m` 后可写类型实参，如 `super.m[int](x)`。
