@@ -353,8 +353,10 @@ def links (b : Before) (a : Option Ans) : List Link → Judge St Ans
           | .err => .ok ⟨.err l.id s, .err a⟩
         | [.error w] => .error w
         | _ => .error (.not l.id)
-      | .oneOf _ => do
+      | .oneOf es => do
         if (← isPreload b.node) then pure (.error (.is .later)) else
+        -- `get_child_count()` is one of `self`.
+        if b.on.isNone && es.any (fun e => !(e.receiver []).isEmpty) then pure (.error (.not l.id)) else
         let args ← if k.alone then args.mapM settled else pure args
         match all ((if b.on.isSome then a.toList else []) ++ args) with
         | .error w => pure (.error w)

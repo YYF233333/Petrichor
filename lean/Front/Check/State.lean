@@ -129,6 +129,17 @@ inductive Meant where
   | object (name : Front.NameArg) (at_ : UInt32) (text : String)
   deriving DecidableEq, Inhabited
 
+/-- What becomes of the object that a call makes, once the members that the call names are set
+(§5.1.2 point 2). -/
+inductive Makes where
+  /-- It makes none. -/
+  | nothing
+  /-- It is of a class of the engine, and is right as it is. -/
+  | plain
+  /-- Every node in it has to have what it needs. -/
+  | delivered
+  deriving DecidableEq, Repr, Inhabited
+
 /-- What a call at some place goes to, and what it takes and gives there. Its arguments
 want these types, so it is found before they are looked at. -/
 structure Callee where
@@ -141,6 +152,9 @@ structure Callee where
   /-- Where the arguments are given by name (§2.1.2, §2.1.4): the name for each of `params`,
   and whether it can be left out. -/
   fields : List (NameId × Bool) := []
+  makes  : Makes := .nothing
+  /-- The members of the new object that the arguments with names set, and what goes there. -/
+  sets   : List (NameId × View) := []
   /-- The arguments decide which signature it is, or which types it has. So they keep the form
   that they have until all are known. -/
   waits  : Bool := false
@@ -156,7 +170,7 @@ structure Callee where
 def Callee.param (c : Callee) (i : Nat) (name : Option NameId := none) : Option View :=
   match name with
   | none => c.params[i]?.or c.rest
-  | some x => (c.fields.findIdx? (·.1 == x)).bind (c.params[·]?)
+  | some x => ((c.fields.findIdx? (·.1 == x)).bind (c.params[·]?)).or (c.sets.lookup x)
 
 /-- What is known of a value beside its type. -/
 structure Trace where

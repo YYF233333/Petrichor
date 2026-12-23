@@ -1,5 +1,6 @@
 import Front.Check.Flow
 import Front.Check.Operator
+import Front.Check.Dest
 
 /-
 What is assigned to (§3.5.5, §4.3.2).
@@ -203,10 +204,8 @@ def item (c : Cx) (n on index : UInt32) (last : Bool) : Step :=
 
 inductive Into where
   | local_ (x : LocalId)
-  | slot (x k : DeclId) (C t : Ty)
-  | setter (x k : DeclId) (C t : Ty)
+  | member (d : Dest)
   | static (x : DeclId) (ensure : Option Ty) (t : Ty)
-  | host (s : Engine.Setter)
   /-- Into the container before the brackets. -/
   | inside (e : Element) (f : Form [e.of, e.key, e.type.ty] .void)
   /-- What stands before is made anew with it. -/
@@ -235,8 +234,7 @@ def intoDecl (c : Cx) (g : Seg) (n : UInt32) (d : DeclId) (args : List View) : J
   let some e ← decl? d | .stop (.syntax n)
   let some k := e.parent | .stop (.syntax n)
   let some o ← decl? k | .stop (.syntax n)
-  let C : Ty := .cls (.script k) (args.map TyN.ty)
-  let t := (← Read.typeAt d .value args).ty
+  let t ← Read.typeAt d .value args
   match e.kind with
   | .field =>
     if g.on.isNone then refuse c n .structSelf
@@ -252,9 +250,8 @@ def intoDecl (c : Cx) (g : Seg) (n : UInt32) (d : DeclId) (args : List View) : J
     if e.static then
       if e.setter.isSome && !direct then Check.unwritten "classes" (c.at_ n)
       let mine := (← around c.site.decl).contains k
-      return .static d (if mine then none else some C) t
-    if e.setter.isSome && !direct then return .setter d k C t
-    return .slot d k C t
+      return .static d (if mine then none else some (.cls (.script k) (args.map TyN.ty))) t.ty
+    return .member (.ofVar d k e args t direct)
   | _ => refuse c n .const
 
 /-- Where a value goes that is assigned to what `g` stands for. `n` is where an error stands. -/
@@ -271,7 +268,7 @@ def into (c : Cx) (g : Seg) (n : UInt32) : Judge St Into := do
   | .decl d args => intoDecl c g n d args
   | .host (.builtin b) x (.prop t ..) => return .part _ _ (Builtin.Host.member b (← .fact (.text x)) t.ty).2
   | .host (.cls _) _ (.prop _ none ..) => refuse c n .readonly
-  | .host (.cls (.engine k)) x (.prop _ (some t) _ set index _) => return .host (← Engine.setter k x t set index)
+  | .host (.cls (.engine k)) x (.prop _ (some t) _ set index _) => return .member (.host (← Engine.setter k x t set index))
   -- Of a script in another language (§7.3.1).
   | .host (.cls _) _ (.prop ..) => Check.unwritten "engine" (c.at_ n)
   | _ => refuse c n .const
@@ -404,8 +401,8 @@ def whole {t : Ty} (v : Val t) : Any := ⟨t, .ofVar' t { v.x with inner := true
 /-- The type of what goes there. -/
 def Into.takes (s : St) : Into → Option Ty
   | .local_ x => ((s.local x).type.toOption).map TyN.ty
-  | .slot _ _ _ t | .setter _ _ _ t | .static _ _ t | .part _ t _ => some t
-  | .host p => some p.type.ty
+  | .member d => some d.type
+  | .static _ _ t | .part _ t _ => some t
   | .inside e _ | .element e _ => some e.type.ty
   | .field _ x ps => ps.lookup x
 
@@ -439,19 +436,11 @@ def write (c : Cx) (view : DeclView) (s : St) (shown : List (Path × Any)) : Lis
       return none
     match i with
     | .local_ x => return some { local_ := x, val := a, shown }
-    | .slot x k C t => last fun on => do if let some v := a.2.checked t then Rows.write c.N x k C on v loc
-    | .setter x k C t => last fun on => do
-      let on ← Rows.place c.N C true loc on
-      if let some v := a.2.checked t then
-        let _ ← (Rows.call x (.slot `set k C) (some on.1) { req := [t], result := .void } [t] c.N).run c.N (.cons on.2 (.cons v .nil)) loc
+    | .member d => last fun on => d.write c g.node on a
     | .static x ensure t =>
       if let some C := ensure then let _ ← (Rows.ensure C c.N).run c.N .nil loc
       if let some v := a.2.checked t then Rows.writeStatic c.N x v loc
       return none
-    | .host p => last fun on => do
-      let ⟨_, on⟩ ← Read.asIs c g.node p.on on
-      let (some on, some v) := (on.checked p.on, a.2.checked p.type.ty) | return
-      let _ ← p.form.run c.N loc (.cons on (.cons v .nil))
     | .inside e f =>
       let some on := on | return none
       let ⟨_, x⟩ ← Read.asIs c g.node e.of on
