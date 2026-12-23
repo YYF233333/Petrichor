@@ -1,4 +1,5 @@
-import Lean
+import Lean.Elab.Command
+import Lean.Elab.Eval
 import Basis.Question
 
 /-
@@ -105,10 +106,50 @@ initialize clauses : SimplePersistentEnvExtension Clause (Array Clause) ←
 initialize mets : SimplePersistentEnvExtension Met (Array Met) ←
   registerSimplePersistentEnvExtension { addEntryFn := Array.push, addImportedFn := fun as => as.foldl (· ++ ·) #[] }
 
-/-! ## Answers -/
+/-! ## Files that the library reads -/
 
-/-- Lake builds this library again when the file changes (`needs` in lakefile.toml). -/
-def answersPath : System.FilePath := "Basis" / "godot-4.8.json"
+initialize filesRead : IO.Ref (Std.HashMap String String) ← IO.mkRef {}
+
+/-- The text of a file, which one run of Lean opens once. -/
+def textOf (path : System.FilePath) : IO String := do
+  if let some text := (← filesRead.get)[path.toString]? then return text
+  let text ← IO.FS.readFile path
+  filesRead.modify (·.insert path.toString text)
+  return text
+
+/-- What stands between quotes in the value of `key` in a table of lakefile.toml. -/
+def tomlStrings (table key : String) : Option (List String) :=
+  match table.splitOn s!"\n{key} = " with
+  | _ :: rest :: _ =>
+    let value := if rest.startsWith "[" then rest.splitOn "]" else rest.splitOn "\n"
+    some (((value.headD "").splitOn "\"").zipIdx.filterMap fun (s, i) => if i % 2 == 1 then some s else none)
+  | _ => none
+
+/-- Whether Lake can take `module` for one of this library, by its `roots` or its `globs`. -/
+def ofLibrary (table : String) (module : Name) : Bool :=
+  let named (key : String) := tomlStrings table key
+  ((named "roots").getD ((named "name").getD [])).any (·.toName.isPrefixOf module) ||
+  ((named "globs").getD []).any fun glob =>
+    match (glob.splitOn ".").getLast? with
+    | some "*" => ((glob.dropEnd 2).toString.toName).isPrefixOf module
+    | some "+" => let above := (glob.dropEnd 2).toString.toName; above.isPrefixOf module && above != module
+    | _ => glob.toName == module
+
+/-- Where the input `name` of lakefile.toml lies, for a module that Lake builds again when it changes: each library that the module can belong to
+has it in its `needs`. Everything that this library reads it finds here, since a change to another file would go unnoticed. -/
+def needed (name : String) : CommandElabM System.FilePath := do
+  let tables := (← textOf "lakefile.toml").splitOn "\n[["
+  let some input := tables.find? fun t => t.startsWith "input_" && tomlStrings t "name" == some [name] | throwError "lakefile.toml has no input {name}"
+  let some [path] := tomlStrings input "path" | throwError "lakefile.toml does not say where {name} lies"
+  let module := (← getEnv).mainModule
+  -- `lean FILE` by itself is no build.
+  unless module == `_stdin do
+    let mine := tables.filter fun t => t.startsWith "lean_lib" && ofLibrary t module
+    if mine.isEmpty || !mine.all fun t => ((tomlStrings t "needs").getD []).contains name then
+      throwError "{module} reads {name}, and its library in lakefile.toml does not have that in `needs`: a change to it would go unnoticed"
+  return path
+
+/-! ## Answers -/
 
 /-- An answer, and what Godot printed with it: when it loaded the script, and when that ran. -/
 structure Answer where
@@ -117,15 +158,15 @@ structure Answer where
 
 initialize answersRead : IO.Ref (Option (Std.HashMap String Answer)) ← IO.mkRef none
 
-def answers : IO (Std.HashMap String Answer) := do
+def answers : CommandElabM (Std.HashMap String Answer) := do
   if let some m ← answersRead.get then return m
-  let text ← IO.FS.readFile answersPath
+  let text ← IO.FS.readFile (← needed "godot_answers")
   let read : Except String (Std.HashMap String Answer) := do
     let all ← (← (← Json.parse text).getObjVal? "answers").getObj?
     all.foldlM (init := {}) fun m code answer => do
       let part (i : Nat) : Except String String := do (← answer.getArrVal? i).getStr?
       return m.insert code ⟨← part 0, " | ".intercalate ([← part 1, ← part 2].filter (· ≠ ""))⟩
-  let m ← IO.ofExcept read
+  let m ← ofExcept read
   answersRead.set (some m)
   return m
 
@@ -356,8 +397,8 @@ syntax &"unreasoned " str : basis_reason
 syntax &"contradicts " str : basis_reason
 syntax &"names" : basis_reason
 
-def principleNumbers : IO (Array String) := do
-  let text ← IO.FS.readFile (".." / "docs" / "principles.md")
+def principleNumbers : CommandElabM (Array String) := do
+  let text ← textOf (← needed "principles")
   return (text.splitOn "\n").toArray.filterMap fun line =>
     let line := line.trimAscii.toString
     if line.startsWith "- " then ((line.drop 2).toString.splitOn " ").head? else none
@@ -393,7 +434,7 @@ def readReason : TSyntax `basis_reason → CommandElabM Reason
   | `(basis_reason| assumed $ids*) => return .supposed (← names ids "supposed premise" (isPremise true))
   | `(basis_reason| given spelling) => return .given none
   | `(basis_reason| given scope $w) => do
-    let text ← IO.FS.readFile (".." / "docs" / "spec" / "README.md")
+    let text ← textOf (← needed "scope")
     let some scope := (text.splitOn "\n").find? (·.startsWith "在 GDScript 已有的类型之外") | throwError "docs/spec/README.md does not list the types of the scope"
     unless (scope.splitOn w.getString).length > 1 do throwErrorAt w "the scope in docs/spec/README.md does not list {w.getString}"
     return .given (some w.getString)

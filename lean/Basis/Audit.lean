@@ -14,8 +14,8 @@ def ofSection (address section_ : String) : Bool :=
 def standard : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 
 /-- Each address of tests/cases/rules.txt, which index.py holds to docs/spec, with the fingerprint of its text. -/
-def rules : IO (Array (String × String)) := do
-  let text ← IO.FS.readFile (".." / "tests" / "cases" / "rules.txt")
+def rules : CommandElabM (Array (String × String)) := do
+  let text ← textOf (← needed "spec_rules")
   return (text.splitOn "\n").toArray.filterMap fun line =>
     match line.splitOn " " with
     | address :: print :: _ => if address.startsWith "#" then none else some (address, print)
@@ -151,7 +151,7 @@ elab "#audit " parts:str* : command => do
       unless choices.any fun (d, bears) => d == c && bears.contains s.rule do
         wrong := wrong.push m!"{s.theorem_} lists {c}, which does not say that it bears on {s.rule}"
   -- The modules.
-  for path in ← System.FilePath.walkDir "Basis" do
+  for path in ← System.FilePath.walkDir (← needed "basis_modules") do
     if path.extension == some "lean" then
       let m := (path.withExtension "").components.foldl (fun n c => n.str c) .anonymous
       unless env.header.moduleNames.contains m do wrong := wrong.push m!"Basis.lean does not import {m}"

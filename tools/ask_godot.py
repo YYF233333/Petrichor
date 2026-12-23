@@ -17,6 +17,7 @@ expects (`saying`), so a script that is refused for another reason than the one
 it is about does not pass, and neither does one that runs into an error on its way.
 """
 
+import concurrent.futures
 import json
 import os
 import pathlib
@@ -64,12 +65,17 @@ BELOW_NORMAL = 0x4000 if os.name == "nt" else 0
 
 def questions(work):
     """The script of every question, once each."""
-    asked = work / "asked.txt"
-    env = {**os.environ, "BASIS_ASK": str(asked)}
     subprocess.run(["lake", "build", "Basis.Form"], cwd=LEAN, check=True, stdout=subprocess.DEVNULL, creationflags=BELOW_NORMAL)
-    for path in sorted((LEAN / "Basis").glob("Engine*.lean")):
-        subprocess.run(["lake", "env", "lean", str(path)], cwd=LEAN, env=env, check=True, creationflags=BELOW_NORMAL)
-    return list(dict.fromkeys(json.loads(line) for line in asked.read_text(encoding="utf-8").splitlines()))
+
+    def of(path):
+        asked = work / f"{path.stem}.txt"
+        subprocess.run(["lake", "env", "lean", str(path)], cwd=LEAN, env={**os.environ, "BASIS_ASK": str(asked)}, check=True, creationflags=BELOW_NORMAL)
+        return asked.read_text(encoding="utf-8").splitlines()
+
+    # Three at a time, since one takes some 0.6 GB.
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        asked = list(pool.map(of, sorted((LEAN / "Basis").glob("Engine*.lean"))))
+    return list(dict.fromkeys(json.loads(line) for lines in asked for line in lines))
 
 
 def ask(godot, codes, work):

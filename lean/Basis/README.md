@@ -16,6 +16,8 @@ Every clause of the spec that this library covers is cut into claims, and every 
 
 `lean/Basis.lean` imports every module and names the sections that have to be complete: `#audit "2.6"`. To add a section, add it there.
 
+Lake builds a module again when a file changes only if the library of the module names that file in `needs`. `lean/lakefile.toml` has one library for each set of files, so that a clause that changes builds one module and an answer of Godot few. List a new module there: under `BasisAnswers` if it asks Godot, under `BasisProofs` if it reads no file.
+
 ## Ask Godot
 
 In a file named `Engine….lean` that imports only `Basis.Form`:
@@ -123,7 +125,8 @@ The type of the rule is a part of the base too, and nobody proves it. A function
 - a theorem or a choice that assumes something of the engine which nobody asked, also inside a definition or a field;
 - a theorem without an example, an example that assumes what it should show, and a choice whose rules give the same;
 - a choice that names no rule, one that bears on a rule whose `Determined` theorem does not list it, and one that is listed there and does not say so;
-- a module that `lean/Basis.lean` does not import.
+- a module that `lean/Basis.lean` does not import;
+- a file that a module reads and its library does not name in `needs`.
 
 `python tests/basis/notices.py` changes each of these around the library, builds, and shows that it fails.
 
