@@ -548,12 +548,16 @@ def flat (holes : Array (List Frame)) : (depth : Nat) → List Frame → List Fr
   | d, f :: fs => f :: flat holes d fs
 termination_by d fs => (d, fs)
 
-/-- What the frames hold at their end, the oldest first, so that somebody has to let it go. All
-of it has a name from `first` on. A variable of a block around them stands in its place there,
-under whatever name. Where the code parts, nothing older moves any more (`parted`), so if they
-hold nothing at their end, they hold nothing at any way out either. -/
-def held (first : EVar) (frames : List Frame) : List EVar :=
-  let (_, xs) := (flat w.holes w.holes.size frames).foldr (init := ([], [])) fun f (outside, xs) =>
+/-- What the frames have held and not given to another place, the newest first, also what has moved
+since. And whether they held anything where ways met: some of the code before that can have left all of
+these frames. -/
+def holds (first : EVar) (frames : List Frame) : List EVar × Bool :=
+  let (_, xs, met) := (flat w.holes w.holes.size frames).foldr (init := ([], [], false)) fun f (outside, xs, met) =>
+    let (outside, ys) := after outside xs f
+    (outside, ys, met || (f matches .next ..) && !xs.isEmpty)
+  (xs, met)
+where
+  after (outside xs : List EVar) (f : Frame) : List EVar × List EVar :=
     let owned (x : EVar) := w.tables.owns (w.types.getD x.toNat 0) && !w.isLent x
     let place (outside xs : List EVar) (x at_ : EVar) :=
       if at_ < first || outside.contains at_ then (x :: outside, xs) else (outside, x :: xs.filter (· != at_))
@@ -568,7 +572,13 @@ def held (first : EVar) (frames : List Frame) : List EVar :=
     -- What a `case` takes apart is lent, unless it is a value of its own, which has moved then.
     | .arm (.atom _) _ ys _ => (outside, (ys.filter owned).reverse ++ xs)
     | _ => (outside, xs)
-  (xs.filter fun x => !w.spent.contains x).reverse
+
+/-- What the frames hold at their end, the oldest first, so that somebody has to let it go. All
+of it has a name from `first` on. A variable of a block around them stands in its place there,
+under whatever name. Where the code parts, nothing older moves any more (`parted`), so if they
+hold nothing at their end, they hold nothing at any way out either. -/
+def held (first : EVar) (frames : List Frame) : List EVar :=
+  ((w.holds first frames).1.filter fun x => !w.spent.contains x).reverse
 
 /-- A variable of a join, and what each way that leads there gives for it. -/
 structure Param where
@@ -579,10 +589,11 @@ structure Param where
   deriving Inhabited
 
 /-- The code of the block `b`, which ends with `last` if it has not ended before. It gets a scope if
-it holds something. -/
+it holds something at its end, or did where some way can have left it. -/
 def whole (b : Outer) (last : Code := .values []) : Code × Writer :=
   let code := wrap w.holes w.holes.size b.frames ((b.last.map Last.whole).getD last)
-  if (w.held b.floor b.frames).isEmpty then (code, w) else
+  let (xs, met) := w.holds b.floor b.frames
+  if !met && xs.all w.spent.contains then (code, w) else
   let w := if w.lets b.floor then w.ends else w
   (.scope s!"s_{w.scopes}" code, { w with scopes := w.scopes + 1 })
 

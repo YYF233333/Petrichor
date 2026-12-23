@@ -55,6 +55,7 @@ import Front.Check.Loop
 import Front.Check.Test
 import Front.Check.Flow
 import Front.Check.Place
+import Front.Check.Each
 import Front.Check.Written
 import Front.Check.Engine
 import Front.Check.ByName

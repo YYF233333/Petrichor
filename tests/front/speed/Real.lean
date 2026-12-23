@@ -137,6 +137,17 @@ unsafe def load (t : Transcript) (files : Array FileInput) (ready : Bool) : IO P
 def runBody (v : DeclView) (N : Names) (b : Body) (code : Emit.Writer) : St :=
   Check.runBody v N b.id b.tree { tables := code.tables, builtins := code.builtins, numbers := code.numbers }
 
+/-- The least time of ten runs of `runBody`. -/
+def walkTime (v : DeclView) (N : Names) (b : Body) : IO Nat := do
+  let mut least := 0
+  for i in List.range 10 do
+    let t0 ← IO.monoNanosNow
+    let s ← IO.lazyPure fun _ => if i = 100 then {} else runBody v N b {}
+    let t1 ← IO.monoNanosNow
+    if s.slots.size == 0xFFFFFFFF then IO.println "?"
+    if i == 0 || t1 - t0 < least then least := t1 - t0
+  return least
+
 /-- The part that is missing, if the report says that. -/
 def missingPart (d : Diag) : Option String :=
   match d.issue with
@@ -283,10 +294,17 @@ unsafe def main (args : List String) : IO UInt32 := do
     let mut whole := 0
     let mut functions := 0
     let mut without : Std.HashMap String (Nat × Nat) := {}
+    let mut time := 0
+    let mut size := 0
+    let mut worst := (0, 0, "")
     for f in p.bodies do for b in f do
       if b.id.role matches .func | .getter | .setter then
         functions := functions + 1
         let s := runBody p.view (namesOf p.view) b {}
+        let t ← walkTime p.view (namesOf p.view) b
+        time := time + t
+        size := size + b.nodes
+        if t > worst.1 then worst := (t, b.nodes, p.view.fact (.text (((p.view.decl? b.id.owner).bind (·.name)).getD 0)))
         let missing := (s.reports.filterMap missingPart).eraseDups
         if missing.isEmpty then whole := whole + 1
         -- How many it is missing in, and in how many of them alone.
@@ -294,6 +312,7 @@ unsafe def main (args : List String) : IO UInt32 := do
           let (k, only) := without.getD m (0, 0)
           without := without.insert m (k + 1, if missing.length == 1 then only + 1 else only)
     IO.println s!"            {whole} of {functions} functions have no gap. In how many a part is missing, and it alone: {", ".intercalate ((without.toArray.qsort fun a b => a.2.1 > b.2.1).toList.map fun (m, k, only) => s!"{m} {k} ({only})")}"
+    IO.println s!"            {time / 1000000} ms for them, {time / size} ns a node; the slowest: {worst.1 / 1000} µs for the {worst.2.1} nodes of {worst.2.2}"
     if args.contains "--detail" then
       let mut why : Std.HashMap Nat Nat := {}
       for f in p.bodies do for b in f do

@@ -1,4 +1,4 @@
-54 files, 1633 calls, 111 made again
+54 files, 2325 calls, 111 made again
 breakout/scenes/breakout/breakout.pet:15: not_by_name at `"reset"`: The engine finds "reset" by its name only if it is marked @reflect.
 breakout/scenes/consumables/base/Consumables.pet:88: not_pub at `consumable`: "consumable" is not pub, so only its own file and classes that extend "ConsumableInfoScreen" can use it.
 breakout/scenes/consumables/base/Consumables.pet:91: not_pub at `consumable`: "consumable" is not pub, so only its own file and classes that extend "ConsumableInfoScreen" can use it.

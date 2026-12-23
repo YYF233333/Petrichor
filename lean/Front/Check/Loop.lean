@@ -9,8 +9,9 @@ the meeting of the ways that then lead there. If that says the same, the round c
 next one assumes it, and nothing of the round stays. So a loop that takes nothing away of what was
 known before it is checked once.
 
-`Loop.budget` bounds the rounds, so that those of loops in loops cannot multiply without end. What
-the last two rounds do not agree on is not known at the head, and it is an error if both know it.
+The rounds of loops in loops multiply: a loop whose body takes something away takes two for each of
+the one around it. `Loop.budget` bounds them, and from `Loop.deep` on there is one. What the last two
+rounds do not agree on is not known at the head, and it is an error if both know it.
 
 In the code the head is a join that its own body jumps to (§8.2.1). Its parameters are the locals that
 the body assigns, which the syntax tells, and what the code holds of them beside them. Everything
@@ -179,11 +180,16 @@ namespace Loop
 
 /-- How often the head may change in a loop with so many loops of its function around it. One
 round takes away what the body assigns, and nearly every loop ends with that. -/
-def budget (depth : Nat) : Nat := [8, 4, 4, 2, 2, 2].getD depth 1
+def budget (depth : Nat) : Nat := [8, 4, 4, 2, 2, 2, 1, 1].getD depth 0
+
+/-- With so many loops around it, the body runs once, and what it takes away is the error `loop_types`:
+a second round of each would double the time with every loop. Nobody nests nine loops that each take away
+what a test has shown before them, and a type that is written settles it there too. -/
+def deep : Nat := 8
 
 section
 variable {C : Type} (again : Way) (head : DeclView → St → Flow → W (C × Flow.Called)) (meet : DeclView → St → List Exit → Flow)
-  (at_ : Place) (told : St → List FlowKey → Issue × List Stand) (m : Step)
+  (at_ : Place) (told : St → List FlowKey → Issue × List Stand) (once : Bool) (m : Step)
 
 /-- One round from the head `h`. -/
 def pass (v : DeclView) (s : St) (h : Flow) : C × St :=
@@ -207,7 +213,7 @@ def go (v : DeclView) (s : St) : Nat → Flow → C × St
     if h.same n then p else
     match k with
     | 0 =>
-      let q := pass head m v s (h.common (.here at_) n)
+      let q := if once then p else pass head m v s (h.common (.here at_) n)
       (q.1, q.2.say (restless at_ told s h n))
     | k + 1 => go v s k n
 
@@ -228,7 +234,7 @@ theorem told_ (s : St) (ds : List Diag) : St.Le s (s.say ds) := by
 
 theorem le_trans {f g h : Flow} (a : Flow.Le f g) (b : Flow.Le g h) : Flow.Le f h := fun k x e => b k x (a k x e)
 
-variable {again head meet at_ told m}
+variable {again head meet at_ told once m}
 variable (keeps : ∀ {v w s t as bs}, v.Mends w → St.Le s t → Exit.LeAll as bs → Flow.Le (meet v s as) (meet w t bs))
   (code : ∀ s t ks ls, (told s ks).1.code = (told t ls).1.code)
 variable {v w : DeclView} (mends : v.Mends w) {s t : St} (l : St.Le s t)
@@ -244,7 +250,7 @@ theorem next_le {p q : St} (i : St.Le p q) : Flow.Le (next again meet v s p) (ne
 include keeps mends l in
 /-- A round that counts knows no more than all that come later where more is known. -/
 theorem go_after {h : Flow} (stays : Flow.Le h (next again meet v s (pass head m v s h).2)) :
-    ∀ (n : Nat) {k : Flow}, Flow.Le h k → St.Le (pass head m v s h).2 (go again head meet at_ told m w t n k).2 := by
+    ∀ (n : Nat) {k : Flow}, Flow.Le h k → St.Le (pass head m v s h).2 (go again head meet at_ told once m w t n k).2 := by
   intro n
   induction n with
   | zero =>
@@ -255,7 +261,10 @@ theorem go_after {h : Flow} (stays : Flow.Le h (next again meet v s (pass head m
     dsimp only
     split
     · exact p
-    · exact (pass_le mends l fun c x e => Flow.common_ok.mpr ⟨i c x e, q c x e⟩).trans' (told_ _ _)
+    · refine St.Le.trans' ?_ (told_ _ _)
+      split
+      · exact p
+      · exact pass_le mends l fun c x e => Flow.common_ok.mpr ⟨i c x e, q c x e⟩
   | succ n ih =>
     intro k i
     have p := pass_le (head := head) (m := m) mends l i
@@ -268,7 +277,7 @@ theorem go_after {h : Flow} (stays : Flow.Le h (next again meet v s (pass head m
 include keeps mends l in
 /-- And no less than all rounds where less is known. -/
 theorem go_before {k : Flow} (stays : Flow.Le (next again meet w t (pass head m w t k).2) k) :
-    ∀ (n : Nat) {h : Flow}, Flow.Le h k → St.Le (go again head meet at_ told m v s n h).2 (pass head m w t k).2 := by
+    ∀ (n : Nat) {h : Flow}, Flow.Le h k → St.Le (go again head meet at_ told once m v s n h).2 (pass head m w t k).2 := by
   intro n
   induction n with
   | zero =>
@@ -285,7 +294,10 @@ theorem go_before {k : Flow} (stays : Flow.Le (next again meet w t (pass head m 
         have := (i c x a).symm.trans (q c y b)
         exact d (Except.ok.inj this)
       rw [quiet]
-      exact pass_le mends l fun c x e => i c x (Flow.common_ok.mp e).1
+      show St.Le (if once then _ else _ : C × St).2 _
+      split
+      · exact p
+      · exact pass_le mends l fun c x e => i c x (Flow.common_ok.mp e).1
   | succ n ih =>
     intro h i
     have p := pass_le (head := head) (m := m) mends l i
@@ -297,7 +309,7 @@ theorem go_before {k : Flow} (stays : Flow.Le (next again meet w t (pass head m 
 
 include keeps code mends l in
 /-- **Where more is known, the round that counts knows as much**, whichever that is. -/
-theorem go_le : ∀ (n : Nat) {h k : Flow}, Flow.Le h k → St.Le (go again head meet at_ told m v s n h).2 (go again head meet at_ told m w t n k).2 := by
+theorem go_le : ∀ (n : Nat) {h k : Flow}, Flow.Le h k → St.Le (go again head meet at_ told once m v s n h).2 (go again head meet at_ told once m w t n k).2 := by
   intro n
   induction n with
   | zero =>
@@ -305,18 +317,21 @@ theorem go_le : ∀ (n : Nat) {h k : Flow}, Flow.Le h k → St.Le (go again head
     have p := pass_le (head := head) (m := m) mends l i
     have q := next_le (again := again) keeps mends l p
     by_cases a : h.same (next again meet v s (pass head m v s h).2) = true
-    · have := go_after (at_ := at_) (told := told) keeps mends l (Flow.same_le a).1 0 i
-      rw [show go again head meet at_ told m v s 0 h = pass head m v s h by unfold go; simp [a]]
+    · have := go_after (at_ := at_) (told := told) (once := once) keeps mends l (Flow.same_le a).1 0 i
+      rw [show go again head meet at_ told once m v s 0 h = pass head m v s h by unfold go; simp [a]]
       exact this
     · by_cases b : k.same (next again meet w t (pass head m w t k).2) = true
-      · have := go_before (at_ := at_) (told := told) keeps mends l (Flow.same_le b).2 0 i
-        rw [show go again head meet at_ told m w t 0 k = pass head m w t k by unfold go; simp [b]]
+      · have := go_before (at_ := at_) (told := told) (once := once) keeps mends l (Flow.same_le b).2 0 i
+        rw [show go again head meet at_ told once m w t 0 k = pass head m w t k by unfold go; simp [b]]
         exact this
       · unfold go
         simp only [a, b, Bool.false_eq_true, ite_false]
-        refine St.Le.say (pass_le mends l fun c x e => ?_) ?_
-        · obtain ⟨e, f⟩ := Flow.common_ok.mp e
-          exact Flow.common_ok.mpr ⟨i c x e, q c x f⟩
+        refine St.Le.say ?_ ?_
+        · split
+          · exact p
+          · refine pass_le mends l fun c x e => ?_
+            obtain ⟨e, f⟩ := Flow.common_ok.mp e
+            exact Flow.common_ok.mpr ⟨i c x e, q c x f⟩
         · by_cases c : h.clash (next again meet v s (pass head m v s h).2) = []
           · rw [restless_none _ _ c]; exact fun _ m => by cases m
           · obtain ⟨c', x, y, e, f, g⟩ := Flow.clash_iff.mp c
@@ -331,12 +346,12 @@ theorem go_le : ∀ (n : Nat) {h k : Flow}, Flow.Le h k → St.Le (go again head
     have p := pass_le (head := head) (m := m) mends l i
     have q := next_le (again := again) keeps mends l p
     by_cases a : h.same (next again meet v s (pass head m v s h).2) = true
-    · have := go_after (at_ := at_) (told := told) keeps mends l (Flow.same_le a).1 (n + 1) i
-      rw [show go again head meet at_ told m v s (n + 1) h = pass head m v s h by unfold go; simp [a]]
+    · have := go_after (at_ := at_) (told := told) (once := once) keeps mends l (Flow.same_le a).1 (n + 1) i
+      rw [show go again head meet at_ told once m v s (n + 1) h = pass head m v s h by unfold go; simp [a]]
       exact this
     · by_cases b : k.same (next again meet w t (pass head m w t k).2) = true
-      · have := go_before (at_ := at_) (told := told) keeps mends l (Flow.same_le b).2 (n + 1) i
-        rw [show go again head meet at_ told m w t (n + 1) k = pass head m w t k by unfold go; simp [b]]
+      · have := go_before (at_ := at_) (told := told) (once := once) keeps mends l (Flow.same_le b).2 (n + 1) i
+        rw [show go again head meet at_ told once m w t (n + 1) k = pass head m w t k by unfold go; simp [b]]
         exact this
       · unfold go
         simp only [a, b, Bool.false_eq_true, ite_false]
@@ -473,9 +488,8 @@ end
 end Loop
 
 /-- The loop at `n`, whose body assigns `xs`. `m` is one round of it, with the condition: it leaves to
-`⟨n, .again⟩` for the next one and to `⟨n, .out⟩` for good. -/
-def Cx.loops (c : Cx) (n : UInt32) (depth : Nat) (xs : List Loop.Assigned) (m : Step) : Step :=
-  let again : Way := ⟨n, .again⟩
+`again` for the next one and to `⟨n, .out⟩` for good. -/
+def Cx.loops (c : Cx) (n : UInt32) (again : Way) (depth : Nat) (xs : List Loop.Assigned) (m : Step) : Step :=
   c.region ⟨n, .out⟩ <| .counted fun k =>
     let meet := Meet.flow c.Δ k
     let assigned (s : St) : List LocalId := (xs.filterMap fun x => do
@@ -487,7 +501,7 @@ def Cx.loops (c : Cx) (n : UInt32) (depth : Nat) (xs : List Loop.Assigned) (m : 
       let names := (ks.filterMap fun | .empty x | .held x => (s.locals[x]?).map (·.decl.name) | .shown p => (s.locals[p.local_]?).map (·.decl.name) | _ => none).eraseDups
       (.loopTypes names, (xs.filter fun x => names.contains x.name).map fun x => .code (c.at_ x.node))
     { run := fun v s =>
-        let r := Loop.go again head meet (c.at_ n) told m v s (Loop.budget depth) s.flow
+        let r := Loop.go again head meet (c.at_ n) told (Loop.deep ≤ depth) m v s (Loop.budget depth) s.flow
         let es := Meet.jumps (r.2.to again)
         let t := r.2.without again
         (t.emit (Loop.finish c.N (c.loc n) c.Δ v { t with code := {} } r.1 es)).2
