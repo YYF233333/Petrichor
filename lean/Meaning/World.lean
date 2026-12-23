@@ -54,14 +54,14 @@ structure Object where
   slots : List ((String × String) × Option Value) := []
   /-- §3.5.5.2 Properties of the engine that the program has written. -/
   props : List (String × Value) := []
-  deriving Repr, Inhabited
+  deriving DecidableEq, Repr, Inhabited
 
 /-- §4.2.1b -/
 inductive Items where
   | array (xs : Array Value)
   /-- §4.5.1b In the order in which the keys came in. -/
   | dict (entries : Array (Value × Value))
-  deriving Repr, Inhabited
+  deriving DecidableEq, Repr, Inhabited
 
 /-- §4.2.1b -/
 def Items.values : Items → List Value
@@ -76,7 +76,7 @@ structure Box where
   frozen : Bool := false
   ty : Ty
   items : Items
-  deriving Repr, Inhabited
+  deriving DecidableEq, Repr, Inhabited
 
 /-- §4.4.1d The type of a packed array. -/
 def Box.packed (b : Box) : Option Types.Builtin := match b.ty with
@@ -132,6 +132,8 @@ inductive Setup where
 structure World where
   objects : Array Object := #[]
   boxes : Array Box := #[]
+  /-- §4.2.2.1 What the outside holds itself (`Meaning.Course`). The holds above count it. -/
+  theirs : List Value := []
   statics : List ((String × String) × Option Value) := []
   /-- §3.6.3.1 The constants that have been read, by class and name. -/
   consts : List ((String × String) × Value) := []

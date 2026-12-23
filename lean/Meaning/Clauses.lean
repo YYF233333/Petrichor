@@ -14,7 +14,7 @@ index.py --accept does not do that: it says that the cases were worked out again
 -/
 import Meaning.Hand
 import Meaning.Run
-import Meaning.Steps
+import Meaning.Course
 import Meaning.Verify
 
 namespace Meaning.Clauses
@@ -81,7 +81,7 @@ def readAs : List (String × String) := [
   ("4.1.3.2b", "8c06ccf8d6fe"), ("4.1.3.2b1", "fa796d899dbe"), ("4.1.3.2b2", "05ce8415842c"),
   ("4.1.3.2b3", "ac60558199b7"), ("4.2.1a", "be3897fb8aa4"), ("4.2.1b", "5b66bad14746"),
   ("4.2.1c", "1d22fc10d5a8"), ("4.2.1d", "15558da42992"), ("4.2.2.1", "4ea5667d68bd"),
-  ("4.2.2.2b", "a5bb77cddddf"), ("4.3.1.1a", "139023182154"), ("4.3.1.1b", "b46131b8fc7e"), ("4.3.1.1c", "91839c394246"),
+  ("4.2.2.2", "60ca16357db0"), ("4.2.2.2b", "a5bb77cddddf"), ("4.3.1.1a", "139023182154"), ("4.3.1.1b", "b46131b8fc7e"), ("4.3.1.1c", "91839c394246"),
   ("4.3.1.2a", "8ec340d7cf6a"), ("4.3.1.2b", "2ede018ca491"), ("4.3.1.2d", "621260989c0e"), ("4.3.1.2e", "38f821b015d6"),
   ("4.3.1.3", "8c6e0872ee34"), ("4.3.1.4", "3f13445eebea"), ("4.3.2.1", "70561adbfe41"),
   ("4.3.2.2", "7a8c9d71a8e5"), ("4.3.2.2a", "11a4dd3a4f89"), ("4.3.2.2b", "8ae015f12110"),
@@ -254,7 +254,7 @@ def covers (a b : String) : Bool :=
     | none => true)
 
 def modules : List Lean.Name := [`Meaning.Tree, `Meaning.Source, `Meaning.Slice, `Meaning.Program,
-  `Meaning.Hand, `Meaning.World, `Meaning.Value, `Meaning.Act, `Meaning.Method, `Meaning.Run, `Meaning.Steps, `Meaning.Verify]
+  `Meaning.Hand, `Meaning.World, `Meaning.Value, `Meaning.Act, `Meaning.Method, `Meaning.Run, `Meaning.Steps, `Meaning.Course, `Meaning.Verify]
 
 /-- The definitions, types and constructors that someone wrote in the modules, with what each
 one's comment cites. -/
