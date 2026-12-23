@@ -110,6 +110,7 @@ def sig : B Syntax.Item := do return .signal (← node) none false (ident "sig")
   ["the member sig, which nothing declares"]
 #guard goes (report types [[sig, uses (dotted (do return .self (← node)) ["sig"])]] [0, 1]) ["a signal", "the member sig, which nothing declares"]
 #guard goes (report types [[uses (dotted (nm "a") ["paused"]) [("a", ty "Timer")]]] [0]) ["the engine's member paused"]
+#guard goes (report types [[uses (dotted (nm "a") ["origin"]) [("a", ty "Timer")]]] [0]) ["the engine's member origin"]
 #guard goes (report types [[class_ (some "Inner") [], uses (dotted (do
   return .postfix (← node) (← nm "Inner") [.member (← node) (ident "new"), .call (← node) []]) ["sig"])]] [1]) ["the member sig, which nothing declares"]
 

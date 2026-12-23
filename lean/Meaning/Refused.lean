@@ -20,7 +20,8 @@ def spelling : List String :=
     "float", "Account", "T", "Gradient", "Variant", "abs2", "name", "_notification", "what", "D",
     "E", "U", "make", "hp", "tool", "sig", "c", "Node2D", "PackedInt32Array",
     "has", "find", "rfind", "erase", "size", "k", "duplicate", "s",
-    "position", "paused", "script", "_ready", "_process", "_get", "_own"]
+    "position", "paused", "script", "_ready", "_process", "_get", "_own",
+    "Object", "RefCounted", "Resource", "Node", "Color", "get_class", "resource_name", "add_child", "is_stopped", "sample", "origin"]
 def id (s : String) : Types.NameId := .ofNat (spelling.idxOf s)
 def text (n : Types.NameId) : String := spelling[n.toNat]?.getD "?"
 
@@ -347,6 +348,12 @@ def superOf : Claims := { value := static, type := fun
 -- §2.2.2a What the engine's class has, and what a base has.
 #guard breaks { value := static } [[var "reference" (some (ty "int")) none]] == ["2.2.2a"]
 #guard breaks { value := static } [[func "reference" [] (ty "void") []]] == ["2.2.2a"]
+/-- What a class that extends `base` breaks by a function of this name. -/
+def alsoHas (base name : String) : List String :=
+  breaks { value := static, type := fun s => if s == base then (.cls (.engine (id s)), .cls (.engine (id s)) []) else (.void, .void) }
+    [[class_ (some "Inner") [func name [] (ty "void") []] (some (ty base))]]
+#guard [("Object", "get_class"), ("RefCounted", "reference"), ("Resource", "resource_name"), ("Node", "add_child"), ("Timer", "is_stopped"),
+  ("Gradient", "sample")].all fun (base, name) => alsoHas base name == ["2.2.2a"] && alsoHas base "make" == []
 def bases : Claims := { value := static, type := fun
   | "Base" => (.cls (.script ⟨0, 1⟩), script 1)
   | "Timer" => (.cls (.engine (id "Timer")), .cls (.engine (id "Timer")) [])
@@ -376,11 +383,18 @@ def account (pub : Bool) : List (B Syntax.Item) :=
 #guard breaks types [[func "f" [("a", tyIn "Account" "Hidden")] (ty "void") []], account false] == ["2.4.1a"]
 #guard breaks types [[class_ (some "Inner") [], func "f" [("a", ty "Inner")] (ty "void") []]] == []
 #guard breaks types [[class_ (some "Inner") [], func "f" [("a", ty "Inner")] (ty "void") [] true true]] == ["2.4.3"]
+-- §3.5.2.2b What stands behind a dot is a key of a dictionary, if it is no method of one.
+def keys : Claims := { value := local_ 0 (.builtin .bareDict), member := fun e s l => .read (.key l e (id s) .toVariant .variant) .variant
+                       type := fun | "Dictionary" => (.builtin .bareDict, .builtin .bareDict) | _ => (.void, .void) }
+def keyed (s : String) : B Syntax.Item := func "g" [("d", ty "Dictionary")] (ty "void")
+  [print do return .postfix (← node) (← nm "d") [.member (← node) (ident s)]]
+#guard breaks keys [[keyed "x"]] == [] && breaks keys [[keyed "size"]] == ["3.5.2.2b"]
 -- §2.1.1.2 The name of a file's class is new.
 def named (s : String) : List (B Syntax.Item) := [return .className (← node) (ident s) none]
 #guard breaks types [named "Account", named "Other"] == []
 #guard breaks types [named "Account", named "Account"] == ["1.3.1a"]
-#guard breaks types [named "Sprite2D"] == ["1.3.1a"]
+-- A class of the engine, a type of the language, and a type of the engine without objects.
+#guard ["Sprite2D", "String", "Color"].all fun s => breaks types [named s] == ["1.3.1a"]
 -- §1.4.1 A class without a name, which the parser reports. The tree has none either.
 #guard breaks types [[class_ none []]] == ["1.4.1", "key"]
 -- §3.2.2g §3.6.3.1 Two that only depend on each other.
