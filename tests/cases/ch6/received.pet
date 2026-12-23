@@ -167,7 +167,7 @@ func write(name: StringName, v: Variant) -> void:
 #>   { "a": 1.0, "b": 3.0, "c": 4.5 }
 #>   { "c": 1.0 }
 #> call wrong_value()
-#>   ! ElementType at `plain_table["b"] = "text"`
+#>   ! ElementType at `plain_table["b"]`
 #> call wrong_merge()
 #>   ! ElementType at `numbers.merge(half_right)`
 #> call numbers_after()
