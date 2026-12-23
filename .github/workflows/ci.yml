@@ -121,6 +121,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: git submodule update --init --depth 1 thirdparty/godot-cpp
+      # The scenes of the real projects that the editor reports on.
+      - if: matrix.platform == 'linux'
+        run: git submodule update --init --depth 1 thirdparty/deck_builder_tutorial thirdparty/starter-kit-fps thirdparty/ring
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"

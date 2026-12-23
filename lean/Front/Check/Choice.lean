@@ -196,13 +196,13 @@ def distinct : List Candidate → List (List Ty) → List Candidate
 
 /-- One candidate for the operands `ss`, or why there is none. One that wants of each operand
 what it is, beats all others, so no question is asked for it. -/
-def choose (w : Where) (n : UInt32) (cs : List Candidate) (ss : List Shape) : Judge St Candidate := do
+def choose (w : Where) (n : UInt32) (cs : List Candidate) (ss : List Shape) (only : Bool := true) : Judge St Candidate := do
   let types := ss.mapM fun | .val _ t _ => some t.ty | _ => none
   if let some ts := types then if let some c := cs.find? (·.wants = ts) then return c
   -- `null` has no other type than the one that its place wants.
   let cs := if ss matches [.none _] then cs else cs.filter (!·.exact)
   let cs ← match distinct cs [] with
-    | [c] => pure [c]
+    | [c] => if only then pure [c] else possible w.Δ ss [c]
     | cs => possible w.Δ ss cs
   match cs with
   | [c] => return c

@@ -600,6 +600,7 @@ Ended Solver::files(const std::vector<uint32_t> &p_files, const StopFlag &p_stop
 		if (!run.running()) {
 			break;
 		}
+		run.items(inputs_->body_items(file));
 		run.file(PETRICHOR_FRONT_FILE, file);
 	}
 	return run.end();

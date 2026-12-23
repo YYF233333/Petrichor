@@ -45,7 +45,7 @@ end
 
 def names : Names where
   host c := match c with | .engine n => Front.words.getD n.toNat s!"Engine{n}" | .script d => s!"Script{d.file}_{d.path}"
-  decl d := if d == ⟨0, 0⟩ then "ConversionError" else s!"Script{d.file}_{d.path}"
+  decl d := if d == Front.conversionError then "ConversionError" else s!"Script{d.file}_{d.path}"
   enum d := s!"Enum{d.file}_{d.path}"
   param p := s!"X{p.idx}"
   builtin := builtinName
@@ -53,7 +53,6 @@ def names : Names where
   own what d := s!"{what}.Script{d.file}_{d.path}"
   weight
   parts _ := []
-  conversionError := .struct_ ⟨0, 0⟩ []
 
 /-- Parameters of the types, with their names. -/
 def inputs (N : Names) : (ts : List Ty) → W (List (CoreE.EVar × TyId) × Vals ts)

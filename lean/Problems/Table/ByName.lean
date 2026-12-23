@@ -185,8 +185,8 @@ def held : Expr := .postfix (l 20) (nm 21 "hero") [dot 22 "get", call 23 [text 2
 #guard made "int" (nm 20 "hero") = .err [("overload", 9)]
 #guard made "int" (.array (l 20) [int 21]) = .err [("overload", 9)]
 #guard made "Color" (int 20) = .err [("overload", 9)]
-#guard made "AABB" (int 20) = .err [("mismatch", 20)]
-#guard made "AABB" (nm 20 "hero") = .err [("mismatch", 20)]
+#guard made "AABB" (int 20) = .err [("overload", 9)]
+#guard made "AABB" (nm 20 "hero") = .err [("overload", 9)]
 -- What has a type goes as before.
 #guard made "int" (flt 20) = .a intT
 #guard made "int" (text 20 "12") = .a intT
@@ -195,7 +195,7 @@ def held : Expr := .postfix (l 20) (nm 21 "hero") [dot 22 "get", call 23 [text 2
 #guard made "int" (.literal (l 20) .null) = .a intT
 #guard made "Color" (.literal (l 20) .null) = .a (.builtin .color)
 -- No container and no handle.
-#guard ["PackedInt32Array", "RID", "Callable"].map (made · held) = [.err [("overload", 9)], .err [("mismatch", 20)], .err [("mismatch", 20)]]
+#guard ["PackedInt32Array", "RID", "Callable"].map (made · held) = [.err [("overload", 9)], .err [("overload", 9)], .err [("overload", 9)]]
 
 /-! ## `is_instance_of` with a number or a script (03 §3.1.3 point 2) -/
 

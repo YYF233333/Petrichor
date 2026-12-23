@@ -125,6 +125,10 @@ struct Reached {
 		Node,
 		Nowhere,
 		Above, // Out of the scene, with the names from `rest` on left.
+		// To a unique name that the scene does not have, asked of its root. The engine then
+		// looks for it in the owner of the root, which the scene around it gives (engine
+		// 6b1d992 scene/main/node.cpp:1961-1964).
+		OfOwner,
 		Unknown, // Into something that is not in the project's files.
 	};
 	Kind kind;

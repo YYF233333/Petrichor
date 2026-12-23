@@ -424,7 +424,7 @@ theorem plan_cases (A : Agrees cx ke T W eid σ st c fr vs) :
   | none => left; simp [planVar, hcv, planOf, A.noCtx hcv]
   | some cv =>
     obtain ⟨_, k, n, he, hv, hk⟩ := A.runCtx cv hcv
-    cases hslot : cx.p.sigma.storageId? "rt.task_plan" with
+    cases hslot : cx.p.sigma.storageId? "rt.task_plan" #[] with
     | none => left; simp [planVar, LCx.sig, planOf, hslot]
     | some i =>
       cases k with

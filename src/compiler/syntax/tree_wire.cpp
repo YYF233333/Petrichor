@@ -248,6 +248,13 @@ NodeIndex child_of_kind(const SyntaxTree &p_tree, NodeIndex p_node, NodeKind p_k
 	return NO_NODE;
 }
 
+// What an inner class writes in its line, or as a line of its body, as a file does.
+NodeIndex clause_of(const SyntaxTree &p_tree, NodeIndex p_class, uint8_t p_slot, NodeKind p_kind) {
+	const NodeIndex written = p_tree.slot(p_class, p_slot);
+	const NodeIndex body = p_tree.slot(p_class, slot::Class::Body);
+	return written != NO_NODE || body == NO_NODE ? written : child_of_kind(p_tree, body, p_kind);
+}
+
 } // namespace
 
 TokenNames::TokenNames(const TokenArray &p_tokens, base::NameTable &p_table) :
@@ -377,7 +384,7 @@ void CallInput::extends(const Piece &p_declaration) {
 		case NodeKind::File:
 			return option(p_declaration, child_of_kind(tree, root, NodeKind::ExtendsClause));
 		case NodeKind::ClassDecl:
-			return option(p_declaration, tree.slot(root, slot::Class::Extends));
+			return option(p_declaration, clause_of(tree, root, slot::Class::Extends, NodeKind::ExtendsClause));
 		default:
 			return option(p_declaration, NO_NODE);
 	}
@@ -390,7 +397,7 @@ void CallInput::interfaces(const Piece &p_declaration) {
 		case NodeKind::File:
 			return list(p_declaration, child_of_kind(tree, root, NodeKind::ImplementsClause));
 		case NodeKind::ClassDecl:
-			return list(p_declaration, tree.slot(root, slot::Class::Implements));
+			return list(p_declaration, clause_of(tree, root, slot::Class::Implements, NodeKind::ImplementsClause));
 		case NodeKind::InterfaceDecl:
 			return list(p_declaration, tree.slot(root, slot::Interface::Extends));
 		default:

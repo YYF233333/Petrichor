@@ -181,7 +181,6 @@ def names : Names where
         | some { kind := .case, name := some x, .. } => some (text v x, fields c args)
         | _ => none
     | _ => []
-  conversionError := .struct_ Front.conversionError []
 where
   fields (d : DeclId) (args : List View) : List View :=
     let ps := v.scopeIds d

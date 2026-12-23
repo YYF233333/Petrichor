@@ -585,3 +585,4 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 7.3.2.4 | 严禁基类与派生类各自独立 | tool
 7.3.2.5 | 严禁伪造通过 | tool
 7.3.2.5 | 严禁迁移工具通过乱补空值 | tool
+6.1.2.2 | 元素是已释放的对象时不报错 | runs

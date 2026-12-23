@@ -108,7 +108,9 @@ def runBody (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (code : Em
       let c ← c.withSelf
       let _ ← modifyGet (·.start)
       return c : W Cx) code
-    (bodyStep c b.owner e (declPlace v b.owner) b.role t).run v { code }
+    -- Another name for a type has no value (§2.3.7).
+    if e.kind == .const && !e.typed && !(v.item (.alias b.owner none) matches .value) then { code }
+    else (bodyStep c b.owner e (declPlace v b.owner) b.role t).run v { code }
   | _, _ => { code }
 
 end Check

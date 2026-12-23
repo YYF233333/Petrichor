@@ -12,6 +12,7 @@
 //
 //     runs PART...            first of all: `parser`, and `lean` and `scenes` with a library
 //     report NAME PATH BEGIN END SEVERITY CODE TEXT       (offsets in bytes)
+//     counts NAME CALLS GIVEN-UP QUESTIONS        what the calls into Lean were
 //     done NAME               after a project, so that a crash shows in which it was
 //
 // One process for all of them, since the engine's classes have to be read only once.
@@ -149,6 +150,8 @@ private:
 		if (std::holds_alternative<front::Done>(ended)) {
 			ended = solver.saved(saved_files(), go);
 		}
+		const front::Solver::Counts &counts = solver.counts();
+		std::printf("counts\t%s\t%llu calls\t%llu given up\t%llu questions\n", p_project.name.c_str(), static_cast<unsigned long long>(counts.calls), static_cast<unsigned long long>(counts.given_up), static_cast<unsigned long long>(counts.questions));
 		if (!std::holds_alternative<front::Done>(ended)) {
 			const auto *failed = std::get_if<front::Failed>(&ended);
 			base::Diagnostic report;

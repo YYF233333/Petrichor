@@ -636,7 +636,7 @@ private theorem swapIn_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {id : UInt32}
       rw [emitStmt_eq] at hbody
       obtain ⟨⟨ss', ed'⟩, z, hgen, hend⟩ := bind_ok hbody
       refine op_ok wrap hf hc rfl ih hs hw hfr hgen (fun _ hv => names_forget (names_forget hv)) ?_
-        (.swap x (slotTy cx.sig id) (opRef sto.name id) as.dropLast.toArray (some new))
+        (.swap x (slotTy cx.sig id) (opRef sto.name id sto.targs) as.dropLast.toArray (some new))
         (fun _ hn ht code => .swapIn hc hsto hlast (fun h => by simpa [h] using held)
           hn ht code (by simpa using len)) hend
       intro hx
@@ -662,7 +662,7 @@ private theorem swapOut_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {id : UInt32
     rw [emitStmt_eq] at hbody
     obtain ⟨⟨ss', ed'⟩, z, hgen, hend⟩ := bind_ok hbody
     refine op_ok wrap hf hc rfl ih hs hw hfr hgen (forget_names c _) ?_
-      (.swap x (slotTy cx.sig id) (opRef sto.name id) as.toArray none)
+      (.swap x (slotTy cx.sig id) (opRef sto.name id sto.targs) as.toArray none)
       (fun _ hn ht code => .swapOut hc hsto hn ht code (by simpa using len)) hend
     intro hx
     split

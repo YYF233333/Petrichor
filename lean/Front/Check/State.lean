@@ -92,6 +92,8 @@ inductive Thing where
   | part (i : Nat) (type : View)
   /-- `d.hp` for `d["hp"]` (§3.5.2). -/
   | key (name : NameId)
+  /-- Nothing but its own value: `xs[0]`. -/
+  | value
   deriving DecidableEq, Inhabited
 
 inductive Wrap where
@@ -146,6 +148,8 @@ structure Callee where
   alone  : Bool := false
   /-- By the places of the arguments. -/
   meant  : List (Nat × Meant) := []
+  /-- Where it says that a type cannot do what is asked of it. -/
+  spot   : CoreK.Spot := .node 0
   deriving Inhabited
 
 /-- What the `i`-th argument is for, or the one with this name. -/
