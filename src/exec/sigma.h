@@ -16,8 +16,9 @@ public:
 	virtual ~EngineFacts() = default;
 	// The lines that the request of a call to Class.method may print
 	// (ops::engine_sigma_line): none where the engine has no such method or
-	// it takes or gives a type that Σ does not spell.
-	virtual std::vector<std::string> method_lines(std::string_view p_class_dot_method) const = 0;
+	// it takes or gives a type whose values do not cross yet, which `r_type`
+	// then names.
+	virtual std::vector<std::string> method_lines(std::string_view p_class_dot_method, std::string &r_type) const = 0;
 	// The P of the Ticket[P] that a wait for Class.signal gives, "()" for a
 	// signal without arguments; none where the engine has no such signal or
 	// its arguments have no such type.

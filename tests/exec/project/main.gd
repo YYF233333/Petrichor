@@ -35,7 +35,18 @@ class Emitter:
 			source.emit_changed()
 
 
+# Keeps the delta of its last frame.
+class Clock:
+	extends Node
+	var delta := -1.0
+
+	func _process(p_delta: float) -> void:
+		delta = p_delta
+
+
 var failures := 0
+var drifter: Node2D
+var clock: Clock
 var prober: Node
 var named: Node
 var counter_node: Node
@@ -76,6 +87,7 @@ func _initialize() -> void:
 	names()
 	wrong_base()
 	rebind()
+	floats()
 
 
 func ended(entry_and_exit: String) -> bool:
@@ -146,10 +158,16 @@ func front() -> void:
 
 # A program whose Σ is not the run time's does not load: a line without a
 # word of the run time's (exec/k/sigma/no-yields.k), a name it has not
-# (exec/k/sigma/unknown-row.k).
+# (exec/k/sigma/unknown-row.k), a method with a type that does not cross
+# (exec/k/sigma/uncrossed.k).
 func sigma() -> void:
 	check(artifact("exec/k/sigma/no-yields") == null, "a program whose engine call says it yields not does not load")
 	check(artifact("exec/k/sigma/unknown-row") == null, "a program with a storage family the run time has not does not load")
+	var errors := Errors.new()
+	OS.add_logger(errors)
+	var uncrossed := artifact("exec/k/sigma/uncrossed")
+	OS.remove_logger(errors)
+	check(uncrossed == null and "Node.set_name takes or gives a StringName" in "".join(errors.codes), "a method with a StringName is refused by that name: %s" % [errors.codes])
 
 
 # spec §4.1.3: the call that would enter layer 1025 fails where it is made.
@@ -421,6 +439,65 @@ func rebind() -> void:
 	other.free()
 
 
+# Floats to and from the engine (tests/exec/e/engine-floats.e): Node2D's
+# rotation is a float of 32 bits, Timer's wait_time one of 64
+# (extension_api.json, `meta`). A Vector2 rounds to 32 bits too.
+func floats() -> void:
+	var drift := Node2D.new()
+	drift.set_script(lowered("exec/k/engine-floats"))
+	var rounded := Vector2(0.1, 0).x
+	check(rounded != 0.1 and drift.call("turn", 0.1) == rounded and drift.rotation == rounded, "a method with a float of 32 bits rounds 0.1, going in and coming out: %.17f" % drift.call("turn", 0.1))
+	var timer := Timer.new()
+	check(drift.call("wait", timer, 0.1) == 0.1 and timer.wait_time == 0.1, "one of 64 bits keeps 0.1")
+	check(drift.call("one_shot", timer, true) == true and timer.one_shot and drift.call("one_shot", timer, false) == false and not timer.one_shot, "a bool goes in and comes out as one byte")
+	timer.free()
+
+	# What the host passes is converted to the declared type (spec §6.1.2
+	# 第 1 点) or refused.
+	var changed := []
+	# 0.0, -0.0, 1.5, 0.1, the least above 0, the greatest, both infinities, two NANs.
+	# From their bits: GDScript keeps 0.0 and -0.0 as one constant.
+	for bits: int in [0, 1 << 63, 0x3ff8000000000000, 0x3fb999999999999a, 1, 0x7fefffffffffffff, 0x7ff0000000000000, 0x7ff0000000000000 | 1 << 63, 0x7ff8000000000000, 0x7ff8000000000123]:
+		var bytes := PackedByteArray()
+		bytes.resize(8)
+		bytes.encode_s64(0, bits)
+		var out: Variant = drift.call("same", bytes.decode_double(0))
+		if typeof(out) != TYPE_FLOAT or PackedFloat64Array([out]).to_byte_array() != bytes:
+			changed.append([bits, out])
+	check(changed.is_empty(), "a float goes through a method with all its bits, -0.0 and NAN too: %s" % [changed])
+	var got: Variant = drift.call("same", 5)
+	check(typeof(got) == TYPE_FLOAT and got == 5.0, "a float parameter takes the int 5 as 5.0")
+	check(drift.call("same", 9007199254740993) == 9007199254740992.0, "and 2^53 + 1 as the nearest float")
+	# Members, which the engine reads and writes as properties.
+	check(drift.get("speed") == 1.5 and drift.call("pace") == 1.5, "class.new sets the member speed to 1.5")
+	drift.set("speed", 0.1)
+	check(drift.get("speed") == 0.1 and drift.call("pace") == 0.1, "a float member keeps 0.1 in all 64 bits")
+	drift.set("speed", 2)
+	check(typeof(drift.get("speed")) == TYPE_FLOAT and drift.call("pace") == 2.0, "and takes the int 2 as 2.0")
+	for x: Variant in [true, "3", null]:
+		drift.set("speed", x)
+	check(drift.get("speed") == 2.0, "but not true, a text or null: %s" % drift.get("speed"))
+	drift.free()
+	var peer := Node.new()
+	peer.set_script(lowered("exec/k/peer"))
+	peer.set("n", 3.0)
+	check(typeof(peer.get("n")) == TYPE_INT and peer.get("n") == 3, "an int member takes the float 3.0 as 3: %s" % peer.get("n"))
+	peer.set("n", -9223372036854775808.0)
+	check(peer.get("n") == -9223372036854775807 - 1, "and -2^63: %s" % peer.get("n"))
+	peer.set("n", 7)
+	for x: Variant in [1.5, NAN, INF, 9223372036854775808.0, true]:
+		peer.set("n", x)
+	check(peer.get("n") == 7, "but not 1.5, NAN, INF, 2^63 or true: %s" % peer.get("n"))
+	peer.free()
+
+	# In the tree from the first frame on, one before the other.
+	drifter = Node2D.new()
+	drifter.set_script(lowered("exec/k/engine-floats"))
+	clock = Clock.new()
+	root.add_child(drifter)
+	root.add_child(clock)
+
+
 # Connected before the counters' waits, so called before them in each emission.
 func on_frame() -> void:
 	frames += 1
@@ -443,6 +520,8 @@ func _process(_delta: float) -> bool:
 		check(ended("script.Counter.tick stop(reason1)"), "freeing a node stops the tick it owns with OWNER_FREED")
 	if frames >= 1:
 		check(counter_node.get("count") == 2, "a frame later tick's step(10) made count 2: %s" % counter_node.get("count"))
+		check(clock.delta >= 0.0 and drifter.get("last") == clock.delta, "the engine calls _process(delta) with the frame's delta: %s" % drifter.get("last"))
+		check(drifter.rotation == Vector2(clock.delta, 0).x, "_process turns its node by it: %s" % drifter.rotation)
 		print("%d failed" % failures)
 		quit(failures)
 	return false

@@ -31,6 +31,7 @@ enum StopReason : uint64_t {
 	AWAITED_FREED = 2,
 };
 
+struct Crossing;
 struct PetInstance;
 
 // A Ctx as its two slots: sync(i) is { i, 0 }, run(t) { t, 1 } with t the
@@ -111,8 +112,8 @@ public:
 private:
 	struct EngineCall {
 		GDExtensionMethodBindPtr bind;
-		std::vector<exec::ValueKind> args; // After the receiver.
-		exec::ValueKind result; // OTHER: none.
+		std::vector<const Crossing *> args; // After the receiver.
+		const Crossing *result; // Null: none.
 		uint32_t ok;
 		uint32_t null; // The reply of a null object, or none.
 	};
