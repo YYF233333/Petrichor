@@ -156,7 +156,7 @@ def items (file : UInt32) (c : Class) (next : UInt32) : Nat → List Syntax.Item
   | fuel + 1, i :: is =>
     let go (c : Class) := items file c next fuel is
     match i with
-    | .className _ n _ => go { c with name := n.map (·.name) }
+    | .className _ n _ => go { c with name := n.map (·.name), key := "script." ++ ((n.map (text ·.name)).getD "") }
     | .extends_ ⟨l, .path p⟩ =>
       go { c with extends_ := some ⟨.node l.id, written k (.path p 0)⟩, base := (match typeOf k (some (.path p 0)) with
         | some (.cls b []) => b | _ => c.base) }
@@ -175,12 +175,12 @@ def items (file : UInt32) (c : Class) (next : UInt32) : Nat → List Syntax.Item
         | .field l a n t _ e => some (variable_ k l a false n t e)
         | _ => none
       let head : Head := { loc := .node l.id, name := (n.map (·.name)).getD 0, pub, annotations := notes a }
-      let s : Struct := { head, id := ⟨file, next⟩, key := s!"{c.key}.{next}", outer := c.id, fields }
+      let s : Struct := { head, id := ⟨file, next⟩, key := s!"{c.key}.{text head.name}", outer := c.id, fields }
       let (c, cs, ss, next) := items file c (next + 1) fuel is
       (c, cs, s :: ss, next)
     | .class_ l a pub n _ b _ (.block _ inner) =>
       let empty : Class := { loc := .node l.id, name := n.map (·.name), pub, annotations := notes a, id := ⟨file, next⟩,
-                             key := s!"{c.key}.{next}", outer := some c.id, base := .engine (id "RefCounted") }
+                             key := s!"{c.key}.{(n.map (text ·.name)).getD ""}", outer := some c.id, base := .engine (id "RefCounted") }
       let empty := match b with
         | some ⟨l, .path p⟩ => { empty with extends_ := some ⟨.node l.id, written k (.path p 0)⟩, base := (match typeOf k (some (.path p 0)) with
             | some (.cls b []) => b | _ => empty.base) }
@@ -356,7 +356,7 @@ def named (s : String) : List (B Syntax.Item) := [return .className (← node) (
 #guard breaks types [named "Account", named "Account"] == ["1.3.1a"]
 #guard breaks types [named "Sprite2D"] == ["1.3.1a"]
 -- §1.4.1 A class without a name, which the parser reports. The tree has none either.
-#guard breaks types [[class_ none []]] == ["1.4.1"]
+#guard breaks types [[class_ none []]] == ["1.4.1", "key"]
 -- §3.2.2g §3.6.3.1 Two that only depend on each other.
 #guard breaks { value := static } [[var "a" (some (ty "int")) (some (nm "b")), var "b" none (some (num 1))]] == ["5.1.1"]
 #guard breaks { value := static } [[var "b" none (some (num 1)), var "a" none (some (nm "b"))]] == []
@@ -382,6 +382,20 @@ def compare (t : Ty) : Claims := { value := static, item := t, binary := fun _ a
 #guard breaks (compare int) [[main [print (two .equal (do return .array (← node) []) (do return .array (← node) []))]]] == ["3.2.3"]
 
 /-! ## Numbers and names -/
+
+/-- What a program breaks whose tree has a class or a struct changed. -/
+def changed (files : List (List (B Syntax.Item))) (f : Class → Class) (g : Struct → Struct) : List String :=
+  let files := files.map source
+  let p := mirror types files
+  ((({ p with files := p.files.map fun x => { x with classes := x.classes.map f, structs := x.structs.map g } } : Program).report files).breaches.map
+    (·.rule)).eraseDups
+def several : List (List (B Syntax.Item)) := [named "Other" ++ [class_ (some "Inner") [], struct "S" [("a", ty "int")]]]
+#guard changed several (fun c => c) (fun s => s) == []
+#guard changed several (fun c => { c with pub := c.outer.isNone }) (fun s => s) == ["2.4.2"]
+#guard changed several (fun c => { c with key := if c.outer.isSome then "script.Inner" else c.key }) (fun s => s) == ["key"]
+#guard changed several (fun c => { c with key := "script.Hidden" }) (fun s => s) == ["1.3.1a"]
+#guard changed several (fun c => c) (fun s => { s with key := "script.S" }) == ["key"]
+#guard changed several (fun c => c) (fun s => { s with fields := s.fields.map fun f => { f with head := { f.head with pub := true } } }) == ["2.4.2"]
 
 def plain : Program := mirror { value := static } [source [x, main [print (nm "x")]]]
 def told (p : Program) : List String := (p.report [source [x, main [print (nm "x")]]]).breaches.map (·.rule) |>.eraseDups

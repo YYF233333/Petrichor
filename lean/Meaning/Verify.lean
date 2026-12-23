@@ -25,7 +25,7 @@ open SyntaxKinds (BinaryOp)
 
 /-- §1.4.2 What is wrong: the rule, the file, and the number of the node in the source's tree of it.
 The rule `outside` says of a node that it names or is something left out, which is no breach. An
-item that is left out without a reason is the rule `left out`. -/
+item that is left out without a reason is the rule `left out`, and a wrong name in Core-E `key`. -/
 structure Breach where
   rule : String
   file : Nat
@@ -1127,6 +1127,17 @@ def Ctx.inTime (c : Ctx) : List Breach :=
       (early own state ((f.body.take ((reached f).length + 1)).flatMap Stmt.uses)).1.flatMap
         ({ c with root := f.root }.need §"5.1.1" · false)
 
+/-- §2.1.1.4 The names of the class and its structs in Core-E are the ways to them from the file. That of a file without
+`class_name` comes from its path, which no source says. The rule `key`. -/
+def Ctx.isKeyed (c : Ctx) : Bool :=
+  let behind (key : String) (name : NameId) := s!"{key}.{c.P.text name}"
+  (match c.cls.outer, c.cls.name with
+    | none, some n => c.cls.key == behind "script" n
+    | none, none => c.cls.key.startsWith "script."
+    | some o, some n => (c.P.class? o).any fun o => c.cls.key == behind o.key n
+    | some _, none => false)
+    && (c.P.structs.filter (·.outer == c.cls.id)).all fun s => s.key == behind c.cls.key s.head.name
+
 /-- §2.1.1.3 §2.2.1 -/
 def Ctx.classIs (c : Ctx) : List Breach :=
   let k := c.cls
@@ -1138,6 +1149,7 @@ def Ctx.classIs (c : Ctx) : List Breach :=
       -- §2.3.3c: the bases are not known yet, so only what stands in the class itself and around it.
       | some e => e.type.check c (k :: around.flatMap c.P.supers) ++ c.need §"2.1.1.3" e.loc (e.type.ty == some (.cls k.base []))
       | none => c.need §"2.1.1.1" k.loc (match k.base with | .engine n => c.P.text n == "RefCounted" | .script _ => false))
+    ++ c.need §"2.4.2" k.loc (k.outer.isSome || !k.pub) ++ c.need "key" k.loc c.isKeyed
     ++ c.need §"2.1.1.3" k.loc ((c.P.supers k).map (·.id)).Nodup
     -- §1.4.1.2a: a class of the engine that the slice does not have has no type either (`Program.global`).
     ++ c.need §"2.1.1.3" k.loc ((c.P.native (.script k.id)).any fun n => (engineClasses.lookup n).isSome)
@@ -1162,6 +1174,7 @@ def Ctx.structIs (c : Ctx) (s : Struct) : List Breach :=
     ++ c.closed s.head.pub s.head.loc c.cls.id (s.fields.map (·.ty))
     ++ s.fields.flatMap fun f => c.variable f false ++ c.noted f.head.loc f.head.annotations f.start false
         ++ c.need §"2.1.2.1" f.head.loc (f.start == .first && f.head.annotations.isEmpty)
+        ++ c.need §"2.4.2" f.head.loc (!f.head.pub)
 
 /-! ## A program -/
 

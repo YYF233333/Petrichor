@@ -309,6 +309,7 @@ def Env.create (E : Env) (loc : At) (c : Class) (args : List Value) (config : Li
   let key (d : Class) (v : Var) := (d.key, E.program.text v.head.name)
   let counted := E.program.counted (.script c.id)
   let object ← keep (← fromWorld (·.newObject c.key counted (slots.map fun (d, v) => (key d v, none))))
+  let allocated ← last
   let some n := World.object? object | later "no object"
   -- §5.1.1.1: from the base on, in the order of the source.
   for (d, v) in slots do
@@ -330,7 +331,10 @@ def Env.create (E : Env) (loc : At) (c : Class) (args : List Value) (config : Li
   -- §5.1.2.2d3
   let w ← world
   if slots.any fun (d, v) => v.start == .first && (w.slot n (key d v)).isNone then fault "RequiredMissing" loc
-  handedOver (← fromWorld fun w => (w.hold object, object))
+  -- The hold from the allocation is that of the expression, which gives its value last.
+  let value ← keep object
+  takeOver [allocated]
+  return value
 
 mutual
 
