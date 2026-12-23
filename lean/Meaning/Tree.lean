@@ -107,6 +107,8 @@ inductive Expr where
   | logic (loc : At) (isOr : Bool) (left right : Expr)
   /-- §4.1.1.1b §3.3.1a A function of the file. -/
   | call (loc : At) (of : Callee) (args : List Into) (ty : Ty)
+  /-- §4.3.1.1b `await f(args)`, the call and the wait as one: of what is between them, the task, nothing is said yet. -/
+  | await (loc : At) (func : Member) (args : List Into) (ty : Ty)
   /-- §3.5.2.2 §4.3.2.3a A method of a container, which is read before the arguments. -/
   | method (loc : At) (of : Expr) (link : Name) (args : List Into) (ty : Ty)
   /-- §4.3.2.3b A method that changes a packed array which an engine property gives as a
@@ -200,6 +202,8 @@ inductive Stmt where
   | expr (loc : At) (e : Expr)
   /-- §4.3.1.2d -/
   | ret (loc : At) (value : Option Into)
+  /-- §4.3.1.1c §3.5.1d `while cond: body`. -/
+  | loop (loc : At) (cond : Expr) (body : List Stmt)
   /-- §1.4.2 -/
   | pass (loc : At)
 
@@ -314,7 +318,7 @@ def Program.structs (p : Program) : List Struct := p.files.flatMap (·.structs)
 /-- §3.2.1 The type of the value an expression gives. -/
 def Expr.ty : Expr → Ty
   | .lit _ _ t | .here t | .self _ t | .read _ t | .const _ _ _ t | .field _ _ _ t | .array _ _ t
-  | .dict _ _ t | .unary _ _ _ t | .binary _ _ _ _ t | .call _ _ _ t | .method _ _ _ _ t
+  | .dict _ _ t | .unary _ _ _ t | .binary _ _ _ _ t | .call _ _ _ t | .await _ _ _ t | .method _ _ _ _ t
   | .change _ _ _ _ t | .new _ _ _ _ _ _ t | .make _ _ _ _ t | .packed _ _ _ t => t
   | .logic .. => .builtin .bool
   | .print .. => .void

@@ -493,6 +493,8 @@ def Expr.links (root : UInt32) : Expr → List Node
   | .logic loc isOr l r =>
     [binaryNode root loc (if isOr then .or else .and) (.chain 0 (l.links root)) (.chain 0 (r.links root))]
   | .call loc f args _ => f.links root ++ [.of (placed root loc) .call (Into.nodes root args)]
+  -- Outside of the slice as yet, so no source of it has this node.
+  | .await loc .. => [.of (placed root loc) .broken]
   | .method loc e link args _ =>
     dotted (placed root link.loc) (text link.id) (e.links root) ++ [.of (placed root loc) .call (Into.nodes root args)]
   | .change loc p link args _ =>
@@ -575,6 +577,7 @@ def Stmt.node (root : UInt32) : Stmt → Node
   | .update loc op p _ _ e _ _ => .of (placed root loc) (.assign (some op)) [.chain 0 (p.links text root), e.node text root]
   | .expr loc e => .of (placed root loc) .expr [.chain 0 (e.links text root)]
   | .ret loc e => .of (placed root loc) .ret (e.map (Into.node text root)).toList
+  | .loop loc .. => .of (placed root loc) .broken   -- As for `await`.
   | .pass loc => .of (placed root loc) .pass
 
 /-- §2.5 -/

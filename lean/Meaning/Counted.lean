@@ -218,12 +218,12 @@ def deepest : Handed :=
 ch6/received.pet:164. An `Array[int]` keeps the type of its items also behind a bare `Array`, where a write converts
 or ends in `ElementType`. `World` has no such type in a container, and puts in what comes. -/
 def throughBare : Except Out CoreK.Value :=
-  let E : Env := { program := { files := [], names := [] }, enter := fun _ => later "no body" }
+  let E : Env := { program := { files := [], names := [] } }
   let act : M CoreK.Value := do
     let ints ← keep (← fromWorld (·.newBox (.array #[.int 1, .int 2])))
     let _ ← E.callOn (.node 0) ints (.builtin .bareArray) "append" [.builtin .string] [.text .string "a"]
     return ints
-  match act.run { world := {}, frame := { place := fun _ => .none } } with
+  match E.program.alone act {} with
   | (.ok v, s) => .ok (.product ((s.world.array? v).getD #[]).toList)
   | (.error e, _) => .error e
 #guard match throughBare with | .ok v => v.items == [CoreK.Value.int 1, .int 2, .text .string "a"] | .error _ => false
@@ -232,9 +232,9 @@ def throughBare : Except Out CoreK.Value :=
 
 /-- What `node.process_priority = i` shows, and what the property has behind it. -/
 def priority (i : Int64) : Option (List String × Option CoreK.Value) :=
-  let E : Env := { program := { files := [], names := [] }, enter := fun _ => later "no body" }
+  let E : Env := { program := { files := [], names := [] } }
   let node : Object := { cls := "Node", counted := false, slots := [], props := [("process_priority", .int 0)] }
-  match (E.store (.node 0) (.int i) (.prop 0 "process_priority")).run { world := { objects := #[node] }, frame := { place := fun _ => .none } } with
+  match E.program.alone (E.store (.node 0) (.int i) (.prop 0 "process_priority")) { objects := #[node] } with
   | (.error (.later _), _) => none
   | (_, s) => some (s.world.log.toList.map fun o => (Obs.showsAll [o]).headD "", (s.world.objects[0]?).bind (·.props.lookup "process_priority"))
 -- §6.2.2d: `int32`, so the case of ch6/engine.pet:5 and the two last numbers that go.

@@ -31,6 +31,9 @@ def narrow : Option Types.Builtin → Value → Value
   | some .packedFloat32Array, .float b => .float (Ops.float32 (.ofBits b)).toBits
   | _, v => v
 
+/-- §4.4.1d The vectors whose parts are whole numbers of 32 bits. -/
+def intVectors : List String := ["Vector2i", "Vector3i", "Vector4i"]
+
 namespace World
 
 /-- §4.4.3 How deep values stand in one another: each container comes once on a way without a

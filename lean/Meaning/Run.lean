@@ -6,8 +6,8 @@ What a program does (docs/spec chapters 4 and 5): a function from a world to a w
   and nothing here says so again. What is put into a new value is taken over by it.
 - A program error is logged where it happens and then leaves every statement and function on
   its way, each of which lets go of what it holds.
-- `Env.enter` runs a body. The evaluation of a body goes down the tree, and `enter` counts
-  down the bodies within one another, so nothing here needs a measure.
+- The evaluation of a body goes down the tree, and `Env.enter` only names the next body
+  (`Env.body`), so no rule needs a measure. `Program.enter` goes into it.
 
 What is not of the slice, or not legal, ends a run with `Out.later`, which no comparison takes
 for a result. The state is touched only by the operations of `Meaning.Act`.
@@ -112,22 +112,12 @@ def operateOne (op : SyntaxKinds.UnaryOp) (v : Value) : M Value :=
 
 /-! ## Bodies -/
 
-/-- §4.1.3.2b What a body can enter, with the place that a layer too many is an error of. -/
-inductive Enter where
-  /-- §4.1.3.2b1 -/
-  | func (loc : At) (f : Func) (self : Option Value) (args : List Value)
-  /-- §4.1.3.2b2 A first value, or the default of a field. It has no place of its own to be called from. -/
-  | init (loc : At) (v : Var) (self : Option Value)
-  /-- §5.2.2.1 -/
-  | setup (loc : At) (c : Class)
-  /-- §3.6.3.2 -/
-  | const (c : Class) (v : Var)
-
 /-- §4.1.1.1b -/
 structure Env where
   program : Program
-  /-- §4.3.1.2d The result comes with one hold, which the caller takes over. -/
-  enter : Enter → M Value
+
+/-- §4.3.1.2d The result comes with one hold, which the caller takes over. -/
+def Env.enter (_ : Env) : (what : Enter) → M what.Gives := goInto
 
 /-- §2.3.4 -/
 def Program.func (p : Program) (m : Member) : M Func := do
@@ -270,12 +260,17 @@ def Env.store (E : Env) (loc : At) (v : Value) : Root → M Unit
     let go ← fromWorld (·.put box (bare k) (bare v))
     onWorld (·.letAllGo go)
 
-/-- §4.3.2.2c What lies in a value behind some steps. -/
+/-- §4.3.2.2c §4.5.1a What lies in a value behind some steps. -/
 def Inner.get : List Inner → Value → M Value
   | [], v => return v
   | .field i :: ss, v => match v.items[i]? with
     | some v => Inner.get ss v
     | none => later "no such field"
+  -- §4.5.1a: the parts of a vector are not counted from the end.
+  | .index loc i :: ss, .engine t parts => do
+    if !intVectors.contains t then later "a vector of this type"
+    let some x := if 0 ≤ i then parts[i.toInt.toNat]? else none | fault "IndexOutOfRange" loc
+    Inner.get ss (.int x.toInt64)
   | .index loc i :: ss, v => do
     let some xs := (← world).array? v | later "not an array"
     let some j := World.place i xs.size | fault "IndexOutOfRange" loc
@@ -289,6 +284,11 @@ def Inner.set (new : Value) : List Inner → Value → M Value
     let some old := v.items[i]? | later "no such field"
     let new ← Inner.set new ss old
     return .product (v.items.set i new)
+  | .index loc i :: ss, .engine t parts => do
+    if !intVectors.contains t then later "a vector of this type"
+    let some x := if 0 ≤ i then parts[i.toInt.toNat]? else none | fault "IndexOutOfRange" loc
+    let .int new ← Inner.set new ss (.int x.toInt64) | later "a part of a vector is an int"
+    return .engine t (parts.set i.toInt.toNat (Ops.wrapInt32 new).toUInt64)   -- §4.4.1d
   | .index loc i :: ss, v => do
     let w ← world
     let some xs := w.array? v | later "not an array"
@@ -391,6 +391,9 @@ def Expr.eval (E : Env) (raw : Bool := false) : Expr → M Value
       | .static .. => E.setup loc f.func.of; pure g                   -- §5.2.1a3
       | _ => pure g
     handedOver (← E.enter (.func loc g self (vs.map (·.1))))
+  | .await _ f args _ => do
+    let vs ← Into.evalAll E args
+    keep (← ask (.wait f (vs.map (·.1))))
   -- §3.2.4h: each item is compared as what it is. What a method makes of the answers is as for an array of `bool` in which
   -- `true` is looked for.
   | .method loc (.array _ items .void) link args _ => do
@@ -575,14 +578,15 @@ def Stmt.run (E : Env) (s : Stmt) : M (Option Value) :=
     onWorld (·.hold v)                            -- §4.3.1.2d
     return some v
   | .ret _ none => return some .unit
+  | .loop _ cond body => E.enter (.round cond body)
   | .pass _ => return none
 
 /-- §4.3.1.2d -/
-def runAll (E : Env) : List Stmt → M Value
-  | [] => return .unit
+def runAll (E : Env) : List Stmt → M (Option Value)
+  | [] => return none
   | s :: rest => do
     match ← s.run E with
-    | some v => return v
+    | some v => return some v
     | none => runAll E rest
 
 /-- §5.2 §5.2.2.1a §5.2.2.1b §5.2.2.1d1 §5.1.1 The bases first, then the variables in their order, then `_static_init`. -/
@@ -604,40 +608,74 @@ def Env.setUp (E : Env) (loc : At) (c : Class) : M Unit := do
   if c.statics.any fun v => v.start == .first && (w.statics.lookup (key v)).join.isNone then
     fault "RequiredMissing" loc
 
-/-- §4.1.3.2a §4.1.3.2b §5.2.2.1a §5.2.2.1d1 §5.2.2.2 `n` bounds the bodies within one another. It is larger than what §4.1.3.2a allows, by the
-classes that are set up on the way, which count no layer. -/
-def enter (program : Program) : Nat → Enter → M Value
-  | 0, _ => later "bodies"
-  | n + 1, what =>
-    let E : Env := { program, enter := enter program n }
-    match what with
-    | .func loc f self args => layer loc (.code f.piece (some .func)) self args (runAll E f.body)
-    | .init loc v self => match v.init with
-      | some (_, e) => layer loc (.code v.piece (some .init)) self [] <| statement do
-          let x ← e.eval E
-          onWorld (·.hold x)
-          return x
-      | none => later "no first value"
-    | .setup loc c => do
-      let set (s : Setup) (w : World) : World := { w with setups := (c.key, s) :: w.setups.filter (·.1 != c.key) }
-      match (← world).setups.lookup c.key with
-      | some .ready | some .running => return .unit                   -- §5.2.2.2
-      | some .failed => fault "StaticFailed" loc                      -- §5.2.2.1d1
-      | _ =>
-        onWorld (set .running)
-        whether (E.setUp loc c) (set .ready) (set .failed)
-        return .unit
-    | .const c v => do
-      let key := (c.key, program.text v.head.name)
-      if let some x := (← world).consts.lookup key then return x
-      let some (_, e) := v.init | later "a constant without a value"
-      let made ← atLoad <| statement do
+/-- §4.1.3.2a §4.1.3.2b §4.3.1.1c §5.2.2.1a §5.2.2.1d1 §5.2.2.2 -/
+def Env.body (E : Env) : (what : Enter) → M what.Gives
+  | .func loc f self args => layer loc (.code f.piece (some .func)) self args (return (← runAll E f.body).getD .unit)
+  | .init loc v self => match v.init with
+    | some (_, e) => layer loc (.code v.piece (some .init)) self [] <| statement do
         let x ← e.eval E
         onWorld (·.hold x)
         return x
-      let x ← fromWorld (·.freeze made)
-      onWorld fun w => ({ w.hold x with consts := (key, x) :: w.consts }).letGo made
+    | none => later "no first value"
+  | .setup loc c => do
+    let set (s : Setup) (w : World) : World := { w with setups := (c.key, s) :: w.setups.filter (·.1 != c.key) }
+    match (← world).setups.lookup c.key with
+    | some .ready | some .running => return .unit                   -- §5.2.2.2
+    | some .failed => fault "StaticFailed" loc                      -- §5.2.2.1d1
+    | _ =>
+      onWorld (set .running)
+      whether (E.setUp loc c) (set .ready) (set .failed)
+      return .unit
+  | .const c v => do
+    let key := (c.key, E.program.text v.head.name)
+    if let some x := (← world).consts.lookup key then return x
+    let some (_, e) := v.init | later "a constant without a value"
+    let made ← atLoad <| statement do
+      let x ← e.eval E
+      onWorld (·.hold x)
       return x
+    let x ← fromWorld (·.freeze made)
+    onWorld fun w => ({ w.hold x with consts := (key, x) :: w.consts }).letGo made
+    return x
+  | .round cond body => do
+    let .bool go ← statement (cond.eval E) | later "not a bool"
+    if !go then return none
+    match ← block (runAll E body) with
+    | some v => return some v
+    | none => E.enter (.round cond body)
+
+/-! ## Steps -/
+
+/-- §4.1.3.2b A run in which `into` has gone into every body. -/
+def Run.within {α : Type} (into : (what : Enter) → State → Run (Except Out what.Gives × State)) : Run α → Run α
+  | .done x => .done x
+  | .asks q w go => .asks q w fun a w => (go a w).within into
+  | .enters e s go => .passes s.world ((into e s).bind fun r => (go r).within into)
+  | .passes w r => .passes w (r.within into)
+  | .cut => .cut
+
+/-- §4.1.3.2b §4.3.1.1c A body in `n` steps. Each body that is entered takes one, and so does each round of a loop, which is
+entered from the round before it: `n` bounds how many are within one another. -/
+def Program.enter (p : Program) : Nat → (what : Enter) → State → Run (Except Out what.Gives × State)
+  | 0, _, _ => .cut
+  | n + 1, what, s => (((Env.mk p).body what).run.run s).within (p.enter n)
+
+/-- §4.1.3.2b -/
+def Program.act {α : Type} (p : Program) (n : Nat) (x : M α) (s : State) : Run (Except Out α × State) :=
+  (x.run.run s).within (p.enter n)
+
+/-- §4.1.3.1 The end of a run that asks nothing. -/
+def Run.end_ {α : Type} (s : State) : Run (Except Out α × State) → Except Out α × State
+  | .done r => r
+  | .passes _ r => r.end_ s
+  | .asks .. => (.error (.later "it waits"), s)
+  | .enters .. | .cut => (.error (.later "bodies"), s)
+
+/-- §4.1.3.1 An action by itself, where nobody answers. The steps are more than §4.1.3.2a allows, by the classes that are
+set up on the way, which count no layer. -/
+def Program.alone {α : Type} (p : Program) (x : M α) (w : World) (place : At → CoreK.Loc := fun _ => .none) : Except Out α × State :=
+  let s : State := { world := w, frame := { place } }
+  (p.act 4096 x s).end_ s
 
 /-- §5.1.2.2 §6.3.2.1 What the host does, as the cases of tests/cases write it. -/
 inductive HostStep where
@@ -647,24 +685,27 @@ inductive HostStep where
   | call (name : String) (args : List Value)
   deriving Repr
 
-/-- §4.1.3.1d A step of the host, an entry of its own, whose error ends there. `root` is the object that the host has made
-and holds. -/
-def Program.step (p : Program) (w : World) (root : Option Value) (step : HostStep) : Except Out (World × Option Value) := do
-  let E : Env := { program := p, enter := enter p 4096 }
-  let some c := p.classes.head? | .error (.later "no class")
-  let act : M Value := match step with
-    | .new => statement do
-      let object ← E.create (.node 0) c [] []
-      onWorld (·.hold object)
-      return object
-    | .call name args => do
-      let some (d, f) := (p.supers c).findSome? fun d => (d.funcs.find? (p.text ·.head.name == name)).map (d, ·)
-        | later s!"no function {name}"
-      if f.static then E.setup (.node 0) d.id
-      E.enter (.func (.node 0) f (if f.static then none else root) args)
-  match act.run { world := w, frame := { place := fun _ => .none } } with
+/-- §4.1.3.1d A step of the host as an action. What it gives comes with one hold, which the host takes over. `root` is the
+object that the host has made and holds. -/
+def Program.takes (p : Program) (root : Option Value) (step : HostStep) : M Value := do
+  let E : Env := { program := p }
+  let some c := p.classes.head? | later "no class"
+  match step with
+  | .new => statement do
+    let object ← E.create (.node 0) c [] []
+    onWorld (·.hold object)
+    return object
+  | .call name args => do
+    let some (d, f) := (p.supers c).findSome? fun d => (d.funcs.find? (p.text ·.head.name == name)).map (d, ·)
+      | later s!"no function {name}"
+    if f.static then E.setup (.node 0) d.id
+    E.enter (.func (.node 0) f (if f.static then none else root) args)
+
+/-- §4.1.3.1d A step of the host, an entry of its own, whose error ends there. -/
+def Program.step (p : Program) (w : World) (root : Option Value) (step : HostStep) : Except Out (World × Option Value) :=
+  match p.alone (p.takes root step) w with
   | (.error (.later what), _) => .error (.later what)
-  | (.error .fault, s) => .ok (s.world, root)
+  | (.error _, s) => .ok (s.world, root)
   | (.ok v, s) => .ok (match step with
     | .new => (s.world, some v)
     | .call .. => (s.world.letGo v, root))

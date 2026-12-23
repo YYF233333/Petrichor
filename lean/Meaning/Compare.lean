@@ -166,7 +166,7 @@ def tables (p : Program) (H : Types.Hier) (w : World) : Host.Tables where
 /-- Every constant of the program, worked out before the run, as the artifact has them. -/
 def withConstants (p : Program) (w : World) : Except String World :=
   p.classes.foldlM (init := w) fun w c => c.consts.foldlM (init := w) fun w v =>
-    match (enter p 4096 (.const c v)).run { world := w, frame := { place := fun _ => .none } } with
+    match p.alone (goInto (.const c v)) w with
     | (.ok _, s) => .ok s.world
     | (.error _, _) => .error "a constant"
 
@@ -177,7 +177,7 @@ def steps (p : Program) (core : CoreE.EProgram) (t : Host.Tables) : Nat → Worl
     let clear (w : World) : World := { w with log := #[] }
     match p.step (clear w) root s, entry p root' s with
     | .error (.later what), _ => .notRun s!"the tree: {what}"
-    | .error .fault, _ | _, none => .notRun "the tree"
+    | .error _, _ | _, none => .notRun "the tree"
     | .ok (w, root), some (name, args) =>
       match Host.enter core t 64 0 (clear v) name (.ctx .sync 0 :: args) with
       | .error what => .notRun s!"Core-E: {what}"

@@ -1,7 +1,11 @@
 /-
 The operations by which the rules of chapters 4 and 5 touch the state. `Meaning.Method` and
-`Meaning.Run` use these and never take `M` apart, so another `M`, in which a statement can stop
-and go on, could stand below the same rules.
+`Meaning.Run` use these and never take `M` apart.
+
+A run is a tree (`Run`): it ends, or it asks the outside for something and goes on from each
+answer, in the world as the outside leaves it. It also names the bodies that it enters and does not
+go into them. `Program.enter` does that, for as many steps as there are, so a loop that never
+ends is there as well: as its runs of every length.
 -/
 import Meaning.Tree
 import Meaning.Value
@@ -13,6 +17,8 @@ open CoreK (Value)
 inductive Out where
   /-- §4.1.3.1c Logged already. No code can catch it. -/
   | fault
+  /-- §4.1.3.1 The task is stopped. No code can catch this either. -/
+  | cancelled
   /-- §4.1.3.1 Not of the language: the case is not stated, or the tree is not legal. -/
   | later (what : String)
   deriving DecidableEq, Repr, Inhabited
@@ -34,8 +40,68 @@ structure State where
   /-- How many layers are active. -/
   depth : Nat := 0
 
+/-- §4.1.3.2b What a body can enter, with the place that a layer too many is an error of. -/
+inductive Enter where
+  /-- §4.1.3.2b1 -/
+  | func (loc : At) (f : Func) (self : Option Value) (args : List Value)
+  /-- §4.1.3.2b2 A first value, or the default of a field. It has no place of its own to be called from. -/
+  | init (loc : At) (v : Var) (self : Option Value)
+  /-- §5.2.2.1 -/
+  | setup (loc : At) (c : Class)
+  /-- §3.6.3.2 -/
+  | const (c : Class) (v : Var)
+  /-- §4.3.1.1c A round of a loop and those after it, in the layer of its function. -/
+  | round (cond : Expr) (body : List Stmt)
+
+/-- §4.3.1.2d What comes back: a value, or of a loop the one that a `return` in it gives. -/
+@[reducible] def Enter.Gives : Enter → Type
+  | .round .. => Option Value
+  | _ => Value
+
+/-- §4.1.2.1 What only the outside can say. While it is asked, it does whatever is legal (`Meaning.Course`). -/
+inductive Ask where
+  /-- §4.3.1.1b How the task ends that `func(args)` starts. -/
+  | wait (func : Member) (args : List Value)
+  deriving DecidableEq, Repr
+
+/-- §4.1.3.1 -/
+inductive Answer where
+  | value (v : Value)
+  /-- §4.1.3.1b Its error is reported where it happened. -/
+  | failed
+  /-- §4.3.1.1b The one who asks is stopped. -/
+  | cancelled
+  deriving DecidableEq, Repr
+
+/-- §4.1.1.1b What a run does next. -/
+inductive Run (α : Type) where
+  | done (x : α)
+  /-- `w` is the world that the outside gets. -/
+  | asks (q : Ask) (w : World) (go : Answer → World → Run α)
+  | enters (what : Enter) (s : State) (go : Except Out what.Gives × State → Run α)
+  /-- A step is spent here, in this world. -/
+  | passes (w : World) (next : Run α)
+  /-- No steps are left. The run is in its middle: nothing is let go, and nobody is told. -/
+  | cut
+
+/-- §4.1.1.1b -/
+def Run.bind {α β : Type} (r : Run α) (f : α → Run β) : Run β :=
+  match r with
+  | .done x => f x
+  | .asks q w go => .asks q w fun a w => (go a w).bind f
+  | .enters e s go => .enters e s fun r => (go r).bind f
+  | .passes w r => .passes w (r.bind f)
+  | .cut => .cut
+
+instance : Monad Run where
+  pure := .done
+  bind := .bind
+
 /-- §4.1.2.1 The state outlives a failure: what was done before it stays done. -/
-abbrev M := ExceptT Out (StateM State)
+abbrev M := ExceptT Out (StateT State Run)
+
+/-- §4.1.3.2b -/
+def goInto (what : Enter) : M what.Gives := ExceptT.mk fun s => .enters what s .done
 
 /-- §4.1.3.1 -/
 def later {α : Type} (what : String) : M α := throw (.later what)
@@ -59,6 +125,14 @@ def fault {α : Type} (kind : String) (loc : At) : M α := do
   let place := (← get).frame.place loc
   onWorld (World.say (.fault kind place))
   throw .fault
+
+/-- §4.1.2.1 §4.1.3.1 §4.3.1.2e The one place where a rule gives control away. Meanwhile all that is held stays held. -/
+def ask (q : Ask) : M Value := do
+  let answer : Answer ← ExceptT.mk fun s => .asks q s.world fun a w => .done (.ok a, { s with world := w })
+  match answer with
+  | .value v => return v
+  | .failed => throw .fault
+  | .cancelled => throw .cancelled
 
 /-! ## Temporaries -/
 
@@ -130,6 +204,13 @@ def writeLocal (x : Local) (v : Value) : M Unit := do
   modify fun s =>
     { s with frame := { s.frame with locals := s.frame.locals.map fun l => if l.1 == x then (x, some v) else l } }
   if let some old := old then onWorld (·.letGo old)
+
+/-- §4.3.1.2d At the end of a block its variables go, the last one first. -/
+def block {α : Type} (x : M α) : M α := do
+  let outer := (← get).frame.locals.length
+  finally_ x fun s =>
+    let (mine, rest) := s.frame.locals.splitAt (s.frame.locals.length - outer)
+    { s with world := (mine.filterMap (·.2)).foldl World.letGo s.world, frame := { s.frame with locals := rest } }
 
 /-- §4.1.3.2a §4.1.3.2b3 §4.3.1.2d A body as one more layer, called at `loc`. Its result comes with one hold, which the
 caller takes over. At its end the variables go in reverse, then the parameters from right to

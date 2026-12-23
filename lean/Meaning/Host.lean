@@ -233,9 +233,8 @@ def byDefault (enter : World → String → List Value → Except String (World 
       | _ => throw s!"the default of {name}.{x}"
     return (w, some (.product made))
   | t =>
-    let E : Env := { program := { files := [], names := [] }, enter := fun _ => later "a default" }
-    let start : State := { world := w, frame := { place := fun _ => .none } }
-    match (statement do let v ← E.default (.node 0) t; (v.forM fun v => onWorld (·.hold v)); return v).run start with
+    let p : Program := { files := [], names := [] }
+    match p.alone (statement do let v ← (Env.mk p).default (.node 0) t; (v.forM fun v => onWorld (·.hold v)); return v) w with
     | (.ok (some v), s) => return (s.world, some v)
     | _ => throw "a type without a default"
 
@@ -517,13 +516,12 @@ the descriptions say. What the contract takes is let go here, as the method hold
 def library (w : World) (loc : CoreK.Loc) (name : String) (types : List Ty) (args : List Value) (takes : List Value) :
     Except String Given := do
   let run (x : M Value) : Except String Given := do
-    let start : State := { world := w, frame := { place := fun _ => loc } }
-    match (statement (do let v ← x; onWorld (·.hold v); return v)).run start with
+    match { files := [], names := [] : Program }.alone (statement (do let v ← x; onWorld (·.hold v); return v)) w (fun _ => loc) with
     | (.ok v, s) => return .values (takes.foldl World.letGo s.world) 0 (if v == .unit then [] else [v])
-    | (.error .fault, s) => return .fault (takes.foldl World.letGo s.world)
     | (.error (.later what), _) => throw what
+    | (.error _, s) => return .fault (takes.foldl World.letGo s.world)
   let default (t : Ty) : M (Option Value) :=
-    ({ program := { files := [], names := [] }, enter := fun _ => later "a default of a struct" } : Env).default (.node 0) t
+    ({ program := { files := [], names := [] } } : Env).default (.node 0) t
   -- §3.5.2.2a §3.5.2.2b: the items of a bare container come as `Variant` and are looked at one by one.
   let from_ (s t : Ty) : Option (Value → Value) :=
     if s == .variant && t != .variant then none else some fun v => convert s t (seenAs s v)

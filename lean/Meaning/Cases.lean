@@ -249,7 +249,7 @@ where
       | none => .notRun ((s.call.bind fun (f, args) => absent p f args).getD "")
       | some step => match p.step { w with log := #[] } root step with
         | .error (.later what) => .notRun what
-        | .error .fault => .notRun "a fault"
+        | .error _ => .notRun "a fault"
         | .ok (w, root) =>
           let seen := shownAll drops w w.log.toList
           -- What the first object shows as it is made counts only where the case has the step.

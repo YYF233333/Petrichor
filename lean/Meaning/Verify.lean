@@ -506,7 +506,7 @@ where
 /-- §4.1.3.1a -/
 def Expr.loc : Expr → At
   | .lit l .. | .self l _ | .const l .. | .field l .. | .array l .. | .dict l .. | .unary l .. | .binary l ..
-  | .logic l .. | .call l .. | .method l .. | .change l .. | .new l .. | .make l .. | .print l .. | .text l ..
+  | .logic l .. | .call l .. | .await l .. | .method l .. | .change l .. | .new l .. | .make l .. | .print l .. | .text l ..
   | .packed l .. => l
   | .read s _ => s.loc
   | .here _ => .name 0
@@ -639,6 +639,7 @@ def Expr.check (c : Ctx) (want : Option Ty) : Expr → List Breach
         x.kind == .same && (!x.isNew || known.all (some · == known.head?)) && items.all fun e => Types.eqable c.H [] {} {} x.from_ e.from_)
       ++ c.need §"3.5.2.2" loc ((methodOf c.H (.array .variant) (c.P.text link.id) args.length).any fun m =>
         t == m.gives && args.length ≤ 1 + m.more.length && (m.more.zip args.tail).all fun (p, a) => p.accepts c.H a.kind a.to)
+  | .await loc _ args _ => Into.checkAll c args ++ c.leftOut loc
   | .method loc e link args t => e.check c none ++ c.need §"3.2.4h" loc (!(itemwise.contains (c.P.text link.id) && e matches .array ..)) ++
     match methodOf c.H e.ty (c.P.text link.id) args.length with
     | some m => Into.checkFits c (m.takes ++ m.more) args ++ c.need §"3.5.2.2" loc (m.fits c.H args && t == m.gives)
@@ -889,6 +890,7 @@ def Stmt.check (c : Ctx) : Stmt → List Breach × Ctx
   | .expr _ e => (e.check c none, c)
   | .ret loc none => (c.need §"3.2.2f" loc (c.ret == .void), c)
   | .ret loc (some e) => (e.check c ++ c.need §"3.2.1a" loc (e.to == c.ret && c.ret != .void), c)
+  | .loop loc .. => (c.leftOut loc, c)
   | .pass _ => ([], c)
 
 /-- §3.7.1.1 §3.7.1.5b What stands behind a `return` is checked as any other statement. -/
@@ -924,6 +926,7 @@ def Expr.uses : Expr → List Use
   | .binary _ _ (.mk l _ _) (.mk r _ _) _ => l.uses ++ r.uses
   | .logic _ _ l r => l.uses ++ r.uses
   | .call _ f args _ => f.uses ++ Into.usesAll args ++ [.call]
+  | .await _ _ args _ => Into.usesAll args ++ [.call]
   | .method _ e _ args _ => e.uses ++ Into.usesAll args ++ [.call]
   | .change _ (.mk s _ _) _ args _ => s.uses true ++ Into.usesAll args ++ [.call]
   | .new _ _ _ _ args config _ => Into.usesAll args ++ Named.usesAll config ++ [.call]
@@ -984,7 +987,8 @@ def Slot.written : Slot → List Use
 /-- §4.3.2.1 §4.3.2.2 -/
 def Stmt.uses : Stmt → List Use
   | .var _ _ _ _ _ (some (.mk e _ _)) | .expr _ e | .ret _ (some (.mk e _ _)) => e.uses
-  | .var _ _ _ _ _ none | .ret _ none | .pass _ => []
+  -- `Stmt.check` refuses a loop.
+  | .var _ _ _ _ _ none | .ret _ none | .loop .. | .pass _ => []
   | .assign _ (.mk s _ steps) (.mk e _ _) => e.uses ++ s.uses (!steps.isEmpty) ++ indexes steps ++ s.written
   | .update _ _ (.mk s _ steps) _ _ (.mk e _ _) _ _ => e.uses ++ s.uses true ++ indexes steps ++ s.written
 where
@@ -1031,7 +1035,7 @@ def Expr.isConstant : Expr → Bool
     | .local .. | .member .. | .static .. | .prop .. => false
   | .text _ _ _ es => exprs es
   -- A struct is one where all its defaults are, which the slice does not look at.
-  | .make .. | .here _ | .self .. | .call .. | .method .. | .change .. | .new .. | .print .. => false
+  | .make .. | .here _ | .self .. | .call .. | .await .. | .method .. | .change .. | .new .. | .print .. => false
 where
   /-- §3.6.3.1 -/
   all : List Into → Bool
@@ -1227,7 +1231,7 @@ def Ctx.classIs (c : Ctx) : List Breach :=
         ++ c.need §"3.6.3.1" v.head.loc (v.start == .first && v.init.any fun | (_, .mk e _ _) => e.isConstant)
         -- §3.6.3.2: what is certain to fail is refused, so the constant is worked out.
         ++ c.need §"3.6.3.2" v.head.loc
-          (((enter c.P 4096 (.const k v)).run { world := c.P.start, frame := { place := fun _ => .none } }).1 matches .ok _))
+          ((c.P.alone (goInto (.const k v)) c.P.start).1 matches .ok _))
     ++ k.funcs.flatMap fun f => c.function f ++ c.noted f.head.loc f.head.annotations .first (!f.static)
         ++ c.closed (c.isPub k.id (.func f)) f.head.loc k.id (f.ret :: f.params.map (·.ty))
 
