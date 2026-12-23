@@ -220,66 +220,109 @@ def enter (c : Cx) (at_ : UInt32) (S T : View) : Judge St (Enter S.ty T.ty) := d
     | .stop (.here (c.at_ at_))
   return .asks u.ty p
 
-def Enter.run (c : Cx) (loc : CoreK.Loc) {S T : Ty} (x : Val S) : Enter S T → W (Option (Val T))
-  | .how h => some <$> h.run c.N loc x
+def Enter.run (c : Cx) (loc : CoreK.Loc) {S T : Ty} (x : Val S) : Enter S T → W (Val T)
+  | .how h => h.run c.N loc x
   | .decode h =>
     let f : Form [.variant] T := .case (Builtin.of1 (Library.value_decode · T) (.arg 0)) (fun _ => .result) (.cons (.arg 1) (.raise "CastFailed" .nil))
-    some <$> f.run c.N loc (.cons (h ▸ x) .nil)
+    f.run c.N loc (.cons (h ▸ x) .nil)
   | .asks _ p => do
     let y ← Test.asCode c.N loc p S x
     let f : Form [.option T] T := .case (.arg 0) (fun _ => .option) (.raise "CastFailed" (.cons (.arg 1) .nil))
-    some <$> f.run c.N loc (.cons y .nil)
+    f.run c.N loc (.cons y .nil)
 
 /-! ### The items of a literal
 
-Each of them goes for the type that is written by itself (§3.7.3 point 1). If one of them can only be tested
-for it, the loop goes through an array of `T?`, where that item is `None` if the test fails: that is an
-error once its round comes, and not before. -/
+Each of them goes for the type `T` that is written by itself (§3.7.3 point 1). One that can be assigned to
+a `T` is made one where it stands. Every other keeps its own type and is tested in its round, not before:
+the rounds until then can change what the test finds, as `b.free()` does. So the loop goes through an array
+of a `T` or an `S` if there are both, which is a `Result` that no program sees. -/
 
-/-- `x as T`, for what cannot become a `T` in any other way. -/
-def Enter.maybe (c : Cx) (loc : CoreK.Loc) {S T : Ty} (x : Val S) : Enter S T → W (Val (.option T))
-  | .how h => do (makeSome c.N).run c.N (.cons (← h.run c.N loc x) .nil) loc
-  | .decode h =>
-    let f : Form [.variant] (.option T) := .case (Builtin.of1 (Library.value_decode · T) (.arg 0)) (fun _ => .result)
-      (.cons (.row makeSome (.cons (.arg 1) .nil)) (.cons (.row makeNone .nil) .nil))
-    f.run c.N loc (.cons (h ▸ x) .nil)
-  | .asks _ p => Test.asCode c.N loc p S x
+/-- One type for all of these. -/
+def oneOf : List View → View
+  | [] => .void
+  | [u] => u
+  | u :: us => .result u (oneOf us)
 
-inductive Item (s : Shape) (t : Ty) : Type where
-  | fits (b : Build s t)
-  | tests (u : Ty) (b : Build s u) (e : Enter u t)
+/-- Where the type `u` is in one for several. -/
+inductive In (u : Ty) : Ty → Type where
+  | all : In u u
+  | first {r : Ty} : In u (.result u r)
+  | later {v r : Ty} (i : In u r) : In u (.result v r)
+
+def in? (u : Ty) : (us : List View) → Option (In u (oneOf us).ty)
+  | [] => none
+  | [v] => if h : u = v.ty then some (h ▸ .all) else none
+  | v :: w :: us => if h : u = v.ty then some (h ▸ .first) else (in? u (w :: us)).map .later
+
+def In.run (N : Names) (loc : CoreK.Loc) {u : Ty} (x : Val u) : {r : Ty} → In u r → W (Val r)
+  | _, .all => return x
+  | _, .first => (makeOk N).run N (.cons x .nil) loc
+  | _, .later i => do (makeErr N).run N (.cons (← i.run N loc x) .nil) loc
+
+/-- How a value of one of several types becomes a `T`. -/
+inductive Tested : Ty → Ty → Type where
+  | one {S T : Ty} (e : Enter S T) : Tested S T
+  | more {S R T : Ty} (e : Enter S T) (es : Tested R T) : Tested (.result S R) T
+
+/-- The other way round from `oneOf`. Each of the types is a `T` or can be tested for it, which no `Result`
+can. What is wrong with one of them, `ownItems` says at the item. -/
+def tested (c : Cx) (at_ : UInt32) (T : View) : (S : View) → Judge St (Tested S.ty T.ty)
+  | .result u r => do
+    if h : (TyN.result u r).ty = T.ty then return .one (.how (h ▸ .same))
+    return .more (← (enter c at_ u T).silent) (← tested c at_ T r)
+  | S => .one <$> (enter c at_ S T).silent
+
+def Tested.run (c : Cx) (loc : CoreK.Loc) : {S T : Ty} → Tested S T → Val S → W (Val T)
+  | _, _, .one e, x => e.run c loc x
+  | _, _, .more e es, x => x.cases c.N .result (loc := loc) <|
+      .cons (fun (.cons y .nil) => block (e.run c loc y) loc) <|
+      .cons (fun (.cons y .nil) => block (es.run c loc y) loc) .nil
+
+/-- The items, each as the type that it has until its round. -/
+inductive OwnItems : List Shape → Type where
+  | nil : OwnItems []
+  | cons {s : Shape} {ss : List Shape} (u : View) (b : Build s u.ty) (as : OwnItems ss) : OwnItems (s :: ss)
+
+def OwnItems.types : {ss : List Shape} → OwnItems ss → List View
+  | _, .nil => []
+  | _, .cons u _ as => if as.types.any (·.ty == u.ty) then as.types else u :: as.types
 
 inductive AllItems : List Shape → Ty → Type where
-  | nil {t : Ty} : AllItems [] t
-  | cons {s : Shape} {ss : List Shape} {t : Ty} (a : Item s t) (as : AllItems ss t) : AllItems (s :: ss) t
+  | nil {r : Ty} : AllItems [] r
+  | cons {s : Shape} {ss : List Shape} {u r : Ty} (b : Build s u) (i : In u r) (as : AllItems ss r) : AllItems (s :: ss) r
+
+def OwnItems.all (us : List View) : {ss : List Shape} → OwnItems ss → Option (AllItems ss (oneOf us).ty)
+  | _, .nil => some .nil
+  | _, .cons u b as => do return .cons b (← in? u.ty us) (← as.all us)
 
 inductive Literal : Shape → View → Type where
   | whole {s : Shape} {t : View} (b : Build s t.ty) : Literal s t
-  | each {n : UInt32} {ss : List Shape} {t : View} (as : AllItems ss t.ty) : Literal (.array n ss) (.array (.option t))
+  | each {n : UInt32} {ss : List Shape} {t : View} (as : AllItems ss t.ty) : Literal (.array n ss) (.array t)
 
-def allItems (c : Cx) (t : View) : (ss : List Shape) → Judge St (AllItems ss t.ty)
+def ownItems (c : Cx) (t : View) : (ss : List Shape) → Judge St (OwnItems ss)
   | [] => pure .nil
   | s :: ss => do
-    let one : Judge St (Item s t.ty) := do
-      if ← Choice.fits c.Δ s t.ty then return .fits (← fit c.where_ s t.ty)
+    let one : Judge St ((u : View) × Build s u.ty) := do
+      if ← Choice.fits c.Δ s t.ty then return ⟨t, ← fit c.where_ s t.ty⟩
       let u := (← together c.where_ s.at_ [s]).unnamed
-      return .tests u.ty (← fit c.where_ s u.ty) (← enter c s.at_ u t)
-    let (a, as) ← .both one (allItems c t ss)
-    return .cons a as
+      let _ ← enter c s.at_ u t
+      return ⟨u, ← fit c.where_ s u.ty⟩
+    let (⟨u, b⟩, as) ← .both one (ownItems c t ss)
+    return .cons u b as
 
 /-- What the literal becomes that a loop with items of this type goes through. -/
 def literal (c : Cx) : (s : Shape) → Option View → Judge St ((t : View) × Literal s t)
   | .array n ss, some (.array t) => do
     if ← ss.allM (Choice.fits c.Δ · t.ty) then return ⟨.array t, .whole (← fit c.where_ (.array n ss) (.array t.ty))⟩
-    return ⟨.array (.option t), .each (← allItems c t ss)⟩
+    let own ← ownItems c t ss
+    let some as := own.all own.types | .stop (.internal (c.at_ n))
+    return ⟨.array (oneOf own.types), .each as⟩
   | s, t => do let ⟨t, b⟩ ← decide c.where_ s t; return ⟨t, .whole b⟩
 
-def AllItems.run (c : Cx) (loc : CoreK.Loc) : {ss : List Shape} → {t : Ty} → AllItems ss t → PartsAll ss → W (List (Val (.option t)))
+def AllItems.run (c : Cx) (loc : CoreK.Loc) : {ss : List Shape} → {r : Ty} → AllItems ss r → PartsAll ss → W (List (Val r))
   | _, _, .nil, .nil => return []
-  | _, _, .cons (s := s) a as, .cons p ps => do
-    let x ← match a with
-      | .fits b => do (makeSome c.N).run c.N (.cons (← b.run c.N c.loc p) .nil) (c.loc s.at_)
-      | .tests _ b e => do e.maybe c (c.loc s.at_) (← b.run c.N c.loc p)
+  | _, _, .cons (s := s) b i as, .cons p ps => do
+    let x ← i.run c.N (c.loc s.at_) (← b.run c.N c.loc p)
     return x :: (← as.run c loc ps)
 
 def Literal.run (c : Cx) (loc : CoreK.Loc) : {s : Shape} → {t : View} → Literal s t → Parts s → W (Val t.ty)
@@ -292,34 +335,34 @@ inductive From (of : View) : View → Type where
   | own (o : Own) : From of o.get.result
 
 /-- The type of the variable, and how an item becomes that. `type` is what is written, at `at_`, and the
-source stands at `e`. -/
-def item (c : Cx) (e : UInt32) (type : Option (UInt32 × Judge St View)) :
-    Judge St ((t : View) × (of : View) × (s : View) × From of s × Enter s.ty t.ty) := do
+source stands at `e`. Where that is a `literal`, its items can have several types. -/
+def item (c : Cx) (e : UInt32) (type : Option (UInt32 × Judge St View)) (literal : Bool) :
+    Judge St ((t : View) × (of : View) × (s : View) × From of s × Tested s.ty t.ty) := do
   let of ← typed source
   let ⟨s, f⟩ : (s : View) × From of s ← if isObject of then (fun o => ⟨o.get.result, .own o⟩) <$> (own c e of).silent
     else match items of with
       | some i => pure ⟨i.type, .items i⟩
       | none => .stop (.syntax 0xFFFFFFFF)
   match type with
-  | none => return ⟨s, of, s, f, .how .same⟩
+  | none => return ⟨s, of, s, f, .one (.how .same)⟩
   | some (at_, t) =>
     let t ← t
-    return ⟨t, of, s, f, ← enter c at_ s t⟩
+    return ⟨t, of, s, f, ← if literal then tested c at_ t s else .one <$> enter c at_ s t⟩
 
 /-- An argument that nobody writes. -/
 def given (n : UInt32) (a : Any) : List (Call.Given × Option Any) := [({ node := n, literal := none }, some a)]
 
 /-- The item at the place where the loop is. -/
-def take (c : Cx) (n : UInt32) (t : View) (a : (of : View) × (s : View) × From of s × Enter s.ty t.ty) (s : St) : W (Option Any) := do
+def take (c : Cx) (n : UInt32) (t : View) (a : (of : View) × (s : View) × From of s × Tested s.ty t.ty) (s : St) : W (Option Any) := do
   let loc := c.loc n
   let (some x, some i) := (valued s source, valued s place) | return none
   match a with
   | ⟨of, _, .items e, how⟩ =>
     let (some x, some i) := (x.2.checked of.ty, i.2.checked (.builtin .int)) | return none
-    return (← how.run c loc (← e.item.run c.N loc (.cons x (.cons i .nil)))).map (Sigma.mk _)
+    return some ⟨_, ← how.run c loc (← e.item.run c.N loc (.cons x (.cons i .nil)))⟩
   | ⟨_, _, .own o, how⟩ =>
     let some y ← Call.write c n o.get (some x) (given n i) | return none
-    return (← how.run c loc y).map (Sigma.mk _)
+    return some ⟨_, ← how.run c loc y⟩
 
 /-! ## Whether there is an item -/
 
@@ -445,9 +488,9 @@ def Step.hides (n : UInt32) (x : NameId) (i : Int64) : Step :=
 
 /-- `for x: type in ...` at `n`, once `begins` has made the locals of the loop. The source stands at `e`,
 `count` is what is known of its items, and `body` runs one round, with `x` in the block `block`. `xs` are the
-assignments in it. -/
+assignments in it. `literal`: the source is made by `Each.literal`. -/
 def Cx.each (c : Cx) (n e : UInt32) (x : Option (NameId × UInt32)) (type : Option (UInt32 × Judge St View)) (begins : Step)
-    (count : Judge St (Option Bool)) (xs : List Loop.Assigned) (body : Step) : Step :=
+    (count : Judge St (Option Bool)) (xs : List Loop.Assigned) (body : Step) (literal : Bool := false) : Step :=
   let loc := c.loc n
   let after : Way := ⟨n, .after⟩
   let some_ : Way := ⟨n, .yes⟩
@@ -464,7 +507,7 @@ def Cx.each (c : Cx) (n e : UInt32) (x : Option (NameId × UInt32)) (type : Opti
     ≫ c.loops n round c.inside.depth ({ name := Each.place, whole := true, node := n } :: xs) (
         c.region next (.scope (
             (match x with
-              | some (x, block) => .brings { name := x, kind := .loop, node := n, block } (Each.item c e type) fun t a _ s => do
+              | some (x, block) => .brings { name := x, kind := .loop, node := n, block } (Each.item c e type literal) fun t a _ s => do
                   Step.into c.N (c.N.field x) loc none (← Each.take c n t a s)
               | none => .stay)
             ≫ body) ≫ .leave next)
@@ -489,7 +532,7 @@ def Cx.eachOf (c : Cx) (n : UInt32) (x : Option (NameId × UInt32)) (type : Opti
       ≫ .brings (Each.hidden n Each.place) (α := fun _ => Unit)
           (do return ⟨if Each.isObject (← Each.typed Each.source) then .variant else Each.intTy, ()⟩) (fun t _ _ _ => do
           if t matches .variant then Step.into c.N "state" loc none (some ⟨_, ← nullVariant c.N loc⟩) else return some ⟨_, .int 0⟩))
-    count xs body
+    count xs body literal
 
 /-- The local `x` of the loop gets what the node `e` has given. -/
 def Cx.fills (c : Cx) (x : NameId) (e : UInt32) : Step :=

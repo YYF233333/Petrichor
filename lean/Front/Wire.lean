@@ -575,10 +575,10 @@ def nameArg : Codec NameArg :=
     (fun _ => rfl)
 
 def hostFunc : Codec HostFunc :=
-  ((list hostParam).pair ((option view).pair (view.pair (bool.pair (bool.pair (word.pair ((option int32Range).pair
-    ((option nat).pair ((option word).pair (list nameArg)))))))))).iso
-    (fun (a, b, c, d, e, f, g, h, i, j) => ⟨a, b, c, d, e, f, g, h, i, j⟩)
-    (fun x => (x.params, x.rest, x.result, x.static, x.virtual, x.hash, x.range, x.filter, x.error, x.names))
+  ((list hostParam).pair ((option view).pair (view.pair (bool.pair (bool.pair (bool.pair (word.pair ((option int32Range).pair
+    ((option nat).pair ((option word).pair (list nameArg))))))))))).iso
+    (fun (a, b, c, d, e, f, g, h, i, j, k) => ⟨a, b, c, d, e, f, g, h, i, j, k⟩)
+    (fun x => (x.params, x.rest, x.result, x.static, x.virtual, x.changes, x.hash, x.range, x.filter, x.error, x.names))
     (fun _ => rfl)
 
 def member : Codec HostMember :=

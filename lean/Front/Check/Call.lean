@@ -5,6 +5,7 @@ import Front.Check.Operator
 import Front.Check.Infer
 import Front.Check.ByName
 import Front.Check.Dest
+import Front.Check.Bind
 
 /-
 Calls (§3.3). What a call goes to is found first (`callee`), so each argument knows what its
@@ -28,7 +29,8 @@ open Front (HostMember)
 its name with the node that writes it. -/
 structure Given extends Engine.Arg where
   name : Option (NameId × UInt32) := none
-  lambda : Bool := false
+  /-- What its place takes helps it, also where that is known only in part: a lambda, and `f.bind(x)`. -/
+  partly : Bool := false
   deriving Inhabited
 
 /-! ## What it goes to -/
@@ -57,7 +59,7 @@ def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) :
     | .iface => pure (.method d p (.iface p as))
     | _ =>
       let C : Ty := .cls (.script p) as
-      if e.static then (fun ds => .static d (if ds.contains p then none else some C)) <$> around c.site.decl
+      if e.static then pure (.static d (if ← c.runsIn p then none else some C))
       else pure (if super then .direct d C else .method d p C)
   return { target, params, least, rest, result }
 
@@ -199,7 +201,8 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
         | _ => .stop (.syntax n)
       | _ => do
         let t ← look (.type on)
-        if t matches .func .. then if x == Front.Word.bind then missing c n "functions"
+        if t matches .func .. then if x == Front.Word.bind then
+          return { target := .bind, params := List.replicate given .void, least := given, result := .void, waits := true }
         if let .packedScene u := t then if x == Front.Word.instantiate then
           return { ← ofEntries c n spot [Builtin.instantiated u.ty] (some t.ty) (given - named) with makes := .delivered }
         ofEntries c n spot (Builtin.methods t.ty x) (some t.ty) given
@@ -290,6 +293,14 @@ def filled (c : Cx) (n : UInt32) (names : List NameId) (args : List (Given × Op
     return do return .cons (← v) (← rest)
   | _, _ => return none
 
+/-- Before a direct call on the object `on`, a `C` of the class `p`: the script instance that the
+reference was formed with is still there (§4.2.2 point 2). A slot asks that itself. -/
+def lives (N : Names) (p : DeclId) (C : Ty) (on : Any) (loc : CoreK.Loc) : W Unit := do
+  let f : Form [on.1] .void := .case
+    (.row (fun N => reading N (Rows.key `alive p) fun _ => Rows.bindingLive p C) (.cons (.arg 0) .nil)) (fun _ => .bool)
+    (.raise "BindingTerminated" (.cons .unit .nil))
+  let _ ← f.run N loc (.cons on.2 .nil)
+
 /-- The call to `k`, with the object or value before the dot, or `self`, and the arguments,
 each of the type that its place wants. `none` if one of them is a gap. -/
 def start (c : Cx) (n : UInt32) (k : Callee) (on : Option Any) (args : List (Given × Option Any)) : W (Option (Val k.result.ty)) := do
@@ -307,7 +318,12 @@ def start (c : Cx) (n : UInt32) (k : Callee) (on : Option Any) (args : List (Giv
   | .direct d C =>
     let some vs := Vals.of xs ts | return none
     let some on := on | return none
-    let on ← if C matches .cls .. then Rows.place N C true loc on else pure on
+    let on ← match C with
+      | .cls (.script p) _ =>
+        let on ← Rows.place N C true loc on
+        if !c.live || (← get).epoch != 0 then lives N p C on loc
+        pure on
+      | _ => pure on
     some <$> (Rows.call d .entry (some on.1) (sig k.result.ty) ts N).run N (.cons on.2 vs) loc
   | .method d p C =>
     let some vs := Vals.of xs ts | return none
@@ -334,7 +350,9 @@ def write (c : Cx) (n : UInt32) (k : Callee) (on : Option Any) (args : List (Giv
   let some made ← start c n k on args | return none
   if k.makes = .nothing then return some made
   for (d, _, a) in sets.zip (args.filter (·.1.name.isSome)) do
-    if let some a := a then d.write c n ⟨_, made⟩ a
+    match a with
+    | some a => d.write c n ⟨_, made⟩ a
+    | none => lost n ()
   if k.makes = .plain then return some made
   some <$> (Rows.deliver k.result.ty c.N).run c.N (.cons made .nil) (c.loc n)
 
@@ -350,8 +368,8 @@ def callee (c : Cx) (n base : UInt32) (on : Option UInt32) (super damaged : Bool
 becomes what its place wants, or waits where the signature is not chosen yet. -/
 def argument (c : Cx) (n : UInt32) (i : Nat) (g : Given) (m : Step) : Step :=
   let goal : Judge St (Option View) := do
-    -- A lambda can do with the types that are known, as with the `int` of `func(int) -> U`.
-    return ((← look (.callee n)).param i (g.name.map (·.1))).filter fun t => t ≠ .void && (g.lambda || Infer.settled t.ty)
+    -- As with the `int` of `func(int) -> U`.
+    return ((← look (.callee n)).param i (g.name.map (·.1))).filter fun t => t ≠ .void && (g.partly || Infer.settled t.ty)
   (Step.want g.node goal).seq <| m.seq <|
     (Step.tells do ByName.argument c n i g.toArg (← look (.callee n)).meant).seq <|
     .by_ g.node n (fun k => if k.waits && !k.alone then .mark g.node else c.value g.node) fun k {v s r} h => by
@@ -457,10 +475,12 @@ def wrapped (w : Wrap) (n e : UInt32) : Step :=
 def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
   .by_ n n (fun k => match k.target with
       | .wrap w => wrapped w n ((args.head?.map (·.node)).getD n)
+      | .bind => c.binds n (on.getD n) (args.map (·.node))
       | _ => if k.waits then chosen c n on args else written c n on args) fun k {v s r} h => by
     split
     · rename_i w _
       cases w <;> exact Step.only_wraps _ _ _ _ h
+    · exact Step.only_parts _ _ _ _ h
     · split
       · exact Step.only_parts _ _ _ _ h
       · simp only [written]

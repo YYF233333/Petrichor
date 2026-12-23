@@ -144,7 +144,7 @@ jobs:
           key: exec-godot-${{ matrix.platform }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'lean/Ops/**', 'lean/*.lean', 'lean/CoreK/**', 'lean/CoreE/**', 'lean/lakefile.toml', 'lean/lean-toolchain', 'tests/core-k/**', 'tests/core-e/**', 'tests/exec/**') }}
           restore-keys: exec-godot-${{ matrix.platform }}-${{ steps.toolchain.outputs.key }}-
       - run: *start_cache
-      - run: scons -j"$(python -c 'import os; print(os.cpu_count())')" library build/gen/exec/fixtures.gen.inc
+      - run: scons -j"$(python -c 'import os; print(os.cpu_count())')" library case_reports build/gen/exec/fixtures.gen.inc
       - run: *trim_cache
       - run: ls -l tests/exec/project/bin
       - uses: actions/cache@v4

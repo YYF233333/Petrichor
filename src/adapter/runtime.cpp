@@ -2,6 +2,7 @@
 
 #include "adapter/crossing.h"
 #include "adapter/pet_script.h"
+#include "exec/function.h"
 #include "exec/sigma.h"
 #include "library/bind.h"
 #include "library/hold.h"
@@ -293,6 +294,16 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, const
 	if (library::has_row(name)) {
 		return library::bind_storage(p_image, p_storage, p_types, r_fns, r_error);
 	}
+	// rt.callable[F]: a call may enter the function. That of a method needs the
+	// binding of its receiver.
+	if (name == "rt.callable" && p_types.size() == 1 && p_types[0]->kind == ValueKind::FUNC) {
+		const auto callable = [](exec::Thread &, void *, const Slot *p_key, Slot *r_out) {
+			const exec::BindingRef *receiver = exec::receiver_of(p_key[0]);
+			r_out[0] = !receiver || PetInstance::bound(receiver->binding), r_out[1] = 1;
+		};
+		r_fns = { callable, callable, [](exec::Thread &, void *, const Slot *, const Slot *, Slot *) {}, nullptr };
+		return true;
+	}
 	if (!p_types.empty()) {
 		r_error = "the run time has no storage family " + p_image.row_text(st.name, st.targs);
 		return false;
@@ -366,6 +377,10 @@ exec::TypeRecords &Runtime::records() {
 			const library::Holding holding = library::holding_of(r_type);
 			r_type.copy = holding.copy;
 			r_type.drop = holding.drop;
+			if (r_type.kind == ValueKind::FUNC) {
+				r_type.copy = exec::hold_function;
+				r_type.drop = exec::drop_function;
+			}
 			if (r_type.kind == ValueKind::TASK) {
 				r_type.drop = [](const exec::TypeRecord &, Slot *p_task) { get().release(reinterpret_cast<TaskRecord *>(uintptr_t(*p_task))); };
 			}
@@ -971,8 +986,20 @@ std::string Runtime::fault_text(const exec::Image &p_image, Slot p_fault) {
 }
 
 void Runtime::report(const exec::Image &p_image, Slot p_fault, const std::string &p_entry) {
-	last_report = fault_text(p_image, p_fault) + " (" + p_entry + ")";
-	UtilityFunctions::push_error(godot_string(last_report));
+	const uint32_t site = uint32_t(p_fault);
+	const std::string text = fault_text(p_image, p_fault);
+	last_report = text + " (" + p_entry + ")";
+	const uint32_t line = site == NO_SITE ? 0 : p_image.line(site);
+	const std::string path = line ? utf8(PetScript::source_path(&p_image)) : "";
+	if (path.empty()) {
+		UtilityFunctions::push_error(godot_string(last_report));
+		return;
+	}
+	// As GDScript's errors: the engine shows the file and the line, and the
+	// editor goes there. The site names its function before the `#`.
+	const std::string &place = p_image.site(site);
+	const std::string what = text.substr(0, text.size() - place.size() - std::strlen(" at "));
+	gdextension_interface::print_script_error(what.c_str(), place.substr(0, place.rfind('#')).c_str(), path.c_str(), int32_t(line), true);
 }
 
 // Only a program that no checker admitted gets stuck (exec::Outcome::STUCK).

@@ -517,7 +517,7 @@ def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
   | .needsTypeArgs ns => s!"Nothing here tells what {listed (ns.map v.text)} {if ns.length == 1 then "is" else "are"}. Write the types, as in \"Stack[int].new()\" or \"make[int]()\"."
   | .abstractNew t => s!"{typeOf v t} is @abstract, so no object of it can be created."
   | .bindLengths =>
-    "After this bind, the rest can take several numbers of arguments. Write the function type that is meant, or use a lambda."
+    "No one function type is left after this bind: too many arguments are bound, or the rest could be several numbers of them. Write the function type that is meant, or use a lambda."
   | .awaitPlace => "\"await\" can only stand in an async function."
   | .notAwaitable t => s!"{typeOf v t} cannot be awaited."
   | .tryPlace => "\"?\" can only stand in the body of a function."

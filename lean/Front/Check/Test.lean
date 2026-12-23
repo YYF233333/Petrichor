@@ -35,7 +35,7 @@ def pathOf (n : UInt32) (on : Option UInt32) : Judge St (Option Path) := do
     let some e ← decl? d | return none
     let some x := e.name | return none
     if e.kind != .field then return none
-    return (← look (.trace m)).path.map fun p => { p with fields := p.fields ++ [x] }
+    return (← look (.path m)).map fun p => { p with fields := p.fields ++ [x] }
   | _, _ => return none
 
 /-- Whether the local whose name `n` is has a value, and what a test has shown of `n`. -/
@@ -46,19 +46,28 @@ def shownAt (c : Cx) (n : UInt32) (on : Option UInt32) : Judge St (Option ((_ : 
     .refuse (.unassigned (xs.getD p.local_ default).name) ⟨c.site.piece, .name n⟩
   return (← look (.shown p)).map fun x => ⟨x.view, {}, p⟩
 
-/-- Behind a read of the name or member `n`: what tests have shown of it, and where it stands. -/
+/-- `n` is part of what `on` gives, which is part of a constant. What an object has is no part of it. -/
+def inConst (on : Option UInt32) : Judge St Bool := do
+  let some m := on | return false
+  if !(← look (.trace m)).const then return false
+  return !((← look (.type m)) matches .cls .. | .iface ..)
+
+/-- Behind a read of the name, the member or the element `n`: what tests have shown of it, where it stands,
+and whether it is part of a constant. -/
 def _root_.Check.Cx.see (c : Cx) (n : UInt32) (on : Option UInt32 := none) : Step :=
   Step.seq
     { run := fun v s =>
         let f := s.flow
         Step.found n s ((shownAt c n on).run v s) fun t p => pure (((f.seen p).bind (·.val)).bind fun a => a.2.checked t.ty)
       keeps := fun m l => Step.found_le l n _ _ (fun _ e => (shownAt c n on).known m l e) ((shownAt c n on).quiet m l) }
-    (.trace n do
+    (Step.seq (.path n (pathOf n on)) (.trace n do
       match ← pathOf n on with
-      | none => look (.trace n)
+      | none =>
+        let t ← look (.trace n)
+        return { t with const := t.const || (← inConst on) }
       | some p =>
         let t ← if p.fields.isEmpty then look (.held p.local_) else pure {}
-        return { t with path := some p })
+        return { t with const := (← look .locals)[p.local_]?.any (·.kind == .const) }))
 
 /-! ## Whether a value can be a `t` -/
 
@@ -135,8 +144,8 @@ def opened {a : Ty} (v : Val (.option a)) : W (Option (Val a × Emit.Jump)) := d
   -- The part is used for as long as the arm goes on, so a loan does not do.
   let v : Val (.option a) ← if v.x.loan.isNone then pure v else .ofVar' _ <$> modifyGet (·.keep v.x loc false false)
   let i ← N.id a
-  let x ← modifyGet (·.fresh "p" i)
   let own := N.owns a && (← get).movable v.x
+  let x ← modifyGet (if own then (·.fresh "p" i) else (·.freshLent "p" i))
   let e ← if own then do modify (·.spend v.x); pure (.atom v.x.atom) else v.subject N loc
   let some [no, yes] ← modifyGet (·.split e [("None", []), ("Some", [x])]) | return none
   modify fun w => (w.resume yes.label).getD w
@@ -185,7 +194,7 @@ def someCode (v : Any) : W Parted := do
   match v with
   | ⟨.option a, x⟩ =>
     let i ← N.id a
-    let y ← modifyGet (·.fresh "p" i)
+    let y ← modifyGet (·.freshLent "p" i)
     let some [no, yes] ← modifyGet (·.split (← x.subject N loc) [("None", []), ("Some", [y])]) | return {}
     return { yes := [yes], no := [no], val := some ⟨a, .ofVar a y i⟩ }
   | ⟨.variant, x⟩ =>
@@ -366,7 +375,7 @@ def _root_.Check.Cx.asks (c : Cx) (n : UInt32) (e : Syntax.Expr) (yes no : Way) 
   run v s :=
     let q := s.writes e
     let e := e.id
-    let p := (s.slot e).trace.map (·.path)
+    let p := (s.slot e).path
     let (x, ds) := j.run v s
     let js := s.emit (match x, s.any ((x.toOption.bind (·.of)).getD e) with
       | .ok a, some y => match a.canYes, a.canNo with
@@ -388,10 +397,7 @@ def _root_.Check.Cx.asks (c : Cx) (n : UInt32) (e : Syntax.Expr) (yes no : Way) 
       | ok a => rw [j.known h l k]; rw [k] at e; exact e
     refine St.Le.say (St.Le.forks (l.emit _ _) yes no (m _) (m _) (fun k => ?_) id _ _) (j.quiet h l)
     rw [writes_same l e]
-    refine k.learnOf _ (fun x i => ?_) w _ _
-    cases k : (s.slot e.id).trace with
-    | error r => rw [k] at i; cases i
-    | ok a => rw [(l.slot _).trace a k]; rw [k] at i; exact i
+    exact k.learnOf _ (l.slot _).path w _ _
 
 /-- The one way to `w` is that on which the code has ended last, and goes on. -/
 def _root_.Check.Cx.resume (_ : Cx) (w : Way) : Step where
@@ -423,7 +429,7 @@ def _root_.Types.TyN.under : View → Nat × View
 /-- What is shown of the value of `e` if so many more layers are off and it is a `t`. Nothing if it
 stands nowhere. -/
 def news (e : UInt32) (layers : Nat) (t : View) : Judge St (Option Shown) := do
-  let some p := (← look (.trace e)).path | return none
+  let some p ← look (.path e) | return none
   match ← look (.shown p) with
   | some old => return some { old with view := t, layers := old.layers + layers }
   | none => return some { view := t, layers, base := ← look (.type e) }

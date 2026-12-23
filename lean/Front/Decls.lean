@@ -233,6 +233,9 @@ structure HostFunc where
   static  : Bool := false
   /-- A script may override it. -/
   virtual : Bool := false
+  /-- It changes the container that it is called on, as the engine describes it: the method is not
+  `is_const` in extension_api.json. Of a method of an object nobody says it here. -/
+  changes : Bool := false
   /-- By which the engine finds it; 0 where it has none. -/
   hash    : UInt32 := 0
   range   : Option IntRange := none

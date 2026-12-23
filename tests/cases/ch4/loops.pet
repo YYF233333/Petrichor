@@ -270,3 +270,37 @@ class Broken:
 			if j == 1:
 				break
 	print("end")
+
+
+class Spot extends Node:
+	var label: String
+
+	func _init(text: String) -> void:
+		label = text
+
+
+#> 3.7.3.1a 3.2.4i: an item is tested in its own round, after what the rounds before have done
+#> call tested_in_round()
+#>   first
+#>   ! CastFailed at `for s: Spot in [a, b]:`
+#> call tested_all()
+#>   first
+#>   second
+#>   third
+#>   end
+@reflect func tested_in_round() -> void:
+	var a: Node = Spot.new("first")
+	var b: Node = Spot.new("second")
+	for s: Spot in [a, b]:
+		print(s.label)
+		b.free()
+	print("not reached")
+
+@reflect func tested_all() -> void:
+	var one := Spot.new("first")
+	var other: Node = Spot.new("second")
+	var any: Variant = Spot.new("third")
+	for s: Spot in [one, other, any]:
+		print(s.label)
+		s.free()
+	print("end")

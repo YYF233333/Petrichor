@@ -147,6 +147,25 @@ def item (t : View) (type : Option TypeExpr := none) : Is × List (Option View) 
 #guard func [.variant] .void [for_ 1 (arr 10 [x 13, int 14]) [do_ (v 4)] (some (ty 6 "float"))] [4] = (.a .void, [some fltT])
 #guard errs [node, strT] .void [for_ 1 (arr 10 [x 13, y 14]) [] (some (ty 6 "Base"))] [("mismatch", 14)]
 
+-- It is tested behind the head, once in the code and not once for each. What fits has no test.
+def testedIn (ts : List View) (es : List Expr) : Nat × Nat :=
+  let text := ((written ts .void (body .void [for_ 1 (.array (l 10) es) [do_ (v 4)] (some (ty 6 "Main"))])).1.print.splitOn "contract f").getD 1 ""
+  match text.splitOn "join {" with
+  | first :: rest => ((first.splitOn "object.as").length - 1, ((" ".intercalate rest).splitOn "object.as").length - 1)
+  | [] => (0, 0)
+#guard testedIn [node, node] [x 13, y 14] = (0, 1)
+#guard testedIn [main, node] [x 13, y 14] = (0, 1)
+#guard testedIn [node, opt node] [x 13, y 14] = (0, 2)
+#guard testedIn [main, main] [x 13, y 14] = (0, 0)
+
+/-! ## Errors in a round -/
+
+-- The round that counts comes after others, whose errors are dropped. So it has to find each of them itself,
+-- though the error leaves `x` or `y` with a value of which nothing is known.
+#guard errs [main, opt main] .void [for_ 10 (int 13) [set_ 14 "x" (y 16)]] [("mismatch", 16)]
+#guard errs [opt main] .void [while_ 10 (isSome 13 (x 15)) [set_ 16 "x" (on 18 (x 19) [dot 20 "nowhere"])]] [("no_member", 20)]
+#guard errs [opt main, opt main] .void [while_ 10 (isSome 13 (x 15)) [set_ 16 "y" (on 18 (x 19) [dot 20 "nowhere"]), set_ 26 "x" (y 28)]] [("no_member", 20)]
+
 /-! ## Names of a loop (§2.3.2) -/
 
 #guard errs [intT] .void [for_ 1 (x 3) [var_ 5 "v" (int 6)]] [("duplicate", 5)]

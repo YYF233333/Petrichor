@@ -103,8 +103,16 @@ def languageTypeOf (n : NameId) : Option Named := languageTypes[n.toNat]?.getD n
 def builtinWords : List (Builtin × NameId) :=
   languageType.builtins.map fun (s, b) => (b, .ofNat (words.idxOf s))
 
-/-- The name of a value type, which owns enums such as `Vector3.Axis`. -/
-def builtinName (b : Builtin) : NameId := (builtinWords.lookup b).getD 0
+/-- The name of a value type, which owns enums such as `Vector3.Axis`. A container without type
+arguments is none of `languageType.builtins`, as its name takes some. -/
+def builtinName (b : Builtin) : NameId := match b with
+  | .bareArray => .ofNat (words.idxOf "Array")
+  | .bareDict => .ofNat (words.idxOf "Dictionary")
+  | b => (builtinWords.lookup b).getD 0
+
+-- Each has a name of its own.
+#guard ((.bareArray :: .bareDict :: builtinWords.map (·.1)).map builtinName).Nodup
+#guard builtinWords.length + 2 = Builtin.packedColorArray.ctorIdx + 1
 
 /-- What a lookup counts as a hit. -/
 inductive Find where
