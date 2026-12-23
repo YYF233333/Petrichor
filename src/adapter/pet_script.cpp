@@ -434,13 +434,21 @@ PetScript::~PetScript() {
 	}
 }
 
+static Ref<PetScript> script_of(const exec::Image *p_image) {
+	std::lock_guard<std::mutex> lock(scripts_mutex);
+	const auto found = scripts.find(p_image);
+	return found == scripts.end() ? Ref<PetScript>() : Ref<PetScript>(found->second);
+}
+
+String PetScript::source_path(const exec::Image *p_image) {
+	const Ref<PetScript> script = script_of(p_image);
+	const String path = script.is_valid() ? script->get_path() : String();
+	// An artifact that is loaded by itself has its source's name.
+	return path.ends_with(".petk") ? path.trim_suffix("k") : path;
+}
+
 const PetInstance *PetScript::make(const exec::Image *p_image) {
-	Ref<PetScript> script;
-	{
-		std::lock_guard<std::mutex> lock(scripts_mutex);
-		const auto found = scripts.find(p_image);
-		script = found == scripts.end() ? Ref<PetScript>() : Ref<PetScript>(found->second);
-	}
+	const Ref<PetScript> script = script_of(p_image);
 	// The Variant holds a RefCounted object as long as this function runs.
 	const Variant made = script.is_valid() ? ClassDB::instantiate(script->base) : Variant();
 	Object *o = made;
@@ -547,9 +555,9 @@ String PetLoader::_get_resource_type(const String &p_path) const {
 	return extension == "pet" || extension == "petk" ? String(PetScript::get_class_static()) : String();
 }
 
-bool PetScript::take_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin) {
+bool PetScript::take_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin, const std::vector<uint8_t> &p_lines) {
 	exec::LoadError error;
-	image = exec::load(p_data, p_size, Runtime::get(), true, error);
+	image = exec::load(p_data, p_size, Runtime::get(), true, error, p_lines);
 	std::string why = error.detail;
 	if (!image || !read(why)) {
 		image = nullptr;
@@ -561,10 +569,10 @@ bool PetScript::take_artifact(const uint8_t *p_data, size_t p_size, const String
 	return true;
 }
 
-Ref<PetScript> PetScript::of_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin) {
+Ref<PetScript> PetScript::of_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin, const std::vector<uint8_t> &p_lines) {
 	Ref<PetScript> script;
 	script.instantiate();
-	return script->take_artifact(p_data, p_size, p_origin) ? script : Ref<PetScript>();
+	return script->take_artifact(p_data, p_size, p_origin, p_lines) ? script : Ref<PetScript>();
 }
 
 #ifdef TOOLS_ENABLED
@@ -679,7 +687,13 @@ Variant PetLoader::_load(const String &p_path, const String &p_original_path, bo
 	if (FileAccess::get_open_error() != OK) {
 		return FileAccess::get_open_error();
 	}
-	const Ref<PetScript> script = PetScript::of_artifact(bytes.ptr(), size_t(bytes.size()), p_original_path);
+	// The table of lines beside it (exec/lines.h).
+	std::vector<uint8_t> lines;
+	if (FileAccess::file_exists(path + ".lines")) {
+		const PackedByteArray table = FileAccess::get_file_as_bytes(path + ".lines");
+		lines.assign(table.ptr(), table.ptr() + table.size());
+	}
+	const Ref<PetScript> script = PetScript::of_artifact(bytes.ptr(), size_t(bytes.size()), p_original_path, lines);
 	return script.is_valid() ? Variant(script) : Variant(ERR_FILE_CORRUPT);
 }
 
