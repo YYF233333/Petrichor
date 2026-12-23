@@ -170,6 +170,32 @@ TEST_CASE("the methods of the engine that its API file does not tell in full") {
 	CHECK(method("Node", "_get").result == wire::View{ wire::View::Variant{} });
 }
 
+TEST_CASE("which methods change the container that they are called on") {
+	ProjectFiles project(FileBytes{}, nullptr);
+	const auto number = [&](const char *p_name) { return project.tables().names.intern(p_name).index(); };
+	const auto changes = [&](wire::Builtin p_type, const char *p_name) {
+		const auto found = std::get<0>(project.facts().parts().host->member({ wire::HostRef::Builtin{ p_type } }, number(p_name)));
+		const wire::HostMember::Method *of = found ? found->second.if_is<wire::HostMember::Method>() : nullptr;
+		REQUIRE(of);
+		return of->f.changes;
+	};
+	for (const char *name : { "set", "append", "push_back", "append_array", "insert", "remove_at", "resize", "fill", "clear", "sort", "reverse" }) {
+		CAPTURE(name);
+		CHECK(changes(wire::Builtin::PackedVector2Array, name));
+	}
+	for (const char *name : { "encode_u8", "encode_var", "bswap16" }) {
+		CAPTURE(name);
+		CHECK(changes(wire::Builtin::PackedByteArray, name));
+	}
+	for (const char *name : { "size", "get", "has", "slice", "duplicate", "to_byte_array" }) {
+		CAPTURE(name);
+		CHECK_FALSE(changes(wire::Builtin::PackedVector2Array, name));
+	}
+	CHECK(changes(wire::Builtin::BareArray, "clear"));
+	CHECK(changes(wire::Builtin::BareDict, "erase"));
+	CHECK_FALSE(changes(wire::Builtin::BareDict, "has"));
+}
+
 TEST_CASE("a script of another language has what the engine's class has, and more that nobody knows") {
 	FileBytes files = {
 		{ "actor.gd", "class_name Actor extends Node2D\n" },

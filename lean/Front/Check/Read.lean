@@ -24,7 +24,7 @@ open Types Out
 theorem _root_.Check.Slot.Le.value {x y : Slot} (k : Slot.Le x y) {a b : Got} {p : Made a} {q : Made b} {i j : Known Trace}
     (h : Got.Le a b) (g : ∀ t, i = .ok t → j = .ok t) :
     Slot.Le { x with got := a, made := p, trace := i } { y with got := b, made := q, trace := j } :=
-  ⟨h, k.worth, g, k.goal, k.thing, k.callee⟩
+  ⟨h, k.worth, g, k.path, k.goal, k.thing, k.callee⟩
 
 /-- With less known of one node, a state knows less. -/
 theorem _root_.Check.St.Le.less {s t : St} (l : St.Le s t) (n : UInt32) {x : Slot} (h : Slot.Le x (t.slot n)) :
@@ -32,7 +32,7 @@ theorem _root_.Check.St.Le.less {s t : St} (l : St.Le s t) (n : UInt32) {x : Slo
   (l.put n h).trans' {
     at_ := fun k a e => by
       cases k with
-      | type m | got m | worth m | trace m | goal m | thing m | callee m =>
+      | type m | got m | worth m | trace m | path m | goal m | thing m | callee m =>
         simp only [St.at_, St.slot_put] at e ⊢
         split at e
         · rename_i c; subst c; exact e
@@ -180,7 +180,7 @@ def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (own : Bool) : 
   match e.kind with
   | .var | .const =>
     let t ← typeAt d .value args
-    let trace : Trace := if e.kind == .const then { const := some d } else {}
+    let trace : Trace := { const := e.kind == .const }
     if e.kind == .const then if !(e.typed || e.init) then return none
     if !args.isEmpty then Check.unwritten "calls" (c.at_ n)
     let mine := (← around c.site.decl).contains p
@@ -231,7 +231,8 @@ before the dot. -/
 def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (own : Bool) : Judge St (Option Found) := do
   let host (x : Types.Origin) : Trace := { origin := x }
   match t with
-  | .local x => return some { type := ← look (.declared x), load := .local_ x, trace := ← look (.held x) }
+  -- What is known of its value beside the type, `Cx.see` says: that can be unknown by itself.
+  | .local x => return some { type := ← look (.declared x), load := .local_ x }
   | .decl d args => ofDecl c n d args (← isOwn t on own)
   | .host (.cls (.engine k)) x (.signal t) =>
     return some { type := t, load := .of (Builtin.Host.signal k x t.ty), trace := host { signal := .host } }
@@ -435,16 +436,16 @@ the dot; without one, a member is that of `self`. `own`: the name stands alone o
 `self`. `next`: the links behind it. Without one it has to be a value. `later`: it is read behind
 this. -/
 def step (c : Cx) (n : UInt32) (on : Option UInt32) (own : Bool) (next : List Link)
-    (later : {t : View} → Load t → Bool := fun _ => false) : Step :=
-  Step.maybe n on.toList (α := Load)
+    (later : Judge St Bool := pure false) : Step :=
+  Step.maybe n on.toList (α := fun t => Load t × Bool)
     (do
       let t ← look (.thing n)
       match ← valueOf c n t on own with
-      | some f => return some ⟨f.type, f.trace, f.load⟩
+      | some f => return some ⟨f.type, f.trace, f.load, ← later⟩
       | none => match ← asValue c n t next with
-        | some f => return some ⟨f.type, f.trace, f.load⟩
+        | some f => return some ⟨f.type, f.trace, f.load, false⟩
         | none => if next.isEmpty then nomatch ← noValue c n t else return none)
-    fun _ l xs vals => if later l then pure none else l.run c n (match on with | some _ => xs.head?.join | none => c.self) vals
+    fun _ (l, late) xs vals => if late then pure none else l.run c n (match on with | some _ => xs.head?.join | none => c.self) vals
 
 /-- What the name `x` alone stands for (§2.3). `called`: arguments stand behind it. -/
 def name (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Step :=
@@ -456,9 +457,10 @@ def name (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Step :=
     | none => bareIn c.here n x
 
 /-- What the member `x` of `base` stands for. `thing`: `base` is a name or a member itself, and
-can stand for a type. -/
+can stand for a type. Else it is a value, and the state says so: whether a static property stands behind
+its own class is asked of what `base` stands for (`isOwn`). -/
 def member (c : Cx) (n base : UInt32) (thing : Bool) (x : NameId) : Step :=
-  Step.means n do
+  (if thing then Step.stay else Step.means base (pure .value)).seq <| Step.means n do
     if thing then
       match ← look (.thing base) with
       | .type t =>

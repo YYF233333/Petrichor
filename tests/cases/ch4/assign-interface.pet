@@ -152,3 +152,48 @@ func add_some(s: HasPoints, p: Vector2?) -> int?:
 	add_to_plain.call(Vector2(1, 1))
 	add_to_plain.call(Vector2(2, 2))
 	print(len(plain.points))
+
+
+#> 4.3.2.3b: every method that changes the array changes the copy, which is set; one that only looks sets nothing
+#> needs Godot
+#> call changed_copies()
+#>   3
+#>   [(3, 0), (1, 0)]
+#>   [(1, 0), (3, 0)]
+#>   [(1, 0), (3, 0), (4, 0)]
+#>   [(0, 0), (0, 0), (0, 0)]
+#>   [(9, 0), (0, 0)]
+#>   2
+#>   0
+@reflect func changed_copies() -> void:
+	var line := Line2D.new()
+	line.points = PackedVector2Array([Vector2(1, 0), Vector2(2, 0), Vector2(3, 0)])
+	print(line.points.size())
+	line.points.remove_at(1)
+	line.points.reverse()
+	print(line.points)
+	line.points.sort()
+	print(line.points)
+	line.points.append_array(PackedVector2Array([Vector2(4, 0)]))
+	print(line.points)
+	line.points.fill(Vector2(0, 0))
+	print(line.points)
+	line.points.resize(2)
+	line.points.set(0, Vector2(9, 0))
+	print(line.points)
+	print(len(line.points))
+	line.points.clear()
+	print(line.points.size())
+	line.free()
+
+
+#> 4.3.2.3a: an array of the script's own is changed where it is by all of them, and never set
+#> needs Godot
+#> call changed_own()
+#>   get
+#>   0
+@reflect func changed_own() -> void:
+	var one := Plain.new()
+	var s: HasPoints = one
+	s.points.clear()
+	print(0)

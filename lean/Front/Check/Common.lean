@@ -233,6 +233,14 @@ def written (t : Ty) : List Entry :=
 
 /-! ## Indexing -/
 
+/-- How a read and a write behind it find the same item (§4.3.2 point 2). `find` makes a key one that says
+by itself which: a place counted from the start, or the key that a dictionary has. `read` and `write` take
+such a one as it is: a place that is negative still is one before the first item. -/
+structure Lock (r key value : Ty) where
+  find  : Form [r, key] key
+  read  : Form [r, key] value
+  write : Form [r, key, value] .void
+
 /-- `x[k]` on a value of the type `r`. -/
 structure Index (r : Ty) where
   key : Ty
@@ -240,6 +248,7 @@ structure Index (r : Ty) where
   read : Form [r, key] value
   /-- `x[k] = v`. None for a text, which nobody can change. -/
   write : Option (Form [r, key, value] .void)
+  lock : Option (Lock r key value) := none
 
 /-- A place counted from the end if it is negative. -/
 def place {Γ : List Ty} (i size : Form Γ int) : Form Γ int := of2 Library.indexFrom i size
@@ -261,52 +270,56 @@ def isPacked : Ty → Bool
   | .builtin b => b.elem?.isSome
   | _ => false
 
-/-- `a[i]`. Of an array of packed arrays a request gives the item (methods.txt, 4.4.4). -/
-def indexArray (t : Ty) : Index (.array t) where
-  key := int
-  value := t
-  read := of2 (if isPacked t then (Library.packed_item · t) else (Library.array_at · t)) (.arg 0)
-    (place (.arg 1) (of1 (Library.array_size · t) (.arg 0)))
-  write := some (of3 (Library.array_at_write · t) (.arg 0) (place (.arg 1) (of1 (Library.array_size · t) (.arg 0))) (.arg 2))
+/-- The index of a container `r` whose places are counted. `find` counts one from the start, `item` and `put`
+take such a one. -/
+def counted {r value : Ty} (size : {Γ : List Ty} → Form Γ r → Form Γ int)
+    (item : Form [r, int] int → Form [r, int] value) (put : Form [r, int, value] int → Form [r, int, value] .void) : Index r :=
+  let find : Form [r, int] int := place (.arg 1) (size (.arg 0))
+  { key := int, value, read := item find, write := some (put (place (.arg 1) (size (.arg 0))))
+    lock := some { find, read := item (.arg 1), write := put (.arg 1) } }
 
-def indexPacked (b e : Builtin) : Index (.builtin b) where
-  key := int
-  value := .builtin e
-  read := of2 (Library.packed_at · (.builtin b) (.builtin e)) (.arg 0)
-    (place (.arg 1) (of1 (Library.packed_size · (.builtin b)) (.arg 0)))
-  write := some (of3 (Library.packed_at_write · (.builtin b) (.builtin e)) (.arg 0)
-    (place (.arg 1) (of1 (Library.packed_size · (.builtin b)) (.arg 0))) (narrowed b e (.arg 2)))
+/-- `a[i]`. Of an array of packed arrays a request gives the item (methods.txt, 4.4.4). -/
+def indexArray (t : Ty) : Index (.array t) :=
+  counted (of1 (Library.array_size · t))
+    (of2 (if isPacked t then (Library.packed_item · t) else (Library.array_at · t)) (.arg 0) ·)
+    (of3 (Library.array_at_write · t) (.arg 0) · (.arg 2))
+
+def indexPacked (b e : Builtin) : Index (.builtin b) :=
+  counted (of1 (Library.packed_size · (.builtin b))) (of2 (Library.packed_at · (.builtin b) (.builtin e)) (.arg 0) ·)
+    (of3 (Library.packed_at_write · (.builtin b) (.builtin e)) (.arg 0) · (narrowed b e (.arg 2)))
+
+/-- That of a bare `Array`. The label that the engine's array may have decides what the value is stored as. -/
+def indexBare : Index (.builtin .bareArray) :=
+  counted (fun x => of1 (Library.array_size · .variant) (of1 asArray x)) (of2 (Library.array_at · .variant) (of1 asArray (.arg 0)) ·)
+    (of3 (Library.array_at_write · .variant) (of1 asArray (.arg 0)) ·
+      (of2 (Library.array_admit · .variant) (of1 asArray (.arg 0)) (.arg 2)))
 
 /-- `x[k]`, where the language says what it is. The engine's other values have theirs in the
 view. -/
 def index : (r : Ty) → Option (Index r)
   | .array t => some (indexArray t)
-  | .dict k v => some { key := k, value := v, read := of2 (Library.dict_at · k v) (.arg 0) (.arg 1)
-                        write := some (of3 (Library.dict_set · k v) (.arg 0) (.arg 1) (.arg 2)) }
+  | .dict k v =>
+    let item : Form [.dict k v, k] v := of2 (Library.dict_at · k v) (.arg 0) (.arg 1)
+    let put : Form [.dict k v, k, v] .void := of3 (Library.dict_set · k v) (.arg 0) (.arg 1) (.arg 2)
+    some { key := k, value := v, read := item, write := some put
+           lock := some { find := of2 (Library.dict_lock · k v) (.arg 0) (.arg 1), read := item, write := put } }
   | .builtin .string => some { key := int, value := string, read := of2 Library.text_at (.arg 0) (.arg 1), write := none }
   | .builtin .bareDict => some {
       key := .variant, value := .variant
       read := .case (of2 Library.dict_raw_get (.arg 0) (.arg 1)) (fun _ => .option) (.raise "KeyMissing" (.cons (.arg 2) .nil))
       write := some (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) }
-  | .builtin .bareArray => some {
-      key := int, value := .variant
-      read := of2 (Library.array_at · .variant) (of1 asArray (.arg 0)) (place (.arg 1) (of1 (Library.array_size · .variant) (of1 asArray (.arg 0))))
-      -- The label that the engine's array may have decides what the value is stored as.
-      write := some (of3 (Library.array_at_write · .variant) (of1 asArray (.arg 0))
-        (place (.arg 1) (of1 (Library.array_size · .variant) (of1 asArray (.arg 0))))
-        (of2 (Library.array_admit · .variant) (of1 asArray (.arg 0)) (.arg 2))) }
+  | .builtin .bareArray => some indexBare
   | .builtin b => b.elem?.map (indexPacked b)
   | _ => none
 
 /-! ## Methods by hand -/
 
 /-- A method of `self` that has no type variables. -/
-def onSelf (self : Ty) (params : List Ty) (result : Ty) (f : Form (self :: params) result) (changes : Bool := false) : Entry where
+def onSelf (self : Ty) (params : List Ty) (result : Ty) (f : Form (self :: params) result) : Entry where
   receiver := fun _ => [self]
   params := fun _ => params
   least := params.length
   result := fun _ => result
-  changes := changes
   form := fun _ given =>
     if h : given = params.length then
       have same : [self] ++ spread false params given = self :: params := by simp [spread, h]
@@ -315,7 +328,7 @@ def onSelf (self : Ty) (params : List Ty) (result : Ty) (f : Form (self :: param
 
 /-- `x.set(i, v)`, which is `x[i] = v`. -/
 def setAt {r : Ty} (x : Index r) : List Entry :=
-  (x.write.map fun w => onSelf r [x.key, x.value] .void w true).toList
+  (x.write.map fun w => onSelf r [x.key, x.value] .void w).toList
 
 /-- `p.slice(begin, end)` of a packed array (§4.4.4). A negative end counts from the size, and
 both are brought into `[0, n]`. The engine reports an error where the first is behind the
@@ -385,13 +398,13 @@ def byKey (n : NameId) : List Entry :=
       (.case (of2 Library.dict_raw_get (.arg 0) (.arg 1)) (fun _ => .option) (.cons (.arg 2) (.cons (.arg 3) .nil)))]
   | Front.Word.has => [onSelf D [.variant] bool (of2 Library.dict_raw_has (.arg 0) (.arg 1))]
   | Front.Word.has_all => [onSelf D [.builtin .bareArray] bool (of2 (request · `Dictionary.has_all [] [0, 1]) (.arg 0) (.arg 1))]
-  | Front.Word.erase => [onSelf D [.variant] bool (of2 Library.dict_raw_erase (.arg 0) (.arg 1)) true]
+  | Front.Word.erase => [onSelf D [.variant] bool (of2 Library.dict_raw_erase (.arg 0) (.arg 1))]
   | Front.Word.set =>
-    [onSelf D [.variant, .variant] bool (.seq (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) (.bool true)) true]
+    [onSelf D [.variant, .variant] bool (.seq (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) (.bool true))]
   -- The default of a `Variant` is `NIL` (§2.2).
   | Front.Word.get_or_add =>
-    [onSelf D [.variant, .variant] .variant orElse true,
-     onSelf D [.variant] .variant (.on (.cons (.arg 0) (.cons (.arg 1) (.cons null .nil))) orElse) true]
+    [onSelf D [.variant, .variant] .variant orElse,
+     onSelf D [.variant] .variant (.on (.cons (.arg 0) (.cons (.arg 1) (.cons null .nil))) orElse)]
   | _ => []
 
 /-- Methods of containers that the script cannot read. -/

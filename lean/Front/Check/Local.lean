@@ -262,16 +262,16 @@ def alone (loc : CoreK.Loc) (m : Step) : Step where
     ((m.run v start.2).emit fun w => ((), w.done start.1 loc)).2
   keeps h l := (m.keeps h (l.emit _ _)).emit _ _
 
-/-- What a value is known to be when a local has it. That it was read from somewhere, or is part of a
-constant, says nothing of the local (§3.5.5 point 1), and of a value that has an error nothing is known. -/
+/-- What a value is known to be when a local has it. That it is part of a constant, says nothing of the
+local (§3.5.5 point 1), and of a value that has an error nothing is known. -/
 def heldOf (s : St) (n : UInt32) : Known Trace :=
   match (s.slot n).got with
   | .no r => .error r
-  | _ => (s.slot n).trace.map ({ · with path := none, const := none })
+  | _ => (s.slot n).trace.map ({ · with const := false })
 
 theorem heldOf_mono {s t : St} (l : St.Le s t) (n : UInt32) (x : Trace) (h : heldOf s n = .ok x) : heldOf t n = .ok x := by
   have lt := (l.slot n).got
-  have known (h : (s.slot n).trace.map ({ · with path := none, const := none }) = .ok x) : (t.slot n).trace.map ({ · with path := none, const := none }) = .ok x := by
+  have known (h : (s.slot n).trace.map ({ · with const := false }) = .ok x) : (t.slot n).trace.map ({ · with const := false }) = .ok x := by
     cases e : (s.slot n).trace with
     | error r => simp [e, Except.map] at h
     | ok y => rw [(l.slot n).trace y e]; rw [e] at h; exact h
