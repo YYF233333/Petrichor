@@ -597,8 +597,10 @@ fixtures = env.Command(
 env.SideEffect(lake_runs, fixtures)
 sys.path.insert(0, Dir("tests/exec").abspath)
 import float_rows
+import int_rows
 
 env.Command(exec_gen_dir + "float_rows.gen.inc", File("tests/exec/float_rows.py"), Action(lambda target, source, env: float_rows.generate(str(target[0])), "Working out floats by exact arithmetic"))
+env.Command(exec_gen_dir + "int_rows.gen.inc", File("tests/exec/int_rows.py"), Action(lambda target, source, env: int_rows.generate(str(target[0])), "Working out ints by exact arithmetic"))
 
 Help(
     """

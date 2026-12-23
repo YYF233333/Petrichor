@@ -53,26 +53,9 @@ def single (f : Float32) : V := flt f.toFloat
 def narrow (n : Int64) : V := .int n.toInt32.toInt64
 def fits (x : Float) : Bool := -9223372036854775808.0 ≤ x && x < 9223372036854775808.0
 
-def power (a b : Int64) : Answer :=
-  if b < 0 then
-    if a == 0 then .error (.fails "IntPowNegative")
-    else give (.int (if a == 1 || a == -1 then if b % 2 == 0 then 1 else a else 0))
-  else give (.int (loop 63 a b 1))
-where
-  loop : Nat → Int64 → Int64 → Int64 → Int64
-    | 0, _, _, acc => acc
-    | n + 1, x, e, acc =>
-      if e == 0 then acc else loop n (x * x) (e >>> 1) (if e &&& 1 == 0 then acc else acc * x)
-
-def posmod (a b : Int64) : Int64 :=
-  let x := Ops.modInt a b
-  if x != 0 && decide (x < 0) != decide (b < 0) then x + b else x
-
-def division (f : Int64 → Int64 → Int64) (a b : Int64) : Answer :=
-  if Ops.divisorOk b then give (.int (f a b)) else .error (.fails "IntDivByZero")
-
-def shiftOk (b : Int64) : Bool := 0 ≤ b && b < 64
-def indexFrom (i n : Int64) : Int64 := if i < 0 then n + i else i
+/-- A row with a precondition. -/
+def checked (ok : Bool) (kind : String) (v : Int64) : Answer :=
+  if ok then give (.int v) else .error (.fails kind)
 
 /-- Unordered is distinct from greater. A NaN stops lexicographic comparison. -/
 inductive Order where
@@ -104,39 +87,39 @@ def ints (name : Lean.Name) (a b : Int64) : Answer :=
   | `addInt => give (.int (Ops.addInt a b))
   | `subInt => give (.int (Ops.subInt a b))
   | `mulInt => give (.int (Ops.mulInt a b))
-  | `divInt => division Ops.divInt a b
-  | `modInt => division Ops.modInt a b
-  | `posmodInt => division posmod a b
-  | `powInt => power a b
-  | `powOk => give (.bool (a != 0 || b ≥ 0))
+  | `divInt => checked (Ops.divisorOk b) "IntDivByZero" (Ops.divInt a b)
+  | `modInt => checked (Ops.divisorOk b) "IntDivByZero" (Ops.modInt a b)
+  | `posmodInt => checked (Ops.divisorOk b) "IntDivByZero" (Ops.posmodInt a b)
+  | `powInt => checked (Ops.powOk a b) "IntPowNegative" (Ops.powInt a b)
+  | `powOk => give (.bool (Ops.powOk a b))
   | `eqInt => give (.bool (Ops.eqInt a b))
   | `ltInt => give (.bool (Ops.ltInt a b))
   | `leInt => give (.bool (Ops.leInt a b))
-  | `bitAnd => give (.int (a &&& b))
-  | `bitOr => give (.int (a ||| b))
-  | `bitXor => give (.int (a ^^^ b))
-  | `shiftLeft | `shiftRight =>
-    if shiftOk b then give (.int (if name == `shiftLeft then a <<< b else a >>> b)) else .error (.fails "ShiftRange")
-  | `indexFrom => give (.int (indexFrom a b))
-  | `inRange => give (.bool (0 ≤ a && a < b))
-  | `insertOk => give (.bool (0 ≤ a && a ≤ b))
+  | `bitAnd => give (.int (Ops.bitAnd a b))
+  | `bitOr => give (.int (Ops.bitOr a b))
+  | `bitXor => give (.int (Ops.bitXor a b))
+  | `shiftLeft => checked (Ops.shiftOk b) "ShiftRange" (Ops.shiftLeft a b)
+  | `shiftRight => checked (Ops.shiftOk b) "ShiftRange" (Ops.shiftRight a b)
+  | `indexFrom => give (.int (Ops.indexFrom a b))
+  | `inRange => give (.bool (Ops.inRange a b))
+  | `insertOk => give (.bool (Ops.insertOk a b))
   | _ => .error .later
 
 def scalars (name : Lean.Name) : Values → Answer
   | [.int a, .int b] => ints name a b
   | [.int a] => match name with
     | `negInt => give (.int (Ops.negInt a))
-    | `bitNot => give (.int (~~~a))
+    | `bitNot => give (.int (Ops.bitNot a))
     | `floatOfInt => give (flt a.toFloat)
-    | `wrapInt32 => give (narrow a)
-    | `wrapUint8 => give (.int (a.toUInt64 &&& 255).toInt64)
-    | `shiftOk => give (.bool (shiftOk a))
+    | `wrapInt32 => give (.int (Ops.wrapInt32 a))
+    | `wrapUint8 => give (.int (Ops.wrapUint8 a))
+    | `shiftOk => give (.bool (Ops.shiftOk a))
     | `divisorOk => give (.bool (Ops.divisorOk a))
     | `depthOk => give (.bool (Ops.depthOk a))
     | _ => .error .later
   | [.int a, .int b, .int c] => match name with
-    | `fitsInt => give (.bool (b ≤ a && a ≤ c))
-    | `rangeHas => give (.bool (if c < 0 then a > b else a < b))
+    | `fitsInt => give (.bool (Ops.fitsInt a b c))
+    | `rangeHas => give (.bool (Ops.rangeHas a b c))
     | _ => .error .later
   | [.bool a] => give (.bool (Ops.notBool a))
   | [.bool a, .bool b] => give (.bool (Ops.eqBool a b))

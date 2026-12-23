@@ -75,9 +75,14 @@ def rows : List Row :=
   prims.map (fun p => { name := p.name, args := p.args, run := apply p.args p.res p.eval }) ++
   checks.map (fun c => { name := c.name, args := c.args, run := apply c.args .bool c.eval })
 
-def inputs : List Ty → List (List Val)
+def product : List (List Val) → List (List Val)
   | [] => [[]]
-  | a :: as => a.values.flatMap fun v => (inputs as).map (v :: ·)
+  | vs :: rest => vs.flatMap fun v => (product rest).map (v :: ·)
+
+/-- Every value of one operand, or of two with each other. Three operands are
+ints, of which these few are below, equal to and above each other. -/
+def inputs (as : List Ty) : List (List Val) :=
+  product <| as.map fun a => if as.length < 3 then a.values else [0, 1, -1, 2147483647, .minValue, .maxValue].map .int
 
 end Ops
 
