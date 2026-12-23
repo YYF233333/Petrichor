@@ -2,25 +2,26 @@ import Front.InputDecode
 import Front.Transcript
 import Front.Text
 import Front.Check.Sample
-import Front.Check.Initial
-import Slice
+import Front.Check.Project
 
 /-!
-The slice of `Slice.lean` on the bodies of real projects.
+The checker on the bodies of real projects.
 
     cd lean && lake exe front-real [--errors] <transcript> ...
 
 A transcript is what C++ answers about a project, and the folder beside it has the trees of
 its files (lean/FrontCheck.lean). First every header is worked out, each once and when it is
 first asked for, with the types that are not written among them. Then each body goes through
-the slice, twenty times, and the least time counts. For each project:
+the checker, twenty times, and the least time counts. For each project:
 
 - the headers: how many answers, and the time for all of them;
 - the bodies: their nodes, and what the checker found out of them. A node is known if it has a
   type, or stands for a type or a function; of the statements no node counts. The rest is
   what no part does yet, and all that has no type for that reason;
 - the nanoseconds a node of all nodes, known or not;
-- the errors, and apart from them the places where a part is missing (`--detail` says which).
+- the errors, and apart from them the places where a part is missing (`--detail` says which);
+- how many functions the checker has done whole, so with no part missing, and how many each part
+  is still missing in.
 
 Facts come through the bytes of Front.Wire, as from C++ but without the call; with
 `--facts-ready` each is decoded once and remembered, to show what the bytes cost.
@@ -45,49 +46,12 @@ deriving instance Hashable for Front.Item
     ref.modify (·.insert q ⟨q, a⟩)
     return a
 
-/-- The names of Core-E, by the project's own. The text is only put together for a new row. -/
-def namesOf (v : DeclView) : Names where
-  host
-    | .engine n => v.fact (.text n)
-    | .script d => s!"script.{d.file}.{d.path}"
-  decl d := s!"script.{d.file}.{d.path}"
-  enum d := s!"script.{d.file}.{d.path}"
-  param p := s!"X{p.idx}"
-  builtin := Sample.builtinName
-  field n := v.fact (.text n)
-  own what d := s!"{what}.script.{d.file}.{d.path}"
-  weight := weight 64
-  parts _ := []
-  conversionError := .void
-where
-  counted : Nat → ClassRef → Bool
-    | 0, _ => false
-    | k + 1, c =>
-      match v.hier.cls? c with
-      | some e => c == .engine (v.fact (.name "RefCounted")) || (match e.base with | some b => counted k b.cls | none => false)
-      | none => false
-  weight : Nat → Ty → Emit.Weight
-    | _, .cls c _ => if counted 64 c then { owns := true, object := true, seen := true } else {}
-    | _, .packedScene _ => { owns := true, object := true, seen := true }
-    | k + 1, .option t => weight k t
-    | _, t => Sample.weight t
+def namesOf (v : DeclView) : Names := Check.Project.names v
 
 structure Body where
   id    : BodyId
   tree  : id.role.Tree
   nodes : Nat
-
-/-- The context of the code of `d`, with its own class as `self`. -/
-def contextOf (v : DeclView) (N : Names) (d : DeclId) (piece : Piece) : Cx :=
-  let cls := (v.around d).find? fun x => (v.decl? x).any (·.kind == .cls)
-  let isStatic := (v.decl? d).any (·.static)
-  let view : View := match cls with | some k => .cls (.script k) [] | none => .void
-  { N, here := here v { piece, decl := d, self := !isStatic && cls.isSome }, decl := "body", view }
-
-def withSelf (c : Cx) : W Cx := do
-  let i ← c.N.id c.view.ty
-  let x ← modifyGet (·.fresh "self" i)
-  return { c with self := some ⟨c.view.ty, .ofVar _ x i⟩ }
 
 /-- The kinds of questions, for counting. -/
 def kindOf : Question → String
@@ -171,28 +135,7 @@ unsafe def load (t : Transcript) (files : Array FileInput) (ready : Bool) : IO P
 
 /-- One body, from the writer that its file has come to. -/
 def runBody (v : DeclView) (N : Names) (b : Body) (code : Emit.Writer) : St :=
-  let c := contextOf v N b.id.owner (.body b.id)
-  let (c, code) := withSelf c { code with frames := [], holes := #[], vars := #[], types := #[], labels := #[], spent := {} }
-  let s : St := { code }
-  let params (s : St) : St := match v.decl? b.id.owner with
-    | none => s
-    | some e => e.params.zipIdx.foldl (init := s) fun s (p, i) => match p.name with
-      | none => s
-      | some x => match v.item (.type b.id.owner (.param i)) with
-        | some t =>
-          let (y, s) := s.emit fun w => let (i, w) := c.N.id t.ty w; let (y, w) := w.fresh "p" i; (Val.ofVar t.ty y i, w)
-          s.named x 0 .param (.ok t) (some ⟨t.ty, y⟩)
-        | none => s.named x 0 .param (.error (.syntax later)) none
-  match b.id, b.tree with
-  | ⟨_, .func⟩, t | ⟨_, .getter⟩, t => suite c v t (params s)
-  | ⟨_, .setter⟩, (_, t) => suite c v t s
-  -- What is wrong with the value of a constant, or of what takes its type from it, its item has
-  -- said already.
-  | ⟨d, .init⟩, e =>
-    let s := (Walk.expr c e).run v s
-    if (v.decl? d).any fun k => k.kind matches .const | .case || !k.typed then { s with reports := [] } else s
-  | ⟨_, .default _⟩, e => (Walk.expr c e).run v s
-  | ⟨_, .annotation _⟩, _ => s
+  Check.runBody v N b.id b.tree { tables := code.tables, builtins := code.builtins, numbers := code.numbers }
 
 /-- The part that is missing, if the report says that. -/
 def missingPart (d : Diag) : Option String :=
@@ -236,10 +179,10 @@ def knownIn (s : St) : Nat :=
 
 /-- What is done for each body whatever is in it. -/
 @[noinline] def runEmpty (v : DeclView) (N : Names) (files : Array (Array Body)) : Nat :=
-  files.foldl (init := 0) fun k f => (f.foldl (init := (k, ({} : Emit.Writer))) fun (k, w) b =>
-    let c := contextOf v N b.id.owner (.body b.id)
-    let (c, code) := withSelf c { w with frames := [], holes := #[], vars := #[], types := #[], labels := #[], spent := {} }
-    (k + code.vars.size + (if c.self.isSome then 1 else 0), code)).1
+  files.foldl (init := 0) fun k f => f.foldl (init := k) fun k b =>
+    let c := Cx.of v N (.body b.id) b.id.owner []
+    let (c, code) := c.withSelf {}
+    k + code.vars.size + (if c.self.isSome then 1 else 0)
 
 @[noinline] def runFiles (v : DeclView) (N : Names) (files : Array (Array Body)) : Nat × Nat × List Diag :=
   files.foldl (init := (0, 0, [])) fun (k, size, ds) f =>
@@ -336,6 +279,21 @@ unsafe def main (args : List String) : IO UInt32 := do
     let copies := p.bodies.foldl (fun k f => f.foldl (fun k b => k + copiesIn (runBody p.view (namesOf p.view) b {})) k) 0
     let (gaps, faults) := (found.2.2 ++ (← p.said.get)).partition fun d => (missingPart d).isSome
     IO.println s!"            {least / 1000000} ms for all; one body: {mt / 1000} µs the median ({mn} nodes), {st / 1000} µs the slowest ({sn} nodes); {100 * questions / nodes} questions for 100 nodes; {100 * copies / nodes} copies for 100 nodes; {gaps.length} places without their part"
+    -- Whole functions, as the checker has them today.
+    let mut whole := 0
+    let mut functions := 0
+    let mut without : Std.HashMap String (Nat × Nat) := {}
+    for f in p.bodies do for b in f do
+      if b.id.role matches .func | .getter | .setter then
+        functions := functions + 1
+        let s := runBody p.view (namesOf p.view) b {}
+        let missing := (s.reports.filterMap missingPart).eraseDups
+        if missing.isEmpty then whole := whole + 1
+        -- How many it is missing in, and in how many of them alone.
+        for m in missing do
+          let (k, only) := without.getD m (0, 0)
+          without := without.insert m (k + 1, if missing.length == 1 then only + 1 else only)
+    IO.println s!"            {whole} of {functions} functions have no gap. In how many a part is missing, and it alone: {", ".intercalate ((without.toArray.qsort fun a b => a.2.1 > b.2.1).toList.map fun (m, k, only) => s!"{m} {k} ({only})")}"
     if args.contains "--detail" then
       let mut why : Std.HashMap Nat Nat := {}
       for f in p.bodies do for b in f do

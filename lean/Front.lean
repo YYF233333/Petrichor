@@ -51,6 +51,9 @@ import Front.Check.Goal
 import Front.Check.Cx
 import Front.Check.Local
 import Front.Check.Meet
+import Front.Check.Test
+import Front.Check.Flow
+import Front.Check.Written
 import Front.Check.Engine
 import Front.Check.ByName
 import Front.Check.Read
@@ -65,6 +68,8 @@ import Front.Check.Constant
 import Front.Check.Call
 import Front.Check.Walk
 import Front.Check.Initial
+import Front.Check.Body
+import Front.Check.Project
 import Front.Check.Entry
 import Front.Check.Lookup
 import Front.Check.Host

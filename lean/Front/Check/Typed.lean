@@ -462,13 +462,6 @@ def Val.cases {s t : Ty} (N : Names) {tags : List (String × List Ty)} (_ : Spli
   let r ← (fun w => w.branch e as (if t = .void then none else some i) : W (Option Emit.Val))
   return ⟨r.getD { atom := .lit .none, type := 0 }⟩
 
-/-- `yes` or `no`, two blocks that are written already. -/
-def Val.choose {t : Ty} (c : Val (.builtin .bool)) (N : Names) (yes no : Block t) (loc : Loc) : W (Val t) := do
-  let i ← N.id t
-  let e ← c.subject N loc
-  let r ← (fun w => w.branch e [("false", [], no.code), ("true", [], yes.code)] (if t = .void then none else some i) : W (Option Emit.Val))
-  return ⟨r.getD { atom := .lit .none, type := 0 }⟩
-
 /-! ## Ways out -/
 
 /-- A label of a `join` without parameters. -/

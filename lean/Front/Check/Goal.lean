@@ -365,13 +365,10 @@ def Build.run (N : Names) (loc : UInt32 → Loc) : {s : Shape} → {t : Ty} → 
   | s, _, .then_ b h, p => do h.run N (loc s.at_) (← b.run N loc p)
   | .cond n _ _, _, .cond b d, .cond c x p y q spot => spot.fill do
     let start := (← get).epoch
-    let yes ← x.finish (b.run N loc p) (loc n)
-    let after := (← get).epoch
-    let no ← y.finish (d.run N loc q) (loc n)
-    let later := (← get).epoch
-    modify ({ · with epoch := start })
-    if after ≠ x.epoch || later ≠ y.epoch || x.epoch ≠ start || y.epoch ≠ start then modify (·.ends)
-    c.choose N yes no (loc n)
+    let v ← c.run N x y (b.run N loc p) (d.run N loc q) (loc n)
+    -- More can have run in the arms, and nothing lent outlasts that.
+    if (← get).epoch ≠ start || x.epoch ≠ start || y.epoch ≠ start then modify (·.ends)
+    return v
 where
   dict (N : Names) (loc : Loc) : {t k v : Ty} → DictFor t k v → List (Val k) → List (Val v) → W (Val t)
     | _, k, v, .dict, ks, vs => filled N loc k v ks vs
