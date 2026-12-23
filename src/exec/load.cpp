@@ -1,4 +1,5 @@
 #include "exec/code.h"
+#include "exec/lines.h"
 #include "exec/print.h"
 #include "ops/prims.gen.h"
 
@@ -76,8 +77,11 @@ public:
 	const Program &p;
 	std::vector<Layout> layouts;
 	std::unordered_map<std::string, uint64_t> site_index;
+	std::map<std::pair<Lit::Kind, Str>, Slot> texts;
 	std::vector<bool> storage_used, request_used;
 	std::unordered_map<std::string, uint32_t> storage_index, prim_index; // By row_key.
+
+	Lines lines;
 
 	Loader(Image &p_image, Host &p_host, LoadError &r_error) :
 			image(p_image), host(p_host), error(r_error), p(p_image.source.program) {}
@@ -627,12 +631,24 @@ public:
 				auto [it, added] = site_index.try_emplace(text, image.sites.size());
 				if (added) {
 					image.sites.push_back(text);
+					image.site_lines.push_back(lines.line(image.source, lit.as<Lit::Loc>().l));
+				}
+				value = it->second;
+				break;
+			}
+			case Lit::STR:
+			case Lit::NAME:
+			case Lit::PATH: {
+				const Str text = lit.kind() == Lit::STR ? lit.as<Lit::Str>().text : (lit.kind() == Lit::NAME ? lit.as<Lit::Name>().text : lit.as<Lit::Path>().text);
+				auto [it, added] = texts.try_emplace({ lit.kind(), text }, 0);
+				if (added && !host.make_text(lit.kind(), s(text), image.texts.emplace_back(), it->second)) {
+					return fail(LoadError::UNSUPPORTED, s(e.name) + ": the host has no value for a text literal");
 				}
 				value = it->second;
 				break;
 			}
 			default:
-				return fail(LoadError::UNSUPPORTED, s(e.name) + ": a literal of a kind the executor has no form for");
+				return fail(LoadError::MALFORMED, s(e.name) + ": a literal that fits no type");
 		}
 		r_slot = literal(p_entry, value);
 		r_width = 1;
@@ -1518,7 +1534,7 @@ int32_t Image::find_entry(const std::string &p_name) const {
 	return -1;
 }
 
-std::shared_ptr<const Image> load(const uint8_t *p_data, size_t p_size, Host &p_host, bool p_require_admission, LoadError &r_error) {
+std::shared_ptr<const Image> load(const uint8_t *p_data, size_t p_size, Host &p_host, bool p_require_admission, LoadError &r_error, const std::vector<uint8_t> &p_lines) {
 	std::shared_ptr<Image> image = std::make_shared<Image>();
 	std::string why;
 	if (!k::decode(p_data, p_size, image->source, why)) {
@@ -1530,10 +1546,9 @@ std::shared_ptr<const Image> load(const uint8_t *p_data, size_t p_size, Host &p_
 		r_error = { LoadError::NOT_ADMITTED, "no checker of this build admitted the program" };
 		return nullptr;
 	}
-	if (!Loader(*image, p_host, r_error).run()) {
-		return nullptr;
-	}
-	return image;
+	Loader loader(*image, p_host, r_error);
+	loader.lines.read(p_lines.data(), p_lines.size(), h.body_hash); // Without it an error has no line.
+	return loader.run() ? image : nullptr;
 }
 
 } // namespace petrichor::exec

@@ -406,9 +406,10 @@ def keepRead : (n : Nat) → Writer → Writer
     if l.epoch < w.epoch || l.var < w.begun then w
     else keepRead n (if !l.copied && (w.tables.weight l.type).seen then w.lock n else w)
 
-/-- Something else has run, or a slot was written. If that can let go of what a slot had (`frees`), what
-the statement has read before keeps it: it is a temporary, and goes at the end of the statement
-(§4.3.1 point 1). For a text or a container of numbers nobody could tell, and nothing is copied. -/
+/-- Something else has run, or a slot was written. Whoever runs can let go of what a slot had (`frees`).
+What the statement has read before keeps it then: that is a temporary, and goes at the end of the
+statement (§4.3.1 point 1). For a text or a container of numbers nobody could tell, and nothing is
+copied. A write gives the statement what stood in the slot, which keeps it just as well. -/
 def ends (frees : Bool := true) : Writer :=
   let w := if frees then w.keepRead w.loans.size else w
   { w with epoch := w.epochs + 1, epochs := w.epochs + 1 }

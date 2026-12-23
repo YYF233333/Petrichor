@@ -1,0 +1,105 @@
+# The rows of src/ops/library.e that have no function in src/library, for gen_rows.py.
+# A line: the row's name, then where it is answered, or what it waits for.
+
+ELSEWHERE:
+# Numbers are written once, in Lean, and run as the C that Lean emits.
+bitNot lean/Ops
+bitAnd lean/Ops
+bitOr lean/Ops
+bitXor lean/Ops
+shiftLeft lean/Ops
+shiftRight lean/Ops
+powInt lean/Ops
+addFloat lean/Ops
+subFloat lean/Ops
+mulFloat lean/Ops
+divFloat lean/Ops
+powFloat lean/Ops
+negFloat lean/Ops
+eqFloat lean/Ops
+ltFloat lean/Ops
+eqIntFloat lean/Ops
+ltIntFloat lean/Ops
+ltFloatInt lean/Ops
+leFloat lean/Ops
+leIntFloat lean/Ops
+leFloatInt lean/Ops
+posmodInt lean/Ops
+snapFloat lean/Ops
+floatOfInt lean/Ops
+intOfFloat lean/Ops
+float32 lean/Ops
+wrapInt32 lean/Ops
+wrapUint8 lean/Ops
+fitsInt lean/Ops
+indexFrom lean/Ops
+rangeHas lean/Ops
+insertOk lean/Ops
+enum.int lean/Ops
+# What belongs to a script's class, to a task or to the running program.
+rt.binding_live.script.C src/adapter
+rt.not_placeholder.script.C src/adapter
+rt.object_alive src/adapter
+rt.task_plan src/adapter
+rt.depth src/adapter
+rt.shares.script.C.self.p.get src/adapter
+member.script.C.s src/adapter
+leaf.script.C.s.x src/adapter
+static.script.C.s src/adapter
+static.script.G.s src/adapter
+static.script.C.k src/adapter
+rt.fail.K src/adapter
+rt.fail_with.K src/adapter
+engine.call.Class.method src/adapter
+autoload.Name src/adapter
+engine.singleton.Name src/adapter
+task.start.script.C.func.f src/adapter
+task.wait src/adapter
+task.detach src/adapter
+object.new src/adapter
+
+LATER:
+value.native_option
+value.decode
+array.of
+array.rest
+array.filtered
+packed.from_array
+func.new.script.C.func.f
+func.static.script.C.func.f
+func.method.script.C.self.m
+func.method.engine.Class.m
+func.to_callable
+func.from_callable
+signal.of.script.C.signal.s
+signal.engine.Class.s
+signal.connect
+signal.connect_async
+signal.disconnect_async
+signal.connected_async
+signal.disconnect
+signal.connected
+signal.emit
+signal.wait
+signal.wait_raw
+signal.to_raw
+signal.from_raw
+task.cancel
+task.settled
+task.of
+task.delay
+task.all
+task.any
+rt.ensure_class
+engine.new.Node
+engine.try.Class.method
+engine.free
+resource.preloaded
+resource.load
+scene.instantiate
+scene.pack
+variant.accept
+rt.print_debug
+rt.print_stack
+rt.stack
+rt.break

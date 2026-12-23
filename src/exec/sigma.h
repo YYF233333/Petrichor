@@ -25,6 +25,9 @@ public:
 	virtual std::optional<std::string> signal_payload(std::string_view p_class_dot_signal) const = 0;
 	// Whether the engine's class `p_class` derives from `p_base`.
 	virtual bool derives(std::string_view p_class, std::string_view p_base) const = 0;
+	// Whether the host has the row `p_name` from another table than ops.txt,
+	// and compares its line when it binds it.
+	virtual bool binds(const std::string &p_name) const { return false; }
 };
 
 // Whether the program's Σ is the run time's, src/ops/ops.txt: each storage

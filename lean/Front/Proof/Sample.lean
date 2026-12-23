@@ -1,4 +1,4 @@
-import Front.Sample
+import Front.Proof.SampleNames
 import Front.Proof.Hier
 import Front.Proof.Facts
 
@@ -26,72 +26,6 @@ theorem decl_mem {m : DeclId} {e : Decl} (h : legal.decl? m = some e) : (m, e) �
 
 theorem decl_of_mem {m : DeclId} {e : Decl} (h : (m, e) ∈ shared) : legal.decl? m = some e :=
   (by decide +kernel : ∀ p ∈ shared, shared.lookup p.1 = some p.2) (m, e) h
-
-/-! ## Names -/
-
-theorem positional_ok (i : Nat) (h : i < 65536) : textOf (nameOf s!"_{i}") = s!"_{i}" := by
-  have e : (s!"_{i}").toList = '_' :: Nat.toDigits 10 i := by
-    simp [toString, String.toList_append, Nat.toList_repr]
-  have ne : Nat.toDigits 10 i ≠ [] := by
-    intro c
-    have := Nat.length_toDigits_pos (b := 10) (n := i)
-    simp [c] at this
-  obtain ⟨c, cs, hc⟩ := List.exists_cons_of_ne_nil ne
-  have dig : (c :: cs).all Char.isDigit = true := by
-    rw [← hc, List.all_eq_true]
-    exact fun x m => Nat.isDigit_of_mem_toDigits (by omega) (by omega) m
-  have num : nameOf s!"_{i}" = UInt32.ofNat (positions + i) := by
-    unfold nameOf
-    rw [e, hc]
-    simp only [dig, ite_true]
-    rw [← hc, Nat.ofDigitChars_ten_toDigits]
-  have back : (UInt32.ofNat (positions + i)).toNat = positions + i := by
-    exact UInt32.toNat_ofNat_of_lt' (by unfold positions; simp only [UInt32.size]; omega)
-  rw [num]
-  unfold textOf
-  rw [back]
-  simp [toString]
-
-/-- A text as a number, which the kernel compares faster. -/
-def key (s : String) : Nat := s.toList.foldl (fun n c => n * 2097152 + c.toNat) 1
-
-def distinct : List Nat → Bool
-  | [] => true
-  | k :: ks => !ks.any (Nat.beq k) && distinct ks
-
-theorem distinct_nodup : ∀ {ks : List Nat}, distinct ks = true → ks.Nodup
-  | [], _ => .nil
-  | k :: ks, h => by
-    simp only [distinct, Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false] at h
-    exact List.nodup_cons.mpr ⟨fun m => h.1 k m (Nat.beq_refl k), distinct_nodup h.2⟩
-
-set_option maxRecDepth 100000 in
-theorem words_nodup : words.toList.Nodup := by
-  have h := List.nodup_iff_pairwise_ne.mp (distinct_nodup (by decide +kernel : distinct (words.toList.map key) = true))
-  exact List.Pairwise.imp (fun h e => h (congrArg key e)) (List.pairwise_map.mp h)
-
-theorem words_ok {i : Nat} {s : String} (h : words.toList[i]? = some s) : textOf (.ofNat i) = s ∧ nameOf s = .ofNat i := by
-  obtain ⟨l, e⟩ := List.getElem?_eq_some_iff.mp h
-  have small : words.toList.length < positions := by decide +kernel
-  have back : (UInt32.ofNat i).toNat = i :=
-    UInt32.toNat_ofNat_of_lt' (by have : positions < UInt32.size := by decide
-                                  omega)
-  constructor
-  · unfold textOf
-    rw [back, ite_eq_right (by omega)]
-    simp [names, List.getD, List.getElem?_append_left l, h]
-  · have at_ : names.idxOf s = i := by
-      unfold names
-      rw [List.idxOf_append, ite_eq_left (e ▸ List.getElem_mem l), ← e, words_nodup.idxOf_getElem]
-    have plain : ∀ s ∈ words.toList, (match s.toList with | '_' :: c :: cs => (c :: cs).all Char.isDigit | _ => false) = false := by
-      decide +kernel
-    have := plain s (e ▸ List.getElem_mem l)
-    unfold nameOf
-    split
-    · rename_i c cs t
-      simp only [t] at this
-      simp [this, at_]
-    · simp [at_]
 
 /-! ## The facts -/
 

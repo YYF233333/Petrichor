@@ -1,0 +1,11 @@
+extends Node
+
+var parts := 2
+var share := 0
+var rounds := 0
+
+func _process(_delta: float) -> void:
+	parts -= 1
+	# By zero in the second frame, which ends there. The next one goes on.
+	share = 12 / parts
+	rounds += 1

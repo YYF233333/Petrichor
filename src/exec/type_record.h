@@ -28,6 +28,8 @@ enum class ValueKind {
 	CTX,
 	TYPE, // Type[T]: the address of T's record.
 	ENGINE, // A value of the engine's own, as ptrcall has it; `engine` says which.
+	ARRAY, // Array[T]: its slot is the engine's Array.
+	DICTIONARY, // Dictionary[K, V], alike.
 	EMPTY_PLUS,
 	TUPLE, // A product: a tuple, a record or a struct.
 	SUM, // T? but of a class, and an enum with payloads.

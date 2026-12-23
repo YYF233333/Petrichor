@@ -73,6 +73,9 @@ public:
 	bool check_sigma(const exec::Image &p_image, std::string &r_error) override;
 	bool bind_storage(const exec::Image &p_image, uint32_t p_storage, const Types &p_types, exec::StorageFns &r_fns, std::string &r_error) override;
 	bool bind_request(const exec::Image &p_image, uint32_t p_request, const Types &p_types, exec::RequestFn &r_fn, std::string &r_error) override;
+	bool make_text(exec::k::Lit::Kind p_kind, const std::string &p_text, std::shared_ptr<const void> &r_kept, exec::Slot &r_value) override;
+	bool bind_prim(const exec::Image &p_image, uint32_t p_prim, const Types &p_types, exec::PrimFn &r_fn, std::string &r_error) override;
+	exec::TypeRecords &records() override;
 
 	// The host enters an entry that takes the context sync: an independent
 	// sync(i) (spec §5.3.1). Its parameters are the Ctx, `p_self` and the
@@ -116,6 +119,7 @@ private:
 		const Crossing *result; // Null: none.
 		uint32_t ok;
 		uint32_t null; // The reply of a null object, or none.
+		bool hold; // The object of the result needs a hold.
 	};
 	struct WaitSite {
 		godot::StringName signal;

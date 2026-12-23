@@ -76,6 +76,7 @@ language/inherit_child.pet:47: override at `layer_hit`: "layer_hit" overrides a 
 language/inherit_child.pet:49: override at `layer_maker`: "layer_maker" overrides a function that returns "(func() -> int)??", so it cannot return "(func() -> int)?".
 language/lambda_check.pet:103: mismatch at `at.call([1], 3)`: Expected "int", found "Variant".
 language/lambda_check.pet:268: mismatch at `func() -> int?: return None`: Expected "func() -> int??", found "func() -> int?".
+language/lambda_check.pet:276: mismatch at `argument.bind(1)`: Expected "func(int?) -> bool", found "func(int??) -> bool".
 language/lambda_check.pet:285: mismatch at `func(x: int??) -> bool: return x == inner_none`: Expected "func(int?) -> bool", found "func(int??) -> bool".
 language/lambda_check.pet:286: mismatch at `func(x: int???) -> bool: return x == twice`: Expected "func(int?) -> bool", found "func(int???) -> bool".
 language/lambda_check.pet:287: mismatch at `func() -> int?: return None`: Expected "func() -> int??", found "func() -> int?".
@@ -89,7 +90,6 @@ language/language_check.pet:199: mismatch at `o.ok_or("none")`: Expected "Varian
 language/language_check.pet:199: mismatch at `o.ok_or_else(func(): return "missing")`: Expected "Variant", found "Result[int, String]".
 language/language_check.pet:216: mismatch at `func(v: Vector2) -> float: return v.x + v.y`: Expected "func(Vector2i) -> float", found "func(Vector2) -> float".
 language/language_check.pet:304: undeclared at `Registered`: "Registered" is not declared here.
-language/must_assign_creator.pet:10: named_arg at `target`: The arguments of a function have no names. Write the value without "target =".
 language/preload_exported.pet:4: no_member at `ran`: "Script" has no "ran". If it is one of your own classes, test for that first, as in "if x is Player:".
 language/preload_typed.pet:4: no_member at `ran`: "Script" has no "ran". If it is one of your own classes, test for that first, as in "if x is Player:".
 language/preload_valued.pet:4: no_member at `ran`: "Script" has no "ran". If it is one of your own classes, test for that first, as in "if x is Player:".

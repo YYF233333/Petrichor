@@ -68,6 +68,10 @@ public:
 	virtual bool bind_storage(const Image &p_image, uint32_t p_storage, const Types &p_types, StorageFns &r_fns, std::string &r_error) = 0;
 	virtual bool bind_request(const Image &p_image, uint32_t p_request, const Types &p_types, RequestFn &r_fn, std::string &r_error) = 0;
 	virtual bool bind_prim(const Image &p_image, uint32_t p_prim, const Types &p_types, PrimFn &r_fn, std::string &r_error);
+	// The value in one slot of a String, StringName or NodePath that a program
+	// spells out. Its uses borrow it from the image (spec §8.1), which keeps
+	// `r_kept` as long as it lives. False: the host has no such values.
+	virtual bool make_text(k::Lit::Kind p_kind, const std::string &p_text, std::shared_ptr<const void> &r_kept, Slot &r_value) { return false; }
 	// The records of the types that its programs name (exec/type_record.h). By
 	// default those that all hosts without `copy` and `drop` share.
 	virtual TypeRecords &records();
@@ -135,6 +139,10 @@ public:
 	int32_t find_entry(const std::string &p_name) const;
 	const EntryInfo &entry(uint32_t p_entry) const { return entries[p_entry]; }
 	const std::string &site(uint64_t p_site) const { return sites[p_site]; }
+	// The line of the source where the site stands, from 1 on; 0 where the
+	// program came without its table of lines (exec/lines.h), or no source
+	// writes it.
+	uint32_t line(uint64_t p_site) const { return site_lines[p_site]; }
 	// Whether the call key's preconditions hold on the store now, where a
 	// read of an Empty slot fails one.
 	bool call_pres_hold(Thread &p_thread) const;
@@ -148,13 +156,16 @@ public:
 	std::vector<RequestFn> asks; // By request, where the program asks it.
 	std::vector<PrimFn> prims; // By primitive, where the host supplies it.
 	std::vector<std::string> sites;
+	std::vector<uint32_t> site_lines;
 	std::vector<CallPre> call_pres;
+	std::vector<std::shared_ptr<const void>> texts; // What keeps the text literals.
 };
 
 // Loads an artifact. Without `p_require_admission`, a program that no checker
 // admitted loads too; only tests and benchmarks of programs outside the
-// checker's subset ask for that.
-std::shared_ptr<const Image> load(const uint8_t *p_data, size_t p_size, Host &p_host, bool p_require_admission, LoadError &r_error);
+// checker's subset ask for that. `p_lines` is the artifact's table of lines,
+// if there is one.
+std::shared_ptr<const Image> load(const uint8_t *p_data, size_t p_size, Host &p_host, bool p_require_admission, LoadError &r_error, const std::vector<uint8_t> &p_lines = {});
 
 // How a run of an entry ended, or that it stopped short.
 struct Outcome {

@@ -40,6 +40,7 @@ import Problems.Table.Engine
 import Problems.Table.ByName
 import Problems.Table.Function
 import Problems.Table.Lambda
+import Problems.Table.Bind
 import Problems.Table.Operators
 import Problems.Table.Constants
 import Problems.Table.Fold
