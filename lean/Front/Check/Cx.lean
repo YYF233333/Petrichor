@@ -28,6 +28,8 @@ structure Inside where
   block : UInt32 := 0
   /-- The nearest loop in the function. -/
   loop  : Option UInt32 := none
+  /-- How many loops of the function stand around this. -/
+  depth : Nat := 0
 
 structure Cx where
   /-- What the writer asks of the project. -/

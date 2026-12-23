@@ -12,8 +12,9 @@ known before it is checked once.
 `Loop.budget` bounds the rounds, so that those of loops in loops cannot multiply without end. What
 the last two rounds do not agree on is not known at the head, and it is an error if both know it.
 
-`Loop.go_le` is what a step of a loop needs to keep the order. No step uses it yet: the code of the
-head is missing.
+In the code the head is a join that its own body jumps to (§8.2.1). Its parameters are the locals that
+the body assigns, which the syntax tells, and what the code holds of them beside them. Everything
+else keeps the name that it has.
 -/
 
 namespace Check
@@ -343,6 +344,153 @@ theorem go_le : ∀ (n : Nat) {h k : Flow}, Flow.Le h k → St.Le (go again head
 
 end
 
+/-! ## The code of the head -/
+
+open Emit.Writer (Outer Param)
+
+/-- An assignment in the body: the name on the left, whether nothing stands behind it, and the node. -/
+structure Assigned where
+  name  : NameId
+  whole : Bool
+  node  : UInt32
+  deriving Inhabited
+
+/-- What a parameter of the head stands for. -/
+inductive What where
+  | local_ (x : LocalId)
+  /-- What the code holds beside the locals, by its number. -/
+  | kept (k : Nat)
+  /-- What tests have shown of the path, as a `t`. What holds it has that number. -/
+  | shown (p : Path) (t : Ty) (k : Option Nat)
+
+structure Head where
+  outer  : Outer
+  params : List (Param × What)
+  /-- Everything as the body finds it. -/
+  called : Flow.Called
+  deriving Inhabited
+
+section
+variable (N : Names) (loc : CoreK.Loc) (Δ : Env) (v : DeclView)
+
+/-- An owned value for a place that can be empty. -/
+def filled (q : Param) (empty : Bool) (x : Emit.Val) : Code :=
+  if empty && !x.vacant then .op (.full q.type) [.atom x.atom] .none else .atom x.atom
+
+/-- The parameters of the head where `h` is known and the locals `xs` are assigned, and the block of
+the body. `s` is on the way in. -/
+def start (s : St) (h : Flow) (xs : List LocalId) : W (Head × Flow.Called) := do
+  let before := s.flow
+  -- What a slot lends can be gone in the second round.
+  modify (·.ends)
+  let b ← modifyGet fun w => (w.hand, w)
+  let mut params : List (Param × What) := []
+  let mut kept := before.kept
+  let mut seen : List (Path × Any) := []
+  let mut taken : List Nat := []
+  for x in h.shown do
+    let .ok (some t) := x.what | continue
+    let some a := (before.seen x.path).bind (·.val) | continue
+    let ty := t.view.ty
+    if !xs.contains x.path.local_ && a.1 = ty then seen := (x.path, a) :: seen; continue
+    let some arg ← Meet.as N loc Δ v s b before a ty | continue
+    let i ← N.id ty
+    let name ← Meet.hint a
+    if !N.owns ty then
+      let (y, q) ← Meet.param N name ty i false .none [arg]
+      params := params ++ [(q, .shown x.path ty none)]
+      seen := (x.path, y) :: seen
+      continue
+    let old := if a.1 = ty then before.kept.findIdx? fun k => (Meet.var k.val).isSome && Meet.var k.val == Meet.var a else none
+    match old with
+    | some k =>
+      let (y, q) ← Meet.param N name ty i false (Meet.Cell.hold a) [.atom a.2.x.atom]
+      params := params ++ [(q, .shown x.path ty k)]
+      kept := kept.modify k ({ · with val := y })
+      taken := k :: taken
+      seen := (x.path, y) :: seen
+    | none =>
+      let e ← vacate i
+      let (y, q) ← Meet.param N name ty i false (.at e) [.replace e arg]
+      params := params ++ [(q, .shown x.path ty kept.size)]
+      kept := kept.push { root := x.path.local_, val := y }
+      seen := (x.path, y) :: seen
+  for k in List.range before.kept.size do
+    let some old := before.kept[k]? | continue
+    if !xs.contains old.root || taken.contains k then continue
+    let ty ← modifyGet (·.emptyPlus old.val.2.x.type)
+    let (y, q) ← Meet.param N (← Meet.hint old.val) old.val.1 ty true (Meet.Cell.hold old.val) []
+    params := params ++ [({ q with args := [filled q true old.val.2.x] }, .kept k)]
+    kept := kept.modify k ({ · with val := y })
+  let mut vals := before.vals
+  for x in xs do
+    let some a := before.vals.getD x none | continue
+    let i ← N.id a.1
+    let empty := a.2.x.vacant
+    let ty ← if empty then modifyGet (·.emptyPlus i) else pure i
+    let hold := if N.owns a.1 then Meet.Cell.hold a else .none
+    let (y, q) ← Meet.param N (← Meet.hint a) a.1 ty empty hold [.atom a.2.x.atom]
+    params := params ++ [(q, .local_ x)]
+    vals := vals.put x y none
+  let called : Flow.Called := { vals, kept, seen := fun p => seen.lookup p }
+  let outer ← modifyGet (·.start)
+  return ({ outer, params, called }, called)
+
+/-- What the way `e` out of the block `b`, which leads back, gives for the parameter `q`. -/
+def back (s : St) (b : Outer) (e : Flow) : Param × What → W Code
+  | (q, what) => do
+    let gone : Code := .values []
+    let isEmpty : W Bool := return match (← get).tables.types[q.type.toNat]? with | some (.emptyPlus _) => true | _ => false
+    match what with
+    | .local_ x => return (e.vals.getD x none).elim gone (filled q (← isEmpty) ·.2.x)
+    | .kept k => return e.kept[k]?.elim gone (filled q (← isEmpty) ·.val.2.x)
+    | .shown p t k =>
+      let some a := (e.seen p).bind (·.val) | return gone
+      match (k.bind (e.kept[·]?)).bind fun c => (Meet.var c.val).map (·, c.val.2.x.vacant) with
+      | some (x, false) => return .atom (.var x)
+      | some (x, true) => return .replace x ((← Meet.as N loc Δ v s b e a t).getD gone)
+      | none => return (← Meet.as N loc Δ v s b e a t).getD gone
+
+/-- The body has ended, and `es` lead back to its head. The loop is one piece of code that ends the
+block around it: whatever leaves it, leaves by a way out. -/
+def finish (s : St) (h : Head) (es : List (Flow × Emit.Jump)) : W Unit := do
+  let b ← modifyGet fun w => (w.hand, w)
+  let args ← es.mapM fun (e, _) => h.params.mapM (back N loc Δ v s b e)
+  modify (·.back h.outer)
+  let code ← modifyGet (·.whole b)
+  let to ← modifyGet (·.label "loop")
+  modify fun w => { w with leads := (es.zip args).foldl (fun t ((_, j), as) => t.insert j.label (to, as)) w.leads }
+  -- The syntax has to have told every local that has another name on the way back.
+  let isParam (x : LocalId) : Bool := h.params.any fun | (_, .local_ y) => y == x | _ => false
+  let missed := es.any fun (e, _) => (List.range h.called.vals.size).any fun x =>
+    !isParam x && !Meet.Cell.same (h.called.vals.getD x none) (e.vals.getD x none)
+  let entry := h.params.map fun (q, _) => q.args.headD (.values [])
+  let all : Code := .join [(to, h.params.map fun (q, _) => (q.var, q.type, q.hold), code)] (.jump to entry)
+  modify (·.stop (.code (if missed then .gap (.syntax 0) [all] else all)))
+
+end
+
 end Loop
+
+/-- The loop at `n`, whose body assigns `xs`. `m` is one round of it, with the condition: it leaves to
+`⟨n, .again⟩` for the next one and to `⟨n, .out⟩` for good. -/
+def Cx.loops (c : Cx) (n : UInt32) (depth : Nat) (xs : List Loop.Assigned) (m : Step) : Step :=
+  let again : Way := ⟨n, .again⟩
+  c.region ⟨n, .out⟩ <| .counted fun k =>
+    let meet := Meet.flow c.Δ k
+    let assigned (s : St) : List LocalId := (xs.filterMap fun x => do
+      let y ← (s.names.getD x.name []).head?
+      -- A field of an object, or an item of an array, is no part of what the local has.
+      if x.whole || ((s.local y).type matches .ok (.struct_ ..) | .ok (.builtin _) | .ok (.option _)) then some y else none).eraseDups
+    let head (v : DeclView) (s : St) (h : Flow) := Loop.start c.N (c.loc n) c.Δ v s h (assigned s)
+    let told (s : St) (ks : List FlowKey) : Issue × List Stand :=
+      let names := (ks.filterMap fun | .empty x | .held x => (s.locals[x]?).map (·.decl.name) | .shown p => (s.locals[p.local_]?).map (·.decl.name) | _ => none).eraseDups
+      (.loopTypes names, (xs.filter fun x => names.contains x.name).map fun x => .code (c.at_ x.node))
+    { run := fun v s =>
+        let r := Loop.go again head meet (c.at_ n) told m v s (Loop.budget depth) s.flow
+        let es := Meet.jumps (r.2.to again)
+        let t := r.2.without again
+        (t.emit (Loop.finish c.N (c.loc n) c.Δ v { t with code := {} } r.1 es)).2
+      keeps := fun h l => (St.Le.without (Loop.go_le (fun m l h => Meet.flow_le c.Δ k m l h) (fun _ _ _ _ => rfl) h l _ l.now) again).emit _ _ }
 
 end Check
