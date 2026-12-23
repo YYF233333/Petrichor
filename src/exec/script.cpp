@@ -210,6 +210,44 @@ bool parse_value(const Image &p_image, TyId p_type, const std::string &p_text, s
 	return true;
 }
 
+std::string join(const std::vector<std::string> &p_items, const char *p_sep) {
+	std::string out;
+	for (size_t i = 0; i < p_items.size(); i++) {
+		out += (i ? p_sep : "") + p_items[i];
+	}
+	return out;
+}
+
+// A value of the type at random, as parse_value reads it. Each object is
+// another one, so that a value in the wrong place shows.
+std::string any_value(const Image &p_image, TyId p_type, std::mt19937_64 &r_random, int &r_objects) {
+	const Form &f = p_image.form(p_type);
+	if (f.cases.empty()) {
+		switch (f.kind) {
+			case ValueKind::INT:
+				return r_random() % 8 ? std::to_string(int(r_random() % 16) - 5) : std::to_string(int64_t(r_random()));
+			case ValueKind::OBJECT:
+				return "ref" + std::to_string(++r_objects);
+			case ValueKind::BINDING:
+				return "ref" + std::to_string(++r_objects) + "@1";
+			case ValueKind::FAULT:
+				return "fault" + std::to_string(r_random() % 9);
+			default:
+				return "";
+		}
+	}
+	const Case &c = f.cases[r_random() % f.cases.size()];
+	std::string text = f.kind == ValueKind::TUPLE ? "" : c.tag;
+	if (!c.parts.empty() || f.kind == ValueKind::TUPLE) {
+		std::vector<std::string> parts;
+		for (const Part &part : c.parts) {
+			parts.push_back(any_value(p_image, part.type, r_random, r_objects));
+		}
+		text += "(" + join(parts, ",") + ")";
+	}
+	return text;
+}
+
 std::vector<std::string> words(const std::string &p_text) {
 	std::istringstream in(p_text);
 	std::vector<std::string> out;
@@ -219,17 +257,12 @@ std::vector<std::string> words(const std::string &p_text) {
 	return out;
 }
 
-std::string join(const std::vector<std::string> &p_items, const char *p_sep) {
-	std::string out;
-	for (size_t i = 0; i < p_items.size(); i++) {
-		out += (i ? p_sep : "") + p_items[i];
-	}
-	return out;
-}
-
 std::string list(const std::vector<std::string> &p_items) {
 	return "[" + join(p_items, ", ") + "]";
 }
+
+// A random run that asks more is left waiting, as Lean's then is.
+constexpr size_t MAX_RANDOM_ANSWERS = 300;
 
 class ScriptHost : public Host {
 public:
@@ -245,6 +278,10 @@ public:
 	std::map<Key, std::vector<Slot>> store;
 	std::deque<std::string> answers;
 	std::string error;
+	// Where it answers at random: its answers so far, as lines of a script.
+	std::mt19937_64 *random = nullptr;
+	int objects = 0;
+	std::vector<std::string> given;
 
 	bool bind_storage(const Image &p_image, uint32_t p_storage, StorageFns &r_fns, std::string &) override {
 		image = &p_image;
@@ -404,6 +441,15 @@ public:
 			p_args += h.image->width(t);
 		}
 		std::vector<std::string> w;
+		if (h.random && h.given.size() < MAX_RANDOM_ANSWERS) {
+			const size_t i = size_t((*h.random)() % r.replies.size());
+			std::string answer = "reply " + std::to_string(i);
+			for (TyId t : r.replies[i].payload) {
+				answer += " " + any_value(*h.image, t, *h.random, h.objects);
+			}
+			h.given.push_back(answer);
+			h.answers.push_back(answer);
+		}
 		if (!h.next("reply", w)) {
 			return NO_ANSWER;
 		}
@@ -477,13 +523,10 @@ bool parse_cases(const std::string &p_text, std::vector<ScriptCase> &r_cases, st
 	return true;
 }
 
-std::string run_case(const ScriptCase &p_case, const uint8_t *p_artifact, size_t p_size) {
-	ScriptHost host;
-	LoadError error;
-	std::shared_ptr<const Image> image = load(p_artifact, p_size, host, false, error);
-	if (!image) {
-		return "does not load: " + error.detail;
-	}
+namespace {
+
+// Runs a case on the image whose rows `host` has bound.
+std::string run_on(const ScriptCase &p_case, const std::shared_ptr<const Image> &image, ScriptHost &host) {
 	host.image = image.get();
 	const int32_t entry = image->find_entry(p_case.entry);
 	if (entry < 0) {
@@ -578,6 +621,41 @@ std::string run_case(const ScriptCase &p_case, const uint8_t *p_artifact, size_t
 		return status;
 	}
 	return join(host.events, "; ") + " => " + status;
+}
+
+} // namespace
+
+std::string run_case(const ScriptCase &p_case, const uint8_t *p_artifact, size_t p_size) {
+	ScriptHost host;
+	LoadError error;
+	const std::shared_ptr<const Image> image = load(p_artifact, p_size, host, false, error);
+	return image ? run_on(p_case, image, host) : "does not load: " + error.detail;
+}
+
+std::string random_cases(const std::string &p_program, const uint8_t *p_artifact, size_t p_size, std::mt19937_64 &r_random, std::string &r_error) {
+	ScriptHost host;
+	LoadError error;
+	const std::shared_ptr<const Image> image = load(p_artifact, p_size, host, true, error);
+	if (!image) {
+		r_error = p_program + " does not load: " + error.detail;
+		return "";
+	}
+	host.random = &r_random;
+	std::string out;
+	for (const Entry &e : image->program().entries) {
+		host.objects = 0;
+		host.events.clear();
+		host.given.clear();
+		ScriptCase c{ p_program, image->str(e.name), {}, {}, {}, {}, true, 0 };
+		for (const auto &[x, type] : e.blocks[0].params) {
+			c.args.push_back(any_value(*image, type, r_random, host.objects));
+		}
+		const std::string result = run_on(c, image, host);
+		std::vector<std::string> lines{ "case " + p_program + " " + c.entry + " " + join(c.args, " ") };
+		lines.insert(lines.end(), host.given.begin(), host.given.end());
+		out += join(lines, "\n") + "\nexpect " + result + "\n\n";
+	}
+	return out;
 }
 
 } // namespace petrichor::exec
