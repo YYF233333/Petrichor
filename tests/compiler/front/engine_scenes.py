@@ -40,7 +40,7 @@ def scenes(path):
 
 def fits(engine, facts):
     """`node` stands for the path to one, and `later` for what a file has that is not there."""
-    if engine == facts:
+    if engine == facts or facts.endswith(" unique?") and engine in (facts[:-1], facts[: -len(" unique?")]):
         return True
     pattern = re.escape(facts).replace("later", ".*")
     return re.fullmatch(re.sub(r"\bnode\b(?=[\\,\]}]|$)", r'(NodePath\\(".*?"\\)|null)', pattern), engine, re.S) is not None

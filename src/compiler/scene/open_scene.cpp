@@ -35,7 +35,7 @@ uint32_t Open::child(uint32_t p_node, std::string_view p_name) const {
 uint32_t Open::unique(uint32_t p_node, std::string_view p_name) const {
 	for (const uint32_t owner : { p_node, nodes[p_node].owner }) {
 		for (uint32_t i = 0; owner != NONE && i < nodes.size(); i++) {
-			if (nodes[i].owner == owner && nodes[i].name == p_name && nodes[i].flag("unique_name_in_owner")) {
+			if (nodes[i].owner == owner && nodes[i].name == p_name && nodes[i].unique) {
 				return i;
 			}
 		}
@@ -102,6 +102,9 @@ public:
 			const uint32_t made = i == 0 ? root(node, p_open) : other(node, p_open);
 			if (made != NONE) {
 				store(made, node);
+				if (i > 0 && (node.type != NONE || node.instance != NONE)) {
+					claim(made); // It has just got its owner.
+				}
 			} else if (i == 0) {
 				open_->whole = false;
 				open_->nodes.clear();
@@ -257,6 +260,16 @@ private:
 		return NONE;
 	}
 
+	// The first node that claims a unique name of its owner has it. Any other one loses the
+	// mark for good (scene/main/node.cpp:2266-2300 at 6b1d992).
+	void claim(uint32_t p_node) {
+		Live &live = open_->nodes[p_node];
+		for (uint32_t i = 0; live.unique && live.owner != NONE && i < open_->nodes.size(); i++) {
+			const Live &other = open_->nodes[i];
+			live.unique = i == p_node || !other.unique || other.owner != live.owner || other.name != live.name;
+		}
+	}
+
 	void store(uint32_t p_made, const Node &p_node) {
 		Live &live = open_->nodes[p_made];
 		if (p_node.unique_id != 0) {
@@ -284,6 +297,14 @@ private:
 		for (uint32_t i = 0; i < p_node.property_count; i++) {
 			const PropertyValue &property = file_->model->properties[p_node.first_property + i];
 			const Given made{ text(property.name), file_, property.value, property.to_nodes, property.span };
+			if (made.name == "unique_name_in_owner") {
+				const Value &mark = file_->value(property.value);
+				const bool was = live.unique;
+				live.unique = mark.kind == ValueKind::Bool && mark.integer;
+				if (!was && p_node.type == NONE && p_node.instance == NONE) {
+					claim(p_made); // One of an inner scene has its owner already.
+				}
+			}
 			const auto found = std::find_if(live.given.begin(), live.given.end(), [&](const Given &p_given) { return p_given.name == made.name; });
 			if (found == live.given.end()) {
 				live.given.push_back(made);

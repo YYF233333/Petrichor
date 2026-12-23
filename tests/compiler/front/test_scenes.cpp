@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <set>
 #include <sstream>
 
 using namespace petrichor::tests;
@@ -100,6 +101,14 @@ std::string shown(const V &p_value, const wire::Saved &p_saved) {
 	return "another";
 }
 
+bool marked(const wire::SavedObject &p_object) {
+	return std::any_of(p_object.given.begin(), p_object.given.end(), [](const wire::SavedValue &p_given) { return p_given.name == "unique_name_in_owner" && p_given.value == V{ V::Bool{ true } }; });
+}
+
+std::string name_of(const wire::SavedObject &p_object) {
+	return p_object.path->substr(p_object.path->rfind('/') + 1);
+}
+
 // A scene as it opens, as engine_scenes.gd writes it.
 std::string dump(const wire::Saved &p_saved, ProjectFiles &p_project) {
 	std::ostringstream text;
@@ -118,13 +127,19 @@ std::string dump(const wire::Saved &p_saved, ProjectFiles &p_project) {
 	}
 	for (const wire::SavedObject &object : p_saved.objects) {
 		if (object.path) {
-			const bool unique = std::any_of(object.given.begin(), object.given.end(), [](const wire::SavedValue &p_given) { return p_given.name == "unique_name_in_owner" && p_given.value == V{ V::Bool{ true } }; });
-			text << "node " << *object.path << ' ' << p_project.tables().names.text(p_project.tables().names.at(object.cls.native)) << ' ' << (object.cls.script ? class_name(*object.cls.script, p_project) : "-") << " owner " << path(object.owner) << (unique ? " unique" : "") << '\n';
+			// Of two that claim one name, `Saved` does not say who has it.
+			const bool alone = std::none_of(p_saved.objects.begin(), p_saved.objects.end(), [&](const wire::SavedObject &p_other) { return &p_other != &object && p_other.path && object.owner && p_other.owner == object.owner && name_of(p_other) == name_of(object) && marked(p_other); });
+			const char *unique = !marked(object) ? "" : (alone ? " unique" : " unique?");
+			text << "node " << *object.path << ' ' << p_project.tables().names.text(p_project.tables().names.at(object.cls.native)) << ' ' << (object.cls.script ? class_name(*object.cls.script, p_project) : "-") << " owner " << path(object.owner) << unique << '\n';
 		}
 	}
 	std::vector<std::string> connections;
+	std::set<std::string> connected;
 	for (const wire::SavedConnection &connection : p_saved.connections) {
-		if (connection.target) {
+		// The engine connects a signal to a method once, whatever the binds and flags are.
+		std::ostringstream key;
+		key << connection.source << ' ' << connection.signal << ' ' << connection.target.value_or(0) << ' ' << connection.method;
+		if (connection.target && connected.insert(key.str()).second) {
 			std::ostringstream line;
 			line << "connection " << path(connection.source) << ' ' << connection.signal << ' ' << path(connection.target) << ' ' << connection.method << ' ' << (connection.flags | 2) << ' ' << connection.unbinds << ' ' << shown(V{ V::Array{ std::nullopt, connection.binds } }, p_saved) << '\n';
 			connections.push_back(line.str());
@@ -304,6 +319,45 @@ script = ExtResource("1")
 	CHECK(scene.nodes("a.pet", "Second") == "Sprite2D ?");
 	CHECK(scene.nodes("a.pet", "Nope") == "not in res://base.tscn ?");
 	CHECK(::saved(scene.project, scene.file("broken.tscn")).partial_);
+}
+
+TEST_CASE("the first node that claims a unique name has it") {
+	Scene scene({
+			{ "a.pet", "extends Node2D\n" },
+			{ "inner.tscn", R"([gd_scene format=3]
+
+[node name="I" type="Node2D"]
+
+[node name="X" type="Label" parent="."]
+
+[node name="In" type="Node" parent="."]
+
+[node name="X" type="Timer" parent="In"]
+unique_name_in_owner = true
+)" },
+			{ "main.tscn", R"([gd_scene format=3]
+
+[ext_resource type="Script" path="res://a.pet" id="1"]
+[ext_resource type="PackedScene" path="res://inner.tscn" id="2"]
+
+[node name="M" type="Node"]
+
+[node name="I" parent="." instance=ExtResource("2")]
+script = ExtResource("1")
+
+[node name="X" parent="I" index="0"]
+unique_name_in_owner = true
+
+[node name="B" type="Button" parent="I/In"]
+unique_name_in_owner = true
+
+[node name="B" type="Label" parent="."]
+unique_name_in_owner = true
+)" },
+	});
+	// The Label stands first, and is marked last.
+	CHECK(scene.nodes("a.pet", "%X") == "Timer ");
+	CHECK(scene.nodes("a.pet", "%B") == "Button ");
 }
 
 TEST_CASE("a class that the engine has under another name, or not at all") {

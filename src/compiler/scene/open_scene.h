@@ -90,6 +90,7 @@ struct Live {
 	uint32_t owner = NONE;
 	std::vector<uint32_t> children;
 	int32_t unique_id = 0;
+	bool unique = false; // `%Name` leads to it from its owner, and from what that owns.
 	bool instance = false; // The root of one.
 	bool closed = false; // Stands for a scene that the game loads later.
 	std::vector<Given> given;
@@ -103,10 +104,6 @@ struct Live {
 	const Given *find(std::string_view p_name) const {
 		const auto found = std::find_if(given.begin(), given.end(), [&](const Given &p_given) { return p_given.name == p_name; });
 		return found == given.end() ? nullptr : &*found;
-	}
-	bool flag(std::string_view p_name) const {
-		const Given *found = find(p_name);
-		return found && found->in->value(found->value).kind == ValueKind::Bool && found->in->value(found->value).integer;
 	}
 };
 
