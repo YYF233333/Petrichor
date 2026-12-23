@@ -11,10 +11,11 @@ clause "1.1.1" "39401d4ed75d"
 | "换行符支持" : fact CrLf
 | "注释与字符串之外" : fact CrAlone CrInComment
 
-clause "1.1.2" "14908b6e29f3"
+clause "1.1.2" "352b584bf4f1"
 | "**注释与文档注释**" : fact Comments
-| "恰好以两个井号" : principle "4.231" "Godot takes `##` before a declaration as its documentation (docs/engine-facts.md, gdscript_parser.cpp:842-862, 1079-1112); no script can ask for it"
-| "三个及以上" : contradicts "4.231: Godot takes `###` too, as every comment that begins with `##` (the same lines). `### x` above `var a`"
+| "以 `##` 起头" : principle "4.231" "Godot takes these as documentation, `###` with the third `#` as its text (docs/engine-facts.md, gdscript_parser.cpp:842-862, 1079-1112). No script can ask for it; `--doctool OUT --gdscript-docs res://` writes it"
+| "紧贴在声明" : principle "4.231" "the same lines"
+| "第一个成员之前" : principle "4.231" "the same lines"
 
 clause "1.1.3" "63c777dc4319"
 | "**显式与隐式续行**" : names

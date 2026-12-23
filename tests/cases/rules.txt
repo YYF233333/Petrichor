@@ -1,6 +1,6 @@
-# docs/spec, chapters 1 to 7, fingerprint 8511bdb16770. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 039807316d8e. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
-1.1.2 14908b6e29f3 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。恰好以两个井号  ##  起头的注释可作为紧邻下一项声明
+1.1.2 352b584bf4f1 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | what a comment documents shows in the editor and in no program; the cases are about where a comment ends
 1.1.3 63c777dc4319 显式与隐式续行  ：
 1.1.3a f06a25997cae 成对的圆括号  () 、方括号  [] 、花括号  {}  内部忽略普通换行，直到对应闭括号为止（多行 lambda 体
 1.1.3b 5679b49ee688 括号外，显式续行的反斜杠  \  后须紧跟换行符，中间不得有空白或注释。跳过空行、纯空白行和纯注释行，将下一有效行并入当 | only an exception was named that 1.2.4a2 has already; the case for 1.2.4a2 shows it
