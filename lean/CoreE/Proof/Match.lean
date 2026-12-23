@@ -164,7 +164,7 @@ def WaitAt (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
         cx.p.releaseOf (T x) = some rel ∧ cx.sig.requests[rel.toNat]? = some rq ∧ rq.replies[0]? = some y ∧
         Params ke T n.toNat [] ∧
         W n.toNat = some { c.passed with ctl := .clean todo next, held := c.held.filter (·.2 != x), gam := forget c.passed.gam [x] } ∧
-        blk.edge = .ask (opRef rq.name rel) #[.var o] .none
+        blk.edge = .ask (opRef rq.name rel rq.targs) #[.var o] .none
           #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }] ∧
         evalAtom fr.env (.var o) = some (releaseArg cx.p rel (T x) w) ∧
         ∃ v, evalAtom fr.env (.var x) = some v ∧ ReleasedOn (cx.sig.kindOf (T x)) v w))

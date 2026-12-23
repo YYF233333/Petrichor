@@ -482,13 +482,12 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
                 hrel'.context, hrel'.loans⟩
   | ask o args loc arms =>
     rw [hedge] at hchk
-    simp only [checkEdge, Except.bind_unit_ok, req_ok] at hchk
-    obtain ⟨-, hchk⟩ := hchk
+    simp only [checkEdge] at hchk
     cases hr : p.requests[o.ref.toNat]? with
     | none => simp [hcx, hr] at hchk
     | some r =>
       simp only [hcx, hr, Except.bind_unit_ok, req_ok, beq_iff_eq] at hchk
-      obtain ⟨hlen, hargs, hpre, hchk⟩ := hchk
+      obtain ⟨-, hlen, hargs, hpre, hchk⟩ := hchk
       obtain ⟨ri, hri, hreq⟩ : ∃ ri, ∃ h : ri < p.requests.size, p.requests[ri] = r := by
         obtain ⟨h1, h2⟩ := Array.getElem?_eq_some_iff.mp hr; exact ⟨_, h1, h2⟩
       obtain ⟨vs, hvs, -⟩ := atoms_eval_of_typed (p := p) (env := fr.env) hlen (fun j hj => by

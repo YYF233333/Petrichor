@@ -8,7 +8,14 @@ extends SceneTree
 
 const INHERITED := 32  # Object::CONNECT_INHERITED, which scripts do not see.
 
+const ASKED: PackedStringArray = ["%Same", "%N1", "%N2", "%N3", "N1/%Same"]
+
 var lines: PackedStringArray
+# By the path that is asked and the script that asks: the nodes that it leads to, the scenes
+# where it leads nowhere, and "?" where that is the root's scene alone.
+var hits: Dictionary[String, Dictionary]
+var missing: Dictionary[String, Dictionary]
+var open: Dictionary[String, bool]
 
 
 func script_of(object: Object) -> String:
@@ -55,6 +62,38 @@ func write_connections(root: Node, node: Node) -> void:
 		write_connections(root, child)
 
 
+func ask(path: String, root: Node, node: Node, entry: bool) -> void:
+	var script: Script = node.get_script()
+	while script:
+		for asked in ASKED:
+			var key := "path %s by %s:" % [asked, script.resource_path]
+			var found := node.get_node_or_null(asked)
+			if found:
+				hits.get_or_add(key, {})["%s %s" % [found.get_class(), script_of(found)]] = true
+			elif node == root and asked[0] == "%" and not entry:
+				open[key] = true
+			else:
+				missing.get_or_add(key, {})[path] = true
+		script = script.get_base_script()
+	for child in node.get_children():
+		ask(path, root, child, entry)
+
+
+func write_paths(folder: String) -> void:
+	for file in DirAccess.get_files_at(folder):
+		for asked in ASKED if file.ends_with(".gd") else PackedStringArray():
+			var key := "path %s by %s:" % [asked, folder.path_join(file)]
+			var found: Array = hits.get(key, {}).keys()
+			var lacking: Array = missing.get(key, {}).keys()
+			found.sort()
+			lacking.sort()
+			lines.append(key + "".join(found.map(func(hit: String) -> String: return " %s," % hit))
+					+ "".join(lacking.map(func(scene: String) -> String: return " not in " + scene)) + (" ?" if key in open else ""))
+	for inner in DirAccess.get_directories_at(folder):
+		if not inner.begins_with("."):
+			write_paths(folder.path_join(inner))
+
+
 # The values as the file has them, before a setter sees them.
 func write_layer(state: SceneState) -> void:
 	for i in state.get_node_count():
@@ -79,6 +118,10 @@ func _init() -> void:
 	ResourceLoader.set_abort_on_missing_resources(false)
 	var paths := scenes_in("res://")
 	paths.sort()
+	var entries: PackedStringArray = [ResourceUID.ensure_path(ProjectSettings.get_setting("application/run/main_scene", ""))]
+	for setting in ProjectSettings.get_property_list():
+		if setting.name.begins_with("autoload/"):
+			entries.append(ResourceUID.ensure_path(ProjectSettings.get_setting(setting.name).trim_prefix("*")))
 	for path in paths:
 		lines.append("scene " + path)
 		var scene: PackedScene = load(path)
@@ -102,7 +145,10 @@ func _init() -> void:
 		connections.sort()
 		lines.resize(before)
 		lines.append_array(connections)
+		ask(path, root, root, path in entries)
 		root.free()
+	lines.append("scene paths")
+	write_paths("res://")
 	var file := FileAccess.open(OS.get_cmdline_user_args()[0], FileAccess.WRITE)
 	file.store_string("\n".join(lines) + "\n")
 	file.close()

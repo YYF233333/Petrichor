@@ -505,7 +505,7 @@ def loose (c : Cfg) (as : List Atom) : Bool :=
     | .var x => (c.loans.on.lookup x).isNone
     | .lit _ => true
 
-def opRef (name : String) (ref : UInt32) : OpRef := { name, args := #[], ref }
+def opRef (name : String) (ref : UInt32) (args : Array TyId := #[]) : OpRef := { name, args, ref }
 
 def primRef (q : Prim) : OpRef := opRef q.name (UInt32.ofNat q.idx)
 
@@ -807,7 +807,7 @@ context and Σ's `rt.task_plan`, where the entry may run in run(t). Core-E's
 `planOf` reads the same context and family. -/
 def planVar (cx : LCx) (c : Cfg) : Option (VarId × UInt32) :=
   if !cx.c.ctxs.contains .run then none else
-  match cx.sig.storageId? "rt.task_plan", c.ctxVar with
+  match cx.sig.storageId? "rt.task_plan" #[], c.ctxVar with
   | some s, some v => some (v, UInt32.ofNat s)
   | _, _ => none
 
@@ -834,7 +834,7 @@ def planned (cx : LCx) (c : Cfg) (cv : VarId) (s : UInt32) (goCfg : Cfg) (goBody
   let ck ← openBlock cx "chk" { c with runCtx := some cv } [tref]
   let pl ← fresh "plan" pty
   let r ← fresh "r" (sto.content)
-  setBlock ck.block ck.params ck.uses ([.load pl pty (opRef sto.name s) #[.var (ck.payload.headD 0)]],
+  setBlock ck.block ck.params ck.uses ([.load pl pty (opRef sto.name s sto.targs) #[.var (ck.payload.headD 0)]],
     .case (.var pl) #[{ tag := "Empty", binds := #[], target := { block := go.block, args := #[] } },
       { tag := "Full", binds := #[r], target := { block := halt.block, args := #[.var r] } }]) ck.facts
   let i ← fresh "i" intTy
@@ -866,7 +866,8 @@ the error raised where it is false. A check on literals alone that holds is
 left out: Core-K admission knows it. -/
 def opChecks (cx : LCx) (o : Op) (as : List Atom) : List (Fact × String) :=
   let pres : List Pre := match o with
-    | .load s | .swapIn s | .swapOut s => ((cx.sig.storages[s.toNat]?).map Storage.pres).getD []
+    | .load s => ((cx.sig.storages[s.toNat]?).map Storage.pres).getD []
+    | .swapIn s | .swapOut s => ((cx.sig.storages[s.toNat]?).map Storage.writePres).getD []
     | .ask r => ((cx.sig.requests[r.toNat]?).map Request.pres).getD []
     | .direct f => cx.sig.callPresOf (contract cx.p ((cx.p.entries[f.toNat]?).getD default))
     | _ => []
@@ -885,8 +886,8 @@ borrow type, an `Unowned` of it, or a value of the locator class or one of its
 subclasses. -/
 def checkLocators (p : Program) (tys : Array TyId) (f : Fact) : Bool :=
   f.args.all fun
-    | .read name _ args =>
-      match p.storageNamed name with
+    | .read name ts args =>
+      match p.storageNamed name ts with
       | none => false
       | some st =>
         st.access == .read && args.size == st.locators.size &&
@@ -1382,7 +1383,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       let bad ← openBlock cx "bad" c []
       fill bad { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
       pure (f, bad.block)
-    wrapChecks cx c bads [] ([.load x rt (opRef sto.name s) as.toArray],
+    wrapChecks cx c bads [] ([.load x rt (opRef sto.name s sto.targs) as.toArray],
       .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := bad.block, args := #[] } },
         { tag := "Full", binds := #[z], target := { block := got.block, args := #[.var z] } }])
   | .exec (.view ty) _ as => do
@@ -1487,7 +1488,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     need (!own || heldVar c.held new) "storing into an owning slot needs a held value"
     let x ← fresh "old" rt
     let held := if own then (c.held.filter (·.2 != match new with | .var y => y | _ => 0)) ++ [(c.lvl, x)] else c.held
-    emitStmt cx c l (opChecks cx (.swapIn s) as) (.swap x rt (opRef sto.name s) as.dropLast.toArray (some new))
+    emitStmt cx c l (opChecks cx (.swapIn s) as) (.swap x rt (opRef sto.name s sto.targs) as.dropLast.toArray (some new))
       (gen cx (retVar { c.passed with gam := forget c.passed.gam (movedVars c.held [new]) } x held)) fun r _hq =>
       gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
   | .exec (.swapOut s) l as => do
@@ -1498,7 +1499,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     need (rt != noRef) "Empty+ of the slot content is not declared"
     let x ← fresh "old" rt
     let held := if cx.sig.owns sto.content then c.held ++ [(c.lvl, x)] else c.held
-    emitStmt cx c l (opChecks cx (.swapOut s) as) (.swap x rt (opRef sto.name s) as.toArray none)
+    emitStmt cx c l (opChecks cx (.swapOut s) as) (.swap x rt (opRef sto.name s sto.targs) as.toArray none)
       (gen cx (retVar c.passed x held)) fun r _hq =>
       gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
   | .exec (.ask r) l as => do
@@ -1532,7 +1533,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
           fill ob ce (← gen cx ce)
           pure ob.block
       return ({ tag := y.tag, binds := zs.toArray, target := { block := target, args := (zs.map Atom.var).toArray } } : Arm)
-    let run : List Stmt × Edge := ([], .ask (opRef rq.name r) as.toArray l arms.toArray)
+    let run : List Stmt × Edge := ([], .ask (opRef rq.name r rq.targs) as.toArray l arms.toArray)
     if _h0 : cx.quiet r = true then return run else
     let bads ← (← raisers cx (opChecks cx (.ask r) as)).mapM fun ⟨(f, r'), _hq⟩ => do
       let bad ← openBlock cx "bad" c []
@@ -1618,7 +1619,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let pt := (rq.params[0]?).getD noRef
     let rel1 (a : VarId) (ty : TyId) : GenM (List Stmt × Edge) := do
       let edge (b : Atom) : Edge :=
-        .ask (opRef rq.name rel) #[b] .none #[{ tag := y.tag, binds := #[], target := { block := n.block, args := #[] } }]
+        .ask (opRef rq.name rel rq.targs) #[b] .none #[{ tag := y.tag, binds := #[], target := { block := n.block, args := #[] } }]
       if ty == pt then return ([], edge (.var a)) else
       let v ← fresh "o" pt
       return ([.pure v pt (opRef "view" noRef) #[.var a]], edge (.var v))

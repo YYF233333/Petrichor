@@ -245,8 +245,7 @@ def fit (w : Where) : (s : Shape) → (t : Ty) → Judge St (Build s t)
     | none => .refuse (.mismatch s.ty t) (w.at_ n)
   | .none _, .option _ => pure .none
   | .none _, .variant => pure .nil
-  -- Alone it has no type that could become this one.
-  | .none n, _ => .refuse .untyped (w.at_ n)
+  | .none n, t => .refuse (.mismatch (.option .void) t) (w.at_ n)
   | .cond _ a b, t => do
     let (a, b) ← .both (fit w a t) (fit w b t)
     return .cond a b

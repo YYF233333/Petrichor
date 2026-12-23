@@ -351,9 +351,9 @@ There is no type "Limit" here.
               ^^^^
 "name" is a property, not a type.
 
-    print(speeed)
-          ^^^^^^
-"speeed" is not declared here.
+    lock(a = 1, 2)
+    ^^^^
+"lock" is not declared here.
 
 ## no_member
 
@@ -759,6 +759,10 @@ The function that sets a property cannot be async. Move the part that waits into
          ^^^^^^^
 "Lockable" asks for "lock_up", so it must be pub.
 
+    pub var strength := 1.5
+            ^^^^^^^^
+"Lockable" asks for a variable "strength" of type "int", and this one has the type "float".
+
     pub func locked() -> void: pass
              ^^^^^^
 "Lockable" asks for a signal "locked", and this is a function.
@@ -913,9 +917,9 @@ Nothing here tells what type this has. Write it, as in "var xs: Array[int] = []"
 
 ## not_callable
 
-    speed()
-    ^^^^^
-"int" cannot be called.
+    f()()
+    ^
+"Callable" cannot be called.
 
 ## arg_count
 

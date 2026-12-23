@@ -10,8 +10,7 @@ not implemented; `admit` runs all five. Before them, Σ and the program list
 each key of a table once (§8.2.2), and no table has more rows than a 32-bit
 word numbers.
 
-Subset: no type parameters, existentials, static arguments or
-function values. A fact says that a check primitive gives `true` on some atoms
+Subset: no type parameters, existentials or function values. A fact says that a check primitive gives `true` on some atoms
 and slot reads, or that one slot read is `true`; a block contract lists the
 facts it needs, the `true` arm of a `case` on a `check` result adds the fact
 checked, and a primitive, slot access, request or call with a precondition
@@ -461,10 +460,12 @@ def Program.findTy (p : Program) (k : Kind) : TyId :=
 def Program.contractOf (p : Program) (name : String) : Option Contract :=
   p.contracts.find? (·.name == name)
 
-/-- The storage family named `s`, and its index. -/
-def Program.storageId? (p : Program) (s : String) : Option Nat := p.storages.findIdx? (·.name == s)
+/-- The storage family `s` at the type arguments `ts`, and its index. -/
+def Program.storageId? (p : Program) (s : String) (ts : Array TyId) : Option Nat :=
+  p.storages.findIdx? fun st => st.name == s && st.targs == ts
 
-def Program.storageNamed (p : Program) (s : String) : Option Storage := (p.storageId? s).bind (p.storages[·]?)
+def Program.storageNamed (p : Program) (s : String) (ts : Array TyId) : Option Storage :=
+  (p.storageId? s ts).bind (p.storages[·]?)
 
 /-- What a `call` of an entry with contract `c` needs first: the call key's
 checks, where the entry counts a layer (δ = 1). -/
@@ -887,9 +888,9 @@ def Ctx.cargOk (cx : Ctx) (b i : Nat) (S : List VarId) (k : Kind) : CArg → Boo
   | .var x => cx.atomKindOk b i (.var x) k && cx.live S (.var x) && cx.fresh b i (.var x)
   | .lit l => l.fits k
   | .read s ts ls =>
-    match cx.p.storageNamed s with
+    match cx.p.storageNamed s ts with
     | some st =>
-      ts.isEmpty && st.access == .read && cx.kind st.content == k && ls.size == st.locators.size &&
+      st.access == .read && cx.kind st.content == k && ls.size == st.locators.size &&
         (List.range ls.size).all fun j =>
           let a := ls[j]?.getD (.lit .none)
           let t := st.locators[j]?.getD noRef
@@ -1011,7 +1012,7 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
         return S
   | .load _ ty op args =>
     let some st := cx.p.storages[op.ref.toNat]? | fail w .inv1 "unknown-op" fun _ => s!"no storage {op.name}"
-    req op.args.isEmpty w .subset "static-args" fun _ => s!"{op.name}: static arguments"
+    req (op.args == st.targs) w .inv1 "static-args" fun _ => s!"{op.name}: the row has other type arguments"
     req (args.size == st.locators.size) w .inv1 "arity" fun _ => s!"statement {i}: {op.name} arity"
     locatorsOk cx b i S w op.name args st
     req (st.pres.all fun pr => cx.knows b [] (pr.inst args)) w .inv4 "pre"
@@ -1023,10 +1024,10 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
     return S
   | .swap x ty op args new =>
     let some st := cx.p.storages[op.ref.toNat]? | fail w .inv1 "unknown-op" fun _ => s!"no storage {op.name}"
-    req op.args.isEmpty w .subset "static-args" fun _ => s!"{op.name}: static arguments"
+    req (op.args == st.targs) w .inv1 "static-args" fun _ => s!"{op.name}: the row has other type arguments"
     req (args.size == st.locators.size) w .inv1 "arity" fun _ => s!"statement {i}: {op.name} arity"
     locatorsOk cx b i S w op.name args st
-    req (st.pres.all fun pr => cx.knows b [] (pr.inst args)) w .inv4 "pre"
+    req (st.writePres.all fun pr => cx.knows b [] (pr.inst args)) w .inv4 "pre"
       fun _ => s!"statement {i}: {op.name} runs where its precondition is not known"
     req (cx.kind ty == .opt st.content) w .inv1 "result" fun _ => s!"statement {i}: swap gives Empty+ of the content"
     req (st.access == .readWrite) w .inv1 "read-only" fun _ => s!"statement {i}: {op.name} is read-only"
@@ -1175,8 +1176,8 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
           (exitGive cx c x.kind) arm
       | none => .ok ()
   | .ask o args _ arms =>
-    req o.args.isEmpty w .subset "static-args" fun _ => s!"{o.name}: static arguments"
     let some r := cx.p.requests[o.ref.toNat]? | fail w .inv1 "unknown-op" fun _ => s!"no request {o.name}"
+    req (o.args == r.targs) w .inv1 "static-args" fun _ => s!"{o.name}: the row has other type arguments"
     req (args.size == r.params.size) w .inv1 "arity" fun _ => s!"{o.name} takes {r.params.size}"
     forIdx args.size fun j => do
       let a := args[j]?.getD (.lit .none)
@@ -1253,7 +1254,7 @@ def checkBlock (cx : Ctx) (b : Nat) : CheckM Unit := do
     req ((blk.contract.facts[k]?.getD default).args.all fun
       | .var x => cx.inScope b 0 x
       | .lit _ => true
-      | .read s _ ls => ((cx.p.storageNamed s).map (·.access == .read)).getD false && ls.all fun
+      | .read s ts ls => ((cx.p.storageNamed s ts).map (·.access == .read)).getD false && ls.all fun
         | .var x => cx.inScope b 0 x
         | .lit _ => true) w .inv1 "contract-scope"
       fun _ => s!"contract fact {k} is not defined on arrival, or reads a family that is not read-only"
@@ -1352,8 +1353,8 @@ def Program.pargOk (p : Program) (tys : Array TyId) (k : Kind) : PArg → Bool
 a read-only family on operands or literals. -/
 def Program.leafOk (p : Program) (tys : Array TyId) (k : Kind) : PLeaf → Bool
   | .val a => p.pargOk tys k a
-  | .read s _ ls =>
-    match p.storageNamed s with
+  | .read s ts ls =>
+    match p.storageNamed s ts with
     | some st =>
       st.access == .read && p.kindOf st.content == k && ls.length == st.locators.size &&
         (ls.zip st.locators.toList).all fun (a, t) => p.pargOk tys (p.kindOf t) a
@@ -1386,10 +1387,6 @@ semantics do not take yet. A type they do not take is refused where it is
 used (`subsetTy`), an operation where it stands. -/
 def Program.pending (p : Program) : Option String :=
   let marks (what name : String) (absent : Bool) : List String := if absent then [] else [s!"{what} {name}"]
-  let reads (name : String) (pres : List Pre) : List String :=
-    marks "type arguments of a read in a precondition of" name (pres.all (·.args.all fun
-      | .read _ ts _ => ts.isEmpty
-      | .val _ => true))
   (p.units.toList.map (s!"unit {·.name}") ++ p.prims.toList.map (s!"prim {·.name}") ++
     p.insts.toList.map (s!"inst {·.name}") ++ p.impls.toList.map (fun i => s!"impl {i.owner}: {i.key}") ++
     p.typeDecls.toList.flatMap (fun
@@ -1397,12 +1394,7 @@ def Program.pending (p : Program) : Option String :=
         marks "the base class's type arguments of" n baseArgs.isEmpty ++ marks "the interfaces of" n ifaces.isEmpty
       | .iface n .. => [s!"interface {n}"]
       | .enum .. | .data .. => []) ++
-    p.storages.toList.flatMap (fun s =>
-      marks "the type arguments of storage" s.name s.targs.isEmpty ++
-        marks "the write preconditions of storage" s.name s.wpres.isEmpty ++ reads s.name s.pres) ++
-    p.requests.toList.flatMap (fun r =>
-      marks "the type arguments of request" r.name r.targs.isEmpty ++ marks "the entry entered by" r.name r.enters.isNone ++
-        reads r.name r.pres) ++ reads "call direct" p.callPres ++
+    p.requests.toList.flatMap (fun r => marks "the entry entered by" r.name r.enters.isNone) ++
     p.contracts.toList.flatMap fun c => marks "slot" c.name (!c.slot)).head?
 
 /-! ## Tables -/
@@ -1515,7 +1507,7 @@ def checkStorages (p : Program) : CheckM Unit :=
     req (st.locators.all (fun t => p.subsetTy t && !p.borrowish t) && p.plainTy st.content)
       { entry := st.name } .subset "storage"
       fun _ => "storage type outside the subset"
-    req (st.pres.all (p.preOk st.locators)) { entry := st.name } .sigma "pre"
+    req (st.writePres.all (p.preOk st.locators)) { entry := st.name } .sigma "pre"
       fun _ => "a precondition is a bool term on the locators and reads of read-only families"
 
 def checkRequests (p : Program) : CheckM Unit :=

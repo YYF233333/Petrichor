@@ -537,6 +537,11 @@ Answer<wire::Nodes> SceneFacts::Data::nodes(const wire::ClassRef &p_class, const
 						answer.unknown = true;
 					}
 					break;
+				case Reached::OfOwner:
+					// A scene that the project opens by itself has no owner.
+					nowhere = nowhere || (is_entry(id.index()) && opened->whole);
+					answer.unknown = answer.unknown || !is_entry(id.index());
+					break;
 				case Reached::Unknown:
 					answer.unknown = true;
 					break;

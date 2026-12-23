@@ -1,3 +1,32 @@
-54 files, 1627 calls, 65 made again
+54 files, 1633 calls, 111 made again
+breakout/scenes/breakout/breakout.pet:15: not_by_name at `"reset"`: The engine finds "reset" by its name only if it is marked @reflect.
+breakout/scenes/consumables/base/Consumables.pet:88: not_pub at `consumable`: "consumable" is not pub, so only its own file and classes that extend "ConsumableInfoScreen" can use it.
+breakout/scenes/consumables/base/Consumables.pet:91: not_pub at `consumable`: "consumable" is not pub, so only its own file and classes that extend "ConsumableInfoScreen" can use it.
+breakout/scenes/consumables/base/consumable.pet:25: not_pub at `max_possess_amount`: "max_possess_amount" is not pub, so only its own file and classes that extend "Consumable_Info" can use it.
+breakout/scenes/consumables/base/consumable.pet:26: not_pub at `price`: "price" is not pub, so only its own file and classes that extend "Consumable_Info" can use it.
+breakout/scenes/consumables/base/consumable.pet:66: not_pub at `max_possess_amount`: "max_possess_amount" is not pub, so only its own file and classes that extend "Consumable_Info" can use it.
+breakout/scenes/consumables/base/consumable.pet:69: not_pub at `max_possess_amount`: "max_possess_amount" is not pub, so only its own file and classes that extend "Consumable_Info" can use it.
+breakout/scenes/consumables/base/consumable.pet:72: not_pub at `max_possess_amount`: "max_possess_amount" is not pub, so only its own file and classes that extend "Consumable_Info" can use it.
+breakout/scenes/consumables/old_model/old_model.pet:8: not_pub at `max_possess_amount`: "max_possess_amount" is not pub, so only its own file and classes that extend "Consumable_Info" can use it.
+breakout/scenes/consumables/old_model/old_model.pet:9: not_pub at `price`: "price" is not pub, so only its own file and classes that extend "Consumable_Info" can use it.
+breakout/scenes/consumables/package/package.pet:5: not_pub at `max_possess_amount`: "max_possess_amount" is not pub, so only its own file and classes that extend "Consumable_Info" can use it.
+breakout/scenes/consumables/package/package.pet:6: not_pub at `price`: "price" is not pub, so only its own file and classes that extend "Consumable_Info" can use it.
+breakout/scenes/drops/fast/fast_drop.pet:5: not_pub at `effect_multiplier`: "effect_multiplier" is not pub, so only its own file and classes that extend "Drop_Info" can use it.
+breakout/scenes/drops/laser_beam/laser_beam_drop.pet:5: not_pub at `effect_last_time`: "effect_last_time" is not pub, so only its own file and classes that extend "Drop_Info" can use it.
+breakout/scenes/drops/long/long_drop.pet:5: not_pub at `effect_layer`: "effect_layer" is not pub, so only its own file and classes that extend "Drop_Info" can use it.
+breakout/scenes/drops/long/long_drop.pet:5: not_pub at `effect_last_time`: "effect_last_time" is not pub, so only its own file and classes that extend "Drop_Info" can use it.
+breakout/scenes/drops/short/short_drop.pet:5: not_pub at `effect_layer`: "effect_layer" is not pub, so only its own file and classes that extend "Drop_Info" can use it.
+breakout/scenes/drops/short/short_drop.pet:5: not_pub at `effect_last_time`: "effect_last_time" is not pub, so only its own file and classes that extend "Drop_Info" can use it.
+breakout/scenes/drops/slow/slow_drop.pet:5: not_pub at `effect_multiplier`: "effect_multiplier" is not pub, so only its own file and classes that extend "Drop_Info" can use it.
+breakout/scenes/enemies/base/enemy.pet:159: not_by_name at `"current_speed"`: The engine finds "current_speed" by its name only if it is marked @reflect.
+breakout/scenes/managers/breakout_manager.pet:142: overload at `(init_message["selected_policy"])`: No form of this takes "Variant".
+breakout/scenes/skills/base/skill.pet:25: not_pub at `exhaust`: "exhaust" is not pub, so only its own file and classes that extend "Skill_Info" can use it.
+breakout/scenes/skills/base/skill.pet:26: not_pub at `max_charge`: "max_charge" is not pub, so only its own file and classes that extend "Skill_Info" can use it.
+breakout/scenes/skills/base/skill.pet:28: not_pub at `price`: "price" is not pub, so only its own file and classes that extend "Skill_Info" can use it.
+breakout/scenes/ui/consumable_info_screen.pet:30: not_pub at `consumable_info`: "consumable_info" is not pub, so only its own file and classes that extend "Consumable" can use it.
+breakout/scenes/ui/consumable_info_screen.pet:31: not_pub at `consumable_info`: "consumable_info" is not pub, so only its own file and classes that extend "Consumable" can use it.
+breakout/scenes/utility/utility.pet:56: no_member at `create_resource_from_text`: It is not known whether "res://addons/dialogue_manager/dialogue_manager.gd" has "create_resource_from_text".
+breakout/scenes/utility/utility.pet:57: no_member at `get_next_dialogue_line`: It is not known whether "res://addons/dialogue_manager/dialogue_manager.gd" has "get_next_dialogue_line".
+breakout/scenes/utility/utility.pet:58: no_member at `show_dialogue_balloon`: It is not known whether "res://addons/dialogue_manager/dialogue_manager.gd" has "show_dialogue_balloon".
 breakout/scenes/screens/EndMiniGameScreen.tscn:55: not_by_name at `_on_restart_button_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_restart_button_pressed" in "res://breakout/scenes/screens/EndMiniGameScreen.pet".
 breakout/scenes/screens/EndMiniGameScreen.tscn:56: not_by_name at `_on_quit_button_pressed`: A scene can only connect to a function marked @reflect. Add @reflect to "_on_quit_button_pressed" in "res://breakout/scenes/screens/EndMiniGameScreen.pet".

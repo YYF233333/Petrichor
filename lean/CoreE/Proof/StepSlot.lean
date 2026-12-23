@@ -454,7 +454,7 @@ private theorem locator_test {p : Program} {pr : Pre} {vals : List Value}
     | .lit lit => lit.value
   let leaf (vs : List Value) : PLeaf → Option Value
     | .val a => arg vs a
-    | .read name _ ls => (ls.mapM (arg vs)).bind (p.readSlot store name)
+    | .read name ts ls => (ls.mapM (arg vs)).bind (p.readSlot store name ts)
   have same (a : PArg) (k : Kind) (ha : p.pargOk sto.locators k a = true) :
       arg vals.dropLast a = arg vals a := by
     cases a with
@@ -491,7 +491,7 @@ private theorem locator_test {p : Program} {pr : Pre} {vals : List Value}
       split at hk
       next family _ =>
         simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hk
-        apply congrArg (fun ws : Option (List Value) => ws.bind (p.readSlot store name))
+        apply congrArg (fun ws : Option (List Value) => ws.bind (p.readSlot store name ts))
         apply CoreK.mapM_congr
         intro a ha
         have le : ls.length ≤ family.locators.toList.length := by simp [hk.1.2]
@@ -508,11 +508,11 @@ private theorem locator_test {p : Program} {pr : Pre} {vals : List Value}
 
 private theorem swap_pres (S : Setting cx ke T W eid es)
     (hs : cx.sig.storages[s.toNat]? = some sto) (len : args.length = sto.locators.size + 1)
-    (passed : firstFailure cx st args sto.pres = none) :
-    sto.pres.all (·.holds (kprog cx es) st.store (args.dropLast.map EV.v)) = true := by
+    (passed : firstFailure cx st args sto.writePres = none) :
+    sto.writePres.all (·.holds (kprog cx es) st.store (args.dropLast.map EV.v)) = true := by
   have row := forIdx_ok (sigma_rows S.sigma).storages s.toNat (Array.getElem?_eq_some_iff.mp hs).choose
   simp only [Except.bind_unit_ok, req_ok, hs, Option.getD_some] at row
-  change sto.pres.all (·.holds cx.sig st.store (args.dropLast.map EV.v)) = true
+  change sto.writePres.all (·.holds cx.sig st.store (args.dropLast.map EV.v)) = true
   apply List.all_eq_true.mpr
   intro pr hp
   rw [List.map_dropLast, locator_test (List.all_eq_true.mp row.2 pr hp) (by simpa using len)]
@@ -556,9 +556,9 @@ private theorem full_arm {arm : Arm} {bad : BlockId} {ty t : TyId}
     (by simpa [evalAtoms, Option.bind_eq_some_iff] using hev) Af.agree
     (Or.inl (at_target (fr := { f with held := fr.held ++ [] }) S.lowered (hfb ▸ hw) hpc))
 
-private theorem pres_hold (es : Array Entry) (passed : firstFailure cx st args sto.pres = none) :
-    sto.pres.all (·.holds (kprog cx es) st.store (args.map EV.v)) = true := by
-  change sto.pres.all (·.holds cx.sig st.store (args.map EV.v)) = true
+private theorem pres_hold (es : Array Entry) {pres : List Pre} (passed : firstFailure cx st args pres = none) :
+    pres.all (·.holds (kprog cx es) st.store (args.map EV.v)) = true := by
+  change pres.all (·.holds cx.sig st.store (args.map EV.v)) = true
   simpa [firstFailure] using passed
 
 private theorem load_step {k : String} {r : UInt32} {bad : BlockId} {arm : Arm}
@@ -567,7 +567,7 @@ private theorem load_step {k : String} {r : UInt32} {bad : BlockId} {arm : Arm}
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec (.load s) l as)
     (ha : LRel (VAgree (Match.ctx σ st c fr)) args as) (pass : failedPre cx.p st (.load s) args = none)
     (hb : ke.blocks[fr.block]? = some blk)
-    (hss : blk.stmts.toList.drop fr.pc = [.load x (loadTy cx.sig s) (opRef sto.name s) as.toArray])
+    (hss : blk.stmts.toList.drop fr.pc = [.load x (loadTy cx.sig s) (opRef sto.name s sto.targs) as.toArray])
     (hed : blk.edge = .case (.var x) #[branch "Empty" bad, arm])
     (hs : cx.sig.storages[s.toNat]? = some sto) (empty : sto.empty = some k) (fail : cx.p.failOf k = some r)
     (hx : x ∉ c.live) (har : ArmTo ke T W c.live arm "Full" [cx.sig.lentTy sto.content] (loadCfg cx c sto.content))
@@ -578,7 +578,7 @@ private theorem load_step {k : String} {r : UInt32} {bad : BlockId} {arm : Arm}
   let tr' := tr ++ [.load s (args.map EV.v) old]
   have hsE : cx.p.sigma.storages[s.toNat]? = some sto := hs
   have hsK : (kprog cx es).storages[s.toNat]? = some sto := hs
-  have ok := pres_hold es (cx := cx) (st := st) (args := args) (sto := sto)
+  have ok := pres_hold es (cx := cx) (st := st) (args := args) (pres := sto.pres)
     (by simpa [failedPre, hsE, firstFailure, LCx.sig] using pass)
   have ev : evalAtoms fr.env as = some (args.map EV.v) := evalAtoms_of_lrel ha
   obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ := statement (tr := tr) S A hc hb hss hx old
@@ -621,7 +621,7 @@ private theorem swap_out_step {rest : List Stmt}
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec (.swapOut s) l as)
     (ha : LRel (VAgree (Match.ctx σ st c fr)) args as) (pass : failedPre cx.p st (.swapOut s) args = none)
     (hb : ke.blocks[fr.block]? = some blk)
-    (hss : blk.stmts.toList.drop fr.pc = .swap x (slotTy cx.sig s) (opRef sto.name s) as.toArray none :: rest)
+    (hss : blk.stmts.toList.drop fr.pc = .swap x (slotTy cx.sig s) (opRef sto.name s sto.targs) as.toArray none :: rest)
     (hs : cx.sig.storages[s.toNat]? = some sto) (hx : x ∉ c.live) (ht : T x = slotTy cx.sig s)
     (next : Impl cx ke T W { c.passed with
       ctl := .ret [.var x], held := if cx.sig.owns sto.content then c.held ++ [(c.lvl, x)] else c.held } rest blk.edge) :
@@ -632,7 +632,7 @@ private theorem swap_out_step {rest : List Stmt}
   let store' := st.store.erase (slotKey s args)
   have hsE : cx.p.sigma.storages[s.toNat]? = some sto := hs
   have hsK : (kprog cx es).storages[s.toNat]? = some sto := hs
-  have ok := pres_hold es (cx := cx) (st := st) (args := args) (sto := sto)
+  have ok := pres_hold es (cx := cx) (st := st) (args := args) (pres := sto.writePres)
     (by simpa [failedPre, hsE, firstFailure, LCx.sig] using pass)
   have ev : evalAtoms fr.env as = some (args.map EV.v) := evalAtoms_of_lrel ha
   obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ := statement (tr := tr) S A hc hb hss hx old
@@ -666,7 +666,7 @@ private theorem swap_in_step {rest : List Stmt} {a : Atom}
     (ha : LRel (VAgree (Match.ctx σ st c fr)) args as) (pass : failedPre cx.p st (.swapIn s) args = none)
     (hb : ke.blocks[fr.block]? = some blk)
     (hss : blk.stmts.toList.drop fr.pc =
-      .swap x (slotTy cx.sig s) (opRef sto.name s) as.dropLast.toArray (some a) :: rest)
+      .swap x (slotTy cx.sig s) (opRef sto.name s sto.targs) as.dropLast.toArray (some a) :: rest)
     (hs : cx.sig.storages[s.toNat]? = some sto) (last : as.getLast? = some a)
     (held : cx.sig.owns sto.content = true → heldVar c.held a = true)
     (hx : x ∉ c.live) (ht : T x = slotTy cx.sig s)
@@ -957,8 +957,8 @@ theorem step_slot_op :
   obtain ⟨pres, chk, fail⟩ : ∃ pres, opChecks cx o as = checksFor as pres ∧
       failedPre cx.p st o args = firstFailure cx st args pres := by
     cases o with
-    | load s | swapIn s | swapOut s =>
-      exact ⟨((cx.sig.storages[s.toNat]?).map Storage.pres).getD [], rfl, rfl⟩
+    | load s => exact ⟨((cx.sig.storages[s.toNat]?).map Storage.pres).getD [], rfl, rfl⟩
+    | swapIn s | swapOut s => exact ⟨((cx.sig.storages[s.toNat]?).map Storage.writePres).getD [], rfl, rfl⟩
     | full | empty | view | make | field | borrow => exact ⟨[], rfl, rfl⟩
     | _ => contradiction
   rw [chk] at hop

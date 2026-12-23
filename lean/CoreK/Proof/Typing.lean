@@ -639,7 +639,7 @@ theorem Fact.mem_vars {f : Fact} {y : VarId} :
 
 theorem Fact.test_congr {env' : Env} {store' : Store} {f : Fact}
     (he : ∀ y ∈ f.vars, env'.get y = env.get y)
-    (hs : ∀ s ts ls, CArg.read s ts ls ∈ f.args.toList → p.readSlot store' s = p.readSlot store s) :
+    (hs : ∀ s ts ls, CArg.read s ts ls ∈ f.args.toList → p.readSlot store' s ts = p.readSlot store s ts) :
     f.test p store' env' = f.test p store env := by
   unfold Fact.test
   rw [mapM_congr (g := CArg.value p store env) (fun a ha => ?_)]
@@ -682,14 +682,14 @@ theorem Pre.test_inst {as : Array Atom} {vs : List Value} (h : evalAtoms env as.
   simp only [Pre.inst, Fact.test, List.toList_toArray, List.mapM_map, Pre.holds]
   let leaf : PLeaf → Option Value
     | .val a => arg a
-    | .read s _ ls => (ls.mapM arg).bind (p.readSlot store s)
+    | .read s ts ls => (ls.mapM arg).bind (p.readSlot store s ts)
   rw [mapM_congr (g := leaf) (fun a _ => ?_)]
   · rfl
   cases a with
   | val a => exact (CArg.value_ofAtom p store env (atom a)).trans (ha a)
   | read s ts ls =>
-    change (evalAtoms env (ls.map atom).toArray.toList).bind (p.readSlot store s) =
-      (ls.mapM arg).bind (p.readSlot store s)
+    change (evalAtoms env (ls.map atom).toArray.toList).bind (p.readSlot store s ts) =
+      (ls.mapM arg).bind (p.readSlot store s ts)
     simp [evalAtoms_mapM, Function.comp_def, ha]
 
 theorem pres_hold {cx : Ctx} {b : Nat} {as : Array Atom} {vs : List Value} {pres : List Pre}

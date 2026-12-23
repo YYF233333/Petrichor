@@ -149,10 +149,10 @@ def Program.storeOk (p : Program) (s : Store) : Prop :=
 
 /-! ## Facts on the store -/
 
-/-- The content of slot `s(vs)` of the family named `s`; `none` where the slot
-is `Empty` or no family has the name. -/
-def Program.readSlot (p : Program) (store : Store) (s : String) (vs : List Value) : Option Value :=
-  (p.storageId? s).bind fun i => store[(UInt32.ofNat i, vs)]?
+/-- The content of slot `s[ts](vs)`; `none` where the slot is `Empty` or no
+family has that key. -/
+def Program.readSlot (p : Program) (store : Store) (s : String) (ts : Array TyId) (vs : List Value) : Option Value :=
+  (p.storageId? s ts).bind fun i => store[(UInt32.ofNat i, vs)]?
 
 /-- Primitive `pred` gives `true` on `vs`; with `pred` empty, `vs` is `[true]`. -/
 def predHolds (pred : String) (vs : List Value) : Bool :=
@@ -169,7 +169,7 @@ def Pre.holds (p : Program) (store : Store) (vs : List Value) (pr : Pre) : Bool 
     | .lit l => l.value
   let leaf : PLeaf → Option Value
     | .val a => arg a
-    | .read s _ ls => (ls.mapM arg).bind (p.readSlot store s)
+    | .read s ts ls => (ls.mapM arg).bind (p.readSlot store s ts)
   match pr.args.mapM leaf with
   | some ws => predHolds pr.check ws
   | none => false
@@ -318,7 +318,7 @@ def enter (eid : Nat) (vs : List Value) (taken : List Value) : Frame :=
 def CArg.value (p : Program) (store : Store) (env : Env) : CArg → Option Value
   | .var x => env.get x
   | .lit l => l.value
-  | .read s _ ls => (evalAtoms env ls.toList).bind (p.readSlot store s)
+  | .read s ts ls => (evalAtoms env ls.toList).bind (p.readSlot store s ts)
 
 /-- Fact `f` holds in a frame. A read of an `Empty` slot makes it false. -/
 def Fact.test (p : Program) (store : Store) (env : Env) (f : Fact) : Bool :=
@@ -403,7 +403,7 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
     | none, _ => st.stuck .badOp
     | _, none => st.stuck .undefined
     | some sto, some vs =>
-      if !sto.pres.all (·.holds p st.store vs) then st.stuck .badOp else
+      if !sto.writePres.all (·.holds p st.store vs) then st.stuck .badOp else
       if !fr.lends true args vs (List.range args.size) then st.stuck .dead else
       let key := (op.ref, vs)
       let old := match st.store[key]? with
