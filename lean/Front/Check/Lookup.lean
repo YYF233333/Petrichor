@@ -140,7 +140,8 @@ def called (n : NameId) (given : Nat) (around : Around := {}) : List Entry :=
   | Front.Word.wrap => [Host.one [int, int, int] int fun _ => `util.wrapi, Host.one [float, float, float] float fun _ => `util.wrapf]
   | Front.Word.lerp => Host.one [float, float, float] float (fun _ => `util.lerpf) ::
       lerps.map fun (v, m) => Host.one [.builtin v, .builtin v, float] (.builtin v) (Host.named v m)
-  | Front.Word.snapped => under Table.functions n ++ (snappedInt .int .int).toList ++
+  -- The step decides: a whole one gives an `int`, whatever is snapped to it.
+  | Front.Word.snapped => under Table.functions n ++ [snappedInt .int .int, snappedInt .float .int].filterMap id ++
       (floats ++ ints).map fun v => Host.one [.builtin v, .builtin v] (.builtin v) (Host.named v "snapped")
   | Front.Word.snappedi => [snappedInt .int .int, snappedInt .float .int, snappedInt .int .float, snappedInt .float .float].filterMap id
   | Front.Word.range => range

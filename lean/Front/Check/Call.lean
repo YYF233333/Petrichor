@@ -196,10 +196,8 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
     ofEntries c n spot e.toList (some of.ty) given
   | .global x (.utility f) => ofEntries c n spot (Builtin.Host.utility (← .fact (.text x)) f given).toList none given
   | .language x => match on with
-    | some on => match ← look (.got on) with
-      | .no _ => match ← look (.thing on) with
-        | .type t => ofType t x
-        | _ => .stop (.syntax n)
+    | some on => match ← look (.thing on) with
+      | .type t => ofType t x
       | _ => do
         let t ← look (.type on)
         if t matches .func .. then if x == Front.Word.bind then
