@@ -57,9 +57,15 @@ def receive (loc : At) (t : Ty) (v : Value) : M Value :=
   | .ok none => fault "ElementType" loc
   | .error what => later what
 
+/-- §4.2.2.2c An object whose end has begun is held by nothing that could outlive it. -/
+def holdable (loc : At) (v : Value) : M Unit := do
+  let w ← world
+  if (World.held v).any fun v => ((World.object? v).bind (w.objects[·]?)).any fun o => o.counted && o.ending then fault "HoldRefused" loc
+
 /-- §4.4.1d §6.1.2.2e What the array `box` keeps of a value that is written into it at `loc`. What comes through a bare array is taken
 as what the array was made for. -/
 def takenIn (loc : At) (box v : Value) : M Value := do
+  holdable loc v
   let some b := (← world).box? box | later "not an array"
   let v ← match elementOf b.ty, v with
     | some t, .variant _ => if t == .variant then pure v else receive loc t v
@@ -68,6 +74,8 @@ def takenIn (loc : At) (box v : Value) : M Value := do
 
 /-- §6.1.2.2e The same of an entry of a dictionary. -/
 def takenInto (loc : At) (box k v : Value) : M (Value × Value) := do
+  holdable loc k
+  holdable loc v
   let some b := (← world).box? box | later "not a dictionary"
   let some (s, t) := entryOf b.ty | later "not a dictionary"
   let taken (t : Ty) (v : Value) : M Value := match v with
@@ -240,14 +248,17 @@ def array (name : String) (types : List Ty) (convert : Option (Value → Value))
     c.writable
     let m := m.toInt.toNat
     let own := ((← world).box? c.box).bind (elementOf ·.ty)
-    if m ≤ n then c.become (xs.extract 0 m) [] (xs.extract m n).toList else
+    if m ≤ n then c.become (xs.extract 0 m) [] (xs.extract m n).toList else do
       -- §4.5.1e1: each new place gets a value of its own, behind a bare array the one that the engine fills in.
       let more ← (List.range (m - n)).mapM fun _ => do
         if c.item == .variant && own != some .variant then return ← filled own
         match ← c.default with
         | some v => return bare v
         | none => fault "NoDefault" c.loc
-      c.become (xs ++ more.toArray) more []
+      -- §4.1.2.2: code of the program and of others can have run as these were made.
+      let now ← c.items
+      if now.size != n then later "§4.1.2.4: an array that changes while its new items are made"
+      c.become (now ++ more.toArray) more []
     keep unstated
   | "erase", [x] =>
     c.writable

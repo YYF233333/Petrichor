@@ -37,8 +37,6 @@ structure Frame where
 structure State where
   world : World
   frame : Frame
-  /-- How many layers are active. -/
-  depth : Nat := 0
 
 /-- §4.1.3.2b What a body can enter, with the place that a layer too many is an error of. -/
 inductive Enter where
@@ -54,7 +52,7 @@ inductive Enter where
   | round (cond : Expr) (body : List Stmt)
   /-- §4.3.1.4 What was in a container goes, as this has ended or has given it up. -/
   | emptied (items : Items)
-  /-- §4.3.1.4 The last hold on an object is gone. -/
+  /-- §4.3.1.4 §6.3.2.3 The last hold on an object is gone, or it is freed. -/
   | ended (object : Nat)
 
 /-- §4.3.1.2d What comes back: a value, or of a loop the one that a `return` in it gives. -/
@@ -69,6 +67,9 @@ inductive Ask where
   | wait (func : Member) (args : List Value)
   /-- §4.3.1.4 Which of the entries of a dictionary that are left goes next, by its place among them. -/
   | next (left : Nat)
+  /-- §4.1.2.2 To go on. It is told of a line, an error, an object that was made or is gone, or a property that is read or was written, and
+  code of others can run by it: one that hears of the line, a destructor, an accessor. -/
+  | tells (o : Obs)
   deriving DecidableEq, Repr
 
 /-- §4.1.3.1 -/
@@ -80,6 +81,8 @@ inductive Answer where
   | cancelled
   /-- §4.3.1.4 -/
   | nth (i : Nat)
+  /-- §4.1.2.2 -/
+  | done
   deriving DecidableEq, Repr
 
 /-- §4.1.1.1b What a run does next. -/
@@ -88,8 +91,6 @@ inductive Run (α : Type) where
   /-- `w` is the world that the outside gets. -/
   | asks (q : Ask) (w : World) (go : Answer → World → Run α)
   | enters (what : Enter) (s : State) (go : Except Out what.Gives × State → Run α)
-  /-- A step is spent here, in this world. -/
-  | passes (w : World) (next : Run α)
   /-- No steps are left. The run is in its middle: nothing is let go, and nobody is told. -/
   | cut
 
@@ -99,7 +100,6 @@ def Run.bind {α β : Type} (r : Run α) (f : α → Run β) : Run β :=
   | .done x => f x
   | .asks q w go => .asks q w fun a w => (go a w).bind f
   | .enters e s go => .enters e s fun r => (go r).bind f
-  | .passes w r => .passes w (r.bind f)
   | .cut => .cut
 
 instance : Monad Run where
@@ -129,22 +129,31 @@ def fromWorld {α : Type} (f : World → World × α) : M α := do
   onWorld fun _ => w
   return x
 
-/-- §4.1.3.1a §4.1.3.1b Reports a program error, before anything is released. -/
-def fault {α : Type} (kind : String) (loc : At) : M α := do
-  let place := (← get).frame.place loc
-  onWorld (World.say (.fault kind place))
-  throw .fault
-
 /-- §4.1.2.1 §4.1.3.1 §4.3.1.2e The one place where a rule gives control away. Meanwhile all that is held stays held. -/
 def ask (q : Ask) : M Answer := ExceptT.mk fun s => .asks q s.world fun a w => .done (.ok a, { s with world := w })
 
-/-- §4.1.3.1 §4.3.1.1b -/
-def waitFor (func : Member) (args : List Value) : M Value := do
-  match ← ask (.wait func args) with
+/-- §4.1.2.2 -/
+def say (o : Obs) : M Unit := do
+  onWorld (World.say o)
+  let .done ← ask (.tells o) | later "no answer to what is told"
+
+/-- §4.1.3.1a §4.1.3.1b Reports a program error, before anything is released. -/
+def fault {α : Type} (kind : String) (loc : At) : M α := do
+  say (.fault kind ((← get).frame.place loc))
+  throw .fault
+
+/-- §4.1.3.1 §4.1.3.2a §4.3.1.1b An `await` at `loc`. The layer of its function is none while it waits, and has to have room again. -/
+def waitFor (loc : At) (func : Member) (args : List Value) : M Value := do
+  onWorld fun w => { w with depth := w.depth - 1 }
+  let answer ← ask (.wait func args)
+  let room := (← world).depth < 1024
+  onWorld fun w => { w with depth := w.depth + 1 }
+  if !room then fault "CallDepth" loc
+  match answer with
   | .value v => return v
   | .failed => throw .fault
   | .cancelled => throw .cancelled
-  | .nth _ => later "no answer to a wait"
+  | .nth _ | .done => later "no answer to a wait"
 
 /-! ## Letting go -/
 
@@ -161,7 +170,7 @@ def release (vs : List Value) : M Unit :=
         goInto (.emptied items)
       | _ => return
     | v => match World.object? v with
-      | some n => if (w.objects[n]?).any fun o => o.holds == 0 && o.counted && o.alive then goInto (.ended n)
+      | some n => if (w.objects[n]?).any fun o => o.holds == 0 && o.counted && o.alive && !o.ending then goInto (.ended n)
       | none => return
 
 /-- §4.3.1.4 Of an entry the value goes before the key, and which entry goes next the host says. There are `n`. -/
@@ -220,6 +229,14 @@ def whether {α : Type} (x : M α) (good bad : World → World) : M α :=
     modify fun s => { s with world := (match r with | .ok _ => good | .error _ => bad) s.world }
     return r
 
+/-- §4.1.3.1d `x` as an entry by itself, whose error ends there. -/
+def byItself (x : M Value) : M Unit :=
+  ExceptT.mk do
+    match ← x.run with
+    | .ok v => (release [v]).run
+    | .error (.later what) => return .error (.later what)
+    | .error _ => return .ok ()
+
 /-- §4.3.1.1b One simple statement or first value: at its end, what it has made goes, the last first. -/
 def statement {α : Type} (x : M α) : M α := do
   let outer := (← get).frame.temps
@@ -267,21 +284,21 @@ caller takes over. At its end the variables go in reverse, then the parameters f
 left. -/
 def layer (loc : At) (place : At → CoreK.Loc) (self : Option Value) (args : List Value) (body : M Value) : M Value := do
   let caller ← get
-  if 1024 ≤ caller.depth then fault "CallDepth" loc
+  if 1024 ≤ caller.world.depth then fault "CallDepth" loc
   let locals := (args.zipIdx.map fun (v, x) => (x, some v)).reverse
-  set { world := args.foldl World.hold caller.world, depth := caller.depth + 1, frame := { place, self, locals } : State }
+  set { world := { args.foldl World.hold caller.world with depth := caller.world.depth + 1 }, frame := { place, self, locals } : State }
   finally_ body do
     let mine := (← get).frame.locals
     modify fun s => { s with frame := { s.frame with locals := [] } }
     release (mine.filterMap (·.2))
-    modify fun s => { caller with world := s.world }
+    modify fun s => { caller with world := { s.world with depth := s.world.depth - 1 } }
 
 /-- §3.6.3.2 A constant is worked out as the class is loaded, apart from what runs. Its errors are the compiler's, and
 nothing in it can be seen. -/
 def atLoad (x : M Value) : M Value := do
   let caller ← get
-  set { caller with depth := 0, frame := { place := fun _ => .none } : State }
-  let v ← finally_ x (modify fun s => { caller with world := s.world })
+  set { world := { caller.world with depth := 0 }, frame := { place := fun _ => .none } : State }
+  let v ← finally_ x (modify fun s => { caller with world := { s.world with depth := caller.world.depth } })
   if (← world).log.size != caller.world.log.size then later "§3.6.3.1 refuses this constant"
   return v
 

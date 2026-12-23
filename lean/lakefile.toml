@@ -270,8 +270,13 @@ name = "waits_lean"
 path = "Meaning/Waits.lean"
 text = true
 
+[[input_file]]
+name = "reentry_lean"
+path = "Meaning/Reentry.lean"
+text = true
+
 # `needs` has every file that `include_str` takes in: Lake does not see those by itself.
 [[lean_lib]]
 name = "Meaning"
-needs = ["rules_txt", "engine_txt", "item_pet", "trial_lean", "refused_lean", "counted_lean", "hosted_lean", "leftout_lean", "waits_lean"]
+needs = ["rules_txt", "engine_txt", "item_pet", "trial_lean", "refused_lean", "counted_lean", "hosted_lean", "leftout_lean", "waits_lean", "reentry_lean"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]

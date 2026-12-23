@@ -30,6 +30,13 @@ def mapThings (f : Value → Value) : Value → Value
   | .seg v => .seg (mapThings f v)
   | v => f v
 
+/-- §4.2.2.1 The objects and containers that a value leads to, also an object that nobody counts and a reference does not hold. -/
+def things : Value → List Value
+  | .full v | .arm _ v | .variant v | .seg v => things v
+  | .pair a b => things a ++ things b
+  | .handle n => [.handle n]
+  | v => match v with | .obj _ | .bound .. => [v] | _ => []
+
 /-- §3.5.2.2 What the text leaves to the engine and nothing here knows, as what `insert` gives. It shows as `?`. -/
 def unstated : Value := .engine "unstated" []
 
@@ -193,15 +200,25 @@ def handOut (w : World) (v : Value) : World × Value :=
     (w, if plain == v then new else .variant new)
   | none => (w, v)
 
-/-- §6.1.2.2d §6.1.2.2f What an item of `box` is where it is read as one of the type `t`, `none` where it is not of this type. In a
-container that the engine could have, an object is seen with the script that it has now, and the outside can have left
-nothing there. One that only the language has keeps its reference. -/
+/-- §6.1.2.2f Whether an item can be handed over as one of the type `t`. The outside can have left nothing in the place of an object, and an
+object can have lost its script or got another one. One that was freed is handed over (§6.1.2.2g). -/
+def delivers (w : World) : Ty → Value → Bool
+  | .option t, .arm "Some" (.pair v .unit) => delivers w t v
+  | .cls c _, v => match object? (bare v), c with
+    | some n, .script d => (w.objects[n]?).all fun o => !o.alive || o.isA.all (·.contains d)
+    | some _, .engine _ => true
+    | none, _ => false
+  | _, _ => true
+
+/-- §6.1.2.2d §6.1.2.2f §6.1.2.2g1 What an item of `box` is where it is read as one of the type `t`, `none` where it is not of this type. In a
+container that the engine could have, an object is seen with the script that it has now. One that only the language has keeps its
+reference. -/
 def read (w : World) (box : Value) (t : Ty) (v : Value) : Option Value :=
   let now : Value → Value
     | .bound id b => .bound id (((object? (.bound id b)).bind (w.objects[·]?.map (·.binding))).getD b)
     | v => v
   let v := if (w.box? box).any fun b => (mark b.ty).isSome then mapThings now v else v
-  if (t matches .cls ..) && bare v == .unit then none else some (seenAs t v)
+  if w.delivers t v then some (seenAs t v) else none
 
 /-- §4.4.4.1b §4.4.4.2b §4.4.4.2a Sets the entry of `k`: one that is there keeps its key and place, a new key is
 copied and frozen. Gives what goes: the old value. -/

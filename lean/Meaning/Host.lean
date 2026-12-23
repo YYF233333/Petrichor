@@ -486,7 +486,7 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
     if ok then give w [] else return .fault w
   | "object.new", [c] =>
     let name := described c
-    held (w.newObject name ((bases p name).contains "RefCounted") ((t.layout name).map fun (key, _) => (key, none)))
+    held (w.made name ((bases p name).contains "RefCounted") ((t.layout name).map fun (key, _) => (key, none)))
   | "object.deliver", [v] =>
     let some n := World.object? v | throw "object.deliver: no object"
     let name := (w.objects[n]?.map (·.cls)).getD "?"
@@ -508,7 +508,7 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
       | [] => throw name
     else if name.startsWith "engine.new." then
       let c := (name.drop 11).toString
-      held (w.newObject c ((engineChain engineClasses.length c).contains "RefCounted") [])
+      held (w.made c ((engineChain engineClasses.length c).contains "RefCounted") [])
     else match accessor name, args with
     | some (x, false), [o] =>
       let some n := World.object? o | throw s!"{name}: no object"

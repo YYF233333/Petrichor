@@ -16,7 +16,6 @@ inductive Run.Begins {α : Type} : Run α → Run α → Prop
   | asks {q : Ask} {w : World} {go go' : Answer → World → Run α} : (∀ a w', Begins (go a w') (go' a w')) → Begins (.asks q w go) (.asks q w go')
   | enters {e : Enter} {s : State} {go go' : Except Out e.Gives × State → Run α} : (∀ r, Begins (go r) (go' r)) →
       Begins (.enters e s go) (.enters e s go')
-  | passes {w : World} {r r' : Run α} : Begins r r' → Begins (.passes w r) (.passes w r')
 
 variable {α β : Type}
 
@@ -25,7 +24,6 @@ theorem Run.Begins.refl (r : Run α) : r.Begins r := by
   | done x => exact .done x
   | asks _ _ _ ih => exact .asks ih
   | enters _ _ _ ih => exact .enters ih
-  | passes _ _ ih => exact .passes ih
   | cut => exact .cut _
 
 theorem Run.Begins.trans {a b c : Run α} (h : a.Begins b) (k : b.Begins c) : a.Begins c := by
@@ -34,7 +32,6 @@ theorem Run.Begins.trans {a b c : Run α} (h : a.Begins b) (k : b.Begins c) : a.
   | done => exact k
   | asks _ ih => cases k with | asks k => exact .asks fun a w => ih a w (k a w)
   | enters _ ih => cases k with | enters k => exact .enters fun r => ih r (k r)
-  | passes _ ih => cases k with | passes k => exact .passes (ih k)
 
 theorem Run.Begins.bind {r r' : Run α} {f f' : α → Run β} (h : r.Begins r') (k : ∀ x, (f x).Begins (f' x)) : (r.bind f).Begins (r'.bind f') := by
   induction h with
@@ -42,7 +39,6 @@ theorem Run.Begins.bind {r r' : Run α} {f f' : α → Run β} (h : r.Begins r')
   | done x => exact k x
   | asks _ ih => exact .asks ih
   | enters _ ih => exact .enters ih
-  | passes _ ih => exact .passes ih
 
 /-- §4.1.3.2b What is entered goes further, so the whole does. -/
 theorem Run.Begins.within {into into' : (what : Enter) → State → Run (Except Out what.Gives × State)}
@@ -50,8 +46,7 @@ theorem Run.Begins.within {into into' : (what : Enter) → State → Run (Except
   induction r with
   | done x => exact .done x
   | asks _ _ _ ih => exact .asks ih
-  | enters e s _ ih => exact .passes ((h e s).bind ih)
-  | passes _ _ ih => exact .passes ih
+  | enters e s _ ih => exact (h e s).bind ih
   | cut => exact .cut _
 
 theorem Program.enter_more (p : Program) {n m : Nat} (h : n ≤ m) (e : Enter) (s : State) : (p.enter n e s).Begins (p.enter m e s) := by

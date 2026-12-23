@@ -46,8 +46,14 @@ structure Object where
   counted : Bool
   holds : Nat := 0
   alive : Bool := true
-  /-- §4.2.2.2 The script that it has now. A reference with another number is of one that it had before. -/
+  /-- §4.2.2.2c Its end has begun: nobody can hold it any more, and it does not end again. -/
+  ending : Bool := false
+  /-- §4.2.2.2 The script that it has now, 0 for none. A reference with another number is of one that it had before. -/
   binding : Nat := 0
+  /-- §4.2.2.2a How many scripts it has had behind the first one. -/
+  scripts : Nat := 0
+  /-- §6.1.2.2f The classes of the program that it is of now. `none`: not known, as in a run of Core-E, where no script changes. -/
+  isA : Option (List Types.DeclId) := none
   slots : List ((String × String) × Option Value) := []
   /-- §3.5.5.2 Properties of the engine that the program has written. -/
   props : List (String × Value) := []
@@ -135,6 +141,8 @@ structure World where
   /-- §3.6.3.1 The constants that have been read, by class and name. -/
   consts : List ((String × String) × Value) := []
   setups : List (String × Setup) := []
+  /-- §4.1.3.2a How many layers are active on the thread. -/
+  depth : Nat := 0
   /-- §6.4.2c The fields of the structs. -/
   structs : List (String × List (String × Shape)) := []
   log : Array Obs := #[]
@@ -149,6 +157,11 @@ def say (o : Obs) (w : World) : World := { w with log := w.log.push o }
 def ref (n : Nat) (counted : Bool) : Value :=
   let id := UInt64.ofNat (n + 1) + if counted then 0x8000000000000000 else 0
   .bound id (n + 1)
+
+/-- §4.2.2.2 A reference to the object `n` as one of the script `b`. -/
+def scriptRef (n : Nat) (counted : Bool) (b : Nat) : Value := match ref n counted with
+  | .bound id _ => .bound id b
+  | v => v
 
 /-- §4.2.2.1 The number of the object that a reference leads to. -/
 def object? : Value → Option Nat
@@ -178,11 +191,16 @@ def newBox (w : World) (items : Items) (ty : Ty) : World × Value :=
   let w := items.values.foldl hold w
   ({ w with boxes := w.boxes.push { items, ty } }, .handle w.boxes.size)
 
-/-- §5.1.2.2b2 §5.1.1 -/
+/-- §5.1.2.2b2 §5.1.1 A new object, of which nobody has been told yet. -/
 def newObject (w : World) (cls : String) (counted : Bool) (slots : List ((String × String) × Option Value)) :
     World × Value :=
   let n := w.objects.size
-  ({ w with objects := w.objects.push { cls, counted, slots, binding := n + 1 } }.say (.made n cls), ref n counted)
+  ({ w with objects := w.objects.push { cls, counted, slots, binding := n + 1 } }, ref n counted)
+
+/-- §5.1.2.2b2 -/
+def made (w : World) (cls : String) (counted : Bool) (slots : List ((String × String) × Option Value)) : World × Value :=
+  let (w, v) := w.newObject cls counted slots
+  (w.say (.made (w.objects.size - 1) cls), v)
 
 /-- §4.2.1b -/
 def box? (w : World) : Value → Option Box

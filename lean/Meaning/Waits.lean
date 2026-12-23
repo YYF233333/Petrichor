@@ -14,7 +14,9 @@ open Meaning.Trial (n as_ lit cls item itemTy int ints)
 
 /-! ## The program -/
 
-def names : List String := ["axis", "a", "b", "bump", "ever", "spin", "both", "add", "give", "lend", "take", "turns", "item", "keeps", "d", "rows", "xs", "i", "append",
+def names : List String := ["axis", "a", "b", "bump", "ever", "spin", "both", "add", "give", "lend", "take", "turns", "item", "keeps", "d", "said", "line", "node", "ranked", "process_priority", "coloured", "offsets", "colours", "g", "Holder", "_init", "held",
+  "swapped", "items", "emptied", "clear", "Base", "Sub", "_notification", "what", "dies", "Dying", "keeper", "kept", "Unit", "Elite", "hp", "hit", "hits",
+  "sets", "lost", "again", "units", "u", "deep", "Struct", "first", "grown", "resize", "Gradient", "loses", "rests", "rows", "xs", "i", "append",
   "print", "Item", "new", "S", "Object", "RefCounted", "Resource", "PackedScene", "Node"]
 def id (s : String) : Types.NameId := .ofNat (names.idxOf s)
 def vec : Ty := .builtin .vector2i
@@ -87,39 +89,16 @@ def world (ty : Ty) (xs : List Value) (spare : Nat := 0) : World :=
   { w.hold x with theirs := [x] }
 def example_ : World := world rows [v 1 2]
 
-/-- One way to run the program, in a world. -/
-structure Setting where
-  form : Form := p.form
-  world : World := example_
-
-def Setting.names (s : Setting) : Names := (s.world.reach {}).1
-def Setting.start (s : Setting) : Reach := (s.world.reach {}).2
-def Setting.meaning (s : Setting) : Meaning := s.form.meaning s.world s.names
-
-/-- A move by what the outside can reach when it is made. -/
-abbrev Act := Reach → Move
-/-- The course that the acts make, as `steps` steps show it. -/
-def Setting.course (s : Setting) (acts : List Act) (steps : Nat := 100) : List Move :=
-  acts.foldl (fun h act => h ++ [act (reachNow s.start (s.meaning steps h))]) []
-
-def call (f : String) (args : List Value := []) : Act := fun r => ⟨.enter none (.call f args), r⟩
-def answer (i : Nat) (a : Answer) (change : Reach → Reach := fun r => r) : Act := fun r => ⟨.answer i a, change r⟩
-def wakes (i : Nat) (x : Int64 := 0) := answer i (.value (.int x))
-
-/-- The outside writes other items into the container, makes it read-only, and lets go of it. -/
-def becomes (xs : List Value) (r : Reach) : Reach := { r with boxes := r.boxes.map (·.map ({ · with items := .array xs.toArray })) }
-def frozen (r : Reach) : Reach := { r with boxes := r.boxes.map (·.map ({ · with readOnly := true })) }
-def leaves (r : Reach) : Reach := { r with holds := [] }
-
 def Value.shows : Value → String
   | .engine _ xs => toString (xs.map fun x => x.toInt64.toInt)
   | .int i => toString i
+  | .float x => toString (Float.ofBits x)
   | .handle b => s!"box {b}"
-  | _ => "?"
+  | v => ((World.object? v).map fun n => s!"o{n}").getD "?"
 /-- `!` a request, `.` an end, and behind them the containers in reach. An error is by its kind and the node of its place. -/
 def Seen.shows : Seen → String
-  | .told (.fault k (.code f _ (.node i))) => s!"{k} at {f}:{i}"
-  | .told o => (Obs.showsAll [o]).headD ""
+  | .asks (.tells (.fault k (.code f _ (.node i)))) _ => s!"{k} at {f}:{i}"
+  | .asks (.tells o) _ => o.shows
   | .asks (.wait f xs) r => s!"! {p.text f.name}({", ".intercalate (xs.map Value.shows)})" ++ inReach r
   | .asks (.next left) _ => s!"? one of {left}"
   | .ends (.ok _) r => "." ++ inReach r
@@ -132,13 +111,82 @@ where
     | some b => " " ++ toString (b.items.values.map Value.shows)
     | none => " -")
 
-def Setting.shows (s : Setting) (acts : List Act) (steps : Nat := 100) : List String := (s.meaning steps (s.course acts)).map Seen.shows
+/-- One way to run a program, in a world. -/
+structure Setting where
+  program : Program := p
+  form : Form := p.form
+  world : World := example_
+
+def Setting.names (s : Setting) : Names := (s.world.reach {}).1
+def Setting.start (s : Setting) : Reach := (s.world.reach {}).2
+def Setting.meaning (s : Setting) : Meaning := s.form.meaning s.world s.names
+def Setting.first (s : Setting) : Session := { world := s.world, names := s.names }
+
+/-- What the outside does. What it is told of on the way there it answers without a change. -/
+inductive Act where
+  | enter (e : HostEntry) (change : Reach → Reach := fun r => r)
+  /-- The answer to the `k`-th wait. -/
+  | wait (k : Nat) (a : Answer) (change : Reach → Reach)
+  /-- The answer to the question which entry goes next. -/
+  | next (i : Nat) (change : Reach → Reach := fun r => r)
+  /-- The answer to what it is told now. -/
+  | done (change : Reach → Reach)
+  /-- It does `a` where it is told `text`, before it answers that. -/
+  | at_ (text : String) (a : Act)
+
+/-- A course so far, and where it has led. -/
+structure Course where
+  moves : List Move := []
+  now : Session
+
+/-- What the outside is told of and has not answered, the newest first, with its number. -/
+def Course.heard (c : Course) : List (Nat × Obs) := (pending c.moves c.now.seen).filterMap fun | (n, .tells o) => some (n, o) | _ => none
+
+def Setting.then_ (s : Setting) (steps : Nat) (c : Course) (what : What) (change : Reach → Reach := fun r => r) : Course :=
+  let m : Move := ⟨what, change (reachNow s.start c.now.seen)⟩
+  { moves := c.moves ++ [m], now := s.form.move steps c.now m }
+
+/-- Nothing but `done` to what it is told, until it is told `text`. -/
+def Setting.quiet (s : Setting) (steps : Nat) (text : Option String) : Nat → Course → Course
+  | 0, c => c
+  | fuel + 1, c => match c.heard with
+    | (n, o) :: _ =>
+      if c.now.cut || text == some (Seen.shows (.asks (.tells o) {})) then c else s.quiet steps text fuel (s.then_ steps c (.answer n .done))
+    | [] => c
+
+def Setting.act (s : Setting) (steps : Nat) (c : Course) (a : Act) (text : Option String := none) : Course :=
+  let nth (c : Course) (ok : Ask → Bool) (k : Nat) : Nat :=
+    ((c.now.seen.zipIdx.filterMap fun | (.asks q _, n) => if ok q then some n else none | _ => none)[k]?).getD 999
+  let before := c
+  let c := s.quiet steps text 200 c
+  match a with
+  | .enter e change => s.then_ steps c (.enter e) change
+  | .wait k a change => s.then_ steps c (.answer (nth c (· matches .wait ..) k) a) change
+  | .next i change => s.then_ steps c (.answer (((pending c.moves c.now.seen).head?.map (·.1)).getD 999) (.nth i)) change
+  | .done change => s.then_ steps c (.answer ((c.heard.head?.map (·.1)).getD 999) .done) change
+  | .at_ text a => s.act steps before a (some text)
+
+/-- The course that the acts make, as `steps` steps show it, and at its end nothing that it was told of is without an answer. -/
+def Setting.course (s : Setting) (acts : List Act) (steps : Nat := 100) : Course :=
+  s.quiet steps none 200 (acts.foldl (fun c a => s.act steps c a) { now := s.first })
+
+def call (f : String) (args : List Value := []) : Act := .enter (.step none (.call f args))
+def answer (k : Nat) (a : Answer) (change : Reach → Reach := fun r => r) : Act := .wait k a change
+def wakes (k : Nat) (x : Int64 := 0) := answer k (.value (.int x))
+
+/-- The outside writes other items into the container, makes it read-only, and lets go of it. -/
+def becomes (xs : List Value) (r : Reach) : Reach := { r with boxes := r.boxes.map (·.map ({ · with items := .array xs.toArray })) }
+def frozen (r : Reach) : Reach := { r with boxes := r.boxes.map (·.map ({ · with readOnly := true })) }
+def leaves (r : Reach) : Reach := { r with holds := [] }
+
+def Setting.shows (s : Setting) (acts : List Act) (steps : Nat := 100) : List String :=
+  (s.meaning steps (s.course acts).moves).map Seen.shows
+def Setting.legal (s : Setting) (c : Course) : Bool := s.program.courseIn s.start s.meaning 100 c.moves
 /-- The course is legal, and shows this. -/
-def Setting.gives (s : Setting) (acts : List Act) (want : List String) : Bool :=
-  p.courseIn s.start s.meaning 100 (s.course acts) && s.shows acts == want
+def Setting.gives (s : Setting) (acts : List Act) (want : List String) : Bool := s.legal (s.course acts) && s.shows acts == want
 /-- The holds that are left on the container, which nobody sees. -/
 def Setting.left (s : Setting) (acts : List Act) : List Nat :=
-  (((s.course acts).foldl (s.form.move 100) { world := s.world, names := s.names }).world.boxes.map (·.holds)).toList
+  ((s.course acts).now.world.boxes.map (·.holds)).toList
 
 def here : Setting := {}
 def bump : Act := call "bump" [.handle 0]
@@ -186,7 +234,7 @@ def cutIn (n : Nat) : List String := here.shows (woken 60) n
 #guard ([1, 2, 6, 51, 100].zip [2, 6, 51, 100, 200]).all fun (n, k) => (cutIn n).isPrefixOf (cutIn k)
 /-- §4.1.3.1 At the cut nothing is let go: the array has the hold of the outside, that of the parameter and that of the statement. -/
 def heldAt (steps : Nat) : List Nat :=
-  (((here.course (woken 60)).foldl (here.form.move steps) { world := here.world, names := here.names }).world.boxes.map (·.holds)).toList
+  (((here.course (woken 60)).moves.foldl (here.form.move steps) here.first).world.boxes.map (·.holds)).toList
 #guard heldAt 6 == [3]
 
 /-- The outside makes the array longer while it waits, and cancels, after `n` rounds. -/
@@ -235,13 +283,13 @@ def table : Setting where
     { w.hold d with theirs := [d], log := #[] }
 /-- The outside lets go of it while it waits, so it goes at the end of the function. -/
 def keeps : List Act := [call "keeps" [.handle 0], answer 0 (.value (.int 0)) leaves]
-def takes (n i : Nat) : Act := answer n (.nth i)
+def takes (i : Nat) : Act := .next i
 def lines (go : List Nat) : List String := go.map fun n => s!"gone {n}"
 /-- What is seen behind the answer to the wait. -/
 def Setting.behind (s : Setting) (acts : List Act) : List String := (s.shows acts).drop 1
-def lawful (s : Setting) (acts : List Act) : Bool := p.courseIn s.start s.meaning 100 (s.course acts)
+def lawful (s : Setting) (acts : List Act) : Bool := s.legal (s.course acts)
 #guard [([0, 0], [1, 0, 3, 2, 5, 4]), ([2, 1], [5, 4, 3, 2, 1, 0]), ([1, 0], [3, 2, 1, 0, 5, 4])].all fun (picks, go) =>
-  let acts := keeps ++ [takes 1 (picks.headD 0), takes 2 (picks.getLastD 0)]
+  let acts := keeps ++ [takes (picks.headD 0), takes (picks.getLastD 0)]
   lawful table acts && table.behind acts == ["? one of 3"] ++ lines (go.take 2) ++ ["? one of 2"] ++ lines (go.drop 2) ++ [". -"]
 
 /-! ## What the outside sees, and what it may do -/
@@ -253,14 +301,14 @@ def elsewhere : Setting := { world := world rows [v 1 2] 3 }
 
 /-- Whether the last of these acts is legal behind the others, which are. -/
 def refuses (s : Setting) (acts : List Act) : Bool :=
-  p.courseIn s.start s.meaning 100 (s.course acts.dropLast) && !p.courseIn s.start s.meaning 100 (s.course acts)
+  s.legal (s.course acts.dropLast) && !s.legal (s.course acts)
 def box (f : Box → Box) (r : Reach) : Reach := { r with boxes := r.boxes.map (·.map f) }
 #guard [
   -- 6b1d992 core/variant/array.cpp:915 and :123: the type of an array stays, and so does one that is read-only.
   [bump, answer 0 (.value (.int 0)) (box ({ · with ty := ints }))],
   [bump, answer 0 (.value (.int 0)) (becomes [.int 1])],
-  [bump, answer 0 .failed frozen, fun r => ⟨.enter none (.call "bump" [.handle 0]), becomes [v 3 3] r⟩],
-  [bump, answer 0 .failed frozen, fun r => ⟨.enter none (.call "bump" [.handle 0]), box ({ · with readOnly := false }) r⟩],
+  [bump, answer 0 .failed frozen, .enter (.step none (.call "bump" [.handle 0])) (becomes [v 3 3])],
+  [bump, answer 0 .failed frozen, .enter (.step none (.call "bump" [.handle 0])) (box ({ · with readOnly := false }))],
   -- §4.2.1b: it cannot reach what it let go of, nor hand in what is not there.
   [bump, answer 0 (.value (.int 0)) leaves, bump],
   [call "bump" [.handle 1]],
@@ -271,11 +319,11 @@ def box (f : Box → Box) (r : Reach) : Reach := { r with boxes := r.boxes.map (
   -- 32 bits in each part of a `Vector2i`.
   [bump, answer 0 (.value (.int 0)) (becomes [v 4294967296 0])]].all (refuses here)
 -- §4.3.1.4: of three entries it takes one that is there, and does nothing else meanwhile.
-#guard [keeps ++ [takes 1 3], keeps ++ [call "lend"], keeps ++ [answer 1 (.value (.int 0))], keeps ++ [answer 1 (.nth 0) fun r => { r with holds := [.obj 0x8000000000000001] }]].all
+#guard [keeps ++ [takes 3], keeps ++ [call "lend"], keeps ++ [answer 0 (.value (.int 0))], keeps ++ [.next 0 fun r => { r with holds := [.obj 0x8000000000000001] }]].all
   (refuses table)
 -- It may make an array of its own, hold it, and put it where the type allows.
 def another (r : Reach) : Reach := { r with holds := r.holds ++ [.handle 1], boxes := r.boxes ++ [some { ty := rows, items := .array #[v 8 8] }] }
-#guard here.gives [bump, answer 0 (.value (.int 0)) another, call "bump" [.handle 1], wakes 2 1]
+#guard here.gives [bump, answer 0 (.value (.int 0)) another, call "bump" [.handle 1], wakes 1 1]
   ["! axis() [[1, 2]]", ". [[4, 2]] [[8, 8]]", "! axis() [[4, 2]] [[8, 8]]", ". [[4, 2]] [[8, 11]]"]
 
 /-! ## Wrong rules, which these checks have to refuse
@@ -301,8 +349,8 @@ def byHand (slip : Slip) (box : Value) : M Value := do
   let E : Env := ⟨p⟩
   let root : Root := .item box (-1)
   let wait : M Value := do
-    if slip matches .twice then let _ ← waitFor ⟨cls, id "axis"⟩ []
-    waitFor ⟨cls, id "axis"⟩ []
+    if slip matches .twice then let _ ← waitFor (n 6) ⟨cls, id "axis"⟩ []
+    waitFor (n 6) ⟨cls, id "axis"⟩ []
   let whole (inside : M Value → M Value) : M Value := inside do
     let _ ← keep box
     let before ← if slip matches .all | .place | .vector then some <$> E.fetch (n 2) vec true root else pure none
@@ -321,8 +369,8 @@ def byHand (slip : Slip) (box : Value) : M Value := do
   layer (.node 0) (.code "bump" (some .func)) none [box] (whole (if slip matches .holds then fun x => x else statement))
 
 def slipped (slip : Slip) : Setting where
-  form := fun steps w _ step => match step with
-    | .call "bump" [box] => p.act steps (byHand slip box) { world := w, frame := { place := fun _ => .none } }
+  form := fun steps w e => match e with
+    | .step _ (.call "bump" [box]) => p.act steps (byHand slip box) { world := w, frame := { place := fun _ => .none } }
     | _ => .cut
 
 /-- The courses of the first part in which a rule does not show what the clause says, or leaves another number of holds. -/

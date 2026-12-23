@@ -291,7 +291,7 @@ end
 def priority (i : Int64) : Option (List String × Option CoreK.Value) :=
   let E : Env := { program := { files := [], names := [] } }
   let node : Object := { cls := "Node", counted := false, slots := [], props := [("process_priority", .int 0)] }
-  match E.program.alone (E.store (.node 0) (.int i) (.prop 0 "process_priority")) { objects := #[node] } with
+  match E.program.alone (E.store (.node 0) (.int i) (.prop (World.ref 0 false) "process_priority")) { objects := #[node] } with
   | (.error (.later _), _) => none
   | (_, s) => some (s.world.log.toList.map fun o => (Obs.showsAll [o]).headD "", (s.world.objects[0]?).bind (·.props.lookup "process_priority"))
 -- §6.2.2d: `int32`, so the case of ch6/engine.pet:5 and the two last numbers that go.
