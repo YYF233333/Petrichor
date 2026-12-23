@@ -18,7 +18,7 @@ clause "3.2.1" "885e8b46764a"
 | "有目标 `T` 时，各写法" : names
 
 clause "3.2.1a" "22c05eff42ce"
-| "显式类型标注、" : fact ItemsToPlace ArmsToPlace
+| "显式类型标注、" : fact ItemsToPlace
 | "这些位置也给已能" : names
 
 clause "3.2.1b" "13a3848e214e"
@@ -32,13 +32,13 @@ clause "3.2.1d" "6dc5106560b1"
 | "复合赋值 `p op= rhs`" : fact AddedInPlace
 
 clause "3.2.1e" "7d7752cee31d"
-| "逐项使用时单项操作" : fact LoopItems
+| "逐项使用时单项操作" : principle "4.22" "each item stands in the place that its operation gives it (§3.2.4)" unlike LoopNested CallVNested
 | "例如 `fn.callv([a, b])`" : principle "4.22" "each item is an argument"
 | "`for x: T in [...]` 的各项" : names
 
 clause "3.2.1f" "6d24287643f4"
 | "**条件表达式**：条件按" : names
-| "两臂各接完整目标" : fact ArmsToPlace
+| "两臂各接完整目标" : principle "4.22" "each arm stands in the place itself" unlike ArmsWithout
 | "即使目标可空" : principle "7.111" "the layers of an arm are its own"
 
 clause "3.2.1g" "bc56e2c2e8bf"
@@ -46,7 +46,7 @@ clause "3.2.1g" "bc56e2c2e8bf"
 
 clause "3.2.1g1" "e4e34ef8cd49"
 | "`None` / `null` 给可空目标" : worded "the innermost empty layer, as the empty `int?` is that goes there" "func f() -> int??:\n\treturn None"
-| "给 `Variant` 时取" : fact NullToObject
+| "给 `Variant` 时取" : fact NullToObject NullKinds
 
 clause "3.2.1g2" "2a247849caf3"
 | "`Some(e)` 给 `U?` 时" : principle "7.111" "one `Some` is one layer"
@@ -62,9 +62,9 @@ clause "3.2.1h" "30ebca3d81ce"
 | "建成后从外面补回" : follows wrap_unique from "3" "7.131"
 
 clause "3.2.1h1" "143a07e9e343"
-| "数组与字典字面量分别按目标的元素类型" : fact ItemsToPlace ItemsRefused
-| "各项。" : principle "4.61" "an item goes to its place as an assignment does (§3.1.1)" unlike ItemsRounded ItemsLooked ItemsFreed
-| "`Packed*Array` 目标给出" : fact ItemsToPlace
+| "数组与字典字面量分别按目标的元素类型" : fact ItemsToPlace ItemsRefused DictItemsRefused
+| "各项。" : principle "4.61" "an item goes to its place as an assignment does (§3.1.1)" unlike ItemsRounded ItemsLooked ItemsLookedOther ItemsFreed
+| "`Packed*Array` 目标给出" : principle "4.61" "the same" unlike PackedItems
 | "裸容器或 `Variant` 目标" : fact ItemsWithin NameKeyBare NameKeyVariant
 | "Lua 风格的键（§1.4.2）" : fact NameKeyText NameKeyName NameKeyArgument unlike NameKeyPath
 | "只有按 `Variant` 检查时" : fact NameKeyBare NameKeyVariant NameKeyOfVariants TextKeyByName
@@ -86,7 +86,7 @@ clause "3.2.1i" "5417ed71881a"
 | "**已有值表达式**" : follows conv_meant from "4.2" "4.22" "4.231" "7.131"
 
 clause "3.2.2a" "a01a21a58af7"
-| "`var x = e` 与 `var x := e` 等价" : worded "leave `var x = e` without a type, as GDScript does" "func f() -> void:\n\tvar x = 1\n\tx = \"a\"" unlike UntoldVariable
+| "`var x = e` 与 `var x := e` 等价" : worded "leave `var x = e` without a type, as GDScript does" "func f() -> void:\n\tvar x = 1\n\tx = \"a\"" unlike UntoldVariable  ToldVariable
 | "变量、常量和字段省略类型时" : names
 | "无初始化式的 `var`" : principle "3.32" "there is nothing to go by" unlike UntoldVariable
 
@@ -98,12 +98,12 @@ clause "3.2.2b" "9bd90db3d5e7"
 
 clause "3.2.2c" "53bb6baf9e9d"
 | "函数或 lambda 省略形参类型时" : worded "take any value where the type is left out, as GDScript does also below a method that has one" "class C:\n\tfunc m(x: int) -> void: pass\nclass D extends C:\n\tfunc m(x) -> void: print(x)" unlike UntoldParameter
-| "该形参默认式的无目标类型" : fact DefaultType
+| "该形参默认式的无目标类型" : worded "leave `x = 1` without a type, as GDScript does. Only `x := 1` has one there" "func f(x = 1) -> void:\n\tx = \"a\"" unlike DefaultUntold
 | "变长尾形参在函数内" : fact RestIsArray
 | "高优先级来源尚待定时" : principle "3.32" "what is not settled yet is waited for"
 | "均无依据时须显式标注" : principle "3.32" "there is nothing to go by"
 | "不得从调用点实参反推" : principle "3.32" "a call is another place, and the next one can differ"
-| "变长尾形参标注的类型展开别名后" : fact RestIsArray RestOfItems
+| "变长尾形参标注的类型展开别名后" : fact RestIsArray RestVariant
 | "或 `Array[T]`" : principle "4.22" "each argument has to be a `T`, and that is all it says" unlike RestTyped
 
 clause "3.2.2d" "bfc9a0d2f8ac"
@@ -117,7 +117,7 @@ clause "3.2.2e" "4aded9b69c46"
 | "带名 lambda 的自名" : principle "3.33" "its type would rest on itself"
 
 clause "3.2.2f" "cc96815f4ffa"
-| "裸返回和末端直落均要求" : fact MissingReturn
+| "裸返回和末端直落均要求" : fact MissingReturn BareReturn NothingLeft
 | "禁止混合有值与无值返回" : principle "3" "who calls it has to know whether a value comes" unlike MixedReturns
 | "没有可达返回且末端不可达时" : principle "4.22" "no way leads out without a value" unlike EndlessLoop
 
@@ -126,7 +126,7 @@ clause "3.2.2g" "60794044c063"
 | "若仍有无法解开的" : principle "3.32" "what is not settled is not guessed"
 
 clause "3.2.3" "e2718d6c25a6"
-| "无目标共同类型推断" : worded "leave the items of a literal without a type, as GDScript does" "func f() -> void:\n\tvar xs := [1, 2]\n\txs.append(\"a\")" unlike InferredBare InferredMixed
+| "无目标共同类型推断" : worded "leave the items of a literal without a type, as GDScript does" "func f() -> void:\n\tvar xs := [1, 2]\n\txs.append(\"a\")" unlike InferredBare InferredMixed  MixedIgnored
 | "（**即使条件为编译期布尔常量" : principle "4.61" "the type goes by what is written, and not by which arm runs"
 | "**一次性收集同组全部来源**" : principle "3.33" "sources that rest on each other are solved together"
 | "按以下 6 步确定唯一" : follows common_one from "3.31"
@@ -174,9 +174,15 @@ clause "3.2.3.6" "d67ebc3a9200"
 clause "3.2.4" "7e9eb2723416"
 | "逐项使用的序列操作数" : principle "4.22" "each item has an operation of its own, so nothing asks for a type of all"
 | "字典的 `in` 与 `has`" : names
-| "判等前 `x` 不转换成元素类型" : principle "4.61" "`x in s` asks for each item what `==` asks" unlike HasByValue ItemsCut
-| "有一处例外，与 GDScript 相同" : fact ItemsByKind
+| "判等前 `x` 不转换成元素类型" : principle "4.61" "`x in s` asks for each item what `==` asks" unlike HasByValue ItemsCut ItemsText ItemsNan
+| "有一处例外，与 GDScript 相同" : fact ItemsByKind unlike ItemsByLabel
 | "容器的项写明为数时没有" : fact ItemsByType
+| "enum E { A, B }" : names
+| "n in [1, null]" : principle "4.21" "an `int` is never empty, so the question shows a mistake (§3.5.1)" unlike ItemsOfNothing
+| "e in ints" : names
+| "\"%s\" % [null]" : principle "3.32" "nothing says of which type the empty value is" unlike ItemsOfNothing
+| "for x: Variant in" : names
+| "for row: Array[float]" : principle "4.22" "`x` says what each item is" unlike LoopNested
 
 clause "3.2.4a" "73096cdee279"
 | "| `x in s`、" : names
@@ -199,9 +205,9 @@ clause "3.2.4h" "f459a6ced6cc"
 | "运行时先按书写顺序" : principle "4.61" "a literal evaluates its items first, wherever it stands"
 
 clause "3.2.4i" "a05363845271"
-| "**`for x: T` 的各项**" : fact LoopItems
+| "**`for x: T` 的各项**" : fact LoopItems LoopView unlike LoopNested
 | "先赋值转换" : principle "4.61" "an item goes to its place as an assignment does" unlike LoopItems
-| "例如 `for row: Array[float]" : principle "4.22" "`x` says what each item is"
+| "例如 `for row: Array[float]" : principle "4.22" "`x` says what each item is" unlike LoopNested
 
 clause "3.2.4j" "3d05211cbb77"
 | "**例外：不写 `: T`" : worded "give `x` in each round the type of that item, as GDScript does" "func f() -> void:\n\tfor x in [1, \"a\"]:\n\t\tprint(x)" unlike LoopItemsPlain

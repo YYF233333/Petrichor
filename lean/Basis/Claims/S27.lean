@@ -96,7 +96,7 @@ clause "2.7.2.1c" "cc4678cc206b"
 
 clause "2.7.2.2" "45e1a6cb15db"
 | "**类型位置写全**" : principle "3.32" "in a type there is nothing to infer from"
-| "内建的裸 `Array`、" : fact LabelNeeded
+| "内建的裸 `Array`、" : names
 
 clause "2.7.2.3" "9d67c4a89f9f"
 | "**表达式位置可省略**" : principle "4.22" "where one answer follows it is taken"
@@ -176,7 +176,7 @@ clause "2.7.3.3b" "b5a2bd737a68"
 
 clause "2.7.3.3c" "c1243c9e5655"
 | "**参数化类的每一组" : follows array_fixed from "3"
-| "通过类型别名或子类继承" : fact StaticVarShared
+| "通过类型别名或子类继承" : principle "4.61" "an alias is the type, and a class below uses the variable of the one above (`StaticVarShared`)"
 
 clause "2.7.3.3d" "394951a0604a"
 | "单纯书写或代入" : principle "4.2" "a class starts at its first use (05 §5.2.1), and a type that is written uses nothing"

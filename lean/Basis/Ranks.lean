@@ -27,7 +27,7 @@ def sameSign : Op → Op → Bool
 
 /-- Whether the questions tell which of the two is applied first, or both ways always give the same. -/
 def told (first second : Op) : Bool :=
-  (beside ++ besideStops).any (fun row => row.1 == first && row.2.any fun one => sameSign one.1 second) ||
+  (beside ++ besideStops.map (·.beside)).any (fun row => row.1 == first && row.2.any fun one => sameSign one.1 second) ||
   alike.any (fun row => row.1 == first && row.2.contains second) ||
   match first, second with
   | .between word, .between sign => (word == "in" || word == "not in") && beforeIn.contains sign
@@ -54,9 +54,9 @@ theorem order_as_asked {gives : Question → String} (h : EachTwo gives) (row : 
   h.says row m
 
 /-- And where one of the two ways stops with an error. -/
-theorem order_as_asked_stops {gives : Question → String} (h : EachTwoStops gives) (row : Beside × Nat) (m : row ∈ besideStops.zipIdx) :
-    gives (.script (20050 + row.2) (besideScript row.1)) =
-      String.join (row.1.2.map fun (second, _) => if firstFirst row.1.1 second then "1" else "2") :=
+theorem order_as_asked_stops {gives : Question → String} (h : EachTwoStops gives) (row : Stops × Nat) (m : row ∈ besideStops.zipIdx) :
+    gives (.script (20050 + row.2) (besideScript row.1.beside)) =
+      String.join (row.1.beside.2.map fun (second, _) => if firstFirst row.1.1 second then "1" else "2") :=
   h.says row m
 
 end Basis

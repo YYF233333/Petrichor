@@ -47,6 +47,12 @@ met needsThree by three
 
 /-! ## The engine -/
 
+-- Every error that is printed has to be named, and in its place.
+#refused "and not \"1: Parse Error: Cannot return a value of type\"" in
+  asked OneOfTwo : "static func g() -> int: return null\n" => "refused" saying "1: Parse Error: Cannot return a value of type"
+#refused "and not \"1: Parse Error: Cannot return value | 1: Parse Error: Cannot return a value\"" in
+  asked TwoTurned : "static func g() -> int: return null\n" => "refused" saying "1: Parse Error: Cannot return value | 1: Parse Error: Cannot return a value"
+
 /-- A premise about the engine that nobody asked: Godot answers "2". -/
 def sum : Question := .script 1 "static func f(): return 1 + 1\n"
 theorem byHand {gives : Question → String} (h : gives sum = "3") : gives sum ≠ "2" := by rw [h]; decide

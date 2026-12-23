@@ -21,7 +21,7 @@ clause "3.1.1" "5ab5d5cd0295"
 | "**严禁作为变量初值" : fact NothingToVariable NothingToArgument NothingToItem
 | "或参与 `common(G)`" : follows void_converts from "3"
 | "`return e` 的 `e` 为 `void`" : fact NothingFromNothing
-| "函数的结果类型由标注" : fact NothingFromInherited NothingFromLambda
+| "函数的结果类型由标注" : fact NothingFromInherited
 | "都没有时" : fact NothingToReturn
 
 clause "3.1.1.1" "de4624bf6036"
@@ -57,7 +57,7 @@ clause "3.1.1.2d" "536ab215503f"
 | "`Basis → Transform3D`" : follows table_derived from "4.231" "7.131"
 | "（原点为零）" : fact TransformWiden
 | "不同的值转换后" : assumed Kept
-| "反向均禁止隐式转换" : follows table_derived from "4.231" "7.131"
+| "反向均禁止隐式转换" : follows table_derived from "4.231" "7.131"  unlike BackTaken
 
 clause "3.1.1.3" "20c0633fcdae"
 | "**可空层对齐" : names
@@ -102,7 +102,7 @@ clause "3.1.1.5" "378599fe0d55"
 | "**跨界原生目标**" : principle "7.22" "said there"
 | "`T? → Variant` 仅在" : follows nullable_crosses from "7.131"
 | "故 `Variant?` 不可" : follows variant_does_not from "7.131"
-| "交给裸 `Array`、" : fact ArrayToBare ArrayShared
+| "交给裸 `Array`、" : fact ArrayToBare ArrayShared FunctionToBare
 | "只接受各自对应的" : principle "7.131" "`Array` of a packed one is another array" unlike Copies
 | "例如整数不能" : fact IntToArray
 | "含用户结构体的" : principle "7.131" "each item would have to be encoded, into another array"
@@ -110,11 +110,11 @@ clause "3.1.1.5" "378599fe0d55"
 
 clause "3.1.2a" "4e78517bf491"
 | "`T(e)`：" : fact IntOf
-| "`x` 能赋给目标类型时" : follows written_is_assigned from "4.61"
+| "`x` 能赋给目标类型时" : follows written_is_assigned from "4.61"  unlike PathToNumber
 | "`int(f)` 对浮点" : fact IntOf
 | "交付前核验结果有限" : principle "7.331" "the engine casts it in C++, where this is undefined" unlike IntOfNone
 | "`E(n)` 核验封闭枚举" : principle "2.31" "a value of `E` is one of its cases"
-| "原生数学值构造" : fact Constructs PackedOfPacked
+| "原生数学值构造" : fact Constructs
 | "类和接口没有这种写法" : follows no_class from "4.231"
 | "`Node(x)` 报编译错误" : fact ClassNotCalled
 | "结构体只能按字段名" : worded "by position too, as an engine type" "struct P:\n\tvar x: int\nfunc f() -> P:\n\treturn P(1)"
@@ -126,7 +126,7 @@ clause "3.1.2b" "1d4c543d21ef"
 
 clause "3.1.2c" "ca74dc936308"
 | "`T(v)` 的 `v`" : fact IntOfVariant
-| "`T` 为 `int`、" : fact IntOfVariant OfVariant
+| "`T` 为 `int`、" : fact IntOfVariant OfVariant  unlike HandlesOfVariant
 | "没有相应构造就报" : fact IntOfNull IntOfVector
 
 clause "3.1.2d" "5d4a26695b45"
@@ -151,7 +151,7 @@ clause "3.1.3" "32bcb1df9393"
 | "（`is not` 为" : fact IsNot
 | "`is_instance_of(v, T)` 当" : principle "4.61" "one question, whichever way it is written" unlike InstanceOfName InstanceOfNever
 | "当第二参数为运行期" : fact IsInstanceOf InstanceOfScript unlike InstanceOfScriptFreed
-| "其中 `TYPE_*`" : fact KindOfFreed
+| "其中 `TYPE_*`" : fact KindOfFreed EmptyObjectKind
 | "检测宿主对象当前" : fact KindOfFreed
 | "| 源类型 `S`" : names
 
@@ -169,17 +169,17 @@ clause "3.1.3b" "bfaba1abc82c"
 | "若 `U ⊑ T`" : follows keeps_derived from "3"
 
 clause "3.1.3c" "1fc972afb70b"
-| "| 需动态获取新视图" : fact IsByClass IsByKind
+| "| 需动态获取新视图" : fact IsByClass IsByKind unlike AsLeavesLabel
 | "| 类型为 **`T?`**" : follows cast_type no_value_need from "3" "7.111"
-| "普通不符（" : principle "7.111" "what is not there is `None`" unlike IsOnFreed AsOnOther
+| "普通不符（" : principle "7.111" "what is not there is `None`" unlike IsOnFreed AsOnOther  AsLeavesLabel LabelToVariable
 
 clause "3.1.3.1" "bfeed59e600f"
 | "**无视图关系报编译错误**" : pending "Godot refuses it today (`IsNeverValue`, `IsNeverClass`), and two pull requests make it `false` or a warning (godot#125966, godot#83559). Refused, no code changes its meaning whichever way that goes. The lead has decided so, and principle A1.3 will say it"
-| "`is` / `as` 不做数值舍入" : principle "2.1" "to see a value under another type and to make another value vary apart, and `T(x)` is there for the second" unlike AsConverts
-| "整数转用户枚举" : principle "2.1" "the same, and `E(n)` makes it" unlike NumberAsEnum
+| "`is` / `as` 不做数值舍入" : principle "2.1" "to see a value under another type and to make another value vary apart, and `T(x)` is there for the second" unlike AsConverts  TextAs
+| "整数转用户枚举" : principle "2.1" "the same, and `E(n)` makes it" unlike NumberAsEnum  AsLetsBy
 | "或容器逐项复制" : principle "2.1" "the same, and `Array(p)` makes it" unlike AsCopies
 | "`Variant` 只能直接" : principle "2.1" "what is in it is looked at and not made over. The migration has to write `float(v)` for `v as float`" unlike AsInVariant
-| "已定型可写容器" : follows array_fixed dict_fixed from "3" unlike AsLeavesLabel
+| "已定型可写容器" : follows array_fixed dict_fixed from "3" unlike AsLeavesLabel  AsLetsBy
 | "对对象与接口" : follows bases_derived from "3"
 | "允许试探不要求" : principle "4.22" "what the test means is settled without such a class: it gives false"
 
@@ -192,7 +192,7 @@ clause "3.1.3.1b" "358fed0dbc3a"
 | "**同名要求**" : principle "3" "one object has one member for a name, so both must be content with it. That the text finds every such pair and no other is shown only for bases (`bases_derived`) and for a type below the other (`Types.compatible_of_sub`)"
 | "引擎原生类不提同名要求" : fact ScriptOnDerivedIs
 | "脚本成员与原生成员" : principle "3" "`b: Button` says that `b.text` is a String" unlike MemberOfScript
-| "例如 `class MyCtrl" : follows bases_derived from "3" "4.22" unlike ScriptOnDerived
+| "例如 `class MyCtrl" : follows bases_derived from "3" "4.22" unlike ScriptOnDerived  AsOnDerivedUp
 | "比较时计入继承项" : principle "3" "the object has it, wherever it is declared"
 | "种类不同则互斥" : principle "3" "one name is a method or a field"
 | "不可覆盖的固定成员" : principle "3" "nothing below can give another"
@@ -231,7 +231,7 @@ clause "3.1.3.1e" "3e30a1e23db7"
 
 clause "3.1.3.2" "64c868e073e3"
 | "**原生类与脚本绑定分离**" : fact ScriptOnDerivedIs
-| "例如 `class MyCtrl" : follows bases_derived from "3" "4.22" unlike AsOnDerived
+| "例如 `class MyCtrl" : follows bases_derived from "3" "4.22" unlike AsOnDerived  AsOnDerivedUp
 
 clause "3.1.3.2a" "ba90a39965f6"
 | "从已持有的脚本/接口引用" : worded "go by the script that the object has now" "func f(x: Damageable) -> bool:\n\treturn x is Enemy" unlike BoundAgain
@@ -259,13 +259,14 @@ clause "3.1.3.3c" "f525ebd0820b"
 
 clause "3.1.3.3d" "40071c7456c2"
 | "按 §6.1.2 的定型规则" : principle "2.42" "the label is the proof, and it has to say what is claimed"
-| "底层还须能无损承接" : follows array_fixed from "3"
-| "例如整数标签" : fact LabelOfEnum
+| "底层还须能无损承接" : follows array_fixed from "3"  unlike AsLetsBy
+| "例如整数标签" : fact LabelOfEnum  unlike AsLetsBy
 | "仅凭外层的数组标签" : fact LabelOneLevel
 
 clause "3.1.3.3e" "7a0d2dc837d0"
 | "例如从 `v: Variant`" : fact LabelExact
-| "非空要求与对象存活" : principle "3" "the label says nothing of either" unlike LabelHoldsNull
+| "`Node` 标签证明有值时" : fact LabelExact unlike LabelAfterScript
+| "非空要求与对象存活" : principle "3" "the label says nothing of either" unlike LabelHoldsNull  LabelAfterScript
 | "若数组含 `NIL`" : follows no_value_need from "3"
 | "已取到 `Array[Node]`" : principle "7.32" "others can write into it, so each read is checked"
 

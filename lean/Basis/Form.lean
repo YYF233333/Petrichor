@@ -173,7 +173,13 @@ def answers : CommandElabM (Std.HashMap String Answer) := do
 /-- With this variable of the environment, `asked` writes its questions to the file that it names. -/
 def asking : IO (Option String) := IO.getEnv "BASIS_ASK"
 
-/-- Godot gives these answers, and prints what stands behind them: words of its message, or nothing. So a script that is refused or stops
+/-- `words` has a part for each error that is printed, in their order, with ` | ` between them. So an error that nobody meant shows, though it
+comes behind the one that was. -/
+def expects (words said : String) : Bool :=
+  let (words, said) := (words.splitOn " | ", said.splitOn " | ")
+  words.length == said.length && (words.zip said).all fun (w, s) => w != "" && (s.splitOn w).length > 1
+
+/-- Godot gives these answers, and prints what stands behind them: words of each error, or nothing. So a script that is refused or stops
 says which error it is about, and one that goes on after an error says so. -/
 def check (asked : List (Question × String × String)) : CommandElabM Unit := do
   if let some path ← asking then
@@ -187,7 +193,7 @@ def check (asked : List (Question × String × String)) : CommandElabM Unit := d
     | some k =>
       unless k.out == out do throwError "Godot gives \"{k.out}\" and not \"{out}\" for:\n{q.code}"
       if words == "" && k.said != "" then throwError "Godot also prints \"{k.said}\", and no `saying` expects it, for:\n{q.code}"
-      unless words == "" || (k.said.splitOn words).length > 1 do throwError "Godot prints \"{k.said}\" and not \"{words}\" for:\n{q.code}"
+      unless words == "" || expects words k.said do throwError "Godot prints \"{k.said}\" and not \"{words}\" for:\n{q.code}"
 
 def scriptsOf (asked : List (Question × String × String)) : Array (Nat × String) :=
   asked.toArray.filterMap fun | (.script n _, out, _) => some (n, out) | _ => none

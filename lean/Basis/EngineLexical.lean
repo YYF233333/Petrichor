@@ -40,9 +40,11 @@ def docs (name : String) (files : List String) : String :=
 /-- An `é` in a comment, in UTF-8. -/
 asked FilePlain : (file "plain" "0x23, 0xC3, 0xA9, 0x0A") => "plain"
 /-- The same one in Latin-1. -/
-asked FileLatin : (file "latin" "0x23, 0xE9, 0x0A") => "refused" saying "5: Script 'res://latin.gd' contains invalid unicode (UTF-8), so it was not loaded."
+asked FileLatin : (file "latin" "0x23, 0xE9, 0x0A")
+    => "refused" saying "5: Script 'res://latin.gd' contains invalid unicode (UTF-8), so it was not loaded. | 5: Failed loading resource: res://latin.gd. | 5: Error loading resource: 'res://latin.gd'."
 asked FileBom : (file "bom" "0xEF, 0xBB, 0xBF") => "bom"
-asked FileTwoBoms : (file "boms" "0xEF, 0xBB, 0xBF, 0xEF, 0xBB, 0xBF") => "refused" saying "1: Parse Error: Invalid character \"\ufeff\" (U+FEFF)."
+asked FileTwoBoms : (file "boms" "0xEF, 0xBB, 0xBF, 0xEF, 0xBB, 0xBF")
+    => "refused" saying "1: Parse Error: Invalid character \"\ufeff\" (U+FEFF). | 5: Failed to load script \"res://boms.gd\" with error \"Parse error\"."
 asked CrLf : "static func f():\r\n\treturn 1\r\n" => "1"
 asked CrAlone : "var a = 1\rvar b = 2\n" => "refused" saying "1: Parse Error: Stray carriage return character in source code."
 asked CrInComment : "# a\r b\nvar a = 1\n" => "compiles"
@@ -373,7 +375,7 @@ asked NumberPoint : (n ∈ [("1.5.y", "2: Parse Error: Cannot use a decimal poin
   ("0b1.y", "2: Parse Error: Cannot use a decimal point in a binary number.")].zipIdx) (.script (10260 + n.2) (value n.1.1)) => "refused" saying n.1.2
 /-- Behind an exponent the point asks for a member, as behind parentheses. -/
 asked NumberExponentPoint : (c ∈ ["1e3.y", "(1e3).y"].zipIdx) (.script (11018 + c.2) (value c.1))
-    => "refused" saying "2: Parse Error: Cannot find member \"y\" in base \"float\"."
+    => "refused" saying "2: Parse Error: Cannot find member \"y\" in base \"float\". | 2: Parse Error: Cannot find member \"y\" in base \"float\"."
 asked Escapes : (value "['\\a\\b\\f\\n\\r\\t\\v\\\\\\\"\\''.length(), '\\u0041\\U000042', '\\n'.unicode_at(0)]") => "[10, \"AB\", 10]"
 asked EscapesRefused : (t ∈ [("'\\q'", "2: Parse Error: Invalid escape in string."),
   ("'\\u12'", "2: Parse Error: Invalid hexadecimal digit in unicode escape sequence."), ("'\\x41'", "2: Parse Error: Invalid escape in string."),
@@ -483,7 +485,7 @@ asked MemberAnnotationLate : (c ∈ ["extends Node\n@abstract\nclass A:\n\tpass\
   "class_name LexicalW\n@export var a = 1\n"].zipIdx) (.script (11067 + c.2) c.1) => "compiles"
 asked AbstractFile : (c ∈ ["@abstract\nclass_name LexicalK\n", "@abstract extends Node\n"].zipIdx) (.script (10390 + c.2) c.1) => "compiles"
 /-- Both belong to the method. -/
-asked AbstractTwice : "@abstract @abstract func g()\n" => "refused" saying "1: Parse Error: \"@abstract\" annotation can only be used once per function."
+asked AbstractTwice : "@abstract @abstract func g()\n" => "refused" saying "1: Parse Error: \"@abstract\" annotation can only be used once per function. | 1: Parse Error: Class \""
 /-- Whether `A` is abstract if these lines stand between `@abstract` and it. If it is not, the class of the file is. -/
 asked AbstractInner : (c ∈ [("", "true"), ("# x\n", "true"), ("@warning_ignore(\"unused_variable\")\n", "true"),
   ("@warning_ignore_start(\"unused_variable\")\n", "true"), ("\"a\"\n", "true"), ("@tool\n", "false"),
@@ -582,8 +584,7 @@ asked BodyMissing : "func g()\nvar a = 1\n"
     => "refused" saying "1: Parse Error: A function must either have a \":\" followed by a body, or be marked as \"@abstract\"."
 asked BodyAbstract : "@abstract class A:\n\t@abstract func g()\n\t@abstract func h(a: int) -> int\n" => "compiles"
 asked BodyAbstractWrong : (c ∈ [("@abstract class A:\n\t@abstract func g(): pass\n", "2: Parse Error: An abstract function cannot have a body."),
-  ("@abstract class A:\n\t@abstract static func g()\n", "2: Parse Error: \"@abstract\" annotation cannot be applied to static functions.")].zipIdx)
-    (.script (10460 + c.2) c.1.1) => "refused" saying c.1.2
+  ("@abstract class A:\n\t@abstract static func g()\n", "2: Parse Error: \"@abstract\" annotation cannot be applied to static functions. | 2: Parse Error: A function must either have a \":\" followed by a body, or be marked as \"@abstract\".")].zipIdx) (.script (10460 + c.2) c.1.1) => "refused" saying c.1.2
 /-- A body of a text alone. -/
 asked BodyText : "static func g():\n\t'a'\nstatic func h(): 'a'\nstatic func f():\n\treturn [g(), h()]\n" => "[<null>, <null>]"
 asked BodyRegion : "func g():\n\t@warning_ignore_start(\"unused_variable\")\nvar a = 1\n"
@@ -596,7 +597,8 @@ asked AbstractDefaultUsed : "@abstract class A:\n\t@abstract func g(a = 1)\n\tfu
 asked Inferred : "const B := 2\nvar d : = 4\nvar e: = 5\nfunc g(c := 3): return c\nstatic func f():\n\tvar a := 1\n\tvar n := new()\n\treturn [a, B, n.d, n.e, n.g()]\n" => "[1, 2, 4, 5, 3]"
 /-- The variable has the type of its first value then. -/
 asked InferredHolds : (c ∈ [["var a := 1", "a = 'x'"], ["var a : = 1",
-  "a = 'x'"]].zipIdx) (.script (11114 + c.2) (run c.1)) => "refused" saying "3: Parse Error: Cannot assign a value of type \"String\" as \"int\"."
+  "a = 'x'"]].zipIdx) (.script (11114 + c.2) (run c.1))
+    => "refused" saying "3: Parse Error: Cannot assign a value of type \"String\" as \"int\". | 3: Parse Error: Value of type \"String\" cannot be assigned to a variable of type \"int\"."
 /-- And with `=` alone it has none. -/
 asked InferredNot : (run ["var a = 1", "a = 'x'", "return a"]) => "x"
 asked InferredTyped : (c ∈ [("var a: int := 1\n", "1: Parse Error: Expected \"get\" or \"set\" for property declaration."),
