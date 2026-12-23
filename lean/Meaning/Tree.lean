@@ -64,7 +64,7 @@ inductive TypeName where
 
 mutual
 
-/-- §1.4.1.4 A type as the source writes it, with what each of its names means. `options` counts the
+/-- §1.4.1.4 §2.6.1f1 §2.6.1g A type as the source writes it, with what each of its names means. `options` counts the
 `?` at its end. -/
 inductive Written where
   | path (loc : At) (root : Part) (members : List Part) (options : Nat)
@@ -120,7 +120,7 @@ inductive Expr where
   | print (loc : At) (callee : Name) (args : List Expr)
   /-- §3.5.3b §2.3.3a `str(...)`, or `len(x)` where `isLen`. -/
   | text (loc : At) (callee : Name) (isLen : Bool) (args : List Expr)
-  /-- §3.3.2b `PackedInt32Array([1, 2])`: `items` is the literal, built for the type `ty`. -/
+  /-- §3.3.2b §3.1.2d `PackedInt32Array([1, 2])`: `items` is the literal, built for the type `ty`. -/
   | packed (loc : At) (callee : Name) (items : Expr) (ty : Ty)
 
 /-- §3.1.1 An expression where a type is asked for, and the one conversion to it. -/
@@ -251,7 +251,7 @@ structure Func where
   root : UInt32
   body : List Stmt
 
-/-- §2.1.2.1 `key` is its name in Core-E, and `outer` the class that it stands in. -/
+/-- §2.1.2.1 §2.6.1e `key` is its name in Core-E, and `outer` the class that it stands in. -/
 structure Struct where
   head : Head
   id : DeclId

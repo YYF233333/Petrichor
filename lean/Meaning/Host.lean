@@ -273,6 +273,12 @@ def engineEqual (w : World) : Nat → Bool → Nat → Value → Value → Bool
       | _, _ => false
     | a, b => a.unbind == b.unbind
 
+/-- §6.2.2d What the engine keeps of a value in one of its properties: it cuts a number off without a word, so a program that does
+not look at it first differs from the tree (docs/engine-facts.md, on `Variant` and narrower integers). -/
+def kept (x : String) : Value → Value
+  | .int i => .int (if int32Properties.contains x then Ops.wrapInt32 i else i)
+  | v => v
+
 /-- What a method of the engine makes of a packed array: other items in it, a new array, or a value. -/
 inductive Packed where
   | becomes (items : Array Value)
@@ -496,7 +502,7 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
       | none => held (w, v)
     | some (x, true), [o, a] =>
       let some n := World.object? o | throw s!"{name}: no object"
-      let v := match a with | .pair v _ => v | v => v
+      let v := kept x (match a with | .pair v _ => v | v => v)
       let (w, v) := match w.box? v with | some b => w.newBox b.items b.packed | none => (w, v)
       let old := (w.objects[n]?).bind (·.props.lookup x)
       let w := (w.hold v).say (.prop n x (some (w.shown .plain v)))

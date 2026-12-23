@@ -237,7 +237,8 @@ def Env.fetch (E : Env) (loc : At) (t : Ty) (raw : Bool) : Root → M (Root × V
     -- §4.3.2.2d: the key that was hit is held, and is the one that is written.
     return (.entry box (← keep l), ← if raw then pure (seenAs t v) else out t v)
 
-/-- §4.3.1.2b §4.1.2.1 The new value is in the slot before the old one goes, at once. -/
+/-- §4.3.1.2b §4.1.2.1 §6.2.2d The new value is in the slot before the old one goes, at once. A number that a property of the engine
+would cut off does not go there. -/
 def Env.store (E : Env) (loc : At) (v : Value) : Root → M Unit
   | .local x => writeLocal x v
   | .member n key => onWorld (·.setSlot n key v)
@@ -245,6 +246,8 @@ def Env.store (E : Env) (loc : At) (v : Value) : Root → M Unit
     E.setup loc of
     onWorld (·.setStatic key v)
   | .prop n x => do
+    if let .int i := v then
+      if int32Properties.contains x && Ops.wrapInt32 i != i then fault "NarrowInt" loc
     let w ← world
     let v ← match w.box? v with
       | some b => fromWorld (·.newBox b.items b.packed)
@@ -582,7 +585,7 @@ def runAll (E : Env) : List Stmt → M Value
     | some v => return v
     | none => runAll E rest
 
-/-- §5.2.2.1a §5.2.2.1b §5.2.2.1d1 §5.1.1 The bases first, then the variables in their order, then `_static_init`. -/
+/-- §5.2 §5.2.2.1a §5.2.2.1b §5.2.2.1d1 §5.1.1 The bases first, then the variables in their order, then `_static_init`. -/
 def Env.setUp (E : Env) (loc : At) (c : Class) : M Unit := do
   if let .script b := c.base then E.setup loc b
   let key (v : Var) := (c.key, E.program.text v.head.name)

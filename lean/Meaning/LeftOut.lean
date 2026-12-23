@@ -128,6 +128,10 @@ def remainder (a : B Syntax.Expr) : B Syntax.Expr := two .modulo a (num 4)
 def duplicates (e : B Syntax.Expr) : B Syntax.Expr := do
   return .postfix (← node) (← e) [.member (← node) (ident "duplicate"), .call (← node) []]
 #guard goes (report types [[uses (duplicates do return .self (← node))]] [0]) ["the method duplicate"]
+-- Not where the program has such a method itself, on this class or on another one.
+#guard stays (report types [[func "duplicate" [] (ty "int") [Trial.give (num 1)] false, uses (duplicates do return .self (← node))]] [1])
+#guard stays (report types [[class_ (some "Inner") [func "duplicate" [] (ty "int") [Trial.give (num 1)] false], uses (duplicates do
+  return .postfix (← node) (← nm "Inner") [.member (← node) (ident "new"), .call (← node) []])]] [1])
 #guard stays (report types [[uses (duplicates (nm "s")) [("s", generic "Array" [ty "int"])]]] [0])
 
 /-! ## The class of a file -/

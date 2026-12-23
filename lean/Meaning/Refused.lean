@@ -20,7 +20,7 @@ def spelling : List String :=
     "float", "Account", "T", "Gradient", "Variant", "abs2", "name", "_notification", "what", "D",
     "E", "U", "make", "hp", "tool", "sig", "c", "Node2D", "PackedInt32Array",
     "has", "find", "rfind", "erase", "size", "k", "duplicate", "s",
-    "position", "paused"]
+    "position", "paused", "script"]
 def id (s : String) : Types.NameId := .ofNat (spelling.idxOf s)
 def text (n : Types.NameId) : String := spelling[n.toNat]?.getD "?"
 
@@ -422,6 +422,16 @@ def copies (params : List (String × B Syntax.TypeExpr)) (body : List (B Syntax.
 -- A write by another way may be to this object, as `super(self, x)` in a derived class makes it.
 #guard breaks thing [copies [("c", ty "T"), ("x", ty "S")] [set (dot "c" "d") (nm "x"), print (dot "d" "hp"), set (nm "d") (nm "x")]] == []
 #guard breaks thing [copies [("c", ty "T"), ("x", ty "S")] [print (dot "d" "hp"), set (nm "d") (nm "x")]] == ["5.1.1"]
+-- §6.3.1a A reflected member may not have the name that the engine keeps. Another one may.
+#guard breaks types [[func "script" [] (ty "void") [] false false (some "reflect")]] == ["6.3.1a"]
+#guard breaks types [[var "script" (some (ty "int")) none false false (some "reflect")]] == ["6.3.1a"]
+#guard breaks types [[func "script" [] (ty "void") [] false]] == []
+-- §3.6.2 A struct whose field gets its first value from a function has a value by itself, but none can be made.
+def endless (init : B Syntax.Expr) : List (B Syntax.Item) := [
+  (do return .struct (← node) none false (ident "S") none (.present (← node)
+    [.field (← node) none (ident "a") (some (← ty "S")) false (some (← init))])),
+  func "make" [] (ty "S") [Trial.give (call "make")], var "x" (some (ty "S")) none]
+#guard (breaks { types with call := fun s l => (.static l .bare ⟨top, id s⟩, .struct_ ⟨0, 1⟩ []) } [endless (call "make")]).contains "3.6.2"
 -- §3.2.4h No array type is made up for a literal whose items are compared one by one.
 def looks : Claims := { types with
   literal := .void

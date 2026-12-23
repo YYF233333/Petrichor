@@ -361,7 +361,7 @@ def itemNodes : List Syntax.Item → List Node
   | [] => []
   | item :: items => itemNode item ++ itemNodes items
 
-/-- §1.4.1 -/
+/-- §1.4.1 §1.4.1.2f A function without a body has no node. -/
 def itemNode : Syntax.Item → List Node
   | .className loc name typeParams =>
     if typeParams.isSome then [outside loc "type parameters"] else [made loc (.className (spelled text name))]

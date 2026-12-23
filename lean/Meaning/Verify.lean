@@ -85,7 +85,7 @@ def Program.nested (p : Program) (c : Class) : List (NameId × TypeDecl) :=
     ++ (p.structs.filter (·.outer == c.id)).map
       fun s => (s.head.name, { means := .struct_ s.id, of := some c.id, pub := s.head.pub })
 
-/-- §2.3.3c §2.1.1.2 The types that every place sees: the global classes, and those of the language and the
+/-- §2.3.3c §2.1.1.2 §2.6.1d The types that every place sees: the global classes, and those of the language and the
 engine. -/
 def Program.global (p : Program) (name : String) : Option TypeName :=
   match p.files.findSome? fun f => f.classes.head?.filter fun c => (c.name.map p.text) == some name with
@@ -225,7 +225,7 @@ def Ctx.typed (c : Ctx) (type : Option Written) (ty : Ty) : List Breach :=
 
 /-! ## Operators -/
 
-/-- §3.5.1a §3.5.1c §3.5.1e2 §3.5.1e3 §3.5.1e5 §3.5.2.2a The one row of an operator for operands of the types `s` and
+/-- §3.5.1 §3.5.1a §3.5.1c §3.5.1e2 §3.5.1e3 §3.6.1b §3.5.1e5 §3.5.2.2a The one row of an operator for operands of the types `s` and
 `t`: what each is converted to, and the type of the result. A comparison leaves its operands
 as they are (§4.4.2a), but `==` wraps the one with fewer layers of `T?` in `Some` (§3.5.1e2). -/
 def row (H : Hier) (op : BinaryOp) (s t : Ty) : Option (Ty × Ty × Ty) :=
@@ -252,7 +252,7 @@ def row (H : Hier) (op : BinaryOp) (s t : Ty) : Option (Ty × Ty × Ty) :=
 inductive Takes where
   /-- §3.3.1a The argument is converted to the type. -/
   | to (t : Ty)
-  /-- §3.2.4a §3.2.4b A value that `==` compares with one of the type, and that stays as it is. -/
+  /-- §3.2.4 §3.2.4a §3.2.4b §3.2.4g A value that `==` compares with one of the type, and that stays as it is. -/
   | equal (t : Ty)
   /-- §3.5.2.2a An array whose items convert to the type, or a bare one. -/
   | items (t : Ty)
@@ -474,7 +474,7 @@ def Program.property? (p : Program) (of : Ty) (name : NameId) : Option Ty :=
       fun (_, _, b) => .builtin b
   | _ => none
 
-/-- §2.3.3a §3.5.3b §3.5.3c A bare call of such a name means the preset function: those of the spec and of the engine. -/
+/-- §2.3.3a §3.5.3 §3.5.3b §3.5.3c A bare call of such a name means the preset function: those of the spec and of the engine. -/
 def isPreset (name : String) : Bool :=
   engineHas "functions" name || ["len", "char", "ord", "print_debug", "print_stack", "get_stack", "is_instance_of",
     "range", "preload", "load", "assert"].contains name
@@ -482,7 +482,7 @@ def isPreset (name : String) : Bool :=
 /-- §5.1.2.2d2 The statements that run whatever happens. -/
 def reached (f : Func) : List Stmt := f.body.takeWhile fun | .ret .. => false | _ => true
 
-/-- §5.1.2.2d1 §5.1.2.2d2 The variables that `C.new(...)` has to be given: without a first value, a default or an assignment in an
+/-- §5.1.2.2d1 §5.1.2.2d2 §3.6.1a The variables that `C.new(...)` has to be given: without a first value, a default or an assignment in an
 `_init` that runs. -/
 def Program.required (P : Program) (H : Hier) (c : Class) : List Member :=
   let supers := P.supers c
@@ -683,6 +683,7 @@ def Expr.check (c : Ctx) (want : Option Ty) : Expr → List Breach
           | [t] => t == .builtin .string || t == .builtin .stringName || (elementOf t).isSome || (entryOf t).isSome
           | _ => false
         else !args.isEmpty)
+  -- §3.1.2d: each item goes into the new array, whose items the type `t` has.
   | .packed loc callee items t => items.check c (some t) ++ match packedNames.lookup (c.P.text callee.id), items with
       | some b, .array .. => c.isPath §"2.3.5a2" loc [callee] (.builtin b)
           ++ c.need §"3.3.2b" loc (items.ty == t && t == .builtin b)
@@ -698,7 +699,8 @@ def Expr.checkAll (c : Ctx) : List Expr → List Breach
   | [] => []
   | e :: es => e.check c none ++ c.need §"3.5.3b" e.loc (e.ty != .void) ++ Expr.checkAll c es
 
-/-- §3.1.1 §3.2.1i The conversion is there and is the one that `s ⇒ t` says. -/
+/-- §3.1.1 §3.2.1i §2.6.2 §2.6.2.2a §2.6.2.3a §2.6.2.3b §2.6.2.3d The conversion is there and is the one that `s ⇒ t` says: `Types.conv`, of
+which the slice needs the classes and their bases, `T?`, and containers that are the same or nothing. -/
 def Into.check (c : Ctx) : Into → List Breach
   | .mk e kind t => e.check c (some t) ++ c.need §"3.1.1" e.loc (Types.conv c.H [] {} e.ty t == some kind)
 
@@ -718,7 +720,7 @@ def Into.checkFits (c : Ctx) : List Takes → List Into → List Breach
   | [], e :: es => e.check c ++ Into.checkFits c [] es
   | _, [] => []
 
-/-- §3.2.4h Items that are compared one by one, with `want` for those that are built for the other side. -/
+/-- §3.2.4h §3.2.1e Items that are compared one by one, with `want` for those that are built for the other side. -/
 def Into.checkItems (c : Ctx) (want : Option Ty) : List Into → List Breach
   | [] => []
   | e :: es => e.checkFor c (if e.isNew then want else none) ++ Into.checkItems c want es
@@ -889,7 +891,7 @@ def Stmt.check (c : Ctx) : Stmt → List Breach × Ctx
   | .ret loc (some e) => (e.check c ++ c.need §"3.2.1a" loc (e.to == c.ret && c.ret != .void), c)
   | .pass _ => ([], c)
 
-/-- §3.7.1.1 -/
+/-- §3.7.1.1 §3.7.1.5b What stands behind a `return` is checked as any other statement. -/
 def checkBody (c : Ctx) : List Stmt → List Breach
   | [] => []
   | s :: rest => (s.check c).1 ++ checkBody (s.check c).2 rest
@@ -1056,9 +1058,13 @@ def Ctx.noted (c : Ctx) (loc : At) (names : List Name) (start : When) (reflects 
         | .late => has "late" && !has "onready"
         | .ready => has "onready" && !has "late")
 
-/-- §2.5i What a declaration opens to the host crosses to it. -/
-def Ctx.crosses (c : Ctx) (names : List Name) (loc : At) (types : List Ty) : List Breach :=
-  c.need §"2.5i" loc (names.all (c.P.text ·.id != "reflect") || types.all fun t => t == .void || Types.has c.H [] .native t)
+/-- §2.5i §6.3.1 §6.3.1.1 §6.1.1 §6.1.1a §6.1.1c §6.1.1d §6.1.1e §3.6.1 §3.6.1c §3.6.1e What a declaration opens to the host crosses to it: `Types.has`
+with `native`. What the values do on their way in and out is not here. -/
+def Ctx.crosses (c : Ctx) (h : Head) (types : List Ty) : List Breach :=
+  if h.annotations.all (c.P.text ·.id != "reflect") then [] else
+  c.need §"2.5i" h.loc (types.all fun t => t == .void || Types.has c.H [] .native t)
+    -- The engine keeps this name on every object.
+    ++ c.need §"6.3.1a" h.loc (c.P.text h.name != "script")
 
 /-- §2.4.3 What is public names no type that is confined to fewer places than its class `of`. -/
 def Ctx.closed (c : Ctx) (pub : Bool) (loc : At) (of : DeclId) (types : List Ty) : List Breach :=
@@ -1069,6 +1075,8 @@ def Ctx.closed (c : Ctx) (pub : Bool) (loc : At) (of : DeclId) (types : List Ty)
 /-- §2.2.3 §5.1.1 A variable of an object (`self`) or a class, a constant, or a field. -/
 def Ctx.variable (c : Ctx) (v : Var) (self : Bool) : List Breach :=
   c.typed v.type v.ty ++ c.need §"2.6.1a" v.head.loc (v.ty != .void && Types.wfTy c.H [] v.ty)
+    -- A value that the type has by itself is made as any other one.
+    ++ c.need §"3.6.2" v.head.loc (v.init.isSome || !Types.has c.H [] .default v.ty || Types.finite c.H (fun _ => false) v.ty)
     ++ c.need §"3.2.2a" v.head.loc (v.type.isSome || v.init.isSome)
     ++ (v.init.map fun (root, e) => { c with root, self }.first v.type.isSome v.ty e).toList.flatten
     ++ c.need §"2.2.3b" v.head.loc (v.start != .late || v.init.isNone)
@@ -1078,7 +1086,8 @@ def Ctx.variable (c : Ctx) (v : Var) (self : Bool) : List Breach :=
 /-- §2.6.3.2a §3.2.2c §3.2.2d The function of a base that one overrides. -/
 def Ctx.overridden (c : Ctx) (f : Func) : Found := c.find (c.P.supers c.cls).tail f.head.name
 
-/-- §2.2.2b §2.3.2 §2.6.3.2a §3.2.2c §3.2.2d §3.2.2f -/
+/-- §2.2.2b §2.3.2 §2.6.3.2a §2.6.3.1b §2.6.3.1c §3.2.2b §3.2.2c §3.2.2d §3.2.2f A signature replaces another one as `Types.replaces` has it.
+No parameter of the slice can be left out. -/
 def Ctx.function (c : Ctx) (f : Func) : List Breach :=
   let name := c.P.text f.head.name
   let init := name == "_init" || name == "_static_init"
@@ -1105,7 +1114,7 @@ def Ctx.function (c : Ctx) (f : Func) : List Breach :=
         let sig (h : Func) : Types.MethodSig := { sig := { async := false, req := h.params.map (·.ty), opt := [], rest := none, ret := h.ret } }
         c.need §"2.6.3.2a" f.head.loc (!f.static && !g.static && Types.replaces c.H [] (sig f) (sig g))
       | none => [])
-    ++ c.crosses f.head.annotations f.head.loc (f.ret :: f.params.map (·.ty))
+    ++ c.crosses f.head (f.ret :: f.params.map (·.ty))
     ++ checkBody { c with root := f.root, self := !f.static, ret := f.ret, func := some f.head.name
                           locals := f.params.map fun p => (p.name, p.ty, true) } f.body
     ++ c.need §"3.2.2f" f.head.loc (f.ret == .void || f.body.any fun | .ret .. => true | _ => false)
@@ -1212,7 +1221,7 @@ def Ctx.classIs (c : Ctx) : List Breach :=
     ++ k.funcs.flatMap (fun f => c.isPiece f.head.loc [] f.head.name f.piece)
     ++ c.noted k.loc k.annotations .first false
     ++ k.vars.flatMap (fun v => c.variable v true ++ c.noted v.head.loc v.head.annotations v.start true
-        ++ c.crosses v.head.annotations v.head.loc [v.ty] ++ shows v)
+        ++ c.crosses v.head [v.ty] ++ shows v)
     ++ k.statics.flatMap (fun v => c.variable v false ++ c.noted v.head.loc v.head.annotations v.start false ++ shows v)
     ++ k.consts.flatMap (fun v => c.variable v false ++ c.noted v.head.loc v.head.annotations v.start false ++ shows v
         ++ c.need §"3.6.3.1" v.head.loc (v.start == .first && v.init.any fun | (_, .mk e _ _) => e.isConstant)
@@ -1268,7 +1277,7 @@ def Program.hier (p : Program) : Option Hier := do
     member? _ _ := none
     declCount _ := p.structs.length }
 
-/-- §1.3.1a §2.1.1.2 §2.1.1.4 The numbers and names that all other rules go by: no two things have one number, nor two numbers
+/-- §1.3.1a §2.1.1.2 §2.1.1.2a §2.1.1.2b §2.1.1.2c §2.1.1.2d §2.1.1.4 The numbers and names that all other rules go by: no two things have one number, nor two numbers
 one spelling, and the names that files give to their classes are free. -/
 def Program.isWhole (p : Program) : Bool :=
   let ids := p.classes.map (·.id) ++ p.structs.map (·.id)

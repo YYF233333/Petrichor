@@ -43,6 +43,9 @@ def engineProperties : List (String × String × Builtin) :=
   [("Node", "process_priority", .int), ("Timer", "wait_time", .float), ("Timer", "one_shot", .bool),
    ("Gradient", "offsets", .packedFloat32Array)]
 
+/-- §6.2.2d Those that the engine keeps in 32 bits. -/
+def int32Properties : List String := ["process_priority"]
+
 /-- §3.5.2.2a §3.5.2.2b §3.5.2.2d §4.4.4.2c The methods of containers that take no function and use no chance. -/
 def containerMethods : List String :=
   ["size", "is_empty", "clear", "front", "back", "min", "max", "get", "set", "pop_front", "pop_back", "pop_at", "append",
@@ -250,14 +253,14 @@ def Node.isArray : Node → Bool
   | .mk _ _ says _ => says matches .array
 
 /-- §3.5.3c §4.5.1a What a link and the one behind it do that the slice does not have. `t`: what stands before the second. -/
-def Node.pair (t : Guess) (n m : Node) : Option String :=
+def Node.pair (k : Known) (t : Guess) (n m : Node) : Option String :=
   match n.says, m.says with
   | .name x, .call => if (packedNames.lookup x).isSome && !(match m.parts with | [a] => a.isArray | _ => false) then
       some s!"{x} of something else than an array literal" else none
   | .member x, .call =>
     -- §2.3.4: a method of the engine that has the name of a method of containers.
     let object := match t with | .of c _ => c != "?" && c != "T?" && (builtinNames.lookup c).isNone
-    if containerMethods.contains x && object then some s!"the method {x}" else none
+    if containerMethods.contains x && object && !k.values.contains x then some s!"the method {x}" else none
   -- §3.2.4h: here each item is one side of `==`.
   | .array, .member x => if itemwise.contains x && n.parts.any (·.isNone) then some "a comparison with `None`" else none
   | _, .index => if t == .of "String" [] || t == .of "StringName" [] then some "a character of a text" else none
@@ -302,7 +305,7 @@ def Node.reasonAll (k : Known) (before : List Node) : List Node → Option Strin
   | n :: m :: ns =>
     let called := match m with | .mk _ _ says _ => says == .call
     let t := k.type 40 (.mk 0 false .chain (if m.says == .index then before ++ [n] else before))
-    match (n.pair t m).orElse fun _ => n.reason k called before with
+    match (n.pair k t m).orElse fun _ => n.reason k called before with
     | some why => some why
     | none => Node.reasonAll k (before ++ [n]) (m :: ns)
 
