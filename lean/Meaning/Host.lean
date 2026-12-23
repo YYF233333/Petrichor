@@ -273,6 +273,42 @@ def engineEqual (w : World) : Nat → Bool → Nat → Value → Value → Bool
       | _, _ => false
     | a, b => a.unbind == b.unbind
 
+/-- What a method of the engine makes of a packed array: other items in it, a new array, or a value. -/
+inductive Packed where
+  | becomes (items : Array Value)
+  | copy (items : Array Value)
+  | value (v : Value)
+
+/-- §3.5.2.2d The engine's own method `name` on a packed array of the type `t`: `6b1d992` core/variant/variant_call.cpp:2805-2819 and
+core/templates/vector.h:144-249. It takes a value at the width of the array, and an index below 0 from the end. -/
+def packedMethod (w : World) (t : Types.Builtin) (name : String) (xs : Array Value) (args : List Value) : Except String Packed := do
+  let n : Int := xs.size
+  let same (a b : Value) : Bool := match a, b with
+    | .float a, .float b => Ops.eqFloat (.ofBits a) (.ofBits b)
+    | a, b => a == b
+  let less (a b : Value) : Bool := w.less w.deep [] a b == some true
+  let first (x : Value) (places : List Nat) : Packed :=
+    .value (.int ((places.find? fun j => same (narrow (some t) x) (xs[j]?.getD .unit)).map Int64.ofNat |>.getD (-1)))
+  let from_ (i : Int64) : Int := if i.toInt < 0 then i.toInt + n else i.toInt
+  match name, args with
+  | "duplicate", [] => return .copy xs
+  | "reverse", [] => return .becomes xs.reverse
+  | "sort", [] =>
+    if xs.any fun x => !same x x then throw "sort: NaN" else
+    return .becomes (xs.toList.mergeSort fun a b => !less b a).toArray
+  | "has", [x] => return .value (.bool (xs.any (same (narrow (some t) x))))
+  | "count", [x] => return .value (.int (.ofNat (xs.toList.countP (same (narrow (some t) x)))))
+  | "find", [x, .int i] => return first x (if from_ i < 0 then [] else (List.range xs.size).drop (from_ i).toNat)
+  | "rfind", [x, .int i] =>
+    return first x (if from_ i < 0 || n ≤ from_ i then [] else ((List.range xs.size).take ((from_ i).toNat + 1)).reverse)
+  | "bsearch", [x, .bool before] =>
+    let x := narrow (some t) x
+    return .value (.int (.ofNat (xs.toList.countP fun y => if before then less y x else !less x y)))
+  | "slice", [.int i, .int j] =>
+    let clamp (i : Int64) : Nat := (if i.toInt < 0 then max 0 (i.toInt + n) else min i.toInt n).toNat
+    return .copy (xs.extract (clamp i) (clamp j))
+  | _, _ => throw s!"request {name} of a packed array"
+
 /-- §4.4.1 What the host computes of the listed primitives. The others the machine does by itself. -/
 def primitive (q : CoreK.PrimDecl) (args : List Value) : Except String (Option Value) :=
   if q.name == "enum.int" || (CoreK.Fn.byName q.name).isSome then return none else
@@ -435,16 +471,18 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
       return .fault ((w.say (.fault "RequiredMissing" loc)).letGo v)
     give w [v]
   | name, args =>
-    -- §4.5.1d. The other methods of packed arrays differ from the language's in what they make of an index below 0.
     let own := builtinNames.map (·.1)
     if own.any fun b => name == s!"{b}.eq.{b}" then match args with
       | [a, b] => give w [.bool (engineEqual w w.deep false 0 a b)]
       | _ => throw name
-    else if packedNames.any fun (b, _) => name == s!"{b}.duplicate" then match args with
-      | [v] =>
+    else if let some (b, t) := packedNames.find? fun (b, _) => name.startsWith (b ++ ".") then match args with
+      | v :: rest => do
         let some xs := w.array? v | throw s!"{name}: no array"
-        held (w.newBox (.array xs) ((w.box? v).bind (·.packed)))
-      | _ => throw name
+        match ← packedMethod w t (name.drop (b.length + 1)).toString xs rest with
+        | .becomes ys => give (w.setArray v ys) []
+        | .copy ys => held (w.newBox (.array ys) (some t))
+        | .value x => give w [x]
+      | [] => throw name
     else if name.startsWith "engine.new." then
       let c := (name.drop 11).toString
       held (w.newObject c ((engineChain engineClasses.length c).contains "RefCounted") [])

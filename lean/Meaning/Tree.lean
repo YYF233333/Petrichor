@@ -92,7 +92,8 @@ inductive Expr where
   | const (loc : At) (by_ : Owner) (of : Member) (ty : Ty)
   /-- §4.2.1a A field of a struct that is a value. -/
   | field (loc : At) (of : Expr) (name : NameId) (ty : Ty)
-  /-- §4.1.1.1 §3.2.1 §3.2.3 -/
+  /-- §4.1.1.1 §3.2.1 §3.2.3 §3.2.4h `ty` is `void` right before `.has`, `.find`, `.rfind`, `.count` and `.erase`: no array type
+  is made up there, and each item is compared as what it is. -/
   | array (loc : At) (items : List Into) (ty : Ty)
   /-- §4.1.1.1d §3.2.1 §3.2.3 -/
   | dict (loc : At) (entries : List Entry) (ty : Ty)

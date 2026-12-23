@@ -50,6 +50,9 @@ def containerMethods : List String :=
    "append_array", "assign", "duplicate", "duplicate_deep", "slice", "reverse", "sort", "make_read_only", "is_read_only",
    "has_all", "get_or_add", "keys", "values", "merge", "merged", "find_key"]
 
+/-- §3.2.4a Those that compare a value with one item after the other. -/
+def itemwise : List String := ["has", "find", "rfind", "count", "erase"]
+
 /-- §2.3.3a §3.5.3b -/
 def presetNames : List String := ["print", "str", "len"]
 
@@ -125,6 +128,8 @@ def Node.pair (n m : Node) : Option String :=
   | .name x, .call => if (packedNames.lookup x).isSome && !(match m.parts with | [a] => a.isArray | _ => false) then
       some s!"{x} of something else than an array literal" else none
   | .literal (.string _), .index => some "a character of a text"
+  -- §3.2.4h: here each item is one side of `==`.
+  | .array, .member x => if itemwise.contains x && n.parts.any (·.isNone) then some "a comparison with `None`" else none
   | _, _ => none
 
 mutual

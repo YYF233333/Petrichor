@@ -18,7 +18,8 @@ def spelling : List String :=
   Trial.names ++ ["a", "b", "x", "n", "count", "pow", "hash", "d", "String", "Dictionary", "S", "Hidden", "Other", "Sprite2D",
     "Timer", "Resource2", "reference", "wait_time", "f", "g", "self", "_init", "Base", "Sub", "Inner", "late", "reflect",
     "float", "Account", "T", "Gradient", "Variant", "abs2", "name", "_notification", "what", "D",
-    "E", "U", "make", "hp", "tool", "sig", "c", "Node2D", "PackedInt32Array"]
+    "E", "U", "make", "hp", "tool", "sig", "c", "Node2D", "PackedInt32Array",
+    "has", "find", "rfind", "erase", "size", "k", "duplicate", "s"]
 def id (s : String) : Types.NameId := .ofNat (spelling.idxOf s)
 def text (n : Types.NameId) : String := spelling[n.toNat]?.getD "?"
 
@@ -36,6 +37,10 @@ structure Claims where
   item : Ty := .builtin .int
   /-- `C.new(...)` for the name `C`. -/
   new : String → Option (Types.ClassRef × Ty) := fun _ => none
+  /-- What `x.m(...)` gives where `m` is a method of a container. -/
+  method : String → Option Ty := fun _ => none
+  /-- The type of an array literal. -/
+  literal : Ty := .array item
 
 /-- The numbers of `super` and of the member in `super.m`, with parentheses or without. -/
 def superIn : Syntax.Expr → Option (UInt32 × UInt32 × Types.NameId)
@@ -49,10 +54,10 @@ mutual
 
 def expr (r : UInt32) : Syntax.Expr → Expr
   | .literal l v => .lit (.node (l.id - r)) v (match v with
-    | .float _ => .builtin .float | .string _ => .builtin .string | .bool _ => .builtin .bool | _ => .builtin .int)
+    | .float _ => .builtin .float | .string _ => .builtin .string | .stringName _ => .builtin .stringName | .bool _ => .builtin .bool | _ => .builtin .int)
   | .name l n => k.value (text n) (.node (l.id - r))
   | .self l => .self (.node (l.id - r)) (.cls (.script ⟨0, 0⟩) [])
-  | .array l es => .array (.node (l.id - r)) (exprs r es) (.array k.item)
+  | .array l es => .array (.node (l.id - r)) (exprs r es) k.literal
   | .unary l op e => let e := expr r e; .unary (.node (l.id - r)) op (.mk e .same e.ty) e.ty
   | .binary l a rest => operands r l.id 0 (expr r a) rest
   | .paren _ e => expr r e
@@ -64,7 +69,9 @@ def expr (r : UInt32) : Syntax.Expr → Expr
       match (match b with | .name c n => (k.new (text n)).map (c, n, ·) | _ => none) with
       | some (c, n, ref, t) =>
         .new (.node (l.id - r)) [⟨.node (c.id - r), n⟩] ⟨.node (m.id - r), x.name⟩ ref (as.map fun a => .mk a .same a.ty) [] t
-      | none => .here .void
+      | none => match k.method (text x.name) with
+        | some t => .method (.node (l.id - r)) (expr r b) ⟨.node (m.id - r), x.name⟩ (as.map fun a => .mk a .same a.ty) t
+        | none => .here .void
     | _, ls => links r (expr r b) (match b with | .name l n => some (l.id, text n) | _ => none) ls
   | _ => .here .void
 
@@ -414,6 +421,51 @@ def copies (params : List (String × B Syntax.TypeExpr)) (body : List (B Syntax.
 -- A write by another way may be to this object, as `super(self, x)` in a derived class makes it.
 #guard breaks thing [copies [("c", ty "T"), ("x", ty "S")] [set (dot "c" "d") (nm "x"), print (dot "d" "hp"), set (nm "d") (nm "x")]] == []
 #guard breaks thing [copies [("c", ty "T"), ("x", ty "S")] [print (dot "d" "hp"), set (nm "d") (nm "x")]] == ["5.1.1"]
+-- §3.2.4h No array type is made up for a literal whose items are compared one by one.
+def looks : Claims := { types with
+  literal := .void
+  method := fun
+    | "has" => some (.builtin .bool)
+    | "find" | "rfind" | "count" => some int
+    | "erase" => some .void
+    | _ => none }
+def list (es : List (B Syntax.Expr)) : B Syntax.Expr := do return .array (← node) (← es.mapM fun e => e)
+def flt (x : Float) : B Syntax.Expr := do return .literal (← node) (.float x.toBits)
+def look (m : String) (es : List (B Syntax.Expr)) (args : List (B Syntax.Expr)) : List (B Syntax.Item) :=
+  [main [print do return .postfix (← node) (← list es) [.member (← node) (ident m), .call (← node) ((← args.mapM fun a => a).map .value)]]]
+/-- What the tree prints, if the verifier accepts it. -/
+def prints (k : Claims) (items : List (B Syntax.Item)) : Option (List String) :=
+  let p := mirror k [source items]
+  if !(p.report [source items]).accepted then none else match p.step p.start none (.call "f" []) with
+  | .ok (w, _) => some (Obs.showsAll w.log.toList)
+  | .error _ => none
+-- §4.4.2a: 9007199254740993 is not 9007199254740992, and neither is the nearest `float`.
+#guard prints looks (look "has" [num 9007199254740993, flt 0] [num 9007199254740992]) == some ["false"]
+#guard prints looks (look "has" [num 9007199254740993, flt 0] [num 9007199254740993]) == some ["true"]
+#guard prints looks (look "find" [flt 2, num 1, flt 1] [num 1]) == some ["1"]
+#guard prints looks (look "rfind" [flt 2, num 1, flt 1] [num 1]) == some ["2"]
+#guard prints looks (look "find" [flt 2, num 1, flt 1] [num 1, num 2]) == some ["2"]
+#guard prints looks (look "count" [flt 2, num 1, flt 1] [num 1]) == some ["2"]
+#guard prints looks (look "has" [Trial.quoted "a"] [do return .literal (← node) (.stringName "a")]) == some ["true"]
+#guard prints looks (look "has" [] [num 1]) == some ["false"]
+/-- The same with a made-up type: the items are widened to it. -/
+def madeUp (t : Ty) : List String :=
+  let s := source (look "has" [num 9007199254740993, flt 0] [num 9007199254740992])
+  let p := mirror { looks with literal := .array t } [s]
+  let into : Into → Into | .mk e _ _ => .mk e (if e.ty == t then .same else if t == .variant then .toVariant else .widen) t
+  let stmt : Stmt → Stmt
+    | .expr l (.print pl n [.method ml (.array al es ty) link args t]) => .expr l (.print pl n [.method ml (.array al (es.map into) ty) link args t])
+    | s => s
+  let p := { p with files := p.files.map fun f => { f with classes := f.classes.map fun c =>
+    { c with funcs := c.funcs.map fun f => { f with body := f.body.map stmt } } } }
+  (Program.report p [s]).breaches.map (·.rule)
+#guard madeUp (.builtin .float) == ["3.2.4h"] && (madeUp .variant).contains "3.2.4h"
+-- An item that `==` does not compare, another method, and `void` anywhere else.
+#guard breaks looks [look "has" [num 1, Trial.quoted "a"] [num 1]] == ["3.2.4h"]
+#guard !(breaks { looks with method := fun _ => some int } [look "size" [num 1] []]).isEmpty
+#guard !(breaks looks [[var "a" none (some (list [num 1]))]]).isEmpty
+#guard breaks { looks with method := fun _ => some .void } [[main [act do
+  return .postfix (← node) (← list [num 1]) [.member (← node) (ident "append"), .call (← node) [.value (← num 2)]]]]] == ["3.2.4h"]
 -- §2.5i What crosses to the host, and §2.1.2.1 a field without annotations.
 #guard breaks types [[struct "S" [("a", ty "int")], func "f" [("a", ty "S")] (ty "void") [] false]] == []
 #guard breaks types [[struct "S" [("a", ty "int")], func "f" [("a", ty "S")] (ty "void") [] false false (some "reflect")]] == ["2.5i"]

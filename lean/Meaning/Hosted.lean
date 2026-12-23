@@ -121,6 +121,8 @@ def set (k v : Int) := do_ (call "dict.set[int, int]" s!"op[type int]() @go#func
 
 /-! ## Requests and primitives -/
 
+open CoreK (Value)
+
 def power (f : String) := let_ "x" s!"op[{f}](0x4004000000000000, 0x4000000000000000) @go#func_1" ++ print "float" "x"
 -- §4.4.1a: 2.5 ** 2.0.
 #guard gives (shows "prim powFloat(float, float) -> float" (power "powFloat")) ["6.25"]
@@ -189,6 +191,24 @@ def put (k v : Int) := do_ (ask "dict.raw.set" s!"d, {key k}, {key v}")
 def itemIn := do_ (ask "dict.raw.set" s!"d, {key 1}, {ask "variant.of[script.Item]" (ask "object.new[script.Item]" "op[type script.Item]() @go#func_1")}")
 #guard gives (raw false (itemIn ++ say "in" ++ put 1 5 ++ say "out")) ["made 0: script.Item", "in", "gone 0", "out"]
 
+-- §3.5.2.2d: the engine's methods on packed arrays, with what Godot 4.8-stable gives.
+def onPacked (name : String) (args : List Value) (xs : List Int := [1, 2, 3, 2]) (t := Types.Builtin.packedInt32Array) : String :=
+  match Host.packedMethod {} t name (xs.map fun i => .int (.ofInt i)).toArray args with
+  | .ok (.becomes ys) => "becomes " ++ toString (ys.toList.map fun | .int i => i | _ => 0)
+  | .ok (.copy ys) => toString (ys.toList.map fun | .int i => i | _ => 0)
+  | .ok (.value (.int i)) => toString i
+  | .ok (.value (.bool b)) => toString b
+  | _ => "?"
+#guard [onPacked "has" [.int 2], onPacked "has" [.int 4294967298], onPacked "has" [.int 9], onPacked "count" [.int 2]] == ["true", "true", "false", "2"]
+#guard ([0, 2, -1, -9, 9].map fun (i : Int64) => onPacked "find" [.int 2, .int i]) == ["1", "3", "3", "-1", "-1"]
+#guard ([-1, 2, -2, 9].map fun (i : Int64) => onPacked "rfind" [.int 2, .int i]) == ["3", "1", "1", "-1"]
+#guard ([(1, 3), (-2, 2147483647), (0, -1), (9, 12), (-9, 2), (3, 1)].map fun ((i, j) : Int64 × Int64) => onPacked "slice" [.int i, .int j])
+  == ["[2, 3]", "[3, 2]", "[1, 2, 3]", "[]", "[1, 2]", "[]"]
+#guard ([(2, true), (2, false), (3, true), (9, true), (0, true)].map fun ((x, b) : Int64 × Bool) =>
+  onPacked "bsearch" [.int x, .bool b] [1, 2, 2, 4]) == ["1", "3", "3", "4", "0"]
+#guard onPacked "sort" [] == "becomes [1, 2, 2, 3]" && onPacked "reverse" [] [1, 2, 2, 3] == "becomes [3, 2, 2, 1]"
+-- A method that is not here ends the run.
+#guard onPacked "insert" [.int 0, .int 0] == "?"
 -- §4.5.1d: a packed array of its own.
 def copies := "
 request PackedInt32Array.duplicate(PackedInt32Array) borrow [0] { done(PackedInt32Array) }
@@ -205,7 +225,6 @@ def pushTo (x : String) := let_ s!"ok_{x}" (ask "packed.push[PackedInt32Array]" 
 As docs/engine-facts.md has it. What it leaves open Godot 4.8-stable (`6b1d992`) was asked, and gave what stands here. -/
 
 section
-open CoreK (Value)
 
 /-- Whether the engine takes the containers `a` and `b` as equal, in a world with these containers. -/
 def engine (boxes : List Box) (a b : Nat) : Bool :=
@@ -314,6 +333,40 @@ def itemCase := "#> 4.3.1.1b: an item\n#> call go()\n#>   drop a\n#>   end\n"
   t.good && t.marked.same == 1 && t.core.same == 1
 -- One that goes at the end of the function instead is seen.
 #guard (Counted.count (itemProgram (newItem ++ say "end")) itemCase).core.differs == 1
+
+/-! ## Orders that the text leaves open -/
+
+/-- Whether a Core-E that shows `core` agrees with a tree that shows `tree`. -/
+def agree (tree core : List Obs) : Bool := Compare.agrees true { log := tree.toArray } { log := core.toArray }
+def two : Obs := .anyOrder [[.gone 0], [.gone 1]]
+def fin : Obs := .line "end"
+-- §4.3.1.4: either item first, and nothing else.
+#guard agree [two, fin] [.gone 0, .gone 1, fin] && agree [two, fin] [.gone 1, .gone 0, fin] && agree [two, fin] [two, fin]
+#guard agree [two, fin] [.anyOrder [[.gone 1], [.gone 0]], fin]
+#guard [[.gone 0, fin, .gone 1], [fin, .gone 0, .gone 1], [.gone 0, fin], [.gone 0, .gone 0, .gone 1, fin], [.gone 0, .gone 1], []].all
+  (!agree [two, fin] ·)
+-- What the text puts in an order stays in it, also where the Core-E leaves it open.
+#guard !agree [.gone 0] [two] && !agree [.gone 0, .gone 1] [two] && !agree [.gone 0, .gone 1] [.gone 1, .gone 0]
+-- An item with items of its own goes as a whole, and they in any order.
+def three : Obs := .anyOrder [[two], [.gone 2]]
+#guard [[.gone 0, .gone 1, .gone 2], [.gone 2, .gone 1, .gone 0], [.gone 2, two], [three]].all (agree [three] ·)
+#guard [[.gone 0, .gone 2, .gone 1], [.anyOrder [[.gone 0], [.gone 1], [.gone 2]]]].all (!agree [three] ·)
+
+/-- `[Item.new("a"), Item.new("b")]` and `print("end")`, with the Core-E `body`. -/
+def twoItems (body : String) : Handed :=
+  let source := [Refused.source [Counted.f [Refused.act (do return .array (← Trial.node) [← Counted.item "a", ← Counted.item "b"]), Counted.say "end"] "go"],
+    Refused.source Counted.itemFile]
+  let p := Refused.mirror { Counted.claims [] with item := Counted.itemTy } source
+  { name := "o"
+    program := { p with files := p.files.zipIdx.map fun (f, i) =>
+      if i == 0 then { f with classes := f.classes.map ({ · with key := "script.A" }) } else f }
+    files := source.zipIdx.map fun (s, i) => HandedFile.make (if i == 0 then "t.pet" else "lib/item.pet") s []
+      (.text (if i == 0 then text itemRows body (itemNew ++ Counted.new) else "")) (if i == 0 then none else some Cases.itemDrop) }
+def itemAs (x : String) := let_ x (s!"op[direct script.Item.class.new](ctx, {ask "value.copy[String]" "\"a\""}) @go#func_1")
+-- A Core-E without the array lets the items go one by one, the last one first.
+#guard Compare.Handed.compare (twoItems (do_ ("scope s_7 { " ++ itemAs "i" ++ itemAs "j" ++ "values() }") ++ say "end")) [.call "go" []] matches .same
+#guard Compare.Handed.compare (twoItems (itemAs "i" ++ do_ ("scope s_7 { " ++ itemAs "j" ++ "values() }") ++ say "end")) [.call "go" []]
+  matches .differs "seen" ..
 
 /-! ## Constants -/
 

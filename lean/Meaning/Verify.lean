@@ -627,7 +627,19 @@ def Expr.check (c : Ctx) (want : Option Ty) : Expr → List Breach
   | .call loc f args t => f.check c ++ Into.checkAll c args ++ match (c.P.class? f.func.of).bind (·.member? f.func.name) with
     | some (.func g) => c.need §"3.3.1a" loc (Into.areTo (g.params.map (·.ty)) args && t == g.ret)
     | _ => c.need §"3.3.1a" loc (c.isLeft f.func)
-  | .method loc e link args t => e.check c none ++
+  -- Each item is an operand of `==`, and a literal is built for the other side (§3.5.1e1).
+  | .method loc (.array at_ items .void) link args t =>
+    let known := (items.filter (!·.isNew)).map (·.from_.peel.2)
+    let x := args.head?
+    let want := x.bind fun x => if x.isNew then none else some x.from_.peel.2
+    Into.checkItems c want items ++ (match args with
+      | [] => []
+      | x :: more => x.checkFor c (if x.isNew then known.head? else none) ++ Into.checkAll c more)
+      ++ c.need §"3.2.4h" at_ (itemwise.contains (c.P.text link.id) && items.all (·.kind == .same) && x.any fun x =>
+        x.kind == .same && (!x.isNew || known.all (some · == known.head?)) && items.all fun e => Types.eqable c.H [] {} {} x.from_ e.from_)
+      ++ c.need §"3.5.2.2" loc ((methodOf c.H (.array .variant) (c.P.text link.id) args.length).any fun m =>
+        t == m.gives && args.length ≤ 1 + m.more.length && (m.more.zip args.tail).all fun (p, a) => p.accepts c.H a.kind a.to)
+  | .method loc e link args t => e.check c none ++ c.need §"3.2.4h" loc (!(itemwise.contains (c.P.text link.id) && e matches .array ..)) ++
     match methodOf c.H e.ty (c.P.text link.id) args.length with
     | some m => Into.checkFits c (m.takes ++ m.more) args ++ c.need §"3.5.2.2" loc (m.fits c.H args && t == m.gives)
         ++ c.need §"3.5.5.1" loc (!(m.changes && e.fromConst)) ++ c.need §"4.3.2.3b" loc (!(m.changes && e.isCopy))
@@ -705,6 +717,11 @@ def Into.checkFits (c : Ctx) : List Takes → List Into → List Breach
       | .entries k v => e.checkFor c (if e.isNew then some (.dict k v) else none)) ++ Into.checkFits c ts es
   | [], e :: es => e.check c ++ Into.checkFits c [] es
   | _, [] => []
+
+/-- §3.2.4h Items that are compared one by one, with `want` for those that are built for the other side. -/
+def Into.checkItems (c : Ctx) (want : Option Ty) : List Into → List Breach
+  | [] => []
+  | e :: es => e.checkFor c (if e.isNew then want else none) ++ Into.checkItems c want es
 
 /-- §3.1.1 -/
 def Into.checkAll (c : Ctx) : List Into → List Breach

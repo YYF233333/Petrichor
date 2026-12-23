@@ -338,7 +338,7 @@ def Env.create (E : Env) (loc : At) (c : Class) (args : List Value) (config : Li
 
 mutual
 
-/-- §4.1.1.1 §4.1.1.1c §4.1.1.1d §4.1.1.2a §4.3.1.1b §4.3.2.3b §4.3.2.3c §5.1.2.1 §5.1.2.2a §5.2.1a3 §3.6.3.3a §3.6.3.3b The value,
+/-- §4.1.1.1 §4.1.1.1c §4.1.1.1d §4.1.1.2a §4.3.1.1b §4.3.2.3b §4.3.2.3c §5.1.2.1 §5.1.2.2a §5.2.1a3 §3.6.3.3a §3.6.3.3b §3.2.4h The value,
 which is the last temporary now. `raw`: it is a container to go into. One that is read
 out of another one is not copied for that, so a write into a packed array that is frozen is
 refused and not lost (§4.4.4.2c). -/
@@ -388,6 +388,16 @@ def Expr.eval (E : Env) (raw : Bool := false) : Expr → M Value
       | .static .. => E.setup loc f.func.of; pure g                   -- §5.2.1a3
       | _ => pure g
     handedOver (← E.enter (.func loc g self (vs.map (·.1))))
+  -- §3.2.4h: each item is compared as what it is. What a method makes of the answers is as for an array of `bool` in which
+  -- `true` is looked for.
+  | .method loc (.array _ items .void) link args _ => do
+    let made ← Into.evalAll E items
+    let vs ← Into.evalAll E args
+    let (some s, x :: more) := ((Into.types args).head?, vs.map (·.1)) | later "nothing to look for"
+    let w ← world
+    let hits := ((Into.types items).zip made).map fun (t, v, _) => Value.bool (w.equal s t x v)
+    let box ← keep (← fromWorld (·.newBox (.array hits.toArray)))
+    E.callOn loc box (.array (.builtin .bool)) (E.program.text link.id) [.builtin .bool] (.bool true :: more)
   | .method loc e link args _ => do
     let box ← e.eval E
     let vs ← Into.evalAll E args
