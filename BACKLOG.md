@@ -36,6 +36,7 @@ Refactorings that unify split concepts or remove debt, taken in this order. Each
   - iOS in the simulator. 4.7.2's simulator `libgodot.a` has no `_main` for arm64 under Xcode 16.4, so the build is x86_64, which runs only under Rosetta;
   - `playwright install --with-deps` once hung for over 6 minutes in CI (run 47153738742);
   - the addon's deepest path, in the iOS xcframework, is 125 characters, so unpacked deep on Windows it passes the 260 of `MAX_PATH`.
+- An export with the engine's templates, in CI before a release and not on each push: export a project with `--export-debug` and `--export-release`, and start the game. tests/exec/run.py exports the pack alone and runs it with the editor's program and the editor's library, as the templates are a large download. So nothing shows yet that the libraries built with `target=template_debug` and `target=template_release` load a script, nor that the export puts them beside the game.
 
 ## Later releases
 

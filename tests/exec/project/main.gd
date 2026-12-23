@@ -109,8 +109,10 @@ func check(ok: bool, what: String) -> void:
 
 
 # The artifact that the build encoded of a Core-K program.
+# Null where it does not run.
 func artifact(path: String) -> Script:
-	return load("res://k/" + path.replace("/", "-") + ".petk")
+	var script: Script = load("res://k/" + path.replace("/", "-") + ".petk")
+	return script if script.can_instantiate() else null
 
 
 # The script of a lowered program, of its Core-E, which Lean lowers and admits

@@ -1,6 +1,7 @@
 #pragma once
 
 #ifdef TOOLS_ENABLED
+#include "adapter/editor/export_plugin.h"
 #include "adapter/editor/pet_highlighter.h"
 
 #include <godot_cpp/classes/editor_context_menu_plugin.hpp>
@@ -30,6 +31,7 @@ class PetEditorPlugin : public godot::EditorPlugin {
 
 	godot::Ref<PetCodeMenu> code_menu;
 	godot::Ref<PetHighlighter> highlighter;
+	godot::Ref<PetExportPlugin> exporter;
 
 	void files_changed();
 	void scenes_changed();

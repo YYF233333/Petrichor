@@ -80,34 +80,64 @@ std::vector<Built> build_scripts(const String &p_only) {
 }
 
 bool lean_builds() {
-	static const bool chosen = OS::get_singleton()->get_environment("PETRICHOR_FRONT") == "lean";
+	static const bool chosen = [] {
+		const String front = OS::get_singleton()->get_environment("PETRICHOR_FRONT");
+		if (!front.is_empty() && front != String("lean")) {
+			UtilityFunctions::push_error(vformat("PETRICHOR_FRONT is \"%s\". It can only be \"lean\", so the front end in C++ builds the scripts.", front));
+		}
+		return front == String("lean");
+	}();
 	return chosen;
 }
 
 namespace {
 
 // Writes it, or removes the file where there is nothing to write: a game must not find what
-// an earlier build made of the script.
+// an earlier build wrote.
 bool store(const String &p_path, const std::vector<uint8_t> &p_bytes) {
 	if (p_bytes.empty()) {
 		return !FileAccess::file_exists(p_path) || DirAccess::remove_absolute(p_path) == OK;
 	}
-	PackedByteArray bytes;
-	bytes.resize(int64_t(p_bytes.size()));
-	std::memcpy(bytes.ptrw(), p_bytes.data(), p_bytes.size());
 	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
-	return file.is_valid() && file->store_buffer(bytes);
+	return file.is_valid() && file->store_buffer(packed(p_bytes));
 }
 
 } // namespace
 
+std::vector<uint8_t> for_game(const Built &p_script) {
+	if (!p_script.artifact.empty()) {
+		return p_script.artifact;
+	}
+	std::string why = NO_PROGRAM + p_script.without;
+	for (const std::string &error : p_script.errors) {
+		why += (why.size() + 1 == sizeof(NO_PROGRAM) ? "" : "\n") + error;
+	}
+	return { why.begin(), why.end() };
+}
+
+PackedByteArray packed(const std::vector<uint8_t> &p_bytes) {
+	PackedByteArray bytes;
+	bytes.resize(int64_t(p_bytes.size()));
+	if (!p_bytes.empty()) {
+		std::memcpy(bytes.ptrw(), p_bytes.data(), p_bytes.size());
+	}
+	return bytes;
+}
+
+std::vector<Built> build_project() {
+	if (!lean_builds()) {
+		return build_scripts();
+	}
+	EditorProject *project = EditorProject::get();
+	return project ? project->build_all() : std::vector<Built>(); // It has said why.
+}
+
 bool write_artifacts() {
 	bool ok = true;
-	EditorProject *project = lean_builds() ? EditorProject::get() : nullptr;
-	if (lean_builds() && !project) {
+	if (lean_builds() && !EditorProject::get()) {
 		return false; // It has said why.
 	}
-	for (const Built &script : project ? project->build_all() : build_scripts()) {
+	for (const Built &script : build_project()) {
 		for (const std::string &error : script.errors) {
 			UtilityFunctions::push_error(godot_string(error));
 		}
@@ -117,7 +147,7 @@ bool write_artifacts() {
 		}
 		const String path = artifact_path(script.path);
 		DirAccess::make_dir_recursive_absolute(path.get_base_dir());
-		if (!store(path, script.artifact) || !store(path + String(".lines"), script.lines)) {
+		if (!store(path, for_game(script)) || !store(path + String(".lines"), script.lines)) {
 			UtilityFunctions::push_error(vformat("%s: cannot write %s", script.path, path));
 			ok = false;
 		}

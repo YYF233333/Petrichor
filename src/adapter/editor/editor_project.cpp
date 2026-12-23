@@ -574,7 +574,10 @@ std::vector<Built> EditorProject::build_all() {
 				}
 			}
 			if (script.errors.empty()) {
-				script.without = "the checker gives neither a program nor a reason";
+				for (const base::Diagnostic &report : file.reports) {
+					script.without += report.code == "internal" ? report.message + " " : "";
+				}
+				script.without += script.without.empty() ? "This is a defect of the compiler: it gives neither a program nor a reason." : "";
 			}
 		} else if (text.substr(0, 5) == "none\n") {
 			script.without = std::string(text.substr(5));
