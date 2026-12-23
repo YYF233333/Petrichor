@@ -80,6 +80,17 @@ def out (loc : At) (box : Value) (t : Ty) (v : Value) : M Value := do
   let some v := (← world).read box t v | fault "ElementType" loc
   fromWorld (·.handOut v)
 
+/-- §4.5.1e1 What the engine fills into the new places of an array with such items. -/
+def filled : Option Ty → M Value
+  | some (.builtin .int) => return .int 0
+  | some (.builtin .float) => return .float 0
+  | some (.builtin .bool) => return .bool false
+  | some (.builtin .string) => return .text .string ""
+  | some (.builtin .stringName) => return .text .name ""
+  | some (.builtin .nodePath) => return .text .path ""
+  | some (.cls ..) | some (.option (.cls ..)) => return .unit
+  | _ => later "§4.5.1e1: what the engine fills in here"
+
 namespace Call
 variable (c : Call)
 
@@ -228,11 +239,13 @@ def array (name : String) (types : List Ty) (convert : Option (Value → Value))
     if m < 0 then fault "ResizeNegative" c.loc
     c.writable
     let m := m.toInt.toNat
+    let own := ((← world).box? c.box).bind (elementOf ·.ty)
     if m ≤ n then c.become (xs.extract 0 m) [] (xs.extract m n).toList else
-      -- §4.5.1e1: each new place gets a value of its own.
+      -- §4.5.1e1: each new place gets a value of its own, behind a bare array the one that the engine fills in.
       let more ← (List.range (m - n)).mapM fun _ => do
+        if c.item == .variant && own != some .variant then return ← filled own
         match ← c.default with
-        | some v => c.in_ v
+        | some v => return bare v
         | none => fault "NoDefault" c.loc
       c.become (xs ++ more.toArray) more []
     keep unstated

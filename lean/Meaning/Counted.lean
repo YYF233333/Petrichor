@@ -243,6 +243,10 @@ def floats := through (.array (.builtin .float)) (.array #[number 0.5])
 #guard through (.array (.builtin .stringName)) (.array #[name "n"]) "append" [any (.text .string "a")] == ([name "n", name "a"], [])
 #guard through (.array (.builtin .string)) (.array #[.text .string "t"]) "append" [any (name "b")] == ([.text .string "t", .text .string "b"], [])
 #guard through (.array (.builtin .nodePath)) (.array #[]) "append" [any (name "a")] == ([], ["ElementType"])
+-- §4.5.1e1: new places behind a bare array are filled by its own type, those of a bare one with nothing.
+#guard ints "resize" [.int 3] == ([.int 1, .int 2, .int 0], []) && floats "resize" [.int 2] == ([number 0.5, number 0], [])
+#guard through (.array (.cls (.engine 0) [])) (.array #[]) "resize" [.int 1] == ([.unit], [])
+#guard through (.builtin .bareArray) (.array #[.int 1]) "resize" [.int 2] == ([.int 1, .unit], [])
 -- ch6/received.pet:164.
 def table := through (.dict (.builtin .string) (.builtin .float)) (.dict #[(.text .string "a", number 0.5)])
 #guard table "set" [any (name "a"), any (.int 1)] == ([.text .string "a", number 1], [])
