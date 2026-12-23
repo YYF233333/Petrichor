@@ -150,12 +150,12 @@ def raiserWith (k : String) (string : TyId) : UInt32 × Tables :=
   (i, { t with requests })
 
 /-- `value.copy[T]`. A copy of an object can find it gone (§4.2.2); one of a text or a
-container cannot. -/
+container cannot. It has a hold of its own before anybody else runs, so it does not yield. -/
 def copy (a : TyId) : UInt32 × Tables :=
   let object := (t.weight a).object
   let (fault, t) := t.named "Fault"
   let (i, requests) := t.requests.get ⟨`value.copy, #[a]⟩ fun _ =>
-    { name := "value.copy", targs := #[a], params := #[a], take := #[], borrows := #[0], yields := object
+    { name := "value.copy", targs := #[a], params := #[a], take := #[], borrows := #[0], yields := false
       replies := #[{ tag := "done", payload := #[a] }] ++
         if object then #[{ tag := "failed", payload := #[fault], kind := .fault }] else #[] }
   (i, { t with requests })
