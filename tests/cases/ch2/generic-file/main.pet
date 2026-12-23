@@ -1,0 +1,45 @@
+# §2.7 and §2.3 item 7 with a generic class in a file of its own.
+
+const Q = preload("queue.pet")
+const Cards = preload("queue.pet")[Ranked.Card]
+const Card = preload("ranked.pet").Card
+
+
+#> 2.3.6b 2.3.6c 2.7.1.1a 2.7.3.1c 2.7.3.3a: the base and the constraint use the type parameter of the file's class
+#> call first()
+#>   start
+#>   1
+#>   2
+#>   3
+@reflect func first() -> void:
+	var q := Queue[Card].new()
+	print(q.put(Card.new(5)))
+	print(q.put(Card.new(3)))
+	print(q.ticket().item.value)
+
+
+#> 2.3.7a 2.3.5a2 2.7.2.6b 2.7.2.7: the path of the file, an alias and a subclass name the same class
+#> call other_names()
+#>   start
+#>   1
+#>   1
+#>   1
+@reflect func other_names() -> void:
+	var a: Queue[Ranked.Card] = Q[Card].new()
+	a = Cards.new()
+	a = CardQueue.new()
+	var t: Cards.Ticket = Queue[Card].Ticket(item = Card.new(1))
+	print(t.item.value)
+	print(preload("queue.pet")[Card].new().put(Card.new(1)))
+	print(Q[Card].made)
+
+
+#> 2.7.3.3d 2.3.5a1: naming the class with its arguments, or testing for it, sets nothing up
+#> call only_named()
+#>   [] false
+#>   start
+@reflect func only_named() -> void:
+	var queues: Array[Queue[Card]] = []
+	var o: Object = Card.new(1)
+	print(queues, " ", o is Queue[Card])
+	queues.append(CardQueue.new())

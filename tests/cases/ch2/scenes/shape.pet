@@ -1,0 +1,4 @@
+@abstract
+class_name Shape
+extends Node2D
+# Has no objects of its own.

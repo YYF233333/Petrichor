@@ -1,0 +1,9 @@
+class_name Walker
+extends Node2D
+
+#> 7.1.2c3: what an animation moves or calls has to be there, and a node that only one of its scenes lacks is worth a warning
+@reflect func on_step() -> void:
+	print("step")
+
+func unseen() -> void:
+	pass

@@ -1,0 +1,275 @@
+# §4.3.2: in which order an assignment evaluates, reads and writes.
+
+signal go(axis: int)
+
+var zero := 0
+var grid: Array[Array[int]] = [[1, 2], [3, 4]]
+var points: Array[Vector2i] = [Vector2i(1, 2)]
+var counts: Dictionary[String, int] = {"a": 1}
+
+struct Box:
+	var at: Vector2i = Vector2i(0, 0)
+	var tags: Array[int] = []
+
+var box: Box = Box():
+	get:
+		print("get")
+		return box
+	set(v):
+		print("set ", v.at)
+		box = v
+
+var hp: int = 5:
+	get:
+		print("get ", hp)
+		return hp
+	set(v):
+		print("set ", v)
+		hp = v
+
+func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+func rows() -> Array[Array[int]]:
+	print("grid")
+	return grid
+
+
+#> 4.3.2.1 4.3.2.2: the right side first, then the left side from the outside in
+#> call right_first()
+#>   right
+#>   grid
+#>   row
+#>   column
+#>   [[1, 2], [3, 9]]
+@reflect func right_first() -> void:
+	rows()[say("row", 1)][say("column", 1)] = say("right", 9)
+	print(grid)
+
+
+#> 4.3.2.1 4.1.1.2b: a right side that leaves by `?` leaves the left side alone
+#> call right_leaves()
+#>   None
+#>   grid
+#>   Some(8)
+@reflect func right_leaves() -> void:
+	print(store(None))
+	print(store(8))
+
+func store(x: int?) -> int?:
+	rows()[0][0] = x?
+	return grid[0][0]
+
+
+#> 4.3.2.1 4.1.3.1: a right side that fails leaves the left side alone
+#> call right_fails()
+#>   ! IntDivByZero at `1 / zero`
+#> call right_fails()
+#>   ! IntDivByZero at `1 / zero`
+@reflect func right_fails() -> void:
+	rows()[0][0] = 1 / zero
+
+
+#> 4.3.2.1 4.5.1a: the index is checked after the right side, which emptied the array
+#> call right_empties()
+#>   ! IndexOutOfRange at `list[0]`
+@reflect func right_empties() -> void:
+	var list: Array[int] = [1]
+	list[0] = clear(list)
+
+func clear(xs: Array[int]) -> int:
+	xs.clear()
+	return 0
+
+
+#> 4.3.2.2b: the inner array is taken before the next index is evaluated
+#> call inner_taken()
+#>   [[7, 8], [3, 4]]
+#>   [9, 2]
+@reflect func inner_taken() -> void:
+	var before := grid[0]
+	grid[0][other_row()] = 9
+	print(grid)
+	print(before)
+
+func other_row() -> int:
+	grid[0] = [7, 8]
+	return 0
+
+
+#> 4.3.2.2b: the same when the old value is read as well
+#> call inner_taken_and_read()
+#>   [[7, 8], [3, 4]]
+#>   [11, 2]
+@reflect func inner_taken_and_read() -> void:
+	var before := grid[0]
+	grid[0][other_row()] += 10
+	print(grid)
+	print(before)
+
+
+#> 4.3.2.2c: a vector is read, and -1 turned into a place, after its own index is evaluated
+#> call vector_late()
+#>   [(9, 9), (23, 21)]
+@reflect func vector_late() -> void:
+	points[-1][more_points()] += 3
+	print(points)
+
+func more_points() -> int:
+	points[0] = Vector2i(9, 9)
+	points.append(Vector2i(20, 21))
+	return 0
+
+
+#> 4.3.2.2c: the same while the index waits, the example of the spec
+#> call vector_waits()
+#> call go_on()
+#>   [(9, 9), (23, 21)]
+@reflect func vector_waits() -> void:
+	add_at_axis().detach()
+
+async func add_at_axis() -> void:
+	points[-1][await go] += 3
+	print(points)
+
+@reflect func go_on() -> void:
+	go.emit(more_points())
+
+
+#> 4.3.2.2b 4.3.2.2c: the array itself is taken before the index, only its item after
+#> call array_taken()
+#>   [(5, 5)]
+#>   [(4, 2)]
+@reflect func array_taken() -> void:
+	var before := points
+	points[-1][new_points()] += 3
+	print(points)
+	print(before)
+
+func new_points() -> int:
+	points = [Vector2i(5, 5)]
+	return 0
+
+
+#> 4.3.2.2c 4.5.1a: the place is checked when the vector is read
+#> call vector_gone()
+#>   ! IndexOutOfRange at `few[-1]`
+@reflect func vector_gone() -> void:
+	var few: Array[Vector2i] = [Vector2i(1, 2)]
+	few[-1][clear_points(few)] += 3
+
+func clear_points(xs: Array[Vector2i]) -> int:
+	xs.clear()
+	return 0
+
+
+#> 4.3.2.2 4.3.2.2d: a compound assignment evaluates the key once
+#> call key_once()
+#>   right
+#>   key
+#>   5
+@reflect func key_once() -> void:
+	counts[key("a")] += say("right", 4)
+	print(counts["a"])
+
+func key(k: String) -> String:
+	print("key")
+	return k
+
+
+#> 4.3.2.2d 4.5.1a: a compound assignment reads the old value, a plain one does not
+#> call missing_key()
+#>   7
+#>   ! KeyMissing at `counts["c"]`
+#> call key_count()
+#>   2
+@reflect func missing_key() -> void:
+	counts["b"] = 7
+	print(counts["b"])
+	counts["c"] += 1
+
+@reflect func key_count() -> void:
+	print(len(counts))
+
+
+#> 4.3.2.2d: a plain assignment to a property does not read it, a compound one does
+#> call property()
+#>   set 1
+#>   right
+#>   get 1
+#>   set 3
+@reflect func property() -> void:
+	hp = 1
+	hp += say("right", 2)
+
+
+#> 4.3.2.2 4.3.2.2c: a part of a value from a property: read, change, write back
+#> call part_of_value()
+#>   right
+#>   get
+#>   set (3, 0)
+@reflect func part_of_value() -> void:
+	box.at.x = say("right", 3)
+
+
+#> 4.3.2.2c: every index of the value comes before the property is read
+#> call index_in_value()
+#>   right
+#>   index
+#>   get
+#>   set (0, 4)
+@reflect func index_in_value() -> void:
+	box.at[say("index", 1)] = say("right", 4)
+
+
+#> 4.3.2.2b: an array in the value is taken before the index, and nothing is written back
+#> call array_in_value()
+#>   get
+#>   argument
+#>   get
+#>   index
+#>   get
+#>   [6]
+@reflect func array_in_value() -> void:
+	box.tags.append(say("argument", 1))
+	box.tags[say("index", 0)] = 6
+	print(box.tags)
+
+
+#> 4.3.2.2d 3.5.5.3: a compound assignment to a narrowed variable writes the declared type
+#> call narrowed()
+#>   Some(2)
+#>   Some(Box(at = (6, 0), tags = []))
+@reflect func narrowed() -> void:
+	var n: int? = 1
+	if n != None:
+		n += 1
+	print(n)
+	var b: Box? = Box()
+	if b != None:
+		b.at.x = 5
+		b.at.x += 1
+	print(b)
+
+
+class Unit:
+	var list: Array[Unit] = []
+	var at: Vector2i = Vector2i(0, 0):
+		set(v):
+			print("set ", v)
+			at = v
+			list.clear()
+
+
+#> 4.3.2.2a: an object on the way is found once, whatever a setter does to the array it was in
+#> call found_once()
+#>   index
+#>   set (3, 0)
+#>   (3, 0) 0
+@reflect func found_once() -> void:
+	var units: Array[Unit] = [Unit.new()]
+	var unit := units[0]
+	unit.list = units
+	units[say("index", 0)].at.x += 3
+	print(unit.at, " ", len(units))

@@ -1,0 +1,11 @@
+class_name Item
+# Says when the last hold on it is gone.
+
+pub var name: String
+
+pub func _init(n: String) -> void:
+	name = n
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		print("drop ", name)

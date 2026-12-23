@@ -97,12 +97,12 @@ def brokenClass : Syntax.Item :=
 /-- What `Front.Resolve` answers and reports for the base, which stands at node 3. -/
 def brokenBase : Answer (.base broken) :=
   let (ans, r) := view.solveBase broken (some (.name 3 (nameOf "Nowhere")))
-  { ans, diags := r.errors.map fun (at_, why) => ofWhy (.decl broken) at_ why, because := r.because }
+  { ans, diags := r.errors.map fun (at_, why) => ofWhy (.decl broken) none at_ why, because := r.because }
 
 /-- The class above it reports nothing. Its answer rests on that of the base. -/
 def brokenCls : Answer (.cls broken) :=
   let (ans, r) := view.solveCls broken []
-  { ans, diags := r.errors.map fun (at_, why) => ofWhy (.decl broken) at_ why, because := r.because }
+  { ans, diags := r.errors.map fun (at_, why) => ofWhy (.decl broken) none at_ why, because := r.because }
 
 /-- `class D extends Base implements Holder[S]:`, without the method, whose tree
 is its own. -/

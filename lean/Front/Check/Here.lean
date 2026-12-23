@@ -62,7 +62,7 @@ def inheritedIn (h : Here) (a : Around) (n : NameId) : J σ (Option Member) :=
     | none =>
       match ← .item (.base a.decl) with
       | none => .stop (.item (.base a.decl))
-      | some b => inherited n k b.cls (through (← paramsAt a.decl) a.args b.args)
+      | some b => inherited n k b.cls (through (← paramsAt a.decl) a.args b.args) [a.decl]
 
 def levelIn (h : Here) (n : NameId) (inner : Bool) (a : Around) : J σ (Option (Member ⊕ TypeParamId) × Bool) := do
   let m ← (match a.entry.kind with
@@ -133,6 +133,20 @@ theorem SameIn.symm {α : Type} {v : DeclView} {i j : J σ α} (h : SameIn v i j
 
 theorem SameIn.rfl {α : Type} {v : DeclView} {i : J σ α} : SameIn v i i := fun _ => Eq.refl _
 
+theorem SameIn.first {α β : Type} {v : DeclView} (a : α) (f : α → J σ β) : SameIn v (pure a >>= f) (f a) := by
+  intro s
+  show (Judge.bind (Judge.pure a) f).run v s = _
+  simp [Judge.bind, Judge.pure]
+
+theorem SameIn.assoc {α β γ : Type} {v : DeclView} (j : J σ α) (f : α → J σ β) (g : β → J σ γ) :
+    SameIn v (j >>= f >>= g) (j >>= fun a => f a >>= g) := by
+  intro s
+  show (Judge.bind (Judge.bind j f) g).run v s = (Judge.bind j fun a => Judge.bind (f a) g).run v s
+  simp only [Judge.bind]
+  rcases j.run v s with ⟨_ | a, ds⟩
+  · rfl
+  · rcases h : (f a).run v s with ⟨_ | b, es⟩ <;> simp [show (f a).1 v s = _ from h]
+
 theorem level_same {v : DeclView} {p : Site} (n : NameId) (inner : Bool) {d : DeclId} {e : Decl} (k : v.decl? d = some e) :
     SameIn v (levelIn (σ := σ) (here v p) n inner ⟨d, e, (v.scopeIds d).map .param⟩) (levelOf n inner d e) := by
   have args {β : Type} (f : List View → J σ β) : SameIn v (levelOf.argsAt d >>= f) (f ((v.scopeIds d).map .param)) := by
@@ -151,15 +165,19 @@ theorem level_same {v : DeclView} {p : Site} (n : NameId) (inner : Bool) {d : De
       cases v.walkBound with
       | zero => exact .rfl
       | succ b =>
-        rw [inherited]
+        show SameIn v (ascend (inherited.look n) baseArgs (fun _ => inherited.hostOf n) (b + 1) _ (.script d) []) _
+        rw [ascend]
+        simp only [List.contains_nil, Bool.false_eq_true, ↓reduceIte]
         refine SameIn.trans (SameIn.asked _ _) ?_
         rw [show v.fact (.decl d) = some e from k]
-        refine SameIn.bind .rfl fun m => ?_
+        refine SameIn.trans (SameIn.assoc _ _ _) (SameIn.bind .rfl fun m => ?_)
         cases m with
-        | some m => exact .rfl
+        | some m => exact SameIn.first _ _
         | none =>
-          refine SameIn.bind .rfl fun b => ?_
-          cases b <;> exact .rfl
+          refine SameIn.trans (SameIn.first _ _) (SameIn.bind .rfl fun b => ?_)
+          cases b with
+          | none => exact .rfl
+          | some b => exact SameIn.trans (SameIn.assoc _ _ _) (SameIn.bind .rfl fun _ => SameIn.first _ _)
     | struct_ => exact SameIn.symm (args _)
     | _ => exact .rfl
   · exact .rfl

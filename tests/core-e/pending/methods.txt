@@ -52,6 +52,7 @@ fault CallFailed        | 6.3.2   | a call by name that comes back with a status
 fault CastFailed        | 4.5.2   | an item of a for loop is not of the type written
 fault CharCode          | 3.5.3   | char(...) of a number that is no Unicode scalar value
 fault ConnectFailed     | 3.4.1   | the engine refuses a connection
+fault ConstructFailed   | 3.1.2   | T(v) of a Variant that holds a value of which T has no constructor
 fault CyclicOrder       | 4.4.3   | an order of two values whose containers hold themselves, with nothing that decides it
 fault DelaySeconds      | 5.3.4   | Task.delay of a negative or infinite time, or without a scene tree of this thread
 fault ElementType       | 6.1.2   | an item of a shared container is not of the element type
@@ -119,6 +120,14 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.1.2 | conv bool to int, written int(b) -> int | case #0 { true() -> 1, false() -> 0 } | -
 3.1.2 | conv int to bool, written bool(n) -> bool | notBool(eqInt(#0, 0)) | -
 3.1.2 | conv String to int or float, written int(s), float(s) -> int | ask String.to_int(#0), ask String.to_float(#0), by the rule | -
+# T is int, float, bool, String, StringName, NodePath or a math type of the engine. What v holds
+# is converted as by T(x) for an x of just that type: for int, float and bool by the lines above,
+# for the others by the constructor that has one parameter of that type, or a String for any
+# text. Variant::construct alone takes more: its can_convert_strict lets eight pairs through for
+# which there is none (Color of an int, Transform2D of a Transform3D, Transform3D and Projection
+# of a Basis, a Quaternion or a Transform2D; core/variant/variant_construct.cpp:264-289 and
+# variant.cpp:560-890, 6b1d992).
+3.1.2 | T(v), v a Variant -> T | ask variant.construct(#0) | FloatToInt ConstructFailed
 3.1.2 | Variant(x) -> Variant | direct value.encode(#0) | EncodeFailed
 3.1.2 | Array(x) -> Array | direct value.encode_array(#0) | EncodeFailed
 3.1.2 | Dictionary(x) -> Dictionary | direct value.encode_dict(#0) | EncodeFailed
@@ -390,8 +399,8 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.3 | Callable.call(...), callv(Array) -> Variant | ask callable.call(#0, the arguments as an array), ask callable.callv(#0, #1) | those of the call; CallFailed for call
 3.3 | Callable.bind(...), and the other methods of Callable -> Callable | ask Callable.bindv(#0, ...) and alike, by the rule | -
 3.4.1 | Signal[P].connect(func(...), int = 0) -> () | ask signal.connect(#0, #1, #2), signal.connect_async for an async method | ConnectFailed BindingTerminated
-3.4.1 | Signal[P].disconnect(func(...)) -> () | ask signal.disconnect(#0, #1) | ConnectFailed BindingTerminated
-3.4.1 | Signal[P].is_connected(func(...)) -> bool | ask signal.connected(#0, #1) | -
+3.4.1 | Signal[P].disconnect(func(...)) -> () | ask signal.disconnect(#0, #1), signal.disconnect_async for an async method | ConnectFailed BindingTerminated
+3.4.1 | Signal[P].is_connected(func(...)) -> bool | ask signal.connected(#0, #1), signal.connected_async for an async method | -
 3.4.1 | Signal[P].emit(...) -> () | ask signal.emit(#0, make P(...)) | BindingTerminated
 3.4.1 | Signal.connect(Callable), and the other methods of a bare Signal -> int | ask Signal.connect(#0, #1, #2) and alike, by the rule | -
 3.4.2 | await Task[R] -> R | await(ask task.wait(#0)), case on Answer | those of the task
@@ -410,6 +419,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 5.1.2 | Node.new(), and the other engine classes -> Node | ask engine.new.Node() | -
 5.1.2 | PackedScene[T].instantiate(...) -> T | ask scene.instantiate(#0, the arguments as an array), configure, ask object.deliver | RequiredMissing NullFromEngine SceneRoot
 6.2 | obj.m(...), m of the engine -> R | ask engine.call.Class.method(#0, ...), each int checked by fitsInt where the parameter is narrower | ObjectFreed NullFromEngine NarrowInt
+6.2 | node.find_children(String, String, bool = true, bool = true), the second a literal class T -> Array[T] | ask engine.call.Class.method(#0, ...), ask array.filtered | ObjectFreed ElementType
 6.2 | Class.m(...), static, and singletons -> R | ask engine.call.Class.method(...), ask engine.singleton.Name() for the receiver | NullFromEngine NarrowInt
 6.2 | obj.p, obj.p = v, p a property of the engine -> T | the getter and setter, as a method | ObjectFreed NullFromEngine NarrowInt
 6.2 | Class.try_m(...) -> Result[T, Error] | ask engine.try.Class.method(...), which reads the error code itself | -
@@ -420,13 +430,13 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 6.3.2 | obj.set(name, Variant) -> () | ask object.set(#0, #1, #2) | ObjectFreed
 6.3.1 | node.rpc(name, ...), rpc_id(int, name, ...) -> Error | ask engine.call.Class.method(#0, ...) with the arguments as an array | ObjectFreed CallArgs
 6.3.1 | node.m.rpc(...), node.m.rpc_id(int, ...) -> () | ask engine.call.Class.method(#0, ...) as for the line above with the name of m, and the Error dropped; the signature of m has settled the arguments | ObjectFreed
-6.6.2 | $Path, %Unique, get_node(path) -> T | ask node.get(#0, #1) | ObjectFreed NodeMissing
+6.6.2 | $Path, %Unique, $/root/X, get_node(path) -> T | ask node.get(#0, #1) | ObjectFreed NodeMissing
 6.6.2 | get_node_or_null(path) -> T? | ask node.find(#0, #1) | ObjectFreed NodeMissing
 6.6.2 | get_parent() and owner without @parent and @owner, get_owner() -> Node? | ask node.parent(#0), ask node.owner(#0) | ObjectFreed
 6.6.2 | get_parent(), $"..", get_node("..") with @parent(T), owner with @owner(T) -> T | the same at T, None raises ParentType | ObjectFreed ParentType
-6.6.2 | an autoload or $/root/X -> T | ask autoload.Name() | AutoloadMissing
+6.6.2 | an autoload -> T | ask autoload.Name() | AutoloadMissing
 6.6.3 | preload(path) -> T | ask resource.preloaded(#0) | -
 6.6.3 | load(path) -> Resource?, or R? where the path is a literal | ask resource.load(#0) | ResourceType LoadCycle
 6.6.3 | obj.duplicate(...), duplicate_deep(...) -> T | ask engine.call.Class.method(#0, ...), ask object.deliver | ObjectFreed RequiredMissing
-6.6.3 | PackedScene[T].pack(T) -> Error | ask scene.pack(#0, #1) | ObjectFreed
+6.6.3 | PackedScene[T].pack(Node) -> Error | ask scene.pack(#0, #1) | ObjectFreed
 2.1.4 | E as a value -> Dictionary[String, E] | @static.script.C.k() | -

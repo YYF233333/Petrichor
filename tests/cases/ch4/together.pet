@@ -1,0 +1,141 @@
+# Rules of chapter 4 that meet in one statement, in forms that projects use.
+
+class Caption extends Node:
+	signal changed()
+	var text: String = "":
+		set(v): print("set ", v); text = v; changed.emit()
+
+func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+
+#> 4.3.2.2c 4.3.2.3b: a component of a point of a line: the array is read, changed and set as one
+#> needs Godot
+#> call point_of_line()
+#>   index
+#>   [(0.0, 0.0), (5.0, 1.0)]
+#>   [(0.0, 0.0), (5.0, 3.0)]
+@reflect func point_of_line() -> void:
+	var line := Line2D.new()
+	line.points = PackedVector2Array([Vector2(0, 0), Vector2(1, 1)])
+	line.points[say("index", 1)].x = 5
+	print(line.points)
+	line.points[-1].y += 2
+	print(line.points)
+	line.free()
+
+
+#> 4.2.1b 4.2.1d 4.3.2.2b: what a bare dictionary holds is shared with every view of it
+#> call nested_data()
+#>   { "a": { "pose": [1.5, 0.0], "at": (0, 7) } }
+@reflect func nested_data() -> void:
+	var data: Dictionary = {"a": {"pose": [1.0, 0.0], "at": Vector2i(0, 0)}}
+	var entry := (data["a"] as Dictionary).unwrap()
+	(entry["pose"] as Array).unwrap()[0] = 1.5
+	entry["at"] = Vector2i(0, 7)
+	print(data)
+
+
+#> 4.1.1.1b 4.5.1a: an argument sees the array as it is before the call
+#> call append_own_size()
+#>   [0, 1, 2]
+#>   [2, 0, 1]
+@reflect func append_own_size() -> void:
+	var xs: Array[int] = []
+	for i in 3:
+		xs.append(xs.size())
+	print(xs)
+	xs.push_front(xs.pop_back().unwrap())
+	print(xs)
+
+
+#> 4.5.2c 4.5.1d: a loop over a copy sees every item, although the array loses them
+#> call erase_all()
+#>   1
+#>   2
+#>   3
+#>   []
+#>   1
+#>   3
+#>   [2]
+@reflect func erase_all() -> void:
+	var xs := [1, 2, 3]
+	for x in xs.duplicate():
+		print(x)
+		xs.erase(x)
+	print(xs)
+	var ys := [1, 2, 3]
+	for y in ys:
+		print(y)
+		ys.erase(y)
+	print(ys)
+
+
+#> 2.2.4c 5.3.5.2a: a setter that stores and then emits: who listens sees the new value
+#> call setter_emits()
+#>   set a
+#>   sees a
+#>   set b
+#>   sees b
+#>   set c
+#>   sees c
+#>   ends with c
+@reflect func setter_emits() -> void:
+	var l := Caption.new()
+	l.changed.connect(func(): print("sees ", l.text))
+	l.text = "a"
+	l.changed.connect(func(): if l.text == "b": l.text = "c")
+	l.text = "b"
+	print("ends with ", l.text)
+	l.free()
+
+
+#> 4.3.2.1 4.2.2.2: the right side frees the object that is written to
+#> call receiver_freed()
+#>   freed
+#>   ! ObjectFreed at `node.name`
+@reflect func receiver_freed() -> void:
+	var node := Node.new()
+	node.name = free_it(node)
+
+func free_it(node: Node) -> String:
+	node.free()
+	print("freed")
+	return "late"
+
+
+#> 4.1.1.1b1 4.1.3.1d: a default that calls the same function again
+#> call default_calls_back()
+#>   inner 0
+#>   outer 1
+#>   inner 5
+@reflect func default_calls_back() -> void:
+	nested("outer")
+	nested("inner", 5)
+
+func nested(name: String, n: int = nested("inner", 0) + 1) -> int:
+	print(name, " ", n)
+	return n
+
+
+#> 4.1.1.2b 4.5.3.1 4.3.1.1d: `?` in a branch and in an argument, with the subject and the item of a loop held
+#> call leaves_from_within()
+#>   x1
+#>   drop t
+#>   drop m
+#>   drop x1
+#>   None
+@reflect func leaves_from_within() -> void:
+	print(first_length(None))
+
+func first_length(given: int?) -> int?:
+	for name: String in ["x1", "x2"]:
+		var x := Item.new(name)
+		print(x.name)
+		match Item.new("m"):
+			var m when len(m.name) == 1: return sum(len(Item.new("t").name), given?)
+	return 0
+
+func sum(a: int, b: int) -> int:
+	return a + b

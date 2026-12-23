@@ -11,7 +11,6 @@
 #include <sstream>
 
 using namespace petrichor::tests;
-using petrichor::compiler::scene::Scenes;
 using petrichor::compiler::snapshot::InputRequest;
 using V = wire::ConstVal;
 

@@ -1,0 +1,15 @@
+extends Node
+
+#> 2.5l: above a function a warning is ignored in its head and not in its body, above a statement in all but the blocks in it
+@warning_ignore("root_path")  #! unused_ignore at `"root_path"`
+func in_its_body() -> void:
+	print(get_node("/root/Config").volume)  #! root_path at `"/root/Config"`
+	@warning_ignore("root_path")
+	print(get_node("/root/Config").volume)
+	@warning_ignore("root_path")
+	if get_node("/root/Config").volume > 1:
+		print(get_node("/root/Config").volume)  #! root_path at `"/root/Config"`
+	@warning_ignore("root_path")
+	var later := func() -> void:
+		print(get_node("/root/Config").volume)
+	later()

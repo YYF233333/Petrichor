@@ -1,0 +1,40 @@
+class_name Headers
+
+# What a written type or a header can have wrong (§2.6.1, §2.7.1, §2.7.2).
+
+const LIMIT = 5
+class Stack[T]:
+	pass
+struct Plain:
+	var n: int
+enum Kind { A, B }
+interface Named:
+	func title() -> String
+
+var a: Ord #! not_type
+var b: Kind.A #! not_type
+var c: Stack #! type_args
+var d: Stack[int, int] #! type_args
+var e: Plain[int] #! type_args
+var f: Stack.Missing #! type_args
+var g: Kind.Missing #! not_type
+var h: Array[void] #! void_place
+class I extends int: #! not_base
+	pass
+class J extends Named: #! not_base
+	pass
+class K implements Stack[int]: #! not_base
+	pass
+interface L extends Stack[int]: #! not_base
+	pass
+func m[T: Plain](x: T): #! not_bound
+	pass
+func n[T: Array[int]](x: T): #! not_bound
+	pass
+func o(...xs: int): #! mismatch
+	pass
+class P:
+	class Q:
+		pass
+var r: P.Missing #! no_member
+var s: P.Q

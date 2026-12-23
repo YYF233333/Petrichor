@@ -1,0 +1,252 @@
+# §4.2 and §4.3: a value that seems to be used for the last time, but is not:
+# the next round, the next call or another way through the function uses it again.
+
+struct Bag:
+	var item: Item
+	var n: int = 0
+
+	func give() -> Item:
+		return item
+
+class Holder:
+	static var shared: Item? = None
+	var item: Item = Item.new("m")
+
+	static func clear_shared() -> int:
+		shared = None
+		return 0
+
+class Keeper:
+	var item: Item
+
+	func _init(x: Item) -> void:
+		item = x
+
+func take(x: Item) -> int:
+	print("take ", x.name)
+	return 1
+
+func got(x: Item?, n: int) -> int:
+	print("got ", x.unwrap().name, " ", n)
+	return 3
+
+
+#> 4.3.1.2a 4.3.1.2d: a variable that is not used again still lasts to the end of its block
+#> call not_used_again()
+#>   take a
+#>   after
+#>   drop a
+@reflect func not_used_again() -> void:
+	var a := Item.new("a")
+	take(a)
+	print("after")
+
+
+#> 4.3.1.1a 4.3.1.2d: what a round uses last, the next round uses again
+#> call every_round()
+#>   take a
+#>   take a
+#>   after
+#>   drop a
+@reflect func every_round() -> void:
+	var a := Item.new("a")
+	for i in 2:
+		take(a)
+	print("after")
+
+
+#> 4.3.1.2d: a variable used on one way only ends with its block on both
+#> call one_way(true)
+#>   take a
+#>   after
+#>   drop a
+#> call one_way(false)
+#>   after
+#>   drop a
+@reflect func one_way(c: bool) -> void:
+	var a := Item.new("a")
+	if c:
+		take(a)
+	print("after")
+
+
+#> 3.3.5b 4.2.1c: a lambda that returns what it has taken can do so again
+#> call lambda_returns()
+#>   a a
+#>   first gone
+#>   second gone
+#>   take a
+#>   lambda still there
+#>   drop a
+#>   end
+@reflect func lambda_returns() -> void:
+	if true:
+		var f := returns_same(Item.new("a"))
+		var first: Item? = f.call()
+		var second: Item? = f.call()
+		print(first.unwrap().name, " ", second.unwrap().name)
+		first = None
+		print("first gone")
+		second = None
+		print("second gone")
+		take(f.call())
+		print("lambda still there")
+	print("end")
+
+func returns_same(x: Item) -> func() -> Item:
+	return func(): return x
+
+
+#> 4.2.3.2 4.2.1a: so can a method of a struct, also when it was taken as a value
+#> call struct_returns()
+#>   a a
+#>   a a
+#>   struct changed
+#>   a
+#>   drop a
+#>   other method
+#>   drop c
+@reflect func struct_returns() -> void:
+	var bag := Bag(item = Item.new("a"))
+	print(bag.give().name, " ", bag.give().name)
+	var f := bag.give
+	print(f.call().name, " ", f.call().name)
+	bag = Bag(item = Item.new("c"))
+	print("struct changed")
+	print(f.call().name)
+	f = bag.give
+	print("other method")
+
+
+#> 4.3.1.2c 4.3.1.2d: an item returned out of a loop outlives the array and the loop's variable
+#> call found()
+#>   looked at a
+#>   looked at b
+#>   drop c
+#>   drop a
+#>   found b
+#>   drop b
+@reflect func found() -> void:
+	var b := find([Item.new("a"), Item.new("b")], "b", Item.new("c"))
+	print("found ", b.name)
+
+func find(items: Array[Item], name: String, other: Item) -> Item:
+	for x in items:
+		print("looked at ", x.name)
+		if x.name == name:
+			return x
+	return other
+
+
+#> 4.5.3.2 4.3.1.2d: so does one that a pattern has bound
+#> call unpacked()
+#>   drop other
+#>   variable gone
+#>   got a 1
+#>   drop a
+#>   end
+@reflect func unpacked() -> void:
+	var x: Item? = Item.new("a")
+	if true:
+		var y := from_option(x, Item.new("other"))
+		x = None
+		print("variable gone")
+		got(y, 1)
+	print("end")
+
+func from_option(x: Item?, other: Item) -> Item:
+	match x:
+		Some(var i): return i
+		None: return other
+
+
+#> 4.1.1.1b 4.3.1.1a 4.3.1.1b: an argument read from a static variable is held while the next one changes it
+#> call static_changed()
+#>   got a 0
+#>   result 3
+#>   drop a
+#>   after
+@reflect func static_changed() -> void:
+	Holder.shared = Item.new("a")
+	print("result ", got(Holder.shared, Holder.clear_shared()))
+	print("after")
+
+
+#> 4.3.2.2c 4.2.1a: a struct in an array is read, changed and written back with the item that others hold too
+#> call in_array()
+#>   0 1
+#>   a a
+#>   written
+#>   a c
+#>   drop a
+#>   copy gone
+#>   drop c
+@reflect func in_array() -> void:
+	var bags := [Bag(item = Item.new("a"))]
+	var copy: Bag? = bags[0]
+	bags[0].n += 1
+	print(copy.unwrap().n, " ", bags[0].n)
+	print(copy.unwrap().item.name, " ", bags[0].item.name)
+	bags[0].item = Item.new("c")
+	print("written")
+	print(copy.unwrap().item.name, " ", bags[0].item.name)
+	copy = None
+	print("copy gone")
+
+
+#> 4.3.2.2d 4.2.1a: and so is one in an option that was tested
+#> call in_option()
+#>   a 5
+#>   a 0
+#>   option gone
+#>   drop a
+@reflect func in_option() -> void:
+	var bag := Bag(item = Item.new("a"))
+	var x: Bag? = bag
+	if x != None:
+		x.n = 5
+		print(x.item.name, " ", x.n)
+	x = None
+	print(bag.item.name, " ", bag.n)
+	print("option gone")
+
+
+#> 5.1.2.2c 5.1.1.1 4.3.1.2b: an object holds what its construction gives it, by name or through `_init`
+#> call constructed()
+#>   drop m
+#>   made
+#>   a a
+#>   variable gone
+#>   first gone
+#>   drop a
+#>   second gone
+#>   drop b
+@reflect func constructed() -> void:
+	var a := Item.new("a")
+	var h: Holder? = Holder.new(item = a)
+	var k: Keeper? = Keeper.new(a)
+	print("made")
+	print(h.unwrap().item.name, " ", k.unwrap().item.name)
+	a = Item.new("b")
+	print("variable gone")
+	h = None
+	print("first gone")
+	k = None
+	print("second gone")
+
+
+#> 4.5.1b 4.3.1.2b: a table holds a default that it stored, not one that it only gave back
+#> call as_default()
+#>   a a
+#>   variable gone
+#>   drop a
+#>   table gone
+#>   drop b
+@reflect func as_default() -> void:
+	var a := Item.new("a")
+	var table: Dictionary[String, Item] = {}
+	print(table.get("k", a).name, " ", table.get_or_add("k", a).name)
+	a = Item.new("b")
+	print("variable gone")
+	table.clear()
+	print("table gone")

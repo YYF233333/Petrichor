@@ -1,0 +1,122 @@
+# §4.2 and §4.3 with tasks and signals: a value that gets a second holder while
+# something waits or listens.
+
+signal go()
+signal hit(what: Item)
+signal moved(what: Item, count: int)
+
+var first: Item? = None
+var second: Item? = None
+
+@reflect func emit_go() -> void:
+	go.emit()
+
+async func gives() -> Item:
+	return Item.new("a")
+
+async func gives_later(name: String) -> Item:
+	await go
+	return Item.new(name)
+
+
+#> 5.3.4.1 4.2.1c: a task gives its result as often as it is asked, and holds it as long as the task is held
+#> call asked_twice()
+#>   first gone
+#>   again a
+#>   drop a
+#>   end
+@reflect func asked_twice() -> void:
+	asks_twice().detach()
+	print("end")
+
+async func asks_twice() -> void:
+	var t := gives()
+	var one: Item? = await t
+	one = None
+	print("first gone")
+	var two := await t
+	print("again ", two.name)
+
+
+#> 5.3.1b 4.3.1.2b: a task holds its argument, whatever the caller's variable gets
+#> call given_to_task()
+#>   assigned
+#>   started
+#>   drop b
+#> call emit_go()
+#>   later a
+#>   drop a
+#>   later t
+#>   drop t
+@reflect func given_to_task() -> void:
+	var a := Item.new("a")
+	uses_later(a).detach()
+	a = Item.new("b")
+	print("assigned")
+	uses_later(Item.new("t")).detach()
+	print("started")
+
+async func uses_later(x: Item) -> void:
+	await go
+	print("later ", x.name)
+
+
+#> 5.3.5.2c 4.3.1.1b: everyone who listens can keep what a signal gives
+#> call emitted()
+#>   first keeps a
+#>   second keeps a
+#>   emitted
+#>   first gone
+#>   drop a
+#>   second gone
+#>   drop b
+@reflect func emitted() -> void:
+	hit.connect(func(what: Item):
+		print("first keeps ", what.name)
+		first = what)
+	hit.connect(func(what: Item):
+		print("second keeps ", what.name)
+		second = what)
+	var a := Item.new("a")
+	hit.emit(a)
+	a = Item.new("b")
+	print("emitted")
+	first = None
+	print("first gone")
+	second = None
+	print("second gone")
+
+
+#> 5.3.4.2c 3.4.3b 4.3.1.4: a record of a signal holds it, for each one who waits
+#> call record()
+#>   one a 1
+#>   two a 1
+#>   drop a
+#>   end
+@reflect func record() -> void:
+	waits_for_record("one").detach()
+	waits_for_record("two").detach()
+	moved.emit(Item.new("a"), 1)
+	print("end")
+
+async func waits_for_record(name: String) -> void:
+	var r := await moved
+	print(name, " ", r.what.name, " ", r.count)
+
+
+#> 5.3.4.1 3.4.2b: the value in `settled` is one more, and the task's own stays
+#> call settled()
+#> call emit_go()
+#>   finished r
+#>   and again r
+#>   drop r
+@reflect func settled() -> void:
+	var t := gives_later("r")
+	t.detach()
+	looks(t).detach()
+
+async func looks(t: Task[Item]) -> void:
+	match await t.settled():
+		Finished(var i): print("finished ", i.name)
+		Cancelled(_): pass
+	print("and again ", (await t).name)

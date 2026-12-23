@@ -8,14 +8,11 @@ tests/core-e/catalogue.py says at its head by which rule a row of the library fo
 API of the value types, and lists the rows; this follows the same rule from what C++ answers.
 The rows of classes go by the line engine.call.Class.method of tests/core-e/pending/library.e.
 What the language says itself is not here (`Front.Check.Lookup`).
-
-Not here yet: a call that leaves out an argument for which the API has a default, since the
-view does not say what it is.
 -/
 
 namespace Check.Builtin.Host
 open Types SyntaxKinds
-open Front (HostFunc HostBuiltin)
+open Front (HostFunc HostBuiltin HostParam ConstVal)
 
 /-- Functions whose result is not that of their operands alone: they read or change what the
 engine keeps. -/
@@ -53,18 +50,135 @@ def operandsAnd {Γ : List Ty} {t : Ty} (last : Form Γ t) : (i : Nat) → (ts :
   | _, [] => some (.cons last .nil)
   | i, s :: ts => if h : Γ[i]? = some s then (operandsAnd last (i + 1) ts).map (.cons (.arg i h)) else none
 
-/-- An operation that is one row on `self` and the operands of the types `ps`. If `rest`, any
-number of Variants follow, which the row takes as one array. -/
-def entry (self ps : List Ty) (rest : Option Ty) (r : Ty) (known : Ty → Option (List Ty)) (row : {ps : List Ty} → Names → Row ps r)
+/-! ## Values that are known
+
+The API says what a call passes for an argument that it leaves out (§6.2), and all of them are
+values. -/
+
+/-- The code of a value, and its type. -/
+abbrev Made (Γ : List Ty) := (t : Ty) × Form Γ t
+
+/-- The same as a `t`; anything is a `Variant` too. -/
+def Made.as {Γ : List Ty} (x : Made Γ) (t : Ty) : Option (Form Γ t) :=
+  if h : x.1 = t then some (h ▸ x.2)
+  else if h : t = .variant then some (h ▸ of1 (Library.variant_of · x.1) x.2)
+  else none
+
+/-- `T.new.A.B` on these operands. -/
+def constructed {Γ : List Ty} (t : Builtin) (xs : List (Made Γ)) : Made Γ :=
+  let rec all : List (Made Γ) → (ts : List Ty) × Forms Γ ts
+    | [] => ⟨[], .nil⟩
+    | x :: xs => let ⟨ts, es⟩ := all xs; ⟨x.1 :: ts, .cons x.2 es⟩
+  let ⟨ts, es⟩ := all xs
+  ⟨.builtin t, .row (row (named t "new" ts)) es⟩
+
+def arrayOf {Γ : List Ty} (t : Ty) (xs : List (Made (Γ ++ [.array t]))) : Option (Form Γ (.array t)) := do
+  let new : Form Γ (.array t) := .row (Library.array_new · t) .nil
+  if xs.isEmpty then return new
+  have it : (Γ ++ [(.array t : Ty)])[Γ.length]? = some (.array t) := by simp
+  let xs ← xs.mapM (·.as t)
+  return .keep new (xs.foldr (fun x f => .seq (of2 (Library.array_push · t) (.arg _ it) x) f) (.arg _ it))
+
+def dictOf {Γ : List Ty} (k v : Ty) (xs : List (Made (Γ ++ [.dict k v]) × Made (Γ ++ [.dict k v]))) : Option (Form Γ (.dict k v)) := do
+  let new : Form Γ (.dict k v) := .row (Library.dict_new · k v) .nil
+  if xs.isEmpty then return new
+  have it : (Γ ++ [(.dict k v : Ty)])[Γ.length]? = some (.dict k v) := by simp
+  let xs ← xs.mapM fun (x, y) => return (← x.as k, ← y.as v)
+  return .keep new (xs.foldr (fun (x, y) f => .seq (of3 (Library.dict_set · k v) (.arg _ it) x y) f) (.arg _ it))
+
+mutual
+
+/-- The code of a value for a place that takes a `want`, of that type if it can have it, or else
+of the one that it has by itself. `none` for one that no code makes: an object, or what only the
+running program knows. -/
+def make {Γ : List Ty} (want : Ty) : ConstVal → Option (Made Γ)
+  | .none => some (match want with | .option t => ⟨.option t, .row makeNone .nil⟩ | _ => ⟨.variant, null⟩)
+  | .bool b => some ⟨_, .bool b⟩
+  | .int n => some ⟨_, .int n⟩
+  | .float x => some ⟨_, .float x⟩
+  | .string s => some ⟨_, .text s⟩
+  | .stringName s => some ⟨_, .text s .name⟩
+  | .nodePath s => some ⟨_, .text s .path⟩
+  | .enum_ _ n => some (match want with | .enum_ (.engine o x) [] => ⟨.enum_ (.engine o x) [], .openEnum (.int n)⟩ | _ => ⟨int, .int n⟩)
+  | .array of vs => match (match want with | .array t => some t | _ => of.map TyN.ty) with
+    | some t => do return ⟨_, ← arrayOf t (← makeAll t vs)⟩
+    | none => do return ⟨_, bare (← arrayOf .variant (← makeAll .variant vs))⟩
+  | .dict of vs => match (match want with | .dict k v => some (k, v) | _ => of.map fun (k, v) => (k.ty, v.ty)) with
+    | some (k, v) => do return ⟨_, ← dictOf k v (← makePairs k v vs)⟩
+    | none => do
+      return ⟨_, of1 (Library.container_bare · (.dict .variant .variant) (.builtin .bareDict)) (← dictOf .variant .variant (← makePairs .variant .variant vs))⟩
+  | .parts t vs => match vs with
+    | [] => some (constructed t [])
+    -- The API can fill a packed array only from an array.
+    | vs => if isPacked (.builtin t) then do return constructed t [⟨_, bare (← arrayOf .variant (← makeAll .variant vs))⟩]
+      else (makeAll .void vs).map (constructed t)
+  | _ => none
+where
+  bare {Γ : List Ty} (x : Form Γ (.array .variant)) : Form Γ (.builtin .bareArray) :=
+    of1 (Library.container_bare · (.array .variant) (.builtin .bareArray)) x
+
+def makeAll {Γ : List Ty} (want : Ty) : List ConstVal → Option (List (Made Γ))
+  | [] => some []
+  | v :: vs => do return (← make want v) :: (← makeAll want vs)
+
+def makePairs {Γ : List Ty} (k v : Ty) : List (ConstVal × ConstVal) → Option (List (Made Γ × Made Γ))
+  | [] => some []
+  | (x, y) :: vs => do return (← make k x, ← make v y) :: (← makePairs k v vs)
+
+end
+
+/-- What is passed for a parameter that a call leaves out. -/
+def leftOut {Γ : List Ty} (p : HostParam) : Option (Form Γ p.type.ty) := do (← make p.type.ty (← p.default)).as _
+
+/-! ## Entries -/
+
+/-- The numbers that an integer of the engine can hold. -/
+def bounds : Front.IntRange → Int64 × Int64
+  | .int8 => (-128, 127)
+  | .int16 => (-32768, 32767)
+  | .int32 => (-2147483648, 2147483647)
+  | .uint8 => (0, 255)
+  | .uint16 => (0, 65535)
+  | .uint32 | .char32 => (0, 4294967295)
+
+/-- What the call has to keep of `p`: nothing if it passes the default, which fits. -/
+def rangeOf (p : HostParam) (isGiven : Bool) : Option Front.IntRange :=
+  p.range.filter fun r => isGiven || match p.default with
+    | some (.int n) => n < (bounds r).1 || (bounds r).2 < n
+    | _ => true
+
+/-- `self` and the arguments that a call gives, which stand from `i` on, and the defaults of the
+other parameters. -/
+def filled {Γ : List Ty} (ps : List HostParam) : (i : Nat) → (self : List Ty) → Option (Forms Γ (self ++ ps.map (·.type.ty)))
+  | i, s :: self => do
+    if h : Γ[i]? = some s then return .cons (.arg i h) (← filled ps (i + 1) self) else none
+  | i, [] => rest i ps
+where
+  rest (i : Nat) : (ps : List HostParam) → Option (Forms Γ (ps.map (·.type.ty)))
+    | [] => some .nil
+    | p :: ps => do
+      let x ← if h : Γ[i]? = some p.type.ty then some (.arg i h) else if i < Γ.length then none else leftOut p
+      return .cons x (← rest (i + 1) ps)
+
+/-- How many arguments a call has to give. Where the host does not tell the default (`later`),
+it has to give that one too. -/
+def least (ps : List HostParam) : Nat := (ps.reverse.dropWhile fun p => (leftOut (Γ := []) p).isSome).length
+
+/-- An operation that is one row on `self` and the operands of the parameters `params`, with
+what `ranges` says of the numbers in them. If `rest`, any number of Variants follow, which the
+row takes as one array; no such function of the engine has a default. -/
+def entry (self : List Ty) (params : List HostParam) (rest : Option Ty) (r : Ty) (known : Ty → Option (List Ty))
+    (row : {ps : List Ty} → (ranges : List (Option Front.IntRange)) → Names → Row ps r)
     (first : (Γ : List Ty) → Form Γ r → Form Γ r := fun _ f => f) : Option Entry :=
+  let ps := params.map (·.type.ty)
+  let ranges (given : Nat) := self.map (fun _ => none) ++ params.zipIdx.map fun (p, i) => rangeOf p (i < given)
   match rest with
-  | none => some { known, receiver := fun _ => self, params := fun _ => ps, least := ps.length, result := fun _ => r
+  | none => some { known, receiver := fun _ => self, params := fun _ => ps, least := least params, result := fun _ => r
                    form := fun _ given =>
-                     if h : given = ps.length then
-                       have same : self ++ spread false ps given = self ++ ps := by simp [spread, h]
-                       some (same.symm ▸ first _ (.row row (operands [] (self ++ ps))))
-                     else none }
-  | some .variant => some { onRest self ps r fun Γ xs => (operandsAnd xs 0 (self ++ ps)).map fun es => first _ (.row row es) with known }
+                     if given < least params || ps.length < given then none
+                     else (filled params 0 self).map fun es => first _ (.row (row (ranges given)) es) }
+  | some .variant => some { onRest self ps r fun _ xs =>
+      (operandsAnd xs 0 (self ++ ps)).map fun es => first _ (.row (row (ranges ps.length)) es) with known }
   | some _ => none
 
 /-- The constructors `T(...)`. -/
@@ -77,8 +191,22 @@ def create (t : Builtin) (h : HostBuiltin) : List Entry :=
 first operand. -/
 def method (t : Builtin) (name : String) (f : HostFunc) : Option Entry :=
   let self : List Ty := if f.static then [] else [.builtin t]
-  entry self (f.params.map (·.type.ty)) (f.rest.map (·.ty)) f.result.ty
-    (fun u => if f.static || u = .builtin t then some [] else none) (row (named t name))
+  entry self f.params (f.rest.map (·.ty)) f.result.ty
+    (fun u => if f.static || u = .builtin t then some [] else none) (fun _ => row (named t name))
+
+/-- A method of the engine on a container with item types, `self`, which goes to it as the bare
+one of the type `t`: `xs.is_typed()`. For those that the language does not list (§3.5.2
+point 2). -/
+def onContainer (self : Ty) (t : Builtin) (name : String) (f : HostFunc) : Option Entry :=
+  (method t name f).map fun e =>
+    { e with
+      known := fun u => if u = self then some [] else none
+      receiver := fun _ => [self]
+      form := fun ts given => (e.form ts given).bind fun g =>
+        if h : e.receiver ts = [.builtin t] then
+          have bare : Form ([.builtin t] ++ spread e.rest (e.params ts) given) (e.result ts) := h ▸ g
+          some (.on (.cons (of1 (Library.container_bare · self (.builtin t)) (.arg 0)) (operands [self] _)) bare)
+        else none }
 
 /-- The function `name(...)` of the engine. One that takes any number of values gets the text
 of them all (§3.5.3). -/
@@ -143,15 +271,6 @@ def constant (t : Builtin) (name : String) (type : Ty) : Form [] type := .row (r
 
 /-! ## Classes -/
 
-/-- The numbers that an integer of the engine can hold. -/
-def bounds : Front.IntRange → Int64 × Int64
-  | .int8 => (-128, 127)
-  | .int16 => (-32768, 32767)
-  | .int32 => (-2147483648, 2147483647)
-  | .uint8 => (0, 255)
-  | .uint16 => (0, 65535)
-  | .uint32 | .char32 => (0, 4294967295)
-
 def isObject (t : Ty) : Bool := t matches .cls .. | .iface .. | .packedScene _
 
 /-- What stands before a call of the engine (§6.1.1, §6.2): each object that it gets is alive,
@@ -214,25 +333,23 @@ where
   weakRef (N : Names) : Row [.cls (.engine c) []] (.option object) :=
     request N `object.weakref_get [object] [0]
 
-/-- The method `m` that the class `c` of the engine declares: `x.m(...)`, where `x` is seen as
-a `c`, or `C.m(...)` of a static one. `x` is the first operand. -/
-def ofClass (c m : NameId) (f : HostFunc) : Option Entry :=
+/-- The method `m` of the class `c` of the engine with the types that its API says.
+`ofClass` (Check/Scenes.lean) looks first whether the project says more. -/
+def asDeclared (c m : NameId) (f : HostFunc) : Option Entry :=
   (special c m).or <|
     let self : List Ty := if f.static then [] else [.cls (.engine c) []]
-    entry self (f.params.map (·.type.ty)) (f.rest.map (·.ty)) f.result.ty (fun _ => some [])
-      (call c m (self.map (fun _ => none) ++ f.params.map (·.range))) (fun Γ f => allAlive Γ f)
+    entry self f.params (f.rest.map (·.ty)) f.result.ty (fun _ => some []) (fun rs => call c m rs) (fun Γ f => allAlive Γ f)
 
-/-- `C.try_m(...)` of a method that gives a `T?`: `T`, or the `error` that says why not (§6.2
-point 3). -/
+/-- `C.try_m(...)` of a method that gives nothing when it fails, a `T?` or an empty value: a `T`,
+or the `error` that says why not (§6.2 point 3). -/
 def tried (c m : NameId) (f : HostFunc) (error : Ty) : Option Entry :=
-  match error, f.result.ty with
-  | .enum_ (.engine o n) [], .option t =>
+  match error, (match f.result.ty with | .option t => t | t => t : Ty) with
+  | .enum_ (.engine o n) [], t =>
     let self : List Ty := if f.static then [] else [.cls (.engine c) []]
-    let ranges := self.map (fun _ => none) ++ f.params.map (·.range)
-    let row {ps : List Ty} (N : Names) : Row ps (.result t (.enum_ (.engine o n) [])) :=
+    let row {ps : List Ty} (ranges : List (Option Front.IntRange)) (N : Names) : Row ps (.result t (.enum_ (.engine o n) [])) :=
       request N (.num (.num `engine.try c.toNat) m.toNat) [] (List.range ps.length) { yields := true, fails := true, tag := "ok" }
         (fun _ => before N ps ranges) (text := fun _ => s!"engine.try.{N.host (.engine c)}.{N.field m}")
-    entry self (f.params.map (·.type.ty)) (f.rest.map (·.ty)) _ (fun _ => some []) row (fun Γ f => allAlive Γ f)
+    entry self f.params (f.rest.map (·.ty)) _ (fun _ => some []) row (fun Γ f => allAlive Γ f)
   | _, _ => none
 
 /-- A property is what its getter and its setter are (§6.2): the method `m` of `c`, which takes

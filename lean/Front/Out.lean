@@ -278,12 +278,6 @@ theorem leads {done : List ((i : Item) × Answer i)} (h : Worked done) :
 C++ finds items that wait for each other (`Front.Solve`), and this reports them,
 with what `Front.DeclView.onCycle` answers for each. -/
 
-def _root_.Front.Item.owner : Item → DeclId
-  | .alias k _ => k
-  | .base d | .params d | .cls d | .iface d | .type d _ | .const d | .legal d | .required d => d
-  | .body b => b.owner
-  | .loaded file => ⟨file, 0⟩
-
 /-- Where the file `from_` waits for `to`: `bodies` are those of the file. -/
 def loadPlaces (v : DeclView) (bodies : List BodyId) (to : UInt32) : List Stand :=
   bodies.flatMap fun b => ((v.item (.body b)).loads.filter (·.1 == to)).map fun l =>

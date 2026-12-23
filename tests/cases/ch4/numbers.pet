@@ -1,0 +1,199 @@
+# §4.4.1 and §3.5.1: numbers at their limits.
+
+const WRAPPED = 9223372036854775807 + 1
+
+enum Size { SMALL = 1, BIG = 3 }
+
+var one := 1
+var zero := 0
+var highest := 9223372036854775807
+var lowest := -9223372036854775808
+
+
+#> 4.4.1a 3.6.3.2: int wraps around, in constants as at run time
+#> call wraps()
+#>   true
+#>   true
+#>   true
+#>   true
+#>   true
+#>   0
+#>   -1
+@reflect func wraps() -> void:
+	print(highest + one == lowest)
+	print(WRAPPED == lowest)
+	print(lowest - one == highest)
+	print(-lowest == lowest)
+	print(lowest / -one == lowest)
+	print(lowest % -one)
+	print(0xFFFFFFFFFFFFFFFF)
+
+
+#> 3.5.1a: `/` cuts towards zero and `%` has the sign of the left side
+#> call division()
+#>   -3
+#>   -1
+#>   1
+#>   -3.5
+#>   2
+#>   -2
+@reflect func division() -> void:
+	print(-7 / 2)
+	print(-7 % 2)
+	print(7 % -2)
+	print(-7 / 2.0)
+	print(posmod(-7, 3))
+	print(posmod(7, -3))
+
+
+#> 4.4.1a: dividing by zero is an error for int, for either operator
+#> call by_zero()
+#>   ! IntDivByZero at `one / zero`
+#> call rest_by_zero()
+#>   ! IntDivByZero at `one % zero`
+@reflect func by_zero() -> void:
+	print(one / zero)
+
+@reflect func rest_by_zero() -> void:
+	print(one % zero)
+
+
+#> 4.4.1e: for float it is not
+#> call float_by_zero()
+#>   true
+#>   true
+#>   false
+@reflect func float_by_zero() -> void:
+	var nought := 0.0
+	print(1 / nought == INF)
+	print(-1 / nought == -INF)
+	print(nought / nought == nought / nought)
+
+
+#> 4.4.1b: powers of int wrap, and with a negative exponent only 1 and -1 are left of them
+#> call powers()
+#>   1024
+#>   0
+#>   true
+#>   1
+#>   1
+#>   -1
+#>   1
+#>   0
+#>   -4
+#>   64
+@reflect func powers() -> void:
+	print(2 ** 10)
+	print(2 ** 64)
+	print((-2) ** 63 == lowest)
+	print(0 ** 0)
+	print(1 ** -5)
+	print((-1) ** -3)
+	print((-1) ** -4)
+	print(5 ** -1)
+	print(-2 ** 2)
+	print(2 ** 3 ** 2)
+
+
+#> 4.4.1b: zero has no negative power
+#> call power_of_zero()
+#>   ! IntPowNegative at `zero ** -one`
+@reflect func power_of_zero() -> void:
+	print(zero ** -one)
+
+
+#> 4.4.1a 3.5.1c: shifts keep the sign to the right and drop bits to the left
+#> call shifts(63)
+#>   true
+#>   -1
+#>   -3
+#> call shifts(64)
+#>   ! ShiftRange at `one << n`
+#> call shifts(-1)
+#>   ! ShiftRange at `one << n`
+@reflect func shifts(n: int) -> void:
+	print(one << n == lowest)
+	print(-one >> n)
+	print(-5 >> 1)
+
+
+#> 4.4.1c 3.5.1b: a vector of int is divided by the whole int
+#> call vectors()
+#>   (0, 0)
+#>   (10, -20)
+#>   (3, -3)
+#>   (-2147483648, 0)
+@reflect func vectors() -> void:
+	print(Vector2i(10, -20) / 4294967296)
+	print(Vector2i(10, -20) % 4294967296)
+	print(Vector2i(7, -7) / 2)
+	print(Vector2i(-2147483648, 0) / -one)
+
+
+#> 4.4.1c: and not by zero
+#> call vector_by_zero()
+#>   ! IntDivByZero at `Vector2i(1, 2) % zero`
+@reflect func vector_by_zero() -> void:
+	print(Vector2i(1, 2) % zero)
+
+
+#> 4.4.1d: a narrower place keeps the low bits of an int and the nearest value of a float
+#> call narrow_places()
+#>   [1, 255]
+#>   [-2147483648]
+#>   (1, -1)
+#>   false
+#>   true
+@reflect func narrow_places() -> void:
+	var bytes := PackedByteArray([0, 0])
+	bytes[0] = 257
+	bytes[1] = -1
+	print(bytes)
+	var ints := PackedInt32Array([0])
+	ints[0] = 2147483648
+	print(ints)
+	var v := Vector2i(0, 0)
+	v.x = 4294967297
+	v.y = 4294967295
+	print(v)
+	var floats := PackedFloat32Array([0.0, 0.0])
+	floats[0] = 0.1
+	floats[1] = 0.5
+	print(floats[0] == 0.1)
+	print(floats[1] == 0.5)
+
+
+#> 3.5.1: an enum counts and compares as its number
+#> call enums()
+#>   1.5
+#>   4
+#>   true
+#>   false
+#>   true
+@reflect func enums() -> void:
+	print(Size.SMALL + 0.5)
+	print(Size.SMALL + Size.BIG)
+	print(Size.SMALL == 1)
+	print(Size.SMALL == 1.5)
+	print(Size.SMALL < 2)
+
+
+#> 3.5.3b 3.5.3c: functions that ask for one character, a character's number, or a float that fits
+#> call one_character("ab")
+#>   97
+#>   ! OrdLength at `ord(text)`
+#> call character(-1)
+#>   ! CharCode at `char(code)`
+#> call snapped_too_high()
+#>   10
+#>   ! FloatToInt at `snapped(highest, 0)`
+@reflect func one_character(text: String) -> void:
+	print(ord("a"))
+	print(ord(text))
+
+@reflect func character(code: int) -> void:
+	print(char(code))
+
+@reflect func snapped_too_high() -> void:
+	print(snapped(8, 5))
+	print(snapped(highest, 0))

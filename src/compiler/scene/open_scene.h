@@ -48,8 +48,10 @@ struct File {
 	std::map<std::string, Target> paths; // What it names by a path alone.
 	std::vector<uint32_t> names; // The other files, in any of these ways.
 
+	// The engine makes a model of a file anew for each state.
 	bool same(const File &p_other) const {
-		return model == p_other.model && request.has_value() == p_other.request.has_value() && external == p_other.external && paths == p_other.paths && (!request || request->content == p_other.request->content);
+		const bool same_model = model == p_other.model || (model && p_other.model && model->origin == p_other.model->origin && model->content == p_other.model->content);
+		return same_model && request.has_value() == p_other.request.has_value() && external == p_other.external && paths == p_other.paths && (!request || request->content == p_other.request->content);
 	}
 	bool whole() const { return model && model->diagnostics.empty(); }
 	std::string_view text(uint32_t p_string) const { return p_string == NONE ? std::string_view() : std::string_view(model->string(p_string)); }

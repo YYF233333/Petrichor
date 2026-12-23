@@ -1,0 +1,90 @@
+# Rules of chapters 1 to 6 without a case of their own, and why.
+1.3.2a every program here uses it
+1.3.2b names a value; the cases for 3.2.1g1 show it
+1.3.3b lists the signs; the cases for 1.5 use them
+1.4.1.5a a form; the cases for 2.7 use it
+1.4.1.5b a form; the cases for 2.7.3.1b use it
+1.4.1.5c a form; the cases for 2.7.2.7 use it
+1.4.2f4 the case for 1.4.2f1 has a function type in brackets, those for 1.2.4 have lambdas there
+1.4.2f5c the cases for 2.3.7c and 2.3.7d show it
+1.5 is a table; its rows have the cases
+1.6 is the grammar; its items have the cases
+2.1.1.1 every program here is such a class
+2.1.1.6d about the lists of the editor and scripts in other languages
+2.1.3.1a a form; ch2/interface.pet and ch2/overlap.pet use it
+2.1.3.1b a form; ch2/interface.pet and ch2/overlap.pet use it
+2.1.3.1c a form; ch2/interface.pet and ch2/overlap.pet use it
+2.1.4.1c refers to 3.8.2 and 3.1.2, which have the cases
+2.1.4.2b the cases for 2.3.7f3 and 2.3.7e show both of its sentences
+2.3.7g the grammar has no function type there
+2.5a about the editor
+2.5b about the editor
+2.5c about when the engine unloads a script, which no program can bring about
+2.5f refers to 2.1.3.1, whose cases use it
+2.6.1b names a type; its rules are elsewhere
+2.6.1c names types; their rules are elsewhere
+2.6.1e names types; their rules are elsewhere
+2.6.1f1 names a type; its rules are elsewhere
+2.6.1f2 names a type; its rules are elsewhere
+2.6.1f3 names a type; its rules are elsewhere
+2.6.1f4 names types; their rules are elsewhere
+2.6.1g1 names types; their rules are elsewhere
+2.6.1g2 names types; their rules are elsewhere
+2.6.1g3 names types; their rules are elsewhere
+2.6.1h names types; their rules are elsewhere
+2.6.2 says which three relations its items describe
+2.6.2.3a the cases for 3.1.1.1 and 2.6.2.1 use it throughout
+2.7 introduces its sections by an example
+3.1.3.3a says what a word of its section means
+3.2.4 introduces its table
+3.6.1 says how the answer is found; the cases for its table show it
+3.7.2.1a says how the answer is found; the cases for 3.7.2.2 and 3.7.3.3 show it
+3.7.2.1c says how the answer is found; the cases for 3.7.2.2 show it
+3.7.2.1d1 says how the answer is found; the cases for 3.7.2.2 show it
+3.7.2.1d2 says how the answer is found; the cases for 3.7.2.2 show it
+3.7.2.1d3 says how the answer is found; the cases for 3.7.2.2 show it
+3.7.2.1d4 says how the answer is found; the cases for 3.7.2.2 show it
+3.7.2.1d5 says how the answer is found; the cases for 3.7.2.2 show it
+3.7.2.1d6 says how the answer is found; the cases for 3.7.2.2 show it
+3.7.2.1d7 says how the answer is found; the cases for 3.7.2.2 show it
+3.7.2.1e says how the answer is found; the cases for 3.7.2.2 show it
+3.7.2.2b says how the answer is found; the case for 3.7.2.2e shows it
+3.7.2.2c says how the answer is found; the case for 3.7.2.2e shows it
+3.7.2.2d says how the answer is found; the case for 3.7.2.2e shows it
+3.8.3f says how the answer is found; the cases for 3.8.3 show it
+4.1.2.3a needs a second writer while the items are collected; the text leaves open which of its values are seen
+4.1.2.4 what a program can see of it is in the cases for 4.1.2.2; what two writers leave behind is left open
+4.1.2.4a the value read is left open, and that nothing crashes is no line of output
+4.2.2.1a only refers to §6.2
+5.1.2.2b1 says that nothing else happens for a class of the engine
+5.2.2 names the four states; its items have the cases
+5.2.2.3 needs two threads that meet in a given order
+5.3.6.2 needs the end of an object at a place where the engine runs no code, or a thread that ends
+6.1.1a the cases of chapters 4 and 6 pass such values everywhere
+6.1.1g the cases for 6.3.1.1, 6.4.1d and 6.3.4b show it
+6.1.2.1b what a program can see of it is in the cases for 6.1.2.2a
+6.1.2.1c that nothing is released too early shows in the cases for 4.3.1.1
+6.1.2.3a the cases for 3.6.1e and 4.4.4.2 show it
+6.1.2.3b the case for 4.4.4.2a and 4.4.2g shows it
+6.1.2.3c the cases for 3.6.1e show it
+6.2.1a every call of the engine here uses it
+6.2.1b every call of the engine here uses it
+6.2.3d says what is not promised
+6.3.1c about the editor
+6.3.2.2c1 the case for 6.3.2.2b shows it
+6.3.2.2c2 says in which form the engine is given the list
+6.3.2.2c3 says in which form the engine is given the list
+6.3.3d 5.3.5.2c and 5.3.5.1c have the cases
+6.4.1 the cases for its points and its table show it
+6.4.1a the cases for 3.6.1d and 6.4.1 show it
+6.4.1e the cases for 6.4.1f to 6.4.1i show it
+6.4.2 its points have the cases
+6.5.2 its items have the cases
+6.6.1a names an answer; the cases for 6.6.2.2 show it
+6.6.1b names an answer; the cases for 6.6.2.2 show it
+6.6.1c names an answer; the cases for 6.6.2.2 show it
+6.6.2.1 the cases for 6.6.2.2b show it
+6.6.2.3b 2.5d has the cases
+6.6.3.3a needs a program that changes while it runs
+6.6.3.3b needs a program that changes while it runs
+6.6.3.3c needs a program that changes while it runs

@@ -13,6 +13,7 @@ namespace engine = compiler::engine;
 namespace front = compiler::front;
 namespace names = compiler::names;
 namespace outline = compiler::outline;
+namespace project = compiler::project;
 namespace snapshot = compiler::snapshot;
 namespace syntax = compiler::syntax;
 using snapshot::FileKind;
@@ -110,43 +111,30 @@ FileBytes files_in(const std::filesystem::path &p_folder) {
 	return files;
 }
 
-ProjectFiles::ProjectFiles(const std::filesystem::path &p_folder, ProjectOptions p_options, const Transcript *p_numbers) :
-		tables_(std::make_shared<base::ProjectTables>()) {
-	numbered_ = !p_numbers || number(*p_numbers, *tables_);
-	read(files_in(p_folder), p_options, nullptr);
-}
-
-ProjectFiles::ProjectFiles(const FileBytes &p_files, const ProjectFiles *p_before) :
-		tables_(p_before ? p_before->tables_ : std::make_shared<base::ProjectTables>()) {
-	read(p_files, {}, p_before ? p_before->facts_->parts().host.get() : nullptr);
-}
-
-// The files come in the order of their paths, so in one order everywhere.
-void ProjectFiles::read(const FileBytes &p_files, ProjectOptions p_options, const engine::HostFacts *p_before) {
-	base::ProjectTables &tables = *tables_;
-	snapshot::SnapshotBuilder builder(tables.paths, 1, snapshot::Snapshot::View::Disk, engine_table());
-	std::vector<outline::Script> scripts;
-	const auto add_script = [&](base::FileId p_file, std::shared_ptr<const base::SourceText> p_text) {
-		outline::Script script;
-		script.tree = syntax::parse(p_file, std::move(p_text));
-		script.names = std::make_shared<const syntax::TokenNames>(script.tree->tokens, tables.names);
-		script.outline = outline::build_outline(*script.tree, tables);
-		scripts.push_back(std::move(script));
-	};
+std::shared_ptr<const snapshot::Snapshot> snapshot_of(const FileBytes &p_files, base::ProjectTables &r_tables, ProjectOptions p_options, size_t *r_assumed) {
+	snapshot::SnapshotBuilder builder(r_tables.paths, 1, snapshot::Snapshot::View::Disk, engine_table());
 	const auto add_file = [&](const std::string &p_path, FileKind p_kind, const std::string &p_type, std::shared_ptr<const base::SourceText> p_text) {
 		snapshot::FileEntry file;
-		file.path = tables.paths.intern(p_path);
+		file.path = r_tables.paths.intern(p_path);
 		file.kind = p_kind;
 		file.text = std::move(p_text);
 		builder.set_resource(file.path, { p_type, "" });
+		if (!file.text && (p_kind == FileKind::TextScene || p_kind == FileKind::BinaryScene || p_kind == FileKind::TextResource || p_kind == FileKind::BinaryResource)) {
+			// Without an engine nothing reads a binary file, or one that is only taken to be there.
+			const auto model = std::make_shared<compiler::scene::SceneModel>();
+			model->key.path = file.path;
+			model->content = file.fingerprint();
+			model->origin = compiler::scene::Origin::Engine;
+			model->diagnostics.push_back({ base::Severity::Error, { file.path, file.fingerprint(), {} }, "Not read.", "", "", {} });
+			builder.set_scene_model(model);
+		}
 		builder.set_file(std::move(file));
 	};
-	add_script(tables.paths.intern(""), base::SourceText::make(std::string(outline::PRELUDE)));
 	std::set<std::string> named;
 	for (const auto &[name, bytes] : p_files) {
 		const std::string path = "res://" + name;
 		if (name == "project.godot") {
-			builder.set_settings(settings_of(bytes, tables));
+			builder.set_settings(settings_of(bytes, r_tables));
 		}
 		const auto kind = KINDS.find(extension_of(path));
 		if (kind == KINDS.end()) {
@@ -156,8 +144,9 @@ void ProjectFiles::read(const FileBytes &p_files, ProjectOptions p_options, cons
 		if (file_kind == FileKind::Script) {
 			const std::shared_ptr<const base::SourceText> text = base::SourceText::make(bytes);
 			add_file(path, file_kind, type, text);
-			add_script(tables.paths.intern(path), text);
-			named.merge(strings_in(*scripts.back().tree));
+			if (p_options.assume_files) {
+				named.merge(strings_in(*syntax::parse(r_tables.paths.intern(path), text)));
+			}
 		} else if (file_kind == FileKind::TextScene || file_kind == FileKind::TextResource) {
 			add_file(path, file_kind, file_kind == FileKind::TextResource ? type_in(bytes) : type, base::SourceText::make(bytes));
 		} else {
@@ -167,34 +156,23 @@ void ProjectFiles::read(const FileBytes &p_files, ProjectOptions p_options, cons
 	for (const std::string &path : named) {
 		const auto kind = KINDS.find(extension_of(path));
 		const bool script = kind != KINDS.end() && (kind->second.first == FileKind::Script || kind->second.first == FileKind::GDScript || kind->second.first == FileKind::CSharp);
-		if (p_options.assume_files && path.rfind("res://", 0) == 0 && kind != KINDS.end() && !script && !p_files.count(path.substr(6))) {
+		if (path.rfind("res://", 0) == 0 && kind != KINDS.end() && !script && !p_files.count(path.substr(6))) {
 			add_file(path, kind->second.first, kind->second.second, nullptr);
-			assumed_++;
+			*r_assumed += r_assumed ? 1 : 0;
 		}
 	}
-	snapshot_ = builder.build();
-	// Without an engine nothing reads a binary file, or one that is only taken to be there.
-	for (const base::FileId id : snapshot_->files()) {
-		const snapshot::FileEntry &file = *snapshot_->file(id);
-		const bool binary = file.kind == FileKind::BinaryScene || file.kind == FileKind::BinaryResource;
-		if (binary || (!file.text && (file.kind == FileKind::TextScene || file.kind == FileKind::TextResource))) {
-			const auto model = std::make_shared<compiler::scene::SceneModel>();
-			model->key.path = id;
-			model->content = file.fingerprint();
-			model->origin = compiler::scene::Origin::Engine;
-			model->diagnostics.push_back({ base::Severity::Error, { id, file.fingerprint(), {} }, "Not read.", "", "", {} });
-			inputs_.put_scene_model(model);
-		}
-	}
-
-	front::ProjectFacts::Parts parts;
-	parts.tables = &tables;
-	parts.decls = std::make_shared<const outline::DeclFacts>(tables, std::move(scripts), nullptr, 1);
-	parts.host = std::make_shared<const engine::HostFacts>(tables, snapshot_, inputs_, p_before, 1);
-	parts.scenes = std::make_shared<const compiler::scene::SceneFacts>(tables, snapshot_, inputs_, nullptr, 1);
-	parts.names = std::make_shared<const names::NameFacts>(tables, snapshot_, *parts.decls, *parts.host, *parts.scenes, nullptr, 1);
-	facts_ = std::make_unique<front::ProjectFacts>(std::move(parts), 1);
+	return builder.build();
 }
+
+ProjectFiles::ProjectFiles(const std::filesystem::path &p_folder, ProjectOptions p_options, const Transcript *p_numbers) :
+		tables_(std::make_shared<base::ProjectTables>()) {
+	numbered_ = !p_numbers || number(*p_numbers, *tables_);
+	state_ = std::make_unique<project::State>(project::State::Shared{ tables_.get(), &inputs_ }, snapshot_of(files_in(p_folder), *tables_, p_options, &assumed_), nullptr);
+}
+
+ProjectFiles::ProjectFiles(const FileBytes &p_files, const ProjectFiles *p_before) :
+		tables_(p_before ? p_before->tables_ : std::make_shared<base::ProjectTables>()),
+		state_(std::make_unique<project::State>(project::State::Shared{ tables_.get(), &inputs_ }, snapshot_of(p_files, *tables_), p_before ? p_before->state_.get() : nullptr)) {}
 
 Transcript ProjectFiles::transcript() const {
 	using F = wire::Fact;
@@ -202,9 +180,9 @@ Transcript ProjectFiles::transcript() const {
 	Transcript transcript;
 	std::vector<F> questions;
 	decls().questions(questions);
-	facts_->parts().names->questions(questions);
-	facts_->parts().host->questions(questions);
-	for (const uint32_t file : facts_->parts().scenes->files()) {
+	facts().parts().names->questions(questions);
+	facts().parts().host->questions(questions);
+	for (const uint32_t file : facts().parts().scenes->files()) {
 		questions.push_back({ F::Saved{ file } });
 	}
 	for (const outline::Script &script : decls().scripts()) {
@@ -218,7 +196,7 @@ Transcript ProjectFiles::transcript() const {
 	for (const F &question : questions) {
 		Answered answered{ question, {} };
 		// Without scripts of other languages nothing has to be fetched.
-		facts_->answer(question, NoItems(), answered.answer);
+		facts().answer(question, NoItems(), answered.answer);
 		const bool nothing = question.kind() == F::Kind::Resource && answered.answer == missing;
 		if (!nothing && seen.insert(wire::encode(question)).second) {
 			transcript.facts.push_back(std::move(answered));
@@ -235,7 +213,7 @@ Transcript ProjectFiles::transcript() const {
 	}
 
 	transcript.files.emplace_back(prelude.file, "");
-	for (const base::FileId file : snapshot_->files()) {
+	for (const base::FileId file : state_->snapshot().files()) {
 		transcript.files.emplace_back(file.index(), tables_->paths.text(file));
 	}
 	for (const outline::Script &script : decls().scripts()) {

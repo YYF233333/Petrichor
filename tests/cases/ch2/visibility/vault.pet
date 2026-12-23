@@ -1,0 +1,51 @@
+class_name Vault
+extends Node
+# What the other files here may use, and what not.
+
+const RATE := 2
+pub const OPEN_RATE := 3
+
+enum Mode { LOW, HIGH }
+pub enum Level { ONE, TWO }
+
+signal changed()
+pub signal opened(by: String)
+
+static var count := 0
+
+@export var limit := 10
+var balance := 0
+pub var title := ""
+pub var safe: int = 0:
+	get = read_safe
+
+pub struct Receipt:
+	var total: int = 0
+
+	func text() -> String:
+		return str(total)
+
+struct Note:
+	var text: String = ""
+
+pub class Drawer:
+	var hidden := 1
+	pub var label := "drawer"
+
+class Shelf:
+	pub var label := "shelf"
+
+	pub static func make() -> int:
+		return 1
+
+func read_safe() -> int:
+	return safe
+
+func secret() -> int:
+	return 4
+
+pub func open() -> Receipt:
+	return Receipt()
+
+@reflect func by_name() -> void:
+	pass

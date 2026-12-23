@@ -1,0 +1,70 @@
+# §2.4 item 3: what is `pub` may not show a type that is not.
+
+class Hidden:
+	pub class Inner:
+		pass
+
+pub class Shown:
+	pass
+
+struct Secret:
+	var n: int = 0
+
+enum Kind { A, B }
+
+
+#> 2.4.3: not as a parameter, a result, a variable or a constant's type, also within another type
+pub func result() -> Hidden:  #! leaks at `Hidden`
+	return Hidden.new()
+
+pub func parameter(h: Hidden) -> void:  #! leaks at `Hidden`
+	pass
+
+pub func within(h: Array[Kind], f: func(Secret?) -> void) -> void:  #! leaks at `Kind` #! leaks at `Secret`
+	pass
+
+pub var kept: Hidden? = None  #! leaks at `Hidden`
+
+pub signal seen(k: Kind)  #! leaks at `Kind`
+
+pub enum Event { NONE, FOUND(what: Secret) }  #! leaks at `Secret`
+
+pub const Alias = Kind  #! leaks at `Kind`
+
+pub struct Open:
+	var n: int = 0
+	var hidden: Secret  #! leaks at `Secret`
+
+pub interface Finds:
+	func find() -> Kind  #! leaks at `Kind`
+
+
+#> 2.4.3: the class around the type counts as well
+pub func inner() -> Hidden.Inner?:  #! leaks at `Hidden`
+	return None
+
+
+#> 2.4.3: what is not `pub` may, and so may a body
+func own(h: Hidden) -> Kind:
+	return Kind.A
+
+pub func body() -> Shown:
+	var h := Hidden.new()
+	own(h)
+	return Shown.new()
+
+
+
+#> 2.4.3: `pub` in a class that is not reaches no further than that class
+class Below:
+	pub func give() -> Kind:
+		return Kind.A
+
+
+#> 2.3.7h 2.4.3: an alias is as visible as it says, and shows the type that it stands for
+const Short = Kind
+pub const OpenKind = Kind  #! leaks at `Kind`
+
+pub func by_alias(k: Short) -> void:  #! leaks at `Short`
+	const Row = Array[int]
+	var xs: Row = [1]

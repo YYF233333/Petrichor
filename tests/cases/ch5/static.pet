@@ -1,0 +1,188 @@
+# §5.2: when a class sets up its static variables, in which order, and once.
+
+static func show(text: String, value: int) -> int:
+	print(text)
+	return value
+
+
+class Point:
+	const LIMIT := 10
+	const ITEMS: Array[int] = [1, 2]
+	static var count: int = show("Point count", 1)
+	var x := show("x", 0)
+
+	static func _static_init() -> void:
+		print("Point set up")
+
+	func _init(a: int) -> void:
+		print("init ", a)
+
+	static func add(a: int, b: int = show("default", 2)) -> int:
+		print("add")
+		return a + b
+
+
+#> 5.2 5.2.1a1: making an object sets up its class after the arguments and before the object
+#> call by_new()
+#>   argument
+#>   Point count
+#>   Point set up
+#>   x
+#>   init 5
+#>   x
+#>   init 6
+@reflect func by_new() -> void:
+	Point.new(show("argument", 5))
+	Point.new(6)
+
+
+#> 5.2.1a3 4.1.1.1b1: calling a static method does so after the arguments and before the defaults
+#> call by_method()
+#>   argument
+#>   Point count
+#>   Point set up
+#>   default
+#>   add
+#>   3
+@reflect func by_method() -> void:
+	print(Point.add(show("argument", 1)))
+
+
+#> 5.2.1a2: writing a static variable does so after the right side, reading one before the value is read
+#> call by_write()
+#>   value
+#>   Point count
+#>   Point set up
+#>   7
+#> call by_compound()
+#>   value
+#>   8
+@reflect func by_write() -> void:
+	Point.count = show("value", 7)
+	print(Point.count)
+
+@reflect func by_compound() -> void:
+	Point.count += show("value", 1)
+	print(Point.count)
+
+
+#> 5.2.1b 3.6.3.3a: naming the class, taking its functions and reading a plain constant do not
+#> call not_yet()
+#>   10
+#>   false
+#>   taken
+#>   argument
+#>   Point count
+#>   Point set up
+#>   default
+#>   add
+#>   6
+@reflect func not_yet() -> void:
+	var p: Point? = None
+	var o: Object? = p
+	print(Point.LIMIT)
+	print(o is Point)
+	var add := Point.add
+	var make := Point.new
+	var script: Script = Point
+	print("taken")
+	print(add.call(show("argument", 4)))
+
+
+#> 3.6.3.3b 5.2.1a2: reading a constant that holds an array does
+#> call by_constant()
+#>   Point count
+#>   Point set up
+#>   2
+@reflect func by_constant() -> void:
+	print(Point.ITEMS[1])
+
+
+class Base:
+	static var a: int = show("Base a", 1)
+
+	static func _static_init() -> void:
+		print("Base set up")
+
+class Derived extends Base:
+	static var b: int = show("Derived b", 2)
+	static var c: int = show("Derived c", b + 1)
+
+	static func _static_init() -> void:
+		print("Derived set up")
+
+	class Inner:
+		static var d: int = show("Inner d", 4)
+
+
+#> 5.2.2.1b: the base first, then the variables in their order, then `_static_init`
+#> call base_first()
+#>   Base a
+#>   Base set up
+#>   Derived b
+#>   Derived c
+#>   Derived set up
+#>   3
+@reflect func base_first() -> void:
+	print(Derived.c)
+
+
+#> 5.2.1a2: a variable of the base reached through the subclass sets up the base alone
+#> call through_subclass()
+#>   Base a
+#>   Base set up
+#>   1
+@reflect func through_subclass() -> void:
+	print(Derived.a)
+
+
+#> 5.2.1b: a class within a class is one of its own
+#> call inner_class()
+#>   Inner d
+#>   4
+@reflect func inner_class() -> void:
+	print(Derived.Inner.d)
+
+
+class Registry:
+	static var size: int = 3
+	static var early: int = Registry.fill()
+	static var late: int = 5
+	static var doubled: int = 1:
+		set(v):
+			print("set ", v)
+			doubled = 2 * v
+
+	static func fill() -> int:
+		print("size ", size)
+		late = 9
+		Registry.doubled = 4
+		return size + 1
+
+
+#> 5.2.2.2 5.2.2.1b: code that runs meanwhile uses the class as it is so far; later first values replace what it wrote
+#> call used_meanwhile()
+#>   size 3
+#>   set 4
+#>   4 5 1
+@reflect func used_meanwhile() -> void:
+	print(Registry.early, " ", Registry.late, " ", Registry.doubled)
+
+
+class Broken:
+	static var first: int = Broken.read_second([])
+	static var second: int = 5
+
+	static func read_second(others: Array[int]) -> int:
+		print("reading")
+		return Broken.second if others.is_empty() else others[0]
+
+
+#> 5.2.2.2 5.2.2.1d1: a variable read before its turn is an error, and the class stays failed: each later use is an error of its own
+#> call fails()
+#>   reading
+#>   ! SlotEmpty at `Broken.second`
+#> call fails()
+#>   ! StaticFailed at `Broken.first`
+@reflect func fails() -> void:
+	print("not reached ", Broken.first)

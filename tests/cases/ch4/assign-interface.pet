@@ -1,0 +1,154 @@
+# §4.3.2 item 3: a packed array behind an interface is either the object's own,
+# which is taken before the arguments, or a copy that the engine gives, which is
+# taken after them and written back.
+
+interface HasPoints:
+	var points: PackedVector2Array
+
+class Plain implements HasPoints:
+	pub var points: PackedVector2Array = PackedVector2Array():
+		get:
+			print("get")
+			return points
+		set(v):
+			print("set ", len(v))
+			points = v
+
+class Drawn extends Line2D implements HasPoints:
+	pass
+
+func one_point(s: HasPoints) -> Vector2:
+	print("argument, ", len(s.points))
+	s.points = PackedVector2Array([Vector2(1, 1)])
+	return Vector2(2, 2)
+
+func index_after(s: HasPoints) -> int:
+	s.points = PackedVector2Array([Vector2(1, 1), Vector2(2, 2)])
+	return -1
+
+func without_script(o: Object) -> Vector2:
+	o.set_script(null)
+	return Vector2(3, 3)
+
+
+#> 4.3.2.3a: an array of the script's own is taken before the argument, and never set
+#> needs Godot
+#> call append_own()
+#>   get
+#>   get
+#>   argument, 0
+#>   set 1
+#>   get
+#>   1
+# The second `get` is the one in `one_point`. The point goes to the first array.
+@reflect func append_own() -> void:
+	var s: HasPoints = Plain.new()
+	s.points.append(one_point(s))
+	print(len(s.points))
+
+
+#> 4.3.2.3b: a copy is taken after the argument, and set
+#> needs Godot
+#> call append_copy()
+#>   argument, 0
+#>   2
+@reflect func append_copy() -> void:
+	var line := Drawn.new()
+	var s: HasPoints = line
+	s.points.append(one_point(s))
+	print(len(s.points))
+	line.free()
+
+
+#> 4.3.2.3a: the array was taken, so the index is a place in the array before
+#> needs Godot
+#> call index_own()
+#>   get
+#>   set 2
+#>   ! IndexOutOfRange at `own.points[index_after(own)]`
+@reflect func index_own() -> void:
+	var own: HasPoints = Plain.new()
+	own.points[index_after(own)] = Vector2(5, 5)
+
+
+#> 4.3.2.3b: the index is a place in the copy that is read after it
+#> needs Godot
+#> call index_copy()
+#>   [(1.0, 1.0), (5.0, 5.0)]
+@reflect func index_copy() -> void:
+	var line := Drawn.new()
+	var s: HasPoints = line
+	s.points[index_after(s)] = Vector2(5, 5)
+	print(s.points)
+	line.free()
+
+
+#> 4.3.2.3a 4.1.1.2b: an argument that leaves by `?` leaves after the array was taken
+#> needs Godot
+#> call append_leaves()
+#>   get
+#>   None
+@reflect func append_leaves() -> void:
+	print(add_some(Plain.new(), None))
+
+func add_some(s: HasPoints, p: Vector2?) -> int?:
+	s.points.append(p?)
+	return 0
+
+
+#> 4.3.2.3a 4.2.2.2: the array taken is still changed when the object has lost its script
+#> needs Godot
+#> call script_gone_own()
+#>   get
+#>   get
+#>   1
+@reflect func script_gone_own() -> void:
+	var s: HasPoints = Plain.new()
+	var taken := s.points
+	s.points.append(without_script(s))
+	print(len(taken))
+
+
+#> 4.3.2.3b 4.2.2.2: the copy is not taken when the object has lost its script
+#> needs Godot
+#> call script_gone_copy()
+#>   ! BindingTerminated at `drawn.points`
+@reflect func script_gone_copy() -> void:
+	var line := Drawn.new()
+	line.queue_free()
+	var drawn: HasPoints = line
+	drawn.points.append(without_script(drawn))
+	print("not reached")
+
+
+#> 4.3.2.3c: an array put in a variable first is changed there alone
+#> needs Godot
+#> call variable_first()
+#>   0
+@reflect func variable_first() -> void:
+	var line := Drawn.new()
+	var s: HasPoints = line
+	var points := s.points
+	points.append(Vector2(1, 1))
+	print(len(s.points))
+	line.free()
+
+
+#> 4.3.2.3c: `append` as a value took the array once and never sets it
+#> needs Godot
+#> call method_value()
+#>   0
+#>   get
+#>   get
+#>   2
+@reflect func method_value() -> void:
+	var line := Drawn.new()
+	var add_to_line := (line as HasPoints).points.append
+	add_to_line.call(Vector2(1, 1))
+	print(len(line.points))
+	line.free()
+	var plain: HasPoints = Plain.new()
+	var add_to_plain := plain.points.append
+	add_to_plain.call(Vector2(1, 1))
+	add_to_plain.call(Vector2(2, 2))
+	print(len(plain.points))
