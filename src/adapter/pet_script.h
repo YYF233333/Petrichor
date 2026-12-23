@@ -69,11 +69,11 @@ public:
 	// The script of an artifact, or of Core-E text that Lean lowers and admits
 	// in this process (admit_core_e). Null where it does not load, with why
 	// pushed as an error that names `p_origin`.
-	static godot::Ref<PetScript> of_artifact(const uint8_t *p_data, size_t p_size, const godot::String &p_origin);
+	static godot::Ref<PetScript> of_artifact(const uint8_t *p_data, size_t p_size, const godot::String &p_origin, const std::vector<uint8_t> &p_lines = {});
 	static godot::Ref<PetScript> of_core_e(const godot::PackedByteArray &p_text, const godot::String &p_origin);
 
 	// Takes over the artifact, or pushes an error that names `p_origin`.
-	bool take_artifact(const uint8_t *p_data, size_t p_size, const godot::String &p_origin);
+	bool take_artifact(const uint8_t *p_data, size_t p_size, const godot::String &p_origin, const std::vector<uint8_t> &p_lines = {});
 	// Fills in what the image declares of its class, or says why it is no
 	// script.
 	bool read(std::string &r_error);
@@ -84,6 +84,8 @@ public:
 	// anything has set its members (object.new), with one hold if it is
 	// RefCounted. Null where the engine makes none.
 	static const PetInstance *make(const exec::Image *p_image);
+	// The path of the source of an image's script, or "" where it has none.
+	static godot::String source_path(const exec::Image *p_image);
 	~PetScript();
 	// An object of the base class with this script, as GDScript's new().
 	godot::Variant _new(const godot::Variant **p_args, GDExtensionInt p_count, GDExtensionCallError &r_error);

@@ -39,6 +39,26 @@ pub interface Finds:
 	func find() -> Kind  #! leaks at `Kind`
 
 
+#> 2.4.3: nor as the bound of its own type parameter
+pub class Held[T: Hidden]:  #! leaks at `Hidden`
+	pass
+
+pub struct Kept[T: Hidden]:  #! leaks at `Hidden`
+	var item: T
+
+pub interface Takes[T: Hidden]:  #! leaks at `Hidden`
+	func take(item: T) -> void
+
+pub func any[T: Hidden](item: T) -> void:  #! leaks at `Hidden`
+	pass
+
+pub class Shows[T: Shown]:
+	pass
+
+class Own[T: Hidden]:
+	pass
+
+
 #> 2.4.3: the class around the type counts as well
 pub func inner() -> Hidden.Inner?:  #! leaks at `Hidden`
 	return None

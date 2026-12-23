@@ -141,12 +141,6 @@ def bounds : Front.IntRange → Int64 × Int64
   | .uint16 => (0, 65535)
   | .uint32 | .char32 => (0, 4294967295)
 
-/-- What the call has to keep of `p`: nothing if it passes the default, which fits. -/
-def rangeOf (p : HostParam) (isGiven : Bool) : Option Front.IntRange :=
-  p.range.filter fun r => isGiven || match p.default with
-    | some (.int n) => n < (bounds r).1 || (bounds r).2 < n
-    | _ => true
-
 /-- `self` and the arguments that a call gives, which stand from `i` on, and the defaults of the
 other parameters. -/
 def filled {Γ : List Ty} (ps : List HostParam) : (i : Nat) → (self : List Ty) → Option (Forms Γ (self ++ ps.map (·.type.ty)))
@@ -165,20 +159,21 @@ it has to give that one too. -/
 def least (ps : List HostParam) : Nat := (ps.reverse.dropWhile fun p => (leftOut (Γ := []) p).isSome).length
 
 /-- An operation that is one row on `self` and the operands of the parameters `params`, with
-what `ranges` says of the numbers in them. If `rest`, any number of Variants follow, which the
+what `ranges` says of the numbers in them. That is the same for every call, also for one that passes a
+default: the row stands once in a program, for all calls. If `rest`, any number of Variants follow, which the
 row takes as one array; no such function of the engine has a default. -/
 def entry (self : List Ty) (params : List HostParam) (rest : Option Ty) (r : Ty) (known : Ty → Option (List Ty))
     (row : {ps : List Ty} → (ranges : List (Option Front.IntRange)) → Names → Row ps r)
     (first : (Γ : List Ty) → Form Γ r → Form Γ r := fun _ f => f) : Option Entry :=
   let ps := params.map (·.type.ty)
-  let ranges (given : Nat) := self.map (fun _ => none) ++ params.zipIdx.map fun (p, i) => rangeOf p (i < given)
+  let ranges := self.map (fun _ => none) ++ params.map (·.range)
   match rest with
   | none => some { known, receiver := fun _ => self, params := fun _ => ps, least := least params, result := fun _ => r
                    form := fun _ given =>
                      if given < least params || ps.length < given then none
-                     else (filled params 0 self).map fun es => first _ (.row (row (ranges given)) es) }
+                     else (filled params 0 self).map fun es => first _ (.row (row ranges) es) }
   | some .variant => some { onRest self ps r fun _ xs =>
-      (operandsAnd xs 0 (self ++ ps)).map fun es => first _ (.row (row (ranges ps.length)) es) with known }
+      (operandsAnd xs 0 (self ++ ps)).map fun es => first _ (.row (row ranges) es) with known }
   | some _ => none
 
 /-- The constructors `T(...)`. -/

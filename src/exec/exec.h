@@ -144,6 +144,10 @@ public:
 	int32_t find_entry(const std::string &p_name) const;
 	const EntryInfo &entry(uint32_t p_entry) const { return entries[p_entry]; }
 	const std::string &site(uint64_t p_site) const { return sites[p_site]; }
+	// The line of the source where the site stands, from 1 on; 0 where the
+	// program came without its table of lines (exec/lines.h), or no source
+	// writes it.
+	uint32_t line(uint64_t p_site) const { return site_lines[p_site]; }
 	// Whether the call key's preconditions hold on the store now, where a
 	// read of an Empty slot fails one.
 	bool call_pres_hold(Thread &p_thread) const;
@@ -157,14 +161,16 @@ public:
 	std::vector<RequestFn> asks; // By request, where the program asks it.
 	std::vector<PrimFn> prims; // By primitive, where the host supplies it.
 	std::vector<std::string> sites;
+	std::vector<uint32_t> site_lines;
 	std::vector<CallPre> call_pres;
 	std::vector<std::shared_ptr<const void>> texts; // What keeps the text literals.
 };
 
 // Loads an artifact. Without `p_require_admission`, a program that no checker
 // admitted loads too; only tests and benchmarks of programs outside the
-// checker's subset ask for that.
-std::shared_ptr<const Image> load(const uint8_t *p_data, size_t p_size, Host &p_host, bool p_require_admission, LoadError &r_error);
+// checker's subset ask for that. `p_lines` is the artifact's table of lines,
+// if there is one.
+std::shared_ptr<const Image> load(const uint8_t *p_data, size_t p_size, Host &p_host, bool p_require_admission, LoadError &r_error, const std::vector<uint8_t> &p_lines = {});
 
 // How a run of an entry ended, or that it stopped short.
 struct Outcome {

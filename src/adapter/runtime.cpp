@@ -767,8 +767,20 @@ std::string Runtime::fault_text(const exec::Image &p_image, Slot p_fault) {
 }
 
 void Runtime::report(const exec::Image &p_image, Slot p_fault, const std::string &p_entry) {
-	last_report = fault_text(p_image, p_fault) + " (" + p_entry + ")";
-	UtilityFunctions::push_error(godot_string(last_report));
+	const uint32_t site = uint32_t(p_fault);
+	const std::string text = fault_text(p_image, p_fault);
+	last_report = text + " (" + p_entry + ")";
+	const uint32_t line = site == NO_SITE ? 0 : p_image.line(site);
+	const std::string path = line ? utf8(PetScript::source_path(&p_image)) : "";
+	if (path.empty()) {
+		UtilityFunctions::push_error(godot_string(last_report));
+		return;
+	}
+	// As GDScript's errors: the engine shows the file and the line, and the
+	// editor goes there. The site names its function before the `#`.
+	const std::string &place = p_image.site(site);
+	const std::string what = text.substr(0, text.size() - place.size() - std::strlen(" at "));
+	gdextension_interface::print_script_error(what.c_str(), place.substr(0, place.rfind('#')).c_str(), path.c_str(), int32_t(line), true);
 }
 
 // Only a program that no checker admitted gets stuck (exec::Outcome::STUCK).

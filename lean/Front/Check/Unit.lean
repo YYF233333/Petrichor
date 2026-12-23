@@ -229,19 +229,28 @@ def begun (d : DeclId) (e : Decl) (self : Option Any) : W (Option Any) := do
     match if hasSelf v d then self else none with
     | some on => return some (Place.whole (← (Rows.call d .default (some on.1) s [] N).run N (.cons on.2 .nil) .none))
     | none => return some (Place.whole (← (Rows.call d .default none s [] N).run N .nil .none))
-  else if (((hasDefault [] t).run v ({} : St)).1.toOption).getD false then return some ⟨t.ty, ← (Library.value_default N t.ty).run N .nil .none⟩
+  else if (((hasDefault [] t).run v ({} : St)).1.toOption).getD false then return some (Place.whole (← (Library.value_default N t.ty).run N .nil .none))
   else return none
 
 /-! ## What a class has beside its functions (§5.1.1, §5.1.2, §5.2.2) -/
 
-/-- Its variables get their first values, in the order of the source. -/
+/-- `m` in a scope of its own: what is left of it goes before anything behind it runs (§4.3.1). -/
+def alone (m : W Unit) : W Unit := do
+  let outer ← modifyGet (·.start)
+  m
+  modify (·.done outer .none)
+
+def isMarked (e : Decl) (name : String) : Bool := e.annotations.contains (v.fact (.name name))
+
+/-- Its variables get their first values, in the order of the source: all but those with `@late`, which
+stay empty, and those with `@onready`, which wait for the node (§5.1.1). -/
 def fields (c : DeclId) : M Unit := do
   let _ ← write (Rows.contract c (.part `fields) (some (selfOf N c)) { req := [], result := .void } N)
   let C : Ty := .cls (.script c) []
   made N (N.row (Rows.key `fields c)) [("self", selfOf N c)] .void fun xs => do
     let some self := xs.head? | return none
     for (x, e) in members v c do
-      if e.kind == .var && !e.static then
+      if e.kind == .var && !e.static && !isMarked v e "late" && !isMarked v e "onready" then alone do
         if let some ⟨t, val⟩ ← begun v N x e (some self) then Rows.write N x c C self (t := t) val .none
     return none
 
@@ -253,12 +262,28 @@ def storages (c : DeclId) : M Unit := do
       if let some t := type? v x .value then
         let _ ← write (Family.id N (if e.static then Rows.static x t else Rows.member x c (.cls (.script c) []) t))
 
+/-- What its variables with `@onready` and those of the classes above get, from the topmost class on, for
+the host to run once before the node is ready (§5.1.1 point 2). -/
+def ready (c : DeclId) : M Unit := do
+  let up := (chain v c).reverse.map fun k => (k, (members v k).filter fun (_, e) => e.kind == .var && !e.static && isMarked v e "onready")
+  if up.all (·.2.isEmpty) then return
+  let C : Ty := .cls (.script c) []
+  let _ ← write (Rows.contract c .ready (some C) { req := [], result := .void } N)
+  made N (N.row (Rows.key `ready c)) [("self", C)] .void fun xs => do
+    let some self := xs.head? | return none
+    for (k, vars) in up do
+      let K : Ty := .cls (.script k) []
+      let on ← Rows.asReceiver N K true .none self
+      for (x, e) in vars do alone do
+        if let some ⟨t, val⟩ ← begun v N x e (some ⟨_, on⟩) then Rows.write N x k K ⟨_, on⟩ (t := t) val .none
+    return none
+
 /-- Its constants and static variables get their values, and then `_static_init` runs. -/
 def start (c : DeclId) : M Unit := do
   let _ ← write (Rows.contract c (.part `start) none { req := [], result := .void } N)
   made N (N.row (Rows.key `start c)) [] .void fun _ => do
     for (x, e) in members v c do
-      if isStored v x e || (e.kind == .var && e.static) then
+      if isStored v x e || (e.kind == .var && e.static && !isMarked v e "late") then alone do
         if let some ⟨t, val⟩ ← begun v N x e none then Rows.writeStatic N x (t := t) val .none
     for (d, e) in members v c do
       if e.kind == .func && e.name == some Front.Word._static_init then
@@ -271,14 +296,19 @@ def init? (c : DeclId) : Option (DeclId × DeclId × Decl) :=
     if e.kind == .func && e.name == some Front.Word._init then some (k, d, e) else none
 
 /-- What makes `self`, an object of the class `c`, an instance: the first values from the topmost class
-on, and then the nearest `_init`, on `args`. If some of them can be left out, they stand in the variable
+on, and then the nearest `_init`, on `args`. `ran` says whether other code has run since the script was put
+on the object: that can take it off again. If some of them can be left out, they stand in the variable
 `packed`; without one, all that can are. -/
-def begin_ (c : DeclId) (self : Any) (init : Option (DeclId × DeclId × Rows.Sig)) (args : List Any) (packed : Option EVar := none) : W Unit := do
+def begin_ (c : DeclId) (self : Any) (init : Option (DeclId × DeclId × Rows.Sig)) (args : List Any) (ran : Bool) (packed : Option EVar := none) : W Unit := do
+  let mut ran := ran
   for k in (chain v c).reverse do
     let on ← Rows.asReceiver N (.cls (.script k) []) true .none self
+    if ran then Call.lives N k (.cls (.script k) []) ⟨_, on⟩ .none
+    ran := ran || (members v k).any fun (_, x) => x.kind == .var && !x.static
     let _ ← (Rows.call k (.part `fields) (some (selfOf N k)) { req := [], result := .void } [] N).run N (.cons on .nil) .none
   if let some (k, d, s) := init then
     let on ← Rows.asReceiver N (.cls (.script k) []) true .none self
+    if ran then Call.lives N k (.cls (.script k) []) ⟨_, on⟩ .none
     let ts := (s.req ++ s.opt).take args.length
     if let some vs := Vals.of (args.map some) ts then
       let row := Rows.call d .entry (some (selfOf N k)) { s with result := .void } ts N
@@ -301,14 +331,14 @@ def create (c : DeclId) : M Unit := do
     made N (N.row (Rows.key `attach c)) [("self", C)] .void fun xs => do
       let some self := xs.head? | return none
       starts
-      begin_ v N c self init []
+      begin_ v N c self init [] (needsStart v c)
       return none
   let _ ← write (Rows.contract c .create none { s with result := C } N)
   let sum : W Unit := do if s.packs then let _ ← modifyGet (·.fresh "args" (← Packed.of N s.req s.opt s.rest).sum)
   made N (N.row (Rows.key `new c)) (if s.packs then [] else s.req.map ("x", ·)) C (args := sum) fun xs => do
     starts
     let self : Any := ⟨C, ← (Rows.instance_ C N).run N .nil .none⟩
-    begin_ v N c self init xs (if s.packs then some 1 else none)
+    begin_ v N c self init xs false (if s.packs then some 1 else none)
     return some self
 
 /-! ## What the host enters by name (§6.3) -/
@@ -460,7 +490,8 @@ def ofClass (bodies : List ((b : BodyId) × b.role.Tree)) (c : DeclId) (e : Decl
   storages v N c
   fields v N c
   if hasStart v c then start v N c
-  if !e.annotations.contains (v.fact (.name "abstract")) then create v N c
+  if !isMarked v e "abstract" then ready v N c
+  if !isMarked v e "abstract" then create v N c
 
 /-- The program of a file. Or what keeps it from having one, for whoever works on the compiler: an error,
 or something that no part writes yet, each with the declaration that it is in. -/
