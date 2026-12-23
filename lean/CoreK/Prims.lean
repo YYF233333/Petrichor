@@ -211,15 +211,18 @@ def Fn.ofPrim (q : Prim) : Fn where
 def Kind.ofOp : Ops.Ty → Kind
   | .int => .int
   | .bool => .bool
+  | .float => .float
 
 def Value.toOp : (t : Ops.Ty) → Value → Option t.denote
   | .int, .int v => some v
   | .bool, .bool b => some b
+  | .float, .float bits => some (.ofBits bits)
   | _, _ => none
 
 def Value.ofOp : (t : Ops.Ty) → t.denote → Value
   | .int, v => .int v
   | .bool, b => .bool b
+  | .float, x => .float x.toBits
 
 def runOp : (as : List Ops.Ty) → (r : Ops.Ty) → Ops.Fn as r → List Value → Option Value
   | [], r, v, [] => some (.ofOp r v)

@@ -341,14 +341,12 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		NEXT();
 	}
 
-#define PETRICHOR_PRIM(m_name, m_c, m_arity, ...) \
+#define PETRICHOR_PRIM(m_name, m_c, m_arity, m_result, m_k0, m_k1) \
 	OP(PRIM_##m_name) { \
-		PETRICHOR_PRIM_##m_arity(m_c); \
+		fp[pc[1]] = PETRICHOR_CALL_##m_arity(m_c, m_result, m_k0, m_k1, fp[pc[2]], fp[pc[3]]); \
 		pc += 2 + m_arity; \
 		NEXT(); \
 	}
-#define PETRICHOR_PRIM_1(m_c) fp[pc[1]] = Slot(m_c(fp[pc[2]]))
-#define PETRICHOR_PRIM_2(m_c) fp[pc[1]] = Slot(m_c(fp[pc[2]], fp[pc[3]]))
 #include "exec/prims.gen.inc"
 #undef PETRICHOR_PRIM
 

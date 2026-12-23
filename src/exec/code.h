@@ -1,6 +1,7 @@
 #pragma once
 
 #include "exec/exec.h"
+#include "ops/ops.h"
 
 #include <cstdint>
 
@@ -69,6 +70,17 @@ enum Op : uint32_t {
 };
 
 constexpr uint32_t NO_SLOT = 0xFFFFFFFF;
+
+// A slot as an argument of a primitive's C function, and its result as a slot,
+// by the kinds of exec/prims.gen.inc.
+#define PETRICHOR_FROM_INT(m_slot) (m_slot)
+#define PETRICHOR_FROM_BOOL(m_slot) (m_slot)
+#define PETRICHOR_FROM_FLOAT(m_slot) ops::float_of(m_slot)
+#define PETRICHOR_TO_INT(m_value) Slot(m_value)
+#define PETRICHOR_TO_BOOL(m_value) Slot(m_value)
+#define PETRICHOR_TO_FLOAT(m_value) ops::bits_of(m_value)
+#define PETRICHOR_CALL_1(m_c, m_result, m_k0, m_k1, m_a, m_b) PETRICHOR_TO_##m_result(m_c(PETRICHOR_FROM_##m_k0(m_a)))
+#define PETRICHOR_CALL_2(m_c, m_result, m_k0, m_k1, m_a, m_b) PETRICHOR_TO_##m_result(m_c(PETRICHOR_FROM_##m_k0(m_a), PETRICHOR_FROM_##m_k1(m_b)))
 
 // An activation record: the header of a frame, its slots right after it.
 struct alignas(8) Frame {

@@ -13,7 +13,18 @@ Two rules keep the emitted C free of the runtime, and prims_c.py rejects a
 definition that breaks them:
 - no closed term is extracted, so no constant waits for the initializer;
 - an `Int64` constant is written `(n : UInt64).toInt64`, which the C backend
-  emits as a C constant. `(n : Int64)` is made from a boxed `Nat`.
+  emits as a C constant. `(n : Int64)` is made from a boxed `Nat`. A `Float`
+  constant is `(n : UInt64).toFloat`.
+
+Of `Float` the runtime keeps `isNaN`, `isFinite`, `ofBits`, `toBits` and what
+uses them: `toInt64` calls `isNaN`. The definitions below do without.
+
+The kernel evaluates operations on `Float` by `Float.Model`, except `toFloat32`,
+which is opaque to it. That the C operators do what `Float.Model` says rests on
+Lean's own claim and on two sets of tests: Ops.Gen's theorems, whose results the
+compiled code computed, and tests/exec/float_rows.py, which compares the executor
+with exact arithmetic outside Lean. AdmitGate does not check it: it follows only
+functions of this package.
 -/
 set_option compiler.extract_closed false
 
@@ -43,6 +54,57 @@ Precondition `b ≠ 0`; `a % 0` is `a`. -/
 
 @[export pet_not_bool] def notBool (a : Bool) : Bool := !a
 @[export pet_eq_bool] def eqBool (a b : Bool) : Bool := a == b
+
+/-! ## `float`: IEEE 754 binary64, to nearest, ties to even (§4.4.1)
+
+Each operation rounds once. The C must not contract two of them into one, nor
+keep more bits than a binary64 has: src/ops/prims_c.py says so in the file. -/
+
+@[export pet_add_float] def addFloat (a b : Float) : Float := a + b
+@[export pet_sub_float] def subFloat (a b : Float) : Float := a - b
+@[export pet_mul_float] def mulFloat (a b : Float) : Float := a * b
+/-- By zero gives an infinity or `NAN` (§4.4.1). -/
+@[export pet_div_float] def divFloat (a b : Float) : Float := a / b
+@[export pet_neg_float] def negFloat (a : Float) : Float := -a
+
+/-- `NAN` equals nothing, `0.0` equals `-0.0` (§4.4.2). -/
+@[export pet_eq_float] def eqFloat (a b : Float) : Bool := a == b
+@[export pet_lt_float] def ltFloat (a b : Float) : Bool := decide (a < b)
+@[export pet_le_float] def leFloat (a b : Float) : Bool := decide (a ≤ b)
+
+/-- To the nearest binary64, ties to even (§4.4.1). -/
+@[export pet_float_of_int] def floatOfInt (a : Int64) : Float := a.toFloat
+/-- To the nearest binary32, ties to even, as a vector's component is stored (§4.4.1). -/
+@[export pet_float32] def float32 (a : Float) : Float := a.toFloat32.toFloat
+
+/-- The precondition of `intOfFloat`: neither `NAN` nor an infinity, and within
+`[-2^63, 2^63)` (§3.1.2). No `float` lies between `-2^63 - 1` and `-2^63`, so
+truncation brings none back into the range. -/
+@[export pet_float_fits_int] def floatFitsInt (a : Float) : Bool :=
+  decide (-(0x8000000000000000 : UInt64).toFloat ≤ a) && decide (a < (0x8000000000000000 : UInt64).toFloat)
+
+/-- Truncates toward zero. Precondition `floatFitsInt a`; elsewhere the result
+is some `int`, as `Float.toUInt64` saturates. -/
+@[export pet_int_of_float] def intOfFloat (a : Float) : Int64 :=
+  if (0 : UInt64).toFloat ≤ a then a.toUInt64.toInt64 else -(-a).toUInt64.toInt64
+
+/-! An `int` and a `float` compare by their exact values, without rounding the
+`int` (§4.4.2): `9007199254740993 == 9007199254740992.0` is false. A `float`
+in the range of `int` is compared by its whole part first. That part is a
+`float` again without rounding, so what the `float` has beside it shows. Any
+other `float` is `NAN`, or lies beyond every `int` on the side of its sign. -/
+
+@[export pet_eq_int_float] def eqIntFloat (a : Int64) (b : Float) : Bool :=
+  floatFitsInt b && a == intOfFloat b && floatOfInt (intOfFloat b) == b
+@[export pet_lt_int_float] def ltIntFloat (a : Int64) (b : Float) : Bool :=
+  if floatFitsInt b then decide (a < intOfFloat b) || a == intOfFloat b && decide (floatOfInt (intOfFloat b) < b)
+  else decide ((0 : UInt64).toFloat < b)
+@[export pet_lt_float_int] def ltFloatInt (a : Float) (b : Int64) : Bool :=
+  if floatFitsInt a then decide (intOfFloat a < b) || intOfFloat a == b && decide (a < floatOfInt (intOfFloat a))
+  else decide (a < (0 : UInt64).toFloat)
+/-- `a <= b` is `a < b` or `a == b` (§4.4.2). -/
+@[export pet_le_int_float] def leIntFloat (a : Int64) (b : Float) : Bool := ltIntFloat a b || eqIntFloat a b
+@[export pet_le_float_int] def leFloatInt (a : Float) (b : Int64) : Bool := ltFloatInt a b || eqIntFloat b a
 
 /-! ## Checks: primitives that decide a precondition (Ops.Table) -/
 
