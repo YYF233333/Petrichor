@@ -134,6 +134,12 @@ def duplicates (e : B Syntax.Expr) : B Syntax.Expr := do
   return .postfix (← node) (← nm "Inner") [.member (← node) (ident "new"), .call (← node) []])]] [1])
 #guard stays (report types [[uses (duplicates (nm "s")) [("s", generic "Array" [ty "int"])]]] [0])
 
+/-! ## What the engine calls by itself -/
+
+-- §2.2.2 §6.3.2.1c
+#guard ["_ready", "_process", "_notification", "_get"].all fun x => goes (report types [[f [] [] x]] [0]) [s!"the engine calls {x}"]
+#guard stays (report types [[f [] [] "_own"]] [0])
+
 /-! ## The class of a file -/
 
 def extends_ (s : String) : B Syntax.Item := do

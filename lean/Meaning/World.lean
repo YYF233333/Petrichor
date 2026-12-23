@@ -141,6 +141,8 @@ structure World where
   /-- §3.6.3.1 The constants that have been read, by class and name. -/
   consts : List ((String × String) × Value) := []
   setups : List (String × Setup) := []
+  /-- §4.1.2.4a The slots whose old value goes just now: the script instance or 0 for a class, and the variable. -/
+  giving : List (Nat × (String × String)) := []
   /-- §4.1.3.2a How many layers are active on the thread. -/
   depth : Nat := 0
   /-- §6.4.2c The fields of the structs. -/
@@ -242,6 +244,10 @@ def place (i : Int64) (n : Nat) : Option Nat :=
 /-- §5.1.1 -/
 def slot (w : World) (object : Nat) (key : String × String) : Option Value :=
   (w.objects[object]?.bind fun o => o.slots.lookup key).join
+
+/-- §4.1.2.4a The variable `key` of the object, as long as it has the script that it has now. -/
+def slotOf (w : World) (object : Nat) (key : String × String) : Nat × (String × String) :=
+  (((w.objects[object]?).map (·.binding)).getD 0, key)
 
 /-- §5.1.1 The variables with a new value in one. One that nobody has asked for yet comes last. -/
 def written (slots : List ((String × String) × Option Value)) (key : String × String) (v : Value) :

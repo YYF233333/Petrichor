@@ -230,6 +230,23 @@ inductive Inner where
   | field (place : Nat)
   | index (loc : At) (index : Int64)
 
+/-- §4.1.2.4a What a read of the slot gives, whose value is `now`. It is asked for only of an array, a dictionary or a `Variant` whose old
+value goes just now. -/
+def delivered (t : Ty) (slot : Nat × (String × String)) (now : Value) : M Value := do
+  let covered := t matches .variant | .array _ | .dict .. | .builtin .bareArray | .builtin .bareDict
+  if !covered || !(← world).giving.contains slot then return now
+  match ← ask (.slot t) with
+  | .value v => return v
+  | .done => return now
+  | _ => later "no answer to a read"
+
+/-- §4.3.1.2b §4.1.2.4a The new value is in the slot, and the old one goes. -/
+def overwrite (slot : Nat × (String × String)) (set : World → World × List Value) : M Unit := do
+  let old ← fromWorld set
+  onWorld fun w => { w with giving := slot :: w.giving }
+  release old
+  onWorld fun w => { w with giving := w.giving.erase slot }
+
 /-- §4.3.2.2c §4.3.2.2d The value in the slot, and the slot with the place that was read, to which a compound
 assignment writes. `raw`: only to go on into it, so that nothing is copied out (§4.4.4.2c). -/
 def Env.fetch (E : Env) (loc : At) (t : Ty) (raw : Bool) : Root → M (Root × Value)
@@ -237,11 +254,11 @@ def Env.fetch (E : Env) (loc : At) (t : Ty) (raw : Bool) : Root → M (Root × V
   | .member o key => do
     let n ← bound loc o
     let some v := (← world).slot n key | fault "SlotEmpty" loc
-    return (.member o key, v)
+    return (.member o key, ← delivered t ((← world).slotOf n key) v)
   | .static of key => do
     E.setup loc of
     let some v := ((← world).statics.lookup key).join | fault "SlotEmpty" loc
-    return (.static of key, v)
+    return (.static of key, ← delivered t (0, key) v)
   | .prop o x => do
     let n ← there loc o
     say (.prop n x none)
@@ -269,11 +286,11 @@ def Env.store (E : Env) (loc : At) (v : Value) : Root → M Unit
   | .member o key => do
     let n ← bound loc o
     holdable loc v
-    release (← fromWorld (·.setSlot n key v))
+    overwrite ((← world).slotOf n key) (·.setSlot n key v)
   | .static of key => do
     E.setup loc of
     holdable loc v
-    release (← fromWorld (·.setStatic key v))
+    overwrite (0, key) (·.setStatic key v)
   | .prop o x => do
     let n ← there loc o
     if let .int i := v then
@@ -649,7 +666,7 @@ def Env.setUp (E : Env) (loc : At) (c : Class) : M Unit := do
         | none => E.default loc v.ty
       if let some x := first then
         let place ← last
-        release (← fromWorld (·.setStatic (key v) x))
+        overwrite (0, key v) (·.setStatic (key v) x)
         takeOver [place]
   if let some f := c.funcs.find? (E.program.text ·.head.name == "_static_init") then
     let _ ← E.enter (.func loc f none [])
@@ -734,7 +751,7 @@ def Program.act {α : Type} (p : Program) (n : Nat) (x : M α) (s : State) : Run
 Godot 4.8 does (6b1d992 core/templates/hash_map.h:250). -/
 def Run.end_ {α : Type} (s : State) : Run (Except Out α × State) → Except Out α × State
   | .done r => r
-  | .asks (.tells _) w go => (go .done w).end_ s
+  | .asks (.tells _) w go | .asks (.slot _) w go => (go .done w).end_ s
   | .asks (.next left) w go => (go (.nth (left - 1)) w).end_ s
   | .asks (.wait ..) .. => (.error (.later "it waits"), s)
   | .enters .. | .cut => (.error (.later "bodies"), s)

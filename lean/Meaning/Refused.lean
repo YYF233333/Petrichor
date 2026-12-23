@@ -20,7 +20,7 @@ def spelling : List String :=
     "float", "Account", "T", "Gradient", "Variant", "abs2", "name", "_notification", "what", "D",
     "E", "U", "make", "hp", "tool", "sig", "c", "Node2D", "PackedInt32Array",
     "has", "find", "rfind", "erase", "size", "k", "duplicate", "s",
-    "position", "paused", "script"]
+    "position", "paused", "script", "_ready", "_process", "_get", "_own"]
 def id (s : String) : Types.NameId := .ofNat (spelling.idxOf s)
 def text (n : Types.NameId) : String := spelling[n.toNat]?.getD "?"
 

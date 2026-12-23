@@ -75,7 +75,7 @@ def readAs : List (String × String) := [
   ("3.6.3.3b", "25c1e8b4858d"), ("3.7.1.1", "10d8afd5b979"), ("3.7.1.5b", "c555dbb33bb7"),
   ("4.1.1.1", "900eb390b2fe"), ("4.1.1.1a", "362b0a1b3b61"), ("4.1.1.1b", "cd3497be0f26"),
   ("4.1.1.1c", "3eada789ac1d"), ("4.1.1.1d", "5ee32bd15547"), ("4.1.1.2a", "1b4b00db04b9"),
-  ("4.1.2.1", "5ad5ba72ccf3"), ("4.1.2.2", "6d77ac8ecae0"), ("4.1.2.3", "1396e4bf7caf"),
+  ("4.1.2.1", "5ad5ba72ccf3"), ("4.1.2.2", "6d77ac8ecae0"), ("4.1.2.3", "1396e4bf7caf"), ("4.1.2.4a", "556ff281ebe8"),
   ("4.1.3.1", "0e41963ed7a9"), ("4.1.3.1a", "30cf65c23dc6"), ("4.1.3.1b", "692b8a5e7c32"),
   ("4.1.3.1c", "9f171fbba497"), ("4.1.3.1d", "9a8b3247184b"), ("4.1.3.2a", "27dbfc7dcf0d"),
   ("4.1.3.2b", "8c06ccf8d6fe"), ("4.1.3.2b1", "fa796d899dbe"), ("4.1.3.2b2", "05ce8415842c"),
@@ -237,7 +237,7 @@ def outside : List (String × String × String) := [
   ("3.7.1.5d", "branches; a body of the slice is one block", "1cdc6664d9a828b5"),
   ("4.1.1.1b1", "parameters that can be left out", "8b4ccf158389d485"), ("4.1.1.1b2", "methods of `T?`", "f03a191b9f0baafd"),
   ("4.1.1.2b", "`e?`", "7bdc5df25182fff7"), ("4.1.1.3", "`assert`", "dfc487d3c75270fd"),
-  ("4.1.2.3", "batches that yield", "a5b328ed13d6acc8"), ("4.1.2.4a", "a slot that is read while its old value goes gives the new one here, where the text leaves it open", "30dc16846d416f0c"),
+  ("4.1.2.3", "batches that yield", "a5b328ed13d6acc8"),
   ("4.2.2.1a", "`free` in a program; the outside can free", "c793700f5428fcdb"),   ("4.2.3", "function values", "3c8790a7696b5ffb"),
   ("4.3.1.1d", "`match` and `for`", "8ca4c31d399058f5"), ("4.3.1.2c", "`for`", "fb5526cbbd7cb15c"),
   ("4.4.1c", "vectors", "4e920a38f2a04480"), ("4.4.2g", "tasks, signals, functions", "5e7c6fc5548121b6"),
@@ -379,7 +379,7 @@ def untried : List (String × List String) := [
   ("5.2", ["5.2", "5.2.1a1", "5.2.1a2", "5.2.1a3", "5.2.1b", "5.2.2", "5.2.2.1a", "5.2.2.1b", "5.2.2.1d1", "5.2.2.2"]),
   ("6.1", ["6.1.1", "6.1.1a", "6.1.1c", "6.1.1d", "6.1.2.1a1", "6.1.2.3a", "6.1.2.3b", "6.1.2.3d"]),
   ("6.2", ["6.2.1a", "6.2.1b"]),
-  ("6.3", ["6.3.1", "6.3.1.1", "6.3.2.1c"]),
+  ("6.3", ["6.3.1", "6.3.1.1"]),
   ("6.4", ["6.4.2", "6.4.2a", "6.4.2b", "6.4.2c", "6.4.2d", "6.4.2e"])]
 
 def modules : List Lean.Name := [`Meaning.Tree, `Meaning.Source, `Meaning.Slice, `Meaning.Program,

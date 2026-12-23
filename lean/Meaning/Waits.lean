@@ -16,7 +16,7 @@ open Meaning.Trial (n as_ lit cls item itemTy int ints)
 
 def names : List String := ["axis", "a", "b", "bump", "ever", "spin", "both", "add", "give", "lend", "take", "turns", "item", "keeps", "d", "said", "line", "node", "ranked", "process_priority", "coloured", "offsets", "colours", "g", "Holder", "_init", "held",
   "swapped", "items", "emptied", "clear", "Base", "Sub", "_notification", "what", "dies", "Dying", "keeper", "kept", "Unit", "Elite", "hp", "hit", "hits",
-  "sets", "lost", "again", "units", "u", "deep", "Struct", "first", "grown", "resize", "Gradient", "loses", "rests", "rows", "xs", "i", "append",
+  "sets", "lost", "again", "units", "u", "deep", "Struct", "first", "grown", "resize", "Gradient", "loses", "rests", "opens", "empties", "lifts", "gives", "Last", "any", "rows", "one", "Keeper", "rows", "xs", "i", "append",
   "print", "Item", "new", "S", "Object", "RefCounted", "Resource", "PackedScene", "Node"]
 def id (s : String) : Types.NameId := .ofNat (names.idxOf s)
 def vec : Ty := .builtin .vector2i
@@ -101,6 +101,7 @@ def Seen.shows : Seen → String
   | .asks (.tells o) _ => o.shows
   | .asks (.wait f xs) r => s!"! {p.text f.name}({", ".intercalate (xs.map Value.shows)})" ++ inReach r
   | .asks (.next left) _ => s!"? one of {left}"
+  | .asks (.slot _) _ => "? a slot"
   | .ends (.ok _) r => "." ++ inReach r
   | .ends (.error .fault) r => ". fault" ++ inReach r
   | .ends (.error .cancelled) r => ". cancelled" ++ inReach r
@@ -131,6 +132,10 @@ inductive Act where
   | next (i : Nat) (change : Reach → Reach := fun r => r)
   /-- The answer to what it is told now. -/
   | done (change : Reach → Reach)
+  /-- The answer to what it is asked now. -/
+  | says (a : Answer) (change : Reach → Reach := fun r => r)
+  /-- It answers the oldest thing that it was told. -/
+  | oldest
   /-- It does `a` where it is told `text`, before it answers that. -/
   | at_ (text : String) (a : Act)
 
@@ -139,19 +144,20 @@ structure Course where
   moves : List Move := []
   now : Session
 
-/-- What the outside is told of and has not answered, the newest first, with its number. -/
-def Course.heard (c : Course) : List (Nat × Obs) := (pending c.moves c.now.seen).filterMap fun | (n, .tells o) => some (n, o) | _ => none
+/-- What the outside is told of or asked for and has not answered, the newest first, with its number, up to a question for an entry. -/
+def Course.heard (c : Course) : List (Nat × Ask) :=
+  ((pending c.moves c.now.seen).filter fun (_, q) => !(q matches .wait ..)).takeWhile fun (_, q) => q matches .tells _ | .slot _
 
 def Setting.then_ (s : Setting) (steps : Nat) (c : Course) (what : What) (change : Reach → Reach := fun r => r) : Course :=
   let m : Move := ⟨what, change (reachNow s.start c.now.seen)⟩
   { moves := c.moves ++ [m], now := s.form.move steps c.now m }
 
-/-- Nothing but `done` to what it is told, until it is told `text`. -/
+/-- Nothing but `done` to what it is told or asked for, until that is `text`. -/
 def Setting.quiet (s : Setting) (steps : Nat) (text : Option String) : Nat → Course → Course
   | 0, c => c
   | fuel + 1, c => match c.heard with
-    | (n, o) :: _ =>
-      if c.now.cut || text == some (Seen.shows (.asks (.tells o) {})) then c else s.quiet steps text fuel (s.then_ steps c (.answer n .done))
+    | (n, q) :: _ =>
+      if c.now.cut || text == some (Seen.shows (.asks q {})) then c else s.quiet steps text fuel (s.then_ steps c (.answer n .done))
     | [] => c
 
 def Setting.act (s : Setting) (steps : Nat) (c : Course) (a : Act) (text : Option String := none) : Course :=
@@ -164,6 +170,8 @@ def Setting.act (s : Setting) (steps : Nat) (c : Course) (a : Act) (text : Optio
   | .wait k a change => s.then_ steps c (.answer (nth c (· matches .wait ..) k) a) change
   | .next i change => s.then_ steps c (.answer (((pending c.moves c.now.seen).head?.map (·.1)).getD 999) (.nth i)) change
   | .done change => s.then_ steps c (.answer ((c.heard.head?.map (·.1)).getD 999) .done) change
+  | .says a change => s.then_ steps c (.answer ((c.heard.head?.map (·.1)).getD 999) a) change
+  | .oldest => s.then_ steps c (.answer ((c.heard.getLast?.map (·.1)).getD 999) .done)
   | .at_ text a => s.act steps before a (some text)
 
 /-- The course that the acts make, as `steps` steps show it, and at its end nothing that it was told of is without an answer. -/

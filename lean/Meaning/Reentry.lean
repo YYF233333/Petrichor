@@ -63,6 +63,18 @@ static func again(units: Array[Unit]) -> void: print(units[said()].hp)
 static func deep() -> void: print("d")
 static async func rests() -> void: await a()
 static func grown(items: Array[Struct]) -> void: items.resize(1)
+static func opens() -> void:
+	Last.any = Last.new()
+	Last.any = 1
+static func empties() -> void:
+	Last.rows = [Last.new()]
+	Last.rows = []
+static func lifts() -> void:
+	Last.one = Last.new()
+	Last.one = None
+static func gives() -> void:
+	Last.keeper.any = Last.new()
+	Last.keeper.any = 2
 
 class Item
 class Holder:
@@ -84,9 +96,27 @@ class Dying:
 	func _notification(what: int) -> void:
 		print("dies")
 		self.keeper.append(self)
+class Last:
+	static var any: Variant
+	static var rows: Array
+	static var one: Last?
+	static var keeper: Keeper = Keeper.new()
+	func _notification(what: int) -> void: print(Last.any, Last.rows, Last.one, Last.keeper.any)
+class Keeper:
+	var any: Variant
 struct Struct:
 	var first: int = said()
 -/
+
+def lastT : Ty := typeOf 10
+def keeperT : Ty := typeOf 11
+def bareArray : Ty := .builtin .bareArray
+def slotOfLast (x : String) : Slot := .static (n 1) .bare ⟨class_ 10, id x⟩
+def ofLast (x : String) (ty : Ty) : Expr := .read (slotOfLast x) ty
+def ofKeeper : Slot := .member (n 2) (ofLast "keeper" keeperT) ⟨class_ 11, id "any"⟩
+/-- The slot gets an object with a destructor, and then `v`. -/
+def twice (s : Slot) (ty : Ty) (first v : Expr) : List Stmt :=
+  [first, v].map fun e => .assign (n 0) (.mk s ty []) (.mk e .same ty)
 def q : Program where
   names := p.names
   files := [{
@@ -115,7 +145,11 @@ def q : Program where
           func "rests" [] [do_ (wait 1 "a")],
           func "a" [] [] int,
           func "grown" [("items", .array (.struct_ (class_ 9) []))]
-            [do_ (.method (n 1) (var 2 0 "items" (.array (.struct_ (class_ 9) []))) ⟨n 3, id "resize"⟩ [as_ (lit 4 1)] int)]] },
+            [do_ (.method (n 1) (var 2 0 "items" (.array (.struct_ (class_ 9) []))) ⟨n 3, id "resize"⟩ [as_ (lit 4 1)] int)],
+          func "opens" [] (twice (slotOfLast "any") .variant (new 5 10 "Last") (lit 8 1)),
+          func "empties" [] (twice (slotOfLast "rows") bareArray (.array (n 4) [.mk (new 5 10 "Last") .same .variant] bareArray) (.array (n 8) [] bareArray)),
+          func "lifts" [] (twice (slotOfLast "one") (.option lastT) (new 5 10 "Last") (.lit (n 8) .none (.option lastT))),
+          func "gives" [] (twice ofKeeper .variant (new 5 10 "Last") (lit 8 2))] },
       inner 1 "Item" rc,
       inner 2 "Holder" rc [] [method "_init" [("xs", ints)] [print 0 [var 3 0 "xs" ints]]],
       inner 3 "Base" rc [] [method "_notification" [("what", int)] [print 0 [.lit (n 3) (.string "base ") (.builtin .string), var 4 0 "what" int]]],
@@ -126,7 +160,11 @@ def q : Program where
         method "loses" [] [says 0 "s", .ret (n 6) (some (as_ (onSelf 5 7 "hp" int)))] int],
       inner 6 "Elite" (.script (class_ 5)),
       inner 7 "Dying" rc [field "keeper" refs] [method "_notification" [("what", int)] [says 0 "dies",
-        do_ (.method (n 10) (onSelf 7 11 "keeper" refs) ⟨n 13, id "append"⟩ [as_ (.self (n 14) (typeOf 7))] .void)]]]
+        do_ (.method (n 10) (onSelf 7 11 "keeper" refs) ⟨n 13, id "append"⟩ [as_ (.self (n 14) (typeOf 7))] .void)]],
+      { inner 10 "Last" rc [] [method "_notification" [("what", int)]
+          [print 0 [ofLast "any" .variant, ofLast "rows" bareArray, ofLast "one" (.option lastT), .read ofKeeper .variant]]] with
+        statics := [field "any" .variant, field "rows" bareArray, field "one" (.option lastT), field "keeper" keeperT (some (as_ (new 0 11 "Keeper")))] },
+      inner 11 "Keeper" rc [field "any" .variant]]
     structs := [{ head := { loc := n 0, name := id "Struct" }, id := class_ 9, key := "script.A.Struct", outer := cls
                   fields := [field "first" int (some (as_ (said 0)))] }] }]
 
@@ -229,6 +267,23 @@ def nothing_ : Setting := setting (holding [])
 #guard nothing_.gives [call "kept"]
   ["made 0: script.A.Dying", "dies", "HoldRefused at _notification:10", "dies", "HoldRefused at _notification:10", "gone 0", "."]
 
+/-! ## A slot that is read while its old value goes (§4.1.2.4a) -/
+
+/-- What is seen of the calls: the destructor runs twice, and each time shows the four slots of `Last`. -/
+def last (lines : List String) (end_ : String := ".") : List String :=
+  ["made 0: script.A.Keeper", "made 1: script.A.Last"] ++ lines ++ ["gone 1", end_]
+def slot := "? a slot"
+def reads (v : Value) (change : Reach → Reach := fun r => r) : Act := .at_ slot (.says (.value v) change)
+-- The text leaves open what the read gives: here the new value, or what an implementation has there for the time.
+#guard nothing_.gives [call "opens"] (last [slot, "1[]None<null>", slot, "1[]None<null>"])
+#guard nothing_.gives [call "opens", reads (.variant (.int 7)), reads (.variant .unit)] (last [slot, "7[]None<null>", slot, "<null>[]None<null>"])
+#guard nothing_.gives [call "gives", reads (.variant (.int 7))] (last [slot, "<null>[]None7", slot, "<null>[]None2"])
+/-- The outside makes an array for its answer, which is out of its reach behind that. -/
+def another (ty : Ty) (xs : List Value) (r : Reach) : Reach := { r with boxes := r.boxes ++ [some { items := .array xs.toArray, ty }] }
+#guard nothing_.gives [call "empties", reads (.handle 0) (another bareArray [.int 5])] (last [slot, "<null>[5]None<null>", slot, "<null>[]None<null>"] ". -")
+-- The clause is about arrays, dictionaries and `Variant` alone: this read has its value.
+#guard nothing_.gives [call "lifts"] (last ["<null>[]None<null>", "<null>[]None<null>"])
+
 /-! ## An object that is freed, or gets another script -/
 
 def unit : Setting := setting (holding [aUnit])
@@ -268,6 +323,8 @@ def at1023 (s : Setting) : Setting := { s with world := { s.world with depth := 
 -- A wait gives its layer back, and needs one when it goes on. Within the 1024th it has none, and that is an error of its own.
 #guard ((at1023 nothing_).shows [call "rests", call "deep", .at_ "d" (wakes 0)]).drop 3 == [". fault", "."]
 #guard (at1023 nothing_).gives [call "rests", call "deep", wakes 0] ["! a()", "d", ".", "."]
+-- §4.1.3.2a: with room left, a wait can go on in the middle of another entry.
+#guard nothing_.gives [call "rests", call "deep", .at_ "d" (wakes 0)] ["! a()", "d", ".", "."]
 
 /-! ## What is not stated -/
 
@@ -286,6 +343,14 @@ def lawful (s : Setting) (acts : List Act) : Bool := s.legal (s.course acts)
   (ranked, [call "ranked" [h 0, o 0], .at_ "get 0.process_priority" free]),
   -- A script of another class of the engine, on an object that is gone, and one whose `_init` asks for something.
   (coloured, [.enter (.script (o 0 true) (some (class_ 5)))]), (unit, [free, script none]), (coloured, [.enter (.script (o 0 true) (some (class_ 2)))]),
+  -- §4.1.3.2a: what was called last on the stack comes back first.
+  (nothing_, [call "deep", .at_ "d" (call "deep"), .at_ "d" .oldest]),
+  -- §5.1.2.2b2: an object of a class of the program is made by its `new` and not by writing.
+  (nothing_, [.enter (.step none (.call "deep" [])) fun r => { r with objects := r.objects ++ [some { cls := "script.A.Item", counted := true }] }]),
+  -- §4.1.2.4a: a value of another type or out of reach for a slot, and to do anything else before that answer.
+  (nothing_, [call "opens", reads (.int 7)]), (nothing_, [call "opens", reads (.variant (.handle 5))]),
+  (nothing_, [call "empties", reads (.handle 0) (another floats [.float 0])]),
+  (nothing_, [call "opens", .at_ slot (call "deep")]), (numbers, [call "opens", .at_ slot (.done (writes [.int 7]))]),
   -- To answer what nobody asked, and to say how it lets go.
   (nothing_, [call "deep", .at_ "d" (wakes 0)]), (numbers, [.enter (.release [h 0])]),
   -- The class of an object, and whether it is there, change by an entry and not by writing.

@@ -67,6 +67,9 @@ inductive Ask where
   | wait (func : Member) (args : List Value)
   /-- §4.3.1.4 Which of the entries of a dictionary that are left goes next, by its place among them. -/
   | next (left : Nat)
+  /-- §4.1.2.4a What a read of a slot of the type `t` gives while the old value of this slot goes. The text leaves it open. It is a value of
+  the type, and not the old one, which nobody holds any more. `done`: the new value, which is in the slot. -/
+  | slot (t : Types.Ty)
   /-- §4.1.2.2 To go on. It is told of a line, an error, an object that was made or is gone, or a property that is read or was written, and
   code of others can run by it: one that hears of the line, a destructor, an accessor. -/
   | tells (o : Obs)

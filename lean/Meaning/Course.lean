@@ -271,6 +271,14 @@ def Program.legal (p : Program) (start : Reach) (h : List Move) (seen : List See
   handed h seen && match stack.head? with
   -- §4.3.1.4: where a dictionary goes, the host decides which entry is next, and does nothing else.
   | some (n, .next left) => m.reach == reachNow start seen && match m.what with | .answer k (.nth i) => k == n && i < left | _ => false
+  -- §4.1.2.4a: nor where a slot is read. It can only make a container of its own for the answer. The old value is in nobody's reach.
+  | some (n, .slot t) =>
+    let now := reachNow start seen
+    p.reaches now m.reach && now.holds == m.reach.holds && now.objects == m.reach.objects && now.boxes.isPrefixOf m.reach.boxes
+      && match m.what with
+        | .answer k .done => k == n
+        | .answer k (.value v) => k == n && m.reach.has v && p.fits m.reach 100 t v
+        | _ => false
   | top => p.reaches (reachNow start seen) m.reach && match m.what with
     | .enter e => p.enters m.reach (stack.map (·.2)) e
     | .answer n .done => top.any (·.1 == n)
@@ -304,6 +312,7 @@ structure Session where
 def Names.ask (ns : Names) : Ask → Names × Ask
   | .wait f args => (ns, .wait f (args.map ns.out))
   | .next left => (ns, .next left)
+  | .slot t => (ns, .slot t)
   | .tells o => let (ns, o) := ns.tell o; (ns, .tells o)
 
 /-- §4.1.3.1 A run goes as far as it can. Then control is outside, unless the run was cut. -/
