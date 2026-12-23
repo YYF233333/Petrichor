@@ -235,7 +235,13 @@ name = "engine_txt"
 path = "Meaning/engine.txt"
 text = true
 
+[[input_file]]
+name = "item_pet"
+path = "../tests/cases/lib/item.pet"
+text = true
+
+# `needs` has every file that `include_str` takes in: Lake does not see those by itself.
 [[lean_lib]]
 name = "Meaning"
-needs = ["rules_txt", "engine_txt"]
+needs = ["rules_txt", "engine_txt", "item_pet"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]

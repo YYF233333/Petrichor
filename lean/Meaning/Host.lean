@@ -152,7 +152,9 @@ def slot (t : Tables) (d : Drive) (s : CoreK.Storage) (key : List Value) : Excep
       let some n := World.object? v | throw "a member of no object"
       return w.slot n (c, x)
     | _, _ => match variable? "static." name, key with
-      | some key, [] => return ((w.statics.lookup key).join).orElse fun _ => t.consts.lookup key
+      -- §3.6.3.1: the loader has a constant that nothing in the program writes. The slot of another one is empty at first.
+      | some key, [] =>
+        return ((w.statics.lookup key).join).orElse fun _ => if s.access == .read then t.consts.lookup key else none
       | _, _ => throw s!"storage {name}"
 
 /-- What an operation wrote. The hold on the new value came with it, and that on the old one is the frame's now. -/
@@ -213,6 +215,37 @@ def accessor (name : String) : Option (String × Bool) :=
     if name == s!"engine.call.{c}.get_{x}" || name == s!"engine.call.{c}.is_{x}" then some (x, false)
     else if name == s!"engine.call.{c}.set_{x}" then some (x, true) else none
 
+/-- §2.2.3a7 What `value.default` gives, with its holds, or that a field's own first value ended in an error. The first values
+of a struct's fields are entries, which its `impl` rows name. -/
+def byDefault (enter : World → String → List Value → Except String (World × Option (List Value))) (t : Ty) (w : World) :
+    Except String (World × Option Value) :=
+  match t with
+  | .struct_ d _ => do
+    let some name := (p.sigma.typeDecls[d.path.toNat]?).map CoreK.TypeDecl.name | throw "no such struct"
+    let some fields := (structs p).lookup name | throw "no such struct"
+    let mut w := w
+    let mut made : List Value := []
+    for (x, _) in fields do
+      let some i := p.sigma.impls.find? fun i => i.owner == name && i.key == s!"default.{x}" | throw s!"{name}.{x} has no default"
+      match ← enter w i.entry [.ctx .sync 0] with
+      | (now, some [v]) => w := now; made := made ++ [v]
+      | (now, none) => return (made.reverse.foldl World.letGo now, none)
+      | _ => throw s!"the default of {name}.{x}"
+    return (w, some (.product made))
+  | t =>
+    let E : Env := { program := { files := [], names := [] }, enter := fun _ => later "a default" }
+    let start : State := { world := w, frame := { place := fun _ => .none } }
+    match (statement do let v ← E.default (.node 0) t; (v.forM fun v => onWorld (·.hold v)); return v).run start with
+    | (.ok (some v), s) => return (s.world, some v)
+    | _ => throw "a type without a default"
+
+/-- §4.4.1 What the host computes of the listed primitives. The others the machine does by itself. -/
+def primitive (q : CoreK.PrimDecl) (args : List Value) : Except String (Option Value) :=
+  if q.name == "enum.int" || (CoreK.Fn.byName q.name).isSome then return none else
+  match q.name, args with
+  | "powFloat", [.float a, .float b] => return some (.float (Float.ofBits a ^ Float.ofBits b).toBits)
+  | name, _ => throw s!"primitive {name}"
+
 /-- §8.2.2 What a request of Σ⑤ does and gives. An operand that the row takes comes with its hold, and a result
 leaves with one. -/
 def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String → List Value → Except String (World × Option (List Value)))
@@ -240,6 +273,12 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
     let some id := r.targs[0]? | throw "value.text without a type"
     give w [.text .string (w.shown (shape p 64 id) v)]
   | "value.freeze", [v] => held (w.freeze v)
+  | "value.default", _ => match ← byDefault p enter (← targ 0) w with
+    | (w, some v) => give w [v]
+    | (w, none) => return .fault w
+  -- §4.3.1.3: from `self` to a value that is held.
+  | "object.hold", [v] =>
+    if ((World.object? v).bind (w.objects[·]?)).any (·.alive) then held (w, v) else throw "object.hold: an object that is gone"
   | "value.deep_copy", [v] => held (w.deepCopy v)
   | "text.concat", [.text _ s, .text _ t] => give w [.text .string (s ++ t)]
   | "text.name", [.text _ s] => give w [.text .name s]
@@ -327,6 +366,28 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
   | "dict.values", [v] =>
     let some es := w.dict? v | throw "dict.values: no dictionary"
     held (w.newBox (.array (es.map (·.2))))
+  -- §4.4.4.1b §4.4.4.2c: a bare dictionary, which the host looks up itself.
+  | "dict.raw.get", [v, k] =>
+    let some es := w.dict? v | throw "dict.raw.get: no dictionary"
+    match (w.entry? es (bare k)).bind (es[·]?) with
+    | some (_, x) =>
+      let (w, x) := w.handOut (.variant x)
+      held (w, some_ x)
+    | none => give w [none_]
+  | "dict.raw.has", [v, k] =>
+    let some es := w.dict? v | throw "dict.raw.has: no dictionary"
+    give w [.bool (w.entry? es (bare k)).isSome]
+  | "dict.raw.set", [v, k, x] =>
+    if w.readOnly v then fails "ReadOnly" else
+    let (w, old) := w.put v (bare k) (bare x)
+    -- `put` holds what it stores, so the two holds that came go.
+    give (((w.letAllGo old).letGo x).letGo k) []
+  | "dict.raw.erase", [v, k] =>
+    if w.readOnly v then fails "ReadOnly" else
+    let some es := w.dict? v | throw "dict.raw.erase: no dictionary"
+    match (w.entry? es (bare k)).bind fun j => es[j]?.map (j, ·) with
+    | some (j, l, x) => give ((w.setDict v (es.eraseIdxIfInBounds j)).letAllGo [l, x]) [.bool true]
+    | none => give w [.bool false]
   | "rt.ensure_class", [_, c] =>
     let (w, ok) ← setUp p enter loc (bases p (described c)) w
     if ok then give w [] else return .fault w
@@ -340,7 +401,13 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
       return .fault ((w.say (.fault "RequiredMissing" loc)).letGo v)
     give w [v]
   | name, args =>
-    if name.startsWith "engine.new." then
+    -- §4.5.1d. The other methods of packed arrays differ from the language's in what they make of an index below 0.
+    if packedNames.any fun (b, _) => name == s!"{b}.duplicate" then match args with
+      | [v] =>
+        let some xs := w.array? v | throw s!"{name}: no array"
+        held (w.newBox (.array xs) ((w.box? v).bind (·.packed)))
+      | _ => throw name
+    else if name.startsWith "engine.new." then
       let c := (name.drop 11).toString
       held (w.newObject c ((engineChain engineClasses.length c).contains "RefCounted") [])
     else match accessor name, args with
@@ -375,7 +442,9 @@ def library (w : World) (loc : CoreK.Loc) (name : String) (types : List Ty) (arg
     | (.error (.later what), _) => throw what
   let default (t : Ty) : M (Option Value) :=
     ({ program := { files := [], names := [] }, enter := fun _ => later "a default of a struct" } : Env).default (.node 0) t
-  let from_ (s t : Ty) (v : Value) : Value := convert s t (seenAs s v)
+  -- §3.5.2.2a §3.5.2.2b: the items of a bare container come as `Variant` and are looked at one by one.
+  let from_ (s t : Ty) : Option (Value → Value) :=
+    if s == .variant && t != .variant then none else some fun v => convert s t (seenAs s v)
   let array (item : Ty) (method : String) (arg : List Ty) (f : Option (Value → Value)) (args : List Value) : Except String Given :=
     match args with
     | box :: rest => run (Call.array { loc := .node 0, box, item, default := default item } method arg f rest)
@@ -385,9 +454,10 @@ def library (w : World) (loc : CoreK.Loc) (name : String) (types : List Ty) (arg
     match args with
     | box :: rest => run (Call.dict { loc := .node 0, box, item := v, default := default v } k method arg f rest)
     | [] => throw name
+  let pairs (j k u v : Ty) : Option ((Value → Value) × (Value → Value)) := do return (← from_ j k, ← from_ u v)
   match name.splitOn ".", types with
-  | ["array", "append_array"], [x, s] => array x "append_array" [.array s] (some (from_ s x)) args
-  | ["array", "assign"], [x, s] => array x "assign" [.array s] (some (from_ s x)) args
+  | ["array", "append_array"], [x, s] => array x "append_array" [.array s] (from_ s x) args
+  | ["array", "assign"], [x, s] => array x "assign" [.array s] (from_ s x) args
   | ["array", "concat"], [x] => match args with
     | [a, b] => run (operate (.node 0) .add (.array x) (.array x) a b)
     | _ => throw name
@@ -396,7 +466,8 @@ def library (w : World) (loc : CoreK.Loc) (name : String) (types : List Ty) (arg
       let some xs := w.array? a | throw name
       match World.place i xs.size with
       | some j => run (do keep (← out x (xs[j]?.getD .unit)))
-      | none => run (fault "IndexOutOfRange" (.node 0))
+      -- §4.5.1a: `front` and `back` are errors where there is nothing. The cases name the kind.
+      | none => run (fault (if xs.isEmpty then "EmptyContainer" else "IndexOutOfRange") (.node 0))
     | _ => throw name
   | ["array", "pop"], [x] => match args with
     | [a, .int i] =>
@@ -427,8 +498,8 @@ def library (w : World) (loc : CoreK.Loc) (name : String) (types : List Ty) (arg
       | none => run (fault "KeyMissing" (.node 0))
     | _ => throw name
   | ["dict", "get_or_put"], [k, v] => dict k v "get_or_add" [k, v] none args
-  | ["dict", "merge"], [k, v, j, u] => dict k v "merge" [.dict j u] (some (from_ j k, from_ u v)) args
-  | ["dict", "assign"], [k, v, j, u] => dict k v "assign" [.dict j u] (some (from_ j k, from_ u v)) args
+  | ["dict", "merge"], [k, v, j, u] => dict k v "merge" [.dict j u] (pairs j k u v) args
+  | ["dict", "assign"], [k, v, j, u] => dict k v "assign" [.dict j u] (pairs j k u v) args
   | ["dict", m], k :: v :: rest => dict k v m rest none args
   | _, _ => throw s!"contract {name}"
 
@@ -494,20 +565,23 @@ def target (w : World) (k : CoreK.Contract) (args : List Value) : Option Nat :=
     let impl ← (bases p o.cls).findSome? fun c => p.sigma.impls.find? fun i => i.owner == c && i.key == k.name
     entry impl.entry
 
-/-- A call of a contract that the machine leaves open. -/
-def open_ (d : Drive) (loc : CoreK.Loc) (k : CoreK.Contract) (targs : List TyId) (args : List EV) : Except String Drive := do
+/-- A call of a contract that the machine leaves open. `inputs` and `outputs` are its types at this call: an `X` that is `int`
+holds nothing. -/
+def open_ (d : Drive) (loc : CoreK.Loc) (k : CoreK.Contract) (targs inputs outputs : List TyId) (args : List EV) : Except String Drive := do
   let st := d.run.top
   match target p d.world k (args.map (·.v)) with
   | some f => return { d with run := { d.run with top := { st with ctl := .exec (.direct (.ofNat f)) args } } }
   | none =>
-    let owned := p.sigma.ownPos k.inputs
+    let owned := p.sigma.ownPos inputs.toArray
     let some rest := CoreE.takeAt st.held args owned.toList | throw s!"{k.name}: a holding is missing"
     let takes := owned.toList.filterMap fun i => (args[i.toNat]?).map (·.v)
     let types ← targs.mapM (ty p)
     let operands := (args.map (·.v)).filter fun | .ctx .. | .type _ => false | _ => true
     match ← library d.world loc k.name types operands takes with
     | .values w _ vs =>
-      let (st, evs) := CoreE.acquireAll { st with held := rest } { tag := "ok", payload := k.outputs } (p.sigma.ownPos k.outputs) vs
+      -- What the language leaves open of a result (`unstated`) is none where the contract has none.
+      let vs := if outputs.isEmpty then [] else vs
+      let (st, evs) := CoreE.acquireAll { st with held := rest } { tag := "ok", payload := outputs.toArray } (p.sigma.ownPos outputs.toArray) vs
       return { d with world := w, run := { d.run with top := { st with ctl := .ret evs } } }
     | .fault w =>
       let e := p.entry d.run.entry
@@ -520,11 +594,11 @@ def step (t : Tables) (enter : Nat → World → String → List Value → Excep
   match d.run.top.ctl with
   | .exec (.via c) args =>
     let some k := p.sigma.contracts[c.toNat]? | throw "no such contract"
-    open_ p d trail.now k [] args
+    open_ p d trail.now k [] k.inputs.toList k.outputs.toList args
   | .exec (.inst i) args =>
     let some inst := p.sigma.insts[i.toNat]? | throw "no such instance"
     let some k := p.sigma.contractOf inst.name | throw s!"no contract {inst.name}"
-    open_ p d trail.now k inst.targs.toList args
+    open_ p d trail.now k inst.targs.toList inst.inputs.toList inst.outputs.toList args
   | _ =>
     let d ← supply p t d
     let st := d.run.top
@@ -539,6 +613,14 @@ def step (t : Tables) (enter : Nat → World → String → List Value → Excep
             pure (w, .reply reply [.fault w.log.size] st.store)
         | none => throw "a wait"
     let run := CoreE.stepP p d.run input
+    -- `CoreK.hostVal` only stands for what the host computes.
+    let run ← match st.ctl, run.top.ctl with
+      | .exec (.row q) args, .ret _ => do
+        let some q := p.sigma.prims[q.toNat]? | throw "no such primitive"
+        pure (match ← primitive q (args.map (·.v)) with
+          | some v => { run with top := { run.top with ctl := .ret [{ v }] } }
+          | none => run)
+      | _, _ => pure run
     let trails := match compare run.calls.length d.run.calls.length with
       | .gt => {} :: d.trails
       | .lt => d.trails.tail

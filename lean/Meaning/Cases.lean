@@ -137,7 +137,8 @@ inductive Shown where
 
 mutual
 
-/-- `drops`: an `Item` that goes says so, with its name as it was then. Nothing changes it after that (`Meaning.alive`). -/
+/-- `drops`: an `Item` that goes says so, with its name as it was then. Nothing changes it after that: a statement holds every
+object that it reaches (`Slot.locate`), so none is written that is gone. -/
 def shown (drops : Bool) (w : World) : Obs → List Shown
   | .line s => (s.splitOn "\n").map .line
   | .fault kind loc => [.fault kind loc]
@@ -301,6 +302,11 @@ def judge (h : Handed) (text : String) : Verdict :=
   let marked := drops matches .ok true
   -- What the engine calls by itself can print, and the tree does not have it.
   let called := (report.outside.map (·.why)).find? (·.startsWith "the engine calls")
+  -- What an object of such a class has and who holds it, nothing here says.
+  let beyond := h.program.classes.findSome? fun c =>
+    (h.program.native (.script c.id)).filter fun n => (engineClasses.lookup n).isNone
+  let unknown := (called.map fun why => s!"{why}, and the tree leaves it out").orElse fun _ =>
+    beyond.map fun n => s!"a class extends {n}"
   let v : Verdict := { name := h.name, standing := stands, marked, items := report.items, compared := report.compared }
   match h.files.head?, stands with
   | none, _ => { v with standing := .unread "no file" }
@@ -319,12 +325,13 @@ def judge (h : Handed) (text : String) : Verdict :=
       | none => reprStr loc
     { v with outcomes := (cases text).map fun c =>
       { case_ := c
-        tree := if c.steps.all (·.seen.isEmpty) then none else some (match called with
-          | some why => .notRun s!"{why}, and the tree leaves it out"
+        tree := if c.steps.all (·.seen.isEmpty) then none else some (match unknown with
+          | some why => .notRun why
           | none => c.run h.program marked at_ quote)
-        core := match c.hosts h.program with
-          | .error why => .notRun why
-          | .ok steps => Compare.Handed.compare h steps } }
+        core := match beyond, c.hosts h.program with
+          | some n, _ => .notRun s!"a class extends {n}"
+          | none, .error why => .notRun why
+          | none, .ok steps => Compare.Handed.compare h steps } }
 
 /-- What is counted of the runs of one kind. A run of a program that is not accepted has names of its own. -/
 structure Row where

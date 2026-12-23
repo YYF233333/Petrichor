@@ -189,6 +189,31 @@ def whole_ : Handed :=
       if i == 1 then { x with outside := [⟨.node last, ⟨1, 0⟩, "the engine calls it"⟩] } else x } }
 #guard inPart whole_ (shows ["end", "drop a"]) && (count whole_ (shows ["end", "drop a"])).cases.notRun == 1
 
+/-! ### Known differences
+
+Where the runner is known to print what the text does not say. Each has its clause. -/
+
+/-- §4.1.3.2a The 1025th call is an error, and calls that the engine makes back into the script count. An item that goes in the
+1024th layer is gone, but its `_notification` would be one more call, so there is no line. The runner prints one. The
+text does not say where the error of such a call stands.
+
+    func f() -> void:
+        var a := Item.new("a")
+        f()
+
+In the last layer `_init` is the call too many, so the item that goes there has no name yet. -/
+def deepest : Handed :=
+  let k := { claims ["a"] with call := fun s l => (.static l .bare ⟨⟨0, 0⟩, id s⟩, .void) }
+  let files := [source [func "f" [] (ty "void") [let_ "a" "a", act (Refused.call "f")]], source itemFile]
+  { name := "t", program := mirror k files
+    files := files.zipIdx.map fun (s, i) =>
+      HandedFile.make (if i == 0 then "t.pet" else "lib/item.pet") s [] (.missing "a check") (if i == 0 then none else some Cases.itemDrop) }
+#guard match deepest.program.step deepest.program.start none (.call "f" []) with
+  | .ok (w, _) => match Cases.shownAll true w w.log.toList with
+    | .fault "CallDepth" _ :: .line "drop " :: rest => rest.length == 1023 && rest.all (· matches .line "drop a")
+    | _ => false
+  | .error _ => false
+
 /-! ### The file of `Item`, and the mark in what is handed over -/
 
 -- What the runner stands for is what the file says.

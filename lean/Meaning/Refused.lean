@@ -17,7 +17,8 @@ open Meaning.Trial (B node)
 def spelling : List String :=
   Trial.names ++ ["a", "b", "x", "n", "count", "pow", "hash", "d", "String", "Dictionary", "S", "Hidden", "Other", "Sprite2D",
     "Timer", "Resource2", "reference", "wait_time", "f", "g", "self", "_init", "Base", "Sub", "Inner", "late", "reflect",
-    "float", "Account", "T", "Gradient", "Variant", "abs2", "name", "_notification", "what"]
+    "float", "Account", "T", "Gradient", "Variant", "abs2", "name", "_notification", "what", "D",
+    "E", "U", "make", "hp", "tool", "sig", "c", "Node2D", "PackedInt32Array"]
 def id (s : String) : Types.NameId := .ofNat (spelling.idxOf s)
 def text (n : Types.NameId) : String := spelling[n.toNat]?.getD "?"
 

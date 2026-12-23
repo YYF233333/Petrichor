@@ -208,17 +208,11 @@ inductive Inner where
   | field (place : Nat)
   | index (loc : At) (index : Int64)
 
-/-- §4.2.2.1 Whoever reaches an object holds it, so none is reached that is gone. Its variables stay as they were when the last
-hold went, which the runner of the cases relies on. -/
-def alive (object : Nat) : M Unit := do
-  unless ((← world).objects[object]?).any (·.alive) do later "an object that is gone"
-
 /-- §4.3.2.2c §4.3.2.2d The value in the slot, and the slot with the place that was read, to which a compound
 assignment writes. `raw`: only to go on into it, so that nothing is copied out (§4.4.4.2c). -/
 def Env.fetch (E : Env) (loc : At) (t : Ty) (raw : Bool) : Root → M (Root × Value)
   | .local x => return (.local x, ← readLocal x)
   | .member n key => do
-    alive n
     let some v := (← world).slot n key | fault "SlotEmpty" loc
     return (.member n key, v)
   | .static of key => do
@@ -246,9 +240,7 @@ def Env.fetch (E : Env) (loc : At) (t : Ty) (raw : Bool) : Root → M (Root × V
 /-- §4.3.1.2b §4.1.2.1 The new value is in the slot before the old one goes, at once. -/
 def Env.store (E : Env) (loc : At) (v : Value) : Root → M Unit
   | .local x => writeLocal x v
-  | .member n key => do
-    alive n
-    onWorld (·.setSlot n key v)
+  | .member n key => onWorld (·.setSlot n key v)
   | .static of key => do
     E.setup loc of
     onWorld (·.setStatic key v)

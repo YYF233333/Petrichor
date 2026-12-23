@@ -1,0 +1,262 @@
+/-
+What the host of Core-E gives, by programs of a few lines. The rows are those of
+src/ops/library.e, and each result is worked out by hand from the clause that stands beside it.
+-/
+import Meaning.Counted
+
+namespace Meaning.Hosted
+
+/-! ## Core-E by hand -/
+
+/-- The rows that most of the programs need, and the ends of what they hold. -/
+def rows : String := "
+type Object = class
+type RefCounted = class extends Object
+type script.A = class extends RefCounted bound
+type script.Item = class extends RefCounted bound
+storage array.writable[int](Array[int]): bool ro shared
+storage rt.depth(): int ro
+request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
+request rt.fail.ReadOnly(Site) fails ReadOnly { failed(Fault) fault }
+request array.new[int](Type[int]) { done(Array[int]) }
+request array.push[int](Array[int], int) borrow [0] pre @array.writable[int](#0) else ReadOnly { done() }
+request value.text[Array[int]](Array[int]) borrow [0] yields { done(String) failed(Fault) fault }
+request value.text[int](int) yields { done(String) failed(Fault) fault }
+request value.text[bool](bool) yields { done(String) failed(Fault) fault }
+request value.text[float](float) yields { done(String) failed(Fault) fault }
+request value.drop[Array[int]](Array[int]) take [0] yields releases { done() }
+request value.drop[Array[X]](Array[X]) take [0] yields releases { done() }
+request value.drop[String](String) take [0] yields releases { done() }
+request value.drop[script.A](script.A) take [0] yields releases { done() }
+request value.drop[script.Item](script.Item) take [0] yields releases { done() }
+request object.new[script.Item](Type[script.Item]) yields { made(script.Item) failed(Fault) fault }
+request rt.print(String) borrow [0] yields { done() }
+call direct pre depthOk(@rt.depth()) else CallDepth
+"
+
+/-- `rows` without the lines that `more` has itself, `more`, and a function `go` with the steps `body`. -/
+def text (more body : String) (entries := "") : String :=
+  Compare.link [rows, more, "contract script.A.func.go(Ctx) -> () delta 1 { ok fault stop }"]
+    ++ "\nscript.A.func.go(ctx: Ctx) -> () {\n seq(scope s_0 {\n" ++ body ++ "\nvalues() }, return())\n}\n" ++ entries
+
+/-- What a run of `go` shows. Nothing is held after it. -/
+def shows (more body : String) (entries := "") : Except String (List String) := do
+  let p ← CoreE.parse (text more body entries)
+  -- `checkE` does not read these rows yet.
+  if ["\ninst ", "\nimpl "].all fun row => (more.splitOn row).length == 1 then CoreE.checkE p
+  let w ← Host.call p "script.A.func.go" [] { structs := Host.structs p }
+  unless Trial.free w do throw "something is still held"
+  return Obs.showsAll w.log.toList
+
+def gives (r : Except String (List String)) (lines : List String) : Bool := match r with | .ok ls => ls == lines | .error _ => false
+def stops (r : Except String (List String)) (why : String) : Bool := match r with | .error e => (e.splitOn why).length > 1 | .ok _ => false
+
+def let_ (x what : String) : String := s!"let ({x}) = {what} in\n"
+def ask (row args : String) : String := s!"op[ask {row}]({args}) @go#func_1"
+def do_ (what : String) : String := let_ "" what
+def print (type x : String) : String := do_ (ask "rt.print" (ask s!"value.text[{type}]" x))
+/-- An `Array[int]` with these items. -/
+def ints (x : String) (items : List Int) : String :=
+  let_ x (ask "array.new[int]" "op[type int]() @go#func_1") ++ String.join (items.map fun i => do_ (ask "array.push[int]" s!"{x}, {i}"))
+def say (s : String) : String := do_ (ask "rt.print" s!"\"{s}\"")
+def call (name args : String) : String := s!"op[direct {name}](ctx, op[type int]() @go#func_1, {args}) @go#func_1"
+def failed (kind : String) (piece := "go") (node := 1) : String :=
+  s!"! {kind} at CoreK.Loc.code {reprStr piece} (some (CoreK.Role.func)) (CoreK.Spot.node {node})"
+
+/-! ## Contracts of the library, at the types of the call -/
+
+def fill := "contract array.fill[X](Ctx, Type[X], &Array[X], X) -> () delta 0 { ok fault stop }
+inst array.fill[int](Ctx, Type[int], &Array[int], int) -> ()"
+def item := "contract array.item[X](Ctx, Type[X], &Array[X], int) -> (X) delta 0 { ok fault stop }
+inst array.item[int](Ctx, Type[int], &Array[int], int) -> (int)"
+def extreme := "contract array.extreme[X: Ord](Ctx, Type[X], &Array[X], bool) -> (X) delta 0 { ok fault stop }
+inst array.extreme[int](Ctx, Type[int], &Array[int], bool) -> (int)"
+
+-- §4.5.1e: every place gets the value. An `int` is held by nobody.
+#guard gives (shows fill (ints "a" [3, 1, 2] ++ do_ (call "array.fill[int]" "a, 5") ++ print "Array[int]" "a")) ["[5, 5, 5]"]
+-- §3.5.2.2a §4.5.1a: the first item, and the least one.
+#guard gives (shows item (ints "a" [3, 1, 2] ++ let_ "x" (call "array.item[int]" "a, 0") ++ print "int" "x")) ["3"]
+#guard gives (shows extreme (ints "a" [3, 1, 2] ++ let_ "x" (call "array.extreme[int]" "a, false") ++ print "int" "x")) ["1"]
+-- §4.5.1a: an error where there is nothing. The kind is the one of ch4/containers.pet:100 and ch4/tables-containers.pet:17.
+#guard gives (shows item (ints "a" [] ++ let_ "x" (call "array.item[int]" "a, 0") ++ print "int" "x")) [failed "EmptyContainer"]
+#guard gives (shows item (ints "a" [] ++ let_ "x" (call "array.item[int]" "a, -1") ++ print "int" "x")) [failed "EmptyContainer"]
+
+
+def bareRows := "
+storage array.writable[Variant](Array[Variant]): bool ro shared
+request array.new[Variant](Type[Variant]) { done(Array[Variant]) }
+request array.push[Variant](Array[Variant], Variant) take [1] borrow [0] pre @array.writable[Variant](#0) else ReadOnly { done() }
+request variant.of[String](String) take [0] { done(Variant) failed(Fault) fault }
+request variant.of[int](int) { done(Variant) failed(Fault) fault }
+request variant.of[script.Item](script.Item) take [0] { done(Variant) failed(Fault) fault }
+request value.copy[String](String) borrow [0] { done(String) }
+request value.drop[Array[Variant]](Array[Variant]) take [0] yields releases { done() }
+request value.drop[Array[S]](Array[S]) take [0] yields releases { done() }
+request value.drop[Variant](Variant) take [0] yields releases { done() }"
+def append := bareRows ++ "
+contract array.append_array[X, S](Ctx, Type[X], Type[S], &Array[X], &Array[S]) -> () delta 0 { ok fault stop }
+inst array.append_array[int, Variant](Ctx, Type[int], Type[Variant], &Array[int], &Array[Variant]) -> ()"
+/-- An `Array[Variant]` with one item, which is what the program makes of a bare `Array`. -/
+def bareOf (type item : String) : String :=
+  let_ "b" (ask "array.new[Variant]" "op[type Variant]() @go#func_1")
+    ++ do_ (ask "array.push[Variant]" s!"b, {ask s!"variant.of[{type}]" item}")
+def appended (type item : String) := shows append (ints "a" [1] ++ bareOf type item
+  ++ do_ (call "array.append_array[int, Variant]" "op[type Variant]() @go#func_1, a, b") ++ print "Array[int]" "a")
+-- §3.5.2.2a §6.1.2.2e: each item of a bare array is looked at, and one that is no `int` is an error.
+#guard gives (appended "String" (ask "value.copy[String]" "\"x\"")) [failed "ElementType"]
+#guard gives (appended "int" "4") ["[1, 4]"]
+
+def dictRows := "
+storage dict.writable[int, int](Dictionary[int, int]): bool ro shared
+request dict.new[int, int](Type[int], Type[int]) { done(Dictionary[int, int]) }
+request value.text[Dictionary[int, int]](Dictionary[int, int]) borrow [0] yields { done(String) failed(Fault) fault }
+request value.drop[Dictionary[int, int]](Dictionary[int, int]) take [0] yields releases { done() }
+request value.drop[Dictionary[K, V]](Dictionary[K, V]) take [0] yields releases { done() }
+contract dict.set[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], K, V) -> () delta 0 { ok fault stop }
+inst dict.set[int, int](Ctx, Type[int], Type[int], &Dictionary[int, int], int, int) -> ()"
+def set (k v : Int) := do_ (call "dict.set[int, int]" s!"op[type int]() @go#func_1, d, {k}, {v}")
+-- §4.5.1a: a new key comes last, and one that is there keeps its place.
+#guard gives (shows dictRows (let_ "d" (ask "dict.new[int, int]" "op[type int]() @go#func_1, op[type int]() @go#func_1")
+    ++ set 1 1 ++ set 2 2 ++ set 1 3 ++ print "Dictionary[int, int]" "d")) ["{ 1: 3, 2: 2 }"]
+
+/-! ## Requests and primitives -/
+
+def power (f : String) := let_ "x" s!"op[{f}](0x4004000000000000, 0x4000000000000000) @go#func_1" ++ print "float" "x"
+-- §4.4.1a: 2.5 ** 2.0.
+#guard gives (shows "prim powFloat(float, float) -> float" (power "powFloat")) ["6.25"]
+-- A primitive that nobody computes ends the run, instead of giving some value.
+#guard stops (shows "prim snapFloat(float, float) -> float" (power "snapFloat")) "primitive snapFloat"
+
+def defaults := "
+type script.A.S = (a: int, b: Array[int])
+request value.default[int](Type[int]) yields { done(int) failed(Fault) fault }
+request value.default[Array[int]](Type[Array[int]]) yields { done(Array[int]) failed(Fault) fault }
+request value.default[script.A.S](Type[script.A.S]) yields { done(script.A.S) failed(Fault) fault }
+request value.text[script.A.S](script.A.S) borrow [0] yields { done(String) failed(Fault) fault }
+request value.drop[script.A.S](script.A.S) take [0] yields releases { done() }
+contract script.A.S.default.a(Ctx) -> (int) delta 1 { ok fault stop }
+contract script.A.S.default.b(Ctx) -> (Array[int]) delta 1 { ok fault stop }
+impl script.A.S: default.a = script.A.S.default.a
+impl script.A.S: default.b = script.A.S.default.b"
+def fields (a : String) := s!"script.A.S.default.a(ctx: Ctx) -> (int) \{ {a} }
+
+script.A.S.default.b(ctx: Ctx) -> (Array[int]) \{ seq({ask "rt.print" "\"b\""}, return({ask "array.new[int]" "op[type int]() @go#func_1"})) }
+"
+def byDefault (type : String) := let_ "x" (ask s!"value.default[{type}]" s!"op[type {type}]() @go#func_1") ++ print type "x"
+-- §2.2.3a2 §2.2.3a6
+#guard gives (shows defaults (byDefault "int" ++ byDefault "Array[int]") (fields "return(0)")) ["0", "[]"]
+-- §2.2.3a7 §5.1.2.1: the first values of a struct's fields, in their order. No other one runs behind an error.
+#guard gives (shows defaults (byDefault "script.A.S") (fields s!"seq({ask "rt.print" "\"a\""}, return(7))")) ["a", "b", "S(a = 7, b = [])"]
+def frozen := "request array.freeze[int](Array[int]) borrow [0] { done() }"
+def writes := let_ "z" (ask "array.new[int]" "op[type int]() @go#func_1") ++ do_ (ask "array.freeze[int]" "z") ++ do_ (ask "array.push[int]" "z, 1")
+#guard gives (shows (frozen ++ defaults) (byDefault "script.A.S") (fields (writes ++ "return(1)"))) [failed "ReadOnly"]
+
+def holding := "request object.hold[script.Item](Unowned[script.Item]) yields { done(script.Item) failed(Fault) fault }"
+/-- An item that is made in a block of its own, and what goes out of the block. -/
+def held (out : String) := let_ "h" ("scope s_9 { " ++ let_ "i" (ask "object.new[script.Item]" "op[type script.Item]() @go#func_1")
+  ++ let_ "u" "op[view Unowned[script.Item]](i) @go#func_1" ++ out ++ " }") ++ say "behind"
+-- §4.3.1.3: `self` as a value holds the object. Another object that goes out does not hold it.
+#guard gives (shows holding (held (ask "object.hold[script.Item]" "u"))) ["made 0: script.Item", "behind", "gone 0"]
+#guard gives (shows holding (held (ask "object.new[script.Item]" "op[type script.Item]() @go#func_1")))
+  ["made 0: script.Item", "made 1: script.Item", "gone 0", "behind", "gone 1"]
+
+def rawRows := bareRows ++ "
+request dict.new[int, int](Type[int], Type[int]) { done(Dictionary[int, int]) }
+request dict.freeze[int, int](Dictionary[int, int]) borrow [0] { done() }
+request container.bare[Dictionary[int, int]](Dictionary[int, int]) take [0] { done(Dictionary) failed(Fault) fault }
+request dict.raw.get(Dictionary, Variant) borrow [0, 1] yields { done(Variant?) failed(Fault) fault }
+request dict.raw.set(Dictionary, Variant, Variant) take [1, 2] borrow [0] yields { done() failed(Fault) fault }
+request dict.raw.has(Dictionary, Variant) borrow [0, 1] yields { done(bool) failed(Fault) fault }
+request dict.raw.erase(Dictionary, Variant) borrow [0, 1] yields { done(bool) failed(Fault) fault }
+request value.text[Dictionary](Dictionary) borrow [0] yields { done(String) failed(Fault) fault }
+request value.text[Variant?](Variant?) borrow [0] yields { done(String) failed(Fault) fault }
+request value.drop[Dictionary](Dictionary) take [0] yields releases { done() }
+request value.drop[Dictionary[int, int]](Dictionary[int, int]) take [0] yields releases { done() }
+request value.drop[Variant?](Variant?) take [0] yields releases { done() }"
+def key (n : Int) := ask "variant.of[int]" s!"{n}"
+def raw (freeze : Bool) (body : String) := shows rawRows
+  (let_ "e" (ask "dict.new[int, int]" "op[type int]() @go#func_1, op[type int]() @go#func_1")
+    ++ (if freeze then do_ (ask "dict.freeze[int, int]" "e") else "") ++ let_ "d" (ask "container.bare[Dictionary[int, int]]" "e") ++ body)
+def put (k v : Int) := do_ (ask "dict.raw.set" s!"d, {key k}, {key v}")
+-- §4.4.4.1b §4.5.1a: a bare dictionary is written, read, asked and emptied as the other ones.
+#guard gives (raw false (put 1 5 ++ put 2 6 ++ put 1 7 ++ print "Dictionary" "d" ++ print "Variant?" (ask "dict.raw.get" s!"d, {key 1}")
+    ++ print "Variant?" (ask "dict.raw.get" s!"d, {key 3}") ++ print "bool" (ask "dict.raw.erase" s!"d, {key 1}")
+    ++ print "bool" (ask "dict.raw.erase" s!"d, {key 1}") ++ print "bool" (ask "dict.raw.has" s!"d, {key 2}") ++ print "Dictionary" "d"))
+  ["{ 1: 7, 2: 6 }", "Some(7)", "None", "true", "false", "true", "{ 2: 6 }"]
+-- §4.4.4.2c
+#guard gives (raw true (put 1 5)) [failed "ReadOnly"]
+-- §4.3.1.2b: the dictionary alone holds what was put into it, and lets it go when another value comes.
+def itemIn := do_ (ask "dict.raw.set" s!"d, {key 1}, {ask "variant.of[script.Item]" (ask "object.new[script.Item]" "op[type script.Item]() @go#func_1")}")
+#guard gives (raw false (itemIn ++ say "in" ++ put 1 5 ++ say "out")) ["made 0: script.Item", "in", "gone 0", "out"]
+
+/-! ## An `Item` -/
+
+def itemRows := "
+storage member.script.Item.name(script.Item): String shared empty SlotEmpty
+request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
+request value.default[String](Type[String]) yields { done(String) failed(Fault) fault }
+request value.copy[String](String) borrow [0] { done(String) }
+request object.deliver[script.A](script.A) take [0] yields { done(script.A) failed(Fault) fault }
+request object.new[script.A](Type[script.A]) yields { made(script.A) failed(Fault) fault }
+contract script.A.class.new(Ctx) -> (script.A) delta 0 { ok fault stop }
+contract script.Item.class.new(Ctx, String) -> (script.Item) delta 1 { ok fault stop }"
+def itemNew := "script.Item.class.new(ctx: Ctx, n: String) -> (script.Item) {
+    let (o) = op[ask object.new[script.Item]](op[type script.Item]() @ℓ) @ℓ in
+    let (d) = op[ask value.default[String]](op[type String]() @ℓ) @ℓ in
+    let (unset) = op[swapIn member.script.Item.name](o, d) @ℓ in
+    let (old) = op[swapIn member.script.Item.name](o, n) @ℓ in
+    return(o)
+}
+"
+def newItem := let_ "i" (s!"op[direct script.Item.class.new](ctx, {ask "value.copy[String]" "\"a\""}) @go#func_1")
+/-- `Item.new("a")` and `print("end")`, with the Core-E `body`. -/
+def itemProgram (body : String) : Handed :=
+  let h := Counted.drops [Counted.f [Refused.act (Counted.item "a"), Counted.say "end"] "go"]
+  { h with
+    program := { h.program with files := h.program.files.zipIdx.map fun (f, i) =>
+      if i == 0 then { f with classes := f.classes.map ({ · with key := "script.A" }) } else f }
+    files := h.files.zipIdx.map fun (f, i) => { f with core := .text (if i == 0 then text itemRows body (itemNew ++ Counted.new) else "") } }
+def itemCase := "#> 4.3.1.1b: an item\n#> call go()\n#>   drop a\n#>   end\n"
+-- §4.3.1.1b: the item goes at the end of its statement, on both sides and by the case.
+#guard let t := Counted.count (itemProgram (do_ ("scope s_8 { " ++ newItem ++ "values() }") ++ say "end")) itemCase
+  t.good && t.marked.same == 1 && t.core.same == 1
+-- One that goes at the end of the function instead is seen.
+#guard (Counted.count (itemProgram (newItem ++ say "end")) itemCase).core.differs == 1
+
+/-! ## Constants -/
+
+def constRows := "
+storage static.script.A.D(): Array[int] shared empty SlotEmpty
+request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
+request value.copy[Array[int]](Array[int]) borrow [0] { done(Array[int]) }
+request array.freeze[int](Array[int]) borrow [0] { done() }
+request rt.ensure_class[script.A](Ctx, Type[script.A]) yields { ready() failed(Fault) fault }
+request object.deliver[script.A](script.A) take [0] yields { done(script.A) failed(Fault) fault }
+request object.new[script.A](Type[script.A]) yields { made(script.A) failed(Fault) fault }
+contract script.A.class.new(Ctx) -> (script.A) delta 0 { ok fault stop }
+contract script.A.class.static(Ctx) -> () ctx sync final { ok fault }"
+def ensure := do_ "op[ask rt.ensure_class[script.A]](ctx, op[type script.A]() @go#func_1) @go#func_1"
+def readD := let_ "r" "op[load static.script.A.D]() @go#func_1" ++ let_ "t" (ask "value.copy[Array[int]]" "r") ++ print "Array[int]" "t"
+def fills (items : List Int) := "script.A.class.static(ctx: Ctx) -> () {\n seq(scope s_0 {\n" ++ ints "a" items
+  ++ do_ (ask "array.freeze[int]" "a") ++ let_ "old" "op[swapIn static.script.A.D](a) @D#init_1" ++ "values() }, return())\n}\n"
+
+open Meaning.Refused (source mirror const func ty nm) in
+/-- `const D := [1, 2]` and `func go(): print(D)`, with Core-E that puts `items` into the slot of `D` as the class is loaded. -/
+def withConst (items : List Int) (body := ensure ++ readD) : Handed :=
+  let s := source [const "D" (do return .array (← Trial.node) [← Trial.number 1, ← Trial.number 2]),
+    func "go" [] (ty "void") [Refused.print (nm "D")]]
+  let p := mirror { value := fun s l => .const l .bare ⟨⟨0, 0⟩, Refused.id s⟩ (.array (.builtin .int)) } [s]
+  { name := "c"
+    program := { p with files := p.files.map fun f => { f with classes := f.classes.map ({ · with key := "script.A" }) } }
+    files := [HandedFile.make "c.pet" s [] (.text (text constRows body (fills items ++ Counted.new)))] }
+def constant (h : Handed) : Cases.Total := Counted.count h "#> 3.6.3.1: a constant\n#> call go()\n#>   [1, 2]\n"
+-- §3.6.3.1: the Core-E keeps the constant in a slot of the class, which nobody can see.
+#guard (constant (withConst [1, 2])).good && (constant (withConst [1, 2])).core.same == 1
+-- Another value in the slot is seen where it is printed, and also where it is not.
+#guard (constant (withConst [1, 3])).core.differs == 1
+#guard Compare.Handed.compare (withConst [1, 3] (ensure ++ say "[1, 2]")) [.call "go" []] matches .differs "left" ..
+#guard Compare.Handed.compare (withConst [1, 2] (ensure ++ say "[1, 2]")) [.call "go" []] matches .same
+-- One that is read before it is filled is empty, and does not come from the tree.
+#guard Compare.Handed.compare (withConst [1, 2] readD) [.call "go" []] matches .differs "seen" ..
+
+end Meaning.Hosted

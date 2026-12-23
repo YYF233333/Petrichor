@@ -75,6 +75,12 @@ def left (w : World) : List String :=
   let byName := w.statics.mergeSort fun a b => a.1.1 ++ "." ++ a.1.2 ≤ b.1.1 ++ "." ++ b.1.2
   (slots s byName).text
 
+/-- §3.6.3.1 The tree's world with those constants among the static variables that the Core-E keeps there: it has slots for
+them, which it fills as a class is loaded. When that is done, nobody can see. -/
+def filled (w v : World) : World :=
+  { w with statics := w.statics ++ v.statics.filterMap fun (key, _) =>
+      if (w.statics.lookup key).isSome then none else (w.consts.lookup key).map fun x => (key, some x) }
+
 /-! ## The comparison -/
 
 inductive Answer where
@@ -149,7 +155,7 @@ def steps (p : Program) (core : CoreE.EProgram) (t : Host.Tables) : Nat → Worl
           | _, some vs => (vs.foldl World.letGo v, root')
           | _, none => (v, root')
         if seen false w != seen false v then .differs "seen" n (seen false w) (seen false v)
-        else if left w != left v then .differs "left" n (left w) (left v)
+        else if left (filled w v) != left v then .differs "left" n (left (filled w v)) (left v)
         else if seen true w != seen true v then .places n (seen true w) (seen true v)
         else steps p core t (n + 1) w v root root' rest
 
