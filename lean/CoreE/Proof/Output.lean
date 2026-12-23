@@ -450,6 +450,11 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
       c.ctl = .exec (.row q) l as → cx.sig.prims[q.toNat]? = some r → cx.sig.rowAt (rowRef r q).ref = some r →
       x ∉ c.live → T x = r.result → Impl cx ke T W { c with ctl := .ret [.var x] } ss ed →
       OpImpl cx ke T W c [] (.pure x r.result (rowRef r q) as.toArray :: ss) ed
+  /-- The description of a type. -/
+  | rep {c : Cfg} {ty t : TyId} {l : Loc} {x : VarId} {ss : List Stmt} {ed : Edge} :
+      c.ctl = .exec (.rep t) l [] → cx.sig.described ty = some t → x ∉ c.live → T x = ty →
+      Impl cx ke T W { c with ctl := .ret [.var x] } ss ed →
+      OpImpl cx ke T W c [] (.pure x ty (opRef "type" noRef) #[] :: ss) ed
   | full {c : Cfg} {ty b : TyId} {l : Loc} {a : Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
       c.ctl = .exec (.full ty) l [a] → cx.sig.kindOf ty = .opt b → x ∉ c.live → T x = ty →
       Impl cx ke T W { c with ctl := .ret [.var x], held := fullHeld c.held x a, gam := forget c.gam (movedVars c.held [a]) }

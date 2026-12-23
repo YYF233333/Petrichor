@@ -347,6 +347,8 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
         match p.kindOf ty, op.name, vs with
         | .opt _, "Full", [v] => some (.full v)
         | .opt _, "Empty", [] => some .empty
+        | .type, "type", [] => (p.described ty).map fun t => .type (showTy p.types t)
+        | .type, "type", _ => none
         | .opt _, "Full", _ => none
         | .opt _, "Empty", _ => none
         | .cls _, "view", [v] => some (p.viewVal ty v)

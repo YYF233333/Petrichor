@@ -27,6 +27,13 @@ theorem kindOf_entries (t : TyId) : ({ p with entries := es } : Program).kindOf 
     rfl
   simp only [Program.kindOf, Program.namedKind, decl]
 
+theorem described_kind {t a : TyId} (h : p.described t = some a) : p.kindOf t = .type := by
+  unfold Program.described at h
+  split at h
+  · rename_i args hb
+    simp [Program.kindOf, hb, Program.namedKind, builtinKind]
+  · cases h
+
 /-- An operation that no row declares is none that the program lists. -/
 @[simp] theorem rowAt_noRef (p : Program) : p.rowAt noRef = none := rfl
 

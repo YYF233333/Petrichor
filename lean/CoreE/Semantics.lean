@@ -517,6 +517,8 @@ def execE (st : State) (inp : Input) : Op → List EV → State
                      | .unowned _ => st.lent ++ v.tokens
                      | _ => st.lent }
   | .view _, _ => st.stuck .badOp
+  | .rep t, [] => { st with ctl := .ret [{ v := .type (showTy p.sigma.types t) }] }
+  | .rep _, _ => st.stuck .badOp
   | .row q, args =>
     if !st.lends true args (List.range args.length) then st.stuck .dead else
     match (p.sigma.prims[q.toNat]?).bind fun r => p.sigma.rowVal r (args.map (·.v)) with

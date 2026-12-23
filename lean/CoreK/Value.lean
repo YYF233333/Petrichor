@@ -97,4 +97,37 @@ def Lit.value : Lit → Option Value
   | .path s => some (.text .path s)
   | .none => Option.none
 
+section
+variable (types : Array TyNode)
+
+/-- The type as text writes it. -/
+def showTy (t : TyId) : String := go (types.size + 1) t
+where
+  go (fuel : Nat) (id : TyId) : String :=
+    match fuel, types[id.toNat]? with
+    | fuel + 1, some node =>
+      let showTy := go fuel
+      match node with
+      | .named n args => if args.isEmpty then n else n ++ "[" ++ ", ".intercalate (args.toList.map showTy) ++ "]"
+      | .option a =>
+        -- What a function or a prefix ends with would take the `?` for itself.
+        match types[a.toNat]? with
+        | some (.func ..) | some (.emptyPlus _) | some (.borrow _) | some (.exist ..) => "(" ++ showTy a ++ ")?"
+        | _ => showTy a ++ "?"
+      | .tuple es => "(" ++ ", ".intercalate (es.toList.map showTy) ++ ")"
+      | .record fs => "(" ++ ", ".intercalate (fs.toList.map (field showTy)) ++ ")"
+      | .sum arms =>
+        if arms.isEmpty then "{ }" else
+        "{ " ++ ", ".intercalate (arms.toList.map fun (g, fs) => g ++ "(" ++ ", ".intercalate (fs.toList.map (field showTy)) ++ ")") ++ " }"
+      | .func ps opt rest res =>
+        let ps := ps.toList.zipIdx.map fun (t, i) => showTy t ++ if ps.size ≤ i + opt.toNat then " =" else ""
+        "func(" ++ ", ".intercalate (ps ++ (rest.map ("..." ++ showTy ·)).toList) ++ ") -> " ++ showTy res
+      | .emptyPlus a => "Empty+" ++ showTy a
+      | .borrow a => "&" ++ showTy a
+      | .exist x b => "%" ++ x ++ ". " ++ showTy b
+    | _, _ => s!"?{id}"
+  field (showTy : TyId → String) : String × TyId → String
+    | (x, t) => if x.isEmpty then showTy t else x ++ ": " ++ showTy t
+end
+
 end CoreK

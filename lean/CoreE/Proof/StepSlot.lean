@@ -745,7 +745,7 @@ private theorem heldTag_of {ev : EV} {a : Atom} (ha : VAgree (Match.ctx σ st c 
 
 /-- The ops that `step_slot_op` steps over. -/
 def slotOrValue : Op → Prop
-  | .row _ | .load _ | .swapIn _ | .swapOut _ | .full _ | .empty _ | .view _ | .make .. | .field .. | .borrow => True
+  | .row _ | .rep _ | .load _ | .swapIn _ | .swapOut _ | .full _ | .empty _ | .view _ | .make .. | .field .. | .borrow => True
   | _ => False
 
 private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h (single fr st.store tr))
@@ -795,6 +795,21 @@ private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h
       have rel := plain (store := st.store) (tr := tr) A1 hc run hx hv A1.agree (Or.inl ⟨blk, hb, next⟩)
       rw [run] at rel
       exact rel
+  | @rep _ ty t _ x _ _ hc' at_ hx ht next =>
+    rw [hc] at hc'; cases hc'; subst ed
+    cases ha
+    have hd : (kprog cx es).described ty = some t := at_
+    have hk : (kprog cx es).kindOf ty = .type := described_kind hd
+    let v := Value.type (showTy cx.sig.types t)
+    obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ := statement (tr := tr) S A hc hb hss hx v
+    refine .one (fun _ => rfl) ?_
+    rw [step]
+    rw [tE_quiet run (by simp [eventE, run, he, pass]) (by simp [waitsE, he])]
+    simp [eventK, hblk, hp, hq, execStmt, Program.making, hk, hd, opRef, evalAtoms, stepE, run, he, pass, execE]
+    rw [← hend] at next
+    have rel := plain (store := st.store) (tr := tr) A1 hc run hx hv A1.agree (Or.inl ⟨blk, hb, next⟩)
+    rw [run] at rel
+    exact rel
   | @full _ ty b _ a x _ _ hc' kind hx ht next =>
     rw [hc] at hc'; cases hc'; subst ed
     cases ha with
@@ -988,7 +1003,7 @@ theorem step_slot_op :
     | row q => exact ⟨((cx.sig.prims[q.toNat]?).map PrimDecl.pres).getD [], rfl, rfl⟩
     | load s => exact ⟨((cx.sig.storages[s.toNat]?).map Storage.pres).getD [], rfl, rfl⟩
     | swapIn s | swapOut s => exact ⟨((cx.sig.storages[s.toNat]?).map Storage.writePres).getD [], rfl, rfl⟩
-    | full | empty | view | make | field | borrow => exact ⟨[], rfl, rfl⟩
+    | rep | full | empty | view | make | field | borrow => exact ⟨[], rfl, rfl⟩
     | _ => contradiction
   rw [chk] at hop
   right

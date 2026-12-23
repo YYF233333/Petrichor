@@ -1066,7 +1066,7 @@ def Expr.passes (cx : LCx) (inner kept : Bool) : Expr → Option Bool
     let made (ty : TyId) : Option Bool := do return (← Expr.passAll cx inner kept es) && (kept || !cx.sig.owns ty)
     match o with
     | .make ty _ | .full ty | .empty ty | .view ty => made ty
-    | .prim _ | .row _ | .load _ | .field .. | .borrow => Expr.passAll cx inner (!inner) es
+    | .prim _ | .row _ | .rep _ | .load _ | .field .. | .borrow => Expr.passAll cx inner (!inner) es
     | .ask r =>
       let _ ← Expr.passAll cx inner (!inner) es
       if (cx.sig.requests[r.toNat]?).any (·.replies.any (·.kind == .normal)) then some false else none
@@ -1359,6 +1359,13 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     emitStmt cx c l (opChecks cx (.row q) as) (.pure x r.result (rowRef r q) as.toArray)
       (gen cx (retVar c x c.held)) fun r _hq =>
       gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
+  | .exec (.rep t) _ as => do
+    let ty := cx.sig.tyIdOf (.named "Type" #[t])
+    need (cx.sig.described ty == some t) "type: the type of its description is not declared"
+    need as.isEmpty "type: a description made of others has no lowering yet"
+    let x ← fresh "d" ty
+    let (ss, ed) ← gen cx (retVar c x c.held)
+    return (.pure x ty (opRef "type" noRef) #[] :: ss, ed)
   | .exec (.full ty) _ as => do
     let .opt b := cx.sig.kindOf ty | throw "Full builds an Empty+B"
     need (cx.sig.subsetTy ty && !cx.sig.borrowish ty) "Full: result type outside the subset"

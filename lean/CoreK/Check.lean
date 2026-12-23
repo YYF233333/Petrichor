@@ -224,6 +224,12 @@ def Program.kindOf (p : Program) (t : TyId) : Kind :=
   | some (.borrow a) => .ref a
   | _ => .other
 
+/-- The `T` of the type `Type[T]`. -/
+def Program.described (p : Program) (t : TyId) : Option TyId :=
+  match p.types[t.toNat]? with
+  | some (.named "Type" args) => if args.size == 1 then args[0]? else none
+  | _ => none
+
 /-- `&A` of a value that stands for itself, or of an `Empty+B`. -/
 def Program.isBorrow (p : Program) (t : TyId) : Bool :=
   match p.kindOf t with
@@ -909,6 +915,10 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
       match arg with
       | .var z => return refine S z #[x]
       | .lit _ => return S
+    | .type, "type" =>
+      req (op.args.isEmpty && args.isEmpty && (cx.p.described ty).isSome) w .inv1 "operand"
+        fun _ => s!"statement {i}: type takes nothing and describes the T of its type Type[T]"
+      return S
     | .opt _, "Empty" =>
       req args.isEmpty w .inv1 "operand" fun _ => s!"statement {i}: Empty takes nothing"
       -- Where the type carries a holding, `Empty` comes with one that holds no object.

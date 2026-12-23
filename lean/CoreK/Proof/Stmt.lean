@@ -925,6 +925,18 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             simp [evalAtom] at hv
             simp [hv, Value.tokens]⟩
         | lit _ => exact .inl (Except.pure_ok_iff.mp hchk).symm
+    · -- `type()`.
+      rename_i hk hn
+      simp only [Except.bind_unit_ok, req_ok, Bool.and_eq_true, Except.pure_ok_iff, Array.isEmpty_iff] at hchk
+      obtain ⟨⟨⟨-, rfl⟩, hd⟩, rfl⟩ := hchk
+      have hk : p.kindOf ty = .type := by simpa [Ctx.kind, hcx] using hk
+      obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp (hcx ▸ hd)
+      refine ⟨{ fr with env := Env.bind fr.env [x] [.type (showTy p.types t)] }, st.store, ?_, rfl, rfl, rfl,
+        rel_define_preserving G hrel hsite ?_ rfl (.inl rfl) (valAt_of_not hsi (by simp))
+          (List.Subset.refl _) (fun _ => List.Subset.refl _) (.empty rfl (by simp)), hstore⟩
+      · rw [hn] at hnm
+        simp [execStmt, hnr, evalAtoms, hk, hn, hnt, ht, show p.making ty _ 0 = none from hnm]
+      · rw [hty]; exact fits_plain hk rfl rfl rfl
     · -- `Empty()`.
       rename_i a hk hn
       simp only [Except.bind_unit_ok, req_ok, Except.pure_ok_iff, Array.isEmpty_iff] at hchk
