@@ -1,4 +1,5 @@
 #include "exec/code.h"
+#include "exec/function.h"
 #include "ops/prims.gen.h"
 
 #include <algorithm>
@@ -115,6 +116,7 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		&&L_READ,
 		&&L_SWAP,
 		&&L_CALL,
+		&&L_CALLV,
 		&&L_ASK,
 		&&L_PARK,
 		&&L_END_OK,
@@ -252,6 +254,28 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		fp = gp;
 		code = f->image->code.data();
 		pc = code + f->image->entries[f->entry].start;
+		NEXT();
+	}
+	OP(CALLV) {
+		// The Ctx, what the function has bound, then the other arguments, each to
+		// its parameter.
+		const Function &fn = function_of(fp[pc[1]]);
+		const EntryInfo &callee = fn.image->entries[fn.site->entry];
+		Frame *g = enter(t, f, pc, *fn.image, fn.site->entry);
+		Slot *gp = g->slots();
+		const size_t given = pc[5], bound = fn.site->bound.size();
+		const Slot *from = fn.bound.data();
+		for (size_t i = 0; i < bound; i++) {
+			copy_in(gp + callee.param_slots[1 + i], from, callee.param_widths[1 + i]);
+			from += callee.param_widths[1 + i];
+		}
+		for (size_t i = 0; i < given; i++) {
+			copy(gp + callee.param_slots[i ? i + bound : 0], fp + pc[6 + 2 * i], pc[7 + 2 * i]);
+		}
+		f = g;
+		fp = gp;
+		code = f->image->code.data();
+		pc = code + callee.start;
 		NEXT();
 	}
 	OP(ASK) {

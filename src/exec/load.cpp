@@ -1,4 +1,5 @@
 #include "exec/code.h"
+#include "exec/function.h"
 #include "exec/lines.h"
 #include "exec/print.h"
 #include "ops/prims.gen.h"
@@ -96,13 +97,7 @@ public:
 	// What of Σ this executor does not run yet (CoreK.Program.pending). An
 	// admitted program has none of it: the checker refuses it too.
 	bool sigma_known() {
-		const char *what = !p.units.empty() ? "rows of other units" : (!p.insts.empty() ? "calls at type arguments" : (!p.impls.empty() ? "calls through slots" : nullptr));
-		for (const Request &r : p.requests) {
-			what = r.enters ? "requests that name an entry" : what;
-		}
-		for (const Contract &c : p.contracts) {
-			what = c.slot || !c.pres.empty() ? "slots" : what;
-		}
+		const char *what = !p.units.empty() ? "rows of other units" : (!p.insts.empty() ? "calls at type arguments" : nullptr);
 		return !what || fail(LoadError::UNSUPPORTED, std::string("the program has ") + what);
 	}
 
@@ -555,6 +550,15 @@ public:
 			case Edge::CALL: {
 				const Edge::Call &c = p_edge.as<Edge::Call>();
 				const Callee::Op *op = c.callee.if_is<Callee::Op>();
+				if (const TyNode::Func *f = called(l, c.callee)) {
+					for (ExitKind kind : { ExitKind::OK, ExitKind::FAULT, ExitKind::STOP }) {
+						const Arm *arm = find_arm(c.arms, exit_tag(kind));
+						if (arm && !layout_binds(e, l, *arm, function_payload(*f, kind))) {
+							return false;
+						}
+					}
+					return true;
+				}
 				if (!op || op->r.ref >= p.entries.size()) {
 					return true; // Refused where the call is emitted.
 				}
@@ -1279,8 +1283,11 @@ public:
 			case Edge::CALL: {
 				const Edge::Call &c = p_edge.as<Edge::Call>();
 				const Callee::Op *op = c.callee.if_is<Callee::Op>();
+				if (c.callee.if_is<Callee::Var>()) {
+					return call_function(e, p_entry, c, at);
+				}
 				if (!op) {
-					return fail(LoadError::UNSUPPORTED, s(e.name) + ": a call through a function value");
+					return fail(LoadError::UNSUPPORTED, s(e.name) + ": a call through the slot " + s(c.callee.as<Callee::Slot>().r.name));
 				}
 				if (op->r.ref >= p.entries.size() || !op->r.args.empty()) {
 					return fail(LoadError::MALFORMED, s(e.name) + ": a call to no entry of the program");
@@ -1399,6 +1406,116 @@ public:
 		return fail(LoadError::MALFORMED, s(e.name) + ": an edge of no known kind");
 	}
 
+	// func.new.E(captured...), func.static.E() and func.method.E(receiver) make
+	// a function of the entry E, or of the one in the slot E.
+	bool makes_function(uint32_t p_request) {
+		const Request &r = p.requests[p_request];
+		const std::string line = image.request_text(p_request), name = s(r.name), &enters = s(*r.enters);
+		const FunctionSite::Kind kind = name.rfind("func.method.", 0) == 0 ? FunctionSite::METHOD : (name.rfind("func.static.", 0) == 0 ? FunctionSite::STATIC : FunctionSite::CLOSURE);
+		const Contract *contract = contract_of(enters);
+		// The receiver's binding is all that a call through a value checks
+		// (rt.callable).
+		if (!contract || contract->pres.size() > (kind == FunctionSite::METHOD ? 1 : 0) || (!contract->pres.empty() && s(contract->pres[0].fault) != "BindingTerminated")) {
+			return fail(LoadError::UNSUPPORTED, line + ": the executor cannot check what " + enters + " needs before a call");
+		}
+		std::string entry_name = enters;
+		if (contract->slot) {
+			const auto fills = [&](const Impl &x) { return s(x.key) == enters; };
+			const auto found = std::find_if(p.impls.begin(), p.impls.end(), fills);
+			if (found == p.impls.end()) {
+				return fail(LoadError::UNSUPPORTED, line + ": no class of the program has an entry in the slot " + enters);
+			}
+			if (std::find_if(found + 1, p.impls.end(), fills) != p.impls.end()) {
+				return fail(LoadError::UNSUPPORTED, line + ": several classes of the program have an entry in the slot " + enters);
+			}
+			entry_name = s(found->entry);
+		}
+		const int32_t entry = image.find_entry(entry_name);
+		if (entry < 0) {
+			return fail(LoadError::UNSUPPORTED, line + ": the program has no entry " + entry_name);
+		}
+		// It takes the Ctx, these values, and then the function's parameters.
+		const EntryInfo &info = image.entries[uint32_t(entry)];
+		const TyNode *made = r.replies.size() == 1 && r.replies[0].payload.size() == 1 ? node(r.replies[0].payload[0]) : nullptr;
+		const TyNode::Func *f = made ? made->if_is<TyNode::Func>() : nullptr;
+		if (!f || info.final) {
+			return fail(LoadError::MALFORMED, line + ": it makes no function of an entry that a call enters");
+		}
+		if (f->opt || f->rest) {
+			return fail(LoadError::UNSUPPORTED, line + ": a function with parameters that can be left out");
+		}
+		std::vector<uint32_t> widths{ width::CTX };
+		std::vector<const TypeRecord *> bound;
+		for (TyId t : r.params) {
+			widths.push_back(image.width(t));
+			bound.push_back(&image.record(t));
+		}
+		for (TyId t : f->params) {
+			widths.push_back(image.width(t));
+		}
+		const bool receives = r.params.size() == 1 && image.record(r.params[0]).kind == ValueKind::BINDING;
+		if (info.param_widths != widths || (kind == FunctionSite::METHOD && !receives) || (kind == FunctionSite::STATIC && !bound.empty())) {
+			return fail(LoadError::MALFORMED, line + ": " + info.name + " takes other values");
+		}
+		image.functions.push_back(std::make_unique<const FunctionSite>(FunctionSite{ &image, uint32_t(entry), kind, std::move(bound) }));
+		const auto make = [](Thread &, void *p_site, const Slot *p_args, Slot *r_payload) -> uint32_t {
+			r_payload[0] = make_function(*static_cast<const FunctionSite *>(p_site), p_args);
+			return 0;
+		};
+		image.asks[p_request] = { make, const_cast<FunctionSite *>(image.functions.back().get()) };
+		return true;
+	}
+
+	// The type of a function that a call goes through, or null.
+	const TyNode::Func *called(const Layout &l, const Callee &p_callee) const {
+		const Callee::Var *v = p_callee.if_is<Callee::Var>();
+		const TyNode *n = v ? node(atom_type(l, Atom{ Atom::Var{ v->x } })) : nullptr;
+		n = n && n->kind() == TyNode::BORROW ? node(n->as<TyNode::Borrow>().a) : n;
+		return n ? n->if_is<TyNode::Func>() : nullptr;
+	}
+
+	// What each exit of such a call gives. A function that returns nothing has
+	// the type () for its result.
+	std::vector<std::pair<TyId, uint32_t>> function_payload(const TyNode::Func &p_func, ExitKind p_kind) const {
+		if (p_kind != ExitKind::OK) {
+			return { { NO_TYPE, p_kind == ExitKind::FAULT ? width::FAULT : width::REASON } };
+		}
+		const TyNode *res = node(p_func.res);
+		const TyNode::Tuple *none = res ? res->if_is<TyNode::Tuple>() : nullptr;
+		return none && none->elems.empty() ? typed({}) : typed({ p_func.res });
+	}
+
+	bool call_function(const Entry &e, uint32_t p_entry, const Edge::Call &c, size_t p_at) {
+		const Layout &l = layouts[p_entry];
+		const TyNode::Func *f = called(l, c.callee);
+		if (!f) {
+			return fail(LoadError::MALFORMED, s(e.name) + ": a call through a value that is no function");
+		}
+		const VarId fn = c.callee.as<Callee::Var>().x;
+		if (f->opt || f->rest) {
+			return fail(LoadError::UNSUPPORTED, s(e.name) + ": a call through a value of " + image.type_text(l.type[fn]) + ", which has parameters that can be left out");
+		}
+		std::vector<uint32_t> widths{ width::CTX }, ops;
+		for (TyId t : f->params) {
+			widths.push_back(image.width(t));
+		}
+		if (!operands(e, p_entry, c.args, widths, "a call through a value", ops)) {
+			return false;
+		}
+		emit({ OP_CALLV, l.offset[fn], 0, 0, 0, uint32_t(c.args.size()) });
+		code.insert(code.end(), ops.begin(), ops.end());
+		for (ExitKind kind : { ExitKind::OK, ExitKind::FAULT, ExitKind::STOP }) {
+			const Arm *a = find_arm(c.arms, exit_tag(kind));
+			if (!a && kind != ExitKind::STOP) {
+				return fail(LoadError::MALFORMED, s(e.name) + ": a call through a value has no arm " + exit_tag(kind));
+			}
+			if (a && !arm(e, p_entry, *a, p_at + 2 + uint32_t(kind), p_at)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	bool emit_entry(uint32_t p_entry) {
 		const Entry &e = p.entries[p_entry];
 		EntryInfo &info = image.entries[p_entry];
@@ -1474,6 +1591,12 @@ public:
 			Host::Types types;
 			if (request_used[i] && !row_types(image.request_text(i), p.requests[i].targs, types)) {
 				return false;
+			}
+			if (request_used[i] && p.requests[i].enters && s(p.requests[i].name).rfind("func.", 0) == 0) {
+				if (!makes_function(i)) {
+					return false;
+				}
+				continue;
 			}
 			if (request_used[i] && !host.bind_request(image, i, types, image.asks[i], why)) {
 				return fail(LoadError::UNBOUND, image.request_text(i) + ": " + why);
