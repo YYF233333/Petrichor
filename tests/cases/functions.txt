@@ -3,7 +3,6 @@
 # The first line that fits a difference stands for it.
 
 ## On purpose
-*(*bool*) | refused | * | 3.1.1.2: a bool is no number and does not become one by itself
 len(NodePath) | int | refused | 3.1.1.2c: a NodePath becomes a String
 str_to_var(NodePath) | Variant | refused | 3.1.1.2c: a NodePath becomes a String
 absi(*float*) | refused | * | 3.1.1.2a: a float does not become an int by itself
@@ -33,10 +32,10 @@ lerp(*) | refused | * | 3.5.3c: the weight is a number; Godot takes a value of a
 clamp(*) | refused | * | 3.5.3c: of numbers; Godot orders what has a `<`
 
 ## Wrong
+*(*bool*) | refused | * | 3.1.1.2d: a bool becomes 0 or 1 by itself
 floor(Vector?i) | Vector? | Vector?i | 3.5.3c: it keeps the type
 ceil(Vector?i) | Vector? | Vector?i | 3.5.3c: it keeps the type
 round(Vector?i) | Vector? | Vector?i | 3.5.3c: it keeps the type
-snapped(float, int) | float | int | 3.5.3c: a whole step gives an int
 clamp(Color, Color, Color) | Color | refused | 3.5.3: as the engine has it, which orders no colors
 
 ## Open
