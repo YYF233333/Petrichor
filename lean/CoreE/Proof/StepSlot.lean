@@ -51,7 +51,7 @@ private theorem error_rel {r : UInt32}
           todo := fun _ _ e => by cases e
           ctlTags := by intro ev hev t ht; simp [Ctl.evs] at hev; subst hev; cases ht }
 
-private theorem ret_rel {ev : EV} {gam : Array (Option Atom)} {loans : List (VarId × VarId)}
+private theorem ret_rel {ev : EV} {gam : Array (Option Atom)} {loans : Loans}
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec o l as) (hr : st.status = .run)
     (hv : VAgree (Match.ctx σ st c fr) ev (.var x)) (ht : ev.Below st.tags)
     (hg : Agree (Match.ctx σ st c fr) gam vs)
@@ -65,7 +65,7 @@ private theorem ret_rel {ev : EV} {gam : Array (Option Atom)} {loans : List (Var
           todo := fun _ _ e => by cases e
           ctlTags := by simpa only [Ctl.evs, List.forall_mem_singleton] using ht }
 
-private theorem plain {gam : Array (Option Atom)} {loans : List (VarId × VarId)}
+private theorem plain {gam : Array (Option Atom)} {loans : Loans}
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec o l as) (hr : st.status = .run)
     (hx : x ∉ c.live) (hv : evalAtom fr.env (.var x) = some v)
     (hg : Agree (Match.ctx σ st c fr) gam vs)
@@ -107,14 +107,14 @@ private theorem keep_held {he : List HoldE} {hs : List (Nat × VarId)}
       List.any_eq_true.mpr ⟨a, ha, by simp⟩⟩
 
 private theorem fresh_result {ty : TyId} {level : Nat} {rem he : List HoldE} {hs : List (Nat × VarId)}
-    {tokens : List Value} {gam : Array (Option Atom)}
+    {tokens : List Value} {gam : Array (Option Atom)} {loans : Loans}
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec o l as) (run : st.status = .run)
     (hx : x ∉ c.live) (hv : evalAtom fr.env (.var x) = some v) (ht : T x = ty)
     (sub : rem.Sublist st.held) (perm : he.Perm (⟨level, st.tags, v, ty⟩ :: rem))
     (rel : LRel (HoldRel (renameAt σ st.tags x)) he hs)
     (ledger : tokens.Perm (he.flatMap (·.val.tokens)))
     (hg : ∀ u, Agree u c.gam vs → Agree u gam vs)
-    (code : CodeAt cx ke T W store { c with ctl := .ret [.var x], gam, held := hs } { fr with held := tokens }) :
+    (code : CodeAt cx ke T W store { c with ctl := .ret [.var x], gam, held := hs, loans } { fr with held := tokens }) :
     SimRel cx ke T W eid
       ({ st with ctl := .ret [{ v, tag := some st.tags }], store, held := he, tags := st.tags + 1 }, tr)
       (single { fr with held := tokens } store tr) := by
@@ -179,12 +179,12 @@ private theorem snoc_rel {α β : Type} {R : α → β → Prop} {us : List α} 
   | cons h _ ih => exact .cons h ih
 
 private theorem acquired {ty : TyId} {rem : List HoldE} {hs : List (Nat × VarId)}
-    {tokens : List Value} {gam : Array (Option Atom)}
+    {tokens : List Value} {gam : Array (Option Atom)} {loans : Loans}
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec o l as) (run : st.status = .run)
     (hx : x ∉ c.live) (hv : evalAtom fr.env (.var x) = some v) (ht : T x = ty)
     (sub : rem.Sublist st.held) (rel : LRel (HoldRel σ) rem hs) (ledger : tokens.Perm (rem.flatMap (·.val.tokens)))
     (hg : ∀ u, Agree u c.gam vs → Agree u gam vs)
-    (code : CodeAt cx ke T W store { c with ctl := .ret [.var x], gam, held := hs ++ [(c.lvl, x)] }
+    (code : CodeAt cx ke T W store { c with ctl := .ret [.var x], gam, held := hs ++ [(c.lvl, x)], loans }
       { fr with held := tokens ++ v.tokens }) :
     let res := acquire { st with store, held := rem } v ty
     SimRel cx ke T W eid ({ res.1 with ctl := .ret [res.2] }, tr) (single { fr with held := tokens ++ v.tokens } store tr) := by
@@ -532,12 +532,12 @@ private theorem last_arg {u : CoreE.Ctx} {a : Atom} (ha : LRel (VAgree u) args a
       obtain ⟨ev, he, ha, hd⟩ := ih hl
       exact ⟨ev, he, ha, .cons hv hd⟩
 
-private theorem full_arm {arm : Arm} {bad : BlockId} {ty : TyId}
+private theorem full_arm {arm : Arm} {bad : BlockId} {ty t : TyId}
     (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .exec o l as) (run : st.status = .run)
     (hb : ke.blocks[fr.block]? = some blk) (endpc : blk.stmts.toList.drop fr.pc = [])
     (hed : blk.edge = .case (.var x) #[branch "Empty" bad, arm]) (hv : evalAtom fr.env (.var x) = some (.full v))
-    (ha : ArmTo ke T W c.live arm "Full" [ty] fun ps => { c with ctl := .ret (ps.map .var) }) :
+    (ha : ArmTo ke T W c.live arm "Full" [ty] (loadCfg cx c t)) :
     SimRel cx ke T W eid ({ st with ctl := .ret [{ v }] }, tr)
       (tK (kprog cx es) h (single fr st.store tr)) := by
   obtain ⟨zs, ps, tag, hz, ha, lz, lp, _, hzf, hpf, hzn, hpn, hp, hw⟩ := ha
@@ -567,10 +567,10 @@ private theorem load_step {k : String} {r : UInt32} {bad : BlockId} {arm : Arm}
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec (.load s) l as)
     (ha : LRel (VAgree (Match.ctx σ st c fr)) args as) (pass : failedPre cx.p st (.load s) args = none)
     (hb : ke.blocks[fr.block]? = some blk)
-    (hss : blk.stmts.toList.drop fr.pc = [.load x (slotTy cx.sig s) (opRef sto.name s) as.toArray])
+    (hss : blk.stmts.toList.drop fr.pc = [.load x (loadTy cx.sig s) (opRef sto.name s) as.toArray])
     (hed : blk.edge = .case (.var x) #[branch "Empty" bad, arm])
     (hs : cx.sig.storages[s.toNat]? = some sto) (empty : sto.empty = some k) (fail : cx.p.failOf k = some r)
-    (hx : x ∉ c.live) (har : ArmTo ke T W c.live arm "Full" [sto.content] fun ps => { c with ctl := .ret (ps.map .var) })
+    (hx : x ∉ c.live) (har : ArmTo ke T W c.live arm "Full" [cx.sig.lentTy sto.content] (loadCfg cx c sto.content))
     (hw : W bad.toNat = some { c with ctl := .exec (.ask r) l [.lit (.loc l)] }) :
     Follows cx ke T W eid es h (tE cx.p cx.e h (st, tr)) (single fr st.store tr) := by
   let old := oldAt st.store (slotKey s args)
@@ -623,7 +623,7 @@ private theorem swap_out_step {rest : List Stmt}
     (hb : ke.blocks[fr.block]? = some blk)
     (hss : blk.stmts.toList.drop fr.pc = .swap x (slotTy cx.sig s) (opRef sto.name s) as.toArray none :: rest)
     (hs : cx.sig.storages[s.toNat]? = some sto) (hx : x ∉ c.live) (ht : T x = slotTy cx.sig s)
-    (next : Impl cx ke T W { c with
+    (next : Impl cx ke T W { c.passed with
       ctl := .ret [.var x], held := if cx.sig.owns sto.content then c.held ++ [(c.lvl, x)] else c.held } rest blk.edge) :
     Follows cx ke T W eid es h (tE cx.p cx.e h (st, tr)) (single fr st.store tr) := by
   let old := oldAt st.store (slotKey s args)
@@ -656,8 +656,8 @@ private theorem swap_out_step {rest : List Stmt}
   rw [← hend] at next
   split <;> rename_i ho <;> simp only [ho, Bool.false_eq_true, ↓reduceIte] at next ⊢
   · exact acquired (st := { st with loans := [] }) (store := store') A1 hc run hx hv ht (.refl _) A1.held A1.ledger
-      (fun _ ag => ag) (Or.inl ⟨blk, hb, next⟩)
-  · exact plain A1 hc run hx hv A1.agree (Or.inl ⟨blk, hb, next⟩)
+      (fun _ ag => agree_forget ag _) (Or.inl ⟨blk, hb, next⟩)
+  · exact plain A1 hc run hx hv (agree_forget A1.agree _) (Or.inl ⟨blk, hb, next⟩)
 
 private theorem swap_in_step {rest : List Stmt} {a : Atom}
     (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h (single fr st.store tr))
@@ -670,8 +670,8 @@ private theorem swap_in_step {rest : List Stmt} {a : Atom}
     (hs : cx.sig.storages[s.toNat]? = some sto) (last : as.getLast? = some a)
     (held : cx.sig.owns sto.content = true → heldVar c.held a = true)
     (hx : x ∉ c.live) (ht : T x = slotTy cx.sig s)
-    (next : Impl cx ke T W { c with
-      ctl := .ret [.var x], gam := forget c.gam (movedVars c.held [a])
+    (next : Impl cx ke T W { c.passed with
+      ctl := .ret [.var x], gam := forget c.passed.gam (movedVars c.held [a])
       held := if cx.sig.owns sto.content then
         (c.held.filter (·.2 != match (generalizing := false) a with | .var y => y | _ => 0)) ++ [(c.lvl, x)]
         else c.held } rest blk.edge)
@@ -729,10 +729,10 @@ private theorem swap_in_step {rest : List Stmt} {a : Atom}
     rw [swap ts (by rw [ite_eq_left ho]; exact take)]
     simp only [ho, ite_true, tag, Option.bind_some, takeTag, hh] at next ⊢
     exact acquired (st := { st with loans := [] }) (store := store') A1 hc run hx hv ht List.filter_sublist
-      (takeTag_rel A.held A.distinct hh) ledger (fun _ ag => agree_forget ag _) (Or.inl ⟨blk, hb, next⟩)
+      (takeTag_rel A.held A.distinct hh) ledger (fun _ ag => agree_forget (agree_forget ag _) _) (Or.inl ⟨blk, hb, next⟩)
   · rw [swap fr.held (ite_eq_right ho)]
     simp only [ho] at next ⊢
-    exact plain A1 hc run hx hv (agree_forget A1.agree _) (Or.inl ⟨blk, hb, next⟩)
+    exact plain A1 hc run hx hv (agree_forget (agree_forget A1.agree _) _) (Or.inl ⟨blk, hb, next⟩)
 
 /-- An operand that the lowering has among its holdings has one in Core-E. -/
 private theorem heldTag_of {ev : EV} {a : Atom} (ha : VAgree (Match.ctx σ st c fr) ev a)

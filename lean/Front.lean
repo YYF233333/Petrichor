@@ -63,8 +63,17 @@ import Front.Check.Read
 import Front.Check.Choice
 import Front.Check.Operator
 import Front.Check.Infer
+import Front.Check.Folded
+import Front.Check.FoldRow
+import Front.Check.Fold
+import Front.Check.Inline
+import Front.Check.Constant
 import Front.Check.Call
 import Front.Check.Walk
+import Front.Check.Initial
+import Front.Check.Body
+import Front.Check.Brackets
+import Front.Check.Project
 import Front.Check.Entry
 import Front.Check.Lookup
 import Front.Check.Host

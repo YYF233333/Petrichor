@@ -92,7 +92,7 @@ def intTy : View := .builtin .int
 def valued (s : St) (x : NameId) : Option Any := (s.names.getD x []).head?.bind fun y => s.flow.vals.getD y none
 
 def typed (x : NameId) : Judge St View := do
-  let some y ← look (.named x) | .stop unset.reason
+  let y :: _ ← look (.named x) | .stop unset.reason
   look (.declared y)
 where
   unset.reason : Reason := .syntax 0xFFFFFFFF
@@ -182,10 +182,9 @@ def enter (c : Cx) (at_ : UInt32) (S T : View) : Judge St (Enter S.ty T.ty) := d
 
 def Enter.run (c : Cx) (loc : CoreK.Loc) {S T : Ty} (x : Val S) : Enter S T → W (Option (Val T))
   | .how h => some <$> h.run c.N loc x
-  | .decode h => do
-    let y ← (Library.value_decode c.N T).run c.N (.cons (h ▸ x) .nil) loc
-    let f : Form [.result T c.N.conversionError] T := .case (.arg 0) (fun _ => .result) (.cons (.arg 1) (.raise "CastFailed" .nil))
-    some <$> f.run c.N loc (.cons y .nil)
+  | .decode h =>
+    let f : Form [.variant] T := .case (Builtin.of1 (Library.value_decode · T) (.arg 0)) (fun _ => .result) (.cons (.arg 1) (.raise "CastFailed" .nil))
+    some <$> f.run c.N loc (.cons (h ▸ x) .nil)
   | .asks _ p => do
     let y ← Test.asCode c.N loc p S x
     let f : Form [.option T] T := .case (.arg 0) (fun _ => .option) (.raise "CastFailed" (.cons (.arg 1) .nil))
@@ -328,9 +327,9 @@ def Cx.eachOf (c : Cx) (n : UInt32) (x : Option (NameId × UInt32)) (type : Opti
 
 /-- The local `x` of the loop gets what the node `e` has given. -/
 def Cx.fills (c : Cx) (x : NameId) (e : UInt32) : Step :=
-  .on (fun s => (s.names.getD x []).head?) (fun k => (Except.ok.inj (k.at_ (.named x) _ rfl)).symm) fun
-    | some y => .assign c.N y (c.N.field x) e (c.loc e)
-    | none => .stay
+  .on (·.names.getD x []) (fun k => (Except.ok.inj (k.at_ (.named x) _ rfl)).symm) fun
+    | y :: _ => .assign c.N y (c.N.field x) e (c.loc e)
+    | [] => .stay
 
 /-- `for x: type in range(first, last, step)` at `n`, without an array. Each of the three has its node and
 the step that works it out. -/

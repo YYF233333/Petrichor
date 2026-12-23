@@ -25,6 +25,15 @@ types around it are, with its mark. They are for a runner of refused programs
 and show whether the checker looks at every expression, and whether it reports
 one mistake once. They are made when they are needed and are not kept here.
 
+`python tests/cases/pairs.py SEED` makes a program of pairs: a constant, which the
+compiler works out in Lean, and a function with the same expression, which the
+running program works out in C++. Both have to give the same, bit by bit, or fail
+together. The expressions are random, on values at the limits of their types. What
+both get wrong in the same way does not show, so the values stand in the cases of
+chapters 3 and 4. `python tests/cases/run.py --pairs 40` puts the programs of the
+seeds 1 to 40 through the compiler. The two values are not compared yet, as no run
+executes these programs.
+
 On 2026-12-23 a model of another maker, `gpt-6.3-astra`, worked out cases from
 the specification alone, without a result, a title or a mark:
 
@@ -80,7 +89,7 @@ The piece of the program is the expression or statement whose own operation
 fails, and it stands once in the program. An error matches if its position lies
 in that piece. An item that fails in a loop's head is at the whole head, as in
 `for x: int in items():`. The wording of an error is never compared. `KIND` is a
-name of the list "Program errors" in `tests/core-e/pending/methods.txt`, or `?`
+name of the list "Program errors" in `src/ops/methods.txt`, or `?`
 for an error that the list has no name for; then the place alone is compared.
 
 An error is reported before the holds of the functions that it leaves are

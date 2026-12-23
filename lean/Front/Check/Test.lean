@@ -3,6 +3,7 @@ import Front.Check.Written
 import Front.Check.Conv
 import Front.Check.Read
 import Front.Check.Common
+import Front.Check.Constant
 
 /-
 Values with two exits (§3.1.3, §3.7.1): `is`, `as`, `== None`, `and`, `or`, `not`, and what these
@@ -473,8 +474,8 @@ def _root_.Check.Cx.cast (c : Cx) (n e at_ : UInt32) (t : Judge St View) : Step 
 
 /-! ## Constants
 
-Which value a condition has, only the part `constants` can say in general. Until then this tells
-the expressions that are no constant for sure, and those that need no computing. -/
+Most conditions are no constant, and their first name says so. Only the others are computed
+(`Front.Check.Constant`). -/
 
 section
 open Syntax
@@ -526,7 +527,9 @@ def looseLinks : List Link → Judge St (Option UInt32)
   | [] => return none
   | .member .. :: ls | .typeArgs .. :: ls => looseLinks ls
   | .call _ as :: ls => do match ← looseArgs as with | none => looseLinks ls | r => return r
-  | .subscript _ e :: ls => do match ← loose e with | none => looseLinks ls | r => return r
+  | .subscript l e :: ls => do
+    if !((← look (.thing l.id)) matches .value) then return ← looseLinks ls
+    match ← loose e with | none => looseLinks ls | r => return r
   | .try_ l :: _ => return some l.id
 
 def looseArgs : List Arg → Judge St (Option UInt32)
@@ -540,19 +543,7 @@ be computed is an error here. -/
 def worthOf (c : Cx) (e : Expr) : Judge St Worth := do
   match ← loose e with
   | some m => return .not m
-  | none => known e
-where
-  known : Expr → Judge St Worth
-    | .paren _ e => known e
-    | .literal _ (.bool b) => return .is (.bool b)
-    | .literal _ .none | .literal _ .null => return .is .none
-    -- What it is, nobody asks: it is no `bool`.
-    | .literal .. => return .is .later
-    | .name l _ => do
-      match ← look (.thing l.id) with
-      | .local x => look (.constant x)
-      | _ => Check.unwritten "constants" (c.at_ l.id)
-    | e => Check.unwritten "constants" (c.at_ e.id)
+  | none => Constant.worth c e
 
 end
 

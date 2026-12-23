@@ -131,7 +131,7 @@ def receiver (c : Cx) (on : Option UInt32) : Judge St View :=
 
 /-- The name `x` alone means the autoload here: nothing nearer has that name. -/
 def means (c : Cx) (x : NameId) : Judge St Bool := do
-  if (← look (.named x)).isSome then return false
+  if !(← look (.named x)).isEmpty then return false
   for a in c.here.levels do
     if (← levelIn c.here x true a).1.isSome then return false
   return (← .fact (.global x)).any (· matches .autoload _)

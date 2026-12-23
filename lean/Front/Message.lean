@@ -77,7 +77,7 @@ def hostKind : Front.HostMember → Option String
   | .prop .. => some "a property"
   | .signal _ => some "a signal"
   | .const .. => some "a constant"
-  | .enum_ _ | .cls _ => none
+  | .enum_ _ | .cls _ | .unknown => none
 
 section
 variable (v : About)
@@ -422,6 +422,7 @@ def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
     | none => s!"There is no type {nameOf v n} here."
   | .noMember n (some t) => s!"{typeOf v t} has no {nameOf v n}."
   | .noMember n none => s!"There is no {nameOf v n} in it."
+  | .unknownMember n c => s!"It is not known whether {typeOf v (.cls c [])} has {nameOf v n}."
   | .ambiguousMember n => s!"Several constraints have a different {nameOf v n}, so it is not clear which is meant."
   | .notPub n =>
     match homesOf v also with
@@ -594,6 +595,8 @@ def Diag.text (view : DeclView) (d : Diag) : String :=
     s!"{d.issue.text v o d.also}{if fixed then "" else " Write \"async\" before \"func\"."}"
   | .code ⟨.body _, _⟩, .noMember n (some t@(.cls (.engine _) _)) =>
     s!"{typeOf v t} has no {nameOf v n}. If it is one of your own classes, test for that first, as in \"if x is Player:\"."
+  | .code _, .noMember n (some t@(.func true ..)) =>
+    s!"{typeOf v t} has no {nameOf v n}. Put it in a function that is not async, as in \"(func(): load().detach()).call_deferred()\"."
   | .code p, i => i.text v p.piece.owner d.also
   | at_, i => i.savedText v at_ d.also
 

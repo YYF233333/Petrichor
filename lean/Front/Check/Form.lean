@@ -4,7 +4,7 @@ import Front.Check.Row
 What an operation of the language becomes: Core-E with places for the operands, whose types
 Lean knows.
 
-tests/core-e/pending/methods.txt says it for every operator, conversion, method and function
+src/ops/methods.txt says it for every operator, conversion, method and function
 that the spec defines itself, and `Language.Table` and `Front.Check.Common` hold those lines as forms. A form is
 read in two ways and in no third: `Form.run` writes the code of it, and `Form.fold`
 (Check/Const.lean) computes it for constants. So a constant is what the same code gives when

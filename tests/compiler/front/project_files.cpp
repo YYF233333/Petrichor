@@ -111,7 +111,7 @@ FileBytes files_in(const std::filesystem::path &p_folder) {
 		const std::string path = entry.path().lexically_relative(p_folder).generic_string();
 		const auto kind = KINDS.find(extension_of(path));
 		wire::Bytes bytes;
-		if (path == "project.godot" || extension_of(path) == ".uid" || (kind != KINDS.end() && (kind->second.first == FileKind::Script || kind->second.first == FileKind::TextScene || kind->second.first == FileKind::TextResource))) {
+		if (path == "project.godot" || extension_of(path) == ".uid" || (kind != KINDS.end() && (kind->second.first == FileKind::Script || kind->second.first == FileKind::GDScript || kind->second.first == FileKind::TextScene || kind->second.first == FileKind::TextResource))) {
 			bytes = file_bytes(entry.path());
 		}
 		files.emplace(path, std::string(bytes.begin(), bytes.end()));
@@ -133,16 +133,15 @@ std::vector<RealProject> real_projects() {
 				std::fprintf(stderr, "without %s: nobody has fetched %s (git submodule update --init)\n", project.name.c_str(), original.string().c_str());
 				continue;
 			}
-			std::vector<std::string> converted;
+			std::set<std::string> converted;
 			for (const auto &file : project.files) {
 				if (extension_of(file.first) == ".pet") {
-					converted.push_back(file.first.substr(0, file.first.size() - 4));
+					converted.insert(file.first.substr(0, file.first.size() - 4));
 				}
 			}
 			for (auto &[path, bytes] : files_in(original)) {
-				const auto kind = KINDS.find(extension_of(path));
-				if (kind != KINDS.end() && (kind->second.first == FileKind::GDScript || kind->second.first == FileKind::CSharp)) {
-					continue; // Nobody could say here which members they have.
+				if (extension_of(path) == ".gd" && converted.count(path.substr(0, path.size() - 3))) {
+					continue;
 				}
 				for (const std::string &script : converted) {
 					const std::string old = "res://" + script + ".gd\"";
@@ -178,6 +177,72 @@ std::map<std::string, std::string> uids_in(const FileBytes &p_files) {
 	return uids;
 }
 
+// The classes of the GDScript files, as the engine's file system has them from their first
+// lines (engine 6b1d992 modules/gdscript/gdscript.cpp, get_global_class_name).
+void add_gdscripts(const FileBytes &p_files, base::ProjectTables &r_tables, snapshot::SnapshotBuilder &r_builder) {
+	struct Header {
+		std::string name;
+		std::string base = "RefCounted";
+	};
+	std::map<std::string, Header> headers;
+	std::map<std::string, std::string> named; // The file of each class_name.
+	for (const auto &[path, bytes] : p_files) {
+		if (extension_of(path) != ".gd") {
+			continue;
+		}
+		Header &header = headers["res://" + path];
+		std::istringstream lines(bytes);
+		for (std::string line; std::getline(lines, line);) {
+			std::istringstream words(line);
+			for (std::string word; words >> word && (word == "class_name" || word == "extends");) {
+				words >> (word == "extends" ? header.base : header.name);
+			}
+		}
+		if (!header.name.empty()) {
+			named[header.name] = "res://" + path;
+		}
+	}
+	// Of what stands after `extends`, or empty.
+	const auto script_of = [&](const std::string &p_within, const std::string &p_base) {
+		if (p_base.front() != '"') {
+			const auto found = named.find(p_base);
+			return found == named.end() ? std::string() : found->second;
+		}
+		const std::string path = p_base.substr(1, p_base.find('"', 1) - 1);
+		const std::string whole = path.rfind("res://", 0) == 0 ? path : p_within.substr(0, p_within.rfind('/') + 1) + path;
+		return headers.count(whole) ? whole : std::string();
+	};
+	std::vector<snapshot::GlobalClass> classes;
+	for (const auto &[path, header] : headers) {
+		snapshot::ScriptClassInfo info;
+		info.path = r_tables.paths.intern(path);
+		std::string at = path;
+		for (size_t steps = 0; steps <= headers.size(); steps++) {
+			const std::string &base = headers.at(at).base;
+			const std::string above = script_of(at, base);
+			if (above.empty()) {
+				info.native_base = base;
+				break;
+			}
+			if (at == path) {
+				info.base_script = r_tables.paths.intern(above);
+			}
+			at = above;
+		}
+		if (!header.name.empty()) {
+			info.global_name = r_tables.names.intern(header.name);
+			snapshot::GlobalClass cls;
+			cls.name = info.global_name;
+			cls.path = info.path;
+			cls.language = "GDScript";
+			cls.base = header.base;
+			classes.push_back(std::move(cls));
+		}
+		r_builder.set_script_class(std::move(info));
+	}
+	r_builder.set_global_classes(std::move(classes));
+}
+
 } // namespace
 
 std::shared_ptr<const snapshot::Snapshot> snapshot_of(const FileBytes &p_files, base::ProjectTables &r_tables, ProjectOptions p_options, size_t *r_assumed) {
@@ -203,6 +268,7 @@ std::shared_ptr<const snapshot::Snapshot> snapshot_of(const FileBytes &p_files, 
 	for (const auto &[uid, path] : uids) {
 		builder.set_uid(uid, r_tables.paths.intern(path));
 	}
+	add_gdscripts(p_files, r_tables, builder);
 	std::set<std::string> named;
 	for (const auto &[name, bytes] : p_files) {
 		const std::string path = "res://" + name;
@@ -247,13 +313,41 @@ ProjectFiles::ProjectFiles(const FileBytes &p_files, const ProjectFiles *p_befor
 		tables_(p_before ? p_before->tables_ : std::make_shared<base::ProjectTables>()),
 		state_(std::make_unique<project::State>(project::State::Shared{ tables_.get(), &inputs_ }, snapshot_of(p_files, *tables_, p_options, &assumed_), p_before ? p_before->state_.get() : nullptr)) {}
 
+// The path in a call such as `get_node("A")` that begins at the token.
+static std::optional<std::string> path_argument(const syntax::ParsedFile &p_file, syntax::TokenIndex p_token) {
+	const syntax::TokenArray &tokens = p_file.tokens;
+	const auto next = [&](syntax::TokenIndex p_from) {
+		while (p_from < tokens.size() && syntax::is_trivia(tokens.kind(p_from))) {
+			p_from++;
+		}
+		return p_from;
+	};
+	const syntax::TokenIndex name = next(p_token);
+	const syntax::TokenIndex open = next(name + 1);
+	const syntax::TokenIndex path = next(open + 1);
+	if (path >= tokens.size() || tokens.kind(path) != syntax::TokenKind::String || tokens.text(open) != "(") {
+		return std::nullopt;
+	}
+	const std::string_view text = tokens.text(name);
+	const bool finds = text == "get_node" || text == "get_node_or_null" || text == "has_node";
+	return finds ? std::optional<std::string>(syntax::string_value(tokens, path)) : std::nullopt;
+}
+
 // The paths in a script that can lead to a node, and whether it is certain that they are
-// paths: after `$`, or in strings, also one after the other as in `$A.get_node("B")`.
+// paths: after `$` and as an argument that names a node, but not in other strings. Also one
+// after the other as in `$A.get_node("B")`.
 static std::map<std::string, bool> node_paths(const syntax::ParsedFile &p_file) {
 	std::map<std::string, bool> found;
 	const std::set<std::string> strings = strings_in(p_file);
 	for (const std::string &text : strings) {
 		found.emplace(text, false);
+	}
+	for (syntax::TokenIndex token = 0; token < p_file.tokens.size(); token++) {
+		if (!syntax::is_trivia(p_file.tokens.kind(token))) {
+			if (const std::optional<std::string> path = path_argument(p_file, token)) {
+				found[*path] = true;
+			}
+		}
 	}
 	for (syntax::NodeIndex node = 0; node < p_file.tree.size(); node++) {
 		if (p_file.tree.kind(node) != syntax::NodeKind::GetNode) {
@@ -263,6 +357,12 @@ static std::map<std::string, bool> node_paths(const syntax::ParsedFile &p_file) 
 			found[*path] = true;
 			for (const std::string &text : strings) {
 				found.emplace(*path + "/" + text, false);
+			}
+			const syntax::TokenIndex after = p_file.tree.end_token(node);
+			if (after < p_file.tokens.size() && p_file.tokens.text(after) == ".") {
+				if (const std::optional<std::string> more = path_argument(p_file, after + 1)) {
+					found[*path + "/" + *more] = true;
+				}
 			}
 		}
 	}

@@ -1,0 +1,15 @@
+class_name Door
+extends Node2D
+# door.tscn has mistakes of its own, and other scenes inherit it.
+
+@reflect signal opened
+
+@export pub var width: int = 1
+
+
+#> 7.1.2c1: what a scene inherits is checked again where it puts another script on the node, and a mistake that was there before stays one error
+@reflect func swing() -> void:
+	print("swings")
+
+func shut() -> void:
+	pass

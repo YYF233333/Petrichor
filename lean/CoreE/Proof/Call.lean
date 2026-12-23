@@ -27,7 +27,7 @@ private theorem suspend (A : Agrees cx ke T W eid σ st c fr vs)
   refine ⟨he, hk, heq, hkq, hperm, { A with
     loans := rfl
     held := hr
-    agree := agree_forget (Agree.keep keep A.agree (fun _ h => h) (fun _ _ _ h => mem_live_gam h)) _
+    agree := agree_forget (agree_forget (Agree.keep keep A.agree (fun _ h => h) (fun _ _ _ h => mem_live_gam h)) _) _
     distinct := fun a ha b hb => A.distinct a (sub.subset ha) b (sub.subset hb)
     unique := A.unique.sublist (sub.map _)
     vals := fun a ha => A.vals a (sub.subset ha)

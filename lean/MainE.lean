@@ -90,6 +90,12 @@ def plain : Value := .bound (0x8000000000000000 ||| 1) 1
 /-- A `Pose` of `parts.e`: the parts `at`, `size` and `name`. -/
 def pose : Value := .product [item 2, .int 5, item 1]
 
+/-- A `Named` of `slots.e`: the item `n`, at (4, 5). -/
+def named (n : UInt64) : Value := .product [item n, .product [.int 4, .int 5]]
+
+/-- A reply that leaves `who` of `slots.e`, its second family, as it was. -/
+def keeps (vs : List Value) : Input := .reply 0 vs (({} : Store).insert (1, [item 9]) (named 1))
+
 /-- The member slot of `body-s09-no-extends.e`. -/
 def plainSlot : String := "member.script.Plain.count"
 
@@ -375,6 +381,35 @@ def runCases : List RunCase := [
     expect := "make(3); use(ref3); drop_maybe(Some(ref3)) => ok(7) gives []" },
   { file := "parts.e", entry := "maybe", args := [.bool false], script := [rel]
     expect := "drop_maybe(None) => ok(0) gives []" },
+  -- §8.2.2: a slot keeps values with parts. What carries a holding is lent until the next
+  -- request or `swap`; a `swap` takes the new value's holdings and gives the old value's.
+  { file := "slots.e", entry := "shift", args := [item 9, .int 3], store := [(("pos", [item 9]), .product [.int 4, .int 5])]
+    expect := "load pos[ref9]=Full((4, 5)); swap pos[ref9]:(7, 5)<-Full((4, 5)) => ok(5) gives []" },
+  { file := "slots.e", entry := "name", args := [item 9], store := [(("who", [item 9]), named 1)], script := [reply 0 [item 1]]
+    expect := "load who[ref9]=Full((ref1, (4, 5))); copy(ref1) => ok(ref1) gives [ref1]" },
+  { file := "slots.e", entry := "name", args := [item 9], script := [reply 0 [.fault 4]], expect := "load who[ref9]=Empty; rt.fail.SlotEmpty(site) => fault(fault4) gives []" },
+  { file := "slots.e", entry := "size", args := [item 9], store := [(("who", [item 9]), named 1)], script := [reply 0 [.int 7]]
+    expect := "load who[ref9]=Full((ref1, (4, 5))); use(ref1) => ok(12) gives []" },
+  { file := "slots.e", entry := "latest", args := [item 9]
+    store := [(("last", [item 9]), .arm "Some" (.product [item 2])), (("who", [item 9]), named 1)], script := [reply 0 [.int 7]]
+    expect := "load last[ref9]=Full(Some(ref2)); load who[ref9]=Full((ref1, (4, 5))); look(ref2, ref1) => ok(7) gives []" },
+  { file := "slots.e", entry := "latest", args := [item 9], store := [(("last", [item 9]), .arm "None" .unit)], expect := "load last[ref9]=Full(None) => ok(0) gives []" },
+  { file := "slots.e", entry := "rename", args := [item 9, item 3], store := [(("who", [item 9]), named 1)], script := [rel]
+    expect := "swap who[ref9]:(ref3, (0, 0))<-Full((ref1, (4, 5))); drop_named((ref1, (4, 5))) => ok() gives []" },
+  { file := "slots.e", entry := "keep", args := [item 9], store := [(("who", [item 9]), named 1)]
+    script := [reply 0 [item 1], reply 0 [.int 7], reply 0 [.int 8], rel], expect := "load who[ref9]=Full((ref1, (4, 5))); copy(ref1); use(ref1); use(ref1); release(ref1) => ok(15) gives []" },
+  { file := "slots.e", entry := "marked", args := [item 9, .unit], store := [(("mark", [item 9]), .unit)], expect := "swap mark[ref9]:()<-Full(()); load mark[ref9]=Full(()) => ok(()) gives []" },
+  -- The loan from `who` lasts over a `case` with no way that ends it, one of which returns.
+  { file := "slots.e", entry := "either", args := [item 9, .bool true], store := [(("who", [item 9]), named 1)]
+    script := [reply 0 [.int 7]], expect := "load who[ref9]=Full((ref1, (4, 5))); use(ref1) => ok(10) gives []" },
+  -- It ends on one way here, and nothing after uses it.
+  { file := "slots.e", entry := "settle", args := [item 9, .bool true], store := [(("who", [item 9]), named 1)]
+    script := [keeps [.int 7]]
+    expect := "load who[ref9]=Full((ref1, (4, 5))); use(ref1); load who[ref9]=Full((ref1, (4, 5))) => ok(11) gives []" },
+  -- Each round of a loop reads the slot anew.
+  { file := "slots.e", entry := "total", args := [item 9, .int 2], store := [(("who", [item 9]), named 1)]
+    script := [keeps [.int 7], keeps [.int 8], keeps [.int 1]]
+    expect := "load who[ref9]=Full((ref1, (4, 5))); use(ref1); load who[ref9]=Full((ref1, (4, 5))); use(ref1); load who[ref9]=Full((ref1, (4, 5))); use(ref1) => ok(16) gives []" },
   -- Reassigned in a loop: each old value goes at once; at the end b, then a.
   { file := "reloop.e", entry := "spin", args := [.int 2]
     script := [reply 0 [item 1], reply 0 [item 2], reply 0 [item 11], rel, reply 0 [item 12], rel, rel, rel]
@@ -495,8 +530,8 @@ def rejectCases : List (String × String) := [
   -- The stop self-check of run(t) stops the entry (§8.2.3 point 5), which needs a stop exit.
   ("reject/plan-stop.e", "the contract has no stop exit"),
   -- A moved name is not used again (§8.2.1): an operand read before a later one moved its holding.
-  ("reject/stale.e", "an operand is used after its holding moved"),
-  ("reject/stale-join.e", "an operand is used after its holding moved"),
+  ("reject/stale.e", "an operand is used after its holding moved or its loan ended"),
+  ("reject/stale-join.e", "an operand is used after its holding moved or its loan ended"),
   ("reject/heldat-literal.e", "held at y: it carries no holding"),
   ("reject/literal.e", "literal CoreK.Lit.none outside the subset"),
   ("reject/merge.e", "paths merge with other results or holdings"),
@@ -517,13 +552,20 @@ def rejectCases : List (String × String) := [
   ("reject/view.e", "view: the value's type is not below it, or carries a holding that would be lost"),
   ("reject/view-drops.e", "view: the value's type is not below it, or carries a holding that would be lost"),
   ("reject/unowned-taken.e", "eat takes the holding that another argument rests on"),
-  ("reject/unowned-late.e", "an operand is used after its holding moved"),
+  ("reject/unowned-late.e", "an operand is used after its holding moved or its loan ended"),
   ("reject/unowned-jump.e", "a jump argument rests on a holding, which the parameter would not show"),
   ("reject/unowned-return.e", "sigma/borrow in f: only an input is borrowed, and only as &A, and no result is an Unowned"),
   ("reject/unowned-merge.e", "a result rests on a holding, which it would not show where the paths merge"),
-  ("reject/unowned-chain.e", "an operand is used after its holding moved"),
+  ("reject/unowned-chain.e", "an operand is used after its holding moved or its loan ended"),
   ("reject/unowned-up.e", "view: the value's type is not below it, or carries a holding that would be lost"),
   ("reject/unowned-lend.e", "ask use: a value has the wrong type"),
+  -- What a slot lends ends with the next request, `swap` or release, on any way to where it is used.
+  ("reject/loan-operand.e", "an operand is used after its holding moved or its loan ended"),
+  ("reject/loan-name.e", "w is not defined here"),
+  ("reject/loan-way.e", "w is not defined here"),
+  ("reject/loan-swap.e", "w is not defined here"),
+  ("reject/loan-release.e", "w is not defined here"),
+  ("reject/loan-jump.e", "w is not defined here"),
   ("reject/direct-final.e", "direct body: a final entry is not entered by a call"),
   ("reject/direct-ctx.e", "direct task: it does not accept every context this entry runs in"),
   ("reject/direct-other-ctx.e", "direct task: a context other than the run's"),
@@ -831,8 +873,10 @@ def main (args : List String) : IO UInt32 := do
   for f in ← files (fixtureDir / "pending") "e" do
     total := total + 1
     unless (← trips f) && (← pending f) do failed := failed + 1
-  total := total + 1
-  unless ← libraryRows (fixtureDir / "pending" / "library.e") do failed := failed + 1
+  let library : System.FilePath := ".." / "src" / "ops" / "library.e"
+  total := total + 2
+  unless (← trips library) && (← pending library) do failed := failed + 1
+  unless ← libraryRows library do failed := failed + 1
   for (f, msg) in rejectCases do
     total := total + 1
     unless ← rejects f msg do failed := failed + 1

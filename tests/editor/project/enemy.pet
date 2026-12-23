@@ -1,0 +1,8 @@
+class_name Enemy
+extends CharacterBody2D
+
+pub var health: int = 10
+
+
+pub func hit(damage: int) -> void:
+	health -= damage

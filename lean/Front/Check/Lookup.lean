@@ -45,7 +45,7 @@ def methods (receiver : Ty) (n : NameId) (around : Around := {}) : List Entry :=
     | .builtin .bareDict => under Table.bareDictMethods n
     | .builtin .string => under Table.textMethods n
     | .builtin .bareCallable => ofCallable n
-    | .signal _ ps => ofSignal ps n around
+    | .signal _ ps => ofSignal ps n
     | .task r => ofTask r n around
     | .packedScene t => ofScene t n
     | .func .. => ofFunction receiver n around.argument
@@ -327,7 +327,7 @@ def explicit (t : Ty) : List Entry :=
   | .variant => [encoded .variant Library.value_encode]
   | .builtin .bareArray => [encoded _ Library.value_encode_array]
   | .builtin .bareDict => [encoded _ Library.value_encode_dict]
-  | .builtin b => written t ++ Table.explicit b ++ packedFrom b ++ fromVariant b
+  | .builtin b => (written t ++ Table.explicit b ++ packedFrom b ++ fromVariant b).map fun e => { e with own := e.params [] = [t] }
   -- One without fields. The engine's take any number, a script's only those of its cases.
   | .enum_ (.engine o n) [] => [.plain [int] (.enum_ (.engine o n) []) (.openEnum (.arg 0))]
   | .enum_ (.script _) _ => [.plain [int] t (of1 (Library.enum_of · t) (.arg 0))]

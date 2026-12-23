@@ -65,6 +65,38 @@ func use(a: Item, b: Item) -> int:
 	print("end")
 
 
+func in_place_of(used: Item) -> Item:
+	return Item.new("in place of " + used.name)
+
+
+#> 4.3.1.2b 4.3.1.1b: an item made for the call that gives the new value goes after the old value too
+#> call assignment_of_a_result()
+#>   drop old
+#>   drop temp
+#>   end
+#>   drop in place of temp
+@reflect func assignment_of_a_result() -> void:
+	var a := Item.new("old")
+	a = in_place_of(Item.new("temp"))
+	print("end")
+
+
+func only(used: Item) -> Array[Item]:
+	return [Item.new("only " + used.name)]
+
+
+#> 4.3.1.1c 4.3.1.1d: an item made for the source of a loop goes before the first round, the source after the last
+#> call made_for_the_source()
+#>   drop temp
+#>   only temp
+#>   drop only temp
+#>   end
+@reflect func made_for_the_source() -> void:
+	for x in only(Item.new("temp")):
+		print(x.name)
+	print("end")
+
+
 #> 4.3.1.2d: a block ends its own variables, the innermost first
 #> call blocks(true)
 #>   inner

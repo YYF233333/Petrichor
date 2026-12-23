@@ -144,7 +144,7 @@ private def ReplyArms (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → 
     (c : Cfg) (as : List Atom) (rq : Request) (rest : List (Nat × VarId)) (arms : List Arm) : Prop :=
   arms.length = rq.replies.size ∧
   ∀ ay ∈ arms.zip rq.replies.toList, ArmTo ke T W c.live ay.1 ay.2.tag ay.2.payload.toList
-    (replyCfg cx { c with gam := forget c.gam (movedVars c.held (picks as.toArray rq.take)) } rest ay.2)
+    (replyCfg cx { c.passed with gam := forget c.passed.gam (movedVars c.held (picks as.toArray rq.take)) } rest ay.2)
 
 private theorem op_ask {ss : List Stmt} {ed : Edge} (hi : OpImpl cx ke T W c [] ss ed)
     (hc : c.ctl = .exec (.ask r) l as) :
@@ -178,7 +178,7 @@ private theorem answered (S : Setting cx ke T W eid es) (A : Agrees cx ke T W ei
       { fr with lent := fr.lent ++ (kprog cx es).lentTokens y.payload.toList vals, loans := [] } vs :=
     { A with lent := by simp only [lentTokens_entries, A.lent]; rfl, loans := rfl }
   let retired := movedVars c.held (picks as.toArray rq.take)
-  let cb := replyCfg cx { c with gam := forget c.gam retired } rest
+  let cb := replyCfg cx { c.passed with gam := forget c.passed.gam retired } rest
   obtain ⟨arm, hm, hfind, harm⟩ := find_reply
     (R := fun a y => ArmTo ke T W c.live a y.tag y.payload.toList (cb y))
     (arms := arms) hn (by simpa using ha.1)
@@ -193,6 +193,8 @@ private theorem answered (S : Setting cx ke T W eid es) (A : Agrees cx ke T W ei
   rw [ownPos_entries]
   refine ⟨arm, _, hfind, htake, ?_⟩
   obtain ⟨At, live⟩ := after_take Af hc sub rel hp store
+  replace At := At.passed
+  replace live := fun z hz => live z (passed_live hz)
   have hr' : cx.p.sigma.requests[r.toNat]? = some rq := hr
   simp only [execE, hr', ht, lends, hy, Bool.not_true, Bool.false_eq_true, ite_false]
   cases hk : y.kind with

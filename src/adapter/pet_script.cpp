@@ -471,18 +471,83 @@ String PetLoader::_get_resource_type(const String &p_path) const {
 	return extension == "pet" || extension == "petk" ? String(PetScript::get_class_static()) : String();
 }
 
-Ref<PetScript> PetScript::of_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin) {
+bool PetScript::take_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin) {
 	exec::LoadError error;
+	image = exec::load(p_data, p_size, Runtime::get(), true, error);
+	std::string why = error.detail;
+	if (!image || !read(why)) {
+		image = nullptr;
+		UtilityFunctions::push_error(vformat("%s does not load: %s", p_origin, godot_string(why)));
+	}
+	return image != nullptr;
+}
+
+Ref<PetScript> PetScript::of_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin) {
 	Ref<PetScript> script;
 	script.instantiate();
-	script->image = exec::load(p_data, p_size, Runtime::get(), true, error);
-	std::string why = error.detail;
-	if (!script->image || !script->read(why)) {
-		UtilityFunctions::push_error(vformat("%s does not load: %s", p_origin, godot_string(why)));
-		return Ref<PetScript>();
-	}
-	return script;
+	return script->take_artifact(p_data, p_size, p_origin) ? script : Ref<PetScript>();
 }
+
+#ifdef TOOLS_ENABLED
+void PetScript::set_source(const String &p_source, const String &p_path) {
+	has_source = true;
+	source = p_source;
+	header = read_header(p_path, p_source);
+	if (!image) {
+		base = native_base(header);
+	}
+}
+
+// With an error too: the editor asks this only to go on with a script, such as that of an
+// autoload, and shows its errors elsewhere. It makes no instance without an image.
+bool PetScript::_is_valid() const {
+	return image || has_source;
+}
+StringName PetScript::_get_global_name() const {
+	return header.class_name;
+}
+bool PetScript::_has_source_code() const {
+	return has_source;
+}
+String PetScript::_get_source_code() const {
+	return source;
+}
+void PetScript::_set_source_code(const String &p_code) {
+	set_source(p_code, get_path());
+}
+String PetScript::_get_class_icon_path() const {
+	return header.icon_path;
+}
+bool PetScript::_is_tool() const {
+	return header.is_tool;
+}
+bool PetScript::_is_abstract() const {
+	return header.is_abstract;
+}
+#else
+bool PetScript::_is_valid() const {
+	return image != nullptr;
+}
+StringName PetScript::_get_global_name() const {
+	return StringName();
+}
+bool PetScript::_has_source_code() const {
+	return false;
+}
+String PetScript::_get_source_code() const {
+	return String();
+}
+void PetScript::_set_source_code(const String &) {}
+String PetScript::_get_class_icon_path() const {
+	return String();
+}
+bool PetScript::_is_tool() const {
+	return false;
+}
+bool PetScript::_is_abstract() const {
+	return false;
+}
+#endif
 
 Ref<PetScript> PetScript::of_core_e(const PackedByteArray &p_text, const String &p_origin) {
 	std::vector<uint8_t> artifact;
@@ -502,19 +567,21 @@ Variant PetLoader::_load(const String &p_path, const String &p_original_path, bo
 	if (p_path.get_extension().to_lower() == "pet") {
 #ifdef TOOLS_ENABLED
 		if (Engine::get_singleton()->is_editor_hint()) {
-			const std::vector<Built> built = build_scripts(p_path);
-			if (built.empty()) {
-				UtilityFunctions::push_error(vformat("%s does not load: it is not among the project's scripts", p_path));
-				return ERR_FILE_NOT_FOUND;
+			const String source = FileAccess::get_file_as_string(p_path);
+			if (FileAccess::get_open_error() != OK) {
+				return FileAccess::get_open_error();
 			}
-			for (const std::string &error : built[0].errors) {
-				UtilityFunctions::push_error(godot_string(error));
+			// It loads with errors too, since whoever opens it wants to repair them. The
+			// script editor shows them, and before the project runs PetBuild does.
+			Ref<PetScript> script;
+			script.instantiate();
+			for (const Built &built : build_scripts(p_path)) {
+				if (built.errors.empty()) {
+					script->take_artifact(built.artifact.data(), built.artifact.size(), p_original_path);
+				}
 			}
-			if (!built[0].errors.empty()) {
-				return ERR_PARSE_ERROR;
-			}
-			const Ref<PetScript> script = PetScript::of_artifact(built[0].artifact.data(), built[0].artifact.size(), p_original_path);
-			return script.is_valid() ? Variant(script) : Variant(ERR_FILE_CORRUPT);
+			script->set_source(source, p_original_path);
+			return script;
 		}
 #endif
 		path = artifact_path(p_path);
@@ -530,5 +597,26 @@ Variant PetLoader::_load(const String &p_path, const String &p_original_path, bo
 	const Ref<PetScript> script = PetScript::of_artifact(bytes.ptr(), size_t(bytes.size()), p_original_path);
 	return script.is_valid() ? Variant(script) : Variant(ERR_FILE_CORRUPT);
 }
+
+#ifdef TOOLS_ENABLED
+Error PetSaver::_save(const Ref<Resource> &p_resource, const String &p_path, uint32_t) {
+	const Ref<PetScript> script = p_resource;
+	ERR_FAIL_COND_V(script.is_null() || !script->has_source, ERR_INVALID_PARAMETER);
+	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+	if (file.is_null()) {
+		return FileAccess::get_open_error();
+	}
+	return file->store_string(script->source) ? OK : ERR_CANT_CREATE;
+}
+
+bool PetSaver::_recognize(const Ref<Resource> &p_resource) const {
+	const PetScript *script = Object::cast_to<PetScript>(p_resource.ptr());
+	return script && script->has_source;
+}
+
+PackedStringArray PetSaver::_get_recognized_extensions(const Ref<Resource> &p_resource) const {
+	return _recognize(p_resource) ? PackedStringArray({ "pet" }) : PackedStringArray();
+}
+#endif
 
 } // namespace petrichor

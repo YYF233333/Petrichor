@@ -173,7 +173,8 @@ def solved (w : Where) (n : UInt32) (ts : List Tell) (i : Nat) : Judge St (Optio
 
 /-- The `count` open types from the `first` on, as `ts` tell them. `names`: those that a script
 gives them. An operation of the language has no names for them, so there the error stands at
-the argument that has no type itself, as `[]`. -/
+the argument that has no type itself, as `[]`, or there is no such operation: `xs.map(c)` with a
+`Callable`. -/
 def solve (w : Where) (n : UInt32) (names : List NameId) (ss : List Shape) (ts : List Tell) (first : Nat) : (count : Nat) → Judge St (List Ty)
   | 0 => pure []
   | k + 1 => do
@@ -181,6 +182,7 @@ def solve (w : Where) (n : UInt32) (names : List NameId) (ss : List Shape) (ts :
     | some t => return t :: (← solve w n names ss ts (first + 1) k)
     | none => match names, ss.find? (!valueIn ·) with
       | [], some s => .refuse .untyped (w.at_ s.at_)
+      | [], none => .refuse (.overload (Shape.allTypes ss) false) (w.at_ n)
       | _, _ => .refuse (.needsTypeArgs names) (w.at_ n)
 
 /-- The same without a question or a report, for one of several signatures: each open type is
