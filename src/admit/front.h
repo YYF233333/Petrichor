@@ -63,11 +63,10 @@ typedef enum PetrichorFrontJob {
 	// Beside it: the reports of the cycle (Front.Wire.itemSaid). Asks for no item of
 	// the cycle. Of a cycle of `loaded` it asks for the `body` items of those files.
 	PETRICHOR_FRONT_CYCLE = 1,
-	// Input: every tree of one file (Front.InputWire.file). Answer: the artifact, or
-	// nothing where the file or a declaration that it uses has an error. Beside it:
-	// the reports and tables of each declaration and body, and why there is no
-	// artifact (Front.Wire.fileSaid). It works out each body as the item `body`
-	// does, so the host stores the summaries in it for those items.
+	// Input: the heads of one file's declarations (Front.InputWire.file, without bodies,
+	// each of which is an item). Answer: nothing yet; the artifact will need the bodies.
+	// Beside it: the reports and tables of each declaration, and why there is no artifact
+	// (Front.Wire.fileSaid).
 	PETRICHOR_FRONT_FILE = 2,
 	// Input: a scene or resource file, or none for the autoloads
 	// (Front.Wire.savedInput). No answer. Beside it: its reports, and what its names

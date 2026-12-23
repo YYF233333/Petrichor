@@ -54,7 +54,8 @@ def last (c : Cx) (n : UInt32) (orType : Bool) : Step := .report do
   match ← look (.thing n) with
   | .value => return
   | .type _ => if !orType then .refuse .noValue (c.at_ n)
-  | t => nomatch ← Read.noValue c n t
+  -- A generic function at these arguments, as a value.
+  | _ => Check.unwritten "functions" (c.at_ n)
 
 /-- `x[a, b]` has no meaning as a subscript. -/
 def severalOf (c : Cx) (n base : UInt32) : Step := .refused n do
