@@ -246,6 +246,7 @@ def Program.declKind (p : Program) (n : String) (args : List TyId) : Kind :=
         let ty := p.subst ps.toList args p.types.size
         match p.types[body.toNat]? with
         | some (.record fs) => some (.ofProd (fs.toList.map (ty ·.2)))
+        | some (.tuple as) => some (.ofProd (as.toList.map ty))
         | some (.sum arms) => some (.sum (arms.toList.map fun (tag, fs) => (tag, fs.toList.map (ty ·.2))))
         | _ => none
       else none).getD .other
@@ -437,19 +438,19 @@ def Program.ownPos (p : Program) (tys : Array TyId) : Array UInt32 :=
 def Program.ownArgs {α : Type} (p : Program) (as : List α) (tys : List TyId) : List α :=
   (as.zip tys).filterMap fun (a, t) => if p.owns t then some a else none
 
+/-- A type whose values stand for themselves: no borrow, no slot's content, no ticket. -/
+def Program.plainTy (p : Program) (t : TyId) : Bool :=
+  match p.kindOf t with
+  | .opt _ | .ticket _ | .ref _ | .unowned _ | .other => false
+  | _ => true
+
 def Program.subsetTy (p : Program) (t : TyId) : Bool :=
   match p.kindOf t with
-  | .opt a => plainTy p a || p.isBorrow a
+  | .opt a => p.plainTy a || p.isBorrow a
   | .ticket a => (p.kindOf a).isBase && !p.owns a
   | .ref _ => p.isBorrow t
   | .unowned a => (p.kindOf a).isCls
-  | _ => plainTy p t
-where
-  /-- A type whose values stand for themselves. -/
-  plainTy (p : Program) (t : TyId) : Bool :=
-    match p.kindOf t with
-    | .opt _ | .ticket _ | .ref _ | .unowned _ | .other => false
-    | _ => true
+  | _ => p.plainTy t
 
 /-- The first type id of kind `k`, or `noRef`. -/
 def Program.findTy (p : Program) (k : Kind) : TyId :=
@@ -698,16 +699,17 @@ def Ctx.noSwap (cx : Ctx) (b lo i : Nat) : Bool :=
   let ss := ((cx.e.blocks[b]?).map (·.stmts)).getD #[]
   (List.range i).all fun k => k < lo || !(ss[k]? matches some (Stmt.swap ..))
 
-/-- `a` at position `i` of block `b` is not a slot borrow gone stale: a parameter
-of this block, or read by a statement of it, with no `swap` since. -/
+/-- `a` at position `i` of block `b` is not a slot borrow gone stale: there was no
+`swap` since the statement of this block that read it, or since the block was entered.
+On the way into the block it was good (`slotReaches`). -/
 def Ctx.fresh (cx : Ctx) (b i : Nat) : Atom → Bool
   | .var x => !cx.slotBorrow x || (match siteOf cx.ds x with
-      | .param d _ => d == b && cx.noSwap b 0 i
-      | .stmt d j => d == b && cx.noSwap b (j + 1) i
+      | .param .. => cx.noSwap b 0 i
+      | .stmt d j => cx.noSwap b (if d == b then j + 1 else 0) i
       | _ => false)
   | .lit _ => true
 
-/-- `a` is no slot borrow: it may cross a yield, or be carried into another block. -/
+/-- `a` is no slot borrow: it may cross a yield. -/
 def Ctx.stable (cx : Ctx) : Atom → Bool
   | .var x => !cx.slotBorrow x
   | .lit _ => true
@@ -741,7 +743,7 @@ def Ctx.quietEdge (cx : Ctx) (b : Nat) : Bool :=
   | _ => false
 
 /-- A borrow read from a slot reaches a target of block `b`, which has `n`
-statements, as argument `x`: no control is handed over on the way, and no `swap`
+statements, as argument or carried variable `x`: no control is handed over on the way, and no `swap`
 came since. `checkEdge` looks for that `swap` where `x` is of a `case`'s payload. -/
 def Ctx.slotReaches (cx : Ctx) (b n : Nat) (x : VarId) : Bool :=
   cx.quietEdge b && (siteOf cx.ds x matches .arm .. || cx.fresh b n (.var x))
@@ -1061,8 +1063,8 @@ def checkTarget (cx : Ctx) (b n : Nat) (arm : ArmCtx) (S : List VarId) (known : 
   forIdx tb.contract.uses.size fun j => do
     req (cx.inScope b n (tb.contract.uses[j]?.getD 0)) w .inv1 "carried"
       fun _ => s!"{tb.name} carries over {cx.varName (tb.contract.uses[j]?.getD 0)}, not available here"
-    req (cx.stable (.var (tb.contract.uses[j]?.getD 0))) w .inv3 "escape"
-      fun _ => s!"{tb.name} carries over a borrow read from a slot"
+    req (cx.stable (.var (tb.contract.uses[j]?.getD 0)) || cx.slotReaches b n (tb.contract.uses[j]?.getD 0)) w .inv3 "escape"
+      fun _ => s!"{tb.name} carries over a borrow read from a slot, which has ended"
     req (cx.lenderStays t.block.toNat tb t.args (tb.contract.uses[j]?.getD 0)) w .inv3 "escape"
       fun _ => s!"{tb.name} carries over {cx.varName (tb.contract.uses[j]?.getD 0)}, and gives the name it rests on to another value"
   req ((S.map Atom.var).isPerm ((cx.blockHolds tb).map (substParam tb.params t.args))) w .inv2 "edge-holds"
@@ -1510,7 +1512,7 @@ def checkClasses (p : Program) : CheckM Unit := do
 def checkStorages (p : Program) : CheckM Unit :=
   forIdx p.storages.size fun k => do
     let st := p.storages[k]?.getD default
-    req (st.locators.all (fun t => p.subsetTy t && !p.borrowish t) && (p.kindOf st.content).isBase)
+    req (st.locators.all (fun t => p.subsetTy t && !p.borrowish t) && p.plainTy st.content)
       { entry := st.name } .subset "storage"
       fun _ => "storage type outside the subset"
     req (st.pres.all (p.preOk st.locators)) { entry := st.name } .sigma "pre"

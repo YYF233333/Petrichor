@@ -130,7 +130,7 @@ private def genArm (cx : LCx) (c : Cfg) (x : VarId) (whole : Bool) (k : List SFr
   need (!tys.contains noRef) "case: the borrow of a part is not declared"
   need (a.2.1.length == tys.length) "case arm binds another number of values"
   let ob ← openBlock cx a.1 (armOpen c x whole k) tys
-  let ob := { ob with borrows := (armLoans cx c x tys ob.payload).map fun (z, y) => { var := z, lender := .held y } }
+  let ob := { ob with borrows := armBorrows cx c x tys ob.payload }
   let cb := armCfg cx c x whole tys a.2.1 a.2.2 k ob.payload
   fill ob cb (← gen cx cb)
   let zs ← tys.mapM (fresh "c")
@@ -155,7 +155,7 @@ private theorem genArm_ok {base : GS} {a : EArm} {arm : Arm}
   obtain ⟨ob₀, opened, hopen, h⟩ := bind_ok h
   let tys := if whole then (tags.lookup a.1).getD [] else ((tags.lookup a.1).getD []).map cx.sig.lentTy
   let ob : Opened := { ob₀ with
-    borrows := (armLoans cx c x tys ob₀.payload).map fun (z, y) => { var := z, lender := .held y } }
+    borrows := armBorrows cx c x tys ob₀.payload }
   obtain ⟨⟨ss, ed⟩, generated, hgen, h⟩ := bind_ok h
   obtain ⟨⟨⟩, filled, hfill, h⟩ := bind_ok h
   obtain ⟨zs, out, hfresh, h⟩ := bind_ok h

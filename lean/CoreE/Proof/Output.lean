@@ -116,11 +116,11 @@ def defCfg (c : Cfg) (atK : List (EVar × VarId)) (ps : List JParam) (body : Exp
            held := defHeld c (pl.info.modes.zip pl.ys), joins := c.joins ++ plans.map (·.info),
            sk := [.out b (live.map .var)] }
 
-/-- Where a definition's block starts before its body (`start` in `gen`):
-from it `gen` takes what the block carries besides its parameters. -/
-def planStart (c : Cfg) (atK : List (EVar × VarId)) (pl : Plan) (b : BlockId) (live : List VarId) : Cfg :=
-  { c with ctl := .ret [], gam := forget c.gam (atK.map (·.2)), held := defHeld c (pl.info.modes.zip pl.ys),
-           sk := [.out b (live.map .var)] }
+/-- Where a `join`'s definitions start from: they are entered by a jump, before which
+others may have run, so no loan from a slot is there. `l` are the loans that `gen`
+goes on with into the `join`, whose merge block is `b`. -/
+abbrev defBase (c : Cfg) (l : Loans) (b : BlockId) (live : List VarId) : Cfg :=
+  ({ c with loans := l, sk := [.out b (live.map .var)] } : Cfg).passed
 
 /-- What `gen` fixes when it enters `join defs in x` from `c`: the variables
 `held at` takes over, the merge block `b` carrying `live`, and one plan per
@@ -143,17 +143,13 @@ structure JoinOk (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
     Params ke T d.2.info.block.toNat d.2.ys ∧ d.2.ys.length = d.1.2.1.length ∧
     (∀ yt ∈ d.2.ys.zip d.1.2.1, T yt.1 = yt.2.2.1) ∧
     (∀ y ∈ d.2.ys, y ∉ c.live) ∧ d.2.ys.Nodup ∧
-    W d.2.info.block.toNat = some (defCfg c atK d.1.2.1 d.1.2.2 d.2 plans b live)
+    ∃ l, W d.2.info.block.toNat = some (defCfg (defBase c l b live) atK d.1.2.1 d.1.2.2 d.2 plans b live)
   apart : ∀ d ∈ plans, ∀ d' ∈ plans, d ≠ d' → ∀ y ∈ d.ys, y ∉ d'.ys
   /-- A definition takes over each held position at most once (`gen`
   compares the positions the `at` names resolve to). -/
   once : ∀ d ∈ defs.zip plans, ∀ z, d.2.info.modes.count (.at z) ≤ 1
   /-- What the code after the `join` reads, which a jump's cleanup keeps. -/
   after : ∀ d ∈ plans, d.info.after = live
-  /-- What a definition's block carries besides its parameters: what its
-  start can read, the merge's `live` among it, so a jump to it keeps them. -/
-  uses : ∀ d ∈ defs.zip plans,
-    d.2.info.uses = ((planStart c atK d.2 b live).carried fun y => cx.sig.owns (T y)).filter fun v => !d.2.ys.contains v
 
 /-- Leaving a `scope` with results `as` to the continuation `k`. -/
 def scopeCfg (c : Cfg) (as : List Atom) (k : List SFrame) : Cfg :=
@@ -190,14 +186,14 @@ inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
       SStep cx ke T W c { c with ctl := .eval x, sk := .op o l [] xs :: c.sk }
   | await {c : Cfg} {x : Expr} {l : Loc} : c.ctl = .eval (.await x l) →
       SStep cx ke T W c { c with ctl := .eval x, sk := .await l :: c.sk }
-  | case {c : Cfg} {x : Expr} {arms : List (String × List EVar × Expr)} {b : BlockId} {live : List VarId} :
+  | case {c : Cfg} {x : Expr} {arms : List (String × List EVar × Expr)} {b : BlockId} {live : List VarId} {l : Loans} :
       c.ctl = .eval (.case x arms) → live = (caseBase c x).live →
       (∀ co, W b.toNat = some co → SameBase co (caseBase c x)) →
-      SStep cx ke T W c { c with ctl := .eval x, sk := [.case arms, .out b (live.map .var)] }
+      SStep cx ke T W c { c with ctl := .eval x, sk := [.case arms, .out b (live.map .var)], loans := l }
   | join {c : Cfg} {defs : List (Label × List JParam × Expr)} {x : Expr} {b : BlockId} {live : List VarId}
-      {atK : List (EVar × VarId)} {plans : List Plan} :
+      {atK : List (EVar × VarId)} {plans : List Plan} {l : Loans} :
       c.ctl = .eval (.join defs x) → JoinOk cx ke T W c defs b live atK plans →
-      SStep cx ke T W c { c with ctl := .eval x, joins := c.joins ++ plans.map (·.info), sk := [.out b (live.map .var)] }
+      SStep cx ke T W c { c with ctl := .eval x, joins := c.joins ++ plans.map (·.info), sk := [.out b (live.map .var)], loans := l }
   | replace {c : Cfg} {x : EVar} {y : Expr} {xk : VarId} : c.ctl = .eval (.replace x y) →
       c.gam[x.toNat]? = some (some (.var xk)) → heldVar c.held (.var xk) = true →
       SStep cx ke T W c { c with ctl := .eval y, sk := .replace x xk :: c.sk }
@@ -352,9 +348,9 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
       c.ctl = .park (.var q) l → cx.sig.kindOf (T q) = .ticket rt →
       z ∉ c.live → w ∉ c.live → t1.args = #[.var z] → t2.args = #[.var w] →
       (∃ y, Params ke T t1.block.toNat [y] ∧ T y = rt ∧ y ∉ c.live ∧
-        W t1.block.toNat = some (checkedCfg cx { c with ctl := .ret [.var y] } (.ret [.var y]) { c with ctl := .ret [.var y] })) →
+        W t1.block.toNat = some (checkedCfg cx { c.passed with ctl := .ret [.var y] } (.ret [.var y]) { c.passed with ctl := .ret [.var y] })) →
       (∃ y, Params ke T t2.block.toNat [y] ∧ T y = reasonTy cx ∧ y ∉ c.live ∧
-        W t2.block.toNat = some (exitBy cx c .stop [.var y] c.held)) →
+        W t2.block.toNat = some (exitBy cx c.passed .stop [.var y] c.held)) →
       DeepImpl cx ke T W c l t3 → cx.c.ctxs = [.run] →
       Impl cx ke T W c [] (.park (.var q) z t1 w t2 t3)
   /-- The stop self-check (§8.2.3 point 5): a `case` on the run's context `cv`
@@ -390,8 +386,8 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
   name reaches after the merge, become its parameters, of their types, and
   each holding moves with its value. -/
   | out {c : Cfg} {as : List Atom} {b : BlockId} {live0 live : List Atom} {k : List SFrame} {co : Cfg}
-      {ps : List VarId} : c.ctl = .ret as → c.sk = .out b live0 :: k →
-      live = outLive (fun y => cx.sig.owns (T y)) c.held live0 →
+      {ps lost : List VarId} : c.ctl = .ret as → c.sk = .out b live0 :: k →
+      live = outLive (fun y => cx.sig.owns (T y) || lost.contains y) c.held live0 →
       W b.toNat = some co → Params ke T b.toNat ps → ps.length = (outArgs c.held live as).length →
       holdPositions c.held live (outArgs c.held live as) ≠ none →
       co.ctl = .ret ((ps.take as.length).map .var) → co.held = outHeld c.held (outArgs c.held live as) ps →
@@ -418,7 +414,7 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
       {n : BlockId} {ss : List Stmt} {ed : Edge} : c.ctl = .clean (x :: todo) next →
       cx.p.releaseOf (T x) = some rel → cx.sig.requests[rel.toNat]? = some rq → rq.replies[0]? = some y →
       Params ke T n.toNat [] →
-      W n.toNat = some { c with ctl := .clean todo next, held := c.held.filter (·.2 != x), gam := forget c.gam [x] } →
+      W n.toNat = some { c.passed with ctl := .clean todo next, held := c.held.filter (·.2 != x), gam := forget c.passed.gam [x] } →
       (match cx.sig.kindOf (T x) with
         | .opt cls => ∃ br z o, z ∉ c.kept ∧ o ∉ c.kept ∧ ss = [] ∧
             ed = .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := n, args := #[] } },
@@ -464,11 +460,11 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
   for the error Σ③ names for an empty slot, at the op's site. -/
   | load {c : Cfg} {s : UInt32} {sto : Storage} {l : Loc} {as : List Atom} {x : VarId} {k : String}
       {r : UInt32} {bad : BlockId} {arm : Arm} : c.ctl = .exec (.load s) l as → cx.sig.storages[s.toNat]? = some sto →
-      sto.empty = some k → cx.p.failOf k = some r → x ∉ c.live → T x = slotTy cx.sig s →
-      ArmTo ke T W c.live arm "Full" [sto.content] (fun ps => { c with ctl := .ret (ps.map .var) }) →
+      sto.empty = some k → cx.p.failOf k = some r → x ∉ c.live → T x = loadTy cx.sig s →
+      ArmTo ke T W c.live arm "Full" [cx.sig.lentTy sto.content] (loadCfg cx c sto.content) →
       Params ke T bad.toNat [] → W bad.toNat = some { c with ctl := .exec (.ask r) l [.lit (.loc l)] } →
       as.length = sto.locators.size →
-      OpImpl cx ke T W c [] [.load x (slotTy cx.sig s) (opRef sto.name s) as.toArray]
+      OpImpl cx ke T W c [] [.load x (loadTy cx.sig s) (opRef sto.name s) as.toArray]
         (.case (.var x) #[{ tag := "Empty", binds := #[], target := { block := bad, args := #[] } }, arm])
   /-- `view T`: the same object, with the binding where `T`'s values carry one;
   where `T` carries a holding, the operand's moves to the result. -/
@@ -499,13 +495,13 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
       {ss : List Stmt} {ed : Edge} : c.ctl = .exec (.swapIn s) l as → cx.sig.storages[s.toNat]? = some sto →
       as.getLast? = some new → (cx.sig.owns sto.content = true → heldVar c.held new = true) →
       x ∉ c.live → T x = slotTy cx.sig s →
-      Impl cx ke T W { c with ctl := .ret [.var x], gam := forget c.gam (movedVars c.held [new]), held := if cx.sig.owns sto.content then (c.held.filter (·.2 != match new with | .var y => y | _ => 0)) ++ [(c.lvl, x)] else c.held }
+      Impl cx ke T W { c.passed with ctl := .ret [.var x], gam := forget c.passed.gam (movedVars c.held [new]), held := if cx.sig.owns sto.content then (c.held.filter (·.2 != match new with | .var y => y | _ => 0)) ++ [(c.lvl, x)] else c.held }
         ss ed → as.length = sto.locators.size + 1 →
       OpImpl cx ke T W c [] (.swap x (slotTy cx.sig s) (opRef sto.name s) as.dropLast.toArray (some new) :: ss) ed
   | swapOut {c : Cfg} {s : UInt32} {sto : Storage} {l : Loc} {as : List Atom} {x : VarId}
       {ss : List Stmt} {ed : Edge} : c.ctl = .exec (.swapOut s) l as → cx.sig.storages[s.toNat]? = some sto →
       x ∉ c.live → T x = slotTy cx.sig s →
-      Impl cx ke T W { c with ctl := .ret [.var x], held := if cx.sig.owns sto.content then c.held ++ [(c.lvl, x)] else c.held }
+      Impl cx ke T W { c.passed with ctl := .ret [.var x], held := if cx.sig.owns sto.content then c.held ++ [(c.lvl, x)] else c.held }
         ss ed → as.length = sto.locators.size →
       OpImpl cx ke T W c [] (.swap x (slotTy cx.sig s) (opRef sto.name s) as.toArray none :: ss) ed
   /-- A request: one arm per reply, in Σ's order. A normal reply's block
@@ -515,7 +511,7 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
       {arms : List Arm} : c.ctl = .exec (.ask r) l as → cx.sig.requests[r.toNat]? = some rq →
       takeS c.held as rq.take.toList = some held1 → arms.length = rq.replies.size →
       (∀ ay ∈ arms.zip rq.replies.toList, ArmTo ke T W c.live ay.1 ay.2.tag ay.2.payload.toList
-        (replyCfg cx { c with gam := forget c.gam (movedVars c.held (picks as.toArray rq.take)) } held1 ay.2)) →
+        (replyCfg cx { c.passed with gam := forget c.passed.gam (movedVars c.held (picks as.toArray rq.take)) } held1 ay.2)) →
       as.length = rq.params.size →
       OpImpl cx ke T W c [] [] (.ask (opRef rq.name r) as.toArray l arms.toArray)
   /-- `direct f`: a `call` with one arm per exit of `f`, but none for stop
@@ -530,7 +526,7 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
       takeS c.held as (cx.sig.ownPos ce.inputs).toList = some held1 →
       arms.length = (callExits cx ce).length →
       (∀ ax ∈ arms.zip (callExits cx ce), ArmTo ke T W c.live ax.1 ax.2.kind.tag (exitReply cx ce ax.2).payload.toList
-        (replyCfg cx (callArm cx { c with gam := forget c.gam (movedVars c.held (picks as.toArray (cx.sig.ownPos ce.inputs))) }
+        (replyCfg cx (callArm cx { c.passed with gam := forget c.passed.gam (movedVars c.held (picks as.toArray (cx.sig.ownPos ce.inputs))) }
           as ce ax.2.kind) held1 (exitReply cx ce ax.2))) →
       as.length = ce.inputs.size →
       OpImpl cx ke T W c [] [] (.call (.op (opRef fe.name f)) as.toArray l arms.toArray)

@@ -46,7 +46,7 @@ private theorem join_targets {defs : List (Label × List JParam × Expr)} {live 
   obtain ⟨pl, hp, rfl⟩ := List.mem_map.mp h
   rw [← List.map_snd_zip (Nat.le_of_eq hj.len)] at hp
   obtain ⟨⟨d, p⟩, hd, rfl⟩ := List.mem_map.mp hp
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, hw⟩ := hj.plan _ hd
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hw⟩ := hj.plan _ hd
   apply FiniteMerges.step
   intro co as _ _ he hc
   rw [hw] at he
