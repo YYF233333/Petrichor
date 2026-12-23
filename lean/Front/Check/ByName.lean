@@ -127,7 +127,7 @@ def property (at_ : Place) (of : View) (path : String) (isPath : Bool) (value : 
   | .lacks x t =>
     .report ⟨.noMember x (some t), .code at_, []⟩
     return []
-  | .host _ | .unknown => return []
+  | .host _ | .unknown | .missing => return []
 
 /-- The member that `text` names on an `of`, as `a` says. -/
 def one (a : NameArg) (at_ : UInt32) (text : String) (of : View) (first : Nat) (passed : Option Nat) : Judge St (List (Nat × Meant)) := do

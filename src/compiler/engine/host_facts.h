@@ -12,7 +12,7 @@
 //
 // The sources: the classes in ClassDB (snapshot::EngineApiTable), the value types,
 // functions, enums and constants of the extension API (builtin_api.h), and for a script
-// of another language what its reflection shows (snapshot::ForeignMembers).
+// of another language the snapshot. Which members such a script has nobody tells yet.
 
 #include "compiler/base/decl_id.h"
 #include "compiler/front/answer.h"
@@ -44,7 +44,8 @@ public:
 	// Each name once, in the order of the texts.
 	front::Answer<std::vector<front::wire::NameId>> names(const front::wire::ClassRef &p_class) const;
 	// The nearest, and the class that declares it. It has everything that the engine
-	// finds by its name, also what a source cannot use.
+	// finds by its name, also what a source cannot use. `HostMember::Unknown` if a script of
+	// another language may have it.
 	using Member = std::pair<std::optional<front::wire::ClassRef>, front::wire::HostMember>;
 	front::Answer<std::optional<Member>> member(const front::wire::HostRef &p_host, front::wire::NameId p_name) const;
 	std::optional<front::wire::HostEnum> host_enum(std::optional<front::wire::NameId> p_owner, front::wire::NameId p_name) const;
@@ -55,7 +56,7 @@ public:
 	std::optional<front::wire::Global> global(front::wire::NameId p_name) const;
 	// Every question to which the answer is not that there is nothing, for the
 	// transcripts (tests/compiler/front/transcript.h). Of a member only that of the class
-	// that declares it.
+	// that declares it, and none that is unknown.
 	void questions(std::vector<front::wire::Fact> &r_questions) const;
 
 	// The engine's table changes only when an extension comes or goes.

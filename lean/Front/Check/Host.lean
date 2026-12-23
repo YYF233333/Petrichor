@@ -6,7 +6,7 @@ What the engine's API gives, as entries: constructors, methods, operators and me
 value types, its functions, and the methods, properties and signals of its classes.
 tests/core-e/catalogue.py says at its head by which rule a row of the library follows from the
 API of the value types, and lists the rows; this follows the same rule from what C++ answers.
-The rows of classes go by the line engine.call.Class.method of tests/core-e/pending/library.e.
+The rows of classes go by the line engine.call.Class.method of src/ops/library.e.
 What the language says itself is not here (`Front.Check.Lookup`).
 -/
 
@@ -194,19 +194,23 @@ def method (t : Builtin) (name : String) (f : HostFunc) : Option Entry :=
   entry self f.params (f.rest.map (·.ty)) f.result.ty
     (fun u => if f.static || u = .builtin t then some [] else none) (fun _ => row (named t name))
 
-/-- A method of the engine on a container with item types, `self`, which goes to it as the bare
-one of the type `t`: `xs.is_typed()`. For those that the language does not list (§3.5.2
-point 2). -/
-def onContainer (self : Ty) (t : Builtin) (name : String) (f : HostFunc) : Option Entry :=
-  (method t name f).map fun e =>
+/-- The method `e` of a `t` on a `self`, which `as_` makes one. -/
+def onSeen (self t : Ty) (as_ : Names → Row [self] t) (e : Option Entry) : Option Entry :=
+  e.map fun e =>
     { e with
       known := fun u => if u = self then some [] else none
       receiver := fun _ => [self]
       form := fun ts given => (e.form ts given).bind fun g =>
-        if h : e.receiver ts = [.builtin t] then
-          have bare : Form ([.builtin t] ++ spread e.rest (e.params ts) given) (e.result ts) := h ▸ g
-          some (.on (.cons (of1 (Library.container_bare · self (.builtin t)) (.arg 0)) (operands [self] _)) bare)
+        if h : e.receiver ts = [t] then
+          have g : Form ([t] ++ spread e.rest (e.params ts) given) (e.result ts) := h ▸ g
+          some (.on (.cons (of1 as_ (.arg 0)) (operands [self] _)) g)
         else none }
+
+/-- A method of the engine on a container with item types, `self`, which goes to it as the bare
+one of the type `t`: `xs.is_typed()`. For those that the language does not list (§3.5.2
+point 2). -/
+def onContainer (self : Ty) (t : Builtin) (name : String) (f : HostFunc) : Option Entry :=
+  onSeen self (.builtin t) (Library.container_bare · self (.builtin t)) (method t name f)
 
 /-- The function `name(...)` of the engine. One that takes any number of values gets the text
 of them all (§3.5.3). -/
@@ -372,6 +376,15 @@ def accessor (c m : NameId) (f : HostFunc) (index : Option Int32) (ps : List Ty)
 def signal (c s : NameId) (type : Ty) : Form [.cls (.engine c) []] type :=
   .row (ps := [object]) (fun N => request N (.num (.num `signal.engine c.toNat) s.toNat) [] [0]
       (text := fun _ => s!"signal.engine.{N.host (.engine c)}.{N.field s}"))
+    (.cons (asObject _ (.arg 0)) .nil)
+
+/-- `x.m` as a value, for the method `m` that the class `c` declares: the engine's own
+`Callable(x, "m")` with the signature `F`. So it equals one that GDScript has, and does not keep the
+object (§4.2.3 point 1). -/
+def asValue (c m : NameId) (F : Ty) : Form [.cls (.engine c) []] F :=
+  .row (ps := [object]) (fun N => request N (.num (.num `func.method.engine c.toNat) m.toNat) [] [0]
+      (needs := fun _ => [.mk "" [.read (Library.rt_object_alive_family N) [.arg 0]] "ObjectFreed"])
+      (text := fun _ => s!"func.method.engine.{N.host (.engine c)}.{N.field m}"))
     (.cons (asObject _ (.arg 0)) .nil)
 
 /-- `Input` as a value: the object that has the name of its class. -/

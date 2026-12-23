@@ -586,19 +586,22 @@ def member : Codec HostMember :=
     [⟨hostFunc, .method⟩,
      ⟨view.pair ((option view).pair ((option word).pair ((option word).pair ((option int32).pair (option int32Range))))),
       fun (a, b, c, d, e, f) => .prop a b c d e f⟩,
-     ⟨view, .signal⟩, ⟨view.pair (option int64), fun (a, b) => .const a b⟩, ⟨bool, .enum_⟩, ⟨classRef, .cls⟩]
+     ⟨view, .signal⟩, ⟨view.pair (option int64), fun (a, b) => .const a b⟩, ⟨bool, .enum_⟩, ⟨classRef, .cls⟩,
+     ⟨unit, fun _ => .unknown⟩]
     (fun
       | .method f => ⟨0, f⟩
       | .prop a b c d e f => ⟨1, (a, b, c, d, e, f)⟩
       | .signal t => ⟨2, t⟩
       | .const t n => ⟨3, (t, n)⟩
       | .enum_ b => ⟨4, b⟩
-      | .cls c => ⟨5, c⟩)
+      | .cls c => ⟨5, c⟩
+      | .unknown => ⟨6, ()⟩)
     (by intro a; cases a <;> rfl) (by decide)
 
 def hostClass : Codec HostClass :=
-  ((option classRef).pair (nat.pair ((option hostFunc).pair bool))).iso (fun (a, b, c, d) => ⟨a, b, c, d⟩)
-    (fun x => (x.base, x.depth, x.create, x.singleton)) (fun _ => rfl)
+  ((option classRef).pair (nat.pair ((option hostFunc).pair (bool.pair bool)))).iso
+    (fun (a, b, c, d, e) => ⟨a, b, c, d, e⟩) (fun x => (x.base, x.depth, x.create, x.singleton, x.extension))
+    (fun _ => rfl)
 
 def hostEnum : Codec HostEnum :=
   ((list (word.pair int64)).pair (bool.pair bool)).iso (fun (a, b, c) => ⟨a, b, c⟩)
@@ -670,9 +673,10 @@ def savedValue : Codec SavedValue :=
   (string.pair (constVal.pair bool)).iso (fun (a, b, c) => ⟨a, b, c⟩) (fun x => (x.name, x.value, x.own)) (fun _ => rfl)
 
 def savedObject : Codec SavedObject :=
-  ((option string).pair (nodeClass.pair ((option nat).pair ((option nat).pair (bool.pair (bool.pair (list savedValue))))))).iso
-    (fun (a, b, c, d, e, f, g) => ⟨a, b, c, d, e, f, g⟩)
-    (fun x => (x.path, x.cls, x.parent, x.owner, x.own, x.placed, x.given)) (fun _ => rfl)
+  ((option string).pair (nodeClass.pair ((option nat).pair ((option nat).pair (bool.pair (bool.pair
+    ((option nodeClass).pair (list savedValue)))))))).iso
+    (fun (a, b, c, d, e, f, g, h) => ⟨a, b, c, d, e, f, g, h⟩)
+    (fun x => (x.path, x.cls, x.parent, x.owner, x.own, x.placed, x.was, x.given)) (fun _ => rfl)
 
 def savedConnection : Codec SavedConnection :=
   (nat.pair (string.pair ((option nat).pair (string.pair (word.pair (nat.pair ((list constVal).pair bool))))))).iso

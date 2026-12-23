@@ -32,5 +32,4 @@ language/inherit_child.pet:49: override at `layer_maker`: "layer_maker" override
 language/static_child.pet:11: inherited at `label`: "StaticCheck", which this class extends, already has "label". Choose another name.
 language/export_base.tscn:9: mismatch at `later`: Expected "ExportCheck.Order", found "Dictionary".
 language/inherit_base.tscn:7: not_by_name at `_entered`: A scene can only connect to a function marked @reflect. Add @reflect to "_entered" in "InheritBase".
-language/inherit_leaf.tscn:4: not_by_name at `Inherited`: The engine finds "_entered" by its name only if it is marked @reflect.
 language/inherit_leaf.tscn:8: not_by_name at `tick`: A scene can only connect a signal marked @reflect. Add @reflect to "tick" in "InheritBase".

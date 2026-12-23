@@ -86,6 +86,8 @@ snapshot::EngineClass class_of(ClassDBSingleton &r_db, const String &p_name) {
 	cls.name = utf8_of(p_name);
 	cls.parent = utf8_of(r_db.get_parent_class(p_name));
 	cls.can_instantiate = r_db.can_instantiate(p_name);
+	const ClassDBSingleton::APIType api = r_db.class_get_api_type(p_name);
+	cls.is_extension = api == ClassDBSingleton::API_EXTENSION || api == ClassDBSingleton::API_EDITOR_EXTENSION;
 	for (const Variant &info : Array(r_db.class_get_method_list(p_name, true))) {
 		cls.methods.push_back(method_of(info, cls.name));
 	}

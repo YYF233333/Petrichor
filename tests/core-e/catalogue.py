@@ -3,8 +3,8 @@ no operation of the language is without one.
 
     python tests/core-e/catalogue.py [extension_api.json [builtin.e]]
 
-pending/methods.txt says what each operation that the spec defines itself
-becomes, on rows of pending/library.e. Everything else of the built-in types
+src/ops/methods.txt says what each operation that the spec defines itself
+becomes, on rows of src/ops/library.e. Everything else of the built-in types
 and global functions keeps the engine's meaning, and its row follows from the
 API by this rule:
 
@@ -34,7 +34,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-PENDING = ROOT / "tests" / "core-e" / "pending"
+OPS = ROOT / "src" / "ops"
 API = ROOT / "thirdparty" / "godot-cpp" / "gdextension" / "extension_api-4-8.json"
 
 HELD = {"String", "StringName", "NodePath", "Array", "Dictionary", "Callable", "Signal", "Variant", "Object"}
@@ -159,10 +159,10 @@ def option_methods():
 def main(args):
     api = json.loads(pathlib.Path(args[0] if args else API).read_text(encoding="utf-8"))
     ruled, errors = rows(api), []
-    library = (PENDING / "library.e").read_text(encoding="utf-8")
+    library = (OPS / "library.e").read_text(encoding="utf-8")
     declared = set(re.findall(r"^(?:prim|storage|request|contract) ([\w.]+)", library, re.M))
     faults, lines = {}, []
-    for line in (PENDING / "methods.txt").read_text(encoding="utf-8").splitlines():
+    for line in (OPS / "methods.txt").read_text(encoding="utf-8").splitlines():
         if line.startswith("fault "):
             faults[line.split()[1]] = line
         elif line and not line.startswith("#"):

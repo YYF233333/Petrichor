@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from spec_rules import rules  # noqa: E402
 
 PENDING = ROOT / "tests" / "core-e" / "pending"
+OPS = ROOT / "src" / "ops"
 STATES = ("static", "runs", "row", "form", "outside")
 # What a ROWS column may name beside rows of library.e: types, and tables and marks of Σ.
 WORDS = re.compile(r"TyNode|catalogue\.py|record|enum|interface|sum|field|make|type|value|view|borrow|inst|impl|units|pres|wpres|bounds|baseArgs|typeParams|version|class|contract|implements|Answer|Reason|CancelReason|&A|Type\[|Unowned\[")
@@ -29,7 +30,7 @@ FORMS = {name: re.compile(rf"op\[{text}") for name, text in {
 
 def main():
     errors = []
-    library = set(re.findall(r"^(?:prim|storage|request|contract) ([\w.]+)", (PENDING / "library.e").read_text(encoding="utf-8"), re.M))
+    library = set(re.findall(r"^(?:prim|storage|request|contract) ([\w.]+)", (OPS / "library.e").read_text(encoding="utf-8"), re.M))
     lines = [[c.strip() for c in l.split("|")] for l in (PENDING / "coverage.txt").read_text(encoding="utf-8").splitlines() if l and not l.startswith("#")]
     states, named, used = collections.Counter(), set(), set()
     for cells in lines:
@@ -48,7 +49,7 @@ def main():
                 errors.append(f"{rule} {what}: library.e has no {row}")
         if program != "-":
             used.add(program)
-            if not any((d / program).exists() for d in (PENDING, PENDING.parent)):
+            if not any((d / program).exists() for d in (PENDING, PENDING.parent, OPS)):
                 errors.append(f"{rule} {what}: no program {program}")
     spec, listed = rules(), {c[0] for c in lines}
     errors += [f"{r}: no line" for r in spec if r not in listed]
