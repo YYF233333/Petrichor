@@ -197,6 +197,7 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
         | _ => .stop (.syntax n)
       | _ => do
         let t ← look (.type on)
+        if t matches .func .. then if x == Front.Word.bind then missing c n "functions"
         ofEntries c n spot (Builtin.methods t.ty x) (some t.ty) given
     | none =>
       if let some w := wrapOf x then
@@ -369,7 +370,7 @@ def candidates (c : Cx) (n : UInt32) (spot : CoreK.Spot) (on : Option Ty) (ss : 
           pure (some ts)
         else pure ((Infer.guess tells known.length count).map (known ++ ·))
     let more ← candidates c n spot on ss es
-    return match types.bind fun ts => (e.form ts ss.length).map fun form => ({ wants := _, gives := _, form, exact := e.exact } : Choice.Candidate) with
+    return match types.bind fun ts => (e.form ts ss.length).map fun form => ({ wants := _, gives := _, form, exact := e.exact, own := e.own } : Choice.Candidate) with
       | some k => k :: more
       | none => more
 

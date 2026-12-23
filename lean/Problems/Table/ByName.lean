@@ -227,6 +227,9 @@ def speedT : View := .enum_ (.engine (some Front.Word.Node) (w "Speed")) []
 #guard onEnum "Node" "Speed" [dot 3 "FAST"] = .a speedT
 #guard onEnum "Hero" "Mode" [dot 3 "NOPE"] = .err [("no_member", 3)]
 #guard onEnum "Node" "Speed" [dot 3 "NOPE"] = .err [("no_member", 3)]
+-- `int(Hero.Mode(1))` and its kin: of the types that an enum becomes, the one that is written.
+#guard ["int", "float", "bool"].map (fun t => Engine.go (Engine.f t [.postfix (l 20) (nm 21 "Hero") [dot 22 "Mode", call 23 [int 24]]]) none ⟨7, 4⟩
+  (script 7) ⟨fact, item⟩) = [.a intT, .a fltT, .a (.builtin .bool)]
 -- The type goes on: `Hero.Mode(1)`.
 #guard onEnum "Hero" "Mode" [call 3 [int 4]] = .a modeT
 
