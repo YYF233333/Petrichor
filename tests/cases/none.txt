@@ -73,7 +73,6 @@
 6.4.1 the cases for its points and its table show it
 6.4.1a the cases for 3.6.1d and 6.4.1 show it
 6.4.1e the cases for 6.4.1f to 6.4.1i show it
-6.4.2 its points have the cases
 6.5.2 its items have the cases
 6.6.1a names an answer; the cases for 6.6.2.2 show it
 6.6.1b names an answer; the cases for 6.6.2.2 show it
