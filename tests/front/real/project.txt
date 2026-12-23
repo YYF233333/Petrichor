@@ -89,6 +89,7 @@ language/lambda_check.pet:421: mismatch at `a[0].call(1)`: Expected "int", found
 language/lambda_check.pet:421: mismatch at `d[1].call(3)`: Expected "int", found "Variant".
 language/language_check.pet:199: mismatch at `o.ok_or("none")`: Expected "Variant", found "Result[int, String]".
 language/language_check.pet:199: mismatch at `o.ok_or_else(func(): return "missing")`: Expected "Variant", found "Result[int, String]".
+language/language_check.pet:211: mismatch at `Command.try_from(v).ok()`: Expected "Variant", found "Command?".
 language/language_check.pet:216: mismatch at `func(v: Vector2) -> float: return v.x + v.y`: Expected "func(Vector2i) -> float", found "func(Vector2) -> float".
 language/language_check.pet:304: undeclared at `Registered`: "Registered" is not declared here.
 language/rest_check.pet:33: not_by_name at `"joined"`: The engine finds "joined" by its name only if it is marked @reflect.
