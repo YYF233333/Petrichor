@@ -27,7 +27,7 @@ behavior SlashJoins "行末的 `\\` 把下一行接上来，跳过中间的空�
 
 behavior SemicolonSplits "语句之间、类的成员之间可以用 `;` 隔开写在一行，行末也可以有。连写几个 `;` 与一个相同。一行可以只有 `;`，跟在另一条语句或成员的下一行，除此以外一行不能以 `;` 开头。`if a: b(); c()` 里的 `c()` 属于 `if`，lambda 的同行函数体也这样。"
   shown by Semicolon SemicolonLast SemicolonTwice SemicolonTwiceMembers SemicolonAlone SemicolonLine SemicolonBody SemicolonBeforeIf SemicolonMembers SemicolonHead CompoundNotLast LambdaSemicolon
-  open "没有问一行里 `if` 前面已有几条语句时 `else` 怎么归。访问器和 `match` 的分支之间另有规律。"
+  open "`;` 那一行跟在缩进块后面时报错，没有写成脚本。没有问一行里 `if` 前面已有几条语句时 `else` 怎么归。访问器和 `match` 的分支之间另有规律。"
 
 behavior NestsDeep "括号和缩进块套很多层也能编译，没有碰到上限。"
   shown by Deep DeepBlocks
@@ -195,9 +195,9 @@ behavior StatementsWritten "赋值是语句，不能连写，也不能放进表�
   shown by Statements StatementsWrong ReturnBare Assignments
   open "没有问 `breakpoint`。"
 
-behavior StatementNotes "函数里的语句前可以写 `@warning_ignore(…)`，在同一行或上一行都行，不能写 `@export`。它后面没有语句也不报错。写在 `if a:` 同一行后面时，下一行的语句不属于这个 `if`。"
+behavior StatementNotes "函数里的语句前可以写 `@warning_ignore(…)`，在同一行或上一行都行，不能写 `@export`。它后面没有语句也不报错，写在 `if a:` 的同一行后面也不报错。"
   shown by StatementAnnotation StatementAnnotationWrong StatementAnnotationLoose
-  open "别的注解只试了 `@export`。"
+  open "别的注解只试了 `@export`。写在 `if a:` 的同一行后面时，下一行的语句算不算在这个 `if` 里，没有问。"
 
 /-! ## 表达式 -/
 
