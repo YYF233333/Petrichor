@@ -43,9 +43,8 @@ struct ResourceTypeRequest {
 };
 
 // A scene or resource file's model (scene/scene_model.h), when the scene
-// service has none for this version: always for binary scenes, and for every
-// scene if the service is implemented by the engine reading scenes
-// (scene/scene_service.h). The request names the file and the version; how
+// service has none for this version: for binary and imported scenes, whose text
+// this language cannot read. The request names the file and the version; how
 // the model is made is the answering side's.
 struct SceneModelRequest {
 	base::FileId path;

@@ -1,0 +1,25 @@
+# §3.1.3 item 3: what the engine's tag on an array can prove of its type.
+
+enum Way { UP, DOWN }
+
+
+#> 3.1.3.3d: the tag of whole numbers does not say which enum they were
+#> call of_enum()
+#>   true false
+#>   Ok([0, 1])
+@reflect func of_enum() -> void:
+	var ways: Array[Way] = [Way.UP, Way.DOWN]
+	var v: Variant = ways
+	print(v is Array[int], " ", v is Array[Way])
+	print(Array[Way].try_from(v))
+
+
+#> 3.1.3.3d: nor does that of an array of arrays say what is in the inner ones
+#> call of_arrays()
+#>   true false
+#>   [1]
+@reflect func of_arrays() -> void:
+	var rows: Array[Array[int]] = [[1]]
+	var v: Variant = rows
+	print(v is Array[Array], " ", v is Array[Array[int]])
+	print((v as Array[Array]).unwrap()[0])

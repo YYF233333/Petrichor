@@ -1,0 +1,212 @@
+# §2.6.3 and §4.2: which method, accessor or member a use reaches.
+
+interface Named:
+	@readonly var title: String
+	func greet(loud: bool = ...) -> String
+
+class Animal implements Named:
+	pub var title: String = "animal"
+	var legs: int = 4:
+		get = count_legs
+
+	pub func greet(loud: bool = false) -> String:
+		return sound() + ("!" if loud else ".")
+
+	func sound() -> String:
+		return "..."
+
+	func count_legs() -> int:
+		print("Animal counts")
+		return legs
+
+	static func kind() -> String:
+		return "Animal"
+
+class Dog extends Animal:
+	func sound() -> String:
+		return "woof"
+
+	func count_legs() -> int:
+		print("Dog counts")
+		return legs - 1
+
+	func base_sound() -> String:
+		return super.sound() + " " + sound()
+
+class Puppy extends Dog:
+	func sound() -> String:
+		return "yip"
+
+	func greet(loud: bool = true) -> String:
+		return super(loud) + " puppy"
+
+
+#> 2.6.3.2a 2.6.3.3b 2.6.3.3c: a call runs the most derived method, also from the base's own code; `super` does not
+#> call overridden()
+#>   woof.
+#>   woof!
+#>   ... woof
+#>   ... yip
+@reflect func overridden() -> void:
+	var a: Animal = Dog.new()
+	print(a.greet())
+	var n: Named = a
+	print(n.greet(true))
+	print(Dog.new().base_sound())
+	print(Puppy.new().base_sound())
+
+
+#> 2.6.3.3a 4.1.1.1b1: `super(...)` passes the arguments on; the default is that of the method entered
+#> call super_with_argument()
+#>   yip! puppy
+#>   yip. puppy
+@reflect func super_with_argument() -> void:
+	var a: Animal = Puppy.new()
+	print(a.greet())
+	print(a.greet(false))
+
+
+#> 2.2.4 2.2.4c: an overridden accessor is used from everywhere, and reaches the stored value in its own body
+#> call overridden_accessor()
+#>   Animal counts
+#>   4
+#>   Dog counts
+#>   3
+@reflect func overridden_accessor() -> void:
+	print(Animal.new().legs)
+	var a: Animal = Dog.new()
+	print(a.legs)
+
+
+class Meter:
+	var level: int = 1:
+		get:
+			print("get")
+			return level
+		set(v):
+			print("set ", v)
+			level = v
+
+	func through_name() -> int:
+		level = 2
+		return self.level
+
+	func other(m: Meter) -> int:
+		return m.level
+
+class Nested:
+	var inside := false
+	var value: int = 5:
+		get:
+			if inside:
+				return 1
+			inside = true
+			var later := func(): return value
+			var me := self
+			var sum := value * 10 + later.call() + me.value * 100 + helper() * 1000
+			inside = false
+			return sum
+
+	func helper() -> int:
+		return value
+
+
+#> 2.2.4c: only the accessor itself reaches the stored value, not its lambda, an alias of `self` or a helper
+#> call accessor_scope()
+#>   set 2
+#>   get
+#>   2
+#>   get
+#>   2
+#>   1151
+@reflect func accessor_scope() -> void:
+	var m := Meter.new()
+	print(m.through_name())
+	print(m.other(m))
+	print(Nested.new().value)
+
+
+#> 4.2.3.1: one method of one object is one function, however it was reached
+#> call method_values()
+#>   true
+#>   true
+#>   false
+#>   false
+@reflect func method_values() -> void:
+	var d := Dog.new()
+	var a: Animal = d
+	var n: Named = d
+	print(d.greet == a.greet)
+	print(a.greet == n.greet)
+	print(d.greet == Dog.new().greet)
+	print(d.sound == d.base_sound)
+
+
+#> 4.2.3.2 4.2.3.4: a method of a value, a lambda and a `bind` are new functions each time, a copy is not
+#> call new_functions()
+#>   false
+#>   true
+#>   false
+#>   false
+#>   true
+@reflect func new_functions() -> void:
+	var x: int? = 1
+	print(x.unwrap == x.unwrap)
+	var f := x.unwrap
+	var g := f
+	print(f == g)
+	print(one_lambda() == one_lambda())
+	var d := Dog.new()
+	print(d.greet.bind(true) == d.greet.bind(true))
+	print(kind_of_animal() == Animal.kind)
+
+func one_lambda() -> func() -> int:
+	return func(): return 1
+
+func kind_of_animal() -> func() -> String:
+	return Animal.kind
+
+
+#> 4.2.3.3: a class that inherits `_init` still has a constructor of its own
+#> call constructors()
+#>   true
+#>   false
+@reflect func constructors() -> void:
+	var a: func() -> Animal = Animal.new
+	var again: func() -> Animal = Animal.new
+	var d: func() -> Animal = Dog.new
+	print(a == again)
+	print(a == d)
+
+
+struct Counter:
+	var n: int
+	var seen: Array[int] = []
+
+	func shown() -> String:
+		return str(n) + " " + str(seen)
+
+
+#> 4.2.3.2 4.2.1a: a method of a struct keeps the struct as it was, with the arrays in it
+#> call struct_method()
+#>   1 [5]
+#>   2 [5]
+@reflect func struct_method() -> void:
+	var c := Counter(n = 1)
+	var before := c.shown
+	c.n = 2
+	c.seen.append(5)
+	print(before.call())
+	print(c.shown())
+
+
+#> 4.2.3.2 3.5.2.1a: taking `unwrap` of nothing is no error, calling it is
+#> call method_of_none()
+#>   taken
+#>   ! UnwrapFailed at `unwrap.call()`
+@reflect func method_of_none() -> void:
+	var x: int? = None
+	var unwrap := x.unwrap
+	x = 5
+	print("taken")
+	print(unwrap.call())

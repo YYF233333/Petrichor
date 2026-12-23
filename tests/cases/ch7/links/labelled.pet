@@ -1,0 +1,5 @@
+class_name Labelled
+extends Control
+
+#> 6.3.1b 5.1.2.2b3: a name that is published cannot be one that the node has already
+@export var text: int = 1

@@ -1,0 +1,9 @@
+class_name Main
+extends Node2D
+
+const Hud = preload("hud.tscn")
+
+@onready var start := $Menu/Start
+
+func _on_pressed(times: int) -> void:
+	start.text += times

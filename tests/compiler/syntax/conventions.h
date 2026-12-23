@@ -30,6 +30,10 @@ void check_syntax_conventions(const SourceFile &p_source);
 // invariants; none may crash or allocate without bound.
 void check_syntax_mutants(const SourceFile &p_source);
 
+// A source without syntax errors formats, formatting it again changes
+// nothing, and the edits, applied from the last, give the result.
+void check_formatting(const std::string &p_source);
+
 // A node as text for tests that pin a tree's shape (the port of the 25
 // precedence cases, test_conventions.cpp:147-180): `Kind(child child)`, a
 // leaf as its tokens' text, Error and Missing by name.

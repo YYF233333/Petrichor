@@ -1,0 +1,19 @@
+# §3.1.3 item 3: which scene a bare `PackedScene` is.
+
+const BOX := preload("box.tscn")
+
+
+#> 3.1.3.3g: its root says so, and an empty scene has none
+#> needs Godot
+#> call views()
+#>   true true false
+#>   Box
+#>   false
+@reflect func views() -> void:
+	var bare: PackedScene = BOX
+	print(bare is PackedScene[Sprite2D], " ", bare is PackedScene[Node2D], " ", bare is PackedScene[Control])
+	var box := (bare as PackedScene[Node2D]).unwrap().instantiate()
+	print(box.name)
+	box.free()
+	var empty := PackedScene.new()
+	print(empty is PackedScene[Node])

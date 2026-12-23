@@ -1,0 +1,55 @@
+# §6.3.1: names that a script publishes on a node that has more members than its class says.
+
+class Plain extends Control:
+	var text: int = 5
+
+	func own_text() -> int:
+		return text
+
+
+class Published extends Control:
+	@export var text: int = 6
+
+
+func read(n: Node, name: StringName) -> Variant:
+	return n.get(name)
+
+
+#> 6.3.1b 4.1.3.1b: a member that is published keeps the script off a node that has one of that name
+#> needs Godot
+#> call clash()
+#>   6
+#>   ! MemberClash at `@export var text: int = 6`
+#>   true
+#>   Press
+@reflect func clash() -> void:
+	var panel := Panel.new()
+	panel.set_script(Published)
+	print(read(panel, "text"))
+	panel.free()
+	var button := Button.new()
+	button.text = "Press"
+	button.set_script(Published)
+	print(button.get_script() == null)
+	print(button.get("text"))
+	button.free()
+
+
+#> 6.3.1d 3.1.3.1b 6.3.2.1b: a member that is not published leaves the node's own of that name alone
+#> needs Godot
+#> call plain_member()
+#>   Some(5)
+#>   Press
+#>   5
+#>   Next
+@reflect func plain_member() -> void:
+	var button := Button.new()
+	button.text = "Press"
+	button.set_script(Plain)
+	var plain := (button as Control) as Plain
+	print(plain.map(func(p: Plain): return p.text))
+	print(button.get("text"))
+	button.text = "Next"
+	print(plain.unwrap().own_text())
+	print(button.text)
+	button.free()

@@ -1,0 +1,5 @@
+class_name Enemy
+extends Node2D
+# No scene can store a target, since it is not exported.
+
+pub var target: Node2D

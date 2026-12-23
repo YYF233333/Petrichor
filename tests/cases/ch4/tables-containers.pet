@@ -1,0 +1,272 @@
+# §4.5.1: the methods of arrays and dictionaries, with many values. See
+# README.md: Godot can run this text without each `@reflect`.
+
+#> 4.5.1a 3.5.2.2a: at both ends, and a place counted from the end
+#> call ends()
+#>   [0, 1, 2, 3, 4] 0 4
+#>   [1, 2, 3]
+#>   [1, 9, 2, 3] [1, 9, 2, 8, 3]
+#>   9 3 [1, 2, 8]
+#> call remove(3)
+#>   ! IndexOutOfRange at `xs.remove_at(i)`
+#> call remove(-4)
+#>   ! IndexOutOfRange at `xs.remove_at(i)`
+#> call remove(-3)
+#>   [2, 3]
+#> call last_of_none()
+#>   ! EmptyContainer at `none.back()`
+@reflect func ends() -> void:
+	var xs: Array[int] = [1, 2, 3]
+	xs.push_front(0)
+	xs.push_back(4)
+	print(xs, " ", xs.front(), " ", xs.back())
+	xs.remove_at(0)
+	xs.remove_at(-1)
+	print(xs)
+	xs.insert(1, 9)
+	var before := xs.duplicate()
+	xs.insert(-1, 8)
+	print(before, " ", xs)
+	print(xs.pop_at(1), " ", xs.pop_at(-1), " ", xs)
+
+@reflect func remove(i: int) -> void:
+	var xs: Array[int] = [1, 2, 3]
+	xs.remove_at(i)
+	print(xs)
+
+@reflect func last_of_none() -> void:
+	var none: Array[int] = []
+	print(none.back())
+
+
+#> 4.5.1e 4.5.1e3: in order, by a function, and turned round
+#> call sorted()
+#>   ["Apple", "apple", "fig", "pear"] ["pear", "fig", "apple", "Apple"]
+#>   ["fig", "pear", "apple", "banana"]
+#>   [-1.5, 2.0, 10.0] [[1], [1, 5], [2, 1]]
+#>   [false, true] [(0, 9), (1, -1), (1, 2)]
+#> call least()
+#>   -1.5 10.0 Apple pear
+#>   [1] [2, 1] 4 4
+#> call least_of_none()
+#>   ! EmptyContainer at `none.min()`
+@reflect func sorted() -> void:
+	var words: Array[String] = ["pear", "Apple", "fig", "apple"]
+	words.sort()
+	var back := words.duplicate()
+	back.reverse()
+	print(words, " ", back)
+	words = ["banana", "fig", "apple", "pear"]
+	words.sort_custom(func(a: String, b: String) -> bool: return a.length() < b.length())
+	print(words)
+	var numbers := [10.0, -1.5, 2.0]
+	numbers.sort()
+	var rows := [[2, 1], [1, 5], [1]]
+	rows.sort()
+	print(numbers, " ", rows)
+	var truths := [true, false]
+	truths.sort()
+	var points := [Vector2i(1, 2), Vector2i(0, 9), Vector2i(1, -1)]
+	points.sort()
+	print(truths, " ", points)
+
+@reflect func least() -> void:
+	var numbers := [10.0, -1.5, 2.0]
+	var words := ["pear", "Apple", "fig"]
+	print(numbers.min(), " ", numbers.max(), " ", words.min(), " ", words.max())
+	var rows := [[2, 1], [1, 5], [1]]
+	print(rows.min(), " ", rows.max(), " ", [4].min(), " ", [4].max())
+
+@reflect func least_of_none() -> void:
+	var none: Array[int] = []
+	print(none.min())
+
+
+#> 4.5.1f2 4.5.1f3: found from the front and from the back, each from where it is told
+#> call found()
+#>   1 2 -1 -1 -1
+#>   2 1 1 0 -1
+#>   2 0 true false true
+#>   1 2 -1 -1 2 1 2
+#>   -1 -1
+@reflect func found() -> void:
+	var xs: Array[int] = [5, 7, 7, 2]
+	print(xs.find(7), " ", xs.find(7, 2), " ", xs.find(7, -1), " ", xs.find(7, 4), " ", xs.find(9))
+	print(xs.rfind(7), " ", xs.rfind(7, 1), " ", xs.rfind(7, -3), " ", xs.rfind(5, -9), " ", xs.rfind(9))
+	print(xs.count(7), " ", xs.count(9), " ", xs.has(2), " ", xs.has(9), " ", 5 in xs)
+	var big := func(x: int) -> bool: return x > 5
+	print(xs.find_custom(big), " ", xs.find_custom(big, 2), " ", xs.find_custom(big, 3), " ", xs.find_custom(big, -1), " ", xs.rfind_custom(big), " ", xs.rfind_custom(big, 1), " ", xs.rfind_custom(big, -9))
+	var none: Array[int] = []
+	print(none.rfind(1), " ", none.rfind_custom(big))
+
+
+#> 4.5.1f2: where a value belongs in what is sorted, before or behind its equals
+#> call places()
+#>   1 3 3 4 0
+#>   1 3 4
+@reflect func places() -> void:
+	var xs: Array[int] = [1, 3, 3, 5]
+	print(xs.bsearch(3), " ", xs.bsearch(3, false), " ", xs.bsearch(4), " ", xs.bsearch(9), " ", xs.bsearch(1))
+	var down: Array[int] = [5, 3, 3, 1]
+	var falling := func(a: int, b: int) -> bool: return a > b
+	print(down.bsearch_custom(3, falling), " ", down.bsearch_custom(3, falling, false), " ", down.bsearch_custom(0, falling))
+
+
+#> 4.5.1d: a part, forwards and backwards, with ends that lie outside
+#> call parts()
+#>   [1, 2, 3] [1, 2] [2, 3] [0, 2]
+#>   [3, 2, 1] [3, 1] [0, 1, 2, 3] []
+#>   [] [] [0] [3, 2, 1, 0]
+@reflect func parts() -> void:
+	var xs: Array[int] = [0, 1, 2, 3]
+	print(xs.slice(1), " ", xs.slice(1, 3), " ", xs.slice(-2), " ", xs.slice(0, 4, 2))
+	print(xs.slice(3, 0, -1), " ", xs.slice(9, -9, -2), " ", xs.slice(-9, 9), " ", xs.slice(3, 1))
+	print(xs.slice(4), " ", xs.slice(0, 3, -1), " ", xs.slice(0, -9, -1), " ", xs.slice(3, -9, -1))
+
+
+#> 4.5.1e 4.5.1e1: many items at once
+#> call many()
+#>   [1, 2, 0, 0] [1]
+#>   [7, 7] [1, 7, 7, 1, 7, 7]
+#>   [1, 7, 1, 7, 7] [1, 7, 1, 7, 7, 1, 2] true
+#>   [2, 4] [] 0
+@reflect func many() -> void:
+	var xs: Array[int] = [1, 2]
+	xs.resize(4)
+	var ys := xs.duplicate()
+	ys.resize(1)
+	print(xs, " ", ys)
+	xs.resize(2)
+	xs.fill(7)
+	ys.append_array(xs)
+	ys.append_array(ys)
+	print(xs, " ", ys)
+	ys.erase(7)
+	ys.erase(100)
+	print(ys, " ", ys + [1, 2], " ", ys != xs)
+	xs.assign([2, 4])
+	ys.clear()
+	print(xs, " ", ys, " ", ys.size())
+
+
+#> 4.5.1f1: each item through a function
+#> call through()
+#>   [2, 4, 6] [1, 3] 6 16
+#>   true false false true
+#>   ["1!", "2!", "3!"] abc
+@reflect func through() -> void:
+	var xs: Array[int] = [1, 2, 3]
+	print(xs.map(func(x: int) -> int: return x * 2), " ", xs.filter(func(x: int) -> bool: return x % 2 == 1), " ", xs.reduce(func(a: int, x: int) -> int: return a + x), " ", xs.reduce(func(a: int, x: int) -> int: return a + x, 10))
+	print(xs.any(func(x: int) -> bool: return x > 2), " ", xs.any(func(x: int) -> bool: return x > 3), " ", xs.all(func(x: int) -> bool: return x > 1), " ", xs.all(func(x: int) -> bool: return x > 0))
+	print(xs.map(func(x: int) -> String: return str(x) + "!"), " ", ["a", "b", "c"].reduce(func(a: String, x: String) -> String: return a + x))
+
+
+#> 4.5.1d: a deep copy goes its own way, a flat one shares what is inside
+#> call copies()
+#>   [[1, 9], [2]] [[1], [2]] [[1], [2]]
+#>   { "a": [1, 9] } { "a": [1] }
+#>   true false true
+@reflect func copies() -> void:
+	var rows := [[1], [2]]
+	var flat := rows.duplicate()
+	var deep := rows.duplicate_deep()
+	var also := rows.duplicate(true)
+	rows[0].append(9)
+	print(flat, " ", deep, " ", also)
+	var table := {"a": [1]}
+	var own := table.duplicate_deep()
+	table["a"].append(9)
+	print(table, " ", own)
+	print(flat == rows, " ", deep == rows, " ", deep.hash() == also.hash())
+
+
+#> 4.5.1a 4.5.1e: at random, from what is there
+#> call at_random()
+#>   7 [7]
+#>   [1, 2, 3, 4, 5] true
+@reflect func at_random() -> void:
+	var one := [7]
+	one.shuffle()
+	print(one.pick_random(), " ", one)
+	var xs := [1, 2, 3, 4, 5]
+	xs.shuffle()
+	var picked: int = xs.pick_random()
+	xs.sort()
+	print(xs, " ", picked in xs)
+
+
+#> 4.4.4.2c 3.5.2.2: a container that is read-only says so
+#> call fixed()
+#>   false true [1, 2] false
+#>   false true { "a": 1 }
+@reflect func fixed() -> void:
+	var xs := [1, 2]
+	var before := xs.is_read_only()
+	xs.make_read_only()
+	print(before, " ", xs.is_read_only(), " ", xs, " ", xs.duplicate().is_read_only())
+	var d := {"a": 1}
+	before = d.is_read_only()
+	d.make_read_only()
+	print(before, " ", d.is_read_only(), " ", d)
+
+
+#> 4.5.1b 3.5.2.2b: a dictionary by its keys
+#> call keyed()
+#>   true false true false
+#>   1 5 { "a": 1, "b": 2 }
+#>   2 3 4 { "a": 1, "b": 2, "c": 4 }
+#>   true false { "b": 2, "c": 4 } 2 false
+#>   ["b", "c"] [2, 4] true {  }
+@reflect func keyed() -> void:
+	var d := {"a": 1, "b": 2}
+	print(d.has_all(["a", "b"]), " ", d.has_all(["a", "x"]), " ", d.has_all([]), " ", d.has("x"))
+	print(d.get("a", 5), " ", d.get("x", 5), " ", d)
+	print(d.get_or_add("b", 3), " ", d.size() + 1, " ", d.get_or_add("c", 4), " ", d)
+	print(d.erase("a"), " ", d.erase("a"), " ", d, " ", d.size(), " ", d.is_empty())
+	var keys := d.keys()
+	var values := d.values()
+	d.clear()
+	print(keys, " ", values, " ", d.is_empty(), " ", d)
+
+
+#> 4.5.1e2 4.5.1e3 4.4.2: two dictionaries together, in order, and compared
+#> call together()
+#>   { "b": 1, "a": 2, "c": 3 } { "b": 1, "a": 9, "c": 3 }
+#>   { "b": 1, "a": 2 } { "a": 2, "b": 1 }
+#>   true true false
+@reflect func together() -> void:
+	var d := {"b": 1, "a": 2}
+	var other := {"a": 9, "c": 3}
+	print(d.merged(other), " ", d.merged(other, true))
+	var same := d.duplicate()
+	same.sort()
+	print(d, " ", same)
+	print(d == same, " ", d.recursive_equal(same, 0), " ", d == other)
+
+
+#> 4.5.1d 3.5.2.2d 4.4.1d: a packed array
+#> call packed()
+#>   [1, 5, 2, 3] [5, 2, 3] true
+#>   [2, 3] [3] [5, 2, 3, 0]
+#>   [0, 2, 3, 5] [5, 3, 2, 0] 2 0
+#>   [255, 0, 255] [1, -1] [0.10000000149012]
+#>   [7, 1, 7] 0 2 2 2 1
+#>   [1, 2, 3, 4] ["a", "b"]
+@reflect func packed() -> void:
+	var p := PackedInt32Array([1, 2, 3])
+	p.insert(1, 5)
+	var before := p.duplicate()
+	p.remove_at(0)
+	print(before, " ", p, " ", p.has(5))
+	var tail := p.slice(1)
+	var end := p.slice(-1)
+	p.resize(4)
+	print(tail, " ", end, " ", p)
+	p.sort()
+	var down := p.duplicate()
+	down.reverse()
+	print(p, " ", down, " ", p.bsearch(3), " ", p.bsearch(-1))
+	print(PackedByteArray([255, 256, -1]), " ", PackedInt32Array([4294967297, 4294967295]), " ", PackedFloat32Array([0.1]))
+	var q := PackedInt64Array([7, 1, 7])
+	print(q, " ", q.find(7), " ", q.find(7, 1), " ", q.find(7, -1), " ", q.count(7), " ", q.find(1))
+	print(PackedInt32Array([1, 2]) + PackedInt32Array([3, 4]), " ", PackedStringArray(["a", "b"]))

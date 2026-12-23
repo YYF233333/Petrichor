@@ -1,0 +1,322 @@
+# §6.3 and §6.4.1: values and functions that go to the engine and come back.
+extends Node
+
+@reflect signal told(n: int)
+
+@reflect func added(a: int, b: int = 3, c: int = b) -> int:
+	return a + b + c
+
+func hidden() -> void:
+	pass
+
+@reflect func fails(zero: int) -> int:
+	return 1 / zero
+
+
+#> 6.4.1k 6.4.1l: an array without a form in the engine comes back as a plain one, shared or made anew
+#> needs Godot
+#> call there_and_back()
+#>   [1, <null>]
+#>   Ok([Some(1), None])
+#>   [1, <null>, 5]
+@reflect func there_and_back() -> void:
+	var xs: Array[int?] = [1, None]
+	var v := Variant(xs)
+	print(v)
+	print(Array[int?].try_from(v))
+	var shared := Array[Variant].try_from(v).unwrap()
+	shared.append(5)
+	print(v)
+
+
+#> 6.3.2.1e: an error behind a call by name is reported there, and the caller gets nothing
+#> needs Godot
+#> call goes_on()
+#>   ! IntDivByZero at `1 / zero`
+#>   <null>
+@reflect func goes_on() -> void:
+	print(call("fails", 0))
+
+
+#> 6.3.2.2a 6.3.2.2b: the engine's list of methods has what is published, with the defaults that are constant
+#> needs Godot
+#> call listed()
+#>   true false
+#>   [3, <null>]
+@reflect func listed() -> void:
+	print(has_method("added"), " ", has_method("hidden"))
+	for m in get_method_list():
+		if m["name"] == "added":
+			print(m["default_args"])
+
+
+class Ticks extends Node:
+	func _process(delta: float) -> void:
+		print("process ", delta)
+
+
+#> 6.3.1.4: an override of a virtual function has its name, a virtual without one has not
+#> needs Godot
+#> call virtual_by_name()
+#>   process 0.5
+#>   ! CallFailed at `n.call(name, 0.5)`
+@reflect func virtual_by_name() -> void:
+	var t := Ticks.new()
+	t.queue_free()
+	t.call("_process", 0.5)
+	call_on(t, "_physics_process")
+
+func call_on(n: Node, name: StringName) -> void:
+	n.call(name, 0.5)
+
+
+#> 6.3.4b: a bare signal answers with a code where a typed one fails
+#> needs Godot
+#> call connected_twice()
+#>   0
+#>   31
+#>   told 1
+@reflect func connected_twice() -> void:
+	var raw: Signal = told
+	print(raw.connect(on_told))
+	print(raw.connect(on_told))
+	told.emit(1)
+
+func on_told(n: int) -> void:
+	print("told ", n)
+
+
+#> 6.3.4b: a deferred call comes later
+#> needs Godot
+#> call deferred()
+#>   emitted
+#> frame
+#>   told 2
+@reflect func deferred() -> void:
+	told.connect(on_told, CONNECT_DEFERRED)
+	told.emit(2)
+	print("emitted")
+
+
+#> 6.6.3.1c: a scene packed anew under a view of its old root is asked again when it is used
+#> needs Godot
+#> call packed_anew()
+#>   Node2D
+#>   ! SceneRoot at `view.instantiate()`
+@reflect func packed_anew() -> void:
+	var scene := PackedScene.new()
+	pack(scene, Node2D.new())
+	var view := (scene as PackedScene[Node2D]).unwrap()
+	var made := scene.instantiate()
+	print(made.get_class())
+	made.free()
+	pack(scene, Control.new())
+	view.instantiate()
+
+func pack(scene: PackedScene, root: Node) -> void:
+	scene.pack(root)
+	root.free()
+
+
+class Far extends Node:
+	@rpc("call_local") func everywhere(n: int) -> void:
+		print("everywhere ", n)
+
+	@rpc func elsewhere(n: int) -> void:
+		print("elsewhere ", n)
+
+	@rpc("call_local") func hurt(n: int, by: int = 5) -> void:
+		print("hurt ", n, " ", by)
+
+	func hurt_all() -> void:
+		hurt.rpc(1)
+
+#> 6.3.1.3: a remote call answers whether it was sent, and runs here only if the method says so
+#> needs Godot
+#> call far()
+#>   everywhere 1
+#>   0
+#>   31
+#>   everywhere 2
+#>   elsewhere 3
+@reflect func far() -> void:
+	var n := Far.new()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(n)
+	print(n.rpc("everywhere", 1))
+	print(n.rpc_id(1, "elsewhere", 1))
+	n.everywhere(2)
+	n.elsewhere(3)
+	n.free()
+
+
+#> 6.3.1.3: the call through the name of the method does the same, also behind an object and as a plain Callable
+#> needs Godot
+#> call far_by_method()
+#>   hurt 3 5
+#>   hurt 3 4
+#>   hurt 2 5
+#>   hurt 1 5
+#>   hurt 9 5
+@reflect func far_by_method() -> void:
+	var n := Far.new()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(n)
+	n.hurt.rpc(3)
+	n.hurt.rpc(3, 4)
+	n.hurt.rpc_id(1, 2)
+	n.elsewhere.rpc(6)
+	n.elsewhere.rpc_id(1, 6)
+	n.hurt_all()
+	Callable(n, "hurt").rpc(9)
+	n.free()
+
+
+enum Side { LEFT = 1, RIGHT = 2 }
+
+#> 6.1.2.2c 3.5.2.2: the engine can ask what a container may hold
+#> call typed()
+#>   true 2 false 0
+#>   24 Node 24 Node
+#>   24 RefCounted true
+#>   4 24 Node2D
+#>   true false
+@reflect func typed() -> void:
+	var ints: Array[int] = []
+	var any: Array[Variant] = []
+	print(ints.is_typed(), " ", ints.get_typed_builtin(), " ", any.is_typed(), " ", any.get_typed_builtin())
+	var nodes: Array[Node] = []
+	var maybe: Array[Node?] = []
+	print(nodes.get_typed_builtin(), " ", nodes.get_typed_class_name(), " ", maybe.get_typed_builtin(), " ", maybe.get_typed_class_name())
+	var items: Array[Item] = []
+	print(items.get_typed_builtin(), " ", items.get_typed_class_name(), " ", items.get_typed_script() == Item)
+	var table: Dictionary[String, Node2D] = {}
+	print(table.get_typed_key_builtin(), " ", table.get_typed_value_builtin(), " ", table.get_typed_value_class_name())
+	var sides: Array[Side] = [Side.LEFT]
+	print(ints.is_same_typed(sides), " ", ints.is_same_typed(any))
+
+
+class Unit extends Node:
+	var hp := 5
+
+struct Kept:
+	var unit: Unit
+
+func replace_script(n: Node) -> void:
+	n.set_script(null)
+	n.set_script(Unit)
+
+func hp_of(which: Unit) -> int:
+	return which.hp
+
+func node_out(n: Node) -> Variant:
+	return n
+
+func unit_out(u: Unit) -> Variant:
+	return u
+
+
+#> 6.1.2.2d: an array that the engine could share asks each object anew, one that only this language has keeps the reference
+#> needs Godot
+#> call read_again()
+#>   5
+#>   ! BindingTerminated at `which.hp`
+@reflect func read_again() -> void:
+	var u := Unit.new()
+	u.queue_free()
+	u.hp = 6
+	var shared: Array[Unit] = [u]
+	var kept: Array[Kept] = [Kept(unit = u)]
+	replace_script(u)
+	print(hp_of(shared[0]))
+	print(hp_of(kept[0].unit))
+
+
+#> 6.1.1c: a reference to a script goes to the engine only while the object has it, one to the node always
+#> needs Godot
+#> call without_script()
+#>   true
+#>   ! BindingTerminated at `return u`
+@reflect func without_script() -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	n.set_script(null)
+	print(node_out(n) == n)
+	print(unit_out(u))
+
+
+#> 6.1.2.3d: no node is one key, however often it is written
+#> call empty_key()
+#>   1 2
+#>   0
+@reflect func empty_key() -> void:
+	var d: Dictionary[Node?, int] = {None: 1}
+	d[None] = 2
+	print(d.size(), " ", d[None])
+	d.erase(None)
+	print(d.size())
+
+
+#> 6.3.3b: a function that comes back from the engine is still known, one named by a text is not
+#> needs Godot
+#> call known_function()
+#>   true false
+#>   7
+@reflect func known_function() -> void:
+	set_meta("f", seven)
+	var back: Variant = get_meta("f")
+	print(back is func() -> int, " ", Callable(self, "seven") is func() -> int)
+	print((back as func() -> int).unwrap().call())
+
+@reflect func seven() -> int:
+	return 7
+
+
+#> 6.3.3c 3.4.1b: a signal can call a function whose result the engine does not know, and drops it
+#> call result_dropped()
+#>   gives 1
+#>   after
+@reflect func result_dropped() -> void:
+	told.connect(gives_kept)
+	told.emit(1)
+	print("after")
+
+func gives_kept(n: int) -> Kept?:
+	print("gives ", n)
+	return None
+
+
+#> 6.3.4a 4.2.3.4: the engine's `bind` is still the function that it was given, this language's is a new one
+#> needs Godot
+#> call bound_or_not()
+#>   true
+#>   false
+@reflect func bound_or_not() -> void:
+	bound_outside(told, with_more)
+	told.connect(with_more.bind(5))
+	print(told.is_connected(with_more))
+
+func bound_outside(raw: Signal, c: Callable) -> void:
+	raw.connect(c.bind(5))
+	print(raw.is_connected(c))
+	raw.disconnect(c)
+
+func with_more(n: int, more: int) -> void:
+	print(n, more)
+
+
+#> 6.3.4c: everyone who waits for a signal of the engine is woken by it
+#> needs Godot
+#> call both_woken()
+#>   one
+#>   two
+#>   after
+@reflect func both_woken() -> void:
+	var r := Resource.new()
+	waits_for(r, "one").detach()
+	waits_for(r, "two").detach()
+	r.emit_changed()
+	print("after")
+
+async func waits_for(r: Resource, who: String) -> void:
+	await r.changed
+	print(who)

@@ -1,0 +1,235 @@
+# §6.1.2 item 1: values whose type is known only when the program runs, on their
+# way into a place with a declared type.
+extends Node
+
+enum Level { EASY = 1, HARD = 3 }
+
+struct Hit:
+	var speed: float
+	var level: int = 0
+
+@reflect signal moved(v: float)
+@reflect signal counted(n: int)
+
+@reflect var speed: float = 0.5
+@reflect var level: int = 1
+@reflect var title: StringName = &"none"
+@reflect var grade: Level = Level.EASY
+@reflect var limit: float? = None
+
+func call_with(name: StringName, v: Variant) -> Variant:
+	return call(name, v)
+
+func write(name: StringName, v: Variant) -> void:
+	set(name, v)
+
+@reflect func half(v: float) -> float:
+	return v / 2
+
+@reflect func after(n: int) -> int:
+	return n + 1
+
+@reflect func named(n: StringName) -> String:
+	return "name " + n
+
+@reflect func by_path(p: NodePath) -> NodePath:
+	return p
+
+@reflect func graded(l: Level) -> int:
+	return l
+
+@reflect func at(p: Vector2) -> Vector2:
+	return p
+
+@reflect func asked(b: bool) -> bool:
+	return b
+
+@reflect func half_maybe(v: float?) -> float?:
+	return v.map(func(x: float): return x / 2)
+
+
+#> 6.1.2.1a 6.3.2.1d: an argument by name is converted where nothing is lost, and a whole float is a number for an int
+#> needs Godot
+#> call by_name()
+#>   2.5 4 3
+#>   name a name b a/b (1.0, 2.0)
+#>   1.5 <null>
+@reflect func by_name() -> void:
+	print(call_with("half", 5), " ", call_with("after", 3.0), " ", call_with("graded", 3.0))
+	print(call_with("named", "a"), " ", call_with("named", &"b"), " ", call_with("by_path", "a/b"), " ", call_with("at", Vector2i(1, 2)))
+	print(call_with("half_maybe", 3), " ", call_with("half_maybe", null))
+
+
+#> 6.1.2.1a 6.3.2.1d: where something would be lost, or it is another kind of thing, the call fails
+#> needs Godot
+#> call refused("after", 1.5)
+#>   ! CallFailed at `call(name, v)`
+#> call refused("after", true)
+#>   ! CallFailed at `call(name, v)`
+#> call refused("after", 1e19)
+#>   ! CallFailed at `call(name, v)`
+#> call refused("after", NAN)
+#>   ! CallFailed at `call(name, v)`
+#> call refused("graded", 2.0)
+#>   ! CallFailed at `call(name, v)`
+#> call refused("asked", 1)
+#>   ! CallFailed at `call(name, v)`
+#> call refused("named", 5)
+#>   ! CallFailed at `call(name, v)`
+#> call refused("half", "5")
+#>   ! CallFailed at `call(name, v)`
+#> call name_for_path()
+#>   ! CallFailed at `call(name, v)`
+@reflect func refused(name: StringName, v: Variant) -> void:
+	print(call_with(name, v))
+
+@reflect func name_for_path() -> void:
+	print(call_with("by_path", &"a"))
+
+
+#> 6.1.2.1a: so is a value written by name, as from a saved game
+#> needs Godot
+#> call restored()
+#>   5.0 3 a 3 Some(2.0)
+#>   None
+#> call not_restored("level", 1.5)
+#>   ! WriteRefused at `set(name, v)`
+#>   1
+#> call not_restored("level", true)
+#>   ! WriteRefused at `set(name, v)`
+#>   1
+@reflect func restored() -> void:
+	var data: Dictionary = {"speed": 5, "level": 3.0, "title": "a", "grade": 3.0, "limit": 2}
+	for key: String in data:
+		write(key, data[key])
+	print(speed, " ", level, " ", title, " ", grade, " ", limit)
+	write("limit", null)
+	print(limit)
+
+@reflect func not_restored(name: StringName, v: Variant) -> void:
+	write(name, v)
+	print(level)
+
+
+#> 6.1.2.1a: and what a signal brings that was emitted without its signature
+#> needs Godot
+#> call by_signal()
+#>   moved 5.0
+#>   counted 3
+@reflect func by_signal() -> void:
+	var plain: Signal = moved
+	plain.connect(func(v: float): print("moved ", v))
+	plain.emit(5)
+	plain = counted
+	plain.connect(func(n: int): print("counted ", n))
+	plain.emit(3.0)
+
+
+#> 6.1.2.1a1 6.4.1o 6.4.1f: `try_from` converts by the same rule, down to the parts
+#> call tried()
+#>   Ok(1.0) Ok(4) Ok(3) Ok(Some(1.0))
+#>   Ok(&"a") Ok((1.0, 2.0))
+#>   Ok(Hit(speed = 5.0, level = 2))
+#>   Ok([1.0, 2.5]) Ok({ &"a": 1.0 })
+#>   None None None None
+@reflect func tried() -> void:
+	print(float.try_from(1), " ", int.try_from(4.0), " ", Level.try_from(3.0), " ", float?.try_from(1))
+	print(StringName.try_from("a"), " ", Vector2.try_from(Vector2i(1, 2)))
+	print(Hit.try_from({"speed": 5, "level": 2.0}))
+	print(Array[float].try_from([1, 2.5]), " ", Dictionary[StringName, float].try_from({"a": 1}))
+	print(int.try_from(2.5).ok(), " ", int.try_from(true).ok(), " ", float.try_from("1").ok(), " ", Level.try_from(2.0).ok())
+
+
+#> 6.1.2.1a1 3.7.3.2 4.5.2: a loop with a type for its variable takes the items of a plain array the same way
+#> call floats_in([1, 2.5])
+#>   1.0
+#>   2.5
+#> call ints_in([1, 2.0])
+#>   1
+#>   2
+#> call ints_in([1, 1.5])
+#>   1
+#>   ! CastFailed at `for n: int in plain:`
+#> call ints_in([true])
+#>   ! CastFailed at `for n: int in plain:`
+@reflect func floats_in(plain: Array) -> void:
+	for x: float in plain:
+		print(x)
+
+@reflect func ints_in(plain: Array) -> void:
+	for n: int in plain:
+		print(n)
+
+
+#> 6.1.2.2e 3.5.2.2b: keys and values on their way through a plain dictionary, or from one
+#> call through_dictionary()
+#>   { "a": 1.0, "b": 2.0 }
+#>   { "a": 1.0, "b": 3.0, "c": 4.5 }
+#>   { "c": 1.0 }
+#> call wrong_value()
+#>   ! ElementType at `plain_table["b"] = "text"`
+#> call wrong_merge()
+#>   ! ElementType at `numbers.merge(half_right)`
+#> call numbers_after()
+#>   { "a": 0.5 }
+@reflect func through_dictionary() -> void:
+	var table: Dictionary[String, float] = {}
+	var plain: Dictionary = table
+	plain["a"] = 1
+	plain[&"b"] = 2
+	print(table)
+	var source: Dictionary = {&"b": 3, "c": 4.5}
+	table.merge(source, true)
+	print(table)
+	source = {&"c": 1}
+	table.assign(source)
+	print(table)
+
+@reflect func wrong_value() -> void:
+	var table: Dictionary[String, float] = {"a": 1}
+	var plain_table: Dictionary = table
+	plain_table["b"] = "text"
+
+var numbers: Dictionary[String, float] = {"a": 0.5}
+
+@reflect func wrong_merge() -> void:
+	var half_right: Dictionary = {"b": 2, "c": "text"}
+	numbers.merge(half_right)
+
+@reflect func numbers_after() -> void:
+	print(numbers)
+
+
+#> 6.1.2.1a1 6.1.2.2e: whole floats into an array of ints, and into a packed one
+#> call whole_floats()
+#>   [1, 3]
+#>   [1, 2] [1.0, 2.0]
+#> call into_packed([1, 1.5])
+#>   ! ElementType at `PackedInt32Array(plain)`
+#> call into_packed([true])
+#>   ! ElementType at `PackedInt32Array(plain)`
+@reflect func whole_floats() -> void:
+	var ints: Array[int] = [1]
+	var plain_ints: Array = ints
+	plain_ints.append(3.0)
+	print(ints)
+	var mixed: Array = [1, 2.0]
+	print(PackedInt32Array(mixed), " ", PackedFloat32Array(mixed))
+
+@reflect func into_packed(plain: Array) -> void:
+	print(PackedInt32Array(plain))
+
+
+#> 6.1.2.1a2 6.1.2.1a3 3.1.3c: looking at a value converts nothing, and nor does handing a container on
+#> call looked_at()
+#>   None false false
+#>   None false false
+#>   [1, 2.5]
+@reflect func looked_at() -> void:
+	var one: Variant = 1
+	print(one as float, " ", one is float, " ", one == 1.0)
+	var whole: Variant = 3.0
+	print(whole as int, " ", whole is int, " ", whole == 3)
+	var plain: Array = [1, 2.5]
+	var again: Variant = plain
+	print(again)

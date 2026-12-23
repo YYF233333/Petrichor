@@ -145,6 +145,31 @@ private:
 	std::vector<Line> lines_; // by line
 };
 
+NodeIndex type_params_of(const syntax::SyntaxTree &p_tree, NodeIndex p_node) {
+	switch (p_tree.kind(p_node)) {
+		case NodeKind::File: {
+			for (const NodeIndex child : p_tree.children(p_node)) {
+				if (p_tree.kind(child) == NodeKind::ClassNameClause) {
+					return p_tree.slot(child, slot::ClassName::TypeParams);
+				}
+			}
+			return NO_NODE;
+		}
+		case NodeKind::ClassDecl:
+			return p_tree.slot(p_node, slot::Class::TypeParams);
+		case NodeKind::FuncDecl:
+			return p_tree.slot(p_node, slot::Func::TypeParams);
+		case NodeKind::EnumDecl:
+			return p_tree.slot(p_node, slot::Enum::TypeParams);
+		case NodeKind::StructDecl:
+			return p_tree.slot(p_node, slot::Struct::TypeParams);
+		case NodeKind::InterfaceDecl:
+			return p_tree.slot(p_node, slot::Interface::TypeParams);
+		default:
+			return NO_NODE;
+	}
+}
+
 class Builder {
 public:
 	Builder(const syntax::ParsedFile &p_file, base::ProjectTables &p_tables, Outline &r_outline) :
@@ -164,6 +189,7 @@ public:
 		Decl file_class;
 		file_class.id = { file_.file, tables_.decl_paths.root() };
 		file_class.node = tree_.root();
+		file_class.type_params = type_params_of(tree_, tree_.root());
 		out_.decls.push_back(file_class);
 		positions_.push_back(NONE);
 		open(0, tree_.root(), tree_.root(), Context::Class);
@@ -230,6 +256,7 @@ private:
 		decl.end = index + 1;
 		decl.node = p_node;
 		decl.name_token = p_name;
+		decl.type_params = type_params_of(tree_, p_node);
 		decl.first_annotation = uint32_t(out_.annotations.size());
 		decl.first_param = uint32_t(out_.params.size());
 		decl.first_body = uint32_t(out_.bodies.size());
@@ -336,7 +363,8 @@ private:
 			return;
 		}
 		for (const NodeIndex node : tree_.children(p_list)) {
-			if (tree_.kind(node) == NodeKind::Param) {
+			// A signal's are Field nodes.
+			if (tree_.kind(node) == NodeKind::Param || tree_.kind(node) == NodeKind::Field) {
 				add_param(p_decl, node);
 			}
 		}
@@ -346,6 +374,7 @@ private:
 		Param param;
 		param.name = name_at(syntax::name_token(tree_, tokens_, p_node));
 		param.node = p_node;
+		static_assert(uint8_t(slot::Param::Type) == uint8_t(slot::Field::Type));
 		param.type.node = tree_.slot(p_node, slot::Param::Type);
 		param.inferred = (tree_.attrs(p_node) & attr::INFERRED) != 0;
 		param.rest = (tree_.attrs(p_node) & attr::REST) != 0;
@@ -381,6 +410,17 @@ private:
 		return syntax::string_value(tokens_, token);
 	}
 
+	// The list of a declaration's members, where what the parser skipped stands too.
+	void mark_skipped(uint32_t p_decl, NodeIndex p_list) {
+		bool skipped = tree_.kind(p_list) == NodeKind::Missing || tree_.kind(p_list) == NodeKind::TooDeep;
+		for (const NodeIndex item : tree_.children(p_list)) {
+			skipped = skipped || tree_.kind(item) == NodeKind::Error || tree_.kind(item) == NodeKind::TooDeep;
+		}
+		if (skipped) {
+			out_.decls[p_decl].flags |= SKIPPED;
+		}
+	}
+
 	void open(uint32_t p_decl, NodeIndex p_node, NodeIndex p_list, Context p_context) {
 		Frame frame;
 		frame.decl = p_decl;
@@ -388,6 +428,7 @@ private:
 		if (p_list != NO_NODE) {
 			frame.next = p_list + 1;
 			frame.end = p_list + tree_.subtree_size(p_list);
+			mark_skipped(p_decl, p_list);
 		}
 		if (p_context == Context::Class) {
 			class_header(p_decl, p_node, p_list, frame);
@@ -502,7 +543,7 @@ private:
 			const TokenIndex lead = target == NO_NODE ? NO_TOKEN : syntax::lead_token(tree_, tokens_, target);
 			if (target != NO_NODE && tree_.kind(target) == NodeKind::TypeName) {
 				header.base.kind = BaseSyntax::Kind::Names;
-				for (const TokenIndex part : syntax::dotted_name(tree_, tokens_, target)) {
+				for (const TokenIndex part : syntax::dotted_name(tree_, target)) {
 					header.base.names.push_back(name_at(part));
 				}
 			} else if (target != NO_NODE && tree_.kind(target) == NodeKind::Literal && lead != NO_TOKEN && tokens_.kind(lead) == TokenKind::String) {
@@ -628,6 +669,9 @@ private:
 		if (decl == NONE) {
 			return;
 		}
+		if (kind != NodeKind::EnumDecl && name == NO_TOKEN) {
+			out_.decls[parent].flags |= SKIPPED;
+		}
 		place_groups(frame_index, p_item, decl);
 		if (kind != NodeKind::EnumDecl) {
 			out_.decls[decl].doc = add_doc(docs_.of(first, name, true));
@@ -685,35 +729,30 @@ private:
 		}
 	}
 
-	// A named enum and its values, or the values of an anonymous one directly
-	// under `p_parent`. Returns the first declaration made, or NONE.
+	// An enum and its values.
 	uint32_t enumeration(NodeIndex p_node, uint32_t p_parent, TokenIndex p_first) {
 		const TokenIndex name = syntax::name_token(tree_, tokens_, p_node);
-		const uint16_t pub = written_flags(p_node, attr::PUB);
-		uint32_t owner = p_parent;
+		const uint32_t owner = add_decl(DeclKind::Enum, p_parent, p_node, name);
+		out_.decls[owner].flags = written_flags(p_node, attr::PUB);
+		add_annotations(owner, tree_.slot(p_node, slot::Enum::Annotations));
 		if (name != NO_TOKEN) {
-			owner = add_decl(DeclKind::Enum, p_parent, p_node, name);
-			out_.decls[owner].flags = pub;
-			add_annotations(owner, tree_.slot(p_node, slot::Enum::Annotations));
 			out_.decls[owner].doc = add_doc(docs_.of(p_first, name, true));
 		}
 		std::vector<NodeIndex> values;
 		if (const NodeIndex list = tree_.slot(p_node, slot::Enum::Values); list != NO_NODE) {
+			mark_skipped(owner, list);
 			for (const NodeIndex value : tree_.children(list)) {
 				if (tree_.kind(value) == NodeKind::EnumValue) {
 					values.push_back(value);
 				}
 			}
 		}
-		uint32_t first_decl = name != NO_TOKEN ? owner : NONE;
 		bool payloads = false;
 		for (size_t i = 0; i < values.size(); i++) {
 			const NodeIndex node = values[i];
 			const TokenIndex value_name = syntax::name_token(tree_, tokens_, node);
 			const uint32_t value = add_decl(DeclKind::EnumValue, owner, node, value_name);
-			first_decl = first_decl == NONE ? value : first_decl;
 			positions_[value] = uint32_t(i);
-			out_.decls[value].flags = uint16_t(name == NO_TOKEN ? ANONYMOUS | pub : 0);
 			// A comment after a line's values is the last one's (navigation.cpp:1244-1247).
 			if (value_name != NO_TOKEN) {
 				const TokenIndex next = i + 1 < values.size() ? syntax::name_token(tree_, tokens_, values[i + 1]) : NO_TOKEN;
@@ -722,9 +761,10 @@ private:
 			}
 			if (const NodeIndex list = tree_.slot(node, slot::EnumValue::Payload); list != NO_NODE) {
 				payloads = true;
+				mark_skipped(value, list);
 				uint32_t position = 0;
 				for (const NodeIndex field : tree_.children(list)) {
-					if (tree_.kind(field) != NodeKind::PayloadField) {
+					if (tree_.kind(field) != NodeKind::Field) {
 						continue;
 					}
 					const uint32_t decl = add_decl(DeclKind::Field, value, field, syntax::name_token(tree_, tokens_, field));
@@ -737,11 +777,9 @@ private:
 			}
 			out_.decls[value].end = uint32_t(out_.decls.size());
 		}
-		if (name != NO_TOKEN) {
-			out_.decls[owner].flags = uint16_t(out_.decls[owner].flags | (payloads ? PAYLOADS : 0));
-			out_.decls[owner].end = uint32_t(out_.decls.size());
-		}
-		return first_decl;
+		out_.decls[owner].flags |= payloads ? PAYLOADS : 0;
+		out_.decls[owner].end = uint32_t(out_.decls.size());
+		return owner;
 	}
 
 	// Every assignment's target anywhere in the file (outline.h AssignedName).
@@ -853,6 +891,7 @@ private:
 			builder.add_u32(tables_.decl_paths.step(decl.id.path).ordinal);
 			builder.add_u32(decl.flags);
 			add_type(builder, decl.type);
+			add_type(builder, { decl.type_params });
 			builder.add_u32(decl.annotation_count);
 			for (uint32_t i = 0; i < decl.annotation_count; i++) {
 				add_subtree(builder, out_.annotations[decl.first_annotation + i].node);
@@ -871,8 +910,8 @@ private:
 				builder.add_u8(uint8_t(body.role));
 				builder.add_u32(body.index);
 			}
-			// A property's accessors: which there are, an inline setter's
-			// `async`, the functions named by `set = f` and `get = g`.
+			// A property's accessors: which there are, and the functions named
+			// by `set = f` and `get = g`.
 			if ((decl.kind == DeclKind::Var || decl.kind == DeclKind::Field) && tree_.has(decl.node, slot::Var::Accessors)) {
 				for (const NodeIndex accessor : tree_.children(tree_.slot(decl.node, slot::Var::Accessors))) {
 					builder.add_u8(uint8_t(tree_.kind(accessor)));
@@ -964,11 +1003,12 @@ std::string doc_text(const syntax::TokenArray &p_tokens, const DocComment &p_doc
 }
 
 uint32_t Outline::find(base::DeclId p_id) const {
-	if (p_id.file != file) {
-		return NONE;
-	}
-	const auto found = std::lower_bound(index_.begin(), index_.end(), p_id.path, [](const std::pair<base::DeclPathId, uint32_t> &p_entry, base::DeclPathId p_path) { return p_entry.first < p_path; });
-	return found != index_.end() && found->first == p_id.path ? found->second : NONE;
+	return p_id.file == file ? find(p_id.path.index()) : NONE;
+}
+
+uint32_t Outline::find(uint32_t p_path) const {
+	const auto found = std::lower_bound(index_.begin(), index_.end(), p_path, [](const std::pair<base::DeclPathId, uint32_t> &p_entry, uint32_t p_wanted) { return p_entry.first.index() < p_wanted; });
+	return found != index_.end() && found->first.index() == p_path ? found->second : NONE;
 }
 
 std::vector<uint32_t> Outline::children(uint32_t p_decl) const {

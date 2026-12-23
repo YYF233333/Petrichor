@@ -1,7 +1,7 @@
 #pragma once
 
 // The facts of one scene or resource file, as data: what the scene service
-// gives analysis (scene_service.h). One model is one file's layer as stored,
+// gives analysis (scene_facts.h). One model is one file's layer as stored,
 // not merged: inherited and instanced scenes, editable children, base values
 // and animation tracks are combined once, in S5 (B2, target architecture §4
 // S5: "层合并只做一处"), from the models of every file involved.

@@ -8,7 +8,7 @@ generator recurs along a well-founded order whose proof the kernel cannot unfold
 so `guardWf` puts steps in front of that proof that it can take. Which proof
 stands there changes nothing: any two are equal by definition.
 -/
-import Lean
+import Lean.Elab.Term
 import CoreE.Proof.Statement
 
 namespace CoreE

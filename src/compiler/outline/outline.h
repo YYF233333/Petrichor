@@ -97,9 +97,9 @@ enum DeclFlags : uint16_t {
 	ASYNC = 1 << 2,
 	INFERRED = 1 << 3, // `:=`
 	BODYLESS = 1 << 4, // a function without a colon: abstract, or an interface method
-	// An EnumValue of an anonymous enum, which has no declaration of its own:
-	// its values sit directly under the class (spec §3.7: class constants).
-	ANONYMOUS = 1 << 5,
+	// The parser has passed over something among its members, or could not read the
+	// name of one, so one of them can be missing here.
+	SKIPPED = 1 << 5,
 	PAYLOADS = 1 << 6, // an Enum with at least one payload
 };
 
@@ -115,6 +115,7 @@ struct Decl {
 	syntax::NodeIndex node = syntax::NO_NODE;
 	syntax::TokenIndex name_token = syntax::NO_TOKEN;
 	TypeSyntax type; // Var, Const, Field, PayloadField; for Func the return type
+	syntax::NodeIndex type_params = syntax::NO_NODE; // the list `[T, U]`; of the file class that of its `class_name`
 	uint32_t first_annotation = 0, annotation_count = 0; // into Outline::annotations
 	uint32_t first_param = 0, param_count = 0; // into Outline::params: Func, Signal, Setter's value
 	uint32_t first_body = 0, body_count = 0; // into Outline::bodies, in source order
@@ -127,16 +128,15 @@ struct Decl {
 	// Const and Var whose initializer is exactly `preload("literal")`: the
 	// literal, not yet made absolute (spec §2.1). Empty otherwise.
 	std::string preload_path;
-	// Of this declaration alone: its kind, name, ordinal, flags, written types,
-	// annotations with their arguments' tokens, parameters (names, types,
-	// flags, whether a default is written; not the defaults themselves, which
-	// are bodies), which bodies it has (roles and indices, not what they hold),
-	// a property's accessors (which there are, an inline setter's `async`, the
-	// functions of `set = f` and `get = g`), its preload literal, class
-	// header. For an EnumValue and a Field also its position among its
-	// siblings, which is meaningful (implicit enum values, field order); for an
-	// Interface its `extends` list. Not its children, not what its bodies hold,
-	// not its doc comment, no offsets.
+	// Of this declaration alone: its kind, name, ordinal, flags, written types, type
+	// parameters, annotations with their arguments' tokens, parameters (names, types,
+	// flags, whether a default is written; not the defaults themselves, which are bodies),
+	// which bodies it has (roles and indices, not what they hold), a property's accessors
+	// (which there are, the functions of `set = f` and `get = g`), its preload literal,
+	// class header. For an EnumValue and a Field also its position among its siblings,
+	// which is meaningful (implicit enum values, field order); for an Interface its
+	// `extends` list. Not its children, not what its bodies hold, not its doc comment, no
+	// offsets.
 	base::Fingerprint shape;
 };
 
@@ -226,6 +226,8 @@ public:
 
 	// The declaration with this identity in this version, or NONE.
 	uint32_t find(base::DeclId p_id) const;
+	// The same by the number of its path (base::DeclPathId::index()).
+	uint32_t find(uint32_t p_path) const;
 	// The declarations directly under decls[p_decl], in source order.
 	std::vector<uint32_t> children(uint32_t p_decl) const;
 	const ClassHeader &file_class() const { return classes[0]; }

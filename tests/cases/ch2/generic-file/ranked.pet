@@ -1,0 +1,14 @@
+class_name Ranked
+# What can say which of two comes first.
+
+pub interface Before[T]:
+	func before(other: T) -> bool
+
+pub class Card implements Before[Card]:
+	pub var value: int
+
+	pub func _init(v: int) -> void:
+		value = v
+
+	pub func before(other: Card) -> bool:
+		return value < other.value

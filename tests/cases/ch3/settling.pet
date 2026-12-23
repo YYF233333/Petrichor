@@ -1,0 +1,136 @@
+# §3.7.2 and §3.7.3 for the checker: what is known at the head of a loop and behind it.
+
+class A:
+	pub var next: A? = None
+
+func takes_a(a: A) -> void:
+	pass
+
+func takes_int(n: int) -> void:
+	pass
+
+
+#> 3.7.2.2e: a loop whose types never settle needs one to be written
+func never_settles(on: bool) -> void:
+	var f: Callable = func(x: Variant = null) -> int: return 1
+	while on:  #! loop_types at `while on:`
+		f = func(x = f.call()) -> int: return 1
+
+func settles(on: bool) -> void:
+	var f: Callable = func(x: Variant = null) -> int: return 1
+	while on:
+		f = func(x: Variant = f.call()) -> int: return 1
+
+
+#> 3.7.2.1b 3.7.1.3: a `Callable` keeps its signature in a loop that keeps giving it the same
+func same_signature(n: int) -> void:
+	var f: Callable = func() -> int: return 1
+	for i in n:
+		takes_int(f.call())
+		f = func() -> int: return i
+	takes_int(f.call())
+
+func other_signature(n: int) -> void:
+	var f: Callable = func() -> int: return 1
+	for i in n:
+		takes_int(f.call())  #! mismatch at `f.call()`
+		f = func() -> String: return ""
+
+
+#> 3.7.2.2a 3.7.2.1f: what an inner loop takes away is gone at the head of the outer one, unless another gives it back
+func taken_away(start: A?, n: int) -> void:
+	var a := start
+	var b := start
+	if a == None or b == None:
+		return
+	for i in n:
+		takes_a(a)  #! mismatch at `a`
+		takes_a(b)
+		for j in i:
+			if a != None:
+				a = a.next
+
+func given_back(start: A?, n: int) -> void:
+	var a := start
+	var b := start
+	if a == None or b == None:
+		return
+	for i in n:
+		takes_a(a)
+		for j in i:
+			if a != None:
+				a = a.next
+		while a == None:
+			a = b
+	takes_a(a)
+
+
+#> 3.7.3.3b 3.7.3.3d: a loop that is known to run has run, behind it
+func known_to_run() -> void:
+	var a: A
+	for i in 3:
+		a = A.new()
+	takes_a(a)
+	var b: A
+	for i in range(2, 0, -1):
+		b = A.new()
+	takes_a(b)
+	var c: A
+	for x in [1]:
+		c = A.new()
+	takes_a(c)
+	var d: A
+	for x in "ab":
+		d = A.new()
+	takes_a(d)
+
+
+#> 3.7.3.3b 3.7.3.3d: any other may not have
+func not_known(n: int, xs: Array[int]) -> void:
+	var a: A
+	for i in n:
+		a = A.new()
+	takes_a(a)  #! unassigned at `a`
+	var b: A
+	for x in xs:
+		b = A.new()
+	takes_a(b)  #! unassigned at `b`
+	var c: A
+	for i in 3:
+		if i == n:
+			break
+		c = A.new()
+	takes_a(c)  #! unassigned at `c`
+
+
+#> 3.7.3.3c 3.7.2.3: one that is known never to run is checked, and changes nothing
+func never_runs(start: A?) -> void:
+	var a := start
+	if a == None:
+		return
+	for i in 0:
+		a = None
+		takes_a(1)  #! mismatch at `1`
+	takes_a(a)
+	for i in range(0, 3, -1):
+		a = None
+	takes_a(a)
+
+
+#> 3.7.3.1a 3.7.3.1b: the items of a literal are each made for the type written, or have one in common
+func items() -> void:
+	for x: float in [1, 2.5]:
+		var xs := [x]
+		floats(xs)
+	for x in [1, 2.5]:
+		var xs := [x]
+		floats(xs)
+	for x: int? in [1, None]:
+		var xs := [x]
+		floats(xs)  #! mismatch at `xs`
+	for x in [1, "a"]: pass  #! no_common_type at `[1, "a"]`
+	for x: Array[float] in [[1], [2.5]]:
+		floats(x)
+
+func floats(xs: Array[float]) -> void:
+	pass

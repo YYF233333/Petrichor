@@ -1,0 +1,80 @@
+# §6.4.2: how values print.
+
+struct Hit:
+	var name: String
+	var damage: int = 1
+
+enum Order { IDLE, MOVE(to: Vector2i, by: StringName) }
+
+enum Rank { LOW = 3 }
+
+
+#> 6.4.2e: text alone stands as it is, within another value in quotes and escaped
+#> call texts()
+#>   a "b"
+#>   Some("a \"b\"")
+#>   Hit(name = "x\ny", damage = 1)
+#>   Order.MOVE(to = (1, 2), by = &"a")
+#>   ["a", "b"]
+#>   Ok(^"a/b")
+@reflect func texts() -> void:
+	print("a \"b\"")
+	var text: String? = "a \"b\""
+	print(text)
+	print(Hit(name = "x\ny"))
+	print(Order.MOVE(to = Vector2i(1, 2), by = &"a"))
+	print(["a", "b"])
+	var path: Result[NodePath, int] = Ok(^"a/b")
+	print(path)
+
+
+#> 6.4.2d: containers print as the engine's, also when the engine has no such container
+#> call containers()
+#>   { "k": Some(1) }
+#>   { "k": 1 }
+#>   {  }
+#>   []
+#>   [Hit(name = "a", damage = 2), Hit(name = "b", damage = 1)]
+@reflect func containers() -> void:
+	var options: Dictionary[String, int?] = {"k": 1}
+	print(options)
+	print({"k": 1})
+	var none: Dictionary[int, int] = {}
+	print(none)
+	var nothing: Array[int] = []
+	print(nothing)
+	print([Hit(name = "a", damage = 2), Hit(name = "b")])
+
+
+#> 6.4.2a 6.4.2b 6.4.2c: nil, enums, and cases without fields
+#> call plain()
+#>   <null>
+#>   3
+#>   Order.IDLE
+#>   None
+#>   Err(3)
+#>   1.0
+#>   true
+@reflect func plain() -> void:
+	var v: Variant = null
+	print(v)
+	print(Rank.LOW)
+	print(Order.IDLE)
+	var no: int? = None
+	print(no)
+	var bad: Result[int, Rank] = Err(Rank.LOW)
+	print(bad)
+	print(1.0)
+	print(true)
+
+
+#> 6.4.2d: an array within itself prints as `...` there, one that is only shared prints whole
+#> call circle()
+#>   [1, ...]
+#>   [[2], [2]]
+@reflect func circle() -> void:
+	var a: Array = [1]
+	a.append(a)
+	print(a)
+	var two := [2]
+	print([two, two])

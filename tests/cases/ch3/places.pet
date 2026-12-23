@@ -1,0 +1,140 @@
+# Where a form may stand and what may be written: §3.4.2, §3.4.4, §3.5.5, §3.7.1.
+
+signal go(n: int)
+
+class Box:
+	var n := 1
+	var at := Vector2(0, 0)
+	var list: Array[int] = [1]
+	var read: Vector2:
+		get:
+			return at
+	var points: Array[Vector2] = []
+
+#> 2.1.2.3: a struct's method reads its fields and does not write them, though it can change an array in one
+struct Point:
+	var x: int = 0
+	var list: Array[int] = []
+
+	func moved() -> Point:
+		x = 1  #! not_writable at `x`
+		list.append(1)
+		return Point(x = x + 1, list = list)
+
+
+interface Drawn:
+	@readonly var points: PackedVector2Array
+	@readonly var at: Vector2
+
+
+#> 3.5.5.1 2.2.4a: a part is written only where the whole can be written back, as it can past a getter that stands alone
+func parts(b: Box, d: Drawn, p: Point, tree: SceneTree, window: Window) -> void:
+	b.at.x = 1
+	b.read.x = 1
+	tree.root = window  #! not_writable at `tree.root`
+	b.points[0].x = 1
+	d.at.x = 1  #! not_writable at `d.at.x`
+	made().x = 1  #! not_writable at `made().x`
+	made().list.append(1)
+	made().list[0] = 1
+	new_box().at.x = 1
+	p.moved().x = 1  #! not_writable at `p.moved().x`
+	"abc"[0] = "d"  #! not_writable at `"abc"[0]`
+
+func made() -> Point:
+	return Point()
+
+func new_box() -> Box:
+	return Box.new()
+
+
+#> 3.5.5.2 3.5.5.3: `+=` and a method that changes a packed array need to read and to write
+func both(b: Box, d: Drawn) -> void:
+	b.read += Vector2(1, 1)
+	d.points.append(Vector2(1, 1))  #! not_writable at `d.points`
+	d.points[0] = Vector2(1, 1)  #! not_writable at `d.points`
+	var points := d.points
+	points.append(Vector2(1, 1))
+
+
+#> 3.3.5c: a lambda does not write a variable from outside it
+func captured(n: int, p: Point, xs: Array[int]) -> void:
+	var f := func():
+		n = 1  #! not_writable at `n`
+		p.x = 1  #! not_writable at `p.x`
+		xs[0] = 1
+		var own := n
+		own += 1
+
+
+#> 3.4.2a 3.4.4 5.1.2.1: `await` and `?` stand in a function, and `await` in an async one
+var first := number()?  #! try_place at `?`
+var second := await go  #! await_place at `await go`
+
+struct Late:
+	var n: int? = number()?  #! try_place at `number()?`
+
+static func number() -> int?:
+	return 1
+
+func waits() -> void:
+	await go  #! await_place at `await go`
+	var f := async func() -> void: await go
+
+async func waits_well(n: int = await go) -> void:
+	var f := func(): await go  #! await_place at `await go`
+	assert(await ready())  #! await_place at `await ready()`
+
+async func ready() -> bool:
+	return true
+
+func leaves(n: int = number()?) -> int?:
+	var f := func() -> int: return number()?  #! try_result at `?`
+	assert(number()? > 0)  #! try_place at `?`
+	return n
+
+
+#> 3.4.4a 3.4.4b: what `?` leaves with fits what the function returns
+func by_none(o: int?) -> Result[int, String]:
+	return Ok(o?)  #! try_result at `?`
+
+func by_error(r: Result[int, String]) -> Result[bool, String]:
+	return Ok(r? > 1)
+
+func by_other_error(r: Result[int, String]) -> Result[int, int]:
+	return Ok(r?)  #! try_result at `?`
+
+func by_error_as_none(r: Result[int, String]) -> int?:
+	return r?  #! try_result at `?`
+
+func by_error_in_layers(r: Result[int, int]) -> Result[int, float]?:
+	return Ok(r?)
+
+func on_neither(n: int) -> int?:
+	return n?  #! not_tryable at `?`
+
+func on_variant(o: int?) -> Variant:
+	return o?  #! try_result at `?`
+
+
+#> 3.4.2b 3.4.2d: a task and a Result are not dropped, only tasks and signals are awaited
+async func dropped(n: int) -> void:
+	waits_well()  #! dropped at `waits_well()`
+	by_error(Ok(1))  #! dropped at `by_error(Ok(1))`
+	waits_well().detach()
+	by_error(Ok(1)).ok()
+	await n  #! not_awaitable at `n`
+	await waits_well()
+	number()
+
+static func no_object(t: Task[int]) -> void:
+	t.detach()  #! no_self at `detach`
+
+
+#> 3.7.1.5a: `break` and `continue` belong to a loop of the same function
+func loops() -> void:
+	break  #! outside_loop at `break`
+	for i in 3:
+		var f := func(): continue  #! outside_loop at `continue`
+	match 1:
+		1: continue  #! outside_loop at `continue`

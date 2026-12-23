@@ -1,0 +1,141 @@
+# §2.1 to §2.7: what may not stand in a declaration, for the checker.
+extends Node
+
+struct Point:
+	var x: int
+	var y: int = 0
+
+class Base:
+	pass
+
+class Below extends Base:
+	pass
+
+
+#> 2.1.2.1: a field says its type or has a value, has no accessor, and knows nothing of its struct
+struct Fields:
+	var a  #! needs_type at `a`
+	var b: int = 1
+	var c: int = b  #! no_self at `b`
+	var d: int = self.b  #! no_self at `self`
+	var e: int = made()  #! no_self at `made`
+	var f: int = given()
+
+	func made() -> int:
+		return 1
+
+	static func given() -> int:
+		return 1
+
+struct Names:
+	var a: int = 1
+	var a: String = ""  #! duplicate at `a`
+	var b: int = 1
+
+	func b() -> int:  #! duplicate at `b`
+		return 1
+
+
+#> 2.1.2.2: a struct is made by the names of its fields, each of them once
+func made() -> void:
+	print(Point(x = 1), Point(y = 2, x = 1))
+	print(Point(1, 2))  #! unnamed_field at `1`  #! unnamed_field at `2`
+	print(Point(x = 1, z = 2))  #! named_arg at `z`
+	print(Point(x = 1, x = 2))  #! duplicate at `x = 2`
+	print(Point(y = 2))  #! missing_fields at `(y = 2)`
+
+
+#> 2.1.2.4: a struct that holds itself can be named, and never made; with an end it can
+struct Endless:
+	var next: Endless
+
+struct Chain:
+	var next: Chain? = None
+
+func ends(e: Endless) -> void:
+	print(Endless(next = e))  #! lacks at `Endless(next = e)`
+	print(Chain(next = Chain()))
+
+
+#> 2.1.4 2.1.4.2: the names of an enum are its own, and it has numbers or parts, not both
+enum Twice { A, B, A }  #! duplicate at `A }`
+
+enum Mixed { A = 1, B(n: int) }  #! misplaced at `(n: int)`
+
+enum Part { A(n: int, n: int) }  #! duplicate at `n: int)`
+
+enum { NAMELESS(n: int) }  #! misplaced at `(n: int)`
+
+
+#> 2.2.3b 5.1.1.3: what is certain to be read too early is refused, also when it was put off
+class TooEarly:
+	@late var weight: int
+
+	func _init() -> void:
+		print(weight)  #! empty_slot at `weight`
+		weight = 1
+		print(weight)
+
+
+#> 2.3.3b 2.3.4: without an object there is no `self`, named or not
+var own := 1
+
+func own_method() -> int:
+	return own
+
+static func without_self() -> void:
+	print(own)  #! no_self at `own`
+	print(self.own)  #! no_self at `self`
+	own_method()  #! no_self at `own_method`
+
+
+#> 2.6.1d: the root of a scene is a node, and there is one
+func scenes(a: PackedScene[Item], b: PackedScene[Node?], c: PackedScene[Node2D]) -> void:  #! not_below at `Item`  #! not_below at `Node?`
+	pass
+
+
+#> 2.6.3.1c: a function that takes less is not one that takes more, though each value could be converted
+func shows(x: float) -> void:
+	print(x)
+
+func callbacks() -> void:
+	var direct: func(int) -> void = shows  #! mismatch at `shows`
+	var through: func(int) -> void = func(i): shows(i)
+	through.call(1)
+
+
+#> 2.6.3.3b: the method above has to have code
+@abstract class Asks:
+	@abstract func answer() -> int
+
+class Answers extends Asks:
+	func answer() -> int:
+		return super.answer()  #! no_body at `super.answer()`
+
+func _ready() -> void:
+	super._ready()  #! no_body at `super._ready()`
+
+
+#> 2.7.1.1b: what makes an object has no type parameters of its own
+class Makes:
+	func _init[T]() -> void:  #! modifier at `_init`
+		pass
+
+
+#> 2.7.3.1b: of two bounds with a member of one name, one has to be the more exact
+interface Gives:
+	func turn(x: Below) -> Below
+
+interface Takes:
+	func turn(x: Base) -> Base
+
+func either[T: Gives & Takes](t: T, x: Below) -> void:
+	t.turn(x)  #! ambiguous_member at `turn`
+
+
+#> 2.7.1.3c: a name that hides one of the five constraints is what it is declared as
+struct Ord:
+	var n: int = 0
+
+func ranks[T: Ord](x: T) -> void:  #! not_bound at `Ord`
+	pass
