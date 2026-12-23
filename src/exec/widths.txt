@@ -11,7 +11,7 @@ Fault       1      handle of the run time's record of a ProgramError
 Reason      1      CancelReason: 0 REQUESTED, 1 OWNER_FREED, 2 AWAITED_FREED (spec §5.3.3)
 Site        1      index into the image's table of source positions
 object      2      ObjectID of an engine object, 0 for null (T and T? of a class without bound), then a slot that no one reads: a view of a bound reference leaves its binding there
-binding     2      ObjectID, then the handle of the script binding the reference was formed with (spec §8.2.2), both 0 for null (T and T? of a bound class)
+binding     2      ObjectID, then the handle of the script binding the reference was formed with (spec §8.2.2) (T and T? of a bound class); the ObjectID is 0 for null
 enum        1      the number, of an open enum and of a closed one
 Ticket      1      index into the thread's ticket table, generation in the high 32 bits
 Task        1      address of the run time's task record

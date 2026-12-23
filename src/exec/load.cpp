@@ -635,14 +635,9 @@ public:
 			pieces.push_back({ ops[i], ops[i + 1] });
 			end += ops[i + 1];
 		}
-		if (!f.tagged) {
-			// None of a T? that its reference tells: no object, and no binding.
-			for (; f.cases.size() > 1 && end < f.width; end++) {
-				pieces.push_back({ literal(p_entry, Slot(p_case.value)), 1 });
-			}
-			return build(e, dst, pieces);
-		}
-		const Piece tag{ literal(p_entry, Slot(p_case.value)), 1 };
+		// Some of a T? that its reference tells is the reference.
+		const bool tells = f.cases.size() > 1 && (f.tagged || p_case.parts.empty());
+		const Piece tag{ tells ? literal(p_entry, Slot(p_case.value)) : 0, tells ? 1u : 0u };
 		if (end == f.tag) {
 			pieces.push_back(tag);
 			return build(e, dst, pieces);
