@@ -11,7 +11,7 @@ namespace petrichor {
 // arguments and results of engine calls (ptrcall).
 struct Crossing {
 	exec::ValueKind kind;
-	godot::Variant::Type type; // As the engine's API names it.
+	godot::Variant::Type type; // As the engine's API names it; of an ENGINE, which one it is.
 	const char *text; // As Σ spells it; null for an object, which Σ spells by its class.
 	uint32_t width; // In slots.
 	// What ptrcall takes and gives lies in the slots as they are: an int of any
@@ -24,11 +24,11 @@ struct Crossing {
 	bool (*give)(const exec::Slot *p_slots, godot::Variant &r_value);
 	// The receiving conversion (spec §6.1.2 第 1 点) to a type of this kind;
 	// false where the value does not satisfy the type.
-	bool (*receive)(const exec::Image &p_image, exec::k::TyId p_type, const godot::Variant &p_value, exec::Slot *r_slots);
+	bool (*receive)(const exec::TypeRecord &p_type, const godot::Variant &p_value, exec::Slot *r_slots);
 };
 
-// The row of a kind, or null where its values do not cross.
-const Crossing *find_crossing(exec::ValueKind p_kind);
+// The row of a type, or null where its values do not cross.
+const Crossing *find_crossing(const exec::TypeRecord &p_type);
 // The row of a type of the engine's API, or null.
 const Crossing *find_crossing(godot::Variant::Type p_type);
 

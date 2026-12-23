@@ -28,7 +28,8 @@ public:
 };
 
 // Whether the program's Σ is the run time's, src/ops/ops.txt: each storage
-// family and request is the line that the run time makes for its name, a
+// family and request is the line that the run time makes for its name (one
+// that takes types the host compares when it binds the row), a
 // program that calls declares the call key, and an engine class that the
 // program declares with a base derives from it. Else `r_error` names the line
 // that differs.

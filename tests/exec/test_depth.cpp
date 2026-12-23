@@ -20,12 +20,12 @@ using namespace petrichor::exec;
 // ops::FAULTS.
 class DepthHost : public Host {
 public:
-	bool bind_storage(const Image &p_image, uint32_t p_storage, StorageFns &r_fns, std::string &r_error) override {
+	bool bind_storage(const Image &p_image, uint32_t p_storage, const Types &, StorageFns &r_fns, std::string &r_error) override {
 		const auto depth = [](Thread &p_thread, void *, const Slot *, Slot *r_out) { r_out[0] = Slot(p_thread.depth), r_out[1] = 1; };
 		r_fns = { depth, depth, nullptr, nullptr };
 		return p_image.str(p_image.program().storages[p_storage].name) == "rt.depth";
 	}
-	bool bind_request(const Image &p_image, uint32_t p_request, const std::vector<k::TyId> &, RequestFn &r_fn, std::string &) override {
+	bool bind_request(const Image &p_image, uint32_t p_request, const Types &, RequestFn &r_fn, std::string &) override {
 		const std::optional<k::Str> &fails = p_image.program().requests[p_request].fails;
 		r_fn = { [](Thread &, void *p_kind, const Slot *, Slot *r_payload) {
 					r_payload[0] = Slot(uintptr_t(p_kind));

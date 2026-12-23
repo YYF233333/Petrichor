@@ -138,6 +138,9 @@ struct Checker {
 
 	bool run() {
 		for (uint32_t i = 0; i < p.storages.size(); i++) {
+			if (!p.storages[i].targs.empty()) {
+				continue;
+			}
 			const k::Storage &st = p.storages[i];
 			std::vector<k::TyId> types = st.locators;
 			types.push_back(st.content);
@@ -146,6 +149,9 @@ struct Checker {
 			}
 		}
 		for (uint32_t i = 0; i < p.requests.size(); i++) {
+			if (!p.requests[i].targs.empty()) {
+				continue;
+			}
 			const k::Request &r = p.requests[i];
 			if (!row(SigmaRow::Table::REQUEST, image.str(r.name), image.request_text(i), r.params)) {
 				return false;
