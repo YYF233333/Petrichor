@@ -12,9 +12,10 @@
 //
 // The sources: the classes in ClassDB (snapshot::EngineApiTable), the value types,
 // functions, enums and constants of the extension API (builtin_api.h), and for a script
-// of another language the snapshot. Which members such a script has nobody tells yet.
+// of another language the snapshot, and what its reflection shows (snapshot::ForeignMembers).
 
 #include "compiler/base/decl_id.h"
+#include "compiler/engine/foreign_scripts.h"
 #include "compiler/front/answer.h"
 #include "compiler/snapshot/engine_api.h"
 #include "compiler/snapshot/input.h"
@@ -36,7 +37,7 @@ std::optional<front::wire::Builtin> value_type(std::string_view p_name);
 class HostFacts {
 public:
 	// `p_before` is the state before this one, or null.
-	HostFacts(base::ProjectTables &p_tables, std::shared_ptr<const snapshot::Snapshot> p_snapshot, const snapshot::InputStore &p_inputs, const HostFacts *p_before, uint64_t p_revision);
+	HostFacts(base::ProjectTables &p_tables, std::shared_ptr<const snapshot::Snapshot> p_snapshot, const snapshot::InputStore &p_inputs, ForeignScripts::Named p_named, const HostFacts *p_before, uint64_t p_revision);
 	~HostFacts();
 
 	// None for a script of this language and for what is not there.
@@ -61,7 +62,12 @@ public:
 
 	// The engine's table changes only when an extension comes or goes.
 	uint64_t since_engine() const;
+	// Of the class itself, and of its members, which for a script of another language can
+	// change with any other such script.
 	uint64_t since(const front::wire::ClassRef &p_class) const;
+	uint64_t since_members(const front::wire::ClassRef &p_class) const;
+	// That of the members in a ForeignMembersRequest.
+	const base::Fingerprint &foreign_version() const;
 
 private:
 	struct Data;

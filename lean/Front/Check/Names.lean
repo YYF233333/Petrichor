@@ -448,7 +448,13 @@ def ofIface (n : NameId) : Nat → DeclId → List View → J σ (List Member)
 and none serves for all. -/
 def membersOf (n : NameId) (t : View) : J σ (Option (Option Member)) := do
   match t with
-  | .cls c args => return (← inherited n (← walkBound) c args).map some
+  | .cls c args =>
+    match ← inherited n (← walkBound) c args with
+    | some m =>
+      -- `new` belongs to the class of an external script, and not to its objects.
+      if n == Front.Word.new && m matches .host (.script _) _ then return none
+      return some (some m)
+    | none => return none
   | .iface i args =>
     match ← ofIface n (← .item (.iface i)).says.depth.succ i args with
     -- Every interface is below `Object` (§2.6.2 point 2).
@@ -592,22 +598,25 @@ where
     | some (o, .method f) => return if f.error.isSome then some (.host (.cls (o.getD c)) n (.method f)) else none
     | _ => return none
   /-- `C.new` is as public as the nearest `_init`, and public without one (§2.4
-  point 1). What an engine class or an external script takes, the host says. -/
+  point 1). What an engine class or an external script takes, the host says: there
+  `new` is a static method of the script. -/
   create (c : ClassRef) (args : List View) : J σ Thing := do
     match c with
-    | .engine _ => create' c args
+    | .engine _ =>
+      match ← .fact (.hostClass c) with
+      | some { create := some _, .. } => return .new { cls := c, args, init := none }
+      | _ => lacks (some (.cls c (args.map TyN.ty)))
     | .script d =>
-      if (← decl? d).isNone then create' c args
+      if (← decl? d).isNone then
+        match ← .fact (.hostMember (.cls c) n) with
+        | some (o, m) => (Member.host (o.getD c) m).use p at_ n
+        | none => lacks (some (.cls c (args.map TyN.ty)))
       else
         match ← nearestInit Front.Word._init (← walkBound) c args with
         | none => return .new { cls := c, args, init := none }
         | some (m, as) =>
           if ← mayUse p m then return .new { cls := c, args, init := some (m, as) }
           else .refuse (.notPub n) ⟨p.piece, .name at_⟩ [.code ⟨.decl m, .name 0⟩]
-  create' (c : ClassRef) (args : List View) : J σ Thing := do
-    match ← .fact (.hostClass c) with
-    | some { create := some _, .. } => return .new { cls := c, args, init := none }
-    | _ => lacks (some (.cls c (args.map TyN.ty)))
 
 /-! ### `super` -/
 

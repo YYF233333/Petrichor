@@ -246,6 +246,8 @@ inductive HostMember where
   engine reaches it. -/
   | prop (read : View) (write : Option View) (get set : Option NameId) (index : Option Int32)
       (range : Option IntRange)
+  /-- Of an external script a bare `Signal`: whatever its declaration says, the engine delivers what
+  is emitted. -/
   | signal (type : View)
   /-- A constant or a case of an enum, with its number if it is one. -/
   | const (type : View) (value : Option Int64)
@@ -264,7 +266,8 @@ structure HostClass where
   /-- None for `Object` alone. -/
   base : Option ClassRef
   depth : Nat
-  /-- What `new` takes, where it is known and allowed (§6.2, §7.3.1). -/
+  /-- What `new` takes, where it is allowed (§6.2). None for an external script, whose `new` is
+  a member (`Fact.hostMember`): what it takes, only the compiled script tells. -/
   create : Option HostFunc
   /-- Its name is an object too, such as `Input`. -/
   singleton : Bool := false
@@ -499,7 +502,8 @@ inductive Fact where
   name, also one that the language does not offer, such as the getter of a
   property: no script may publish its name (§6.3.1). "Nothing there" says that no such
   class has it. Where the members of an external script are not known, it is what the
-  engine's class above has, and otherwise `unknown`. -/
+  engine's class above has, and otherwise `unknown`. The `new` of such a script is a static
+  method, and `unknown` where no `_init` tells what it takes (§7.3.1). -/
   | hostMember (h : HostRef) (n : NameId)
   /-- An enum of the engine: in a class or a value type, or outside. -/
   | hostEnum (owner : Option NameId) (n : NameId)

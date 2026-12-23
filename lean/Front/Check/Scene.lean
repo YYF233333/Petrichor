@@ -353,7 +353,10 @@ def mayHave (c : NodeClass) (s : String) : J σ Bool := do
   if s.contains '/' then return true
   if (← .fact (.hostClass (.engine c.native))).any (·.extension) then return true
   for hook in ["_get", "_set"] do
-    if let some (.script ..) ← memberAt c (← .fact (.name hook)) then return true
+    let n ← .fact (.name hook)
+    if let some (.script ..) ← memberAt c n then return true
+    if let some s := c.script then
+      if let some (some (.script _), _) ← .fact (.hostMember (.cls s) n) then return true
   for (cls, names) in unlisted do
     if names.isEmpty || names.contains s then
       if ← below [] (.cls (.engine c.native) []) (.cls (.engine (← .fact (.name cls))) []) then return true
@@ -668,7 +671,9 @@ def signalAt (k : InFile) (at_ : Stand) (c : NodeClass) (n : NameId) : J σ (Opt
         match ← .item (.type m (.param i)) with
         | none => .stop (.item (.type m (.param i)))
         | some t => return t.subst scope)
-  | some (.host (.signal (.signal _ ts))) => return some ts
+  | some (.host (.signal t)) =>
+    -- What one of an external script brings nobody knows.
+    return match t with | .signal _ ts => some ts | _ => none
   | some (.host .unknown) => return none
   | _ => lacking
 where

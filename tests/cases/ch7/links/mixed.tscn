@@ -11,3 +11,8 @@ script = ExtResource("1")
 
 [connection signal="pressed" from="Button" to="Old" method="old"]
 [connection signal="done" from="Old" to="Button" method="grab_focus"]
+[connection signal="pressed" from="Button" to="Old" method="older"]  ;! no_member at `method="older"`
+[connection signal="pressed" from="Button" to="Old" method="queue_free"]
+[connection signal="finished" from="Old" to="Button" method="grab_focus"]  ;! no_member at `signal="finished"`
+[connection signal="pressed_at" from="Old" to="Old" method="takes"]
+[connection signal="pressed" from="Button" to="Old" method="takes"]  ;! override at `method="takes"`

@@ -1,6 +1,7 @@
 #include "compiler/engine/foreign_scripts.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace petrichor::compiler::engine {
 
@@ -11,7 +12,8 @@ bool is_foreign_script(FileKind p_kind) {
 	return p_kind == FileKind::GDScript || p_kind == FileKind::CSharp || p_kind == FileKind::OtherScript;
 }
 
-ForeignScripts::ForeignScripts(base::ProjectTables &p_tables, const snapshot::Snapshot &p_snapshot, const EngineDepth &p_depth, const ForeignScripts *p_before, uint64_t p_revision) {
+ForeignScripts::ForeignScripts(base::ProjectTables &p_tables, const snapshot::Snapshot &p_snapshot, const EngineDepth &p_depth, Named p_named, const ForeignScripts *p_before, uint64_t p_revision) :
+		named_(std::move(p_named)) {
 	const auto script_above = [&](uint32_t p_file) -> std::optional<uint32_t> {
 		const snapshot::ScriptClassInfo *info = p_snapshot.script_class(p_tables.paths.at(p_file));
 		const snapshot::FileEntry *above = info && info->base_script.is_valid() ? p_snapshot.file(info->base_script) : nullptr;
@@ -34,11 +36,17 @@ ForeignScripts::ForeignScripts(base::ProjectTables &p_tables, const snapshot::Sn
 		scripts_.emplace(p_file, std::move(p_script));
 	};
 
+	base::FingerprintBuilder version;
 	for (const base::FileId id : p_snapshot.files()) {
-		if (!is_foreign_script(p_snapshot.file(id)->kind)) {
+		const snapshot::FileEntry &file = *p_snapshot.file(id);
+		if (!is_foreign_script(file.kind)) {
 			continue;
 		}
 		files_.push_back(id.index());
+		version.add_string(p_tables.paths.text(id));
+		version.add(file.fingerprint());
+		// The members of a C# class change with the assembly, which is not its text.
+		version.add(file.content);
 		std::vector<uint32_t> open; // From this one up to the first that is done.
 		for (std::optional<uint32_t> at = id.index(); at && !scripts_.count(*at); at = script_above(*at)) {
 			const auto again = std::find(open.begin(), open.end(), *at);
@@ -60,6 +68,8 @@ ForeignScripts::ForeignScripts(base::ProjectTables &p_tables, const snapshot::Sn
 			}
 		}
 	}
+	version_ = version.finish();
+	since_members_ = p_before && p_before->version_ == version_ && p_before->named_ == named_ ? p_before->since_members_ : p_revision;
 	if (p_before) {
 		gone_ = p_before->gone_;
 		for (const auto &[file, script] : p_before->scripts_) {
