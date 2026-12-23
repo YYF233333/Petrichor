@@ -272,7 +272,7 @@ def intoDecl (c : Cx) (g : Seg) (n : UInt32) (d : DeclId) (args : List View) : J
     let own ← Read.isOwn (.decl d args) g.on g.own
     let direct ← if (e.getter.isSome || e.setter.isSome) && own then Read.isAccessor c.site d k e else pure false
     if e.static then
-      let ensure := if (← around c.site.decl).contains k then none else some C
+      let ensure := if ← c.runsIn k then none else some C
       if !direct then if let some (f, way) ← Read.staticAccessor d k args e true then return .staticSet f way ensure t
       return .static d ensure t
     if e.setter.isSome && !direct then return .setter d k C t

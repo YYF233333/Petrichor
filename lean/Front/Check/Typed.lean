@@ -238,8 +238,8 @@ def ofVar' (t : Ty) (x : Emit.Val) : Val t := ⟨x⟩
 
 def lit (t : Ty) (l : CoreK.Lit) (i : TyId) : Val t := ⟨{ atom := .lit l, type := i }⟩
 
-def int (n : Int64) : Val (.builtin .int) := ⟨{ atom := .lit (.int n), type := 0 }⟩
-def bool (b : Bool) : Val (.builtin .bool) := ⟨{ atom := .lit (.bool b), type := 0 }⟩
+def int (n : Int64) : Val (.builtin .int) := ⟨{ atom := .lit (.int n), type := Emit.intId }⟩
+def bool (b : Bool) : Val (.builtin .bool) := ⟨{ atom := .lit (.bool b), type := Emit.boolId }⟩
 
 end Val
 

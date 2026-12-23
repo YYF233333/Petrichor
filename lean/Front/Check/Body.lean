@@ -30,32 +30,7 @@ def Cx.withSelf (c : Cx) : W Cx := do
   let x ← modifyGet (·.fresh "self" i)
   return { c with self := some ⟨t, .ofVar t x i⟩, kept := ← c.N.id c.view.ty }
 
-/-- What the entry of a body is called. An annotation has none. -/
-def entryOf (d : DeclId) : CoreK.Role → Lean.Name
-  | .func => Rows.key `func d
-  | .getter => Rows.key `getter d
-  | .setter => Rows.key `setter d
-  | .init => Rows.key `default d
-  | .default i => Rows.key (.num `given i) d
-  | .annotation _ => .anonymous
-
-/-- What a body mentions. -/
-def mentions : (r : CoreK.Role) → r.Tree → List Syntax.Mention
-  | .func, t | .getter, t => Syntax.Mention.block t []
-  | .setter, (ps, t) => Syntax.Mention.params ps (Syntax.Mention.block t [])
-  | .init, t | .default _, t => Syntax.Mention.expr t []
-  | .annotation _, _ => []
-
 /-! ## Each kind of body -/
-
-/-- The parameters of the function `d` before the `n`-th, by its declaration. -/
-def inputsOf (d : DeclId) (block : UInt32) (ps : List Front.ParamDecl) : List Input :=
-  ps.zipIdx.map fun (p, i) => { name := p.name, node := block, type := typeAt i }
-where
-  typeAt (i : Nat) : Judge St View := do
-    match ← .item (.type d (.param i)) with
-    | some t => return t
-    | none => .stop (.item (.type d (.param i)))
 
 /-- The type of a part of the declaration. -/
 def partType (d : DeclId) (p : Front.Part) : Judge St View := do
@@ -92,7 +67,7 @@ def bodyStep (c : Cx) (d : DeclId) (e : Decl) (at_ : Place) : (r : CoreK.Role) �
     .inputs c.N [{ name := x, node := Walk.root t, type := partType d .value }] ≫ c.statements (pure .void) at_ t
   -- The number of a case is worked out as an item, and nothing runs for it.
   | .init, t => if e.kind == .case then .stay else c.initial (do saidBefore d e; partType d .value) t
-  | .default i, t => .inputs c.N (inputsOf d 0 (e.params.take i)) (lent := true) ≫ c.initial (partType d (.param i)) t
+  | .default i, t => c.earlier d e i ≫ c.initial (partType d (.param i)) t
   | .annotation _, .mk l _ _ as =>
     if as.isEmpty then .stay else c.unwritten "constants" l.id
 
@@ -101,8 +76,7 @@ operands between `self` and the parameters. -/
 def runBody (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (code : Emit.Writer) (front : W Unit := pure ()) : St :=
   match v.decl? b.owner, (scopeEnv (σ := Unit) b.owner).run v () with
   | some e, (.ok Δ, _) =>
-    let c := { Cx.of v N (.body b) b.owner Δ with
-      entry := entryOf b.owner b.role, lambdas := fun _ => Syntax.Mention.lambdas (mentions b.role t) }
+    let c := Cx.ofBody v N b t Δ
     let (c, code) := (do
       let i ← modifyGet fun w => let (c, tables) := w.tables.named "Ctx"; (c, { w with tables })
       let ctx ← modifyGet (·.fresh "ctx" i)
