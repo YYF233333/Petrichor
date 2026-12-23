@@ -124,104 +124,164 @@ def own : List String :=
    "4.5.2", "5.1.1", "5.2", "5.2.2", "5.3.1", "5.3.2", "5.3.5", "6.1.1", "6.3.1", "6.4.1", "6.4.2", "6.5.2",
    "6.6.1", "7.2", "7.3", "7.3.2"]
 
+/-! Each line of the next four lists ends with the stamp of the clauses that it speaks of, as they read when it was written
+(`stamp`). Where their text changes, the build fails as it does for a clause that is cited. -/
+
 /-- What a section says beside its points, where that alone is meant and not what is below it. Read in full. -/
-def headings : List (String × String) := [
-  ("1.3", "the parser reads it, and the statement begins at its tree"),
-  ("1.4", "the parser reads it, and the statement begins at its tree"), ("2.7", "type parameters"),
-  ("3.7.1", "narrowing, which comes from `None`, `is` and `match`")]
+def headings : List (String × String × String) := [
+  ("1.3", "the parser reads it, and the statement begins at its tree", "6b69005c6f44359a"),
+  ("1.4", "the parser reads it, and the statement begins at its tree", "be18dc1b9240346b"),
+  ("2.7", "type parameters", "daf6d6a9979728d4"),
+  ("3.7.1", "narrowing, which comes from `None`, `is` and `match`", "7ba9820bbb84bda4")]
 
 /-- What the slice does not have, by address with all below it. Each of these clauses was read in full, and none
 speaks of a form in the slice. -/
-def outside : List (String × String) := [
-  ("1.1", "the parser reads it, and the statement begins at its tree"),
-  ("1.2.1", "the parser reads it, and the statement begins at its tree"),
-  ("1.2.2", "the parser reads it, and the statement begins at its tree"),
-  ("1.2.3b", "the parser reads it, and the statement begins at its tree"),
-  ("1.2.3c", "the parser reads it, and the statement begins at its tree"), ("1.2.4", "lambdas"),
-  ("1.3.1b", "the grammar of chapter 1 refuses these names and heads; 27 programs tried"),
-  ("1.3.1c", "the grammar of chapter 1 refuses these names and heads; 27 programs tried"),
-  ("1.3.1d", "the parser reads it, and the statement begins at its tree"),
-  ("1.3.2f", "the parser reads it, and the statement begins at its tree"),
-  ("1.3.2g", "the parser reads it, and the statement begins at its tree"),
-  ("1.3.2h", "the parser reads it, and the statement begins at its tree"),
-  ("1.3.3", "the parser reads it, and the statement begins at its tree"),
-  ("1.4.1.1", "the grammar of chapter 1 refuses these names and heads; 27 programs tried"), ("1.4.1.2b", "enums"),
-  ("1.4.1.2c", "methods of structs, which have no node; the parser keeps other members out"), ("1.4.1.2d", "interfaces"),
-  ("1.4.1.2e", "accessors"), ("1.4.1.3b", "parameters that can be left out"), ("1.4.1.3c", "parameters that can be left out"),
-  ("1.4.1.4a", "function types"), ("1.4.1.4b", "the parser reads it, and the statement begins at its tree"),
-  ("1.4.1.5", "type parameters"), ("1.4.2c", "node paths"),
-  ("1.4.2d", "the parser reads it, and the statement begins at its tree"), ("1.4.2f", "type arguments in expressions"),
-  ("1.5b", "`await` and `e?`"), ("1.5c", "`is`"), ("1.5d", "precedence: the source's tree is the parser's"),
-  ("1.5e", "precedence: the source's tree is the parser's"), ("1.5f", "precedence: the source's tree is the parser's"),
-  ("1.5g", "precedence: the source's tree is the parser's"), ("1.5h", "precedence: the source's tree is the parser's"),
-  ("1.5i", "precedence: the source's tree is the parser's"), ("1.5j", "precedence: the source's tree is the parser's"),
-  ("1.5k", "precedence: the source's tree is the parser's"), ("1.5l", "precedence: the source's tree is the parser's"),
-  ("1.5m", "precedence: the source's tree is the parser's"), ("1.5n", "precedence: the source's tree is the parser's"),
-  ("1.5o", "precedence: the source's tree is the parser's"), ("1.5p", "precedence: the source's tree is the parser's"),
-  ("1.5q", "precedence: the source's tree is the parser's"), ("1.5r", "precedence: the source's tree is the parser's"),
-  ("1.5s", "precedence: the source's tree is the parser's"), ("1.5t", "precedence: the source's tree is the parser's"),
-  ("1.5u", "precedence: the source's tree is the parser's"), ("1.5v", "precedence: the source's tree is the parser's"),
-  ("1.5w", "precedence: the source's tree is the parser's"), ("1.5x", "precedence: the source's tree is the parser's"),
-  ("1.5y", "precedence: the source's tree is the parser's"), ("1.5z", "precedence: the source's tree is the parser's"),
-  ("1.6", "patterns"), ("2.1.1.2e", "autoloads; the names of other files are in 2.1.1.2"), ("2.1.1.5", "abstract classes"),
-  ("2.1.1.6", "type parameters"), ("2.1.2.3", "methods of structs"), ("2.1.3", "interfaces"), ("2.1.4", "enums"),
-  ("2.2.3a3", "vectors and other values of the engine"), ("2.2.3a5", "enums"), ("2.2.4", "accessors"),
-  ("2.3.5a1", "`is` and `as`"), ("2.3.5a3", "classes as values"), ("2.3.5c", "autoloads"), ("2.3.6", "type parameters"),
-  ("2.3.7", "aliases"), ("2.4.5", "access by name"), ("2.5a", "`@tool`"), ("2.5b", "`@icon`"), ("2.5c", "`@static_unload`"),
-  ("2.5d", "`@parent` and `@owner`"), ("2.5e", "`@abstract`"), ("2.5f", "`@readonly`"), ("2.5j", "`@export`"),
-  ("2.5k", "`@rpc`"), ("2.5l", "`@warning_ignore`"), ("2.6.1f2", "Result"), ("2.6.1f3", "Settled"),
-  ("2.6.1f4", "errors and reasons as values"), ("2.6.1h", "functions, signals and tasks as values"),
-  ("2.6.2.1", "functions and signals as values"), ("2.6.2.2b", "interfaces"), ("2.6.2.2c", "scenes"),
-  ("2.6.2.2d", "type parameters"), ("2.6.2.3c", "functions as values"), ("2.6.3.1a", "async functions"),
-  ("2.6.3.1d", "type parameters"), ("2.6.3.2b", "interfaces"), ("2.6.3.2c", "functions that the engine calls"),
-  ("2.6.3.4", "interfaces"), ("3.1.1.2b", "enums"), ("3.1.1.3c", "type parameters"), ("3.1.1.3d", "type parameters"),
-  ("3.1.1.4", "Result"), ("3.1.2a", "`T(e)`"), ("3.1.2b", "`T(e)`"), ("3.1.2c", "`T(e)`"), ("3.1.2e", "encoding as data"),
-  ("3.1.2f", "`Array(e)`"), ("3.1.2g", "`T.try_from`"), ("3.1.3", "`is` and `as`"), ("3.2.1f", "`a if c else b`"),
-  ("3.2.1g2", "`Some(e)`"), ("3.2.1g3", "Result"), ("3.2.1h2", "lambdas"), ("3.2.2e", "lambdas"),
-  ("3.2.3.4", "literals with objects of several classes"), ("3.2.3.5", "tasks and functions"), ("3.2.4c", "`for`"),
-  ("3.2.4d", "formats"), ("3.2.4e", "function values"), ("3.2.4f", "tasks"), ("3.2.4i", "`for`"), ("3.2.4j", "`for`"),
-  ("3.3.1b", "function values"), ("3.3.1c", "function values"), ("3.3.1d", "function values"),
-  ("3.3.2a", "functions of the engine with several signatures"), ("3.3.2c", "functions of the engine with several signatures"),
-  ("3.3.3", "function values"), ("3.3.4", "function values"), ("3.3.5", "lambdas"), ("3.5.1b", "vectors"), ("3.5.1e4", "`in`"),
-  ("3.5.2.1", "methods of `T?` and Result"), ("3.5.3a", "constants of the engine"), ("3.5.4", "type parameters"),
-  ("3.6.1.1", "encoding as data"), ("3.6.1.2", "type parameters"), ("3.6.1.3", "type parameters"),
-  ("3.6.1d", "encoding as data"), ("3.7.1.2", "narrowing, which comes from `None`, `is` and `match`"),
-  ("3.7.1.3", "function values"), ("3.7.1.4", "narrowing, which comes from `None`, `is` and `match`"),
-  ("3.7.1.5a", "branches; a body of the slice is one block"), ("3.7.1.5c", "branches; a body of the slice is one block"),
-  ("3.7.1.5d", "branches; a body of the slice is one block"), ("4.1.1.1b1", "parameters that can be left out"),
-  ("4.1.1.1b2", "methods of `T?`"), ("4.1.1.2b", "`e?`"), ("4.1.1.3", "`assert`"), ("4.1.2.3", "batches that yield"),
-  ("4.1.2.4a", "destructors"), ("4.2.2.1a", "`free`"), ("4.2.2.2a", "scripts put on an object"), ("4.2.2.2c", "notifications"),
-  ("4.2.3", "function values"), ("4.3.1.1d", "`match` and `for`"),
-  ("4.3.1.2c", "`for`"), ("4.4.1c", "vectors"), ("4.4.2g", "tasks, signals, functions"),
-  ("4.4.3.3", "hashes, which no program of the slice sees"), ("4.5.1f1", "callbacks"), ("4.5.2", "`for`"),
-  ("4.5.3", "`match`"), ("5.1.2.2b3", "scenes"), ("5.1.2.2d2b", "scenes"), ("5.1.2.2d4", "scenes"), ("5.2.2.1c", "tasks"),
-  ("5.2.2.1d2", "tasks"), ("5.2.2.3", "threads"), ("6.1.1b", "enums"), ("6.1.1f", "functions as values"),
-  ("6.1.1g", "signals"), ("6.1.2.1a2", "values that the host hands in"),
-  ("6.1.2.1a3", "`is` and `as`; `==` converts nothing in 4.4.2"), ("6.1.2.1b", "values that the host hands in"),
-  ("6.1.2.1c", "values that the host hands in"), ("6.1.2.1d", "values that the host hands in"),
-  ("6.1.2.2a", "values that the host hands in"), ("6.1.2.2b", "values that the host hands in"),
-  ("6.1.2.2g", "objects that were freed"), ("6.2.1c", "async functions and functions that the engine calls"),
-  ("6.2.2a", "objects from the engine; no property of the slice gives one"), ("6.2.2b", "functions of the engine"),
-  ("6.2.2c", "functions of the engine"), ("6.2.3", "`free` and `try_`"), ("6.3.1.2", "`@export`"), ("6.3.1.3", "`@rpc`"),
-  ("6.3.1.4", "functions that the engine calls"), ("6.3.1b", "scripts put on an object"), ("6.3.1c", "the editor"),
-  ("6.3.1d", "access by name"), ("6.3.2.1a", "access by name; a step of a case enters its function directly"),
-  ("6.3.2.1b", "access by name"), ("6.3.2.1d", "access by name"), ("6.3.2.1e", "access by name"),
-  ("6.3.2.1f", "access by name"), ("6.3.2.1g", "access by name"), ("6.3.2.2", "what the engine is told of a method"),
-  ("6.3.2.3", "lists of properties by code"), ("6.3.3", "functions as values"), ("6.3.4", "signals"),
-  ("6.4.1", "`Variant(e)` and `T.try_from`")]
+def outside : List (String × String × String) := [
+  ("1.1", "the parser reads it, and the statement begins at its tree", "c5e6ff3dd985cc5e"),
+  ("1.2.1", "the parser reads it, and the statement begins at its tree", "3c8f46c4cd2aad7"),
+  ("1.2.2", "the parser reads it, and the statement begins at its tree", "58a1b047ba0f4845"),
+  ("1.2.3b", "the parser reads it, and the statement begins at its tree", "9d9e31cb486f9dc3"),
+  ("1.2.3c", "the parser reads it, and the statement begins at its tree", "f9f77ba86db5876b"),
+  ("1.2.4", "lambdas", "586ca2fe683bfd38"),
+  ("1.3.1b", "the grammar of chapter 1 refuses these names and heads; 27 programs tried", "80aa374076d54cd1"),
+  ("1.3.1c", "the grammar of chapter 1 refuses these names and heads; 27 programs tried", "6e1cfc7480b8a4bb"),
+  ("1.3.1d", "the parser reads it, and the statement begins at its tree", "d9d634fc5cd2b8b8"),
+  ("1.3.2f", "the parser reads it, and the statement begins at its tree", "22e9fabcfe96f876"),
+  ("1.3.2g", "the parser reads it, and the statement begins at its tree", "f6998907a847e602"),
+  ("1.3.2h", "the parser reads it, and the statement begins at its tree", "c840958a2c230ea7"),
+  ("1.3.3", "the parser reads it, and the statement begins at its tree", "24587a20ffaa6f41"),
+  ("1.4.1.1", "the grammar of chapter 1 refuses these names and heads; 27 programs tried", "40290d657ed395b7"),
+  ("1.4.1.2b", "enums", "145aa79730449bd"),
+  ("1.4.1.2c", "methods of structs, which have no node; the parser keeps other members out", "54d5a351480a15d6"),
+  ("1.4.1.2d", "interfaces", "eb3cf161f6319cd"), ("1.4.1.2e", "accessors", "5fbb18bf4e9a99fc"),
+  ("1.4.1.3b", "parameters that can be left out", "26bd042e22c75fa6"),
+  ("1.4.1.3c", "parameters that can be left out", "8881c4adc9887b53"), ("1.4.1.4a", "function types", "f9d70e3f34f934ed"),
+  ("1.4.1.4b", "the parser reads it, and the statement begins at its tree", "181e8685182f99ff"),
+  ("1.4.1.5", "type parameters", "6bd42730fbb2dea9"), ("1.4.2c", "node paths", "b0da59c58e0a7e40"),
+  ("1.4.2d", "the parser reads it, and the statement begins at its tree", "d17116910a2d825b"),
+  ("1.4.2f", "type arguments in expressions", "d0fef9e7ba812183"), ("1.5b", "`await` and `e?`", "277ffbaaa994d5c6"),
+  ("1.5c", "`is`", "26f402194d3cef19"), ("1.5d", "precedence: the source's tree is the parser's", "9ac5924748caebd4"),
+  ("1.5e", "precedence: the source's tree is the parser's", "ff084cd8fed4f2b"),
+  ("1.5f", "precedence: the source's tree is the parser's", "3ca6b453f5ea6b25"),
+  ("1.5g", "precedence: the source's tree is the parser's", "1e8aa882e4c13ccb"),
+  ("1.5h", "precedence: the source's tree is the parser's", "be1f1e3736fa8bc8"),
+  ("1.5i", "precedence: the source's tree is the parser's", "733ca51a1850c9ee"),
+  ("1.5j", "precedence: the source's tree is the parser's", "f9e45d6e079efb5d"),
+  ("1.5k", "precedence: the source's tree is the parser's", "8a782d703c5f612e"),
+  ("1.5l", "precedence: the source's tree is the parser's", "ce8d5c4aa7933d4e"),
+  ("1.5m", "precedence: the source's tree is the parser's", "9cecc4561df1b023"),
+  ("1.5n", "precedence: the source's tree is the parser's", "a8992e516688c9e7"),
+  ("1.5o", "precedence: the source's tree is the parser's", "e8fad87fbd84aecb"),
+  ("1.5p", "precedence: the source's tree is the parser's", "c870597cce437882"),
+  ("1.5q", "precedence: the source's tree is the parser's", "c9bca10ca5a51097"),
+  ("1.5r", "precedence: the source's tree is the parser's", "185669f2c88f1ebb"),
+  ("1.5s", "precedence: the source's tree is the parser's", "6217ad270c2fce16"),
+  ("1.5t", "precedence: the source's tree is the parser's", "a638baa96c47cd2b"),
+  ("1.5u", "precedence: the source's tree is the parser's", "eee0a5841e57d2f4"),
+  ("1.5v", "precedence: the source's tree is the parser's", "a6df49d2d8baa6ee"),
+  ("1.5w", "precedence: the source's tree is the parser's", "940c3734756228df"),
+  ("1.5x", "precedence: the source's tree is the parser's", "7afb60ef9cfc6238"),
+  ("1.5y", "precedence: the source's tree is the parser's", "697f02d4ff053079"),
+  ("1.5z", "precedence: the source's tree is the parser's", "e4defd7f7fed12ce"), ("1.6", "patterns", "2d939f865e7c17ff"),
+  ("2.1.1.2e", "autoloads; the names of other files are in 2.1.1.2", "7b198212432482b2"),
+  ("2.1.1.5", "abstract classes", "825545022664451f"), ("2.1.1.6", "type parameters", "6d16d188c953f5d1"),
+  ("2.1.2.3", "methods of structs", "ddc4ad1bb3601b22"), ("2.1.3", "interfaces", "8bb9f843333747f8"),
+  ("2.1.4", "enums", "8b34854937e7409a"), ("2.2.3a3", "vectors and other values of the engine", "3513ca0796418759"),
+  ("2.2.3a5", "enums", "2022d84132619009"), ("2.2.4", "accessors", "1a541560462bd071"),
+  ("2.3.5a1", "`is` and `as`", "a8b4275b3bf2af72"), ("2.3.5a3", "classes as values", "75a0366aefe307c3"),
+  ("2.3.5c", "autoloads", "923eb364073aa899"), ("2.3.6", "type parameters", "87f253a052182e21"),
+  ("2.3.7", "aliases", "86c45bf49141300c"), ("2.4.5", "access by name", "2e2c52be17e24d46"),
+  ("2.5a", "`@tool`", "f736dbcabef6cfe2"), ("2.5b", "`@icon`", "35c25cc622a7ebb2"),
+  ("2.5c", "`@static_unload`", "9d1787ca04f61273"), ("2.5d", "`@parent` and `@owner`", "af14ce730b831bb"),
+  ("2.5e", "`@abstract`", "7d71d94feceaf4ce"), ("2.5f", "`@readonly`", "26205cb87d743db5"),
+  ("2.5j", "`@export`", "58131e0011a26136"), ("2.5k", "`@rpc`", "ecc5426bfb4352e5"),
+  ("2.5l", "`@warning_ignore`", "7d2258df73fd020"), ("2.6.1f2", "Result", "5546ba2511f0945a"),
+  ("2.6.1f3", "Settled", "138df4f609736de7"), ("2.6.1f4", "errors and reasons as values", "47182d08d2eb68de"),
+  ("2.6.1h", "functions, signals and tasks as values", "dc225f39903e0201"),
+  ("2.6.2.1", "functions and signals as values", "4709f0a5bda3faf8"), ("2.6.2.2b", "interfaces", "61fe0b874a795fe7"),
+  ("2.6.2.2c", "scenes", "b87a10a6e1fe96ae"), ("2.6.2.2d", "type parameters", "4cb3cebc73ad4b60"),
+  ("2.6.2.3c", "functions as values", "8c1a82e4f089b3a1"), ("2.6.3.1a", "async functions", "1170ce1733807d53"),
+  ("2.6.3.1d", "type parameters", "28a36279386e3a49"), ("2.6.3.2b", "interfaces", "2ae9853325433f48"),
+  ("2.6.3.2c", "functions that the engine calls", "94e4e79a63b2cfa6"), ("2.6.3.4", "interfaces", "8cd5eef26d419158"),
+  ("3.1.1.2b", "enums", "f7ba24b8dd70dfc6"), ("3.1.1.3c", "type parameters", "a0d458adca7da9da"),
+  ("3.1.1.3d", "type parameters", "fa5ab32649e6b7a5"), ("3.1.1.4", "Result", "12ac3b62feff2d22"),
+  ("3.1.2a", "`T(e)`", "a01df122d59b059"), ("3.1.2b", "`T(e)`", "e7976782ebcdc88b"),
+  ("3.1.2c", "`T(e)`", "94c61d83c3c24251"), ("3.1.2e", "encoding as data", "f6a05eca59f258c8"),
+  ("3.1.2f", "`Array(e)`", "13061b052a1617ce"), ("3.1.2g", "`T.try_from`", "828f49410a0d0636"),
+  ("3.1.3", "`is` and `as`", "aa8c1d944c6e8223"), ("3.2.1f", "`a if c else b`", "c0241946fa0846e7"),
+  ("3.2.1g2", "`Some(e)`", "4798c16356f84792"), ("3.2.1g3", "Result", "955ccff225ba9140"),
+  ("3.2.1h2", "lambdas", "b5842505cc8d03b0"), ("3.2.2e", "lambdas", "79ccb1279b9111c8"),
+  ("3.2.3.4", "literals with objects of several classes", "b087f4a62797ff5e"),
+  ("3.2.3.5", "tasks and functions", "3836062f7150484f"), ("3.2.4c", "`for`", "f5f4dc64d9b1f42d"),
+  ("3.2.4d", "formats", "db7437cb92afd337"), ("3.2.4e", "function values", "f420e83cb4465500"),
+  ("3.2.4f", "tasks", "e5369652a2264405"), ("3.2.4i", "`for`", "cd45e0d1bca7bc2a"), ("3.2.4j", "`for`", "d9a9d41c7d3cc855"),
+  ("3.3.1b", "function values", "4dc9b96d50f64d5c"), ("3.3.1c", "function values", "1d7fd517f564dd90"),
+  ("3.3.1d", "function values", "7d6c94b23559f62a"),
+  ("3.3.2a", "functions of the engine with several signatures", "3a7900c309b729cc"),
+  ("3.3.2c", "functions of the engine with several signatures", "c7bfc53908624d40"),
+  ("3.3.3", "function values", "93ac4c1eb3979793"), ("3.3.4", "function values", "53584c4b74889f61"),
+  ("3.3.5", "lambdas", "c278774e9f279d46"), ("3.5.1b", "vectors", "41f997e0b32f7a82"),
+  ("3.5.1e4", "`in`", "42ec6be007af3aea"), ("3.5.2.1", "methods of `T?` and Result", "868e6bd1190603e2"),
+  ("3.5.3a", "constants of the engine", "b1b5b7724f663d25"), ("3.5.4", "type parameters", "4af3db0fa7e3de87"),
+  ("3.6.1.1", "encoding as data", "882e16e03105210b"), ("3.6.1.2", "type parameters", "6c46c764092c072c"),
+  ("3.6.1.3", "type parameters", "4733238402d3ec87"), ("3.6.1d", "encoding as data", "55c1eae2c15d1b9a"),
+  ("3.7.1.2", "narrowing, which comes from `None`, `is` and `match`", "7ab90b1883208db3"),
+  ("3.7.1.3", "function values", "7dd31f5873d5bccc"),
+  ("3.7.1.4", "narrowing, which comes from `None`, `is` and `match`", "fe6596c0f92ccee"),
+  ("3.7.1.5a", "branches; a body of the slice is one block", "ffe38ea2b655af00"),
+  ("3.7.1.5c", "branches; a body of the slice is one block", "53273c2643019869"),
+  ("3.7.1.5d", "branches; a body of the slice is one block", "1cdc6664d9a828b5"),
+  ("4.1.1.1b1", "parameters that can be left out", "8b4ccf158389d485"), ("4.1.1.1b2", "methods of `T?`", "f03a191b9f0baafd"),
+  ("4.1.1.2b", "`e?`", "7bdc5df25182fff7"), ("4.1.1.3", "`assert`", "dfc487d3c75270fd"),
+  ("4.1.2.3", "batches that yield", "a5b328ed13d6acc8"), ("4.1.2.4a", "destructors", "30dc16846d416f0c"),
+  ("4.2.2.1a", "`free`", "c793700f5428fcdb"), ("4.2.2.2a", "scripts put on an object", "b9e0a8a9cdf00e5f"),
+  ("4.2.2.2c", "notifications", "543759f699f75dd"), ("4.2.3", "function values", "3c8790a7696b5ffb"),
+  ("4.3.1.1d", "`match` and `for`", "8ca4c31d399058f5"), ("4.3.1.2c", "`for`", "fb5526cbbd7cb15c"),
+  ("4.4.1c", "vectors", "4e920a38f2a04480"), ("4.4.2g", "tasks, signals, functions", "5e7c6fc5548121b6"),
+  ("4.4.3.3", "hashes, which no program of the slice sees", "78a250e16675ec9e"),
+  ("4.5.1f1", "callbacks", "f815160c7fdeb0e6"), ("4.5.2", "`for`", "269ce2624665bdaf"),
+  ("4.5.3", "`match`", "b8900b75ab0b006"), ("5.1.2.2b3", "scenes", "79f4a396fcbe0f78"),
+  ("5.1.2.2d2b", "scenes", "5cb3f1bf06061f04"), ("5.1.2.2d4", "scenes", "b3760f0835d2a758"),
+  ("5.2.2.1c", "tasks", "84f071935f77fea1"), ("5.2.2.1d2", "tasks", "6c4de99c59a6a77d"),
+  ("5.2.2.3", "threads", "e218cdc0b4daeb34"), ("6.1.1b", "enums", "5572fcb4de7edd"),
+  ("6.1.1f", "functions as values", "b412a96903ef7202"), ("6.1.1g", "signals", "1fcb1b9a396ced26"),
+  ("6.1.2.1a2", "values that the host hands in", "bb0c39ec00f5f69a"),
+  ("6.1.2.1a3", "`is` and `as`; `==` converts nothing in 4.4.2", "9e6b145cfafad48b"),
+  ("6.1.2.1b", "values that the host hands in", "e60e939a4edb1428"),
+  ("6.1.2.1c", "values that the host hands in", "b6f640af6799320a"),
+  ("6.1.2.1d", "values that the host hands in", "8b6e0448a1678184"),
+  ("6.1.2.2a", "values that the host hands in", "2136d2266bde49e5"),
+  ("6.1.2.2b", "values that the host hands in", "24f7187dc63d23dd"),
+  ("6.1.2.2g", "objects that were freed", "427fb1ebb1e71a24"),
+  ("6.2.1c", "async functions and functions that the engine calls", "793ec7b8113f79c1"),
+  ("6.2.2a", "objects from the engine; no property of the slice gives one", "a0569365d59fe1ce"),
+  ("6.2.2b", "functions of the engine", "4a864377b8f38a22"), ("6.2.2c", "functions of the engine", "53872e42f4af8150"),
+  ("6.2.3", "`free` and `try_`", "8cbc581b763220d"), ("6.3.1.2", "`@export`", "969e532ee681c5e6"),
+  ("6.3.1.3", "`@rpc`", "80faf067cc90cd7a"), ("6.3.1.4", "functions that the engine calls", "9c47ba26e827c1f5"),
+  ("6.3.1b", "scripts put on an object", "6f5185dc97426ce3"), ("6.3.1c", "the editor", "1c51bfaa5e8cb28f"),
+  ("6.3.1d", "access by name", "b56ea7692c4d546f"),
+  ("6.3.2.1a", "access by name; a step of a case enters its function directly", "5205d9c9079ef17a"),
+  ("6.3.2.1b", "access by name", "c0257b73231204f4"), ("6.3.2.1d", "access by name", "9c02a628e87ee244"),
+  ("6.3.2.1e", "access by name", "9382bd5bb1f3a2e8"), ("6.3.2.1f", "access by name", "23fb5b45c5f2402d"),
+  ("6.3.2.1g", "access by name", "e211bbccc4713975"), ("6.3.2.2", "what the engine is told of a method", "290d40781c3e7924"),
+  ("6.3.2.3", "lists of properties by code", "f0d3117eb7e303aa"), ("6.3.3", "functions as values", "abf101c77ced92d0"),
+  ("6.3.4", "signals", "78915ae07aeb7799"), ("6.4.1", "`Variant(e)` and `T.try_from`", "26a86e63185be684")]
 
 /-- The same by the subject of the section and the first words of each clause alone. -/
-def unread : List (String × String) := [
-  ("2.7.1", "type parameters"), ("2.7.2.1b", "type parameters"), ("2.7.2.1c", "type parameters"),
-  ("2.7.2.2", "type parameters"), ("2.7.2.3", "type parameters"), ("2.7.2.4", "type parameters"),
-  ("2.7.2.5", "type parameters"), ("2.7.2.6", "type parameters"), ("2.7.2.7", "type parameters"), ("2.7.3", "type parameters"),
-  ("3.4", "signals and tasks"), ("3.7.2", "`match`"), ("3.7.3", "`for`"), ("3.8", "`match`"), ("5.3", "tasks"),
-  ("6.5", "`@export`"), ("6.6", "scenes and the project"), ("7", "tools and migration")]
+def unread : List (String × String × String) := [
+  ("2.7.1", "type parameters", "b3e578f73358be17"), ("2.7.2.1b", "type parameters", "c8d197f32b04cd62"),
+  ("2.7.2.1c", "type parameters", "54197be5752a1fff"), ("2.7.2.2", "type parameters", "46ff2c958c728179"),
+  ("2.7.2.3", "type parameters", "48456ae46207adbd"), ("2.7.2.4", "type parameters", "71622867087f4e1c"),
+  ("2.7.2.5", "type parameters", "11bc143bc92c7fda"), ("2.7.2.6", "type parameters", "20b48ceefbd2182a"),
+  ("2.7.2.7", "type parameters", "28935e2b943b8c04"), ("2.7.3", "type parameters", "eb7e75cac77ffbb8"),
+  ("3.4", "signals and tasks", "35b33f21cfe33f78"), ("3.7.2", "`match`", "7bf845623cb7b906"),
+  ("3.7.3", "`for`", "384113027873420d"), ("3.8", "`match`", "fcbdd2ee4866695c"), ("5.3", "tasks", "aac3a6a072c7895d"),
+  ("6.5", "`@export`", "7c034d89fbdc3c60"), ("6.6", "scenes and the project", "5eb7e85cd3db3291"),
+  ("7", "tools and migration", "dcaf14307243705e")]
 
 /-- Clauses that speak of a form in the slice and that nothing states. Printed with every build. -/
-def behind : List (String × String) := [
-
-  ("6.1.2.3d", "a key `None` that the outside has written as an object without a number: `World` has no such object")]
+def behind : List (String × String × String) := [
+  ("6.1.2.3d", "a key `None` that the outside has written as an object without a number: `World` has no such object", "ff3bf730d06905f0")]
 
 /-- Clauses that something cites, and what of them is not stated. -/
 def missing : List (String × String) := [
@@ -252,6 +312,56 @@ def covers (a b : String) : Bool :=
     | some '.' => true
     | some c => c.isAlpha || (a.toList.getLast?.any (·.isAlpha)) && c.isDigit
     | none => true)
+
+/-- What the clauses of a line read, as one number: the address and fingerprint of each, by FNV-1a. `alone`: without what is below. -/
+def stamp (alone : Bool) (a : String) : String :=
+  let those := rules.filter fun (b, _) => if alone then a == b else covers a b
+  let sum := (String.join (those.map fun (b, print) => b ++ print)).toUTF8.foldl (init := (0xcbf29ce484222325 : UInt64)) fun h b =>
+    (h ^^^ b.toUInt64) * 0x100000001b3
+  String.ofList (Nat.toDigits 16 sum.toNat)
+
+/-- The checks that run with every build. -/
+def checks : List String := [include_str "Trial.lean", include_str "Refused.lean", include_str "Counted.lean",
+  include_str "Hosted.lean", include_str "LeftOut.lean", include_str "Waits.lean"]
+
+/-- The clauses that speak of a form in the slice and that no check names, by section. The build holds this list to the checks.
+To name a clause is little: it does not say that the check would notice each mistake in it. -/
+def untried : List (String × List String) := [
+  ("1.2", ["1.2.3a"]),
+  ("1.3", ["1.3.1a", "1.3.2a", "1.3.2b", "1.3.2d", "1.3.2e"]),
+  ("1.4", ["1.4.1.2a", "1.4.1.2f", "1.4.1.3a", "1.4.1.4c", "1.4.2", "1.4.2a", "1.4.2b", "1.4.2e"]),
+  ("1.5", ["1.5a"]),
+  ("2.1", ["2.1.1.2a", "2.1.1.2b", "2.1.1.2c", "2.1.1.2d", "2.1.1.4", "2.1.2.2", "2.1.2.4"]),
+  ("2.2", ["2.2.1", "2.2.3a1", "2.2.3a4", "2.2.3b", "2.2.3c"]),
+  ("2.3", ["2.3.1", "2.3.2", "2.3.5a2", "2.3.5b", "2.3.5d"]),
+  ("2.4", ["2.4.1b", "2.4.1c", "2.4.2", "2.4.4"]),
+  ("2.5", ["2.5", "2.5g", "2.5h"]),
+  ("2.6", ["2.6.1b", "2.6.1c", "2.6.1d", "2.6.1e", "2.6.1f1", "2.6.1g1", "2.6.1g2", "2.6.1g3", "2.6.2", "2.6.2.2a",
+    "2.6.2.3a", "2.6.2.3b", "2.6.2.3d", "2.6.3.1b", "2.6.3.1c", "2.6.3.2a", "2.6.3.3b", "2.6.3.3c"]),
+  ("2.7", ["2.7.2.1a"]),
+  ("3.1", ["3.1.1", "3.1.1.1", "3.1.1.2a", "3.1.1.2c", "3.1.1.3a", "3.1.1.3b", "3.1.1.5", "3.1.2d"]),
+  ("3.2", ["3.2.1", "3.2.1a", "3.2.1c", "3.2.1d", "3.2.1e", "3.2.1g1", "3.2.1h1", "3.2.1i", "3.2.2a", "3.2.2b", "3.2.2c",
+    "3.2.2d", "3.2.2f", "3.2.3", "3.2.3.1", "3.2.3.2", "3.2.3.3a", "3.2.3.3b", "3.2.3.3c", "3.2.3.6", "3.2.4", "3.2.4a",
+    "3.2.4b", "3.2.4g"]),
+  ("3.3", ["3.3.2b"]),
+  ("3.5", ["3.5.1", "3.5.1a", "3.5.1c", "3.5.1d", "3.5.1e1", "3.5.1e3", "3.5.1e5", "3.5.2.2b", "3.5.2.2c", "3.5.3",
+    "3.5.3b", "3.5.5.1", "3.5.5.2", "3.5.5.3"]),
+  ("3.6", ["3.6.1", "3.6.1a", "3.6.1b", "3.6.1c", "3.6.1e", "3.6.3.3a", "3.6.3.3b"]),
+  ("3.7", ["3.7.1.1", "3.7.1.5b"]),
+  ("4.1", ["4.1.1.1a", "4.1.1.1c", "4.1.1.1d", "4.1.1.2a", "4.1.2.1", "4.1.2.2", "4.1.3.1c", "4.1.3.2b1", "4.1.3.2b2",
+    "4.1.3.2b3"]),
+  ("4.2", ["4.2.1a", "4.2.1c", "4.2.1d", "4.2.2.2b"]),
+  ("4.3", ["4.3.1.1a", "4.3.1.2a", "4.3.1.2e", "4.3.2.2a", "4.3.2.2b", "4.3.2.3a", "4.3.2.3b", "4.3.2.3c"]),
+  ("4.4", ["4.4.1b", "4.4.1d", "4.4.1e", "4.4.2b", "4.4.2c", "4.4.2d", "4.4.2e", "4.4.2f", "4.4.2h", "4.4.3", "4.4.3.1",
+    "4.4.3.2", "4.4.4.1a", "4.4.4.2a", "4.4.4.2b"]),
+  ("4.5", ["4.5.1b", "4.5.1c", "4.5.1e1", "4.5.1e2", "4.5.1e3", "4.5.1f2", "4.5.1f3"]),
+  ("5.1", ["5.1.1.1", "5.1.1.2", "5.1.1.3", "5.1.2.2a", "5.1.2.2b1", "5.1.2.2b2", "5.1.2.2c", "5.1.2.2d1", "5.1.2.2d2a",
+    "5.1.2.2d3"]),
+  ("5.2", ["5.2", "5.2.1a1", "5.2.1a2", "5.2.1a3", "5.2.1b", "5.2.2", "5.2.2.1a", "5.2.2.1b", "5.2.2.1d1", "5.2.2.2"]),
+  ("6.1", ["6.1.1", "6.1.1a", "6.1.1c", "6.1.1d", "6.1.2.1a1", "6.1.2.3a", "6.1.2.3b", "6.1.2.3d"]),
+  ("6.2", ["6.2.1a", "6.2.1b"]),
+  ("6.3", ["6.3.1", "6.3.1.1", "6.3.2.1c"]),
+  ("6.4", ["6.4.2", "6.4.2a", "6.4.2b", "6.4.2c", "6.4.2d", "6.4.2e"])]
 
 def modules : List Lean.Name := [`Meaning.Tree, `Meaning.Source, `Meaning.Slice, `Meaning.Program,
   `Meaning.Hand, `Meaning.World, `Meaning.Value, `Meaning.Act, `Meaning.Method, `Meaning.Run, `Meaning.Steps, `Meaning.Course, `Meaning.Verify]
@@ -305,6 +415,10 @@ def check : CommandElabM Unit := do
   -- A clause is a point without points of its own, or a section that says something beside them.
   let clauses := (rules.map (·.1)).filter fun a => own.contains a || !rules.any fun (b, _) => a != b && covers a b
   let lists := [outside, unread, behind]
+  for (alone, line) in headings.map ((true, ·)) ++ lists.flatten.map ((false, ·)) do
+    let now := stamp alone line.1
+    if now != line.2.2 then
+      wrong := s!"§{line.1} ({line.2.1}) reads differently now. Read it again, then write {now} for {line.2.2} in its list" :: wrong
   let listed (a : String) := (headings.any (·.1 == a)) || lists.any (·.any (covers ·.1 a))
   let states (a : String) := cited.any (·.1 == a)
   for a in clauses do
@@ -314,10 +428,17 @@ def check : CommandElabM Unit := do
     unless clauses.any (covers a) do wrong := s!"a list has {a}, which is no clause of docs/spec" :: wrong
   for (a, _) in missing do
     unless states a do wrong := s!"`missing` has {a}, which nothing cites" :: wrong
+  let tried := (checks.flatMap fun text => citations (text.replace "§\"" "§")).eraseDups
+  let slice := clauses.filter fun a => states a || behind.any (covers ·.1 a)
+  let gaps := untried.flatMap (·.2)
+  for a in slice do
+    if !tried.contains a && !gaps.contains a then wrong := s!"§{a} is named by no check, and is missing in `untried`" :: wrong
+  for a in gaps do
+    if tried.contains a || !slice.contains a then wrong := s!"`untried` has {a}, which a check names, or which is not of the slice" :: wrong
   unless wrong.isEmpty do logError ("\n".intercalate wrong.reverse)
-  let under (l : List (String × String)) := (clauses.filter fun a => !states a && l.any (covers ·.1 a)).length
+  let under (l : List (String × String × String)) := (clauses.filter fun a => !states a && l.any (covers ·.1 a)).length
   let open_ := ", ".intercalate (behind.map (·.1))
-  logInfo s!"{clauses.length} clauses: {(clauses.filter states).length} cited, {missing.length} of these in part; {under outside + headings.length} outside by reading, {under unread} by first words; {under behind} not stated: {open_}"
+  logInfo s!"{clauses.length} clauses: {(clauses.filter states).length} cited, {missing.length} of these in part; {under outside + headings.length} outside by reading, {under unread} by first words; {under behind} not stated: {open_}. Checks name {slice.length - gaps.length} of the {slice.length} that speak of the slice"
 
 run_cmd check
 
