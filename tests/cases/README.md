@@ -89,7 +89,7 @@ The piece of the program is the expression or statement whose own operation
 fails, and it stands once in the program. An error matches if its position lies
 in that piece. An item that fails in a loop's head is at the whole head, as in
 `for x: int in items():`. The wording of an error is never compared. `KIND` is a
-name of the list "Program errors" in `tests/core-e/pending/methods.txt`, or `?`
+name of the list "Program errors" in `src/ops/methods.txt`, or `?`
 for an error that the list has no name for; then the place alone is compared.
 
 An error is reported before the holds of the functions that it leaves are

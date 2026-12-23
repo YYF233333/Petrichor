@@ -6,7 +6,7 @@ What the engine's API gives, as entries: constructors, methods, operators and me
 value types, its functions, and the methods, properties and signals of its classes.
 tests/core-e/catalogue.py says at its head by which rule a row of the library follows from the
 API of the value types, and lists the rows; this follows the same rule from what C++ answers.
-The rows of classes go by the line engine.call.Class.method of tests/core-e/pending/library.e.
+The rows of classes go by the line engine.call.Class.method of src/ops/library.e.
 What the language says itself is not here (`Front.Check.Lookup`).
 -/
 

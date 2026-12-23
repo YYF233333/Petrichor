@@ -1,4 +1,4 @@
-"""Writes the Lean module Library from tests/core-e/pending/library.e: for each row of the
+"""Writes the Lean module Library from src/ops/library.e: for each row of the
 library whose operands and result are types of the language, a definition whose type says
 what it takes and gives, such as
 
@@ -26,7 +26,7 @@ REPO = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "src"))
 import fresh
 
-DEFAULTS = (REPO / "tests/core-e/pending/library.e", REPO / "build/gen/lean")
+DEFAULTS = (REPO / "src/ops/library.e", REPO / "build/gen/lean")
 
 BY_HAND = {
     "rt.fail.K": "raise", "rt.fail_with.K": "raise with a message", "value.copy": "Emit.copy", "value.drop": "Emit.drop",

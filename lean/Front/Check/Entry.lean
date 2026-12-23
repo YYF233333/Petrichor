@@ -3,7 +3,7 @@ import Front.Check.Form
 /-
 What is known of an operation that the language or the engine has: which types it takes and
 gives, and what it becomes. `Language.Table`, which src/compiler/language_gen.py makes of
-tests/core-e/pending/methods.txt, has one entry for each form there that a script can read;
+src/ops/methods.txt, has one entry for each form there that a script can read;
 `Front.Check.Common` has the others, `Front.Check.Host` those of the engine's API, and
 `Front.Check.Lookup` finds them.
 -/
