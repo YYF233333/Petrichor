@@ -1,4 +1,4 @@
 class_name Stats
 extends Resource
 
-@export var hp := 7
+@export pub var hp := 7
