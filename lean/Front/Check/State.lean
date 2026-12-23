@@ -1456,29 +1456,23 @@ def by_ (n m : UInt32) (f : Callee → Step) (only : ∀ k, Only n (f k)) : Step
       rw [lc k e]
       exact (f k).keeps h l
 
-/-- `m` on the flow of `from_`, in a block that stays open. -/
-@[inline] def arm (m : Step) (v : DeclView) (from_ s : St) : Opened × St :=
-  let (outer, s) := (s.withFlow from_.flow).emit (·.start)
-  (m.run v s).emit (openArm outer from_.code.epoch)
+/-- `m` on the flow `f`, in a block that stays open. `epoch` is where both arms begin. -/
+@[inline] def arm (m : Step) (v : DeclView) (f : Flow) (epoch : Nat) (s : St) : Opened × St :=
+  let outer := (s.withFlow f).emit (·.start)
+  (m.run v outer.2).emit (openArm outer.1 epoch)
 
-theorem arm_le {v w : DeclView} (h : v.Mends w) (m : Step) {f g s t : St} (k : St.Le f g) (l : St.Le s t) :
-    St.Le (arm m v f s).2 (arm m w g t).2 :=
-  (m.keeps h ((l.flow k).emit (·.start) (·.start))).emit
-    (openArm ((s.withFlow f.flow).emit (·.start)).1 f.code.epoch) (openArm ((t.withFlow g.flow).emit (·.start)).1 g.code.epoch)
+theorem arm_le {v w : DeclView} (h : v.Mends w) (m : Step) {f g : Flow} (i j : Nat) {s t : St} (k : Flow.Le f g) (l : St.Le s t) :
+    St.Le (arm m v f i s).2 (arm m w g j t).2 :=
+  (m.keeps h ((l.onFlow k).emit _ _)).emit _ _
 
 /-- What is known of `x if c else y`, by its arms. -/
-def choice (n c x y : UInt32) (yes no : Opened) (spot : Mark) (s : St) : Known ((x : Shape) × Option (Parts x)) :=
+def choice (n x y : UInt32) (yes no : Opened) (test : Fork) (spot : Mark) (s : St) : Known ((x : Shape) × Option (Parts x)) :=
   match s.part x, s.part y with
-  | .ok ⟨x, p⟩, .ok ⟨y, q⟩ => .ok ⟨.cond n x y, do return .cond (← test) yes (← p) no (← q) spot⟩
+  | .ok ⟨x, p⟩, .ok ⟨y, q⟩ => .ok ⟨.cond n x y, do return .cond test yes (← p) no (← q) spot⟩
   | .error r, _ | _, .error r => .error r
-where
-  test : Option (Val (.builtin .bool)) :=
-    match s.slot c with
-    | { got := .val _, made := some v, .. } => v.checked _
-    | _ => none
 
-theorem choice_le {s t : St} (l : St.Le s t) {n c x y : UInt32} (yes no yes' no' : Opened) (m m' : Mark) {a p}
-    (h : choice n c x y yes no m s = .ok ⟨a, p⟩) : ∃ q, choice n c x y yes' no' m' t = .ok ⟨a, q⟩ := by
+theorem choice_le {s t : St} (l : St.Le s t) {n x y : UInt32} (yes no yes' no' : Opened) (f f' : Fork) (m m' : Mark) {a p}
+    (h : choice n x y yes no f m s = .ok ⟨a, p⟩) : ∃ q, choice n x y yes' no' f' m' t = .ok ⟨a, q⟩ := by
   unfold choice at h ⊢
   cases f : s.part x with
   | error r => simp [f] at h
@@ -1494,19 +1488,6 @@ theorem choice_le {s t : St} (l : St.Le s t) {n c x y : UInt32} (yes no yes' no'
       rw [hq, hq']
       cases h
       exact ⟨_, rfl⟩
-
-/-- `x if c else y`. The condition has run. `a` works `x` out and `b` works `y` out, each on
-the flow from there, which goes on behind both: no expression assigns to a local. The arms stay
-open until the type of the whole is decided. -/
-def either (n c x y : UInt32) (a b : Step) : Step where
-  run v s₀ :=
-    let (yes, s) := arm a v s₀ s₀
-    let (no, s) := arm b v s₀ s
-    let (spot, s) := (s.withFlow s₀.flow).emit Check.mark
-    wait n (choice n c x y yes no spot s) s
-  keeps m l :=
-    have ls := ((arm_le m b l (arm_le m a l l)).flow l).emit Check.mark Check.mark
-    wait_le ls n (choice_le ls _ _ _ _ _ _)
 
 /-- The reports of a step, as a call gives them back. -/
 def move (m : Step) : Move St where

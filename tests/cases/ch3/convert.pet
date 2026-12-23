@@ -101,6 +101,147 @@ func as_float(x: int) -> float:
 	print(int(f))
 
 
+#> 3.1.2b: `int` and `float` read a string as the engine does, and give 0 where they find no number
+#> call read("12")
+#>   12 12.0
+#> call read("abc")
+#>   0 0.0
+#> call read("1e3")
+#>   13 1000.0
+@reflect func read(s: String) -> void:
+	print(int(s), " ", float(s))
+
+
+# `int` reads up to the first point and leaves out what is no digit, as `String.to_int()` does.
+#> 3.1.2b: what else stands in a string is left out, or ends the number
+#> needs Godot
+#> call read_mixed("")
+#>   0 0.0
+#> call read_mixed(" 12 ")
+#>   12 12.0
+#> call read_mixed("-7")
+#>   -7 -7.0
+#> call read_mixed("2.7")
+#>   2 2.7
+#> call read_mixed("2.5x")
+#>   2 2.5
+#> call read_mixed("0x1F")
+#>   1 0.0
+#> call read_mixed("1_000")
+#>   1000 1.0
+#> call read_mixed("12 34")
+#>   1234 12.0
+@reflect func read_mixed(s: String) -> void:
+	print(int(s), " ", float(s))
+
+
+#> 3.1.2c 3.1.2a: a Variant becomes an int by what it holds
+#> call number(3)
+#>   3
+#> call number(3.0)
+#>   3
+#> call number(-2.7)
+#>   -2
+#> call number(true)
+#>   1
+#> call number("12")
+#>   12
+#> call number(&"12")
+#>   12
+#> call number(NAN)
+#>   ! FloatToInt at `int(v)`
+#> call number(1e30)
+#>   ! FloatToInt at `int(v)`
+#> call number(null)
+#>   ! ConstructFailed at `int(v)`
+#> call number([])
+#>   ! ConstructFailed at `int(v)`
+#> call number(^"12")
+#>   ! ConstructFailed at `int(v)`
+@reflect func number(v: Variant) -> void:
+	print(int(v))
+
+
+#> 3.1.2c: a value from a dictionary is converted like any other
+#> call from_data()
+#>   3
+#>   12
+#>   2.5
+#>   ! ConstructFailed at `int(data["none"])`
+@reflect func from_data() -> void:
+	var data: Dictionary = {"hp": 3.0, "text": "12", "none": null}
+	print(int(data["hp"]))
+	print(int(data["text"]))
+	print(float(data.get("speed", 2.5)))
+	print(int(data["none"]))
+
+
+#> 3.1.2c: a Variant becomes a float or a bool by what it holds, and a string is no bool
+#> call real_and_truth(3)
+#>   3.0
+#>   true
+#> call real_and_truth(false)
+#>   0.0
+#>   false
+#> call real_and_truth("2.5")
+#>   2.5
+#>   ! ConstructFailed at `bool(v)`
+#> call real_and_truth(null)
+#>   ! ConstructFailed at `float(v)`
+@reflect func real_and_truth(v: Variant) -> void:
+	print(float(v))
+	print(bool(v))
+
+
+#> 3.1.2c: the three kinds of text become each other, and nothing else becomes one of them
+#> call texts("a/b")
+#>   a/b
+#>   true true
+#> call texts(&"a/b")
+#>   a/b
+#>   true true
+#> call texts(^"a/b")
+#>   a/b
+#>   true true
+#> call texts(3)
+#>   ! ConstructFailed at `String(v)`
+#> call texts(null)
+#>   ! ConstructFailed at `String(v)`
+@reflect func texts(v: Variant) -> void:
+	print(String(v))
+	print(StringName(v) == &"a/b", " ", NodePath(v) == ^"a/b")
+
+
+#> 3.1.2c: a value of the engine is made by its constructor for what the Variant holds
+#> call values_of_engine()
+#>   true
+#>   true
+#>   true
+#>   true
+#>   ! ConstructFailed at `Vector2(text)`
+@reflect func values_of_engine() -> void:
+	var whole: Variant = Vector2i(1, 2)
+	var same: Variant = Vector2(1, 2)
+	var parts: Variant = Vector2(1.7, -1.7)
+	var red: Variant = "red"
+	var text: Variant = "(1, 2)"
+	print(Vector2(whole) == Vector2(1, 2))
+	print(Vector2(same) == Vector2(1, 2))
+	print(Vector2i(parts) == Vector2i(1, -1))
+	print(Color(red) == Color.RED)
+	print(Vector2(text))
+
+
+# In GDScript the first one gives a color, though Color has no constructor for a number.
+#> 3.1.2c: a Variant takes no constructor that a known type does not have
+#> call color_of(5)
+#>   ! ConstructFailed at `Color(v)`
+#> call color_of(null)
+#>   ! ConstructFailed at `Color(v)`
+@reflect func color_of(v: Variant) -> void:
+	print(Color(v))
+
+
 #> 3.1.1.4: a Result converts the side it has
 #> call results()
 #>   Ok(1.0)

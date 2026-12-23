@@ -39,7 +39,7 @@ and is no type (§2.3). -/
 def aliases (p : Piece) (w : Written) : Judge St (List (NameId × Named)) := do
   let xs ← (roots w).mapM fun (at_, n) => do
     let some x ← look (.named n) | return none
-    let some t ← look (.alias x) | .refuse .notType ⟨p, .node at_⟩
+    let some t ← look (.alias x) | .refuse (.notType none) ⟨p, .node at_⟩
     return some (n, t)
   return xs.filterMap id
 
@@ -48,7 +48,7 @@ def resolved (p : Piece) (sc : Front.Scope) (void : Bool) (w : Written) : Judge 
   run v _ := match v.typeAt sc void w with
     | .ok t => (.ok t, [])
     | .error (.quiet r) => (.error r, [])
-    | .error (.value at_) => (.error (.here ⟨p, .node at_⟩), [ofWhy p none at_ .notType])
+    | .error (.value at_) => (.error (.here ⟨p, .node at_⟩), [ofWhy p none at_ (.notType none)])
     | .error (.error at_ why) => (.error (.here ⟨p, .node at_⟩), [ofWhy p none at_ why])
   known {v w' s t a} m _ h := by
     rcases Front.typeAt_stays m sc void w with ⟨r, e⟩ | e
@@ -59,11 +59,24 @@ def resolved (p : Piece) (sc : Front.Scope) (void : Bool) (w : Written) : Judge 
     · intro d h; simp [e] at h
     · rw [← e]; exact .refl _
 
-end Written
+/-- Whether `w`, which stands where a value can too, is a type. One with an error is, and what is
+wrong with it is reported when it is resolved as one. -/
+def isType (sc : Front.Scope) (w : Written) : Judge St Bool where
+  run v _ := match v.resolve sc .all w with
+    | .ok _ | .error (.error ..) => (.ok true, [])
+    | .error (.value _) => (.ok false, [])
+    | .error (.quiet r) => (.error r, [])
+  known {v w' s t a} m _ h := by
+    rcases Front.resolve_stays m sc .all w with ⟨r, e⟩ | e
+    · simp [e] at h
+    · rw [← e]; exact h
+  quiet {v w' s t} m _ := by
+    rcases Front.resolve_stays m sc .all w with ⟨r, e⟩ | e
+    · intro d h; simp [e] at h
+    · rw [← e]; exact .refl _
 
-/-- The type that the source writes there. With `void`, it is what a function gives. -/
-def Cx.written (c : Cx) (t : Syntax.TypeExpr) (void : Bool := false) : Judge St View := do
-  let w := Front.Written.ofType t
+/-- The type `w` in a body. With `void`, it is what a function gives. -/
+def inBody (c : Cx) (w : Written) (void : Bool := false) : Judge St View := do
   let p := c.site.piece
   let sc : Front.Scope := { decl := c.site.decl, locals := ← Written.aliases p w }
   let t ← Written.resolved p sc void w
@@ -71,5 +84,21 @@ def Cx.written (c : Cx) (t : Syntax.TypeExpr) (void : Bool := false) : Judge St 
     argsMeet_2_7_2_1 { piece := p, why := .here ⟨p, .node of.at_⟩, scope := sc } c.Δ of args
   -- No signal type can be written, so there are no names to keep (§2.6.1).
   return t.unnamed
+
+end Written
+
+/-- The type that the source writes there. With `void`, it is what a function gives. -/
+def Cx.written (c : Cx) (t : Syntax.TypeExpr) (void : Bool := false) : Judge St View := Written.inBody c (.ofType t) void
+
+/-- Whether an argument names a type, and no value. This reports nothing. -/
+def Cx.isTypeArg (c : Cx) (e : Syntax.Expr) : Judge St Bool := do
+  let w := Front.Written.ofArg Front.Word.preload e
+  for (_, n) in Written.roots w do
+    if let some x ← look (.named n) then if (← look (.alias x)).isNone then return false
+  Written.isType { decl := c.site.decl, locals := ← Written.aliases c.site.piece w } w
+
+/-- The type that an argument names, if it is one and no value. -/
+def Cx.typeArg (c : Cx) (e : Syntax.Expr) : Judge St (Option View) := do
+  if ← c.isTypeArg e then some <$> Written.inBody c (Front.Written.ofArg Front.Word.preload e) else return none
 
 end Check

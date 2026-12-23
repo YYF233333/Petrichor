@@ -339,7 +339,7 @@ def refusal (d : DeclId) (e : Decl) (native : NameId) : J σ (Option (Mount × L
   if ← isAbstract e then return some (.abstract, there)
   if !(← paramsAt d).isEmpty then return some (.generic, there)
   let own ← nativeOf (← walkBound) (.script d)
-  if !(← below [] (.cls (.engine native) []) (.cls (.engine own) [])) then return some (.base, there)
+  if !(← below [] (.cls (.engine native) []) (.cls (.engine own) [])) then return some (.base own native, there)
   if let some (i, _) ← nearestInit Front.Word._init (← walkBound) (.script d) [] then
     if (← decl? i).any (·.params.any fun p => !p.optional && !p.rest) then
       return some (.init, [.code (← placeOf i)])
@@ -538,17 +538,20 @@ abbrev Passed := View ⊕ ConstVal
 def takes_7_1_2 (k : InFile) (at_ : Stand) (n : NameId) (m : Origin) (also : List Stand) (args : List Passed) :
     J σ Unit := do
   if args.length < m.least || !m.hasRest && args.length > m.fixedCount then
-    .report ⟨.override n .count, at_, also⟩
+    let takes := (m.least, if m.hasRest then none else some m.fixedCount)
+    .report ⟨.override n (.count takes (args.length, some args.length)), at_, also⟩
     return
   .each <| args.zipIdx.map fun (a, i) => do
     let some t ← argAt [] i m | return
-    let wrong : Diag := ⟨.override n (.param i), at_, also⟩
+    let wrong (gives : Option Ty) : Issue := .override n (.param i t.ty gives)
     match a with
-    | .inr v => if (← misfit k true t.ty v).isSome then .report wrong
+    | .inr v =>
+      if let some why ← misfit k true t.ty v then
+        .report ⟨wrong (match why with | .mismatch is _ => some is | _ => none), at_, also⟩
     | .inl s =>
-      if !mayGo s.ty t.ty then .report wrong
+      if !mayGo s.ty t.ty then .report ⟨wrong (some s.ty), at_, also⟩
       else if isObject s.ty && isObject t.ty then
-        .refutedAt (fun v => if Front.mayMeet [] s.ty t.ty v then none else some (.override n (.param i), also))
+        .refutedAt (fun v => if Front.mayMeet [] s.ty t.ty v then none else some (wrong (some s.ty), also))
           (fun h x e => by
             split at e
             · cases e
@@ -622,7 +625,7 @@ def connection_7_1_2 (k : InFile) (file : UInt32) (i : Nat) (c : SavedConnection
   | some ts =>
     match SavedConnection.passes c source.cls ts with
     | some args => method_7_1_2 k at_ target.cls method args
-    | none => .report ⟨.override method .count, at_, []⟩
+    | none => .report ⟨.override method (.unbinds c.unbinds ts.length), at_, []⟩
   | none => return
 
 /-- §7.1.2: what an animation or a synchronizer names. The first part of a path is a property of the
@@ -697,7 +700,7 @@ def autoload_6_6_2_4 (a : Front.Autoload) : J σ Unit := do
   let at_ : Stand := .autoload (← .fact (.name a.name))
   let native ← nativeOf (← walkBound) (.script d)
   if !(← below [] (.cls (.engine native) []) (.cls (.engine Front.Word.Node) [])) then
-    .report ⟨.mount .base, at_, [.code (← placeOf d)]⟩
+    .report ⟨.mount (.base native Front.Word.Node), at_, [.code (← placeOf d)]⟩
     return
   match ← refusal d e native with
   | some (why, also) => .report ⟨.mount why, at_, also⟩

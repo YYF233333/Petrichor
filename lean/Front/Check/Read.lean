@@ -351,6 +351,7 @@ def step (c : Cx) (n : UInt32) (on : Option UInt32) (own : Bool) (next : List Li
 /-- What the name `x` alone stands for (§2.3). `called`: arguments stand behind it. -/
 def name (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Step :=
   Step.means n do
+    if let some j := c.unlessType then j
     if called then if let some t ← calledByName x then return t
     match ← look (.named x) with
     | some y => return .local y

@@ -16,6 +16,10 @@ open Front (DeclView Decl HostMember Clean KnownClean)
 section
 variable (H : Hier) (Δ : Env)
 
+/-- The least and the most arguments that a call passes, if there is a most. -/
+def _root_.Types.FuncSig.counts (s : FuncSig) : Nat × Option Nat :=
+  (s.req.length, if s.rest.isSome then none else some (s.req.length + s.opt.length))
+
 /-- What keeps the function type `s` from standing for `t`, to tell the reader: the first of
 the reasons, in the order of §2.6.3 point 1. -/
 def sigReason (s t : Ty) : Mismatch :=
@@ -23,14 +27,12 @@ def sigReason (s t : Ty) : Mismatch :=
   | .func a ps qs r u, .func a' ps' qs' r' v =>
     let f : FuncSig := ⟨a, ps, qs, r, u⟩
     let g : FuncSig := ⟨a', ps', qs', r', v⟩
-    let bad (i : Nat) : Bool := match g.at i, f.at i with
-      | some q, some p => !keeps H Δ q p
-      | _, _ => false
+    let bad (i : Nat) : Option Mismatch := match g.at i, f.at i with
+      | some q, some p => if keeps H Δ q p then none else some (.param i p q)
+      | _, _ => none
     if a != a' then .async
-    else if !f.covers g then .count
-    else match (List.range (max (ps.length + qs.length) (ps'.length + qs'.length) + 1)).find? bad with
-      | some i => .param i
-      | none => .result
+    else if !f.covers g then .count f.counts g.counts
+    else ((List.range (max (ps.length + qs.length) (ps'.length + qs'.length) + 1)).findSome? bad).getD (.result u v)
   | _, _ => .kind
 
 /-- What keeps `m` from doing what `r` asks for. -/
@@ -40,8 +42,11 @@ def reason (m r : MemberKind) : Mismatch :=
     let Δ := G.typeParams ++ Δ
     if satisfies H Δ F.typeParams (G.typeParams.map TypeParam.ty) then sigReason H Δ (F.at G.typeParams).ty G.sig.ty
     else .typeParams
-  | .prop u w, .prop t (some _) => if keeps H Δ u t && w.isNone then .write else .type
-  | .prop .., .prop .. | .signal _, .signal _ => .type
+  | .prop u w, .prop t (some x) =>
+    if keeps H Δ u t then match w with | none => .write | some w => .type w x
+    else .type u t
+  | .prop u _, .prop t none => .type u t
+  | .signal ps, .signal qs => .type (.signal () ps) (.signal () qs)
   | _, _ => .kind
 
 /-- Why `m` does not do what `r` asks for, `none` if it does. -/

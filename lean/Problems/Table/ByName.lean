@@ -206,7 +206,8 @@ def ofScript : Expr := .postfix (l 30) (nm 31 "preload") [call 32 [text 33 "res:
 #guard tested held ofScript = .a (.builtin .bool)
 -- Anything that the engine can hold.
 #guard tested (nm 20 "hero") (int 30) = .a (.builtin .bool)
-#guard tested (int 20) ofScript = .a (.builtin .bool)
+-- That is a type (§2.3 point 7), so it is `20 is Main`.
+#guard tested (int 20) ofScript = .err [("not_testable", 30)]
 #guard tested held (text 30 "a") = .err [("overload", 9)]
 
 /-! ## The name of an enum as a value (02 §2.1.4 point 1) -/

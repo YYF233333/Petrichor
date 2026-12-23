@@ -356,19 +356,24 @@ def ofPacked (ss : List Shape) (ks : List Choice.Candidate) : List Choice.Candid
     | same => same
   | _ => ks
 
-/-- The call of the signature that takes the arguments best, at the types that they tell. `on`
-is the node of the value before the dot, the first operand of each. -/
-def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
-  Step.parts n (on.toList ++ args.map (·.node)) (α := Operator.Ready)
+/-- The call of the one of these signatures that takes the arguments best, at the types that they
+tell. `on` is the node of the value before the dot, the first operand of each. -/
+def among (c : Cx) (n : UInt32) (on : Option UInt32) (args : List UInt32) (es : Judge St (List Builtin.Entry)) : Step :=
+  Step.parts n (on.toList ++ args) (α := Operator.Ready)
     (fun ss => do
-      let k ← look (.callee n)
-      let .oneOf es := k.target | .stop (.syntax n)
+      let es ← es
       let recv ← match on with
         | some on => (some ·.ty) <$> look (.type on)
         | none => pure none
       let ks ← candidates c n recv (ss.drop on.toList.length) es
       Operator.ready c n ss (← Choice.choose c.where_ n (ofPacked ss (ks.map (·.bare ss))) ss))
     fun _ _ a ps => a.run c n ps
+
+/-- The same for the callee. -/
+def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
+  among c n on (args.map (·.node)) do
+    let .oneOf es := (← look (.callee n)).target | .stop (.syntax n)
+    return es
 
 /-- The call itself, once its arguments have run. -/
 def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
