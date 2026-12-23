@@ -20,8 +20,9 @@ inductive Meant (gives : Question → String) (H : Hier) (ex : Pair → Prop) (p
   /-- GDScript's assignments (4.231), but for what makes one value of two or another container (7.131). -/
   | own {o : Origin} {s t : Types.Builtin} : Assigns gives s t → (MakesOne gives s t ∨ Renews gives s t → ex (s, t)) →
       Meant gives H ex press o (.builtin s) (.builtin t)
-  /-- An enum goes where GDScript takes its number (`EnumToNumber`). -/
-  | enum {o : Origin} {e : EnumRef} {as : List Ty} : H.isPlainEnum e = true → Meant gives H ex press o (.enum_ e as) (.builtin .float)
+  /-- An enum goes where its number goes (`EnumToNumber`). -/
+  | enum {o : Origin} {e : EnumRef} {as : List Ty} {t : Types.Builtin} : H.isPlainEnum e = true → Meant gives H ex press o (.builtin .int) (.builtin t) →
+      Meant gives H ex press o (.enum_ e as) (.builtin t)
   /-- What crosses to the host (06 §6.1.1) goes into a `Variant` as what crosses. -/
   | host {o : Origin} {s : Ty} : ToHost H [] o s → Meant gives H ex press o s .variant
   /-- And to the type of the engine's own that it crosses as: an enum to `int`, a typed container, function or signal to the bare one. -/
@@ -72,7 +73,7 @@ def KeepsLayers (may : Nat → Bool) : Prop := ∀ d, may d = true → ∀ m, �
 
 /-- `int?? ⇒ Variant?` would be `None` to `None`, `Some(None)` to `Some(NIL)`: a meaning that the other steps give, and nothing is lost. -/
 def no_press : Choice Nat Bool KeepsLayers where
-  what := "A source with more layers than the target does not go into a Variant?, though NIL has room for one more."
+  what := "A source with more layers than the target does not go into a Variant?, until real code asks for it. NIL has room for one more, and nothing would be lost."
   reopen := "real code has an int?? for a Variant?"
   taken d := d == 0
   other d := decide (d ≤ 1)
@@ -191,6 +192,40 @@ def Excused (p : Pair) : Prop := p ∈ wholes ++ paths
 
 theorem table_any {s t : Types.Builtin} : Types.Widens H (.builtin s) (.builtin t) ↔ tableRule s t := ours_iff.trans ours_iff.symm
 
+/-- Where a number goes among the engine's own types: to `int`, or where the table says. -/
+theorem enum_as_number {t : Types.Builtin} : (∃ k, Conv H [] o (.builtin .int) (.builtin t) k) ↔ t = .int ∨ Types.Widens H (.builtin .int) (.builtin t) := by
+  constructor
+  · rintro ⟨k, c⟩
+    generalize a : (Types.TyN.builtin .int : Ty) = s at c
+    generalize e : (Types.TyN.builtin t : Ty) = u at c
+    cases c with
+    | same => subst a; cases e; exact .inl rfl
+    | upcast _ _ k => subst a; subst e; cases fixed_left rfl k; exact .inl rfl
+    | widen w => subst a; subst e; exact .inr w
+    | @option _ s _ n m _ _ _ pos => cases m with
+      | zero => omega
+      | succ => cases e
+    | _ => first | cases a; done | cases e
+  · rintro (rfl | w)
+    · exact ⟨_, .same (by simp)⟩
+    · exact ⟨_, .widen w⟩
+
+/-- An enum goes just where its number goes, so it needs no rule of its own (4.6), and it is rounded as its number is. -/
+theorem enum_goes {e : EnumRef} {as : List Ty} {t : Types.Builtin} (p : H.isPlainEnum e = true) :
+    Types.Widens H (.enum_ e as) (.builtin t) ↔ ∃ k, Conv H [] o (.builtin .int) (.builtin t) k := by
+  rw [enum_as_number]
+  constructor
+  · intro w; cases w with
+    | enumInt => exact .inl rfl
+    | enumFloat => exact .inr .int
+  · rintro (rfl | w)
+    · exact .enumInt p
+    · cases w; exact .enumFloat p
+
+theorem enum_goes_met : Types.Widens SpecAudit.H SpecAudit.Dir (.builtin .float) :=
+  (enum_goes (o := {}) rfl).mpr ⟨_, .widen .int⟩
+met enum_goes by enum_goes_met
+
 /-- The text (`Conv`) and what has a meaning are one, for types without open parameters. -/
 theorem conv_meant (takes : Takes gives) (loses : Loses gives) (copies : Copies gives) (bools : BoolKept gives) (keep : Kept gives)
     {s t : Ty} (w : ShapedTy H [] s) : (∃ k, Conv H [] o s t k) ↔ Meant gives H Excused False o s t := by
@@ -208,7 +243,7 @@ theorem conv_meant (takes : Takes gives) (loses : Loses gives) (copies : Copies 
         exact .own f.1 f.2
       cases w with
       | enumInt p => exact .kind (.native (has_yes (by simp) (by simp [Hier.asks, p, ask]))) (by simp) rfl
-      | enumFloat p => exact .enum p
+      | enumFloat p => exact .enum p (own .int)
       | _ => exact own (by constructor)
     | @option _ s t n m _ hs ht pos le _ _ _ ih => exact meant_layers ih hs le
     | result _ _ _ i j => exact .sides i j
@@ -228,7 +263,10 @@ theorem conv_meant (takes : Takes gives) (loses : Loses gives) (copies : Copies 
       by_cases e : s = t
       · subst e; exact ⟨_, .same (by simp)⟩
       · exact ⟨_, .widen (table_any.mpr ((table e).mpr ⟨a, l⟩))⟩
-    | enum p => exact ⟨_, .widen (.enumFloat p)⟩
+    | enum p _ ih =>
+      rcases enum_as_number.mp (ih (.builtin _)) with rfl | w
+      · exact ⟨_, .widen (.enumInt p)⟩
+      · cases w; exact ⟨_, .widen (.enumFloat p)⟩
     | @host o s h =>
       by_cases e : s = .variant
       · subst e; exact ⟨_, .same (by simp)⟩

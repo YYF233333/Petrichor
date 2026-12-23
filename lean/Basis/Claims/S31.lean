@@ -33,7 +33,7 @@ clause "3.1.1.2a" "96a0fc8da2ee"
 
 clause "3.1.1.2b" "01f2d7e2247b"
 | "无载荷枚举 `E → int`" : fact EnumToNumber
-| "或 `E → float`" : fact EnumToNumber
+| "或 `E → float`" : follows enum_goes from "4.6"
 | "反向从整数到枚举" : follows no_case from "2.31" unlike NumberToEnum
 | "必须显式写 `E(n)`" : given spelling unlike EnumNotCalled
 
@@ -65,7 +65,7 @@ clause "3.1.1.3b" "cec6c7735686"
 | "而字面量 `None`" : worded "the literal `None` is the innermost empty layer, as the empty `int?` is" "func f() -> int??:\n\treturn None"
 | "值为 `NIL` 的" : follows wrap_unique from "3" "7.131"
 | "`int??`（$n=2$）**不能**" : choice no_press
-| "不得通过先把内层" : pending "`func f(n: int??) -> Variant?: return n` would give `Some(NIL)` for `Some(None)`: the inner layer goes into the Variant as an `int?` does by itself, and nothing is lost"
+| "不得通过先把内层" : pending "`func f(n: int??) -> Variant?: return n`. It has one meaning, `Some(NIL)` for `Some(None)`, and loses nothing. No real code asks for it yet"
 
 clause "3.1.1.3c" "e2d298fb9f8e"
 | "目标没有可空层时" : follows no_layer_less no_value_need from "3" "7.131"

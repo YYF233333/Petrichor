@@ -53,6 +53,7 @@ variable {H : Hier} {Δ : Env}
 abbrev Legal (H : Hier) (Δ : Env) := { t : Ty // Good H Δ t }
 abbrev Shape (H : Hier) (Δ : Env) := { t : Ty // ShapedTy H Δ t }
 
+theorem two_eq {α β : Type} {γ : Type} {r s : α → β → γ} (h : ∀ a b, r a b = s a b) : r = s := funext fun a => funext fun b => h a b
 theorem two_ext {α : Type} {r s : α → α → Prop} (h : ∀ a b, r a b ↔ s a b) : r = s := funext fun a => funext fun b => propext (h a b)
 
 /-! ## 02 §2.6 -/
@@ -257,6 +258,50 @@ theorem bases_determined (wf : Shaped H) : Determined
 
 theorem bases_determined_met : ∃ p : Prop, p := ⟨_, bases_determined SpecAudit.shaped⟩
 met bases_determined by bases_determined_met
+
+/-- The type of `e as T`, where the test is allowed (03 §3.1.3, the table): `T` or `T?`.
+
+The base: the three sentences here, over `World`. What the type leaves out: time, as for `⊑`. A script that is taken off its object changes what a test
+finds and not the type that it gives (7.112). -/
+noncomputable def castRule (H : Hier) (Δ : Env) : Legal H Δ → Legal H Δ → Ty := by
+  classical exact fun s t => if Keeps H Δ s.1 t.1 then t.1 else .option t.1
+
+theorem cast_determined : Determined
+    (fun r : Legal H Δ → Legal H Δ → Ty =>
+      -- It says that a value may not be one, or says nothing of it.
+      (∀ s t, r s t = t.1 ∨ r s t = .option t.1) ∧
+      -- It promises a `T` only where every value is one (3).
+      (∀ s t, r s t = t.1 → ∀ (W : World H Δ) v, W.Is s.1 v → W.Is t.1 v) ∧
+      -- And does so wherever that is certain (4.22).
+      ∀ s t, (∀ (W : World H Δ) v, W.Is s.1 v → W.Is t.1 v) → r s t = t.1) [] (castRule H Δ) := by
+  have ne (t : Ty) : Types.TyN.option t ≠ t := fun e => by simpa using congrArg sizeOf e
+  refine .plain fun r => ⟨fun ⟨a, b, c⟩ => two_eq fun s t => ?_, ?_⟩
+  · unfold castRule
+    split
+    · rename_i k; exact c s t ((keeps_derived s.2 t.2).mp k)
+    · rename_i k; exact (a s t).resolve_left fun e => k ((keeps_derived s.2 t.2).mpr (b s t e))
+  · rintro rfl
+    refine ⟨fun s t => ?_, fun s t e => ?_, fun s t h => ?_⟩ <;> unfold castRule at *
+    · split <;> simp
+    · split at e
+      · rename_i k; exact (keeps_derived s.2 t.2).mp k
+      · exact (ne _ e).elim
+    · rw [ite_eq_left ((keeps_derived s.2 t.2).mpr h)]
+
+/-- The text has this type, for every cast that it takes. -/
+theorem cast_is_rule {s t : Legal H Δ} {r : Ty} (c : CastsTo H Δ s.1 t.1 r) : r = castRule H Δ s t := by
+  unfold castRule
+  cases c with
+  | sure _ _ k => rw [ite_eq_left k]
+  | tested g u _ =>
+    refine (ite_eq_right fun k => ?_).symm
+    rcases u with ⟨u, e⟩ | n
+    · rw [e] at k; obtain ⟨v, e, _⟩ := option_left k; rw [e] at g; exact g
+    · exact n k
+
+theorem cast_is_rule_met : ∃ s t : Legal SpecAudit.H [], (.builtin .int : Ty) = castRule SpecAudit.H [] s t :=
+  ⟨⟨.builtin .int, fun _ => .builtin _⟩, ⟨.builtin .int, fun _ => .builtin _⟩, cast_is_rule (.sure trivial (by simp) (.refl _))⟩
+met cast_is_rule by cast_is_rule_met
 
 end
 end Basis
