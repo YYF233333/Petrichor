@@ -365,8 +365,8 @@ def Load.run (c : Cx) (n : UInt32) (on : Option Any) (vals : Array (Option Any))
     | some f => some <$> f.run c.N (c.loc n) .nil
     | none => do
       if let some C := ensure then let _ ← (Rows.ensure C c.N).run c.N .nil (c.loc n)
-      some <$> Rows.readConstant c.N x t.ty (c.loc n)
-  | t, .table x => some <$> Rows.readConstant c.N x t.ty (c.loc n)
+      some <$> Rows.readStatic c.N x t.ty (c.loc n)
+  | t, .table x => some <$> Rows.readStatic c.N x t.ty (c.loc n)
   | t, .field S x => match on.bind fun on => on.2.checked S with
     | some v => some <$> (Rows.field S t.ty x c.N).run c.N (.cons v .nil) (c.loc n)
     | none => pure none

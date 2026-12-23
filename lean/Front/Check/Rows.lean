@@ -61,9 +61,6 @@ def member (x c : DeclId) (C t : Ty) : Family :=
 
 def static (x : DeclId) (t : Ty) : Family := .mk (key `static x) [] [] t .readWrite true [] [] (some "SlotEmpty")
 
-/-- What is known before the program runs, and nothing writes. -/
-def constant (x : DeclId) (t : Ty) : Family := .mk (key `static x) [] [] t .read true [] [] (some "SlotEmpty")
-
 def read (N : Names) (x c : DeclId) (C : Ty) (on : Any) (t : Ty) (loc : Loc) : W (Val t) := do
   let on ← place N C false loc on
   (reading (ps := [on.1]) N (key `member x) fun _ => member x c C t).run N (.cons on.2 .nil) loc
@@ -79,9 +76,6 @@ def ensure (C : Ty) (N : Names) : Row [] .void :=
 
 def readStatic (N : Names) (x : DeclId) (t : Ty) (loc : Loc) : W (Val t) :=
   (reading (ps := []) N (key `static x) fun _ => static x t).run N .nil loc
-
-def readConstant (N : Names) (x : DeclId) (t : Ty) (loc : Loc) : W (Val t) :=
-  (reading (ps := []) N (key `static x) fun _ => constant x t).run N .nil loc
 
 def writeStatic (N : Names) (x : DeclId) {t : Ty} (v : Val t) (loc : Loc) : W Unit := do
   let _ ← (writing (ps := []) N t fun _ => static x t).run N (.cons v .nil) loc
@@ -133,9 +127,12 @@ inductive Way where
   | create
   /-- The entry that gives a field its default, or a variable its first value. -/
   | default
-  /-- An entry that only the program itself enters, to create an instance or to initialize a class.
-  It counts as no call either. -/
+  /-- An entry that only the program itself enters: to create an instance, to initialize a class, for
+  the default of a parameter. It counts as no call either, and borrows all that it gets. -/
   | part (what : Lean.Name)
+  /-- The way in for the host, which begins a run and ends it: to a method that the engine knows by its
+  name, or to make an object an instance of a class (§6.3, §5.1.2). -/
+  | host | attach
 
 def Way.key : Way → DeclId → Lean.Name
   | .entry, d => Rows.key `func d
@@ -143,6 +140,13 @@ def Way.key : Way → DeclId → Lean.Name
   | .create, d => Rows.key `new d
   | .default, d => Rows.key `default d
   | .part what, d => Rows.key what d
+  | .host, d => Rows.key `host d
+  | .attach, d => Rows.key `attach d
+
+/-- What enters it is no code. -/
+def Way.isFinal : Way → Bool
+  | .host | .attach => true
+  | _ => false
 
 /-- The contract of the function `d`, entered this way. `recv` is the type that the receiver has
 there. -/
@@ -153,10 +157,9 @@ def contract (d : DeclId) (way : Way) (recv : Option Ty) (s : Sig) (N : Names) :
   | none =>
     let r ← N.id s.result
     let first ← frontTypes N true [] false
-    let recv ← recv.toList.mapM fun t => do
-      let i ← N.id t
-      if N.owns t then modifyGet fun w => let (b, tables) := w.tables.type (.borrow i) {}; (b, { w with tables }) else pure i
-    let args ← if s.packs then (fun p => [p.sum]) <$> Packed.of N s.req s.opt s.rest else N.ids s.req
+    let recv ← recv.toList.mapM fun t => if way.isFinal then N.id t else lentTo t
+    let args ← if s.packs then (fun p => [p.sum]) <$> Packed.of N s.req s.opt s.rest
+      else if way matches .part _ then s.req.mapM lentTo else N.ids s.req
     let pres ← match way with
       | .slot _ c C => Family.needs N [.mk "" [.read (.mk (Rows.key `alive c) [] [C] (.builtin .bool) .read true [] [] (some "BindingTerminated")) [.arg 1]] "BindingTerminated"]
       | _ => pure []
@@ -164,15 +167,21 @@ def contract (d : DeclId) (way : Way) (recv : Option Ty) (s : Sig) (N : Names) :
       let nothing := w.tables.types[r.toNat]? == some (.tuple #[])
       let (i, contracts) := w.tables.contracts.get key fun _ =>
         { name := N.row (way.key d), typeParams := #[], inputs := (first ++ recv ++ args).toArray, outputs := if nothing then #[] else #[r]
-          delta := some !(way matches .create | .part _), thread := none, version := none, slot := way matches .slot .., pres
-          exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩], effects := #[] }
+          ctxs := if way.isFinal then [.sync] else [.sync, .run], final := way.isFinal
+          delta := if way.isFinal then none else some !(way matches .create | .part _), thread := none, version := none, slot := way matches .slot .., pres
+          exits := if way.isFinal then #[⟨.ok⟩, ⟨.fault⟩] else #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩], effects := #[] }
       -- A call counts, and raises an error where there are too many (§4.1.3 point 1).
       (i, { w with tables := { w.tables with contracts }.raised "CallDepth" })
+where
+  /-- Of what an entry only borrows. -/
+  lentTo (t : Ty) : W TyId := do
+    let i ← N.id t
+    if N.owns t then modifyGet fun w => let (b, tables) := w.tables.type (.borrow i) {}; (b, { w with tables }) else return i
 
 /-- The call of the function `d`, with operands of the types `args` after the receiver, if
 there is one. The entry gets its own copies of the arguments; the receiver is lent. -/
 def call (d : DeclId) (way : Way) (recv : Option Ty) (s : Sig) (args : List Ty) (N : Names) : Row (recv.toList ++ args) s.result where
-  lent := if recv.isSome then [0] else []
+  lent := if way matches .part _ then List.range (recv.toList.length + args.length) else if recv.isSome then [0] else []
   ends := true
   runs := true
   before := front N true [] false

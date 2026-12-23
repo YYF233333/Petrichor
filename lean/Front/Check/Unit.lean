@@ -15,6 +15,7 @@ program lists what it uses and its own entries, and no more.
 
 namespace Check.Unit
 open Types CoreK Out
+open CoreE (EVar JParam)
 open Front (DeclView Decl DeclKind BodyId ParamDecl)
 
 /-- What has been written so far. Of the writer only the tables count between two entries. -/
@@ -99,11 +100,14 @@ def operand (name : String) (t : Ty) : W Any := do
   let x ← modifyGet (·.fresh name i)
   return ⟨t, .ofVar t x i⟩
 
-/-- An entry that no body of the source is: `m` writes it, on operands of these types. -/
-def made (name : String) (ts : List (String × Ty)) (result : Ty) (m : List Any → W (Option Any)) : M Unit := do
+/-- An entry that no body of the source is: `m` writes it, on operands of these types. `args` makes one
+more behind them, where some arguments can be left out. -/
+def made (name : String) (ts : List (String × Ty)) (result : Ty) (m : List Any → W (Option Any)) (args : W Unit := pure ()) : M Unit := do
   push (← write do
     begins
     let xs ← ts.mapM fun (x, t) => operand N x t
+    args
+    let count := (← get).vars.size
     let outer ← modifyGet (·.start)
     match ← m xs with
     | some ⟨t, x⟩ =>
@@ -112,35 +116,110 @@ def made (name : String) (ts : List (String × Ty)) (result : Ty) (m : List Any 
     | none =>
       let c ← modifyGet (·.give outer none .none)
       modify (·.stop (.code (.seq c (.ret []))))
-    finished N name (ts.length + 1) result)
+    finished N name count result)
 
-/-- The body `b` of the declaration `d` as the entry `name`. `count` is the number of its operands. -/
-def ofBody (b : BodyId) (t : b.role.Tree) (name : String) (count : Nat) (result : Ty) : M Unit := do
-  push (← modifyGet fun s =>
-    let { code := { tables, builtins, numbers, .. }, entries, because } := s
-    let code := (runBody v N b t { tables, builtins, numbers }).code
-    let (e, code) := finished N name count result code
-    (e, { code, entries, because }))
+/-- The entry that `m` makes of the code of the body `b`. What the check of it reports, an error or a
+part that is not written yet, keeps the file from having a program. -/
+def body (b : BodyId) (t : b.role.Tree) (m : W DraftEntry) (front : W Unit := pure ()) : M Unit :=
+  modify fun { code := { tables, builtins, numbers, .. }, entries, because } =>
+    match runBody v N b t { tables, builtins, numbers } front with
+    | { code, reports, .. } =>
+      let (e, code) := m code
+      let why := (reports.filter (·.isError)).reverse.filterMap fun d => match d.at_ with | .code p => some (.here p) | _ => none
+      { code, entries := entries.push e, because := because ++ why }
 
 /-! ## Functions and initial values -/
 
 /-- The type of `self` in the code of the class `c`, as its entries take it. -/
 def selfOf (c : DeclId) : Ty := Rows.receiver N (.cls (.script c) [])
 
+/-- The default of the parameter `i` of the function `d`, as an entry that borrows the parameters
+before it. -/
+def given (c d : DeclId) (e : Decl) (s : Rows.Sig) (i : Nat) (t : Syntax.Expr) : M Unit := do
+  let recv := if e.static then none else some (selfOf N c)
+  let some r := (s.req ++ s.opt)[i]? | without v d
+  let before := (s.req ++ s.opt).take i
+  let k ← write (Rows.contract d (.part (.num `given i)) recv { req := before, result := r } N)
+  body v N ⟨d, .default i⟩ t do
+    let e ← finished N (N.row (Rows.key (.num `given i) d)) (1 + recv.toList.length + i) r
+    -- What it borrows has the type of the contract, and in the code that of the value.
+    let types := (((← get).tables.contracts.rows[k.toNat]?).map (·.inputs.toList)).getD []
+    return { e with params := (e.params.zip types).map fun ((x, _), t) => (x, t) }
+
+/-- The entry of a function of which some arguments can be left out: it takes all as one value, whose
+tag says how many there are (§8.2.1 point 3). Each arm goes to the first default that is missing, each
+default to the next one, and the last to the body, so every default stands there once. `e` is the entry
+as if none could be left out, whose operand `args` is that value; its parameters are the variables
+behind that.
+
+What a way in takes stands in the place of `args`: its first parameter that has a holding. Before one
+is there, that is an `Empty`, which the default that makes the first one replaces. -/
+def unpacked (d : DeclId) (recv : Option Ty) (s : Rows.Sig) (args : EVar) (e : DraftEntry) : W DraftEntry := do
+  let ts := s.req ++ s.opt
+  let is ← N.ids ts
+  modify fun w => { w with
+    frames := [], holes := #[], last := none, leads := {}, spent := {}, loans := #[], around := []
+    labels := e.labels ++ (List.range s.opt.length).toArray.map (s!"given_{·}") |>.push "body" }
+  let T := (← get).tables
+  let at_ (i : Nat) : TyId := is.getD i 0
+  let label (n : Nat) : CoreE.Label := .ofNat (e.labels.size + (n - s.req.length))
+  let first := (List.range ts.length).find? fun i => T.owns (at_ i)
+  let holds (i : Nat) : CoreE.Hold := if first = some i then .at args else if T.owns (at_ i) then .append else .none
+  -- With `n` arguments given: the `Empty` where one of them would have the place of `args`.
+  let waits (n : Nat) : W (Option TyId) := match first with
+    | some f => if n ≤ f then some <$> modifyGet (·.emptyPlus (at_ f)) else pure none
+    | none => pure none
+  let chosen (n : Nat) (xs : List Code) : W Code := do
+    let more ← (← waits n).toList.mapM fun t => pure (Code.op (.empty t) [] .none)
+    return .jump (label n) (xs ++ more)
+  let mut defs := []
+  for k in List.range s.opt.length do
+    let n := s.req.length + k
+    let outer ← modifyGet (·.start)
+    let xs ← (ts.take n).mapM (operand N "x")
+    let vs : List EVar := xs.filterMap fun x => match x.2.x.atom with | .var y => some y | _ => none
+    let mut params : List JParam := vs.zipIdx.map fun (x, i) => (x, at_ i, holds i)
+    let empty ← (← waits n).mapM fun t => do return (← modifyGet (·.fresh "none" t), t)
+    if let some (x, t) := empty then params := params ++ [(x, t, .at args)]
+    let sig : Rows.Sig := { req := ts.take n, result := ts.getD n .void }
+    let some ys := Vals.of (xs.map some) sig.req | continue
+    let way : Rows.Way := .part (.num `given n)
+    let y : Val sig.result ← match recv with
+      | none => (Rows.call d way none sig sig.req N).run N ys .none
+      | some R => (Rows.call d way (some R) sig sig.req N).run N (.cons (.ofVar R 1 (← N.id R)) ys) .none
+    let y ← match empty with
+      | some (x, _) => if first = some n then (·.atom) <$> modifyGet (·.var_ "x" (at_ n) (.replace x (.atom y.x.atom))) else pure y.x.atom
+      | none => pure y.x.atom
+    let still := match empty with | some (x, _) => if first = some n then [] else [Code.atom (.var x)] | none => []
+    let c ← modifyGet (·.close outer (.jump (label (n + 1)) (vs.map (.atom ∘ .var) ++ [.atom y] ++ still)))
+    defs := defs ++ [(label n, params, c)]
+  let arms ← (List.range (s.opt.length + 1)).mapM fun k => do
+    let n := s.req.length + k
+    let xs ← (List.range n).mapM fun i => modifyGet (·.fresh "x" (at_ i))
+    return (s!"A{n}", xs, ← chosen n (xs.map (.atom ∘ .var)))
+  let body := (label ts.length, (List.range ts.length).map fun i => (args + 1 + .ofNat i, at_ i, holds i), e.body)
+  modifyGet fun w =>
+    ({ e with params := e.params.take (2 + recv.toList.length), body := .join (body :: defs.reverse) (.case (.atom (.var args)) arms)
+              vars := w.vars.mapIdx fun i n => s!"{n}_{i}", labels := w.labels }, w)
+
 /-- The function `d` of the class `c`. -/
 def function (c d : DeclId) (e : Decl) (t : Syntax.Block) : M Unit := do
   let some s := sig? v d e | without v d
-  if e.async || s.packs || !isPlain v d then return ← without v d
+  if e.async || s.rest.isSome || !isPlain v d then return ← without v d
   let recv := if e.static then none else some (selfOf N c)
   let _ ← write (Rows.contract d .entry recv s N)
-  ofBody v N ⟨d, .func⟩ t (N.row (Rows.key `func d)) (1 + recv.toList.length + s.req.length) s.result
+  let name := N.row (Rows.key `func d)
+  let count := 1 + recv.toList.length + s.req.length
+  if !s.packs then return ← body v N ⟨d, .func⟩ t (finished N name count s.result)
+  body v N ⟨d, .func⟩ t (do unpacked N d recv s (.ofNat (1 + recv.toList.length)) (← finished N name (count + 1) s.result)) do
+    let _ ← modifyGet (·.fresh "args" (← Packed.of N s.req s.opt s.rest).sum)
 
 /-- The initial value of a variable or a constant of `c`, as an entry that gives it. -/
 def initial (c d : DeclId) (t : Syntax.Expr) : M Unit := do
   let some r := type? v d .value | without v d
   let recv := if hasSelf v d then some (selfOf N c) else none
   let _ ← write (Rows.contract d .default recv { req := [], result := r } N)
-  ofBody v N ⟨d, .init⟩ t (N.row (Rows.key `default d)) (1 + recv.toList.length) r
+  body v N ⟨d, .init⟩ t (finished N (N.row (Rows.key `default d)) (1 + recv.toList.length) r)
 
 /-- The value that the variable `d` begins with: what its declaration says, or the default of its
 type. None if it stays empty. -/
@@ -149,8 +228,8 @@ def begun (d : DeclId) (e : Decl) (self : Option Any) : W (Option Any) := do
   if e.init then
     let s : Rows.Sig := { req := [], result := t.ty }
     match if hasSelf v d then self else none with
-    | some on => return some ⟨t.ty, ← (Rows.call d .default (some on.1) s [] N).run N (.cons on.2 .nil) .none⟩
-    | none => return some ⟨t.ty, ← (Rows.call d .default none s [] N).run N .nil .none⟩
+    | some on => return some (Place.whole (← (Rows.call d .default (some on.1) s [] N).run N (.cons on.2 .nil) .none))
+    | none => return some (Place.whole (← (Rows.call d .default none s [] N).run N .nil .none))
   else if (((hasDefault [] t).run v ({} : St)).1.toOption).getD false then return some ⟨t.ty, ← (Library.value_default N t.ty).run N .nil .none⟩
   else return none
 
@@ -186,25 +265,75 @@ def init? (c : DeclId) : Option (DeclId × DeclId × Decl) :=
   (chain v c).findSome? fun k => (members v k).findSome? fun (d, e) =>
     if e.kind == .func && e.name == some Front.Word._init then some (k, d, e) else none
 
-/-- `C.new(...)` up to the names in its arguments. -/
+/-- What makes `self`, an object of the class `c`, an instance: the first values from the topmost class
+on, and then the nearest `_init`, on `args`. If some of them can be left out, they stand in the variable
+`packed`; without one, all that can are. -/
+def begin_ (c : DeclId) (self : Any) (init : Option (DeclId × DeclId × Rows.Sig)) (args : List Any) (packed : Option EVar := none) : W Unit := do
+  for k in (chain v c).reverse do
+    let on ← Rows.asReceiver N (.cls (.script k) []) true .none self
+    let _ ← (Rows.call k (.part `fields) (some (selfOf N k)) { req := [], result := .void } [] N).run N (.cons on .nil) .none
+  if let some (k, d, s) := init then
+    let on ← Rows.asReceiver N (.cls (.script k) []) true .none self
+    let ts := (s.req ++ s.opt).take args.length
+    if let some vs := Vals.of (args.map some) ts then
+      let row := Rows.call d .entry (some (selfOf N k)) { s with result := .void } ts N
+      let row := match packed with | some x => { row with pack := some fun _ es => pure (es ++ [Code.atom (.var x)]) } | none => row
+      let _ ← row.run N (.cons on vs) .none
+
+/-- `C.new(...)` up to the names in its arguments, and the way in for the host, which has an object
+already: a scene or `set_script`. It has no arguments to give, so a class whose `_init` needs some has
+none (§5.1.2 point 2). -/
 def create (c : DeclId) : M Unit := do
   let C : Ty := .cls (.script c) []
   let init := init? v c
-  let some s := (match init with | some (_, d, e) => sig? v d e | none => some { req := [], result := .void }) | without v c
-  if s.packs then return ← without v c
+  let sig := init.bind fun (_, d, e) => sig? v d e
+  if init.isSome && sig.isNone then return ← without v c
+  let init := do let (k, d, _) ← init; return (k, d, ← sig)
+  let s : Rows.Sig := sig.getD { req := [], result := .void }
+  let starts : W Unit := do if needsStart v c then let _ ← (Rows.ensure C N).run N .nil .none
+  if s.req.isEmpty then
+    let _ ← write (Rows.contract c .attach (some C) { req := [], result := .void } N)
+    made N (N.row (Rows.key `attach c)) [("self", C)] .void fun xs => do
+      let some self := xs.head? | return none
+      starts
+      begin_ v N c self init []
+      return none
   let _ ← write (Rows.contract c .create none { s with result := C } N)
-  made N (N.row (Rows.key `new c)) (s.req.map ("x", ·)) C fun xs => do
-    if needsStart v c then let _ ← (Rows.ensure C N).run N .nil .none
-    let made ← (Rows.instance_ C N).run N .nil .none
-    let self : Any := ⟨C, made⟩
-    for k in (chain v c).reverse do
-      let on ← Rows.asReceiver N (.cls (.script k) []) true .none self
-      let _ ← (Rows.call k (.part `fields) (some (selfOf N k)) { req := [], result := .void } [] N).run N (.cons on .nil) .none
-    if let some (k, d, _) := init then
-      let on ← Rows.asReceiver N (.cls (.script k) []) true .none self
-      if let some vs := Vals.of (xs.map some) s.req then
-        let _ ← (Rows.call d .entry (some (selfOf N k)) { s with result := .void } s.req N).run N (.cons on vs) .none
+  let sum : W Unit := do if s.packs then let _ ← modifyGet (·.fresh "args" (← Packed.of N s.req s.opt s.rest).sum)
+  made N (N.row (Rows.key `new c)) (if s.packs then [] else s.req.map ("x", ·)) C (args := sum) fun xs => do
+    starts
+    let self : Any := ⟨C, ← (Rows.instance_ C N).run N .nil .none⟩
+    begin_ v N c self init xs (if s.packs then some 1 else none)
     return some self
+
+/-! ## What the host enters by name (§6.3) -/
+
+/-- The function is one of the engine's that the class overrides, or is published by an annotation,
+where it stands or above (§6.3.1). `_init` has `attach`. -/
+def isEntered (c : DeclId) (e : Decl) : Bool :=
+  let published (x : Decl) : Bool := ["reflect", "rpc"].any fun a => x.annotations.contains (v.fact (.name a))
+  e.kind == .func && !e.static && e.name != some Front.Word._init && ((chain v c).any (fun k => (members v k).any fun (_, x) => x.kind == .func && x.name == e.name && published x) || match Project.native v (.script c), e.name with
+    | some n, some x => match v.fact (.hostMember (.cls n) x) with
+      | some (_, .method f) => f.virtual && !f.static
+      | _ => false
+    | _, _ => false)
+
+def entered (c d : DeclId) (e : Decl) : M Unit := do
+  let some all := sig? v d e | without v d
+  -- The engine gives as many as it has itself, and what a class adds has a default (§6.3.1).
+  let given := match (Project.native v (.script c)).bind fun n => e.name.bind fun x => v.fact (.hostMember (.cls n) x) with
+    | some (_, .method f) => f.params.length
+    | _ => all.req.length
+  if e.async || (all.packs && given != all.req.length) then return ← without v d
+  let s : Rows.Sig := { req := all.req, result := all.result }
+  let C : Ty := .cls (.script c) []
+  let _ ← write (Rows.contract d .host (some C) s N)
+  made N (N.row (Rows.key `host d)) (("self", C) :: s.req.map ("x", ·)) s.result fun xs => do
+    let self :: args := xs | return none
+    let on ← Rows.asReceiver N C true .none self
+    let some vs := Vals.of (args.map some) s.req | return none
+    let r ← (Rows.call d .entry (some (selfOf N c)) all s.req N).run N (.cons on vs) .none
+    return if s.result = .void then none else some ⟨all.result, r⟩
 
 /-! ## What stands in a slot -/
 
@@ -264,7 +393,9 @@ def line (t : Ty) : W (Option TypeDecl × List Ty) := do
         | _, _, _ => none
       let first := cases.foldl (init := []) fun got (x, n) => if got.any (·.2 == n) then got else got ++ [(x, n)]
       return (some (.enum (N.enum d) false first.toArray), [])
-  | .packedScene t => return (none, [.cls (.engine Front.Word.PackedScene) [], t])
+  -- The one class of the engine that the language gives a type parameter (§6.6.3).
+  | .packedScene t => return (some (.cls "PackedScene" (hostBase v (.engine Front.Word.PackedScene) |>.map N.host) #["N"] false #[] #[]),
+      t :: ((hostBase v (.engine Front.Word.PackedScene)).map fun b => (.cls b [] : Ty)).toList)
   | _ => return (none, [])
 
 /-- The lines of all types that `todo` names, down to the last. `fuel` is more than there are types. -/
@@ -288,13 +419,29 @@ def library : W (List TypeDecl) := do
   let has := fun (n : String) (w : Emit.Writer) => w.tables.types.any fun | .named m _ => m == n | _ => false
   if has "Result" (← get) then return [← result "Result"] else return []
 
-/-- The request that lets go of a value, for each type that has something to release. -/
-def drops (p : CoreK.Program) : Array CoreK.Request :=
+/-- The request that lets go of a value, for each type that has something to release. What has, the
+writer has said of each type. -/
+def drops (T : Emit.Tables) (p : CoreK.Program) : Array CoreK.Request :=
   (Array.range p.types.size).filterMap fun i =>
     let t : TyId := .ofNat i
-    if !p.plainTy t || !p.owns t || p.requests.any (fun r => r.name == "value.drop" && r.targs == #[t]) then none else
+    if !p.plainTy t || !T.owns t || p.requests.any (fun r => r.name == "value.drop" && r.targs == #[t]) then none else
       some { name := "value.drop", targs := #[t], params := #[t], take := #[0], borrows := #[], yields := true, releases := true
              replies := #[{ tag := "done", payload := #[] }] }
+
+/-- For whoever works on the compiler: what a file has no program for. -/
+def whyNot (v : DeclView) : Reason → String
+  | .here p => "error " ++ at_ p
+  | .item _ => "item"
+  | .syntax _ => "syntax"
+  | .internal p => "not written " ++ at_ p
+where
+  at_ (p : Place) : String :=
+    let (d, piece) := match p.piece with
+      | .decl d => (d, "")
+      | .body b => (b.owner, match b.role with
+        | .func => " func" | .init => " init" | .default i => s!" default{i}" | .getter => " get" | .setter => " set" | .annotation i => s!" annotation{i}")
+    let spot := match p.spot with | .node n | .name n | .operator n _ => n
+    s!"{v.pathText d}{piece} {spot}"
 
 /-! ## The program -/
 
@@ -305,8 +452,13 @@ def ofClass (bodies : List ((b : BodyId) × b.role.Tree)) (c : DeclId) (e : Decl
   for ⟨b, t⟩ in bodies do
     if let some x := v.decl? b.owner then
       if x.parent == some c then match b, t with
-        | ⟨d, .func⟩, t => function v N c d x t
+        | ⟨d, .func⟩, t =>
+          function v N c d x t
+          if isEntered v c x then entered v N c d x
         | ⟨d, .init⟩, t => if x.kind == .var || isStored v d x then initial v N c d t
+        | ⟨d, .default i⟩, t => match sig? v d x with
+          | some s => given v N c d x s i t
+          | none => without v d
         | ⟨d, .annotation _⟩, _ => if x.kind matches .var | .func then pure () else without v d
         | ⟨d, _⟩, _ => without v d
   fields v N c e
@@ -320,7 +472,7 @@ def program (f : Front.FileInput) : Except (List Reason) CoreE.EProgram :=
   let act : W CoreE.EProgram := do
     let named := ((← get).numbers.toList.mergeSort fun a b => a.2 ≤ b.2).map (·.1)
     let decls ← lines v N 100000 named [] []
-    let decls := (← library) ++ decls
+    let decls := ((← library) ++ decls).foldl (init := []) fun ds d => if ds.any (·.name == d.name) then ds else ds ++ [d]
     let _ ← Family.id N (.mk `rt.depth [] [] (.builtin .int) .read false [] [] none)
     let T := (← get).tables
     let entries := (m.entries.toList.filterMap DraftEntry.entry?).toArray
@@ -329,7 +481,7 @@ def program (f : Front.FileInput) : Except (List Reason) CoreE.EProgram :=
         requests := T.requests.rows, contracts := T.contracts.rows, insts := T.insts.rows
         impls := (classes.flatMap fun (d, _) => impls v N d T).toArray
         callPres := [{ check := "depthOk", args := [.read "rt.depth" #[] []], fault := "CallDepth" }], entries := #[] }
-    return { sigma := { sigma with requests := sigma.requests ++ drops sigma }, entries }
+    return { sigma := { sigma with requests := sigma.requests ++ drops T sigma }, entries }
   -- A class with type parameters needs a line that has them, and a description of each in its code.
   let generic := (m.code.numbers.toList.map (·.1)).flatMap fun t => match t with
     | .cls (.script d) _ | .struct_ d _ | .iface d _ | .enum_ (.script d) _ => if isPlain v d then [] else [Reason.internal (declPlace v d)]

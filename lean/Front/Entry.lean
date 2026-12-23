@@ -112,7 +112,7 @@ def call (job : UInt8) (input : ByteArray) : Option (ByteArray × ByteArray) :=
     match InputWire.read InputWire.Get.file input with
     | .ok (_, f) => match Check.Unit.program v (Check.Project.names v) f with
       | .ok p => some (p.print.toUTF8, .empty)
-      | .error _ => some (.empty, .empty)
+      | .error ws => some (("none\n" ++ "".intercalate (ws.eraseDups.map fun w => Check.Unit.whyNot v w ++ "\n")).toUTF8, .empty)
     | .error _ => none
   | _ => none
 

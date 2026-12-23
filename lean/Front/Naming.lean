@@ -114,6 +114,8 @@ inductive Of where
   | lambda (c : CodeName) (i : Nat)
   /-- What the function value of its `i`-th `bind` calls. -/
   | bind (c : CodeName) (i : Nat)
+  /-- The default of its `i`-th parameter. -/
+  | given (c : CodeName) (i : Nat)
   | slot (s : SlotName)
   /-- What the class puts into the slot `s` of the class or interface `t`, where
   its own function takes other parameters than the slot. -/
@@ -122,6 +124,8 @@ inductive Of where
   | host (s : SlotName)
   /-- Creates an instance (§5.1). -/
   | new
+  /-- Makes an object that is there already an instance, for the host. -/
+  | attach
   /-- Runs the initial values of the class's own fields, and those of its
   `@onready` fields. -/
   | fields
@@ -189,10 +193,12 @@ def Of.tail : Of → List String
   | .code c => c.segs
   | .lambda c i => c.segs ++ ["in", index i]
   | .bind c i => c.segs ++ ["as", index i]
+  | .given c i => c.segs ++ ["var", index i]
   | .slot s => "self" :: s.segs
   | .impl t s => "as" :: t.segs ++ "self" :: s.segs
   | .host s => "extends" :: s.segs
   | .new => ["class", "new"]
+  | .attach => ["class", "attach"]
   | .fields => ["class", "var"]
   | .ready => ["class", "ready"]
   | .start => ["class", "static"]
@@ -245,7 +251,7 @@ def SlotName.ok : SlotName → Bool
 
 def Of.ok : Of → Bool
   | .member x | .static x | .signal x => isIdent x
-  | .code c | .lambda c _ | .bind c _ => c.ok
+  | .code c | .lambda c _ | .bind c _ | .given c _ => c.ok
   | .slot s | .host s => s.ok
   | .impl t s => t.ok && s.ok
   | _ => true

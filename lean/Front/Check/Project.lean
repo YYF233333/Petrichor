@@ -134,7 +134,12 @@ def weigh (t : Ty) : Emit.Weight := weighing v 1000000 (start t)
 
 def text (n : NameId) : String := v.fact (.text n)
 
-def builtin (b : Builtin) : String := text v (Front.builtinName b)
+def builtin (b : Builtin) : String := match b with
+  | .bareArray => "Array"
+  | .bareDict => "Dictionary"
+  | .bareSignal => "Signal"
+  | .bareCallable => "Callable"
+  | b => text v (Front.builtinName b)
 
 def typeText (d : DeclId) : String := ((v.typeSym? d).map (·.text)).getD s!"script.?{d.file}_{d.path}"
 
@@ -148,6 +153,7 @@ def row (what : Lean.Name) (d : DeclId) : String :=
     | some t => (Front.Sym.of t w).text
     | none => s!"{what}.?{d.file}_{d.path}"
   match what with
+  | .num `given i => of (owner v d) (.given (.func x) i)
   | `decl => v.pathText d
   | `member => of (owner v d) (.member x)
   | `static => of (owner v d) (.static x)
@@ -157,6 +163,8 @@ def row (what : Lean.Name) (d : DeclId) : String :=
   | `get => of (owner v d) (.slot (.get x))
   | `set => of (owner v d) (.slot (.set x))
   | `new => of (v.typeName? d) .new
+  | `attach => of (v.typeName? d) .attach
+  | `host => of (owner v d) (.host (.call x))
   | `fields => of (v.typeName? d) .fields
   | `start => of (v.typeName? d) .start
   | `alive => "rt.binding_live." ++ typeText v d
@@ -165,7 +173,9 @@ def row (what : Lean.Name) (d : DeclId) : String :=
 
 def names : Names where
   host
-    | .engine n => (Front.Sym.engine (text v n)).text
+    -- The one class of the engine that has a type parameter in the language (§6.6.3), and any argument
+    -- without one.
+    | .engine n => if n = Front.Word.PackedScene then "PackedScene" else (Front.Sym.engine (text v n)).text
     | .script d => typeText v d
   decl := typeText v
   enum := typeText v

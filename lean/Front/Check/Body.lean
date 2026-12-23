@@ -117,8 +117,9 @@ def bodyStep (c : Cx) (d : DeclId) (e : Decl) (at_ : Place) : (r : CoreK.Role) �
   | .annotation _, .mk l _ _ as =>
     if as.isEmpty then .stay else c.unwritten "constants" l.id
 
-/-- What the check of a body finds, on a writer that others have used before. -/
-def runBody (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (code : Emit.Writer) : St :=
+/-- What the check of a body finds, on a writer that others have used before. `front` makes the
+operands between `self` and the parameters. -/
+def runBody (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (code : Emit.Writer) (front : W Unit := pure ()) : St :=
   match v.decl? b.owner, (scopeEnv (σ := Unit) b.owner).run v () with
   | some e, (.ok Δ, _) =>
     let c := Cx.of v N (.body b) b.owner Δ
@@ -127,6 +128,7 @@ def runBody (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (code : Em
       let ctx ← modifyGet (·.fresh "ctx" i)
       modify ({ · with ctx })
       let c ← c.withSelf
+      front
       let _ ← modifyGet (·.start)
       return c : W Cx) code
     -- Another name for a type has no value (§2.3.7).

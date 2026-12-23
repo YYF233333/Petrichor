@@ -410,7 +410,10 @@ def spend (v : Val) : Writer :=
 it (`moves`) or nobody can see that it goes early (§4.3.1). Else it gets a copy. What a slot
 lends is a temporary of its own where the step runs others (`runs`). -/
 def keep (v : Val) (loc : Loc) (moves runs : Bool) : Val × Writer :=
-  let h := w.tables.weight v.type
+  -- A literal that is no text has no holding, and may stand without the number of its type.
+  let h : Weight := match v.atom with
+    | .lit (.int _) | .lit (.float _) | .lit (.bool _) | .lit .none => {}
+    | _ => w.tables.weight v.type
   -- A literal text belongs to the program and is lent like any other value.
   if !h.owns then (v, w)
   else
@@ -660,6 +663,13 @@ end Writer
 
 /-! ## The end of an entry -/
 
+/-- `case e { ... }`, or its one arm that counts where `e` is written `true` or `false`, which does
+nothing of its own. -/
+def choose (e : Code) (arms : List (String × List EVar × Code)) : Code :=
+  match e with
+  | .atom (.lit (.bool b)) => ((arms.find? (·.1 == if b then "true" else "false")).map (·.2.2)).getD (.case e arms)
+  | _ => .case e arms
+
 mutual
 
 /-- `code` with every way out leading somewhere. Done once, when the entry is finished. -/
@@ -672,7 +682,7 @@ def finish (leads : Std.HashMap Label (Label × List Code)) : Code → Code
   | .scope name e => .scope name (finish leads e)
   | .op o es loc => .op o (finishAll leads es) loc
   | .await e loc => .await (finish leads e) loc
-  | .case e arms => .case (finish leads e) (finishArms leads arms)
+  | .case e arms => choose (finish leads e) (finishArms leads arms)
   | .join defs e => .join (finishDefs leads defs) (finish leads e)
   | .ret es => .ret (finishAll leads es)
   | .fail loc e => .fail loc (finish leads e)

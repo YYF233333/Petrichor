@@ -386,14 +386,15 @@ def readCode : List String → Option (CodeName × List String)
 
 theorem read_code (c : CodeName) : readCode c.segs = some (c, []) := by cases c <;> rfl
 
-theorem read_more (c : CodeName) (k : String) (i : Nat) (h : k = "in" ∨ k = "as") :
+theorem read_more (c : CodeName) (k : String) (i : Nat) (h : k = "in" ∨ k = "as" ∨ k = "var") :
     readCode (c.segs ++ [k, index i]) = some (c, [k, index i]) := by
-  rcases h with rfl | rfl <;> cases c <;> rfl
+  rcases h with rfl | rfl | rfl <;> cases c <;> rfl
 
 def Of.codeOf : Of → Option (CodeName × List String)
   | .code c => some (c, [])
   | .lambda c i => some (c, ["in", index i])
   | .bind c i => some (c, ["as", index i])
+  | .given c i => some (c, ["var", index i])
   | _ => none
 
 theorem read_tail {w : Of} (h : w.isField = false) : readCode w.tail = w.codeOf := by
@@ -401,6 +402,7 @@ theorem read_tail {w : Of} (h : w.isField = false) : readCode w.tail = w.codeOf 
   | code c => exact read_code c
   | lambda c i => exact read_more c _ i (by simp)
   | bind c i => exact read_more c _ i (by simp)
+  | given c i => exact read_more c _ i (by simp)
   | member | static => cases h
   | _ => rfl
 
