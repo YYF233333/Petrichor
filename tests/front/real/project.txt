@@ -1,4 +1,4 @@
-105 files, 5034 calls, 212 made again
+105 files, 5031 calls, 209 made again
 language/accessor_check.pet:20: misplaced at `async`: "set" cannot be async. Move the part that waits into an async function, and start it with ".detach()".
 language/container_check.pet:290: no_member at `get_name`: "signal(int)" has no "get_name".
 language/container_check.pet:299: not_by_name at `"tally"`: The engine finds "tally" by its name only if it is marked @reflect.
@@ -7,7 +7,6 @@ language/container_check.pet:302: no_operator at `==`: "==" does not take "Calla
 language/container_check.pet:302: not_by_name at `"pinged"`: The engine finds "pinged" by its name only if it is marked @reflect.
 language/container_check.pet:302: no_operator at `==`: "==" does not take "Signal" and "signal()".
 language/container_check.pet:332: mismatch at `root`: Expected "Variant", found "Twig".
-language/container_check.pet:525: not_writable at `corners`: A constant cannot be changed.
 language/container_check.pet:790: no_common_type at `(emit_signal, &"relayed")`: "Error" and "StringName" have no type in common. Write the type that is meant.
 language/container_check.pet:800: overload at `(two)`: No form of this takes "Callable".
 language/container_check.pet:802: mismatch at `two`: Expected "func(int) -> bool", found "Callable".
@@ -83,9 +82,6 @@ language/lambda_check.pet:287: mismatch at `func() -> int?: return None`: Expect
 language/lambda_check.pet:288: mismatch at `func() -> int?: return None`: Expected "func() -> int???", found "func() -> int?".
 language/lambda_check.pet:291: mismatch at `func() -> Variant: return null`: Expected "func() -> Variant?", found "func() -> Variant".
 language/lambda_check.pet:404: mismatch at `g`: Expected "func(int) -> int", found "Callable".
-language/lambda_check.pet:405: mismatch at `g`: Expected "func(int) -> int", found "Callable".
-language/lambda_check.pet:407: mismatch at `a[0].call(1)`: Expected "int", found "Variant".
-language/lambda_check.pet:407: mismatch at `d[1].call(3)`: Expected "int", found "Variant".
 language/lambda_check.pet:419: mismatch at `g`: Expected "func(int) -> int", found "Callable".
 language/lambda_check.pet:421: mismatch at `a[0].call(1)`: Expected "int", found "Variant".
 language/lambda_check.pet:421: mismatch at `d[1].call(3)`: Expected "int", found "Variant".
@@ -93,7 +89,7 @@ language/language_check.pet:199: mismatch at `o.ok_or("none")`: Expected "Varian
 language/language_check.pet:199: mismatch at `o.ok_or_else(func(): return "missing")`: Expected "Variant", found "Result[int, String]".
 language/language_check.pet:216: mismatch at `func(v: Vector2) -> float: return v.x + v.y`: Expected "func(Vector2i) -> float", found "func(Vector2) -> float".
 language/language_check.pet:304: undeclared at `Registered`: "Registered" is not declared here.
-language/must_assign_creator.pet:10: named_arg at `target`: Only structs and enum values take arguments by name. Write the value alone.
+language/must_assign_creator.pet:10: named_arg at `target`: The arguments of a function have no names. Write the value without "target =".
 language/preload_exported.pet:4: no_member at `ran`: "Script" has no "ran". If it is one of your own classes, test for that first, as in "if x is Player:".
 language/preload_typed.pet:4: no_member at `ran`: "Script" has no "ran". If it is one of your own classes, test for that first, as in "if x is Player:".
 language/preload_valued.pet:4: no_member at `ran`: "Script" has no "ran". If it is one of your own classes, test for that first, as in "if x is Player:".
@@ -103,8 +99,8 @@ language/rest_check.pet:44: mismatch at `hear`: Expected "func(int, String) -> v
 language/static_child.pet:11: inherited at `label`: "StaticCheck", which this class extends, already has "label". Choose another name.
 language/struct_check.pet:212: mismatch at `saved`: Expected "Variant", found "Saved".
 language/values_check.pet:296: no_file at `"icons/annotation.svg"`: There is no file "icons/annotation.svg".
-language/values_check.pet:365: not_iterable at `[0]`: "for" cannot go through "Variant".
-language/values_check.pet:365: not_iterable at `[0]`: "for" cannot go through "Variant".
+language/values_check.pet:365: not_iterable at `[0]`: "Variant" has no elements for "[...]".
+language/values_check.pet:365: not_iterable at `[0]`: "Variant" has no elements for "[...]".
 language/values_check.pet:407: no_member at `instantiate`: "PackedScene[res://language/nodes_check.pet]?" has no "instantiate".
 language/values_check.pet:447: no_member at `get_object`: "signal()" has no "get_object".
 language/variant_check.pet:110: mismatch at `Hit(damage = 3)`: Expected "Variant", found "Hit".
