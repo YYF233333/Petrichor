@@ -22,7 +22,7 @@ clause "1.1.3" "63c777dc4319"
 
 clause "1.1.3a" "f06a25997cae"
 | "成对的圆括号" : fact BracketLines
-| "内部忽略普通换行" : principle "4.22" "brackets are brackets: Godot reads no line break in those of a type (BracketLinesType) and of `set(v)`"
+| "内部忽略普通换行" : principle "4.22" "brackets are brackets, also those of a type and of `set(v)`" unlike BracketLinesType
 | "（多行 lambda" : fact LambdaBlock
 
 clause "1.1.3b" "b3b8dc0e8bbd"
@@ -42,10 +42,10 @@ clause "1.1.4" "ad1446e1f0fa"
 | "同行函数体" : fact SemicolonBody LambdaSemicolon
 | "访问器块内的" : fact AccessorForms AccessorSemicolonBetween
 | "`,` 只分隔" : fact AccessorForms AccessorCommaBody
-| "块内的 `;`" : principle "4.22" "a `;` at the end of a line changes nothing anywhere else; Godot refuses it here (AccessorSemicolon)"
+| "块内的 `;`" : principle "4.22" "a `;` at the end of a line changes nothing anywhere else" unlike AccessorSemicolon
 
 clause "1.1.5" "dd66f9ae75d0"
-| "**嵌套上限**" : principle "7.33" "a source must not end the editor by its depth. Godot has no limit (Deep)"
+| "**嵌套上限**" : principle "7.33" "a source must not end the editor by its depth" unlike Deep
 | "最多 256 层" : unreasoned "why 256"
 | "一个类型末尾" : unreasoned "why there is a limit of its own, and why 255. `var a: int??` with 256 of them"
 | "超出时" : principle "7.33" "nothing else is left where the compiler cannot go on"
@@ -96,12 +96,12 @@ clause "1.2.3a" "75b27d8f5e75"
 
 clause "1.2.3b" "e81cfdf128d0"
 | "同行体以 `if`" : fact ElseOne
-| "有两个以上的" : choice two_takers
+| "有两个以上的" : choice two_takers unlike ElseTwo
 
 clause "1.2.3c" "3b52993e3e45"
 | "`class`、" : fact ClassInLine ClassFuncInLine
 | "`struct`、`interface`" : worded "a block for these two alone" "struct A: var b: int"
-| "同一行的这一项" : principle "4.21" "in Godot what stands behind a `;`, `static` or an annotation goes to the class around, without a word (ClassLineRest)"
+| "同一行的这一项" : principle "4.21" "in Godot what stands behind a `;`, `static` or an annotation is not in the class, without a word" unlike ClassLineRest
 
 clause "1.2.3d" "b814393c10a1"
 | "`match` 的" : fact MatchInLine
@@ -112,7 +112,7 @@ clause "1.2.4" "340325a78ccc"
 
 clause "1.2.4a" "fae38b053e01"
 | "同行 `[async]" : fact LambdaToComma LambdaSemicolon LambdaForms LambdaNotBehind
-| "、外层实参分隔逗号" : contradicts "4.231: in Godot the `:` and the `else` of what stands around the lambda end the body too (LambdaToColon, LambdaToAccessor), and by the text the line goes on. `{func(): return 1: 2}`"
+| "、外层实参分隔逗号" : pending "in Godot the `:` or the `else` of what stands around the lambda ends its body, `{func(): return 1: 2}`; none of 128,556 scripts of 1,636 projects is refused for it. Its statements also need nothing between them, and an `else` can follow in the line: 3 scripts, of 2 projects, write a body over several lines so, each ending in a `\\`" unlike LambdaToColon LambdaToAccessor LambdaNoSeparator
 | "外层处于忽略" : fact LambdaLineInBrackets
 
 clause "1.2.4a1" "fb53f7ae5953"
@@ -136,10 +136,10 @@ clause "1.2.4c" "5c25c6cc2ac5"
 clause "1.2.4d" "8708ca7cdba7"
 | "逗号的归属" : fact LambdaMatchComma
 | "若逗号分隔外层" : fact LambdaCommaDeep
-| "即使末条语句" : principle "4.22" "Godot does so behind an `if` and not behind a branch of `match` (LambdaCommaInMatch), where a comma behind a statement can mean nothing else either"
+| "即使末条语句" : principle "4.22" "Godot does so behind an `if` and not behind a branch of `match`, where a comma behind a statement can mean nothing else either" unlike LambdaCommaInMatch
 
 clause "1.2.4e" "088cb4836b43"
-| "多行 lambda 在括号内" : principle "4.22" "the lambda has ended, and what follows a value in brackets has its meaning already; Godot refuses it (LambdaGoesOn)"
+| "多行 lambda 在括号内" : principle "4.22" "the lambda has ended, and what follows a value in brackets has its meaning already" unlike LambdaGoesOn
 
 clause "1.2.4f" "1cb1bd180aef"
 | "多行 lambda 在括号外" : fact LambdaSetter ValueSetter
@@ -159,7 +159,7 @@ clause "1.3.1a" "ea66abc786d0"
 clause "1.3.1b" "ff3d60816977"
 | "**硬保留字**" : fact Reserved
 | "但**允许" : fact AfterDot
-| "作为成员名**" : principle "4.22" "`true`, `false` and `null` as well, which Godot does not take there (AfterDotValue): behind a point stands a name and never a value"
+| "作为成员名**" : principle "4.22" "`true`, `false` and `null` as well: behind a point stands a name and never a value" unlike AfterDotValue
 | "或出现在节点" : fact InPath
 | "```text" : worded "the list of Godot, which has `void`, `preload`, `yield`, `namespace`, `trait` and `_` too (ReservedMore)" "var trait := 1"
 
@@ -168,7 +168,7 @@ clause "1.3.1c" "49acd998cab3"
 
 clause "1.3.1c1" "28139fad06a7"
 | "`None`" : principle "7.111" "said there: the empty case of an option is `None`"
-| "禁止作为" : principle "4.21" "a declaration would take the value its name, and `return None` would mean something else. Godot has no such value (NameNone). Which names code uses `by itself` is not said for the cases of a named enum"
+| "禁止作为" : principle "4.21" "a declaration would take the value its name, and `return None` would mean something else. Which names code uses `by itself` is not said for the cases of a named enum. 3 of 128,556 scripts, of 2 projects, declare it" unlike NameNone
 
 clause "1.3.1c2" "c5808444a529"
 | "`_`" : fact PatternsOfOne
@@ -178,7 +178,7 @@ clause "1.3.1d" "b7ad9eecefc2"
 | "```text" : principle "1.3" "Godot has names `async`, `pub`, `struct`, `interface` and `implements` in projects that are to be taken over (Contextual)"
 | "*例*" : principle "1.3" "the same"
 | "行首 `match e:`" : fact MatchStatement
-| "`match(x)` 则" : principle "4.22" "a variable or a method `match` can be declared, so a statement can begin with it; Godot does not read that (MatchName)"
+| "`match(x)` 则" : principle "4.22" "a variable or a method `match` can be declared, so a statement can begin with it" unlike MatchName
 
 clause "1.3.2a" "ec0e030075f3"
 | "| 布尔字面量" : fact Values
@@ -191,13 +191,13 @@ clause "1.3.2b" "9546ea3a3027"
 clause "1.3.2c" "096dcc880d35"
 | "| 整数字面量" : fact WholeNumbers NumbersRefused
 | "每个数字后面" : fact WholeNumbers UnderscoreLast NumbersRefused
-| "上限为" : principle "4.21" "in Godot a number that does not fit becomes another one: it prints an error and goes on with 9223372036854775807, or with the bits that fit (LiteralOver, LiteralBits)"
+| "上限为" : principle "4.21" "in Godot a number that does not fit becomes another one: it prints an error and goes on with 9223372036854775807, or with the bits that fit. 1 of 128,556 scripts has one, `-0x8000000000000000`, which is -9223372036854775807 there" unlike LiteralOver LiteralBits
 | "只有十进制的" : fact LiteralLeast
 
 clause "1.3.2d" "971135fcfd7a"
 | "| 浮点字面量" : fact Floats
 | "`_` 的写法" : fact Floats UnderscoreLast NumbersRefused
-| "按最近可表示值" : choice nearest_number
+| "按最近可表示值" : choice nearest_number unlike FloatNearest
 | "上溢得" : fact FloatOver
 
 clause "1.3.2e" "cf9c20779054"
@@ -222,7 +222,7 @@ clause "1.3.2g" "d7d6bd4dff45"
 clause "1.3.2g1" "0397db054ebe"
 | "普通字符串" : fact Escapes EscapesRefused
 | "转义值必须构成" : fact Halves HalfAlone
-| "或超界值" : principle "4.21" "there is no character of that number; Godot makes a text of it (EscapeOver)"
+| "或超界值" : principle "4.21" "there is no character of that number, and Godot makes a text of it" unlike EscapeOver
 | "反斜杠紧接 `LF`" : fact SlashLf
 | "反斜杠紧接 `CRLF`" : fact SlashCrLf
 
@@ -241,13 +241,13 @@ clause "1.3.3a" "0fceefd190da"
 
 clause "1.3.3b" "f388c1b4a39a"
 | "**单字符符号**" : fact Atoms Paths
-| "? ! ~" : principle "7.111" "`T?` is written with it; Godot knows the sign and refuses it (Unknown)"
+| "? ! ~" : given scope "可空类型 `T?`" unlike Unknown
 | "! ~" : fact EachTwo
 
 clause "1.4" "8d0ff3a9057d"
 | "句法产生式" : names
 | "圆括号实参表" : fact Trailing AnnotationArguments
-| "类型参数表" : principle "4.22" "as in every other list in brackets; Godot refuses it in those of a type (TrailingType)"
+| "类型参数表" : principle "4.22" "as in every other list in brackets, those of a type too" unlike TrailingType
 | "（单个括号" : fact TrailingRefused
 | "括号外的逗号" : fact TrailingOutside
 | "访问器块内除外" : fact AccessorForms
@@ -258,6 +258,7 @@ clause "1.4.2" "84bac4ebcfe4"
 | "语句与表达式" : names
 | "stmt = " : fact StatementAnnotation RegionForms
 | "stmt_line = " : fact Semicolon SemicolonAlone
+| "( simple_stmt [ \";\" ] | compound" : pending "a line of `;` alone below another statement or member, which does nothing. 1 of 128,556 scripts has one" unlike SemicolonLine
 | "simple_stmt = " : fact Statements StatementsWrong ReturnBare
 | "assign_op = " : fact Assignments
 | "compound_stmt = " : fact Bodies StatementsWrong
@@ -265,7 +266,7 @@ clause "1.4.2" "84bac4ebcfe4"
 | "match_branch = " : fact PatternsOfOne
 | "suite = " : fact Bodies
 | "（语句与 `match`" : fact StatementAnnotation StatementAnnotationWrong MatchBranches MatchOther MatchNoteLast
-| "归属它后面的第一条" : contradicts "4.231: Godot takes an annotation with no statement behind it in its block, or behind a `:` with its statement in the next line (StatementAnnotationLoose)"
+| "归属它后面的第一条" : pending "`@warning_ignore(...)` with no statement behind it in its block, or behind `if a:` in the same line, where it does nothing. None of 128,556 scripts of 1,636 projects is refused for it" unlike StatementAnnotationLoose
 | "与语句之间" : fact StatementAnnotation
 | "分支之间可以" : fact MatchPassAmong MatchOther
 | "表达式（`expr`" : names
@@ -277,7 +278,8 @@ clause "1.4.2a" "b44992fd7d05"
 
 clause "1.4.2b" "1edd3f099e4d"
 | "**字典字面量**" : fact Dictionaries
-| "Lua 风格的键" : fact Dictionaries DictionariesWrong
+| "Lua 风格的键" : fact Dictionaries
+| "写作标识符或" : pending "`{(\"a\") = 1}`, which is `{\"a\" = 1}`. None of 128,556 scripts of 1,636 projects is refused for it" unlike DictionaryParen
 | "（§1.3.2 中类型" : fact DictionariesWrong
 | "`{id = v}` 与" : fact Dictionaries
 | "类型见" : names
@@ -289,7 +291,7 @@ clause "1.4.2c" "09ecbe287413"
 | "（含关键字）" : fact InPath
 | "处于表达式前缀" : fact Paths
 | "解析时尽可能" : fact Paths
-| "后续合法的" : principle "4.22" "where no name follows, the `/` or `%` is the operator; Godot refuses `$A/2` and `$A % 2`, which are errors by their types here"
+| "后续合法的" : principle "4.22" "where no name follows, the `/` or `%` is the operator; `$A/2` and `$A % 2` are errors by their types here" unlike PathsWrong
 
 clause "1.4.2d" "b0605883b696"
 | "**可调用的写法**" : fact Calls CallsWrong
@@ -301,7 +303,7 @@ clause "1.4.2d" "b0605883b696"
 
 clause "1.4.2e" "59a4024e4f7f"
 | "**调用实参**" : fact Calls Trailing
-| "其中 `arg = [id" : worded "no names of arguments, as in Godot (CallNamed)" "Hit(damage = 1)"
+| "其中 `arg = [id" : worded "no names of arguments" "Hit(damage = 1)" unlike CallNamed
 | "所有位置实参" : worded "in any order" "Hit(damage = 1, false)"
 | "具名实参仅在" : worded "in every call" "f(n = 1)"
 
@@ -406,7 +408,7 @@ clause "1.5s" "6f232f22a7e6"
 
 clause "1.5t" "ebe4db1d6b14"
 | "| `-2 ** 2`" : fact MinusOfVariable
-| "GDScript 把紧挨着的" : choice minus_power
+| "GDScript 把紧挨着的" : choice minus_power unlike MinusOfNumber
 
 clause "1.5u" "a8e9712e7a55"
 | "| `await not b`" : fact AwaitBeforeOperator
@@ -447,7 +449,7 @@ clause "1.6.1" "9b2af30b0a56"
 
 clause "1.6.2" "5f8eaab039ab"
 | "余项标记 `..`" : fact PatternsWrong PatternsOfList
-| "或映射模式列表" : contradicts "4.231: Godot takes `{.., 'a'}`, as the entries of a dictionary have no order (PatternRestFirst)"
+| "或映射模式列表" : pending "`{.., \"a\"}`, which is `{\"a\", ..}`, as the entries of a dictionary have no order. None of 128,556 scripts of 1,636 projects is refused for it" unlike PatternRestFirst
 
 clause "1.6.3" "8a966a950a80"
 | "形如 `type_path(...)`" : worded "a sign of its own takes a struct apart" "match hit:\n\tHit{damage = 1}: pass"

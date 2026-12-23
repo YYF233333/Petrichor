@@ -21,11 +21,12 @@ clause "1.4.1" "c09b2ab6bd52"
 | "type_params = " : principle "1.4" "type parameters have to be written somewhere"
 | "type_param = " : principle "1.4" "a parameter without a bound could call nothing"
 | "member = " : fact Members
-| "[ \"pub\" ]" : principle "7.231" "said there"
-| "| struct_decl | interface_decl" : principle "1.4" "an interface has to be declared; for a struct `4.13` stands behind it: README, scope item 3"
+| "[ \"pub\" ]" : worded "every member can be used from everywhere, as in GDScript, so that nothing marks one" "pub var x := 1"
+| "| struct_decl" : given scope "结构体"
+| "| interface_decl" : principle "1.4" "an interface has to be declared"
 | "| { annotation } warning_range" : fact RegionForms RegionBehindOther
-| "| string_lit ;" : contradicts "4.231: Godot takes an annotation before a text and gives it to the next member (TextAnnotated). `@export \"a\"` above `var b: int = 1`"
-| "struct_member = " : principle "4.13" "README, scope item 3: values that are copied, with fields and methods"
+| "| string_lit ;" : pending "`@export \"a text\"` above `var b: int`, where the annotation is about the variable. None of 128,556 scripts of 1,636 projects is refused for it" unlike TextAnnotated
+| "struct_member = " : given scope "结构体"
 | "interface_member = " : principle "1.4" "what is asked for: a property, a method, a signal"
 | "storage_or_func = " : fact Members StaticClass
 | "func_decl = " : fact Members BodyMissing
@@ -39,19 +40,19 @@ clause "1.4.1" "c09b2ab6bd52"
 | "const_decl = " : fact Members Inferred ConstEmpty
 | "signal_decl = " : fact SignalForms
 | "class_decl = " : fact InnerHead
-| "struct_decl = " : principle "4.13" "README, scope item 3"
+| "struct_decl = " : given scope "结构体"
 | "interface_decl = " : principle "1.4" "one interface can ask for all of another"
 | "enum_decl = " : fact Members EnumBrace
 | "\"{\" [ enum_case {" : fact EnumEmpty
 | "enum_case = " : fact Members
-| "| \"(\" field_list" : principle "4.13" "README, scope item 1 names patterns that take a case with values apart"
+| "| \"(\" field_list" : given scope "带载荷枚举"
 | "field_list = " : fact SignalForms
-| "field = " : principle "1" "a signal brings values of known types; Godot takes `signal a(b)` (SignalUntyped)"
+| "field = " : principle "1" "a signal brings values of known types. 2,263 of 128,556 scripts leave one out, in 509 of 1,636 projects" unlike SignalUntyped
 | "accessors = " : fact AccessorForms AccessorsInLine
-| "| block( named_acc" : principle "4.22" "each accessor in a line of its own needs no comma; Godot asks for one (AccessorNoComma)"
+| "| block( named_acc" : principle "4.22" "each accessor in a line of its own needs no comma" unlike AccessorNoComma
 | "named_acc = " : fact AccessorForms
 | "annotation = " : fact AnnotationLines AnnotationArguments AnnotationWrong
-| "\"@\" id" : unreasoned "blanks separate words, so `@ export` is an annotation; Godot refuses it (AnnotationWrong)"
+| "\"@\" id" : unreasoned "blanks separate words, so `@ export` is an annotation" unlike AnnotationWrong
 | "export_group = " : fact RegionForms RegionLine
 | "warning_range_directive" : fact RegionForms RegionLine
 | "annotation_arg = " : fact AnnotationArguments
@@ -67,7 +68,7 @@ clause "1.4.1.1a" "9d32a504dfb1"
 | "`class_name` 与 `extends`" : fact HeadForms
 | "它们的前后和中间" : fact HeadNotes
 | "内部类（`class`）" : fact InnerHead InnerHeadWrong
-| "写在类块开头时" : principle "4.22" "as in the head of a file; Godot refuses it here (InnerHeadText)"
+| "写在类块开头时" : principle "4.22" "as in the head of a file" unlike InnerHeadText
 
 clause "1.4.1.1b" "f21858c75246"
 | "文件起始处的" : fact FileAnnotations
@@ -107,7 +108,7 @@ clause "1.4.1.2b" "0b9ec4e51a8d"
 | "`enum` 的 `{`" : fact EnumBrace EnumBraceDeep ParenBelow ParenDeep
 
 clause "1.4.1.2c" "2531b1f3eefc"
-| "`struct` 块内" : principle "4.13" "README, scope item 3: what a struct is"
+| "`struct` 块内" : given scope "结构体"
 | "（`var id [: T] [= e]`" : principle "7.12" "a value is its fields, and an accessor would make one that is none of them"
 
 clause "1.4.1.2d" "d66ad0474640"
@@ -134,7 +135,7 @@ clause "1.4.1.3a" "d280df2a06a8"
 
 clause "1.4.1.3b" "23432e155595"
 | "接口要求和抽象方法" : fact BodyAbstract BodyAbstractWrong
-| "可省形参用" : worded "a value there, as Godot takes it though nothing ever uses it (AbstractDefault)" "@abstract func g(a: int = 1)"
+| "可省形参用" : principle "4.21" "a value there would say what a call without it gets, and the method that runs says something else. 52 of 128,556 scripts have one, 39 of them copies of the addon gdUnit4, and need `= ...`" unlike AbstractDefault
 | "须写出类型" : principle "3" "without a value nothing says of which type it is"
 | "有体函数的可省形参" : principle "4.21" "a call that leaves it out would have no value for it"
 
@@ -145,10 +146,10 @@ clause "1.4.1.3c" "929654b1fef3"
 clause "1.4.1.4" "a13b2057d6b8"
 | "**类型句法**" : fact TypeForms
 | "| \"(\" type \")\" )" : worded "another way to write an option of a function" "var f: ?func() -> int"
-| "{ \"?\" }" : principle "7.111" "`T?` and `T??` are said there"
-| "| [ \"async\" ] \"func\"" : principle "3" "a bare Callable promises nothing of its arguments"
+| "{ \"?\" }" : given scope "可空类型 `T?`"
+| "| [ \"async\" ] \"func\"" : given scope "有签名的函数类型"
 | "type_list = " : fact TypeForms
-| "func_param_types= " : principle "3" "the same"
+| "func_param_types= " : given scope "有签名的函数类型"
 | "func_param_type = " : principle "3" "a call that leaves an argument out needs a type that says it can"
 
 clause "1.4.1.4a" "7d637ef6bcf4"
@@ -164,10 +165,10 @@ clause "1.4.1.5" "9c747e171514"
 | "**类型参数表**" : names
 
 clause "1.4.1.5a" "eea7544f2d5f"
-| "类型参数表紧跟" : worded "between the word and the name" "func[T] first(items: Array[T]) -> T?"
+| "类型参数表紧跟" : given spelling
 
 clause "1.4.1.5b" "44ef8f3f07e2"
-| "约束写在" : worded "a clause of its own behind the head" "func f[T](x: T) -> void where T: Node"
+| "约束写在" : given spelling
 
 clause "1.4.1.5c" "1b82e6976b16"
 | "基类的类型实参" : principle "1.4" "a class goes on from one class and not from a family of them"
