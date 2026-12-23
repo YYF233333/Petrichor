@@ -45,7 +45,8 @@ def programs(project):
             out.write(b"project %s\nfile %d %s\n%s\n" % (stem.encode(), len(source), name.encode(), source))
     out = os.path.join(project, "pet")
     os.makedirs(out)
-    said = subprocess.run([program, listed, library, out], timeout=300, capture_output=True, encoding="utf-8")
+    # It reads the engine's classes by a path from the root.
+    said = subprocess.run([program, listed, library, out], cwd=ROOT, timeout=300, capture_output=True, encoding="utf-8")
     for name in names:
         stem = os.path.splitext(name)[0]
         made = os.path.join(out, stem, name + ".e")

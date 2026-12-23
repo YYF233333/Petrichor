@@ -1,0 +1,7 @@
+extends Node
+
+var hp := 10
+
+func _process(_delta: float) -> void:
+	hp -= 1
+	print(hp)
