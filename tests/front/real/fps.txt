@@ -1,4 +1,4 @@
-8 files, 254 calls, 11 made again
+8 files, 351 calls, 11 made again
 objects/player.pet:178: not_pub at `sound_shoot`: "sound_shoot" is not pub, so only its own file and classes that extend "Weapon" can use it.
 objects/player.pet:186: not_pub at `muzzle_position`: "muzzle_position" is not pub, so only its own file and classes that extend "Weapon" can use it.
 objects/player.pet:188: not_pub at `cooldown`: "cooldown" is not pub, so only its own file and classes that extend "Weapon" can use it.

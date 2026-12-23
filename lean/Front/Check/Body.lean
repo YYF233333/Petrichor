@@ -80,7 +80,7 @@ def saidBefore (d : DeclId) (e : Decl) : Judge St Unit := do
   if e.kind matches .const | .case then
     match ← .item (.const d) with
     | .failed => .stop (.item (.const d))
-    | .value _ => return
+    | .value _ | .loose => return
 
 /-- The code of a body of the declaration `d`, which is `e` and stands at `at_`. -/
 def bodyStep (c : Cx) (d : DeclId) (e : Decl) (at_ : Place) : (r : CoreK.Role) → r.Tree → Step

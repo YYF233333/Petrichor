@@ -1,4 +1,4 @@
-117 files, 2996 calls, 346 made again
+117 files, 4041 calls, 346 made again
 characters/warrior/cards/warrior_big_slam.pet:30: not_pub at `duration`: "duration" is not pub, so only its own file and classes that extend "Status" can use it.
 custom_resources/character_stats.pet:39: not_pub at `cost`: "cost" is not pub, so only its own file and classes that extend "Card" can use it.
 custom_resources/relic.pet:43: not_pub at `character_name`: "character_name" is not pub, so only its own file and classes that extend "CharacterStats" can use it.

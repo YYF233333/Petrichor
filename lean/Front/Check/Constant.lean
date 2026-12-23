@@ -205,7 +205,7 @@ where
     if (← decl? p).any (·.payload) then return .fields d []
     match ← .item (.const d) with
     | .value (.int k) => return .enum_ (.script p) k
-    | .value _ => return .later
+    | .value _ | .loose => return .later
     | .failed => .stop (.item (.const d))
 
 mutual
@@ -420,6 +420,7 @@ where
         | none => do
           match ← .item (.const f) with
           | .value v => pure (.ok v)
+          | .loose => pure (.error (.not n))
           | .failed => .stop (.item (.const f))
       let vs ← values n k given args fs (i + 1)
       return match v, vs with

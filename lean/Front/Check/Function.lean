@@ -385,7 +385,7 @@ def Cx.ofLambda (c : Cx) (b : Syntax.Block) : Cx :=
   let fn := Walk.root b
   { c with
     self := c.self.map fun _ => ⟨c.view.ty, .ofVar c.view.ty Function.selfVar c.kept⟩
-    inside := { fn, gives := some (signed fn), block := fn } }
+    inside := { fn, gives := some (signed fn), block := fn, depth := c.inside.depth } }
 
 /-- A lambda, whose body `b` is checked by `body` in a context that comes from `c.ofLambda b`. -/
 def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.Ident) (ps : Syntax.Params) (ret : Option Syntax.TypeExpr)

@@ -95,6 +95,8 @@ def new (n : Nat) : Expr := .postfix (l n) (nm (n + 1) "Main") [dot (n + 2) "new
 #guard is [] .void []
 #guard errs [intT] .void [ret 1 (x 2)] [("returns_value", 1)]
 #guard errs [] intT [ret 1] [("returns_nothing", 1)]
+-- pair(x, x) gives nothing, so there is no value that could be too much.
+#guard errs [main] .void [ret 1 (Expr.postfix (l 2) (nm 3 "pair") [call 4 [arg (x 5), arg (x 6)]])] [("no_value", 2)]
 #guard errs [boolT] intT [if_ 10 (x 13) [ret 14 (int 15)]] [("no_return", 0)]
 #guard is [boolT] intT [if_ 10 (x 13) [ret 14 (int 15)] (some [ret 16 (int 17)])]
 #guard errs [boolT] intT [ret 1 (x 2)] [("mismatch", 2)]

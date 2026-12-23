@@ -33,6 +33,8 @@ import Problems.Table.Lives
 import Problems.Table.Flow
 import Problems.Table.Admitted
 import Problems.Table.Places
+import Problems.Table.Loops
+import Problems.Table.Bodies
 import Problems.Table.Calls
 import Problems.Table.Engine
 import Problems.Table.ByName
