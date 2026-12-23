@@ -72,10 +72,17 @@ public:
 	}
 };
 
-LoadError load_fixture(const char *p_path) {
+// As SigmaHost, but takes any Σ, so that what the executor itself refuses shows.
+class AnySigmaHost : public SigmaHost {
+public:
+	bool check_sigma(const Image &, std::string &) override { return true; }
+};
+
+template <typename H = SigmaHost>
+LoadError load_fixture(const std::string &p_path) {
 	const tests::Fixture *f = tests::find_fixture(p_path);
 	REQUIRE_MESSAGE(f, p_path);
-	SigmaHost host;
+	H host;
 	LoadError error{ LoadError::CORRUPT, "loaded" };
 	load(f->artifact, f->size, host, true, error);
 	return error;
@@ -100,6 +107,22 @@ TEST_CASE("A program whose Σ line differs from the run time's does not load") {
 	const LoadError name = load_fixture("exec/k/sigma/unknown-row.k");
 	CHECK(name.kind == LoadError::UNBOUND);
 	CHECK(name.detail == "Σ: storage rt.frame(): int ro: the run time has no rt.frame");
+}
+
+TEST_CASE("A form that the checker takes and the executor cannot run yet does not load") {
+	const std::pair<const char *, const char *> forms[] = {
+		{ "float", "f: x_0 has type float, which the executor has no form for" },
+		{ "text", "f: a request takes a type the executor has no form for" },
+		// Core-K does not say who frees a value that contains itself.
+		{ "endless", "f: t_1 has type Link?, which the executor has no form for: Link contains itself" },
+	};
+	for (const auto &row : forms) {
+		const char *const form = row.first, *const detail = row.second;
+		INFO(form);
+		const LoadError error = load_fixture<AnySigmaHost>(std::string("exec/k/forms/") + form + ".k");
+		CHECK(error.kind == LoadError::UNSUPPORTED);
+		CHECK(error.detail == detail);
+	}
 }
 
 } // namespace

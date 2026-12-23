@@ -3,6 +3,7 @@
 #include "exec/exec.h"
 
 #include <cstdint>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -31,5 +32,9 @@ bool parse_cases(const std::string &p_text, std::vector<ScriptCase> &r_cases, st
 // Runs a case on an artifact; gives what the case expects to see, or a line
 // that says why it could not run.
 std::string run_case(const ScriptCase &p_case, const uint8_t *p_artifact, size_t p_size);
+
+// Runs each entry of the artifact, named `p_program`, with random arguments
+// and answers. Gives the runs as cases that expect what came out.
+std::string random_cases(const std::string &p_program, const uint8_t *p_artifact, size_t p_size, std::mt19937_64 &r_random, std::string &r_error);
 
 } // namespace petrichor::exec

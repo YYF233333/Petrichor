@@ -636,12 +636,17 @@ def Ctx.ctxCase (cx : Ctx) (b : Nat) : Bool :=
   | some (Edge.case (Atom.var x) _) => cx.kind (cx.varTy x) == .ctx
   | _ => false
 
+/-- The loan that the contract of `blk` names for its parameter `y`. -/
+def Block.loan (blk : Block) (y : VarId) : Option Lender :=
+  (blk.contract.borrows.find? (·.var == y)).map (·.lender)
+
 /-- What a use of `x` rests on, where its value is only lent or an `Unowned`
 (§8.2.3 point 3). A `view`, `borrow` or field of a held value rests on its
-holding, and one of a lent value on what that rests on; so does the payload of
-a `case`. A variable has one definition, so this holds in every block. What a
-block's parameter rests on its contract says; one without an entry there gets
-only what rests on nothing here. `fuel` bounds the steps back. -/
+holding, and one of a lent value on what that rests on. A variable has one
+definition, so this holds in every block. What a block's parameter rests on its
+contract says; a borrow without an entry there is the caller's. An arm's payload
+name has no type (`varTyAt`) and is only an argument of its arm: `argLender`.
+`fuel` bounds the steps back. -/
 def Ctx.lender (cx : Ctx) (x : VarId) : Option Lender := go (cx.ds.size + 1) x
 where
   go : Nat → VarId → Option Lender
@@ -650,15 +655,9 @@ where
       if !cx.p.lent (cx.varTy x) then none else
       match siteOf cx.ds x with
       | .param b _ =>
-        match (((cx.e.blocks[b]?).map (·.contract.borrows)).getD #[]).find? (·.var == x) with
-        | some l => some l.lender
+        match (cx.e.blocks[b]?).bind (·.loan x) with
+        | some l => some l
         | none => if cx.p.borrowish (cx.varTy x) then some .caller else none
-      | .arm d _ _ =>
-        -- The `run` arm lends the running task for as long as the run lasts.
-        if cx.ctxCase d then some .caller else
-        match (cx.e.blocks[d]?).map (·.edge) with
-        | some (Edge.case (Atom.var y) _) => go fuel y
-        | _ => some .slot
       | .stmt b i =>
         match (cx.e.blocks[b]?).bind (·.stmts[i]?) with
         | some (.pure _ _ _ #[.var z]) => if cx.p.owns (cx.varTy z) then some (.held z) else go fuel z
@@ -685,20 +684,21 @@ Unlike a borrow of a held value or of an input, it is good only until the next
 `swap` or yield (§8.2.3 point 3). -/
 def Ctx.slotBorrow (cx : Ctx) (x : VarId) : Bool := cx.lender x == some .slot
 
-/-- No `swap` among statements `j + 1` to `i - 1` of block `b`. -/
-def Ctx.noSwap (cx : Ctx) (b j i : Nat) : Bool :=
+/-- No `swap` among statements `lo` to `i - 1` of block `b`. -/
+def Ctx.noSwap (cx : Ctx) (b lo i : Nat) : Bool :=
   let ss := ((cx.e.blocks[b]?).map (·.stmts)).getD #[]
-  (List.range i).all fun k => k ≤ j || !(ss[k]? matches some (Stmt.swap ..))
+  (List.range i).all fun k => k < lo || !(ss[k]? matches some (Stmt.swap ..))
 
-/-- `a` at position `i` of block `b` is not a slot borrow gone stale: one read
-by a statement of this block with no `swap` since. -/
+/-- `a` at position `i` of block `b` is not a slot borrow gone stale: a parameter
+of this block, or read by a statement of it, with no `swap` since. -/
 def Ctx.fresh (cx : Ctx) (b i : Nat) : Atom → Bool
   | .var x => !cx.slotBorrow x || (match siteOf cx.ds x with
-      | .stmt d j => d == b && cx.noSwap b j i
+      | .param d _ => d == b && cx.noSwap b 0 i
+      | .stmt d j => d == b && cx.noSwap b (j + 1) i
       | _ => false)
   | .lit _ => true
 
-/-- `a` is no slot borrow: it may cross a yield or reach another block. -/
+/-- `a` is no slot borrow: it may cross a yield, or be carried into another block. -/
 def Ctx.stable (cx : Ctx) : Atom → Bool
   | .var x => !cx.slotBorrow x
   | .lit _ => true
@@ -709,18 +709,46 @@ def substParam (params : Array (VarId × TyId)) (args : Array Atom) (y : VarId) 
   | some k => (args[k]?).getD (.var y)
   | none => .var y
 
-/-- Argument `j` of a target with `args` may stand for parameter `j` of block
-`tb`: it rests on nothing here, or on the holding that the contract of `tb` names. -/
-def Ctx.lentTo (cx : Ctx) (tb : Block) (args : Array Atom) (j : Nat) : Bool :=
-  match args[j]?.getD (.lit .none) with
-  | .lit _ => true
-  | .var x => match cx.lender x with
-    | some .slot => false
-    | some (.held z) => (tb.params[j]?).any fun (y, _) => tb.contract.borrows.any fun l =>
-        l.var == y && (match l.lender with
-          | .held h => substParam tb.params args h == .var z
-          | _ => false)
-    | _ => true
+/-- What argument `x` of a target of block `b` rests on. The payload of a `case`
+rests on what the scrutinee does, whose type says which part of it is lent. That
+of an answer rests on nothing: Σ lets no reply, exit or ticket give a borrow. -/
+def Ctx.argLender (cx : Ctx) (b : Nat) (x : VarId) : Option Lender :=
+  match siteOf cx.ds x with
+  | .arm .. =>
+    -- The `run` arm lends the running task for as long as the run lasts.
+    if cx.ctxCase b then some .caller else
+    match (cx.e.blocks[b]?).map (·.edge) with
+    | some (Edge.case (Atom.var y) _) => cx.lender y
+    | _ => none
+  | _ => cx.lender x
+
+/-- A borrow read from a slot reaches a target of block `b`, which has `n`
+statements, as argument `x`: no control is handed over on the way, and no `swap`
+came since. `checkEdge` looks for that `swap` where `x` is of a `case`'s payload. -/
+def Ctx.slotReaches (cx : Ctx) (b n : Nat) (x : VarId) : Bool :=
+  (match (cx.e.blocks[b]?).map (·.edge) with
+    | some (Edge.jump _) | some (Edge.case ..) => true
+    | _ => false) &&
+  (siteOf cx.ds x matches .arm .. || cx.fresh b n (.var x))
+
+/-- Argument `j` of a target of block `b` may stand for parameter `j` of block
+`tb`: what it rests on is there as long as the contract of `tb` says, or as the
+entry runs. -/
+def Ctx.lentTo (cx : Ctx) (b n : Nat) (tb : Block) (args : Array Atom) (j : Nat) : Bool :=
+  match args[j]?.getD (.lit .none), tb.params[j]? with
+  | .var x, some (y, t) => !cx.p.lent t || (match cx.argLender b x, tb.loan y with
+      | some .slot, l => l == some .slot && cx.slotReaches b n x
+      | some (.held z), some (.held h) => substParam tb.params args h == .var z
+      | some (.held _), _ => false
+      | _, _ => true)
+  | _, _ => true
+
+/-- Variable `x`, carried over an edge, rests on a holding that keeps its name:
+the target's parameters do not take it. -/
+def Ctx.lenderStays (cx : Ctx) (tb : Block) (args : Array Atom) (x : VarId) : Bool :=
+  match cx.lender x with
+  | some (.held z) => substParam tb.params args z == .var z
+  | _ => true
 
 /-! ## Holdings -/
 
@@ -1001,13 +1029,15 @@ def checkTarget (cx : Ctx) (b n : Nat) (arm : ArmCtx) (S : List VarId) (known : 
   forIdx t.args.size fun j => do
     req (cx.atomOk b n arm (t.args[j]?.getD (.lit .none)) ((tb.params[j]?.map (·.2)).getD noRef)) w .inv1
       "target-type" fun _ => s!"argument {j} to {tb.name}"
-    req (cx.lentTo tb t.args j) w .inv3 "escape"
-      fun _ => s!"argument {j} to {tb.name} is a borrow read from a slot, or rests on a holding that the contract does not name"
+    req (cx.lentTo b n tb t.args j) w .inv3 "escape"
+      fun _ => s!"argument {j} to {tb.name} rests on a slot or a holding that the contract does not name, or on a slot that may have changed"
   forIdx tb.contract.uses.size fun j => do
     req (cx.inScope b n (tb.contract.uses[j]?.getD 0)) w .inv1 "carried"
       fun _ => s!"{tb.name} carries over {cx.varName (tb.contract.uses[j]?.getD 0)}, not available here"
     req (cx.stable (.var (tb.contract.uses[j]?.getD 0))) w .inv3 "escape"
       fun _ => s!"{tb.name} carries over a borrow read from a slot"
+    req (cx.lenderStays tb t.args (tb.contract.uses[j]?.getD 0)) w .inv3 "escape"
+      fun _ => s!"{tb.name} carries over {cx.varName (tb.contract.uses[j]?.getD 0)}, and gives the name it rests on to another value"
   req ((S.map Atom.var).isPerm ((cx.blockHolds tb).map (substParam tb.params t.args))) w .inv2 "edge-holds"
     fun _ => s!"holdings on the edge to {tb.name} differ from its contract"
   forIdx tb.contract.facts.size fun j =>
@@ -1186,7 +1216,8 @@ def checkBlock (cx : Ctx) (b : Nat) : CheckM Unit := do
   req (blk.contract.borrows.all fun l => blk.params.any (·.1 == l.var) && cx.p.lent (cx.varTy l.var) &&
       (match l.lender with
         | .held h => (cx.blockHolds blk).contains h
-        | _ => false)) w .inv3 "contract" fun _ => "a borrow in the contract is no parameter, or rests on nothing the block holds"
+        | .slot => cx.p.borrowish (cx.varTy l.var)
+        | .caller => false)) w .inv3 "contract" fun _ => "a borrow in the contract is no parameter, or rests on nothing the block holds"
   req (b != 0 || blk.contract.uses.isEmpty) w .inv1 "carried" fun _ => "the first block carries nothing over"
   req (b != 0 || blk.contract.facts.isEmpty) w .inv1 "first-facts" fun _ => "the first block needs no facts"
   forIdx blk.contract.facts.size fun k =>

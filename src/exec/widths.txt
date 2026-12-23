@@ -11,7 +11,8 @@ Fault       1      handle of the run time's record of a ProgramError
 Reason      1      CancelReason: 0 REQUESTED, 1 OWNER_FREED, 2 AWAITED_FREED (spec §5.3.3)
 Site        1      index into the image's table of source positions
 object      2      ObjectID of an engine object, 0 for null (T and T? of a class without bound), then a slot that no one reads: a view of a bound reference leaves its binding there
-binding     2      ObjectID, then the handle of the script binding the reference was formed with (spec §8.2.2), both 0 for null (T and T? of a bound class)
+binding     2      ObjectID, then the handle of the script binding the reference was formed with (spec §8.2.2) (T and T? of a bound class); the ObjectID is 0 for null
+enum        1      the number, of an open enum and of a closed one
 Ticket      1      index into the thread's ticket table, generation in the high 32 bits
 Task        1      address of the run time's task record
 Ctx         2      the sync(i) scope's serial or the task's address, then 0 for sync(i), 1 for run(t)
@@ -20,6 +21,14 @@ Ctx         2      the sync(i) scope's serial or the task's address, then 0 for 
 # as many as a reference with a binding: a Task[C] seen as Task[Node] gives
 # the C it was made with.
 #
-# Empty+A: the slots of A, then one slot: 0 for Empty, 1 for Full. A tuple:
-# its items' slots one after another, so () takes none.
-tag         1      0 Empty, 1 Full
+# A value with parts has them in its own slots, so that a part is read in place
+# and nothing is allocated (src/exec/form.cpp):
+# - a tuple, record or struct: its fields' slots one after another, so () takes
+#   none;
+# - Empty+A and T?: the slots of A or T, then the tag;
+# - an enum with payloads: the slots of the widest tag's payload, then the tag,
+#   which is its place in the declaration;
+# - T? of a class: the slots of T alone. Object 0 is None, which no object of
+#   the engine is (core/object/object.cpp:2547-2553; 6b1d992). T?? has a tag.
+# The slots that a value does not use, such as T's in None, hold anything.
+tag         1      0 for Empty, None and an enum's first tag, 1 for Full and Some
