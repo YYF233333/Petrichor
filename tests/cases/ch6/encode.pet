@@ -185,7 +185,7 @@ var half_numbers: Array[float] = [0.5]
 #> call write_plain(1.5)
 #>   ! ElementType at `plain.append(v)`
 #> call replace_first("a")
-#>   ! ElementType at `plain[0] = v`
+#>   ! ElementType at `whole[0]`
 #> call write_plain(3)
 #>   [1, 2, 3]
 #> call write_plain(true)
@@ -196,6 +196,6 @@ var half_numbers: Array[float] = [0.5]
 	print(whole_numbers)
 
 @reflect func replace_first(v: Variant) -> void:
-	var plain: Array = whole_numbers
-	plain[0] = v
+	var whole: Array = whole_numbers
+	whole[0] = v
 	print(whole_numbers)

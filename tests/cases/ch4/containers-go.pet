@@ -1,0 +1,86 @@
+# §4.3.1.4: in which order the items of a container go.
+
+struct Two:
+	var left: Array[Item]
+	var right: Array[Item]
+
+func three() -> Array[Item]:
+	return [Item.new("a"), Item.new("b"), Item.new("c")]
+
+
+#> 4.3.1.4: the items of an array go from the front to the back, with the last hold on it
+#> call array_leaves()
+#>   end
+#>   drop a
+#>   drop b
+#>   drop c
+@reflect func array_leaves() -> void:
+	var xs := three()
+	print("end")
+
+
+#> 4.3.1.4 4.3.1.1b: so do those of an array that only the statement holds
+#> call array_of_a_statement()
+#>   drop a
+#>   drop b
+#>   2
+@reflect func array_of_a_statement() -> void:
+	var n := len([Item.new("a"), Item.new("b")])
+	print(n)
+
+
+#> 4.3.1.4: and those that one operation takes out
+#> call taken_out()
+#>   drop b
+#>   drop c
+#>   resized
+#>   drop a
+#>   cleared
+#>   drop a
+#>   drop b
+#>   drop c
+#>   assigned
+@reflect func taken_out() -> void:
+	var xs := three()
+	xs.resize(1)
+	print("resized")
+	xs.clear()
+	print("cleared")
+	xs = three()
+	xs.assign([])
+	print("assigned")
+
+
+#> 4.3.1.4: an entry of a dictionary lets its value go before its key
+#> call entry_leaves()
+#>   end
+#>   drop value
+#>   drop key
+@reflect func entry_leaves() -> void:
+	var d: Dictionary[Item, Item] = {Item.new("key"): Item.new("value")}
+	print("end")
+
+
+#> 4.3.1.4: the last field of a struct goes first, and the items in it from the front
+#> call both_ways()
+#>   end
+#>   drop c
+#>   drop d
+#>   drop a
+#>   drop b
+@reflect func both_ways() -> void:
+	var two := Two(left = [Item.new("a"), Item.new("b")], right = [Item.new("c"), Item.new("d")])
+	print("end")
+
+
+#> 4.3.1.4: an array in an array goes in its place, with all that is in it
+#> call nested()
+#>   end
+#>   drop a
+#>   drop b
+#>   drop c
+@reflect func nested() -> void:
+	var inner: Array[Item] = [Item.new("a"), Item.new("b")]
+	var rows: Array[Array] = [inner, [Item.new("c")]]
+	inner = []
+	print("end")

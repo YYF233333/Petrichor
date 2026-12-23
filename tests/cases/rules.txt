@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 4b6881144923. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 5cf90d5e8592. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 14908b6e29f3 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。恰好以两个井号  ##  起头的注释可作为紧邻下一项声明
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -168,7 +168,7 @@
 2.1.4.2b f74485552dc8 带载荷枚举名不生成运行时字典值表（不可作为普通运行期值读取）。两类枚举（含引擎原生枚举）都可以经无显式类型标注的  co
 2.2.1 3a6f27758956 名称唯一性与禁止重载  ：同一类/结构体/接口同一层级的成员名（字段、方法、常量、信号、嵌套类型、匿名枚举项）必须唯一。
 2.2.2 594faf78d22f 继承成员与构造/静态初始化入口约束  ：
-2.2.2a 3ea362920ed2 除覆盖（Override）基类的实例方法和静态方法（§2.6.3），以及各层各自独立的构造入口  _init 、静态初始 | static functions left the list of what may not be declared again; ch2/override.pet has them
+2.2.2a d2010db27379 除覆盖（Override）基类的实例方法和静态方法（§2.6.3），以及各层各自独立的构造入口  _init 、静态初始 | The merge adds that no class declares a member called free, to the text of the type rules. The cases of it hold as before; ch2/free.pet has the new part.
 2.2.2b 9f30636341c7 _init  必须声明为非  static 、同步（非  async ）、非  @abstract  且返回  void | ch2/forms.pet worked out anew: `super._init` in a method is no error now, the other three ways stay one
 2.2.3 6e2b54034e4f 变量修饰与默认初值  ：
 2.2.3a d9503239dce3 类型默认值表（未写初始化式且未标  @late  /  @onready  时采用）：   类型   类型默认值
@@ -609,7 +609,7 @@
 4.1.2.4 bca6cc6e3732 提交期间的重入  ：整批预检通过后，回调可观察到合法中间状态。若外方另行修改同一目标，不保证两次修改的交错结果或回滚。交
 4.1.2.4a 556ff281ebe8 析构回调回读同一槽   此项仅适用于  Array 、 Dictionary （均含参数化类型）或  Variant
 4.1.3.1 0e41963ed7a9 错误边界  ：
-4.1.3.1a b04536a52c20 ProgramError  在首次发生处生成唯一错误身份与发生序号，记录源码坐标（出错的那一步自己的位置：下标、调用和成 | says which place an error names; every mark names that step already
+4.1.3.1a 30cf65c23dc6 ProgramError  在首次发生处生成唯一错误身份与发生序号，记录源码坐标（出错的那一步自己的位置：下标、调用和成 | It says now that a failed write is of the link that is written. errors.pet:20 and :200 fail in an operator and a read, and keys.pet:238 names the link already.
 4.1.3.1b 692b8a5e7c32 报告与重入  ：先使内部状态一致。若已确定当前异步任务本体或独立同步入口要退出，先按 §5.3.2 完成该批封闭与撤票，
 4.1.3.1c 9f171fbba497 禁止当作数据捕获  ：语言中不存在捕获  ProgramError  并恢复为普通返回值的机制（ None 、 Err
 4.1.3.1d 9a8b3247184b 传播范围  ：沿当前本语言同步调用链（含直接/虚派发/接口方法、 super  调用、有签名函数值及其  bind 、属
@@ -645,7 +645,7 @@
 4.3.1.2d 621260989c0e 离开语句块（无论正常直落、 break 、 continue 、 return 、 ?  早返、程序错误或任务停止）时，
 4.3.1.2e 38f821b015d6 协程挂起与最终退场  ： await  挂起只将活跃现场移交睡眠帧，  不触发任何块的退出释放  。异步任务本体或独立同
 4.3.1.3 8c6e0872ee34 self  的保活区分  ：方法执行期间的隐式实例接收者  self  本身不增加  RefCounted  强引用计数 | says who holds an object in its _init; the results are the same
-4.3.1.4 3f13445eebea 复合值各部分的释放次序  ：结构体、带载荷枚举的分支、信号等待记录等由几部分组成的值被释放时，按各部分声明次序的逆序释放 | leaves open the order of several that go in one operation; no case has two of them go so
+4.3.1.4 407e45350241 复合值各部分的释放次序  ：结构体、带载荷枚举的分支、信号等待记录等由几部分组成的值被释放时，按各部分声明次序的逆序释放 | It gives the items of an array and of an entry their order. No older case lets go of a container with several items; ch4/containers-go.pet does.
 4.3.2.1 70561adbfe41 先右后左  ：简单赋值  p = rhs  与复合赋值  p op= rhs    一律先完整求值右侧  rhs   （
 4.3.2.2 7a8c9d71a8e5 左侧分段定位与负下标换算时机  ：
 4.3.2.2a 11a4dd3a4f89 从最外层接收者向内逐段求值，每个接收者、属性 getter 和下标/键表达式  至多求值一次  。
@@ -684,7 +684,7 @@
 4.5.1a 5a94be493047 下标与单步取值  ：负下标  i < 0  按当次长度  n  换算为  n + i ， get(i) 、 insert
 4.5.1b b0d65b21ee77 双参  get 、 get_or_add  与枚举顺序  ：字典按插入顺序枚举，删除后重插排到末尾。双参  d.get(
 4.5.1c 1320bc78116f 单参  d.get_or_add(k)   ：初查命中时直接交付现值。缺键时，  先保住初查选定的键图，再生成一次值类型
-4.5.1d 50c2808ee38d 复制与切片  ：同型显式构造  Packed Array(existing)  始终新建并返回一份  独立可写的紧凑数组
+4.5.1d 284bc8d899f8 复制与切片  ：同型显式构造  Packed Array(existing)  始终新建并返回一份  独立可写的紧凑数组
 4.5.1e 4bc3b6676500 批量写与排序  ： append_array 、 assign 、 fill 、 merge 、 merged 、 re
 4.5.1e1 1a04ab308f49 resize(n)  在  n < 0  时报  ProgramError ， n <= size()  保留前  n
 4.5.1e2 e6b53ffceb8d 字典  merge 、 merged  与  assign    按源枚举序准备全部条目。 merge(src, ove

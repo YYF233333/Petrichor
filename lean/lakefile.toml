@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Basis", "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses", "Solved", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test", "front-real"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Meaning", "Migrate", "SpecAudit", "Basis", "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses", "Solved", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test", "front-real"]
 
 [leanOptions]
 autoImplicit = false
@@ -290,3 +290,87 @@ moreLeanArgs = ["-j1", "-M1200"]
 name = "admit"
 root = "AdmitMain"
 moreLeanArgs = ["-j1", "-M1200"]
+
+# What docs/spec says a program means (skills/statements.md): the tree of the chosen
+# meaning, a verifier of it, its evaluation, and the comparison with a run of Core-E.
+# It cites rules by address; their fingerprints are in tests/cases/rules.txt.
+[[input_file]]
+name = "rules_txt"
+path = "../tests/cases/rules.txt"
+text = true
+
+[[input_file]]
+name = "engine_txt"
+path = "Meaning/engine.txt"
+text = true
+
+[[input_file]]
+name = "item_pet"
+path = "../tests/cases/lib/item.pet"
+text = true
+
+[[input_file]]
+name = "trial_lean"
+path = "Meaning/Trial.lean"
+text = true
+
+[[input_file]]
+name = "refused_lean"
+path = "Meaning/Refused.lean"
+text = true
+
+[[input_file]]
+name = "counted_lean"
+path = "Meaning/Counted.lean"
+text = true
+
+[[input_file]]
+name = "hosted_lean"
+path = "Meaning/Hosted.lean"
+text = true
+
+[[input_file]]
+name = "leftout_lean"
+path = "Meaning/LeftOut.lean"
+text = true
+
+[[input_file]]
+name = "waits_lean"
+path = "Meaning/Waits.lean"
+text = true
+
+[[input_file]]
+name = "reentry_lean"
+path = "Meaning/Reentry.lean"
+text = true
+
+[[lean_lib]]
+name = "Meaning"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# The modules of Meaning that take in a file by `include_str`, which Lake does not see by itself, each with its files
+# in `needs`. They are apart so that a change of such a file builds no other module again. Lake gives a module to the
+# last library here that has it, so these stand behind Meaning.
+[[lean_lib]]
+name = "MeaningRules"
+roots = ["Meaning.Rules"]
+needs = ["rules_txt"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "MeaningSlice"
+roots = ["Meaning.Slice"]
+needs = ["engine_txt"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "MeaningCounted"
+roots = ["Meaning.Counted"]
+needs = ["item_pet"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "MeaningClauses"
+roots = ["Meaning.Clauses"]
+needs = ["trial_lean", "refused_lean", "counted_lean", "hosted_lean", "leftout_lean", "waits_lean", "reentry_lean"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]

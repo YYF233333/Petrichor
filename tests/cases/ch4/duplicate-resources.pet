@@ -1,0 +1,48 @@
+# §4.5.1: what a deep copy of a container does with the resources in it.
+
+func gradient() -> Gradient:
+	var g := Gradient.new()
+	g.resource_name = "g"
+	return g
+
+
+#> 4.5.1d: `duplicate(true)` keeps the resource, and `duplicate_deep()` has a copy of it
+#> call copies()
+#>   true false
+#>   g
+@reflect func copies() -> void:
+	var g := gradient()
+	var xs: Array[Gradient] = [g]
+	print(xs.duplicate(true)[0] == g, " ", xs.duplicate_deep()[0] == g)
+	print(xs.duplicate_deep()[0].resource_name)
+
+
+#> 4.5.1d: a resource that stands there twice is copied once
+#> call once()
+#>   false true
+@reflect func once() -> void:
+	var g := gradient()
+	var xs: Array[Gradient] = [g, g]
+	var ys := xs.duplicate_deep()
+	print(ys[0] == g, " ", ys[0] == ys[1])
+
+
+#> 4.5.1d: with `DEEP_DUPLICATE_NONE` the resource stays, and the arrays are new all the same
+#> call none()
+#>   true false
+@reflect func none() -> void:
+	var g := gradient()
+	var xs: Array[Array] = [[g]]
+	var ys := xs.duplicate_deep(Resource.DEEP_DUPLICATE_NONE)
+	ys[0].append(1)
+	print(ys[0][0] == g, " ", xs[0].size() == ys[0].size())
+
+
+#> 4.5.1d: the same behind an array and in the values of a dictionary
+#> call within()
+#>   false false
+@reflect func within() -> void:
+	var g := gradient()
+	var rows: Array[Array] = [[g]]
+	var d: Dictionary[String, Gradient] = {"k": g}
+	print(rows.duplicate_deep()[0][0] == g, " ", d.duplicate_deep()["k"] == g)
