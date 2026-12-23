@@ -20,14 +20,42 @@ def opOf (row : Grammar.Row) : Option Op :=
 /-- The ranks of the table are those by which the answers come out. -/
 theorem ranks_of_table : Grammar.table.all (fun row => (opOf row).all (·.rank == row.rank)) := by decide
 
-/-- Every operator of the table but the links and `await` stands in the questions, as the first and as the second one. -/
-theorem table_asked : Grammar.table.all (fun row => (opOf row).all fun op =>
-    (beside.any (·.1 == op) || op matches .is _ | .isNot _ | .as _ | .if_) && beside.any (·.2.any (·.1.rank == op.rank) || op matches .before _)) := by decide
+/-- Whether `one` is `other`, whatever type they name. -/
+def sameSign : Op → Op → Bool
+  | .is _, .is _ | .isNot _, .isNot _ | .as _, .as _ => true
+  | one, other => one == other
+
+/-- Whether the questions tell which of the two is applied first, or both ways always give the same. -/
+def told (first second : Op) : Bool :=
+  (beside ++ besideStops).any (fun row => row.1 == first && row.2.any fun one => sameSign one.1 second) ||
+  alike.any (fun row => row.1 == first && row.2.contains second) ||
+  match first, second with
+  | .between word, .between sign => (word == "in" || word == "not in") && beforeIn.contains sign
+  | .before sign, .is _ | .before sign, .isNot _ => beforeIs.contains sign
+  | _, _ => false
+
+/-- The operators of the table that can have another one behind their operand. A type stands behind `is` and `as`, and ends there. -/
+def firsts : List Op := (Grammar.table.filterMap opOf).filterMap fun
+  | .is _ | .isNot _ | .as _ => none
+  | .if_ => some .else_
+  | one => some one
+
+/-- Each two operators of the table are asked about, but for the links and `await`, which have questions of their own. One that stands
+before its operand cannot stand behind another operand. -/
+theorem every_two_told :
+    firsts.all (fun first => (Grammar.table.filterMap opOf).all fun second => second matches .before _ || told first second) := by
+  decide +kernel
 
 /-- For each two operators for which some values tell the order, the one that binds tighter by the table, or else the first one, is
 applied first, as in Godot. -/
 theorem order_as_asked {gives : Question → String} (h : EachTwo gives) (row : Beside × Nat) (m : row ∈ beside.zipIdx) :
-    gives (.script (20000 + row.2) (whichScript (row.1.2.map fun (second, values) => lineOf (groupings row.1.1 second) values))) =
+    gives (.script (20000 + row.2) (besideScript row.1)) =
+      String.join (row.1.2.map fun (second, _) => if firstFirst row.1.1 second then "1" else "2") :=
+  h.says row m
+
+/-- And where one of the two ways stops with an error. -/
+theorem order_as_asked_stops {gives : Question → String} (h : EachTwoStops gives) (row : Beside × Nat) (m : row ∈ besideStops.zipIdx) :
+    gives (.script (20050 + row.2) (besideScript row.1)) =
       String.join (row.1.2.map fun (second, _) => if firstFirst row.1.1 second then "1" else "2") :=
   h.says row m
 

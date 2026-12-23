@@ -43,8 +43,8 @@ def minusLast (m : MinusPower) : Int := -((m.a : Int) ^ m.b)
 
 /-- `-2 ** 2` is `-4`, as `-x ** 2` is for an `x` of 2. -/
 def minus_power : Choice MinusPower Int BlankIsOperator where
-  what := "A minus is an operator, whether it touches a number or not, so -2 ** 2 is what -x ** 2 is. In Godot it is a part of the number that it touches, and -2 ** 2 is 4."
-  reopen := "projects that are taken over have a negative number before `**` and mean its power, and the rewriting to `(-2) ** 2` misses one"
+  what := "A minus is an operator, whether it touches a number or not, so -2 ** 2 is what -x ** 2 is. In Godot it is a part of the number that it touches, and -2 ** 2 is 4. A change of Godot that makes it an operator there too is under review (godot#115630)."
+  reopen := "projects that are taken over have a negative number before `**` and mean its power, and the rewriting to `(-2) ** 2` misses one. When Godot has made its change, the rewriting has to go for projects of that version"
   taken := minusLast
   other m := if m.touches then (-(m.a : Int)) ^ m.b else -((m.a : Int) ^ m.b)
   taken_meets _ _ := rfl
@@ -80,7 +80,7 @@ def nearestTo (x : Fraction) : UInt64 := Grammar.nearest x.digits x.ten
 /-- The other one rounds the digits first and the result again, which is
 the first of the steps in which Godot goes wrong (String::to_float, core/string/ustring.cpp); its powers of ten are rounded as well. -/
 def nearest_number : Choice Fraction UInt64 NearestWhereShort where
-  what := "A number with a fraction is the nearest one that a float can be. Godot reads numbers of up to 12 digits without an exponent so, and others in steps that each round. Of 5,000 random ones each, 1,344 with 17 digits and 474 with an exponent up to 30 came out next to the nearest one, and 2,684 with an exponent of 100 and more, of which 328 further off or as 0. Here one written number has one meaning, whatever steps read it."
+  what := "A number with a fraction is the nearest one that a float can be. Godot reads numbers of up to 12 digits without an exponent so, and others in steps that each round. Of 5,000 random ones each, 1,344 with 17 digits and 474 with an exponent up to 30 came out next to the nearest one, and 2,684 with an exponent of 100 and more, of which 328 further off or as 0. Zeros behind the point count as digits, so that 0.0000000000000000271 becomes 2e-17, and an exponent of more than 32 bits gives any number. Here one written number has one meaning, whatever steps read it."
   reopen := "a project that is taken over depends on what Godot makes of such a number"
   taken := nearestTo
   other x := if x.digits < 2 ^ 53 then Grammar.nearest x.digits x.ten else Grammar.nearest (to53 x.digits) x.ten
@@ -136,7 +136,7 @@ theorem lastTaker_meets : OneTakes lastTaker := by
 
 /-- 01 §1.2.3: an `else` that two could take is refused. -/
 def two_takers : Choice Takers (Option Nat) OneTakes where
-  what := "An `else` in the next line that two `if`s of one line could take is refused. It stands as far in as the outer one, and Godot gives it to the inner one (ElseTwo)."
+  what := "An `else` in the next line that two `if`s of one line could take is refused. It stands as far in as the outer one, and Godot gives it to the inner one (ElseTwo), which its developers call easy to misread (godot#115319)."
   reopen := "projects have such lines and mean the inner `if`, so that the refusal finds nothing"
   taken := onlyTaker
   other := lastTaker
