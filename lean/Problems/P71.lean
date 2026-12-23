@@ -9,11 +9,11 @@ theorem p71_ops : OpsGoal := by
   constructor
   · intro a b
     refine ⟨rfl, rfl, rfl, ?_, ?_, rfl, rfl, rfl, rfl⟩
-    · change (Check.Folding.division Ops.divInt a b).map Prod.fst = _
-      unfold Check.Folding.division
+    · change (Check.Folding.checked (Ops.divisorOk b) "IntDivByZero" (Ops.divInt a b)).map Prod.fst = _
+      unfold Check.Folding.checked
       split <;> rfl
-    · change (Check.Folding.division Ops.modInt a b).map Prod.fst = _
-      unfold Check.Folding.division
+    · change (Check.Folding.checked (Ops.divisorOk b) "IntDivByZero" (Ops.modInt a b)).map Prod.fst = _
+      unfold Check.Folding.checked
       split <;> rfl
   · intro a b
     exact ⟨rfl, rfl⟩
