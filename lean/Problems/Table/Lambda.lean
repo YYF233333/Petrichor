@@ -184,4 +184,23 @@ def gives (ps : List Param) (ss : List Stmt) : Option View :=
 #guard gives [] [ret 14 (some (fun_ 20 [] [ret 24 (some (nm 25 "loot2"))]))] = some (func [] (script 8))
 #guard [0, 1].map (fun i => takes (act_ (fun_ 10 [] [ret 14 (some (fun_ 20 [] [ret 24 (some (nm 25 "loot2"))]))])) i) = [["loot2"], ["loot2"]]
 
+/-! ## How often a body is gone through -/
+
+/-- `func(): return func(): return ... act`, so many times. -/
+def deep : Nat → Expr
+  | 0 => nm 14 "act"
+  | k + 1 => fun_ (100 + 10 * k) [] [ret (102 + 10 * k) (some (deep k))]
+
+/-- How many facts are asked for it. Whoever comes to the innermost `act` looks for its member. -/
+unsafe def asked (e : Expr) : IO Nat := do
+  let n ← IO.mkRef 0
+  let v : Front.DeclView := { Function.view with fact := fun f => unsafeBaseIO (do n.modify (· + 1); return Function.view.fact f) }
+  let s := (body .void (act_ e) (context (act_ e))).run v (params (inputs.map fun _ => none) {})
+  if s.reports.isEmpty then n.get else throw (.userError "an error")
+
+-- One fact more for each lambda. With two rounds in each it would be twice as many.
+#eval show IO Unit from unsafe do
+  let (few, many) := (← asked (deep 4), ← asked (deep 16))
+  unless many ≤ 2 * few do throw (.userError s!"{few} facts for 4 lambdas in each other, and {many} for 16")
+
 end Problems.Table.Lambda

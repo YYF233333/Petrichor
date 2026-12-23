@@ -15,9 +15,10 @@ assign them. Its code goes to a writer of its own. Behind it, the state is what 
 What it captures, the body tells once it is checked: the names in it are gone through in the
 order of the source, and the first mention of each counts.
 
-Where nothing says what it gives, its `return`s do (§3.2.2). Then the body is checked twice, the
-first time to find that out, without a report and without code. So a lambda in the `return` of
-such a lambda is checked four times.
+Where nothing says what it gives, its `return`s do (§3.2.2). Then the body is gone through twice, the
+first time to find that out, without a report and without code. A lambda in it is only looked at
+too in the first round, and not again before the second. So each body is gone through twice at
+most, however deep it stands in others.
 -/
 
 namespace Check
@@ -421,18 +422,24 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
         | some (_, _, r) => if Infer.settled r.ty then return some r
         | none => pure ()
         return if returns.isEmpty then some .void else none
+    -- Its `return`s could decide, which the syntax tells. Then they are looked at, once.
+    let looked := ret.isNone && !returns.isEmpty
     let glanced : Cx := { inner with self := none, inside := { inner.inside with gives := none } }
+    let checked : Cx := { inner with inside := { inner.inside with seen := looked } }
+    let type : Judge St ((_ : View) × Ty) := do
+      let ts ← params.mapM fun | .mk k .. => signed k.id
+      let r ← signed fn
+      return ⟨.mkFunc false ts [] none r, r.ty⟩
     let declared (p : Syntax.Param) : Step := match p with
       | .mk k _ x _ _ _ _ =>
         (match x with | some x => inner.fresh k.id x.name | none => .stay) ≫ .inputs c.N [{ name := x.map (·.name), node := fn, type := signed k.id }]
     .each (params.zipIdx.map sign)
-      ≫ (if ret.isSome || returns.isEmpty then .stay else .glance fn (.each (params.map declared) ≫ body glanced))
+      ≫ (if !looked || c.inside.seen then .stay else .glance fn (.each (params.map declared) ≫ body glanced))
       ≫ .want fn (do match ← said with | some t => return some t | none => some <$> returned c n returns)
-      ≫ c.lambda n fn params.length ms (do
-        let ts ← params.mapM fun | .mk k .. => signed k.id
-        let r ← signed fn
-        return ⟨.mkFunc false ts [] none r, r.ty⟩)
-        (.each (params.map declared) ≫ .alone (c.loc n) (body inner ≫ inner.ends (c.at_ n)
+      -- Who only looks at the function around this one, wants no more than the type.
+      ≫ if c.inside.gives.isNone then .leaf n (α := fun _ => Ty) type fun _ _ _ => pure none else
+        c.lambda n fn params.length ms type
+        (.each (params.map declared) ≫ .alone (c.loc n) (body checked ≫ inner.ends (c.at_ n)
           ≫ { run := fun _ s => s.ends ⟨fn, .out⟩ (.ret []), keeps := fun _ l => l.ends _ _ _ }))
 
 end Check

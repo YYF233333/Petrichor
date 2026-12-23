@@ -25,6 +25,9 @@ structure Inside where
   /-- What it gives. None where that is looked for in its `return`s (§3.2.2): then each leaves its
   value as it is, and a mark at its own node if it is reached. -/
   gives : Option (Judge St View) := some (pure .void)
+  /-- The function has been gone through once with `gives := none`, right before this. So what the
+  `return`s of each lambda in it leave, stands at their nodes. -/
+  seen  : Bool := false
   /-- The block, in which each name stands once (§2.3.2). -/
   block : UInt32 := 0
   /-- The nearest loop in the function. -/
