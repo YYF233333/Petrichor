@@ -152,8 +152,9 @@ def runCases : List RunCase := [
     expect := "swap member.script.Counter.count[obj1@1]:0<-Empty => ok() gives []" },
   { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, ref 1 1]
     store := counterRt
-    script := [replyC 0 [obj 2], replyC 0 [.ticket 5], .resume .unit (counterStore (counterRt ++ [((countSlot, [ref 1 1]), .int 1)]))]
-    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[#0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty; await ticket5; load rt.task_plan[#0]=Empty; load rt.binding_live.script.Counter[obj1@1]=Full(true); load member.script.Counter.count[obj1@1]=Full(1); swap member.script.Counter.count[obj1@1]:3<-Full(1); load member.script.Counter.count[obj1@1]=Full(3); load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty => ok() gives []" },
+    script := [replyC 0 [obj 2], replyC 0 [.ticket 5], .resume .unit (counterStore (counterRt ++ [((countSlot, [ref 1 1]), .int 1)])),
+      replyC 0 [] (counterRt ++ [((countSlot, [ref 1 1]), .int 1)])]
+    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[#0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty; await ticket5; load rt.task_plan[#0]=Empty; value.drop[Object](obj2); load rt.binding_live.script.Counter[obj1@1]=Full(true); load member.script.Counter.count[obj1@1]=Full(1); swap member.script.Counter.count[obj1@1]:3<-Full(1); load member.script.Counter.count[obj1@1]=Full(3); load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty => ok() gives []" },
   { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, ref 1 1]
     store := counterRt, script := [replyC 0 [obj 2], replyC 0 [.ticket 5], .stop (.reason 4) {}]
     expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[#0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty; await ticket5 => stop(reason4) gives []" },
@@ -185,12 +186,12 @@ def runCases : List RunCase := [
     expect := "swap member.script.Counter.count[obj1@2]:0<-Full(5) => ok() gives []" },
   { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, ref 1 1]
     store := reattached
-    script := [replyC 0 [obj 2] reattached, replyC 0 [.ticket 5] reattached, .resume .unit (counterStore reattached), reply 0 [.fault 6]]
-    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[#0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty; await ticket5; load rt.task_plan[#0]=Empty; load rt.binding_live.script.Counter[obj1@1]=Full(false); rt.fail.BindingTerminated(site) => fault(fault6) gives []" },
+    script := [replyC 0 [obj 2] reattached, replyC 0 [.ticket 5] reattached, .resume .unit (counterStore reattached), replyC 0 [] reattached, reply 0 [.fault 6]]
+    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[#0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty; await ticket5; load rt.task_plan[#0]=Empty; value.drop[Object](obj2); load rt.binding_live.script.Counter[obj1@1]=Full(false); rt.fail.BindingTerminated(site) => fault(fault6) gives []" },
   { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, ref 1 2]
     store := reattached
-    script := [replyC 0 [obj 2] reattached, replyC 0 [.ticket 5] reattached, .resume .unit (counterStore reattached)]
-    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[#0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty; await ticket5; load rt.task_plan[#0]=Empty; load rt.binding_live.script.Counter[obj1@2]=Full(true); load member.script.Counter.count[obj1@2]=Full(5); swap member.script.Counter.count[obj1@2]:7<-Full(5); load member.script.Counter.count[obj1@2]=Full(7); load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty => ok() gives []" },
+    script := [replyC 0 [obj 2] reattached, replyC 0 [.ticket 5] reattached, .resume .unit (counterStore reattached), replyC 0 [] reattached]
+    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[#0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty; await ticket5; load rt.task_plan[#0]=Empty; value.drop[Object](obj2); load rt.binding_live.script.Counter[obj1@2]=Full(true); load member.script.Counter.count[obj1@2]=Full(5); swap member.script.Counter.count[obj1@2]:7<-Full(5); load member.script.Counter.count[obj1@2]=Full(7); load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty; load rt.task_plan[#0]=Empty => ok() gives []" },
   -- A view to a script class keeps the binding; one to an engine class keeps the object alone.
   { file := "view-binding.e", entry := "views", args := [ref 1 2]
     expect := " => ok(obj1@2, obj1) gives []" },
@@ -438,6 +439,14 @@ def runCases : List RunCase := [
   { file := "listed.e", entry := "clamped", args := [.int 50], expect := " => ok(0) gives []" },
   -- The description of a type, as an operand.
   { file := "types.e", entry := "make", args := [], script := [reply 0 [item 1]], expect := "object.new[Item](type Item) => ok(ref1) gives [ref1]" },
+  -- Two names of one container's type: the value goes on as it is, or lent.
+  { file := "boxes.e", entry := "lent", args := [.handle 1], script := [reply 0 [.int 3]], expect := "sum(#1) => ok(3) gives []" },
+  { file := "boxes.e", entry := "held", args := [.handle 1], script := [reply 0 [.int 3], reply 0 []], expect := "sum(#1); drop[Array](#1) => ok(3) gives []" },
+  { file := "boxes.e", entry := "turned", args := [.handle 1], script := [reply 0 [.handle 2], reply 0 []], expect := "copy[Array](#1); drop[Array](#1) => ok(#2) gives [#2]" },
+  { file := "boxes.e", entry := "itself", args := [.int 4, .handle 1], script := [reply 0 [.int 3], reply 0 []], expect := "sum(#1); drop[Array](#1) => ok(7) gives []" },
+  { file := "boxes.e", entry := "up", args := [obj 3, item 1], script := [reply 0 [.int 3], reply 0 []], expect := "below(obj3, ref1); drop[Resource](ref1) => ok(3) gives []" },
+  { file := "boxes.e", entry := "table", args := [.handle 1], expect := " => ok(#1) gives [#1]" },
+  { file := "boxes.e", entry := "maybe", args := [.arm "Some" (.product [item 1])], expect := " => ok(Some(ref1)) gives [ref1]" },
   { file := "types.e", entry := "size", args := [], script := [reply 0 [.int 3]], expect := "text.of[Array[Item]](type Array[Item]) => ok(3) gives []" },
   -- A `match` with guards and patterns, over an enum with payloads.
   { file := "match.e", entry := "script.A.func.worth", args := [.ctx .sync 0, .arm "Idle" .unit], script := [reply 0 []], expect := "value.drop[script.A.Order](Idle) => ok(0) gives []" },
@@ -581,6 +590,7 @@ def rejectCases : List (String × String) := [
   ("reject/shadow.e", "k shadows a variable in scope"),
   ("reject/take.e", "o is not defined here"),
   ("reject/view.e", "view: the value's type is not below it, or carries a holding that would be lost"),
+  ("reject/view-items.e", "view: the value's type is not below it, or carries a holding that would be lost"),
   ("reject/view-drops.e", "view: the value's type is not below it, or carries a holding that would be lost"),
   ("reject/unowned-taken.e", "eat takes the holding that another argument rests on"),
   ("reject/unowned-late.e", "an operand is used after its holding moved or its loan ended"),
@@ -618,8 +628,8 @@ def rejects (file msg : String) : IO Bool := do
 private def missingReason : EProgram :=
   let c : Contract := {
     name := "f", typeParams := #[], inputs := #[1], outputs := #[],
-    ctxs := [.run], final := true, delta := none, thread := none, version := none,
-    exits := #[{ kind := .ok }, { kind := .stop }], effects := #[] }
+    ctxs := [.run], final := true, delta := none, version := none,
+    exits := #[{ kind := .ok }, { kind := .stop }] }
   let e : EEntry := {
     name := "f", params := [(0, 1)], outputs := [],
     body := .seq (.await (.atom (.var 0)) .none) (.ret []), vars := #["t"], labels := #[] }
@@ -629,8 +639,8 @@ private def missingReason : EProgram :=
 private def missingFault : EProgram :=
   let g : Contract := {
     name := "g", typeParams := #[], inputs := #[], outputs := #[],
-    ctxs := [.sync], delta := none, thread := none, version := none,
-    exits := #[{ kind := .ok }, { kind := .fault }], effects := #[] }
+    ctxs := [.sync], delta := none, version := none,
+    exits := #[{ kind := .ok }, { kind := .fault }] }
   let eg : EEntry := { name := "g", params := [], outputs := [], body := .ret [], vars := #[], labels := #[] }
   let ef := { eg with name := "f", body := .seq (.op (.direct 0) [] .none) (.ret []) }
   { sigma := { types := #[], typeDecls := #[], storages := #[], requests := #[],
@@ -642,8 +652,8 @@ private def missingHold : EProgram :=
     releases := true, replies := #[{ tag := "ok", payload := #[], kind := .normal }] }
   let c : Contract := {
     name := "f", typeParams := #[], inputs := #[], outputs := #[],
-    ctxs := [.sync], delta := none, thread := none, version := none,
-    exits := #[{ kind := .ok }], effects := #[] }
+    ctxs := [.sync], delta := none, version := none,
+    exits := #[{ kind := .ok }] }
   let e : EEntry := {
     name := "f", params := [], outputs := [],
     body := .join [(0, [(0, 0, .none)], .ret [])] (.ret []), vars := #["y"], labels := #["j"] }
@@ -653,8 +663,8 @@ private def missingHold : EProgram :=
 private def badVars : EProgram :=
   let c : Contract := {
     name := "f", typeParams := #[], inputs := #[0], outputs := #[],
-    ctxs := [.sync], delta := none, thread := none, version := none,
-    exits := #[{ kind := .ok }], effects := #[] }
+    ctxs := [.sync], delta := none, version := none,
+    exits := #[{ kind := .ok }] }
   let e : EEntry := {
     name := "f", params := [(0, 0)], outputs := [],
     body := .ret [], vars := #[], labels := #[] }
@@ -664,8 +674,8 @@ private def badVars : EProgram :=
 private def scalingChain (n : Nat) : EProgram := Id.run do
   let c : Contract := {
     name := "chain", typeParams := #[], inputs := #[0], outputs := #[0],
-    ctxs := [.sync], delta := none, thread := none, version := none,
-    exits := #[{ kind := .ok }], effects := #[] }
+    ctxs := [.sync], delta := none, version := none,
+    exits := #[{ kind := .ok }] }
   let mut body : Expr := .ret [.atom (.var (UInt32.ofNat n))]
   for k in [0:n] do
     let i := n - 1 - k
@@ -876,9 +886,8 @@ def pending (path : System.FilePath) : IO Bool := do
   match checkE p with
   | .ok () => report false path "accepted, though it belongs to pending/"
   | .error e =>
-    let known := ["subset/pending", "load array.size: Σ③ names no error for an Empty slot",
-      -- `inRange` is no check that Lean knows.
-      "sigma/pre in array.at:"]
+    let known := ["subset/pending", "subset/storage", "no release request for a holding",
+      "a call through a slot or of another unit's entry has no lowering yet", "a call at type arguments has no lowering yet"]
     report (known.any fun k => e.startsWith k) path s!"refused: {e}"
 
 private def checkAdmission (c : AdmissionCase) : IO Bool := do

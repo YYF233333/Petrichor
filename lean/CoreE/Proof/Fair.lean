@@ -88,6 +88,45 @@ theorem Fair.make {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Bl
   obtain ⟨hfit, hparts, hl, -⟩ := making_ok hm hv
   exact ⟨hv, fun u hu => G.sigma.parts.plain (hparts u hu) hl, G.sigma.parts, tokens_of_free G.sigma.parts hfit hl⟩
 
+/-- A `view` in a fair run of a value whose type carries no holding: it has nothing
+to release. -/
+theorem Fair.view {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Block} {x z : VarId} {ty : TyId}
+    {op : OpRef} {T : VarId → TyId} {ke : Entry} {rt : Ref} {v : Value}
+    (F : Fair k h (⟨[fr], store, .run⟩, tr)) (hblk : fr.blk k = blk) (hpc : fr.pc < blk.stmts.size)
+    (hst : blk.stmts[fr.pc] = .pure x ty op #[.var z]) (hnr : k.rowAt op.ref = none) (hno : op.args[0]? = none)
+    (hn : op.name = "view") (hk : k.kindOf ty = .cls rt) (he : k.entry fr.entry = ke) (types : TypesOk ke T)
+    (hv : fr.env.get z = some v) (ho : k.owns (T z) = false) : v.tokens = [] := by
+  obtain ⟨ec, hi⟩ := F.inv
+  simp only [CoreK.Inv, StackOk] at hi
+  obtain ⟨-, ⟨hfe, hb, -, S, hcheck, hrel⟩, -⟩ := hi
+  subst hblk
+  obtain ⟨S', hchk, -⟩ := checkFrom_stmt hcheck hpc
+  have G := good F.checked hfe
+  have hcx := ctxOf_p k fr.entry
+  have hm : k.making ty "view" 1 = none := by simp [Program.making, hk]
+  rw [hst] at hchk
+  simp only [checkStmt, Except.bind_unit_ok, req_ok, hnr, hno, hcx, hn, List.size_toArray, List.length_singleton, hm,
+    Ctx.kind, hk, Bool.and_eq_true] at hchk
+  obtain ⟨-, -, ⟨-, harg⟩, -⟩ := hchk
+  simp at harg
+  obtain ⟨⟨scope, sub⟩, -⟩ := harg
+  obtain ⟨w, hw, hwt⟩ := hrel.env z scope
+  obtain rfl := Option.some.inj (hw.symm.trans hv)
+  have cls := (sub_cls sub).1
+  have site := types z
+  have hty : (ctxOf k fr.entry).varTy z = T z := by
+    have e : (ctxOf k fr.entry).varTy z = varTyAt ke (siteOf (defSites ke) z) := by subst he; rfl
+    rw [e] at cls ⊢
+    cases hs : siteOf (defSites ke) z with
+    | param b i => rw [hs] at site; exact site
+    | stmt b i => rw [hs] at site; exact site
+    | none | arm _ _ _ =>
+      rw [hs, show varTyAt ke _ = noRef from rfl, kindOf_noRef G.sigma.types] at cls
+      cases cls
+  rw [hty] at hwt cls
+  refine tokens_of_free G.sigma.parts hwt ?_ ho
+  cases e : k.kindOf (T z) <;> rw [e] at cls <;> first | exact lent_cls e | cases cls
+
 /-- A `case` in a fair run: the value has a tag, there is an arm for it that
 binds as many names as the payload has values. What the value has to release is
 what they have, unless it is a context, whose `run` arm lends the running task:

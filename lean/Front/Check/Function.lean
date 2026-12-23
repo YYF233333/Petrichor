@@ -180,6 +180,7 @@ theorem St.Le.back {s t s' t' : St} (k : St.Le s' t') (l : St.Le s t) :
     | got n => exact k.at_ (.got n) x e
     | worth n => exact k.at_ (.worth n) x e
     | trace n => exact k.at_ (.trace n) x e
+    | path n => exact k.at_ (.path n) x e
     | goal n => exact k.at_ (.goal n) x e
     | thing n => exact k.at_ (.thing n) x e
     | callee n => exact k.at_ (.callee n) x e
@@ -254,8 +255,8 @@ def captures (v : Front.DeclView) (s : St) (all : List Outside) (ms : List Menti
       | .ok (.local y) => add (some ⟨y, []⟩)
       | .ok t => if ofSelf v t then add none else got
       | .error _ => got
-    | .member n => match (s.slot n).trace with
-      | .ok { path := some p, .. } => if p.fields.isEmpty then got else add (some p)
+    | .member n => match (s.slot n).path with
+      | .ok (some p) => if p.fields.isEmpty then got else add (some p)
       | _ => got
     | .lambda _ => got).reverse
 
@@ -335,13 +336,16 @@ def signed (n : UInt32) : Judge St View := do
   | some t => return t
   | none => .stop (.syntax n)
 
+/-- Where the value of the node `n`, a `t`, comes from. -/
+def originAt (n : UInt32) (t : View) : Judge St Types.Origin := do if asksOrigin t then return (← look (.trace n)).origin else return {}
+
 /-- What the reached ones of these `return`s have in common. -/
 def returned (c : Cx) (n : UInt32) (rs : List (UInt32 × Syntax.Expr)) : Judge St View := do
   let mut ss := []
   for (r, e) in rs do
     if (← look (.goal r)).isSome then
       let s ← match ← look (.got e.id) with
-        | .val t => pure (.val e.id t (← look (.trace e.id)).origin)
+        | .val t => pure (.val e.id t (← originAt e.id t))
         | .waits s => pure s
         | .no r => .stop r
       ss := ss ++ [s]

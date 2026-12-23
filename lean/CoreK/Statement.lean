@@ -6,7 +6,7 @@ a frame holds when it reaches an `end`.
 What it does not state. The semantics goes on where one of these happens, so the
 theorem would not show a mistake that `check` made there:
 - An `Unowned` is used after its object has gone, also one viewed from a value
-  that the frame held and has released.
+  that the frame held and has released. The preconditions of Σ's rows guard that.
 - An argument, a stored value or a result is of another type than Σ says. The
   invariant of the proof has the types of all variables (`EnvOk`).
 - A `park` or an `end stop` runs in `sync(i)`, or a `park` outside a task. A `call`
@@ -16,9 +16,8 @@ theorem would not show a mistake that `check` made there:
 - A value of a type that contains itself is never released. Nothing in the value
   is counted, though an executor keeps it in memory of its own.
 
-Two rules of §8.2.3 `check` does not look at either: the order in which holdings
-are released, which the front end writes and theorem 2 keeps, and the check for a
-stop after each step.
+CoreK/Check.lean lists who keeps each clause of §8.2.3, those that no rule looks at
+too.
 -/
 import CoreK.Semantics
 
@@ -32,7 +31,12 @@ def Value.inCtx (x : ExecCtx) : Value → Bool
 /-- The call `eid(vs)` from outside meets the entry contract λ: the arguments
 have its input types, the run is in a context λ accepts and every `Ctx`
 argument is that context, and every slot holds a value of its content type.
-The frame starts with the holdings λ takes. -/
+The frame starts with the holdings λ takes.
+
+What λ only borrows (`&A`) the caller keeps until the entry returns: in the
+semantics that loan never ends (`Frame.lent`). A `call` does so by `inv2/moved`.
+For an entry that the engine calls it is the adapter, which owns the arguments
+until it has the result. A task borrows no input (`sigma/borrow`). -/
 def Ready (p : Program) (eid : Nat) (vs : List Value) (store : Store) : Prop :=
   eid < p.entries.size ∧
   (∃ c, p.contractOf (p.entry eid).name = some c ∧ p.hasTys vs c.inputs.toList = true ∧

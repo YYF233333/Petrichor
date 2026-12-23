@@ -36,6 +36,13 @@ Three stops:
 2. Where a rule would search, backtrack or infer, stop and let the checker hand over more.
 3. When what is new in the verifier passes 3,000 lines, stop and report to the lead. The relations in `lean/Types` have about 2,360 for comparison.
 
+**Tried from both sides.** That a verifier accepts right trees says nothing by itself: one that ignores the source accepts them too. So its share of accepted programs decides nothing. Two trials do:
+
+- The source stays and the tree changes: one type, operation, conversion or name at a time.
+- The tree stays and only the source changes: each field of each node by itself, declarations and written types included. The nodes keep their numbers, since a shifted number is refused for the wrong reason. A refusal counts where it stands at the node that changed.
+
+Report both by the kind of change. A change that is accepted is a hole, or it stands on a list with the clause that makes it mean the same, as with parentheses. Whoever writes the trials does not write the verifier.
+
 A table is data. A missing line makes a wrong choice look like the best one, which no rule can notice. Compare the finite set with the engine, each function with each type, and list with its sentence what the spec has otherwise on purpose.
 
 ## When the spec changes
@@ -44,7 +51,7 @@ The spec alone says what the language is. A statement follows it.
 
 - **Tied both ways.** Each definition of a statement names its clause and the fingerprint of the text that it was written from. A clause whose text has changed fails the build until its definitions are confirmed. A clause without a definition stands in a list with the reason. A definition without a clause does not exist.
 - **A change of meaning brings a case that tells the old from the new.** The author of the cases works it out from the new text, not whoever changes the statement. It fails on the old statement. A change of wording leaves the result of every case as it was.
-- **One rule at a time.** For each rule that `tests/cases/index.py` reports as changed, the commit says which cases were worked out anew, or that only the wording changed. Never take all of them without that, also while `--accept` still allows it.
+- **One rule at a time.** `tests/cases/index.py` names the cases of each rule that reads differently. `--accept RULE WHY` takes one rule: WHY says which cases were worked out anew, or that only the wording changed, and stands behind the rule in rules.txt. The commit says the same.
 - **What is behind is listed.** Clauses that the spec has and a statement does not follow yet are printed with every run. The list is empty before a release.
 
 ## What this does not find

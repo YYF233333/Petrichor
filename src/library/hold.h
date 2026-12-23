@@ -27,6 +27,12 @@ inline bool copy_value(const Type &p_type, const Slot *p_from, Slot *r_to) {
 	return true;
 }
 
+// Whether the ObjectID is that of a RefCounted object, which the engine marks
+// there (core/object/object_id.h:45; 6b1d992).
+constexpr bool is_counted(uint64_t p_id) {
+	return p_id >> 63;
+}
+
 // One more hold on the object, if it is RefCounted.
 bool hold_object(uint64_t p_id);
 void release_object(uint64_t p_id);

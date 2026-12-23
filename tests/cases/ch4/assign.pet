@@ -71,6 +71,22 @@ func store(x: int?) -> int?:
 	rows()[0][0] = 1 / zero
 
 
+#> 3.5.5.1 4.3.2.1: what stands in brackets is written in its place
+#> call in_brackets()
+#>   (3.0, 2.0)
+#>   (5.0, 2.0)
+#>   [7, 2]
+@reflect func in_brackets() -> void:
+	var v := Vector2(1, 2)
+	(v).x = 3
+	print(v)
+	(v.x) = 5
+	print(v)
+	var xs := [1, 2]
+	(xs)[0] += 6
+	print(xs)
+
+
 #> 4.3.2.1 4.5.1a: the index is checked after the right side, which emptied the array
 #> call right_empties()
 #>   ! IndexOutOfRange at `list[0]`
@@ -273,3 +289,95 @@ class Unit:
 	unit.list = units
 	units[say("index", 0)].at.x += 3
 	print(unit.at, " ", len(units))
+
+
+#> 4.3.2.2d 4.5.1a: a place before the first item is none, and is not counted from the end again
+#> call place_before_all(-2)
+#>   [11, 20]
+#> call place_before_all(-3)
+#>   ! IndexOutOfRange at `two[i]`
+#> call place_written(-3)
+#>   ! IndexOutOfRange at `few[i]`
+#> call part_before_all(-3)
+#>   ! IndexOutOfRange at `spots[i]`
+#> call packed_before_all(-3)
+#>   ! IndexOutOfRange at `packed[i]`
+#> call key_twice()
+#>   {"a": 3}
+@reflect func place_before_all(i: int) -> void:
+	var two: Array[int] = [10, 20]
+	two[i] += 1
+	print(two)
+
+@reflect func place_written(i: int) -> void:
+	var few: Array[int] = [10, 20]
+	few[i] = 1
+	print(few)
+
+@reflect func part_before_all(i: int) -> void:
+	var spots: Array[Vector2i] = [Vector2i(1, 2), Vector2i(3, 4)]
+	spots[i].x += 1
+	print(spots)
+
+@reflect func packed_before_all(i: int) -> void:
+	var packed := PackedInt32Array([10, 20])
+	packed[i] += 1
+	print(packed)
+
+@reflect func key_twice() -> void:
+	var by_name: Dictionary[String, int] = {"a": 1}
+	by_name["a"] += 2
+	print(by_name)
+
+
+#> 4.3.2.2d 4.3.2.1: the place is counted once the right side has made the array longer
+#> call place_after_right()
+#>   [10, 20, 35]
+@reflect func place_after_right() -> void:
+	var longer: Array[int] = [10, 20]
+	longer[-1] += grown(longer)
+	print(longer)
+
+func grown(xs: Array[int]) -> int:
+	xs.append(30)
+	return 5
+
+
+class Counted:
+	static var total: int = 1
+
+	static func _static_init() -> void:
+		print("class")
+
+	func _init() -> void:
+		print("object")
+
+func counted() -> Counted:
+	print("made")
+	return Counted.new()
+
+
+#> 2.3.5d 5.2.1a2: a static variable behind a value is read and written, and the value is worked out once
+#> call static_behind_value()
+#>   class
+#>   object
+#>   7
+#>   made
+#>   object
+#>   9
+#>   object
+#>   9
+#> call static_behind_name()
+#>   object
+#>   4
+@reflect func static_behind_value() -> void:
+	Counted.new().total = 7
+	print(Counted.total)
+	counted().total += 2
+	print(Counted.total)
+	print(Counted.new().total)
+
+@reflect func static_behind_name() -> void:
+	var one := Counted.new()
+	one.total = 4
+	print(Counted.total)

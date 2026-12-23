@@ -1006,6 +1006,63 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         · rw [hn] at hnm
           simp [execStmt, hnr, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
         · rw [hty]; exact fits_view_unowned hk ha hc hr (G.sigma.unowned _ _ hk) hva
+    · -- A view of what is lent, as the same type under another name.
+      rename_i u hk hn
+      simp only [Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq, Except.pure_ok_iff] at hchk
+      obtain ⟨⟨⟨h1, hbor⟩, harg⟩, ⟨-, hfr⟩, rfl⟩ := hchk
+      have hk : p.kindOf ty = .ref u := by simpa [Ctx.kind, hcx] using hk
+      obtain ⟨arg, rfl⟩ := Array.size_eq_one_iff.mp h1
+      cases arg with
+      | lit _ => simp at harg
+      | var z =>
+        simp only [Array.getElem?_singleton, Option.getD_some, ite_true, Bool.and_eq_true, Ctx.kind, hcx] at harg
+        obtain ⟨v, hv, hvt⟩ := hrel.env z harg.1
+        obtain ⟨_, e, hd⟩ := isBorrow_ref (p := p) (t := ty) (by simpa [hcx] using hbor)
+        obtain rfl := Kind.ref.inj (hk.symm.trans e)
+        obtain ⟨a, hsame, hva, hzu⟩ : ∃ a, p.sameLent a u = true ∧ p.Fits v a ∧
+            ∀ c, p.kindOf ((ctxOf p fr.entry).varTy z) ≠ .unowned c := by
+          have hs := harg.2
+          split at hs
+          · rename_i w hw
+            exact ⟨w, hs, fits_of_ref (.inl hw) hvt, fun c hc => by rw [hw] at hc; cases hc⟩
+          · refine ⟨_, hs, hvt, fun c hc => ?_⟩
+            rcases (Bool.or_eq_true _ _).mp hs with hs | hs
+            · have := (same_simple hs).1
+              simp [Program.simple, hc] at this
+            · have := (sub_cls (Bool.and_eq_true_iff.mp hs).1).1
+              rw [hc] at this; cases this
+        refine ⟨{ fr with env := Env.bind fr.env [x] [p.viewVal ty v] }, st.store, ?_, rfl, rfl, rfl,
+          rel_define_preserving G hrel hsite ?_ (by rw [viewVal_inCtx]; exact hrel.context z v hv) (.inl rfl)
+            (valAt_of_not hsi (by simp)) (List.Subset.refl _) (fun _ => List.Subset.refl _)
+            (hrel.derived G hsite hsi rfl harg.1 hv (by rw [viewVal_tokens]; exact List.Subset.refl _) (by simpa using hfr)
+              (hstat z rfl) (by rw [hty, hk]; simp) (by rw [hty, hk]; simp) (fun _ => hzu) rfl), hstore⟩
+        · rw [hn] at hnm
+          simp [execStmt, hnr, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
+        · rw [hty]; exact fits_lent G.sigma hk hd hsame hva
+    · -- A view as the same type under another name: the holding moves.
+      rename_i hn _ _ _
+      simp only [Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq] at hchk
+      obtain ⟨⟨h1, harg⟩, -, hchk⟩ := hchk
+      obtain ⟨arg, rfl⟩ := Array.size_eq_one_iff.mp h1
+      cases arg with
+      | lit _ => simp at harg
+      | var z =>
+        simp only [Array.getElem?_singleton, Option.getD_some, ite_true, Bool.and_eq_true, hcx] at harg hchk
+        obtain ⟨v, hv, hvt⟩ := hrel.env z harg.1
+        have hs := (same_simple harg.2).2
+        have hvw : p.viewVal ty v = v := viewVal_same (by rw [simple_deref hs]; exact harg.2)
+        refine ⟨{ fr with env := Env.bind fr.env [x] [p.viewVal ty v] }, st.store, ?_, rfl, rfl, rfl,
+          rel_define_preserving G hrel hsite ?_ (by rw [hvw]; exact hrel.context z v hv)
+            (.inr <| .inl ⟨z, (Except.pure_ok_iff.mp hchk).symm, by simp [hv, hvw]⟩)
+            (valAt_of_not hsi (by simp)) (List.Subset.refl _) (fun _ => List.Subset.refl _)
+            (.plain (by rw [hty]; exact simple_lent hs) (fun _ h => by
+              rw [ctxOf_p, hty] at h; simp [Program.simple, h] at hs)), hstore⟩
+        · rw [hn] at hnm
+          cases kt : p.kindOf ty <;>
+            first
+            | (simp [Program.simple, kt] at hs; done)
+            | simp [execStmt, hnr, evalAtoms, evalAtom, hv, kt, hn, hnt, show p.making ty _ 1 = none from hnm]
+        · rw [hvw, hty]; exact fits_same harg.2 hvt
     · -- `borrow` or a primitive.
       rename_i hnf hne hnv hnu
       split at hchk
@@ -1018,22 +1075,28 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         cases arg with
         | lit _ => simp at harg
         | var z =>
-          simp only [Array.getElem?_singleton, Option.getD_some, Bool.and_eq_true, beq_iff_eq, ite_true] at harg
-          have hk : p.kindOf ty = .ref ((ctxOf p fr.entry).varTy z) := by simpa [Ctx.kind, hcx] using harg.2
-          obtain ⟨_, e, hd⟩ := isBorrow_ref (p := p) (t := ty) (by simpa [Program.subsetTy, hcx, hk] using hsub)
-          obtain rfl := Kind.ref.inj (hk.symm.trans e)
+          simp only [Array.getElem?_singleton, Option.getD_some, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, ite_true,
+            Ctx.kind, hcx] at harg
           obtain ⟨v, hv, hvt⟩ := hrel.env z harg.1
+          -- A borrow of a borrow is the borrow.
+          obtain ⟨u, hk, hfit, hzu⟩ : ∃ u, p.kindOf ty = .ref u ∧ p.Fits v ty ∧
+              ∀ c, p.kindOf ((ctxOf p fr.entry).varTy z) ≠ .unowned c := by
+            rcases harg.2 with hk | ⟨hb, rfl⟩
+            · have hb : p.isBorrow ty = true := by simpa [Program.subsetTy, hcx, hk] using hsub
+              obtain ⟨_, e, hd⟩ := isBorrow_ref hb
+              obtain rfl := Kind.ref.inj (hk.symm.trans e)
+              exact ⟨_, hk, by rwa [Program.Fits, hasTy_ref (.inl hk) hd], fun c hc => by
+                simp [Program.isBorrow, hk, hc] at hb⟩
+            · obtain ⟨u, e, -⟩ := isBorrow_ref hb
+              exact ⟨u, e, hvt, fun c hc => by rw [e] at hc; cases hc⟩
           refine ⟨{ fr with env := Env.bind fr.env [x] [v] }, st.store, ?_, rfl, rfl, rfl,
             rel_define_preserving G hrel hsite ?_ (hrel.context z v hv) (.inl rfl) (valAt_of_not hsi (by simp))
               (List.Subset.refl _) (fun _ => List.Subset.refl _)
               (hrel.derived G hsite hsi rfl harg.1 hv (List.Subset.refl _) (by simpa using hfr) (hstat z rfl)
-                (by rw [hty, hk]; simp) (by rw [hty, hk]; simp) (fun _ c hc => ?_) rfl), hstore⟩
-          rotate_right
-          · have : p.isBorrow ty = true := by simpa [Program.subsetTy, hcx, hk] using hsub
-            simp [Program.isBorrow, hk, hc] at this
+                (by rw [hty, hk]; simp) (by rw [hty, hk]; simp) (fun _ => hzu) rfl), hstore⟩
           · rw [hn] at hnm
             simp [execStmt, hnr, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
-          · rwa [hty, Program.Fits, hasTy_ref (.inl hk) hd]
+          · rw [hty]; exact hfit
       cases hpr : Prim.all[op.ref.toNat]? with
       | none => simp [hpr] at hchk
       | some pr =>
@@ -1068,11 +1131,12 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
               (fun _ h => by rcases pr.sig_res with hr | hr <;> rw [ctxOf_p, hty, hk, hr] at h <;> cases h)), hstore⟩
         · have hnb : op.name ≠ "borrow" := fun e =>
             ‹¬(op.name == "borrow") = true› (beq_iff_eq.mpr e)
+          have hnw : op.name ≠ "view" := ‹op.name = "view" → False›
           have hnm' : p.making ty op.name vs.length = none := by
             rw [(evalAtoms_spec hvs).1, Array.length_toList]; exact hnm
           rcases pr.sig_res with hr | hr <;>
           · rw [hr] at hk
-            simp [execStmt, hnr, hnt, hnm', hvs, hk, hpr, hv, hholds, hnb]
+            simp [execStmt, hnr, hnt, hnm', hvs, hk, hpr, hv, hholds, hnb, hnw]
         · rw [hty]; exact fits_plain hk hvk (by cases pr <;> rfl) (by cases pr <;> rfl)
   | check x ty f =>
     simp only [Stmt.dst, Stmt.ty] at hsite hty

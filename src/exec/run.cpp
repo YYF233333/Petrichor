@@ -1,4 +1,5 @@
 #include "exec/code.h"
+#include "exec/function.h"
 #include "ops/prims.gen.h"
 
 #include <algorithm>
@@ -115,6 +116,7 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		&&L_READ,
 		&&L_SWAP,
 		&&L_CALL,
+		&&L_CALLV,
 		&&L_ASK,
 		&&L_PARK,
 		&&L_END_OK,
@@ -254,6 +256,28 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		pc = code + f->image->entries[f->entry].start;
 		NEXT();
 	}
+	OP(CALLV) {
+		// The Ctx, what the function has bound, then the other arguments, each to
+		// its parameter.
+		const Function &fn = function_of(fp[pc[1]]);
+		const EntryInfo &callee = fn.image->entries[fn.site->entry];
+		Frame *g = enter(t, f, pc, *fn.image, fn.site->entry);
+		Slot *gp = g->slots();
+		const size_t given = pc[5], bound = fn.site->bound.size();
+		const Slot *from = fn.bound.data();
+		for (size_t i = 0; i < bound; i++) {
+			copy_in(gp + callee.param_slots[1 + i], from, callee.param_widths[1 + i]);
+			from += callee.param_widths[1 + i];
+		}
+		for (size_t i = 0; i < given; i++) {
+			copy(gp + callee.param_slots[i ? i + bound : 0], fp + pc[6 + 2 * i], pc[7 + 2 * i]);
+		}
+		f = g;
+		fp = gp;
+		code = f->image->code.data();
+		pc = code + callee.start;
+		NEXT();
+	}
 	OP(ASK) {
 		const RequestFn &fn = f->image->asks[pc[1]];
 		const uint32_t n = pc[3];
@@ -279,7 +303,11 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 			out.status = Outcome::WAITING;
 			return out;
 		}
-		const uint32_t *arm = pc + pc[4 + 2 * n + 1 + reply];
+		const uint32_t *arms = pc + 4 + 2 * n, *place = arms + 1 + arms[0];
+		if (reply == place[0] && uint32_t(payload[0]) == NO_SITE) {
+			payload[0] = (payload[0] & ~Slot(NO_SITE)) | place[1];
+		}
+		const uint32_t *arm = pc + arms[1 + reply];
 		for (uint32_t i = 0; i < arm[1]; i++) {
 			copy(fp + arm[2 + 2 * i], payload, arm[3 + 2 * i]);
 			payload += arm[3 + 2 * i];

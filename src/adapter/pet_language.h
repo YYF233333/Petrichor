@@ -1,5 +1,7 @@
 #pragma once
 
+#include "adapter/engine.h"
+
 #include <godot_cpp/classes/script.hpp>
 #include <godot_cpp/classes/script_language_extension.hpp>
 
@@ -49,9 +51,12 @@ public:
 	godot::Dictionary _complete_code(const godot::String &, const godot::String &, godot::Object *) const override;
 	godot::Dictionary _lookup_code(const godot::String &, const godot::String &, const godot::String &, godot::Object *) const override;
 	godot::String _auto_indent_code(const godot::String &p_code, int32_t, int32_t) const override { return p_code; }
-	void _add_global_constant(const godot::StringName &, const godot::Variant &) override {}
-	void _add_named_global_constant(const godot::StringName &, const godot::Variant &) override {}
-	void _remove_named_global_constant(const godot::StringName &) override {}
+	// The engine names the autoloads so: in a game with the one, first each
+	// name and then its node (main/main.cpp:4550-4606; 6b1d992), and in the
+	// editor with the others.
+	void _add_global_constant(const godot::StringName &p_name, const godot::Variant &p_value) override { set_autoload(p_name, p_value); }
+	void _add_named_global_constant(const godot::StringName &p_name, const godot::Variant &p_value) override { set_autoload(p_name, p_value); }
+	void _remove_named_global_constant(const godot::StringName &p_name) override { set_autoload(p_name, godot::Variant()); }
 
 	void _thread_enter() override {}
 	void _thread_exit() override {}

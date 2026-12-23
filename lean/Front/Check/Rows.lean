@@ -50,6 +50,24 @@ def hold (N : Names) (C : Ty) (loc : Loc) (x : Any) : W Any := do
   let row : Row [x.1] C := request N `object.hold [C] [0] { yields := true, fails := true }
   return ⟨C, ← row.run N (.cons x.2 .nil) loc "self"⟩
 
+/-- A value of the type can have an `Array` or a `Dictionary` in it. `fuel` is for structs that hold
+themselves in a `T?`. -/
+def holdsContainer (N : Names) : (fuel : Nat) → Ty → Bool
+  | 0, _ => true
+  | _, .variant | _, .array _ | _, .dict .. | _, .builtin .bareArray | _, .builtin .bareDict => true
+  | fuel + 1, .option t => holdsContainer N fuel t
+  | fuel + 1, .result a e => holdsContainer N fuel a || holdsContainer N fuel e
+  | fuel + 1, .record _ ts => ts.any (holdsContainer N fuel)
+  | fuel + 1, t@(.struct_ ..) | fuel + 1, t@(.enum_ (.script _) _) =>
+    (N.parts t.unnamed).any fun (_, ts) => ts.any fun t => holdsContainer N fuel t.ty
+  | _, _ => false
+
+/-- The value of a constant: nobody can change a container in it, however he comes by it (§3.6.3,
+§4.4.1). -/
+def frozen (N : Names) (loc : Loc) (x : Any) : W Any := do
+  if !holdsContainer N 16 x.1 then return x
+  return ⟨x.1, .ofVar' x.1 { (← (Library.value_freeze N x.1).run N (.cons x.2 .nil) loc).x with inner := true }⟩
+
 /-! ## Storage -/
 
 /-- `rt.binding_live.C`: the script instance that the reference was formed with is there
@@ -180,8 +198,8 @@ def contract (d : DeclId) (way : Way) (recv : Option Ty) (s : Sig) (N : Names) :
       let (i, contracts) := w.tables.contracts.get key fun _ =>
         { name := N.row (way.key d), typeParams := #[], inputs := (first ++ recv ++ args).toArray, outputs := if nothing then #[] else #[r]
           ctxs := if way.isFinal then [.sync] else [.sync, .run], final := way.isFinal
-          delta := if way.isFinal then none else some !(way matches .create | .part _), thread := none, version := none, slot := way matches .slot .., pres
-          exits := if way.isFinal then #[⟨.ok⟩, ⟨.fault⟩] else #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩], effects := #[] }
+          delta := if way.isFinal then none else some !(way matches .create | .part _), version := none, slot := way matches .slot .., pres
+          exits := if way.isFinal then #[⟨.ok⟩, ⟨.fault⟩] else #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩] }
       -- A call counts, and raises an error where there are too many (§4.1.3 point 1).
       (i, { w with tables := { w.tables with contracts }.raised "CallDepth" })
 where

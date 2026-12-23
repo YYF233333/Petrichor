@@ -109,8 +109,10 @@ func check(ok: bool, what: String) -> void:
 
 
 # The artifact that the build encoded of a Core-K program.
+# Null where it does not run.
 func artifact(path: String) -> Script:
-	return load("res://k/" + path.replace("/", "-") + ".petk")
+	var script: Script = load("res://k/" + path.replace("/", "-") + ".petk")
+	return script if script.can_instantiate() else null
 
 
 # The script of a lowered program, of its Core-E, which Lean lowers and admits
@@ -427,11 +429,10 @@ func rebind() -> void:
 	var put_back := func() -> void:
 		other.set_script(null)
 		other.set_script(script)
-	# The error at the site of the check, or, where a request of the run time
-	# raises it, at none.
+	# The error at the site of the check, or of the request of the run time that
+	# raises it.
 	var failed := func(what: String, site: String, entry: String) -> void:
-		var at := " at " + site if site else ""
-		check(PetExecTest.last_report() == "ProgramError: BindingTerminated%s (script.Rebind.extends.%s)" % [at, entry], what + ": " + PetExecTest.last_report())
+		check(PetExecTest.last_report() == "ProgramError: BindingTerminated at %s (script.Rebind.extends.%s)" % [site, entry], what + ": " + PetExecTest.last_report())
 
 	other.set("n", 1)
 	pinger.action = put_back
@@ -446,11 +447,11 @@ func rebind() -> void:
 	failed.call("calling a method through such a reference", "call_after#func_2", "call_after")
 	pinger.action = put_back
 	caller.call("start_after", pinger, other)
-	failed.call("starting a task through such a reference", "", "start_after")
+	failed.call("starting a task through such a reference", "start_after#func_2", "start_after")
 	check(other.get("n") == 5, "no task ran on the new instance")
 	pinger.action = put_back
 	caller.call("detach_after", pinger, other)
-	failed.call("detaching a task to root(b) of such a reference", "", "detach_after")
+	failed.call("detaching a task to root(b) of such a reference", "detach_after#func_4", "detach_after")
 	pinger.action = func() -> void: other.set_script(null)
 	caller.call("read_after", pinger, other)
 	failed.call("reading a member after the script is taken off and not put back", "read_after#func_2", "read_after")

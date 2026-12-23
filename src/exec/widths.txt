@@ -16,6 +16,7 @@ binding     2      ObjectID, then the handle of the script binding the reference
 enum        1      the number, of an open enum and of a closed one
 Ticket      1      index into the thread's ticket table, generation in the high 32 bits
 Task        1      address of the run time's task record
+func        1      the address of a function (exec/function.h)
 Type        1      the address of the type's record (exec/type_record.h)
 Ctx         2      the sync(i) scope's serial or the task's address, then 0 for sync(i), 1 for run(t)
 # A value is read at every type that its own goes up to (spec §2.6.2 point 3)

@@ -92,6 +92,11 @@ structure Decl where
   annotations : List NameId := []
   deriving DecidableEq, Repr, Inhabited
 
+/-- The functions that each class has for itself (§2.2 point 2): `_init` for its objects, and
+`_static_init` for the class. A variable of the name is one like any other. -/
+def Decl.isInit (e : Decl) : Bool := e.kind == .func && e.name == some Word._init
+def Decl.isStaticInit (e : Decl) : Bool := e.kind == .func && e.name == some Word._static_init
+
 /-! ## Values -/
 
 /-- A value as far as it is known before the program runs: a constant's
@@ -228,6 +233,9 @@ structure HostFunc where
   static  : Bool := false
   /-- A script may override it. -/
   virtual : Bool := false
+  /-- It changes the container that it is called on, as the engine describes it: the method is not
+  `is_const` in extension_api.json. Of a method of an object nobody says it here. -/
+  changes : Bool := false
   /-- By which the engine finds it; 0 where it has none. -/
   hash    : UInt32 := 0
   range   : Option IntRange := none
@@ -246,6 +254,8 @@ inductive HostMember where
   engine reaches it. -/
   | prop (read : View) (write : Option View) (get set : Option NameId) (index : Option Int32)
       (range : Option IntRange)
+  /-- Of an external script a bare `Signal`: whatever its declaration says, the engine delivers what
+  is emitted. -/
   | signal (type : View)
   /-- A constant or a case of an enum, with its number if it is one. -/
   | const (type : View) (value : Option Int64)
@@ -264,13 +274,16 @@ structure HostClass where
   /-- None for `Object` alone. -/
   base : Option ClassRef
   depth : Nat
-  /-- What `new` takes, where it is known and allowed (§6.2, §7.3.1). -/
+  /-- What `new` takes, where it is allowed (§6.2). None for an external script, whose `new` is
+  a member (`Fact.hostMember`): what it takes, only the compiled script tells. -/
   create : Option HostFunc
   /-- Its name is an object too, such as `Input`. -/
   singleton : Bool := false
   /-- An extension brings it. Its objects may take further names, which ClassDB does not
   tell (`_set`). -/
   extension : Bool := false
+  /-- Of an external script its global name, by which the engine finds it. -/
+  global : Option NameId := none
   deriving DecidableEq, Inhabited
 
 def HostClass.entry (h : HostClass) : ClassEntry :=
@@ -499,7 +512,8 @@ inductive Fact where
   name, also one that the language does not offer, such as the getter of a
   property: no script may publish its name (§6.3.1). "Nothing there" says that no such
   class has it. Where the members of an external script are not known, it is what the
-  engine's class above has, and otherwise `unknown`. -/
+  engine's class above has, and otherwise `unknown`. The `new` of such a script is a static
+  method, and `unknown` where no `_init` tells what it takes (§7.3.1). -/
   | hostMember (h : HostRef) (n : NameId)
   /-- An enum of the engine: in a class or a value type, or outside. -/
   | hostEnum (owner : Option NameId) (n : NameId)
@@ -1078,19 +1092,19 @@ types and the cases of an anonymous enum. A member that is not `pub` is listed
 as well, since it still takes the name; `pub := false` says that it serves no
 interface.
 
-Not listed: `_init` and `_static_init`, which every class has of its own
-(§2.2); type parameters (§2.2); declarations without a name. A name
+Not listed: the functions `_init` and `_static_init`, which every class has of its
+own (§2.2); type parameters (§2.2); declarations without a name. A name
 declared twice counts as its first declaration. -/
 
 /-- The names of `d` itself. -/
 def scriptNames (d : DeclId) : List NameId :=
   let own := (v.fact (.members d)).flatMap fun m =>
     match v.decl? m with
-    | some { name := some n, .. } => [n]
+    | some e@{ name := some n, .. } => if e.isInit || e.isStaticInit then [] else [n]
     -- The cases of an anonymous enum are names of the class.
     | some { kind := .enum_, name := none, .. } => (v.membersOf m .case).map (·.1)
     | _ => []
-  own.eraseDups.filter fun n => n != Word._init && n != Word._static_init
+  own.eraseDups
 
 /-- The class `d` or a script class above it declares the method `n` as `pub`,
 so that every method overriding it is public too (§2.4). `depth` bounds the

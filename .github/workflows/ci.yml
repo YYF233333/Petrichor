@@ -93,7 +93,9 @@ jobs:
   # library and the Lean library beside it (scons library) run
   # tests/exec/project/main.gd headless (tests/exec/run.py) on the artifacts
   # that the build encodes and, for the lowered programs, on their Core-E,
-  # which Lean lowers and admits in the engine's process. On Linux also the
+  # which Lean lowers and admits in the engine's process. Then each row of
+  # src/library, compared with GDScript (tests/library/run.py), and the cases
+  # of the spec, compared with their results (tests/cases/steps.py). On Linux also the
   # script editor with .pet scripts (tests/editor/run.py). It fails with any
   # check.
   exec_godot:
@@ -159,6 +161,7 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then 7z x -bso0 godot.zip -ogodot; else unzip -q godot.zip -d godot; fi
       - run: python tests/exec/run.py godot/${{ matrix.binary }}
       - run: python tests/library/run.py godot/${{ matrix.binary }}
+      - run: python tests/cases/steps.py godot/${{ matrix.binary }}
       - name: Type into the script editor
         if: matrix.platform == 'linux'
         run: python tests/editor/run.py godot/${{ matrix.binary }}

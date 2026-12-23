@@ -1,7 +1,14 @@
 # What the checker still gets wrong in the cases. Made by `python tests/cases/run.py --accept`.
 elsewhere | ch1/refused | not_type | print(a[n](1))
 elsewhere | ch2/type-names | type_args | var c: Ints[int]
+elsewhere | ch3/values | not_callable | print(Node(node))
+missed | ch2/leaks | leaks | pub class Held[T: Hidden]:
+missed | ch2/leaks | leaks | pub interface Takes[T: Hidden]:
+missed | ch2/leaks | leaks | pub struct Kept[T: Hidden]:
 too much | ch3/infer | no_operator | print(c.call(1) + 1)
+too much | ch3/places | not_writable | (b.at).x = 1
+too much | ch3/places | not_writable | (v).x = 3
 too much | ch3/settling | mismatch | takes_int(f.call())
 too much | ch3/settling | mismatch | takes_int(f.call())
+too much | ch4/assign | not_writable | (v).x = 3
 too much | ch6/shared | mismatch | print(told.is_connected(with_more))

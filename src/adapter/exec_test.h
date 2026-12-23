@@ -37,7 +37,11 @@ public:
 	static void log_tasks(bool p_log);
 	static godot::PackedStringArray task_log();
 	static godot::String last_report();
+	// The same, and none until the next report.
+	static godot::String take_report();
 	static int64_t depth();
+	// Whether the handle leads to a binding (PetInstance::bound).
+	static bool finds_binding(int64_t p_handle);
 	// In the editor, every report of the project's scripts, a line each
 	// (EditorProject::check_all).
 	static godot::String check_project();

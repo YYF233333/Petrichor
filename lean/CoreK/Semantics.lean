@@ -27,7 +27,8 @@ open Std
 def Program.viewVal (p : Program) (t : TyId) (v : Value) : Value :=
   match p.kindOf (p.deref t) with
   | .cls .bound => v
-  | _ => v.unbind
+  | .cls _ => v.unbind
+  | _ => v
 
 /-- An object that somebody has to release stands only where the type `t`
 carries a holding. Everything else with something to release has a type that
@@ -351,9 +352,8 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
         | .type, "type", _ => none
         | .opt _, "Full", _ => none
         | .opt _, "Empty", _ => none
-        | .cls _, "view", [v] => some (p.viewVal ty v)
-        | .cls _, "view", _ => none
-        | .unowned _, "view", _ => none
+        | _, "view", [v] => some (p.viewVal ty v)
+        | _, "view", _ => none
         | _, "borrow", [v] => some v
         | _, "borrow", _ => none
         | _, _, _ => (Prim.all[op.ref.toNat]?).bind fun q => if q.holds vs then q.eval vs else none

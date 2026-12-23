@@ -64,24 +64,29 @@ block script.Maker.extends.another ok1 uses [ctx_0, self_1, n_2]
 block script.Maker.extends.another bad3 uses [ctx_0, self_1, n_2]
 block script.Maker.extends.another ok5 uses [ctx_0, self_1, n_2] facts [depthOk(@rt.depth())]
 block script.Maker.listen got1 uses [ctx_0, self_1]
-block script.Maker.listen waiting2 uses [ctx_0, self_1]
-block script.Maker.listen halt3 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Maker.listen woke4 uses [ctx_0, self_1]
-block script.Maker.listen halt5 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Maker.listen halt6 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Maker.listen go7 uses [ctx_0, self_1, z_8]
-block script.Maker.listen chk8 uses [ctx_0, self_1, z_8] facts [isRun(ctx_0)]
-block script.Maker.listen bad9 uses [ctx_0, self_1, z_8]
-block script.Maker.listen ok11 uses [ctx_0, self_1, z_8] facts [@rt.binding_live.script.Maker(self_1)]
-block script.Maker.listen go12 uses [ctx_0, self_1, z_8]
-block script.Maker.listen chk13 uses [ctx_0, self_1, z_8] facts [isRun(ctx_0)]
-block script.Maker.listen deep15 uses [ctx_0, self_1, z_6]
-block script.Maker.listen halt17 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Maker.listen go18 uses [ctx_0, self_1, z_6]
-block script.Maker.listen chk19 uses [ctx_0, self_1, z_6] facts [isRun(ctx_0)]
-block script.Maker.listen go20 uses [ctx_0, self_1, z_6]
-block script.Maker.listen chk21 uses [ctx_0, self_1, z_6] facts [isRun(ctx_0)]
+block script.Maker.listen waiting2 uses [ctx_0, self_1, t_4]
+block script.Maker.listen halt3 uses [t_4, ctx_0] facts [isRun(ctx_0)]
+block script.Maker.listen woke4 uses [ctx_0, self_1, t_4]
+block script.Maker.listen halt5 uses [t_4, ctx_0] facts [isRun(ctx_0)]
+block script.Maker.listen halt6 uses [t_4, ctx_0] facts [isRun(ctx_0)]
+block script.Maker.listen go7 uses [ctx_0, self_1, z_8, t_4]
+block script.Maker.listen chk8 uses [ctx_0, self_1, z_8, t_4] facts [isRun(ctx_0)]
+block script.Maker.listen bad9 uses [ctx_0, self_1, z_8, t_4]
+block script.Maker.listen failed10 uses [t_4]
+block script.Maker.listen ok11 uses [ctx_0, self_1, z_8, t_4] facts [@rt.binding_live.script.Maker(self_1)]
+block script.Maker.listen go12 uses [ctx_0, self_1, t_4, z_8]
+block script.Maker.listen chk13 uses [ctx_0, self_1, t_4, z_8] facts [isRun(ctx_0)]
+block script.Maker.listen stopped14 uses [t_4]
+block script.Maker.listen deep15 uses [ctx_0, self_1, t_4, z_6]
+block script.Maker.listen failed16 uses [t_4]
+block script.Maker.listen halt17 uses [t_4, ctx_0] facts [isRun(ctx_0)]
+block script.Maker.listen go18 uses [ctx_0, self_1, t_4, z_6]
+block script.Maker.listen chk19 uses [ctx_0, self_1, t_4, z_6] facts [isRun(ctx_0)]
+block script.Maker.listen go20 uses [ctx_0, self_1, t_4, z_6]
+block script.Maker.listen chk21 uses [ctx_0, self_1, t_4, z_6] facts [isRun(ctx_0)]
+block script.Maker.listen failed22 uses [t_4]
 block script.Maker.listen bad23 uses [ctx_0, self_1, t_4]
+block script.Maker.listen failed24 uses [t_4]
 block script.Maker.listen ok25 uses [ctx_0, self_1, t_4] facts [@rt.object_alive(t_4)]
 block script.Maker.listen bad26 uses [ctx_0, self_1]
 block script.Maker.listen bad28 uses [ctx_0, self_1]
@@ -324,18 +329,18 @@ waiting2(z_6: Ticket[float]):
         run(t_40) -> chk21(t_40)
     }
 halt3(z_7: Reason):
-    end stop(z_7)
+    end stop(z_7) hand(t_4)
 woke4(z_8: float):
     case ctx_0 {
         sync(i_23) -> go12()
         run(t_24) -> chk13(t_24)
     }
 halt5(z_9: Reason):
-    end stop(z_9)
+    end stop(z_9) hand(t_4)
 halt6(z_11: Reason):
-    end stop(z_11)
+    end stop(z_11) hand(t_4)
 go7():
-    end ok()
+    end ok() hand(t_4)
 chk8(z_12: &Task):
     plan_13: Empty+Reason = load rt.task_plan(z_12)
     case plan_13 {
@@ -347,7 +352,7 @@ bad9():
         failed(y_17) -> failed10(y_17)
     }
 failed10(z_18: Fault):
-    end fault(z_18)
+    end fault(z_18) hand(t_4)
 ok11():
     old_10: Empty+float = swap member.script.Maker.heard(self_1, Full(z_8))
     case ctx_0 {
@@ -367,15 +372,15 @@ chk13(z_20: &Task):
         Full(r_22) -> halt5(r_22)
     }
 stopped14(z_25: Reason):
-    end stop(z_25)
+    end stop(z_25) hand(t_4)
 deep15():
     ask rt.fail.CallDepth(listen#func_4) @listen#func_4 {
         failed(y_26) -> failed16(y_26)
     }
 failed16(z_27: Fault):
-    end fault(z_27)
+    end fault(z_27) hand(t_4)
 halt17(z_30: Reason):
-    end stop(z_30)
+    end stop(z_30) hand(t_4)
 go18():
     park z_6 {
         resume(v_28) -> woke4(v_28),
@@ -400,13 +405,13 @@ chk21(z_36: &Task):
         Full(r_38) -> halt3(r_38)
     }
 failed22(z_42: Fault):
-    end fault(z_42)
+    end fault(z_42) hand(t_4)
 bad23():
     ask rt.fail.SignalSourceGone(listen#func_3) @listen#func_3 {
         failed(y_43) -> failed24(y_43)
     }
 failed24(z_44: Fault):
-    end fault(z_44)
+    end fault(z_44) hand(t_4)
 ok25():
     ask task.wait_signal.Range.value_changed(t_4) @listen#func_3 {
         waiting(y_5) -> waiting2(y_5)

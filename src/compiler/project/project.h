@@ -25,6 +25,10 @@ struct Checked {
 	// What the executor loads. Empty where the script, or a declaration that it uses, has an
 	// error.
 	front::wire::Bytes artifact;
+	// Of a check with programs, for a script without an error of its own: its program as
+	// Core-E, or `none` and in the lines after it what keeps it from having one
+	// (PETRICHOR_FRONT_UNIT).
+	front::wire::Bytes program;
 };
 
 // A scene or resource file, or without one the autoloads of the project's settings.
@@ -61,7 +65,7 @@ public:
 	// Works these scripts out, or without a list all that the project has. Any thread may ask. Of a check
 	// in the background nobody needs the result once the files are others: whoever posts the
 	// next one drops the last, or the project goes back to the older state for it.
-	Check check(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::optional<std::vector<base::FileId>> p_files, front::Worker::Urgency p_urgency);
+	Check check(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::optional<std::vector<base::FileId>> p_files, front::Worker::Urgency p_urgency, bool p_programs = false);
 
 	// Runs something else on the thread, after the checks that were posted as Awaited before.
 	front::Ticket run(front::Job p_job) { return worker_.post(std::move(p_job), front::Worker::Urgency::Awaited); }

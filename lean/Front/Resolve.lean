@@ -1,4 +1,5 @@
 import Front.Place
+import Front.Symbol
 
 /-
 What a type written in a script means (§2.3, §2.7.2), and the calls
@@ -52,7 +53,9 @@ structure Scope where
 
 /-- What a name was found to be. -/
 inductive Meaning where
-  | named (n : Named)
+  /-- `is`: what the name itself stands for, which can be a constant that is an alias of `n`; none
+  for an alias in a body. -/
+  | named (n : Named) (is : Option Out.Symbol)
   /-- A variable, function, plain constant, ... -/
   | value
   /-- A constant or a base class with an error stands in the way. -/
@@ -161,10 +164,10 @@ def ownMeaning (under : Option DeclId) (find : Find) (d : DeclId) (args : List T
       if find == .all || find == .statics && static then some .value else none
     match v.decl? m with
     | some { kind := .cls, .. } | some { kind := .struct_, .. } | some { kind := .iface, .. }
-    | some { kind := .enum_, .. } => some (.named (.decl m args))
+    | some { kind := .enum_, .. } => some (.named (.decl m args) (some (.decl m)))
     | some { kind := .const, typed := false, .. } =>
       match v.item (.alias m under) with
-      | .named x => some (.named (x.subst (v.substAt d args)))
+      | .named x => some (.named (x.subst (v.substAt d args)) (some (.decl m)))
       | .value => value true
       | .failed => some (.failed (.item (.alias m under)))
     | some e => value (e.static || e.kind == .const || e.kind == .case)
@@ -177,9 +180,10 @@ def hostMeaning (find : Find) (h : HostRef) (n : NameId) : Option Meaning :=
     if find == .all || find == .statics && static then some .value else none
   match v.fact (.hostMember h n), h with
   | some (_, .enum_ bitfield), .builtin b =>
-    some (.named (enumNamed (some (builtinName b)) n bitfield))
-  | some (some (.engine c), .enum_ bitfield), _ => some (.named (enumNamed (some c) n bitfield))
-  | some (_, .cls c), _ => some (.named (.type (.cls c [])))
+    some (.named (enumNamed (some (builtinName b)) n bitfield) (some (.hostMember h n)))
+  | some (some (.engine c), .enum_ bitfield), _ =>
+    some (.named (enumNamed (some c) n bitfield) (some (.hostMember (.cls (.engine c)) n)))
+  | some (_, .cls c), _ => some (.named (.type (.cls c [])) (some (.hostClass c)))
   | some (_, .method f), _ => value f.static
   | some (_, .const ..), _ => value true
   | some _, _ => value false
@@ -226,7 +230,7 @@ def levelMeaning (under : Option DeclId) (find : Find) (n : NameId) (d : DeclId)
   match v.decl? d with
   | none => none
   | some e =>
-    let param := (e.typeParams.idxOf? n).map fun i => Meaning.named (.type (.param ⟨d, i⟩))
+    let param := (e.typeParams.idxOf? n).map fun i => Meaning.named (.type (.param ⟨d, i⟩)) (some (.typeParam ⟨d, i⟩))
     if find == .types && param.isSome then param
     else beside param (if e.kind == .cls then v.classMeaning under find d (v.scopeArgs d) n else none)
 
@@ -242,22 +246,22 @@ def aroundMeaning (under : Option DeclId) (find : Find) (n : NameId) : List Decl
 autoload names a type as well as an object (§2.3). -/
 def globalMeaning (find : Find) (n : NameId) : Option Meaning :=
   (v.fact (.global n)).findSome? fun
-    | .decl d => some (.named (.decl d []))
+    | .decl d => some (.named (.decl d []) (some (.decl d)))
     | .autoload c =>
-      if find == .types then some (.named (v.classNamed (c.getD (.engine Word.Node))))
+      if find == .types then some (.named (v.classNamed (c.getD (.engine Word.Node))) (some (.global n)))
       else some .value
-    | .host c => some (.named (v.classNamed c))
-    | .enum_ bitfield => some (.named (enumNamed none n bitfield))
+    | .host c => some (.named (v.classNamed c) (some (.hostClass c)))
+    | .enum_ bitfield => some (.named (enumNamed none n bitfield) (some (.global n)))
     | .const .. | .utility _ => if find == .types then none else some .value
 
 /-- What a name means at a place: where a type is expected (§2.3), or with
 `.all` as in an expression, in which a value hides a type behind it. The root of
 an alias is looked up in the second way (§2.3). -/
 def meaning (sc : Scope) (find : Find) (n : NameId) : Option Meaning :=
-  (sc.locals.lookup n).map .named
+  (sc.locals.lookup n).map (.named · none)
   <|> v.aroundMeaning sc.under find n (v.around sc.decl)
   <|> v.globalMeaning find n
-  <|> (languageTypeOf n).map .named
+  <|> (languageTypeOf n).map (.named · (some (.language n)))
 
 /-! ## Names that are nowhere -/
 
@@ -393,7 +397,7 @@ def notFound (find : Find) (at_ : UInt32) (hidden : Option Out.Reason) (why : Wh
 def memberOf (sc : Scope) (find : Find) (at_ : UInt32) (x : Named) (n : NameId) : Res Named := do
   let t ← v.whole false at_ x
   match v.typeMeaning sc.under find t n with
-  | some (.named x) => .ok x
+  | some (.named x _) => .ok x
   | some .value => .error (if find == .types then .error at_ (.valueOf n t) else .value at_)
   | some (.failed why) => .error (.quiet why)
   | none =>
@@ -414,7 +418,7 @@ and no error. -/
 def resolve (sc : Scope) (find : Find) : Written → Res Named
   | .name at_ n =>
     match v.meaning sc find n with
-    | some (.named x) => .ok x
+    | some (.named x _) => .ok x
     | some .value => .error (.value at_)
     | some (.failed why) => .error (.quiet why)
     | none => .error (notFound find at_ (v.nowhere sc) (.undeclared n))
@@ -456,6 +460,24 @@ end
 /-- A type written where a value has one, or with `void` where a result has. -/
 def typeAt (sc : Scope) (void : Bool) (w : Written) : Res Ty := do
   v.whole void w.at_ (← v.resolve sc .types w)
+
+/-- What the last step of the path `w` stands for, once `resolve` has found it. None for an alias in a
+body. -/
+def symbol (sc : Scope) (find : Find) (w : Written) : Res (Option Out.Symbol) :=
+  match w with
+  | .name _ n => of (v.meaning sc find n)
+  | .member at_ x n => do
+    let t ← v.whole false at_ (← v.resolve sc find x)
+    of (v.typeMeaning sc.under find t n)
+  | .preload _ path => match v.fact (.resource (some sc.decl.file) path) with
+    | .script (.script d) => .ok (some (.file d.file))
+    | _ => .ok none
+  | _ => .ok none
+where
+  of : Option Meaning → Res (Option Out.Symbol)
+    | some (.named _ x) => .ok x
+    | some (.failed why) => .error (.quiet why)
+    | _ => .ok none
 
 /-! ## The calls that work out headers
 

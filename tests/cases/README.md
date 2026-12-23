@@ -15,6 +15,12 @@ A first line with `Godot 4.8` in the place of the rules says that nobody worked
 out the results from the specification: they are what Godot 4.8 prints for the
 same program in GDScript.
 
+`python tests/cases/steps.py GODOT` runs every program that the compiler lowers so
+far in a headless Godot, and compares what is seen. It counts the cases that it
+cannot run by the reason. `runs.txt` says how many run of each program, and which
+of them are known to give something else. A change that makes more cases run, or
+repairs one, takes that in with `--accept`; nothing else changes this file.
+
 The programs whose names begin with `tables` have many values for the built-in
 functions. Their text without each `@reflect` is GDScript too, and
 `python tests/cases/godot.py GODOT WORK` runs them in Godot and compares.

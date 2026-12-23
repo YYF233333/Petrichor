@@ -364,6 +364,16 @@ public:
 			case TyNode::BORROW:
 				f.as = n.as<TyNode::Borrow>().a;
 				return f;
+			case TyNode::FUNC: {
+				const TyNode::Func &g = n.as<TyNode::Func>();
+				f.args = g.params;
+				if (g.rest) {
+					f.args.push_back(*g.rest);
+				}
+				f.args.push_back(g.res);
+				f.holds = true;
+				return plain(ValueKind::FUNC, width::FUNC);
+			}
 			default:
 				return f;
 		}

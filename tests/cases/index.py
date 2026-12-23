@@ -1,6 +1,6 @@
 """Names the rules of the spec's chapters 1 to 7 that no case here is for.
 
-    python tests/cases/index.py [--accept]
+    python tests/cases/index.py [--accept [RULE WHY]]
 
 A rule is a leaf of the text's lists and tables, or what a section says beside them.
 Its address is the section, the number of the item, and then letters and
@@ -10,10 +10,18 @@ case that names an item with points counts for the item only.
 
 rules.txt has every address with the fingerprint of its text, as the cases
 were last checked against it. When the text has changed, this lists what is
-new, gone, moved or reads differently, so that the cases for it can be worked
-out again. --accept then writes rules.txt anew, and renames the rules that only
-moved in the cases and in none.txt. So accept a changed text first, and write
-the cases for it with the new numbers afterwards.
+new, gone, moved or reads differently, and each case that names a rule which
+reads differently, so that it can be worked out again.
+
+- `--accept` alone takes the rules that only moved: their text is the same. It
+  renames them in the cases and in none.txt. So do this first, and write new
+  cases with the new numbers afterwards.
+- `--accept RULE WHY` takes one rule that is new, gone or reads differently. WHY
+  says which cases were worked out anew, or that only the wording has changed.
+  It stands behind the rule in rules.txt until the next change.
+
+There is no way to take several at once: a rule can change what a case gives
+without anything else that shows it.
 
 A program is a file or a folder of files. Also checks the form of the cases
 (README.md). Exits with 1 if a case is malformed or rules.txt is not for the
@@ -199,16 +207,53 @@ def table(name):
     return dict(line.split(maxsplit=1) for line in lines if re.match(ADDRESS + " ", line))
 
 
-def main(accept):
+def written(listed):
+    """rules.txt: each rule with its fingerprint, the start of its text and, behind `|`, why its last change was taken."""
+    first = f"# docs/spec, chapters 1 to 7, fingerprint {sha(''.join(l.split()[0] for l in listed.values()))}. Made by index.py --accept."
+    (HERE / "rules.txt").write_text("\n".join([first, *(f"{a} {line}" for a, line in listed.items())]) + "\n", encoding="utf-8", newline="\n")
+
+
+def take(rule, why, spec, moved):
+    """Takes one rule into rules.txt, in the order of the text."""
+    listed = table("rules.txt")
+    if len(why.split()) < 3:
+        return f"say why {rule} can be taken: which cases were worked out anew, or that only the wording has changed"
+    if moved:
+        return "take the rules that only moved first: --accept alone"
+    text = spec[rule][0] if rule in spec else None
+    if text is None and rule not in listed:
+        return f"neither the spec nor rules.txt has a rule {rule}"
+    if text is not None and listed.get(rule, " ").split()[0] == sha(text):
+        return f"{rule} is taken already"
+    if text is None:
+        del listed[rule]
+    else:
+        listed[rule] = f"{sha(text)} {brief(text)} | {why.strip()}"
+    order = {a: n for n, a in enumerate(spec)}
+    written(dict(sorted(listed.items(), key=lambda l: order.get(l[0], len(order)))))
+    return None
+
+
+def main(arguments):
     spec, errors, count = rules(), [], collections.Counter()
     now = {a: sha(text) for a, (text, _) in spec.items()}
-    then = {a: line.split()[0] for a, line in table("rules.txt").items()}
+    listed = table("rules.txt")
+    then = {a: line.split()[0] for a, line in listed.items()}
     place = {h: a for a, h in now.items()}
     moved = {a: place[h] for a, h in then.items() if now.get(a) != h and h in place and then.get(place[h]) != h}
     new = [a for a in now if a not in then and a not in moved.values()]
     changed = [a for a in then if a in now and now[a] != then[a] and a not in moved and a not in moved.values()]
     gone = [a for a in then if a not in now and a not in moved]
-    if accept:
+    if arguments[:1] == ["--accept"] and len(arguments) == 3:
+        if refused := take(*arguments[1:], spec, moved):
+            print(refused)
+            return 1
+        print(f"{arguments[1]} is taken")
+        return 0
+    if arguments == ["--accept"]:
+        if not moved:
+            print("no rule has only moved; take one that reads differently by --accept RULE WHY")
+            return 1
         for path in files():
             text = path.read_text(encoding="utf-8")
             head = re.compile(rf"^#> (?:{ADDRESS} ?)+:", re.M)
@@ -220,13 +265,16 @@ def main(accept):
         reasons = (HERE / "none.txt").read_text(encoding="utf-8")
         reasons = re.sub(rf"^{ADDRESS}(?= )", lambda a: moved.get(a[0], a[0]), reasons, flags=re.M)
         (HERE / "none.txt").write_text(reasons, encoding="utf-8", newline="\n")
-        lines = [f"{a} {now[a]} {brief(text)}" for a, (text, _) in spec.items()]
-        first = f"# docs/spec, chapters 1 to 7, fingerprint {sha(''.join(now.values()))}. Made by index.py --accept."
-        (HERE / "rules.txt").write_text("\n".join([first, *lines]) + "\n", encoding="utf-8", newline="\n")
-    else:
-        for name, some in ("new", new), ("reads differently", changed), ("gone", gone), ("moved", [f"{a} to {b}" for a, b in moved.items()]):
-            if some:
-                errors.append(f"since rules.txt was made, {name}: " + ", ".join(some))
+        order = {a: n for n, a in enumerate(spec)}
+        renamed = {moved.get(a, a): line for a, line in listed.items() if a in moved or a not in moved.values()}
+        written(dict(sorted(renamed.items(), key=lambda l: order.get(l[0], len(order)))))
+        return 0
+    if arguments:
+        print("python tests/cases/index.py [--accept [RULE WHY]]")
+        return 1
+    for name, some in ("new", new), ("reads differently", changed), ("gone", gone), ("moved", [f"{a} to {b}" for a, b in moved.items()]):
+        if some:
+            errors.append(f"since rules.txt was made, {name}: " + ", ".join(some))
 
     code, refused, found = collections.defaultdict(str), collections.defaultdict(bool), cases()
     for path in files():
@@ -244,6 +292,8 @@ def main(accept):
         errors += malformed(case, code[case[5]], refused[case[5]])
         for a in case[2]:
             count[a] += 1
+            if a in changed:
+                errors.append(f"  {a} reads differently: {path.relative_to(HERE).as_posix()}:{case[1]} {case[3]}")
             if a not in spec and a != GODOT:
                 errors.append(f"{path.relative_to(HERE).as_posix()}:{case[1]}: the spec has no rule {a}")
     reasons = table("none.txt")
@@ -265,4 +315,4 @@ def main(accept):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    sys.exit(main("--accept" in sys.argv[1:]))
+    sys.exit(main(sys.argv[1:]))

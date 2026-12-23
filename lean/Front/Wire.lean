@@ -575,10 +575,10 @@ def nameArg : Codec NameArg :=
     (fun _ => rfl)
 
 def hostFunc : Codec HostFunc :=
-  ((list hostParam).pair ((option view).pair (view.pair (bool.pair (bool.pair (word.pair ((option int32Range).pair
-    ((option nat).pair ((option word).pair (list nameArg)))))))))).iso
-    (fun (a, b, c, d, e, f, g, h, i, j) => ⟨a, b, c, d, e, f, g, h, i, j⟩)
-    (fun x => (x.params, x.rest, x.result, x.static, x.virtual, x.hash, x.range, x.filter, x.error, x.names))
+  ((list hostParam).pair ((option view).pair (view.pair (bool.pair (bool.pair (bool.pair (word.pair ((option int32Range).pair
+    ((option nat).pair ((option word).pair (list nameArg))))))))))).iso
+    (fun (a, b, c, d, e, f, g, h, i, j, k) => ⟨a, b, c, d, e, f, g, h, i, j, k⟩)
+    (fun x => (x.params, x.rest, x.result, x.static, x.virtual, x.changes, x.hash, x.range, x.filter, x.error, x.names))
     (fun _ => rfl)
 
 def member : Codec HostMember :=
@@ -599,8 +599,9 @@ def member : Codec HostMember :=
     (by intro a; cases a <;> rfl) (by decide)
 
 def hostClass : Codec HostClass :=
-  ((option classRef).pair (nat.pair ((option hostFunc).pair (bool.pair bool)))).iso
-    (fun (a, b, c, d, e) => ⟨a, b, c, d, e⟩) (fun x => (x.base, x.depth, x.create, x.singleton, x.extension))
+  ((option classRef).pair (nat.pair ((option hostFunc).pair (bool.pair (bool.pair (option word)))))).iso
+    (fun (a, b, c, d, e, f) => ⟨a, b, c, d, e, f⟩)
+    (fun x => (x.base, x.depth, x.create, x.singleton, x.extension, x.global))
     (fun _ => rfl)
 
 def hostEnum : Codec HostEnum :=

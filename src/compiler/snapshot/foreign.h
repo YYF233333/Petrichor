@@ -5,12 +5,14 @@
 // ScriptClassInfo) and cost nothing; their members need the engine to compile
 // the script, so they are fetched on request by the calling thread, outside
 // any load of this language's scripts (target architecture §7 invariants 5,
-// 6), and kept by the script's content fingerprint.
+// 6), and kept by the version of all such scripts (ForeignMembersRequest).
 
 #include "compiler/base/fingerprint.h"
 #include "compiler/base/source.h"
 #include "compiler/snapshot/engine_api.h"
 
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -43,15 +45,16 @@ struct ForeignProperty {
 	ForeignType type;
 };
 
+// Without the parameters that it declares: the engine delivers whatever is emitted (engine
+// 6b1d992 core/object/object.cpp:1256).
 struct ForeignSignal {
 	std::string name;
-	std::vector<ForeignParam> params;
 };
 
 struct ForeignConstant {
 	std::string name;
-	ForeignType type; // the value's type
-	std::string value_text; // var_to_str() of the value
+	ForeignType type; // the value's type; an object has a class_name unless the value is null
+	std::optional<int64_t> number; // the value of an int
 };
 
 // The members one script declares itself; inherited ones are in its base
@@ -60,20 +63,23 @@ struct ForeignConstant {
 // reflection gave.
 struct ForeignMembers {
 	base::FileId script;
-	// The script's text fingerprint when it was fetched: the view is kept by
-	// it, and a script whose text changed is fetched again at the next
-	// snapshot (target architecture §7 "GDScript 改动后的失效").
-	base::Fingerprint source;
-	// False when the engine could not compile the script (old scene_index.cpp
-	// "uncompiled", 973-977); its members are then unknown, which analysis
-	// reports where it needs them.
-	bool compiled = true;
+	base::Fingerprint source; // as in the request
+	// What the loaded script itself extends. The snapshot can lack a script in between: the
+	// editor's file system names the nearest global or engine class (engine 6b1d992
+	// modules/gdscript/gdscript.cpp:2762). Invalid and empty for a script that is not loaded.
+	base::FileId base_script;
+	std::string native_base;
+	bool is_abstract = false;
+	// Whether what is in none of the lists is not there. False when the engine could not
+	// compile the script, and for C#, whose scripts list only their exported properties in the
+	// editor (modules/mono/csharp_script.cpp:2960).
+	bool complete = false;
+	// Static ones too.
 	std::vector<ForeignProperty> properties;
 	std::vector<ForeignMethod> methods;
 	std::vector<ForeignSignal> signals;
 	std::vector<ForeignConstant> constants;
-	// Named enums are dictionaries of constants to reflection; the engine
-	// gives them as constants whose type says so.
+	// A named enum is a constant Dictionary here, and an inner class a constant script.
 };
 
 } // namespace petrichor::compiler::snapshot

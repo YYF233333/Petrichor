@@ -392,6 +392,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.3 | lerp(T, T, float) -> T | util.lerpf; by the rule Vector2.lerp and alike on a vector or color, Quaternion.slerp or Basis.slerp, and Transform2D.interpolate_with or Transform3D.interpolate_with | -
 3.5.3 | snapped(float, float) -> float | snapFloat(#0, #1) | -
 3.5.3 | snapped(int, int), snappedi(x, step) -> int | intOfFloat(snapFloat(#0, #1)), both widened first | FloatToInt
+3.5.3 | snapped(float, int) -> int | intOfFloat(snapFloat(#0, floatOfInt(#1))) | FloatToInt
 3.5.3 | snapped(Vector2, Vector2), and the other vectors -> Vector2 | Vector2.snapped, by the rule | -
 3.5.3 | range(int, int, int) as a value -> Array[int] | direct array.range(#0, #1, #2) | StepZero
 3.5.3 | typeof(Variant) -> int | ask variant.kind(#0) | -

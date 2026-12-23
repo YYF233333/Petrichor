@@ -6,6 +6,7 @@
 #include "adapter/editor/scene_reader.h"
 #include "adapter/load.h"
 #include "adapter/text.h"
+#include "compiler/front/reports.h"
 #include "compiler/scene/scene_model.h"
 #include "compiler/syntax/parser.h"
 
@@ -519,16 +520,85 @@ bool EditorProject::unwritten(const base::Diagnostic &p_report) {
 	return true;
 }
 
-std::string EditorProject::check_all() {
-	project::Project::Check check = project_.check(editor_view(), std::nullopt, front::Worker::Urgency::Awaited);
+project::Project::Check EditorProject::checked(const std::shared_ptr<const Snapshot> &p_snapshot, const std::optional<std::vector<base::FileId>> &p_files, bool p_programs) {
+	project::Project::Check check = project_.check(p_snapshot, p_files, front::Worker::Urgency::Awaited, p_programs);
 	for (uint64_t inputs = 0; asks_for_scenes(check.ticket.wait());) {
 		supply(std::get<front::Needs>(check.ticket.wait()), true);
 		if (project_.inputs().count() == inputs) {
 			break; // It has all that it asks for, and would ask again.
 		}
 		inputs = project_.inputs().count();
-		check = project_.check(editor_view(), std::nullopt, front::Worker::Urgency::Awaited);
+		check = project_.check(p_snapshot, p_files, front::Worker::Urgency::Awaited, p_programs);
 	}
+	return check;
+}
+
+std::vector<Built> EditorProject::build_all() {
+	if (files_changed_) {
+		read_disk();
+	}
+	std::vector<base::FileId> scripts;
+	std::vector<Built> all;
+	for (const base::FileId file : disk_->files()) {
+		if (disk_->file(file)->kind == FileKind::Script) {
+			scripts.push_back(file);
+		}
+	}
+	const project::Project::Check check = checked(disk_, scripts, true);
+	if (const std::string defect = why_not_done(check.ticket.wait()); !defect.empty()) {
+		for (const base::FileId file : scripts) {
+			Built script;
+			script.path = godot_string(std::string(project_.tables().paths.text(file)));
+			script.without = "this is a defect of the compiler, not of your code: " + defect;
+			all.push_back(std::move(script));
+		}
+		return all;
+	}
+	std::map<std::string, std::pair<front::wire::Bytes, Built>> built;
+	for (const project::Checked &file : check.found->files) {
+		const std::string path(project_.tables().paths.text(file.file));
+		if (const auto last = built_.find(path); last != built_.end() && !file.program.empty() && last->second.first == file.program) {
+			all.push_back(last->second.second);
+			built.insert(*last);
+			continue;
+		}
+		Built script;
+		script.path = godot_string(path);
+		const std::string_view text(reinterpret_cast<const char *>(file.program.data()), file.program.size());
+		if (text.empty()) {
+			for (const base::Diagnostic &report : file.reports) {
+				const snapshot::FileEntry *entry = report.location.file.is_valid() ? disk_->file(report.location.file) : nullptr;
+				if (report.severity == base::Severity::Error && report.code != "internal" && entry && entry->text) {
+					const auto place = base::LineTable(entry->text->text()).position(entry->text->text(), report.location.span.begin);
+					script.errors.push_back(std::string(project_.tables().paths.text(report.location.file)) + ":" + std::to_string(place.line) + ":" + std::to_string(place.column) + ": " + report.message);
+				}
+			}
+			if (script.errors.empty()) {
+				for (const base::Diagnostic &report : file.reports) {
+					script.without += report.code == "internal" ? report.message + " " : "";
+				}
+				script.without += script.without.empty() ? "This is a defect of the compiler: it gives neither a program nor a reason." : "";
+			}
+		} else if (text.substr(0, 5) == "none\n") {
+			script.without = std::string(text.substr(5));
+			std::replace(script.without.begin(), script.without.end(), '\n', ' ');
+		} else if (std::string why; !admit_core_e(file.program.data(), file.program.size(), script.artifact, why)) {
+			script.artifact.clear();
+			script.without = why;
+		} else {
+			script.lines = front::lines_of(file.file.index(), check.found->state->decls(), project_.tables(), script.artifact);
+		}
+		if (!file.program.empty()) {
+			built.emplace(path, std::pair(file.program, script));
+		}
+		all.push_back(std::move(script));
+	}
+	built_ = std::move(built);
+	return all;
+}
+
+std::string EditorProject::check_all() {
+	const project::Project::Check check = checked(editor_view(), std::nullopt, false);
 	if (const std::string defect = why_not_done(check.ticket.wait()); !defect.empty()) {
 		return defect;
 	}

@@ -16,7 +16,7 @@ using namespace petrichor::exec;
 
 class Facts : public EngineFacts {
 public:
-	std::vector<std::string> method_lines(std::string_view p_name, std::string &r_type) const override {
+	std::optional<Method> method(std::string_view p_name, std::string &r_type) const override {
 		if (p_name == "GDExtensionManager.load_extension_from_function") {
 			r_type = "pointer";
 			return {};
@@ -41,12 +41,7 @@ public:
 		if (found == methods.end()) {
 			return {};
 		}
-		const auto &[operands, result] = found->second;
-		std::vector<std::string> lines{ ops::engine_sigma_line(p_name, operands, result, false) };
-		if (result && result->object) {
-			lines.push_back(ops::engine_sigma_line(p_name, operands, result, true));
-		}
-		return lines;
+		return Method{ found->second.first, found->second.second };
 	}
 	std::optional<std::string> signal_payload(std::string_view p_name) const override {
 		const std::map<std::string, std::string> signals = { { "SceneTree.process_frame", "()" }, { "SceneTree.node_added", "Node" }, { "Node.ready", "()" }, { "Node.renamed", "()" }, { "Resource.changed", "()" } };

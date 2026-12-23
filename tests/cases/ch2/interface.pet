@@ -151,6 +151,26 @@ interface NoType extends Healthy, HealthyToo:  #! parents_clash at `NoType`
 	pass
 
 
+#> 2.1.3.2b 3.2.2b: whoever has the interface has the one that serves both
+class LeavesOut implements OneServes:
+	pub func hit(power, by = None):
+		var b: A? = by
+		return B.new()
+
+class LeavesOutBoth implements Hurts, HurtsBetter:
+	pub func hit(power, by = None):  #! untyped at `None`
+		return B.new()  #! returns_value at `return B.new()`
+
+func strikes(x: OneServes, a: A) -> B:
+	return x.hit(1, a)
+
+func strikes_any[T: Hurts & HurtsBetter](x: T, a: A) -> B:
+	return x.hit(1, a)
+
+func strikes_none[T: HurtsBetter & HurtsOften](x: T, a: A) -> void:
+	x.hit(1, a)  #! ambiguous_member at `hit`
+
+
 #> 2.1.3.2b: an interface that reads and one that also writes go together
 interface ReadsHp:
 	@readonly var hp: int
