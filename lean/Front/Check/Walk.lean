@@ -89,6 +89,12 @@ def nullIn (first : Expr) : List (SyntaxKinds.BinaryOp × Expr) → Option (Synt
     | _, _ => none
   | _ => none
 
+/-- The name that is all there is in these parentheses. -/
+def nameIn : Expr → Option (UInt32 × Types.NameId)
+  | .paren _ e => nameIn e
+  | .name l x => some (l.id, x)
+  | _ => none
+
 mutual
 
 /-- Whether only one jump leads to where `e` holds, or to where it does not, and the code ends with
@@ -260,6 +266,12 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
       | base =>
         let array := expr c base
         let other := array ≫ c.value base.id ≫ links c ⟨base.id, false, none, false⟩ ls
+        -- What stands in parentheses is called like the name in it (§1.4.2).
+        let called := match nameIn base with
+          | some (n, x) =>
+            let g : Place.Seg := { node := n, own := true }
+            Read.name c n x true ≫ read c g ls ≫ c.see n ≫ links c ⟨n, true, none, false⟩ ls none (some g)
+          | none => (if base matches .paren .. then c.unwritten "calls" base.id else .stay) ≫ other
         match ls with
         | .member _ (some x) :: .call k [.value e] :: ls => match Operator.search? x.name false base with
           | some s => array ≫ expr c e ≫ Operator.searches c k.id base.id e.id [] s ≫ links c ⟨k.id, false, none, false⟩ ls
@@ -268,6 +280,7 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
           | some s => array ≫ expr c e ≫ c.valueFor i.id (pure (some (.builtin .int))) (expr c i)
               ≫ Operator.searches c k.id base.id e.id [i.id] s ≫ links c ⟨k.id, false, none, false⟩ ls
           | none => other
+        | .call .. :: _ => called
         | _ => other)
     ≫ .same l.id ((ls.getLast?.map Link.id).getD base.id)
   | .binary l first rest => match rest with
@@ -458,7 +471,7 @@ def stmt (c : Cx) : Stmt → Step
     else c.declaresOpen l.id x.name (t.map (c.written ·))
   | .const l (some x) t _ e =>
     if t.isNone && canName e then c.declaresAlias l.id x.name e.id (path c e (expr c e)) (Test.worthOf c e)
-    else c.declaresConst l.id x.name (t.map (c.written ·)) e.id (expr c e) (Test.worthOf c e)
+    else c.declaresConst l.id x.name (t.map (c.written ·)) e.id (expr c e) fun t => Test.worthOf c e t
   | .return_ l (some e) => c.returns l.id e.id (expr c e)
   | .return_ l none => if l.damaged then c.hole l.id else c.returnsNone l.id
   | .assign l op target e => assigns c l.id op target e.id (left c (Place.operator op).isSome target (expr c target)) (expr c e)

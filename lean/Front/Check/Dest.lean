@@ -41,7 +41,7 @@ def write (c : Cx) (n : UInt32) (on a : Any) (d : Dest) (early : Option Any := n
         (.cons (.row set (.cons (.arg 1) (.cons (.arg 2) .nil))) (.cons .unit .nil))
       let _ ← f.run c.N loc (.cons e (.cons on (.cons v .nil)))
   | .host p =>
-    let ⟨_, on⟩ ← Read.asIs c n p.on on
+    let ⟨_, on⟩ ← Read.asIs c.N loc p.on on
     let (some on, some v) := (on.checked p.on, a.2.checked p.type.ty) | lost n ()
     let _ ← p.form.run c.N loc (.cons on (.cons v .nil))
 

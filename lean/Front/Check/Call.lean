@@ -222,7 +222,7 @@ where
   ofType (t : Front.Named) (x : NameId) : Judge St Callee := do
     if x = Front.Word.try_from then
       let u ← Written.put c.site.piece base t []
-      cap_2_7_2_1 c.Δ ⟨c.site.piece, .name base⟩ u .toVariant
+      cap_2_7_2_1 c.Δ ⟨c.site.piece, (on.elim (.name base) .node)⟩ u .toVariant
       ofEntries c n (.name base) [.plain [.variant] _ (Builtin.of1 (Library.value_decode · u) (.arg 0))] none args.length
     else ofEntries c n (.name base) (Builtin.statics t x {}) none args.length
   /-- With one argument its type says what that means (§3.1.2). The others are the engine's own. -/
@@ -283,7 +283,7 @@ def receivers (c : Cx) (n : UInt32) (on : Option Any) : (ts : List Ty) → W (Op
   | [] => return some .nil
   | [t] => do
     let some on := on | return none
-    return (← Read.asIs c n t on).2.checked t |>.map (.cons · .nil)
+    return (← Read.asIs c.N (c.loc n) t on).2.checked t |>.map (.cons · .nil)
   | _ => return none
 
 /-- The fields `ds` of the types `ts`: what the arguments give, in the order of the
@@ -458,7 +458,7 @@ def ofKind (c : Cx) (es : List Builtin.Entry) (ss : List Shape) : Judge St (List
 `null` has no type, and `int(null)` is one of a `Variant`. -/
 def exactly (es : List Builtin.Entry) (ss : List Shape) : List Builtin.Entry :=
   if !es.any (·.exact) then es else
-  let ts := ss.mapM fun | .val _ t _ => some t.ty | _ => none
+  let ts := ss.mapM Choice.alone
   match ts.bind fun ts => es.find? fun e => e.exact && e.params [] = ts with
   | some e => [e]
   | none => if ss matches [.none _] then es else es.filter (!·.exact)

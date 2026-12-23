@@ -94,9 +94,11 @@ def Cx.declares (c : Cx) (n : UInt32) (x : NameId) (kind : LocalKind) (type : Op
     | none => look (.type e)
   c.fresh n x ≫ .declare c.N (c.local_ n x kind) (c.N.field x) e (c.loc n) own (c.valueFor e goal m)
 
-/-- `const x = e` at `n`, where `m` works `e` out and it is worth `w` (§3.6.3). -/
-def Cx.declaresConst (c : Cx) (n : UInt32) (x : NameId) (type : Option (Judge St View)) (e : UInt32) (m : Step) (w : Judge St Worth) : Step :=
-  c.declares n x .const type e (m ≫ .worth e w) ≫ .report (do let _ ← constant c.site.piece e)
+/-- `const x = e` at `n`, where `m` works `e` out and `w` says what it is worth as a value of the type that is
+written (§3.6.3). -/
+def Cx.declaresConst (c : Cx) (n : UInt32) (x : NameId) (type : Option (Judge St View)) (e : UInt32) (m : Step)
+    (w : Option View → Judge St Worth) : Step :=
+  c.declares n x .const type e (m ≫ .worth e do w (← look (.goal e))) ≫ .report (do let _ ← constant c.site.piece e)
 
 /-- The same without a written type, where `e` can name a type. Then `x` is another name for it
 (§2.3.7). `m` finds what `e` stands for. -/

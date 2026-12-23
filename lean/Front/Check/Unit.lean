@@ -392,6 +392,32 @@ where
     | fuel + 1, d :: ds, seen =>
       if seen.contains d then go fuel ds seen else go fuel ((v.item (.iface d)).says.parents.map (·.iface) ++ ds) (d :: seen)
 
+/-- The way to what the class `c` puts into the slot `what` of an interface itself. -/
+def ownWay (c : DeclId) (what : Lean.Name) : Rows.Way := .accessor (.num (.num what c.file.toNat) c.path.toNat)
+
+/-- What `c` puts into the slot `what` of the declaration `m` of an interface, of the signature `s`, where no
+script has code for it: an entry whose code is `code`. -/
+def forSlot (c m : DeclId) (what : Lean.Name) (s : Rows.Sig) (code : Any → List Any → W (Option Any)) : M String := do
+  let name := N.row ((ownWay c what).key m)
+  let _ ← write (Rows.contract m (ownWay c what) (some (selfOf v N c)) s N)
+  made N name (("self", selfOf v N c) :: s.req.map ("x", ·)) s.result fun
+    | self :: args => code self args
+    | [] => return none
+  return name
+
+/-- What the engine's class above `c` has under the name `x`, and the class that declares it. -/
+def hosted (c : DeclId) (x : NameId) : Option (NameId × NameId × Front.HostMember) :=
+  match Project.native v (.script c) with
+  | some (.engine k) => (v.fact (.hostMember (.cls (.engine k)) x)).map fun (o, m) => (k, match o with | some (.engine o) => o | _ => k, m)
+  | _ => none
+
+/-- `form` on `self` and the operands, as the code of such an entry. -/
+def byForm {R r : Ty} {ps : List Ty} (form : Form (R :: ps) r) (self : Any) (args : List Any) : W (Option Any) := do
+  let ⟨_, on⟩ ← Read.asIs N .none R self
+  let (some on, some vs) := (on.checked R, Vals.of (args.map some) ps) | return none
+  let x ← form.run N .none (.cons on vs)
+  return if r = .void then none else some ⟨r, x⟩
+
 /-- The entries that the class `c` puts into slots: its methods into its own and those of the classes
 and interfaces above it, and into those of an interface that it is the first to implement also a method
 from a class above. For the rest, a call goes up the bases to the nearest line (08 §8.2.2). They are all
@@ -401,17 +427,25 @@ def fills (c : DeclId) : M Unit := do
   let ifaces (k : DeclId) : List DeclId := (v.item (.cls k)).says.implements.map (·.iface)
   let old := ifacesAbove v (up.drop 1 |>.flatMap ifaces)
   let new := (ifacesAbove v (ifaces c)).filter (!old.contains ·)
+  let isAbstract := (v.decl? c).any (isMarked v · "abstract")
   let methods (k : DeclId) := (members v k).filter fun (_, e) => e.kind == .func && !e.static && e.name != some Front.Word._init
   for (T, isNew, make) in up.map (fun k => (k, false, (.cls (.script k) [] : Ty))) ++ old.map (fun i => (i, false, .iface i []))
       ++ new.map (fun i => (i, true, .iface i [])) do
     if isNew && (members v T).any (·.2.kind == .var) then without "accessors" c
     for (m, e) in methods T do
-      let some (k, d, _) := up.findSome? fun k => (methods k).findSome? fun (d, x) => if x.name == e.name && x.body then some (k, d, x) else none | continue
+      let some slot := sig? v m e | without "a type with an error" m
+      let put (entry : String) : M Unit := do
+        let _ ← write (Rows.contract m (.slot `call T make) (some (Rows.receiver N make)) slot N)
+        modify fun s => { s with impls := s.impls.push { owner := N.decl c, key := N.row (Rows.key `call m), entry } }
+      let some (k, d, _) := up.findSome? fun k => (methods k).findSome? fun (d, x) => if x.name == e.name && x.body then some (k, d, x) else none
+        | if isNew && !isAbstract then
+            let some (_, o, .method f) := e.name.bind (hosted v c) | without "a slot that nobody fills" c
+            let some form := Builtin.Host.accessor o (e.name.getD 0) f none slot.req | without "a method of the engine that takes other values than an interface" c
+            put (← forSlot v N c m `asCall { slot with result := f.result.ty } (byForm N form))
       if k != c && !isNew then continue
-      let (some slot, some own) := (sig? v m e, (v.decl? d).bind (sig? v d ·)) | without "a type with an error" m
-      let _ ← write (Rows.contract m (.slot `call T make) (some (Rows.receiver N make)) slot N)
+      let some own := (v.decl? d).bind (sig? v d ·) | without "a type with an error" m
       let _ ← write (Rows.contract d .entry (some (selfOf v N k)) own N)
-      modify fun s => { s with impls := s.impls.push { owner := N.decl c, key := N.row (Rows.key `call m), entry := N.row (Rows.key `func d) } }
+      put (N.row (Rows.key `func d))
 
 /-! ## The lines of Σ -/
 
@@ -511,7 +545,8 @@ def drops (T : Emit.Tables) (p : CoreK.Program) : Array CoreK.Request :=
 /-- The file whose declaration a contract or a storage family is made of, if it is one. -/
 def fileOf (key : Emit.RowKey) : Option UInt32 :=
   match key.name with
-  | .num (.num _ file) _ => if key.name.getRoot == `in then none else some (.ofNat file)
+  -- A lambda, and what a class puts in for an interface, are of the file that writes them.
+  | .num (.num _ file) _ => if [`in, `asCall].contains key.name.getRoot then none else some (.ofNat file)
   | _ => none
 
 /-- What the program has from other files, for the loader to compare. It has no fingerprint yet, so each

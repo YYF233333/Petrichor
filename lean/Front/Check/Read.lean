@@ -98,8 +98,6 @@ inductive Load : View → Type where
   | static {t : View} (x : DeclId) (ensure : Option Ty) : Load t
   /-- What the `get` of a static property gives, the function `f` entered by `way`. -/
   | staticGet {t : View} (f : DeclId) (way : Rows.Way) (ensure : Option Ty) : Load t
-  /-- The cases of the plain enum `x`, for which no class has to be initialized (§5.2.1). -/
-  | table {t : View} (x : DeclId) : Load t
   | field {t : View} (S : Ty) (x : NameId) : Load t
   | case {t : View} (tag : NameId) : Load t
   | signal {t : View} (s : DeclId) (C : Ty) : Load t
@@ -313,31 +311,29 @@ def ofTable (t : Front.Named) (names : List NameId) (x : NameId) : Judge St Bool
 /-- The dictionary, where the links behind the name take it for a value. -/
 def table (t : Thing) (next : List Link) : Judge St (Option Found) := do
   let .type t := t | return none
-  let some (of, names) ← casesOf t | return none
+  let some (_, names) ← casesOf t | return none
   let isValue ← match next with
     | [] | .subscript .. :: _ => pure true
     | .member _ (some x) :: _ => ofTable t names x.name
     | _ => pure false
   if !isValue then return none
-  let type : View := .dict (.builtin .string) of
   match t with
-  | .decl d _ => return some { type, load := .table d }
-  | .type (.enum_ (.engine o x) _) =>
-    -- No script declares it, so it is made where it stands.
-    let cases := ((← .fact (.hostEnum o x)).map (·.cases)).getD []
+  | .decl d _ =>
     let mut items := []
-    for (n, k) in cases do items := items ++ [(← .fact (.text n), k)]
-    return (engineTable o x items).map fun form => { type := .dict (.builtin .string) (.enum_ (.engine o x) []), load := .free form }
+    for x in names do items := items ++ [(← .fact (.text x), .row (fun N => Rows.make [] (.enum_ (.script d) []) (N.field x)) .nil)]
+    return some { type := .dict (.builtin .string) (.enum_ (.script d) []), load := .free (made (.enum_ (.script d) []) items) }
+  | .type (.enum_ (.engine o x) _) =>
+    let mut items := []
+    for (n, k) in ((← .fact (.hostEnum o x)).map (·.cases)).getD [] do items := items ++ [(← .fact (.text n), .openEnum (.int k))]
+    return some { type := .dict (.builtin .string) (.enum_ (.engine o x) []), load := .free (made (.enum_ (.engine o x) []) items) }
   | _ => return none
 where
-  engineTable (o : Option NameId) (x : NameId) (items : List (String × Int64)) :
-      Option (Form [] (.dict (.builtin .string) (.enum_ (.engine o x) []))) :=
-    let E : Ty := .enum_ (.engine o x) []
-    let D : Ty := .dict (.builtin .string) E
-    let made : Form [D] D := items.foldr
-      (fun (n, k) f => .seq (Builtin.of3 (Library.dict_set · _ E) (.arg 0) (.text n) (.openEnum (.int k))) f)
+  /-- It is made where it stands, and nobody can change it. -/
+  made (E : Ty) (items : List (String × Form [.dict (.builtin .string) E] E)) : Form [] (.dict (.builtin .string) E) :=
+    let all : Form [.dict (.builtin .string) E] (.dict (.builtin .string) E) := items.foldr
+      (fun (n, k) f => .seq (Builtin.of3 (Library.dict_set · _ E) (.arg 0) (.text n) k) f)
       (.seq (Builtin.of1 (Library.dict_freeze · _ E) (.arg 0)) (.arg 0))
-    some (.keep (.row (Library.dict_new · _ E) .nil) made)
+    .keep (.row (Library.dict_new · _ E) .nil) all
 
 /-- What `t` is as a value though it has none of its own: a function, or an enum. In front of
 arguments it is what the call goes to. -/
@@ -371,14 +367,14 @@ def ofLocal (vals : Array (Option Any)) (x : LocalId) (t : Ty) : Option (Val t) 
 
 /-- `on` as an `R`, for an operation of the language or the engine. That keeps an object no
 longer than it runs, but wants a reference that is counted, and so `self` becomes one. -/
-def asIs (c : Cx) (n : UInt32) (R : Ty) (on : Any) : W Any := do
+def asIs (N : Names) (loc : CoreK.Loc) (R : Ty) (on : Any) : W Any := do
   if on.1 = R then return on
   let on ← match on.1 with
-    | .record [0xFFFFFFFF] [C] => Rows.hold c.N C (c.loc n) on
+    | .record [0xFFFFFFFF] [C] => Rows.hold N C loc on
     | _ => pure on
   if on.1 = R then return on
   let row : Row [on.1] R := { name := `view, op := fun _ r => pure (.view r), moves := true }
-  return ⟨R, ← row.run c.N (.cons on.2 .nil) (c.loc n)⟩
+  return ⟨R, ← row.run N (.cons on.2 .nil) loc⟩
 
 def Load.run (c : Cx) (n : UInt32) (on : Option Any) (vals : Array (Option Any)) : {t : View} → Load t → W (Option (Val t.ty))
   | t, .local_ x => pure (ofLocal vals x t.ty)
@@ -398,7 +394,6 @@ def Load.run (c : Cx) (n : UInt32) (on : Option Any) (vals : Array (Option Any))
     | none => do
       if let some C := ensure then let _ ← (Rows.ensure C c.N).run c.N .nil (c.loc n)
       some <$> Rows.readStatic c.N x t.ty (c.loc n)
-  | t, .table x => some <$> Rows.readStatic c.N x t.ty (c.loc n)
   | t, .field S x => match on.bind fun on => on.2.checked S with
     | some v => some <$> (Rows.field S t.ty x c.N).run c.N (.cons v .nil) (c.loc n)
     | none => pure none
@@ -414,7 +409,7 @@ def Load.run (c : Cx) (n : UInt32) (on : Option Any) (vals : Array (Option Any))
   | _, .of (R := R) f => match on with
     | none => pure none
     | some on => do
-      let ⟨_, on⟩ ← asIs c n R on
+      let ⟨_, on⟩ ← asIs c.N (c.loc n) R on
       match on.checked R with
       | some on => some <$> f.run c.N (c.loc n) (.cons on .nil)
       | none => return none
@@ -458,7 +453,9 @@ def name (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Step :=
     if let some j := c.unlessType then j
     if called then if let some t ← calledByName x then return t
     match (← look (.named x)).head? with
-    | some y => return .local y
+    | some y => match ← look (.alias y) with
+      | some t => return .type t
+      | none => return .local y
     | none => bareIn c.here n x
 
 /-- What the member `x` of `base` stands for. `thing`: `base` is a name or a member itself, and

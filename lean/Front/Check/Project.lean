@@ -149,6 +149,11 @@ def row (what : Lean.Name) (d : DeclId) : String :=
     | none => s!"{what}.?{d.file}_{d.path}"
   match what with
   | .num `given i => of (owner v d) (.code (.given x i))
+  | .num (.num `asCall file) path =>
+    -- What the class puts into the slot of the method `d` of an interface.
+    match v.typeName? ⟨.ofNat file, .ofNat path⟩, owner v d with
+    | some c, some i => (Front.Sym.of c (.impl i (.call x))).text
+    | _, _ => s!"asCall.?{file}_{path}.{d.file}_{d.path}"
   | `decl => v.pathText d
   | `member => of (owner v d) (.member x)
   | `static => of (owner v d) (.static x)
