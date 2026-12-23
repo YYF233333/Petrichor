@@ -1,0 +1,152 @@
+# Chapter 3: ten cases of code that is accepted and code that is refused.
+# An array's type argument cannot vary, so passing an array on to a parameter of
+# a written type shows exactly which type was inferred for it.
+
+#> 3.1.1.2c: a String becomes a StringName or a NodePath, these two not each other
+func texts(s: String, n: StringName) -> void:
+	var name: StringName = s
+	var path: NodePath = s
+	var back: String = n
+	var other: NodePath = n  #! mismatch at `n`
+
+
+#> 3.1.1.3a 3.1.1.3c: layers of `T?` are added and never taken away
+func layers(two: int??, one: int?) -> int?:
+	var more: int?? = one
+	return two  #! mismatch at `two`
+
+
+#> 3.1.3.1a: no object is both, but a script may sit on a more derived node
+class Control2 extends Control:
+	pass
+
+func tests(node: Node2D, mine: Control2, any: Node) -> void:
+	print(any is Sprite2D, mine is Button)
+	print(node is Button)  #! not_testable at `Button`
+
+
+#> 3.2.3.1 3.2.3.6: one type for all items, over the deepest layer, and never Variant by itself
+func takes_two_layers(xs: Array[int??]) -> void:
+	pass
+
+func literals() -> void:
+	takes_two_layers([None, Some(None), 1])
+	var deep := [None, Some(None), 1]
+	takes_two_layers(deep)
+	var mixed := [1, "a"]  #! no_common_type at `[1, "a"]`
+
+
+#> 3.2.4a 3.5.1e2: `in` compares item by item, each as `==` would
+func found(v: Variant, n: int) -> void:
+	print(v in [1, "a", null], n in [], n in [1, 2.5])
+	print(n in [1, null])  #! no_operator at `null`
+
+
+#> 3.3.4c: what is left of the lengths after `bind` has to be one range
+func joined(a: int = 0, b: String = "", c: int = 1) -> void:
+	pass
+
+func bound() -> void:
+	var last := joined.bind("x", 2)
+	last.call(1)
+	var split := joined.bind(2)  #! bind_lengths at `joined.bind(2)`
+
+
+#> 3.4.4a: `?` needs a function that can return what it leaves with
+func number(text: String) -> int?:
+	return text.length() if text != "" else None
+
+func twice(text: String) -> int?:
+	return number(text)? * 2
+
+func thrice(text: String) -> int:
+	return number(text)? * 3  #! try_result at `?`
+
+
+#> 3.5.1d: a condition is a bool and nothing else
+func conditions(node: Node?, count: int) -> void:
+	if node != None and count > 0:
+		pass
+	if count:  #! mismatch at `count`
+		pass
+
+
+#> 3.7.1.2a 3.7.1.4a: a test narrows a variable, not a member that others can change
+var kept: int? = 1
+
+func narrowed(given: int?) -> int:
+	if given != None and self.kept != None:
+		var sum := given + 1
+		return sum + self.kept  #! no_operator at `+`
+	return 0
+
+
+#> 3.7.1.2a 3.7.1.2b: that a Variant is not null tells nothing of its type, `is` does
+func of_variant(value: Variant) -> int:
+	if value != null:
+		return value  #! mismatch at `value`
+	if value == null or value is not int:
+		return 0
+	return value
+
+
+#> 3.7.2 3.7.1.4b: a loop's head knows only what its first entry and every way back prove
+func walk(start: Node?, stay: bool) -> void:
+	var at := start
+	var still := start
+	if at == None or still == None:
+		return
+	while stay:
+		print(still.name)
+		at = at.get_parent()  #! no_member at `get_parent`
+
+
+#> 3.2.3.4 2.7.1.2a: a type parameter below a class counts as that class
+class Base:
+	pass
+
+class Left extends Base:
+	pass
+
+class Right extends Base:
+	pass
+
+func nearest[T: Left](a: T, b: Right, c: T) -> void:
+	bases([a, b])
+	var both := [a, b]
+	bases(both)
+	lefts([a, c])
+	var same := [a, c]
+	lefts(same)  #! mismatch at `same`
+
+func bases(xs: Array[Base]) -> void:
+	pass
+
+func lefts(xs: Array[Left]) -> void:
+	pass
+
+
+#> 3.1.3: a type tells the checker what the value is, the number of a kind does not
+func looked_at(v: Variant) -> void:
+	if is_instance_of(v, String): print(v.length())
+	if is_instance_of(v, TYPE_STRING): print(v.length())  #! no_member at `length`
+
+
+#> 3.5.3b: what GDScript has and this language has not
+func not_there(o: Object, d: Dictionary) -> void:
+	print(Color8(1, 2, 3))  #! undeclared at `Color8`
+	print(convert("1", TYPE_INT))  #! undeclared at `convert`
+	print(type_exists("Node"))  #! undeclared at `type_exists`
+	print(inst_to_dict(o))  #! undeclared at `inst_to_dict`
+	print(dict_to_inst(d))  #! undeclared at `dict_to_inst`
+
+
+const NOTHING := 0
+
+#> 3.5.3c: `min` takes two and more, and `range` no step that is known to be 0
+func numbers(step: int) -> void:
+	print(min(1))  #! arg_count at `(1)`
+	print(min(1, 2), max(step, 1, 2, 3))
+	for i in range(1, 4, step): print(i)
+	for i in range(1, 4, 0): print(i)  #! const_fails at `0`
+	for i in range(1, 4, NOTHING): print(i)  #! const_fails at `NOTHING`

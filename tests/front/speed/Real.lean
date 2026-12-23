@@ -19,7 +19,10 @@ the slice, twenty times, and the least time counts. For each project:
   type, or stands for a type or a function; of the statements no node counts. The rest is
   what no part does yet, and all that has no type for that reason;
 - the nanoseconds a node of all nodes, known or not;
-- the errors, and apart from them the places where a part is missing (`--detail` says which).
+- the errors, and apart from them the places where a part is missing (`--detail` says which);
+- how many functions the checker has done whole, so with no part missing, and how many each part
+  is still missing in. These go through `Walk.body` alone, and `--errors` has their errors with
+  `walk:` before them.
 
 Facts come through the bytes of Front.Wire, as from C++ but without the call; with
 `--facts-ready` each is decoded once and remembered, to show what the bytes cost.
@@ -179,11 +182,40 @@ def runBody (v : DeclView) (N : Names) (b : Body) (code : Emit.Writer) : St :=
       | some x => match v.item (.type b.id.owner (.param i)) with
         | some t =>
           let (y, s) := s.emit fun w => let (i, w) := c.N.id t.ty w; let (y, w) := w.fresh "p" i; (Val.ofVar t.ty y i, w)
-          s.declare x 0 .param (.ok t) (some ⟨t.ty, y⟩)
-        | none => s.declare x 0 .param (.error (.syntax later)) none
+          s.named x 0 .param (.ok t) (some ⟨t.ty, y⟩)
+        | none => s.named x 0 .param (.error (.syntax later)) none
   match b.id, b.tree with
   | ⟨_, .func⟩, t | ⟨_, .getter⟩, t => suite c v t (params s)
   | ⟨_, .setter⟩, (_, t) => suite c v t s
+  | ⟨_, .init⟩, e | ⟨_, .default _⟩, e => (Walk.expr c e).run v s
+  | ⟨_, .annotation _⟩, _ => s
+
+/-- One body as `Walk` has it, by itself. `runBody` differs where a part is not written yet: it goes
+over loops and assignments to members roughly, so that the time for them is known. -/
+def walkBody (v : DeclView) (N : Names) (b : Body) : St :=
+  let d := b.id.owner
+  let c := contextOf v N d (.body b.id)
+  let (c, code) := withSelf c {}
+  let s : St := { code }
+  let param (block : UInt32) (s : St) (x : NameId) (t : Option View) : St :=
+    let (val, s) : Option Any × St := match t with
+      | some t => s.emit fun w => let (i, w) := c.N.id t.ty w; let (y, w) := w.fresh "p" i; (some ⟨t.ty, Val.ofVar t.ty y i⟩, w)
+      | none => (none, s)
+    let type : Known View := match t with | some t => .ok t | none => .error (.item (.type d .result))
+    s.declare { decl := { name := x, kind := .param, node := block, block }, type, constant := .error (.syntax block), alias := .ok none }
+      { empty := .ok false, held := .ok {} } val
+  let params (block : UInt32) : St := match v.decl? d with
+    | none => s
+    | some e => e.params.zipIdx.foldl (init := s) fun s (p, i) => match p.name with
+      | none => s
+      | some x => param block s x (v.item (.type d (.param i)))
+  let end_ : Out.Place := declPlace v d
+  match b.id, b.tree with
+  | ⟨_, .func⟩, t => (Walk.body c (some (Read.typeAt d .result [])) end_ t).run v (params (Walk.root t))
+  | ⟨_, .getter⟩, t => (Walk.body c (some (Read.typeAt d .value [])) end_ t).run v s
+  | ⟨_, .setter⟩, (ps, t) => (Walk.body c (some (pure .void)) end_ t).run v (match ps with
+    | .present _ ps => (ps.filterMap fun | .mk _ _ x .. => x).foldl (init := s) fun s x => param (Walk.root t) s x.name (v.item (.type d .value))
+    | .missing _ => s)
   | ⟨_, .init⟩, e | ⟨_, .default _⟩, e => (Walk.expr c e).run v s
   | ⟨_, .annotation _⟩, _ => s
 
@@ -263,13 +295,13 @@ def pad (n : Nat) (k : Nat) : String := let t := toString n; "".pushn ' ' (k - t
 def shown (v : DeclView) (d : Diag) : String :=
   let at_ : Out.Place := match d.at_ with | .code p => p | _ => default
   let args : String := match d.issue with
-    | .mismatch a b => s!"{v.shownTy a} for {v.shownTy b}"
-    | .noMember n t => s!"{v.fact (.text n)} of {(t.map v.shownTy).getD "-"}"
+    | .mismatch a b => s!"{v.shownTy none a} for {v.shownTy none b}"
+    | .noMember n t => s!"{v.fact (.text n)} of {(t.map (v.shownTy none)).getD "-"}"
     | .undeclared n | .notPub n => v.fact (.text n)
-    | .overload ts _ => s!"{ts.map v.shownTy}"
+    | .overload ts _ => s!"{ts.map (v.shownTy none)}"
     | .argCount a b c => s!"{a} to {b}, got {c}"
-    | .noOperator _ a b => s!"{v.shownTy a}, {v.shownTy b}"
-    | .noUnary _ a | .notIterable a => v.shownTy a
+    | .noOperator _ a b => s!"{v.shownTy none a}, {v.shownTy none b}"
+    | .noUnary _ a | .notIterable a => v.shownTy none a
     | _ => ""
   let (of_, role) : String × String := match at_.piece with
     | .body b => (nameOf v b.owner, (reprStr b.role).replace "CoreK.Role." "")
@@ -329,6 +361,24 @@ unsafe def main (args : List String) : IO UInt32 := do
     let copies := p.bodies.foldl (fun k f => f.foldl (fun k b => k + copiesIn (runBody p.view (namesOf p.view) b {})) k) 0
     let (gaps, faults) := found.2.2.partition fun d => (missingPart d).isSome
     IO.println s!"            {least / 1000000} ms for all; one body: {mt / 1000} µs the median ({mn} nodes), {st / 1000} µs the slowest ({sn} nodes); {100 * questions / nodes} questions for 100 nodes; {100 * copies / nodes} copies for 100 nodes; {gaps.length} places without their part"
+    -- Whole functions, as the checker has them today.
+    let mut whole := 0
+    let mut functions := 0
+    let mut without : Std.HashMap String (Nat × Nat) := {}
+    let mut wrong := []
+    for f in p.bodies do for b in f do
+      if b.id.role matches .func | .getter | .setter then
+        functions := functions + 1
+        let s := walkBody p.view (namesOf p.view) b
+        let missing := (s.reports.filterMap missingPart).eraseDups
+        if missing.isEmpty then whole := whole + 1
+        -- How many it is missing in, and in how many of them alone.
+        for m in missing do
+          let (k, only) := without.getD m (0, 0)
+          without := without.insert m (k + 1, if missing.length == 1 then only + 1 else only)
+        wrong := wrong ++ (s.reports.filter fun d => (missingPart d).isNone).reverse
+    IO.println s!"            {whole} of {functions} functions have no gap. In how many a part is missing, and it alone: {", ".intercalate ((without.toArray.qsort fun a b => a.2.1 > b.2.1).toList.map fun (m, k, only) => s!"{m} {k} ({only})")}"
+    if errors then for d in wrong.take 400 do IO.println s!"    walk: {shown p.view d}"
     if args.contains "--detail" then
       let mut why : Std.HashMap Nat Nat := {}
       for f in p.bodies do for b in f do

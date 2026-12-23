@@ -1,0 +1,2 @@
+#> 2.1.1.2a: a class of the project cannot have the name of one of the engine's types
+class_name Node2D  #! taken at `Node2D`

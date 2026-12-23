@@ -432,7 +432,7 @@ Done Grammar::prefixed(bool p_awaiting) {
 // before (spec 01 §1.3.2).
 void Grammar::check_range(TokenIndex p_token) {
 	if (p_.tokens().kind(p_token) == TokenKind::Int && int_value(p_.tokens(), p_token).is_two_to_63) {
-		p_.report(p_token, "The largest int is 9223372036854775807; only -9223372036854775808 goes further.", code::NUMBER);
+		p_.report(p_token, "The largest \"int\" is 9223372036854775807.", code::NUMBER);
 	}
 }
 
@@ -465,7 +465,7 @@ Done Grammar::postfix(Done p_base, bool p_awaiting) {
 		const TokenKind kind = p_.peek();
 		const bool call = kind == TokenKind::ParenOpen && callable;
 		if (kind == TokenKind::ParenOpen && !call) {
-			p_.fail(p_.at(), "\"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).");
+			p_.fail(p_.at(), "A function value is called with \".call(...)\".");
 			break;
 		}
 		if (!call && kind != TokenKind::Period && kind != TokenKind::BracketOpen && (kind != TokenKind::Question || p_awaiting)) {
@@ -564,7 +564,7 @@ Done Grammar::call_arguments() {
 			by_name = true;
 		} else {
 			if (by_name) {
-				p_.report(p_.at(), "An argument without a name comes before the named ones.", code::PARAM_ORDER);
+				p_.report(p_.at(), "An argument without a name comes before those with one.", code::PARAM_ORDER);
 			}
 			expression();
 		}
@@ -613,7 +613,7 @@ Done Grammar::primary() {
 			const TokenIndex super = p_.at();
 			const Done name = leaf(NodeKind::Name);
 			if (closed && p_.kind(call) != TokenKind::ParenOpen) {
-				p_.report(super, "super can only be called, as in super() or super.step().", code::SUPER_VALUE);
+				p_.report(super, "\"super\" can only be called, as in \"super()\" or \"super.step()\".", code::SUPER_VALUE);
 				p_.go_on();
 			}
 			return name;
@@ -638,7 +638,7 @@ Done Grammar::primary() {
 				const Done done = close(paren, NodeKind::TypeOperand, bit(slot::Single::Value));
 				const bool argument = first == type_argument_ && p_.at_kind(TokenKind::BracketClose);
 				if (!argument && !(p_.at_kind(TokenKind::Period) && p_.is_word(p_.ahead(1), "try_from"))) {
-					p_.report(first, "A function type is no value; it stands before .try_from or among type arguments.", code::MISPLACED);
+					p_.report(first, "A function type is not a value. It can stand before \".try_from\" or among type arguments.", code::MISPLACED);
 				}
 				type_ = done.event;
 				return done;
@@ -657,9 +657,9 @@ Done Grammar::primary() {
 		}
 		case TokenKind::Ellipsis:
 			// Spread arguments wait for a later version (spec §4.6, §14.2).
-			return fail_missing("Arguments cannot be spread with \"...\"; to pass those of an Array, use callv().");
+			return fail_missing("Arguments cannot be spread with \"...\". Pass those of an array with \"callv()\".");
 		default:
-			return fail_missing(std::string("Expected an expression, found ") + token_name(p_.peek()) + ".");
+			return fail_missing(p_.found("an expression"));
 	}
 }
 
@@ -685,7 +685,7 @@ Done Grammar::get_node() {
 		unique = false;
 		if (!name(p_.peek())) {
 			const Done done = close(node, NodeKind::GetNode);
-			p_.fail(p_.at(), std::string("Expected a node path after ") + token_name(taken) + ", found " + token_name(p_.peek()) + ".");
+			p_.fail(p_.at(), p_.found("a node path after " + std::string(token_name(taken))));
 			return done;
 		}
 		take();
@@ -734,7 +734,7 @@ Done Grammar::dictionary_literal() {
 		if (!first && lua != lua_style) {
 			p_.fail(p_.at(), "A dictionary is written with \":\" or \"=\" after every key, not both.", code::DICT_STYLE);
 		} else if (lua && !named) {
-			p_.fail(start, "A key written with \"=\" is a name or a string, as in { key = value }.");
+			p_.fail(start, "Before \"=\" stands a name or a string, as in \"{ key = value }\". Write \":\" after any other key.");
 		} else if (lua) {
 			p_.advance();
 		} else {
@@ -794,7 +794,7 @@ Done Grammar::type_body() {
 		return function_type();
 	}
 	if (!p_.at_kind(TokenKind::Identifier)) {
-		return fail_missing(std::string("Expected a type name, found ") + token_name(p_.peek()) + ".");
+		return fail_missing(p_.found("a type name"));
 	}
 	return type_path(true);
 }
@@ -806,7 +806,7 @@ Done Grammar::type_path(bool p_options) {
 	type_segment();
 	while (p_.match(TokenKind::Period)) {
 		if (!is_name_like(p_.peek())) {
-			fail_missing(std::string("Expected a type name, found ") + token_name(p_.peek()) + ".");
+			fail_missing(p_.found("a type name"));
 			break;
 		}
 		type_segment();
@@ -852,7 +852,7 @@ Done Grammar::function_type() {
 			const TokenIndex from = p_.builder().position();
 			const Marker param = open();
 			if (after_rest) {
-				p_.report(first, "The rest parameter must be the last.", code::PARAM_ORDER);
+				p_.report(first, "The parameter with \"...\" takes all further arguments, so it has to be the last.", code::PARAM_ORDER);
 			}
 			after_rest = p_.match(TokenKind::Ellipsis);
 			nested(1, Frame::Type);
@@ -866,7 +866,7 @@ Done Grammar::function_type() {
 			uint8_t param_attrs = after_rest ? attr::REST : 0;
 			if (after_rest) {
 				if (p_.at_kind(TokenKind::Equal)) {
-					p_.report(p_.at(), "The rest parameter cannot have a default value.", code::MISPLACED);
+					p_.report(p_.at(), "The parameter with \"...\" takes all further arguments, so it has no default value.", code::MISPLACED);
 					const Marker value = open();
 					p_.advance();
 					p_.match(TokenKind::Ellipsis);
@@ -878,7 +878,7 @@ Done Grammar::function_type() {
 				}
 				elided = true;
 			} else if (elided) {
-				p_.report(first, "Only the last parameters of a function type may be left out; write this one as `T = ...` too.", code::PARAM_ORDER);
+				p_.report(first, "A parameter before this one can be left out, so this one needs \"= ...\" too.", code::PARAM_ORDER);
 			}
 			close(param, NodeKind::FuncTypeParam, bit(slot::Single::Value), param_attrs);
 			if (!p_.comma(brackets)) {
@@ -896,7 +896,7 @@ Done Grammar::function_type() {
 		nested(1, Frame::Type);
 		slots |= bit(slot::FuncType::Return);
 	} else if (p_.at_kind(TokenKind::Question)) {
-		p_.fail(p_.at(), "A function type that may be None is written in parentheses, as (func(int))?.");
+		p_.fail(p_.at(), "Write a function type in parentheses before \"?\", as in \"(func(int))?\".");
 	}
 	return close(function, NodeKind::FuncType, slots, attrs);
 }
@@ -907,7 +907,7 @@ uint8_t Grammar::questions() {
 	uint32_t count = 0;
 	while (p_.at_kind(TokenKind::Question)) {
 		if (count == 255) {
-			p_.report(p_.at(), "A type takes at most 255 \"?\".", code::NESTING);
+			p_.report(p_.at(), "A type can have at most 255 \"?\".", code::NESTING);
 		}
 		p_.advance();
 		count++;
@@ -1052,7 +1052,7 @@ uint32_t Grammar::called_names() const {
 void Grammar::rest_pattern(TokenKind p_closing) {
 	const bool last = p_.peek(1) != TokenKind::Comma || p_.peek(2) == p_closing;
 	if (!last) {
-		p_.report(p_.at(), std::string("`..` ends ") + (p_closing == TokenKind::BracketClose ? "an array" : (p_closing == TokenKind::BraceClose ? "a dictionary" : "a constructor")) + " pattern.", code::REST_PLACE);
+		p_.report(p_.at(), "\"..\" has to be the last item of the pattern.", code::REST_PLACE);
 	}
 	leaf(last ? NodeKind::RestPattern : NodeKind::Error);
 }
@@ -1091,7 +1091,7 @@ void Parser::run_expression() {
 	expression();
 	match(TokenKind::Newline);
 	if (!at_kind(TokenKind::EndOfFile)) {
-		fail(at(), std::string("Expected the end of the expression, found ") + token_name(peek()) + ".");
+		fail(at(), found("the end of the expression"));
 		// Lines after the one that failed.
 		const TreeBuilder::Marker rest = builder_.open();
 		const TokenIndex from = builder_.position();

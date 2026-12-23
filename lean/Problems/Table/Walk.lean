@@ -70,7 +70,7 @@ def strT : View := .builtin .string
 #guard go (.paren (l 0) (.array (l 1) [int 2])) (some (.array fltT)) = .a (.array fltT)
 #guard go (.array (l 0) [.ternary (l 1) [(int 2, bool 3)] (flt 4), null 5]) = .a (.array (.option fltT))
 -- A part that is missing is said, and what stands beside it is checked.
-#guard go (.array (l 0) [.unary (l 1) .not (bool 4), .await (l 2) (int 3)]) = .unwritten ["tests", "tasks"]
+#guard go (.array (l 0) [.await (l 1) (int 4), .await (l 2) (int 3)]) = .unwritten ["tasks", "tasks"]
 -- The parser has reported a hole, so nothing else does.
 #guard go (.array (l 0) [.hole (l 1) .missing]) = .unfit "no type"
 

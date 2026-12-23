@@ -59,6 +59,7 @@ public:
 	// logical line goes into an Error node as fail() takes it, and the result
 	// is false with the cursor at the line's end.
 	bool expect(TokenKind p_kind, const char *p_what);
+	std::string found(const std::string &p_expected) const;
 	// The name after a keyword: consumes an identifier (or, where
 	// `p_keywords`, any name-like token) and reports "Expected {p_what}…"
 	// otherwise. Also reports a bare `None` as a name where spec §2.2 forbids
@@ -237,8 +238,11 @@ private:
 	// Recovery.
 	void error(base::Span p_span, std::string p_message, const char *p_code = code::EXPECTED, TokenIndex p_related = NO_TOKEN);
 	bool in_brackets(TokenIndex p_open) const { return p_open != NO_TOKEN && lines_.brackets() == p_open; }
-	// Whether nothing is reported at the token, as an error before it was.
-	bool told(TokenIndex p_token) const { return line_failed_ || p_token < told_until_; }
+	// Whether nothing is reported at the token, as an error before it was. The lexer reports a
+	// "\" that joins no line, after which the end of its line is missing nothing else.
+	bool told(TokenIndex p_token) const {
+		return line_failed_ || p_token < told_until_ || (p_token > 0 && is_layout(tokens().kind(p_token)) && tokens().kind(p_token - 1) == TokenKind::LineContinuation);
+	}
 	const char *closing_of(TokenIndex p_open) const; // as messages name it
 	void skip_rest();
 	void take_rest();
@@ -251,13 +255,13 @@ private:
 
 	// Statements and blocks.
 	void end_of_statement();
-	bool open_block(const char *p_what);
+	bool open_block(const char *p_begins);
 	bool begin_block(bool p_flat = false);
 	bool block_ends();
 	void close_block();
 	bool at_branch(TokenKind p_kind);
 	TreeBuilder::Done block_body();
-	void missing_block(const char *p_what);
+	void missing_block();
 	void statements();
 	TreeBuilder::Done stray_block();
 	TreeBuilder::Done if_statement(const Start &p_node);
@@ -277,6 +281,7 @@ private:
 	bool head_clause(FileHeader *r_file, bool p_drop);
 	bool plain_member(Members p_members);
 	void fields(bool p_signal);
+	void typed_twice();
 	TreeBuilder::Done member_var(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs);
 	TreeBuilder::Done member_const(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs);
 	// `p_abstract`: the name of its @abstract, or NO_TOKEN.

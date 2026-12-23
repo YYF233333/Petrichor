@@ -1,0 +1,2 @@
+#> 7.3.1b: a class of GDScript is no base
+extends "res://old.gd"  #! not_base at `"res://old.gd"`

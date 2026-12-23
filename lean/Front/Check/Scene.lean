@@ -75,16 +75,8 @@ structure InFile where
   /-- `Saved.partial_` is not set: what is not here is not there. -/
   whole   : Bool
 
-/-- What the file itself says, and no scene that it inherits or has an instance of. The same mistake is
-one error, in the file that makes it. All of it, until `Front.Saved` tells. -/
-structure Own where
-  /-- The class of the object, or its script. -/
-  object     : Nat → Bool := fun _ => true
-  /-- Under which parent it stands. -/
-  parent     : Nat → Bool := fun _ => true
-  given      : Nat → String → Bool := fun _ _ => true
-  connection : Nat → Bool := fun _ => true
-  use        : Nat → Bool := fun _ => true
+/-- The file itself gives the object its class or its script. -/
+def InFile.owns (k : InFile) (i : Nat) : Bool := (k.objects[i]?).any (·.own)
 
 def typeOfClass (c : NodeClass) : Ty := .cls (c.script.getD (.engine c.native)) []
 
@@ -105,18 +97,16 @@ def ownClass (c : NodeClass) : J σ (Option (DeclId × Decl)) := do
   return (← decl? d).map (d, ·)
 
 /-- The class of the engine under `c`. -/
-def nativeOf : Nat → ClassRef → J σ NameId
-  | _, .engine n => return n
-  | 0, .script d => .stop (.item (.cls d))
-  | k + 1, .script d => do
-    match ← decl? d with
-    | some _ =>
-      match ← .item (.base d) with
-      | none => .stop (.item (.base d))
-      | some b => nativeOf k b.cls
-    | none =>
-      match ← .fact (.hostClass (.script d)) with
-      | some { base := some b, .. } => nativeOf k b
+def nativeOf (k : Nat) (c : ClassRef) : J σ NameId :=
+  ascend (fun _ _ _ => pure (.on ())) (fun _ _ _ => pure ()) (fun _ => ofHost k) k () c []
+where
+  /-- Above a script of another language. -/
+  ofHost : Nat → ClassRef → J σ NameId
+    | _, .engine n => return n
+    | 0, _ => return Front.Word.Object
+    | k + 1, c => do
+      match ← .fact (.hostClass c) with
+      | some { base := some b, .. } => ofHost k b
       | _ => return Front.Word.Object
 
 /-! ## The value of a type -/
@@ -134,10 +124,7 @@ def fileIs (k : InFile) (file : UInt32) (t : Ty) : J σ (Option Ty) := do
     match t, root with
     | .packedScene _, none => return none
     | _, _ => return if ← below [] scene t then none else some scene
-  | .other native =>
-    match ← .fact (.saved file) with
-    | some { objects := o :: _, .. } => wrong o.cls
-    | _ => wrong ⟨native, none⟩
+  | .other native script => wrong ⟨native, script⟩
 
 /-- `v`, which is no container of a type like `t`, in a place of type `t`: what it is if it does not fit.
 With `turns` it can become another value on the way. -/
@@ -326,11 +313,13 @@ def slotAt (c : NodeClass) (key : String) : J σ Property := do
 /-! ## Scripts on objects -/
 
 /-- What the host finds by a name in the class `c`, itself or inherited, at `args`. -/
-def shownNames : Nat → DeclId → List View → J σ (List (String × DeclId))
-  | 0, c, _ => .stop (.item (.cls c))
-  | k + 1, c, args => do
-    if (← decl? c).isNone then return []
-    let mut found := []
+def shownNames (k : Nat) (c : DeclId) (args : List View) : J σ (List (String × DeclId)) :=
+  ascend look (fun (found, args) c as => do return (found, ← baseArgs args c as)) (fun (found, _) _ => pure found)
+    k ([], args) (.script c) []
+where
+  look : List (String × DeclId) × List View → DeclId → Decl → J σ (Ascent _ _)
+  | (before, args), c, _ => do
+    let mut found := before
     for m in ← .fact (.members c) do
       let some e ← decl? m | continue
       let some n := e.name | continue
@@ -341,10 +330,7 @@ def shownNames : Nat → DeclId → List View → J σ (List (String × DeclId))
           for (leaf, _) in ← leavesOf ((← .fact .counts).datas + 2) (← text n) (t.subst ((← paramsAt c).zip args)) do
             found := found ++ [(leaf, m)]
       else if ← isShown e then found := found ++ [(← text n, m)]
-    match ← .item (.base c) with
-    | none => .stop (.item (.base c))
-    | some ⟨.engine _, _⟩ => return found
-    | some ⟨.script b, as⟩ => return found ++ (← shownNames k b (through (← paramsAt c) args as))
+    return .on (found, args)
 
 /-- §2.1.1.5, §2.1.1.6, §5.1.2.2, §6.3.1.4: why the engine cannot put the class `d` on an object of the
 engine's class `native`, if it cannot. -/
@@ -353,7 +339,7 @@ def refusal (d : DeclId) (e : Decl) (native : NameId) : J σ (Option (Mount × L
   if ← isAbstract e then return some (.abstract, there)
   if !(← paramsAt d).isEmpty then return some (.generic, there)
   let own ← nativeOf (← walkBound) (.script d)
-  if !(← below [] (.cls (.engine native) []) (.cls (.engine own) [])) then return some (.base, there)
+  if !(← below [] (.cls (.engine native) []) (.cls (.engine own) [])) then return some (.base own native, there)
   if let some (i, _) ← nearestInit Front.Word._init (← walkBound) (.script d) [] then
     if (← decl? i).any (·.params.any fun p => !p.optional && !p.rest) then
       return some (.init, [.code (← placeOf i)])
@@ -505,17 +491,18 @@ def given_6_6_1 (k : InFile) (at_ : Stand) (c : NodeClass) (key : String) (v : C
 /-! ## Names of methods and signals -/
 
 /-- The method as calls by name reach it: the one that opened the name, itself or the nearest above that
-it overrides (§6.3.1). -/
-def openedBy : Nat → DeclId → Decl → List View → J σ (Option Origin)
-  | 0, _, _, _ => return none
-  | k + 1, m, x, args => do
+it overrides (§6.3.1). On a circle of classes it comes to a method in `seen` again. -/
+def openedBy : Nat → DeclId → Decl → List View → (seen : List DeclId := []) → J σ (Option Origin)
+  | 0, _, _, _, _ => return none
+  | k + 1, m, x, args, seen => do
+    if seen.contains m then return none
     if x.kind != .func || x.static then return none
     if ← isShown x then return some (.script m x args)
     let (some c, some n) := (x.parent, x.name) | return none
     match ← aboveOf c n with
     | some (.script m' x' args') =>
       let ps ← paramsAt c
-      openedBy k m' x' (args'.map (·.subst (ps.zip args)))
+      openedBy k m' x' (args'.map (·.subst (ps.zip args))) (m :: seen)
     | some (.host _ (.method f)) => return if f.virtual && !f.static then some (.host f) else none
     | _ => return none
 
@@ -551,17 +538,20 @@ abbrev Passed := View ⊕ ConstVal
 def takes_7_1_2 (k : InFile) (at_ : Stand) (n : NameId) (m : Origin) (also : List Stand) (args : List Passed) :
     J σ Unit := do
   if args.length < m.least || !m.hasRest && args.length > m.fixedCount then
-    .report ⟨.override n .count, at_, also⟩
+    let takes := (m.least, if m.hasRest then none else some m.fixedCount)
+    .report ⟨.override n (.count takes (args.length, some args.length)), at_, also⟩
     return
   .each <| args.zipIdx.map fun (a, i) => do
     let some t ← argAt [] i m | return
-    let wrong : Diag := ⟨.override n (.param i), at_, also⟩
+    let wrong (gives : Option Ty) : Issue := .override n (.param i t.ty gives)
     match a with
-    | .inr v => if (← misfit k true t.ty v).isSome then .report wrong
+    | .inr v =>
+      if let some why ← misfit k true t.ty v then
+        .report ⟨wrong (match why with | .mismatch is _ => some is | _ => none), at_, also⟩
     | .inl s =>
-      if !mayGo s.ty t.ty then .report wrong
+      if !mayGo s.ty t.ty then .report ⟨wrong (some s.ty), at_, also⟩
       else if isObject s.ty && isObject t.ty then
-        .refutedAt (fun v => if Front.mayMeet [] s.ty t.ty v then none else some (.override n (.param i), also))
+        .refutedAt (fun v => if Front.mayMeet [] s.ty t.ty v then none else some (wrong (some s.ty), also))
           (fun h x e => by
             split at e
             · cases e
@@ -617,32 +607,32 @@ def SavedConnection.passes (c : SavedConnection) (source : NodeClass) (gives : L
 
 /-- §7.1.2: both ends of a stored connection are found by their names, and the method takes what
 arrives. -/
-def connection_7_1_2 (k : InFile) (own : Own) (file : UInt32) (i : Nat) (c : SavedConnection) : J σ Unit := do
+def connection_7_1_2 (k : InFile) (file : UInt32) (i : Nat) (c : SavedConnection) : J σ Unit := do
   let some source := k.objects[c.source]? | return
   let signal ← .fact (.name c.signal)
   -- Of an inner scene, it can only have become wrong by another script on one of the ends.
   let stand (s : SavedSpot) : Option Stand :=
-    if own.connection i then some (.saved file s)
-    else ((c.target.toList ++ [c.source]).find? own.object).map fun o => .saved file (.object (.ofNat o))
+    if c.own then some (.saved file s)
+    else ((c.target.toList ++ [c.source]).find? k.owns).map fun o => .saved file (.object (.ofNat o))
   let some there := stand (.signal (.ofNat i)) | return
   let some at_ := stand (.method (.ofNat i)) | return
   let gives ← signalAt k there source.cls signal
   let some target := c.target.bind (k.objects[·]?) |
-    if k.whole && own.connection i then .report ⟨.noNode "", at_, []⟩
+    if k.whole && c.own then .report ⟨.noNode "", at_, []⟩
     return
   let method ← .fact (.name c.method)
   match gives with
   | some ts =>
     match SavedConnection.passes c source.cls ts with
     | some args => method_7_1_2 k at_ target.cls method args
-    | none => .report ⟨.override method .count, at_, []⟩
+    | none => .report ⟨.override method (.unbinds c.unbinds ts.length), at_, []⟩
   | none => return
 
 /-- §7.1.2: what an animation or a synchronizer names. The first part of a path is a property of the
 object; each further one is a member of a value type, as far as the types go. -/
-def use_7_1_2 (k : InFile) (own : Own) (file : UInt32) (i : Nat) (u : SavedUse) : J σ Unit := do
-  let some at_ := (if own.use i then some (.saved file (.use (.ofNat i)))
-    else (u.target.toList.find? own.object).map fun o => .saved file (.object (.ofNat o)) : Option Stand) | return
+def use_7_1_2 (k : InFile) (file : UInt32) (i : Nat) (u : SavedUse) : J σ Unit := do
+  let some at_ := (if u.own then some (.saved file (.use (.ofNat i)))
+    else (u.target.toList.find? k.owns).map fun o => .saved file (.object (.ofNat o)) : Option Stand) | return
   let some target := u.target.bind (k.objects[·]?) |
     if k.whole then .report ⟨.animationTarget, at_, []⟩
     return
@@ -671,36 +661,36 @@ where
 /-! ## A file, and the autoloads -/
 
 /-- The checks of the `i`-th object. -/
-def object (k : InFile) (own : Own) (file : UInt32) (s : Saved) (i : Nat) (o : SavedObject) : J σ Unit := do
+def object (k : InFile) (file : UInt32) (s : Saved) (i : Nat) (o : SavedObject) : J σ Unit := do
   let at_ : Stand := .saved file (.object (.ofNat i))
   let some (d, e) ← ownClass o.cls | return
   match ← refusal d e o.cls.native with
   -- What it stores would be measured with a class that the object does not get.
-  | some (why, also) => if own.object i then .report ⟨.mount why, at_, also⟩
+  | some (why, also) => if o.own then .report ⟨.mount why, at_, also⟩
   | none =>
     let isScene := s.objects.head?.any (·.path.isSome)
     let related (p : Part) (name : String) (x : Option Nat) : List (J σ Unit) :=
       match x, x.bind (k.objects[·]?) with
-      | some j, some o =>
-        if own.object i || own.parent i || own.object j then [relation_6_6_2_3 k at_ d p name o.cls] else []
+      | some _, some other =>
+        if o.own || o.placed || other.own then [relation_6_6_2_3 k at_ d p name other.cls] else []
       | _, _ => []
     .each <|
-      (o.given.filterMap fun (key, v) =>
+      (o.given.filterMap fun x =>
         -- A value that was right can be wrong for another script.
-        if own.given i key then some (given_6_6_1 k (.saved file (.given (.ofNat i) key)) o.cls key v)
-        else if own.object i then some (given_6_6_1 k at_ o.cls key v)
+        if x.own then some (given_6_6_1 k (.saved file (.given (.ofNat i) x.name)) o.cls x.name x.value)
+        else if o.own then some (given_6_6_1 k at_ o.cls x.name x.value)
         else none) ++
       related .parent "parent" o.parent ++ related .owner "owner" o.owner ++
       (if i == 0 && isScene && s.role == .entry then [asRoot_6_6_2_3 at_ d] else []) ++
       -- A scene that others use may leave a value to them (§6.6.1).
       (if s.partial_ || isScene && s.role == .used then []
-        else [filled_6_6_1 at_ (isScene && s.role == .alone) d (o.given.map (·.1))])
+        else [filled_6_6_1 at_ (isScene && s.role == .alone) d (o.given.map (·.name))])
 
-def file (own : Own) (n : UInt32) (s : Saved) : J σ Unit :=
+def file (n : UInt32) (s : Saved) : J σ Unit :=
   let k : InFile := ⟨s.objects, !s.partial_⟩
-  .each <| s.objects.zipIdx.map (fun (o, i) => object k own n s i o) ++
-    s.connections.zipIdx.map (fun (c, i) => connection_7_1_2 k own n i c) ++
-    s.uses.zipIdx.map fun (u, i) => use_7_1_2 k own n i u
+  .each <| s.objects.zipIdx.map (fun (o, i) => object k n s i o) ++
+    s.connections.zipIdx.map (fun (c, i) => connection_7_1_2 k n i c) ++
+    s.uses.zipIdx.map fun (u, i) => use_7_1_2 k n i u
 
 /-- §2.1.1.6, §6.6.2.4: a script as an autoload. The engine makes a node for it and stores nothing. A
 scene has its own check. -/
@@ -710,7 +700,7 @@ def autoload_6_6_2_4 (a : Front.Autoload) : J σ Unit := do
   let at_ : Stand := .autoload (← .fact (.name a.name))
   let native ← nativeOf (← walkBound) (.script d)
   if !(← below [] (.cls (.engine native) []) (.cls (.engine Front.Word.Node) [])) then
-    .report ⟨.mount .base, at_, [.code (← placeOf d)]⟩
+    .report ⟨.mount (.base native Front.Word.Node), at_, [.code (← placeOf d)]⟩
     return
   match ← refusal d e native with
   | some (why, also) => .report ⟨.mount why, at_, also⟩
@@ -749,15 +739,15 @@ def memberNames (c : NodeClass) (name : String) : J σ (List (Option (UInt32 × 
   | _ => return []
 
 /-- Each place of the file that writes a name, with what the name means there. -/
-def namesIn (own : Own) (s : Saved) : List (SavedSpot × J σ (List (Option (UInt32 × UInt32) × Symbol))) :=
+def namesIn (s : Saved) : List (SavedSpot × J σ (List (Option (UInt32 × UInt32) × Symbol))) :=
   let of (i : Option Nat) (f : NodeClass → J σ (List (Option (UInt32 × UInt32) × Symbol))) :=
     match i.bind (s.objects[·]?) with | some o => f o.cls | none => pure []
   s.objects.zipIdx.flatMap (fun (o, i) =>
-    (o.given.filter fun (key, _) => own.given i key).map fun (key, _) => (.given (.ofNat i) key, propertyNames o.cls key)) ++
-  (s.connections.zipIdx.filter fun (_, i) => own.connection i).flatMap (fun (c, i) =>
+    (o.given.filter (·.own)).map fun x => (.given (.ofNat i) x.name, propertyNames o.cls x.name)) ++
+  (s.connections.zipIdx.filter (·.1.own)).flatMap (fun (c, i) =>
     [(.signal (.ofNat i), of (some c.source) (memberNames · c.signal)),
       (.method (.ofNat i), of c.target (memberNames · c.method))]) ++
-  (s.uses.zipIdx.filter fun (_, i) => own.use i).map fun (u, i) =>
+  (s.uses.zipIdx.filter (·.1.own)).map fun (u, i) =>
     (.use (.ofNat i), of u.target fun c =>
       if u.kind == .property then propertyNames c ((u.name.splitOn ":").headD "") else memberNames c u.name)
 
@@ -766,22 +756,22 @@ end
 /-! ## The call -/
 
 /-- The check of a scene or resource file, or of the autoloads. -/
-def savedRules (n : Option UInt32) (own : Own := {}) : Judge Unit Unit := .once do
+def savedRules (n : Option UInt32) : Judge Unit Unit := .once do
   match n with
   | none => .each ((← .fact .autoloads).map autoload_6_6_2_4)
-  | some n => if let some s ← .fact (.saved n) then file own n s
+  | some n => if let some s ← .fact (.saved n) then file n s
 
-def savedOut (v : DeclView) (n : Option UInt32) (own : Own := {}) : SavedOut where
-  diags := ((savedRules n own).run v ()).2
+def savedOut (v : DeclView) (n : Option UInt32) : SavedOut where
+  diags := ((savedRules n).run v ()).2
   uses := match n.bind fun n => v.fact (.saved n) with
     | none => []
-    | some s => (namesIn own s).flatMap fun (spot, names) =>
+    | some s => (namesIn s).flatMap fun (spot, names) =>
       match ((names : J Unit _).run v ()).1 with
       | .ok ns => ns.map fun (cut, symbol) => { spot, cut, symbol }
       | .error _ => []
 
 /-- **No rule on a file makes a second error.** -/
-theorem saved_quiet (n : Option UInt32) (own : Own) : Quiet fun v => ((savedRules n own).run v ()).2 :=
-  fun _ _ h => (savedRules n own).quiet h trivial
+theorem saved_quiet (n : Option UInt32) : Quiet fun v => ((savedRules n).run v ()).2 :=
+  fun _ _ h => (savedRules n).quiet h trivial
 
 end Check

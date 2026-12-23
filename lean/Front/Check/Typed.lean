@@ -265,7 +265,7 @@ structure Row (ps : List Ty) (r : Ty) where
   keeps and somebody could see go, and the statement has the temporaries to its end
   (§4.3.1). -/
   moves  : Bool := false
-  /-- Others can run before it answers, or it writes a slot: loans end. -/
+  /-- It is a request or a call, or it writes a slot: loans end. -/
   ends   : Bool := false
   /-- Others can run while it still reads its operands. What a slot lends does not last so
   long. -/
@@ -359,6 +359,10 @@ def block {t : Ty} (m : W (Val t)) (loc : Loc) : W (Block t) := do
   let v ← m
   return ⟨← (fun w => w.give outer (if t = .void then none else some v.x) loc : W Code)⟩
 
+/-- The same, but a block that holds nothing beside the value goes on in the one around it. -/
+def Val.out {t : Ty} (v : Val t) (outer : Emit.Writer.Outer) (loc : Loc) : W (Block t) :=
+  return ⟨← (fun w => w.out outer (if t = .void then none else some v.x) loc : W Code)⟩
+
 /-- A block that does not end, and so gives whatever is wanted. -/
 def leaves (t : Ty) (m : W Code) : W (Block t) := do
   let outer ← modifyGet (·.start)
@@ -368,6 +372,10 @@ def leaves (t : Ty) (m : W Code) : W (Block t) := do
 /-- A variable of the program that has the value of the block, and keeps it. -/
 def Block.var {t : Ty} (b : Block t) (N : Names) (name : String) : W (Val t) := do
   let i ← N.id t
+  match b.code with
+  -- Nobody holds it, so it needs no other name.
+  | .atom a => if !N.owns t then return ⟨{ atom := a, type := i }⟩
+  | _ => pure ()
   return ⟨← modifyGet (·.var_ name i b.code)⟩
 
 /-- `var x: T` without a value: it takes its place among what the block holds (§4.3.1). -/
@@ -375,10 +383,11 @@ def noValue (N : Names) (name : String) (t : Ty) : W (Val t) := do
   let i ← N.id t
   let e ← modifyGet fun w => let (e, tables) := w.tables.type (.emptyPlus i) (N.weight t); (e, { w with tables })
   let v ← modifyGet (·.var_ name e (.op (.empty e) [] .none))
-  return ⟨{ v with type := i }⟩
+  return ⟨{ v with type := i, vacant := true }⟩
 
-/-- `x = ...`: what the variable is called from here on. -/
-def Val.assign {t : Ty} (x : Val t) (name : String) (b : Block t) : W (Val t) :=
+/-- `x = ...`: what the variable is called from here on. One that nobody holds has no place. -/
+def Val.assign {t : Ty} (x : Val t) (N : Names) (name : String) (b : Block t) : W (Val t) := do
+  if !N.owns t then b.var N name else
   return ⟨← modifyGet (·.assign x.x name b.code)⟩
 
 /-- The arms of a `case`, one for each tag, with the types of its parts. -/
@@ -418,7 +427,7 @@ def Arms.run {t : Ty} (N : Names) (loc : Loc) (lent : Bool) : {tags : List (Stri
     -- The parts that became copies: the pattern names what was there, and a scope around the
     -- arm has the copies.
     let copies := ((← get).loans.extract first last).filter (·.copied)
-    let code ← if copies.isEmpty then modifyGet fun w => (b.code, { w with frames := outer.frames, floor := outer.floor })
+    let code ← if copies.isEmpty then modifyGet fun w => (b.code, w.back outer)
       else modifyGet (·.close outer b.code)
     let xs := xs.map fun x => ((copies.find? (·.var == x)).map (·.raw)).getD x
     let after := (← get).epoch
@@ -444,17 +453,13 @@ def Val.subject {s : Ty} (N : Names) (v : Val s) (loc : Loc) : W Code := do
 def Val.cases {s t : Ty} (N : Names) {tags : List (String × List Ty)} (_ : Splits N s tags) (v : Val s) (arms : Arms t tags)
     (loc : Loc) : W (Val t) := do
   let i ← N.id t
+  -- The copy of one part ends the loan of the next one, so two of them need the whole.
+  if tags.any fun (_, ps) => (ps.filter N.owns).length ≥ 2 then
+    if let some i := v.x.loan then modify (·.lock i)
   -- If the loan has ended before this, it is a copy that is looked at.
   let e ← v.subject N loc
   let as ← arms.run N loc (← lentNow v.x)
   let r ← (fun w => w.branch e as (if t = .void then none else some i) : W (Option Emit.Val))
-  return ⟨r.getD { atom := .lit .none, type := 0 }⟩
-
-/-- `yes` or `no`, two blocks that are written already. -/
-def Val.choose {t : Ty} (c : Val (.builtin .bool)) (N : Names) (yes no : Block t) (loc : Loc) : W (Val t) := do
-  let i ← N.id t
-  let e ← c.subject N loc
-  let r ← (fun w => w.branch e [("false", [], no.code), ("true", [], yes.code)] (if t = .void then none else some i) : W (Option Emit.Val))
   return ⟨r.getD { atom := .lit .none, type := 0 }⟩
 
 /-! ## Ways out -/

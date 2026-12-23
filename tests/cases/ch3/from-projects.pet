@@ -1,0 +1,207 @@
+# Forms from Godot projects that chapters 2 and 3 allow as they are. A checker
+# that refuses one of them, or gives a value another type, shows here.
+
+enum Mode { WALK, RUN, SWIM }
+
+const CELL_SIZE: Vector2 = Vector2(260.0, 100.0)
+const FIT := Transform3D(Basis(Vector3(0, 0, -.5), Vector3(0, .5, 0), Vector3(.5, 0, 0)), Vector3(-1.5, .5, 1))
+const NAMES: Array[String] = ["Low", "High"]
+const DIRECTIONS: Array[Vector2i] = [Vector2i.UP, Vector2i.DOWN, Vector2i(1, 0), -Vector2i(1, 0)]
+const FLAGS:=1 << 3 | 1
+
+class Move:
+	var age := 0.0
+	var time := 1.0
+	var order: int = 0
+	var id := ""
+
+	func _init(id: String, order := 0, time: float = 1) -> void:
+		self.id = id
+		self.order = order
+		self.time = time
+
+	static func from_text(text: String) -> Move:
+		var parts := text.split(":")
+		var m := Move.new(parts[0])
+		m.order = int(parts[1]) if parts.size() > 1 else 0
+		return m
+
+var moves: Array[Move] = []
+var query := ""
+
+
+#> 3.7.1.2b 3.7.1.2c 3.1.3a: `not x is T` with `or` and `continue`, and `as` after `is`
+#> needs Godot
+#> call tests()
+#>   label Title
+#>   control 2
+#>   other
+@reflect func tests() -> void:
+	var label := Label.new()
+	label.text = "Title"
+	var box := HBoxContainer.new()
+	box.size.x = 2
+	var timer := Timer.new()
+	for node: Node in [label, box, timer]:
+		if not node is Control or not node.has_method("get_minimum_size"):
+			print("other")
+			continue
+		if node is Label and (node as Label).text != "":
+			print("label ", node.text)
+		elif node is not Label:
+			print("control ", int(node.size.x))
+	for node: Node in [label, box, timer]: node.free()
+
+
+#> 3.7.1.5d 3.2.1f: a value or null by a condition, with a test for two classes
+#> needs Godot
+#> call or_null()
+#>   true
+#>   false
+@reflect func or_null() -> void:
+	var edit := LineEdit.new()
+	var label := Label.new()
+	print(text_field(edit) != None)
+	print(text_field(label) != null)
+	edit.free(); label.free()
+
+func text_field(owner: Control) -> Control?:
+	return owner if owner is LineEdit or owner is TextEdit else null
+
+
+#> 3.3.5 3.5.4 3.5.1e3: comparing by two keys, filters that go back into the same variable
+#> call sorting()
+#>   b a c
+#>   a
+@reflect func sorting() -> void:
+	moves = [Move.from_text("c:3"), Move.new("a", 2, 5), Move.from_text("b")]
+	moves.append(Move.new("z", 9))
+	moves.sort_custom(func(a, b): return a.order < b.order if a.order != b.order else a.id < b.id)
+	moves.pop_back()
+	print(moves[0].id, " ", moves[1].id, " ", moves[-1].id)
+	moves = moves.filter(func(m: Move) -> bool: return m.age < m.time and m.time > 1)
+	for m in moves: print(m.id)
+
+
+#> 2.1.4.1b 3.1.1.2b: the names of an enum by its value, and its values as numbers
+#> call enum_tables()
+#>   RUN
+#>   3
+#>   1
+#>   true
+#>   b
+@reflect func enum_tables() -> void:
+	var mode := Mode.RUN
+	print(Mode.keys()[mode])
+	print(Mode.size())
+	print(Mode["RUN"])
+	print(mode in Mode.values())
+	print(["a", "b", "c"][mode])
+
+
+#> 3.8.2c 3.8.1: `match` on several things at once, on kinds, and with several values in a branch
+#> call matches()
+#>   run up
+#>   other
+#>   number
+#>   text
+#>   nothing
+@reflect func matches() -> void:
+	for pair: Array in [[Mode.RUN, Vector2i.UP], [Mode.SWIM, Vector2i.DOWN]]:
+		match pair:
+			[Mode.WALK, _], [Mode.SWIM, Vector2i.UP]: print("not this one")
+			[Mode.RUN, Vector2i.UP]: print("run up")
+			_: print("other")
+	for v: Variant in [1.5, "a", null]:
+		match typeof(v):
+			TYPE_INT, TYPE_FLOAT:
+				print("number")
+			TYPE_STRING:
+				print("text")
+			TYPE_NIL: print("nothing")
+
+
+#> 3.2.3.3 3.3.2 3.5.1a 3.5.3c: int and float side by side, in arguments, operators and tool functions
+#> call numbers()
+#>   (130.0, 50.0)
+#>   3.0
+#>   3
+#>   0.5
+#>   (3, 1)
+#>   (4.5, 9.0)
+#>   9
+#>   true
+@reflect func numbers() -> void:
+	print(CELL_SIZE / 2)
+	print(clamp(5, 0, 3.0))
+	print(max(0, 5 - 2))
+	print(1 / 2.0)
+	print(Vector2i(7, 3) / 2)
+	print(1.5 * Vector2(3, 6))
+	print(FLAGS)
+	print(FIT.origin.x == -1.5 and DIRECTIONS[3] == Vector2i.LEFT)
+
+
+#> 3.2.4c 3.7.3.1 3.7.3.2: loops over what stands there, over ranges from the end, over a table's values
+#> call loops()
+#>   (0.0, 5.0)
+#>   (5.0, 0.0)
+#>   2
+#>   1
+#>   0
+#>   7
+#>   Low
+@reflect func loops() -> void:
+	var w := 5.0
+	for corner in [Vector2(0, w), Vector2(w, 0)]:
+		print(corner)
+	var items := [1, 2, 3]
+	for i in range(items.size() - 1, -1, -1):
+		print(i)
+	var members := {"a": {"n": 7}}
+	for m: Dictionary in members.values():
+		print(m["n"])
+	for text: String in NAMES:
+		if text not in ["High", "Medium"]: print(text)
+
+
+signal searched(text: String)
+
+
+#> 3.4.1b 3.2.1h2: functions given to signals: several statements in a line, an argument not used, a result not wanted
+#> call signals()
+#>   query a
+#>   queued
+#>   1
+@reflect func signals() -> void:
+	var received := [0]
+	searched.connect(func(text: String) -> void: query = text.strip_edges(); print("query ", query))
+	searched.connect(func(_text: String): print("queued"))
+	searched.connect(func(text: String) -> int: received[0] = len(query); return 5)
+	searched.emit(" a ")
+	print(received[0])
+
+
+#> 2.3.2 2.2.3a: a parameter called like the member, defaults that are worked out from others
+#> call defaults()
+#>   box 1.0 [2.0]
+#>   box 2.0 [2.0]
+@reflect func defaults() -> void:
+	print(described("box"))
+	print(described("box", 2))
+
+func described(query: String, scale := 1.0, sizes: Array[float] = DEFAULT_SIZES) -> String:
+	return query + " " + str(scale) + " " + str(sizes)
+
+const DEFAULT_SIZES: Array[float] = [2]
+
+
+#> 3.7.1.2b 3.5.1e4: a Variant that is tested step by step
+#> call untyped_data()
+#>   true
+#>   false
+#>   false
+@reflect func untyped_data() -> void:
+	var words := ["add", "remove"]
+	for value: Variant in [["add"], [1], "add"]:
+		print(value is Array and value.size() == 1 and value.all(func(n): return n is String and n in words))

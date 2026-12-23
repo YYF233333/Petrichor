@@ -1,5 +1,6 @@
 import Front.Check.Literal
 import Front.Check.Call
+import Front.Check.Flow
 
 /-
 The way through a body: one line for each form of the syntax, which gives the parts of the
@@ -9,6 +10,7 @@ checker the steps of what is inside. A form whose part is not there yet says so 
 
 namespace Check.Walk
 open Syntax Out
+open Test (Exits exits)
 
 /-- One after the other. -/
 local infixr:60 " ≫ " => Step.seq
@@ -40,25 +42,86 @@ def call (c : Cx) (l : Loc) (b : Base) (as : List Arg) (args : Step) : Step :=
   if b.thing then Call.callee c l.id b.node b.on b.super l.damaged given ≫ args ≫ Call.finish c l.id b.on given
   else args ≫ .refused l.id (do .refuse (.notCallable (← look (.type b.node)).ty) (c.at_ l.id))
 
+/-- `None` or `null`. -/
+def isNull : Expr → Bool
+  | .literal _ .none | .literal _ .null => true
+  | .paren _ e => isNull e
+  | _ => false
+
+/-- The other side of a comparison with `None`. -/
+inductive Null where
+  | left | right | both
+
+/-- The operators compare with `None`. -/
+def nullIn (first : Expr) : List (SyntaxKinds.BinaryOp × Expr) → Option (SyntaxKinds.BinaryOp × Null)
+  | [(op, e)] =>
+    if !(op matches .equal | .notEqual) then none else
+    match isNull first, isNull e with
+    | true, true => some (op, .both)
+    | true, false => some (op, .left)
+    | false, true => some (op, .right)
+    | _, _ => none
+  | _ => none
+
 mutual
 
-/-- Works out `e`. What is known of it then stands at `e.id` (`Got`). -/
-def expr (c : Cx) : Expr → Step
-  | .literal l v => Literal.literal c l.id v
-  | .array l es => items c l.id es ≫ .array l.id (es.map (·.id))
-  | .dict l es => entries c l.id es ≫ .dict l.id (es.filterMap keyId) (es.filterMap valueId)
-  | .ternary l bs last => Literal.chain c l.id (last.id, expr c last) (branches c bs)
-  | .paren l e => .want e.id (look (.goal l.id)) ≫ expr c e ≫ .same l.id e.id
-  | .name l x => Read.name c l.id x ≫ Read.step c l.id none true true
-  | .self l => Read.self c l.id
-  | .super l => .refused l.id (.refuse .superValue (c.at_ l.id))
-  | .type l _ => c.unwritten "names" l.id
-  | .getNode l p => Read.path c l.id p
-  | .lambda l .. => c.unwritten "functions" l.id
-  | .postfix l base ls =>
+/-- Whether only one jump leads to where `e` holds, or to where it does not, and the code ends with
+it. Then it can go on there without a join. -/
+def oneWay : Expr → (holds : Bool) → Bool
+  | .paren _ e, b => oneWay e b
+  | .unary _ .not e, b => oneWay e !b
+  | .binary _ _ rest, b => match rest with
+    | (.and, _) :: _ => b && lastWay rest b
+    | (.or, _) :: _ => !b && lastWay rest b
+    | _ => true
+  | .typeTest _ negated _ _, b => b != negated
+  | .postfix _ (.name _ Front.Word.is_instance_of) [.call _ [.value _, .value _]], b => b
+  | .ternary .., _ => false
+  | _, _ => true
+
+def lastWay : List (SyntaxKinds.BinaryOp × Expr) → Bool → Bool
+  | [], _ => false
+  | [(_, e)], b => oneWay e b
+  | _ :: es, b => lastWay es b
+
+end
+
+mutual
+
+/-- Works out `e`. What is known of it then stands at `e.id` (`Got`). With `to`, it is a condition:
+then it has no value, and its two results lead there. -/
+def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
+  -- A form that has a value and no exits of its own.
+  let value (m : Step) : Step := match to with
+    | none => m
+    | some to => c.decides e m to
+  -- One that has exits.
+  let test (m : Exits → Step) : Step := match to with
+    | none => c.asValue e m
+    | some to => m to
+  match e with
+  | .literal l v => value (Literal.literal c l.id v)
+  | .array l es => value (items c l.id es ≫ .array l.id (es.map (·.id)))
+  | .dict l es => value (entries c l.id es ≫ .dict l.id (es.filterMap keyId) (es.filterMap valueId))
+  | .ternary l bs last => match to with
+    | none => Literal.chain c l.id (last.id, expr c last) (branches c bs)
+    | some to => either c to bs ≫ expr c last (some to)
+  | .paren l e => match to with
+    | none => .want e.id (look (.goal l.id)) ≫ expr c e ≫ .same l.id e.id
+    | some to => expr c e (some to)
+  | .name l x => value (Read.name c l.id x ≫ Read.step c l.id none true true ≫ c.see l.id)
+  | .self l => value (Read.self c l.id)
+  | .super l => value (.refused l.id (.refuse .superValue (c.at_ l.id)))
+  | .type l _ => value (c.unwritten "names" l.id)
+  | .getNode l p => value (Read.path c l.id p)
+  | .lambda l .. => value (c.unwritten "functions" l.id)
+  -- A function of the language goes before what is declared (§2.3).
+  | .postfix l (.name _ Front.Word.is_instance_of) [.call _ [.value e, .value t]] =>
+    test fun to => c.testInstance l.id e.id t (expr c e) to
+  | .postfix l base ls => value <|
     -- What the place wants is for the last link, which can go by it.
     (match ls.getLast? with | some last => .want last.id (look (.goal l.id)) | none => .stay) ≫ (match base with
-      | .name b x => Read.name c b.id x ≫ Read.step c b.id none true false ≫ links c ⟨b.id, true, none, false⟩ ls
+      | .name b x => Read.name c b.id x (ls matches .call .. :: _) ≫ Read.step c b.id none true false ≫ c.see b.id ≫ links c ⟨b.id, true, none, false⟩ ls
       | .self b => match ls with
         -- A member of `self` is one without anything before it, so no reference is counted for
         -- it (§4.3.1 point 3).
@@ -73,15 +136,26 @@ def expr (c : Cx) : Expr → Step
         | ls => .refused b.id (.refuse .superValue (c.at_ b.id)) ≫ links c ⟨b.id, false, none, false⟩ ls
       | base => expr c base ≫ c.value base.id ≫ links c ⟨base.id, false, none, false⟩ ls)
     ≫ .same l.id ((ls.getLast?.map Link.id).getD base.id)
-  | .binary l first rest =>
-    if rest.any (·.1 matches .and | .or) then expr c first ≫ operands c rest ≫ c.unwritten "tests" l.id
-    else expr c first ≫ chain c l.id first.id 0 rest
-  -- The one number that has no literal without its minus (§1.3).
-  | .unary l .negate (.literal _ .twoTo63) => Literal.literal c l.id (.int (-9223372036854775808))
-  | .unary l op e => expr c e ≫ (if op matches .not then c.unwritten "tests" l.id else Operator.unary c l.id e.id op)
-  | .await l e => expr c e ≫ c.unwritten "tasks" l.id
-  | .cast l e _ | .typeTest l _ e _ => expr c e ≫ c.unwritten "tests" l.id
-  | .hole l _ => c.hole l.id
+  | .binary l first rest => match rest with
+    | (.and, _) :: _ => test fun to => connect c true to first.id (oneWay first true) (fun to => expr c first (some to)) rest
+    | (.or, _) :: _ => test fun to => connect c false to first.id (oneWay first false) (fun to => expr c first (some to)) rest
+    | _ => match nullIn first rest with
+      | some (op, .both) => value (.leaf l.id (α := fun _ => Unit) (pure ⟨.builtin .bool, ()⟩) fun t _ _ => do
+          return some (.lit t.ty (.bool (op matches .equal)) (← c.N.id t.ty)))
+      | some (op, .left) => test fun to => compared c l.id (op matches .equal) op to rest
+      | some (op, .right) => test fun to => c.testSome l.id op first (expr c first) (if op matches .equal then to.swap else to)
+      | none => value (expr c first ≫ chain c l.id first.id 0 rest)
+  | .unary l op e => match op with
+    | .not => test fun to => expr c e (some to.swap)
+    -- The one number that has no literal without its minus (§1.3).
+    | .negate => match e with
+      | .literal _ .twoTo63 => value (Literal.literal c l.id (.int (-9223372036854775808)))
+      | _ => value (expr c e ≫ Operator.unary c l.id e.id op)
+    | _ => value (expr c e ≫ Operator.unary c l.id e.id op)
+  | .await l e => value (expr c e ≫ c.unwritten "tasks" l.id)
+  | .cast l e t => value (c.valueFor e.id (pure none) (expr c e) ≫ c.cast l.id e.id (Front.Written.ofType t).at_ (c.written t))
+  | .typeTest l negated e t => test fun to => c.testType l.id e.id t (expr c e) (if negated then to.swap else to)
+  | .hole l _ => value (c.hole l.id)
 where
   keyId : DictEntry → Option UInt32
     | .entry _ k _ => some k.id
@@ -102,13 +176,32 @@ def entries (c : Cx) (n : UInt32) : List DictEntry → Step
   | .missing _ :: es => entries c n es
 
 /-- The arms of a conditional, each with its condition. -/
-def branches (c : Cx) : List (Expr × Expr) → List ((UInt32 × Step) × (UInt32 × Step))
+def branches (c : Cx) : List (Expr × Expr) → List ((UInt32 × Step) × (UInt32 × (Way → Way → Step)))
   | [] => []
-  | (v, k) :: bs => ((v.id, expr c v), (k.id, expr c k)) :: branches c bs
+  | (v, k) :: bs => ((v.id, expr c v), (k.id, fun yes no => expr c k (some (yes, no)))) :: branches c bs
 
-def operands (c : Cx) : List (SyntaxKinds.BinaryOp × Expr) → Step
+/-- The operands of `and` or `or`. `first` is the one before `rest`, and `one` says that it leaves
+only one way to the next. -/
+def connect (c : Cx) (and_ : Bool) (to : Exits) (id : UInt32) (one : Bool) (first : Exits → Step) :
+    List (SyntaxKinds.BinaryOp × Expr) → Step
+  | [] => first to
+  | (_, e) :: rest =>
+    let on : Way := ⟨id, if and_ then .yes else .no⟩
+    let m := first (if and_ then (on, to.2) else (to.1, on))
+    (if one then m ≫ c.resume on else c.region on m true)
+      ≫ connect c and_ to e.id (oneWay e and_) (fun to => expr c e (some to)) rest
+
+/-- `None == e`. -/
+def compared (c : Cx) (n : UInt32) (equal : Bool) (op : SyntaxKinds.BinaryOp) (to : Exits) : List (SyntaxKinds.BinaryOp × Expr) → Step
   | [] => .stay
-  | (_, e) :: es => expr c e ≫ operands c es
+  | (_, e) :: _ => c.testSome n op e (expr c e) (if equal then to.swap else to)
+
+/-- `v0 if c0 else v1 if c1 else` as a condition, up to the last `else`. -/
+def either (c : Cx) (to : Exits) : List (Expr × Expr) → Step
+  | [] => .stay
+  | (v, k) :: bs =>
+    let (yes, no) := exits k.id
+    c.region no (c.region yes (expr c k (some (yes, no))) true ≫ expr c v (some to)) true ≫ either c to bs
 
 /-- The operators of one node, from the left: each runs before the next operand is worked out
 (§4.2). `left` is the operand on the left, and then `n` itself with the result so far. -/
@@ -120,7 +213,7 @@ def chain (c : Cx) (n left : UInt32) (i : Nat) : List (SyntaxKinds.BinaryOp × E
 def links (c : Cx) (b : Base) : List Link → Step
   | [] => .stay
   | .member l x :: ls => (match x with
-      | some x => Read.member c l.id b.node b.thing x.name ≫ Read.step c l.id (some b.node) false ls.isEmpty
+      | some x => Read.member c l.id b.node b.thing x.name ≫ Read.step c l.id (some b.node) false ls.isEmpty ≫ c.see l.id (some b.node)
       | none => c.hole l.id) ≫ links c ⟨l.id, true, some b.node, false⟩ ls
   | .call l as :: ls => call c l b as (args c l.id 0 as) ≫ links c ⟨l.id, false, none, false⟩ ls
   | .subscript l e :: ls => expr c e ≫ Operator.subscript c l.id b.node e.id ≫ links c ⟨l.id, false, none, false⟩ ls
@@ -135,37 +228,66 @@ def args (c : Cx) (n : UInt32) (i : Nat) : List Arg → Step
 
 end
 
+/-- A path that can name a type, with its value if it does not. Type arguments come with `calls`. -/
+def path (c : Cx) (e : Expr) : Step := match e with
+  | .name l x => Read.name c l.id x ≫ c.readOrType l.id none true ≫ c.see l.id
+  | .postfix l (.name b x) ls =>
+    Read.name c b.id x ≫ Read.step c b.id none true false ≫ c.see b.id ≫ go b.id ls ≫ .same l.id ((ls.getLast?.map Link.id).getD b.id)
+  | e => expr c e
+where
+  go (on : UInt32) : List Link → Step
+    | [] => .stay
+    | .member l (some x) :: ls => Read.member c l.id on true x.name
+        ≫ (if ls.isEmpty then c.readOrType l.id (some on) false else Read.step c l.id (some on) false false)
+        ≫ c.see l.id (some on) ≫ go l.id ls
+    | .member l none :: _ => c.hole l.id
+    | k :: ls => c.unwritten "names" k.id ≫ go k.id ls
+
+/-- Whether `e` can name a type at all. -/
+def canName : Expr → Bool
+  | .name .. => true
+  | .postfix _ (.name ..) ls => ls.all fun | .call .. => false | _ => true
+  | _ => false
+
 mutual
 
 /-- Runs `s`. A statement has no value. -/
 def stmt (c : Cx) : Stmt → Step
-  | .expr l e => expr c e ≫ c.unwritten "flow" l.id
-  | .var l _ _ _ e | .return_ l e => optional c e ≫ c.unwritten "flow" l.id
-  | .const l _ _ _ e => expr c e ≫ c.unwritten "flow" l.id
-  | .assign l _ target e => expr c target ≫ expr c e ≫ c.unwritten "places" l.id
-  | .assert l e message => expr c e ≫ optional c message ≫ c.unwritten "flow" l.id
-  | .if_ l bs last => ifs c bs ≫ (match last with | some (.mk _ b) => block c b | none => .stay) ≫ c.unwritten "flow" l.id
-  | .while_ l e b => expr c e ≫ block c b ≫ c.unwritten "flow" l.id
-  | .for_ l _ _ e b => expr c e ≫ block c b ≫ c.unwritten "flow" l.id
-  | .match_ l e bs => expr c e ≫ (match bs with | .present _ bs => cases c bs | .missing _ => .stay) ≫ c.unwritten "patterns" l.id
-  | .break_ l | .continue_ l | .breakpoint l => c.unwritten "flow" l.id
+  | .expr _ e => c.runs e.id (expr c e)
+  -- What has no name, the parser has reported.
+  | .var _ none _ _ (some e) | .const _ none _ _ e => c.runs e.id (expr c e)
+  | .var _ none _ _ none => .stay
+  | .var l (some x) t _ (some e) => c.declares l.id x.name .var (t.map (c.written ·)) e.id (expr c e)
+  | .var l (some x) t _ none =>
+    if l.damaged && t.isNone then .declareOpen c (c.local_ l.id x.name .var) (c.loc l.id) (.stop (.syntax l.id))
+    else c.declaresOpen l.id x.name (t.map (c.written ·))
+  | .const l (some x) t _ e =>
+    if t.isNone && canName e then c.declaresAlias l.id x.name e.id (path c e) (Test.worthOf c e)
+    else c.declaresConst l.id x.name (t.map (c.written ·)) e.id (expr c e) (Test.worthOf c e)
+  | .return_ l (some e) => c.returns l.id e.id (expr c e)
+  | .return_ l none => if l.damaged then c.hole l.id else c.returnsNone l.id
+  | .assign l op target e => match op, target with
+    | .equal, .name t x => .on (fun s => (s.names.getD x []).head?) (fun k => (Except.ok.inj (k.at_ (.named x) _ rfl)).symm) fun
+      | some y => c.sets t.id y x e.id (expr c e)
+      | none => .alone (c.loc e.id) (expr c e) ≫ c.unwrittenHere "places" l.id
+    | _, target => .alone (c.loc target.id) (expr c target) ≫ .alone (c.loc e.id) (expr c e) ≫ c.unwrittenHere "places" l.id
+  | .assert l e message => c.asserts l.id e.id (fun to => expr c e (some to)) (message.map fun m => (m.id, expr c m))
+  | .if_ l bs last => c.branches l.id (ifs c bs) (match last with | some (.mk _ b) => block c b | none => .stay)
+  | .while_ l e _ | .for_ l _ _ e _ => c.runs e.id (expr c e) ≫ c.unwrittenHere "flow" l.id
+  | .match_ l e _ => c.runs e.id (expr c e) ≫ c.unwrittenHere "patterns" l.id
+  | .break_ l | .continue_ l => c.unwrittenHere "flow" l.id
+  | .breakpoint l => c.breaks l.id
   | .pass _ | .skipped _ | .annotation _ => .stay
   | .hole l _ => c.hole l.id
 
-def optional (c : Cx) : Option Expr → Step
-  | some e => expr c e
-  | none => .stay
+/-- Each condition, and what runs where it holds. -/
+def ifs (c : Cx) : List IfBranch → List (UInt32 × (Exits → Step) × Step)
+  | [] => []
+  | .mk _ e b :: bs => (e.id, (fun to => expr c e (some to)), block c b) :: ifs c bs
 
-def ifs (c : Cx) : List IfBranch → Step
-  | [] => .stay
-  | .mk _ e b :: bs => expr c e ≫ block c b ≫ ifs c bs
-
-def cases (c : Cx) : List MatchBranch → Step
-  | [] => .stay
-  | .mk _ _ guard b :: bs => optional c guard ≫ block c b ≫ cases c bs
-
+/-- The names of a block end with it. What it holds ends with the code around it. -/
 def block (c : Cx) : Syntax.Block → Step
-  | .present _ ss => stmts c ss
+  | .present l ss => .scope (stmts { c with inside := { c.inside with block := l.id } } ss)
   | .missing _ => .stay
 
 def stmts (c : Cx) : List Stmt → Step
@@ -173,5 +295,20 @@ def stmts (c : Cx) : List Stmt → Step
   | s :: ss => stmt c s ≫ stmts c ss
 
 end
+
+/-- The node of a body, to which its `return`s leave, and the block of the parameters (§2.3.2). -/
+def root : Syntax.Block → UInt32
+  | .present l _ => l.id
+  | .missing _ => 0
+
+/-- The body `b` of a function that gives what `gives` says, or whose `return`s decide that. The
+parameters are there already, with `root b` as their block. `at_` is where an error stands that its
+end can be reached. -/
+def body (c : Cx) (gives : Option (Judge St Types.View)) (at_ : Place) (b : Syntax.Block) : Step :=
+  let c := { c with inside := { fn := root b, gives } }
+  block c b ≫ match b with
+    | .present .. => c.ends at_
+    -- What it does, the parser could not read.
+    | .missing _ => .stay
 
 end Check.Walk

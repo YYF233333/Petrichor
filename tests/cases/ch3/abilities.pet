@@ -1,0 +1,109 @@
+# §3.6.1 and §2.2 item 3: which types have a default, an order, a form in the
+# engine, a form as data, or can be keys that the engine shares.
+
+struct Full:
+	var x: int = 0
+	var made: Made = Made.new()
+
+struct Part:
+	var x: int = 0
+	var y: int
+
+struct Ordered:
+	var x: int
+	var y: String?
+
+class Made:
+	pass
+
+enum Zero { A, B }
+
+enum NoZero { ONE = 1, TWO = 2 }
+
+enum Load { Nothing, Task_(t: Task[int]) }
+
+enum Chain[X] { End, Link(x: X, tail: Chain[X]) }
+
+enum Twisted[X] { End, Link(x: X, tail: Twisted[Task[X]]) }
+
+interface Named:
+	@readonly var title: String
+
+func default[T: Default]() -> void: pass
+func order[T: Ord]() -> void: pass
+func native[T: Native]() -> void: pass
+func data[T: ToVariant]() -> void: pass
+func key[T: NativeKey]() -> void: pass
+
+
+#> 3.6.1a 2.2.3a5 2.2.3a6 2.2.3a7: a default
+func defaults() -> void:
+	default[Full]()
+	default[Part]()  #! lacks at `Part`
+	default[Zero]()
+	default[NoZero]()  #! lacks at `NoZero`
+	default[NoZero?]()
+	default[Side]()
+	default[Array[Part]]()
+	default[Made]()  #! lacks at `Made`
+	default[Named]()  #! lacks at `Named`
+	default[Load]()  #! lacks at `Load`
+	default[Result[int, int]]()  #! lacks at `Result[int, int]`
+	default[Task[int]]()  #! lacks at `Task[int]`
+	default[Callable]()
+
+
+#> 3.6.1b: an order
+func orders() -> void:
+	order[Ordered]()
+	order[Array[Ordered?]]()
+	order[Result[int, String]]()
+	order[NoZero]()
+	order[Vector2]()
+	order[Chain[int]]()
+	order[bool]()
+	order[Full]()  #! lacks at `Full`
+	order[Made]()  #! lacks at `Made`
+	order[Load]()  #! lacks at `Load`
+	order[Chain[Made]]()  #! lacks at `Chain[Made]`
+	order[Twisted[int]]()  #! lacks at `Twisted[int]`
+	order[Dictionary[int, int]]()  #! lacks at `Dictionary[int, int]`
+	order[Variant]()  #! lacks at `Variant`
+
+
+#> 3.6.1c 3.6.1.1: a form in the engine
+func natives() -> void:
+	native[int?]()
+	native[Made]()
+	native[Named?]()
+	native[Array[Made?]]()
+	native[Array[int?]]()  #! lacks at `Array[int?]`
+	native[int??]()  #! lacks at `int??`
+	native[Variant]()
+	native[Variant?]()  #! lacks at `Variant?`
+	native[Full]()  #! lacks at `Full`
+	native[Dictionary[String, Made]]()
+	native[Dictionary[Variant, int]]()  #! lacks at `Dictionary[Variant, int]`
+
+
+#> 3.6.1d: a form as data
+func datas() -> void:
+	data[Array[int?]]()
+	data[int??]()
+	data[Part]()
+	data[Result[Part, Variant?]]()
+	data[Chain[int]]()
+	data[Load]()  #! lacks at `Load`
+	data[Twisted[int]]()  #! lacks at `Twisted[int]`
+	data[Dictionary[String, Task[int]]]()  #! lacks at `Dictionary[String, Task[int]]`
+
+
+#> 3.6.1e: a key in a dictionary that the engine shares
+func keys() -> void:
+	key[int]()
+	key[String]()
+	key[Made]()
+	key[Zero]()
+	key[Full]()  #! lacks at `Full`
+	key[Variant]()  #! lacks at `Variant`
+	key[Dictionary[int, int]]()  #! lacks at `Dictionary[int, int]`

@@ -1,0 +1,272 @@
+# §4.5.2: what a `for` loop reads, and when.
+
+func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+
+#> 4.5.2 4.5.2a: a count and a range are read once, before the first round
+#> call counted()
+#>   to
+#>   0
+#>   1
+#>   5
+#>   3
+#>   1
+@reflect func counted() -> void:
+	var n := 2
+	for i in say("to", n):
+		n = 9
+		print(i)
+	for i in range(5, 0, -2):
+		print(i)
+	for i in -3:
+		print("not reached")
+	for i in range(3, 3):
+		print("nor this")
+
+
+#> 4.5.2a: a range at the end of int does not start again from below
+#> call last_ints()
+#>   9223372036854775805
+#>   -9223372036854775807
+@reflect func last_ints() -> void:
+	for i in range(9223372036854775805, 9223372036854775807, 3):
+		print(i)
+	for i in range(-9223372036854775807, -9223372036854775808, -5):
+		print(i)
+
+
+#> 4.5.2a: a step of 0 is an error before the first round
+#> call no_step(0)
+#>   ! StepZero at `for i in range(0, 3, step):`
+@reflect func no_step(step: int) -> void:
+	for i in range(0, 3, step):
+		print("not reached")
+
+
+#> 4.5.2c: an array is read round by round, so items added are met and items removed shift the rest
+#> call changing_array()
+#>   1
+#>   2
+#>   3
+#>   10
+#>   20
+#>   a
+#>   c
+@reflect func changing_array() -> void:
+	var added := [1, 2]
+	for x in added:
+		if x == 1:
+			added.append(3)
+		print(x)
+	var replaced := [10, 11]
+	for x in replaced:
+		replaced[1] = 20
+		print(x)
+	var removed := ["a", "b", "c"]
+	for x in removed:
+		print(x)
+		removed.erase("b")
+
+
+#> 4.5.2c: another array in the variable changes nothing for the loop
+#> call other_array()
+#>   1
+#>   2
+@reflect func other_array() -> void:
+	var xs := [1, 2]
+	for x in xs:
+		xs = [7, 8, 9]
+		print(x)
+
+
+#> 4.5.2b: a text gives its characters
+#> call text()
+#>   h
+#>   é
+#>   😀
+@reflect func text() -> void:
+	for c in "hé😀":
+		print(c)
+
+
+#> 4.5.2d: a dictionary gives the keys that it had at the start
+#> call changing_dictionary()
+#>   a
+#>   b
+#>   gone
+#>   c
+#>   3
+@reflect func changing_dictionary() -> void:
+	var d := {"a": 1, "b": 2, "c": 3}
+	for k in d:
+		print(k)
+		if k == "a":
+			d.erase("b")
+			d["later"] = 4
+		if not d.has(k):
+			print("gone")
+	print(len(d))
+
+
+#> 4.5.2: the loop's variable is a copy, a new value for it is not one for the array
+#> call own_variable()
+#>   10
+#>   10
+#>   [1, 2]
+@reflect func own_variable() -> void:
+	var xs := [1, 2]
+	for x in xs:
+		x = 10
+		print(x)
+	print(xs)
+
+
+#> 4.5.2 3.7.3.2: a type for the variable converts each item
+#> call converted()
+#>   1.0
+#>   2.0
+#>   Some(3)
+#>   4
+@reflect func converted() -> void:
+	for x: float in [1, 2]:
+		print(x)
+	for x: int? in 3:
+		if x == 2:
+			print(x.map(func(i: int): return i + 1))
+	var options: Array[int?] = [4]
+	for x: int in options:
+		print(x)
+
+
+#> 4.5.2 3.7.3.2: an item that does not fit ends the loop with an error, none is skipped
+#> call does_not_fit()
+#>   1
+#>   ! CastFailed at `for x: int in items():`
+#> call empty_item()
+#>   1
+#>   ! CastFailed at `for x: int in options():`
+@reflect func does_not_fit() -> void:
+	for x: int in items():
+		print(x)
+
+func items() -> Array[Variant]:
+	return [1, "a", 3]
+
+@reflect func empty_item() -> void:
+	for x: int in options():
+		print(x)
+
+func options() -> Array[int?]:
+	return [1, None, 3]
+
+
+#> 3.2.4h 3.2.4i 3.2.4j: the items of a literal are made before the first round and converted one by one
+#> call literal()
+#>   a
+#>   b
+#>   1
+#>   2.5
+#>   1.0
+#>   2.5
+#>   [1.0]
+#>   []
+@reflect func literal() -> void:
+	for x: Variant in [say("a", 1), 2.5 if say("b", 1) == 1 else 0.0]:
+		print(x)
+	for x in [1, 2.5]:
+		print(x)
+	for row: Array[float] in [[1], []]:
+		print(row)
+
+
+class Odd:
+	var last: int
+
+	func _iter_init(state: Array) -> bool:
+		print("init ", state)
+		state[0] = 1
+		return last >= 1
+
+	func _iter_next(state: Array) -> bool:
+		print("next ", state)
+		state[0] = (state[0] as int).unwrap() + 2
+		return (state[0] as int).unwrap() <= last
+
+	func _iter_get(state: Variant) -> int:
+		print("get ", state)
+		return (state as int).unwrap() * 10
+
+
+#> 4.5.2e: an object says where to start, whether to go on, and what the item is; each loop has its own state
+#> call own_iterator()
+#>   init [<null>]
+#>   get 1
+#>   10
+#>   init [<null>]
+#>   get 1
+#>   inner 10
+#>   next [1]
+#>   get 3
+#>   30
+#>   init [<null>]
+#>   get 1
+#>   inner 10
+#>   next [3]
+@reflect func own_iterator() -> void:
+	var odd := Odd.new()
+	odd.last = 3
+	for x in odd:
+		print(x)
+		for y in odd:
+			print("inner ", y)
+			break
+
+
+#> 4.5.2e: when it has nothing, no item is asked for
+#> call empty_iterator()
+#>   init [<null>]
+#>   end
+@reflect func empty_iterator() -> void:
+	for x in Odd.new():
+		print("not reached")
+	print("end")
+
+
+class Broken:
+	func _iter_init(state: Array) -> bool:
+		state.append(1)
+		return false
+
+	func _iter_next(state: Array) -> bool:
+		return false
+
+	func _iter_get(state: Variant) -> int:
+		return 0
+
+
+#> 4.5.2e: the box is checked even when the answer is that there is nothing
+#> call broken_iterator()
+#>   ! BoxChanged at `for x in Broken.new():`
+@reflect func broken_iterator() -> void:
+	for x in Broken.new():
+		print("not reached")
+
+
+#> 3.7.3.3a: `break` and `continue` are for the innermost loop
+#> call jumps()
+#>   0 0
+#>   1 0
+#>   end
+@reflect func jumps() -> void:
+	for i in 3:
+		if i == 2:
+			continue
+		var j := 0
+		while true:
+			print(i, " ", j)
+			j += 1
+			if j == 1:
+				break
+	print("end")

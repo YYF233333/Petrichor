@@ -1,4 +1,4 @@
-import Front.Check.Cx
+import Front.Check.Meet
 
 /-
 The expressions of the part `goals`: literals, and `a if c else b`. Each of them waits until
@@ -22,9 +22,29 @@ def known : Syntax.Literal → Option (Builtin × CoreK.Lit)
 def text (c : Cx) (n : UInt32) (x : String) : Step :=
   .leaf n (α := fun _ => Unit) (pure ⟨.builtin .string, ()⟩) fun t _ _ => do return some (.lit t.ty (.str x) (← c.N.id t.ty))
 
+/-- A target inside its layers of `Option`. -/
+def inside : View → View
+  | .option t => inside t
+  | t => t
+
+/-- `"jump"` where a name or a path is wanted is one from the start. So nothing is converted
+when it runs, which `Input.is_action_pressed("jump")` would do each time. -/
+def asWanted (x : String) (t : View) : Option (Builtin × CoreK.Lit) :=
+  match inside t with
+  | .builtin .stringName => some (.stringName, .name x)
+  | .builtin .nodePath => some (.nodePath, .path x)
+  | _ => none
+
 def literal (c : Cx) (n : UInt32) (l : Syntax.Literal) : Step :=
   match known l, l with
-  | some (b, x), _ => .leaf n (α := fun _ => Unit) (pure ⟨.builtin b, ()⟩) fun t _ _ => do return some (.lit t.ty x (← c.N.id t.ty))
+  | some own, l => .leaf n (α := fun _ => CoreK.Lit)
+      (do
+        let goal ← look (.goal n)
+        let (b, x) := match l with
+          | .string s => (goal.bind (asWanted s)).getD own
+          | _ => own
+        return ⟨.builtin b, x⟩)
+      fun t x _ => do return some (.lit t.ty x (← c.N.id t.ty))
   | none, .twoTo63 => c.unwritten "constants" n
   | none, _ => .nothing n
 
@@ -32,11 +52,6 @@ def literal (c : Cx) (n : UInt32) (l : Syntax.Literal) : Step :=
 
 They are converted when the whole gets its type. A lambda among them wants to know before
 (§3.2.1), so its place says what it is for. -/
-
-/-- A target inside its layers of `Option`. -/
-def inside : View → View
-  | .option t => inside t
-  | t => t
 
 def goal (n : UInt32) (part : View → Option View) : Judge St (Option View) := do
   return (← look (.goal n)).bind fun t => part (inside t)
@@ -66,9 +81,11 @@ def arm (n e : UInt32) (m : Step) : Step := (Step.want e (look (.goal n))).seq (
 
 /-- `v0 if c0 else v1 if c1 else last`. The rest of the chain has no node of its own, so it is
 put together at `n`, and becomes a part of what is before it. -/
-def chain (c : Cx) (n : UInt32) (last : UInt32 × Step) : List ((UInt32 × Step) × (UInt32 × Step)) → Step
+def chain (c : Cx) (n : UInt32) (last : UInt32 × Step) : List ((UInt32 × Step) × (UInt32 × (Way → Way → Step))) → Step
   | [] => (arm n last.1 last.2).seq (.same n last.1)
   | ((v, a), (k, test)) :: rest =>
-    (c.valueFor k (pure (some (.builtin .bool))) test).seq (.either n k v n (arm n v a) (chain c n last rest))
+    let yes : Way := ⟨k, .yes⟩
+    let no : Way := ⟨k, .no⟩
+    c.either n v n yes no (test yes no) (arm n v a) (chain c n last rest)
 
 end Check.Literal

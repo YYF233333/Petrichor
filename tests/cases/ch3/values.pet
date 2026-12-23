@@ -1,0 +1,153 @@
+# Chapter 3: values that do not fit where they stand, for the checker.
+extends Node
+
+struct Hit:
+	var damage: int = 1
+
+func nothing() -> void:
+	pass
+
+func add(a: int, b: int = 1) -> int:
+	return a + b
+
+
+#> 3.1.1: what has no result is no value
+func no_values() -> void:
+	nothing()
+	var a := nothing()  #! no_value at `nothing()`
+	print(nothing())  #! no_value at `nothing()`
+	var b := [nothing()]  #! no_value at `nothing()`
+	return nothing()  #! no_value at `nothing()`
+
+
+#> 3.1.1.4: a result goes over by each of its sides, what can be written to does not go over at all
+func by_sides(sprites: Array[Sprite2D], task: Task[int], sum: Result[int, String], call_: func() -> int) -> void:
+	var whole: Result[float, String] = sum
+	var nodes: Array[Node] = sprites  #! mismatch at `sprites`
+	var later: Task[float] = task  #! mismatch at `task`
+	var given: func() -> float = call_  #! mismatch at `call_`
+
+
+#> 3.1.1.5: into a plain type of the engine goes only what the engine can hold as that
+func plain(maybe: Variant?, hits: Array[Hit], gaps: Array[int?], ints: Array[int], hit: Hit) -> void:
+	var v: Variant = maybe  #! mismatch at `maybe`
+	v = hit  #! mismatch at `hit`
+	v = ints
+	var xs: Array = 1  #! mismatch at `1`
+	xs = hits  #! mismatch at `hits`
+	xs = gaps  #! mismatch at `gaps`
+	xs = ints
+
+
+#> 3.1.2a: a type makes itself only from what it can be made from
+func conversions(node: Node) -> void:
+	print(int("1"), float(2), int(3))
+	print(int(Vector2(1, 2)))  #! overload at `(Vector2(1, 2))`
+	print(float(node))  #! overload at `(node)`
+	print(bool("x"))  #! overload at `("x")`
+	print(String(3))  #! overload at `(3)`
+	print(Vector2("(1, 2)"))  #! overload at `("(1, 2)")`
+	print(Color(5))  #! overload at `(5)`
+	print(Color("red"), String(&"a"), NodePath("a/b"), Vector2(Vector2i(1, 2)))
+
+
+#> 3.2.1: `Ok` and `Err` make a result and nothing else
+func not_a_result() -> int:
+	var x: int = Ok(1)  #! mismatch at `Ok(1)`
+	var y: Result[int, String]? = Ok(1)
+	return Err("no")  #! mismatch at `Err("no")`
+
+
+#> 3.2.4d: a value in a format says its type itself
+func formatted(v: Variant) -> void:
+	print("%s" % [v])
+	print("%s" % [null])  #! untyped at `null`
+	print("%s %s" % ["a", []])  #! untyped at `[]`
+
+
+#> 3.3.3: a function of many forms is a value only where one of them is asked for
+func many_forms() -> void:
+	var one: func(int) -> int = abs
+	print(one.call(-1))
+	var any := abs  #! overload at `abs`
+
+
+#> 1.4.2e 3.3.1: a function takes its arguments by their places
+func by_places() -> void:
+	print(add(1, 2))
+	print(add(1, b = 2))  #! named_arg at `b`
+
+
+#> 3.5.1 4.4.2b: a value of any type is looked at first, and used afterwards
+func untouched(v: Variant) -> void:
+	print(v + 1)  #! no_operator at `+`
+	print(v < 1)  #! no_operator at `<`
+	print(-v)  #! no_unary at `-`
+	print(v[0])  #! not_iterable at `v`
+	print(v.x)  #! no_member at `x`
+	for x in v: print(x)  #! not_iterable at `v`
+	if v is Array:
+		for x in v: print(x)
+
+
+#> 3.5.2.1: `flatten` takes a layer away where there are two
+func layers(one: int?, two: int??) -> void:
+	print(two.flatten())
+	print(one.flatten())  #! no_member at `flatten`
+
+
+#> 3.5.2.2a 3.5.2.2b: what orders, adds up or fills in needs items that can be ordered, added or made
+func containers(nodes: Array[Node], ints: Array[int], floats: Array[float], by_node: Dictionary[Node, int], items: Dictionary[String, Item]) -> void:
+	nodes.sort()  #! lacks at `sort`
+	print(nodes.max())  #! lacks at `max`
+	print(nodes.bsearch(self))  #! lacks at `bsearch`
+	print(ints + floats)  #! no_operator at `+`
+	print(ints + [1.5])  #! mismatch at `1.5`
+	by_node.sort()  #! lacks at `sort`
+	print(items.get_or_add("a"))  #! lacks at `("a")`
+	print(items.get_or_add("a", Item.new("b")))
+
+
+#> 3.5.4.2: what a function gives back has to fit what it is given the next time
+func reduced(ints: Array[int]) -> void:
+	print(ints.reduce(func(sum, x): return sum * 0.5, 0))
+	print(ints.reduce(func(sum, x): return Some(sum), 0))  #! mismatch at `Some(sum)`
+
+
+#> 3.5.5.3: what a compound assignment gives has to fit the place
+func compound(n: int, x: float, name_: String) -> void:
+	x += 1
+	n += 1.5  #! mismatch at `1.5`
+	name_ += "a"
+	name_ += 1  #! no_operator at `+=`
+
+
+#> 3.7.3.1 4.5.2e: a loop goes over a container, a text, a number or an object with the three methods
+class Three:
+	func _iter_init(state: Array) -> bool:
+		return false
+
+	func _iter_next(state: Array) -> bool:
+		return false
+
+	func _iter_get(state: Variant) -> int:
+		return 1
+
+class Two:
+	func _iter_init(state: Array) -> bool:
+		return false
+
+	func _iter_next(state: Array) -> bool:
+		return false
+
+func loops(three: Three, two: Two, b: bool) -> void:
+	for x in three: print(x + 1)
+	for x in two: print(x)  #! not_iterable at `two`
+	for x in b: print(x)  #! not_iterable at `b`
+
+
+#> 1.6.4: a pattern compares with what is known, and calls nothing
+func patterns(n: int) -> void:
+	match n:
+		add(1, 2): pass  #! not_const at `add(1, 2)`
+		_: pass

@@ -35,6 +35,9 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
 #endif
 
 namespace base = petrichor::compiler::base;
@@ -150,6 +153,16 @@ private:
 int main(int p_count, char **p_arguments) {
 #ifdef _WIN32
 	_setmode(_fileno(stdout), _O_BINARY);
+	// All cases take 50 MB. A checker that grows without end on one of them then fails that
+	// program, and does not take the memory of the machine.
+	JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+	limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+	limits.ProcessMemoryLimit = size_t{ 2 } << 30;
+	const HANDLE job = CreateJobObjectW(nullptr, nullptr);
+	if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) || !AssignProcessToJobObject(job, GetCurrentProcess())) {
+		std::fprintf(stderr, "no limit on memory could be set\n");
+		return 2;
+	}
 #endif
 	std::ifstream file(p_count > 1 ? p_arguments[1] : "", std::ios::binary);
 	const std::string bytes{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };

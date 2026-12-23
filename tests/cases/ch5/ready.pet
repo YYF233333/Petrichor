@@ -1,0 +1,163 @@
+# §5.1.1 item 2 and §5.1.2: `@onready`, and what the engine makes by itself.
+
+func root() -> Node:
+	return (Engine.get_main_loop() as SceneTree).unwrap().root
+
+static func show(text: String, value: int) -> int:
+	print(text)
+	return value
+
+
+class Base extends Node:
+	var plain := show("plain", 1)
+	@onready var a := show("Base a", 2)
+
+	func _ready() -> void:
+		print("Base ready ", a)
+
+class Unit extends Base:
+	@onready var b: int = show("Unit b", a + 1):
+		set(v):
+			print("set ", v)
+			b = v
+
+	func _ready() -> void:
+		print("Unit ready ", b)
+
+class Unready extends Base:
+	@onready var b := show("Unready b", 4)
+
+
+#> 5.1.1.2: `@onready` values come from the base on, before `_ready`, over what was written before, without the setter
+#> needs Godot
+#> call ready_order()
+#>   plain
+#>   made
+#>   set 50
+#>   Base a
+#>   Unit b
+#>   Unit ready 3
+#>   3
+@reflect func ready_order() -> void:
+	var u := Unit.new()
+	print("made")
+	u.b = 50
+	root().add_child(u)
+	print(u.b)
+	u.free()
+
+
+#> 5.1.1.2: they are evaluated once, also when `_ready` runs again
+#> needs Godot
+#> call ready_twice()
+#>   plain
+#>   Base a
+#>   Unit b
+#>   Unit ready 3
+#>   out
+#>   set 8
+#>   Unit ready 8
+@reflect func ready_twice() -> void:
+	var u := Unit.new()
+	root().add_child(u)
+	root().remove_child(u)
+	print("out")
+	u.b = 8
+	u.request_ready()
+	root().add_child(u)
+	u.free()
+
+
+#> 5.1.1.2 2.6.3.2: an inherited `_ready` runs after the derived class's values
+#> needs Godot
+#> call inherited_ready()
+#>   plain
+#>   Base a
+#>   Unready b
+#>   Base ready 2
+@reflect func inherited_ready() -> void:
+	var u := Unready.new()
+	root().add_child(u)
+	u.free()
+
+
+#> 5.1.1.2: `_ready` called by the program is a method like others
+#> needs Godot
+#> call called_by_hand()
+#>   plain
+#>   ! SlotEmpty at `print("Base ready ", a)`
+@reflect func called_by_hand() -> void:
+	var u := Unready.new()
+	u.queue_free()
+	u._ready()
+
+
+class Armed extends Node:
+	var power := 1
+	var weapon: Item
+
+	func _init() -> void:
+		print("init")
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_ENTER_TREE:
+			print("not notified")
+
+	func _enter_tree() -> void:
+		print("not reached")
+
+	func _ready() -> void:
+		print("ready")
+		print(weapon.name)
+
+
+#> 5.1.2.2d4 4.1.3.1b: a node that got its script from outside is asked for its members when it enters the tree; then nothing of that entry runs, and what comes later does
+#> needs Godot
+#> call enters_without_member()
+#>   init
+#>   attached
+#>   ! RequiredMissing at `var weapon: Item`
+#>   ready
+#>   ! SlotEmpty at `weapon.name`
+#>   inside true
+@reflect func enters_without_member() -> void:
+	var node := Node.new()
+	node.set_script(Armed)
+	print("attached")
+	root().add_child(node)
+	print("inside ", node.is_inside_tree())
+	node.free()
+
+
+#> 5.1.2.2b3 5.1.2.2d3: what a scene does not store and `_init` does not set is missing in its instance
+#> needs Godot
+#> call instance_lacks_member()
+#>   init
+#>   packed
+#>   init
+#>   ! RequiredMissing at `stored.instantiate()`
+@reflect func instance_lacks_member() -> void:
+	var armed := Armed.new(weapon = Item.new("sword"))
+	armed.queue_free()
+	var stored := PackedScene.new()
+	stored.pack(armed)
+	print("packed")
+	stored.instantiate()
+	print("not reached")
+
+
+#> 5.1.2.2b3: the instance of a scene has the first values and `_init` of its class, not the state of the node packed
+#> needs Godot
+#> call instance_is_new()
+#>   plain
+#>   plain
+#>   1
+@reflect func instance_is_new() -> void:
+	var u := Unready.new()
+	u.plain = 9
+	var scene := PackedScene.new()
+	scene.pack(u)
+	u.free()
+	var copy := scene.instantiate()
+	print((copy as Unready).unwrap().plain)
+	copy.free()

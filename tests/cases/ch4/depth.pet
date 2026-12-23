@@ -1,0 +1,166 @@
+# §4.1.3 item 2: at most 1024 calls are active, and what counts as one.
+#
+# The host's call is the first. In `at(n, ...)` the method itself is the first,
+# `reach(n, f)` to `reach(0, f)` are the next n + 1, and `f` is number n + 3.
+
+signal go()
+
+func reach(n: int, f: func() -> int) -> int:
+	return f.call() if n == 0 else reach(n - 1, f)
+
+func down(n: int) -> int:
+	return 0 if n == 0 else 1 + down(n - 1)
+
+
+#> 4.1.3.2a 4.1.3.2b1: the call that would be number 1025 fails where it is written
+#> call dive(1022)
+#>   1022
+#> call dive(1023)
+#>   ! CallDepth at `down(n - 1)`
+#> call dive(1022)
+#>   1022
+@reflect func dive(n: int) -> void:
+	print(down(n))
+
+
+#> 4.1.3.2b1: a lambda is a call
+#> call lambda(1021)
+#>   1
+#> call lambda(1022)
+#>   ! CallDepth at `f.call()`
+@reflect func lambda(n: int) -> void:
+	print(reach(n, func(): return 1))
+
+
+#> 4.1.3.2b3: a default is evaluated within the call that it is for
+#> call defaults(1019)
+#>   1
+#> call defaults(1020)
+#>   ! CallDepth at `one_for_default()`
+@reflect func defaults(n: int) -> void:
+	print(reach(n, func(): return with_default()))
+
+func with_default(x: int = one_for_default()) -> int:
+	return x
+
+func one_for_default() -> int:
+	return 1
+
+
+#> 4.1.3.2b2: the first value of a member counts as one call while it is evaluated
+#> call members(1019)
+#>   2
+#> call members(1020)
+#>   ! CallDepth at `Fields.one()`
+@reflect func members(n: int) -> void:
+	print(reach(n, func(): return Fields.new().sum))
+
+class Fields:
+	var a := Fields.one()
+	var b := a
+	var sum := a + b
+
+	static func one() -> int:
+		return 1
+
+
+#> 4.1.3.2b2: so does the default of a struct's field
+#> call fields(1019)
+#>   3
+#> call fields(1020)
+#>   ! CallDepth at `three()`
+@reflect func fields(n: int) -> void:
+	print(reach(n, func(): return Made().a))
+
+struct Made:
+	var a: int = three()
+	var b: int = 1
+
+static func three() -> int:
+	return 3
+
+
+#> 4.1.3.2b1: an accessor is a call
+#> call accessor(1020)
+#>   4
+#> call accessor(1021)
+#>   ! CallDepth at `self.four`
+@reflect func accessor(n: int) -> void:
+	print(reach(n, func(): return self.four))
+
+var four: int:
+	get: return 4
+
+
+#> 4.1.3.2b1: a constructor is a call
+#> call constructor(1020)
+#>   5
+#> call constructor(1021)
+#>   ! CallDepth at `Built.new(5)`
+@reflect func constructor(n: int) -> void:
+	print(reach(n, func(): return Built.new(5).size))
+
+class Built:
+	var size: int
+
+	func _init(s: int) -> void:
+		size = s
+
+
+#> 4.1.3.2b3: `bind` and a method of the language as a value are no calls of their own
+#> call forwarded(1020)
+#>   6
+#> call forwarded(1021)
+#>   ! CallDepth at `same.bind(6).call()`
+#> call built_in(1022)
+#>   7
+@reflect func forwarded(n: int) -> void:
+	print(reach(n, func(): return same.bind(6).call()))
+
+func same(x: int) -> int:
+	return x
+
+@reflect func built_in(n: int) -> void:
+	var seven: int? = 7
+	print(reach(n, seven.unwrap))
+
+
+#> 4.1.3.2a 5.3.1b: an async function too deep fails at the call, so there is no task
+#> call started(1020)
+#>   in the task
+#>   8
+#> call started(1021)
+#>   ! CallDepth at `short_task()`
+@reflect func started(n: int) -> void:
+	print(reach(n, func():
+		short_task().detach()
+		return 8))
+
+async func short_task() -> void:
+	print("in the task")
+
+
+#> 4.1.3.2a 5.3.4.3c: a waiting task counts as one call when it goes on
+#> call wait()
+#> call emit_at(1020)
+#>   went on
+#>   emitted
+@reflect func wait() -> void:
+	waiting().detach()
+
+async func waiting() -> void:
+	await go
+	print("went on")
+
+@reflect func emit_at(n: int) -> void:
+	reach(n, func():
+		go.emit()
+		print("emitted")
+		return 0)
+
+
+#> 4.1.3.2a 5.3.4.3c: when that is one too many, the task fails and not the one that emits
+#> call wait()
+#> call emit_at(1021)
+#>   ! CallDepth at `await go`
+#>   emitted

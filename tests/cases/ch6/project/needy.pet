@@ -1,0 +1,5 @@
+class_name Needy
+extends Node2D
+# No scene can store the target, which has no value otherwise.
+
+pub var target: Node2D

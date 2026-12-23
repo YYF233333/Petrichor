@@ -81,7 +81,7 @@ def written {ps : List Ty} {t : Ty} (m : Vals ps → W (Val t)) (N : Names := na
   let ((xs, j, code), w) := act {}
   let (decls, w) := decls w
   let outputs := if t = .void then [] else [j]
-  let d : DraftEntry := { name := "f", params := xs, outputs, body := w.fold (if t = .void then .seq code (.ret []) else .ret [code])
+  let d : DraftEntry := { name := "f", params := xs, outputs, body := Emit.finish w.leads (w.fold (if t = .void then .seq code (.ret []) else .ret [code]))
                           vars := w.vars.mapIdx fun i n => s!"{n}_{i}", labels := w.labels }
   let (a, T) := w.tables.named "T"
   let (b, T) := T.named "E"

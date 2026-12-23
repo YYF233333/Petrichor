@@ -34,7 +34,7 @@ where code : Front.BodyId := ⟨Front.Sample.dGet, .func⟩
 def brokenTy : Ty := .cls (.script broken) []
 def nodeTy : Ty := .cls (.engine (nameOf "Node")) []
 
-def wrongClass : Diag := ⟨.notType, .code place, []⟩
+def wrongClass : Diag := ⟨.notType none, .code place, []⟩
 
 /-- A check that a `Broken` is a `Node`, on the answer as it stands. -/
 def naive (v : DeclView) : List Diag :=
@@ -43,7 +43,7 @@ def naive (v : DeclView) : List Diag :=
 /-- The same, with the headers that the answer rests on. -/
 def careful : Move (Table Unit Unit) :=
   .write (do
-    if ← Judge.rests _ _ (Front.sub_reads [] brokenTy nodeTy) then pure () else Judge.refuse (α := Unit) .notType place)
+    if ← Judge.rests _ _ (Front.sub_reads [] brokenTy nodeTy) then pure () else Judge.refuse (α := Unit) (.notType none) place)
     (fun _ s => s) (fun _ l => l)
 
 /-- The view once `Nowhere` has been corrected. -/

@@ -1,0 +1,25 @@
+extends Node2D
+
+#> 6.6.2.2a 6.6.2.2b: a path has the type of the node that every scene has there
+func nodes() -> void:
+	tower($Tower)
+	label($Title)
+	label(get_node("Title"))
+	label($Tower.get_node("../Title"))
+	$Missing.queue_free()  #! no_node at `$Missing`
+	maybe_label(get_node_or_null("Title"))
+	label(get_node_or_null("Title"))  #! mismatch at `get_node_or_null("Title")`
+
+func by_name(name: String) -> void:
+	label(get_node(name))  #! mismatch at `get_node(name)`
+
+func tower(t: Tower) -> void: pass
+func label(l: Label) -> void: pass
+func maybe_label(l: Label?) -> void: pass
+
+
+#> 2.3.5c 6.6.2.4: an autoload is an object by its name, and the class of it where a type stands
+func settings() -> int:
+	var c: Config = Config
+	c.volume = 3
+	return Config.volume

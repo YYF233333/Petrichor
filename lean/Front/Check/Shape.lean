@@ -117,9 +117,28 @@ structure Mark where
 
 /-- The code of an arm that waits for its end. -/
 structure Opened where
-  frames : List Emit.Frame
-  floor  : CoreE.EVar
-  epoch  : Nat
+  block : Emit.Writer.Outer
+  epoch : Nat
+
+/-- A place in the block around two arms that a way into them, or an arm, can fill with a value
+which lives to the end of the statement (§4.3.1). -/
+structure Room where
+  var  : CoreE.EVar
+  /-- `Empty+A`. -/
+  type : CoreK.TyId
+  /-- What stands there at the end of each arm. -/
+  yes  : Code
+  no   : Code
+
+/-- How the code parts into two arms. -/
+inductive Fork where
+  /-- `case e`, whose two tags are these, with names for their parts. -/
+  | split (e : Code) (yes no : String × List CoreE.EVar)
+  /-- `e` jumps to them, with what has been shown there. -/
+  | ways (e : Code) (yes no : CoreE.Label × List CoreE.JParam) (rooms : List Room)
+
+/-- By a `bool`. -/
+def Fork.value (c : Val (.builtin .bool)) : Fork := .split (.atom c.x.atom) ("true", []) ("false", [])
 
 mutual
 
@@ -134,7 +153,7 @@ inductive Parts : Shape → Type where
   | array {n : UInt32} {es : List Shape} (ps : PartsAll es) : Parts (.array n es)
   | dict {n : UInt32} {ks vs : List Shape} (ps : PartsAll ks) (qs : PartsAll vs) : Parts (.dict n ks vs)
   /-- `a` and `b` are the arms, behind the code that stands in them already. -/
-  | cond {n : UInt32} {x y : Shape} (c : Val (.builtin .bool)) (a : Opened) (p : Parts x) (b : Opened) (q : Parts y) (spot : Mark) :
+  | cond {n : UInt32} {x y : Shape} (c : Fork) (a : Opened) (p : Parts x) (b : Opened) (q : Parts y) (spot : Mark) :
       Parts (.cond n x y)
 
 inductive PartsAll : List Shape → Type where
@@ -161,13 +180,61 @@ def Mark.fill {α : Type} (s : Mark) (m : W α) : W α := do
 
 /-- Takes the code of a block away, to end it later. `outer` is what stood around it. -/
 def openArm (outer : Emit.Writer.Outer) (start : Nat) : W Opened := modifyGet fun w =>
-  ({ frames := w.frames, floor := w.floor, epoch := w.epoch }, { w with frames := outer.frames, floor := outer.floor, epoch := start })
+  ({ block := w.hand, epoch := w.epoch }, { w.back outer with epoch := start })
 
-/-- Ends the arm with the value that `m` gives. -/
-def Opened.finish {t : Ty} (a : Opened) (m : W (Val t)) (loc : CoreK.Loc) : W (Block t) := do
-  let outer ← modifyGet fun w =>
-    (({ frames := w.frames, floor := w.floor } : Emit.Writer.Outer), { w with frames := a.frames, floor := a.floor, epoch := a.epoch })
+/-- Ends the arm with the value that `m` gives: the block, the value, and the temporaries of which
+somebody could see that they go before the statement ends. -/
+def Opened.finish {t : Ty} (a : Opened) (m : W (Val t)) (loc : CoreK.Loc) : W (Emit.Writer.Outer × CoreK.Atom × List CoreE.EVar) := do
+  let outer ← modifyGet (·.enter a.block)
+  modify ({ · with epoch := a.epoch })
   let v ← m
-  v.give outer loc
+  let v ← modifyGet (·.keep v.x loc true false)
+  let w ← get
+  let b := w.hand
+  modify (·.back outer)
+  return (b, v.atom, (w.held b.floor b.frames).filter fun x => (w.tables.weight (w.types.getD x.toNat 0)).seen)
+
+/-- An empty place in the block at hand, for an `i`. A join takes over what its ways hold in the
+order in which they got it, which can be another on each. In a place that was there before them, it
+has one. -/
+def vacate (i : CoreK.TyId) : W CoreE.EVar := do
+  let e ← modifyGet (·.emptyPlus i)
+  let y ← modifyGet (·.fresh "e" e)
+  modify (·.push (.bind [y] (.op (.empty e) [] .none)))
+  return y
+
+/-- The value of the arm that is taken: `a` where the test holds, and `b` where it does not. -/
+def Fork.run (N : Names) (f : Fork) {t : Ty} (a b : Opened) (yes no : W (Val t)) (loc : CoreK.Loc) : W (Val t) := do
+  let i ← N.id t
+  let (a, x, as) ← a.finish yes loc
+  let (b, y, bs) ← b.finish no loc
+  let parts (a b : Code) : Code := match f with
+    | .split e (s, xs) (t, ys) => .case e [(s, xs, a), (t, ys, b)]
+    | .ways e (l, ps) (m, qs) _ => .join [(l, ps, a), (m, qs, b)] e
+  let rooms := match f with | .ways _ _ _ rooms => rooms | _ => []
+  if rooms.isEmpty && as.isEmpty && bs.isEmpty then
+    let a ← modifyGet (·.whole a (.atom x))
+    let b ← modifyGet (·.whole b (.atom y))
+    return .ofVar' t (← modifyGet (·.bind "t" i (parts a b)))
+  -- Each temporary gets a place around both arms, which the other arm leaves empty.
+  let room (mine : Bool) (x : CoreE.EVar) : W Room := do
+    let w ← get
+    let i := w.types.getD x.toNat 0
+    let (i, empty) := match w.tables.types[i.toNat]? with | some (.emptyPlus a) => (a, true) | _ => (i, false)
+    let e ← vacate i
+    let type ← modifyGet (·.emptyPlus i)
+    let put : Code := .replace e (.atom (.var x))
+    let full : Code := if empty then put else .op (.full type) [put] .none
+    return { var := e, type, yes := if mine then full else .atom (.var e), no := if mine then .atom (.var e) else full }
+  let rooms := rooms ++ (← as.mapM (room true)) ++ (← bs.mapM (room false))
+  let to ← modifyGet (·.label "next")
+  -- What stands in the arm is moved out of it, so it is held no more where its scope ends.
+  let a ← modifyGet (·.whole a (.jump to (.atom x :: rooms.map (·.yes))))
+  let b ← modifyGet (·.whole b (.jump to (.atom y :: rooms.map (·.no))))
+  let z ← modifyGet (·.fresh "t" i)
+  let ps ← rooms.mapM fun r => do return (← modifyGet (·.fresh "kept" r.type), r.type, CoreE.Hold.at r.var)
+  let own := N.owns t
+  modify (·.push (.next to ((z, i, if own then .append else .none) :: ps) (parts a b)))
+  return .ofVar' t { atom := .var z, type := i, own }
 
 end Check

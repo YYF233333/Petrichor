@@ -1,0 +1,6 @@
+class_name ByTypeB
+
+const A := preload("by_type_a.pet")
+
+pub func partner() -> A?:
+	return None

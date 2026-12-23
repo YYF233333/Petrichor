@@ -1,0 +1,3 @@
+extends Node
+
+const BOTH := [preload("walker.tscn"), preload("walker_too.tscn")]

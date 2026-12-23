@@ -1,0 +1,236 @@
+# §2.7 and §3.6.1: what a generic declaration may do, and what may be put into it.
+
+class A:
+	var size := 1
+
+class B extends A:
+	pass
+
+interface Named:
+	@readonly var title: String
+
+interface Sized:
+	@readonly var size: int
+
+class NamedA extends A implements Named:
+	pub var title: String = "a"
+
+struct Plain:
+	var n: int
+
+struct Full:
+	var n: int = 0
+
+struct Pair[X, Y]:
+	var first: X
+	var second: Y
+
+class Stack[T]:
+	var items: Array[T] = []
+
+	func push(x: T) -> void:
+		items.append(x)
+
+class Sorted[T: Ord] extends Stack[T]:
+	func lowest() -> T:
+		return items.min()
+
+enum Tree[T] { Leaf, Branch(value: T, below: Array[Tree[T]]) }
+
+
+#> 2.7.3.2b 2.7.3.1d: a type parameter can do what its constraints prove, and nothing else
+func compares[T](a: T, b: T) -> bool:
+	return a == b
+
+func orders[T](a: T, b: T) -> bool:
+	return a < b  #! lacks at `<`
+
+func orders_too[T: Ord](a: T, b: T) -> bool:
+	return a < b
+
+func adds[T](a: T, b: T) -> T:
+	return a + b  #! no_operator at `+`
+
+func makes[T]() -> T:
+	var x: T
+	return x  #! unassigned at `x`
+
+func makes_too[T: Default]() -> T:
+	var x: T
+	return x
+
+func adds_key[T](d: Dictionary[int, T]) -> T:
+	return d.get_or_add(1)  #! lacks at `(1)`
+
+func adds_key_too[T: Default](d: Dictionary[int, T]) -> T:
+	return d.get_or_add(1)
+
+func grows[T](xs: Array[T]) -> void:
+	xs.resize(3)
+
+func to_engine[T](x: T) -> Variant:
+	return x  #! lacks at `x`
+
+func to_engine_too[T: Native](x: T) -> Variant:
+	return x
+
+func encodes[T: ToVariant](x: T) -> Variant:
+	return Variant(x)
+
+
+#> 2.7.3.1b 2.7.3.1d: a member comes from a class or interface among the constraints
+func member[T](x: T) -> int:
+	return x.size  #! no_member at `size`
+
+func member_too[T: A](x: T) -> int:
+	return x.size
+
+func two[T: A & Named](x: T) -> String:
+	return x.title + str(x.size)
+
+func is_object[T: A](x: T) -> Object:
+	return x
+
+func is_no_object[T](x: T) -> Object:
+	return x  #! mismatch at `x`
+
+
+#> 2.7.2.1b: every argument written meets the constraints
+func written(plain: Plain, a_only: A) -> void:
+	var a: Sorted[int]
+	var b: Sorted[A]  #! lacks at `A`
+	two[NamedA](NamedA.new())
+	two[A](a_only)  #! not_below at `A`
+	makes_too[Full]()
+	makes_too[Plain]()  #! lacks at `Plain`
+	makes_too[A]()  #! lacks at `A`
+	to_engine_too[int?](1)
+	to_engine_too[int??](1)  #! lacks at `int??`
+	to_engine_too[Plain](plain)  #! lacks at `Plain`
+	encodes[Plain](plain)
+	encodes[Task[int]](never())  #! lacks at `Task[int]`
+
+func never() -> Task[int]:
+	return later()
+
+async func later() -> int:
+	return 1
+
+
+#> 2.7.2.1b 3.5.4: and so does one that is worked out
+func worked_out(plain: Plain) -> void:
+	print(orders_too(1, 2), orders_too("a", "b"), orders_too([1], [2]))
+	print(orders_too(plain, plain))
+	print(orders_too(A.new(), A.new()))  #! lacks at `orders_too(A.new(), A.new())`
+	two(NamedA.new())
+	two(A.new())  #! not_below at `two(A.new())`
+
+
+#> 3.6.1.2: a constraint asks a type for all its parts, as deep as they go
+func parts() -> void:
+	orders_too[Pair[int, String]](Pair(first = 1, second = "a"), Pair(first = 1, second = "b"))
+	var a: Sorted[Pair[int, A]]  #! lacks at `Pair[int, A]`
+	var b: Sorted[Tree[int]]
+	var c: Sorted[Tree[Task[int]]]  #! lacks at `Tree[Task[int]]`
+	var d: Sorted[Array[int?]]
+
+
+#> 2.7.2.2 2.7.2.3 2.7.2.5: a type is written with all its arguments, a construction may leave them out if they show
+func left_out() -> void:
+	var a: Stack  #! type_args at `Stack`
+	var b: Stack[int, int]  #! type_args at `Stack[int, int]`
+	var c := Pair(first = 1, second = "a")
+	var d: Pair[int, String] = c
+	var e: Stack[int] = Stack.new()
+	var f := Stack.new()  #! needs_type_args at `Stack.new()`
+	var g := Tree.Leaf  #! needs_type_args at `Tree.Leaf`
+	var h: Tree[int] = Tree.Leaf
+	print(Stack)
+	print(Stack[int])  #! no_value at `Stack[int]`
+
+
+#> 2.6.2.2d 2.7.1.1c: what is made with two arguments is two types
+func apart(b: Stack[B], pair: Pair[int, B]) -> void:
+	var a: Stack[A] = b  #! mismatch at `b`
+	var p: Pair[int, A] = pair  #! mismatch at `pair`
+	var q: Pair[float, B] = pair  #! mismatch at `pair`
+	var o: Object = b
+
+
+#> 2.7.1.2c 2.7.3.1b: a constraint is a class, an interface or one of five names, and two of them do not exclude each other
+func bounded[T: Named & Sized & Ord](x: T) -> void: pass
+func by_struct[T: Plain](x: T) -> void: pass  #! not_bound at `Plain`
+func by_parameter[T, U: T](x: T, y: U) -> void: pass  #! not_bound at `U: T`
+func apart_classes[T: Node2D & Control](x: T) -> void: pass  #! bounds_exclude at `Control`
+
+
+#> 2.7.1.3a 2.7.1.3d: the five names are types nowhere else, and give way to one declared nearer
+func as_type(x: Ord) -> void:  #! not_type at `Ord`
+	pass
+
+class Shadows:
+	class Default:
+		pass
+
+	func make[T: Default](d: Dictionary[int, T]) -> T:
+		return d.get_or_add(1)  #! lacks at `(1)`
+
+	func given() -> void:
+		make[int]({})  #! not_below at `int`
+
+
+#> 2.7.2.4: a function is taken as a value with its arguments settled
+func taken() -> void:
+	var f := orders_too[int]
+	var g: func(int, int) -> bool = orders_too
+	var h := orders_too  #! needs_type_args at `orders_too`
+	print(f.call(1, 2), g.call(1, 2))
+
+
+#> 2.3.6a 2.3.6e 2.3.6f 2.3.6g: a parameter hides what is further out, a type of the same class it does not
+class Hides[A]:
+	func first(xs: Array[A]) -> A:
+		return xs[0]
+
+	func own[A](x: A) -> A:
+		return x
+
+class Clashes[T, U, T]:  #! duplicate at `U, T`
+	pass
+
+class ClashesInside[T]:
+	class T:  #! duplicate at `T`
+		pass
+
+
+#> 3.6.1.3 2.7.1.2b3 2.7.1.2b4 2.7.1.2b5: a constraint also proves what follows from it, but two do not add up to a third
+func from_native[T: Native](x: T) -> Variant:
+	return encodes(x)
+
+func from_key[T: NativeKey](x: T) -> Variant:
+	encodes(x)
+	return to_engine_too(x)
+
+func from_data[T: ToVariant](x: T) -> Variant:
+	return to_engine_too(x)  #! lacks at `to_engine_too(x)`
+
+func layered[T: Native & NativeKey & Ord](x: T?) -> Variant:
+	encodes[T?](x)
+	return to_engine_too[T?](x)  #! lacks at `T?`
+
+
+#> 3.1.1.3d: into a nullable Variant, where the new layer goes must not hang on the type put in
+func one_layer[T: Native](x: T) -> Variant?:
+	return x
+
+func kept_layer[T: Native](x: T?) -> Variant?:
+	return x  #! mismatch at `x`
+
+func new_layer[T: Native](x: T?) -> Variant??:
+	return x  #! mismatch at `x`
+
+func object_kept[T: Node](x: T?) -> Variant?:
+	return x
+
+func object_new[T: Node](x: T?) -> Variant??:
+	return x

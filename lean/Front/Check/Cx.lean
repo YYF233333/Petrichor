@@ -18,6 +18,17 @@ language that are its own, and gets the steps of what is inside as arguments.
 namespace Check
 open Types CoreK Out Syntax
 
+/-- What a statement stands in. -/
+structure Inside where
+  /-- The node of the function, to whose `WayKind.out` each `return` leads. -/
+  fn    : UInt32 := 0
+  /-- What it gives. None if its `return`s decide that (§3.2.2). -/
+  gives : Option (Judge St View) := some (pure .void)
+  /-- The block, in which each name stands once (§2.3.2). -/
+  block : UInt32 := 0
+  /-- The nearest loop in the function. -/
+  loop  : Option UInt32 := none
+
 structure Cx where
   /-- What the writer asks of the project. -/
   N    : Names
@@ -30,6 +41,7 @@ structure Cx where
   view : View := .void
   /-- The type parameters around it. -/
   Δ    : Env := []
+  inside : Inside := {}
 
 /-- The node `n` is not known, and `r` says why. -/
 def Step.refused (n : UInt32) (r : Judge St Empty) : Step :=

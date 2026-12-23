@@ -53,6 +53,6 @@ node Hud/Start Button text.pet inner
 	label = "a" inner
 node Hud/Stop Button text.pet inner
 	label = 5 inner
-	label = 6
+	label = 6 #! mismatch
 node Hud/Bad Button control.pet inner
 connect Hud/Start pressed Hud/Start release inner

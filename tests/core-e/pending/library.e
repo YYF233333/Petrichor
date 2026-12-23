@@ -179,6 +179,8 @@ request scene.pack[script.C](PackedScene[script.C], Node) borrow [0, 1] yields p
 request variant.of[T](T) take [0] { done(Variant) failed(Fault) fault }
 request variant.as[T](Type[T], Variant) borrow [1] yields { done(T?) failed(Fault) fault }
 request variant.accept[T](Type[T], Variant) borrow [1] yields { done(T) refused(CallError) }
+request variant.construct[T](Type[T], Variant) borrow [1] { done(T) failed(Fault) fault }
+request variant.has_script(Variant, Script) borrow [0, 1] { done(bool) }
 request rt.print(String) borrow [0] yields { done() }
 request rt.print_debug(Site, String) borrow [1] yields { done() }
 request rt.print_stack(Site) yields { done() }

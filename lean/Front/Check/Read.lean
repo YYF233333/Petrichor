@@ -285,9 +285,10 @@ def step (c : Cx) (n : UInt32) (on : Option UInt32) (own last : Bool) : Step :=
       | none => if last then nomatch ← noValue c n t else return none)
     fun _ l xs vals => l.run c n (match on with | some _ => xs.head?.join | none => c.self) vals
 
-/-- What the name `x` alone stands for (§2.3). -/
-def name (c : Cx) (n : UInt32) (x : NameId) : Step :=
+/-- What the name `x` alone stands for (§2.3). `called`: arguments stand behind it. -/
+def name (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Step :=
   Step.means n do
+    if called then if let some t ← calledByName x then return t
     match ← look (.named x) with
     | some y => return .local y
     | none => bareIn c.here n x
@@ -312,7 +313,8 @@ def self (c : Cx) (n : UInt32) : Step :=
 
 /-- `$Path` and `%Unique`. -/
 def path (c : Cx) (n : UInt32) (path : Option String) : Step :=
-  Step.leaf n (Engine.written c n path) fun _ f vals => Load.run c n c.self vals (.of f)
+  (Step.leaf n (Engine.written c n path) fun _ f vals => Load.run c n c.self vals (.of f)).seq
+    (Step.trace n (pure { node := path }))
 
 end Read
 

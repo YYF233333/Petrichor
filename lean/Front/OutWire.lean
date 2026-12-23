@@ -88,7 +88,7 @@ def SavedOut.said (v : DeclView) (o : SavedOut) : SavedSaid := âŸ¨o.diags.map (Â
 `at_`: none for one that has no name there. -/
 def texts (v : DeclView) (at_ : Option DeclId) (ts : List View) : List (Option String) :=
   ts.map fun t => match at_ with
-    | none => some (v.shown t)
+    | none => some (v.shown none t)
     | some d => (v.writeAt { decl := d } t.ty).map v.source
 
 end Out

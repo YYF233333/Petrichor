@@ -1,0 +1,246 @@
+# §4.5.3 and §3.8: which branch a `match` takes, and what it evaluates on the way.
+
+enum Order { Idle, Move(to: Vector2i, speed: float), Give(item: Item, count: int) }
+
+struct Hit:
+	var damage: int
+	var by: Item?
+
+class Table:
+	var first: int:
+		get:
+			print("first")
+			return 1
+	var second: int:
+		get:
+			print("second")
+			return 2
+
+var table := Table.new()
+
+func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+func check(text: String, value: bool) -> bool:
+	print(text)
+	return value
+
+
+#> 4.5.3.1: the subject is evaluated once, the patterns only as far as needed
+#> call values(2)
+#>   subject
+#>   first
+#>   second
+#>   two
+#> call values(1)
+#>   subject
+#>   first
+#>   one
+#> call values(7)
+#>   subject
+#>   first
+#>   second
+#>   other
+@reflect func values(n: int) -> void:
+	match say("subject", n):
+		table.first: print("one")
+		table.second, 3: print("two")
+		_: print("other")
+
+
+#> 4.5.3.1: in one branch the alternatives from the left, in one pattern the parts from the left
+#> call parts()
+#>   first
+#>   second
+#>   first
+#>   third
+@reflect func parts() -> void:
+	match [1, 5, 9]:
+		[table.first, table.second, table.first]: print("not this one")
+		[table.first, 6, table.second], [0, table.first, _]: print("nor this")
+		[_, 5, var x] when x == 9: print("third")
+
+
+#> 4.5.3.2: a guard that says no leads to the next branch, not to the next alternative
+#> call guards()
+#>   guard 1
+#>   guard 2
+#>   3
+@reflect func guards() -> void:
+	match [1, 1]:
+		[1, var x], [var x, 1] when check("guard 1", false): print("not this one ", x)
+		[var x, 1] when check("guard 2", true): print(x + 2)
+		_: print("nor this")
+
+
+#> 4.5.3.2 4.3.1.1c: a branch keeps what it has bound until its end
+#> call bindings_go()
+#>   guard
+#>   next
+#>   item b 2
+#>   drop b
+#>   end
+#>   drop a
+@reflect func bindings_go() -> void:
+	var a := Item.new("a")
+	match Order.Give(item = Item.new("b"), count = 2):
+		Order.Give(item = var i, count = 3): print("not this one ", i.name)
+		Order.Give(var item, var count) when check("guard", false): print("nor this ", item.name, count)
+		Order.Give(var item, var count) when check("next", true): print("item ", item.name, " ", count)
+		_: print("nor this")
+	print("end")
+
+
+#> 4.5.3.2 4.5.3.3: what a pattern bound goes before the next one is tried, which looks at the array anew
+#> call binding_goes_first()
+#>   cleared
+#>   drop b
+#>   empty now
+@reflect func binding_goes_first() -> void:
+	var xs := [Item.new("b")]
+	match xs:
+		[var i] when cleared(xs): print("not this one ", i.name)
+		[]: print("empty now")
+
+func cleared(xs: Array[Item]) -> bool:
+	xs.clear()
+	print("cleared")
+	return false
+
+
+#> 3.8.1c 3.8.1b: the fields of a pattern by name, in any order, the rest behind `..`
+#> call fields()
+#>   (3, 4) at 2.0
+#>   fast
+#>   idle
+#>   1 None
+@reflect func fields() -> void:
+	show_order(Order.Move(to = Vector2i(3, 4), speed = 2))
+	show_order(Order.Move(to = Vector2i(0, 0), speed = 9))
+	show_order(Order.Idle)
+	match Hit(damage = 1, by = None):
+		Hit(by = Some(var i), ..): print("not this one ", i.name)
+		Hit(by = None, damage = var d): print(d, " None")
+
+func show_order(o: Order) -> void:
+	match o:
+		Order.Idle: print("idle")
+		Order.Move(speed = 9, ..): print("fast")
+		Order.Move(speed = var s, to = var t): print(t, " at ", s)
+		Order.Give(..): print("give")
+
+
+#> 3.8.1d 4.5.3.1: a sequence by its length, a dictionary by its keys and how many there are
+#> call shapes()
+#>   two 1 2
+#>   more 3
+#>   none
+#>   exact 1
+#>   at least 1
+#>   other
+@reflect func shapes() -> void:
+	for xs: Array[int] in [[1, 2], [3, 4, 5], []]:
+		match xs:
+			[]: print("none")
+			[var a, var b]: print("two ", a, " ", b)
+			[var a, ..]: print("more ", a)
+	for d: Dictionary[String, int] in [{"a": 1}, {"a": 1, "b": 2}, {"b": 2}]:
+		match d:
+			{"a": var x}: print("exact ", x)
+			{"a": var x, ..}: print("at least ", x)
+			_: print("other")
+
+
+#> 4.5.3.1 3.8.1d: a key alone asks only that it is there, and a key written twice counts once
+#> call keys_in_patterns()
+#>   both
+#>   twice
+@reflect func keys_in_patterns() -> void:
+	var d := {"a": 1, "b": 2}
+	match d:
+		{"a", "c"}: print("not this one")
+		{"b", "a"}: print("both")
+	match {"a": 1}:
+		{"a": 2, "a": var x}: print("not this one ", x)
+		{"a": 1, "a": var x} when x == 1: print("twice")
+
+
+#> 4.5.3.1 3.8.1d: a Variant is matched by the kind it has
+#> call variant_shapes()
+#>   array 1
+#>   dictionary
+#>   int
+#>   text
+#>   nil
+#>   other
+@reflect func variant_shapes() -> void:
+	for v: Variant in [[1, "x"], {"k": 1}, 7, "seven", null, 7.0]:
+		match v:
+			[var a, ..]: print("array ", a)
+			{"k": 1}: print("dictionary")
+			7: print("int")
+			"seven": print("text")
+			None: print("nil")
+			_: print("other")
+
+
+#> 4.5.3.1: an item of a wrong type is an error only where a pattern asks for it
+#> call wrong_items()
+#>   length
+#>   first
+#>   ! ElementType at `[_, var b]`
+@reflect func wrong_items() -> void:
+	var with_nil: Array[Node?] = [None, None]
+	var node := Node.new()
+	node.queue_free()
+	with_nil[0] = node
+	with_nil[1] = node
+	var v: Variant = with_nil
+	var nodes: Array[Node]? = v as Array[Node]
+	if nodes == None:
+		return
+	with_nil[1] = None
+	match nodes:
+		[_]: print("not this one")
+		[_, _]: print("length")
+	match nodes:
+		[var a, ..]: print("first")
+	match nodes:
+		[_, var b]: print("not reached")
+
+
+#> 4.5.3.3: a pattern keeps what it has read, the next branch reads again
+#> call read_again()
+#>   change
+#>   5 then 6
+@reflect func read_again() -> void:
+	var xs := [5, 1]
+	match xs:
+		[var a, 1] when change(xs, a): print("not this one")
+		[5, 1]: print("nor this")
+		[var a, var b]: print(a - 1, " then ", b)
+
+func change(xs: Array[int], a: int) -> bool:
+	print("change")
+	xs[0] = a + 1
+	xs[1] = 6
+	return false
+
+
+#> 3.8.2c: without a branch that fits, nothing happens
+#> call no_branch()
+#>   after
+@reflect func no_branch() -> void:
+	match 5:
+		1: print("not this one")
+	print("after")
+
+
+#> 4.5.3.1: a construction in brackets is compared, not taken apart
+#> call compared()
+#>   equal
+@reflect func compared() -> void:
+	match Hit(damage = 2, by = None):
+		(Hit(damage = 1, by = None)): print("not this one")
+		(Hit(damage = 2, by = None)): print("equal")

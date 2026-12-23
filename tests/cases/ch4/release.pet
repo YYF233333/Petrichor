@@ -1,0 +1,437 @@
+# §4.3.1: when a hold ends, and which of several ends first.
+
+struct Pair:
+	var first: Item
+	var second: Item
+
+enum Load { Nothing, Both(left: Item, right: Item) }
+
+func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+func use(a: Item, b: Item) -> int:
+	print("use ", a.name, b.name)
+	return 1
+
+
+#> 4.3.1.2a 4.3.1.2d: variables go in the reverse order of their declarations
+#> call reverse()
+#>   end
+#>   drop b
+#>   drop a
+@reflect func reverse() -> void:
+	var a := Item.new("a")
+	var b := Item.new("b")
+	print("end")
+
+
+#> 4.3.1.2b: a new value releases the old one at once and keeps the variable's turn
+#> call reassigned()
+#>   drop v1
+#>   end
+#>   drop v2
+#>   drop v3
+@reflect func reassigned() -> void:
+	var a := Item.new("v1")
+	var b := Item.new("v2")
+	a = Item.new("v3")
+	print("end")
+
+
+#> 4.3.1.2a: a variable without a first value has its turn from the declaration
+#> call declared_first()
+#>   end
+#>   drop b
+#>   drop a
+@reflect func declared_first() -> void:
+	var a: Item
+	var b := Item.new("b")
+	a = Item.new("a")
+	print("end")
+
+
+#> 4.3.1.2b 4.3.1.1b: the old value goes at the assignment, what the right side made at the end of the statement
+#> call assignment_makes_more()
+#>   use nm
+#>   drop old
+#>   drop m
+#>   drop n
+#>   end
+#>   drop new1
+@reflect func assignment_makes_more() -> void:
+	var a := Item.new("old")
+	a = Item.new("new" + str(use(Item.new("n"), Item.new("m"))))
+	print("end")
+
+
+#> 4.3.1.2d: a block ends its own variables, the innermost first
+#> call blocks(true)
+#>   inner
+#>   drop c
+#>   drop b
+#>   outer
+#>   drop a
+@reflect func blocks(on: bool) -> void:
+	var a := Item.new("a")
+	if on:
+		var b := Item.new("b")
+		var c := Item.new("c")
+		print("inner")
+	print("outer")
+
+
+#> 4.3.1.2d: the value to return is ready before anything goes
+#> call returned()
+#>   value
+#>   drop b
+#>   drop a
+#>   1
+#>   drop d
+#>   got c
+#>   drop c
+@reflect func returned() -> void:
+	print(value_after_two())
+	print("got ", one_of_two().name)
+
+func value_after_two() -> int:
+	var a := Item.new("a")
+	if a.name == "a":
+		var b := Item.new("b")
+		return say("value", 1)
+	return 0
+
+func one_of_two() -> Item:
+	var c := Item.new("c")
+	var d := Item.new("d")
+	return c
+
+
+#> 4.3.1.2d: parameters go after the variables, from right to left
+#> call parameters()
+#>   body
+#>   drop c
+#>   drop r
+#>   drop b
+#>   drop a
+@reflect func parameters() -> void:
+	with_defaults()
+
+func with_defaults(a: Item = Item.new("a"), b: Item = Item.new("b"), ...rest: Array[Item]) -> void:
+	var c := Item.new("c")
+	rest = [Item.new("r")]
+	print("body")
+
+
+#> 4.3.1.1c: what a parameter's default made on the way goes before the next one is evaluated
+#> call default_makes_more()
+#>   drop d1
+#>   drop d2
+#>   body 22
+@reflect func default_makes_more() -> void:
+	with_lengths()
+
+func with_lengths(a: int = len(Item.new("d1").name), b: int = len(Item.new("d2").name)) -> void:
+	print("body ", a, b)
+
+
+#> 4.3.1.1b: what an argument made lives until the end of the statement, not of the call
+#> call arguments()
+#>   use ab
+#>   result 1
+#>   drop b
+#>   drop a
+#>   next
+@reflect func arguments() -> void:
+	print("result ", use(Item.new("a"), Item.new("b")))
+	print("next")
+
+
+#> 4.3.1.1b 4.3.1.2b: so a parameter with a new value ends that one first
+#> call parameter_reassigned()
+#>   in
+#>   drop new
+#>   drop old
+@reflect func parameter_reassigned() -> void:
+	replace(Item.new("old"))
+
+func replace(x: Item) -> void:
+	x = Item.new("new")
+	print("in")
+
+
+#> 4.3.1.1a 4.3.1.1b: an argument read from a member is held although the member changes
+#> call member_as_argument()
+#>   kept a
+#>   result 1
+#>   drop a
+var held := Item.new("a")
+
+@reflect func member_as_argument() -> void:
+	print("result ", change_held(held))
+
+func change_held(x: Item) -> int:
+	held = Item.new("b")
+	print("kept ", x.name)
+	return 1
+
+
+#> 4.3.1.1c: what a condition made goes before the branch is entered
+#> call conditions()
+#>   drop c1
+#>   drop c2
+#>   branch
+#>   drop w0
+#>   round 0
+#>   drop w1
+#>   round 1
+#>   drop w2
+#>   end
+@reflect func conditions() -> void:
+	if Item.new("c1").name == "x":
+		print("not this one")
+	elif Item.new("c2").name == "c2":
+		print("branch")
+	var n := 0
+	while Item.new("w" + str(n)).name != "w2":
+		print("round ", n)
+		n += 1
+	print("end")
+
+
+#> 4.3.1.1b 4.3.1.1c: a condition inside an expression is no such boundary
+#> call conditional_expression()
+#>   yes
+#>   drop c
+@reflect func conditional_expression() -> void:
+	print("yes" if Item.new("c").name == "c" else "no")
+
+
+#> 4.3.1.1d 4.5.3.2: what is matched goes when a branch is entered, unless the branch has bound it
+#> call matched()
+#>   drop m1
+#>   branch 1
+#>   branch 2 m2
+#>   drop m2
+#>   drop m3
+#>   end
+@reflect func matched() -> void:
+	match Item.new("m1"):
+		_: print("branch 1")
+	match Item.new("m2"):
+		var x: print("branch 2 ", x.name)
+	match Item.new("m3"):
+		var x when x.name == "other": print("not this one")
+	print("end")
+
+
+#> 4.3.1.1c: what a guard made goes before the branch is entered
+#> call guarded(2)
+#>   drop g1
+#>   drop g2
+#>   branch
+@reflect func guarded(n: int) -> void:
+	match n:
+		1: print("not this one")
+		var x when x == len(Item.new("g1").name) + 1: print("nor this")
+		var x when x == len(Item.new("g2").name): print("branch")
+
+
+class Steps extends Item:
+	var count: int
+
+	func _init(n: String, c: int) -> void:
+		super(n)
+		count = c
+
+	func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return count >= 1
+
+	func _iter_next(state: Array) -> bool:
+		print("next")
+		var n := (state[0] as int).unwrap() + 1
+		state[0] = n
+		return n <= count
+
+	func _iter_get(state: Variant) -> Item:
+		return Item.new("x" + str(state))
+
+
+#> 4.3.1.2c 4.3.1.1d: each round ends its variables, then its item, then asks for the next; the source goes last
+#> call rounds()
+#>   body x1
+#>   drop y
+#>   drop x1
+#>   next
+#>   body x2
+#>   drop y
+#>   drop x2
+#>   next
+#>   drop source
+#>   end
+@reflect func rounds() -> void:
+	for x in Steps.new("source", 2):
+		var y := Item.new("y")
+		print("body ", x.name)
+	print("end")
+
+
+#> 4.3.1.2c: `continue` ends the round, `break` the round and then the loop
+#> call round_ends()
+#>   skip x1
+#>   drop y
+#>   drop x1
+#>   next
+#>   leave x2
+#>   drop y
+#>   drop x2
+#>   drop source
+#>   end
+@reflect func round_ends() -> void:
+	for x in Steps.new("source", 3):
+		var y := Item.new("y")
+		if x.name == "x1":
+			print("skip x1")
+			continue
+		print("leave ", x.name)
+		break
+	print("end")
+
+
+#> 4.3.1.2d 4.3.1.1d: a return out of a loop ends the round, the loop and then the function
+#> call returned_from_loop()
+#>   value
+#>   drop y
+#>   drop x1
+#>   drop source
+#>   drop a
+#>   1
+@reflect func returned_from_loop() -> void:
+	print(find_first())
+
+func find_first() -> int:
+	var a := Item.new("a")
+	for x in Steps.new("source", 3):
+		var y := Item.new("y")
+		return say("value", 1)
+	return 0
+
+
+#> 4.3.1.1b 4.1.1.2b: `?` ends what the statement has made so far, then the variables
+#> call left_early()
+#>   drop t
+#>   drop a
+#>   None
+@reflect func left_early() -> void:
+	print(add_all(None))
+
+func add_all(x: int?) -> int?:
+	var a := Item.new("a")
+	return len(Item.new("t").name) + x? + len(Item.new("never").name)
+
+
+#> 4.3.1.1b 4.3.1.2d 4.1.3.1b: an error is reported first, then ends every function on its way in the same order
+#> call failed()
+#>   use tu
+#>   ! IntDivByZero at `1 / zero`
+#>   drop c
+#>   drop u
+#>   drop t
+#>   drop a
+@reflect func failed() -> void:
+	var a := Item.new("a")
+	print("not reached ", use(Item.new("t"), Item.new("u")) + fail(0))
+
+func fail(zero: int) -> int:
+	var c := Item.new("c")
+	return 1 / zero
+
+
+#> 4.3.1.4: the parts of a struct or an enum's case go in the reverse order of their declarations
+#> call parts()
+#>   drop s
+#>   drop f
+#>   drop r
+#>   drop l
+#>   end
+@reflect func parts() -> void:
+	if true:
+		var p := Pair(second = Item.new("s"), first = Item.new("f"))
+	if true:
+		var both := Some(Load.Both(right = Item.new("r"), left = Item.new("l")))
+	print("end")
+
+
+class Two extends Item:
+	var one := Item.new("one")
+	var two := Item.new("two")
+
+class Three extends Two:
+	var three := Item.new("three")
+
+
+#> 4.3.1.4: an object's members go after it, the derived class's first, in the reverse order of their declarations
+#> call members()
+#>   drop object
+#>   drop three
+#>   drop two
+#>   drop one
+#>   end
+@reflect func members() -> void:
+	Three.new("object")
+	print("end")
+
+
+#> 4.3.1.4: what a lambda has taken goes in the reverse order of its first uses, what `bind` added in that of writing
+#> call captured()
+#>   yx
+#>   lambda
+#>   drop x
+#>   drop y
+#>   bound
+#>   drop q
+#>   drop p
+@reflect func captured() -> void:
+	if true:
+		var f := uses_y_first(Item.new("x"), Item.new("y"))
+		f.call()
+		print("lambda")
+	var g: (func() -> int)? = use.bind(Item.new("p"), Item.new("q"))
+	print("bound")
+	g = None
+
+func uses_y_first(x: Item, y: Item) -> func() -> void:
+	return func(): print(y.name, x.name)
+
+
+#> 4.3.1.3 4.2.3.1: a lambda that uses a member holds the object, a method value does not
+#> call holds_self()
+#>   a
+#>   drop a
+#>   drop b
+#>   ! BindingTerminated at `method.call()`
+@reflect func holds_self() -> void:
+	if true:
+		var from_lambda := Named.new("a").name_later()
+		print(from_lambda.call())
+	var method := Named.new("b").own_name
+	print(method.call())
+
+class Named extends Item:
+	func own_name() -> String:
+		return name
+
+	func name_later() -> func() -> String:
+		return func(): return name
+
+
+#> 4.2.2.1: an object is held whatever the type of the reference is
+#> call held_by_any_type()
+#>   both held
+#>   drop variant
+#>   drop object
+@reflect func held_by_any_type() -> void:
+	var o: Object = Item.new("object")
+	var v: Variant = Item.new("variant")
+	print("both held")

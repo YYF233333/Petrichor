@@ -1,0 +1,5 @@
+class_name Circle
+extends Resource
+
+func _init() -> void:
+	load("res://circle.tres")

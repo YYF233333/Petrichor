@@ -1,0 +1,44 @@
+extends Node2D
+
+const UNIT := preload("unit.tscn")
+
+
+#> 6.6.1 6.6.3.1a 6.6.3.2a 6.6.3.2b: a scene that is there has the type of its root, by `preload` and as `T?` by `load`
+func scenes(path: String) -> void:
+	var a: PackedScene[Unit] = UNIT
+	var b: PackedScene[Unit]? = load("res://unit.tscn")
+	var c: Resource? = load(path)
+	var d: PackedScene = load("res://unit.tscn")  #! mismatch at `load("res://unit.tscn")`
+	var e := preload("nowhere.tscn")  #! no_file at `"nowhere.tscn"`
+	if false:
+		print(preload("nor_here.tres"))  #! no_file at `"nor_here.tres"`
+	var f := preload(path)  #! not_const at `path`
+	UNIT.instantiate(speed = 3)
+	UNIT.instantiate(speed = "fast")  #! mismatch at `"fast"`
+
+
+#> 6.6.3.2a: `preload` of a resource file has the type of the script in it
+func resources() -> void:
+	var stats: Stats = preload("stats.tres")
+	health(preload("stats.tres").hp)
+	label(preload("stats.tres").hp)  #! mismatch at `preload("stats.tres").hp`
+	health(preload("stats.tres").mana)  #! no_member at `mana`
+
+func health(n: int) -> void:
+	pass
+
+
+#> 6.6.2.2c: a path from another object has a type only if every scene of its class says the same
+func other(u: Unit) -> void:
+	label(u.get_node("Sign"))
+	label(u.get_node("Mark"))  #! mismatch at `u.get_node("Mark")`
+
+func label(l: Label) -> void:
+	pass
+
+
+#> 6.6.2.4: an autoload by its path in the tree is looked up another way than by its name
+func settings() -> void:
+	print(get_node("/root/Config").volume)  #! root_path at `"/root/Config"`
+	print(Config.volume)
+	print(get_node("/root/Nobody").volume)  #! no_member at `volume`

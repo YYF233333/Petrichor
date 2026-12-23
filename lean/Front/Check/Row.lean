@@ -141,8 +141,8 @@ def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List
   name
   lent
   moves
-  -- One that fails reports it, which can run code of others (§4.1.3).
-  ends := does.yields || does.fails
+  -- Others can run before any request answers (08 §8.2.2).
+  ends := true
   runs := does.yields
   before := if does.ctx || does.site || !does.types.isEmpty then front N does.ctx does.types does.site else fun _ => pure []
   pack := if does.unit then some fun loc es => do return es ++ [.op (.make (← N.id .void) "") [] loc] else none

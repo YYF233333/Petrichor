@@ -201,22 +201,54 @@ def ownMember (d : DeclId) (n : NameId) : J σ (Option (DeclId × Decl)) := do
   | m :: _ => return (← decl? m).map (m, ·)
   | [] => return none
 
-/-- The member `n` that the class `c` has at `args`, from the nearest class that
-declares it. `k` is more than there are classes. -/
-def inherited (n : NameId) : Nat → ClassRef → List View → J σ (Option Member)
-  | 0, .script d, _ => .stop (.item (.cls d))
-  | k + 1, .script d, args => do
+/-! ### Up the bases
+
+Whatever looks for something above a class goes up with `ascend`, which ends at a circle.
+A walk that ended there only by a bound on the number of classes would go round as often
+as the project has classes, and that for every name. -/
+
+/-- At a class a search ends with an answer, or goes on to the base. -/
+inductive Ascent (α β : Type) where
+  | done (b : β)
+  | on (a : α)
+
+/-- From the class `c` to its base and on, the nearest first. `a` is what the search
+carries along. `look` says what happens at a class of this language, `next` what becomes
+of `a` on the way to its base, given the type arguments in `extends`, and `top` what
+happens at the first class that is none of this language.
+
+It stops at a base that is not known and at a class that comes again, one in `seen`: each
+has an error of its own. `k` is more than there are classes, so it never runs out. -/
+@[specialize] def ascend {α β : Type} (look : α → DeclId → Decl → J σ (Ascent α β)) (next : α → DeclId → List Ty → J σ α)
+    (top : α → ClassRef → J σ β) : Nat → α → ClassRef → (seen : List DeclId) → J σ β
+  | _, a, .engine c, _ => top a (.engine c)
+  | 0, _, .script d, _ => .stop (.item (.cls d))
+  | k + 1, a, .script d, seen => do
+    if seen.contains d then .stop (.item (.cls d))
     match ← decl? d with
-    | none => hostOf (.script d)
-    | some _ =>
-      match ← ownMember d n with
-      | some (m, e) => return some (.script m e args)
-      | none =>
+    | none => top a (.script d)
+    | some e =>
+      match ← look a d e with
+      | .done b => return b
+      | .on a =>
         match ← .item (.base d) with
         | none => .stop (.item (.base d))
-        | some b => inherited n k b.cls (through (← paramsAt d) args b.args)
-  | _, .engine c, _ => hostOf (.engine c)
+        | some b => ascend look next top k (← next a d b.args) b.cls (d :: seen)
+
+/-- `next` for a search that carries the type arguments of the class. -/
+def baseArgs (args : List View) (d : DeclId) (as : List Ty) : J σ (List View) := do
+  return through (← paramsAt d) args as
+
+/-- The member `n` that the class `c` has at `args`, from the nearest class that
+declares it. -/
+def inherited (n : NameId) (k : Nat) (c : ClassRef) (args : List View) (seen : List DeclId := []) :
+    J σ (Option Member) :=
+  ascend look baseArgs (fun _ => hostOf) k args c seen
 where
+  look (args : List View) (d : DeclId) (_ : Decl) : J σ (Ascent (List View) (Option Member)) := do
+    match ← ownMember d n with
+    | some (m, e) => return .done (some (.script m e args))
+    | none => return .on args
   hostOf (c : ClassRef) : J σ (Option Member) := do
     match ← .fact (.hostMember (.cls c) n) with
     | some (o, m) => return some (.host (o.getD c) m)
@@ -231,14 +263,9 @@ def walkBound : J σ Nat := ofFacts (·.walkBound) fun _ _ f => Front.walkBound_
 def around (d : DeclId) : J σ (List DeclId) := ofFacts (·.around d) fun _ _ f => Front.around_same f d
 
 /-- `test` holds of `c` or of a script class above it. -/
-def climb (test : DeclId → J σ Bool) : Nat → DeclId → J σ Bool
-  | 0, _ => pure false
-  | k + 1, c => do
-    if ← test c then return true
-    match ← .item (.base c) with
-    | some ⟨.script b, _⟩ => climb test k b
-    | some _ => return false
-    | none => .stop (.item (.base c))
+def climb (test : DeclId → J σ Bool) (k : Nat) (c : DeclId) : J σ Bool :=
+  ascend (fun _ d _ => do return if ← test d then .done true else .on ()) (fun _ _ _ => pure ()) (fun _ _ => pure false)
+    k () (.script c) []
 
 /-- `MayUse`. It asks for the classes above only where nothing nearer decides. -/
 def mayUse (p : Site) (d : DeclId) : J σ Bool := do
@@ -307,15 +334,10 @@ def hidden (ds : List DeclId) : J σ (Option Reason) := do
     if let some r ← up (← walkBound) d then return some r
   return (← .fact .headless).map .syntax
 where
-  up : Nat → DeclId → J σ (Option Reason)
-    | 0, _ => pure none
-    | k + 1, d => do
-      let some e ← decl? d | return none
-      if e.skipped then return some (.syntax d.file)
-      if e.kind != .cls then return none
-      match ← .item (.base d) with
-      | some ⟨.script b, _⟩ => up k b
-      | _ => return none
+  look (_ : Unit) (d : DeclId) (e : Decl) : J σ (Ascent Unit (Option Reason)) := pure <|
+    if e.skipped then .done (some (.syntax d.file)) else if e.kind != .cls then .done none else .on ()
+  up (k : Nat) (d : DeclId) : J σ (Option Reason) :=
+    ascend look (fun _ _ _ => pure ()) (fun _ _ => pure none) k () (.script d) []
 
 /-- Outside every class (§2.3 point 3). -/
 def global (n : NameId) : J σ (Option Thing) := do
@@ -465,6 +487,13 @@ def member (p : Site) (at_ : UInt32) (t : View) (n : NameId) : J σ Thing := do
     match ← membersOf n t with
     | some (some (.host _ m)) => return .host (match t with | .builtin b => .builtin b | _ => default) n m
     | _ => language
+  | .array _ | .dict .. =>
+    if Builtin.hasMethod t.ty n then return .language n
+    -- What the language does not say of them, the engine does of the bare one.
+    let bare : HostRef := .builtin (if t matches .array _ then .bareArray else .bareDict)
+    match ← .fact (.hostMember bare n) with
+    | some (_, .method f) => return .host bare n (.method f)
+    | _ => language
   | t =>
     match ← membersOf n t with
     | some (some m) => m.use p at_ n
@@ -483,17 +512,12 @@ where
 
 /-- The nearest `_init` of the scripts' classes from `c` up, with its owner's
 arguments (§2.4 point 1), and where the scripts end. -/
-def nearestInit (init : NameId) : Nat → ClassRef → List View → J σ (Option (DeclId × List View))
-  | 0, .script d, _ => .stop (.item (.cls d))
-  | k + 1, .script d, args => do
-    let some _ ← decl? d | return none
-    match ← ownMember d init with
-    | some (m, _) => return some (m, args)
-    | none =>
-      match ← .item (.base d) with
-      | none => .stop (.item (.base d))
-      | some b => nearestInit init k b.cls (through (← paramsAt d) args b.args)
-  | _, .engine _, _ => pure none
+def nearestInit (init : NameId) (k : Nat) (c : ClassRef) (args : List View) : J σ (Option (DeclId × List View)) :=
+  ascend (fun args d _ => do
+      match ← ownMember d init with
+      | some (m, _) => return .done (some (m, args))
+      | none => return .on args)
+    baseArgs (fun _ _ => pure none) k args c []
 
 /-- `T.n`: a static member, a case, a type in it, or `new`. A generic declaration whose
 arguments are left out gets its own parameters for them, which the call then finds
@@ -556,7 +580,16 @@ where
       | none =>
         if let .script d := c then
           if let some r ← hidden [d] then .stop r
+        if let some m ← tryForm c then return m
         lacks (some (.cls c (args.map TyN.ty)))
+  /-- `FileAccess.try_open`: a static method of the engine that also says why it gives nothing
+  (§6.2 point 3). The engine has no method of this name, so it comes with the one that is
+  behind it. -/
+  tryForm (c : ClassRef) : J σ (Option Thing) := do
+    let some of := (← .fact (.text n)).dropPrefix? "try_" | return none
+    match ← .fact (.hostMember (.cls c) (← .fact (.name of.toString))) with
+    | some (o, .method f) => return if f.error.isSome then some (.host (.cls (o.getD c)) n (.method f)) else none
+    | _ => return none
   /-- `C.new` is as public as the nearest `_init`, and public without one (§2.4
   point 1). What an engine class or an external script takes, the host says. -/
   create (c : ClassRef) (args : List View) : J σ Thing := do
