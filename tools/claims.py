@@ -1,6 +1,7 @@
 """Holds the reasons in lean/Basis/Claims to the text of the spec, and counts them.
 
     python tools/claims.py [--list KIND]... [--clause ADDRESS]
+    python tools/claims.py --behaviors
 
 Each claim there names the words it starts with, and goes to where the next one
 starts. This checks that the first begins with the clause and that the others
@@ -19,6 +20,7 @@ import collections
 import json
 import pathlib
 import re
+import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -54,7 +56,24 @@ def asked():
     return len(many), len(all_) - len(many), len(re.findall(r"^suppose ", text, re.M))
 
 
+def behaviors():
+    """The rules of Godot that the claims rest on, as a table of Markdown, with the clauses that rest on each."""
+    done = subprocess.run(["lake", "env", "lean", "--stdin"], cwd=ROOT / "lean", input="import Basis\n#behaviors\n", capture_output=True, encoding="utf-8", check=False)
+    rows = [json.loads(line) for line in done.stdout.splitlines() if line.startswith("{")]
+    if done.returncode or not rows:
+        print("build it first with `lake build Basis`:\n" + done.stdout + done.stderr)
+        return 1
+    cell = lambda text: text.replace("|", "\\|")
+    clauses = lambda row: "、".join(row["clauses"] + [f"{c}（与它不同）" for c in row["unlike"] if c not in row["clauses"]]) or "还没有条文用到"
+    print("| Godot 的规律 | 靠它的条文 | 作证的脚本 | 没有覆盖到的 | 上游的态度 |\n|---|---|---|---|---|")
+    for row in rows:
+        print("| " + " | ".join(map(cell, [row["law"], clauses(row), " ".join(row["shown"]), row["open"], row["upstream"] or "未查"])) + " |")
+    return 0
+
+
 def main(arguments):
+    if "--behaviors" in arguments:
+        return behaviors()
     spec, wrong = index.rules(), []
     claims, places = list(read()), collections.defaultdict(list)
     for address, start, *rest in claims:

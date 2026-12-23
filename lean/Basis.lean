@@ -1,4 +1,5 @@
 import Basis.Audit
+import Basis.Behaviors
 import Basis.Determined
 import Basis.Whole
 import Basis.Able

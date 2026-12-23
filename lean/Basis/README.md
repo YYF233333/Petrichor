@@ -8,6 +8,7 @@ Every clause of the spec that this library covers is cut into claims, and every 
 | `Question.lean` | what Godot can be asked |
 | `Engine*.lean` | the questions, each with the answer that is expected |
 | `godot-4.8.json` | the answers, written by `tools/ask_godot.py` |
+| `Behaviors.lean` | the rules of Godot that the answers stand for, in words |
 | `Model.lean` | an engine inside Lean that gives all of these answers, so they do not exclude each other |
 | `Claims/` | the clauses |
 | `Refuses.lean` | what the commands refuse, tried with every build |
@@ -33,6 +34,16 @@ python tools/ask_godot.py GODOT --accept
 which asks everything again in one Godot and names the version that answered. Without `--accept` it lists what another version answers otherwise and writes nothing.
 
 `TextToPath` is not an axiom. It is a structure over an unknown engine `gives`, and a theorem that needs it says so in its type: `theorem t {gives} (h : TextToPath gives) : …`. `#premises t` lists what a theorem asks for.
+
+A script asks about one case, and a claim takes its answer for a rule. Say which rule in `Behaviors.lean`, in Chinese and for a user of GDScript, because a person who does not read the scripts reads this:
+
+```lean
+behavior TextToPath "任何字符串都能直接当 `NodePath` 用。"
+  shown by TextToPath
+  open "空字符串没有问。"
+```
+
+`open` says which cases no script asks about. Where the rule is wider than the scripts show, write that there and leave the rule as wide as the claims use it. Give one rule what the engine would change together. `upstream "…"` takes what Godot's developers say of it. `python tools/claims.py --behaviors` prints all rules with the clauses that rest on them.
 
 To ask for many cases at once, write `asked Name : (x ∈ list) question => answer`. A new constructor of `Question` needs its line in `answer` (`Model.lean`); scripts are answered there by themselves. For what no number of answers settles, write `suppose Name (gives) tried trials : statement`, and only where one example is not enough. Values in a statement for all inputs are data (`Lit`) and never code: a piece of code can hold `return true`, and the statement is false.
 
@@ -102,7 +113,7 @@ The type of the rule is a part of the base too, and nobody proves it. A function
 ## What the build refuses
 
 - an axiom, wherever it stands in this library or in `lean/Types`, and a theorem named by a claim that rests on `sorry` or `native_decide`;
-- a question without an answer, or with another one, and a premise that is not in the model;
+- a question without an answer, or with another one, and a premise that is not in the model or stands for no rule in `Behaviors.lean`;
 - a clause without reasons, with reasons for another text, or that the spec does not have;
 - a claim that names something of another kind, a principle that is not there, or a type that the scope does not list;
 - a theorem or a choice that assumes something of the engine which nobody asked, also inside a definition or a field;
@@ -115,6 +126,7 @@ The type of the rule is a part of the base too, and nobody proves it. A function
 ## What it cannot notice
 
 - that a theorem does not say what the words of the claim say, or a claim is cut so that it hides one;
+- that a rule in `Behaviors.lean` is not one of Godot's, or that its `open` leaves something out;
 - that a script does not ask what the claim says, or is refused for another reason. What Godot printed stands behind each answer for this;
 - an assumption inside of what a theorem concludes, such as `P gives` where `P` is defined as `A → B`;
 - that an example stands for a rule that has more cases;

@@ -85,6 +85,19 @@ structure Met where
   example_ : Name
   deriving Inhabited
 
+/-- A general rule of Godot in words, for a person to read: what the scripts show for some cases and the claims take to hold for all. -/
+structure Behavior where
+  name : Name
+  law : String
+  shownBy : Array Name
+  /-- The cases that no script asks about. -/
+  left : String
+  /-- What Godot's developers say of it, once somebody has looked. -/
+  upstream : String := ""
+  deriving Inhabited
+
+initialize behaviors : SimplePersistentEnvExtension Behavior (Array Behavior) ←
+  registerSimplePersistentEnvExtension { addEntryFn := Array.push, addImportedFn := fun as => as.foldl (· ++ ·) #[] }
 initialize premises : SimplePersistentEnvExtension Premise (Array Premise) ←
   registerSimplePersistentEnvExtension { addEntryFn := Array.push, addImportedFn := fun as => as.foldl (· ++ ·) #[] }
 initialize clauses : SimplePersistentEnvExtension Clause (Array Clause) ←
@@ -159,6 +172,20 @@ elab doc:(docComment)? "suppose " id:ident "(" g:ident ")" " tried " trials:term
   check (← evalAsked trials)
   elabCommand (← `($[$doc]? structure $id ($g : Question → String) : Prop where $(mkIdent `says):ident : $says))
   modifyEnv (premises.addEntry · ⟨(← getCurrNamespace) ++ id.getId, true, #[]⟩)
+
+/-- `behavior Name "a rule of Godot" shown by P… open "what is not asked" upstream "what is said there"`: the rule for which the answers `P`
+stand. It is written for a user of GDScript. -/
+elab "behavior " id:ident law:str &" shown " &"by " ps:ident+ " open " left:str said:(&" upstream " str)? : command => do
+  let known := premises.getState (← getEnv)
+  let mut shown := #[]
+  for p in ps do
+    let n ← liftCoreM (realizeGlobalConstNoOverloadWithInfo p)
+    unless known.any (·.name == n) do throwErrorAt p "{n} is no answer of Godot"
+    shown := shown.push n
+  let upstream := match said with
+    | some s => (s.raw[1].isStrLit?).getD ""
+    | none => ""
+  modifyEnv (behaviors.addEntry · ⟨id.getId, law.getString, shown, left.getString, upstream⟩)
 
 /-! ## What a theorem rests on -/
 
