@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Solved", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test", "front-real"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Meaning", "Migrate", "SpecAudit", "Solved", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test", "front-real"]
 
 [leanOptions]
 autoImplicit = false
@@ -221,3 +221,16 @@ moreLeanArgs = ["-j1", "-M1200"]
 name = "admit"
 root = "AdmitMain"
 moreLeanArgs = ["-j1", "-M1200"]
+
+# What docs/spec says a program means (skills/statements.md): the tree of the chosen
+# meaning, a verifier of it, its evaluation, and the comparison with a run of Core-E.
+# It cites rules by address; their fingerprints are in tests/cases/rules.txt.
+[[input_file]]
+name = "rules_txt"
+path = "../tests/cases/rules.txt"
+text = true
+
+[[lean_lib]]
+name = "Meaning"
+needs = ["rules_txt"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
