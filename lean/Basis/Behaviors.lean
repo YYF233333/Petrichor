@@ -233,6 +233,55 @@ behavior NameKeys "`{a = 1}` 这种写法的键是 `StringName`，放进 `Dictio
   open "传参只试了一种键类型，返回值没有试。"
   upstream "手册没有说这种键是 `StringName`。动向未查。"
 
+/-! ## 不写类型时 -/
+
+behavior InferNothing "Godot 不从各项推断元素类型：`var a := [1, 2]` 得到不带类型的数组，后面还能放进字符串，字典也一样。两边类型不同的 `1 if c else 2.0` 和 `null` 不能写在 `:=` 后面。没写类型的变量可以先后放不同类型的值。"
+  shown by InferredBare InferredMixed InferredNull InferredEmpty UntoldVariable
+  open "只试了 `int`、`float` 和字符串。"
+  upstream "未查。"
+
+behavior UntoldTypes "参数写 `x := 1` 时，类型按默认值定为 `int`。重写时没写类型的参数收任何值，没写的返回类型沿用父类的，`2.5` 会变成 `2`。别处没写返回类型的函数，结果没有类型，不能写在 `:=` 后面。"
+  shown by DefaultType UntoldParameter InheritedResult UntoldResult
+  open "只试了 `int` 和字符串。"
+  upstream "返回类型沿用父类的，是 4.7 起的改动。其余未查。godot#115763"
+
+behavior ReturnPaths "写了返回类型的函数，每一条走得到的路都要给出值，否则编译报错，`while true:` 后面没有 `return` 也算。没写返回类型的函数可以有的地方给出值，有的地方不给。"
+  shown by MixedReturns MissingReturn EndlessLoop
+  open "`match` 和 `if` 的其他写法没有问。"
+  upstream "未查。"
+
+behavior RestParameter "`...xs` 的类型只能是普通 `Array`，里面可以是任何值。"
+  shown by RestIsArray RestTyped RestOfItems
+  open "没有问不写类型的 `...xs`。"
+  upstream "未查。"
+
+/-! ## 直接写出来的数组 -/
+
+behavior LiteralToPlace "直接写出来的数组放进写明类型的变量、参数或 `Packed` 数组时，每一项各自转成那种类型：`Array[int]` 里的 `1.5` 变成 `1`，编译时就看得出不行的报错。`as Array[int]`、`+= [2]` 和 `x: float = 1 if c else 2.0` 的两边也这样转。"
+  shown by ItemsToPlace ArmsToPlace ItemsRounded ItemsRefused ItemsWithin CastLiteral AddedInPlace
+  open "字典只在键上问过，见 NameKeys。"
+  upstream "数组写进 `Packed` 数组这一种，5.0 以后留不留还没有定。proposals#15544"
+
+behavior LiteralAtRun "数组里的一项要到运行时才知道不合适时，打印错误，那个位置放 `0`，函数继续执行。项是已释放的对象时也打印错误，数组仍有这一项。"
+  shown by ItemsLooked ItemsFreed
+  open "已释放的对象那一项里放的是什么，没有问。"
+  upstream "未查。"
+
+behavior LiteralInOperators "直接写出来的数组用在 `==` 和 `+` 旁边时，不跟着另一边的类型走：`Array[float]` 的 `[1.0] == [1]` 为假，`[1.0] + [2]` 得到不带类型的 `[1.0, 2]`。"
+  shown by ComparedLiteral AddedLiteral
+  open "只试了 `int` 与 `float`。"
+  upstream "未查。"
+
+behavior FindsByKind "`1 in [1.0]` 为假，`1` 放进 `Array[float]` 里找却为真。`\"a\"` 与 `&\"a\"` 算相同。"
+  shown by HasByValue
+  open "`has()` 只试了带类型的数组，`find()`、`count()` 没有问。"
+  upstream "未查。"
+
+behavior LoopItems "`for x: float in [1, 2.0]` 把每一项转成 `x` 的类型，`1.5` 给 `int` 时变成 `1`，类不符的编译报错。不写类型时，每一项原来是什么就是什么。"
+  shown by LoopItems LoopItemsRefused LoopItemsPlain
+  open "只试了直接写出来的数组。"
+  upstream "未查。"
+
 /-! ## 重写 -/
 
 behavior OverrideTypes "重写方法时，写明的固定参数类型只能相同或更宽，返回类型只能相同或更窄。父类比子类宽，`Variant` 最宽，`int` 比枚举宽，`Array` 比 `Array[int]` 宽。要改动值才能转换的不算，如 `int` 与 `float`。`Variant`、枚举和数组的值传进去时不变。"
