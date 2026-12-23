@@ -50,7 +50,6 @@
 3.7.2.1e says how the answer is found; the cases for 3.7.2.2 show it
 3.7.2.2b says how the answer is found; the case for 3.7.2.2e shows it
 3.7.2.2c says how the answer is found; the case for 3.7.2.2e shows it
-3.7.2.2d says how the answer is found; the case for 3.7.2.2e shows it
 3.8.3f says how the answer is found; the cases for 3.8.3 show it
 4.1.2.3a needs a second writer while the items are collected; the text leaves open which of its values are seen
 4.1.2.4 what a program can see of it is in the cases for 4.1.2.2; what two writers leave behind is left open
