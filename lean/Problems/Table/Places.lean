@@ -58,6 +58,11 @@ def aPos (n : Nat) : Expr :=
 #guard errs [] .void [put 1 (on 2 (nm 3 "ages") [at_ 4 (int 5)]) (int 6)] [("mismatch", 5)]
 #guard is [] .void [put 1 (on 2 (nm 3 "ages") [at_ 4 (str 5)]) (int 6) .plusEqual]
 #guard is [] .void [put 1 (on 2 (nm 3 "floats") [at_ 4 (int 5)]) (zero 6) .starEqual]
+-- A name behind the dot is a key, unless a method has it (§3.5.2).
+#guard is [] .void [put 1 (on 2 (nm 3 "ages") [dot 4 "x"]) (int 6)]
+#guard is [] .void [put 1 (on 2 (nm 3 "ages") [dot 4 "x"]) (int 6) .plusEqual]
+#guard is [.dict .variant intT] .void [put 1 (on 2 (x 3) [dot 4 "x"]) (int 6)]
+#guard errs [.dict intT intT] .void [put 1 (on 2 (x 3) [dot 4 "x"]) (int 6)] [("mismatch", 4)]
 -- A struct is made anew, and goes to where it was: a local, a member, an element.
 #guard is [pos] .void [put 1 (on 2 (x 3) [dot 4 "x"]) (zero 5)]
 #guard is [] .void [put 1 (on 2 (nm 3 "spot") [dot 4 "x"]) (zero 5) .plusEqual]

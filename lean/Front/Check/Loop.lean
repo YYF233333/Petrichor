@@ -182,7 +182,9 @@ namespace Loop
 round takes away what the body assigns, and nearly every loop ends with that. -/
 def budget (depth : Nat) : Nat := [8, 4, 4, 2, 2, 2, 1, 1].getD depth 0
 
-/-- With so many loops around it, the body runs once, and what it takes away is an error. -/
+/-- With so many loops around it, the body runs once, and what it takes away is the error `loop_types`:
+a second round of each would double the time with every loop. Nobody nests nine loops that each take away
+what a test has shown before them, and a type that is written settles it there too. -/
 def deep : Nat := 8
 
 section

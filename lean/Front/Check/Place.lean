@@ -137,10 +137,34 @@ def isCopy : {t : View} → Load t → Bool
   | _, .of _ => true
   | _, _ => false
 
+/-- What a dictionary has under a name behind a dot, which stands for a text (§3.5.2). -/
+def keyText (g : Seg) : Judge St (Option String) := do
+  if g.index.isSome then return none
+  match ← look (.thing g.node) with
+  | .key x => some <$> .fact (.text x)
+  | _ => return none
+
+/-- The element that `g` is, with its index or the text that is its key. -/
+def elementOf (c : Cx) (g : Seg) : Judge St (Option Element) := do
+  let some on := g.on | return none
+  if g.index.isNone then if (← keyText g).isNone then return none
+  some <$> (element c (← look (.type on)) on).silent
+
+/-- How a text becomes a key of the type `t`. -/
+def asKey (c : Cx) (n : UInt32) (t : Ty) : Judge St (How (.builtin .string) t) := do
+  let string : Ty := .builtin .string
+  match ← convert { at_ := c.at_ n, Δ := c.Δ, is := string, wants := t } string t with
+  | some h => return h
+  | none => .refuse (.mismatch string t) (c.at_ n)
+
 /-- What is read at the name or member `g`. Of a constant only the type is asked for: it cannot be
 written, and `into` says so. -/
 def found (c : Cx) (g : Seg) : Judge St (Option Read.Found) := do
   let t ← look (.thing g.node)
+  if (← keyText g).isSome then
+    let some e ← elementOf c g | return none
+    let _ ← asKey c g.node e.key
+    return some { type := e.type, load := .case 0 }
   if let .decl d args := t then
     if (← decl? d).any (·.kind == .const) then return some { type := ← Read.typeAt d .value args, load := .case 0 }
   Read.valueOf c g.node t g.on g.own
@@ -235,8 +259,7 @@ def intoDecl (c : Cx) (g : Seg) (n : UInt32) (d : DeclId) (args : List View) : J
 
 /-- Where a value goes that is assigned to what `g` stands for. `n` is where an error stands. -/
 def into (c : Cx) (g : Seg) (n : UInt32) : Judge St Into := do
-  if let (some _, some on) := (g.index, g.on) then
-    let e ← (element c (← look (.type on)) on).silent
+  if let (some e, some on) := (← elementOf c g, g.on) then
     if (← look (.trace on)).const.isSome then refuse c on .const
     if let some f := e.write then return .inside e f
     if let some f := e.anew then return .element e f
@@ -256,7 +279,7 @@ def into (c : Cx) (g : Seg) (n : UInt32) : Judge St Into := do
 /-- The type that a value has to have to be assigned to `g`. If there is none, `chain` reports that at
 `n`. -/
 def wants (c : Cx) (g : Seg) (n : UInt32) : Judge St View := do
-  if let (some _, some on) := (g.index, g.on) then return (← (element c (← look (.type on)) on).silent).type
+  if let some e ← elementOf c g then return e.type
   if let .host _ _ (.prop t w ..) := ← look (.thing g.node) then return w.getD t
   let some f ← (found c g).silent | .stop (.here (c.at_ n))
   return f.type
@@ -302,23 +325,29 @@ theorem remade_at (s : St) (n : UInt32) (a : Option Any) (k : Key) : (remade s n
 theorem remade_reports (s : St) (n : UInt32) (a : Option Any) : (remade s n a).reports = s.reports := by
   unfold remade; split <;> rfl
 
+/-- The key of the element `e` that `g` is. -/
+def keyOf (c : Cx) (v : DeclView) (s : St) (g : Seg) (e : Element) : W (Option (Val e.key)) := do
+  if let some i := g.index then return (s.any i).bind (·.2.checked e.key)
+  let (.ok (some x), _) := (keyText g).run v s | return none
+  let (.ok h, _) := (asKey c g.node e.key).run v s | return none
+  some <$> h.run c.N (c.loc g.node) (.lit _ (.str x) (← c.N.id (.builtin .string)))
+
 section
 variable (c : Cx) (locks : Bool) (v : DeclView)
 
 /-- The value of `g`, and its key if it is another one from here on. -/
 def read (s : St) (g : Seg) (on : Option Any) : W (Option Any × Option Any) := do
-  match g.index, g.on with
-  | some i, some m =>
-    let (.ok e, _) := (do element c (← look (.type m)) m : Judge St Element).run v s | return (none, none)
-    let (some on, some k) := (on, s.any i) | return (none, none)
+  match (elementOf c g).run v s with
+  | (.ok (some e), _) =>
+    let (some on, some k) := (on, ← keyOf c v s g e) | return (none, none)
     let ⟨_, on⟩ ← Read.asIs c g.node e.of on
-    let (some on, some k) := (on.checked e.of, k.2.checked e.key) | return (none, none)
+    let some on := on.checked e.of | return (none, none)
     let k ← match locks, e.lock with
       | true, some f => f.run c.N (c.loc g.node) (.cons on (.cons k .nil))
       | _, _ => pure k
     let x ← e.read.run c.N (c.loc g.node) (.cons on (.cons k .nil))
     return (some ⟨_, k⟩, some ⟨_, x⟩)
-  | _, _ =>
+  | _ =>
     let (.ok (some f), _) := (do Read.valueOf c g.node (← look (.thing g.node)) g.on g.own : Judge St (Option Read.Found)).run v s
       | return (none, none)
     return (none, (← f.load.run c g.node on s.flow.vals).map (Sigma.mk _))
@@ -426,13 +455,12 @@ def write (c : Cx) (view : DeclView) (s : St) (shown : List (Path × Any)) : Lis
     | .inside e f =>
       let some on := on | return none
       let ⟨_, x⟩ ← Read.asIs c g.node e.of on
-      let some k := g.index.bind s.any | return none
-      let (some x, some k, some v) := (x.checked e.of, k.2.checked e.key, a.2.checked e.type.ty) | return none
+      let (some x, some k, some v) := (x.checked e.of, ← keyOf c view s g e, a.2.checked e.type.ty) | return none
       let _ ← f.run c.N loc (.cons x (.cons k (.cons v .nil)))
       write c view s shown gs is on
     | .element e f =>
-      let (some on, some k) := (on, g.index.bind s.any) | return none
-      let (some x, some k, some v) := (on.2.checked e.of, k.2.checked e.key, a.2.checked e.type.ty) | return none
+      let some on := on | return none
+      let (some x, some k, some v) := (on.2.checked e.of, ← keyOf c view s g e, a.2.checked e.type.ty) | return none
       write c view s shown gs is (whole (← f.run c.N loc (.cons x (.cons k (.cons v .nil)))))
     | .part R t f =>
       let some on := on | return none

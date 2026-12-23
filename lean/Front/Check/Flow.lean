@@ -187,10 +187,12 @@ def Cx.returns (c : Cx) (n e : UInt32) (m : Step) : Step :=
   match c.inside.gives with
   | none => m ≫ c.unwritten "functions" n
   | some t =>
-    .out e (c.loc n) (c.valueFor e (do
-        match ← t with
-        | .void => .refuse .returnsValue (c.at_ n)
-        | t => return some t) m)
+    .out e (c.loc n) (c.valueFor e (do match ← t with | .void => return none | t => return some t) m
+        -- A call that gives nothing has no value, which is another error.
+        ≫ .report do
+          if (← t) matches .void then
+            let _ ← look (.type e)
+            .refuse .returnsValue (c.at_ n))
       (fun b _ s => s.ends ⟨c.inside.fn, .out⟩ (match b with | some ⟨_, b⟩ => .ret [b.code] | none => .gap (.syntax n) []))
       fun _ _ _ _ _ _ _ l => l.ends _ _ _
 

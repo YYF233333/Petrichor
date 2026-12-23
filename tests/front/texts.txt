@@ -1089,7 +1089,7 @@ The function returns "int", but its end can be reached without a "return".
 
     while true: f = func(x = f.call()): return x
                 ^
-The type of "f" changes with every round of this loop. Write its type.
+The type of "f" is not the same in every round of this loop. Write its type.
 
 ## not_const
 

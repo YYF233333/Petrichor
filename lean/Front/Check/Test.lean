@@ -69,12 +69,6 @@ inductive Probe : Ty → Ty → Type where
   /-- An object, by its class and script. It is only looked at, so no reference is counted. -/
   | object {u t : Ty} (h : Above u Builtin.object) : Probe u t
 
-/-- The place says nothing of what stands there but its kind and its class (§3.1.3 point 3). -/
-def labels : Ty → Judge St Bool
-  | .variant | .builtin _ | .cls _ [] | .option (.cls _ []) => return true
-  | .enum_ e@(.engine ..) [] => widen.plain e
-  | _ => return false
-
 /-- How an `u` is tested for being a `t`. None if it can never be one, which is an error. The type is
 written at `at_`. -/
 def probe (c : Cx) (at_ : UInt32) (u t : Ty) : Judge St (Option (Probe u t)) := do
@@ -88,11 +82,11 @@ def probe (c : Cx) (at_ : UInt32) (u t : Ty) : Judge St (Option (Probe u t)) := 
   match t with
   | .builtin _ => from_ none
   | .enum_ e@(.engine ..) [] => if ← widen.plain e then from_ none else never
-  | .array a => if ← labels a then from_ (some .bareArray) else never
-  | .dict k w =>
-    if !((← labels k) && (← labels w)) then return ← never
-    let p ← from_ (some .bareDict)
-    .demand (Front.mayHave c.Δ .key k) (Front.mayHave_no · ·) (.notTestable u t) (c.at_ at_)
+  -- The engine has to have the container at all. Whether its label proves the type, only the running
+  -- program tells (§3.1.3 point 3).
+  | .array _ | .dict .. =>
+    let p ← from_ (some (if t matches .array _ then .bareArray else .bareDict))
+    if p.isSome then .demand (Front.mayHave c.Δ .native t) (Front.mayHave_no · ·) (.notTestable u t) (c.at_ at_)
     return p
   | .func false .. => from_ (some .bareCallable)
   | .signal _ ps =>

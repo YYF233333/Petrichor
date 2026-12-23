@@ -148,6 +148,12 @@ def child : View := .cls (.script ⟨3, 0⟩) []
 #guard prog [object, object] (when_ 1 (is_ 10 (x 11) (ty 12 "Main")) (then_ (set 0 object (y 20)) (run (x 21)))) [21] = (.a object, [some object])
 #guard prog [object, object, boolT]
   (when_ 1 (is_ 10 (x 11) (ty 12 "Main")) (then_ (when_ 2 (z 13) (set 0 object (y 20))) (set 1 object (x 21)))) [21] = (.a object, [some object])
+/-- `Array[t]` -/
+def arrType (n : Nat) (t : TypeExpr) : TypeExpr := .path (.mk (l n) (.mk (l n) (w "Array") [t]) [] none) 0
+-- What the engine has as an array can be asked for. An enum of the program is a number there, which
+-- the label cannot prove, so that gives `false` (§3.1.3 point 3). An `int?` it has not at all.
+#guard prog [.variant, .variant] (when_ 1 (is_ 10 (x 11) (arrType 12 (ty 13 "Dir")))) = (.a .variant, [])
+#guard prog [.variant, .variant] (when_ 1 (is_ 10 (x 11) (arrType 12 (ty 13 "int" 1)))) = (.err [("not_testable", 12)], [])
 -- An error in what is tested, and nobody knows what was shown.
 #guard prog [object, main] (when_ 1 (is_ 10 (x 11) (ty 12 "nowhere")) (set 1 main (x 20))) [20] = (.err [("undeclared", 12)], [none])
 #guard prog [object, main] (when_ 1 (is_ 10 (nm 11 "nowhere") (ty 12 "Main")) (set 1 main (x 20))) [20] = (.err [("undeclared", 11)], [none])
