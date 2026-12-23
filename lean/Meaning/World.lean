@@ -19,6 +19,9 @@ import Types.Spec.Conv
 
 namespace Meaning
 open CoreK (Value)
+open Types (Ty)
+
+deriving instance Repr for Types.TyN
 
 /-- §4.1.3.1a §4.3.1.4 What a user can tell apart. The log says it in the order it happens. -/
 inductive Obs where
@@ -46,6 +49,8 @@ structure Object where
   counted : Bool
   holds : Nat := 0
   alive : Bool := true
+  /-- §4.2.2.2 The script that it has now. A reference with another number is of one that it had before. -/
+  binding : Nat := 0
   slots : List ((String × String) × Option Value) := []
   /-- §3.5.5.2 Properties of the engine that the program has written. -/
   props : List (String × Value) := []
@@ -63,15 +68,50 @@ def Items.values : Items → List Value
   | .array xs => xs.toList
   | .dict es => es.toList.flatMap fun (k, x) => [k, x]
 
-/-- §4.2.1b §4.4.4.2c `frozen`: part of a key or of a constant, with all that is in it. `packed`: the type of a
-packed array. -/
+/-- §4.2.1b §4.4.4.2c §6.1.2.2c `frozen`: part of a key or of a constant, with all that is in it. `ty`: the type that it was made
+with, which it keeps behind a bare one. -/
 structure Box where
   holds : Nat := 0
   readOnly : Bool := false
   frozen : Bool := false
-  packed : Option Types.Builtin := none
+  ty : Ty
   items : Items
   deriving Repr, Inhabited
+
+/-- §4.4.1d The type of a packed array. -/
+def Box.packed (b : Box) : Option Types.Builtin := match b.ty with
+  | .builtin .bareArray | .builtin .bareDict => none
+  | .builtin t => some t
+  | _ => none
+
+/-- §3.5.2.2a §3.5.2.2c §3.5.2.2d The type of an element. -/
+def elementOf : Ty → Option Ty
+  | .array t => some t
+  | .builtin .bareArray => some .variant
+  | .builtin b => b.elem?.map .builtin
+  | _ => none
+
+/-- §3.5.2.2b §3.5.2.2c -/
+def entryOf : Ty → Option (Ty × Ty)
+  | .dict k v => some (k, v)
+  | .builtin .bareDict => some (.variant, .variant)
+  | _ => none
+
+/-- §6.1.2.3 §6.1.2.3a §6.1.2.3b §6.1.2.3c The engine finds a key of this type exactly where the language does (`World.alike`). -/
+def keyDomain : Ty → Bool
+  | .builtin b => b.hostKey
+  | .cls .. | .option (.cls ..) | .enum_ .. => true
+  | _ => false
+
+/-- §6.1.2.2c What the engine writes on a container of such items: for `T?` of an object what it writes for the object, and of a
+container only which kind it is. `none`: the engine has no such container. -/
+def mark : Ty → Option Ty
+  | .option (.cls c ts) => some (.cls c ts)
+  | .option _ | .struct_ .. => none
+  | .enum_ .. => some (.builtin .int)
+  | .array t => (mark t).map fun _ => .builtin .bareArray
+  | .dict k v => if keyDomain k then (mark v).map fun _ => .builtin .bareDict else none
+  | t => some t
 
 /-- §6.4.2c What the text of a value needs beyond the value: where structs are in it, by their names in
 Core-E. -/
@@ -179,15 +219,15 @@ def letGo (w : World) (v : Value) : World := drop w.holds w v
 def letAllGo (w : World) (vs : List Value) : World := inAnyOrder (drop w.holds) w vs
 
 /-- §4.2.1b A new container, which nobody holds yet. It holds its items. -/
-def newBox (w : World) (items : Items) (packed : Option Types.Builtin := none) : World × Value :=
+def newBox (w : World) (items : Items) (ty : Ty) : World × Value :=
   let w := items.values.foldl hold w
-  ({ w with boxes := w.boxes.push { items, packed } }, .handle w.boxes.size)
+  ({ w with boxes := w.boxes.push { items, ty } }, .handle w.boxes.size)
 
 /-- §5.1.2.2b2 §5.1.1 -/
 def newObject (w : World) (cls : String) (counted : Bool) (slots : List ((String × String) × Option Value)) :
     World × Value :=
   let n := w.objects.size
-  ({ w with objects := w.objects.push { cls, counted, slots } }.say (.made n cls), ref n counted)
+  ({ w with objects := w.objects.push { cls, counted, slots, binding := n + 1 } }.say (.made n cls), ref n counted)
 
 /-- §4.2.1b -/
 def box? (w : World) : Value → Option Box

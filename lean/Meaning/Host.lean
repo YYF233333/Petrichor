@@ -131,20 +131,20 @@ def variable? (lead family : String) : Option (String × String) :=
 model does not have. -/
 def slot (t : Tables) (d : Drive) (s : CoreK.Storage) (key : List Value) : Except String (Option Value) := do
   let w := d.world
-  let seen (v : Value) : Value := match typeOf p 64 s.content with | some t => seenAs t v | none => v
+  let seen (box v : Value) : Option Value := match typeOf p 64 s.content with | some t => w.read box t v | none => some v
   match s.name, key with
   | "rt.depth", [] => return some (.int (.ofNat (depth p d)))
   | "rt.object_alive", [v] => return some (.bool (((World.object? v).bind (w.objects[·]?)).any (·.alive)))
   | "array.size", [v] | "packed.size", [v] => return (w.array? v).map fun xs => .int (.ofNat xs.size)
   | "array.writable", [v] | "dict.writable", [v] => return some (.bool !(w.readOnly v))
   | "array.at", [v, .int i] | "packed.at", [v, .int i] =>
-    return ((w.array? v).bind fun xs => if i.toInt < 0 then none else xs[i.toInt.toNat]?).map seen
+    return ((w.array? v).bind fun xs => if i.toInt < 0 then none else xs[i.toInt.toNat]?).bind (seen v)
   | "dict.size", [v] => return (w.dict? v).map fun es => .int (.ofNat es.size)
   | "dict.value", [v, k] | "dict.key", [v, k] =>
     let some es := w.dict? v | return none
     let some (l, x) := (w.entry? es k).bind (es[·]?) | return some none_
     let inner := match typeOf p 64 s.content with | some (.option t) => t | _ => .void
-    return some (some_ (seenAs inner (if s.name == "dict.key" then l else x)))
+    return (w.read v inner (if s.name == "dict.key" then l else x)).map some_
   | name, key =>
     if name.startsWith "rt.binding_live." then return some (.bool true) else
     match variable? "member." name, key with
@@ -332,6 +332,10 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
   let targ (i : Nat) : Except String Ty := match r.targs[i]? with
     | some id => ty p id
     | none => .error s!"{r.name} without a type"
+  -- §6.1.2.2e: what a value from a bare container becomes in one that was made for the type `t`.
+  let taken (t : Option Ty) (v : Value) : Option Value := match t, v with
+    | some t, .variant _ => if t == .variant then some v else received t v
+    | _, v => some v
   match r.name, args with
   | "rt.print", [.text _ s] => give (w.say (.line s)) []
   | "rt.release", [v] | "value.drop", [v] => give (w.letGo v) []
@@ -364,15 +368,17 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
       | .arm "None" _ => .unit
       | v => bare v)]
   | "container.bare", [v] => give w [v]
-  | "array.new", _ => held (w.newBox (.array #[]))
+  | "array.new", _ => held (w.newBox (.array #[]) (.array (← targ 0)))
   | "array.of", [.seg items] =>
     -- The holds on the items move in.
-    let (w, v) := w.newBox (.array #[])
+    let (w, v) := w.newBox (.array #[]) (.array (← targ 0))
     give ((w.setArray v (items.items.map bare).toArray).hold v) [v]
   | "array.push", [v, x] =>
     let some xs := w.array? v | throw "array.push: no array"
     give (w.setArray v (xs.push (bare x))) []
-  | "array.admit", [_, x] => give w [x]
+  | "array.admit", [v, x] => match taken ((w.box? v).bind (elementOf ·.ty)) x with
+    | some y => give w [seenAs (← targ 0) y]
+    | none => fails "ElementType"
   | "array.insert", [v, .int i, x] =>
     let some xs := w.array? v | throw "array.insert: no array"
     let i := i.toInt.toNat
@@ -386,10 +392,10 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
     give ((w.setArray v ys).setArray other xs) [other]
   | "array.duplicate", [v] =>
     let some xs := w.array? v | throw "array.duplicate: no array"
-    held (w.newBox (.array xs) ((w.box? v).bind (·.packed)))
+    held (w.newBox (.array xs) (((w.box? v).map (·.ty)).getD .void))
   | "array.freeze", [v] | "dict.freeze", [v] => give (w.onBox v ({ · with readOnly := true })) []
   | "packed.new", [] => match ← targ 0 with
-    | .builtin b => held (w.newBox (.array #[]) (some b))
+    | .builtin b => held (w.newBox (.array #[]) (.builtin b))
     | _ => throw "packed.new"
   | "packed.push", [v, x] =>
     let some xs := w.array? v | throw "packed.push: no array"
@@ -404,7 +410,7 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
     give (w.setArray v (xs.eraseIdxIfInBounds i.toInt.toNat)) []
   | "packed.copy", [v] =>
     let some xs := w.array? v | throw "packed.copy: no array"
-    held (w.newBox (.array xs) ((w.box? v).bind (·.packed)))
+    held (w.newBox (.array xs) (((w.box? v).map (·.ty)).getD .void))
   | "packed.item", [v, .int i] =>
     let some x := (w.array? v).bind (·[i.toInt.toNat]?) | throw "packed.item: no item"
     held (w.handOut x)
@@ -412,19 +418,21 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
     | .builtin b, some xs =>
       let item : Ty := match b.elem? with | some e => .builtin e | none => .void
       match xs.toList.mapM (received item) with
-      | some ys => held (w.newBox (.array (ys.map (narrow (some b))).toArray) (some b))
+      | some ys => held (w.newBox (.array (ys.map (narrow (some b))).toArray) (.builtin b))
       | none => fails "ElementType"
     | _, _ => throw "packed.from_array"
-  | "dict.new", _ => held (w.newBox (.dict #[]))
+  | "dict.new", _ => held (w.newBox (.dict #[]) (.dict (← targ 0) (← targ 1)))
   | "dict.swap_all", [v, other] =>
     let (some xs, some ys) := (w.dict? v, w.dict? other) | throw "dict.swap_all: no dictionary"
     give ((w.setDict v ys).setDict other xs) [other]
   | "dict.duplicate", [v] =>
     let some es := w.dict? v | throw "dict.duplicate: no dictionary"
-    held (w.newBox (.dict es))
+    held (w.newBox (.dict es) (((w.box? v).map (·.ty)).getD .void))
   | "dict.put", [v, k, x] =>
+    let own := (w.box? v).bind (entryOf ·.ty)
+    let (some k', some x') := (taken (own.map (·.1)) k, taken (own.map (·.2)) x) | fails "ElementType"
     -- `put` holds the value itself, so the hold that came with it goes, and that on the old one leaves with it.
-    let (w, old) := w.put v (bare k) (bare x)
+    let (w, old) := w.put v (bare k') (bare x')
     let w := w.letGo x
     match old with
     | [] => give w [none_]
@@ -437,10 +445,10 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
       give (w.setDict v (es.eraseIdxIfInBounds j)) [some_ (.product [some_ (seenAs (← targ 0) l), some_ (seenAs (← targ 1) x)])]
   | "dict.keys", [v] =>
     let some es := w.dict? v | throw "dict.keys: no dictionary"
-    held (w.newBox (.array (es.map (·.1))))
+    held (w.newBox (.array (es.map (·.1))) (.array (← targ 0)))
   | "dict.values", [v] =>
     let some es := w.dict? v | throw "dict.values: no dictionary"
-    held (w.newBox (.array (es.map (·.2))))
+    held (w.newBox (.array (es.map (·.2))) (.array (← targ 1)))
   -- §4.4.4.1b §4.4.4.2c: a bare dictionary, which the host looks up itself.
   | "dict.raw.get", [v, k] =>
     let some es := w.dict? v | throw "dict.raw.get: no dictionary"
@@ -485,7 +493,7 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
         let some xs := w.array? v | throw s!"{name}: no array"
         match ← packedMethod w t (name.drop (b.length + 1)).toString xs rest with
         | .becomes ys => give (w.setArray v ys) []
-        | .copy ys => held (w.newBox (.array ys) (some t))
+        | .copy ys => held (w.newBox (.array ys) (.builtin t))
         | .value x => give w [x]
       | [] => throw name
     else if name.startsWith "engine.new." then
@@ -497,12 +505,12 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
       let some v := (w.objects[n]?).bind (·.props.lookup x) | throw "a property as the engine made it"
       let w := w.say (.prop n x none)
       match w.box? v with
-      | some b => held (w.newBox b.items b.packed)
+      | some b => held (w.newBox b.items b.ty)
       | none => held (w, v)
     | some (x, true), [o, a] =>
       let some n := World.object? o | throw s!"{name}: no object"
       let v := kept x (match a with | .pair v _ => v | v => v)
-      let (w, v) := match w.box? v with | some b => w.newBox b.items b.packed | none => (w, v)
+      let (w, v) := match w.box? v with | some b => w.newBox b.items b.ty | none => (w, v)
       let old := (w.objects[n]?).bind (·.props.lookup x)
       let w := (w.hold v).say (.prop n x (some (w.shown .plain v)))
       let w := { w with objects := w.objects.modify n fun o => { o with props := (x, v) :: o.props.filter (·.1 != x) } }
@@ -545,7 +553,7 @@ def library (w : World) (loc : CoreK.Loc) (name : String) (types : List Ty) (arg
     | [a, .int i] =>
       let some xs := w.array? a | throw name
       match World.place i xs.size with
-      | some j => run (do keep (← out x (xs[j]?.getD .unit)))
+      | some j => run (do keep (← out (.node 0) a x (xs[j]?.getD .unit)))
       -- §4.5.1a: `front` and `back` are errors where there is nothing. The cases name the kind.
       | none => run (fault (if xs.isEmpty then "EmptyContainer" else "IndexOutOfRange") (.node 0))
     | _ => throw name
@@ -574,7 +582,7 @@ def library (w : World) (loc : CoreK.Loc) (name : String) (types : List Ty) (arg
     | [d, key] =>
       let some es := w.dict? d | throw name
       match (w.entry? es key).bind (es[·]?) with
-      | some (_, x) => run (do keep (← out v x))
+      | some (_, x) => run (do keep (← out (.node 0) d v x))
       | none => run (fault "KeyMissing" (.node 0))
     | _ => throw name
   | ["dict", "get_or_put"], [k, v] => dict k v "get_or_add" [k, v] none args

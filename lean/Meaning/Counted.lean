@@ -214,19 +214,61 @@ def deepest : Handed :=
     | _ => false
   | .error _ => false
 
-/-- §6.1.2.2c §6.1.2.2e Here both runs agree and are wrong, so that only a case shows it: ch6/encode.pet:182 and
-ch6/received.pet:164. An `Array[int]` keeps the type of its items also behind a bare `Array`, where a write converts
-or ends in `ElementType`. `World` has no such type in a container, and puts in what comes. -/
-def throughBare : Except Out CoreK.Value :=
-  let E : Env := { program := { files := [], names := [] } }
-  let act : M CoreK.Value := do
-    let ints ← keep (← fromWorld (·.newBox (.array #[.int 1, .int 2])))
-    let _ ← E.callOn (.node 0) ints (.builtin .bareArray) "append" [.builtin .string] [.text .string "a"]
-    return ints
-  match E.program.alone act {} with
-  | (.ok v, s) => .ok (.product ((s.world.array? v).getD #[]).toList)
-  | (.error e, _) => .error e
-#guard match throughBare with | .ok v => v.items == [CoreK.Value.int 1, .int 2, .text .string "a"] | .error _ => false
+/-! ## Containers behind bare ones -/
+
+section
+open CoreK (Value)
+open Types (Ty)
+
+/-- §6.1.2.2c §6.1.2.2e What a method of the bare container leaves in one that was made with the type `ty`, and the errors. -/
+def through (ty : Ty) (has : Items) (name : String) (args : List Value) : List Value × List String :=
+  let p : Program := { files := [], names := [] }
+  let act : M Unit := do
+    let box ← keep (← fromWorld (·.newBox has ty))
+    let bare : Ty := if (entryOf ty).isSome then .builtin .bareDict else .builtin .bareArray
+    let _ ← (Env.mk p).callOn (.node 0) box bare name (args.map fun _ => .variant) args
+  let (_, s) := p.alone act {}
+  ((s.world.boxes[0]?.map (·.items.values)).getD [], s.world.log.toList.map fun | .fault kind _ => kind | _ => "?")
+def any (v : Value) : Value := .variant v
+def number (x : Float) : Value := .float x.toBits
+def name (s : String) : Value := .text .name s
+def ints := through (.array (.builtin .int)) (.array #[.int 1, .int 2])
+-- ch6/encode.pet:182.
+#guard [.text .string "a", number 1.5, .bool true].all fun v => ints "append" [any v] == ([.int 1, .int 2], ["ElementType"])
+#guard ints "set" [.int 0, any (.text .string "a")] == ([.int 1, .int 2], ["ElementType"])
+#guard ints "append" [any (.int 3)] == ([.int 1, .int 2, .int 3], [])
+-- ch6/encode.pet:114. An `int` goes into an `Array[float]` as a `float`, and texts take the kind of the array.
+def floats := through (.array (.builtin .float)) (.array #[number 0.5])
+#guard floats "append" [any (.int 1)] == ([number 0.5, number 1], []) && floats "set" [.int 0, any (.int 2)] == ([number 2], [])
+#guard through (.array (.builtin .stringName)) (.array #[name "n"]) "append" [any (.text .string "a")] == ([name "n", name "a"], [])
+#guard through (.array (.builtin .string)) (.array #[.text .string "t"]) "append" [any (name "b")] == ([.text .string "t", .text .string "b"], [])
+#guard through (.array (.builtin .nodePath)) (.array #[]) "append" [any (name "a")] == ([], ["ElementType"])
+-- ch6/received.pet:164.
+def table := through (.dict (.builtin .string) (.builtin .float)) (.dict #[(.text .string "a", number 0.5)])
+#guard table "set" [any (name "a"), any (.int 1)] == ([.text .string "a", number 1], [])
+#guard table "set" [any (.text .string "b"), any (.text .string "text")] == ([.text .string "a", number 0.5], ["ElementType"])
+
+/-- §6.1.2.2d §6.1.2.2f `items[0]` of the type `t`, where the object behind it has another script now than the reference in the array. -/
+def readAgain (ty t : Ty) (item : Value) : Option Value :=
+  let (w, v) := ({} : World).newObject "Unit" true []
+  let w := { w with objects := w.objects.modify 0 ({ · with binding := 7 }) }
+  let (w, box) := w.newBox (.array #[item]) ty
+  if v == .bound 0x8000000000000001 1 then w.read box t item else none
+def unit : Ty := .cls (.engine 0) []
+def old : Value := .bound 0x8000000000000001 1
+-- ch6/shared.pet:217: an array that the engine could have asks the object anew, one of structs keeps the reference.
+#guard readAgain (.array unit) unit old == some (.bound 0x8000000000000001 7)
+#guard readAgain (.array (.struct_ ⟨0, 0⟩ [])) (.struct_ ⟨0, 0⟩ []) (.product [old]) == some (.product [old])
+-- §6.1.2.2f: the outside can leave nothing where an object has to be.
+#guard readAgain (.array unit) unit .unit == none && (readAgain (.array (.option unit)) (.option unit) none_).isSome
+
+-- §6.1.1e §6.1.2.2c: `Array[Node?]` is one of `Node`, and what is in an inner array the outer one does not say.
+#guard mark (.option unit) == some unit && mark (.array (.builtin .int)) == some (.builtin .bareArray) && mark .variant == some .variant
+-- §6.1.1e §6.1.2.3c: `Array[int?]`, `Dictionary[String, float?]` and `Dictionary[Variant, int]` are the language's own.
+#guard (mark (.option (.builtin .int))).isNone && (mark (.dict (.builtin .string) (.option (.builtin .float)))).isNone
+  && (mark (.dict .variant (.builtin .int))).isNone && (mark (.dict (.builtin .float) (.builtin .int))).isSome
+
+end
 
 /-! ### A number that the engine would cut off -/
 

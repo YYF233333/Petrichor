@@ -21,6 +21,15 @@ def bare : Value → Value
 /-- §2.6.1b A value out of a container, or out of a `Variant`, as one of the type `t`. -/
 def seenAs (t : Ty) (v : Value) : Value := if t == .variant then .variant (bare v) else v
 
+/-- §4.2.1a A value with other things in the places of those that it holds. -/
+def mapThings (f : Value → Value) : Value → Value
+  | .full v => .full (mapThings f v)
+  | .pair a b => .pair (mapThings f a) (mapThings f b)
+  | .arm t v => .arm t (mapThings f v)
+  | .variant v => .variant (mapThings f v)
+  | .seg v => .seg (mapThings f v)
+  | v => f v
+
 /-- §3.5.2.2 What the text leaves to the engine and nothing here knows, as what `insert` gives. It shows as `?`. -/
 def unstated : Value := .engine "unstated" []
 
@@ -144,7 +153,7 @@ def copy (freeze : Bool) : Nat → Copy → Value → Copy × Value
       | none, some b =>
         if freeze && b.frozen then (c, v) else
         let new := Value.handle c.world.boxes.size
-        let boxes := c.world.boxes.push { items := .array #[], packed := b.packed }
+        let boxes := c.world.boxes.push { items := .array #[], ty := b.ty }
         let c : Copy := { world := { c.world with boxes }, done := (n, new) :: c.done }
         let (c, items) := match b.items with
           | .array xs =>
@@ -178,10 +187,21 @@ frozen comes as a copy of its own. -/
 def handOut (w : World) (v : Value) : World × Value :=
   let plain := bare v
   match w.box? plain with
-  | some { frozen := true, packed := some p, items, .. } =>
-    let (w, new) := w.newBox items (some p)
+  | some b =>
+    if !b.frozen || b.packed.isNone then (w, v) else
+    let (w, new) := w.newBox b.items b.ty
     (w, if plain == v then new else .variant new)
-  | _ => (w, v)
+  | none => (w, v)
+
+/-- §6.1.2.2d §6.1.2.2f What an item of `box` is where it is read as one of the type `t`, `none` where it is not of this type. In a
+container that the engine could have, an object is seen with the script that it has now, and the outside can have left
+nothing there. One that only the language has keeps its reference. -/
+def read (w : World) (box : Value) (t : Ty) (v : Value) : Option Value :=
+  let now : Value → Value
+    | .bound id b => .bound id (((object? (.bound id b)).bind (w.objects[·]?.map (·.binding))).getD b)
+    | v => v
+  let v := if (w.box? box).any fun b => (mark b.ty).isSome then mapThings now v else v
+  if (t matches .cls ..) && bare v == .unit then none else some (seenAs t v)
 
 /-- §4.4.4.1b §4.4.4.2b §4.4.4.2a Sets the entry of `k`: one that is there keeps its key and place, a new key is
 copied and frozen. Gives what goes: the old value. -/

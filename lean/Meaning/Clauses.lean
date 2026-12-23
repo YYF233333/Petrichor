@@ -107,7 +107,10 @@ def readAs : List (String × String) := [
   ("5.2.2.1a", "5f34f8ff1d87"), ("5.2.2.1b", "1a303b1c837b"), ("5.2.2.1d1", "9e711a3ac10b"),
   ("5.2.2.2", "a83d934b9f07"), ("6.1.1", "dca811c72a9d"), ("6.1.1a", "85bbdc58c239"),
   ("6.1.1c", "3e2fa6ba9fdc"), ("6.1.1d", "07f82eaeab73"), ("6.1.1e", "ff6c35115da2"),
-  ("6.1.2.1a1", "c5e6116c35e5"), ("6.1.2.2", "37270c5514ae"), ("6.1.2.2e", "cb9b9f442830"),
+  ("6.1.2.1a1", "c5e6116c35e5"), ("6.1.2.2", "37270c5514ae"),
+  ("6.1.2.2c", "f66cddab5e3d"), ("6.1.2.2d", "041718255847"), ("6.1.2.2e", "cb9b9f442830"),
+  ("6.1.2.2f", "3279e22ebd31"), ("6.1.2.3", "ae5cacb61a7e"), ("6.1.2.3a", "4b25a4c5b92a"),
+  ("6.1.2.3b", "0f9b631b9910"), ("6.1.2.3c", "229055eb4bd2"),
   ("6.2.1", "a3fd57ce40b3"), ("6.2.1a", "f96072f78279"), ("6.2.1b", "f891c1cf9def"),
   ("6.2.2d", "84c2462d6515"), ("6.3.1", "c5a277609cdf"), ("6.3.1.1", "acaa447a6e92"),
   ("6.3.1a", "72e724faeae6"), ("6.3.2.1", "96a8f337b1cd"), ("6.3.2.1c", "25874653a3c7"),
@@ -218,10 +221,7 @@ def unread : List (String × String) := [
 /-- Clauses that speak of a form in the slice and that nothing states. Printed with every build. -/
 def behind : List (String × String) := [
 
-  ("6.1.2.2c", "the native type of a container's items, which it keeps behind a bare one: `World` has none (known difference in Counted.lean)"),
-  ("6.1.2.2d", "the same, and items that are objects of a script"),
-  ("6.1.2.2f", "the same: an item is looked at again where it is read"),
-  ("6.1.2.3", "a typed dictionary behind a bare one, whose keys the engine then finds")]
+  ("6.1.2.3d", "a key `None` that the outside has written as an object without a number: `World` has no such object")]
 
 /-- Clauses that something cites, and what of them is not stated. -/
 def missing : List (String × String) := [
@@ -235,7 +235,9 @@ def missing : List (String × String) := [
   ("4.3.1.1c", "`if`, `match`, `when` and `for`"), ("4.3.1.2e", "the children of a task that ends"),
   ("6.1.1", "what the values do on their way"), ("6.1.1a", "what the values do on their way"),
   ("6.1.1c", "what the values do on their way"), ("6.1.1d", "what the values do on their way"),
-  ("6.1.1e", "what the values do on their way"), ("6.2.2d", "all but the one narrow property of the slice"),
+  ("6.1.1e", "what the values do on their way"), ("6.1.2.2c", "interfaces"), ("6.1.2.2e", "containers that come in, or go into a container behind a bare one"),
+  ("6.1.2.2f", "objects of another class, enums and functions"), ("6.1.2.3b", "keys that were freed, functions and signals"),
+  ("6.2.2d", "all but the one narrow property of the slice"),
   ("6.3.1", "an override that opens another signature"), ("6.3.1.1", "signals and type parameters")]
 
 /-- The addresses after each `§`. -/

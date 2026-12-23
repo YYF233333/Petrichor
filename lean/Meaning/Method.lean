@@ -42,8 +42,37 @@ def received (t : Ty) (v : Value) : Option Value :=
   | 0, .builtin .nodePath, .text k s => if k == .name then none else some (.text .path s)
   | _, _, _ => none
 
-/-- §4.4.4.2c A value out of a container, as one of the type `t`. -/
-def out (t : Ty) (v : Value) : M Value := fromWorld (·.handOut (seenAs t v))
+/-- §6.1.2.1a1 A value that came without its type, or an error at `loc`. -/
+def receive (loc : At) (t : Ty) (v : Value) : M Value :=
+  match received t v with
+  | some x => return x
+  | none => match t, bare v with
+    | .array _, _ | .dict .., _ | .builtin .bareArray, _ | .builtin .bareDict, _ | .cls .., _ | .option _, _ =>
+      later "§6.1.2: receiving this type"
+    | _, _ => fault "ElementType" loc
+
+/-- §4.4.1d §6.1.2.2e What the array `box` keeps of a value that is written into it at `loc`. What comes through a bare array is taken
+as what the array was made for. -/
+def takenIn (loc : At) (box v : Value) : M Value := do
+  let some b := (← world).box? box | later "not an array"
+  let v ← match elementOf b.ty, v with
+    | some t, .variant _ => if t == .variant then pure v else receive loc t v
+    | _, v => pure v
+  return narrow b.packed (bare v)
+
+/-- §6.1.2.2e The same of an entry of a dictionary. -/
+def takenInto (loc : At) (box k v : Value) : M (Value × Value) := do
+  let some b := (← world).box? box | later "not a dictionary"
+  let some (s, t) := entryOf b.ty | later "not a dictionary"
+  let taken (t : Ty) (v : Value) : M Value := match v with
+    | .variant _ => if t == .variant then pure v else receive loc t v
+    | v => pure v
+  return (bare (← taken s k), bare (← taken t v))
+
+/-- §4.4.4.2c §6.1.2.2f An item of `box` that is read at `loc`, as one of the type `t`. -/
+def out (loc : At) (box : Value) (t : Ty) (v : Value) : M Value := do
+  let some v := (← world).read box t v | fault "ElementType" loc
+  fromWorld (·.handOut v)
 
 namespace Call
 variable (c : Call)
@@ -68,8 +97,7 @@ def place (i : Int64) (n : Nat) : M Nat := do
   return j
 
 /-- §4.4.1d What the container keeps of a value. -/
-def in_ (v : Value) : M Value := do
-  return narrow (((← world).box? c.box).bind (·.packed)) (bare v)
+def in_ (v : Value) : M Value := takenIn c.loc c.box v
 
 /-- §4.5.1e §4.1.2.2 The array gets the items `xs`: what comes in is held before what goes is let go, in any order. -/
 def become (xs : Array Value) (come go : List Value) : M Unit :=
@@ -81,8 +109,8 @@ def becomeDict (es : Array (Value × Value)) (come go : List Value) : M Unit :=
 
 /-- §4.2.1b A new container for a result. -/
 def fresh (items : Items) : M Value := do
-  let packed := ((← world).box? c.box).bind (·.packed)
-  keep (← fromWorld (·.newBox items packed))
+  let some b := (← world).box? c.box | later "not a container"
+  keep (← fromWorld (·.newBox items b.ty))
 
 /-- §4.5.1a Takes the item at `j` out, and hands it over. -/
 def takeAt (xs : Array Value) (j : Nat) : M Value := do
@@ -119,12 +147,7 @@ def given (src : Value) (t : Ty) (convert : Option (Value → Value)) : M (List 
   let some xs := (← world).array? src | later "not an array"
   xs.toList.mapM fun x => match convert with
     | some f => c.in_ (f x)
-    | none => match received t x with
-      | some x => c.in_ x
-      | none => match t, bare x with
-        | .array _, _ | .dict .., _ | .builtin .bareArray, _ | .builtin .bareDict, _ | .cls .., _ | .option _, _ =>
-          later "§6.1.2: receiving this type"
-        | _, _ => fault "ElementType" c.loc
+    | none => do c.in_ (← receive c.loc t x)
 
 /-- §3.5.2.2a §4.5.1a §4.5.1d §4.5.1e §4.5.1e1 §4.5.1f2 §4.5.1f3 On an array. `types` are the static types of the arguments, `convert` turns an item of the first one
 into an item of this array. -/
@@ -140,18 +163,18 @@ def array (name : String) (types : List Ty) (convert : Option (Value → Value))
   | "is_read_only", [] => keep (.bool ((← world).readOnly c.box))
   | "make_read_only", [] => onWorld (·.onBox c.box ({ · with readOnly := true })); unit
   | "clear", [] => c.writable; c.become #[] [] xs.toList; unit
-  | "front", [] => if h : 0 < n then keep (← out c.item xs[0]) else fault "EmptyContainer" c.loc
-  | "back", [] => if h : 0 < n then keep (← out c.item xs[n - 1]) else fault "EmptyContainer" c.loc
+  | "front", [] => if h : 0 < n then keep (← out c.loc c.box c.item xs[0]) else fault "EmptyContainer" c.loc
+  | "back", [] => if h : 0 < n then keep (← out c.loc c.box c.item xs[n - 1]) else fault "EmptyContainer" c.loc
   | "min", [] => match (← c.sorted xs.toList).head? with
-    | some x => keep (← out c.item x)
+    | some x => keep (← out c.loc c.box c.item x)
     | none => fault "EmptyContainer" c.loc
   | "max", [] => match (← c.sorted xs.toList).getLast? with
-    | some x => keep (← out c.item x)
+    | some x => keep (← out c.loc c.box c.item x)
     | none => fault "EmptyContainer" c.loc
   | "get", [.int i] =>
     if packed then keep (seenAs c.item (xs[← c.place i n]?.getD .unit))
     else match World.place i n with
-      | some j => keep (some_ (← out c.item (xs[j]?.getD .unit)))
+      | some j => keep (some_ (← out c.loc c.box c.item (xs[j]?.getD .unit)))
       | none => keep none_
   | "set", [.int i, x] =>
     let j ← c.place i n
@@ -201,7 +224,7 @@ def array (name : String) (types : List Ty) (convert : Option (Value → Value))
       -- §4.5.1e1: each new place gets a value of its own.
       let more ← (List.range (m - n)).mapM fun _ => do
         match ← c.default with
-        | some v => return bare v
+        | some v => c.in_ v
         | none => fault "NoDefault" c.loc
       c.become (xs ++ more.toArray) more []
     keep unstated
@@ -275,10 +298,11 @@ def givenEntries (src : Value) (key value : Ty) (convert : Option ((Value → Va
 /-- §4.5.1e2 The entries `es` with `more`, of which an entry that is there takes the value where `over`. What goes
 is let go once all is in. -/
 def merge (more : List (Value × Value)) (over : Bool) : M Unit := do
+  let more ← more.mapM fun (k, x) => takenInto c.loc c.box k x
   let go ← more.foldlM (init := []) fun go (k, x) => do
     let es ← c.entries
     if !over && ((← world).entry? es k).isSome then return go
-    return go ++ (← fromWorld (·.put c.box (bare k) (bare x)))
+    return go ++ (← fromWorld (·.put c.box k x))
   onWorld (·.letAllGo go)
 
 /-- §3.5.2.2b §4.5.1a §4.5.1b §4.5.1c §4.5.1e2 §4.5.1e3 §4.5.1f3 On a dictionary with keys of the type `key`. -/
@@ -299,33 +323,36 @@ def dict (key : Ty) (name : String) (types : List Ty) (convert : Option ((Value 
     let some ks := (← world).array? ks | later "not an array"
     keep (.bool (← ks.allM fun k => return (← entry k).isSome))
   | "get", [k] => match ← entry k with
-    | some (_, x) => keep (some_ (← out c.item x))
+    | some (_, x) => keep (some_ (← out c.loc c.box c.item x))
     | none => keep none_
   | "get", [k, x] => match ← entry k with
-    | some (_, x) => keep (← out c.item x)
+    | some (_, x) => keep (← out c.loc c.box c.item x)
     | none => keep x
   | "set", [k, x] =>
     c.writable
-    let go ← fromWorld (·.put c.box (bare k) (bare x))
+    let (k, x) ← takenInto c.loc c.box k x
+    let go ← fromWorld (·.put c.box k x)
     onWorld (·.letAllGo go)
     keep unstated
   | "get_or_add", k :: x => match ← entry k with
-    | some (_, x) => keep (← out c.item x)
+    | some (_, x) => keep (← out c.loc c.box c.item x)
     | none =>
       c.writable
       match x with
       | [x] =>
-        let _ ← fromWorld (·.put c.box (bare k) (bare x))
-        keep x
+        let (k, x) ← takenInto c.loc c.box k x
+        let _ ← fromWorld (·.put c.box k x)
+        keep (seenAs c.item x)
       | _ =>
         -- §4.5.1c: the key is kept as it is now, and looked for again after the default is made.
         let k ← keep (← fromWorld (·.freeze (bare k)))
         let some x ← c.default | fault "NoDefault" c.loc
         match (← world).entry? (← c.entries) k with
-        | some j => keep (← out c.item (((← c.entries)[j]?.map (·.2)).getD .unit))
+        | some j => keep (← out c.loc c.box c.item (((← c.entries)[j]?.map (·.2)).getD .unit))
         | none =>
-          let _ ← fromWorld (·.put c.box k (bare x))
-          keep x
+          let (k, x) ← takenInto c.loc c.box k x
+          let _ ← fromWorld (·.put c.box k x)
+          keep (seenAs c.item x)
   | "erase", [k] =>
     c.writable
     match ← entry k with
@@ -333,8 +360,8 @@ def dict (key : Ty) (name : String) (types : List Ty) (convert : Option ((Value 
       c.becomeDict (es.eraseIdxIfInBounds j) [] [(es[j]?.map (·.1)).getD .unit, x]
       keep (.bool true)
     | none => keep (.bool false)
-  | "keys", [] => keep (← fromWorld (·.newBox (.array (es.map (·.1)))))
-  | "values", [] => keep (← fromWorld (·.newBox (.array (es.map (·.2)))))
+  | "keys", [] => keep (← fromWorld (·.newBox (.array (es.map (·.1))) (.array key)))
+  | "values", [] => keep (← fromWorld (·.newBox (.array (es.map (·.2))) (.array c.item)))
   | "merge", src :: over =>
     c.writable
     c.merge (← c.givenEntries src key c.item convert) (over == [Value.bool true])
@@ -358,7 +385,7 @@ def dict (key : Ty) (name : String) (types : List Ty) (convert : Option ((Value 
   | "find_key", [x] =>
     let w ← world
     match es.find? fun (_, y) => w.equal (types.headD .variant) c.item x (seenAs c.item y) with
-    | some (k, _) => keep (some_ (← out key k))
+    | some (k, _) => keep (some_ (← out c.loc c.box key k))
     | none => keep none_
   | "sort", [] =>
     c.writable

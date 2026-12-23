@@ -91,7 +91,7 @@ def operate (loc : At) (op : SyntaxKinds.BinaryOp) (s t : Ty) (a b : Value) : M 
   | .add, a, b => do
     let w ← world
     let (some xs, some ys) := (w.array? a, w.array? b) | later "operator"
-    fromWorld (·.newBox (.array (xs ++ ys)) ((w.box? a).bind (·.packed)))
+    fromWorld (·.newBox (.array (xs ++ ys)) s)
   | .equal, a, b => return .bool ((← world).equal s t a b)
   | .notEqual, a, b => return .bool !((← world).equal s t a b)
   | .less, a, b => return .bool (← less loc a b)
@@ -139,8 +139,7 @@ def Env.dispatch (E : Env) (object : Value) (m : Member) : M Func := do
 /-- §2.2.3a §2.2.3a1 §2.2.3a2 §2.2.3a4 §2.2.3a6 §2.2.3a7 The value that a type has by itself, as a temporary. -/
 def Env.default (E : Env) (loc : At) (t : Ty) : M (Option Value) :=
   let one (v : Value) : M (Option Value) := return some (← keep v)
-  let new (items : Items) (packed : Option Types.Builtin) : M (Option Value) :=
-    return some (← keep (← fromWorld (·.newBox items packed)))
+  let new (items : Items) : M (Option Value) := return some (← keep (← fromWorld (·.newBox items t)))
   match t with
   | .option _ => one none_
   | .variant => one (.variant .unit)
@@ -150,8 +149,8 @@ def Env.default (E : Env) (loc : At) (t : Ty) : M (Option Value) :=
   | .builtin .string => one (.text .string "")
   | .builtin .stringName => one (.text .name "")
   | .builtin .nodePath => one (.text .path "")
-  | .array _ | .builtin .bareArray => new (.array #[]) none
-  | .dict _ _ | .builtin .bareDict => new (.dict #[]) none
+  | .array _ | .builtin .bareArray => new (.array #[])
+  | .dict _ _ | .builtin .bareDict => new (.dict #[])
   | .struct_ d _ => do
     let some s := E.program.struct? d | later "no such struct"
     if s.fields.any (·.init.isNone) then return none
@@ -161,7 +160,7 @@ def Env.default (E : Env) (loc : At) (t : Ty) : M (Option Value) :=
     let v ← keep (.product (made.map (·.1)))
     takeOver (made.map (·.2))
     return some v
-  | .builtin b => if (packedNames.map (·.2)).contains b then new (.array #[]) (some b) else return none
+  | .builtin b => if (packedNames.map (·.2)).contains b then new (.array #[]) else return none
   | _ => return none
 
 /-- §3.5.2.2 A method of a container of the type `self`, on arguments of the types `types`. -/
@@ -214,18 +213,18 @@ def Env.fetch (E : Env) (loc : At) (t : Ty) (raw : Bool) : Root → M (Root × V
     onWorld (·.say (.prop n x none))
     -- §4.3.2.3b: what the engine gives is a copy.
     match (← world).box? v with
-    | some b => return (.prop n x, ← fromWorld (·.newBox b.items b.packed))
+    | some b => return (.prop n x, ← fromWorld (·.newBox b.items b.ty))
     | none => return (.prop n x, v)
   | .item box i => do
     let some xs := (← world).array? box | later "not an array"
     let some j := World.place i xs.size | fault "IndexOutOfRange" loc
     let v := xs[j]?.getD .unit
-    return (.item box (.ofNat j), ← if raw then pure (seenAs t v) else out t v)
+    return (.item box (.ofNat j), ← if raw then pure (seenAs t v) else out loc box t v)
   | .entry box k => do
     let some es := (← world).dict? box | later "not a dictionary"
     let some (l, v) := ((← world).entry? es k).bind (es[·]?) | fault "KeyMissing" loc
     -- §4.3.2.2d: the key that was hit is held, and is the one that is written.
-    return (.entry box (← keep l), ← if raw then pure (seenAs t v) else out t v)
+    return (.entry box (← keep l), ← if raw then pure (seenAs t v) else out loc box t v)
 
 /-- §4.3.1.2b §4.1.2.1 §6.2.2d The new value is in the slot before the old one goes, at once. A number that a property of the engine
 would cut off does not go there. -/
@@ -240,7 +239,7 @@ def Env.store (E : Env) (loc : At) (v : Value) : Root → M Unit
       if int32Properties.contains x && Ops.wrapInt32 i != i then fault "NarrowInt" loc
     let w ← world
     let v ← match w.box? v with
-      | some b => fromWorld (·.newBox b.items b.packed)
+      | some b => fromWorld (·.newBox b.items b.ty)
       | none => pure v
     let old := (w.objects[n]?).bind (·.props.lookup x)
     let set (o : Object) : Object := { o with props := (x, v) :: o.props.filter (·.1 != x) }
@@ -253,11 +252,12 @@ def Env.store (E : Env) (loc : At) (v : Value) : Root → M Unit
     let some xs := w.array? box | later "not an array"
     let some j := World.place i xs.size | fault "IndexOutOfRange" loc
     if w.readOnly box then fault "ReadOnly" loc
-    let v := narrow ((w.box? box).bind (·.packed)) (bare v)
+    let v ← takenIn loc box v
     onWorld fun w => ((w.hold v).setArray box (xs.set! j v)).letGo (xs[j]?.getD .unit)
   | .entry box k => do
     if (← world).readOnly box then fault "ReadOnly" loc
-    let go ← fromWorld (·.put box (bare k) (bare v))
+    let (k, v) ← takenInto loc box k v
+    let go ← fromWorld (·.put box k v)
     onWorld (·.letAllGo go)
 
 /-- §4.3.2.2c §4.5.1a What lies in a value behind some steps. -/
@@ -356,7 +356,7 @@ def Expr.eval (E : Env) (raw : Bool := false) : Expr → M Value
     let x ← E.enter (.const c v)
     -- §3.6.3.3a, §3.6.3.3b: only a value with an identity needs the class.
     if x.tokens.any fun | .text .. => false | .variant (.text ..) => false | _ => true then E.setup loc m.of
-    keep (← out t x)
+    keep (← fromWorld (·.handOut (seenAs t x)))
   | .field _ e name _ => do
     let v ← e.eval E
     let some x := v.items[← E.program.field e.ty name]? | later "no such field"
@@ -364,12 +364,12 @@ def Expr.eval (E : Env) (raw : Bool := false) : Expr → M Value
   | .array _ items t => do
     let made ← Into.evalAll E items
     let packed := match t with | .builtin .bareArray => none | .builtin b => some b | _ => none
-    let v ← keep (← fromWorld (·.newBox (.array (made.map fun (v, _) => narrow packed (bare v)).toArray) packed))
+    let v ← keep (← fromWorld (·.newBox (.array (made.map fun (v, _) => narrow packed (bare v)).toArray) t))
     takeOver (made.map (·.2))
     return v
-  | .dict _ entries _ => do
+  | .dict _ entries t => do
     let made ← Entry.evalAll E entries
-    let v ← keep (← fromWorld (·.newBox (.dict #[])))
+    let v ← keep (← fromWorld (·.newBox (.dict #[]) t))
     -- §4.1.1.1d: all are evaluated before the first is written.
     for ((k, _), (x, _)) in made do
       let go ← fromWorld (·.put v (bare k) (bare x))
@@ -402,7 +402,7 @@ def Expr.eval (E : Env) (raw : Bool := false) : Expr → M Value
     let (some s, x :: more) := ((Into.types args).head?, vs.map (·.1)) | later "nothing to look for"
     let w ← world
     let hits := ((Into.types items).zip made).map fun (t, v, _) => Value.bool (w.equal s t x v)
-    let box ← keep (← fromWorld (·.newBox (.array hits.toArray)))
+    let box ← keep (← fromWorld (·.newBox (.array hits.toArray) (.array (.builtin .bool))))
     E.callOn loc box (.array (.builtin .bool)) (E.program.text link.id) [.builtin .bool] (.bool true :: more)
   | .method loc e link args _ => do
     let box ← e.eval E

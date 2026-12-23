@@ -18,6 +18,7 @@ import Meaning.Verify
 
 namespace Meaning.Compare
 open CoreK (Value)
+open Types (Ty)
 
 /-! ## Core-E of a program -/
 
@@ -40,6 +41,18 @@ structure Seen where
   objects : List Nat := []
   text : List String := []
 
+/-- §6.1.2.2c What a container of the type `t` takes, as the engine would say it: of an object not which class, as each side numbers the
+classes in its own way. -/
+def kept (t : Ty) : String :=
+  let one (t : Ty) : String := match mark t with
+    | none => "own"
+    | some (.cls ..) => "object"
+    | some t => reprStr t
+  match t, elementOf t, entryOf t with
+  | .array _, some t, _ | .builtin .bareArray, some t, _ => s!"of {one t}"
+  | _, _, some (k, v) => s!"of {one k}, {one v}"
+  | t, _, _ => reprStr t
+
 /-- A value as text, with the containers behind it by the order in which the walk meets them. -/
 def write (w : World) : Nat → Seen → Value → Seen × String
   | 0, s, _ => (s, "...")
@@ -54,7 +67,7 @@ def write (w : World) : Nat → Seen → Value → Seen × String
         let (s, items) := match b.items with
           | .array xs => xs.toList.foldl one (s, [])
           | .dict es => es.toList.foldl (fun st (k, x) => one (one st k) x) (s, ["keys"])
-        (s, s!"{name}(holds {b.holds}, {if b.readOnly then "read-only " else ""}{items})")
+        (s, s!"{name}({kept b.ty}, holds {b.holds}, {if b.readOnly then "read-only " else ""}{items})")
     | .pair a b =>
       let (s, x) := write w fuel s a
       let (s, y) := write w fuel s b

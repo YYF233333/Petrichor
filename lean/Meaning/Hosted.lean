@@ -106,6 +106,17 @@ def appended (type item : String) := shows append (ints "a" [1] ++ bareOf type i
 #guard gives (appended "String" (ask "value.copy[String]" "\"x\"")) [failed "ElementType"]
 #guard gives (appended "int" "4") ["[1, 4]"]
 
+/-- `Array(a).append(v)` for an `Array[int]`: `array.admit` looks at the item before it goes in. -/
+def admitted (item : String) := shows (bareRows ++ "
+request value.copy[Array[int]](Array[int]) borrow [0] { done(Array[int]) }
+request container.bare[Array[int]](Array[int]) take [0] { done(Array[Variant]) failed(Fault) fault }
+request array.admit[Variant](Array[Variant], Variant) take [1] borrow [0] { done(Variant) failed(Fault) fault }")
+  (ints "a" [1] ++ let_ "b" (ask "container.bare[Array[int]]" (ask "value.copy[Array[int]]" "a"))
+    ++ do_ (ask "array.push[Variant]" s!"b, {ask "array.admit[Variant]" s!"b, {item}"}") ++ print "Array[int]" "a")
+-- §6.1.2.2e, ch6/encode.pet:182.
+#guard gives (admitted (ask "variant.of[String]" (ask "value.copy[String]" "\"x\""))) [failed "ElementType"]
+#guard gives (admitted (ask "variant.of[int]" "3")) ["[1, 3]"]
+
 def dictRows := "
 storage dict.writable[int, int](Dictionary[int, int]): bool ro shared
 request dict.new[int, int](Type[int], Type[int]) { done(Dictionary[int, int]) }
@@ -229,8 +240,8 @@ section
 /-- Whether the engine takes the containers `a` and `b` as equal, in a world with these containers. -/
 def engine (boxes : List Box) (a b : Nat) : Bool :=
   Host.engineEqual { boxes := boxes.toArray } 1000 false 0 (.handle a) (.handle b)
-def array (xs : List Value) (packed : Option Types.Builtin := none) : Box := { items := .array xs.toArray, packed }
-def dict (es : List (Value × Value)) : Box := { items := .dict es.toArray }
+def array (xs : List Value) (packed : Types.Builtin := .bareArray) : Box := { items := .array xs.toArray, ty := .builtin packed }
+def dict (es : List (Value × Value)) : Box := { ty := .builtin .bareDict, items := .dict es.toArray }
 def str (s : String) : Value := .text .string s
 def nam (s : String) : Value := .text .name s
 def fl (x : Float) : Value := .float x.toBits
@@ -240,9 +251,9 @@ def nan : Value := fl (0.0 / 0.0)
 #guard !engine [array [.int 1], array [fl 1]] 0 1 && engine [array [fl 0], array [fl (-0.0)]] 0 1
 -- NaN is equal to nothing, but an array is equal to itself, and packed arrays inside of others have it equal.
 #guard !engine [array [nan], array [nan]] 0 1 && engine [array [nan]] 0 0
-#guard engine [array [nan] (some .packedFloat32Array), array [nan] (some .packedFloat32Array), array [.handle 0], array [.handle 1]] 2 3
-#guard !engine [array [nan] (some .packedFloat32Array), array [nan] (some .packedFloat32Array)] 0 1
-#guard !engine [array [.int 1] (some .packedInt32Array), array [.int 1] (some .packedInt64Array), array [.handle 0], array [.handle 1]] 2 3
+#guard engine [array [nan] .packedFloat32Array, array [nan] .packedFloat32Array, array [.handle 0], array [.handle 1]] 2 3
+#guard !engine [array [nan] .packedFloat32Array, array [nan] .packedFloat32Array] 0 1
+#guard !engine [array [.int 1] .packedInt32Array, array [.int 1] .packedInt64Array, array [.handle 0], array [.handle 1]] 2 3
 -- Keys are found as in a search, in any order; values are compared as items.
 #guard engine [dict [(str "a", .int 1), (.int 2, .int 2)], dict [(.int 2, .int 2), (nam "a", .int 1)]] 0 1
 #guard !engine [dict [(.int 1, str "a")], dict [(.int 1, nam "a")]] 0 1 && !engine [dict [(.int 1, .int 1)], dict [(fl 1, .int 1)]] 0 1

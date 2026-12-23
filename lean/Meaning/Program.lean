@@ -68,19 +68,6 @@ def Program.shape (p : Program) : Ty → Shape
 def Program.shapes (p : Program) : List (String × List (String × Shape)) :=
   p.structs.map fun s => (s.key, s.fields.map fun f => (p.text f.head.name, p.shape f.ty))
 
-/-- §3.5.2.2a §3.5.2.2c §3.5.2.2d The type of an element. -/
-def elementOf : Ty → Option Ty
-  | .array t => some t
-  | .builtin .bareArray => some .variant
-  | .builtin b => b.elem?.map .builtin
-  | _ => none
-
-/-- §3.5.2.2b §3.5.2.2c -/
-def entryOf : Ty → Option (Ty × Ty)
-  | .dict k v => some (k, v)
-  | .builtin .bareDict => some (.variant, .variant)
-  | _ => none
-
 /-- §3.5.2.2 The types of the arguments of a method. -/
 def Into.types : List Into → List Ty
   | [] => []
