@@ -272,7 +272,7 @@ class Solver::Run final : public Items {
 			members->push_back(member.item);
 			hash.add(member.hash);
 			if (member.old) {
-				const auto &asked = member.old->asked;
+				const std::vector<Asked> &asked = *member.old->asked;
 				group.asked.insert(group.asked.end(), asked.begin(), asked.begin() + member.next);
 			} else {
 				group.asked.insert(group.asked.end(), std::make_move_iterator(member.asked.begin()), std::make_move_iterator(member.asked.end()));
@@ -427,7 +427,7 @@ class Solver::Run final : public Items {
 
 	void check(Frame &r_frame) {
 		const Result &old = *r_frame.old;
-		if (r_frame.next == old.asked.size()) {
+		if (r_frame.next == old.asked->size()) {
 			solver_.counts_.reused++;
 			// Of a file, this does not say that its bodies' results are right: they
 			// have the same questions, and are gone through when somebody asks for them.
@@ -435,7 +435,7 @@ class Solver::Run final : public Items {
 			pop();
 			return;
 		}
-		const Asked &asked = old.asked[r_frame.next];
+		const Asked &asked = (*old.asked)[r_frame.next];
 		Question question;
 		if (!wire::decode(asked.question, question)) {
 			error_ = "Unreadable recorded question" + words(asked.question);
@@ -483,7 +483,7 @@ class Solver::Run final : public Items {
 			return;
 		}
 		solver_.counts_.calls++;
-		received_->asked = std::move(r_frame.asked);
+		received_->asked = std::make_shared<const std::vector<Asked>>(std::move(r_frame.asked));
 		received_->input = r_frame.hash;
 		publish(r_frame, std::move(*received_));
 	}
