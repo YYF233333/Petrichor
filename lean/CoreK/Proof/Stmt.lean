@@ -45,7 +45,7 @@ theorem Rel.after_write {eid : Nat} (G : Good p eid) {b i : Nat} {S : List VarId
         Nat.lt_trans G.sigma.storageSize (UInt32.toNat_lt _)
       rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_trans hlt hsize)]
     funext vs
-    change p.storageId? s = some n at hn
+    change p.storageId? s ts = some n at hn
     simp only [Program.readSlot, hn, Option.bind_some]
     apply he
     intro eq
@@ -84,7 +84,7 @@ theorem checkOk_scoped {cx : Ctx} {b i : Nat} {S : List VarId} {f : Fact}
     split at hk
     · rename_i st hst
       simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hk
-      refine ⟨⟨st, hst, hk.1.1.1.2⟩, fun y hy => ?_⟩
+      refine ⟨⟨st, hst, hk.1.1.1⟩, fun y hy => ?_⟩
       obtain ⟨j, hj, he⟩ := Array.mem_iff_getElem.mp (Array.mem_def.mpr hy)
       have := (hk.2 j (List.mem_range.mpr hj)).1.1
       simp only [Array.getElem?_eq_getElem hj, Option.getD_some, he, Ctx.lendOk,

@@ -294,7 +294,7 @@ private structure ReleaseSpec (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : 
   target : W n.toNat = some (afterCfg c x ts sn)
 
 private def askEdge (r : UInt32) (rq : Request) (y : Reply) (n : BlockId) (o : VarId) : Edge :=
-  .ask (opRef rq.name r) #[.var o] .none
+  .ask (opRef rq.name r rq.targs) #[.var o] .none
     #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }]
 
 private theorem ask_step {o : VarId}
@@ -330,7 +330,7 @@ private theorem ask_step {o : VarId}
     exact both _
   intro tr'
   have host := F.reply hblk endpc ed R.req (vals := [w]) (by simp [evalAtoms, hv])
-  rw [show tr ++ [Event.ask (opRef rq.name r).ref [w]] = pending from rfl] at host
+  rw [show tr ++ [Event.ask (opRef rq.name r rq.targs).ref [w]] = pending from rfl] at host
   generalize h pending = inp at host ⊢
   have hq : cx.p.sigma.requests[r.toNat]? = some rq := R.req
   have hq' : (kprog cx es).requests[r.toNat]? = some rq := R.req

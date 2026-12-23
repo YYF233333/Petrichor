@@ -149,7 +149,7 @@ private def ReplyArms (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → 
 private theorem op_ask {ss : List Stmt} {ed : Edge} (hi : OpImpl cx ke T W c [] ss ed)
     (hc : c.ctl = .exec (.ask r) l as) :
     ss = [] ∧ ∃ rq rest arms, cx.sig.requests[r.toNat]? = some rq ∧ takeS c.held as rq.take.toList = some rest ∧
-      ReplyArms cx ke T W c as rq rest arms ∧ ed = .ask (opRef rq.name r) as.toArray l arms.toArray := by
+      ReplyArms cx ke T W c as rq rest arms ∧ ed = .ask (opRef rq.name r rq.targs) as.toArray l arms.toArray := by
   cases hi with
   | ask he hr ht hl ha _ =>
     rw [hc] at he
@@ -159,7 +159,7 @@ private theorem op_ask {ss : List Stmt} {ed : Edge} (hi : OpImpl cx ke T W c [] 
 
 private theorem answered (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hs : st.status = .run) (hc : c.ctl = .exec (.ask r) l as) (hb : ke.blocks[fr.block]? = some blk)
-    (hed : blk.edge = .ask (opRef rq.name r) as.toArray l arms.toArray)
+    (hed : blk.edge = .ask (opRef rq.name r rq.targs) as.toArray l arms.toArray)
     (hr : cx.sig.requests[r.toNat]? = some rq) (ha : ReplyArms cx ke T W c as rq rest arms)
     (ht : takeAt st.held evs rq.take.toList = some rem) (sub : rem.Sublist st.held)
     (rel : LRel (HoldRel σ) rem rest) (hp : ids.Perm (rem.flatMap (·.val.tokens)))
@@ -251,7 +251,7 @@ private theorem ask_step (S : Setting cx ke T W eid es)
     exact both _
   intro tr'
   have host := F.reply hblk hpc hed hr hvals
-  rw [show tr ++ [Event.ask (opRef rq.name r).ref (evs.map EV.v)] = pending from rfl] at host
+  rw [show tr ++ [Event.ask (opRef rq.name r rq.targs).ref (evs.map EV.v)] = pending from rfl] at host
   generalize h pending = inp at host ⊢
   simp only [execEdge, hblk, hed, opRef, single, hvals, hr, hall, htK, hdead,
     Bool.not_true, Bool.false_eq_true, ite_false]

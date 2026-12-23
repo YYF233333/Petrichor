@@ -400,6 +400,9 @@ structure Storage where
   empty : Option String := none
   deriving Repr, DecidableEq, Inhabited
 
+/-- What writing a slot needs first. -/
+def Storage.writePres (s : Storage) : List Pre := s.pres ++ s.wpres
+
 /-- What a reply is to a Core-E `op` (Σ⑤): its normal result, a program
 error carrying one `Fault`, or a task stop carrying one `Reason`. -/
 inductive ReplyKind where

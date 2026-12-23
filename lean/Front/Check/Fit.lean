@@ -752,7 +752,7 @@ def entry (p : Program) (own : TyId → Bool) (entries : Array String) (e : EEnt
     let ctx := ins.findIdx? (·.ty == named p "Ctx")
     let ins := ins.zipIdx.map fun (v, i) => { v with run := ctx == some i }
     -- It looks for a stop that was planned before it goes on (§8.2.3 point 5).
-    need (ctx.isNone || !c.ctxs.contains .run || (p.storageId? "rt.task_plan").isNone || c.exits.any (·.kind == .stop))
+    need (ctx.isNone || !c.ctxs.contains .run || (p.storageId? "rt.task_plan" #[]).isNone || c.exits.any (·.kind == .stop))
       "the entry has no exit for a stop"
     let h ← Cx.bind { holds := held, epoch := ← fresh } (e.params.map (·.1)) ins
     match ← cx.expr h e.body with

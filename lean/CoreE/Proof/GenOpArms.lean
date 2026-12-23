@@ -681,7 +681,7 @@ private theorem ask_build (d : Step cx c) (wrap : GenWrapGoal) (hs : checkSigma 
       · intro arms
         have impl (sf : GS) (ha : arms.length = rq.replies.toList.length ∧
             ∀ p ∈ arms.zip rq.replies.toList, askTarget cx c as rq rest p.1 p.2 sf) :
-            RunOp cx c ([], .ask (opRef rq.name r) as.toArray l arms.toArray) sf :=
+            RunOp cx c ([], .ask (opRef rq.name r rq.targs) as.toArray l arms.toArray) sf :=
           .ask hctl hr ht (by simpa using ha.1) ha.2 (by simpa using hl)
         by_cases hq : cx.quiet r = true
         · simp only [hq, ↓reduceDIte]
