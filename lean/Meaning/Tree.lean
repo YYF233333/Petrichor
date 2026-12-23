@@ -182,7 +182,7 @@ inductive Place where
   | mk (root : Slot) (ty : Ty) (steps : List Step)
 
 inductive Step where
-  /-- §4.3.2.2c A field of a struct. -/
+  /-- §4.3.2.2c §4.4.1d A field of a struct, or a part of a value of the engine. -/
   | field (loc : At) (name : NameId) (ty : Ty)
   /-- §4.3.2.2c §4.3.2.3b An element of a packed array that the root gives as a copy. -/
   | index (loc : At) (index : Into) (ty : Ty)

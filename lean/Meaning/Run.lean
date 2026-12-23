@@ -65,7 +65,7 @@ def less (loc : At) (a b : Value) : M Bool := do
   let some r := w.less w.deep [] a b | fault "CyclicOrder" loc
   return r
 
-/-- §3.5.1a §3.5.1c §3.5.1e3 §4.4.1a §4.4.1b §4.4.1e §4.4.2 An operator on operands of the types of its row, `s` and `t`. -/
+/-- §3.5.1a §3.5.1c §3.5.1e3 §4.4.1a §4.4.1b §4.4.1c §4.4.1e §4.4.2 An operator on operands of the types of its row, `s` and `t`. -/
 def operate (loc : At) (op : SyntaxKinds.BinaryOp) (s t : Ty) (a b : Value) : M Value := do
   let float (f : Float → Float → Float) (x y : UInt64) : M Value := return .float (f (.ofBits x) (.ofBits y)).toBits
   let lessOrEqual (s t : Ty) (a b : Value) : M Value := do
@@ -82,6 +82,12 @@ def operate (loc : At) (op : SyntaxKinds.BinaryOp) (s t : Ty) (a b : Value) : M 
   | .multiply, .float x, .float y => float Ops.mulFloat x y
   | .divide, .float x, .float y => float Ops.divFloat x y
   | .power, .float x, .float y => float (· ^ ·) x y
+  | .divide, .engine t ns, .int n | .modulo, .engine t ns, .int n =>
+    -- §4.4.1c: each part as an `int`, and of the result its low 32 bits.
+    if !intVectors.contains t then later "operator" else
+    if n == 0 then fault "IntDivByZero" loc else
+    let part := if op == .divide then Ops.divInt else Ops.modInt
+    return .engine t (ns.map fun m => (Ops.wrapInt32 (part m.toInt64 n)).toUInt64)
   | .bitAnd, .int m, .int n => return .int (Ops.bitAnd m n)
   | .bitOr, .int m, .int n => return .int (Ops.bitOr m n)
   | .bitXor, .int m, .int n => return .int (Ops.bitXor m n)
@@ -228,6 +234,8 @@ inductive Root where
 /-- §4.3.2.2a §4.3.2.2c A step inside of a value, evaluated. -/
 inductive Inner where
   | field (place : Nat)
+  /-- §4.4.1d A part of a value of the engine. -/
+  | part (name : String)
   | index (loc : At) (index : Int64)
 
 /-- §4.1.2.4a What a read of the slot gives, whose value is `now`. It is asked for only of an array, a dictionary or a `Variant` whose old
@@ -324,10 +332,14 @@ def Inner.get : List Inner → Value → M Value
     | some v => Inner.get ss v
     | none => later "no such field"
   -- §4.5.1a: the parts of a vector are not counted from the end.
-  | .index loc i :: ss, .engine t parts => do
-    if !intVectors.contains t then later "a vector of this type"
-    let some x := if 0 ≤ i then parts[i.toInt.toNat]? else none | fault "IndexOutOfRange" loc
-    Inner.get ss (.int x.toInt64)
+  | .index loc i :: ss, .engine t ns => do
+    if !isIndexed t then later "an index into this type"
+    let some p := if 0 ≤ i then partAt t i.toInt.toNat else none | fault "IndexOutOfRange" loc
+    Inner.get ss (partOf p ns)
+  | .part x :: ss, .engine t ns => do
+    let some p := ((partsOf t).findIdx? (·.1 == x)).bind (partAt t) | later "a name that the engine works out"
+    Inner.get ss (partOf p ns)
+  | .part _ :: _, _ => later "no value of the engine"
   | .index loc i :: ss, v => do
     let some xs := (← world).array? v | later "not an array"
     let some j := World.place i xs.size | fault "IndexOutOfRange" loc
@@ -341,11 +353,14 @@ def Inner.set (new : Value) : List Inner → Value → M Value
     let some old := v.items[i]? | later "no such field"
     let new ← Inner.set new ss old
     return .product (v.items.set i new)
-  | .index loc i :: ss, .engine t parts => do
-    if !intVectors.contains t then later "a vector of this type"
-    let some x := if 0 ≤ i then parts[i.toInt.toNat]? else none | fault "IndexOutOfRange" loc
-    let .int new ← Inner.set new ss (.int x.toInt64) | later "a part of a vector is an int"
-    return .engine t (parts.set i.toInt.toNat (Ops.wrapInt32 new).toUInt64)   -- §4.4.1d
+  | .index loc i :: ss, .engine t ns => do
+    if !isIndexed t then later "an index into this type"
+    let some p := if 0 ≤ i then partAt t i.toInt.toNat else none | fault "IndexOutOfRange" loc
+    return .engine t (ns.take p.2.1 ++ numbersOf (← Inner.set new ss (partOf p ns)) ++ ns.drop (p.2.1 + p.2.2))
+  | .part x :: ss, .engine t ns => do
+    let some p := ((partsOf t).findIdx? (·.1 == x)).bind (partAt t) | later "a name that the engine works out"
+    return .engine t (ns.take p.2.1 ++ numbersOf (← Inner.set new ss (partOf p ns)) ++ ns.drop (p.2.1 + p.2.2))
+  | .part _ :: _, _ => later "no value of the engine"
   | .index loc i :: ss, v => do
     let w ← world
     let some xs := w.array? v | later "not an array"
@@ -525,7 +540,13 @@ def Expr.eval (E : Env) (raw : Bool := false) : Expr → M Value
         | _, some es => keep (.int (.ofNat es.size))
         | _, _ => later "len"
       | _ => later "len"
-  | .packed _ _ items _ => items.eval E
+  | .packed _ _ items t => do
+    let v ← items.eval E
+    if items matches .array .. then return v
+    -- §4.5.1d: one of the same type is copied.
+    if items.ty != t then later "§3.1.2d: a packed array from another array"
+    let some b := (← world).box? v | later "not an array"
+    keep (← fromWorld (·.newBox b.items b.ty))
 
 /-- §3.1.1 -/
 def Into.eval (E : Env) : Into → M Value
@@ -602,7 +623,9 @@ end
 /-- §4.3.2.2a §4.3.2.2c -/
 def Step.eval (E : Env) (before : Ty) : List Step → M (List Inner)
   | [] => return []
-  | .field _ name t :: ss => return .field (← E.program.field before name) :: (← Step.eval E t ss)
+  | .field _ name t :: ss => do
+    let step ← if before matches .struct_ .. then Inner.field <$> E.program.field before name else pure (.part (E.program.text name))
+    return step :: (← Step.eval E t ss)
   | .index loc i t :: ss => do
     let .int i ← i.eval E | later "an index is an int"
     return .index loc i :: (← Step.eval E t ss)

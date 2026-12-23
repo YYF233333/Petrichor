@@ -214,6 +214,96 @@ def deepest : Handed :=
     | _ => false
   | .error _ => false
 
+/-! ## Numbers of 32 bits -/
+
+section
+open CoreK (Value)
+open Types (Ty)
+
+/-- What an action by itself gives, or the kind of its error. -/
+def alone (x : M Value) (p : Program := { files := [], names := [] }) : Except String Value :=
+  match p.alone x {} with
+  | (.ok v, _) => .ok v
+  | (.error (.later what), _) => .error what
+  | (.error _, s) => .error (s.world.log.toList.getLast?.map (fun | .fault kind _ => kind | _ => "?") |>.getD "?")
+def whole2 (x y : Int) : Value := .engine "Vector2i" [(Int64.ofInt x).toUInt64, (Int64.ofInt y).toUInt64]
+def by_ (op : SyntaxKinds.BinaryOp) (v : Value) (n : Int64) := alone (operate (.node 0) op (.builtin .vector2i) (.builtin .int) v (.int n))
+-- §4.4.1c, ch4/numbers.pet:120.
+#guard by_ .divide (whole2 10 (-20)) 4294967296 matches .ok (.engine "Vector2i" [0, 0])
+#guard (by_ .modulo (whole2 10 (-20)) 4294967296).toOption == some (whole2 10 (-20))
+#guard (by_ .divide (whole2 7 (-7)) 2).toOption == some (whole2 3 (-3))
+#guard (by_ .divide (whole2 (-2147483648) 0) (-1)).toOption == some (whole2 (-2147483648) 0)
+#guard by_ .modulo (whole2 1 2) 0 matches .error "IntDivByZero"
+
+/-- What a variable of the engine's type has when `new` is written into it behind the names or numbers of its parts. -/
+def after (start new : Value) (parts : List (String ⊕ Int64)) : Except String Value :=
+  let names := parts.filterMap fun | .inl x => some x | _ => none
+  let steps := parts.map fun
+    | .inl x => Step.field (.node 0) (.ofNat (names.idxOf x)) (.builtin .int)
+    | .inr i => .index (.node 0) (.mk (.lit (.node 0) (if i < 0 then .twoTo63 else .int i) (.builtin .int)) .same (.builtin .int)) (.builtin .int)
+  let p : Program := { files := [], names := names.zipIdx.map fun (x, i) => (.ofNat i, x) }
+  alone (p := p) do
+    declare 0 (some start)
+    declare 1 (some new)
+    let _ ← (Stmt.assign (.node 0) (.mk (.local (.node 0) 0 0) (.builtin .vector2i) steps) (.mk (.read (.local (.node 0) 1 0) (.builtin .int)) .same (.builtin .int))).run ⟨p⟩
+    readLocal 0
+def engine (t : String) (xs : List Float) : Value := .engine t (xs.map (·.toBits))
+def real (x : Float) : Value := .float x.toBits
+def tenth : Float := (0.1 : Float).toFloat32.toFloat
+-- §4.4.1d, ch4/numbers.pet:140: the low 32 bits of an `int`, by name and by number, also in a rectangle.
+#guard (after (whole2 0 0) (.int 4294967297) [.inl "x"]).toOption == some (whole2 1 0)
+#guard (after (whole2 0 0) (.int 4294967295) [.inr 1]).toOption == some (whole2 0 (-1))
+#guard (after (.engine "Rect2i" [1, 2, 3, 4]) (.int 4294967303) [.inl "size", .inl "x"]).toOption == some (.engine "Rect2i" [1, 2, 7, 4])
+#guard (after (.engine "Rect2i" [1, 2, 3, 4]) (whole2 8 9) [.inl "position"]).toOption == some (.engine "Rect2i" [8, 9, 3, 4])
+-- The nearest `float` of single precision, which 0.5 is and 0.1 is not.
+#guard tenth != 0.1
+#guard (after (engine "Vector2" [0, 0]) (real 0.1) [.inl "y"]).toOption == some (engine "Vector2" [0, tenth])
+#guard (after (engine "Color" [0, 0, 0, 1]) (real 0.5) [.inr 2]).toOption == some (engine "Color" [0, 0, 0.5, 1])
+#guard (after (engine "Transform3D" (List.replicate 12 0)) (real 0.1) [.inl "basis", .inl "y", .inl "z"]).toOption
+  == some (engine "Transform3D" [0, 0, 0, 0, 0, tenth, 0, 0, 0, 0, 0, 0])
+#guard (after (engine "Transform3D" (List.replicate 12 0)) (real 0.5) [.inl "origin", .inl "x"]).toOption
+  == some (engine "Transform3D" [0, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, 0, 0])
+-- §4.5.1a: no part is counted from the end.
+#guard after (whole2 0 0) (.int 1) [.inr 2] matches .error "IndexOutOfRange"
+
+/-! ## Copies of packed arrays, and hashes -/
+
+/-- `PackedInt32Array(p)` for a `p` with a 1 in it, which then gets a 9. -/
+def copyOf (t : Types.Builtin) : Except String Value :=
+  let p : Program := { files := [], names := [] }
+  alone do
+    let own ← keep (← fromWorld (·.newBox (.array #[.int 1]) (.builtin .packedInt32Array)))
+    declare 0 (some own)
+    let copy ← (Expr.packed (.node 0) ⟨.node 0, 0⟩ (.read (.local (.node 0) 0 0) (.builtin .packedInt32Array)) (.builtin t)).eval ⟨p⟩
+    let _ ← (Env.mk p).callOn (.node 0) own (.builtin .packedInt32Array) "append" [.builtin .int] [.int 9]
+    return .text .string ((← world).shown .plain copy ++ " " ++ (← world).shown .plain own)
+-- §4.5.1d
+#guard copyOf .packedInt32Array matches .ok (.text .string "[1] [1, 9]")
+-- One of another kind is not stated.
+#guard copyOf .packedInt64Array matches .error _
+
+/-- Moments of a run with a value of each: `{"a": 1, &"b": [x]}` in one order or the other, with one array or two. -/
+def moments : List (World × Value) :=
+  let table (x : Int64) (turned shared : Bool) (spare : Nat) : World × Value :=
+    let w := (List.range spare).foldl (fun w _ => (w.newBox (.array #[]) (.builtin .bareArray)).1) ({} : World)
+    let (w, inner) := w.newBox (.array #[.int x]) (.builtin .bareArray)
+    let (w, other) := if shared then (w, inner) else w.newBox (.array #[.int x]) (.builtin .bareArray)
+    let es := [(.text .string "a", inner), (.text (if turned then .string else .name) "b", other)]
+    w.newBox (.dict (if turned then es.reverse else es).toArray) (.builtin .bareDict)
+  [table 1 false true 0, table 1 true true 3, table 1 false false 1, table 2 false true 0]
+/-- Whether a hash keeps what §4.4.3.3 asks, as far as these moments show it. -/
+def keepsHash (h : World → Value → UInt64) : Bool :=
+  moments.all fun (w, a) => moments.all fun (w', b) => !w.sameKey w' a b || h w a == h w' b
+-- The first three are the same key, and the fourth is another one.
+#guard moments.map (fun (w', b) => moments.any fun (w, a) => w.sameKey w' a b && a != b) == [true, true, true, false]
+example : World.IsHash fun _ _ => 0 := fun _ _ _ _ _ => rfl
+#guard keepsHash fun w v => .ofNat ((w.dict? v).elim 0 (·.size))
+-- One by the text knows the order and the kind of a text, and one by the numbers of the containers what is shared.
+#guard !keepsHash fun w v => hash (w.shown .plain v)
+#guard !keepsHash fun w v => .ofNat ((w.dict? v).elim 0 fun es => (es.toList.map (·.2)).eraseDups.length)
+
+end
+
 /-! ## Containers behind bare ones -/
 
 section

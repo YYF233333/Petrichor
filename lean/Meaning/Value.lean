@@ -47,8 +47,58 @@ def narrow : Option Types.Builtin → Value → Value
   | some .packedFloat32Array, .float b => .float (Ops.float32 (.ofBits b)).toBits
   | _, v => v
 
-/-- §4.4.1d The vectors whose parts are whole numbers of 32 bits. -/
+/-- §4.4.1c §4.4.1d The vectors whose parts are whole numbers of 32 bits. -/
 def intVectors : List String := ["Vector2i", "Vector3i", "Vector4i"]
+
+/-- §4.4.1d The parts of a value of the engine in turn, each by its name with its type. Such a value is all its numbers, a `float` as
+its bits. Other names, as `end`, are worked out by the engine. -/
+def partsOf (t : String) : List (String × String) :=
+  let all (type : String) (names : List String) := names.map (·, type)
+  match t with
+  | "Vector2i" => all "int" ["x", "y"]
+  | "Vector3i" => all "int" ["x", "y", "z"]
+  | "Vector4i" => all "int" ["x", "y", "z", "w"]
+  | "Vector2" => all "float" ["x", "y"]
+  | "Vector3" => all "float" ["x", "y", "z"]
+  | "Vector4" | "Quaternion" => all "float" ["x", "y", "z", "w"]
+  | "Color" => all "float" ["r", "g", "b", "a"]
+  | "Rect2i" => all "Vector2i" ["position", "size"]
+  | "Rect2" => all "Vector2" ["position", "size"]
+  | "AABB" => all "Vector3" ["position", "size"]
+  | "Plane" => [("normal", "Vector3"), ("d", "float")]
+  | "Basis" => all "Vector3" ["x", "y", "z"]
+  | "Transform2D" => all "Vector2" ["x", "y", "origin"]
+  | "Transform3D" => [("basis", "Basis"), ("origin", "Vector3")]
+  | "Projection" => all "Vector4" ["x", "y", "z", "w"]
+  | _ => []
+
+/-- §4.5.1a Those whose parts have an index too. -/
+def isIndexed (t : String) : Bool := !["Rect2i", "Rect2", "AABB", "Plane", "Transform3D"].contains t && !(partsOf t).isEmpty
+
+/-- §4.4.1d How many numbers a part of this type has. No type has more than three others in one another. -/
+def width : Nat → String → Nat
+  | n + 1, t => if t == "int" || t == "float" then 1 else ((partsOf t).map (width n ·.2)).sum
+  | 0, _ => 0
+
+/-- §4.4.1d The type of the part `i`, its first number and how many it has. -/
+def partAt (t : String) (i : Nat) : Option (String × Nat × Nat) :=
+  (partsOf t)[i]?.map fun (_, type) => (type, (((partsOf t).take i).map (width 4 ·.2)).sum, width 4 type)
+
+/-- §4.4.1d A part as a value. -/
+def partOf (part : String × Nat × Nat) (numbers : List UInt64) : Value :=
+  let mine := (numbers.drop part.2.1).take part.2.2
+  match part.1, mine with
+  | "int", [n] => .int n.toInt64
+  | "float", [bits] => .float bits
+  | t, ns => .engine t ns
+
+/-- §4.4.1d What a part keeps of a value that is written into it: the low 32 bits of an `int`, and of a `float` what one of single
+precision can be. -/
+def numbersOf : Value → List UInt64
+  | .int n => [(Ops.wrapInt32 n).toUInt64]
+  | .float bits => [(Ops.float32 (.ofBits bits)).toBits]
+  | .engine _ ns => ns
+  | _ => []
 
 namespace World
 
@@ -87,6 +137,22 @@ def alike (w : World) (key : Bool) : Nat → List (Value × Value) → Value →
         | _, _ => false
       | _, _ => false
     | a, b => a.unbind == b.unbind
+
+/-- §4.4.3.3 Two moments of one run beside each other: what `w'` has in its containers stands behind that of `w`, by the numbers that
+`moved` gives. An object is the same one at both. -/
+def beside (w w' : World) : World :=
+  let moved := mapThings fun | .handle n => .handle (n + w.boxes.size) | v => v
+  { w with boxes := w.boxes ++ w'.boxes.map fun b => { b with items := match b.items with
+      | .array xs => .array (xs.map moved)
+      | .dict es => .dict (es.map fun (k, x) => (moved k, moved x)) } }
+
+/-- §4.4.3.3 Whether `a` in `w` and `b` in `w'` are the same key. -/
+def sameKey (w w' : World) (a b : Value) : Bool :=
+  let both := w.beside w'
+  both.alike true both.deep [] a (mapThings (fun | .handle n => .handle (n + w.boxes.size) | v => v) b)
+
+/-- §4.4.3.3 What a hash has to keep, whatever it works out: at any two moments of a run, the same key has the same hash. -/
+def IsHash (h : World → Value → UInt64) : Prop := ∀ w w' a b, sameKey w w' a b = true → h w a = h w' b
 
 /-- §4.4.4.1a The entry of a dictionary that a key finds. -/
 def entry? (w : World) (es : Array (Value × Value)) (k : Value) : Option Nat :=
