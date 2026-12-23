@@ -172,6 +172,17 @@ theorem bases_derived {H : Hier} (wf : Shaped H) {c d : ClassRef} {as bs : List 
       obtain ⟨w, _, _, rfl⟩ := o.isScript s e
       exact on_line wf (no_env H) _ w (by simp) a b
 
+/-- An interface leaves the base open, so on bases it excludes nothing. -/
+theorem interface_free {H : Hier} (wf : Shaped H) {i : DeclId} {as : List Ty} {c : ClassRef} {bs : List Ty} (w : ShapedTy H [] (.cls c bs)) :
+    BasesMeet H [] (.iface i as) (.cls c bs) := by
+  have top {d : ClassRef} {ds : List Ty} (h : Sub H [] (.iface i as) (.cls d ds)) : (.cls d ds : Ty) = H.object := above_iface wf _ ⟨_, _, rfl⟩ h
+  refine ⟨fun m as' n bs' a b => ?_, fun d as' e bs' a _ => by have := top a; simp [Hier.object] at this⟩
+  rw [top a]
+  exact .inr (cls_below_object wf (no_env H) _ (b.shaped wf (no_env H) w) ⟨_, _, rfl⟩)
+
+theorem interface_met : BasesMeet SpecAudit.H [] SpecAudit.I SpecAudit.Button := interface_free SpecAudit.shaped (SpecAudit.shaped_cls rfl rfl)
+met interface_free by interface_met
+
 theorem bases_met : BasesMeet SpecAudit.H [] SpecAudit.MyCtrl SpecAudit.Button ↔ ∃ o : OneObject SpecAudit.H, o.Is SpecAudit.MyCtrl ∧ o.Is SpecAudit.Button :=
   bases_derived SpecAudit.shaped (SpecAudit.shaped_cls rfl rfl) (SpecAudit.shaped_cls rfl rfl)
 met bases_derived by bases_met

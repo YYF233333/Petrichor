@@ -14,7 +14,7 @@ Check engine behavior against the Godot source commit pinned in `docs/engine-fac
 
 Design and engineering decisions follow from the numbered principles in [`docs/principles.md`](docs/principles.md). For what principle 4.5 asks of code, see [Implementation](skills/implementation.md).
 
-## Writing (SCP)
+## Writing
 
 Make every text self-contained for its reader, including replies, agent instructions and messages between agents. Start from what the reader knows and what they need to decide or do.
 
@@ -69,6 +69,5 @@ On the owner's laptop, also read the relevant files in the primary checkout. Pub
 | Commit on Windows | `local/commit.md` |
 | Read CI runs | `local/ci.md` |
 | Launch Codex | `local/codex.md` |
-| Verify reported findings through isolated reproductions | `local/review-filter.md` |
-| Locate tools, session records, corpus data or original results | `AGENTS.local.md` |
+| Read the engine source, or locate tools, session records, corpus data or original results | `AGENTS.local.md` |
 | Find private project files or maintain the lead's startup and handoff | `local/README.md` |

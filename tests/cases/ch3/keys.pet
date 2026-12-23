@@ -1,0 +1,76 @@
+# §3.2.1: what the keys of `{a = 1}` are.
+
+func kinds(d: Dictionary) -> void:
+	for k in d:
+		print(k is String, " ", k is StringName, " ", k)
+
+func same[K, V](d: Dictionary[K, V]) -> Dictionary[K, V]:
+	return d
+
+
+#> 3.2.1h1: without a target the key is a String, and `=` and `:` give one type
+#> call inferred()
+#>   true false a
+#>   true false a
+#>   true
+@reflect func inferred() -> void:
+	var d := {a = 1}
+	var e := {"a": 1}
+	var texts: Dictionary[String, int] = d
+	kinds(texts)
+	kinds(e)
+	print(d == e)
+
+
+#> 3.2.1h1: a type for the keys makes them what it says
+#> call typed()
+#>   false true a
+#>   true false a
+@reflect func typed() -> void:
+	var names: Dictionary[StringName, int] = {a = 1}
+	var texts: Dictionary[String, int] = {a = 1}
+	kinds(names)
+	kinds(texts)
+
+
+#> 3.2.1h1: in a bare dictionary a name is a StringName, and what is quoted before `:` a String
+#> call bare()
+#>   false true a
+#>   true false a
+#>   false true a
+@reflect func bare() -> void:
+	var by_name: Dictionary = {a = 1}
+	var by_text: Dictionary = {"a": 1}
+	kinds(by_name)
+	kinds(by_text)
+	kinds({"a" = 1})
+
+
+#> 3.2.1h1: the same for a Variant, and for keys that are Variants
+#> call variants()
+#>   false true a
+#>   false true a
+@reflect func variants() -> void:
+	var v: Variant = {a = 1}
+	if v is Dictionary:
+		kinds(v)
+	var keyed: Dictionary[Variant, int] = {a = 1}
+	for k in keyed:
+		print(k is String, " ", k is StringName, " ", k)
+
+
+#> 3.2.1h1 3.5.4: a type parameter is inferred from a String
+#> call inferred_by_call()
+#>   true false a
+@reflect func inferred_by_call() -> void:
+	var d := same({a = 1})
+	var texts: Dictionary[String, int] = d
+	kinds(texts)
+
+
+#> 3.2.1h1: an array of bare dictionaries gives each of them its target
+#> call in_array()
+#>   false true a
+@reflect func in_array() -> void:
+	var ds: Array[Dictionary] = [{a = 1}]
+	kinds(ds[0])

@@ -76,6 +76,7 @@ def rounds {gives} (t : Takes gives) (l : Loses gives) : Choice Pair Bool (Excep
   source := assignment
   example_ := (.int, .float)
   apart := by decide
+  bears := [`Basis.tableRule, `Basis.assignRule]
 
 def tidies {gives} (t : Takes gives) (l : Loses gives) : Choice Pair Bool (Exception gives) where
   what := "A String goes to a NodePath by itself. Two spellings of one path are the same, and what is no path is the empty one."
@@ -87,6 +88,7 @@ def tidies {gives} (t : Takes gives) (l : Loses gives) : Choice Pair Bool (Excep
   source := assignment
   example_ := (.string, .nodePath)
   apart := by decide
+  bears := [`Basis.tableRule, `Basis.assignRule]
 
 /-- GDScript assigns it, and it loses nothing, or stands among the exceptions. -/
 def Rule (gives : Question → String) (excused : Pair → Bool) (s t : Builtin) : Prop :=
@@ -264,6 +266,9 @@ theorem no_layer_less : {m n : Nat} → m < n → ¬ ∃ f : Opt n Empty → Opt
   | 0, _ + 1, _ => fun ⟨f, _⟩ => (f none).elim
   | _ + 1, _ + 1, l => fun ⟨f, h⟩ => no_layer_less (Nat.lt_of_succ_lt_succ l) (less_apart f h)
 
+theorem less_met : ¬ ∃ f : Opt 2 Empty → Opt 1 Empty, Apart f := no_layer_less (by decide)
+met no_layer_less by less_met
+
 /-- The text's condition on layers (03 §3.1.1 item 3), for two types whose own layers are known: no layer is lost, and
 what is inside converts. -/
 theorem layers_iff {H : Hier} {Δ : Env} {o : Origin} {s t : Ty} (hs : ∀ u, s ≠ .option u) (ht : ∀ u, t ≠ .option u)
@@ -426,6 +431,73 @@ theorem sides_iff_met : (∃ k, Conv SpecAudit.H [] {} (.settled (.builtin .int)
   (sides_iff (e := .builtin .int) (f := .builtin .int) (by simp) (by simp)).2.1
 met sides_iff by sides_iff_met
 
+/-! ## Conversions that can fail
+
+The functions above are functions of Lean: they cannot fail, read or change nothing, call nobody, and what they give has no identity. For a
+layer and a side itself that is so by the language: `T?` is no more than an option (7.111), and nothing about a value in hand has to be
+looked at to put it there. What is inside can fail and read: a script object goes into a `Variant` only while its script is on it (06 §6.1.1).
+It runs no code of anybody, so all that it reads it reads at one moment (3.23), and a conversion comes to `A → Except E B` there.
+
+These are the functions for chapter 4, for any `M` in which its conversions run. -/
+
+def insideM {M : Type → Type} [Monad M] {A B : Type} (f : A → M B) : Option A → M (Option B)
+  | none => pure none
+  | some a => some <$> f a
+
+def sidesM {M : Type → Type} [Monad M] {A B E F : Type} (f : A → M B) (g : E → M F) : A ⊕ E → M (B ⊕ F)
+  | .inl a => .inl <$> f a
+  | .inr e => .inr <$> g e
+
+/-- Where nothing fails they are the two from above. -/
+theorem insideM_pure {A B : Type} (f : A → B) (o : Option A) : insideM (M := Id) f o = o.map f := by cases o <;> rfl
+theorem sidesM_pure {A B E F : Type} (f : A → B) (g : E → F) (r : A ⊕ E) : sidesM (M := Id) f g r = r.map f g := by cases r <;> rfl
+
+/-- What an assignment does inside of a layer, for a conversion that can fail. -/
+abbrev InsideFailing := ∀ E A B : Type, (A → Except E B) → Option A → Except E (Option B)
+
+structure InsideFailing.Base (u : InsideFailing) : Prop where
+  /-- Where nothing fails it is `Inside`. -/
+  pure : ∀ E A B (f : A → B) o, u E A B (fun a => .ok (f a)) o = .ok (o.map f)
+  /-- It is the same for every type of errors, and of arguments. -/
+  same : ∀ E E' A A' B (h : E → E') (k : A → A') (f : A → Except E B) (f' : A' → Except E' B), (∀ a, f' (k a) = (f a).mapError h) →
+    ∀ o, u E' A' B f' (o.map k) = (u E A B f o).mapError h
+  /-- A failure is not taken for a value (7.331, 2.34). -/
+  fails : ∀ E A B (f : A → Except E B) a e, f a = .error e → ∀ o, u E A B f (some a) ≠ .ok o
+
+/-- Only one is left: it fails where the conversion fails, and with the same error. -/
+theorem inside_failing {u : InsideFailing} (b : u.Base) (E A B : Type) (f : A → Except E B) (o : Option A) : u E A B f o = insideM f o := by
+  cases o with
+  | none =>
+    have := b.same E E Empty A B id Empty.elim (fun e => e.elim) f nofun none
+    rw [show (none : Option A) = Option.map Empty.elim (none : Option Empty) from rfl, this,
+      show (fun e : Empty => (e.elim : Except E B)) = fun e => .ok (e.elim : B) from funext nofun, b.pure E Empty B (fun e => e.elim)]
+    rfl
+  | some a =>
+    cases h : f a with
+    | ok x =>
+      have := b.same E E Unit A B id (fun _ => a) (fun _ => .ok x) f (fun _ => h) (some ())
+      rw [show some a = Option.map (fun _ => a) (some ()) from rfl, this, b.pure E Unit B fun _ => x]
+      simp [insideM, h, Except.mapError, Functor.map, Except.map]
+    | error e =>
+      have at_ := b.same Unit E Unit A B (fun _ => e) (fun _ => a) (fun _ => .error ()) f (fun _ => h) (some ())
+      rw [show some a = Option.map (fun _ => a) (some ()) from rfl, at_]
+      cases k : u Unit Unit B (fun _ => .error ()) (some ()) with
+      | ok o => exact (b.fails Unit Unit B (fun _ => .error ()) () () rfl o k).elim
+      | error e' => simp [insideM, h, Except.mapError, Functor.map, Except.map]
+
+theorem insideM_base : InsideFailing.Base fun _ _ _ f => insideM f where
+  pure _ _ _ f o := by cases o <;> rfl
+  same _ _ _ _ _ h k f f' e o := by
+    cases o with
+    | none => rfl
+    | some a => simp only [Option.map, insideM, e a]; cases f a <;> rfl
+  fails _ _ _ f a e h o := by simp [insideM, h, Functor.map, Except.map]
+
+def notZero (n : Nat) : Except String Nat := if n = 0 then .error "zero" else .ok n
+
+theorem inside_failing_met : insideM notZero (some 0) = .error "zero" := (inside_failing insideM_base _ _ _ notZero _).symm.trans rfl
+met inside_failing by inside_failing_met
+
 /-! ## Into a `Variant`
 
 A value goes in by its form at the host, and nothing goes in as `NIL` (06 §6.1.1, there a choice). -/
@@ -455,6 +527,9 @@ met nullable_crosses by nullable_met
 theorem variant_does_not (nil : V) : ¬ Apart (crosses nil (id : V → V)) :=
   fun h => (nullable_crosses nil id fun _ _ => id).mp h nil rfl
 
+theorem variant_met : ¬ Apart (crosses 0 (id : Nat → Nat)) := variant_does_not 0
+met variant_does_not by variant_met
+
 def stays (form : T → V) : Option T → Option V := Option.map form
 def pressed (nil : V) (form : T → V) : Option T → Option V := fun o => some (crosses nil form o)
 
@@ -469,6 +544,7 @@ def layer_stays : Choice (Option Nat) (Option (Option Nat)) Apart where
   source n := "func f() -> Variant?:\n\tvar n: int? = " ++ (match n with | none => "None" | some n => toString n) ++ "\n\treturn n\n"
   example_ := none
   apart := nofun
+  bears := [`Basis.nullableRule]
 
 /-- What generic code does that sees of its argument only the form at the host. -/
 def Blind (w : ∀ X : Type, (X → V) → X → Option V) : Prop := ∀ (X : Type) (form : X → V) (x : X), w X form x = w V id (form x)
@@ -486,6 +562,31 @@ theorem open_needs_the_type_too (nil : V) (form : T → V) (w : ∀ X : Type, (X
   fun b => nomatch (atNullable.symm.trans (b _ _ _)).trans atVariant
 
 end
+
+/-! An assignment that goes by the type put in, as the text asks for: here `Nat` is the `Variant`, 0 its `NIL`, and `Option Unit` the
+type that is nullable by itself. -/
+
+theorem nullable_apart : Nat ≠ Option Unit := fun h => by
+  have few : ∀ a b c : Option Unit, a = b ∨ b = c ∨ a = c := by
+    intro a b c; cases a <;> cases b <;> cases c <;> simp
+  rw [← h] at few
+  exact absurd (few 0 1 2) (by decide)
+
+open Classical in
+noncomputable def byType (X : Type) (form : X → Nat) (x : X) : Option Nat :=
+  if h : X = Option Unit then (cast h x).map fun _ => 1 else some (form x)
+
+open Classical in
+noncomputable def byTypeInside (X : Type) (form : X → Nat) (o : Option X) : Option (Option Nat) :=
+  if h : X = Option Unit then (cast (congrArg Option h) o).map (·.map fun _ => 1) else some (o.map form)
+
+theorem open_met : ¬ Blind byType :=
+  open_needs_the_type 0 (fun _ : Unit => 1) byType (by simp [byType]) (by simp [byType, nullable_apart])
+met open_needs_the_type by open_met
+
+theorem open_met_too : ¬ ∀ (X : Type) (f : X → Nat) (o : Option X), byTypeInside X f o = byTypeInside Nat id (o.map f) :=
+  open_needs_the_type_too 0 (fun _ : Unit => 1) byTypeInside (by simp [byTypeInside]) (by simp [byTypeInside, nullable_apart])
+met open_needs_the_type_too by open_met_too
 
 /-- An open `X?` goes to more layers of `Variant` and not to as many: `X` may bring a layer (03 §3.1.1 item 3). Every
 instance of what is allowed is allowed too, by `Types.Conv.subst`. -/
@@ -546,13 +647,13 @@ theorem no_case (cases_ : List Nat) : ∃ n, n ∉ cases_ := by
     · have := l m h; omega
 
 /-- Where `s ⊑ t` does not hold, some value of `s` is none of `t` in a world that the declarations allow. -/
-theorem no_value_need {H : Hier} {Δ : Env} (wf : Types.Shaped H) {s t : Ty} (gs : Good H Δ s) (gt : Good H Δ t)
+theorem no_value_need {H : Hier} {Δ : Env} {s t : Ty} (gs : Good H Δ s) (gt : Good H Δ t)
     (n : ¬ Types.Keeps H Δ s t) : ∃ (W : World H Δ) (v : W.V), W.Is s v ∧ ¬ W.Is t v := by
-  refine Classical.byContradiction fun no => n ((keeps_derived wf gs gt).mpr fun W v is => ?_)
+  refine Classical.byContradiction fun no => n ((keeps_derived gs gt).mpr fun W v is => ?_)
   exact Classical.byContradiction fun not_ => no ⟨W, v, is, not_⟩
 
 theorem no_value_met : ∃ (W : World SpecAudit.H []) (v : W.V), W.Is .variant v ∧ ¬ W.Is (.builtin .int) v :=
-  no_value_need SpecAudit.shaped (fun _ => .variant) (fun _ => .builtin _) (fun k => by cases Types.fixed_left rfl k)
+  no_value_need (fun _ => .variant) (fun _ => .builtin _) (fun k => by cases Types.fixed_left rfl k)
 met no_value_need by no_value_met
 
 /-- One step and no chain: `StringName` goes to `String` and `String` to `NodePath`, and `StringName` not to `NodePath`, as in

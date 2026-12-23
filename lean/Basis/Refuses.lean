@@ -1,4 +1,5 @@
-import Basis.Form
+import Basis.Determined
+import Basis.Model
 
 /- What the commands of `Basis.Form` have to refuse, and what they have to take, tried with every build. -/
 
@@ -37,6 +38,50 @@ theorem needsThree (n : Nat) (_ : n = 3) : True := trivial
 theorem three : ∃ n : Nat, ∃ _ : n = 3, True := ⟨3, rfl, trivial⟩
 met needsThree by three
 
+/-! ## The engine -/
+
+/-- A premise about the engine that nobody asked: Godot answers "2". -/
+def sum : Question := .script 1 "static func f(): return 1 + 1\n"
+theorem byHand {gives : Question → String} (h : gives sum = "3") : gives sum ≠ "2" := by rw [h]; decide
+#refused "assumes something of the engine that no `asked` or `suppose` gives" in
+  clause "0.0.0" "-" | "one and one are three" : follows byHand
+
+/-- The same in a definition. -/
+def Hidden (gives : Question → String) : Prop := gives sum = "3"
+theorem inDefinition {gives : Question → String} (h : Hidden gives) : gives sum ≠ "2" := byHand h
+#refused "assumes something of the engine that no `asked` or `suppose` gives" in
+  clause "0.0.0" "-" | "one and one are three" : follows inDefinition
+
+/-- And in a field. -/
+structure Held where
+  engine : Question → String
+  three : engine sum = "3"
+theorem inField (w : Held) : w.engine sum ≠ "2" := byHand w.three
+#refused "assumes something of the engine that no `asked` or `suppose` gives" in
+  clause "0.0.0" "-" | "one and one are three" : follows inField
+
+/-- Behind a definition, in a structure that has no engine in its own type. -/
+def Engines : Type := Question → String
+theorem inName (e : Engines) (h : e sum = "3") : e sum ≠ "2" := byHand (gives := e) h
+#refused "assumes something of the engine that no `asked` or `suppose` gives" in
+  clause "0.0.0" "-" | "one and one are three" : follows inName
+
+/-- A premise that was asked, of an engine that is written down in the theorem. -/
+theorem ofAnother (h : Godot.IntWraps fun _ => "3") : (1 : Nat) = 2 := absurd h.says (by decide)
+#refused "assumes something of the engine that no `asked` or `suppose` gives" in
+  clause "0.0.0" "-" | "one is two" : follows ofAnother
+
+/-- An example for another engine than the shared one shows nothing. -/
+theorem forAnother : (fun _ => "3" : Question → String) sum ≠ "2" := byHand (gives := fun _ => "3") rfl
+#refused "is about another engine than the one of Basis/Model.lean" in
+  met byHand by forAnother
+
+/-- What a claim may name: a premise that was asked, and a hypothesis with its example in the shared engine. -/
+theorem asksRight {gives : Question → String} (h : Godot.IntWraps gives) (n : Nat) (two : n = 2) :
+    gives (.script (n - n) "") = gives (.script 0 "") ∧ Godot.IntWraps gives := by subst two; exact ⟨rfl, h⟩
+theorem asksRight_met : answer (.script 0 "") = answer (.script 0 "") ∧ Godot.IntWraps answer := asksRight ⟨rfl⟩ 2 rfl
+met asksRight by asksRight_met
+
 /-! ## `Choice` -/
 
 /-- With `true` the input, and with `false` zero. For the input 0 both give the same. -/
@@ -64,6 +109,27 @@ def toldApart : Choice Nat Nat (fun _ => True) where
   source n := "func f() -> int: return " ++ toString n
   example_ := 1
   apart := by decide
+
+/-- The same again in other words: the input is not left out. -/
+def toldAgain : Choice Nat Nat (fun _ => True) where
+  what := "Do not return zero."
+  reopen := "never"
+  taken n := if n = 0 then 0 else n
+  other _ := 0
+  taken_meets := trivial
+  other_meets := trivial
+  source n := "func f() -> int: return " ++ toString n
+  example_ := 1
+  apart := by decide
+
+theorem said_twice (r : Nat → Nat) : (Entry.mk (α := Nat → Nat) toldApart fun r => r).Says r ↔ (Entry.mk (α := Nat → Nat) toldAgain fun r => r).Says r := by
+  refine forall_congr' fun n => ?_
+  by_cases z : n = 0 <;> simp [toldApart, toldAgain, policy, z]
+
+/-- A choice that stands under two names is needed under neither. -/
+theorem not_twice (P : (Nat → Nat) → Prop) (rule : Nat → Nat) :
+    ¬ Determined P [⟨toldApart, fun r => r⟩, ⟨toldAgain, fun r => r⟩] rule := fun h =>
+  h.none_follows (i := 1) rfl fun r _ rest => (said_twice r).mp (rest 0 _ rfl (by decide))
 
 /-! ## Answers -/
 

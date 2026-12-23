@@ -47,25 +47,28 @@ structure World (H : Hier) (Δ : Env) where
   Task : V → Prop
   ends : V → V → Prop
   task : ∀ r v, Is (.task r) v ↔ Task v ∧ ∀ u, ends v u → Is r u
-  /-- Whoever has a function can only call it. -/
+  /-- Whoever has a function can only call it. This law goes both ways, or nothing would give `func() -> Node2D` for `func() -> Node`. So
+  `Is` says here what a function can be used as. `is` asks for the signature that it was handed over with (03 §3.1.3 item 3), and may say no to
+  one that would do. The same holds of a task and a scene, and no `is` asks for the type of a task. -/
   Func : Bool → V → Prop
   takes : V → List V → Prop
   returns : V → V → Prop
   func : ∀ s : FuncSig, ShapedTy H Δ s.raw → ∀ v, Is s.raw v ↔ Func s.async v ∧
     (∀ args, Passes Is s args → takes v args) ∧ ∀ u, returns v u → Is s.ret u
   /-- An array has other names, through which others write what `mayHold` says and rely on nothing else being
-  written. -/
+  written. The law says what an `Array[T]` is good for, and not that everything good for it is one: the run time goes by the label, and
+  two types of items with the same values, as of an abstract class and the one below it, have other labels. So for the two below. -/
   Array : V → Prop
   mayHold : V → V → Prop
-  array : ∀ t, ShapedTy H Δ t → ∀ v, Is (.array t) v ↔ Array v ∧ ∀ u, mayHold v u ↔ Is t u
+  array : ∀ t, ShapedTy H Δ t → ∀ v, Is (.array t) v → Array v ∧ ∀ u, mayHold v u ↔ Is t u
   Dict : V → Prop
   mayKey : V → V → Prop
-  dict : ∀ k t, ShapedTy H Δ k → ShapedTy H Δ t → ∀ v, Is (.dict k t) v ↔
+  dict : ∀ k t, ShapedTy H Δ k → ShapedTy H Δ t → ∀ v, Is (.dict k t) v →
     Dict v ∧ (∀ u, mayKey v u ↔ Is k u) ∧ ∀ u, mayHold v u ↔ Is t u
   /-- A signal is sent through one name and received through another. -/
   Signal : V → Nat → Prop
   mayCarry : V → Nat → V → Prop
-  signal : ∀ ps, (∀ p ∈ ps, ShapedTy H Δ p) → ∀ v, Is (.signal () ps) v ↔
+  signal : ∀ ps, (∀ p ∈ ps, ShapedTy H Δ p) → ∀ v, Is (.signal () ps) v →
     Signal v ps.length ∧ ∀ i p, ps[i]? = some p → ∀ u, mayCarry v i u ↔ Is p u
   /-- Whoever has a scene can only make its root. -/
   Scene : V → Prop
@@ -262,7 +265,7 @@ theorem Val.call {G : FuncSig} (w : ShapedTy H Δ G.raw) (n : Nat) (acc : G.Acce
   exact ⟨p, e, picked j p e⟩
 
 /-- The world of these values. -/
-def generic (H : Hier) (Δ : Env) (wf : Shaped H) : World H Δ where
+def generic (H : Hier) (Δ : Env) : World H Δ where
   V := Val
   Is t v := v.Is H Δ t
   declared _ _ v u := v.mono (.sub u.sub)
@@ -342,52 +345,31 @@ def generic (H : Hier) (Δ : Env) (wf : Shaped H) : World H Δ where
       · exact Val.keeps _ (good_ret ws) _ fun u i => rt u ⟨_, rfl, i⟩
   Array v := ∃ t, ShapedTy H Δ t ∧ v = .atom (.array t)
   mayHold v u := (∃ t, v = .atom (.array t) ∧ u.Is H Δ t) ∨ ∃ k t, v = .atom (.dict k t) ∧ u.Is H Δ t
-  array t w v := by
-    constructor
-    · intro is
-      cases v with
-      | atom s =>
-        obtain ⟨_, ws, k⟩ := is
-        cases fixed_right rfl k
-        exact ⟨⟨_, w, rfl⟩, fun u => by simp⟩
-      | _ => simp [Val.Is] at is
-    · rintro ⟨⟨s, ws, rfl⟩, h⟩
-      cases (Val.same wf ws w).mp fun u => by simpa using h u
-      exact ⟨trivial, .array w, .refl _⟩
+  array t w v is := by
+    cases v with
+    | atom s =>
+      obtain ⟨_, ws, k⟩ := is
+      cases fixed_right rfl k
+      exact ⟨⟨_, w, rfl⟩, fun u => by simp⟩
+    | _ => simp [Val.Is] at is
   Dict v := ∃ k t, ShapedTy H Δ k ∧ ShapedTy H Δ t ∧ v = .atom (.dict k t)
   mayKey v u := ∃ k t, v = .atom (.dict k t) ∧ u.Is H Δ k
-  dict k t wk wt v := by
-    constructor
-    · intro is
-      cases v with
-      | atom s =>
-        obtain ⟨_, ws, k⟩ := is
-        cases fixed_right rfl k
-        exact ⟨⟨_, _, wk, wt, rfl⟩, fun u => by grind, fun u => by grind⟩
-      | _ => simp [Val.Is] at is
-    · rintro ⟨⟨k', t', wk', wt', rfl⟩, hk, ht⟩
-      cases (Val.same wf wk' wk).mp fun u => by have := hk u; grind
-      cases (Val.same wf wt' wt).mp fun u => by have := ht u; grind
-      exact ⟨trivial, .dict wk wt, .refl _⟩
+  dict k t wk wt v is := by
+    cases v with
+    | atom s =>
+      obtain ⟨_, ws, k⟩ := is
+      cases fixed_right rfl k
+      exact ⟨⟨_, _, wk, wt, rfl⟩, fun u => by grind, fun u => by grind⟩
+    | _ => simp [Val.Is] at is
   Signal v n := ∃ ps : List Ty, ps.length = n ∧ (∀ p ∈ ps, ShapedTy H Δ p) ∧ v = .atom (.signal () ps)
   mayCarry v i u := ∃ ps p, v = .atom (.signal () ps) ∧ ps[i]? = some p ∧ u.Is H Δ p
-  signal ps w v := by
-    constructor
-    · intro is
-      cases v with
-      | atom s =>
-        obtain ⟨_, ws, k⟩ := is
-        cases fixed_right rfl k
-        exact ⟨⟨_, rfl, w, rfl⟩, fun i p e u => by simp [e]⟩
-      | _ => simp [Val.Is] at is
-    · rintro ⟨⟨qs, l, w', rfl⟩, h⟩
-      have : qs = ps := by
-        refine List.ext_getElem l fun i a b => ?_
-        refine (Val.same wf (w' _ (List.getElem_mem a)) (w _ (List.getElem_mem b))).mp fun u => ?_
-        have := h i ps[i] (List.getElem?_eq_getElem b) u
-        simpa [List.getElem?_eq_getElem a] using this
-      cases this
-      exact ⟨trivial, .signal w, .refl _⟩
+  signal ps w v is := by
+    cases v with
+    | atom s =>
+      obtain ⟨_, ws, k⟩ := is
+      cases fixed_right rfl k
+      exact ⟨⟨_, rfl, w, rfl⟩, fun i p e u => by simp [e]⟩
+    | _ => simp [Val.Is] at is
   Scene v := ∃ t, ShapedTy H Δ (.packedScene t) ∧ v = .atom (.packedScene t)
   root v u := ∃ t, v = .atom (.packedScene t) ∧ u.Is H Δ t
   scene t o v := by
@@ -408,20 +390,20 @@ def generic (H : Hier) (Δ : Env) (wf : Shaped H) : World H Δ where
       exact ⟨trivial, ws, .sub (.scene (k.sub_of_object o))⟩
 
 /-- `s ⊑ t` (02 §2.6.2 item 3) is what holds in every world that the declarations allow. -/
-theorem keeps_derived (wf : Shaped H) {s t : Ty} (gs : Good H Δ s) (gt : Good H Δ t) :
+theorem keeps_derived {s t : Ty} (gs : Good H Δ s) (gt : Good H Δ t) :
     Keeps H Δ s t ↔ ∀ (W : World H Δ) v, W.Is s v → W.Is t v :=
-  ⟨fun k => Keeps.holds k gs gt, fun h => Val.keeps s gs t (h (generic H Δ wf))⟩
+  ⟨fun k => Keeps.holds k gs gt, fun h => Val.keeps s gs t (h (generic H Δ))⟩
 
 /-- One type is what no world tells apart (02 §2.6.2 item 1), for types in normal form. -/
 theorem same_derived (wf : Shaped H) {s t : Ty} (gs : ShapedTy H Δ s) (gt : ShapedTy H Δ t) :
     s = t ↔ ∀ (W : World H Δ) v, W.Is s v ↔ W.Is t v :=
-  ⟨fun e _ _ => e ▸ .rfl, fun h => (Val.same wf gs gt).mp (h (generic H Δ wf))⟩
+  ⟨fun e _ _ => e ▸ .rfl, fun h => (Val.same wf gs gt).mp (h (generic H Δ))⟩
 
 /-- The nominal order (02 §2.6.2 item 2) is the same between references to objects. Two declarations with the same members
 are not below each other: `generic` is a world where an instance of the one is none of the other. -/
-theorem below_derived (wf : Shaped H) {s t : Ty} (gs : ShapedTy H Δ s) (gt : ShapedTy H Δ t) (o : IsObject Δ s) :
+theorem below_derived {s t : Ty} (gs : ShapedTy H Δ s) (gt : ShapedTy H Δ t) (o : IsObject Δ s) :
     Sub H Δ s t ↔ ∀ (W : World H Δ) v, W.Is s v → W.Is t v :=
-  ⟨fun k => Sub.holds k, fun h => ((keeps_derived wf (fun _ => gs) fun _ => gt).mpr h).sub_of_object' o⟩
+  ⟨fun k => Sub.holds k, fun h => ((keeps_derived (fun _ => gs) fun _ => gt).mpr h).sub_of_object' o⟩
 
 /-! ## Each constructor -/
 
@@ -464,6 +446,15 @@ theorem signature_iff {F G : FuncSig} : Keeps H Δ F.raw G.raw ↔
     cases a
     exact .func n (fun i q p' e e' => p i p' q e e') r
 
+/-- A method that takes two numbers of arguments takes every number between them. So one that has to serve several takes all from the least to the
+largest, and the smallest set that it can take is that interval (03 §3.1.3 point 1). -/
+theorem accepts_between {F : FuncSig} {a b n : Nat} (ha : F.Accepts a) (hb : F.Accepts b) (l : a ≤ n) (u : n ≤ b) : F.Accepts n :=
+  ⟨Nat.le_trans ha.1 l, hb.2.imp id fun h => Nat.le_trans u h⟩
+
+theorem between_met : (⟨false, [], [.variant, .variant], none, .void⟩ : FuncSig).Accepts 1 :=
+  accepts_between (a := 0) (b := 2) ⟨by simp, .inr (by simp)⟩ ⟨by simp, .inr (by simp)⟩ (by omega) (by omega)
+met accepts_between by between_met
+
 /-- A property of an interface is a function that reads and, unless it is `@readonly`, one that writes (02 §2.6.3 item 4). -/
 theorem property_derived {u t t' : Ty} {w : Option Ty} (ps : List Ty) :
     (Fulfils H Δ (.prop u w) (.prop t none) ↔ Keeps H Δ (.func false [] [] none u) (.func false [] [] none t)) ∧
@@ -485,21 +476,6 @@ theorem property_derived {u t t' : Ty} {w : Option Ty} (ps : List Ty) :
   · rw [read, write]
     exact ⟨fun ⟨a, _, e, b⟩ => by cases e; exact ⟨a, b⟩, fun ⟨a, b⟩ => ⟨a, v, rfl, b⟩⟩
   · rintro ⟨_, _, e, _⟩; cases e
-
-/-- What was proved of a generic method that stands for another holds for all type arguments that the other takes (02 §2.6.3
-item 1): the signatures fit, and the bounds that it asks for are met. -/
-theorem generic_stands (wf : Shaped H) {Δ' : Env} {σ : Subst Unit} {F G : MethodSig} (r : Replaces H Δ F G)
-    (hσ : Meets H (G.typeParams ++ Δ) Δ' σ) :
-    Keeps H Δ' ((F.at G.typeParams).ty.subst σ) (G.sig.ty.subst σ) ∧
-    ∀ p a, (p, a) ∈ F.typeParams.zip (G.typeParams.map TypeParam.ty) → ∀ u ∈ p.bound.uppers,
-      Sub H Δ' (a.subst σ) ((u.ty.subst (.of F.typeParams (G.typeParams.map TypeParam.ty))).subst σ) :=
-  ⟨r.2.subst wf hσ, fun p a m u mu => ((r.1.2 p a m).1 u mu).subst wf hσ⟩
-
-def plainMethod : MethodSig := ⟨[], ⟨false, [], [], none, .void⟩⟩
-
-theorem generic_met : Keeps SpecAudit.H [] ((plainMethod.at []).ty.subst []) (plainMethod.sig.ty.subst []) :=
-  (generic_stands (Δ := []) (F := plainMethod) (G := plainMethod) SpecAudit.shaped ⟨⟨rfl, nofun⟩, .refl _⟩ nofun).1
-met generic_stands by generic_met
 
 /-! ## What the text refuses without a reason from here
 
@@ -524,7 +500,7 @@ theorem record_refused : ¬ Keeps SpecAudit.H [] (.record [1, 2] [SpecAudit.Node
 
 theorem keeps_met : (Keeps SpecAudit.H [] (.option SpecAudit.Node2D) (.option SpecAudit.Node) ↔
     ∀ (W : World SpecAudit.H []) v, W.Is (.option SpecAudit.Node2D) v → W.Is (.option SpecAudit.Node) v) :=
-  keeps_derived SpecAudit.shaped (fun _ => .option (SpecAudit.shaped_cls rfl rfl)) fun _ => .option (SpecAudit.shaped_cls rfl rfl)
+  keeps_derived (fun _ => .option (SpecAudit.shaped_cls rfl rfl)) fun _ => .option (SpecAudit.shaped_cls rfl rfl)
 met keeps_derived by keeps_met
 
 theorem same_met : SpecAudit.Node = SpecAudit.Node ↔ ∀ (W : World SpecAudit.H []) v, W.Is SpecAudit.Node v ↔ W.Is SpecAudit.Node v :=
@@ -532,7 +508,7 @@ theorem same_met : SpecAudit.Node = SpecAudit.Node ↔ ∀ (W : World SpecAudit.
 met same_derived by same_met
 
 theorem below_met : Sub SpecAudit.H [] SpecAudit.A SpecAudit.I ↔ ∀ (W : World SpecAudit.H []) v, W.Is SpecAudit.A v → W.Is SpecAudit.I v :=
-  below_derived SpecAudit.shaped (SpecAudit.shaped_cls rfl rfl) (.iface rfl rfl (by simp)) trivial
+  below_derived (SpecAudit.shaped_cls rfl rfl) (.iface rfl rfl (by simp)) trivial
 met below_derived by below_met
 
 end Basis

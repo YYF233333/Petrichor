@@ -1,4 +1,5 @@
 import Types.Proof.Bounds
+import Types.Proof.Dec.Meet
 
 /-
 `Compatible` is not too strict: a class whose members meet its obligations
@@ -45,6 +46,22 @@ theorem sig_subst_nil {H : Hier} {Δ : Env} {s : FuncSig} (w : ShapedTy H Δ s.r
   unfold FuncSig.raw at h ⊢
   rwa [subst_func] at h
 
+theorem sig_nil {H : Hier} {Δ : Env} {s : FuncSig} (w : ShapedTy H Δ s.raw) : s.subst [] = s := by
+  obtain ⟨a, ps, qs, r, t⟩ := s
+  have all {ts : List Ty} (h : ∀ t ∈ ts, ShapedTy H Δ t) : ts.map (Ty.subst []) = ts :=
+    (List.map_congr_left fun t m => subst_nil (h t m)).trans (List.map_id _)
+  cases w with
+  | func h₁ h₂ h₃ h₄ =>
+    have rest : r.map (Ty.subst []) = r := by
+      cases r with
+      | none => rfl
+      | some r => exact congrArg some (subst_nil (h₃ r rfl))
+    have ret : t.subst [] = t := by
+      by_cases e : t = .void
+      · subst e; rfl
+      · exact subst_nil (h₄ e)
+    simp only [FuncSig.subst, all h₁, all h₂, rest, ret]
+
 /-- What the declaration checks establish of the members above a type `t`,
 for names whose methods have no type parameters of their own. `one` is the
 member that a class at or below `t` has for a name that `t` leaves open. -/
@@ -64,6 +81,85 @@ structure Overrides (H : Hier) (Δ : Env) (t : Ty) : Prop where
     r = v ∧ ShapedTy H Δ r
   /-- Finitely many declarations lie above `t`. -/
   finite : ∀ n, ∃ ks : List MemberKind, ∀ q, q ∈ ks ↔ ∃ w j, Demands H Δ n t w j ∧ q = j.kind
+
+/-- A method that stands for each of some signatures shows that one can. -/
+theorem OneEntry.of {H : Hier} (wf : Shaped H) {Δ : Env} (hΔ : ShapedEnv H Δ) (ok : BasesOk H Δ) {F : FuncSig}
+    (w : ShapedTy H Δ F.raw) {fs : List FuncSig} (h : ∀ G ∈ fs, Stands H Δ F G) : OneEntry H Δ fs := by
+  classical
+  have within {t : Ty} (w : t ≠ .void → ShapedTy H Δ t) : t.inside ≠ .void → ShapedTy H Δ t.inside := by
+    intro v
+    cases t <;> first | exact w v | (cases w (by simp); assumption)
+  refine ⟨⟨F.async, fun G m => (h G m).1.symm⟩, ?_, fun i => ?_⟩
+  · have ret : F.ret ≠ .void → ShapedTy H Δ F.ret := by cases w with | func _ _ _ h _ => exact h
+    have each : ∀ t ∈ fs.map (·.ret), Enters H Δ F.ret t := by
+      intro t m
+      obtain ⟨G, mG, rfl⟩ := List.mem_map.mp m
+      exact (h G mG).2.2.2
+    generalize fs.map (·.ret) = ts at each
+    by_cases all : ∀ t ∈ ts, Keeps H Δ F.ret t
+    · refine .inl ((bounds_complete wf hΔ ok _ _ (within ret)).1 fun u m => ?_)
+      obtain ⟨t, mt, rfl⟩ := List.mem_map.mp m
+      exact (all t mt).inside
+    · obtain ⟨t, m, n⟩ : ∃ t ∈ ts, ¬ Keeps H Δ F.ret t := by simpa using all
+      have native := ((each t m).resolve_left n).2.1
+      refine .inr ⟨⟨Δ.hostKind F.ret, ?_, fun u m => ?_⟩, (bounds_complete wf hΔ ok _ _ (within ret)).1 fun u m => ?_⟩
+      · intro e
+        have flat : ∀ {t : Ty}, Has H Δ .native t → (∀ u, t ≠ .option u) → Δ.hostKind t ≠ .nothing := by
+          intro t h f e
+          cases t <;> first | exact not_has_no rfl h | exact f _ rfl | (cases e; done) | (simp only [Env.hostKind] at e; split at e <;> cases e)
+        obtain ⟨a, b, _⟩ := crosses_inside native
+        refine flat a b ?_
+        rw [← e]
+        cases F.ret <;> rfl
+      · rcases each u m with k | s
+        · exact .inr k.kind.symm
+        · exact s.2.2.2.imp id Eq.symm
+      · obtain ⟨m, k⟩ := List.mem_filter.mp m
+        obtain ⟨t, mt, rfl⟩ := List.mem_map.mp m
+        rcases each t mt with e | s
+        · exact e.inside
+        · rcases s.within with rfl | ⟨b, e⟩ | e
+          · cases k
+          · rw [e] at k; cases k
+          · exact e
+  · by_cases some_ : ∃ p, F.at i = some p
+    · obtain ⟨p, e⟩ := some_
+      have each {t : Ty} (m : t ∈ fs.filterMap (·.at i)) : Enters H Δ t p := by
+        obtain ⟨G, m, e'⟩ := List.mem_filterMap.mp m
+        exact (h G m).2.2.1 i t p e' e
+      by_cases all : ∀ t ∈ fs.filterMap (·.at i), Has H Δ .native t
+      · exact .inr all
+      obtain ⟨t₀, m₀, n₀⟩ : ∃ t ∈ fs.filterMap (·.at i), ¬ Has H Δ .native t :=
+        Classical.byContradiction fun n => all fun t m => Classical.byContradiction fun nt => n ⟨t, m, nt⟩
+      have k₀ : Keeps H Δ t₀ p := (each m₀).resolve_right fun s => n₀ s.2.1
+      refine .inl ((bounds_complete wf hΔ ok _ _ (within fun _ => shaped_at w e)).2 fun u m => ?_)
+      obtain ⟨t, mt, rfl⟩ := List.mem_map.mp m
+      rcases each mt with k | s
+      · exact k.inside
+      · rcases s.within with rfl | ⟨b, eb⟩ | k
+        · exact (n₀ (fixed_right rfl k₀ ▸ has_yes (by simp) rfl)).elim
+        · -- What goes up to one of the engine's own types is that type, and crosses.
+          have same : t₀ = p := by
+            by_cases o : ∃ v, p = .option v
+            · obtain ⟨v, rfl⟩ := o
+              obtain ⟨u, rfl, k⟩ := option_right k₀
+              cases (show v = .builtin b from eb)
+              rw [fixed_right rfl k]
+            · rw [inside_flat fun v e => o ⟨v, e⟩] at eb
+              subst eb
+              exact fixed_right rfl k₀
+          exact (n₀ (same ▸ s.2.2.1)).elim
+        · exact k
+    · have none_ : fs.filterMap (·.at i) = [] := by
+        rw [List.filterMap_eq_nil_iff]
+        intro G m
+        cases e : G.at i with
+        | none => rfl
+        | some p =>
+          obtain ⟨n, l, a⟩ := (FuncSig.at_isSome_iff G i).mp (by rw [e]; rfl)
+          exact absurd (Option.isSome_iff_exists.mp ((FuncSig.at_isSome_iff F i).mpr ⟨n, l, (h G m).2.1 n a⟩)) some_
+      rw [none_]
+      exact .inr nofun
 
 theorem compatible_of_sub {H : Hier} (wf : Shaped H) {Δ : Env} (hΔ : ShapedEnv H Δ)
     (ok : BasesOk H Δ) {s t : Ty} (w : ShapedTy H Δ t) (h : Sub H Δ t s)
@@ -108,17 +204,16 @@ theorem compatible_of_sub {H : Hier} (wf : Shaped H) {Δ : Env} (hΔ : ShapedEnv
             exact ⟨G :: ms, by simp [e, e'], by simpa using ⟨p, p'⟩⟩
         refine .method ms 0 [] e (fun G m => by simp [(hm G m).1]) ⟨rfl, by simp⟩ ?_
         rw [List.nil_append]
-        have at_nil {M : MethodSig} (e : M.typeParams = []) (w : ShapedTy H Δ M.sig.raw) :
-            (M.at []).ty = M.sig.raw := by
+        have same {M : MethodSig} (e : M.typeParams = []) (w : ShapedTy H Δ M.sig.raw) : M.at [] = M.sig := by
           unfold MethodSig.at
           rw [e]
-          exact sig_subst_nil w
-        refine (bounds_complete wf hΔ ok F.sig.raw _ fun _ => wF).1 fun u mu => ?_
+          exact sig_nil w
+        refine .of wf hΔ ok (F := F.at []) (by rw [same hF wF]; exact wF) fun u mu => ?_
         obtain ⟨G, m, rfl⟩ := List.mem_map.mp mu
         obtain ⟨g, sh, r⟩ := hm G m
         have k := r.2
-        rw [g, List.nil_append, at_nil hF wF, sig_ty_of_shaped sh] at k
-        rwa [at_nil g sh]
+        rw [g, List.nil_append] at k
+        rwa [same g sh]
       · refine .prop wf hΔ ok (fun _ => wv) fun q m => ?_
         obtain ⟨w, j, d, rfl⟩ := each m
         have := a w j d

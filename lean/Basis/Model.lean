@@ -1,8 +1,13 @@
 import Basis.Convert
+import Basis.Stands
+import Basis.Whole
 import Basis.EngineTypes
 import Basis.EngineConvert
 import Basis.EngineLexical
 import Basis.EngineRanks
+import Basis.EngineAble
+import Basis.EngineInfer
+import Basis.EngineConstruct
 import Basis.Test
 
 /-
@@ -40,19 +45,23 @@ answers_of_scripts
 def answer : Question → String
   | .script n _ => scriptAnswer n
   | .takes s t => takesAnswer (s, t)
+  | .makes s t => makesAnswer (s, t)
   | .loses s t _ _ => if s ≠ .bool ∧ (s, t) ∈ losses.map (·.types) then "true" else "false"
   | .copies .. => "true"
   | .tries .. => "0 lost"
   | .compares .. => ""
+  | .stands s t => if s.same t || s.unproved t then "compiles" else "refused"
   | .writes _ => "true"
 
 namespace Model
 
 theorem Takes : Takes answer := ⟨fun _ _ => rfl⟩
+theorem Godot.Constructs : Godot.Constructs answer := ⟨fun _ _ => rfl⟩
 theorem Loses : Loses answer := ⟨by decide +kernel⟩
 theorem Copies : Copies answer := ⟨fun _ _ => rfl⟩
 theorem BoolKept : BoolKept answer := ⟨by decide +kernel⟩
 theorem Writes : Writes answer := ⟨fun _ _ => rfl⟩
+theorem Godot.OverPairs : Godot.OverPairs answer := ⟨fun _ _ => rfl⟩
 theorem Kept : Kept answer := ⟨fun p m a b => by
   have : ∀ p ∈ kept, answer (.loses p.1 p.2 a b) = "false" := by
     have no : ∀ p ∈ kept, ¬ (p.1 ≠ .bool ∧ (p.1, p.2) ∈ losses.map (·.types)) := by decide +kernel
@@ -92,5 +101,22 @@ elab "together " id:ident : command => liftTermElabM do
 
 -- **The premises can hold together.**
 together premises_together
+
+/-! Examples of theorems about the engine, which take the engine from here. -/
+
+theorem table_met : Types.Widens SpecAudit.H (.builtin .bool) (.builtin .int) ↔ Rule answer
+    (fun p => (rounds Model.Takes Model.Loses).taken p || (tidies Model.Takes Model.Loses).taken p) .bool .int :=
+  table_derived Model.Takes Model.Loses Model.Copies Model.BoolKept Model.Kept (by decide)
+met table_derived by table_met
+
+theorem conv_meant_met : (∃ k, Types.Conv SpecAudit.H [] {} SpecAudit.int (.option SpecAudit.flt) k) ↔
+    Meant answer SpecAudit.H Excused False {} SpecAudit.int (.option SpecAudit.flt) :=
+  conv_meant Model.Takes Model.Loses Model.Copies Model.BoolKept Model.Kept (.builtin _)
+met conv_meant by conv_meant_met
+
+theorem stands_met : Types.Enters SpecAudit.H [] (Tried.enum false).ty (Tried.own .int).ty :=
+  (stands_derived Model.Godot.OverPairs (.enum false, .own .int) (by decide +kernel)).mpr
+    ⟨rfl, assigned (tried_native _).1 ((enters_tried _ _).mpr rfl)⟩
+met stands_derived by stands_met
 
 end Basis

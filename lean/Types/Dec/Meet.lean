@@ -18,10 +18,49 @@ def satisfies (H : Hier) (Δ : Env) (ps : List TypeParam) (args : List Ty) : Boo
       p.bound.uppers.all (fun u => sub H Δ a (u.ty.subst σ)) &&
       p.bound.caps.all (fun c => has H Δ c.facet a && (c != .default || finite H Δ.canBuild a))
 
+/-- Decides `Has` for what is asked of a value on its way to the host. This never
+looks into a declaration, so it needs no hierarchy of a legal shape. -/
+def hasForm (H : Hier) (Δ : Env) (P : Facet) (t : Ty) : Bool :=
+  match t with
+  | .param p => (Δ.bound? p).any fun b => decide (b.Grants P)
+  | t =>
+    match _h : H.asks P t with
+    | .parts ps => ps.attach.all fun q => hasForm H Δ q.1.1 q.1.2
+    | _ => false
+termination_by Capability.cost t
+decreasing_by
+  have s := Capability.asks_cost H P t
+  rw [_h] at s
+  exact Nat.lt_of_le_of_lt (Capability.cost_mem (List.mem_map_of_mem q.2)) s
+
+/-- Decides `Stays`. Of the assignments that change neither the kind nor whether
+the value crosses, each gives up what the source type says beyond the kind, or
+goes up unchanged, inside a layer that stays or is new. -/
+def stays (H : Hier) (Δ : Env) (s t : Ty) : Bool :=
+  hasForm H Δ .native s && hasForm H Δ .native t &&
+    match t with
+    | .variant => true
+    | .option t => within s.inside t
+    | t => s.inside == s && within s t
+where
+  within (s : Ty) : Ty → Bool
+    | .builtin b => Δ.hostKind s == .kind b
+    | t => keeps H Δ s t
+
+def enters (H : Hier) (Δ : Env) (s t : Ty) : Bool := keeps H Δ s t || stays H Δ s t
+
+/-- One position past the fixed ones stands for both variadic tails. -/
+def stands (H : Hier) (Δ : Env) (F G : FuncSig) : Bool :=
+  F.async == G.async && F.covers G &&
+    (List.range (max (F.req.length + F.opt.length) (G.req.length + G.opt.length) + 1)).all (fun i =>
+      match G.at i, F.at i with
+      | some p', some p => enters H Δ p' p
+      | _, _ => true) &&
+    enters H Δ F.ret G.ret
+
 def replaces (H : Hier) (Δ : Env) (F G : MethodSig) : Bool :=
   let Γ := G.typeParams ++ Δ
-  satisfies H Γ F.typeParams (G.typeParams.map TypeParam.ty) &&
-    keeps H Γ (F.at G.typeParams).ty G.sig.ty
+  satisfies H Γ F.typeParams (G.typeParams.map TypeParam.ty) && stands H Γ (F.at G.typeParams) G.sig
 
 def fulfils (H : Hier) (Δ : Env) (m r : MemberKind) : Bool :=
   match m, r with
@@ -184,6 +223,18 @@ def shared (H : Hier) (ms : List MethodSig) (n : Nat) : Env :=
       | xs :: rest => xs.filter fun u => rest.all (·.contains u)
     ⟨ownParam i, ⟨(obj ++ common).eraseDups, []⟩⟩
 
+def oneParam (H : Hier) (Δ : Env) (ts : List Ty) : Bool :=
+  hasUpper H Δ (ts.map (·.inside)) || ts.all (hasForm H Δ .native)
+
+def oneResult (H : Hier) (Δ : Env) (ts : List Ty) : Bool :=
+  let us := ts.map (·.inside)
+  let ks := (ts.map Δ.hostKind).filter (· != .any)
+  hasLower H Δ us || (same ks && !ks.contains .nothing && hasLower H Δ (us.filter (!·.onlyKind)))
+
+def oneEntry (H : Hier) (Δ : Env) (fs : List FuncSig) : Bool :=
+  same (fs.map (·.async)) && oneResult H Δ (fs.map (·.ret)) &&
+    (List.range (largest arity fs + 1)).all fun i => oneParam H Δ (fs.filterMap (·.at i))
+
 def methods (H : Hier) (Δ : Env) (ms : List MethodSig) : Bool :=
   match ms with
   | [] => false
@@ -191,7 +242,7 @@ def methods (H : Hier) (Δ : Env) (ms : List MethodSig) : Bool :=
     let n := m.typeParams.length
     rest.all (fun r => r.typeParams.length == n) &&
       let Γ := shared H ms n
-      hasLower H (Γ ++ Δ) (ms.map fun r => (r.at Γ).ty)
+      oneEntry H (Γ ++ Δ) (ms.map (·.at Γ))
 
 def signals : List MemberKind → Bool
   | [] => true

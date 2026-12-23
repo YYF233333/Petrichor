@@ -21,7 +21,8 @@ open Lean Elab Command Term Meta
 
 /-- A choice of the language among the rules that `Meets` leaves open. A rule is a function that says what an input comes to, so
 that both candidates run on the same `example_`, and what they give has to differ. `source` writes an input down as a program. Data
-proves nothing, so a choice brings no contradiction. -/
+proves nothing, so a choice brings no contradiction. `bears` names every rule of the library that would be another one with `other`,
+also one of another section. -/
 structure Choice (Input Out : Type) (Meets : (Input → Out) → Prop) where
   what : String
   reopen : String
@@ -32,6 +33,7 @@ structure Choice (Input Out : Type) (Meets : (Input → Out) → Prop) where
   source : Input → String
   example_ : Input
   apart : taken example_ ≠ other example_
+  bears : List Name := []
 
 /-! ## Registers -/
 
@@ -50,9 +52,14 @@ inductive Reason where
   | choice (choices : Array Name)
   /-- A choice whose two candidates stand in words only: a person vouches that they differ. -/
   | worded (other program : String)
+  /-- What the language has by name: a type that the scope in docs/spec/README.md lists, or, for `none`, a mere spelling. Nobody vouches
+  for a consequence here. -/
+  | given (scope : Option String)
   /-- What a principle says at this place, in words only. -/
   | principle (number why : String)
   | supposed (premises : Array Name)
+  /-- Refused though what it would mean is settled, until real code asks for it (principles 4.22 and 6.3). -/
+  | pending (what : String)
   | unreasoned (why : String)
   | contradicts (why : String)
   /-- Gives something a name, and claims nothing. -/
@@ -62,6 +69,8 @@ inductive Reason where
 structure Claim where
   start : String
   reason : Reason
+  /-- Answers of the engine that show that GDScript does otherwise. Principle 4.231 asks for the reason of every such claim. -/
+  differs : Array Name := #[]
   deriving Inhabited
 
 structure Clause where
@@ -76,6 +85,19 @@ structure Met where
   example_ : Name
   deriving Inhabited
 
+/-- A general rule of Godot in words, for a person to read: what the scripts show for some cases and the claims take to hold for all. -/
+structure Behavior where
+  name : Name
+  law : String
+  shownBy : Array Name
+  /-- The cases that no script asks about. -/
+  left : String
+  /-- What Godot's developers say of it, once somebody has looked. -/
+  upstream : String := ""
+  deriving Inhabited
+
+initialize behaviors : SimplePersistentEnvExtension Behavior (Array Behavior) ←
+  registerSimplePersistentEnvExtension { addEntryFn := Array.push, addImportedFn := fun as => as.foldl (· ++ ·) #[] }
 initialize premises : SimplePersistentEnvExtension Premise (Array Premise) ←
   registerSimplePersistentEnvExtension { addEntryFn := Array.push, addImportedFn := fun as => as.foldl (· ++ ·) #[] }
 initialize clauses : SimplePersistentEnvExtension Clause (Array Clause) ←
@@ -151,40 +173,115 @@ elab doc:(docComment)? "suppose " id:ident "(" g:ident ")" " tried " trials:term
   elabCommand (← `($[$doc]? structure $id ($g : Question → String) : Prop where $(mkIdent `says):ident : $says))
   modifyEnv (premises.addEntry · ⟨(← getCurrNamespace) ++ id.getId, true, #[]⟩)
 
+/-- `behavior Name "a rule of Godot" shown by P… open "what is not asked" upstream "what is said there"`: the rule for which the answers `P`
+stand. It is written for a user of GDScript. -/
+elab "behavior " id:ident law:str &" shown " &"by " ps:ident+ " open " left:str said:(&" upstream " str)? : command => do
+  let known := premises.getState (← getEnv)
+  let mut shown := #[]
+  for p in ps do
+    let n ← liftCoreM (realizeGlobalConstNoOverloadWithInfo p)
+    unless known.any (·.name == n) do throwErrorAt p "{n} is no answer of Godot"
+    shown := shown.push n
+  let upstream := match said with
+    | some s => (s.raw[1].isStrLit?).getD ""
+    | none => ""
+  modifyEnv (behaviors.addEntry · ⟨id.getId, law.getString, shown, left.getString, upstream⟩)
+
 /-! ## What a theorem rests on -/
 
-/-- The premises about the engine in the type of a theorem, and its other hypotheses. -/
-def premisesOf (type : Expr) : MetaM (Array Premise × Array MessageData) :=
+def isEngine (type : Expr) : MetaM Bool := do
+  match ← whnf type with
+  | .forallE _ d b _ => return (← whnfR d).isConstOf ``Question && (← whnfR b).isConstOf ``String
+  | _ => return false
+
+/-- Whether something speaks of the engine, also inside a definition or a field of a structure: it reaches `Question` through what
+the modules of this repository define. -/
+def speaksOfEngine (e : Expr) : MetaM Bool := do
+  let env ← getEnv
+  let own (n : Name) := match env.getModuleIdxFor? n with
+    | some i => let m := env.header.moduleNames[i.toNat]!.getRoot; m == `Basis || m == `Types || m == `SpecAudit
+    | none => true
+  let mut todo := e.getUsedConstants.toList
+  let mut seen : NameSet := {}
+  for _ in [0:100000] do
+    match todo with
+    | [] => return false
+    | n :: rest =>
+      todo := rest
+      if n == ``Question then return true
+      if seen.contains n || !own n then continue
+      seen := seen.insert n
+      match env.find? n with
+      | some (.defnInfo d) => todo := d.type.getUsedConstants.toList ++ d.value.getUsedConstants.toList ++ todo
+      | some (.inductInfo d) => todo := d.type.getUsedConstants.toList ++ d.ctors ++ todo
+      | some (.ctorInfo d) => todo := d.type.getUsedConstants.toList ++ todo
+      | some (.opaqueInfo d) => todo := d.type.getUsedConstants.toList ++ todo
+      | _ => pure ()
+  return true
+
+/-- What a theorem asks for. -/
+structure Asks where
+  /-- Premises that `asked` or `suppose` made, about an engine that the theorem leaves open. -/
+  premises : Array Premise := #[]
+  /-- What else it says of the engine: nobody has asked Godot for that. -/
+  byHand : Array MessageData := #[]
+  others : Array MessageData := #[]
+
+def asksOf (type : Expr) : MetaM Asks :=
   forallTelescope type fun xs _ => do
     let all := premises.getState (← getEnv)
-    let mut mine := #[]
-    let mut others := #[]
+    let mut asks : Asks := {}
+    let mut engines : Array Expr := #[]
     for x in xs do
       let t ← inferType x
-      if ← isProp t then
-        match all.find? (some ·.name == t.getAppFn.constName?) with
-        | some p => mine := mine.push p
-        | none => others := others.push (← addMessageContextFull m!"{t}")
-    return (mine, others)
+      if ← isEngine t then
+        engines := engines.push x
+        continue
+      let shown ← addMessageContextFull m!"{x} : {t}"
+      match all.find? (some ·.name == t.getAppFn.constName?) with
+      | some p =>
+        if t.getAppNumArgs == 1 && engines.contains t.appArg! then asks := { asks with premises := asks.premises.push p }
+        else asks := { asks with byHand := asks.byHand.push shown }
+      | none =>
+        if engines.any (fun g => t.containsFVar g.fvarId!) || (← speaksOfEngine t) then asks := { asks with byHand := asks.byHand.push shown }
+        else if ← isProp t then asks := { asks with others := asks.others.push shown }
+        -- A variable of a type that is not known to have a value.
+        else if (← try synthInstance? (← mkAppM ``Nonempty #[t]) catch _ => pure none).isNone then
+          asks := { asks with others := asks.others.push shown }
+    return asks
 
 /-- Lists the premises in the type of a theorem. -/
 elab "#premises " id:ident : command => liftTermElabM do
   let name ← realizeGlobalConstNoOverloadWithInfo id
-  let (mine, others) ← premisesOf (← getConstInfo name).type
-  let part (which : Bool) := (mine.filter (·.supposed == which)).toList.map (·.name)
-  logInfo m!"{name}\n  answers of the engine: {part false}\n  supposed: {part true}\n  other hypotheses: {others.toList}"
+  let asks ← asksOf (← getConstInfo name).type
+  let part (which : Bool) := (asks.premises.filter (·.supposed == which)).toList.map (·.name)
+  logInfo m!"{name}\n  answers of the engine: {part false}\n  supposed: {part true}\n  of the engine, but not asked: {asks.byHand.toList}\n  other hypotheses: {asks.others.toList}"
 
-/-- That the hypotheses of a theorem hold together for some values of its variables: its type with `∃` for each `∀`, and
-nothing claimed at the end. -/
-def canBeMet (type : Expr) : MetaM Expr :=
-  forallTelescope type fun xs _ => xs.foldrM (init := mkConst ``True) fun x rest => do mkAppM ``Exists #[← mkLambdaFVars #[x] rest]
+/-- The engine of Basis/Model.lean, in which all premises hold together. -/
+def sharedEngine : MetaM Expr := do
+  unless (← getEnv).contains `Basis.answer do
+    throwError "the theorem speaks of the engine, so its example takes the one of Basis/Model.lean: put it in a file that imports that"
+  return Lean.mkConst `Basis.answer
+
+/-- That the hypotheses of a theorem hold together for some values of its variables: its type with `∃` for each `∀`, and nothing
+claimed at the end. For the engine it takes the shared one and no other. -/
+partial def canBeMet : Expr → MetaM Expr
+  | .forallE n d b bi => do
+    if ← isEngine d then canBeMet (b.instantiate1 (← sharedEngine)) else
+      withLocalDecl n bi d fun x => do mkAppM ``Exists #[← mkLambdaFVars #[x] (← canBeMet (b.instantiate1 x))]
+  | .mdata _ e => canBeMet e
+  | _ => return Lean.mkConst ``True
 
 /-- A proof of `canBeMet` from the arguments that the theorem was applied to. -/
 def metBy : List Expr → Expr → MetaM Expr
-  | [], _ => return mkConst ``True.intro
-  | a :: as, .app (.app (.const ``Exists us) sort) body => do
-    return mkApp4 (.const ``Exists.intro us) sort body a (← metBy as (body.beta #[a]))
-  | _, statement => throwError "not an existence: {statement}"
+  | [], _ => return Lean.mkConst ``True.intro
+  | a :: as, statement => do
+    if ← isEngine (← inferType a) then
+      unless ← isDefEq a (← sharedEngine) do throwError "the example is about another engine than the one of Basis/Model.lean: {a}"
+      metBy as statement
+    else match statement with
+      | .app (.app (.const ``Exists us) sort) body => return mkApp4 (.const ``Exists.intro us) sort body a (← metBy as (body.beta #[a]))
+      | _ => throwError "not an existence: {statement}"
 
 /-- The applications of `t` to `n` arguments in `e` that stand under no binder, so that their arguments are values and not
 assumed. -/
@@ -225,6 +322,9 @@ syntax &"choice " ident+ : basis_reason
 syntax &"worded " str str : basis_reason
 syntax &"principle " str str : basis_reason
 syntax &"assumed " ident+ : basis_reason
+syntax &"given " &"scope " str : basis_reason
+syntax &"given " &"spelling" : basis_reason
+syntax &"pending " str : basis_reason
 syntax &"unreasoned " str : basis_reason
 syntax &"contradicts " str : basis_reason
 syntax &"names" : basis_reason
@@ -245,25 +345,38 @@ def names (ids : Array (TSyntax `ident)) (kind : String) (ok : ConstantInfo → 
     unless ← ok (← getConstInfo n) do throwErrorAt id "{n} is no {kind}"
     return n
 
+/-- A theorem or a choice that a claim names says nothing of the engine that Godot was not asked for. -/
+def onlyAsked (c : ConstantInfo) : CommandElabM Unit := do
+  let asks ← liftTermElabM (asksOf c.type)
+  unless asks.byHand.isEmpty do throwError "{c.name} assumes something of the engine that no `asked` or `suppose` gives: {asks.byHand.toList}"
+
 def isPremise (supposed : Bool) (c : ConstantInfo) : CommandElabM Bool := do
   return (premises.getState (← getEnv)).any fun p => p.name == c.name && p.supposed == supposed
 
 def readReason : TSyntax `basis_reason → CommandElabM Reason
   | `(basis_reason| fact $ids*) => return .fact (← names ids "answer of the engine" (isPremise false))
   | `(basis_reason| follows $ids* $[from $ns*]?) => do
-    let theorems ← names ids "theorem" fun c => return c matches .thmInfo _
+    let theorems ← names ids "theorem" fun c => do onlyAsked c; return c matches .thmInfo _
     return .follows theorems (← (ns.getD #[]).mapM holdNumber)
-  | `(basis_reason| choice $ids*) => return .choice (← names ids "choice" fun c =>
+  | `(basis_reason| choice $ids*) => return .choice (← names ids "choice" fun c => do
+      onlyAsked c
       liftTermElabM (forallTelescopeReducing c.type fun _ t => return t.getAppFn.isConstOf ``Choice))
   | `(basis_reason| worded $o $p) => return .worded o.getString p.getString
   | `(basis_reason| principle $n $w) => return .principle (← holdNumber n) w.getString
   | `(basis_reason| assumed $ids*) => return .supposed (← names ids "supposed premise" (isPremise true))
+  | `(basis_reason| given spelling) => return .given none
+  | `(basis_reason| given scope $w) => do
+    let text ← IO.FS.readFile (".." / "docs" / "spec" / "README.md")
+    let some scope := (text.splitOn "\n").find? (·.startsWith "在 GDScript 已有的类型之外") | throwError "docs/spec/README.md does not list the types of the scope"
+    unless (scope.splitOn w.getString).length > 1 do throwErrorAt w "the scope in docs/spec/README.md does not list {w.getString}"
+    return .given (some w.getString)
+  | `(basis_reason| pending $w) => return .pending w.getString
   | `(basis_reason| unreasoned $w) => return .unreasoned w.getString
   | `(basis_reason| contradicts $w) => return .contradicts w.getString
   | `(basis_reason| names) => return .names
   | _ => throwUnsupportedSyntax
 
-syntax basisClaim := ppLine "| " str " : " basis_reason
+syntax basisClaim := ppLine "| " str " : " basis_reason (" unlike " ident+)?
 
 /-- `clause "2.6.1a" "fingerprint" | "start" : reason …`: the claims of a clause in the order of its text. A claim goes
 from its `start` to that of the next one, so nothing of the text is left out (tools/claims.py). The fingerprint is
@@ -273,7 +386,9 @@ syntax (name := clauseCommand) "clause " str str basisClaim* : command
 elab_rules : command
   | `(command| clause $address:str $print:str $claims:basisClaim*) => do
     let read ← claims.mapM fun
-      | `(basisClaim| | $start:str : $reason) => return { start := start.getString, reason := ← readReason reason : Claim }
+      | `(basisClaim| | $start:str : $reason $[unlike $ids*]?) => do
+        let other ← names (ids.getD #[]) "answer of the engine" (isPremise false)
+        return { start := start.getString, reason := ← readReason reason, differs := other : Claim }
       | _ => throwUnsupportedSyntax
     if (clauses.getState (← getEnv)).any (·.address == address.getString) then
       throwErrorAt address "{address.getString} has its reasons already"

@@ -28,7 +28,7 @@ class InitsWell:
 	static func _static_init() -> void: pass
 
 
-#> 2.2.2b 2.6.3.3b: an object is not initialized again
+#> 2.2.2b 2.6.3.3b: an object is initialized again only by the `_init` above, whose parameters are known
 func again(i: InitsWell) -> void:
 	i._init(1)  #! init_call at `_init`
 	var f := i._init  #! init_call at `_init`
@@ -38,7 +38,13 @@ class Below extends InitsWell:
 		super(1)
 
 	func later() -> void:
-		super._init(1)  #! init_call at `super._init(1)`
+		super._init(1)
+		super._init()  #! arg_count at `()`
+		self._init()  #! init_call at `_init`
+		_init()  #! init_call at `_init`
+
+	static func without() -> void:
+		super._init(1)  #! no_self at `super._init`
 
 
 #> 2.2.2a: `new` is taken

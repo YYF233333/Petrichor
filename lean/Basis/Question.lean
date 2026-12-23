@@ -81,6 +81,32 @@ def Lit.codes : List Lit → List String
   | l :: ls => l.code :: Lit.codes ls
 end
 
+/-! ## Types in place of each other -/
+
+/-- What is tried of the types that GDScript has: the engine's own, two enums, three typed containers and two classes. -/
+inductive Tried where
+  | own (b : Builtin) | variant | enum (second : Bool) | array (b : Builtin) | dict | node | node2D
+  deriving DecidableEq
+
+def Tried.code : Tried → String
+  | .own b => gd b | .variant => "Variant" | .enum b => if b then "F" else "E" | .array b => "Array[" ++ gd b ++ "]"
+  | .dict => "Dictionary[int, int]" | .node => "Node" | .node2D => "Node2D"
+
+def samples : List Tried :=
+  builtins.map .own ++ [.variant, .enum false, .enum true, .array .int, .array .float, .dict, .node, .node2D]
+
+def triedPairs : List (Tried × Tried) := samples.flatMap fun s => samples.map (s, ·)
+
+/-- Where Godot sees the same value under both, and every `s` is a `t`. -/
+def Tried.same : Tried → Tried → Bool
+  | _, .variant | .enum _, .own .int | .array _, .own .bareArray | .dict, .own .bareDict | .node2D, .node => true
+  | s, t => s = t
+
+/-- Where only a look at the value says whether it is a `t`. -/
+def Tried.unproved : Tried → Tried → Bool
+  | .own .int, .enum _ | .own .bareArray, .array _ | .own .bareDict, .dict => true
+  | _, _ => false
+
 /-! ## Questions -/
 
 inductive Compare where
@@ -95,6 +121,8 @@ inductive Question where
   | script (id : Nat) (code : String)
   /-- Does GDScript take an `s` where a `t` is declared? -/
   | takes (s t : Builtin)
+  /-- May one write `t(a)` for an `a: s`? -/
+  | makes (s t : Builtin)
   /-- Are the values `a` and `b` of type `s` different, and the same as a `t`? -/
   | loses (s t : Builtin) (a b : Lit)
   /-- Does the array `a` of type `s` keep its length when the `t` that it became gets one item more? -/
@@ -103,6 +131,8 @@ inductive Question where
   | tries (s t : Builtin)
   /-- Does GDScript take the comparison of an `s` with a `t`? -/
   | compares (c : Compare) (s t : Builtin)
+  /-- May a method below have `x: t` for `x: s` above, and `-> s` for `-> t`? Asked apart, Godot takes both or none for each pair. -/
+  | stands (s t : Tried)
   /-- Is the text of the literal the text that was written down? -/
   | writes (s : String)
   deriving Inhabited
@@ -134,7 +164,11 @@ def trial (s t : Builtin) : String :=
     "\treturn \"%d lost\" % lost if texts.size() == 1365 else \"only %d texts\" % texts.size()\n"
 
 def Question.code : Question → String
+  | .stands s t =>
+    "enum E { A, B }\nenum F { A, B }\nclass C:\n\tfunc m(x: " ++ s.code ++ "): pass\n\tfunc n() -> " ++ t.code ++ ":\n\t\tvar r: " ++ t.code ++
+      "\n\t\treturn r\nclass D extends C:\n\tfunc m(x: " ++ t.code ++ "): pass\n\tfunc n() -> " ++ s.code ++ ":\n\t\tvar r: " ++ s.code ++ "\n\t\treturn r\n"
   | .script _ code => code
+  | .makes s t => "static func g(a: " ++ gd s ++ "): return " ++ gd t ++ "(a)\n"
   | .takes s t => "static func g(a: " ++ gd s ++ "):\n\tvar b: " ++ gd t ++ " = a\n\treturn b\n"
   | .loses s t a b =>
     "static func f():\n\tvar x: " ++ gd s ++ " = " ++ a.code ++ "\n\tvar y: " ++ gd s ++ " = " ++ b.code ++

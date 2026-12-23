@@ -150,6 +150,35 @@ theorem HasLower.with {ts : List Ty} : HasLower H Δ ts → HasLower (H.with f) 
   | .func a h r p => .func a h r.with fun i => (p i).with
 end
 
+theorem Conv.with {o : Origin} {s t : Ty} {k : ConvKind} (h : Conv H Δ o s t k) : Conv (H.with f) Δ o s t k := by
+  have not {s t : Ty} (n : ¬ Keeps H Δ s t) : ¬ Keeps (H.with f) Δ s t := fun k => n (k.with (H := H.with f) (f := H.member?))
+  have host {o : Origin} {t : Ty} (h : ToHost H Δ o t) : ToHost (H.with f) Δ o t := by
+    cases h with
+    | native h => exact .native h.with
+    | signal e h => exact .signal e fun p m => (h p m).with
+    | nullable e h => exact .nullable e fun p m => (h p m).with
+  induction h with
+  | same n => exact .same n
+  | upcast v n k => exact .upcast v n k.with
+  | widen w => exact .widen (by cases w <;> constructor <;> assumption)
+  | option a b p l r n _ ih => exact .option a b p l (fun v w => (r v w).imp_left (·.with)) (not n) ih
+  | result n _ _ i j => exact .result (not n) i j
+  | settled n _ i => exact .settled (not n) i
+  | toVariant n h => exact .toVariant n (host h)
+  | toArray h => exact .toArray h.with
+  | toDict h => exact .toDict h.with
+  | toCallable h => exact .toCallable h.with
+  | toSignal h => exact .toSignal (host h)
+
+theorem Enters.with {s t : Ty} (h : Enters H Δ s t) : Enters (H.with f) Δ s t :=
+  h.imp (·.with) fun ⟨⟨k, c⟩, a, b, e⟩ => ⟨⟨k, c.with⟩, a.with, b.with, e⟩
+
+theorem Stands.with {F G : FuncSig} (h : Stands H Δ F G) : Stands (H.with f) Δ F G :=
+  ⟨h.1, h.2.1, fun i p' p a b => (h.2.2.1 i p' p a b).with, h.2.2.2.with⟩
+
+theorem OneEntry.with {fs : List FuncSig} (h : OneEntry H Δ fs) : OneEntry (H.with f) Δ fs :=
+  ⟨h.1, h.2.1.imp (·.with) fun ⟨k, l⟩ => ⟨k, l.with⟩, fun i => (h.2.2 i).imp (·.with) fun h t m => (h t m).with⟩
+
 theorem Fulfils.with {m r : MemberKind} (h : Fulfils H Δ m r) : Fulfils (H.with f) Δ m r := by
   unfold Fulfils at h ⊢
   split at h

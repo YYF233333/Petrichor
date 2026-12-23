@@ -315,7 +315,7 @@ theorem sub_iff {H : Hier} (wf : Shaped H) (Δ : Env) (s t : Ty) :
     rw [sub.eq_5 _ _ _ _ ns nc ni, beq_iff_eq]
     exact ⟨fun e => e ▸ Sub.refl _, fun h => h.eq_of_other ns nc ni⟩
 
-private theorem FuncSig.covers_iff (F G : FuncSig) :
+theorem FuncSig.covers_iff (F G : FuncSig) :
     F.covers G = true ↔ ∀ n, G.Accepts n → F.Accepts n := by
   simp only [covers, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none]
   constructor

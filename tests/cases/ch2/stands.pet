@@ -1,0 +1,181 @@
+# §2.6.3: which method runs through a type above, and what it is given.
+
+enum Mode { LOW, HIGH }
+
+interface Puts:
+	func put(x: int) -> Variant
+
+class Store implements Puts:
+	pub func put(x: int) -> Variant: return x
+	func pick(m: Mode) -> int: return 0
+	func add(xs: Array[int]) -> Array: return []
+	func maybe(n: int) -> int?: return n
+	async func later() -> Variant: return 0
+
+class Loose extends Store:
+	var last: int = 0:
+		set = keep
+
+	pub func put(x: Variant) -> int:
+		print(x is int, " ", x)
+		return 7
+
+	func pick(m: int) -> Mode:
+		print(m + 1)
+		return Mode.HIGH
+
+	func add(xs: Array) -> Array[int]:
+		xs.append(3)
+		return [9]
+
+	func maybe(n: int?) -> int:
+		return n.unwrap_or(0)
+
+	async func later() -> int:
+		return 5
+
+	func keep(v: Variant) -> void:
+		print(v is int, " ", v)
+
+
+#> 2.6.3.2d: a Variant, a number or a bare array stands for what is given, and the caller gets what the type above says
+#> call through_above()
+#>   true 3
+#>   7
+#>   2
+#>   1
+#>   [1, 2, 3]
+#>   [9]
+#>   Some(4)
+@reflect func through_above() -> void:
+	var s: Store = Loose.new()
+	print(s.put(3))
+	print(s.pick(Mode.HIGH))
+	var xs: Array[int] = [1, 2]
+	var got := s.add(xs)
+	print(xs)
+	print(got)
+	print(s.maybe(4))
+
+
+#> 2.6.3.2d: the same through an interface, and by the setter of a property
+#> call through_others()
+#>   true 3
+#>   7
+#>   true 6
+@reflect func through_others() -> void:
+	var p: Puts = Loose.new()
+	print(p.put(3))
+	var l := Loose.new()
+	l.last = 6
+
+
+#> 2.6.3.2d: a task has the result that the type above says, once it ends
+#> call waited()
+#>   5
+@reflect func waited() -> void:
+	waits()
+
+async func waits() -> void:
+	var s: Store = Loose.new()
+	var t: Task[Variant] = s.later()
+	print(await t)
+
+
+class Kind:
+	var made: String = make()
+	static func make() -> String: return "Kind"
+	static func by_class() -> String: return make()
+	func by_self() -> String: return self.make()
+	func by_name() -> String: return make()
+	func in_closure() -> String:
+		var f := func() -> String: return make()
+		return f.call()
+	func as_value() -> String:
+		var f := make
+		return f.call()
+
+class Lower extends Kind:
+	static func make() -> String: return "Lower"
+	static func above() -> String: return super.make()
+	func both() -> String: return super.make() + make()
+
+class Lowest extends Lower:
+	static func make() -> String: return "Lowest of " + super()
+
+
+#> 2.6.3.2e: behind a class, and by a bare name in a static function, that class says which one runs
+#> call by_class()
+#>   Kind
+#>   Lower
+#>   Lowest of Lower
+#>   Kind
+@reflect func by_class() -> void:
+	print(Kind.make())
+	print(Lower.make())
+	print(Lowest.make())
+	print(Lowest.by_class())
+
+
+#> 2.6.3.2e: behind a value, and by a bare name in an object, the class of the object says it
+#> call by_object()
+#>   Lower
+#>   Lower
+#>   Lower
+#>   Lower
+#>   Lower
+#>   Lower
+#>   Lower
+#>   Kind
+@reflect func by_object() -> void:
+	var k: Kind = Lower.new()
+	print(k.make())
+	print(k.by_self())
+	print(k.by_name())
+	print(k.in_closure())
+	print(k.as_value())
+	print(k.made)
+	var f := k.make
+	print(f.call())
+	print(Kind.new().by_name())
+
+
+#> 2.6.3.3a 2.6.3.3b: `super` goes to the class above the one that it is written in, also in a static function
+#> call above()
+#>   Kind
+#>   Kind
+#>   KindLowest of Lower
+@reflect func above() -> void:
+	print(Lower.above())
+	print(Lowest.above())
+	print(Lowest.new().both())
+
+
+class Counter:
+	var n: int = 0
+	func _init(k: int = 5) -> void: n += k
+
+class Restarted extends Counter:
+	func _init() -> void: super(2)
+	func again() -> int:
+		super._init(10)
+		return n
+	func by_default() -> int:
+		var f := func() -> void: super._init()
+		f.call()
+		return n
+
+class RestartedBelow extends Restarted:
+	func _init() -> void: n = 100
+
+
+#> 2.6.3.3b 2.2.2b: any method of an object may run the `_init` above the class that it is written in
+#> call restarted()
+#>   12
+#>   17
+#>   110
+@reflect func restarted() -> void:
+	var r := Restarted.new()
+	print(r.again())
+	print(r.by_default())
+	print(RestartedBelow.new().again())

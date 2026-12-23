@@ -49,10 +49,15 @@ name = "principles"
 path = "../docs/principles.md"
 text = true
 
+[[input_file]]
+name = "scope"
+path = "../docs/spec/README.md"
+text = true
+
 [[lean_lib]]
 name = "Basis"
 globs = ["Basis", "Basis.*"]
-needs = ["godot_answers", "spec_rules", "principles"]
+needs = ["godot_answers", "spec_rules", "principles", "scope"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 # Counterexamples and examples of docs/spec, checked against the relations.

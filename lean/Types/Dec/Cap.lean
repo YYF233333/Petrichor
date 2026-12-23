@@ -156,6 +156,15 @@ theorem work_parts (q : Query) (ps : List (Facet × Ty)) :
   | nil => rfl
   | cons p ps ih => simp only [List.map_cons, List.sum_cons, costs, ih]; rfl
 
+theorem cost_mem {t : Ty} {ts : List Ty} (m : t ∈ ts) : cost t ≤ costs ts := by
+  induction ts with
+  | nil => cases m
+  | cons u ts ih =>
+    rw [costs]
+    rcases List.mem_cons.mp m with rfl | m
+    · omega
+    · have := ih m; omega
+
 def smaller (t : Ty) : Ask → Prop
   | .parts ps => costs (ps.map Prod.snd) < cost t
   | .fields _ args _ => 8 * costs args < cost t
