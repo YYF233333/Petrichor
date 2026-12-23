@@ -301,19 +301,12 @@ bool equal(const Node &p_a, const Node &p_b, By p_by, Pairs &r_pairs) {
 		auto [a, b, of_a, of_b] = work.back();
 		work.pop_back();
 		// The one with fewer levels is in as many Some as the other (spec
-		// §4.4.2). A Variant has none: its empty value is None.
+		// §4.4.2). A Variant has none, so that its null is not a None beside it
+		// (§3.5.1 point 5).
 		bool done = false;
 		while (!done && depth(a) + depth(b) > 0) {
 			const int x = depth(a), y = depth(b);
-			if (a.dynamic || b.dynamic) {
-				Node &option = x ? a : b;
-				if (!unwrap(option)) {
-					if (!(x ? b : a).is_empty()) {
-						return false;
-					}
-					done = true;
-				}
-			} else if (x == y) {
+			if (x == y) {
 				const bool some = unwrap(a);
 				if (some != unwrap(b)) {
 					return false;
@@ -329,6 +322,12 @@ bool equal(const Node &p_a, const Node &p_b, By p_by, Pairs &r_pairs) {
 		if ((is_array(a) && is_array(b)) || (is_table(a) && is_table(b))) {
 			if ((a.slot() == b.slot() && p_by == By::KEY) || !r_pairs.insert({ a.slot(), b.slot() }).second) {
 				continue;
+			}
+			// Beside a bare one a typed container shows what the engine has in it.
+			if (!a.type != !b.type) {
+				Node &typed = a.type ? a : b;
+				typed.held = is_table(typed) ? Variant::DICTIONARY : Variant::ARRAY;
+				typed.type = nullptr;
 			}
 			if (is_table(a)) {
 				if (!equal_tables(a, b, p_by, r_pairs, work)) {
