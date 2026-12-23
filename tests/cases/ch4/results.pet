@@ -1,0 +1,241 @@
+#> each case is a program
+
+#> 2.1.2.1 2.1.2.3: a method reads the fields of the value that it is called on, with and without `self`
+#> call shown()
+#>   bag! bag?
+#>   bag 3
+struct Bag:
+	var title: String = "bag"
+	var n: int = 1
+
+	func text(more: String = "!") -> String:
+		return title + more
+
+	func show() -> void:
+		print(self.title, " ", n)
+
+@reflect func shown() -> void:
+	var b := Bag(n = 3)
+	print(b.text(), " ", b.text("?"))
+	b.show()
+
+
+#> 2.1.2.3: `self` in a struct is the whole value: it is compared, printed, handed over and given back
+#> call whole()
+#>   Point(x = 2, name = "p")
+#>   Point(x = 5, name = "p")
+#>   false true true 4
+struct Point:
+	var x: int
+	var name: String = "p"
+
+	func moved(by: int) -> Point:
+		return Point(x = x + by, name = name)
+
+	func same(other: Point) -> bool:
+		return self == other
+
+	func me() -> Point:
+		return self
+
+	func show() -> void:
+		print(self)
+
+	func twice() -> int:
+		return sum(self, self)
+
+	static func sum(a: Point, b: Point) -> int:
+		return a.x + b.x
+
+@reflect func whole() -> void:
+	var p := Point(x = 2)
+	var q := p.moved(3)
+	p.show()
+	q.show()
+	print(p.same(q), " ", p.same(Point(x = 2)), " ", p.me() == p, " ", p.twice())
+
+
+#> 2.1.2.1 2.1.2.3: a field that is a struct keeps its own fields and methods, and a copy is a value of its own
+#> call nested()
+#>   12
+#>   4 9
+struct Inner:
+	var x: int = 4
+
+	func twice() -> int:
+		return x * 2
+
+struct Outer:
+	var inner: Inner = Inner()
+	var tag: String = "t"
+
+	func deep() -> int:
+		return inner.x + self.inner.twice()
+
+@reflect func nested() -> void:
+	var o := Outer()
+	print(o.deep())
+	var other := o
+	other.inner.x = 9
+	print(o.inner.x, " ", other.inner.x)
+
+
+#> 2.1.2.2 4.1.2.1: what is written comes in the order in which it stands, then the defaults in that of the fields
+#> call in_order()
+#>   x
+#>   y
+#>   a
+#>   Three(a = "a", b = "y", c = "x")
+struct Three:
+	var a: String = said("a")
+	var b: String = said("b")
+	var c: String = said("c")
+
+	static func said(t: String) -> String:
+		print(t)
+		return t
+
+@reflect func in_order() -> void:
+	print(Three(c = Three.said("x"), b = Three.said("y")))
+
+
+#> 2.1.4.2 6.4.2: a case with fields takes them by name, and is equal field by field
+#> call cases()
+#>   Shape.ROUND(r = 2.0, name = "a") true
+#>   Shape.DOT false
+enum Shape { DOT, ROUND(r: float, name: String) }
+
+@reflect func cases() -> void:
+	var s := Shape.ROUND(name = "a", r = 2)
+	print(s, " ", s == Shape.ROUND(r = 2.0, name = "a"))
+	print(Shape.DOT, " ", s == Shape.DOT)
+
+
+#> 2.1.4.1b: the name of an enum is a dictionary that nobody can change
+#> call table()
+#>   { "SMALL": 0, "LARGE": 5, "BIG": 5 } 3
+#>   ! ReadOnly at `names.clear()`
+enum Size { SMALL, LARGE = 5, BIG = 5 }
+
+@reflect func table() -> void:
+	var names := Size
+	print(names, " ", names.size())
+	names.clear()
+
+
+#> 2.3.7d 2.3.7h: a type can have another name inside of a function
+#> call second_names()
+#>   Point(x = 3) 5
+#>   4 true
+#>   (1.0, 2.0) (0.0, 0.0)
+struct Point:
+	var x: int = 0
+
+	static func at(n: int) -> Point:
+		return Point(x = n)
+
+enum Kind { A, B = 4 }
+
+@reflect func second_names() -> void:
+	const P = Point
+	const K = Kind
+	const V = Vector2
+	print(P(x = 3), " ", P.at(5).x)
+	print(K.B, " ", K(4) == K.B)
+	print(V(1, 2), " ", V.ZERO)
+
+
+#> 3.6.3.1: an array that a constant has cannot be changed under another name either
+#> call frozen()
+#>   [3, 1]
+#>   ! ReadOnly at `ys.clear()`
+@reflect func frozen() -> void:
+	const XS = [3, 1]
+	var ys := XS
+	print(ys)
+	ys.clear()
+
+
+#> 3.6.3.1: neither can an array inside of it
+#> call frozen_inside()
+#>   ! ReadOnly at `row.clear()`
+@reflect func frozen_inside() -> void:
+	const ROWS = [[1], [2]]
+	for row in ROWS:
+		row.clear()
+
+
+#> 3.6.3.1: nor one in a struct
+#> call frozen_in_struct()
+#>   [1]
+#>   ! ReadOnly at `b.items.clear()`
+struct Bag:
+	var items: Array[int]
+
+@reflect func frozen_in_struct() -> void:
+	const FULL = Bag(items = [1])
+	var b := FULL
+	print(b.items)
+	b.items.clear()
+
+
+#> 3.1.2c 3.1.2d 3.1.2f: `Array(e)` is a new array of a packed one, and the same array of a `Variant` that has one
+#> call arrays()
+#>   [1, 2] []
+#>   []
+#>   ["x"] []
+@reflect func arrays() -> void:
+	var p := PackedInt32Array([1, 2])
+	var a := Array(p)
+	a.clear()
+	print(p, " ", a)
+	var v: Variant = [1]
+	var same := Array(v)
+	same.clear()
+	print(v)
+	var w: Variant = PackedStringArray(["x"])
+	var b := Array(w)
+	b.clear()
+	print(w, " ", b)
+
+
+#> 3.1.2g 6.4.1: a type decodes by its own function
+#> call decoded()
+#>   Ok([0, 1])
+#>   Ok(3)
+enum Way { UP, DOWN }
+
+@reflect func decoded() -> void:
+	var v: Variant = [0, 1]
+	print(Array[Way].try_from(v))
+	print(int.try_from(3))
+
+
+#> 1.4.2d: a function in parentheses is called like one without
+#> call in_parentheses()
+#>   1 8
+@reflect func in_parentheses() -> void:
+	print((abs)(-1), " ", (twice)(4))
+
+static func twice(x: int) -> int:
+	return x * 2
+
+
+#> 4.3.1.1b: what was read before a call that takes it away is still what it was
+#> call kept()
+#>   [1, 2] cleared []
+#>   a b b
+var items: Array = [1, 2]
+var title: String = "a"
+
+@reflect func kept() -> void:
+	print(items, " ", emptied(), " ", items)
+	print(title, " ", renamed("b"), " ", title)
+
+func emptied() -> String:
+	items = []
+	return "cleared"
+
+func renamed(to: String) -> String:
+	title = to
+	return to

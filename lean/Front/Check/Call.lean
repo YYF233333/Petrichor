@@ -219,7 +219,7 @@ where
   ofType (t : Front.Named) (x : NameId) : Judge St Callee := do
     if x = Front.Word.try_from then
       let u ← Written.put c.site.piece base t []
-      cap_2_7_2_1 c.Δ ⟨c.site.piece, .name base⟩ u .toVariant
+      cap_2_7_2_1 c.Δ ⟨c.site.piece, (on.elim (.name base) .node)⟩ u .toVariant
       ofEntries c n (.name base) [.plain [.variant] _ (Builtin.of1 (Library.value_decode · u) (.arg 0))] none args.length
     else ofEntries c n (.name base) (Builtin.statics t x {}) none args.length
   /-- With one argument the language encodes it (§3.1.2). The others are the engine's own. -/
@@ -275,7 +275,7 @@ def receivers (c : Cx) (n : UInt32) (on : Option Any) : (ts : List Ty) → W (Op
   | [] => return some .nil
   | [t] => do
     let some on := on | return none
-    return (← Read.asIs c n t on).2.checked t |>.map (.cons · .nil)
+    return (← Read.asIs c.N (c.loc n) t on).2.checked t |>.map (.cons · .nil)
   | _ => return none
 
 /-- The fields `ds` of the types `ts`: what the arguments give, in the order of the

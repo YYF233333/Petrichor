@@ -195,7 +195,7 @@ def item (c : Cx) (n on index : UInt32) (last : Bool) : Step :=
     fun t e xs _ => do
       if last || isWhole false t then return none
       let [some on, some i] := xs | return none
-      let ⟨_, on⟩ ← Read.asIs c n e.1.of on
+      let ⟨_, on⟩ ← Read.asIs c.N (c.loc n) e.1.of on
       match on.checked e.1.of, i.2.checked e.1.key with
       | some on, some i => some <$> (e.2 ▸ e.1.read).run c.N (c.loc n) (.cons on (.cons i .nil))
       | _, _ => return none
@@ -375,7 +375,7 @@ def read (s : St) (g : Seg) (on : Option Any) : W (Option Any × Option Any) := 
   match (elementOf c g).run v s with
   | (.ok (some e), _) =>
     let (some on, some k) := (on, ← keyOf c v s g e) | return (none, none)
-    let ⟨_, on⟩ ← Read.asIs c g.node e.of on
+    let ⟨_, on⟩ ← Read.asIs c.N (c.loc g.node) e.of on
     let some on := on.checked e.of | return (none, none)
     let loc := c.loc g.node
     let some l := (if locks then e.lock else none)
@@ -534,7 +534,7 @@ def write (c : Cx) (view : DeclView) (s : St) (shown : List (Path × Any)) : Lis
       return none
     | .inside e f =>
       let some on := on | lost g.node none
-      let ⟨_, x⟩ ← Read.asIs c g.node e.of on
+      let ⟨_, x⟩ ← Read.asIs c.N (c.loc g.node) e.of on
       let (some x, some v) := (x.checked e.of, a.2.checked e.type.ty) | lost g.node none
       -- What `fill` has read is written where it was found.
       let found := do return ((← e.lock).write, ← (← (s.slot g.node).early).2.checked e.key)

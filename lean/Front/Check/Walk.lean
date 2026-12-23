@@ -89,6 +89,12 @@ def nullIn (first : Expr) : List (SyntaxKinds.BinaryOp × Expr) → Option (Synt
     | _, _ => none
   | _ => none
 
+/-- The name that is all there is in these parentheses. -/
+def nameIn : Expr → Option (UInt32 × Types.NameId)
+  | .paren _ e => nameIn e
+  | .name l x => some (l.id, x)
+  | _ => none
+
 mutual
 
 /-- Whether only one jump leads to where `e` holds, or to where it does not, and the code ends with
@@ -257,7 +263,14 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
             ≫ call c k ⟨m.id, true, none, true⟩ as (args c k.id 0 as) ≫ links c ⟨k.id, false, none, false⟩ ls
         | .call l as :: ls => args c l.id 0 as ≫ c.unwritten "classes" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
         | ls => .refused b.id (.refuse .superValue (c.at_ b.id)) ≫ links c ⟨b.id, false, none, false⟩ ls
-      | base => expr c base ≫ c.value base.id ≫ links c ⟨base.id, false, none, false⟩ ls)
+      | base => match ls, nameIn base with
+        -- What stands in parentheses is called like the name in it (§1.4.2).
+        | .call .. :: _, some (n, x) =>
+          let g : Place.Seg := { node := n, own := true }
+          Read.name c n x true ≫ read c g ls ≫ c.see n ≫ links c ⟨n, true, none, false⟩ ls none (some g)
+        | .call .. :: _, none => expr c base ≫ (if base matches .paren .. then c.unwritten "calls" base.id else .stay) ≫ c.value base.id
+          ≫ links c ⟨base.id, false, none, false⟩ ls
+        | _, _ => expr c base ≫ c.value base.id ≫ links c ⟨base.id, false, none, false⟩ ls)
     ≫ .same l.id ((ls.getLast?.map Link.id).getD base.id)
   | .binary l first rest => match rest with
     | (.and, _) :: _ => test fun to => connect c true to first.id (oneWay first true) (fun to => expr c first (some to)) rest
