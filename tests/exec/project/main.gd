@@ -88,6 +88,7 @@ func _initialize() -> void:
 	wrong_base()
 	rebind()
 	floats()
+	maker()
 
 
 func ended(entry_and_exit: String) -> bool:
@@ -505,6 +506,37 @@ func floats() -> void:
 	root.add_child(clock)
 
 
+# Objects that a script makes, and a script attached to one that is there
+# (spec §5.1.2; tests/exec/e/maker.e): both have their members set, once.
+func maker() -> void:
+	var first := Node.new()
+	first.set_script(lowered("exec/k/maker"))
+	check(first.get("n") == 5, "attaching a script runs its class.attach")
+	var second: Node = first.call("another", 8)
+	check(second != null and second != first and second.get_script() == first.get_script() and second.get("n") == 8 and first.get("n") == 5, "C.new() in a script makes another object of the class: %s" % second)
+	var third: Node = second.call("another", 9)
+	check(third.get("n") == 9 and second.get("n") == 8, "and that one can make a third")
+	third.free()
+	second.free()
+	first.free()
+
+
+# An awaited signal that carries a float. A slider tells its value only in the
+# tree (scene/gui/range.cpp:134-142; 6b1d992).
+func awaited_float() -> void:
+	var node := Node.new()
+	node.set_script(lowered("exec/k/maker"))
+	var bar := HSlider.new()
+	bar.step = 0
+	root.add_child(bar)
+	node.call("start_listen", bar)
+	check(node.get("heard") == 0.0, "listen sleeps until the slider moves")
+	bar.value = 0.1
+	check(node.get("heard") == 0.1, "and gets the float that value_changed carries: %s" % node.get("heard"))
+	node.free()
+	bar.free()
+
+
 # Connected before the counters' waits, so called before them in each emission.
 func on_frame() -> void:
 	frames += 1
@@ -524,6 +556,7 @@ func _process(_delta: float) -> bool:
 	if frames == 0:
 		start_waits()
 		engine_call()
+		awaited_float()
 		deep_ready()
 		check(named.get("new") == 2, "s06's _ready sets new to create(), 2: %s" % named.get("new"))
 		named.free()
