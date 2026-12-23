@@ -2,7 +2,7 @@ type Object = class
 type MainLoop = class extends Object
 type Node = class extends Object
 type SceneTree = class extends MainLoop
-type script.Engine = class extends Node bound
+type script.EngineCalls = class extends Node bound
 type Task[R] = class
 storage rt.object_alive(Object): bool ro shared
 storage rt.task_plan(Task): Reason ro shared
@@ -11,54 +11,54 @@ request engine.call.Node.get_tree(Node) borrow [0] yields pre @rt.object_alive(#
 request engine.call.Node.is_inside_tree(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(bool) }
 request engine.call.Node.queue_free(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }
 request engine.call.SceneTree.get_frame(SceneTree) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(int) }
-contract script.Engine.class.new(Ctx, script.Engine) -> () ctx sync final { ok fault }
-contract script.Engine.frame(Ctx, script.Engine) -> (int) delta 1 { ok fault stop }
-contract script.Engine.ready_now(Ctx, script.Engine) -> (bool) delta 1 { ok fault stop }
-block script.Engine.frame ok1 uses [ctx_0, self_1]
-block script.Engine.frame halt2 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Engine.frame ok3 uses [ctx_0, self_1]
-block script.Engine.frame halt4 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Engine.frame halt5 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Engine.frame go6 uses [ctx_0, self_1, z_7]
-block script.Engine.frame chk7 uses [ctx_0, self_1, z_7] facts [isRun(ctx_0)]
-block script.Engine.frame go8 uses [ctx_0, self_1, z_7]
-block script.Engine.frame chk9 uses [ctx_0, self_1, z_7] facts [isRun(ctx_0)]
-block script.Engine.frame bad10 uses [ctx_0, self_1, z_4]
-block script.Engine.frame ok12 uses [ctx_0, self_1, z_4] facts [@rt.object_alive(z_4)]
-block script.Engine.frame go13 uses [ctx_0, self_1, z_4]
-block script.Engine.frame chk14 uses [ctx_0, self_1, z_4] facts [isRun(ctx_0)]
-block script.Engine.frame bad16 uses [ctx_0, self_1, t_2]
-block script.Engine.frame ok18 uses [ctx_0, self_1, t_2] facts [@rt.object_alive(t_2)]
-block script.Engine.ready_now out1 uses [ctx_0, self_1]
-block script.Engine.ready_now next_2 uses [ctx_0, self_1]
-block script.Engine.ready_now ok4 uses [ctx_0, self_1]
-block script.Engine.ready_now halt5 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Engine.ready_now false6 uses [ctx_0, self_1]
-block script.Engine.ready_now true7 uses [ctx_0, self_1]
-block script.Engine.ready_now ok8 uses [ctx_0, self_1]
-block script.Engine.ready_now halt9 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Engine.ready_now halt10 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Engine.ready_now go11 uses [ctx_0, self_1]
-block script.Engine.ready_now chk12 uses [ctx_0, self_1] facts [isRun(ctx_0)]
-block script.Engine.ready_now go13 uses [ctx_0, self_1]
-block script.Engine.ready_now chk14 uses [ctx_0, self_1] facts [isRun(ctx_0)]
-block script.Engine.ready_now bad15 uses [ctx_0, self_1, t_6]
-block script.Engine.ready_now ok17 uses [ctx_0, self_1, t_6] facts [@rt.object_alive(t_6)]
-block script.Engine.ready_now go18 uses [ctx_0, self_1, z_4]
-block script.Engine.ready_now chk19 uses [ctx_0, self_1, z_4] facts [isRun(ctx_0)]
-block script.Engine.ready_now bad20 uses [ctx_0, self_1, t_2]
-block script.Engine.ready_now ok22 uses [ctx_0, self_1, t_2] facts [@rt.object_alive(t_2)]
-block script.Engine.ready_now halt23 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Engine.ready_now go24 uses [ctx_0, self_1]
-block script.Engine.ready_now chk25 uses [ctx_0, self_1] facts [isRun(ctx_0)]
+contract script.EngineCalls.class.new(Ctx, script.EngineCalls) -> () ctx sync final { ok fault }
+contract script.EngineCalls.frame(Ctx, script.EngineCalls) -> (int) delta 1 { ok fault stop }
+contract script.EngineCalls.ready_now(Ctx, script.EngineCalls) -> (bool) delta 1 { ok fault stop }
+block script.EngineCalls.frame ok1 uses [ctx_0, self_1]
+block script.EngineCalls.frame halt2 uses [ctx_0] facts [isRun(ctx_0)]
+block script.EngineCalls.frame ok3 uses [ctx_0, self_1]
+block script.EngineCalls.frame halt4 uses [ctx_0] facts [isRun(ctx_0)]
+block script.EngineCalls.frame halt5 uses [ctx_0] facts [isRun(ctx_0)]
+block script.EngineCalls.frame go6 uses [ctx_0, self_1, z_7]
+block script.EngineCalls.frame chk7 uses [ctx_0, self_1, z_7] facts [isRun(ctx_0)]
+block script.EngineCalls.frame go8 uses [ctx_0, self_1, z_7]
+block script.EngineCalls.frame chk9 uses [ctx_0, self_1, z_7] facts [isRun(ctx_0)]
+block script.EngineCalls.frame bad10 uses [ctx_0, self_1, z_4]
+block script.EngineCalls.frame ok12 uses [ctx_0, self_1, z_4] facts [@rt.object_alive(z_4)]
+block script.EngineCalls.frame go13 uses [ctx_0, self_1, z_4]
+block script.EngineCalls.frame chk14 uses [ctx_0, self_1, z_4] facts [isRun(ctx_0)]
+block script.EngineCalls.frame bad16 uses [ctx_0, self_1, t_2]
+block script.EngineCalls.frame ok18 uses [ctx_0, self_1, t_2] facts [@rt.object_alive(t_2)]
+block script.EngineCalls.ready_now out1 uses [ctx_0, self_1]
+block script.EngineCalls.ready_now next_2 uses [ctx_0, self_1]
+block script.EngineCalls.ready_now ok4 uses [ctx_0, self_1]
+block script.EngineCalls.ready_now halt5 uses [ctx_0] facts [isRun(ctx_0)]
+block script.EngineCalls.ready_now false6 uses [ctx_0, self_1]
+block script.EngineCalls.ready_now true7 uses [ctx_0, self_1]
+block script.EngineCalls.ready_now ok8 uses [ctx_0, self_1]
+block script.EngineCalls.ready_now halt9 uses [ctx_0] facts [isRun(ctx_0)]
+block script.EngineCalls.ready_now halt10 uses [ctx_0] facts [isRun(ctx_0)]
+block script.EngineCalls.ready_now go11 uses [ctx_0, self_1]
+block script.EngineCalls.ready_now chk12 uses [ctx_0, self_1] facts [isRun(ctx_0)]
+block script.EngineCalls.ready_now go13 uses [ctx_0, self_1]
+block script.EngineCalls.ready_now chk14 uses [ctx_0, self_1] facts [isRun(ctx_0)]
+block script.EngineCalls.ready_now bad15 uses [ctx_0, self_1, t_6]
+block script.EngineCalls.ready_now ok17 uses [ctx_0, self_1, t_6] facts [@rt.object_alive(t_6)]
+block script.EngineCalls.ready_now go18 uses [ctx_0, self_1, z_4]
+block script.EngineCalls.ready_now chk19 uses [ctx_0, self_1, z_4] facts [isRun(ctx_0)]
+block script.EngineCalls.ready_now bad20 uses [ctx_0, self_1, t_2]
+block script.EngineCalls.ready_now ok22 uses [ctx_0, self_1, t_2] facts [@rt.object_alive(t_2)]
+block script.EngineCalls.ready_now halt23 uses [ctx_0] facts [isRun(ctx_0)]
+block script.EngineCalls.ready_now go24 uses [ctx_0, self_1]
+block script.EngineCalls.ready_now chk25 uses [ctx_0, self_1] facts [isRun(ctx_0)]
 
-script.Engine.class.new(Ctx, script.Engine) -> () {
-start0(ctx_0: Ctx, self_1: script.Engine):
+script.EngineCalls.class.new(Ctx, script.EngineCalls) -> () {
+start0(ctx_0: Ctx, self_1: script.EngineCalls):
     end ok()
 }
 
-script.Engine.frame(Ctx, script.Engine) -> (int) {
-start0(ctx_0: Ctx, self_1: script.Engine):
+script.EngineCalls.frame(Ctx, script.EngineCalls) -> (int) {
+start0(ctx_0: Ctx, self_1: script.EngineCalls):
     t_2: Node = pure view(self_1)
     ok_32: bool = check @rt.object_alive(t_2)
     case ok_32 {
@@ -137,8 +137,8 @@ ok18():
     }
 }
 
-script.Engine.ready_now(Ctx, script.Engine) -> (bool) {
-start0(ctx_0: Ctx, self_1: script.Engine):
+script.EngineCalls.ready_now(Ctx, script.EngineCalls) -> (bool) {
+start0(ctx_0: Ctx, self_1: script.EngineCalls):
     t_2: Node = pure view(self_1)
     ok_29: bool = check @rt.object_alive(t_2)
     case ok_29 {

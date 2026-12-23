@@ -57,14 +57,14 @@ what the locals were before (§4.3.1). -/
 def Cx.statement (c : Cx) (n : UInt32) (m : Step) : Step where
   run v s :=
     let before := s.flow
-    let start := s.emit (·.start)
+    let start := s.emit (·.starts)
     let s := m.run v start.2
     let flow := s.flow
     let bare := { s with code := {} }
     let names := s.emit (ends v bare before flow start.1)
     names.2.withFlow (flow.revalue names.1)
   keeps h l :=
-    have k := m.keeps h (l.emit (·.start) (·.start))
+    have k := m.keeps h (l.emit (·.starts) (·.starts))
     (k.emit _ _).onFlow (k.now.revalue _ _)
 where
   ends (v : DeclView) (s : St) (before flow : Flow) (outer : Emit.Writer.Outer) : W Flow.Called := do

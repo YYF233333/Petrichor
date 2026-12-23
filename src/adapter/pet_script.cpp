@@ -694,7 +694,8 @@ Variant PetLoader::_load(const String &p_path, const String &p_original_path, bo
 			// script editor shows them, and before the project runs PetBuild does.
 			Ref<PetScript> script;
 			script.instantiate();
-			for (const Built &built : build_scripts(p_path)) {
+			// Lean's checker needs no program here: in the editor a script does not run.
+			for (const Built &built : lean_builds() ? std::vector<Built>() : build_scripts(p_path)) {
 				if (built.errors.empty()) {
 					script->take_artifact(built.artifact.data(), built.artifact.size(), p_original_path);
 				}

@@ -1,4 +1,4 @@
-class_name Engine extends Node
+class_name EngineCalls extends Node
 
 func frame() -> int:
 	return get_tree().get_frame()
