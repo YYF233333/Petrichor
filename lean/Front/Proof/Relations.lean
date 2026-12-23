@@ -114,6 +114,11 @@ theorem widens_go {H H' : Hier} (e : ∀ e, H.isPlainEnum e = H'.isPlainEnum e) 
   | ofName => exact .ofName
   | toPath => exact .toPath
   | ofPath => exact .ofPath
+  | boolInt => exact .boolInt
+  | boolFloat => exact .boolFloat
+  | basis => exact .basis
+  | plane => exact .plane
+  | space => exact .space
 
 theorem conv_go {H H' : Hier} {Δ : Env} {own : DeclId → Bool} {ok : List Item → Prop}
     (split : ∀ a b, ok (a ++ b) → ok a ∧ ok b)

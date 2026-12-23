@@ -10,10 +10,11 @@
 变量初始化、赋值、传参、函数返回及字段填入均按目标类型 `T` 检查单步赋值转换（**不搜索多步隐式转换链**。静态结果为 `void` 的无值完成表达式——如 `-> void` 调用、`await Task[void]`、`await` 零参信号——仅可作独立表达式语句，**严禁作为变量初值、赋值右端、调用实参、容器元素、`return expr` 操作数或参与 `common(G)` 值合并**）：
 
 1. **保值上转**：若 `S ⊑ T`（见 §2.6.2），直接保留原值或原对象句柄，不探活对象。
-2. **数值拓宽与文本互转**：
+2. **拓宽与文本互转**：
    - `int → float`、整数向量/整数矩形到对应浮点向量/浮点矩形（如 `Vector2i → Vector2`、`Rect2i → Rect2`）：按 IEEE 754 最近可表示值（中点取偶）舍入。
    - 无载荷枚举 `E → int`（取底层整数值）或 `E → float`（取整数后按上述规则舍入）；反向从整数到枚举**禁止隐式转换**，必须显式写 `E(n)`。
    - `String ↔ StringName`、`String ↔ NodePath` 可隐式按文本互转；但 **`StringName` 与 `NodePath` 之间禁止直接隐式互转**（不绕经 `String`）。
+   - `bool → int` 与 `bool → float`（`false` 得 `0`，`true` 得 `1`）、`Basis → Transform3D`（原点为零）、`Transform2D → Transform3D`、`Transform3D → Projection`：与 GDScript 相同，不同的值转换后仍然不同。反向均禁止隐式转换。
 3. **可空层对齐（`Option` 包装）**：
    - 设源类型完整外层 `Option` 深度为 $n$，目标类型完整外层 `Option` 深度为 $m$（$m \ge 1$）：必须满足 $n \le m$。保留源值现有的 $n$ 层 `Some`/`None` 标签（若其中某层为 `None` 则保持该层为空，不转换内层），仅当 $n$ 层全存在时对最内载荷递归执行转换，最后在最外侧补包 $m - n$ 层 `Some`。
    - *例*：值为 `None` 的 `int?`（$n=1$）赋给 `int??`（$m=2$）得到 **`Some(None)`**；而字面量 `None` 直接赋给 `int??` 得到最外层 **`None`**。值为 `NIL` 的 `Variant`（$n=0$）赋给 `Variant?`（$m=1$）得到 **`Some(NIL)`**；`int??`（$n=2$）**不能**隐式赋给 `Variant?`（$m=1$），不得通过先把内层 `int?` 压进 `Variant` 来消层。

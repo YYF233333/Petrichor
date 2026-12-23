@@ -14,7 +14,12 @@ def widens (H : Hier) : Ty → Ty → Bool
   | .builtin .string, .builtin .stringName
   | .builtin .stringName, .builtin .string
   | .builtin .string, .builtin .nodePath
-  | .builtin .nodePath, .builtin .string => true
+  | .builtin .nodePath, .builtin .string
+  | .builtin .bool, .builtin .int
+  | .builtin .bool, .builtin .float
+  | .builtin .basis, .builtin .transform3D
+  | .builtin .transform2D, .builtin .transform3D
+  | .builtin .transform3D, .builtin .projection => true
   | .enum_ e _, .builtin .int | .enum_ e _, .builtin .float => H.isPlainEnum e
   | _, _ => false
 
