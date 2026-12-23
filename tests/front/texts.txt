@@ -201,7 +201,11 @@ Only variables and functions can be static.
 
     async get: return 1
     ^^^^^
-"get" and "set" cannot be async. Move the part that waits into a function of its own.
+"get" cannot be async, because its value is needed at once.
+
+    async set(x): pass
+    ^^^^^
+"set" cannot be async. Move the part that waits into an async function, and start it with ".detach()".
 
     pub var damage: int
     ^^^
@@ -369,9 +373,9 @@ Several constraints have a different "title", so it is not clear which is meant.
 
 ## not_pub
 
-    door.speed = 2
+    door.speed = 2    # in another file
          ^^^^^
-"speed" is not pub, so only the class that declares it can use it.
+"speed" is not pub, so only its own file and classes that extend "Door" can use it.
 
 ## no_self
 
@@ -455,7 +459,7 @@ There is no file "no_door.pet".
 
     var b: Kind.WOOD
                 ^^^^
-This is a value, not a type.
+"WOOD" is an enum value, not a type.
 
 ## type_args
 
@@ -681,7 +685,7 @@ A function cannot be both @abstract and static.
 
     @reflect async func q() -> void: pass
                         ^
-A function with @reflect cannot be async. Move the part that waits into a function of its own.
+A function with @reflect cannot be async. Move the part that waits into an async function, and start it with ".detach()".
 
     async func _init() -> void: pass
                ^^^^^
@@ -697,7 +701,7 @@ A function with @reflect cannot be async. Move the part that waits into a functi
 
     var g: int: set = set_g
                       ^^^^^
-The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
+The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
 
     var h: int: get = get_h
                       ^^^^^
@@ -706,6 +710,14 @@ The function that reads or sets a property cannot be async. Move the part that w
     static var i: int: get = get_i
                              ^^^^^
 "i" is static, so the function that reads or sets it must be static too.
+
+    var j: int: get = get_j
+                      ^^^^^
+The function that reads a property cannot be async, because its value is needed at once.
+
+    static var k: int: set = set_k
+                             ^^^^^
+The function that sets a property cannot be async. Move the part that waits into an async function.
 
 ## signature
 
@@ -863,7 +875,7 @@ This gives no value.
 
     var xs := []
               ^^
-Nothing here tells what type this has. Write the type where it is stored.
+Nothing here tells what type this has. Write it, as in "var xs: Array[int] = []".
 
 ## no_common_type
 
@@ -919,7 +931,7 @@ This takes at least 1 argument, not 0.
 
     open(times = 1)
          ^^^^^
-"times" cannot be given by name here.
+Only structs and enum values take arguments by name. Write the value alone.
 
 ## unnamed_field
 
@@ -951,7 +963,7 @@ Several forms of this take "int" and "int" equally well.
 
     var s := Stack.new()
              ^^^^^^^^^
-Nothing here tells "T". Write the type arguments, as in "make[int]()".
+Nothing here tells what "T" is. Write the types, as in "Stack[int].new()" or "make[int]()".
 
 ## abstract_new
 
@@ -969,7 +981,7 @@ After this bind, the rest can take several numbers of arguments. Write the funct
 
     func step() -> void: await wait()
                          ^^^^^^^^^^^^
-"await" can only stand in an async function.
+"await" can only stand in an async function. Write "async" before "func".
 
 ## not_awaitable
 
@@ -1207,9 +1219,9 @@ An animation finds no node there in this scene.
 
 ## text_conversion
 
-    Input.is_action_pressed("jump")
+    Input.is_action_pressed(action)    # action: String
                             ^^^^^^
-This converts the string each time it runs. A literal of the wanted kind does not, such as &"jump" or ^"Arm/Hand".
+This converts "action" from "String" to "StringName" each time it runs. Declare it as "StringName".
 
 ## node_nowhere
 

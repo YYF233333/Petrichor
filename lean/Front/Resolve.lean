@@ -284,6 +284,8 @@ inductive Why where
   | noMember (n : NameId) (of : Ty)
   /-- A value, or a name that only a constraint can use. -/
   | notType (is : Option Named)
+  /-- The member `n` of the type `of` is a value. -/
+  | valueOf (n : NameId) (of : Ty)
   /-- A type that `extends` or `implements` cannot name (§2.1.1). -/
   | notBase (is : Ty)
   /-- A type that is no constraint (§2.7.1). -/
@@ -384,7 +386,7 @@ def memberOf (sc : Scope) (find : Find) (at_ : UInt32) (x : Named) (n : NameId) 
   let t ← v.whole false at_ x
   match v.typeMeaning sc.under find t n with
   | some (.named x) => .ok x
-  | some .value => .error (.value at_)
+  | some .value => .error (if find == .types then .error at_ (.valueOf n t) else .value at_)
   | some (.failed why) => .error (.quiet why)
   | none =>
     let within := match t with | .cls (.script d) _ => [d] | _ => []

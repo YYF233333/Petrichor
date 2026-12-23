@@ -105,6 +105,10 @@ var h: int: get = get_h
 static func get_h() -> int: return 1
 static var i: int: get = get_i
 func get_i() -> int: return 1
+var j: int: get = get_j
+async func get_j() -> int: return 1
+static var k: int: set = set_k
+static async func set_k(x: int) -> void: pass
 #---
 class_name Player
 === other.pet

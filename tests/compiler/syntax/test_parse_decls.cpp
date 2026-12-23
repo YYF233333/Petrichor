@@ -283,7 +283,7 @@ TEST_CASE("an enum without values is reported and kept") {
 // them synchronous.
 TEST_CASE("an async accessor is reported and kept") {
 	const Parsed parsed("extends Node\nvar x: int:\n\tasync set(v):\n\t\tpass\n\tget():\n\t\treturn 2\n");
-	CHECK(joined(diagnostic_lines(*parsed.file)) == "3:2: \"get\" and \"set\" cannot be async. Move the part that waits into a function of its own.\n");
+	CHECK(joined(diagnostic_lines(*parsed.file)) == "3:2: \"set\" cannot be async. Move the part that waits into an async function, and start it with \".detach()\".\n");
 	CHECK(parsed.kinds(parsed.slot(parsed.item(NodeKind::VarDecl), slot::Var::Accessors)) == Kinds{ NodeKind::SetterDecl, NodeKind::GetterDecl });
 }
 

@@ -39,7 +39,7 @@ and is no type (§2.3). -/
 def aliases (p : Piece) (w : Written) : Judge St (List (NameId × Named)) := do
   let xs ← (roots w).mapM fun (at_, n) => do
     let some x ← look (.named n) | return none
-    let some t ← look (.alias x) | .refuse .notType ⟨p, .node at_⟩
+    let some t ← look (.alias x) | .refuse (.notType none) ⟨p, .node at_⟩
     return some (n, t)
   return xs.filterMap id
 
@@ -48,7 +48,7 @@ def resolved (p : Piece) (sc : Front.Scope) (void : Bool) (w : Written) : Judge 
   run v _ := match v.typeAt sc void w with
     | .ok t => (.ok t, [])
     | .error (.quiet r) => (.error r, [])
-    | .error (.value at_) => (.error (.here ⟨p, .node at_⟩), [ofWhy p none at_ .notType])
+    | .error (.value at_) => (.error (.here ⟨p, .node at_⟩), [ofWhy p none at_ (.notType none)])
     | .error (.error at_ why) => (.error (.here ⟨p, .node at_⟩), [ofWhy p none at_ why])
   known {v w' s t a} m _ h := by
     rcases Front.typeAt_stays m sc void w with ⟨r, e⟩ | e

@@ -151,6 +151,8 @@ inductive Issue where
   -- Types as written (§2.6, §2.7)
   /-- `is` is the name of a condition, or none if a value stands there. -/
   | notType (is : Option Front.Named)
+  /-- The member `name` of the type `of` is a value, and stands where a type does. -/
+  | valueOf (name : NameId) (of : Ty)
   | typeArgs (of : Front.Named) (want got : Nat)
   /-- `void` for a value (§2.6.1). -/
   | voidPlace
@@ -275,7 +277,7 @@ inductive Issue where
   /-- It changes a resource that other places share (§7.1.2). -/
   | sharedResource
   /-- Text of one kind is made from another where that costs (§7.1.2). -/
-  | textConversion
+  | textConversion (of : Option NameId) (is wants : Ty)
   /-- `get_node_or_null` finds nothing in any scene (§6.6.2). -/
   | nodeNowhere (path : String)
   /-- `/root/X` finds a node by its name, not the autoload `X` (§6.6.2). -/
@@ -321,7 +323,7 @@ def code : Issue → String
   | .taken _ => "taken"
   | .reserved _ => "reserved"
   | .noFile _ => "no_file"
-  | .notType _ => "not_type"
+  | .notType _ | .valueOf .. => "not_type"
   | .typeArgs .. => "type_args"
   | .voidPlace => "void_place"
   | .notBase _ => "not_base"
@@ -384,7 +386,7 @@ def code : Issue → String
   | .internal _ => "internal"
   | .onreadyExport => "onready_export"
   | .sharedResource => "shared_resource"
-  | .textConversion => "text_conversion"
+  | .textConversion .. => "text_conversion"
   | .nodeNowhere _ => "node_nowhere"
   | .rootPath _ => "root_path"
   | .orphanFields _ => "orphan_fields"
@@ -392,7 +394,7 @@ def code : Issue → String
 
 def severity : Issue → Severity
   | .onreadyExport | .sharedResource | .orphanFields _ | .animationTarget => .warning
-  | .textConversion | .nodeNowhere _ | .rootPath _ => .hint
+  | .textConversion .. | .nodeNowhere _ | .rootPath _ => .hint
   | _ => .error
 
 def stands : Issue → Stands
@@ -450,6 +452,7 @@ def ofWhy (p : Piece) (under : Option DeclId) (at_ : UInt32) : Front.DeclView.Wh
   | .undeclared n => ⟨.undeclaredType n under, .code ⟨p, .name at_⟩, []⟩
   | .noMember n t => ⟨.noMember n (some t), .code ⟨p, .name at_⟩, []⟩
   | .notType x => ⟨.notType x, .code ⟨p, .node at_⟩, []⟩
+  | .valueOf n t => ⟨.valueOf n t, .code ⟨p, .node at_⟩, []⟩
   | .notBase t => ⟨.notBase t, .code ⟨p, .node at_⟩, []⟩
   | .notBound t => ⟨.notBound t, .code ⟨p, .node at_⟩, []⟩
   | .arity x want got => ⟨.typeArgs x want got, .code ⟨p, .node at_⟩, []⟩

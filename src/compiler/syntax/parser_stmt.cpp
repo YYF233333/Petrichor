@@ -1949,7 +1949,7 @@ void Parser::accessor(TokenIndex &r_setter, TokenIndex &r_getter) {
 	const Start node = start();
 	const bool is_async = at_word("async");
 	if (is_async) {
-		report(at(), "\"get\" and \"set\" cannot be async. Move the part that waits into a function of its own.", code::MISPLACED);
+		report(at(), text_ahead(1) == "set" ? "\"set\" cannot be async. Move the part that waits into an async function, and start it with \".detach()\"." : "\"get\" cannot be async, because its value is needed at once.", code::MISPLACED);
 		advance();
 	}
 	const TokenIndex keyword = at();

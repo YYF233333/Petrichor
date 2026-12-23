@@ -1,5 +1,5 @@
 105 files, 3716 calls, 148 made again
-language/accessor_check.pet:20: misplaced at `async`: "get" and "set" cannot be async. Move the part that waits into a function of its own.
+language/accessor_check.pet:20: misplaced at `async`: "set" cannot be async. Move the part that waits into an async function, and start it with ".detach()".
 language/coroutine_check.pet:31: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
 language/coroutine_check.pet:34: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
 language/coroutine_check.pet:37: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
