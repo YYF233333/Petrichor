@@ -79,8 +79,11 @@ constexpr uint32_t NO_SLOT = 0xFFFFFFFF;
 #define PETRICHOR_TO_INT(m_value) Slot(m_value)
 #define PETRICHOR_TO_BOOL(m_value) Slot(m_value)
 #define PETRICHOR_TO_FLOAT(m_value) ops::bits_of(m_value)
-#define PETRICHOR_CALL_1(m_c, m_result, m_k0, m_k1, m_a, m_b) PETRICHOR_TO_##m_result(m_c(PETRICHOR_FROM_##m_k0(m_a)))
-#define PETRICHOR_CALL_2(m_c, m_result, m_k0, m_k1, m_a, m_b) PETRICHOR_TO_##m_result(m_c(PETRICHOR_FROM_##m_k0(m_a), PETRICHOR_FROM_##m_k1(m_b)))
+// m_at(i) is the slot of operand i.
+#define PETRICHOR_CALL_1(m_c, m_result, m_at, m_k0, m_k1, m_k2) PETRICHOR_TO_##m_result(m_c(PETRICHOR_FROM_##m_k0(m_at(0))))
+#define PETRICHOR_CALL_2(m_c, m_result, m_at, m_k0, m_k1, m_k2) PETRICHOR_TO_##m_result(m_c(PETRICHOR_FROM_##m_k0(m_at(0)), PETRICHOR_FROM_##m_k1(m_at(1))))
+#define PETRICHOR_CALL_3(m_c, m_result, m_at, m_k0, m_k1, m_k2) PETRICHOR_TO_##m_result(m_c(PETRICHOR_FROM_##m_k0(m_at(0)), PETRICHOR_FROM_##m_k1(m_at(1)), PETRICHOR_FROM_##m_k2(m_at(2))))
+constexpr uint32_t MAX_PRIM_ARITY = 3;
 
 // An activation record: the header of a frame, its slots right after it.
 struct alignas(8) Frame {

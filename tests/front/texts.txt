@@ -919,7 +919,11 @@ Nothing here tells what type this has. Write it, as in "var xs: Array[int] = []"
 
     f()()
     ^
-"Callable" cannot be called.
+This is a function value. Call it with ".call(...)".
+
+    speed()
+    ^^^^^
+"int" cannot be called.
 
 ## arg_count
 
@@ -939,7 +943,7 @@ This takes at least 1 argument, not 0.
 
     open(times = 1)
          ^^^^^
-Only structs and enum values take arguments by name. Write the value alone.
+The arguments of a function have no names. Write the value without "times =".
 
 ## unnamed_field
 

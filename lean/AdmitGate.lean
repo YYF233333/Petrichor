@@ -42,7 +42,24 @@ export missing from the lists below, a reachable panic, loop, `partial` or
   Ops.floatOfInt,
   Ops.intOfFloat,
   Ops.float32,
-  Ops.floatFitsInt
+  Ops.floatFitsInt,
+  Ops.posmodInt,
+  Ops.powInt,
+  Ops.bitNot,
+  Ops.bitAnd,
+  Ops.bitOr,
+  Ops.bitXor,
+  Ops.shiftLeft,
+  Ops.shiftRight,
+  Ops.wrapInt32,
+  Ops.wrapUint8,
+  Ops.indexFrom,
+  Ops.rangeHas,
+  Ops.fitsInt,
+  Ops.shiftOk,
+  Ops.powOk,
+  Ops.inRange,
+  Ops.insertOk
 ]
 
 #eval CheckTotal.assertCleanClosure
@@ -53,7 +70,10 @@ export missing from the lists below, a reachable panic, loop, `partial` or
    ``Ops.addFloat, ``Ops.subFloat, ``Ops.mulFloat, ``Ops.divFloat, ``Ops.negFloat,
    ``Ops.eqFloat, ``Ops.ltFloat, ``Ops.leFloat, ``Ops.eqIntFloat, ``Ops.ltIntFloat,
    ``Ops.ltFloatInt, ``Ops.leIntFloat, ``Ops.leFloatInt, ``Ops.floatOfInt, ``Ops.intOfFloat,
-   ``Ops.float32, ``Ops.floatFitsInt]
+   ``Ops.float32, ``Ops.floatFitsInt,
+   ``Ops.posmodInt, ``Ops.powInt, ``Ops.bitNot, ``Ops.bitAnd, ``Ops.bitOr, ``Ops.bitXor,
+   ``Ops.shiftLeft, ``Ops.shiftRight, ``Ops.wrapInt32, ``Ops.wrapUint8, ``Ops.indexFrom, ``Ops.rangeHas,
+   ``Ops.fitsInt, ``Ops.shiftOk, ``Ops.powOk, ``Ops.inRange, ``Ops.insertOk]
   [`CoreK, `CoreE, `KArtifact, `Admit, `Ops]
 
 -- Questions to the host are the one thing in it that is not Lean (Front/Ask.lean).
@@ -186,3 +206,71 @@ export missing from the lists below, a reachable panic, loop, `partial` or
 /-- info: 'Ops.floatFitsInt' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Ops.floatFitsInt
+
+/-- info: 'Ops.posmodInt' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Ops.posmodInt
+
+/-- info: 'Ops.powInt' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Ops.powInt
+
+/-- info: 'Ops.bitNot' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Ops.bitNot
+
+/-- info: 'Ops.bitAnd' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Ops.bitAnd
+
+/-- info: 'Ops.bitOr' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Ops.bitOr
+
+/-- info: 'Ops.bitXor' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Ops.bitXor
+
+/-- info: 'Ops.shiftLeft' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Ops.shiftLeft
+
+/-- info: 'Ops.shiftRight' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Ops.shiftRight
+
+/-- info: 'Ops.wrapInt32' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Ops.wrapInt32
+
+/-- info: 'Ops.wrapUint8' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Ops.wrapUint8
+
+/-- info: 'Ops.indexFrom' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Ops.indexFrom
+
+/-- info: 'Ops.rangeHas' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Ops.rangeHas
+
+/-- info: 'Ops.fitsInt' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Ops.fitsInt
+
+/-- info: 'Ops.shiftOk' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Ops.shiftOk
+
+/-- info: 'Ops.powOk' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Ops.powOk
+
+/-- info: 'Ops.inRange' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Ops.inRange
+
+/-- info: 'Ops.insertOk' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Ops.insertOk

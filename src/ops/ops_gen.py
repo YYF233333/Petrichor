@@ -196,10 +196,11 @@ class Table:
         args = [("self", 0) if a == "self" else ("operand", int(a[1:])) for a in args]
         self._add(self.methods, "method", name, {"params": params, "result": match.group(1), "request": request, "args": args}, where)
 
-    def check(self, library):
+    def check(self, library, checks):
         """Every name has its row, every term fits its types, every row of
-        lean/Ops/Table.lean is used, and those that `library` has too, by name,
-        are the same line there."""
+        lean/Ops/Table.lean is used, there or in the library, whose preconditions
+        name `checks`, and those that `library` has too, by name, are the same
+        line there."""
         used = set()
 
         def type_of(term, operands, where):
@@ -274,7 +275,7 @@ class Table:
                 assert (_is_var(want) if kind == "self" else got == want or _is_var(want)), f"{where}: {m['request']} takes {want} where {kind} {i} is given"
             normal = [y["payload"] for y in r["replies"] if y["kind"] == "normal"]
             assert normal == [[] if m["result"] == "void" else [m["result"]]], f"{where}: the normal reply of {m['request']} is not {m['result']}"
-        unused = [name for name in self.prims if name not in used | library.keys()]
+        unused = [name for name in self.prims if name not in used | library.keys() | checks]
         assert not unused, f"lean/Ops/Table.lean has {', '.join(unused)}, which no row of src/ops/ops.txt and no line of {LIBRARY} uses"
         for name, line in library.items():
             if name in self.prims:
@@ -515,10 +516,12 @@ def _prim_line(name, p):
 
 
 def _library_prims(path):
-    """The `prim` lines of a Core-E program, by name."""
+    """The `prim` lines of a Core-E program, by name, and the checks that the
+    preconditions of its rows name."""
     with open(path, encoding="utf-8") as file:
-        lines = [line.strip() for line in file if line.startswith("prim ")]
-    return {re.match(r"prim ([^(\[]+)", line).group(1): line for line in lines}
+        lines = [line.strip() for line in file if not line.startswith("#")]
+    prims = {re.match(r"prim ([^(\[]+)", line).group(1): line for line in lines if line.startswith("prim ")}
+    return prims, {name for line in lines for name in re.findall(r" pre (\w+)\(", line)}
 
 
 # A slot of 64 bits as an argument of a primitive's C function, and back.
@@ -530,7 +533,7 @@ def generate(ops_path, prims_path, library_path, out_path):
     table = Table()
     table.read_prims(prims_path)
     table.read(ops_path)
-    table.check(_library_prims(library_path))
+    table.check(*_library_prims(library_path))
 
     faults = list(table.faults)
     prims = list(table.prims)
