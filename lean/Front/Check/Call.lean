@@ -5,6 +5,7 @@ import Front.Check.Operator
 import Front.Check.Infer
 import Front.Check.ByName
 import Front.Check.Dest
+import Front.Check.Bind
 
 /-
 Calls (§3.3). What a call goes to is found first (`callee`), so each argument knows what its
@@ -28,7 +29,8 @@ open Front (HostMember)
 its name with the node that writes it. -/
 structure Given extends Engine.Arg where
   name : Option (NameId × UInt32) := none
-  lambda : Bool := false
+  /-- What its place takes helps it, also where that is known only in part: a lambda, and `f.bind(x)`. -/
+  partly : Bool := false
   deriving Inhabited
 
 /-! ## What it goes to -/
@@ -200,7 +202,8 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
         | _ => .stop (.syntax n)
       | _ => do
         let t ← look (.type on)
-        if t matches .func .. then if x == Front.Word.bind then missing c n "functions"
+        if t matches .func .. then if x == Front.Word.bind then
+          return { target := .bind, params := List.replicate given .void, least := given, result := .void, waits := true }
         if let .packedScene u := t then if x == Front.Word.instantiate then
           return { ← ofEntries c n spot [Builtin.instantiated u.ty] (some t.ty) (given - named) with makes := .delivered }
         ofEntries c n spot (Builtin.methods t.ty x) (some t.ty) given
@@ -351,8 +354,8 @@ def callee (c : Cx) (n base : UInt32) (on : Option UInt32) (super damaged : Bool
 becomes what its place wants, or waits where the signature is not chosen yet. -/
 def argument (c : Cx) (n : UInt32) (i : Nat) (g : Given) (m : Step) : Step :=
   let goal : Judge St (Option View) := do
-    -- A lambda can do with the types that are known, as with the `int` of `func(int) -> U`.
-    return ((← look (.callee n)).param i (g.name.map (·.1))).filter fun t => t ≠ .void && (g.lambda || Infer.settled t.ty)
+    -- As with the `int` of `func(int) -> U`.
+    return ((← look (.callee n)).param i (g.name.map (·.1))).filter fun t => t ≠ .void && (g.partly || Infer.settled t.ty)
   (Step.want g.node goal).seq <| m.seq <|
     (Step.tells do ByName.argument c n i g.toArg (← look (.callee n)).meant).seq <|
     .by_ g.node n (fun k => if k.waits && !k.alone then .mark g.node else c.value g.node) fun k {v s r} h => by
@@ -458,10 +461,12 @@ def wrapped (w : Wrap) (n e : UInt32) : Step :=
 def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
   .by_ n n (fun k => match k.target with
       | .wrap w => wrapped w n ((args.head?.map (·.node)).getD n)
+      | .bind => c.binds n (on.getD n) (args.map (·.node))
       | _ => if k.waits then chosen c n on args else written c n on args) fun k {v s r} h => by
     split
     · rename_i w _
       cases w <;> exact Step.only_wraps _ _ _ _ h
+    · exact Step.only_parts _ _ _ _ h
     · split
       · exact Step.only_parts _ _ _ _ h
       · simp only [written]
