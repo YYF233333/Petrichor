@@ -36,7 +36,8 @@ private:
 };
 
 // The reports of a file: those of the parser, of its items, of its declarations and
-// bodies, and of the cycles that it is part of.
+// bodies, and of the cycles that it is part of. Only from results that are known to be
+// right in the state of the store, which has to be that of the places.
 //
 // - Two with the same code at the same place are one: an item and a file can find the
 //   same error, and the types in its text can differ. The one of the file counts.

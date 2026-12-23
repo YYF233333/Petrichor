@@ -27,6 +27,8 @@ import Problems.Table.Forms
 import Problems.Table.Goals
 import Problems.Table.Loans
 import Problems.Table.Walk
+import Problems.Table.Ways
+import Problems.Table.Tests
 import Problems.Table.Calls
 import Problems.Table.Engine
 import Problems.Table.ByName

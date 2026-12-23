@@ -117,12 +117,14 @@ theorem ownMeaning_known (under : Option DeclId) (find : Find) (d : DeclId) (arg
     · rw [← r, substAt_same h.facts]; exact .inr rfl
 
 theorem inherited_known (under : Option DeclId) (find : Find) (n : NameId) :
-    ∀ k d args, Known (v.inherited under find n k d args) (w.inherited under find n k d args)
-  | 0, d, _ => .inl ⟨_, rfl⟩
-  | k + 1, d, args => by
+    ∀ k d args seen, Known (v.inherited under find n k d args seen) (w.inherited under find n k d args seen)
+  | 0, d, _, _ => .inl ⟨_, rfl⟩
+  | k + 1, d, args, seen => by
     unfold DeclView.inherited
     split
     · exact .inr rfl
+    split
+    · exact .inl ⟨_, rfl⟩
     · rcases h.items (.base d) with r | r
       · left
         cases e : v.item (.base d) <;> simp [e, Item.failed] at r
@@ -190,15 +192,17 @@ theorem typeMeaning_known (under : Option DeclId) (find : Find) (t : Ty) (n : Na
 /-! ## Names that are nowhere -/
 
 theorem inherited_none {under : Option DeclId} {find : Find} {n : NameId} :
-    ∀ k d args, v.inherited under find n k d args = none → v.chain under k d = w.chain under k d
-  | 0, _, _, _ => rfl
-  | k + 1, d, args, e => by
+    ∀ k d args seen, v.inherited under find n k d args seen = none → v.chain under k d = w.chain under k d
+  | 0, _, _, _, _ => rfl
+  | k + 1, d, args, seen, e => by
     unfold DeclView.inherited at e
     unfold DeclView.chain
     rw [← decl_same h.facts]
     split at e
     · simp [*]
-    · rename_i hu
+    split at e
+    · cases e
+    · rename_i hu _
       split
       · rfl
       · split at e
@@ -212,7 +216,7 @@ theorem inherited_none {under : Option DeclId} {find : Find} {n : NameId} :
           simp only at e ⊢
           split at e
           · have e := (orElse_none e).2
-            rw [inherited_none k b _ e]
+            rw [inherited_none k b _ _ e]
           · -- a class of the host ends the chain in both
             rename_i nd
             cases k with
@@ -234,7 +238,7 @@ theorem classMeaning_none {under : Option DeclId} {find : Find} {n : NameId} {d 
     (e : v.classMeaning under find d args n = none) :
     v.chain under v.walkBound d = w.chain under w.walkBound d := by
   rw [← walkBound_same h.facts]
-  exact inherited_none h _ _ _ (orElse_none e).2
+  exact inherited_none h _ _ _ _ (orElse_none e).2
 
 theorem levelMeaning_none {under : Option DeclId} {find : Find} {n : NameId} {d : DeclId}
     (e : v.levelMeaning under find n d = none) :

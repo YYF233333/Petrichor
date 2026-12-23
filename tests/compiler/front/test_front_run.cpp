@@ -163,6 +163,56 @@ TEST_CASE("the solver over Lean gives the answers of the sample projects") {
 	MESSAGE(text.str());
 }
 
+// Every search for a name goes up the bases, and so it must not go round a circle of them
+// as often as the project has classes: whoever types an `extends` makes such a circle.
+TEST_CASE("a circle of classes costs no more questions in a large project") {
+	if (!lean_front()) {
+		return;
+	}
+	std::string functions = "\n";
+	for (int i = 0; i < 20; i++) {
+		functions += "pub func f" + std::to_string(i) + "(x: int) -> Thing:\n\treturn Thing.new()\n\n";
+	}
+	const auto questions = [&](FileBytes p_files, int p_classes) {
+		std::string &others = p_files["others.pet"];
+		for (int i = 0; i < p_classes; i++) {
+			others += "class K" + std::to_string(i) + ":\n\tpass\n\n";
+		}
+		const ProjectFiles project(p_files, nullptr);
+		const front::ScriptInputs inputs(project.decls());
+		std::vector<uint32_t> files;
+		for (const auto &script : project.decls().scripts()) {
+			files.push_back(script.outline->file.index());
+		}
+		front::Store store;
+		front::Solver solver(lean_front(), store);
+		CHECK(base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
+			solver.set_state(project.facts(), inputs);
+			check_done(solver.files(files, GO));
+		}));
+		return solver.counts().questions;
+	};
+	const auto growth = [&](const FileBytes &p_files) {
+		const uint64_t small = questions(p_files, 10);
+		const uint64_t large = questions(p_files, 1000);
+		CHECK(large > small);
+		return large - small;
+	};
+	const std::string thing = "class_name Thing extends RefCounted\n";
+	const uint64_t without = growth({ { "a.pet", "class_name A extends B\n" + functions }, { "b.pet", "class_name B extends Node\n" }, { "thing.pet", thing } });
+	const std::vector<FileBytes> circles = {
+		{ { "a.pet", "class_name A extends A\n" + functions }, { "thing.pet", thing } },
+		{ { "a.pet", "class_name A extends B\n" + functions }, { "b.pet", "class_name B extends A\n" }, { "thing.pet", thing } },
+		{ { "a.pet", "class_name A extends B\n" + functions }, { "b.pet", "class_name B extends C\n" }, { "c.pet", "class_name C extends A\n" }, { "thing.pet", thing } },
+		// Below a circle.
+		{ { "a.pet", "class_name A extends B\n" + functions }, { "b.pet", "class_name B extends C\n" }, { "c.pet", "class_name C extends B\n" }, { "thing.pet", thing } },
+	};
+	for (size_t i = 0; i < circles.size(); i++) {
+		CAPTURE(i);
+		CHECK(growth(circles[i]) <= without);
+	}
+}
+
 // PETRICHOR_FRONT_PROJECTS, as in test_facts.cpp. What comes of those that are kept in the
 // repository is in tests/front/real: each report with its place, but not what no part of
 // the checker does yet. The GDScript classes and some of the files that they name are not
