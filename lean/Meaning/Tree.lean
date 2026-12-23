@@ -8,6 +8,10 @@ and 5.
 A comment that begins with § cites rules of docs/spec by the addresses of
 tests/cases/index.py. `Meaning.Clauses` has the fingerprint of each one's text.
 
+Numbers of nodes. A place in a declaration is `.node i` with the number that the parser's tree
+of the whole file has for it. A place in a body or a first value counts from the root of that
+piece, as Core-E's do, and `root` is the number of that root in the tree of the file.
+
 What the form itself rules out:
 - a conversion anywhere but where the text converts (`Into`), and two in a row;
 - a write to anything but a place, whose root is one slot and whose steps are values
@@ -39,7 +43,7 @@ structure Member where
 in their order, then each `var` in the order of the text. -/
 abbrev Local := Nat
 
-/-- §1.4.2a A name as the source writes it. -/
+/-- §1.4.2a A name as the source writes it, with its node. -/
 structure Name where
   loc : At
   id : NameId
@@ -47,6 +51,30 @@ structure Name where
 
 /-- §2.3.5a2 `Outer.C` before a member. -/
 abbrev Path := List Name
+
+/-- §2.3.3c §2.3.4 What a name in a type means. `Array` and `Dictionary` are the bare containers, with
+or without type arguments. -/
+inductive TypeName where
+  | void
+  | variant
+  | builtin (b : Types.Builtin)
+  | cls (c : ClassRef)
+  | struct_ (d : DeclId)
+  deriving DecidableEq, Repr, Inhabited
+
+mutual
+
+/-- §1.4.1.4 A type as the source writes it, with what each of its names means. `options` counts the
+`?` at its end. -/
+inductive Written where
+  | path (loc : At) (root : Part) (members : List Part) (options : Nat)
+  | paren (loc : At) (of : Written) (options : Nat)
+
+/-- §1.4.1.4c A name in a type with its type arguments. -/
+inductive Part where
+  | mk (loc : At) (name : NameId) (args : List Written) (means : TypeName)
+
+end
 
 mutual
 
@@ -88,6 +116,10 @@ inductive Expr where
   | make (loc : At) (path : Path) (of : DeclId) (fields : List Named) (ty : Ty)
   /-- §3.5.3b §2.3.3a -/
   | print (loc : At) (callee : Name) (args : List Expr)
+  /-- §3.5.3b §2.3.3a `str(...)`, or `len(x)` where `isLen`. -/
+  | text (loc : At) (callee : Name) (isLen : Bool) (args : List Expr)
+  /-- §3.3.2b `PackedInt32Array([1, 2])`: `items` is the literal, built for the type `ty`. -/
+  | packed (loc : At) (callee : Name) (items : Expr) (ty : Ty)
 
 /-- §3.1.1 An expression where a type is asked for, and the one conversion to it. -/
 inductive Into where
@@ -154,8 +186,8 @@ inductive Step where
 end
 
 inductive Stmt where
-  /-- §4.3.1.2a §2.3.1 §2.2.3a §3.2.2a `written`: with its type. -/
-  | var (loc : At) (x : Local) (name : NameId) (written : Bool) (ty : Ty) (init : Option Into)
+  /-- §4.3.1.2a §2.3.1 §2.2.3a §3.2.2a -/
+  | var (loc : At) (x : Local) (name : NameId) (type : Option Written) (ty : Ty) (init : Option Into)
   /-- §4.3.2.1 -/
   | assign (loc : At) (to : Place) (value : Into)
   /-- §4.3.2.1 §3.5.5.3 `p op= e`: the value read is converted to `left` for the operator,
@@ -179,56 +211,111 @@ inductive When where
   | ready
   deriving DecidableEq, Repr, Inhabited
 
+/-- §1.4.1 §2.4.1a What every declaration has. An annotation with arguments puts the declaration
+outside of the slice. -/
+structure Head where
+  loc : At
+  name : NameId
+  pub : Bool := false
+  annotations : List Name := []
+
 /-- §2.2.3 A variable or constant of a class, or a field of a struct. `piece` is the path of
-the declaration in the file, as Core-E's places have it; places in `init` are of its role
+the declaration in the file, as Core-E's places have it, and its first value is of the role
 `init`. -/
 structure Var where
+  head : Head
   piece : String
-  name : NameId
-  written : Bool
+  type : Option Written
   ty : Ty
   start : When := .first
-  init : Option Into
+  /-- With the number of its root. -/
+  init : Option (UInt32 × Into)
 
-/-- §4.1.1.1b §4.3.1.2d -/
-structure Func where
-  piece : String
+/-- §1.4.1.3 -/
+structure Param where
+  loc : At
   name : NameId
+  type : Option Written
+  ty : Ty
+
+/-- §4.1.1.1b §4.3.1.2d `type` is what stands behind `->`. The root of the body is its block. -/
+structure Func where
+  head : Head
+  piece : String
   static : Bool
-  params : List (NameId × Ty)
+  params : List Param
+  type : Option Written
   ret : Ty
+  root : UInt32
   body : List Stmt
 
-/-- §2.1.1.4 §5.1.1 A class of the file, its members in the order of the text. `key` is its
-name in Core-E. -/
-structure Class where
+/-- §2.1.2.1 `key` is its name in Core-E, and `outer` the class that it stands in. -/
+structure Struct where
+  head : Head
   id : DeclId
   key : String
+  outer : DeclId
+  fields : List Var
+
+/-- §2.1.1.3 `extends T`, in the head of a class or as an item of its own. -/
+structure Extends where
+  loc : At
+  type : Written
+
+/-- §2.1.1.1 §2.1.1.4 §5.1.1 A class, its members of each kind in the order of the text. For the class
+of a file `loc` is the root of the file's tree, and `name` that of `class_name`. `key` is its name in
+Core-E. -/
+structure Class where
+  loc : At
+  name : Option NameId
+  pub : Bool := false
+  annotations : List Name := []
+  id : DeclId
+  key : String
+  outer : Option DeclId := none
+  extends_ : Option Extends := none
   base : ClassRef
   vars : List Var := []
   statics : List Var := []
   consts : List Var := []
   funcs : List Func := []
 
-/-- §2.1.2.1 -/
-structure Struct where
-  id : DeclId
-  key : String
-  fields : List Var
+/-- §1.4.1.2a An item of the source that has no tree, whole, as it has a form or a type outside of
+the slice. An item that names one of these has its tree: the verifier finds it (`Meaning.Verify`). -/
+structure Outside where
+  loc : At
+  outer : DeclId
+  why : String
 
-/-- §2.1.1.1 The class of the file comes first. `text` spells a name. -/
+/-- §2.1.1.1 A source file: its own class first, and an inner class after the one it stands in. -/
 structure File where
   classes : List Class
   structs : List Struct := []
-  text : NameId → String
+  outside : List Outside := []
+
+/-- §2.1.1.1 The files that a program needs, its own first. `names` spells the names in them, and in
+any case `Object`, `RefCounted`, `Resource`, `PackedScene` and `Node`. -/
+structure Program where
+  files : List File
+  names : List (NameId × String)
+
+/-- §1.3.1a -/
+def Program.text (p : Program) (n : NameId) : String := (p.names.lookup n).getD "?"
+
+/-- §2.1.1.1 -/
+def Program.classes (p : Program) : List Class := p.files.flatMap (·.classes)
+
+/-- §2.1.2.1 -/
+def Program.structs (p : Program) : List Struct := p.files.flatMap (·.structs)
 
 /-- §3.2.1 The type of the value an expression gives. -/
 def Expr.ty : Expr → Ty
   | .lit _ _ t | .here t | .self _ t | .read _ t | .const _ _ _ t | .field _ _ _ t | .array _ _ t
   | .dict _ _ t | .unary _ _ _ t | .binary _ _ _ _ t | .call _ _ _ t | .method _ _ _ _ t
-  | .change _ _ _ _ t | .new _ _ _ _ _ _ t | .make _ _ _ _ t => t
+  | .change _ _ _ _ t | .new _ _ _ _ _ _ t | .make _ _ _ _ t | .packed _ _ _ t => t
   | .logic .. => .builtin .bool
   | .print .. => .void
+  | .text _ _ isLen _ => .builtin (if isLen then .int else .string)
 
 /-- §3.1.1 -/
 def Into.to : Into → Ty

@@ -11,7 +11,8 @@ import Meaning.Verify
 namespace Meaning.Trial
 open Types (Ty)
 
-def names : List String := ["go", "right", "index", "xs", "ys", "append", "take", "item", "demo", "print", "Item", "new"]
+def names : List String := ["go", "right", "index", "xs", "ys", "append", "take", "item", "demo", "print", "Item", "new",
+  "int", "Array", "void", "class_name", "Object", "RefCounted", "Resource", "PackedScene", "Node"]
 def id (s : String) : Types.NameId := .ofNat (names.idxOf s)
 def text (n : Types.NameId) : String := names[n.toNat]?.getD "?"
 
@@ -31,6 +32,13 @@ def call (link name : UInt32) (f : String) (args : List Expr) (t : Ty) : Expr :=
   .call (n link) (.static (n name) .bare ⟨cls, id f⟩) (args.map as_) t
 def print (stmt link name : UInt32) (args : List Expr) : Stmt := .expr (n stmt) (.print (n link) ⟨n name, id "print"⟩ args)
 
+/-- A type of one name: the type is node `i` and its name the next one. -/
+def named (i : UInt32) (s : String) (means : TypeName) (args : List Written := []) : Written :=
+  .path (n i) (.mk (n (i + 1)) (id s) args means) [] 0
+def intAt (i : UInt32) : Written := named i "int" (.builtin .int)
+def intsAt (i : UInt32) : Written := named i "Array" (.builtin .bareArray) [intAt (i + 2)]
+def voidAt (i : UInt32) : Written := named i "void" .void
+
 /-
 static func right(ys: Array[int]) -> int:
 	print("right")
@@ -47,35 +55,102 @@ static func go() -> void:
 	print(xs)
 
 class Item: pass
+
 static func take(item: Item) -> int: return 1
+
 static func demo() -> void: print("got ", take(Item.new()))
 -/
+
 def go : List Stmt := [
-  .var (n 1) 0 (id "xs") true ints (some (as_ (.array (n 6) [as_ (lit 7 1), as_ (lit 8 2)] ints))),
+  .var (n 1) 0 (id "xs") (some (intsAt 2)) ints (some (as_ (.array (n 6) [as_ (lit 7 1), as_ (lit 8 2)] ints))),
   .update (n 9) .add (.mk (.item (n 12) (var 11 0 "xs" ints) (as_ (call 15 14 "index" [] int))) int [])
     .same int (as_ (call 18 17 "right" [var 19 0 "xs" ints] int)) int .same,
   print 20 23 22 [var 24 0 "xs" ints]]
 
-def file (i : Int64) : File where
-  text
-  classes := [
-    { id := cls, key := "script.A", base := .engine 0
+/-- The numbers of the functions and of their bodies are those that the parser gives this file. -/
+def program (i : Int64) (body : List Stmt := go) : Program where
+  names := names.zipIdx.map fun (s, i) => (.ofNat i, s)
+  files := [{ classes := [
+    { loc := n 0, name := none, id := cls, key := "script.A", base := .engine (id "RefCounted")
       funcs := [
-        { piece := "right", name := id "right", static := true, params := [(id "ys", ints)], ret := int
-          body := [
+        { head := { loc := n 1, name := id "right" }, piece := "right", static := true, ret := int, type := some (intAt 8)
+          params := [{ loc := n 3, name := id "ys", type := some (intsAt 4), ty := ints }]
+          root := 10, body := [
             print 1 4 3 [str 5 "right"],
             .expr (n 6) (.method (n 10) (var 8 0 "ys" ints) ⟨n 9, id "append"⟩ [as_ (lit 11 5)] .void),
             .ret (n 12) (some (as_ (lit 13 10)))] },
-        { piece := "index", name := id "index", static := true, params := [], ret := int
-          body := [print 1 4 3 [str 5 "index"], .ret (n 6) (some (as_ (lit 7 i)))] },
-        { piece := "go", name := id "go", static := true, params := [], ret := .void
-          body := go },
-        { piece := "take", name := id "take", static := true, params := [(id "item", itemTy)], ret := int
-          body := [.ret (n 1) (some (as_ (lit 2 1)))] },
-        { piece := "demo", name := id "demo", static := true, params := [], ret := .void
-          body := [print 1 4 3 [str 5 "got ",
+        { head := { loc := n 24, name := id "index" }, piece := "index", static := true, ret := int, params := []
+          type := some (intAt 26)
+          root := 28, body := [print 1 4 3 [str 5 "index"],
+            .ret (n 6) (some (as_ (.unary (n 7) .negate (as_ (lit 8 (-i))) int)))] },
+        { head := { loc := n 37, name := id "go" }, piece := "go", static := true, ret := .void, params := []
+          type := some (voidAt 39), root := 41, body },
+        { head := { loc := n 69, name := id "take" }, piece := "take", static := true, ret := int
+          params := [{ loc := n 71, name := id "item", type := some (named 72 "Item" (.cls (.script item))), ty := itemTy }]
+          type := some (intAt 74), root := 76, body := [.ret (n 1) (some (as_ (lit 2 1)))] },
+        { head := { loc := n 79, name := id "demo" }, piece := "demo", static := true, ret := .void, params := []
+          type := some (voidAt 81), root := 83, body := [print 1 4 3 [str 5 "got ",
             call 8 7 "take" [.new (n 12) [⟨n 10, id "Item"⟩] ⟨n 11, id "new"⟩ (.script item) [] [] itemTy] int]] }] },
-    { id := item, key := "script.A.Item", base := .engine 1 }]
+    { loc := n 66, name := some (id "Item"), outer := some cls, id := item, key := "script.A.Item"
+      base := .engine (id "RefCounted") }] }]
+
+/-! ## The parser's tree of the file
+
+Each node takes the next number before its parts are made, as the parser counts. -/
+
+abbrev B := StateM UInt32
+
+def node : B Syntax.Loc := modifyGet fun i => (⟨i, 0, 0, false⟩, i + 1)
+def ident (s : String) : Option Syntax.Ident := some ⟨id s, 0⟩
+
+def type (s : String) (args : List (B Syntax.TypeExpr) := []) : B Syntax.TypeExpr := do
+  let (loc, part) := (← node, ← node)
+  return .path (.mk loc (.mk part (id s) (← args.mapM fun a => a)) [] none) 0
+
+def number (v : Int64) : B Syntax.Expr := return .literal (← node) (.int v)
+def quoted (s : String) : B Syntax.Expr := return .literal (← node) (.string s)
+def name (s : String) : B Syntax.Expr := return .name (← node) (id s)
+def callArgs (args : List (B Syntax.Expr)) : B Syntax.Link := do
+  return .call (← node) ((← args.mapM fun a => a).map .value)
+def member (s : String) : B Syntax.Link := return .member (← node) (ident s)
+def chain (first : B Syntax.Expr) (links : List (B Syntax.Link)) : B Syntax.Expr := do
+  return .postfix (← node) (← first) (← links.mapM fun l => l)
+def callOf (f : String) (args : List (B Syntax.Expr)) : B Syntax.Expr := chain (name f) [callArgs args]
+def run (e : B Syntax.Expr) : B Syntax.Stmt := return .expr (← node) (← e)
+def give (e : B Syntax.Expr) : B Syntax.Stmt := return .return_ (← node) (some (← e))
+def function (f : String) (params : List (String × B Syntax.TypeExpr)) (ret : B Syntax.TypeExpr)
+    (body : List (B Syntax.Stmt)) (pub := false) (static := true) : B Syntax.Item := do
+  let (loc, list) := (← node, ← node)
+  let params ← params.mapM fun (x, t) => return Syntax.Param.mk (← node) false (ident x) (some (← t)) false false none
+  let ret ← ret
+  return .func loc none pub static false (ident f) none (.present list params) (some ret)
+    (some (.present (← node) (← body.mapM fun s => s)))
+
+def intArray : B Syntax.TypeExpr := type "Array" [type "int"]
+
+def goSource (xs : B Syntax.TypeExpr := intArray) (second : Int64 := 2) : List (B Syntax.Stmt) := [
+  return .var (← node) (ident "xs") (some (← xs)) false (some (.array (← node) [← number 1, ← number second])),
+  return .assign (← node) .plusEqual
+    (← chain (name "xs") [return .subscript (← node) (← callOf "index" [])]) (← callOf "right" [name "xs"]),
+  run (callOf "print" [name "xs"])]
+
+def items (i : Int64) (body := goSource) : List (B Syntax.Item) := [
+  function "right" [("ys", intArray)] (type "int") [run (callOf "print" [quoted "right"]),
+    run (chain (name "ys") [member "append", callArgs [number 5]]), give (number 10)],
+  function "index" [] (type "int") [run (callOf "print" [quoted "index"]), give do
+    return .unary (← node) .negate (← number (-i))],
+  function "go" [] (type "void") body,
+  return .class_ (← node) none false (ident "Item") none none none (.block (← node) [.pass (← node)]),
+  function "take" [("item", type "Item")] (type "int") [give (number 1)],
+  function "demo" [] (type "void") [run (callOf "print" [quoted "got ",
+    callOf "take" [chain (name "Item") [member "new", callArgs []]]])]]
+
+def source (items : List (B Syntax.Item)) (spells : Types.NameId → String := text) : Source where
+  root := ((do return .file (← node) (← items.mapM fun i => i) : B Syntax.Root).run 0).1
+  text := spells
+
+/-! ## Runs -/
+
 
 /-- The rows that the programs need, as src/ops/library.e has them but for one: `checkE` refuses
 to load `array.size` where the row names no error for an empty slot, and library.e names none. -/
@@ -157,7 +232,7 @@ def free (w : World) : Bool := w.boxes.all (·.holds == 0) && !w.objects.any (·
 def shows (i : Int64) (update given f : String) : Except String (List String × List String) := do
   let p ← core i update given
   CoreE.checkE p
-  let tree ← ((file i).run {} [.call f []]).mapError reprStr
+  let tree ← ((program i).run {} [.call f []]).mapError reprStr
   let run ← Host.call p s!"script.A.func.{f}" [] {}
   unless free tree && free run do throw "something is still held"
   return (Obs.showsAll tree.log.toList, Obs.showsAll run.log.toList)
@@ -192,70 +267,65 @@ def outside := "! IndexOutOfRange at CoreK.Loc.code \"go\" (some (CoreK.Role.fun
 
 /-! ## The verifier -/
 
-def l (i : UInt32) : Syntax.Loc := ⟨i, 0, 0, false⟩
-def named (i : UInt32) (s : String) : Syntax.Expr := .name (l i) (id s)
+/-- The rules that a tree breaks, each with the node of the source. -/
+def breaks (p : Program) (s : Source) : List (String × UInt32) :=
+  (p.report [s]).breaches.map fun b => (b.rule, b.node)
 
-/-- The parser's tree of the body of `go`. -/
-def source : List Syntax.Stmt := [
-  .var (l 1) (some ⟨id "xs", 0⟩) (some (.hole (l 2) .missing)) false
-    (some (.array (l 6) [.literal (l 7) (.int 1), .literal (l 8) (.int 2)])),
-  .assign (l 9) .plusEqual
-    (.postfix (l 10) (named 11 "xs") [.subscript (l 12) (.postfix (l 13) (named 14 "index") [.call (l 15) []])])
-    (.postfix (l 16) (named 17 "right") [.call (l 18) [.value (named 19 "xs")]]),
-  .expr (l 20) (.postfix (l 21) (named 22 "print") [.call (l 23) [.value (named 24 "xs")]])]
+def ours : Source := source (items (-1))
 
-/-- No declarations but the engine's five classes, which nothing here asks for. -/
-def H : Types.Hier where
-  objectId := 100
-  refCountedId := 101
-  resourceId := 102
-  packedSceneId := 103
-  nodeId := 104
-  conversionErrorId := ⟨9, 0⟩
-  cancelReasonId := ⟨9, 1⟩
-  positional i := .ofNat (200 + i)
-  cls? _ := none
-  iface? _ := none
-  struct? _ := none
-  enum? _ := none
-  engineEnum? _ _ := none
-  fieldTy? _ _ := none
-  caseNumber? _ _ := none
-  memberNames _ := []
-  member? _ _ := none
-  declCount _ := 0
-
-/-- The rules that a tree of `go` breaks. -/
-def breaks (body : List Stmt) : List String :=
-  ((Func.check H (file 0) cls
-    { piece := "go", name := id "go", static := true, params := [], ret := .void, body } source).map (·.rule)).eraseDups
+#guard ((program (-1)).report [ours]).accepted
+#guard ((program (-1)).report [ours]).items == 6 && ((program (-1)).report [ours]).compared == 6
 
 /-- `go` with another first or second statement. -/
-def goWith (first second : Option Stmt) : List Stmt :=
-  match go with
-  | a :: b :: rest => first.getD a :: second.getD b :: rest
-  | _ => []
+def goWith (first second : Option Stmt) : Program :=
+  program (-1) (match go with
+    | a :: b :: rest => first.getD a :: second.getD b :: rest
+    | _ => [])
 
 def float : Ty := .builtin .float
 def place (x : Local) : Place := .mk (.item (n 12) (var 11 x "xs" ints) (as_ (call 15 14 "index" [] int))) int []
 def rightCall : Expr := call 18 17 "right" [var 19 0 "xs" ints] int
 
-#guard breaks go == []
+-- The tree changes. The body of `go` begins at node 41.
 -- The right side goes to `float`, as if the element were one.
-#guard breaks (goWith none (some (.update (n 9) .add (place 0) .widen float (.mk rightCall .widen float) float .same)))
-  == ["3.5.5.3"]
--- The items of the literal are `float`s.
-#guard breaks (goWith (some (.var (n 1) 0 (id "xs") true ints
-    (some (as_ (.array (n 6) [.mk (lit 7 1) .widen float, .mk (lit 8 2) .widen float] (.array float)))))) none)
-  == ["3.2.2a"]
--- A number that no variable has: not what `xs` means, without a value and without a type.
-#guard breaks (goWith none (some (.update (n 9) .add (place 1) .same int (as_ rightCall) int .same)))
-  == ["2.3.3b", "3.7.1.1", "4.1.1.1"]
+#guard breaks (goWith none (some (.update (n 9) .add (place 0) .widen float (.mk rightCall .widen float) float .same))) ours
+  == [("3.5.5.3", 50)]
+-- The items of the literal are `float`s, while the type that is written says `int`.
+#guard breaks (goWith (some (.var (n 1) 0 (id "xs") (some (intsAt 2)) ints
+    (some (as_ (.array (n 6) [.mk (lit 7 1) .widen float, .mk (lit 8 2) .widen float] (.array float)))))) none) ours
+  == [("3.2.2a", 47)]
+-- A name of a type means another type than it says.
+#guard breaks (goWith (some (.var (n 1) 0 (id "xs") (some (named 2 "Array" (.builtin .bareArray) [named 4 "int" (.builtin .bool)]))
+    ints (some (as_ (.array (n 6) [as_ (lit 7 1), as_ (lit 8 2)] ints))))) none) ours == [("2.3.3c", 46), ("1.4.1.4", 43)]
 -- `xs[index()] = xs[index()] + right(xs)`: the index is there twice.
 #guard breaks (goWith none (some (.assign (n 9) (place 0)
-    (as_ (.binary (n 9) .add (as_ (.read (.item (n 12) (var 11 0 "xs" ints) (as_ (call 15 14 "index" [] int))) int)) (as_ rightCall) int)))))
-  == ["1.4.2"]
--- A statement is lost.
-#guard breaks (go.take 2) == ["1.4.2"]
+    (as_ (.binary (n 9) .add (as_ (.read (.item (n 12) (var 11 0 "xs" ints) (as_ (call 15 14 "index" [] int))) int)) (as_ rightCall) int))))) ours
+  == [("1.4.2", 50)]
+
+-- The source changes, and the tree stays.
+def ofGo (body : List (B Syntax.Stmt)) : Source := source (items (-1) body)
+def itemsWith (i : Nat) (item : B Syntax.Item) : Source := source ((items (-1)).set i item)
+def right_ (param : String) (ret : String) (pub static : Bool) : Source :=
+  itemsWith 0 (function param [("ys", intArray)] (type ret) [run (callOf "print" [quoted "right"]),
+    run (chain (name "ys") [member "append", callArgs [number 5]]), give (number 10)] pub static)
+
+-- Another type is written, and another item stands in the literal.
+#guard breaks (program (-1)) (ofGo (goSource (type "Array" [type "Item"]))) == [("1.4.1.4", 46)]
+#guard breaks (program (-1)) (ofGo (goSource intArray 3)) == [("1.4.2", 49)]
+-- The name, the result, `pub` and `static` of a function.
+#guard breaks (program (-1)) (right_ "right" "int" false true) == []
+#guard breaks (program (-1)) (right_ "take" "int" false true) == [("1.4.1", 1)]
+#guard breaks (program (-1)) (right_ "right" "Item" false true) == [("1.4.1.4", 9)]
+#guard breaks (program (-1)) (right_ "right" "int" true true) == [("1.4.1", 1)]
+#guard breaks (program (-1)) (right_ "right" "int" false false) == [("1.4.1", 1)]
+-- The same numbers with another spelling: every `right` is called `left`.
+#guard (breaks (program (-1)) (source (items (-1)) fun n => if n == id "right" then "left" else text n)).map (·.2) == [1, 58]
+-- A function that the source lacks, and an item that the tree leaves out without a reason.
+#guard breaks (program (-1)) (source ((items (-1)).take 5)) == [("1.4.1", 0)]
+def hides : Program := { program (-1) with files := (program (-1)).files.map fun f => { f with
+  classes := f.classes.map fun c => { c with funcs := c.funcs.filter (·.head.name != id "take") }
+  outside := [⟨n 69, cls, "too hard"⟩] } }
+#guard breaks hides ours == [("left out", 69)]
+#guard (hides.report [ours]).outside.map (·.node) == [69, 90]
 
 end Meaning.Trial

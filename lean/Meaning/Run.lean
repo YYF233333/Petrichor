@@ -124,6 +124,16 @@ def operate (loc : At) (op : SyntaxKinds.BinaryOp) (a b : Value) : M Value :=
   | .add, .text _ s, .text _ t => return .text .string (s ++ t)
   | _, _, _ => later "operator"
 
+/-- §3.5.1a §3.5.1c §3.5.1d -/
+def operateOne (op : SyntaxKinds.UnaryOp) (v : Value) : M Value :=
+  match op, v with
+  | .plus, v => return v
+  | .negate, .int n => return .int (Ops.negInt n)
+  | .negate, .float bits => return .float (-Float.ofBits bits).toBits
+  | .bitNot, .int n => return .int (Ops.bitNot n)
+  | .not, .bool b => return .bool !b
+  | _, _ => later "operator"
+
 /-! ## Places -/
 
 /-- §4.3.2.2a A slot whose expressions are evaluated and that is not read yet. An index is as
@@ -174,13 +184,13 @@ inductive Enter where
 
 /-- §4.1.1.1b -/
 structure Env where
-  file : File
+  program : Program
   /-- §4.3.1.2d The result comes with one hold, which the caller takes over. -/
   enter : Enter → M Value
 
 /-- §2.3.4 -/
-def File.func (f : File) (m : Member) : M Func :=
-  match (f.classes.find? (·.id == m.of)).bind fun c => c.funcs.find? (·.name == m.name) with
+def Program.func (p : Program) (m : Member) : M Func :=
+  match (p.classes.find? (·.id == m.of)).bind fun c => c.funcs.find? (·.head.name == m.name) with
   | some g => return g
   | none => later "no such function"
 
@@ -202,17 +212,18 @@ def Expr.eval (E : Env) : Expr → M Value
     let (w, v) := (← get).world.newBox (.array vs.toArray)
     onWorld fun _ => w
     keep v
+  | .unary _ op e _ => do keep (← operateOne op (← e.eval E))
   | .binary loc op l r _ => do
     let a ← l.eval E
     let b ← r.eval E
     keep (← operate loc op a b)
   | .call loc (.static _ .bare f) args _ => do
     let vs ← Into.evalAll E args
-    handedOver (← E.enter (.func loc (← E.file.func f) none vs))
+    handedOver (← E.enter (.func loc (← E.program.func f) none vs))
   | .method loc of link args _ => do
     let box ← of.eval E
     let vs ← Into.evalAll E args
-    match E.file.text link.id, vs, (← get).world.array? box with
+    match E.program.text link.id, vs, (← get).world.array? box with
     | "append", [v], some xs =>
       if (← get).world.readOnly box then fault "ReadOnly" loc
       onWorld fun w => (w.hold v).setArray box (xs.push v)
@@ -221,7 +232,7 @@ def Expr.eval (E : Env) : Expr → M Value
   | .new loc _ _ (.script id) args config _ => do
     -- §5.1.2.2a, §5.2.1a1, §5.1.2.2b2, §5.1.1.1: arguments, class, object, first values.
     let _ ← Into.evalAll E args
-    let some c := E.file.classes.find? (·.id == id) | later "no such class"
+    let some c := E.program.classes.find? (·.id == id) | later "no such class"
     if !c.vars.isEmpty || !config.isEmpty || !c.funcs.isEmpty then later "§5.1.2.2"
     let _ ← E.enter (.setup loc c)
     let (w, v) := (← get).world.newObject c.key true
@@ -302,7 +313,7 @@ def runAll (E : Env) : List Stmt → M Value
 
 /-- §4.1.3.2a §4.1.3.2b `n` bounds the bodies within one another. It is larger than what §4.1.3.2a
 allows, by the classes that are set up on the way, which count no layer. -/
-def enter (file : File) : Nat → Enter → M Value
+def enter (program : Program) : Nat → Enter → M Value
   | 0, _ => later "bodies"
   | n + 1, .func loc f self args => do
     let caller ← get
@@ -311,7 +322,7 @@ def enter (file : File) : Nat → Enter → M Value
     set { world := args.foldl World.hold caller.world, depth := caller.depth + 1,
           frame := { place := .code f.piece (some .func), self, locals } : State }
     -- §4.3.1.2d: the variables in reverse, then the parameters from right to left.
-    finally_ (runAll { file, enter := enter file n } f.body) fun s =>
+    finally_ (runAll { program, enter := enter program n } f.body) fun s =>
       { caller with world := (s.frame.locals.filterMap (·.2)).foldl World.letGo s.world }
   | _ + 1, .setup _ c => if c.statics.isEmpty then return .unit else later "§5.2.2.1"
   | _ + 1, .init .. => later "§5.1.1.1"
@@ -324,15 +335,15 @@ inductive HostStep where
   | call (name : String) (args : List Value)
 
 /-- §5.2.2 The runs of a file: one world, through all the steps. For now of a static function. -/
-def File.run (f : File) (w : World) : List HostStep → Except Out World
+def Program.run (p : Program) (w : World) : List HostStep → Except Out World
   | [] => .ok w
   | .call name args :: steps => do
-    let some g := f.classes.head?.bind (·.funcs.find? (f.text ·.name == name)) | .error (.later "no such function")
+    let some g := p.classes.head?.bind (·.funcs.find? (p.text ·.head.name == name)) | .error (.later "no such function")
     let start : State := { world := w, frame := { place := fun _ => .none } }
-    match (enter f 2048 (.func (.node 0) g none args)).run start with
+    match (enter p 2048 (.func (.node 0) g none args)).run start with
     | (.error (.later what), _) => .error (.later what)
-    | (.error .fault, s) => f.run s.world steps
-    | (.ok v, s) => f.run (s.world.letGo v) steps
+    | (.error .fault, s) => p.run s.world steps
+    | (.ok v, s) => p.run (s.world.letGo v) steps
   | .new :: _ => .error (.later "§5.1.2.2")
 
 end Meaning
