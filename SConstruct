@@ -652,6 +652,6 @@ Alias("compiler_tests", compiler_tests)
 Default(compiler_tests)
 # What the compiler reports for the cases of tests/cases (run.py).
 case_sources = ["cases/case_reports"] + ["compiler/front/" + name for name in ("engine_table", "load_front", "project_files", "transcript")]
-case_reports = tests_env.Clone(LIBS=[compiler_library]).Program(bin_dir + "/case_reports", [tests_env.Object(build_dir + "/tests/" + source + ".cpp") for source in case_sources])
+case_reports = tests_env.Clone(LIBS=[compiler_library, exec_library, ops_library]).Program(bin_dir + "/case_reports", [tests_env.Object(build_dir + "/tests/" + source + ".cpp") for source in case_sources])
 Depends(case_reports, engine_api_file)
 Alias("case_reports", case_reports)

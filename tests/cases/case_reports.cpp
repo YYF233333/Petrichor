@@ -4,7 +4,8 @@
 //
 // LIBRARY is the Lean library (`scons lean_library`). Without it only the parser speaks.
 // PROGRAMS is a folder that gets the Core-E of each file without an error that has a program,
-// as NAME/PATH.e, and a line `none PROJECT PATH WHY...` for each that has none.
+// as NAME/PATH.e, and a line `none PROJECT PATH WHY...` for each that has none. NAME/PATH.places
+// says where each step of that program stands in the source, as `STEP BEGIN END` (in bytes).
 // PROJECTS is a file with one entry after the other:
 //
 //     project NAME
@@ -32,8 +33,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
+#include <regex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -175,6 +178,7 @@ private:
 					const std::filesystem::path to = std::filesystem::path(programs_) / p_project.name / (std::string(path.substr(6)) + ".e");
 					std::filesystem::create_directories(to.parent_path());
 					std::ofstream(to, std::ios::binary).write(reinterpret_cast<const char *>(program.data()), std::streamsize(program.size()));
+					write_places(text, file, places, std::filesystem::path(to).replace_extension(".places"));
 				}
 			}
 		}
@@ -186,6 +190,29 @@ private:
 			report.code = "internal";
 			report.message = failed ? failed->why : "The solver ended before it was done.";
 			print(p_project, p_project.files.begin()->first, report);
+		}
+	}
+
+	void write_places(std::string_view p_program, uint32_t p_file, const front::Places &p_places, const std::filesystem::path &p_to) const {
+		// A step as exec::print_loc writes it: piece, node, and what of the node.
+		static const std::regex STEP("@([^\\s(){},@]+#[a-z]+[0-9]*)_([0-9]+)(_name|_[0-9]+)?");
+		const std::map<std::string, front::wire::Piece> pieces = front::pieces_of(p_file, project_->decls(), project_->tables());
+		std::ofstream out(p_to, std::ios::binary);
+		std::set<std::string_view> seen;
+		for (std::cregex_iterator at(p_program.data(), p_program.data() + p_program.size(), STEP), end; at != end; ++at) {
+			const std::cmatch &step = *at;
+			const std::string_view text(step[0].first + 1, size_t(step[0].length()) - 1);
+			const auto piece = pieces.find(step[1].str());
+			if (piece == pieces.end() || !seen.insert(text).second) {
+				continue;
+			}
+			using Spot = front::wire::Spot;
+			const uint32_t node = uint32_t(std::stoul(step[2].str()));
+			const std::string more = step[3].str();
+			const Spot spot = more.empty() ? Spot{ Spot::Node{ node } } : (more == "_name" ? Spot{ Spot::Name{ node } } : Spot{ Spot::Operator{ node, uint32_t(std::stoul(more.substr(1))) } });
+			if (const auto range = p_places.range(front::wire::Stand{ front::wire::Stand::Code{ { piece->second, spot } } })) {
+				out << text << ' ' << range->span.begin << ' ' << range->span.end << '\n';
+			}
 		}
 	}
 
