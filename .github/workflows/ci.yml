@@ -60,6 +60,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: git submodule update --init --depth 1 thirdparty/godot-cpp
+      # The scenes that belong to the converted scripts in tests/compiler/syntax-inputs.
+      - if: matrix.build == 'default'
+        run: git submodule update --init --depth 1 thirdparty/deck_builder_tutorial thirdparty/starter-kit-fps thirdparty/ring
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -84,7 +87,7 @@ jobs:
           (cd lean && lake exe front-test ../build/front-samples)
           inputs=tests/compiler/syntax-inputs
           PETRICHOR_SYNTAX_BYTES=build/syntax-bytes PETRICHOR_FRONT_SAMPLES=build/front-samples \
-            PETRICHOR_FRONT_FACTS=build/front-facts PETRICHOR_FRONT_PROJECTS="$inputs/deck;$inputs/fps;$inputs/ring/breakout;$inputs/project" \
+            PETRICHOR_FRONT_FACTS=build/front-facts PETRICHOR_FRONT_PROJECTS="$inputs/deck=thirdparty/deck_builder_tutorial;$inputs/fps=thirdparty/starter-kit-fps;$inputs/ring=thirdparty/ring;$inputs/project" \
             PETRICHOR_LEAN_LIBRARY=tests/exec/project/bin/libpetrichor_admit.linux.x86_64.so \
             tests/compiler/bin/compiler_tests
           (cd lean && lake exe syntax-check ../build/syntax-bytes && lake exe front-check ../build/front-facts)

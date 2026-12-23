@@ -101,7 +101,7 @@ struct Live {
 	const File *cls_from = nullptr;
 	const File *place_from = nullptr;
 	const File *header_from = nullptr;
-	Span header;
+	Span header; // The node's name in there.
 
 	const Given *find(std::string_view p_name) const {
 		const auto found = std::find_if(given.begin(), given.end(), [&](const Given &p_given) { return p_given.name == p_name; });

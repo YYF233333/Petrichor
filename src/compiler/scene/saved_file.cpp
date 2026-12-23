@@ -326,7 +326,7 @@ std::shared_ptr<Built> build(const FilePtr &p_file, const OpenPtr &p_open, wire:
 		};
 		// `p_text` is a path with the property after a colon, or without a property and with
 		// the name of a method.
-		const auto use = [&](const Reached &p_base, const File &p_in, const Value &p_path, const Value *p_method, const Value *p_args) {
+		const auto use = [&](const Reached &p_base, bool p_own, const File &p_in, const Value &p_path, const Value *p_method, const Value *p_args) {
 			const Path path(p_in.text(p_path.text));
 			if (!p_method && path.properties.empty()) {
 				return;
@@ -345,12 +345,13 @@ std::shared_ptr<Built> build(const FilePtr &p_file, const OpenPtr &p_open, wire:
 			for (uint32_t i = p_args ? p_args->types : 0; p_args && i < p_args->child_count; i++) {
 				written.args.push_back(values.value(p_in, p_in.model->children[p_args->first_child + i], 0));
 			}
-			written.own = &p_in == self.get();
+			written.own = p_own;
 			Span span = p_method ? p_method->span : p_path.span;
 			if (!p_method && span.size() > path.properties.size()) {
 				span.begin = span.end - uint32_t(path.properties.size());
 			}
-			made->uses.push_back(written.own ? span : Span());
+			const auto holder = std::find_if(made->from.begin(), made->from.end(), [&](const FilePtr &p_file) { return p_file.get() == &p_in; });
+			made->uses.emplace_back(*holder, written.own ? span : Span());
 			saved->uses.push_back(std::move(written));
 		};
 		const auto entry = [](const File &p_in, const Value &p_dictionary, std::string_view p_key) -> const Value * {
@@ -362,7 +363,7 @@ std::shared_ptr<Built> build(const FilePtr &p_file, const OpenPtr &p_open, wire:
 			}
 			return nullptr;
 		};
-		const auto animation = [&](const Reached &p_base, const Resource &p_animation) {
+		const auto animation = [&](const Reached &p_base, bool p_own, const Resource &p_animation) {
 			if (!p_animation) {
 				return;
 			}
@@ -379,7 +380,7 @@ std::shared_ptr<Built> build(const FilePtr &p_file, const OpenPtr &p_open, wire:
 					continue;
 				}
 				if (kind == "value" || kind == "bezier") {
-					use(p_base, in, *path, nullptr, nullptr);
+					use(p_base, p_own, in, *path, nullptr, nullptr);
 				} else if (kind == "method") {
 					const Value *keys = p_animation.find(prefix + "keys");
 					const Value *list = keys ? entry(in, *keys, "values") : nullptr;
@@ -387,16 +388,16 @@ std::shared_ptr<Built> build(const FilePtr &p_file, const OpenPtr &p_open, wire:
 						const Value &call = in.value(in.model->children[list->first_child + i]);
 						const Value *method = entry(in, call, "method");
 						if (method && method->text != NONE) {
-							use(p_base, in, *path, method, entry(in, call, "args"));
+							use(p_base, p_own, in, *path, method, entry(in, call, "args"));
 						}
 					}
 				}
 			}
 		};
-		const auto library = [&](const Reached &p_base, const Resource &p_library) {
+		const auto library = [&](const Reached &p_base, bool p_own, const Resource &p_library) {
 			const Value *data = p_library ? p_library.find("_data") : nullptr;
 			for (uint32_t i = data ? data->types : 0; data && i + 1 < data->child_count; i += 2) {
-				animation(p_base, resource(*p_library.in, p_library.in->value(p_library.in->model->children[data->first_child + i + 1])));
+				animation(p_base, p_own, resource(*p_library.in, p_library.in->value(p_library.in->model->children[data->first_child + i + 1])));
 			}
 		};
 		for (const uint32_t at : opened->order) {
@@ -408,14 +409,15 @@ std::shared_ptr<Built> build(const FilePtr &p_file, const OpenPtr &p_open, wire:
 			const Reached start = base_of(at, plays ? "root_node" : "root_path");
 			for (const Given &given : live.given) {
 				const Value &value = given.in->value(given.value);
+				const bool own = given.in == self.get();
 				if (plays && given.name == "libraries") {
 					for (uint32_t i = value.types; value.kind == ValueKind::Dictionary && i + 1 < value.child_count; i += 2) {
-						library(start, resource(*given.in, given.in->value(given.in->model->children[value.first_child + i + 1])));
+						library(start, own, resource(*given.in, given.in->value(given.in->model->children[value.first_child + i + 1])));
 					}
 				} else if (plays && given.name.substr(0, 10) == "libraries/") {
-					library(start, resource(*given.in, value));
+					library(start, own, resource(*given.in, value));
 				} else if (plays && given.name.substr(0, 6) == "anims/") {
-					animation(start, resource(*given.in, value));
+					animation(start, own, resource(*given.in, value));
 				} else if (!plays && given.name == "replication_config") {
 					const Resource config = resource(*given.in, value);
 					for (uint32_t i = 0; config; i++) {
@@ -424,7 +426,7 @@ std::shared_ptr<Built> build(const FilePtr &p_file, const OpenPtr &p_open, wire:
 							break;
 						}
 						if (path->text != NONE) {
-							use(start, *config.in, *path, nullptr, nullptr);
+							use(start, own, *config.in, *path, nullptr, nullptr);
 						}
 					}
 				}
