@@ -20,7 +20,7 @@ whose failure then is its own reason:
 namespace Check
 open Types CoreK Out
 open Syntax (Expr)
-open Front (DeclView Decl Item ConstVal)
+open Front (DeclView Decl Item ConstVal ConstAns)
 
 /-! ## Where the code of a declaration stands -/
 
@@ -65,7 +65,7 @@ def valueType (v : DeclView) (N : Names) (piece : Piece) (d : DeclId) (e : Expr)
   inside v N piece d (fun c => c.valueFor e.id (pure none) (Walk.expr c e)) fun _ => look (.type e.id)
 
 /-- The value of the constant `d`, or the number of the case `d`. -/
-def constantValue (v : DeclView) (N : Names) (d : DeclId) (e : Expr) : Except Reason ConstVal × List Diag :=
+def constantValue (v : DeclView) (N : Names) (d : DeclId) (e : Expr) : Except Reason ConstAns × List Diag :=
   let goal : Judge St View := do
     let some decl ← decl? d | .stop (.syntax 0)
     if decl.kind == .case then return .builtin .int
@@ -80,17 +80,20 @@ def constantValue (v : DeclView) (N : Names) (d : DeclId) (e : Expr) : Except Re
       (fun c => (c.valueFor e.id (pure (some t)) (Walk.expr c e)).seq (.worth e.id (Constant.worth c e (some t)))) fun c => do
         -- Until each row is computed (`Front.Check.FoldRow`), nobody knows whether it is one.
         if (← look (.worth e.id)) matches .uncomputed .. then Check.unwritten "constants" (c.at_ e.id)
+        -- A default can run any code. Only a constant that needs it wants more of it.
+        if (← decl? d).any (·.kind == .field) then
+          if (← look (.worth e.id)) matches .not _ | .fails .. then return .loose
         let x ← constant c.site.piece e.id
         -- The number of a case has to be known now (§3.6.3 point 2).
         if t = .builtin .int && x matches .later then
           if (← decl? d).any (·.kind == .case) then .refuse .notConst (c.at_ e.id)
-        return x
+        return .value x
 
 /-- The items that rest on values. -/
 def valueItem (v : DeclView) (N : Names) : (i : Item) → i.Source → Option (Answer i)
   | .type d (.param i), .inferred e => some (answerOf none some (valueType v N (.body ⟨d, .default i⟩) d e))
   | .type d _, .inferred e => some (answerOf none some (valueType v N (.body ⟨d, .init⟩) d e))
-  | .const d, some e => some (answerOf .failed .value (constantValue v N d e))
+  | .const d, some e => some (answerOf .failed id (constantValue v N d e))
   | _, _ => none
 
 end Check

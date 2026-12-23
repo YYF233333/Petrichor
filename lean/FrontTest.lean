@@ -112,7 +112,7 @@ def same : (i : Item) → i.Ans → i.Ans → Bool
   | .type .., a, b => a == b
   | .legal _, a, b => a == b
   | .const _, .value (.int a), .value (.int b) => a == b
-  | .const _, .failed, .failed => true
+  | .const _, .failed, .failed | .const _, .loose, .loose => true
   | .const _, _, _ => false
   | _, _, _ => true
 

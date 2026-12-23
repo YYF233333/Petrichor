@@ -769,7 +769,8 @@ def bound : Codec Bound :=
   ((list upper).pair (list cap)).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.uppers, x.caps)) (fun _ => rfl)
 
 def constAns : Codec ConstAns :=
-  sum [⟨unit, fun _ => .failed⟩, ⟨constVal, .value⟩] (fun | .failed => ⟨0, ()⟩ | .value v => ⟨1, v⟩)
+  sum [⟨unit, fun _ => .failed⟩, ⟨constVal, .value⟩, ⟨unit, fun _ => .loose⟩]
+    (fun | .failed => ⟨0, ()⟩ | .value v => ⟨1, v⟩ | .loose => ⟨2, ()⟩)
     (by intro a; cases a <;> rfl) (by decide)
 
 def creation : Codec Creation :=
