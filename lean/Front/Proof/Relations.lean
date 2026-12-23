@@ -141,6 +141,11 @@ theorem conv_go {H H' : Hier} {Δ : Env} {own : DeclId → Bool} {ok : List Item
       exact i (split _ _ l).1 (split _ _ u).1
     · simp only [lows] at l u
       exact j (split _ _ l).2 (split _ _ u).2
+  | @settled _ _ _ k' n _ i =>
+    intro l u
+    refine .settled (k := k') (fun x => n ((a.keeps _ _ l u).mpr x)) ?_
+    simp only [lows] at l u
+    exact i l u
   | toVariant n k => exact fun _ _ => .toVariant n (toHost_go a k)
   | toArray k => exact fun _ _ => .toArray ((a.has _ _ (.inl rfl)).mp k)
   | toDict k => exact fun _ _ => .toDict ((a.has _ _ (.inl rfl)).mp k)

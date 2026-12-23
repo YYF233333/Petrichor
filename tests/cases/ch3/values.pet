@@ -28,6 +28,16 @@ func by_sides(sprites: Array[Sprite2D], task: Task[int], sum: Result[int, String
 	var given: func() -> float = call_  #! mismatch at `call_`
 
 
+#> 3.1.1.4: the end of a task goes over where what it ends with does, and one that ends with nothing is only itself
+func by_end(end: Settled[int], none: Settled[void], sprite: Settled[Sprite2D]) -> void:
+	var x: Settled[float] = end
+	var maybe: Settled[int?]? = end
+	var node: Settled[Node] = sprite
+	var text: Settled[String] = end  #! mismatch at `end`
+	var some: Settled[int] = none  #! mismatch at `none`
+	var gone: Settled[void] = end  #! mismatch at `end`
+
+
 #> 3.1.1.5: into a plain type of the engine goes only what the engine can hold as that
 func plain(maybe: Variant?, hits: Array[Hit], gaps: Array[int?], ints: Array[int], hit: Hit) -> void:
 	var v: Variant = maybe  #! mismatch at `maybe`

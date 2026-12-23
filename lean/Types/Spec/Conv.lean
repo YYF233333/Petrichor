@@ -39,6 +39,7 @@ inductive ConvKind where
   (03:17-21). -/
   | option
   | result
+  | settled
   | toVariant
   /-- To a bare `Array`, `Dictionary`, `Callable` or `Signal`. -/
   | toBare
@@ -118,6 +119,10 @@ inductive Conv (H : Hier) (Δ : Env) : Origin → Ty → Ty → ConvKind → Pro
   | result {o : Origin} {a b e f : Ty} {k l : ConvKind} :
       ¬ Keeps H Δ (.result a e) (.result b f) → Conv H Δ {} a b k → Conv H Δ {} e f l →
       Conv H Δ o (.result a e) (.result b f) .result
+  /-- 03 §3.1.1 item 4. A cancellation has nothing that could convert. -/
+  | settled {o : Origin} {a b : Ty} {k : ConvKind} :
+      ¬ Keeps H Δ (.settled a) (.settled b) → Conv H Δ {} a b k →
+      Conv H Δ o (.settled a) (.settled b) .settled
   /-- 03:23. -/
   | toVariant {o : Origin} {s : Ty} :
       s ≠ .variant → ToHost H Δ o s → Conv H Δ o s .variant .toVariant

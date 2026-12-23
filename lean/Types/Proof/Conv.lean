@@ -28,6 +28,7 @@ theorem Conv.not_keeps {H : Hier} {Δ : Env} {o : Origin} {s t : Ty} {k : ConvKi
   | upcast => exact absurd rfl n'
   | option _ _ _ _ _ k _ => exact k
   | result k => exact k
+  | settled k => exact k
   | widen w =>
     intro k
     cases k with
@@ -48,6 +49,7 @@ theorem Conv.not_keeps {H : Hier} {Δ : Env} {o : Origin} {s t : Ty} {k : ConvKi
 def Ty.ruleTo : Ty → ConvKind
   | .option _ => .option
   | .result _ _ => .result
+  | .settled _ => .settled
   | .variant => .toVariant
   | .builtin .bareArray | .builtin .bareDict | .builtin .bareCallable | .builtin .bareSignal =>
       .toBare

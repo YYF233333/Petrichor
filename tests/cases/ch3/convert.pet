@@ -280,6 +280,35 @@ func as_float(x: int) -> float:
 	print(b)
 
 
+signal never()
+
+async func gives_seven() -> int:
+	return 7
+
+async func hangs() -> int:
+	await never
+	return 1
+
+#> 3.1.1.4: so does the end of a task, and a cancelled one stays cancelled
+#> call ends()
+#>   7.0
+#>   0
+@reflect func ends() -> void:
+	ended().detach()
+
+async func ended() -> void:
+	var done: Settled[float] = await gives_seven().settled()
+	match done:
+		Finished(var x): print(x)
+		Cancelled(var why): print("cancelled")
+	var stopped := hangs()
+	stopped.cancel()
+	var other: Settled[float?] = await stopped.settled()
+	match other:
+		Finished(var x): print(x)
+		Cancelled(var why): print(int(why))
+
+
 #> 3.2.1f: each side of a conditional expression is converted to the whole target by itself
 #> call sides(true)
 #>   None

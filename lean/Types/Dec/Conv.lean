@@ -61,6 +61,8 @@ def arms (k l : ConvKind) : ConvKind :=
   else if preserves k && preserves l then .upcast
   else .result
 
+def side (k : ConvKind) : ConvKind := if preserves k then k else .settled
+
 private theorem peel_size (t : Ty) : sizeOf t.peel.2 ≤ sizeOf t := by
   induction t using TyN.peel.induct with
   | case1 t ih => simp only [TyN.peel, TyN.option.sizeOf_spec]; omega
@@ -82,6 +84,8 @@ def conv (H : Hier) (Δ : Env) (o : Origin) (s t : Ty) : Option ConvKind :=
     let k ← conv H Δ {} a b
     let l ← conv H Δ {} e f
     return arms k l
+  -- `Settled[void]` is no more than itself.
+  | .settled a, .settled b => if a = b then some .same else (conv H Δ {} a b).map side
   | s, t => atom H Δ o s t
 termination_by sizeOf t
 decreasing_by
