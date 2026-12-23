@@ -21,6 +21,10 @@ cannot run by the reason. `runs.txt` says how many run of each program, and whic
 of them are known to give something else. A change that makes more cases run, or
 repairs one, takes that in with `--accept`; nothing else changes this file.
 
+`python tests/cases/functions.py GODOT` compares the type of each global function's
+result, for every type of its arguments, with what Godot gives. `functions.txt` has
+the differences and why.
+
 The programs whose names begin with `tables` have many values for the built-in
 functions. Their text without each `@reflect` is GDScript too, and
 `python tests/cases/godot.py GODOT WORK` runs them in Godot and compares.
