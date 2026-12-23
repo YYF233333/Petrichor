@@ -1,0 +1,103 @@
+#pragma once
+
+#include "exec/value.h"
+
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace petrichor::exec {
+
+constexpr uint32_t NO_FORM = 0xFFFFFFFF;
+
+// The kinds of value, by which a host reads and writes slots.
+enum class ValueKind {
+	INT,
+	BOOL,
+	FLOAT,
+	OBJECT, // A class without bound, or T? of one.
+	BINDING, // A bound class (spec §8.2.2), or T? of one.
+	FAULT,
+	REASON,
+	SITE,
+	TICKET,
+	TASK,
+	CTX,
+	TYPE, // Type[T]: the address of T's record.
+	ENGINE, // A value of the engine's own, as ptrcall has it; `engine` says which.
+	EMPTY_PLUS,
+	TUPLE, // A product: a tuple, a record or a struct.
+	SUM, // T? but of a class, and an enum with payloads.
+	ENUM, // A closed enum, by its number.
+	OTHER,
+};
+
+struct TypeRecord;
+
+// A part of a value, `offset` slots into it.
+struct Part {
+	std::string name; // The field's, `_0`, ... in a tuple; empty where nothing names it.
+	const TypeRecord *type; // Null only of a Ctx, in a program without int or Task.
+	uint32_t offset;
+	uint32_t width;
+};
+
+// One of the forms that a value of a type takes: an arm of a `case` on it.
+struct Case {
+	std::string tag;
+	int64_t value; // What the tag slot holds. The last case stands for every other value.
+	std::vector<Part> parts;
+};
+
+// How the values of a type sit in slots, and what a holding of one takes: the
+// one description that the loader, a host and a native backend share, and
+// what a value of `Type[T]` points to (spec §8.2.2).
+//
+// A host has one record for each type as a program declares it, by all that
+// the record says and leads to, and never frees one: a value outlives the
+// program that made it, and after a reload the same text can name a type of
+// another layout.
+struct TypeRecord {
+	std::string text; // As the program prints the type.
+	std::string name; // The declared name, without type arguments; empty of a type without one.
+	ValueKind kind = ValueKind::OTHER;
+	uint8_t engine = 0; // Of an ENGINE: its GDExtensionVariantType.
+	uint32_t width = NO_FORM; // In slots.
+	// What a `case` on a value takes it apart into, in the order of Core-K's
+	// arms: `fields` alone of a product, the tags of a sum. Empty of a value
+	// that no `case` takes.
+	std::vector<Case> cases;
+	uint32_t tag = 0; // The slot that tells the cases apart, where there is more than one.
+	bool tagged = false; // That slot is the tag's own, after the parts of the widest case.
+	bool spare = false; // No value has 0 in slot 0, so that T? needs no tag of its own.
+	// The type arguments. Null for one that the executor has no form for.
+	std::vector<const TypeRecord *> args;
+
+	// A value carries a holding (spec §8.2.1). Its host then counts one more
+	// for a copy, or returns false and has counted nothing, and lets go of
+	// one. Null where the host has none for it.
+	bool holds = false;
+	bool (*copy)(const TypeRecord &p_type, const Slot *p_from, Slot *r_to) = nullptr;
+	void (*drop)(const TypeRecord &p_type, Slot *p_value) = nullptr;
+
+	const Case &case_of(const Slot *p_value) const;
+	const Case *find(const std::string &p_tag) const;
+};
+
+// The records of a host.
+class TypeRecords {
+public:
+	virtual ~TypeRecords() = default;
+	// Sets `copy` and `drop` of a new record that `holds`. The records of its
+	// parts are finished; one of its `args` need not be.
+	virtual void hold(TypeRecord &) {}
+
+	// Internal to make_forms, which holds the lock while it adds.
+	std::mutex mutex;
+	std::unordered_map<std::string, std::unique_ptr<TypeRecord>> by_key;
+};
+
+} // namespace petrichor::exec

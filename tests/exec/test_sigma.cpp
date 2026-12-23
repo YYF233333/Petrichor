@@ -21,7 +21,7 @@ public:
 			r_type = "StringName";
 			return {};
 		}
-		const ops::EngineType node{ "Node", true }, tree{ "SceneTree", true }, object{ "Object", true }, integer{ "int", false }, boolean{ "bool", false }, real{ "float", false }, node_2d{ "Node2D", true }, timer{ "Timer", true };
+		const ops::EngineType node{ "Node", true }, tree{ "SceneTree", true }, object{ "Object", true }, integer{ "int", false }, boolean{ "bool", false }, real{ "float", false }, node_2d{ "Node2D", true }, timer{ "Timer", true }, vector2{ "Vector2", false };
 		const std::map<std::string, std::pair<std::vector<ops::EngineType>, std::optional<ops::EngineType>>> methods = {
 			{ "Node.get_tree", { { node }, tree } },
 			{ "Node.is_inside_tree", { { node }, boolean } },
@@ -30,6 +30,8 @@ public:
 			{ "Object.notification", { { object, integer, boolean }, std::nullopt } },
 			{ "Node2D.set_rotation", { { node_2d, real }, std::nullopt } },
 			{ "Node2D.get_rotation", { { node_2d }, real } },
+			{ "Node2D.set_position", { { node_2d, vector2 }, std::nullopt } },
+			{ "Node2D.get_position", { { node_2d }, vector2 } },
 			{ "Timer.set_wait_time", { { timer, real }, std::nullopt } },
 			{ "Timer.get_wait_time", { { timer }, real } },
 			{ "Timer.set_one_shot", { { timer, boolean }, std::nullopt } },
@@ -72,11 +74,11 @@ public:
 	bool check_sigma(const Image &p_image, std::string &r_error) override {
 		return exec::check_sigma(p_image, Facts(), r_error);
 	}
-	bool bind_storage(const Image &, uint32_t, StorageFns &r_fns, std::string &) override {
+	bool bind_storage(const Image &, uint32_t, const Types &, StorageFns &r_fns, std::string &) override {
 		r_fns = { [](Thread &, void *, const Slot *, Slot *) {}, [](Thread &, void *, const Slot *, Slot *) {}, [](Thread &, void *, const Slot *, const Slot *, Slot *) {}, nullptr };
 		return true;
 	}
-	bool bind_request(const Image &, uint32_t, const std::vector<k::TyId> &, RequestFn &r_fn, std::string &) override {
+	bool bind_request(const Image &, uint32_t, const Types &, RequestFn &r_fn, std::string &) override {
 		r_fn = { [](Thread &, void *, const Slot *, Slot *) { return 0u; }, nullptr };
 		return true;
 	}

@@ -5,6 +5,7 @@ type Object = class
 type Timer = class extends Node
 type script.Drift = class extends Node2D bound
 storage member.script.Drift.speed(script.Drift): float shared pre @rt.binding_live.script.Drift(#0) else BindingTerminated empty SlotEmpty
+storage member.script.Drift.home(script.Drift): Vector2 shared pre @rt.binding_live.script.Drift(#0) else BindingTerminated empty SlotEmpty
 storage member.script.Drift.last(script.Drift): float shared pre @rt.binding_live.script.Drift(#0) else BindingTerminated empty SlotEmpty
 storage rt.binding_live.script.Drift(script.Drift): bool ro shared empty BindingTerminated
 storage rt.object_alive(Object): bool ro shared
@@ -15,6 +16,8 @@ request rt.fail.ObjectFreed(Site) fails ObjectFreed { failed(Fault) fault }
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 request engine.call.Node2D.set_rotation(Node2D, float) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }
 request engine.call.Node2D.get_rotation(Node2D) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(float) }
+request engine.call.Node2D.set_position(Node2D, Vector2) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }
+request engine.call.Node2D.get_position(Node2D) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(Vector2) }
 request engine.call.Timer.set_wait_time(Timer, float) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }
 request engine.call.Timer.get_wait_time(Timer) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(float) }
 request engine.call.Timer.set_one_shot(Timer, bool) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }
@@ -31,6 +34,8 @@ contract script.Drift.one_shot(Ctx, script.Drift, Timer, bool) -> (bool) delta 1
 contract script.Drift.extends.one_shot(Ctx, script.Drift, Timer, bool) -> (bool) ctx sync final { ok fault }
 contract script.Drift.pace(Ctx, script.Drift) -> (float) delta 1 { ok fault stop }
 contract script.Drift.extends.pace(Ctx, script.Drift) -> (float) ctx sync final { ok fault }
+contract script.Drift.place(Ctx, script.Drift, Vector2) -> (Vector2) delta 1 { ok fault stop }
+contract script.Drift.extends.place(Ctx, script.Drift, Vector2) -> (Vector2) ctx sync final { ok fault }
 contract script.Drift.same(Ctx, script.Drift, float) -> (float) delta 1 { ok fault stop }
 contract script.Drift.extends.same(Ctx, script.Drift, float) -> (float) ctx sync final { ok fault }
 
@@ -104,4 +109,18 @@ script.Drift.pace(ctx: Ctx, self: script.Drift) -> (float) {
 
 script.Drift.extends.pace(ctx: Ctx, self: script.Drift) -> (float) {
     op[direct script.Drift.pace](ctx, self) @ℓ
+}
+
+script.Drift.place(ctx: Ctx, self: script.Drift, to: Vector2) -> (Vector2) {
+    seq(
+        op[swapIn member.script.Drift.home](self, to) @place#func_1,
+        seq(
+            op[ask engine.call.Node2D.set_position](op[view Node2D](self) @place#func_2, to) @place#func_3,
+            op[ask engine.call.Node2D.get_position](op[view Node2D](self) @place#func_4) @place#func_5
+        )
+    )
+}
+
+script.Drift.extends.place(ctx: Ctx, self: script.Drift, to: Vector2) -> (Vector2) {
+    op[direct script.Drift.place](ctx, self, to) @ℓ
 }

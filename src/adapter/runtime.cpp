@@ -256,9 +256,13 @@ bool Runtime::check_sigma(const exec::Image &p_image, std::string &r_error) {
 
 // Storage families -------------------------------------------------------------
 
-bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error) {
+bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, const Types &p_types, exec::StorageFns &r_fns, std::string &r_error) {
 	const k::Storage &st = p_image.program().storages[p_storage];
 	const std::string name = p_image.str(st.name);
+	if (!p_types.empty()) {
+		r_error = "the run time has no storage family " + p_image.row_text(st.name, st.targs);
+		return false;
+	}
 	if (starts_with(name, "member.")) {
 		return bind_member(p_image, p_storage, r_fns, r_error);
 	}
@@ -301,14 +305,29 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, exec:
 // checked first (check_sigma): its name carries its static argument
 // (rt.fail.SlotEmpty for rt.fail[K]), and its replies come in the table's
 // order.
-bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const std::vector<k::TyId> &p_static, exec::RequestFn &r_fn, std::string &r_error) {
+bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const Types &p_types, exec::RequestFn &r_fn, std::string &r_error) {
 	const k::Request &r = p_image.program().requests[p_request];
 	const std::string name = p_image.str(r.name);
-	if (!p_static.empty()) {
-		r_error = "the run time's rows carry their static arguments in the name";
-		return false;
-	}
 	std::lock_guard<std::mutex> lock(mutex);
+	if (!p_types.empty()) {
+		// object.new[C](Type[C]): an object with the binding of the program's
+		// own class C, whose members nothing has set yet.
+		const std::string cls = p_types[0]->text;
+		if (name != "object.new" || p_types.size() != 1) {
+			r_error = "the run time has no " + p_image.row_text(r.name, r.targs);
+			return false;
+		}
+		if (p_image.request_text(p_request) != "request object.new[" + cls + "](Type[" + cls + "]) yields { made(" + cls + ") failed(Fault) fault }") {
+			r_error = "the run time's line for object.new is another";
+			return false;
+		}
+		if (p_types[0]->kind != ValueKind::BINDING || p_types[0]->holds) {
+			r_error = "this run time makes objects of a script's class that is no RefCounted alone";
+			return false;
+		}
+		r_fn = { &Runtime::object_new, const_cast<exec::Image *>(&p_image) };
+		return true;
+	}
 	// rt.fail.K(Site) fails K { failed(Fault) fault }: raises the ProgramError
 	// K at the site.
 	if (r.fails) {
@@ -332,7 +351,7 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 		}
 		EngineCall call{ bind, {}, returned, 0, r.replies.size() == 2 ? 1 : exec::NO_ANSWER };
 		for (size_t i = 1; i < r.params.size(); i++) {
-			call.args.push_back(find_crossing(kind_of(p_image, r.params[i])));
+			call.args.push_back(find_crossing(p_image.record(r.params[i])));
 			if (!call.args.back()) {
 				r_error = "a value of " + p_image.type_text(r.params[i]) + " does not cross to the engine";
 				return false;
@@ -429,6 +448,17 @@ uint32_t Runtime::engine_call(exec::Thread &, void *p_context, const Slot *p_arg
 		r_payload[1] = 0;
 	}
 	return c.ok;
+}
+
+uint32_t Runtime::object_new(exec::Thread &, void *p_image, const Slot *, Slot *r_payload) {
+	const PetInstance *instance = PetScript::make(static_cast<const exec::Image *>(p_image));
+	if (!instance) {
+		r_payload[0] = make_fault("NullFromEngine");
+		return 1;
+	}
+	r_payload[0] = instance->id;
+	r_payload[1] = instance->binding;
+	return 0;
 }
 
 // Tasks and waits ------------------------------------------------------------------
@@ -742,7 +772,7 @@ bool arguments(const exec::Image &p_image, uint32_t p_entry, const PetInstance &
 	for (int i = 0; i < p_count; i++) {
 		const k::TyId type = params[size_t(i) + 2].second;
 		if (!Runtime::to_slots(p_image, type, *p_args[i], r_slots)) {
-			const Crossing *c = find_crossing(kind_of(p_image, type));
+			const Crossing *c = find_crossing(p_image.record(type));
 			r_error.error = GDEXTENSION_CALL_ERROR_INVALID_ARGUMENT;
 			r_error.argument = i;
 			r_error.expected = c ? c->type : Variant::NIL;
@@ -796,7 +826,7 @@ Variant Runtime::call(const exec::Image &p_image, uint32_t p_entry, const PetIns
 // Values ---------------------------------------------------------------------------
 
 bool Runtime::to_variant(const exec::Image &p_image, k::TyId p_type, const Slot *p_slots, Variant &r_value) {
-	const Crossing *c = find_crossing(kind_of(p_image, p_type));
+	const Crossing *c = find_crossing(p_image.record(p_type));
 	if (!c) {
 		r_value = Variant();
 		return true;
@@ -805,13 +835,13 @@ bool Runtime::to_variant(const exec::Image &p_image, k::TyId p_type, const Slot 
 }
 
 bool Runtime::to_slots(const exec::Image &p_image, k::TyId p_type, const Variant &p_value, std::vector<Slot> &r_out) {
-	const Crossing *c = find_crossing(kind_of(p_image, p_type));
+	const Crossing *c = find_crossing(p_image.record(p_type));
 	if (!c) {
 		return false;
 	}
 	const size_t at = r_out.size();
 	r_out.resize(at + c->width);
-	return c->receive(p_image, p_type, p_value, r_out.data() + at);
+	return c->receive(p_image.record(p_type), p_value, r_out.data() + at);
 }
 
 // A Fault is the row of ops::FAULTS and the site where it arose, in the image

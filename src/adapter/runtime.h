@@ -71,8 +71,8 @@ public:
 	// The program's Σ is the one of src/ops/ops.txt, with this Godot's methods
 	// and signals (exec::check_sigma).
 	bool check_sigma(const exec::Image &p_image, std::string &r_error) override;
-	bool bind_storage(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error) override;
-	bool bind_request(const exec::Image &p_image, uint32_t p_request, const std::vector<k::TyId> &p_static_args, exec::RequestFn &r_fn, std::string &r_error) override;
+	bool bind_storage(const exec::Image &p_image, uint32_t p_storage, const Types &p_types, exec::StorageFns &r_fns, std::string &r_error) override;
+	bool bind_request(const exec::Image &p_image, uint32_t p_request, const Types &p_types, exec::RequestFn &r_fn, std::string &r_error) override;
 
 	// The host enters an entry that takes the context sync: an independent
 	// sync(i) (spec §5.3.1). Its parameters are the Ctx, `p_self` and the
@@ -158,6 +158,7 @@ private:
 	std::shared_ptr<TaskRecord> find(TaskRecord *p_task);
 
 	static uint32_t fail(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
+	static uint32_t object_new(exec::Thread &p_thread, void *p_image, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t engine_call(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t wait_signal(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t task_start(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
