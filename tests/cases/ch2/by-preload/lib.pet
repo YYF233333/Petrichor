@@ -1,0 +1,13 @@
+# Without a class_name: its path is the only way here.
+
+pub const STEP := 3
+
+pub static func twice(n: int) -> int:
+	return n * 2
+
+pub func own() -> String:
+	return "own"
+
+pub class Inside:
+	pub static func label() -> String:
+		return "inside"

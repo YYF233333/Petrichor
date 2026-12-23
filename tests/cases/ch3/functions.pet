@@ -152,3 +152,17 @@ func with_bare(c: Callable, s: Signal) -> void:
 	print(c == add, add != c, s == open, open == s)
 	print(s == hit)  #! no_operator at `s == hit`
 	print(s == add)  #! no_operator at `s == add`
+
+
+#> 3.3.1d: `call_deferred` checks its arguments like `call`, and gives nothing
+func deferred() -> void:
+	add.call_deferred(1, 2)
+	add.call_deferred(1, "b")  #! mismatch at `"b"`
+	var sum: int = add.call_deferred(1, 2)  #! no_value at `add.call_deferred(1, 2)`
+
+async func waits() -> void:
+	pass
+
+func deferred_async() -> void:
+	waits.call_deferred()  #! no_member at `call_deferred`
+	(func(): waits().detach()).call_deferred()

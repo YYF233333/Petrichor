@@ -200,3 +200,16 @@ class Dying:
 	if true:
 		var d := Dying.new(keeper = k)
 	print(len(k.kept))
+
+
+class Bell extends Node:
+	signal rang()
+
+
+#> 4.2.2.2: a signal is read like any member, so not when the script is gone
+#> call signal_of_lost()
+#>   ! BindingTerminated at `bell.rang`
+@reflect func signal_of_lost() -> void:
+	var bell := Bell.new()
+	bell.set_script(null)
+	print(bell.rang.is_null())

@@ -1,0 +1,45 @@
+# §3.3.1 and §3.4.1: what functions and signals with a signature can do beyond
+# their own methods, as a `Callable` and a `Signal` of the engine.
+
+signal hurt(n: int)
+
+@reflect signal seen(n: int)
+
+func noted(n: int) -> int:
+	print("noted ", n)
+	return n
+
+
+#> 3.3.1d: `call_deferred` calls the function at the end of the frame, and `is_valid` asks for its object
+#> call later()
+#>   true
+#>   now
+#> frame
+#>   noted 3
+@reflect func later() -> void:
+	print(noted.is_valid())
+	noted.call_deferred(3)
+	print("now")
+
+
+#> 3.4.1c1: a signal has its name and its object, whether it is marked `@reflect` or not
+#> call source()
+#>   hurt seen
+#>   true
+#>   true
+#>   false
+@reflect func source() -> void:
+	print(hurt.get_name(), " ", seen.get_name())
+	print(hurt.get_object() == self)
+	print(hurt.get_object_id() == get_instance_id())
+	print(hurt.is_null())
+
+
+#> 3.4.1c2: one that is marked has the rest of the engine's `Signal` too
+#> call connected()
+#>   false 0
+#>   true 1
+@reflect func connected() -> void:
+	print(seen.has_connections(), " ", seen.get_connections().size())
+	seen.connect(noted)
+	print(seen.has_connections(), " ", seen.get_connections().size())
