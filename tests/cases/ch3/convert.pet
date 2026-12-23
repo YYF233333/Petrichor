@@ -452,3 +452,37 @@ func look(c: Callable) -> void:
 	print(c is func() -> int, " ", c is func() -> String)
 	print(c is func() -> Result[int, int])
 	print((c as func() -> int).unwrap().call())
+
+
+#> 3.1.2e: encoding keeps the kind of a container
+#> call kept_kind()
+#>   true
+#>   false
+@reflect func kept_kind() -> void:
+	var v := Variant(PackedInt32Array([1, 2]))
+	print(v is PackedInt32Array)
+	print(v is Array)
+
+
+#> 3.1.2f 3.1.2d: what `Array(e)` does goes by the written type of `e`, and by what is inside of a `Variant`
+#> call array_of()
+#>   [1, 2, 3]
+#>   [1, 2]
+#>   [1, 2, 3]
+#>   [1, 2]
+#>   [1, 2, 3]
+@reflect func array_of() -> void:
+	var inside := [1, 2]
+	var v: Variant = inside
+	Array(v).append(3)
+	print(inside)
+	var packed := PackedInt32Array([1, 2])
+	var made := Array(packed)
+	made.append(3)
+	print(packed)
+	print(made)
+	v = packed
+	made = Array(v)
+	made.append(3)
+	print(packed)
+	print(made)

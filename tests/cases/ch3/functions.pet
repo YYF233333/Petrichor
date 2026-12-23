@@ -136,3 +136,25 @@ func chosen(f: func(Node) -> Sprite2D, g: func(Node2D) -> Node, h: func(int) -> 
 
 func general(fs: Array[func(Node2D) -> Node]) -> void:
 	pass
+
+
+signal hidden()
+
+#> 3.3.1d: `call_deferred` checks its arguments like `call`, and gives nothing
+func deferred() -> void:
+	add.call_deferred(1, 2)
+	add.call_deferred(1, "b")  #! mismatch at `"b"`
+	var sum: int = add.call_deferred(1, 2)  #! mismatch at `add.call_deferred(1, 2)`
+
+async func waits() -> void:
+	pass
+
+func deferred_async() -> void:
+	waits.call_deferred()  #! no_member at `call_deferred`
+	(func(): waits().detach()).call_deferred()
+
+
+#> 3.4.1c1 3.4.1c2: a signal that is not marked `@reflect` cannot be looked up in the engine's table
+func looked_up() -> void:
+	print(hidden.get_name(), hidden.is_null())
+	print(hidden.has_connections())  #! not_by_name at `hidden`
