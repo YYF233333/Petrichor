@@ -16,25 +16,23 @@ import Meaning.Proof.Entered
 namespace Meaning.Proof.Table
 open Lean Elab Command
 
-/-- The functions that are not proved. -/
+/-- The functions that are not proved without a premise. -/
 def unproved : List Lean.Name := [
-  -- Proved as far as the forms of `Judge.covered` and `Judge.coveredStmt` go.
-  ``J.bind, ``J.map, ``J.both, ``J.all, ``Term.valued, ``Term.settled, ``Judge.at_, ``Judge.into, ``Judge.fit, ``Judge.unary,
-  ``Judge.unaryTerm, ``Judge.binary, ``Judge.operands, ``Judge.operators, ``Judge.arguments, ``Judge.shown,
-  ``Judge.print, ``Judge.ownCall, ``Judge.bareCall, ``Judge.give, ``Judge.exprId, ``Judge.term, ``Judge.operandTerms, ``Judge.argTerms,
-  ``Judge.numbered, ``Judge.statement, ``Judge.body, ``Judge.local?, ``Judge.localValue, ``Judge.nameTerm, ``Judge.first, ``Judge.declare, ``Judge.assign,
-  ``Judge.update, ``Judge.target, ``Judge.terms, ``Judge.entryTerms, ``Judge.literalType, ``Judge.sources, ``Judge.array, ``Judge.EntryTerm.into,
-  ``Judge.EntryTerm.srcs, ``Judge.entrySources, ``Judge.dict,
-  -- Only that a refusal is right, for a file of functions of these forms.
-  ``Fill.name, ``Fill.meant, ``Fill.typeOf, ``Judge.isLanguage, ``Judge.typeName, ``Judge.written, ``Judge.writtens, ``Judge.part,
-  ``Judge.parts, ``Judge.typeId, ``Judge.typed, ``Judge.typed?, ``Judge.param, ``Judge.result, ``Judge.header, ``Judge.declared,
-  ``Judge.declared.itemId, ``Judge.isHead, ``Judge.filledBody, ``Judge.filledItem, ``Judge.annotations, ``Judge.based, ``Judge.baseIn,
-  ``Judge.typeNames, ``Judge.lack, ``Judge.withItems, ``Judge.withAnswers, ``Judge.Names.of, ``Judge.Names.id, ``Judge.Names.table,
-  ``Judge.rootItems, ``Judge.fillOf, ``Judge.shellsOf, ``Judge.fileShell, ``Judge.programOf, ``Judge.outline, ``Judge.fill, ``Input.source,
-  ``Shell.class_, ``J.toOption, ``J.or,
-  -- Nothing.
-  ``Judge.absent, ``Judge.chain, ``Judge.along, ``Judge.linkTerms, ``Judge.storage,
-  ``Judge.startOf, ``Judge.filledInit, ``Judge.shell, ``Judge.shells, ``StructShell.struct_]
+  -- `whole_file` has them: in a file of `Judge.coveredFile` their answer is the only one, and what they refuse has none. `entry` calls no other file
+  -- illegal because of them.
+  ``J.bind, ``J.map, ``J.both, ``J.all, ``J.toOption, ``J.or, ``Term.valued, ``Term.settled, ``Judge.at_, ``Judge.into, ``Judge.fit, ``Judge.unary,
+  ``Judge.unaryTerm, ``Judge.binary, ``Judge.operands, ``Judge.operators, ``Judge.arguments, ``Judge.shown, ``Judge.print, ``Judge.ownCall,
+  ``Judge.bareCall, ``Judge.chain, ``Judge.linkTerms, ``Judge.give, ``Judge.exprId, ``Judge.term, ``Judge.operandTerms, ``Judge.argTerms, ``Judge.numbered,
+  ``Judge.local?, ``Judge.localValue, ``Judge.nameTerm, ``Judge.literalType, ``Judge.sources, ``Judge.array, ``Judge.terms, ``Judge.EntryTerm.into,
+  ``Judge.EntryTerm.srcs, ``Judge.entrySources, ``Judge.dict, ``Judge.entryTerms, ``Judge.first, ``Judge.declare, ``Judge.assign, ``Judge.update,
+  ``Judge.target, ``Judge.statement, ``Judge.body,
+  ``Fill.name, ``Fill.meant, ``Judge.isLanguage, ``Judge.typeName, ``Judge.written, ``Judge.writtens, ``Judge.part, ``Judge.parts, ``Judge.typeId,
+  ``Judge.typed, ``Judge.typed?, ``Fill.typeOf, ``Judge.param, ``Judge.result, ``Judge.annotations, ``Judge.header, ``Judge.declared,
+  ``Judge.declared.itemId, ``Judge.isHead, ``Judge.filledBody, ``Judge.filledItem, ``Judge.based, ``Judge.baseIn, ``Judge.typeNames, ``Judge.lack,
+  ``Judge.withItems, ``Judge.withAnswers, ``Judge.Names.of, ``Judge.Names.id, ``Judge.Names.table, ``Judge.rootItems, ``Judge.fillOf, ``Judge.shellsOf,
+  ``Judge.fileShell, ``Judge.programOf, ``Judge.outline, ``Judge.fill, ``Input.source, ``Shell.class_,
+  -- No theorem speaks of them. They are asked only where there is a reading, which never makes a source illegal, or they answer nothing.
+  ``Judge.absent, ``Judge.along, ``Judge.storage, ``Judge.startOf, ``Judge.filledInit, ``Judge.shell, ``Judge.shells, ``StructShell.struct_]
 
 def judging : List (Lean.Name × String) :=
   [(`Meaning.Judge.Answer, include_str "../Judge/Answer.lean"), (`Meaning.Judge.Rules, include_str "../Judge/Rules.lean"),
