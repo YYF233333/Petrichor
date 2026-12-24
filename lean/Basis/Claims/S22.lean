@@ -24,7 +24,7 @@ clause "2.2.2a2" "95cfd4baf8da"
 | "`new` 保留为类的构造入口名" : principle "A6.1" "`C.new` is one thing, and a method by that name would be a second"
 
 clause "2.2.2a3" "b51b06f59a0f"
-| "**内部类**" : fact DeclaredAgain
+| "**内部类**" : choice innerNames
 | "派生类的代码里" : fact ClassAgain
 | "例如 `class Sub" : fact ClassAgain
 
