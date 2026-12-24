@@ -274,3 +274,18 @@ wrong = "变量、常量和结构体也能与脚本基类的成员同名。"
 file = "lean/Meaning/Verify.lean"
 old = '&& (inner loc || !left name'
 new = '&& (inner loc || true || !left name'
+
+# 与 enum-no-float 同一个错，关系和判定函数都改，这样断的不只是两者一致的证明。
+[[conversions]]
+name = "enum-no-float-either"
+rule = "3.1.1.2b"
+makes = "stricter"
+wrong = "枚举不能给 `float`。关系和判定函数都改。"
+[[conversions.edits]]
+file = "lean/Types/Spec/Assign.lean"
+old = 'H.isPlainEnum e = true → Widens H (.enum_ e as) (.builtin .float)'
+new = 'H.isPlainEnum e = true → False → Widens H (.enum_ e as) (.builtin .float)'
+[[conversions.edits]]
+file = "lean/Types/Dec/Conv.lean"
+old = '| .enum_ e _, .builtin .int | .enum_ e _, .builtin .float => H.isPlainEnum e'
+new = '| .enum_ e _, .builtin .int => H.isPlainEnum e'
