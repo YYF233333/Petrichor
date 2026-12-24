@@ -19,11 +19,7 @@ A step is put together from
 - `Step.put`: a judge (`Out.Judge`) looks at the state and decides, and what it
   found goes under some keys;
 - `Step.seq`, `Step.each`: one after the other;
-- `Step.under`: on another flow than what comes after;
 - `Step.on`: by something that is always known, such as how the blocks nest.
-
-`Out.Move` gives its reports beside the state. A step is one on states with the
-reports in them (`Step.move`): then a list of any length is checked in a loop.
 -/
 
 namespace Check
@@ -478,8 +474,8 @@ theorem St.Le.say {s t : St} (l : St.Le s t) {ds es : List Diag} (q : fewer ds e
 /-- What the state knows under a key. -/
 @[inline] def look (k : Key) : Judge St k.Val := .look (·.at_ k) fun l e => l.at_ k _ e
 
-/-- What no part does yet, by the name of the part in tests/front/parts.txt. The program that
-runs the cases of the spec counts it apart; any other `internal` is a defect. -/
+/-- What no part does yet, by the name of the part in tests/front/parts.txt. A missing check is a compiler error,
+so an incomplete result cannot pass as a successful check. -/
 def unwritten {α : Type} (part : String) (at_ : Place) : Judge St α := .refuse (.internal s!"{part}: not written yet") at_
 
 /-- What the facts alone decide. -/
@@ -547,11 +543,6 @@ theorem _root_.Check.St.Le.onFlow {s t : St} (l : St.Le s t) {f g : Flow} (h : F
 
 theorem _root_.Check.St.Le.flow {s t s' t' : St} (l : St.Le s t) (k : St.Le s' t') :
     St.Le (s.withFlow s'.flow) (t.withFlow t'.flow) := l.onFlow k.now
-
-/-- `m` on the flow that `enter` makes, and then the flow from before. -/
-@[inline] def under (enter m : Step) : Step where
-  run v s := let f := s.flow; (m.run v (enter.run v s)).withFlow f
-  keeps h l := (m.keeps h (enter.keeps h l)).flow l
 
 end Step
 
@@ -899,12 +890,6 @@ def dict (n : UInt32) (ks vs : List UInt32) : Step :=
 def parts (n : UInt32) (ns : List UInt32) {α : List Shape → View → Type}
     (k : (ss : List Shape) → Judge St ((t : View) × α ss t)) : Step :=
   typed n do return (← k (← ns.mapM shape)).1
-
-/-- The reports of a step, as a call gives them back. -/
-def move (m : Step) : Move St where
-  run v s := let t := m.run v s; (t, t.reports)
-  keeps h l := m.keeps h l
-  quiet h l := (m.keeps h l).reports
 
 /-- **A checker made of steps makes no second error.** -/
 theorem is_quiet (m : Step) (start : DeclView → St) (less : ∀ v w, v.Mends w → St.Le (start v) (start w)) :

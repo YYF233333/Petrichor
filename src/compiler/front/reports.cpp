@@ -498,9 +498,6 @@ std::vector<Diagnostic> reports_of(uint32_t p_file, const Store &p_store, const 
 		for (const auto &[decl, of_decl] : said.decls) {
 			all.add(of_decl.reports);
 		}
-		for (const auto &[body, of_body] : said.bodies) {
-			all.add(of_body.reports);
-		}
 		all.add(said.reports);
 	}
 	std::set<const Cycle *> cycles;

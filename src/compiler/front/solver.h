@@ -25,7 +25,7 @@
 //
 // While its questions are gone through, an item waits for the one that it has come to, as
 // if its call had been made: the answers before are the same, so the call would ask for
-// that one too. So a cycle can close there as well. `Result::of_file` is the exception.
+// that one too. So a cycle can close there as well.
 //
 // All of it goes with loops and an own stack of what waits: a project can have chains of
 // thousands of items.
@@ -39,7 +39,6 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <unordered_set>
 #include <variant>
 #include <vector>
 
@@ -83,10 +82,7 @@ public:
 	// the whole list also where one of it needs an input, so that `Needs` has as many as
 	// can be told at once.
 	Ended items(const std::vector<wire::Item> &p_items, const StopFlag &p_stop);
-	// `Inputs::heads` of all files before the first file. The summaries in the result of a
-	// file become the results of its `body` items (Result::of_file). An item that is right
-	// in this state already keeps its result: something that the file asked for may rest
-	// on it.
+	// Work out the headers first, then each body as an item with its own dependencies.
 	Ended files(const std::vector<uint32_t> &p_files, const StopFlag &p_stop);
 	Ended saved(const std::vector<std::optional<uint32_t>> &p_files, const StopFlag &p_stop);
 	// The answer is not kept.
@@ -99,8 +95,6 @@ public:
 		uint64_t given_up = 0; // Those that had to wait for an item.
 		uint64_t questions = 0;
 		uint64_t reused = 0; // Results that were right without a call.
-		// Bodies that a call for the item and the call for the file have both checked.
-		uint64_t bodies_twice = 0;
 	};
 	const Counts &counts() const { return counts_; }
 	// Also asks each question of which `Facts::since` says that its answer is still the
@@ -116,8 +110,6 @@ private:
 	const Facts *facts_ = nullptr;
 	const Inputs *inputs_ = nullptr;
 	Counts counts_;
-	uint64_t body_revision_ = 0;
-	std::unordered_set<wire::Bytes, Store::BytesHash> called_bodies_;
 	bool distrust_since_ = false;
 };
 

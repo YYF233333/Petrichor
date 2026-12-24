@@ -18,8 +18,6 @@
 #include <godot_cpp/classes/scene_tree.hpp>
 #include <godot_cpp/classes/script_editor.hpp>
 
-#include <algorithm>
-
 using namespace godot;
 
 namespace petrichor {
@@ -106,9 +104,13 @@ void PetEditorPlugin::_exit_tree() {
 	// An export from the command line ends with 0 whatever its messages say
 	// (editor/editor_node.cpp:1478-1496; 6b1d992). A game that lacks a script does not pass
 	// for a good one there, although the spec promises no exit code (§7.1.2).
-	const PackedStringArray args = OS::get_singleton()->get_cmdline_args();
-	if (exporter->has_failed() && std::any_of(args.begin(), args.end(), [](const String &p_arg) { return p_arg.begins_with("--export-"); })) {
-		get_tree()->quit(1);
+	if (exporter->has_failed()) {
+		for (const String &arg : OS::get_singleton()->get_cmdline_args()) {
+			if (arg.begins_with("--export-")) {
+				get_tree()->quit(1);
+				break;
+			}
+		}
 	}
 	exporter.unref();
 }

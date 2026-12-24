@@ -56,8 +56,6 @@ structure BodyOut where
 
 structure FileOut where
   decls   : List (DeclId × DeclOut)
-  /-- Each as its own call gives it. -/
-  bodies  : List (BodyId × BodyOut)
   /-- What only shows once all bodies it depends on have been checked: a field
   that a creation leaves out. -/
   diags   : List Diag := []
@@ -73,12 +71,11 @@ structure SavedOut where
   deriving Inhabited
 
 def FileOut.allDiags (o : FileOut) : List Diag :=
-  o.decls.flatMap (·.2.diags) ++ o.bodies.flatMap (·.2.diags) ++ o.diags
+  o.decls.flatMap (·.2.diags) ++ o.diags
 
 /-! ## Conditions
 
-All of it is Lean's part: the checker's calls meet them. They rest on C++ for
-this:
+These are the conditions on the checker. They assume the following about C++:
 
 - it answers as `Front.FactsOk` says and hands items back unchanged;
 - the trees are parts of one that the parser can make (`Syntax.Raw.Valid`), and
@@ -134,14 +131,12 @@ structure BodyOk (v : DeclView) (b : BodyId) (rs : List Raw) (o : BodyOut) : Pro
   locals : ∀ l ∈ o.locals, l.True_ v (v.env b.owner) rs
   places : (o.summary.loads.map (·.2) ++ o.summary.creations.map (·.node)).all
              (fun id => (Raw.find rs id).isSome) = true
+  summary : v.item (.body b) = o.summary
 
 /-- `rs` gives the trees of each piece of the file. -/
 structure FileOk (v : DeclView) (broken : UInt32 → Bool) (file : UInt32) (rs : Piece → List Raw)
     (o : FileOut) : Prop where
   decls  : ∀ x ∈ o.decls, DeclOk v broken x.1 (rs (.decl x.1)) x.2
-  bodies : ∀ x ∈ o.bodies, BodyOk v x.1 (rs (.body x.1)) x.2
-  /-- They were given when the bodies were worked out as items. -/
-  summaries : ∀ x ∈ o.bodies, v.item (.body x.1) = x.2.summary
   diags  : (o.diags.map Diag.key).Nodup ∧ o.diags.all (·.on v (.decl ⟨file, 0⟩) []) = true
   why    : o.why.all (·.holds v broken o.allDiags) = true
 

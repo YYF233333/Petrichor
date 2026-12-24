@@ -10,8 +10,7 @@ import Front.Check.Bind
 /-
 Calls (§3.3). What a call goes to is found first (`callee`), so each argument knows what its
 place wants. After checking the arguments, `finish` records the result type.
-A wrong argument should produce one
-error and no second.
+An argument error does not change the result type of a resolved call.
 
 An operation of the language or the engine can have several signatures. Then the arguments are
 looked at first, with the type that all signatures want at a place, if it is one, and one of

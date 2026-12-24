@@ -105,12 +105,8 @@ def ofTask (r : Ty) (n : NameId) (around : Around) : List Entry :=
   | Front.Word.settled => [onSelf T [] (.task (.settled r)) (of1 (Library.task_settled r) (.arg 0))]
   | _ => []
 
-/-- An item of an array literal that is written into `Task.all` or `Task.any`: the results of
-such tasks need no common type (§3.4.2). -/
-def asItem (r : Ty) : Row [.task r] anyTask := sameAs
-
-/-- `Task.n(...)`. The first entry of `all` and `any` takes an array, the second what calls make
-of a literal by `asItem`. -/
+/-- The entries for `Task.all` and `Task.any` accept either a uniform
+array or a literal containing tasks with different result types. -/
 def ofTasks (n : NameId) (around : Around) : List Entry :=
   let both (r : Ty) (row : Row [.array anyTask] (.task r)) : List Entry :=
     [{ vars := 1, params := fun | [t] => [.array (.task t)] | _ => [], least := 1, result := fun _ => .task r

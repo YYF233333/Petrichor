@@ -30,11 +30,8 @@ using Cycle = std::vector<wire::Item>;
 
 struct Result {
 	base::Fingerprint input;
-	// Without `text` and `name`, whose answers never change. Never null. The bodies that a
-	// file's call worked out have the same object as the file: a file asks thousands of
-	// questions, and a copy for each of its bodies took hundreds of megabytes for a project
-	// of 116 scripts.
-	std::shared_ptr<const std::vector<Asked>> asked = std::make_shared<const std::vector<Asked>>();
+	// The call's own questions, except for immutable names and texts.
+	std::vector<Asked> asked;
 	wire::Bytes answer;
 	wire::Bytes said;
 	// The last state in which it was known to be right.
@@ -54,12 +51,6 @@ struct Result {
 	// The others have only their own `answer`. One is right if the first is, and if that
 	// still has this same object.
 	std::shared_ptr<const Cycle> cycle;
-	// It is of a body, and the call for its file worked it out. `asked` is what that call
-	// asked, which tells when the result is right, but not what the item's own call would
-	// ask. So nothing follows about what this item waits for: where one of the questions
-	// leads to an item that waits already, or cannot be answered, the item's own call has
-	// to be made.
-	bool of_file = false;
 };
 
 // What a result is of: the bytes of a wire::Item, or a job with its file.

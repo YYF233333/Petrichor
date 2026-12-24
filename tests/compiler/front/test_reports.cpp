@@ -261,7 +261,8 @@ func f() -> void:
 )");
 	const wire::Piece body = project.piece("f", FUNC);
 	wire::FileSaid said;
-	said.bodies.push_back({ { project.decl("f"), FUNC }, { { project.shown(Severity::Error, "arg_count", project.node(body, "print(a)", 2)), project.shown(Severity::Error, "arg_count", project.node(body, "print(a)", 0)) }, {}, {}, {} } });
+	project.item_says({ wire::Item::Body{ { project.decl("f"), FUNC } } },
+			{ project.shown(Severity::Error, "arg_count", project.node(body, "print(a)", 2)), project.shown(Severity::Error, "arg_count", project.node(body, "print(a)", 0)) });
 	said.decls.push_back({ project.decl("a"), { { project.shown(Severity::Warning, "odd", project.node(project.piece("a"), "Nowhere")) }, {}, {}, {} } });
 	said.reports.push_back(project.shown(Severity::Error, "undeclared", project.node(project.piece("a"), "Nowhere"), "of the file"));
 	project.put_file(said);
@@ -281,10 +282,9 @@ TEST_CASE("the same characters are one place, whichever piece or node they are n
 	const wire::Stand of_item = project.node(head, "Nowhere");
 	const wire::Stand of_check = project.node(annotation, "Nowhere");
 	CHECK_FALSE(of_item == of_check);
-	wire::FileSaid said;
-	said.bodies.push_back({ { project.decl(""), { wire::Role::Annotation{ 0 } } }, { { project.shown(Severity::Error, "undeclared", of_check, "of the file") }, {}, {}, {} } });
-	project.put_file(said);
-	project.item_says({ wire::Item::Type{ project.decl(""), wire::Part{ wire::Part::Parent{} } } }, { project.shown(Severity::Error, "undeclared", of_item, "of the item"), project.shown(Severity::Error, "not_type", of_item) });
+	project.file_says({ project.shown(Severity::Error, "undeclared", of_item, "of the file") });
+	project.item_says({ wire::Item::Body{ { project.decl(""), { wire::Role::Annotation{ 0 } } } } },
+			{ project.shown(Severity::Error, "undeclared", of_check, "of the item"), project.shown(Severity::Error, "not_type", of_item) });
 	// A node, and the name that is all of it.
 	project.item_says({ wire::Item::Type{ project.decl("a"), wire::Part{ wire::Part::Value{} } } }, { project.shown(Severity::Error, "undeclared", project.node(project.piece("a", INIT), "Nobody")), project.shown(Severity::Error, "undeclared", project.name(project.piece("a", INIT), "Nobody")) });
 	CHECK(project.lines() == all({ "not_type 1:9 Nowhere", "undeclared 1:9 Nowhere", "undeclared 3:10 Nobody" }));

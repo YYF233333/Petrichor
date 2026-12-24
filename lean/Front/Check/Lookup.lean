@@ -277,16 +277,6 @@ def isNone : (t : Ty) → Option (Form [t] bool)
   | .variant => some (of1 Library.variant_isNil (.arg 0))
   | _ => none
 
-/-- `text % x` for one value that the engine can hold: an array of that one. An array of
-Variants is taken as it is. -/
-def format (x : Ty) : Form [string, x] string :=
-  if h : x = .array .variant then h ▸ of2 Library.text_format (.arg 0) (.arg 1)
-  else
-    have item : Form ([string, x] ++ [.array .variant]) .variant :=
-      if v : x = .variant then .arg 1 (by simp [v]) else of1 (Library.variant_of x) (.arg 1)
-    .keep (.row (Library.array_new .variant) .nil)
-      (.seq (of2 (Library.array_push .variant) (.arg 2) item) (of2 Library.text_format (.arg 0) (.arg 2)))
-
 def unary (op : UnaryOp) (t : Side) : Option Entry :=
   match t.number with
   | .builtin b => (Table.unary op b).bind fun e => if t.plain then

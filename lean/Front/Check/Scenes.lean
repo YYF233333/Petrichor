@@ -8,8 +8,8 @@ Such a type comes from the project: the class at `$Head` in the scenes that moun
 what `@parent(T)` promises, the root of a scene file. The checker's part `engine` finds it and
 says it by `Around.wanted`. Without it, each entry gives what holds anywhere.
 
-The members that `scene.instantiate(hp = 3)` sets are written between `instantiated` and
-`delivered`, by the call (Call.lean), as those of `C.new(hp = 3)` are.
+`Call.counted` checks the named members of constructions such as
+`scene.instantiate(hp = 3)`.
 -/
 
 namespace Check.Builtin
@@ -33,18 +33,6 @@ def parentAs (t : Ty) : Form [nodeTy] t := promised "ParentType" (of1 (Library.n
 def owner : Option Ty → (r : Ty) × Form [nodeTy] r
   | none => ⟨_, of1 (Library.node_owner nodeTy) (.arg 0)⟩
   | some t => ⟨t, promised "ParentType" (of1 (Library.node_owner t) (.arg 0))⟩
-
-/-- `node.m.rpc(...)`, or `rpc_id(peer, ...)`, for the method that is published as `name` and has
-the parameters `ps`. What the engine answers is dropped. -/
-def rpcOf (toPeer : Bool) (name : String) (ps : List Ty) : Option Entry :=
-  let name {Γ : List Ty} : Form Γ (.builtin .stringName) := .text name .name
-  let row (m : NameId) {ps : List Ty} : Row ps errorTy := ⟨Host.call Front.Word.Node m⟩
-  if toPeer then
-    (gathered (nodeTy :: int :: ps) 2).map fun xs => onSelf nodeTy (int :: ps) .void <|
-      .seq (.row (row Front.Word.rpc_id) (.cons (.arg 0) (.cons (.arg 1) (.cons name (.cons xs .nil))))) .unit
-  else
-    (gathered (nodeTy :: ps) 1).map fun xs => onSelf nodeTy ps .void <|
-      .seq (.row (row Front.Word.rpc) (.cons (.arg 0) (.cons name (.cons xs .nil)))) .unit
 
 /-! ## Instances that come from the engine -/
 

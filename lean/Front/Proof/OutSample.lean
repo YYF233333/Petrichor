@@ -89,6 +89,7 @@ theorem right_ok : BodyOk view code (trees rightCode (.body code)) rightOut wher
     · exact field_true (by decide +kernel)
   locals := by simp [rightOut]
   places := by decide +kernel
+  summary := by decide +kernel
 
 example : covers (trees rightCode (.body code)) rightOut.uses = true := by decide +kernel
 
@@ -105,6 +106,7 @@ theorem wrong_ok : BodyOk view code (trees wrongCode (.body code)) wrongOut wher
     · exact field_true (by decide +kernel)
   locals := by simp [wrongOut]
   places := by decide +kernel
+  summary := by decide +kernel
 
 /-! ## Headers -/
 
@@ -150,15 +152,11 @@ theorem d_ok (broken : UInt32 → Bool) (b : Block) : DeclOk view broken d (tree
 
 theorem right_file_ok : FileOk view none_ 2 (trees rightCode) rightFile where
   decls := by simpa [rightFile] using d_ok none_ rightCode
-  bodies := by simpa [rightFile] using right_ok
-  summaries := by decide +kernel
   diags := by decide +kernel
   why := by decide +kernel
 
 theorem wrong_file_ok : FileOk view second 2 (trees wrongCode) wrongFile where
   decls := by simpa [wrongFile] using d_ok second wrongCode
-  bodies := by simpa [wrongFile] using wrong_ok
-  summaries := by decide +kernel
   diags := by decide +kernel
   why := by decide +kernel
 

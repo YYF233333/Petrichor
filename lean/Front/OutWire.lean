@@ -12,7 +12,7 @@ of them changes.
 -/
 
 namespace Out
-open Front (DeclView BodyId Summary)
+open Front (DeclView)
 open Types
 
 /-! ## What crosses -/
@@ -53,18 +53,9 @@ structure DeclSaid where
   because : List Reason
   deriving Inhabited
 
-structure BodySaid where
-  reports : List Shown
-  uses    : List Use
-  locals  : List Local
-  /-- C++ stores it as the answer to `Item.body`. -/
-  summary : Summary
-  deriving Inhabited
-
 /-- What the check of one file reports. -/
 structure FileSaid where
   decls   : List (DeclId × DeclSaid)
-  bodies  : List (BodyId × BodySaid)
   reports : List Shown
   /-- Which checks failed elsewhere. -/
   why     : List Reason
@@ -72,7 +63,6 @@ structure FileSaid where
 
 def FileOut.said (v : DeclView) (o : FileOut) : FileSaid where
   decls := o.decls.map fun (d, x) => (d, ⟨x.diags.map (·.shown v), x.uses, x.same, x.because⟩)
-  bodies := o.bodies.map fun (b, x) => (b, ⟨x.diags.map (·.shown v), x.uses, x.locals, x.summary⟩)
   reports := o.diags.map (·.shown v)
   why := o.why
 
@@ -161,8 +151,6 @@ def use : Codec Use :=
 def savedName : Codec SavedName :=
   (savedSpot.pair (cut.pair symbol)).iso (fun (a, b, c) => ⟨a, b, c⟩) (fun x => (x.spot, x.cut, x.symbol)) (fun _ => rfl)
 
-def local_ : Codec Local := (word.pair view).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.node, x.type)) (fun _ => rfl)
-
 /-! ## The results -/
 
 def itemSaid : Codec ItemSaid :=
@@ -172,13 +160,9 @@ def declSaid : Codec DeclSaid :=
   ((list shown).pair ((list use).pair ((list (symbol.pair symbol)).pair (list reason)))).iso
     (fun (a, b, c, d) => ⟨a, b, c, d⟩) (fun x => (x.reports, x.uses, x.same, x.because)) (fun _ => rfl)
 
-def bodySaid : Codec BodySaid :=
-  ((list shown).pair ((list use).pair ((list local_).pair summary))).iso
-    (fun (a, b, c, d) => ⟨a, b, c, d⟩) (fun x => (x.reports, x.uses, x.locals, x.summary)) (fun _ => rfl)
-
 def fileSaid : Codec FileSaid :=
-  ((list (declId.pair declSaid)).pair ((list (bodyId.pair bodySaid)).pair ((list shown).pair (list reason)))).iso
-    (fun (a, b, c, d) => ⟨a, b, c, d⟩) (fun x => (x.decls, x.bodies, x.reports, x.why)) (fun _ => rfl)
+  ((list (declId.pair declSaid)).pair ((list shown).pair (list reason))).iso
+    (fun (decls, reports, why) => ⟨decls, reports, why⟩) (fun x => (x.decls, x.reports, x.why)) (fun _ => rfl)
 
 def savedSaid : Codec SavedSaid :=
   ((list shown).pair (list savedName)).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.reports, x.uses)) (fun _ => rfl)

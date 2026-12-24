@@ -113,11 +113,9 @@ size_t Store::heap_bytes() const {
 			const Result &result = *entry.second;
 			bytes += sizeof(entry) + 2 * sizeof(void *) + sizeof(Result);
 			bytes += result.answer.capacity() + result.said.capacity();
-			if (shared.insert(result.asked.get()).second) {
-				bytes += sizeof(*result.asked) + result.asked->capacity() * sizeof(Asked);
-				for (const Asked &asked : *result.asked) {
-					bytes += asked.question.capacity();
-				}
+			bytes += result.asked.capacity() * sizeof(Asked);
+			for (const Asked &asked : result.asked) {
+				bytes += asked.question.capacity();
 			}
 			if (result.cycle && shared.insert(result.cycle.get()).second) {
 				bytes += sizeof(Cycle) + result.cycle->capacity() * sizeof(wire::Item);

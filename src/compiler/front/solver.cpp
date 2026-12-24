@@ -4,6 +4,7 @@
 #include <set>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace petrichor::compiler::front {
@@ -80,7 +81,7 @@ struct Frame {
 
 	// These questions cover more than one item. They can justify reuse,
 	// but cannot tell which item waits for the next.
-	bool indirect() const { return old && (old->of_file || old->cycle); }
+	bool indirect() const { return old && old->cycle; }
 
 	template <typename F>
 	void each_key(F p_use) const {
@@ -272,7 +273,7 @@ class Solver::Run final : public Items {
 			members->push_back(member.item);
 			hash.add(member.hash);
 			if (member.old) {
-				const std::vector<Asked> &asked = *member.old->asked;
+				const std::vector<Asked> &asked = member.old->asked;
 				group.asked.insert(group.asked.end(), asked.begin(), asked.begin() + member.next);
 			} else {
 				group.asked.insert(group.asked.end(), std::make_move_iterator(member.asked.begin()), std::make_move_iterator(member.asked.end()));
@@ -364,38 +365,6 @@ class Solver::Run final : public Items {
 			error_ = "Unreadable FileSaid for file " + std::to_string(*p_frame.file);
 			return;
 		}
-		uint64_t twice = 0;
-		std::vector<std::pair<Bytes, Result>> bodies;
-		for (auto &[id, body] : said.bodies) {
-			if (stopped()) {
-				return;
-			}
-			const Item item{ Item::Body{ id } };
-			Bytes key = wire::encode(item);
-			if (store_.right(key)) {
-				if (solver_.called_bodies_.count(key)) {
-					twice++;
-				}
-				continue;
-			}
-			const auto input = inputs_.item(item);
-			if (!input) {
-				error_ = missing_item(item, key);
-				return;
-			}
-			Result result;
-			result.of_file = true;
-			result.checked = revision_;
-			result.input = fingerprint(*input);
-			result.asked = p_result.asked;
-			result.answer = wire::encode(body.summary);
-			result.said = wire::encode(wire::ItemSaid{ std::move(body.reports), {} });
-			bodies.emplace_back(std::move(key), std::move(result));
-		}
-		for (auto &[key, result] : bodies) {
-			store_.put_item(std::move(key), std::move(result));
-		}
-		solver_.counts_.bodies_twice += twice;
 		store_.put_file(*p_frame.file, std::move(p_result));
 	}
 
@@ -403,9 +372,6 @@ class Solver::Run final : public Items {
 		p_result.checked = revision_;
 		switch (p_frame.job) {
 			case PETRICHOR_FRONT_ITEM:
-				if (p_frame.item.kind() == Item::Kind::Body) {
-					solver_.called_bodies_.insert(p_frame.key);
-				}
 				store_.put_item(p_frame.key, std::move(p_result));
 				break;
 			case PETRICHOR_FRONT_CYCLE:
@@ -427,15 +393,13 @@ class Solver::Run final : public Items {
 
 	void check(Frame &r_frame) {
 		const Result &old = *r_frame.old;
-		if (r_frame.next == old.asked->size()) {
+		if (r_frame.next == old.asked.size()) {
 			solver_.counts_.reused++;
-			// Of a file, this does not say that its bodies' results are right: they
-			// have the same questions, and are gone through when somebody asks for them.
 			old.checked = revision_;
 			pop();
 			return;
 		}
-		const Asked &asked = (*old.asked)[r_frame.next];
+		const Asked &asked = old.asked[r_frame.next];
 		Question question;
 		if (!wire::decode(asked.question, question)) {
 			error_ = "Unreadable recorded question" + words(asked.question);
@@ -483,7 +447,7 @@ class Solver::Run final : public Items {
 			return;
 		}
 		solver_.counts_.calls++;
-		received_->asked = std::make_shared<const std::vector<Asked>>(std::move(r_frame.asked));
+		received_->asked = std::move(r_frame.asked);
 		received_->input = r_frame.hash;
 		publish(r_frame, std::move(*received_));
 	}
@@ -511,10 +475,6 @@ public:
 	Run(Solver &r_solver, const StopFlag &p_stop) :
 			solver_(r_solver), store_(*r_solver.store_), facts_(*r_solver.facts_), inputs_(*r_solver.inputs_), stop_(p_stop), revision_(facts_.revision()) {
 		store_.state_ = revision_;
-		if (revision_ != solver_.body_revision_) {
-			solver_.body_revision_ = revision_;
-			solver_.called_bodies_.clear();
-		}
 	}
 
 	void items(const std::vector<Item> &p_items) {

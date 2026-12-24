@@ -12,7 +12,7 @@ other inductive a struct with one of several structs in it:
         enum class Kind : uint32_t { Script, Engine };
         struct Script { DeclId decl; };
         struct Engine { NameId name; };
-        std::variant<Script, Engine> v;
+        std::variant<Script, Engine> v = Script{};
     };
 
 A constructor of `Fact` and `Item` also names the type of its answer (`Answer`).
@@ -291,7 +291,9 @@ def header(types):
             out.append(f"struct {name} {{\n\tenum class Kind : uint32_t {{\n" + "".join(f"\t\t{c},\n" for c, _, _ in body) + "\t};\n")
             for c, fields, answer in body:
                 out.append(struct_(c, fields, 1, enums, f"using Answer = {answer};" if answer else ""))
-            out.append(f"\tstd::variant<{', '.join(c for c, _, _ in body)}> v;\n\n")
+            # Clang with libstdc++ can test the first nested type for default
+            # construction while its enclosing class is still incomplete.
+            out.append(f"\tstd::variant<{', '.join(c for c, _, _ in body)}> v = {body[0][0]}{{}};\n\n")
             out.append("\tKind kind() const { return Kind(v.index()); }\n")
             out.append("\t// Null if it is another.\n\ttemplate <typename T>\n\tconst T *if_is() const { return std::get_if<T>(&v); }\n")
             out.append(f"\tbool operator==(const {name} &p_other) const {{ return v == p_other.v; }}\n}};\n")

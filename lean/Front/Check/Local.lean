@@ -254,13 +254,6 @@ def declare (d : LocalDecl) (n : UInt32) (t : Judge St View) (m : Step)
         (localOf_le l d n (fun _ e => t.known h l e) fun _ e => alias.known h l e) (fun _ e => e) (heldOf_mono l n))
         ((t.quiet h l).append (alias.quiet h l)) }
 
-/-- Assigning a local invalidates what previous tests showed of it. -/
-def assign (x : LocalId) (n : UInt32) : Step where
-  run _ s := s.mapFlow fun f => (f.forget (·.local_ == x)).give x { empty := .ok false, held := heldOf s n }
-  keeps {_ _ s u} _ l :=
-    l.mapFlow fun k => (k.forget _).give x (a := { empty := .ok false, held := heldOf s n })
-      (b := { empty := .ok false, held := heldOf u n }) (fun _ e => e) (heldOf_mono l n)
-
 /-- Whether the value of `n` is known now, and which it is. -/
 def truth (s : St) (n : UInt32) : Known (Option Bool) := (s.slot n).worth.map Worth.bool?
 

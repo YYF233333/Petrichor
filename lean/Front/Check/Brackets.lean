@@ -9,15 +9,10 @@ namespace Check.Brackets
 open Types Out Syntax
 open Front (Written Named)
 
-/-- What stands before the brackets: its node, and whether it is behind `super`. -/
-structure Before where
-  node  : UInt32
-  super : Bool
-
 /-- What `b` stands for with the arguments `args`, which stand at `n`. `Thing.value`: the brackets
 are a subscript of its value. -/
-def applied (c : Cx) (n : UInt32) (b : Before) (args : List Written) : Judge St Thing := do
-  match ← look (.thing b.node) with
+def applied (c : Cx) (n : UInt32) (b : UInt32) (args : List Written) : Judge St Thing := do
+  match ← look (.thing b) with
   | .value => return .value
   | .type x =>
     if (← Read.casesOf x).isSome then return .value
@@ -34,7 +29,7 @@ def applied (c : Cx) (n : UInt32) (b : Before) (args : List Written) : Judge St 
     let ts ← types args
     meet c.site.piece c.Δ x ts
     return .decl d (outer ++ ts.map (·.2.unnamed))
-  | t => if isValue t then return .value else nomatch ← Read.noValue c b.node t
+  | t => if isValue t then return .value else nomatch ← Read.noValue c b t
 where
   types (args : List Written) : Judge St (List (UInt32 × Ty)) := args.mapM fun w => return (w.at_, (← Written.inBody c w).ty)
   isValue : Thing → Bool
@@ -44,7 +39,7 @@ where
 
 /-- The brackets at `n`. `subscript` works them out as a subscript, in a context where a name in them
 says nothing if they are type arguments. -/
-def step (c : Cx) (n : UInt32) (b : Before) (args : List Written) (subscript : Cx → Step) : Step :=
+def step (c : Cx) (n : UInt32) (b : UInt32) (args : List Written) (subscript : Cx → Step) : Step :=
   (Step.means n (applied c n b args)).seq <| subscript { c with unlessType := some do
     if let some j := c.unlessType then j
     if !((← look (.thing n)) matches .value) then .stop (.syntax n) }

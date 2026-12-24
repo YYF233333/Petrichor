@@ -101,14 +101,12 @@ def dOut : DeclOut where
 
 /-! ## Files -/
 
-/-- The file with `D` alone, and `get` its only code. -/
+/-- The declarations in the file with `D` alone. -/
 def rightFile : FileOut where
   decls := [(d, dOut)]
-  bodies := [(code, rightOut)]
 
 def wrongFile : FileOut where
   decls := [(d, dOut)]
-  bodies := [(code, wrongOut)]
-  why := [.here nowhere, .item (.cls broken), .syntax 2]
+  why := [.item (.cls broken), .syntax 2]
 
 end Out.Sample

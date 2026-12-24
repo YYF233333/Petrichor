@@ -70,17 +70,19 @@ struct Project : Inputs, Facts {
 	Bytes file(uint32_t) const override {
 		Bytes input;
 		script.write(input);
-		for (uint32_t i = 0; i < bodies.size(); i++) {
-			if (bodies[i].exists) {
-				wire::write(input, body(i));
-				bodies[i].write(input);
-			}
-		}
 		return input;
 	}
 
 	std::vector<Item> heads(uint32_t) const override { return headers; }
-	std::vector<Item> body_items(uint32_t) const override { return {}; }
+	std::vector<Item> body_items(uint32_t) const override {
+		std::vector<Item> items;
+		for (uint32_t i = 0; i < bodies.size(); i++) {
+			if (bodies[i].exists) {
+				items.push_back(body(i));
+			}
+		}
+		return items;
+	}
 
 	uint64_t revision() const override { return state; }
 	uint64_t since(const Fact &p_fact) const override {
@@ -186,16 +188,7 @@ extern "C" inline PetrichorFrontStatus test_front(PetrichorFrontJob p_job, const
 		wire::write(said, reports);
 	} else if (p_job == PETRICHOR_FRONT_FILE) {
 		wire::write(answer, run());
-		wire::FileSaid file;
-		while (!input.done()) {
-			Item item;
-			if (!wire::read(input, item)) {
-				return PETRICHOR_FRONT_BAD_INPUT;
-			}
-			const uint32_t value = run();
-			file.bodies.push_back({ item.if_is<Item::Body>()->b, { { report(value) }, {}, {}, summary(value) } });
-		}
-		wire::write(said, file);
+		wire::write(said, wire::FileSaid{});
 	} else if (p_job == PETRICHOR_FRONT_SAVED) {
 		std::optional<uint32_t> file;
 		if (!wire::read(input, file)) {

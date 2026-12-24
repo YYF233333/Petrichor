@@ -70,7 +70,7 @@ bodies are items (`bodyItem`), so the input has none. -/
 def workFile (f : FileInput) : FileOut :=
   let faulty := (f.heads.map (·.1)).filter fun d => !v.item (.legal d)
   { decls := f.heads.filterMap fun (d, h) => (v.decl? d).map fun e => (d, Check.declOut v d e h)
-    bodies := [], why := faulty.map (.item <| .legal ·) }
+    why := faulty.map (.item <| .legal ·) }
 
 /-- `PETRICHOR_FRONT_TEXTS`: as messages show the types, or as they can be written in
 the declaration `at_`. -/

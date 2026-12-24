@@ -256,7 +256,7 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
           Step.means l.id (above c.site b.id x.name) ≫ call c k ⟨l.id, true, none, true⟩ as (args c k.id 0 as)
             ≫ links c ⟨k.id, false, none, false⟩ ls
         | .member l (some x) :: .subscript m e :: .call k as :: ls =>
-          Step.means l.id (above c.site b.id x.name) ≫ Step.means m.id (Brackets.applied c m.id ⟨l.id, true⟩ [.ofArg Front.Word.preload e])
+          Step.means l.id (above c.site b.id x.name) ≫ Step.means m.id (Brackets.applied c m.id l.id [.ofArg Front.Word.preload e])
             ≫ call c k ⟨m.id, true, none, true⟩ as (args c k.id 0 as) ≫ links c ⟨k.id, false, none, false⟩ ls
         | .call l as :: ls => args c l.id 0 as ≫ c.unwritten "classes" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
         | ls => .refused b.id (.refuse .superValue (c.at_ b.id)) ≫ links c ⟨b.id, false, none, false⟩ ls
@@ -363,11 +363,11 @@ def links (c : Cx) (b : Base) : List Link → (m : Option Types.NameId := none) 
       | none => c.hole l.id) ≫ links c ⟨l.id, true, some b.node, false⟩ ls (x.map (·.name)) (if (Place.calls ls).isSome then some g else on)
   | .call l as :: ls, m, on => call c l b as (args c l.id 0 as) m on ≫ links c ⟨l.id, false, none, false⟩ ls
   | .subscript l e :: ls, _, _ =>
-    (if b.thing then Brackets.step c l.id ⟨b.node, b.super⟩ [.ofArg Front.Word.preload e] fun c => expr c e ≫ Operator.subscript c l.id b.node e.id
+    (if b.thing then Brackets.step c l.id b.node [.ofArg Front.Word.preload e] fun c => expr c e ≫ Operator.subscript c l.id b.node e.id
       else .means l.id (pure .value) ≫ expr c e ≫ Operator.subscript c l.id b.node e.id)
       ≫ c.see l.id (some b.node) ≫ (if ls.isEmpty then Brackets.last c l.id false else .stay) ≫ links c ⟨l.id, true, b.on, b.super⟩ ls
   | .typeArgs l ts :: ls, _, _ =>
-    (if b.thing then .means l.id (Brackets.applied c l.id ⟨b.node, b.super⟩ (Front.Written.ofTypes ts)) else .means l.id (pure .value))
+    (if b.thing then .means l.id (Brackets.applied c l.id b.node (Front.Written.ofTypes ts)) else .means l.id (pure .value))
       ≫ Brackets.severalOf c l.id b.node ≫ (if ls.isEmpty then Brackets.last c l.id false else .stay)
       ≫ links c ⟨l.id, true, b.on, b.super⟩ ls
   | .try_ l :: ls, _, _ => c.unwritten "tasks" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
@@ -413,12 +413,12 @@ def leftLinks (c : Cx) (reads : Bool) (b : Base) : List Link → (m : Option Typ
     let element (c : Cx) : Step :=
       if ls.any isCall then expr c e ≫ Operator.subscript c l.id b.node e.id
       else c.valueFor e.id (Place.key c b.node) (expr c e) ≫ Place.item c l.id b.node e.id
-    (if b.thing then Brackets.step c l.id ⟨b.node, b.super⟩ [.ofArg Front.Word.preload e] element else .means l.id (pure .value) ≫ element c)
+    (if b.thing then Brackets.step c l.id b.node [.ofArg Front.Word.preload e] element else .means l.id (pure .value) ≫ element c)
       ≫ (if ls.isEmpty then .stay else c.see l.id (some b.node))
       ≫ leftLinks c reads ⟨l.id, true, b.on, b.super⟩ ls
   | .call l as :: ls, m => call c l b as (args c l.id 0 as) m ≫ leftLinks c reads ⟨l.id, false, none, false⟩ ls
   | .typeArgs l ts :: ls, _ =>
-    (if b.thing then .means l.id (Brackets.applied c l.id ⟨b.node, b.super⟩ (Front.Written.ofTypes ts)) else .means l.id (pure .value))
+    (if b.thing then .means l.id (Brackets.applied c l.id b.node (Front.Written.ofTypes ts)) else .means l.id (pure .value))
       ≫ Brackets.severalOf c l.id b.node ≫ leftLinks c reads ⟨l.id, true, b.on, b.super⟩ ls
   | .try_ l :: ls, _ => c.unwritten "tasks" l.id ≫ leftLinks c reads ⟨l.id, false, none, false⟩ ls
 
@@ -447,9 +447,9 @@ def pathLinks (c : Cx) (b : Base) : List Link → Step
       ≫ (if ls.isEmpty then c.readOrType l.id (some b.node) else Read.step c l.id (some b.node) ls)
       ≫ c.see l.id (some b.node) ≫ pathLinks c ⟨l.id, true, some b.node, false⟩ ls
   | .member l none :: _ => c.hole l.id
-  | .subscript l e :: ls => (Brackets.step c l.id ⟨b.node, false⟩ [.ofArg Front.Word.preload e] fun c => expr c e ≫ Operator.subscript c l.id b.node e.id)
+  | .subscript l e :: ls => (Brackets.step c l.id b.node [.ofArg Front.Word.preload e] fun c => expr c e ≫ Operator.subscript c l.id b.node e.id)
       ≫ (if ls.isEmpty then Brackets.last c l.id true else .stay) ≫ pathLinks c ⟨l.id, true, b.on, false⟩ ls
-  | .typeArgs l ts :: ls => .means l.id (Brackets.applied c l.id ⟨b.node, false⟩ (Front.Written.ofTypes ts)) ≫ Brackets.severalOf c l.id b.node
+  | .typeArgs l ts :: ls => .means l.id (Brackets.applied c l.id b.node (Front.Written.ofTypes ts)) ≫ Brackets.severalOf c l.id b.node
       ≫ (if ls.isEmpty then Brackets.last c l.id true else .stay) ≫ pathLinks c ⟨l.id, true, b.on, false⟩ ls
   | .call l _ :: ls | .try_ l :: ls => c.unwritten "names" l.id ≫ pathLinks c ⟨l.id, false, none, false⟩ ls
 
