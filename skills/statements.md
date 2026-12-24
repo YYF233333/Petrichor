@@ -1,6 +1,6 @@
 # Statements of the spec in Lean
 
-A statement says in Lean what the spec says: a relation on types, a verifier of what the checker decided, the meaning of a program. The checker is compared with it by proof, or by running both on many programs. That finds a difference which nobody thought of, but only if the statement is not wrong in the same way as the checker, stays small enough to be read, and follows the spec. The owner set these limits on 2026-12-23.
+A Lean statement defines a rule of the language, such as a relation on types, what counts as a valid answer from the checker, or the meaning of a program. Compare the checker with it by proof or by running both on many programs. The comparison can miss an error shared by both. Keep the statement small enough to read and independent of the checker.
 
 What the rules themselves rest on, such as principles, choices and answers of Godot, stands clause by clause in [lean/Basis](../lean/Basis/README.md).
 
@@ -72,7 +72,7 @@ A table is data. A missing line makes a wrong choice look like the best one, whi
 
 ## When the spec changes
 
-The spec alone says what the language is. A statement follows it.
+The Lean specification defines the language (E5.1). Keep its Chinese account and the cases aligned with it. Where formalization is still open, use the text and examples to recover the intended rule and report the gap. A convention chosen under E4.2 binds the checker just as a derived rule does.
 
 - **Tied both ways.** Each definition of a statement names its clause and the fingerprint of the text that it was written from. A clause whose text has changed fails the build until its definitions are confirmed. A clause without a definition stands in a list with the reason. A definition without a clause does not exist.
 - **A change of meaning brings a case that tells the old from the new.** The author of the cases works it out from the new text, not whoever changes the statement. It fails on the old statement. A change of wording leaves the result of every case as it was.

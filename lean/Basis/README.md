@@ -1,6 +1,6 @@
 # What the rules rest on
 
-Every clause of the spec that this library covers is cut into claims, and every claim has a reason: Godot does it so, it follows, it is a choice, or nobody has found one. `lake build` holds the reasons to the text. Principles are in [docs/principles.md](../../docs/principles.md) and are cited by their number. Only those of its first part (`A…`) are reasons for a rule of the language.
+Every clause this library covers is split into claims. Each entry records what the claim rests on or which reason is still missing. `lake build` checks the references against the text. Only the language principles (`A…`) in [docs/principles.md](../../docs/principles.md) can be cited by number. The [design philosophy](../../docs/philosophy.md) explains what matters when choosing a rule. The proof starts with the actual definitions, constraints, host premises and choices.
 
 | File | Has |
 |---|---|
@@ -85,6 +85,8 @@ Behind any reason, `unlike P…` names answers that show that GDScript does othe
 The reasons in words are what a person vouches for. Use one only where nothing better can be had. `principle` is for what the principle asks for, so that the opposite would go against it. Where it only names the thing, write `unreasoned`: that is a result, and no reason has to be found for it.
 
 ## Write a choice
+
+A convention settles a family of cases where the constraints allow several observable answers (E4.2). Record the choice once for that family. For instance, [innerNames](Select.lean) gives two ways to treat a name shared by an inner class and an inherited member. Both meet `NameBase`. The compiler must follow the selected rule. A `Determined` proof asks whether the premises **with** the choices fix the rule. It leaves the reasons for preferring one admissible convention to the designer.
 
 ```lean
 def rounds : Choice Pair Bool Meets where

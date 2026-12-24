@@ -15,7 +15,8 @@
 - `docs/for-gdscript-users.zh.md` explains why the language is separate, how GDScript code changes and how to migrate or go back.
 - `docs/status.zh.md` describes what the current release is fit for and lists the releases so far and the planned ones.
 - `docs/how-it-is-built.zh.md` explains who does what, what correctness rests on, who answers for defects and what is not yet verified.
-- `docs/principles.md` holds the beliefs that the spec, the compiler's structure and engineering decisions are derived from.
+- `docs/philosophy.md` describes the beliefs and qualities that guide language design.
+- `docs/principles.md` holds the numbered language constraints and conventions, then the engineering rules. Keep numbers stable when editing. Lean checks references to them.
 - `docs/spec/` holds the language specification. Start at its `README.md`.
 - `docs/engine-facts.md` holds engine citations.
 - `docs/architecture.md` holds implementation decisions, the constraints they keep, the source tree (§2.5) and the roadmap (§5), without progress notes.
