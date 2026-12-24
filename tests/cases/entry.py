@@ -44,10 +44,7 @@ import run
 run.index = index   # Its command sets this from its arguments.
 LEAN = run.ROOT / "lean"
 # Refusals that do not fit the cases, each read by hand: the program, the line of its file, the clause, and why.
-KNOWN = {
-    ("ch3/assigned", 151, "3.1.1"): "the title names the clause that code behind a `return` is checked, and this is what is wrong with it",
-    ("ch1/heads#18", 5, "3.2.2c"): "the case runs a function whose parameter has no type, and 3.2.2c asks for one. One of the two is wrong",
-}
+KNOWN = {}
 SAYS = "accepted", "illegal", "rejected", "unsettled", "misread"
 
 

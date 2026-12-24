@@ -183,14 +183,14 @@ struct Point:
 	print(Point(x = 1, to = None))
 
 
-#> 3.2.1a: what is given for a field has to fit it
+#> 3.2.1a 3.1.1: what is given for a field has to fit it
 enum Order { GO(to: int) }
 
 func going() -> Order:
 	return Order.GO(to = "a")  #! mismatch at `"a"`
 
 
-#> 3.2.1a 3.2.1i: what is given to a parameter has to fit it as well
+#> 3.2.1a 3.2.1i 3.1.1: what is given to a parameter has to fit it as well
 func halved(x: float) -> float:
 	return x / 2
 
@@ -198,7 +198,7 @@ func going() -> void:
 	print(halved("a"))  #! mismatch at `"a"`
 
 
-#> 3.2.1a 3.2.1i: and what is put into a variable, also later
+#> 3.2.1a 3.2.1i 3.1.1: and what is put into a variable, also later
 func going(text: String) -> void:
 	var x: float = 1
 	x = text  #! mismatch at `text`
@@ -209,7 +209,7 @@ func nothing() -> void:
 	var a := None  #! untyped at `None`
 
 
-#> 3.2.1: nor what `[]` has in it
+#> 3.2.1 3.2.3.1: nor what `[]` has in it
 func nothing() -> void:
 	var a := []  #! untyped at `[]`
 
@@ -304,7 +304,7 @@ func nothing() -> void:
 	print(wider_good.ok() == good.ok())
 
 
-#> 2.6.2.3b: and not back
+#> 2.6.2.3b 3.1.1: and not back
 func narrower(x: Object?) -> RefCounted?:
 	return x  #! mismatch at `x`
 
