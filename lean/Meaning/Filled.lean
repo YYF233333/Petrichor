@@ -12,6 +12,8 @@ inductive Became where
   /-- The verifier or chapter 1 refuses it by this clause. -/
   | breaks (rule : String)
   | lacks (why : Why) (what : String)
+  /-- The verifier has no rules for something that the program needs. -/
+  | beyond (why : String)
   /-- The reading does not fit the source or its declarations. -/
   | unfit (line : Nat)
   /-- The trees say something else than these lines. -/
@@ -45,7 +47,9 @@ def become (source : String) (reading : Option String := none) : Became := Id.ru
     input := { plain with said := some (said places.parens told) }
   let r := fill n [input]
   if let some l := r.lacks.find? (·.why == .refused) <|> r.lacks.head? then return .lacks l.why l.what
-  if let b :: _ := (r.program.report [input.source]).breaches then return .breaks b.rule
+  let report := r.program.report [input.source]
+  if let b :: _ := report.breaches then return .breaks b.rule
+  if let o :: _ := report.outside then return .beyond o.why
   match disagreements r.program places (r.program.files.flatMap File.shows) told with
   | [] => return .taken
   | wrong => return .differs (wrong.map (·.1))
@@ -71,6 +75,10 @@ def points := "struct P:\n\tvar x: int\n\tvar at: Inner.Q\n\nclass Inner:\n\tstr
 -- What has to be said: the type of a variable of the class that has none.
 def count := "var n := 1\n\nfunc go() -> int:\n\treturn n\n"
 #guard become count (some "") == .lacks .unsettled "the type of n" && become count (some "1: var n := 1\n  `n` : int\n") == .taken
+
+-- §2.1.1.3 A base that the slice does not have: the verifier refuses nothing and leaves the class out.
+def farBase := "extends Sprite2D\n\nfunc f() -> void:\n\tpass\n"
+#guard become farBase (some "1: extends Sprite2D\n  `Sprite2D` is type Sprite2D\n") matches .beyond _
 
 -- §3.5.1a The same source with a reading and without. Only without one it is the source that is refused.
 def adds := "func f() -> int:\n\treturn 1 + \"a\"\n"
