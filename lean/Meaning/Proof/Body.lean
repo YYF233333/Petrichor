@@ -12,12 +12,6 @@ variable {f : Fill} {c d : Ctx}
 
 /-! ## Statements -/
 
-/-- The statements that the theorem is about. -/
-def SmallStmt : Syntax.Stmt → Prop
-  | .expr _ e | .return_ _ (some e) => Small e
-  | .return_ _ none | .pass _ => True
-  | _ => False
-
 /-- §3.2.2f -/
 def returns : Stmt → Bool
   | .ret .. => true
@@ -204,11 +198,6 @@ theorem func_parts {loc : Syntax.Loc} {pub static : Bool} {x : Syntax.Ident} {ps
   rw [blockNode] at s3
   rw [same_made s3] at s3
   exact s3.2.2.2
-
-/-- The functions that the theorem is about. The annotations of the slice are left out, as they say nothing of a body. -/
-def SmallItem : Syntax.Item → Prop
-  | .func _ none _ _ _ _ _ _ _ body => ∀ l ss, body = some (.present l ss) → ∀ s ∈ ss, SmallStmt s
-  | _ => False
 
 /-- Where the function gives an answer for the head, it says the same as the reading's, and the bodies are the same source. -/
 theorem header_fit (T : AgreeTypes f c d) (known : f.open_ = false) {way : List String} {item : Syntax.Item} (small : SmallItem item) {g' : Func}

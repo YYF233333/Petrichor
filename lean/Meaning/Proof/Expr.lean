@@ -5,6 +5,7 @@ none: for literals, parentheses, operators and calls of a function of the class 
 `c` is what the function sees and `d` what the code sees in some reading, which can number names and classes in its own way.
 -/
 import Meaning.Judge.Body
+import Meaning.Proof.Covered
 import Meaning.Proof.Plain
 import Meaning.Proof.Same
 
@@ -38,31 +39,6 @@ end
 @[simp] theorem left_out {c : Ctx} {l : At} : c.leftOut l ≠ [] := by simp [Ctx.leftOut]
 
 /-! ## What is proved -/
-
-mutual
-
-/-- The forms that the theorem is about. -/
-def Small : Syntax.Expr → Prop
-  | .literal .. => True
-  | .paren _ e | .unary _ _ e => Small e
-  | .binary _ e es => Small e ∧ SmallOps es
-  | .postfix _ (.name ..) [.call _ args] => SmallArgs args
-  | _ => False
-
-def SmallOps : List (BinaryOp × Syntax.Expr) → Prop
-  | [] => True
-  | (_, e) :: es => Small e ∧ SmallOps es
-
-def SmallArgs : List Syntax.Arg → Prop
-  | [] => True
-  | .value e :: es | .named _ _ e :: es => Small e ∧ SmallArgs es
-
-end
-
-/-- What the list of the engine's names has to say. No proof reads `engine.txt`: the `#guard` below does. -/
-def Listed : Prop := isPreset "print" ∧ isPreset "str"
-
-#guard isPreset "print" && isPreset "str"
 
 /-- What the two know of the program alike. -/
 structure Agree (f : Fill) (c d : Ctx) : Prop where

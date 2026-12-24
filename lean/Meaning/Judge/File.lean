@@ -53,7 +53,7 @@ inductive Why where
   /-- By the reading that is given, no tree is right here. Another reading can have one, so this says nothing of the source. -/
   | misread
   | unsettled
-  deriving Repr, BEq, DecidableEq
+  deriving Repr, DecidableEq
 
 /-- §1.4.1.2a What the functions say of the parts of a file that have no tree. -/
 structure Lack where
