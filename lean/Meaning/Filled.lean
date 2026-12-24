@@ -90,5 +90,6 @@ def twice := "func f(xs: Array[int]) -> int:\n\treturn xs.size() + 1\n"
 
 -- §3.2.1h1 §3.5.1 What was refused once and runs: a new array behind `in` or `%` is not built for what stands before it.
 #guard ["2 == 2 in [true]", "\"%d-%s\" % [1, \"a\"]", "1 in [2]"].all fun e => become s!"func f() -> void:\n\tprint({e})\n" matches .lacks .unsettled _
+#guard become "func f(s: String) -> void:\n\ts %= [1]\n" matches .lacks .unsettled _
 
 end Meaning.Filled

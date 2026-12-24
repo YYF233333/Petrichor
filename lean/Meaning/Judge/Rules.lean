@@ -212,9 +212,9 @@ def assign (c : Ctx) (id at_ : UInt32) (p : Place) (value : Term) : J (Stmt × C
 
 /-- §3.5.5.3 §3.2.1d -/
 def update (c : Ctx) (id : UInt32) (op : BinaryOp) (p : Place) (value : Term) : J (Stmt × Ctx) :=
+  if op == .modulo && p.ty.isText then .unsettled "a format" id else
   let want := if value.new then some p.ty.peel.2 else none
   (value.build want).bind fun e =>
-    if op == .modulo && p.ty.isText then .unsettled "a format" id else
     match row c.H op p.ty e.ty with
     | none => .refused §"3.5.5.3" id
     | some (s, t, u) => match Types.conv c.H [] {} p.ty s, Types.conv c.H [] {} e.ty t with
