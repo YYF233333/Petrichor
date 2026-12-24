@@ -227,12 +227,19 @@ theorem func_node {has : NameId → Bool} {item : Syntax.Item} (q : Judge.covere
     ∃ i s ps, itemNode text item = [.mk i true s ps] ∧ (s = .broken ∨ ∃ n p st a k t, s = .func n p st a k t) ∧ strict.stricts ps = true := by
   unfold Judge.coveredItem at q
   split at q
-  · rename_i loc pub static x lp ps ret lb ss
+  · rename_i loc ns pub static x lp ps ret lb ss
     simp only [Bool.and_eq_true, List.all_eq_true] at q
-    obtain ⟨⟨⟨⟨_, _⟩, q3⟩, q4⟩, q5⟩ := q
-    simp only [itemNode, annotationNodes, Bool.false_or, Option.isSome_none, Bool.false_eq_true, ite_false, List.append_nil, List.nil_append]
-    have inner : strict.stricts (held lp (ps.map (paramNode text)) ++ typeNode? text ret ++ [blockNode text (.present lb ss)]) = true := by
-      refine stricts_append (stricts_append (strict_held (stricts_of ?_)) (stricts_of ?_)) (stricts_of ?_)
+    obtain ⟨⟨⟨⟨⟨_, _⟩, q6⟩, q3⟩, q4⟩, q5⟩ := q
+    simp only [itemNode, Bool.false_or, Option.isSome_none, Bool.false_eq_true, ite_false, List.append_nil]
+    have inner : strict.stricts (annotationNodes text ns ++ held lp (ps.map (paramNode text)) ++ typeNode? text ret ++ [blockNode text (.present lb ss)]) = true := by
+      refine stricts_append (stricts_append (stricts_append ?_ (strict_held (stricts_of ?_))) (stricts_of ?_)) (stricts_of ?_)
+      · cases ns with
+        | none => rfl
+        | some ns =>
+          refine strict_held (stricts_of fun y m => ?_)
+          obtain ⟨n, m', rfl⟩ := List.mem_map.mp m
+          obtain ⟨_, _, rfl, _, _⟩ := covered_note (List.all_eq_true.mp (by simpa using q6) n m')
+          exact strict_made rfl rfl
       · intro y m
         obtain ⟨p, m', rfl⟩ := List.mem_map.mp m
         obtain ⟨loc, x, type, rfl, _, _, a⟩ := covered_param (q3 p m')

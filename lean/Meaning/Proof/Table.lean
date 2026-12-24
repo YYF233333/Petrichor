@@ -43,7 +43,7 @@ def judging : List (Lean.Name × String) :=
 def read : List String := [include_str "../Verify.lean", include_str "../Rules.lean", include_str "../Slice.lean", include_str "../Source.lean"]
 
 /-- The premises that leave out forms. -/
-def narrow : List Lean.Name := [``Judge.covered, ``Judge.coveredOps, ``Judge.coveredArgs, ``Judge.coveredItems, ``Judge.coveredEntries, ``Judge.coveredStmt, ``Judge.coveredParam, ``Judge.coveredItem, ``Judge.coveredFile,
+def narrow : List Lean.Name := [``Judge.covered, ``Judge.coveredOps, ``Judge.coveredArgs, ``Judge.coveredItems, ``Judge.coveredEntries, ``Judge.coveredStmt, ``Judge.coveredNote, ``Judge.coveredParam, ``Judge.coveredItem, ``Judge.coveredFile,
   ``Judge.coveredType, ``Judge.coveredTypes, ``Judge.coveredPart]
 
 /-- What `entry` means where it accepts and where it refuses. -/

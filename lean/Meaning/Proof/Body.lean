@@ -353,29 +353,71 @@ theorem taken {g : Func} (o : d.overridden g = .none) (e : d.engineCalls (d.P.te
   obtain ⟨i, e⟩ : ∃ i, (q, i) ∈ g.params.zipIdx := by simpa [List.mem_zipIdx_iff_getElem?] using List.mem_iff_getElem?.mp m
   simpa using List.all_eq_true.mp t _ e
 
+theorem covered_note {has : NameId → Bool} {n : Syntax.Annotation} (h : Judge.coveredNote has n) : ∃ loc x, n = .mk loc (some x) false [] ∧ Judge.numberedNode loc ∧ has x.name := by
+  unfold Judge.coveredNote at h
+  split at h
+  · simp only [Bool.and_eq_true] at h; exact ⟨_, _, rfl, h.1, h.2⟩
+  · cases h
+
+/-- §2.5 The annotations are those of the source, by their names. -/
+theorem notes_only (O : Outer f c d) {has : NameId → Bool} (K : Known f c has) {ns : Option Syntax.Annotations} {ts : List Name} (q : ns.all (·.items.all (Judge.coveredNote has)))
+    (s : Sames (annotationNodes f.text ns) (notes d.P.text ts)) : Holds (· = ts) (Judge.annotations f ns) := by
+  have each : ∀ (is : List Syntax.Annotation) (ts : List Name), is.all (Judge.coveredNote has) → Sames (is.map (annotationNode f.text)) (notes d.P.text ts) →
+      Holds (· = ts) (Judge.annotations f (some ⟨default, is⟩)) := by
+    intro is
+    induction is with
+    | nil => intro ts _ s; cases ts with
+      | nil => exact rfl
+      | cons => exact s.elim
+    | cons i is ih => intro ts q s; cases ts with
+      | nil => exact s.elim
+      | cons t ts =>
+        simp only [List.all_cons, Bool.and_eq_true] at q
+        obtain ⟨loc, x, rfl, n, h⟩ := covered_note q.1
+        have s1 : Same (made loc (.annotation (f.text x.name)) []) (.of (placed 0 t.loc) (.annotation (d.P.text t.id))) := s.1
+        rw [same_made s1] at s1
+        obtain ⟨at_, m⟩ := t
+        obtain rfl := placed_only (root := 0) (s1.2.2.1 rfl rfl).symm (by simpa [Judge.numberedNode] using n)
+        obtain rfl : m = f.name x.name := text_inj O.whole s1.says.1 (by simpa using s1.2.1.symm) (by rw [← O.text]; exact K _ h)
+        refine holds_map (holds_both (P := (· = ⟨.node (loc.id - 0), f.name x.name⟩)) ?_ (ih ts q.2 s.2)) fun ⟨_, _⟩ ⟨a, b⟩ => by simp only at a b; rw [a, b]
+        simp only
+        split
+        · rw [zero_place]; exact rfl
+        · exact trivial
+  cases ns with
+  | none => cases ts with
+    | nil => exact rfl
+    | cons => exact s.elim
+  | some ns =>
+    obtain ⟨l, is⟩ := ns
+    rw [annotationNodes] at s
+    have h := same_held (ys := []) (by simpa using s)
+    rw [h] at s
+    exact each is ts (by simpa using q) s
+
 /-- The parts of the source of a function. -/
-theorem func_parts {loc : Syntax.Loc} {pub static : Bool} {x : Syntax.Ident} {ps : List Syntax.Param} {l b : Syntax.Loc} {ret : Option Syntax.TypeExpr}
+theorem func_parts {loc : Syntax.Loc} {ns : Option Syntax.Annotations} {pub static : Bool} {x : Syntax.Ident} {ps : List Syntax.Param} {l b : Syntax.Loc} {ret : Option Syntax.TypeExpr}
     {ss : List Syntax.Stmt} {g : Func}
-    (h : Sames (itemNode f.text (.func loc none pub static false (some x) none (.present l ps) ret (some (.present b ss)))) [g.node d.P.text]) :
-    d.P.text g.head.name = f.text x.name ∧ isName (f.text x.name) ∧ pub = g.head.pub ∧ static = g.static ∧ g.head.annotations = [] ∧ loc.id = placed 0 g.head.loc ∧
+    (h : Sames (itemNode f.text (.func loc ns pub static false (some x) none (.present l ps) ret (some (.present b ss)))) [g.node d.P.text]) :
+    d.P.text g.head.name = f.text x.name ∧ isName (f.text x.name) ∧ pub = g.head.pub ∧ static = g.static ∧ Sames (annotationNodes f.text ns) (notes d.P.text g.head.annotations) ∧ loc.id = placed 0 g.head.loc ∧
       b.id = g.root ∧ ret.isSome = g.type.isSome ∧
       Sames (ps.map (paramNode f.text)) (g.params.map fun p => .of (placed 0 p.loc) (.param (d.P.text p.name) p.type.isSome) (p.type.map (Written.node d.P.text 0)).toList) ∧
       Sames (typeNode? f.text ret) (g.type.map (Written.node d.P.text 0)).toList ∧ Sames (ss.map (stmtNode f.text)) (g.body.map (Stmt.node d.P.text g.root)) := by
   obtain ⟨h, _⟩ := h
-  simp only [annotationNodes, Bool.false_or, Option.isSome_none, Bool.false_eq_true, ite_false, List.append_nil, List.nil_append, List.length_nil] at h
+  simp only [Bool.false_or, Option.isSome_none, Bool.false_eq_true, ite_false, List.append_nil] at h
   rw [same_made h] at h
   obtain ⟨sound, e, i, s⟩ := h
   simp only [Says.func.injEq] at e
   obtain ⟨n, pb, st, a, len, ty⟩ := e
-  have a : g.head.annotations = [] := List.eq_nil_of_length_eq_zero a.symm
-  simp only [a, notes, List.map_nil, List.nil_append, List.append_assoc] at s
+  simp only [List.append_assoc] at s
+  obtain ⟨s0, s⟩ := sames_append s (by simpa [notes] using a)
   rw [same_held s] at s
   obtain ⟨s1, s⟩ := sames_append s (by simpa using len)
   obtain ⟨s2, s3⟩ := sames_append s (by revert ty; cases ret <;> cases g.type <;> simp [typeNode?])
   have s3 := s3.1
   rw [blockNode] at s3
   rw [same_made s3] at s3
-  exact ⟨n.symm, by simpa [Says.sound, spelled, Unread.drops] using sound, pb, st, a, i rfl rfl, s3.2.2.1 rfl rfl, ty, s1, s2, s3.2.2.2⟩
+  exact ⟨n.symm, by simpa [Says.sound, spelled, Unread.drops] using sound, pb, st, s0, i rfl rfl, s3.2.2.1 rfl rfl, ty, s1, s2, s3.2.2.2⟩
 
 /-- The head of a function is the only one, and the statements of its body are those of the source. -/
 theorem header_only (O : Outer f c d) (r : d.root = 0) (open_ : f.open_ = false) {has : NameId → Bool} (K : Known f c has) (calls : ∀ x, c.engineCalls x = d.engineCalls x) {item : Syntax.Item}
@@ -385,9 +427,9 @@ theorem header_only (O : Outer f c d) (r : d.root = 0) (open_ : f.open_ = false)
       Sames (ss.map (stmtNode f.text)) (g.body.map (Stmt.node d.P.text g.root))) h := by
   unfold Judge.coveredItem at q
   split at q
-  · rename_i loc pub static x lp ps ret lb ss
+  · rename_i loc ns pub static x lp ps ret lb ss
     simp only [Bool.and_eq_true] at q
-    obtain ⟨⟨⟨⟨q1, q2⟩, q3⟩, q4⟩, q5⟩ := q
+    obtain ⟨⟨⟨⟨⟨q1, q2⟩, q6⟩, q3⟩, q4⟩, q5⟩ := q
     obtain ⟨n, nx, pb, st, an, i, i', ty, s1, s2, s3⟩ := func_parts s
     by_cases no : c.engineCalls (f.text x.name) = true
     · exact ⟨.unsettled s!"the engine calls {f.text x.name}" loc.id, ss, by
@@ -409,13 +451,13 @@ theorem header_only (O : Outer f c d) (r : d.root = 0) (open_ : f.open_ = false)
           have kr := k.ret
           rw [w] at s2 kr
           exact holds_map (typed_only O (by simpa using q4) (by rw [r]; exact s2.1) kr) fun _ e => by subst e; rfl
-    refine holds_map (holds_map (holds_both (P := (· = [])) rfl (holds_both (params_only O r K ps g.params q3 s1 k.params) res)) (Q := (· = { g with body := [] })) fun ⟨_, vs, v⟩ ⟨a, b, e⟩ => ?_)
+    refine holds_map (holds_map (holds_both (notes_only O K q6 an) (holds_both (params_only O r K ps g.params q3 s1 k.params) res)) (Q := (· = { g with body := [] })) fun ⟨_, vs, v⟩ ⟨a, b, e⟩ => ?_)
       fun _ e => ⟨by subst e; rfl, q5, k, s3⟩
     simp only at a b e
     subst a b e
     obtain ⟨⟨at_, name, pub', an'⟩, piece', static', params, type, ret', root, body⟩ := g
     simp only at n pb st an i i' piece
-    subst pb st an i' piece
+    subst pb st i' piece
     obtain rfl := placed_only i.symm (by simpa [Judge.numberedNode] using q1)
     obtain rfl : name = f.name x.name := text_inj O.whole nx n (by rw [← O.text]; exact K _ q2)
     rw [zero_place, n]

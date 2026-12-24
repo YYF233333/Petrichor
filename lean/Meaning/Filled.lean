@@ -66,9 +66,10 @@ def adds := "func f() -> int:\n\treturn 1 + \"a\"\n"
 #guard become adds == .illegal ["3.5.1a"] && become adds (some "") == .illegal ["3.5.1a"]
   && become adds (some "2: return 1 + \"a\"\n  `1` : int\n") == .misread []
 -- §2.2.1 §2.2.2a What the verifier alone looks at: the functions have an answer for all of it, and the only one that there can be breaks a rule. With a form that
--- the proofs do not cover, as the annotation, the same is said of the candidate alone.
+-- the proofs do not cover, as `class_name`, the same is said of the candidate alone.
 def twoOf (name body : String) := s!"func {name}() -> void:\n\t{body}\n\nfunc {name}() -> void:\n\tpass\n"
-#guard become (twoOf "f" "print(1)") == .illegal ["2.2.1"] && become ("@reflect\n" ++ twoOf "f" "var x := 1") == .rejected ["2.2.1"]
+#guard become (twoOf "f" "print(1)") == .illegal ["2.2.1"] && become ("class_name T\n\n" ++ twoOf "f" "var x := 1") == .rejected ["2.2.1"]
+#guard become ("@reflect\n" ++ twoOf "f" "pass") == .illegal ["2.2.1"] && become "@reflect @reflect\nfunc f() -> void:\n\tpass\n" == .illegal ["2.5", "2.5"]
 #guard become "func free() -> void:\n\tpass\n" == .illegal ["2.2.2a"]
 -- §2.3.2 §3.2.1a §3.2.2a §3.5.5.3 §3.7.1.1 What no program for a function with variables can do.
 def body (lines : List String) := become ("func f(a: int) -> void:\n" ++ String.join (lines.map (s!"\t{·}\n")))

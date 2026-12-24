@@ -91,7 +91,7 @@ def Says.sound : Says → Bool
 
 /-- §1.4.1 Whether this is said of an item of a class, which a tree can leave out. -/
 def Says.isItem : Says → Bool
-  | .className _ | .extends_ | .class_ .. | .struct .. | .var .. | .const .. | .func .. | .outside _ | .annotation _ => true
+  | .className _ | .extends_ | .class_ .. | .struct .. | .var .. | .const .. | .func .. | .outside _ => true
   | _ => false
 
 /-- §1.4.1 §1.4.2 The clause that a difference is reported by. -/

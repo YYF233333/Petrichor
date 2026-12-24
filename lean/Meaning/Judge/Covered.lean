@@ -79,10 +79,15 @@ def coveredParam (has : Types.NameId → Bool) : Syntax.Param → Bool
   | .mk l false (some x) type false false none => numberedNode l && has x.name && type.all coveredType
   | _ => false
 
-/-- §1.4.1.2 A function with a body, without annotations and type parameters. -/
+/-- §2.5 An annotation without arguments. -/
+def coveredNote (has : Types.NameId → Bool) : Syntax.Annotation → Bool
+  | .mk l (some x) false [] => numberedNode l && has x.name
+  | _ => false
+
+/-- §1.4.1.2 A function with a body, without type parameters. -/
 def coveredItem (has : Types.NameId → Bool) : Syntax.Item → Bool
-  | .func l none _ _ false (some x) none (.present _ ps) ret (some (.present _ ss)) =>
-    numberedNode l && has x.name && ps.all (coveredParam has) && ret.all coveredType && ss.all (coveredStmt has)
+  | .func l notes _ _ false (some x) none (.present _ ps) ret (some (.present _ ss)) =>
+    numberedNode l && has x.name && notes.all (·.items.all (coveredNote has)) && ps.all (coveredParam has) && ret.all coveredType && ss.all (coveredStmt has)
   | _ => false
 
 /-- §2.1.1.1 One file of such functions, without a reading. The rest is what the proofs ask of the lists of names. -/
