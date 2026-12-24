@@ -287,7 +287,7 @@ def nothing_ : Setting := setting (holding [])
 -- §4.1.3.1d: another entry in the middle of it.
 #guard nothing_.gives [call "dies", .at_ "base 1" (call "deep")]
   ["made 0: script.A.Sub", "sub 1", "base 1", "d", ".", "sub 3", "base 3", "gone 0", "."]
--- §4.2.2.2c, ch4/binding.pet:196: it can read its members and be held by nothing. Its error is that of this one call (§4.1.3.1d).
+-- §4.2.2.2c, ch4/binding.pet, "an object that is being destroyed can read its members but not be held again": it can read its members and be held by nothing. Its error is that of this one call (§4.1.3.1d).
 #guard nothing_.gives [call "kept"]
   ["made 0: script.A.Dying", "dies", "HoldRefused at _notification:10", "dies", "HoldRefused at _notification:10", "gone 0", "."]
 
@@ -356,28 +356,28 @@ def unit : Setting := setting (holding [aUnit])
 def free : Act := .enter (.free (o 0))
 def script (c : Option UInt32) : Act := .enter (.script (o 0) (c.map class_))
 #guard unit.gives [call "hits" [o 0]] ["s", "6", "."]
--- §4.2.2.2a §4.2.2.2b, ch4/binding.pet:137: the receiver is there, and is asked for behind the arguments.
+-- §4.2.2.2a §4.2.2.2b, ch4/binding.pet, "using a freed object is an error, of its script and of the engine": the receiver is there, and is asked for behind the arguments.
 #guard unit.gives [call "hits" [o 0], .at_ "s" free] ["s", "gone 0", "gone 1", ".", "BindingTerminated at hits:2", ". fault"]
 #guard unit.gives [call "hits" [o 0], .at_ "s" (script none)] ["s", "gone 1", ".", "BindingTerminated at hits:2", ". fault"]
--- The same class again is no other script, a derived one is (§4.2.2.2a, ch4/binding.pet:63).
+-- The same class again is no other script, a derived one is (§4.2.2.2a, ch4/binding.pet, "setting the same script again keeps the script instance").
 #guard unit.gives [call "hits" [o 0], .at_ "s" (script (some 5))] ["s", ".", "6", "."]
 #guard unit.gives [call "hits" [o 0], .at_ "s" (script (some 6))]
   ["s", "gone 1", "made 2: script.A.Item", ".", "BindingTerminated at hits:2", ". fault"]
--- §4.2.2.2b, ch4/together.pet:97: a property of the engine asks for the object alone.
+-- §4.2.2.2b, ch4/together.pet, "the right side frees the object that is written to": a property of the engine asks for the object alone.
 #guard unit.gives [call "sets" [o 0], .at_ "s" free] ["s", "gone 0", "gone 1", ".", "ObjectFreed at sets:2", ". fault"]
 #guard unit.gives [call "sets" [o 0], .at_ "s" (script none)] ["s", "gone 1", ".", "set 0.process_priority 0", "."]
--- §4.2.2.2a, ch4/binding.pet:91: a method goes on without its object, and reads no member any more.
+-- §4.2.2.2a, ch4/binding.pet, "a method goes on when its object loses its script, but reads no member any more": a method goes on without its object, and reads no member any more.
 #guard unit.gives [call "lost" [o 0], .at_ "s" free] ["s", "gone 0", "gone 1", ".", "BindingTerminated at loses:7", ". fault"]
 
 def units : Setting :=
   let w := unit.world
   let (w, xs) := w.newBox (.array #[World.ref 0 false]) (.array unitT)
   setting { w.hold xs with theirs := w.theirs ++ [xs] }
--- §6.1.2.2d, ch6/shared.pet:217: an array that the engine could have gives the object with the script that it has now.
+-- §6.1.2.2d, ch6/shared.pet, "an array that the engine could share asks each object anew": it gives the object with the script that it has now.
 #guard units.gives [call "again" [h 0], .at_ "s" (script (some 6))] ["s", "gone 1", "made 2: script.A.Item", ". [o0]", "5", ". [o0]"]
 -- §6.1.2.2f: without a script it is no `Unit` any more, and the read of the item fails. What the outside had there before is no fault of it.
 #guard units.gives [call "again" [h 0], .at_ "s" (script none)] ["s", "gone 1", ". [o0]", "ElementType at again:2", ". fault [o0]"]
--- §6.1.2.2g1 §6.1.2.2g2 §4.2.2.2b, ch6/freed.pet:53
+-- §6.1.2.2g1 §6.1.2.2g2 §4.2.2.2b, ch6/freed.pet, "using it is the error"
 #guard units.gives [call "again" [h 0], .at_ "s" free] ["s", "gone 0", "gone 1", ". [o0]", "BindingTerminated at again:1", ". fault [o0]"]
 
 /-! ## How deep (§4.1.3.2a) -/

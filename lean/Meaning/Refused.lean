@@ -755,8 +755,17 @@ def ofNode (name : String) : List String :=   -- `Timer` is a Node.
 def classOfNode (name : String) : List String :=
   breaks bases [[class_ (some "Inner") [class_ (some name) []] (some (ty "Timer"))]]
 #guard ["add_child", "is_stopped", "free", "paused", "_ready", "_notification", "_init"].all (classOfNode · == ["2.2.2a"]) && classOfNode "make" == []
--- §3.1.1.2e A truth value is no number, whatever conversion is claimed.
-#guard breaks { value := static } [[var "x" (some (ty "int")) (some do return .literal (← node) (.bool true))]] == ["3.1.1"]
+-- §3.1.1.2e A truth value is no number, whatever conversion is claimed, and a number goes to one by none.
+/-- What `var x: int = e` breaks with each conversion that there is. -/
+def byEach (e : B Syntax.Expr) : List (List String) :=
+  let files := [source [var "x" (some (ty "int")) (some e)]]
+  [.same, .upcast, .widen, .option, .result, .settled, .toVariant, .toBare].map fun (kind : Types.ConvKind) =>
+    let p : Program := mirror { value := static } files
+    let claimed (v : Var) : Var := { v with init := v.init.map fun | (root, .mk e _ t) => (root, .mk e kind t) }
+    let p := { p with files := p.files.map fun (f : File) => { f with classes := f.classes.map fun (c : Class) => { c with statics := c.statics.map claimed, vars := c.vars.map claimed } } }
+    (p.report files).breaches.map (·.rule)
+#guard byEach (do return .literal (← node) (.bool true)) == List.replicate 8 ["3.1.1"]
+#guard byEach (num 1) == [] :: List.replicate 7 ["3.1.1"]
 
 -- §3.5.1e2 §4.4.2b §6.1.2.1a3, ch4/compare.pet: two numbers in Variants by their values. Two NAN are not equal, and what is within is compared by kind.
 def held (x y : B Syntax.Expr) (op : SyntaxKinds.BinaryOp := .equal) : List String :=
