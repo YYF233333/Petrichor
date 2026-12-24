@@ -35,24 +35,36 @@ def more (claims : String) : String := right.replace "6:" ("5: var k := (n + 1) 
 #guard become hits (some (more "  `n + 1` : int\n")) == .misread [4] && become hits (some (more "  `n` is n at 4\n")) == .misread [4]
 -- What is not about this source, by the line of the reading.
 #guard become hits (some "4: hp -= k\n") == .misread [1] && become hits (some (right.replace "is hp" "is mp")) == .misread [2]
--- A name need not be said: it is looked up. Without a reading the functions answer for fewer forms.
-#guard become hits (some "") == .taken && become hits == .unsettled ["a member that is no function", "the name hp"]
+-- A name need not be said: it is looked up. Without a reading the functions answer for fewer forms, and one without a claim is none.
+#guard become hits (some "6: return hp\n  `hp` : int\n") == .taken && become hits == .unsettled ["a member that is no function", "the name hp"]
+#guard become hits (some "") == become hits && become hits (some "# nothing\n4: hp -= n\n") == become hits
+-- One way to say it: all in one claim, a conversion always and only where there is one, no type for what is only written or called, and none that a comparison
+-- would convert to.
+#guard become hits (some (right ++ "  `hp` : int\n")) == .misread [5]
+#guard become hits (some (more "  `n + 1` : int => int\n")) == .misread [4] && become hits (some (more "  `(n + 1) * 2.0` : float => float\n")) == .misread [4]
+def writes := "func f(a: int) -> bool:\n\tvar x := 1.0\n\tx = a\n\tvar ns := [1]\n\tns[0] = a\n\tns[0] += a\n\tf(a)\n\treturn a < x and a == x\n"
+def writesWith (line : Nat) (text claims : String) := become writes (some s!"{line}: {text}\n{claims}")
+#guard writesWith 3 "x = a" "  `x` is x at 2\n  `a` : int => float\n" == .taken && writesWith 3 "x = a" "  `x` is x at 2 : float\n" == .misread [2]
+#guard writesWith 5 "ns[0] = a" "  `ns` is ns at 4 : Array[int]\n  `0` : int\n" == .taken && writesWith 5 "ns[0] = a" "  `ns[0]` : int\n" == .misread [2]
+#guard writesWith 6 "ns[0] += a" "  `ns[0]` : int\n" == .taken && writesWith 7 "f(a)" "  `f` is f\n" == .taken && writesWith 7 "f(a)" "  `f` is f : void\n" == .misread [2]
+#guard writesWith 8 "return a < x and a == x" "  `a`#1 : int\n  `x`#1 : float\n  `a`#2 : int\n" == .taken
+#guard writesWith 8 "return a < x and a == x" "  `a`#1 : int => float\n" == .misread [2]
 def points := "struct P:\n\tvar x: int\n\tvar at: Inner.Q\n\nclass Inner:\n\tstruct Q:\n\t\tvar n: float = 1.0\n\tvar ps: Array[P] = []\n\tfunc add(p: P) -> int:\n\t\tps.append(p)\n\t\treturn ps[0].x + ps.size()\n\nfunc go(i: Inner) -> void:\n\tvar d := {a = 1}\n\tprint(i.add(P(x = 1, at = Inner.Q())), str(d.a), len(i.ps))\n"
-#guard become points (some "") == .taken
 #guard become points (some "15: print(i.add(P(x = 1, at = Inner.Q())), str(d.a), len(i.ps))\n  `P` is type P\n  `Inner.Q` is type Inner.Q\n  `P(x = 1, at = Inner.Q())` : P\n  `i.add` is Inner.add\n  `d.a` is key a : int\n  `len` is len\n  `i.ps` is Inner.ps : Array[P]\n") == .taken
 #guard become points (some "15: print(i.add(P(x = 1, at = Inner.Q())), str(d.a), len(i.ps))\n  `len` is str\n") matches .misread []
 -- What has to be said: the type of a variable of the class that has none.
 def count := "var n := 1\n\nfunc go() -> int:\n\treturn n\n"
-#guard become count (some "") == .unsettled ["the type of n", "the name n"] && become count (some "1: var n := 1\n  `n` : int\n") == .taken
+#guard become count (some "4: return n\n  `n` is n\n") == .unsettled ["the type of n", "the name n"] && become count (some "1: var n := 1\n  `n` : int\n") == .taken
 
 
 -- §2.1.1.3 A base that the slice does not have: the verifier refuses nothing and leaves the class out.
 def farBase := "extends Sprite2D\n\nfunc f() -> void:\n\tpass\n"
 #guard become farBase (some "1: extends Sprite2D\n  `Sprite2D` is type Sprite2D\n") matches .unsettled _
 
--- §3.5.1a The same source with a reading and without. Only without one it is the source that is refused.
+-- §3.5.1a The same source with claims and without. Only without any it is the source that is refused.
 def adds := "func f() -> int:\n\treturn 1 + \"a\"\n"
-#guard become adds == .illegal ["3.5.1a"] && become adds (some "") == .misread []
+#guard become adds == .illegal ["3.5.1a"] && become adds (some "") == .illegal ["3.5.1a"]
+  && become adds (some "2: return 1 + \"a\"\n  `1` : int\n") == .misread []
 -- §2.2.1 §2.2.2a What the verifier alone looks at: the functions have an answer for all of it, and the only one that there can be breaks a rule. With a form that
 -- the proofs do not cover, as the variable, the same is said of the candidate alone.
 def twoOf (name body : String) := s!"func {name}() -> void:\n\t{body}\n\nfunc {name}() -> void:\n\tpass\n"

@@ -102,7 +102,9 @@ def Opened.claims (o : Opened) (os : List Opened) (i : Nat) : Except Miss (List 
             | _ => none
           match ({ P, id := (names os).id, own, names := own' } : Scope).claims places.parens all with
           | .error (a, open_, why) => .error (if open_ then .open_ (let place := ((places.words[a.first.toNat]?).map (·.place)).getD 0; ⟨why, i, place, place + 1⟩) else .wrong why i a.line)
-          | .ok told => .ok told
+          | .ok told => match again told with
+            | some line => .error (.wrong "this part has a claim already" i line)
+            | none => .ok told
 
 /-- §2.3.4 The claims of each file from the one with the number `i` on. -/
 def claimed (all : List Opened) (i : Nat) : List Opened → Except Miss (List (Opened × List Told))
@@ -146,7 +148,7 @@ def entry (files : List Text) : Verdict :=
     | .error (.open_ s) => .unsettled [s]
     | .error (.wrong why file line) => .misread why file [line]
     | .ok all =>
-      let read := files.any (·.reading.isSome)
+      let read := all.any fun (_, told) => !told.isEmpty   -- A reading that chooses nothing is none.
       let inputs := all.map fun (o, told) => o.input (if read then some (said (Places.of o.text.bytes o.source).parens told) else none)
       settled all (coveredFile (names os) inputs) (fill (names os) inputs)
 

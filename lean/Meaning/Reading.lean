@@ -60,7 +60,7 @@ inductive Decl where
   deriving BEq, Repr
 
 inductive Fact where
-  | type (t : Typ) | set | bound | open_
+  | type (t : Typ) | bound | open_
   deriving BEq, Repr
 
 inductive Says where
@@ -157,7 +157,7 @@ def Says.write : Says → String
       | none => "")).toList)
   | .isType t => "is type " ++ t.write
   | .gives t => "-> " ++ t.write
-  | .holds p f => "holds " ++ between "." p ++ (match f with | .type t => ": " ++ t.write | .set => " set" | .bound => " bound" | .open_ => " open")
+  | .holds p f => "holds " ++ between "." p ++ (match f with | .type t => ": " ++ t.write | .bound => " bound" | .open_ => " open")
   | .takes w => "takes " ++ w.write
 
 /-- As many backquotes around a text as it needs. -/
@@ -339,7 +339,6 @@ def says (n : Nat) : Take Says := do
     let path := x :: (← steps n).map fun | .mk s _ => s
     match ← get with
     | .sign ":" :: rest => set rest; return .holds path (.type (← type n))
-    | .name "set" :: rest => set rest; return .holds path .set
     | .name "bound" :: rest => set rest; return .holds path .bound
     | .name "open" :: rest => set rest; return .holds path .open_
     | _ => throw "what holds is missing"
@@ -489,7 +488,7 @@ def attach (l : Lines) (r : Text) : Except (Nat × String) (List Attached) := do
 /-- The claims of tests/readings/README.md, and one of each kind that it leaves out. -/
 def examples : List String := [
   "`n` is n at 3 : Timer", "`xs[0] / n.wait_time` : float => float?", "`x`#2 is x at 7#1", "`Foo` is type Foo", "`f` -> func(int, ...Array[T] = ...) -> int?",
-  "`while` holds x.hit.target: Node2D", "`while` holds x set", "`while` holds x bound", "`for`#2 holds x open", "`I` takes J.m",
+  "`while` holds x.hit.target: Node2D", "`while` holds x bound", "`for`#2 holds x open", "`I` takes J.m",
   "`d.k` is key k : Variant", "`a` is ?.unwrap", "`super` is Base.f", "`f` is first[Node, T?]", "`m` is Order[int].Give", "`v` is Vector2(float, float)",
   "`s` : signal(x: int, _1: Array[Box.T])", "`s` : await(x: int, y: String) => Variant", "`s` : enum(Player.IDLE)", "`s` is preload(\"res://a.pet\").Inner.hp",
   "`p` is global print", "`f` : (async func(int) -> int?)? => Callable", "`add(` .. 9 `)`#2 : void", "`` \"a`b\" `` : String", "`n` : func() -> (func())?",
@@ -499,7 +498,7 @@ def examples : List String := [
 #guard examples.all fun s => match claim 0 s.toList with
   | .ok c => c.write == s
   | .error _ => false
-#guard ["x : int", "`x : int", "`x`", "`x` is", "`x` : ", "`x` : int int", "`x` holds : int", "`x` : signal(int)", "`x`# : int", "`x` : a!", "`x` .. `y` : int"].all fun s =>
+#guard ["x : int", "`x : int", "`x`", "`x` is", "`x` : ", "`x` : int int", "`x` holds : int", "`x` : signal(int)", "`x`# : int", "`x` : a!", "`x` .. `y` : int", "`while` holds x set"].all fun s =>
   (claim 0 s.toList) matches .error _
 #guard (read "1: var x\n  `x` : int\n\n# a\n  # b\n3: x\n  `x` is x\n").toOption.map write == some "1: var x\n  `x` : int\n3: x\n  `x` is x\n"
 #guard ["  `x` : int", "2: a\n1: b", "x", "1 a", "1: a\n  b"].all fun s => (read s) matches .error _
