@@ -752,6 +752,9 @@ def loud (s : String) (n : Int64) : B Syntax.Item := func s [] (ty "int") [print
 def ofNode (name : String) : List String :=   -- `Timer` is a Node.
   breaks bases [[class_ (some "Inner") [var name (some (ty "int")) (some (num 0)) false] (some (ty "Timer"))]]
 #guard ["_init", "_ready", "_process", "_get", "_notification"].all (ofNode · == ["2.2.2a"]) && ofNode "_static_init" == [] && ofNode "make" == []
+-- Of a class that is no Node, only what the engine calls on every object.
+def ofPlain (name : String) : List String := breaks bases [[class_ (some "Inner") [var name (some (ty "int")) (some (num 0)) false]]]
+#guard ofPlain "_ready" == [] && ofPlain "_process" == [] && ["_init", "_notification", "_get"].all (ofPlain · == ["2.2.2a"])
 def classOfNode (name : String) : List String :=
   breaks bases [[class_ (some "Inner") [class_ (some name) []] (some (ty "Timer"))]]
 #guard ["add_child", "is_stopped", "free", "paused", "_ready", "_notification", "_init"].all (classOfNode · == ["2.2.2a"]) && classOfNode "make" == []

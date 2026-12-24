@@ -28,8 +28,9 @@ clause "2.2.2a3" "b51b06f59a0f"
 | "派生类的代码里" : fact ClassAgain
 | "例如 `class Sub" : fact ClassAgain
 
-clause "2.2.2a4" "afd5fe353cc2"
+clause "2.2.2a4" "e589e7c3ae17"
 | "**引擎方法的名字**" : choice engineNames unlike OverEngine
+| "只看这个类自己的引擎基类" : principle "A2.3" "where no base has a method by the name, the name means the member that is declared and nothing else, so nothing speaks for a refusal"
 | "GDScript 不查这一条" : fact OverEngine
 | "`var _ready = func" : fact ReadyAsVariable
 | "声明 `class get_name:`" : fact ClassTakesCall
