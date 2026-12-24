@@ -283,6 +283,65 @@ def copyOf (t : Types.Builtin) : Except String Value :=
 -- One of another kind is not stated.
 #guard copyOf .packedInt64Array matches .error _
 
+/-! ## Keys -/
+
+namespace Keys
+
+/-- A value that a world has yet to be given: containers by what is in them. -/
+inductive Made where
+  | of (v : Value)
+  | array (t : Types.Builtin) (items : List Made)
+  | dict (items : List (Made × Made))
+
+def Made.put : Nat → World → Made → World × Value
+  | 0, w, _ => (w, .unit)
+  | n + 1, w, m => match m with
+    | .of v => (w, v)
+    | .array t ms =>
+      let (w, xs) := ms.foldl (fun (w, xs) m => let (w, x) := m.put n w; (w, xs.push x)) (w, #[])
+      w.newBox (.array xs) (.builtin t)
+    | .dict ms =>
+      let (w, es) := ms.foldl (fun (w, es) (k, x) => let (w, k) := k.put n w; let (w, x) := x.put n w; (w, es.push (k, x))) (w, #[])
+      w.newBox (.dict es) (.builtin .bareDict)
+
+def text (s : String) : Made := .of (.text .string s)
+def name (s : String) : Made := .of (.text .name s)
+def number (n : Int64) : Made := .of (.int n)
+def nan : Made := .of (.float (0.0 / 0.0 : Float).toBits)
+/-- Whether `b` finds the key `a` in a bare dictionary, and in one of the type `Dictionary[Variant, Variant]`. -/
+def finds (a b : Made) : Bool × Bool :=
+  let (w, a) := a.put 9 {}
+  let (w, b) := b.put 9 w
+  let (w, bare) := w.newBox (.dict #[(a, .unit)]) (.builtin .bareDict)
+  let (w, own) := w.newBox (.dict #[(a, .unit)]) (.dict .variant .variant)
+  ((w.entry? bare b).isSome, (w.entry? own b).isSome)
+def turned (x y : Made) : Made × Made := (.dict [(text "a", x), (text "b", y)], .dict [(text "b", y), (text "a", x)])
+def list (ms : List Made) : Made := .array .bareArray ms
+-- §4.4.4.1b What Godot 4.8 (6b1d992) answers to `d.has(b)` behind `d[a] = 1`, beside the rule of the language (§4.4.2).
+#guard finds (turned (number 1) (number 2)).1 (turned (number 1) (number 2)).2 == (false, true)
+#guard finds (text "a") (name "a") == (true, true) && finds (list [text "a"]) (list [name "a"]) == (false, true)
+#guard finds (.dict [(text "a", number 1)]) (.dict [(name "a", number 1)]) == (true, true) && finds (.dict [(number 1, text "a")]) (.dict [(number 1, name "a")]) == (false, true)
+#guard finds (.dict [(list [text "a"], number 1)]) (.dict [(list [name "a"], number 1)]) == (false, true)
+#guard finds nan nan == (true, true) && finds (list [nan]) (list [nan]) == (false, true) && finds (.dict [(nan, number 1)]) (.dict [(nan, number 1)]) == (true, true)
+#guard finds (.array .packedFloat64Array [nan]) (.array .packedFloat64Array [nan]) == (true, true)
+  && finds (list [.array .packedFloat64Array [nan]]) (list [.array .packedFloat64Array [nan]]) == (true, true)
+#guard finds (.of (.float 0)) (.of (.float (-0.0 : Float).toBits)) == (true, true) && finds (number 1) (.of (.float (1.0 : Float).toBits)) == (false, false)
+#guard finds (.of (.engine "Vector2" [0, 0])) (.of (.engine "Vector2" [(-0.0 : Float).toBits, 0])) == (true, true)
+#guard finds (list []) (list []) == (true, true) && finds (.array .packedInt64Array [number 1]) (list [number 1]) == (false, false)
+-- The keys of a key stand in another order, and yet both have one hash.
+#guard finds (.dict [(list [text "a"], number 1), (list [name "a"], number 1)]) (.dict [(list [name "a"], number 1), (list [text "a"], number 1)]) == (true, true)
+/-- `a == b` for two bare dictionaries with these entries. -/
+def equals (a b : List (Made × Made)) : Bool :=
+  let (w, a) := (Made.dict a).put 9 {}
+  let (w, b) := (Made.dict b).put 9 w
+  w.equal (.builtin .bareDict) (.builtin .bareDict) a b && w.equal (.builtin .bareDict) (.builtin .bareDict) b a
+/-- `{{"a": 1, "b": 2}: x, {"b": 2, "a": 1}: y}`: to the language both keys are one. -/
+def twice (x y : Int64) : List (Made × Made) := let (a, b) := turned (number 1) (number 2); [(a, number x), (b, number y)]
+-- §4.4.2h Each entry goes with one of the other.
+#guard equals (twice 1 2) (twice 2 1) && equals (twice 1 1) (twice 1 1) && !equals (twice 1 2) (twice 1 1) && !equals (twice 1 2) (twice 2 2)
+
+end Keys
+
 /-- Moments of a run with a value of each: `{"a": 1, &"b": [x]}` in one order or the other, with one array or two. -/
 def moments : List (World × Value) :=
   let table (x : Int64) (turned shared : Bool) (spare : Nat) : World × Value :=

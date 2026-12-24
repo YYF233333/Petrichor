@@ -33,7 +33,7 @@ mutual
 
 /-- §1.4.2 -/
 def covered : Syntax.Expr → Bool
-  | .literal l _ => numberedNode l
+  | .literal l _ | .name l _ => numberedNode l
   | .paren _ e => covered e
   | .unary l _ e => numberedNode l && covered e
   | .binary _ e es => es.length < 2 ^ 32 && covered e && coveredOps es
@@ -52,13 +52,15 @@ def coveredArgs : List Syntax.Arg → Bool
 
 end
 
-/-- §1.4.2 -/
-def coveredStmt : Syntax.Stmt → Bool
+/-- §1.4.2 `has`: whether the program has a number for a name of the source. -/
+def coveredStmt (has : Types.NameId → Bool) : Syntax.Stmt → Bool
   | .expr l e | .return_ l (some e) => numberedNode l && covered e
   | .return_ l none | .pass l => numberedNode l
+  | .var l (some x) type _ init => numberedNode l && has x.name && type.all coveredType && init.all covered
+  | .assign l _ (.name k _) e => numberedNode l && numberedNode k && covered e
   | _ => false
 
-/-- §1.4.1.3 A parameter that no call can leave out. `has`: whether the program has a number for a name of the source. -/
+/-- §1.4.1.3 A parameter that no call can leave out. -/
 def coveredParam (has : Types.NameId → Bool) : Syntax.Param → Bool
   | .mk l false (some x) type false false none => numberedNode l && has x.name && type.all coveredType
   | _ => false
@@ -66,7 +68,7 @@ def coveredParam (has : Types.NameId → Bool) : Syntax.Param → Bool
 /-- §1.4.1.2 A function with a body, without annotations and type parameters. -/
 def coveredItem (has : Types.NameId → Bool) : Syntax.Item → Bool
   | .func l none _ _ false (some x) none (.present _ ps) ret (some (.present _ ss)) =>
-    numberedNode l && has x.name && ps.all (coveredParam has) && ret.all coveredType && ss.all coveredStmt
+    numberedNode l && has x.name && ps.all (coveredParam has) && ret.all coveredType && ss.all (coveredStmt has)
   | _ => false
 
 /-- §2.1.1.1 One file of such functions, without a reading. The rest is what the proofs ask of the lists of names. -/

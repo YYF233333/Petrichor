@@ -312,7 +312,7 @@ def Env.fetch (E : Env) (loc : At) (t : Ty) (raw : Bool) : Root → M (Root × V
     return (.item box (.ofNat j), ← if raw then pure (seenAs t v) else out loc box t v)
   | .entry box k => do
     let some es := (← world).dict? box | later "not a dictionary"
-    let some (l, v) := ((← world).entry? es k).bind (es[·]?) | fault "KeyMissing" loc
+    let some (l, v) := ((← world).entry? box k).bind (es[·]?) | fault "KeyMissing" loc
     -- §4.3.2.2d: the key that was hit is held, and is the one that is written.
     return (.entry box (← keep l), ← if raw then pure (seenAs t v) else out loc box t v)
 

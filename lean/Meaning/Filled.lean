@@ -66,10 +66,17 @@ def adds := "func f() -> int:\n\treturn 1 + \"a\"\n"
 #guard become adds == .illegal ["3.5.1a"] && become adds (some "") == .illegal ["3.5.1a"]
   && become adds (some "2: return 1 + \"a\"\n  `1` : int\n") == .misread []
 -- §2.2.1 §2.2.2a What the verifier alone looks at: the functions have an answer for all of it, and the only one that there can be breaks a rule. With a form that
--- the proofs do not cover, as the variable, the same is said of the candidate alone.
+-- the proofs do not cover, as the array, the same is said of the candidate alone.
 def twoOf (name body : String) := s!"func {name}() -> void:\n\t{body}\n\nfunc {name}() -> void:\n\tpass\n"
-#guard become (twoOf "f" "print(1)") == .illegal ["2.2.1"] && become (twoOf "f" "var x := 1") == .rejected ["2.2.1"]
+#guard become (twoOf "f" "print(1)") == .illegal ["2.2.1"] && become (twoOf "f" "var x := [1]") == .rejected ["2.2.1"]
 #guard become "func free() -> void:\n\tpass\n" == .illegal ["2.2.2a"]
+-- §2.3.2 §3.2.1a §3.2.2a §3.5.5.3 §3.7.1.1 What no program for a function with variables can do.
+def body (lines : List String) := become ("func f(a: int) -> void:\n" ++ String.join (lines.map (s!"\t{·}\n")))
+#guard body ["var x := a", "x = 2", "x += a", "var y: float = x", "y -= x", "var z: int", "print(x, y, z)"] == .taken
+#guard body ["var x := 1", "var x := 2"] == .illegal ["2.3.2"] && body ["var x := print(1)"] == .illegal ["3.2.2a"] && body ["var x := None"] == .illegal ["3.2.1g1"]
+#guard body ["var x := 1", "x = \"a\""] == .illegal ["3.1.1"] && body ["var x := 1", "x += \"a\""] == .illegal ["3.5.5.3"] && body ["a += None"] == .illegal ["3.2.1g1"]
+-- No type is `void` within another one, and a variable is not there in its own first value.
+#guard body ["var n: Dictionary[int, void]"] matches .illegal _ && body ["var x: int = x"] matches .unsettled _
 -- A reading that makes a legal source wrong.
 def twice := "func f(xs: Array[int]) -> int:\n\treturn xs.size() + 1\n"
 #guard become twice (some "2: return xs.size() + 1\n  `xs.size` is Array.size\n") == .taken
@@ -82,7 +89,7 @@ def twice := "func f(xs: Array[int]) -> int:\n\treturn xs.size() + 1\n"
 #guard become "func _notification(what) -> void:\n\tpass\n" matches .unsettled _ && become "func notify(what) -> void:\n\tpass\n" == .illegal ["3.2.2c"]
 -- §3.5.1d The left side of `and` can change what the right one reads. It was refused once: `x > 1` alone has no row for an `int?`.
 #guard ["x != None and x > 1", "x == None or x > 1", "\"%s\" % None"].all fun e => become s!"func f(x: int?) -> void:\n\tprint({e})\n" matches .unsettled _
-#guard become "func f(x: int?, b: bool) -> void:\n\tprint(b and x > 1)\n" == .rejected ["3.5.1e3"]
+#guard become "func f(x: int?, b: bool) -> void:\n\tprint(b and x > 1)\n" == .illegal ["3.5.1e3"]
 
 /-! ## Several files -/
 

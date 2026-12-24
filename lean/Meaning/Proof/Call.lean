@@ -339,7 +339,7 @@ theorem fixed_call (S : Sight f c d) {l k i : Syntax.Loc} {n : NameId} {as : Lis
       subst a b'
       rw [arg_nodes] at s
       have name := bare_name b
-      obtain ⟨rfl, g2, b2, look, params, ret, stat⟩ := S.call _ _ _ b
+      obtain ⟨rfl, g2, b2, look, params, ret, stat⟩ := S.call b
       -- The tree that calls it, and what the function makes of it.
       have same {loc p : At} {u : Callee} {m : Member} {args : List Into} {ty : Ty} (h : Clear ((Expr.call loc u args ty).check d want))
           (e : u = .static p .bare m ∨ ∃ v, u = .method p (.here v) m) (e' : d.P.text m.name = f.text n)
@@ -406,6 +406,7 @@ mutual
 /-- Every tree of a covered expression without a breach is the one that the function gives, if it gives any, and it refuses none that has one. -/
 theorem fixed (S : Sight f c d) : ∀ e : Syntax.Expr, Judge.covered e → Fixed f c d e
   | .literal .., s => fixed_literal S s
+  | .name .., s => fixed_name S s
   | .paren _ e, s => fixed_paren (fixed S e s)
   | .unary _ _ e, s => let s := Bool.and_eq_true_iff.mp s; fixed_unary S s.1 s.2 (fixed S e s.2)
   | .binary _ e es, s => by
