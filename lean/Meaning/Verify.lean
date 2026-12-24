@@ -1325,19 +1325,21 @@ def Program.hier (p : Program) : Option Hier := do
     member? _ _ := none
     declCount _ := p.structs.length }
 
+/-- §2.1.1.2b §2.1.1.2c §2.1.1.2d The names of the language that no file can give to its class. -/
+def reservedNames : List String := ["bool", "int", "float", "void", "Variant", "Result", "Task", "Settled", "ConversionError", "CancelReason",
+  "Some", "Ok", "Err", "Finished", "Cancelled", "Default", "Ord", "Native", "ToVariant", "NativeKey"]
+
 /-- §1.3.1a §2.1.1.2 §2.1.1.2a §2.1.1.2b §2.1.1.2c §2.1.1.2d §2.1.1.4 The numbers and names that all other rules go by: no two things have one number, nor two numbers
 one spelling, and the names that files give to their classes are free. -/
 def Program.isWhole (p : Program) : Bool :=
   let ids := p.classes.map (·.id) ++ p.structs.map (·.id)
   let globals := p.files.filterMap fun f => (f.classes.head?.bind (·.name)).map p.text
-  let reserved := ["bool", "int", "float", "void", "Variant", "Result", "Task", "Settled", "ConversionError", "CancelReason",
-    "Some", "Ok", "Err", "Finished", "Cancelled", "Default", "Ord", "Native", "ToVariant", "NativeKey"]
   (p.names.map (·.1)).Nodup && (p.names.map (·.2)).Nodup && p.names.all (fun (n, s) => n < 0xFFFF0000 && isName s)
     && ids.Nodup && (p.classes.map (·.key) ++ p.structs.map (·.key)).Nodup
     -- The number of a file says which declarations stand in one (§2.4.1a).
     && p.files.all (fun f => (f.classes.map (·.id.file) ++ f.structs.map (·.id.file)).eraseDups.length == 1)
     && (p.files.filterMap fun f => f.classes.head?.map (·.id.file)).Nodup && ids.all (·.file < 0xFFFFFFFF)
-    && globals.Nodup && globals.all fun s => !reserved.contains s && !engineHas "classes" s && !engineHas "builtins" s
+    && globals.Nodup && globals.all fun s => !reservedNames.contains s && !engineHas "classes" s && !engineHas "builtins" s
 
 /-- §3.2.2g §3.6.3.1 The declarations whose types, or as constants whose values, only depend on one another. -/
 def Program.circles (p : Program) : List Member :=
