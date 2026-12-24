@@ -121,11 +121,6 @@ theorem global_free {p : Program} (w : p.isWhole) {x : String} (r : (reservedNam
     obtain ⟨a, e, rfl⟩ := l
     rw [e] at h; simpa using h.symm
 
-theorem global_struct {p : Program} {x : String} {s : DeclId} : p.global x ≠ some (.struct_ s) := by
-  unfold Program.global
-  repeat' split
-  all_goals simp
-
 /-! ## What the verifier has seen of a program that it takes -/
 
 theorem partition_nil {α : Type} {p : α → Bool} {l : List α} (a : (l.partition p).1 = []) (b : (l.partition p).2 = []) : l = [] := by
@@ -402,16 +397,10 @@ theorem find_func : ∀ {gs : List Func}, (gs.map (·.head.name)).Nodup → ∀ 
 theorem agree {f : Fill} {c d : Ctx} (listed : Listed) {n : Judge.Names} (size : n.all.length < 2 ^ 32) (fid : f.id = n.id) (said : f.said = none)
     (cn : c.P.names = n.table) {b b' : NameId} (cb : c.cls.base = .engine b) (co : c.cls.outer = none) (self : c.self = d.self)
     (dw : d.P.isWhole) (db : d.cls.base = .engine b') (dvars : d.cls.vars = [] ∧ d.cls.statics = [] ∧ d.cls.consts = []) (dn : (d.cls.funcs.map (·.head.name)).Nodup)
-    (one : d.P.classes = [d.cls]) (none' : d.P.typeNamed (d.P.scopes d.cls) = fun m => (d.P.global (d.P.text m)).map ({ means := · }))
+    (one : d.P.classes = [d.cls])
     (all : ∀ g ∈ c.cls.funcs, ∃ x, ∃ g' ∈ d.cls.funcs, Alike' f d x g g') : Agree f c d where
   listed := listed
   said := said
-  print m t s _ h := by
-    rw [none'] at h
-    simp only [Option.map_eq_some_iff] at h
-    obtain ⟨u, h, rfl⟩ := h
-    rintro rfl
-    exact global_struct h
   call m of g h tx nx m' tm := by
     obtain ⟨look, _, run, _⟩ := bare_alone cb co h
     obtain ⟨gm, gn⟩ := member_func look
@@ -481,7 +470,7 @@ theorem refused_file (listed : Listed) {n : Judge.Names} (size : n.all.length < 
       have cb : c.cls.base = .engine (n.id "RefCounted") := k1
       have co : c.cls.outer = none := k2
       have := filled_fit (c := c) (d := d) al (by show c.find (c.P.supers c.cls).tail _ = _; rw [supers_one cb]; rfl) sm s (taken (over g') (funcs g' gm))
-        (agree listed size rfl said rfl cb co (by show (!g.static) = !g'.static; rw [al.static]) whole kb ⟨kv, ks, kc⟩ nodup pc types (fun g1 m => by
+        (agree listed size rfl said rfl cb co (by show (!g.static) = !g'.static; rw [al.static]) whole kb ⟨kv, ks, kc⟩ nodup pc (fun g1 m => by
           simp only [c, Judge.withAnswers, Judge.withItems, List.mem_filterMap] at m
           obtain ⟨i', ⟨j, jm, e⟩, e'⟩ := m
           obtain ⟨g1', gm', _, x, _, hj⟩ := fits j jm

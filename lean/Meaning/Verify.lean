@@ -677,6 +677,7 @@ def Expr.check (c : Ctx) (want : Option Ty) : Expr → List Breach
             ++ c.need §"5.1.2.2d2a" loc ((c.P.required c.H k).all fun m => configured.contains m.name)
   | .make loc path d fields t => Named.checkAll c fields
       ++ c.isPath §"2.3.5a2" loc path (.struct_ d) ++ c.need §"2.3.5a2" loc (t == .struct_ d [])
+      ++ c.need §"2.3.3a" loc (match path with | [name] => !isPreset (c.P.text name.id) | _ => true)
       ++ c.need §"2.1.2.4" loc (Types.finite c.H (fun _ => false) t)
       ++ match c.P.structs.find? (·.id == d) with
         | none => c.need §"2.3.4" loc false

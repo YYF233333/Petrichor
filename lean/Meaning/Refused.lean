@@ -393,6 +393,8 @@ def structure_ (s : String) (fields : List (String × B Syntax.TypeExpr × Optio
 /-- `S(x = e, ...)` -/
 def made_ (s : String) (fields : List (String × B Syntax.Expr) := []) : B Syntax.Expr := do
   return .postfix (← node) (← nm s) [.call (← node) (← fields.mapM fun (x, e) => return .named (← node) ⟨id x, 0⟩ (← e))]
+-- §2.3.3a A struct with the name of a preset function does not take the call from it.
+#guard ["pow", "print", "S"].map (fun s => breaks { value := static, make := fun _ => some ⟨0, 1⟩ } [[structure_ s [], main [act (made_ s)]]]) == [["2.3.3a"], ["2.3.3a"], []]
 def ofArray (es : List (B Syntax.Expr)) (method : String) (args : List (B Syntax.Expr) := []) : B Syntax.Expr := do
   return .postfix (← node) (.array (← node) (← es.mapM fun e => e)) [.member (← node) (ident method), .call (← node) (← args.mapM fun e => return .value (← e))]
 /-- What a constant `x` with this value breaks beside `S(a, b = 1)`, `T(b = f())`, `U(s = S(a = 1))` and `D(t = T())`, where `f` is a function. -/

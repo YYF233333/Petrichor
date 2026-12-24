@@ -72,7 +72,6 @@ structure Agree (f : Fill) (c d : Ctx) : Prop where
   call : ∀ n of g, c.bare (f.name n) = .member of (.func g) → c.P.text (f.name n) = f.text n → isName (f.text n) → ∀ m, d.P.text m = f.text n →
     d.locals.any (·.1 == m) ∨ ∃ of' g', d.bare m = .member of' (.func g') ∧ (d.P.class? of').bind (·.member? m) = some (.func g')
       ∧ g'.params.map (·.ty) = g.params.map (·.ty) ∧ g'.ret = g.ret ∧ (∀ p ∈ g.params, plain p.ty) ∧ plain g.ret
-  print : ∀ m t s, d.P.text m = "print" → d.P.typeNamed (d.P.scopes d.cls) m = some t → t.means ≠ .struct_ s
 
 /-- §3.2.1g1 -/
 def none' : Expr → Prop
@@ -234,7 +233,7 @@ theorem good_unary {l : Syntax.Loc} {op : UnaryOp} {e : Syntax.Expr} (small : Sm
 def Joined (d : Ctx) (op : BinaryOp) (l r t : Expr) : Prop :=
   (∃ loc j s k u ty, t = .binary loc op (.mk l j s) (.mk r k u) ty ∧ Types.conv d.H [] {} l.ty s = some j ∧ Types.conv d.H [] {} r.ty u = some k
     ∧ row d.H op l.ty r.ty = some (s, u, ty))
-  ∨ ∃ loc isOr, t = .logic loc isOr l r ∧ (op = .and ∨ op = .or) ∧ l.ty = .builtin .bool ∧ r.ty = .builtin .bool
+  ∨ ∃ loc isOr, t = .logic loc isOr l r ∧ op = (if isOr then .or else .and) ∧ l.ty = .builtin .bool ∧ r.ty = .builtin .bool
 
 theorem binary_fits {id i : UInt32} {op : BinaryOp} {l r t a b : Expr} (j : Joined d op l r t) (ha : Fits l a) (hb : Fits r b) :
     Holds (Fits t) (Judge.binary c id i op a b) := by
@@ -258,7 +257,7 @@ theorem binary_fits {id i : UInt32} {op : BinaryOp} {l r t a b : Expr} (j : Join
         rw [← e, hr]
         simp only [conv_plain c.H d.H {} _ _ pa ps, conv_plain c.H d.H {} _ _ pb pu, hj, hk]
         exact ⟨rfl, pt⟩
-    · rcases o with rfl | rfl <;> contradiction
+    · subst o; split at n3 <;> simp_all
 
 theorem operands_fit {id i : UInt32} {op : BinaryOp} {L R : Term} {l r t : Expr} (nl : L.new = false) (nr : R.new = false)
     (gl : Holds (Fits l) (L.build none)) (gr : Holds (Fits r) (R.build none)) (j : Joined d op l r t) :
@@ -304,7 +303,7 @@ theorem row_inv {t : Expr} {i : UInt32} {n : Bool} {ops : List BinaryOp} {ps : L
   case logic loc isOr l r =>
     simp only [Expr.links, List.cons.injEq, and_true] at o
     simp only [Expr.check, List.append_eq_nil_iff, need_nil, Bool.and_eq_true, beq_iff_eq] at k
-    exact ⟨_, l, r, k.1.1, k.1.2, .inr ⟨loc, isOr, rfl, by cases isOr <;> simp, k.2⟩, binary_node o⟩
+    exact ⟨_, l, r, k.1.1, k.1.2, .inr ⟨loc, isOr, rfl, rfl, k.2⟩, binary_node o⟩
   case binary loc op l r ty =>
     obtain ⟨l, j, s⟩ := l
     obtain ⟨r, j', s'⟩ := r

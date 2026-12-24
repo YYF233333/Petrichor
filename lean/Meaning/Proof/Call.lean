@@ -296,9 +296,8 @@ theorem good_call {l k i : Syntax.Loc} {n : NameId} {as : List Syntax.Arg} (A : 
     | method e _ => have := (callee_bare (.inr ⟨_, rfl⟩) h).1; rw [e, A.listed.1] at this; cases this
     | container => exact (container h).elim
     | make e =>
-      simp only [Expr.check, List.append_eq_nil_iff] at h
-      obtain ⟨⟨t, a, b⟩, _⟩ := path_one h.1.1.1.2
-      exact absurd b (A.print _ _ _ e a)
+      simp only [Expr.check, List.append_eq_nil_iff, need_nil, e, A.listed.1] at h
+      exact absurd h.1.1.2 (by simp)
     | text e => simp only [Expr.check, List.append_eq_nil_iff, need_nil, e, beq_iff_eq] at h; split at h <;> simp at h
     | packed e =>
       simp only [Expr.check, List.append_eq_nil_iff, e, show packedNames.lookup "print" = none from rfl, need_nil, Bool.false_eq_true, and_false] at h
@@ -340,7 +339,7 @@ theorem good_call {l k i : Syntax.Loc} {n : NameId} {as : List Syntax.Arg} (A : 
       | static e e' => subst e'; exact fits h ⟨_, .inl rfl⟩ e s
       | method e e' => subst e'; exact fits h ⟨_, .inr ⟨_, rfl⟩⟩ e s
       | container => exact (container h).elim
-      | make e => simp only [Expr.check, List.append_eq_nil_iff] at h; exact (none h.1.1.1.2 e).elim
+      | make e => simp only [Expr.check, List.append_eq_nil_iff] at h; exact (none h.1.1.1.1.2 e).elim
       | print e => simp only [Expr.check, List.append_eq_nil_iff, need_nil, e, beq_iff_eq] at h; exact absurd h.2 pr
       | text e =>
         simp only [Expr.check, List.append_eq_nil_iff, need_nil, e, beq_iff_eq] at h
