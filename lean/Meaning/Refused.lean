@@ -741,6 +741,13 @@ def g_ (static := true) : B Syntax.Item := func "g" [] (ty "void") [print (num 1
 #guard breaks { tells with type := family.type } [[class_ (some "Base") [g_ false], class_ (some "Sub") [untyped "g" [Trial.give (call "a")] false] (some (ty "Base")),
   func "a" [] (ty "void") []]] == []
 
+-- §4.1.1.1 Each operand is evaluated once, and they are in the order of the text.
+def loud (s : String) (n : Int64) : B Syntax.Item := func s [] (ty "int") [print (num n), Trial.give (num n)]
+#guard says { value := static, call := fun s l => (.static l .bare ⟨top, id s⟩, .builtin .int) }
+  [loud "a" 1, loud "b" 2, main [print (two .subtract (call "a") (call "b"))]] == ["1", "2", "-1"]
+-- §2.2.3a §2.2.3a2 A variable without a first value has that of its type.
+#guard says { value := static } [var "x" (some (ty "int")) none, main [print (nm "x")]] == ["0"]
+
 -- §2.2.2a2 §2.2.2a4, ch2/override.pet: the functions that the engine calls are its own names too. `_static_init` is none of them.
 def ofNode (name : String) : List String :=   -- `Timer` is a Node.
   breaks bases [[class_ (some "Inner") [var name (some (ty "int")) (some (num 0)) false] (some (ty "Timer"))]]

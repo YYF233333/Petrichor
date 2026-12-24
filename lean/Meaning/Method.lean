@@ -168,7 +168,7 @@ def found (t : Ty) (x : Value) (xs : Array Value) (places : List Nat) : M Value 
   let hit := places.find? fun j => w.isItem false t c.item x (seenAs c.item (xs[j]?.getD .unit))
   return .int ((hit.map Int64.ofNat).getD (-1))
 
-/-- §3.5.2.2a §4.1.2.3 §6.1.2.2e The items of another array, each converted, or none. `convert` is `none` where they have
+/-- §3.5.2.2a §4.1.2.3 §4.1.2.3b §6.1.2.2e The items of another array, each converted, or none. `convert` is `none` where they have
 no type of their own. -/
 def given (src : Value) (t : Ty) (convert : Option (Value → Value)) : M (List Value) := do
   let some xs := (← world).array? src | later "not an array"
