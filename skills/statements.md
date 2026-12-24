@@ -36,7 +36,7 @@ Three stops:
 
 1. Each rule names its clause in the spec. One that cannot is not written.
 2. Where a rule would search, backtrack or infer, stop and let the checker hand over more.
-3. When what is new in the verifier passes 3,000 lines, stop and report to the lead. The relations in `lean/Types` have about 2,360 for comparison.
+3. When the rules of the verifier pass 4,000 lines, stop and report to the lead (owner, 2026-12-24, to be set anew when the first package is handed back). They are `Verify`, `Rules`, `Slice`, `Source` and `Judge/` in `lean/Meaning`, 2,572 lines at `ba7a1fed`. The evaluation, the reasons, the checks and what is only tried out are counted apart.
 
 **Acceptance means that the source is a legal program and the tree is its meaning.** For a source that the language refuses, no tree passes. That a verifier accepts right trees says nothing by itself: one that ignores the source accepts them too. So its share of accepted programs decides nothing. Three trials do:
 
@@ -46,7 +46,15 @@ Three stops:
 
 Report all three by the kind of change. A change that is accepted is a hole, or it stands on a list with the clause that makes it mean the same, as with parentheses. Whoever writes the trials does not write the verifier.
 
-**A rule looks at what is claimed.** It does not work out an answer of its own and compare. "Local number `x` is named `n`, and no later one is" has no case for "not found". A search has one, and a default there (an index past the end, a subtraction that stops at zero, `getD`) turns nothing into something.
+**A rule looks at what is claimed.** "Local number `x` is named `n`, and no later one is" has no case for "not found". A search has one, and a default there (an index past the end, a subtraction that stops at zero, `getD`) turns nothing into something.
+
+**Or it is a function with three answers.** Where the source, the declarations and the parts already settled decide in one pass, without trying one candidate after another, the rule can be a function. It gives the answer, `refused` with the clause and the place, or `unsettled` with the form and the place. Only `refused` says that the language refuses the source. `unsettled` is neither accepted nor refused, and every run counts it. Where a rule would search, state the condition and let the reading give the answer. The rule lists the candidates from the source, never the reading.
+
+- No default is silent. One that the spec sets names its clause beside it.
+- Prove of each function, once: its answer meets the condition, nothing else does, and where it refuses nothing does. That the answer is the only one is not enough: with no legal reading at all, a function that answers everything has that too.
+- What such a function fills in and then checks is not checked. That it is right shows in cases that another author worked out, in Godot, in a mistake made on purpose that a check notices, and in the review.
+
+**A program is refused** where the clause and the place are those of its mark, no reading at all passes (by such a function, or by a proof of its own), the same program without the mistake is accepted, and nothing else is reported. That one reading is refused, or that none was found, says nothing.
 
 A table is data. A missing line makes a wrong choice look like the best one, which no rule can notice. Compare the finite set with the engine, each function with each type, and list with its sentence what the spec has otherwise on purpose.
 
