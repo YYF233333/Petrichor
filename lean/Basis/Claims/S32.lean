@@ -142,10 +142,10 @@ clause "3.2.3.2" "e494669c0ad8"
 | "若组内混有现成" : follows array_fixed dict_fixed from "A6.1"
 | "`Result` 分别合并" : principle "A2.3" "each says what the other leaves open"
 
-clause "3.2.3.3" "54a735de4803"
+clause "3.2.3.3" "704ca86fe0af"
 | "**标量、枚举与文本合并**" : names
 | "这张表单独列出" : principle "A3.4" "what can be assigned does not say what is in common"
-| "但 `[true, 1]`" : pending "`var xs := [true, 1]`, and a group of a Basis, a Transform2D or a Transform3D with a wider one. Each has one least type that all go to (`unlisted_least`). It waits for real code; Godot thinks of taking the assignment of a truth value to a number away (godot#40336)"
+| "但这样的两个变换" : pending "a group of a Basis, a Transform2D or a Transform3D with a wider one. Each has one least type that all go to (`unlisted_least`). It waits for real code"
 
 clause "3.2.3.3a" "20ef42ab5c5a"
 | "不同无载荷枚举混用" : follows enum_goes from "A2.3"

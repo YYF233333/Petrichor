@@ -15,8 +15,6 @@ def widens (H : Hier) : Ty → Ty → Bool
   | .builtin .stringName, .builtin .string
   | .builtin .string, .builtin .nodePath
   | .builtin .nodePath, .builtin .string
-  | .builtin .bool, .builtin .int
-  | .builtin .bool, .builtin .float
   | .builtin .basis, .builtin .transform3D
   | .builtin .transform2D, .builtin .transform3D
   | .builtin .transform3D, .builtin .projection => true

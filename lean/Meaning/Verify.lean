@@ -1173,16 +1173,18 @@ def Program.nouns (p : Program) (c : Class) : List (NameId × At) :=
     ++ (p.structs.filter (·.outer == c.id)).map (fun s => (s.head.name, s.head.loc))
     ++ (p.classes.filter (·.outer == some c.id)).filterMap fun d => d.name.map (·, d.loc)
 
-/-- §2.2.2a What a class declares is new: the bases have nothing by the name, but for a method that is overridden. The functions that the
-engine calls are names of its own, and `_init` is one of them (6b1d992 core/object/object.cpp:1998). -/
+/-- §2.2.2a §2.2.2a1 §2.2.2a2 §2.2.2a3 §2.2.2a4 What a class declares is new: the bases have nothing by the name, but for a method that is overridden.
+An inner class looks at the names of the engine alone. The functions that the engine calls are names of its own, and `_init` is one of them
+(6b1d992 core/object/object.cpp:1998). -/
 def Ctx.isNew (c : Ctx) : List Breach :=
   let bases := (c.P.supers c.cls).tail
   let native (name : NameId) := c.P.engineMember c.cls name
   let called (name : NameId) := callbacks.contains (c.P.text name) || c.P.text name == "_init" || (c.P.native (.script c.cls.id)).any fun n =>
     (engineChain engineClasses.length n).any fun e => engineHas s!"virtuals:{e}" (c.P.text name)
   let left (name : NameId) := c.left.any fun (o, n, _) => bases.any (·.id == o) && n == c.P.text name
-  (c.P.nouns c.cls).flatMap (fun (name, loc) => c.need §"2.2.2a" loc (!native name && !called name && !left name && bases.all fun b =>
-      (b.func? name).isNone && (c.P.nouns b).all (·.1 != name)))
+  let inner (loc : At) := c.P.classes.any fun d => d.outer == some c.cls.id && d.loc == loc
+  (c.P.nouns c.cls).flatMap (fun (name, loc) => c.need §"2.2.2a" loc (!native name && !called name
+      && (inner loc || !left name && bases.all fun b => (b.func? name).isNone && (c.P.nouns b).all (·.1 != name))))
     ++ c.cls.funcs.flatMap fun f => c.need §"2.2.2a" f.head.loc (!native f.head.name && bases.all fun b =>
       (c.P.nouns b).all (·.1 != f.head.name))
 

@@ -57,10 +57,11 @@ asked IntToArray : "static func g(n: int) -> Array: return n\n" => "refused" say
 /-- A text is read as `to_int()` reads it: all digits up to a point, and 0 without one. -/
 asked IntOf : "static func f(): return [int(1.9), int(-1.9), int(\"abc\"), int(\"1e3\"), int(\"12.34x5\"), int(true), float(\"1e3\"), float(\"abc\"), float(\"2x3\")]\n" => "[1, -1, 0, 13, 12, 1, 1000.0, 0.0, 2.0]"
 /-- C++ does not say what these are, and neither does the documentation of 4.8. This is what an x86-64 processor gives. -/
+asked NumberOfBool : "static func f(): return [int(true), int(false), float(true), float(false)]\n" => "[1, 0, 1.0, 0.0]"
 asked IntOfNone : "static func f():\n\tvar big := 1e30\n\tvar none := NAN\n\tvar ever := INF\n\treturn [int(big), int(none), int(ever)]\n" => "[-9223372036854775808, -9223372036854775808, -9223372036854775808]"
 asked PackedInVariant : "static func f():\n\tvar p := PackedInt32Array([1])\n\tvar v: Variant = p\n\tv.append(2)\n\treturn [typeof(v) == TYPE_PACKED_INT32_ARRAY, p.size()]\n" => "[true, 2]"
 asked ClassNotCalled : "static func g(n: Object): return Node(n)\n" => "refused" saying "1: Parse Error: Function \"Node()\" not found in base self."
-asked EnumNotCalled : "enum E { A }\nstatic func f(): return E(0)\n" => "refused" saying "2: Parse Error: Member \"E\" is not a function. | 2: Parse Error: Name \"E\" called as a function but is a \"-9223371915907821160.gd.E\"."
+asked EnumNotCalled : "enum E { A }\nstatic func f(): return E(0)\n" => "refused" saying "2: Parse Error: Member \"E\" is not a function. | 2: Parse Error: Name \"E\" called as a function but is a"
 asked IntOfVariant : "static func f():\n\tvar v: Variant = 3.0\n\tvar w: Variant = \"12\"\n\treturn [int(v), int(w)]\n" => "[3, 12]"
 asked IntOfNull : "static func f():\n\tvar v: Variant = null\n\treturn int(v)\n" => "fails" saying "3: Invalid call. Nonexistent 'int' constructor."
 asked IntOfVector : "static func f():\n\tvar v: Variant = Vector2(1, 2)\n\treturn int(v)\n" => "fails" saying "3: Invalid call. Nonexistent 'int' constructor."

@@ -9,20 +9,34 @@ namespace Types
 
 /-! ## Declaring again -/
 
-/-- What a class says about a name, as far as it matters to the classes below. -/
+/-- What a class declares by a name, as far as it matters to the classes below. -/
 inductive MemberSort where
   | method | static
+  | init | staticInit
+  | field | constant | enumCase | signal
+  /-- A struct, an interface or an enum. -/
+  | nested
+  | class_
+  deriving DecidableEq, Repr
+
+/-- What stands above a class by a name. -/
+inductive Above where
+  /-- A script declares it. -/
+  | script (sort : MemberSort)
   /-- A method of the engine that the engine calls, such as `_process`. -/
   | hook
   /-- Any other method of the engine. -/
   | native
-  | init | staticInit
-  | field | property | constant | enumCase | signal | nested
+  | property | signal | constant
+  /-- An enum of the engine's class. -/
+  | enum_
   deriving DecidableEq, Repr
 
-/-- A class may declare `below` under a name that a class above has for `above`. -/
-def MemberSort.again : (above below : MemberSort) → Bool
-  | .method, .method | .hook, .method | .static, .static | .init, .init | .staticInit, .staticInit => true
+/-- A class may declare `below` under a name that `above` has. -/
+def Above.again : Above → (below : MemberSort) → Bool
+  | .script .method, .method | .hook, .method | .script .static, .static | .script .init, .init | .script .staticInit, .staticInit => true
+  -- Each class sees its own.
+  | .script _, .class_ => true
   | _, _ => false
 
 /-! ## Finding the method -/

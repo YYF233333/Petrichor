@@ -51,13 +51,18 @@ clause "3.1.1.2c" "a0fa8a46001b"
 | "宿主交来的 `NodePath`" : fact PathOfBytes
 | "但 **`StringName`" : follows no_chain from "A1.2"
 
-clause "3.1.1.2d" "536ab215503f"
-| "`bool → int`" : follows table_derived from "A1.2" "A4.1"
-| "（`false` 得" : fact BoolToNumber
+clause "3.1.1.2d" "c31b75cca30d"
 | "`Basis → Transform3D`" : follows table_derived from "A1.2" "A4.1"
 | "（原点为零）" : fact TransformWiden
 | "不同的值转换后" : assumed Kept
 | "反向均禁止隐式转换" : follows table_derived from "A1.2" "A4.1"  unlike BackTaken
+
+clause "3.1.1.2e" "0b0906d1cd06"
+| "`bool` 与数之间没有" : choice truthsApart unlike BoolToNumber
+| "转成数写 `int(b)`" : fact NumberOfBool
+| "转成 `bool` 写" : follows table_derived from "A4.1" unlike BackTaken
+| "GDScript 会自动转换" : fact BoolToNumber
+| "这里报编译错误" : choice truthsApart unlike BoolToNumber
 
 clause "3.1.1.3" "20c0633fcdae"
 | "**可空层对齐" : names
@@ -108,9 +113,10 @@ clause "3.1.1.5" "378599fe0d55"
 | "含用户结构体的" : principle "A4.1" "each item would have to be encoded, into another array"
 | "没有原生表示的 `Array[int?]`" : principle "A5.2" "said there: what has no form at the host does not cross by itself"
 
-clause "3.1.2a" "4e78517bf491"
+clause "3.1.2a" "cbcde0cc11d3"
 | "`T(e)`：" : fact IntOf
 | "`x` 能赋给目标类型时" : follows written_is_assigned from "A3.6"  unlike PathToNumber
+| "`b` 为 `bool` 时" : fact NumberOfBool
 | "`int(f)` 对浮点" : fact IntOf
 | "交付前核验结果有限" : principle "A7.2" "the engine casts it in C++, where this is undefined" unlike IntOfNone
 | "`E(n)` 核验封闭枚举" : principle "A3.2" "a value of `E` is one of its cases"

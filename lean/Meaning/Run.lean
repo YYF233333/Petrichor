@@ -21,11 +21,9 @@ open Types (Ty DeclId ClassRef NameId)
 
 /-! ## Values -/
 
-/-- §3.1.1.2a §3.1.1.2c §3.1.1.2d §3.1.1.5 -/
+/-- §3.1.1.2a §3.1.1.2c §3.1.1.5 -/
 def widen : Ty → Ty → Value → Value
   | .builtin .int, .builtin .float, .int n => .float (Ops.floatOfInt n).toBits
-  | .builtin .bool, .builtin .int, .bool b => .int (if b then 1 else 0)
-  | .builtin .bool, .builtin .float, .bool b => .float (if b then 1 else 0 : Float).toBits
   | _, .builtin .string, .text _ s => .text .string s
   | _, .builtin .stringName, .text _ s => .text .name s
   | _, .builtin .nodePath, .text k s => .text .path (if k == .path then s else pathText s)

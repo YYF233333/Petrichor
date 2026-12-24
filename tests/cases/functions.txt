@@ -30,9 +30,9 @@ lerp(Vector?i, Vector?i, *) | Vector? | refused | 3.1.1.2a: a Vector2i becomes a
 snapped(Vector*, Vector*) | Vector? | refused | 3.1.1.2a: a Vector2i becomes a Vector2 beside one
 lerp(*) | refused | * | 3.5.3c: the weight is a number; Godot takes a value of any type for one
 clamp(*) | refused | * | 3.5.3c: of numbers; Godot orders what has a `<`
+*(*bool*) | refused | * | 3.1.1.2e: a bool does not become a number by itself
 
 ## Wrong
-*(*bool*) | refused | * | 3.1.1.2d: a bool becomes 0 or 1 by itself
 floor(Vector?i) | Vector? | Vector?i | 3.5.3c: it keeps the type
 ceil(Vector?i) | Vector? | Vector?i | 3.5.3c: it keeps the type
 round(Vector?i) | Vector? | Vector?i | 3.5.3c: it keeps the type

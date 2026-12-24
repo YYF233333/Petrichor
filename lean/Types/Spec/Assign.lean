@@ -46,7 +46,7 @@ inductive ConvKind where
   | toBare
   deriving DecidableEq, Hashable, Repr, Inhabited
 
-/-- 03 §3.1.1 item 2. `StringName` and `NodePath` do not convert to each other. -/
+/-- 03 §3.1.1 item 2. `StringName` and `NodePath` do not convert to each other, nor `bool` and a number. -/
 inductive Widens (H : Hier) : Ty → Ty → Prop where
   | int : Widens H (.builtin .int) (.builtin .float)
   | vector2 : Widens H (.builtin .vector2i) (.builtin .vector2)
@@ -61,8 +61,6 @@ inductive Widens (H : Hier) : Ty → Ty → Prop where
   | ofName : Widens H (.builtin .stringName) (.builtin .string)
   | toPath : Widens H (.builtin .string) (.builtin .nodePath)
   | ofPath : Widens H (.builtin .nodePath) (.builtin .string)
-  | boolInt : Widens H (.builtin .bool) (.builtin .int)
-  | boolFloat : Widens H (.builtin .bool) (.builtin .float)
   | basis : Widens H (.builtin .basis) (.builtin .transform3D)
   | plane : Widens H (.builtin .transform2D) (.builtin .transform3D)
   | space : Widens H (.builtin .transform3D) (.builtin .projection)

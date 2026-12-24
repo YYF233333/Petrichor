@@ -14,7 +14,8 @@
    - `int → float`、整数向量/整数矩形到对应浮点向量/浮点矩形（如 `Vector2i → Vector2`、`Rect2i → Rect2`）：按 IEEE 754 最近可表示值（中点取偶）舍入。
    - 无载荷枚举 `E → int`（取底层整数值）或 `E → float`（取整数后按上述规则舍入）；反向从整数到枚举**禁止隐式转换**，必须显式写 `E(n)`。
    - `String ↔ StringName`、`String ↔ NodePath` 可隐式按文本互转。`String` 与 `NodePath` 之间两个方向都可能丢掉区别：`"a/b"` 与 `"a//b"` 转成同一个 `NodePath`。宿主交来的 `NodePath` 可以有一段名字本身就是 `a/b`，它与分成 `a`、`b` 两段的转成同一段文本，转不回原来的路径。但 **`StringName` 与 `NodePath` 之间禁止直接隐式互转**（不绕经 `String`）。
-   - `bool → int` 与 `bool → float`（`false` 得 `0`，`true` 得 `1`）、`Basis → Transform3D`（原点为零）、`Transform2D → Transform3D`、`Transform3D → Projection`：与 GDScript 相同，不同的值转换后仍然不同。反向均禁止隐式转换。
+   - `Basis → Transform3D`（原点为零）、`Transform2D → Transform3D`、`Transform3D → Projection`：与 GDScript 相同，不同的值转换后仍然不同。反向均禁止隐式转换。
+   - `bool` 与数之间没有隐式转换。转成数写 `int(b)` 或 `float(b)`，转成 `bool` 写 `bool(n)`（§3.1.2）。GDScript 会自动转换，所以参数错了一位时，落在 `float` 形参上的 `true` 就成了 `1.0`。这里报编译错误。
 3. **可空层对齐（`Option` 包装）**：
    - 设源类型完整外层 `Option` 深度为 $n$，目标类型完整外层 `Option` 深度为 $m$（$m \ge 1$）：必须满足 $n \le m$。保留源值现有的 $n$ 层 `Some`/`None` 标签（若其中某层为 `None` 则保持该层为空，不转换内层），仅当 $n$ 层全存在时对最内载荷递归执行转换，最后在最外侧补包 $m - n$ 层 `Some`。
    - *例*：值为 `None` 的 `int?`（$n=1$）赋给 `int??`（$m=2$）得到 **`Some(None)`**；而字面量 `None` 直接赋给 `int??` 得到最外层 **`None`**。值为 `NIL` 的 `Variant`（$n=0$）赋给 `Variant?`（$m=1$）得到 **`Some(NIL)`**；`int??`（$n=2$）**不能**隐式赋给 `Variant?`（$m=1$），不得通过先把内层 `int?` 压进 `Variant` 来消层。
@@ -24,7 +25,7 @@
 5. **跨界原生目标**：交给裸 `Variant` 时，源类型须具备 §6.1 的原生跨界表示。`T? → Variant` 仅在 `T` 有原生表示且有值分支绝不占用 `NIL` 时成立，故 `Variant?` 不可隐式赋给 `Variant`。交给裸 `Array`、`Dictionary`、`Callable` 或 `Signal` 时，只接受各自对应的原生交付协议。例如整数不能交给裸数组，含用户结构体的 `Array[Hit]` 和没有原生表示的 `Array[int?]`（§6.1.1）也不能隐式退化为裸 `Array`。
 
 ### 3.1.2 显式转换与编解码
-- `T(e)`：显式类型构造或数值/文本转换（如 `float(x)`；`x` 能赋给目标类型时，就是这次赋值转换，如枚举值的 `int(Mode.LOW)`；`int(f)` 对浮点向零截断，交付前核验结果有限且落在 `[-2^63, 2^63)` 内，非有限或越界报 `ProgramError`；`E(n)` 核验封闭枚举值域；原生数学值构造）。类和接口没有这种写法，`Node(x)` 报编译错误，上转用赋值，下转用 `as`。结构体只能按字段名构造（§2.1.2），`S(a)` 也报编译错误。
+- `T(e)`：显式类型构造或数值/文本转换（如 `float(x)`；`x` 能赋给目标类型时，就是这次赋值转换，如枚举值的 `int(Mode.LOW)`；`b` 为 `bool` 时，`int(b)` 与 `float(b)` 对 `true` 得 `1`，对 `false` 得 `0`；`int(f)` 对浮点向零截断，交付前核验结果有限且落在 `[-2^63, 2^63)` 内，非有限或越界报 `ProgramError`；`E(n)` 核验封闭枚举值域；原生数学值构造）。类和接口没有这种写法，`Node(x)` 报编译错误，上转用赋值，下转用 `as`。结构体只能按字段名构造（§2.1.2），`S(a)` 也报编译错误。
 - `int(s)` 与 `float(s)` 按引擎的 `to_int()` 与 `to_float()` 读字符串。读不出数字时得 `0`，不报错。例如 `int("abc")` 得 `0`，`int("1e3")` 得 `13`，`float("1e3")` 得 `1000.0`。
 - `T(v)` 的 `v` 为 `Variant` 时，按其中实际装着的值选构造，结果与静态就知道它的类型时相同。例如 `int(data["hp"])` 装着 `3.0` 时得 `3`，装着 `"12"` 时得 `12`。`T` 为 `int`、`float`、`bool`、`String`、`StringName`、`NodePath`、原生数学值类型（如 `Color(data["tint"])`）、`Array`、`Dictionary` 或 `Packed*Array`（如 `PackedStringArray(data["names"])`）。没有相应构造就报 `ProgramError`，如 `int(null)`。
 - **换容器种类**：`Array(p)` 的 `p` 为 `Packed*Array`，或 `Packed*Array(xs)` 的 `xs` 为数组时，用引擎的构造。各项依次放进一个新容器，源容器不变，也不与它共享。例如 `Array(text.split(","))` 得到新的 `Array`。
@@ -101,7 +102,7 @@
 
 1. **对齐可空深度**：统计各已有值类型的 `Option` 层数、`None` 字面量（要求深度 $\ge 1$）与显式 `Some(e)`（要求深度 $\ge 1 + \text{depth}(e)$），取全组最大深度 $D$，在内层合并有类型依据的载荷来源（例如 `[None, Some(None), 1]` 最大深度为 2、内层载荷为 `int`，推断为 `Array[int??]`，三项依次定为 `None`、`Some(None)`、`Some(Some(1))`；若全组均无内层载荷类型如 `[None]` 或 `[]`，则因依据不足报编译错误，要求补目标类型）。
 2. **同构造向内收集**：同型来源直接保留；全为新建数组/字典字面量时递归合并元素或键/值（如 `[[], [1]]` 推断为 `Array[Array[int]]`）；若组内混有现成已定型容器，现成容器必须彼此同型并以其类型固定新建字面量；`Result` 分别合并成功臂与失败臂（`Ok(1)` 与 `Err("bad")` 互补合出 `Result[int, String]`）。
-3. **标量、枚举与文本合并**（仅在非完全同型时触发）。这张表单独列出，不随 §3.1.1 的赋值表增减：`bool` 能赋给 `int`，`Basis` 能赋给 `Transform3D`，但 `[true, 1]` 和这样的两个变换没有共同类型。
+3. **标量、枚举与文本合并**（仅在非完全同型时触发）。这张表单独列出，不随 §3.1.1 的赋值表增减：`Basis` 能赋给 `Transform3D`，但这样的两个变换没有共同类型。
    - 不同无载荷枚举混用、或无载荷枚举与 `int` 混用 → `int`；再混有 `float`（或 `int` 与 `float` 混用）→ `float`；
    - 整数向量/矩形与对应浮点向量/矩形混用 → 对应浮点向量/矩形；
    - `String`、`StringName`、`NodePath` 任意混用 → `String`。

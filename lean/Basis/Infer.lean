@@ -64,7 +64,6 @@ def commonOf (s t : Builtin) : Option Builtin :=
 
 /-- What a type goes to, itself first. -/
 def targets : Builtin → List Builtin
-  | .bool => [.bool, .int, .float]
   | .int => [.int, .float]
   | .vector2i => [.vector2i, .vector2]
   | .vector3i => [.vector3i, .vector3]
@@ -87,9 +86,9 @@ def bothGo (s t : Builtin) : List Builtin := (targets s).filter ((targets t).con
 /-- Of these the least ones: more than one only where they go to each other. -/
 def leastOf (s t : Builtin) : List Builtin := (bothGo s t).filter fun u => (bothGo s t).all ((targets u).contains ·)
 
-/-- A truth value goes to a number, and a transform to a wider one, and yet the list has no common type for them. -/
+/-- A transform goes to a wider one, and yet the list has no common type for them. -/
 def unlisted (s t : Builtin) : Bool :=
-  let pairs := [(Builtin.bool, Builtin.int), (.bool, .float), (.transform2D, .transform3D), (.transform2D, .basis), (.basis, .transform3D), (.transform3D, .projection)]
+  let pairs := [(Builtin.transform2D, Builtin.transform3D), (.transform2D, .basis), (.basis, .transform3D), (.transform3D, .projection)]
   pairs.contains (s, t) || pairs.contains (t, s)
 
 /-- The list of step 3 is what follows from the assignments: tried for each two of the 37 types. -/

@@ -26,17 +26,15 @@ structure Call where
   /-- §2.2.3a -/
   default : M (Option Value)
 
-/-- §3.1.1.2d §6.1.2.1a §6.1.2.1a1 §4.1.2.3 A value that came without its type, as one of the type `t`, if it can be one. -/
+/-- §3.1.1.2a §3.1.1.2c §3.1.1.2e §6.1.2.1a §6.1.2.1a1 §4.1.2.3 A value that came without its type, as one of the type `t`, if it can be one. -/
 def received (t : Ty) (v : Value) : Option Value :=
   match t.peel.1, t.peel.2, bare v with
   | 0, .variant, v => some (.variant v)
   | 0, .builtin .int, .int n => some (.int n)
-  | 0, .builtin .int, .bool b => some (.int (if b then 1 else 0))
   | 0, .builtin .int, .float b =>
     let x := Float.ofBits b
     if Ops.floatFitsInt x && Ops.floatOfInt (Ops.intOfFloat x) == x then some (.int (Ops.intOfFloat x)) else none
   | 0, .builtin .float, .float b => some (.float b)
-  | 0, .builtin .float, .bool b => some (.float (if b then 1 else 0 : Float).toBits)
   | 0, .builtin .float, .int n => some (.float (Ops.floatOfInt n).toBits)
   | 0, .builtin .bool, .bool b => some (.bool b)
   | 0, .builtin .string, .text _ s => some (.text .string s)

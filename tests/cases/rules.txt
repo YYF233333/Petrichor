@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 55d72cfbf602. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 2f5220363316. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -173,7 +173,11 @@
 2.1.4.2b f74485552dc8 带载荷枚举名不生成运行时字典值表（不可作为普通运行期值读取）。两类枚举（含引擎原生枚举）都可以经无显式类型标注的  co
 2.2.1 3a6f27758956 名称唯一性与禁止重载  ：同一类/结构体/接口同一层级的成员名（字段、方法、常量、信号、嵌套类型、匿名枚举项）必须唯一。
 2.2.2 594faf78d22f 继承成员与构造/静态初始化入口约束  ：
-2.2.2a d2010db27379 除覆盖（Override）基类的实例方法和静态方法（§2.6.3），以及各层各自独立的构造入口  _init 、静态初始 | The merge adds that no class declares a member called free, to the text of the type rules. The cases of it hold as before; ch2/free.pet has the new part.
+2.2.2a 73867a205e85 重名  ：派生类声明的成员不得与基类已有的成员同名，基类包括引擎原生基类。成员指字段、属性、方法、常量、匿名枚举项、信号 | the rule goes to its points a1 to a4; new is that an inner class may take the name of a member of a script above it. forms.pet:50 and free.pet hold as before; the author of the cases works the new part out
+2.2.2a1 022979227766 方法  ：可以覆盖（Override）基类的实例方法和静态方法（§2.6.3）。引擎原生基类的方法里，只有引擎会自己调用 | was in 2.2.2a, and says now that only the methods that the engine calls by itself can be overridden; the cases for 2.2.2a and 2.6.3.2 show it
+2.2.2a2 95cfd4baf8da 构造与静态初始化入口  ： _init  和  _static_init  每一层各自独立，不算重名。 new  保留为 | was in 2.2.2a; override.pet:266 and forms.pet:50 show it
+2.2.2a3 b51b06f59a0f 内部类  ：可以与脚本基类的成员同名。派生类的代码里，这个名字指派生类的内部类。基类的代码里，它仍指基类的成员。例如 | new: an inner class may have the name of a member of a script above it; the author of the cases works one out
+2.2.2a4 afd5fe353cc2 引擎方法的名字  ：只有方法能取，变量、常量、信号、枚举和内部类等都不行，包括引擎会自己调用的  _ready 、 _n | new in words: override.pet:266 and free.pet had it for a variable, the author of the cases adds a class with the name of a method of the engine
 2.2.2b 9f30636341c7 _init  必须声明为非  static 、同步（非  async ）、非  @abstract  且返回  void | ch2/forms.pet worked out anew: `super._init` in a method is no error now, the other three ways stay one
 2.2.3 6e2b54034e4f 变量修饰与默认初值  ：
 2.2.3a d9503239dce3 类型默认值表（未写初始化式且未标  @late  /  @onready  时采用）：   类型   类型默认值
@@ -355,7 +359,8 @@
 3.1.1.2a 96a0fc8da2ee int → float 、整数向量/整数矩形到对应浮点向量/浮点矩形（如  Vector2i → Vector2 、 R
 3.1.1.2b 01f2d7e2247b 无载荷枚举  E → int （取底层整数值）或  E → float （取整数后按上述规则舍入）；反向从整数到枚举
 3.1.1.2c a0fa8a46001b String ↔ StringName 、 String ↔ NodePath  可隐式按文本互转。 String  与 | What a path can lose; ch3/paths worked out, the other cases stand
-3.1.1.2d 536ab215503f bool → int  与  bool → float （ false  得  0 ， true  得  1 ）、 Ba | a new rule; its cases in ch3/convert.pet and ch3/typing.pet were worked out from it, what is printed as Godot 4.8 prints it
+3.1.1.2d c31b75cca30d Basis → Transform3D （原点为零）、 Transform2D → Transform3D 、 Tran | a bool goes to no number by itself any more (3.1.1.2e); convert.pet:63 and the other cases that assign one are to be worked out anew by their author, the transforms hold as before
+3.1.1.2e 0b0906d1cd06 bool  与数之间没有隐式转换。转成数写  int(b)  或  float(b) ，转成  bool  写  boo | new: a bool goes to no number by itself; the author of the cases works out convert.pet:63, typing.pet:13 and the calls with a bool for a number
 3.1.1.3 20c0633fcdae 可空层对齐（ Option  包装）  ：
 3.1.1.3a 0ef0853f5881 设源类型完整外层  Option  深度为 $n$，目标类型完整外层  Option  深度为 $m$（$m \ge 1
 3.1.1.3b cec6c7735686 例 ：值为  None  的  int? （$n=1$）赋给  int?? （$m=2$）得到    Some(None
@@ -363,7 +368,7 @@
 3.1.1.3d 7f33845a6d94 开放泛型形参的可空赋值分派  ：泛型定义体内  X ⇒ X?  对一切合法代入（含  X  本身代入为可空类型且运行期值 | X? into Variant?? is allowed and goes by the type put in; its case in ch2/constraints.pet was worked out anew, one that runs in ch2/generic.pet is new
 3.1.1.4 c1195a9ca500 Result  与  Settled  逐臂转换  ： Result[T1, E1] ⇒ Result[T2, E2] | new for Settled; the three cases for it in ch3/convert.pet and ch3/values.pet were worked out from the new text, the two for Result stay
 3.1.1.5 378599fe0d55 跨界原生目标  ：交给裸  Variant  时，源类型须具备 §6.1 的原生跨界表示。 T? → Variant
-3.1.2a 4e78517bf491 T(e) ：显式类型构造或数值/文本转换（如  float(x) ； x  能赋给目标类型时，就是这次赋值转换，如枚举值
+3.1.2a cbcde0cc11d3 T(e) ：显式类型构造或数值/文本转换（如  float(x) ； x  能赋给目标类型时，就是这次赋值转换，如枚举值 | says what int(b) and float(b) give for a bool, which was the assignment; tables-numbers.pet:150 has the same results, and nothing else reads differently
 3.1.2b 1d4c543d21ef int(s)  与  float(s)  按引擎的  to_int()  与  to_float()  读字符串。读不出
 3.1.2c ca74dc936308 T(v)  的  v  为  Variant  时，按其中实际装着的值选构造，结果与静态就知道它的类型时相同。例如  i
 3.1.2d 5d4a26695b45 换容器种类  ： Array(p)  的  p  为  Packed Array ，或  Packed Array(xs
@@ -417,7 +422,7 @@
 3.2.3 e2718d6c25a6 无目标共同类型推断（ common(G) ） 当数组字面量元素（直接写在 §3.2.4 逐项位置上的另按该节）、字典字面
 3.2.3.1 cd13d8eca753 对齐可空深度  ：统计各已有值类型的  Option  层数、 None  字面量（要求深度 $\ge 1$）与显式
 3.2.3.2 e494669c0ad8 同构造向内收集  ：同型来源直接保留；全为新建数组/字典字面量时递归合并元素或键/值（如  [[], [1]]  推断为
-3.2.3.3 54a735de4803 标量、枚举与文本合并  （仅在非完全同型时触发）。这张表单独列出，不随 §3.1.1 的赋值表增减： bool  能赋给 | Says that the list is its own; the cases stand
+3.2.3.3 704ca86fe0af 标量、枚举与文本合并  （仅在非完全同型时触发）。这张表单独列出，不随 §3.1.1 的赋值表增减： Basis  能赋 | only the example with a bool went, as it is no assignment any more; [true, 1] is an error as before
 3.2.3.3a 20ef42ab5c5a 不同无载荷枚举混用、或无载荷枚举与  int  混用 →  int ；再混有  float （或  int  与  fl
 3.2.3.3b e4e92e118a63 整数向量/矩形与对应浮点向量/矩形混用 → 对应浮点向量/矩形；
 3.2.3.3c 8b513140dd15 String 、 StringName 、 NodePath  任意混用 →  String 。
@@ -795,7 +800,7 @@
 6.1.1f 2293683d8d2d 有签名的同步函数   所有形参与返回类型（或  void ）均具原生表示时，封装为自定义  Callable  出境（闭
 6.1.1g 27dc2235413b 有签名的信号   全部载荷形参均具原生表示，且为宿主原生信号或标有  @reflect  的脚本信号时，可转为原生  S
 6.1.2.1 053ede9b3f6b 入境即整批验清  ：宿主交来的参数、返回值、属性写入、信号投递、等待结果和远程检查器修改，  在目标接手时，整批实际值须
-6.1.2.1a 4e0d8e3d1952 接收转换  ：运行时才知道种类的值交到有声明类型的位置时，种类与声明不同就先按 §3.1.1 第 2 点做隐式转换，如 | true goes into an int as 1 by 3.1.1.2d; the seven cases that handed one over were worked out anew
+6.1.2.1a b0e05d12e775 接收转换  ：运行时才知道种类的值交到有声明类型的位置时，种类与声明不同就先按 §3.1.1 第 2 点做隐式转换，如 | true for an int is an error; received.pet:51, 63 and by-literal.pet:44 are to be worked out anew by their author where a bool comes
 6.1.2.1a1 c5e6116c35e5 这条规则用于本点所列的宿主来值（含场景与资源里存的属性值）、按名调用与写入（§6.3.2）、 T.try_from(v)
 6.1.2.1a2 bea50f103ce9 原样共享的容器整个交接，其中的元素不转换。
 6.1.2.1a3 32a5049fdb6c as  与  is  只看值本身，不转换，如  Variant(1) as float  得  None 。 ==  也 | == compares numbers by value and converts nothing; looked_at says so

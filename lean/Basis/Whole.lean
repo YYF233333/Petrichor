@@ -9,33 +9,33 @@ and agree. That is a check of the one against the other, and no derivation from 
 namespace Basis
 open Types
 
-variable {gives : Question → String} {H : Hier} {ex : Pair → Prop} {press : Prop} {o : Origin}
+variable {gives : Question → String} {H : Hier} {ex : Pair → Prop} {press truth : Prop} {o : Origin}
 
 /-- What has a meaning as an assignment. An inductive relation has what its steps give and nothing else, and that is principle A2.1: what nothing
-gives a meaning is not added. `ex` has the pairs that lose something and are taken all the same, and `press` says whether an `X??` goes into
-a `Variant?`. -/
-inductive Meant (gives : Question → String) (H : Hier) (ex : Pair → Prop) (press : Prop) : Origin → Ty → Ty → Prop where
+gives a meaning is not added. `ex` has the pairs that lose something and are taken all the same, `press` says whether an `X??` goes into
+a `Variant?`, and `truth` whether a truth value goes to a number. -/
+inductive Meant (gives : Question → String) (H : Hier) (ex : Pair → Prop) (press truth : Prop) : Origin → Ty → Ty → Prop where
   /-- What goes up needs nothing done (A2.3). `void` has no value. -/
-  | up {o : Origin} {s t : Ty} : s ≠ .void → Types.Keeps H [] s t → Meant gives H ex press o s t
-  /-- GDScript's assignments (A1.2), but for what makes one value of two or another container (A4.1). -/
-  | own {o : Origin} {s t : Types.Builtin} : Assigns gives s t → (MakesOne gives s t ∨ Renews gives s t → ex (s, t)) →
-      Meant gives H ex press o (.builtin s) (.builtin t)
+  | up {o : Origin} {s t : Ty} : s ≠ .void → Types.Keeps H [] s t → Meant gives H ex press truth o s t
+  /-- GDScript's assignments (A1.2), but for what makes one value of two or another container (A4.1), and what is about to change (A1.3). -/
+  | own {o : Origin} {s t : Types.Builtin} : Assigns gives s t → ((s, t) ∈ truths → truth) → (MakesOne gives s t ∨ Renews gives s t → ex (s, t)) →
+      Meant gives H ex press truth o (.builtin s) (.builtin t)
   /-- An enum goes where its number goes (`EnumToNumber`). -/
-  | enum {o : Origin} {e : EnumRef} {as : List Ty} {t : Types.Builtin} : H.isPlainEnum e = true → Meant gives H ex press o (.builtin .int) (.builtin t) →
-      Meant gives H ex press o (.enum_ e as) (.builtin t)
+  | enum {o : Origin} {e : EnumRef} {as : List Ty} {t : Types.Builtin} : H.isPlainEnum e = true → Meant gives H ex press truth o (.builtin .int) (.builtin t) →
+      Meant gives H ex press truth o (.enum_ e as) (.builtin t)
   /-- What crosses to the host (06 §6.1.1) goes into a `Variant` as what crosses. -/
-  | host {o : Origin} {s : Ty} : ToHost H [] o s → Meant gives H ex press o s .variant
+  | host {o : Origin} {s : Ty} : ToHost H [] o s → Meant gives H ex press truth o s .variant
   /-- And to the type of the engine's own that it crosses as: an enum to `int`, a typed container, function or signal to the bare one. -/
   | kind {o : Origin} {s : Ty} {b : Types.Builtin} : ToHost H [] o s → (∀ u, s ≠ .option u) → Env.hostKind [] s = .kind b →
-      Meant gives H ex press o s (.builtin b)
+      Meant gives H ex press truth o s (.builtin b)
   /-- A new layer goes around (`wrap_determined`). -/
-  | wrap {o : Origin} {s t : Ty} : Meant gives H ex press o s t → Meant gives H ex press o s (.option t)
+  | wrap {o : Origin} {s t : Ty} : Meant gives H ex press truth o s t → Meant gives H ex press truth o s (.option t)
   /-- A layer that is there stays (`inside_determined`). -/
-  | inside {o : Origin} {s t : Ty} : Meant gives H ex press o s t → (t = .variant → press ∨ ∀ u, s ≠ .option u) →
-      Meant gives H ex press o (.option s) (.option t)
+  | inside {o : Origin} {s t : Ty} : Meant gives H ex press truth o s t → (t = .variant → press ∨ ∀ u, s ≠ .option u) →
+      Meant gives H ex press truth o (.option s) (.option t)
   /-- Each side by itself (`sides_determined`). -/
-  | sides {o : Origin} {a b e f : Ty} : Meant gives H ex press {} a b → Meant gives H ex press {} e f → Meant gives H ex press o (.result a e) (.result b f)
-  | settled {o : Origin} {a b : Ty} : Meant gives H ex press {} a b → Meant gives H ex press o (.settled a) (.settled b)
+  | sides {o : Origin} {a b e f : Ty} : Meant gives H ex press truth {} a b → Meant gives H ex press truth {} e f → Meant gives H ex press truth o (.result a e) (.result b f)
+  | settled {o : Origin} {a b : Ty} : Meant gives H ex press truth {} a b → Meant gives H ex press truth o (.settled a) (.settled b)
 
 /-! ## The choice of layers for a `Variant` -/
 
@@ -163,8 +163,8 @@ theorem conv_inside {s t : Ty} (w : ShapedTy H [] s) (c : ∃ k, Conv H [] o s t
       obtain ⟨k, c⟩ := c
       exact (room (from_nullable c ht).1 _ rfl).elim
 
-theorem meant_layers {s t : Ty} (h : Meant gives H ex press o s t) (hs : ∀ u, s ≠ .option u) {n m : Nat} (le : n ≤ m) :
-    Meant gives H ex press o (Ty.options n s) (Ty.options m t) := by
+theorem meant_layers {s t : Ty} (h : Meant gives H ex press truth o s t) (hs : ∀ u, s ≠ .option u) {n m : Nat} (le : n ≤ m) :
+    Meant gives H ex press truth o (Ty.options n s) (Ty.options m t) := by
   induction n generalizing m with
   | zero => induction m with
     | zero => exact h
@@ -178,7 +178,7 @@ theorem meant_layers {s t : Ty} (h : Meant gives H ex press o s t) (hs : ∀ u, 
       | zero => omega
       | succ => simp [Ty.options] at e
 
-theorem no_meaning {t : Ty} : ¬ Meant gives H ex press o .void t := by
+theorem no_meaning {t : Ty} : ¬ Meant gives H ex press truth o .void t := by
   intro h
   generalize e : (Types.TyN.void : Ty) = s at h
   induction h with
@@ -228,7 +228,7 @@ met enum_goes by enum_goes_met
 
 /-- The text (`Conv`) and what has a meaning are one, for types without open parameters. -/
 theorem conv_meant (takes : Takes gives) (loses : Loses gives) (copies : Copies gives) (bools : BoolKept gives) (keep : Kept gives)
-    {s t : Ty} (w : ShapedTy H [] s) : (∃ k, Conv H [] o s t k) ↔ Meant gives H Excused False o s t := by
+    {s t : Ty} (w : ShapedTy H [] s) : (∃ k, Conv H [] o s t k) ↔ Meant gives H Excused False False o s t := by
   have table {s t : Types.Builtin} (ne : s ≠ t) := table_facts takes loses copies bools keep (s := s) (t := t) ne
   constructor
   · rintro ⟨k, c⟩
@@ -237,10 +237,10 @@ theorem conv_meant (takes : Takes gives) (loses : Loses gives) (copies : Copies 
     | same v => exact .up v (.refl _)
     | upcast v _ k => exact .up v k
     | @widen _ s t w =>
-      have own {s t : Types.Builtin} (w : Types.Widens H (.builtin s) (.builtin t)) {o : Origin} : Meant gives H Excused False o (.builtin s) (.builtin t) := by
+      have own {s t : Types.Builtin} (w : Types.Widens H (.builtin s) (.builtin t)) {o : Origin} : Meant gives H Excused False False o (.builtin s) (.builtin t) := by
         have r := table_any.mp w
         have f := (table (widens_apart r)).mp r
-        exact .own f.1 f.2
+        exact .own f.1 (fun m => absurd m f.2.1) f.2.2
       cases w with
       | enumInt p => exact .kind (.native (has_yes (by simp) (by simp [Hier.asks, p, ask]))) (by simp) rfl
       | enumFloat p => exact .enum p (own .int)
@@ -259,10 +259,10 @@ theorem conv_meant (takes : Takes gives) (loses : Loses gives) (copies : Copies 
       by_cases e : s = t
       · subst e; exact ⟨_, .same v⟩
       · exact ⟨_, .upcast v e k⟩
-    | @own _ s t a l =>
+    | @own _ s t a n l =>
       by_cases e : s = t
       · subst e; exact ⟨_, .same (by simp)⟩
-      · exact ⟨_, .widen (table_any.mpr ((table e).mpr ⟨a, l⟩))⟩
+      · exact ⟨_, .widen (table_any.mpr ((table e).mpr ⟨a, n, l⟩))⟩
     | enum p _ ih =>
       rcases own_goes.mp (ih (.builtin _)) with rfl | w
       · exact ⟨_, .widen (.enumInt p)⟩
@@ -301,28 +301,29 @@ theorem conv_meant (takes : Takes gives) (loses : Loses gives) (copies : Copies 
 /-! ## So the whole is determined -/
 
 /-- `Meant` as a rule on types that the declarations allow. -/
-def meantRule (gives : Question → String) (H : Hier) (ex : Pair → Prop) (press : Prop) : Origin → Shape H [] → Shape H [] → Prop :=
-  fun o s t => Meant gives H ex press o s.1 t.1
+def meantRule (gives : Question → String) (H : Hier) (ex : Pair → Prop) (press truth : Prop) : Origin → Shape H [] → Shape H [] → Prop :=
+  fun o s t => Meant gives H ex press truth o s.1 t.1
 
 def assignRule (H : Hier) : Origin → Shape H [] → Shape H [] → Prop := fun o s t => ∃ k, Conv H [] o s.1 t.1 k
 
-/-- What is assigned is what has a meaning, by some list of exceptions out of the two that are written down, and either answer on layers. -/
+/-- What is assigned is what has a meaning, by some list of exceptions out of the two that are written down, and either answer on layers and
+on truth values. -/
 def AssignBase (gives : Question → String) (H : Hier) (r : Origin → Shape H [] → Shape H [] → Prop) : Prop :=
-  ∃ ex press, (∀ p, ex p → Excused p) ∧ r = meantRule gives H ex press
+  ∃ ex press truth, (∀ p, ex p → Excused p) ∧ r = meantRule gives H ex press truth
 
-theorem meant_own {s t : Types.Builtin} (h : Meant gives H ex press o (.builtin s) (.builtin t)) :
-    s = t ∨ Assigns gives s t ∧ (MakesOne gives s t ∨ Renews gives s t → ex (s, t)) := by
+theorem meant_own {s t : Types.Builtin} (h : Meant gives H ex press truth o (.builtin s) (.builtin t)) :
+    s = t ∨ Assigns gives s t ∧ ((s, t) ∈ truths → truth) ∧ (MakesOne gives s t ∨ Renews gives s t → ex (s, t)) := by
   cases h with
   | up _ k => left; have := fixed_left rfl k; cases this; rfl
-  | own a l => exact .inr ⟨a, l⟩
+  | own a n l => exact .inr ⟨a, n, l⟩
   | kind _ _ e => cases e; exact .inl rfl
 
 abbrev intInInt : Ty := .option (.option (.builtin .int))
 
-theorem meant_press : Meant gives H ex press {} intInInt (.option .variant) ↔ press := by
+theorem meant_press : Meant gives H ex press truth {} intInInt (.option .variant) ↔ press := by
   have crosses : Has H [] .native (.option (.builtin .int)) :=
     has_of_parts (by simp) rfl (by simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq]; rintro _ _ (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩) <;> exact has_yes (by simp) rfl)
-  have no : ¬ Meant gives H ex press {} intInInt .variant := by
+  have no : ¬ Meant gives H ex press truth {} intInInt .variant := by
     intro h
     cases h with
     | up _ k => cases fixed_right rfl k
@@ -357,89 +358,119 @@ theorem takesLayers_iff (r : Origin → Shape H [] → Shape H [] → Prop) (d :
     takesLayers r d = true ↔ r {} ⟨Ty.options (1 + d) (.builtin .int), shaped_ints⟩ ⟨.option .variant, .option .variant⟩ := by
   unfold takesLayers; exact decide_eq_true_iff
 
-/-- That each of the three choices is needed for `s ⇒ t` as a whole, for types without open parameters (03 §3.1.1). A pair of GDScript's that loses
-something and an `X??` for a `Variant?` are taken or refused by these choices only.
+/-- That each of the four choices is needed for `s ⇒ t` as a whole, for types without open parameters (03 §3.1.1). A pair of GDScript's that loses
+something, a truth value for a number and an `X??` for a `Variant?` are taken or refused by these choices only.
 
 This is not one of the rules that follow from something smaller. `Meant` is as long as `Conv` and its steps are those of `Conv`: what
 `conv_meant` shows is that two ways to write the relation down agree, one by a count of layers and one by single steps. What crosses to the host
 (`ToHost`, 06 §6.1.1) stands in both of them. For open type parameters see `open_room`. -/
 theorem assign_determined (takes : Takes gives) (loses : Loses gives) (copies : Copies gives) (bools : BoolKept gives) (keep : Kept gives) :
-    Determined (AssignBase gives H) [⟨rounds takes loses, takesOwn⟩, ⟨tidies takes loses, takesOwn⟩, ⟨no_press, takesLayers⟩] (assignRule H) := by
-  have rule_eq : assignRule H = meantRule gives H Excused False :=
+    Determined (AssignBase gives H)
+      [⟨rounds takes loses, takesOwn⟩, ⟨tidies takes loses, takesOwn⟩, ⟨no_press, takesLayers⟩, ⟨truthsApart takes bools, takesOwn⟩] (assignRule H) := by
+  have rule_eq : assignRule H = meantRule gives H Excused False False :=
     funext fun o => funext fun s => funext fun t => propext (conv_meant takes loses copies bools keep s.2)
-  have listed : ∀ p ∈ wholes ++ paths, p.1 ≠ p.2 ∧ p ∈ accepted ∧ p ∈ losses.map (·.types) ∧ p.1 ≠ .bool := by decide +kernel
-  have own_iff (ex : Pair → Prop) (press : Prop) {p : Pair} (m : p ∈ wholes ++ paths) :
-      takesOwn (meantRule gives H ex press) p = true ↔ ex p := by
-    obtain ⟨ne, a, l, nb⟩ := listed p m
+  have listed : ∀ p ∈ wholes ++ paths, p.1 ≠ p.2 ∧ p ∈ accepted ∧ p ∈ losses.map (·.types) ∧ p.1 ≠ .bool ∧ p ∉ truths := by decide +kernel
+  have own_iff (ex : Pair → Prop) (press truth : Prop) {p : Pair} (m : p ∈ wholes ++ paths) :
+      takesOwn (meantRule gives H ex press truth) p = true ↔ ex p := by
+    obtain ⟨ne, a, l, nb, n⟩ := listed p m
     rw [takesOwn_iff]
     constructor
     · intro h
-      exact ((meant_own h).resolve_left ne).2 (.inl (makes_one loses l nb))
-    · exact fun h => .own ((assigns_iff takes ne).mpr a) fun _ => h
+      exact ((meant_own h).resolve_left ne).2.2 (.inl (makes_one loses l nb))
+    · exact fun h => .own ((assigns_iff takes ne).mpr a) (fun m => absurd m n) fun _ => h
+  have truth_iff (ex : Pair → Prop) (press truth : Prop) {p : Pair} (m : p ∈ truths) :
+      takesOwn (meantRule gives H ex press truth) p = true ↔ truth := by
+    have ne : p.1 ≠ p.2 := by revert p; decide
+    have more := (truthsApart takes bools).other_meets p (by simpa [truthsApart] using m)
+    rw [takesOwn_iff]
+    exact ⟨fun h => ((meant_own h).resolve_left ne).2.1 m, fun h => .own more.1 (fun _ => h) fun l => absurd l more.2⟩
   have says_own {c : Choice Pair Bool (Exception gives)} {ps : List Pair} (h : c.taken = (ps.contains ·)) (e : c.other = fun _ => false)
-      (sub : ∀ p ∈ ps, p ∈ wholes ++ paths) (ex : Pair → Prop) (press : Prop) :
-      (Entry.mk (α := Origin → Shape H [] → Shape H [] → Prop) c takesOwn).Says (meantRule gives H ex press) ↔ ∀ p ∈ ps, ex p := by
+      (sub : ∀ p ∈ ps, p ∈ wholes ++ paths) (ex : Pair → Prop) (press truth : Prop) :
+      (Entry.mk (α := Origin → Shape H [] → Shape H [] → Prop) c takesOwn).Says (meantRule gives H ex press truth) ↔ ∀ p ∈ ps, ex p := by
     simp only [Entry.Says, h, e]
     constructor
     · intro k p m
       have := k p (by simp [m])
-      exact (own_iff ex press (sub p m)).mp (by simpa [m] using this)
+      exact (own_iff ex press truth (sub p m)).mp (by simpa [m] using this)
     · intro k p n
       have m : p ∈ ps := by simpa using n
-      simpa [m] using (own_iff ex press (sub p m)).mpr (k p m)
-  have says_layers (ex : Pair → Prop) (press : Prop) :
-      (Entry.mk (α := Origin → Shape H [] → Shape H [] → Prop) no_press takesLayers).Says (meantRule gives H ex press) ↔ ¬ press := by
-    have one : takesLayers (meantRule gives H ex press) 1 = true ↔ press :=
+      simpa [m] using (own_iff ex press truth (sub p m)).mpr (k p m)
+  have says_truth (ex : Pair → Prop) (press truth : Prop) :
+      (Entry.mk (α := Origin → Shape H [] → Shape H [] → Prop) (truthsApart takes bools) takesOwn).Says (meantRule gives H ex press truth) ↔ ¬ truth := by
+    simp only [Entry.Says, truthsApart]
+    constructor
+    · intro k h
+      have := k (.bool, .int) (by decide)
+      rw [(truth_iff ex press truth (by decide)).mpr h] at this
+      cases this
+    · intro h p n
+      have m : p ∈ truths := by simpa using n
+      simpa using mt (truth_iff ex press truth m).mp h
+  have says_layers (ex : Pair → Prop) (press truth : Prop) :
+      (Entry.mk (α := Origin → Shape H [] → Shape H [] → Prop) no_press takesLayers).Says (meantRule gives H ex press truth) ↔ ¬ press := by
+    have one : takesLayers (meantRule gives H ex press truth) 1 = true ↔ press :=
       (takesLayers_iff _ 1).trans meant_press
     constructor
     · intro k p
-      have : takesLayers (meantRule gives H ex press) 1 = false := k 1 (by simp [no_press])
+      have : takesLayers (meantRule gives H ex press truth) 1 = false := k 1 (by simp [no_press])
       rw [one.mpr p] at this
       cases this
     · intro np d n
       match d, n with
       | 0, n => exact (n rfl).elim
       | 1, _ =>
-        have : takesLayers (meantRule gives H ex press) 1 = false := by simpa using mt one.mp np
+        have : takesLayers (meantRule gives H ex press truth) 1 = false := by simpa using mt one.mp np
         exact this
       | d + 2, n => exact (n (by simp [no_press])).elim
-  have w (ex) (press) := says_own (c := rounds takes loses) rfl rfl (fun _ => List.mem_append_left _) ex press
-  have p (ex) (press) := says_own (c := tidies takes loses) rfl rfl (fun _ => List.mem_append_right _) ex press
-  have other {ex : Pair → Prop} {press : Prop} (h : meantRule gives H ex press = meantRule gives H Excused False) :
-      (∀ p ∈ wholes ++ paths, ex p) ∧ ¬ press := by
-    refine ⟨fun p m => (own_iff ex press m).mp ?_, (says_layers ex press).mp ?_⟩
-    · rw [h]; exact (own_iff _ _ m).mpr m
-    · rw [h]; exact (says_layers _ _).mpr id
+  have w (ex) (press truth) := says_own (c := rounds takes loses) rfl rfl (fun _ => List.mem_append_left _) ex press truth
+  have p (ex) (press truth) := says_own (c := tidies takes loses) rfl rfl (fun _ => List.mem_append_right _) ex press truth
+  have other {ex : Pair → Prop} {press truth : Prop} (h : meantRule gives H ex press truth = meantRule gives H Excused False False) :
+      (∀ p ∈ wholes ++ paths, ex p) ∧ ¬ press ∧ ¬ truth := by
+    refine ⟨fun p m => (own_iff ex press truth m).mp ?_, (says_layers ex press truth).mp ?_, (says_truth ex press truth).mp ?_⟩
+    · rw [h]; exact (own_iff _ _ _ m).mpr m
+    · rw [h]; exact (says_layers _ _ _).mpr id
+    · rw [h]; exact (says_truth _ _ _).mpr id
   rw [rule_eq]
-  refine ⟨⟨⟨Excused, False, fun _ => id, rfl⟩, ?_⟩, ?_, ?_⟩
+  refine ⟨⟨⟨Excused, False, False, fun _ => id, rfl⟩, ?_⟩, ?_, ?_⟩
   · simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
-    exact ⟨(w _ _).mpr fun _ => List.mem_append_left _, (p _ _).mpr fun _ => List.mem_append_right _, (says_layers _ _).mpr id⟩
-  · rintro _ ⟨ex, press, sub, rfl⟩ c
+    exact ⟨(w _ _ _).mpr fun _ => List.mem_append_left _, (p _ _ _).mpr fun _ => List.mem_append_right _, (says_layers _ _ _).mpr id, (says_truth _ _ _).mpr id⟩
+  · rintro _ ⟨ex, press, truth, sub, rfl⟩ c
     simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at c
-    have e : ex = Excused := funext fun q => propext ⟨sub q, fun m => (List.mem_append.mp m).elim ((w _ _).mp c.1 q) ((p _ _).mp c.2.1 q)⟩
-    have e' : press = False := propext ⟨(says_layers _ _).mp c.2.2, False.elim⟩
-    rw [e, e']
+    have e : ex = Excused := funext fun q => propext ⟨sub q, fun m => (List.mem_append.mp m).elim ((w _ _ _).mp c.1 q) ((p _ _ _).mp c.2.1 q)⟩
+    have e' : press = False := propext ⟨(says_layers _ _ _).mp c.2.2.1, False.elim⟩
+    have e'' : truth = False := propext ⟨(says_truth _ _ _).mp c.2.2.2, False.elim⟩
+    rw [e, e', e'']
   · intro i l
     match i, l with
     | 0, _ =>
-      refine ⟨_, ⟨(· ∈ paths), False, fun _ => List.mem_append_right _, rfl⟩, fun j e h n => ?_, fun e => ?_⟩
+      refine ⟨_, ⟨(· ∈ paths), False, False, fun _ => List.mem_append_right _, rfl⟩, fun j e h n => ?_, fun e => ?_⟩
       · match j, h with
         | 0, _ => exact (n rfl).elim
-        | 1, h => cases h; exact (p _ _).mpr fun _ => id
-        | 2, h => cases h; exact (says_layers _ _).mpr id
+        | 1, h => cases h; exact (p _ _ _).mpr fun _ => id
+        | 2, h => cases h; exact (says_layers _ _ _).mpr id
+        | 3, h => cases h; exact (says_truth _ _ _).mpr id
       · exact absurd ((other e).1 (.int, .float) (by decide)) (by decide)
     | 1, _ =>
-      refine ⟨_, ⟨(· ∈ wholes), False, fun _ => List.mem_append_left _, rfl⟩, fun j e h n => ?_, fun e => ?_⟩
+      refine ⟨_, ⟨(· ∈ wholes), False, False, fun _ => List.mem_append_left _, rfl⟩, fun j e h n => ?_, fun e => ?_⟩
       · match j, h with
-        | 0, h => cases h; exact (w _ _).mpr fun _ => id
+        | 0, h => cases h; exact (w _ _ _).mpr fun _ => id
         | 1, _ => exact (n rfl).elim
-        | 2, h => cases h; exact (says_layers _ _).mpr id
+        | 2, h => cases h; exact (says_layers _ _ _).mpr id
+        | 3, h => cases h; exact (says_truth _ _ _).mpr id
       · exact absurd ((other e).1 (.string, .nodePath) (by decide)) (by decide)
     | 2, _ =>
-      refine ⟨_, ⟨Excused, True, fun _ => id, rfl⟩, fun j e h n => ?_, fun e => (other e).2 trivial⟩
+      refine ⟨_, ⟨Excused, True, False, fun _ => id, rfl⟩, fun j e h n => ?_, fun e => (other e).2.1 trivial⟩
       match j, h with
-      | 0, h => cases h; exact (w _ _).mpr fun _ => List.mem_append_left _
-      | 1, h => cases h; exact (p _ _).mpr fun _ => List.mem_append_right _
+      | 0, h => cases h; exact (w _ _ _).mpr fun _ => List.mem_append_left _
+      | 1, h => cases h; exact (p _ _ _).mpr fun _ => List.mem_append_right _
       | 2, _ => exact (n rfl).elim
+      | 3, h => cases h; exact (says_truth _ _ _).mpr id
+    | 3, _ =>
+      refine ⟨_, ⟨Excused, False, True, fun _ => id, rfl⟩, fun j e h n => ?_, fun e => (other e).2.2 trivial⟩
+      match j, h with
+      | 0, h => cases h; exact (w _ _ _).mpr fun _ => List.mem_append_left _
+      | 1, h => cases h; exact (p _ _ _).mpr fun _ => List.mem_append_right _
+      | 2, h => cases h; exact (says_layers _ _ _).mpr id
+      | 3, _ => exact (n rfl).elim
 
 end Basis
