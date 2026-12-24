@@ -1,0 +1,89 @@
+# §2.2 item 2 at run time: an inner class with the name of something that a script above it declares.
+
+class Unit:
+	class Stats:
+		func whose() -> String: return "unit"
+
+	var made := Stats.new()
+
+	func given() -> Stats:
+		return Stats.new()
+
+	func of_unit() -> String:
+		return made.whose() + " " + Stats.new().whose()
+
+class Elite extends Unit:
+	class Stats:
+		func whose() -> String: return "elite"
+
+	var own := Stats.new()
+
+	func of_elite() -> String:
+		return own.whose() + " " + Stats.new().whose()
+
+	func of_above() -> String:
+		return made.whose() + " " + given().whose() + " " + Unit.Stats.new().whose()
+
+class Veteran extends Elite:
+	func of_nearest() -> String:
+		return Stats.new().whose()
+
+
+#> 2.2.2a3 2.3.4: each class means its own by the name, whatever object runs the code
+#> call own_names()
+#>   unit unit
+#>   elite elite
+#>   unit unit unit
+#>   elite
+#>   unit elite elite
+@reflect func own_names() -> void:
+	var v := Veteran.new()
+	print(v.of_unit())
+	print(v.of_elite())
+	print(v.of_above())
+	print(v.of_nearest())
+	print(Unit.Stats.new().whose(), " ", Elite.Stats.new().whose(), " ", Veteran.Stats.new().whose())
+
+
+class Shelf:
+	var Part := 3
+	const Kind := "shelf"
+	enum { First, Second }
+
+	func Make() -> int:
+		return 4
+
+	func seen() -> String:
+		return str(Part, " ", self.Part, " ", Kind, " ", Make(), " ", Second)
+
+	func fill() -> void:
+		Part += 10
+
+class Rack extends Shelf:
+	class Part:
+		var n := 30
+
+	class Kind:
+		static func n() -> int: return 31
+
+	class Make:
+		var n := 32
+
+	class Second:
+		const N := 33
+
+	func own() -> String:
+		return str(Part.new().n, " ", Kind.n(), " ", Make.new().n, " ", Second.N)
+
+
+#> 2.2.2a3: whatever kind of member has the name above, it is still read, written and called there
+#> call other_kinds()
+#>   3 3 shelf 4 1
+#>   30 31 32 33
+#>   13 13 shelf 4 1
+@reflect func other_kinds() -> void:
+	var r := Rack.new()
+	print(r.seen())
+	print(r.own())
+	r.fill()
+	print(r.seen())
