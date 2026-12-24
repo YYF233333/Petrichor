@@ -164,3 +164,113 @@ wrong = "`^` 按 `|` 计算。"
 file = "lean/Meaning/Run.lean"
 old = '| .bitXor, .int m, .int n => return .int (Ops.bitXor m n)'
 new = '| .bitXor, .int m, .int n => return .int (Ops.bitOr m n)'
+
+# 2026-12-24 维护者定的两项改动：`bool` 不再自动变成数（3.1.1.2e、6.1.2.1a），成员与基类重名的规定（2.2.2a）。
+[[bool-and-names]]
+name = "bool-goes-to-int"
+rule = "3.1.1.2e"
+makes = "looser"
+wrong = "`bool` 仍能隐式转成 `int`。关系和判定函数都改。"
+[[bool-and-names.edits]]
+file = "lean/Types/Spec/Assign.lean"
+old = '''
+  | ofPath : Widens H (.builtin .nodePath) (.builtin .string)
+'''
+new = '''
+  | ofPath : Widens H (.builtin .nodePath) (.builtin .string)
+  | boolInt : Widens H (.builtin .bool) (.builtin .int)
+'''
+[[bool-and-names.edits]]
+file = "lean/Types/Dec/Conv.lean"
+old = '''
+  | .builtin .nodePath, .builtin .string
+'''
+new = '''
+  | .builtin .nodePath, .builtin .string
+  | .builtin .bool, .builtin .int
+'''
+
+[[bool-and-names]]
+name = "bool-goes-to-float"
+rule = "3.1.1.2e"
+makes = "looser"
+wrong = "`bool` 仍能隐式转成 `float`。关系和判定函数都改。"
+[[bool-and-names.edits]]
+file = "lean/Types/Spec/Assign.lean"
+old = '''
+  | ofPath : Widens H (.builtin .nodePath) (.builtin .string)
+'''
+new = '''
+  | ofPath : Widens H (.builtin .nodePath) (.builtin .string)
+  | boolFloat : Widens H (.builtin .bool) (.builtin .float)
+'''
+[[bool-and-names.edits]]
+file = "lean/Types/Dec/Conv.lean"
+old = '''
+  | .builtin .nodePath, .builtin .string
+'''
+new = '''
+  | .builtin .nodePath, .builtin .string
+  | .builtin .bool, .builtin .float
+'''
+
+[[bool-and-names]]
+name = "int-receives-bool"
+rule = "6.1.2.1a"
+makes = "looser"
+wrong = "运行时才知道种类的 `true` 交给 `int` 时得 `1`，不报错。"
+[[bool-and-names.edits]]
+file = "lean/Meaning/Method.lean"
+old = '| 0, .builtin .int, .int n => some (.int n)'
+new = '''| 0, .builtin .int, .int n => some (.int n)
+  | 0, .builtin .int, .bool b => some (.int (if b then 1 else 0))'''
+
+[[bool-and-names]]
+name = "int-receives-no-float"
+rule = "6.1.2.1a"
+makes = "stricter"
+wrong = "`int` 不接受运行时交来的 `3.0`。"
+[[bool-and-names.edits]]
+file = "lean/Meaning/Method.lean"
+old = 'if Ops.floatFitsInt x && Ops.floatOfInt'
+new = 'if false && Ops.floatFitsInt x && Ops.floatOfInt'
+
+[[bool-and-names]]
+name = "variable-named-ready"
+rule = "2.2.2a4"
+makes = "looser"
+wrong = "引擎会自己调用的方法，如 `_ready`，它的名字变量、常量和内部类也能取。"
+[[bool-and-names.edits]]
+file = "lean/Meaning/Verify.lean"
+old = 'loc (!native name && !called name'
+new = 'loc (!native name && (!called name || true)'
+
+[[bool-and-names]]
+name = "class-named-get-name"
+rule = "2.2.2a4"
+makes = "looser"
+wrong = "内部类能取引擎成员的名字，如 `class get_name:`。"
+[[bool-and-names.edits]]
+file = "lean/Meaning/Verify.lean"
+old = 'loc (!native name && !called name'
+new = 'loc ((inner loc || !native name) && !called name'
+
+[[bool-and-names]]
+name = "inner-class-new-name"
+rule = "2.2.2a3"
+makes = "stricter"
+wrong = "内部类不能与脚本基类的成员同名。"
+[[bool-and-names.edits]]
+file = "lean/Meaning/Verify.lean"
+old = '&& (inner loc || !left name'
+new = '&& (inner loc && false || !left name'
+
+[[bool-and-names]]
+name = "constant-takes-name"
+rule = "2.2.2a"
+makes = "looser"
+wrong = "变量、常量和结构体也能与脚本基类的成员同名。"
+[[bool-and-names.edits]]
+file = "lean/Meaning/Verify.lean"
+old = '&& (inner loc || !left name'
+new = '&& (inner loc || true || !left name'
