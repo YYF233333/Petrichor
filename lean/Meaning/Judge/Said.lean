@@ -96,7 +96,42 @@ def bareName (c : Ctx) (id : UInt32) (x : NameId) (meant : Meant) : J Before :=
   | .function f => if f == c.P.text x then .is (.preset ⟨loc, x⟩) else .refused §"2.3.3a" id
   | .key => .unsettled "an entry of nothing" id
 
-/-- §2.3.4 §2.3.5a2 §2.3.5d §3.5.2.2 §3.5.2.2b §3.5.5.2 `.x` behind `before`, where the reading says what `x` is. -/
+/-- §2.3.3a §2.3.3b §2.3.5a2 What a bare name stands for that the reading says nothing of. `called`: it is called right away. A name leads to one
+declaration or to none, so nothing is tried here. -/
+def lookedUp (c : Ctx) (x : NameId) (called : Bool) : Option Meant :=
+  let name := c.P.text x
+  if called && isPreset name then some (.function name) else
+  match c.bare x with
+  | .member of _ => some (.member ⟨of, x⟩)
+  | .engine => some (.engine "" name)
+  | .left => none
+  | .type | .none => ((c.P.typeNamed (c.P.scopes c.cls) x).map (.type ·.means)).orElse fun _ => if isPreset name then some (.function name) else none
+
+/-- §2.3.4 §2.3.5a2 §2.3.5d §3.5.2.2b §3.5.5.2 The same for `.x`, by the type of what stands before it. -/
+def lookedUpOn (c : Ctx) (x : NameId) (before : Before) : Option Meant :=
+  let name := c.P.text x
+  let on (d : DeclId) : Option Meant := match c.on d x with
+    | .member of _ => some (.member ⟨of, x⟩)
+    | _ => none
+  match before with
+  | .value e => match e.ty with
+    | .cls (.script d) [] => (on d).orElse fun _ => (c.P.property? e.ty x).map fun _ => .engine "" name
+    | .cls (.engine _) [] => (c.P.property? e.ty x).map fun _ => .engine "" name
+    | .struct_ d [] => some (.member ⟨d, x⟩)
+    | t => match elementOf t, entryOf t with
+      | some _, _ => some (.engine "Array" name)
+      | none, some _ => some (if engineHas "methods:Dictionary" name then .engine "Dictionary" name else .key)
+      | none, none => none
+  | .type _ t => match c.P.typeIn t x, t with
+    | some t, _ => some (.type t.means)
+    | none, .cls (.script d) => on d
+    | none, _ => none
+  | .super _ => match c.find (c.P.supers c.cls).tail x with
+    | .member of _ => some (.member ⟨of, x⟩)
+    | _ => none
+  | _ => none
+
+/-- §2.3.4 §2.3.5a2 §2.3.5d §3.5.2.2 §3.5.2.2b §3.5.5.2 `.x` behind `before`, where `meant` says what `x` is. -/
 def memberLink (c : Ctx) (id : UInt32) (x : NameId) (before : Before) (meant : Option Meant) : J Before :=
   let loc := at_ c id
   match before, meant with

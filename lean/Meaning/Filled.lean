@@ -62,8 +62,15 @@ def more (claims : String) : String := right.replace "6:" ("5: var k := (n + 1) 
 #guard become hits (some (more "  `n + 1` : int\n")) == .differs [4] && become hits (some (more "  `n` is n at 4\n")) == .differs [4]
 -- What is not about this source, by the line of the reading.
 #guard become hits (some "4: hp -= k\n") == .unfit 1 && become hits (some (right.replace "is hp" "is mp")) == .unfit 2
--- What is not said.
-#guard become hits (some "") == .lacks .unsettled "the name hp" && become hits == .lacks .unsettled "a member that is no function"
+-- A name need not be said: it is looked up. Without a reading the functions answer for fewer forms.
+#guard become hits (some "") == .taken && become hits == .lacks .unsettled "a member that is no function"
+def points := "struct P:\n\tvar x: int\n\tvar at: Inner.Q\n\nclass Inner:\n\tstruct Q:\n\t\tvar n: float = 1.0\n\tvar ps: Array[P] = []\n\tfunc add(p: P) -> int:\n\t\tps.append(p)\n\t\treturn ps[0].x + ps.size()\n\nfunc go(i: Inner) -> void:\n\tvar d := {a = 1}\n\tprint(i.add(P(x = 1, at = Inner.Q())), str(d.a), len(i.ps))\n"
+#guard become points (some "") == .taken
+#guard become points (some "15: print(i.add(P(x = 1, at = Inner.Q())), str(d.a), len(i.ps))\n  `P` is type P\n  `Inner.Q` is type Inner.Q\n  `P(x = 1, at = Inner.Q())` : P\n  `i.add` is Inner.add\n  `d.a` is key a : int\n  `len` is len\n  `i.ps` is Inner.ps : Array[P]\n") == .taken
+#guard become points (some "15: print(i.add(P(x = 1, at = Inner.Q())), str(d.a), len(i.ps))\n  `len` is str\n") matches .lacks .misread _
+-- What has to be said: the type of a variable of the class that has none.
+def count := "var n := 1\n\nfunc go() -> int:\n\treturn n\n"
+#guard become count (some "") == .lacks .unsettled "the type of n" && become count (some "1: var n := 1\n  `n` : int\n") == .taken
 
 -- §3.5.1a The same source with a reading and without. Only without one it is the source that is refused.
 def adds := "func f() -> int:\n\treturn 1 + \"a\"\n"

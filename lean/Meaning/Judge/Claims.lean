@@ -151,6 +151,8 @@ inductive Stands where
 inductive Shows where
   | value (means : Stands) (type : Ty) (to : Option Ty)
   | isType (t : TypeName) (whole : Option Ty)
+  /-- §2.3.5a2 The class that a static member is named through: that of the member or one below it. -/
+  | through (m : Member)
   /-- A name that is declared in the node, with its type or the one of its result. -/
   | declares (x : NameId) (type : Ty)
   | gives (x : NameId) (type : Ty)
@@ -222,6 +224,10 @@ def ends : Expr → UInt32
   | .read s _ => nodeOf root s.loc
   | e => nodeOf root e.loc
 
+/-- §2.3.5a2 -/
+def pathShows (loc : At) (p : Path) (what : Shows) : Shown :=
+  (p.getLast?.map fun n => (pathStart root loc p, nodeOf root n.loc, what)).toList
+
 /-- §4.1.3.1a -/
 def operatorShows (o : At) (r : Expr) : UInt32 × UInt32 × Shows :=
   (nodeOf root o, begins root r.loc r, .operator (match o with | .operator _ i => i | _ => 0))   -- An operator has no other place.
@@ -233,7 +239,7 @@ def Expr.shows (to : Option Ty) (e : Expr) : Shown :=
   (begins root e.loc e, ends root e, .value (lastName locals e) e.ty to) :: match e with
     | .lit .. | .here _ | .self .. | .await .. => []
     | .read s _ => Slot.shows s
-    | .const _ o _ _ => Owner.shows o
+    | .const l o m _ => Owner.shows l m o
     | .field _ e _ _ => Expr.shows none e
     | .array _ es _ => Into.showsAll es
     | .dict _ es _ => Entry.showsAll es
@@ -244,10 +250,10 @@ def Expr.shows (to : Option Ty) (e : Expr) : Shown :=
     | .method _ e link es _ => (begins root link.loc e, nodeOf root link.loc, .value (.engine e.ty link.id) .void none) :: Expr.shows none e ++ Into.showsAll es
     | .change _ (.mk s t steps) link es _ => (slotBegins root s, nodeOf root s.loc, .value (lastName locals (.read s t)) t none)
         :: (slotBegins root s, nodeOf root link.loc, .value (.engine t link.id) .void none) :: Slot.shows s ++ Step.shows steps ++ Into.showsAll es
-    | .new _ _ _ _ es config _ => Into.showsAll es ++ Named.showsAll config
-    | .make _ _ _ fields _ => Named.showsAll fields
+    | .new _ p link of es config _ => pathShows root link.loc p (.isType (.cls of) none) ++ Into.showsAll es ++ Named.showsAll config
+    | .make l p of fields _ => pathShows root l p (.isType (.struct_ of) none) ++ Named.showsAll fields
     | .print _ f es | .text _ f _ es => (nodeOf root f.loc, nodeOf root f.loc, .value (.function f.id) .void none) :: Expr.showsAll es
-    | .packed _ _ e t => Expr.shows (some t) e
+    | .packed l f e t => pathShows root l [f] (.isType ((headOf t).getD .variant) none) ++ Expr.shows (some t) e   -- `Expr.check` has it that `t` is a packed array.
 
 /-- §1.4.2 -/
 def Expr.showsAll : List Expr → Shown
@@ -271,20 +277,21 @@ def Named.showsAll : List Named → Shown
   | .mk _ _ (.mk e _ t) :: es => Expr.shows (some t) e ++ Named.showsAll es
 
 /-- §2.3.5d -/
-def Owner.shows : Owner → Shown
-  | .bare | .named _ => []
+def Owner.shows (l : At) (m : Member) : Owner → Shown
+  | .bare => []
+  | .named p => pathShows root l p (.through m)
   | .through e => Expr.shows none e
 
 /-- §2.3.4 -/
 def Callee.shows : Callee → Shown
-  | .static l o m => (ownerBegins root l o, nodeOf root l, .value (.decl (.member m)) .void none) :: Owner.shows o
+  | .static l o m => (ownerBegins root l o, nodeOf root l, .value (.decl (.member m)) .void none) :: Owner.shows l m o
   | .method l e m => (begins root l e, nodeOf root l, .value (.decl (.member m)) .void none) :: Expr.shows none e
   | .super l link m => [(nodeOf root l, nodeOf root (link.getD l), .value (.decl (.member m)) .void none)]   -- `super(...)` has no name of its own.
 
 /-- §1.4.2 -/
 def Slot.shows : Slot → Shown
   | .local .. => []
-  | .static _ o _ => Owner.shows o
+  | .static l o m => Owner.shows l m o
   | .member _ e _ | .prop _ e _ | .key _ e .. => Expr.shows none e
   | .item _ e (.mk i _ t) | .entry _ e (.mk i _ t) => Expr.shows none e ++ Expr.shows (some t) i
 
@@ -420,6 +427,9 @@ def disagreements (P : Program) (p : Places) (shown : Shown) (all : List Told) :
           && type.all fun (a, b) => a == u && (b.all fun b => some b == to) && (b.isSome || to.all (· == u) || to.isNone)
       | .value none (some (a, _)), .declares _ u => a == u
       | .isType a, .isType b whole => headOf a == some b && (whole.all (· == a) || whole.isNone)
+      | .isType a, .through m => match headOf a with
+        | some (.cls (.script d)) => (P.class? d).any fun k => (P.supers k).any (·.id == m.of)
+        | _ => false
       | .gives a, .gives _ b => a == b
       | _, _ => false
     if fits then none else some (t.line, if here.isEmpty then "this is about no part that the trees have" else "the trees say something else")

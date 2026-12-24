@@ -39,13 +39,15 @@ def isLanguage : TypeName → Bool
   | .void | .variant | .builtin _ => true
   | _ => false
 
-/-- §2.3.3c What a name of a type means: what the reading says, or a type of the language that nothing near hides. -/
-def typeName (f : Fill) (c : Ctx) (id first stop : UInt32) (x : String) : J TypeName :=
-  match f.meant first stop with
-  | some (.type t) => .is t
-  | _ =>
+/-- §2.3.3c What a name of a type means: what the reading says or a lookup of the name `found`. Without a reading that is a type of the language
+that nothing near hides. -/
+def typeName (f : Fill) (c : Ctx) (id first stop : UInt32) (x : String) (found : Option TypeDecl) : J TypeName :=
+  match f.meant first stop, f.said, found with
+  | some (.type t), _, _ | _, some _, some ⟨t, _, _⟩ => .is t
+  | _, some _, none => .unsettled s!"the type {x}" id
+  | _, none, _ =>
     let hidden := f.open_ || f.types.contains x || !(reservedNames.contains x || engineHas "builtins" x) || c.P.text (f.id x) != x
-    match hidden, c.P.typeNamed (c.P.scopes c.cls) (f.id x) with
+    match hidden, found with
     | false, some ⟨means, none, true⟩ => if isLanguage means then .is means else .unsettled s!"the type {x}" id
     | _, _ => .unsettled s!"the type {x}" id
 
@@ -54,7 +56,8 @@ mutual
 /-- §1.4.1.4 -/
 def written (f : Fill) (c : Ctx) : Syntax.TypeExpr → J Written
   | .path (.mk loc root members cut) options => match cut with
-    | none => ((part f c loc.first root).both (parts f c loc.first members)).map fun (r, ms) => .path (at_ c loc.id) r ms options.toNat
+    | none => (part f c loc.first (fun x => c.P.typeNamed (c.P.scopes c.cls) x) root).bind fun r =>
+        (parts f c loc.first r.means members).map fun ms => .path (at_ c loc.id) r ms options.toNat
     | some cut => .unsettled "a type that breaks off" cut.id   -- No source of chapter 1 has one.
   | .paren loc inner options => (written f c inner).map fun w => .paren (at_ c loc.id) w options.toNat
   | .func loc .. => .unsettled "a function type" loc.id
@@ -65,17 +68,17 @@ def writtens (f : Fill) (c : Ctx) : List Syntax.TypeExpr → J (List Written)
   | [] => .is []
   | t :: ts => ((written f c t).both (writtens f c ts)).map fun (w, ws) => w :: ws
 
-/-- §1.4.1.4c `first`: the first word of the whole path. -/
-def part (f : Fill) (c : Ctx) (first : UInt32) : Syntax.TypeSegment → J Part
-  | .mk loc name args => ((typeName f c loc.id first loc.stop (f.text name)).both (writtens f c args)).map fun (means, ws) =>
+/-- §1.4.1.4c `first`: the first word of the whole path. `look`: where the name is looked for. -/
+def part (f : Fill) (c : Ctx) (first : UInt32) (look : NameId → Option TypeDecl) : Syntax.TypeSegment → J Part
+  | .mk loc name args => ((typeName f c loc.id first loc.stop (f.text name) (look (f.name name))).both (writtens f c args)).map fun (means, ws) =>
       .mk (at_ c loc.id) (f.name name) ws means
 
-/-- §1.4.1.4c -/
-def parts (f : Fill) (c : Ctx) (first : UInt32) : List Syntax.TypeSegment → J (List Part)
+/-- §1.4.1.4c §2.3.4 The names behind the type `before`. -/
+def parts (f : Fill) (c : Ctx) (first : UInt32) (before : TypeName) : List Syntax.TypeSegment → J (List Part)
   | [] => .is []
   | s :: ss => match f.said with
     | none => .unsettled "a type in another one" (match s with | .mk loc .. => loc.id)
-    | some _ => ((part f c first s).both (parts f c first ss)).map fun (p, ps) => p :: ps
+    | some _ => (part f c first (c.P.typeIn before) s).bind fun p => (parts f c first p.means ss).map (p :: ·)
 
 end
 
@@ -127,22 +130,19 @@ def nameTerm (f : Fill) (c : Ctx) (l : Syntax.Loc) (n : NameId) : Term :=
   let own := (local? c x).map (localValue l.id (at_ c l.id))
   { Term.valued fun _ => match own with
       | some e => e
-      | none => match f.meant l.first l.stop with
+      | none => match (f.meant l.first l.stop).orElse fun _ => if f.said.isSome then lookedUp c (f.name n) false else none with
         | some m => (bareName c l.id (f.name n) m).bind (Before.value l.id)
         | none => .unsettled s!"the name {x}" l.id with
-    head := fun _ => match own, f.meant l.first l.stop with
+    head := fun _ => match own, (f.meant l.first l.stop).orElse fun _ => lookedUp c (f.name n) false with
       | some e, _ => e.map .value
       | none, some m => bareName c l.id (f.name n) m
-      | none, none =>
-        if x == "print" then .is (.preset ⟨at_ c l.id, f.name n⟩) else match c.bare (f.name n) with
-        | .member of (.func g) => if of == c.cls.id then member c l.id (at_ c l.id) ⟨of, g.head.name⟩ .bare else .unsettled s!"the name {x}" l.id
-        | _ => .unsettled s!"the name {x}" l.id }
+      | none, none => .unsettled s!"the name {x}" l.id }
 
 /-- §2.3.4 The links behind a first part, one after the other. `first`: the first word of the chain. -/
 def along (f : Fill) (c : Ctx) (first : UInt32) : J Before → List LinkTerm → J Before
   | b, [] => b
   | b, l :: ls => along f c first (b.bind fun before => match l with
-      | .member loc (some x) => memberLink c loc.id x before (f.meant first loc.stop)
+      | .member loc (some x) => memberLink c loc.id x before ((f.meant first loc.stop).orElse fun _ => lookedUpOn c x before)
       | .member loc none => .unsettled "a name that is missing" loc.id
       | .call loc args => callLink c loc.id before args
       | .index loc at_ i => indexLink c loc.id before at_ i
@@ -154,7 +154,13 @@ def chain (f : Fill) (c : Ctx) (l : Syntax.Loc) (base : Syntax.Expr) (first : Te
   | none, .name name n, [.call loc args] => .valued fun _ => bareCall f c loc.id name.id n args
   | none, _, _ => absent "a chain" l.id
   | some _, _, _ =>
-    let head := fun _ => along f c l.first (first.head ()) links
+    -- §2.3.3a: what is called right away can be a function of the language, whatever else has the name.
+    let start := fun _ => match base, links with
+      | .name k n, .call .. :: _ => match (f.meant k.first k.stop).orElse fun _ => lookedUp c (f.name n) true with
+        | some (.function x) => bareName c k.id (f.name n) (.function x)
+        | _ => first.head ()
+      | _, _ => first.head ()
+    let head := fun _ => along f c l.first (start ()) links
     { Term.valued fun _ => (head ()).bind (Before.value l.id) with head }
 
 /-- §3.5.1 The operators of a chain from the left: `l` is what stands before them. -/

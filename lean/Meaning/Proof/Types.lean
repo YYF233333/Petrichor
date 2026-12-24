@@ -50,9 +50,9 @@ theorem nested_of {p : Program} {k : Class} {n : NameId} {t : TypeDecl} (h : (p.
 
 theorem type_name (A : AgreeTypes f c d) {id a b : UInt32} {x : String} {m : NameId} {r : String} {loc : At} {means : TypeName}
     (e : d.P.text m = x) (h : d.isType r loc (d.P.typeNamed (d.P.scopes d.cls) m) means = []) :
-    Holds (fun t => t = means ∧ Judge.isLanguage t) (Judge.typeName f c id a b x) := by
+    Holds (fun t => t = means ∧ Judge.isLanguage t) (Judge.typeName f c id a b x (c.P.typeNamed (c.P.scopes c.cls) (f.id x))) := by
   unfold Judge.typeName
-  rw [show f.meant a b = none by simp [Fill.meant, A.said]]
+  rw [show f.meant a b = none by simp [Fill.meant, A.said], A.said]
   simp only
   split
   · rename_i hid found
@@ -98,8 +98,8 @@ theorem part_ty {l l' : At} {n n' : NameId} {args args' : List Written} {m m' : 
   split at e <;> simp only [Judge.isLanguage, Bool.false_eq_true] at l1 <;> (try split at e) <;>
     simp only [Option.some.injEq, reduceCtorEq] at e <;> subst e <;> simp_all [Alike, plain]
 
-theorem parts_fit (A : AgreeTypes f c d) {root first : UInt32} : ∀ (ms : List Syntax.TypeSegment) (ps : List Part),
-    Sames (partNodes f.text ms) (Part.nodes d.P.text root ps) → Holds (fun v => v = [] ∧ ps = []) (Judge.parts f c first ms)
+theorem parts_fit (A : AgreeTypes f c d) {root first : UInt32} {before : TypeName} : ∀ (ms : List Syntax.TypeSegment) (ps : List Part),
+    Sames (partNodes f.text ms) (Part.nodes d.P.text root ps) → Holds (fun v => v = [] ∧ ps = []) (Judge.parts f c first before ms)
   | [], [], _ => ⟨rfl, rfl⟩
   | [], _ :: _, s => s.elim
   | _ :: _, _, _ => by simp only [Judge.parts, A.said]; trivial
@@ -119,8 +119,7 @@ theorem written_fit (A : AgreeTypes f c d) {root : UInt32} : ∀ (t : Syntax.Typ
       simp only [Written.check, List.append_eq_nil_iff] at k
       obtain ⟨_, e, _, s1, s2⟩ := s
       simp only [Says.path.injEq] at e
-      refine holds_map (holds_both (part_fit A r lp n args m s1 k.1.1 k.1.2) (parts_fit A ms ps s2)) fun ⟨v, vs⟩ ⟨⟨a, b⟩, e1, e2⟩ => ?_
-      simp only at a b e1 e2
+      refine holds_bind (part_fit A r lp n args m s1 k.1.1 k.1.2) fun v ⟨a, b⟩ => holds_map (parts_fit A ms ps s2) fun vs ⟨e1, e2⟩ => ?_
       subst e e1 e2
       refine ⟨by simp only [Written.ty, List.getLast?_nil, a], fun u h => ?_⟩
       simp only [Written.ty, List.getLast?_nil] at h
@@ -163,7 +162,7 @@ theorem writtens_fit (A : AgreeTypes f c d) {root : UInt32} : ∀ (ts : List Syn
 
 theorem part_fit (A : AgreeTypes f c d) {root first : UInt32} : ∀ (p : Syntax.TypeSegment) (l : At) (n : NameId) (args : List Written) (m : TypeName) {r : String},
     Same (partNode f.text p) (Part.node d.P.text root (.mk l n args m)) → d.isType r l (d.P.typeNamed (d.P.scopes d.cls) n) m = [] →
-    Written.checkAll d (d.P.scopes d.cls) args = [] → Holds (fun v => Alike v.ty (Part.ty (.mk l n args m)) (plain ·)) (Judge.part f c first p)
+    Written.checkAll d (d.P.scopes d.cls) args = [] → Holds (fun v => Alike v.ty (Part.ty (.mk l n args m)) (plain ·)) (Judge.part f c first (fun x => c.P.typeNamed (c.P.scopes c.cls) x) p)
   | .mk loc name args', l, n, args, m, r, s, k, ks => by
     rw [partNode] at s
     rw [same_made s] at s
