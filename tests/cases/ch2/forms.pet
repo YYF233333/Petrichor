@@ -47,7 +47,7 @@ class Below extends InitsWell:
 		super._init(1)  #! no_self at `super._init`
 
 
-#> 2.2.2a: `new` is taken
+#> 2.2.2a2: `new` is taken
 class News:
 	func new() -> void: pass  #! reserved at `new`
 

@@ -1,0 +1,119 @@
+# §3.1.1 item 2: a truth value is no number, wherever a number is asked for.
+
+signal counted(n: int)
+
+struct Tally:
+	var n: int
+	var share: float = 0.0
+
+enum Step { GO(by: float), STAY }
+
+class Meter:
+	var level: int = 0
+	var heat: float:
+		set(v):
+			heat = v
+
+	func _init(start: int) -> void:
+		level = start
+
+func half(x: float) -> float:
+	return x / 2
+
+func many(...xs: Array[int]) -> int:
+	return xs.size()
+
+
+#> 3.1.1.2e: not for a variable, a parameter, an item, a field, a property or a result, whoever declares them
+func refused(yes: bool, other: bool, flags: Array[bool], given: Result[bool, bool], m: Meter) -> int:
+	var n: int = yes  #! mismatch at `yes`
+	var x: float = not yes  #! mismatch at `not yes`
+	n = x > 1  #! mismatch at `x > 1`
+	x = other if yes else 2.5  #! mismatch at `other`
+	var maybe: int? = yes  #! mismatch at `yes`
+	half(yes)  #! mismatch at `yes`
+	many(1, yes)  #! mismatch at `yes`
+	counted.emit(yes)  #! mismatch at `yes`
+	Timer.new().start(yes)  #! mismatch at `yes`
+	print(Vector2(yes, 1))  #! overload at `(yes, 1)`
+	var items: Array[int] = [1, yes]  #! mismatch at `yes`
+	items[0] = yes  #! mismatch at `yes`
+	items.append(yes)  #! mismatch at `yes`
+	items.append_array(flags)  #! mismatch at `flags`
+	var shares: Dictionary[String, float] = {"a": yes}  #! mismatch at `yes`
+	shares["b"] = yes  #! mismatch at `yes`
+	print(Tally(n = yes))  #! mismatch at `yes`
+	print(Step.GO(by = yes))  #! mismatch at `yes`
+	m.level = yes  #! mismatch at `yes`
+	m.heat = yes  #! mismatch at `yes`
+	print(Meter.new(yes))  #! mismatch at `yes`
+	var result: Result[int, bool] = given  #! mismatch at `given`
+	var later: func() -> int = func(): return yes  #! mismatch at `yes`
+	print(maybe, result, later)
+	return yes  #! mismatch at `yes`
+
+func by_default(n: int = true) -> int:  #! mismatch at `true`
+	return n
+
+class Switch:
+	var on: bool = true:
+		set = take  #! signature at `take`
+
+	func take(v: float) -> void:
+		print(v)
+
+
+#> 3.1.1.2e 3.1.2a: in each of these places it can be written as one
+func written(yes: bool, other: bool, flags: Array[bool], given: Result[bool, bool], m: Meter) -> int:
+	var n: int = int(yes)
+	var x: float = float(not yes)
+	n = int(x > 1)
+	x = float(other) if yes else 2.5
+	var maybe: int? = int(yes)
+	half(float(yes))
+	many(1, int(yes))
+	counted.emit(int(yes))
+	Timer.new().start(float(yes))
+	print(Vector2(float(yes), 1))
+	var items: Array[int] = [1, int(yes)]
+	items[0] = int(yes)
+	items.append(int(yes))
+	items.append_array(flags.map(func(b): return int(b)))
+	var shares: Dictionary[String, float] = {"a": float(yes)}
+	shares["b"] = float(yes)
+	print(Tally(n = int(yes)))
+	print(Step.GO(by = float(yes)))
+	m.level = int(yes)
+	m.heat = float(yes)
+	print(Meter.new(int(yes)))
+	var result: Result[int, bool] = given.map(func(b): return int(b))
+	var later: func() -> int = func(): return int(yes)
+	print(maybe, result, later)
+	return int(yes)
+
+func by_default_too(n: int = int(true)) -> int:
+	return n
+
+class SwitchToo:
+	var on: bool = true:
+		set = take
+
+	func take(v: bool) -> void:
+		print(float(v))
+
+
+#> 3.2.3.3: nor has it a common type with a number, and one transform has none with a wider one
+func together(yes: bool, turned: Basis, placed: Transform3D) -> void:
+	print([yes, 1])  #! no_common_type at `[yes, 1]`
+	print(2.5 if yes else yes)  #! no_common_type at `2.5 if yes else yes`
+	print([turned, placed])  #! no_common_type at `[turned, placed]`
+	print([int(yes), 1], 2.5 if yes else float(yes), [Transform3D(turned, Vector3()), placed])
+
+
+#> 3.1.1.2e: what takes a truth value as it is still does
+func as_it_is(yes: bool) -> void:
+	var v: Variant = yes
+	var maybe: bool? = yes
+	var flags: Array[bool] = [yes, not yes]
+	var plain: Array = [yes, 1]
+	print(v, maybe, flags, plain, yes == true)

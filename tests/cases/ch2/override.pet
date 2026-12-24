@@ -263,7 +263,7 @@ class RestMixed extends Rest:
 	func some(...xs): pass  #! needs_type at `xs`
 
 
-#> 2.2.2a: each class has its own `_init` and `_static_init`, but a variable of the name is one like any other
+#> 2.2.2a2 2.2.2a4: each class has its own `_init` and `_static_init`, but a variable of the name is one like any other
 class HasField:
 	var _init: int = 0  #! inherited at `_init`
 	var _static_init: int = 0

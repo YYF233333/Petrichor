@@ -10,14 +10,16 @@ func texts(s: String, n: StringName) -> void:
 	var other: NodePath = n  #! mismatch at `n`
 
 
-#> 3.1.1.2d: nothing goes back by itself, and a truth value is still no number beside one
+#> 3.1.1.2d 3.1.1.2e: nothing goes back by itself, and a truth value and a number are never one another
 func no_way_back(n: int, x: float, t: Transform3D, p: Projection, b: bool) -> void:
 	var truth: bool = n  #! mismatch at `n`
 	truth = x  #! mismatch at `x`
 	var turned: Basis = t  #! mismatch at `t`
 	var flat: Transform2D = t  #! mismatch at `t`
 	var narrow: Transform3D = p  #! mismatch at `p`
-	var number: int = b
+	var number: int = b  #! mismatch at `b`
+	number = int(b)
+	truth = bool(n)
 	print(b == n)  #! no_operator at `b == n`
 
 
