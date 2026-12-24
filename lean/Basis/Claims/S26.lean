@@ -28,7 +28,7 @@ clause "2.6.1c" "0fa00dddc060"
 
 clause "2.6.1d" "939f7500df9f"
 | "**对象与场景引用**" : fact BelowBase DefaultBase
-| "接口、" : principle "A1.4" "interfaces are among what the community asked for"
+| "接口、" : given scope "接口"
 | "`PackedScene[T]`（" : given scope "带类型的 `PackedScene[T]`"  unlike SceneArgument
 | "`T` 为非可空" : worded "let `T` be nullable, for a scene that may be empty" "func f(s: PackedScene[Node?]) -> Node?:\n\treturn s.instantiate()"
 | "`Node` 或其派生类" : principle "A6.1" "what `instantiate()` makes is a `Node` (`SceneMakesNode`, `SceneNotOther`)"
@@ -51,10 +51,10 @@ clause "2.6.1f1" "85b397aedf5d"
 
 clause "2.6.1f2" "bafaaa585581"
 | "结果类型 `Result" : given scope "`Result[T, E]`"
-| "（构造器 `Ok(T)`" : unreasoned "that the error has a type of its own, and not one type for all of them. `func f() -> Result[int, String]`"
+| "（构造器 `Ok(T)`" : given scope "错误有自己的类型 `E`"
 
 clause "2.6.1f3" "13e370ca8935"
-| "任务终局 `Settled" : unreasoned "7.41 gives a task an end, and not a type for it. A `Result` with the reason as its error would do. `match await t.settled():`"
+| "任务终局 `Settled" : given scope "任务终局 `Settled[R]`"
 | "［当 `R = void`" : given spelling
 | "/ `Cancelled(CancelReason)`" : worded "a cancellation without its reason" "match await t.settled():\n\tFinished(var n): pass\n\tCancelled(var why): print(why)"
 
@@ -80,7 +80,7 @@ clause "2.6.1g3" "80290a52edd2"
 clause "2.6.1h" "a305b4ea607a"
 | "**可调用、信号与并发句柄**" : given scope "有签名的函数类型与信号类型"
 | "有签名的信号类型、" : given scope "有签名的函数类型与信号类型"
-| "多参信号等待产生的只读记录类型" : unreasoned "why a record and no struct or array. `var got := await pair` for `signal pair(a: int, b: String)`" unlike AwaitMany
+| "多参信号等待产生的只读记录类型" : given scope "多参信号等待产生的只读记录" unlike AwaitMany
 | "协程任务句柄" : given scope "任务 `Task[T]`"
 | "有签名的信号类型可从" : worded "a spelling `signal(int)` for the type" "func f(s: signal(int)) -> void: pass"
 | "裸 `Signal` 不提供" : principle "A6.1" "nothing says which signature it has"
@@ -213,7 +213,7 @@ clause "2.6.3.2e" "47f77ab143a0"
 | "（含其中的闭包）" : worded "in a closure, go by the class that it is written in" "class C:\n\tstatic func make() -> int: return 1\n\tfunc later() -> func() -> int:\n\t\treturn func(): return make()" unlike StaticInClosure
 | "其余的裸名" : fact StaticByClass
 | "但是裸名写在" : choice refuseBare unlike StaticByClass StaticInClosure
-| "`C` 是没有 `class_name`" : principle "E2.1" "without a name there is nothing that could be written"
+| "`C` 是没有 `class_name`" : worded "take the bare name for the method of `C` where `C` has no name that could be written" "# a.pet, which b.pet extends by its path to declare a `make` of its own\nstatic func make() -> int: return 1\nstatic func twice() -> int: return 2 * make()"
 | "静态变量的初值和" : follows bare_is from "A2.3"
 | "例如： ```gdscript class Base:" : choice refuseBare
 
@@ -234,7 +234,7 @@ clause "2.6.3.3b" "8604ff5d70f5"
 | "沿继承链向上" : fact SuperBySource SuperToStatic
 | "静态方法中只能" : fact SuperNoInstance
 | "（`super._init(...)`" : fact SuperInit SuperInitNone
-| "核验当前位置的" : principle "E3.3" "the rule of `pub` for every use of a member (§2.4)"
+| "核验当前位置的" : principle "A3.6" "the rule of `pub` for every use of a member (§2.4)"
 | "目标若为无函数体" : fact SuperHook SuperAbstract
 
 clause "2.6.3.3c" "cc1f631609f6"

@@ -53,8 +53,8 @@ inductive Reason where
   | choice (choices : Array Name)
   /-- A choice whose two candidates stand in words only: a person vouches that they differ. -/
   | worded (other program : String)
-  /-- What the language has by name: a type that the scope in docs/spec/README.md lists, or, for `none`, a mere spelling. Nobody vouches
-  for a consequence here. -/
+  /-- What the language has by name: something that the scope in docs/spec/README.md lists, or what it says there of the purpose, or, for
+  `none`, a mere spelling. Nobody vouches for a consequence here. -/
   | given (scope : Option String)
   /-- What a principle says at this place, in words only. -/
   | principle (number why : String)
@@ -411,6 +411,7 @@ def principleNumbers : CommandElabM (Array String) := do
 
 def holdNumber (n : TSyntax `str) : CommandElabM String := do
   unless (← principleNumbers).contains n.getString do throwErrorAt n "docs/principles.md has no {n.getString}"
+  unless n.getString.startsWith "A" do throwErrorAt n "{n.getString} is about how the project is built, and no reason for a rule of the language"
   return n.getString
 
 def names (ids : Array (TSyntax `ident)) (kind : String) (ok : ConstantInfo → CommandElabM Bool) : CommandElabM (Array Name) :=
@@ -441,7 +442,9 @@ def readReason : TSyntax `basis_reason → CommandElabM Reason
   | `(basis_reason| given spelling) => return .given none
   | `(basis_reason| given scope $w) => do
     let text ← textOf (← needed "scope")
-    let some scope := (text.splitOn "\n").find? (·.startsWith "在 GDScript 已有的类型之外") | throwError "docs/spec/README.md does not list the types of the scope"
+    -- The sentence and the list behind it, up to the next empty line.
+    let scope := "\n".intercalate (((text.splitOn "\n").dropWhile (!·.startsWith "在 GDScript 已有的类型之外")).takeWhile (!·.trimAscii.isEmpty))
+    if scope.isEmpty then throwError "docs/spec/README.md does not list the types of the scope"
     unless (scope.splitOn w.getString).length > 1 do throwErrorAt w "the scope in docs/spec/README.md does not list {w.getString}"
     return .given (some w.getString)
   | `(basis_reason| pending $w) => return .pending w.getString

@@ -10,7 +10,7 @@ namespace Basis
 open Godot
 
 clause "2.7" "b55977515f9a"
-| "一般类型参数（泛型）" : principle "A1.4" "generics are among what the community asked for"
+| "一般类型参数（泛型）" : given scope "泛型"
 | "（句法见 §1.4.1）" : given spelling
 
 clause "2.7.1.1" "9aa0505ed0fc"
@@ -59,20 +59,20 @@ clause "2.7.1.2d" "e60223adfce6"
 | "§4.4.2 对每一类值" : names
 
 clause "2.7.1.3" "3d3c1bb4de1c"
-| "**预置名的查找**" : principle "E3.3" "one rule finds every name"
+| "**预置名的查找**" : principle "A3.6" "one rule finds every name"
 
 clause "2.7.1.3a" "9edc3b2008a2"
-| "查到更近的同名声明" : principle "E3.3" "the nearest declaration counts, as for every name"
+| "查到更近的同名声明" : principle "A3.6" "the nearest declaration counts, as for every name"
 
 clause "2.7.1.3b" "74a79a054892"
 | "在被遮蔽的范围内" : worded "a way to write the outer name" "class Default:\n\tpass\nfunc keep[T: Default](x: T) -> T:\n\treturn x"
 
 clause "2.7.1.3c" "10c489eb3a2c"
-| "约束名遮蔽了预置名时" : principle "E2.1" "what is missing is reported as it is: the bound that was meant is hidden"
+| "约束名遮蔽了预置名时" : worded "the error alone, and nothing of the declaration that hides the name" "class Ord:\n\tpass\nfunc least[T: Ord](a: T, b: T) -> bool:\n\treturn a < b"
 clause "2.7.1.3c1" "3987a3682198"
-| "类型实参不满足这个约束" : principle "E2.1" "the first place where that shows"
+| "类型实参不满足这个约束" : principle "A3.6" "the hidden name is told wherever it makes an error, here where a type is put in"
 clause "2.7.1.3c2" "8f71792c6d4a"
-| "定义体需要该预置名" : principle "E2.1" "the second place where that shows"
+| "定义体需要该预置名" : principle "A3.6" "and here where the body needs what the hidden name says"
 
 clause "2.7.1.3d" "4499c03000c8"
 | "查到的是预置名本身时" : principle "A2.1" "nothing says what its values would be"
@@ -92,7 +92,7 @@ clause "2.7.2.1b" "e24377e77536"
 | "每个类型实参都须满足" : follows checked_once bounds_derived from "A6.1"
 
 clause "2.7.2.1c" "cc4678cc206b"
-| "类型实参表里的每一项" : principle "E3.3" "a type is written in one way everywhere"
+| "类型实参表里的每一项" : principle "A3.6" "a type is written in one way everywhere"
 
 clause "2.7.2.2" "45e1a6cb15db"
 | "**类型位置写全**" : principle "A6.1" "in a type there is nothing to infer from"
@@ -118,14 +118,14 @@ clause "2.7.2.5" "60f00943b7ac"
 | "`Script` 资源不带类型实参" : principle "A2.1" "the host has one script for all of them, and nothing says what `Stack[int]` alone would be"
 
 clause "2.7.2.6" "9936e3525596"
-| "**别名**" : principle "E3.3" "an alias of a type is one as for any other"
+| "**别名**" : principle "A3.6" "an alias of a type is one as for any other"
 
 clause "2.7.2.6a" "4f3256d9f82d"
-| "别名指向写全类型实参" : principle "E3.3" "the alias is the type"
+| "别名指向写全类型实参" : principle "A3.6" "the alias is the type"
 | "它后面不能再接" : principle "A2.1" "no parameter is left"
 
 clause "2.7.2.6b" "8443e544ae76"
-| "别名指向泛型声明本身" : principle "E3.3" "the alias is the declaration"
+| "别名指向泛型声明本身" : principle "A3.6" "the alias is the declaration"
 
 clause "2.7.2.6c" "2e04ee3c8e8a"
 | "别名可以用外围声明" : principle "A2.3" "the parameters are in scope there"
@@ -143,7 +143,7 @@ clause "2.7.3.1b" "4b48bc07c367"
 | "类或接口约束给出上界" : follows bound_steps_once from "A6.1"
 | "一个类型参数可以有多个上界" : follows bounds_derived from "A6.1"
 | "各上界之间不得按" : follows bases_derived from "A6.1" "A2.2"
-| "多个上界提供同名成员时" : principle "E3.3" "the rule for an interface with several parents (§2.1.3)"
+| "多个上界提供同名成员时" : principle "A3.6" "the rule for an interface with several parents (§2.1.3)"
 | "没有唯一项时" : principle "A6.1" "which member is meant is open"
 
 clause "2.7.3.1c" "4736e9700d10"
@@ -176,7 +176,7 @@ clause "2.7.3.3b" "b5a2bd737a68"
 
 clause "2.7.3.3c" "c1243c9e5655"
 | "**参数化类的每一组" : follows array_fixed from "A6.1"
-| "通过类型别名或子类继承" : principle "E3.3" "an alias is the type, and a class below uses the variable of the one above (`StaticVarShared`)"
+| "通过类型别名或子类继承" : principle "A3.6" "an alias is the type, and a class below uses the variable of the one above (`StaticVarShared`)"
 
 clause "2.7.3.3d" "394951a0604a"
 | "单纯书写或代入" : principle "A2.1" "a class starts at its first use (05 §5.2.1), and a type that is written uses nothing"

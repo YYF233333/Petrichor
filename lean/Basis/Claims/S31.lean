@@ -13,7 +13,7 @@ open Godot
 
 clause "3.1.1" "5ab5d5cd0295"
 | "隐式赋值转换（" : follows conv_meant from "A2.1" "A2.3" "A1.2" "A4.1"
-| "变量初始化、赋值" : principle "E3.3" "one rule for every place that has a type"
+| "变量初始化、赋值" : principle "A3.6" "one rule for every place that has a type"
 | "（**不搜索多步隐式转换链**" : follows no_chain from "A1.2"
 | "静态结果为 `void`" : fact NothingAlone
 | "如 `-> void` 调用" : principle "A3.2" "the type says that there is no value, and `null` would be one" unlike AwaitNothing
@@ -39,7 +39,7 @@ clause "3.1.1.2a" "96a0fc8da2ee"
 
 clause "3.1.1.2b" "01f2d7e2247b"
 | "无载荷枚举 `E → int`" : fact EnumToNumber
-| "或 `E → float`" : follows enum_goes from "E3.3"
+| "或 `E → float`" : follows enum_goes from "A3.6"
 | "反向从整数到枚举" : follows no_case from "A3.2" unlike NumberToEnum
 | "必须显式写 `E(n)`" : given spelling unlike EnumNotCalled
 
@@ -110,7 +110,7 @@ clause "3.1.1.5" "378599fe0d55"
 
 clause "3.1.2a" "4e78517bf491"
 | "`T(e)`：" : fact IntOf
-| "`x` 能赋给目标类型时" : follows written_is_assigned from "E3.3"  unlike PathToNumber
+| "`x` 能赋给目标类型时" : follows written_is_assigned from "A3.6"  unlike PathToNumber
 | "`int(f)` 对浮点" : fact IntOf
 | "交付前核验结果有限" : principle "A7.2" "the engine casts it in C++, where this is undefined" unlike IntOfNone
 | "`E(n)` 核验封闭枚举" : principle "A3.2" "a value of `E` is one of its cases"
@@ -135,7 +135,7 @@ clause "3.1.2d" "5d4a26695b45"
 
 clause "3.1.2e" "9e159dd82869"
 | "**数据编码**" : principle "A5.2" "what has no form at the host does not cross by itself, so it is written" unlike VariantNotCalled
-| "编码不换容器种类" : principle "E3.3" "it is the value that the assignment would put there (`PackedInVariant`)"
+| "编码不换容器种类" : principle "A3.6" "it is the value that the assignment would put there (`PackedInVariant`)"
 
 clause "3.1.2f" "84b6dd825c34"
 | "`Array(e)` 属于" : worded "go by what is in it when the program runs, for every `e`" "func f(xs: Array[int?]) -> Array:\n\treturn Array(xs)"
@@ -149,7 +149,7 @@ clause "3.1.3" "32bcb1df9393"
 | "或带有类或接口上界" : follows below_derived from "A6.1"
 | "后者按本次代入的类型" : principle "A6.1" "the type put in is known where the call is"
 | "（`is not` 为" : fact IsNot
-| "`is_instance_of(v, T)` 当" : principle "E3.3" "one question, whichever way it is written" unlike InstanceOfName InstanceOfNever
+| "`is_instance_of(v, T)` 当" : principle "A3.6" "one question, whichever way it is written" unlike InstanceOfName InstanceOfNever
 | "当第二参数为运行期" : fact IsInstanceOf InstanceOfScript unlike InstanceOfScriptFreed
 | "其中 `TYPE_*`" : fact KindOfFreed EmptyObjectKind
 | "检测宿主对象当前" : fact KindOfFreed

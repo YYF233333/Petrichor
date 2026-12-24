@@ -41,10 +41,10 @@ clause "3.5.1e" "e98a18e0375c"
 | "**相等、大小与包含**" : names
 
 clause "3.5.1e1" "2f6942deb974"
-| "**一侧是容器字面量的比较**" : principle "A2.3" "the other side says what is written here" unlike ComparedLiteral
+| "**一侧是容器字面量的比较**" : principle "A2.4" "the other side says what is written here" unlike ComparedLiteral
 | "比较本身再按以下" : names
 | "两侧都是这类字面量时" : principle "A6.1" "neither side says anything of the other" unlike ComparedLiteral
-| "xs == [1.5]" : principle "E3.3" "an item goes to its place as an assignment does"  unlike ComparedLiteral
+| "xs == [1.5]" : principle "A3.6" "an item goes to its place as an assignment does"  unlike ComparedLiteral
 
 clause "3.5.1e2" "e5de44c9eb05"
 | "`==`、`!=` 返回 `bool`" : names

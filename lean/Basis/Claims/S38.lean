@@ -20,15 +20,15 @@ clause "3.8.1a" "6fc0adf445c3"
 clause "3.8.1b" "750c38f28bd7"
 | "**严禁隐式拆包 `Option`**" : principle "A3.2" "a layer more or less is another value, and nobody has written one"
 | "唯有显式写 `Some(var x)`" : principle "A3.2" "one `Some` is one layer"
-| "内建与参数化构造模式" : principle "A2.3" "the value says which type it is"
+| "内建与参数化构造模式" : principle "A2.4" "the value says which type it is"
 | "写出的类型实参须" : follows array_fixed from "A6.1"
-| "值模式表达式须满足" : principle "E3.3" "a value pattern asks what `==` asks" unlike MatchFloatByInt MatchOther
+| "值模式表达式须满足" : principle "A3.6" "a value pattern asks what `==` asks" unlike MatchFloatByInt MatchOther
 | "当前匹配位置或模式的类型是 `Variant` 时" : fact MatchKinds MatchVariantPattern
-| "用圆括号写成值模式的" : principle "A2.3" "the place says what is written there" unlike MatchBrackets
+| "用圆括号写成值模式的" : principle "A2.4" "the place says what is written there" unlike MatchBrackets
 
 clause "3.8.1c" "8d5c585251d1"
 | "结构体与带载荷枚举模式" : given spelling
-| "子模式须写明字段名" : principle "E3.3" "as where the value is made"
+| "子模式须写明字段名" : principle "A3.6" "as where the value is made"
 | "同一构造模式中每个字段" : principle "A6.1" "which of the two is meant is open"
 | "有字段没写时末尾必须有" : worded "leave out fields without a word" "struct Hit:\n\tvar damage: int\n\tvar part: String\nfunc f(h: Hit) -> int:\n\tmatch h:\n\t\tHit(var damage): return damage"
 

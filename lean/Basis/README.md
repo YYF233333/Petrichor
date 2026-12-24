@@ -1,6 +1,6 @@
 # What the rules rest on
 
-Every clause of the spec that this library covers is cut into claims, and every claim has a reason: Godot does it so, it follows, it is a choice, or nobody has found one. `lake build` holds the reasons to the text. Principles are in [docs/principles.md](../../docs/principles.md) and are cited by their number.
+Every clause of the spec that this library covers is cut into claims, and every claim has a reason: Godot does it so, it follows, it is a choice, or nobody has found one. `lake build` holds the reasons to the text. Principles are in [docs/principles.md](../../docs/principles.md) and are cited by their number. Only those of its first part (`A…`) are reasons for a rule of the language.
 
 | File | Has |
 |---|---|
@@ -71,7 +71,7 @@ A claim is named by the words that it starts with and goes to the start of the n
 | `follows T… from "n"…` | the theorems `T` show it, from the principles `n` |
 | `choice C…` | a `Choice` |
 | `assumed P…` | supposed for all inputs |
-| `given scope "结构体"` | a type that the scope in `docs/spec/README.md` lists, in the words that stand there |
+| `given scope "结构体"` | what the scope in `docs/spec/README.md` lists, or says of its purpose, in the words that stand there |
 | `given spelling` | a mere spelling: with another name everywhere, no program is taken or refused otherwise or does anything else |
 | `principle "n" "why"` | what principle `n` says here, in words |
 | `worded "the other rule" "program"` | a choice whose other candidate stands in words |
@@ -121,7 +121,7 @@ The type of the rule is a part of the base too, and nobody proves it. A function
 - an axiom, wherever it stands in this library or in `lean/Types`, and a theorem named by a claim that rests on `sorry` or `native_decide`;
 - a question without an answer, or with another one, and a premise that is not in the model or stands for no rule in `Behaviors.lean`;
 - a clause without reasons, with reasons for another text, or that the spec does not have;
-- a claim that names something of another kind, a principle that is not there, or a type that the scope does not list;
+- a claim that names something of another kind, a principle that is not there or is one of the second part, or words that the scope does not have;
 - a theorem or a choice that assumes something of the engine which nobody asked, also inside a definition or a field;
 - a theorem without an example, an example that assumes what it should show, and a choice whose rules give the same;
 - a choice that names no rule, one that bears on a rule whose `Determined` theorem does not list it, and one that is listed there and does not say so;

@@ -11,7 +11,7 @@ open Godot
 
 clause "3.2.1" "885e8b46764a"
 | "有目标向下传播" : names
-| "这样的写法出现在" : principle "A2.3" "the place has one type, so what is written there has one meaning"
+| "这样的写法出现在" : principle "A2.4" "the place has one type, so what is written there has one meaning"
 | "下列目标来源都是" : names
 | "`e as T` 中的 `e`" : principle "A6.1" "the operation does not say which type stands there" unlike CastLiteral
 | "所以 `[] as Array[int]`" : principle "A6.1" "nothing says what the items are, and nothing is guessed" unlike CastLiteral InferredEmpty
@@ -22,23 +22,23 @@ clause "3.2.1a" "22c05eff42ce"
 | "这些位置也给已能" : names
 
 clause "3.2.1b" "13a3848e214e"
-| "比较中容器字面量的一侧" : principle "A2.3" "the other side says what is written here" unlike ComparedLiteral
+| "比较中容器字面量的一侧" : principle "A2.4" "the other side says what is written here" unlike ComparedLiteral
 | "`match` 值模式中" : names
 
 clause "3.2.1c" "7b1ad259c17e"
-| "序列 `+` 的一侧" : principle "A2.3" "the other side says what is written here" unlike AddedLiteral
+| "序列 `+` 的一侧" : principle "A2.4" "the other side says what is written here" unlike AddedLiteral
 
 clause "3.2.1d" "6dc5106560b1"
 | "复合赋值 `p op= rhs`" : fact AddedInPlace
 
 clause "3.2.1e" "7d7752cee31d"
-| "逐项使用时单项操作" : principle "A2.3" "each item stands in the place that its operation gives it (§3.2.4)" unlike LoopNested CallVNested
-| "例如 `fn.callv([a, b])`" : principle "A2.3" "each item is an argument"
+| "逐项使用时单项操作" : principle "A2.4" "each item stands in the place that its operation gives it (§3.2.4)" unlike LoopNested CallVNested
+| "例如 `fn.callv([a, b])`" : principle "A2.4" "each item is an argument"
 | "`for x: T in [...]` 的各项" : names
 
 clause "3.2.1f" "6d24287643f4"
 | "**条件表达式**：条件按" : names
-| "两臂各接完整目标" : principle "A2.3" "each arm stands in the place itself" unlike ArmsWithout
+| "两臂各接完整目标" : principle "A2.4" "each arm stands in the place itself" unlike ArmsWithout
 | "即使目标可空" : principle "A3.2" "the layers of an arm are its own"
 
 clause "3.2.1g" "bc56e2c2e8bf"
@@ -51,20 +51,20 @@ clause "3.2.1g1" "e4e34ef8cd49"
 clause "3.2.1g2" "2a247849caf3"
 | "`Some(e)` 给 `U?` 时" : principle "A3.2" "one `Some` is one layer"
 | "目标非可空时" : names
-| "`Some(a if c else b)` 等同" : principle "A2.3" "whichever arm runs is what stands inside"
+| "`Some(a if c else b)` 等同" : principle "A2.4" "whichever arm runs is what stands inside"
 
 clause "3.2.1g3" "9a981614efeb"
-| "`Ok(e)` / `Err(e)` 剥去" : principle "A2.3" "only a `Result` can be meant"
+| "`Ok(e)` / `Err(e)` 剥去" : principle "A2.4" "only a `Result` can be meant"
 | "建好所选分支" : follows wrap_unique from "A6.1" "A4.1"
 
 clause "3.2.1h" "30ebca3d81ce"
-| "**需要内层形状的新建构造**" : principle "A2.3" "only one layer has the form of what is written"
+| "**需要内层形状的新建构造**" : principle "A2.4" "only one layer has the form of what is written"
 | "建成后从外面补回" : follows wrap_unique from "A6.1" "A4.1"
 
 clause "3.2.1h1" "143a07e9e343"
 | "数组与字典字面量分别按目标的元素类型" : fact ItemsToPlace ItemsRefused DictItemsRefused
-| "各项。" : principle "E3.3" "an item goes to its place as an assignment does (§3.1.1)" unlike ItemsRounded ItemsLooked ItemsLookedOther ItemsFreed
-| "`Packed*Array` 目标给出" : principle "E3.3" "the same" unlike PackedItems
+| "各项。" : principle "A3.6" "an item goes to its place as an assignment does (§3.1.1)" unlike ItemsRounded ItemsLooked ItemsLookedOther ItemsFreed
+| "`Packed*Array` 目标给出" : principle "A3.6" "the same" unlike PackedItems
 | "裸容器或 `Variant` 目标" : fact ItemsWithin NameKeyBare NameKeyVariant
 | "Lua 风格的键（§1.4.2）" : fact NameKeyText NameKeyName NameKeyArgument unlike NameKeyPath
 | "只有按 `Variant` 检查时" : fact NameKeyBare NameKeyVariant NameKeyOfVariants TextKeyByName
@@ -75,9 +75,9 @@ clause "3.2.1h1" "143a07e9e343"
 
 clause "3.2.1h2" "1de4b98f39bd"
 | "lambda、`bind` 与未定的类型实参" : names
-| "新建 lambda 需要签名时" : principle "A2.3" "only one layer has the form of a function"
-| "省略形参类型时" : principle "A2.3" "the place says what comes in"
-| "有签名函数目标 `G` 给未标" : principle "A2.3" "the place says what has to come out"
+| "新建 lambda 需要签名时" : principle "A2.4" "only one layer has the form of a function"
+| "省略形参类型时" : principle "A2.4" "the place says what comes in"
+| "有签名函数目标 `G` 给未标" : principle "A2.4" "the place says what has to come out"
 | "有显式结果时先按标注" : follows signature_iff from "A6.1"
 | "`s.connect` 的同步回调只取" : principle "A3.1" "what a listener takes is one thing, and what it gives another: nobody looks at that"
 | "裸 `Callable` 或 `Variant`" : principle "A6.1" "it does not say what comes in"
@@ -109,7 +109,7 @@ clause "3.2.2c" "53bb6baf9e9d"
 clause "3.2.2d" "bfc9a0d2f8ac"
 | "具名方法省略 `-> R` 时" : fact InheritedResult
 | "确定没有唯一结果类型时才取" : worded "infer it from what is returned, as a closure does" "func one():\n\treturn 1" unlike UntoldResult MixedReturns
-| "内联访问器由属性给出" : principle "A2.3" "the property says it"
+| "内联访问器由属性给出" : principle "A2.4" "the property says it"
 
 clause "3.2.2e" "4aded9b69c46"
 | "lambda 无结果目标且" : principle "A2.3" "all that can come out stands there"
@@ -127,9 +127,9 @@ clause "3.2.2g" "60794044c063"
 
 clause "3.2.3" "e2718d6c25a6"
 | "无目标共同类型推断" : worded "leave the items of a literal without a type, as GDScript does" "func f() -> void:\n\tvar xs := [1, 2]\n\txs.append(\"a\")" unlike InferredBare InferredMixed  MixedIgnored
-| "（**即使条件为编译期布尔常量" : principle "E3.3" "the type goes by what is written, and not by which arm runs"
+| "（**即使条件为编译期布尔常量" : principle "A3.6" "the type goes by what is written, and not by which arm runs"
 | "**一次性收集同组全部来源**" : principle "A6.1" "sources that rest on each other are solved together"
-| "按以下 6 步确定唯一" : follows common_one from "E2.3"
+| "按以下 6 步确定唯一" : follows common_one from "A6.1"
 | "最后将该完整目标" : follows common_fits from "A6.1"
 
 clause "3.2.3.1" "cd13d8eca753"
@@ -174,7 +174,7 @@ clause "3.2.3.6" "d67ebc3a9200"
 clause "3.2.4" "7e9eb2723416"
 | "逐项使用的序列操作数" : principle "A2.3" "each item has an operation of its own, so nothing asks for a type of all"
 | "字典的 `in` 与 `has`" : names
-| "判等前 `x` 不转换成元素类型" : principle "E3.3" "`x in s` asks for each item what `==` asks" unlike HasByValue ItemsCut ItemsText ItemsNan
+| "判等前 `x` 不转换成元素类型" : principle "A3.6" "`x in s` asks for each item what `==` asks" unlike HasByValue ItemsCut ItemsText ItemsNan
 | "有一处例外，与 GDScript 相同" : fact ItemsByKind unlike ItemsByLabel
 | "容器的项写明为数时没有" : fact ItemsByType
 | "enum E { A, B }" : names
@@ -182,7 +182,7 @@ clause "3.2.4" "7e9eb2723416"
 | "e in ints" : names
 | "\"%s\" % [null]" : principle "A6.1" "nothing says of which type the empty value is" unlike ItemsOfNothing
 | "for x: Variant in" : names
-| "for row: Array[float]" : principle "A2.3" "`x` says what each item is" unlike LoopNested
+| "for row: Array[float]" : principle "A2.4" "`x` says what each item is" unlike LoopNested
 
 clause "3.2.4a" "73096cdee279"
 | "| `x in s`、" : names
@@ -201,13 +201,13 @@ clause "3.2.4g" "378f46840a89"
 | "**前两行中已定型的 `s`**" : principle "A2.3" "the type of the container says what each item is"
 
 clause "3.2.4h" "f459a6ced6cc"
-| "**`s` 直接写成数组字面量**" : principle "A2.3" "each item stands in its own operation"
-| "运行时先按书写顺序" : principle "E3.3" "a literal evaluates its items first, wherever it stands"
+| "**`s` 直接写成数组字面量**" : principle "A2.4" "each item stands in its own operation"
+| "运行时先按书写顺序" : principle "A3.6" "a literal evaluates its items first, wherever it stands"
 
 clause "3.2.4i" "a05363845271"
 | "**`for x: T` 的各项**" : fact LoopItems LoopView unlike LoopNested
-| "先赋值转换" : principle "E3.3" "an item goes to its place as an assignment does" unlike LoopItems
-| "例如 `for row: Array[float]" : principle "A2.3" "`x` says what each item is" unlike LoopNested
+| "先赋值转换" : principle "A3.6" "an item goes to its place as an assignment does" unlike LoopItems
+| "例如 `for row: Array[float]" : principle "A2.4" "`x` says what each item is" unlike LoopNested
 
 clause "3.2.4j" "3d05211cbb77"
 | "**例外：不写 `: T`" : worded "give `x` in each round the type of that item, as GDScript does" "func f() -> void:\n\tfor x in [1, \"a\"]:\n\t\tprint(x)" unlike LoopItemsPlain

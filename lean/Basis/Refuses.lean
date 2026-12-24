@@ -157,6 +157,10 @@ theorem not_twice (P : (Nat → Nat) → Prop) (rule : Nat → Nat) :
   clause "0.0.0" "-" | "a definition" : follows policy
 #refused "has no 99.9" in
   clause "0.0.0" "-" | "a number" : principle "99.9" "there is none"
+#refused "no reason for a rule of the language" in
+  clause "0.0.0" "-" | "a principle of the second part" : principle "E3.3" "it says how the project is built"
+#refused "no reason for a rule of the language" in
+  clause "0.0.0" "-" | "and behind a theorem" : follows valid from "A6.1" "E2.1"
 #refused "is no choice" in
   clause "0.0.0" "-" | "a rule" : choice policy
 

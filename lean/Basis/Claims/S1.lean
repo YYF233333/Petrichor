@@ -344,7 +344,7 @@ clause "1.4.2f2" "efca3d316d78"
 | "`.try_from(...)`" : worded "a function that takes the type in brackets, so that no type stands where a value does" "try_from[int?](v)"
 
 clause "1.4.2f3" "850f850c3a02"
-| "句法解析阶段" : principle "E2.1" "what a name is, name resolution says, so the syntax must not say it as well"
+| "句法解析阶段" : principle "A3.1" "how the words are grouped and what a name stands for vary apart: a declaration in another file can change, and this text has not"
 | "只能由类型句法" : given scope "有签名的函数类型" unlike TypeFunction
 | "括号函数类型不是值" : worded "the type of a function is a value of its own" "var x = (func())"
 
@@ -368,7 +368,7 @@ clause "1.4.2f5d" "9c8b1931fa72"
 | "根名命中普通值" : principle "A6.1" "decided by the name alone, which is known first"
 
 clause "1.4.2f5e" "155b7d88580f"
-| "名字身份一经" : principle "E2.3" "a name that is read once is taken in once"
+| "名字身份一经" : principle "A3.1" "what a name stands for and whether its use fits are two facts, so a use that does not fit says nothing of the name"
 
 clause "1.5" "3a75b61a23cf"
 | "运算符优先级" : fact InOperand InOperandStops PrefixPrefix AwaitOther
