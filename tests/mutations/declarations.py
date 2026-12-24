@@ -123,7 +123,8 @@ class Lean:
     @functools.cached_property
     def uses(self):
         """What each declaration names, as Lean has it. The tree has to be built."""
-        modules = map(module, self.asked("own"))
+        # Two programs cannot be imported together, as both declare `main`. Neither has a rule or a check.
+        modules = [module(p) for p in self.asked("own") if not p.endswith("Main.lean")]
         said = subprocess.run(["lake", "env", "lean", "--run", HERE / "uses.lean", *modules], cwd=self.root, capture_output=True, encoding="utf-8")
         if said.returncode:
             sys.exit(said.stderr)
