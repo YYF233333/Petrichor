@@ -157,12 +157,12 @@ def nodeAt (c : Cx) (at_ : Place) (of : View) (from_ : Option String) (path : Op
     | none => fromOther of path
 
 /-- `$Path` and `%Unique`, which are `self.get_node(...)`. -/
-def written (c : Cx) (n : UInt32) (path : Option String) : Judge St ((t : View) × Form [nodeTy] t.ty) := do
+def written (c : Cx) (n : UInt32) (path : Option String) : Judge St View := do
   let some p := path | .stop (.syntax n)
   if !c.site.self then .refuse .noSelf (c.at_ n)
   if !(← below c.Δ c.view.ty nodeTy) then .refuse (.mismatch c.view.ty nodeTy) (c.at_ n)
   let t ← nodeAt c (c.at_ n) c.view (some "") (some p) false (← look (.goal n))
-  return ⟨t.unnamed, Builtin.nodeAt _ p⟩
+  return t.unnamed
 
 /-! ## Resources (§6.6.3 point 2) -/
 
@@ -269,48 +269,12 @@ def tried (k x : NameId) (f : HostFunc) : Judge St (Option Builtin.Entry) := do
 
 /-! ## Properties -/
 
-/-- How the property `x` of the class `k` is read: from an object of which type, what it gives,
-and the code. -/
-structure Property where
-  on   : Ty
-  type : View
-  form : Form [on] type.ty
-
-/-- `of`: the type of the object. The property has its own type, which can promise more than the
-result of the method that reads it (§6.2 point 2). -/
-def property (k x : NameId) (t : View) (get : Option NameId) (index : Option Int32) (of : View) : Judge St Property := do
-  let name ← .fact (.text x)
-  if k = Front.Word.Node && name == "owner" then
+/-- An owner promise can narrow the type of `node.owner` (§6.6.2). -/
+def property (k x : NameId) (t of : View) : Judge St View := do
+  if k = Front.Word.Node && (← .fact (.text x)) == "owner" then
     match ← relative .owner of with
-    | none => return ⟨_, .option (.cls (.engine Front.Word.Node) []), (Builtin.owner none).2⟩
-    | some t => return ⟨_, t.unnamed, (Builtin.owner (some _)).2⟩
-  let byName : Property := ⟨_, t, Builtin.Host.readByName (.cls (.engine k) []) name t.ty⟩
-  let some get := get | return byName
-  match ← .fact (.hostMember (.cls (.engine k)) get) with
-  | some (o, .method f) =>
-    let above := match o with | some (.engine o) => o | _ => k
-    return ((Builtin.Host.accessor above get { f with result := t } index []).map (⟨_, t, ·⟩)).getD byName
-  | _ => return byName
-
-/-- How a property of the engine is written, on an object of the type `on` with a value of the
-type `type`. -/
-structure Setter where
-  on   : Ty
-  type : View
-  form : Form [on, type.ty] .void
-
-/-- `obj.x = v`, where `x` takes a `t` through the method `set`. The caller has seen to it that the
-property can be written, for which `HostMember.prop` has no type otherwise. -/
-def setter (k x : NameId) (t : View) (set : Option NameId) (index : Option Int32) : Judge St Setter := do
-  let byName : Setter := ⟨_, t, Builtin.Host.writeByName (.cls (.engine k) []) (← .fact (.text x)) t.ty⟩
-  let some set := set | return byName
-  match ← .fact (.hostMember (.cls (.engine k)) set) with
-  | some (o, .method f) =>
-    let above := match o with | some (.engine o) => o | _ => k
-    -- What a setter gives back, nobody reads.
-    match Builtin.Host.accessor above set f index [t.ty] with
-    | some form => return ⟨_, t, .seq form .unit⟩
-    | none => return byName
-  | _ => return byName
+    | none => return .option (.cls (.engine Front.Word.Node) [])
+    | some t => return t.unnamed
+  return t
 
 end Check.Engine

@@ -66,9 +66,9 @@ def peel : Ty → Nat × Ty
 and what is inside is equal. -/
 def under {u v : Ty} (f : Form [u, v] bool) : (n : Nat) → Form [layers n u, layers n v] bool
   | 0 => f
-  | n + 1 => .case (.arg 0) (fun _ => .option)
-      (.cons (.case (.arg 1) (fun _ => .option) (.cons (.bool true) (.cons (.bool false) .nil)))
-        (.cons (.case (.arg 1) (fun _ => .option) (.cons (.bool false)
+  | n + 1 => .case (.arg 0) .option
+      (.cons (.case (.arg 1) .option (.cons (.bool true) (.cons (.bool false) .nil)))
+        (.cons (.case (.arg 1) .option (.cons (.bool false)
           (.cons (.on (.cons (.arg 2) (.cons (.arg 3) .nil)) (under f n)) .nil))) .nil))
 
 /-- Asks for `t` to have the ability `cap`. Without it there is no such operator, which `why` says; of a type
@@ -227,14 +227,14 @@ where
 any other as the text that `str` makes of it (§6.4.2). -/
 def formatted {Γ : List Ty} (s : Side) (x : Form Γ s.type) : Form Γ .variant :=
   if h : s.type = .variant then h ▸ x
-  else if s.plain then of1 (Library.variant_of · s.number) (s.asNumber x)
+  else if s.plain then of1 (Library.variant_of s.number) (s.asNumber x)
   else match s.type, x with
     | .builtin .bareArray, x => shown x
     | .builtin .bareDict, x => shown x
-    | .builtin b, x => of1 (Library.variant_of · (.builtin b)) x
+    | .builtin b, x => of1 (Library.variant_of (.builtin b)) x
     | _, x => shown x
 where
-  shown {t : Ty} (x : Form Γ t) : Form Γ .variant := of1 (Library.variant_of · string) (of1 (Library.value_text · t) x)
+  shown {t : Ty} (x : Form Γ t) : Form Γ .variant := of1 (Library.variant_of string) (of1 (Library.value_text t) x)
 
 /-- `text % [a, b, ...]`, where the text is the first operand, and `ts` are the others. -/
 def format (l : Builtin) (ts : List Side) : Option Candidate := do
@@ -245,9 +245,9 @@ def format (l : Builtin) (ts : List Side) : Option Candidate := do
     | _, [] => some (of2 Library.text_format text (.arg Γ.length last))
     | i, t :: ts =>
       if h : (Γ ++ [(.array .variant : Ty)])[i]? = some t.type then
-        (push (i + 1) ts).map (.seq (of2 (Library.array_push · .variant) (.arg Γ.length last) (formatted t (.arg i h))))
+        (push (i + 1) ts).map (.seq (of2 (Library.array_push .variant) (.arg Γ.length last) (formatted t (.arg i h))))
       else none
-  return { wants := Γ, gives := _, form := .keep (.row (Library.array_new · .variant) .nil) (← push 1 ts) }
+  return { wants := Γ, gives := _, form := .keep (.row (Library.array_new .variant) .nil) (← push 1 ts) }
 
 /-- `text % x` for one value `x`, or an array of them. -/
 def formatOne (l : Builtin) (r : Side) : Judge St (Option Candidate) :=
@@ -259,7 +259,7 @@ def formatOne (l : Builtin) (r : Side) : Judge St (Option Candidate) :=
   | .array (.builtin b) =>
     return (Builtin.asText (Γ := [.builtin l, .array (.builtin b)] ++ [.builtin .bareArray]) l (.arg 0)).map fun t =>
       { wants := [.builtin l, .array (.builtin b)], gives := _
-        form := .keep (of1 (Library.value_encode_array · (.array (.builtin b))) (.arg 1)) (of2 Library.text_format t (of1 Builtin.asArray (.arg 2))) }
+        form := .keep (of1 (Library.value_encode_array (.array (.builtin b))) (.arg 1)) (of2 Library.text_format t (of1 Builtin.asArray (.arg 2))) }
   | .array _ => Check.unwritten "calls" at_
   | _ => return format l [r]
 
@@ -394,9 +394,6 @@ structure Ready (ss : List Shape) (t : View) where
   how   : Builds ss op.wants
   gives : op.gives = t.ty
 
-def Ready.run {ss : List Shape} {t : View} (c : Cx) (n : UInt32) (r : Ready ss t) (ps : PartsAll ss) : W (Val t.ty) := do
-  return r.gives ▸ (← r.op.form.run c.N (c.loc n) (← r.how.run c.N c.loc ps))
-
 /-- `k` with the operands that it wants. The type it gives has no names of signals. -/
 def ready (c : Cx) (n : UInt32) (ss : List Shape) (k : Candidate) (view : Option View := none) : Judge St ((t : View) × Ready ss t) := do
   let some how ← Choice.buildAll c.where_ ss k.wants | .stop (.syntax n)
@@ -408,14 +405,6 @@ behind it. -/
 inductive Use : List Shape → View → Type where
   | whole {ss : List Shape} {t : View} (r : Ready ss t) : Use ss t
   | items {x : Shape} {m : UInt32} {es more : List Shape} {t : View} (r : Ready (x :: es ++ more) t) : Use (x :: .array m es :: more) t
-
-def _root_.Check.PartsAll.append : {ss ts : List Shape} → PartsAll ss → PartsAll ts → PartsAll (ss ++ ts)
-  | _, _, .nil, qs => qs
-  | _, _, .cons p ps, qs => .cons p (ps.append qs)
-
-def Use.run (c : Cx) (n : UInt32) : {ss : List Shape} → {t : View} → Use ss t → PartsAll ss → W (Val t.ty)
-  | _, _, .whole r, ps => r.run c n ps
-  | _, _, .items r, .cons p (.cons (.array ps) qs) => r.run c n ((PartsAll.cons p ps).append qs)
 
 /-- The types of `es`, each worked out by itself. -/
 def eachOwn (c : Cx) : List Shape → Judge St (List Ty)
@@ -519,7 +508,7 @@ where
 /-- The `i`-th operator of the node `n`, on the values of `l` and `r`. Its result is that of `n`
 so far. -/
 def binary (c : Cx) (n l r : UInt32) (op : BinaryOp) (i : Nat) : Step :=
-  Step.parts n [l, r] (α := Use) (binaryOf c n l r op i) fun _ _ a ps => a.run c n ps
+  Step.parts n [l, r] (α := Use) (binaryOf c n l r op i)
 
 /-- What the call `n` of the method `s` is on an array that is written there, whose items are operands. The
 shapes are those of what is looked for, of the array, and of where to begin. -/
@@ -532,7 +521,7 @@ def searchOf (c : Cx) (n : UInt32) (s : Search) : (ss : List Shape) → Judge St
 
 /-- `[...].find(x)` and its kin at `n`: what the nodes `x`, `array` and `from_` give. -/
 def searches (c : Cx) (n array x : UInt32) (from_ : List UInt32) (s : Search) : Step :=
-  Step.parts n (x :: array :: from_) (α := Use) (searchOf c n s) fun _ _ a ps => a.run c n ps
+  Step.parts n (x :: array :: from_) (α := Use) (searchOf c n s)
 
 /-- What `op` is on an operand of this shape, which is that of `e`. -/
 def unaryOf (c : Cx) (n e : UInt32) (op : UnaryOp) (ss : List Shape) : Judge St ((t : View) × Ready ss t) := do
@@ -551,7 +540,7 @@ def unaryOf (c : Cx) (n e : UInt32) (op : UnaryOp) (ss : List Shape) : Judge St 
 
 /-- `op e`. -/
 def unary (c : Cx) (n e : UInt32) (op : UnaryOp) : Step :=
-  Step.parts n [e] (α := Ready) (unaryOf c n e op) fun _ _ a ps => a.run c n ps
+  Step.parts n [e] (α := Ready) (unaryOf c n e op)
 
 /-- What `base[index]` reads. -/
 def subscriptOf (c : Cx) (n base : UInt32) (ss : List Shape) : Judge St ((t : View) × Ready ss t) := do
@@ -562,7 +551,7 @@ def subscriptOf (c : Cx) (n base : UInt32) (ss : List Shape) : Judge St ((t : Vi
         | none => match t with
           | .builtin b => do
             let some r := (← .fact (.builtin b)).index | pure (none, none)
-            pure ((Builtin.Host.item b r.ty).map fun (f, _) => { wants := _, gives := _, form := f }, none)
+            pure ((Builtin.Host.item b r.ty).map fun f => { wants := _, gives := _, form := f }, none)
           | _ => pure (none, none)
       match k with
       | some k => ready c n ss k view
@@ -570,6 +559,6 @@ def subscriptOf (c : Cx) (n base : UInt32) (ss : List Shape) : Judge St ((t : Vi
 
 /-- `base[index]`, read. -/
 def subscript (c : Cx) (n base index : UInt32) : Step :=
-  Step.parts n [base, index] (α := Ready) (subscriptOf c n base) fun _ _ a ps => a.run c n ps
+  Step.parts n [base, index] (α := Ready) (subscriptOf c n base)
 
 end Check.Operator

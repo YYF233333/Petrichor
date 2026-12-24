@@ -10,7 +10,7 @@ declaration speak of the same thing.
 An item is worked out from the trees of its own part (`Item.Source`), so an
 edit elsewhere in the file leaves the call and its result as they were.
 The file check takes the headers in `FileInput`. Transcripts for `front-check`
-and `front-real` include the bodies in the same input.
+include the bodies in the same input.
 
 A call can get several trees of one piece (`Out.Piece`). The ids and tokens in
 all of them count from the same node: the declaration's own for its head, the

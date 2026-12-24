@@ -1,24 +1,9 @@
 import Front.Syntax
 
-/-
-What code mentions, in the order of the source.
-
-A lambda captures what stands outside it in the order in which it is mentioned first, whether that
-is ever reached or not (docs/spec 03 §3.3 point 5), and lets it go the other way round (04 §4.3.1
-point 4). So a program can see the order. What a name means, the check of the body tells.
--/
+/- Names used as expressions in a lambda, including its defaults and nested bodies.
+The checker looks for references to the lambda's own name. -/
 
 namespace Syntax
-
-inductive Mention where
-  /-- The name `x` at the node `n`, with nothing before it. -/
-  | name (n : UInt32) (x : Types.NameId)
-  /-- The member after a dot. -/
-  | member (n : UInt32)
-  /-- `self`, `super`, `$Path` and `%Name`. -/
-  | self
-  | lambda (n : UInt32)
-  deriving DecidableEq, Repr
 
 namespace Mention
 
@@ -26,78 +11,78 @@ namespace Mention
 
 mutual
 
-def expr : Expr → List Mention → List Mention
-  | .name l x, k => .name l.id x :: k
-  | .super _, k | .self _, k | .getNode .., k => .self :: k
+def expr : Expr → List Types.NameId → List Types.NameId
+  | .name _ x, k => x :: k
+  | .super _, k | .self _, k | .getNode .., k => k
   | .literal .., k | .type .., k | .hole .., k => k
   | .array _ es, k => exprs es k
   | .dict _ es, k => entries es k
   | .paren _ e, k | .unary _ _ e, k | .await _ e, k | .cast _ e _, k | .typeTest _ _ e _, k => expr e k
-  | .lambda l _ _ ps _ b, k => .lambda l.id :: params ps (block b k)
+  | .lambda _ _ _ ps _ b, k => params ps (block b k)
   | .postfix _ e ls, k => expr e (links ls k)
   | .binary _ e es, k => expr e (operands es k)
   | .ternary _ bs e, k => arms bs (expr e k)
 
-def exprs : List Expr → List Mention → List Mention
+def exprs : List Expr → List Types.NameId → List Types.NameId
   | [], k => k
   | e :: es, k => expr e (exprs es k)
 
-def entries : List DictEntry → List Mention → List Mention
+def entries : List DictEntry → List Types.NameId → List Types.NameId
   | [], k => k
   | .entry _ a b :: es, k => expr a (expr b (entries es k))
   | .named _ _ b :: es, k => expr b (entries es k)
   | .missing _ :: es, k => entries es k
 
-def links : List Link → List Mention → List Mention
+def links : List Link → List Types.NameId → List Types.NameId
   | [], k => k
-  | .member l _ :: ls, k => .member l.id :: links ls k
+  | .member .. :: ls, k => links ls k
   | .call _ as :: ls, k => args as (links ls k)
   | .subscript _ e :: ls, k => expr e (links ls k)
   | .typeArgs .. :: ls, k | .try_ _ :: ls, k => links ls k
 
-def args : List Arg → List Mention → List Mention
+def args : List Arg → List Types.NameId → List Types.NameId
   | [], k => k
   | .value e :: as, k | .named _ _ e :: as, k => expr e (args as k)
 
-def operands : List (SyntaxKinds.BinaryOp × Expr) → List Mention → List Mention
+def operands : List (SyntaxKinds.BinaryOp × Expr) → List Types.NameId → List Types.NameId
   | [], k => k
   | (_, e) :: es, k => expr e (operands es k)
 
-def arms : List (Expr × Expr) → List Mention → List Mention
+def arms : List (Expr × Expr) → List Types.NameId → List Types.NameId
   | [], k => k
   | (v, c) :: bs, k => expr v (expr c (arms bs k))
 
-def params : Part (List Param) → List Mention → List Mention
+def params : Part (List Param) → List Types.NameId → List Types.NameId
   | .present _ ps, k => defaults ps k
   | .missing _, k => k
 
-def defaults : List Param → List Mention → List Mention
+def defaults : List Param → List Types.NameId → List Types.NameId
   | [], k => k
   | .mk _ _ _ _ _ _ (some e) :: ps, k => expr e (defaults ps k)
   | .mk _ _ _ _ _ _ none :: ps, k => defaults ps k
 
-def pattern : Pattern → List Mention → List Mention
+def pattern : Pattern → List Types.NameId → List Types.NameId
   | .value _ e, k => expr e k
   | .array _ ps _, k => patterns ps k
   | .dict _ es _, k => keys es k
   | .constructor _ _ (.present _ (ps, _)), k => parts ps k
   | .wildcard _, k | .bind .., k | .constructor _ _ (.missing _), k | .hole .., k => k
 
-def patterns : List Pattern → List Mention → List Mention
+def patterns : List Pattern → List Types.NameId → List Types.NameId
   | [], k => k
   | p :: ps, k => pattern p (patterns ps k)
 
-def keys : List DictPatternEntry → List Mention → List Mention
+def keys : List DictPatternEntry → List Types.NameId → List Types.NameId
   | [], k => k
   | .entry _ e (some p) :: es, k => expr e (pattern p (keys es k))
   | .entry _ e none :: es, k => expr e (keys es k)
   | .missing _ :: es, k => keys es k
 
-def parts : List ConstructorPart → List Mention → List Mention
+def parts : List ConstructorPart → List Types.NameId → List Types.NameId
   | [], k => k
   | .pattern p :: ps, k | .field _ _ p :: ps, k => pattern p (parts ps k)
 
-def stmt : Stmt → List Mention → List Mention
+def stmt : Stmt → List Types.NameId → List Types.NameId
   | .var _ _ _ _ (some e), k | .const _ _ _ _ e, k | .expr _ e, k | .return_ _ (some e), k => expr e k
   | .assign _ _ t e, k => expr t (expr e k)
   | .if_ _ bs (some (.mk _ b)), k => ifs bs (block b k)
@@ -110,19 +95,19 @@ def stmt : Stmt → List Mention → List Mention
   | .var _ _ _ _ none, k | .return_ _ none, k | .pass _, k | .break_ _, k | .continue_ _, k | .breakpoint _, k
   | .annotation _, k | .skipped _, k | .hole .., k => k
 
-def block : Part (List Stmt) → List Mention → List Mention
+def block : Part (List Stmt) → List Types.NameId → List Types.NameId
   | .present _ ss, k => stmts ss k
   | .missing _, k => k
 
-def stmts : List Stmt → List Mention → List Mention
+def stmts : List Stmt → List Types.NameId → List Types.NameId
   | [], k => k
   | s :: ss, k => stmt s (stmts ss k)
 
-def ifs : List IfBranch → List Mention → List Mention
+def ifs : List IfBranch → List Types.NameId → List Types.NameId
   | [], k => k
   | .mk _ e b :: bs, k => expr e (block b (ifs bs k))
 
-def matches_ : List MatchBranch → List Mention → List Mention
+def matches_ : List MatchBranch → List Types.NameId → List Types.NameId
   | [], k => k
   | .mk _ (.present _ ps) (some g) b :: bs, k => patterns ps (expr g (block b (matches_ bs k)))
   | .mk _ (.present _ ps) none b :: bs, k => patterns ps (block b (matches_ bs k))
@@ -130,9 +115,6 @@ def matches_ : List MatchBranch → List Mention → List Mention
   | .mk _ (.missing _) none b :: bs, k => block b (matches_ bs k)
 
 end
-
-/-- The lambdas among them. A lambda in another one has its place behind it. -/
-def lambdas (ms : List Mention) : List UInt32 := ms.filterMap fun | .lambda n => some n | _ => none
 
 end Mention
 

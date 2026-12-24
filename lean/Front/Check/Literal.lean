@@ -1,8 +1,7 @@
 import Front.Check.Meet
 
 /-
-The expressions of the part `goals`: literals, and `a if c else b`. Each of them waits until
-its type is decided (`Front.Check.Goal`).
+The types of literals and conditional expressions (§3.2.1).
 -/
 
 namespace Check.Literal
@@ -10,41 +9,34 @@ open Types CoreK Out
 
 /-- A literal that has a type of its own. `none` for `None` and for the number that only
 stands behind a minus (§2.1.2). -/
-def known : Syntax.Literal → Option (Builtin × CoreK.Lit)
-  | .int v => some (.int, .int v)
-  | .float b => some (.float, .float b)
-  | .bool b => some (.bool, .bool b)
-  | .string x => some (.string, .str x)
-  | .stringName x => some (.stringName, .name x)
-  | .nodePath x => some (.nodePath, .path x)
+def known : Syntax.Literal → Option Builtin
+  | .int _ => some .int
+  | .float _ => some .float
+  | .bool _ => some .bool
+  | .string _ => some .string
+  | .stringName _ => some .stringName
+  | .nodePath _ => some .nodePath
   | .twoTo63 | .null | .none => none
-
-def text (c : Cx) (n : UInt32) (x : String) : Step :=
-  .leaf n (α := fun _ => Unit) (pure ⟨.builtin .string, ()⟩) fun t _ _ => do return some (.lit t.ty (.str x) (← c.N.id t.ty))
 
 /-- A target inside its layers of `Option`. -/
 def inside : View → View
   | .option t => inside t
   | t => t
 
-/-- `"jump"` where a name or a path is wanted is one from the start. So nothing is converted
-when it runs, which `Input.is_action_pressed("jump")` would do each time. -/
-def asWanted (x : String) (t : View) : Option (Builtin × CoreK.Lit) :=
+/-- A string literal can have the requested name or path type. -/
+def asWanted (t : View) : Option Builtin :=
   match inside t with
-  | .builtin .stringName => some (.stringName, .name x)
-  | .builtin .nodePath => some (.nodePath, .path x)
+  | .builtin .stringName => some .stringName
+  | .builtin .nodePath => some .nodePath
   | _ => none
 
 def literal (c : Cx) (n : UInt32) (l : Syntax.Literal) : Step :=
   match known l, l with
-  | some own, l => .leaf n (α := fun _ => CoreK.Lit)
-      (do
-        let goal ← look (.goal n)
-        let (b, x) := match l with
-          | .string s => (goal.bind (asWanted s)).getD own
-          | _ => own
-        return ⟨.builtin b, x⟩)
-      fun t x _ => do return some (.lit t.ty x (← c.N.id t.ty))
+  | some own, l => .typed n do
+      let goal ← look (.goal n)
+      return .builtin (match l with
+        | .string _ => (goal.bind asWanted).getD own
+        | _ => own)
   | none, .twoTo63 => c.unwritten "constants" n
   | none, _ => .nothing n
 

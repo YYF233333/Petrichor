@@ -24,33 +24,33 @@ variable (ps : List Ty)
 
 variable (r : Ty)
 
-def connectRow (N : Names) : Row [.signal () ps, handler ps r, int] .void :=
-  request N `signal.connect [payload ps, r] [0] { yields := true, fails := true }
+def connectRow : Row [.signal () ps, handler ps r, int] .void :=
+  ⟨`signal.connect⟩
 
-def disconnectRow (N : Names) : Row [.signal () ps, handler ps r] .void :=
-  request N `signal.disconnect [payload ps, r] [0, 1] { yields := true, fails := true }
+def disconnectRow : Row [.signal () ps, handler ps r] .void :=
+  ⟨`signal.disconnect⟩
 
-def connectedRow (N : Names) : Row [.signal () ps, handler ps r] bool := request N `signal.connected [payload ps, r] [0, 1]
+def connectedRow : Row [.signal () ps, handler ps r] bool := ⟨`signal.connected⟩
 
-def connectAsyncRow (N : Names) : Row [.signal () ps, handler ps .void true, int] .void :=
-  request N `signal.connect_async [payload ps] [0] { yields := true, fails := true }
+def connectAsyncRow : Row [.signal () ps, handler ps .void true, int] .void :=
+  ⟨`signal.connect_async⟩
 
-def disconnectAsyncRow (N : Names) : Row [.signal () ps, handler ps .void true] .void :=
-  request N `signal.disconnect_async [payload ps] [0, 1] { yields := true, fails := true }
+def disconnectAsyncRow : Row [.signal () ps, handler ps .void true] .void :=
+  ⟨`signal.disconnect_async⟩
 
-def connectedAsyncRow (N : Names) : Row [.signal () ps, handler ps .void true] bool :=
-  request N `signal.connected_async [payload ps] [0, 1]
+def connectedAsyncRow : Row [.signal () ps, handler ps .void true] bool :=
+  ⟨`signal.connected_async⟩
 
 /-- Several values go into one of a type that no program can name. -/
-def together (_ : Names) : Row ps (payload ps) := { name := `make, op := fun _ r => pure (.make r ""), moves := true }
+def together : Row ps (payload ps) := ⟨`make⟩
 
 end
 
 def emitted : (ps : List Ty) → Form (.signal () ps :: ps) .void
-  | [] => .row (ps := [.signal () []]) (request · `signal.emit [.void] [0] { yields := true, fails := true, unit := true })
+  | [] => .row (ps := [.signal () []]) ⟨`signal.emit⟩
       (.cons (.arg 0) .nil)
-  | [t] => of2 (request · `signal.emit [t] [0, 1] { yields := true, fails := true }) (.arg 0) (.arg 1)
-  | ps => of2 (request · `signal.emit [payload ps] [0, 1] { yields := true, fails := true }) (.arg 0)
+  | [t] => of2 ⟨`signal.emit⟩ (.arg 0) (.arg 1)
+  | ps => of2 ⟨`signal.emit⟩ (.arg 0)
       (.row (together ps) (Host.operands [.signal () ps] ps))
 
 /-- `s.connect(f, flags = 0)` and its kin on a signal with the parameters `ps`, each for a function
@@ -63,7 +63,7 @@ delivers is checked (§3.4.1). -/
 def ofSignal (ps : List Ty) (n : NameId) : List Entry :=
   let S : Ty := .signal () ps
   -- The one type variable is what the function gives.
-  let alone (result : Ty) (row : (r : Ty) → Names → Row [S, handler ps r] result) (async : Names → Row [S, handler ps .void true] result) :
+  let alone (result : Ty) (row : (r : Ty) → Row [S, handler ps r] result) (async : Row [S, handler ps .void true] result) :
       List Entry :=
     [{ vars := 1, receiver := fun _ => [S], params := fun | [r] => [handler ps r] | _ => [.void], least := 1, result := fun _ => result
        form := fun
@@ -95,27 +95,27 @@ no code, and its entry says so by `extra`. -/
 def ofTask (r : Ty) (n : NameId) (around : Around) : List Entry :=
   let T : Ty := .task r
   let C := around.self.getD object
-  let task {Γ : List Ty} (x : Form Γ T) : Form Γ anyTask := lentAs anyTask x
+  let task {Γ : List Ty} (x : Form Γ T) : Form Γ anyTask := asType anyTask x
   let none_ (self : Ty) (extra : Extra) (f : Form [T, self] .void) : List Entry :=
     [{ receiver := fun _ => [T, self], extra := some extra, params := fun _ => [], least := 0, result := fun _ => .void
        form := fun _ given => if h : given = 0 then some (by subst h; exact f) else none }]
   match n with
-  | Front.Word.cancel => none_ (.option C) .selfOrNone (of2 (Library.task_cancel · C) (task (.arg 0)) (.arg 1))
-  | Front.Word.detach => none_ C .self (of2 (Library.task_detach · C) (task (.arg 0)) (.arg 1))
-  | Front.Word.settled => [onSelf T [] (.task (.settled r)) (of1 (Library.task_settled · r) (.arg 0))]
+  | Front.Word.cancel => none_ (.option C) .selfOrNone (of2 (Library.task_cancel C) (task (.arg 0)) (.arg 1))
+  | Front.Word.detach => none_ C .self (of2 (Library.task_detach C) (task (.arg 0)) (.arg 1))
+  | Front.Word.settled => [onSelf T [] (.task (.settled r)) (of1 (Library.task_settled r) (.arg 0))]
   | _ => []
 
 /-- An item of an array literal that is written into `Task.all` or `Task.any`: the results of
 such tasks need no common type (§3.4.2). -/
-def asItem (r : Ty) (_ : Names) : Row [.task r] anyTask := sameAs
+def asItem (r : Ty) : Row [.task r] anyTask := sameAs
 
 /-- `Task.n(...)`. The first entry of `all` and `any` takes an array, the second what calls make
 of a literal by `asItem`. -/
 def ofTasks (n : NameId) (around : Around) : List Entry :=
-  let both (r : Ty) (row : Names → Row [.array anyTask] (.task r)) : List Entry :=
+  let both (r : Ty) (row : Row [.array anyTask] (.task r)) : List Entry :=
     [{ vars := 1, params := fun | [t] => [.array (.task t)] | _ => [], least := 1, result := fun _ => .task r
        form := fun
-        | [t], 1 => some (of1 row (of1 (Library.array_as_tasks · t) (.arg 0)))
+        | [t], 1 => some (of1 row (of1 (Library.array_as_tasks t) (.arg 0)))
         | _, _ => none },
      .plain [.array anyTask] _ (of1 row (.arg 0))]
   match n, around.argument with
@@ -125,23 +125,13 @@ def ofTasks (n : NameId) (around : Around) : List Entry :=
   | Front.Word.of, some (.signal _ ps) =>
     let given := if ps.length ≤ 1 then payload ps else .record around.names ps
     [.plain [.signal () ps] (.task given)
-      (of1 (request · `task.of [payload ps] [0] { yields := true, fails := true, ctx := true, tag := "started" }) (.arg 0))]
+      (of1 ⟨`task.of⟩ (.arg 0))]
   | _, _ => []
 
 /-! ## Functions with a signature -/
 
-/-- A function of the type `F`, which is `func(req, opt = ..., ...rest)`, called with operands of
-the types `args`. -/
-def callValue (F : Ty) (req opt : List Ty) (rest : Option Ty) (args : List Ty) (result : Ty) (N : Names) :
-    Row (F :: args) result where
-  lent := [0]
-  ends := true
-  runs := true
-  before := front N true [] false
-  pack := if opt.isEmpty && rest.isNone then none else some fun loc es => do
-    let f :: args := es | return es
-    return [f, (← Packed.of N req opt rest).make loc args]
-  op _ _ := pure .value
+/-- A call through a function value cannot be folded. -/
+def callValue (F : Ty) (args : List Ty) (result : Ty) : Row (F :: args) result := ⟨`func.call⟩
 
 /-- `f.call(...)` and `f.callv(xs)` on a function with a signature. An array literal goes to
 `callv` as the arguments of a `call` do, one by one (§3.3 point 3), which is the work of calls.
@@ -158,7 +148,7 @@ def ofFunction (f : Ty) (n : NameId) (argument : Option Ty) : List Entry :=
          least := req.length, result := fun _ => result
          form := fun _ given =>
            if given < req.length || (rest.isNone && given > (req ++ opt).length) then none
-           else some (.row (callValue f req opt rest _ result) (Host.operands [] _)) }]
+           else some (.row (callValue f _ result) (Host.operands [] _)) }]
     | Front.Word.callv => match argument with
       | some (.array t) =>
         if req.all (· = t) && opt.isEmpty && rest.isNone then
@@ -174,11 +164,11 @@ where
     let rec items : (i : Nat) → (ts : List Ty) → Option (Forms (Γ ++ []) ts)
       | _, [] => some .nil
       | i, s :: ts => if h : t = s then
-          (items (i + 1) ts).map (.cons (h ▸ of2 (Library.array_at · t) (.arg 2) (.int (.ofNat i)))) else none
+          (items (i + 1) ts).map (.cons (h ▸ of2 (Library.array_at t) (.arg 2) (.int (.ofNat i)))) else none
     (items 0 req).map fun es =>
-      .keep (of1 (Library.array_duplicate · t) (.arg 1)) <|
-        .case (of2 (core .eqInt) (of1 (Library.array_size · t) (.arg 2)) (.int (.ofNat req.length))) (fun _ => .bool)
-          (.raise "CallArgs" (.cons (.row (callValue F req [] none req result) (.cons (.arg 0) es)) .nil))
+      .keep (of1 (Library.array_duplicate t) (.arg 1)) <|
+        .case (of2 (core .eqInt) (of1 (Library.array_size t) (.arg 2)) (.int (.ofNat req.length))) .bool
+          (.raise "CallArgs" (.cons (.row (callValue F req result) (.cons (.arg 0) es)) .nil))
 
 /-- Another method of the engine's `Callable`, of which `f` tells, on a function of the type `F`,
 which is handed over first (§3.3 point 1). What `call_deferred` passes on goes by the signature,
@@ -192,8 +182,8 @@ def onFunction (F : Ty) (name : String) (f : Front.HostFunc) : Option Entry :=
              if given < req.length || (rest.isNone && given > (req ++ opt).length) then none else
              (gathered _ 1).bind fun xs =>
                if h : (F :: spread rest.isSome (req ++ opt ++ rest.toList) given)[0]? = some F then
-                 some (of2 (Host.row (Host.named .bareCallable name)) (of1 (Library.func_to_callable · F) (.arg 0 h)) xs)
+                 some (of2 (Host.row (Host.named .bareCallable name)) (of1 (Library.func_to_callable F) (.arg 0 h)) xs)
                else none }
-  | _, _ => Host.onSeen F (.builtin .bareCallable) (Library.func_to_callable · F) (Host.method .bareCallable name f)
+  | _, _ => Host.onSeen F (.builtin .bareCallable) (Library.func_to_callable F) (Host.method .bareCallable name f)
 
 end Check.Builtin

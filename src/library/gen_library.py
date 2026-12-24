@@ -1,19 +1,8 @@
-"""Writes the Lean module Library from src/ops/library.e: for each row of the
-library whose operands and result are types of the language, a definition whose type says
-what it takes and gives, such as
+"""Read the signatures that the checker uses from src/ops/library.e.
 
-    def dict_get (N : Names) (K V : Ty) : Row [.dict K V, K] (.option V)
-
-What is lent, what is checked first and what can fail comes from the same line. So the
-checker names a row and its types, and Lean refuses it at others. `Ctx`, the site and each
-`Type[X]` that a row starts with are no operands: the row puts them in front itself.
-
-BY_HAND are the rows with a type that only Core-E has, or with a name that is made of a
-declaration's; lean/Front/Check writes those. The script fails on a row that is neither.
-
-The module LibraryCheck uses each of them at types of its own, for which `String` stands in
-the place of every letter, and fails the build unless the program that comes out keeps
-`Check.Fit` and has the very line of the library, with the same types put in.
+Each entry of Library.lean names an operation at its operand and result types.
+The checker uses the name for constant evaluation. The context, type descriptions
+and source location passed at run time are not operands of a source expression.
 
     python src/library/gen_library.py [<library.e> <out directory>]
 """
@@ -28,26 +17,22 @@ import fresh
 
 DEFAULTS = (REPO / "src/ops/library.e", REPO / "build/gen/lean")
 
-BY_HAND = {
-    "rt.fail.K": "raise", "rt.fail_with.K": "raise with a message", "value.copy": "Emit.copy", "value.drop": "Emit.drop",
-    "rt.binding_live.script.C": "a precondition alone", "rt.not_placeholder.script.C": "a precondition alone",
-    "rt.task_plan": "a wait", "rt.shares.script.C.self.p.get": "write-back", "rt.depth": "every call",
-    "member.script.C.s": "a member", "leaf.script.C.s.x": "a member", "static.script.C.s": "a member", "static.script.G.s": "a member",
-    "static.script.C.k": "a constant", "object.hold": "self as a value", "array.of": "a variadic tail", "array.rest": "a variadic tail",
-    "dict.take": "a pair", "func.new.script.C.func.f": "a function value",
-    "func.static.script.C.func.f": "a function value", "func.method.engine.Class.m": "a function value",
-    "func.method.script.C.self.m": "a function value", "signal.of.script.C.signal.s": "a signal", "signal.engine.Class.s": "a signal",
-    "signal.emit": "a signal", "signal.connect": "connect", "signal.disconnect": "connect", "signal.connected": "connect",
-    "signal.disconnect_async": "connect", "signal.connected_async": "connect",
-    "signal.to_raw": "Conv", "signal.from_raw": "Conv", "signal.same_raw": "Conv", "task.of": "a signal", "signal.wait": "await",
-    "signal.wait_raw": "await", "signal.connect_async": "connect",
-    "task.start.script.C.func.f": "the start of a task", "task.wait": "await", "rt.ensure_class": "static state",
-    "object.new": "construction", "object.deliver": "construction", "engine.call.Class.method": "the engine", "engine.new.Node": "the engine",
-    "engine.try.Class.method": "the engine", "engine.singleton.Name": "the engine", "autoload.Name": "the engine",
-    "variant.accept": "the host's entries", "script.C.self.m": "a slot", "task.finish_task": "no call of a program",
-    "task.finish_sync": "no call of a program",
+# Entries whose signatures depend on declarations or use runtime-only types.
+SPECIAL = {
+    "rt.fail.K", "rt.fail_with.K", "value.copy", "value.drop",
+    "rt.binding_live.script.C", "rt.not_placeholder.script.C", "rt.task_plan", "rt.shares.script.C.self.p.get",
+    "rt.depth", "member.script.C.s", "leaf.script.C.s.x", "static.script.C.s",
+    "static.script.G.s", "static.script.C.k", "object.hold", "array.of",
+    "array.rest", "dict.take", "func.new.script.C.func.f", "func.static.script.C.func.f",
+    "func.method.engine.Class.m", "func.method.script.C.self.m", "signal.of.script.C.signal.s", "signal.engine.Class.s",
+    "signal.emit", "signal.connect", "signal.disconnect", "signal.connected",
+    "signal.disconnect_async", "signal.connected_async", "signal.to_raw", "signal.from_raw",
+    "signal.same_raw", "task.of", "signal.wait", "signal.wait_raw",
+    "signal.connect_async", "task.start.script.C.func.f", "task.wait", "rt.ensure_class",
+    "object.new", "object.deliver", "engine.call.Class.method", "engine.new.Node",
+    "engine.try.Class.method", "engine.singleton.Name", "autoload.Name", "variant.accept",
+    "script.C.self.m", "task.finish_task", "task.finish_sync",
 }
-
 BUILTINS = {
     "int": "int", "float": "float", "bool": "bool", "String": "string", "StringName": "stringName", "NodePath": "nodePath",
     "Array": "bareArray", "Dictionary": "bareDict", "Callable": "bareCallable", "Signal": "bareSignal",
@@ -59,12 +44,9 @@ ANY_FUNCTION = "func(int) -> int"
 # The classes of the engine that the library speaks of. Their names have fixed numbers
 # (src/compiler/language_gen.py).
 CLASSES = {"Object", "Node", "WeakRef", "Resource", "Script"}
-CAPS = {"Ord", "Default", "Native", "ToVariant", "NativeKey"}
-
 
 def fail(message):
     raise SystemExit("gen_library.py: " + message)
-
 
 def split(text):
     """The parts of a list between its commas."""
@@ -79,10 +61,8 @@ def split(text):
             now += c
     return parts + [now.strip()] if now.strip() else parts
 
-
 class Foreign(Exception):
     """A type that is none of the language."""
-
 
 def lean_type(text, letters):
     """The type as a Lean term; the letters it uses go into `letters`."""
@@ -123,9 +103,7 @@ def lean_type(text, letters):
         return text
     raise Foreign(text)
 
-
 LINE = re.compile(r"(prim|storage|request|contract) ([\w.]+)")
-
 
 def closing(text, start):
     """Where the bracket that `text` has at `start` ends."""
@@ -136,7 +114,6 @@ def closing(text, start):
         if depth == 0:
             return i
     fail("an open bracket: " + text)
-
 
 class Row:
     def __init__(self, line):
@@ -154,210 +131,58 @@ class Row:
     def lean_name(self):
         return re.sub(r"\W", "_", self.name)
 
-
-def arg(text):
-    if m := re.fullmatch(r"#(\d+)", text):
-        return f".arg {m[1]}"
-    if re.fullmatch(r"-?\d+", text):
-        return f".lit (.int {text})"
-    fail("an operand of a check: " + text)
-
-
-def leaf(text, families, letters):
-    if m := re.fullmatch(r"@([\w.]+)(?:\[(.*?)\])?\((.*)\)", text):
-        family = families[m[1]]
-        types = " ".join(lean_type(t, letters) for t in split(m[2] or ""))
-        call = " ".join(filter(None, [family.lean_name() + "_family", "N", types]))
-        return f".read ({call}) [{', '.join(map(arg, split(m[3])))}]"
-    return f".val ({arg(text)})"
-
-
-def needs(text, families, letters):
-    """The checks `pre CHECK else FAULT` in `text`, and those after `write`."""
-    before, after = [], []
-    for m in re.finditer(r"(write )?pre (.*?) else (\w+)", text):
-        check = m[2]
-        if call := re.fullmatch(r"(\w+)\((.*)\)", check):
-            name, args = call[1], split(call[2])
-        else:
-            name, args = "", [check]
-        need = f".mk \"{name}\" [{', '.join(leaf(a, families, letters) for a in args)}] \"{m[3]}\""
-        (after if m[1] else before).append(need)
-    return before, after
-
-
-def head(row, letters, more=()):
-    """The parameters of the definition: a type for each letter, in the order of the row."""
-    order = [t for t in ({"script.C": "T", "script.I": "S", "script.E": "E", ANY_FUNCTION: "F"}.get(u, u) for u in row.types) if t in letters]
-    order += [x for x in LETTERS if x in letters and x not in order]
-    return f"(N : Names)" + (f" ({' '.join(order)} : Ty)" if order else ""), order
-
-
-def names_of(row, letters):
-    """The type arguments of the row, as terms."""
-    out = []
-    for t in row.types:
-        t = t.split(":")[0].strip()
-        out.append(lean_type(t, letters))
-    return out
-
-
-def family(row, families):
-    letters = set()
-    types = names_of(row, letters)
-    locators = [lean_type(p, letters) for p in row.params]
-    m = re.match(r": (.*?)( ro)?( shared)?(?= pre | write | empty |$)(.*)", row.rest)
-    content = lean_type(m[1], letters)
-    pres, wpres = needs(m[4], families, letters)
-    empty = re.search(r" empty (\w+)", m[4])
-    before, _ = head(row, letters)
-    args = " ".join(filter(None, ["N", " ".join(head(row, letters)[1])]))
-    base = row.lean_name()
-    write = "" if m[2] else f"""
-def {base}_write {before} : Row [{', '.join(locators + [content])}] .void :=
-  writing N (ps := [{', '.join(locators)}]) {content} fun _ => {base}_family {args}"""
-    return f"""def {base}_family {before} : Family :=
-  .mk `{row.name} [{', '.join(types)}] [{', '.join(locators)}] {content} {'.read' if m[2] else '.readWrite'} {str(bool(m[3])).lower()}
-    [{', '.join(pres)}] [{', '.join(wpres)}] {f'(some "{empty[1]}")' if empty else 'none'}
-def {base} {before} : Row [{', '.join(locators)}] {content} := reading N `{row.name} fun _ => {base}_family {args}{write}"""
-
-
-def prim(row, families):
-    letters = set()
-    types = names_of(row, letters)
-    params = [lean_type(p, letters) for p in row.params]
-    m = re.match(r" -> (.*?)(?= pre |$)(.*)", row.rest)
-    result = lean_type(m[1], letters)
-    pres, _ = needs(m[2], families, letters)
-    extra = f" (needs := fun _ => [{', '.join(pres)}])" if pres else ""
-    return f"def {row.lean_name()} {head(row, letters)[0]} : Row [{', '.join(params)}] {result} := primitive N `{row.name} [{', '.join(types)}]{extra}"
-
-
-def front(params):
-    """What the row starts with that is no operand of the language, and the rest."""
-    ctx = bool(params) and params[0] == "Ctx"
-    params = params[ctx:]
-    types = []
-    while params and params[0].startswith("Type["):
-        types.append(params[0][5:-1])
-        params = params[1:]
-    site = bool(params) and params[0] == "Site"
-    return ctx, types, site, params[site:]
-
-
-def request(row, families):
-    letters = set()
-    types = names_of(row, letters)
-    ctx, described, site, rest = front(row.params)
-    first = len(row.params) - len(rest)
-    params = [lean_type(p, letters) for p in rest]
-    text, replies = row.rest.rsplit("{", 1) if "{" in row.rest else fail("a request without replies: " + row.line)
-    normal, faults, at = [], False, 0
+def result_type(row):
+    if row.kind == "prim":
+        return re.match(r" -> (.*?)(?= pre |$)", row.rest)[1]
+    if row.kind == "storage":
+        return re.match(r": (.*?)(?= (?:ro|shared|pre|write|empty)\b|$)", row.rest)[1]
+    if row.kind == "contract":
+        return re.match(r" -> \((.*?)\) delta", row.rest)[1] or "()"
+    # The normal reply supplies the result. Neither an exception nor a stop does.
+    replies = row.rest.rsplit("{", 1)[1]
+    normal, at = [], 0
     while m := re.compile(r" *(\w+)(?=\()").match(replies, at):
         end = closing(replies, m.end())
         kind = re.compile(r" (fault|stop)\b").match(replies, end + 1)
-        if kind:
-            faults |= kind[1] == "fault"
-        else:
-            normal.append((m[1], replies[m.end() + 1:end]))
+        if not kind:
+            normal.append(replies[m.end() + 1:end])
         at = kind.end() if kind else end + 1
     if len(normal) != 1 or replies[at:].strip() != "}":
         fail("not one normal reply: " + row.line)
-    tag, results = normal[0][0], split(normal[0][1])
+    results = split(normal[0])
     if len(results) > 1:
         raise Foreign("two results")
-    result = lean_type(results[0], letters) if results else ".void"
-    lent = [int(i) - first for m in [re.search(r" borrow \[(.*?)\]", text)] if m for i in split(m[1])]
-    pres, _ = needs(text, families, letters)
-    does = []
-    if re.search(r" yields\b", text):
-        does.append("yields := true")
-    if faults:
-        does.append("fails := true")
-    if ctx:
-        does.append("ctx := true")
-    if described:
-        does.append(f"types := [{', '.join(lean_type(t, letters) for t in described)}]")
-    if site:
-        does.append("site := true")
-    if tag != "done":
-        does.append(f'tag := "{tag}"')
-    moves = " (moves := true)" if row.name in ("variant.of", "container.bare", "func.to_callable") else ""
-    extra = f" (needs := fun _ => [{', '.join(pres)}])" if pres else ""
-    return f"""def {row.lean_name()} {head(row, letters)[0]} : Row [{', '.join(params)}] {result} :=
-  request N `{row.name} [{', '.join(types)}] {lent} {{ {', '.join(does)} }}{extra}{moves}"""
+    return results[0] if results else "()"
 
-
-def contract(row, families):
-    letters = set()
-    types = names_of(row, letters)
-    ctx, described, site, rest = front(row.params)
-    if not ctx or site or [t.split(":")[0].strip() for t in row.types] != described or not row.rest.endswith("delta 0 { ok fault stop }"):
-        fail("an entry of another form: " + row.line)
-    params = [lean_type(p, letters) for p in rest]
-    result = lean_type(re.match(r" -> \((.*?)\) delta", row.rest)[1] or "()", letters)
-    lent = [i for i, p in enumerate(rest) if p.startswith("&")]
-    bounds = []
-    for t in row.types:
-        name, _, caps = t.partition(":")
-        caps = [c.strip() for c in caps.split("&") if c.strip()]
-        if not set(caps) <= CAPS:
-            fail("a bound: " + row.line)
-        bounds.append(f"('{name.strip()}', [{', '.join(chr(34) + c + chr(34) for c in caps)}])")
-    signature = f"([{', '.join(params)}], {result})"
-    lets = "".join(f"let {t} := libraryParam '{t}'; " for t in types)
-    return f"""def {row.lean_name()} {head(row, letters)[0]} : Row [{', '.join(params)}] {result} :=
-  libraryEntry N `{row.name} [{', '.join(bounds)}] [{', '.join(types)}]
-    (fun _ => {lets}{signature}) {lent}"""
-
-
-# What stands for a letter in the check, as Lean and as Core-E has it.
-SAMPLES = {"E": (".enum_ (.script ⟨0, 7⟩) []", "Enum0_7"), "F": ("Ty.mkFunc false [.builtin .string] [] none (.builtin .string)", "func(String) -> String")}
-SAMPLE = (".builtin .string", "String")
-
-
-def at_samples(text):
-    """A line of the library with the types of the check in it."""
-    text = text.replace(ANY_FUNCTION, SAMPLES["F"][1])
-    text = re.sub(r"\bscript\.E\b", SAMPLES["E"][1], re.sub(r"\bscript\.[CI]\b", "String", text))
-    return re.sub(r"\b(%s)\b(?!\()" % "|".join(LETTERS), lambda m: SAMPLES.get(m[1], SAMPLE)[1], text)
-
-
-def check(row, order):
-    """The lines that the program has, and the use of the row."""
-    if row.kind == "contract":
-        # The head as it stands in the library, and the row at the types of the check.
-        want = [row.line]
-        if row.types:
-            types = ", ".join(SAMPLE[1] for _ in row.types)
-            params = ", ".join(at_samples(p) for p in row.params)
-            result = at_samples(re.match(r" -> (\(.*?\)) delta", row.rest)[1])
-            want.append(f"inst {row.name}[{types}]({params}) -> {result}")
-    else:
-        want = [at_samples(row.line)]
-    types = " ".join(f"({SAMPLES.get(t, SAMPLE)[0]})" for t in order)
-    lines = ", ".join('"' + w.replace("\\", "\\\\").replace('"', '\\"') + '"' for w in want)
-    return f"  (\"{row.name}\", [{lines}], written (Library.{row.lean_name()} names {types}))"
-
+def signatures(source):
+    """The operation, its type variables, its parameters and its result."""
+    for line in source.read_text(encoding="utf-8").splitlines():
+        if not LINE.match(line):
+            continue
+        row = Row(line)
+        if row.name in SPECIAL:
+            continue
+        letters = set()
+        try:
+            for t in row.types:
+                lean_type(t.split(":")[0], letters)
+            params = [lean_type(p, letters) for p in row.params if p not in ("Ctx", "Site") and not p.startswith("Type[")]
+            result = lean_type(result_type(row), letters)
+        except Foreign as why:
+            fail(f"{row.name} has a type outside the language, {why}")
+        order = [{"script.C": "T", "script.I": "S", "script.E": "E", ANY_FUNCTION: "F"}.get(t, t) for t in row.types]
+        order = [t for t in order if t in letters]
+        order += [t for t in LETTERS if t in letters and t not in order]
+        yield row, order, params, result
 
 def generate(source, out):
-    rows = [Row(l) for l in source.read_text(encoding="utf-8").splitlines() if re.match(r"(prim|storage|request|contract) ", l)]
-    families = {r.name: r for r in rows if r.kind == "storage"}
-    make = {"storage": family, "prim": prim, "request": request, "contract": contract}
-    done, checks, by_hand = [], [], set()
-    for row in sorted(rows, key=lambda r: r.kind != "storage"):
-        if row.name in BY_HAND:
-            by_hand.add(row.name)
-            continue
-        try:
-            text = make[row.kind](row, families)
-            done.append(text)
-            params = re.search(rf"def {row.lean_name()} \(N : Names\)(?: \((.*?) : Ty\))?", text)[1]
-            checks.append(check(row, (params or "").split()))
-        except Foreign as why:
-            fail(f"{row.name} has a type that is none of the language, {why}: add it to BY_HAND, with who writes it")
-    if gone := set(BY_HAND) - by_hand:
-        fail(f"BY_HAND has rows that the library has not: {', '.join(sorted(gone))}")
+    done = []
+    for row, order, params, result in signatures(source):
+        arguments = f" ({' '.join(order)} : Ty)" if order else ""
+        done.append(f"def {row.lean_name()}{arguments} : Row [{', '.join(params)}] {result} := ⟨`{row.name}⟩")
+        if row.kind == "storage" and " ro" not in row.rest:
+            inputs = ", ".join([*params, result])
+            done.append(f"def {row.lean_name()}_write{arguments} : Row [{inputs}] .void := ⟨`{row.name}.write⟩")
     path = (out / "Library.lean").resolve()
     # A file outside the repository, as a trial has it, is not looked at again.
     guard = fresh.lean_check(REPO, "src/library/gen_library.py", [source.resolve().relative_to(REPO).as_posix()], path) \
@@ -371,7 +196,7 @@ import Language.Words
 set_option linter.unusedVariables false
 
 namespace Check.Library
-open Types CoreK
+open Types
 
 {chr(10).join(done)}
 
@@ -379,36 +204,7 @@ end Check.Library
 """
     out.mkdir(parents=True, exist_ok=True)
     fresh.write(path, text)
-    # In parts, since Lean reads a long list slowly.
-    parts = [checks[i:i + 30] for i in range(0, len(checks), 30)]
-    lists = "\n".join(f"#eval holds [\n{(',' + chr(10)).join(part)}]" for part in parts)
-    fresh.write(out / "LibraryCheck.lean", f"""import Library
-import Front.Check.Sample
-import CoreE.Text
-
-/- Written by src/library/gen_library.py, whose head says what it checks. Do not edit. -/
-
-namespace Check.LibraryCheck
-open Types Sample
-
-def written {{ps : List Ty}} {{t : Ty}} (r : Row ps t) : CoreE.EProgram × Option String := Sample.written fun vs => r.run names vs .none
-
-/-- The rows whose use is not what the library says. -/
-def holds (rows : List (String × List String × (CoreE.EProgram × Option String))) : IO Unit := do
-  for (name, want, p, why) in rows do
-    if let some why := why then throw <| .userError s!"{{name}}: {{why}}"
-    let lines := (CoreE.EProgram.print p).splitOn "\\n"
-    for line in want do
-      unless lines.contains line do
-        let kind := (line.splitOn " ").headD ""
-        throw <| .userError s!"{{name}}: the library has\\n  {{line}}\\nand the row says\\n  {{lines.filter fun l => l.startsWith (kind ++ \" \" ++ name)}}"
-
-{lists}
-
-end Check.LibraryCheck
-""")
-    print(f"{len(done)} rows of the library, {len(by_hand)} written by hand")
-
+    print(f"{len(done)} typed operations for constant evaluation")
 
 if __name__ == "__main__":
     generate(*(map(pathlib.Path, sys.argv[1:3]) if len(sys.argv) > 1 else DEFAULTS))

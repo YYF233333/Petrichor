@@ -2,9 +2,7 @@ import Front.Proof.Reads
 import Types.Proof.Dec.Order
 
 /-
-What the other relations between types rest on, over the relations themselves:
-the functions that decide them are not written yet, and have theorems that say
-they do.
+Which declarations a type relation depends on, and which changes leave its answer intact.
 -/
 
 namespace Front

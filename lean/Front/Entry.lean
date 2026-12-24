@@ -2,7 +2,7 @@ import Front.Ask
 import Front.Check.Decl.Items
 import Front.Check.Decl.Tables
 import Front.Check.Scene
-import Front.Check.Project
+import Front.Check.Body
 import Front.InputDecode
 import Front.OutWire
 import Front.Text
@@ -11,9 +11,7 @@ import Front.Text
 One call of the front end (src/admit/front.h): from the bytes of its input to those of
 its answer and of what it says beside it. src/admit/front.cpp calls it.
 
-What no part of the checker does yet gets a report that the compiler could not compile
-it, which begins with the name of the part (tests/front/parts.txt), and no answer. Probes
-are refused until theirs is written.
+Missing checks are reported separately from errors in source programs.
 -/
 
 namespace Front
@@ -50,11 +48,11 @@ def part : Item → String
 (`Summary`) is not worked out yet, and the parts that ask for it say so. -/
 def bodyItem : (i : Item) → i.Source → Option (Answer i)
   | .body b, t =>
-    let o := Check.Project.body v (Check.Project.names v) b t
-    let missing := o.diags.filterMap fun d => match d.issue, d.at_ with
+    let diags := Check.bodyReports v b t
+    let missing := diags.filterMap fun d => match d.issue, d.at_ with
       | .internal _, .code p => some (.internal p)
       | _, _ => none
-    some { ans := o.summary, diags := o.diags, because := missing.take 1 }
+    some { ans := {}, diags, because := missing.take 1 }
   | _, _ => none
 
 /-- `PETRICHOR_FRONT_ITEM` -/
@@ -62,7 +60,7 @@ def workItem (i : Item) (src : i.Source) : Answer i :=
   match v.header? i src with
   | some (ans, r) =>
     { ans, diags := r.errors.map fun (at_, why) => ofWhy (i.piece src) i.under at_ why, because := r.because }
-  | none => (((Check.declItem v i src).orElse fun _ => Check.valueItem v (Check.Project.names v) i src).orElse fun _ => bodyItem v i src).getD <|
+  | none => (((Check.declItem v i src).orElse fun _ => Check.valueItem v i src).orElse fun _ => bodyItem v i src).getD <|
     let (diag, why) := v.unwritten (part i) i.owner
     { ans := (inferInstance : Inhabited i.Ans).default, diags := [diag], because := [why] }
 

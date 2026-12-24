@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Meaning", "Migrate", "SpecAudit", "Basis", "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test", "front-real", "Grammar", "grammar"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Meaning", "Migrate", "SpecAudit", "Basis", "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test", "Grammar", "grammar"]
 
 [leanOptions]
 autoImplicit = false
@@ -115,7 +115,7 @@ name = "coree-test"
 root = "MainE"
 moreLeanArgs = ["-j1", "-M1200"]
 
-# The invariant of the Core-E that the checker writes, beside checkE.
+# The invariants of Core-E programs, compared with checkE.
 [[lean_exe]]
 name = "fit-test"
 root = "FitTest"
@@ -125,14 +125,6 @@ moreLeanArgs = ["-j1", "-M1200"]
 [[lean_exe]]
 name = "decl-test"
 root = "DeclTest"
-moreLeanArgs = ["-j1", "-M1200"]
-
-# Measures a slice of the checker on the bodies of whole projects, from the transcripts
-# that C++ writes, which are not in the repository.
-[[lean_exe]]
-name = "front-real"
-srcDir = "../tests/front/speed"
-root = "Real"
 moreLeanArgs = ["-j1", "-M1200"]
 
 # Works sample projects out as C++ does and checks the order of its questions.
@@ -253,11 +245,11 @@ roots = ["Language.Words", "Language.Table"]
 needs = ["methods_txt", "library_e", "language_gen_py", "gen_library_py"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
-# The rows of the library that Core-E calls, which src/library/gen_library.py
+# The operation signatures for constant evaluation, which src/library/gen_library.py
 # writes into the build tree from src/ops/library.e.
 [[lean_lib]]
 name = "Library"
-roots = ["Library", "LibraryCheck"]
+roots = ["Library"]
 srcDir = "../build/gen/lean"
 needs = ["library_e", "gen_library_py"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]

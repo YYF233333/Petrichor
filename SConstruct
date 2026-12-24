@@ -56,7 +56,6 @@ if not GetOption("help"):
 DEFAULT_API = "4.8"
 MIN_API = "4.5"
 
-
 def configure_godot_cpp():
     godot_cpp = Dir("thirdparty/godot-cpp")
     sys.path.append(godot_cpp.abspath)
@@ -103,7 +102,6 @@ def configure_godot_cpp():
             env.PrependENVPath("PATH", os.path.dirname(clang_cl))
     return env
 
-
 godot_cpp_env = configure_godot_cpp()
 api_version = godot_cpp_env["api_version"]
 # A double-precision engine's API differs in the hashes and types of methods
@@ -137,7 +135,6 @@ if env.get("is_msvc", False):
 else:
     env.Append(CCFLAGS=["-fno-strict-aliasing"])
 
-
 # The C++ compiler the build runs, found on the build's own PATH, which the
 # toolchain's setup changes (MSVC's puts its tools first), and the version it
 # reports, so that each log tells which compiler built.
@@ -152,7 +149,6 @@ def compiler_identity(env):
     lines = (result.stderr if is_cl else result.stdout).splitlines()
     return "{}: {}".format(path, lines[0] if lines else "no version given")
 
-
 if not GetOption("help"):
     print("C++ compiler: " + compiler_identity(env))
 
@@ -161,10 +157,8 @@ if not GetOption("help"):
 sys.path.insert(0, Dir("src/compiler").abspath)
 import builtin_api_gen
 
-
 def generate_builtin_api(target, source, env):
     builtin_api_gen.generate(str(source[0]), str(source[1]), str(target[0]), str(source[3]) if len(source) > 3 else None)
-
 
 builtin_api_source = build_dir + "/gen/builtin_api.gen.cpp"
 builtin_api_inputs = [File(api_file), File("src/compiler/binding_metadata.txt"), File("src/compiler/builtin_api_gen.py")]
@@ -186,12 +180,12 @@ lean_words = env.Command(
     Action(lambda target, source, env: language_gen.generate(str(target[0]), "build/gen/lean"), "Generating $TARGETS"),
 )
 
-# The rows of the library that Core-E calls, for Lean.
+# Signatures for compile-time evaluation of library operations.
 sys.path.insert(0, Dir("src/library").abspath)
 import gen_library
 
 lean_rows = env.Command(
-    ["build/gen/lean/Library.lean", "build/gen/lean/LibraryCheck.lean"],
+    "build/gen/lean/Library.lean",
     [File("src/ops/library.e"), File("src/library/gen_library.py")],
     Action(lambda target, source, env: gen_library.generate(pathlib.Path(str(source[0])).absolute(), pathlib.Path("build/gen/lean").absolute()), "Generating $TARGETS"),
 )
@@ -219,13 +213,11 @@ ops_gen_dir = build_dir + "/gen/ops/"
 lean_headers = [ops_gen_dir + "include/lean/" + h for h in ("lean.h", "config.h", "version.h", "mimalloc.h")]
 lean_outputs = [ops_gen_dir + f for f in ("prims.rows.txt", "prims.vectors.gen.inc", "Vectors.lean", "prims.gen.c", "prims.gen.h")]
 
-
 def lean_sources():
     files = ["lean/Ops.lean", "lean/lakefile.toml", "lean/lean-toolchain", "lean/lake-manifest.json", "src/ops/prims_c.py"]
     for root, _, names in os.walk("lean/Ops"):
         files += [os.path.join(root, n) for n in sorted(names) if n.endswith(".lean")]
     return [File(f) for f in files]
-
 
 def generate_prims(target, source, env):
     lake = shutil.which("lake")
@@ -263,14 +255,12 @@ def generate_prims(target, source, env):
         return 1
     return None
 
-
 # Each command that runs Lake builds modules of lean/ in place, in
 # lean/.lake/build, and two Lakes that build one module at once collide: on
 # Windows the second fails to create its file. SCons runs no two commands
 # with this side effect at once.
 lake_runs = "build/lake.side-effect"
 env.SideEffect(lake_runs, env.Command(lean_outputs + lean_headers, lean_sources(), Action(generate_prims, "Generating the primitives from lean/Ops")))
-
 
 def generate_ops(target, source, env):
     try:
@@ -279,7 +269,6 @@ def generate_ops(target, source, env):
         print(error)
         return 1
     return None
-
 
 ops_source = ops_gen_dir + "ops.gen.cpp"
 env.Command(
@@ -348,7 +337,6 @@ prims_env.Append(CPPPATH=[ops_gen_dir + "include"])
 prims_env.Append(CCFLAGS=["/clang:-ffp-contract=off" if env.get("is_msvc", False) else "-ffp-contract=off"])
 prims_object = prims_env.Object(ops_gen_dir + "prims.gen.c")
 
-
 def check_prims(target, source, env):
     nm = env.WhereIs("llvm-nm") or env.WhereIs("nm")
     if not nm:
@@ -365,7 +353,6 @@ def check_prims(target, source, env):
     with open(str(target[0]), "w", encoding="utf-8") as file:
         file.write(summary + "\n")
     return None
-
 
 prims_symbols = env.Command(str(prims_object[0]) + ".symbols.txt", prims_object + [ops_gen_dir + "prims.gen.h"], Action(check_prims, "Checking $SOURCE for Lean's runtime"))
 ops_env = core_env.Clone()
@@ -395,7 +382,6 @@ env.Command(
 )
 exec_env = ops_env.Clone()
 exec_library = exec_env.StaticLibrary(build_dir + "/petrichor_exec" + shared_suffix + exec_env["LIBSUFFIX"], Glob(build_dir + "/src/exec/*.cpp") + [exec_gen_dir + "kformat.gen.cpp"])
-
 
 # `scons lean_library`: the library that Lean's part of the compiler is in
 # (src/admit/lean_library.py), which the adapter loads by its name from beside its own.
@@ -491,7 +477,6 @@ if "library" in COMMAND_LINE_TARGETS:
     library_env.NoCache(library)
     Alias("library", library)
 
-
 # The Core-K programs of the tests as artifacts that Lean writes, each with
 # the text that Lean prints, embedded in the tests with tests/exec/runs.txt
 # and the result of each of its cases on Lean's semantics (corek-trace).
@@ -502,7 +487,6 @@ def k_programs():
             found += [os.path.join(directory, n).replace("\\", "/") for n in names if n.endswith(".k")]
     return sorted(found)
 
-
 # The Core-K programs that Lean lowered from Core-E: tests/core-e into
 # tests/exec/k/lowered, tests/exec/e into tests/exec/k.
 def lowered_programs():
@@ -512,7 +496,6 @@ def lowered_programs():
         k_directory = "tests/exec/k" + directory[len("tests/exec/e") :]
         pairs += [(f"{directory}/{n}", f"{k_directory}/{n[: -len('.e')]}.k") for n in sorted(names) if n.endswith(".e")]
     return pairs
-
 
 # Each lowered program that is not what `coree-test lower` gives now for its
 # Core-E.
@@ -536,19 +519,16 @@ def stale_lowerings(lake):
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         return [s for s in pool.map(stale, lowered_programs()) if s]
 
-
 # Where a test program's artifact (.petk), its text (.txt) and, for a lowered
 # program, its Core-E (.e) go: its path under tests/ without .k, with - for /.
 def fixture_stem(k):
     return exec_gen_dir + "fixtures/" + k[len("tests/") : -len(".k")].replace("/", "-")
-
 
 def run_on_files(lake, program, args):
     """Runs a program of lean/ on all of them, some at a time: Windows takes a command line of
     32767 characters at most."""
     for i in range(0, len(args), 50):
         subprocess.run([lake, "exe", program, *args[i : i + 50]], cwd="lean", check=True, capture_output=True, encoding="utf-8")
-
 
 def encode_fixtures(target, source, env):
     lake = shutil.which("lake")
@@ -608,7 +588,6 @@ def encode_fixtures(target, source, env):
             out.write(f'\t{{ "{name}", ARTIFACT_{i}, sizeof(ARTIFACT_{i}) - 1, TEXT_{i} }},\n')
         out.write("};\n")
     return None
-
 
 # The files beside fixtures.gen.inc are its targets too, which tests/exec/run.py
 # copies, so that a cached build brings them with it.

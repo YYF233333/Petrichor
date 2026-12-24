@@ -76,7 +76,7 @@ jobs:
       - name: Generate what the language itself has
         working-directory: .
         run: python src/compiler/language_gen.py
-      - name: Generate the rows of the library that Core-E calls
+      - name: Generate signatures of library operations for constant evaluation
         working-directory: .
         run: python src/library/gen_library.py
       - name: Check that each rule of the spec has its questions and its errors

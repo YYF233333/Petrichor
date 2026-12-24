@@ -56,7 +56,7 @@ def methods (receiver : Ty) (n : NameId) (around : Around := {}) : List Entry :=
 /-- `floor(T)` and alike: on an `int`, on a `float`, and on the values of the engine that have
 a method of the name (§3.5.3). -/
 def onNumbers (name : String) (onInt : Form [int] int) (vectors : List Builtin) : List Entry :=
-  [.plain [int] _ onInt, Host.one [float] float fun _ => .str `util (name ++ "f")] ++
+  [.plain [int] _ onInt, Host.one [float] float (.str `util (name ++ "f"))] ++
     vectors.map fun v => Host.one [.builtin v] (.builtin v) (Host.named v name)
 
 def floats : List Builtin := [.vector2, .vector3, .vector4]
@@ -78,7 +78,7 @@ def snappedInt (l r : Builtin) : Option Entry := do
 
 /-- `floori(f)` and alike: the function on a `float`, made an `int`. -/
 def toInt (name : String) : Entry :=
-  .plain [float] _ (of1 Library.intOfFloat (.row (Host.row (r := float) fun _ => .str `util name) (.cons (.arg 0) .nil)))
+  .plain [float] _ (of1 Library.intOfFloat (.row (Host.row (r := float) (.str `util name)) (.cons (.arg 0) .nil)))
 
 /-- `is_instance_of(x, TYPE_INT)` and `is_instance_of(x, script)`, which only test (§3.1.3 point 2).
 With a type in the second place it is `x is T`, and shows something. -/
@@ -94,9 +94,9 @@ def isValid : Entry where
   least := 1
   result := fun _ => bool
   form := fun
-    | [.variant], 1 => some (of1 (request · `util.is_instance_valid [] [0]) (.arg 0))
+    | [.variant], 1 => some (of1 ⟨`util.is_instance_valid⟩ (.arg 0))
     | [.option t], 1 => if Host.isObject t then
-        some (.case (.arg 0) (fun _ => .option) (.cons (.bool false) (.cons (alive t (.arg 1)) .nil))) else none
+        some (.case (.arg 0) .option (.cons (.bool false) (.cons (alive t (.arg 1)) .nil))) else none
     | [t], 1 => if Host.isObject t then some (alive t (.arg 0)) else none
     | _, _ => none
 where
@@ -132,13 +132,13 @@ def called (n : NameId) (given : Nat) (around : Around := {}) : List Entry :=
   | Front.Word.floor => onNumbers "floor" (.arg 0) floats
   | Front.Word.ceil => onNumbers "ceil" (.arg 0) floats
   | Front.Word.round => onNumbers "round" (.arg 0) floats
-  | Front.Word.abs => onNumbers "abs" (.row (Host.row fun _ => `util.absi) (.cons (.arg 0) .nil)) (floats ++ ints)
-  | Front.Word.sign => onNumbers "sign" (.row (Host.row fun _ => `util.signi) (.cons (.arg 0) .nil)) (floats ++ ints)
+  | Front.Word.abs => onNumbers "abs" (.row (Host.row `util.absi) (.cons (.arg 0) .nil)) (floats ++ ints)
+  | Front.Word.sign => onNumbers "sign" (.row (Host.row `util.signi) (.cons (.arg 0) .nil)) (floats ++ ints)
   | Front.Word.floori => [toInt "floorf"]
   | Front.Word.ceili => [toInt "ceilf"]
   | Front.Word.roundi => [toInt "roundf"]
-  | Front.Word.wrap => [Host.one [int, int, int] int fun _ => `util.wrapi, Host.one [float, float, float] float fun _ => `util.wrapf]
-  | Front.Word.lerp => Host.one [float, float, float] float (fun _ => `util.lerpf) ::
+  | Front.Word.wrap => [Host.one [int, int, int] int `util.wrapi, Host.one [float, float, float] float `util.wrapf]
+  | Front.Word.lerp => Host.one [float, float, float] float (`util.lerpf) ::
       lerps.map fun (v, m) => Host.one [.builtin v, .builtin v, float] (.builtin v) (Host.named v m)
   | Front.Word.snapped => under Table.functions n ++ (snappedInt .int .int).toList ++
       (floats ++ ints).map fun v => Host.one [.builtin v, .builtin v] (.builtin v) (Host.named v "snapped")
@@ -158,10 +158,10 @@ def ordered (op : BinaryOp) : Entry where
   asks := [.has 0 .ord]
   form := fun
     | [t], 2 => match op with
-      | .less => some (of2 (Library.value_less · t) (.arg 0) (.arg 1))
-      | .lessEqual => some (of2 (Library.value_at_most · t) (.arg 0) (.arg 1))
-      | .greater => some (of2 (Library.value_less · t) (.arg 1) (.arg 0))
-      | .greaterEqual => some (of2 (Library.value_at_most · t) (.arg 1) (.arg 0))
+      | .less => some (of2 (Library.value_less t) (.arg 0) (.arg 1))
+      | .lessEqual => some (of2 (Library.value_at_most t) (.arg 0) (.arg 1))
+      | .greater => some (of2 (Library.value_less t) (.arg 1) (.arg 0))
+      | .greaterEqual => some (of2 (Library.value_at_most t) (.arg 1) (.arg 0))
       | _ => none
     | _, _ => none
 
@@ -215,7 +215,7 @@ structure Side where
 def numberOf {Γ : List Ty} (t : Ty) (x : Form Γ t) : Form Γ int :=
   match t, x with
   | .enum_ (.engine _ _) [], x => .number x
-  | t, x => of1 (Library.enum_int · t) x
+  | t, x => of1 (Library.enum_int t) x
 
 /-- The number of a case, and any other operand as it is. -/
 def Side.number (s : Side) : Ty := if s.plain then int else s.type
@@ -229,8 +229,8 @@ def inBuiltin (l r : Ty) : Option Entry := do
   let .builtin b := r | none
   let found (at_ : Form [l, .builtin b] int) : Entry := .plain _ _ (negated (of2 (core .ltInt) at_ (.int 0)))
   if e : b = .bareArray then
-    return found (of3 (Library.array_find · .variant l) (of1 asArray (.arg 1 (by rw [e]; rfl))) (.arg 0) (.int 0))
-  if b.elem?.isSome then return found (of3 (Library.packed_find · (.builtin b) l) (.arg 1) (.arg 0) (.int 0))
+    return found (of3 (Library.array_find .variant l) (of1 asArray (.arg 1 (by rw [e]; rfl))) (.arg 0) (.int 0))
+  if b.elem?.isSome then return found (of3 (Library.packed_find (.builtin b) l) (.arg 1) (.arg 0) (.int 0))
   let .builtin a := l | none
   let x ← asText (Γ := [.builtin a, .builtin b]) a (.arg 0)
   let c ← asText (Γ := [.builtin a, .builtin b]) b (.arg 1)
@@ -239,8 +239,8 @@ def inBuiltin (l r : Ty) : Option Entry := do
 /-- `x == v` for a `Variant` and a value that the engine can hold. -/
 def withVariant (l r : Ty) : Option Entry :=
   let whole (t : Ty) (i : Nat) (h : [l, r][i]? = some t) : Form [l, r] .variant :=
-    if v : t = .variant then .arg i (v ▸ h) else of1 (Library.variant_of · t) (.arg i h)
-  if l = .variant ∨ r = .variant then some (.plain [l, r] _ (of2 (Library.value_eq · .variant) (whole l 0 rfl) (whole r 1 rfl)))
+    if v : t = .variant then .arg i (v ▸ h) else of1 (Library.variant_of t) (.arg i h)
+  if l = .variant ∨ r = .variant then some (.plain [l, r] _ (of2 (Library.value_eq .variant) (whole l 0 rfl) (whole r 1 rfl)))
   else none
 
 /-- `l op r`, where the language itself has the operator on these types. The engine's own, as
@@ -273,7 +273,7 @@ where
 
 /-- `x == None` for a `T?`, and `x == null` for a `Variant`. -/
 def isNone : (t : Ty) → Option (Form [t] bool)
-  | .option _ => some (.case (.arg 0) (fun _ => .option) (.cons (.bool true) (.cons (.bool false) .nil)))
+  | .option _ => some (.case (.arg 0) .option (.cons (.bool true) (.cons (.bool false) .nil)))
   | .variant => some (of1 Library.variant_isNil (.arg 0))
   | _ => none
 
@@ -283,9 +283,9 @@ def format (x : Ty) : Form [string, x] string :=
   if h : x = .array .variant then h ▸ of2 Library.text_format (.arg 0) (.arg 1)
   else
     have item : Form ([string, x] ++ [.array .variant]) .variant :=
-      if v : x = .variant then .arg 1 (by simp [v]) else of1 (Library.variant_of · x) (.arg 1)
-    .keep (.row (Library.array_new · .variant) .nil)
-      (.seq (of2 (Library.array_push · .variant) (.arg 2) item) (of2 Library.text_format (.arg 0) (.arg 2)))
+      if v : x = .variant then .arg 1 (by simp [v]) else of1 (Library.variant_of x) (.arg 1)
+    .keep (.row (Library.array_new .variant) .nil)
+      (.seq (of2 (Library.array_push .variant) (.arg 2) item) (of2 Library.text_format (.arg 0) (.arg 2)))
 
 def unary (op : UnaryOp) (t : Side) : Option Entry :=
   match t.number with
@@ -298,14 +298,14 @@ def unary (op : UnaryOp) (t : Side) : Option Entry :=
   | _ => none
 
 /-- `T(x)` for any `x` that a value of the engine can stand for. -/
-def encoded (t : Ty) (row : Names → (x : Ty) → Row [x] t) : Entry where
+def encoded (t : Ty) (row : (x : Ty) → Row [x] t) : Entry where
   vars := 1
   params := id
   least := 1
   result := fun _ => t
   asks := [.has 0 .toVariant]
   form := fun
-    | [x], 1 => some (of1 (row · x) (.arg 0))
+    | [x], 1 => some (of1 (row x) (.arg 0))
     | _, _ => none
 
 /-- `P(xs)`. Of a bare array each item is converted when it runs (§6.1.2 point 1). -/
@@ -313,8 +313,8 @@ def packedFrom (b : Builtin) : List Entry :=
   match b.elem? with
   | none => []
   | some e =>
-    [.plain [.array (.builtin e)] _ (of1 (Library.packed_from_array · (.builtin b) (.builtin e)) (.arg 0)),
-     .plain [.builtin .bareArray] _ (of1 (Library.packed_from_array · (.builtin b) .variant) (of1 asArray (.arg 0)))]
+    [.plain [.array (.builtin e)] _ (of1 (Library.packed_from_array (.builtin b) (.builtin e)) (.arg 0)),
+     .plain [.builtin .bareArray] _ (of1 (Library.packed_from_array (.builtin b) .variant) (of1 asArray (.arg 0)))]
 
 /-- `T(v)` of a Variant: what it holds decides how it is converted (§3.1.2). No handle of the engine is
 made this way. -/
@@ -322,23 +322,23 @@ def fromVariant (b : Builtin) : List Entry :=
   let there : Bool := match b with
     | .bareCallable | .bareSignal | .rid => false
     | _ => true
-  if there then [{ Entry.plain [.variant] _ (of1 (Library.variant_construct · (.builtin b)) (.arg 0)) with exact := true }] else []
+  if there then [{ Entry.plain [.variant] _ (of1 (Library.variant_construct (.builtin b)) (.arg 0)) with exact := true }] else []
 
 /-- `Array(xs)` and `Dictionary(d)`: what the engine knows such a one as (§6.4.1). -/
 def bareOf : Builtin → List Entry
   | .bareArray =>
     [{ vars := 1, params := fun | [t] => [.array t] | _ => [], least := 1, result := fun _ => .builtin .bareArray, asks := [.has 0 .toVariant]
        form := fun
-        | [t], 1 => some (of1 (Library.value_encode_array · (.array t)) (.arg 0))
+        | [t], 1 => some (of1 (Library.value_encode_array (.array t)) (.arg 0))
         | _, _ => none },
-     .plain [.builtin .bareArray] _ (of1 (Library.value_encode_array · (.builtin .bareArray)) (.arg 0))]
+     .plain [.builtin .bareArray] _ (of1 (Library.value_encode_array (.builtin .bareArray)) (.arg 0))]
   | .bareDict =>
     [{ vars := 2, params := fun | [k, v] => [.dict k v] | _ => [], least := 1, result := fun _ => .builtin .bareDict
        asks := [.has 0 .toVariant, .has 1 .toVariant]
        form := fun
-        | [k, v], 1 => some (of1 (Library.value_encode_dict · (.dict k v)) (.arg 0))
+        | [k, v], 1 => some (of1 (Library.value_encode_dict (.dict k v)) (.arg 0))
         | _, _ => none },
-     .plain [.builtin .bareDict] _ (of1 (Library.value_encode_dict · (.builtin .bareDict)) (.arg 0))]
+     .plain [.builtin .bareDict] _ (of1 (Library.value_encode_dict (.builtin .bareDict)) (.arg 0))]
   | _ => []
 
 /-- `T(...)` for a type that the language makes itself. -/
@@ -350,7 +350,7 @@ def explicit (t : Ty) : List Entry :=
   | .builtin b => (written t ++ Table.explicit b ++ packedFrom b ++ fromVariant b).map fun e => { e with own := e.params [] = [t] }
   -- One without fields. The engine's take any number, a script's only those of its cases.
   | .enum_ (.engine o n) [] => [.plain [int] (.enum_ (.engine o n) []) (.openEnum (.arg 0))]
-  | .enum_ (.script _) _ => [.plain [int] t (of1 (Library.enum_of · t) (.arg 0))]
+  | .enum_ (.script _) _ => [.plain [int] t (of1 (Library.enum_of t) (.arg 0))]
   | _ => []
 
 /-- `T.n(...)` for a function that the type `T` has by itself: `Task.delay`. `T.try_from`

@@ -44,10 +44,8 @@ BASIC |= {name: name[0].lower() + name[1:] for name in PACKED}
 HOST = {"Object", "WeakRef", "Node", "Resource", "Error", "ConversionError"}
 VARS = ["R", "T", "K", "V", "E", "U", "S", "F", "P", "J", "C", "A", "B", "X", "Y"]
 
-
 class Unread(Exception):
     pass
-
 
 class Lexer:
     TOKEN = re.compile(r"\s*(->|#\d+|i'|-?\d+(?![\w.])|@?[A-Za-z_][\w.]*|[()\[\]{},?=:]|\"\"|\S)")
@@ -83,7 +81,6 @@ class Lexer:
     def done(self):
         return self.at >= len(self.toks)
 
-
 def type_(lx):
     t = lx.next()
     if t == "func":
@@ -112,7 +109,6 @@ def type_(lx):
         t = ("Option", t)
     return t
 
-
 def items(lx, end, one):
     out = []
     while not lx.eat(end):
@@ -121,7 +117,6 @@ def items(lx, end, one):
             lx.want(end)
             break
     return out
-
 
 def param(lx):
     if lx.peek() == "." or lx.peek(1) == "...":
@@ -135,7 +130,6 @@ def param(lx):
             default += "()"
     return t, default
 
-
 def forms_op(lx):
     lx.want("op")
     name = ""
@@ -146,7 +140,6 @@ def forms_op(lx):
     if not lx.done():
         raise Unread("a condition in words: " + " ".join(lx.toks[lx.at:]))
     return [("op", None, name, ps)]
-
 
 def forms(source):
     """The forms of a line: (kind, receiver, name, parameters)."""
@@ -207,14 +200,12 @@ def forms(source):
             return out
         lx.want(",")
 
-
 def code(lx):
     e = code1(lx)
     if lx.peek() == "," and lx.peek(1) == "then":
         lx.next(), lx.next()
         return ("seq", e, code(lx))
     return e
-
 
 def code1(lx):
     t = lx.next()
@@ -272,7 +263,6 @@ def code1(lx):
             return ("bound", t)
     raise Unread(f"code at `{t}`")
 
-
 def parse_codes(text, count):
     """The code of each of `count` forms, which stand in one line in the same order."""
     text = text.split(";")[0]  # What follows is a remark on the order of releases.
@@ -289,7 +279,6 @@ def parse_codes(text, count):
         raise Unread(f"{count} forms, {len(out)} codes")
     return out if len(out) == count else out * count
 
-
 def lines(path):
     for n, line in enumerate(open(path, encoding="utf-8"), 1):
         line = line.strip()
@@ -299,7 +288,6 @@ def lines(path):
             source, result = source.rsplit(" -> ", 1) if " -> " in source else (source, "()")
             yield n, spec, source, result, core, faults
 
-
 def read(source, result, core):
     fs = forms(source)
     lx = Lexer(result)
@@ -307,7 +295,6 @@ def read(source, result, core):
     if not lx.done():
         raise Unread("the result in words")
     return fs, r, parse_codes(core, len(fs))
-
 
 # The rules whose lines are the part `builtins`; a line's rule is a number of the spec.
 MINE = ("3.2.1", "3.5", "4.4", "4.5.1")
@@ -405,10 +392,8 @@ BY_HAND = {
     "instance_from_id(int)": ENGINE,
 }
 
-
 def is_mine(spec):
     return any(spec == m or spec.startswith(m + ".") for m in MINE)
-
 
 def sort(path):
     """The lines read, those by hand, and what is wrong with BY_HAND."""
@@ -428,30 +413,17 @@ def sort(path):
         wrong.append(f"{path}: no line `{source}`, which is in BY_HAND")
     return ours, by_hand, wrong
 
-
-
 # ---- The table -------------------------------------------------------------------------
 
 def library():
     """Of each row of the library: how many types it takes, and which abilities its
     entries ask for, by the types of their operands."""
-    rows = [gen_library.Row(l) for l in (REPO / LIBRARY).read_text(encoding="utf-8").splitlines()
-            if re.match(r"(prim|storage|request|contract) ", l)]
-    families = {r.name: r for r in rows if r.kind == "storage"}
-    make = {"storage": gen_library.family, "prim": gen_library.prim, "request": gen_library.request,
-            "contract": gen_library.contract}
     out = {}
-    for row in rows:
-        if row.name in gen_library.BY_HAND:
-            continue
-        text = make[row.kind](row, families)
-        letters = re.search(rf"def {row.lean_name()} \(N : Names\)(?: \((.*?) : Ty\))?", text)[1]
+    for row, letters, _, result in gen_library.signatures(REPO / LIBRARY):
         bounds = [(x.split(":")[0].strip(), c.strip()) for x in row.types if ":" in x for c in x.split(":")[1].split("&")]
-        operands = [p.lstrip("&") for p in row.params if p != "Ctx" and not p.startswith("Type[")]
-        gives = re.search(rf"def {row.lean_name()} .*? : Row \[.*\] (.*) :=", text)[1]
-        out[row.name] = (len((letters or "").split()), bounds, operands, gives != ".void")
+        operands = [p.lstrip("&") for p in row.params if p not in ("Ctx", "Site") and not p.startswith("Type[")]
+        out[row.name] = (len(letters), bounds, operands, result != ".void")
     return out
-
 
 def variables(t):
     if t[0] == "var":
@@ -461,7 +433,6 @@ def variables(t):
         for u in part if isinstance(part, list) else [part] if isinstance(part, tuple) else []:
             out += variables(u)
     return out
-
 
 def lean(t):
     """The type as a term of `Ty`."""
@@ -480,7 +451,6 @@ def lean(t):
             "Settled": "settled"}[head]
     return f"(.{name} {' '.join(map(lean, args))})"
 
-
 def match_type(pattern, t, found):
     """The types in `t` for the letters of the library's `pattern`."""
     if pattern[0] == "var":
@@ -491,12 +461,10 @@ def match_type(pattern, t, found):
                 if isinstance(a, tuple):
                     match_type(a, b, found)
 
-
 # The arms of a `case` in the order of the type.
 TAGS = {"None": ("option", ["None", "Some"]), "Some": ("option", ["None", "Some"]), "Ok": ("result", ["Ok", "Err"]),
         "Err": ("result", ["Ok", "Err"]), "true": ("bool", ["false", "true"]), "false": ("bool", ["false", "true"])}
 SIZES = {"Array": "array.size", "Dictionary": "dict.size", "var": "packed.size"}
-
 
 # The same method of a bare container, whose items are Variants (§3.5.2 point 2), is made of
 # the line for `Array[T]` or `Dictionary[K, V]`: it is handed over in a view (§8.2.2).
@@ -507,7 +475,6 @@ STAYS_BARE = {"filter", "slice", "duplicate", "duplicate_deep", "merged"}
 STORES = {"append", "push_back", "push_front", "insert", "fill"}
 # A bare dictionary finds its keys as the engine does, by rows of its own.
 BY_KEY = {"get", "set", "has", "erase", "get_or_add", "has_all"}
-
 
 class Entry:
     bare = False
@@ -614,7 +581,7 @@ class Entry:
                     out = f"(.raise{text} {out})"
                 else:
                     out = f"(.cons {t(body, xs)} {out})"
-            return f"(.case {t(e[1])} (fun _ => .{kind}) {out})"
+            return f"(.case {t(e[1])} .{kind} {out})"
         raise Unread(f"no term for {e[0]}")
 
     def cons(self, items):
@@ -626,7 +593,7 @@ class Entry:
     def row(self, name, args):
         if name in self.rows:
             types = " _" * self.rows[name][0]
-            f = f"(Library.{re.sub(r'[^A-Za-z0-9_]', '_', name)} ·{types})" if types else f"Library.{re.sub(r'[^A-Za-z0-9_]', '_', name)}"
+            f = f"(Library.{re.sub(r'[^A-Za-z0-9_]', '_', name)}{types})" if types else f"Library.{re.sub(r'[^A-Za-z0-9_]', '_', name)}"
         elif re.fullmatch(r"[a-z]\w*", name):
             f = f"(core .{name})"
         else:
@@ -697,11 +664,9 @@ class Entry:
         lines.append("    | _, _ => none")
         return "\n".join(lines)
 
-
 OPS = {"+": "add", "-": "subtract", "*": "multiply", "/": "divide", "%": "modulo", "**": "power", "&": "bitAnd", "|": "bitOr",
        "^": "bitXor", "<<": "shiftLeft", ">>": "shiftRight", "==": "equal", "<": "less", "<=": "lessEqual", "in": "in_",
        "and": "and", "or": "or", "not": "not", "~": "bitNot", "unary-": "negate", "unary+": "plus"}
-
 
 def spell_out(forms_, result):
     """A form that takes a packed array as an argument, once for each kind of them."""
@@ -713,7 +678,6 @@ def spell_out(forms_, result):
                        put[result[1]] if result[0] == "var" else result, code_)
         else:
             yield kind, recv, name, params, result, code_
-
 
 def entries(ours):
     """The entries of the lines read, by their names in Lean."""
@@ -728,7 +692,6 @@ def entries(ours):
                     lean_name, i = f"{base}_{i}", i + 1
                 out[lean_name] = e
     return out
-
 
 def lean_table(out, path):
     """The module Language.Table: the entries, and by what they are looked up."""
@@ -802,7 +765,6 @@ def all : List (String × List String × Entry) := [
 end Check.Builtin.Table
 """
 
-
 # Called by name, these go before every member of a class (§2.3 point 3, §3.5.3), and so do
 # the engine's functions, which are not here. The lines of other rules that have one:
 FUNCTIONS_ELSEWHERE = ["is_instance_of", "load", "preload"]
@@ -820,7 +782,6 @@ SPOKEN_OF = ["Error", "Object", "RefCounted", "Resource", "Node", "WeakRef", "Sc
              "_static_init", "readonly"]
 # What methods.txt calls a method that a program declares.
 ANY = {"f", "m", "try_m"}
-
 
 def names(source):
     """The functions and the members that a form names, also where its types cannot be read:
@@ -843,7 +804,6 @@ def names(source):
             (members if inside else functions).append(m.group(2))
     return functions, members
 
-
 def words(path):
     """The names that the language gives a meaning, each once: the functions, then those
     that any nearer declaration hides, and then the others. With them go the two counts."""
@@ -858,7 +818,6 @@ def words(path):
     functions = list(dict.fromkeys(functions + FUNCTIONS_ELSEWHERE))
     out = [w for w in dict.fromkeys(functions + HIDDEN + TYPES + SPOKEN_OF + members) if w not in ANY]
     return out, len(functions), len(functions) + len(HIDDEN)
-
 
 def lean_words(out, functions, hidden, path):
     rows, line = [], ""
@@ -899,7 +858,6 @@ end Word
 end Front
 """
 
-
 def cxx_words(out):
     rows = "\n".join(f'\t"{w}", // {i}' for i, w in enumerate(out))
     return f"""// Written by {SCRIPT}. Do not edit.
@@ -919,7 +877,6 @@ inline constexpr std::string_view LANGUAGE_WORDS[] = {{
 }} // namespace petrichor
 """
 
-
 def generate(out_h, lean_dir):
     ours, _, wrong = sort(REPO / METHODS)
     if wrong:
@@ -930,7 +887,6 @@ def generate(out_h, lean_dir):
     fresh.write(out_h, cxx_words(out))
     path = pathlib.Path(lean_dir) / "Language/Table.lean"
     fresh.write(path, lean_table(entries(ours), path.resolve()))
-
 
 if __name__ == "__main__":
     if len(sys.argv) not in (1, 3):

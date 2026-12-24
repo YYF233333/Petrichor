@@ -1,16 +1,16 @@
-import Front.Check.Fit
+import CoreE.Fit
 import CoreE.Text
 import CoreE.Lower
 
 /-
-`Check.Fit` beside `checkE` on the programs of tests/core-e: what the invariant accepts,
-`checkE` has to accept. The programs of `pending` have forms that `checkE` does not take
+`CoreE.Fit` beside `checkE` on the programs of tests/core-e: on supported forms the two
+checks should agree. The programs of `pending` have forms that `checkE` does not take
 yet; the invariant has to accept them. Those of `fit` are small ones for single rules: it
 accepts `yes-*` and refuses `no-*`. The exceptions are listed, each with its reason,
 and one that is none any more fails.
 -/
 
-open CoreK CoreE Check.Fit
+open CoreK CoreE CoreE.Fit
 
 def dir : System.FilePath := ".." / "tests" / "core-e"
 

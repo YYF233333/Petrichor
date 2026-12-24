@@ -19,21 +19,6 @@ open Front (DeclView Decl BodyId ConstVal)
 
 local infixr:60 " ≫ " => Step.seq
 
-/-! ## What stands at the beginning -/
-
-/-- The value of `self` for the code of an entry, which has it as an operand (§4.3.1 point 3). -/
-def Cx.withSelf (c : Cx) : W Cx := do
-  if !c.site.self then return c
-  -- A struct is a value, which its method borrows (§2.1.2 point 3).
-  if let .struct_ .. := c.view then
-    let i ← c.N.id c.view.ty
-    let x ← modifyGet (·.freshLent "self" i)
-    return { c with self := some ⟨c.view.ty, .ofVar c.view.ty x i⟩, kept := i }
-  let t := Rows.receiver c.N c.view.ty
-  let i ← c.N.id t
-  let x ← modifyGet (·.fresh "self" i)
-  return { c with self := some ⟨t, .ofVar t x i⟩, kept := ← c.N.id c.view.ty }
-
 /-! ## Each kind of body -/
 
 /-- The type of a part of the declaration. -/
@@ -45,8 +30,6 @@ def partType (d : DeclId) (p : Front.Part) : Judge St View := do
 /-- Statements that give what `gives` says. An error that the end can be reached stands at `at_`. -/
 def Cx.statements (c : Cx) (gives : Judge St View) (at_ : Place) (b : Syntax.Block) : Step :=
   Walk.body c (some gives) at_ b
-    -- Where the end can be reached, the code ends there. Else nothing is behind this.
-    ≫ { run := fun _ s => s.ends ⟨Walk.root b, .out⟩ (.ret []), keeps := fun _ l => l.ends _ _ _ }
 
 /-- An expression whose value goes to a place of the type `t`. -/
 def Cx.initial (c : Cx) (t : Judge St View) (e : Expr) : Step :=
@@ -54,7 +37,7 @@ def Cx.initial (c : Cx) (t : Judge St View) (e : Expr) : Step :=
   c.returns e.id e.id (Walk.expr c e)
 
 /-- What the call for an item says of `e` already (`Front.Check.Initial`): then nothing is said of
-it again, and if the item failed, that is why there is no code. -/
+it again, and if the item failed, there is nothing else to check. -/
 def saidBefore (d : DeclId) (e : Decl) : Judge St Unit := do
   if !e.typed then let _ ← partType d .value
   if e.kind matches .const | .case then
@@ -64,32 +47,33 @@ def saidBefore (d : DeclId) (e : Decl) : Judge St Unit := do
 
 /-- The code of a body of the declaration `d`, which is `e` and stands at `at_`. -/
 def bodyStep (c : Cx) (d : DeclId) (e : Decl) (at_ : Place) : (r : CoreK.Role) → r.Tree → Step
-  | .func, t => .inputs c.N (inputsOf d (Walk.root t) e.params) ≫ c.statements (partType d .result) at_ t
+  | .func, t => .inputs (inputsOf d (Walk.root t) e.params) ≫ c.statements (partType d .result) at_ t
   | .getter, t => c.statements (partType d .value) at_ t
   | .setter, (ps, t) =>
     let x : Option NameId := match ps with | .present _ (.mk _ _ (some x) .. :: _) => some x.name | _ => none
-    .inputs c.N [{ name := x, node := Walk.root t, type := partType d .value }] ≫ c.statements (pure .void) at_ t
+    .inputs [{ name := x, node := Walk.root t, type := partType d .value }] ≫ c.statements (pure .void) at_ t
   -- The number of a case is worked out as an item, and nothing runs for it.
   | .init, t => if e.kind == .case then .stay else c.initial (do saidBefore d e; partType d .value) t
-  | .default i, t => c.earlier d e i ≫ c.initial (partType d (.param i)) t
+  | .default i, t => earlier d e i ≫ c.initial (partType d (.param i)) t
   | .annotation _, .mk l _ _ as =>
     if as.isEmpty then .stay else c.unwritten "constants" l.id
 
-/-- The state after checking a body with the given writer. -/
-def runBody (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (code : Emit.Writer) : St :=
+/-- The facts and diagnostics from checking a single body. -/
+def runBody (v : DeclView) (b : BodyId) (t : b.role.Tree) : St :=
   match v.decl? b.owner, (scopeEnv (σ := Unit) b.owner).run v () with
   | some e, (.ok Δ, _) =>
-    let c := Cx.ofBody v N b t Δ
-    let (c, code) := (do
-      let i ← modifyGet fun w => let (c, tables) := w.tables.named "Ctx"; (c, { w with tables })
-      let ctx ← modifyGet (·.fresh "ctx" i)
-      modify ({ · with ctx })
-      let c ← c.withSelf
-      let _ ← modifyGet (·.start)
-      return c : W Cx) code
+    let c := Cx.ofBody v b Δ
     -- Another name for a type has no value (§2.3.7).
-    if e.kind == .const && !e.typed && !(v.item (.alias b.owner none) matches .value) then { code }
-    else (bodyStep c b.owner e (declPlace v b.owner) b.role t).run v { code }
-  | _, _ => { code }
+    if e.kind == .const && !e.typed && !(v.item (.alias b.owner none) matches .value) then {}
+    else (bodyStep c b.owner e (declPlace v b.owner) b.role t).run v {}
+  | _, _ => {}
+
+/-- Keep the first missing check in a body and all source diagnostics. -/
+def bodyReports (v : DeclView) (b : BodyId) (t : b.role.Tree) : List Diag :=
+  once false (runBody v b t).reports.reverse
+where
+  once (seen : Bool) : List Diag → List Diag
+    | [] => []
+    | d :: ds => if d.issue matches .internal _ then if seen then once true ds else d :: once true ds else d :: once seen ds
 
 end Check

@@ -4,10 +4,9 @@ import Library
 import Front.Proof.Reads
 
 /-
-How a value of one type becomes one of another (§3.1.1), and the code of it.
+How a value of one type becomes one of another (§3.1.1).
 
-`How s t` is what `Conv` allows, as data, with the types in its own type: whoever has one
-can write the code, and there is no way to write it for other types (`How.run`). `convert`
+`How s t` describes a conversion for constant evaluation. `convert`
 finds it. It branches on nothing but the forms of the two types and on `⊑`, whose answer no
 repair changes. That a type has a representation for the engine is demanded, since a yes
 there may be no more than doubt (`Judge.demand`).
@@ -20,14 +19,13 @@ open Front (DeclView)
 /-- `s ⊑ t`, in some view of the project. No repair takes it back. -/
 def Above (s t : Ty) : Prop := ∃ (v : DeclView) (Δ : Env), keeps v.hier Δ s t = true
 
-def viewed {s t : Ty} (_ : Above s t) : Row [s] t := { op := fun _ r => pure (.view r), moves := true }
 /-! ## Conversions -/
 
 inductive How : Ty → Ty → Type where
   | same {t : Ty} : How t t
   | up {s t : Ty} (h : Above s t) : How s t
   /-- By a row of the library. -/
-  | row {s t : Ty} (r : Names → Row [s] t) : How s t
+  | row {s t : Ty} (r : Row [s] t) : How s t
   | seq {s u t : Ty} (h : How s u) (k : How u t) : How s t
   /-- A new layer of `Option` goes around. -/
   | wrap {s t : Ty} (h : How s t) : How s (.option t)
@@ -35,47 +33,34 @@ inductive How : Ty → Ty → Type where
   | under {s t : Ty} (h : How s t) : How (.option s) (.option t)
   | result {a b e f : Ty} (h : How a b) (k : How e f) : How (.result a e) (.result b f)
 
-def How.run (N : Names) (loc : Loc) : {s t : Ty} → How s t → Val s → W (Val t)
-  | _, _, .same, v => pure v
-  | _, _, .up h, v => (viewed h).run N (.cons v .nil) loc
-  | _, _, .row r, v => (r N).run N (.cons v .nil) loc
-  | _, _, .seq h k, v => do k.run N loc (← h.run N loc v)
-  | _, _, .wrap h, v => do (makeSome N).run N (.cons (← h.run N loc v) .nil) loc
-  | _, _, .under h, v => v.cases N .option (loc := loc) <|
-      .cons (fun .nil => block ((makeNone N).run N .nil loc) loc) <|
-      .cons (fun (.cons x .nil) => block (do (makeSome N).run N (.cons (← h.run N loc x) .nil) loc) loc) .nil
-  | _, _, .result h k, v => v.cases N .result (loc := loc) <|
-      .cons (fun (.cons x .nil) => block (do (makeOk N).run N (.cons (← h.run N loc x) .nil) loc) loc) <|
-      .cons (fun (.cons x .nil) => block (do (makeErr N).run N (.cons (← k.run N loc x) .nil) loc) loc) .nil
-
 /-- The same on an operand of a larger operation. -/
 def How.form : {Γ : List Ty} → {s t : Ty} → How s t → Form Γ s → Form Γ t
   | _, _, _, .same, x => x
-  | _, _, _, .up h, x => .row (fun _ => viewed h) (.cons x .nil)
+  | _, _, _, .up _, x => .row Builtin.sameAs (.cons x .nil)
   | _, _, _, .row r, x => .row r (.cons x .nil)
   | _, _, _, .seq h k, x => k.form (h.form x)
   | _, _, _, .wrap h, x => .row makeSome (.cons (h.form x) .nil)
-  | Γ, _, _, .under h, x => .case x (fun _ => .option)
+  | Γ, _, _, .under h, x => .case x .option
       (.cons (.row makeNone .nil) (.cons (.row makeSome (.cons (h.form (.arg Γ.length (by simp))) .nil)) .nil))
-  | Γ, _, _, .result h k, x => .case x (fun _ => .result)
+  | Γ, _, _, .result h k, x => .case x .result
       (.cons (.row makeOk (.cons (h.form (.arg Γ.length (by simp))) .nil))
         (.cons (.row makeErr (.cons (k.form (.arg Γ.length (by simp))) .nil)) .nil))
 
 /-- Numbers, vectors, enums and texts (§3.1.1 point 2). -/
 def widen : (s t : Ty) → Judge St (Option (How s t))
   | .builtin .int, .builtin .float => return some (.row Library.floatOfInt)
-  | .builtin .vector2i, .builtin .vector2 => return some (.row (primitive · `Vector2.new.Vector2i))
-  | .builtin .vector3i, .builtin .vector3 => return some (.row (primitive · `Vector3.new.Vector3i))
-  | .builtin .vector4i, .builtin .vector4 => return some (.row (primitive · `Vector4.new.Vector4i))
-  | .builtin .rect2i, .builtin .rect2 => return some (.row (primitive · `Rect2.new.Rect2i))
+  | .builtin .vector2i, .builtin .vector2 => return some (.row ⟨`Vector2.new.Vector2i⟩)
+  | .builtin .vector3i, .builtin .vector3 => return some (.row ⟨`Vector3.new.Vector3i⟩)
+  | .builtin .vector4i, .builtin .vector4 => return some (.row ⟨`Vector4.new.Vector4i⟩)
+  | .builtin .rect2i, .builtin .rect2 => return some (.row ⟨`Rect2.new.Rect2i⟩)
   | .builtin .string, .builtin .stringName => return some (.row Library.text_name)
   | .builtin .string, .builtin .nodePath => return some (.row Library.text_path)
   | .builtin .stringName, .builtin .string => return some (.row Library.text_of_name)
   | .builtin .nodePath, .builtin .string => return some (.row Library.text_of_path)
   | .enum_ e as, .builtin .int => do
-    if ← plain e then return some (.row (Library.enum_int · (.enum_ e as))) else return none
+    if ← plain e then return some (.row (Library.enum_int (.enum_ e as))) else return none
   | .enum_ e as, .builtin .float => do
-    if ← plain e then return some (.seq (.row (Library.enum_int · (.enum_ e as))) (.row Library.floatOfInt)) else return none
+    if ← plain e then return some (.seq (.row (Library.enum_int (.enum_ e as))) (.row Library.floatOfInt)) else return none
   | _, _ => return none
 where
   /-- Without fields, so that it is a number. -/
@@ -121,17 +106,17 @@ def isOpen (f : From) : Judge St Unit :=
 
 /-! Rows whose type argument is the product of the parameters. -/
 
-def toRaw (ps : List Ty) (N : Names) : Row [.signal () ps] (.builtin .bareSignal) :=
-  request N `signal.to_raw [payload ps] [0] { fails := true }
+def toRaw (ps : List Ty) : Row [.signal () ps] (.builtin .bareSignal) :=
+  ⟨`signal.to_raw⟩
 
 /-- Whether a `Signal` stands for the other one (§4.4.2). Nothing is handed over for it. -/
-def sameRaw (ps : List Ty) (N : Names) : Row [.signal () ps, .builtin .bareSignal] (.builtin .bool) :=
-  request N `signal.same_raw [payload ps] [0, 1]
+def sameRaw (ps : List Ty) : Row [.signal () ps, .builtin .bareSignal] (.builtin .bool) :=
+  ⟨`signal.same_raw⟩
 
 /-- A container or a function as what the engine has for it, if it can hold it, which nobody asks here. -/
 def toBare : (s t : Ty) → Option (How s t)
-  | .array _, .builtin .bareArray | .dict .., .builtin .bareDict => some (.row (Library.container_bare · _ _))
-  | s, .builtin .bareCallable => if s matches .func .. then some (.row (Library.func_to_callable · s)) else none
+  | .array _, .builtin .bareArray | .dict .., .builtin .bareDict => some (.row (Library.container_bare _ _))
+  | s, .builtin .bareCallable => if s matches .func .. then some (.row (Library.func_to_callable s)) else none
   | _, _ => none
 
 /-- To a type that only the engine reads (§3.1.1 point 5). -/
@@ -140,11 +125,11 @@ def deliver (f : From) : (s t : Ty) → Option (Judge St (How s t))
   | .signal _ ps, .variant | .option (.signal _ ps), .variant => some do
     isOpen f
     crosses f ps
-    return .row (Library.variant_of · _)
+    return .row (Library.variant_of _)
   | s, .variant => some do
     crosses f [s]
     if f.tight then .demand (Front.mayHave f.Δ .notNil s) (Front.mayHave_no · ·) (.mismatch f.is f.wants) f.at_
-    return .row (Library.variant_of · _)
+    return .row (Library.variant_of _)
   | .signal _ ps, .builtin .bareSignal => some do
     isOpen f
     crosses f ps
@@ -181,7 +166,7 @@ def forms (f : From) (s t : Ty) : Judge St (Option (How s t)) :=
     if t.peel.2 = .variant && s.peel.1 > 0 && mayBeNullable f.Δ s.peel.2 then return none
     else if h : t = .variant ∧ s.peel.1 = 0 ∧ mayBeNullable f.Δ s = true then do
       crosses f [s]
-      return some (h.1 ▸ .row (Library.value_native_option · s))
+      return some (h.1 ▸ .row (Library.value_native_option s))
     else if s.peel.1 < t.peel.1 + 1 then do return (← convert { f with spare := true, tight := false } s t).map .wrap
     else match s with
       | .option s => do return (← convert { f with tight := !f.spare } s t).map .under

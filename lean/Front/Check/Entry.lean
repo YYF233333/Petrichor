@@ -11,29 +11,12 @@ src/ops/methods.txt, has one entry for each form there that a script can read;
 namespace Check.Builtin
 open Types
 
-/-! ## Bare containers
-
-A row takes an `Array[T]`. A bare array is handed to it as an `Array[Variant]`, which is only
-a borrow of it, and what such a row makes of a bare one becomes bare again with its holding.
-
-docs/spec/08 does not name these two steps yet, `op[view &Array[Variant]]` of an `Array` and
-`op[view Array]` of an `Array[Variant]`, and the same for dictionaries. `Check.Fit` takes them. -/
-
-/-- A borrow of the value, seen as a `t`. -/
-def borrowedAs {s t : Ty} : Row [s] t where
-  name := `view
-  lent := [0]
-  loads := true
-  op _ r := do
-    let b ← modifyGet fun w => let (b, tables) := w.tables.type (.borrow r) {}; (b, { w with tables })
-    return .view b
-
-def sameAs {s t : Ty} : Row [s] t := { name := `view, op := fun _ r => pure (.view r), moves := true }
-
-def asArray (_ : Names) : Row [.builtin .bareArray] (.array .variant) := borrowedAs
-def asDictionary (_ : Names) : Row [.builtin .bareDict] (.dict .variant .variant) := borrowedAs
-def bareArray (_ : Names) : Row [.array .variant] (.builtin .bareArray) := sameAs
-def bareDictionary (_ : Names) : Row [.dict .variant .variant] (.builtin .bareDict) := sameAs
+/-- A change of view does not change the constant. -/
+def sameAs {s t : Ty} : Row [s] t := ⟨`view⟩
+def asArray : Row [.builtin .bareArray] (.array .variant) := sameAs
+def asDictionary : Row [.builtin .bareDict] (.dict .variant .variant) := sameAs
+def bareArray : Row [.array .variant] (.builtin .bareArray) := sameAs
+def bareDictionary : Row [.dict .variant .variant] (.builtin .bareDict) := sameAs
 
 /-- What an entry asks of its type variables, beside the types of its operands. A variable is
 said by its place. -/

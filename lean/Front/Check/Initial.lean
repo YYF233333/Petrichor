@@ -6,7 +6,7 @@ What an initial value tells before its body is checked: the type of a declaratio
 none (§3.2.2), and the value of a constant or a case (§3.6.3).
 
 **Who reports what.** An expression is worked out by more than one call: for the type of its
-declaration, for the value of the constant, and for the code of the body. Each error in it has
+declaration, for the value of the constant, and when checking the body. Each error in it has
 to be reported once. So the calls stand in an order, and each asks for the one before it first,
 whose failure then is its own reason:
 
@@ -43,24 +43,9 @@ def hasSelf (v : DeclView) (d : DeclId) : Bool :=
     !(e.kind == .field) && selfOf v d != .void
   | none => false
 
-def Cx.of (v : DeclView) (N : Names) (piece : Piece) (d : DeclId) (Δ : Env) : Cx :=
-  { N, here := Check.here v { piece, decl := d, self := hasSelf v d }, decl := N.own `decl d, view := selfOf v d, Δ }
-
-/-- What the entry of a body is called. An annotation has none. -/
-def entryOf (d : DeclId) : CoreK.Role → Lean.Name
-  | .func => Rows.key `func d
-  | .getter => Rows.key `getter d
-  | .setter => Rows.key `setter d
-  | .init => Rows.key `default d
-  | .default i => Rows.key (.num `given i) d
-  | .annotation _ => .anonymous
-
-/-- What a body mentions. -/
-def mentions : (r : CoreK.Role) → r.Tree → List Syntax.Mention
-  | .func, t | .getter, t => Syntax.Mention.block t []
-  | .setter, (ps, t) => Syntax.Mention.params ps (Syntax.Mention.block t [])
-  | .init, t | .default _, t => Syntax.Mention.expr t []
-  | .annotation _, _ => []
+def Cx.ofBody (v : DeclView) (b : BodyId) (Δ : Env) : Cx :=
+  { here := Check.here v { piece := .body b, decl := b.owner, self := hasSelf v b.owner }
+    view := selfOf v b.owner, Δ }
 
 /-- The parameters of the function `d` before the `n`-th, by its declaration. -/
 def inputsOf (d : DeclId) (block : UInt32) (ps : List Front.ParamDecl) : List Input :=
@@ -71,23 +56,17 @@ where
     | some t => return t
     | none => .stop (.item (.type d (.param i)))
 
-/-- The context of the body `t`. Its type and its code come from two walks, which start alike. -/
-def Cx.ofBody (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (Δ : Env) : Cx :=
-  { Cx.of v N (.body b) b.owner Δ with
-    live := !(b.role matches .default _) && !(v.decl? b.owner).any (·.params.any (·.optional))
-    entry := entryOf b.owner b.role, lambdas := fun _ => Syntax.Mention.lambdas (mentions b.role t) }
-
-/-- The parameters before the `i`-th, which its default can name (§2.2). It only borrows them. -/
-def Cx.earlier (c : Cx) (d : DeclId) (e : Decl) (i : Nat) : Step := .inputs c.N (inputsOf d 0 (e.params.take i)) (lent := true)
+/-- The parameters before the `i`-th, which its default can name (§2.2). -/
+def earlier (d : DeclId) (e : Decl) (i : Nat) : Step := .inputs (inputsOf d 0 (e.params.take i))
 
 /-- `m` on a new state, in the code of `d`, and what `k` then finds. A type parameter around it whose
 constraints have an error leaves nothing to say. -/
-def inside {α : Type} (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (m : Cx → Step) (k : Cx → Judge St α) :
+def inside {α : Type} (v : DeclView) (b : BodyId) (m : Cx → Step) (k : Cx → Judge St α) :
     Except Reason α × List Diag :=
   match (scopeEnv (σ := Unit) b.owner).run v () with
   | (.error r, ds) => (.error r, ds)
   | (.ok Δ, ds) =>
-    let c := Cx.ofBody v N b t Δ
+    let c := Cx.ofBody v b Δ
     let s := (m c).run v {}
     let (a, es) := (k c).run v s
     (a, ds ++ s.reports.reverse ++ es)
@@ -95,12 +74,12 @@ def inside {α : Type} (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree)
 /-! ## The answers -/
 
 /-- The type of the value `e`, which nothing around it says. `first` is what the code has before it. -/
-def valueType (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (e : Expr) (first : Cx → Step := fun _ => .stay) :
+def valueType (v : DeclView) (b : BodyId) (e : Expr) (first : Step := .stay) :
     Except Reason View × List Diag :=
-  inside v N b t (fun c => (first c).seq (c.valueFor e.id (pure none) (Walk.expr c e))) fun _ => look (.type e.id)
+  inside v b (fun c => first.seq (c.valueFor e.id (pure none) (Walk.expr c e))) fun _ => look (.type e.id)
 
 /-- The value of the constant `d`, or the number of the case `d`. -/
-def constantValue (v : DeclView) (N : Names) (d : DeclId) (e : Expr) : Except Reason ConstAns × List Diag :=
+def constantValue (v : DeclView) (d : DeclId) (e : Expr) : Except Reason ConstAns × List Diag :=
   let goal : Judge St View := do
     let some decl ← decl? d | .stop (.syntax 0)
     if decl.kind == .case then return .builtin .int
@@ -111,7 +90,7 @@ def constantValue (v : DeclView) (N : Names) (d : DeclId) (e : Expr) : Except Re
   match goal.run v {} with
   | (.error r, ds) => (.error r, ds)
   | (.ok t, _) =>
-    inside v N ⟨d, .init⟩ e
+    inside v ⟨d, .init⟩
       (fun c => (c.valueFor e.id (pure (some t)) (Walk.expr c e)).seq (.worth e.id (Constant.worth c e (some t)))) fun c => do
         -- Until each row is computed (`Front.Check.FoldRow`), nobody knows whether it is one.
         if (← look (.worth e.id)) matches .uncomputed .. then Check.unwritten "constants" (c.at_ e.id)
@@ -125,11 +104,11 @@ def constantValue (v : DeclView) (N : Names) (d : DeclId) (e : Expr) : Except Re
         return .value x
 
 /-- The items that rest on values. -/
-def valueItem (v : DeclView) (N : Names) : (i : Item) → i.Source → Option (Answer i)
+def valueItem (v : DeclView) : (i : Item) → i.Source → Option (Answer i)
   | .type d (.param i), .inferred e =>
-    some (answerOf none some (valueType v N ⟨d, .default i⟩ e e fun c => match v.decl? d with | some x => c.earlier d x i | none => .stay))
-  | .type d _, .inferred e => some (answerOf none some (valueType v N ⟨d, .init⟩ e e))
-  | .const d, some e => some (answerOf .failed id (constantValue v N d e))
+    some (answerOf none some (valueType v ⟨d, .default i⟩ e (match v.decl? d with | some x => earlier d x i | none => .stay)))
+  | .type d _, .inferred e => some (answerOf none some (valueType v ⟨d, .init⟩ e))
+  | .const d, some e => some (answerOf .failed id (constantValue v d e))
   | _, _ => none
 
 end Check

@@ -2,8 +2,6 @@ import Front.Check.FoldRow
 
 /-
 Computing with constants (docs/spec 03 §3.6.3): what a `Form` gives on operands that are known.
-It goes through a form as `Form.run` does when it writes the code: in the same order, with the
-same operands behind the same places. So the two agree as soon as each row does.
 -/
 
 namespace Check
@@ -16,24 +14,24 @@ mutual
 
 /-- No row of the form runs code of a program or of the engine, whichever way it goes (§3.6.3
 point 1). -/
-def Form.isPure (N : Names) {Γ : List Ty} {t : Ty} : Form Γ t → Bool
+def Form.isPure {Γ : List Ty} {t : Ty} : Form Γ t → Bool
   | .arg .. | .int _ | .bool _ | .float _ | .text .. | .unit => true
-  | .row r es => Row.isPure (r N).name && es.isPure N
+  | .row r es => Row.isPure r.name && es.isPure
   | .call .. => false
-  | .case e _ arms => e.isPure N && arms.isPure N
-  | .seq a b | .keep a b => a.isPure N && b.isPure N
-  | .on es f => es.isPure N && f.isPure N
-  | .number e | .openEnum e => e.isPure N
+  | .case e _ arms => e.isPure && arms.isPure
+  | .seq a b | .keep a b => a.isPure && b.isPure
+  | .on es f => es.isPure && f.isPure
+  | .number e | .openEnum e => e.isPure
 
-def Forms.isPure (N : Names) {Γ ts : List Ty} : Forms Γ ts → Bool
+def Forms.isPure {Γ ts : List Ty} : Forms Γ ts → Bool
   | .nil => true
-  | .cons e es => e.isPure N && es.isPure N
+  | .cons e es => e.isPure && es.isPure
 
-def FormArms.isPure (N : Names) {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : FormArms Γ tags t → Bool
+def FormArms.isPure {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : FormArms Γ tags t → Bool
   | .nil => true
-  | .cons e more => e.isPure N && more.isPure N
-  | .raise _ more => more.isPure N
-  | .raiseWith _ text more => text.isPure N && more.isPure N
+  | .cons e more => e.isPure && more.isPure
+  | .raise _ more => more.isPure
+  | .raiseWith _ text more => text.isPure && more.isPure
 
 end
 
@@ -56,15 +54,15 @@ structure Operand where
 mutual
 
 /-- The place whose value the form is, seen as something else perhaps. -/
-def Form.place? (N : Names) {Γ : List Ty} {t : Ty} : Form Γ t → Option Nat
+def Form.place? {Γ : List Ty} {t : Ty} : Form Γ t → Option Nat
   | .arg i _ => some i
-  | .row r es => if (r N).name == `view then es.place? N else none
+  | .row r es => if r.name == `view then es.place? else none
   | _ => none
 
 /-- That of the first of them. -/
-def Forms.place? (N : Names) {Γ ts : List Ty} : Forms Γ ts → Option Nat
+def Forms.place? {Γ ts : List Ty} : Forms Γ ts → Option Nat
   | .nil => none
-  | .cons e _ => e.place? N
+  | .cons e _ => e.place?
 
 end
 
@@ -96,7 +94,7 @@ def stored (name : Lean.Name) (i : Option Nat) (x : ConstVal × ConstVal) : Fold
 
 mutual
 
-def Form.eval (N : Names) {Γ : List Ty} {t : Ty} : Form Γ t → Folds ConstVal
+def Form.eval {Γ : List Ty} {t : Ty} : Form Γ t → Folds ConstVal
   | .arg i _, env => match env[i]? with
     -- Of a value that only loading gives, nobody knows whether making it fails.
     | some { value := .later, .. } => .error .later
@@ -107,60 +105,60 @@ def Form.eval (N : Names) {Γ : List Ty} {t : Ty} : Form Γ t → Folds ConstVal
   | .float x, env => .ok (.float x, env)
   | .text s k, env => .ok (match k with | .string => .string s | .name => .stringName s | .path => .nodePath s, env)
   | .row (ps := ps) r es, env => do
-    let (vs, env) ← es.eval N env
-    let name := (r N).name
+    let (vs, env) ← es.eval env
+    let name := r.name
     let x ← Row.fold name ps t vs
-    if Row.changes name then stored name (es.place? N) x env else .ok (x.1, env)
+    if Row.changes name then stored name (es.place?) x env else .ok (x.1, env)
   | .call .., _ => .error (.missing `call)
   | .case e _ arms, env => do
-    let (v, env) ← e.eval N env
+    let (v, env) ← e.eval env
     let (k, vs) ← armOf v
-    arms.eval N k vs env
+    arms.eval k vs env
   | .seq a b, env => do
-    let (_, env) ← a.eval N env
-    b.eval N env
+    let (_, env) ← a.eval env
+    b.eval env
   | .keep a b, env => do
-    let (v, env) ← a.eval N env
-    let (w, inner) ← b.eval N (env ++ [⟨v, .form⟩])
+    let (v, env) ← a.eval env
+    let (w, inner) ← b.eval (env ++ [⟨v, .form⟩])
     .ok (w, inner.take env.length)
   | .on es f, env => do
-    let (vs, env) ← es.eval N env
-    let (v, _) ← f.eval N (vs.map (⟨·, .shared⟩))
+    let (vs, env) ← es.eval env
+    let (v, _) ← f.eval (vs.map (⟨·, .shared⟩))
     .ok (v, env)
   | .number e, env => do
-    let (v, env) ← e.eval N env
+    let (v, env) ← e.eval env
     match v with
     | .enum_ _ n => .ok (.int n, env)
     | .later => .error .later
     | _ => .error (.missing `number)
   | .openEnum (o := o) (n := x) e, env => do
-    let (v, env) ← e.eval N env
+    let (v, env) ← e.eval env
     match v with
     | .int n => .ok (.enum_ (.engine o x) n, env)
     | .later => .error .later
     | _ => .error (.missing `openEnum)
   | .unit, env => .ok (.none, env)
 
-def Forms.eval (N : Names) {Γ ts : List Ty} : Forms Γ ts → Folds (List ConstVal)
+def Forms.eval {Γ ts : List Ty} : Forms Γ ts → Folds (List ConstVal)
   | .nil, env => .ok ([], env)
   | .cons e es, env => do
-    let (v, env) ← e.eval N env
-    let (vs, env) ← es.eval N env
+    let (v, env) ← e.eval env
+    let (vs, env) ← es.eval env
     .ok (v :: vs, env)
 
 /-- The `k`-th arm, which gets `vs`. -/
-def FormArms.eval (N : Names) {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : FormArms Γ tags t → Nat → List Operand → Folds ConstVal
+def FormArms.eval {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : FormArms Γ tags t → Nat → List Operand → Folds ConstVal
   | .nil, _, _, _ => .error (.missing `case)
   | .cons e _, 0, vs, env => do
-    let (v, inner) ← e.eval N (env ++ vs)
+    let (v, inner) ← e.eval (env ++ vs)
     .ok (v, inner.take env.length)
-  | .cons _ more, k + 1, vs, env => more.eval N k vs env
+  | .cons _ more, k + 1, vs, env => more.eval k vs env
   | .raise kind _, 0, _, _ => .error (.fails kind)
-  | .raise _ more, k + 1, vs, env => more.eval N k vs env
+  | .raise _ more, k + 1, vs, env => more.eval k vs env
   | .raiseWith kind text _, 0, vs, env => do
-    let _ ← text.eval N (env ++ vs)
+    let _ ← text.eval (env ++ vs)
     .error (.fails kind)
-  | .raiseWith _ _ more, k + 1, vs, env => more.eval N k vs env
+  | .raiseWith _ _ more, k + 1, vs, env => more.eval k vs env
 
 end
 
@@ -170,9 +168,9 @@ def Folded.of : ConstVal → Folded
   | v => .known v
 
 /-- What the form gives on these operands, one for each of `Γ`. -/
-def Form.fold (N : Names) {Γ : List Ty} {t : Ty} (f : Form Γ t) (vs : List ConstVal) : Folded :=
-  if !f.isPure N then .never
-  else match f.eval N (vs.map (⟨·, .constant⟩)) with
+def Form.fold {Γ : List Ty} {t : Ty} (f : Form Γ t) (vs : List ConstVal) : Folded :=
+  if !f.isPure then .never
+  else match f.eval (vs.map (⟨·, .constant⟩)) with
     | .ok (v, _) => .of v
     | .error e => .not e
 
@@ -253,13 +251,10 @@ theorem stored_le {name : Lean.Name} {i : Option Nat} {x y : ConstVal × ConstVa
       | constant => simp only [stored, ha, hb]; exact .fails
       | shared => simp only [stored, ha]; exact .missing
 
-section
-variable (N : Names)
-
 mutual
 
 theorem Form.eval_le (rows : RowsLe) {Γ : List Ty} {t : Ty} : (f : Form Γ t) → {a b : List Operand} → EnvLe a b →
-    Stop.Le (EvalLe Early) (f.eval N a) (f.eval N b)
+    Stop.Le (EvalLe Early) (f.eval a) (f.eval b)
   | .arg i _, a, b, l => by
     rcases l.at_ i with ⟨ha, _⟩ | ⟨x, y, o, ha, hb, k⟩
     · simp only [Form.eval, ha]; exact .missing
@@ -334,7 +329,7 @@ theorem Form.eval_le (rows : RowsLe) {Γ : List Ty} {t : Ty} : (f : Form Γ t) �
     | _ => exact .missing
 
 theorem Forms.eval_le (rows : RowsLe) {Γ ts : List Ty} : (es : Forms Γ ts) → {a b : List Operand} → EnvLe a b →
-    Stop.Le (EvalLe EarlyAll) (es.eval N a) (es.eval N b)
+    Stop.Le (EvalLe EarlyAll) (es.eval a) (es.eval b)
   | .nil, _, _, l => .known ⟨.nil, l⟩
   | .cons e es, _, _, l => by
     simp only [Forms.eval]
@@ -342,7 +337,7 @@ theorem Forms.eval_le (rows : RowsLe) {Γ ts : List Ty} : (es : Forms Γ ts) →
     exact (Forms.eval_le rows es h.2).bind fun u v g => .known ⟨.cons h.1 g.1, g.2⟩
 
 theorem FormArms.eval_le (rows : RowsLe) {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : (as : FormArms Γ tags t) → (k : Nat) →
-    {vs ws a b : List Operand} → EnvLe vs ws → EnvLe a b → Stop.Le (EvalLe Early) (as.eval N k vs a) (as.eval N k ws b)
+    {vs ws a b : List Operand} → EnvLe vs ws → EnvLe a b → Stop.Le (EvalLe Early) (as.eval k vs a) (as.eval k ws b)
   | .nil, _, _, _, _, _, _, _ => .missing
   | .cons e _, 0, _, _, _, _, h, l => by
     simp only [FormArms.eval]
@@ -355,8 +350,6 @@ theorem FormArms.eval_le (rows : RowsLe) {Γ : List Ty} {tags : List (String × 
     simp only [FormArms.eval]
     exact (Form.eval_le rows text (l.append h)).bind fun _ _ _ => .fails
   | .raiseWith _ _ more, k + 1, _, _, _, _, h, l => by simpa only [FormArms.eval] using FormArms.eval_le rows more k h l
-
-end
 
 end
 
@@ -375,14 +368,14 @@ theorem Folded.of_le {a b : ConstVal} (h : Early a b) : Folded.Le (.of a) (.of b
   | parts h => exact .known (.parts h)
 
 /-- What the form gives on operands that are known in part stays true once more is known. -/
-theorem Form.fold_le (rows : RowsLe) (N : Names) {Γ : List Ty} {t : Ty} (f : Form Γ t) {vs ws : List ConstVal} (h : EarlyAll vs ws) :
-    Folded.Le (f.fold N vs) (f.fold N ws) := by
-  have k := Form.eval_le N rows f (EnvLe.of (o := .constant) h)
+theorem Form.fold_le (rows : RowsLe) {Γ : List Ty} {t : Ty} (f : Form Γ t) {vs ws : List ConstVal} (h : EarlyAll vs ws) :
+    Folded.Le (f.fold vs) (f.fold ws) := by
+  have k := Form.eval_le rows f (EnvLe.of (o := .constant) h)
   unfold Form.fold
   split
   · exact .never
-  · generalize f.eval N (vs.map (⟨·, .constant⟩)) = x at k
-    generalize f.eval N (ws.map (⟨·, .constant⟩)) = y at k
+  · generalize f.eval (vs.map (⟨·, .constant⟩)) = x at k
+    generalize f.eval (ws.map (⟨·, .constant⟩)) = y at k
     cases k with
     | known k => exact Folded.of_le k.1
     | fails => exact .fails
@@ -390,14 +383,14 @@ theorem Form.fold_le (rows : RowsLe) (N : Names) {Γ : List Ty} {t : Ty} (f : Fo
     | missing => exact .missing (by cases y <;> simp [Folded.of_ne])
 
 /-- Which expression is a constant hangs on what it does, and never on its operands. -/
-theorem Form.fold_never (N : Names) {Γ : List Ty} {t : Ty} (f : Form Γ t) (vs : List ConstVal) :
-    f.fold N vs = .never ↔ f.isPure N = false := by
+theorem Form.fold_never {Γ : List Ty} {t : Ty} (f : Form Γ t) (vs : List ConstVal) :
+    f.fold vs = .never ↔ f.isPure = false := by
   unfold Form.fold
-  cases f.isPure N with
+  cases f.isPure with
   | false => simp
   | true =>
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, reduceCtorEq, iff_false]
-    generalize f.eval N (vs.map (⟨·, .constant⟩)) = x
+    generalize f.eval (vs.map (⟨·, .constant⟩)) = x
     cases x <;> simp [Folded.of_ne]
 
 end Check

@@ -45,21 +45,21 @@ def LeavesAll.append : {ss ts : List Shape} → LeavesAll ss → LeavesAll ts �
 def sure (v : ConstVal) : Except Stop ConstVal := if v matches .later then .error .later else .ok v
 
 /-- A row on these operands, and what its first operand is then. -/
-def row {ps : List Ty} {r : Ty} (f : Names → Row ps r) (N : Names) (vs : List ConstVal) : Except Stop (ConstVal × ConstVal) :=
-  Row.fold (f N).name ps r vs
+def row {ps : List Ty} {r : Ty} (f : Row ps r) (vs : List ConstVal) : Except Stop (ConstVal × ConstVal) :=
+  Row.fold f.name ps r vs
 
-def _root_.Check.How.fold (N : Names) : {s t : Ty} → How s t → ConstVal → Except Stop ConstVal
+def _root_.Check.How.fold : {s t : Ty} → How s t → ConstVal → Except Stop ConstVal
   | _, _, .same, v | _, _, .up _, v => sure v
-  | _, _, .row r, v => (·.1) <$> row r N [v]
-  | _, _, .seq h k, v => do k.fold N (← h.fold N v)
-  | _, _, .wrap h, v => .some <$> h.fold N v
+  | _, _, .row r, v => (·.1) <$> row r [v]
+  | _, _, .seq h k, v => do k.fold (← h.fold v)
+  | _, _, .wrap h, v => .some <$> h.fold v
   | _, _, .under h, v => match v with
     | .none => .ok .none
-    | .some v => .some <$> h.fold N v
+    | .some v => .some <$> h.fold v
     | _ => .error .later
   | _, _, .result h k, v => match v with
-    | .ok v => .ok <$> h.fold N v
-    | .err v => .err <$> k.fold N v
+    | .ok v => .ok <$> h.fold v
+    | .err v => .err <$> k.fold v
     | _ => .error .later
 
 /-- A new container, and what is put into it, one after the other. -/
@@ -67,50 +67,50 @@ def filled (new : Except Stop (ConstVal × ConstVal)) (push : ConstVal → List 
     (items : List (List ConstVal)) : Except Stop ConstVal := do
   items.foldlM (fun a xs => (·.2) <$> push a xs) (← new).1
 
-def arrayOf (N : Names) : {t e : Ty} → ArrayFor t e → List ConstVal → Except Stop ConstVal
-  | _, t, .array, xs => filled (row (Library.array_new · t) N []) (fun a x => row (Library.array_push · t) N (a :: x)) (xs.map ([·]))
+def arrayOf : {t e : Ty} → ArrayFor t e → List ConstVal → Except Stop ConstVal
+  | _, t, .array, xs => filled (row (Library.array_new t) []) (fun a x => row (Library.array_push t) (a :: x)) (xs.map ([·]))
   | _, _, .packed (b := b) (c := c) _, xs =>
-    filled (row (Library.packed_new · (.builtin b)) N []) (fun a x => row (Library.packed_push · (.builtin b) (.builtin c)) N (a :: x)) (xs.map ([·]))
-  | _, _, .bare, xs => filled (row (Library.array_new · .variant) N []) (fun a x => row (Library.array_push · .variant) N (a :: x)) (xs.map ([·]))
+    filled (row (Library.packed_new (.builtin b)) []) (fun a x => row (Library.packed_push (.builtin b) (.builtin c)) (a :: x)) (xs.map ([·]))
+  | _, _, .bare, xs => filled (row (Library.array_new .variant) []) (fun a x => row (Library.array_push .variant) (a :: x)) (xs.map ([·]))
 
-def dictOf (N : Names) : {t k v : Ty} → DictFor t k v → List (ConstVal × ConstVal) → Except Stop ConstVal
-  | _, k, v, .dict, xs => filled (row (Library.dict_new · k v) N []) (fun d x => row (Library.dict_set · k v) N (d :: x)) (xs.map fun (a, b) => [a, b])
+def dictOf : {t k v : Ty} → DictFor t k v → List (ConstVal × ConstVal) → Except Stop ConstVal
+  | _, k, v, .dict, xs => filled (row (Library.dict_new k v) []) (fun d x => row (Library.dict_set k v) (d :: x)) (xs.map fun (a, b) => [a, b])
   | _, _, _, .bare, xs =>
-    filled (row (Library.dict_new · .variant .variant) N []) (fun d x => row (Library.dict_set · .variant .variant) N (d :: x)) (xs.map fun (a, b) => [a, b])
+    filled (row (Library.dict_new .variant .variant) []) (fun d x => row (Library.dict_set .variant .variant) (d :: x)) (xs.map fun (a, b) => [a, b])
 
 mutual
 
-/-- As `Build.run`, which writes the code. -/
-def build (N : Names) : {s : Shape} → {t : Ty} → Build s t → Leaves s → Except Stop ConstVal
-  | _, _, .val h, .val v => h.fold N v
+/-- Apply each conversion to the corresponding constant operand. -/
+def build : {s : Shape} → {t : Ty} → Build s t → Leaves s → Except Stop ConstVal
+  | _, _, .val h, .val v => h.fold v
   | _, _, .none, _ | _, _, .nil, _ => .ok .none
-  | _, _, .some b, .some l => .some <$> build N b l
-  | _, _, .ok b, .ok l => .ok <$> build N b l
-  | _, _, .err b, .err l => .err <$> build N b l
-  | _, _, .array f bs, .array ls => do arrayOf N f (← buildAll N bs ls)
-  | _, _, .dict f bs cs, .dict ls ms => do dictOf N f ((← buildAll N bs ls).zip (← buildAll N cs ms))
-  | _, _, .lifted b, .some l => build N b l
-  | _, _, .wrap b, l => .some <$> build N b l
-  | _, _, .then_ b h, l => do h.fold N (← build N b l)
+  | _, _, .some b, .some l => .some <$> build b l
+  | _, _, .ok b, .ok l => .ok <$> build b l
+  | _, _, .err b, .err l => .err <$> build b l
+  | _, _, .array f bs, .array ls => do arrayOf f (← buildAll bs ls)
+  | _, _, .dict f bs cs, .dict ls ms => do dictOf f ((← buildAll bs ls).zip (← buildAll cs ms))
+  | _, _, .lifted b, .some l => build b l
+  | _, _, .wrap b, l => .some <$> build b l
+  | _, _, .then_ b h, l => do h.fold (← build b l)
   -- Only the arm that is chosen is computed (§3.6.3 point 1).
   | _, _, .cond a b, .cond c x y => match c with
-    | .bool true => build N a x
-    | .bool false => build N b y
+    | .bool true => build a x
+    | .bool false => build b y
     | _ => .error .later
 
-def buildAll (N : Names) : {ss : List Shape} → {t : Ty} → BuildAll ss t → LeavesAll ss → Except Stop (List ConstVal)
+def buildAll : {ss : List Shape} → {t : Ty} → BuildAll ss t → LeavesAll ss → Except Stop (List ConstVal)
   | _, _, .nil, .nil => .ok []
   | _, _, .cons b bs, .cons l ls => do
-    let x ← build N b l
-    return x :: (← buildAll N bs ls)
+    let x ← build b l
+    return x :: (← buildAll bs ls)
 
 end
 
-def builds (N : Names) : {ss : List Shape} → {ts : List Ty} → Choice.Builds ss ts → LeavesAll ss → Except Stop (List ConstVal)
+def builds : {ss : List Shape} → {ts : List Ty} → Choice.Builds ss ts → LeavesAll ss → Except Stop (List ConstVal)
   | _, _, .nil, .nil => .ok []
   | _, _, .cons b bs, .cons l ls => do
-    let x ← build N b l
-    return x :: (← builds N bs ls)
+    let x ← build b l
+    return x :: (← builds bs ls)
 
 /-! ## The worth of an expression -/
 
@@ -154,14 +154,14 @@ variable (c : Cx)
 
 /-- An operation that has been chosen, on operands of these shapes. -/
 def applied (n : UInt32) (spot : CoreK.Spot) {ss : List Shape} {t : View} (r : Operator.Ready ss t) (ls : LeavesAll ss) : Ans :=
-  if !r.op.form.isPure c.N then .error (.not n)
-  else match builds c.N r.how ls with
+  if !r.op.form.isPure then .error (.not n)
+  else match builds r.how ls with
     | .error e => stopped n spot e
-    | .ok vs => ofFolded n spot t (r.op.form.fold c.N vs)
+    | .ok vs => ofFolded n spot t (r.op.form.fold vs)
 
 def used (n : UInt32) (spot : CoreK.Spot) : {ss : List Shape} → {t : View} → Operator.Use ss t → LeavesAll ss → Ans
-  | _, _, .whole r, ls => applied c n spot r ls
-  | _, _, .items r, .cons l (.cons (.array ls) ms) => applied c n spot r ((LeavesAll.cons l ls).append ms)
+  | _, _, .whole r, ls => applied n spot r ls
+  | _, _, .items r, .cons l (.cons (.array ls) ms) => applied n spot r ((LeavesAll.cons l ls).append ms)
 
 /-- The place of the field `x` of the struct `s`. -/
 def fieldAt (s : DeclId) (x : NameId) : List DeclId → Nat → Judge St (Option Nat)
@@ -174,7 +174,7 @@ def fieldAt (s : DeclId) (x : NameId) : List DeclId → Nat → Judge St (Option
 
 /-- The value that stands under the name or link `n`. `on` is the node before the dot, and
 `base` what that is worth, if it has a value. -/
-def named (n : UInt32) (on : Option UInt32) (base : Option Ans) (own : Bool) : Judge St Ans := do
+def named (n : UInt32) (on : Option UInt32) (base : Option Ans) : Judge St Ans := do
   -- Behind a value that is no constant nothing is one, not even a constant (§3.6.3 point 1).
   if let some (.error (.not m)) := base then return .error (.not m)
   let t ← look (.thing n)
@@ -182,30 +182,30 @@ def named (n : UInt32) (on : Option UInt32) (base : Option Ans) (own : Bool) : J
     if !((← look .locals)[x]?.any (·.kind == .const)) then return .error (.not n)
   -- The script of a class, and the table of an enum.
   if let .type _ := t then return .error (.is .later)
-  let some f ← Read.valueOf c n t on own | return .error (.not n)
-  match f.load with
+  let some f ← Read.valueOf c n t on | return .error (.not n)
+  match f.source with
   | .local_ x => match ← look (.constant x) with
     | .is v => return ans n f.type v
     | w => return .error w
-  | .constant v .. => return ans n f.type v
-  | .case tag => return ans n f.type (← caseOf t tag)
-  | .free form => return ofFolded n (.name n) f.type (form.fold c.N [])
-  | .field S x => match base, S with
-    | some (.ok ⟨.val .., .val v⟩), .struct_ s _ => match v with
+  | .constant v => return ans n f.type v
+  | .case => return ans n f.type (← caseOf t)
+  | .free form => return ofFolded n (.name n) f.type (form.fold [])
+  | .field s x => match base with
+    | some (.ok ⟨.val .., .val v⟩) => match v with
       | .fields _ vs => match ← fieldAt s x (← .fact (.members s)) 0 with
         | some i => return ans n f.type (vs.getD i .later)
         | none => return .error (.not n)
       | _ => return .error (.is .later)
-    | some (.error w), _ => return .error w
-    | _, _ => return .error (.not n)
+    | some (.error w) => return .error w
+    | _ => return .error (.not n)
   | .of form => match base with
-    | some (.ok ⟨.val .., .val v⟩) => return ofFolded n (.name n) f.type (form.fold c.N [v])
+    | some (.ok ⟨.val .., .val v⟩) => return ofFolded n (.name n) f.type (form.fold [v])
     | some (.error w) => return .error w
     | _ => return .error (.not n)
   | _ => return .error (.not n)
 where
   /-- A case without fields: the number that a plain enum has, or the case itself. -/
-  caseOf (t : Thing) (_ : NameId) : Judge St ConstVal := do
+  caseOf (t : Thing) : Judge St ConstVal := do
     let .decl d _ := t | return .later
     let some p := (← decl? d).bind (·.parent) | return .later
     if (← decl? p).any (·.payload) then return .fields d []
@@ -223,7 +223,7 @@ def settled (a : Ans) : Judge St Ans := do
   | .ok ⟨s, l⟩ =>
     let t ← together c.where_ s.at_ [s]
     let b ← fit c.where_ s t
-    match build c.N b l with
+    match build b l with
     | .ok v => return ans s.at_ t.unnamed v
     | .error e => return stopped s.at_ (.node s.at_) e
 
@@ -240,7 +240,7 @@ def expr : Expr → Judge St Ans
     | .none | .null => return .ok ⟨.none l.id, .none⟩
     | .twoTo63 => .stop (.syntax l.id)
   | .paren _ e => expr e
-  | .name l _ => named c l.id none none true
+  | .name l _ => named c l.id none none
   | .array l es => do return (all (← exprs es)).map fun ⟨ss, ls⟩ => ⟨.array l.id ss, .array ls⟩
   | .dict l es => do
     let (ks, vs) ← entries es
@@ -258,7 +258,7 @@ def expr : Expr → Judge St Ans
       | .error w => return .error w
       | .ok ⟨ss, ls⟩ =>
         let ⟨_, r⟩ ← Operator.unaryOf c l.id e.id op ss
-        return applied c l.id (.node l.id) r ls
+        return applied l.id (.node l.id) r ls
   | .binary l first rest => do
     let a ← expr first
     match rest with
@@ -268,7 +268,7 @@ def expr : Expr → Judge St Ans
   | .postfix l base ls => do
     let start : Option Ans ← match base with
       | .name b _ => match ls with
-        | .member .. :: _ | .subscript .. :: _ => value? (← named c b.id none none true)
+        | .member .. :: _ | .subscript .. :: _ => value? (← named c b.id none none)
         | _ => pure none
       | .super _ | .self _ => return .error (.not l.id)
       | base => some <$> (expr base >>= settled c)
@@ -278,7 +278,7 @@ def expr : Expr → Judge St Ans
       | .error w => return .error w
       | .ok ⟨ss, ls⟩ =>
         let ⟨_, r⟩ ← Operator.searchOf c k s ss
-        return used c k (.node k) r ls
+        return used k (.node k) r ls
     let other := links ⟨base.id, none⟩ start ls
     match ls with
     | .member _ (some x) :: .call k [.value e] :: ls => match Operator.search? x.name false base with
@@ -346,7 +346,7 @@ def chain (n left : UInt32) (i : Nat) (a : Ans) : List (SyntaxKinds.BinaryOp × 
             | v => ans n (.builtin .bool) (.bool ((v matches .none) == (op matches .equal))))
         | ss, ls => do
           let ⟨_, u⟩ ← Operator.binaryOf c n left e.id op i ss
-          pure (used c n (.operator n (.ofNat i)) u ls)
+          pure (used n (.operator n (.ofNat i)) u ls)
       chain n n (i + 1) x es
 
 /-- `v0 if c0 else ... else last`. -/
@@ -372,7 +372,7 @@ def links (b : Before) (a : Option Ans) : List Link → Judge St Ans
     let on := if (← look (.got b.node)) matches .no _ then none else some b.node
     let mine ← match ls with
       | .call .. :: _ => pure none
-      | _ => some <$> named c l.id on a false
+      | _ => some <$> named c l.id on a
     links ⟨l.id, on⟩ (match ls with | .call .. :: _ => a | _ => mine) ls
   | .call l as :: ls => do
     let k ← look (.callee l.id)
@@ -396,7 +396,7 @@ def links (b : Before) (a : Option Ans) : List Link → Judge St Ans
         | .error w => pure (.error w)
         | .ok ⟨ss, ls⟩ =>
           let ⟨_, r⟩ ← Call.choice c l.id b.on (Call.entries l.id) ss
-          pure (applied c l.id (.node l.id) r ls)
+          pure (applied l.id (.node l.id) r ls)
       | _ => pure (.error (.not l.id))
     links ⟨l.id, none⟩ (some x) ls
   | .subscript l e :: ls => do
@@ -407,7 +407,7 @@ def links (b : Before) (a : Option Ans) : List Link → Judge St Ans
       | .error w => pure (.error w)
       | .ok ⟨ss, ls⟩ =>
         let ⟨_, r⟩ ← Operator.subscriptOf c l.id b.node ss
-        pure (applied c l.id (.node l.id) r ls)
+        pure (applied l.id (.node l.id) r ls)
     links ⟨l.id, none⟩ (some x) ls
   | .typeArgs l _ :: ls => links ⟨l.id, b.on⟩ none ls
   | .try_ l :: _ => return .error (.not l.id)
@@ -441,7 +441,7 @@ where
           | .error w => pure (.error w)
           | .ok ⟨s, l⟩ => do
             let b ← fit c.where_ s t.ty
-            pure (match build c.N b l with | .ok v => .ok v | .error e => stopped g.node (.node g.node) e)
+            pure (match build b l with | .ok v => .ok v | .error e => stopped g.node (.node g.node) e)
         | none => do
           match ← .item (.const f) with
           | .value v => pure (.ok v)
@@ -507,7 +507,7 @@ def worth (e : Expr) (goal : Option View := none) : Judge St Worth := do
       | some t => pure t.ty
       | none => together c.where_ s.at_ [s]
     let b ← fit c.where_ s t
-    match build c.N b l with
+    match build b l with
     | .ok v => return .is (kept v)
     | .error e => match (stopped (α := Unit) s.at_ (.node s.at_) e) with
       | .error w => return w

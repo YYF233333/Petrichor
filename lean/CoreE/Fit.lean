@@ -3,8 +3,7 @@ import CoreK.Check
 import Std.Data.HashMap
 
 /-
-The invariant checked on operations from the library and the programs of
-`tests/core-e`.
+Check bindings, types and ownership on the programs of `tests/core-e`.
 
 `entry` walks an entry once and tracks the following.
 
@@ -23,7 +22,7 @@ before unchanged, and the new ones at the same places.
 and lists the cases where they differ.
 -/
 
-namespace Check.Fit
+namespace CoreE.Fit
 open CoreK CoreE
 
 /-! ## Types -/
@@ -773,4 +772,4 @@ def program (e : EProgram) (own : EEntry → TyId → Bool) : Except String Unit
     | .ok _ => pure ()
     | .error why => throw s!"{x.name}: {why}"
 
-end Check.Fit
+end CoreE.Fit

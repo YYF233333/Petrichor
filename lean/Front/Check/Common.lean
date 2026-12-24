@@ -1,4 +1,5 @@
 import Language.Table
+import Front.Text
 
 /-
 Operations of src/ops/methods.txt that src/compiler/language_gen.py cannot read
@@ -14,10 +15,10 @@ abbrev bool : Ty := .builtin .bool
 abbrev string : Ty := .builtin .string
 
 /-- Steps on forms, which stand for the operands of a row. -/
-def of1 {Γ : List Ty} {a t : Ty} (r : Names → Row [a] t) (x : Form Γ a) : Form Γ t := .row r (.cons x .nil)
-def of2 {Γ : List Ty} {a b t : Ty} (r : Names → Row [a, b] t) (x : Form Γ a) (y : Form Γ b) : Form Γ t :=
+def of1 {Γ : List Ty} {a t : Ty} (r : Row [a] t) (x : Form Γ a) : Form Γ t := .row r (.cons x .nil)
+def of2 {Γ : List Ty} {a b t : Ty} (r : Row [a, b] t) (x : Form Γ a) (y : Form Γ b) : Form Γ t :=
   .row r (.cons x (.cons y .nil))
-def of3 {Γ : List Ty} {a b c t : Ty} (r : Names → Row [a, b, c] t) (x : Form Γ a) (y : Form Γ b) (z : Form Γ c) : Form Γ t :=
+def of3 {Γ : List Ty} {a b c t : Ty} (r : Row [a, b, c] t) (x : Form Γ a) (y : Form Γ b) (z : Form Γ c) : Form Γ t :=
   .row r (.cons x (.cons y (.cons z .nil)))
 def negated {Γ : List Ty} (x : Form Γ bool) : Form Γ bool := of1 (core .notBool) x
 
@@ -29,7 +30,7 @@ itself, so the entry is made for the number that is given. -/
 /-- The text of operand `i`. -/
 def textOf (Γ : List Ty) (i : Nat) : Option (Form Γ string) :=
   match h : Γ[i]? with
-  | some t => some (of1 (Library.value_text · t) (.arg i h))
+  | some t => some (of1 (Library.value_text t) (.arg i h))
   | none => none
 
 /-- `direct value.text` of each, joined by `ask text.concat`, with `between` between two. -/
@@ -60,14 +61,14 @@ of Variants. -/
 def gathered (Γ : List Ty) (first : Nat) : Option (Form Γ (.builtin .bareArray)) :=
   have at_ : (Γ ++ [(.array .variant : Ty)])[Γ.length]? = some (.array .variant) := by simp
   let rec push : List Nat → Option (Form (Γ ++ [.array .variant]) (.builtin .bareArray))
-    | [] => some (of1 (Library.container_bare · (.array .variant) (.builtin .bareArray)) (.arg Γ.length at_))
+    | [] => some (of1 (Library.container_bare (.array .variant) (.builtin .bareArray)) (.arg Γ.length at_))
     | i :: is => match h : (Γ ++ [(.array .variant : Ty)])[i]? with
       | some t =>
         let item : Form (Γ ++ [.array .variant]) .variant :=
-          if v : t = .variant then .arg i (v ▸ h) else of1 (Library.variant_of · t) (.arg i h)
-        (push is).map (.seq (of2 (Library.array_push · .variant) (.arg Γ.length at_) item))
+          if v : t = .variant then .arg i (v ▸ h) else of1 (Library.variant_of t) (.arg i h)
+        (push is).map (.seq (of2 (Library.array_push .variant) (.arg Γ.length at_) item))
       | none => none
-  (push ((List.range Γ.length).drop first)).map (.keep (.row (Library.array_new · .variant) .nil))
+  (push ((List.range Γ.length).drop first)).map (.keep (.row (Library.array_new .variant) .nil))
 
 /-- An operation on `self`, on operands of the types `ps`, and on any number of Variants, which
 `form` gets as an array. -/
@@ -84,38 +85,21 @@ def onRest (self ps : List Ty) (result : Ty) (form : (Γ : List Ty) → Form Γ 
 
 def object : Ty := .cls (.engine Front.Word.Object) []
 
-/-- `x` as a `t`, without a copy: a borrow of it, `op[view &T](x)`. What has no holding, as a `Node`,
-cannot be lent: seen as an `Object` it is a new value, whose holding is of nothing (08 §8.2.1). -/
-def seenAs {s : Ty} (t : Ty) (loads : Bool) (N : Names) : Row [s] t :=
-  let owns := N.owns s
-  { name := `view, lent := [0], loads := owns && loads, part := owns && !loads
-    op := fun _ r => do
-      if !owns then return .view r
-      modifyGet fun w => let (b, tables) := w.tables.type (.borrow r) {}; (.view b, { w with tables }) }
-
-/-- The value, seen as a `t` and only lent, so nothing is copied.
-Whoever asks for it knows that its type goes up to `t`. -/
-def lentAs {Γ : List Ty} {s : Ty} (t : Ty) (x : Form Γ s) : Form Γ t :=
-  of1 (seenAs t true) x
-
-/-- The same for an operand of a step, and only for that: it is lent as long as the value is,
-so a step in which others run needs no copy of it. A block cannot give it on. -/
-def operandAs {Γ : List Ty} {s : Ty} (t : Ty) (x : Form Γ s) : Form Γ t :=
-  of1 (seenAs t false) x
+def asType {Γ : List Ty} {s : Ty} (t : Ty) (x : Form Γ s) : Form Γ t := of1 sameAs x
 
 /-- For a class, an interface, a scene, or a parameter below one of them. -/
-def asObject {Γ : List Ty} (t : Ty) (x : Form Γ t) : Form Γ object := lentAs object x
+def asObject {Γ : List Ty} (t : Ty) (x : Form Γ t) : Form Γ object := asType object x
 
 /-! ## Numbers -/
 
 /-- The one of `a` and `b` that is less, or greater with `max`. `a` stays where neither is. -/
-def better {Γ : List Ty} {t : Ty} (less : Names → Row [t, t] bool) (max : Bool) (a b : (Δ : List Ty) → Form (Γ ++ Δ) t) : Form Γ t :=
+def better {Γ : List Ty} {t : Ty} (less : Row [t, t] bool) (max : Bool) (a b : (Δ : List Ty) → Form (Γ ++ Δ) t) : Form Γ t :=
   have at_ (x : (Δ : List Ty) → Form (Γ ++ Δ) t) : Form Γ t := List.append_nil Γ ▸ x []
   .if_ (if max then of2 less (at_ a) (at_ b) else of2 less (at_ b) (at_ a)) (b []) (a [])
 
 /-- `min(a, b, ...)`, `max(a, b, ...)` of the operands from `next` on and the best one so far,
 the value at `now`. Each round keeps the better of two and goes on with that. -/
-def best {t : Ty} (less : Names → Row [t, t] bool) (max : Bool) (n : Nat) :
+def best {t : Ty} (less : Row [t, t] bool) (max : Bool) (n : Nat) :
     (rounds : Nat) → {Γ : List Ty} → (now next : Nat) → Option (Form Γ t)
   | 0, Γ, now, _ => if h : Γ[now]? = some t then some (.arg now h) else none
   | rounds + 1, Γ, now, next =>
@@ -127,7 +111,7 @@ def best {t : Ty} (less : Names → Row [t, t] bool) (max : Bool) (n : Nat) :
     else none
 
 /-- With two arguments or more, all of one of the two types. -/
-def extreme (t : Ty) (less : Names → Row [t, t] bool) (max : Bool) : Entry where
+def extreme (t : Ty) (less : Row [t, t] bool) (max : Bool) : Entry where
   params := fun _ => [t, t]
   rest := true
   least := 2
@@ -135,7 +119,7 @@ def extreme (t : Ty) (less : Names → Row [t, t] bool) (max : Bool) : Entry whe
   form := fun _ given => if given < 2 then none else best less max given (given - 1) 0 1
 
 /-- `clamp(x, low, high)`: the upper limit has the last word. -/
-def clamp (t : Ty) (less : Names → Row [t, t] bool) : Entry :=
+def clamp (t : Ty) (less : Row [t, t] bool) : Entry :=
   .plain [t, t, t] t <| .keep (.if_ (of2 less (.arg 0) (.arg 1)) (.arg 1) (.arg 0))
     (.if_ (of2 less (.arg 2) (.arg 3)) (.arg 2) (.arg 3))
 
@@ -147,14 +131,14 @@ def range : List Entry :=
 
 /-! ## Operators -/
 
-def lessRow : (l r : Builtin) → Option (Names → Row [.builtin l, .builtin r] bool)
+def lessRow : (l r : Builtin) → Option (Row [.builtin l, .builtin r] bool)
   | .int, .int => some (core .ltInt)
   | .float, .float => some Library.ltFloat
   | .int, .float => some Library.ltIntFloat
   | .float, .int => some Library.ltFloatInt
   | _, _ => none
 
-def lessEqualRow : (l r : Builtin) → Option (Names → Row [.builtin l, .builtin r] bool)
+def lessEqualRow : (l r : Builtin) → Option (Row [.builtin l, .builtin r] bool)
   | .int, .int => some (core .leInt)
   | .float, .float => some Library.leFloat
   | .int, .float => some Library.leIntFloat
@@ -184,7 +168,7 @@ def comparison (op : BinaryOp) (l r : Builtin) : Option (Form [.builtin l, .buil
 /-- `+`, `-`, `*`, `/` and `**` of an `int` and a `float`: the operator on two of `float`,
 with the `int` made one. -/
 def mixed (op : BinaryOp) (l r : Builtin) : Option (Form [.builtin l, .builtin r] float) :=
-  let row? : Option (Names → Row [float, float] float) := match op with
+  let row? : Option (Row [float, float] float) := match op with
     | .add => some Library.addFloat
     | .subtract => some Library.subFloat
     | .multiply => some Library.mulFloat
@@ -220,7 +204,7 @@ def texts (op : BinaryOp) (l r : Builtin) : Option Entry := do
 /-- `==` on two values of one type that has parts, or is a type parameter; functions, signals
 and tasks are the same or not. -/
 def sameType (t : Ty) : Form [t, t] bool :=
-  of2 (if t matches .func .. | .signal .. | .task _ then (Library.handle_same · t) else (Library.value_eq · t))
+  of2 (if t matches .func .. | .signal .. | .task _ then (Library.handle_same t) else (Library.value_eq t))
     (.arg 0) (.arg 1)
 
 /-! ## `T(...)` -/
@@ -229,22 +213,14 @@ def sameType (t : Ty) : Form [t, t] bool :=
 def written (t : Ty) : List Entry :=
   match t with
   | .builtin .int => [.plain [int] _ (.arg 0), .plain [float] _ (of1 Library.intOfFloat (.arg 0)),
-      .plain [string] int (of1 (request · `String.to_int [] [0]) (.arg 0)),
+      .plain [string] int (of1 ⟨`String.to_int⟩ (.arg 0)),
       .plain [bool] _ (.if_ (.arg 0) (.int 1) (.int 0))]
   | .builtin .float => [.plain [float] _ (.arg 0), .plain [int] _ (of1 Library.floatOfInt (.arg 0)),
-      .plain [string] float (of1 (request · `String.to_float [] [0]) (.arg 0))]
+      .plain [string] float (of1 ⟨`String.to_float⟩ (.arg 0))]
   | .builtin .bool => [.plain [bool] _ (.arg 0), .plain [int] _ (negated (of2 (core .eqInt) (.arg 0) (.int 0)))]
   | _ => []
 
 /-! ## Indexing -/
-
-/-- How a read and a write behind it find the same item (§4.3.2 point 2). `find` makes a key one that says
-by itself which: a place counted from the start, or the key that a dictionary has. `read` and `write` take
-such a one as it is: a place that is negative still is one before the first item. -/
-structure Lock (r key value : Ty) where
-  find  : Form [r, key] key
-  read  : Form [r, key] value
-  write : Form [r, key, value] .void
 
 /-- `x[k]` on a value of the type `r`. -/
 structure Index (r : Ty) where
@@ -253,7 +229,6 @@ structure Index (r : Ty) where
   read : Form [r, key] value
   /-- `x[k] = v`. None for a text, which nobody can change. -/
   write : Option (Form [r, key, value] .void)
-  lock : Option (Lock r key value) := none
 
 /-- A place counted from the end if it is negative. -/
 def place {Γ : List Ty} (i size : Form Γ int) : Form Γ int := of2 Library.indexFrom i size
@@ -280,38 +255,36 @@ take such a one. -/
 def counted {r value : Ty} (size : {Γ : List Ty} → Form Γ r → Form Γ int)
     (item : Form [r, int] int → Form [r, int] value) (put : Form [r, int, value] int → Form [r, int, value] .void) : Index r :=
   let find : Form [r, int] int := place (.arg 1) (size (.arg 0))
-  { key := int, value, read := item find, write := some (put (place (.arg 1) (size (.arg 0))))
-    lock := some { find, read := item (.arg 1), write := put (.arg 1) } }
+  { key := int, value, read := item find, write := some (put (place (.arg 1) (size (.arg 0)))) }
 
 /-- `a[i]`. Of an array of packed arrays a request gives the item (methods.txt, 4.4.4). -/
 def indexArray (t : Ty) : Index (.array t) :=
-  counted (of1 (Library.array_size · t))
-    (of2 (if isPacked t then (Library.packed_item · t) else (Library.array_at · t)) (.arg 0) ·)
-    (of3 (Library.array_at_write · t) (.arg 0) · (.arg 2))
+  counted (of1 (Library.array_size t))
+    (of2 (if isPacked t then (Library.packed_item t) else (Library.array_at t)) (.arg 0) ·)
+    (of3 (Library.array_at_write t) (.arg 0) · (.arg 2))
 
 def indexPacked (b e : Builtin) : Index (.builtin b) :=
-  counted (of1 (Library.packed_size · (.builtin b))) (of2 (Library.packed_at · (.builtin b) (.builtin e)) (.arg 0) ·)
-    (of3 (Library.packed_at_write · (.builtin b) (.builtin e)) (.arg 0) · (narrowed b e (.arg 2)))
+  counted (of1 (Library.packed_size (.builtin b))) (of2 (Library.packed_at (.builtin b) (.builtin e)) (.arg 0) ·)
+    (of3 (Library.packed_at_write (.builtin b) (.builtin e)) (.arg 0) · (narrowed b e (.arg 2)))
 
 /-- That of a bare `Array`. The label that the engine's array may have decides what the value is stored as. -/
 def indexBare : Index (.builtin .bareArray) :=
-  counted (fun x => of1 (Library.array_size · .variant) (of1 asArray x)) (of2 (Library.array_at · .variant) (of1 asArray (.arg 0)) ·)
-    (of3 (Library.array_at_write · .variant) (of1 asArray (.arg 0)) ·
-      (of2 (Library.array_admit · .variant) (of1 asArray (.arg 0)) (.arg 2)))
+  counted (fun x => of1 (Library.array_size .variant) (of1 asArray x)) (of2 (Library.array_at .variant) (of1 asArray (.arg 0)) ·)
+    (of3 (Library.array_at_write .variant) (of1 asArray (.arg 0)) ·
+      (of2 (Library.array_admit .variant) (of1 asArray (.arg 0)) (.arg 2)))
 
 /-- `x[k]`, where the language says what it is. The engine's other values have theirs in the
 view. -/
 def index : (r : Ty) → Option (Index r)
   | .array t => some (indexArray t)
   | .dict k v =>
-    let item : Form [.dict k v, k] v := of2 (Library.dict_at · k v) (.arg 0) (.arg 1)
-    let put : Form [.dict k v, k, v] .void := of3 (Library.dict_set · k v) (.arg 0) (.arg 1) (.arg 2)
-    some { key := k, value := v, read := item, write := some put
-           lock := some { find := of2 (Library.dict_lock · k v) (.arg 0) (.arg 1), read := item, write := put } }
+    let item : Form [.dict k v, k] v := of2 (Library.dict_at k v) (.arg 0) (.arg 1)
+    let put : Form [.dict k v, k, v] .void := of3 (Library.dict_set k v) (.arg 0) (.arg 1) (.arg 2)
+    some { key := k, value := v, read := item, write := some put }
   | .builtin .string => some { key := int, value := string, read := of2 Library.text_at (.arg 0) (.arg 1), write := none }
   | .builtin .bareDict => some {
       key := .variant, value := .variant
-      read := .case (of2 Library.dict_raw_get (.arg 0) (.arg 1)) (fun _ => .option) (.raise "KeyMissing" (.cons (.arg 2) .nil))
+      read := .case (of2 Library.dict_raw_get (.arg 0) (.arg 1)) .option (.raise "KeyMissing" (.cons (.arg 2) .nil))
       write := some (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) }
   | .builtin .bareArray => some indexBare
   | .builtin b => b.elem?.map (indexPacked b)
@@ -341,16 +314,16 @@ second (6b1d992, core/templates/vector.h:223-237), so then it gets the first twi
 def slicePacked (b : Builtin) : List Entry :=
   let P : Ty := .builtin b
   let two : Form [P, int, int] P :=
-    .keep (of1 (Library.packed_size · P) (.arg 0)) <|
+    .keep (of1 (Library.packed_size P) (.arg 0)) <|
     .keep (of2 Library.indexFrom (.arg 1) (.arg 3)) <|
     .keep (of2 Library.indexFrom (.arg 2) (.arg 3)) <|
     .keep (.if_ (of2 (core .ltInt) (.arg 4) (.int 0)) (.int 0)
       (.if_ (of2 (core .ltInt) (.arg 3) (.arg 4)) (.arg 3) (.arg 4))) <|
     .keep (.if_ (of2 (core .ltInt) (.arg 5) (.arg 6)) (.arg 6)
       (.if_ (of2 (core .ltInt) (.arg 3) (.arg 5)) (.arg 3) (.arg 5))) <|
-    of3 (fun N => request N (.str (.mkSimple (N.builtin b)) "slice") [] [0]) (.arg 0) (.arg 6) (.arg 7)
+    of3 ⟨.str (.mkSimple (Front.DeclView.builtinText b)) "slice"⟩ (.arg 0) (.arg 6) (.arg 7)
   [onSelf P [int, int] P two,
-   onSelf P [int] P (.on (.cons (.arg 0) (.cons (.arg 1) (.cons (of1 (Library.packed_size · P) (.arg 0)) .nil))) two)]
+   onSelf P [int] P (.on (.cons (.arg 0) (.cons (.arg 1) (.cons (of1 (Library.packed_size P) (.arg 0)) .nil))) two)]
 
 /-- `p.erase(x)` of a packed array, which looks for `x` by `==` (§3.2.4). The engine's own methods would first
 make an item of it, which rounds a number and cuts it (6b1d992, core/variant/variant_call.cpp:2805). -/
@@ -365,8 +338,8 @@ def erasePacked (b e : Builtin) : Entry :=
     asks := [.equals 1 0]
     form := fun
       | [_, s], 1 => some <|
-        .keep (of3 (Library.packed_find · P s) (.arg 0) (.arg 1) (.int 0)) <|
-        .if_ (of2 (core .ltInt) (.arg 2) (.int 0)) (.bool false) (.seq (of2 (Library.packed_remove · P) (.arg 0) (.arg 2)) (.bool true))
+        .keep (of3 (Library.packed_find P s) (.arg 0) (.arg 1) (.int 0)) <|
+        .if_ (of2 (core .ltInt) (.arg 2) (.int 0)) (.bool false) (.seq (of2 (Library.packed_remove P) (.arg 0) (.arg 2)) (.bool true))
       | _, _ => none }
 
 /-- `d.merged(e, overwrite)`: `merge` on a copy (§4.5.1). -/
@@ -379,10 +352,10 @@ def merged : Entry where
   result := fun | [k, v, _, _] => .dict k v | _ => .void
   asks := [.into 2 0, .into 3 1]
   form := fun
-    | [k, v, j, u], 1 => some (.keep (of1 (Library.dict_duplicate · k v) (.arg 0))
-        (.seq (of3 (Library.dict_merge · k v j u) (.arg 2) (.arg 1) (.bool false)) (.arg 2)))
-    | [k, v, j, u], 2 => some (.keep (of1 (Library.dict_duplicate · k v) (.arg 0))
-        (.seq (of3 (Library.dict_merge · k v j u) (.arg 3) (.arg 1) (.arg 2)) (.arg 3)))
+    | [k, v, j, u], 1 => some (.keep (of1 (Library.dict_duplicate k v) (.arg 0))
+        (.seq (of3 (Library.dict_merge k v j u) (.arg 2) (.arg 1) (.bool false)) (.arg 2)))
+    | [k, v, j, u], 2 => some (.keep (of1 (Library.dict_duplicate k v) (.arg 0))
+        (.seq (of3 (Library.dict_merge k v j u) (.arg 3) (.arg 1) (.arg 2)) (.arg 3)))
     | _, _ => none
 
 /-- The same on a bare dictionary. -/
@@ -395,31 +368,31 @@ def bareMerged : Entry where
   result := fun _ => .builtin .bareDict
   asks := [.into 2 0, .into 3 1]
   form := fun
-    | [_, _, j, u], 1 => some (.keep copy (.seq (of3 (Library.dict_merge · .variant .variant j u) (.arg 2) (.arg 1) (.bool false))
+    | [_, _, j, u], 1 => some (.keep copy (.seq (of3 (Library.dict_merge .variant .variant j u) (.arg 2) (.arg 1) (.bool false))
         (of1 bareDictionary (.arg 2))))
-    | [_, _, j, u], 2 => some (.keep copy (.seq (of3 (Library.dict_merge · .variant .variant j u) (.arg 3) (.arg 1) (.arg 2))
+    | [_, _, j, u], 2 => some (.keep copy (.seq (of3 (Library.dict_merge .variant .variant j u) (.arg 3) (.arg 1) (.arg 2))
         (of1 bareDictionary (.arg 3))))
     | _, _ => none
 where
   copy {Γ : List Ty} : Form (.builtin .bareDict :: Γ) (.dict .variant .variant) :=
-    of1 (Library.dict_duplicate · .variant .variant) (of1 asDictionary (.arg 0))
+    of1 (Library.dict_duplicate .variant .variant) (of1 asDictionary (.arg 0))
 
 /-- `null` as a `Variant`: the `None` of any `X?`, for which the conversion is there. -/
-def null {Γ : List Ty} : Form Γ .variant := of1 (Library.variant_of · (.option bool)) (.row makeNone .nil)
+def null {Γ : List Ty} : Form Γ .variant := of1 (Library.variant_of (.option bool)) (.row makeNone .nil)
 
 /-- Methods of a bare dictionary that find a key. The engine finds it in its own way there, so
 they go by rows of their own (§3.5.2 point 2). -/
 def byKey (n : NameId) : List Entry :=
   let D : Ty := .builtin .bareDict
-  let orElse : Form [D, .variant, .variant] .variant := .case (of2 Library.dict_raw_get (.arg 0) (.arg 1)) (fun _ => .option)
+  let orElse : Form [D, .variant, .variant] .variant := .case (of2 Library.dict_raw_get (.arg 0) (.arg 1)) .option
     (.cons (.seq (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) (.arg 2)) (.cons (.arg 3) .nil))
   match n with
   | Front.Word.get =>
     [onSelf D [.variant] (.option .variant) (of2 Library.dict_raw_get (.arg 0) (.arg 1)),
      onSelf D [.variant, .variant] .variant
-      (.case (of2 Library.dict_raw_get (.arg 0) (.arg 1)) (fun _ => .option) (.cons (.arg 2) (.cons (.arg 3) .nil)))]
+      (.case (of2 Library.dict_raw_get (.arg 0) (.arg 1)) .option (.cons (.arg 2) (.cons (.arg 3) .nil)))]
   | Front.Word.has => [onSelf D [.variant] bool (of2 Library.dict_raw_has (.arg 0) (.arg 1))]
-  | Front.Word.has_all => [onSelf D [.builtin .bareArray] bool (of2 (request · `Dictionary.has_all [] [0, 1]) (.arg 0) (.arg 1))]
+  | Front.Word.has_all => [onSelf D [.builtin .bareArray] bool (of2 ⟨`Dictionary.has_all⟩ (.arg 0) (.arg 1))]
   | Front.Word.erase => [onSelf D [.variant] bool (of2 Library.dict_raw_erase (.arg 0) (.arg 1))]
   | Front.Word.set =>
     [onSelf D [.variant, .variant] bool (.seq (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) (.bool true))]
@@ -432,10 +405,10 @@ def byKey (n : NameId) : List Entry :=
 /-- Methods of containers that the script cannot read. -/
 def byHand (self : Ty) (n : NameId) : List Entry :=
   match self, n with
-  | .array t, Front.Word.get => [onSelf (.array t) [int] (.option t) (of2 (Library.array_get · t) (.arg 0) (.arg 1))]
+  | .array t, Front.Word.get => [onSelf (.array t) [int] (.option t) (of2 (Library.array_get t) (.arg 0) (.arg 1))]
   | .array t, Front.Word.set => setAt (indexArray t)
   | .builtin .bareArray, Front.Word.get =>
-    [onSelf (.builtin .bareArray) [int] (.option .variant) (of2 (Library.array_get · .variant) (of1 asArray (.arg 0)) (.arg 1))]
+    [onSelf (.builtin .bareArray) [int] (.option .variant) (of2 (Library.array_get .variant) (of1 asArray (.arg 0)) (.arg 1))]
   | .builtin .bareArray, Front.Word.set => ((index (.builtin .bareArray)).map setAt).getD []
   | .dict .., Front.Word.merged => [merged]
   | .builtin .bareDict, Front.Word.merged => [bareMerged]

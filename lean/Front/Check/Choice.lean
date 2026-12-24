@@ -234,10 +234,4 @@ def buildAll (w : Where) : (ss : List Shape) → (ts : List Ty) → Judge St (Op
     return bs.map (.cons b ·)
   | _, _ => return none
 
-def Builds.run (N : Names) (loc : UInt32 → Loc) : {ss : List Shape} → {ts : List Ty} → Builds ss ts → PartsAll ss → W (Vals ts)
-  | _, _, .nil, .nil => pure .nil
-  | _, _, .cons b bs, .cons p ps => do
-    let x ← b.run N loc p
-    return .cons x (← bs.run N loc ps)
-
 end Check.Choice

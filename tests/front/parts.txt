@@ -13,17 +13,16 @@
 # `python tests/front/parts.py` finds a line without a part, one with two, a rule here
 # that fits no line, and a module that is not there yet.
 
-## Parts, each after those it rests on: part | module of lean/Front | what it is
+## Parts: subject | module of lean/Front | what it covers
 headers | Resolve | the written types of headers and aliases, and circles
 names | Check/Names | what a name or a member stands for, and who may use it
 constants | Check/Const | what a constant expression is worth
 builtins | Check/Builtin | the operators, conversions, methods and functions of the language, as data
-emit | Check/Emit | the Core-E of an operation: order, holdings, the rows of Σ
 goals | Check/Goal | building a value for a type, the common type; Check/Conv has the conversions
 calls | Check/Call | arguments, candidates, type arguments that are left out, operators
 functions | Check/Function | functions as values, bind, lambdas and their inferred types
 tests | Check/Test | is, as, == None, and, or, not: values with two exits, and what these show
-tasks | Check/Task | await, signals, tasks, the postfix ?
+tasks | Check/Tasks | await, signals, tasks, the postfix ?
 engine | Check/Engine | the engine's objects, nodes, resources, names in strings
 places | Check/Place | what can be assigned, and how it is written back
 flow | Check/Flow | statements: what is reached, assigned and shown; loops
@@ -33,68 +32,6 @@ classes | Check/Class | initial values, _init, new, filled slots, static state, 
 files | Check/File | checks that need the whole file
 scenes | Check/Scene | scenes, resources and autoloads against the scripts
 
-# What the parts not written yet have to get right, where a rule is easy to misread:
-#
-# goals     3.2.4: Some(a if c else b) is Some(a) if c else Some(b), so each arm inside
-#           Some is a source of its own. Where the target is not nullable, each arm gets
-#           its type alone: Some([] if c else [1]) into a Variant is an error at [].
-# goals     3.2.4: an arm that is missing gives no source for the names of signals.
-#           Ok(left) if c else Err(right) has one source for each arm of Result; an empty
-#           one in the place of what is missing would take the names from both.
-# goals     3.2.4: a place that has its type keeps its view. After var a := [left] and
-#           a[0] = right, await a[0] has the fields of left. Names never come from a
-#           value that is stored.
-# goals     2.7: a type parameter counts as finite at Some, Ok and the constructors. As an
-#           argument where Default is asked for it needs a reason: Default, Native,
-#           NativeKey, or a class or interface as a bound. Ord is none, since
-#           struct Loop: var next: Loop has an order and still no value.
-# calls     4.3.1: a value read from a member, an element or a static variable lives to the
-#           end of the statement: in take(h.item, h.clear()) the old item does. A load only
-#           lends it until the next step that can run other code, and a step that uses it and
-#           can run others itself is one. So it is copied where the statement still has such a
-#           step, and the loan is enough where it has none. The writer does it (Emit.Loan):
-#           give each value once, to one step, and take a step's flags from its row.
-# classes   8.2.2: self is Unowned[C] in a class whose values carry a holding, also in a
-#           script without extends. As a value (return self, take(self)) it is made a
-#           counted reference first, by object.hold.
-# tests     4.3.1: a temporary made in an arm of a if c else b, or on the right of and and
-#           or, lives to the end of the statement: Empty[A] before the case, and a join
-#           parameter at it. A scope in the arm only where nobody sees the release.
-# flow      3.7.2: what is assumed at the head of a loop does not only shrink from round to
-#           round, so a loop that only takes evidence away can end with an answer that the
-#           rule does not give. This one never settles, which is loop_types:
-#               var f: Callable = func(x: Variant = null) -> int: return 1
-#               while on:
-#                   f = func(x = f.call()) -> int: return 1
-#           While f gives an int, x is one, the signatures differ and f loses its own; then
-#           x is a Variant again and the signature is back.
-# tests     3.1.3: whether two types can meet is asked through mayMeet (lean/Front/Reads.lean),
-#           never through canMeet. Its no stays a no after any repair. Until P43 is solved
-#           canMeet is opaque and says false to everything. The same for patterns by type.
-# all       3.4.3: a function's type and view are made by mkFunc, never by the constructor,
-#           which leaves the names of signals wrong. lean/Front/Check/Audit.lean fails the
-#           build on one that is not.
-# all       An example takes the code of an error from diagnostics.txt, and what comes out
-#           from the spec, never from what the program does.
-# goals     3.1.1.3: X? or deeper to a Variant under Option is an error where X is open, but
-#           for an X that a class or interface bounds, which is never nullable.
-# patterns  3.8.1: a payload pattern without the name of the field is an error.
-
-# For the time that all parts take, found by measuring (tests/front/speed):
-#
-# all       No two holders of an array. Lean changes an array in place only while nobody
-#           else has it, and copies all of it otherwise, so the time grows with the square
-#           of a body. Writing code while the state still held the writer did that: use
-#           St.emit. The same holds for { s with a := s.a.push x, b := f s.b }, where s is
-#           alive until s.b has been read: take s apart with a match first.
-# all       No name is built to find something. A key has its hash ready (Emit.RowKey), and
-#           the text is made when the row is new. The number of a variable stands behind
-#           its name only in print.
-# all       What the types of a node give is worked out once. Numbering them for every row
-#           took more time than all the rest (Names.id remembers).
-# all       Allocations are most of what is left, some 15 to 20 ns each. A node with one or
-#           two operands should need no list of them.
-#
 ## Rules: part | table | rules
 headers | d | 1.4.1.5, 2.1.1.3, 2.3.7 成环, 2.6.1, 2.7.1.2, 2.7.1.3, 2.7.2.1 必须等于, 2.7.2.2, 2.7.2.6, 3.2.2 类型推断环, 3.2.2 `...xs: int`
 headers | d | 3.6.3.1 必须无环, 7.3.1 禁止跨脚本语言继承, 7.3.2.1 目标工程中报编译错误
@@ -107,8 +44,12 @@ constants | q | 2.1.4.1, 3.6.3
 builtins | d | 3.5.2.1, 3.5.2.2
 builtins | q | 3.5.2, 3.5.3, 4.5.1
 builtins | m | 3.2.1, 3.5, 4.4, 4.5.1
-emit | q | 4.1.1, 4.1.2, 4.1.3, 4.2, 4.3.1, 4.4, 6.1.2
-emit | m | 3.1.1, 4.2.2.2 conv Unowned
+calls | q | 4.1.1, 4.1.2, 4.1.3
+classes | q | 4.2, 4.3.1
+builtins | q | 4.4
+engine | q | 6.1.2
+goals | m | 3.1.1
+classes | m | 4.2.2.2 conv Unowned
 goals | d | 2.1.2.4, 3.1.1, 3.2.1, 3.2.3, 3.2.4 共同类型, 3.6.2, 6.1.1, 6.4.1
 goals | q | 2.1.2.4, 2.6.2, 3.1.1, 3.2.1, 3.2.3, 3.6.1, 3.6.2, 6.1.1, 6.4
 goals | m | 3.1.2 Variant(, 3.1.2 Array(, 3.1.2 Dictionary(, 3.1.2 try_from

@@ -9,9 +9,8 @@ import Types.Proof.Dec.Shape
 How a value that waits becomes one of a type (§3.2.1), and which type it gets where nobody
 wants one (§3.2.3).
 
-- `Build s t`: how a `t` is made of an `s`. `fit` finds it and reports each part that does
-  not fit, at that part; `Build.run` writes it. Whoever has one can only write it for the
-  parts of an `s`, so the code is of the type that was found.
+- `Build s t` records the conversion, which the checker also uses for constants.
+  `fit` reports any mismatch at the part of the expression that caused it.
 - `together`: the type that the sources have in common, as the type layer decides it.
 -/
 
@@ -261,7 +260,7 @@ def fit (w : Where) : (s : Shape) → (t : Ty) → Judge St (Build s t)
   | .array n es, .option t => return .wrap (← fit w (.array n es) t)
   | .array _ es, .array t => return .array .array (← fitAll w es t)
   | .array _ es, .builtin .bareArray => return .array .bare (← fitAll w es .variant)
-  | .array _ es, .variant => return .then_ (.array .bare (← fitAll w es .variant)) (.row (Library.variant_of · _))
+  | .array _ es, .variant => return .then_ (.array .bare (← fitAll w es .variant)) (.row (Library.variant_of _))
   | .array n es, .builtin b =>
     match e : b.elem? with
     | some c => do return .array (.packed e) (← fitAll w es (.builtin c))
@@ -276,7 +275,7 @@ def fit (w : Where) : (s : Shape) → (t : Ty) → Judge St (Build s t)
     return .dict .bare ks vs
   | .dict _ ks vs, .variant => do
     let (ks, vs) ← .both (fitAll w ks .variant) (fitAll w vs .variant)
-    return .then_ (.dict .bare ks vs) (.row (Library.variant_of · _))
+    return .then_ (.dict .bare ks vs) (.row (Library.variant_of _))
   | .dict n ks vs, t => alone n (.dict n ks vs) t
 termination_by s t => (sizeOf s, 0, sizeOf t)
 where
@@ -308,80 +307,6 @@ def fitAll (w : Where) : (ss : List Shape) → (t : Ty) → Judge St (BuildAll s
     let (b, bs) ← .both (fit w s t) (fitAll w ss t)
     return .cons b bs
 termination_by ss t => (sizeOf ss, 0, sizeOf t)
-
-end
-
-/-! ## Writing it -/
-
-/-- A row that gives the same value at another type, at no cost: an `Array[Variant]` as an
-`Array` (§6.1.2). -/
-def seenAs (s t : Ty) (_ : Names) : Row [s] t := { name := `view, op := fun _ r => pure (.view r), moves := true }
-
-/-- A new array with these items. Nobody has the array yet, so a bare one is filled as an
-`Array[Variant]` and becomes an `Array` when it is complete. -/
-def ArrayFor.run (N : Names) (loc : Loc) : {t e : Ty} → ArrayFor t e → List (Val e) → W (Val t)
-  | _, _, .array, xs => filled xs
-  | _, _, .packed (b := b) (c := c) _, xs => do
-    let a ← (Library.packed_new N (.builtin b)).run N .nil loc
-    xs.forM fun x => do let _ ← (Library.packed_push N (.builtin b) (.builtin c)).run N (.cons a (.cons x .nil)) loc
-    return a
-  | _, _, .bare, xs => do (seenAs (.array .variant) _ N).run N (.cons (← filled xs) .nil) loc
-where
-  filled {e : Ty} (xs : List (Val e)) : W (Val (.array e)) := do
-    let a ← (Library.array_new N e).run N .nil loc
-    xs.forM fun x => do let _ ← (Library.array_push N e).run N (.cons a (.cons x .nil)) loc
-    return a
-
-/-- `None` as a `Variant` is that of any `X?`, for which the conversion is there. -/
-def nullVariant (N : Names) (loc : Loc) : W (Val .variant) := do
-  let none ← (makeNone (t := .builtin .bool) N).run N .nil loc
-  (Library.variant_of N (.option (.builtin .bool))).run N (.cons none .nil) loc
-
-def Mark.at_ {α : Type} (spot : Option Mark) (m : W α) : W α :=
-  match spot with
-  | some s => s.fill m
-  | none => m
-
-mutual
-
-/-- The value of the type that was found. Conversions run where the parts stand, one after
-the other as in the source, and what is made of them stands here. -/
-def Build.run (N : Names) (loc : UInt32 → Loc) : {s : Shape} → {t : Ty} → Build s t → Parts s → W (Val t)
-  | .val n .., _, .val h, .val v spot => Mark.at_ spot (h.run N (loc n) v)
-  | .none n, _, .none, _ => (makeNone N).run N .nil (loc n)
-  | .none n, _, .nil, _ => nullVariant N (loc n)
-  | .some n _, _, .some b, .some p => do (makeSome N).run N (.cons (← b.run N loc p) .nil) (loc n)
-  | .ok n _, _, .ok b, .ok p => do (makeOk N).run N (.cons (← b.run N loc p) .nil) (loc n)
-  | .err n _, _, .err b, .err p => do (makeErr N).run N (.cons (← b.run N loc p) .nil) (loc n)
-  | .array n _, _, .array f bs, .array ps => do
-    f.run N (loc n) (← bs.run N loc ps)
-  | .dict n _ _, _, .dict f bs cs, .dict ps qs => do
-    let ks ← bs.run N loc ps
-    let vs ← cs.run N loc qs
-    dict N (loc n) f ks vs
-  | .some _ _, _, .lifted b, .some p => b.run N loc p
-  | s, _, .wrap b, p => do (makeSome N).run N (.cons (← b.run N loc p) .nil) (loc s.at_)
-  | s, _, .then_ b h, p => do h.run N (loc s.at_) (← b.run N loc p)
-  | .cond n _ _, _, .cond b d, .cond c x p y q spot => spot.fill do
-    let start := (← get).epoch
-    let v ← c.run N x y (b.run N loc p) (d.run N loc q) (loc n)
-    -- More can have run in the arms, and nothing lent outlasts that.
-    if (← get).epoch ≠ start || x.epoch ≠ start || y.epoch ≠ start then modify (·.ends)
-    return v
-where
-  dict (N : Names) (loc : Loc) : {t k v : Ty} → DictFor t k v → List (Val k) → List (Val v) → W (Val t)
-    | _, k, v, .dict, ks, vs => filled N loc k v ks vs
-    | _, _, _, .bare, ks, vs => do (seenAs (.dict .variant .variant) _ N).run N (.cons (← filled N loc _ _ ks vs) .nil) loc
-  filled (N : Names) (loc : Loc) (k v : Ty) (ks : List (Val k)) (vs : List (Val v)) : W (Val (.dict k v)) := do
-    let d ← (Library.dict_new N k v).run N .nil loc
-    for (x, y) in ks.zip vs do let _ ← (Library.dict_set N k v).run N (.cons d (.cons x (.cons y .nil))) loc
-    return d
-
-def BuildAll.run (N : Names) (loc : UInt32 → Loc) : {ss : List Shape} → {t : Ty} → BuildAll ss t → PartsAll ss → W (List (Val t))
-  | _, _, .nil, .nil => pure []
-  | _, _, .cons b bs, .cons p ps => do
-    let x ← b.run N loc p
-    return x :: (← bs.run N loc ps)
 
 end
 
@@ -492,7 +417,7 @@ def decide (w : Where) : (s : Shape) → Option View → Judge St ((t : View) ×
 
 /-- The node `n` has been worked out, and here its value is wanted. If its place wants a type
 (`Step.want`), it becomes one of that. -/
-def Step.value (w : Where) (N : Names) (loc : UInt32 → Loc) (n : UInt32) : Step :=
-  .deliver n (α := fun s t => Build s t.ty) (decide w) fun _ _ b p => b.run N loc p
+def resolvedType (w : Where) (n : UInt32) : Judge St View :=
+  Step.resolve n fun s goal => (·.1) <$> decide w s goal
 
 end Check
