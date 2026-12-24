@@ -329,6 +329,7 @@ BEGINS = r"(\((postfixChain|binary|ternaryChain|cast 0:|typeTest (#64 )?0:) ?)*"
 ALONE = re.compile(r"\(exprStmt 0:(\(paren (0:)?)*\(lambda")
 # [clause, what it decides, which it is about]: `one` and `other` are the forms where the trees differ, or `one` is the refusal.
 DECIDED = [
+    ("1.5d", "one `**` does not follow another", lambda text, tree, one, other: one.startswith("1.5d ")),
     ("1.4.2", "a lambda alone is no statement", lambda text, tree, one, other: one.startswith("1.4.2 ") and ALONE.search(tree)),
     ("1.4.2a", "`super` stands before a call only",
      lambda text, tree, one, other: "(name super)" in re.sub(r"\(name super\)( \(memberLink m\))? \(callLink", "", tree)),

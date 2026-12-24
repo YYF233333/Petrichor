@@ -235,7 +235,7 @@ def main(count=100000, seed=1):
         else:
             cases.append(case)
     seen.compare("random", cases, False)
-    known = seen.report() and all(clause == "1.5" for clause, _ in seen.groups)
+    known = seen.report() and all(clause in ("1.5", "1.5d") for clause, _ in seen.groups)
     for why, some in stuck.items():
         got = reader.lines([text for text, _, _ in some])
         read = [text for (text, tree, _), result in zip(some, got) if result == tree]

@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 7c418a11e2cd. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 55d72cfbf602. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -7,7 +7,7 @@
 1.1.4 b96df24bf870 分号分隔  ：同一逻辑行内的多条语句可用  ;  分隔，只有最后一条可以是复合语句，行末可选尾随  ; 。连写的几个 | the accessors in one line are worked out by the case of heads.pet and refused.pet; only the wording has changed
 1.1.5 dd66f9ae75d0 嵌套上限  ：语句、表达式、类型、模式与内部类一层套一层，最多 256 层；一个类型末尾最多 255 个  ? 。超出时 | how the levels are counted moved to its three points
 1.1.5a d0d3b0b21c28 最外面的是第一层，直接写在它里面的是下一层。一个  if  的各个  elif  与  else  是同一层。 | was in 1.1.5; the case with 300 branches rests on it
-1.1.5b 8d5b981d5a02 表达式后面每接一段  . 、 (...) 、 [...] 、 ? 、 is 、 as  或     ，前面的整段就深一层 | new: a chain of 256 `as` is worked out anew in refused.pet
+1.1.5b a09ad3c45f0b 表达式后面每接一段  . 、 (...) 、 [...] 、 ? 、 is  或  as ，前面的整段就深一层，所以 | only the wording: `**` cannot follow `**` any more (1.5d), and a single one is a level as every operator; the chain of `as` is as before
 1.1.5c 3d62180eab17 其余左结合的同级运算连写不加深，如  a + b - c  的三个数在同一层。条件表达式的  else  后面又是条件表 | new: a sum of 300 numbers is worked out anew in expressions.pet
 1.2.1 a793ceb0151e 缩进字符一致性  ：空行、纯空白行与纯注释行不参与缩进计算；显式续行和括号内续行中用于对齐的空白也不参与缩进比较，以外层
 1.2.2 fc1ef5a464ea 块进出记号  ：
@@ -103,7 +103,7 @@
 1.5a c4964d3844ac 1    .x 、 (...) 、 [...]    左结合后缀链
 1.5b 42f687763d02 2    await 、后缀  ?    前缀  await  吸纳其右侧紧随的后缀链（ .x 、 () 、 [] ），
 1.5c 73002a0ad85b 3    is T 、 is not T    读入完整类型  T （含类型末尾的  ? ）
-1.5d 535eadb8070a 4            左结合  二元幂运算
+1.5d 5f3ea3cb4363 4          二元幂运算，  连写必须加括号  ： 2    3    2  报编译错误，要写成  (2 | the powers in operators.pet and numbers.pet are worked out anew with parentheses, and refused.pet has the refusal
 1.5e 4202b1310172 5   一元  + 、 - 、 ~    右结合前缀，如  a   -b
 1.5f 71476b2cff8f 6      、 / 、 %    左结合
 1.5g 35b7ce465968 7    + 、 -    左结合

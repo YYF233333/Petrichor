@@ -15,7 +15,7 @@ inductive Role where
   | before (op : UnaryOp)
   /-- Before its operand, which it takes only up to a `?`. -/
   | await
-  /-- Between two operands. Of several of one rank the first is applied first. -/
+  /-- Between two operands. Of several of one rank the first is applied first, but one `**` cannot follow another. -/
   | between (op : BinaryOp)
   /-- `is T`, `is not T`. -/
   | test (negated : Bool)

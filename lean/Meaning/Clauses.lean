@@ -152,7 +152,7 @@ def headings : List (String × String × String) := [
 /-- What the slice does not have, by address with all below it. Each of these clauses was read in full, and none
 speaks of a form in the slice. -/
 def outside : List (String × String × String) := [
-  ("1.1", "the parser reads it, and the statement begins at its tree", "52d5b456fd3fbf1a"),
+  ("1.1", "the parser reads it, and the statement begins at its tree", "383263afabf83b75"),
   ("1.2.1", "the parser reads it, and the statement begins at its tree", "3c8f46c4cd2aad7"),
   ("1.2.2", "the parser reads it, and the statement begins at its tree", "58a1b047ba0f4845"),
   ("1.2.3b", "the parser reads it, and the statement begins at its tree", "9d9e31cb486f9dc3"),
@@ -176,7 +176,7 @@ def outside : List (String × String × String) := [
   ("1.4.1.5", "type parameters", "541798de69d5b126"), ("1.4.2c", "node paths", "b0da59c58e0a7e40"),
   ("1.4.2d", "the parser reads it, and the statement begins at its tree", "bd4f7b7a7b9ea5e5"),
   ("1.4.2f", "type arguments in expressions", "d0fef9e7ba812183"), ("1.5b", "`await` and `e?`", "277ffbaaa994d5c6"),
-  ("1.5c", "`is`", "26f402194d3cef19"), ("1.5d", "precedence: the source's tree is the parser's", "9ac5924748caebd4"),
+  ("1.5c", "`is`", "26f402194d3cef19"), ("1.5d", "precedence, and that `**` does not follow `**`: the grammar of chapter 1 says both", "2418aa571dda3563"),
   ("1.5e", "precedence: the source's tree is the parser's", "ff084cd8fed4f2b"),
   ("1.5f", "precedence: the source's tree is the parser's", "3ca6b453f5ea6b25"),
   ("1.5g", "precedence: the source's tree is the parser's", "1e8aa882e4c13ccb"),

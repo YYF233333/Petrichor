@@ -26,8 +26,8 @@ def below(node):
         return 0
     kind, parts = node[0], [below(part) for part in node[1:]]
     deepest = max(parts, default=0)
-    if kind == "postfixChain" or kind == "binary" and node[2] == "power":
-        # Each link and each `**` puts all before it a level lower.
+    if kind == "postfixChain":
+        # Each link puts all before it a level lower.
         height, *rest = (p for p, part in zip(parts, node[1:]) if isinstance(part, list))
         for part in rest:
             height = 1 + max(height, part)
@@ -67,7 +67,7 @@ def main(count=400, seed=1):
     for make in LOWER:
         for size in 1, 2, 3, 4:
             tried += [(make, t) for t, _ in pick.sample(make(size), min(count, len(make(size))))]
-    for chain in ". m", "( )", "[ 1 ]", "as T", "is T", "** x", "- x", "== x", "and x", "if c else x", "* x + x", "- x ** x":
+    for chain in ". m", "( )", "[ 1 ]", "as T", "is T", "- x", "== x", "and x", "if c else x", "* x + x", "- x ** x":
         base = "x" if chain != "( )" else "x ( ) . m"
         tried += [(back.exprs, f"{base} {' '.join([chain if chain != '( )' else '( ) . m'] * n)}") for n in (1, 2, 5, 60, 127)]
     read, places = [], []

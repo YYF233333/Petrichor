@@ -61,11 +61,11 @@ clause "1.1.5a" "d0d3b0b21c28"
 | "最外面的是" : names
 | "一个 `if` 的" : worded "each `elif` is one level deeper, as `else: if` is" "if a: b()\nelif c: d()"
 
-clause "1.1.5b" "8d5b981d5a02"
+clause "1.1.5b" "a09ad3c45f0b"
 | "表达式后面" : principle "A7.2" "a step of the compiler that goes down into the operand goes as deep as there are links, which is what the limit is there for"
 
 clause "1.1.5c" "3d62180eab17"
-| "其余左结合" : worded "each operator puts what stands before it one level deeper, as `**` does. Long sums are written, and a step can take the operands of one rank one after another" "a + b - c"
+| "其余左结合" : worded "each operator puts what stands before it one level deeper, as `as` does. Long sums are written, and a step can take the operands of one rank one after another" "a + b - c"
 | "条件表达式的" : worded "all of them on one level, as the `elif` of an `if`" "a if b else c if d else e"
 
 clause "1.2.1" "a793ceb0151e"
@@ -384,8 +384,11 @@ clause "1.5b" "42f687763d02"
 clause "1.5c" "73002a0ad85b"
 | "| 3 |" : fact EachTwo EachTwoStops PrefixBeforeIs TypeTakesPoint
 
-clause "1.5d" "535eadb8070a"
-| "| 4 |" : fact EachTwo EachTwoStops PowerFromLeft
+clause "1.5d" "5f3ea3cb4363"
+| "| 4 |" : fact EachTwo EachTwoStops
+| "**连写必须加括号**" : principle "A1.3" "Godot applies the first one first. Its developers say that this was not meant, and will not change it before 5.0 (godot#88902). With parentheses the text means the same either way" unlike PowerFromLeft
+| "GDScript 从左算" : fact PowerFromLeft
+| "右边的 `-`" : fact MinusOfVariable InOperand
 
 clause "1.5e" "4202b1310172"
 | "| 5 |" : fact EachTwo EachTwoStops PrefixPrefix

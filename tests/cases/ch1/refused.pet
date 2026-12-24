@@ -225,6 +225,12 @@ func c(d: Array[int], n: int) -> void:
 	print(d[n], a[int](1))
 	print(a[n](1))  #! not_type at `n`
 
+#> 1.5d: a power of a power has parentheses, wherever the first one stands
+func a(x: int) -> void:
+	print(2 ** 3 ** 2)  #! expected at `** 2`
+	print(-x ** 3 ** 2)  #! expected at `** 2`
+	print((x ** 2) ** x ** 4)  #! expected at `** 4`
+
 #> 1.5u: `await` can stand before `not`, which gives nothing to wait for
 async func a(b: bool) -> void:
 	await not b  #! not_awaitable at `not b`

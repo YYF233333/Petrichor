@@ -278,8 +278,10 @@ def expr (deeper : Deeper) (rank : Nat) : Read Expr := do
     let before := match role with
       | .between op => sameRank left op
       | _ => none
+    -- [1.5d]
+    if before.isSome && role = .between .power then refuse "1.5d" "`**` behind `**` needs parentheses"
     -- [1.1.5b], [1.1.5c]
-    if before.isNone || role = .between .power then lower deeper
+    if before.isNone then lower deeper
     words.forM fun _ => take
     match role with
     | .between op =>

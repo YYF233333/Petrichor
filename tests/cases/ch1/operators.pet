@@ -7,13 +7,15 @@ async func point(there: bool) -> Point?:
 	return Point() if there else None
 
 
-#> 1.5d 1.5e 1.5t: powers before a sign, from the left, and a sign can begin the right side
+#> 1.5d 1.5e 1.5t: powers before a sign, and a sign can begin the right side and takes the power behind it
 #> call powers()
 #>   -4
 #>   -4
 #>   4
 #>   64
+#>   512
 #>   0.5
+#>   0.00390625
 #>   -6
 @reflect func powers() -> void:
 	# GDScript prints 4 for the first and -4 for the second: it reads a minus that touches
@@ -22,8 +24,10 @@ async func point(there: bool) -> Point?:
 	var x := 2
 	print(-x ** 2)
 	print((-2) ** 2)
-	print(2 ** 3 ** 2)
+	print((2 ** 3) ** 2)
+	print(2 ** (3 ** 2))
 	print(2.0 ** -1)
+	print(2.0 ** -x ** 3)
 	print(2 * -3)
 
 

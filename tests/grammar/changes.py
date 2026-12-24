@@ -224,7 +224,7 @@ def main(seed=1, rounds=3):
             if got.startswith("!"):
                 line = int(got.split(" ")[2].split(":")[0])
                 print("    " + "\n    ".join(new.decode().split("\n")[max(0, line - 4) : line + 1]))
-    return bool(wrong)
+    return any(wrong.values())
 
 
 if __name__ == "__main__":
