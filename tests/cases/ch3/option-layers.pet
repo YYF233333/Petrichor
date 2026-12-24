@@ -1,0 +1,349 @@
+#> each case is a program
+# §2.6.1, §3.1.1, §3.2.1 and §3.2.3 for `T?`: how many layers a value has, and who says so.
+
+
+#> 2.6.1f1: a type can have as many layers as are written, and `None` in each of them is another value
+#> call show()
+#>   None
+#>   Some(None)
+#>   Some(Some(None))
+#>   Some(Some(Some(1)))
+#>   Some(<null>)
+@reflect func show() -> void:
+	var none: int??? = None
+	print(none)
+	var one: int??? = Some(None)
+	print(one)
+	var two: int??? = Some(Some(None))
+	print(two)
+	var full: int??? = Some(Some(Some(1)))
+	print(full)
+	var any: Variant? = Some(None)
+	print(any)
+
+
+#> 3.1.1.3a: the layers of a value stay what they are, new ones go around them, and only what is in them is converted
+#> call show()
+#>   Some(Some(3.0))
+#>   Some(Some(2.0))
+#>   Some(Some(None))
+#>   Some(Some(None))
+#>   Some(None)
+@reflect func show() -> void:
+	var bare := 3
+	var from_bare: float?? = bare
+	print(from_bare)
+	var one: int? = 2
+	var from_one: float?? = one
+	print(from_one)
+	var empty: int? = None
+	var from_empty: float??? = empty
+	print(from_empty)
+	var inner: int?? = Some(None)
+	var from_inner: float??? = inner
+	print(from_inner)
+	var outer: int?? = None
+	var from_outer: float??? = outer
+	print(from_outer)
+
+
+#> 3.1.1.3b: a `None` that is written is the outermost one, a value that is `None` is not
+#> call show()
+#>   None
+#>   Some(None)
+#>   Some(None)
+#>   None
+@reflect func show() -> void:
+	var empty: int? = None
+	var written: int?? = None
+	print(written)
+	written = empty
+	print(written)
+	print(passed(empty))
+	print(passed_on())
+
+func passed(x: int??) -> int??:
+	return x
+
+func passed_on() -> int??:
+	return None
+
+
+#> 3.1.1.3b: an empty `Variant` is a value too
+#> call show()
+#>   Some(<null>)
+#>   None
+@reflect func show() -> void:
+	var nil: Variant = None
+	var from_nil: Variant? = nil
+	print(from_nil)
+	from_nil = None
+	print(from_nil)
+
+
+#> 3.1.1.3b 3.1.1.3a: no layer is lost in a `Variant`
+func lost(x: int??) -> Variant?:
+	return x  #! mismatch at `x`
+
+
+#> 3.1.1.3b 3.1.1.3a: as many layers as there are do fit
+#> call show()
+#>   Some(1) None
+@reflect func show() -> void:
+	print(kept(1), " ", kept(None))
+
+func kept(x: int?) -> Variant?:
+	return x
+
+
+#> 3.1.1.3c: a value that may be missing does not go where one has to be
+func opened(x: int?) -> int:
+	return x  #! mismatch at `x`
+
+
+#> 3.1.1.3c 3.1.1.3a: nor does one layer of two go by itself
+func opened(x: int??) -> int?:
+	return x  #! mismatch at `x`
+
+
+#> 3.1.1.3c 3.5.2.1a: it is taken out
+#> call show()
+#>   4
+#>   Some(4)
+@reflect func show() -> void:
+	print(opened(4))
+	print(opened_once(4))
+
+func opened(x: int?) -> int:
+	return x.unwrap()
+
+func opened_once(x: int??) -> int?:
+	return x.unwrap()
+
+
+#> 3.2.1a 3.2.1g1: a written type, the left of `=`, a parameter, a result and a field say what `None` and `[]` are
+#> call show()
+#>   None
+#>   Some([])
+#>   None []
+#>   None
+#>   Order.GO(to = None, by = [])
+enum Order { GO(to: int??, by: Array[float]) }
+
+@reflect func show() -> void:
+	var a: Array[int]? = None
+	print(a)
+	a = []
+	print(a)
+	given(None, [])
+	print(returned())
+	print(Order.GO(to = None, by = []))
+
+func given(x: int??, xs: Array[float]) -> void:
+	print(x, " ", xs)
+
+func returned() -> int??:
+	return None
+
+
+#> 3.2.1a 3.2.1i: they convert a value that has its type already
+#> call show()
+#>   1.0
+#>   2.0
+#>   2.0 Some(2.0)
+#>   Order.GO(to = Some(Some(2)), by = 2.0)
+enum Order { GO(to: int??, by: float) }
+
+@reflect func show() -> void:
+	var n := 1
+	var x: float = n
+	print(x)
+	n = 2
+	x = n
+	print(x)
+	print(given(n), " ", returned(n))
+	print(Order.GO(to = n, by = n))
+
+func given(x: float) -> float:
+	return x
+
+func returned(n: int) -> float?:
+	return n
+
+
+#> 3.2.1a: the field of a struct says it too
+#> call show()
+#>   Point(x = 1.0, to = None)
+# This one needs a struct, as the rule names it.
+struct Point:
+	var x: float
+	var to: int??
+
+@reflect func show() -> void:
+	print(Point(x = 1, to = None))
+
+
+#> 3.2.1a: what is given for a field has to fit it
+enum Order { GO(to: int) }
+
+func going() -> Order:
+	return Order.GO(to = "a")  #! mismatch at `"a"`
+
+
+#> 3.2.1a 3.2.1i: what is given to a parameter has to fit it as well
+func halved(x: float) -> float:
+	return x / 2
+
+func going() -> void:
+	print(halved("a"))  #! mismatch at `"a"`
+
+
+#> 3.2.1a 3.2.1i: and what is put into a variable, also later
+func going(text: String) -> void:
+	var x: float = 1
+	x = text  #! mismatch at `text`
+
+
+#> 3.2.1: nothing says what `None` is without a type
+func nothing() -> void:
+	var a := None  #! untyped at `None`
+
+
+#> 3.2.1: nor what `[]` has in it
+func nothing() -> void:
+	var a := []  #! untyped at `[]`
+
+
+#> 3.2.1: `print` takes every type and so says none
+func nothing() -> void:
+	print(None)  #! untyped at `None`
+
+
+#> 3.2.1g2: `Some` takes one layer of what is asked for, and what is in it is built for the rest
+#> call show()
+#>   Some(Some(1.0))
+#>   Some(None)
+#>   Some([])
+@reflect func show() -> void:
+	var a: float?? = Some(1)
+	print(a)
+	a = Some(None)
+	print(a)
+	var b: Array[int]? = Some([])
+	print(b)
+
+
+#> 3.2.1g2 3.1.1.5: where no `T?` is asked for it has its own type, and that is converted
+#> call show()
+#>   1
+@reflect func show() -> void:
+	var v: Variant = Some(1)
+	print(v)
+
+
+#> 3.2.1g2: so it needs one
+func nothing() -> void:
+	var v: Variant = Some(None)  #! untyped at `Some(None)`
+
+
+#> 3.2.1g2 3.1.1.3c: and it does not go to an int
+func nothing() -> void:
+	var n: int = Some(1)  #! mismatch at `Some(1)`
+
+
+#> 3.2.3.1: the item with the most layers says how many all of them have
+#> call show()
+#>   [None, Some(None), Some(Some(1))]
+#>   [None, Some(1)]
+#>   [Some(1.0), None, Some(2.5)]
+@reflect func show() -> void:
+	var a := [None, Some(None), 1]
+	print(two_layers(a))
+	var x: int? = None
+	print([x, 1])
+	print([Some(1), None, 2.5])
+
+func two_layers(xs: Array[int??]) -> Array[int??]:
+	return xs
+
+
+#> 3.2.3.1: `None` alone says nothing of what is missing
+func nothing() -> void:
+	var a := [None]  #! untyped at `[None]`
+
+
+#> 3.2.3.1: nor in two layers
+func nothing() -> void:
+	var a := [None, Some(None)]  #! untyped at `[None, Some(None)]`
+
+
+#> 3.2.3.1 3.2.1a: a written type does
+#> call show()
+#>   [None, Some(None)]
+@reflect func show() -> void:
+	var a: Array[int??] = [None, Some(None)]
+	print(a)
+
+
+#> 3.2.3.1: what is in the layers needs one type as well
+func nothing() -> void:
+	var a := [None, 1, "a"]  #! no_common_type at `[None, 1, "a"]`
+
+
+#> 2.6.2.3b: a layer or a side goes where the class in it does, and the object stays the same one
+#> call show()
+#>   true
+#>   true
+# This one needs objects, as only classes have one above the other.
+@reflect func show() -> void:
+	var some: RefCounted? = RefCounted.new()
+	var wider: Object? = some
+	print(wider == some)
+	var good: Result[RefCounted, int] = Ok(RefCounted.new())
+	var wider_good: Result[Object, int] = good
+	print(wider_good.ok() == good.ok())
+
+
+#> 2.6.2.3b: and not back
+func narrower(x: Object?) -> RefCounted?:
+	return x  #! mismatch at `x`
+
+
+#> 3.6.1c 3.1.1.5: the engine has a form for a case with a number and for one layer
+#> call show()
+#>   <null>
+#>   2
+#>   3
+enum Kind { LOW = 3 }
+
+@reflect func show() -> void:
+	var o: int? = None
+	var v: Variant = o
+	print(v)
+	o = 2
+	v = o
+	print(v)
+	v = Kind.LOW
+	print(v)
+
+
+#> 3.6.1c 3.1.1.5: for two layers it has none
+func handed(x: int??) -> Variant:
+	return x  #! mismatch at `x`
+
+
+#> 3.6.1c 3.1.1.5: nor for a layer around what can be empty itself
+func handed(x: Variant?) -> Variant:
+	return x  #! mismatch at `x`
+
+
+#> 3.6.1c 3.1.1.5: nor for an enum with fields, whichever case it is
+enum Shape { DOT, LINE(length: int) }
+
+func handed() -> Variant:
+	return Shape.DOT  #! mismatch at `Shape.DOT`
+
+
+#> 3.6.1c 3.1.1.5: nor for a `Result`
+func handed(r: Result[int, int]) -> Variant:
+	return r  #! mismatch at `r`

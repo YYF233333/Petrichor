@@ -1,0 +1,278 @@
+#> each case is a program
+# §3.4.4 for `e?`: what goes on, what leaves the function, and what is skipped then.
+
+
+#> 3.4.4a: `?` takes one layer off, and leaves with the outermost `None`
+#> call show()
+#>   Some(5) None
+@reflect func show() -> void:
+	print(next(4), " ", next(None))
+
+func next(o: int?) -> int?:
+	return o? + 1
+
+
+#> 3.4.4a 3.4.4c: also where more layers go in and come out
+#> call show()
+#>   Some(Some(Some(1)))
+#>   Some(Some(None))
+#>   None
+@reflect func show() -> void:
+	print(peeled(Some(Some(1))))
+	print(peeled(Some(None)))
+	print(peeled(None))
+
+func peeled(o: int??) -> int???:
+	return o?
+
+
+#> 3.4.4a: the function has to be able to give `None`
+func next(o: int?) -> int:
+	return o? + 1  #! try_result at `o?`
+
+
+#> 3.4.4a: one that gives nothing cannot
+func shown(o: int?) -> void:
+	print(o?)  #! try_result at `o?`
+
+
+#> 3.4.4a: nor can one that gives a `Variant`, though that can be empty
+func next(o: int?) -> Variant:
+	return o?  #! try_result at `o?`
+
+
+#> 3.4.4a: nor one that gives a result
+func next(o: int?) -> Result[int, String]:
+	return Ok(o?)  #! try_result at `o?`
+
+
+#> 3.4.4: a value that is always there has nothing to leave with
+func next(n: int) -> int?:
+	return n?  #! not_tryable at `n?`
+
+
+#> 3.4.4b 4.1.1.2b: the error alone is converted, and goes inside all layers of what the function gives
+#> call show()
+#>   Some(Ok(true))
+#>   Some(Err(7.0))
+#>   Some(Some(Some(Err(7.0))))
+@reflect func show() -> void:
+	print(positive(Ok(7)))
+	print(positive(Err(7)))
+	print(deep(Err(7)))
+
+func positive(r: Result[int, int]) -> Result[bool, float]?:
+	return Ok(r? > 0)
+
+func deep(r: Result[int, int]) -> Result[String, float]???:
+	print("not reached ", r?)
+	return None
+
+
+#> 3.4.4b 4.1.1.2b: an error that is `None` is a value like any other
+#> call show()
+#>   Err(Some(None))
+#>   Err(Some(Some(4)))
+#>   Ok(1)
+@reflect func show() -> void:
+	print(passed(Err(None)))
+	print(passed(Err(4)))
+	print(passed(Ok(1)))
+
+func passed(r: Result[int, int?]) -> Result[int, int??]:
+	return Ok(r?)
+
+
+#> 3.4.4b: the error has to go over to that of the function
+func passed(r: Result[int, String]) -> Result[int, int]:
+	return Ok(r?)  #! try_result at `r?`
+
+
+#> 3.4.4b: `T?` has no place for an error
+func passed(r: Result[int, String]) -> int?:
+	return r?  #! try_result at `r?`
+
+
+#> 3.4.4b: the types of the good sides have nothing to do with each other
+#> call show()
+#>   Ok("fine") Err(2)
+@reflect func show() -> void:
+	print(told(Ok(1)), " ", told(Err(2)))
+
+func told(r: Result[int, int]) -> Result[String, int]:
+	taken(r?)
+	return Ok("fine")
+
+func taken(n: int) -> void:
+	return
+
+
+#> 3.4.4c: what stands before `?` has its own type first, and is converted behind it
+#> call show()
+#>   1.0
+#>   Some("after")
+@reflect func show() -> void:
+	print(converted())
+
+func converted() -> String?:
+	var x: float = Some(1)?
+	print(x)
+	return "after"
+
+
+#> 3.4.4c: a `None` there has none, whatever is asked for behind it
+func converted() -> int?:
+	var n: int = None?  #! untyped at `None`
+	return n
+
+
+#> 3.4.4c: nor has an `Ok`
+func converted() -> Result[int, String]:
+	var n: int = Ok(1)?  #! untyped at `Ok(1)`
+	return Ok(n)
+
+
+#> 4.1.1.2b 3.4.4c: it is worked out once, and what stands behind it is skipped if it leaves
+#> call show()
+#>   1
+#>   asked
+#>   3
+#>   Some(6)
+#>   1
+#>   asked
+#>   None
+@reflect func show() -> void:
+	print(sum(2))
+	print(sum(None))
+
+func sum(o: int?) -> int?:
+	var n := said(1) + asked(o)? + said(3)
+	return n
+
+func asked(o: int?) -> int?:
+	print("asked")
+	return o
+
+func said(n: int) -> int:
+	print(n)
+	return n
+
+
+#> 4.1.1.2b 3.4.4c: also in arguments and items, and the function around it is not called
+#> call show()
+#>   1
+#>   Err("no")
+#>   2
+#>   Err("no")
+@reflect func show() -> void:
+	print(called(Err("no")))
+	print(listed(Err("no")))
+
+func called(r: Result[int, String]) -> Result[int, String]:
+	return Ok(added(said(1), r?, said(3)))
+
+func listed(r: Result[int, String]) -> Result[int, String]:
+	var xs := [said(2), r?, said(4)]
+	return Ok(xs[0])
+
+func added(a: int, b: int, c: int) -> int:
+	print("not called")
+	return a + b + c
+
+func said(n: int) -> int:
+	print(n)
+	return n
+
+
+#> 4.3.2.1 4.1.1.2b: if the right side leaves, nothing of the left side happens
+#> call show()
+#>   index
+#>   [5, 2]
+#>   Some(0)
+#>   None
+@reflect func show() -> void:
+	print(put(5))
+	print(put(None))
+
+func put(o: int?) -> int?:
+	var xs := [1, 2]
+	xs[index()] = o?
+	print(xs)
+	return 0
+
+func index() -> int:
+	print("index")
+	return 0
+
+
+#> 4.3.2.1 4.1.1.2b: also of `+=`
+#> call show()
+#>   index
+#>   [6, 2]
+#>   Some(0)
+#>   None
+@reflect func show() -> void:
+	print(add(5))
+	print(add(None))
+
+func add(o: int?) -> int?:
+	var xs := [1, 2]
+	xs[index()] += o?
+	print(xs)
+	return 0
+
+func index() -> int:
+	print("index")
+	return 0
+
+
+#> 3.4.4: the first value of a member is worked out in no function
+# This one and those behind it need a member, a constant and a struct, as the rule names them.
+var first: int? = given()?  #! try_place at `given()?`
+
+func given() -> int?:
+	return 1
+
+
+#> 3.4.4: nor is a constant
+const SOME: int? = Some(1)
+const NUMBER: int = SOME?  #! try_place at `SOME?`
+
+
+#> 3.4.4: nor is what a field of a struct begins with
+struct Late:
+	var n: int? = given()?  #! try_place at `given()?`
+
+static func given() -> int?:
+	return 1
+
+
+#> 3.4.4: in a function it can be asked for
+#> call show()
+#>   Some(2)
+const SOME: int? = Some(1)
+
+@reflect func show() -> void:
+	print(next())
+
+func next() -> int?:
+	return SOME? + 1
+
+
+#> 4.3.1.2d 4.1.1.2b: what leaves by `?` releases the variables from the last one back, and then the parameters
+#> call show()
+#>   drop second
+#>   drop first
+#>   drop mine
+#>   None
+#>   drop given
+# This one needs the class `Item`, which says when an object is gone. The statement that calls holds what it gives to
+# the end, so the parameter gets one of its own.
+@reflect func show() -> void:
+	print(leaves(Item.new("given"), None))
+
+func leaves(item: Item, o: int?) -> int?:
+	item = Item.new("mine")
+	var first := Item.new("first")
+	var second := Item.new("second")
+	return o? + len(first.name) + len(second.name)

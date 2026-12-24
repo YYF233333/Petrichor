@@ -1,0 +1,149 @@
+#> each case is a program
+# §2.6.1, §3.1.1, §3.2.1 and §3.2.3 for `Result`: two sides, each with a type of its own.
+
+
+#> 2.6.1f2: a result is an `Ok` or an `Err`, and each side can hold any type
+#> call show()
+#>   Ok(1) Err("no")
+#>   Ok(None) Err(Ok(1)) Err(Err("no"))
+@reflect func show() -> void:
+	var a: Result[int, String] = Ok(1)
+	var b: Result[int, String] = Err("no")
+	print(a, " ", b)
+	var c: Result[int?, Result[int, String]] = Ok(None)
+	print(c, " ", nested(a), " ", nested(b))
+
+func nested(r: Result[int, String]) -> Result[int?, Result[int, String]]:
+	return Err(r)
+
+
+#> 3.1.1.4: a result goes over where both sides do, and the side that it has is converted
+#> call show()
+#>   Ok(1.0) Err(3)
+#>   Some(Some(Ok(1.0)))
+#>   Some(None)
+enum Kind { LOW = 3 }
+
+@reflect func show() -> void:
+	var good: Result[int, Kind] = Ok(1)
+	var bad: Result[int, Kind] = Err(Kind.LOW)
+	print(over(good), " ", over(bad))
+	var layered: Result[float, int]?? = good
+	print(layered)
+	var none: Result[int, Kind]? = None
+	layered = none
+	print(layered)
+
+func over(r: Result[float, int]) -> Result[float, int]:
+	return r
+
+
+#> 3.1.1.4: the type of the good side has to go over, also for an `Err`
+func over(r: Result[String, int]) -> Result[int, int]:
+	return r  #! mismatch at `r`
+
+
+#> 3.1.1.4: and that of the error, also for an `Ok`
+func over(r: Result[int, String]) -> Result[int, int]:
+	return r  #! mismatch at `r`
+
+
+#> 3.2.1g3: `Ok` and `Err` go inside all layers, and what is in them is built for its side
+#> call show()
+#>   Some(Some(Ok(1.0)))
+#>   Some(Some(Err(Some(2))))
+#>   Ok([]) Err(None)
+@reflect func show() -> void:
+	var a: Result[float, int?]?? = Ok(1)
+	print(a)
+	a = Err(2)
+	print(a)
+	var b: Result[Array[int], int?] = Ok([])
+	var c: Result[Array[int], int?] = Err(None)
+	print(b, " ", c)
+
+
+#> 3.2.1g3: what is in them has to fit
+func failed() -> Result[int, String]:
+	return Err(1)  #! mismatch at `1`
+
+
+#> 3.2.1g3: they are made only where a result is asked for
+func good() -> int?:
+	return Ok(1)  #! mismatch at `Ok(1)`
+
+
+#> 3.2.1 3.2.1g3: and only where something says what the other side is
+func good() -> void:
+	var r := Ok(1)  #! untyped at `Ok(1)`
+
+
+#> 3.2.3.2: among the items of an array one says what the other side of another is
+#> call show()
+#>   [Ok(1), Err("bad")]
+#>   [Ok(1.0), Ok(2.5), Err(3)]
+#>   [None, Some(Ok(1)), Some(Err("bad"))]
+@reflect func show() -> void:
+	var a := [Ok(1), Err("bad")]
+	print(results(a))
+	print([Ok(1), Ok(2.5), Err(3)])
+	print([None, Ok(1), Err("bad")])
+
+func results(xs: Array[Result[int, String]]) -> Array[Result[int, String]]:
+	return xs
+
+
+#> 3.2.3.2: also one whose type is known, and arrays do the same with their items
+#> call show()
+#>   [Ok(1), Err("bad")]
+#>   [[], [1]]
+@reflect func show() -> void:
+	var known: Result[int, String] = Ok(1)
+	print([known, Err("bad")])
+	var rows := [[], [1]]
+	print(ints(rows))
+
+func ints(xs: Array[Array[int]]) -> Array[Array[int]]:
+	return xs
+
+
+#> 3.2.3.2: without any error nothing says what the errors are
+func good() -> void:
+	var a := [Ok(1), Ok(2)]  #! untyped at `[Ok(1), Ok(2)]`
+
+
+#> 3.2.3.2: the good sides need one type
+func good() -> void:
+	var a := [Ok(1), Ok("a"), Err(2)]  #! no_common_type at `[Ok(1), Ok("a"), Err(2)]`
+
+
+#> 3.2.3.2: arrays that are there already are not made anew
+func rows(ints: Array[int], floats: Array[float]) -> void:
+	var a := [ints, floats]  #! no_common_type at `[ints, floats]`
+
+
+#> 3.4.2d: a result is not dropped
+func tried() -> Result[int, String]:
+	return Err("no")
+
+func dropping() -> void:
+	tried()  #! dropped at `tried()`
+
+
+#> 3.4.2d 3.5.2.1i: unless one says so, and other values can be
+#> call show()
+#>   tried
+#>   maybe
+#>   after
+@reflect func show() -> void:
+	tried().ok()
+	maybe()
+	print("after")
+
+func tried() -> Result[int, String]:
+	print("tried")
+	return Err("no")
+
+func maybe() -> int?:
+	print("maybe")
+	return None

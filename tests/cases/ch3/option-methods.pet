@@ -1,0 +1,212 @@
+#> each case is a program
+# §3.5.2 for the methods of `T?` and `Result` that take no function, called where they stand.
+
+
+#> 3.5.2.1a: `unwrap` and `expect` give what is there, one layer of it
+#> call show()
+#>   4
+#>   3
+#>   None
+@reflect func show() -> void:
+	var o: int? = 3
+	print(o.unwrap() + 1)
+	print(o.expect("a number"))
+	var two: int?? = Some(None)
+	print(two.unwrap())
+
+
+#> 3.5.2.1a: and the value of an `Ok`
+#> call show()
+#>   5 5
+@reflect func show() -> void:
+	var r: Result[int, String] = Ok(5)
+	print(r.unwrap(), " ", r.expect("a number"))
+
+
+#> 3.5.2.1 3.5.2.1a: where nothing is there, they are errors
+#> call unwrapped()
+#>   ! UnwrapFailed at `o.unwrap()`
+#> call expected()
+#>   ! ExpectFailed at `o.expect("a number")`
+@reflect func unwrapped() -> void:
+	var o: int? = None
+	print(o.unwrap())
+
+@reflect func expected() -> void:
+	var o: int? = None
+	print(o.expect("a number"))
+
+
+#> 3.5.2.1 3.5.2.1a: and so for an `Err`, whatever is in it
+#> call unwrapped()
+#>   ! UnwrapFailed at `r.unwrap()`
+#> call expected()
+#>   ! ExpectFailed at `r.expect("a number")`
+@reflect func unwrapped() -> void:
+	var r: Result[int, int] = Err(5)
+	print(r.unwrap())
+
+@reflect func expected() -> void:
+	var r: Result[int, int] = Err(5)
+	print(r.expect("a number"))
+
+
+#> 3.5.2.1a: a value that is always there has no such method
+func taken(n: int) -> int:
+	return n.unwrap()  #! no_member at `unwrap`
+
+
+#> 3.5.2.1a: what `expect` says is a text
+func taken(o: int?) -> int:
+	return o.expect(1)  #! mismatch at `1`
+
+
+#> 3.5.2.1i: `ok` and `err` give one side of a result, and `None` for the other
+#> call show()
+#>   Some(1) None
+#>   None Some("no")
+#>   Some(None) None
+@reflect func show() -> void:
+	var good: Result[int, String] = Ok(1)
+	print(good.ok(), " ", good.err())
+	var bad: Result[int, String] = Err("no")
+	print(bad.ok(), " ", bad.err())
+	var empty: Result[int?, String] = Ok(None)
+	print(empty.ok(), " ", empty.err())
+
+
+#> 3.5.2.1i: `T?` has no sides
+func side(o: int?) -> void:
+	print(o.ok())  #! no_member at `ok`
+
+
+#> 3.5.2.1i: neither of them
+func side(o: int?) -> void:
+	print(o.err())  #! no_member at `err`
+
+
+#> 3.5.2.1j: `flatten` makes one layer of the two outermost
+#> call show()
+#>   Some(3) None None
+#>   Some(None)
+@reflect func show() -> void:
+	print(flat(Some(Some(3))), " ", flat(Some(None)), " ", flat(None))
+	var three: int??? = Some(Some(None))
+	print(three.flatten())
+
+func flat(x: int??) -> int?:
+	return x.flatten()
+
+
+#> 3.5.2.1j: one layer alone stays
+func flat(x: int?) -> void:
+	print(x.flatten())  #! no_member at `flatten`
+
+
+#> 3.5.2.1j: nor has a result a layer to take away
+func flat(r: Result[Result[int, int], int]) -> void:
+	print(r.flatten())  #! no_member at `flatten`
+
+
+#> 3.5.2.1b 3.2.1a: `unwrap_or` gives its argument where nothing is there, made for the type inside
+#> call show()
+#>   1.5 2.0
+#>   1 9
+#>   None
+@reflect func show() -> void:
+	var o: float? = 1.5
+	var none: float? = None
+	print(o.unwrap_or(2), " ", none.unwrap_or(2))
+	var good: Result[int, String] = Ok(1)
+	var bad: Result[int, String] = Err("no")
+	print(good.unwrap_or(9), " ", bad.unwrap_or(9))
+	var two: int?? = None
+	print(two.unwrap_or(None))
+
+
+#> 3.5.2.1b: which has to fit it
+func instead(o: int?) -> int:
+	return o.unwrap_or("a")  #! mismatch at `"a"`
+
+
+#> 3.5.2.1f: `or` gives the other value where nothing is there
+#> call show()
+#>   Some(1) Some(1) Some(2) None
+@reflect func show() -> void:
+	var one: int? = 1
+	var none: int? = None
+	print(one.or(Some(2)), " ", none.or(one), " ", none.or(2), " ", none.or(None))
+
+
+#> 3.5.2.1f: a result has no `or`
+func other(r: Result[int, int]) -> void:
+	print(r.or(r))  #! no_member at `or`
+
+
+#> 3.5.2.1g: `ok_or` gives the error for the case that there is none
+#> call show()
+#>   Ok(1) Err("missing")
+@reflect func show() -> void:
+	var text: String = "missing"
+	print(named(1, text), " ", named(None, text))
+
+func named(o: int?, text: String) -> Result[int, String]:
+	return o.ok_or(text)
+
+
+#> 4.1.1.1b2: the value and the argument are worked out before the method looks at either
+#> call show()
+#>   some
+#>   2
+#>   1
+#>   none
+#>   some
+#>   Some(3)
+#>   some
+#>   none
+#>   Some(1)
+#>   some
+#>   text
+#>   1
+#>   some
+#>   5
+#>   Ok(1)
+@reflect func show() -> void:
+	print(some(1).unwrap_or(said(2)))
+	print(none().or(some(3)))
+	print(some(1).or(none()))
+	print(some(1).expect(text()))
+	print(some(1).ok_or(said(5)))
+
+func some(n: int) -> int?:
+	print("some")
+	return n
+
+func none() -> int?:
+	print("none")
+	return None
+
+func said(n: int) -> int:
+	print(n)
+	return n
+
+func text() -> String:
+	print("text")
+	return "a number"
+
+
+#> 4.1.1.1b2 3.5.2.1: also before `expect` fails
+#> call show()
+#>   none
+#>   text
+#>   ! ExpectFailed at `none().expect(text())`
+@reflect func show() -> void:
+	print(none().expect(text()))
+
+func none() -> int?:
+	print("none")
+	return None
+
+func text() -> String:
+	print("text")
+	return "a number"
