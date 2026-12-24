@@ -96,10 +96,10 @@ func write(name: StringName, v: Variant) -> void:
 #>   None
 #> call not_restored("level", 1.5)
 #>   ! WriteRefused at `set(name, v)`
-#>   1
+#>   3
 #> call not_restored("level", true)
 #>   ! WriteRefused at `set(name, v)`
-#>   1
+#>   3
 @reflect func restored() -> void:
 	var data: Dictionary = {"speed": 5, "level": 3.0, "title": "a", "grade": 3.0, "limit": 2}
 	for key: String in data:
