@@ -40,6 +40,15 @@ func made(n: int) -> Kind:
 	return n as Kind
 
 
+#> 3.1.2a 3.1.1.2b: a case of another enum goes in by its number, as it goes to an int
+enum One { A = 3, B }
+
+enum Two { C = 3 }
+
+func show() -> void:
+	print(One.A as Two, " ", (One.A as Two) == Two.C)
+
+
 #> 3.5.1: a case counts as its number in a sum, and what comes out is a number
 enum Kind { ONE = 1, FOUR = 4 }
 

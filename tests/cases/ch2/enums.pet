@@ -84,6 +84,18 @@ enum Kind { ONE = TWO, TWO = 2 }  #! later_case at `ONE = TWO`
 enum Kind { ONE = ONE }  #! later_case at `ONE = ONE`
 
 
+#> 2.1.4.1a: also where a constant of the class has the name of the case behind it
+const LAST := 9
+
+enum Kind { FIRST = LAST, LAST = 3 }  #! later_case at `FIRST = LAST`
+
+
+#> 2.1.4.1a: or that of the case itself
+const LAST := 9
+
+enum Kind { FIRST, LAST = LAST }  #! later_case at `LAST = LAST`
+
+
 #> 2.1.4.1a: the last number there is
 #> call show()
 #>   9223372036854775807

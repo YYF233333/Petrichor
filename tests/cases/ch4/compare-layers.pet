@@ -59,6 +59,16 @@ func before(one: int?, n: int) -> bool:
 	return one < n  #! no_operator at `one < n`
 
 
+#> 3.5.1e2 3.5.1e3: a `None` that is written has no order, on either side
+func before(one: int?) -> bool:
+	return one < None  #! no_operator at `one < None`
+
+
+#> 3.5.1e2 3.5.1e3: also where it would come first
+func before(one: int?) -> bool:
+	return None <= one  #! no_operator at `None <= one`
+
+
 #> 3.5.1e2: a value that is always there is not compared with `None`
 func missing(n: int) -> bool:
 	return n == None  #! no_operator at `n == None`

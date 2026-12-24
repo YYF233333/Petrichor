@@ -72,6 +72,37 @@ func made(n: int) -> Kind:
 	return Kind(n)
 
 
+#> 3.1.2a 3.1.1.2b: a case of another enum goes in by its number, as it goes to an int
+#> call show()
+#>   3 true
+enum One { A = 3, B }
+
+enum Two { C = 3 }
+
+@reflect func show() -> void:
+	print(Two(One.A), " ", Two(One.A) == Two.C)
+
+
+#> 3.1.2a 3.1.1.2b: which the enum has to have
+#> call show()
+#>   4
+#>   ! EnumValue at `Two(One.B)`
+enum One { A = 3, B }
+
+enum Two { C = 3 }
+
+@reflect func show() -> void:
+	print(int(One.B))
+	print(Two(One.B))
+
+
+#> 3.1.2a 3.1.1: a float does not go to an int, not even a whole one
+enum Kind { LOW = 1, HIGH = 2 }
+
+func made() -> Kind:
+	return Kind(1.0)  #! mismatch at `1.0`
+
+
 #> 3.1.1.2b: an enum with fields has no numbers
 enum Shape { DOT, LINE(length: int) }
 
