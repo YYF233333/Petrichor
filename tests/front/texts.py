@@ -10,10 +10,10 @@ in names, types and numbers are one.
 They come from the programs in tests/front/texts, through the parser, the front end in
 Lean and `reports_of` (`case_reports`, which `scons case_reports` builds, with the library
 of `scons lean_library`). In a file, a line `#---` ends a program, and `=== PATH` begins a
-further file of it. What no program can bring yet has a sample in lean/DeclTest.lean
-(`lake exe decl-test --samples`), which goes once a program brings its text.
+further file of it. Every text on this page comes from one of these programs.
 
---accept writes the page anew. A code of diagnostics.txt without any text fails the run.
+--accept writes the page anew. Each script diagnostic needs a real example.
+Internal compiler errors fail the run separately and cannot supply examples.
 """
 
 import argparse
@@ -27,9 +27,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 EXE = ".exe" if sys.platform == "win32" else ""
 LIBRARY = {"win32": "petrichor_admit.windows.x86_64.dll"}.get(sys.platform, "libpetrichor_admit.linux.x86_64.so")
-UNWRITTEN = ": not written yet"
-# `reports_of` holds it back while something of the file is not checked.
-LATER = {"unused_ignore"}
 HEAD = """\
 # What a user reads of each error, warning and hint: the line of code, the mark under it, and
 # the text. Each text is here once. Made by `python tests/front/texts.py --accept`.
@@ -64,7 +61,7 @@ def reported(program, library):
         raise SystemExit(f"{program}: exit code {out.returncode} {out.stderr.decode(errors='replace')}")
     for row in out.stdout.decode().split("\n"):
         kind, *cells = row.split("\t")
-        if kind != "report" or cells[1] not in all_[cells[0]] or UNWRITTEN in cells[6]:
+        if kind != "report" or cells[1] not in all_[cells[0]]:
             continue
         name, path, begin, end, _, code, text = cells
         data, begin, end = all_[name][path], int(begin), int(end)
@@ -74,17 +71,6 @@ def reported(program, library):
         line = data[start:].split(b"\n", 1)[0]
         column = lambda at: len(line[: at - start].decode(errors="replace"))
         yield code, line.decode(errors="replace"), column(begin), column(end), text
-
-
-def samples():
-    lake = subprocess.run(["lake", "exe", "decl-test", "--samples"], cwd=ROOT / "lean", capture_output=True)
-    if lake.returncode:
-        raise SystemExit(lake.stderr.decode(errors="replace"))
-    for row in lake.stdout.decode().replace("\r", "").split("\n"):
-        if row:
-            code, line, text = row.split("\x1f")
-            begin, end = line.index("«"), line.index("»") - 1
-            yield code, line.replace("«", "").replace("»", ""), begin, end, text
 
 
 def shape(text):
@@ -117,21 +103,25 @@ def main():
     given = options.parse_args()
     table = (HERE / "diagnostics.txt").read_text(encoding="utf-8").split("## Rules")[0]
     codes = [line.split(" | ")[0] for line in table.splitlines() if line.count(" | ") == 5 and not line.startswith("#")]
-    rows = [*reported(given.program, given.library), *samples()]
+    reports = list(reported(given.program, given.library))
+    faults = [r for r in reports if r[0] == "internal"]
+    if faults:
+        print(f"{len(faults)} internal errors in the programs for the diagnostic texts")
+    rows = [r for r in reports if r[0] != "internal"]
     order = {code: n for n, code in enumerate(codes)}
     made = page(sorted(rows, key=lambda row: order.get(row[0], len(codes))))
     file = HERE / "texts.txt"
     if given.accept:
         file.write_text(made, encoding="utf-8", newline="\n")
     shown = {row[0] for row in rows}
-    lacking = [code for code in codes if code not in shown | LATER]
+    lacking = [code for code in codes if code != "internal" and code not in shown]
     if lacking:
         print("no text for", ", ".join(lacking))
     same = file.exists() and file.read_text(encoding="utf-8") == made
     if not same:
         print("tests/front/texts.txt does not have these texts. Read them, and run it again with --accept.")
     print(f"{made.count(chr(10) + '    ') // 2} texts of {len(shown)} codes")
-    return 1 if lacking or not same else 0
+    return 1 if faults or lacking or not same else 0
 
 
 if __name__ == "__main__":

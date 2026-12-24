@@ -147,7 +147,7 @@ def runCases : List RunCase := [
     store := setSlot counterRt (liveSlot, [ref 1 1]) (.bool false) ++ [((countSlot, [ref 1 1]), .int 5)]
     script := [reply 0 [.fault 3]]
     expect := "rt.fail.BindingTerminated(site) => fault(fault3) gives []" },
-  { file := "body-counter.e", entry := "script.Counter.class.new", args := [.ctx .sync 0, ref 1 1]
+  { file := "body-counter.e", entry := "script.Counter.class.attach", args := [.ctx .sync 0, ref 1 1]
     store := counterRt
     expect := "swap member.script.Counter.count[obj1@1]:0<-Empty => ok() gives []" },
   { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, ref 1 1]
@@ -178,10 +178,10 @@ def runCases : List RunCase := [
   { file := "body-counter.e", entry := "script.Counter.step", args := [.ctx .sync 0, ref 1 2, .int 4]
     store := reattached
     expect := "load member.script.Counter.count[obj1@2]=Full(5); swap member.script.Counter.count[obj1@2]:4<-Full(5); load member.script.Counter.count[obj1@2]=Full(4) => ok(4) gives []" },
-  { file := "body-counter.e", entry := "script.Counter.class.new", args := [.ctx .sync 0, ref 1 1]
+  { file := "body-counter.e", entry := "script.Counter.class.attach", args := [.ctx .sync 0, ref 1 1]
     store := reattached, script := [reply 0 [.fault 3]]
     expect := "rt.fail.BindingTerminated(site) => fault(fault3) gives []" },
-  { file := "body-counter.e", entry := "script.Counter.class.new", args := [.ctx .sync 0, ref 1 2]
+  { file := "body-counter.e", entry := "script.Counter.class.attach", args := [.ctx .sync 0, ref 1 2]
     store := reattached
     expect := "swap member.script.Counter.count[obj1@2]:0<-Full(5) => ok() gives []" },
   { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, ref 1 1]
@@ -902,19 +902,7 @@ private def checkAdmission (c : AdmissionCase) : IO Bool := do
     | .error v => report false c.label v.show
     | .ok () => report true c.label "accepted and admitted"
 
-/-- `entries <file>`: of each entry by itself whether it has a lowering, or what stops it. -/
-def lowerEach (src : String) : IO UInt32 := do
-  match CoreE.parse (← IO.FS.readFile src) with
-  | .error e => IO.eprintln s!"{src}: {e}"; return 1
-  | .ok p =>
-    for e in p.entries do
-      IO.println <| match lowerEntry p e with
-        | .ok _ => s!"{e.name}: lowered"
-        | .error why => s!"{e.name}: {why}"
-    return 0
-
 def main (args : List String) : IO UInt32 := do
-  if let ["entries", src] := args then return ← lowerEach src
   if let ["fmt", src, dst] := args then return ← format CoreE.parse CoreE.EProgram.print src dst
   if let ["lower", src] := args then return ← lowerFile src
   let trips := roundTrip CoreE.parse CoreE.EProgram.print (·.sigma.types)

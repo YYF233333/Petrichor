@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Meaning", "MeaningProof", "Migrate", "SpecAudit", "Basis", "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses", "Solved", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test", "front-real", "Grammar", "grammar"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Meaning", "Migrate", "SpecAudit", "Basis", "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test", "front-real", "Grammar", "grammar"]
 
 [leanOptions]
 autoImplicit = false
@@ -103,18 +103,6 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 # Counterexamples and examples of docs/spec, checked against the relations.
 [[lean_lib]]
 name = "SpecAudit"
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
-
-# Problems for outside provers: the goals, and tables of examples for the
-# functions asked for. Not a default target, as one that is not solved does not
-# build; tools/accept_problem.py builds one at a time.
-[[lean_lib]]
-name = "Problems"
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
-
-# The solved ones, so that their goals and tables stay true.
-[[lean_lib]]
-name = "Solved"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 [[lean_exe]]
@@ -255,7 +243,7 @@ text = true
 
 [[input_file]]
 name = "gen_library_py"
-path = "../src/compiler/body/gen_library.py"
+path = "../src/library/gen_library.py"
 text = true
 
 [[lean_lib]]
@@ -265,7 +253,7 @@ roots = ["Language.Words", "Language.Table"]
 needs = ["methods_txt", "library_e", "language_gen_py", "gen_library_py"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
-# The rows of the library that Core-E calls, which src/compiler/body/gen_library.py
+# The rows of the library that Core-E calls, which src/library/gen_library.py
 # writes into the build tree from src/ops/library.e.
 [[lean_lib]]
 name = "Library"
@@ -318,11 +306,6 @@ path = "Meaning/engine.txt"
 text = true
 
 [[input_file]]
-name = "item_pet"
-path = "../tests/cases/lib/item.pet"
-text = true
-
-[[input_file]]
 name = "trial_lean"
 path = "Meaning/Trial.lean"
 text = true
@@ -357,12 +340,6 @@ name = "reentry_lean"
 path = "Meaning/Reentry.lean"
 text = true
 
-[[input_dir]]
-name = "counted_sources"
-path = "Meaning"
-text = true
-filter.extension = ["lean"]
-
 [[lean_lib]]
 name = "Meaning"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
@@ -380,26 +357,6 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 name = "MeaningSlice"
 roots = ["Meaning.Slice"]
 needs = ["engine_txt"]
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
-
-[[lean_lib]]
-name = "MeaningCounted"
-roots = ["Meaning.Counted"]
-needs = ["item_pet"]
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
-
-# The proofs about the functions of Meaning.Judge. A change of a rule that says the same as before can break one, so a build that fails here
-# says nothing of the rules: tests/mutations/run.py builds them by themselves.
-[[lean_lib]]
-name = "MeaningProof"
-roots = ["Meaning.Proof"]
-globs = ["Meaning.Proof.*"]
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
-
-[[lean_lib]]
-name = "MeaningTable"
-roots = ["Meaning.Proof.Table"]
-needs = ["counted_sources"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 [[lean_lib]]

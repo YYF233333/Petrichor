@@ -1,24 +1,21 @@
 import Front.Ok
 import Front.Side
-import Front.Code
 import Front.Judge
 
 /-
 What each call of the front end gives back, and what holds of it.
 
-A call works out one item (`Answer`; for a body `BodyOut`), or takes all of one
-file (`FileOut`): it checks each declaration (`DeclOut`) and each body, and makes
-the file's Core-E. A scene has a check of its own (`SavedOut`). Each is a function of the view and the trees that it got, so
-C++ keeps what a call gave as long as nothing changes that it asked for. When C++
-lacks an answer that a call asks for, it throws the result away and works that
-item out first (`Front.Solve`), so no result here says that it waits.
+A call works out an item (`Answer`), checks the declarations of a file
+(`FileOut`) or checks a scene (`SavedOut`). Bodies are checked as items.
+C++ keeps the result while the answers to the call's questions stay the same.
+When it lacks an answer it discards the result and works out that item first
+(`Front.Solve`).
 
 An error is reported by the call that finds it, and by nobody who only builds on
 it. Whoever then has no result says why with a `Reason`, and following the
-reasons leads to an error that somebody has reported (`leads`). Two calls find
-the same error only where they check the same code: a file checks the bodies that
-were worked out as items before, and the type of `var x := e` comes from the code
-that is also the body `e`. C++ shows one report of each `Diag.key`.
+reasons leads to an error that somebody has reported (`leads`). The check of
+`var x := e` may find the same error while inferring the type and while checking
+the body `e`. C++ shows one report of each `Diag.key`.
 -/
 
 namespace Out
@@ -64,8 +61,8 @@ structure FileOut where
   /-- What only shows once all bodies it depends on have been checked: a field
   that a creation leaves out. -/
   diags   : List Diag := []
-  /-- The Core-E of the file, or why it has none. -/
-  program : Except (List Reason) CoreE.EProgram
+  /-- Reasons that a declaration failed its check. -/
+  why     : List Reason := []
   deriving Inhabited
 
 /-- The check of a scene or resource file (§6.6.1, §7.1.2), or of the autoloads:
@@ -91,9 +88,7 @@ this:
   something skipped among its members.
 
 Beside what is said here of one output, each call is `Quiet`: with its trees
-fixed, as a function of the view.
-
-Until the checker's part is proved, tests run `bodyChecks` on every output. -/
+fixed, as a function of the view. -/
 
 /-- The reason holds: this call has reported an error at that place, the item's
 answer failed, or the parser has reported one. -/
@@ -131,92 +126,26 @@ structure DeclOk (v : DeclView) (broken : UInt32 → Bool) (d : DeclId) (rs : Li
              covers rs o.uses = true
   holds  : o.because.all (·.holds v broken o.diags) = true
 
-/-- `d` is the code that belongs to the output `o`. It stays in Lean. -/
-structure BodyOk (v : DeclView) (broken : UInt32 → Bool) (b : BodyId) (rs : List Raw) (o : BodyOut)
-    (d : Draft) : Prop where
+structure BodyOk (v : DeclView) (b : BodyId) (rs : List Raw) (o : BodyOut) : Prop where
   diags  : DiagsOk v (.body b) rs o.diags
   sorted : sorted (fun a b => a.mark.lt b.mark) o.uses = true ∧
              sorted (fun a b => a.node < b.node) o.locals = true
   uses   : ∀ u ∈ o.uses, u.True_ v (v.env b.owner) rs o.locals
   locals : ∀ l ∈ o.locals, l.True_ v (v.env b.owner) rs
-  /-- Without an error or a gap every name in it is explained. -/
-  covers : broken b.owner.file = false → o.diags.any Diag.isError = false → d.gaps = [] →
-             covers rs o.uses = true
-  /-- A gap has a reason that holds. -/
-  gaps   : d.gaps.all (·.holds v broken o.diags) = true
-  /-- Without a gap all that it names is listed, for `FileOk.ran`. -/
-  names  : d.gaps = [] → d.namesAll v = true
   places : (o.summary.loads.map (·.2) ++ o.summary.creations.map (·.node)).all
              (fun id => (Raw.find rs id).isSome) = true
 
-/-- `rs` are the trees of each piece of the file, `drafts` the code of each
-body. -/
+/-- `rs` gives the trees of each piece of the file. -/
 structure FileOk (v : DeclView) (broken : UInt32 → Bool) (file : UInt32) (rs : Piece → List Raw)
-    (drafts : List (BodyId × Draft)) (o : FileOut) : Prop where
+    (o : FileOut) : Prop where
   decls  : ∀ x ∈ o.decls, DeclOk v broken x.1 (rs (.decl x.1)) x.2
-  bodies : ∀ x ∈ o.bodies, ∃ d, (x.1, d) ∈ drafts ∧ BodyOk v broken x.1 (rs (.body x.1)) x.2 d
+  bodies : ∀ x ∈ o.bodies, BodyOk v x.1 (rs (.body x.1)) x.2
   /-- They were given when the bodies were worked out as items. -/
   summaries : ∀ x ∈ o.bodies, v.item (.body x.1) = x.2.summary
   diags  : (o.diags.map Diag.key).Nodup ∧ o.diags.all (·.on v (.decl ⟨file, 0⟩) []) = true
-  /-- It has Core-E only without an error in the file and without a gap, and if
-  every declaration that the code names is legal, with what stands in their
-  fields (`BodyOk.names`). -/
-  ran    : ∀ p, o.program = .ok p → broken file = false ∧ (∀ d ∈ o.allDiags, d.isError = false) ∧
-             ∀ x ∈ drafts, x.2.gaps = [] ∧ Front.Backed v x.2.names
-  why    : ∀ ws, o.program = .error ws → ws ≠ [] ∧
-             ws.all (·.holds v broken o.allDiags) = true
+  why    : o.why.all (·.holds v broken o.allDiags) = true
 
-/-- What of `BodyOk` a program can tell: all but the types in the tables. -/
-def bodyChecks (v : DeclView) (broken : UInt32 → Bool) (b : BodyId) (rs : List Raw) (o : BodyOut)
-    (d : Draft) : Bool :=
-  let clean := !broken b.owner.file && !o.diags.any Diag.isError && d.gaps.isEmpty
-  o.diags.all (·.on v (.body b) rs) && decide (o.diags.map Diag.key).Nodup &&
-  sorted (fun a b => a.mark.lt b.mark) o.uses && sorted (fun a b => a.node < b.node) o.locals &&
-  o.uses.all (fun u => u.symbol.exists_ v rs && u.mark.names v rs u.symbol) &&
-  o.locals.all (fun l => (Raw.find rs l.node).any (declares ·.kind)) &&
-  (!clean || covers rs o.uses) && (!d.gaps.isEmpty || d.namesAll v) && d.gaps.all (·.holds v broken o.diags) &&
-  (o.summary.loads.map (·.2) ++ o.summary.creations.map (·.node)).all fun id => (Raw.find rs id).isSome
-
-/-! ## What follows -/
-
-/-- A body whose call reports no error, in files that the parser reads, either
-has its Core-E or rests on an item with an error that another call has
-reported. -/
-theorem BodyOk.program_or_item {v : DeclView} {broken : UInt32 → Bool} {b : BodyId} {rs : List Raw}
-    {o : BodyOut} {d : Draft} (h : BodyOk v broken b rs o d) (whole : ∀ f, broken f = false)
-    (clean : ∀ x ∈ o.diags, x.isError = false) :
-    d.program?.isSome = true ∨ ∃ i, Reason.item i ∈ d.gaps ∧ i.failed (v.item i) = true := by
-  cases e : d.gaps with
-  | nil => exact .inl (d.program?_isSome.mpr e)
-  | cons w ws =>
-    have holds := List.all_eq_true.mp h.gaps w (by simp [e])
-    cases w with
-    | here s =>
-      simp only [Reason.holds, List.any_eq_true, Bool.and_eq_true] at holds
-      obtain ⟨x, m, isError, _⟩ := holds
-      simp [clean x m] at isError
-    | internal s =>
-      simp only [Reason.holds, List.any_eq_true, Bool.and_eq_true] at holds
-      obtain ⟨x, m, isInternal, _⟩ := holds
-      have := clean x m
-      unfold Diag.isError at this
-      split at isInternal
-      · rename_i e; simp [e, Issue.severity] at this
-      · cases isInternal
-    | item i => exact .inr ⟨i, by simp, holds⟩
-    | «syntax» f => simp [Reason.holds, whole f] at holds
-
-/-- An output with a gap comes with an error, here, in the source text, or
-behind the item named. In particular a unit that nobody has found an error in,
-and that names nothing with one, has no gap. -/
-theorem BodyOk.no_gap {v : DeclView} {broken : UInt32 → Bool} {b : BodyId} {rs : List Raw}
-    {o : BodyOut} {d : Draft} (h : BodyOk v broken b rs o d) (whole : ∀ f, broken f = false)
-    (clean : ∀ x ∈ o.diags, x.isError = false) (items : ∀ i : Item, i.failed (v.item i) = false) : d.gaps = [] := by
-  rcases h.program_or_item whole clean with s | ⟨i, _, f⟩
-  · exact d.program?_isSome.mp s
-  · simp [items i] at f
-
-/-! ### Reasons lead to an error -/
+/-! ## Reasons lead to an error -/
 
 /-- The items worked out so far, the last one first: each reason that names an
 item names one worked out before, whose answer failed. That is how C++ works,

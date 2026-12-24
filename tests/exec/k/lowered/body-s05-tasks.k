@@ -16,7 +16,7 @@ request value.drop[Object](Object) take [0] yields releases { done() }
 request task.wait_signal.SceneTree.node_added(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[Node]) failed(Fault) fault }
 request task.wait_signal.SceneTree.process_frame(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }
 request engine.call.Node.get_tree(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(SceneTree) null(Fault) fault }
-contract script.Tasks.class.new(Ctx, script.Tasks) -> () ctx sync final { ok fault }
+contract script.Tasks.class.attach(Ctx, script.Tasks) -> () ctx sync final { ok fault }
 contract script.Tasks.wait_frames(Ctx, script.Tasks) -> () ctx run final { ok fault stop }
 contract script.Tasks.first_node(Ctx, script.Tasks) -> (Node) ctx run final { ok fault stop }
 contract script.Tasks.start(Ctx, script.Tasks) -> () delta 1 { ok fault stop }
@@ -125,7 +125,7 @@ block script.Tasks.start rel29 uses [z_40]
 block script.Tasks.start go30 uses [ctx_0, self_1, z_3]
 block script.Tasks.start chk31 uses [ctx_0, self_1, z_3] facts [isRun(ctx_0)]
 
-script.Tasks.class.new(Ctx, script.Tasks) -> () {
+script.Tasks.class.attach(Ctx, script.Tasks) -> () {
 start0(ctx_0: Ctx, self_1: script.Tasks):
     end ok()
 }

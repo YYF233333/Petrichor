@@ -3,7 +3,7 @@ import CoreK.Check
 
 /-
 How a row of Σ is written the first time that it is needed, for the rows whose operands and
-result are types of the language. `Library`, which src/compiler/body/gen_library.py makes
+result are types of the language. `Library`, which src/library/gen_library.py makes
 of src/ops/library.e, has a definition for each of the library's: its type says
 what the row takes and gives, so nobody can use it otherwise.
 -/

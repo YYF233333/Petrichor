@@ -148,11 +148,8 @@ end Get
 
 /-! ## Inputs -/
 
-/-- Whether the file has errors, and the value; or the place where the bytes stop
-to be such, their end where only the whole of them is not. It gives back what
-`encode` was given (`read_encode`), and the trees of the value are those in the
-bytes, to the last one, and keep to the conditions (`read_only`, both in
-Front.Proof.InputDecode). -/
+/-- On success, the syntax error flag and the decoded value. On failure, the byte
+where decoding stopped. -/
 def read {α : Type} (get : Get α) (bytes : ByteArray) : Except Nat (Bool × α) := do
   let (first, stop) ← wordsAt bytes
   let trees ← readTrees bytes bytes.size stop

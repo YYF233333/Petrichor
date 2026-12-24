@@ -33,7 +33,7 @@ import re
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(REPO / "src"), str(REPO / "src/compiler/body")]
+sys.path.insert(0, str(REPO / "src"))
 import fresh
 from gen_library import Row, closing, split
 

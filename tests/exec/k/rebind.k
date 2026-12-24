@@ -23,7 +23,7 @@ request engine.call.Object.notification(Object, int, bool) borrow [0] yields pre
 request engine.call.Node.is_inside_tree(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(bool) }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.Rebind.var.n(Ctx, script.Rebind) -> (int) delta 1 { ok fault stop }
-contract script.Rebind.class.new(Ctx, script.Rebind) -> () ctx sync final { ok fault }
+contract script.Rebind.class.attach(Ctx, script.Rebind) -> () ctx sync final { ok fault }
 contract script.Rebind.read_after(Ctx, script.Rebind, Object, script.Rebind) -> (int) delta 1 { ok fault stop }
 contract script.Rebind.extends.read_after(Ctx, script.Rebind, Object, script.Rebind) -> (int) ctx sync final { ok fault }
 contract script.Rebind.write_after(Ctx, script.Rebind, Object, script.Rebind) -> () delta 1 { ok fault stop }
@@ -51,11 +51,11 @@ contract script.Rebind.extends.start_linger(Ctx, script.Rebind, script.Rebind) -
 block script.Rebind.var.n halt1 uses [ctx_0] facts [isRun(ctx_0)]
 block script.Rebind.var.n go2 uses [ctx_0, self_1]
 block script.Rebind.var.n chk3 uses [ctx_0, self_1] facts [isRun(ctx_0)]
-block script.Rebind.class.new ok1 uses [ctx_0, self_1]
-block script.Rebind.class.new bad2 uses [ctx_0, self_1, z_3]
-block script.Rebind.class.new ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.Rebind(self_1)]
-block script.Rebind.class.new bad6 uses [ctx_0, self_1]
-block script.Rebind.class.new ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
+block script.Rebind.class.attach ok1 uses [ctx_0, self_1]
+block script.Rebind.class.attach bad2 uses [ctx_0, self_1, z_3]
+block script.Rebind.class.attach ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.Rebind(self_1)]
+block script.Rebind.class.attach bad6 uses [ctx_0, self_1]
+block script.Rebind.class.attach ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
 block script.Rebind.read_after ok1 uses [ctx_0, self_1, pinger_2, other_3]
 block script.Rebind.read_after halt2 uses [pinger_2, ctx_0] facts [isRun(ctx_0)]
 block script.Rebind.read_after rel3 uses [z_4, ctx_0] facts [isRun(ctx_0)]
@@ -405,7 +405,7 @@ chk3(z_3: &Task):
     }
 }
 
-script.Rebind.class.new(Ctx, script.Rebind) -> () {
+script.Rebind.class.attach(Ctx, script.Rebind) -> () {
 start0(ctx_0: Ctx, self_1: script.Rebind):
     ok_12: bool = check depthOk(@rt.depth())
     case ok_12 {

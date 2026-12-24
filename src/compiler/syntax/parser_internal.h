@@ -302,7 +302,7 @@ private:
 	LexResult *lexed_;
 	Lines lines_;
 	TreeBuilder builder_;
-	base::DiagnosticSink sink_;
+	std::vector<base::Diagnostic> diagnostics_;
 	// The last token consumed that can end a node: not a layout token or a
 	// semicolon (old `last`). A missing comma or block is reported after it.
 	TokenIndex last_ = 0;

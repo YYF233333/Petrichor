@@ -4,11 +4,11 @@ type script.Ops = class extends Node bound
 type Task[R] = class
 storage rt.task_plan(Task): Reason ro shared
 request rt.fail.IntDivByZero(Site) fails IntDivByZero { failed(Fault) fault }
-contract script.Ops.class.new(Ctx, script.Ops) -> () ctx sync final { ok fault }
+contract script.Ops.class.attach(Ctx, script.Ops) -> () ctx sync final { ok fault }
 contract script.Ops.arith(Ctx, script.Ops, int, int) -> (int) delta 1 { ok fault stop }
 contract script.Ops.compare(Ctx, script.Ops, int, int) -> (bool) delta 1 { ok fault stop }
 
-script.Ops.class.new(ctx: Ctx, self: script.Ops) -> () {
+script.Ops.class.attach(ctx: Ctx, self: script.Ops) -> () {
     values()
 }
 

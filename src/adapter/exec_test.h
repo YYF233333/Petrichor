@@ -10,11 +10,8 @@
 
 #include <memory>
 
-// What tests/exec/project reaches of the executor and the run time that no
-// program can: the scripted runs of tests/exec/runs.txt, scripts of Core-E
-// until the front end gives it of .pet, how tasks end, the machine stack of
-// reentry, and threads with a stack of a given size. Registered in debug
-// builds only.
+// Debug builds expose the executor and runtime to tests/exec and tests/library.
+// Core-E fixtures exercise admission and execution independently of the editor.
 
 namespace petrichor {
 
@@ -28,7 +25,7 @@ public:
 	// Each case of the runs text on the artifacts in `p_dir`, named by the
 	// program's path with "-" for "/": "ok <line>", or what differed.
 	static godot::PackedStringArray run_cases(const godot::String &p_runs, const godot::String &p_dir);
-	// The script of the Core-E file, as PetScript::of_core_e loads it.
+	// Lower and admit the Core-E file, then load the artifact as a script.
 	static godot::Ref<godot::Script> load_core_e(const godot::String &p_path);
 	// The artifact that Lean gives Core-E text in this process; empty where
 	// it gives none.

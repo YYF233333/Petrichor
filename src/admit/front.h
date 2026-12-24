@@ -64,9 +64,8 @@ typedef enum PetrichorFrontJob {
 	// the cycle. Of a cycle of `loaded` it asks for the `body` items of those files.
 	PETRICHOR_FRONT_CYCLE = 1,
 	// Input: the heads of one file's declarations (Front.InputWire.file, without bodies,
-	// each of which is an item). Answer: nothing yet; the artifact will need the bodies.
-	// Beside it: the reports and tables of each declaration, and why there is no artifact
-	// (Front.Wire.fileSaid).
+	// each of which is an item). No answer. Beside it: the reports and tables of each
+	// declaration (Front.Wire.fileSaid).
 	PETRICHOR_FRONT_FILE = 2,
 	// Input: a scene or resource file, or none for the autoloads
 	// (Front.Wire.savedInput). No answer. Beside it: its reports, and what its names
@@ -80,11 +79,6 @@ typedef enum PetrichorFrontJob {
 	// messages (Front.Wire.texts). Answer: a text for each, or none where the type
 	// has no name there (a list of optional strings). Nothing beside it.
 	PETRICHOR_FRONT_TEXTS = 5,
-	// Input: every tree of one file (Front.InputWire.file). Answer: its program as the text
-	// of Core-E. Where a part of it has an error or is not written yet, the line `none` and
-	// then a line for each such place, for whoever works on the compiler. Nothing beside it:
-	// the errors are those of its items. To be made after them.
-	PETRICHOR_FRONT_UNIT = 6,
 } PetrichorFrontJob;
 
 // The stack in bytes that the thread of a call has to have. Lean goes over a

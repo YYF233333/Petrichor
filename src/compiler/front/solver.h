@@ -92,9 +92,6 @@ public:
 	// The answer is not kept.
 	Ended probe(const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer);
 	Ended texts(const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer);
-	// The program of a file, or what keeps it from having one (PETRICHOR_FRONT_UNIT). To be
-	// asked after `files`.
-	Ended unit(uint32_t p_file, const StopFlag &p_stop, wire::Bytes &r_answer);
 
 	// For tests and measurements.
 	struct Counts {

@@ -15,7 +15,7 @@ request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.Members.var.hits(Ctx, script.Members) -> (int) delta 1 { ok fault stop }
 contract script.Members.var.alive(Ctx, script.Members) -> (bool) delta 1 { ok fault stop }
-contract script.Members.class.new(Ctx, script.Members) -> () ctx sync final { ok fault }
+contract script.Members.class.attach(Ctx, script.Members) -> () ctx sync final { ok fault }
 contract script.Members.hit(Ctx, script.Members, int) -> (bool) delta 1 { ok fault stop }
 contract script.Members.pass_on(Ctx, script.Members, int) -> (bool) delta 1 { ok fault stop }
 block script.Members.var.hits halt1 uses [ctx_0] facts [isRun(ctx_0)]
@@ -24,18 +24,18 @@ block script.Members.var.hits chk3 uses [ctx_0, self_1] facts [isRun(ctx_0)]
 block script.Members.var.alive halt1 uses [ctx_0] facts [isRun(ctx_0)]
 block script.Members.var.alive go2 uses [ctx_0, self_1]
 block script.Members.var.alive chk3 uses [ctx_0, self_1] facts [isRun(ctx_0)]
-block script.Members.class.new ok1 uses [ctx_0, self_1]
-block script.Members.class.new ok2 uses [ctx_0, self_1]
-block script.Members.class.new bad3 uses [ctx_0, self_1]
-block script.Members.class.new ok5 uses [ctx_0, self_1] facts [@rt.binding_live.script.Members(self_1)]
-block script.Members.class.new bad6 uses [ctx_0, self_1, z_6]
-block script.Members.class.new ok8 uses [ctx_0, self_1, z_6] facts [@rt.binding_live.script.Members(self_1)]
-block script.Members.class.new bad10 uses [ctx_0, self_1]
-block script.Members.class.new ok12 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
-block script.Members.class.new bad13 uses [ctx_0, self_1, z_3]
-block script.Members.class.new ok15 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.Members(self_1)]
-block script.Members.class.new bad17 uses [ctx_0, self_1]
-block script.Members.class.new ok19 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
+block script.Members.class.attach ok1 uses [ctx_0, self_1]
+block script.Members.class.attach ok2 uses [ctx_0, self_1]
+block script.Members.class.attach bad3 uses [ctx_0, self_1]
+block script.Members.class.attach ok5 uses [ctx_0, self_1] facts [@rt.binding_live.script.Members(self_1)]
+block script.Members.class.attach bad6 uses [ctx_0, self_1, z_6]
+block script.Members.class.attach ok8 uses [ctx_0, self_1, z_6] facts [@rt.binding_live.script.Members(self_1)]
+block script.Members.class.attach bad10 uses [ctx_0, self_1]
+block script.Members.class.attach ok12 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
+block script.Members.class.attach bad13 uses [ctx_0, self_1, z_3]
+block script.Members.class.attach ok15 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.Members(self_1)]
+block script.Members.class.attach bad17 uses [ctx_0, self_1]
+block script.Members.class.attach ok19 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
 block script.Members.hit got1 uses [ctx_0, self_1, damage_0_2]
 block script.Members.hit got2 uses [ctx_0, self_1, damage_0_2]
 block script.Members.hit out3 uses [ctx_0, self_1, damage_0_2]
@@ -121,7 +121,7 @@ chk3(z_3: &Task):
     }
 }
 
-script.Members.class.new(Ctx, script.Members) -> () {
+script.Members.class.attach(Ctx, script.Members) -> () {
 start0(ctx_0: Ctx, self_1: script.Members):
     ok_27: bool = check depthOk(@rt.depth())
     case ok_27 {

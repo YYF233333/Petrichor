@@ -11,7 +11,7 @@ request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.in.res_3a_2f_2ftest_2epet.var.new(Ctx, script.in.res_3a_2f_2ftest_2epet) -> (int) delta 1 { ok fault stop }
-contract script.in.res_3a_2f_2ftest_2epet.class.new(Ctx, script.in.res_3a_2f_2ftest_2epet) -> () ctx sync final { ok fault }
+contract script.in.res_3a_2f_2ftest_2epet.class.attach(Ctx, script.in.res_3a_2f_2ftest_2epet) -> () ctx sync final { ok fault }
 contract script.in.res_3a_2f_2ftest_2epet.create(Ctx, script.in.res_3a_2f_2ftest_2epet) -> (int) delta 1 { ok fault stop }
 contract script.in.res_3a_2f_2ftest_2epet._ready(Ctx, script.in.res_3a_2f_2ftest_2epet) -> () delta 1 { ok fault stop }
 contract script.in.res_3a_2f_2ftest_2epet.words(Ctx, script.in.res_3a_2f_2ftest_2epet, int, int, int, int, int, int, int, int, int, int) -> (int) delta 1 { ok fault stop }
@@ -21,7 +21,7 @@ script.in.res_3a_2f_2ftest_2epet.var.new(ctx: Ctx, self: script.in.res_3a_2f_2ft
     1
 }
 
-script.in.res_3a_2f_2ftest_2epet.class.new(ctx: Ctx, self: script.in.res_3a_2f_2ftest_2epet) -> () {
+script.in.res_3a_2f_2ftest_2epet.class.attach(ctx: Ctx, self: script.in.res_3a_2f_2ftest_2epet) -> () {
     scope s_0 {
         seq(
             op[swapIn member.script.in.res_3a_2f_2ftest_2epet.new](self, op[direct script.in.res_3a_2f_2ftest_2epet.var.new](ctx, self) @new#init_0) @new#init_0,

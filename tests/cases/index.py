@@ -150,7 +150,7 @@ def cases():
 
 
 def name_of(case):
-    """How runs.txt and seen.txt name it."""
+    """The name of a case in seen.txt and in the reports."""
     return f"{case[0].relative_to(HERE).as_posix()} | {' '.join(case[2])}: {case[3]}"
 
 
@@ -275,9 +275,8 @@ def main(arguments):
         reasons = (HERE / "none.txt").read_text(encoding="utf-8")
         reasons = re.sub(rf"^{ADDRESS}(?= )", lambda a: moved.get(a[0], a[0]), reasons, flags=re.M)
         (HERE / "none.txt").write_text(reasons, encoding="utf-8", newline="\n")
-        for name in "seen.txt", "runs.txt":
-            lists = (HERE / name).read_text(encoding="utf-8")
-            (HERE / name).write_text(re.sub(rf"(?<= \| )(?:{ADDRESS} ?)+(?=: )", swap, lists), encoding="utf-8", newline="\n")
+        lists = (HERE / "seen.txt").read_text(encoding="utf-8")
+        (HERE / "seen.txt").write_text(re.sub(rf"(?<= \| )(?:{ADDRESS} ?)+(?=: )", swap, lists), encoding="utf-8", newline="\n")
         order = {a: n for n, a in enumerate(spec)}
         renamed = {moved.get(a, a): line for a, line in listed.items() if a in moved or a not in moved.values()}
         written(dict(sorted(renamed.items(), key=lambda l: order.get(l[0], len(order)))))
@@ -304,7 +303,7 @@ def main(arguments):
     errors += [f"seen.txt: there is no case {name}" for name in sorted(known - {name_of(case) for case in found})]
     for case in found:
         path = case[0]
-        # runs.txt, open.txt and seen.txt have a case by its file and title.
+        # The reports and seen.txt identify a case by its file and title.
         if (path, case[3]) in names:
             errors.append(f"{path.relative_to(HERE).as_posix()}:{case[1]}: another case of this file has the same title")
         names.add((path, case[3]))

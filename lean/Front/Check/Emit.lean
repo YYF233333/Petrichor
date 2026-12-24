@@ -1,6 +1,7 @@
 import Front.Code
 import Types.Ty
-import Front.Check.Fit
+import CoreK.Check
+import Std.Data.HashMap
 
 /-
 The steps that write Core-E. The rest of the checker says which row an operation is, with

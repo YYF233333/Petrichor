@@ -182,17 +182,17 @@ import language_gen
 
 lean_words = env.Command(
     [build_dir + "/gen/compiler/words.gen.h"] + ["build/gen/lean/Language/" + f for f in ("Words.lean", "Table.lean")],
-    [File("src/ops/" + f) for f in ("methods.txt", "library.e")] + [File("src/" + f) for f in ("compiler/language_gen.py", "compiler/body/gen_library.py", "fresh.py")],
+    [File("src/ops/" + f) for f in ("methods.txt", "library.e")] + [File("src/" + f) for f in ("compiler/language_gen.py", "library/gen_library.py", "fresh.py")],
     Action(lambda target, source, env: language_gen.generate(str(target[0]), "build/gen/lean"), "Generating $TARGETS"),
 )
 
 # The rows of the library that Core-E calls, for Lean.
-sys.path.insert(0, Dir("src/compiler/body").abspath)
+sys.path.insert(0, Dir("src/library").abspath)
 import gen_library
 
 lean_rows = env.Command(
     ["build/gen/lean/Library.lean", "build/gen/lean/LibraryCheck.lean"],
-    [File("src/ops/library.e"), File("src/compiler/body/gen_library.py")],
+    [File("src/ops/library.e"), File("src/library/gen_library.py")],
     Action(lambda target, source, env: gen_library.generate(pathlib.Path(str(source[0])).absolute(), pathlib.Path("build/gen/lean").absolute()), "Generating $TARGETS"),
 )
 
@@ -472,7 +472,6 @@ if "library" in COMMAND_LINE_TARGETS:
         library_env.Prepend(LIBS=[compiler_library])
     library_env.Textfile(build_dir + "/gen/admit/library.gen.h", [f'#define PETRICHOR_ADMIT_LIBRARY "{admit_name}"'])
     # The rows of src/ops/library.e, and those of the engine's own types.
-    sys.path.insert(0, Dir("src/library").abspath)
     import builtin_rows
     import gen_rows
 
@@ -480,7 +479,7 @@ if "library" in COMMAND_LINE_TARGETS:
     engine_api = File("thirdparty/godot-cpp/gdextension/extension_api-" + env["api_version"].replace(".", "-") + ".json")
     library_env.Command(
         [library_gen_dir + f for f in ("rows.gen.h", "rows.gen.cpp", "faults.gen.h")],
-        [File(ops_gen.LIBRARY), File(ops_gen.METHODS), File("src/library/rows.txt"), File("src/library/gen_rows.py"), File("src/compiler/body/gen_library.py")],
+        [File(ops_gen.LIBRARY), File(ops_gen.METHODS), File("src/library/rows.txt"), File("src/library/gen_rows.py"), File("src/library/gen_library.py")],
         Action(lambda target, source, env: gen_rows.generate(gen_rows.pathlib.Path(str(target[0])).parent), "Generating $TARGETS"),
     )
     library_env.Command(

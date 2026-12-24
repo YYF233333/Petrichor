@@ -29,37 +29,6 @@ const char *kind_of(const wire::Item &p_item) {
 	return NAMES[size_t(p_item.kind())];
 }
 
-// Where the result of an item is, a cycle's with its first item.
-wire::ItemSaid said_of(const front::Store &p_store, const front::Result &p_result) {
-	wire::ItemSaid said;
-	const front::Result &of = p_result.cycle ? *p_store.item(wire::encode(p_result.cycle->front())) : p_result;
-	CHECK(wire::decode(of.said, said));
-	return said;
-}
-
-// Whether the check of the item is not written in Lean yet, or it rests on one of which
-// that is so.
-bool unwritten(const front::Store &p_store, const wire::Item &p_item) {
-	const front::Result *result = p_store.item(wire::encode(p_item));
-	if (!result) {
-		return true;
-	}
-	for (const wire::Reason &reason : said_of(p_store, *result).because) {
-		if (reason.if_is<wire::Reason::Internal>()) {
-			return true;
-		}
-	}
-	for (const front::Asked &asked : *result->asked) {
-		wire::Question question;
-		CHECK(wire::decode(asked.question, question));
-		const wire::Item *item = std::get_if<wire::Item>(&question);
-		if (item && unwritten(p_store, *item)) {
-			return true;
-		}
-	}
-	return false;
-}
-
 std::string shown(const wire::Item &p_item, const wire::Bytes &p_bytes) {
 	std::ostringstream text;
 	text << kind_of(p_item) << ':';
@@ -81,8 +50,7 @@ void check_done(const front::Ended &p_ended) {
 struct Run {
 	size_t files = 0;
 	front::Solver::Counts counts;
-	std::string reports; // Each with its place, but not what no part of the checker does yet.
-	int unwritten = 0;
+	std::string reports;
 };
 
 Run run_files(ProjectFiles &p_project) {
@@ -103,16 +71,12 @@ Run run_files(ProjectFiles &p_project) {
 		check_done(solver.saved(saved, GO));
 	}));
 
-	Run run{ files.size(), solver.counts(), "", 0 };
+	Run run{ files.size(), solver.counts(), "" };
 	const front::Places places(p_project.tables(), p_project.decls(), p_project.facts().parts().scenes.get());
 	std::ostringstream text;
 	for (const auto &script : p_project.decls().scripts()) {
 		const std::string_view source = script.tree->text().text();
 		for (const base::Diagnostic &report : front::reports_of(script.outline->file.index(), store, places, p_project.decls())) {
-			if (report.code == "internal" && report.message.find(": not written yet") != std::string::npos) {
-				run.unwritten++;
-				continue;
-			}
 			const std::string_view before = source.substr(0, report.location.span.begin);
 			text << p_project.tables().paths.text(script.outline->file).substr(6) << ':' << 1 + std::count(before.begin(), before.end(), '\n') << ": " << (report.code.empty() ? report.warning : report.code) << " at `" << source.substr(report.location.span.begin, report.location.span.size()) << "`: " << report.message << '\n';
 		}
@@ -151,7 +115,7 @@ TEST_CASE("the solver over Lean gives the answers of the sample projects") {
 	if (!lean_front() || !samples_folder()) {
 		return;
 	}
-	std::map<std::string, std::pair<int, int>> counts; // By kind: the same, and not written yet.
+	std::map<std::string, size_t> counts;
 	for (const auto &entry : std::filesystem::directory_iterator("tests/front/projects")) {
 		const std::string name = entry.path().filename().string();
 		CAPTURE(name);
@@ -176,20 +140,17 @@ TEST_CASE("the solver over Lean gives the answers of the sample projects") {
 		}));
 		for (const Answered &answered : expected->items) {
 			const wire::Item &item = std::get<wire::Item>(answered.question);
-			auto &[same, missing] = counts[kind_of(item)];
-			if (unwritten(store, item)) {
-				missing++;
-				continue;
-			}
 			const std::string of = shown(item, wire::encode(item));
 			CAPTURE(of);
-			CHECK(shown(item, store.item(wire::encode(item))->answer) == shown(item, answered.answer));
-			same++;
+			const front::Result *result = store.item(wire::encode(item));
+			REQUIRE(result);
+			CHECK(shown(item, result->answer) == shown(item, answered.answer));
+			counts[kind_of(item)]++;
 		}
 	}
 	std::ostringstream text;
 	for (const auto &[kind, count] : counts) {
-		text << kind << ' ' << count.first << " the same, " << count.second << " not written yet; ";
+		text << kind << ' ' << count << " compared; ";
 	}
 	MESSAGE(text.str());
 }
@@ -282,9 +243,8 @@ TEST_CASE("the questions of a file grow with its size and not with its square") 
 	CHECK(2 * (many - more) <= 5 * (more - few));
 }
 
-// What comes of the real projects is in tests/front/real: each report with its place, but not
-// what no part of the checker does yet. The GDScript classes and some of the files that the
-// scripts name are not kept with them.
+// tests/front/real records each report with its location. The GDScript classes and some
+// of the files that the scripts name are not kept with the projects.
 TEST_CASE("the solver over Lean goes through the files of real projects") {
 	if (!lean_front()) {
 		return;
@@ -299,7 +259,7 @@ TEST_CASE("the solver over Lean goes through the files of real projects") {
 		text << run.files << " files, " << run.counts.calls << " calls, " << run.counts.given_up << " made again\n"
 			 << run.reports;
 		const std::string name = real.name + ".txt";
-		MESSAGE(name << ": " << run.counts.questions << " questions, " << run.unwritten << " not written yet");
+		MESSAGE(name << ": " << run.counts.questions << " questions");
 		const std::filesystem::path expected = "tests/front/real/" + name;
 		const std::filesystem::path found = "build/tests/real/" + name;
 		std::filesystem::create_directories(found.parent_path());

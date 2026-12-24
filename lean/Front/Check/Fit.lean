@@ -3,10 +3,10 @@ import CoreK.Check
 import Std.Data.HashMap
 
 /-
-What Core-E has to be like for its lowering to take it: the invariant of what the
-checker writes, as a program.
+The invariant checked on operations from the library and the programs of
+`tests/core-e`.
 
-`fits` walks an entry once and keeps what stands at each point:
+`entry` walks an entry once and tracks the following.
 
 - **names**: each is bound once in its scope, and has a type and at most one holding;
 - **types**: an operand has the type that its place wants, compared as rows of Σ name
@@ -19,9 +19,8 @@ checker writes, as a program.
 Ways that meet have to arrive with the same: values of the same types, the holdings from
 before unchanged, and the new ones at the same places.
 
-`checkE` says the same by what it generates, for the forms that have a lowering. This one
-knows the forms of the whole language, says nothing about blocks, and is what the steps of
-`Front.Check.Emit` are proved to keep.
+`FitTest` compares the result with `checkE` on the forms that have a lowering
+and lists the cases where they differ.
 -/
 
 namespace Check.Fit

@@ -146,21 +146,8 @@ def file : Form FileInput :=
 
 /-! ## The bytes -/
 
-/-- What a call is given. -/
-structure Given {α : Type} (form : Form α) where
-  /-- The parser has reported an error in the file. -/
-  errors : Bool
-  value : α
-  kept : ∀ r ∈ form.trees value, r.Kept errors
-
-variable {α : Type} {form : Form α}
-
-def Given.words (x : Given form) : ByteArray := form.words x.value (Codec.bool.put x.errors .empty)
-
 /-- The words after their size, then the trees. -/
 def bytes (ws : ByteArray) (trees : List Raw) : Bytes :=
   (Codec.putWord (.ofNat ws.size) .empty ++ ws).data.toList ++ trees.flatMap Raw.bytes
-
-def encode (x : Given form) : ByteArray := ⟨(bytes x.words (form.trees x.value)).toArray⟩
 
 end Front.InputWire

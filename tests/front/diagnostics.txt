@@ -50,7 +50,7 @@ not_bound | error | item | node | - | -
 bounds_exclude | error | item | node | the other constraint | -
 not_below | error | item, decl, body, scene | node | a declaration that hides a constraint's name | type; the bound
 lacks | error | item, decl, body | node or operator | a declaration that hides a constraint's name | type; what it lacks
-two_meanings | error | decl | name | the two declarations | name
+two_meanings | error | decl, body | name | the two declarations | name
 cycle | error | item | declaration | the next one, or where a file waits for the next | the items
 needs_type | error | item, decl, body | name | - | name
 leaks | error | decl | name | the type's declaration | name
@@ -172,6 +172,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 1.4.2 | 所有位置实参必须排在具名实参之前 | param_order | the argument
 1.4.2 | 具名实参仅在结构体 | named_arg | the name
 1.4.2 | 不是类型即报编译错误 | not_type | the argument in the brackets
+1.5 | 连写必须加括号 | expected | the second ** in the same chain
 1.6.1 | 后面不能再接 `.x` 之类的后缀 | expected | what follows the pattern
 1.6.2 | 末尾**最多出现一次 | rest_place | the .. that is not last
 1.6.4 | 值模式的表达式范围 | not_const | the pattern's expression
@@ -204,10 +205,11 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.1.4.2 | 不可作为普通运行期值读取 | no_value | the name
 2.2.1 | 名称唯一性与禁止重载 | duplicate | the later one
 2.2.1 | 不支持用户方法按参数类型重载 | duplicate | the later one
-2.2.2 | 派生类不得重复声明与基类 | inherited | the member. Also a static function or a variable with the name of a method above
+2.2.2 | 派生类声明的成员不得与基类已有的成员同名 | inherited | the member, except for overrides, the methods _init and _static_init, and inner classes reusing script members' names
+2.2.2 | 只有方法能取 | inherited | a declaration other than a method with the name of a method of its engine base
 2.2.2 | 类与接口禁止声明名为 | reserved | the method
 2.2.2 | `_init` 必须声明为非 | modifier, signature | the name
-2.2.2 | 禁止在已建对象上通过 | init_call | the link ._init
+2.2.2 | 禁止写 `_init(...)` | init_call | _init, by itself or on an object, including as a method value
 2.2.2 | `_static_init` 必须声明为 | modifier, signature | the name
 2.2.2 | 两者都不声明自己的类型参数 | modifier | the name
 2.2.3 | 禁止带初始化式 | annotation | @late: value
@@ -218,6 +220,8 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.2.4 | 每个方向最多一个 | twice | the second accessor
 2.2.4 | 同步与签名硬约束 | modifier, override | the name after get = or set =; an engine virtual: the method
 2.2.4 | 具名访问器必须与属性 | modifier, signature | the name after get = or set =; one that names no method is undeclared
+2.2.4 | `g` 没有形参，结果类型须能赋给 | signature | the name after get =
+2.2.4 | `s` 恰好有一个形参 | signature | the name after set =
 2.3.2 | 同一语句块内禁止同名局部重复声明 | duplicate | the later one; also of two parameters of a signal or of a method without a body
 2.3.2 | 同块顶层禁止再次声明同名局部 | duplicate | the later one
 2.3.3 | 语言预置工具函数 | undeclared | a name that nothing declares, in an expression; in a type, where only types count
@@ -252,13 +256,16 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.6.1 | 仅允许出现在函数返回位置 | void_place | the type
 2.6.1 | 为非可空 `Node` 或其派生类 | not_below | the type argument of PackedScene
 2.6.3.1 | 能替换 `G` 当且仅当同时满足 | override | the method
+2.6.3.1 | 不能覆盖 `func m(...args: Array)` | override | the method
 2.6.3.1 | 不能直接充当 | mismatch | the value
+2.6.3.2 | 两种不能互相覆盖 | inherited | the method
 2.6.3.2 | 引擎非虚原生方法均不可同名覆盖 | inherited | the member
 2.6.3.2 | 其签名必须逐一满足全部被覆盖与被实现的契约 | override | the method, once; `also` has the first of them that it does not meet
 2.6.3.2 | 覆盖引擎虚函数时 | override | the method
-2.6.3.3 | 仅允许在类的实例上下文 | no_self | super
+2.6.3.2 | 调用和取函数值都报编译错误 | two_meanings | the bare static method name. Suggest qualifying it with the enclosing class and naming that class first if needed
+2.6.3.3 | 所以只能写在方法里 | misplaced | super without a method name outside a method
 2.6.3.3 | 单独取作函数值或用于属性读写 | super_value | super
-2.6.3.3 | 普通方法内禁止调用 | init_call | the call. A name that no class above has is a no_member
+2.6.3.3 | 静态方法中只能选取静态方法 | no_self, no_member | super.m for an instance method in a static context, or a name missing from the base classes
 2.6.3.3 | 目标若为无函数体的 | no_body | the call
 2.6.3.4 | 类实现接口成员必须依靠 | override | the member: pub
 2.6.3.4 | 要求类的公开实例属性读方向产出类型 | override | the property: type
@@ -279,12 +286,15 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.7.3.1 | 各上界之间不得按 | bounds_exclude | the later one
 2.7.3.1 | 禁止在泛型定义体内经 | ambiguous_member | the member
 2.7.3.2 | 必须在定义处由约束证明 | lacks | the operator, or the argument that needs it
-3.1.1 | 仅可作独立表达式语句 | no_value | the expression
+3.1.1 | 仅可作独立表达式语句 | no_value | the void expression where a value is required
+3.1.1 | 都没有时，`return e` 报编译错误 | no_value | the expression after return
 3.1.1.2 | 反向从整数到枚举 | mismatch | the value
 3.1.1.2 | 之间禁止直接隐式互转 | mismatch | the value
+3.1.1.2 | 反向均禁止隐式转换 | mismatch | the transform or projection
+3.1.1.2 | `bool` 与数之间没有隐式转换 | mismatch | the value
 3.1.1.3 | 必须满足 $n \le m$ | mismatch | the value
 3.1.1.3 | 不得通过先把内层 | mismatch | the value
-3.1.1.3 | 因此报编译错误，如 | mismatch | the value
+3.1.1.3 | `X?` 赋给 `Variant?` 报编译错误 | mismatch | the value
 3.1.1.4 | 不支持此类非保值改造 | mismatch | the value
 3.1.1.5 | 源类型须具备 | mismatch | the value
 3.1.1.5 | 不可隐式赋给 `Variant` | mismatch | the value
@@ -482,6 +492,9 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.1.3.2 | 则自动采用该项 | says
 2.1.3.3 | 不把无体要求添加为类的可调用成员 | says
 2.1.4.1 | 必须提供无守卫兜底分支 | same: not_exhaustive
+2.2.2 | 其余的不能，如 `get_name` | same: inherited
+2.2.2 | 所以类不得声明 `func free():` | same: inherited
+2.2.2 | 在那里能编译，但引擎从不调用它 | says
 2.2.3 | 合用无此警告 | says
 2.3.3 | 须显式写 `self.name(args...)` | says
 2.3.6 | 其余成员与形参只在值位置查找 | says
@@ -493,6 +506,11 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.6.1 | 内建错误与原因 | says
 2.6.2.2 | *3 | says
 2.6.3.1 | *8 | says
+2.6.3.2 | `Task[int]` 不能当作 `Task[Variant]` | same: mismatch
+2.6.3.2 | 对象须有效，同调用实例方法 | runs
+2.6.3.2 | 提示先给它起名 | same: two_meanings
+2.6.3.2 | 写成 Base.dictify() | same: two_meanings
+2.6.3.3 | 只能以直接调用的形式写在类里 | same: super_value
 2.6.3.4 | 脚本声明的属性读写同型 | same: override
 2.7.1.1 | 泛型文件类必须写 | says
 2.7.1.2 | 须同时满足 | says
@@ -502,6 +520,8 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.7.3.1 | 唯一标识 | says
 2.7.3.1 | 选唯一最具体项 | says
 2.7.3.2 | 不允许推迟到实例化时 | says
+3.1.1 | 函数的结果类型由标注、覆盖或接口要求 | says
+3.1.1.2 | 这里报编译错误 | same: mismatch
 3.1.1.3 | 严禁将开放 `X` 一律先转为裸 | runs
 3.1.2 | 读不出数字时得 | runs
 3.1.3 | 静态可试探性（无交集拒绝） | says

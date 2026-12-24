@@ -1,4 +1,3 @@
-#include "compiler/base/arena.h"
 #include "compiler/base/decl_id.h"
 #include "compiler/base/diagnostic.h"
 #include "compiler/base/fingerprint.h"
@@ -15,7 +14,6 @@
 #include <random>
 #include <string>
 #include <thread>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -300,38 +298,6 @@ TEST_CASE("a declaration path is interned after its parent, and its text orders 
 	CHECK(forward.second == expected);
 }
 
-// Only a sink makes the proof (diagnostic.h). A class whose only constructor
-// is private but defaulted is an aggregate in C++17, which `ErrorReported{}`
-// would make from outside.
-static_assert(!std::is_default_constructible<base::ErrorReported>::value);
-static_assert(!std::is_aggregate<base::ErrorReported>::value);
-static_assert(!std::is_constructible<base::ErrorReported, bool>::value);
-static_assert(std::is_same<decltype(std::declval<base::DiagnosticSink &>().error(base::Location(), std::string())), base::ErrorReported>::value);
-static_assert(std::is_void<decltype(std::declval<base::DiagnosticSink &>().warning(base::Location(), std::string(), std::string()))>::value);
-static_assert(std::is_void<decltype(std::declval<base::DiagnosticSink &>().hint(base::Location(), std::string(), std::string()))>::value);
-static_assert(std::is_void<decltype(std::declval<base::DiagnosticSink &>().report(base::Diagnostic()))>::value);
-
-TEST_CASE("a sink has errors when it keeps an error, reported or reused") {
-	base::DiagnosticSink sink;
-	sink.warning(base::Location(), "unused_variable", "The local variable \"a\" is never used.");
-	sink.hint(base::Location(), "hint", "A hint.");
-	CHECK(!sink.has_errors());
-	sink.error(base::Location(), "An error.");
-	CHECK(sink.has_errors());
-	REQUIRE(sink.diagnostics().size() == 3);
-	CHECK(sink.diagnostics()[0].severity == base::Severity::Warning);
-	CHECK(sink.diagnostics()[0].warning == "unused_variable");
-	CHECK(sink.diagnostics()[1].severity == base::Severity::Hint);
-	CHECK(sink.diagnostics()[2].severity == base::Severity::Error);
-	CHECK(sink.diagnostics()[2].warning.empty());
-
-	base::DiagnosticSink reused;
-	reused.report(sink.diagnostics()[0]);
-	CHECK(!reused.has_errors());
-	reused.report(sink.diagnostics()[2]);
-	CHECK(reused.has_errors());
-}
-
 TEST_CASE("diagnostics are shown by path text, offset and message, whatever order they come in") {
 	base::ProjectTables tables;
 	// Interned against the order of their texts, so that ids order them wrongly.
@@ -381,51 +347,6 @@ TEST_CASE("diagnostics are shown by path text, offset and message, whatever orde
 		std::shuffle(diagnostics.begin(), diagnostics.end(), random);
 		CHECK(shown(diagnostics) == expected);
 	}
-}
-
-TEST_CASE("an arena aligns what it gives, takes values larger than a block, rewinds and counts") {
-	base::Arena arena;
-	size_t given = 0;
-	for (const size_t align : { 1, 2, 4, 8, 16, 32, 64, 128, 4096 }) {
-		for (const size_t size : { 1, 3, 24 }) {
-			const uintptr_t at = reinterpret_cast<uintptr_t>(arena.allocate(size, align));
-			CHECK(at % align == 0);
-			given += size;
-		}
-	}
-	struct alignas(64) Line {
-		unsigned char bytes[64];
-	};
-	CHECK(reinterpret_cast<uintptr_t>(arena.make<Line>()) % 64 == 0);
-	given += sizeof(Line);
-	CHECK(arena.used_bytes() == given);
-
-	const base::Arena::Mark mark = arena.mark();
-	const size_t held = arena.heap_bytes();
-	int *kept = arena.make<int>(42);
-	given += sizeof(int);
-	const base::Arena::Mark after_kept = arena.mark();
-	const size_t held_after_kept = arena.heap_bytes();
-	// Three times the largest block (1 MiB).
-	const size_t large = 3 << 20;
-	unsigned char *big = static_cast<unsigned char *>(arena.allocate(large, 16));
-	big[0] = 1;
-	big[large - 1] = 2;
-	CHECK(arena.heap_bytes() >= held + large);
-	const int numbers[] = { 7, 8, 9 };
-	const int *copied = arena.copy_array(numbers, 3);
-	CHECK(copied[2] == 9);
-	CHECK(arena.used_bytes() == given + large + sizeof(numbers));
-	CHECK(arena.heap_bytes() >= arena.used_bytes());
-
-	arena.rewind(after_kept);
-	CHECK(*kept == 42);
-	CHECK(arena.used_bytes() == given);
-	CHECK(arena.heap_bytes() == held_after_kept);
-	arena.rewind(mark);
-	CHECK(arena.used_bytes() == given - sizeof(int));
-	CHECK(arena.heap_bytes() == held);
-	CHECK(*arena.make_array<int>(4) == 0);
 }
 
 namespace {

@@ -1,7 +1,7 @@
 #pragma once
 
-// The thread on which the front end works: parsing, outlines, items, files and the
-// admission of their programs. It has the stack that Lean's calls need
+// The thread on which the editor checks scripts, scenes and resources.
+// It has the stack that Lean's calls need
 // (PETRICHOR_FRONT_STACK), and the store. One thread does one job after another.
 //
 // **It waits for nobody.** It asks the engine for nothing, reads no file, and takes no
@@ -14,28 +14,14 @@
 // the engine may load scripts of this language, which posts a new job: that one can run,
 // because the first has ended.
 //
-// What the thread that gets `Needs` does:
-//
-// - The main thread fetches them, puts them into the InputStore and posts the job
-//   again, until it is done.
-// - Any other thread, such as one that loads resources in the background, fetches
-//   nothing: the class may be one that this very thread is loading. It hands the list to
-//   the main thread's message queue and goes on without waiting for an answer. Its script
-//   gets the last program that was published for it, or else none, and says why.
-//   - If the main thread is free, it fetches them at its next flush, posts the job
-//     again and publishes the program into the same script.
-//   - If the main thread itself waits for that load, the load ends first, since it
-//     waits for nothing but the worker. Then the main thread goes on and does the same.
-//   The loading thread cannot tell the two cases apart and does not have to. The main
-//   thread flushes its queue while it waits in load_threaded_get(), but not in every
-//   wait for a loader (core/io/resource_loader.cpp:953-981, 1078-1089 at ed1daf0), so a
-//   wait for its answer could last for ever.
+// The main thread fetches the requested inputs, puts them into the InputStore and
+// posts the job again.
 //
 // **A long job in the background does not make the main thread wait.** When a job is
 // posted that somebody waits for, a background job that runs gives way at its next
 // question. Its results until then stay in the store. The worker does the other job, and
 // then runs the background job again from its start, which finds them there. The longest
-// wait is one call that asks nothing, such as the lowering of a large file.
+// wait is one call that asks nothing.
 //
 // **At the end** `stop()` sets the flag of every job and joins the thread. Only then can
 // the Lean library be unloaded. A thread is never killed.

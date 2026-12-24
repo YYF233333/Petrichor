@@ -7,3 +7,14 @@ import SpecAudit.Conversions
 import SpecAudit.Operators
 import SpecAudit.Cover
 import SpecAudit.Tables
+import SpecAudit.Dec.Order
+import SpecAudit.Dec.Cap
+import SpecAudit.Dec.Finite
+import SpecAudit.Dec.Meet
+import SpecAudit.Dec.Conv
+import SpecAudit.Dec.Common
+import SpecAudit.Dec.Shape
+import SpecAudit.Dec.Wf
+import SpecAudit.Dec.Cover
+import SpecAudit.Dec.Round
+import SpecAudit.Dec.Facts

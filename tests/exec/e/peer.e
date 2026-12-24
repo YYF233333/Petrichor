@@ -27,7 +27,7 @@ request task.wait_signal.Resource.changed(Object) borrow [0] yields pre @rt.obje
 request engine.call.Object.notification(Object, int, bool) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.Peer.var.n(Ctx, script.Peer) -> (int) delta 1 { ok fault stop }
-contract script.Peer.class.new(Ctx, script.Peer) -> () ctx sync final { ok fault }
+contract script.Peer.class.attach(Ctx, script.Peer) -> () ctx sync final { ok fault }
 contract script.Peer.poke(Ctx, script.Peer, Object) -> (int) delta 1 { ok fault stop }
 contract script.Peer.extends.poke(Ctx, script.Peer, Object) -> (int) ctx sync final { ok fault }
 contract script.Peer.ping(Ctx, script.Peer, Object, Object) -> () delta 1 { ok fault stop }
@@ -46,7 +46,7 @@ script.Peer.var.n(ctx: Ctx, self: script.Peer) -> (int) {
     5
 }
 
-script.Peer.class.new(ctx: Ctx, self: script.Peer) -> () {
+script.Peer.class.attach(ctx: Ctx, self: script.Peer) -> () {
     scope s_0 {
         seq(
             op[swapIn member.script.Peer.n](self, op[direct script.Peer.var.n](ctx, self) @class#decl_1) @class#decl_2,

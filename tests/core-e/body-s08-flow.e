@@ -11,7 +11,7 @@ request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.Flow.var.count(Ctx, script.Flow) -> (int) delta 1 { ok fault stop }
-contract script.Flow.class.new(Ctx, script.Flow) -> () ctx sync final { ok fault }
+contract script.Flow.class.attach(Ctx, script.Flow) -> () ctx sync final { ok fault }
 contract script.Flow.bump(Ctx, script.Flow) -> (int) delta 1 { ok fault stop }
 contract script.Flow.add(Ctx, script.Flow) -> (int) delta 1 { ok fault stop }
 contract script.Flow.chain(Ctx, script.Flow, int) -> (int) delta 1 { ok fault stop }
@@ -28,7 +28,7 @@ script.Flow.var.count(ctx: Ctx, self: script.Flow) -> (int) {
     0
 }
 
-script.Flow.class.new(ctx: Ctx, self: script.Flow) -> () {
+script.Flow.class.attach(ctx: Ctx, self: script.Flow) -> () {
     scope s_0 {
         seq(
             op[swapIn member.script.Flow.count](self, op[direct script.Flow.var.count](ctx, self) @count#init_0) @count#init_0,

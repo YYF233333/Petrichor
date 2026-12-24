@@ -13,10 +13,8 @@ the kind that the case names, and begin in the piece of the program that it quot
 nothing in it outside of the slice. A run of a program with something outside is counted "in part",
 and a program with a breach is not run. Every case is counted once, with why it was not run.
 
-`Item` of tests/cases/lib prints `drop NAME` from a function that the slice does not have. Where a
-program is handed over without it and marked so (`HandedFile.cut`), these lines of a case are held
-to `Obs.gone`: the last hold goes, which is when the function would be called. Such results are
-counted by themselves.
+Only output that the program writes counts for a case. The Core-E comparison also checks
+when objects go away, even when their release writes nothing.
 -/
 import Meaning.Compare
 import Meaning.Coverage
@@ -99,33 +97,6 @@ def cases (text : String) : List Case :=
     else (all ++ now.toList, none)
   (all ++ now.toList).filter fun c => !c.steps.isEmpty
 
-/-! ## An `Item` that goes -/
-
-/-- The function of tests/cases/lib/item.pet that shows when an `Item` goes, as it stands there. -/
-def itemDrop : String := "func _notification(what: int) -> void:\n\tif what == NOTIFICATION_PREDELETE:\n\t\tprint(\"drop \", name)"
-
-/-- A text without what an editor may change at the ends of its lines. -/
-def plain (s : String) : String := (s.replace "\r" "").trimAscii.toString
-
-/-- Whether the lines `drop NAME` of a case can be held to `Obs.gone`: only that function was cut, and out of that class, which is
-otherwise what it is there, and no class has the function from it. `false`: nothing was cut. An error: something else was. -/
-def dropsByGone (h : Handed) : Except String Bool :=
-  match (h.files.zip h.program.files).filter (·.1.cut.isSome) with
-  | [] => .ok false
-  | [(f, trees)] =>
-    if f.path != "lib/item.pet" || f.cut.map plain != some itemDrop then .error s!"something was cut out of {f.path}" else
-    match trees.classes with
-    | [c] =>
-      let text := h.program.text
-      let vars := c.vars.map fun v => (text v.head.name, v.ty == .builtin .string)
-      if c.key != "script.Item" || vars != [("name", true)] || c.funcs.map (text ·.head.name) != ["_init"]
-          || !(c.statics ++ c.consts).isEmpty || !trees.structs.isEmpty || !trees.outside.isEmpty then
-        .error "lib/item.pet has another `Item`"
-      else if h.program.classes.any (·.base == .script c.id) then .error "a class derives from `Item` and has the function too"
-      else .ok true
-    | _ => .error "lib/item.pet has another class"
-  | _ => .error "something was cut out of several files"
-
 /-! ## What a run shows -/
 
 /-- What a user sees. -/
@@ -134,20 +105,10 @@ inductive Shown where
   | fault (kind : String) (loc : CoreK.Loc)
   deriving Inhabited
 
-/-- `drops`: an `Item` that goes says so, with its name as it was then. Nothing changes it after that: a statement holds every
-object that it reaches (`Slot.locate`), so none is written that is gone. -/
-def shown (drops : Bool) (w : World) : Obs → List Shown
+def shown : Obs → List Shown
   | .line s => (s.splitOn "\n").map .line
   | .fault kind loc => [.fault kind loc]
-  | .gone n => match w.objects[n]? with
-    | some o => if drops && o.cls == "script.Item" then match (o.slots.lookup ("script.Item", "name")).join with
-        | some (.text _ s) => (s!"drop {s}".splitOn "\n").map .line
-        | _ => [.line "drop, and no name"]
-      else []
-    | none => [.line "an object that is not there is gone"]
-  | .made .. | .prop .. => []
-
-def shownAll (drops : Bool) (w : World) (os : List Obs) : List Shown := os.flatMap (shown drops w)
+  | .made .. | .gone .. | .prop .. => []
 
 /-- Whether an error at `loc` is the one that a case quotes as `piece`. -/
 abbrev Places := CoreK.Loc → String → Bool
@@ -213,7 +174,7 @@ def Case.hosts (c : Case) (p : Program) : Except String (List HostStep) := do
   return if (c.steps.head?.map (·.call.isNone)).getD false then steps else .new :: steps
 
 /-- One case, from a new world on. -/
-def Case.run (c : Case) (p : Program) (drops : Bool) (at_ : Places) (quote : CoreK.Loc → String) : Answer :=
+def Case.run (c : Case) (p : Program) (at_ : Places) (quote : CoreK.Loc → String) : Answer :=
   match c.other with
   | some what => .notRun s!"the step `{what}`"
   | none =>
@@ -232,7 +193,7 @@ where
         | .error (.later what) => .notRun what
         | .error _ => .notRun "a fault"
         | .ok (w, root) =>
-          let seen := shownAll drops w w.log.toList
+          let seen := w.log.toList.flatMap shown
           -- What the first object shows as it is made counts only where the case has the step.
           if s.call.isNone && s.seen.isEmpty && c.steps.length < rest.length + 1 then go rest w root
           else if fits at_ seen s.seen then go rest w root
@@ -265,8 +226,6 @@ structure Outcome where
 structure Verdict where
   name : String
   standing : Standing
-  /-- `drop NAME` is held to `Obs.gone`. -/
-  marked : Bool := false
   outcomes : List Outcome := []
   items : Nat := 0
   compared : Nat := 0
@@ -275,12 +234,7 @@ structure Verdict where
 def judge (h : Handed) (text : String) : Verdict :=
   let text := text.replace "\r" ""
   let report := h.program.reportOf (h.files.map (·.source))
-  let drops := dropsByGone h
-  let stands := match standing report, drops with
-    | .accepted, .error why => .outside [why]
-    | .outside whys, .error why => .outside (whys ++ [why])
-    | s, _ => s
-  let marked := drops matches .ok true
+  let stands := standing report
   -- What the engine calls by itself can print, and the tree does not have it.
   let called := (report.outside.map (·.why)).find? (·.startsWith "the engine calls")
   -- What an object of such a class has and who holds it, nothing here says.
@@ -288,7 +242,7 @@ def judge (h : Handed) (text : String) : Verdict :=
     (h.program.native (.script c.id)).filter fun n => (engineClasses.lookup n).isNone
   let unknown := (called.map fun why => s!"{why}, and the tree leaves it out").orElse fun _ =>
     beyond.map fun n => s!"a class extends {n}"
-  let v : Verdict := { name := h.name, standing := stands, marked, items := report.items, compared := report.compared }
+  let v : Verdict := { name := h.name, standing := stands, items := report.items, compared := report.compared }
   match h.files.head?, stands with
   | none, _ => { v with standing := .unread "no file" }
   | some _, .breach rules =>
@@ -308,7 +262,7 @@ def judge (h : Handed) (text : String) : Verdict :=
       { case_ := c
         tree := if c.steps.all (·.seen.isEmpty) then none else some (match unknown with
           | some why => .notRun why
-          | none => c.run h.program marked at_ quote)
+          | none => c.run h.program at_ quote)
         core := match beyond, c.hosts h.program with
           | some n, _ => .notRun s!"a class extends {n}"
           | none, .error why => .notRun why
@@ -348,8 +302,6 @@ structure Total where
   /-- Why something was not compared, by item. -/
   left : Coverage.Counts := []
   cases : Row := {}
-  /-- The cases of programs in which `drop NAME` is held to `Obs.gone`. -/
-  marked : Row := {}
   core : Row := {}
   items : Nat := 0
   compared : Nat := 0
@@ -370,7 +322,7 @@ def Total.add (t : Total) (v : Verdict) : Total :=
       | .notRun why => .notRun why
     let t := match gave with
       | none => t
-      | some g => if v.marked then { t with marked := t.marked.add ok g } else { t with cases := t.cases.add ok g }
+      | some g => { t with cases := t.cases.add ok g }
     let core := t.core.add ok (match o.core with
       | .same => .same
       | .differs .. => .differs
@@ -381,8 +333,8 @@ def Total.add (t : Total) (v : Verdict) : Total :=
 /-- Something accepted ran and gave the same, and nothing at all is wrong. What was not run or lies outside is no fault, but alone
 it is no success either. -/
 def Total.good (t : Total) : Bool :=
-  0 < t.cases.same + t.marked.same + t.core.same && t.breach + t.unread == 0
-    && [t.cases, t.marked, t.core].all fun r => r.differs + r.places + r.partDiffers + r.partPlaces == 0
+  0 < t.cases.same + t.core.same && t.breach + t.unread == 0
+    && [t.cases, t.core].all fun r => r.differs + r.places + r.partDiffers + r.partPlaces == 0
 
 def Row.lines (r : Row) (what : String) : List String :=
   [s!"{what}: {r.runs}, of these on accepted programs: {r.same} the same, {r.differs} differ, {r.places} with other places of errors",
@@ -393,7 +345,7 @@ def Total.lines (t : Total) : List String :=
   [s!"programs: {t.accepted} accepted, {t.outside} with something outside, {t.breach} refused, {t.unread} not read",
    s!"items: {t.items}, of these {t.compared} with nothing outside in them"]
     ++ t.left.map (fun (why, n) => s!"  outside {n}: {why}")
-    ++ t.cases.lines "cases with results" ++ t.marked.lines "cases with `drop NAME` held to when the last hold goes" ++ t.core.lines "against Core-E" ++ t.coverage.lines
+    ++ t.cases.lines "cases with results" ++ t.core.lines "against Core-E" ++ t.coverage.lines
 
 /-- What there is to look at in a program. -/
 def Verdict.lines (v : Verdict) : List String :=

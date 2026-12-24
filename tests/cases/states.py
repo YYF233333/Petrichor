@@ -8,8 +8,8 @@ the case did not run.
 
 import collections
 
-RIGHT = ("whole", "cut", "found")
-WRONG = ("whole, wrong", "cut, wrong", "elsewhere", "missed", "too much")
+RIGHT = ("whole", "found")
+WRONG = ("whole, wrong", "elsewhere", "missed", "too much")
 SHOWN = 60
 
 
@@ -25,11 +25,6 @@ def write(path, states, *comments):
 
 def short(state):
     return "right" if state in RIGHT else "wrong" if state in WRONG else "not run"
-
-
-def changes(listed, now):
-    """[(name, was, is)] of all that is not as the list has it, None for what is not there."""
-    return [(name, listed.get(name), now.get(name)) for name in sorted({*listed, *now}) if listed.get(name) != now.get(name)]
 
 
 def show(title, lines):

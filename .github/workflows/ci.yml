@@ -17,7 +17,6 @@ on:
       - "docs/tour*.md"
       # The library that C++ links holds the whole checker, so all of Lean but what only
       # proofs and examples have.
-      - "!lean/Problems/**"
       - "!lean/**/Proof/**"
       - "!.github/workflows/lean.yml"
   pull_request:
@@ -94,8 +93,8 @@ jobs:
   # tests/exec/project/main.gd headless (tests/exec/run.py) on the artifacts
   # that the build encodes and, for the lowered programs, on their Core-E,
   # which Lean lowers and admits in the engine's process. Then each row of
-  # src/library, compared with GDScript (tests/library/run.py), and the cases
-  # of the spec, compared with their results (tests/cases/steps.py). On Linux also the
+  # src/library, compared with GDScript (tests/library/run.py), and the compiled scripts
+  # and exports (tests/exec/source.py). On Linux also the
   # script editor with .pet scripts (tests/editor/run.py). It fails with any
   # check.
   exec_godot:
@@ -146,7 +145,7 @@ jobs:
           key: exec-godot-${{ matrix.platform }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'lean/Ops/**', 'lean/*.lean', 'lean/CoreK/**', 'lean/CoreE/**', 'lean/lakefile.toml', 'lean/lean-toolchain', 'tests/core-k/**', 'tests/core-e/**', 'tests/exec/**') }}
           restore-keys: exec-godot-${{ matrix.platform }}-${{ steps.toolchain.outputs.key }}-
       - run: *start_cache
-      - run: scons -j"$(python -c 'import os; print(os.cpu_count())')" library case_reports build/gen/exec/fixtures.gen.inc
+      - run: scons -j"$(python -c 'import os; print(os.cpu_count())')" library build/gen/exec/fixtures.gen.inc
       - run: *trim_cache
       - run: ls -l tests/exec/project/bin
       - uses: actions/cache@v4
@@ -161,7 +160,7 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then 7z x -bso0 godot.zip -ogodot; else unzip -q godot.zip -d godot; fi
       - run: python tests/exec/run.py godot/${{ matrix.binary }}
       - run: python tests/library/run.py godot/${{ matrix.binary }}
-      - run: python tests/cases/steps.py godot/${{ matrix.binary }}
+      - run: python tests/exec/source.py godot/${{ matrix.binary }}
       - run: python tests/cases/functions.py godot/${{ matrix.binary }}
       - name: Type into the script editor
         if: matrix.platform == 'linux'

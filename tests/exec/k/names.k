@@ -9,14 +9,14 @@ request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.计数.var.数量(Ctx, Unowned[script.计数]) -> (int) delta 1 { ok fault stop }
-contract script.计数.class.new(Ctx, Unowned[script.计数]) -> () ctx sync final { ok fault }
+contract script.计数.class.attach(Ctx, Unowned[script.计数]) -> () ctx sync final { ok fault }
 contract script.计数.加(Ctx, Unowned[script.计数], int) -> (int) delta 1 { ok fault stop }
 contract script.计数.extends.加(Ctx, Unowned[script.计数], int) -> (int) ctx sync final { ok fault }
-block script.计数.class.new ok1 uses [上下文_0, 自身_1]
-block script.计数.class.new bad2 uses [上下文_0, 自身_1, z_3]
-block script.计数.class.new ok4 uses [上下文_0, 自身_1, z_3] facts [@rt.binding_live.script.计数(自身_1)]
-block script.计数.class.new bad6 uses [上下文_0, 自身_1]
-block script.计数.class.new ok8 uses [上下文_0, 自身_1] facts [depthOk(@rt.depth())]
+block script.计数.class.attach ok1 uses [上下文_0, 自身_1]
+block script.计数.class.attach bad2 uses [上下文_0, 自身_1, z_3]
+block script.计数.class.attach ok4 uses [上下文_0, 自身_1, z_3] facts [@rt.binding_live.script.计数(自身_1)]
+block script.计数.class.attach bad6 uses [上下文_0, 自身_1]
+block script.计数.class.attach ok8 uses [上下文_0, 自身_1] facts [depthOk(@rt.depth())]
 block script.计数.加 got1 uses [上下文_0, 自身_1, 增量_2]
 block script.计数.加 got2 uses [上下文_0, 自身_1, 增量_2, z_4]
 block script.计数.加 bad3 uses [上下文_0, 自身_1, 增量_2, z_4]
@@ -36,7 +36,7 @@ start0(上下文_0: Ctx, 自身_1: Unowned[script.计数]):
     end ok(7)
 }
 
-script.计数.class.new(Ctx, Unowned[script.计数]) -> () {
+script.计数.class.attach(Ctx, Unowned[script.计数]) -> () {
 start0(上下文_0: Ctx, 自身_1: Unowned[script.计数]):
     ok_12: bool = check depthOk(@rt.depth())
     case ok_12 {

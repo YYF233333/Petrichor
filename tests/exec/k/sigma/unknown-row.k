@@ -5,7 +5,7 @@ type Task[R] = class
 storage rt.task_plan(Task): Reason ro shared
 storage rt.frame(): int ro
 request rt.fail.IntDivByZero(Site) fails IntDivByZero { failed(Fault) fault }
-contract script.Ops.class.new(Ctx, script.Ops) -> () ctx sync final { ok fault }
+contract script.Ops.class.attach(Ctx, script.Ops) -> () ctx sync final { ok fault }
 contract script.Ops.arith(Ctx, script.Ops, int, int) -> (int) delta 1 { ok fault stop }
 contract script.Ops.compare(Ctx, script.Ops, int, int) -> (bool) delta 1 { ok fault stop }
 block script.Ops.arith halt1 uses [ctx_0] facts [isRun(ctx_0)]
@@ -23,7 +23,7 @@ block script.Ops.compare halt7 uses [ctx_0] facts [isRun(ctx_0)]
 block script.Ops.compare go8 uses [ctx_0, self_1, a_2, b_3, t_4, t_7, t_5, t_6, t_9, r_14]
 block script.Ops.compare chk9 uses [ctx_0, self_1, a_2, b_3, t_4, t_7, t_5, t_6, t_9, r_14] facts [isRun(ctx_0)]
 
-script.Ops.class.new(Ctx, script.Ops) -> () {
+script.Ops.class.attach(Ctx, script.Ops) -> () {
 start0(ctx_0: Ctx, self_1: script.Ops):
     end ok()
 }

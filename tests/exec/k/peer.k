@@ -27,7 +27,7 @@ request task.wait_signal.Resource.changed(Object) borrow [0] yields pre @rt.obje
 request engine.call.Object.notification(Object, int, bool) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.Peer.var.n(Ctx, script.Peer) -> (int) delta 1 { ok fault stop }
-contract script.Peer.class.new(Ctx, script.Peer) -> () ctx sync final { ok fault }
+contract script.Peer.class.attach(Ctx, script.Peer) -> () ctx sync final { ok fault }
 contract script.Peer.poke(Ctx, script.Peer, Object) -> (int) delta 1 { ok fault stop }
 contract script.Peer.extends.poke(Ctx, script.Peer, Object) -> (int) ctx sync final { ok fault }
 contract script.Peer.ping(Ctx, script.Peer, Object, Object) -> () delta 1 { ok fault stop }
@@ -44,11 +44,11 @@ contract script.Peer.extends.dive(Ctx, script.Peer, int, Object) -> () ctx sync 
 block script.Peer.var.n halt1 uses [ctx_0] facts [isRun(ctx_0)]
 block script.Peer.var.n go2 uses [ctx_0, self_1]
 block script.Peer.var.n chk3 uses [ctx_0, self_1] facts [isRun(ctx_0)]
-block script.Peer.class.new ok1 uses [ctx_0, self_1]
-block script.Peer.class.new bad2 uses [ctx_0, self_1, z_3]
-block script.Peer.class.new ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.Peer(self_1)]
-block script.Peer.class.new bad6 uses [ctx_0, self_1]
-block script.Peer.class.new ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
+block script.Peer.class.attach ok1 uses [ctx_0, self_1]
+block script.Peer.class.attach bad2 uses [ctx_0, self_1, z_3]
+block script.Peer.class.attach ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.Peer(self_1)]
+block script.Peer.class.attach bad6 uses [ctx_0, self_1]
+block script.Peer.class.attach ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
 block script.Peer.poke ok1 uses [ctx_0, self_1, pinger_2]
 block script.Peer.poke halt2 uses [pinger_2, ctx_0] facts [isRun(ctx_0)]
 block script.Peer.poke rel3 uses [z_3, ctx_0] facts [isRun(ctx_0)]
@@ -354,7 +354,7 @@ chk3(z_3: &Task):
     }
 }
 
-script.Peer.class.new(Ctx, script.Peer) -> () {
+script.Peer.class.attach(Ctx, script.Peer) -> () {
 start0(ctx_0: Ctx, self_1: script.Peer):
     ok_12: bool = check depthOk(@rt.depth())
     case ok_12 {

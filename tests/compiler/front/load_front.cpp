@@ -12,28 +12,15 @@
 
 namespace petrichor::tests {
 
-namespace {
-
-template <typename F>
-F load(const std::filesystem::path &p_library, const char *p_symbol) {
+PetrichorFront load_front(const std::filesystem::path &p_library) {
 	const std::filesystem::path path = std::filesystem::absolute(p_library);
 #ifdef _WIN32
 	const HMODULE module = LoadLibraryW(path.wstring().c_str());
-	return module ? reinterpret_cast<F>(GetProcAddress(module, p_symbol)) : nullptr;
+	return module ? reinterpret_cast<PetrichorFront>(GetProcAddress(module, PETRICHOR_FRONT_SYMBOL)) : nullptr;
 #else
 	void *module = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
-	return module ? reinterpret_cast<F>(dlsym(module, p_symbol)) : nullptr;
+	return module ? reinterpret_cast<PetrichorFront>(dlsym(module, PETRICHOR_FRONT_SYMBOL)) : nullptr;
 #endif
-}
-
-} // namespace
-
-PetrichorFront load_front(const std::filesystem::path &p_library) {
-	return load<PetrichorFront>(p_library, PETRICHOR_FRONT_SYMBOL);
-}
-
-PetrichorAdmit load_admit(const std::filesystem::path &p_library) {
-	return load<PetrichorAdmit>(p_library, PETRICHOR_ADMIT_SYMBOL);
 }
 
 } // namespace petrichor::tests

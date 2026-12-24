@@ -6,6 +6,7 @@
 #include "compiler/syntax/parser_internal.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace petrichor::compiler::syntax {
 
@@ -50,17 +51,6 @@ void sort_by_offset(std::vector<base::Diagnostic> &r_diagnostics) {
 	std::stable_sort(r_diagnostics.begin(), r_diagnostics.end(), [](const base::Diagnostic &p_a, const base::Diagnostic &p_b) {
 		return p_a.location.span.begin < p_b.location.span.begin;
 	});
-}
-
-// The parse's product. Its diagnostics pass through a sink, which vouches
-// for the errors among them (ParsedFile::error).
-ParsedFile made(base::FileId p_file, TokenArray p_tokens, base::LineTable p_lines, SyntaxTree p_tree, std::vector<base::Diagnostic> p_diagnostics) {
-	base::DiagnosticSink sink;
-	for (base::Diagnostic &diagnostic : p_diagnostics) {
-		sink.report(std::move(diagnostic));
-	}
-	const std::optional<base::ErrorReported> error = sink.reported();
-	return ParsedFile{ p_file, std::move(p_tokens), std::move(p_lines), std::move(p_tree), sink.take(), error };
 }
 
 } // namespace
@@ -110,11 +100,9 @@ std::shared_ptr<const ParsedFile> parse(base::FileId p_file, std::shared_ptr<con
 			diagnostics.push_back(std::move(error));
 		}
 	}
-	// In the order of the old compile(), which sorted by offset what parse()
-	// gave, the lexer's first (compiler.cpp:33-37).
 	sort_by_offset(diagnostics);
 	SyntaxTree tree = parser.take_tree();
-	return std::make_shared<const ParsedFile>(made(p_file, std::move(lexed.tokens), std::move(lines), std::move(tree), std::move(diagnostics)));
+	return std::make_shared<const ParsedFile>(ParsedFile{ p_file, std::move(lexed.tokens), std::move(lines), std::move(tree), std::move(diagnostics) });
 }
 
 std::shared_ptr<const ParsedFile> parse_expression(base::FileId p_file, std::shared_ptr<const base::SourceText> p_text) {
@@ -132,7 +120,7 @@ std::shared_ptr<const ParsedFile> parse_expression(base::FileId p_file, std::sha
 	}
 	sort_by_offset(diagnostics);
 	SyntaxTree tree = parser.take_tree();
-	return std::make_shared<const ParsedFile>(made(p_file, std::move(lexed.tokens), base::LineTable(p_text->text()), std::move(tree), std::move(diagnostics)));
+	return std::make_shared<const ParsedFile>(ParsedFile{ p_file, std::move(lexed.tokens), base::LineTable(p_text->text()), std::move(tree), std::move(diagnostics) });
 }
 
 } // namespace petrichor::compiler::syntax

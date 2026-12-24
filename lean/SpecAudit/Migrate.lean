@@ -109,7 +109,7 @@ theorem real_script {w : Value} (hw : w = .open_ ∨ w = .of Node) :
 
 /-- `names.map(func(n): return hp.get(n))` is an `Array[int?]`. A variable that
 gets it beside an `Array[int]` is no `Array`: the relation at 81857755 took it
-for one, and the text would not have passed the checker (Codex, P47). -/
+for one, and the text would not have passed the checker. -/
 theorem no_bare_for_nullable : ¬ Takes H bareArr (arr (.option int)) ∧ Takes H bareArr (arr int) ∧
     Takes H bareArr (arr (.option Node)) := by
   have o := option_int

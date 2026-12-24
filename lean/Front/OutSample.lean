@@ -18,8 +18,7 @@ headers around it. File 2 has
 
 `Front/Proof/OutSample.lean` proves that both meet the conditions of `Front.Out`,
 with the answers of `Front.Resolve` for the headers and in the same view, so that
-the conditions can hold together. The Core-E here is a stand-in: no condition
-looks into it.
+the conditions can hold together.
 -/
 
 namespace Out.Sample
@@ -46,14 +45,6 @@ def rightCode : Block :=
 def rightOut : BodyOut where
   uses := [⟨⟨3, none⟩, .decl s, none⟩, ⟨⟨5, none⟩, .decl sA, some (.builtin .int)⟩]
 
-def entry (body : Code) : DraftEntry :=
-  { name := "script.Main.D.func.get", params := [], outputs := [0], body, vars := #["k", "m"], labels := #[] }
-
-def rightDraft : Draft where
-  sigma := { (default : CoreK.Program) with typeDecls := #[.data "script.Main.S" #[] 0] }
-  entries := [entry (.scope "body" (.ret [.op (.make 0 "") [.atom (.lit (.int 1))] (.code "Main.D.get" (some .func) (.node 4))]))]
-  names := [s]
-
 /-! ## The body with errors -/
 
 def wrongCode : Block :=
@@ -76,15 +67,6 @@ def wrongOut : BodyOut where
   uses :=
     [⟨⟨8, none⟩, .decl broken, none⟩, ⟨⟨12, none⟩, .local 1, none⟩, ⟨⟨15, none⟩, .decl s, none⟩,
      ⟨⟨17, none⟩, .decl sA, some (.builtin .int)⟩]
-
-def wrongDraft : Draft where
-  sigma := default
-  entries :=
-    [entry (.scope "body" (.let_ [0] (.gap (.here nowhere) [])
-      (.let_ [1] (.gap (.item (.cls broken)) [])
-        (.seq (.gap (.here nowhere) [])
-          (.ret [.op (.make 0 "") [.gap (.syntax 2) []] (.code "Main.D.get" (some .func) (.node 16))])))))]
-  names := [s, broken]
 
 /-! ## Headers -/
 
@@ -123,11 +105,10 @@ def dOut : DeclOut where
 def rightFile : FileOut where
   decls := [(d, dOut)]
   bodies := [(code, rightOut)]
-  program := match rightDraft.program? with | some p => .ok p | none => .error []
 
 def wrongFile : FileOut where
   decls := [(d, dOut)]
   bodies := [(code, wrongOut)]
-  program := .error wrongDraft.gaps.eraseDups
+  why := [.here nowhere, .item (.cls broken), .syntax 2]
 
 end Out.Sample

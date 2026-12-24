@@ -149,11 +149,6 @@ def row (what : Lean.Name) (d : DeclId) : String :=
     | none => s!"{what}.?{d.file}_{d.path}"
   match what with
   | .num `given i => of (owner v d) (.code (.given x i))
-  | .num (.num `asCall file) path =>
-    -- What the class puts into the slot of the method `d` of an interface.
-    match v.typeName? ⟨.ofNat file, .ofNat path⟩, owner v d with
-    | some c, some i => (Front.Sym.of c (.impl i (.call x))).text
-    | _, _ => s!"asCall.?{file}_{path}.{d.file}_{d.path}"
   | `decl => v.pathText d
   | `member => of (owner v d) (.member x)
   | `static => of (owner v d) (.static x)
@@ -166,11 +161,6 @@ def row (what : Lean.Name) (d : DeclId) : String :=
   | `set => of (owner v d) (.slot (.set x))
   | `shares => "rt.shares." ++ of (owner v d) (.slot (.get x))
   | `new => of (v.typeName? d) .new
-  | `attach => of (v.typeName? d) .attach
-  | `ready => of (v.typeName? d) .ready
-  | `host => of (owner v d) (.host (.call x))
-  | `fields => of (v.typeName? d) .fields
-  | `start => of (v.typeName? d) .start
   | `alive => "rt.binding_live." ++ typeText v d
   | `signal => "signal.of." ++ of (owner v d) (.signal x)
   | w => s!"{w}.{typeText v d}"
@@ -202,10 +192,9 @@ where
       | some { kind := .field, .. }, some t => some (if args.isEmpty then t else t.subst (ps.zip args))
       | _, _ => none
 
-/-! ## A body and a file -/
+/-! ## Checking a body -/
 
-/-- One body, as its file has it. A part that is missing is said once, and what stands behind it
-says nothing of it again. -/
+/-- A body reports a missing part once, at the first place that needs it. -/
 def body (N : Names) (b : BodyId) (t : b.role.Tree) : BodyOut :=
   let s := runBody v N b t {}
   { diags := once false s.reports.reverse }

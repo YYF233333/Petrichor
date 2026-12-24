@@ -14,6 +14,7 @@
 
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
 
 #include <atomic>
 #include <cstring>
@@ -81,7 +82,14 @@ PackedStringArray PetExecTest::run_cases(const String &p_runs, const String &p_d
 }
 
 Ref<Script> PetExecTest::load_core_e(const String &p_path) {
-	return PetScript::of_core_e(FileAccess::get_file_as_bytes(p_path), p_path);
+	const PackedByteArray text = FileAccess::get_file_as_bytes(p_path);
+	std::vector<uint8_t> artifact;
+	std::string why;
+	if (!petrichor::admit_core_e(text.ptr(), size_t(text.size()), artifact, why)) {
+		UtilityFunctions::push_error(vformat("%s does not load: %s", p_path, godot_string(why)));
+		return Ref<Script>();
+	}
+	return PetScript::of_artifact(artifact.data(), artifact.size(), p_path);
 }
 
 String PetExecTest::check_project() {

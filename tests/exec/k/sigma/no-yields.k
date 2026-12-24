@@ -11,7 +11,7 @@ request engine.call.Node.get_tree(Node) borrow [0] yields pre @rt.object_alive(#
 request engine.call.Node.is_inside_tree(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(bool) }
 request engine.call.Node.queue_free(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }
 request engine.call.SceneTree.get_frame(SceneTree) borrow [0] pre @rt.object_alive(#0) else ObjectFreed { ok(int) }
-contract script.EngineCalls.class.new(Ctx, script.EngineCalls) -> () ctx sync final { ok fault }
+contract script.EngineCalls.class.attach(Ctx, script.EngineCalls) -> () ctx sync final { ok fault }
 contract script.EngineCalls.frame(Ctx, script.EngineCalls) -> (int) delta 1 { ok fault stop }
 contract script.EngineCalls.ready_now(Ctx, script.EngineCalls) -> (bool) delta 1 { ok fault stop }
 block script.EngineCalls.frame ok1 uses [ctx_0, self_1]
@@ -52,7 +52,7 @@ block script.EngineCalls.ready_now halt23 uses [ctx_0] facts [isRun(ctx_0)]
 block script.EngineCalls.ready_now go24 uses [ctx_0, self_1]
 block script.EngineCalls.ready_now chk25 uses [ctx_0, self_1] facts [isRun(ctx_0)]
 
-script.EngineCalls.class.new(Ctx, script.EngineCalls) -> () {
+script.EngineCalls.class.attach(Ctx, script.EngineCalls) -> () {
 start0(ctx_0: Ctx, self_1: script.EngineCalls):
     end ok()
 }

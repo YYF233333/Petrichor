@@ -372,8 +372,7 @@ structure Slot where
   (`Place.half`), of an element the key under which it stands (`Builtin.Lock`). -/
   early  : Option Any := none
 
-/-- Nobody asks a node before it has been checked. If somebody does, the reason
-that he gets holds nowhere, and `Out.bodyChecks` fails. -/
+/-- Until a node has been checked it has no value. The file number stands for no file. -/
 def unset {α : Type} : Known α := .error (.syntax 0xFFFFFFFF)
 
 /-- A place wants nothing until it says so, and a value has no trace. -/

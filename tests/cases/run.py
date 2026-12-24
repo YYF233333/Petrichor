@@ -1,6 +1,6 @@
 """Compares what the compiler reports for the cases with their marks.
 
-    python tests/cases/run.py [CASES] [--front DIR] [--program EXE] [--library LIB] [--parser] [--mutants [MOST]] [--pairs SEEDS] [--only TEXT] [--warnings] [--accept] [--write FILE] [--against FILE]
+    python tests/cases/run.py [CASES] [--front DIR] [--program EXE] [--library LIB] [--parser] [--mutants [MOST]] [--pairs SEEDS] [--only TEXT] [--warnings] [--write FILE] [--against FILE]
 
 - CASES is the folder with the cases (its README.md says what a mark is), this one
   without it. It can be that of another worktree.
@@ -24,30 +24,18 @@ What is counted, by the part of the checker that answers for the mark:
 
 - found: a report of the code, whose position lies in the piece;
 - elsewhere: a report on the same line, at another place or with another code;
-- missed: no report on the line, though what it needs is written;
-- waiting: no report, and a part that it needs is not written yet;
+- missed: no report on the line;
+- waiting: the requested run omits the checker or scenes;
 - too much: an error without a mark. In a program without marks every error is.
 
-OPEN lists each mark that is not found, and each error without a mark, by the file, the
-title of its case, the code and the line of code. The run fails with whatever is not in
-it, so that a mark that was found cannot begin to wait unseen, and with whatever is gone
-from it. --accept says the same and writes it anew; its diff is what a change has repaired, and what it has
-lost. The pairs have lines of their own there, for the seeds that a run takes. The run of
-the mutants, of some programs or of the parser alone takes what waits as it is.
+Every unmatched mark and every extra error fails a full check. With --parser,
+marks outside the parser are counted separately. A missing implementation is
+a gap in the checker and cannot establish that a program is illegal.
 
 Which part a mark is of follows from the rules in the case's title and the code, by the
 tables `diagnostics.txt` and `parts.txt` in DIR (tests/front). They leave several parts
 where a rule shows only by an error of another one, as an inferred type does by a value
-that does not fit. A missing mark is waiting
-
-- if none of its parts is written, which parts.txt says by `(done)`;
-- or if the program has an error `internal` with the text `PART: not written yet`,
-  with which the checker says that it had to leave something out. Such an error is
-  never too much, and any other `internal` is. For a mark all of whose parts are
-  written, only one on the same line counts, or that of the file (`files`) if the mark
-  is in the body of a function or among the arguments of an annotation;
-- or if it is in a scene, a resource or project.godot, and `case_reports` does not say
-  that it runs `scenes`.
+that does not fit. Only a run of the relevant part can answer for a mark.
 """
 
 import argparse
@@ -65,9 +53,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 PROGRAM = ROOT / "tests" / "compiler" / "bin" / ("case_reports.exe" if sys.platform == "win32" else "case_reports")
 LIBRARY = ROOT / "tests" / "exec" / "project" / "bin" / ("petrichor_admit.windows.x86_64.dll" if sys.platform == "win32" else "libpetrichor_admit.linux.x86_64.so")
 STATES = ("found", "elsewhere", "missed", "waiting")
-LEFT_OUT = re.compile(r"could not compile (\w+): not written yet\.")
 SECONDS = 600
-OPEN = pathlib.Path(__file__).parent / "open.txt"
 ENDS = 10  # So often a process can end early before the run gives up.
 
 File = collections.namedtuple("File", "path bytes line source")  # `line` is that of its first line in `source`.
@@ -236,7 +222,6 @@ class Parts:
         cells = lambda text, n: [c for l in text.splitlines() if not l.startswith("#") and len(c := [x.strip() for x in l.split(" | ")]) == n]
         self.finders = {c[0]: set(c[2].split(", ")) for c in cells(codes, 6)}
         parts = cells((folder / "parts.txt").read_text(encoding="utf-8"), 3)
-        self.written = {p for p, table, what in parts if table not in ("d", "q", "m") and "(done)" in what} if runs != {"parser"} else set()
         given = [(p, *name.partition(" ")[::2]) for p, table, names in parts if table == "d" for name in names.split(", ")]
         self.lines = []
         for c in cells(rules.split("## No diagnostic")[0], 4):
@@ -253,11 +238,6 @@ class Parts:
         of_code = [(rule, parts) for rule, codes, parts in self.lines if mark.code in codes]
         found = {p for rule, parts in of_code if own(rule) for p in parts} or {p for _, parts in of_code for p in parts}
         return found | ({"parser"} if "parser" in finders else set())
-
-    def there(self, answer):
-        """Whether one of these parts of the checker is written, or the parser alone answers."""
-        return bool(answer & self.written) or answer == {"parser"}
-
 
 # The comparison.
 
@@ -284,8 +264,7 @@ def compare(project, reports, parts, r_count, r_wrong, r_states):
 
     r_states gets how each mark has come out, by its name, and each error without a mark."""
     where = lambda path, line: next((f"{f.source}:{f.line + line - 1}" for f in project.files if f.path == path), path)
-    gaps = [(m[1], r) for r in reports if r.code == "internal" and (m := LEFT_OUT.search(r.text))]
-    left = [r for r in reports if r.code != "internal" or not LEFT_OUT.search(r.text)]
+    left = list(reports)
 
     def add(kind, at, mark, near, name):
         r_wrong[kind].append((at, mark, near, name))
@@ -307,12 +286,8 @@ def compare(project, reports, parts, r_count, r_wrong, r_states):
         near = [r for r in left if (r.path, r.line) == (mark.path, mark.line) and r.severity == "error"]
         near = [r for r in near if r.code == mark.code] or [r for r in near if mark.begin <= r.column < mark.end] or near
         answer = parts.of(mark)
-        if mark.path.endswith((".tscn", ".tres", ".godot")) and "scenes" not in parts.runs:
-            waits = True
-        elif answer <= parts.written:
-            waits = any(in_body(project, mark) if part == "files" else r.line == mark.line for part, r in gaps if r.path == mark.path)
-        else:
-            waits = not parts.there(answer) or gaps and answer != {"parser"}
+        scene = mark.path.endswith((".tscn", ".tres", ".godot"))
+        waits = "scenes" not in parts.runs if scene else parts.runs == {"parser"} and "parser" not in answer
         state = "elsewhere" if near else "waiting" if waits else "missed"
         r_count[name_of(answer), state] += 1
         if near:
@@ -324,23 +299,6 @@ def compare(project, reports, parts, r_count, r_wrong, r_states):
     for r in left:
         if r.severity != "error":
             r_wrong["without a mark"].append((where(r.path, r.line), "", [r], ""))
-    return {part for part, _ in gaps}
-
-
-def in_body(project, mark):
-    """Whether a mark is in the body of a function or an accessor, or an argument of an annotation."""
-    lines = next(f.bytes for f in project.files if f.path == mark.path).decode(errors="replace").splitlines()
-    line, depth = lines[mark.line - 1], lambda l: len(l) - len(l.lstrip())
-    for own in re.finditer(r"@\w+\([^)]*\)|\bfunc\b.*?\)(?: -> [^:]+)?:(?=.*\S)", line):
-        if mark.begin >= (own.start() + own[0].index("(") if own[0][0] == "@" else own.end()):
-            return own[0][0] != "@" or mark.begin < own.end()
-    indent = depth(line)
-    for above in reversed(lines[:mark.line - 1]):
-        if above.strip() and depth(above) < indent:
-            if re.search(r"\bfunc\b.*:\s*(#.*)?$|^\s*(get|set\(.*\)):", above):
-                return True
-            indent = depth(above)
-    return False
 
 
 def name_of(parts):
@@ -358,7 +316,6 @@ def main():
     options.add_argument("--pairs", type=int)
     options.add_argument("--only")
     options.add_argument("--warnings", action="store_true")
-    options.add_argument("--accept", action="store_true")
     options.add_argument("--write", type=pathlib.Path)
     options.add_argument("--against", type=pathlib.Path)
     given = options.parse_args()
@@ -378,61 +335,37 @@ def main():
     reports, runs = reports_of(projects, [given.program.resolve(), *([] if given.parser else [given.library.resolve()])], ended)
     if given.pairs:
         reports = {p.name: [r for r in reports[p.name] if not refused(p, r)] for p in projects if p.name in reports}
-    parts, waits, came_out = Parts(given.front, runs), collections.Counter(), {}
+    parts, came_out = Parts(given.front, runs), {}
     for project in projects:
         if project.name in reports:
-            waits.update(compare(project, reports[project.name], parts, count, wrong, came_out))
+            compare(project, reports[project.name], parts, count, wrong, came_out)
             for r in reports[project.name] if given.only else []:
                 print(f"{project.name} {r.path}:{r.line}:{r.column + 1} {r.severity} {r.code}: {r.text}")
 
-    whole = given.mutants is None and not (given.pairs or given.only or given.parser)
-    listed = states.read(OPEN)
-    # What this run says something about: the pairs of the seeds that it takes, or all but the pairs.
-    seeds = {f"pairs/{n}" for n in range(1, (given.pairs or 0) + 1)}
-    mine = lambda name: name.split(" | ")[0] in seeds if given.pairs else not name.startswith("pairs/")
-    now = {name: state for name, state in came_out.items() if state != "found"}
-    changed = [c for c in states.changes({n: state for n, state in listed.items() if mine(n)}, now) if whole or given.pairs or c[2]]
-    # Without all cases, what only waits is of no account.
-    fresh = {name for name, was, is_ in changed if is_ and (whole or is_ != "waiting")}
-    if given.mutants is not None:
-        # A mistake may be planted in the line of one that is known.
-        by_code = lambda name: name.split(" | ")[:2]
-        listed_so = [by_code(name) for name in listed]
-        fresh = {name for name in fresh if by_code(name) not in listed_so}
-    known = sum(state != "waiting" for state in now.values()) - sum(now[name] != "waiting" for name in fresh)
-
-    for kind, what in ("waiting", f"found before or new, and not in {OPEN.name}"), ("elsewhere", "a report at another place or of another code"), ("missed", "no report"), ("too much", "an error without a mark"), ("without a mark", "warnings and hints"):
-        found = [w for w in wrong[kind] if w[3] in fresh] if kind != "without a mark" else wrong[kind] if given.warnings else []
-        states.show(f"{kind}: {what}", [f"{at}" + (f" {mark}" if mark else "") + "".join(f"{', but' if mark else ''} {r.code or 'no code'} at column {r.column + 1}: {r.text}" for r in near) for at, mark, near, _ in found])
-    gone = [name for name, _, is_ in changed if is_ is None]
-    states.show(f"found now, or gone, and still in {OPEN.name}: take them out with --accept", gone)
+    for kind, what in (("waiting", "not checked"), ("elsewhere", "a report at another place or of another code"),
+                       ("missed", "no report"), ("too much", "an error without a mark"), ("without a mark", "warnings and hints")):
+        if kind == "without a mark" and not given.warnings:
+            continue
+        states.show(f"{kind}: {what}", [f"{at}" + (f" {mark}" if mark else "") + "".join(f"{', but' if mark else ''} {r.code or 'no code'} at column {r.column + 1}: {r.text}" for r in near) for at, mark, near, _ in wrong[kind]])
     for project, why in ended:
         print(f"\nthe program ended in {project.name}: {why}")
 
     print(f"\n{'':14}" + "".join(f"{s:>10}" for s in STATES))
-    for part in sorted({p for p, _ in count}, key=lambda p: (p != "parser", p not in parts.written, p)):
+    for part in sorted({p for p, _ in count}, key=lambda p: (p != "parser", p)):
         print(f"{part:14}" + "".join(f"{count[part, s] or '-':>10}" for s in STATES))
     total = {s: sum(n for (_, state), n in count.items() if state == s) for s in STATES}
     print(f"{'all':14}" + "".join(f"{total[s]:>10}" for s in STATES))
     unmarked = sum(not p.marks for p in projects)
     if len(reports) + len(ended) < len(projects):
         print(f"{len(projects) - len(reports) - len(ended)} programs were not run, as the program ended {len(ended)} times")
-    much = sum(name in fresh for *_, name in wrong["too much"])
-    print(f"{len(projects)} programs, {unmarked} without marks; {much} errors too much" + (f"; {known} known from {OPEN.name}" if known else ""))
+    much = len(wrong["too much"])
+    print(f"{len(projects)} programs, {unmarked} without marks; {much} errors too much")
     if given.write:
         states.write(given.write, came_out)
     if given.against:
         states.against(given.against, came_out)
-    if waits:
-        print("programs with something left out, by the part that is not written:", ", ".join(f"{p} {n}" for p, n in waits.most_common()))
-    if given.accept:
-        if not (whole or given.pairs and not given.only) or ended:
-            print("--accept wants a run of all cases, or of the pairs, that comes to its end")
-            return 1
-        listed = {name: state for name, state in listed.items() if not mine(name)} | now
-        states.write(OPEN, listed, "The marks that the checker does not find yet, and what it reports without one. Made by `python tests/cases/run.py --accept`.")
-        return 0
-    return 1 if fresh or gone or ended else 0
+    failed = ended or much or total["elsewhere"] or total["missed"] or (total["waiting"] and not given.parser)
+    return int(bool(failed) or len(reports) != len(projects))
 
 
 if __name__ == "__main__":

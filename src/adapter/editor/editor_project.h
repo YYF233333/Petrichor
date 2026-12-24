@@ -1,5 +1,6 @@
 #pragma once
 
+#ifdef TOOLS_ENABLED
 #include "adapter/build.h"
 #include "adapter/editor/project_files.h"
 #include "compiler/project/project.h"
@@ -47,8 +48,9 @@ public:
 	// resources: a line for each, with its path, line and code, what stands at its place, and
 	// the message. It waits for all.
 	std::string check_all();
-	// What becomes of each script as it is on the disk. It waits for all.
-	std::vector<Built> build_all();
+	// A project build that fails before it can produce any artifacts reports why
+	// and returns nullopt. An empty project succeeds with an empty list.
+	static std::optional<std::vector<Built>> build_all();
 	// For the tests, a check that takes long: from now on none begins. With false they go on,
 	// and all that were asked for have ended when it returns.
 	void hold_checks(bool p_hold);
@@ -81,8 +83,6 @@ private:
 	// resources that are no texts. The engine loads them on its own threads. True once all
 	// are there, so that the check can be made again. With `p_wait` it always is.
 	bool supply(const compiler::front::Needs &p_needs, bool p_wait);
-	// The check of these scripts, or of the whole project, once it has ended.
-	compiler::project::Project::Check checked(const std::shared_ptr<const Snapshot> &p_snapshot, const std::optional<std::vector<compiler::base::FileId>> &p_files, bool p_programs);
 	// The named functions with their lines, those of an inner class behind its name, as
 	// GDScript lists them (modules/gdscript/gdscript_editor.cpp:134-144; ed1daf0).
 	godot::PackedStringArray functions_of(const compiler::syntax::ParsedFile &p_file, const compiler::outline::Outline &p_outline);
@@ -94,9 +94,6 @@ private:
 	// for as soon as the editor can show it: no script with an error looks right until
 	// somebody types.
 	void ask_again();
-	// Whether it only says that no part of the checker does something yet. The first time it
-	// tells so in the output panel.
-	bool unwritten(const compiler::base::Diagnostic &p_report);
 	void forget_text(const std::string &p_path);
 	void read_disk();
 
@@ -125,15 +122,12 @@ private:
 	// Those that differ from their files, by their paths.
 	std::map<std::string, std::shared_ptr<const compiler::scene::SceneModel>> scenes_;
 	std::set<std::string> loading_;
-	bool told_unwritten_ = false;
 	std::map<std::string, Known> files_;
 	std::map<std::string, Open> open_;
 	uint64_t revision_ = 0;
 	std::shared_ptr<const Snapshot> disk_;
-	// The programs of the last build, by the paths of their scripts: Lean lowers and admits
-	// one only when it is another.
-	std::map<std::string, std::pair<compiler::front::wire::Bytes, Built>> built_;
 	std::shared_ptr<const Snapshot> view_; // Null when it has to be made again.
 };
 
 } // namespace petrichor
+#endif

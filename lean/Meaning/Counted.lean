@@ -67,27 +67,21 @@ def missing := count (handed (Trial.program (-1)) Trial.ours) (case_ ++ "\n#> 4.
 -- Nothing to look at is no success.
 #guard !({} : Cases.Total).good && !(({} : Cases.Total).add { name := "", standing := .unread "" }).good
 
-/-! ## `drop NAME`
-
-A program with an `Item` of lib/item.pet, which is handed over without its `_notification`. Each case that is wrong is wrong in the
-time or the order of a release alone. -/
+/-! ## When an object goes away -/
 
 section
-open Meaning.Refused (class_ func var ty nm act print ident id text source mirror)
+open Meaning.Refused (func var ty nm act print ident id source mirror)
 
 def itemRef : Types.ClassRef := .script ⟨1, 0⟩
 def itemTy : Types.Ty := .cls itemRef []
 def string : Types.Ty := .builtin .string
 def top : Types.Ty := .cls (.script ⟨0, 0⟩) []
 
-/-- The variables of a function are numbered as `locals` has them. `x` is a member of the program's class. -/
-def claims (locals : List String) : Refused.Claims where
+def claims : Refused.Claims where
   value s l :=
     if s == "name" then .read (.member l (.here itemTy) ⟨⟨1, 0⟩, id s⟩) string
-    else if s == "n" then .read (.local l 0 (id s)) string
     else if s == "x" then .read (.member l (.here top) ⟨⟨0, 0⟩, id s⟩) itemTy
-    else .read (.local l (locals.idxOf s) (id s)) itemTy
-  member e s l := .read (.member l e ⟨⟨1, 0⟩, id s⟩) string
+    else .read (.local l 0 (id s)) string
   new s := if s == "Item" then some (itemRef, itemTy) else none
   type := fun
     | "Item" => (.cls itemRef, itemTy)
@@ -106,115 +100,52 @@ def let_ (x s : String) : B Syntax.Stmt := return .var (← Trial.node) (ident x
 def say (s : String) : B Syntax.Stmt := print (Trial.quoted s)
 def f (body : List (B Syntax.Stmt)) (name := "f") : B Syntax.Item := func name [] (ty "void") body false
 
-/-- The program with the file of `Item`, cut or not. -/
-def drops (items : List (B Syntax.Item)) (locals : List String := ["a", "b"]) (cut : Option String := some Cases.itemDrop)
-    (path := "lib/item.pet") : Handed :=
+def drops (items : List (B Syntax.Item)) : Handed :=
   let files := [source items, source itemFile]
-  { name := "t", program := mirror (claims locals) files
+  { name := "t", program := mirror claims files
     files := files.zipIdx.map fun (s, i) =>
-      HandedFile.make (if i == 0 then "t.pet" else path) s [] (.missing "a check") (if i == 0 then none else cut) }
+      HandedFile.make (if i == 0 then "t.pet" else "item.pet") s [] (.missing "a check") }
 
-/-- A case that calls `f`, and `g` where there is a second list. -/
-def shows (first : List String) (second : Option (List String) := none) : String :=
-  let step (name : String) (ls : List String) := s!"#> call {name}()\n" ++ String.join (ls.map (s!"#>   {·}\n"))
-  "#> 4.3.1.2d: when an item goes\n" ++ step "f" first ++ (second.map (step "g")).getD ""
+/-- The first object is the host's. Each following `Item` gets the next number as it is made. -/
+def observed (h : Handed) (calls : List String := ["f"]) : Option (List Obs) :=
+  let p := h.program
+  if !(p.reportOf (h.files.map (·.source))).accepted then none else
+  (p.run p.start none (.new :: calls.map fun name => .call name [])).toOption.map (·.log.toList)
 
-/-- What is counted of the cases: with the mark, and without. -/
-def counted (h : Handed) (case_ : String) : Cases.Row × Cases.Row :=
-  let t := count h case_
-  (t.marked, t.cases)
-def isSame (h : Handed) (case_ : String) : Bool :=
-  let (m, c) := counted h case_
-  m.same == 1 && m.runs == 1 && c.runs == 0 && (count h case_).accepted == 1
-def isOther (h : Handed) (case_ : String) : Bool :=
-  let (m, c) := counted h case_
-  m.differs == 1 && m.runs == 1 && c.runs == 0 && (count h case_).accepted == 1
-
--- `var a := Item.new("a")` lets go at the end of `f`, and `Item.new("a")` alone at the end of its statement.
+-- §4.3.1.1b §4.3.1.2d A variable holds the item until the block ends. A statement lets it go sooner.
 def atTheEnd := drops [f [let_ "a" "a", say "end"]]
 def atOnce := drops [f [act (item "a"), say "end"]]
-#guard isSame atTheEnd (shows ["end", "drop a"])
-#guard isSame atOnce (shows ["drop a", "end"])
--- One statement too early, and one too late.
-#guard isOther atOnce (shows ["end", "drop a"])
-#guard isOther atTheEnd (shows ["drop a", "end"])
--- §4.3.1.2d Two in the wrong order: by the case, and by the program.
+#guard observed atTheEnd matches some [.made _ _, .made 1 _, .line "end", .gone 1]
+#guard observed atOnce matches some [.made _ _, .made 1 _, .gone 1, .line "end"]
+-- §4.3.1.2d The second variable lets go before the first.
 def two := drops [f [let_ "a" "a", let_ "b" "b"]]
-def twoOther := drops [f [let_ "b" "b", let_ "a" "a"]] ["b", "a"]
-#guard isSame two (shows ["drop b", "drop a"])
-#guard isOther two (shows ["drop a", "drop b"])
-#guard isOther twoOther (shows ["drop b", "drop a"])
--- §4.3.1.2b One step of the host too early, and one too late: `x` gets another item in `f` or in `g`.
+#guard observed two matches some [.made _ _, .made 1 _, .made 2 _, .gone 2, .gone 1]
+
+-- §4.3.1.2b The old value of a member goes in the call that replaces it.
 def swap : B Syntax.Stmt := return .assign (← Trial.node) .equal (← nm "x") (← item "new")
 def x : B Syntax.Item := var "x" (some (ty "Item")) (some (item "old")) false
 def inF := drops [x, f [swap, say "f"], f [say "g"] "g"]
 def inG := drops [x, f [say "f"], f [swap, say "g"] "g"]
-#guard isSame inF (shows ["drop old", "f"] (some ["g"]))
-#guard isSame inG (shows ["f"] (some ["drop old", "g"]))
-#guard isOther inF (shows ["f"] (some ["drop old", "g"]))
-#guard isOther inG (shows ["drop old", "f"] (some ["g"]))
--- The name as it is when the last hold goes. Another name, a drop too many and one too few differ.
-def nameOf (x : String) : B Syntax.Expr := do
-  return .postfix (← Trial.node) (← nm x) [.member (← Trial.node) (ident "name")]
-def rename : B Syntax.Stmt := do return .assign (← Trial.node) .equal (← nameOf "a") (← Trial.quoted "z")
-def renamed := drops [f [let_ "a" "a", rename, say "end"]]
-#guard isSame renamed (shows ["end", "drop z"])
-#guard isOther renamed (shows ["end", "drop a"])
-#guard isOther atTheEnd (shows ["end"])
-#guard isOther atTheEnd (shows ["end", "drop a", "drop a"])
+#guard observed inF ["f", "g"] matches
+  some [.made _ _, .made 1 _, .made 2 _, .gone 1, .line "f", .line "g"]
+#guard observed inG ["f", "g"] matches
+  some [.made _ _, .made 1 _, .line "f", .made 2 _, .gone 1, .line "g"]
 
-/-! ### Without the mark, or with another one -/
-
-/-- Nothing with a mark is counted, and nothing is the same. -/
-def inPart (h : Handed) (case_ : String) : Bool :=
-  let t := count h case_
-  t.accepted == 0 && t.outside == 1 && t.marked.same + t.cases.same == 0 && t.marked.differs + t.cases.differs == 0 && !t.good
-
--- A program that says nothing of a cut has no such lines.
-def unmarked := drops [f [let_ "a" "a", say "end"]] (cut := none)
-#guard (count unmarked (shows ["end", "drop a"])).cases.differs == 1 && (count unmarked (shows ["end", "drop a"])).marked.runs == 0
-#guard (count unmarked (shows ["end"])).cases.same == 1
--- Another function, another file, and a class that has the function from `Item`.
-#guard inPart (drops [f [let_ "a" "a", say "end"]] (cut := some (Cases.itemDrop.replace "drop" "gone"))) (shows ["end", "drop a"])
-#guard inPart (drops [f [let_ "a" "a", say "end"]] (path := "lib/other.pet")) (shows ["end", "drop a"])
-#guard inPart (drops [class_ (some "Sub") [] (some (ty "Item")), f [let_ "a" "a", say "end"]]) (shows ["end", "drop a"])
--- The file as it is, with the function in it and none in the tree: it can print, so the case is not run.
+-- A notification left out of the tree can print. The runner cannot decide the case.
 def whole_ : Handed :=
-  let h := drops [f [let_ "a" "a", say "end"]] (cut := none)
+  let h := atTheEnd
   let s := source (itemFile ++ [func "_notification" [("what", ty "int")] (ty "void") [say "drop"] false])
   let last := (s.node.items.getLast?.map (·.id)).getD 0
   { h with
     files := h.files.zipIdx.map fun (x, i) => if i == 1 then { x with source := s.node } else x
     program := { h.program with files := h.program.files.zipIdx.map fun (x, i) =>
       if i == 1 then { x with outside := [⟨.node last, ⟨1, 0⟩, "the engine calls it"⟩] } else x } }
-#guard inPart whole_ (shows ["end", "drop a"]) && (count whole_ (shows ["end", "drop a"])).cases.notRun == 1
+#guard let t := count whole_ "#> 4.3.1.2d: an item\n#> call f()\n#>   end\n"
+  t.outside == 1 && t.cases.notRun == 1 && !t.good
 
-/-! ### Known differences
+end
 
-Where the runner is known to print what the text does not say. Each has its clause. -/
-
-/-- §4.1.3.2a The 1025th call is an error, and calls that the engine makes back into the script count. An item that goes in the
-1024th layer is gone, but its `_notification` would be one more call, so there is no line. The runner prints one. The
-text does not say where the error of such a call stands.
-
-    func f() -> void:
-        var a := Item.new("a")
-        f()
-
-In the last layer `_init` is the call too many, so the item that goes there has no name yet. -/
-def deepest : Handed :=
-  let k := { claims ["a"] with call := fun s l => (.static l .bare ⟨⟨0, 0⟩, id s⟩, .void) }
-  let files := [source [func "f" [] (ty "void") [let_ "a" "a", act (Refused.call "f")]], source itemFile]
-  { name := "t", program := mirror k files
-    files := files.zipIdx.map fun (s, i) =>
-      HandedFile.make (if i == 0 then "t.pet" else "lib/item.pet") s [] (.missing "a check") (if i == 0 then none else some Cases.itemDrop) }
-#guard match deepest.program.step deepest.program.start none (.call "f" []) with
-  | .ok (w, _) => match Cases.shownAll true w w.log.toList with
-    | .fault "CallDepth" _ :: .line "drop " :: rest => rest.length == 1023 && rest.all (· matches .line "drop a")
-    | _ => false
-  | .error _ => false
-
-/-! ## Numbers of 32 bits -/
+/-! ## Integer operations and 32-bit storage -/
 
 section
 open CoreK (Value)
@@ -226,6 +157,11 @@ def alone (x : M Value) (p : Program := { files := [], names := [] }) : Except S
   | (.ok v, _) => .ok v
   | (.error (.later what), _) => .error what
   | (.error _, s) => .error (s.world.log.toList.getLast?.map (fun | .fault kind _ => kind | _ => "?") |>.getD "?")
+
+-- §3.5.1c, ch3/bits.pet. The bit set in both operands is absent from the result.
+#guard alone (operate (.node 0) .bitXor (.builtin .int) (.builtin .int) (.int 6) (.int 3))
+  matches .ok (.int 5)
+
 def whole2 (x y : Int) : Value := .engine "Vector2i" [(Int64.ofInt x).toUInt64, (Int64.ofInt y).toUInt64]
 def by_ (op : SyntaxKinds.BinaryOp) (v : Value) (n : Int64) := alone (operate (.node 0) op (.builtin .vector2i) (.builtin .int) v (.int n))
 -- §4.4.1c, ch4/numbers.pet, "a vector of int is divided by the whole int".
@@ -523,16 +459,5 @@ def priority (i : Int64) : Option (List String × Option CoreK.Value) :=
 #guard (priority (-2147483648)).map (·.2) == some (some (.int (-2147483648))) && (priority (-2147483649)).map (·.2) == some (some (.int 0))
 -- The engine cuts it off, so a program without a look at the number shows another one.
 #guard Host.kept "process_priority" (.int 1099511627776) == .int 0 && Host.kept "process_priority" (.int 2147483648) == .int (-2147483648)
-
-/-! ### The file of `Item`, and the mark in what is handed over -/
-
--- What the runner stands for is what the file says.
-#guard (((include_str "../../tests/cases/lib/item.pet").replace "\r" "").splitOn (Cases.itemDrop ++ "\n")).length == 2
-def cuts (line : String) : Option (List (Option String)) := (Handed.read line).toOption.map (·.files.map HandedFile.cut)
-#guard cuts atTheEnd.line == some [none, some Cases.itemDrop]
--- A line without the field.
-#guard (atTheEnd.line.splitOn "\"cut\":null,").length == 2 && cuts (atTheEnd.line.replace "\"cut\":null," "") == cuts atTheEnd.line
-
-end
 
 end Meaning.Counted

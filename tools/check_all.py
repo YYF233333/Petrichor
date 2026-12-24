@@ -39,7 +39,7 @@ PY = [sys.executable]
 FORMAT = [*PY, "src/exec/format_gen.py", "lean/CoreK/Syntax.lean", "lean/CoreK/Check.lean", "build/gen/exec/kformat.gen.h", "build/gen/exec/kformat.gen.cpp", "build/gen/lean"]
 # Stages, one after another. The steps of a stage run beside each other, those of an inner list in their order.
 STAGES = [
-    [["format", FORMAT], ["kinds", [*PY, "src/compiler/syntax/gen_lean_kinds.py"]], ["words", [*PY, "src/compiler/language_gen.py"]], ["rows", [*PY, "src/compiler/body/gen_library.py"]]],
+    [["format", FORMAT], ["kinds", [*PY, "src/compiler/syntax/gen_lean_kinds.py"]], ["words", [*PY, "src/compiler/language_gen.py"]], ["rows", [*PY, "src/library/gen_library.py"]]],
     [["lake", ["lake", "build"]]],
     [["front-test", ["lean:front-test", "../build/front-samples"]], ["corek-test", ["lean:corek-test"]], ["coree-test", ["lean:coree-test"]],
      ["fit-test", ["lean:fit-test"]], ["decl-test", ["lean:decl-test"]], ["modules", ["cd:lean", *PY, "../tools/check_lean_modules.py"]],
@@ -49,7 +49,7 @@ STAGES = [
      [["texts", [*PY, "tests/front/texts.py"]], ["index", [*PY, "tests/cases/index.py"]], ["cases", [*PY, "tests/cases/run.py"]],
       ["mutants", [*PY, "tests/cases/run.py", "--mutants", "5"]], ["pairs", [*PY, "tests/cases/run.py", "--pairs", "40"]], ["godot", [*PY, "tests/exec/run.py", "GODOT"]]],
      [["editor", [*PY, "tests/editor/run.py", "GODOT"]], ["editor-real", [*PY, "tests/editor/run.py", "GODOT", "--reports"]]],
-     ["library", [*PY, "tests/library/run.py", "GODOT"]], ["steps", [*PY, "tests/cases/steps.py", "GODOT"]]],
+     ["library", [*PY, "tests/library/run.py", "GODOT"]], ["source", [*PY, "tests/exec/source.py", "GODOT"]]],
 ]
 
 

@@ -9,8 +9,7 @@ A body by itself: what its code finds when it begins, and where it ends (§2.4, 
 - An **initial value** and a **default** are for the type of what they are the value of. A default
   can use the parameters before its own.
 
-The code of each is an entry of the program (`Front.Check.Rows`): its locals from the operands
-on, and the draft that comes out.
+The caller takes the reports from the resulting state.
 -/
 
 namespace Check
@@ -76,9 +75,8 @@ def bodyStep (c : Cx) (d : DeclId) (e : Decl) (at_ : Place) : (r : CoreK.Role) �
   | .annotation _, .mk l _ _ as =>
     if as.isEmpty then .stay else c.unwritten "constants" l.id
 
-/-- What the check of a body finds, on a writer that others have used before. `front` makes the
-operands between `self` and the parameters. -/
-def runBody (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (code : Emit.Writer) (front : W Unit := pure ()) : St :=
+/-- The state after checking a body with the given writer. -/
+def runBody (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (code : Emit.Writer) : St :=
   match v.decl? b.owner, (scopeEnv (σ := Unit) b.owner).run v () with
   | some e, (.ok Δ, _) =>
     let c := Cx.ofBody v N b t Δ
@@ -87,7 +85,6 @@ def runBody (v : DeclView) (N : Names) (b : BodyId) (t : b.role.Tree) (code : Em
       let ctx ← modifyGet (·.fresh "ctx" i)
       modify ({ · with ctx })
       let c ← c.withSelf
-      front
       let _ ← modifyGet (·.start)
       return c : W Cx) code
     -- Another name for a type has no value (§2.3.7).

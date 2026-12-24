@@ -11,17 +11,17 @@ request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.Plain.var.count(Ctx, Unowned[script.Plain]) -> (int) delta 1 { ok fault stop }
-contract script.Plain.class.new(Ctx, Unowned[script.Plain]) -> () ctx sync final { ok fault }
+contract script.Plain.class.attach(Ctx, Unowned[script.Plain]) -> () ctx sync final { ok fault }
 contract script.Plain.bump(Ctx, Unowned[script.Plain], int) -> (int) delta 1 { ok fault stop }
 contract script.Plain.twice(Ctx, Unowned[script.Plain]) -> (int) delta 1 { ok fault stop }
 block script.Plain.var.count halt1 uses [ctx_0] facts [isRun(ctx_0)]
 block script.Plain.var.count go2 uses [ctx_0, self_1]
 block script.Plain.var.count chk3 uses [ctx_0, self_1] facts [isRun(ctx_0)]
-block script.Plain.class.new ok1 uses [ctx_0, self_1]
-block script.Plain.class.new bad2 uses [ctx_0, self_1, z_3]
-block script.Plain.class.new ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.Plain(self_1)]
-block script.Plain.class.new bad6 uses [ctx_0, self_1]
-block script.Plain.class.new ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
+block script.Plain.class.attach ok1 uses [ctx_0, self_1]
+block script.Plain.class.attach bad2 uses [ctx_0, self_1, z_3]
+block script.Plain.class.attach ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.Plain(self_1)]
+block script.Plain.class.attach bad6 uses [ctx_0, self_1]
+block script.Plain.class.attach ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
 block script.Plain.bump got1 uses [ctx_0, self_1, n_0_2]
 block script.Plain.bump got2 uses [ctx_0, self_1, n_0_2]
 block script.Plain.bump halt3 uses [ctx_0] facts [isRun(ctx_0)]
@@ -81,7 +81,7 @@ chk3(z_3: &Task):
     }
 }
 
-script.Plain.class.new(Ctx, Unowned[script.Plain]) -> () {
+script.Plain.class.attach(Ctx, Unowned[script.Plain]) -> () {
 start0(ctx_0: Ctx, self_1: Unowned[script.Plain]):
     ok_12: bool = check depthOk(@rt.depth())
     case ok_12 {

@@ -23,7 +23,7 @@ request task.wait_signal.SceneTree.process_frame(Object) borrow [0] yields pre @
 request engine.call.Node.get_tree(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(SceneTree) null(Fault) fault }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.Counter.var.count(Ctx, script.Counter) -> (int) delta 1 { ok fault stop }
-contract script.Counter.class.new(Ctx, script.Counter) -> () ctx sync final { ok fault }
+contract script.Counter.class.attach(Ctx, script.Counter) -> () ctx sync final { ok fault }
 contract script.Counter.step(Ctx, script.Counter, int) -> (int) delta 1 { ok fault stop }
 contract script.Counter.tick(Ctx, script.Counter) -> () ctx run final { ok fault stop }
 contract script.Counter._ready(Ctx, script.Counter) -> () delta 1 { ok fault stop }
@@ -31,11 +31,11 @@ contract script.Counter.extends._ready(Ctx, script.Counter) -> () ctx sync final
 block script.Counter.var.count halt1 uses [ctx_0] facts [isRun(ctx_0)]
 block script.Counter.var.count go2 uses [ctx_0, self_1]
 block script.Counter.var.count chk3 uses [ctx_0, self_1] facts [isRun(ctx_0)]
-block script.Counter.class.new ok1 uses [ctx_0, self_1]
-block script.Counter.class.new bad2 uses [ctx_0, self_1, z_3]
-block script.Counter.class.new ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.Counter(self_1)]
-block script.Counter.class.new bad6 uses [ctx_0, self_1]
-block script.Counter.class.new ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
+block script.Counter.class.attach ok1 uses [ctx_0, self_1]
+block script.Counter.class.attach bad2 uses [ctx_0, self_1, z_3]
+block script.Counter.class.attach ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.Counter(self_1)]
+block script.Counter.class.attach bad6 uses [ctx_0, self_1]
+block script.Counter.class.attach ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
 block script.Counter.step out1 uses [ctx_0, self_1, n_0_2]
 block script.Counter.step head_2 uses [ctx_0, self_1, n_0_2]
 block script.Counter.step out3 uses [ctx_0, self_1, n_0_2, i_1_3, acc_1_4]
@@ -136,7 +136,7 @@ chk3(z_3: &Task):
     }
 }
 
-script.Counter.class.new(Ctx, script.Counter) -> () {
+script.Counter.class.attach(Ctx, script.Counter) -> () {
 start0(ctx_0: Ctx, self_1: script.Counter):
     ok_12: bool = check depthOk(@rt.depth())
     case ok_12 {

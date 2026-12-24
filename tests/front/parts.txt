@@ -14,7 +14,7 @@
 # that fits no line, and a module that is not there yet.
 
 ## Parts, each after those it rests on: part | module of lean/Front | what it is
-headers | Resolve | the written types of headers and aliases, and circles (done)
+headers | Resolve | the written types of headers and aliases, and circles
 names | Check/Names | what a name or a member stands for, and who may use it
 constants | Check/Const | what a constant expression is worth
 builtins | Check/Builtin | the operators, conversions, methods and functions of the language, as data
@@ -28,10 +28,10 @@ engine | Check/Engine | the engine's objects, nodes, resources, names in strings
 places | Check/Place | what can be assigned, and how it is written back
 flow | Check/Flow | statements: what is reached, assigned and shown; loops
 patterns | Check/Pattern | match: what patterns take and bind (whether they cover: the type layer)
-declarations | Check/Decl | what is wrong with a declaration that no other part needs (done)
+declarations | Check/Decl | what is wrong with a declaration that no other part needs
 classes | Check/Class | initial values, _init, new, filled slots, static state, accessors, slots, the host's entries
-files | Check/File | all bodies of a file, its unit, what only shows at the end
-scenes | Check/Scene | scenes, resources and autoloads against the scripts (done)
+files | Check/File | checks that need the whole file
+scenes | Check/Scene | scenes, resources and autoloads against the scripts
 
 # What the parts not written yet have to get right, where a rule is easy to misread:
 #
@@ -99,8 +99,8 @@ scenes | Check/Scene | scenes, resources and autoloads against the scripts (done
 headers | d | 1.4.1.5, 2.1.1.3, 2.3.7 成环, 2.6.1, 2.7.1.2, 2.7.1.3, 2.7.2.1 必须等于, 2.7.2.2, 2.7.2.6, 3.2.2 类型推断环, 3.2.2 `...xs: int`
 headers | d | 3.6.3.1 必须无环, 7.3.1 禁止跨脚本语言继承, 7.3.2.1 目标工程中报编译错误
 headers | q | 2.1.1.3, 2.3.6, 2.3.7, 2.7.1, 2.7.2.2, 2.7.2.6, 2.7.2.7, 2.6.1
-names | d | 2.1.1.4, 2.3.3, 2.3.4, 2.3.5, 2.3.7 单独作值, 2.4.1, 2.6.3.3 单独取作, 2.6.3.3 仅允许在, 2.1.4.2 普通运行期值, 2.7.2.5
-names | d | 2.1.2.1 禁止引用, 2.7.3.1 禁止在泛型, 2.2.2 禁止在已建对象, 2.6.3.3 普通方法内, 2.6.3.3 目标若为, 7.3.1, 3.5.3 不提供
+names | d | 2.1.1.4, 2.3.3, 2.3.4, 2.3.5, 2.3.7 单独作值, 2.4.1, 2.6.3.3 单独取作, 2.6.3.3 静态方法中, 2.1.4.2 普通运行期值, 2.7.2.5
+names | d | 2.1.2.1 禁止引用, 2.7.3.1 禁止在泛型, 2.2.2 禁止写 `_init(...)`, 2.6.3.3 目标若为, 7.3.1, 3.5.3 不提供
 names | q | 2.1.1.4, 2.3.1, 2.3.2, 2.3.3, 2.3.4, 2.3.5, 2.4.1, 2.4.2, 2.6.3.3, 2.7.2.5, 2.7.3.1, 6.2.1, 7.3.1
 constants | d | 1.6.4, 2.1.4.1, 2.5 实参除类型外, 3.6.3, 3.5.3 step
 constants | q | 2.1.4.1, 3.6.3
@@ -136,7 +136,7 @@ flow | q | 3.7.1, 3.7.2, 3.7.3, 4.5.2
 flow | m | 4.1.1, 4.5.2
 patterns | d | 3.8
 patterns | q | 3.8, 4.5.3
-declarations | d | 1.4.1.2, 2.1.1.2, 2.1.1.5, 2.1.2.1, 2.1.3, 2.1.4 至少包含, 2.1.4.1 超出, 2.2, 2.3.6, 2.3.7 公开范围, 2.3.7 选中的不同, 2.4.3, 2.5, 2.6.3
+declarations | d | 1.4.1.2, 2.1.1.2, 2.1.1.5, 2.1.2.1, 2.1.3, 2.1.4 分支名在同一枚举内唯一, 2.1.4.1 超出, 2.2, 2.3.6, 2.3.7 公开范围, 2.3.7 选中的不同, 2.4.3, 2.5, 2.6.3
 declarations | d | 2.7.1.1, 2.7.1.3 遮蔽它的声明, 2.7.3.1, 3.2.2 均无依据, 6.2.1, 6.3, 6.5.1, 7.3.2.1
 declarations | q | 2.1.1.1, 2.1.1.2, 2.1.1.5, 2.1.3, 2.2, 2.4.3, 2.4.4, 2.4.5, 2.5, 2.6.3.2, 2.6.3.4, 6.3.1, 6.5.1, 7.1.1.1
 classes | d | 2.2.3 早读, 2.1.1.5 抽象类禁止, 5.1.1, 5.1.2.2, 6.6.1 孤立场景, 6.6.1 能确认交付

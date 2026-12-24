@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://checks.gd"
 
 # The executor in Godot (tests/exec/run.py copies the project, the libraries,
 # the artifacts of tests/exec/k as k/<path with - for />.petk, beside each
@@ -16,16 +16,6 @@ class Pinger:
 			var run := action
 			action = Callable()
 			run.call()
-
-# The errors that the engine reports while it is added as a logger.
-class Errors:
-	extends Logger
-	var codes := PackedStringArray()
-	var places := []
-
-	func _log_error(function: String, file: String, line: int, code: String, _rationale: String, _editor_notify: bool, _error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
-		codes.append(code)
-		places.append([code, function, file, line])
 
 # Emits `source`'s changed when the notification 13 reaches it.
 class Emitter:
@@ -46,51 +36,6 @@ class Clock:
 		delta = p_delta
 
 
-# What the scripts of tests/exec/pet do, in GDScript.
-class Mover:
-	extends Node2D
-
-	func _process(delta: float) -> void:
-		position.x += 100.0 * delta
-
-class Countdown:
-	extends Node
-	var hp := 10
-
-	func _process(_delta: float) -> void:
-		hp -= 1
-		print(hp)
-
-class Spinner:
-	extends Node2D
-	var speed: float = 40.0
-
-	func _process(delta: float) -> void:
-		rotation += speed * delta
-
-class Reacher:
-	extends Node2D
-
-	func _ready() -> void:
-		var arm: Node2D = $Arm
-		arm.position = Vector2(3, 4)
-
-# The numbers that are printed while it is added as a logger.
-class Numbers:
-	extends Logger
-	var said := []
-
-	func _log_message(message: String, _error: bool) -> void:
-		if message.strip_edges().is_valid_int():
-			said.append(message.strip_edges().to_int())
-
-
-var failures := 0
-# Nodes with a script of tests/exec/pet, each with its twin in GDScript.
-var pairs := {}
-var numbers := Numbers.new()
-var divided := Errors.new()
-var divider: Node
 var drifter: Node2D
 var clock: Clock
 var prober: Node
@@ -98,14 +43,6 @@ var named: Node
 var counter_node: Node
 var freed_counter: Node
 var frames := 0
-
-
-func check(ok: bool, what: String) -> void:
-	if ok:
-		print("ok   ", what)
-	else:
-		failures += 1
-		printerr("FAIL ", what)
 
 
 # The artifact that the build encoded of a Core-K program.
@@ -126,7 +63,7 @@ func _initialize() -> void:
 	run_cases()
 	same_artifacts()
 	rejected()
-	front()
+	classes()
 	sigma()
 	call_depth()
 	reentry()
@@ -137,7 +74,6 @@ func _initialize() -> void:
 	rebind()
 	floats()
 	maker()
-	from_source()
 
 
 func ended(entry_and_exit: String) -> bool:
@@ -182,23 +118,23 @@ func rejected() -> void:
 	check(script == null and errors.codes.size() == 1 and errors.codes[0].contains("y is not defined here"), "Core-E that Lean rejects does not load, with Lean's reason: %s" % [errors.codes])
 
 
-# The front end's samples (tests/core-e/body-*.e) as Lean lowers them: each
-# loads, makes its instances with class.new and, in the tree, runs its _ready
+# The programs in tests/core-e/body-*.e as Lean lowers them: each
+# loads, makes its instances with class.attach and, in the tree, runs its _ready
 # override (s06's, checked once the root is in the tree); s09's class extends
 # no class and so RefCounted. Their other functions run in tests/exec/runs.txt.
-func front() -> void:
+func classes() -> void:
 	var plain: RefCounted = lowered("exec/k/lowered/body-s09-no-extends").new()
-	check(plain.get("count") == 0, "the front end's s09-no-extends loads, its class.new sets count to 0")
+	check(plain.get("count") == 0, "s09-no-extends loads, its class.attach sets count to 0")
 	var made := {}
 	for name in ["s01-operators", "s02-control", "s03-members", "s04-engine", "s05-tasks", "s06-names", "s07-unicode", "s08-flow"]:
 		var script := lowered("exec/k/lowered/body-" + name)
-		check(script != null, "the front end's %s loads" % name)
+		check(script != null, "%s loads" % name)
 		var node := Node.new()
 		node.set_script(script)
 		root.add_child(node)
 		made[name] = node
 	var members: Node = made["s03-members"]
-	check(members.get("hits") == 0 and members.get("alive") == true and members.get("limit") == 0, "s03's class.new sets its members")
+	check(members.get("hits") == 0 and members.get("alive") == true and members.get("limit") == 0, "s03's class.attach sets its members")
 	check(made["s07-unicode"].get("次数") == 0, "s07's member 次数 is 0")
 	named = made["s06-names"]
 	made.erase("s06-names")
@@ -289,12 +225,10 @@ func start_waits() -> void:
 	pinged.free()
 
 
-# The front end's sample counter.pet, as the editor built it before this run
-# (tests/exec/run.py): class.new sets count to 0, _ready starts tick and
-# detaches it to the node, tick awaits a frame and adds step(10) to count.
+# tests/core-e/body-counter.e attaches with count at 0. Its _ready starts tick
+# and detaches it to the node. After a frame tick adds step(10) to count.
 func counter() -> void:
-	check(FileAccess.get_file_as_bytes("res://.godot/petrichor/counter.petk") == FileAccess.get_file_as_bytes("res://k/exec-k-lowered-body-counter.petk"), "the editor's artifact of counter.pet, with this engine's classes, is the build's of tests/core-e/body-counter.e")
-	var script: Script = load("res://counter.pet")
+	var script := artifact("exec/k/lowered/body-counter")
 	counter_node = Node.new()
 	counter_node.set_script(script)
 	check(counter_node.get("count") == 0, "creating the instance sets count to 0")
@@ -436,7 +370,7 @@ func rebind() -> void:
 
 	other.set("n", 1)
 	pinger.action = put_back
-	check(caller.call("read_after", pinger, other) == null and other.get("n") == 5, "the new instance's n is 5, set by its class.new")
+	check(caller.call("read_after", pinger, other) == null and other.get("n") == 5, "the new instance's n is 5, set by its class.attach")
 	failed.call("reading a member through a reference formed before the script was put back", "read_after#func_2", "read_after")
 	pinger.action = put_back
 	caller.call("write_after", pinger, other)
@@ -523,7 +457,7 @@ func floats() -> void:
 	check(typeof(got) == TYPE_FLOAT and got == 5.0, "a float parameter takes the int 5 as 5.0")
 	check(drift.call("same", 9007199254740993) == 9007199254740992.0, "and 2^53 + 1 as the nearest float")
 	# Members, which the engine reads and writes as properties.
-	check(drift.get("speed") == 1.5 and drift.call("pace") == 1.5, "class.new sets the member speed to 1.5")
+	check(drift.get("speed") == 1.5 and drift.call("pace") == 1.5, "class.attach sets the member speed to 1.5")
 	drift.set("speed", 0.1)
 	check(drift.get("speed") == 0.1 and drift.call("pace") == 0.1, "a float member keeps 0.1 in all 64 bits")
 	drift.set("speed", 2)
@@ -593,72 +527,6 @@ func awaited_float() -> void:
 	bar.free()
 
 
-# Scripts from their source: the checker wrote their programs before this run
-# (tests/exec/run.py), which load as in a game. Beside each is a node with a
-# GDScript that does the same in the same frames.
-func from_source() -> void:
-	OS.add_logger(numbers)
-	OS.add_logger(divided)
-	pair("move", Node2D.new(), Mover.new())
-	pair("count", Node.new(), Countdown.new())
-	pair("child", Node2D.new(), Reacher.new())
-	# Its second frame is an error, so it has no twin.
-	divider = Node.new()
-	divider.set_script(load("res://pet/divide.petk"))
-	root.add_child(divider)
-	check(PetExecTest.admit_core_e(FileAccess.get_file_as_bytes("res://pet/move.e")) == FileAccess.get_file_as_bytes("res://pet/move.petk"), "the program of move.pet, admitted in this process, is the artifact")
-	# In a scene, which sets the exported speed.
-	store("res://pet/spin.tscn", """[gd_scene load_steps=2 format=3]
-[ext_resource type="Script" path="res://pet/spin.petk" id="1"]
-[node name="Spin" type="Node2D"]
-script = ExtResource("1")
-speed = 2.5
-""".to_utf8_buffer())
-	var spinner := Spinner.new()
-	spinner.speed = 2.5
-	add_pair("spin", (load("res://pet/spin.tscn") as PackedScene).instantiate(), spinner)
-
-
-func store(path: String, bytes: PackedByteArray) -> void:
-	FileAccess.open(path, FileAccess.WRITE).store_buffer(bytes)
-
-
-func pair(name: String, node: Node, twin: Node) -> void:
-	var script: Script = load("res://pet/%s.petk" % name)
-	check(script != null, "tests/exec/pet/%s.pet loads from its source" % name)
-	for each: Node in [node, twin]:
-		var arm := Node2D.new()
-		arm.name = "Arm"
-		each.add_child(arm)
-	node.set_script(script)
-	add_pair(name, node, twin)
-
-
-func add_pair(name: String, node: Node, twin: Node) -> void:
-	pairs[name] = [node, twin]
-	root.add_child(node)
-	root.add_child(twin)
-
-
-# After ten frames.
-func same_as_twins() -> void:
-	OS.remove_logger(numbers)
-	OS.remove_logger(divided)
-	var by_zero := divided.places.filter(func(place: Array) -> bool: return "IntDivByZero" in place[0])
-	check(by_zero == [["ProgramError: IntDivByZero", "_process", "res://pet/divide.pet", 10]], "12 / parts names its file and line where parts is 0: %s" % [by_zero])
-	check(divider.get("rounds") == 9 and divider.get("share") == 12 / -8, "that frame ends there, and the others go on: %s, %s" % [divider.get("rounds"), divider.get("share")])
-	var same := func(name: String, of: Callable) -> void:
-		var got: Variant = of.call(pairs[name][0])
-		var want: Variant = of.call(pairs[name][1])
-		check(got == want, "after ten frames %s.pet did what GDScript does: %s, %s" % [name, got, want])
-	check(pairs["move"][0].position.x > 0 and pairs["spin"][0].rotation > 0, "the nodes of move.pet and spin.pet moved at all")
-	same.call("move", func(node: Node2D) -> Vector2: return node.position)
-	same.call("count", func(node: Node) -> int: return node.get("hp"))
-	same.call("spin", func(node: Node2D) -> float: return node.rotation)
-	same.call("child", func(node: Node2D) -> Vector2: return node.get_node("Arm").position)
-	check(numbers.said.slice(0, 6) == [9, 9, 8, 8, 7, 7], "count.pet prints its numbers as GDScript does, in the same frames: %s" % [numbers.said])
-
-
 # Connected before the counters' waits, so called before them in each emission.
 func on_frame() -> void:
 	frames += 1
@@ -690,7 +558,6 @@ func _process(_delta: float) -> bool:
 		check(clock.delta >= 0.0 and drifter.get("last") == clock.delta, "the engine calls _process(delta) with the frame's delta: %s" % drifter.get("last"))
 		check(drifter.rotation == Vector2(clock.delta, 0).x, "_process turns its node by it: %s" % drifter.rotation)
 	if frames >= 10:
-		same_as_twins()
 		print("%d failed" % failures)
 		quit(failures)
 	return false

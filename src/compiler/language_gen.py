@@ -24,7 +24,7 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
-sys.path.insert(0, str(REPO / "src/compiler/body"))
+sys.path.insert(0, str(REPO / "src/library"))
 import fresh
 import gen_library
 
@@ -764,7 +764,7 @@ import SyntaxKinds
 Written by {SCRIPT}, whose head says what is here. Do not edit.
 -/
 
-{fresh.lean_check(REPO, SCRIPT, [METHODS, LIBRARY, "src/compiler/body/gen_library.py"], path)}
+{fresh.lean_check(REPO, SCRIPT, [METHODS, LIBRARY, "src/library/gen_library.py"], path)}
 set_option linter.unusedVariables false
 
 namespace Check.Builtin.Table

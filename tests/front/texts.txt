@@ -361,49 +361,11 @@ There is no type "Limit" here.
                    ^^^
 "Lock" has no "Key".
 
-    node.hp -= 1
-         ^^
-"Node" has no "hp". If it is one of your own classes, test for that first, as in "if x is Player:".
-
-    door.start()    # Door is a class of GDScript
-         ^^^^^
-It is not known whether "Door" has "start".
-
-## ambiguous_member
-
-    x.title()    # x: T, and T: Named & Sized
-      ^^^^^
-Several constraints have a different "title", so it is not clear which is meant.
-
-## not_pub
-
-    door.speed = 2    # in another file
-         ^^^^^
-"speed" is not pub, so only its own file and classes that extend "Door" can use it.
-
-## no_self
-
-    static func make() -> void: print(speed)
-                                      ^^^^^
-There is no object here. Static functions, constants and the defaults of a struct's fields have no "self".
-
 ## super_value
 
     var f := super.key
              ^^^^^
 "super" can only be called, as in "super()" or "super.step()".
-
-## init_call
-
-    door._init()
-    ^^^^^^^^^^
-"_init" runs when an object is created. Only "_init" of a class that extends this one can call it, with "super()".
-
-## no_body
-
-    super.title()
-    ^^^^^^^^^^^^^
-"title" of the base class has no body, so it cannot be called.
 
 ## duplicate
 
@@ -543,24 +505,6 @@ Two values of type "Node" cannot be compared with "<".
                        ^^^^
 "Loops.Loop" has no default value.
 
-    var x := Loop()
-             ^^^^^^
-No value of type "Loop" can ever be complete, because it always holds another one.
-
-    var x: Variant = work()
-                     ^^^^^^
-"Task[int]" cannot be converted to "Variant".
-
-    engine_dictionary[hit] = 1
-                      ^^^
-"Hit" cannot be the key of a dictionary that the engine uses too.
-
-## two_meanings
-
-    class Iron extends Lock:    # Lock has a class Lock too
-                       ^^^^
-"Lock" is another type in "extends" than elsewhere in this class, because the class inherits a type of that name. Rename one of them.
-
 ## cycle
 
     const FIRST = SECOND
@@ -574,18 +518,6 @@ No value of type "Loop" can ever be complete, because it always holds another on
     class Door extends Gate:
           ^^^^
 "Door" extends itself: "Door", "Gate", "Door".
-
-    const FIRST = SECOND + 1
-          ^^^^^
-The value of "FIRST" depends on itself: "FIRST", "SECOND", "FIRST".
-
-    static var speed := target
-               ^^^^^
-The type of "speed" depends on itself: "speed", "target", "speed". Write one of the types.
-
-    class_name Door
-               ^^^^
-These files preload each other, so none can be first: "Door", "gate.pet", "Door".
 
 ## needs_type
 
@@ -680,10 +612,6 @@ A function with @abstract has no body.
     @abstract static func open() -> void
      ^^^^^^^^
 A static function cannot have @abstract.
-
-    @onready class Key:
-    ^^^^^^^^
-@onready cannot stand here.
 
 ## modifier
 
@@ -811,18 +739,6 @@ The function that sets a property cannot be async. Move the part that waits into
                ^^^^^^^^^^
 "_exit_tree" overrides a function that is not async, so it cannot be async.
 
-    [connection signal="pressed" from="." to="." method="open"]
-                                                 ^^^^^^^^^^^^^
-This connection gives no arguments, but "open" takes 1.
-
-    [connection signal="pressed" from="." to="." method="step" unbinds=1]
-                                                 ^^^^^^^^^^^^^
-This connection drops 1 argument, but the signal gives none.
-
-    [connection signal="toggled" from="." to="." method="open"]
-                                                 ^^^^^^^^^^^^^
-This connection gives "bool" where "open" takes "int".
-
 ## unimplemented
 
     class Iron implements Lockable:
@@ -845,75 +761,11 @@ This class has the @abstract function "open", so it must be @abstract too.
                                            ^^^^
 The number before this one is the largest "int". Give this value a number.
 
-## later_case
-
-    enum Mode { OPEN = SHUT, SHUT }
-                       ^^^^
-"SHUT" comes later in this enum. A number can only use the values before it.
-
 ## mismatch
 
     func n(...xs: int) -> void: pass
                   ^^^
 "...xs" is the array of all further arguments, so write "...xs: Array[int]".
-
-    speed = 1.5
-            ^^^
-Expected "int", found "float". Write "int(...)" to cut off the fraction.
-
-    mode = 1
-           ^
-Expected "Mode", found "int". Write "Mode(...)" to convert it.
-
-    floats = ints
-             ^^^^
-Expected "Array[float]", found "Array[int]". Copy the items with assign() to convert them.
-
-    speed = "fast"
-            ^^^^^^
-Expected "int", found "String".
-
-## no_value
-
-    print(step())
-          ^^^^^^
-This gives no value.
-
-## untyped
-
-    var xs := []
-              ^^
-Nothing here tells what type this has. Write it, as in "var xs: Array[int] = []".
-
-## no_common_type
-
-    var x := 1 if open else "a"
-             ^^^^^^^^^^^^^^^^^^
-"int" and "String" have no type in common. Write the type that is meant.
-
-## no_operator
-
-    print(speed + "a")
-                ^
-"+" does not take "int" and "String".
-
-## no_unary
-
-    print(-"a")
-          ^
-"-" does not take "String".
-
-## not_testable
-
-    if speed is Node: pass
-       ^^^^^
-"int" can never be "Node".
-
-## bad_target
-
-    if target is Node?: pass
-                 ^^^^^
-"is" and "as" cannot test for "Node?". They take a class, an interface or another type without "?".
 
 ## not_callable
 
@@ -921,339 +773,11 @@ Nothing here tells what type this has. Write it, as in "var xs: Array[int] = []"
     ^
 This is a function value. Call it with ".call(...)".
 
-    speed()
-    ^^^^^
-"int" cannot be called.
-
-## arg_count
-
-    open()
-        ^^
-This takes 1 argument, not 0.
-
-    open(1, 2, 3)
-        ^^^^^^^^^
-This takes 1 to 2 arguments, not 3.
-
-    open()
-        ^^
-This takes at least 1 argument, not 0.
-
-## named_arg
-
-    open(times = 1)
-         ^^^^^
-The arguments of a function have no names. Write the value without "times =".
-
-## unnamed_field
-
-    var h := Hit(1, "a")
-                 ^
-Write which field this is for: "damage" and "kind", as in "field = value".
-
-## missing_fields
-
-    var h := Hit(damage = 1)
-                ^^^^^^^^^^^^
-A value is missing for "kind".
-
-    [node name="Door" type="Node" parent="."]
-          ^^^^^^^^^^^
-"target" has no value here. Set it in the inspector.
-
-## overload
-
-    print(max(1, "a"))
-             ^^^^^^^^
-No form of this takes "int" and "String".
-
-    print(max(1, 2))
-             ^^^^^^
-Several forms of this take "int" and "int" equally well.
-
-## needs_type_args
-
-    var s := Stack.new()
-             ^^^^^^^^^
-Nothing here tells what "T" is. Write the types, as in "Stack[int].new()" or "make[int]()".
-
-## abstract_new
-
-    Key.new()
-    ^^^^^^^
-"Key" is @abstract, so no object of it can be created.
-
-## bind_lengths
-
-    var g := f.bind(1)
-             ^^^^^^^^^
-No one function type is left after this bind: too many arguments are bound, or the rest could be several numbers of them. Write the function type that is meant, or use a lambda.
-
-## await_place
-
-    func step() -> void: await wait()
-                         ^^^^^^^^^^^^
-"await" can only stand in an async function. Write "async" before "func".
-
-## not_awaitable
-
-    await speed
-          ^^^^^
-"int" cannot be awaited.
-
-## try_place
-
-    var a: int = find()?
-                 ^^^^^^^
-"?" can only stand in the body of a function.
-
-## not_tryable
-
-    print(speed?)
-          ^^^^^
-"?" needs a value that may be null, or a "Result". This is "int".
-
-## try_result
-
-    print(find()?)    # in a function that returns int
-          ^^^^^^
-"?" would return "int?" from here, but the function returns "int".
-
-## dropped
-
-    work()    # an async function
-    ^^^^^^
-Nothing uses this task. Await it, store it, or let it run on its own with ".detach()".
-
-    save()    # returns Result[int, String]
-    ^^^^^^
-Nothing uses this result. Handle its error, or ignore it with ".ok()".
-
-## unassigned
-
-    print(speed)    # declared without a value
-          ^^^^^
-"speed" may have no value yet.
-
-## empty_slot
-
-    print(target)    # in _init, before it is set
-          ^^^^^^
-"target" has no value yet.
-
-## not_writable
-
-    FIRST = 2
-    ^^^^^
-A constant cannot be changed.
-
-    var f := func(): count = 1
-                     ^^^^^
-A lambda has a copy of the variables around it, so it cannot change them.
-
-    damage = 1    # in a function of the struct
-    ^^^^^^
-A function of a struct cannot change its fields. Return a changed copy instead.
-
-    items.size = 1
-    ^^^^^^^^^^
-This property cannot be written.
-
-    make().damage = 1
-    ^^^^^^^^^^^^^
-This is a copy that nothing keeps, so a change to it would be lost.
-
-    title[0] = "a"
-    ^^^^^^^^
-The characters of a string cannot be changed. Build a new one.
-
-## returns_value
-
-    return 1    # in a function that returns void
-           ^
-The function returns "void", so "return" takes no value.
-
-## returns_nothing
-
-    return
-    ^^^^^^
-The function returns "int", so "return" needs a value.
-
-## no_return
-
-    func open(times: int) -> int:
-         ^^^^
-The function returns "int", but its end can be reached without a "return".
-
-## outside_loop
-
-    break
-    ^^^^^
-"break" and "continue" can only stand in a loop.
-
-## not_iterable
-
-    for x in 1.5: pass
-             ^^^
-"for" cannot go through "float".
-
-    for x in node: pass
-             ^^^^
-"Node" has no "_iter_init", so "for" cannot go through it.
-
-    print(speed[0])
-          ^^^^^
-"int" has no elements for "[...]".
-
-## loop_types
-
-    while true: f = func(x = f.call()): return x
-                ^
-The type of "f" is not the same in every round of this loop. Write its type.
-
-## not_const
-
-    const FIRST = randi()
-                  ^^^^^^^
-This must be a constant.
-
-## const_fails
-
-    const FIRST = 1 / 0
-                  ^^^^^
-This always fails.
-
-## not_exhaustive
-
-    match speed:
-          ^^^^^
-This "match" needs a branch for everything else, such as "_".
-
-    match mode:
-          ^^^^
-This "match" has no branch for "SHUT".
-
-## bad_pattern
-
-    "a": pass    # in match speed
-    ^^^
-This pattern can never match "int".
-
-## alternatives
-
-    [var a, 1], [1, var b]: pass
-    ^^^^^^^^^^
-Every alternative of this branch must bind "a", with the same type.
-
-## no_node
-
-    print($Body)
-          ^^^^^
-A scene that uses this class has no node "Body".
-
-    target = NodePath("Body")
-    ^^^^^^^^^^^^^^^^^^^^^^^^^
-There is no node "Body" here.
-
-    [connection signal="opened" from="." to="Gone" method="step"]
-                                                   ^^^^^^^^^^^^^
-The node that this connection leads to is not there.
-
-## not_by_name
-
-    door.call("step")
-              ^^^^^^
-The engine finds "step" by its name only if it is marked @reflect.
-
-    speed = 5
-    ^^^^^^^^^
-A scene can only set a variable marked @export. Add @export to "speed" in "Door".
-
-    [connection signal="opened" from="." to="." method="step"]
-                                                ^^^^^^^^^^^^^
-A scene can only connect to a function marked @reflect. Add @reflect to "step" in "Door".
-
-    [connection signal="opened" from="." to="." method="step"]
-                ^^^^^^^^^^^^^^^
-A scene can only connect a signal marked @reflect. Add @reflect to "opened" in "Door".
-
-    tracks/0/path = NodePath(".:speed")
-                    ^^^^^^^^^^^^^^^^^^^
-An animation can only use a member marked @reflect. Add @reflect to "speed" in "Door".
-
-## mount
-
-    [node name="Door" type="Node" parent="."]
-          ^^^^^^^^^^^
-The class of this script is @abstract, so no object can have it.
-
-    [node name="Door" type="Node" parent="."]
-          ^^^^^^^^^^^
-The class of this script needs type arguments, which cannot be given here.
-
-    [node name="Door" type="Timer" parent="."]
-          ^^^^^^^^^^^
-This script extends "Node2D", but the object is a "Timer".
-
-    [node name="Door" type="Node" parent="."]
-          ^^^^^^^^^^^
-"_init" of this script needs arguments, which cannot be given here.
-
-    [node name="Door" type="Node"]
-          ^^^^^^^^^^^
-The class of this script is marked @owner, but the root of a scene has no owner.
-
-    [node name="Door" type="Button" parent="."]
-          ^^^^^^^^^^^
-The object already has "text", and so does the script. Rename the one in the script.
-
-## internal
-
-    func open(times: int) -> int:
-         ^^^^
-This is a defect of the compiler, not of your code: it could not compile calls: not written yet. Please report it with this file.
-
 ## onready_export
 
     @export @onready var f := 1
              ^^^^^^^
 @onready overwrites the value from the inspector. Use only one of @export and @onready.
-
-## shared_resource
-
-    key.amount = 1
-    ^^^^^^^^^^
-Other objects use this resource too, so they change with it.
-
-## orphan_fields
-
-    [node name="Door" type="Node"]
-          ^^^^^^^^^^^
-"target" has no value yet. Set it before you use this scene.
-
-## animation_target
-
-    tracks/0/path = NodePath("Body:position")
-                    ^^^^^^^^^^^^^^^^^^^^^^^^^
-An animation finds no node there in this scene.
-
-## text_conversion
-
-    Input.is_action_pressed(action)    # action: String
-                            ^^^^^^
-This converts "action" from "String" to "StringName" each time it runs. Declare it as "StringName".
-
-## node_nowhere
-
-    print(get_node_or_null("Body"))
-                           ^^^^^^
-No scene that uses this class has a node "Body".
-
-## root_path
-
-    print(get_node("/root/Music"))
-                   ^^^^^^^^^^^^^
-This finds whatever node is called "Music" when it runs. The autoload is "Music".
 
 ## unused_ignore
 

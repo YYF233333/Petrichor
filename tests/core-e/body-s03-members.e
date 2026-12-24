@@ -15,7 +15,7 @@ request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.Members.var.hits(Ctx, script.Members) -> (int) delta 1 { ok fault stop }
 contract script.Members.var.alive(Ctx, script.Members) -> (bool) delta 1 { ok fault stop }
-contract script.Members.class.new(Ctx, script.Members) -> () ctx sync final { ok fault }
+contract script.Members.class.attach(Ctx, script.Members) -> () ctx sync final { ok fault }
 contract script.Members.hit(Ctx, script.Members, int) -> (bool) delta 1 { ok fault stop }
 contract script.Members.pass_on(Ctx, script.Members, int) -> (bool) delta 1 { ok fault stop }
 
@@ -27,7 +27,7 @@ script.Members.var.alive(ctx: Ctx, self: script.Members) -> (bool) {
     true
 }
 
-script.Members.class.new(ctx: Ctx, self: script.Members) -> () {
+script.Members.class.attach(ctx: Ctx, self: script.Members) -> () {
     seq(
         scope s_0 {
             op[swapIn member.script.Members.hits](self, op[direct script.Members.var.hits](ctx, self) @hits#init_0) @hits#init_0

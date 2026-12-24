@@ -25,18 +25,13 @@ namespace {
 
 using Results = std::map<std::string, std::string>;
 
-// The reports and the program of each script, by its path, and the reports of everything
-// else that was checked.
+// The reports of each script, scene, resource and the project settings, by path.
 Results results_of(const project::Checks &p_checks, const base::ProjectTables &p_tables) {
 	Results results;
 	for (const project::Checked &file : p_checks.files) {
-		std::string text(file.artifact.begin(), file.artifact.end());
+		std::string text;
 		for (const base::Diagnostic &report : file.reports) {
-			// What no part of the checker does yet says so in the item that needs it, and some
-			// items are asked for by scenes and autoloads alone.
-			if (report.code != "internal" || report.message.find(": not written yet") == std::string::npos) {
-				text += '\n' + shown(report, p_tables);
-			}
+			text += shown(report, p_tables) + '\n';
 		}
 		CHECK(results.emplace(p_tables.paths.text(file.file), text).second);
 	}

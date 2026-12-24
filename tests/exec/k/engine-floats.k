@@ -23,7 +23,7 @@ request engine.call.Timer.get_wait_time(Timer) borrow [0] yields pre @rt.object_
 request engine.call.Timer.set_one_shot(Timer, bool) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }
 request engine.call.Timer.is_one_shot(Timer) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(bool) }
 call direct pre depthOk(@rt.depth()) else CallDepth
-contract script.Drift.class.new(Ctx, script.Drift) -> () ctx sync final { ok fault }
+contract script.Drift.class.attach(Ctx, script.Drift) -> () ctx sync final { ok fault }
 contract script.Drift._process(Ctx, script.Drift, float) -> () delta 1 { ok fault stop }
 contract script.Drift.extends._process(Ctx, script.Drift, float) -> () ctx sync final { ok fault }
 contract script.Drift.turn(Ctx, script.Drift, float) -> (float) delta 1 { ok fault stop }
@@ -38,10 +38,10 @@ contract script.Drift.place(Ctx, script.Drift, Vector2) -> (Vector2) delta 1 { o
 contract script.Drift.extends.place(Ctx, script.Drift, Vector2) -> (Vector2) ctx sync final { ok fault }
 contract script.Drift.same(Ctx, script.Drift, float) -> (float) delta 1 { ok fault stop }
 contract script.Drift.extends.same(Ctx, script.Drift, float) -> (float) ctx sync final { ok fault }
-block script.Drift.class.new bad1 uses [ctx_0, self_1]
-block script.Drift.class.new ok3 uses [ctx_0, self_1] facts [@rt.binding_live.script.Drift(self_1)]
-block script.Drift.class.new bad4 uses [ctx_0, self_1]
-block script.Drift.class.new ok6 uses [ctx_0, self_1] facts [@rt.binding_live.script.Drift(self_1)]
+block script.Drift.class.attach bad1 uses [ctx_0, self_1]
+block script.Drift.class.attach ok3 uses [ctx_0, self_1] facts [@rt.binding_live.script.Drift(self_1)]
+block script.Drift.class.attach bad4 uses [ctx_0, self_1]
+block script.Drift.class.attach ok6 uses [ctx_0, self_1] facts [@rt.binding_live.script.Drift(self_1)]
 block script.Drift._process ok1 uses [ctx_0, self_1, delta_2]
 block script.Drift._process bad2 uses [ctx_0, self_1, delta_2, t_4]
 block script.Drift._process ok4 uses [ctx_0, self_1, delta_2, t_4] facts [@rt.object_alive(t_4)]
@@ -99,7 +99,7 @@ block script.Drift.extends.place ok1 uses [ctx_0, self_1, to_2]
 block script.Drift.extends.place bad3 uses [ctx_0, self_1, to_2]
 block script.Drift.extends.place ok5 uses [ctx_0, self_1, to_2] facts [depthOk(@rt.depth())]
 
-script.Drift.class.new(Ctx, script.Drift) -> () {
+script.Drift.class.attach(Ctx, script.Drift) -> () {
 start0(ctx_0: Ctx, self_1: script.Drift):
     ok_9: bool = check @rt.binding_live.script.Drift(self_1)
     case ok_9 {

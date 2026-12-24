@@ -110,11 +110,6 @@ class Lean:
         return frozenset([path]).union(*(self.behind(p) for p in (n.replace(".", "/") + ".lean" for n in named) if p in self.paths))
 
     @functools.lru_cache(None)
-    def all_behind(self, path):
-        """The fingerprint of all that is in a file and in those behind it."""
-        return sha("\n".join(sorted(c.words for p in self.behind(path) for c in self.commands(p))))
-
-    @functools.lru_cache(None)
     def tries(self, path):
         """Whether a file is there for its checks, and has no rule."""
         return path.split("/")[0] in ("SpecAudit", "Basis") or any(c.word == "#guard" for c in self.commands(path))
@@ -128,7 +123,7 @@ class Lean:
     @functools.cached_property
     def uses(self):
         """What each declaration names, as Lean has it. The tree has to be built."""
-        # Two programs cannot be imported together, as both declare `main`. Neither has a rule or a check.
+        # Command-line programs declare `main` and contain no rules or checks.
         modules = [module(p) for p in self.asked("own") if not p.endswith("Main.lean")]
         said = subprocess.run(["lake", "env", "lean", "--run", HERE / "uses.lean", *modules], cwd=self.root, capture_output=True, encoding="utf-8")
         if said.returncode:

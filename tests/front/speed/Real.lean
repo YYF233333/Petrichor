@@ -1,7 +1,6 @@
 import Front.InputDecode
 import Front.Transcript
 import Front.Text
-import Front.Check.Sample
 import Front.Check.Project
 
 /-!

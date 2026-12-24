@@ -23,7 +23,7 @@ request task.wait_signal.SceneTree.process_frame(Object) borrow [0] yields pre @
 request engine.call.Node.get_tree(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(SceneTree) null(Fault) fault }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.Counter.var.count(Ctx, script.Counter) -> (int) delta 1 { ok fault stop }
-contract script.Counter.class.new(Ctx, script.Counter) -> () ctx sync final { ok fault }
+contract script.Counter.class.attach(Ctx, script.Counter) -> () ctx sync final { ok fault }
 contract script.Counter.step(Ctx, script.Counter, int) -> (int) delta 1 { ok fault stop }
 contract script.Counter.tick(Ctx, script.Counter) -> () ctx run final { ok fault stop }
 contract script.Counter._ready(Ctx, script.Counter) -> () delta 1 { ok fault stop }
@@ -33,7 +33,7 @@ script.Counter.var.count(ctx: Ctx, self: script.Counter) -> (int) {
     0
 }
 
-script.Counter.class.new(ctx: Ctx, self: script.Counter) -> () {
+script.Counter.class.attach(ctx: Ctx, self: script.Counter) -> () {
     scope s_0 {
         seq(
             op[swapIn member.script.Counter.count](self, op[direct script.Counter.var.count](ctx, self) @count#init_0) @count#init_0,

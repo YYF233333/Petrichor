@@ -4,7 +4,7 @@ type script.Controls = class extends Node bound
 type Task[R] = class
 storage rt.task_plan(Task): Reason ro shared
 request rt.fail.IntDivByZero(Site) fails IntDivByZero { failed(Fault) fault }
-contract script.Controls.class.new(Ctx, script.Controls) -> () ctx sync final { ok fault }
+contract script.Controls.class.attach(Ctx, script.Controls) -> () ctx sync final { ok fault }
 contract script.Controls.classify(Ctx, script.Controls, int) -> (int) delta 1 { ok fault stop }
 contract script.Controls.count_down(Ctx, script.Controls, int) -> (int) delta 1 { ok fault stop }
 contract script.Controls.grid(Ctx, script.Controls, int, int) -> (int) delta 1 { ok fault stop }
@@ -46,7 +46,7 @@ block script.Controls.grid halt11 uses [ctx_0] facts [isRun(ctx_0)]
 block script.Controls.grid go12 uses [ctx_0, self_1, rows_0_2, columns_0_3, r_16]
 block script.Controls.grid chk13 uses [ctx_0, self_1, rows_0_2, columns_0_3, r_16] facts [isRun(ctx_0)]
 
-script.Controls.class.new(Ctx, script.Controls) -> () {
+script.Controls.class.attach(Ctx, script.Controls) -> () {
 start0(ctx_0: Ctx, self_1: script.Controls):
     end ok()
 }

@@ -1,6 +1,5 @@
 #include "adapter/pet_script.h"
 
-#include "adapter/admit.h"
 #include "adapter/build.h"
 #include "adapter/exec_test.h"
 #include "adapter/pet_language.h"
@@ -330,7 +329,7 @@ bool PetScript::read(const ScriptClass &p_class, std::string &r_error) {
 		return false;
 	}
 	const k::Program &p = image->program();
-	// The host enters C.extends.m and C.class.new with sync(i), the owner and
+	// The host enters C.extends.m and C.class.attach with sync(i), the owner and
 	// the arguments (Runtime::call).
 	const auto enterable = [&](uint32_t p_entry) {
 		const exec::EntryInfo &info = image->entry(p_entry);
@@ -377,11 +376,8 @@ bool PetScript::read(const ScriptClass &p_class, std::string &r_error) {
 			methods.insert(StringName(godot_string(name.substr(bridge.size()))), i);
 		}
 	}
-	create = image->find_entry(cls->name + ".class.attach");
-	if (const int32_t made = image->find_entry(cls->name + ".class.new"); create < 0 && made >= 0 && image->entry(uint32_t(made)).contract->outputs.empty()) {
-		create = made;
-	}
-	if (create >= 0 && !enterable(uint32_t(create))) {
+	attach = image->find_entry(cls->name + ".class.attach");
+	if (attach >= 0 && !enterable(uint32_t(attach))) {
 		return false;
 	}
 	for (const Member &m : cls->members) {
@@ -549,9 +545,9 @@ void *PetScript::_instance_create(Object *p_for_object) const {
 	}
 	void *bound = gdextension_interface::script_instance_create3(&INSTANCE_INFO, instance);
 	gdextension_interface::object_set_script_instance(p_for_object->_owner, bound);
-	if (create >= 0 && !std::exchange(making, false)) {
+	if (attach >= 0 && !std::exchange(making, false)) {
 		GDExtensionCallError error;
-		Runtime::get().call(*image, uint32_t(create), *instance, nullptr, 0, error);
+		Runtime::get().call(*image, uint32_t(attach), *instance, nullptr, 0, error);
 	}
 	return bound;
 }
@@ -600,25 +596,20 @@ String PetLoader::_get_resource_type(const String &p_path) const {
 	return extension == "pet" || extension == "petk" ? String(PetScript::get_class_static()) : String();
 }
 
-bool PetScript::take_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin, const std::vector<uint8_t> &p_lines) {
-	exec::LoadError error;
-	image = exec::load(p_data, p_size, Runtime::get(), true, error, p_lines);
-	std::string why = error.detail;
-	const ProgramClasses *classes = image ? ProgramClasses::of(*image, why) : nullptr;
-	if (!classes || !read(classes->file(), why)) {
-		image = nullptr;
-		UtilityFunctions::push_error(vformat("%s does not load: %s", p_origin, godot_string(why)));
-		return false;
-	}
-	std::lock_guard<std::mutex> lock(scripts_mutex);
-	scripts[{ image.get(), cls->name }] = this;
-	return true;
-}
-
 Ref<PetScript> PetScript::of_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin, const std::vector<uint8_t> &p_lines) {
 	Ref<PetScript> script;
 	script.instantiate();
-	return script->take_artifact(p_data, p_size, p_origin, p_lines) ? script : Ref<PetScript>();
+	exec::LoadError error;
+	script->image = exec::load(p_data, p_size, Runtime::get(), true, error, p_lines);
+	std::string why = error.detail;
+	const ProgramClasses *classes = script->image ? ProgramClasses::of(*script->image, why) : nullptr;
+	if (!classes || !script->read(classes->file(), why)) {
+		UtilityFunctions::push_error(vformat("%s does not load: %s", p_origin, godot_string(why)));
+		return Ref<PetScript>();
+	}
+	std::lock_guard<std::mutex> lock(scripts_mutex);
+	scripts[{ script->image.get(), script->cls->name }] = script.ptr();
+	return script;
 }
 
 #ifdef TOOLS_ENABLED
@@ -688,19 +679,7 @@ bool PetScript::_is_abstract() const {
 }
 #endif
 
-Ref<PetScript> PetScript::of_core_e(const PackedByteArray &p_text, const String &p_origin) {
-	std::vector<uint8_t> artifact;
-	std::string why;
-	if (!admit_core_e(p_text.ptr(), size_t(p_text.size()), artifact, why)) {
-		UtilityFunctions::push_error(vformat("%s does not load: %s", p_origin, godot_string(why)));
-		return Ref<PetScript>();
-	}
-	return of_artifact(artifact.data(), artifact.size(), p_origin);
-}
-
-// A .petk is an artifact. A .pet is the artifact that the editor makes of it
-// in its own process as it loads it, or that a game finds where the editor
-// wrote it (build.h).
+// The editor opens the source of a .pet. A game loads its artifact (build.h).
 Variant PetLoader::_load(const String &p_path, const String &p_original_path, bool p_use_sub_threads, int32_t p_cache_mode) const {
 	String path = p_path;
 	if (p_path.get_extension().to_lower() == "pet") {
@@ -710,16 +689,8 @@ Variant PetLoader::_load(const String &p_path, const String &p_original_path, bo
 			if (FileAccess::get_open_error() != OK) {
 				return FileAccess::get_open_error();
 			}
-			// It loads with errors too, since whoever opens it wants to repair them. The
-			// script editor shows them, and before the project runs PetBuild does.
 			Ref<PetScript> script;
 			script.instantiate();
-			// Lean's checker needs no program here: in the editor a script does not run.
-			for (const Built &built : lean_builds() ? std::vector<Built>() : build_scripts(p_path)) {
-				if (built.errors.empty()) {
-					script->take_artifact(built.artifact.data(), built.artifact.size(), p_original_path);
-				}
-			}
 			script->set_source(source, p_original_path);
 			return script;
 		}

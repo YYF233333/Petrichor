@@ -14,7 +14,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "src/compiler/body"), str(ROOT / "src/library")]
+sys.path.insert(0, str(ROOT / "src/library"))
 from gen_library import Row, split
 from gen_rows import LIBRARY, lists, marked, replies
 

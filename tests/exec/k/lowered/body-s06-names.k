@@ -11,7 +11,7 @@ request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.in.res_3a_2f_2ftest_2epet.var.new(Ctx, script.in.res_3a_2f_2ftest_2epet) -> (int) delta 1 { ok fault stop }
-contract script.in.res_3a_2f_2ftest_2epet.class.new(Ctx, script.in.res_3a_2f_2ftest_2epet) -> () ctx sync final { ok fault }
+contract script.in.res_3a_2f_2ftest_2epet.class.attach(Ctx, script.in.res_3a_2f_2ftest_2epet) -> () ctx sync final { ok fault }
 contract script.in.res_3a_2f_2ftest_2epet.create(Ctx, script.in.res_3a_2f_2ftest_2epet) -> (int) delta 1 { ok fault stop }
 contract script.in.res_3a_2f_2ftest_2epet._ready(Ctx, script.in.res_3a_2f_2ftest_2epet) -> () delta 1 { ok fault stop }
 contract script.in.res_3a_2f_2ftest_2epet.words(Ctx, script.in.res_3a_2f_2ftest_2epet, int, int, int, int, int, int, int, int, int, int) -> (int) delta 1 { ok fault stop }
@@ -19,11 +19,11 @@ contract script.in.res_3a_2f_2ftest_2epet.extends._ready(Ctx, script.in.res_3a_2
 block script.in.res_3a_2f_2ftest_2epet.var.new halt1 uses [ctx_0] facts [isRun(ctx_0)]
 block script.in.res_3a_2f_2ftest_2epet.var.new go2 uses [ctx_0, self_1]
 block script.in.res_3a_2f_2ftest_2epet.var.new chk3 uses [ctx_0, self_1] facts [isRun(ctx_0)]
-block script.in.res_3a_2f_2ftest_2epet.class.new ok1 uses [ctx_0, self_1]
-block script.in.res_3a_2f_2ftest_2epet.class.new bad2 uses [ctx_0, self_1, z_3]
-block script.in.res_3a_2f_2ftest_2epet.class.new ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.in.res_3a_2f_2ftest_2epet(self_1)]
-block script.in.res_3a_2f_2ftest_2epet.class.new bad6 uses [ctx_0, self_1]
-block script.in.res_3a_2f_2ftest_2epet.class.new ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
+block script.in.res_3a_2f_2ftest_2epet.class.attach ok1 uses [ctx_0, self_1]
+block script.in.res_3a_2f_2ftest_2epet.class.attach bad2 uses [ctx_0, self_1, z_3]
+block script.in.res_3a_2f_2ftest_2epet.class.attach ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.in.res_3a_2f_2ftest_2epet(self_1)]
+block script.in.res_3a_2f_2ftest_2epet.class.attach bad6 uses [ctx_0, self_1]
+block script.in.res_3a_2f_2ftest_2epet.class.attach ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
 block script.in.res_3a_2f_2ftest_2epet.create got1 uses [ctx_0, self_1]
 block script.in.res_3a_2f_2ftest_2epet.create halt2 uses [ctx_0] facts [isRun(ctx_0)]
 block script.in.res_3a_2f_2ftest_2epet.create go3 uses [ctx_0, self_1, z_3, t_4]
@@ -73,7 +73,7 @@ chk3(z_3: &Task):
     }
 }
 
-script.in.res_3a_2f_2ftest_2epet.class.new(Ctx, script.in.res_3a_2f_2ftest_2epet) -> () {
+script.in.res_3a_2f_2ftest_2epet.class.attach(Ctx, script.in.res_3a_2f_2ftest_2epet) -> () {
 start0(ctx_0: Ctx, self_1: script.in.res_3a_2f_2ftest_2epet):
     ok_12: bool = check depthOk(@rt.depth())
     case ok_12 {

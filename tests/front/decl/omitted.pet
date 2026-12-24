@@ -47,7 +47,7 @@ interface Other:
 class Torn implements Named, Other:
 	pub func title(long): #! needs_type
 class TornButWritten implements Named, Other:
-	pub func title(long: Variant): #! override
+	pub func title(long: Variant):
 interface Restates extends Named:
 	func title(long)
 class ByRestated implements Restates:
@@ -58,7 +58,7 @@ class Engine extends Node:
 	func _set(name, value):
 class BelowEngine extends Engine:
 	func _process(delta: int): #! override
-	func _get(property: StringName) -> int: #! override
+	func _get(property: StringName) -> int:
 	func _set(name: StringName, value: Variant) -> bool:
 class Box[T]:
 	func put(x: T) -> T:

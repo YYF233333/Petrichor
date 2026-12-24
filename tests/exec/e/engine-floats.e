@@ -23,7 +23,7 @@ request engine.call.Timer.get_wait_time(Timer) borrow [0] yields pre @rt.object_
 request engine.call.Timer.set_one_shot(Timer, bool) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }
 request engine.call.Timer.is_one_shot(Timer) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(bool) }
 call direct pre depthOk(@rt.depth()) else CallDepth
-contract script.Drift.class.new(Ctx, script.Drift) -> () ctx sync final { ok fault }
+contract script.Drift.class.attach(Ctx, script.Drift) -> () ctx sync final { ok fault }
 contract script.Drift._process(Ctx, script.Drift, float) -> () delta 1 { ok fault stop }
 contract script.Drift.extends._process(Ctx, script.Drift, float) -> () ctx sync final { ok fault }
 contract script.Drift.turn(Ctx, script.Drift, float) -> (float) delta 1 { ok fault stop }
@@ -39,7 +39,7 @@ contract script.Drift.extends.place(Ctx, script.Drift, Vector2) -> (Vector2) ctx
 contract script.Drift.same(Ctx, script.Drift, float) -> (float) delta 1 { ok fault stop }
 contract script.Drift.extends.same(Ctx, script.Drift, float) -> (float) ctx sync final { ok fault }
 
-script.Drift.class.new(ctx: Ctx, self: script.Drift) -> () {
+script.Drift.class.attach(ctx: Ctx, self: script.Drift) -> () {
     scope s_0 {
         seq(
             op[swapIn member.script.Drift.speed](self, 0x3ff8000000000000) @class#decl_1,

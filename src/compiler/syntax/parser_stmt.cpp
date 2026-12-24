@@ -86,7 +86,7 @@ void Parser::run_file() {
 }
 
 std::vector<base::Diagnostic> Parser::take_diagnostics() {
-	return sink_.take();
+	return std::move(diagnostics_);
 }
 
 // The text of an error at the cursor. What stands there is shown as the source has it, in
@@ -317,7 +317,7 @@ void Parser::error(base::Span p_span, std::string p_message, const char *p_code,
 	if (p_related != NO_TOKEN) {
 		related.push_back({ { file_, tokens().source().fingerprint(), tokens().span(p_related) }, p_code == code::DANGLING_ELSE ? "One of them." : "The first one." });
 	}
-	(void)sink_.error({ file_, tokens().source().fingerprint(), p_span }, std::move(p_message), std::move(related), p_code);
+	diagnostics_.push_back({ base::Severity::Error, { file_, tokens().source().fingerprint(), p_span }, std::move(p_message), {}, p_code, std::move(related) });
 }
 
 void Parser::report(TokenIndex p_token, std::string p_message, const char *p_code, TokenIndex p_related) {

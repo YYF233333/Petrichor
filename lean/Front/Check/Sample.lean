@@ -3,9 +3,7 @@ import Front.Check.Fit
 import Language.Words
 
 /-
-For examples: names for the types of a test, and the code of one operation as an entry of
-its own, held to `Check.Fit`. So an example that says what comes out of an operation says
-too that its code keeps the rules of Core-E.
+`LibraryCheck` builds one entry for each operation and checks it with `Check.Fit`.
 -/
 
 namespace Check.Sample
@@ -58,30 +56,27 @@ def names : Names where
 #guard ((names.ids [.builtin .string, .builtin .int, .builtin .bool]).run {}).1 == [2, Emit.intId, Emit.boolId]
 
 /-- Parameters of the types, with their names. -/
-def inputs (N : Names) : (ts : List Ty) → W (List (CoreE.EVar × TyId) × Vals ts)
+def inputs : (ts : List Ty) → W (List (CoreE.EVar × TyId) × Vals ts)
   | [] => pure ([], .nil)
   | t :: ts => do
-    let i ← N.id t
+    let i ← names.id t
     let x ← modifyGet (·.fresh "x" i)
-    let (ps, vs) ← inputs N ts
+    let (ps, vs) ← inputs ts
     return ((x, i) :: ps, .cons (.ofVar t x i) vs)
 
-/-- The entry that gives back what `m` makes of its parameters, and why it does not keep the
-rules, if it does not. `decls` are the structs and enums of the project, which Σ has with their
-parts. -/
-def written {ps : List Ty} {t : Ty} (m : Vals ps → W (Val t)) (N : Names := names) (decls : W (List TypeDecl) := pure []) :
+/-- The entry that gives back what `m` makes of its parameters, and any failure of `Check.Fit`. -/
+def written {ps : List Ty} {t : Ty} (m : Vals ps → W (Val t)) :
     CoreE.EProgram × Option String :=
   let act : W (List (CoreE.EVar × TyId) × TyId × Code) := do
     let c ← modifyGet fun w => let (c, tables) := w.tables.named "Ctx"; (c, { w with tables })
     let ctx ← modifyGet (·.fresh "ctx" c)
     modify ({ · with ctx })
-    let (xs, vs) ← inputs N ps
-    let j ← N.id t
+    let (xs, vs) ← inputs ps
+    let j ← names.id t
     let outer ← modifyGet (·.start)
     let b ← (← m vs).give outer .none
     return ((ctx, c) :: xs, j, b.code)
   let ((xs, j, code), w) := act {}
-  let (decls, w) := decls w
   let outputs := if t = .void then [] else [j]
   let d : DraftEntry := { name := "f", params := xs, outputs, body := w.finish (if t = .void then .seq code (.ret []) else .ret [code])
                           vars := w.vars.mapIdx fun i n => s!"{n}_{i}", labels := w.labels }
@@ -91,7 +86,7 @@ def written {ps : List Ty} {t : Ty} (m : Vals ps → W (Val t)) (N : Names := na
   let (_, T) := T.raiser "SlotEmpty"
   let k : Contract := { name := "f", typeParams := #[], inputs := (xs.map (·.2)).toArray, outputs := outputs.toArray, delta := some false
                         version := none, exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩] }
-  let sigma : Program := { types := T.types, typeDecls := #[.data "Result" #["T", "E"] sum] ++ decls.toArray, storages := T.storages.rows
+  let sigma : Program := { types := T.types, typeDecls := #[.data "Result" #["T", "E"] sum], storages := T.storages.rows
                            prims := T.prims.rows, requests := T.requests.rows, contracts := T.contracts.rows.push k
                            insts := T.insts.rows, entries := #[] }
   match d.entry? with
@@ -104,8 +99,5 @@ def written {ps : List Ty} {t : Ty} (m : Vals ps → W (Val t)) (N : Names := na
       match Fit.program p fun _ i => (T.weight i).owns with
       | .ok _ => (p, none)
       | .error why => (p, some why)
-
-/-- Why the code of the form breaks a rule of Core-E, if it does. -/
-def unfit {ps : List Ty} {t : Ty} (f : Form ps t) : Option String := (written (f.run names .none)).2
 
 end Check.Sample

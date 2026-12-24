@@ -11,16 +11,16 @@ request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.计数器.var.次数(Ctx, script.计数器) -> (int) delta 1 { ok fault stop }
-contract script.计数器.class.new(Ctx, script.计数器) -> () ctx sync final { ok fault }
+contract script.计数器.class.attach(Ctx, script.计数器) -> () ctx sync final { ok fault }
 contract script.计数器.加一(Ctx, script.计数器, int) -> (int) delta 1 { ok fault stop }
 block script.计数器.var.次数 halt1 uses [ctx_0] facts [isRun(ctx_0)]
 block script.计数器.var.次数 go2 uses [ctx_0, self_1]
 block script.计数器.var.次数 chk3 uses [ctx_0, self_1] facts [isRun(ctx_0)]
-block script.计数器.class.new ok1 uses [ctx_0, self_1]
-block script.计数器.class.new bad2 uses [ctx_0, self_1, z_3]
-block script.计数器.class.new ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.计数器(self_1)]
-block script.计数器.class.new bad6 uses [ctx_0, self_1]
-block script.计数器.class.new ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
+block script.计数器.class.attach ok1 uses [ctx_0, self_1]
+block script.计数器.class.attach bad2 uses [ctx_0, self_1, z_3]
+block script.计数器.class.attach ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.计数器(self_1)]
+block script.计数器.class.attach bad6 uses [ctx_0, self_1]
+block script.计数器.class.attach ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
 block script.计数器.加一 got1 uses [ctx_0, self_1, 步长_0_2]
 block script.计数器.加一 got2 uses [ctx_0, self_1, 步长_0_2]
 block script.计数器.加一 halt3 uses [ctx_0] facts [isRun(ctx_0)]
@@ -53,7 +53,7 @@ chk3(z_3: &Task):
     }
 }
 
-script.计数器.class.new(Ctx, script.计数器) -> () {
+script.计数器.class.attach(Ctx, script.计数器) -> () {
 start0(ctx_0: Ctx, self_1: script.计数器):
     ok_12: bool = check depthOk(@rt.depth())
     case ok_12 {

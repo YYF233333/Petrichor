@@ -11,14 +11,14 @@ request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.计数器.var.次数(Ctx, script.计数器) -> (int) delta 1 { ok fault stop }
-contract script.计数器.class.new(Ctx, script.计数器) -> () ctx sync final { ok fault }
+contract script.计数器.class.attach(Ctx, script.计数器) -> () ctx sync final { ok fault }
 contract script.计数器.加一(Ctx, script.计数器, int) -> (int) delta 1 { ok fault stop }
 
 script.计数器.var.次数(ctx: Ctx, self: script.计数器) -> (int) {
     0
 }
 
-script.计数器.class.new(ctx: Ctx, self: script.计数器) -> () {
+script.计数器.class.attach(ctx: Ctx, self: script.计数器) -> () {
     scope s_0 {
         seq(
             op[swapIn member.script.计数器.次数](self, op[direct script.计数器.var.次数](ctx, self) @次数#init_0) @次数#init_0,

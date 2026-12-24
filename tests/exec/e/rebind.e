@@ -23,7 +23,7 @@ request engine.call.Object.notification(Object, int, bool) borrow [0] yields pre
 request engine.call.Node.is_inside_tree(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(bool) }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.Rebind.var.n(Ctx, script.Rebind) -> (int) delta 1 { ok fault stop }
-contract script.Rebind.class.new(Ctx, script.Rebind) -> () ctx sync final { ok fault }
+contract script.Rebind.class.attach(Ctx, script.Rebind) -> () ctx sync final { ok fault }
 contract script.Rebind.read_after(Ctx, script.Rebind, Object, script.Rebind) -> (int) delta 1 { ok fault stop }
 contract script.Rebind.extends.read_after(Ctx, script.Rebind, Object, script.Rebind) -> (int) ctx sync final { ok fault }
 contract script.Rebind.write_after(Ctx, script.Rebind, Object, script.Rebind) -> () delta 1 { ok fault stop }
@@ -53,7 +53,7 @@ script.Rebind.var.n(ctx: Ctx, self: script.Rebind) -> (int) {
     5
 }
 
-script.Rebind.class.new(ctx: Ctx, self: script.Rebind) -> () {
+script.Rebind.class.attach(ctx: Ctx, self: script.Rebind) -> () {
     scope s_0 {
         seq(
             op[swapIn member.script.Rebind.n](self, op[direct script.Rebind.var.n](ctx, self) @class#decl_1) @class#decl_1,

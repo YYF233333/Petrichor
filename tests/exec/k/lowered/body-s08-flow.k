@@ -11,7 +11,7 @@ request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.Flow.var.count(Ctx, script.Flow) -> (int) delta 1 { ok fault stop }
-contract script.Flow.class.new(Ctx, script.Flow) -> () ctx sync final { ok fault }
+contract script.Flow.class.attach(Ctx, script.Flow) -> () ctx sync final { ok fault }
 contract script.Flow.bump(Ctx, script.Flow) -> (int) delta 1 { ok fault stop }
 contract script.Flow.add(Ctx, script.Flow) -> (int) delta 1 { ok fault stop }
 contract script.Flow.chain(Ctx, script.Flow, int) -> (int) delta 1 { ok fault stop }
@@ -26,11 +26,11 @@ contract script.Flow.short_and(Ctx, script.Flow) -> (int) delta 1 { ok fault sto
 block script.Flow.var.count halt1 uses [ctx_0] facts [isRun(ctx_0)]
 block script.Flow.var.count go2 uses [ctx_0, self_1]
 block script.Flow.var.count chk3 uses [ctx_0, self_1] facts [isRun(ctx_0)]
-block script.Flow.class.new ok1 uses [ctx_0, self_1]
-block script.Flow.class.new bad2 uses [ctx_0, self_1, z_3]
-block script.Flow.class.new ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.Flow(self_1)]
-block script.Flow.class.new bad6 uses [ctx_0, self_1]
-block script.Flow.class.new ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
+block script.Flow.class.attach ok1 uses [ctx_0, self_1]
+block script.Flow.class.attach bad2 uses [ctx_0, self_1, z_3]
+block script.Flow.class.attach ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.Flow(self_1)]
+block script.Flow.class.attach bad6 uses [ctx_0, self_1]
+block script.Flow.class.attach ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
 block script.Flow.bump halt1 uses [ctx_0] facts [isRun(ctx_0)]
 block script.Flow.bump go2 uses [ctx_0, self_1]
 block script.Flow.bump chk3 uses [ctx_0, self_1] facts [isRun(ctx_0)]
@@ -120,7 +120,7 @@ chk3(z_3: &Task):
     }
 }
 
-script.Flow.class.new(Ctx, script.Flow) -> () {
+script.Flow.class.attach(Ctx, script.Flow) -> () {
 start0(ctx_0: Ctx, self_1: script.Flow):
     ok_12: bool = check depthOk(@rt.depth())
     case ok_12 {

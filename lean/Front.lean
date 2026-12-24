@@ -14,7 +14,6 @@ import Front.Proof.Order
 import Front.Proof.Facts
 import Front.Proof.Hier
 import Front.Proof.Input
-import Front.Proof.InputDecode
 import Front.Proof.Legal
 import Front.Proof.Naming
 import Front.Proof.Native
@@ -78,11 +77,11 @@ import Front.Check.Initial
 import Front.Check.Body
 import Front.Check.Brackets
 import Front.Check.Project
-import Front.Check.Unit
 import Front.Check.Entry
 import Front.Check.Lookup
 import Front.Check.Host
 import Front.Check.Sample
+import Front.Check.Proof.FoldRow
 import Front.Check.Proof.Names
 import Front.Check.Proof.Typed
 import Front.Check.Scene

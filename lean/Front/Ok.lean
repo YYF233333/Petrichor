@@ -9,7 +9,7 @@ check it on real data.
 
 `ItemsOk` is Lean's own part. Every item that a call gives meets its condition,
 given the facts and the items it asked for (`solveBase_ok` and the others in
-Problems), and C++ hands items back unchanged. So a view in which every item has
+`Front.Proof.Resolve`), and C++ hands items back unchanged. So a view in which every item has
 been worked out meets them all, whatever errors the project has.
 
 Together they give the premise of the type relations, `Shaped v.hier`. What the
@@ -252,11 +252,8 @@ fields and cases are legal too.
 - Of a class whose header has no fault, the call asks `DeclView.twoMeanings` as
   well, which needs the `extends` as written. Where it names an alias, the call
   reports that at the alias and answers `false`.
-- Who asks: the check of a unit, before it gives Core-E, for every declaration
-  whose name its program mentions, in its own file or another. On `false` it
-  gives no Core-E and no error of its own, and names `d` as the reason. So
-  Lean stops the unit, and C++ sees from the recorded answer when to check it
-  again. -/
+- The check of a file asks for `legal` of each declaration in its headers.
+  On `false` it names the item as the reason in `FileOut.why`. -/
 def Legal (v : DeclView) (d : DeclId) : Prop :=
   LegalAlone v d ∧ ∀ e, v.decl? d = some e →
     (e.kind = .struct_ ∨ e.kind = .case → ∀ f ∈ v.membersOf d .field, LegalAlone v f.2) ∧
@@ -277,11 +274,6 @@ def DeclView.legal (v : DeclView) (wfTy : Env → Ty → Bool) (wfEnv : Env → 
   (v.decl? d).any fun e =>
     !v.faulty d e && wfEnv (v.env d) && (v.upperTys d e ++ v.partTys d e).all (wfTy (v.env d)) &&
     (e.kind != .enum_ || !(v.membersOf d .case).isEmpty) && (v.legalParts d).all fun m => v.item (.legal m)
-
-/-- What a unit without errors has established of the declarations `ds` that
-its program names. The proof that its Core-E passes `checkE` starts from this
-and `Shaped v.hier`. -/
-def Backed (v : DeclView) (ds : List DeclId) : Prop := ∀ d ∈ ds, v.item (.legal d) = true
 
 /-- What `WfHier` says of the declaration `d`. -/
 structure WfDecl (H : Hier) (d : DeclId) : Prop where

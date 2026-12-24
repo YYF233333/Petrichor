@@ -5,49 +5,6 @@
 
 namespace petrichor::compiler::base {
 
-ErrorReported DiagnosticSink::error(Location p_location, std::string p_message, std::vector<Related> p_related, std::string p_code) {
-	Diagnostic diagnostic;
-	diagnostic.severity = Severity::Error;
-	diagnostic.code = std::move(p_code);
-	diagnostic.location = p_location;
-	diagnostic.message = std::move(p_message);
-	diagnostic.related = std::move(p_related);
-	report(std::move(diagnostic));
-	return ErrorReported();
-}
-
-void DiagnosticSink::warning(Location p_location, std::string p_name, std::string p_message) {
-	Diagnostic diagnostic;
-	diagnostic.severity = Severity::Warning;
-	diagnostic.location = p_location;
-	diagnostic.message = std::move(p_message);
-	diagnostic.warning = std::move(p_name);
-	report(std::move(diagnostic));
-}
-
-void DiagnosticSink::hint(Location p_location, std::string p_name, std::string p_message) {
-	Diagnostic diagnostic;
-	diagnostic.severity = Severity::Hint;
-	diagnostic.location = p_location;
-	diagnostic.message = std::move(p_message);
-	diagnostic.warning = std::move(p_name);
-	report(std::move(diagnostic));
-}
-
-std::optional<ErrorReported> DiagnosticSink::reported() const {
-	if (error_count_ == 0) {
-		return std::nullopt;
-	}
-	return ErrorReported();
-}
-
-void DiagnosticSink::report(Diagnostic p_diagnostic) {
-	if (p_diagnostic.severity == Severity::Error) {
-		error_count_++;
-	}
-	diagnostics_.push_back(std::move(p_diagnostic));
-}
-
 namespace {
 
 // Path, offset and message decide the order. The other fields break the ties

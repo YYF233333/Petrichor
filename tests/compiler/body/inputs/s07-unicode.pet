@@ -1,7 +1,0 @@
-class_name 计数器 extends Node
-
-var 次数 := 0
-
-func 加一(步长: int) -> int:
-	次数 += 步长
-	return 次数

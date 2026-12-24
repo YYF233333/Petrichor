@@ -61,12 +61,12 @@ structure BodySaid where
   summary : Summary
   deriving Inhabited
 
-/-- Beside the artifact of a file. -/
+/-- What the check of one file reports. -/
 structure FileSaid where
   decls   : List (DeclId × DeclSaid)
   bodies  : List (BodyId × BodySaid)
   reports : List Shown
-  /-- Why there is no artifact. -/
+  /-- Which checks failed elsewhere. -/
   why     : List Reason
   deriving Inhabited
 
@@ -74,7 +74,7 @@ def FileOut.said (v : DeclView) (o : FileOut) : FileSaid where
   decls := o.decls.map fun (d, x) => (d, ⟨x.diags.map (·.shown v), x.uses, x.same, x.because⟩)
   bodies := o.bodies.map fun (b, x) => (b, ⟨x.diags.map (·.shown v), x.uses, x.locals, x.summary⟩)
   reports := o.diags.map (·.shown v)
-  why := match o.program with | .ok _ => [] | .error why => why
+  why := o.why
 
 /-- Of a scene or resource file, or the autoloads. -/
 structure SavedSaid where

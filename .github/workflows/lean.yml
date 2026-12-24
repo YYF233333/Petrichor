@@ -25,7 +25,7 @@ on:
       - "src/compiler/syntax/gen_lean_kinds.py"
       - "src/compiler/language_gen.py"
       - "src/fresh.py"
-      - "src/compiler/body/gen_library.py"
+      - "src/library/gen_library.py"
       - ".gitattributes"
       - ".github/workflows/lean.yml"
       - ".github/actions/lean/**"
@@ -78,7 +78,7 @@ jobs:
         run: python src/compiler/language_gen.py
       - name: Generate the rows of the library that Core-E calls
         working-directory: .
-        run: python src/compiler/body/gen_library.py
+        run: python src/library/gen_library.py
       - name: Check that each rule of the spec has its questions and its errors
         working-directory: .
         run: python tests/front/coverage.py && python tests/front/diagnostics.py && python tests/front/parts.py

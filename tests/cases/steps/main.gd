@@ -24,8 +24,6 @@ class Seen extends Logger:
 var seen := Seen.new()
 var out := FileAccess.open("res://seen.txt", FileAccess.WRITE)
 var all: Array = Cases.all()
-var admitted := {} # A program's path -> why it is not admitted, or [].
-
 var case: Array = []
 var step := -1
 var object: Object
@@ -71,21 +69,11 @@ func say(line: Dictionary) -> void:
 
 func begin() -> bool:
 	var path: String = case[1]
-	if path not in admitted:
-		var bytes: PackedByteArray = PetExecTest.admit_core_e(FileAccess.get_file_as_bytes(path + ".e"))
-		admitted[path] = [] if bytes else seen.take()
-		if bytes:
-			var file := FileAccess.open(path + ".petk", FileAccess.WRITE)
-			file.store_buffer(bytes)
-			file.close()
-	if admitted[path]:
-		say({"case": case[0], "not admitted": admitted[path]})
-		return false
 	objects = int(Performance.get_monitor(Performance.OBJECT_COUNT))
 	orphans = int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
 	seen.take()
 	# Each case has classes of its own, which nothing has initialized.
-	var script := ResourceLoader.load(path + ".petk", "", ResourceLoader.CACHE_MODE_IGNORE) as Script
+	var script := ResourceLoader.load(path + "k", "", ResourceLoader.CACHE_MODE_IGNORE) as Script
 	var why := seen.take()
 	if script == null or not script.can_instantiate():
 		say({"case": case[0], "not loaded": why})

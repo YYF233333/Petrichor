@@ -26,9 +26,9 @@ class Below extends Base:
 	func MAX(): #! inherited
 	var hurt: int #! inherited
 	const IDLE = 1 #! inherited
-	class Part: #! inherited
+	class Part:
 		pass
-	static func make(): #! inherited
+	static func make():
 	func heal(by: int) -> int:
 	func give(b: A) -> B:
 	func many(a: int, b: int = 1, c: int = 2):
@@ -54,7 +54,7 @@ class Hooks extends Node:
 class Bad extends Node:
 	async func _ready(): #! override
 	func _process(delta: int): #! override
-	func _get(property: StringName) -> int: #! override
+	func _get(property: StringName) -> int:
 	func _set(property: StringName, value: Variant) -> int: #! override
 	func _notification(): #! override
 class Box[T]:

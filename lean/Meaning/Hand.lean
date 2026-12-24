@@ -5,7 +5,7 @@ form Lean derives (`Meaning.Json`).
 
 Whoever hands over
 - makes the trees from the decisions that the Core-E is written from, and not from the Core-E;
-- gives the parser's own tree of each whole file to `Handed.make`, which turns it into the nodes
+- gives the parser's own tree of each whole file to `HandedFile.make`, which turns it into the nodes
   that the comparison reads;
 - lists in `File.outside` what has no tree, with why. What only names such an item keeps its
   tree: the verifier finds it.
@@ -34,9 +34,6 @@ structure HandedFile where
   source : Node
   starts : List Start
   core : CoreText
-  /-- The text of what was cut out of the file before it was read and compiled, for the runner to answer for it
-  (`Cases.itemDrop`). A line without this field has a whole file. -/
-  cut : Option String := none
   deriving Lean.ToJson, Lean.FromJson
 
 /-- §2.1.1.1 -/
@@ -49,13 +46,11 @@ structure Handed where
   deriving Lean.ToJson, Lean.FromJson
 
 /-- §2.1.1.1 One file of a program, from the parser's tree of all of it. -/
-def HandedFile.make (path : String) (source : Source) (starts : List Start) (core : CoreText) (cut : Option String := none) :
-    HandedFile where
+def HandedFile.make (path : String) (source : Source) (starts : List Start) (core : CoreText) : HandedFile where
   path
   source := source.node
   starts
   core
-  cut
 
 /-- §2.1.1.1 The line of a file of programs. -/
 def Handed.line (h : Handed) : String := (Lean.toJson h).compress

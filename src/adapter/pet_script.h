@@ -24,8 +24,7 @@
 // member.C.s are its members, kept with the instance. The artifact's Σ is the
 // run time's (Runtime::check_sigma).
 //
-// In the editor a .pet has its text too, and is there without an artifact as long as it has
-// an error.
+// The editor opens a .pet from its source, even when it has errors.
 
 namespace petrichor {
 
@@ -45,9 +44,8 @@ public:
 	godot::HashMap<godot::StringName, uint32_t> methods; // m: the entry C.extends.m, or a base's.
 	std::vector<uint32_t> notifications; // C.extends._notification of each class that has one, the base's first.
 	// What the host runs on an object that the script is attached to (spec
-	// §5.1.2): C.class.attach(Ctx, C). The front end in C++ calls it
-	// C.class.new, which in the new one makes the object itself.
-	int32_t create = -1;
+	// §5.1.2): C.class.attach(Ctx, C).
+	int32_t attach = -1;
 	godot::HashMap<godot::StringName, const Member *> members; // With those of the bases.
 
 #ifdef TOOLS_ENABLED
@@ -58,14 +56,9 @@ public:
 	void set_source(const godot::String &p_source, const godot::String &p_path);
 #endif
 
-	// The script of an artifact, or of Core-E text that Lean lowers and admits
-	// in this process (admit_core_e). Null where it does not load, with why
-	// pushed as an error that names `p_origin`.
+	// Null if the artifact does not load. The error names `p_origin`.
 	static godot::Ref<PetScript> of_artifact(const uint8_t *p_data, size_t p_size, const godot::String &p_origin, const std::vector<uint8_t> &p_lines = {});
-	static godot::Ref<PetScript> of_core_e(const godot::PackedByteArray &p_text, const godot::String &p_origin);
 
-	// Takes over the artifact, or pushes an error that names `p_origin`.
-	bool take_artifact(const uint8_t *p_data, size_t p_size, const godot::String &p_origin, const std::vector<uint8_t> &p_lines = {});
 	// Fills in what the image has of the class, or says why it is no script.
 	bool read(const ScriptClass &p_class, std::string &r_error);
 	// Of a class whose code the image has: the script that there is, or a new

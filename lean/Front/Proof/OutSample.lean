@@ -78,7 +78,7 @@ theorem field_true {r : List Raw} {ls : List Local} {m : Mark} (n : m.names view
     cases h
     exact ⟨_, .head _, [], .refl _⟩
 
-theorem right_ok : BodyOk view none_ code (trees rightCode (.body code)) rightOut rightDraft where
+theorem right_ok : BodyOk view code (trees rightCode (.body code)) rightOut where
   diags := ⟨by decide +kernel, by decide +kernel⟩
   sorted := by decide +kernel
   uses := by
@@ -88,15 +88,11 @@ theorem right_ok : BodyOk view none_ code (trees rightCode (.body code)) rightOu
     · exact untyped_true (by decide +kernel) (by decide +kernel)
     · exact field_true (by decide +kernel)
   locals := by simp [rightOut]
-  covers := fun _ _ _ => by decide +kernel
-  gaps := by decide +kernel
-  names := fun _ => by decide +kernel
   places := by decide +kernel
 
-/-- Without `S` among its names, its error would pass unseen. -/
-example : ({ rightDraft with names := [] } : Draft).namesAll view = false := by decide +kernel
+example : covers (trees rightCode (.body code)) rightOut.uses = true := by decide +kernel
 
-theorem wrong_ok : BodyOk view second code (trees wrongCode (.body code)) wrongOut wrongDraft where
+theorem wrong_ok : BodyOk view code (trees wrongCode (.body code)) wrongOut where
   diags := ⟨by decide +kernel, by decide +kernel⟩
   sorted := by decide +kernel
   uses := by
@@ -108,9 +104,6 @@ theorem wrong_ok : BodyOk view second code (trees wrongCode (.body code)) wrongO
     · exact untyped_true (by decide +kernel) (by decide +kernel)
     · exact field_true (by decide +kernel)
   locals := by simp [wrongOut]
-  covers := by intro h; cases h
-  gaps := by decide +kernel
-  names := fun h => absurd h (by decide +kernel)
   places := by decide +kernel
 
 /-! ## Headers -/
@@ -155,31 +148,18 @@ theorem d_ok (broken : UInt32 → Bool) (b : Block) : DeclOk view broken d (tree
 
 /-! ## Files -/
 
-theorem right_file_ok : FileOk view none_ 2 (trees rightCode) [(code, rightDraft)] rightFile where
+theorem right_file_ok : FileOk view none_ 2 (trees rightCode) rightFile where
   decls := by simpa [rightFile] using d_ok none_ rightCode
   bodies := by simpa [rightFile] using right_ok
   summaries := by decide +kernel
   diags := by decide +kernel
-  ran := by
-    intro p _
-    refine ⟨rfl, by decide +kernel, ?_⟩
-    simp only [List.mem_singleton, forall_eq]
-    exact ⟨by decide +kernel, by unfold Front.Backed; decide +kernel⟩
-  why := by
-    intro ws h
-    have : rightDraft.program?.isSome = true := by decide +kernel
-    simp only [rightFile] at h
-    split at h <;> simp_all
+  why := by decide +kernel
 
-theorem wrong_file_ok : FileOk view second 2 (trees wrongCode) [(code, wrongDraft)] wrongFile where
+theorem wrong_file_ok : FileOk view second 2 (trees wrongCode) wrongFile where
   decls := by simpa [wrongFile] using d_ok second wrongCode
   bodies := by simpa [wrongFile] using wrong_ok
   summaries := by decide +kernel
   diags := by decide +kernel
-  ran := by intro p h; cases h
-  why := by
-    intro ws h
-    cases h
-    decide +kernel
+  why := by decide +kernel
 
 end Out.Sample

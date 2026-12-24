@@ -374,10 +374,10 @@ def itemProgram (body : String) : Handed :=
     program := { h.program with files := h.program.files.zipIdx.map fun (f, i) =>
       if i == 0 then { f with classes := f.classes.map ({ · with key := "script.A" }) } else f }
     files := h.files.zipIdx.map fun (f, i) => { f with core := .text (if i == 0 then text itemRows body (itemNew ++ Counted.new) else "") } }
-def itemCase := "#> 4.3.1.1b: an item\n#> call go()\n#>   drop a\n#>   end\n"
--- §4.3.1.1b: the item goes at the end of its statement, on both sides and by the case.
+def itemCase := "#> 4.3.1.1b: an item\n#> call go()\n#>   end\n"
+-- §4.3.1.1b The comparison sees the item go at the end of the statement, even though it prints nothing.
 #guard let t := Counted.count (itemProgram (do_ ("scope s_8 { " ++ newItem ++ "values() }") ++ say "end")) itemCase
-  t.good && t.marked.same == 1 && t.core.same == 1
+  t.good && t.cases.same == 1 && t.core.same == 1
 -- One that goes at the end of the function instead is seen.
 #guard (Counted.count (itemProgram (newItem ++ say "end")) itemCase).core.differs == 1
 

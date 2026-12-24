@@ -121,10 +121,6 @@ def make (ps : List Ty) (t : Ty) (tag : String) : Row ps t :=
 def signal (s : DeclId) (C t : Ty) (N : Names) : Row [receiver N C] t :=
   request N (key `signal s) [] [0]
 
-/-- An instance of the class `C`, whose variables are all still empty (§5.1.2). -/
-def instance_ (C : Ty) (N : Names) : Row [] C :=
-  request N `object.new [C] [] { yields := true, fails := true, types := [C], tag := "made" }
-
 /-- The instance is complete: its fields are looked at, and it goes to the program (§5.1.2). -/
 def deliver (C : Ty) (N : Names) : Row [C] C :=
   request N `object.deliver [C] [] { yields := true, fails := true } (moves := true)
@@ -155,28 +151,12 @@ inductive Way where
   | create
   /-- The entry that gives a field its default, or a variable its first value. -/
   | default
-  /-- An entry that only the program itself enters: to create an instance, to initialize a class, for
-  the default of a parameter. It counts as no call either, and borrows all that it gets. -/
-  | part (what : Lean.Name)
-  /-- The way in for the host, which begins a run and ends it: to a method that the engine knows by its
-  name, to make an object an instance of a class, and to the values that wait for the node to be ready
-  (§6.3, §5.1). -/
-  | host | attach | ready
 
 def Way.key : Way → DeclId → Lean.Name
   | .entry, d => Rows.key `func d
   | .slot what .., d | .accessor what, d => Rows.key what d
   | .create, d => Rows.key `new d
   | .default, d => Rows.key `default d
-  | .part what, d => Rows.key what d
-  | .host, d => Rows.key `host d
-  | .attach, d => Rows.key `attach d
-  | .ready, d => Rows.key `ready d
-
-/-- What enters it is no code. -/
-def Way.isFinal : Way → Bool
-  | .host | .attach | .ready => true
-  | _ => false
 
 /-- The contract of the function `d`, entered this way. `recv` is the type that the receiver has
 there. -/
@@ -187,9 +167,8 @@ def contract (d : DeclId) (way : Way) (recv : Option Ty) (s : Sig) (N : Names) :
   | none =>
     let r ← N.id s.result
     let first ← frontTypes N true [] false
-    let recv ← recv.toList.mapM fun t => if way.isFinal then N.id t else lentTo t
-    let args ← if s.packs then (fun p => [p.sum]) <$> Packed.of N s.req s.opt s.rest
-      else if way matches .part _ then s.req.mapM lentTo else N.ids s.req
+    let recv ← recv.toList.mapM lentTo
+    let args ← if s.packs then (fun p => [p.sum]) <$> Packed.of N s.req s.opt s.rest else N.ids s.req
     let pres ← match way with
       | .slot _ c C => Family.needs N [.mk "" [.read (.mk (Rows.key `alive c) [] [C] (.builtin .bool) .read true [] [] (some "BindingTerminated")) [.arg 1]] "BindingTerminated"]
       | _ => pure []
@@ -197,9 +176,8 @@ def contract (d : DeclId) (way : Way) (recv : Option Ty) (s : Sig) (N : Names) :
       let nothing := w.tables.types[r.toNat]? == some (.tuple #[])
       let (i, contracts) := w.tables.contracts.get key fun _ =>
         { name := N.row (way.key d), typeParams := #[], inputs := (first ++ recv ++ args).toArray, outputs := if nothing then #[] else #[r]
-          ctxs := if way.isFinal then [.sync] else [.sync, .run], final := way.isFinal
-          delta := if way.isFinal then none else some !(way matches .create | .part _), version := none, slot := way matches .slot .., pres
-          exits := if way.isFinal then #[⟨.ok⟩, ⟨.fault⟩] else #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩] }
+          delta := some !(way matches .create), version := none, slot := way matches .slot .., pres
+          exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩] }
       -- A call counts, and raises an error where there are too many (§4.1.3 point 1).
       (i, { w with tables := { w.tables with contracts }.raised "CallDepth" })
 where
@@ -211,7 +189,7 @@ where
 /-- The call of the function `d`, with operands of the types `args` after the receiver, if
 there is one. The entry gets its own copies of the arguments; the receiver is lent. -/
 def call (d : DeclId) (way : Way) (recv : Option Ty) (s : Sig) (args : List Ty) (N : Names) : Row (recv.toList ++ args) s.result where
-  lent := if way matches .part _ then List.range (recv.toList.length + args.length) else if recv.isSome then [0] else []
+  lent := if recv.isSome then [0] else []
   ends := true
   runs := true
   before := front N true [] false

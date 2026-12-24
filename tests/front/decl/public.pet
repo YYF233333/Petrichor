@@ -104,10 +104,10 @@ static var g: int: get = get_a #! modifier
 var h: int: get = shared #! modifier
 static func shared() -> int:
 static var i: int: get = shared
-var j: Node: get = get_button, set = set_node
+var j: Node: get = get_button, set = set_node #! signature
 func get_button() -> Button:
 func set_node(x: Node, more: int = 1):
-var k: int: set = set_wide #! signature
+var k: int: set = set_wide
 func set_wide(x: Variant):
 var l: Missing: get = get_text #! undeclared
 class Above:
