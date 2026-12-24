@@ -23,7 +23,8 @@ def unproved : List Lean.Name := [
   ``Judge.unaryTerm, ``Judge.operandsRule, ``Judge.binary, ``Judge.operands, ``Judge.operators, ``Judge.arguments, ``Judge.shown,
   ``Judge.print, ``Judge.ownCall, ``Judge.bareCall, ``Judge.give, ``Judge.exprId, ``Judge.term, ``Judge.operandTerms, ``Judge.argTerms,
   ``Judge.numbered, ``Judge.statement, ``Judge.body, ``Judge.local?, ``Judge.localValue, ``Judge.nameTerm, ``Judge.first, ``Judge.declare, ``Judge.assign,
-  ``Judge.update, ``Judge.target,
+  ``Judge.update, ``Judge.target, ``Judge.terms, ``Judge.entryTerms, ``Judge.literalType, ``Judge.sources, ``Judge.array, ``Judge.EntryTerm.into,
+  ``Judge.EntryTerm.srcs, ``Judge.entrySources, ``Judge.dict,
   -- Only that a refusal is right, for a file of functions of these forms.
   ``Fill.name, ``Fill.meant, ``Fill.typeOf, ``Judge.isLanguage, ``Judge.typeName, ``Judge.written, ``Judge.writtens, ``Judge.part,
   ``Judge.parts, ``Judge.typeId, ``Judge.typed, ``Judge.typed?, ``Judge.param, ``Judge.result, ``Judge.header, ``Judge.declared,
@@ -32,9 +33,7 @@ def unproved : List Lean.Name := [
   ``Judge.rootItems, ``Judge.fillOf, ``Judge.shellsOf, ``Judge.fileShell, ``Judge.programOf, ``Judge.outline, ``Judge.fill, ``Input.source,
   ``Shell.class_, ``J.toOption, ``J.or,
   -- Nothing.
-  ``Judge.absent, ``Judge.chain, ``Judge.along, ``Judge.terms, ``Judge.entryTerms,
-  ``Judge.linkTerms, ``Judge.literalType, ``Judge.sources, ``Judge.array, ``Judge.EntryTerm.into, ``Judge.EntryTerm.srcs,
-  ``Judge.entrySources, ``Judge.dict, ``Judge.storage,
+  ``Judge.absent, ``Judge.chain, ``Judge.along, ``Judge.linkTerms, ``Judge.storage,
   ``Judge.startOf, ``Judge.filledInit, ``Judge.shell, ``Judge.shells, ``StructShell.struct_]
 
 def judging : List (Lean.Name × String) :=
@@ -44,7 +43,7 @@ def judging : List (Lean.Name × String) :=
 def read : List String := [include_str "../Verify.lean", include_str "../Rules.lean", include_str "../Slice.lean", include_str "../Source.lean"]
 
 /-- The premises that leave out forms. -/
-def narrow : List Lean.Name := [``Judge.covered, ``Judge.coveredOps, ``Judge.coveredArgs, ``Judge.coveredStmt, ``Judge.coveredParam, ``Judge.coveredItem, ``Judge.coveredFile,
+def narrow : List Lean.Name := [``Judge.covered, ``Judge.coveredOps, ``Judge.coveredArgs, ``Judge.coveredItems, ``Judge.coveredEntries, ``Judge.coveredStmt, ``Judge.coveredParam, ``Judge.coveredItem, ``Judge.coveredFile,
   ``Judge.coveredType, ``Judge.coveredTypes, ``Judge.coveredPart]
 
 /-- What `entry` means where it accepts and where it refuses. -/

@@ -37,6 +37,8 @@ def covered : Syntax.Expr → Bool
   | .paren _ e => covered e
   | .unary l _ e => numberedNode l && covered e
   | .binary _ e es => es.length < 2 ^ 32 && covered e && coveredOps es
+  | .array l es => numberedNode l && coveredItems es
+  | .dict l es => numberedNode l && coveredEntries es
   | .postfix _ (.name k _) [.call i args] => numberedNode k && numberedNode i && coveredArgs args
   | _ => false
 
@@ -44,6 +46,18 @@ def covered : Syntax.Expr → Bool
 def coveredOps : List (BinaryOp × Syntax.Expr) → Bool
   | [] => true
   | (_, e) :: es => covered e && coveredOps es
+
+/-- §1.4.2 -/
+def coveredItems : List Syntax.Expr → Bool
+  | [] => true
+  | e :: es => covered e && coveredItems es
+
+/-- §1.4.2b -/
+def coveredEntries : List Syntax.DictEntry → Bool
+  | [] => true
+  | .entry l k v :: es => numberedNode l && covered k && covered v && coveredEntries es
+  | .named l _ v :: es => numberedNode l && covered v && coveredEntries es
+  | .missing _ :: _ => false
 
 /-- §1.4.2e -/
 def coveredArgs : List Syntax.Arg → Bool

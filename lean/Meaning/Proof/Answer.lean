@@ -28,7 +28,7 @@ def Stands (f : Fill) (d : Ctx) (want : Option Ty) (e : Syntax.Expr) (t : Expr) 
 
 theorem expression_sound (S : Sight f c d) {e : Syntax.Expr} (q : Judge.covered e) {want : Option Ty} : Sound (Stands f d want e) ((Judge.term f c e).build want) :=
   sound fun t h => by
-    have := fixed S e q want want t h.1 h.2 (.inl rfl)
+    have := (fixed S e q).build want want t h.1 h.2 (.inl rfl)
     revert this
     cases (Judge.term f c e).build want <;> first | exact id | exact fun h => h.1
 

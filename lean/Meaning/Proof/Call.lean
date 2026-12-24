@@ -1,8 +1,8 @@
 /-
 The same as `Meaning.Proof.Expr` for a call of a bare name, and all the forms together.
 -/
-import Meaning.Proof.Expr
-import Meaning.Proof.Names
+import Meaning.Proof.Row
+import Meaning.Proof.New
 
 namespace Meaning.Proof
 open Types (Ty NameId DeclId)
@@ -174,11 +174,8 @@ theorem arguments_only (S : Sight f c d) {id : UInt32} : ∀ (ts : List Ty) (es 
   | t :: ts, e :: es, .mk u k to :: args, g, s, h, a => by
     simp only [Into.areTo, Bool.and_eq_true, beq_iff_eq] at a
     obtain ⟨rfl, a⟩ := a
-    simp only [Into.checkAll, Into.check, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, beq_iff_eq] at h
-    refine holds_map (holds_both (P := (· = .mk u k to)) (holds_bind (g e (by simp) (some to) (some to) u s.1 h.1.1 (.inl rfl)) fun v ⟨e, _⟩ => ?_)
-      (arguments_only S ts es args (fun e m => g e (by simp [m])) s.2 h.2 a)) ?_
-    · subst e; simp only [Judge.into, S.hier, h.1.2]; exact rfl
-    · rintro ⟨_, _⟩ ⟨x, y⟩; simp only at x y; rw [x, y]
+    simp only [Into.checkAll, clear_append] at h
+    exact holds_map (holds_both (fit_only S (g e (by simp)) s.1 h.1) (arguments_only S ts es args (fun e m => g e (by simp [m])) s.2 h.2 a)) fun ⟨_, _⟩ ⟨x, y⟩ => by simp only at x y; rw [x, y]
 
 theorem shown_only : ∀ (es : List Syntax.Expr) (args : List Expr), (∀ e ∈ es, Fixed f c d e) → Sames (es.map (exprNode f.text)) (Expr.nodes d.P.text d.root args) →
     Clear (Expr.checkAll d args) → Holds (· = args) (J.all ((es.map fun e => (Judge.exprId e, Judge.term f c e)).map fun (at_, p) => Judge.shown at_ p))
@@ -187,7 +184,7 @@ theorem shown_only : ∀ (es : List Syntax.Expr) (args : List Expr), (∀ e ∈ 
   | _ :: _, [], _, s, _ => s.elim
   | e :: es, u :: args, g, s, h => by
     simp only [Expr.checkAll, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, bne_iff_ne] at h
-    refine holds_map (holds_both (P := (· = u)) (holds_bind (g e (by simp) none none u s.1 h.1.1 (.inl rfl)) fun v ⟨e, _⟩ => ?_)
+    refine holds_map (holds_both (P := (· = u)) (holds_bind ((g e (by simp)).build none none u s.1 h.1.1 (.inl rfl)) fun v ⟨e, _⟩ => ?_)
       (shown_only es args (fun e m => g e (by simp [m])) s.2 h.2)) ?_
     · subst e; simp only [beq_iff_eq, h.1.2, ite_false]; exact rfl
     · rintro ⟨_, _⟩ ⟨x, y⟩; simp only at x y; rw [x, y]
@@ -285,13 +282,12 @@ theorem callee_only {loc p : At} {m : Member} {u : Callee} {args : List Into} {t
     obtain ⟨r1, r2⟩ := rest a h3 rfl
     exact ⟨a, by simp [s, h1.1.1.2], h2, r1, r2⟩
 
-theorem fixed_call (S : Sight f c d) {l k i : Syntax.Loc} {n : NameId} {as : List Syntax.Arg} (nk : Judge.numberedNode k) (ni : Judge.numberedNode i)
-    (g : ∀ es : List Syntax.Expr, as = es.map .value → ∀ e ∈ es, Fixed f c d e) : Fixed f c d (.postfix l (.name k n) [.call i as]) := by
-  intro want want' t s0 h _
+theorem call_only (S : Sight f c d) {l k i : Syntax.Loc} {n : NameId} {as : List Syntax.Arg} (nk : Judge.numberedNode k) (ni : Judge.numberedNode i)
+    (g : ∀ es : List Syntax.Expr, as = es.map .value → ∀ e ∈ es, Fixed f c d e) (want : Option Ty) (t : Expr) (s0 : Of f d (.postfix l (.name k n) [.call i as]) t) (h : Clear (t.check d want)) :
+    Holds (fun u => u = t ∧ t.tests = false) (Judge.bareCall f c i.id k.id n (Judge.argTerms f c as)) := by
   simp only [Judge.numberedNode, bne_iff_ne] at nk ni
   obtain ⟨isN, ps, t', s⟩ := call_links s0
-  rw [Judge.term]
-  simp only [Judge.chain, S.said, Judge.linkTerms, Term.valued, Judge.bareCall]
+  simp only [Judge.bareCall]
   split
   · trivial
   rename_i x
@@ -399,6 +395,14 @@ theorem fixed_call (S : Sight f c d) {l k i : Syntax.Loc} {n : NameId} {as : Lis
         · simp at h
     · trivial
 
+theorem fixed_call (S : Sight f c d) {l k i : Syntax.Loc} {n : NameId} {as : List Syntax.Arg} (nk : Judge.numberedNode k) (ni : Judge.numberedNode i)
+    (g : ∀ es : List Syntax.Expr, as = es.map .value → ∀ e ∈ es, Fixed f c d e) : Fixed f c d (.postfix l (.name k n) [.call i as]) := by
+  refine fixed_valued (b := fun _ => Judge.bareCall f c i.id k.id n (Judge.argTerms f c as)) ?_ (fun _ => ?_) (call_only S nk ni g) fun t s => ?_
+  · rw [Judge.term]; simp only [Judge.chain, S.said, Judge.linkTerms]; rfl
+  · rw [Judge.term]; simp only [Judge.chain, S.said, Judge.linkTerms]; rfl
+  · obtain ⟨_, _, t', _⟩ := call_links s
+    cases t' <;> exact ⟨id, rfl⟩
+
 /-! ## All forms -/
 
 mutual
@@ -407,6 +411,8 @@ mutual
 theorem fixed (S : Sight f c d) : ∀ e : Syntax.Expr, Judge.covered e → Fixed f c d e
   | .literal .., s => fixed_literal S s
   | .name .., s => fixed_name S s
+  | .array _ es, s => let s := Bool.and_eq_true_iff.mp s; fixed_array S s.1 (fixed_items S es s.2)
+  | .dict _ es, s => let s := Bool.and_eq_true_iff.mp s; fixed_dict S s.1 (fixed_entries S es s.2)
   | .paren _ e, s => fixed_paren (fixed S e s)
   | .unary _ _ e, s => let s := Bool.and_eq_true_iff.mp s; fixed_unary S s.1 s.2 (fixed S e s.2)
   | .binary _ e es, s => by
@@ -422,6 +428,22 @@ theorem fixeds (S : Sight f c d) : ∀ es : List (SyntaxKinds.BinaryOp × Syntax
     rcases List.mem_cons.mp m with rfl | m
     · exact ⟨s.1, fixed S e s.1⟩
     · exact fixeds S es s.2 x m
+
+theorem fixed_items (S : Sight f c d) : ∀ es : List Syntax.Expr, Judge.coveredItems es → ∀ e ∈ es, Fixed f c d e
+  | e' :: es, s, e, m => by
+    simp only [Judge.coveredItems, Bool.and_eq_true] at s
+    rcases List.mem_cons.mp m with h | m
+    · rw [h]; exact fixed S e' s.1
+    · exact fixed_items S es s.2 e m
+
+theorem fixed_entries (S : Sight f c d) : ∀ es : List Syntax.DictEntry, Judge.coveredEntries es → EntriesFixed f c d es
+  | [], _ => trivial
+  | .entry _ k v :: es, s => by
+    simp only [Judge.coveredEntries, Bool.and_eq_true] at s
+    exact ⟨s.1.1.1, fixed S k s.1.1.2, fixed S v s.1.2, fixed_entries S es s.2⟩
+  | .named _ _ v :: es, s => by
+    simp only [Judge.coveredEntries, Bool.and_eq_true] at s
+    exact ⟨s.1.1, fixed S v s.1.2, fixed_entries S es s.2⟩
 
 theorem fixed_args (S : Sight f c d) : ∀ as : List Syntax.Arg, Judge.coveredArgs as → ∀ es : List Syntax.Expr, as = es.map .value → ∀ e ∈ es, Fixed f c d e
   | [], _, [], _, _, m => nomatch m

@@ -25,15 +25,6 @@ variable {has : NameId → Bool}
 theorem Inside.put (I : Inside f has c d) (ls : List (NameId × Ty × Bool)) : Inside f has { c with locals := ls } { d with locals := ls } :=
   { I.toSight.put ls with ret := I.ret, tells := I.tells, outer := { I.outer with types := I.outer.types }, known := I.known }
 
-/-- §3.1.1 An expression where a type is asked for. -/
-theorem fit_only (S : Sight f c d) {e : Syntax.Expr} (q : Judge.covered e) {u : Expr} {kd : Types.ConvKind} {to : Ty} {id : UInt32}
-    (s : Same (exprNode f.text e) (.chain 0 (u.links d.P.text d.root))) (k : Clear ((Into.mk u kd to).check d)) : Holds (· = .mk u kd to) (Judge.fit c id to (Judge.term f c e)) := by
-  simp only [Into.check, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, beq_iff_eq] at k
-  refine holds_bind (fixed S e q (some to) (some to) u s k.1 (.inl rfl)) fun w ⟨e, _⟩ => ?_
-  subst e
-  simp only [Judge.into, S.hier, k.2]
-  exact rfl
-
 /-- §3.2.2a A first value, with a type that is written or without one. -/
 theorem first_only (S : Sight f c d) {e : Syntax.Expr} (q : Judge.covered e) {u : Expr} {kd : Types.ConvKind} {to ty : Ty} {id : UInt32} {v : Option (Written × Ty)} {typed : Bool}
     (b : typed = v.isSome) (et : ∀ p, v = some p → p.2 = ty) (s : Same (exprNode f.text e) (.chain 0 (u.links d.P.text d.root))) (k : Clear (d.first typed ty (.mk u kd to))) :
@@ -45,11 +36,11 @@ theorem first_only (S : Sight f c d) {e : Syntax.Expr} (q : Judge.covered e) {u 
   | some p =>
     obtain rfl := et p rfl
     rw [b] at k
-    exact fit_only S q s (by simpa using k)
+    exact fit_only S (fixed S e q) s (by simpa using k)
   | none =>
     simp only [b, Option.isSome_none, Bool.false_eq_true, ite_false, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, Bool.and_eq_true, beq_iff_eq] at k
     obtain ⟨k, rfl, rfl⟩ := k
-    refine holds_bind (fixed S e q none none u s k (.inl rfl)) fun w ⟨e, _⟩ => ?_
+    refine holds_bind ((fixed S e q).build none none u s k (.inl rfl)) fun w ⟨e, _⟩ => ?_
     subst e
     simp only [beq_iff_eq, nv, ite_false]
     exact rfl
@@ -133,6 +124,19 @@ theorem row_operand {a : SyntaxKinds.AssignOp} {op : SyntaxKinds.BinaryOp} (h : 
   rcases this with rfl | ⟨u, rfl⟩ <;> cases a <;> simp only [operatorOf, reduceCtorEq, Option.some.injEq] at h <;> subst h <;> revert x <;>
     simp [row, Types.Ty.isNumber, Ty.isText, Ty.isArrayLike] <;> try (intro h; subst h; simp)
 
+/-- §3.5.1b A new array on its right has the type of what stands on the left. -/
+theorem row_fresh {a : SyntaxKinds.AssignOp} {op : SyntaxKinds.BinaryOp} (h : operatorOf a = some op) {H : Types.Hier} {s t l r u : Ty} (x : row H op s t = some (l, r, u))
+    (n : (elementOf t).isSome ∨ (entryOf t).isSome) : r = s ∧ s.peel.2 = s := by
+  have t' : t.isNumber = false ∧ t.isText = false ∧ t ≠ .builtin .int ∧ t.peel.2 = t := by
+    cases t <;> try (simp [elementOf, entryOf] at n; done)
+    · rename_i b
+      cases b <;> first | (simp [elementOf, entryOf, Types.Builtin.elem?] at n; done) | exact ⟨rfl, rfl, nofun, rfl⟩
+    all_goals exact ⟨rfl, rfl, nofun, rfl⟩
+  obtain ⟨t1, t2, t3, t4⟩ := t'
+  cases a <;> simp only [operatorOf, reduceCtorEq, Option.some.injEq] at h <;> subst h <;> simp [row, t1, t2, t3] at x
+  obtain ⟨⟨rfl, _⟩, _, rfl, _⟩ := x
+  exact ⟨rfl, t4⟩
+
 /-- The statement is the only one, and the next one sees what it leaves alike. -/
 theorem statement_only (I : Inside f has c d) : ∀ (s : Syntax.Stmt) (t : Stmt), Judge.coveredStmt has s → Same (stmtNode f.text s) (t.node d.P.text d.root) → Clear (t.check d).1 →
     Holds (fun x => x.1 = t ∧ Inside f has x.2 (t.check d).2) (Judge.statement f c s)
@@ -146,7 +150,7 @@ theorem statement_only (I : Inside f has c d) : ∀ (s : Syntax.Stmt) (t : Stmt)
     rw [stmtNode] at s; rw [same_made s] at s
     cases t <;> first | (have := s.2.1; simp only [reduceCtorEq] at this; done) | skip
     obtain rfl := placed_only (s.2.2.1 rfl rfl).symm (by simpa [Judge.numberedNode] using q.1)
-    exact holds_map (fixed I.toSight e q.2 none none _ s.2.2.2.1 k (.inl rfl)) fun _ ⟨e, _⟩ => ⟨by simp only at e ⊢; rw [e, at_same I.toSight], I⟩
+    exact holds_map ((fixed I.toSight e q.2).build none none _ s.2.2.2.1 k (.inl rfl)) fun _ ⟨e, _⟩ => ⟨by simp only at e ⊢; rw [e, at_same I.toSight], I⟩
   | .return_ l none, t, q, s, k => by
     rw [stmtNode] at s; rw [same_made s] at s
     cases t <;> first | (have := s.2.1; simp only [reduceCtorEq] at this; done) | skip
@@ -179,7 +183,7 @@ theorem statement_only (I : Inside f has c d) : ∀ (s : Syntax.Stmt) (t : Stmt)
         simp only [v, ite_true]
         simp only [clear_append] at k
         obtain ⟨k, k'⟩ := k
-        refine holds_bind (g none none u s' k (.inl rfl)) fun w ⟨e, _⟩ => ?_
+        refine holds_bind (g.build none none u s' k (.inl rfl)) fun w ⟨e, _⟩ => ?_
         subst e
         split at k'
         · rename_i x
@@ -192,7 +196,7 @@ theorem statement_only (I : Inside f has c d) : ∀ (s : Syntax.Stmt) (t : Stmt)
         simp only [v]
         simp only [clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, beq_iff_eq, Into.to] at k
         obtain ⟨k, rfl⟩ := k
-        exact holds_map (fit_only I.toSight q.2 s' k) fun _ e => by rw [e, at_same I.toSight]
+        exact holds_map (fit_only I.toSight g s' k) fun _ e => by rw [e, at_same I.toSight]
   | .var l (some x) type inferred init, t, q, s, k => by
     simp only [Judge.coveredStmt, Bool.and_eq_true] at q
     obtain ⟨⟨⟨q1, q2⟩, q3⟩, q4⟩ := q
@@ -239,7 +243,7 @@ theorem statement_only (I : Inside f has c d) : ∀ (s : Syntax.Stmt) (t : Stmt)
         obtain ⟨⟨k1, k2⟩, rfl⟩ := k
         obtain rfl := place_only I.toSight q2 s.2.2.2.1 k1 o
         simp only [op']
-        exact holds_map (fit_only I.toSight q3 s.2.2.2.2.1 k2) fun _ e => by
+        exact holds_map (fit_only I.toSight (fixed I.toSight e q3) s.2.2.2.2.1 k2) fun _ e => by
           subst e; exact ⟨by rw [at_same I.toSight, at_same I.toSight], by rw [I.locals]; exact I.put _⟩
       case update loc op' p j left e' result back =>
         obtain rfl := placed_only (s.2.2.1 rfl rfl).symm (by simpa [Judge.numberedNode] using q1)
@@ -253,8 +257,11 @@ theorem statement_only (I : Inside f has c d) : ∀ (s : Syntax.Stmt) (t : Stmt)
         · simp only [no, ite_true]; trivial
         · simp only [no, Bool.false_eq_true, ite_false, Into.check, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, beq_iff_eq, Bool.and_eq_true, Into.to, Into.from_] at k2
           obtain ⟨k2, ⟨r, k3⟩, k4⟩ := k2
-          simp only [no, (small_old f c e q3).1, Bool.false_eq_true, ite_false]
-          refine holds_bind (fixed I.toSight e q3 (some to) none u s.2.2.2.2.1 k2.1 (.inr (not_none k2.1 (row_operand o' r)))) fun w ⟨e, _⟩ => ?_
+          simp only [no, new_of c q3 s.2.2.2.2.1, Bool.false_eq_true, ite_false]
+          refine holds_bind ((fixed I.toSight e q3).build (some to) _ u s.2.2.2.2.1 k2.1 (by
+            cases h : fresh u with
+            | false => exact .inr ⟨not_none k2.1 (row_operand o' r), rfl⟩
+            | true => obtain ⟨rfl, h⟩ := row_fresh o' r (fresh_type k2.1 h); exact .inl (by simp [h]))) fun w ⟨e, _⟩ => ?_
           subst e
           simp only [I.hier, r, k3, k4, k2.2]
           exact ⟨by rw [at_same I.toSight, at_same I.toSight], I⟩

@@ -132,6 +132,8 @@ theorem strict_links : ∀ e : Syntax.Expr, Judge.covered e → strict.stricts (
       simp only [strict.stricts, Bool.and_eq_true]
       exact ⟨strict_chain (strict_links e s.1.2), strict_operands es s.2⟩
     exact stricts_of (by simpa using strict_made rfl this)
+  | .array _ es, s => by rw [links]; exact stricts_of (by simpa using strict_made rfl (strict_items es (Bool.and_eq_true_iff.mp s).2))
+  | .dict _ es, s => by rw [links]; exact stricts_of (by simpa using strict_made rfl (strict_entries es (Bool.and_eq_true_iff.mp s).2))
   | .postfix _ (.name k n) [.call i as], s => by
     simp only [Judge.covered, Bool.and_eq_true] at s
     simp only [links, linkNodes]
@@ -143,6 +145,24 @@ theorem strict_operands : ∀ es : List (SyntaxKinds.BinaryOp × Syntax.Expr), J
     simp only [Judge.coveredOps, Bool.and_eq_true] at s
     simp only [operandNodes, strict.stricts, Bool.and_eq_true]
     exact ⟨strict_chain (strict_links e s.1), strict_operands es s.2⟩
+
+theorem strict_items : ∀ es : List Syntax.Expr, Judge.coveredItems es → strict.stricts (nodes text es) = true
+  | [], _ => rfl
+  | e :: es, s => by
+    simp only [Judge.coveredItems, Bool.and_eq_true] at s
+    simp only [nodes, strict.stricts, Bool.and_eq_true]
+    exact ⟨strict_chain (strict_links e s.1), strict_items es s.2⟩
+
+theorem strict_entries : ∀ es : List Syntax.DictEntry, Judge.coveredEntries es → strict.stricts (entryNodes text es) = true
+  | [], _ => rfl
+  | .entry _ k v :: es, s => by
+    simp only [Judge.coveredEntries, Bool.and_eq_true] at s
+    simp only [entryNodes, strict.stricts, Bool.and_eq_true]
+    exact ⟨strict_made rfl (stricts_of (by simpa using ⟨strict_chain (strict_links k s.1.1.2), strict_chain (strict_links v s.1.2)⟩)), strict_entries es s.2⟩
+  | .named _ _ v :: es, s => by
+    simp only [Judge.coveredEntries, Bool.and_eq_true] at s
+    simp only [entryNodes, strict.stricts, Bool.and_eq_true]
+    exact ⟨strict_made rfl (stricts_of (by simpa using strict_chain (strict_links v s.1.2))), strict_entries es s.2⟩
 
 theorem strict_args : ∀ as : List Syntax.Arg, Judge.coveredArgs as → strict.stricts (argNodes text as) = true
   | [], _ => rfl
