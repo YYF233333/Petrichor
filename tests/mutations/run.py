@@ -18,6 +18,7 @@ What a build shows:
 
 - found: a check of what the rules do fails. That is a `#guard` that gives another value, a theorem
   of SpecAudit, which has the examples of the text, or one of Basis that asks for an answer of Godot.
+  Or the programs of tests/cases come out otherwise than without the mistake (below).
 - versions: only proofs about our own definitions fail, as where a relation and its function part.
 - broken: something does not compile, or a fingerprint is another one.
 - green: nothing fails.
@@ -27,6 +28,16 @@ still holds. Where Lean has worked out that it is wrong, or a `#guard` fails, th
 `value` in the record, and otherwise with `proof`: such a one is to be read before it is believed.
 A module that fails keeps those that import it from being built. Checks in these did not run, and
 stand with the result. `versions` or `broken` beside such checks says nothing of what they would show.
+
+Behind each build all programs of tests/cases go through the meaning in Lean, as tests/cases/entry.py
+does it, and are held against what they gave without the mistake. Only what differs counts, and stands
+in the record as `cases`: the name of the case, and whether code is `refused` that has no such mark, code
+with a mark is `taken`, a case gives something `else`, or a reading is `misread`. What finds a mistake
+there and what does in Lean is counted apart. `cases_lost` has the cases whose refusal came to nothing,
+as something in them has no rule any more. They find nothing, since entry.py does not fail for them. Where a module behind the programs does
+not compile none of them runs, and `tests/cases` stands with what was not reached. Many forms have no
+rules yet, so many cases say nothing. Of a mistake that is not found the last lines say how many cases
+cite its clause, and how many of them say something.
 
 What is built are the rules and their checks, without the modules in a folder `Proof` that no check
 imports. These prove something of our own definitions. That one breaks does not say that the rule is
@@ -39,9 +50,10 @@ fingerprints are the same:
 
 - rule: the declarations that are changed, with those that they name;
 - change: the texts of the change;
-- check: one of the checks that found it, with the declarations that it names.
+- check: one of the checks that found it, with the declarations that it names. For a case that is its
+  program and every module behind the programs, as any rule there can have a say in what it gives.
 
-A fingerprint leaves out comments and spaces, and goes one step far. At 7a885211 one step from
+A fingerprint leaves out comments and spaces, and those of rule and check go one step far. At 7a885211 one step from
 `Expr.check` has 100 declarations and all steps have 304; from `row`, the operators, 14 and 84. With
 all steps nearly every change of a rule would have everything built again. What one step does not
 notice: a change behind a declaration that is named, and one on the way from the check to the rule,
@@ -71,6 +83,7 @@ import time
 import tomllib
 
 from declarations import Lean, module, sha
+from programs import MAIN, Programs
 
 if os.name == "nt":
     import msvcrt
@@ -84,7 +97,7 @@ import index  # noqa: E402
 
 LIST, RECORD = HERE / "list.toml", HERE / "record.jsonl"
 WORK = ROOT / "build" / "mutations"
-LOGS, KEPT = WORK / "logs", WORK / "record.jsonl"
+LOGS, KEPT, PROGRAMS = WORK / "logs", WORK / "record.jsonl", WORK / "programs"
 # What a copy has of the tree, and which folders it leaves out.
 ROOTS = "lean", "docs", "src", "tests", "build/gen"
 SKIP = {".lake", ".godot", "__pycache__", "bin"}
@@ -93,6 +106,8 @@ PROVES = {"theorem", "example", "met"}
 CHECKS = PROVES | {"#guard", "asked", "clause"}
 # In seconds. A mistake can keep Lean busy for ever.
 LIMIT = 900
+# So many of the cases that find a mistake stand in the record by name.
+MOST = 10
 
 
 # The list and the record.
@@ -127,11 +142,11 @@ class Mistake:
                 yield from {lean.at(path, line) for line in range(first, first + old.count("\n") + 1)} - {None}
 
 
-def stands(entry, lean):
-    """Whether one of the checks that found a mistake is still there as it was."""
-    return entry["result"] == "found" and any(
+def stands(entry, lean, programs):
+    """Whether one of the checks or cases that found a mistake is still there as it was."""
+    return entry["result"] == "found" and (any(
         by in ("value", "proof") and path in lean.paths and any(c.name == name and lean.print([c]) == print_ for c in lean.commands(path))
-        for path, _, name, by, print_ in entry["failed"])
+        for path, _, name, by, print_ in entry["failed"]) or any(programs.print(name, lean) == print_ for name, _, print_ in entry["cases"]))
 
 
 # The copies.
@@ -206,15 +221,15 @@ class Copy:
         remove(self.cache)
         shutil.copytree(other.cache, self.cache, copy_function=lambda a, b: os.link(a, b) if "artifacts" in pathlib.Path(a).parts else shutil.copyfile(a, b))
 
-    def build(self, name, targets):
-        """The exit code, None where it took too long, what Lake says, and the seconds."""
+    def call(self, command, log):
+        """The exit code, None where it took too long, what the command says, and the seconds."""
         LOGS.mkdir(parents=True, exist_ok=True)
-        log, start = LOGS / f"{name}.txt", time.monotonic()
+        log, start = LOGS / log, time.monotonic()
         env = {**os.environ, "LAKE_ARTIFACT_CACHE": "true", "LAKE_RESTORE_ARTIFACTS": "true", "LAKE_CACHE_DIR": str(self.cache)}
         # On Linux a Lake that outlives its run, as when the connection to the machine breaks, still keeps others out.
         apart = {"creationflags": 0x4000} if os.name == "nt" else {"start_new_session": True, "pass_fds": [self.held.fileno()]}
         with log.open("wb") as out:
-            run = subprocess.Popen(["lake", "build", *targets], cwd=self.tree / "lean", stdout=out, stderr=subprocess.STDOUT, env=env, **apart)
+            run = subprocess.Popen(command, cwd=self.tree / "lean", stdout=out, stderr=subprocess.STDOUT, env=env, **apart)
             try:
                 code = run.wait(LIMIT)
             except subprocess.TimeoutExpired:
@@ -225,6 +240,13 @@ class Copy:
                     os.killpg(run.pid, signal.SIGKILL)
                 run.wait()
         return code, log.read_text(encoding="utf-8", errors="replace"), round(time.monotonic() - start)
+
+    def build(self, name, targets):
+        return self.call(["lake", "build", *targets], f"{name}.txt")
+
+    def says(self, name):
+        """The same of the command for the programs of the cases. All that stands behind it has to be built."""
+        return self.call(["lake", "env", "lean", "--run", MAIN, PROGRAMS], f"{name}.cases.txt")
 
     def cached(self):
         return {p for p in self.cache.rglob("*") if p.is_file()}
@@ -272,7 +294,7 @@ def shown(command, message):
 
 
 def judge(code, said, base, now, kind, edited):
-    """The result, the checks that failed, and the files with checks that were not built."""
+    """The checks that failed, the files that failed with them, and those with checks that were not built for that."""
     failed, built = {}, set()
     for path, line, message in ERROR.findall(said):
         command = now.at(path, int(line)) if path in now.paths else None
@@ -288,9 +310,14 @@ def judge(code, said, base, now, kind, edited):
         built = {m.replace(".", "/") + ".lean" for m in BUILT.findall(said)}
     asked = now.paths.keys() if kind == "all" else frozenset().union(*map(now.behind, now.asked(kind)))
     missed = sorted(p for p in asked if p not in down | built and down & now.behind(p) and any(c.word in CHECKS for c in now.commands(p)))
-    kinds = {f[3] for f in failed.values()}
-    result = "green" if code == 0 else "found" if kinds & {"value", "proof"} else "versions" if "versions" in kinds else "broken"
-    return result, list(failed.values()), missed
+    return list(failed.values()), down, missed
+
+
+def result(code, failed, cases):
+    kinds = {f[3] for f in failed}
+    if kinds & {"value", "proof"} or cases:
+        return "found"
+    return "versions" if "versions" in kinds else "broken" if kinds or code != 0 else "green"
 
 
 def told(entry):
@@ -299,6 +326,11 @@ def told(entry):
     parts = [entry["result"]]
     if by:
         parts.append(f"{', '.join(f'{k} {n}' for k, n in by.items())} in {', '.join(sorted({f[0] for f in entry['failed']}))}")
+    if entry["cases"]:
+        places = list(dict.fromkeys(name.partition(" | ")[0] for name, _, _ in entry["cases"]))
+        parts.append(f"cases {', '.join(f'{k} {n}' for k, n in entry['cases_all'].items())} in {', '.join(places[:3])}{' and others' * (len(places) > 3)}")
+    if entry["cases_lost"]:
+        parts.append(f"refusals without a rule any more in {len(entry['cases_lost'])} cases{' or more' * (len(entry['cases_lost']) == MOST)}")
     if entry["not_reached"]:
         parts.append(f"{len(entry['not_reached'])} files with checks not reached")
     return "; ".join(parts)
@@ -334,17 +366,23 @@ def run(chosen, again, kind, jobs):
     first, *others = [Copy(n, held) for n in range(1, jobs + 1)]
     first.start()
     first.bring()
-    base = Lean(first.tree)
+    base, programs = Lean(first.tree), Programs()
     own, proofs = (["+" + module(p) for p in base.asked(k)] for k in ("own", "proofs"))
     # The rules are built for all kinds, as the fingerprints ask Lean what they name.
     whole, targets = {"own": (own, own), "proofs": (own + proofs, proofs), "all": ([], [])}[kind]
     passes(first, whole)
+    if kind != "proofs":
+        programs.write(PROGRAMS)
+        _, said, seconds = first.says("as it is")
+        as_said = programs.read(said) or sys.exit(said[-3000:])
+        print(f"the cases as it is: {sum(len(s.wrong) for s in as_said)} do not fit, {seconds} s", flush=True)
     entries = [json.loads(line) for line in recorded()]
     results, todo, waiting, done = {}, [], queue.SimpleQueue(), queue.SimpleQueue()
     for m in chosen:
         m.print = base.print(list(m.places(base)))
-        before = next((e for e in reversed(entries) if (e["name"], e["change"], e["rule_print"], e["targets"]) == (m.name, m.change, m.print, kind)), None)
-        if before and stands(before, base) and not again:
+        # A line without `cases` is older than their use here.
+        before = next((e for e in reversed(entries) if (e["name"], e["change"], e["rule_print"], e["targets"]) == (m.name, m.change, m.print, kind) and "cases" in e), None)
+        if before and stands(before, base, programs) and not again:
             results[m] = before
             print(f"{m.name}: as at {before['commit']}, {told(before)}")
         else:
@@ -357,38 +395,65 @@ def run(chosen, again, kind, jobs):
         passes(copy, whole)
     as_it_is = {file: (first.tree / file).read_bytes() for m in todo for file, _, _ in m.edits}
 
+    def shows(copy, m):
+        """The result, the checks that failed, the cases that differ, those that say nothing any more, what was not reached, and the seconds."""
+        code, said, seconds = copy.tries(m, as_it_is, targets)
+        now, cases, lost = Lean(copy.tree), [], []
+        failed, down, missed = judge(code, said, base, now, kind, copy.changed)
+        if kind != "proofs" and (code is None or down & now.behind(MAIN)):
+            missed.append("tests/cases")
+        elif kind != "proofs":
+            stopped, said, more = copy.says(m.name)
+            seconds += more
+            if stopped == 0 and (now_said := programs.read(said)):
+                cases, lost = programs.differ(as_said, now_said, base)
+            else:
+                failed.append(["tests/cases", 0, None, "broken", None])
+        return result(code, failed, cases), failed, cases, lost, missed, seconds
+
     def work(copy):
         try:
             while True:
                 m = waiting.get_nowait()
-                code, said, seconds = copy.tries(m, as_it_is, targets)
-                done.put((m, seconds, judge(code, said, base, Lean(copy.tree), kind, copy.changed)))
+                done.put((m, shows(copy, m)))
         except queue.Empty:
             pass
         except Exception as error:
-            done.put((None, 0, error))
+            done.put((None, error))
 
     for copy in [first, *others]:
         threading.Thread(target=work, args=[copy], daemon=True).start()
     for _ in todo:
-        m, seconds, shows = done.get()
+        m, shown_ = done.get()
         if m is None:
-            raise shows
-        result, failed, missed = shows
+            raise shown_
+        outcome, failed, cases, lost, missed, seconds = shown_
         results[m] = entry = {
             "at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "commit": commit, "name": m.name, "rule": m.rule, "makes": m.makes,
-            "wrong": m.wrong, "result": result, "failed": failed, "not_reached": missed, "seconds": seconds, "jobs": 1 + len(others),
+            "wrong": m.wrong, "result": outcome, "failed": failed, "cases": cases[:MOST],
+            "cases_all": collections.Counter(what for _, what, _ in cases), "cases_lost": lost[:MOST], "not_reached": missed, "seconds": seconds, "jobs": 1 + len(others),
             "on": f"{platform.system()}, {os.cpu_count()} threads", "targets": kind, "rule_print": m.print, "change": m.change}
         record(json.dumps(entry, ensure_ascii=False))
         print(f"{m.name}: {told(entry)}, {seconds} s", flush=True)
+    for m in chosen if kind != "proofs" else []:
+        if results[m]["result"] != "found":
+            print(f"{m.name} is not found, and {programs.about(m.rule, as_said)}")
     return {m: results[m] for m in chosen}
 
 
+def found_by(entry):
+    """What found a mistake: a check in Lean, a case, or both. Otherwise the result."""
+    if entry["result"] != "found":
+        return entry["result"]
+    kinds = {f[3] for f in entry["failed"]}
+    lean = "a value in Lean" if "value" in kinds else "a proof in Lean" if "proof" in kinds else None
+    return "found by " + " and ".join(filter(None, [lean, "a case" if entry["cases"] else None]))
+
+
 def count(listed, results, rules):
-    """How many of each batch were found, and how many clauses have mistakes."""
+    """How many of each batch were found and by what, and how many clauses have mistakes."""
     for batch in dict.fromkeys(m.batch for m in results):
-        shows = collections.Counter(e["result"] + (" by a proof alone" if e["result"] == "found" and not any(f[3] == "value" for f in e["failed"]) else "")
-                                    for m, e in results.items() if m.batch == batch)
+        shows = collections.Counter(found_by(e) for m, e in results.items() if m.batch == batch)
         print(f"{batch}: " + ", ".join(f"{k} {n}" for k, n in shows.items()))
     makes = collections.defaultdict(set)
     for m in listed:

@@ -75,17 +75,21 @@ def files_of(project):
     return own + named
 
 
+def handed(project, files, folder):
+    """A program with its readings, as EntryMain.lean reads it."""
+    parts = [f"project {project.name}\n".encode()]
+    for f in files:
+        parts.append(f"file {len(f.bytes)} {f.path}\n".encode() + f.bytes + b"\n")
+        if (text := reading_of(folder, project, f)) is not None:
+            parts.append(f"reading {len(text)} {f.path}\n".encode() + text + b"\n")
+    return b"".join(parts)
+
+
 def answers(programs, folder):
     """name -> what EntryMain.lean says."""
     with tempfile.TemporaryDirectory() as work:
         path = pathlib.Path(work, "programs")
-        with path.open("wb") as out:
-            for project, files in programs:
-                out.write(f"project {project.name}\n".encode())
-                for f in files:
-                    out.write(f"file {len(f.bytes)} {f.path}\n".encode() + f.bytes + b"\n")
-                    if (text := reading_of(folder, project, f)) is not None:
-                        out.write(f"reading {len(text)} {f.path}\n".encode() + text + b"\n")
+        path.write_bytes(b"".join(handed(project, files, folder) for project, files in programs))
         said = subprocess.run(["lake", "env", "lean", "--run", "Meaning/EntryMain.lean", path], cwd=LEAN, capture_output=True, encoding="utf-8")
     if said.returncode:
         sys.exit(said.stderr or said.stdout[-2000:])
@@ -104,6 +108,11 @@ def akin(rule, rules):
     return not rules or any(rule == r or r.startswith(rule) or rule.startswith(r) for r in rules)
 
 
+# What does not fit a program: `refused` though it has no such mark, `taken` though it has one, `misread`, or a case gives something
+# `else`; the file, the line in it, and the whole in words.
+Wrong = collections.namedtuple("Wrong", "what file line text")
+
+
 class Said:
     """What was said of one program, held against its marks."""
 
@@ -112,7 +121,6 @@ class Said:
         self.scripts = [m for m in project.marks if m.path.endswith(".pet")]
         self.cut = answer.get("cut")
         self.found, self.wrong = set(), []
-        last = self.cut or answer
         refused = [("illegal" if answer["says"] == "illegal" else "rejected", s) for s in answer["why"]] if answer["says"] in ("illegal", "rejected") else []
         seen = {tuple(s) for _, s in refused}
         if self.cut:
@@ -133,17 +141,25 @@ class Said:
             if not right and (project.name, line, rule) not in KNOWN:
                 code = file.bytes.split(b"\n")[line - 1].decode(errors="replace").strip()
                 why = "with another clause than " + " ".join(near[0].rules) if near else "beside the mark" if here else "without a mark"
-                self.wrong.append(f"{project.name}: {file.path}:{line}:{column + 1} is refused by §{rule} {why} ({how}): {code}")
-        if last["says"] == "accepted":
-            taken = "" if last is answer else " without what was cut"
-            # A mark whose member was cut is not in what was accepted. Where a member was refused, its mark is found or it is wrong above.
-            if last is answer and self.scripts:
-                self.wrong.append(f"{project.name}: accepted{taken}, with {len(self.scripts)} marks")
+                self.wrong.append(Wrong("refused", file, line, f"{project.name}: {file.path}:{line}:{column + 1} is refused by §{rule} {why} ({how}): {code}"))
+        # What is left of a program that was cut shows nothing here: a mark can stand at one of two members, and the other was cut.
+        if answer["says"] == "accepted" and self.scripts:
+            self.wrong.append(Wrong("taken", files[0], self.scripts[0].line, f"{project.name}: accepted, with {len(self.scripts)} marks"))
         if answer["says"] == "misread":
-            self.wrong.append(f"{project.name}: {answer['why']}, {files[answer['file']].path}, lines {answer['lines']} of its reading")
+            file = files[answer["file"]]
+            self.wrong.append(Wrong("misread", file, 0, f"{project.name}: {answer['why']}, {file.path}, lines {answer['lines']} of its reading"))
         for c in answer.get("cases", []) + (self.cut or {}).get("cases", []):
             if c["gave"] == "different":
-                self.wrong.append(f"{project.name}:{c['line']} {c['title']}\n  want {c['want']}\n  got  {c['got']}")
+                self.wrong.append(Wrong("else", files[0], c["line"], f"{project.name}:{c['line']} {c['title']}\n  want {c['want']}\n  got  {c['got']}"))
+
+    def takes(self, mark):
+        """Whether what is marked stands in a program that was accepted. What was cut out of it has only blanks there."""
+        if (self.cut or self.answer)["says"] != "accepted":
+            return False
+        if not self.cut:
+            return True
+        text = self.cut["left"][[f.path for f in self.files].index(mark.path)]
+        return bool(text.encode().split(b"\n")[mark.line - 1][mark.begin:mark.end].strip())
 
 
 def count(title, all_):
@@ -195,7 +211,7 @@ def main():
     wrong = [w for s in all_ for w in s.wrong]
     print(f"{len(wrong)} wrong" if wrong else "nothing wrong")
     for w in wrong:
-        print(f"WRONG {w}")
+        print(f"WRONG {w.text}")
     return bool(wrong)
 
 
