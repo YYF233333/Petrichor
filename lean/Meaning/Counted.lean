@@ -324,14 +324,14 @@ def any (v : Value) : Value := .variant v
 def number (x : Float) : Value := .float x.toBits
 def name (s : String) : Value := .text .name s
 def ints := through (.array (.builtin .int)) (.array #[.int 1, .int 2])
--- §3.1.1.2d §6.1.2.1a, ch6/encode.pet:182.
+-- §3.1.1.2e §6.1.2.1a, ch6/encode.pet:182.
 #guard [.text .string "a", number 1.5].all fun v => ints "append" [any v] == ([.int 1, .int 2], ["ElementType"])
 #guard ints "set" [.int 0, any (.text .string "a")] == ([.int 1, .int 2], ["ElementType"])
-#guard ints "append" [any (.int 3)] == ([.int 1, .int 2, .int 3], []) && ints "append" [any (.bool true)] == ([.int 1, .int 2, .int 1], [])
+#guard ints "append" [any (.int 3)] == ([.int 1, .int 2, .int 3], []) && ints "append" [any (.bool true)] == ([.int 1, .int 2], ["ElementType"])
 -- ch6/encode.pet:114. An `int` goes into an `Array[float]` as a `float`, and texts take the kind of the array.
 def floats := through (.array (.builtin .float)) (.array #[number 0.5])
 #guard floats "append" [any (.int 1)] == ([number 0.5, number 1], []) && floats "set" [.int 0, any (.int 2)] == ([number 2], [])
-  && floats "append" [any (.bool false)] == ([number 0.5, number 0], [])
+  && floats "append" [any (.bool false)] == ([number 0.5], ["ElementType"])
 #guard through (.array (.builtin .nodePath)) (.array #[]) "append" [any (.text .string "a//b")] == ([.text .path "a/b"], [])
 #guard through (.array (.builtin .stringName)) (.array #[name "n"]) "append" [any (.text .string "a")] == ([name "n", name "a"], [])
 #guard through (.array (.builtin .string)) (.array #[.text .string "t"]) "append" [any (name "b")] == ([.text .string "t", .text .string "b"], [])
@@ -418,9 +418,8 @@ def within (a b : Value) : Bool :=
   w.equal .variant .variant (any x) (any y)
 #guard ({} : World).equal (.option int) .variant (some_ (.int 1)) (any (number 1)) && !within (.int 1) (number 1) && within (.int 1) (.int 1) && within (.text .string "a") (name "a") && ({} : World).equal .variant .variant (any (.int 1)) (any (number 1))
 
--- §3.1.1.2d, ch3/convert.pet: a truth value as a number, also within `T?`. A text is none.
-#guard convert (.builtin .bool) int (.bool true) == .int 1 && convert (.builtin .bool) (.builtin .float) (.bool false) == number 0
-  && convert (.option (.builtin .bool)) (.option int) (some_ (.bool true)) == some_ (.int 1) && convert (.builtin .bool) .variant (.bool true) == any (.bool true)
+-- §3.1.1.3a §3.1.1.5 A whole number as one with a fraction within `T?`, and a truth value as what it is in a `Variant`.
+#guard convert (.option int) (.option (.builtin .float)) (some_ (.int 1)) == some_ (number 1) && convert (.builtin .bool) .variant (.bool true) == any (.bool true)
 -- §3.1.1.2c, ch3/paths.pet, and what Godot 4.8 makes of these.
 #guard [("a//b", "a/b"), ("/a/", "/a"), ("//", "/"), ("a:b:", "a:b"), ("a:", "a"), (":b", ":b"), ("a::b", ""), ("", ""), ("/a//b:x:y", "/a/b:x:y")].all fun (s, t) =>
   convert (.builtin .string) (.builtin .nodePath) (.text .string s) == .text .path t && literal (.nodePath s) (.builtin .nodePath) == .text .path t

@@ -90,12 +90,47 @@ def tidies {gives} (t : Takes gives) (l : Loses gives) : Choice Pair Bool (Excep
   apart := by decide
   bears := [`Basis.tableRule, `Basis.assignRule]
 
-/-- GDScript assigns it, and it loses nothing, or stands among the exceptions. -/
-def Rule (gives : Question → String) (excused : Pair → Bool) (s t : Builtin) : Prop :=
-  Assigns gives s t ∧ (MakesOne gives s t ∨ Renews gives s t → excused (s, t) = true)
+/-- Nothing is lost by these. The engine means to take them away (godot#40336, godot#112695), and by principle A1.3 no rule rests on what is
+about to change. -/
+def truths : List Pair := [(.bool, .int), (.bool, .float)]
+
+/-- What is taken loses nothing (principle A4.1). -/
+def LosesNothing (gives : Question → String) (take : Pair → Bool) : Prop :=
+  ∀ p, take p = true → Assigns gives p.1 p.2 ∧ ¬ (MakesOne gives p.1 p.2 ∨ Renews gives p.1 p.2)
+
+theorem bool_kept {gives} (h : BoolKept gives) {t : Builtin} (m : t = .int ∨ t = .float) : ¬ (MakesOne gives .bool t ∨ Renews gives .bool t) := by
+  rintro (⟨a, b, fa, fb, e⟩ | ⟨m, _⟩)
+  · cases a <;> first | exact fa.elim | skip
+    cases b <;> first | exact fb.elim | skip
+    rename_i a b
+    have := h.says (t, a, b) (by rcases m with rfl | rfl <;> cases a <;> cases b <;> decide)
+    simp only at this
+    rw [this] at e
+    exact absurd e (by decide)
+  · exact absurd m (by decide)
+
+def truthsApart {gives} (t : Takes gives) (b : BoolKept gives) : Choice Pair Bool (LosesNothing gives) where
+  what := "A truth value goes to no number by itself: `int(b)` and `float(b)` say it. GDScript takes it, and nothing is lost. The owner refuses it, since Godot 5.0 is to take it away and it hides mistakes: in Godot XR Tools the third `true` of `player_body.move_and_collide(offset, true, true, true)` stands for `safe_margin: float` and makes 0.001 metres 1 metre. The price is an `int(...)` in some 348 places of 87 out of 1,629 projects, counted by the text, which a migration can write."
+  reopen := "Godot settles on keeping this conversion, or a migration meets a form that it cannot repair"
+  taken := fun _ => false
+  other := (truths.contains ·)
+  taken_meets := fun _ h => nomatch h
+  other_meets p m := by
+    have m : p = (.bool, .int) ∨ p = (.bool, .float) := by simpa [truths] using m
+    rcases m with rfl | rfl
+    · exact ⟨(assigns_iff t (by decide)).mpr (by decide), bool_kept b (.inl rfl)⟩
+    · exact ⟨(assigns_iff t (by decide)).mpr (by decide), bool_kept b (.inr rfl)⟩
+  source := assignment
+  example_ := (.bool, .float)
+  apart := by decide
+  bears := [`Basis.tableRule, `Basis.assignRule]
+
+/-- GDScript assigns it, and it loses nothing, or stands among the exceptions. Of truth values one that is not `true` for a pair says nothing. -/
+def Rule (gives : Question → String) (excused truth : Pair → Bool) (s t : Builtin) : Prop :=
+  Assigns gives s t ∧ ((s, t) ∈ truths → truth (s, t) = true) ∧ (MakesOne gives s t ∨ Renews gives s t → excused (s, t) = true)
 
 /-- What the text takes. -/
-def ours : List Pair := wholes ++ paths ++ kept ++ [(.bool, .int), (.bool, .float)]
+def ours : List Pair := wholes ++ paths ++ kept
 
 theorem ours_iff {H : Hier} {s t : Builtin} : Types.Widens H (.builtin s) (.builtin t) ↔ (s, t) ∈ ours := by
   constructor
@@ -103,49 +138,36 @@ theorem ours_iff {H : Hier} {s t : Builtin} : Types.Widens H (.builtin s) (.buil
   · intro h
     simp only [ours, wholes, paths, kept, List.cons_append, List.nil_append, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at h
     rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
-      ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> constructor
+      ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> constructor
 
-/-- Each assignment of GDScript has its place: taken, or refused because something is lost. -/
-theorem placed : ∀ p ∈ accepted, p ∈ ours ∨ p ∉ wholes ++ paths ∧
+/-- Each assignment of GDScript has its place: taken, or refused as one of a truth value or because something is lost. -/
+theorem placed : ∀ p ∈ accepted, p ∈ ours ∨ p ∈ truths ∨ p ∉ wholes ++ paths ∧
     (p ∈ losses.map (·.types) ∧ p.1 ≠ .bool ∨ p ∈ renewals.map (·.1) ∧ p.1 ∈ Builtin.bareArray :: packed) := by
   decide +kernel
 
-theorem bool_kept {gives} (h : BoolKept gives) {t : Builtin} (m : t = .int ∨ t = .float) : ¬ MakesOne gives .bool t := by
-  rintro ⟨a, b, fa, fb, e⟩
-  cases a <;> first | exact fa.elim | skip
-  cases b <;> first | exact fb.elim | skip
-  rename_i a b
-  have := h.says (t, a, b) (by rcases m with rfl | rfl <;> cases a <;> cases b <;> decide)
-  simp only at this
-  rw [this] at e
-  exact absurd e (by decide)
-
-/-- **03 §3.1.1 item 2, between two of the engine's types**, is what GDScript does, principle A4.1 and the two choices. -/
+/-- **03 §3.1.1 item 2, between two of the engine's types**, is what GDScript does, principle A4.1 and the three choices. -/
 theorem table_derived {gives} (takes : Takes gives) (loses : Loses gives) (copies : Copies gives) (bools : BoolKept gives)
     (keep : Kept gives) {H : Hier} {s t : Builtin} (ne : s ≠ t) :
     Types.Widens H (.builtin s) (.builtin t) ↔
-      Rule gives (fun p => (rounds takes loses).taken p || (tidies takes loses).taken p) s t := by
+      Rule gives (fun p => (rounds takes loses).taken p || (tidies takes loses).taken p) (truthsApart takes bools).taken s t := by
   have ex : ((rounds takes loses).taken (s, t) || (tidies takes loses).taken (s, t)) = true ↔ (s, t) ∈ wholes ++ paths := by
     simp [rounds, tidies]
   unfold Rule
   rw [ours_iff, assigns_iff takes ne, ex]
   constructor
   · intro h
-    have sort : ∀ p ∈ ours, p ∈ accepted ∧ (p ∈ wholes ++ paths ∨
-        p.1 ∉ Builtin.bareArray :: packed ∧ (p ∈ kept ∨ p.1 = .bool ∧ (p.2 = .int ∨ p.2 = .float))) := by decide +kernel
-    obtain ⟨a, e⟩ := sort (s, t) h
-    refine ⟨a, fun r => ?_⟩
+    have sort : ∀ p ∈ ours, p ∈ accepted ∧ p ∉ truths ∧ (p ∈ wholes ++ paths ∨ p.1 ∉ Builtin.bareArray :: packed ∧ p ∈ kept) := by decide +kernel
+    obtain ⟨a, n, e⟩ := sort (s, t) h
+    refine ⟨a, fun m => absurd m n, fun r => ?_⟩
     rcases e with e | ⟨c, e⟩
     · exact e
-    · rcases r with r | r
-      · rcases e with e | ⟨rfl, e⟩
-        · obtain ⟨a, b, _, _, r⟩ := r
-          exact absurd r (keep.says (s, t) e a b)
-        · exact absurd r (bool_kept bools e)
+    · rcases r with ⟨a, b, _, _, r⟩ | r
+      · exact absurd r (keep.says (s, t) e a b)
       · exact absurd r.1 c
-  · rintro ⟨a, r⟩
-    rcases placed (s, t) a with h | ⟨e, h⟩
+  · rintro ⟨a, n, r⟩
+    rcases placed (s, t) a with h | m | ⟨e, h⟩
     · exact h
+    · exact nomatch n m
     · rcases h with ⟨h, nb⟩ | ⟨h, c⟩
       · exact (e (r (.inl (makes_one loses h nb)))).elim
       · obtain ⟨x, m, e'⟩ := List.mem_map.mp h

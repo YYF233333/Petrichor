@@ -380,7 +380,7 @@ def superOf : Claims := { value := static, type := fun
   | _ => (.builtin .int, int) }
 #guard breaks superOf [supers false] == []
 #guard breaks superOf [supers true] == ["1.4.2"]
--- §2.2.2a What the engine's class has, and what a base has.
+-- §2.2.2a §2.2.2a1 §2.2.2a4 What the engine's class has, and what a base has.
 #guard breaks { value := static } [[var "reference" (some (ty "int")) none]] == ["2.2.2a"]
 #guard breaks { value := static } [[func "reference" [] (ty "void") []]] == ["2.2.2a"]
 #guard breaks { value := static } [[var "free" (some (ty "int")) none]] == ["2.2.2a"]
@@ -434,8 +434,20 @@ def bases : Claims := { value := static, type := fun
   | "void" => (.void, .void)
   | _ => (.builtin .int, int) }
 #guard breaks bases [[class_ (some "Base") [var "a" (some (ty "int")) none], class_ (some "Sub") [class_ (some "b") []] (some (ty "Base"))]] == []
-#guard breaks bases [[class_ (some "Base") [var "a" (some (ty "int")) none], class_ (some "Sub") [class_ (some "a") []] (some (ty "Base"))]]
-  == ["2.2.2a"]
+-- §2.2.2a3 An inner class takes the name of any member of a script above it, and of none of the engine (§2.2.2a4). Nothing else takes a name that is there.
+def oneName (a b : B Syntax.Item) (more : List (B Syntax.Item) := []) : List String :=
+  breaks { bases with type := fun | "Sub" => (.cls (.script ⟨0, 3⟩), script 3) | s => bases.type s }
+    [[class_ (some "Base") [a, class_ (some "Beside") []], class_ (some "Sub") [b] (some (ty "Base"))] ++ more]
+#guard [var "a" (some (ty "int")) none, var "a" (some (ty "int")) none false, const "a" (num 1), func "a" [] (ty "void") [], func "a" [] (ty "void") [] false,
+  struct "a" [], class_ (some "a") []].all fun a => oneName a (class_ (some "a") []) == []
+    && [var "a" (some (ty "int")) none, const "a" (num 1), struct "a" []].all fun b => oneName a b == ["2.2.2a"]
+#guard oneName (class_ (some "a") []) (func "a" [] (ty "void") []) == ["2.2.2a"]
+-- The class in between has the name now.
+#guard oneName (var "a" (some (ty "int")) none) (class_ (some "a") []) [class_ (some "Low") [var "a" (some (ty "int")) none] (some (ty "Sub"))] == ["2.2.2a"]
+#guard oneName (var "a" (some (ty "int")) none) (class_ (some "a") []) [class_ (some "Low") [class_ (some "a") []] (some (ty "Sub"))] == []
+-- The name means what each class sees.
+#guard oneName x (class_ (some "x") []) [func "g" [] (ty "void") []] == []
+  && breaks bases [[class_ (some "Base") [x], class_ (some "Sub") [class_ (some "x") [], func "g" [] (ty "void") [print (nm "x")]] (some (ty "Base"))]] == ["2.3.3b", "2.2.3"]
 -- §2.3.3b The engine's member comes before what stands around the class.
 #guard breaks { bases with value := fun s l => .read (.static l .bare ⟨top, id s⟩) int }
   [[var "wait_time" (some (ty "int")) none, class_ (some "Sub") [func "g" [] (ty "void") [print (nm "wait_time")] false] (some (ty "Timer"))]]
@@ -727,10 +739,15 @@ def g_ (static := true) : B Syntax.Item := func "g" [] (ty "void") [print (num 1
 #guard breaks { tells with type := family.type } [[class_ (some "Base") [g_ false], class_ (some "Sub") [untyped "g" [Trial.give (call "a")] false] (some (ty "Base")),
   func "a" [] (ty "void") []]] == []
 
--- §2.2.2a, ch2/override.pet: the functions that the engine calls are its own names too. `_static_init` is none of them.
+-- §2.2.2a2 §2.2.2a4, ch2/override.pet: the functions that the engine calls are its own names too. `_static_init` is none of them.
 def ofNode (name : String) : List String :=   -- `Timer` is a Node.
   breaks bases [[class_ (some "Inner") [var name (some (ty "int")) (some (num 0)) false] (some (ty "Timer"))]]
 #guard ["_init", "_ready", "_process", "_get", "_notification"].all (ofNode · == ["2.2.2a"]) && ofNode "_static_init" == [] && ofNode "make" == []
+def classOfNode (name : String) : List String :=
+  breaks bases [[class_ (some "Inner") [class_ (some name) []] (some (ty "Timer"))]]
+#guard ["add_child", "is_stopped", "free", "paused", "_ready", "_notification", "_init"].all (classOfNode · == ["2.2.2a"]) && classOfNode "make" == []
+-- §3.1.1.2e A truth value is no number, whatever conversion is claimed.
+#guard breaks { value := static } [[var "x" (some (ty "int")) (some do return .literal (← node) (.bool true))]] == ["3.1.1"]
 
 -- §3.5.1e2 §4.4.2b §6.1.2.1a3, ch4/compare.pet: two numbers in Variants by their values. Two NAN are not equal, and what is within is compared by kind.
 def held (x y : B Syntax.Expr) (op : SyntaxKinds.BinaryOp := .equal) : List String :=

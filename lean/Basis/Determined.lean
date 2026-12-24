@@ -96,20 +96,22 @@ met same_determined by same_determined_met
 /-! ## 03 §3.1.1 -/
 
 /-- The assignments between two of the engine's own types that are taken: only those of GDScript (A1.2); one that makes one value of two
-or another container only as a written exception (A4.1), and the exceptions on the list are two; and each other one of GDScript's (A1.2). -/
+or another container only as a written exception (A4.1), and the exceptions on the list are two; and each other one of GDScript's (A1.2), but that
+nothing is said of those that the engine is about to take away (A1.3). -/
 def TableBase (gives : Question → String) (r : Types.Builtin → Types.Builtin → Prop) : Prop :=
   (∀ s t, r s t → s ≠ t ∧ Assigns gives s t) ∧
   (∀ s t, r s t → MakesOne gives s t ∨ Renews gives s t → (s, t) ∈ wholes ++ paths) ∧
-  ∀ s t, s ≠ t → Assigns gives s t → ¬ (MakesOne gives s t ∨ Renews gives s t) → r s t
+  ∀ s t, s ≠ t → Assigns gives s t → (s, t) ∉ truths → ¬ (MakesOne gives s t ∨ Renews gives s t) → r s t
 
 def tableRule (s t : Types.Builtin) : Prop := Types.Widens SpecAudit.H (.builtin s) (.builtin t)
 
 theorem widens_apart {s t : Types.Builtin} (h : tableRule s t) : s ≠ t := by rintro rfl; cases h
 
 theorem table_facts {gives} (takes : Takes gives) (loses : Loses gives) (copies : Copies gives) (bools : BoolKept gives) (keep : Kept gives) {s t : Types.Builtin} (ne : s ≠ t) :
-    tableRule s t ↔ Assigns gives s t ∧ (MakesOne gives s t ∨ Renews gives s t → (s, t) ∈ wholes ++ paths) := by
-  refine (table_derived takes loses copies bools keep ne).trans (and_congr_right fun _ => ?_)
-  simp [rounds, tidies]
+    tableRule s t ↔ Assigns gives s t ∧ (s, t) ∉ truths ∧ (MakesOne gives s t ∨ Renews gives s t → (s, t) ∈ wholes ++ paths) := by
+  refine (table_derived takes loses copies bools keep ne).trans (and_congr_right fun _ => and_congr ?_ ?_)
+  · simp [truthsApart]
+  · simp [rounds, tidies]
 
 open Classical in
 /-- Does the rule take the assignment? -/
@@ -124,18 +126,30 @@ theorem says_pairs {gives} {c : Choice Pair Bool (Exception gives)} {ps : List P
     have m : p ∈ ps := by simpa using n
     simpa [m] using k p m
 
-/-- The table is determined by GDScript, principles A1.2 and A4.1, and two choices: whole numbers round, and a text and a path become each other.
+theorem says_none {gives} {c : Choice Pair Bool (LosesNothing gives)} {ps : List Pair} (h : c.taken = fun _ => false) (o : c.other = (ps.contains ·))
+    (r : Types.Builtin → Types.Builtin → Prop) : (Entry.mk c takesPair).Says r ↔ ∀ p ∈ ps, ¬ r p.1 p.2 := by
+  simp only [Entry.Says, h, o, takesPair]
+  constructor
+  · intro k p m; simpa [m] using k p (by simp [m])
+  · intro k p n
+    have m : p ∈ ps := by simpa using n
+    simpa [m] using k p m
+
+/-- The table is determined by GDScript, principles A1.2 and A4.1, and three choices: whole numbers round, a text and a path become each other, and
+a truth value becomes no number.
 
 The base: `TableBase`, 3 lines, over `Assigns`, `MakesOne` and `Renews` (Convert.lean) and the answers of Godot. What the type leaves out:
 what value comes, and whether one comes. It says which pairs are taken and no more. That the value is Godot's is 4.231. That a conversion
 between two of the engine's own types never stops with an error is seen in those that were run (`Loses`, `Kept`), and no principle says it. -/
 theorem table_determined {gives} (takes : Takes gives) (loses : Loses gives) (copies : Copies gives) (bools : BoolKept gives) (keep : Kept gives) :
-    Determined (TableBase gives) [⟨rounds takes loses, takesPair⟩, ⟨tidies takes loses, takesPair⟩] tableRule := by
+    Determined (TableBase gives) [⟨rounds takes loses, takesPair⟩, ⟨tidies takes loses, takesPair⟩, ⟨truthsApart takes bools, takesPair⟩] tableRule := by
   have wholes_ (r) : (Entry.mk (rounds takes loses) takesPair).Says r ↔ ∀ p ∈ wholes, r p.1 p.2 := says_pairs rfl rfl r
   have paths_ (r) : (Entry.mk (tidies takes loses) takesPair).Says r ↔ ∀ p ∈ paths, r p.1 p.2 := says_pairs rfl rfl r
+  have truths_ (r) : (Entry.mk (truthsApart takes bools) takesPair).Says r ↔ ∀ p ∈ truths, ¬ r p.1 p.2 := says_none rfl rfl r
   have facts {s t : Types.Builtin} (ne : s ≠ t) := table_facts takes loses copies bools keep (s := s) (t := t) ne
-  have holds : TableBase gives tableRule := ⟨fun s t h => ⟨widens_apart h, ((facts (widens_apart h)).mp h).1⟩, fun s t h l => ((facts (widens_apart h)).mp h).2 l,
-    fun s t ne a n => (facts ne).mpr ⟨a, fun l => absurd l n⟩⟩
+  have holds : TableBase gives tableRule := ⟨fun s t h => ⟨widens_apart h, ((facts (widens_apart h)).mp h).1⟩, fun s t h l => ((facts (widens_apart h)).mp h).2.2 l,
+    fun s t ne a m n => (facts ne).mpr ⟨a, m, fun l => absurd l n⟩⟩
+  have none_ : ∀ p ∈ truths, ¬ tableRule p.1 p.2 := fun p m h => ((facts (widens_apart h)).mp h).2.1 m
   have some_ : (∀ p ∈ wholes, tableRule p.1 p.2) ∧ ∀ p ∈ paths, tableRule p.1 p.2 := by
     constructor <;> intro p m <;> simp only [wholes, paths, List.mem_cons, List.not_mem_nil, or_false] at m
     · rcases m with rfl | rfl | rfl | rfl | rfl <;> constructor
@@ -145,20 +159,22 @@ theorem table_determined {gives} (takes : Takes gives) (loses : Loses gives) (co
     exact makes_one loses (this p m).1 (this p m).2
   -- Without one of the choices, the rule that leaves its assignments out meets the rest.
   have without (out keepIn : List Pair) (sub : ∀ p ∈ out, p ∈ wholes ++ paths) (apart : ∀ p ∈ keepIn, p ∉ out) (all : ∀ p ∈ keepIn, tableRule p.1 p.2)
-      (one : ∃ p, p ∈ out ∧ tableRule p.1 p.2) : ∃ r, TableBase gives r ∧ (∀ p ∈ keepIn, r p.1 p.2) ∧ r ≠ tableRule := by
-    refine ⟨fun s t => tableRule s t ∧ (s, t) ∉ out, ⟨fun s t h => holds.1 s t h.1, fun s t h => holds.2.1 s t h.1, fun s t ne a n => ⟨holds.2.2 s t ne a n, fun m => ?_⟩⟩,
-      fun p m => ⟨all p m, apart p m⟩, fun e => ?_⟩
+      (one : ∃ p, p ∈ out ∧ tableRule p.1 p.2) :
+      ∃ r, TableBase gives r ∧ ((∀ p ∈ keepIn, r p.1 p.2) ∧ ∀ p ∈ truths, ¬ r p.1 p.2) ∧ r ≠ tableRule := by
+    refine ⟨fun s t => tableRule s t ∧ (s, t) ∉ out, ⟨fun s t h => holds.1 s t h.1, fun s t h => holds.2.1 s t h.1, fun s t ne a t' n => ⟨holds.2.2 s t ne a t' n, fun m => ?_⟩⟩,
+      ⟨fun p m => ⟨all p m, apart p m⟩, fun p m h => none_ p m h.1⟩, fun e => ?_⟩
     · exact n (.inl (lossy (sub _ m)))
     · obtain ⟨p, m, h⟩ := one
       exact ((congrFun (congrFun e p.1) p.2).mpr h).2 m
-  refine ⟨⟨holds, by simpa [wholes_, paths_] using some_⟩, fun r b c => ?_, ?_⟩
-  · simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, wholes_, paths_] at c
-    refine two_ext fun s t => ⟨fun h => (facts (b.1 s t h).1).mpr ⟨(b.1 s t h).2, b.2.1 s t h⟩, fun h => ?_⟩
+  refine ⟨⟨holds, by
+    simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, wholes_, paths_, truths_]; exact ⟨some_.1, some_.2, none_⟩⟩, fun r b c => ?_, ?_⟩
+  · simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, wholes_, paths_, truths_] at c
+    refine two_ext fun s t => ⟨fun h => (facts (b.1 s t h).1).mpr ⟨(b.1 s t h).2, fun m => c.2.2 (s, t) m h, b.2.1 s t h⟩, fun h => ?_⟩
     by_cases l : MakesOne gives s t ∨ Renews gives s t
     · rcases List.mem_append.mp (holds.2.1 s t h l) with m | m
       · exact c.1 (s, t) m
-      · exact c.2 (s, t) m
-    · exact b.2.2 s t (widens_apart h) (holds.1 s t h).2 l
+      · exact c.2.1 (s, t) m
+    · exact b.2.2 s t (widens_apart h) (holds.1 s t h).2 (fun m => none_ (s, t) m h) l
   · intro i l
     match i, l with
     | 0, _ =>
@@ -166,13 +182,28 @@ theorem table_determined {gives} (takes : Takes gives) (loses : Loses gives) (co
       refine ⟨r, b, fun j e h ne => ?_, n⟩
       match j, h with
       | 0, _ => exact (ne rfl).elim
-      | 1, h => cases h; exact (paths_ r).mpr k
+      | 1, h => cases h; exact (paths_ r).mpr k.1
+      | 2, h => cases h; exact (truths_ r).mpr k.2
     | 1, _ =>
       obtain ⟨r, b, k, n⟩ := without paths wholes (fun _ => List.mem_append_right _) (by decide) some_.1 ⟨(.string, .nodePath), by decide, .toPath⟩
       refine ⟨r, b, fun j e h ne => ?_, n⟩
       match j, h with
-      | 0, h => cases h; exact (wholes_ r).mpr k
+      | 0, h => cases h; exact (wholes_ r).mpr k.1
       | 1, _ => exact (ne rfl).elim
+      | 2, h => cases h; exact (truths_ r).mpr k.2
+    | 2, _ =>
+      -- Without the third, the rule that takes truth values as well meets the rest.
+      have more {s t : Types.Builtin} (m : (s, t) ∈ truths) : Assigns gives s t ∧ ¬ (MakesOne gives s t ∨ Renews gives s t) :=
+        (truthsApart takes bools).other_meets (s, t) (by simpa [truthsApart] using m)
+      have two : ∀ p ∈ truths, p.1 ≠ p.2 := by decide
+      refine ⟨fun s t => tableRule s t ∨ (s, t) ∈ truths, ⟨fun s t h => ?_, fun s t h l => ?_, fun s t ne a t' n => .inl (holds.2.2 s t ne a t' n)⟩,
+        fun j e h ne => ?_, fun e => none_ (.bool, .int) (by decide) (cast (congrFun (congrFun e _) _) (.inr (by decide)))⟩
+      · exact h.elim (holds.1 s t) fun m => ⟨two _ m, (more m).1⟩
+      · exact h.elim (fun h => holds.2.1 s t h l) fun m => absurd l (more m).2
+      · match j, h with
+        | 0, h => cases h; exact (wholes_ _).mpr fun p m => .inl (some_.1 p m)
+        | 1, h => cases h; exact (paths_ _).mpr fun p m => .inl (some_.2 p m)
+        | 2, _ => exact (ne rfl).elim
 
 /-- `X ⇒ X??…`: one function (03 §3.1.1 item 3), of all that give a value of the target.
 

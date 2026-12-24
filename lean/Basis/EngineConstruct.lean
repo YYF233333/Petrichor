@@ -11,7 +11,7 @@ declared again, and which method a call runs (03 §3.1.2, 02 §2.6.3).
 -/
 
 namespace Basis
-open Types (Builtin Construct MemberSort MethodFacts Chain Named NameId callee)
+open Types (Builtin Construct MemberSort Above MethodFacts Chain Named NameId callee)
 
 /-! ## `T(e)` -/
 
@@ -48,10 +48,13 @@ asked PackedOfAny : "static func f():\n\tvar xs: Array = [\"a\", 1.5, null, 3]\n
 
 /-! ## Declaring again -/
 
-/-- The members that a script can write, as GDScript has them. -/
-def written : List (MemberSort × String) :=
-  [(.field, "var m := 1"), (.constant, "const m := 1"), (.enumCase, "enum { m }"), (.signal, "signal m"), (.nested, "enum m { A }"),
-   (.method, "func m(): pass"), (.static, "static func m(): pass"), (.field, "static var m := 1")]
+/-- The members of the name `m` that a script can write, as GDScript has them. -/
+def writtenAs (m : String) : List (MemberSort × String) :=
+  [(.field, "var " ++ m ++ " := 1"), (.constant, "const " ++ m ++ " := 1"), (.enumCase, "enum { " ++ m ++ " }"), (.signal, "signal " ++ m),
+   (.nested, "enum " ++ m ++ " { A }"), (.method, "func " ++ m ++ "(): pass"), (.static, "static func " ++ m ++ "(): pass"),
+   (.field, "static var " ++ m ++ " := 1"), (.class_, "class " ++ m ++ ": pass")]
+
+def written : List (MemberSort × String) := writtenAs "m"
 
 def twoWritten : List (((MemberSort × String) × (MemberSort × String)) × Nat) := (written.flatMap fun a => written.map (a, ·)).zipIdx
 
@@ -63,20 +66,36 @@ def whyNotAgain (above below : MemberSort) : String :=
   else "Member \"m\" is not a function."
 
 asked DeclaredAgain : (p ∈ twoWritten) (.script (8000 + p.2) ("class C:\n\t" ++ p.1.1.2 ++ "\nclass D extends C:\n\t" ++ p.1.2.2 ++ "\n")) =>
-  if p.1.1.1.again p.1.2.1 then "compiles" else "refused"
-  saying if p.1.1.1.again p.1.2.1 then "" else "4: Parse Error: " ++ whyNotAgain p.1.1.1 p.1.2.1
-/-- What a class of the engine has under a name, and what a script declares there. -/
-def overEngine : List (((MemberSort × MemberSort) × String) × Nat) :=
-  [((.hook, .method), "func _process(_d): pass"), ((.native, .method), "func get_name() -> StringName: return &\"a\""),
-   ((.hook, .static), "static func _process(_d: float) -> void: pass"), ((.property, .field), "var name := 1"), ((.signal, .signal), "signal ready"), ((.signal, .field), "var ready := 1"),
-   ((.constant, .constant), "const NOTIFICATION_READY := 1")].zipIdx
+  if (Above.script p.1.1.1).again p.1.2.1 then "compiles" else "refused"
+  saying if (Above.script p.1.1.1).again p.1.2.1 then "" else "4: Parse Error: " ++ whyNotAgain p.1.1.1 p.1.2.1
 
-/-- A method that the engine does not call is refused as a warning, which a project can turn off. -/
+/-- A name of each kind that `Node` has. -/
+def ofNode : List (Above × String) :=
+  [(.hook, "_ready"), (.native, "queue_free"), (.property, "name"), (.signal, "ready"), (.constant, "NOTIFICATION_READY"), (.enum_, "ProcessMode")]
+
+/-- What GDScript takes there. The check of a function looks at methods alone, that of every other member at no method and at no enum, and nothing
+looks at a class. -/
+def besideEngine (above : Above) (below : MemberSort) : Bool :=
+  match below with
+  | .class_ => true
+  | .method => above != .native
+  | .static => above != .native && above != .hook
+  | _ => above == .hook || above == .native || above == .enum_
+
+/-- What Godot prints. A method that the engine does not call is refused as a warning, which a project can turn off, and a static one has another
+signature as well. -/
+def besideSays (above : Above) (below : MemberSort) : String :=
+  if besideEngine above below then "" else if above == .native && below == .static then "2: Parse Error: | 2: Parse Error: " else "2: Parse Error: "
+
+def overEngine : List (((Above × MemberSort) × String) × Nat) :=
+  (ofNode.flatMap fun (a, name) => (writtenAs name).map fun (b, code) => ((a, b), code)).zipIdx
+
 asked OverEngine : (p ∈ overEngine) (.script (8100 + p.2) ("class C extends Node:\n\t" ++ p.1.2 ++ "\n")) =>
-  if p.1.1.1.again p.1.1.2 then "compiles" else "refused"
-  saying if p.1.1.1.again p.1.1.2 then "" else "2: Parse Error: "
-/-- A name of the engine is free for a member of another kind: a method called as a signal or a property is, and a variable called as a method is. -/
-asked OverEngineTaken : "class C extends Node:\n\tvar get_name := 1\n\tfunc ready(): return 2\n\tfunc name(): return 3\n" => "compiles"
+  if besideEngine p.1.1.1 p.1.1.2 then "compiles" else "refused"
+  saying besideSays p.1.1.1 p.1.1.2
+/-- The engine asks for a method, and this is none. It says nothing. -/
+asked ReadyAsVariable : "static func f():\n\tvar n := Node.new()\n\tvar s := GDScript.new()\n\ts.source_code = \"extends Node\\nstatic var ran := []\\nvar _ready = func(): ran.append(1)\\n\"\n\ts.reload()\n\tn.set_script(s)\n\tn.notification(Node.NOTIFICATION_READY)\n\tn.free()\n\treturn s.get(\"ran\")\n" => "[]"
+asked ClassTakesCall : "class C extends Node:\n\tclass get_name: pass\nstatic func f(c: C): return c.get_name()\n" => "refused" saying "3: Parse Error: Member \"get_name\" is not a function. | 3: Parse Error: Name \"get_name\" called as a function but is a"
 /-- A class within a class may take any name of the class above, and each class sees its own. -/
 asked ClassAgain : "class C:\n\tclass m:\n\t\tstatic func who(): return \"C\"\n\tfunc up(): return m.who()\nclass D extends C:\n\tclass m:\n\t\tstatic func who(): return \"D\"\n\tfunc own(): return m.who()\nstatic func f(): return [C.m.who(), D.m.who(), D.new().up(), D.new().own()]\n" => "[\"C\", \"D\", \"C\", \"D\"]"
 

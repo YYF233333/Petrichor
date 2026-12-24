@@ -99,8 +99,8 @@ behavior AwaitGives "`await` 一个信号，得到什么要看发出时给了几
 
 /-! ## 写出来的转换 -/
 
-behavior IntOf "`int(x)` 对小数去掉小数部分。对字符串依次收集数字，到小数点为止，中间的字母跳过，一个数字也没有时给 `0`，不报错。`float(\"abc\")` 给 `0.0`。对 `Variant` 按里面实际的值来转，没有这种转换时运行中报错。"
-  shown by IntOf IntOfVariant IntOfNull IntOfVector
+behavior IntOf "`int(x)` 对小数去掉小数部分。对字符串依次收集数字，到小数点为止，中间的字母跳过，一个数字也没有时给 `0`，不报错。`float(\"abc\")` 给 `0.0`。对 `bool`，`true` 给 `1`，`false` 给 `0`。对 `Variant` 按里面实际的值来转，没有这种转换时运行中报错。"
+  shown by IntOf NumberOfBool IntOfVariant IntOfNull IntOfVector
   open "字符串只试了三个转成整数的和三个转成小数的。`Variant` 只试了装着小数、数字文本、`null` 和 `Vector2` 的。"
   upstream "写明。没有要改这几点的提案。"
 
@@ -418,10 +418,15 @@ behavior OverrideOnlyMethods "子类不能重新声明父类的变量和信号�
   open "只试了 `get_name()`。"
   upstream "手册强烈反对关掉它，master 注明 5.x 改成不能关掉的错误。godot#124869"
 
-behavior DeclaredAgain "子类重新声明父类的名字时，只允许方法对方法、静态函数对静态函数。变量、常量、信号、枚举都不行。例外是内部类：两层都有同名的内部类时，各看见自己的。引擎的类也一样：`_process()` 这类由引擎调用的方法可以重写，`name`、`ready`、常量不能重新声明。引擎的其他方法重写时按警告拒绝，如 `get_name()`，工程可以关掉这个警告。但是种类不同时可以同名，如 `func ready()`、`var get_name`。"
-  shown by DeclaredAgain ClassAgain StaticByInstance OverByStatic OverEngine OverEngineTaken
-  open "内部类与父类的变量、方法同名也能编译，没有放进脚本。"
+behavior DeclaredAgain "子类重新声明父类的名字时，只允许方法对方法、静态函数对静态函数。变量、常量、信号、枚举都不行。例外是内部类：它可以与父类的任何成员同名，父类和子类各看见自己的。"
+  shown by DeclaredAgain ClassAgain StaticByInstance OverByStatic
+  open "各看见自己的这一点，只试了两层都是内部类的情形。"
   upstream "枚举和变量对函数有测试。有提案允许改父类的变量，没有里程碑。proposals#338"
+
+behavior NamesOfEngine "脚本用引擎类里已有的名字时，只查同类的：`_ready()` 这类由引擎调用的方法可以重写，`queue_free()` 这类不由引擎调用的方法重写时按警告拒绝，工程可以关掉这个警告。变量、常量、信号、枚举不能与引擎的属性、信号、整数常量同名。其余都能编译，如 `var _ready`、`func ready()`、`class get_name:`，以及名字与引擎枚举相同的成员。`var _ready = func(): …` 从不运行，也没有提示。声明 `class get_name:` 以后，对这个类的对象写 `c.get_name()` 会报错。"
+  shown by OverEngine ReadyAsVariable ClassTakesCall
+  open "每种只问了 `Node` 的一个名字。`_notification`、`_get` 这类不在 `Node` 的虚函数表里的回调没有放进脚本，`free` 见 `docs/engine-facts.md`。"
+  upstream "未查。"
 
 behavior OverrideHooks "重写 `_process()` 这类引擎回调时，参数个数、参数类型和返回类型都要合引擎的要求，参数可以放宽成 `Variant`。`_get_property_list()` 写成返回普通 `Array` 仍能编译，引擎照样收下里面的属性，只在每次运行中第一次遇到时打印一条提示。"
   shown by OverHookMore OverHookNarrow OverHookResult OverHook OverHookLoose

@@ -12,6 +12,7 @@ import Basis.Exhaust
 import Basis.Refuses
 import Basis.Claims.S1
 import Basis.Claims.S14
+import Basis.Claims.S22
 import Basis.Claims.S25
 import Basis.Claims.S26
 import Basis.Claims.S31

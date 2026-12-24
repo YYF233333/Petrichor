@@ -1,10 +1,11 @@
 import Basis.Determined
 import Basis.Able
+import Basis.EngineConstruct
 import Basis.EngineTypes
 import Types.Dec.Construct
 import Types.Proof.Dec.Conv
 
-/- Which method a call runs, and which functions a property may have (02 §2.6.3 items 2 and 3, §2.2 item 4). -/
+/- Which method a call runs, which names a class may declare, and which functions a property may have (02 §2.6.3 items 2 and 3, §2.2 items 2 and 4). -/
 
 namespace Basis
 open Types
@@ -81,6 +82,101 @@ theorem bare_either_way (again : Bool) (x : Runs) (h : bareRule again = some x) 
 
 theorem bare_met : (Runs.own = .own ∧ Runs.own = if false then .below else .own) := bare_either_way false .own rfl
 met bare_either_way by bare_met
+
+/-! ## A name that a class above has (02 §2.2.2) -/
+
+open Godot (twoWritten overEngine besideEngine)
+
+/-- What stands above by the name, and what the class declares. -/
+def namePairs : List (Above × MemberSort) := (twoWritten.map fun p => (.script p.1.1.1, p.1.2.1)) ++ overEngine.map (·.1.1)
+
+/-- The scripts that ask Godot about such a pair. -/
+def nameScripts (p : Above × MemberSort) : List Question :=
+  ((twoWritten.filter fun x => (.script x.1.1.1, x.1.2.1) = p).map fun x => .script (8000 + x.2) ("class C:\n\t" ++ x.1.1.2 ++ "\nclass D extends C:\n\t" ++ x.1.2.2 ++ "\n")) ++
+    (overEngine.filter (·.1.1 = p)).map fun x => .script (8100 + x.2) ("class C extends Node:\n\t" ++ x.1.2 ++ "\n")
+
+abbrev NamePair := { p : Above × MemberSort // p ∈ namePairs }
+
+def GdTakes (gives : Question → String) (p : NamePair) : Prop := ∀ q ∈ nameScripts p.1, gives q = "compiles"
+
+def gdTakes : Above × MemberSort → Bool
+  | (.script a, b) => (Above.script a).again b
+  | (a, b) => besideEngine a b
+
+theorem gd_takes {gives} (script : Godot.DeclaredAgain gives) (engine : Godot.OverEngine gives) (p : NamePair) : GdTakes gives p ↔ gdTakes p.1 = true := by
+  have ask : ∀ q ∈ nameScripts p.1, gives q = if gdTakes p.1 then "compiles" else "refused" := by
+    intro q m
+    simp only [nameScripts, List.mem_append, List.mem_map, List.mem_filter, decide_eq_true_eq] at m
+    rcases m with ⟨x, ⟨m, e⟩, rfl⟩ | ⟨x, ⟨m, e⟩, rfl⟩
+    · rw [script.says x m, ← e]; rfl
+    · rw [engine.says x m, ← e]
+      have : ∀ x ∈ overEngine, besideEngine x.1.1.1 x.1.1.2 = gdTakes x.1.1 := by decide +kernel
+      rw [this x m]
+  have some_ : nameScripts p.1 ≠ [] := by
+    have : ∀ p ∈ namePairs, nameScripts p ≠ [] := by decide +kernel
+    exact this p.1 p.2
+  constructor
+  · intro h
+    obtain ⟨q, m⟩ := List.exists_mem_of_ne_nil _ some_
+    have := ask q m
+    rw [h q m] at this
+    by_cases t : gdTakes p.1 = true
+    · exact t
+    · simp [t] at this
+  · intro h q m
+    rw [ask q m, h]; rfl
+
+/-- A name that a script above declares, or a method that the engine calls. -/
+def overrides : Above × MemberSort → Bool
+  | (.script _, _) | (.hook, .method) => true
+  | _ => false
+
+/-- Nothing is taken that GDScript refuses, and what it takes is taken where a script has the name or the engine's method is overridden (A1.2).
+Of the other names of the engine the base says nothing. -/
+def NameBase (gives : Question → String) (r : NamePair → Bool) : Prop :=
+  ∀ p, (r p = true → GdTakes gives p) ∧ (GdTakes gives p → overrides p.1 = true → r p = true)
+
+def nameRule (p : NamePair) : Bool := p.1.1.again p.1.2
+
+theorem names_checked : ∀ p ∈ namePairs, (p.1.again p.2 = true → gdTakes p = true ∧ overrides p = true) ∧ (gdTakes p = true → overrides p = true → p.1.again p.2 = true) := by
+  decide +kernel
+
+def engineNames {gives} (script : Godot.DeclaredAgain gives) (engine : Godot.OverEngine gives) : Choice NamePair Bool (NameBase gives) where
+  what := "A name that a class of the engine has is no name for another kind of member, also not for an inner class. The owner's choice. GDScript takes `var _ready = func(): ...`, which never runs and says nothing, and `class get_name:`, behind which `node.get_name()` is an error."
+  reopen := "real code has a member of another kind by such a name and cannot well do without it"
+  taken := nameRule
+  other p := gdTakes p.1
+  taken_meets p := ⟨fun h => (gd_takes script engine p).mpr ((names_checked _ p.2).1 h).1, fun h => (names_checked _ p.2).2 ((gd_takes script engine p).mp h)⟩
+  other_meets p := ⟨(gd_takes script engine p).mpr, fun h _ => (gd_takes script engine p).mp h⟩
+  source p := match overEngine.find? (·.1.1 = p.1) with
+    | some x => "class C extends Node:\n\t" ++ x.1.2 ++ "\n"
+    | none => ""
+  example_ := ⟨(.native, .class_), by decide +kernel⟩
+  apart := by decide
+  bears := [`Basis.nameRule]
+
+/-- The base is `NameBase` (two sentences, over the answers of Godot) and the choice. What the type leaves out: which name of a class of the engine is of
+which kind. Of each kind one name of `Node` was asked for. -/
+theorem names_determined {gives} (script : Godot.DeclaredAgain gives) (engine : Godot.OverEngine gives) :
+    Determined (NameBase gives) [⟨engineNames script engine, id⟩] nameRule where
+  holds := ⟨(engineNames script engine).taken_meets, by simp [Entry.Says, engineNames]⟩
+  only r b c := by
+    funext p
+    by_cases same : nameRule p = gdTakes p.1
+    · cases h : nameRule p with
+      | true => exact (b p).2 ((gd_takes script engine p).mpr (same ▸ h)) ((names_checked _ p.2).1 h).2
+      | false =>
+        by_cases t : r p = true
+        · have := (gd_takes script engine p).mp ((b p).1 t)
+          rw [← same, h] at this; cases this
+        · simpa using t
+    · exact c _ (.head _) p same
+  needed i l := by
+    obtain rfl : i = 0 := by simpa using l
+    refine ⟨fun p => gdTakes p.1, (engineNames script engine).other_meets, fun j e h n => ?_, fun e => (engineNames script engine).apart (congrFun e (engineNames script engine).example_).symm⟩
+    cases j with
+    | zero => exact (n rfl).elim
+    | succ => simp at h
 
 /-! ## Accessors -/
 

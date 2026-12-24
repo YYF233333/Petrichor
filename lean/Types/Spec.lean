@@ -14,7 +14,7 @@ Which rule of docs/spec is stated where. A rule is named by its section and
 point; the definitions cite chapter:line.
 
   §2.1.1, §2.6.2-2  bases, `implements`, ends     ClassEntry, IfaceEntry, Sub, Shaped
-  §2.2.2, §2.6.3-2  what may be declared again    MemberSort.again
+  §2.2.2, §2.6.3-2  what may be declared again    Above.again
   §2.2-4            `get = g`, `set = s`          SetterFits, GetterFits
   §2.2-3            table of default values       Hier.asks .default, Hier.enumHasZero
   §2.6.1            the types                     TyN, Builtin
