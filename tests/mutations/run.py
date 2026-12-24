@@ -1,16 +1,17 @@
 """Makes the rules in Lean wrong on purpose, one mistake at a time, and shows whether a check notices.
 
-    python tests/mutations/run.py [NAME | ADDRESS | BATCH ...] [--again] [--full]
+    python tests/mutations/run.py [NAME | ADDRESS | BATCH ...] [--again] [--jobs N] [--proofs | --full]
 
 list.toml has the mistakes, in batches. Each names a clause of docs/spec by its address, says in
 words what is wrong with it, and has the text that stands in a file and the text put there instead.
 One mistake can change several places: a rule that is written as a relation and as a function is
 wrong in both only then, and the proof that they agree does not stand in the way.
 
-All of this happens in build/mutations/tree, a copy that is brought up to date first. The files of
-the checkout are only read. The copy is built as it is, and has to pass. Then it is built once for
-each mistake: putting in the next one takes the last one out, and what Lake has built of the copy as
-it is comes back from build/mutations/cache. `lake` has to be on the PATH. build/mutations can be
+All of this happens in copies, build/mutations/1 and so on, that are brought up to date first. The
+files of the checkout are only read. A copy is built as it is, and has to pass. Then it is built once
+for each mistake: putting in the next one takes the last one out, and what Lake has built of the copy
+as it is comes back from a cache. `lake` has to be on the PATH. `--jobs N` has N copies, each with a
+mistake of its own at a time, and the results are those of one after another. build/mutations can be
 deleted at any time, and is made again.
 
 What a build shows:
@@ -27,6 +28,12 @@ still holds. Where Lean has worked out that it is wrong, or a `#guard` fails, th
 A module that fails keeps those that import it from being built. Checks in these did not run, and
 stand with the result. `versions` or `broken` beside such checks says nothing of what they would show.
 
+What is built are the rules and their checks, without the modules in a folder `Proof` that no check
+imports. These prove something of our own definitions. That one breaks does not say that the rule is
+wrong, and together they take longer than all the rest. `--proofs` builds them and nothing else, and
+`--full` the default targets of lean/lakefile.toml, which take the checker with them. Each of the
+three kinds has lines of its own in the record.
+
 record.jsonl has a line for each build. A mistake that was found is not built again as long as three
 fingerprints are the same:
 
@@ -41,23 +48,34 @@ notice: a change behind a declaration that is named, and one on the way from the
 as where another rule refuses the program first. `--again` builds without asking the record, and is
 for the last run before the work is handed back. What was not found is always built again.
 
-`--full` builds the default targets of lean/lakefile.toml, which take the checker with them.
+In a copy of the tree without Git, as on another machine, the variable RL_COMMIT says which commit it
+is. Lines are only ever added to record.jsonl. Where two copies of it have grown apart, all lines of
+both belong in it.
 """
 
 import argparse
 import collections
 import datetime
-import functools
-import hashlib
 import json
 import os
 import pathlib
+import platform
+import queue
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
 import tomllib
+
+from declarations import Lean, module, sha
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -66,161 +84,15 @@ import index  # noqa: E402
 
 LIST, RECORD = HERE / "list.toml", HERE / "record.jsonl"
 WORK = ROOT / "build" / "mutations"
-TREE, LOGS, CACHE = WORK / "tree", WORK / "logs", WORK / "cache"
-# The libraries that have rules or checks of them, and the targets for all of these.
-OWN = "Types", "Grammar", "Meaning", "SpecAudit", "Basis"
-TARGETS = [*OWN, "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses"]
+LOGS, KEPT = WORK / "logs", WORK / "record.jsonl"
+# What a copy has of the tree, and which folders it leaves out.
+ROOTS = "lean", "docs", "src", "tests", "build/gen"
+SKIP = {".lake", ".godot", "__pycache__", "bin"}
 MAKES = {"looser": "takes more", "stricter": "refuses more", "other": "does something else"}
-# In seconds. A mistake can keep Lean busy for ever.
-LIMIT = 900
-
-
-# The declarations of the files.
-
-MARK = re.compile(r"""--[^\n]*|/-|(?<![\w'])r(?P<hash>#*)".*?"(?P=hash)|"|(?<![\w'!?])'(?:\\(?:x..|u....|.)|[^\\'\n])'|[{}]""", re.S)
-NAME = r"[^\W\d][\w'!?]*(?:\.[^\W\d][\w'!?]*)*"
-# What stands at the left edge and still belongs to what is above it.
-GOES_ON = re.compile(r"\||[)\]}⟩]|(?:where|termination_by|decreasing_by|deriving(?! instance)|with|by|else|then|in)\b")
-HEAD = re.compile(rf"(?:@\[[^\]]*\]\s*|(?:private|protected|noncomputable|partial|unsafe|local|scoped)\s+)*(#?\w+)\s*({NAME})?")
 PROVES = {"theorem", "example", "met"}
 CHECKS = PROVES | {"#guard", "asked", "clause"}
-
-
-def plain(text):
-    """The text with a space for each character of a comment and \\0 for each one of a string, and line breaks kept."""
-    out = list(text)
-
-    def blank(start, end, with_):
-        out[start:end] = [c if c == "\n" else with_ for c in text[start:end]]
-        return end
-
-    def code(at, inside):
-        """Goes to the end, or to the brace that ends a piece of code `inside` a string."""
-        depth = 0
-        while mark := MARK.search(text, at):
-            at = mark.end()
-            if mark[0].startswith("--"):
-                blank(mark.start(), at, " ")
-            elif mark[0] == "/-":
-                level = 1
-                while level:
-                    edge = re.compile(r"/-|-/").search(text, at)
-                    level, at = level + (1 if edge[0] == "/-" else -1), edge.end()
-                blank(mark.start(), at, " ")
-            elif mark[0] == '"':
-                at = string(at, text[at - 2:at - 1] == "!")
-            elif mark[0] not in "{}":
-                blank(mark.start(), at, "\0")
-            elif mark[0] == "}" and inside and not depth:
-                return mark.start()
-            else:
-                depth += 1 if mark[0] == "{" else -1
-        return len(text)
-
-    def string(at, holds_code):
-        start = at - 1
-        while True:
-            edge = re.compile(r'\\.|"|\{' if holds_code else r'\\.|"', re.S).search(text, at)
-            at = edge.end()
-            if edge[0] == '"':
-                return blank(start, at, "\0")
-            if edge[0] == "{":
-                blank(start, at, "\0")
-                start = code(at, True)
-                at = start + 1
-
-    code(0, False)
-    return "".join(out)
-
-
-class Command:
-    """A declaration or another command: from one that begins at the left edge to the next."""
-
-    def __init__(self, path, line, text, bare):
-        self.path, self.line, self.text, self.bare = path, line, text, bare
-        self.word, self.name = HEAD.match(bare).groups() if HEAD.match(bare) else ("", None)
-        if self.word.startswith("#"):   # What follows is what it checks, and no name of its own.
-            self.name = None
-
-    @functools.cached_property
-    def words(self):
-        """The text without comments, and with one space for each run of them, but for strings."""
-        out, at = [], 0
-        for part in re.finditer(r"\0+", self.bare):
-            out += [*self.bare[at:part.start()].split(), self.text[part.start():part.end()]]
-            at = part.end()
-        return " ".join([*out, *self.bare[at:].split()])
-
-
-class Lean:
-    """The files under lean/ of the copy."""
-
-    def __init__(self):
-        self.root = TREE / "lean"
-        self.paths = {p.relative_to(self.root).as_posix(): p for p in self.root.rglob("*.lean") if ".lake" not in p.parts}
-
-    @functools.lru_cache(None)
-    def commands(self, path):
-        text = self.paths[path].read_text(encoding="utf-8")
-        bare = plain(text)
-        edges = [m.start() for m in re.finditer(r"^(?=[^\s\0])", bare, re.M) if not GOES_ON.match(bare, m.start())]
-        return [Command(path, text.count("\n", 0, start) + 1, text[start:end], bare[start:end]) for start, end in zip(edges, [*edges[1:], len(text)])]
-
-    def at(self, path, line):
-        """The command that a line of a file is in."""
-        return next((c for c in reversed(self.commands(path)) if c.line <= line), None)
-
-    @functools.lru_cache(None)
-    def behind(self, path):
-        """The file and all that it imports, also through others."""
-        named = re.findall(r"^(?:public )?(?:meta )?import (?:all )?([\w.]+)", self.paths[path].read_text(encoding="utf-8"), re.M)
-        return frozenset([path]).union(*(self.behind(p) for p in (n.replace(".", "/") + ".lean" for n in named) if p in self.paths))
-
-    @functools.lru_cache(None)
-    def tries(self, path):
-        """Whether a file is there for its checks, and has no rule."""
-        return path.split("/")[0] in ("SpecAudit", "Basis") or any(c.word == "#guard" for c in self.commands(path))
-
-    @functools.cached_property
-    def uses(self):
-        """What each declaration names, as Lean has it. The copy has to be built."""
-        modules = [p.removesuffix(".lean").replace("/", ".") for p in self.paths if p.removesuffix(".lean").split("/")[0] in OWN]
-        said = subprocess.run(["lake", "env", "lean", "--run", HERE / "uses.lean", *modules], cwd=self.root, capture_output=True, encoding="utf-8")
-        if said.returncode:
-            sys.exit(said.stderr)
-        places, names = {}, {}
-        for line in said.stdout.splitlines():
-            place, name, *names[name] = line.split("\t")
-            path, _, end = place.partition(":")
-            places[name] = self.at(path, int(end)) if path in self.paths else None
-        found = collections.defaultdict(set)
-        for name, command in places.items():
-            todo, seen = [name] if command else [], set()
-            while todo:
-                for n in names[todo.pop()]:
-                    if n in names and n not in seen:
-                        seen.add(n)
-                        if places[n]:
-                            found[command].add(places[n])
-                        else:
-                            todo.append(n)
-        return found
-
-    def named(self, command):
-        """What a command names. One that leaves nothing in Lean, as `#guard`, is read: a name in it counts for all things that
-        have it in the files with checks."""
-        if command in self.uses:
-            return self.uses[command]
-        names = {part for name in re.findall(NAME, command.bare) for part in name.split(".")}
-        return {c for p in self.behind(command.path) if self.tries(p) for c in self.commands(p) if c.name and c.name.split(".")[-1] in names}
-
-    def print(self, commands):
-        """The fingerprint of some commands with what they name."""
-        return sha("\n".join(sorted({c.words for c in commands}.union(*({n.words for n in self.named(c)} for c in commands)))))
-
-
-def sha(text):
-    return hashlib.sha256(text.encode()).hexdigest()[:12]
+# In seconds. A mistake can keep Lean busy for ever.
+LIMIT = 900
 
 
 # The list and the record.
@@ -262,51 +134,114 @@ def stands(entry, lean):
         for path, _, name, by, print_ in entry["failed"])
 
 
-# The copy.
+# The copies.
 
-def bring():
-    """Brings the copy to the state of the checkout, and says which commit that is, with a `+` where files are changed."""
+def version():
+    """The commit of the tree, with a `+` where files are changed."""
+    if not (ROOT / ".git").exists():
+        return os.environ.get("RL_COMMIT") or sys.exit("no Git here, and RL_COMMIT does not say which commit this is")
     def git(*args):
-        return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True).stdout.decode()
-    names = {n for n in git("ls-files", "-z", "-co", "--exclude-standard").split("\0") if n and (ROOT / n).is_file()}
-    # What other programs write for Lean.
-    names |= {p.relative_to(ROOT).as_posix() for p in (ROOT / "build" / "gen").rglob("*") if p.is_file()}
-    if not (TREE / "lean" / ".lake").exists():
-        part = WORK / "lake.part"
-        shutil.rmtree(part, ignore_errors=True)
+        return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, encoding="utf-8").stdout.strip()
+    return git("rev-parse", "--short=8", "HEAD") + ("+" if git("status", "--porcelain", "--", ".", ":!tests/mutations") else "")
+
+
+def files(root):
+    for top in ROOTS:
+        for folder, inner, names in os.walk(root / top):
+            inner[:] = [d for d in inner if d not in SKIP]
+            yield from ((pathlib.Path(folder) / n).relative_to(root).as_posix() for n in names)
+
+
+def remove(folder):
+    def again(function, path, _):   # Lake makes its results read-only.
+        os.chmod(path, 0o600)
+        function(path)
+    if folder.exists():
+        shutil.rmtree(folder, onerror=again)
+
+
+def alone():
+    """Keeps a second run out of the copies as long as the file it gives is open."""
+    WORK.mkdir(parents=True, exist_ok=True)
+    held = (WORK / "lock").open("a")
+    try:
+        if os.name == "nt":
+            msvcrt.locking(held.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit("another run is still at work in build/mutations")
+    return held
+
+
+class Copy:
+    def __init__(self, number, held):
+        self.root, self.held = WORK / str(number), held
+        self.tree, self.cache, self.changed = self.root / "tree", self.root / "cache", set()
+
+    def bring(self):
+        """Brings the copy to the state of the checkout."""
+        names = set(files(ROOT))
+        for name in set(files(self.tree)) - names:
+            (self.tree / name).unlink()
+        for name in names:
+            data, copy = (ROOT / name).read_bytes(), self.tree / name
+            if not copy.exists() or copy.read_bytes() != data:
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                copy.write_bytes(data)
+
+    def start(self):
+        """Takes over what the checkout has built, the first time."""
+        built = self.tree / "lean" / ".lake"
+        if built.exists() or not (ROOT / "lean" / ".lake").exists():
+            return
+        part = self.root / "part"
+        remove(part)
         shutil.copytree(ROOT / "lean" / ".lake", part)
-        (TREE / "lean").mkdir(parents=True, exist_ok=True)
-        part.rename(TREE / "lean" / ".lake")
-    for path in [p for p in TREE.rglob("*") if ".lake" not in p.parts and p.is_file()]:
-        if path.relative_to(TREE).as_posix() not in names:
+        built.parent.mkdir(parents=True, exist_ok=True)
+        part.rename(built)
+
+    def take(self, other):
+        """Takes over what another copy has built. A result is never written again, so both can have the same file."""
+        remove(self.cache)
+        shutil.copytree(other.cache, self.cache, copy_function=lambda a, b: os.link(a, b) if "artifacts" in pathlib.Path(a).parts else shutil.copyfile(a, b))
+
+    def build(self, name, targets):
+        """The exit code, None where it took too long, what Lake says, and the seconds."""
+        LOGS.mkdir(parents=True, exist_ok=True)
+        log, start = LOGS / f"{name}.txt", time.monotonic()
+        env = {**os.environ, "LAKE_ARTIFACT_CACHE": "true", "LAKE_RESTORE_ARTIFACTS": "true", "LAKE_CACHE_DIR": str(self.cache)}
+        # On Linux a Lake that outlives its run, as when the connection to the machine breaks, still keeps others out.
+        apart = {"creationflags": 0x4000} if os.name == "nt" else {"start_new_session": True, "pass_fds": [self.held.fileno()]}
+        with log.open("wb") as out:
+            run = subprocess.Popen(["lake", "build", *targets], cwd=self.tree / "lean", stdout=out, stderr=subprocess.STDOUT, env=env, **apart)
+            try:
+                code = run.wait(LIMIT)
+            except subprocess.TimeoutExpired:
+                code = None
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True)
+                else:
+                    os.killpg(run.pid, signal.SIGKILL)
+                run.wait()
+        return code, log.read_text(encoding="utf-8", errors="replace"), round(time.monotonic() - start)
+
+    def cached(self):
+        return {p for p in self.cache.rglob("*") if p.is_file()}
+
+    def tries(self, mistake, as_it_is, targets):
+        """What Lake gives with the mistake in and the last one out. What it has built then does not stay in the cache."""
+        texts, kept = {file: as_it_is[file] for file in self.changed}, self.cached()
+        for file, old, new in mistake.edits:
+            texts[file] = texts.get(file, as_it_is[file]).replace(old.encode(), new.encode())
+        for file, text in texts.items():
+            (self.tree / file).write_bytes(text)
+        self.changed = {file for file, _, _ in mistake.edits}
+        built = self.build(mistake.name, targets)
+        for path in self.cached() - kept:
+            path.chmod(0o600)
             path.unlink()
-    for name in names:
-        data, copy = (ROOT / name).read_bytes(), TREE / name
-        if not copy.exists() or copy.read_bytes() != data:
-            copy.parent.mkdir(parents=True, exist_ok=True)
-            copy.write_bytes(data)
-    return git("rev-parse", "--short=8", "HEAD").strip() + ("+" if git("status", "--porcelain", "--", ".", ":!tests/mutations").strip() else "")
-
-
-def build(name, targets):
-    """The exit code, None where it took too long, what Lake says, and the seconds."""
-    LOGS.mkdir(parents=True, exist_ok=True)
-    log, start = LOGS / f"{name}.txt", time.monotonic()
-    env = {**os.environ, "LAKE_ARTIFACT_CACHE": "true", "LAKE_RESTORE_ARTIFACTS": "true", "LAKE_CACHE_DIR": str(CACHE)}
-    with log.open("wb") as out:
-        run = subprocess.Popen(["lake", "build", *targets], cwd=TREE / "lean", stdout=out, stderr=subprocess.STDOUT, env=env,
-                               creationflags=0x4000 if os.name == "nt" else 0)
-        try:
-            code = run.wait(LIMIT)
-        except subprocess.TimeoutExpired:
-            code = None
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)] if os.name == "nt" else ["kill", str(run.pid)], capture_output=True)
-            run.wait()
-    return code, log.read_text(encoding="utf-8", errors="replace"), round(time.monotonic() - start)
-
-
-def cached():
-    return {p for p in CACHE.rglob("*") if p.is_file()}
+        return built
 
 
 # What a build shows.
@@ -336,9 +271,9 @@ def shown(command, message):
     return "versions" if command.word in PROVES else "broken"
 
 
-def judge(code, said, base, full, edited):
+def judge(code, said, base, now, kind, edited):
     """The result, the checks that failed, and the files with checks that were not built."""
-    now, failed, built = Lean(), {}, set()
+    failed, built = {}, set()
     for path, line, message in ERROR.findall(said):
         command = now.at(path, int(line)) if path in now.paths else None
         by = shown(command, message) if command else "broken"
@@ -351,8 +286,8 @@ def judge(code, said, base, full, edited):
         failed["time"] = [f"stopped after {LIMIT} s", 0, None, "broken", None]
         down = {file.removeprefix("lean/") for file in edited} & now.paths.keys()
         built = {m.replace(".", "/") + ".lean" for m in BUILT.findall(said)}
-    missed = sorted(p for p in now.paths if p not in down | built and down & now.behind(p) and (full or p.split("/")[0] in OWN)
-                    and any(c.word in CHECKS for c in now.commands(p)))
+    asked = now.paths.keys() if kind == "all" else frozenset().union(*map(now.behind, now.asked(kind)))
+    missed = sorted(p for p in asked if p not in down | built and down & now.behind(p) and any(c.word in CHECKS for c in now.commands(p)))
     kinds = {f[3] for f in failed.values()}
     result = "green" if code == 0 else "found" if kinds & {"value", "proof"} else "versions" if "versions" in kinds else "broken"
     return result, list(failed.values()), missed
@@ -369,45 +304,84 @@ def told(entry):
     return "; ".join(parts)
 
 
-def run(chosen, again, full):
-    """The last line of the record for each mistake."""
-    targets, commit = [] if full else TARGETS, bring()
-    code, said, seconds = build("as it is", targets)
-    print(f"as it is: {'passes' if code == 0 else 'FAILS'}, {seconds} s", flush=True)
+def recorded():
+    """The lines of the record. In a copy of the tree without Git, the next one that is brought there takes the place of the
+    record, and a run that was broken off has not handed its lines over: what it wrote is put back from build/mutations."""
+    lines, kept = (path.read_text(encoding="utf-8").splitlines() if path.exists() else [] for path in (RECORD, KEPT))
+    left = [line for line in kept if line not in lines] if not (ROOT / ".git").exists() else []
+    KEPT.unlink(missing_ok=True)
+    for line in left:
+        record(line)
+    return lines + left
+
+
+def record(line):
+    for path in (RECORD, KEPT):
+        with path.open("a", encoding="utf-8", newline="\n") as out:
+            out.write(line + "\n")
+
+
+def passes(copy, targets):
+    code, said, seconds = copy.build(f"copy {copy.root.name} as it is", targets)
+    print(f"copy {copy.root.name} as it is: {'passes' if code == 0 else 'FAILS'}, {seconds} s", flush=True)
     if code != 0:
         sys.exit(said[-3000:])
-    base, kept = Lean(), cached()
-    lines = [json.loads(line) for line in RECORD.read_text(encoding="utf-8").splitlines()] if RECORD.exists() else []
-    results, todo = {}, []
+
+
+def run(chosen, again, kind, jobs):
+    """The last line of the record for each mistake."""
+    commit, held = version(), alone()
+    first, *others = [Copy(n, held) for n in range(1, jobs + 1)]
+    first.start()
+    first.bring()
+    base = Lean(first.tree)
+    own, proofs = (["+" + module(p) for p in base.asked(k)] for k in ("own", "proofs"))
+    # The rules are built for all kinds, as the fingerprints ask Lean what they name.
+    whole, targets = {"own": (own, own), "proofs": (own + proofs, proofs), "all": ([], [])}[kind]
+    passes(first, whole)
+    entries = [json.loads(line) for line in recorded()]
+    results, todo, waiting, done = {}, [], queue.SimpleQueue(), queue.SimpleQueue()
     for m in chosen:
         m.print = base.print(list(m.places(base)))
-        before = next((e for e in reversed(lines) if (e["name"], e["change"], e["rule_print"]) == (m.name, m.change, m.print)), None)
+        before = next((e for e in reversed(entries) if (e["name"], e["change"], e["rule_print"], e["targets"]) == (m.name, m.change, m.print, kind)), None)
         if before and stands(before, base) and not again:
             results[m] = before
             print(f"{m.name}: as at {before['commit']}, {told(before)}")
         else:
             todo.append(m)
-    as_it_is, changed = {file: (TREE / file).read_bytes() for m in todo for file, _, _ in m.edits}, set()
-    for m in todo:
-        texts = {file: as_it_is[file] for file in changed}
-        for file, old, new in m.edits:
-            texts[file] = texts.get(file, as_it_is[file]).replace(old.encode(), new.encode())
-        for file, text in texts.items():
-            (TREE / file).write_bytes(text)
-        changed = {file for file, _, _ in m.edits}
-        code, said, seconds = build(m.name, targets)
-        for path in cached() - kept:
-            path.chmod(0o600)
-            path.unlink()
-        result, failed, missed = judge(code, said, base, full, changed)
+            waiting.put(m)
+    others = others[:max(0, len(todo) - 1)]
+    for copy in others:
+        copy.bring()
+        copy.take(first)
+        passes(copy, whole)
+    as_it_is = {file: (first.tree / file).read_bytes() for m in todo for file, _, _ in m.edits}
+
+    def work(copy):
+        try:
+            while True:
+                m = waiting.get_nowait()
+                code, said, seconds = copy.tries(m, as_it_is, targets)
+                done.put((m, seconds, judge(code, said, base, Lean(copy.tree), kind, copy.changed)))
+        except queue.Empty:
+            pass
+        except Exception as error:
+            done.put((None, 0, error))
+
+    for copy in [first, *others]:
+        threading.Thread(target=work, args=[copy], daemon=True).start()
+    for _ in todo:
+        m, seconds, shows = done.get()
+        if m is None:
+            raise shows
+        result, failed, missed = shows
         results[m] = entry = {
-            "at": datetime.datetime.now().isoformat(timespec="minutes"), "commit": commit, "name": m.name, "rule": m.rule, "makes": m.makes,
-            "wrong": m.wrong, "result": result, "failed": failed, "not_reached": missed, "seconds": seconds, "targets": "all" if full else "own",
-            "rule_print": m.print, "change": m.change}
-        with RECORD.open("a", encoding="utf-8", newline="\n") as out:
-            out.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            "at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "commit": commit, "name": m.name, "rule": m.rule, "makes": m.makes,
+            "wrong": m.wrong, "result": result, "failed": failed, "not_reached": missed, "seconds": seconds, "jobs": 1 + len(others),
+            "on": f"{platform.system()}, {os.cpu_count()} threads", "targets": kind, "rule_print": m.print, "change": m.change}
+        record(json.dumps(entry, ensure_ascii=False))
         print(f"{m.name}: {told(entry)}, {seconds} s", flush=True)
-    return results
+    return {m: results[m] for m in chosen}
 
 
 def count(listed, results, rules):
@@ -428,7 +402,10 @@ def main():
     args = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     args.add_argument("which", nargs="*", metavar="NAME | ADDRESS | BATCH", help="all of them without it")
     args.add_argument("--again", action="store_true", help="build also what the record has as found")
-    args.add_argument("--full", action="store_true", help="build the default targets of lean/lakefile.toml")
+    args.add_argument("--jobs", type=int, default=1, metavar="N", help="how many copies are built at a time")
+    kind = args.add_mutually_exclusive_group()
+    kind.add_argument("--proofs", action="store_const", dest="kind", const="proofs", default="own", help="build the proofs that no check imports, and nothing else")
+    kind.add_argument("--full", action="store_const", dest="kind", const="all", help="build the default targets of lean/lakefile.toml")
     args = args.parse_args()
     listed = [Mistake(entry, batch) for batch, entries in tomllib.loads(LIST.read_text(encoding="utf-8")).items() for entry in entries]
     rules = index.rules()
@@ -440,7 +417,7 @@ def main():
     faults = [f"{m.name}: {fault}" for m in chosen if (fault := m.fault(rules))]
     if faults:
         sys.exit("list.toml does not fit the files:\n" + "\n".join(faults))
-    count(listed, run(chosen, args.again, args.full), rules)
+    count(listed, run(chosen, args.again, args.kind, args.jobs), rules)
 
 
 if __name__ == "__main__":
