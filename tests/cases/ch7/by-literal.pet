@@ -46,7 +46,7 @@ func numbers(x: float) -> void:
 	call("add", 3.0)
 	call("add", 1.5)  #! mismatch at `1.5`
 	call("add", x)
-	call("add", true)
+	call("add", true)  #! mismatch at `true`
 	call("half", 5)
 	set("hp", 6.0)
 	set("hp", 1.5)  #! mismatch at `1.5`

@@ -189,7 +189,7 @@ var half_numbers: Array[float] = [0.5]
 #> call write_plain(3)
 #>   [1, 2, 3]
 #> call write_plain(true)
-#>   [1, 2, 3, 1]
+#>   ! ElementType at `plain.append(v)`
 @reflect func write_plain(v: Variant) -> void:
 	var plain: Array = whole_numbers
 	plain.append(v)
