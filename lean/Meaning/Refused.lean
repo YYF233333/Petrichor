@@ -782,6 +782,9 @@ def g_ (static := true) : B Syntax.Item := func "g" [] (ty "void") [print (num 1
 #guard says tells [g_, func "a" [] (ty "void") [Trial.give (call "g"), print (num 2)], main [act (call "a"), print (num 3)]] == ["1", "3"]
 #guard breaks tells [[g_, untyped "a" [Trial.give (call "g")]]] == ["3.1.1"] && !(breaks tells [[g_, func "a" [] (ty "int") [Trial.give (call "g")]]]).isEmpty
 #guard breaks tells [[g_, func "a" [] (ty "void") [Trial.give (num 1)]]] == ["3.2.2f"]
+-- §3.2.1a What `return` gives is of the type that the function gives. The functions of `Meaning.Judge` never hand over another tree, so no source shows it.
+def givesOne (t : String) := breaks { value := static } [[func "a" [] (ty t) [Trial.give (num 1)]]]
+#guard givesOne "float" == ["3.2.1a"] && givesOne "int" == []
 #guard breaks { tells with type := family.type } [[class_ (some "Base") [g_ false], class_ (some "Sub") [untyped "g" [Trial.give (call "a")] false] (some (ty "Base")),
   func "a" [] (ty "void") []]] == []
 

@@ -4,5 +4,6 @@ import SpecAudit.Methods
 import SpecAudit.Reading
 import SpecAudit.Migrate
 import SpecAudit.Conversions
+import SpecAudit.Operators
 import SpecAudit.Cover
 import SpecAudit.Tables

@@ -1,0 +1,43 @@
+#> each case is a program
+# §3.5.1 item c for ints alone. bits.gd has the same in GDScript where that means the same. enum-numbers.pet has the enums.
+
+
+#> 3.5.1c: `&` has the bits of both, `|` those of either, `^` those of one alone, and `~` those that are not there
+#> call show()
+#>   2 7 5 -7
+@reflect func show() -> void:
+	print(6 & 3, " ", 6 | 3, " ", 6 ^ 3, " ", ~6)
+
+
+#> 3.5.1c: a shift goes by as many places as the right side says
+#> call show()
+#>   16 4
+@reflect func show() -> void:
+	print(1 << 4, " ", 16 >> 2)
+
+
+#> 3.5.1c: to the left the last place is that of the sign, and to the right the sign follows
+#> call show()
+#>   -9223372036854775808 -1 -4
+@reflect func show() -> void:
+	print(1 << 63, " ", (1 << 63) >> 63, " ", -16 >> 2)
+
+
+#> 3.5.1c: a float on the right has no bits
+func both() -> int:
+	return 1 | 2.0  #! no_operator at `1 | 2.0`
+
+
+#> 3.5.1c: nor one on the left
+func both() -> int:
+	return 1.0 & 2  #! no_operator at `1.0 & 2`
+
+
+#> 3.5.1c: and it is not shifted
+func shifted() -> int:
+	return 1.0 << 2  #! no_operator at `1.0 << 2`
+
+
+#> 3.5.1c: nor turned over
+func turned() -> int:
+	return ~1.0  #! no_unary at `~1.0`
