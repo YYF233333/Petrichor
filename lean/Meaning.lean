@@ -5,6 +5,7 @@ import Meaning.Hosted
 import Meaning.LeftOut
 import Meaning.Host
 import Meaning.Judge.Claims
+import Meaning.Proof.Legal
 import Meaning.Proof.Whole
 import Meaning.Reentry
 import Meaning.Refused
