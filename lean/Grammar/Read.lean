@@ -57,6 +57,11 @@ structure Left where
   had : List Had := []
   /-- How many levels there are below what is being read, as far as it is read ([1.1.5]). -/
   height : Nat := 0
+  /-- The first word of each node so far, the last one first, and how many there are. The file is the first. -/
+  firsts : List UInt32 := [0]
+  nodes : UInt32 := 1
+  /-- The number of each node that is read, with the word behind its last one. -/
+  stops : List (UInt32 × UInt32) := []
 
 abbrev Read := ReaderT Around (StateT Left (Except Refusal))
 
@@ -119,17 +124,31 @@ def nameId (text : String) : Read NameId := do
 
 /-! ## Places
 
-A node of the tree says which words it is made of. Its `id` is left 0: how the
-nodes are numbered says nothing about the source. -/
+A node of the tree says which words it is made of, and has a number of its own. Members and
+statements that stand behind one another have growing numbers. Else how the nodes are numbered
+says nothing about the source. -/
+
+/-- The number of a node that begins with the word `first`. -/
+def numbered (first : UInt32) : Read UInt32 := do
+  let left ← get
+  set { left with firsts := first :: left.firsts, nodes := left.nodes + 1 }
+  return left.nodes
+
+/-- The place of the node `id` from the word `first` on up to here. -/
+def ended (id first : UInt32) : Read Loc := do
+  let left ← get
+  set { left with stops := (id, left.index) :: left.stops }
+  return ⟨id, first, left.index, false⟩
 
 /-- What `part` reads, with its place. -/
 def placed {α : Type} (part : Read (Loc → α)) : Read α := do
   let first := (← get).index
+  let id ← numbered first
   let make ← part
-  return make ⟨0, first, (← get).index, false⟩
+  return make (← ended id first)
 
 /-- The place from a word on up to here. -/
-def since (first : UInt32) : Read Loc := return ⟨0, first, (← get).index, false⟩
+def since (first : UInt32) : Read Loc := do ended (← numbered first) first
 
 /-! ## Names -/
 
