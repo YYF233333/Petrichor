@@ -1,12 +1,12 @@
 /-
-Where the function for an expression answers, every reading that the verifier takes has the same type, and where it refuses, there is
-none: for literals, parentheses, operators and calls of a function of the class by its bare name.
+Every tree of an expression that has no breach is the one that the function gives, to the last place and conversion, and where the function
+refuses there is none: for literals, parentheses and operators.
 
-`c` is what the function sees and `d` what the code sees in some reading, which can number names and classes in its own way.
+`c` is what the function sees and `d` what the code sees in the program that the tree is of. It has the same names and numbers, and more in it, as
+the function knows no bodies.
 -/
-import Meaning.Judge.Body
-import Meaning.Proof.Covered
-import Meaning.Proof.Plain
+import Meaning.Judge.Covered
+import Meaning.Proof.Clear
 import Meaning.Proof.Same
 
 namespace Meaning.Proof
@@ -35,34 +35,45 @@ theorem holds_both {a : J α} {b : J β} (h : Holds P a) (k : Holds Q b) : Holds
 
 end
 
-@[simp] theorem need_nil {c : Ctx} {r : String} {l : At} {b : Bool} : c.need r l b = [] ↔ b = true := by cases b <;> simp [Ctx.need]
-@[simp] theorem left_out {c : Ctx} {l : At} : c.leftOut l ≠ [] := by simp [Ctx.leftOut]
-
 /-! ## What is proved -/
 
-/-- What the two know of the program alike. -/
-structure Agree (f : Fill) (c d : Ctx) : Prop where
+/-- What the list of the engine's names has to say. No proof reads `engine.txt`: `Judge.coveredFile` does. -/
+def Listed : Prop := isPreset "print" ∧ isPreset "str" ∧ isPreset "len"
+
+/-- What the function sees is what the code sees, as far as an expression rests on it. -/
+structure Sight (f : Fill) (c d : Ctx) : Prop where
   listed : Listed
   said : f.said = none
-  /-- A function that the bare name means for the function is meant by it in the reading too, with the same types. -/
-  call : ∀ n of g, c.bare (f.name n) = .member of (.func g) → c.P.text (f.name n) = f.text n → isName (f.text n) → ∀ m, d.P.text m = f.text n →
-    d.locals.any (·.1 == m) ∨ ∃ of' g', d.bare m = .member of' (.func g') ∧ (d.P.class? of').bind (·.member? m) = some (.func g')
-      ∧ g'.params.map (·.ty) = g.params.map (·.ty) ∧ g'.ret = g.ret ∧ (∀ p ∈ g.params, plain p.ty) ∧ plain g.ret
+  whole : d.P.isWhole
+  text : c.P.text = d.P.text
+  hier : c.H = d.H
+  root : c.root = d.root
+  id : c.cls.id = d.cls.id
+  self : c.self = d.self
+  /-- A function that a bare name means is one of the class, with the same head. -/
+  call : ∀ n of g, c.bare n = .member of (.func g) → of = d.cls.id ∧ ∃ g', d.bare n = .member of (.func g') ∧ (d.P.class? of).bind (·.member? n) = some (.func g')
+    ∧ g'.params.map (·.ty) = g.params.map (·.ty) ∧ g'.ret = g.ret ∧ g'.static = g.static
 
 /-- §3.2.1g1 -/
 def none' : Expr → Prop
   | .lit _ .none _ | .lit _ .null _ => True
   | _ => False
 
-/-- The answer has the type of the tree, which is no type of the program. -/
-def Fits (t : Expr) (u : Expr) : Prop := u.ty = t.ty ∧ plain t.ty
-
-/-- Every tree of `e` that the verifier takes fits what the function gives. A place that asks for a type says something to `None` alone. -/
-def Good (f : Fill) (c d : Ctx) (e : Syntax.Expr) : Prop :=
-  ∀ want want' t, want.all plain → Same (exprNode f.text e) (.chain 0 (t.links d.P.text d.root)) → t.check d want = [] → (want' = want ∨ ¬ none' t) →
-    Holds (Fits t) ((Judge.term f c e).build want')
+/-- Every tree of `e` without a breach is what the function gives, if it gives any. A place that asks for a type says something to `None` alone.
+Nothing in the tree is compared with `None`, as the function has no answer then. -/
+def Fixed (f : Fill) (c d : Ctx) (e : Syntax.Expr) : Prop :=
+  ∀ want want' t, Same (exprNode f.text e) (.chain 0 (t.links d.P.text d.root)) → Clear (t.check d want) → (want' = want ∨ ¬ none' t) →
+    Holds (fun u => u = t ∧ t.tests = false) ((Judge.term f c e).build want')
 
 variable {f : Fill} {c d : Ctx}
+
+/-- §1.4.2 -/
+theorem placed_only {root id : UInt32} {l : At} (h : placed root l = id) (n : id ≠ 0xFFFFFFFF) : l = .node (id - root) := by
+  cases l with
+  | node i => simp only [placed] at h; subst h; rw [UInt32.add_comm, UInt32.add_sub_cancel]
+  | _ => exact absurd h.symm n
+
+theorem at_same (S : Sight f c d) (id : UInt32) : Judge.at_ c id = .node (id - d.root) := by rw [Judge.at_, S.root]
 
 /-- A form that is one node of its own stands for a tree of that form. -/
 theorem form {e : Syntax.Expr} {l : Syntax.Loc} {s : Says} {ps : List Node} {t : Expr} (o : links f.text e = [made l s ps])
@@ -74,22 +85,23 @@ theorem form {e : Syntax.Expr} {l : Syntax.Loc} {s : Says} {ps : List Node} {t :
 
 /-! ## Literals -/
 
-theorem good_literal (l : Syntax.Loc) (v : Syntax.Literal) : Good f c d (.literal l v) := by
-  intro want want' t hw s k w
-  obtain ⟨h, _⟩ := form (by rw [links]) s (by simp)
+theorem fixed_literal (S : Sight f c d) {l : Syntax.Loc} {v : Syntax.Literal} (n : Judge.numberedNode l) : Fixed f c d (.literal l v) := by
+  intro want want' t s k w
+  obtain ⟨h, s⟩ := form (by rw [links]) s (by simp)
   cases t <;> simp only [kind, reduceCtorEq, exists_const, or_self, Says.literal.injEq] at h
   subst h
   rename_i loc ty
+  obtain rfl := placed_only (s.2.2.1 rfl rfl).symm (by simpa [Judge.numberedNode] using n)
   show Holds _ (Judge.literal c l.id v want')
-  cases v <;> simp only [Expr.check, need_nil, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Bool.false_eq_true] at k <;>
-    simp only [Judge.literal]
+  cases v <;> simp [Expr.check] at k <;> simp only [Judge.literal, at_same S]
   case none | null =>
     obtain rfl : want' = want := w.resolve_right (by simp [none'])
     obtain ⟨rfl, k⟩ := k
-    simp only [k, ite_true]
-    exact ⟨rfl, hw⟩
-  case int => exact ⟨k.1.symm, by rw [Expr.ty, k.1]; rfl⟩
-  all_goals exact ⟨k.symm, by rw [Expr.ty, k]; rfl⟩
+    have : ∀ x : Ty, (x = .variant ∨ ¬ x.peel.1 = 0) → (x == .variant || x.peel.1 != 0) = true := by simp
+    simp only [this _ k, ite_true]
+    exact ⟨rfl, rfl⟩
+  case int => exact ⟨by rw [k.1], rfl⟩
+  all_goals exact ⟨by rw [k], rfl⟩
 
 /-! ## Parentheses -/
 
@@ -117,38 +129,49 @@ theorem same_paren {l : Syntax.Loc} {e : Syntax.Expr} {t : Node} (h : Same (expr
             | cons p ps => exact not_broken h.2.2.2.1
     · exact fun loc x => b' loc x
 
-theorem good_paren {l : Syntax.Loc} {e : Syntax.Expr} (g : Good f c d e) : Good f c d (.paren l e) :=
-  fun want want' t hw s k w => by rw [Judge.term]; exact g want want' t hw (same_paren s).1 k w
+theorem fixed_paren {l : Syntax.Loc} {e : Syntax.Expr} (g : Fixed f c d e) : Fixed f c d (.paren l e) :=
+  fun want want' t s k w => by rw [Judge.term]; exact g want want' t (same_paren s).1 k w
 
-/-- `2^63` stands for itself alone, without parentheses. -/
-theorem two_to_63 : ∀ (e : Syntax.Expr), Small e → ∀ {l t}, Same (exprNode f.text e) (.chain 0 ((Expr.lit l .twoTo63 t).links d.P.text d.root)) →
-    ∃ k, e = .literal k .twoTo63
-  | .literal l v, _, _, _, h => by
+/-- A literal is the only form that stands for one, without parentheses or with them. -/
+theorem literal_of : ∀ (e : Syntax.Expr), Judge.covered e → ∀ {l v t}, Same (exprNode f.text e) (.chain 0 ((Expr.lit l v t).links d.P.text d.root)) →
+    (∃ k, e = .literal k v) ∨ v ≠ .twoTo63 ∧ (Judge.term f c e).none = (v matches .none | .null)
+  | .literal l v, _, _, _, _, h => by
     have h := (form (by rw [links]) h (by simp)).1
     simp only [kind, Says.literal.injEq] at h
-    exact ⟨l, by rw [h]⟩
-  | .paren l e, s, _, _, h => by
+    exact .inl ⟨l, by rw [h]⟩
+  | .paren l e, s, _, v, _, h => by
     obtain ⟨h, n⟩ := same_paren h
-    obtain ⟨k, rfl⟩ := two_to_63 e s h
-    exact absurd rfl (n k)
-  | .unary .., _, _, _, h => by
+    rcases literal_of e s h with ⟨k, rfl⟩ | h
+    · exact .inr ⟨fun x => n k (by rw [x]), by cases v <;> simp [Judge.term]⟩
+    · exact .inr ⟨h.1, by rw [Judge.term]; exact h.2⟩
+  | .unary .., _, _, _, _, h => by
     have h := (form (by rw [links]) h (by simp)).1
     simp only [kind, reduceCtorEq] at h
-  | .binary .., _, _, _, h => by
+  | .binary .., _, _, _, _, h => by
     have h := (form (by rw [links]) h (by simp)).1
     simp only [kind, reduceCtorEq] at h
-  | .postfix l (.name k n) [.call i as], _, _, _, h => by
+  | .postfix l (.name k n) [.call i as], _, _, _, _, h => by
     have := h.says.2
     simp only [exprNode, links, held, linkNodes, List.cons_append, List.nil_append] at this
     split at this <;> simp [Node.chain, says, Expr.links, Node.of, Unread.drops] at this
 
+/-- `2^63` stands for itself alone. -/
+theorem two_to_63 (c : Ctx) {e : Syntax.Expr} (s : Judge.covered e) {l t} (h : Same (exprNode f.text e) (.chain 0 ((Expr.lit l .twoTo63 t).links d.P.text d.root))) :
+    ∃ k, e = .literal k .twoTo63 := (literal_of (c := c) e s h).resolve_right fun h => h.1 rfl
+
+/-- What stands for `None` is no operand of the slice that is compared. -/
+theorem none_of {e : Syntax.Expr} (s : Judge.covered e) {t : Expr} (n : none' t) (h : Same (exprNode f.text e) (.chain 0 (t.links d.P.text d.root))) :
+    (Judge.term f c e).none = true := by
+  unfold none' at n
+  split at n <;> first | cases n | skip
+  all_goals
+    rcases literal_of (c := c) e s h with ⟨k, rfl⟩ | h
+    · rw [Judge.term]
+    · exact h.2
+
 /-! ## Unary operators -/
 
-/-- What stands for an operand, checked where nothing but its own type can be asked for. -/
-theorem into_check {e : Expr} {k : Types.ConvKind} {to : Ty} {want : Option Ty} : (Into.mk e k to).checkFor d want = [] ↔
-    e.check d want = [] ∧ Types.conv d.H [] {} e.ty to = some k := by simp [Into.checkFor]
-
-theorem not_none {want : Option Ty} {t : Expr} (k : t.check d want = []) (h : t.ty ≠ .variant ∧ t.ty.peel.1 = 0) : ¬ none' t := by
+theorem not_none {want : Option Ty} {t : Expr} (k : Clear (t.check d want)) (h : t.ty ≠ .variant ∧ t.ty.peel.1 = 0) : ¬ none' t := by
   intro n
   unfold none' at n; split at n <;> simp_all [Expr.check, Expr.ty]
 
@@ -159,11 +182,21 @@ def unaryTakes (op : UnaryOp) (t : Ty) : Bool :=
   | .bitNot => t == .builtin .int
   | .not => t == .builtin .bool
 
-theorem unary_takes {op : UnaryOp} {t : Ty} (h : unaryTakes op t) : plain t ∧ t ≠ .variant ∧ t.peel.1 = 0 := by
-  cases op <;> cases t <;> simp_all [unaryTakes, plain, Types.Ty.isNumber, Types.TyN.peel]
+theorem unary_takes {op : UnaryOp} {t : Ty} (h : unaryTakes op t) : (t ≠ .variant ∧ t.peel.1 = 0) ∧ ∃ b, t = .builtin b := by
+  cases op <;> cases t <;> simp_all [unaryTakes, Types.Ty.isNumber, Types.TyN.peel]
 
-theorem good_unary {l : Syntax.Loc} {op : UnaryOp} {e : Syntax.Expr} (small : Small e) (g : Good f c d e) : Good f c d (.unary l op e) := by
-  intro want want' t _ s k w
+theorem conv_same (H : Types.Hier) (b : Types.Builtin) : Types.conv H [] {} (.builtin b) (.builtin b) = some .same := by
+  rw [Types.conv] <;> simp [Types.Conv.atom]
+
+theorem unary_answer {id : UInt32} {op : UnaryOp} {v : Expr} (h : unaryTakes op v.ty) :
+    Judge.unary c id op v = .is (.unary (Judge.at_ c id) op (.mk v .same v.ty) v.ty) := by cases op <;> exact ite_eq_left h
+
+theorem unary_tests {l : At} {op : UnaryOp} {e : Expr} {k : Types.ConvKind} {t ty : Ty} (h : e.tests = false) : (Expr.unary l op (.mk e k t) ty).tests = false := by
+  cases op <;> simp [Expr.tests, h]
+
+theorem fixed_unary (S : Sight f c d) {l : Syntax.Loc} {op : UnaryOp} {e : Syntax.Expr} (n : Judge.numberedNode l) (small : Judge.covered e) (g : Fixed f c d e) :
+    Fixed f c d (.unary l op e) := by
+  intro want want' t s k w
   clear w
   obtain ⟨h, s'⟩ := form (by rw [links]) s (by simp)
   clear s
@@ -171,131 +204,228 @@ theorem good_unary {l : Syntax.Loc} {op : UnaryOp} {e : Syntax.Expr} (small : Sm
   subst h
   rename_i loc e' ty
   obtain ⟨u, kd, to⟩ := e'
+  obtain rfl := placed_only (s'.2.2.1 rfl rfl).symm (by simpa [Judge.numberedNode] using n)
   have s : Same (exprNode f.text e) (.chain 0 (u.links d.P.text d.root)) := s'.2.2.2.1
-  have own : (∀ l t, op = .negate → u ≠ .lit l .twoTo63 t) →
-      u.check d (some to) = [] ∧ unaryTakes op u.ty
-        ∧ to = u.ty ∧ ty = u.ty := by
-    intro no
-    rw [Expr.check.eq_def] at k
-    simp only [List.append_eq_nil_iff, need_nil, Bool.and_eq_true, beq_iff_eq] at k
-    obtain ⟨k, ⟨a, b⟩, e⟩ := k
-    refine ⟨?_, by cases op <;> exact a, b, e⟩
-    split at k
-    · rename_i x; cases x; exact absurd rfl (no _ _ rfl)
-    · simp only [Into.check, List.append_eq_nil_iff] at k; exact k.1
+  rw [Expr.check.eq_def] at k
+  simp only [clear_append] at k
+  obtain ⟨k, k'⟩ := k
+  have k' : unaryTakes op u.ty = true ∧ to = u.ty ∧ ty = u.ty := by
+    rw [clear_need (by split <;> simp)] at k'
+    simp only [Bool.and_eq_true, beq_iff_eq, Into.to, Into.from_] at k'
+    exact ⟨by cases op <;> exact k'.1.1, k'.1.2, k'.2⟩
+  obtain ⟨takes, rfl, rfl⟩ := k'
   show Holds _ ((Judge.unaryTerm c l.id op e (Judge.term f c e)).build want')
   simp only [Judge.unaryTerm, Term.valued]
   split
-  · obtain ⟨h, _⟩ := form (by rw [links]) s (by simp)
+  · rename_i lk
+    obtain ⟨h, s⟩ := form (by rw [links]) s (by simp)
     cases u <;> simp only [kind, reduceCtorEq, exists_const, or_self, Says.literal.injEq] at h
     subst h
-    simp only [Expr.check, List.append_eq_nil_iff, need_nil, Bool.and_eq_true, beq_iff_eq] at k
-    obtain ⟨⟨rfl, _⟩, _, e⟩ := k
-    exact ⟨e.symm, by rw [Expr.ty, e]; rfl⟩
+    simp only [ne_eq, String.reduceEq, not_false_eq_true, clear_need, Bool.and_eq_true, beq_iff_eq] at k
+    obtain ⟨rfl, rfl⟩ := k
+    obtain rfl := placed_only (s.2.2.1 rfl rfl).symm (by simpa [Judge.covered, Judge.numberedNode] using small)
+    simp only [at_same S]
+    exact ⟨rfl, rfl⟩
   · rename_i no
-    obtain ⟨k', n, rfl, rfl⟩ := own fun l t o x => by
-      subst x o
-      obtain ⟨k, rfl⟩ := two_to_63 e small s
-      exact no _ rfl rfl
-    have p := unary_takes n
-    refine holds_bind (g (some u.ty) none u p.1 s k' (.inr (not_none k' p.2))) fun v ⟨e, _⟩ => ?_
-    have n : unaryTakes op v.ty = true := e ▸ n
-    rw [show Judge.unary c l.id op v = .is (.unary (Judge.at_ c l.id) op (.mk v .same v.ty) v.ty) by cases op <;> exact ite_eq_left n]
-    exact ⟨e, p.1⟩
+    split at k
+    · rename_i x
+      simp only [Into.mk.injEq] at x
+      rw [x.1] at s
+      obtain ⟨k, rfl⟩ := two_to_63 c small s
+      exact absurd rfl (no k rfl)
+    · simp only [Into.check, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, beq_iff_eq] at k
+      refine holds_bind (g (some u.ty) none u s k.1 (.inr (not_none k.1 (unary_takes takes).1))) fun v ⟨e, no'⟩ => ?_
+      subst e
+      obtain rfl : kd = .same := by
+        obtain ⟨b, p⟩ := (unary_takes takes).2
+        rw [p, conv_same] at k
+        exact (Option.some.inj k.2).symm
+      rw [unary_answer takes, at_same S]
+      exact ⟨rfl, unary_tests no'⟩
 
 /-! ## Two operands -/
 
-/-- What the verifier has taken of two operands. -/
+/-- What a tree of two operands without a breach has. The slice has no rule for the first kind (`operatorBeyond`), and the function no answer. -/
 def Joined (d : Ctx) (op : BinaryOp) (l r t : Expr) : Prop :=
-  (∃ loc j s k u ty, t = .binary loc op (.mk l j s) (.mk r k u) ty ∧ Types.conv d.H [] {} l.ty s = some j ∧ Types.conv d.H [] {} r.ty u = some k
-    ∧ row d.H op l.ty r.ty = some (s, u, ty))
+  (op = .in_ ∨ op = .notIn ∨ (op = .equal ∨ op = .notEqual) ∧ (none' l ∨ none' r) ∨ op = .modulo ∧ l.ty.isText)
+  ∨ (∃ loc j s k u ty, t = .binary loc op (.mk l j s) (.mk r k u) ty ∧ Types.conv d.H [] {} l.ty s = some j ∧ Types.conv d.H [] {} r.ty u = some k
+    ∧ row d.H op l.ty r.ty = some (s, u, ty) ∧ ((op = .equal ∨ op = .notEqual) → ¬ none' l ∧ ¬ none' r))
   ∨ ∃ loc isOr, t = .logic loc isOr l r ∧ op = (if isOr then .or else .and) ∧ l.ty = .builtin .bool ∧ r.ty = .builtin .bool
 
-theorem binary_fits {id i : UInt32} {op : BinaryOp} {l r t a b : Expr} (j : Joined d op l r t) (ha : Fits l a) (hb : Fits r b) :
-    Holds (Fits t) (Judge.binary c id i op a b) := by
-  obtain ⟨ha, pa⟩ := ha
-  obtain ⟨hb, pb⟩ := hb
+theorem is_none {e : Expr} {j : Types.ConvKind} {s : Ty} : (Into.mk e j s).isNone = true ↔ none' e := by
+  cases e <;> try (simp [Into.isNone, none']; done)
+  rename_i v _
+  cases v <;> simp [Into.isNone, none']
+
+theorem binary_only (S : Sight f c d) {id i : UInt32} {op : BinaryOp} {l r t : Expr} (j : Joined d op l r t) (o : t.loc = .operator (id - d.root) i)
+    (tl : l.tests = false) (tr : r.tests = false) (n : ¬ ((op = .equal ∨ op = .notEqual) ∧ (none' l ∨ none' r))) :
+    Holds (fun u => u = t ∧ t.tests = false) (Judge.binary c id i op l r) := by
   unfold Judge.binary
-  simp only [ha, hb]
-  split
-  · trivial
-  · trivial
-  iterate 2
-    rcases j with ⟨loc, j, s, k, u, ty, rfl, hj, hk, hr⟩ | ⟨_, _, rfl, _, x, y⟩
+  simp only [S.root, S.hier]
+  rcases j with j | ⟨loc, j, s, k, u, ty, rfl, hj, hk, hr, _⟩ | ⟨loc, isOr, rfl, e, x, y⟩
+  · rcases j with rfl | rfl | j | ⟨rfl, j⟩
+    · trivial
+    · trivial
+    · exact absurd j n
+    · simp only [beq_self_eq_true, j, Bool.and_self, ite_true]; trivial
+  · simp only [Expr.loc] at o
+    subst o
+    split
+    · trivial
+    · trivial
     · simp [row] at hr
-    · simp only [x, y]; exact ⟨rfl, rfl⟩
-  · rename_i n1 n2 n3 n4
-    rcases j with ⟨loc, j, s, k, u, ty, rfl, hj, hk, hr⟩ | ⟨_, _, rfl, o, _⟩
+    · simp [row] at hr
     · split
       · trivial
-      · obtain ⟨e, p⟩ := row_plain d.H c.H op pa pb
-        obtain ⟨ps, pu, pt⟩ := p _ _ _ hr
-        rw [← e, hr]
-        simp only [conv_plain c.H d.H {} _ _ pa ps, conv_plain c.H d.H {} _ _ pb pu, hj, hk]
-        exact ⟨rfl, pt⟩
-    · subst o; split at n3 <;> simp_all
+      · rw [hr]; simp only [hj, hk]
+        refine ⟨rfl, ?_⟩
+        simp only [Expr.tests, Bool.and_eq_false_iff, Bool.or_eq_false_iff, beq_eq_false_iff_ne]
+        by_cases x : op = .equal ∨ op = .notEqual
+        · exact .inr ⟨Bool.eq_false_iff.mpr fun z => n ⟨x, .inl (is_none.mp z)⟩, Bool.eq_false_iff.mpr fun z => n ⟨x, .inr (is_none.mp z)⟩⟩
+        · exact .inl (not_or.mp x)
+  · simp only [Expr.loc] at o
+    subst o
+    cases isOr <;> simp at e <;> subst e <;> simp only [x, y, beq_self_eq_true, Bool.and_self, ite_true] <;>
+      exact ⟨rfl, by simp [Expr.tests, tl, tr]⟩
 
-theorem operands_fit {id i : UInt32} {op : BinaryOp} {L R : Term} {l r t : Expr} (nl : L.new = false) (nr : R.new = false)
-    (gl : Holds (Fits l) (L.build none)) (gr : Holds (Fits r) (R.build none)) (j : Joined d op l r t) :
-    Holds (Fits t) (Judge.operands c id i op L R) := by
-  have two : Holds (Fits t) (((L.build none).both (R.build none)).bind fun (a, b) => Judge.binary c id i op a b) :=
-    holds_bind (holds_both gl gr) fun ⟨a, b⟩ ⟨x, y⟩ => binary_fits j x y
+/-- The two operands are settled one after the other or both at once. In each way the function refuses nothing here. -/
+theorem operands_only (S : Sight f c d) {id i : UInt32} {op : BinaryOp} {L R : Term} {l r t : Expr} (nl : L.new = false) (nr : R.new = false)
+    (vl : none' l → L.none = true) (vr : none' r → R.none = true)
+    (gl : ¬ none' l → Holds (fun u => u = l ∧ l.tests = false) (L.build none)) (gr : ¬ none' r → (op = .and ∨ op = .or → l.tests = false) → ¬ (op = .modulo ∧ l.ty.isText) → Holds (fun u => u = r ∧ r.tests = false) (R.build none))
+    (j : Joined d op l r t) (o : t.loc = .operator (id - d.root) i)
+    (bl : none' l → op = .in_ ∨ op = .notIn ∨ op = .equal ∨ op = .notEqual) (br : none' r → (op = .and ∨ op = .or → l.tests = false) → op = .in_ ∨ op = .notIn ∨ op = .equal ∨ op = .notEqual ∨ op = .modulo ∧ l.ty.isText) :
+    Holds (fun u => u = t ∧ t.tests = false) (Judge.operands c id i op L R) := by
   unfold Judge.operands
-  simp only [nl, nr, Bool.false_and, Bool.false_eq_true, ite_false]
-  repeat' split
-  all_goals first | trivial | exact two
+  simp only [nl, nr, Bool.not_false, Bool.and_true, Bool.and_false, Bool.false_eq_true, ite_false]
+  split
+  · trivial
+  rename_i n1
+  simp only [Bool.or_eq_true, beq_iff_eq, not_or] at n1
+  split
+  · trivial
+  rename_i n2
+  have n2 : ¬ ((op = .equal ∨ op = .notEqual) ∧ (none' l ∨ none' r)) := fun ⟨a, b⟩ => n2 (by
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq]
+    exact ⟨a, b.imp vl vr⟩)
+  have n3 : ¬ none' l := fun n => by
+    rcases bl n with x | x | x | x
+    · exact n1.1 x
+    · exact n1.2 x
+    · exact n2 ⟨.inl x, .inl n⟩
+    · exact n2 ⟨.inr x, .inl n⟩
+  have n4 (z : op = .and ∨ op = .or → l.tests = false) (m : ¬ (op = .modulo ∧ l.ty.isText)) : ¬ none' r := fun n => by
+    rcases br n z with x | x | x | x | x
+    · exact n1.1 x
+    · exact n1.2 x
+    · exact n2 ⟨.inl x, .inr n⟩
+    · exact n2 ⟨.inr x, .inr n⟩
+    · exact m x
+  split
+  · refine holds_bind (gl n3) fun a ⟨e, tl⟩ => ?_
+    subst e
+    split
+    · trivial
+    · rename_i m
+      have m : ¬ (op = .modulo ∧ a.ty.isText) := fun x => m (by simp [x.1, x.2])
+      exact holds_bind (gr (n4 (fun _ => tl) m) (fun _ => tl) m) fun b ⟨e, tr⟩ => by subst e; exact binary_only S j o tl tr n2
+  · rename_i m'
+    have m : ¬ (op = .modulo ∧ l.ty.isText) := fun x => m' (by simp [x.1])
+    have z : op = .and ∨ op = .or → l.tests = false := fun x => absurd (by rcases x with x | x <;> simp [x]) m'
+    exact holds_bind (holds_both (gl n3) (gr (n4 z m) z m)) fun ⟨a, b⟩ ⟨⟨x, tl⟩, y, tr⟩ => by simp only at x y; subst x y; exact binary_only S j o tl tr n2
 
 /-! ## A row of operators -/
 
+/-- A tree that is a row of operators, by its last one. -/
 theorem binary_node {root : UInt32} {loc : At} {op : BinaryOp} {l r : Node} {i : UInt32} {n : Bool} {ops : List BinaryOp} {ps : List Node}
-    (h : binaryNode root loc op l r = .mk i n (.binary ops) ps) :
-    (ops = [op] ∧ ps = [l, r]) ∨ ∃ ops' ps', l = .mk i true (.binary ops') ps' ∧ ops = ops' ++ [op] ∧ ps = ps' ++ [r] := by
+    (h : binaryNode root loc op l r = .mk i n (.binary ops) ps) : n = true ∧ (∃ j : UInt32, loc = .operator (i - root) j ∧ j.toNat + 1 = ops.length) ∧
+    ((ops = [op] ∧ ps = [l, r]) ∨ ∃ ops' ps', l = .mk i true (.binary ops') ps' ∧ ops = ops' ++ [op] ∧ ps = ps' ++ [r]) := by
+  have back (id : UInt32) : root + id - root = id := by rw [UInt32.add_comm, UInt32.add_sub_cancel]
   unfold binaryNode at h
   split at h
   · split at h
-    · split at h
-      · simp only [Node.of, Node.mk.injEq, Says.binary.injEq] at h
-        obtain ⟨rfl, _, rfl, rfl⟩ := h
-        exact .inr ⟨_, _, rfl, rfl, rfl⟩
+    · rename_i a
+      simp only [beq_iff_eq] at a
+      split at h
+      · rename_i b
+        simp only [beq_iff_eq] at b
+        simp only [Node.of, Node.mk.injEq, Says.binary.injEq] at h
+        obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+        exact ⟨rfl, ⟨_, by rw [a, back], by simp [b]⟩, .inr ⟨_, _, rfl, rfl, rfl⟩⟩
       · simp [Node.of] at h
     · split at h
-      · simp only [Node.of, Node.mk.injEq, Says.binary.injEq] at h
-        exact .inl ⟨h.2.2.1.symm, h.2.2.2.symm⟩
+      · rename_i b
+        simp only [beq_iff_eq] at b
+        simp only [Node.of, Node.mk.injEq, Says.binary.injEq] at h
+        obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+        exact ⟨rfl, ⟨0, by rw [b, back], rfl⟩, .inl ⟨rfl, rfl⟩⟩
       · simp [Node.of] at h
   · simp only [Node.of, Node.mk.injEq, Says.binary.injEq] at h
-    exact .inl ⟨h.2.2.1.symm, h.2.2.2.symm⟩
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+    exact ⟨rfl, ⟨0, by rw [back], rfl⟩, .inl ⟨rfl, rfl⟩⟩
   · simp [Node.of] at h
 
-/-- A tree that is a row of operators, by its last one. -/
-theorem row_inv {t : Expr} {i : UInt32} {n : Bool} {ops : List BinaryOp} {ps : List Node}
-    {want : Option Ty}
-    (h : Node.chain 0 (t.links d.P.text d.root) = .mk i n (.binary ops) ps) (new : ∀ p ∈ ps, says p ≠ .array ∧ says p ≠ .dict) (k : t.check d want = []) :
-    ∃ op l r, l.check d none = [] ∧ r.check d none = [] ∧ Joined d op l r t ∧
+/-- What the verifier has seen of the last operator of a row. -/
+theorem row_inv {t : Expr} {i : UInt32} {n : Bool} {ops : List BinaryOp} {ps : List Node} {want : Option Ty}
+    (h : Node.chain 0 (t.links d.P.text d.root) = .mk i n (.binary ops) ps) (new : ∀ p ∈ ps, says p ≠ .array ∧ says p ≠ .dict) (k : Clear (t.check d want)) :
+    n = true ∧ ∃ op l r, Joined d op l r t ∧ (∃ j : UInt32, t.loc = .operator (i - d.root) j ∧ j.toNat + 1 = ops.length) ∧
+      (¬ none' l → Clear (l.check d none)) ∧ (¬ none' r → (op = .and ∨ op = .or → l.tests = false) → Clear (r.check d none)) ∧
+      (none' l → op = .in_ ∨ op = .notIn ∨ op = .equal ∨ op = .notEqual) ∧ (none' r → (op = .and ∨ op = .or → l.tests = false) → op = .in_ ∨ op = .notIn ∨ op = .equal ∨ op = .notEqual ∨ op = .modulo ∧ l.ty.isText) ∧
       ((ops = [op] ∧ ps = [.chain 0 (l.links d.P.text d.root), .chain 0 (r.links d.P.text d.root)]) ∨
         ∃ ops' ps', Node.chain 0 (l.links d.P.text d.root) = .mk i true (.binary ops') ps' ∧ ops = ops' ++ [op] ∧ ps = ps' ++ [.chain 0 (r.links d.P.text d.root)]) := by
   obtain ⟨o, h'⟩ := link_of_node (t := t) (s := .binary ops) (by rw [h]; rfl) (by simp)
   rw [h] at o
+  have no {e : Expr} (n : none' e) (w : Clear (e.check d none)) : False := by unfold none' at n; split at n <;> first | exact n | simp [Expr.check] at w
   cases t <;> simp only [kind, reduceCtorEq, exists_const, or_self] at h'
   case logic loc isOr l r =>
     simp only [Expr.links, List.cons.injEq, and_true] at o
-    simp only [Expr.check, List.append_eq_nil_iff, need_nil, Bool.and_eq_true, beq_iff_eq] at k
-    exact ⟨_, l, r, k.1.1, k.1.2, .inr ⟨loc, isOr, rfl, rfl, k.2⟩, binary_node o⟩
+    simp only [Expr.check, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, Bool.and_eq_true, beq_iff_eq] at k
+    obtain ⟨⟨k1, k2⟩, x, y⟩ := k
+    obtain ⟨a, b, s⟩ := binary_node o
+    have right (z : (if isOr then BinaryOp.or else .and) = .and ∨ (if isOr then BinaryOp.or else .and) = .or → l.tests = false) : Clear (r.check d none) := by simp only [z (by cases isOr <;> simp), Bool.false_eq_true, ite_false] at k2; exact k2
+    exact ⟨a, _, l, r, .inr (.inr ⟨loc, isOr, rfl, rfl, x, y⟩), b, fun _ => k1, fun _ => right, fun n => (no n k1).elim, fun n z => (no n (right z)).elim, s⟩
   case binary loc op l r ty =>
     obtain ⟨l, j, s⟩ := l
     obtain ⟨r, j', s'⟩ := r
     simp only [Expr.links, Into.node, List.cons.injEq, and_true] at o
-    have b := binary_node o
+    obtain ⟨a, b, shape⟩ := binary_node o
     have notNew (e : Expr) (j : Types.ConvKind) (s : Ty) (h : says (.chain 0 (e.links d.P.text d.root)) ≠ .array ∧ says (.chain 0 (e.links d.P.text d.root)) ≠ .dict) :
         (Into.mk e j s).isNew = false := by
       cases e <;> first | rfl | exact absurd rfl h.1 | exact absurd rfl h.2
-    have nr := notNew r j' s' (by rcases b with ⟨_, rfl⟩ | ⟨_, _, _, _, rfl⟩ <;> exact new _ (by simp))
+    have nr := notNew r j' s' (by rcases shape with ⟨_, rfl⟩ | ⟨_, _, _, _, rfl⟩ <;> exact new _ (by simp))
     have nl := notNew l j s (by
-      rcases b with ⟨_, rfl⟩ | ⟨_, _, e, _, _⟩
+      rcases shape with ⟨_, rfl⟩ | ⟨_, _, e, _, _⟩
       · exact new _ (by simp)
       · rw [e]; simp [says])
-    simp only [Expr.check, List.append_eq_nil_iff, need_nil, nl, nr, Bool.false_and, Bool.false_eq_true, ite_false, into_check, beq_iff_eq] at k
-    obtain ⟨⟨⟨a, a'⟩, b1, b2⟩, k⟩ := k
-    exact ⟨op, l, r, a, b1, .inl ⟨loc, j, s, j', s', ty, rfl, a', b2, k⟩, b⟩
+    have loose {e : Expr} {j : Types.ConvKind} {s : Ty} (n : (Into.mk e j s).isNew = false) (h : Clear ((Into.mk e j s).checkLoose d)) (m : ¬ none' e) : Clear (e.check d none) := by
+      unfold Into.checkLoose at h
+      split at h <;> simp_all [Into.isNew, none']
+    simp only [Expr.check] at k
+    split at k
+    · rename_i y
+      simp only [clear_append] at k
+      refine ⟨a, op, l, r, .inl ?_, b, loose nl k.1.1, fun m _ => loose nr k.1.2 m, ?_, ?_, shape⟩
+      · unfold operatorBeyond at y
+        split at y
+        · exact .inl rfl
+        · exact .inr (.inl rfl)
+        · simp only [Bool.and_eq_true, Into.from_] at y; exact .inr (.inr (.inr ⟨rfl, y.2⟩))
+        · simp only [Bool.or_eq_true, is_none] at y; exact .inr (.inr (.inl ⟨.inl rfl, y⟩))
+        · simp only [Bool.or_eq_true, is_none] at y; exact .inr (.inr (.inl ⟨.inr rfl, y⟩))
+        · cases y
+      · intro n
+        unfold operatorBeyond at y
+        split at y <;> try (simp; done)
+        · simp [is_none.mpr n] at y
+        · cases y
+      · intro n _
+        unfold operatorBeyond at y
+        split at y <;> try (simp; done)
+        · simp only [Bool.and_eq_true, Into.from_] at y; simp [y.2]
+        · cases y
+    · rename_i y
+      simp only [clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, nl, nr, Bool.false_and, Bool.false_eq_true, ite_false, Into.checkFor, beq_iff_eq, Into.from_, Into.to] at k
+      obtain ⟨⟨⟨k1, a'⟩, k2, b2⟩, k⟩ := k
+      exact ⟨a, op, l, r, .inr (.inl ⟨loc, j, s, j', s', ty, rfl, a', b2, k, fun _ => ⟨fun n => no n k1, fun n => no n k2⟩⟩), b, fun _ => k1, fun _ _ => k2, fun n => (no n k1).elim, fun n _ => (no n k2).elim, shape⟩
 
 /-- One more operator behind a row. -/
 theorem operators_snoc {id : UInt32} {op : BinaryOp} {r : Term} : ∀ (rest : List (BinaryOp × Term)) (i : Nat) (l : Term), rest ≠ [] →
@@ -328,53 +458,56 @@ theorem operand_terms (es : List (BinaryOp × Syntax.Expr)) : Judge.operandTerms
   | cons e es ih => simp only [Judge.operandTerms, ih, List.map_cons]
 
 /-- None of the forms is an array or a dictionary. -/
-theorem small_old : ∀ (e : Syntax.Expr), Small e → (Judge.term f c e).new = false ∧ ∀ t, Same (exprNode f.text e) t → says t ≠ .array ∧ says t ≠ .dict
+theorem small_old (f : Fill) (c : Ctx) : ∀ (e : Syntax.Expr), Judge.covered e → (Judge.term f c e).new = false ∧ ∀ t, Same (exprNode f.text e) t → says t ≠ .array ∧ says t ≠ .dict
   | .literal .., _ => ⟨rfl, fun t h => by
     have := h.says.2; simp only [exprNode, links, Node.chain] at h this; rw [same_made h] at this; rw [this]; exact ⟨nofun, nofun⟩⟩
   | .unary .., _ => ⟨rfl, fun t h => by
     have := h.says.2; simp only [exprNode, links, Node.chain] at h this; rw [same_made h] at this; rw [this]; exact ⟨nofun, nofun⟩⟩
   | .binary .., _ => ⟨rfl, fun t h => by
     have := h.says.2; simp only [exprNode, links, Node.chain] at h this; rw [same_made h] at this; rw [this]; exact ⟨nofun, nofun⟩⟩
-  | .paren l e, s => ⟨by rw [Judge.term]; exact (small_old e s).1, fun t h => (small_old e s).2 t (same_paren h).1⟩
+  | .paren l e, s => ⟨by rw [Judge.term]; exact (small_old f c e s).1, fun t h => (small_old f c e s).2 t (same_paren h).1⟩
   | .postfix l (.name k n) [.call i as], _ => ⟨by
       simp only [Judge.term, Judge.chain]; split <;> rfl, fun t h => by
     have := h.says.2
     simp only [exprNode, links, held, linkNodes, List.cons_append, List.nil_append] at this
     split at this <;> rw [this] <;> exact ⟨nofun, nofun⟩⟩
 
-theorem parts_old (c : Ctx) {first : Syntax.Expr} {rest : List (BinaryOp × Syntax.Expr)} {ps : List Node} (s0 : Small first) (small : ∀ x ∈ rest, Small x.2)
-    (s : Sames (exprNode f.text first :: operandNodes f.text rest) ps) : ∀ p ∈ ps, says p ≠ .array ∧ says p ≠ .dict := by
-  have all : ∀ (xs : List Syntax.Expr) (ps : List Node), (∀ x ∈ xs, Small x) → Sames (xs.map (exprNode f.text)) ps → ∀ p ∈ ps, says p ≠ .array ∧ says p ≠ .dict := by
-    intro xs
-    induction xs with
-    | nil => intro ps _ s p m; cases ps with
-      | nil => cases m
-      | cons => exact s.elim
-    | cons x xs ih => intro ps a s p m; cases ps with
-      | nil => cases m
-      | cons q qs => rcases List.mem_cons.mp m with rfl | m
-                     · exact (small_old (c := c) x (a x (by simp))).2 _ s.1
-                     · exact ih qs (fun y m => a y (by simp [m])) s.2 p m
-  refine all (first :: rest.map (·.2)) ps (fun x m => ?_) (by simpa [Function.comp_def, operand_nodes] using s)
-  rcases List.mem_cons.mp m with rfl | m
-  · exact s0
-  · obtain ⟨y, m', rfl⟩ := List.mem_map.mp m; exact small y m'
+theorem parts_old (c : Ctx) {xs : List Syntax.Expr} : ∀ {ps : List Node}, (∀ x ∈ xs, Judge.covered x) → Sames (xs.map (exprNode f.text)) ps → ∀ p ∈ ps, says p ≠ .array ∧ says p ≠ .dict := by
+  induction xs with
+  | nil => intro ps _ s p m; cases ps with
+    | nil => cases m
+    | cons => exact s.elim
+  | cons x xs ih => intro ps a s p m; cases ps with
+    | nil => cases m
+    | cons q qs => rcases List.mem_cons.mp m with rfl | m
+                   · exact (small_old f c x (a x (by simp))).2 _ s.1
+                   · exact ih (fun y m => a y (by simp [m])) s.2 p m
 
-theorem row_fits {id : UInt32} {first : Syntax.Expr} (s0 : Small first) (g0 : Good f c d first) (n : Nat) :
-    ∀ (rest : List (BinaryOp × Syntax.Expr)) (t : Expr) (want : Option Ty) (i : UInt32) (b : Bool) (ps : List Node), rest.length = n → rest ≠ [] →
-      (∀ x ∈ rest, Small x.2 ∧ Good f c d x.2) → Node.chain 0 (t.links d.P.text d.root) = .mk i b (.binary (rest.map (·.1))) ps →
-      Sames (exprNode f.text first :: operandNodes f.text rest) ps → t.check d want = [] →
-      Holds (Fits t) (Judge.operators c id 0 (Judge.term f c first) (Judge.operandTerms f c rest)) := by
+theorem row_only (S : Sight f c d) {id : UInt32} {first : Syntax.Expr} (s0 : Judge.covered first) (g0 : Fixed f c d first) (n : Nat) :
+    ∀ (rest : List (BinaryOp × Syntax.Expr)) (t : Expr) (want : Option Ty) (b : Bool) (ps : List Node), rest.length = n → rest.length < 2 ^ 32 → rest ≠ [] →
+      (∀ x ∈ rest, Judge.covered x.2 ∧ Fixed f c d x.2) → Node.chain 0 (t.links d.P.text d.root) = .mk id b (.binary (rest.map (·.1))) ps →
+      Sames (exprNode f.text first :: operandNodes f.text rest) ps → Clear (t.check d want) →
+      Holds (fun u => u = t ∧ t.tests = false) (Judge.operators c id 0 (Judge.term f c first) (Judge.operandTerms f c rest)) := by
   induction n with
-  | zero => intro rest _ _ _ _ _ h n; exact absurd (List.eq_nil_of_length_eq_zero h) n
+  | zero => intro rest _ _ _ _ h _ n; exact absurd (List.eq_nil_of_length_eq_zero h) n
   | succ n ih =>
-    intro rest t want i b ps len ne good h s k
+    intro rest t want b ps len short ne good h s k
     obtain ⟨init, ⟨op, r⟩, rfl⟩ := (List.eq_nil_or_concat rest).resolve_left ne
     simp only [List.concat_eq_append] at *
-    have new := parts_old c s0 (fun x m => (good x m).1) s
-    rw [operand_nodes, List.map_append, ← List.cons_append] at s
     have ⟨sr, gr⟩ := good (op, r) (by simp)
-    obtain ⟨op', l, r', kl, kr, j, shape⟩ := row_inv h new k
+    have new : ∀ p ∈ ps, says p ≠ .array ∧ says p ≠ .dict := parts_old (f := f) c (xs := first :: (init ++ [(op, r)]).map (·.2))
+      (fun x m => by
+        rcases List.mem_cons.mp m with rfl | m
+        · exact s0
+        · obtain ⟨y, m', rfl⟩ := List.mem_map.mp m; exact (good y m').1) (by simpa [operand_nodes, Function.comp_def] using s)
+    rw [operand_nodes, List.map_append, ← List.cons_append] at s
+    obtain ⟨_, op', l, r', j, ⟨p, loc, place⟩, kl, kr, nl, nr, shape⟩ := row_inv h new k
+    have loc : t.loc = .operator (id - d.root) (.ofNat init.length) := by
+      rw [loc]; congr 1
+      apply UInt32.toNat_inj.mp
+      simp only [List.length_append, List.length_singleton, List.length_map] at place short
+      rw [show (UInt32.ofNat init.length).toNat = init.length by simp; omega]
+      omega
     rw [operand_terms, List.map_append]
     rcases shape with ⟨o, rfl⟩ | ⟨ops, ps', e, o, rfl⟩
     · have len : init.length = 0 := by have := congrArg List.length o; simpa using this
@@ -382,46 +515,54 @@ theorem row_fits {id : UInt32} {first : Syntax.Expr} (s0 : Small first) (g0 : Go
       simp only [List.map_nil, List.nil_append, List.map_cons, List.cons.injEq, and_true] at o ⊢
       subst o
       obtain ⟨s1, s2, _⟩ := s
-      exact operands_fit (small_old first s0).1 (small_old r sr).1 (g0 none none l rfl s1 kl (.inl rfl)) (gr none none r' rfl s2 kr (.inl rfl)) j
+      exact operands_only S (small_old f c first s0).1 (small_old f c r sr).1 (fun n => none_of s0 n s1) (fun n => none_of sr n s2)
+        (fun m => g0 none none l s1 (kl m) (.inl rfl)) (fun m z _ => gr none none r' s2 (kr m z) (.inl rfl)) j loc nl nr
     · simp only [List.map_append, List.map_cons, List.map_nil] at o ⊢
       obtain ⟨o1, o2⟩ := List.append_inj' o rfl
       subst o1
       simp only [List.cons.injEq, and_true] at o2
       subst o2
       obtain ⟨s1, s2⟩ := sames_snoc s
+      -- What is a row is no `None`.
+      have row : ¬ none' l := by
+        intro n
+        have := (link_of_node (t := l) (s := .binary (init.map (·.1))) (by rw [e]; rfl) (by simp)).2
+        unfold none' at n; split at n <;> first | exact n | simp [kind] at this
       have ne : init ≠ [] := by
         rintro rfl
         cases ps' with
         | nil => exact s1.elim
         | cons p ps => cases ps with
           | nil =>
-            obtain ⟨o', k'⟩ := link_of_node (t := l) (s := .binary []) (by rw [e]; rfl) (by simp)
-            obtain ⟨_, _, _, _, _, _, x⟩ := row_inv e (by have := s1.1; intro q m; simp only [List.mem_singleton] at m; subst m; exact (small_old (c := c) first s0).2 _ s1.1) kl
+            obtain ⟨_, _, _, _, _, _, _, _, _, _, x⟩ := row_inv e (by intro q m; simp only [List.mem_singleton] at m; subst m; exact (small_old f c first s0).2 _ s1.1) (kl row)
             rcases x with ⟨x, _⟩ | ⟨_, _, _, x, _⟩ <;> simp at x
           | cons => exact s1.2.elim
       rw [show (0 : UInt32) = .ofNat 0 from rfl, operators_snoc _ _ _ (by simpa using ne)]
-      have := ih init l none i true ps' (by simpa using len) ne (fun x m => good x (by simp [m])) e (by rw [operand_nodes]; exact s1) kl
+      have := ih init l none true ps' (by simpa using len) (by simp at short; omega) ne (fun x m => good x (by simp [m])) e (by rw [operand_nodes]; exact s1) (kl row)
       rw [operand_terms] at this
-      exact holds_bind this fun v fv => operands_fit rfl (small_old r sr).1 fv (gr none none r' rfl s2 kr (.inl rfl)) j
+      refine holds_bind this fun v ⟨fv, tv⟩ => ?_
+      subst fv
+      exact operands_only S rfl (small_old f c r sr).1 (fun n => absurd n row) (fun n => none_of sr n s2) (fun _ => ⟨rfl, tv⟩)
+        (fun m z _ => gr none none r' s2 (kr m z) (.inl rfl)) j (by rw [loc]; simp) nl nr
 
-theorem good_binary {l : Syntax.Loc} {e : Syntax.Expr} {es : List (BinaryOp × Syntax.Expr)} (s0 : Small e) (g0 : Good f c d e)
-    (g : ∀ x ∈ es, Small x.2 ∧ Good f c d x.2) : Good f c d (.binary l e es) := by
-  intro want want' t _ s k _
-  obtain ⟨h, s⟩ := form (by rw [links]) s (by simp)
+theorem fixed_binary (S : Sight f c d) {l : Syntax.Loc} {e : Syntax.Expr} {es : List (BinaryOp × Syntax.Expr)} (len : es.length < 2 ^ 32) (s0 : Judge.covered e) (g0 : Fixed f c d e)
+    (g : ∀ x ∈ es, Judge.covered x.2 ∧ Fixed f c d x.2) : Fixed f c d (.binary l e es) := by
+  intro want want' t s k _
+  obtain ⟨_, s⟩ := form (by rw [links]) s (by simp)
   cases x : Node.chain 0 (t.links d.P.text d.root) with | mk i b o ps =>
   rw [x] at s
-  obtain ⟨_, rfl, _, s⟩ := s
-  by_cases ne : es = []
-  · subst ne
-    exfalso
-    cases ps with
-    | nil => exact s.elim
-    | cons p ps => cases ps with
-      | nil =>
-        obtain ⟨_, _, _, _, _, _, y⟩ := row_inv x (by intro q m; simp only [List.mem_singleton] at m; subst m; exact (small_old (c := c) e s0).2 _ s.1) k
-        rcases y with ⟨y, _⟩ | ⟨_, _, _, y, _⟩ <;> simp at y
-      | cons => exact s.2.elim
-  · rw [Judge.term]
-    exact row_fits s0 g0 _ es t want i b ps rfl ne g x s k
+  obtain ⟨_, rfl, i', s⟩ := s
+  have new : ∀ p ∈ ps, says p ≠ .array ∧ says p ≠ .dict := parts_old (f := f) c (xs := e :: es.map (·.2)) (fun x m => by
+    rcases List.mem_cons.mp m with rfl | m
+    · exact s0
+    · obtain ⟨y, m', rfl⟩ := List.mem_map.mp m; exact (g y m').1)
+    (by simpa [operand_nodes, Function.comp_def] using show Sames (exprNode f.text e :: operandNodes f.text es) ps from s)
+  obtain ⟨rfl, _, _, _, _, _, _, _, _, _, y⟩ := row_inv x new k
+  obtain rfl := i' rfl rfl
+  have ne : es ≠ [] := by
+    rintro rfl
+    rcases y with ⟨y, _⟩ | ⟨_, _, _, y, _⟩ <;> simp at y
+  rw [Judge.term]
+  exact row_only S s0 g0 _ es t want true ps rfl len ne g x s k
 
 end Meaning.Proof

@@ -53,6 +53,11 @@ def farBase := "extends Sprite2D\n\nfunc f() -> void:\n\tpass\n"
 -- §3.5.1a The same source with a reading and without. Only without one it is the source that is refused.
 def adds := "func f() -> int:\n\treturn 1 + \"a\"\n"
 #guard become adds == .illegal ["3.5.1a"] && become adds (some "") == .misread []
+-- §2.2.1 §2.2.2a What the verifier alone looks at: the functions have an answer for all of it, and the only one that there can be breaks a rule. With a form that
+-- the proofs do not cover, as the variable, the same is said of the candidate alone.
+def twoOf (name body : String) := s!"func {name}() -> void:\n\t{body}\n\nfunc {name}() -> void:\n\tpass\n"
+#guard become (twoOf "f" "print(1)") == .illegal ["2.2.1"] && become (twoOf "f" "var x := 1") == .rejected ["2.2.1"]
+#guard become "func free() -> void:\n\tpass\n" == .illegal ["2.2.2a"]
 -- A reading that makes a legal source wrong.
 def twice := "func f(xs: Array[int]) -> int:\n\treturn xs.size() + 1\n"
 #guard become twice (some "2: return xs.size() + 1\n  `xs.size` is Array.size\n") == .taken
@@ -61,6 +66,11 @@ def twice := "func f(xs: Array[int]) -> int:\n\treturn xs.size() + 1\n"
 -- §3.2.1h1 §3.5.1 What was refused once and runs: a new array behind `in` or `%` is not built for what stands before it.
 #guard ["2 == 2 in [true]", "\"%d-%s\" % [1, \"a\"]", "1 in [2]"].all fun e => become s!"func f() -> void:\n\tprint({e})\n" matches .unsettled _
 #guard become "func f(s: String) -> void:\n\ts %= [1]\n" matches .unsettled _
+-- §3.2.2c The engine says what the parameter of a function takes that it calls. A function of any other name has nothing to go by.
+#guard become "func _notification(what) -> void:\n\tpass\n" matches .unsettled _ && become "func notify(what) -> void:\n\tpass\n" == .illegal ["3.2.2c"]
+-- §3.5.1d The left side of `and` can change what the right one reads. It was refused once: `x > 1` alone has no row for an `int?`.
+#guard ["x != None and x > 1", "x == None or x > 1", "\"%s\" % None"].all fun e => become s!"func f(x: int?) -> void:\n\tprint({e})\n" matches .unsettled _
+#guard become "func f(x: int?, b: bool) -> void:\n\tprint(b and x > 1)\n" == .rejected ["3.5.1e3"]
 
 /-! ## Several files -/
 
@@ -70,6 +80,6 @@ def user (reading : Option String) (body : String) : Text := { path := "user.pet
 #guard entry [unit (some "2: pub var hp := 3\n  `hp` : int\n"), user (some "2: return u.hp\n  `u.hp` is Unit.hp : int\n") "u.hp"] matches .accepted _
 #guard entry [unit (some "2: pub var hp := 3\n  `hp` : int\n"), user (some "2: return u.hp\n  `u.hp` is Unit.hp : float\n") "u.hp"] matches .misread _ 1 [2]
 -- Chapter 1 refuses the second file, at its last byte.
-#guard entry [unit none, user none "("] matches .illegal [⟨_, 1, _⟩]
+#guard entry [unit none, user none "("] matches .illegal [⟨_, 1, _, _⟩]
 
 end Meaning.Filled

@@ -16,11 +16,13 @@ structure Text where
   bytes : ByteArray
   reading : Option String := none
 
-/-- §1.4.2 A clause or a form, and where it stands: the number of the file and a byte of it. -/
+/-- §1.4.2 A clause or a form, and where it stands: the number of the file, and the bytes of it. -/
 structure Spot where
   what : String
   file : Nat
   byte : Nat
+  /-- The byte behind it. -/
+  stop : Nat
   deriving Repr, BEq
 
 /-- §1.4.1.2a What `entry` says of sources. -/
@@ -48,14 +50,19 @@ structure Opened where
 def opened (i : Nat) : List Text → Except Spot (List Opened)
   | [] => .ok []
   | f :: fs => match Grammar.read f.bytes with
-    | .error e => .error ⟨e.clause, i, e.place⟩
+    | .error e => .error ⟨e.clause, i, e.place, e.place + 1⟩
     | .ok s => (opened (i + 1) fs).map (⟨f, s⟩ :: ·)
 
-/-- §1.4.2 The byte at which a node of the file begins. -/
-def Opened.byte (o : Opened) (node : UInt32) : Nat := ((o.source.firsts[node.toNat]?.bind fun w => o.source.words[w.toNat]?).map (·.place)).getD 0
+/-- §1.4.2 The bytes of a node of the file. -/
+def Opened.bytes (o : Opened) (node : UInt32) : Nat × Nat :=
+  let word (i : Nat) := o.source.words[i]?
+  (((o.source.firsts[node.toNat]?.bind fun w => word w.toNat).map (·.place)).getD 0,
+   ((o.source.stops[node.toNat]?.bind fun w => word (w.toNat - 1)).map (·.stop)).getD 0)
 
 /-- §1.4.2 -/
-def spot (os : List Opened) (what : String) (file : Nat) (node : UInt32) : Spot := ⟨what, file, ((os[file]?).map (·.byte node)).getD 0⟩
+def spot (os : List Opened) (what : String) (file : Nat) (node : UInt32) : Spot :=
+  let (byte, stop) := ((os[file]?).map (·.bytes node)).getD (0, 0)
+  ⟨what, file, byte, stop⟩
 
 /-- §2.1.1.1 A file for the functions. `read`: whether there is any reading, and what this one says. -/
 def Opened.input (o : Opened) (read : Option Said) : Input := { path := o.text.path, root := o.source.root, text := o.source.source.text, said := read }
@@ -87,14 +94,14 @@ def Opened.claims (o : Opened) (os : List Opened) (i : Nat) : Except Miss (List 
       | .ok all =>
         let P := declarations os
         match P.files[i]?.bind (·.classes.head?) with
-        | none => .error (.open_ ⟨"a file without a class", i, 0⟩)   -- `shellsOf` gives each file one.
+        | none => .error (.open_ ⟨"a file without a class", i, 0, 0⟩)   -- `shellsOf` gives each file one.
         | some own =>
           let text := o.source.source.text
           let own' := (rootItems o.source.root).filterMap fun
             | .var _ _ _ _ (some x) .. | .const _ _ _ (some x) .. | .func _ _ _ _ _ (some x) .. => some (text x.name)
             | _ => none
           match ({ P, id := (names os).id, own, names := own' } : Scope).claims places.parens all with
-          | .error (a, open_, why) => .error (if open_ then .open_ ⟨why, i, ((places.words[a.first.toNat]?).map (·.place)).getD 0⟩ else .wrong why i a.line)
+          | .error (a, open_, why) => .error (if open_ then .open_ (let place := ((places.words[a.first.toNat]?).map (·.place)).getD 0; ⟨why, i, place, place + 1⟩) else .wrong why i a.line)
           | .ok told => .ok told
 
 /-- §2.3.4 The claims of each file from the one with the number `i` on. -/
@@ -108,6 +115,12 @@ def claimed (all : List Opened) (i : Nat) : List Opened → Except Miss (List (O
 def Opened.against (o : Opened) (p : Program) (i : Nat) (told : List Told) : List Nat :=
   (disagreements p (Places.of o.text.bytes o.source) ((p.files[i]?).map File.shows |>.getD []) told).map (·.1)
 
+/-- §1.3.1a §2.1.1.4 Whether a program has the names, the classes of files and their keys as `entry` numbers them. No source says any of that, and nobody can see it in a
+program that runs: two programs that differ in it alone are one. -/
+def Numbered (os : List Opened) (p : Program) : Prop :=
+  let heads (p : Program) := p.files.map fun f => f.classes.head?.map fun k => (k.id, k.key)
+  p.names = (names os).table ∧ heads p = heads (declarations os)
+
 /-- §1.4.1.2a What the functions propose, held against the verifier and the readings. `proved`: what they refuse, every program goes against. -/
 def settled (all : List (Opened × List Told)) (proved : Bool) (r : Filled) : Verdict :=
   let os := all.map (·.1)
@@ -118,7 +131,8 @@ def settled (all : List (Opened × List Told)) (proved : Bool) (r : Filled) : Ve
   | none =>
   if !(lacks .unsettled).isEmpty then .unsettled (lacks .unsettled) else
   let report := r.program.report (os.map (·.source.source))
-  if !report.breaches.isEmpty then .rejected (report.breaches.map fun b => spot os b.rule b.file b.node) else
+  let breaches := report.breaches.map fun b => spot os b.rule b.file b.node
+  if !report.breaches.isEmpty then if proved && report.outside.isEmpty then .illegal breaches else .rejected breaches else
   if !report.outside.isEmpty then .unsettled (report.outside.map fun l => spot os l.why l.file l.node) else
   match all.zipIdx.find? fun ((o, told), i) => !(o.against r.program i told).isEmpty with
   | some ((o, told), i) => .misread "the trees say something else" i (o.against r.program i told)
@@ -175,7 +189,7 @@ theorem claimed_all {whole : List Opened} : ∀ {os : List Opened} {i : Nat} {al
 theorem settled_accepted {all : List (Opened × List Told)} {b : Bool} {r : Filled} {p : Program} (h : settled all b r = .accepted p) :
     (p.report ((all.map (·.1)).map (·.source.source))).accepted ∧ ∀ o told i, ((o, told), i) ∈ all.zipIdx → o.against p i told = [] := by
   unfold settled at h
-  extract_lets os lacks report at h
+  extract_lets os lacks report breaches' at h
   split at h
   · split at h <;> cases h
   split at h
@@ -183,7 +197,7 @@ theorem settled_accepted {all : List (Opened × List Told)} {b : Bool} {r : Fill
   split at h
   · cases h
   split at h
-  · cases h
+  · split at h <;> cases h
   rename_i breaches
   split at h
   · cases h

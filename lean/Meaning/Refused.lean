@@ -15,7 +15,7 @@ open Meaning.Trial (B node)
 /-! ## A tree from a source and claims -/
 
 def spelling : List String :=
-  Trial.names ++ ["a", "b", "x", "n", "count", "pow", "hash", "d", "String", "Dictionary", "S", "Hidden", "Other", "Sprite2D",
+  Trial.names ++ ["a", "b", "x", "n", "count", "pow", "hash", "d", "String", "Dictionary", "S", "Hidden", "Other", "Sprite2D", "Task", "Some", "Ord", "len",
     "Timer", "Resource2", "reference", "wait_time", "f", "g", "self", "_init", "Base", "Sub", "Inner", "late", "reflect",
     "float", "Account", "T", "Gradient", "Variant", "abs2", "name", "_notification", "what", "D",
     "E", "U", "make", "hp", "tool", "sig", "c", "Node2D", "PackedInt32Array",
@@ -96,6 +96,7 @@ def operands (r l : UInt32) (i : UInt32) (a : Expr) : List (SyntaxKinds.BinaryOp
   | [] => a
   | (op, b) :: rest =>
     let b := expr r b
+    if op == .and || op == .or then operands r l (i + 1) (.logic (.operator (l - r) i) (op == .or) a b) rest else
     let (t, u) := k.binary op a b
     -- An operand that gets layers of `T?`.
     let as_ (e : Expr) : Into := .mk e (if e.ty.peel.1 < t.peel.1 then .option else .same) t
@@ -335,6 +336,12 @@ def constant (t : Ty := int) : String → At → Expr := fun s l => .const l .ba
 def own (t : Ty := int) : String → At → Expr := fun s l => .read (.member l (.here (.cls (.script top) [])) ⟨top, id s⟩) t
 def script (i : UInt32) (file : UInt32 := 0) : Ty := .cls (.script ⟨file, i⟩) []
 
+/-- Whether a program with the claims `k` breaks nothing, and has something in it that the slice has no rule for. -/
+def isOpen (k : Claims) (files : List (List (B Syntax.Item))) : Bool :=
+  let files := files.map source
+  let r := (mirror k files).report files
+  r.breaches.isEmpty && !r.outside.isEmpty
+
 /-- The rules that a program breaks with the claims `k`. -/
 def breaks (k : Claims) (files : List (List (B Syntax.Item))) : List String :=
   let files := files.map source
@@ -343,11 +350,46 @@ def breaks (k : Claims) (files : List (List (B Syntax.Item))) : List String :=
 def main (body : List (B Syntax.Stmt)) : B Syntax.Item := func "f" [] (ty "void") body
 def x : B Syntax.Item := var "x" (some (ty "int")) (some (num 1))
 
--- §2.3.3b `print(x)` with a variable of the class, and `print(y)` with none: whatever the tree says.
+/-! ## What has no rule here breaks none
+
+Each of these is legal, or can be for all that the slice knows, and the tree has nothing better to say of it. Where one of them is a breach, `entry` could call a
+legal source illegal. -/
+
+def quoted (s : String) : B Syntax.Expr := Trial.quoted s
+def none' : B Syntax.Expr := return .literal (← node) .none
+def many (es : List (B Syntax.Expr)) : B Syntax.Expr := return .array (← node) (← es.mapM fun e => e)
+def of (e : B Syntax.Expr) (m : String) (args : List (B Syntax.Expr)) : B Syntax.Expr := do
+  return .postfix (← node) (← e) [.member (← node) (ident m), .call (← node) (← args.mapM fun a => return .value (← a))]
+def bool : Ty := .builtin .bool
+-- §3.5.1 `in` with items of several types, a format, and a comparison with `None`.
+#guard isOpen { value := static, binary := fun _ _ _ => (int, bool) } [[main [print (two .in_ (num 1) (many [num 1, quoted "a"]))]]]
+#guard isOpen { value := static, binary := fun _ _ _ => (int, .builtin .string) } [[main [print (two .modulo (quoted "%s") (many [num 1, quoted "a"]))]]]
+#guard isOpen { value := static, binary := fun _ _ _ => (int, bool) } [[x, main [print (two .equal (nm "x") none')]]]
+#guard isOpen { value := static, literal := .void, method := fun _ => some bool } [[main [print (of (many [none', num 1]) "has" [num 1])]]]
+-- §3.5.1d What stands behind such a comparison can read the variable as another type.
+def layered (s : String) : B Syntax.TypeExpr := return match ← ty s with | .path p _ => .path p 1 | t => t
+def after (l : B Syntax.Expr) (op : SyntaxKinds.BinaryOp) : List (List (B Syntax.Item)) :=
+  [[var "x" (some (layered "int")) none, main [print (two op l (two .greater (nm "x") (num 1)))]]]
+def reads : Claims := { value := static (.option int), binary := fun _ _ _ => (int, bool) }
+#guard isOpen reads (after (two .notEqual (nm "x") none') .and) && !isOpen reads (after (two .equal (num 1) (num 1)) .and)
+-- §2.3.3a A function of the engine, §3.5.2.2 a method of a text and one of an object of the engine.
+#guard isOpen { value := static, call := fun s l => (.static l .bare ⟨top, id s⟩, int) } [[main [print (call "abs2" [num 1])]]]
+#guard isOpen { value := static, method := fun _ => some int } [[main [print (of (quoted "a") "count" [quoted "a"])]]]
+#guard isOpen { value := local_ 0 (.cls (.engine (id "Timer")) []), method := fun _ => some (.builtin .string)
+                type := fun | "Timer" => (.cls (.engine (id "Timer")), .cls (.engine (id "Timer")) []) | _ => (.void, .void) }
+  [[func "g" [("n", ty "Timer")] (ty "void") [print (of (nm "n") "get_class" [])]]]
+-- §2.6.3.2a A function that the engine calls. Of another name it is one like any other.
+def onTimer (s : String) : List (List (B Syntax.Item)) := [[class_ (some "Inner") [func s [("a", ty "int")] (ty "void") [] false] (some (ty "Timer"))]]
+def timers : Claims := { value := static, type := fun | "Timer" => (.cls (.engine (id "Timer")), .cls (.engine (id "Timer")) []) | "void" => (.void, .void) | _ => (.builtin .int, int) }
+#guard isOpen timers (onTimer "_process") && isOpen timers (onTimer "_get") && breaks timers (onTimer "_own") == [] && !isOpen timers (onTimer "_own")
+
+/-! ## What is refused -/
+
+-- §2.3.3b `print(x)` with a variable of the class, and `print(b)` with none. The project can have an autoload `b`, so that is no breach.
 #guard breaks { value := static } [[x, main [print (nm "x")]]] == []
 #guard (List.range 4).all fun i => (breaks { value := local_ i } [[main [
   return .var (← node) (ident "a") (some (← ty "int")) false none, print (nm "b")]]]).contains "2.3.3b"
-#guard breaks { value := static } [[x, main [print (nm "b")]]] == ["2.3.3b", "2.2.3"]
+#guard isOpen { value := static } [[x, main [print (nm "b")]]]
 -- §2.3.3b A function's name is no variable.
 #guard breaks { value := local_ 0 } [[main [print (nm "f")]]] == ["2.3.3b", "3.7.1.1", "2.2.3"]
 -- §2.2.3 A variable is no constant, and §3.3.1a no function.
@@ -364,7 +406,9 @@ def x : B Syntax.Item := var "x" (some (ty "int")) (some (num 1))
 def calls (s : String) (t : Ty := .void) : Claims :=
   { value := static, call := fun _ l => (.static l .bare ⟨top, id s⟩, t) }
 #guard breaks (calls "g") [[func "g" [] (ty "void") [], main [act (call "g")]]] == []
-#guard breaks (calls "pow") [[func "pow" [] (ty "void") [], main [act (call "pow")]]] == ["2.3.3a"]
+-- `pow` is one that the slice does not have. One of the slice has a tree of its own, so the call is refused.
+#guard isOpen (calls "pow") [[func "pow" [] (ty "void") [], main [act (call "pow")]]]
+#guard breaks (calls "len") [[func "len" [] (ty "void") [], main [act (call "len")]]] == ["2.3.3a"]
 -- §2.2.2b `_init` is called by `super` alone.
 #guard breaks { value := static, call := fun _ l => (.method l (.here (script 0)) ⟨top, id "_init"⟩, .void) }
   [[func "_init" [] (ty "void") [] false, func "g" [] (ty "void") [act (call "_init")] false]] == ["2.2.2b"]
@@ -418,8 +462,7 @@ def behind_ (through : Bool) : List String :=
     [[class_ (some "Inner") [const "a" (num 1)], const "x" do
       let object : Syntax.Expr := .postfix (← node) (← nm "Inner") [.member (← node) (ident "new"), .call (← node) []]
       return .postfix (← node) (.paren (← node) object) [.member (← node) (ident "a")]]]
--- To work it out makes an object, which is refused as well.
-#guard behind_ true == ["3.6.3.1", "3.6.3.2"]
+#guard behind_ true == ["3.6.3.1"]
 -- A constant that a default needs which the constant itself needs.
 #guard breaks { value := constant, type := fun | "S" => (.struct_ ⟨0, 1⟩, .struct_ ⟨0, 1⟩ []) | _ => (.builtin .int, int), make := fun _ => some ⟨0, 1⟩ }
     [[structure_ "S" [("b", ty "int", some (nm "x"))], const "x" do
@@ -449,14 +492,14 @@ def oneName (a b : B Syntax.Item) (more : List (B Syntax.Item) := []) : List Str
 #guard oneName (var "a" (some (ty "int")) none) (class_ (some "a") []) [class_ (some "Low") [class_ (some "a") []] (some (ty "Sub"))] == []
 -- The name means what each class sees.
 #guard oneName x (class_ (some "x") []) [func "g" [] (ty "void") []] == []
-  && breaks bases [[class_ (some "Base") [x], class_ (some "Sub") [class_ (some "x") [], func "g" [] (ty "void") [print (nm "x")]] (some (ty "Base"))]] == ["2.3.3b", "2.2.3"]
+  && breaks bases [[class_ (some "Base") [x], class_ (some "Sub") [class_ (some "x") [], func "g" [] (ty "void") [print (nm "x")]] (some (ty "Base"))]] == []
 -- §2.3.3b The engine's member comes before what stands around the class.
 #guard breaks { bases with value := fun s l => .read (.static l .bare ⟨top, id s⟩) int }
   [[var "wait_time" (some (ty "int")) none, class_ (some "Sub") [func "g" [] (ty "void") [print (nm "wait_time")] false] (some (ty "Timer"))]]
   == ["2.3.3b"]
 -- §2.3.4 A type in a nearer class hides a variable further out.
 #guard breaks { value := static } [[x, class_ (some "Sub") [class_ (some "b") [], func "g" [] (ty "void") [print (nm "x")]]]] == []
-#guard breaks { value := static } [[x, class_ (some "Sub") [class_ (some "x") [], func "g" [] (ty "void") [print (nm "x")]]]] == ["2.3.3b"]
+#guard isOpen { value := static } [[x, class_ (some "Sub") [class_ (some "x") [], func "g" [] (ty "void") [print (nm "x")]]]]
 -- §2.4.1a §2.4.3 Types of another file, and types that a public function names.
 def types : Claims := { value := static, type := fun
   | "Account" => (.cls (.script ⟨1, 0⟩), script 0 1)
@@ -480,9 +523,10 @@ def keyed (s : String) : B Syntax.Item := func "g" [("d", ty "Dictionary")] (ty 
 -- §2.1.1.2 The name of a file's class is new.
 def named (s : String) : List (B Syntax.Item) := [return .className (← node) (ident s) none]
 #guard breaks types [named "Account", named "Other"] == []
-#guard breaks types [named "Account", named "Account"] == ["1.3.1a"]
+#guard breaks types [named "Account", named "Account"] == ["2.1.1.2"]
 -- A class of the engine, a type of the language, and a type of the engine without objects.
-#guard ["Sprite2D", "String", "Color"].all fun s => breaks types [named s] == ["1.3.1a"]
+#guard ["Sprite2D", "String", "Color", "int"].all fun s => breaks types [named s] == ["2.1.1.2a"]
+#guard ["Task", "Some", "Ord"].map (fun s => breaks types [named s]) == [["2.1.1.2b"], ["2.1.1.2c"], ["2.1.1.2d"]]
 -- §1.4.1 A class without a name, which the parser reports. The tree has none either.
 #guard breaks types [[class_ none []]] == ["1.4.1", "key"]
 -- §3.2.2g §3.6.3.1 Two that only depend on each other.
@@ -737,7 +781,7 @@ def untyped (s : String) (body : List (B Syntax.Stmt)) (static := true) : B Synt
 def g_ (static := true) : B Syntax.Item := func "g" [] (ty "void") [print (num 1)] static
 #guard says tells [g_, func "a" [] (ty "void") [Trial.give (call "g"), print (num 2)], main [act (call "a"), print (num 3)]] == ["1", "3"]
 #guard breaks tells [[g_, untyped "a" [Trial.give (call "g")]]] == ["3.1.1"] && !(breaks tells [[g_, func "a" [] (ty "int") [Trial.give (call "g")]]]).isEmpty
-#guard breaks tells [[g_, func "a" [] (ty "void") [Trial.give (num 1)]]] == ["3.1.1"]
+#guard breaks tells [[g_, func "a" [] (ty "void") [Trial.give (num 1)]]] == ["3.2.2f"]
 #guard breaks { tells with type := family.type } [[class_ (some "Base") [g_ false], class_ (some "Sub") [untyped "g" [Trial.give (call "a")] false] (some (ty "Base")),
   func "a" [] (ty "void") []]] == []
 

@@ -89,6 +89,11 @@ def Says.sound : Says → Bool
   | .file | .extends_ | .path _ | .paren _ | .block | .assign _ | .expr | .ret | .pass | .literal _ | .super | .self
   | .array | .dict | .pair | .key _ | .chain | .call | .index | .binary _ | .unary _ => true
 
+/-- §1.4.1 Whether this is said of an item of a class, which a tree can leave out. -/
+def Says.isItem : Says → Bool
+  | .className _ | .extends_ | .class_ .. | .struct .. | .var .. | .const .. | .func .. | .outside _ | .annotation _ => true
+  | _ => false
+
 /-- §1.4.1 §1.4.2 The clause that a difference is reported by. -/
 def Says.rule : Says → String
   | .file | .className _ | .class_ .. | .struct .. | .annotation _ | .var .. | .const .. | .func .. | .param ..
@@ -99,10 +104,10 @@ def Says.rule : Says → String
 mutual
 
 /-- §1.4.2 Where the source `s` differs from the tree `t`: the rule and the number in the source. An item
-that the tree leaves out gives `outside`. -/
+that the tree leaves out gives `outside`, and so does a form that the slice does not have, whatever stands for it. -/
 def Node.differ : Node → Node → List (String × UInt32)
   | .mk id numbered says parts, .mk id' numbered' says' parts' =>
-    if says' == .leftOut && id == id' then [("outside", id)]
+    if (says' == .leftOut && says.isItem && id == id') || says matches .outside _ then [("outside", id)]
     else if !says.sound || says != says' || (numbered && numbered' && id != id') then [(says.rule, id)]
     else (Node.differAll parts parts').getD [(says.rule, id)]
 

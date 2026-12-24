@@ -73,6 +73,11 @@ def Ctx.sees (c : Ctx) (of : DeclId) (pub : Bool) : Bool :=
 /-- §1.4.1.2a -/
 def Ctx.leftOut (c : Ctx) (loc : At) : List Breach := [⟨"outside", c.file, c.node loc⟩]
 
+/-- §1.4.1.2a The rule has to hold, unless the slice has none for what stands there (`beyond`). Every lookup that can find nothing
+goes through here, so that no source counts as refused for a form whose rule is not written yet. -/
+def Ctx.needUnless (c : Ctx) (beyond : Bool) (rule : String) (loc : At) (ok : Bool) : List Breach :=
+  if ok then [] else if beyond then c.leftOut loc else c.need rule loc false
+
 /-! ## Declarations in sight -/
 
 /-- §2.3.3c §2.4.1a A type that a name finds: what it is, and for one in a class, which class has it and whether it is
@@ -138,6 +143,26 @@ def within (ok : DeclId → Bool) : Ty → Bool
 def Program.scopes (p : Program) (c : Class) : List Class :=
   (c :: p.around p.classes.length c).flatMap p.supers
 
+/-! ## What the slice has no rule for: names
+
+A name that no source declares can be one of the project, of the engine or of the language that the slice does not have. So a bare
+one is never refused for that alone. Behind a dot the class or type before it says what there can be. -/
+
+/-- §2.1.1.3 Whether the class of the engine under a class is one that the slice does not have. -/
+def Program.isBeyond (p : Program) (d : DeclId) : Bool := (p.native (.script d)).any fun n => (engineClasses.lookup n).isNone
+
+/-- §2.3.3b §2.2.2a Whether the class of the engine that a class is of has a member of the name. -/
+def Program.engineMember (p : Program) (c : Class) (name : NameId) : Bool :=
+  (p.native (.script c.id)).any fun n =>
+    (engineChain engineClasses.length n).any fun e => engineHas s!"members:{e}" (p.text name)
+
+/-- §2.3.4 §2.3.5b Whether `T.name` can be a type or a static member that the slice does not have. -/
+def Program.typeBeyond (p : Program) (before : TypeName) (name : NameId) : Bool :=
+  match before with
+  | .cls (.script d) => p.isBeyond d || (p.class? d).any (p.engineMember · name)
+  | .cls (.engine _) | .builtin _ => true
+  | _ => false
+
 /-! ## Written types -/
 
 mutual
@@ -187,10 +212,33 @@ def Part.loc : Part → At
 def Part.means : Part → TypeName
   | .mk _ _ _ means => means
 
+mutual
+
+/-- §2.7.2.1a Whether a class or a struct has type arguments. No declaration of the slice says whether it takes any. -/
+def Written.generic : Written → Bool
+  | .path _ root members _ => root.generic || Part.anyGeneric members
+  | .paren _ of _ => of.generic
+
+/-- §2.7.2.1a -/
+def Written.anyGeneric : List Written → Bool
+  | [] => false
+  | w :: ws => w.generic || Written.anyGeneric ws
+
+/-- §2.7.2.1a -/
+def Part.generic : Part → Bool
+  | .mk _ _ args means => (!args.isEmpty && (means matches .cls _ | .struct_ _)) || Written.anyGeneric args
+
+/-- §2.7.2.1a -/
+def Part.anyGeneric : List Part → Bool
+  | [] => false
+  | p :: ps => p.generic || Part.anyGeneric ps
+
+end
+
 /-- §2.3.4 §2.4.1a The type `means` is the one that was found, and may be used from here. -/
-def Ctx.isType (c : Ctx) (rule : String) (loc : At) (found : Option TypeDecl) (means : TypeName) : List Breach :=
+def Ctx.isType (c : Ctx) (beyond : Bool) (rule : String) (loc : At) (found : Option TypeDecl) (means : TypeName) : List Breach :=
   match found with
-  | none => c.need rule loc false
+  | none => c.needUnless beyond rule loc false
   | some t => c.need rule loc (t.means == means) ++ c.need §"2.4.1a" loc (t.of.all fun o => c.sees o t.pub)
 
 mutual
@@ -198,7 +246,7 @@ mutual
 /-- §2.3.3c §2.3.4 Each name means what it says it means. -/
 def Written.check (c : Ctx) (scopes : List Class) : Written → List Breach
   | .path _ (.mk loc name args means) members _ =>
-    c.isType §"2.3.3c" loc (c.P.typeNamed scopes name) means
+    c.isType true §"2.3.3c" loc (c.P.typeNamed scopes name) means
       ++ Written.checkAll c scopes args ++ Part.check c scopes means members
   | .paren _ of _ => of.check c scopes
 
@@ -211,7 +259,7 @@ def Written.checkAll (c : Ctx) (scopes : List Class) : List Written → List Bre
 def Part.check (c : Ctx) (scopes : List Class) (before : TypeName) : List Part → List Breach
   | [] => []
   | .mk loc name args means :: ps =>
-    c.isType §"2.3.4" loc (c.P.typeIn before name) means
+    c.isType (c.P.typeBeyond before name) §"2.3.4" loc (c.P.typeIn before name) means
       ++ Written.checkAll c scopes args ++ Part.check c scopes means ps
 
 end
@@ -225,7 +273,7 @@ def Ctx.typed (c : Ctx) (type : Option Written) (ty : Ty) : List Breach :=
   match type with
   | none => []
   | some w => w.check c (c.P.scopes c.cls)
-      ++ c.need §"1.4.1.4" w.loc (w.ty == some ty && (ty == .void || Types.wfTy c.H [] ty))
+      ++ c.needUnless w.generic §"1.4.1.4" w.loc (w.ty == some ty && (ty == .void || Types.wfTy c.H [] ty))
 
 /-! ## Operators -/
 
@@ -387,11 +435,6 @@ def Declared.onClass : Declared → Bool
   | .static _ | .const _ => true
   | .func f => f.static
 
-/-- §2.3.3b §2.2.2a Whether the class of the engine that a class is of has a member of the name. -/
-def Program.engineMember (p : Program) (c : Class) (name : NameId) : Bool :=
-  (p.native (.script c.id)).any fun n =>
-    (engineChain engineClasses.length n).any fun e => engineHas s!"members:{e}" (p.text name)
-
 /-- §2.3.4 What a lookup finds: a member and its class, or that the nearest one by that name is left out. -/
 inductive Found where
   | member (of : DeclId) (what : Declared)
@@ -451,15 +494,32 @@ def Ctx.isPath (c : Ctx) (rule : String) (loc : At) (path : Path) (means : TypeN
   | first :: rest =>
     let isValue := c.locals.any (·.1 == first.id) || !(c.bare first.id matches .none | .type)
     match c.P.typeNamed (c.P.scopes c.cls) first.id with
-    | none => c.need rule loc false
-    | some t => c.need rule loc (!isValue) ++ c.isType rule first.loc (some t) t.means ++ behind t.means rest
+    | none => c.needUnless (!isValue) rule loc false
+    | some t => c.need rule loc (!isValue) ++ c.isType false rule first.loc (some t) t.means ++ behind t.means rest
 where
   /-- §2.3.4 -/
   behind (before : TypeName) : Path → List Breach
     | [] => c.need rule loc (before == means)
     | n :: ns => match c.P.typeIn before n.id with
-      | none => c.need rule loc false
-      | some t => c.isType rule n.loc (some t) t.means ++ behind t.means ns
+      | none => c.needUnless (c.P.typeBeyond before n.id) rule loc false
+      | some t => c.isType false rule n.loc (some t) t.means ++ behind t.means ns
+
+/-- §2.3.4 Whether the slice does not know the type that a path means. -/
+def Ctx.pathBeyond (c : Ctx) (path : Path) : Bool :=
+  match path with
+  | [] => false
+  | first :: rest =>
+    let isValue := c.locals.any (·.1 == first.id) || !(c.bare first.id matches .none | .type)
+    !isValue && match c.P.typeNamed (c.P.scopes c.cls) first.id with
+      | none => !presetNames.contains (c.P.text first.id)
+      | some t => behind t.means rest
+where
+  /-- §2.3.4 -/
+  behind (before : TypeName) : Path → Bool
+    | [] => false
+    | n :: ns => match c.P.typeIn before n.id with
+      | none => c.P.typeBeyond before n.id
+      | some t => behind t.means ns
 
 /-- §2.3.5a §2.3.5a2 The class of a script that a path means, if it means one. `Ctx.isPath` says whether it may. -/
 def Program.classNamed (p : Program) (scopes : List Class) (path : Path) : Option DeclId :=
@@ -484,6 +544,86 @@ def Program.property? (p : Program) (of : Ty) (name : NameId) : Option Ty :=
 def isPreset (name : String) : Bool :=
   engineHas "functions" name || ["len", "char", "ord", "print_debug", "print_stack", "get_stack", "is_instance_of",
     "range", "preload", "load", "assert"].contains name
+
+/-! ## What the slice has no rule for: values and calls -/
+
+/-- §2.3.3b §2.3.5a2 Whether a bare name that stands for a value can be one that the slice does not have: nothing declares it, or it is a type, a function or a
+member of the engine. -/
+def Ctx.valueBeyond (c : Ctx) (name : NameId) : Bool :=
+  !c.locals.any (·.1 == name) && match c.bare name with
+    | .none => !(c.find (c.P.supers c.cls) name matches .member ..)   -- §2.3.4: there it is, and has no object here.
+    | .type | .member _ (.func _) => true
+    | .engine => (c.P.property? (.cls (.script c.cls.id) []) name).isNone
+    | .member .. | .left => false
+
+/-- §2.3.3a §2.3.3b The same for a bare name that is called. A class or a struct is never called with values alone (03 3.1.2a). -/
+def Ctx.callBeyond (c : Ctx) (name : NameId) : Bool :=
+  !presetNames.contains (c.P.text name) && (isPreset (c.P.text name) || !c.locals.any (·.1 == name) && match c.bare name with
+    | .none => !(c.find (c.P.supers c.cls) name matches .member ..)
+        && !((c.P.typeNamed (c.P.scopes c.cls) name).any fun t => t.means matches .cls _ | .struct_ _)
+    | .engine => true
+    | .type | .member .. | .left => false)
+
+/-- §2.3.4 §3.5.2.2 §3.5.5.2 Whether `e.name`, with an `e` of the type `t`, can be a member that the slice does not have. -/
+def Program.memberBeyond (p : Program) (t : Ty) (name : NameId) (called : Bool) : Bool :=
+  let n := p.text name
+  match t with
+  | .cls (.script d) [] => n == "new" || p.isBeyond d
+      || (p.class? d).any fun k => p.engineMember k name && (called || (p.property? t name).isNone)
+  | .cls (.engine c) [] => (engineChain engineClasses.length (p.text c)).any fun e => (engineClasses.lookup e).isNone || engineHas s!"members:{e}" n
+  | .array _ | .builtin .bareArray => !called || !containerMethods.contains n
+  | .dict .. | .builtin .bareDict => if called then !containerMethods.contains n else engineHas "methods:Dictionary" n
+  | .builtin b => match b with
+    | .bool | .int | .float => false
+    | _ => (elementOf t).isNone || !called || !containerMethods.contains n
+  | .struct_ .. => called   -- §2.1.2.3
+  | .variant | .void => false   -- §3.5.1
+  | _ => true
+
+/-- §2.3.5a2 §2.3.5b §2.3.5d The same for a member that is named without an object. -/
+def Ctx.ownerBeyond (c : Ctx) (m : Member) (called : Bool) : Owner → Bool
+  | .bare => if called then c.callBeyond m.name else c.valueBeyond m.name
+  | .named path => match c.P.classNamed (c.P.scopes c.cls) path with
+    | some d => inClass d
+    | none => c.pathBeyond path || !(named path matches none | some (.struct_ _))
+  | .through e => match e.ty with
+    | .cls (.script d) [] => inClass d
+    | _ => false
+where
+  /-- §2.3.4 A member of a class, or a function of it that is no call. -/
+  inClass (d : DeclId) : Bool := c.P.memberBeyond (.cls (.script d) []) m.name called || (!called && (c.on d m.name matches .member _ (.func _)))
+  /-- §2.3.4 What a path means that means no class of a script. -/
+  named : Path → Option TypeName
+    | [] => none
+    | first :: rest => rest.foldl (fun before n => (before.bind (c.P.typeIn · n.id)).map (·.means)) ((c.P.typeNamed (c.P.scopes c.cls) first.id).map (·.means))
+
+/-- §2.6.3.3b The same for a call. -/
+def Ctx.calleeBeyond (c : Ctx) : Callee → Bool
+  | .static _ by_ m => c.ownerBeyond m true by_
+  | .method _ e m => match e with
+    | .here _ => c.callBeyond m.name
+    | _ => match e.ty with
+      | .cls (.script d) [] => c.P.memberBeyond (.cls (.script d) []) m.name true
+      | _ => false
+  | .super _ _ m => c.P.isBeyond c.cls.id || c.P.engineMember c.cls m.name
+
+/-- §3.5.2.2d §3.3.2b Whether a call makes a packed array of a literal, which the slice has a tree for. -/
+def Ctx.isPacked (c : Ctx) (f : Callee) (args : List Into) : Bool :=
+  match f, args with
+  | .static _ .bare m, [.mk (.array ..) _ _] => (packedNames.lookup (c.P.text m.name)).isSome
+  | _, _ => false
+
+/-- §2.3.3b §3.5.5.2 §4.5.1a The same for what is read or written. -/
+def Ctx.slotBeyond (c : Ctx) : Slot → Bool
+  | .member _ e m => match e with
+    | .here _ => c.valueBeyond m.name
+    | _ => match e.ty with
+      | .cls (.script d) [] => c.P.memberBeyond e.ty m.name false || (c.on d m.name matches .member _ (.func _))
+      | _ => false
+  | .static _ by_ m => c.ownerBeyond m false by_
+  | .prop _ e name => !(e matches .here _) && c.P.memberBeyond e.ty name false
+  | .item _ e _ => e.ty.isText || (e.ty matches .cls ..)
+  | .local .. | .entry .. | .key .. => false
 
 /-- §5.1.2.2d2 The statements that run whatever happens. -/
 def reached (f : Func) : List Stmt := f.body.takeWhile fun | .ret .. => false | _ => true
@@ -580,6 +720,21 @@ def Slot.member? : Slot → Option Member
 def Into.kind : Into → ConvKind
   | .mk _ k _ => k
 
+/-- §3.5.1a §3.5.1e2 §3.5.1e5 Whether the slice has no rule for an operator with these operands: `in`, a format, and a comparison with `None`. -/
+def operatorBeyond (op : BinaryOp) (l r : Into) : Bool :=
+  match op with
+  | .in_ | .notIn => true
+  | .modulo => !l.isNew && !l.isNone && l.from_.isText
+  | .equal | .notEqual => l.isNone || r.isNone
+  | _ => false
+
+/-- §3.5.1e2 Whether an expression compares something with `None`, behind which its type can be another one (03 3.7.1.2a). -/
+def Expr.tests : Expr → Bool
+  | .binary _ op l r _ => (op == .equal || op == .notEqual) && (l.isNone || r.isNone)
+  | .logic _ _ l r => l.tests || r.tests
+  | .unary _ .not (.mk e _ _) _ => e.tests
+  | _ => false
+
 /-- §3.5.2.2 The arguments of a method, as many as it takes. -/
 def Method.fits (H : Hier) (m : Method) (args : List Into) : Bool :=
   m.takes.length ≤ args.length && args.length ≤ m.takes.length + m.more.length
@@ -601,7 +756,7 @@ def Expr.check (c : Ctx) (want : Option Ty) : Expr → List Breach
     | .none | .null => c.need §"3.2.1g1" loc (want == some t && (t == .variant || t.peel.1 != 0))
   | .here t => c.need §"2.3.3b" (.name 0) (c.self && t == .cls (.script c.cls.id) [])
   | .self loc t => c.need §"2.3.3b" loc (c.self && t == .cls (.script c.cls.id) [])
-  | .read s t => s.check c true ++ c.need §"2.2.3" s.loc (s.ty c == some t || s.member?.any c.isLeft)
+  | .read s t => s.check c true ++ c.needUnless (c.slotBeyond s) §"2.2.3" s.loc (s.ty c == some t || s.member?.any c.isLeft)
   | .const loc by_ m t => by_.check c loc m false ++ match (c.P.class? m.of).bind (·.member? m.name) with
     | some (.const v) => c.need §"2.2.3" loc (v.ty == t)
     | _ => c.need §"2.2.3" loc (c.isLeft m)
@@ -624,18 +779,18 @@ def Expr.check (c : Ctx) (want : Option Ty) : Expr → List Breach
       | .negate, .mk (.lit l .twoTo63 u) kind _ => c.need §"1.3.2c" l (u == .builtin .int && kind == .same)
       | _, _ => e.check c)
       ++ c.need (if op == .not then §"3.5.1d" else §"3.5.1a") loc (ok && e.to == e.from_ && t == e.from_)
-  | .binary loc op l r t =>
+  | .binary loc op l r t => if operatorBeyond op l r then l.checkLoose c ++ r.checkLoose c ++ c.leftOut loc else
     -- §3.2.1b §3.2.1c: a literal is built for the other side, if that one is none.
     let want (e other : Into) := if e.isNew && !other.isNew then some other.from_.peel.2 else none
     l.checkFor c (want l r) ++ r.checkFor c (want r l)
       ++ c.need §"3.5.1a" loc (row c.H op l.from_ r.from_ == some (l.to, r.to, t))
   | .logic loc _ l r =>
-    l.check c none ++ r.check c none ++ c.need §"3.5.1d" loc (l.ty == .builtin .bool && r.ty == .builtin .bool)
+    l.check c none ++ (if l.tests then c.leftOut loc else r.check c none) ++ c.need §"3.5.1d" loc (l.ty == .builtin .bool && r.ty == .builtin .bool)
   | .call loc f args t => f.check c ++ Into.checkAll c args ++ match (c.P.class? f.func.of).bind (·.member? f.func.name) with
     | some (.func g) => c.need §"3.3.1a" loc (Into.areTo (g.params.map (·.ty)) args && t == g.ret)
-    | _ => c.need §"3.3.1a" loc (c.isLeft f.func)
+    | _ => if c.isPacked f args then c.need §"3.3.2b" loc false else if c.calleeBeyond f then [] else c.need §"3.3.1a" loc (c.isLeft f.func)
   -- Each item is an operand of `==`, and a literal is built for the other side (§3.5.1e1).
-  | .method loc (.array at_ items .void) link args t =>
+  | .method loc (.array at_ items .void) link args t => if items.any (·.isNone) || (args.head?).any (·.isNone) then c.leftOut at_ else
     let known := (items.filter (!·.isNew)).map (·.from_.peel.2)
     let x := args.head?
     let want := x.bind fun x => if x.isNew then none else some x.from_.peel.2
@@ -651,16 +806,17 @@ def Expr.check (c : Ctx) (want : Option Ty) : Expr → List Breach
     match methodOf c.H e.ty (c.P.text link.id) args.length with
     | some m => Into.checkFits c (m.takes ++ m.more) args ++ c.need §"3.5.2.2" loc (m.fits c.H args && t == m.gives)
         ++ c.need §"3.5.5.1" loc (!(m.changes && e.fromConst)) ++ c.need §"4.3.2.3b" loc (!(m.changes && e.isCopy))
-    | none => c.need §"3.5.2.2" loc false
+    -- A bare name has a tree of its own (`Callee.method`).
+    | none => c.needUnless (!(e matches .here _) && c.P.memberBeyond e.ty link.id true) §"3.5.2.2" loc false
   | .change loc p link args t => p.check c true ++
     match methodOf c.H p.ty (c.P.text link.id) args.length with
     | some m => Into.checkFits c (m.takes ++ m.more) args ++ c.need §"3.5.2.2" loc (m.fits c.H args && t == m.gives && m.changes)
         ++ c.need §"4.3.2.3b" loc (match p with | .mk (.prop ..) _ [] => true | _ => false)
     | none => c.need §"3.5.2.2" loc false
   | .new loc path link of args config t => Into.checkAll c args ++ Named.checkAll c config
-      ++ c.isPath §"2.3.5a2" loc path (.cls of) ++ c.need §"2.3.5a2" loc (c.P.text link.id == "new" && t == .cls of [])
+      ++ if c.pathBeyond path then c.leftOut loc else c.isPath §"2.3.5a2" loc path (.cls of) ++ c.need §"2.3.5a2" loc (c.P.text link.id == "new" && t == .cls of [])
       ++ match of with
-        | .engine _ => c.need §"5.1.2.2b1" loc (args.isEmpty && config.isEmpty)
+        | .engine _ => c.needUnless (!config.isEmpty) §"5.1.2.2b1" loc (args.isEmpty && config.isEmpty)
         | .script d => match c.P.class? d with
           | none => c.need §"2.3.4" loc false
           | some k =>
@@ -672,11 +828,11 @@ def Expr.check (c : Ctx) (want : Option Ty) : Expr → List Breach
               | some (s, f) => c.need §"5.1.2.2b2" loc (Into.areTo (f.params.map (·.ty)) args)
                   ++ c.need §"2.4.1b" loc (c.sees s.id f.head.pub)
               | none => c.need §"5.1.2.2b2" loc args.isEmpty)
-            ++ c.need §"5.1.2.2c" loc (configured.Nodup && Named.all (fun x to => vars.any fun (m, v) =>
+            ++ c.needUnless (configured.any fun x => vars.all (·.1.name != x) && c.P.memberBeyond (.cls of []) x false) §"5.1.2.2c" loc (configured.Nodup && Named.all (fun x to => vars.any fun (m, v) =>
                 m.name == x && v.ty == to && c.sees m.of v.head.pub) config)
             ++ c.need §"5.1.2.2d2a" loc ((c.P.required c.H k).all fun m => configured.contains m.name)
   | .make loc path d fields t => Named.checkAll c fields
-      ++ c.isPath §"2.3.5a2" loc path (.struct_ d) ++ c.need §"2.3.5a2" loc (t == .struct_ d [])
+      ++ if c.pathBeyond path then c.leftOut loc else c.isPath §"2.3.5a2" loc path (.struct_ d) ++ c.need §"2.3.5a2" loc (t == .struct_ d [])
       ++ c.need §"2.3.3a" loc (match path with | [name] => !isPreset (c.P.text name.id) | _ => true)
       ++ c.need §"2.1.2.4" loc (Types.finite c.H (fun _ => false) t)
       ++ match c.P.structs.find? (·.id == d) with
@@ -716,6 +872,11 @@ def Into.check (c : Ctx) : Into → List Breach
 /-- §3.2.1b §3.2.1c §3.5.1e1 An operand, for which `want` is asked or nothing is. -/
 def Into.checkFor (c : Ctx) (want : Option Ty) : Into → List Breach
   | .mk e kind t => e.check c want ++ c.need §"3.1.1" e.loc (Types.conv c.H [] {} e.ty t == some kind)
+
+/-- §3.2.1 An operand of an operator that the slice has no rule for. What is built for its place is not looked at, as nothing says for which. -/
+def Into.checkLoose (c : Ctx) : Into → List Breach
+  | .mk (.array ..) _ _ | .mk (.dict ..) _ _ | .mk (.lit _ .none _) _ _ | .mk (.lit _ .null _) _ _ => []
+  | .mk e _ _ => e.check c none
 
 /-- §3.5.2.2 The arguments of a method. A literal that is looked for is built for the items (§3.2.4b), and one whose
 items are taken for itself. -/
@@ -780,13 +941,13 @@ def Named.all (p : NameId → Ty → Bool) : List Named → Bool
 /-- §2.3.3b §2.3.5a2 §2.3.5d §2.4.1c The class that a member without an object is named through, and that the member is the one
 which the name means there. `called`: it is a call, where a bare name can be a preset function. -/
 def Owner.check (c : Ctx) (loc : At) (m : Member) (called : Bool) : Owner → List Breach
-  | .bare => c.found loc m (c.bare m.name) true
-      ++ c.need §"2.3.3a" loc (!(called && isPreset (c.P.text m.name)))
+  | .bare => c.found loc m (c.bare m.name) true (c.ownerBeyond m called .bare)
+      ++ c.needUnless (c.ownerBeyond m called .bare) §"2.3.3a" loc (!(called && isPreset (c.P.text m.name)))
   | .named path => match c.P.classNamed (c.P.scopes c.cls) path with
-    | some d => c.isPath §"2.3.5a2" loc path (.cls (.script d)) ++ c.found loc m (c.on d m.name) true
-    | none => c.need §"2.3.5a2" loc false
+    | some d => c.isPath §"2.3.5a2" loc path (.cls (.script d)) ++ c.found loc m (c.on d m.name) true (c.ownerBeyond m called (.named path))
+    | none => c.needUnless (c.ownerBeyond m called (.named path)) §"2.3.5a2" loc false
   | .through e => e.check c none ++ match e.ty with
-    | .cls (.script d) [] => c.found loc m (c.on d m.name) true
+    | .cls (.script d) [] => c.found loc m (c.on d m.name) true (c.ownerBeyond m called (.through e))
     | _ => c.need §"2.3.5d" loc false
 
 /-- §2.6.3.2e A bare name of a static method in another one, where a class below this one declares it again: it could mean either. The first
@@ -802,9 +963,9 @@ def Ctx.oneMeaning (c : Ctx) (loc : At) (m : Member) : List Breach :=
 def Callee.check (c : Ctx) : Callee → List Breach
   | .static loc by_ m => by_.check c loc m true ++ (if by_ matches .bare then c.oneMeaning loc m else [])
   | .method loc e m => e.check c none ++ (match e with
-    | .here _ => c.found loc m (c.bare m.name) false ++ c.need §"2.3.3a" loc (!(isPreset (c.P.text m.name)))
+    | .here _ => c.found loc m (c.bare m.name) false (c.callBeyond m.name) ++ c.needUnless (c.callBeyond m.name) §"2.3.3a" loc (!(isPreset (c.P.text m.name)))
     | _ => match e.ty with
-      | .cls (.script d) [] => c.found loc m (c.on d m.name) false
+      | .cls (.script d) [] => c.found loc m (c.on d m.name) false (c.P.memberBeyond (.cls (.script d) []) m.name true)
       | _ => c.need §"2.3.4" loc false)
       ++ c.need §"2.2.2b" loc (c.P.text m.name != "_init")
   | .super loc link m =>
@@ -812,13 +973,14 @@ def Callee.check (c : Ctx) : Callee → List Breach
     let found := c.find (c.P.supers c.cls).tail m.name
     let onClass := match found with | .member _ what => what.onClass | _ => false
     c.need §"2.6.3.3a" loc (!c.inStruct && name == some m.name && (c.P.text m.name != "_init" || c.self && c.func.isSome))
-      ++ c.need §"2.6.3.3b" loc (c.self || onClass) ++ c.found loc m found onClass
+      ++ c.need §"2.6.3.3b" loc (c.self || onClass) ++ c.found loc m found onClass (c.P.isBeyond c.cls.id || c.P.engineMember c.cls m.name)
 
-/-- §2.3.4 §2.4.1a What a lookup found is the member, may be used from here, and is or is not one `onClass`. -/
-def Ctx.found (c : Ctx) (loc : At) (m : Member) (found : Found) (onClass : Bool) : List Breach :=
+/-- §2.3.4 §2.4.1a What a lookup found is the member, may be used from here, and is or is not one `onClass`. `beyond`: whether it can be something that the
+slice does not have where nothing was found. -/
+def Ctx.found (c : Ctx) (loc : At) (m : Member) (found : Found) (onClass beyond : Bool) : List Breach :=
   match found with
   | .left => c.leftOut loc
-  | .none | .type | .engine => c.need §"2.3.3b" loc false
+  | .none | .type | .engine => c.needUnless beyond §"2.3.3b" loc false
   | .member of what => c.need §"2.3.4" loc (of == m.of && what.onClass == onClass)
       ++ c.need §"2.4.1a" loc (c.sees of (c.isPub of what))
 
@@ -827,17 +989,17 @@ def Slot.check (c : Ctx) (reads : Bool) : Slot → List Breach
   | .local loc x n =>
     c.need §"2.3.3b" loc (c.isLocal x n) ++ c.need §"3.7.1.1" loc (!reads || (c.locals[x]?).any (·.2.2))
   | .member loc e m => e.check c none ++ match e with
-    | .here _ => c.found loc m (c.bare m.name) false
+    | .here _ => c.found loc m (c.bare m.name) false (c.valueBeyond m.name)
     | _ => match e.ty with
-      | .cls (.script d) [] => c.found loc m (c.on d m.name) false
+      | .cls (.script d) [] => c.found loc m (c.on d m.name) false (c.P.memberBeyond e.ty m.name false)
       | _ => c.need §"2.3.4" loc false
   | .static loc by_ m => by_.check c loc m false
-  | .prop loc e name => e.check c none ++ c.need §"3.5.5.2" loc ((c.P.property? e.ty name).isSome)
+  | .prop loc e name => e.check c none ++ c.needUnless (c.slotBeyond (.prop loc e name)) §"3.5.5.2" loc ((c.P.property? e.ty name).isSome)
       ++ match e with
         | .here _ => c.need §"2.3.3b" loc (!c.locals.any (·.1 == name) && c.bare name matches .engine)
         | _ => []   -- Any other object says by its type alone what it has.
   | .item loc e i => e.check c none ++ i.check c
-      ++ c.need §"4.5.1a" loc (i.to == .builtin .int && (elementOf e.ty).isSome)
+      ++ c.needUnless (c.slotBeyond (.item loc e i)) §"4.5.1a" loc (i.to == .builtin .int && (elementOf e.ty).isSome)
   | .entry loc e k => e.check c none ++ k.check c
       ++ c.need §"3.5.2.2b" loc ((entryOf e.ty).any (·.1 == k.to))
   | .key loc e name kind to => e.check c none
@@ -860,7 +1022,7 @@ def Slot.ty (c : Ctx) : Slot → Option Ty
 /-- §3.5.5.1 §3.5.5.2 §4.3.2.3b -/
 def Place.check (c : Ctx) (reads : Bool) : Place → List Breach
   | .mk root t steps => root.check c (reads || !steps.isEmpty)
-      ++ c.need §"2.2.3" root.loc (root.ty c == some t || root.member?.any c.isLeft)
+      ++ c.needUnless (c.slotBeyond root) §"2.2.3" root.loc (root.ty c == some t || root.member?.any c.isLeft)
       ++ (match root with
         | .item loc e _ | .entry loc e _ | .key loc e .. =>
           c.need §"3.5.5.1" loc (!e.fromConst) ++ c.need §"4.3.2.3b" loc (!e.isCopy)
@@ -903,14 +1065,15 @@ def Stmt.check (c : Ctx) : Stmt → List Breach × Ctx
       | _ => c)   -- §3.7.1.1: a part of a variable does not give it a value.
   | .update loc op p leftKind left right result back =>
     -- §3.2.1d: the right side is built for what the operator takes beside the left one.
-    (p.check c true ++ right.check c
+    (p.check c true ++ if op == .modulo && p.ty.isText then right.checkLoose c ++ c.leftOut loc else right.check c
       ++ c.need §"3.5.5.3" loc (row c.H op p.ty right.from_ == some (left, right.to, result)
         && Types.conv c.H [] {} p.ty left == some leftKind && Types.conv c.H [] {} result p.ty == some back), c)
   | .expr _ e => (e.check c none, c)
   | .ret loc none => (c.need §"3.2.2f" loc (c.ret == .void), c)
   | .ret loc (some e) => (if c.ret == .void then
       -- What gives nothing can stand there where it is said that the function gives nothing.
-      match e with | .mk e kind to => e.check c none ++ c.need §"3.1.1" loc (c.said && e.ty == .void && kind == .same && to == .void)
+      match e with | .mk e kind to => e.check c none
+          ++ if e.ty == .void then c.need §"3.1.1" e.loc (c.said && kind == .same && to == .void) else c.need §"3.2.2f" loc false
     else e.check c ++ c.need §"3.2.1a" loc (e.to == c.ret), c)
   | .loop loc .. => (c.leftOut loc, c)
   | .pass _ => ([], c)
@@ -1094,8 +1257,8 @@ def Program.isConstant (p : Program) (e : Expr) : Bool :=
 /-- §2.5g §2.5h §2.2.3b §2.2.3c -/
 def Ctx.noted (c : Ctx) (loc : At) (names : List Name) (start : When) (reflects : Bool) : List Breach :=
   let has (s : String) := names.any (c.P.text ·.id == s)
-  names.flatMap (fun n => c.need §"2.5" n.loc ((names.filter (c.P.text ·.id == c.P.text n.id)).length == 1
-      && (c.P.text n.id != "reflect" || reflects) && annotationNames.contains (c.P.text n.id)))
+  names.flatMap (fun n => if !annotationNames.contains (c.P.text n.id) then c.leftOut n.loc else
+      c.need §"2.5" n.loc ((names.filter (c.P.text ·.id == c.P.text n.id)).length == 1 && (c.P.text n.id != "reflect" || reflects)))
     ++ c.need §"2.2.3b" loc
       (match start with
         | .first => !has "late" && !has "onready"
@@ -1124,11 +1287,15 @@ def Ctx.variable (c : Ctx) (v : Var) (self : Bool) : List Breach :=
     ++ c.need §"3.2.2a" v.head.loc (v.type.isSome || v.init.isSome)
     ++ (v.init.map fun (root, e) => { c with root, self }.first v.type.isSome v.ty e).toList.flatten
     ++ c.need §"2.2.3b" v.head.loc (v.start != .late || v.init.isNone)
-    ++ c.need §"2.2.3c" v.head.loc (v.start != .ready || (v.init.isSome && self
+    ++ c.needUnless (c.P.isBeyond c.cls.id) §"2.2.3c" v.head.loc (v.start != .ready || (v.init.isSome && self
       && ((c.P.native (.script c.cls.id)).any fun n => (engineChain engineClasses.length n).contains "Node")))
 
 /-- §2.6.3.2a §3.2.2c §3.2.2d The function of a base that one overrides. -/
 def Ctx.overridden (c : Ctx) (f : Func) : Found := c.find (c.P.supers c.cls).tail f.head.name
+
+/-- §2.6.3.2a §6.3.2.1c Whether the engine calls a function of this name, or can do so, by itself. What it takes and gives, and when it runs, the slice does not have. -/
+def Ctx.engineCalls (c : Ctx) (name : String) : Bool :=
+  callbacks.contains name || (c.P.native (.script c.cls.id)).any fun n => (engineChain engineClasses.length n).any fun e => engineHas s!"virtuals:{e}" name
 
 /-- §2.2.2b §2.3.2 §2.6.3.2a §2.6.3.2d §2.6.3.1 §2.6.3.1b §2.6.3.1c §3.1.1 §3.2.2b §3.2.2c §3.2.2d §3.2.2f A signature replaces another one as `Types.replaces` has it.
 No parameter of the slice can be left out. -/
@@ -1140,14 +1307,15 @@ def Ctx.function (c : Ctx) (f : Func) : List Breach :=
     | .member _ (.func g) => some g
     | _ => none
   -- §2.2.2a: whatever else has this name in a base is refused with the class (`Ctx.isNew`).
-  (if found matches .left then c.leftOut f.head.loc else []) ++
+  let beyond := c.engineCalls name || c.P.isBeyond c.cls.id
+  (if found matches .left then c.leftOut f.head.loc else []) ++ (if c.engineCalls name then c.leftOut f.head.loc else []) ++
   f.params.flatMap (fun p => c.typed p.type p.ty ++ c.need §"2.6.1a" p.loc (p.ty != .void))
-    ++ c.need §"3.2.2c" f.head.loc ((f.params.zipIdx.all fun (p, i) => p.type.isSome ||
+    ++ c.needUnless beyond §"3.2.2c" f.head.loc ((f.params.zipIdx.all fun (p, i) => p.type.isSome ||
         (above.bind (·.params[i]?)).map (·.ty) == some p.ty))
     ++ c.need §"2.3.2" f.head.loc (f.params.map (·.name)).Nodup
     ++ c.typed f.type f.ret
     -- §3.2.2d sets the default: `void` is what the text says of a method that overrides none.
-    ++ c.need §"3.2.2d" f.head.loc (f.type.isSome || f.ret == ((above.map (·.ret)).getD .void))
+    ++ c.needUnless beyond §"3.2.2d" f.head.loc (f.type.isSome || f.ret == ((above.map (·.ret)).getD .void))
     ++ c.need §"2.2.2b" f.head.loc (match name with
         | "_init" => !f.static && f.ret == .void
         | "_static_init" => f.static && f.ret == .void && f.params.isEmpty
@@ -1180,8 +1348,7 @@ An inner class looks at the names of the engine alone. The functions that the en
 def Ctx.isNew (c : Ctx) : List Breach :=
   let bases := (c.P.supers c.cls).tail
   let native (name : NameId) := c.P.engineMember c.cls name
-  let called (name : NameId) := callbacks.contains (c.P.text name) || c.P.text name == "_init" || (c.P.native (.script c.cls.id)).any fun n =>
-    (engineChain engineClasses.length n).any fun e => engineHas s!"virtuals:{e}" (c.P.text name)
+  let called (name : NameId) := c.engineCalls (c.P.text name) || c.P.text name == "_init"
   let left (name : NameId) := c.left.any fun (o, n, _) => bases.any (·.id == o) && n == c.P.text name
   let inner (loc : At) := c.P.classes.any fun d => d.outer == some c.cls.id && d.loc == loc
   (c.P.nouns c.cls).flatMap (fun (name, loc) => c.need §"2.2.2a" loc (!native name && !called name
@@ -1235,19 +1402,12 @@ def Program.way (p : Program) : Nat → Class → Option (List String)
 def Ctx.isPiece (c : Ctx) (loc : At) (inner : List String) (name : NameId) (piece : String) : List Breach :=
   c.need "piece" loc (((c.P.way (c.P.classes.length + 1) c.cls).map (· ++ inner ++ [c.P.text name])).any (piece == ".".intercalate ·))
 
-/-- §2.1.1.3 Whether the class is that of a file and comes from a class of the engine that the slice does not have. -/
-def Ctx.isBeyond (c : Ctx) : Bool :=
-  c.cls.outer.isNone && (c.P.native (.script c.cls.id)).any fun n => engineHas "classes" n && (engineClasses.lookup n).isNone
-
 /-- §2.1.1.3 §2.3.3c The `extends` of the class. The class of a file is no item, so the clause itself says that it lies outside. -/
 def Ctx.extendsIs (c : Ctx) (around : List Class) (e : Extends) : List Breach :=
-  let k := c.cls
-  let named := match k.base, e.type with
-    | .engine n, .path _ (.mk _ x [] _) [] 0 => c.P.text x == c.P.text n && (c.P.typeNamed (k :: around.flatMap c.P.supers) x).isNone
-    | _, _ => false
   -- §2.3.3c: the bases are not known yet, so only what stands in the class itself and around it.
-  (if c.isBeyond && named then [] else e.type.check c (k :: around.flatMap c.P.supers))
-    ++ c.need §"2.1.1.3" e.loc (e.type.ty == some (.cls k.base [])) ++ (if c.isBeyond then c.leftOut e.loc else [])
+  let named := e.type.check c (c.cls :: around.flatMap c.P.supers)
+  named ++ c.needUnless e.type.generic §"2.1.1.3" e.loc (e.type.ty == some (.cls c.cls.base []))
+    ++ if named.isEmpty && c.P.isBeyond c.cls.id then c.leftOut e.loc else []
 
 /-- §2.1.1.3 §2.2.1 -/
 def Ctx.classIs (c : Ctx) : List Breach :=
@@ -1261,8 +1421,7 @@ def Ctx.classIs (c : Ctx) : List Breach :=
       | none => c.need §"2.1.1.1" k.loc (match k.base with | .engine n => c.P.text n == "RefCounted" | .script _ => false))
     ++ c.need §"2.4.2" k.loc (k.outer.isSome || !k.pub) ++ c.need "key" k.loc c.isKeyed
     ++ c.need §"2.1.1.3" k.loc ((c.P.supers k).map (·.id)).Nodup
-    -- §1.4.1.2a: a class of the engine that the slice does not have has no type either (`Program.global`).
-    ++ c.need §"2.1.1.3" k.loc (c.isBeyond || (c.P.native (.script k.id)).any fun n => (engineClasses.lookup n).isSome)
+    ++ c.need §"2.1.1.3" k.loc (c.P.native (.script k.id)).isSome
     ++ c.need §"2.2.1" k.loc ((c.P.nouns k).map (·.1) ++ k.funcs.map (·.head.name)).Nodup
     ++ c.isNew ++ c.inTime
     ++ (k.vars ++ k.statics ++ k.consts).flatMap (fun v => c.isPiece v.head.loc [] v.head.name v.piece)
@@ -1271,11 +1430,13 @@ def Ctx.classIs (c : Ctx) : List Breach :=
     ++ k.vars.flatMap (fun v => c.variable v true ++ c.noted v.head.loc v.head.annotations v.start true
         ++ c.crosses v.head [v.ty] ++ shows v)
     ++ k.statics.flatMap (fun v => c.variable v false ++ c.noted v.head.loc v.head.annotations v.start false ++ shows v)
-    ++ k.consts.flatMap (fun v => c.variable v false ++ c.noted v.head.loc v.head.annotations v.start false ++ shows v
-        ++ c.need §"3.6.3.1" v.head.loc (v.start == .first && v.init.any fun | (_, .mk e _ _) => c.P.isConstant e)
-        -- §3.6.3.2: what is certain to fail is refused, so the constant is worked out.
-        ++ c.need §"3.6.3.2" v.head.loc
-          ((c.P.alone (goInto (.const k v)) c.P.start).1 matches .ok _))
+    ++ k.consts.flatMap (fun v => c.variable v false ++ c.noted v.head.loc v.head.annotations v.start false ++ shows v ++
+        if (c.variable v false).any (·.rule == "outside") then [] else
+        c.need §"3.6.3.1" v.head.loc (v.start == .first && v.init.any fun | (_, .mk e _ _) => c.P.isConstant e)
+        -- §3.6.3.2: what is certain to fail is refused, so the constant is worked out. A run that ends at a clause has come to one that is not stated.
+        ++ match (c.P.alone (goInto (.const k v)) c.P.start).1 with
+          | .ok _ => []
+          | .error e => c.needUnless (match e with | .later what => what.startsWith "§" | _ => false) §"3.6.3.2" v.head.loc false)
     ++ k.funcs.flatMap fun f => c.function f ++ c.noted f.head.loc f.head.annotations .first (!f.static)
         ++ c.closed (c.isPub k.id (.func f)) f.head.loc k.id (f.ret :: f.params.map (·.ty))
 
@@ -1328,6 +1489,17 @@ def Program.hier (p : Program) : Option Hier := do
 /-- §2.1.1.2b §2.1.1.2c §2.1.1.2d The names of the language that no file can give to its class. -/
 def reservedNames : List String := ["bool", "int", "float", "void", "Variant", "Result", "Task", "Settled", "ConversionError", "CancelReason",
   "Some", "Ok", "Err", "Finished", "Cancelled", "Default", "Ord", "Native", "ToVariant", "NativeKey"]
+
+/-- §2.1.1.2 §2.1.1.2a §2.1.1.2b §2.1.1.2c §2.1.1.2d The files that give their class a name which is taken, at the line that does. -/
+def Program.taken (p : Program) (sources : List Node) : List Breach :=
+  let named := (p.files.zip sources).zipIdx.filterMap fun ((f, s), i) => (f.classes.head?.bind (·.name)).map fun n =>
+    (p.text n, i, ((s.parts.find? (·.says matches .className _)).map Node.id).getD 0)
+  named.zipIdx.flatMap fun ((x, file, node), k) =>
+    if ["Result", "Task", "Settled", "ConversionError", "CancelReason"].contains x then [⟨§"2.1.1.2b", file, node⟩]
+    else if ["Some", "Ok", "Err", "Finished", "Cancelled"].contains x then [⟨§"2.1.1.2c", file, node⟩]
+    else if ["Default", "Ord", "Native", "ToVariant", "NativeKey"].contains x then [⟨§"2.1.1.2d", file, node⟩]
+    else if reservedNames.contains x || engineHas "classes" x || engineHas "builtins" x then [⟨§"2.1.1.2a", file, node⟩]
+    else if (named.take k).any (·.1 == x) then [⟨§"2.1.1.2", file, node⟩] else []
 
 /-- §1.3.1a §2.1.1.2 §2.1.1.2a §2.1.1.2b §2.1.1.2c §2.1.1.2d §2.1.1.4 The numbers and names that all other rules go by: no two things have one number, nor two numbers
 one spelling, and the names that files give to their classes are free. -/
@@ -1405,6 +1577,7 @@ def Program.reportOf (p : Program) (sources : List Node) : Report :=
   let refuse (rule : String) : Report :=
     { breaches := [⟨rule, 0, 0⟩], outside := [], items := (sources.flatMap (·.items)).length, compared := 0 }
   if p.files.length != sources.length then refuse §"2.1.1.1" else
+  if !(p.taken sources).isEmpty then { refuse "" with breaches := p.taken sources } else
   if !p.isWhole then refuse §"1.3.1a" else
   match p.hier with
   | none => refuse §"2.1.1.3"

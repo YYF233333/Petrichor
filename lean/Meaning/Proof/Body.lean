@@ -1,8 +1,6 @@
 /-
 The same for a function: its head, and a body of expressions and `return`.
 -/
-import Meaning.Judge.File
-import Meaning.Proof.Call
 import Meaning.Proof.Types
 
 namespace Meaning.Proof
@@ -12,91 +10,94 @@ variable {f : Fill} {c d : Ctx}
 
 /-! ## Statements -/
 
-/-- §3.2.2f -/
-def returns : Stmt → Bool
-  | .ret .. => true
-  | _ => false
-
-/-- What a function is to give is known alike. -/
-structure AgreeBody (f : Fill) (c d : Ctx) : Prop extends Agree f c d where
+/-- What a function is to give is seen alike as well. -/
+structure Inside (f : Fill) (c d : Ctx) : Prop extends Sight f c d where
   ret : c.ret = d.ret
-  known : c.said = d.said
-  whole : plain d.ret
+  tells : c.said = d.said
 
-theorem statement_fit (A : AgreeBody f c d) : ∀ (s : Syntax.Stmt) (t : Stmt), SmallStmt s → Same (stmtNode f.text s) (t.node d.P.text d.root) → (t.check d).1 = [] →
-    (t.check d).2 = d ∧ Holds (fun x => x.2 = c ∧ returns x.1 = returns t) (Judge.statement f c s)
-  | .pass l, t, _, s, _ => by
-    have := s.says.2
-    rw [stmtNode] at s
-    have m := same_made s
-    simp only [stmtNode, m, says] at this
-    cases t <;> simp only [Stmt.node, Node.of, reduceCtorEq] at this
-    exact ⟨rfl, rfl, rfl⟩
-  | .expr l e, t, small, s, k => by
-    have := s.says.2
-    rw [stmtNode] at s
-    have m := same_made s
-    rw [m] at s
-    simp only [stmtNode, m, says] at this
-    cases t <;> simp only [Stmt.node, Node.of, reduceCtorEq] at this
-    rename_i loc u
-    exact ⟨rfl, holds_map (good A.toAgree e small none none u rfl s.2.2.2.1 k (.inl rfl)) fun _ _ => ⟨rfl, rfl⟩⟩
-  | .return_ l e, t, small, s, k => by
-    have := s.says.2
-    rw [stmtNode] at s
-    have m := same_made s
-    rw [m] at s
-    simp only [stmtNode, m, says] at this
-    cases t <;> simp only [Stmt.node, Node.of, reduceCtorEq] at this
-    rename_i loc u
-    have s := s.2.2.2
-    refine ⟨by cases u <;> rfl, holds_map (P := fun x => returns x = true) ?_ fun _ h => ⟨rfl, h⟩⟩
-    cases e with
-    | none => cases u with
-      | some => exact s.elim
-      | none =>
-        simp only [Stmt.check, need_nil, beq_iff_eq] at k
-        simp only [Option.map_none, Judge.give, A.ret, k]
-        exact rfl
-    | some e => cases u with
-      | none => exact s.elim
-      | some u =>
-        obtain ⟨u, kind, to⟩ := u
-        have s' : Same (exprNode f.text e) (.chain 0 (u.links d.P.text d.root)) := s.1
-        clear s
-        have g := good A.toAgree e small
-        simp only [Option.map_some, Judge.give, Judge.numbered, A.ret, A.known]
-        simp only [Stmt.check] at k
-        split at k
-        · rename_i v
-          simp only [v, ite_true]
-          simp only [List.append_eq_nil_iff, need_nil, Bool.and_eq_true] at k
-          refine holds_bind (g none none u rfl s' k.1 (.inl rfl)) fun w ⟨a, _⟩ => ?_
-          rw [a, k.2.1.1.1, k.2.1.1.2]
+/-- The statement is the only one, and the next one sees what it leaves alike. -/
+theorem statement_only (I : Inside f c d) : ∀ (s : Syntax.Stmt) (t : Stmt), Judge.coveredStmt s → Same (stmtNode f.text s) (t.node d.P.text d.root) → Clear (t.check d).1 →
+    Holds (fun x => x.1 = t ∧ Inside f x.2 (t.check d).2) (Judge.statement f c s)
+  | .pass l, t, q, s, _ => by
+    rw [stmtNode] at s; rw [same_made s] at s
+    cases t <;> first | (have := s.2.1; simp only [reduceCtorEq] at this; done) | skip
+    obtain rfl := placed_only (s.2.2.1 rfl rfl).symm (by simpa [Judge.coveredStmt, Judge.numberedNode] using q)
+    exact ⟨by rw [at_same I.toSight], I⟩
+  | .expr l e, t, q, s, k => by
+    simp only [Judge.coveredStmt, Bool.and_eq_true] at q
+    rw [stmtNode] at s; rw [same_made s] at s
+    cases t <;> first | (have := s.2.1; simp only [reduceCtorEq] at this; done) | skip
+    obtain rfl := placed_only (s.2.2.1 rfl rfl).symm (by simpa [Judge.numberedNode] using q.1)
+    exact holds_map (fixed I.toSight e q.2 none none _ s.2.2.2.1 k (.inl rfl)) fun _ ⟨e, _⟩ => ⟨by simp only at e ⊢; rw [e, at_same I.toSight], I⟩
+  | .return_ l none, t, q, s, k => by
+    rw [stmtNode] at s; rw [same_made s] at s
+    cases t <;> first | (have := s.2.1; simp only [reduceCtorEq] at this; done) | skip
+    rename_i u
+    obtain rfl := placed_only (s.2.2.1 rfl rfl).symm (by simpa [Judge.coveredStmt, Judge.numberedNode] using q)
+    cases u with
+    | some => exact s.2.2.2.elim
+    | none =>
+      simp only [Stmt.check, ne_eq, String.reduceEq, not_false_eq_true, clear_need] at k
+      simp only [Judge.statement, Option.map_none, Judge.give, I.ret, k, ite_true]
+      exact ⟨by rw [at_same I.toSight], I⟩
+  | .return_ l (some e), t, q, s, k => by
+    simp only [Judge.coveredStmt, Bool.and_eq_true] at q
+    rw [stmtNode] at s; rw [same_made s] at s
+    cases t <;> first | (have := s.2.1; simp only [reduceCtorEq] at this; done) | skip
+    rename_i u
+    obtain rfl := placed_only (s.2.2.1 rfl rfl).symm (by simpa [Judge.numberedNode] using q.1)
+    cases u with
+    | none => exact s.2.2.2.elim
+    | some u =>
+      obtain ⟨u, kd, to⟩ := u
+      have s' : Same (exprNode f.text e) (.chain 0 (u.links d.P.text d.root)) := s.2.2.2.1
+      clear s
+      have g := fixed I.toSight e q.2
+      refine holds_map (P := (· = .ret (.node (l.id - d.root)) (some (.mk u kd to)))) ?_ fun _ e => ⟨e, I⟩
+      simp only [Option.map_some, Judge.give, Judge.numbered, I.ret, I.tells]
+      simp only [Stmt.check] at k
+      split at k
+      · rename_i v
+        simp only [v, ite_true]
+        simp only [clear_append] at k
+        obtain ⟨k, k'⟩ := k
+        refine holds_bind (g none none u s' k (.inl rfl)) fun w ⟨e, _⟩ => ?_
+        subst e
+        split at k'
+        · rename_i x
+          simp only [ne_eq, String.reduceEq, not_false_eq_true, clear_need, Bool.and_eq_true, beq_iff_eq] at k' x
+          obtain ⟨⟨y, rfl⟩, rfl⟩ := k'
+          simp only [x, y, bne_self_eq_false, Bool.false_eq_true, ite_false, ite_true, at_same I.toSight]
           exact rfl
-        · rename_i v
-          simp only [v]
-          simp only [Into.check, List.append_eq_nil_iff, need_nil, beq_iff_eq] at k
-          obtain ⟨⟨a, b⟩, e⟩ := k
-          simp only [Into.to] at e
-          subst e
-          refine holds_map (holds_bind (P := Fits u) (g (some d.ret) (some d.ret) u A.whole s' a (.inl rfl)) fun w ⟨x, y⟩ => ?_) (P := fun _ => True) fun _ _ => rfl
-          simp only [Judge.into, x, conv_plain c.H d.H {} _ _ y A.whole, b]
-          trivial
+        · simp at k'
+      · rename_i v
+        simp only [v]
+        simp only [Into.check, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, beq_iff_eq, Into.to] at k
+        obtain ⟨⟨a, b⟩, rfl⟩ := k
+        refine holds_map (P := (· = .mk u kd d.ret)) (holds_bind (g (some d.ret) (some d.ret) u s' a (.inl rfl)) fun w ⟨e, _⟩ => ?_)
+          fun _ e => by rw [e, at_same I.toSight]
+        subst e
+        simp only [Judge.into, I.hier, b]
+        exact rfl
 
-theorem body_fit (A : AgreeBody f c d) : ∀ (ss : List Syntax.Stmt) (ts : List Stmt), (∀ s ∈ ss, SmallStmt s) → Sames (ss.map (stmtNode f.text)) (ts.map (Stmt.node d.P.text d.root)) →
-    checkBody d ts = [] → Holds (fun us => us.any returns = ts.any returns) (Judge.body f c ss)
-  | [], [], _, _, _ => rfl
-  | [], _ :: _, _, s, _ => s.elim
-  | _ :: _, [], _, s, _ => s.elim
-  | s :: ss, t :: ts, small, m, k => by
-    simp only [checkBody, List.append_eq_nil_iff] at k
-    obtain ⟨e, h⟩ := statement_fit A s t (small s (by simp)) m.1 k.1
-    rw [e] at k
-    refine holds_bind h fun ⟨u, c'⟩ ⟨a, b⟩ => ?_
-    simp only at a b
-    rw [a]
-    exact holds_map (body_fit A ss ts (fun s m => small s (by simp [m])) m.2 k.2) fun us h => by simp only [List.any_cons, h, b]
+theorem check_place (d : Ctx) (t : Stmt) : (t.check d).2.P = d.P ∧ (t.check d).2.root = d.root := by
+  cases t <;> try exact ⟨rfl, rfl⟩
+  case ret v => cases v <;> exact ⟨rfl, rfl⟩
+  case assign p _ => obtain ⟨s, _, steps⟩ := p; cases s <;> cases steps <;> exact ⟨rfl, rfl⟩
+
+theorem body_only : ∀ (ss : List Syntax.Stmt) (ts : List Stmt) {c d : Ctx}, Inside f c d → ss.all Judge.coveredStmt →
+    Sames (ss.map (stmtNode f.text)) (ts.map (Stmt.node d.P.text d.root)) → Clear (checkBody d ts) → Holds (· = ts) (Judge.body f c ss)
+  | [], [], _, _, _, _, _, _ => rfl
+  | [], _ :: _, _, _, _, _, s, _ => s.elim
+  | _ :: _, [], _, _, _, _, s, _ => s.elim
+  | s :: ss, t :: ts, c, d, I, q, m, k => by
+    simp only [List.all_cons, Bool.and_eq_true] at q
+    simp only [checkBody, clear_append] at k
+    refine holds_bind (statement_only I s t q.1 m.1 k.1) fun ⟨u, c'⟩ ⟨a, I'⟩ => ?_
+    simp only at a I' ⊢
+    subst a
+    obtain ⟨p, r⟩ := check_place d u
+    exact holds_map (body_only ss ts I' q.2 (by rw [p, r]; exact m.2) k.2) fun _ e => by rw [e]
 
 /-! ## Heads -/
 
@@ -112,158 +113,149 @@ theorem same_held {l : Syntax.Loc} {xs ys zs : List Node} (h : Sames (held l xs 
     | nil => exact h.elim
     | cons => exact absurd h.1 not_broken
 
-/-- What is known alike of a parameter. -/
-theorem params_fit (T : AgreeTypes f c d) : ∀ (ps : List Syntax.Param) (qs : List Param),
+theorem zero_place (id : UInt32) : id - 0 = id := by
+  apply UInt32.toNat_inj.mp; simp
+
+/-- A name that the program has a number for. -/
+def Known (f : Fill) (c : Ctx) (has : NameId → Bool) : Prop := ∀ x, has x → c.P.text (f.name x) = f.text x
+
+theorem covered_param {has : NameId → Bool} {p : Syntax.Param} (h : Judge.coveredParam has p) :
+    ∃ loc x type, p = .mk loc false (some x) type false false none ∧ Judge.numberedNode loc ∧ has x.name ∧ type.all Judge.coveredType := by
+  unfold Judge.coveredParam at h
+  split at h
+  · simp only [Bool.and_eq_true] at h; exact ⟨_, _, _, rfl, h.1.1, h.1.2, h.2⟩
+  · cases h
+
+/-- The parameters of a function whose types are written. Without a type there is no answer, and the verifier takes none either (`needs`). -/
+theorem params_only (O : Outer f c d) (r : d.root = 0) {has : NameId → Bool} (K : Known f c has) : ∀ (ps : List Syntax.Param) (qs : List Param), ps.all (Judge.coveredParam has) →
     Sames (ps.map (paramNode f.text)) (qs.map fun p => .of (placed 0 p.loc) (.param (d.P.text p.name) p.type.isSome) (p.type.map (Written.node d.P.text 0)).toList) →
-    (∀ q ∈ qs, d.typed q.type q.ty = [] ∧ q.type.isSome) → Holds (fun vs => vs.map (·.ty) = qs.map (·.ty) ∧ ∀ v ∈ vs, plain v.ty) (J.all (ps.map (Judge.param f c)))
-  | [], [], _, _ => ⟨rfl, by simp⟩
-  | [], _ :: _, s, _ => s.elim
-  | _ :: _, [], s, _ => s.elim
-  | p :: ps, q :: qs, s, k => by
-    have this : Holds (fun v => v.ty = q.ty ∧ plain v.ty) (Judge.param f c p) := by
-      obtain ⟨loc, rest, x, type, inferred, elided, default⟩ := p
-      have ⟨k1, k2⟩ := k q (by simp)
-      unfold Judge.param
-      split
-      · rename_i e
-        simp only [Syntax.Param.mk.injEq] at e
-        obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := e
-        have s := s.1
-        simp only [paramNode, Option.isSome_none, Bool.or_false, Bool.false_eq_true, ite_false] at s
-        rw [same_made s] at s
-        obtain ⟨_, e, _, s⟩ := s
-        simp only [Says.param.injEq, k2] at e
-        cases type with
-        | none => simp at e
-        | some t => cases w : q.type with
-          | none => rw [w] at k2; cases k2
-          | some w' =>
-            rw [w] at s k1
-            exact holds_map (typed_fit T s.1 k1) fun v ⟨a, b⟩ => ⟨a, by show plain v.2; rw [a]; exact b⟩
-      · trivial
-    exact holds_map (holds_both this (params_fit T ps qs s.2 fun q m => k q (by simp [m]))) fun ⟨v, vs⟩ ⟨⟨a, b⟩, a', b'⟩ =>
-      ⟨by simp only at a a'; simp only [List.map_cons, a, a'], fun u m => (List.mem_cons.mp m).elim (· ▸ b) (b' u)⟩
+    (∀ q ∈ qs, Clear (d.typed q.type q.ty) ∧ q.type.isSome) → Holds (· = qs) (J.all (ps.map (Judge.param f c)))
+  | [], [], _, _, _ => rfl
+  | [], _ :: _, _, s, _ => s.elim
+  | _ :: _, [], _, s, _ => s.elim
+  | p :: ps, q :: qs, a, s, k => by
+    simp only [List.all_cons, Bool.and_eq_true] at a
+    have this : Holds (· = q) (Judge.param f c p) := by
+      obtain ⟨loc, x, type, rfl, a1, a2, a3⟩ := covered_param a.1
+      obtain ⟨k1, k2⟩ := k q (by simp)
+      have s : Same (paramNode f.text (.mk loc false (some x) type false false none)) (.of (placed 0 q.loc) (.param (d.P.text q.name) q.type.isSome)
+        (q.type.map (Written.node d.P.text 0)).toList) := s.1
+      simp only [paramNode, Option.isSome_none, Bool.or_false, Bool.false_eq_true, ite_false] at s
+      rw [same_made s] at s
+      obtain ⟨nx, e, i, s⟩ := s
+      simp only [Says.param.injEq, k2] at e
+      obtain ⟨at_, name, type', ty⟩ := q
+      obtain rfl := placed_only (i rfl rfl).symm (by simpa [Judge.numberedNode] using a1)
+      obtain rfl : name = f.name x.name := text_inj O.whole nx e.1.symm (by rw [← O.text]; exact K _ a2)
+      cases type with
+      | none => simp at e
+      | some t => cases type' with
+        | none => cases k2
+        | some w =>
+          exact holds_map (typed_only O (by simpa using a3) (by rw [r]; exact s.1) k1) fun _ e => by simp only at e; rw [e, zero_place]
+    exact holds_map (holds_both this (params_only O r K ps qs a.2 s.2 fun q m => k q (by simp [m]))) fun ⟨v, vs⟩ ⟨a, b⟩ => by simp only at a b; rw [a, b]
 
-/-- What the head of a function says alike. -/
-structure Alike' (f : Fill) (d : Ctx) (x : Syntax.Ident) (g g' : Func) : Prop where
-  name : g.head.name = f.name x.name
-  text : d.P.text g'.head.name = f.text x.name
-  static : g.static = g'.static
-  params : g'.params.map (·.ty) = g.params.map (·.ty)
-  plain : ∀ p ∈ g.params, plain p.ty
-  ret : g'.ret = g.ret
-  known : g.type.isSome = g'.type.isSome
-  whole : Proof.plain g.ret
-
-/-- What the verifier has seen of a function that overrides none. -/
+/-- What the verifier has seen of a function that overrides none and that the engine does not call. -/
 structure Taken (d : Ctx) (g : Func) : Prop where
-  params : ∀ q ∈ g.params, d.typed q.type q.ty = [] ∧ q.type.isSome
-  ret : d.typed g.type g.ret = []
+  params : ∀ q ∈ g.params, Clear (d.typed q.type q.ty) ∧ q.type.isSome
+  ret : Clear (d.typed g.type g.ret)
   none : g.type.isSome ∨ g.ret = .void
-  body : checkBody { d with root := g.root, self := !g.static, ret := g.ret, func := some g.head.name, said := g.type.isSome
-                            locals := g.params.map fun p => (p.name, p.ty, true) } g.body = []
-  returns : g.ret = .void ∨ g.body.any returns
+  body : Clear (checkBody { d with root := g.root, self := !g.static, ret := g.ret, func := some g.head.name, said := g.type.isSome
+                                   locals := g.params.map fun p => (p.name, p.ty, true) } g.body)
+  returns : (g.ret == .void || g.body.any fun | .ret .. => true | _ => false) = true
 
-theorem taken {g : Func} (o : d.overridden g = .none) (k : d.function g = []) : Taken d g := by
+theorem taken {g : Func} (o : d.overridden g = .none) (e : d.engineCalls (d.P.text g.head.name) = false) (b : d.P.isBeyond d.cls.id = false) (k : Clear (d.function g)) : Taken d g := by
   unfold Ctx.function at k
-  simp only [o, ite_self, Option.bind_none, Option.map_none, Option.isSome_none, Bool.or_false, List.append_eq_nil_iff, need_nil] at k
+  simp only [o, ite_self, e, b, Option.bind_none, Option.map_none, Option.isSome_none, Bool.or_false, Bool.false_eq_true, ite_false, clear_append, ne_eq, String.reduceEq,
+    not_false_eq_true, clear_need, clear_unless, clear_flat, or_false] at k
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, p⟩, t⟩, -⟩, r⟩, n⟩, -⟩, -⟩, -⟩, b⟩, ret⟩ := k
-  simp only [List.flatMap_eq_nil_iff, List.append_eq_nil_iff] at p
-  simp only [Bool.or_eq_true, beq_iff_eq] at n ret
-  refine ⟨fun q m => ⟨(p q m).1, ?_⟩, r, by simpa using n, b, ret.imp_right fun h => ?_⟩
-  · obtain ⟨i, e⟩ : ∃ i, (q, i) ∈ g.params.zipIdx := by simpa [List.mem_zipIdx_iff_getElem?] using List.mem_iff_getElem?.mp m
-    simpa using List.all_eq_true.mp t _ e
-  · exact h
+  simp only [Bool.or_eq_true, beq_iff_eq] at n
+  refine ⟨fun q m => ⟨(p q m).1, ?_⟩, r, by simpa using n, b, ret⟩
+  obtain ⟨i, e⟩ : ∃ i, (q, i) ∈ g.params.zipIdx := by simpa [List.mem_zipIdx_iff_getElem?] using List.mem_iff_getElem?.mp m
+  simpa using List.all_eq_true.mp t _ e
 
 /-- The parts of the source of a function. -/
 theorem func_parts {loc : Syntax.Loc} {pub static : Bool} {x : Syntax.Ident} {ps : List Syntax.Param} {l b : Syntax.Loc} {ret : Option Syntax.TypeExpr}
     {ss : List Syntax.Stmt} {g : Func}
     (h : Sames (itemNode f.text (.func loc none pub static false (some x) none (.present l ps) ret (some (.present b ss)))) [g.node d.P.text]) :
-    d.P.text g.head.name = f.text x.name ∧ isName (f.text x.name) ∧ static = g.static ∧ ret.isSome = g.type.isSome ∧
+    d.P.text g.head.name = f.text x.name ∧ isName (f.text x.name) ∧ pub = g.head.pub ∧ static = g.static ∧ g.head.annotations = [] ∧ loc.id = placed 0 g.head.loc ∧
+      b.id = g.root ∧ ret.isSome = g.type.isSome ∧
       Sames (ps.map (paramNode f.text)) (g.params.map fun p => .of (placed 0 p.loc) (.param (d.P.text p.name) p.type.isSome) (p.type.map (Written.node d.P.text 0)).toList) ∧
       Sames (typeNode? f.text ret) (g.type.map (Written.node d.P.text 0)).toList ∧ Sames (ss.map (stmtNode f.text)) (g.body.map (Stmt.node d.P.text g.root)) := by
   obtain ⟨h, _⟩ := h
   simp only [annotationNodes, Bool.false_or, Option.isSome_none, Bool.false_eq_true, ite_false, List.append_nil, List.nil_append, List.length_nil] at h
   rw [same_made h] at h
-  obtain ⟨sound, e, _, s⟩ := h
+  obtain ⟨sound, e, i, s⟩ := h
   simp only [Says.func.injEq] at e
-  obtain ⟨n, _, st, a, len, ty⟩ := e
+  obtain ⟨n, pb, st, a, len, ty⟩ := e
   have a : g.head.annotations = [] := List.eq_nil_of_length_eq_zero a.symm
   simp only [a, notes, List.map_nil, List.nil_append, List.append_assoc] at s
   rw [same_held s] at s
   obtain ⟨s1, s⟩ := sames_append s (by simpa using len)
   obtain ⟨s2, s3⟩ := sames_append s (by revert ty; cases ret <;> cases g.type <;> simp [typeNode?])
-  refine ⟨n.symm, by simpa [Says.sound, spelled, Unread.drops] using sound, st, ty, s1, s2, ?_⟩
   have s3 := s3.1
   rw [blockNode] at s3
   rw [same_made s3] at s3
-  exact s3.2.2.2
+  exact ⟨n.symm, by simpa [Says.sound, spelled, Unread.drops] using sound, pb, st, a, i rfl rfl, s3.2.2.1 rfl rfl, ty, s1, s2, s3.2.2.2⟩
 
-/-- Where the function gives an answer for the head, it says the same as the reading's, and the bodies are the same source. -/
-theorem header_fit (T : AgreeTypes f c d) (known : f.open_ = false) {way : List String} {item : Syntax.Item} (small : SmallItem item) {g' : Func}
-    (s : Sames (itemNode f.text item) [g'.node d.P.text]) (k : Taken d g') :
-    ∃ h ss x, Judge.declared f c way item = some h ∧ (∀ s ∈ ss, SmallStmt s) ∧
-      Holds (fun i => ∃ g, i = .func g ss ∧ Alike' f d x g g' ∧ isName (f.text x.name) ∧ Sames (ss.map (stmtNode f.text)) (g'.body.map (Stmt.node d.P.text g'.root))) h := by
-  cases item <;> try exact small.elim
-  rename_i loc notes pub static async name tps params ret body
-  cases notes with
-  | some => exact small.elim
-  | none =>
-  -- Any other form has no answer.
-  have none' {w n} (h : Judge.header f c way (.func loc none pub static async name tps params ret body) = some (.unsettled w n)) :
-      ∃ h ss x, Judge.declared f c way (.func loc none pub static async name tps params ret body) = some h ∧ (∀ s ∈ ss, SmallStmt s) ∧
-        Holds (fun i => ∃ g, i = .func g ss ∧ Alike' f d x g g' ∧ isName (f.text x.name) ∧ Sames (ss.map (stmtNode f.text)) (g'.body.map (Stmt.node d.P.text g'.root))) h := by
-    refine ⟨.unsettled w n, [], ⟨0, 0⟩, ?_, by simp, trivial⟩
-    rcases body with _ | _ | _ <;> (simp only [Judge.declared, h]; rfl)
-  cases name with
-  | none => exact none' rfl
-  | some x => cases tps with
-  | some => exact none' rfl
-  | none => cases params with
-  | missing => exact none' rfl
-  | present l ps => cases body with
-  | none => exact none' rfl
-  | some b => cases b with
-  | missing => exact none' rfl
-  | present b ss => cases async with
-  | true => exact none' rfl
-  | false =>
-    obtain ⟨n, nm, st, ty, s1, s2, s3⟩ := func_parts s
-    refine ⟨_, ss, x, rfl, small b ss rfl, ?_⟩
-    have res : Holds (fun v => v.2 = g'.ret ∧ plain v.2 ∧ v.1.isSome = g'.type.isSome) (Judge.result f c x loc.id ret) := by
+/-- The head of a function is the only one, and the statements of its body are those of the source. -/
+theorem header_only (O : Outer f c d) (r : d.root = 0) (open_ : f.open_ = false) {has : NameId → Bool} (K : Known f c has) (calls : ∀ x, c.engineCalls x = d.engineCalls x) {item : Syntax.Item}
+    (q : Judge.coveredItem has item) {g : Func} (s : Sames (itemNode f.text item) [g.node d.P.text]) (piece : g.piece = d.P.text g.head.name)
+    (k : d.engineCalls (d.P.text g.head.name) = false → Taken d g) :
+    ∃ h ss, Judge.declared f c [] item = some h ∧ Holds (fun i => i = .func { g with body := [] } ss ∧ ss.all Judge.coveredStmt ∧ Taken d g ∧
+      Sames (ss.map (stmtNode f.text)) (g.body.map (Stmt.node d.P.text g.root))) h := by
+  unfold Judge.coveredItem at q
+  split at q
+  · rename_i loc pub static x lp ps ret lb ss
+    simp only [Bool.and_eq_true] at q
+    obtain ⟨⟨⟨⟨q1, q2⟩, q3⟩, q4⟩, q5⟩ := q
+    obtain ⟨n, nx, pb, st, an, i, i', ty, s1, s2, s3⟩ := func_parts s
+    by_cases no : c.engineCalls (f.text x.name) = true
+    · exact ⟨.unsettled s!"the engine calls {f.text x.name}" loc.id, ss, by
+        simp only [Judge.declared, Judge.header, no, Bool.false_eq_true, ite_false, ite_true]; rfl, trivial⟩
+    refine ⟨_, ss, by
+      simp only [Judge.declared, Judge.header, no, Bool.false_eq_true, ite_false, Option.map_some]; rfl, ?_⟩
+    rw [calls, ← n] at no
+    have k := k (by simpa using no)
+    have res : Holds (· = (g.type, g.ret)) (Judge.result f c x loc.id ret) := by
       cases ret with
       | none =>
-        have w : g'.type = none := by simpa using ty.symm
-        simp only [Judge.result, T.said, known, Bool.false_eq_true, ite_false]
-        exact ⟨(k.none.resolve_left (by simp [w])).symm, rfl, by simp [w]⟩
-      | some t => cases w : g'.type with
+        have w : g.type = none := by simpa using ty.symm
+        simp only [Judge.result, O.said, open_, Bool.false_eq_true, ite_false]
+        show _ = _
+        rw [w, k.none.resolve_left (by simp [w])]
+      | some t => cases w : g.type with
         | none => rw [w] at ty; cases ty
         | some w' =>
           have kr := k.ret
           rw [w] at s2 kr
-          exact holds_map (typed_fit T s2.1 kr) fun v ⟨a, b⟩ => ⟨a, by show plain v.2; rw [a]; exact b, rfl⟩
-    refine holds_map (P := fun g => Alike' f d x g g') ?_ fun g a => ⟨g, rfl, a, nm, s3⟩
-    refine holds_map (holds_both (P := fun a => a = []) rfl (holds_both (params_fit T ps g'.params s1 k.params) res)) fun ⟨_, vs, v⟩ ⟨_, ⟨a, b⟩, a', b', c'⟩ => ?_
-    exact ⟨rfl, n, st, a.symm, b, a'.symm, c', b'⟩
+          exact holds_map (typed_only O (by simpa using q4) (by rw [r]; exact s2.1) kr) fun _ e => by subst e; rfl
+    refine holds_map (holds_map (holds_both (P := (· = [])) rfl (holds_both (params_only O r K ps g.params q3 s1 k.params) res)) (Q := (· = { g with body := [] })) fun ⟨_, vs, v⟩ ⟨a, b, e⟩ => ?_)
+      fun _ e => ⟨by subst e; rfl, q5, k, s3⟩
+    simp only at a b e
+    subst a b e
+    obtain ⟨⟨at_, name, pub', an'⟩, piece', static', params, type, ret', root, body⟩ := g
+    simp only at n pb st an i i' piece
+    subst pb st an i' piece
+    obtain rfl := placed_only i.symm (by simpa [Judge.numberedNode] using q1)
+    obtain rfl : name = f.name x.name := text_inj O.whole nx n (by rw [← O.text]; exact K _ q2)
+    rw [zero_place, n]
+    simp
+  · cases q
 
-/-- A body is refused by the function only where the verifier takes no reading of it. -/
-theorem filled_fit {x : Syntax.Ident} {g g' : Func} {ss : List Syntax.Stmt} (a : Alike' f d x g g') (o : c.overridden g = .none) (small : ∀ s ∈ ss, SmallStmt s)
-    (s : Sames (ss.map (stmtNode f.text)) (g'.body.map (Stmt.node d.P.text g'.root))) (k : Taken d g')
-    (A : Agree f { c with root := g.root, self := !g.static, ret := g.ret, func := some g.head.name, said := g.type.isSome
+/-- The body is the only one, and where the function refuses it no program has it without a breach. -/
+theorem filled_only {g : Func} {ss : List Syntax.Stmt} (o : c.overridden { g with body := [] } = .none) (q : ss.all Judge.coveredStmt) (k : Taken d g)
+    (s : Sames (ss.map (stmtNode f.text)) (g.body.map (Stmt.node d.P.text g.root)))
+    (S : Sight f { c with root := g.root, self := !g.static, ret := g.ret, func := some g.head.name, said := g.type.isSome
                           locals := g.params.map fun p => (p.name, p.ty, true) }
-      { d with root := g'.root, self := !g'.static, ret := g'.ret, func := some g'.head.name, said := g'.type.isSome
-               locals := g'.params.map fun p => (p.name, p.ty, true) }) :
-    Holds (fun _ => True) (Judge.filledBody f c g ss) := by
-  unfold Judge.filledBody
-  simp only [o, Bool.or_false]
-  refine holds_bind (body_fit ⟨A, a.ret.symm, a.known, by show plain g'.ret; rw [a.ret]; exact a.whole⟩ ss g'.body small s k.body) fun us e => ?_
+      { d with root := g.root, self := !g.static, ret := g.ret, func := some g.head.name, said := g.type.isSome
+               locals := g.params.map fun p => (p.name, p.ty, true) }) :
+    Holds (· = g) (Judge.filledBody f c { g with body := [] } ss) := by
+  simp only [Judge.filledBody, o, Bool.or_false]
+  refine holds_bind (body_only ss g.body ⟨S, rfl, rfl⟩ q s k.body) fun us e => ?_
+  subst e
   split
-  · trivial
-  · rename_i no
-    apply no
-    rw [← a.ret, Bool.or_eq_true, beq_iff_eq]
-    refine k.returns.imp_right fun h => ?_
-    rw [← e] at h
-    exact h
+  · exact rfl
+  · rename_i no; exact no k.returns
 
 end Meaning.Proof
