@@ -4,6 +4,8 @@
 
 第 2–4 节大部分仍描述 0.5 的实现，等 `rebuild-0.6` 取代 `dev` 时重写。重建后中间代码的契约见[规范第 8 章](spec/08-core-contract.md)。
 
+从完整工程到 Core-K 的[五项编译器目标](compiler-goals.md)及其 [Lean 声明](../lean/CompilerGoals.lean)给出了重建要验证的性质。
+
 ## 1. 已定的选择
 
 支持 Godot 4.5+。默认构建针对 4.8 API；核对引擎事实的基线另见上方提交。使用 C++17、固定提交的 godot-cpp 与 SCons。编辑器库含编译器，导出模板只含运行时。游戏直接载入预编译字节码，导出游戏不带脚本源码。
