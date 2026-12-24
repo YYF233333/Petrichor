@@ -69,7 +69,7 @@ structure Agree (f : Fill) (c d : Ctx) : Prop where
   listed : Listed
   said : f.said = none
   /-- A function that the bare name means for the function is meant by it in the reading too, with the same types. -/
-  call : ∀ n of g, c.bare (f.name n) = .member of (.func g) → c.P.text (f.name n) = f.text n → ∀ m, d.P.text m = f.text n →
+  call : ∀ n of g, c.bare (f.name n) = .member of (.func g) → c.P.text (f.name n) = f.text n → isName (f.text n) → ∀ m, d.P.text m = f.text n →
     d.locals.any (·.1 == m) ∨ ∃ of' g', d.bare m = .member of' (.func g') ∧ (d.P.class? of').bind (·.member? m) = some (.func g')
       ∧ g'.params.map (·.ty) = g.params.map (·.ty) ∧ g'.ret = g.ret ∧ (∀ p ∈ g.params, plain p.ty) ∧ plain g.ret
   print : ∀ m t s, d.P.text m = "print" → d.P.typeNamed (d.P.scopes d.cls) m = some t → t.means ≠ .struct_ s

@@ -100,7 +100,7 @@ theorem call_of {t : Expr} {x y : Node} {i : UInt32} {b : Bool} {s : String} {ps
 
 theorem call_links {l k i : Syntax.Loc} {n : NameId} {as : List Syntax.Arg} {t : Expr}
     (h : Same (exprNode f.text (.postfix l (.name k n) [.call i as])) (.chain 0 (t.links d.P.text d.root))) :
-    ∃ ps, CallOf d.P.text d.root (f.text n) ps t ∧ Sames (argNodes f.text as) ps := by
+    isName (f.text n) ∧ ∃ ps, CallOf d.P.text d.root (f.text n) ps t ∧ Sames (argNodes f.text as) ps := by
   have whole : number l = some l.id := by
     cases e : number l with
     | none =>
@@ -131,7 +131,7 @@ theorem call_links {l k i : Syntax.Loc} {n : NameId} {as : List Syntax.Arg} {t :
   rw [same_made sy] at sy
   cases y with | mk i' b s ps =>
   obtain ⟨_, rfl, _, sy⟩ := sy
-  exact ⟨ps, call_of e sx.says.2 rfl, sy⟩
+  exact ⟨sx.says.1, ps, call_of e sx.says.2 rfl, sy⟩
 
 /-! ## The arguments -/
 
@@ -275,7 +275,7 @@ theorem own_call {R : Expr → Prop} {id name : UInt32} {g : Func} {ps : List (U
 theorem good_call {l k i : Syntax.Loc} {n : NameId} {as : List Syntax.Arg} (A : Agree f c d) (g : ∀ es : List Syntax.Expr, as = es.map .value → ∀ e ∈ es, Good f c d e) :
     Good f c d (.postfix l (.name k n) [.call i as]) := by
   intro want want' t _ s h _
-  obtain ⟨ps, t', s⟩ := call_links s
+  obtain ⟨isN, ps, t', s⟩ := call_links s
   rw [Judge.term]
   simp only [Judge.chain, A.said, Judge.linkTerms, Term.valued, Judge.bareCall]
   -- §3.5.2.2: an object has no method of a container.
@@ -316,7 +316,7 @@ theorem good_call {l k i : Syntax.Loc} {n : NameId} {as : List Syntax.Arg} (A : 
       refine holds_bind (values_hold as) fun ps ⟨es, a, b'⟩ => ?_
       subst a b'
       rw [arg_nodes] at s
-      have mine := A.call n of g' b x
+      have mine := A.call n of g' b x isN
       have fits {loc args ty} {m : Member} {u : Callee} (h : (Expr.call loc u args ty).check d want = []) (e : ∃ l, u = .static l .bare m ∨ ∃ v, u = .method l (.here v) m)
           (e' : d.P.text m.name = f.text n) (s : Sames (es.map (exprNode f.text)) (Into.nodes d.P.text d.root args)) :
           Holds (Fits (.call loc u args ty)) (Judge.ownCall c i.id k.id g' (es.map fun e => (Judge.exprId e, Judge.term f c e))) := by
