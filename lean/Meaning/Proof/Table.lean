@@ -25,7 +25,7 @@ def unproved : List Lean.Name := [
   ``Judge.declared.itemId, ``Judge.isHead, ``Judge.filledBody, ``Judge.filledItem, ``Judge.annotations, ``Judge.based, ``Judge.baseIn,
   ``Judge.typeNames, ``Judge.lack, ``Judge.withItems, ``Judge.withAnswers, ``Judge.Names.of, ``Judge.Names.id, ``Judge.Names.table,
   ``Judge.rootItems, ``Judge.fillOf, ``Judge.shellsOf, ``Judge.fileShell, ``Judge.programOf, ``Judge.outline, ``Judge.fill, ``Input.source,
-  ``Shell.class_, ``J.toOption,
+  ``Shell.class_, ``J.toOption, ``J.or,
   -- Nothing.
   ``Judge.local?, ``Judge.localValue, ``Judge.nameTerm, ``Judge.absent, ``Judge.chain, ``Judge.along, ``Judge.terms, ``Judge.entryTerms,
   ``Judge.linkTerms, ``Judge.literalType, ``Judge.sources, ``Judge.array, ``Judge.EntryTerm.into, ``Judge.EntryTerm.srcs,

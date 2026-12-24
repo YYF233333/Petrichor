@@ -266,7 +266,7 @@ theorem fill_refused {n : Judge.Names} {i : Input} {loc : Syntax.Loc} {items : L
   clear eS
   unfold Judge.fill at m
   simp only [List.zipIdx_cons, List.zipIdx_nil, List.map_cons, List.map_nil, sh, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.length_singleton, ← eK,
-    s1, List.getElem?_cons_zero, Option.getD_some] at m
+    s1] at m
   have tail {js} (e : js = match (Judge.programOf n 1 [(0, K)] []).hier.map fun H => ({ P := Judge.programOf n 1 [(0, K)] [], H, file := 0, cls := K } : Ctx) with
         | some c => items.filterMap (Judge.declared (Judge.fillOf n i) c [])
         | none => [])
@@ -292,8 +292,8 @@ theorem fill_refused {n : Judge.Names} {i : Input} {loc : Syntax.Loc} {items : L
         exact ⟨j', jm', .inr ⟨H, a, b, h⟩⟩
   have based' (f : Fill) (P H i) : Judge.based f { P, H, file := i, cls := K } S = .is K := based f _ rfl
   cases h0 : (Judge.outline n [⟨[S], []⟩]).hier <;>
-    simp only [h0, Option.map_none, Option.map_some, based', J.toOption, Option.getD_some, Option.getD_none, Judge.lack, List.nil_append, s1, s4, s5,
-      List.getElem?_cons_zero, List.cons_append, List.mem_cons] at m
+    simp only [h0, Option.map_none, Option.map_some, based', J.or, Judge.lack, List.nil_append, s4, s5,
+      List.cons_append, List.mem_cons] at m
   case none =>
     rcases m with rfl | m
     · cases r

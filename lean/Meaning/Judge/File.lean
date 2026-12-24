@@ -106,7 +106,8 @@ end
 /-- §2.1.1.1 The class of a file. -/
 def fileShell (file : Nat) (f : Fill) (path : String) (items : List Syntax.Item) : Shell :=
   let name := items.findSome? fun | .className _ (some x) _ => some (f.text x.name) | _ => none
-  { file, id := ⟨.ofNat file, 0⟩, loc := 0, name := name.map f.id, key := s!"script.{name.getD path}", base := baseIn items, items }
+  { file, id := ⟨.ofNat file, 0⟩, loc := 0, name := name.map f.id, base := baseIn items, items
+    key := s!"script.{name.getD path}" }   -- §2.1.1.4: without `class_name` the path names it.
 
 /-- §2.1.1.4 -/
 def _root_.Meaning.Shell.class_ (s : Shell) (base : ClassRef) : Class where
@@ -152,7 +153,7 @@ def param (f : Fill) (c : Ctx) : Syntax.Param → J Param
 def result (f : Fill) (c : Ctx) (x : Syntax.Ident) (id : UInt32) : Option Syntax.TypeExpr → J (Option Written × Ty)
   | some t => (typed f c t).map fun (w, ty) => (some w, ty)
   | none => match f.said with
-    | some s => .is (none, (Said.at_ s.gives x.token (x.token + 1)).getD .void)   -- §3.2.2d
+    | some s => .is (none, (Said.at_ s.gives x.token (x.token + 1)).getD .void)   -- §3.2.2d. A reading leaves out `void` (tests/readings/README.md).
     | none => if f.open_ then .unsettled s!"the result of {f.text x.name}" id else .is (none, .void)
 
 /-- §4.1.1.1b A function without its body. -/
@@ -305,28 +306,25 @@ structure Filled where
 
 /-- §2.1.1.1 The whole way from the sources to the trees. -/
 def fill (n : Names) (inputs : List Input) : Filled :=
-  let shells := inputs.zipIdx.map fun (i, file) => shellsOf n file i
-  let fills := inputs.map (fillOf n)
-  let fillAt (file : Nat) : Fill := fills[file]?.getD { text := fun _ => "", id := n.id }   -- Every shell comes from an input.
-  let classes := shells.flatMap (·.classes)
-  let structs := shells.flatMap (·.structs)
+  let shells := inputs.zipIdx.map fun (i, file) => (fillOf n i, shellsOf n file i)
+  let classes := shells.flatMap fun (f, s) => s.classes.map (f, ·)
+  let structs := shells.flatMap fun (f, s) => s.structs.map (f, ·)
   let ctx (P : Program) (file : Nat) (cls : Class) : Option Ctx := P.hier.map fun H => { P, H, file, cls }
   -- Bases and annotations.
-  let P₀ := outline n shells
-  let bases := classes.map fun s =>
+  let P₀ := outline n (shells.map (·.2))
+  let bases : List (Fill × Shell × J Class × Class) := classes.map fun (f, s) =>
     let k := s.class_ (.engine (n.id "RefCounted"))
-    match ctx P₀ s.file k with
-    | some c => (s, based (fillAt s.file) c s, k)
-    | none => (s, .unsettled "the classes of the engine" s.loc, k)
-  let P₁ := programOf n inputs.length (bases.map fun (s, b, k) => (s.file, b.toOption.getD k)) (structs.map fun s => (s.file, s.struct_))   -- A base without an answer is a lack.
+    let b := match ctx P₀ s.file k with
+      | some c => based f c s
+      | none => .unsettled "the classes of the engine" s.loc
+    (f, s, b, b.or k)
+  let P₁ := programOf n inputs.length (bases.map fun (_, s, _, k) => (s.file, k)) (structs.map fun (_, s) => (s.file, s.struct_))
   -- What each class and struct declares.
-  let headers : List (Shell × Class × List (J Item')) := bases.map fun (s, b, k) =>
-    let k := b.toOption.getD k   -- As in `P₁`.
-    (s, k, match ctx P₁ s.file k with
-      | some c => s.items.filterMap (declared (fillAt s.file) c s.way)
+  let headers : List (Fill × Shell × Class × List (J Item')) := bases.map fun (f, s, _, k) =>
+    (f, s, k, match ctx P₁ s.file k with
+      | some c => s.items.filterMap (declared f c s.way)
       | none => [])
-  let fieldsOf (P : Program) (whole : Bool) (s : StructShell) : J Struct :=
-    let f := fillAt s.file
+  let fieldsOf (P : Program) (whole : Bool) (f : Fill) (s : StructShell) : J Struct :=
     match (P.class? s.outer).bind (ctx P s.file) with
     | none => .unsettled "the class of a struct" s.loc
     | some c =>
@@ -337,18 +335,18 @@ def fill (n : Names) (inputs : List Input) : Filled :=
         | .field loc .. | .method loc .. | .annotation (.mk loc ..) | .skipped loc => some (.unsettled "a member of a struct that is no field" loc.id)
       ((J.all fields).both (annotations f s.annotations)).map fun (fields, annotations) =>
         { s.struct_ with fields, head := { s.struct_.head with annotations } }
-  let P₂ := programOf n inputs.length (headers.map fun (s, k, items) => (s.file, withAnswers k items))
-    (structs.map fun s => (s.file, (fieldsOf P₁ false s).toOption.getD s.struct_))   -- One without an answer is a lack.
+  let P₂ := programOf n inputs.length (headers.map fun (_, s, k, items) => (s.file, withAnswers k items))
+    (structs.map fun (f, s) => (s.file, (fieldsOf P₁ false f s).or s.struct_))
   -- Bodies and first values.
-  let whole : List (Shell × Class × List (J Item')) := headers.map fun (s, k, items) =>
-    (s, k, match ctx P₂ s.file (withAnswers k items) with
-      | some c => items.map (·.bind (filledItem (fillAt s.file) c))
+  let whole : List (Fill × Shell × Class × List (J Item')) := headers.map fun (f, s, k, items) =>
+    (f, s, k, match ctx P₂ s.file (withAnswers k items) with
+      | some c => items.map (·.bind (filledItem f c))
       | none => items)
-  let wholeStructs := structs.map fun s => (s, fieldsOf P₂ true s)
-  { program := programOf n inputs.length (whole.map fun (s, k, items) => (s.file, withAnswers k items))
-      (wholeStructs.map fun (s, j) => (s.file, j.toOption.getD s.struct_))   -- The same.
-    lacks := bases.flatMap (fun (s, b, _) => lack s.file b) ++ whole.flatMap (fun (s, _, items) => items.flatMap (lack s.file))
-      ++ wholeStructs.flatMap fun (s, j) => lack s.file j }
+  let wholeStructs := structs.map fun (f, s) => (f, s, fieldsOf P₂ true f s)
+  { program := programOf n inputs.length (whole.map fun (_, s, k, items) => (s.file, withAnswers k items))
+      (wholeStructs.map fun (_, s, j) => (s.file, j.or s.struct_))
+    lacks := bases.flatMap (fun (_, s, b, _) => lack s.file b) ++ whole.flatMap (fun (_, s, _, items) => items.flatMap (lack s.file))
+      ++ wholeStructs.flatMap fun (_, s, j) => lack s.file j }
 
 end Judge
 end Meaning

@@ -367,12 +367,12 @@ def Places.nameIn (p : Places) (node : UInt32) (x : String) : Option UInt32 := d
   return .ofNat (← (if behind.isEmpty then words else behind).find? fun i => word i == x)
 
 /-- §1.4.2 -/
-def Places.line (p : Places) (word : UInt32) : Nat := p.lineOf ((p.words[word.toNat]?.map (·.place)).getD 0)   -- Only for a message, or a word that is there.
+def Places.line (p : Places) (word : UInt32) : Option Nat := (p.words[word.toNat]?).map (p.lineOf ·.place)
 
 /-- §2.3.2 Whether the variable that the node `declared` declares is `x at line#n`. -/
 def isAt (P : Program) (p : Places) (keyed : List ((UInt32 × UInt32) × Shows)) (declared : Option UInt32) (x : String) (line : Nat) (n : Option Nat) : Bool :=
   let same := (keyed.filterMap fun (k, s) => match s with
-    | .declares y _ => if P.text y == x && p.line k.1 == line then some k.1.toNat else none
+    | .declares y _ => if P.text y == x && p.line k.1 == some line then some k.1.toNat else none
     | _ => none).eraseDups.mergeSort
   (declared.bind (p.nameIn · x)).any fun w => match n with
     | none => same == [w.toNat]

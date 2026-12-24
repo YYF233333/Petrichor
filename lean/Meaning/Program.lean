@@ -53,7 +53,7 @@ def Program.struct? (p : Program) (d : DeclId) : Option Struct := p.structs.find
 /-- §2.3.4 -/
 def Class.func? (c : Class) (name : NameId) : Option Func := c.funcs.find? (·.head.name == name)
 
-/-- §2.2.1 A member by the name of its class in Core-E and its own. The verifier has seen that the class is there. -/
+/-- §2.2.1 A member by the name of its class in Core-E and its own. The verifier has seen that the class is there, and none has the key `?`. -/
 def Program.key (p : Program) (m : Member) : String × String := (((p.class? m.of).map (·.key)).getD "?", p.text m.name)
 
 /-- §6.4.2c -/

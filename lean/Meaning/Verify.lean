@@ -1146,7 +1146,7 @@ def Ctx.function (c : Ctx) (f : Func) : List Breach :=
         (above.bind (·.params[i]?)).map (·.ty) == some p.ty))
     ++ c.need §"2.3.2" f.head.loc (f.params.map (·.name)).Nodup
     ++ c.typed f.type f.ret
-    -- §3.2.2d: `void` is what the text says of a method that overrides none.
+    -- §3.2.2d sets the default: `void` is what the text says of a method that overrides none.
     ++ c.need §"3.2.2d" f.head.loc (f.type.isSome || f.ret == ((above.map (·.ret)).getD .void))
     ++ c.need §"2.2.2b" f.head.loc (match name with
         | "_init" => !f.static && f.ret == .void
@@ -1197,8 +1197,7 @@ def Ctx.inTime (c : Ctx) : List Breach :=
       let (reads, (full, open_)) := early own state (match v.init with
         | some (_, .mk e _ _) => if v.start == .first then e.uses else []
         | none => [])
-      let root := (v.init.map (·.1)).getD 0   -- Only a first value has reads.
-      (found ++ reads.flatMap ({ c with root }.need §"5.1.1" · false),
+      (found ++ (v.init.map fun (root, _) => reads.flatMap ({ c with root }.need §"5.1.1" · false)).toList.flatten,
         (if filled v then ⟨of, v.head.name⟩ :: full else full, open_))
   let members (d : Class) (vars : List Var) := vars.map fun v => (⟨d.id, v.head.name⟩ : Member)
   let supers := c.P.supers c.cls

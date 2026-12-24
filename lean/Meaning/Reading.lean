@@ -88,6 +88,8 @@ structure Claim where
 
 /-- The claims about a line of the source. -/
 structure Line where
+  /-- The line of the reading. -/
+  at_ : Nat := 0
   number : Nat
   text : String
   claims : List Claim := []
@@ -194,7 +196,8 @@ def tokens : Nat → List Char → Except String (List Token)
       return .name (String.ofList word) :: (← tokens n ((c :: cs).drop word.length))
     else if c.isDigit then do
       let word := (c :: cs).takeWhile Char.isDigit
-      return .number ((String.ofList word).toNat?.getD 0) :: (← tokens n ((c :: cs).drop word.length))   -- Digits are a number.
+      let some k := (String.ofList word).toNat? | throw s!"`{String.ofList word}` is no number"
+      return .number k :: (← tokens n ((c :: cs).drop word.length))
     else if c == '"' then do
       let word := cs.takeWhile (· != '"')
       if word.length == cs.length then throw "a text without its end"
@@ -411,7 +414,7 @@ def read (text : String) : Except (Nat × String) Text := do
       | some n, rest =>
         unless rest.startsWith ": " || rest == ":" do throw (i, "`: ` is missing behind the number of the line")
         if found.head?.any fun last => n ≤ last.number then throw (i, "this line stands before the one above it")
-        found := { number := n, text := (rest.drop 1).trimAscii.toString } :: found
+        found := { at_ := i, number := n, text := (rest.drop 1).trimAscii.toString } :: found
       | none, _ => throw (i, "neither a line of the source nor a claim")
   return (found.map fun l => { l with claims := l.claims.reverse }).reverse
 
@@ -464,10 +467,9 @@ def Lines.find (l : Lines) (n : Nat) (p : Piece) : Except String (Nat × Nat) :=
 def attach (l : Lines) (r : Text) : Except (Nat × String) (List Attached) := do
   let mut found := []
   for line in r do
-    let above := (line.claims.head?.map (·.line)).getD line.number   -- Only for the message.
     match l.text line.number with
-    | some text => unless text.trimAscii.toString == line.text do throw (above, s!"line {line.number} of the source is another one")
-    | none => throw (above, s!"the source has no line {line.number}")
+    | some text => unless text.trimAscii.toString == line.text do throw (line.at_, s!"line {line.number} of the source is another one")
+    | none => throw (line.at_, s!"the source has no line {line.number}")
     for c in line.claims do
       let place := do
         let (first, stop) ← l.find line.number c.piece

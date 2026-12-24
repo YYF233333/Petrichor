@@ -40,6 +40,11 @@ def all : List (J α) → J (List α)
   | [] => .is []
   | x :: xs => (x.both (all xs)).map fun (a, as) => a :: as
 
+/-- §1.4.2 What the rest of the program sees where there is no answer. The missing answer is a lack of its own (`Judge.lack`). -/
+def or (a : α) : J α → α
+  | .is b => b
+  | _ => a
+
 /-- §1.4.2 -/
 def toOption : J α → Option α
   | .is a => some a
