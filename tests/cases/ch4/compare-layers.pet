@@ -1,0 +1,214 @@
+#> each case is a program
+# §4.4.2 and §3.5.1 for `T?`, `Result`, enums with fields and plain dictionaries: what is equal, what comes first, and
+# which keys are one. compare-layers.gd has the same programs in GDScript where that means the same.
+
+
+#> 4.4.2f 3.5.1e2: a `None` that is written is compared with the outermost layer alone
+#> call show()
+#>   true false false
+#>   true
+@reflect func show() -> void:
+	var none: int?? = None
+	var inner: int?? = Some(None)
+	var one: int?? = 1
+	print(none == None, " ", inner == None, " ", one == None)
+	print(inner != None)
+
+
+#> 4.4.2f 3.5.1e2: of two values the one with fewer layers is wrapped, then layer by layer
+#> call show()
+#>   true true false
+#>   true false
+#>   true false
+@reflect func show() -> void:
+	var one: int? = 1
+	var deep: int?? = 1
+	print(one == deep, " ", one == 1, " ", one == 2)
+	var none: int? = None
+	var inner: int?? = Some(None)
+	var outer: int?? = None
+	print(none == inner, " ", none == outer)
+	var number: float? = 1.0
+	print(number == deep, " ", number == none)
+
+
+#> 4.4.2f 3.5.1e3 3.6.1b: `None` comes before all that is there
+#> call show()
+#>   true false false
+#>   true false
+#>   true true false
+@reflect func show() -> void:
+	var none: int? = None
+	var one: int? = 1
+	var two: int? = 2
+	print(none < one, " ", one < none, " ", none < none)
+	print(one < two, " ", two < one)
+	var outer: int?? = None
+	var inner: int?? = Some(None)
+	var deep: int?? = Some(Some(-1))
+	print(outer < inner, " ", inner < deep, " ", deep < outer)
+
+
+#> 4.4.2f 3.5.1e3: for that they need the same layers
+func before(one: int?, deep: int??) -> bool:
+	return one < deep  #! no_operator at `one < deep`
+
+
+#> 4.4.2f 3.5.1e3: a value without a layer has too few
+func before(one: int?, n: int) -> bool:
+	return one < n  #! no_operator at `one < n`
+
+
+#> 3.5.1e2: a value that is always there is not compared with `None`
+func missing(n: int) -> bool:
+	return n == None  #! no_operator at `n == None`
+
+
+#> 4.4.2f: as keys they are told apart layer by layer
+#> call show()
+#>   none inner one
+#>   inner
+#>   { None: "none", Some(None): "changed", Some(Some(1.0)): "one" }
+@reflect func show() -> void:
+	var names: Dictionary[float??, String] = {None: "none", Some(None): "inner", 1: "one"}
+	print(names[None], " ", names[Some(None)], " ", names[1.0])
+	var empty: float? = None
+	print(names[empty])
+	names[empty] = "changed"
+	print(names)
+
+
+#> 4.4.2f 4.4.2c 4.4.2d: in a layer NAN is one key, and so are both zeros, though NAN equals nothing
+#> call show()
+#>   { Some(nan): 2, Some(0.0): 4 }
+#>   false true
+@reflect func show() -> void:
+	var numbers: Dictionary[float?, int] = {NAN: 1, 0.0: 3}
+	numbers[NAN] = 2
+	numbers[-0.0] = 4
+	print(numbers)
+	var nan: float? = NAN
+	var zero: float? = 0.0
+	print(nan == nan, " ", zero == -0.0)
+
+
+#> 4.4.2h: cases with fields are equal if they are the same case and equal field by field
+#> call show()
+#>   true false
+#>   false true
+#>   false
+enum Shape { DOT, BOX(w: int, h: int), RING(r: float) }
+
+@reflect func show() -> void:
+	print(Shape.BOX(w = 1, h = 2) == Shape.BOX(h = 2, w = 1), " ", Shape.BOX(w = 1, h = 2) == Shape.BOX(w = 1, h = 3))
+	print(Shape.DOT == Shape.BOX(w = 0, h = 0), " ", Shape.DOT == Shape.DOT)
+	print(Shape.RING(r = NAN) == Shape.RING(r = NAN))
+
+
+#> 4.4.2h 3.5.1e3 3.6.1b: the case that is declared first comes first, then the first field that differs decides
+#> call show()
+#>   true true false
+#>   true false
+#>   false false
+enum Shape { DOT, BOX(w: int, h: float), RING(r: float) }
+
+@reflect func show() -> void:
+	print(Shape.DOT < Shape.BOX(w = -1, h = 0), " ", Shape.BOX(w = 9, h = 9) < Shape.RING(r = 0), " ", Shape.RING(r = 0) < Shape.DOT)
+	print(Shape.BOX(w = 1, h = 9) < Shape.BOX(w = 2, h = 0), " ", Shape.BOX(w = 1, h = 9) < Shape.BOX(w = 1, h = 9))
+	print(Shape.BOX(w = 1, h = NAN) < Shape.BOX(w = 1, h = 2), " ", Shape.BOX(w = 1, h = 2) < Shape.BOX(w = 1, h = NAN))
+
+
+#> 4.4.2h 3.5.1e3 3.6.1b: an enum has an order only if each field of each case has one
+enum Load { NOTHING, TABLE(of: Dictionary[int, int]) }
+
+func before(a: Load, b: Load) -> bool:
+	return a < b  #! no_operator at `a < b`
+
+
+#> 4.4.2h 3.5.1e2 3.5.1e3 3.6.1b: an `Ok` comes before each `Err`
+#> call show()
+#>   true false
+#>   true true false
+#>   true true
+@reflect func show() -> void:
+	var good := result(Ok(9))
+	var better := result(Ok(10))
+	var bad := result(Err(0))
+	print(good == result(Ok(9)), " ", good == result(Err(9)))
+	print(good < better, " ", better < bad, " ", bad < good)
+	print(bad < result(Err(1)), " ", bad == result(Err(0)))
+
+func result(r: Result[int, int]) -> Result[int, int]:
+	return r
+
+
+#> 4.4.2h 3.5.1e3 3.6.1b: a result has an order only if both sides have one
+func before(a: Result[int, Dictionary[int, int]], b: Result[int, Dictionary[int, int]]) -> bool:
+	return a < b  #! no_operator at `a < b`
+
+
+#> 4.4.2h 4.4.2d: cases and results are keys by what they hold
+#> call show()
+#>   dot nothing
+#>   { Shape.DOT: "dot", Shape.RING(r = nan): "again" }
+#>   { Ok(1): "good", Err(1): "changed" }
+enum Shape { DOT, RING(r: float) }
+
+@reflect func show() -> void:
+	var shapes: Dictionary[Shape, String] = {Shape.DOT: "dot", Shape.RING(r = NAN): "nothing"}
+	print(shapes[Shape.DOT], " ", shapes[Shape.RING(r = NAN)])
+	shapes[Shape.RING(r = NAN)] = "again"
+	print(shapes)
+	var results: Dictionary[Result[int, int], String] = {Ok(1): "good", Err(1): "bad"}
+	results[Err(1)] = "changed"
+	print(results)
+
+
+#> 4.4.2h: plain dictionaries are equal if they have the same keys with equal values, in any order and from either side
+#> call show()
+#>   true true
+#>   false false
+#>   false false
+#>   false false
+@reflect func show() -> void:
+	var a: Dictionary = {1: "x", 2: "y"}
+	var turned: Dictionary = {2: "y", 1: "x"}
+	print(a == turned, " ", turned == a)
+	var other_value: Dictionary = {1: "x", 2: "z"}
+	print(a == other_value, " ", other_value == a)
+	var less: Dictionary = {1: "x"}
+	print(a == less, " ", less == a)
+	var other_key: Dictionary = {1: "x", 3: "y"}
+	print(a == other_key, " ", other_key == a)
+
+
+#> 4.4.2h 4.4.2b: keys and values of two kinds are two
+#> call show()
+#>   false false
+#>   false false
+@reflect func show() -> void:
+	var a: Dictionary = {1: 2}
+	var float_key: Dictionary = {1.0: 2}
+	print(a == float_key, " ", float_key == a)
+	var float_value: Dictionary = {1: 2.0}
+	print(a == float_value, " ", float_value == a)
+
+
+#> 4.4.4.1b: a plain dictionary keeps two dictionaries apart as keys if their entries stand in another order
+#> call show()
+#>   { { "a": 1, "b": 2 }: 1, { "b": 2, "a": 1 }: 2 }
+@reflect func show() -> void:
+	var both: Dictionary = {{"a": 1, "b": 2}: 1, {"b": 2, "a": 1}: 2}
+	print(both)
+
+
+#> 4.4.2h: such keys are one to `==`, so the entries of both sides are matched one by one, each of them once
+#> call show()
+#>   false false
+#>   true true
+@reflect func show() -> void:
+	var one_two: Dictionary = {{"a": 1, "b": 2}: 1, {"b": 2, "a": 1}: 2}
+	var one_one: Dictionary = {{"a": 1, "b": 2}: 1, {"b": 2, "a": 1}: 1}
+	print(one_two == one_one, " ", one_one == one_two)
+	var two_one: Dictionary = {{"a": 1, "b": 2}: 2, {"b": 2, "a": 1}: 1}
+	print(one_two == two_one, " ", two_one == one_two)
