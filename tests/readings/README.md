@@ -6,12 +6,16 @@ rules of `lean/Meaning` say whether the reading is right, and then run the progr
 it. A person can write one by hand, and a compiler can write one from its decisions.
 
 A reading says what was chosen and nothing else. It never names the candidates: the
-rules list them from the source. What the rules work out by themselves may be left out.
-Where a reading says it all the same, both have to agree. What is neither worked out nor
-said is `unsettled`, and the program is then neither accepted nor refused.
+rules list them from the source. [What has to be said](#what-has-to-be-said) is little. The
+rest may be left out, and where a reading says it all the same, both have to agree. What is
+neither worked out nor said is `unsettled`, and the program is then neither accepted nor refused.
 
 There is no reading of a program that the language refuses. Any text that claims to be
-one is refused, at the claim or at the place that it leaves open.
+one is refused, at the claim or at the place that it leaves open. Such a refusal speaks of
+the reading and never of the program, as another reading may be right.
+
+Each thing that can be said has one way to say it. Where a rule here leaves two, that is a
+mistake in this file.
 
 The reading of `tests/cases/ch3/calls.pet` is `tests/readings/ch3/calls.reading`, in
 UTF-8. A program of several files has one for each.
@@ -55,9 +59,11 @@ of a row of operators that are worked out from the left:
 | `(a + b)` | `(a + b)`, `a + b` | the same |
 | `func(x): return x` | `func` | the lambda. It is named by this word alone, also with `async` before it |
 
-- A piece begins and ends where words of the language do: in `x2 + x` the piece `x` stands once.
-- If it stands several times in the line, a number says which one: `` `x`#1 ``, `` `x`#2 ``. Without it
-  that is an error.
+- A piece begins and ends where words of the language do (01 §1.3): in `x2 + x` the piece `x` stands once.
+  `$` and `%` are words, so `Label` stands twice in `var label: Label = $Label`.
+- If its text stands several times in the line, a number says which one: `` `x`#1 ``, `` `x`#2 ``. Without it
+  that is an error. Every place counts where the text stands, also one that is no part: in
+  `x + x + x` the first sum is `` `x + x`#1 ``.
 - A part that ends in another line has its beginning, `..`, and the line and piece of its
   end: `` `add(` .. 9 `)` ``. Both follow the rules above. It goes from the start of the first to the end of
   the second.
@@ -78,25 +84,39 @@ of a row of operators that are worked out from the left:
 | `` `while` holds x set `` | and has a value |
 | `` `while` holds x bound `` | and is an async method of an object that is known (03 §3.7.1 item 3) |
 | `` `while` holds x open `` | and is a signal that may go to the host (the same) |
-| `` `I` takes J.m `` | of what the parents of the interface `I` ask for by the name `m`, it takes that of `J` (02 §2.1.3 item 2) |
+| `` `I` takes J.m `` | of what the parents of the interface `I` ask for by the name `m`, it takes that of `J` (02 §2.1.3 item 2). A generic `J` has its arguments here: `Source[Node2D].next` |
 
 - A part has one claim of a kind. Two that say the same are no error, two that differ are.
+- A path of names that is a type or a case is one part, the longest: of `Gear.Kind.LOW` only the whole
+  is said to be something, and not `Gear` or `Gear.Kind`. The same holds in a type that is written.
 - `x` behind `holds` can be a field of a struct in a variable, as `x.hit.target`. Which `x` it is the
-  place of the loop says. What reads there as it is declared need not be named.
+  place of the loop says.
+- At the head of a loop everything holds that held before the loop, but for what a claim says otherwise.
+  If `x` is named, only that holds of it which is said there.
+- `=> T` stands only where the program or a declaration names a type `T` for the place: a type that is written,
+  the parameter of a function, the item of an array that is built, a field, the row of an operator. An argument of
+  `min`, `lerp` or `print`, an array whose items a method takes one by one, the value before `.m`, and an
+  argument of an annotation have `: S` alone.
+- An array, a dictionary, `Ok` or `Err` that is built for its place has the type before `=>` that it is built as, and that
+  is the one inside the layers of `T?`: `` `[n]` : Array[int] => Array[int]?? ``. `None` is built as the whole: `` `None` : float? ``.
+- What is written by `=` is named and has no type: `` `hits` is hits at 9 ``. Of `x += e` the left side is read as well, and
+  has its type.
 - Which rule converts `S` to `T` is not said, as the two types decide it.
 
 ## Declarations
 
 `D` is the way to a declaration as one would write it at the top of the same file, by the
-class that declares it, and not by one that inherits it.
+class that declares it, and not by one that inherits it. An alias (02 §2.3 item 7) stands for what it
+names, so no `D` and no type names one. A constant that is a value stands for itself.
 
 | `D` | Is |
 |---|---|
-| `x at 7` | the variable, constant, parameter, loop variable, name of a pattern, or name of a lambda that line 7 declares. If it declares several of this name: `x at 7#1`, `x at 7#2` |
-| `hp`, `Inner.hp`, `State.IDLE` | what this file declares: in its own class, in a class within it, a case of an enum |
+| `x at 7` | the variable, constant, parameter, loop variable, name of a pattern, or name of a lambda that line 7 declares. If it declares several of this name: `x at 7#1`, `x at 7#2`. What the alternatives of one pattern bind by one name is one variable, and counts where it stands first |
+| `hp`, `Inner.hp`, `State.IDLE` | what this file declares: in its own class, in a class within it, a case of an enum. The name of its own class never stands before it |
 | `Player.hp`, `Player.Inner.hp` | what the class `Player` of another file declares |
-| `preload("res://a.pet").hp` | the same where that file has no `class_name` |
+| `preload("res://a.pet").hp` | the same where that file has no `class_name`. The path is the whole one from `res://` |
 | `Node`, `Config`, `print`, `KEY_A`, `Default` | what every file sees: a class, an autoload, a function, a constant of the engine or the language |
+| `Foo.new` | the function that makes a `Foo`. It is named by the class of the object, whichever class declares `_init` |
 | `Node.get_name`, `Vector2.x`, `Color.RED`, `Array.append`, `Task.any` | what a type of the engine or of the language has |
 | `?.unwrap`, `func.bind`, `signal.emit`, `await.x` | what `T?`, a function, a signal with its parameters, and what several values of a signal give when they are waited for have |
 | `key k` | no declaration: `d.k` is the entry `"k"` of a dictionary |
@@ -109,11 +129,16 @@ class that declares it, and not by one that inherits it.
 - Those of the class before a member are left out, as in `Stack.items`: the type of the value
   that it is asked of has them.
 - Of several constructors or functions of the engine by one name, the types of the parameters
-  tell which: `Vector2(float, float)`.
+  tell which: `Vector2(float, float)`. `Color(Variant)` is the one that the value in a `Variant` picks as the
+  program runs (03 §3.1.2). None has a parameter of that type otherwise.
+- `Input` can be the object of a class or the class. Before a member that is asked of the object it is `Input`, before a
+  constant, an enum or a static function it is a type.
 
 ## Types
 
 A type is written as in the language, and its names are read as those of a declaration.
+The class of a file without `class_name` is `preload("res://a.pet")`, also if an autoload has a name for it.
+What stands in a generic class has the arguments of that class before it, also within the class: `Pool[T].Slot`.
 A type parameter is found from the place of the claim outwards. If another one hides it, the
 declaration stands before it: `Box.T`.
 
@@ -127,10 +152,33 @@ The language has no way to write some types. They are written so:
 | `preload("res://a.pet")` | the class of a file without `class_name`. `preload("res://a.pet").Inner` is a class in it |
 | `Stack` | behind `is type`, in an alias alone: the generic declaration itself, without arguments (02 §2.7.2 item 6) |
 
-## What to say of which form
+## What has to be said
 
-Each row has the parts of a form that can leave something open. Everything else about the form
-follows from these.
+Everything may be left out that one walk through the program finds: in the order in which it runs (04 §4.1.1), with the
+source, the declarations of all files and the claims that are made. The walk looks names up, takes a type from a
+declaration, and works out that of an expression from its parts and its place. It never tries one meaning to go
+back and take another. So only this has to be said:
+
+| Where | Say |
+|---|---|
+| type arguments are left out, also in `Array.map` and the like | `` `nearest` is nearest[Node2D] `` |
+| several constructors or functions of the engine take as many arguments, and more than one takes these | `` `Color` is Color(String) `` |
+| a variable, constant or field of a class or struct has no type | `` `state` : enum(IDLE) `` |
+| a function has no `->`, overrides none, and gives something | `` `f` -> int `` |
+| a lambda leaves out a type that it gives or takes | `` `func` : func(Node) -> Node2D? ``, the whole type once |
+| `$A/B`, `%A` | `` `$A/B` : Sprite2D ``: the scene has it, and the source does not |
+| something that held before a loop does not hold at each beginning of it | `` `while` holds x: Node? `` |
+| two parents of an interface ask for one name differently | `` `I` takes J.m `` |
+
+So these need no claim: what a name stands for, and that something is a type; the type of a literal, an operator, a call,
+an index, a pattern's variable, a loop's variable, and of a variable of a function; what an array or a dictionary is
+built as; every conversion; a type that is narrowed, and where ways meet; and what the parameters and the result of a lambda are,
+if its type is said.
+
+A compiler says everything, so that each of its decisions is compared. A person writes what has to be said, and
+whatever the case is about.
+
+## How to say it
 
 | Form | Say |
 |---|---|
@@ -141,21 +189,22 @@ follows from these.
 | `[a, b]` whose items are used one by one (03 §3.2.4) | the items. The literal has no type |
 | `x op= e` | `x` as it is read, and `e : S => T` with the `T` that the operator takes |
 | `e as T` | its type, `T` or `T?` |
-| `e is T`, `extends T`, `implements I`, `@parent(T)`, `[X: I]`, every type that is written | `` `T` is type T `` for each name in it that is not of the language |
+| `e is T`, `extends T`, `implements I`, `@parent(T)`, `[X: I]`, every type that is written | `` `T` is type T `` for each name in it that a file declares, and each class or enum of the engine. `int`, `Array`, `Vector2` and the like need nothing. For the name of a constraint `` `Default` is Default `` |
 | `f(...)` with type arguments that are left out | `is D[...]` with them |
-| `S(x = e)`, `C.new(...)`, `T.try_from(e)`, `C.K` | `` `S` is type S ``, and what each argument is converted to |
-| `int(e)`, `Vector2(a, b)` | `` `int` is type int ``: the types say what is done. `` `Vector2` is Vector2(float, float) `` where there are several with as many parameters |
+| `S(x = e)`, `C.new(...)`, `T.try_from(e)` | `` `S` is type S ``, and what each argument is converted to |
+| `int(e)`, `Vector2(a, b)` | `` `int` is int(float) ``, `` `Vector2` is Vector2(float, float) `` |
 | `E.A`, `E.B(x = e)`, `Some(e)` | `` `E.A` is E.A `` |
 | a type as a value: `Item`, `E` | `is D`, with the type of the value |
-| `const A = T` | `` `T` is type T `` if `A` is an alias. Otherwise the type of the value |
+| `const A = T` | `` `T` is type T `` if `A` is an alias, and nothing of `A`. Otherwise the type of the value |
 | `var x = e`, `const x = e`, a field, a parameter or a lambda's parameter without a type | `` `x` : T `` |
 | `func f(...)` without `->`, a lambda without `->` | `` `f` -> T `` where it is not `void` |
 | a lambda | its type and the types of its parameters. What it captures follows from the names in it |
 | `f.bind(a, b)` | the type of the whole, and of `a` and `b` without `=>`: they are converted when it is called. If `a` is built for a type, that is its type |
 | `s.connect(f)`, `Task.all([a, b])`, `f.callv([a, b])` | as any call; the items of the literal one by one |
-| `for x in e`, `for x: T in e` | the type of `e`. `` `x` : S => T `` with the type `S` of an item, or `` `x` : T `` where each item is looked at as a `T` |
+| `for x in e` | the type of `e`, and `` `x` : S `` with that of an item |
+| `for x: T in e` | the type of `e`, and `` `x` : S => T ``, or `` `x` : T `` where each item is looked at as a `T` |
 | `for x in [a, b]`, `for x: T in [a, b]` | `` `a` : S => T ``, or `` `a` : S `` where it is looked at |
-| `while`, `for` | what holds at the head, if it reads otherwise than it is declared |
+| `while`, `for` | what holds at the head, if it is not what held before the loop |
 | a variable behind `!= None` or `is T` | its type where it is read. Nothing is said of the test, nor where ways meet |
 | `match e` | the type of `e` |
 | `var x` in a pattern | `` `x` : T `` |
@@ -193,11 +242,29 @@ async func hunt(all: Array[Node]) -> void:
 	$Barrel.look_at(Aim(1, shot.power))
 ```
 
+This is the whole reading that a person has to write:
+
+```
+6: var state := IDLE
+  `state` : enum(IDLE)
+16: var near := nearest(all.map(func(n): return n as Node2D).filter(func(n): return n != None).map(func(n): return n.unwrap()), func(n): return n.visible)
+  `nearest` is nearest[Node2D]
+  `all.map` is Array.map[Node2D?]
+  `all.map(func(n): return n as Node2D).filter(func(n): return n != None).map` is Array.map[Node2D]
+  `func`#1 : func(Node) -> Node2D?
+  `func`#2 : func(Node2D?) -> bool
+  `func`#3 : func(Node2D?) -> Node2D
+  `func`#4 : func(Node2D) -> bool
+24: $Barrel.look_at(Aim(1, shot.power))
+  `$Barrel` : Sprite2D
+```
+
+And these are some of the claims that a compiler adds:
+
 ```
 5: const Aim = Vector2
   `Vector2` is type Vector2
 6: var state := IDLE
-  `state` : enum(IDLE)
   `IDLE` is IDLE : enum(IDLE)
 9: var best: T? = None
   `T` is type T
@@ -218,15 +285,11 @@ async func hunt(all: Array[Node]) -> void:
   `one` is one at 10 : T => T?
 16: var near := nearest(all.map(func(n): return n as Node2D).filter(func(n): return n != None).map(func(n): return n.unwrap()), func(n): return n.visible)
   `near` : Node2D?
-  `nearest` is nearest[Node2D]
-  `all.map` is Array.map[Node2D?]
   `func`#1 -> Node2D?
-  `func`#1 : func(Node) -> Node2D?
   `n`#1 : Node
   `n`#2 is n at 16#1 : Node
   `n as Node2D` : Node2D?
   `n`#3 : Node2D?
-  `func`#4 : func(Node2D) -> bool
 18: Some(var it):
   `Some` is Some
   `it` : Node2D
@@ -238,12 +301,10 @@ async func hunt(all: Array[Node]) -> void:
 23: print(shot.power)
   `shot.power` is await.power : int
 24: $Barrel.look_at(Aim(1, shot.power))
-  `$Barrel` : Sprite2D
   `$Barrel.look_at` is Node2D.look_at
   `Aim` is Vector2(float, float)
   `1` : int => float
   `shot.power` is await.power : int => float
 ```
 
-This one leaves out some claims, to be short. Line 16 declares `n` four times: `n at 16#2` is the
-one of the second lambda, which stands at `` `n`#3 ``.
+Line 16 declares `n` four times: `n at 16#2` is the one of the second lambda, which stands at `` `n`#3 ``.

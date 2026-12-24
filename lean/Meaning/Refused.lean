@@ -393,6 +393,8 @@ def structure_ (s : String) (fields : List (String × B Syntax.TypeExpr × Optio
 /-- `S(x = e, ...)` -/
 def made_ (s : String) (fields : List (String × B Syntax.Expr) := []) : B Syntax.Expr := do
   return .postfix (← node) (← nm s) [.call (← node) (← fields.mapM fun (x, e) => return .named (← node) ⟨id x, 0⟩ (← e))]
+-- §2.3.3a A struct with the name of a preset function does not take the call from it.
+#guard ["pow", "print", "S"].map (fun s => breaks { value := static, make := fun _ => some ⟨0, 1⟩ } [[structure_ s [], main [act (made_ s)]]]) == [["2.3.3a"], ["2.3.3a"], []]
 def ofArray (es : List (B Syntax.Expr)) (method : String) (args : List (B Syntax.Expr) := []) : B Syntax.Expr := do
   return .postfix (← node) (.array (← node) (← es.mapM fun e => e)) [.member (← node) (ident method), .call (← node) (← args.mapM fun e => return .value (← e))]
 /-- What a constant `x` with this value breaks beside `S(a, b = 1)`, `T(b = f())`, `U(s = S(a = 1))` and `D(t = T())`, where `f` is a function. -/
@@ -739,15 +741,34 @@ def g_ (static := true) : B Syntax.Item := func "g" [] (ty "void") [print (num 1
 #guard breaks { tells with type := family.type } [[class_ (some "Base") [g_ false], class_ (some "Sub") [untyped "g" [Trial.give (call "a")] false] (some (ty "Base")),
   func "a" [] (ty "void") []]] == []
 
+-- §4.1.1.1 Each operand is evaluated once, and they are in the order of the text.
+def loud (s : String) (n : Int64) : B Syntax.Item := func s [] (ty "int") [print (num n), Trial.give (num n)]
+#guard says { value := static, call := fun s l => (.static l .bare ⟨top, id s⟩, .builtin .int) }
+  [loud "a" 1, loud "b" 2, main [print (two .subtract (call "a") (call "b"))]] == ["1", "2", "-1"]
+-- §2.2.3a §2.2.3a2 A variable without a first value has that of its type.
+#guard says { value := static } [var "x" (some (ty "int")) none, main [print (nm "x")]] == ["0"]
+
 -- §2.2.2a2 §2.2.2a4, ch2/override.pet: the functions that the engine calls are its own names too. `_static_init` is none of them.
 def ofNode (name : String) : List String :=   -- `Timer` is a Node.
   breaks bases [[class_ (some "Inner") [var name (some (ty "int")) (some (num 0)) false] (some (ty "Timer"))]]
 #guard ["_init", "_ready", "_process", "_get", "_notification"].all (ofNode · == ["2.2.2a"]) && ofNode "_static_init" == [] && ofNode "make" == []
+-- Of a class that is no Node, only what the engine calls on every object.
+def ofPlain (name : String) : List String := breaks bases [[class_ (some "Inner") [var name (some (ty "int")) (some (num 0)) false]]]
+#guard ofPlain "_ready" == [] && ofPlain "_process" == [] && ["_init", "_notification", "_get"].all (ofPlain · == ["2.2.2a"])
 def classOfNode (name : String) : List String :=
   breaks bases [[class_ (some "Inner") [class_ (some name) []] (some (ty "Timer"))]]
 #guard ["add_child", "is_stopped", "free", "paused", "_ready", "_notification", "_init"].all (classOfNode · == ["2.2.2a"]) && classOfNode "make" == []
--- §3.1.1.2e A truth value is no number, whatever conversion is claimed.
-#guard breaks { value := static } [[var "x" (some (ty "int")) (some do return .literal (← node) (.bool true))]] == ["3.1.1"]
+-- §3.1.1.2e A truth value is no number, whatever conversion is claimed, and a number goes to one by none.
+/-- What `var x: int = e` breaks with each conversion that there is. -/
+def byEach (e : B Syntax.Expr) : List (List String) :=
+  let files := [source [var "x" (some (ty "int")) (some e)]]
+  [.same, .upcast, .widen, .option, .result, .settled, .toVariant, .toBare].map fun (kind : Types.ConvKind) =>
+    let p : Program := mirror { value := static } files
+    let claimed (v : Var) : Var := { v with init := v.init.map fun | (root, .mk e _ t) => (root, .mk e kind t) }
+    let p := { p with files := p.files.map fun (f : File) => { f with classes := f.classes.map fun (c : Class) => { c with statics := c.statics.map claimed, vars := c.vars.map claimed } } }
+    (p.report files).breaches.map (·.rule)
+#guard byEach (do return .literal (← node) (.bool true)) == List.replicate 8 ["3.1.1"]
+#guard byEach (num 1) == [] :: List.replicate 7 ["3.1.1"]
 
 -- §3.5.1e2 §4.4.2b §6.1.2.1a3, ch4/compare.pet: two numbers in Variants by their values. Two NAN are not equal, and what is within is compared by kind.
 def held (x y : B Syntax.Expr) (op : SyntaxKinds.BinaryOp := .equal) : List String :=

@@ -421,12 +421,12 @@ behavior OverrideOnlyMethods "子类不能重新声明父类的变量和信号�
 behavior DeclaredAgain "子类重新声明父类的名字时，只允许方法对方法、静态函数对静态函数。变量、常量、信号、枚举都不行。例外是内部类：它可以与父类的任何成员同名，父类和子类各看见自己的。"
   shown by DeclaredAgain ClassAgain StaticByInstance OverByStatic
   open "各看见自己的这一点，只试了两层都是内部类的情形。"
-  upstream "枚举和变量对函数有测试。有提案允许改父类的变量，没有里程碑。proposals#338"
+  upstream "枚举和变量对函数有测试。有提案允许改父类的变量，没有里程碑。proposals#338。对内部类，源码里也有与父类重名的检查，加它的 godot#52071 写明要管内部类。4.8-stable 走不到这一支（`gdscript_analyzer.cpp` 第 1276 行，第 1018 行已先返回），所以能编译。以后可能收紧。"
 
 behavior NamesOfEngine "脚本用引擎类里已有的名字时，只查同类的：`_ready()` 这类由引擎调用的方法可以重写，`queue_free()` 这类不由引擎调用的方法重写时按警告拒绝，工程可以关掉这个警告。变量、常量、信号、枚举不能与引擎的属性、信号、整数常量同名。其余都能编译，如 `var _ready`、`func ready()`、`class get_name:`，以及名字与引擎枚举相同的成员。`var _ready = func(): …` 从不运行，也没有提示。声明 `class get_name:` 以后，对这个类的对象写 `c.get_name()` 会报错。"
   shown by OverEngine ReadyAsVariable ClassTakesCall
   open "每种只问了 `Node` 的一个名字。`_notification`、`_get` 这类不在 `Node` 的虚函数表里的回调没有放进脚本，`free` 见 `docs/engine-facts.md`。"
-  upstream "未查。"
+  upstream "源码对内部类也查与引擎的属性、信号和整数常量重名，4.8-stable 走不到这一支，与 `DeclaredAgain` 是同一处。其余未查。"
 
 behavior OverrideHooks "重写 `_process()` 这类引擎回调时，参数个数、参数类型和返回类型都要合引擎的要求，参数可以放宽成 `Variant`。`_get_property_list()` 写成返回普通 `Array` 仍能编译，引擎照样收下里面的属性，只在每次运行中第一次遇到时打印一条提示。"
   shown by OverHookMore OverHookNarrow OverHookResult OverHook OverHookLoose

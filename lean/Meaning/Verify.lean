@@ -677,6 +677,7 @@ def Expr.check (c : Ctx) (want : Option Ty) : Expr → List Breach
             ++ c.need §"5.1.2.2d2a" loc ((c.P.required c.H k).all fun m => configured.contains m.name)
   | .make loc path d fields t => Named.checkAll c fields
       ++ c.isPath §"2.3.5a2" loc path (.struct_ d) ++ c.need §"2.3.5a2" loc (t == .struct_ d [])
+      ++ c.need §"2.3.3a" loc (match path with | [name] => !isPreset (c.P.text name.id) | _ => true)
       ++ c.need §"2.1.2.4" loc (Types.finite c.H (fun _ => false) t)
       ++ match c.P.structs.find? (·.id == d) with
         | none => c.need §"2.3.4" loc false
@@ -1145,7 +1146,7 @@ def Ctx.function (c : Ctx) (f : Func) : List Breach :=
         (above.bind (·.params[i]?)).map (·.ty) == some p.ty))
     ++ c.need §"2.3.2" f.head.loc (f.params.map (·.name)).Nodup
     ++ c.typed f.type f.ret
-    -- §3.2.2d: `void` is what the text says of a method that overrides none.
+    -- §3.2.2d sets the default: `void` is what the text says of a method that overrides none.
     ++ c.need §"3.2.2d" f.head.loc (f.type.isSome || f.ret == ((above.map (·.ret)).getD .void))
     ++ c.need §"2.2.2b" f.head.loc (match name with
         | "_init" => !f.static && f.ret == .void
@@ -1196,8 +1197,7 @@ def Ctx.inTime (c : Ctx) : List Breach :=
       let (reads, (full, open_)) := early own state (match v.init with
         | some (_, .mk e _ _) => if v.start == .first then e.uses else []
         | none => [])
-      let root := (v.init.map (·.1)).getD 0   -- Only a first value has reads.
-      (found ++ reads.flatMap ({ c with root }.need §"5.1.1" · false),
+      (found ++ (v.init.map fun (root, _) => reads.flatMap ({ c with root }.need §"5.1.1" · false)).toList.flatten,
         (if filled v then ⟨of, v.head.name⟩ :: full else full, open_))
   let members (d : Class) (vars : List Var) := vars.map fun v => (⟨d.id, v.head.name⟩ : Member)
   let supers := c.P.supers c.cls
@@ -1325,19 +1325,21 @@ def Program.hier (p : Program) : Option Hier := do
     member? _ _ := none
     declCount _ := p.structs.length }
 
+/-- §2.1.1.2b §2.1.1.2c §2.1.1.2d The names of the language that no file can give to its class. -/
+def reservedNames : List String := ["bool", "int", "float", "void", "Variant", "Result", "Task", "Settled", "ConversionError", "CancelReason",
+  "Some", "Ok", "Err", "Finished", "Cancelled", "Default", "Ord", "Native", "ToVariant", "NativeKey"]
+
 /-- §1.3.1a §2.1.1.2 §2.1.1.2a §2.1.1.2b §2.1.1.2c §2.1.1.2d §2.1.1.4 The numbers and names that all other rules go by: no two things have one number, nor two numbers
 one spelling, and the names that files give to their classes are free. -/
 def Program.isWhole (p : Program) : Bool :=
   let ids := p.classes.map (·.id) ++ p.structs.map (·.id)
   let globals := p.files.filterMap fun f => (f.classes.head?.bind (·.name)).map p.text
-  let reserved := ["bool", "int", "float", "void", "Variant", "Result", "Task", "Settled", "ConversionError", "CancelReason",
-    "Some", "Ok", "Err", "Finished", "Cancelled", "Default", "Ord", "Native", "ToVariant", "NativeKey"]
   (p.names.map (·.1)).Nodup && (p.names.map (·.2)).Nodup && p.names.all (fun (n, s) => n < 0xFFFF0000 && isName s)
     && ids.Nodup && (p.classes.map (·.key) ++ p.structs.map (·.key)).Nodup
     -- The number of a file says which declarations stand in one (§2.4.1a).
     && p.files.all (fun f => (f.classes.map (·.id.file) ++ f.structs.map (·.id.file)).eraseDups.length == 1)
     && (p.files.filterMap fun f => f.classes.head?.map (·.id.file)).Nodup && ids.all (·.file < 0xFFFFFFFF)
-    && globals.Nodup && globals.all fun s => !reserved.contains s && !engineHas "classes" s && !engineHas "builtins" s
+    && globals.Nodup && globals.all fun s => !reservedNames.contains s && !engineHas "classes" s && !engineHas "builtins" s
 
 /-- §3.2.2g §3.6.3.1 The declarations whose types, or as constants whose values, only depend on one another. -/
 def Program.circles (p : Program) : List Member :=

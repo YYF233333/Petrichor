@@ -77,7 +77,7 @@ inst array.extreme[int](Ctx, Type[int], &Array[int], bool) -> (int)"
 -- §3.5.2.2a §4.5.1a: the first item, and the least one.
 #guard gives (shows item (ints "a" [3, 1, 2] ++ let_ "x" (call "array.item[int]" "a, 0") ++ print "int" "x")) ["3"]
 #guard gives (shows extreme (ints "a" [3, 1, 2] ++ let_ "x" (call "array.extreme[int]" "a, false") ++ print "int" "x")) ["1"]
--- §4.5.1a: an error where there is nothing. The kind is the one of ch4/containers.pet:100 and ch4/tables-containers.pet:17.
+-- §4.5.1a: an error where there is nothing. The kind is the one of ch4/containers.pet, "a packed array counts its places from the end too", and ch4/tables-containers.pet, "at both ends".
 #guard gives (shows item (ints "a" [] ++ let_ "x" (call "array.item[int]" "a, 0") ++ print "int" "x")) [failed "EmptyContainer"]
 #guard gives (shows item (ints "a" [] ++ let_ "x" (call "array.item[int]" "a, -1") ++ print "int" "x")) [failed "EmptyContainer"]
 
@@ -113,7 +113,7 @@ request container.bare[Array[int]](Array[int]) take [0] { done(Array[Variant]) f
 request array.admit[Variant](Array[Variant], Variant) take [1] borrow [0] { done(Variant) failed(Fault) fault }")
   (ints "a" [1] ++ let_ "b" (ask "container.bare[Array[int]]" (ask "value.copy[Array[int]]" "a"))
     ++ do_ (ask "array.push[Variant]" s!"b, {ask "array.admit[Variant]" s!"b, {item}"}") ++ print "Array[int]" "a")
--- §6.1.2.2e, ch6/encode.pet:182.
+-- §6.1.2.2e, ch6/encode.pet, "through a plain array only what the array below it may hold gets in, and nothing is cut to fit".
 #guard gives (admitted (ask "variant.of[String]" (ask "value.copy[String]" "\"x\""))) [failed "ElementType"]
 #guard gives (admitted (ask "variant.of[int]" "3")) ["[1, 3]"]
 
@@ -133,7 +133,7 @@ request value.drop[Dictionary[String, float]](Dictionary[String, float]) take [0
     ++ let_ "b" (ask "container.bare[Dictionary[String, float]]" (ask "value.copy[Dictionary[String, float]]" "d"))
     ++ String.join (pairs.map fun (k, x) => do_ (ask "dict.raw.set" s!"b, {k}, {x}")) ++ print "Dictionary[String, float]" "d")
 def aText (s : String) := ask "variant.of[String]" (ask "value.copy[String]" s!"\"{s}\"")
--- §6.1.2.2e, ch6/received.pet:164.
+-- §6.1.2.2e, ch6/received.pet, "keys and values on their way through a plain dictionary, or from one".
 #guard gives (rawSet [(aText "a", ask "variant.of[int]" "1"), (ask "variant.of[StringName]" (ask "text.name" "\"b\""), ask "variant.of[int]" "2")])
   ["{ \"a\": 1.0, \"b\": 2.0 }"]
 #guard gives (rawSet [(aText "a", ask "variant.of[int]" "1"), (aText "b", aText "text")]) [failed "ElementType"]

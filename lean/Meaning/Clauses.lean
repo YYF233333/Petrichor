@@ -32,7 +32,7 @@ def readAs : List (String × String) := [
   ("2.1.1.2c", "221865614d6c"), ("2.1.1.2d", "00830a72f3b8"), ("2.1.1.3", "b013f36180f1"),
   ("2.1.1.4", "cc7acc77e709"), ("2.1.2.1", "bdca84179c8b"), ("2.1.2.2", "8f7f4063a928"),
   ("2.1.2.4", "2b2b7fa05f91"), ("2.2.1", "3a6f27758956"), ("2.2.2", "594faf78d22f"),
-  ("2.2.2a", "73867a205e85"), ("2.2.2a1", "022979227766"), ("2.2.2a2", "95cfd4baf8da"), ("2.2.2a3", "b51b06f59a0f"), ("2.2.2a4", "afd5fe353cc2"), ("2.2.2b", "9f30636341c7"), ("2.2.3", "6e2b54034e4f"),
+  ("2.2.2a", "73867a205e85"), ("2.2.2a1", "022979227766"), ("2.2.2a2", "95cfd4baf8da"), ("2.2.2a3", "b51b06f59a0f"), ("2.2.2a4", "e589e7c3ae17"), ("2.2.2b", "9f30636341c7"), ("2.2.3", "6e2b54034e4f"),
   ("2.2.3a", "d9503239dce3"), ("2.2.3a1", "dfe5736eb605"), ("2.2.3a2", "5cb0424359dc"),
   ("2.2.3a4", "f9233ee35460"), ("2.2.3a6", "b3853e58ccbf"), ("2.2.3a7", "23dc39a2c1fb"),
   ("2.2.3b", "258a0cafec76"), ("2.2.3c", "c1e19e6c223b"), ("2.3.1", "d6164a758444"),
@@ -78,7 +78,7 @@ def readAs : List (String × String) := [
   ("4.1.1.1", "900eb390b2fe"), ("4.1.1.1a", "362b0a1b3b61"), ("4.1.1.1b", "cd3497be0f26"),
   ("4.1.1.1b1", "dd82f02fe2dc"),
   ("4.1.1.1c", "3eada789ac1d"), ("4.1.1.1d", "5ee32bd15547"), ("4.1.1.2a", "1b4b00db04b9"),
-  ("4.1.2.1", "5ad5ba72ccf3"), ("4.1.2.2", "6d77ac8ecae0"), ("4.1.2.3", "1396e4bf7caf"), ("4.1.2.4", "bca6cc6e3732"),
+  ("4.1.2.1", "5ad5ba72ccf3"), ("4.1.2.2", "6d77ac8ecae0"), ("4.1.2.3", "1396e4bf7caf"), ("4.1.2.3b", "6bd62077bb47"), ("4.1.2.4", "bca6cc6e3732"),
   ("4.1.2.4a", "556ff281ebe8"),
   ("4.1.3.1", "0e41963ed7a9"), ("4.1.3.1a", "30cf65c23dc6"), ("4.1.3.1b", "692b8a5e7c32"),
   ("4.1.3.1c", "9f171fbba497"), ("4.1.3.1d", "9a8b3247184b"), ("4.1.3.2a", "27dbfc7dcf0d"),
@@ -135,7 +135,11 @@ def own : List String :=
    "1.3", "1.3.3", "1.4", "1.4.1", "1.4.2", "1.5", "1.5z", "1.6", "2.1.4", "2.5", "2.6.2", "2.7", "3.1.1", "3.1.3",
    "3.2.1", "3.2.3", "3.2.4", "3.4.4", "3.5.1", "3.5.3", "3.5.4", "3.6.1", "3.7.1", "3.7.2", "4.4.2", "4.4.3",
    "4.5.2", "5.1.1", "5.2", "5.2.2", "5.3.1", "5.3.2", "5.3.5", "6.1.1", "6.3.1", "6.4.1", "6.4.2", "6.5.2",
-   "6.6.1", "7.2", "7.3", "7.3.2"]
+   "6.6.1", "7.2", "7.3", "7.3.2",
+   -- Points that have points of their own, and a rule beside them.
+   "2.1.1.6", "2.1.3.1", "2.1.4.2", "2.2.3a", "2.3.7", "2.6.2.1", "2.7.1.1", "2.7.1.2", "2.7.1.2b", "2.7.1.3", "2.7.1.3c", "2.7.2.1", "2.7.2.4", "2.7.2.6",
+   "3.1.3.1", "3.1.3.2", "3.4.4c", "3.5.2.1", "3.7.2.1", "3.7.2.1d", "3.7.3.1", "4.1.1.1", "4.1.1.1b", "4.1.2.3", "5.3.1a", "5.3.2.1", "5.3.4.3", "5.3.5.1",
+   "6.2.3b", "6.5.2.1", "6.5.2.2", "6.6.3.3"]
 
 /-! Each line of the next four lists ends with the stamp of the clauses that it speaks of, as they read when it was written
 (`stamp`). Where their text changes, the build fails as it does for a clause that is cited. -/
@@ -144,7 +148,7 @@ def own : List String :=
 def headings : List (String × String × String) := [
   ("1.3", "the parser reads it, and the statement begins at its tree", "6b69005c6f44359a"),
   ("1.4", "the parser reads it, and the statement begins at its tree", "905c55efaefc52dd"),
-  ("2.7", "type parameters", "daf6d6a9979728d4"),
+  ("2.7", "type parameters", "daf6d6a9979728d4"), ("2.7.2.1", "type parameters", "b6f401b22945210f"),
   ("3.3.2", "functions of the engine with several signatures", "d3d0573c16964aa7"),
   ("6.1.2.1", "values that the host hands in", "b6c5395c103c4fef"),
   ("3.7.1", "narrowing, which comes from `None`, `is` and `match`", "7ba9820bbb84bda4")]
@@ -249,7 +253,7 @@ def outside : List (String × String × String) := [
   ("3.7.1.5d", "branches; a body of the slice is one block", "1cdc6664d9a828b5"),
   ("4.1.1.1b2", "methods of `T?`", "f03a191b9f0baafd"),
   ("4.1.1.2b", "`e?`", "7bdc5df25182fff7"), ("4.1.1.3", "`assert`", "dfc487d3c75270fd"),
-  ("4.1.2.3", "batches that yield", "a5b328ed13d6acc8"),
+  ("4.1.2.3a", "a collection that yields", "512f685c754784e4"),
   ("4.2.2.1a", "`free` in a program; the outside can free", "c793700f5428fcdb"),   ("4.2.3", "function values", "3c8790a7696b5ffb"),
   ("4.3.1.1d", "`match` and `for`", "8ca4c31d399058f5"), ("4.3.1.2c", "`for`", "fb5526cbbd7cb15c"),
   ("4.4.2g", "tasks, signals, functions", "5e7c6fc5548121b6"),
@@ -283,7 +287,7 @@ def outside : List (String × String × String) := [
 def introducing : List (String × String) := [
   ("1.2.3", "51acfde79b0bd39a"), ("1.4.1.2", "e0a3e5d006ccbb30"), ("2.3.3", "db064ba4c0ec7483"), ("2.3.5", "79be10b0a5939d31"),
   ("2.4.1", "25226242d3d7c9f4"), ("2.6.1f", "c812aa3578568afc"), ("2.6.3.3", "3a6568c2548d088d"),
-  ("2.7.2.1", "b6f401b22945210f"), ("3.1.1.2", "2e23c7fcf4b548a5"), ("3.1.1.3", "f84dc429686e7f93"),
+  ("3.1.1.2", "2e23c7fcf4b548a5"), ("3.1.1.3", "f84dc429686e7f93"),
   ("3.2.1g", "65afd9ae5e55f943"), ("3.3.1", "36d4d9b58d936d1f"), ("3.5.1e", "b3cd3a6fdc6f99b6"), ("3.7.1.5", "93a65ce6dcb98014"),
   ("4.1.1.2", "9bb973de9ca7c15f"), ("4.1.3.2", "2b476aa21e7d80d4"), ("4.3.1.1", "93192e0e6bdf8050"),
   ("4.3.1.2", "cbf09fe20a5f0bd2"), ("4.4.4.1", "4e5cf22619ff72d2"), ("4.4.4.2", "d8549d8d0f2c8a7f"),
@@ -362,6 +366,8 @@ def missing : List (String × String) := [
   ("4.1.1.1b", "a function value that is called"), ("4.1.1.1b1", "`callv`, parameters that can be left out, and arguments behind the last one"),
   ("4.1.1.2a", "`a if c else b`"),
   ("4.1.2.2", "accessors, and callbacks of methods of containers"), ("4.1.3.1a", "what a report says besides the kind and the place"),
+  ("4.1.2.3", "`for`, and methods that take a function"),
+  ("4.1.2.3b", "searches with a function, and storage that crosses to the host and is shared"),
   ("4.1.3.1b", "tasks, and checks of the host that have no expression"),
   ("4.1.3.1d", "tasks, signals, calls by name, function values, accessors and parameters that can be left out"),
   ("4.1.3.2b1", "accessors, closures and tasks"), ("4.1.3.2b3", "parameters that can be left out, `bind`, methods as values and tasks"),
@@ -445,7 +451,7 @@ def untried : List (String × List String) := [
     "3.5.3b", "3.5.5.1", "3.5.5.2", "3.5.5.3"]),
   ("3.6", ["3.6.1", "3.6.1a", "3.6.1b", "3.6.1c", "3.6.1e", "3.6.3.3", "3.6.3.3a", "3.6.3.3b"]),
   ("3.7", ["3.7.1.1", "3.7.1.5b"]),
-  ("4.1", ["4.1.1.1a", "4.1.1.1c", "4.1.1.1d", "4.1.1.2a", "4.1.3.1c", "4.1.3.2b1", "4.1.3.2b2",
+  ("4.1", ["4.1.1.1a", "4.1.1.1c", "4.1.1.1d", "4.1.1.2a", "4.1.2.3b", "4.1.3.1c", "4.1.3.2b1", "4.1.3.2b2",
     "4.1.3.2b3"]),
   ("4.2", ["4.2.1a", "4.2.1c", "4.2.1d", "4.2.2.1", "4.2.2.2"]),
   ("4.3", ["4.3.1.1a", "4.3.1.2a", "4.3.1.2e", "4.3.2.2b", "4.3.2.3", "4.3.2.3a", "4.3.2.3c"]),

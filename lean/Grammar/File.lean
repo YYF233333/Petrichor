@@ -99,6 +99,9 @@ structure Source where
   root : Root
   words : Array Word
   names : Array String
+  /-- The first word of each node and the one behind its last, by the node's number. -/
+  firsts : Array UInt32
+  stops : Array UInt32
 
 /-- The syntax of the language. A source that is none is refused at the first word up to which no
 source can begin. -/
@@ -113,7 +116,9 @@ def read (bytes : ByteArray) : Except Refusal Source := do
   | .error first, some second => throw (if first.place < second.place then first else second)
   | .error first, none => throw first
   | .ok _, some second => throw second
-  | .ok (items, _), none =>
-    return { root := .file ⟨0, 0, size.toUInt32, false⟩ items, words := (words ++ [last]).toArray, names }
+  | .ok (items, left), none =>
+    return { root := .file ⟨0, 0, size.toUInt32, false⟩ items, words := (words ++ [last]).toArray, names, firsts := left.firsts.reverse.toArray
+             -- Every number is one of the nodes, so none is out of bounds.
+             stops := left.stops.foldl (fun all (id, stop) => all.setIfInBounds id.toNat stop) (.replicate left.firsts.length size.toUInt32) }
 
 end Grammar

@@ -228,7 +228,7 @@ def alone (x : M Value) (p : Program := { files := [], names := [] }) : Except S
   | (.error _, s) => .error (s.world.log.toList.getLast?.map (fun | .fault kind _ => kind | _ => "?") |>.getD "?")
 def whole2 (x y : Int) : Value := .engine "Vector2i" [(Int64.ofInt x).toUInt64, (Int64.ofInt y).toUInt64]
 def by_ (op : SyntaxKinds.BinaryOp) (v : Value) (n : Int64) := alone (operate (.node 0) op (.builtin .vector2i) (.builtin .int) v (.int n))
--- §4.4.1c, ch4/numbers.pet:120.
+-- §4.4.1c, ch4/numbers.pet, "a vector of int is divided by the whole int".
 #guard by_ .divide (whole2 10 (-20)) 4294967296 matches .ok (.engine "Vector2i" [0, 0])
 #guard (by_ .modulo (whole2 10 (-20)) 4294967296).toOption == some (whole2 10 (-20))
 #guard (by_ .divide (whole2 7 (-7)) 2).toOption == some (whole2 3 (-3))
@@ -250,7 +250,7 @@ def after (start new : Value) (parts : List (String ⊕ Int64)) : Except String 
 def engine (t : String) (xs : List Float) : Value := .engine t (xs.map (·.toBits))
 def real (x : Float) : Value := .float x.toBits
 def tenth : Float := (0.1 : Float).toFloat32.toFloat
--- §4.4.1d, ch4/numbers.pet:140: the low 32 bits of an `int`, by name and by number, also in a rectangle.
+-- §4.4.1d, ch4/numbers.pet, "a narrower place keeps the low bits of an int and the nearest value of a float": the low 32 bits of an `int`, by name and by number, also in a rectangle.
 #guard (after (whole2 0 0) (.int 4294967297) [.inl "x"]).toOption == some (whole2 1 0)
 #guard (after (whole2 0 0) (.int 4294967295) [.inr 1]).toOption == some (whole2 0 (-1))
 #guard (after (.engine "Rect2i" [1, 2, 3, 4]) (.int 4294967303) [.inl "size", .inl "x"]).toOption == some (.engine "Rect2i" [1, 2, 7, 4])
@@ -324,11 +324,11 @@ def any (v : Value) : Value := .variant v
 def number (x : Float) : Value := .float x.toBits
 def name (s : String) : Value := .text .name s
 def ints := through (.array (.builtin .int)) (.array #[.int 1, .int 2])
--- §3.1.1.2e §6.1.2.1a, ch6/encode.pet:182.
+-- §3.1.1.2e §6.1.2.1a, ch6/encode.pet, "through a plain array only what the array below it may hold gets in, and nothing is cut to fit".
 #guard [.text .string "a", number 1.5].all fun v => ints "append" [any v] == ([.int 1, .int 2], ["ElementType"])
 #guard ints "set" [.int 0, any (.text .string "a")] == ([.int 1, .int 2], ["ElementType"])
 #guard ints "append" [any (.int 3)] == ([.int 1, .int 2, .int 3], []) && ints "append" [any (.bool true)] == ([.int 1, .int 2], ["ElementType"])
--- ch6/encode.pet:114. An `int` goes into an `Array[float]` as a `float`, and texts take the kind of the array.
+-- ch6/encode.pet, "what an assignment converts is converted on its way through a plain array". An `int` goes into an `Array[float]` as a `float`, and texts take the kind of the array.
 def floats := through (.array (.builtin .float)) (.array #[number 0.5])
 #guard floats "append" [any (.int 1)] == ([number 0.5, number 1], []) && floats "set" [.int 0, any (.int 2)] == ([number 2], [])
   && floats "append" [any (.bool false)] == ([number 0.5], ["ElementType"])
@@ -356,7 +356,7 @@ def copied (cls name : String) (args : List Value) : Except String String :=
   | .ok s => .ok s
   | .error (.later what) => .error what
   | .error _ => .error "an error"
--- ch4/tables-containers.pet:162.
+-- ch4/tables-containers.pet, "a deep copy goes its own way, a flat one shares what is inside".
 #guard [("duplicate", []), ("duplicate", [.bool true]), ("duplicate_deep", []), ("duplicate_deep", [.int 1])].map (fun (m, args) => copied "RefCounted" m args)
   matches [.ok "[[1, 9], <RefCounted#0>]", .ok "[[1], <RefCounted#0>]", .ok "[[1], <RefCounted#0>]", .ok "[[1], <RefCounted#0>]"]
 -- Godot 4.8 keeps the resource in the first two of these, and makes a new one in the last, also of one from a file.
@@ -366,7 +366,7 @@ def copied (cls name : String) (args : List Value) : Except String String :=
 #guard ints "resize" [.int 3] == ([.int 1, .int 2, .int 0], []) && floats "resize" [.int 2] == ([number 0.5, number 0], [])
 #guard through (.array (.cls (.engine 0) [])) (.array #[]) "resize" [.int 1] == ([.unit], [])
 #guard through (.builtin .bareArray) (.array #[.int 1]) "resize" [.int 2] == ([.int 1, .unit], [])
--- ch6/received.pet:164.
+-- ch6/received.pet, "keys and values on their way through a plain dictionary, or from one".
 def table := through (.dict (.builtin .string) (.builtin .float)) (.dict #[(.text .string "a", number 0.5)])
 #guard table "set" [any (name "a"), any (.int 1)] == ([.text .string "a", number 1], [])
 #guard table "set" [any (.text .string "b"), any (.text .string "text")] == ([.text .string "a", number 0.5], ["ElementType"])
@@ -390,7 +390,7 @@ def readAgain (ty t : Ty) (item : Value) : Option Value :=
   if v == .bound 0x8000000000000001 1 then w.read box t item else none
 def unit : Ty := .cls (.engine 0) []
 def old : Value := .bound 0x8000000000000001 1
--- ch6/shared.pet:217: an array that the engine could have asks the object anew, one of structs keeps the reference.
+-- ch6/shared.pet, "an array that the engine could share asks each object anew, one that only this language has keeps the reference".
 #guard readAgain (.array unit) unit old == some (.bound 0x8000000000000001 7)
 #guard readAgain (.array (.struct_ ⟨0, 0⟩ [])) (.struct_ ⟨0, 0⟩ []) (.product [old]) == some (.product [old])
 -- §6.1.2.2f: the outside can leave nothing where an object has to be.
@@ -457,7 +457,7 @@ def priority (i : Int64) : Option (List String × Option CoreK.Value) :=
   match E.program.alone (E.store (.node 0) (.int i) (.prop (World.ref 0 false) "process_priority")) { objects := #[node] } with
   | (.error (.later _), _) => none
   | (_, s) => some (s.world.log.toList.map fun o => (Obs.showsAll [o]).headD "", (s.world.objects[0]?).bind (·.props.lookup "process_priority"))
--- §6.2.2d: `int32`, so the case of ch6/engine.pet:5 and the two last numbers that go.
+-- §6.2.2d: `int32`, so the case of ch6/engine.pet, "a whole number that the engine would cut off does not go there", and the two last numbers that go.
 #guard (priority 5).map (·.2) == some (some (.int 5))
 #guard (priority 1099511627776).map (·.2) == some (some (.int 0)) && ((priority 1099511627776).any fun (l, _) => l.length == 1 && (l.headD "").startsWith "! NarrowInt")
 #guard (priority 2147483647).map (·.2) == some (some (.int 2147483647)) && (priority 2147483648).map (·.2) == some (some (.int 0))
