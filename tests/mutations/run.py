@@ -1,6 +1,6 @@
 """Makes the rules in Lean wrong on purpose, one mistake at a time, and shows whether a check notices.
 
-    python tests/mutations/run.py [NAME | ADDRESS | BATCH ...] [--again] [--full]
+    python tests/mutations/run.py [NAME | ADDRESS | BATCH ...] [--again] [--full] [--proofs]
 
 list.toml has the mistakes, in batches. Each names a clause of docs/spec by its address, says in
 words what is wrong with it, and has the text that stands in a file and the text put there instead.
@@ -42,6 +42,10 @@ as where another rule refuses the program first. `--again` builds without asking
 for the last run before the work is handed back. What was not found is always built again.
 
 `--full` builds the default targets of lean/lakefile.toml, which take the checker with them.
+
+The proofs of lean/Meaning/Proof are about the functions of lean/Meaning/Judge. One can break where a rule is
+only written in another way, so they stand apart: `--proofs` builds them behind each mistake that the rest
+leaves green, and says beside the result whether they go through. That never makes a mistake `found`.
 """
 
 import argparse
@@ -70,6 +74,7 @@ TREE, LOGS, CACHE = WORK / "tree", WORK / "logs", WORK / "cache"
 # The libraries that have rules or checks of them, and the targets for all of these.
 OWN = "Types", "Grammar", "Meaning", "SpecAudit", "Basis"
 TARGETS = [*OWN, "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses"]
+PROOFS, PROOF_TARGET = "Meaning/Proof", "MeaningProof"
 MAKES = {"looser": "takes more", "stricter": "refuses more", "other": "does something else"}
 # In seconds. A mistake can keep Lean busy for ever.
 LIMIT = 900
@@ -184,7 +189,7 @@ class Lean:
     @functools.cached_property
     def uses(self):
         """What each declaration names, as Lean has it. The copy has to be built."""
-        modules = [p.removesuffix(".lean").replace("/", ".") for p in self.paths if p.removesuffix(".lean").split("/")[0] in OWN]
+        modules = [p.removesuffix(".lean").replace("/", ".") for p in self.paths if own(p)]
         said = subprocess.run(["lake", "env", "lean", "--run", HERE / "uses.lean", *modules], cwd=self.root, capture_output=True, encoding="utf-8")
         if said.returncode:
             sys.exit(said.stderr)
@@ -217,6 +222,11 @@ class Lean:
     def print(self, commands):
         """The fingerprint of some commands with what they name."""
         return sha("\n".join(sorted({c.words for c in commands}.union(*({n.words for n in self.named(c)} for c in commands)))))
+
+
+def own(path):
+    """Whether a file under lean/ is of the libraries that are built for each mistake."""
+    return path.removesuffix(".lean").split("/")[0] in OWN and not path.removesuffix(".lean").startswith(PROOFS)
 
 
 def sha(text):
@@ -351,7 +361,7 @@ def judge(code, said, base, full, edited):
         failed["time"] = [f"stopped after {LIMIT} s", 0, None, "broken", None]
         down = {file.removeprefix("lean/") for file in edited} & now.paths.keys()
         built = {m.replace(".", "/") + ".lean" for m in BUILT.findall(said)}
-    missed = sorted(p for p in now.paths if p not in down | built and down & now.behind(p) and (full or p.split("/")[0] in OWN)
+    missed = sorted(p for p in now.paths if p not in down | built and down & now.behind(p) and (full or own(p))
                     and any(c.word in CHECKS for c in now.commands(p)))
     kinds = {f[3] for f in failed.values()}
     result = "green" if code == 0 else "found" if kinds & {"value", "proof"} else "versions" if "versions" in kinds else "broken"
@@ -366,14 +376,19 @@ def told(entry):
         parts.append(f"{', '.join(f'{k} {n}' for k, n in by.items())} in {', '.join(sorted({f[0] for f in entry['failed']}))}")
     if entry["not_reached"]:
         parts.append(f"{len(entry['not_reached'])} files with checks not reached")
+    if entry.get("proofs"):
+        parts.append(f"the proofs {entry['proofs']}")
     return "; ".join(parts)
 
 
-def run(chosen, again, full):
+def run(chosen, again, full, proofs):
     """The last line of the record for each mistake."""
     targets, commit = [] if full else TARGETS, bring()
     code, said, seconds = build("as it is", targets)
     print(f"as it is: {'passes' if code == 0 else 'FAILS'}, {seconds} s", flush=True)
+    if code == 0 and proofs:
+        code, said, seconds = build("the proofs as they are", [PROOF_TARGET])
+        print(f"the proofs: {'pass' if code == 0 else 'FAIL'}, {seconds} s", flush=True)
     if code != 0:
         sys.exit(said[-3000:])
     base, kept = Lean(), cached()
@@ -396,13 +411,14 @@ def run(chosen, again, full):
             (TREE / file).write_bytes(text)
         changed = {file for file, _, _ in m.edits}
         code, said, seconds = build(m.name, targets)
+        go = {0: "go through", None: "were stopped"}.get(build(f"{m.name}, proofs", [PROOF_TARGET])[0], "do not go through") if proofs and code == 0 else None
         for path in cached() - kept:
             path.chmod(0o600)
             path.unlink()
         result, failed, missed = judge(code, said, base, full, changed)
         results[m] = entry = {
             "at": datetime.datetime.now().isoformat(timespec="minutes"), "commit": commit, "name": m.name, "rule": m.rule, "makes": m.makes,
-            "wrong": m.wrong, "result": result, "failed": failed, "not_reached": missed, "seconds": seconds, "targets": "all" if full else "own",
+            "wrong": m.wrong, "result": result, "failed": failed, "not_reached": missed, "seconds": seconds, "targets": "all" if full else "own", **({"proofs": go} if go else {}),
             "rule_print": m.print, "change": m.change}
         with RECORD.open("a", encoding="utf-8", newline="\n") as out:
             out.write(json.dumps(entry, ensure_ascii=False) + "\n")
@@ -429,6 +445,7 @@ def main():
     args.add_argument("which", nargs="*", metavar="NAME | ADDRESS | BATCH", help="all of them without it")
     args.add_argument("--again", action="store_true", help="build also what the record has as found")
     args.add_argument("--full", action="store_true", help="build the default targets of lean/lakefile.toml")
+    args.add_argument("--proofs", action="store_true", help="build also lean/Meaning/Proof behind each mistake that is green")
     args = args.parse_args()
     listed = [Mistake(entry, batch) for batch, entries in tomllib.loads(LIST.read_text(encoding="utf-8")).items() for entry in entries]
     rules = index.rules()
@@ -440,7 +457,7 @@ def main():
     faults = [f"{m.name}: {fault}" for m in chosen if (fault := m.fault(rules))]
     if faults:
         sys.exit("list.toml does not fit the files:\n" + "\n".join(faults))
-    count(listed, run(chosen, args.again, args.full), rules)
+    count(listed, run(chosen, args.again, args.full, args.proofs), rules)
 
 
 if __name__ == "__main__":
