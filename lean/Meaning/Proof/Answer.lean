@@ -36,8 +36,8 @@ theorem literal_sound (S : Sight f c d) {l : Syntax.Loc} (n : l.id ≠ 0xFFFFFFF
     Sound (Stands f d want (.literal l v)) (Judge.literal c l.id v want) :=
   expression_sound S (e := .literal l v) (by simpa [Judge.covered, Judge.numberedNode] using n)
 
-/-- A body of expressions and `return`. -/
-theorem body_sound (I : Inside f c d) {ss : List Syntax.Stmt} (q : ss.all Judge.coveredStmt) :
+/-- A body of variables, assignments, expressions and `return`. -/
+theorem body_sound {has : Types.NameId → Bool} (I : Inside f has c d) {ss : List Syntax.Stmt} (q : ss.all (Judge.coveredStmt has)) :
     Sound (fun ts => Sames (ss.map (stmtNode f.text)) (ts.map (Stmt.node d.P.text d.root)) ∧ Clear (checkBody d ts)) (Judge.body f c ss) :=
   sound fun ts h => body_only ss ts I q h.1 h.2
 

@@ -2,7 +2,7 @@
 A whole file: of all programs with the names and numbers that `entry` gives, the one that the functions make is the only one that has no
 breach, and where they refuse something there is none.
 
-It is shown for files of functions whose bodies are expressions and `return` (`Judge.coveredFile`). Everything else a file can have is left to the
+It is shown for files of functions whose bodies are variables, assignments, expressions and `return` (`Judge.coveredFile`). Everything else a file can have is left to the
 cases.
 -/
 import Meaning.Entry
@@ -28,13 +28,12 @@ theorem member_func {k : Class} {n : NameId} {g : Func} (h : k.member? n = some 
 
 /-- What a bare name finds in a class that stands alone. -/
 theorem bare_alone {c : Ctx} {b n : NameId} (h : c.cls.base = .engine b) (o : c.cls.outer = none) {of : DeclId} {g : Func}
-    (e : c.bare n = .member of (.func g)) : c.cls.member? n = some (.func g) ∧ of = c.cls.id ∧ (g.static ∨ c.self) ∧ c.locals.any (·.1 == n) = false := by
+    (e : c.bare n = .member of (.func g)) : c.cls.member? n = some (.func g) ∧ of = c.cls.id ∧ (g.static ∨ c.self) := by
   unfold Ctx.bare at e
   rw [supers_one h, around_none o] at e
   split at e
   · cases e
-  · rename_i l
-    simp only [List.flatMap_nil] at e
+  · simp only [List.flatMap_nil] at e
     cases s : c.find [c.cls] n with
     | member i w =>
       simp only [s] at e
@@ -45,7 +44,7 @@ theorem bare_alone {c : Ctx} {b n : NameId} (h : c.cls.base = .engine b) (o : c.
         simp only [Ctx.find] at s
         split at s
         · rename_i m; simp only [Found.member.injEq] at s; obtain ⟨rfl, rfl⟩ := s
-          exact ⟨m, rfl, by simpa [Declared.onClass] using u, Bool.eq_false_iff.mpr l⟩
+          exact ⟨m, rfl, by simpa [Declared.onClass] using u⟩
         · repeat' split at s
           all_goals cases s
       · cases e
@@ -114,7 +113,7 @@ mutual
 
 /-- §1.4.2 No form that the proofs cover has an item in it, or one that the slice does not have. -/
 theorem strict_links : ∀ e : Syntax.Expr, Judge.covered e → strict.stricts (links text e) = true
-  | .literal .., _ => by rw [links]; exact stricts_of (by simpa using strict_made rfl rfl)
+  | .literal .., _ | .name .., _ => by rw [links]; exact stricts_of (by simpa using strict_made rfl rfl)
   | .paren l e, s => by
     by_cases b : ∃ k, e = .literal k .twoTo63
     · obtain ⟨k, rfl⟩ := b; rfl
@@ -160,15 +159,6 @@ end
 
 theorem strict_expr {e : Syntax.Expr} (s : Judge.covered e) : strict (exprNode text e) = true := strict_chain (strict_links e s)
 
-theorem strict_stmt {s : Syntax.Stmt} (h : Judge.coveredStmt s) : strict (stmtNode text s) = true := by
-  unfold Judge.coveredStmt at h
-  split at h
-  · exact strict_made rfl (stricts_of (by simpa using strict_expr (Bool.and_eq_true_iff.mp h).2))
-  · exact strict_made rfl (stricts_of (by simpa [exprNode?] using strict_expr (Bool.and_eq_true_iff.mp h).2))
-  · exact strict_made rfl rfl
-  · exact strict_made rfl rfl
-  · cases h
-
 mutual
 
 theorem strict_type : ∀ t : Syntax.TypeExpr, Judge.coveredType t → strict (typeNode text t) = true
@@ -193,6 +183,24 @@ theorem strict_part : ∀ p : Syntax.TypeSegment, Judge.coveredPart p → strict
     exact strict_made rfl (strict_types args q.2)
 
 end
+
+theorem strict_stmt {has : NameId → Bool} {s : Syntax.Stmt} (h : Judge.coveredStmt has s) : strict (stmtNode text s) = true := by
+  unfold Judge.coveredStmt at h
+  split at h
+  · exact strict_made rfl (stricts_of (by simpa using strict_expr (Bool.and_eq_true_iff.mp h).2))
+  · exact strict_made rfl (stricts_of (by simpa [exprNode?] using strict_expr (Bool.and_eq_true_iff.mp h).2))
+  · exact strict_made rfl rfl
+  · exact strict_made rfl rfl
+  · rename_i l x type inferred init
+    simp only [Bool.and_eq_true] at h
+    refine strict_made rfl (stricts_append (stricts_of ?_) (stricts_of ?_))
+    · cases type <;> simp [typeNode?]
+      exact strict_type _ (by simpa using h.1.2)
+    · cases init <;> simp [exprNode?]
+      exact strict_expr (by simpa using h.2)
+  · simp only [Bool.and_eq_true] at h
+    exact strict_made rfl (stricts_of (by simpa using ⟨strict_expr (e := .name _ _) h.1.2, strict_expr h.2⟩))
+  · cases h
 
 /-- A function that the proofs cover is one node, and only that is an item. -/
 theorem func_node {has : NameId → Bool} {item : Syntax.Item} (q : Judge.coveredItem has item) :
@@ -512,7 +520,7 @@ theorem both_left {α β : Type} {R : α → β → Prop} : ∀ {as : List α} {
 theorem heads_both {f : Fill} {c d : Ctx} (O : Outer f c d) (r : d.root = 0) (open_ : f.open_ = false) {has : NameId → Bool} (K : Known f c has)
     (calls : ∀ x, c.engineCalls x = d.engineCalls x) : ∀ {items : List Syntax.Item} {gs : List Func}, (∀ i ∈ items, Judge.coveredItem has i) →
     Sames (itemNodes f.text items) (gs.map (Func.node d.P.text)) → (∀ g ∈ gs, g.piece = d.P.text g.head.name ∧ (d.engineCalls (d.P.text g.head.name) = false → Taken d g)) →
-    Both (fun j g => ∃ ss, Holds (fun i => i = .func { g with body := [] } ss ∧ ss.all Judge.coveredStmt ∧ Taken d g ∧ Sames (ss.map (stmtNode f.text)) (g.body.map (Stmt.node d.P.text g.root))) j)
+    Both (fun j g => ∃ ss, Holds (fun i => i = .func { g with body := [] } ss ∧ ss.all (Judge.coveredStmt has) ∧ Taken d g ∧ Sames (ss.map (stmtNode f.text)) (g.body.map (Stmt.node d.P.text g.root))) j)
       (items.filterMap (Judge.declared f c [])) gs
   | [], [], _, _, _ => trivial
   | [], _ :: _, _, s, _ => s.elim
@@ -682,13 +690,15 @@ theorem whole_file {n : Judge.Names} {i : Input} (cov : Judge.coveredFile n [i])
   -- What the bodies see.
   let K' := Judge.withAnswers K js
   let c' : Ctx := { P := Judge.programOf n 1 [(0, K')] [], H, file := 0, cls := K' }
-  have sight (g : Func) : Sight F { c' with root := g.root, self := !g.static, ret := g.ret, func := some g.head.name, said := g.type.isSome
-                                            locals := g.params.map fun p => (p.name, p.ty, true) }
+  have sight (g : Func) : Inside F (fun x => n.all.contains (i.text x)) { c' with root := g.root, self := !g.static, ret := g.ret, func := some g.head.name, said := g.type.isSome
+                                                                                  locals := g.params.map fun p => (p.name, p.ty, true) }
       { d with root := g.root, self := !g.static, ret := g.ret, func := some g.head.name, said := g.type.isSome
                locals := g.params.map fun p => (p.name, p.ty, true) } := {
-    listed := listed, said := said, whole := whole, text := text K', hier := rfl, root := rfl, id := K1.trans kid.symm, self := rfl
-    call := fun m of g1 hb => by
-      obtain ⟨look, rfl, run, nl⟩ := bare_alone (b := n.id "RefCounted") K2 K3 hb
+    listed := listed, said := said, whole := whole, text := text K', hier := rfl, root := rfl, id := K1.trans kid.symm, self := rfl, locals := rfl, ret := rfl, tells := rfl
+    outer := { said := said, whole := whole, text := text K', root := rfl, types := O.types }
+    known := fun x h => (congrFun (text K') _).trans (known_text size names h)
+    func := fun m of g1 hb => by
+      obtain ⟨look, rfl, run⟩ := bare_alone (b := n.id "RefCounted") K2 K3 hb
       obtain ⟨gm, rfl⟩ := member_func look
       simp only [c', K', Judge.withAnswers, Judge.withItems, List.mem_filterMap] at gm
       obtain ⟨i', ⟨j, jm, e⟩, e'⟩ := gm
@@ -702,9 +712,8 @@ theorem whole_file {n : Judge.Names} {i : Input} (cov : Judge.coveredFile n [i])
         simp only [Class.member?, kv, ks, kc, List.find?_nil, find_func A.nodup g2 gm, Option.map_some]
       refine ⟨K1.trans kid.symm, g2, ?_, ?_, rfl, rfl, rfl⟩
       · have run : (g2.static || !g.static) = true := by simpa using run
-        have nl : (g.params.map fun p => (p.name, p.ty, true)).any (·.1 == g2.head.name) = false := nl
         rw [show c'.cls.id = k.id from K1.trans kid.symm]
-        simp only [Ctx.bare, nl, d, supers_one kb, Ctx.find, look, Declared.onClass, run, Bool.false_eq_true, ite_false, ite_true]
+        simp only [Ctx.bare, List.any_nil, d, supers_one kb, Ctx.find, look, Declared.onClass, run, Bool.false_eq_true, ite_false, ite_true]
       · simp [Program.class?, d, pc, look, c', K', Judge.withAnswers, Judge.withItems, K1, kid] }
   have R : Both (fun j g => Holds (· = Judge.Item'.func g []) j) (js.map (·.bind (Judge.filledItem F c'))) k.funcs :=
     both_map (both_mono (fun g m j ⟨ss, h⟩ => holds_bind h fun x ⟨e, q5, t, s3⟩ => by

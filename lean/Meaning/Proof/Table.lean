@@ -22,7 +22,8 @@ def unproved : List Lean.Name := [
   ``J.bind, ``J.map, ``J.both, ``J.all, ``Term.valued, ``Term.settled, ``Judge.at_, ``Judge.into, ``Judge.fit, ``Judge.unary,
   ``Judge.unaryTerm, ``Judge.operandsRule, ``Judge.binary, ``Judge.operands, ``Judge.operators, ``Judge.arguments, ``Judge.shown,
   ``Judge.print, ``Judge.ownCall, ``Judge.bareCall, ``Judge.give, ``Judge.exprId, ``Judge.term, ``Judge.operandTerms, ``Judge.argTerms,
-  ``Judge.numbered, ``Judge.statement, ``Judge.body,
+  ``Judge.numbered, ``Judge.statement, ``Judge.body, ``Judge.local?, ``Judge.localValue, ``Judge.nameTerm, ``Judge.first, ``Judge.declare, ``Judge.assign,
+  ``Judge.update, ``Judge.target,
   -- Only that a refusal is right, for a file of functions of these forms.
   ``Fill.name, ``Fill.meant, ``Fill.typeOf, ``Judge.isLanguage, ``Judge.typeName, ``Judge.written, ``Judge.writtens, ``Judge.part,
   ``Judge.parts, ``Judge.typeId, ``Judge.typed, ``Judge.typed?, ``Judge.param, ``Judge.result, ``Judge.header, ``Judge.declared,
@@ -31,9 +32,9 @@ def unproved : List Lean.Name := [
   ``Judge.rootItems, ``Judge.fillOf, ``Judge.shellsOf, ``Judge.fileShell, ``Judge.programOf, ``Judge.outline, ``Judge.fill, ``Input.source,
   ``Shell.class_, ``J.toOption, ``J.or,
   -- Nothing.
-  ``Judge.local?, ``Judge.localValue, ``Judge.nameTerm, ``Judge.absent, ``Judge.chain, ``Judge.along, ``Judge.terms, ``Judge.entryTerms,
+  ``Judge.absent, ``Judge.chain, ``Judge.along, ``Judge.terms, ``Judge.entryTerms,
   ``Judge.linkTerms, ``Judge.literalType, ``Judge.sources, ``Judge.array, ``Judge.EntryTerm.into, ``Judge.EntryTerm.srcs,
-  ``Judge.entrySources, ``Judge.dict, ``Judge.first, ``Judge.declare, ``Judge.assign, ``Judge.update, ``Judge.target, ``Judge.storage,
+  ``Judge.entrySources, ``Judge.dict, ``Judge.storage,
   ``Judge.startOf, ``Judge.filledInit, ``Judge.shell, ``Judge.shells, ``StructShell.struct_]
 
 def judging : List (Lean.Name × String) :=

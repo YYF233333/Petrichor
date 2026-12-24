@@ -7,6 +7,7 @@ the function knows no bodies.
 -/
 import Meaning.Judge.Covered
 import Meaning.Proof.Clear
+import Meaning.Proof.Names
 import Meaning.Proof.Same
 
 namespace Meaning.Proof
@@ -50,9 +51,34 @@ structure Sight (f : Fill) (c d : Ctx) : Prop where
   root : c.root = d.root
   id : c.cls.id = d.cls.id
   self : c.self = d.self
-  /-- A function that a bare name means is one of the class, with the same head. -/
-  call : ∀ n of g, c.bare n = .member of (.func g) → of = d.cls.id ∧ ∃ g', d.bare n = .member of (.func g') ∧ (d.P.class? of).bind (·.member? n) = some (.func g')
-    ∧ g'.params.map (·.ty) = g.params.map (·.ty) ∧ g'.ret = g.ret ∧ g'.static = g.static
+  locals : c.locals = d.locals
+  /-- A function that a bare name means is one of the class, with the same head, where no variable has the name. -/
+  func : ∀ n of g, { c with locals := [] }.bare n = .member of (.func g) → of = d.cls.id ∧ ∃ g', { d with locals := [] }.bare n = .member of (.func g') ∧
+    (d.P.class? of).bind (·.member? n) = some (.func g') ∧ g'.params.map (·.ty) = g.params.map (·.ty) ∧ g'.ret = g.ret ∧ g'.static = g.static
+
+theorem find_locals (c : Ctx) (ls : List (NameId × Ty × Bool)) (n : NameId) : ∀ ks, { c with locals := ls }.find ks n = c.find ks n
+  | [] => rfl
+  | k :: ks => by unfold Ctx.find; rw [find_locals c ls n ks]
+
+/-- §2.3.3b A variable of the function hides everything else of its name. -/
+theorem bare_locals (c : Ctx) (n : NameId) : c.bare n = if c.locals.any (·.1 == n) then .none else { c with locals := [] }.bare n := by
+  unfold Ctx.bare
+  split
+  · rfl
+  · simp only [find_locals]; rfl
+
+theorem Sight.call {f : Fill} {c d : Ctx} (S : Sight f c d) {n : NameId} {of : DeclId} {g : Func} (h : c.bare n = .member of (.func g)) :
+    of = d.cls.id ∧ ∃ g', d.bare n = .member of (.func g') ∧ (d.P.class? of).bind (·.member? n) = some (.func g')
+      ∧ g'.params.map (·.ty) = g.params.map (·.ty) ∧ g'.ret = g.ret ∧ g'.static = g.static := by
+  rw [bare_locals] at h ⊢
+  rw [← S.locals]
+  split at h
+  · cases h
+  · rename_i no; simp only [no]; exact S.func _ _ _ h
+
+/-- The next statement sees other variables, and all else as before. -/
+theorem Sight.put {f : Fill} {c d : Ctx} (S : Sight f c d) (ls : List (NameId × Ty × Bool)) : Sight f { c with locals := ls } { d with locals := ls } :=
+  { S with locals := rfl }
 
 /-- §3.2.1g1 -/
 def none' : Expr → Prop
@@ -103,6 +129,145 @@ theorem fixed_literal (S : Sight f c d) {l : Syntax.Loc} {v : Syntax.Literal} (n
   case int => exact ⟨by rw [k.1], rfl⟩
   all_goals exact ⟨by rw [k], rfl⟩
 
+/-! ## Variables -/
+
+/-- §2.3.3b The variable that the function finds: the last one whose name reads so. -/
+theorem last_local {x : String} {i : Local} {v : NameId × Ty × Bool} (h : Judge.local? c x = some (i, v)) :
+    c.locals[i]? = some v ∧ c.P.text v.1 = x ∧ ∀ (j : Nat) w, c.locals[j]? = some w → c.P.text w.1 = x → j ≤ i := by
+  unfold Judge.local? at h
+  rw [Option.map_eq_some_iff] at h
+  obtain ⟨⟨v', i'⟩, h, e⟩ := h
+  cases e
+  rw [List.find?_eq_some_iff_getElem] at h
+  obtain ⟨p, k, l, e, before⟩ := h
+  simp only [List.length_reverse, List.length_zipIdx] at l
+  simp only [List.getElem_reverse, List.getElem_zipIdx, List.length_zipIdx, Prod.mk.injEq, Nat.zero_add] at e
+  obtain ⟨e, rfl⟩ := e
+  refine ⟨by rw [List.getElem?_eq_getElem (by omega), e], by simpa using p, fun j w a b => ?_⟩
+  obtain ⟨lj, a⟩ := List.getElem?_eq_some_iff.mp a
+  refine Nat.le_of_not_lt fun q => ?_
+  have := before (c.locals.length - 1 - j) (by omega)
+  simp only [List.getElem_reverse, List.getElem_zipIdx, List.length_zipIdx, Nat.zero_add] at this
+  simp only [show c.locals.length - 1 - (c.locals.length - 1 - j) = j by omega, a, b, beq_self_eq_true, Bool.not_true, Bool.false_eq_true] at this
+
+/-- The one that a tree without a breach has is this one. -/
+theorem local_only (S : Sight f c d) {x : String} (nx : isName x) {i j : Local} {v : NameId × Ty × Bool} {n : NameId} (h : Judge.local? c x = some (i, v)) (e : d.P.text n = x)
+    (k : d.isLocal j n) : j = i ∧ n = v.1 ∧ d.locals[i]? = some v := by
+  obtain ⟨a, b, last⟩ := last_local h
+  rw [S.text] at b last
+  rw [S.locals] at a last
+  obtain rfl := text_inj S.whole nx e b
+  simp only [Ctx.isLocal, Bool.and_eq_true, Option.any_eq_true, List.all_eq_true, beq_iff_eq, bne_iff_ne] at k
+  obtain ⟨⟨w, c1, c2⟩, c3⟩ := k
+  have l := last j w c1 (by rw [c2, e])
+  refine ⟨Nat.le_antisymm l (Nat.le_of_not_lt fun q => ?_), rfl, a⟩
+  exact c3 v (List.mem_iff_getElem?.mpr ⟨i - (j + 1), by rw [List.getElem?_drop, Nat.add_sub_cancel' q, a]⟩) rfl
+
+/-- §2.3.3b What a bare name can be that is read or written. -/
+inductive NameOf (text : NameId → String) (s : String) : Slot → Prop
+  | local {l i n} : text n = s → NameOf text s (.local l i n)
+  | member {l u m} : text m.name = s → NameOf text s (.member l (.here u) m)
+  | prop {l u n} : text n = s → NameOf text s (.prop l (.here u) n)
+  | static {l m} : text m.name = s → NameOf text s (.static l .bare m)
+
+theorem last_name {α : Type} {xs : List α} {b y : α} (h : xs ++ [b] = [y]) : xs = [] ∧ b = y := by
+  have := List.append_inj' (t₁ := [b]) (s₂ := []) (t₂ := [y]) h rfl
+  exact ⟨this.1, by simpa using this.2⟩
+
+theorem here_links {text : NameId → String} {root : UInt32} {e : Expr} (h : e.links text root = []) : ∃ ty, e = .here ty := by
+  rcases last_link (text := text) (root := root) e with h' | ⟨a, b, e', _⟩
+  · exact h'
+  · rw [e'] at h; simp at h
+
+theorem owner_bare {text : NameId → String} {root : UInt32} {l : At} {n : NameId} {o : Owner} {y : Node} {s : String} (h : o.links text root l n = [y]) (hy : says y = .name s) :
+    o = .bare ∧ text n = s := by
+  cases o <;> simp only [Owner.links] at h
+  · simp only [List.cons.injEq, and_true] at h; subst h; exact ⟨rfl, by simpa [says, Node.of] using hy⟩
+  all_goals obtain ⟨_, rfl⟩ := last_name h; simp [says, Node.of] at hy
+
+theorem name_of {text : NameId → String} {root : UInt32} {t : Slot} {y : Node} {s : String} (h : t.links text root = [y]) (hy : says y = .name s) : NameOf text s t := by
+  have dot {id : UInt32} {n : String} {e : Expr} (h : dotted id n (e.links text root) = [y]) : (∃ u, e = .here u) ∧ n = s := by
+    rw [dotted_last] at h
+    obtain ⟨a, rfl⟩ := last_name h
+    refine ⟨here_links a, ?_⟩
+    rw [a] at hy; simpa [says, Node.of] using hy
+  cases t <;> simp only [Slot.links] at h
+  case «local» => simp only [List.cons.injEq, and_true] at h; subst h; exact .local (by simpa [says, Node.of] using hy)
+  case member => obtain ⟨⟨u, rfl⟩, e⟩ := dot h; exact .member e
+  case prop => obtain ⟨⟨u, rfl⟩, e⟩ := dot h; exact .prop e
+  case static => obtain ⟨rfl, e⟩ := owner_bare h hy; exact .static e
+  all_goals obtain ⟨_, rfl⟩ := last_name h; simp [says, Node.of] at hy
+
+/-- §2.3.3b A name that a variable has means nothing else. -/
+theorem hidden {n : NameId} (h : d.locals.any (·.1 == n) = true) {l : At} {m : Member} {o : Bool} : d.valueBeyond n = false ∧ ¬ Clear (d.found l m (d.bare n) o false) := by
+  have b : d.bare n = .none := by rw [bare_locals, ite_eq_left h]
+  exact ⟨by simp [Ctx.valueBeyond, h], by simp [b, Ctx.found]⟩
+
+theorem slot_only {s : Slot} {x : String} (h : NameOf d.P.text x s) (known : ∀ n, d.P.text n = x → d.locals.any (·.1 == n) = true) {reads : Bool} (k : Clear (s.check d reads)) :
+    ∃ l i n, s = .local l i n ∧ d.P.text n = x ∧ d.isLocal i n ∧ (reads → (d.locals[i]?).any (·.2.2)) := by
+  cases h with
+  | «local» e =>
+    simp only [Slot.check, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, Bool.or_eq_true, Bool.not_eq_true'] at k
+    exact ⟨_, _, _, rfl, e, k.1, fun r => by simpa [r] using k.2⟩
+  | member e =>
+    simp only [Slot.check, clear_append] at k
+    obtain ⟨a, b⟩ := hidden (d := d) (known _ e)
+    rw [a] at k; exact (b k.2).elim
+  | prop e =>
+    simp only [Slot.check, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, known _ e, Bool.not_true, Bool.false_and, Bool.false_eq_true, and_false] at k
+  | static e =>
+    simp only [Slot.check, Owner.check, Ctx.ownerBeyond, Bool.false_eq_true, ite_false, clear_append] at k
+    obtain ⟨a, b⟩ := hidden (d := d) (known _ e)
+    rw [a] at k; exact (b k.1).elim
+
+theorem local_known (S : Sight f c d) {x : String} (nx : isName x) {i : Local} {v : NameId × Ty × Bool} (h : Judge.local? c x = some (i, v)) (n : NameId) (e : d.P.text n = x) :
+    d.locals.any (·.1 == n) = true := by
+  obtain ⟨a, b, _⟩ := last_local h
+  rw [S.text] at b
+  rw [S.locals] at a
+  obtain rfl := text_inj S.whole nx e b
+  exact List.any_eq_true.mpr ⟨v, List.mem_iff_getElem?.mpr ⟨i, a⟩, by simp⟩
+
+theorem fixed_name (S : Sight f c d) {l : Syntax.Loc} {n : NameId} (q : Judge.numberedNode l) : Fixed f c d (.name l n) := by
+  intro want want' t s k _
+  obtain ⟨kd, s'⟩ := form (by rw [links]) s (by simp)
+  obtain ⟨one, _⟩ := one_link s' (by simp [says])
+  have nx : isName (f.text n) := s'.says.1
+  have sy := s'.says.2
+  rw [Judge.term]
+  show Holds _ ((Judge.nameTerm f c l n).build want')
+  simp only [Judge.nameTerm, Term.valued]
+  cases o : Judge.local? c (f.text n) with
+  | none =>
+    simp only [Option.map_none, S.said, Fill.meant, Option.bind_none, Option.isSome_none, Bool.false_eq_true, ite_false]
+    trivial
+  | some iv =>
+    obtain ⟨i, m, ty, full⟩ := iv
+    have known := local_known S nx o
+    simp only [Option.map_some]
+    cases t <;> simp only [kind, reduceCtorEq, exists_const, or_self] at kd
+    case const loc by_ m t =>
+      obtain ⟨rfl, e⟩ := owner_bare one sy
+      simp only [Expr.check, Owner.check, Ctx.ownerBeyond, Bool.false_eq_true, ite_false, clear_append] at k
+      obtain ⟨a, b⟩ := hidden (d := d) (known _ e)
+      rw [a] at k; exact (b k.1.1).elim
+    case field =>
+      simp only [Expr.links] at one
+      obtain ⟨_, e⟩ := last_name one
+      exact absurd ((congrArg says e).trans sy) (by simp [says, Node.of])
+    case read t ty' =>
+      simp only [Expr.check, clear_append] at k
+      obtain ⟨l', i', n', rfl, e, a, b⟩ := slot_only (name_of one sy) known k.1
+      obtain ⟨rfl, rfl, c1⟩ := local_only S nx o e a
+      have b := b rfl
+      simp only [Slot.ty, Ctx.slotBeyond, c1, Option.map_some, Slot.member?, Option.any_none, Bool.or_false, ne_eq, String.reduceEq, not_false_eq_true, clear_unless, Bool.false_eq_true, or_false,
+        beq_iff_eq, Option.some.injEq] at k
+      obtain ⟨-, rfl⟩ := k
+      simp only [c1, Option.any_some] at b
+      simp only [Judge.localValue, b, ite_true]
+      obtain rfl := placed_only (s'.2.2.1 rfl rfl).symm (by simpa [Judge.numberedNode] using q)
+      exact ⟨by rw [at_same S], rfl⟩
+
 /-! ## Parentheses -/
 
 theorem same_paren {l : Syntax.Loc} {e : Syntax.Expr} {t : Node} (h : Same (exprNode f.text (.paren l e)) t) :
@@ -147,7 +312,7 @@ theorem literal_of : ∀ (e : Syntax.Expr), Judge.covered e → ∀ {l v t}, Sam
   | .unary .., _, _, _, _, h => by
     have h := (form (by rw [links]) h (by simp)).1
     simp only [kind, reduceCtorEq] at h
-  | .binary .., _, _, _, _, h => by
+  | .binary .., _, _, _, _, h | .name .., _, _, _, _, h => by
     have h := (form (by rw [links]) h (by simp)).1
     simp only [kind, reduceCtorEq] at h
   | .postfix l (.name k n) [.call i as], _, _, _, _, h => by
@@ -459,6 +624,8 @@ theorem operand_terms (es : List (BinaryOp × Syntax.Expr)) : Judge.operandTerms
 
 /-- None of the forms is an array or a dictionary. -/
 theorem small_old (f : Fill) (c : Ctx) : ∀ (e : Syntax.Expr), Judge.covered e → (Judge.term f c e).new = false ∧ ∀ t, Same (exprNode f.text e) t → says t ≠ .array ∧ says t ≠ .dict
+  | .name .., _ => ⟨rfl, fun t h => by
+    have := h.says.2; simp only [exprNode, links, Node.chain] at h this; rw [same_made h] at this; rw [this]; exact ⟨nofun, nofun⟩⟩
   | .literal .., _ => ⟨rfl, fun t h => by
     have := h.says.2; simp only [exprNode, links, Node.chain] at h this; rw [same_made h] at this; rw [this]; exact ⟨nofun, nofun⟩⟩
   | .unary .., _ => ⟨rfl, fun t h => by
