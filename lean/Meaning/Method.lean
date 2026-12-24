@@ -332,8 +332,7 @@ is let go once all is in. -/
 def merge (more : List (Value × Value)) (over : Bool) : M Unit := do
   let more ← more.mapM fun (k, x) => takenInto c.loc c.box k x
   let go ← more.foldlM (init := []) fun go (k, x) => do
-    let es ← c.entries
-    if !over && ((← world).entry? es k).isSome then return go
+    if !over && ((← world).entry? c.box k).isSome then return go
     return go ++ (← fromWorld (·.put c.box k x))
   release go
 
@@ -343,7 +342,7 @@ def dict (key : Ty) (name : String) (types : List Ty) (convert : Option ((Value 
   let es ← c.entries
   let unit := keep .unit
   let entry (k : Value) : M (Option (Nat × Value)) := do
-    return ((← world).entry? es k).map fun j => (j, (es[j]?.map (·.2)).getD .unit)
+    return ((← world).entry? c.box k).map fun j => (j, (es[j]?.map (·.2)).getD .unit)
   match name, args with
   | "size", [] => keep (.int (.ofNat es.size))
   | "is_empty", [] => keep (.bool es.isEmpty)
@@ -379,7 +378,7 @@ def dict (key : Ty) (name : String) (types : List Ty) (convert : Option ((Value 
         -- §4.5.1c: the key is kept as it is now, and looked for again after the default is made.
         let k ← keep (← fromWorld (·.freeze (bare k)))
         let some x ← c.default | fault "NoDefault" c.loc
-        match (← world).entry? (← c.entries) k with
+        match (← world).entry? c.box k with
         | some j => keep (← out c.loc c.box c.item (((← c.entries)[j]?.map (·.2)).getD .unit))
         | none =>
           let (k, x) ← takenInto c.loc c.box k x

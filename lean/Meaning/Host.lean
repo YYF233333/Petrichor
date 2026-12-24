@@ -142,7 +142,7 @@ def slot (t : Tables) (d : Drive) (s : CoreK.Storage) (key : List Value) : Excep
   | "dict.size", [v] => return (w.dict? v).map fun es => .int (.ofNat es.size)
   | "dict.value", [v, k] | "dict.key", [v, k] =>
     let some es := w.dict? v | return none
-    let some (l, x) := (w.entry? es k).bind (es[·]?) | return some none_
+    let some (l, x) := (w.entry? v k).bind (es[·]?) | return some none_
     let inner := match typeOf p 64 s.content with | some (.option t) => t | _ => .void
     return (w.read v inner (if s.name == "dict.key" then l else x)).map some_
   | name, key =>
@@ -446,7 +446,7 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
       | _ => throw "dict.put"
   | "dict.take", [v, k] =>
     let some es := w.dict? v | throw "dict.take: no dictionary"
-    match (w.entry? es k).bind fun j => es[j]?.map (j, ·) with
+    match (w.entry? v k).bind fun j => es[j]?.map (j, ·) with
     | none => give w [none_]
     | some (j, l, x) =>
       give (w.setDict v (es.eraseIdxIfInBounds j)) [some_ (.product [some_ (seenAs (← targ 0) l), some_ (seenAs (← targ 1) x)])]
@@ -459,14 +459,14 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
   -- §4.4.4.1b §4.4.4.2c: a bare dictionary, which the host looks up itself.
   | "dict.raw.get", [v, k] =>
     let some es := w.dict? v | throw "dict.raw.get: no dictionary"
-    match (w.entry? es (bare k)).bind (es[·]?) with
+    match (w.entry? v (bare k)).bind (es[·]?) with
     | some (_, x) =>
       let (w, x) := w.handOut (.variant x)
       held (w, some_ x)
     | none => give w [none_]
   | "dict.raw.has", [v, k] =>
-    let some es := w.dict? v | throw "dict.raw.has: no dictionary"
-    give w [.bool (w.entry? es (bare k)).isSome]
+    if (w.dict? v).isNone then throw "dict.raw.has: no dictionary"
+    give w [.bool (w.entry? v (bare k)).isSome]
   | "dict.raw.set", [v, k, x] =>
     if w.readOnly v then return .fault (((w.say (.fault "ReadOnly" loc)).letGo x).letGo k) else
     taking [((own v).1, k), ((own v).2, x)] [x, k] fun
@@ -478,7 +478,7 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
   | "dict.raw.erase", [v, k] =>
     if w.readOnly v then fails "ReadOnly" else
     let some es := w.dict? v | throw "dict.raw.erase: no dictionary"
-    match (w.entry? es (bare k)).bind fun j => es[j]?.map (j, ·) with
+    match (w.entry? v (bare k)).bind fun j => es[j]?.map (j, ·) with
     | some (j, l, x) => give ((w.setDict v (es.eraseIdxIfInBounds j)).letAllGo [x, l]) [.bool true]
     | none => give w [.bool false]
   | "rt.ensure_class", [_, c] =>
@@ -584,14 +584,14 @@ def library (w : World) (loc : CoreK.Loc) (name : String) (types : List Ty) (arg
   | ["dict", "lock"], [k, _] => match args with
     | [d, key] =>
       let some es := w.dict? d | throw name
-      match (w.entry? es key).bind (es[·]?) with
+      match (w.entry? d key).bind (es[·]?) with
       | some (l, _) => run (keep (seenAs k l))
       | none => run (do keep (seenAs k (← fromWorld (·.freeze (bare key)))))
     | _ => throw name
   | ["dict", "at"], [_, v] => match args with
     | [d, key] =>
       let some es := w.dict? d | throw name
-      match (w.entry? es key).bind (es[·]?) with
+      match (w.entry? d key).bind (es[·]?) with
       | some (_, x) => run (do keep (← out (.node 0) d v x))
       | none => run (fault "KeyMissing" (.node 0))
     | _ => throw name

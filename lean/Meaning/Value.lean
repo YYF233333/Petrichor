@@ -125,16 +125,30 @@ def deep (w : World) : Nat := 1000 * (w.boxes.size + 1)
 def sameText (k : CoreK.TextKind) (s : String) (l : CoreK.TextKind) (t : String) : Bool :=
   s == t && (k == l || (k != .path && l != .path))
 
-/-- §4.4.2 §4.4.2b §4.4.2c §4.4.2d §4.4.2e §4.4.2f §4.4.3.1 Whether two values are equal, or the same key (`key`). `seen` has the pairs of
+/-- §4.4.2c §4.4.2d Two numbers, by their bits. Each `NAN` is one key (`key`). -/
+def sameFloat (key : Bool) (a b : UInt64) : Bool :=
+  let (a, b) := (Float.ofBits a, Float.ofBits b)
+  Ops.eqFloat a b || (key && a != a && b != b)
+
+/-- §4.4.2b §4.4.2c §4.4.2d Two values of the engine's type `t`, number by number (6b1d992 core/variant/variant.cpp:3171-3190). -/
+def sameWords (key : Bool) (t : String) (ms ns : List UInt64) : Bool :=
+  if (partsOf t).isEmpty || t == "Rect2i" || intVectors.contains t then ms == ns
+  else ms.length == ns.length && (ms.zip ns).all fun (a, b) => sameFloat key a b
+
+/-- §4.4.2h Whether the items of the two lists go together one by one: each is in one pair, and `goes` holds for all of them. -/
+def paired {α : Type} (goes : α → α → Bool) : List α → List α → Bool
+  | [], ys => ys.isEmpty
+  | x :: xs, ys => ys.zipIdx.any fun (y, i) => goes x y && paired goes xs (ys.eraseIdx i)
+
+/-- §4.4.2 §4.4.2b §4.4.2c §4.4.2d §4.4.2e §4.4.2f §4.4.2h §4.4.3.1 Whether two values are equal, or the same key (`key`). `seen` has the pairs of
 containers on the way here: where a pair comes again, nothing on this circle has told them
 apart. -/
 def alike (w : World) (key : Bool) : Nat → List (Value × Value) → Value → Value → Bool
   | 0, _, _, _ => false
   | fuel + 1, seen, a, b => match bare a, bare b with
     | .int m, .int n => m == n
-    | .float a, .float b =>
-      let (a, b) := (Float.ofBits a, Float.ofBits b)
-      Ops.eqFloat a b || (key && a != a && b != b)
+    | .float a, .float b => sameFloat key a b
+    | .engine t ms, .engine u ns => t == u && sameWords key t ms ns
     | .text k s, .text l t => sameText k s l t
     | .pair a as, .pair b bs => alike w key fuel seen a b && alike w key fuel seen as bs
     | .arm s a, .arm t b => s == t && alike w key fuel seen a b
@@ -145,8 +159,8 @@ def alike (w : World) (key : Bool) : Nat → List (Value × Value) → Value →
       match w.boxes[m]?, w.boxes[n]? with
       | some a, some b => a.packed == b.packed && match a.items, b.items with
         | .array xs, .array ys => xs.size == ys.size && (xs.zip ys).all fun (x, y) => go x y
-        | .dict ds, .dict es => ds.size == es.size && ds.all fun (k, x) => es.any fun (l, y) =>
-            alike w true fuel (pair :: seen) k l && go x y
+        | .dict ds, .dict es => ds.size == es.size
+            && paired (fun (k, x) (l, y) => alike w true fuel (pair :: seen) k l && go x y) ds.toList es.toList
         | _, _ => false
       | _, _ => false
     | a, b => a.unbind == b.unbind
@@ -167,9 +181,42 @@ def sameKey (w w' : World) (a b : Value) : Bool :=
 /-- §4.4.3.3 What a hash has to keep, whatever it works out: at any two moments of a run, the same key has the same hash. -/
 def IsHash (h : World → Value → UInt64) : Prop := ∀ w w' a b, sameKey w w' a b = true → h w a = h w' b
 
-/-- §4.4.4.1a The entry of a dictionary that a key finds. -/
-def entry? (w : World) (es : Array (Value × Value)) (k : Value) : Option Nat :=
-  es.findIdx? fun (l, _) => w.alike true w.deep [] l k
+/-- §4.4.4.1b How the engine looks at two values: by the hash of each, at a key itself, and at what stands in a key. -/
+inductive Look where
+  | hash | key | inner
+  deriving BEq
+
+/-- §4.4.4.1b Whether two values are alike to the engine (6b1d992 core/variant/variant.cpp:2842, 3209 and 3433, core/variant/array.cpp:189 and
+core/variant/dictionary.cpp:384). A dictionary has another hash where its entries stand in another order. A `String` and a `StringName` have one
+hash, and are the same as a key, also in a dictionary that is a key itself, but not as an item. That two others have one hash by chance is left
+out, and so is that the engine looks no deeper than a hundred containers. `seen` as for `alike`. -/
+def hostAlike (w : World) : Nat → List (Value × Value) → Look → Value → Value → Bool
+  | 0, _, _, _, _ => false
+  | fuel + 1, seen, look, a, b => match bare a, bare b with
+    | .float a, .float b => sameFloat (look != .inner) a b
+    | .engine t ms, .engine u ns => t == u && sameWords true t ms ns
+    | .text k s, .text l t => if look == .inner then k == l && s == t else sameText k s l t
+    | .unit, .bool false | .bool false, .unit => look == .hash
+    | .handle m, .handle n =>
+      let pair := (Value.handle m, Value.handle n)
+      if seen.contains pair || m == n then true else
+      let go := hostAlike w fuel (pair :: seen)
+      match w.boxes[m]?, w.boxes[n]? with
+      | some a, some b => a.packed == b.packed && match a.items, b.items with
+        | .array xs, .array ys =>
+          let item : Look := if look == .hash then .hash else if a.packed.isSome then .key else .inner
+          xs.size == ys.size && (xs.zip ys).all fun (x, y) => go item x y
+        | .dict ds, .dict es => ds.size == es.size && if look == .hash then (ds.zip es).all fun ((k, x), l, y) => go .hash k l && go .hash x y
+            else ds.all fun (k, x) => es.any fun (l, y) => go .key k l && go .inner x y
+        | _, _ => false
+      | _, _ => false
+    | a, b => a.unbind == b.unbind
+
+/-- §4.4.4.1a §4.4.4.1b The entry of the dictionary `box` that a key finds: by the rule of the engine in a bare one, and of the language in any other. -/
+def entry? (w : World) (box k : Value) : Option Nat := do
+  let es ← w.dict? box
+  let own := (w.box? box).any (·.ty == .builtin .bareDict)
+  es.findIdx? fun (l, _) => if own then w.hostAlike w.deep [] .hash l k && w.hostAlike w.deep [] .key l k else w.alike true w.deep [] l k
 
 /-- §3.5.1e2 A value with `s` layers of `T?` beside one with `t`. -/
 def layered (s t : Nat) (v : Value) : Value :=
@@ -349,7 +396,7 @@ copied and frozen. Gives what goes: the old value. -/
 def put (w : World) (box k x : Value) : World × List Value :=
   match w.dict? box with
   | none => (w, [])
-  | some es => match w.entry? es k with
+  | some es => match w.entry? box k with
     | some i =>
       ((w.hold x).setDict box (es.modify i fun (l, _) => (l, x)), [(es[i]?.map (·.2)).getD .unit])
     | none =>
