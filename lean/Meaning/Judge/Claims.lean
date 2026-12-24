@@ -126,6 +126,11 @@ def Scope.claims (s : Scope) (parens : Array Char) (all : List Attached) : Excep
     | .ok r => .ok ⟨bareWords parens a.first a.stop, a.line, r⟩
     | .error e => .error (a, e)
 
+/-- §2.3.4 The line of the first claim about a part that has one already. One claim says all that is said of a part. -/
+def again : List Told → Option Nat
+  | [] => none
+  | t :: ts => ((ts.find? (·.words == t.words)).map (·.line)).or (again ts)
+
 /-- §2.3.4 What the functions ask a reading for. -/
 def said (parens : Array Char) (all : List Told) : Said where
   parens
@@ -149,7 +154,8 @@ inductive Stands where
 
 /-- §1.4.2 What a tree says of one part: the numbers of the nodes at which it begins and ends, both of the file. -/
 inductive Shows where
-  | value (means : Stands) (type : Ty) (to : Option Ty)
+  /-- `type`: none where the part is only named, as what is called, or a variable that gets a value. -/
+  | value (means : Stands) (type : Option Ty) (to : Option Ty)
   | isType (t : TypeName) (whole : Option Ty)
   /-- §2.3.5a2 The class that a static member is named through: that of the member or one below it. -/
   | through (m : Member)
@@ -236,7 +242,7 @@ mutual
 
 /-- §1.4.2 What an expression and its parts say, where the place asks for `to` or for nothing. -/
 def Expr.shows (to : Option Ty) (e : Expr) : Shown :=
-  (begins root e.loc e, ends root e, .value (lastName locals e) e.ty to) :: match e with
+  (begins root e.loc e, ends root e, .value (lastName locals e) (some e.ty) to) :: match e with
     | .lit .. | .here _ | .self .. | .await .. => []
     | .read s _ => Slot.shows s
     | .const l o m _ => Owner.shows l m o
@@ -244,15 +250,18 @@ def Expr.shows (to : Option Ty) (e : Expr) : Shown :=
     | .array _ es _ => Into.showsAll es
     | .dict _ es _ => Entry.showsAll es
     | .unary _ _ (.mk e _ t) _ => Expr.shows (some t) e
-    | .binary o _ (.mk l _ s) (.mk r _ t) _ => operatorShows root o r :: Expr.shows (some s) l ++ Expr.shows (some t) r
+    | .binary o op (.mk l _ s) (.mk r _ t) _ =>
+      -- §3.5.1e2 A comparison names no type that one of its sides would go to.
+      let compares := op matches .equal | .notEqual | .less | .lessEqual | .greater | .greaterEqual
+      operatorShows root o r :: Expr.shows (if compares then none else some s) l ++ Expr.shows (if compares then none else some t) r
     | .logic o _ l r => operatorShows root o r :: Expr.shows none l ++ Expr.shows none r
     | .call _ f es _ => Callee.shows f ++ Into.showsAll es
-    | .method _ e link es _ => (begins root link.loc e, nodeOf root link.loc, .value (.engine e.ty link.id) .void none) :: Expr.shows none e ++ Into.showsAll es
-    | .change _ (.mk s t steps) link es _ => (slotBegins root s, nodeOf root s.loc, .value (lastName locals (.read s t)) t none)
-        :: (slotBegins root s, nodeOf root link.loc, .value (.engine t link.id) .void none) :: Slot.shows s ++ Step.shows steps ++ Into.showsAll es
+    | .method _ e link es _ => (begins root link.loc e, nodeOf root link.loc, .value (.engine e.ty link.id) none none) :: Expr.shows none e ++ Into.showsAll es
+    | .change _ (.mk s t steps) link es _ => (slotBegins root s, nodeOf root s.loc, .value (lastName locals (.read s t)) (some t) none)
+        :: (slotBegins root s, nodeOf root link.loc, .value (.engine t link.id) none none) :: Slot.shows s ++ Step.shows steps ++ Into.showsAll es
     | .new _ p link of es config _ => pathShows root link.loc p (.isType (.cls of) none) ++ Into.showsAll es ++ Named.showsAll config
     | .make l p of fields _ => pathShows root l p (.isType (.struct_ of) none) ++ Named.showsAll fields
-    | .print _ f es | .text _ f _ es => (nodeOf root f.loc, nodeOf root f.loc, .value (.function f.id) .void none) :: Expr.showsAll es
+    | .print _ f es | .text _ f _ es => (nodeOf root f.loc, nodeOf root f.loc, .value (.function f.id) none none) :: Expr.showsAll es
     | .packed l f e t => pathShows root l [f] (.isType ((headOf t).getD .variant) none) ++ Expr.shows (some t) e   -- `Expr.check` has it that `t` is a packed array.
 
 /-- §1.4.2 -/
@@ -284,9 +293,9 @@ def Owner.shows (l : At) (m : Member) : Owner → Shown
 
 /-- §2.3.4 -/
 def Callee.shows : Callee → Shown
-  | .static l o m => (ownerBegins root l o, nodeOf root l, .value (.decl (.member m)) .void none) :: Owner.shows l m o
-  | .method l e m => (begins root l e, nodeOf root l, .value (.decl (.member m)) .void none) :: Expr.shows none e
-  | .super l link m => [(nodeOf root l, nodeOf root (link.getD l), .value (.decl (.member m)) .void none)]   -- `super(...)` has no name of its own.
+  | .static l o m => (ownerBegins root l o, nodeOf root l, .value (.decl (.member m)) none none) :: Owner.shows l m o
+  | .method l e m => (begins root l e, nodeOf root l, .value (.decl (.member m)) none none) :: Expr.shows none e
+  | .super l link m => [(nodeOf root l, nodeOf root (link.getD l), .value (.decl (.member m)) none none)]   -- `super(...)` has no name of its own.
 
 /-- §1.4.2 -/
 def Slot.shows : Slot → Shown
@@ -331,15 +340,19 @@ def Stmt.shows : Stmt → Shown × List UInt32
   | .var l _ x type t init =>
     ((nodeOf root l, nodeOf root l, .declares x t) :: (type.map (Written.shows root)).toList.flatten
       ++ (init.map fun (.mk e _ t) => Expr.shows root locals (some t) e).toList.flatten, locals ++ [nodeOf root l])
-  | .assign _ (.mk s t steps) (.mk e _ u) => (placeShows s t steps ++ Expr.shows root locals (some u) e, locals)
-  | .update _ _ (.mk s t steps) _ _ (.mk e _ u) _ _ => (placeShows s t steps ++ Expr.shows root locals (some u) e, locals)
+  | .assign _ (.mk s t steps) (.mk e _ u) =>
+    -- The place itself is not read, so it has no type, and an item has no name either.
+    ((match s, steps with
+      | .item .., [] | .entry .., [] => Slot.shows root locals s
+      | _, _ => placeShows s t steps !steps.isEmpty) ++ Expr.shows root locals (some u) e, locals)
+  | .update _ _ (.mk s t steps) _ _ (.mk e _ u) _ _ => (placeShows s t steps true ++ Expr.shows root locals (some u) e, locals)
   | .expr _ e => (Expr.shows root locals none e, locals)
   | .ret _ (some (.mk e _ t)) => (Expr.shows root locals (some t) e, locals)
   | .ret _ none | .pass _ | .loop .. => ([], locals)
 where
   /-- §4.3.2.2 -/
-  placeShows (s : Slot) (t : Ty) (steps : List Step) : Shown :=
-    (slotBegins root s, nodeOf root s.loc, .value (lastName locals (.read s t)) t none) :: Slot.shows root locals s ++ Step.shows root locals steps
+  placeShows (s : Slot) (t : Ty) (steps : List Step) (read : Bool) : Shown :=
+    (slotBegins root s, nodeOf root s.loc, .value (lastName locals (.read s t)) (if read then some t else none) none) :: Slot.shows root locals s ++ Step.shows root locals steps
 
 end
 
@@ -424,7 +437,7 @@ def disagreements (P : Program) (p : Places) (shown : Shown) (all : List Told) :
             | .engine owner name => name == P.text x && owns P of owner name
             | _ => false
           | .decl b declared => a == b && line.all fun (x, l, n) => isAt P p keyed declared x l n)
-          && type.all fun (a, b) => a == u && (b.all fun b => some b == to) && (b.isSome || to.all (· == u) || to.isNone)
+          && type.all fun (a, b) => u == some a && (if to == u then none else to) == b
       | .value none (some (a, _)), .declares _ u => a == u
       | .isType a, .isType b whole => headOf a == some b && (whole.all (· == a) || whole.isNone)
       | .isType a, .through m => match headOf a with

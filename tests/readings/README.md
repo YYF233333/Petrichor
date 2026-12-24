@@ -10,12 +10,19 @@ rules list them from the source. [What has to be said](#what-has-to-be-said) is 
 rest may be left out, and where a reading says it all the same, both have to agree. What is
 neither worked out nor said is `unsettled`, and the program is then neither accepted nor refused.
 
-There is no reading of a program that the language refuses. Any text that claims to be
-one is refused, at the claim or at the place that it leaves open. Such a refusal speaks of
-the reading and never of the program, as another reading may be right.
+## What makes one right
 
-Each thing that can be said has one way to say it. Where a rule here leaves two, that is a
-mistake in this file.
+- **It says exactly what the text of the specification says, and not only something that fits.** This is about the
+  type arguments that are left out and the type of a lambda, where more than one choice can fit. In
+  `Tree.Node(value = None if n > 1 else M.LOW, kids = [])` everything goes to `Tree[int?]` too, as a `Mode` goes to an
+  `int`. But 03 §3.5.4 gives `Tree[Mode?]`, and the other one stores numbers instead of an enum.
+- **It makes up for nothing.** Where the text gives no answer, the program is refused, and no reading can
+  give one instead. There is no reading of a program that the language refuses.
+- The rules that work out type arguments and lambdas are not written yet. Until they are, a program with
+  such a claim is `unsettled`, however well it fits.
+- What is refused because of a claim speaks of the reading and never of the program, as another reading may
+  be right. A reading without any claim has chosen nothing, so what is refused then is the program.
+- Each thing that can be said has one way to say it. Where a rule here leaves two, that is a mistake in this file.
 
 The reading of `tests/cases/ch3/calls.pet` is `tests/readings/ch3/calls.reading`, in
 UTF-8. A program of several files has one for each.
@@ -75,32 +82,36 @@ of a row of operators that are worked out from the left:
 | Claim | Says |
 |---|---|
 | `` `e` : T `` | the value has the type `T` as it is read here, with all that is known at this place. For a name that is declared: the type of what is declared |
-| `` `e` : S => T `` | the value has the type `S`, and its place takes it as a `T`. If both are the same, `: S` is enough |
+| `` `e` : S => T `` | the value has the type `S`, and its place takes it as a `T`, which is another type. Without `=>` it is taken as it is, so `: S` alone is wrong where it is converted |
 | `` `n` is D `` | the name stands for the declaration `D` |
 | `` `n` is D : T ``, `` `n` is D : S => T `` | both in one |
 | `` `t` is type T `` | what stands here is a type and no value, and it is `T` |
-| `` `f` -> T `` | the function that is declared by this name gives a `T`. A lambda is named by its word `func` |
+| `` `f` -> T `` | the function that is declared by this name gives a `T` |
 | `` `while` holds x: T `` | on every way to the head of this loop, also from its end, `x` reads as a `T`. The word is `while` or `for` |
-| `` `while` holds x set `` | and has a value |
 | `` `while` holds x bound `` | and is an async method of an object that is known (03 §3.7.1 item 3) |
 | `` `while` holds x open `` | and is a signal that may go to the host (the same) |
 | `` `I` takes J.m `` | of what the parents of the interface `I` ask for by the name `m`, it takes that of `J` (02 §2.1.3 item 2). A generic `J` has its arguments here: `Source[Node2D].next` |
 
-- A part has one claim of a kind. Two that say the same are no error, two that differ are.
+- A part has one claim, and that says all that is said of it: `` `n` is D : T ``, and not one claim for `D` and one for
+  `T`. Only claims with `holds` or `takes` stand several times at one word, once for each `x` or `m`.
 - A path of names that is a type or a case is one part, the longest: of `Gear.Kind.LOW` only the whole
   is said to be something, and not `Gear` or `Gear.Kind`. The same holds in a type that is written.
 - `x` behind `holds` can be a field of a struct in a variable, as `x.hit.target`. Which `x` it is the
   place of the loop says.
-- At the head of a loop everything holds that held before the loop, but for what a claim says otherwise.
-  If `x` is named, only that holds of it which is said there.
+- At the head of a loop everything holds that held before the loop, but for what a claim says otherwise. A claim
+  about `x` says nothing of `x.hit`: if that holds no longer, it has a claim of its own. That `x` has a value is never
+  said, as no loop takes one away. Behind `holds x: T` it is neither `bound` nor `open` unless another claim says so.
+- What `holds` says is just what all ways to the head have in common (03 §3.7.1 item 5), and not less. `Node??` is wrong where `x`
+  is a `Node?` on each of them, though it is one too.
 - `=> T` stands only where the program or a declaration names a type `T` for the place: a type that is written,
-  the parameter of a function, the item of an array that is built, a field, the row of an operator. An argument of
-  `min`, `lerp` or `print`, an array whose items a method takes one by one, the value before `.m`, and an
-  argument of an annotation have `: S` alone.
-- An array, a dictionary, `Ok` or `Err` that is built for its place has the type before `=>` that it is built as, and that
-  is the one inside the layers of `T?`: `` `[n]` : Array[int] => Array[int]?? ``. `None` is built as the whole: `` `None` : float? ``.
-- What is written by `=` is named and has no type: `` `hits` is hits at 9 ``. Of `x += e` the left side is read as well, and
-  has its type.
+  the parameter of a function, the item of an array that is built, a field, the row of an operator that calculates. An
+  argument of `min`, `lerp` or `print`, an array whose items a method takes one by one, the value before `.m`, an
+  argument of an annotation, and both sides of a comparison have `: S` alone.
+- An array, a dictionary, `Ok`, `Err` or a lambda that is built for its place has the type before `=>` that it is built as, and that
+  is the one inside the layers of `T?`: `` `[n]` : Array[int] => Array[int]?? ``. `None` and `Some(e)` are built as the whole:
+  `` `None` : float? ``, `` `Some(1)` : int?? ``.
+- A name that is written by `=` has no type: `` `hits` is hits at 9 ``. In `hits[k] = h` it is read, so it has one, and of
+  `hits[k]` nothing is said. Of `x += e` the left side is read as well, and has its type.
 - Which rule converts `S` to `T` is not said, as the two types decide it.
 
 ## Declarations
@@ -154,26 +165,34 @@ The language has no way to write some types. They are written so:
 
 ## What has to be said
 
-Everything may be left out that one walk through the program finds: in the order in which it runs (04 §4.1.1), with the
-source, the declarations of all files and the claims that are made. The walk looks names up, takes a type from a
-declaration, and works out that of an expression from its parts and its place. It never tries one meaning to go
-back and take another. So only this has to be said:
+Everything may be left out that the rules work out from the source, the declarations of all files and the
+claims that are made. They look names up, take a type from a declaration, and work out that of an expression from its
+parts and its place. They never try one meaning to go back and take another.
+
+- Statement comes after statement, as each one changes what the next one sees (03 §3.7.1), and code that is never
+  reached is no exception.
+- Within a statement the order is that of the types (03 §3.2.1), and not the one in which it runs: first the place, and then
+  what is built for it. In `fs = [1, 2]` the type of `fs` comes first, though the array is made first (04 §4.3.2). In
+  `[1, 2] == fs` it is the other side.
+
+So only this has to be said:
 
 | Where | Say |
 |---|---|
 | type arguments are left out, also in `Array.map` and the like | `` `nearest` is nearest[Node2D] `` |
-| several constructors or functions of the engine take as many arguments, and more than one takes these | `` `Color` is Color(String) `` |
+| more than one constructor or function of the engine by the name takes these arguments | `` `Vector2` is Vector2(Vector2i) `` for `Vector2(cell)` |
 | a variable, constant or field of a class or struct has no type | `` `state` : enum(IDLE) `` |
-| a function has no `->`, overrides none, and gives something | `` `f` -> int `` |
+| a parameter has a default and no type, and no method above says it | `` `skip` : int `` |
 | a lambda leaves out a type that it gives or takes | `` `func` : func(Node) -> Node2D? ``, the whole type once |
-| `$A/B`, `%A` | `` `$A/B` : Sprite2D ``: the scene has it, and the source does not |
+| `$A/B`, `%A` | `` `$A/B` : Sprite2D ``, and `=> Node` if its place takes that: the scene has it, and the source does not |
 | something that held before a loop does not hold at each beginning of it | `` `while` holds x: Node? `` |
 | two parents of an interface ask for one name differently | `` `I` takes J.m `` |
 
 So these need no claim: what a name stands for, and that something is a type; the type of a literal, an operator, a call,
 an index, a pattern's variable, a loop's variable, and of a variable of a function; what an array or a dictionary is
-built as; every conversion; a type that is narrowed, and where ways meet; and what the parameters and the result of a lambda are,
-if its type is said.
+built as; every conversion; a type that is narrowed, and where ways meet; what a variable of the type `Callable` is known
+to hold (03 §3.7.1 item 3), so that `c.call(2)` has the types of that function; and what a method takes and gives that leaves its
+types to the one above (03 §3.2.2). A method without `->` that overrides none gives nothing.
 
 A compiler says everything, so that each of its decisions is compared. A person writes what has to be said, and
 whatever the case is about.
@@ -192,13 +211,14 @@ whatever the case is about.
 | `e is T`, `extends T`, `implements I`, `@parent(T)`, `[X: I]`, every type that is written | `` `T` is type T `` for each name in it that a file declares, and each class or enum of the engine. `int`, `Array`, `Vector2` and the like need nothing. For the name of a constraint `` `Default` is Default `` |
 | `f(...)` with type arguments that are left out | `is D[...]` with them |
 | `S(x = e)`, `C.new(...)`, `T.try_from(e)` | `` `S` is type S ``, and what each argument is converted to |
-| `int(e)`, `Vector2(a, b)` | `` `int` is int(float) ``, `` `Vector2` is Vector2(float, float) `` |
+| `int(e)`, `Vector2(a, b)` | `` `int` is int(float) ``, `` `Vector2` is Vector2(float, float) ``. Where the value can be assigned, that is what is done (03 §3.1.2): `int(Mode.LOW)` is `int(int)`, and `Mode.LOW` goes `=> int` |
+| `Variant(e)`, `Array(e)` that write a value of the language as data (06 §6.4) | `` `Variant` is Variant(Hit) ``, with the type of the value |
 | `E.A`, `E.B(x = e)`, `Some(e)` | `` `E.A` is E.A `` |
 | a type as a value: `Item`, `E` | `is D`, with the type of the value |
 | `const A = T` | `` `T` is type T `` if `A` is an alias, and nothing of `A`. Otherwise the type of the value |
-| `var x = e`, `const x = e`, a field, a parameter or a lambda's parameter without a type | `` `x` : T `` |
-| `func f(...)` without `->`, a lambda without `->` | `` `f` -> T `` where it is not `void` |
-| a lambda | its type and the types of its parameters. What it captures follows from the names in it |
+| `var x = e`, `const x = e`, a field or a parameter without a type | `` `x` : T `` |
+| `func f(...)` without `->` that overrides one which gives something | `` `f` -> T `` |
+| a lambda | its type, which has those of its parameters and what it gives. Neither is said again. What it captures follows from the names in it |
 | `f.bind(a, b)` | the type of the whole, and of `a` and `b` without `=>`: they are converted when it is called. If `a` is built for a type, that is its type |
 | `s.connect(f)`, `Task.all([a, b])`, `f.callv([a, b])` | as any call; the items of the literal one by one |
 | `for x in e` | the type of `e`, and `` `x` : S `` with that of an item |
@@ -285,11 +305,8 @@ And these are some of the claims that a compiler adds:
   `one` is one at 10 : T => T?
 16: var near := nearest(all.map(func(n): return n as Node2D).filter(func(n): return n != None).map(func(n): return n.unwrap()), func(n): return n.visible)
   `near` : Node2D?
-  `func`#1 -> Node2D?
-  `n`#1 : Node
   `n`#2 is n at 16#1 : Node
   `n as Node2D` : Node2D?
-  `n`#3 : Node2D?
 18: Some(var it):
   `Some` is Some
   `it` : Node2D
@@ -308,3 +325,19 @@ And these are some of the claims that a compiler adds:
 ```
 
 Line 16 declares `n` four times: `n at 16#2` is the one of the second lambda, which stands at `` `n`#3 ``.
+
+## Not settled
+
+What the rules will do here depends on some that are not written. Until then these are `unsettled`, and nobody should
+take a reading's word for them. Each is settled together with the rules of the section that is named.
+
+| Open | With |
+|---|---|
+| whether a method of the engine that gives an object can give none, as `get_child(i)`: a `Node`, or a `Node?`. The source does not say it, and neither does the engine's description | 06 §6.2 |
+| types that come from a scene or a resource by another way than `$` and `%`: `get_node("Cam")`, `load("res://a.tres")`, `preload("x.tscn")` in an expression | 06 §6.6 |
+| `f.bind(a)` without a target, where each number of arguments has to be tried, and `for x: T in [a, b]`, where each item is tried as a `T` first | 03 §3.3 item 4, 03 §3.2.4 |
+| what an array in `PackedColorArray([...])` is built as | 03 §3.3 item 2 |
+| a member that several bounds of a type parameter have, as `next` for `X: Leaf & Named` | 02 §2.7 |
+| the type arguments of `Task.any`, `Task.all` and `Task.of`, where each item can have another one | 03 §3.4 |
+| whether `hp` in a property's own accessor is the slot or the accessor again. No claim can say it | 02 §2.2 item 4 |
+| by which class a static method is chosen, `self`'s or the one that is named. No claim can say it | 02 §2.6.3 item 2 |

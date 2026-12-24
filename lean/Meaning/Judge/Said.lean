@@ -61,7 +61,7 @@ def On.owner : On → Owner
 /-- §2.3.3b -/
 def self (c : Ctx) : Ty := .cls (.script c.cls.id) []
 
-/-- §2.2.1 §2.3.3b §2.3.5a2 §2.3.5d §2.1.2.1 A member that the reading names. -/
+/-- §2.2.1 §2.3.3b §2.3.5a2 §2.3.5d §2.1.2.1 A member that the reading names. One whose type is still open is not there yet. -/
 def member (c : Ctx) (id : UInt32) (loc : At) (m : Member) (on : On) : J Before :=
   let object : Option Expr := match on with
     | .bare => some (.here (self c))
@@ -77,7 +77,8 @@ def member (c : Ctx) (id : UInt32) (loc : At) (m : Member) (on : On) : J Before 
   | some (.var _), none => .refused §"2.3.3b" id
   | none, _ => match ((c.P.struct? m.of).bind fun s => s.fields.find? (·.head.name == m.name)), on with
     | some f, .value e => .is (.value (.field loc e m.name f.ty))
-    | _, _ => .refused §"2.3.4" id
+    | some _, _ => .refused §"2.3.4" id
+    | none, _ => .unsettled s!"the name {c.P.text m.name}" id
 
 /-- §3.5.5.2 -/
 def property (c : Ctx) (id : UInt32) (loc : At) (e : Expr) (x : NameId) : J Before :=
