@@ -30,6 +30,11 @@ what it cannot notice. `seen.txt` names the cases whose author knew what the pro
 gives, as a case for a repair has it: they are no independent reading of the spec. Who
 writes such a case adds it there.
 
+`python tests/cases/entry.py` puts every program through the meaning in Lean, without
+the compiler, and runs what it accepts. It fails where something without a mark is
+refused, which would be legal code, where a program is accepted that has a mark, or
+where a case gives something else.
+
 `python tests/cases/functions.py GODOT` compares the type of each global function's
 result, for every type of its arguments, with what Godot gives. `functions.txt` has
 the differences and why.
