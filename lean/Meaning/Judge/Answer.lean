@@ -40,9 +40,6 @@ def all : List (J α) → J (List α)
   | [] => .is []
   | x :: xs => (x.both (all xs)).map fun (a, as) => a :: as
 
-/-- §1.4.2 The clause `rule` has to hold at `node`. -/
-def need (rule : String) (node : UInt32) (ok : Bool) (x : J α) : J α := if ok then x else .refused rule node
-
 /-- §1.4.2 -/
 def toOption : J α → Option α
   | .is a => some a

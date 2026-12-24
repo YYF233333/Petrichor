@@ -322,15 +322,16 @@ theorem row_inv {t : Expr} {i : UInt32} {n : Bool} {ops : List BinaryOp} {ps : L
     exact ⟨op, l, r, a, b1, .inl ⟨loc, j, s, j', s', ty, rfl, a', b2, k⟩, b⟩
 
 /-- One more operator behind a row. -/
-theorem operators_snoc {id : UInt32} {op : BinaryOp} {r : Term} : ∀ (rest : List (BinaryOp × Term)) (i : UInt32), rest ≠ [] → ∃ j, ∀ l : Term,
-    Judge.operators c id i l (rest ++ [(op, r)]) = (Judge.operators c id i l rest).bind fun e => Judge.operands c id j op (.settled e) r
-  | [x], i, _ => ⟨_, fun _ => rfl⟩
-  | (o, x) :: y :: rest, i, _ => by
-    obtain ⟨j, h⟩ := operators_snoc (id := id) (op := op) (r := r) (y :: rest) (i + 1) (by simp)
-    refine ⟨j, fun l => ?_⟩
+theorem operators_snoc {id : UInt32} {op : BinaryOp} {r : Term} : ∀ (rest : List (BinaryOp × Term)) (i : Nat) (l : Term), rest ≠ [] →
+    Judge.operators c id (.ofNat i) l (rest ++ [(op, r)]) = (Judge.operators c id (.ofNat i) l rest).bind fun e => Judge.operands c id (.ofNat (i + rest.length)) op (.settled e) r
+  | [x], i, l, _ => by simp only [List.cons_append, List.nil_append, Judge.operators, List.length_singleton, UInt32.ofNat_add]; rfl
+  | (o, x) :: y :: rest, i, l, _ => by
     simp only [List.cons_append, Judge.operators]
-    cases Judge.operands c id i o l x <;> simp only [J.bind]
-    exact h _
+    cases Judge.operands c id (.ofNat i) o l x <;> simp only [J.bind]
+    rename_i e
+    have := operators_snoc (id := id) (op := op) (r := r) (y :: rest) (i + 1) (.settled e) (by simp)
+    simp only [List.length_cons, show i + 1 + (rest.length + 1) = i + (rest.length + 1 + 1) by omega, UInt32.ofNat_add i 1] at this ⊢
+    simpa [J.bind] using this
 
 theorem sames_snoc {x y : Node} : ∀ {xs ys : List Node}, Sames (xs ++ [x]) (ys ++ [y]) → Sames xs ys ∧ Same x y
   | [], [], h => ⟨trivial, h.1⟩
@@ -365,6 +366,24 @@ theorem small_old : ∀ (e : Syntax.Expr), Small e → (Judge.term f c e).new = 
     simp only [exprNode, links, held, linkNodes, List.cons_append, List.nil_append] at this
     split at this <;> rw [this] <;> exact ⟨nofun, nofun⟩⟩
 
+theorem parts_old (c : Ctx) {first : Syntax.Expr} {rest : List (BinaryOp × Syntax.Expr)} {ps : List Node} (s0 : Small first) (small : ∀ x ∈ rest, Small x.2)
+    (s : Sames (exprNode f.text first :: operandNodes f.text rest) ps) : ∀ p ∈ ps, says p ≠ .array ∧ says p ≠ .dict := by
+  have all : ∀ (xs : List Syntax.Expr) (ps : List Node), (∀ x ∈ xs, Small x) → Sames (xs.map (exprNode f.text)) ps → ∀ p ∈ ps, says p ≠ .array ∧ says p ≠ .dict := by
+    intro xs
+    induction xs with
+    | nil => intro ps _ s p m; cases ps with
+      | nil => cases m
+      | cons => exact s.elim
+    | cons x xs ih => intro ps a s p m; cases ps with
+      | nil => cases m
+      | cons q qs => rcases List.mem_cons.mp m with rfl | m
+                     · exact (small_old (c := c) x (a x (by simp))).2 _ s.1
+                     · exact ih qs (fun y m => a y (by simp [m])) s.2 p m
+  refine all (first :: rest.map (·.2)) ps (fun x m => ?_) (by simpa [Function.comp_def, operand_nodes] using s)
+  rcases List.mem_cons.mp m with rfl | m
+  · exact s0
+  · obtain ⟨y, m', rfl⟩ := List.mem_map.mp m; exact small y m'
+
 theorem row_fits {id : UInt32} {first : Syntax.Expr} (s0 : Small first) (g0 : Good f c d first) (n : Nat) :
     ∀ (rest : List (BinaryOp × Syntax.Expr)) (t : Expr) (want : Option Ty) (i : UInt32) (b : Bool) (ps : List Node), rest.length = n → rest ≠ [] →
       (∀ x ∈ rest, Small x.2 ∧ Good f c d x.2) → Node.chain 0 (t.links d.P.text d.root) = .mk i b (.binary (rest.map (·.1))) ps →
@@ -376,24 +395,9 @@ theorem row_fits {id : UInt32} {first : Syntax.Expr} (s0 : Small first) (g0 : Go
     intro rest t want i b ps len ne good h s k
     obtain ⟨init, ⟨op, r⟩, rfl⟩ := (List.eq_nil_or_concat rest).resolve_left ne
     simp only [List.concat_eq_append] at *
+    have new := parts_old c s0 (fun x m => (good x m).1) s
     rw [operand_nodes, List.map_append, ← List.cons_append] at s
     have ⟨sr, gr⟩ := good (op, r) (by simp)
-    have new : ∀ p ∈ ps, says p ≠ .array ∧ says p ≠ .dict := by
-      have all : ∀ (xs : List Syntax.Expr) (ps : List Node), (∀ x ∈ xs, Small x) → Sames (xs.map (exprNode f.text)) ps → ∀ p ∈ ps, says p ≠ .array ∧ says p ≠ .dict := by
-        intro xs
-        induction xs with
-        | nil => intro ps _ s p m; cases ps with
-          | nil => cases m
-          | cons => exact s.elim
-        | cons x xs ih => intro ps a s p m; cases ps with
-          | nil => cases m
-          | cons q qs => rcases List.mem_cons.mp m with rfl | m
-                         · exact (small_old (c := c) x (a x (by simp))).2 _ s.1
-                         · exact ih qs (fun y m => a y (by simp [m])) s.2 p m
-      refine all (first :: (init ++ [(op, r)]).map (·.2)) ps (fun x m => ?_) (by simpa [Function.comp_def] using s)
-      rcases List.mem_cons.mp m with rfl | m
-      · exact s0
-      · obtain ⟨y, m', rfl⟩ := List.mem_map.mp m; exact (good y m').1
     obtain ⟨op', l, r', kl, kr, j, shape⟩ := row_inv h new k
     rw [operand_terms, List.map_append]
     rcases shape with ⟨o, rfl⟩ | ⟨ops, ps', e, o, rfl⟩
@@ -419,8 +423,7 @@ theorem row_fits {id : UInt32} {first : Syntax.Expr} (s0 : Small first) (g0 : Go
             obtain ⟨_, _, _, _, _, _, x⟩ := row_inv e (by have := s1.1; intro q m; simp only [List.mem_singleton] at m; subst m; exact (small_old (c := c) first s0).2 _ s1.1) kl
             rcases x with ⟨x, _⟩ | ⟨_, _, _, x, _⟩ <;> simp at x
           | cons => exact s1.2.elim
-      obtain ⟨j', h'⟩ := operators_snoc (c := c) (id := id) (op := op) (r := Judge.term f c r) (init.map fun e => (e.1, Judge.term f c e.2)) 0 (by simpa using ne)
-      rw [h']
+      rw [show (0 : UInt32) = .ofNat 0 from rfl, operators_snoc _ _ _ (by simpa using ne)]
       have := ih init l none i true ps' (by simpa using len) ne (fun x m => good x (by simp [m])) e (by rw [operand_nodes]; exact s1) kl
       rw [operand_terms] at this
       exact holds_bind this fun v fv => operands_fit rfl (small_old r sr).1 fv (gr none none r' rfl s2 kr (.inl rfl)) j

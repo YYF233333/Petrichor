@@ -272,17 +272,18 @@ theorem own_call {R : Expr → Prop} {id name : UInt32} {g : Func} {ps : List (U
     simp only [Bool.not_eq_true', Bool.not_eq_false, List.isEmpty_iff, Callee.check, Owner.check, List.append_eq_nil_iff, need_nil, Bool.true_and] at p
     exact holds_map (h p.1.2).1 fun _ _ => (h p.1.2).2 _ _ _
 
+/-- §3.5.2.2 An object has no method of a container. -/
+theorem no_container {want : Option Ty} {loc : At} {u : Ty} {link : Name} {args : List Into} {ty : Ty} (h : (Expr.method loc (.here u) link args ty).check d want = []) : False := by
+  simp only [Expr.check, List.append_eq_nil_iff, need_nil, Bool.and_eq_true, beq_iff_eq] at h
+  rw [show methodOf d.H (Expr.here u).ty _ _ = none by rw [Expr.ty, h.1.1.2]; rfl] at h
+  simp at h
+
 theorem good_call {l k i : Syntax.Loc} {n : NameId} {as : List Syntax.Arg} (A : Agree f c d) (g : ∀ es : List Syntax.Expr, as = es.map .value → ∀ e ∈ es, Good f c d e) :
     Good f c d (.postfix l (.name k n) [.call i as]) := by
   intro want want' t _ s h _
   obtain ⟨isN, ps, t', s⟩ := call_links s
   rw [Judge.term]
   simp only [Judge.chain, A.said, Judge.linkTerms, Term.valued, Judge.bareCall]
-  -- §3.5.2.2: an object has no method of a container.
-  have container {loc u link args ty} (h : (Expr.method loc (.here u) link args ty).check d want = []) : False := by
-    simp only [Expr.check, List.append_eq_nil_iff, need_nil, Bool.and_eq_true, beq_iff_eq] at h
-    rw [show methodOf d.H (Expr.here u).ty _ _ = none by rw [Expr.ty, h.1.1.2]; rfl] at h
-    simp at h
   split
   · trivial
   rename_i x
@@ -294,7 +295,7 @@ theorem good_call {l k i : Syntax.Loc} {n : NameId} {as : List Syntax.Arg} (A : 
     cases t' with
     | static e _ => have := (callee_bare (.inl rfl) h).1; rw [e, A.listed.1] at this; cases this
     | method e _ => have := (callee_bare (.inr ⟨_, rfl⟩) h).1; rw [e, A.listed.1] at this; cases this
-    | container => exact (container h).elim
+    | container => exact (no_container h).elim
     | make e =>
       simp only [Expr.check, List.append_eq_nil_iff, need_nil, e, A.listed.1] at h
       exact absurd h.1.1.2 (by simp)
@@ -338,7 +339,7 @@ theorem good_call {l k i : Syntax.Loc} {n : NameId} {as : List Syntax.Arg} (A : 
       cases t' with
       | static e e' => subst e'; exact fits h ⟨_, .inl rfl⟩ e s
       | method e e' => subst e'; exact fits h ⟨_, .inr ⟨_, rfl⟩⟩ e s
-      | container => exact (container h).elim
+      | container => exact (no_container h).elim
       | make e => simp only [Expr.check, List.append_eq_nil_iff] at h; exact (none h.1.1.1.1.2 e).elim
       | print e => simp only [Expr.check, List.append_eq_nil_iff, need_nil, e, beq_iff_eq] at h; exact absurd h.2 pr
       | text e =>

@@ -106,11 +106,6 @@ inductive LinkTerm where
   | index (loc : Syntax.Loc) (at_ : UInt32) (i : Term)
   | other (loc : Syntax.Loc) (form : String)
 
-/-- §1.4.2 The first word of an expression. -/
-def firstWord : Syntax.Expr → UInt32
-  | .name l _ | .super l | .self l | .literal l _ | .getNode l _ | .array l _ | .dict l _ | .paren l _ | .lambda l .. | .postfix l .. | .binary l ..
-  | .unary l .. | .await l _ | .cast l .. | .typeTest l .. | .ternary l .. | .type l _ | .hole l _ => l.first
-
 /-- §1.4.2 The number of an expression, without its parentheses. -/
 def exprId : Syntax.Expr → UInt32
   | .paren _ e => exprId e
