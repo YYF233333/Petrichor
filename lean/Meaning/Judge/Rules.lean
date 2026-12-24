@@ -113,10 +113,12 @@ compared with, the slice does not have. -/
 def operands (c : Ctx) (id i : UInt32) (op : BinaryOp) (l r : Term) : J Expr :=
   if op == .in_ || op == .notIn then .unsettled "`in`" id
   else if (op == .equal || op == .notEqual) && (l.none || r.none) then .unsettled "a comparison with `None`" id
-  else if op == .and || op == .or then ((l.build none).both (r.build none)).bind fun (a, b) => binary c id i op a b
+  -- What the right side can be rests on the left one: §3.7.1.2 on what `and` has found out, §3.5.1e5 on whether it is a text.
+  else if op == .and || op == .or || op == .modulo && !l.new then (l.build none).bind fun a =>
+    if op == .modulo && a.ty.isText then .unsettled "a format" id
+    else (r.build (if op == .modulo && r.new then some a.ty.peel.2 else none)).bind fun b => binary c id i op a b
   else if l.new && !r.new then (r.build none).bind fun b => (l.build (some b.ty.peel.2)).bind fun a => binary c id i op a b
-  else if r.new && !l.new then (l.build none).bind fun a =>
-    if op == .modulo && a.ty.isText then .unsettled "a format" id else (r.build (some a.ty.peel.2)).bind fun b => binary c id i op a b
+  else if r.new && !l.new then (l.build none).bind fun a => (r.build (some a.ty.peel.2)).bind fun b => binary c id i op a b
   else ((l.build none).both (r.build none)).bind fun (a, b) => binary c id i op a b
 
 /-- §3.2.1h §3.2.1h1 §3.2.3 The type that a new array is built as, and that of its items. `bare`: that of the bare kind. -/
@@ -212,9 +214,9 @@ def assign (c : Ctx) (id at_ : UInt32) (p : Place) (value : Term) : J (Stmt × C
 
 /-- §3.5.5.3 §3.2.1d -/
 def update (c : Ctx) (id : UInt32) (op : BinaryOp) (p : Place) (value : Term) : J (Stmt × Ctx) :=
+  if op == .modulo && p.ty.isText then .unsettled "a format" id else
   let want := if value.new then some p.ty.peel.2 else none
   (value.build want).bind fun e =>
-    if op == .modulo && p.ty.isText then .unsettled "a format" id else
     match row c.H op p.ty e.ty with
     | none => .refused §"3.5.5.3" id
     | some (s, t, u) => match Types.conv c.H [] {} p.ty s, Types.conv c.H [] {} e.ty t with
@@ -229,7 +231,7 @@ def give (c : Ctx) (id : UInt32) (value : Option (UInt32 × Term)) : J Stmt :=
   | none => if c.ret == .void then .is (.ret (at_ c id) none) else .refused §"3.2.2f" id
   | some (at_, p) =>
     if c.ret == .void then (p.build none).bind fun e =>
-      if c.said && e.ty == .void then .is (.ret (Judge.at_ c id) (some (.mk e .same .void))) else .refused §"3.1.1" id
+      if e.ty != .void then .refused §"3.2.2f" id else if c.said then .is (.ret (Judge.at_ c id) (some (.mk e .same .void))) else .refused §"3.1.1" at_
     else (fit c at_ c.ret p).map fun e => .ret (Judge.at_ c id) (some e)
 
 end Judge

@@ -53,7 +53,7 @@ inductive Why where
   /-- By the reading that is given, no tree is right here. Another reading can have one, so this says nothing of the source. -/
   | misread
   | unsettled
-  deriving Repr, BEq, DecidableEq
+  deriving Repr, DecidableEq
 
 /-- §1.4.1.2a What the functions say of the parts of a file that have no tree. -/
 structure Lack where
@@ -169,6 +169,7 @@ def result (f : Fill) (c : Ctx) (x : Syntax.Ident) (id : UInt32) : Option Syntax
 def header (f : Fill) (c : Ctx) (way : List String) : Syntax.Item → Option (J Func)
   | .func loc notes pub static async (some x) none (.present _ params) ret (some (.present block _)) =>
     if async then some (.unsettled "`async`" loc.id) else
+    if c.engineCalls (f.text x.name) then some (.unsettled s!"the engine calls {f.text x.name}" loc.id) else   -- §3.2.2c: it can say the types that are left out.
     some (((annotations f notes).both ((J.all (params.map (param f c))).both (result f c x loc.id ret))).map fun (annotations, params, type, ret) =>
       { head := { loc := .node loc.id, name := f.name x.name, pub, annotations }
         piece := ".".intercalate (way ++ [f.text x.name]), static, params, type, ret, root := block.id, body := [] })

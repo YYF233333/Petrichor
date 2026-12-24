@@ -161,9 +161,9 @@ def engine (names : List String) : Claims := { types with
 #guard goes (report (engine ["Node2D"]) [[extends_ "Node2D", Refused.x]]) ["the type Node2D"]
 #guard (report (engine ["Node2D"]) [[extends_ "Node2D", Refused.x]]).compared == 0
 #guard (report (engine ["Timer"]) [[extends_ "Timer", Refused.x]]).accepted
--- The tree has to say the same class, and the engine has to have it.
-#guard !(report { types with type := fun _ => (.cls (.engine (id "Timer")), .cls (.engine (id "Timer")) []) } [[extends_ "Node2D"]]).breaches.isEmpty
-#guard !(report (engine ["Resource2"]) [[extends_ "Resource2"]]).breaches.isEmpty
+-- Whatever the tree says of such a class, it is not taken. Nor is one of which nothing is known: it could be an autoload (02 2.3.3c).
+#guard goes (report { types with type := fun _ => (.cls (.engine (id "Timer")), .cls (.engine (id "Timer")) []) } [[extends_ "Node2D"]]) ["the type Node2D"]
+#guard goes (report (engine ["Resource2"]) [[extends_ "Resource2"]]) ["the type Resource2"]
 -- An inner class is an item, and goes as one.
 #guard goes (report types [[class_ (some "Inner") [] (some (ty "Node2D"))]] [0]) ["the type Node2D"]
 -- §2.5a: an annotation at the head of the file is an item too.

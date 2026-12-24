@@ -2,6 +2,7 @@
 The same as `Meaning.Proof.Expr` for a call of a bare name, and all the forms together.
 -/
 import Meaning.Proof.Expr
+import Meaning.Proof.Names
 
 namespace Meaning.Proof
 open Types (Ty NameId DeclId)
@@ -152,38 +153,44 @@ theorem arg_nodes (es : List Syntax.Expr) : argNodes f.text (es.map .value) = es
   | nil => rfl
   | cons e es ih => simp only [List.map_cons, argNodes, ih]; rfl
 
-theorem small_args : ∀ {es : List Syntax.Expr}, SmallArgs (es.map .value) → ∀ e ∈ es, Small e
-  | _ :: _, s, _, .head _ => s.1
-  | _ :: _, s, _, .tail _ m => small_args s.2 _ m
+theorem call_ids {l k i : Syntax.Loc} {n : NameId} {as : List Syntax.Arg} {a b : UInt32} {s1 s2 : Says} {p1 p2 : List Node}
+    (h : Same (exprNode f.text (.postfix l (.name k n) [.call i as])) (.mk 0 false .chain [.of a s1 p1, .of b s2 p2])) : k.id = a ∧ i.id = b := by
+  simp only [exprNode, links, held, linkNodes, List.cons_append, List.nil_append] at h
+  split at h
+  · obtain ⟨_, _, _, x, y, _⟩ := h
+    rw [same_made x] at x
+    rw [same_made y] at y
+    exact ⟨x.2.2.1 rfl rfl, y.2.2.1 rfl rfl⟩
+  · exact absurd h.2.2.2.1 not_broken
 
-theorem arguments_fit {id : UInt32} : ∀ (ts : List Ty) (es : List Syntax.Expr) (args : List Into), (∀ e ∈ es, Good f c d e) → (∀ t ∈ ts, plain t) →
-    Sames (es.map (exprNode f.text)) (Into.nodes d.P.text d.root args) → Into.checkAll d args = [] → Into.areTo ts args →
-    Holds (fun _ => True) (Judge.arguments c id ts (es.map fun e => (Judge.exprId e, Judge.term f c e)))
-  | [], [], _, _, _, _, _, _ => trivial
-  | [], _ :: _, [], _, _, s, _, _ => s.elim
-  | [], _ :: _, _ :: _, _, _, _, _, a => by simp [Into.areTo] at a
-  | _ :: _, _, [], _, _, _, _, a => by simp [Into.areTo] at a
-  | _ :: _, [], _ :: _, _, _, s, _, _ => s.elim
-  | t :: ts, e :: es, .mk u k to :: args, g, p, s, h, a => by
+theorem arguments_only (S : Sight f c d) {id : UInt32} : ∀ (ts : List Ty) (es : List Syntax.Expr) (args : List Into), (∀ e ∈ es, Fixed f c d e) →
+    Sames (es.map (exprNode f.text)) (Into.nodes d.P.text d.root args) → Clear (Into.checkAll d args) → Into.areTo ts args →
+    Holds (· = args) (Judge.arguments c id ts (es.map fun e => (Judge.exprId e, Judge.term f c e)))
+  | [], [], [], _, _, _, _ => rfl
+  | _, [], _ :: _, _, s, _, _ => s.elim
+  | _, _ :: _, [], _, s, _, _ => s.elim
+  | [], _, _ :: _, _, _, _, a => by simp [Into.areTo] at a
+  | _ :: _, _, [], _, _, _, a => by simp [Into.areTo] at a
+  | t :: ts, e :: es, .mk u k to :: args, g, s, h, a => by
     simp only [Into.areTo, Bool.and_eq_true, beq_iff_eq] at a
     obtain ⟨rfl, a⟩ := a
-    simp only [Into.checkAll, Into.check, List.append_eq_nil_iff, need_nil, beq_iff_eq] at h
-    have pt := p to (by simp)
-    refine holds_map (holds_both (P := fun _ => True) (holds_bind (g e (by simp) (some to) (some to) u pt s.1 h.1.1 (.inl rfl)) fun v ⟨tv, pv⟩ => ?_)
-      (arguments_fit ts es args (fun e m => g e (by simp [m])) (fun t m => p t (by simp [m])) s.2 h.2 a)) fun _ _ => trivial
-    simp only [Judge.into, tv, conv_plain c.H d.H {} _ _ pv pt, h.1.2]
-    trivial
+    simp only [Into.checkAll, Into.check, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, beq_iff_eq] at h
+    refine holds_map (holds_both (P := (· = .mk u k to)) (holds_bind (g e (by simp) (some to) (some to) u s.1 h.1.1 (.inl rfl)) fun v ⟨e, _⟩ => ?_)
+      (arguments_only S ts es args (fun e m => g e (by simp [m])) s.2 h.2 a)) ?_
+    · subst e; simp only [Judge.into, S.hier, h.1.2]; exact rfl
+    · rintro ⟨_, _⟩ ⟨x, y⟩; simp only at x y; rw [x, y]
 
-theorem shown_fit : ∀ (es : List Syntax.Expr) (args : List Expr), (∀ e ∈ es, Good f c d e) → Sames (es.map (exprNode f.text)) (Expr.nodes d.P.text d.root args) →
-    Expr.checkAll d args = [] → Holds (fun _ => True) (J.all ((es.map fun e => (Judge.exprId e, Judge.term f c e)).map fun (at_, p) => Judge.shown at_ p))
-  | [], _, _, _, _ => trivial
+theorem shown_only : ∀ (es : List Syntax.Expr) (args : List Expr), (∀ e ∈ es, Fixed f c d e) → Sames (es.map (exprNode f.text)) (Expr.nodes d.P.text d.root args) →
+    Clear (Expr.checkAll d args) → Holds (· = args) (J.all ((es.map fun e => (Judge.exprId e, Judge.term f c e)).map fun (at_, p) => Judge.shown at_ p))
+  | [], [], _, _, _ => rfl
+  | [], _ :: _, _, s, _ => s.elim
   | _ :: _, [], _, s, _ => s.elim
   | e :: es, u :: args, g, s, h => by
-    simp only [Expr.checkAll, List.append_eq_nil_iff, need_nil, bne_iff_ne] at h
-    refine holds_map (holds_both (P := fun _ => True) (holds_bind (g e (by simp) none none u rfl s.1 h.1.1 (.inl rfl)) fun v ⟨tv, _⟩ => ?_)
-      (shown_fit es args (fun e m => g e (by simp [m])) s.2 h.2)) fun _ _ => trivial
-    rw [tv]
-    simp [h.1.2, Holds]
+    simp only [Expr.checkAll, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, bne_iff_ne] at h
+    refine holds_map (holds_both (P := (· = u)) (holds_bind (g e (by simp) none none u s.1 h.1.1 (.inl rfl)) fun v ⟨e, _⟩ => ?_)
+      (shown_only es args (fun e m => g e (by simp [m])) s.2 h.2)) ?_
+    · subst e; simp only [beq_iff_eq, h.1.2, ite_false]; exact rfl
+    · rintro ⟨_, _⟩ ⟨x, y⟩; simp only at x y; rw [x, y]
 
 /-! ## The name -/
 
@@ -223,138 +230,172 @@ theorem bare_name {n : NameId} {of : DeclId} {g : Func} (h : c.bare n = .member 
       · simp at h
     all_goals simp at h
 
-/-- §2.3.5a2 A path of one name is one of a type, which no variable of the function and no function of a class hides. -/
-theorem path_one {r : String} {loc : At} {n : Name} {means : TypeName} (h : d.isPath r loc [n] means = []) :
-    (∃ t, d.P.typeNamed (d.P.scopes d.cls) n.id = some t ∧ t.means = means) ∧ d.locals.any (·.1 == n.id) = false ∧ ∀ of g, d.bare n.id ≠ .member of (.func g) := by
-  unfold Ctx.isPath at h
-  simp only at h
-  split at h
-  · simp at h
-  · rename_i t e
-    simp only [Ctx.isPath.behind, List.append_eq_nil_iff, need_nil, beq_iff_eq, Bool.not_eq_true', Bool.or_eq_false_iff] at h
-    refine ⟨⟨t, e, h.2⟩, h.1.1.1, fun of g b => ?_⟩
-    rw [b] at h; simp at h
+@[simp] theorem need_nil {r : String} {l : At} {b : Bool} : c.need r l b = [] ↔ b = true := by cases b <;> simp [Ctx.need]
+@[simp] theorem unless_nil {o : Bool} {r : String} {l : At} {b : Bool} : c.needUnless o r l b = [] ↔ b = true := by
+  cases b <;> cases o <;> simp [Ctx.needUnless, Ctx.leftOut]
 
-/-- A call that the verifier takes calls what its bare name means, and no function of the language. -/
-theorem callee_bare {loc l : At} {m : Member} {g : Callee} {args : List Into} {ty : Ty} {want : Option Ty}
-    (e : g = .static l .bare m ∨ ∃ u, g = .method l (.here u) m) (h : (Expr.call loc g args ty).check d want = []) :
-    isPreset (d.P.text m.name) = false ∧ (∃ what, d.bare m.name = .member m.of what) ∧ Into.checkAll d args = [] ∧
-      ∀ g', (d.P.class? m.of).bind (·.member? m.name) = some (.func g') → Into.areTo (g'.params.map (·.ty)) args ∧ ty = g'.ret := by
-  have found {loc : At} {o : Bool} (h : d.found loc m (d.bare m.name) o = []) : ∃ what, d.bare m.name = .member m.of what := by
-    unfold Ctx.found at h
-    split at h <;> simp only [left_out, need_nil, Bool.false_eq_true, List.append_eq_nil_iff, Bool.and_eq_true, beq_iff_eq] at h
-    rename_i of what e
-    exact ⟨what, by rw [e, h.1.1]⟩
-  have func : g.func = m := by rcases e with rfl | ⟨_, rfl⟩ <;> rfl
-  simp only [Expr.check, List.append_eq_nil_iff, func] at h
-  obtain ⟨⟨c, a⟩, h⟩ := h
-  have : isPreset (d.P.text m.name) = false ∧ ∃ what, d.bare m.name = .member m.of what := by
-    rcases e with rfl | ⟨u, rfl⟩
-    · simp only [Callee.check, Owner.check, List.append_eq_nil_iff, need_nil, Bool.true_and, Bool.not_eq_true'] at c
-      exact ⟨c.1.2, found c.1.1⟩
-    · simp only [Callee.check, List.append_eq_nil_iff, need_nil, Bool.not_eq_true'] at c
-      exact ⟨c.1.2.2, found c.1.2.1⟩
-  refine ⟨this.1, this.2, a, fun g' e => ?_⟩
-  rw [e] at h
-  simpa using h
+theorem print_known : presetNames.contains "print" = true := by decide
 
-/-- The function answers a call only for a name that is none of the language. -/
-theorem own_call {R : Expr → Prop} {id name : UInt32} {g : Func} {ps : List (UInt32 × Term)}
-    (h : isPreset (c.P.text g.head.name) = false → Holds (fun _ => True) (Judge.arguments c id (g.params.map (·.ty)) ps) ∧ ∀ loc of es, R (.call loc of es g.ret)) : Holds R (Judge.ownCall c id name g ps) := by
-  unfold Judge.ownCall
-  cases g.static <;> simp only [Bool.false_eq_true, ite_true, ite_false] <;> split
-  · trivial
-  · rename_i p
-    simp only [Bool.not_eq_true', Bool.not_eq_false, List.isEmpty_iff, Callee.check, List.append_eq_nil_iff, need_nil] at p
-    exact holds_map (h p.1.2.2).1 fun _ _ => (h p.1.2.2).2 _ _ _
-  · trivial
-  · rename_i p
-    simp only [Bool.not_eq_true', Bool.not_eq_false, List.isEmpty_iff, Callee.check, Owner.check, List.append_eq_nil_iff, need_nil, Bool.true_and] at p
-    exact holds_map (h p.1.2).1 fun _ _ => (h p.1.2).2 _ _ _
+/-- A path of one name is one of a type. No function of a class has the name, and none of the slice's own functions. -/
+theorem path_one {n : Name} {of : DeclId} {g : Func} {r : String} {loc : At} (o : r ≠ "outside") (b : d.bare n.id = .member of (.func g)) :
+    d.pathBeyond [n] = false ∧ ∀ means, ¬ Clear (d.isPath r loc [n] means) := by
+  constructor
+  · simp [Ctx.pathBeyond, b]
+  · intro means
+    unfold Ctx.isPath
+    simp only [b]
+    split <;> simp [o]
 
-/-- §3.5.2.2 An object has no method of a container. -/
-theorem no_container {want : Option Ty} {loc : At} {u : Ty} {link : Name} {args : List Into} {ty : Ty} (h : (Expr.method loc (.here u) link args ty).check d want = []) : False := by
-  simp only [Expr.check, List.append_eq_nil_iff, need_nil, Bool.and_eq_true, beq_iff_eq] at h
+/-- §3.5.2.2 An object has no method of a container, and a bare name stands for no other method. -/
+theorem no_container {want : Option Ty} {loc : At} {u : Ty} {link : Name} {args : List Into} {ty : Ty} : ¬ Clear ((Expr.method loc (.here u) link args ty).check d want) := by
+  intro h
+  simp only [Expr.check, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, Bool.and_eq_true, beq_iff_eq] at h
   rw [show methodOf d.H (Expr.here u).ty _ _ = none by rw [Expr.ty, h.1.1.2]; rfl] at h
   simp at h
 
-theorem good_call {l k i : Syntax.Loc} {n : NameId} {as : List Syntax.Arg} (A : Agree f c d) (g : ∀ es : List Syntax.Expr, as = es.map .value → ∀ e ∈ es, Good f c d e) :
-    Good f c d (.postfix l (.name k n) [.call i as]) := by
-  intro want want' t _ s h _
-  obtain ⟨isN, ps, t', s⟩ := call_links s
+/-- What the verifier has seen of a call of a bare name, where a function of the class has that name. -/
+theorem callee_only {loc p : At} {m : Member} {u : Callee} {args : List Into} {ty : Ty} {want : Option Ty} {of : DeclId} {g : Func}
+    (e : u = .static p .bare m ∨ ∃ v, u = .method p (.here v) m) (b : d.bare m.name = .member of (.func g)) (look : (d.P.class? of).bind (·.member? m.name) = some (.func g))
+    (h : Clear ((Expr.call loc u args ty).check d want)) :
+    m.of = of ∧ u = (if g.static then .static p .bare m else .method p (.here (.cls (.script d.cls.id) [])) m) ∧ Clear (Into.checkAll d args) ∧
+      Into.areTo (g.params.map (·.ty)) args ∧ ty = g.ret := by
+  obtain ⟨o, x⟩ := m
+  have found {l : At} {o' q : Bool} (h : Clear (d.found l ⟨o, x⟩ (d.bare x) o' q)) : o = of ∧ g.static = o' := by
+    simp only at b
+    simp only [b, Ctx.found, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, Bool.and_eq_true, beq_iff_eq, Declared.onClass] at h
+    exact ⟨h.1.1.symm, h.1.2⟩
+  have rest (o' : o = of) (h : Clear (match (d.P.class? u.func.of).bind (·.member? u.func.name) with
+      | some (.func g) => d.need "3.3.1a" loc (Into.areTo (g.params.map (·.ty)) args && ty == g.ret)
+      | _ => if d.isPacked u args then d.need "3.3.2b" loc false else if d.calleeBeyond u then [] else d.need "3.3.1a" loc (d.isLeft u.func)))
+      (fo : u.func = ⟨o, x⟩) : Into.areTo (g.params.map (·.ty)) args ∧ ty = g.ret := by
+    subst o'
+    simp only at look
+    rw [fo] at h
+    simp only [look] at h
+    simpa using h
+  simp only [Expr.check, clear_append] at h
+  obtain ⟨⟨h1, h2⟩, h3⟩ := h
+  rcases e with rfl | ⟨v, rfl⟩
+  · simp only [Callee.check, Owner.check, clear_append] at h1
+    obtain ⟨a, s⟩ := found h1.1.1
+    obtain ⟨r1, r2⟩ := rest a h3 rfl
+    exact ⟨a, by simp [s], h2, r1, r2⟩
+  · simp only [Callee.check, Expr.check, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, Bool.and_eq_true, beq_iff_eq] at h1
+    obtain ⟨a, s⟩ := found h1.1.2.1
+    obtain ⟨r1, r2⟩ := rest a h3 rfl
+    exact ⟨a, by simp [s, h1.1.1.2], h2, r1, r2⟩
+
+theorem fixed_call (S : Sight f c d) {l k i : Syntax.Loc} {n : NameId} {as : List Syntax.Arg} (nk : Judge.numberedNode k) (ni : Judge.numberedNode i)
+    (g : ∀ es : List Syntax.Expr, as = es.map .value → ∀ e ∈ es, Fixed f c d e) : Fixed f c d (.postfix l (.name k n) [.call i as]) := by
+  intro want want' t s0 h _
+  simp only [Judge.numberedNode, bne_iff_ne] at nk ni
+  obtain ⟨isN, ps, t', s⟩ := call_links s0
   rw [Judge.term]
-  simp only [Judge.chain, A.said, Judge.linkTerms, Term.valued, Judge.bareCall]
+  simp only [Judge.chain, S.said, Judge.linkTerms, Term.valued, Judge.bareCall]
   split
   · trivial
   rename_i x
-  simp only [bne_iff_ne, ne_eq, Decidable.not_not] at x
+  simp only [bne_iff_ne, ne_eq, Decidable.not_not, S.text] at x
+  have one {m : NameId} (e : d.P.text m = f.text n) : m = f.name n := text_inj S.whole isN e x
   split
   · rename_i pr
     simp only [beq_iff_eq] at pr
-    rw [pr] at t'
+    refine holds_bind (values_hold as) fun _ ⟨es, a, b⟩ => ?_
+    subst a b
+    rw [arg_nodes] at s
+    have shut {o : Bool} {l : At} {b : Bool} {m : NameId} (e : d.P.text m = f.text n) (h : Clear (d.needUnless (d.callBeyond m) "2.3.3a" l (!(isPreset (d.P.text m))))) : False := by
+      have q : d.callBeyond m = false := by unfold Ctx.callBeyond; rw [e, pr, print_known]; rfl
+      simp [q, e, pr, S.listed.1] at h
     cases t' with
-    | static e _ => have := (callee_bare (.inl rfl) h).1; rw [e, A.listed.1] at this; cases this
-    | method e _ => have := (callee_bare (.inr ⟨_, rfl⟩) h).1; rw [e, A.listed.1] at this; cases this
+    | static e _ =>
+      simp only [Expr.check, Callee.check, Owner.check, Ctx.ownerBeyond, clear_append, Bool.true_and, ite_true] at h
+      exact (shut (o := true) (b := true) e h.1.1.1.2).elim
+    | method e _ =>
+      simp only [Expr.check, Callee.check, clear_append] at h
+      exact (shut (o := true) (b := true) e h.1.1.1.2.2).elim
     | container => exact (no_container h).elim
-    | make e =>
-      simp only [Expr.check, List.append_eq_nil_iff, need_nil, e, A.listed.1] at h
-      exact absurd h.1.1.2 (by simp)
-    | text e => simp only [Expr.check, List.append_eq_nil_iff, need_nil, e, beq_iff_eq] at h; split at h <;> simp at h
+    | @make loc n' of fields ty e =>
+      have q : d.pathBeyond [n'] = false := by
+        cases y : d.P.typeNamed (d.P.scopes d.cls) n'.id <;> simp only [Ctx.pathBeyond, y, e, pr, print_known, Ctx.pathBeyond.behind, Bool.not_true, Bool.and_false]
+      simp only [Expr.check, q, Bool.false_eq_true, ite_false, clear_append, e, pr, S.listed.1, ne_eq, String.reduceEq, not_false_eq_true, clear_need, Bool.not_true] at h
+      exact h.2.1.1.2.elim
+    | text e => simp only [Expr.check, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, e, pr, beq_iff_eq] at h; split at h <;> simp at h
     | packed e =>
-      simp only [Expr.check, List.append_eq_nil_iff, e, show packedNames.lookup "print" = none from rfl, need_nil, Bool.false_eq_true, and_false] at h
-    | print e e' =>
+      simp only [Expr.check, clear_append, e, pr, show packedNames.lookup "print" = none from rfl, ne_eq, String.reduceEq, not_false_eq_true, clear_need, Bool.false_eq_true, and_false] at h
+    | @print loc n' args e e' =>
       subst e'
-      simp only [Expr.check, List.append_eq_nil_iff] at h
-      refine holds_bind (values_hold as) fun ps ⟨es, a, b⟩ => ?_
-      subst a b
-      rw [arg_nodes] at s
-      exact holds_map (shown_fit es _ (g es rfl) s h.1) fun _ _ => ⟨rfl, rfl⟩
+      obtain ⟨a, b⟩ := call_ids s0
+      obtain ⟨at_, m⟩ := n'
+      obtain rfl := one e
+      obtain rfl := placed_only a.symm nk
+      obtain rfl := placed_only b.symm ni
+      simp only [Expr.check, clear_append] at h
+      exact holds_map (shown_only es _ (g es rfl) s h.1) fun _ e => ⟨by rw [e, at_same S, at_same S], rfl⟩
   · rename_i pr
     simp only [beq_iff_eq] at pr
     split
     · rename_i of g' b
-      refine holds_bind (values_hold as) fun ps ⟨es, a, b'⟩ => ?_
+      refine holds_bind (values_hold as) fun _ ⟨es, a, b'⟩ => ?_
       subst a b'
       rw [arg_nodes] at s
-      have mine := A.call n of g' b x isN
-      have fits {loc args ty} {m : Member} {u : Callee} (h : (Expr.call loc u args ty).check d want = []) (e : ∃ l, u = .static l .bare m ∨ ∃ v, u = .method l (.here v) m)
-          (e' : d.P.text m.name = f.text n) (s : Sames (es.map (exprNode f.text)) (Into.nodes d.P.text d.root args)) :
-          Holds (Fits (.call loc u args ty)) (Judge.ownCall c i.id k.id g' (es.map fun e => (Judge.exprId e, Judge.term f c e))) := by
-        obtain ⟨l, e⟩ := e
-        obtain ⟨_, ⟨what, w⟩, a, r⟩ := callee_bare e h
-        rcases mine m.name e' with loc | ⟨of', g2, b2, look, types, ret, pp, pr⟩
-        · rw [Ctx.bare, ite_eq_left loc] at w; cases w
-        · rw [w] at b2
-          simp only [Found.member.injEq] at b2
-          obtain ⟨rfl, rfl⟩ := b2
-          obtain ⟨r1, r2⟩ := r g2 look
-          rw [types] at r1
-          exact own_call fun _ => ⟨arguments_fit _ es args (g es rfl) (by simpa using pp) s a r1,
-            fun _ _ _ => ⟨by rw [Expr.ty, Expr.ty, r2, ret], by rw [Expr.ty, r2, ret]; exact pr⟩⟩
-      have none {loc : At} {n' : Name} {r : String} {means : TypeName} (h : d.isPath r loc [n'] means = []) (e : d.P.text n'.id = f.text n) : False := by
-        obtain ⟨_, a, b⟩ := path_one h
-        rcases mine n'.id e with l | ⟨_, _, b2, _⟩
-        · rw [a] at l; cases l
-        · exact b _ _ b2
+      have name := bare_name b
+      obtain ⟨rfl, g2, b2, look, params, ret, stat⟩ := S.call _ _ _ b
+      -- The tree that calls it, and what the function makes of it.
+      have same {loc p : At} {u : Callee} {m : Member} {args : List Into} {ty : Ty} (h : Clear ((Expr.call loc u args ty).check d want))
+          (e : u = .static p .bare m ∨ ∃ v, u = .method p (.here v) m) (e' : d.P.text m.name = f.text n)
+          (s0 : Same (exprNode f.text (.postfix l (.name k n) [.call i (es.map .value)])) (.chain 0 ((Expr.call loc u args ty).links d.P.text d.root)))
+          (s : Sames (es.map (exprNode f.text)) (Into.nodes d.P.text d.root args)) :
+          Holds (fun v => v = .call loc u args ty ∧ (Expr.call loc u args ty).tests = false)
+            (Judge.ownCall c i.id k.id g' (es.map fun e => (Judge.exprId e, Judge.term f c e))) := by
+        obtain ⟨o, x⟩ := m
+        obtain rfl := one e'
+        obtain ⟨a1, a2, a3, a4, a5⟩ := callee_only e b2 look h
+        simp only at a1
+        subst a1 a5
+        have places : k.id = placed d.root p ∧ i.id = placed d.root loc := by
+          rcases e with rfl | ⟨v, rfl⟩ <;> exact call_ids s0
+        obtain rfl := placed_only places.1.symm nk
+        obtain rfl := placed_only places.2.symm ni
+        have of : (if g'.static then Callee.static (Judge.at_ c k.id) .bare ⟨c.cls.id, g'.head.name⟩ else .method (Judge.at_ c k.id) (.here (.cls (.script c.cls.id) [])) ⟨c.cls.id, g'.head.name⟩) = u := by
+          rw [a2, stat, name, S.id, at_same S]
+        unfold Judge.ownCall
+        simp only [of]
+        split
+        · trivial
+        · rw [params] at a4
+          exact holds_map (arguments_only S _ es args (g es rfl) s a3 a4) fun _ e => ⟨by rw [e, at_same S, ret], rfl⟩
       cases t' with
-      | static e e' => subst e'; exact fits h ⟨_, .inl rfl⟩ e s
-      | method e e' => subst e'; exact fits h ⟨_, .inr ⟨_, rfl⟩⟩ e s
+      | static e e' => subst e'; exact same h (.inl rfl) e s0 s
+      | method e e' => subst e'; exact same h (.inr ⟨_, rfl⟩) e s0 s
       | container => exact (no_container h).elim
-      | make e => simp only [Expr.check, List.append_eq_nil_iff] at h; exact (none h.1.1.1.1.2 e).elim
-      | print e => simp only [Expr.check, List.append_eq_nil_iff, need_nil, e, beq_iff_eq] at h; exact absurd h.2 pr
+      | @make loc n' of fields ty e =>
+        obtain ⟨a1, a2⟩ := path_one (d := d) (n := n') (r := "2.3.5a2") (loc := loc) (by simp) (one e ▸ b2)
+        simp only [Expr.check, a1, Bool.false_eq_true, ite_false, clear_append] at h
+        exact (a2 _ h.2.1.1.1.1).elim
+      | print e => simp only [Expr.check, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, e, beq_iff_eq] at h; exact absurd h.2 pr
       | text e =>
-        simp only [Expr.check, List.append_eq_nil_iff, need_nil, e, beq_iff_eq] at h
+        simp only [Expr.check, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, e, beq_iff_eq] at h
         have h := h.1.2
-        refine own_call fun preset => ?_
-        rw [bare_name b, x] at preset
-        split at h
-        · rw [h, isPreset, Bool.or_eq_false_iff] at preset; exact absurd preset.2 (by decide)
-        · rw [h, A.listed.2] at preset; cases preset
-      | packed e =>
-        simp only [Expr.check, List.append_eq_nil_iff] at h
+        have preset : isPreset (f.text n) = true := by
+          split at h <;> rw [h]
+          · exact S.listed.2.2
+          · exact S.listed.2.1
+        -- The function answers no call whose name the language has.
+        have quiet (of : Callee) (o : of = .static (Judge.at_ c k.id) .bare ⟨c.cls.id, g'.head.name⟩ ∨ of = .method (Judge.at_ c k.id) (.here (.cls (.script c.cls.id) [])) ⟨c.cls.id, g'.head.name⟩) :
+            of.check c ≠ [] := by
+          intro q
+          rcases o with rfl | rfl <;> simp [Callee.check, Owner.check, name, S.text, x, preset] at q
+        have q : (!(Callee.check c (if g'.static then .static (Judge.at_ c k.id) .bare ⟨c.cls.id, g'.head.name⟩
+            else .method (Judge.at_ c k.id) (.here (.cls (.script c.cls.id) [])) ⟨c.cls.id, g'.head.name⟩)).isEmpty) = true := by
+          simpa using quiet _ (by cases g'.static <;> simp)
+        simp only [Judge.ownCall, q, ite_true]
+        trivial
+      | @packed loc n' e' ty e =>
+        obtain ⟨_, a2⟩ := path_one (d := d) (n := n') (r := "2.3.5a2") (loc := loc) (by simp) (one e ▸ b2)
+        simp only [Expr.check, clear_append] at h
         have h := h.2
         split at h
-        · simp only [List.append_eq_nil_iff] at h; exact (none h.1 e).elim
+        · simp only [clear_append] at h; exact (a2 _ h.1).elim
         · simp at h
     · trivial
 
@@ -362,29 +403,34 @@ theorem good_call {l k i : Syntax.Loc} {n : NameId} {as : List Syntax.Arg} (A : 
 
 mutual
 
-/-- Every reading of a small expression that the verifier takes has the type that the function gives, and the function refuses none
-that has one. -/
-theorem good (A : Agree f c d) : ∀ e : Syntax.Expr, Small e → Good f c d e
-  | .literal l v, _ => good_literal l v
-  | .paren _ e, s => good_paren (good A e s)
-  | .unary _ _ e, s => good_unary s (good A e s)
-  | .binary _ e es, s => good_binary s.1 (good A e s.1) (goods A es s.2)
-  | .postfix _ (.name ..) [.call _ as], s => good_call A (good_args A as s)
+/-- Every tree of a covered expression without a breach is the one that the function gives, if it gives any, and it refuses none that has one. -/
+theorem fixed (S : Sight f c d) : ∀ e : Syntax.Expr, Judge.covered e → Fixed f c d e
+  | .literal .., s => fixed_literal S s
+  | .paren _ e, s => fixed_paren (fixed S e s)
+  | .unary _ _ e, s => let s := Bool.and_eq_true_iff.mp s; fixed_unary S s.1 s.2 (fixed S e s.2)
+  | .binary _ e es, s => by
+    simp only [Judge.covered, Bool.and_eq_true, decide_eq_true_eq] at s
+    exact fixed_binary S s.1.1 s.1.2 (fixed S e s.1.2) (fixeds S es s.2)
+  | .postfix _ (.name ..) [.call _ as], s => by
+    simp only [Judge.covered, Bool.and_eq_true] at s
+    exact fixed_call S s.1.1 s.1.2 (fixed_args S as s.2)
 
-theorem goods (A : Agree f c d) : ∀ es : List (SyntaxKinds.BinaryOp × Syntax.Expr), SmallOps es → ∀ x ∈ es, Small x.2 ∧ Good f c d x.2
+theorem fixeds (S : Sight f c d) : ∀ es : List (SyntaxKinds.BinaryOp × Syntax.Expr), Judge.coveredOps es → ∀ x ∈ es, Judge.covered x.2 ∧ Fixed f c d x.2
   | (_, e) :: es, s, x, m => by
+    simp only [Judge.coveredOps, Bool.and_eq_true] at s
     rcases List.mem_cons.mp m with rfl | m
-    · exact ⟨s.1, good A e s.1⟩
-    · exact goods A es s.2 x m
+    · exact ⟨s.1, fixed S e s.1⟩
+    · exact fixeds S es s.2 x m
 
-theorem good_args (A : Agree f c d) : ∀ as : List Syntax.Arg, SmallArgs as → ∀ es : List Syntax.Expr, as = es.map .value → ∀ e ∈ es, Good f c d e
+theorem fixed_args (S : Sight f c d) : ∀ as : List Syntax.Arg, Judge.coveredArgs as → ∀ es : List Syntax.Expr, as = es.map .value → ∀ e ∈ es, Fixed f c d e
   | [], _, [], _, _, m => nomatch m
   | [], _, _ :: _, h, _, _ => nomatch h
   | .value e' :: as, s, e'' :: es, h, e, m => by
+    simp only [Judge.coveredArgs, Bool.and_eq_true] at s
     simp only [List.map_cons, List.cons.injEq, Syntax.Arg.value.injEq] at h
     rcases List.mem_cons.mp m with rfl | m
-    · rw [← h.1]; exact good A e' s.1
-    · exact good_args A as s.2 es h.2 e m
+    · rw [← h.1]; exact fixed S e' s.1
+    · exact fixed_args S as s.2 es h.2 e m
   | .value _ :: _, _, [], h, _, _ => nomatch h
   | .named .. :: _, _, [], h, _, _ | .named .. :: _, _, _ :: _, h, _, _ => nomatch h
 

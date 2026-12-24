@@ -22,31 +22,47 @@ def Sames : List Node → List Node → Prop
 
 end
 
+/-- §1.4.2 Whether the node and all its parts are forms of the slice, and none of them an item. -/
+def strict : Node → Bool
+  | .mk _ _ says parts => !says.isItem && stricts parts
+where
+  /-- §1.4.2 -/
+  stricts : List Node → Bool
+    | [] => true
+    | n :: ns => strict n && stricts ns
+
 mutual
 
-theorem same_of_differ : ∀ (s t : Node), s.differ t = [] → Same s t
-  | .mk id n says parts, .mk id' n' says' parts', h => by
+/-- Nothing but what lies outside differs, and nothing in the source does. -/
+theorem same_of_differ : ∀ (s t : Node), strict s → (∀ x ∈ s.differ t, x.1 = "outside") → Same s t
+  | .mk id n says parts, .mk id' n' says' parts', q, h => by
+    simp only [strict, Bool.and_eq_true, Bool.not_eq_true'] at q
     unfold Node.differ at h
+    have no : ∀ f, says ≠ .outside f := by rintro f rfl; simp [Says.isItem] at q
+    simp only [q.1, Bool.and_false, Bool.false_and, Bool.false_or] at h
     split at h
-    · cases h
-    · split at h
-      · cases h
-      · rename_i k
-        simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true, bne_iff_ne, ne_eq, not_or, Bool.not_eq_false, Decidable.not_not, not_and] at k
-        cases e : Node.differAll parts parts' with
-        | none => rw [e] at h; cases h
-        | some l =>
-          rw [e] at h; simp only [Option.getD_some] at h; subst h
-          exact ⟨k.1.1, k.1.2, fun a b => k.2 ⟨a, b⟩, sames_of_differ _ _ e⟩
+    · rename_i k; first | cases k | (split at k <;> first | exact absurd rfl (no _) | cases k)
+    split at h
+    · simp only [List.mem_singleton, forall_eq] at h
+      exact absurd h (by cases says <;> simp [Says.rule])
+    · rename_i k
+      simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true, bne_iff_ne, ne_eq, not_or, Bool.not_eq_false, Decidable.not_not, not_and] at k
+      cases e : Node.differAll parts parts' with
+      | none => rw [e] at h; simp only [Option.getD_none, List.mem_singleton, forall_eq] at h; exact absurd h (by cases says <;> simp [Says.rule])
+      | some l =>
+        rw [e] at h; simp only [Option.getD_some] at h
+        exact ⟨k.1.1, k.1.2, fun a b => k.2 ⟨a, b⟩, sames_of_differ _ _ l q.2 e h⟩
 
-theorem sames_of_differ : ∀ (ss ts : List Node), Node.differAll ss ts = some [] → Sames ss ts
-  | [], [], _ => trivial
-  | s :: ss, t :: ts, h => by
+theorem sames_of_differ : ∀ (ss ts : List Node) (l : List (String × UInt32)), strict.stricts ss → Node.differAll ss ts = some l → (∀ x ∈ l, x.1 = "outside") → Sames ss ts
+  | [], [], _, _, _, _ => trivial
+  | s :: ss, t :: ts, l, q, h, k => by
+    simp only [strict.stricts, Bool.and_eq_true] at q
     unfold Node.differAll at h
-    simp only [Option.map_eq_some_iff, List.append_eq_nil_iff] at h
-    obtain ⟨_, a, b, rfl⟩ := h
-    exact ⟨same_of_differ s t b, sames_of_differ ss ts a⟩
-  | _ :: _, [], h | [], _ :: _, h => by simp [Node.differAll] at h
+    simp only [Option.map_eq_some_iff] at h
+    obtain ⟨m, a, rfl⟩ := h
+    simp only [List.mem_append, or_imp, forall_and] at k
+    exact ⟨same_of_differ s t q.1 k.1, sames_of_differ ss ts m q.2 a k.2⟩
+  | _ :: _, [], _, _, h, _ | [], _ :: _, _, _, h, _ => by simp [Node.differAll] at h
 
 end
 

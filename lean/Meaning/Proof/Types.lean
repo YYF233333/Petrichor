@@ -1,8 +1,7 @@
 /-
-A type that the source writes with names of the language alone is the same type in every reading.
+A type that the source writes with names of the language alone has one tree without a breach, and that is the one that the function gives.
 -/
-import Meaning.Judge.Body
-import Meaning.Proof.Expr
+import Meaning.Proof.Call
 
 namespace Meaning.Proof
 open Types (Ty NameId DeclId)
@@ -14,12 +13,15 @@ def ofLanguage (name : String) : Option TypeName :=
   | "Variant" => some .variant
   | _ => (builtinNames.lookup name).map .builtin
 
-/-- What the function sees and what the code sees in a reading have the same types of the language. -/
-structure AgreeTypes (f : Fill) (c d : Ctx) : Prop where
+/-- What the head of a function rests on is seen alike. -/
+structure Outer (f : Fill) (c d : Ctx) : Prop where
   said : f.said = none
-  /-- No type of the reading takes the name of one of the language. -/
-  free : ∀ m x y t, d.P.text m = x → ofLanguage x = some y → (reservedNames.contains x || engineHas "builtins" x) = true → f.types.contains x = false →
-    d.P.typeNamed (d.P.scopes d.cls) m = some t → t.means = y
+  whole : d.P.isWhole
+  text : c.P.text = d.P.text
+  root : c.root = d.root
+  /-- A name of the language means its type in the program too, as no file takes it. -/
+  types : ∀ m x y, d.P.text m = x → ofLanguage x = some y → (reservedNames.contains x || engineHas "builtins" x) = true → f.types.contains x = false →
+    ∃ t, d.P.typeNamed (d.P.scopes d.cls) m = some t ∧ t.means = y
 
 variable {f : Fill} {c d : Ctx}
 
@@ -48,19 +50,20 @@ theorem nested_of {p : Program} {k : Class} {n : NameId} {t : TypeDecl} (h : (p.
   simp only [Program.nested, List.mem_append, List.mem_filterMap, List.mem_map, Option.map_eq_some_iff, Prod.mk.injEq] at m
   rcases m with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> rfl
 
-theorem type_name (A : AgreeTypes f c d) {id a b : UInt32} {x : String} {m : NameId} {r : String} {loc : At} {means : TypeName}
-    (e : d.P.text m = x) (h : d.isType r loc (d.P.typeNamed (d.P.scopes d.cls) m) means = []) :
-    Holds (fun t => t = means ∧ Judge.isLanguage t) (Judge.typeName f c id a b x (c.P.typeNamed (c.P.scopes c.cls) (f.id x))) := by
+/-- The name of a type: its number in the program, and what it means. -/
+theorem type_name (O : Outer f c d) {id a b : UInt32} {x : String} {m : NameId} {loc : At} {means : TypeName} {o : Bool} (nx : isName x)
+    (e : d.P.text m = x) (h : Clear (d.isType o "2.3.3c" loc (d.P.typeNamed (d.P.scopes d.cls) m) means)) :
+    Holds (fun t => t = means ∧ Judge.isLanguage t ∧ f.id x = m) (Judge.typeName f c id a b x (c.P.typeNamed (c.P.scopes c.cls) (f.id x))) := by
   unfold Judge.typeName
-  rw [show f.meant a b = none by simp [Fill.meant, A.said], A.said]
+  rw [show f.meant a b = none by simp [Fill.meant, O.said], O.said]
   simp only
   split
   · rename_i hid found
     split
     · rename_i l
-      refine ⟨?_, l⟩
       simp only [Bool.or_eq_false_iff, Bool.not_eq_false', bne_eq_false_iff_eq] at hid
-      obtain ⟨⟨⟨_, o⟩, r'⟩, tx⟩ := hid
+      obtain ⟨⟨⟨_, u⟩, r'⟩, tx⟩ := hid
+      refine ⟨?_, l, text_inj O.whole nx (by rw [← O.text]; exact tx) e⟩
       unfold Program.typeNamed at found
       split at found
       · rename_i t e'
@@ -72,112 +75,93 @@ theorem type_name (A : AgreeTypes f c d) {id a b : UInt32} {x : String} {m : Nam
       · simp only [Option.map_eq_some_iff, TypeDecl.mk.injEq] at found
         obtain ⟨_, g, rfl, _⟩ := found
         rw [tx] at g
-        have g := global_language g l
-        unfold Ctx.isType at h
-        split at h
-        · simp at h
-        · rename_i t e'
-          simp only [List.append_eq_nil_iff, need_nil, beq_iff_eq] at h
-          exact (A.free m x _ t e g r' o e').symm.trans h.1
+        obtain ⟨t, y, z⟩ := O.types m x _ e (global_language g l) r' u
+        rw [y] at h
+        simp only [Ctx.isType, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, beq_iff_eq] at h
+        exact z.symm.trans h.1
     · trivial
   · trivial
 
-/-- What two written types have alike: the type, and that it is one of the language. -/
-def Alike {α : Type} (a b : Option α) (P : α → Prop) : Prop := a = b ∧ ∀ x, a = some x → P x
-
-theorem plain_options {t : Ty} (h : plain t) : ∀ n, plain (Types.Ty.options n t)
-  | 0 => h
-  | n + 1 => plain_options h n
-
-theorem part_ty {l l' : At} {n n' : NameId} {args args' : List Written} {m m' : TypeName} (e : m = m') (l1 : Judge.isLanguage m)
-    (h : Alike (Written.tys args) (Written.tys args') (∀ u ∈ ·, plain u)) :
-    Alike (Part.ty (.mk l n args m)) (Part.ty (.mk l' n' args' m')) (plain ·) := by
-  subst e
-  refine ⟨by unfold Part.ty; simp only [h.1], fun u e => ?_⟩
-  unfold Part.ty at e
-  split at e <;> simp only [Judge.isLanguage, Bool.false_eq_true] at l1 <;> (try split at e) <;>
-    simp only [Option.some.injEq, reduceCtorEq] at e <;> subst e <;> simp_all [Alike, plain]
-
-theorem parts_fit (A : AgreeTypes f c d) {root first : UInt32} {before : TypeName} : ∀ (ms : List Syntax.TypeSegment) (ps : List Part),
-    Sames (partNodes f.text ms) (Part.nodes d.P.text root ps) → Holds (fun v => v = [] ∧ ps = []) (Judge.parts f c first before ms)
-  | [], [], _ => ⟨rfl, rfl⟩
-  | [], _ :: _, s => s.elim
-  | _ :: _, _, _ => by simp only [Judge.parts, A.said]; trivial
+theorem language_plain {m : TypeName} : Judge.isLanguage m = true → (m matches .cls _ | .struct_ _) = false := by
+  cases m <;> simp [Judge.isLanguage]
 
 mutual
 
-theorem written_fit (A : AgreeTypes f c d) {root : UInt32} : ∀ (t : Syntax.TypeExpr) (w : Written), Same (typeNode f.text t) (w.node d.P.text root) →
-    w.check d (d.P.scopes d.cls) = [] → Holds (fun v => Alike v.ty w.ty (plain ·)) (Judge.written f c t)
-  | .path (.mk loc r ms (some cut)) options, w, s, k => trivial
-  | .path (.mk loc r ms none) options, w, s, k => by
-    simp only [typeNode] at s
+/-- What is written with names of the language has no class with type arguments in it. -/
+theorem written_only (O : Outer f c d) : ∀ (t : Syntax.TypeExpr) (w : Written), Judge.coveredType t → Same (typeNode f.text t) (w.node d.P.text d.root) →
+    Clear (w.check d (d.P.scopes d.cls)) → Holds (fun v => v = w ∧ w.generic = false) (Judge.written f c t)
+  | .path (.mk loc r [] none) options, w, q, s, k => by
+    simp only [Judge.coveredType, Bool.and_eq_true] at q
+    simp only [typeNode, partNodes] at s
     rw [same_made s] at s
     cases w with
     | paren => exact nomatch s.2.1
     | path l p ps o =>
       obtain ⟨lp, n, args, m⟩ := p
-      simp only [Written.check, List.append_eq_nil_iff] at k
-      obtain ⟨_, e, _, s1, s2⟩ := s
+      simp only [Written.check, clear_append] at k
+      obtain ⟨_, e, i, s1, s2⟩ := s
       simp only [Says.path.injEq] at e
-      refine holds_bind (part_fit A r lp n args m s1 k.1.1 k.1.2) fun v ⟨a, b⟩ => holds_map (parts_fit A ms ps s2) fun vs ⟨e1, e2⟩ => ?_
-      subst e e1 e2
-      refine ⟨by simp only [Written.ty, List.getLast?_nil, a], fun u h => ?_⟩
-      simp only [Written.ty, List.getLast?_nil] at h
-      repeat' split at h
-      all_goals simp only [Option.some.injEq, reduceCtorEq] at h
-      · subst h; exact b _ (by assumption)
-      · subst h; exact plain_options (b _ (by assumption)) _
-  | .paren loc inner options, w, s, k => by
+      cases ps with
+      | cons => exact s2.elim
+      | nil =>
+        obtain rfl := placed_only (i rfl rfl).symm (by simpa [Judge.numberedNode] using q.1)
+        refine holds_bind (part_only O r lp n args m q.2 s1 k.1.1 k.1.2) fun v ⟨a, b⟩ => ?_
+        subst a
+        simp only [Judge.parts, J.map, Judge.at_, O.root, e]
+        exact ⟨rfl, by simp only [Written.generic, b, Part.anyGeneric, Bool.or_false]⟩
+  | .path (.mk _ _ (_ :: _) none) _, _, q, _, _ | .path (.mk _ _ _ (some _)) _, _, q, _, _ | .func .., _, q, _, _ | .hole .., _, q, _, _ => by simp [Judge.coveredType] at q
+  | .paren loc inner options, w, q, s, k => by
+    simp only [Judge.coveredType, Bool.and_eq_true] at q
     simp only [typeNode] at s
     rw [same_made s] at s
     cases w with
     | path => exact nomatch s.2.1
     | paren l w o =>
       simp only [Written.check] at k
-      obtain ⟨_, e, _, s1, _⟩ := s
+      obtain ⟨_, e, i, s1, _⟩ := s
       simp only [Says.paren.injEq] at e
-      subst e
-      refine holds_map (written_fit A inner w s1 k) fun v ⟨a, b⟩ => ⟨by simp only [Written.ty, a], fun u h => ?_⟩
-      simp only [Written.ty, Option.bind_eq_some_iff] at h
-      obtain ⟨u', h1, h2⟩ := h
-      split at h2 <;> simp only [Option.some.injEq, reduceCtorEq] at h2
-      subst h2; exact plain_options (b _ h1) _
-  | .func .., _, _, _ => trivial
-  | .hole .., _, _, _ => trivial
+      obtain rfl := placed_only (i rfl rfl).symm (by simpa [Judge.numberedNode] using q.1)
+      refine holds_map (written_only O inner w q.2 s1 k) fun v ⟨a, b⟩ => ⟨by rw [a, Judge.at_, O.root, e], by rw [Written.generic]; exact b⟩
 
-theorem writtens_fit (A : AgreeTypes f c d) {root : UInt32} : ∀ (ts : List Syntax.TypeExpr) (ws : List Written), Sames (typeNodes f.text ts) (Written.nodes d.P.text root ws) →
-    Written.checkAll d (d.P.scopes d.cls) ws = [] → Holds (fun vs => Alike (Written.tys vs) (Written.tys ws) (∀ u ∈ ·, plain u)) (Judge.writtens f c ts)
-  | [], [], _, _ => ⟨rfl, by simp [Written.tys]⟩
-  | [], _ :: _, s, _ => s.elim
-  | _ :: _, [], s, _ => s.elim
-  | t :: ts, w :: ws, s, k => by
-    simp only [Written.checkAll, List.append_eq_nil_iff] at k
-    refine holds_map (holds_both (written_fit A t w s.1 k.1) (writtens_fit A ts ws s.2 k.2)) fun ⟨v, vs⟩ ⟨a, b⟩ => ?_
-    refine ⟨by rw [Written.tys, Written.tys, a.1, b.1], fun us e => ?_⟩
-    rw [Written.tys] at e
-    split at e <;> simp only [Option.some.injEq, reduceCtorEq] at e
-    rename_i e1 e2
-    subst e
-    exact fun u m => (List.mem_cons.mp m).elim (fun m => m ▸ a.2 _ e1) (b.2 _ e2 u)
+theorem writtens_only (O : Outer f c d) : ∀ (ts : List Syntax.TypeExpr) (ws : List Written), Judge.coveredTypes ts → Sames (typeNodes f.text ts) (Written.nodes d.P.text d.root ws) →
+    Clear (Written.checkAll d (d.P.scopes d.cls) ws) → Holds (fun vs => vs = ws ∧ Written.anyGeneric ws = false) (Judge.writtens f c ts)
+  | [], [], _, _, _ => ⟨rfl, rfl⟩
+  | [], _ :: _, _, s, _ => s.elim
+  | _ :: _, [], _, s, _ => s.elim
+  | t :: ts, w :: ws, q, s, k => by
+    simp only [Judge.coveredTypes, Bool.and_eq_true] at q
+    simp only [Written.checkAll, clear_append] at k
+    exact holds_map (holds_both (written_only O t w q.1 s.1 k.1) (writtens_only O ts ws q.2 s.2 k.2)) fun ⟨v, vs⟩ ⟨⟨a, b⟩, a', b'⟩ =>
+      ⟨by simp only at a a'; rw [a, a'], by rw [Written.anyGeneric, b, b']; rfl⟩
 
-theorem part_fit (A : AgreeTypes f c d) {root first : UInt32} : ∀ (p : Syntax.TypeSegment) (l : At) (n : NameId) (args : List Written) (m : TypeName) {r : String},
-    Same (partNode f.text p) (Part.node d.P.text root (.mk l n args m)) → d.isType r l (d.P.typeNamed (d.P.scopes d.cls) n) m = [] →
-    Written.checkAll d (d.P.scopes d.cls) args = [] → Holds (fun v => Alike v.ty (Part.ty (.mk l n args m)) (plain ·)) (Judge.part f c first (fun x => c.P.typeNamed (c.P.scopes c.cls) x) p)
-  | .mk loc name args', l, n, args, m, r, s, k, ks => by
+theorem part_only (O : Outer f c d) {first : UInt32} : ∀ (p : Syntax.TypeSegment) (l : At) (n : NameId) (args : List Written) (m : TypeName), Judge.coveredPart p →
+    Same (partNode f.text p) (Part.node d.P.text d.root (.mk l n args m)) → Clear (d.isType true "2.3.3c" l (d.P.typeNamed (d.P.scopes d.cls) n) m) →
+    Clear (Written.checkAll d (d.P.scopes d.cls) args) →
+    Holds (fun v => v = .mk l n args m ∧ (Part.mk l n args m).generic = false) (Judge.part f c first (fun x => c.P.typeNamed (c.P.scopes c.cls) x) p)
+  | .mk loc name args', l, n, args, m, q, s, k, ks => by
+    simp only [Judge.coveredPart, Bool.and_eq_true] at q
     rw [partNode] at s
     rw [same_made s] at s
-    obtain ⟨_, e, _, s⟩ := s
+    obtain ⟨nx, e, i, s⟩ := s
     simp only [Says.part.injEq] at e
-    exact holds_map (holds_both (type_name A e.symm k) (writtens_fit A args' args s ks)) fun _ ⟨⟨a, b⟩, c⟩ => part_ty a b c
+    obtain rfl := placed_only (i rfl rfl).symm (by simpa [Judge.numberedNode] using q.1)
+    refine holds_map (holds_both (type_name O nx e.symm k) (writtens_only O args' args q.2 s ks)) fun ⟨_, _⟩ ⟨⟨a, b, z⟩, a', b'⟩ => ?_
+    simp only at a b a' ⊢
+    subst a a'
+    refine ⟨by rw [Judge.at_, O.root, Fill.name, z], ?_⟩
+    simp only [Part.generic, b', Bool.or_false, Bool.and_eq_false_iff]
+    exact .inr (language_plain b)
 
 end
 
-/-- §1.4.1.4 A type that is written, where the reading says what it is. -/
-theorem typed_fit (A : AgreeTypes f c d) {t : Syntax.TypeExpr} {w : Written} {ty : Ty} {root : UInt32} (s : Same (typeNode f.text t) (w.node d.P.text root))
-    (k : d.typed (some w) ty = []) : Holds (fun v => v.2 = ty ∧ plain ty) (Judge.typed f c t) := by
-  simp only [Ctx.typed, List.append_eq_nil_iff, need_nil, Bool.and_eq_true, beq_iff_eq] at k
-  refine holds_bind (written_fit A t w s k.1) fun v ⟨a, b⟩ => ?_
-  rw [a, k.2.1] at *
-  exact ⟨rfl, b ty rfl⟩
+/-- §1.4.1.4 A type that is written, with what it is. -/
+theorem typed_only (O : Outer f c d) {t : Syntax.TypeExpr} {w : Written} {ty : Ty} (q : Judge.coveredType t) (s : Same (typeNode f.text t) (w.node d.P.text d.root))
+    (k : Clear (d.typed (some w) ty)) : Holds (· = (w, ty)) (Judge.typed f c t) := by
+  simp only [Ctx.typed, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_unless, Bool.and_eq_true, beq_iff_eq] at k
+  refine holds_bind (written_only O t w q s k.1) fun v ⟨a, b⟩ => ?_
+  subst a
+  simp only [b, Bool.false_eq_true, or_false] at k
+  rw [k.2.1]
+  exact rfl
 
 end Meaning.Proof

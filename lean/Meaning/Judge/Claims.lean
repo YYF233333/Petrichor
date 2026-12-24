@@ -120,11 +120,11 @@ structure Told where
   line : Nat
   says : Resolved
 
-/-- §2.3.4 The claims of a file: what they stand for, or the first that stands for nothing, by its line. -/
-def Scope.claims (s : Scope) (parens : Array Char) (all : List Attached) : Except (Nat × Bool × String) (List Told) :=
+/-- §2.3.4 The claims of a file: what they stand for, or the first that stands for nothing. -/
+def Scope.claims (s : Scope) (parens : Array Char) (all : List Attached) : Except (Attached × Bool × String) (List Told) :=
   all.mapM fun a => match s.says a.says with
     | .ok r => .ok ⟨bareWords parens a.first a.stop, a.line, r⟩
-    | .error e => .error (a.line, e)
+    | .error e => .error (a, e)
 
 /-- §2.3.4 What the functions ask a reading for. -/
 def said (parens : Array Char) (all : List Told) : Said where

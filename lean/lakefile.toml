@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Meaning", "Migrate", "SpecAudit", "Basis", "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses", "Solved", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test", "front-real", "Grammar", "grammar"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Meaning", "MeaningProof", "Migrate", "SpecAudit", "Basis", "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses", "Solved", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test", "front-real", "Grammar", "grammar"]
 
 [leanOptions]
 autoImplicit = false
@@ -357,6 +357,12 @@ name = "reentry_lean"
 path = "Meaning/Reentry.lean"
 text = true
 
+[[input_dir]]
+name = "counted_sources"
+path = "Meaning"
+text = true
+filter.extension = ["lean"]
+
 [[lean_lib]]
 name = "Meaning"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
@@ -380,6 +386,20 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 name = "MeaningCounted"
 roots = ["Meaning.Counted"]
 needs = ["item_pet"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# The proofs about the functions of Meaning.Judge. A change of a rule that says the same as before can break one, so a build that fails here
+# says nothing of the rules: tests/mutations/run.py builds them by themselves.
+[[lean_lib]]
+name = "MeaningProof"
+roots = ["Meaning.Proof"]
+globs = ["Meaning.Proof.*"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "MeaningTable"
+roots = ["Meaning.Proof.Table"]
+needs = ["counted_sources"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 [[lean_lib]]
