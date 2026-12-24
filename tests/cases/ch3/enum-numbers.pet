@@ -1,0 +1,351 @@
+#> each case is a program
+# §3.1.1, §3.5.1 and §3.6.3 for enums with numbers: where a case stands for its number.
+# enum-numbers.gd has the same programs in GDScript where that means the same.
+
+
+#> 3.1.1.2b: a case becomes its number wherever an int or a float is asked for
+#> call show()
+#>   3 3.0
+#>   5 2.5 3
+#>   [3.0, 1.0]
+enum Kind { LOW = 3, HIGH = 5 }
+
+@reflect func show() -> void:
+	var n: int = Kind.LOW
+	var x: float = Kind.LOW
+	print(n, " ", x)
+	n = Kind.HIGH
+	print(n, " ", half(Kind.HIGH), " ", number(Kind.LOW))
+	var xs: Array[float] = [Kind.LOW, 1]
+	print(xs)
+
+func half(x: float) -> float:
+	return x / 2
+
+func number(kind: Kind) -> int:
+	return kind
+
+
+#> 3.1.1.2b: a number that no float has goes to the nearest one
+#> call show()
+#>   true
+enum Big { ODD = 9007199254740993 }
+
+@reflect func show() -> void:
+	var x: float = Big.ODD
+	print(x == 9007199254740992.0)
+
+
+#> 3.1.1.2b: a number does not become a case by itself, also not one that there is
+enum Kind { LOW = 3, HIGH = 5 }
+
+func made() -> void:
+	var kind: Kind = 3  #! mismatch at `3`
+
+
+#> 3.1.1.2b: nor does an int that somebody hands over
+enum Kind { LOW = 3, HIGH = 5 }
+
+func made(n: int) -> Kind:
+	return n  #! mismatch at `n`
+
+
+#> 3.1.1.2b: nor a float
+enum Kind { LOW = 3, HIGH = 5 }
+
+func made() -> void:
+	var kind: Kind = 3.0  #! mismatch at `3.0`
+
+
+#> 3.1.1.2b 3.1.2a: that is written
+#> call show()
+#>   3 5
+#>   3 3.0
+enum Kind { LOW = 3, HIGH = 5 }
+
+@reflect func show() -> void:
+	var kind: Kind = Kind(3)
+	print(kind, " ", made(5))
+	print(int(kind), " ", float(kind))
+
+func made(n: int) -> Kind:
+	return Kind(n)
+
+
+#> 3.1.1.2b: an enum with fields has no numbers
+enum Shape { DOT, LINE(length: int) }
+
+func number() -> int:
+	return Shape.DOT  #! mismatch at `Shape.DOT`
+
+
+#> 3.5.1: a case counts as its number in a sum, and what comes out is a number
+#> call show()
+#>   1.5
+#>   5 3 4 4 1 16
+#>   -4
+enum Kind { ONE = 1, FOUR = 4 }
+
+@reflect func show() -> void:
+	print(Kind.ONE + 0.5)
+	print(Kind.ONE + Kind.FOUR, " ", Kind.FOUR - Kind.ONE, " ", Kind.FOUR * 1, " ", Kind.FOUR / Kind.ONE, " ", Kind.FOUR % 3, " ", Kind.FOUR ** 2)
+	print(-Kind.FOUR)
+
+
+#> 3.5.1: so the sum is no case, though one has this number
+enum Kind { ONE = 1, FOUR = 4 }
+
+func sum() -> Kind:
+	return Kind.ONE + 3  #! mismatch at `Kind.ONE + 3`
+
+
+#> 3.5.1 3.1.2a: it is made one again
+#> call show()
+#>   4 true
+enum Kind { ONE = 1, FOUR = 4 }
+
+@reflect func show() -> void:
+	var kind: Kind = Kind(Kind.ONE + 3)
+	print(kind, " ", kind == Kind.FOUR)
+
+
+#> 3.5.1 3.5.1e2 3.5.1e3: compared with a number or with a case of its enum, the number counts
+#> call show()
+#>   true false true
+#>   true true false
+#>   true false
+enum Kind { ONE = 1, FOUR = 4 }
+
+@reflect func show() -> void:
+	print(Kind.ONE == 1, " ", Kind.ONE == 1.5, " ", Kind.ONE != 2)
+	print(Kind.ONE < 2, " ", 1.5 <= Kind.FOUR, " ", Kind.ONE > 1)
+	print(Kind.ONE < Kind.FOUR, " ", Kind.ONE == Kind.FOUR)
+
+
+#> 3.5.1e2 3.5.1e3: exactly, also where a float has no room for it
+#> call show()
+#>   false true
+enum Big { ODD = 9007199254740993 }
+
+@reflect func show() -> void:
+	print(Big.ODD == 9007199254740992.0, " ", Big.ODD > 9007199254740992.0)
+
+
+#> 3.5.1 3.5.1e2: cases of two enums are not compared
+enum One { A }
+
+enum Two { A }
+
+func compared() -> void:
+	print(One.A == Two.A)  #! no_operator at `One.A == Two.A`
+
+
+#> 3.5.1 3.5.1e3: also not by size
+enum One { A }
+
+enum Two { A }
+
+func compared() -> void:
+	print(One.A < Two.A)  #! no_operator at `One.A < Two.A`
+
+
+#> 3.5.1e2 3.1.2a: the number of one of them is
+#> call show()
+#>   true false
+enum One { A }
+
+enum Two { A }
+
+@reflect func show() -> void:
+	print(int(One.A) == Two.A, " ", One.A < int(Two.A))
+
+
+#> 3.5.1c: bits are taken from the numbers, and shifted by them
+#> call show()
+#>   3
+#>   2 2 -3
+#>   8 31 4611686018427387904
+enum Flag { A = 1, B = 2, FAR = 62 }
+
+@reflect func show() -> void:
+	var both: int = Flag.A | Flag.B
+	print(both)
+	print(both & Flag.B, " ", Flag.A ^ both, " ", ~Flag.B)
+	print(Flag.B << Flag.B, " ", Flag.FAR >> 1, " ", 1 << Flag.FAR)
+
+
+#> 3.5.1c: and give an int
+enum Flag { A = 1, B = 2, BOTH = 3 }
+
+func both() -> Flag:
+	return Flag.A | Flag.B  #! mismatch at `Flag.A | Flag.B`
+
+
+#> 3.5.1c: nothing is shifted by less than 0 or more than 63
+#> call far()
+#>   -9223372036854775808
+#>   ! ShiftRange at `1 << Flag.TOO_FAR`
+#> call back()
+#>   1
+#>   ! ShiftRange at `1 >> Flag.BELOW`
+enum Flag { BELOW = -1, NONE, FAR = 63, TOO_FAR }
+
+@reflect func far() -> void:
+	print(1 << Flag.FAR)
+	print(1 << Flag.TOO_FAR)
+
+@reflect func back() -> void:
+	print(1 >> Flag.NONE)
+	print(1 >> Flag.BELOW)
+
+
+#> 3.5.1c: a float has no bits
+enum Flag { A = 1, B = 2 }
+
+func both() -> void:
+	print(Flag.A | 2.0)  #! no_operator at `Flag.A | 2.0`
+
+
+#> 3.5.1c: nor has an enum with fields
+enum Shape { DOT, LINE(length: int) }
+
+func both() -> void:
+	print(Shape.DOT | 1)  #! no_operator at `Shape.DOT | 1`
+
+
+#> 3.2.3.3a: cases of two enums, or a case and an int, are ints together
+#> call show()
+#>   [0, 7]
+#>   [1, 3]
+enum One { A, B }
+
+enum Two { A = 7 }
+
+@reflect func show() -> void:
+	print([One.A, Two.A])
+	var numbers := [One.B, 3]
+	print(ints(numbers))
+
+func ints(xs: Array[int]) -> Array[int]:
+	return xs
+
+
+#> 3.2.3.3a: and floats where one of them is
+#> call show()
+#>   [1.0, 2.5]
+#>   [0.0, 7.0, 2.5]
+enum One { A, B }
+
+enum Two { A = 7 }
+
+@reflect func show() -> void:
+	print(floats([One.B, 2.5]))
+	var mixed := [One.A, Two.A, 2.5]
+	print(floats(mixed))
+
+func floats(xs: Array[float]) -> Array[float]:
+	return xs
+
+
+#> 3.2.3.3a: cases of one enum stay cases
+#> call show()
+#>   1
+enum One { A, B }
+
+@reflect func show() -> void:
+	var cases := [One.A, One.B]
+	print(second(cases))
+
+func second(xs: Array[One]) -> One:
+	return xs[1]
+
+
+#> 3.2.3.3a: with an int among them they are none any more
+enum One { A, B }
+
+func mixed() -> void:
+	var numbers := [One.A, 1]
+	print(first(numbers))  #! mismatch at `numbers`
+
+func first(xs: Array[One]) -> One:
+	return xs[0]
+
+
+#> 3.2.3.3a: an enum has no type together with a text
+enum One { A, B }
+
+func mixed() -> void:
+	print([One.A, "a"])  #! no_common_type at `[One.A, "a"]`
+
+
+#> 3.2.3.3a: nor has one with fields together with an int
+enum Shape { DOT, LINE(length: int) }
+
+func mixed() -> void:
+	print([Shape.DOT, 1])  #! no_common_type at `[Shape.DOT, 1]`
+
+
+#> 3.6.3.2 2.1.4.1a: numbers and constants are worked out from each other, in any order
+#> call show()
+#>   8 9
+#>   9
+#>   Some(8) Ok(9.0)
+#>   Shape.LINE(length = 8.0)
+const START := Kind.NEXT
+const SOME: int? = Some(Kind.FIRST)
+const GOOD: Result[float, String] = Ok(Kind.NEXT)
+const LINE := Shape.LINE(length = Kind.FIRST)
+const BASE := 4
+
+enum Kind { FIRST = BASE * 2, NEXT }
+
+enum Shape { LINE(length: float) }
+
+@reflect func show() -> void:
+	print(Kind.FIRST, " ", Kind.NEXT)
+	print(START)
+	print(SOME, " ", GOOD)
+	print(LINE)
+
+
+#> 3.6.3.2 2.1.4.1a: a number can come out of a value that is known, also by a method of the language
+#> call show()
+#>   3 5
+const SOME: int? = Some(3)
+const FAILED_WITH: Result[int, int] = Err(5)
+
+enum Kind { LOW = SOME.unwrap(), HIGH = FAILED_WITH.err().unwrap() }
+
+@reflect func show() -> void:
+	print(Kind.LOW, " ", Kind.HIGH)
+
+
+#> 3.6.3.2 2.1.4.1a: but not out of a function of the project
+enum Kind { LOW = four() }  #! not_const at `four()`
+
+func four() -> int:
+	return 4
+
+
+#> 3.6.3.2: what is certain to fail there is an error
+enum Kind { LOW = 1 / 0 }  #! const_fails at `1 / 0`
+
+
+#> 3.6.3.3a: to read a case, or what is made of cases, does not initialize the class that has them
+#> call show()
+#>   4 Some(4) Ok(4)
+#>   initialized
+#>   1
+# This one needs a class, as the rule is about its initialization.
+class Other:
+	enum Kind { LOW = 4 }
+	const SOME: int? = Some(Kind.LOW)
+	const GOOD: Result[int, String] = Ok(Kind.LOW)
+	static var count := 1
+
+	static func _static_init() -> void:
+		print("initialized")
+
+@reflect func show() -> void:
+	print(Other.Kind.LOW, " ", Other.SOME, " ", Other.GOOD)
+	print(Other.count)

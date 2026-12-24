@@ -1,0 +1,190 @@
+#> each case is a program
+# §2.1.4 item 2: enums whose cases have fields.
+
+
+#> 2.1.4.2 2.1.4.2a: a case has fields or none, and they are given by name
+#> call show()
+#>   Shape.DOT
+#>   Shape.LINE(from = 1, to = 2)
+enum Shape { DOT, LINE(from: int, to: int) }
+
+@reflect func show() -> void:
+	print(Shape.DOT)
+	print(Shape.LINE(to = 2, from = 1))
+
+
+#> 2.1.4.2: an enum with fields has a name
+enum { DOT, LINE(length: int) }  #! misplaced at `(length: int)`
+
+
+#> 2.1.4.2: and none of its cases has a number
+enum Shape { LINE(length: int), DOT = 1 }  #! misplaced at `LINE(length: int), DOT = 1`
+
+
+#> 2.1.4.2a: a case names each of its fields once
+enum Shape { LINE(at: int, at: int) }  #! duplicate at `at: int)`
+
+
+#> 2.1.4.2a: a field has no value of its own
+enum Shape { LINE(length: int = 1) }  #! expected at `= 1`
+
+
+#> 2.1.4.2a: every field is given
+enum Shape { LINE(from: int, to: int) }
+
+func less() -> Shape:
+	return Shape.LINE(from = 1)  #! missing_fields at `(from = 1)`
+
+
+#> 2.1.4.2a: and no other
+enum Shape { LINE(from: int, to: int) }
+
+func more() -> Shape:
+	return Shape.LINE(from = 1, to = 2, by = 3)  #! named_arg at `by`
+
+
+#> 2.1.4.2a: by its name, and not by its place
+enum Shape { LINE(from: int) }
+
+func placed() -> Shape:
+	return Shape.LINE(1)  #! unnamed_field at `1`
+
+
+#> 2.1.4.2a: a case with fields is not there without them
+enum Shape { LINE(from: int) }
+
+func bare() -> void:
+	print(Shape.LINE)  #! missing_fields at `Shape.LINE`
+
+
+#> 2.1.4.2a: a case without fields has no parentheses
+enum Shape { DOT, LINE(from: int) }
+
+func empty() -> Shape:
+	return Shape.DOT()  #! not_callable at `Shape.DOT()`
+
+
+#> 2.1.4.2b: there is no dictionary of such an enum
+enum Shape { DOT, LINE(from: int) }
+
+func table() -> void:
+	print(Shape)  #! no_value at `Shape`
+
+
+#> 2.1.4.2b: so no case is found in one
+enum Shape { DOT, LINE(from: int) }
+
+func table() -> void:
+	print(Shape["DOT"])  #! no_value at `Shape`
+
+
+#> 2.6.1e 2.1.4.2: both kinds of enum stand wherever a type does, and a value of one is a copy
+#> call show()
+#>   Move.GO(to = 1, steps = 2)
+#>   true
+#>   [Move.STAY, Move.STAY]
+enum Side { LEFT, RIGHT }
+
+enum Move { STAY, GO(to: Side, steps: int) }
+
+@reflect func show() -> void:
+	var moves: Array[Move] = [Move.STAY, Move.GO(to = Side.RIGHT, steps = 2)]
+	var by_side: Dictionary[Side, Move] = {Side.LEFT: moves[1]}
+	var kept := moves[1]
+	moves[1] = Move.STAY
+	print(kept)
+	print(by_side[Side.LEFT] == same(kept))
+	print(moves)
+
+func same(move: Move) -> Move:
+	return move
+
+
+#> 5.1.2.1: the fields are worked out in the order in which they are written
+#> call show()
+#>   2
+#>   1
+#>   Shape.LINE(from = 1, to = 2)
+enum Shape { LINE(from: int, to: int) }
+
+@reflect func show() -> void:
+	print(Shape.LINE(to = say(2), from = say(1)))
+
+func say(n: int) -> int:
+	print(n)
+	return n
+
+
+#> 3.6.2: a case that holds its own enum is made where another case ends it
+#> call show()
+#>   Chain.LINK(n = 1, next = Chain.LINK(n = 2, next = Chain.END))
+enum Chain { END, LINK(n: int, next: Chain) }
+
+@reflect func show() -> void:
+	print(Chain.LINK(n = 1, next = Chain.LINK(n = 2, next = Chain.END)))
+
+
+#> 3.6.2: or where nothing does
+#> call show()
+#>   Nest.DEEPER(next = Some(Nest.DEEPER(next = None)))
+enum Nest { DEEPER(next: Nest?) }
+
+@reflect func show() -> void:
+	print(Nest.DEEPER(next = Some(Nest.DEEPER(next = None))))
+
+
+#> 3.6.2: a case that would have to hold itself without end is never made
+enum Never { MORE(next: Never) }
+
+func more(x: Never) -> Never:
+	return Never.MORE(next = x)  #! lacks at `Never.MORE(next = x)`
+
+
+#> 3.6.2: nor is one that holds such a value, though its enum has another case
+enum Never { MORE(next: Never) }
+
+enum Odd { END, STUCK(by: Never) }
+
+func stuck(x: Never) -> Odd:
+	return Odd.STUCK(by = x)  #! lacks at `Odd.STUCK(by = x)`
+
+
+#> 3.6.2: that other case is made, and the types can be named
+#> call show()
+#>   Odd.END
+#>   None
+#>   Err(1)
+enum Never { MORE(next: Never) }
+
+enum Odd { END, STUCK(by: Never) }
+
+@reflect func show() -> void:
+	print(Odd.END)
+	var none: Never? = None
+	print(none)
+	var failed: Result[Never, int] = Err(1)
+	print(failed)
+
+func passed(x: Never) -> Never:
+	return x
+
+
+#> 3.6.2: `Some` of such a value is not made
+enum Never { MORE(next: Never) }
+
+func some(x: Never) -> Never?:
+	return Some(x)  #! lacks at `Some(x)`
+
+
+#> 3.6.2: nor `Ok`, though an `Err` could be
+enum Never { MORE(next: Never) }
+
+func good(x: Never) -> Result[Never, int]:
+	return Ok(x)  #! lacks at `Ok(x)`
+
+
+#> 3.6.2: nor `Err`, though an `Ok` could be
+enum Never { MORE(next: Never) }
+
+func bad(x: Never) -> Result[int, Never]:
+	return Err(x)  #! lacks at `Err(x)`

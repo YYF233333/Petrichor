@@ -13,8 +13,6 @@
 2.1.3.1a a form; ch2/interface.pet and ch2/overlap.pet use it
 2.1.3.1b a form; ch2/interface.pet and ch2/overlap.pet use it
 2.1.3.1c a form; ch2/interface.pet and ch2/overlap.pet use it
-2.1.4.1c refers to 3.8.2 and 3.1.2, which have the cases
-2.1.4.2b the cases for 2.3.7f3 and 2.3.7e show both of its sentences
 2.3.7g the grammar has no function type there
 2.5a about the editor
 2.5b about the editor
@@ -22,9 +20,6 @@
 2.5f refers to 2.1.3.1, whose cases use it
 2.6.1b names a type; its rules are elsewhere
 2.6.1c names types; their rules are elsewhere
-2.6.1e names types; their rules are elsewhere
-2.6.1f1 names a type; its rules are elsewhere
-2.6.1f2 names a type; its rules are elsewhere
 2.6.1f3 names a type; its rules are elsewhere
 2.6.1g1 names types; their rules are elsewhere
 2.6.1g2 names types; their rules are elsewhere

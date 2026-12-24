@@ -36,7 +36,9 @@ the differences and why.
 
 The programs whose names begin with `tables` have many values for the built-in
 functions. Their text without each `@reflect` is GDScript too, and
-`python tests/cases/godot.py GODOT WORK` runs them in Godot and compares.
+`python tests/cases/godot.py GODOT WORK` runs them in Godot and compares. It does
+so too with the programs of `NAME.pet` for which `NAME.gd` beside it has the same in
+GDScript.
 
 `python tests/cases/mutants.py WORK` makes programs with mistakes from the
 programs that run: one change in each function, which is an error whatever the

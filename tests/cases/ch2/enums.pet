@@ -1,0 +1,367 @@
+#> each case is a program
+# §2.1.4 for enums whose cases have numbers: which numbers, which types, which names.
+# enums.gd has the same programs in GDScript where that means the same.
+
+
+#> 2.1.4: two enums can each have a case of the same name
+#> call show()
+#>   0 5
+#>   1 0
+enum One { A, B = 5 }
+
+enum Two { B, A }
+
+@reflect func show() -> void:
+	print(One.A, " ", One.B)
+	print(Two.A, " ", Two.B)
+
+
+#> 2.1.4: one enum cannot have two of a name
+enum One { A, B, A }  #! duplicate at `A }`
+
+
+#> 2.1.4 2.1.4.1b: an enum without cases is an empty dictionary
+#> call show()
+#>   {  }
+enum Nothing {}
+
+@reflect func show() -> void:
+	print(Nothing)
+
+
+#> 2.1.4 2.1.4.2: a case with fields does not stand beside one with a number
+enum Mixed { A = 1, B(n: int) }  #! misplaced at `(n: int)`
+
+
+#> 2.1.4.1a: the first number is 0, and each other one follows the one before it
+#> call show()
+#>   0 1 10 11 -3 -2
+enum Kind { FIRST, SECOND, TEN = 10, NEXT, BELOW = -3, AFTER }
+
+@reflect func show() -> void:
+	print(Kind.FIRST, " ", Kind.SECOND, " ", Kind.TEN, " ", Kind.NEXT, " ", Kind.BELOW, " ", Kind.AFTER)
+
+
+#> 2.1.4.1a: two cases of one number are the same value
+#> call show()
+#>   true
+#>   6
+enum Size { SMALL, LARGE = 5, BIG = 5, HUGE }
+
+@reflect func show() -> void:
+	print(Size.LARGE == Size.BIG)
+	print(Size.HUGE)
+
+
+#> 2.1.4.1a: a number can use the cases before it
+#> call show()
+#>   3 4 40
+enum Side { UP = 1, LEFT = 2, BOTH = UP | LEFT, NEXT, FAR = NEXT * 10 }
+
+@reflect func show() -> void:
+	print(Side.BOTH, " ", Side.NEXT, " ", Side.FAR)
+
+
+#> 2.1.4.1a: a case before it hides a constant of the class, and other names are the class's
+#> call show()
+#>   2 50
+#>   7
+const LOW := 50
+const BASE := 7
+
+enum Kind { LOW = 1, HIGH = LOW + 1, OTHER = BASE }
+
+@reflect func show() -> void:
+	print(Kind.HIGH, " ", LOW)
+	print(Kind.OTHER)
+
+
+#> 2.1.4.1a: but not one behind it
+enum Kind { ONE = TWO, TWO = 2 }  #! later_case at `ONE = TWO`
+
+
+#> 2.1.4.1a: nor itself
+enum Kind { ONE = ONE }  #! later_case at `ONE = ONE`
+
+
+#> 2.1.4.1a: the last number there is
+#> call show()
+#>   9223372036854775807
+enum Kind { ALMOST = 9223372036854775806, LAST }
+
+@reflect func show() -> void:
+	print(Kind.LAST)
+
+
+#> 2.1.4.1a: no number follows the last one
+enum Kind { LAST = 9223372036854775807, OVER }  #! enum_overflow at `OVER`
+
+
+#> 2.1.4.1a: a number is an int
+enum Kind { HALF = 0.5 }  #! mismatch at `0.5`
+
+
+#> 2.1.4.1a 3.5.1: in the number of a case, a case before it is one of this enum, and no int yet
+enum Low { ONE = 1 }
+
+enum High { ONE = 1, SAME = int(ONE == Low.ONE) }  #! no_operator at `ONE == Low.ONE`
+
+
+#> 2.1.4.1a 3.5.1: an int can be compared with it
+#> call show()
+#>   1
+enum Low { ONE = 1 }
+
+enum High { ONE = 5, SAME = int(ONE == int(Low.ONE) + 4) }
+
+@reflect func show() -> void:
+	print(High.SAME)
+
+
+#> 2.1.4.1b 2.6.2.1: an enum with the same cases is another type
+enum One { A, B }
+
+enum Two { A, B }
+
+func other() -> void:
+	var b: Two = One.B  #! mismatch at `One.B`
+
+
+#> 2.1.4.1b 2.6.2.1: a case is of the enum that declares it
+#> call show()
+#>   1 1
+enum One { A, B }
+
+enum Two { A, B }
+
+@reflect func show() -> void:
+	var a: One = One.B
+	var b: Two = Two.B
+	print(a, " ", of_two(b))
+
+func of_two(b: Two) -> Two:
+	return b
+
+
+#> 2.1.4.1b: the name of an enum is a dictionary in the order of its cases, with each of a number
+#> call show()
+#>   { "LARGE": 5, "SMALL": 1, "BIG": 5 }
+#>   5
+#>   1
+enum Size { LARGE = 5, SMALL = 1, BIG = 5 }
+
+@reflect func show() -> void:
+	print(Size)
+	print(Size["BIG"])
+	var sizes: Dictionary[String, Size] = Size
+	var small: Size = sizes["SMALL"]
+	print(small)
+
+
+#> 2.1.4.1b: its values are of the enum, and no ints
+enum Size { SMALL, LARGE }
+
+func numbers() -> void:
+	var sizes: Dictionary[String, int] = Size  #! mismatch at `Size`
+
+
+#> 2.1.4.1b: nobody can write to it by another name either
+#> call show()
+#>   0
+#>   ! ReadOnly at `sizes["SMALL"]`
+enum Size { SMALL, LARGE = 5 }
+
+@reflect func show() -> void:
+	var sizes := Size
+	print(Size["SMALL"])
+	sizes["SMALL"] = Size.LARGE
+
+
+#> 2.1.4.1b 3.5.5.1: an entry of it is not written
+enum Size { SMALL, LARGE }
+
+func change() -> void:
+	Size["SMALL"] = Size.LARGE  #! not_writable at `Size["SMALL"]`
+
+
+#> 2.1.4.1b 3.5.5.1: nor is it cleared
+enum Size { SMALL, LARGE }
+
+func change() -> void:
+	Size.clear()  #! not_writable at `Size.clear()`
+
+
+#> 2.1.4.1b: the cases of an enum without a name are names of the class
+#> call show()
+#>   0 4 5
+#>   5
+enum { IDLE, BUSY = 4, DONE }
+
+@reflect func show() -> void:
+	print(IDLE, " ", BUSY, " ", DONE)
+	var state := IDLE
+	state = DONE
+	print(state)
+
+
+#> 2.1.4.1b 2.6.2.1: and each such enum is a type of its own
+enum { IDLE, BUSY }
+
+enum { RED, BLUE }
+
+func other() -> void:
+	var state := IDLE
+	state = RED  #! mismatch at `RED`
+
+
+#> 2.1.4.1b: those of one with a name are not
+enum Kind { LOW, HIGH }
+
+func bare() -> void:
+	print(LOW)  #! undeclared at `LOW`
+
+
+#> 2.1.4.1c 3.1.2a: a number becomes a case only where the project's enum has it
+#> call made(5)
+#>   5
+#>   true
+#> call made(4)
+#>   ! EnumValue at `Kind(n)`
+enum Kind { LOW = 3, HIGH = 5 }
+
+@reflect func made(n: int) -> void:
+	var kind := Kind(n)
+	print(kind)
+	print(kind == Kind.HIGH)
+
+
+#> 2.1.4.1c 3.1.2a: an enum of the engine takes any int
+#> call made(3)
+#>   3 true
+#> call made(99)
+#>   99 false
+#> call made(-1)
+#>   -1 false
+#> call made(1099511627776)
+#>   1099511627776 false
+@reflect func made(n: int) -> void:
+	var mode := Node.ProcessMode(n)
+	print(mode, " ", mode == Node.ProcessMode.PROCESS_MODE_ALWAYS)
+
+
+#> 2.1.4.1c: flags of the engine are ints
+#> call show()
+#>   3
+#>   67
+@reflect func show() -> void:
+	var buttons: MouseButtonMask = MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_RIGHT
+	print(buttons)
+	buttons = buttons | 64
+	print(buttons)
+
+
+#> 2.2.1: a case of an enum without a name is a member of the class, and has a name of its own there
+enum { IDLE, BUSY }
+
+func IDLE() -> void:  #! duplicate at `IDLE`
+	print("idle")
+
+
+#> 2.2.1: also beside another such enum
+enum { IDLE, BUSY }
+
+enum { DONE, BUSY }  #! duplicate at `BUSY`
+
+
+#> 2.2.1: a case of one with a name is no member of the class
+#> call show()
+#>   0 3
+enum { IDLE = 3 }
+
+enum Kind { IDLE }
+
+@reflect func show() -> void:
+	print(Kind.IDLE, " ", IDLE)
+
+
+#> 2.2.2a: a class has the names of its base already, here those that every object has
+enum { IDLE, NOTIFICATION_PREDELETE }  #! inherited at `NOTIFICATION_PREDELETE`
+
+
+#> 2.2.2a 2.2.2a4: a method of the base is no name for a case either
+enum { IDLE, get_class }  #! inherited at `get_class`
+
+
+#> 2.2.2a: an enum with a name can have such a case
+#> call show()
+#>   0 4
+enum Kind { get_class, NOTIFICATION_PREDELETE = 4 }
+
+@reflect func show() -> void:
+	print(Kind.get_class, " ", Kind.NOTIFICATION_PREDELETE)
+
+
+#> 2.2.3a5: an enum with a 0 begins with it, wherever it stands
+#> call show()
+#>   0
+enum Kind { LOW = 3, NONE = 0 }
+
+@reflect func show() -> void:
+	var kind: Kind
+	print(kind)
+
+
+#> 2.2.3a5: one without has no value to begin with
+enum Kind { LOW = 3, HIGH = 5 }
+
+func show() -> void:
+	var kind: Kind
+	print(kind)  #! unassigned at `kind`
+
+
+#> 2.2.3a5: so it is given one
+#> call show()
+#>   3
+enum Kind { LOW = 3, HIGH = 5 }
+
+@reflect func show() -> void:
+	var kind: Kind
+	kind = Kind.LOW
+	print(kind)
+
+
+#> 2.2.3a5: an enum of the engine always begins with 0, also where its lowest number is 100
+#> call show()
+#>   0
+#>   100
+@reflect func show() -> void:
+	var code: HTTPClient.ResponseCode
+	print(code)
+	code = HTTPClient.ResponseCode.RESPONSE_CONTINUE
+	print(code)
+
+
+#> 2.3.3b: a local name is nearer than a case, from its own line on
+#> call show()
+#>   5
+#>   4
+#>   fast
+enum { SPEED = 5 }
+
+@reflect func show() -> void:
+	print(SPEED)
+	print(less(SPEED))
+	var SPEED := "fast"
+	print(SPEED)
+
+func less(SPEED: int) -> int:
+	return SPEED - 1
+
+
+#> 2.3.3b: a case is nearer than a name of the engine
+#> call show()
+#>   5
+enum { FAILED = 5 }
+
+@reflect func show() -> void:
+	print(FAILED)

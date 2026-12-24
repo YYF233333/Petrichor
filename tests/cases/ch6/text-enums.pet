@@ -1,0 +1,83 @@
+#> each case is a program
+# §6.4.2 for enums, `T?` and `Result`. text-enums.gd has the same programs in GDScript where that means the same.
+
+
+#> 6.4.2a: a case with a number is shown as the number, wherever it stands
+#> call show()
+#>   3
+#>   [3, 5]
+#>   { 3: 5 }
+enum Kind { LOW = 3, HIGH = 5 }
+
+@reflect func show() -> void:
+	print(Kind.LOW)
+	print([Kind.LOW, Kind.HIGH])
+	print({Kind.LOW: Kind.HIGH})
+
+
+#> 6.4.2b 6.4.2a: `T?` and `Result` are shown as they are written
+#> call show()
+#>   None
+#>   Some(Some(3))
+#>   Ok(None)
+#>   Err(3.0)
+#>   [Some(3), None]
+enum Kind { LOW = 3 }
+
+@reflect func show() -> void:
+	var none: int? = None
+	print(none)
+	var kind: Kind?? = Kind.LOW
+	print(kind)
+	var good: Result[Kind?, float] = Ok(None)
+	print(good)
+	good = Err(Kind.LOW)
+	print(good)
+	print([Some(Kind.LOW), None])
+
+
+#> 6.4.2c: a case with fields is shown with the name of its enum and its fields as they are declared
+#> call show()
+#>   Order.IDLE
+#>   Order.MOVE(to = 3, by = Some(1.0))
+#>   Order.BOTH(first = Order.MOVE(to = 5, by = None), then = [Order.IDLE])
+enum Kind { LOW = 3, HIGH = 5 }
+
+enum Order { IDLE, MOVE(to: Kind, by: float?), BOTH(first: Order, then: Array[Order]) }
+
+@reflect func show() -> void:
+	print(Order.IDLE)
+	print(Order.MOVE(by = 1, to = Kind.LOW))
+	print(Order.BOTH(first = Order.MOVE(to = Kind.HIGH, by = None), then = [Order.IDLE]))
+
+
+#> 6.4.2e: a text alone has no quotes
+#> call show()
+#>   a a a/b
+@reflect func show() -> void:
+	print("a", " ", &"a", " ", ^"a/b")
+
+
+#> 6.4.2e: within a layer, a side or a field it has those of the engine
+#> call show()
+#>   Some("a")
+#>   Ok(&"a") Err(^"a/b")
+#>   Say.WORD(text = "a", name = &"b")
+#>   Some("a\"b")
+enum Say { WORD(text: String, name: StringName) }
+
+@reflect func show() -> void:
+	print(Some("a"))
+	var good: Result[StringName, NodePath] = Ok(&"a")
+	var bad: Result[StringName, NodePath] = Err(^"a/b")
+	print(good, " ", bad)
+	print(Say.WORD(text = "a", name = "b"))
+	print(Some("a\"b"))
+
+
+#> 6.4.2e: these are the quotes of the engine
+#> call show()
+#>   ["a", &"a", ^"a/b", "a\"b"]
+@reflect func show() -> void:
+	var texts: Array = ["a", &"a", ^"a/b", "a\"b"]
+	print(texts)

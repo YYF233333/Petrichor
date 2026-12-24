@@ -3,11 +3,13 @@
     python tests/cases/godot.py GODOT WORK [NAME...]
 
 GODOT is the console executable, WORK a directory for a project of its own,
-which is made if it is not there. NAME is the name of a program without `.pet`.
+which is made if it is not there. NAME is the name of a file without `.pet`.
 Without names all of these run:
 
 - `scripts/NAME.pet`, by the GDScript text in `scripts/gdscript/NAME.gd`.
 - `*/tables*.pet`, whose own text is GDScript once each `@reflect` is taken out.
+- the cases of `ch*/NAME.pet` that `NAME.gd` beside it has too. There each is a program
+  behind the first line of the case.
 
 Every case has to print what it shows, up to its first program error. What
 Godot does at an error is another matter. Exits with 1 if something differs.
@@ -25,20 +27,25 @@ MARK = "--- step "
 
 
 def programs():
-    """{name: (GDScript text, the path of the .pet file)}"""
-    found = {}
+    """The name of the file, that of the program, its GDScript text and its .pet text, for each."""
     for path in sorted(HERE.glob("scripts/*.pet")):
-        found[path.stem] = ((HERE / "scripts" / "gdscript" / f"{path.stem}.gd").read_text(encoding="utf-8"), path)
+        yield path.stem, path.stem, (HERE / "scripts" / "gdscript" / f"{path.stem}.gd").read_text(encoding="utf-8"), path.read_text(encoding="utf-8")
     for path in sorted(HERE.glob("*/tables*.pet")):
         text = path.read_text(encoding="utf-8")
-        found[path.stem] = (re.sub(r"^@reflect ", "", text, flags=re.M), path)
-    return found
+        yield path.stem, path.stem, re.sub(r"^@reflect ", "", text, flags=re.M), text
+    for path in sorted(HERE.glob("ch*/*.gd")):
+        cases = {part.partition("\n")[0]: part for _, part in index.parts(path.with_suffix(".pet"))}
+        for part in re.split(r"^(?=#> )", path.read_text(encoding="utf-8"), flags=re.M)[1:]:
+            title = part.partition("\n")[0]
+            if title not in cases:
+                sys.exit(f"{path.stem}.pet has no case `{title}`")
+            yield path.stem, f"{path.stem} | {title[3:]}", part, cases[title]
 
 
-def shown(path):
+def shown(text):
     """[[(step, [line])]]: the steps of each case with what they show."""
     cases = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in text.splitlines():
         if line.startswith("#>   "):
             cases[-1][-1][1].append(line[5:])
         elif line.startswith("#> call "):
@@ -82,10 +89,10 @@ def printed(godot, work, text, cases):
 
 def main(godot, work, names):
     failed = 0
-    for name, (text, path) in programs().items():
-        if names and name not in names:
+    for file, name, text, pet in programs():
+        if names and file not in names:
             continue
-        cases = shown(path)
+        cases = shown(pet)
         got, problem = printed(godot, pathlib.Path(work), text, cases)
         wrong, steps = [], [s for case in cases for s in case]
         for (step, want), lines in zip(steps, got):
