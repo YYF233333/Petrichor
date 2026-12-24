@@ -173,11 +173,11 @@
 2.1.4.2b f74485552dc8 带载荷枚举名不生成运行时字典值表（不可作为普通运行期值读取）。两类枚举（含引擎原生枚举）都可以经无显式类型标注的  co
 2.2.1 3a6f27758956 名称唯一性与禁止重载  ：同一类/结构体/接口同一层级的成员名（字段、方法、常量、信号、嵌套类型、匿名枚举项）必须唯一。
 2.2.2 594faf78d22f 继承成员与构造/静态初始化入口约束  ：
-2.2.2a 73867a205e85 重名  ：派生类声明的成员不得与基类已有的成员同名，基类包括引擎原生基类。成员指字段、属性、方法、常量、匿名枚举项、信号 | the rule goes to its points a1 to a4; new is that an inner class may take the name of a member of a script above it. forms.pet:50 and free.pet hold as before; the author of the cases works the new part out
-2.2.2a1 022979227766 方法  ：可以覆盖（Override）基类的实例方法和静态方法（§2.6.3）。引擎原生基类的方法里，只有引擎会自己调用 | was in 2.2.2a, and says now that only the methods that the engine calls by itself can be overridden; the cases for 2.2.2a and 2.6.3.2 show it
+2.2.2a 73867a205e85 重名  ：派生类声明的成员不得与基类已有的成员同名，基类包括引擎原生基类。成员指字段、属性、方法、常量、匿名枚举项、信号 | the rule goes to its points a1 to a4; what else a class may not take from a script above it is in ch2/inner-names.pet
+2.2.2a1 022979227766 方法  ：可以覆盖（Override）基类的实例方法和静态方法（§2.6.3）。引擎原生基类的方法里，只有引擎会自己调用 | was in 2.2.2a; override.pet and free.pet hold as before, inner-names.pet has a method for one that the engine calls
 2.2.2a2 95cfd4baf8da 构造与静态初始化入口  ： _init  和  _static_init  每一层各自独立，不算重名。 new  保留为 | was in 2.2.2a; override.pet:266 and forms.pet:50 show it
-2.2.2a3 b51b06f59a0f 内部类  ：可以与脚本基类的成员同名。派生类的代码里，这个名字指派生类的内部类。基类的代码里，它仍指基类的成员。例如 | new: an inner class may have the name of a member of a script above it; the author of the cases works one out
-2.2.2a4 afd5fe353cc2 引擎方法的名字  ：只有方法能取，变量、常量、信号、枚举和内部类等都不行，包括引擎会自己调用的  _ready 、 _n | new in words: override.pet:266 and free.pet had it for a variable, the author of the cases adds a class with the name of a method of the engine
+2.2.2a3 b51b06f59a0f 内部类  ：可以与脚本基类的成员同名。派生类的代码里，这个名字指派生类的内部类。基类的代码里，它仍指基类的成员。例如 | new: an inner class may have the name of a member of a script above it; worked out in ch2/inner-names.pet and ch2/inner-runs.pet
+2.2.2a4 afd5fe353cc2 引擎方法的名字  ：只有方法能取，变量、常量、信号、枚举和内部类等都不行，包括引擎会自己调用的  _ready 、 _n | new in words: override.pet and free.pet had it for a variable, ch2/inner-names.pet has each other kind of member
 2.2.2b 9f30636341c7 _init  必须声明为非  static 、同步（非  async ）、非  @abstract  且返回  void | ch2/forms.pet worked out anew: `super._init` in a method is no error now, the other three ways stay one
 2.2.3 6e2b54034e4f 变量修饰与默认初值  ：
 2.2.3a d9503239dce3 类型默认值表（未写初始化式且未标  @late  /  @onready  时采用）：   类型   类型默认值
@@ -359,8 +359,8 @@
 3.1.1.2a 96a0fc8da2ee int → float 、整数向量/整数矩形到对应浮点向量/浮点矩形（如  Vector2i → Vector2 、 R
 3.1.1.2b 01f2d7e2247b 无载荷枚举  E → int （取底层整数值）或  E → float （取整数后按上述规则舍入）；反向从整数到枚举
 3.1.1.2c a0fa8a46001b String ↔ StringName 、 String ↔ NodePath  可隐式按文本互转。 String  与 | What a path can lose; ch3/paths worked out, the other cases stand
-3.1.1.2d c31b75cca30d Basis → Transform3D （原点为零）、 Transform2D → Transform3D 、 Tran | a bool goes to no number by itself any more (3.1.1.2e); convert.pet:63 and the other cases that assign one are to be worked out anew by their author, the transforms hold as before
-3.1.1.2e 0b0906d1cd06 bool  与数之间没有隐式转换。转成数写  int(b)  或  float(b) ，转成  bool  写  boo | new: a bool goes to no number by itself; the author of the cases works out convert.pet:63, typing.pet:13 and the calls with a bool for a number
+3.1.1.2d c31b75cca30d Basis → Transform3D （原点为零）、 Transform2D → Transform3D 、 Tran | a bool goes to no number by itself any more (3.1.1.2e), so convert.pet has the transforms alone, which hold as before
+3.1.1.2e 0b0906d1cd06 bool  与数之间没有隐式转换。转成数写  int(b)  或  float(b) ，转成  bool  写  boo | new: a bool goes to no number by itself; worked out in ch3/truth-values.pet for each place, in convert.pet and typing.pet
 3.1.1.3 20c0633fcdae 可空层对齐（ Option  包装）  ：
 3.1.1.3a 0ef0853f5881 设源类型完整外层  Option  深度为 $n$，目标类型完整外层  Option  深度为 $m$（$m \ge 1
 3.1.1.3b cec6c7735686 例 ：值为  None  的  int? （$n=1$）赋给  int?? （$m=2$）得到    Some(None
@@ -800,7 +800,7 @@
 6.1.1f 2293683d8d2d 有签名的同步函数   所有形参与返回类型（或  void ）均具原生表示时，封装为自定义  Callable  出境（闭
 6.1.1g 27dc2235413b 有签名的信号   全部载荷形参均具原生表示，且为宿主原生信号或标有  @reflect  的脚本信号时，可转为原生  S
 6.1.2.1 053ede9b3f6b 入境即整批验清  ：宿主交来的参数、返回值、属性写入、信号投递、等待结果和远程检查器修改，  在目标接手时，整批实际值须
-6.1.2.1a b0e05d12e775 接收转换  ：运行时才知道种类的值交到有声明类型的位置时，种类与声明不同就先按 §3.1.1 第 2 点做隐式转换，如 | true for an int is an error; received.pet:51, 63 and by-literal.pet:44 are to be worked out anew by their author where a bool comes
+6.1.2.1a b0e05d12e775 接收转换  ：运行时才知道种类的值交到有声明类型的位置时，种类与声明不同就先按 §3.1.1 第 2 点做隐式转换，如 | true for a number is an error; received.pet, encode.pet and by-literal.pet were worked out anew where a bool comes
 6.1.2.1a1 c5e6116c35e5 这条规则用于本点所列的宿主来值（含场景与资源里存的属性值）、按名调用与写入（§6.3.2）、 T.try_from(v)
 6.1.2.1a2 bea50f103ce9 原样共享的容器整个交接，其中的元素不转换。
 6.1.2.1a3 32a5049fdb6c as  与  is  只看值本身，不转换，如  Variant(1) as float  得  None 。 ==  也 | == compares numbers by value and converts nothing; looked_at says so

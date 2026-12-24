@@ -1,0 +1,128 @@
+# §2.2 item 2: which names of its bases a class may declare again.
+
+class Above extends Node:
+	class Part:
+		pass
+
+	const LIMIT := 1
+	enum Kind { A }
+	enum { ZERO }
+	signal moved()
+	var size_ := 1
+
+	func part() -> Part:
+		return Part.new()
+
+	func act() -> void:
+		pass
+
+
+#> 2.2.2a3: an inner class may have the name of any member of a script above it
+class Free extends Above:
+	class Part: pass
+	class LIMIT: pass
+	class Kind: pass
+	class ZERO: pass
+	class moved: pass
+	class size_: pass
+	class act: pass
+
+
+#> 2.2.2a3 2.3.3c: there the name means this class, and what the script above declares keeps its own
+class Means extends Above:
+	class Part: pass
+
+	func own() -> Part:
+		return Part.new()
+
+	func of_above() -> Above.Part:
+		return part()
+
+	func mixed() -> Part:
+		return part()  #! mismatch at `part()`
+
+class Replaces extends Above:
+	class Part: pass
+
+	func part() -> Part:  #! override at `part`
+		return Part.new()
+
+class ReplacesRight extends Above:
+	class Part: pass
+
+	func part() -> Above.Part:
+		return Above.Part.new()
+
+
+#> 2.2.2a: nothing but an inner class may, and a method only for a method
+class Taken extends Above:
+	const Part := 2  #! inherited at `Part`
+	enum LIMIT { B }  #! inherited at `LIMIT`
+	struct Kind:  #! inherited at `Kind`
+		var n: int
+	interface moved:  #! inherited at `moved`
+		func f() -> void
+	enum { size_ }  #! inherited at `size_`
+	var act := 1  #! inherited at `act`
+	func ZERO() -> void: pass  #! inherited at `ZERO`
+
+class TakenRight extends Above:
+	const PART := 2
+	enum Limit { B }
+	struct Sort:
+		var n: int
+	interface Moved:
+		func f() -> void
+	enum { SIZE }
+	var acts := 1
+	func zero() -> void: pass
+
+
+#> 2.2.2a3 2.2.2a: the class in between has the name as well
+class AboveAll extends Free:
+	class LIMIT: pass
+	var Part := 1  #! inherited at `Part`
+
+
+#> 2.2.2a4: a name that a method of the engine has is for methods alone, also if the engine calls it by itself
+class OfEngine extends Node:
+	var _ready := 1  #! inherited at `_ready`
+	const _process := 2  #! inherited at `_process`
+	signal _input()  #! inherited at `_input`
+	enum _enter_tree { A }  #! inherited at `_enter_tree`
+	enum { _exit_tree }  #! inherited at `_exit_tree`
+	static var get_parent := 1  #! inherited at `get_parent`
+	class _notification: pass  #! inherited at `_notification`
+	class _init: pass  #! inherited at `_init`
+	class get_name: pass  #! inherited at `get_name`
+	struct add_child:  #! inherited at `add_child`
+		var n: int
+
+class OfCounted:
+	var _notification := 1  #! inherited at `_notification`
+	class get_reference_count: pass  #! inherited at `get_reference_count`
+
+class OfEngineBelow extends Above:
+	class get_name: pass  #! inherited at `get_name`
+	class _ready: pass  #! inherited at `_ready`
+
+
+#> 2.2.2a: nor has an inner class the name of a property or a signal of the engine
+class OtherOfEngine extends Node:
+	class name: pass  #! inherited at `name`
+	class ready: pass  #! inherited at `ready`
+
+
+#> 2.2.2a1 2.2.2a4: a method takes the place of one that the engine calls, and what is no member of a class has any name
+class Right extends Node:
+	class GetName: pass
+
+	struct Slot:
+		var _ready: int
+
+	func _ready() -> void:
+		var _process := 1
+		print(_process, Slot(_ready = 2))
+
+	func _notification(_what: int) -> void:
+		pass

@@ -1,4 +1,4 @@
-# §2.2.2a: the engine gives each object its `free`, so no class declares a member of that name.
+# §2.2.2a1 and a4: the engine gives each object its `free`, so no class declares a member of that name.
 
 class Owned extends Node:
 	func free() -> void: pass  #! inherited at `free`
@@ -16,12 +16,12 @@ class Shared extends Node:
 	static func free() -> void: pass  #! inherited at `free`
 
 
-#> 2.2.2a: a struct is no object, and has no `free` of the engine
+#> 2.2.2a1 2.2.2a4: a struct is no object, and has no `free` of the engine
 struct Slot:
 	var free: bool = true
 
 
-#> 2.2.2a: a class can call the engine's, and a local variable can have the name
+#> 2.2.2a1 2.2.2a4: a class can call the engine's, and a local variable can have the name
 class Calls extends Node:
 	func done() -> void:
 		var free := 1

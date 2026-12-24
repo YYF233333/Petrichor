@@ -1,0 +1,276 @@
+# 故意改错的规则，由 run.py 逐处改进副本、构建、看有没有检查失败。
+#
+# 一批是一个数组，数组的名字就是批名。每处写：
+#   name   唯一的名字，也是日志的文件名
+#   rule   条文地址，照 tests/cases/rules.txt
+#   makes  looser 收下本该拒绝的，stricter 拒绝本该收下的，other 做出别的结果
+#   wrong  改错以后规则成了什么样
+#   edits  改哪些文件。old 在文件里只能有一处，new 是换上去的
+
+# 2026-12-24 主控先手改的五处。
+[[first-five]]
+name = "local-any-name"
+rule = "2.3.3b"
+makes = "looser"
+wrong = "局部变量不核对名字：编号指到哪个变量都收。"
+[[first-five.edits]]
+file = "lean/Meaning/Verify.lean"
+old = 'c.need §"2.3.3b" loc (c.isLocal x n)'
+new = 'c.need §"2.3.3b" loc (c.isLocal x n || true)'
+
+[[first-five]]
+name = "bits-one-int"
+rule = "3.5.1c"
+makes = "looser"
+wrong = "位运算只要一边是 `int` 就收。"
+[[first-five.edits]]
+file = "lean/Meaning/Verify.lean"
+old = 'if s = int && t = int then'
+new = 'if s = int || t = int then'
+
+[[first-five]]
+name = "copy-may-change"
+rule = "4.3.2.3b"
+makes = "looser"
+wrong = "可以在引擎属性给出的副本上调用改动它的方法。"
+[[first-five.edits]]
+file = "lean/Meaning/Verify.lean"
+old = 'loc (!(m.changes && e.isCopy))'
+new = 'loc (!(m.changes && e.isCopy) || true)'
+
+[[first-five]]
+name = "pop-front-second"
+rule = "4.5.1a"
+makes = "other"
+wrong = "`pop_front()` 取走第二项。"
+[[first-five.edits]]
+file = "lean/Meaning/Method.lean"
+old = 'some_ (← c.takeAt xs 0)'
+new = 'some_ (← c.takeAt xs 1)'
+
+[[first-five]]
+name = "enum-no-float"
+rule = "3.1.1.2b"
+makes = "stricter"
+wrong = "枚举不能给 `float`。只改关系，判定函数没有跟着改。"
+[[first-five.edits]]
+file = "lean/Types/Spec/Assign.lean"
+old = 'H.isPlainEnum e = true → Widens H (.enum_ e as) (.builtin .float)'
+new = 'H.isPlainEnum e = true → False → Widens H (.enum_ e as) (.builtin .float)'
+
+# 在 7a885211 上从三张表里抽的十处，看改错之前没有人知道会不会被发现。各表按文件里的次序排好，用同一个
+# random.Random(20261224) 依次 sample：
+#   核验规则 4 处，共 135 处：Verify.lean 里每个 `c.need`，每抽中一处再 choice(["looser", "stricter"])
+#   方法表 3 处，共 98 行：Verify.lean 的 arrayMethod、dictMethod，Method.lean 的 Call.array、Call.dict
+#   运算表 3 处，共 35 行：Verify.lean 的 row，Run.lean 的 operate、operateOne
+# 核验规则改到头：放松是条件恒真，收紧是条件恒假，所以没发现时，同方向更小的错也不会被发现。方法表里抽中的两行
+# 静态类型再各 choice(["整行没有", "换一个结果类型"])。求值的几行换成表里邻行的运算，bsearch 把两种查法对调。
+[[drawn-ten]]
+name = "unary-refused"
+rule = "3.5.1a"
+makes = "stricter"
+wrong = "一元运算 `+`、`-`、`~`、`not` 一律拒绝。"
+[[drawn-ten.edits]]
+file = "lean/Meaning/Verify.lean"
+old = '(ok && e.to == e.from_ && t == e.from_)'
+new = '(ok && e.to == e.from_ && t == e.from_ && false)'
+
+[[drawn-ten]]
+name = "return-any-type"
+rule = "3.2.1a"
+makes = "looser"
+wrong = "`return e` 不核对转换成的类型是不是函数的返回类型。"
+[[drawn-ten.edits]]
+file = "lean/Meaning/Verify.lean"
+old = 'else e.check c ++ c.need §"3.2.1a" loc (e.to == c.ret), c)'
+new = 'else e.check c ++ c.need §"3.2.1a" loc (e.to == c.ret || true), c)'
+
+[[drawn-ten]]
+name = "class-keys-refused"
+rule = "2.1.1.4"
+makes = "stricter"
+wrong = "每个类在 Core-E 里的名字都算错，所以任何程序都拒绝。"
+[[drawn-ten.edits]]
+file = "lean/Meaning/Verify.lean"
+old = 'c.need "key" k.loc c.isKeyed'
+new = 'c.need "key" k.loc (c.isKeyed && false)'
+
+[[drawn-ten]]
+name = "fields-twice"
+rule = "2.1.2.1"
+makes = "looser"
+wrong = "一个结构体可以有两个同名字段。"
+[[drawn-ten.edits]]
+file = "lean/Meaning/Verify.lean"
+old = '(s.fields.map (·.head.name)).Nodup'
+new = '((s.fields.map (·.head.name)).Nodup || true)'
+
+[[drawn-ten]]
+name = "size-is-float"
+rule = "3.5.2.2"
+makes = "other"
+wrong = "数组的 `size()` 的类型是 `float`。"
+[[drawn-ten.edits]]
+file = "lean/Meaning/Verify.lean"
+old = '| "size" => some { takes := [], gives := int }'
+new = '| "size" => some { takes := [], gives := .builtin .float }'
+
+[[drawn-ten]]
+name = "bsearch-sides"
+rule = "4.5.1f2"
+makes = "other"
+wrong = "`bsearch` 的 `before` 反了：默认返回等价段后面的下标，`false` 返回前面的。"
+[[drawn-ten.edits]]
+file = "lean/Meaning/Method.lean"
+old = 'let before := before != [Value.bool false]'
+new = 'let before := before == [Value.bool false]'
+
+[[drawn-ten]]
+name = "no-slice"
+rule = "3.5.2.2a"
+makes = "stricter"
+wrong = "数组没有 `slice` 这个方法。"
+[[drawn-ten.edits]]
+file = "lean/Meaning/Verify.lean"
+old = '| "slice" => some { takes := [.to int], more := if packed then [.to int] else [.to int, .to int, .to bool], gives := self }'
+new = '| "slice" => none'
+
+[[drawn-ten]]
+name = "int-add-subtracts"
+rule = "3.5.1a"
+makes = "other"
+wrong = "两个 `int` 相加得到它们的差。"
+[[drawn-ten.edits]]
+file = "lean/Meaning/Run.lean"
+old = '| .add, .int m, .int n => return .int (Ops.addInt m n)'
+new = '| .add, .int m, .int n => return .int (Ops.subInt m n)'
+
+[[drawn-ten]]
+name = "float-divide-multiplies"
+rule = "3.5.1a"
+makes = "other"
+wrong = "两个 `float` 相除得到它们的积。"
+[[drawn-ten.edits]]
+file = "lean/Meaning/Run.lean"
+old = '| .divide, .float x, .float y => float Ops.divFloat x y'
+new = '| .divide, .float x, .float y => float Ops.mulFloat x y'
+
+[[drawn-ten]]
+name = "xor-is-or"
+rule = "3.5.1c"
+makes = "other"
+wrong = "`^` 按 `|` 计算。"
+[[drawn-ten.edits]]
+file = "lean/Meaning/Run.lean"
+old = '| .bitXor, .int m, .int n => return .int (Ops.bitXor m n)'
+new = '| .bitXor, .int m, .int n => return .int (Ops.bitOr m n)'
+
+# 2026-12-24 维护者定的两项改动：`bool` 不再自动变成数（3.1.1.2e、6.1.2.1a），成员与基类重名的规定（2.2.2a）。
+[[bool-and-names]]
+name = "bool-goes-to-int"
+rule = "3.1.1.2e"
+makes = "looser"
+wrong = "`bool` 仍能隐式转成 `int`。关系和判定函数都改。"
+[[bool-and-names.edits]]
+file = "lean/Types/Spec/Assign.lean"
+old = '''
+  | ofPath : Widens H (.builtin .nodePath) (.builtin .string)
+'''
+new = '''
+  | ofPath : Widens H (.builtin .nodePath) (.builtin .string)
+  | boolInt : Widens H (.builtin .bool) (.builtin .int)
+'''
+[[bool-and-names.edits]]
+file = "lean/Types/Dec/Conv.lean"
+old = '''
+  | .builtin .nodePath, .builtin .string
+'''
+new = '''
+  | .builtin .nodePath, .builtin .string
+  | .builtin .bool, .builtin .int
+'''
+
+[[bool-and-names]]
+name = "bool-goes-to-float"
+rule = "3.1.1.2e"
+makes = "looser"
+wrong = "`bool` 仍能隐式转成 `float`。关系和判定函数都改。"
+[[bool-and-names.edits]]
+file = "lean/Types/Spec/Assign.lean"
+old = '''
+  | ofPath : Widens H (.builtin .nodePath) (.builtin .string)
+'''
+new = '''
+  | ofPath : Widens H (.builtin .nodePath) (.builtin .string)
+  | boolFloat : Widens H (.builtin .bool) (.builtin .float)
+'''
+[[bool-and-names.edits]]
+file = "lean/Types/Dec/Conv.lean"
+old = '''
+  | .builtin .nodePath, .builtin .string
+'''
+new = '''
+  | .builtin .nodePath, .builtin .string
+  | .builtin .bool, .builtin .float
+'''
+
+[[bool-and-names]]
+name = "int-receives-bool"
+rule = "6.1.2.1a"
+makes = "looser"
+wrong = "运行时才知道种类的 `true` 交给 `int` 时得 `1`，不报错。"
+[[bool-and-names.edits]]
+file = "lean/Meaning/Method.lean"
+old = '| 0, .builtin .int, .int n => some (.int n)'
+new = '''| 0, .builtin .int, .int n => some (.int n)
+  | 0, .builtin .int, .bool b => some (.int (if b then 1 else 0))'''
+
+[[bool-and-names]]
+name = "int-receives-no-float"
+rule = "6.1.2.1a"
+makes = "stricter"
+wrong = "`int` 不接受运行时交来的 `3.0`。"
+[[bool-and-names.edits]]
+file = "lean/Meaning/Method.lean"
+old = 'if Ops.floatFitsInt x && Ops.floatOfInt'
+new = 'if false && Ops.floatFitsInt x && Ops.floatOfInt'
+
+[[bool-and-names]]
+name = "variable-named-ready"
+rule = "2.2.2a4"
+makes = "looser"
+wrong = "引擎会自己调用的方法，如 `_ready`，它的名字变量、常量和内部类也能取。"
+[[bool-and-names.edits]]
+file = "lean/Meaning/Verify.lean"
+old = 'loc (!native name && !called name'
+new = 'loc (!native name && (!called name || true)'
+
+[[bool-and-names]]
+name = "class-named-get-name"
+rule = "2.2.2a4"
+makes = "looser"
+wrong = "内部类能取引擎成员的名字，如 `class get_name:`。"
+[[bool-and-names.edits]]
+file = "lean/Meaning/Verify.lean"
+old = 'loc (!native name && !called name'
+new = 'loc ((inner loc || !native name) && !called name'
+
+[[bool-and-names]]
+name = "inner-class-new-name"
+rule = "2.2.2a3"
+makes = "stricter"
+wrong = "内部类不能与脚本基类的成员同名。"
+[[bool-and-names.edits]]
+file = "lean/Meaning/Verify.lean"
+old = '&& (inner loc || !left name'
+new = '&& (inner loc && false || !left name'
+
+[[bool-and-names]]
+name = "constant-takes-name"
+rule = "2.2.2a"
+makes = "looser"
+wrong = "变量、常量和结构体也能与脚本基类的成员同名。"
+[[bool-and-names.edits]]
+file = "lean/Meaning/Verify.lean"
+old = '&& (inner loc || !left name'
+new = '&& (inner loc || true || !left name'
