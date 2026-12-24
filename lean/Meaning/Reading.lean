@@ -392,7 +392,8 @@ def claim (line : Nat) (cs : List Char) : Except String Claim := do
       | none => throw "the number of a line is missing behind `..`"
     | _ => pure (none, rest)
   let words ← tokens (rest.length + 1) rest
-  let (said, more) ← (says (words.length + 1)).run words
+  -- A word takes at most six of the functions above, each of which counts down.
+  let (said, more) ← (says (6 * (words.length + 1))).run words
   unless more.isEmpty do throw "something stands behind the claim"
   return { line, piece := first, stop, says := said }
 
@@ -492,7 +493,8 @@ def examples : List String := [
   "`d.k` is key k : Variant", "`a` is ?.unwrap", "`super` is Base.f", "`f` is first[Node, T?]", "`m` is Order[int].Give", "`v` is Vector2(float, float)",
   "`s` : signal(x: int, _1: Array[Box.T])", "`s` : await(x: int, y: String) => Variant", "`s` : enum(Player.IDLE)", "`s` is preload(\"res://a.pet\").Inner.hp",
   "`p` is global print", "`f` : (async func(int) -> int?)? => Callable", "`add(` .. 9 `)`#2 : void", "`` \"a`b\" `` : String", "`n` : func() -> (func())?",
-  "`f.bind` is func.bind", "`x` is type", "`x` is type.of", "`x` is signal.emit : func()"]
+  "`f.bind` is func.bind", "`x` is type", "`x` is type.of", "`[]` : Array[T]", "`d` : Dictionary[K, V]?", "`x` is Pool.of[Array[Array[T]]]",
+  "`I` takes Source[Node2D].next", "`Foo.new` is Foo.new", "`Color` is Color(Variant)", "`next` : Pool[T].Slot?", "`[n]` : Array[int] => Array[int]??", "`x` is signal.emit : func()"]
 
 #guard examples.all fun s => match claim 0 s.toList with
   | .ok c => c.write == s
