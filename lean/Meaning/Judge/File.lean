@@ -240,20 +240,18 @@ def withAnswers (k : Class) (items : List (J Item')) : Class := withItems k (ite
 
 /-! ## A program -/
 
-/-- §2.1.1.1 Every spelling that a program needs, by its number. -/
+/-- §2.1.1.1 Every spelling that a program needs. Its number is its place. -/
 structure Names where
-  all : List (NameId × String)
-  numbers : Std.HashMap String NameId
+  all : List String
 
-/-- §1.3.1a `more`: what the readings speak of. -/
-def Names.of (more : List String) : Names :=
-  let given := ["Object", "RefCounted", "Resource", "PackedScene", "Node"] ++ engineClasses.map (·.1)
-  let (all, numbers) := (given ++ more).foldl (init := (([] : List (NameId × String)), ({} : Std.HashMap String NameId))) fun (all, numbers) s =>
-    if numbers.contains s then (all, numbers) else ((.ofNat numbers.size, s) :: all, numbers.insert s (.ofNat numbers.size))
-  { all := all.reverse, numbers }
+/-- §1.3.1a `more`: what the sources and readings speak of. -/
+def Names.of (more : List String) : Names := ⟨(["Object", "RefCounted", "Resource", "PackedScene", "Node"] ++ engineClasses.map (·.1) ++ more).eraseDups⟩
 
-/-- §1.3.1a A name that nothing has gets a number that none has. -/
-def Names.id (n : Names) (s : String) : NameId := (n.numbers[s]?).getD (.ofNat n.numbers.size)
+/-- §1.3.1a A name that is not there gets a number that none has. -/
+def Names.id (n : Names) (s : String) : NameId := .ofNat (n.all.idxOf s)
+
+/-- §1.3.1a -/
+def Names.table (n : Names) : List (NameId × String) := n.all.zipIdx.map fun (s, i) => (.ofNat i, s)
 
 /-- §2.1.1.1 The classes and structs of the files, with nothing in them. -/
 structure Shells where
@@ -280,7 +278,7 @@ def shellsOf (n : Names) (file : Nat) (i : Input) : Shells :=
 
 /-- §2.1.1.1 A program of these classes and structs. -/
 def programOf (n : Names) (files : Nat) (classes : List (Nat × Class)) (structs : List (Nat × Struct)) : Program where
-  names := n.all
+  names := n.table
   files := (List.range files).map fun i =>
     { classes := (classes.filter (·.1 == i)).map (·.2), structs := (structs.filter (·.1 == i)).map (·.2) }
 
