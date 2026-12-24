@@ -75,6 +75,8 @@ def body (lines : List String) := become ("func f(a: int) -> void:\n" ++ String.
 #guard body ["var x := a", "x = 2", "x += a", "var y: float = x", "y -= x", "var z: int", "print(x, y, z)"] == .taken
 #guard body ["var x := 1", "var x := 2"] == .illegal ["2.3.2"] && body ["var x := print(1)"] == .illegal ["3.2.2a"] && body ["var x := None"] == .illegal ["3.2.1g1"]
 #guard body ["var x := 1", "x = \"a\""] == .illegal ["3.1.1"] && body ["var x := 1", "x += \"a\""] == .illegal ["3.5.5.3"] && body ["a += None"] == .illegal ["3.2.1g1"]
+-- §3.5.1c §3.5.1e2 The clause that says so: `~` takes whole numbers alone, and `None` has no order.
+#guard body ["print(~1.0)"] == .illegal ["3.5.1c"] && ["x < None", "None >= x", "[] < None"].all fun e => body ["var x: int? = 1", s!"print({e})"] == .illegal ["3.5.1e2"]
 -- §3.2.1h §3.2.1h1 §3.2.3 §3.5.1e1 A new array or dictionary is built for its place, or by what it has.
 #guard body ["var xs: Array[float] = [1, a]", "xs += [2]", "var d := {a = [1], b = []}", "d = {}", "d = {\"a\": [a]}", "print([1] == xs, {} == d, xs)"] == .taken
 #guard body ["var xs := []"] == .illegal ["3.2.3"] && body ["var xs := [1, \"a\"]"] == .illegal ["3.2.3"] && body ["var xs: Array[int] = [1, \"a\"]"] == .illegal ["3.1.1"]

@@ -62,7 +62,7 @@ theorem binary_only (S : Sight f c d) {id i : UInt32} {op : BinaryOp} {l r t : E
 
 /-- The two operands are settled one after the other or both at once. In each way the function refuses nothing here. -/
 theorem operands_only (S : Sight f c d) {id i : UInt32} {op : BinaryOp} {L R : Term} {l r t : Expr} (nl : L.new = fresh l) (nr : R.new = fresh r)
-    (vl : none' l → L.none = true) (vr : none' r → R.none = true)
+    (vl : L.none = true ↔ none' l) (vr : R.none = true ↔ none' r)
     (gl : ¬ none' l → ¬ Early op l r → Holds (fun u => u = l ∧ l.tests = false) (L.build (beside l r)))
     (gr : ¬ none' r → ¬ Early op l r → (op = .and ∨ op = .or → l.tests = false) → ¬ (op = .modulo ∧ l.ty.isText ∧ fresh l = false) → Holds (fun u => u = r ∧ r.tests = false) (R.build (beside r l)))
     (j : Joined d op l r t) (o : t.loc = .operator (id - d.root) i)
@@ -81,7 +81,16 @@ theorem operands_only (S : Sight f c d) {id i : UInt32} {op : BinaryOp} {L R : T
     rintro (x | x | ⟨a, b⟩)
     · exact n1.1 x
     · exact n1.2 x
-    · exact n2 (by simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq]; exact ⟨a, b.imp vl vr⟩)
+    · exact n2 (by simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq]; exact ⟨a, b.imp vl.mpr vr.mpr⟩)
+  split
+  · rename_i o'
+    simp only [Bool.and_eq_true, Bool.or_eq_true] at o'
+    -- No tree has `None` there without a breach.
+    rcases o'.2 with x | x
+    · exact n (bl (vl.mp x))
+    · rcases br (vr.mp x) (by rintro (rfl | rfl) <;> simp [isOrder] at o') with x | ⟨rfl, _⟩
+      · exact n x
+      · simp [isOrder] at o'
   have gl := gl (fun x => n (bl x)) n
   have gr (z : op = .and ∨ op = .or → l.tests = false) (m : ¬ (op = .modulo ∧ l.ty.isText ∧ fresh l = false)) := gr (fun x => (br x z).elim n m) n z m
   have done {a b : Expr} (x : a = l ∧ l.tests = false) (y : b = r ∧ r.tests = false) : Holds (fun u => u = t ∧ t.tests = false) (Judge.binary c id i op a b) := by
@@ -155,6 +164,8 @@ theorem binary_node {root : UInt32} {loc : At} {op : BinaryOp} {l r : Node} {i :
 
 theorem none_plain {e : Expr} (n : none' e) : fresh e = false := by unfold none' at n; split at n <;> first | exact n.elim | rfl
 
+theorem rule_names (op : BinaryOp) : operandsRule op ≠ "outside" := by cases op <;> simp [operandsRule]
+
 /-- What the verifier has seen of the last operator of a row. -/
 theorem row_inv {t : Expr} {i : UInt32} {n : Bool} {ops : List BinaryOp} {ps : List Node} {want : Option Ty}
     (h : Node.chain 0 (t.links d.P.text d.root) = .mk i n (.binary ops) ps) (k : Clear (t.check d want)) :
@@ -206,7 +217,9 @@ theorem row_inv {t : Expr} {i : UInt32} {n : Bool} {ops : List BinaryOp} {ps : L
         · exact x
         · simp [operatorBeyond, is_none.mpr n] at y
     · rename_i y
-      simp only [clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, is_new, Into.checkFor, beq_iff_eq, Into.from_, Into.to] at k
+      split at k
+      · simp at k
+      simp only [clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, clear_need (rule_names op), is_new, Into.checkFor, beq_iff_eq, Into.from_, Into.to] at k
       obtain ⟨⟨⟨k1, a'⟩, k2, b2⟩, k⟩ := k
       have k1 : Clear (l.check d (beside l r)) := k1
       have k2 : Clear (r.check d (beside r l)) := k2
@@ -248,24 +261,45 @@ def isNew : Says → Bool
   | .array | .dict => true
   | _ => false
 
-theorem term_new (f : Fill) (c : Ctx) : ∀ (e : Syntax.Expr), Judge.covered e → ∀ t, Same (exprNode f.text e) t → (Judge.term f c e).new = isNew (says t)
-  | .name .., _, t, h | .literal .., _, t, h | .unary .., _, t, h | .binary .., _, t, h | .array .., _, t, h | .dict .., _, t, h => by
-    have := h.says.2; simp only [exprNode, links, Node.chain] at h this; rw [same_made h] at this; rw [this]; rfl
-  | .paren l e, s, t, h => by rw [Judge.term]; exact term_new f c e s t (same_paren h).1
+/-- What a node says that is `None`. -/
+def isNone : Says → Bool
+  | .literal .none | .literal .null => true
+  | _ => false
+
+theorem term_says (f : Fill) (c : Ctx) : ∀ (e : Syntax.Expr), Judge.covered e → ∀ t, Same (exprNode f.text e) t →
+    (Judge.term f c e).new = isNew (says t) ∧ (Judge.term f c e).none = isNone (says t)
+  | .name .., _, t, h | .unary .., _, t, h | .binary .., _, t, h | .array .., _, t, h | .dict .., _, t, h => by
+    have := h.says.2; simp only [exprNode, links, Node.chain] at h this; rw [same_made h] at this; rw [this]; exact ⟨rfl, rfl⟩
+  | .literal _ v, _, t, h => by
+    have := h.says.2; simp only [exprNode, links, Node.chain] at h this; rw [same_made h] at this; rw [this]; cases v <;> exact ⟨rfl, rfl⟩
+  | .paren l e, s, t, h => by rw [Judge.term]; exact term_says f c e s t (same_paren h).1
   | .postfix l (.name k n) [.call i as], _, t, h => by
     have := h.says.2
     simp only [exprNode, links, held, linkNodes, List.cons_append, List.nil_append] at this
-    rw [show (Judge.term f c (.postfix l (.name k n) [.call i as])).new = false by simp only [Judge.term, Judge.chain]; split <;> rfl]
-    split at this <;> rw [this] <;> rfl
+    have own : (Judge.term f c (.postfix l (.name k n) [.call i as])).new = false ∧ (Judge.term f c (.postfix l (.name k n) [.call i as])).none = false := by
+      simp only [Judge.term, Judge.chain]; split <;> exact ⟨rfl, rfl⟩
+    rw [own.1, own.2]
+    split at this <;> rw [this] <;> exact ⟨rfl, rfl⟩
 
 /-- §3.2.1h The function takes a form for a new array or dictionary where the tree has one. -/
 theorem new_of (c : Ctx) {e : Syntax.Expr} (s : Judge.covered e) {t : Expr} (h : Of f d e t) : (Judge.term f c e).new = fresh t := by
-  rw [term_new f c e s _ h]
+  rw [(term_says f c e s _ h).1]
   cases x : isNew (says (.chain 0 (t.links d.P.text d.root))) with
   | true =>
     unfold isNew at x
     split at x <;> first | (rename_i y; have := (link_of_node y (by simp)).2; cases t <;> simp [kind] at this <;> rfl) | cases x
   | false => cases t <;> first | rfl | cases x
+
+/-- §3.2.1g1 The same for `None`. -/
+theorem none_of (c : Ctx) {e : Syntax.Expr} (s : Judge.covered e) {t : Expr} (h : Of f d e t) : (Judge.term f c e).none = true ↔ none' t := by
+  rw [(term_says f c e s _ h).2]
+  constructor
+  · intro x
+    unfold isNone at x
+    split at x <;> first | (rename_i y; have := (link_of_node y (by simp)).2; cases t <;> simp [kind] at this <;> subst this <;> trivial) | cases x
+  · intro x
+    unfold none' at x
+    split at x <;> first | exact x.elim | rfl
 
 theorem row_only (S : Sight f c d) {id : UInt32} {first : Syntax.Expr} (s0 : Judge.covered first) (g0 : Fixed f c d first) (n : Nat) :
     ∀ (rest : List (BinaryOp × Syntax.Expr)) (t : Expr) (want : Option Ty) (b : Bool) (ps : List Node), rest.length = n → rest.length < 2 ^ 32 → rest ≠ [] →
@@ -294,7 +328,7 @@ theorem row_only (S : Sight f c d) {id : UInt32} {first : Syntax.Expr} (s0 : Jud
       simp only [List.map_nil, List.nil_append, List.map_cons, List.cons.injEq, and_true] at o ⊢
       subst o
       obtain ⟨s1, s2, _⟩ := s
-      exact operands_only S (new_of c s0 s1) (new_of c sr s2) (fun n => none_of s0 n s1) (fun n => none_of sr n s2)
+      exact operands_only S (new_of c s0 s1) (new_of c sr s2) (none_of c s0 s1) (none_of c sr s2)
         (fun m e => g0.build _ _ l s1 (kl m fun x => (e x).elim) (.inl rfl)) (fun m e z u => gr.build _ _ r' s2 (kr m e z u) (.inl rfl)) j loc nl nr
     · simp only [List.map_append, List.map_cons, List.map_nil] at o ⊢
       obtain ⟨o1, o2⟩ := List.append_inj' o rfl
@@ -318,7 +352,7 @@ theorem row_only (S : Sight f c d) {id : UInt32} {first : Syntax.Expr} (s0 : Jud
       rw [operand_terms] at this
       refine holds_bind this fun v ⟨fv, tv⟩ => ?_
       subst fv
-      exact operands_only S fl.symm (new_of c sr s2) (fun n => absurd n row) (fun n => none_of sr n s2) (fun _ _ => ⟨rfl, tv⟩)
+      exact operands_only S fl.symm (new_of c sr s2) ⟨nofun, fun n => absurd n row⟩ (none_of c sr s2) (fun _ _ => ⟨rfl, tv⟩)
         (fun m e z u => gr.build _ _ r' s2 (kr m e z u) (.inl rfl)) j (by rw [loc]; simp) nl nr
 
 theorem fixed_binary (S : Sight f c d) {l : Syntax.Loc} {e : Syntax.Expr} {es : List (BinaryOp × Syntax.Expr)} (len : es.length < 2 ^ 32) (s0 : Judge.covered e) (g0 : Fixed f c d e)

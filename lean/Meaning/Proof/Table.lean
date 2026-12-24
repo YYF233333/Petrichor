@@ -20,7 +20,7 @@ open Lean Elab Command
 def unproved : List Lean.Name := [
   -- Proved as far as the forms of `Judge.covered` and `Judge.coveredStmt` go.
   ``J.bind, ``J.map, ``J.both, ``J.all, ``Term.valued, ``Term.settled, ``Judge.at_, ``Judge.into, ``Judge.fit, ``Judge.unary,
-  ``Judge.unaryTerm, ``Judge.operandsRule, ``Judge.binary, ``Judge.operands, ``Judge.operators, ``Judge.arguments, ``Judge.shown,
+  ``Judge.unaryTerm, ``Judge.binary, ``Judge.operands, ``Judge.operators, ``Judge.arguments, ``Judge.shown,
   ``Judge.print, ``Judge.ownCall, ``Judge.bareCall, ``Judge.give, ``Judge.exprId, ``Judge.term, ``Judge.operandTerms, ``Judge.argTerms,
   ``Judge.numbered, ``Judge.statement, ``Judge.body, ``Judge.local?, ``Judge.localValue, ``Judge.nameTerm, ``Judge.first, ``Judge.declare, ``Judge.assign,
   ``Judge.update, ``Judge.target, ``Judge.terms, ``Judge.entryTerms, ``Judge.literalType, ``Judge.sources, ``Judge.array, ``Judge.EntryTerm.into,

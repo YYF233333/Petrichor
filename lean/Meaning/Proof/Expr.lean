@@ -354,7 +354,7 @@ theorem fixed_paren {l : Syntax.Loc} {e : Syntax.Expr} (g : Fixed f c d e) : Fix
 
 /-- A literal is the only form that stands for one, without parentheses or with them. -/
 theorem literal_of : ∀ (e : Syntax.Expr), Judge.covered e → ∀ {l v t}, Same (exprNode f.text e) (.chain 0 ((Expr.lit l v t).links d.P.text d.root)) →
-    (∃ k, e = .literal k v) ∨ v ≠ .twoTo63 ∧ (Judge.term f c e).none = (v matches .none | .null)
+    (∃ k, e = .literal k v) ∨ v ≠ .twoTo63
   | .literal l v, _, _, _, _, h => by
     have h := (form (by rw [links]) h (by simp)).1
     simp only [kind, Says.literal.injEq] at h
@@ -362,8 +362,8 @@ theorem literal_of : ∀ (e : Syntax.Expr), Judge.covered e → ∀ {l v t}, Sam
   | .paren l e, s, _, v, _, h => by
     obtain ⟨h, n⟩ := same_paren h
     rcases literal_of e s h with ⟨k, rfl⟩ | h
-    · exact .inr ⟨fun x => n k (by rw [x]), by cases v <;> simp [Judge.term]⟩
-    · exact .inr ⟨h.1, by rw [Judge.term]; exact h.2⟩
+    · exact .inr fun x => n k (by rw [x])
+    · exact .inr h
   | .unary .., _, _, _, _, h => by
     have h := (form (by rw [links]) h (by simp)).1
     simp only [kind, reduceCtorEq] at h
@@ -376,18 +376,8 @@ theorem literal_of : ∀ (e : Syntax.Expr), Judge.covered e → ∀ {l v t}, Sam
     split at this <;> simp [Node.chain, says, Expr.links, Node.of, Unread.drops] at this
 
 /-- `2^63` stands for itself alone. -/
-theorem two_to_63 (c : Ctx) {e : Syntax.Expr} (s : Judge.covered e) {l t} (h : Same (exprNode f.text e) (.chain 0 ((Expr.lit l .twoTo63 t).links d.P.text d.root))) :
-    ∃ k, e = .literal k .twoTo63 := (literal_of (c := c) e s h).resolve_right fun h => h.1 rfl
-
-/-- What stands for `None` is no operand of the slice that is compared. -/
-theorem none_of {e : Syntax.Expr} (s : Judge.covered e) {t : Expr} (n : none' t) (h : Same (exprNode f.text e) (.chain 0 (t.links d.P.text d.root))) :
-    (Judge.term f c e).none = true := by
-  unfold none' at n
-  split at n <;> first | cases n | skip
-  all_goals
-    rcases literal_of (c := c) e s h with ⟨k, rfl⟩ | h
-    · rw [Judge.term]
-    · exact h.2
+theorem two_to_63 {e : Syntax.Expr} (s : Judge.covered e) {l t} (h : Same (exprNode f.text e) (.chain 0 ((Expr.lit l .twoTo63 t).links d.P.text d.root))) :
+    ∃ k, e = .literal k .twoTo63 := (literal_of e s h).resolve_right fun h => h rfl
 
 /-! ## Unary operators -/
 
@@ -449,7 +439,7 @@ theorem unary_only (S : Sight f c d) {l : Syntax.Loc} {op : UnaryOp} {e : Syntax
   simp only [clear_append] at k
   obtain ⟨k, k'⟩ := k
   have k' : unaryTakes op u.ty = true ∧ to = u.ty ∧ ty = u.ty := by
-    rw [clear_need (by split <;> simp)] at k'
+    rw [clear_need (by cases op <;> simp [unaryRule])] at k'
     simp only [Bool.and_eq_true, beq_iff_eq, Into.to, Into.from_] at k'
     exact ⟨by cases op <;> exact k'.1.1, k'.1.2, k'.2⟩
   obtain ⟨takes, rfl, rfl⟩ := k'
@@ -469,7 +459,7 @@ theorem unary_only (S : Sight f c d) {l : Syntax.Loc} {op : UnaryOp} {e : Syntax
     · rename_i x
       simp only [Into.mk.injEq] at x
       rw [x.1] at s
-      obtain ⟨k, rfl⟩ := two_to_63 c small s
+      obtain ⟨k, rfl⟩ := two_to_63 small s
       exact absurd rfl (no k rfl)
     · simp only [Into.check, clear_append, ne_eq, String.reduceEq, not_false_eq_true, clear_need, beq_iff_eq] at k
       refine holds_bind (g.build (some u.ty) none u s k.1 (.inr ⟨not_none k.1 (unary_takes takes).1, not_fresh k.1 (unary_scalar takes).1 (unary_scalar takes).2⟩)) fun v ⟨e, no'⟩ => ?_

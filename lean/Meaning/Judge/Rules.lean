@@ -83,15 +83,7 @@ def unary (c : Ctx) (id : UInt32) (op : UnaryOp) (e : Expr) : J Expr :=
     | .negate | .plus => e.ty.isNumber
     | .bitNot => e.ty == .builtin .int
     | .not => e.ty == .builtin .bool
-  if ok then .is (.unary (at_ c id) op (.mk e .same e.ty) e.ty) else .refused (if op == UnaryOp.not then §"3.5.1d" else §"3.5.1a") id
-
-/-- §3.5.1 The clause that says which operands an operator takes. -/
-def operandsRule : BinaryOp → String
-  | .equal | .notEqual => §"3.5.1e2"
-  | .less | .lessEqual | .greater | .greaterEqual => §"3.5.1e3"
-  | .bitAnd | .bitOr | .bitXor | .shiftLeft | .shiftRight => §"3.5.1c"
-  | .and | .or => §"3.5.1d"
-  | _ => §"3.5.1a"
+  if ok then .is (.unary (at_ c id) op (.mk e .same e.ty) e.ty) else .refused (unaryRule op) id
 
 /-- §3.5.1 §3.5.1a §3.5.1c §3.5.1d §3.5.1e2 §3.5.1e3 The operator `i` of the chain `id`, for operands that are settled. -/
 def binary (c : Ctx) (id i : UInt32) (op : BinaryOp) (l r : Expr) : J Expr :=
@@ -113,6 +105,7 @@ compared with, the slice does not have. -/
 def operands (c : Ctx) (id i : UInt32) (op : BinaryOp) (l r : Term) : J Expr :=
   if op == .in_ || op == .notIn then .unsettled "`in`" id
   else if (op == .equal || op == .notEqual) && (l.none || r.none) then .unsettled "a comparison with `None`" id
+  else if isOrder op && (l.none || r.none) then .refused §"3.5.1e2" id
   -- What the right side can be rests on the left one: §3.7.1.2 on what `and` has found out, §3.5.1e5 on whether it is a text.
   else if op == .and || op == .or || op == .modulo && !l.new then (l.build none).bind fun a =>
     if op == .modulo && a.ty.isText then .unsettled "a format" id

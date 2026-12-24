@@ -21,7 +21,7 @@ import Types.Dec.Wf
 
 namespace Meaning
 open Types (Ty Hier NameId DeclId ClassRef ConvKind)
-open SyntaxKinds (BinaryOp)
+open SyntaxKinds (BinaryOp UnaryOp)
 
 /-- §1.4.2 What is wrong: the rule, the file, and the number of the node in the source's tree of it.
 The rule `outside` says of a node that it names or is something left out, which is no breach. An
@@ -728,6 +728,25 @@ def operatorBeyond (op : BinaryOp) (l r : Into) : Bool :=
   | .equal | .notEqual => l.isNone || r.isNone
   | _ => false
 
+/-- §3.5.1e3 -/
+def isOrder : BinaryOp → Bool
+  | .less | .lessEqual | .greater | .greaterEqual => true
+  | _ => false
+
+/-- §3.5.1 The clause that says which operand an operator takes. -/
+def unaryRule : UnaryOp → String
+  | .negate | .plus => §"3.5.1a"
+  | .bitNot => §"3.5.1c"
+  | .not => §"3.5.1d"
+
+/-- §3.5.1 The clause that says which operands an operator takes. -/
+def operandsRule : BinaryOp → String
+  | .equal | .notEqual => §"3.5.1e2"
+  | .less | .lessEqual | .greater | .greaterEqual => §"3.5.1e3"
+  | .bitAnd | .bitOr | .bitXor | .shiftLeft | .shiftRight => §"3.5.1c"
+  | .and | .or => §"3.5.1d"
+  | _ => §"3.5.1a"
+
 /-- §3.5.1e2 Whether an expression compares something with `None`, behind which its type can be another one (03 3.7.1.2a). -/
 def Expr.tests : Expr → Bool
   | .binary _ op l r _ => (op == .equal || op == .notEqual) && (l.isNone || r.isNone)
@@ -778,12 +797,14 @@ def Expr.check (c : Ctx) (want : Option Ty) : Expr → List Breach
     (match op, e with
       | .negate, .mk (.lit l .twoTo63 u) kind _ => c.need §"1.3.2c" l (u == .builtin .int && kind == .same)
       | _, _ => e.check c)
-      ++ c.need (if op == .not then §"3.5.1d" else §"3.5.1a") loc (ok && e.to == e.from_ && t == e.from_)
+      ++ c.need (unaryRule op) loc (ok && e.to == e.from_ && t == e.from_)
   | .binary loc op l r t => if operatorBeyond op l r then l.checkLoose c ++ r.checkLoose c ++ c.leftOut loc else
+    -- §3.5.1e2: `None` has no order, whatever it stands beside.
+    if isOrder op && (l.isNone || r.isNone) then l.checkLoose c ++ r.checkLoose c ++ c.need §"3.5.1e2" loc false else
     -- §3.2.1b §3.2.1c: a literal is built for the other side, if that one is none.
     let want (e other : Into) := if e.isNew && !other.isNew then some other.from_.peel.2 else none
     l.checkFor c (want l r) ++ r.checkFor c (want r l)
-      ++ c.need §"3.5.1a" loc (row c.H op l.from_ r.from_ == some (l.to, r.to, t))
+      ++ c.need (operandsRule op) loc (row c.H op l.from_ r.from_ == some (l.to, r.to, t))
   | .logic loc _ l r =>
     l.check c none ++ (if l.tests then c.leftOut loc else r.check c none) ++ c.need §"3.5.1d" loc (l.ty == .builtin .bool && r.ty == .builtin .bool)
   | .call loc f args t => f.check c ++ Into.checkAll c args ++ match (c.P.class? f.func.of).bind (·.member? f.func.name) with
