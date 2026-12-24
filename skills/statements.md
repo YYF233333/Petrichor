@@ -36,7 +36,7 @@ Three stops:
 
 1. Each rule names its clause in the spec. One that cannot is not written.
 2. Where a rule would search, backtrack or infer, stop and let the checker hand over more.
-3. When the rules of the verifier pass 4,000 lines, stop and report to the lead (owner, 2026-12-24, to be set anew when the first package is handed back). They are `Verify`, `Rules`, `Slice`, `Source` and `Judge/` in `lean/Meaning`, 2,572 lines at `ba7a1fed`. The evaluation, the reasons, the checks and what is only tried out are counted apart.
+3. When what a person has to vouch for in the verifier passes 4,000 lines, stop and report to the lead (owner, 2026-12-24, to be set anew when the first package is handed back). That is `Verify`, `Rules`, `Slice` and `Source` in `lean/Meaning`, 2,572 lines at `ba7a1fed`, and each function of `Judge/` until the three things below are proved of it. What reads a reading and fills it in is counted apart, as the verifier still takes or refuses the tree that comes of it. So are the evaluation, the reasons, the checks and what is only tried out.
 
 **Acceptance means that the source is a legal program and the tree is its meaning.** For a source that the language refuses, no tree passes. That a verifier accepts right trees says nothing by itself: one that ignores the source accepts them too. So its share of accepted programs decides nothing. Three trials do:
 
