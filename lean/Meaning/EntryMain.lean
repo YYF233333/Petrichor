@@ -135,7 +135,8 @@ def answer (name : String) (fs : List Text) : Json :=
   -- The lines that a reading names are those of the whole file.
   let rest := if whole matches .accepted _ || fs.any (·.reading.isSome) then [] else
     let (left, v, refused) := cut fs 40 []
-    [("cut", Json.mkObj (told v ++ ran v left ++ [("functions", toJson (functions left)), ("refused", toJson (refused.map Spot.json))]))]
+    [("cut", Json.mkObj (told v ++ ran v left ++ [("functions", toJson (functions left)), ("refused", toJson (refused.map Spot.json)),
+      ("left", toJson (left.map fun f => (String.fromUTF8? f.bytes).getD ""))]))]
   Json.mkObj ([("name", toJson name), ("functions", toJson (functions fs)), ("reading", toJson (fs.any (·.reading.isSome))),
     ("reads", toJson (fs.all fun f => (Grammar.read f.bytes) matches .ok _))] ++ told whole ++ ran whole fs ++ rest)
 

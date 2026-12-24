@@ -197,15 +197,28 @@ var a: int = 1
 @warning_ignore("onready_export")
 # Kept for later.
 
-#> 1.4.1.2b 1.4.1.3a: the parentheses of a function in the next line, and a `:` without a type
+#> 1.4.1.2b: the parentheses of a function in the next line
 #> call shown()
 #>   4
 func plus # A remark between.
-(a :, b: int) -> int:
-	return int(a) + b
+(a: int, b: int) -> int:
+	return a + b
 
 @reflect func shown() -> void:
 	print(plus(1, 3))
+
+
+#> 1.4.1.3a: a `:` without a type is as none, so the type comes from what the function is for
+#> call shown()
+#>   4
+@reflect func shown() -> void:
+	var plus: func(int, int) -> int = func(a :, b: int): return a + b
+	print(plus.call(1, 3))
+
+
+#> 1.4.1.3a 3.2.2c: and a function that nothing says a type for has to write one
+func plus(a :, b: int) -> int:  #! needs_type at `a :`
+	return b
 
 #> 1.4.1.1c: also with a text, a region and a `@warning_ignore` between them
 #> call shown()

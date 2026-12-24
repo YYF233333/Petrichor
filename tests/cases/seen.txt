@@ -21,7 +21,9 @@ author | ch1/heads.pet | 1.4.1.1d: `@warning_ignore` before the head is about th
 author | ch1/heads.pet | 1.4.1.1d: a file of annotations alone is a class
 author | ch1/heads.pet | 1.4.1.1e: an annotation reaches its declaration over a directive and a group
 review | ch1/heads.pet | 1.4.1.2a: `pass` stands anywhere in a class or a struct, and does nothing
-author | ch1/heads.pet | 1.4.1.2b 1.4.1.3a: the parentheses of a function in the next line, and a `:` without a type
+author | ch1/heads.pet | 1.4.1.2b: the parentheses of a function in the next line
+run | ch1/heads.pet | 1.4.1.3a 3.2.2c: and a function that nothing says a type for has to write one
+run | ch1/heads.pet | 1.4.1.3a: a `:` without a type is as none, so the type comes from what the function is for
 author | ch1/heads.pet | 1.4.1.2f: a function with a text alone has a body, which does nothing
 author | ch1/heads.pet | 2.1.4 1.4.1: an enum can be empty
 review | ch1/lines.pet | 1.2.4a1 1.2.4e: what stands in the next line is about the whole lambda, also if one within it took several
@@ -173,3 +175,7 @@ author | ch6/shared.pet | 4.4.2g 4.2.2.2b: a signal of the engine equals the bar
 author | ch6/shared.pet | 4.4.2g 6.1.1g: a signal without `@reflect` that comes in a variable equals no bare one
 author | ch6/shared.pet | 4.4.2g: a signal whose script instance is gone equals no bare one, which is no error, and that of a new instance does
 author | ch7/inherited/door.pet | 7.1.2c1: what a scene inherits is checked again where it puts another script on the node, and a mistake that was there before stays one error
+run | ch3/assigned.pet | 3.7.1.5b 3.1.1 2.3.3b: what is never reached is checked all the same
+run | ch3/option-layers.pet | 3.2.1 3.2.3.1: nor what `[]` has in it
+run | ch3/option-layers.pet | 3.2.1a 3.2.1i 3.1.1: and what is put into a variable, also later
+run | ch3/option-layers.pet | 3.2.1a 3.2.1i 3.1.1: what is given to a parameter has to fit it as well

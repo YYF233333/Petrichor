@@ -120,13 +120,13 @@ func converted() -> String?:
 	return "after"
 
 
-#> 3.4.4c: a `None` there has none, whatever is asked for behind it
+#> 3.4.4c 3.2.1: a `None` there has none, whatever is asked for behind it
 func converted() -> int?:
 	var n: int = None?  #! untyped at `None`
 	return n
 
 
-#> 3.4.4c: nor has an `Ok`
+#> 3.4.4c 3.2.1: nor has an `Ok`
 func converted() -> Result[int, String]:
 	var n: int = Ok(1)?  #! untyped at `Ok(1)`
 	return Ok(n)
