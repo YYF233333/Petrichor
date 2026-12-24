@@ -46,10 +46,19 @@ structure StructShell where
   way : List String
   members : List Syntax.StructMember
 
+/-- §1.4.1.2a Why a part of a file has no tree. -/
+inductive Why where
+  /-- The language refuses the source. -/
+  | refused
+  /-- By the reading that is given, no tree is right here. Another reading can have one, so this says nothing of the source. -/
+  | misread
+  | unsettled
+  deriving Repr, BEq, DecidableEq
+
 /-- §1.4.1.2a What the functions say of the parts of a file that have no tree. -/
 structure Lack where
   file : Nat
-  refused : Bool
+  why : Why
   /-- The clause or the form. -/
   what : String
   node : UInt32
@@ -58,10 +67,10 @@ structure Lack where
 namespace Judge
 
 /-- §1.4.1 -/
-def lack {α : Type} (file : Nat) : J α → List Lack
+def lack {α : Type} (f : Fill) (file : Nat) : J α → List Lack
   | .is _ => []
-  | .refused r n => [⟨file, true, r, n⟩]
-  | .unsettled w n => [⟨file, false, w, n⟩]
+  | .refused r n => [⟨file, if f.said.isNone then .refused else .misread, r, n⟩]
+  | .unsettled w n => [⟨file, .unsettled, w, n⟩]
 
 /-- §1.4.1 The items of the head of a class beside those that it declares. -/
 def isHead : Syntax.Item → Bool
@@ -345,8 +354,8 @@ def fill (n : Names) (inputs : List Input) : Filled :=
   let wholeStructs := structs.map fun (f, s) => (f, s, fieldsOf P₂ true f s)
   { program := programOf n inputs.length (whole.map fun (_, s, k, items) => (s.file, withAnswers k items))
       (wholeStructs.map fun (_, s, j) => (s.file, j.or s.struct_))
-    lacks := bases.flatMap (fun (_, s, b, _) => lack s.file b) ++ whole.flatMap (fun (_, s, _, items) => items.flatMap (lack s.file))
-      ++ wholeStructs.flatMap fun (_, s, j) => lack s.file j }
+    lacks := bases.flatMap (fun (f, s, b, _) => lack f s.file b) ++ whole.flatMap (fun (f, s, _, items) => items.flatMap (lack f s.file))
+      ++ wholeStructs.flatMap fun (f, s, j) => lack f s.file j }
 
 end Judge
 end Meaning

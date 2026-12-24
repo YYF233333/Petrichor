@@ -235,7 +235,7 @@ theorem small_file {text p : NameId → String} {loc : Syntax.Loc} {items : List
 
 /-! ## What the functions refuse -/
 
-theorem lack_refused {α : Type} {i : Nat} {j : J α} {l : Lack} (m : l ∈ Judge.lack i j) (r : l.refused) : ∃ a b, j = .refused a b := by
+theorem lack_refused {α : Type} {f : Fill} {i : Nat} {j : J α} {l : Lack} (m : l ∈ Judge.lack f i j) (r : l.why = .refused) : ∃ a b, j = .refused a b := by
   cases j with
   | is => simp [Judge.lack] at m
   | refused a b => exact ⟨a, b, rfl⟩
@@ -243,7 +243,7 @@ theorem lack_refused {α : Type} {i : Nat} {j : J α} {l : Lack} (m : l ∈ Judg
 
 /-- What the functions refuse in a file of functions is the head of one or a body, where all heads with an answer can be called. -/
 theorem fill_refused {n : Judge.Names} {i : Input} {loc : Syntax.Loc} {items : List Syntax.Item} (root : i.root = .file loc items) (said : i.said = none)
-    (b : Judge.baseIn items = none) {l : Lack} (m : l ∈ (Judge.fill n [i]).lacks) (r : l.refused) :
+    (b : Judge.baseIn items = none) {l : Lack} (m : l ∈ (Judge.fill n [i]).lacks) (r : l.why = .refused) :
     ∃ (K : Class) (js : List (J Judge.Item')), K.base = .engine (n.id "RefCounted") ∧ K.outer = none ∧
       (∀ j ∈ js, ∃ c, ∃ item ∈ items, Judge.declared (Judge.fillOf n i) c [] item = some j) ∧
       ∃ j ∈ js, (∃ r a, j = .refused r a) ∨ ∃ H r a, j.bind (Judge.filledItem (Judge.fillOf n i)
@@ -270,7 +270,7 @@ theorem fill_refused {n : Judge.Names} {i : Input} {loc : Syntax.Loc} {items : L
   have tail {js} (e : js = match (Judge.programOf n 1 [(0, K)] []).hier.map fun H => ({ P := Judge.programOf n 1 [(0, K)] [], H, file := 0, cls := K } : Ctx) with
         | some c => items.filterMap (Judge.declared (Judge.fillOf n i) c [])
         | none => [])
-      (m : l ∈ List.flatMap (Judge.lack 0) (match (Judge.programOf n 1 [(0, Judge.withAnswers K js)] []).hier.map fun H =>
+      (m : l ∈ List.flatMap (Judge.lack (Judge.fillOf n i) 0) (match (Judge.programOf n 1 [(0, Judge.withAnswers K js)] []).hier.map fun H =>
           ({ P := Judge.programOf n 1 [(0, Judge.withAnswers K js)] [], H, file := 0, cls := Judge.withAnswers K js } : Ctx) with
         | some c => js.map (·.bind (Judge.filledItem (Judge.fillOf n i) c))
         | none => js)) :
@@ -351,7 +351,7 @@ theorem agree {f : Fill} {c d : Ctx} (listed : Listed) {n : Judge.Names} (size :
 
 /-- Where the functions refuse something in a file of functions, no program at all is a reading of it that the verifier takes. -/
 theorem refused_file (listed : Listed) {n : Judge.Names} (size : n.all.length < 2 ^ 32) {i : Input} {loc : Syntax.Loc} {items : List Syntax.Item}
-    (root : i.root = .file loc items) (said : i.said = none) (small : ∀ x ∈ items, SmallItem x) {l : Lack} (m : l ∈ (Judge.fill n [i]).lacks) (r : l.refused)
+    (root : i.root = .file loc items) (said : i.said = none) (small : ∀ x ∈ items, SmallItem x) {l : Lack} (m : l ∈ (Judge.fill n [i]).lacks) (r : l.why = .refused)
     (p : Program) : ¬ (p.report [i.source]).accepted := by
   intro ok
   obtain ⟨H, file, files, whole, nests, same, left, lo, classes⟩ := accepted_inv ok

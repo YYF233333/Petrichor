@@ -5,7 +5,8 @@ import Meaning.Verify
 
 namespace Meaning
 
-/-- §1.4.2 `node` is a number of the source's tree. Only `refused` says that the language refuses the source. -/
+/-- §1.4.2 `node` is a number of the source's tree. `refused` says that the language refuses the source, unless a reading had a part in it:
+then it says that this reading is none (`Why.misread`). -/
 inductive J (α : Type) where
   | is (a : α)
   | refused (rule : String) (node : UInt32)

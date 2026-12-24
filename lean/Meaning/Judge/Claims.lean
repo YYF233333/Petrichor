@@ -138,10 +138,18 @@ def said (parens : Array Char) (all : List Told) : Said where
 
 /-! ## What the trees say -/
 
-/-- §1.4.2 What a tree says of one part: the numbers of the nodes at which it begins and ends, both of the file. A local variable comes with the
-node that declares it. -/
+/-- §2.3.4 What the last name of a part stands for in a tree. -/
+inductive Stands where
+  | nothing
+  /-- `declared`: the node that declares a variable of the function. -/
+  | decl (m : Meant) (declared : Option UInt32 := none)
+  /-- What a type of the engine or the language has, by the type of the value before it. -/
+  | engine (of : Ty) (name : NameId)
+  | function (name : NameId)
+
+/-- §1.4.2 What a tree says of one part: the numbers of the nodes at which it begins and ends, both of the file. -/
 inductive Shows where
-  | value (means : Option (Meant × Option UInt32)) (type : Ty) (to : Option Ty)
+  | value (means : Stands) (type : Ty) (to : Option Ty)
   | isType (t : TypeName) (whole : Option Ty)
   /-- A name that is declared in the node, with its type or the one of its result. -/
   | declares (x : NameId) (type : Ty)
@@ -198,11 +206,15 @@ def ownerBegins (loc : At) : Owner → UInt32
 end
 
 /-- §2.3.4 What the last name of an expression stands for. -/
-def lastName : Expr → Option (Meant × Option UInt32)
-  | .read (.local _ x _) _ => some (.local, locals[x]?)
-  | .read (.member _ _ m) _ | .read (.static _ _ m) _ | .const _ _ m _ => some (.member m, none)
-  | .read (.key ..) _ => some (.key, none)
-  | _ => none
+def lastName : Expr → Stands
+  | .read (.local _ x _) _ => .decl .local locals[x]?
+  | .read (.member _ _ m) _ | .read (.static _ _ m) _ | .const _ _ m _ => .decl (.member m)
+  | .read (.key ..) _ => .decl .key
+  | .read (.prop _ e x) _ => .engine e.ty x
+  | .field _ e x _ => match e.ty with
+    | .struct_ d _ => .decl (.member ⟨d, x⟩)
+    | _ => .nothing   -- `Expr.check` refuses it.
+  | _ => .nothing
 
 /-- §1.4.2 Where an expression ends: its own node, or for an operator its last operand. -/
 def ends : Expr → UInt32
@@ -229,11 +241,12 @@ def Expr.shows (to : Option Ty) (e : Expr) : Shown :=
     | .binary o _ (.mk l _ s) (.mk r _ t) _ => operatorShows root o r :: Expr.shows (some s) l ++ Expr.shows (some t) r
     | .logic o _ l r => operatorShows root o r :: Expr.shows none l ++ Expr.shows none r
     | .call _ f es _ => Callee.shows f ++ Into.showsAll es
-    | .method _ e _ es _ => Expr.shows none e ++ Into.showsAll es
-    | .change _ (.mk s t steps) _ es _ => (slotBegins root s, nodeOf root s.loc, .value none t none) :: Slot.shows s ++ Step.shows steps ++ Into.showsAll es
+    | .method _ e link es _ => (begins root link.loc e, nodeOf root link.loc, .value (.engine e.ty link.id) .void none) :: Expr.shows none e ++ Into.showsAll es
+    | .change _ (.mk s t steps) link es _ => (slotBegins root s, nodeOf root s.loc, .value (lastName locals (.read s t)) t none)
+        :: (slotBegins root s, nodeOf root link.loc, .value (.engine t link.id) .void none) :: Slot.shows s ++ Step.shows steps ++ Into.showsAll es
     | .new _ _ _ _ es config _ => Into.showsAll es ++ Named.showsAll config
     | .make _ _ _ fields _ => Named.showsAll fields
-    | .print _ _ es | .text _ _ _ es => Expr.showsAll es
+    | .print _ f es | .text _ f _ es => (nodeOf root f.loc, nodeOf root f.loc, .value (.function f.id) .void none) :: Expr.showsAll es
     | .packed _ _ e t => Expr.shows (some t) e
 
 /-- §1.4.2 -/
@@ -264,9 +277,9 @@ def Owner.shows : Owner → Shown
 
 /-- §2.3.4 -/
 def Callee.shows : Callee → Shown
-  | .static l o m => (ownerBegins root l o, nodeOf root l, .value (some (.member m, none)) .void none) :: Owner.shows o
-  | .method l e m => (begins root l e, nodeOf root l, .value (some (.member m, none)) .void none) :: Expr.shows none e
-  | .super l link m => [(nodeOf root l, nodeOf root (link.getD l), .value (some (.member m, none)) .void none)]   -- `super(...)` has no name of its own.
+  | .static l o m => (ownerBegins root l o, nodeOf root l, .value (.decl (.member m)) .void none) :: Owner.shows o
+  | .method l e m => (begins root l e, nodeOf root l, .value (.decl (.member m)) .void none) :: Expr.shows none e
+  | .super l link m => [(nodeOf root l, nodeOf root (link.getD l), .value (.decl (.member m)) .void none)]   -- `super(...)` has no name of its own.
 
 /-- §1.4.2 -/
 def Slot.shows : Slot → Shown
@@ -378,6 +391,15 @@ def isAt (P : Program) (p : Places) (keyed : List ((UInt32 × UInt32) × Shows))
     | none => same == [w.toNat]
     | some n => 0 < n && same[n - 1]? == some w.toNat
 
+/-- §3.5.2.2 §3.5.5.2 Whether `name` is declared by the type `owner` of the engine or the language, and values of the type `of` have it from there. -/
+def owns (P : Program) (of : Ty) (owner name : String) : Bool :=
+  match of with
+  | .cls c _ => engineProperties.any (fun (o, x, _) => o == owner && x == name) && (P.native c).any fun n => (engineChain engineClasses.length n).contains owner
+  | .array _ => owner == "Array"
+  | .dict _ _ => owner == "Dictionary"
+  | .builtin b => builtinNames.lookup owner == some b
+  | _ => false
+
 /-- §2.3.4 The lines of a reading that say something else than the trees of its file, with why. -/
 def disagreements (P : Program) (p : Places) (shown : Shown) (all : List Told) : List (Nat × String) :=
   let keyed := shown.filterMap fun (a, b, s) => match s with
@@ -389,8 +411,12 @@ def disagreements (P : Program) (p : Places) (shown : Shown) (all : List Told) :
     let fits := here.any fun (_, s) => match t.says, s with
       | .value means type, .value m u to =>
         (means.all fun (a, line) => match m with
-          | none => (a matches .engine .. | .function _)
-          | some (b, declared) => a == b && line.all fun (x, l, n) => isAt P p keyed declared x l n)
+          | .nothing => false
+          | .function x => a == .function (P.text x)
+          | .engine of x => match a with
+            | .engine owner name => name == P.text x && owns P of owner name
+            | _ => false
+          | .decl b declared => a == b && line.all fun (x, l, n) => isAt P p keyed declared x l n)
           && type.all fun (a, b) => a == u && (b.all fun b => some b == to) && (b.isSome || to.all (· == u) || to.isNone)
       | .value none (some (a, _)), .declares _ u => a == u
       | .isType a, .isType b whole => headOf a == some b && (whole.all (· == a) || whole.isNone)
