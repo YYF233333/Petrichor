@@ -25,6 +25,7 @@ BIN = ROOT / "lean/.lake/build/bin"
 OUT = ROOT / "build/compile-test"
 CLASS = "script.in.res_3a_2f_2fcode_2epet"  # What Front/Naming.lean calls that of res://code.pet.
 failures = []
+notices = {}  # (project, path) -> the (severity, code, text) of each warning and hint that `compiled` read.
 
 
 def check(holds, what):
@@ -50,13 +51,16 @@ def compiled(name, scripts):
     (folder / "project").mkdir(parents=True)
     for path, source in scripts.items():
         (folder / "project" / path).write_bytes(source.encode())
-    found, last = {}, None
+    found, last, said = {}, None, None
     for line in run([BIN / "build-test", folder / "out", folder / "project", *scripts]).splitlines():
-        if line.startswith("\t"):
+        if line.startswith(("\twarning\t", "\thint\t")):
+            said.append(tuple(line[1:].split("\t", 2)))
+        elif line.startswith("\t"):
             last[1].append(line[1:])
         else:
             status, path = line.split("\t")
             last = found[path.removeprefix("res://")] = (status, [])
+            said = notices[name, path.removeprefix("res://")] = []
     check(list(found) == list(scripts), f"{name}: an answer for each script, in their order: {list(found)}")
     return found
 
@@ -71,6 +75,7 @@ class Host:
 
     def __init__(self):
         self.texts, self.freed, self.printed, self.failed = {}, [], [], None
+        self.there = []  # For each print, the texts that nobody has let go of by then.
 
     def new(self, content):
         self.texts[len(self.texts) + 1] = content
@@ -93,6 +98,7 @@ class Host:
             self.new(self.read(args[0]) + self.read(args[1]))
         elif name == "rt.print":
             self.printed.append(self.read(args[0]))
+            self.there.append({text for i, text in self.texts.items() if i not in self.freed})
         elif name == "value.drop[String]":
             self.read(args[0])
             self.freed.append(int(args[0][1:]))
@@ -138,6 +144,7 @@ class Ran:
             self.trace, end = goes(lines)
         self.end = host.failed or end.removesuffix(" gives []")
         self.printed, self.n = host.printed, members.get("n")
+        self.there, self.freed = host.there, [host.texts[i] for i in host.freed]
         self.log = host.texts[int(members["log"][1:])] if "log" in members else None
         kept = {int(i) for i in re.findall(r"#(\d+)", " ".join([end, *members.values()]))}
         check(sorted(host.freed) == sorted(set(host.texts) - kept), f"{function} lets each text go once, but for {kept}: {host.freed} of {list(host.texts)}: {self.trace}")
@@ -258,6 +265,67 @@ def runs():
         check((r.end, r.printed) == (end, printed), f"first: {r.end} {r.printed}")
 
 
+SHOP = """extends Node
+
+const BACKORDERS = true
+const CLOSED = false
+const VERBOSE = true
+
+var n := 0
+var log := "a"
+
+func sell() -> bool:
+	n -= 1
+	if n >= 0 or BACKORDERS:
+		return true
+
+# Sells one to each customer, with nothing in stock too.
+func trade(customers: int) -> int:
+	var sold := 0
+	while sell() or BACKORDERS:
+		if CLOSED:
+			break
+		sold += 1
+		if sold >= customers:
+			return sold
+
+# A star for each piece, up to three.
+func label(count: int) -> void:
+	if VERBOSE:
+		var stars := ""
+		var head := "nuts" + ": "
+		var i := 0
+		while i < count:
+			i += 1
+			if i == 4:
+				stars += " and " + "more"
+				break
+			stars += "*"
+		(print)(head + stars)
+	print("done")
+"""
+
+
+def shop():
+    """Loops and branches in an everyday script. tests/exec/rebuild/burn.pet is another one."""
+    found = compiled("shop", {"code.pet": SHOP})["code.pet"]
+    check(found == ("done", []), f"shop: code.pet compiles: {found}")
+    if found[0] != "done":
+        return
+    # §4.1.1 point 2: `sell` runs before each round, though the condition always holds. §3.7.1 points 2 and 5, §3.7.3 point 1:
+    # nobody gets to `break`, nor to the end of either function.
+    for customers, n, after in ((1, 2, 1), (3, 1, -2)):
+        r = Ran("shop", "func.trade", [customers], n, "a")
+        check((r.end, r.n) == (f"ok({customers})", str(after)), f"trade({customers}) takes n from {n} to {after}: {r.end} {r.n}")
+    # §4.3.1: what a statement makes goes at its end, and a local at the end of its block, `head` before `stars`. `Ran` finds
+    # a text that goes twice or never.
+    for count, stars in ((0, ""), (2, "**"), (9, "*** and more")):
+        r = Ran("shop", "func.label", [count], 0, "a")
+        check((r.end, r.printed) == ("ok()", ["nuts: " + stars, "done"]), f"label({count}): {r.end} {r.printed}")
+    order = [text for text in r.freed if text in ("nuts: ", stars)]
+    check(" and more" not in r.there[0] and r.there[1] <= {"a", "done"} and order == ["nuts: ", stars], f"label lets go of its texts in time: {r.there} {r.freed}")
+
+
 FINE = "extends Node\n\nfunc f() -> int:\n\treturn 9\n"
 UNDECLARED = "extends Node\n\nfunc _ready() -> void:\n\tprint(other)\n"
 
@@ -292,6 +360,51 @@ def refused():
     check([status for status, _ in found.values()] == ["invalid", "invalid", "done"], f"beside a file that breaks off: {found}")
     check(["res://syntax.pet" in e for e in found["name.pet"][1]] == [True], f"name.pet rests on syntax.pet: {found['name.pet']}")
 
+    # An enum without cases (§2.1.4) breaks nothing off, so an error elsewhere stays one.
+    found = compiled("empty", {"empty.pet": "extends Node\n\nenum Nothing {}\n", "name.pet": UNDECLARED})
+    check(all(map(is_marked, found["empty.pet"][1])), f"empty.pet has no error: {found['empty.pet']}")
+    check(found["name.pet"][0] == "invalid" and all(e.startswith("res://name.pet:4:8") for e in found["name.pet"][1]), f"name.pet beside it has its own: {found['name.pet']}")
+
+
+MISUSED = """extends Node
+
+@warning_ignore_start("onready_export")
+var hp := 5
+@warning_ignore_start("onready_export")
+var armor := 6
+@warning_ignore_restore("onready_export")
+@warning_ignore_restore("onready_export")
+
+func _ready() -> void:
+	@warning_ignore(12345)
+	print(hp + armor)
+"""
+
+WARNED = """extends Node
+
+@warning_ignore("onready_export")
+@onready @export var hp: int = 5
+@onready @export var armor: int = 6
+"""
+
+
+def annotated():
+    """The annotations about warnings (§2.5). A warning is no error (§7.1.2)."""
+    found = compiled("notes", {"misused.pet": MISUSED, "warned.pet": WARNED, "useless.pet": "extends Node\n\n@warning_ignore(\"onready_export\")\nvar hp := 5\n"})
+
+    def lines(path, texts):
+        return [int(text.removeprefix(f"res://{path}:").split(":")[0]) for text in texts if not is_marked(text)]
+
+    # What is ignored cannot be ignored again, what is not cannot be restored, and 12345 is the name of no warning.
+    errors = found["misused.pet"][1]
+    check(sorted(set(lines("misused.pet", errors))) == [5, 8, 11], f"misused.pet has errors in the lines 5, 8 and 11: {errors}")
+    check(found["useless.pet"] == ("done", []), f"useless.pet compiles: {found['useless.pet']}")
+    # §2.2 point 3: `@onready` beside `@export` is legal and gets a warning.
+    check(all(map(is_marked, found["warned.pet"][1])), f"warned.pet has no error: {found['warned.pet']}")
+    for path, wanted in (("warned.pet", [("warning", "onready_export", 5)]), ("useless.pet", [("hint", "unused_ignore", 3)])):
+        said = [(severity, code, *lines(path, [text])) for severity, code, text in notices["notes", path]]
+        check(said == wanted, f"{path} is told {wanted}: {said}")
+
 
 def unknown():
     """What nobody can tell is no answer: a script that rests on it gets no program, and no error that it does not have."""
@@ -320,7 +433,7 @@ def unknown():
 
 # Each compiles projects of its own, into folders of its own.
 with concurrent.futures.ThreadPoolExecutor() as threads:
-    for part in [threads.submit(part) for part in (runs, refused, unknown)]:
+    for part in [threads.submit(part) for part in (runs, shop, refused, annotated, unknown)]:
         part.result()
 if "--keep" not in sys.argv and not failures:
     shutil.rmtree(OUT, ignore_errors=True)

@@ -1,0 +1,23 @@
+extends Node
+
+@reflect var hp := 10
+var accumulated := 0.0
+
+func take_damage(amount: int) -> void:
+	hp -= amount
+	if hp < 0:
+		hp = 0
+
+@reflect func advance(delta: float) -> String:
+	if hp == 0:
+		return "down"
+	accumulated += delta
+	var label := "ready"
+	while accumulated >= 0.5:
+		accumulated -= 0.5
+		take_damage(3)
+		if hp == 0:
+			label = "down"
+			break
+		label = "burning"
+	return label

@@ -56,15 +56,17 @@ class Lean:
             project, out = pathlib.Path(folder, "project"), pathlib.Path(folder, "out")
             write(project, files)
             run = subprocess.run([self.exe, out, project, *files], timeout=600, capture_output=True, encoding="utf-8", errors="replace")
-            answers = []
+            answers, said = [], []
             for line in run.stdout.splitlines():
                 state, tab, rest = line.partition("\t")
                 if state in ("done", "invalid", "unsupported") and tab:
                     answers.append((rest, Made(state, [], None)))
                 elif not state and tab:
-                    answers[-1][1].errors.append(rest)
+                    # A warning or a hint is no error (§7.1.2). tests/compile/run.py looks at them.
+                    said = [] if rest.startswith(("warning\t", "hint\t")) else answers[-1][1].errors
+                    said.append(rest)
                 else:
-                    answers[-1][1].errors[-1] += "\n" + line
+                    said[-1] += "\n" + line
             if run.returncode or [path for path, _ in answers] != [f"res://{name}" for name in files]:
                 raise SystemExit(f"build-test ended with {run.returncode} and did not answer once for each of {', '.join(files)}:\n{run.stdout}{run.stderr}")
             for path, made in answers:
@@ -92,6 +94,8 @@ class Godot:
         code, said = self.run("--build-solutions", "--quit")
         made = {}
         for name in files:
+            if not name.endswith(".pet"):
+                continue
             artifact = self.project / ".godot" / "petrichor" / (name + "k")
             data = artifact.read_bytes() if artifact.is_file() else b""
             # src/adapter/build.h: an artifact without a program has its errors behind this line.
@@ -275,6 +279,39 @@ def names_godot(tool):
             check([numbers.count(n) for n in first] == [i] * len(first), f"names: each node with {path} ({i}) counts {first} for itself", said)
 
 
+# Names that something other than a .pet script has (§2.1.1.2).
+
+
+def outside_godot(tool):
+    """An autoload and two GDScript classes have names that scripts take too. Each error is said of
+    its own script, and the one without an error runs."""
+    settings = (ROOT / "tests" / "exec" / "project" / "project.godot").read_text(encoding="utf-8")
+    refused = {
+        "music.pet": ("class_name Music\nextends Node\n", "1:12"),
+        # The GDScript with the name comes first by its path, and then last.
+        "early.pet": ("class_name Early\nextends Node\n", "1:12"),
+        "late.pet": ("class_name Late\nextends Node\n", "1:12"),
+        "wrong.pet": ('extends Node\n\nvar volume: int = "loud"\n', "3:19"),
+    }
+    made = tool.build({
+        "project.godot": settings + '\n[autoload]\n\nMusic="*res://player.gd"\n',
+        "player.gd": "extends Node\n",
+        "a.gd": "class_name Early\nextends Node\n",
+        "z.gd": "class_name Late\nextends Node\n",
+        # A parameter is nearer than an autoload (§2.3.3).
+        "volume.pet": "extends Node\n\nfunc louder(Music: int) -> int:\n\treturn Music * 2\n\nfunc _ready() -> void:\n\tprint(louder(21))\n",
+        **{name: text for name, (text, _) in refused.items()},
+    })
+    for name, (_, at) in refused.items():
+        errors = in_source(made[name].errors)
+        check(errors and all(e.startswith(f"res://{name}:{at}: ") for e in errors), f"outside: {name} is refused at {at}", *told({name: made[name]}))
+    done = made["volume.pet"].state == "done"
+    check(done, "outside: volume.pet beside them gets its program", *told({"volume.pet": made["volume.pet"]}))
+    if done:
+        said, ended = tool.play(["volume.pet"])
+        check(ended and "\n42\n" in said.replace("\r", ""), "outside: and it runs", said)
+
+
 # Programs that need the code of another script.
 
 
@@ -338,7 +375,11 @@ def main():
     if given.pressure:
         return press(tool)
     account(tool)
-    (names_lean if given.entry == "lean" else names_godot)(tool)
+    if given.entry == "lean":
+        names_lean(tool)
+    else:
+        names_godot(tool)
+        outside_godot(tool)
     print(f"{failures} failed")
     return int(failures > 0)
 

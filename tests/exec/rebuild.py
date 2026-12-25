@@ -7,7 +7,8 @@ as they are, a copy of each whose members the host may use by their names, and t
 Between the builds one script changes: a first value, the line of a division, an error that the
 spec makes certain, and its repair. After each build the game plays both scenes. rebuild/watch.gd
 notes what the scripts print, report and hold in each frame. What they should was worked out by
-hand from the spec. The logs and notes of each step stay beside the project.
+hand from the spec. The logs and notes of each step stay beside the project. In the first step
+rebuild/by_name.gd also uses burn.pet by its names.
 
 Requires an editor with the script compiler.
 """
@@ -35,6 +36,8 @@ HALVES = [1.0, 1.0, 0.5, 0.5, 0.0, 0.0, 0.0, -0.5, -0.5, -1.0, -1.0]
 # 12 / a / b for a from 1 and b from 3 down. a is 0 in the second frame and b in the fourth, and what
 # was there stays.
 QUOTIENTS = [4, 4, -12, -12, 4, 1, 0, 0, 0, 0, 0]
+# The same for b from 2 down, which is 0 in the third frame.
+UPPER_QUOTIENTS = [6, 6, 6, 6, 2, 1, 0, 0, 0, 0, 0]
 
 
 def read(*path):
@@ -142,13 +145,14 @@ class Steps:
         self.check(held, "the editor builds the project" if right else "the build fails", "\n".join([f"Godot ends with {code}", *errors]))
         return held, errors
 
-    def play(self, name):
-        """What rebuild/watch.gd noted of the scene."""
+    def play(self, name, *looks):
+        """What rebuild/watch.gd noted of the scene. `looked` is what the script `looks` found before it."""
         notes = os.path.join(self.work, f"{self.number}-{name}.json")
-        code, said = self.start(name, 120, "--quit-after", "600", "--", f"res://{name}.tscn", notes.replace("\\", "/"))
+        code, said = self.start(name, 120, "--quit-after", "600", "--", f"res://{name}.tscn", notes.replace("\\", "/"), *looks)
         ended = code == 0 and os.path.isfile(notes)
         self.check(ended, f"the game plays {name}.tscn to its end", f"Godot ends with {code}\n{said[-3000:]}")
         seen = json.loads(read(notes)) if ended else {"prints": [], "errors": [], "held": []}
+        self.looked = seen.get("looked")
         return [(frame, text.strip()) for frame, text, _ in seen["prints"]], [tuple(error) for error in seen["errors"]], seen["held"]
 
     def end(self):
@@ -174,9 +178,9 @@ def plain(steps, first, line):
     steps.check(all(runs.values()) and not found, f"{' and '.join(runs)} run, and no member is found by its name", f"runs: {runs}\nfound: {sorted(found)}")
 
 
-def by_name(steps):
+def by_name(steps, *looks):
     """The copies that let the host use hp, share and rounds, and the scripts in rebuild."""
-    prints, errors, held = steps.play("marked")
+    prints, errors, held = steps.play("marked", *looks)
 
     def members(node):
         return [{name: (kind, value) for name, (there, kind, value) in frame[node].items() if there} for frame in held]
@@ -196,8 +200,29 @@ def by_name(steps):
     # The place of an operator is its own, also within one expression (spec §4.1.3).
     steps.same("each division of chain.pet names its own line where it is by zero", *zeros("chain.pet", "chain", (2, "/ a"), (4, "/ b")))
     steps.same("chain.pet divides by both in turn", members("chain"), [{"quotient": ("int", quotient)} for quotient in QUOTIENTS])
-    others = [error for error in errors if error[3] not in ("res://divide_marked.pet", "res://chain.pet")]
+    known = ["res://divide_marked.pet", "res://chain.pet"]
+    if steps.apart:
+        steps.same("chain.PET names its own path and lines", *zeros("chain.PET", "chain", (2, "/ a"), (3, "/ b")))
+        steps.same("chain.PET runs its own program beside chain.pet", members("chain_upper"), [{"quotient": ("int", quotient)} for quotient in UPPER_QUOTIENTS])
+        known.append("res://chain.PET")
+    others = [error for error in errors if error[3] not in known]
     steps.check(held and not others, "nothing else reports an error", others)
+
+
+def burning(steps):
+    """What rebuild/by_name.gd did with burn.pet (spec §6.3.1, §6.3.2). It burns 3 hp for each half second."""
+    seen, text = steps.looked or {}, read(OWN, "burn.pet")
+    steps.same("`in` finds what burn.pet has marked, and nothing else", seen.get("found"), ["hp", "advance"])
+    steps.same("a String for hp is refused, and the old value stays", seen.get("left"), 10)
+    ran = seen.get("states") == [["ready", 10], ["burning", 4], ["burning", 1], ["down", 0], ["down", 0]]
+    steps.check(ran, "the method that `get` gives runs on its object, also after a write to its name", seen.get("states"))
+    # It belongs to the binding that it was read from (spec §4.2.2 point 2).
+    steps.check(ran and seen["again"] == [None, 10], "that method leaves alone the next instance on the same object", seen.get("again"))
+    steps.same("burn.pet does not go on an object with an `advance` of its own", seen.get("attached"), False)
+    # Written by the engine, a refusal stands at the declaration, and so does a name that clashes (spec §4.1.3, §6.3.2).
+    wanted = [("WriteRefused", "@reflect func advance"), ("WriteRefused", "@reflect var hp"), ("MemberClash", "@reflect func advance")]
+    said = [(error.split()[:2], path, line) for error, path, line in seen.get("errors", [])]
+    steps.same("each refusal is said once, at the declaration", said, [(["ProgramError:", kind], "res://burn.pet", line_of(text, member)) for kind, member in wanted])
 
 
 def main(godot):
@@ -209,10 +234,21 @@ def main(godot):
     steps.write("divide.pet", divide)
     steps.write("count_marked.pet", marked(count, "hp"))
     steps.write("divide_marked.pet", marked(divide, "share", "rounds"))
-    for name in ("half.pet", "chain.pet"):
+    for name in ("half.pet", "chain.pet", "burn.pet", "by_name.gd"):
         steps.write(name, read(OWN, name))
     for name, scripts in SCENES.items():
         steps.write(name + ".tscn", scene(*scripts))
+    played = [f"{script}.pet" for scripts in SCENES.values() for script in scripts]
+    # Two scripts whose paths differ only in case, with the divisions on other lines.
+    steps.apart = not os.path.exists(os.path.join(steps.game, "chain.PET"))
+    if steps.apart:
+        upper = replaced(read(OWN, "chain.pet"), "var b := 4", "var b := 3")
+        steps.write("chain.PET", replaced(upper, "\nfunc chain", "\n# Two lines more\n# than chain.pet has.\nfunc chain"))
+        text = replaced(scene(*SCENES["marked"]), '\n[node name="Main"', '[ext_resource type="Script" path="res://chain.PET" id="upper"]\n\n[node name="Main"')
+        steps.write("marked.tscn", text + '\n[node name="chain_upper" type="Node" parent="."]\nscript = ExtResource("upper")\n')
+        played.append("chain.PET")
+    else:
+        print("     chain.PET is left out, as this file system takes it for chain.pet")
     # What changes, the first value of hp then, and the text of divide.pet if it can be compiled.
     changes = [
         ("as written", {}, 10, divide),
@@ -228,14 +264,18 @@ def main(godot):
         before = built(steps.game, "divide.petk")
         held, errors = steps.build(right)
         if right:
-            missing = [script + end for scripts in SCENES.values() for script in scripts for end in (".petk", ".petk.lines") if not built(steps.game, script + end)]
+            missing = [script + end for script in played for end in ("k", "k.lines") if not built(steps.game, script + end)]
             steps.check(not missing, "each script has a program and its lines", missing)
         else:
             steps.same("a String is no int, and it says nothing else of the scripts", reports(errors), [("divide.pet", place_of(broken, '"twelve"'), 'Expected "int", found "String".')])
             left = [name for name in ("divide.petk", "divide.petk.lines") if built(steps.game, name)]
             steps.check(before and not left, "the program of the build before and its lines are not there any more", f"{len(before)} bytes were there before, and now there are {left}")
         plain(steps, first, line_of(right, "/ parts") if right else None)
-        by_name(steps)
+        if steps.number == 1:
+            by_name(steps, "res://by_name.gd")
+            burning(steps)
+        else:
+            by_name(steps)
         if not held:
             print(f"not run, as this build came out otherwise: {', '.join(name for name, *_ in changes[steps.number:]) or 'nothing'}")
             break
