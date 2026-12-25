@@ -253,7 +253,8 @@ inductive Initial where
   | empty
   | written
   | ready
-  | value (e : Exp)
+  /-- The owner supplies an implicit value body. Other files need only the field type. -/
+  | default
 
 structure Member where
   decl  : DeclId
@@ -261,7 +262,7 @@ structure Member where
   type  : Ty
   getter : Option Through := none
   setter : Option Through := none
-  /-- Where its first value comes from. One that is written is the body `Role.init`. -/
+  /-- Where its first value comes from. Both explicit and implicit values use `Role.init`. -/
   first : Initial
   /-- The class that declares it asks for a value (`Check.asks`): its slot has to be full when an object is handed over (§5.1.2
   point 2). A class below can ask for one too (`Class.needs`). -/

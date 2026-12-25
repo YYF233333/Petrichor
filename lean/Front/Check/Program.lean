@@ -29,6 +29,16 @@ def Project.bodies (p : Project) (f : File) : FileBodies :=
     | .ok b => { out with bodies := b :: out.bodies, said := b.said ++ out.said }
     | .error r => { out with failed := p.refused f r ++ out.failed, said := r.diags.filter (!·.isError) ++ out.said }
 
+/-- Missing code for a default prevents emission of its file. The field is still
+declared, so other scripts can check uses of that field and report their own errors. -/
+def Project.defaults (p : Project) (f : File) : Except (List Problem) (List Body) :=
+  let fields := (f.cls :: f.inner).flatMap fun c => c.members ++ c.statics
+  (fields.filter (·.first matches .default)).mapM fun m => do
+    let at_ : Place := ⟨.decl m.decl, .name 0⟩
+    let some e := defaultOf at_ m.type
+      | .error [{ unsupported := true, at_ := p.position at_, text := "the default value of this type is not supported yet" }]
+    return { id := ⟨m.decl, .init⟩, vars := [], code := .value e }
+
 /-- A file is ready for a program if it has no problem. What is said of it beside that decides nothing here (§7.1.2). -/
 def Project.checked (p : Project) (debug : Bool) (selected : FileBodies) (early : List Problem) :
     Except (List Problem) Checked × List Notice :=
@@ -38,10 +48,10 @@ def Project.checked (p : Project) (debug : Bool) (selected : FileBodies) (early 
   let among (ps : List Problem) (q : Problem) : Bool := q.unsupported && q.at_.isSome && ps.any (·.at_ == q.at_)
   let problems := failed.filter (!among f.problems ·) ++ early ++ f.problems
   let problems := problems.filter (!among (problems.filter (!·.unsupported)) ·)
-  let checked := if !problems.isEmpty then .error problems else .ok
-    { debug, cls := f.cls, inner := f.inner, classes := p.classes, bodies := bodies.map (·.toBody)
-      uses := f.uses p.view bodies, loc := locOf p.view
-      line := fun at_ => (p.position at_).map (·.line) }
+  let checked := if !problems.isEmpty then .error problems else do
+    let defaults ← p.defaults f
+    return { debug, cls := f.cls, inner := f.inner, classes := p.classes, bodies := bodies.map (·.toBody) ++ defaults
+             uses := f.uses p.view bodies, loc := locOf p.view, line := fun at_ => (p.position at_).map (·.line) }
   (checked, heard p.view p.position p.span f.ignored (f.said ++ said) problems)
 
 private def externals (v : DeclView) : Externals where

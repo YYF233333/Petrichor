@@ -121,10 +121,14 @@ where
 
 /-! ## Objects -/
 
-/-- The initial value of a variable by itself, which counts as a layer of calls (§4.1.3 point 2). -/
-def initial (cls : DeclId) (m : Check.Program.Member) : M CoreE.EEntry := standing ⟨.decl m.decl, .name 0⟩ do
+def initialValue (m : Check.Program.Member) : M Exp := do
   let some { code := .value e, .. } ← bodyOf m.decl .init | stop s!"{m.name} has no initial value"
   unless e.type == m.type do stop s!"the initial value of {m.name} has another type"
+  return e
+
+/-- An explicit initializer counts as a layer of calls (§4.1.3 point 2). -/
+def initial (cls : DeclId) (m : Check.Program.Member) : M CoreE.EEntry := standing ⟨.decl m.decl, .name 0⟩ do
+  let e ← initialValue m
   entry cls (.init m.decl) [] fun env => kept env e
 
 /-- Gives variables that the class itself declares their first values, in the order of the source: those that get one as an
@@ -137,7 +141,7 @@ def fields (c : Class) (atReady : Bool) : M CoreE.EEntry := do
       let first (code : CoreE.Expr) : M CoreE.Expr := store env.toScope self (.backing c.decl m.decl) m.type { code }
       match m.first, atReady with
       | .written, false | .ready, true => first (← enter env.toScope (.init m.decl) [self.code])
-      | .value e, false => first (← owned m.type (← exp env e))
+      | .default, false => first (← valued env (← initialValue m))
       | _, _ => return .values []
     return codes.foldr .seq (.values [])
 
@@ -221,7 +225,7 @@ def started (c : Class) : M (Option CoreE.EEntry) := do
     let firsts ← c.statics.mapM fun m => do
       match m.first with
       | .written => fillStatic m.decl (← enter env.toScope (.init m.decl) [])
-      | .value e => standing ⟨.decl m.decl, .name 0⟩ do fillStatic m.decl (← owned m.type (← exp env e))
+      | .default => standing ⟨.decl m.decl, .name 0⟩ do fillStatic m.decl (← valued env (← initialValue m))
       | .empty | .ready => return .values []
     let run ← match own with
       | some d => enter env.toScope (.func d) []

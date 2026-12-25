@@ -135,14 +135,11 @@ def isMarked (v : DeclView) (e : Decl) (note : String) : Bool := (e.annotations.
 /-- `asked` are the variables that its class asks a value for. -/
 def memberOf (v : DeclView) (asked : List DeclId) (d : DeclId) (e : Decl) (n : NameId) : Except Reason Member := do
   let some t := v.item (.type d .value) | .error (.item (.type d .value))
-  let first : Initial ← match ← Check.firstValue v d with
-    | .written => pure .written
-    | .ready => pure .ready
-    | .late | .missing => pure .empty
-    | .default => do
-      let at_ : Place := ⟨.decl d, .name 0⟩
-      let some e := defaultOf at_ t.ty | .error (.internal at_)
-      pure (.value e)
+  let first : Initial := match ← Check.firstValue v d with
+    | .written => .written
+    | .ready => .ready
+    | .late | .missing => .empty
+    | .default => .default
   let through (a : Option Accessor) : Option Through := a.map fun | .inline => .code | .named n => .func (v.text n)
   return {
     decl := d, name := v.text n, type := t.ty, getter := through e.getter, setter := through e.setter, first
