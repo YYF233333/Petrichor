@@ -12,6 +12,7 @@ difference to those rules is an error as the program is loaded, and never anothe
 -/
 
 namespace Front.Build.Emit
+open Front.Check.Program
 open Types
 open Check.Builtin.Host (isObject)
 

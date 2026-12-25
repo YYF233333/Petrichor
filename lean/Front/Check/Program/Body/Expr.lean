@@ -1,4 +1,4 @@
-import Front.Build.Body.Back
+import Front.Check.Program.Body.Back
 import Front.Check.Backing
 import Front.Check.Required
 
@@ -17,8 +17,8 @@ the type that a name is read as (`Key.read`), and what can come of a condition (
 What this has no code for is refused as `Issue.internal`, which says nothing against the source.
 -/
 
-namespace Front.Build.Selected
-open Types Out Syntax Check
+namespace Front.Check.Program.Selected
+open Types Out Syntax _root_.Check
 
 /-- The compiler cannot make code of what stands here yet. -/
 def noCode {α : Type} (what : String) (at_ : Out.Place) : Judge St α := .refuse (.internal what) at_
@@ -206,9 +206,7 @@ def isDirect (b : Before) (a : Option Exp) (k d : DeclId) : Judge St Bool := do
   let .body body := c.site.piece | return false
   let near ← match b.from_, a with
     | .bare, _ | .value _, some (.self ..) => pure true
-    | .type n, _ => match ← look (.thing n) with
-      | .type (.type (.cls (.script x) _)) | .type (.decl x _) => pure (x == k)
-      | _ => pure false
+    | .type n, _ => pure (backingClass (← look (.thing n)) == some k)
     | _, _ => pure false
   if near then accessorFor body d else return false
 
@@ -588,4 +586,4 @@ end
 
 end
 
-end Front.Build.Selected
+end Front.Check.Program.Selected

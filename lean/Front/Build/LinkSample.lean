@@ -9,6 +9,7 @@ generator does, so in the closed program their types and rows have other numbers
 -/
 
 namespace Front.Build.LinkSample
+open Front.Check.Program
 open CoreK
 
 /-! ## A maker of Core-E text -/
@@ -284,7 +285,7 @@ def judged (all : List Class) (text : String) (rows : Rows) : String :=
     let k ← CoreE.lowerChecked { p with sigma := { p.sigma with impls := p.sigma.impls ++ impls.toArray } }
     (check k).mapError (s!"not admitted: {·.show}")
     let classes : Classes := { all := .ofList (all.map fun c => (c.decl, c)) }
-    all.forM fun c => (classes.answers c k).mapError ("declared: " ++ ·)
+    all.forM fun c => (Classes.answers classes c k).mapError ("declared: " ++ ·)
   match said with
   | .ok () => ""
   | .error e => e

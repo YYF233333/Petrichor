@@ -10,6 +10,7 @@ read or write that came through the slot.
 -/
 
 namespace Front.Build.Emit
+open Front.Check.Program
 open Types
 
 /-- The slots of the property `a` of an interface. -/

@@ -1,19 +1,20 @@
-import Front.Build.Body.Place
-import Front.Build.Uses
+import Front.Check.Program.Body.Place
+import Front.Check.Program.Project.Statics
+import Front.Check.Program.Uses
 
 /-
-One body: it is checked, and if it has no error, this gives what it does (`Front.Build.Body`).
+One body: it is checked, and if it has no error, this gives what it does (`Front.Check.Program.Body`).
 
 The checker's steps do the check (`Check.runIn`). The code is then made from the tree and the state that they
-leave (`Front.Build.Body.Expr`). A form without code is an `Issue.internal` at its place, and so is a declaration
+leave (`Front.Check.Program.Body.Expr`). A form without code is an `Issue.internal` at its place, and so is a declaration
 of a kind that a class of `Contract` cannot have. The arguments of an annotation are none of these bodies.
 
 What nothing reaches is worked out like all else, as the check can lack an answer there too, and is then left out. Which
 way a condition can go, the step at the condition has told, and all else follows from the statements.
 -/
 
-namespace Front.Build
-open Types Out Syntax Check
+namespace Front.Check.Program
+open Types Out Syntax _root_.Check
 
 namespace Selected
 
@@ -350,15 +351,17 @@ end Selected
 open Selected in
 /-- What the body `b` does, or why there is no code for it: the errors in it, or what the compiler does not
 support. Either way it has all that the check has said and that is no error. -/
-def body (v : DeclView) (b : BodyId) (t : b.role.Tree) : Except Refused Body :=
+def body (v : DeclView) (b : BodyId) (source : b.role.Tree) (classes : Option Classes) : Except Refused Body :=
   let at_ := declPlace v b.owner
   match v.decl? b.owner, (scopeEnv (σ := Unit) b.owner).run v () with
   | none, _ => .error { diags := [⟨.internal "no declaration has this body", .code at_, []⟩] }
   | _, (.error r, ds) => .error (if ds.any (·.isError) then { diags := ds } else unmade v at_ r [] ds)
   | some e, (.ok Δ, ds) =>
     let c := Cx.ofBody v b Δ
-    let (t, s) := runIn c v b e t
-    let said := ds ++ bodyReports.once false s.reports.reverse
+    let (t, s) := runIn c v b e source
+    -- Only names written in the source can be ambiguous. Named accessors supply their own receiver.
+    let shared := classes.elim [] fun cs => ambiguous v cs b source s
+    let said := ds ++ bodyReports.once false s.reports.reverse ++ shared
     if said.any (·.isError) then .error { diags := said } else
     let make : Judge St (Code × Array Var) := do (code { toCx := c } b.owner e at_ b.role t).run (← locals)
     let (made, ds) := make.run v s
@@ -373,4 +376,4 @@ def body (v : DeclView) (b : BodyId) (t : b.role.Tree) : Except Refused Body :=
     | .ok _, ds => .error (unmade v at_ (.internal at_) ds said)
     | .error r, ds => .error (unmade v at_ r ds said)
 
-end Front.Build
+end Front.Check.Program

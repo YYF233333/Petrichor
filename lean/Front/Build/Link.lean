@@ -2,7 +2,7 @@ import CoreE.Lower
 import CoreE.Text
 import CoreE.Types
 import CoreK.Parts
-import Front.Build.Contract
+import Front.Build.Output
 import Front.Build.Digest
 import Front.Build.Emit.Lines
 
@@ -22,6 +22,7 @@ A file without a program takes along those that need it, and no others.
 -/
 
 namespace Front.Build.Link
+open Front.Check.Program
 open CoreK CoreE Std
 
 /-- What the generator makes of one file. -/

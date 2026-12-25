@@ -1,5 +1,5 @@
-import Front.Build.Contract
-import Front.Build.Given
+import Front.Check.Program.Contract
+import Front.Check.Program.Given
 import Front.Check.Body
 import Front.TreeDecode
 
@@ -13,7 +13,7 @@ that class upwards, and its row brings all that stands above it (`Emit.scriptCla
 in the fingerprint of the class that declares it (`Class.surface`).
 -/
 
-namespace Front.Build
+namespace Front.Check.Program
 open Types Out Syntax
 
 namespace Uses
@@ -91,4 +91,4 @@ def File.uses (v : DeclView) (f : File) (bodies : List Body) : List DeclId :=
   let exports := f.exports.flatMap fun b => Uses.ofAnnotation v b.1 b.2
   ((heads ++ related ++ exports ++ bodies.flatMap (·.uses)).filter fun d => d.file != f.id && d.file != 0).eraseDups
 
-end Front.Build
+end Front.Check.Program

@@ -64,9 +64,8 @@ def Use.slot? (v : DeclView) (b : BodyId) (s : St) (u : Use) : Option DeclId := 
   if e.kind != .var || (e.getter.isNone && e.setter.isNone) then none
   -- Behind the name of a class it is the slot only if that is the one which declares it. A value has a slot of its own.
   if let some n := u.behind then
-    let k ← match (s.slot n).thing with
-      | .ok (.type (.type (.cls (.script k) _))) | .ok (.type (.decl k _)) => some k
-      | _ => none
+    let .ok t := (s.slot n).thing | none
+    let k ← backingClass t
     if e.parent != some k then none
   if ((accessorFor (σ := Unit) b d).run v ()).1 matches .ok true then return d else none
 

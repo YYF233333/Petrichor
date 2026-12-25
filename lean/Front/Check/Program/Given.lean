@@ -1,4 +1,4 @@
-import Front.Build.Project.Outline
+import Front.Check.Program.Project.Outline
 import Front.Check.Body
 
 /-
@@ -11,7 +11,7 @@ constant in the place of its annotation, and of what it says there only that abo
 says all else.
 -/
 
-namespace Front.Build
+namespace Front.Check.Program
 open Types Out Syntax SyntaxKinds
 
 /-! ## Literals -/
@@ -111,4 +111,4 @@ def arguedIn (v : DeclView) (d : DeclId) (role : Role) (code : Raw) : List Argue
       { word := code.loc.first + e.loc.first, value, diags := Judge.firsts (s.reports.reverse.filter within ++ more) }
   | _, _, _ => []
 
-end Front.Build
+end Front.Check.Program

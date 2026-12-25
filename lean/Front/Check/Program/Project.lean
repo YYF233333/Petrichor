@@ -1,14 +1,13 @@
-import Front.Build.Notes
-import Front.Build.Project.Classes
-import Front.Build.Project.Scenes
-import Front.Build.Project.Statics
+import Front.Check.Program.Notes
+import Front.Check.Program.Project.Classes
+import Front.Check.Program.Project.Scenes
 
 /-
 From the sources of a project to what its bodies are checked by, and its programs written from: a
 view of all declarations, and of each file its class and the code in it, or why there is neither.
 -/
 
-namespace Front.Build
+namespace Front.Check.Program
 open Types Out Syntax SyntaxKinds
 
 namespace Scripts
@@ -110,8 +109,7 @@ def file (known : Known) (described : Described) (script : Script) : Except (Lis
     let why := why ++ classes.flatMap described.why
     let notes := s.notes v script
     let diags := diags.filter fun d => !notes.misplaced.contains d.at_
-    let shared := (bodiesOf script).flatMap fun b => ambiguous v described.classes b.1 b.2
-    let errors := (diags.filter (·.isError) ++ shared).map (s.problem v) ++ notes.problems
+    let errors := (diags.filter (·.isError)).map (s.problem v) ++ notes.problems
     let rests := if errors.isEmpty then (why.take 1).map (s.rests known script.id) else []
     -- What else is wrong in the bodies is still to be found.
     .ok { id := script.id, cls, inner, heads := script.made.map fun m => (m.id, m.head)
@@ -134,4 +132,4 @@ def project (host : DeclView) (snapshot : Snapshot) : Whole :=
   { view, files := (s.all.drop 1).map (s.file known described), classes := described.classes
     position := s.position, span := s.span, rests := s.rests known, problem := s.problem view, scenes := s.scenesBuilt known }
 
-end Front.Build
+end Front.Check.Program

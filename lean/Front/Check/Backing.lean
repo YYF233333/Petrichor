@@ -11,6 +11,11 @@ namespace Check
 open Types Out
 open Front (BodyId Decl)
 
+/-- Only the declaring class itself can qualify a direct access to a static backing slot. -/
+def backingClass : Thing → Option DeclId
+  | .type (.type (.cls (.script k) _)) | .type (.decl k _) => some k
+  | _ => none
+
 section
 variable {σ : Type} [Info σ]
 

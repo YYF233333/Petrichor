@@ -1,5 +1,5 @@
 import Grammar.File
-import Front.Build.Project.Number
+import Front.Check.Program.Project.Number
 
 /-!
 Reads files by chapter 1 of the spec (`Grammar.read`).

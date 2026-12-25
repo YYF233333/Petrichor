@@ -13,6 +13,7 @@ The code of a class above stands in the file of that class alone. Here it is onl
 -/
 
 namespace Front.Build.Emit
+open Front.Check.Program
 open Types
 
 def bodyOf (d : DeclId) (role : CoreK.Role) : M (Option Body) :=
@@ -52,7 +53,7 @@ def function (cls : DeclId) (f : Func) : M CoreE.EEntry := standing ⟨.decl f.d
 /-- The accessors of the variable `m` (§2.2 point 4). One that is written out with it has its own code. That of `get = g` or
 `set = s` only calls the function, and no source has that step. So it has no place, and an error of it is at the read or write
 that came here. -/
-def accessors (cls : DeclId) (m : Member) : M (List CoreE.EEntry) := do
+def accessors (cls : DeclId) (m : Check.Program.Member) : M (List CoreE.EEntry) := do
   let e ← declaration m.decl
   let one (a : Option Front.Accessor) (role : CoreK.Role) (c : Callee) (params : Nat) : M (List CoreE.EEntry) := do
     let some a := a | return []
@@ -122,7 +123,7 @@ where
 /-! ## Objects -/
 
 /-- The initial value of a variable by itself, which counts as a layer of calls (§4.1.3 point 2). -/
-def initial (cls : DeclId) (m : Member) : M CoreE.EEntry := standing ⟨.decl m.decl, .name 0⟩ do
+def initial (cls : DeclId) (m : Check.Program.Member) : M CoreE.EEntry := standing ⟨.decl m.decl, .name 0⟩ do
   let some { code := .value e, .. } ← bodyOf m.decl .init | stop s!"{m.name} has no initial value"
   unless e.type == m.type do stop s!"the initial value of {m.name} has another type"
   entry cls (.init m.decl) [] fun env => kept env e
@@ -202,7 +203,7 @@ def new (c : Class) : M CoreE.EEntry := standing ⟨.decl c.decl, .name 0⟩ do
 /-- Raises an error if the static variable `m` of the class `c` has no value. To look, it takes the value out for a moment. Nobody
 can see that: nothing else runs in between, and other threads wait until the class is set up. The error says which variable it is,
 as it stands at the use of the class. -/
-def filledStatic (c : Class) (m : Member) : M CoreE.Expr := do
+def filledStatic (c : Class) (m : Check.Program.Member) : M CoreE.Expr := do
   let v ← fresh "v"
   let loc ← here
   let old := CoreE.Expr.op (.swapOut (← storageOf m.decl)) [] loc
@@ -250,7 +251,7 @@ def hostedFunction (cls : DeclId) (f : Func) : M CoreE.EEntry := standing ⟨.de
     enter env.toScope to ((← env.toScope.object).code :: (← env.exprs params))
 
 /-- The host reads and writes the variable, by its accessors where it has them. -/
-def hostedMember (cls : DeclId) (m : Member) : M (List CoreE.EEntry) := standing ⟨.decl m.decl, .name 0⟩ do
+def hostedMember (cls : DeclId) (m : Check.Program.Member) : M (List CoreE.EEntry) := standing ⟨.decl m.decl, .name 0⟩ do
   let get ← hosted cls m.decl .get [] fun env => do
     return enclosed (← owned m.type (← fetch env.toScope (← env.toScope.object) (.member cls m.decl) m.type))
   let set ← hosted cls m.decl .set ["to"] fun env => do

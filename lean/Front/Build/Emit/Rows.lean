@@ -1,7 +1,7 @@
 import CoreE.Syntax
 import CoreK.Text
 import CoreK.Check
-import Front.Build.Contract
+import Front.Build.Output
 import Front.Build.Digest
 import Front.Check.Host
 import Front.Text
@@ -22,6 +22,7 @@ from the tables of others, and brings each row that it uses itself, with the uni
 -/
 
 namespace Front.Build.Emit
+open Front.Check.Program
 open Types
 
 section
@@ -42,7 +43,7 @@ end
 #guard later.get.contains "rt.print_debug" && !later.get.contains "rt.print"
 
 structure Cx where
-  checked : Checked
+  checked : Check.Program.Checked
   library : CoreK.Program
   /-- The declarations of the whole project. -/
   view    : DeclView

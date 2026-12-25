@@ -1,4 +1,4 @@
-import Front.Build.Contract
+import Front.Build.Output
 import Front.Scene.Wire
 
 /-
@@ -7,6 +7,7 @@ and texts stand behind the count of their bytes, a list behind the count of its 
 -/
 
 namespace Front.Build
+open Front.Check.Program
 open Syntax (Read)
 
 /-- What became of a script. The numbers are those of the answer. -/
@@ -17,14 +18,6 @@ inductive Status where
   /-- The compiler does not support something in it yet. -/
   | unsupported
 
-/-- A warning or a hint as it goes out. -/
-structure Told where
-  hint : Bool
-  /-- What `@warning_ignore` takes. -/
-  code : String
-  /-- With its place, as an error has it. -/
-  text : String
-
 structure Built where
   path   : String
   status : Status
@@ -34,27 +27,6 @@ structure Built where
   errors : List String
   /-- These say nothing of the status, and any can have them. -/
   notices : List Told
-
-/-- An error in a scene, a resource file or the settings. -/
-structure Fault where
-  code : String
-  /-- With its place, as an error of a script has it. -/
-  text : String
-
-/-- What was not checked in a scene, and why. It is no error. -/
-structure Gap where
-  /-- The compiler does not support it yet. Otherwise something in the project could not be read. -/
-  unsupported : Bool
-  text : String
-
-/-- What the check of a scene or resource file has found, or that of the settings, whose path is `res://project.godot`.
-It takes no program away. -/
-structure SceneBuilt where
-  path    : String
-  errors  : List Fault
-  notices : List Told
-  /-- Empty only if all of it was checked. -/
-  gaps    : List Gap
 
 namespace Wire
 

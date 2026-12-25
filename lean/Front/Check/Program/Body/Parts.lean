@@ -1,4 +1,4 @@
-import Front.Build.Contract
+import Front.Check.Program.Contract
 import Front.Check.Body
 
 /-
@@ -9,8 +9,8 @@ code of those parts that have a type already. `built` puts it together, as `Chec
 becomes a value of the type that its place wants.
 -/
 
-namespace Front.Build.Selected
-open Types Out Check
+namespace Front.Check.Program.Selected
+open Types Out _root_.Check
 
 /-- The code of the parts of an expression of this shape. An array or a dictionary that is written there has none
 yet. -/
@@ -106,4 +106,4 @@ def holdsGiven : List Given → Bool
 
 end
 
-end Front.Build.Selected
+end Front.Check.Program.Selected

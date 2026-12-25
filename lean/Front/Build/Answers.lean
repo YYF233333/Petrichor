@@ -1,5 +1,5 @@
 import CoreK.Parts
-import Front.Build.Contract
+import Front.Check.Program.Contract
 
 /-
 Whether the rows of a program say of each class what its declarations say.
@@ -17,6 +17,7 @@ the same one. So the entry is held to the very storage, or to the engine's metho
 -/
 
 namespace Front.Build
+open Front.Check.Program
 open Types
 
 /-- The entries that `e` enters by a direct call. -/
@@ -67,7 +68,7 @@ def onlyGoes (e : CoreK.Entry) (name : String) : Bool := goes e == [name] && rea
 point 4). For `get = g` that comes to the nearest `g` from `c` upwards: by its slot, as a class below can have another, and to
 the function itself where it is static. If no script has a `g`, it is a method of the engine. Which row that is, the library
 says, so here it is only sure that no code and no variable of a script stands in for it. -/
-def Classes.through (cs : Classes) (c : Class) (m : Member) (writes : Bool) (p : CoreK.Program) : Except String Unit := do
+def Classes.through (cs : Classes) (c : Class) (m : Check.Program.Member) (writes : Bool) (p : CoreK.Program) : Except String Unit := do
   let text (k : Class) (what : Of) : String := (Sym.of k.name what).text
   let some a := if writes then m.setter else m.getter | return
   let entry := text c (.code (if writes then .set m.name else .get m.name))
@@ -145,10 +146,10 @@ def Classes.answers (cs : Classes) (c : Class) (p : CoreK.Program) : Except Stri
         if g.kind == .static && !(early p (text k .self) e).isEmpty then
           throw s!"{entry} calls {runs} before {text k .self} is set up"
   for m in c.members ++ c.statics do
-    cs.through c m false p
-    cs.through c m true p
+    Classes.through cs c m false p
+    Classes.through cs c m true p
   for (i, a) in cs.demands c do
-    cs.serves c i a false p
-    if a.writes then cs.serves c i a true p
+    Classes.serves cs c i a false p
+    if a.writes then Classes.serves cs c i a true p
 
 end Front.Build

@@ -1,4 +1,4 @@
-import Front.Build.Body
+import Front.Check.Program.Body
 import Front.Check.Decl.Names
 
 /-
@@ -9,7 +9,7 @@ down as the source would have it, and goes the way of all code. Which function r
 and whether the engine has it, is then settled like for any other call.
 -/
 
-namespace Front.Build
+namespace Front.Check.Program
 open Types Out Syntax
 
 /-- The code of `get = f`, or with `set` that of `set = f`, for the variable `d`, which is `e` and called `x`. The parameter has
@@ -30,7 +30,7 @@ def File.named (v : DeclView) (f : File) : List (Except Refused Body) :=
     | .named l set f => do
       let e ← v.decl? d
       let b := namedTree l d e (← e.name) set f
-      return match body v b.1 b.2 with
+      return match body v b.1 b.2 none with
         | .ok b => .ok { b with said := [] }
         | .error r =>
           let gaps := (r.diags.filter (·.issue matches .internal _)).map fun g => { g with at_ := .code (Check.nameIn d l.id), also := [] }
@@ -38,4 +38,4 @@ def File.named (v : DeclView) (f : File) : List (Except Refused Body) :=
           .error { r with diags := if gaps.isEmpty && r.because.isNone then [gap] else gaps }
     | _ => none
 
-end Front.Build
+end Front.Check.Program

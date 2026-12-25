@@ -1,5 +1,4 @@
-import Front.Build.Notes
-import Front.Build.Wire
+import Front.Check.Program.Notes
 import Front.Check.Scene
 
 /-
@@ -14,7 +13,7 @@ What was not checked is a `Gap` and never silence: a rule that rests on somethin
 as if nothing were wrong.
 -/
 
-namespace Front.Build
+namespace Front.Check.Program
 open Types Out
 
 /-- Of a mistake in the file itself, as `Issue.code` is of those that the rules find. -/
@@ -111,4 +110,4 @@ def scenesBuilt : Option (List SceneBuilt) :=
 
 end Scripts
 
-end Front.Build
+end Front.Check.Program

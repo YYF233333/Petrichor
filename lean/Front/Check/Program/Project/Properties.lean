@@ -1,4 +1,4 @@
-import Front.Build.Project.Solve
+import Front.Check.Program.Project.Solve
 
 /-
 The properties that interfaces ask for, and what each class has for them (§2.6.3 point 4): a variable of its own or of a
@@ -6,7 +6,7 @@ class above, or else a property of the engine. The check has found that the memb
 is, and how its types become those that are asked for.
 -/
 
-namespace Front.Build
+namespace Front.Check.Program
 open Types Out
 
 /-- The operation that makes a `t` of an `s`. The rules on overriding ask for one that is an assignment. -/
@@ -52,4 +52,4 @@ def servesOf (v : DeclView) (cs : Classes) (c : Class) : List (Except Reason Ser
   let new := (cs.demands c).filter fun (_, a) => c.members.any (·.name == a.name) || !before.contains a.decl
   new.filterMap fun (_, a) => serveOf v cs c a
 
-end Front.Build
+end Front.Check.Program

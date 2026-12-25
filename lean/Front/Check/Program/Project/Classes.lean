@@ -1,8 +1,8 @@
-import Front.Build.Project.Exports
-import Front.Build.Project.Properties
+import Front.Check.Program.Project.Exports
+import Front.Check.Program.Project.Properties
 
 /-
-The classes and interfaces of the scripts as their programs are written from them (`Front.Build.Class`): what each declares
+The classes and interfaces of the scripts as their programs are written from them (`Front.Check.Program.Class`): what each declares
 itself, and what its objects have in the slots of all that stands above it.
 
 This rests on declarations of other files too. Where one of those has an error, or a conversion is not there that the rules on
@@ -10,7 +10,7 @@ overriding promise, a class lacks something. Then there is a reason in its place
 from the class or from one below it.
 -/
 
-namespace Front.Build
+namespace Front.Check.Program
 open Types Out
 
 /-! ## What other files see -/
@@ -246,4 +246,4 @@ def Scripts.described (s : Scripts) (known : Known) : Described :=
 def Described.why (x : Described) (c : Class) : List Reason :=
   (x.classes.line c ++ x.classes.ifaces c).flatMap fun k => x.lacks.getD k.decl []
 
-end Front.Build
+end Front.Check.Program

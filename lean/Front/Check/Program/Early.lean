@@ -1,11 +1,11 @@
-import Front.Build.Contract
+import Front.Check.Program.Contract
 import Front.Check.Fold
 
 /-
 Reads of a variable that is certain to have no value yet (§5.1.1): in the first values of the variables of an object, in the
 code of `_init`, and in the first values of static variables.
 
-This goes through the selected bodies (`Front.Build.Body`) in the order in which they run, from the first values of the
+This goes through the selected bodies (`Front.Check.Program.Body`) in the order in which they run, from the first values of the
 furthest base on. A read is an error if on no way to it the slot can have been filled:
 
 - An assignment that has run can have filled it, also one by way of another object, which can be the new one.
@@ -19,7 +19,7 @@ What only a method reads is not looked at, since a class below can override it. 
 values of a class and its `_init` are judged by that class and those above it.
 -/
 
-namespace Front.Build
+namespace Front.Check.Program
 open Types Out
 
 namespace Early
@@ -349,4 +349,4 @@ def Project.early (p : Project) (all : List Body) : File → List Problem :=
     return (made, Early.methodCalls id t)
   fun f => (f.cls :: f.inner).flatMap fun c => (Early.ofClass p.view bodies c.decl).map p.problem
 
-end Front.Build
+end Front.Check.Program

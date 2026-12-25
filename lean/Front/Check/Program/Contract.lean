@@ -6,22 +6,12 @@ import Front.Naming
 import Front.Scene.Model
 
 /-
-What the parts of the compiler hand to each other on the way from the source files of a
-project to an artifact for each of them.
-
-- `Front.Build.Project` reads the files, numbers their declarations and works out their types:
-  from a `Snapshot` a `Project`.
-- `Front.Build.Body` checks one body and gives what it does: a `Body`. Every overload, conversion
-  and order of evaluation is settled there.
-- `Front.Build.Emit` writes the program of one file from its `Checked` form, and looks at no source.
-- `Front.Build` puts them together.
-
-The first two say with `Out.Diag`s what is wrong with a source. `Issue.internal` among them marks
-what the compiler does not support yet. Behind the checker nothing is an error in the source, so
-the emitter gives a `Stop`.
+The whole-project checker takes a snapshot and gives each script a checked body or
+diagnostics. Its bodies settle overloads, conversions, and evaluation order. The
+emitter consumes these decisions without consulting the source tree.
 -/
 
-namespace Front.Build
+namespace Front.Check.Program
 open Types
 
 /-! ## The input -/
@@ -547,11 +537,6 @@ structure Checked where
   loc    : Out.Place → CoreK.Loc
   line   : Out.Place → Option UInt32
 
-structure Emitted where
-  artifact : ByteArray
-  /-- The table of src/exec/lines.h for it. -/
-  lines    : ByteArray
-
 /-- Why there is no code of a body. -/
 structure Refused where
   /-- With the warnings and hints of the check. -/
@@ -559,9 +544,33 @@ structure Refused where
   /-- Where nothing in `diags` is an error: what the body rests on has one, in another place. -/
   because : Option Out.Reason := none
 
-/-- Why a checked file gets no program. That says nothing against its source. -/
-structure Stop where
-  at_  : Option Out.Place
+/-- A warning or a hint as it goes out. -/
+structure Told where
+  hint : Bool
+  /-- What `@warning_ignore` takes. -/
+  code : String
+  /-- With its place, as an error has it. -/
   text : String
 
-end Front.Build
+/-- An error in a scene, a resource file or the settings. -/
+structure Fault where
+  code : String
+  /-- With its place, as an error of a script has it. -/
+  text : String
+
+/-- What was not checked in a scene, and why. It is no error. -/
+structure Gap where
+  /-- The compiler does not support it yet. Otherwise something in the project could not be read. -/
+  unsupported : Bool
+  text : String
+
+/-- What the check of a scene or resource file has found, or that of the settings, whose path is `res://project.godot`.
+It takes no program away. -/
+structure SceneBuilt where
+  path    : String
+  errors  : List Fault
+  notices : List Told
+  /-- Empty only if all of it was checked. -/
+  gaps    : List Gap
+
+end Front.Check.Program

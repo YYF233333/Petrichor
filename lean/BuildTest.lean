@@ -81,7 +81,7 @@ def host (ns : Names) : DeclView := { fact := answer ns, item := fun _ => defaul
 
 def main (args : List String) : IO UInt32 := do
   let out :: root :: files := args | IO.eprintln "build-test OUT ROOT FILE..."; return 1
-  let scripts ← files.mapM fun (f : String) => return ({ path := s!"res://{f}", bytes := ← IO.FS.readBinFile (System.FilePath.mk root / f) } : Build.Source)
+  let scripts ← files.mapM fun (f : String) => return ({ path := s!"res://{f}", bytes := ← IO.FS.readBinFile (System.FilePath.mk root / f) } : Check.Program.Source)
   let written := scripts.flatMap fun s => match Grammar.read s.bytes with
     | .ok s => s.names.toList
     | .error _ => []

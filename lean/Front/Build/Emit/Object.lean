@@ -8,6 +8,7 @@ runs (§2.6.3). That of an entry, `C.func.m`, is the entry itself. The code is t
 -/
 
 namespace Front.Build.Emit
+open Front.Check.Program
 open Types
 open CoreE (EVar)
 

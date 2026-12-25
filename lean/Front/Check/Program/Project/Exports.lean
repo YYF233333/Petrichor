@@ -1,4 +1,4 @@
-import Front.Build.Notes
+import Front.Check.Program.Notes
 
 /-
 How the inspector shows the exported variables of a class, and how scenes store them (§6.5): the rows `property` of its
@@ -8,7 +8,7 @@ As GDScript does it, so that scenes and the inspector take both alike (engine 6b
 and 4604-5130, gdscript_compiler.cpp:2872-2908 and 2958-2976; the numbers are those of core/object/property_info.h).
 -/
 
-namespace Front.Build
+namespace Front.Check.Program
 open Types Out Syntax
 
 /-- A button only calls what it has, and its name is open to nobody (§6.3.1). -/
@@ -199,4 +199,4 @@ def exportsOf (v : DeclView) (owner : TypeName) (d : DeclId) (made : List Made) 
   let all := (rows.mergeSort (·.1 ≤ ·.1)).filterMap (·.2)
   (all.filterMap (·.toOption), all.filterMap fun | .error d => some d | .ok _ => none)
 
-end Front.Build
+end Front.Check.Program

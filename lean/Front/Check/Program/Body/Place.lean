@@ -1,4 +1,4 @@
-import Front.Build.Body.Expr
+import Front.Check.Program.Body.Expr
 
 /-
 What an assignment writes (§4.3.2).
@@ -11,8 +11,8 @@ the whole. That is read only then, once, and written back once.
 expressions and statements as everything else, so whoever writes the program has no rule about parts.
 -/
 
-namespace Front.Build.Selected
-open Types Out Syntax Check
+namespace Front.Check.Program.Selected
+open Types Out Syntax _root_.Check
 
 /-- What holds the value that an assignment writes. The expressions in it stand in the order in which they are evaluated. -/
 inductive Holder where
@@ -296,4 +296,4 @@ def assigned (n : UInt32) (op : SyntaxKinds.AssignOp) (to : Expr) (e : UInt32) (
 
 end
 
-end Front.Build.Selected
+end Front.Check.Program.Selected

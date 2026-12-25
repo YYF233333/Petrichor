@@ -1,5 +1,5 @@
-import Front.Build.Contract
-import Front.Build.Project.Outline
+import Front.Check.Program.Contract
+import Front.Check.Program.Project.Outline
 import Front.Check.Engine
 import Front.Scene
 
@@ -9,11 +9,11 @@ module does, from their trees. About scenes, resources, autoloads and scripts of
 `Front.Scene` does, if somebody has supplied them. About the engine the host does, whose numbers the
 names have.
 
-Files have the numbers of `Front.Build.Snapshot`, so an answer with an order goes by the paths
+Files have the numbers of `Front.Check.Program.Snapshot`, so an answer with an order goes by the paths
 and never by these.
 -/
 
-namespace Front.Build
+namespace Front.Check.Program
 open Types Syntax SyntaxKinds
 
 /-! ## A file -/
@@ -257,4 +257,4 @@ def standing : Out.Stand → String × Option Position
 
 end Scripts
 
-end Front.Build
+end Front.Check.Program

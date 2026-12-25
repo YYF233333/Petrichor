@@ -1,0 +1,66 @@
+import Front.Check.Program.Body.Named
+import Front.Check.Program.Early
+import Front.Check.Program.Project
+
+/- Whole-project checking ends here. A caller that needs diagnostics can stop
+before emitting Core-E or linking programs. -/
+
+namespace Front.Check.Program
+open Out
+
+/-- Why there is no code of a body. -/
+def Project.refused (p : Project) (f : File) (r : Refused) : List Problem :=
+  match r.diags.filter Diag.isError, r.because with
+  | [], some why => [p.rests f.id why]
+  | [], none => [{ unsupported := true, at_ := none, text := "The compiler has no code for a part of this script, and no reason." }]
+  | ds, _ => ds.map p.problem
+
+/-- The bodies that have an interpretation and the diagnostics of all bodies of one file. -/
+structure FileBodies where
+  file : File
+  bodies : List Body := []
+  failed : List Problem := []
+  said : List Diag := []
+
+def Project.bodies (p : Project) (f : File) : FileBodies :=
+  let bodies := (f.bodies.map fun b => body p.view b.1 b.2 (some p.classes)) ++ f.named p.view
+  bodies.foldr (init := { file := f }) fun b out =>
+    match b with
+    | .ok b => { out with bodies := b :: out.bodies, said := b.said ++ out.said }
+    | .error r => { out with failed := p.refused f r ++ out.failed, said := r.diags.filter (!·.isError) ++ out.said }
+
+/-- A file is ready for a program if it has no problem. What is said of it beside that decides nothing here (§7.1.2). -/
+def Project.checked (p : Project) (debug : Bool) (selected : FileBodies) (early : List Problem) :
+    Except (List Problem) Checked × List Notice :=
+  let ⟨f, bodies, failed, said⟩ := selected
+  -- That something is not supported is said once at a place, and not where there is an error: a declaration that is not
+  -- supported has a body that says so too, and one with an error would not get further without it.
+  let among (ps : List Problem) (q : Problem) : Bool := q.unsupported && q.at_.isSome && ps.any (·.at_ == q.at_)
+  let problems := failed.filter (!among f.problems ·) ++ early ++ f.problems
+  let problems := problems.filter (!among (problems.filter (!·.unsupported)) ·)
+  let checked := if !problems.isEmpty then .error problems else .ok
+    { debug, cls := f.cls, inner := f.inner, classes := p.classes, bodies, uses := f.uses p.view bodies, loc := locOf p.view
+      line := fun at_ => (p.position at_).map (·.line) }
+  (checked, heard p.view p.position p.span f.ignored (f.said ++ said) problems)
+
+/-- Each script keeps its own outcome, including when a different file has an error. -/
+structure Analysis where
+  view : DeclView
+  debug : Bool
+  position : Out.Place → Option Position
+  files : List (String × Except (List Problem) Checked × List Notice)
+  scenes : Option (List SceneBuilt)
+
+/-- Check the scripts and their scenes against the same snapshot. -/
+def check (host : DeclView) (s : Snapshot) : Analysis :=
+  let p := project host s
+  -- A base in another file can fill a slot before an initializer in this one reads it.
+  let selected := p.files.map (·.map p.bodies)
+  let early := p.early (selected.flatMap fun file => file.toOption.elim [] (·.bodies))
+  let files : List (String × Except (List Problem) Checked × List Notice) := (s.scripts.zip selected).map fun (source, file) => (source.path, match file with
+    | .ok x => p.checked s.debug x (early x.file)
+    -- Of a file without a tree nothing else is known.
+    | .error problems => (.error problems, []))
+  { view := p.view, debug := s.debug, position := p.position, files, scenes := p.scenes }
+
+end Front.Check.Program

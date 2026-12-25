@@ -13,6 +13,7 @@ The code of a body in Core-E.
 -/
 
 namespace Front.Build.Emit
+open Front.Check.Program
 open Types
 open CoreE (EVar Label)
 

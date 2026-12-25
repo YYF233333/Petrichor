@@ -1,4 +1,4 @@
-import Front.Build.Project.Number
+import Front.Check.Program.Project.Number
 import Front.Input
 import Grammar.File
 
@@ -10,7 +10,7 @@ The trees of a head count from the declaration, those of a body from the root of
 (`Raw.alone`). `Made.node` and the number beside each body say where that is in the file.
 -/
 
-namespace Front.Build
+namespace Front.Check.Program
 open Types Syntax SyntaxKinds
 
 /-! ## Which there are -/
@@ -172,7 +172,7 @@ def aboutIn (ofHead : List UInt32) (nodes : Array Raw) : List (Raw × Raw) :=
     behind ++ own
 
 /-- The annotations of each declaration, by its number and in the order of the file. `alone` has the names of those that say
-nothing of one where they have a line of their own: a directive, a group, and `@warning_ignore`, which `Front.Build.Notes`
+nothing of one where they have a line of their own: a directive, a group, and `@warning_ignore`, which `Front.Check.Program.Notes`
 looks for itself. -/
 def annotationsBy (alone : List NameId) (about : List (Raw × Raw)) : Std.HashMap UInt32 (List Raw) :=
   about.foldr (init := {}) fun (note, of) all =>
@@ -307,4 +307,4 @@ def Made.body? (m : Made) (role : Role) : Option role.Tree :=
 
 def Made.init? (m : Made) : Option Expr := m.body? .init
 
-end Front.Build
+end Front.Check.Program

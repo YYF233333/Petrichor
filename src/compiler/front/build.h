@@ -134,7 +134,7 @@ wire::Bytes build_input(bool p_debug, const std::vector<Source> &p_sources, cons
 // Gives why the bytes are no answer about these sources, or nothing.
 std::string read_build(const wire::Bytes &p_answer, const std::vector<Source> &p_sources, BuildAnswer &r_answer);
 
-// What a build may ask, which Front.Build.Scripts.fact passes on: the numbers and texts of
+// What a build may ask, which Front.Check.Program.Scripts.fact passes on: the numbers and texts of
 // names, what the engine declares, and which names the project has outside every class beside
 // its scripts. All of it is there before the build begins, so an answer depends on the
 // question alone, and none waits for the engine.

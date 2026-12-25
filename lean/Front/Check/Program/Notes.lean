@@ -1,5 +1,5 @@
-import Front.Build.Given
-import Front.Build.Project.Solve
+import Front.Check.Program.Given
+import Front.Check.Program.Project.Solve
 import Front.Message
 
 /-
@@ -9,14 +9,14 @@ is wrong with its arguments, and which warnings are ignored where.
 Those of a declaration are checked with it (`Scripts.annotated`). What is about warnings can stand in front of a statement or of a
 branch of a `match` too, or alone, and so can an export group. `Script.notes` has every annotation as the grammar has read it,
 wherever it stands, so none is left out, and `Script.about` what each is about. An argument is a constant where it
-stands (`Front.Build.Given`). One rule says of all what their arguments have to be (`Check.args_2_5`), but each name of a warning is
+stands (`Front.Check.Program.Given`). One rule says of all what their arguments have to be (`Check.args_2_5`), but each name of a warning is
 looked at by itself, so that an error stands at the one that is wrong.
 
 A warning or a hint never becomes a `Problem`, and an error is never ignored: `heard` gets the first and
 gives them back as `Notice`s, and only looks at the errors.
 -/
 
-namespace Front.Build
+namespace Front.Check.Program
 open Types Out Syntax SyntaxKinds
 
 /-! ## What a report becomes -/
@@ -354,4 +354,4 @@ def heard (v : DeclView) (position : Place → Option Position) (span : Place �
     let (m, d) := place b
     l < m || l == m && c ≤ d
 
-end Front.Build
+end Front.Check.Program

@@ -283,7 +283,7 @@ needs = ["library_e", "library_rows"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 # Chapter 1 of docs/spec as a function from the bytes of a file to the tree of
-# Front.Syntax. Of the front end only Front.Build imports it.
+# Front.Syntax. The whole-project checker reads the scripts with it.
 [[lean_lib]]
 name = "Grammar"
 globs = ["Grammar.*"]

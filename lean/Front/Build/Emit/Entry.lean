@@ -5,6 +5,7 @@ An entry of a class, and the row that says what the class uses it for.
 -/
 
 namespace Front.Build.Emit
+open Front.Check.Program
 open Types
 
 /-- The entry `c`, whose code the class `cls` has. `names` are those of its parameters behind the context, and behind the

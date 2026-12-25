@@ -1,4 +1,4 @@
-import Front.Build.Project.Facts
+import Front.Check.Program.Project.Facts
 import Front.Work
 
 /-
@@ -15,7 +15,7 @@ grows without an end on a circle. So the circles of these are found by what each
 answer of `onCycle`.
 -/
 
-namespace Front.Build
+namespace Front.Check.Program
 open Types Out
 
 /-! ## Answers -/
@@ -272,4 +272,4 @@ def Scripts.blame (s : Scripts) (known : Known) : Reason → UInt32 × Bool
   | .here p => (p.piece.file, false)
   | .internal p => (p.piece.file, true)
 
-end Front.Build
+end Front.Check.Program

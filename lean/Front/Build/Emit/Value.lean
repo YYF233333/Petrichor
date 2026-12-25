@@ -12,6 +12,7 @@ where nothing can tell when it goes, as with a text, the value itself goes there
 -/
 
 namespace Front.Build.Emit
+open Front.Check.Program
 open Types
 open CoreE (EVar Label)
 

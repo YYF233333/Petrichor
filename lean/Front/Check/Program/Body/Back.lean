@@ -1,4 +1,4 @@
-import Front.Build.Body.Parts
+import Front.Check.Program.Body.Parts
 
 /-
 Changes of a container in place, where a property gives the container (§4.3.2 point 3).
@@ -11,8 +11,8 @@ nothing is written.
 `provides` is the one place that says which of the two it is, for a method as well as for `x.points[i] = v`.
 -/
 
-namespace Front.Build.Selected
-open Types Out Check
+namespace Front.Check.Program.Selected
+open Types Out _root_.Check
 
 /-- Whose container it is that an expression gives. -/
 inductive Provides where
@@ -74,4 +74,4 @@ def ownerOf (own : Ty) (at_ : Out.Place) (on : Recv) (p : HostProp) : Exp :=
   let x : Form [e.type] e.type := .arg 0
   if e.type = owner then e else .op at_ { form := Builtin.asType owner x } [e]
 
-end Front.Build.Selected
+end Front.Check.Program.Selected

@@ -88,7 +88,7 @@ def Edits.takes (x : Edits) (t : Ty) : Bool :=
 /-- §2.5: each annotation once, one of the exports, and `@late` or `@onready`, but not both. The
 error stands at the later one. A `@warning_ignore` can be one of the declaration and stand apart from it
 (§1.4.1 item 1), and then it is not in `e`. So whoever has all of the file counts these
-(`Front.Build.Scripts.directives`). -/
+(`Front.Check.Program.Scripts.directives`). -/
 def clash_2_5 (d : DeclId) (e : Decl) : J σ Unit := do
   let all ← notes e
   .each <| all.map fun (s, n, i) => do
