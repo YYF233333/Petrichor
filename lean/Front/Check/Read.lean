@@ -112,10 +112,11 @@ def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (reads : Bool
   | .host (.cls (.engine _)) _ (.signal t) =>
     return some { type := t, trace := host { signal := .host } }
   | .host (.cls (.engine k)) x (.prop t w get set i _) =>
-    let type ← Engine.property k x t (← Engine.receiver c on)
-    return some { type, source := .variable_ (.of (← Engine.propertySlot k x t w get set i)) }
+    let p ← Engine.propertyInfo k x t w get set i
+    return some (← Engine.property p t (← Engine.receiver c on))
   | .host (.builtin b) x (.prop t ..) =>
-    return some { type := t, source := .of (Builtin.Host.member b (← .fact (.text x)) t.ty) }
+    let (read, write) := Builtin.Host.component b (← .fact (.text x)) t.ty
+    return some { type := t, source := .component read write }
   -- A value of the engine's type, as `Vector2.ZERO`. An `int` of one is known below.
   | .host (.builtin b) x (.const t none) =>
     return some { type := t, source := .free (Builtin.Host.constant b (← .fact (.text x)) t.ty) }

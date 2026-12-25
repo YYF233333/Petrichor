@@ -187,7 +187,11 @@ inductive Source : View → Type where
   | case {t : View} : Source t
   | constant {t : View} (v : ConstVal) : Source t
   | free {t : View} (f : Form [] t.ty) : Source t
-  | of {t : View} {R : Ty} (f : Form [R] t.ty) : Source t
+  /-- A component such as `position.x`. The update produces a new enclosing value. -/
+  | component {t : View} {R : Ty} (read : Form [R] t.ty) (write : Form [R, t.ty] R) : Source t
+  /-- Reading `Node.owner` uses the promise on the receiver. A write uses the original property. -/
+  | nodeOwner {t : View} (p : Front.Check.Program.HostProp)
+      (read : Form [.cls (.engine Front.Word.Node) []] t.ty) : Source t
   /-- The name stands for a function or a type, and that is taken for a value (`Read.asValue`). -/
   | itself {t : View} : Source t
 

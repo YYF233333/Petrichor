@@ -57,7 +57,7 @@ def isWhole (copied : Bool) : View → Bool
 /-- It can be a copy: a method of the engine gives it, or an interface, whose property can be one of the
 engine. -/
 def isCopy : {t : View} → Read.Source t → Bool
-  | _, .of _ | _, .variable_ (.of (.prop _)) | _, .variable_ (.of (.asked ..)) => true
+  | _, .component .. | _, .variable_ (.of (.prop _)) | _, .variable_ (.of (.asked ..)) => true
   | _, _ => false
 
 /-- Select the read and write together, before checking the index or the value. -/

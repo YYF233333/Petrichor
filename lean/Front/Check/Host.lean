@@ -210,9 +210,11 @@ def unary (op : UnaryOp) (t : Builtin) (result : Ty) : Option Entry :=
   | .plus => some (.plain [.builtin t] _ (.arg 0))
   | .not => none
 
-/-- Reading `v.x` in a constant expression. -/
-def member (t : Builtin) (name : String) (type : Ty) : Form [.builtin t] type :=
-  of1 (row (named t name)) (.arg 0)
+/-- Both directions of a component such as `position.x`. The read also serves
+constant evaluation and the first step of a compound assignment. -/
+def component (t : Builtin) (name : String) (type : Ty) :
+    Form [.builtin t] type × Form [.builtin t, type] (.builtin t) :=
+  (of1 (row (named t name)) (.arg 0), of2 (row (named t s!"with_{name}")) (.arg 0) (.arg 1))
 
 def item (t : Builtin) (type : Ty) : Option (Form [.builtin t, int] type) :=
   (items t).map fun _ => of2 (row (named t "axis")) (.arg 0) (.arg 1)

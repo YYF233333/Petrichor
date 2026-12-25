@@ -201,7 +201,7 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
     | .local_ x => pure (localValue c x type)
     | .constant v => if isPlain type v then pure (behind a (.const type v)) else noCode "a constant of this type" at_
     | .free g => pure (behind a (.op at_ { form := g } []))
-    | .of g => match a with
+    | .component g _ => match a with
       | some a => pure (.op at_ { form := g } [a])
       | none => lost c n
     | .self => pure (.self at_ type)
@@ -210,18 +210,14 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       | .autoload x _ => pure (.read at_ (.autoload x) type)
       | .singleton (.engine k) => pure (.read at_ (.singleton k) type)
       | _ => noCode "a signal of the engine" at_
+    | .nodeOwner _ g => do
+      let on ← receiver c b a
+      let node := match on with | .self => .self at_ c.view.ty | .on e => e
+      pure (.op at_ { form := g } [seenAs at_ Builtin.nodeTy node])
     | .variable_ ref => do
       let x ← cellOf c b a ref
       match x with
       | .static .. => pure (behind a (.read at_ x type))
-      | .of on (.prop p) =>
-        -- What `@owner` promises is looked at (§6.6.2 point 3).
-        if p.owner = Front.Word.Node && (← .fact (.text p.name)) == "owner" then
-          let ⟨r, g⟩ := Builtin.owner (match type with | .option _ => none | t => some t)
-          if r ≠ type then lost c n
-          let node := match on with | .self => .self at_ c.view.ty | .on e => e
-          pure (.op at_ { form := g } [seenAs at_ Builtin.nodeTy node])
-        else pure (.read at_ x type)
       | _ => pure (.read at_ x type)
     | .field .. => noCode "a field of a struct" at_
     | .case => noCode "a case of an enum" at_

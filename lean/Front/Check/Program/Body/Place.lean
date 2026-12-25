@@ -149,9 +149,11 @@ def placeOf (b : Before) (a : Option Exp) (last : Bool) : Judge St Left := do
     let t := (← look (.declared x)).ty
     return .holder (if c.late.contains x then .inside (.var x (.option t)) (c.at_ n) t else .var x t)
   let some f ← look (.found n) | read
-  let .variable_ ref := f.source | read
-  if let .of (.prop p) := ref then
-    if !last && p.owner = Front.Word.Node && (← .fact (.text p.name)) == "owner" then return ← read
+  let ref : Option FieldRef := match f.source with
+    | .variable_ ref => some ref
+    | .nodeOwner p _ => if last then some (.of (.prop p)) else none
+    | _ => none
+  let some ref := ref | read
   let x ← cellOf c b a ref
   let h : Holder := .cell (c.at_ n) x f.type.ty
   return .holder <| match x, a with
@@ -189,15 +191,13 @@ def leftLinks (b : Before) (x : Left) : List Link → Judge St Holder
     let .holder h := x | lost c b.node
     return h
   | .member l _ :: ls => do
-    match ← look (.thing l.id) with
+    match ← look (.found l.id) with
     -- A part of a value of the engine.
-    | .host (.builtin t) y (.prop r ..) => do
+    | some { source := .component read write, .. } => do
       let .holder h := x | noCode "a part of a value that no variable has" (c.at_ l.id)
       let h ← narrowed c b.node h
-      let name ← .fact (.text y)
-      let read : Op := { form := Builtin.Host.member t name r.ty }
-      let set : Form [.builtin t, r.ty] (.builtin t) := Builtin.of2 (Builtin.Host.row (Builtin.Host.named t s!"with_{name}")) (.arg 0) (.arg 1)
-      leftLinks { node := l.id, from_ := .value b.node } (.holder (.part h (c.at_ l.id) [] read { form := set })) ls
+      let part := Holder.part h (c.at_ l.id) [] { form := read } { form := write }
+      leftLinks { node := l.id, from_ := .value b.node } (.holder part) ls
     | _ => do
       let a ← x.whole c b.node
       let next : Before := { node := l.id, from_ := if a.isSome then .value b.node else .type b.node }

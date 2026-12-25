@@ -30,9 +30,9 @@ def scriptOf : View → Option (DeclId × List View)
   | _ => none
 
 /-- The same selected host slot is used by reads, writes and named assignments. -/
-def propertySlot (owner name : NameId) (r : View) (w : Option View) (get set : Option NameId) (index : Option Int32) :
-    J σ Front.Check.Program.Slot :=
-  ofFacts (fun v => .prop (.of (fun n => v.fact (.text n)) owner name r w get set index)) fun _ _ h => by
+def propertyInfo (owner name : NameId) (r : View) (w : Option View) (get set : Option NameId) (index : Option Int32) :
+    J σ Front.Check.Program.HostProp :=
+  ofFacts (fun v => .of (fun n => v.fact (.text n)) owner name r w get set index) fun _ _ h => by
     simp only [h]
 
 /-! ## The parent and the owner (§6.6.2 point 3) -/
@@ -300,11 +300,13 @@ def tried (k x : NameId) (f : HostFunc) : Judge St (Option Builtin.Entry) := do
 /-! ## Properties -/
 
 /-- An owner promise can narrow the type of `node.owner` (§6.6.2). -/
-def property (k x : NameId) (t of : View) : Judge St View := do
-  if k = Front.Word.Node && (← .fact (.text x)) == "owner" then
+def property (p : Front.Check.Program.HostProp) (t of : View) : Judge St Read.Found := do
+  if p.owner = Front.Word.Node && (← .fact (.text p.name)) == "owner" then
     match ← relative .owner of with
-    | none => return .option (.cls (.engine Front.Word.Node) [])
-    | some t => return t.unnamed
-  return t
+    | none => return { type := .option (.cls (.engine Front.Word.Node) []), source := .nodeOwner p (Builtin.owner none).2 }
+    | some u =>
+      let type := u.unnamed
+      return { type, source := .nodeOwner p (Builtin.owner (some type.ty)).2 }
+  return { type := t, source := .variable_ (.of (.prop p)) }
 
 end Check.Engine
