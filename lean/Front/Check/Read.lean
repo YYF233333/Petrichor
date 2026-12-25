@@ -1,4 +1,4 @@
-import Front.Check.Cx
+import Front.Check.Backing
 import Front.Check.Lookup
 import Front.Check.Engine
 
@@ -53,7 +53,7 @@ def takes (d : DeclId) (args : List View) : List Front.ParamDecl → Nat → Jud
     return (t :: ts, if p.optional then 0 else least + 1, rest)
 
 /-- The value of a script member. -/
-def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) : Judge St (Option Found) := do
+def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (on : Option UInt32) (reads : Bool) : Judge St (Option Found) := do
   let some e ← decl? d | return none
   let some p := e.parent | return none
   let some o ← decl? p | return none
@@ -66,7 +66,8 @@ def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) : Judge St (Opt
     if e.kind == .const then
       let .value v ← .item (.const d) | .stop (.item (.const d))
       return some { type := t, source := .constant v, trace }
-    return some { type := t, source := if o.kind == .iface then .property else .runtime, trace }
+    let slot ← if o.kind == .iface then pure (.asked p d) else fieldRef c p d e on reads
+    return some { type := t, source := .variable_ slot, trace }
   | .field =>
     if o.kind != .struct_ then return none
     let some x := e.name | return none
@@ -99,17 +100,17 @@ where
 
 /-- The value that `t` stands for; none for a type or what can only be called. `on` is the node
 before the dot. -/
-def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) : Judge St (Option Found) := do
+def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (reads : Bool := true) : Judge St (Option Found) := do
   let host (x : Types.Origin) : Trace := { origin := x }
   match t with
   -- What is known of its value beside the type, `Cx.see` says: that can be unknown by itself.
   | .local x => return some { type := ← look (.declared x), source := .local_ x }
-  | .decl d args => ofDecl c n d args
+  | .decl d args => ofDecl c n d args on reads
   | .host (.cls (.engine _)) _ (.signal t) =>
     return some { type := t, trace := host { signal := .host } }
-  | .host (.cls (.engine k)) x (.prop t ..) =>
+  | .host (.cls (.engine k)) x m@(.prop t ..) =>
     let type ← Engine.property k x t (← Engine.receiver c on)
-    return some { type, source := .property }
+    return some { type, source := .variable_ (.host k x m) }
   | .host (.builtin b) x (.prop t ..) =>
     return some { type := t, source := .of (Builtin.Host.member b (← .fact (.text x)) t.ty) }
   -- A value of the engine's type, as `Vector2.ZERO`. An `int` of one is known below.
@@ -287,7 +288,7 @@ where
 
 /-- `self` as a value. -/
 def self (c : Cx) (n : UInt32) : Step :=
-  .typed n (if c.site.self then pure c.view else .refuse .noSelf (c.at_ n))
+  .finds n (if c.site.self then pure (some { type := c.view, source := .self }) else .refuse .noSelf (c.at_ n))
 
 /-- `$Path` and `%Unique`. -/
 def path (c : Cx) (n : UInt32) (path : Option String) : Step :=

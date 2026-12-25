@@ -57,7 +57,7 @@ def isWhole (copied : Bool) : View → Bool
 /-- It can be a copy: a method of the engine gives it, or an interface, whose property can be one of the
 engine. -/
 def isCopy : {t : View} → Read.Source t → Bool
-  | _, .of _ | _, .property => true
+  | _, .of _ | _, .variable_ (.host ..) | _, .variable_ (.asked ..) => true
   | _, _ => false
 
 /-- Select the read and write together, before checking the index or the value. -/
@@ -74,25 +74,25 @@ def asKey (c : Cx) (n : UInt32) (t : Ty) : Judge St (How (.builtin .string) t) :
 
 /-- What is read at the name or member `g`. Of a constant only the type is asked for: it cannot be
 written, and `replaces` says so. -/
-def found (c : Cx) (g : Seg) : Judge St (Option Read.Found) := do
+def found (c : Cx) (g : Seg) (reads : Bool) : Judge St (Option Read.Found) := do
   let t ← look (.thing g.node)
   if let some e ← look (.element g.node) then
     let _ ← asKey c g.node e.key
     return some { type := e.type }
   if let .decl d args := t then
     if (← decl? d).any (·.kind == .const) then return some { type := ← Read.typeAt d .value args }
-  Read.valueOf c g.node t g.on
+  Read.valueOf c g.node t g.on reads
 
 /-- The name or member `g`, whose meaning is known. With `last`, it is what is assigned to. Its value
 is read here only if something is written in it. -/
-def step (c : Cx) (g : Seg) (last : Bool) : Step :=
+def step (c : Cx) (g : Seg) (last reads : Bool) : Step :=
   let prepare := match g.on with
     | none => Step.stay
     | some on => Step.on (fun s => (s.slot g.node).thing) fun
       | .ok (.key _) => indexed c g.node on
       | _ => .stay
   prepare.seq <| Step.finds g.node do
-    if last then found c g else Read.valueOf c g.node (← look (.thing g.node)) g.on
+    if last then found c g reads else Read.valueOf c g.node (← look (.thing g.node)) g.on
 
 /-- An update to a copy must propagate back to the property that supplied it. -/
 def needsWriteBack (g : Seg) : Judge St Bool := do

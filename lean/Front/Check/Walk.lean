@@ -378,11 +378,11 @@ def links (c : Cx) (b : Base) : List Link → (m : Option Types.NameId := none) 
 `op=`. What is no place has a `value`. -/
 def left (c : Cx) (reads : Bool) : Expr → (value : Step) → Step
   | .paren l e, _ => left c reads e (expr c e) ≫ .same l.id e.id
-  | .name l x, _ => Read.name c l.id x ≫ Place.step c { node := l.id } true ≫ (if reads then c.see l.id else .stay)
+  | .name l x, _ => Read.name c l.id x ≫ Place.step c { node := l.id } true reads ≫ (if reads then c.see l.id else .stay)
   | .postfix l base ls, _ => (match base with
       | .name b x =>
         let behind (n : UInt32) (ls : List Link) (links : Base → Step) : Step :=
-          (if ls.any isCall then Read.step c n none ls else Place.step c { node := n } false)
+          (if ls.any isCall then Read.step c n none ls else Place.step c { node := n } false reads)
             ≫ c.see n ≫ links ⟨n, true, none, false⟩
         let named := Read.name c b.id x (ls matches .call .. :: _) ≫ behind b.id ls fun b => leftLinks c reads b ls
         match x, ls with
@@ -393,7 +393,7 @@ def left (c : Cx) (reads : Bool) : Expr → (value : Step) → Step
         | .member l (some x) :: ls =>
           (if ls.any isCall then ofSelf c b.id l.id x.name ls
             else Step.means l.id (if c.site.self then member c.site l.id c.view x.name else .refuse .noSelf (c.at_ b.id))
-              ≫ Place.step c { node := l.id } ls.isEmpty)
+              ≫ Place.step c { node := l.id } ls.isEmpty reads)
             ≫ leftLinks c reads ⟨l.id, true, none, false⟩ ls
         | ls => Read.self c b.id ≫ leftLinks c reads ⟨b.id, false, none, false⟩ ls
       | base => expr c base ≫ c.value base.id ≫ leftLinks c reads ⟨base.id, false, none, false⟩ ls)
@@ -408,7 +408,7 @@ def leftLinks (c : Cx) (reads : Bool) (b : Base) : List Link → (m : Option Typ
     let g : Place.Seg := { node := l.id, on := some b.node }
     (match x with
       | some x => Read.member c l.id b.node b.thing x.name
-        ≫ (if ls.any isCall then Read.step c l.id (some b.node) ls else Place.step c g ls.isEmpty)
+        ≫ (if ls.any isCall then Read.step c l.id (some b.node) ls else Place.step c g ls.isEmpty reads)
         ≫ (if ls.isEmpty && !reads then .stay else c.see l.id (some b.node))
       | none => c.hole l.id) ≫ leftLinks c reads ⟨l.id, true, some b.node, false⟩ ls (x.map (·.name))
   | .subscript l e :: ls, _ =>

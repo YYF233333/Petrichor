@@ -1,5 +1,5 @@
 import Front.Check.Body
-import Front.Check.SlotReads
+import Front.Check.Backing
 
 /-
 What an object has to have before it is handed over, and what its construction leaves empty (§5.1.2).
@@ -264,7 +264,7 @@ def summaryOf (v : DeclView) (b : BodyId) (checked : Inspection b) : Answer (.bo
   | .missing => { ans := all, because := [.syntax b.owner.file] }
   | .blocked r ds => { ans := all, diags := ds, because := [r] }
   | .ready _ c _ t s diags =>
-    let all := { all with reads := slotReads v b t s }
+    let all := { all with reads := s.slotReads }
     let code : Option Syntax.Block := match b.role, t with
       | .func, t => if init then some t else none
       | _, _ => none

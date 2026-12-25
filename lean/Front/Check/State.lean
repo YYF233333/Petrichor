@@ -84,14 +84,14 @@ inductive Receiver where
 
 /-- What a call goes to. -/
 inductive Target where
-  | static (d : DeclId)
-  /-- The code of this very method on a value or object of the type `C`: of a struct's, or of
-  one after `super`. -/
-  | direct (d : DeclId) (C : Ty)
-  /-- A method that the class or interface `c` declares, whose objects have the type `C`, as
-  the class of the receiver has it (§3.3). -/
-  | method (d c : DeclId) (C : Ty)
-  | create (c : Created)
+  /-- A static function selected by the named class, or by the receiver when `chosen`. -/
+  | static (owner d : DeclId) (chosen : Bool)
+  /-- A direct call through `super`. -/
+  | direct (owner d : DeclId)
+  /-- Dispatch on the receiver of a method declared by a class or interface. -/
+  | method (owner d : DeclId)
+  | structMethod (d : DeclId)
+  | create (cls : DeclId)
   /-- A struct, or the case of an enum with this name, is made of these fields. -/
   | build (fields : List DeclId) (tag : Option NameId)
   /-- An operation of the language or of the engine's value types: one of these. The first
@@ -112,9 +112,17 @@ inductive Meant where
   | object (name : Front.NameArg) (at_ : UInt32) (text : String)
   deriving DecidableEq, Inhabited
 
+/-- The selected storage or accessor. An access from within an accessor can
+read its own backing slot. A plain assignment there only writes the slot. -/
+inductive FieldRef where
+  | member (owner d : DeclId) (static : Bool)
+  | backing (owner d : DeclId) (static reads : Bool)
+  | asked (owner d : DeclId)
+  | host (owner name : NameId) (property : HostMember)
+
 /-- The member selected for a named assignment and the type it accepts. -/
 structure Setting where
-  member : Thing
+  member : FieldRef
   type   : View
 
 /-- What a call at some place goes to, and what it takes and gives there. Its arguments
@@ -174,7 +182,8 @@ namespace Read
 assignment through it. -/
 inductive Source : View → Type where
   | runtime {t : View} : Source t
-  | property {t : View} : Source t
+  | variable_ {t : View} (slot : FieldRef) : Source t
+  | self {t : View} : Source t
   | local_ {t : View} (x : LocalId) : Source t
   | field {t : View} (s : DeclId) (x : NameId) : Source t
   | case {t : View} : Source t

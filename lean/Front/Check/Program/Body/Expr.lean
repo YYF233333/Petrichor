@@ -1,5 +1,4 @@
 import Front.Check.Program.Body.Back
-import Front.Check.Backing
 import Front.Check.Required
 
 /-
@@ -159,16 +158,6 @@ def known (n : UInt32) : Judge St (Option Bool) := do
 
 /-! ## What belongs to a class -/
 
-/-- The declaration `d`, which `n` names, and the class or interface that it stands in. `args` are the type arguments
-of that. -/
-def memberOf {α : Type} (n : UInt32) (d : DeclId) (args : List α) : Judge St (Front.Decl × DeclId) := do
-  let some e ← decl? d | lost c n
-  let some k := e.parent | lost c n
-  let some o ← decl? k | lost c n
-  if !(o.kind matches .cls | .iface) then noCode "a member of a struct" (c.at_ n)
-  if !args.isEmpty then noCode "a class with type parameters" (c.at_ n)
-  return (e, k)
-
 /-- The object that `b` is asked of, where `a` is the value before its dot. -/
 def receiver (b : Before) (a : Option Exp) : Judge St Recv :=
   match b.from_, a with
@@ -179,43 +168,20 @@ def receiver (b : Before) (a : Option Exp) : Judge St Recv :=
 /-- `self` as an operand, at the place of the node `n`. -/
 def ownObject (n : UInt32) : Worked := ⟨.val n c.view {}, .val (.self (c.at_ n) c.view.ty)⟩
 
-/-- The property of the engine that a name stands for. -/
-def hostProp : Thing → Judge St (Option HostProp)
-  | .host (.cls (.engine k)) x m => ofFacts (hostProperty · k x m) fun _ _ f => by
-    cases m <;> simp only [hostProperty, DeclView.text, f]
-  | _ => pure none
-
-/-- Where an object has the variable or property `t`, which `n` names. -/
-def slotOf (n : UInt32) (t : Thing) : Judge St Slot := do
-  match t with
-  | .decl d args => do
-    let (e, k) ← memberOf c n d args
-    if e.kind != .var then noCode "a signal" (c.at_ n)
-    return if (← decl? k).any (·.kind == .iface) then .asked k d else .member k d
-  | t =>
-    let some p ← hostProp t | lost c n
+/-- Materialize the selected slot, including indexed properties of the engine. -/
+def slotOf (n : UInt32) : FieldRef → Judge St Slot
+  | .member k d _ => pure (.member k d)
+  | .backing k d _ _ => pure (.backing k d)
+  | .asked k d => pure (.asked k d)
+  | .host k x m => do
+    let some p ← ofFacts (hostProperty · k x m) (fun _ _ f => by
+        cases m <;> simp only [hostProperty, DeclView.text, f]) | lost c n
     return .prop p
 
-/-- `b` names the storage of the variable `d` of the class `k`, behind the value `a`, and not what others see of `d` (§2.2
-point 4). This is code of an accessor of it, and the name stands alone, behind `self`, or behind the name of `k` itself. -/
-def isDirect (b : Before) (a : Option Exp) (k d : DeclId) : Judge St Bool := do
-  let .body body := c.site.piece | return false
-  let near ← match b.from_, a with
-    | .bare, _ | .value _, some (.self ..) => pure true
-    | .type n, _ => pure (backingClass (← look (.thing n)) == some k)
-    | _, _ => pure false
-  if near then accessorFor body d else return false
-
-/-- What holds the variable or property `t`, which `b` names behind the value `a`. A static one is not asked of `a`. -/
-def cellOf (b : Before) (a : Option Exp) (t : Thing) : Judge St Cell := do
-  if let .decl d args := t then
-    let (e, k) ← memberOf c b.node d args
-    let direct ← isDirect c b a k d
-    if e.static then
-      if e.kind != .var then noCode "a signal" (c.at_ b.node)
-      return if direct then .backing k d else .static k d
-    if direct then return .of (← receiver c b a) (.backing k d)
-  return .of (← receiver c b a) (← slotOf c b.node t)
+def cellOf (b : Before) (a : Option Exp) : FieldRef → Judge St Cell
+  | .member k d true => pure (.static k d)
+  | .backing k d true _ => pure (.backing k d)
+  | slot => do return .of (← receiver c b a) (← slotOf c b.node slot)
 
 /-- `x`, whose type is that of the declaration, as what tests have shown of the name or member `n` (§3.7.1). What its place
 makes of that comes later. -/
@@ -248,16 +214,16 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
     | .of g => match a with
       | some a => pure (.op at_ { form := g } [a])
       | none => lost c n
+    | .self => pure (.self at_ type)
     | .runtime => match t with
-      | .decl .. => do
-        let x ← cellOf c b a t
-        pure (if x matches .static .. then behind a (.read at_ x type) else .read at_ x type)
+      | .decl .. => noCode "a signal" at_
       | .autoload x _ => pure (.read at_ (.autoload x) type)
       | .singleton (.engine k) => pure (.read at_ (.singleton k) type)
       | _ => noCode "a signal of the engine" at_
-    | .property => do
-      let x ← cellOf c b a t
+    | .variable_ ref => do
+      let x ← cellOf c b a ref
       match x with
+      | .static .. => pure (behind a (.read at_ x type))
       | .of on (.prop p) =>
         -- What `@owner` promises is looked at (§6.6.2 point 3).
         if p.owner = Front.Word.Node && (← .fact (.text p.name)) == "owner" then
@@ -335,8 +301,7 @@ def given (k : Callee) (x : NameId) (n : UInt32) (e : Exp) : Judge St Given := d
   return .mk ⟨c.site.piece, .name n⟩ (← slotOf c n target.member) e
 
 /-- `C.new(args)` at `n`, which goes to `k`. -/
-def created (n : UInt32) (k : Callee) (x : Created) (args : List Passed) : Judge St Worked := do
-  let .script d := x.cls | lost c n
+def created (n : UInt32) (k : Callee) (d : DeclId) (args : List Passed) : Judge St Worked := do
   let mut es := []
   let mut sets := []
   for a in args do
@@ -393,21 +358,11 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
       | .err => ⟨.err n s, .err p⟩
     | _ => lost c n
   | .oneOf _ receiver => operated c n b a receiver args
-  | .method d _ C => do
-    let (_, k) ← memberOf c n d (match C with | .cls _ as | .iface _ as => as | _ => [])
-    calls (.dispatch (← receiver c b on) k d)
-  | .direct d C => do
-    let (_, k) ← memberOf c n d (match C with | .cls _ as => as | _ => [])
-    if !(b.from_ matches .super) then lost c n
-    calls (.super k d)
-  | .static d => do
-    let thing ← look (.thing b.node)
-    let (_, k) ← memberOf c n d (match thing with | .decl _ as => as | _ => [])
-    match b.from_ with
-    | .value _ => calls (.chosen (← receiver c b on) k d)
-    -- In the code of an object a bare name goes by the class of that (§2.6.3 point 2).
-    | .bare => calls (if c.site.self then .chosen .self k d else .static k d)
-    | .type _ | .super => calls (.static k d)
+  | .method owner d => do calls (.dispatch (← receiver c b on) owner d)
+  | .direct owner d => calls (.super owner d)
+  | .static owner d true => do calls (.chosen (← receiver c b on) owner d)
+  | .static owner d false => calls (.static owner d)
+  | .structMethod _ => noCode "a member of a struct" at_
   | .create _ => lost c n
   | .build .. => noCode "a new struct or case" at_
   | .bind => noCode "`bind`" at_

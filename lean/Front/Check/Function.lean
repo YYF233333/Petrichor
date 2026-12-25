@@ -117,7 +117,7 @@ def returned (c : Cx) (n : UInt32) (rs : List (UInt32 × Syntax.Expr)) : Judge S
 def Cx.ofLambda (c : Cx) (b : Syntax.Block) : Cx :=
   let fn := Walk.root b
   { c with
-    inside := { fn, gives := some (signed fn), block := fn, depth := c.inside.depth } }
+    inside := { fn, lambda := true, gives := some (signed fn), block := fn, depth := c.inside.depth } }
 
 /-- A lambda, whose body `b` is checked by `body` in a context that comes from `c.ofLambda b`. -/
 def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.Ident) (ps : Syntax.Params) (ret : Option Syntax.TypeExpr)

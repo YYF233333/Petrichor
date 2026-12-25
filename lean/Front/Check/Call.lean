@@ -38,9 +38,9 @@ variable (c : Cx) (n : UInt32)
 /-- The call is right in itself, but this checker cannot do it yet. -/
 def missing {α : Type} (part : String) : Judge St α := Check.unwritten part (c.at_ n)
 
-/-- The function or method `d` of a script. `own`: nothing stands before its name, or `super`,
-which goes to the method itself. -/
-def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) : Judge St Callee := do
+/-- The function or method `d` of a script. A static method on a value is
+selected by the class of that value (§2.6.3 point 2). -/
+def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) (on : Option UInt32 := none) : Judge St Callee := do
   if e.async then missing c n "tasks"
   if !args.isEmpty || !e.typeParams.isEmpty then missing c n "calls"
   if super && !e.body then
@@ -50,14 +50,16 @@ def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) :
   let result ← Read.typeAt d .result args
   let some p := e.parent | .stop (.syntax n)
   let some o ← decl? p | .stop (.syntax n)
-  let as := args.map TyN.ty
   let target : Target ← match o.kind with
-    | .struct_ => pure (if e.static then .static d else .direct d (.struct_ p as))
-    | .iface => pure (.method d p (.iface p as))
+    | .struct_ => pure (.structMethod d)
+    | .iface => pure (.method p d)
     | _ =>
-      let C : Ty := .cls (.script p) as
-      if e.static then pure (.static d)
-      else pure (if super then .direct d C else .method d p C)
+      if !e.static then pure (if super then .direct p d else .method p d)
+      else do
+        let chosen ← match on with
+          | none => pure (c.site.self && !super)
+          | some m => do pure !((← look (.thing m)) matches .type _)
+        pure (.static p d chosen)
   return { target, params, least, rest, result }
 
 /-- What is made of fields with names, those of the struct or the case `d`. -/
@@ -165,7 +167,7 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
   | .decl d args =>
     let some e ← decl? d | .stop (.syntax n)
     match e.kind with
-    | .func => ofFunction c n d e args super
+    | .func => ofFunction c n d e args super on
     | .case => match e.parent, e.name with
       | some p, some x =>
         if (← .fact (.members d)).isEmpty then value else ofFields c n d args (some x) (.enum_ (.script p) args)
@@ -197,12 +199,12 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
     if !k.args.isEmpty then missing c n "calls"
     let result : View := .cls (.script d) k.args
     match init with
-    | none => return { target := .create k, params := [], least := 0, result, setsMembers := true }
+    | none => return { target := .create d, params := [], least := 0, result, setsMembers := true }
     | some (m, args) =>
       let some i ← decl? m | .stop (.syntax n)
       if !args.isEmpty then missing c n "calls"
       let (params, least, rest) ← Read.takes m args i.params 0
-      return { target := .create k, params, least, rest, result, setsMembers := true }
+      return { target := .create d, params, least, rest, result, setsMembers := true }
   | .host (.cls (.engine k)) x (.method f) =>
     if let some e ← Engine.tried k x f then return ← ofEntries c n spot [e] none given
     if k = Front.Word.PackedScene && x = Front.Word.instantiate then

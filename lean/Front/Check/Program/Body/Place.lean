@@ -145,23 +145,20 @@ behind it. -/
 def placeOf (b : Before) (a : Option Exp) (last : Bool) : Judge St Left := do
   let n := b.node
   let t ← look (.thing n)
-  let cell : Judge St Left := do
-    let some f ← look (.found n) | lost c n
-    let x ← cellOf c b a t
-    let h : Holder := .cell (c.at_ n) x f.type.ty
-    return .holder <| match x, a with
-      | .static .., none | .static .., some (.const ..) | .static .., some (.var ..) | .static .., some (.self ..) => h
-      | .static .., some first => .behind first h
-      | _, _ => h
-  match t with
-  | .local x => do
+  if let .local x := t then
     let t := (← look (.declared x)).ty
     return .holder (if c.late.contains x then .inside (.var x (.option t)) (c.at_ n) t else .var x t)
-  | .decl d _ => if (← decl? d).any (·.kind == .var) then cell else read
-  | .host (.cls (.engine k)) x (.prop ..) =>
-    -- What `@owner` promises is looked at when it is read.
-    if !last && k = Front.Word.Node && (← .fact (.text x)) == "owner" then read else cell
-  | _ => read
+  let some f ← look (.found n) | read
+  let .variable_ ref := f.source | read
+  if let .host k x _ := ref then
+    if !last && k = Front.Word.Node && (← .fact (.text x)) == "owner" then return ← read
+  let x ← cellOf c b a ref
+  let h : Holder := .cell (c.at_ n) x f.type.ty
+  return .holder <| match x, a with
+    | .static .., some first => match first with
+      | .const .. | .var .. | .self .. => h
+      | _ => .behind first h
+    | _, _ => h
 where
   read : Judge St Left := do
     match ← named c b a with
