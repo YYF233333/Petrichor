@@ -166,7 +166,7 @@ whether it can. -/
 def goes (at_ : Place) (s t : View) : Judge St Unit := do
   if !mayGo s.ty t.ty then .report ⟨.mismatch s.ty t.ty, .code at_, []⟩
   else if Check.isObject s.ty && Check.isObject t.ty then
-    .demand (Front.mayMeet c.Δ s.ty t.ty) (fun h => Front.mayMeet_no h) (.mismatch s.ty t.ty) at_
+    .demand (Front.mayMeet c.Δ s.ty t.ty) (.mismatch s.ty t.ty) at_
 
 /-- The argument `x`, once it is worked out and before it becomes what its place wants. -/
 def argument (i : Nat) (x : Arg) (meant : List (Nat × Meant)) : Judge St Unit :=

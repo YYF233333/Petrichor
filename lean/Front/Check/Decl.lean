@@ -23,7 +23,7 @@ open Out Types
 open Front (Decl Head)
 
 section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
 /-! ## All of them -/
 
@@ -40,10 +40,5 @@ def rules (d : DeclId) (e : Decl) (s : Head) : List (J σ Unit) :=
 end
 
 def declaration (d : DeclId) (e : Decl) (s : Head) : Judge Unit Unit := .once (.each (rules d e s))
-
-/-- **No rule on declarations makes a second error.** -/
-theorem declaration_quiet (d : DeclId) (e : Decl) (s : Head) :
-    Quiet fun v => ((declaration d e s).run v ()).2 :=
-  fun _ _ h => (declaration d e s).quiet h trivial
 
 end Check

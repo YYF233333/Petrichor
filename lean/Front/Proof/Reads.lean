@@ -14,8 +14,6 @@ namespace Front
 open Types
 variable {v w : DeclView}
 
-abbrev DeclView.own (v : DeclView) (d : DeclId) : Bool := (v.decl? d).isSome
-
 /-- `DeclView.Upwards.host` is a promise about facts. -/
 theorem FactsOk.host_above (ok : FactsOk v) (c : ClassRef) (e : HostClass) (b : ClassRef)
     (hc : v.fact (.hostClass c) = some e) (hb : e.base = some b) : v.classFault b = [] := by

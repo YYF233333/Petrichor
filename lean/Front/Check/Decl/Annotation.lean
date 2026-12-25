@@ -15,7 +15,7 @@ open Out Types
 open Front (DeclView Decl)
 
 section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
 /-! ## The annotations of a declaration -/
 

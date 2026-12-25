@@ -1,4 +1,5 @@
 import Front.Check.State
+import Front.Proof.FactReads
 import Front.Check.Builtin
 import Front.Check.Serves
 
@@ -174,9 +175,9 @@ and stops at the first that has the name, so it asks for nothing further out
 (§2.3 point 4). -/
 
 section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
-abbrev J (σ : Type) [Info σ] := Judge σ
+abbrev J (σ : Type) := Judge σ
 
 @[inline] def decl? (d : DeclId) : J σ (Option Decl) := .fact (.decl d)
 

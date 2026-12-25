@@ -154,7 +154,7 @@ where
 `left_` what stands on the left. -/
 def assigns (c : Cx) (n : UInt32) (op : SyntaxKinds.AssignOp) (target : Expr) (e : UInt32) (left_ value : Step) : Step :=
   match Test.names target with
-  | some (x, fields) => .on (·.names.getD x []) (fun k => (Except.ok.inj (k.at_ (.named x) _ rfl)).symm) fun ys =>
+  | some (x, fields) => .on (·.names.getD x []) fun ys =>
     to (ys.head?.map fun y => { local_ := y, fields })
   | none => to none
 where

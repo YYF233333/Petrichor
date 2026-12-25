@@ -12,7 +12,7 @@ open Out Types
 open Front (DeclView Decl DeclKind Head Item Written Named HostMember)
 
 section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
 /-! ## Aliases with two meanings -/
 

@@ -86,18 +86,18 @@ def probe (c : Cx) (at_ : UInt32) (u t : Ty) : Judge St (Option Probe) := do
   -- program tells (§3.1.3 point 3).
   | .array _ | .dict .. =>
     let p ← from_ (some (if t matches .array _ then .bareArray else .bareDict))
-    if p.isSome then .demand (Front.mayHave c.Δ .native t) (Front.mayHave_no · ·) (.notTestable u t) (c.at_ at_)
+    if p.isSome then .demand (Front.mayHave c.Δ .native t) (.notTestable u t) (c.at_ at_)
     return p
   | .func false .. => from_ (some .bareCallable)
   | .signal _ ps =>
     let p ← from_ (some .bareSignal)
-    .each <| ps.map fun q => .demand (Front.mayHave c.Δ .native q) (Front.mayHave_no · ·) (.notTestable u t) (c.at_ at_)
+    .each <| ps.map fun q => .demand (Front.mayHave c.Δ .native q) (.notTestable u t) (c.at_ at_)
     return p
   | t =>
     if !Meet.object c.Δ t then return ← never
     if u = .variant then return ← from_ none
     if !Meet.object c.Δ u then return ← never
-    .demand (Front.mayMeet c.Δ u t) (Front.mayMeet_no · ·) (.notTestable u t) (c.at_ at_)
+    .demand (Front.mayMeet c.Δ u t) (.notTestable u t) (c.at_ at_)
     return some .possible
 
 /-- What a type after `is` and `as` cannot be (§3.1.3). -/
@@ -117,16 +117,6 @@ def _root_.Check.Flow.learn (f : Flow) (p : Path) (what : Known (Option Shown)) 
   | .ok none => f
   | x => f.show_ p x
 
-theorem _root_.Check.Flow.Le.learn {f g : Flow} (l : Flow.Le f g) (p : Path) {a b : Known (Option Shown)}
-    (k : ∀ x, a = .ok x → b = .ok x) : Flow.Le (f.learn p a) (g.learn p b) := by
-  rcases a with r | _ | x
-  · rcases b with r' | _ | y
-    · exact l.show_ p (by simp)
-    · exact l.unsure p r
-    · exact l.show_ p (by simp)
-  · rw [k _ rfl]; exact l
-  · rw [k _ rfl]; exact l.show_ p (fun _ h => h)
-
 /-- What the source writes where a value is tested. -/
 inductive Writes where
   /-- No name with fields, so a test shows nothing of it. -/
@@ -144,54 +134,6 @@ def _root_.Check.Flow.learnOf (f : Flow) (q : Writes) (p : Known (Option Path)) 
   | .other, .error r => f.doubt r
   | .path q, .error r => f.show_ q (.error r)
   | .path q, .ok (some p) => if p = q then f.learn p what else f.show_ q (.error (.syntax 0xFFFFFFFF))
-
-theorem _root_.Check.Flow.Le.learnOf {f g : Flow} (l : Flow.Le f g) (q : Writes) {p r : Known (Option Path)} {a b : Known (Option Shown)}
-    (h : ∀ x, p = .ok x → r = .ok x) (k : ∀ x, a = .ok x → b = .ok x) : Flow.Le (f.learnOf q p a) (g.learnOf q r b) := by
-  -- Whatever is known of the path `q`, more is not lost than that.
-  have other {q : Path} {x : Reason} : Flow.Le (f.show_ q (.error x)) (g.learnOf (.path q) r b) := by
-    intro key i m
-    rw [Flow.show_at] at m
-    have rest : key ≠ .shown q → (g.learnOf (.path q) r b).at_ key = g.at_ key := by
-      intro n
-      unfold Flow.learnOf
-      rcases r with _ | _ | r
-      · dsimp only; rw [Flow.show_at]; cases key <;> simp_all
-      · rfl
-      · dsimp only
-        split
-        · rename_i e
-          subst e
-          rcases b with _ | _ | y
-          · simp only [Flow.learn, Flow.show_at]; cases key <;> simp_all
-          · rfl
-          · simp only [Flow.learn, Flow.show_at]; cases key <;> simp_all
-        · rw [Flow.show_at]; cases key <;> simp_all
-    cases key with
-    | shown p =>
-      dsimp only at m
-      split at m
-      · cases m
-      · rename_i n
-        rw [rest (by simpa using n)]; exact l _ i m
-    | _ => rw [rest (by simp)]; exact l _ i m
-  rcases q with _ | _ | q
-  · exact l
-  · rcases p with x | p
-    · refine l.doubt x fun key n m => ?_
-      unfold Flow.learnOf
-      rcases r with _ | _
-      · rw [Flow.doubt_at]; cases key <;> simp_all
-      · rfl
-    · rw [h _ rfl]; exact l
-  · rcases p with x | _ | p
-    · exact other
-    · rw [h _ rfl]; exact l
-    · rw [h _ rfl]
-      unfold Flow.learnOf
-      dsimp only
-      split
-      · exact l.learn _ k
-      · exact l.show_ q (a := .error _) (b := .error _) (by simp)
 
 /-- What a test is, once the types are known. -/
 structure Asked where
@@ -220,12 +162,6 @@ def _root_.Check.St.writes (s : St) (e : Syntax.Expr) : Writes :=
     | some y => .path { local_ := y, fields }
     | none => .other
 
-theorem writes_same {s t : St} (l : St.Le s t) (e : Syntax.Expr) : s.writes e = t.writes e := by
-  unfold St.writes
-  cases names e with
-  | none => rfl
-  | some x => simp only [Except.ok.inj (l.at_ (.named x.1) _ rfl)]
-
 /-- What a test of `e` establishes on each path. -/
 def asks (e : Syntax.Expr) (yes no : Way) (j : Judge St Asked) : Step where
   run v s :=
@@ -234,18 +170,6 @@ def asks (e : Syntax.Expr) (yes no : Way) (j : Judge St Asked) : Step where
     let p := (s.slot e).path
     let (x, ds) := j.run v s
     (s.forks yes no (x.map (·.canYes)) (x.map (·.canNo)) (·.learnOf q p (x.bind Asked.what)) id).say ds
-  keeps {v w s t} h l := by
-    have m {β : Type} (f : Asked → β) (b : β) (e : (j.run v s).1.map f = .ok b) : (j.run w t).1.map f = .ok b := by
-      cases k : (j.run v s).1 with
-      | error r => simp [k, Except.map] at e
-      | ok a => rw [j.known h l k]; rw [k] at e; exact e
-    have w (b : Option Shown) (e : (j.run v s).1.bind Asked.what = .ok b) : (j.run w t).1.bind Asked.what = .ok b := by
-      cases k : (j.run v s).1 with
-      | error r => simp [k, Except.bind] at e
-      | ok a => rw [j.known h l k]; rw [k] at e; exact e
-    refine St.Le.say (St.Le.forks l yes no (m _) (m _) (fun k => ?_) id) (j.quiet h l)
-    rw [writes_same l e]
-    exact k.learnOf _ (l.slot _).path w
 
 /-- The condition has a single path to `w`. -/
 def _root_.Check.Step.resume (w : Way) : Step where
@@ -255,15 +179,6 @@ def _root_.Check.Step.resume (w : Way) : Step where
     match es with
     | [] => s
     | e :: _ => s.withFlow e
-  keeps {_ _ s t} _ l := by
-    have k := l.ways w
-    have l := l.without w
-    dsimp only
-    cases a : s.to w <;> cases b : t.to w <;> rw [a, b] at k
-    · exact l
-    · exact k.elim
-    · exact k.elim
-    · exact l.onFlow k.1
 
 /-! ### What each test is -/
 

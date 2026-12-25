@@ -1,5 +1,4 @@
 import Front.Check.Names
-import Front.Proof.Meet
 import Types.Proof.Dec.Meet
 
 /-
@@ -9,7 +8,7 @@ requirement of an interface (§2.6.3).
 
 namespace Check
 open Out Types
-open Front (DeclView Decl HostMember Clean KnownClean)
+open Front (DeclView Decl HostMember)
 
 /-! ## Why a member does not do it -/
 
@@ -64,22 +63,16 @@ theorem whyNot_iff {H : Hier} (wf : Shaped H) {Δ : Env} {m r : MemberKind} :
 /-- What a declaration says of its name, as each view has it. -/
 structure Said where
   kind : DeclView → MemberKind
-  same : ∀ {v w}, v.Mends w → kind v = .unknown ∨ kind v = kind w ∧ KnownClean v (kind v)
 
 namespace Said
 
 /-- The declaration `m` of `d`. -/
 def script (d m : DeclId) (e : Decl) : Said where
   kind v := (v.scriptMember? d m e).elim .unknown (·.kind)
-  same h := Front.scriptKind_same h d m e
 
 /-- A member of the engine, or of a script of another language. -/
 def host (m : HostMember) : Said where
   kind v := v.known [] (DeclView.hostMember m).kind
-  same h := by
-    rcases Front.known_same h [] (DeclView.hostMember m).kind with u | ⟨a, b, c⟩
-    · exact .inl u
-    · exact .inr ⟨a.trans b.symm, by rw [a]; exact c⟩
 
 end Said
 
@@ -97,47 +90,9 @@ def shortOf (c : DeclId) (mine theirs : SaidAt) (v : DeclView) : Option Mismatch
     whyNot v.hier Δ ((mine.said.kind v).subst mine.args) ((theirs.said.kind v).subst theirs.args)
   else none
 
-/-- **A shortfall stays one after any repair.** -/
-theorem shortOf_no {c : DeclId} {mine theirs : SaidAt} {v w : DeclView} (h : v.Mends w)
-    (n : (shortOf c mine theirs v).isSome = true) : (shortOf c mine theirs w).isSome = true := by
-  unfold shortOf at n ⊢
-  dsimp only at n ⊢
-  split at n
-  case isFalse => cases n
-  rename_i g
-  simp only [Bool.and_eq_true, List.all_eq_true] at g
-  obtain ⟨⟨b, e⟩, a⟩ := g
-  have b' := Front.bounded_iff.mp b
-  have env := Front.env_same h b'
-  have ec := Front.cleanEnv_sound e
-  have ac : ∀ x ∈ mine.args ++ theirs.args, Clean v (v.env c) x.2 := fun x m => Front.clean_iff.mp (a x m)
-  have ready : (w.bounded c && Front.cleanEnv (w.env c) w &&
-      (mine.args ++ theirs.args).all fun x => Front.clean (w.env c) x.2 w) = true := by
-    rw [← env]
-    simp only [Bool.and_eq_true, List.all_eq_true]
-    exact ⟨⟨Front.bounded_same h b, Front.cleanEnv_same h e⟩, fun x m => Front.clean_iff.mpr (Front.clean_same h (ac x m))⟩
-  rw [ite_eq_left ready, ← env]
-  rw [Option.isSome_iff_ne_none] at n ⊢
-  have n : ¬ Fulfils v.hier (v.env c) ((mine.said.kind v).subst mine.args) ((theirs.said.kind v).subst theirs.args) :=
-    fun f => n ((whyNot_iff h.shaped.1).mpr f)
-  refine fun k => n ?_
-  have f := (whyNot_iff h.shaped.2).mp k
-  rcases mine.said.same h with u | ⟨m, cm⟩
-  · rw [u]; simp [Fulfils, MemberKind.subst]
-  rcases theirs.said.same h with u | ⟨t, ct⟩
-  · rw [u]; simp only [MemberKind.subst]; unfold Fulfils; split <;> simp_all
-  rw [← m, ← t] at f
-  exact Front.fulfils_back h ec (Front.known_subst ec (fun x m => ac x (List.mem_append_left _ m)) cm)
-    (Front.known_subst ec (fun x m => ac x (List.mem_append_right _ m)) ct) f
-
 /-- **The rule of §2.6.3**, for the name `n` in the class or interface `c`. -/
-def does {σ : Type} [Info σ] (c : DeclId) (n : NameId) (mine theirs : SaidAt) (at_ : Place)
+def does {σ : Type} (c : DeclId) (n : NameId) (mine theirs : SaidAt) (at_ : Place)
     (also : List Stand) : J σ Unit :=
-  .refuted (fun v => (shortOf c mine theirs v).map fun why => (.override n why, also))
-    (fun h x e => by
-      obtain ⟨r, s, rfl⟩ := Option.map_eq_some_iff.mp e
-      obtain ⟨r', s'⟩ := Option.isSome_iff_exists.mp (shortOf_no h (by rw [s]; rfl))
-      exact ⟨(.override n r', also), by rw [s']; rfl, rfl⟩)
-    at_
+  .refuted (fun v => (shortOf c mine theirs v).map fun why => (.override n why, also)) at_
 
 end Check

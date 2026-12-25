@@ -1,5 +1,4 @@
 import Front.Check.Names
-import Front.Proof.Meet
 
 /-
 The names that declarations take (§2.1, §2.2, §2.3): once in a scope, against the names of
@@ -11,7 +10,7 @@ open Out Types
 open Front (DeclView Decl DeclKind Head)
 
 section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
 /-! ## Places -/
 
@@ -29,10 +28,6 @@ def sigOf (d : DeclId) : J σ Front.SigView :=
     | none =>
       let parts := (v.decl? d).elim [] Decl.parts
       .error (((parts.map (Front.Item.type d)).find? fun i => i.failed (v.item i)).getD (.type d .result)))
-    fun m h => by
-      split at h
-      · rename_i s e; rw [Front.sigView_same m e]; exact h
-      · cases h
 
 def text (n : NameId) : J σ String := .fact (.text n)
 

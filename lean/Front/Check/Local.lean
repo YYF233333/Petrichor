@@ -10,13 +10,6 @@ namespace Check
 open Types CoreK Out
 open Front (DeclView)
 
-/-- What one of two says, whoever knows more of both knows too. -/
-theorem known_ite {α : Type} {c : Prop} [Decidable c] {a b x y : Known α} (h : ∀ i, a = .ok i → x = .ok i)
-    (k : ∀ i, b = .ok i → y = .ok i) (i : α) (e : (if c then a else b) = .ok i) : (if c then x else y) = .ok i := by
-  by_cases d : c
-  · simp only [d, ite_true] at e ⊢; exact h i e
-  · simp only [d, ite_false] at e ⊢; exact k i e
-
 /-! ## In the flow -/
 
 namespace Flow
@@ -33,14 +26,6 @@ theorem give_at (f : Flow) (x : LocalId) (now : Now) (k : FlowKey) :
   cases k with
   | empty y | held y => simp only [at_, local_, give, Array.getD_put]; split <;> rfl
   | _ => rfl
-
-theorem Le.give {f g : Flow} (h : Le f g) (x : LocalId) {a b : Now} (e : ∀ i, a.empty = .ok i → b.empty = .ok i)
-    (t : ∀ i, a.held = .ok i → b.held = .ok i) : Le (f.give x a) (g.give x b) := fun k i m => by
-  rw [give_at] at m ⊢
-  cases k with
-  | empty y => exact known_ite e (h (.empty y)) i m
-  | held y => exact known_ite t (h (.held y)) i m
-  | _ => exact h _ i m
 
 /-- Nothing is said any more of the paths that `gone` names. -/
 def forget (f : Flow) (gone : Path → Bool) : Flow := { f with shown := f.shown.filter fun s => !gone s.path }
@@ -63,12 +48,6 @@ theorem forget_at (f : Flow) (gone : Path → Bool) (k : FlowKey) :
     by_cases g : gone p <;> simp [g]
   | _ => rfl
 
-theorem Le.forget {f g : Flow} (h : Le f g) (gone : Path → Bool) : Le (f.forget gone) (g.forget gone) := fun k i m => by
-  rw [forget_at] at m ⊢
-  cases k with
-  | shown p => exact known_ite (h .rest) (h (.shown p)) i m
-  | _ => exact h _ i m
-
 /-- A test has shown `what` of the path `p`. -/
 def show_ (f : Flow) (p : Path) (what : Known (Option Shown)) : Flow :=
   let f := f.forget (· == p)
@@ -89,13 +68,6 @@ theorem show_at (f : Flow) (p : Path) (what : Known (Option Shown)) (k : FlowKey
       simpa [e] using r
   | _ => rfl
 
-theorem Le.show_ {f g : Flow} (h : Le f g) (p : Path) {a b : Known (Option Shown)} (e : ∀ i, a = .ok i → b = .ok i)
-    : Le (f.show_ p a) (g.show_ p b) := fun k i m => by
-  rw [show_at] at m ⊢
-  cases k with
-  | shown q => exact known_ite e (h (.shown q)) i m
-  | _ => exact h _ i m
-
 /-- A test has an error, and nobody knows what it shows, or of what. -/
 def doubt (f : Flow) (r : Reason) : Flow := { f with shown := [], rest := .error r }
 
@@ -108,29 +80,6 @@ theorem doubt_at (f : Flow) (r : Reason) (k : FlowKey) :
 /-- Nobody knows any more what is reached, assigned or shown. -/
 def lost (f : Flow) (r : Reason) : Flow :=
   { f with live := .error r, now := f.now.map fun _ => ⟨.error r, .error r⟩, shown := [], rest := .error r }
-
-theorem Le.lost (f g : Flow) (r : Reason) : Le (f.lost r) g := fun k x h => by
-  cases k with
-  | empty y | held y => cases e : f.now[y]? <;> simp [Flow.at_, Flow.lost, Flow.local_, unset, e] at h
-  | _ => simp [Flow.at_, Flow.lost, Flow.seen] at h
-
-/-- What a test with an error shows, is no more than what one without it does. -/
-theorem Le.doubt {f g h : Flow} (l : Le f g) (r : Reason) (e : ∀ k, (∀ p, k ≠ .shown p) → k ≠ .rest → h.at_ k = g.at_ k) :
-    Le (f.doubt r) h := fun k i m => by
-  rw [doubt_at] at m
-  cases k with
-  | shown _ | rest => cases m
-  | _ => rw [e _ (by simp) (by simp)]; exact l _ i m
-
-theorem Le.unsure {f g : Flow} (l : Le f g) (p : Path) (r : Reason) : Le (f.show_ p (.error r)) g := fun k i m => by
-  rw [show_at] at m
-  cases k with
-  | shown q =>
-    dsimp only at m
-    split at m
-    · cases m
-    · exact l _ i m
-  | _ => exact l _ i m
 
 end Flow
 
@@ -147,71 +96,17 @@ def St.declare (s : St) (l : Local) (now : Now) : St :=
 @[inline] def St.mapFlow (s : St) (f : Flow → Flow) : St :=
   s.withFlow (f s.flow)
 
-theorem St.Le.mapFlow {s t : St} (l : St.Le s t) {f g : Flow → Flow} (h : ∀ {x y}, Flow.Le x y → Flow.Le (f x) (g y)) :
-    St.Le (s.mapFlow f) (t.mapFlow g) := l.onFlow (h l.now)
-
-theorem St.Le.count {s t : St} (l : St.Le s t) : s.locals.size = t.locals.size := by
-  have := congrArg Array.size (Except.ok.inj (l.at_ .locals _ rfl))
-  simpa using this.symm
-
-/-- As much is known of the one declaration as of the other. -/
-structure Local.Le (a b : Local) : Prop where
-  decl     : a.decl = b.decl
-  type     : ∀ i, a.type = .ok i → b.type = .ok i
-  constant : ∀ i, a.constant = .ok i → b.constant = .ok i
-  alias    : ∀ i, a.alias = .ok i → b.alias = .ok i
-
 theorem St.declare_local (s : St) (l : Local) (now : Now) (y : LocalId) :
     (s.declare l now).local y = if y = s.locals.size then l else s.local y := by
   unfold St.local St.declare
   simp only [Array.getD_eq_getD_getElem?, Array.getElem?_push]
   split <;> rfl
 
-theorem St.Le.declare {s t : St} (l : St.Le s t) {a b : Local} (h : Local.Le a b) {m n : Now}
-    (e : ∀ i, m.empty = .ok i → n.empty = .ok i) (k : ∀ i, m.held = .ok i → n.held = .ok i) :
-    St.Le (s.declare a m) (t.declare b n) where
-  at_ key i x := by
-    have c := l.count
-    cases key with
-    | declared y =>
-      simp only [St.at_, St.declare_local, apply_ite Local.type] at x ⊢
-      rw [← c]
-      exact known_ite h.type (l.at_ (.declared y)) i x
-    | constant y =>
-      simp only [St.at_, St.declare_local, apply_ite Local.constant] at x ⊢
-      rw [← c]
-      exact known_ite h.constant (l.at_ (.constant y)) i x
-    | alias y =>
-      simp only [St.at_, St.declare_local, apply_ite Local.alias] at x ⊢
-      rw [← c]
-      exact known_ite h.alias (l.at_ (.alias y)) i x
-    | now key =>
-      have : Flow.Le (s.flow.give s.locals.size m) (t.flow.give t.locals.size n) := c ▸ l.now.give _ e k
-      exact this key i x
-    | locals =>
-      have old := Except.ok.inj (l.at_ .locals _ rfl)
-      simp only [St.at_, St.declare, Array.map_push, Except.ok.injEq] at x ⊢
-      rw [old, ← h.decl]; exact x
-    | named z =>
-      have old := Except.ok.inj (l.at_ (.named z) _ rfl)
-      simp only [St.at_, St.declare, Except.ok.injEq, Std.HashMap.getD_insert, ← h.decl, ← c] at x ⊢
-      split at x <;> rename_i d <;> simp only [d, ite_true]
-      · rw [← x, Except.ok.inj (l.at_ (.named a.decl.name) _ rfl)]
-      · rw [← x]; exact old
-    | _ => exact l.at_ _ i x
-  reports := l.reports
-
 namespace Step
 
 /-- `m` where the names of now mean what they do, and again behind it: a block. -/
 def scope (m : Step) : Step where
   run v s := let names := s.names; { m.run v s with names }
-  keeps h l := by
-    have k := m.keeps h l
-    refine ⟨fun q x e => ?_, k.reports⟩
-    cases q with
-    | named n => exact l.at_ (.named n) x e
-    | _ => exact k.at_ _ x e
 
 /-- What a value is known to be when a local has it. That it is part of a constant, says nothing of the
 local (§3.5.5 point 1), and of a value that has an error nothing is known. -/
@@ -220,25 +115,9 @@ def heldOf (s : St) (n : UInt32) : Known Trace :=
   | .no r => .error r
   | _ => (s.slot n).trace.map ({ · with const := false })
 
-theorem heldOf_mono {s t : St} (l : St.Le s t) (n : UInt32) (x : Trace) (h : heldOf s n = .ok x) : heldOf t n = .ok x := by
-  have lt := (l.slot n).got
-  have known (h : (s.slot n).trace.map ({ · with const := false }) = .ok x) : (t.slot n).trace.map ({ · with const := false }) = .ok x := by
-    cases e : (s.slot n).trace with
-    | error r => simp [e, Except.map] at h
-    | ok y => rw [(l.slot n).trace y e]; rw [e] at h; exact h
-  unfold heldOf at h ⊢
-  cases e : (s.slot n).got with
-  | no r => simp [e] at h
-  | val a => rw [e] at lt h; cases f : (t.slot n).got <;> rw [f] at lt <;> first | exact known h | exact lt.elim
-  | waits a => rw [e] at lt h; cases f : (t.slot n).got <;> rw [f] at lt <;> first | exact known h | exact lt.elim
-
 /-- A local that gets its value from the node `n`. That of a constant can be known. -/
 def localOf (d : LocalDecl) (n : UInt32) (t : Known View) (alias : Known (Option Front.Named)) (s : St) : Local :=
   { decl := d, type := t, constant := if d.kind = .const then (s.slot n).worth else .error (.syntax d.node), alias }
-
-theorem localOf_le {s t : St} (l : St.Le s t) (d : LocalDecl) (n : UInt32) {a b : Known View} (h : ∀ i, a = .ok i → b = .ok i)
-    {x y : Known (Option Front.Named)} (k : ∀ i, x = .ok i → y = .ok i) : Local.Le (localOf d n a x s) (localOf d n b y t) :=
-  ⟨rfl, h, known_ite (l.slot n).worth fun _ e => e, k⟩
 
 /-- `var x = e`, where `m` works out `e` at the node `n`. `alias` is the type that `x` stands for from
 here on, if it is one (§2.3.7). -/
@@ -248,31 +127,14 @@ def declare (d : LocalDecl) (n : UInt32) (t : Judge St View) (m : Step)
     run := fun v s =>
       let (t, ds) := t.run v s
       let (a, es) := alias.run v s
-      (s.declare (localOf d n t a s) { empty := .ok false, held := heldOf s n }).say (ds ++ es)
-    keeps := fun {_ _ s u} h l =>
-      St.Le.say (St.Le.declare l (m := { empty := .ok false, held := heldOf s n }) (n := { empty := .ok false, held := heldOf u n })
-        (localOf_le l d n (fun _ e => t.known h l e) fun _ e => alias.known h l e) (fun _ e => e) (heldOf_mono l n))
-        ((t.quiet h l).append (alias.quiet h l)) }
+      (s.declare (localOf d n t a s) { empty := .ok false, held := heldOf s n }).say (ds ++ es) }
 
 /-- Whether the value of `n` is known now, and which it is. -/
 def truth (s : St) (n : UInt32) : Known (Option Bool) := (s.slot n).worth.map Worth.bool?
 
-theorem truth_mono {s t : St} (l : St.Le s t) (n : UInt32) (f : Option Bool → Bool) (x : Bool) (e : (truth s n).map f = .ok x) :
-    (truth t n).map f = .ok x := by
-  unfold truth at e ⊢
-  cases h : (s.slot n).worth with
-  | error r => simp [h, Except.map] at e
-  | ok y => rw [(l.slot n).worth y h]; rw [h] at e; exact e
-
 /-- The two paths of a condition and what each adds to the flow. -/
 @[inline] def _root_.Check.St.forks (s : St) (yes no : Way) (a b : Known Bool) (f g : Flow → Flow) : St :=
   ((s.way yes a f).way no b g).mapFlow (·.only (.ok false))
-
-theorem _root_.Check.St.Le.forks {s t : St} (l : St.Le s t) (yes no : Way) {a b a' b' : Known Bool}
-    (h : ∀ x, a = .ok x → a' = .ok x) (k : ∀ x, b = .ok x → b' = .ok x) {f g f' g' : Flow → Flow}
-    (m : ∀ {x y}, Flow.Le x y → Flow.Le (f x) (f' y)) (n : ∀ {x y}, Flow.Le x y → Flow.Le (g x) (g' y))
-    : St.Le (s.forks yes no a b f g) (t.forks yes no a' b' f' g') :=
-  ((l.way yes h m).way no k n).mapFlow (·.only fun _ h => h)
 
 /-- The flow parts by the value of `n`, a `bool`. One that is known now leaves only one way
 (§3.7.1 point 5). -/
@@ -280,7 +142,6 @@ def split (n : UInt32) (yes no : Way) : Step where
   run _ s :=
     let k := truth s n
     s.forks yes no (k.map (· != some false)) (k.map (· != some true)) id id
-  keeps _ l := l.forks yes no (truth_mono l n _) (truth_mono l n _) id id
 
 end Step
 

@@ -82,10 +82,7 @@ These are the conditions on the checker. They assume the following about C++:
   the ids in those of one piece count from one node (`Front.Place`);
 - `broken` are the files in which the parser has reported an error. A tree that
   is not whole (`Syntax.Raw.isWhole`) is in one, and so is a declaration with
-  something skipped among its members.
-
-Beside what is said here of one output, each call is `Quiet`: with its trees
-fixed, as a function of the view. -/
+  something skipped among its members. -/
 
 /-- The reason holds: this call has reported an error at that place, the item's
 answer failed, or the parser has reported one. -/

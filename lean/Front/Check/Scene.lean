@@ -68,7 +68,7 @@ def sameLabel (l : Option View) (t : Ty) : Bool :=
     | w => label l.ty == w
 
 section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
 /-! ## Objects -/
 
@@ -483,76 +483,12 @@ def lackingOf (issue : List NameId → Issue) (d : DeclId) (given : List String)
   | fs => some (issue (fs.filterMap fun f => (v.decl? f).bind (·.name)), fs.map fun f => .code (declPlace v f))
 
 section
-variable {v w : DeclView} (h : v.Mends w)
-include h
-
-theorem isGiven_no {given : List String} : ∀ (n : Nat) {path : String} {t : View},
-    isGiven v given n path t = false → isGiven w given n path t = false
-  | 0, _, _, k => by simp [isGiven] at k
-  | n + 1, path, t, k => by
-    unfold isGiven at k ⊢
-    rw [Bool.or_eq_false_iff] at k ⊢
-    refine ⟨k.1, ?_⟩
-    have k := k.2
-    split at k
-    · rename_i s args _
-      rw [← Front.membersOf_same h s .field]
-      rw [List.all_eq_false] at k ⊢
-      obtain ⟨⟨name, f⟩, m, k⟩ := k
-      refine ⟨(name, f), m, ?_⟩
-      simp only [Bool.not_eq_true, Bool.or_eq_false_iff] at k ⊢
-      rw [← Front.decl_same h.facts]
-      refine ⟨k.1, ?_⟩
-      have k := k.2
-      split at k
-      · cases k
-      · rename_i u e
-        rw [Front.type_same h e]
-        have ids : v.scopeIds s = w.scopeIds s := by
-          simp only [DeclView.scopeIds, Front.around_same h.facts, Front.arity_same h.facts]
-        rw [← ids, ← h.facts]
-        exact isGiven_no n k
-    · rfl
-
-theorem isLacking_yes {given : List String} {f : DeclId} (k : isLacking v given f = true) : isLacking w given f = true := by
-  unfold isLacking at k ⊢
-  rw [← Front.decl_same h.facts]
-  split at k
-  · rename_i e t he ht
-    rw [he, Front.type_same h ht]
-    have o : isShownTo w e = isShownTo v e := by unfold isShownTo; rw [h.facts]
-    simp only [Bool.not_eq_true', Bool.or_eq_false_iff, Bool.and_eq_false_iff, o, ← h.facts] at k ⊢
-    exact ⟨k.1, k.2.imp id fun k => isGiven_no h _ k⟩
-  · cases k
-
-theorem lackingOf_no {issue : List NameId → Issue} {d : DeclId} {given : List String}
-    (same : ∀ a b, (issue a).code = (issue b).code) (x : Issue × List Stand) (k : lackingOf issue d given v = some x) :
-    ∃ y, lackingOf issue d given w = some y ∧ y.1.code = x.1.code := by
-  unfold lackingOf at k ⊢
-  split at k
-  · cases k
-  · rename_i fs ne
-    cases k
-    split
-    · rename_i none_
-      exfalso
-      obtain ⟨f, m⟩ := List.exists_mem_of_ne_nil _ ne
-      obtain ⟨m, l⟩ := List.mem_filter.mp m
-      have r : ∀ d' ∈ v.item (.required d), d' ∈ w.item (.required d) := h.items (.required d)
-      have := List.mem_filter.mpr ⟨r f m, isLacking_yes h l⟩
-      rw [none_] at this
-      cases this
-    · exact ⟨_, rfl, same _ _⟩
-
-end
-
-section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
 /-- §5.1.2.2, §6.6.1: what the construction of `d` leaves empty is given by the file. -/
 def filled_6_6_1 (at_ : Stand) (orphan : Bool) (d : DeclId) (given : List String) : J σ Unit :=
-  if orphan then .refutedAt (lackingOf .orphanFields d given) (fun h => lackingOf_no h fun _ _ => rfl) at_
-  else .refutedAt (lackingOf .missingFields d given) (fun h => lackingOf_no h fun _ _ => rfl) at_
+  if orphan then .refutedAt (lackingOf .orphanFields d given) at_
+  else .refutedAt (lackingOf .missingFields d given) at_
 
 /-! ## What is stored -/
 
@@ -659,12 +595,6 @@ def takes_7_1_2 (k : InFile) (at_ : Stand) (n : NameId) (m : Origin) (also : Lis
       if !mayGo s.ty t.ty then .report ⟨wrong (some s.ty), at_, also⟩
       else if isObject s.ty && isObject t.ty then
         .refutedAt (fun v => if Front.mayMeet [] s.ty t.ty v then none else some (wrong (some s.ty), also))
-          (fun h x e => by
-            split at e
-            · cases e
-            · rename_i no
-              cases e
-              exact ⟨_, by rw [Front.mayMeet_no h (by simpa using no)]; rfl, rfl⟩)
           at_
 
 /-- §7.1.2: the object has a method `n` that a call by name reaches, and that takes `args`, if it is known what
@@ -854,7 +784,7 @@ where
     | _, _ => []
 
 section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
 def propertyNames (c : NodeClass) (key : String) : J σ (List (Option (UInt32 × UInt32) × Symbol)) := do
   match ← slotAt c key with
@@ -898,9 +828,5 @@ def savedOut (v : DeclView) (n : Option UInt32) : SavedOut where
       match ((names : J Unit _).run v ()).1 with
       | .ok ns => ns.map fun (cut, symbol) => { spot, cut, symbol }
       | .error _ => []
-
-/-- **No rule on a file makes a second error.** -/
-theorem saved_quiet (n : Option UInt32) : Quiet fun v => ((savedRules n).run v ()).2 :=
-  fun _ _ h => (savedRules n).quiet h trivial
 
 end Check

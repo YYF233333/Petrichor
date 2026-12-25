@@ -16,26 +16,20 @@ open Out Types
 open Front (DeclView Decl Head Item Written Named)
 
 section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
 /-! ## Types that are written -/
 
 /-- The answer of a lookup of types. `why` is where an error in it was reported, if it is not
 the lookup that says so. -/
-def looked {α : Type} (why : Reason) (f : DeclView → DeclView.Res α)
-    (stays : ∀ {v w}, v.Mends w → Front.Stays (f v) (f w)) : J σ α where
+def looked {α : Type} (why : Reason) (f : DeclView → DeclView.Res α) : J σ α where
   run v _ := (match f v with | .ok x => .ok x | .error (.quiet r) => .error r | .error _ => .error why, [])
-  known {v w s t a} m _ h := by
-    rcases stays m with ⟨r, e⟩ | e
-    · simp [e] at h
-    · rw [← e]; exact h
-  quiet _ _ := .refl _
 
 def namedBy (why : Reason) (sc : Front.Scope) (find : Front.Find) (w : Written) : J σ Named :=
-  looked why (·.resolve sc find w) fun m => Front.resolve_stays m sc find w
+  looked why (·.resolve sc find w)
 
 def typeBy (why : Reason) (sc : Front.Scope) (void : Bool) (w : Written) : J σ Ty :=
-  looked why (·.typeAt sc void w) fun m => Front.typeAt_stays m sc void w
+  looked why (·.typeAt sc void w)
 
 mutual
 
@@ -92,8 +86,8 @@ def upper_2_7_2_1 (Δ : Env) (at_ : Place) (t u : Ty) : J σ Unit := do
 /-- Against a capability. A generic body can make the default value of an `X: Default`, so there
 a value has to be one that can be built (§3.6.2). -/
 def cap_2_7_2_1 (Δ : Env) (at_ : Place) (t : Ty) (c : Cap) : J σ Unit := do
-  .demand (Front.mayHave Δ c.facet t) Front.mayHave_no (.lacks t c.ability) at_
-  if c == .default then .demand (Front.mayBuild Δ (builds Δ) t) Front.mayBuild_no (.lacks t .finite) at_
+  .demand (Front.mayHave Δ c.facet t) (.lacks t c.ability) at_
+  if c == .default then .demand (Front.mayBuild Δ (builds Δ) t) (.lacks t .finite) at_
 
 /-- Where a type is written: in which tree, and how its names are looked up. `why` is as for
 `looked`. -/
@@ -156,7 +150,7 @@ def pathsAt : Option Written → List (List PathStep)
 end
 
 def symbolOf (at_ : Spelt) (s : PathStep) : J σ (Option Symbol) :=
-  looked at_.why (·.symbol at_.scope s.find s.upTo) fun m => Front.symbol_stays m at_.scope s.find s.upTo
+  looked at_.why (·.symbol at_.scope s.find s.upTo)
 
 /-- What each name in a written type stands for, by its node. -/
 def symbolsOf (at_ : Spelt) (w : Written) : J σ (List (UInt32 × Symbol)) := do
@@ -186,20 +180,6 @@ def apart (Δ : Env) (s t : Ty) (v : DeclView) : Bool :=
   Front.cleanEnv Δ v && Front.openUp Δ (Front.steps v.hier Δ s) s v && Front.openUp Δ (Front.steps v.hier Δ t) t v &&
     (!Front.basesMeet v.hier Δ s t || Front.scopeMeets Δ v && !canMeet v.hier Δ s t)
 
-theorem apart_no {Δ : Env} {s t : Ty} {v w : DeclView} (h : v.Mends w) (n : apart Δ s t v = true) :
-    apart Δ s t w = true := by
-  simp only [apart, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at n ⊢
-  obtain ⟨⟨⟨e, a⟩, b⟩, n⟩ := n
-  have oa := Front.openUp_sound h _ _ a
-  have ob := Front.openUp_sound h _ _ b
-  refine ⟨⟨⟨Front.cleanEnv_same h e, ?_⟩, ?_⟩, n.imp (fun n => ?_) fun ⟨m, n⟩ => ⟨Front.scopeMeets_same h e m, ?_⟩⟩
-  · rw [← Front.steps_same h (Front.clean_low oa.1)]; exact Front.openUp_same h _ _ a
-  · rw [← Front.steps_same h (Front.clean_low ob.1)]; exact Front.openUp_same h _ _ b
-  · rw [← Front.basesMeet_same h oa.1.1 ob.1.1]; exact n
-  · refine Bool.eq_false_iff.mpr fun c => Bool.eq_false_iff.mp n ?_
-    exact (canMeet_iff h.shaped.1 _ _ _).mpr
-      (Front.canMeet_back h (Front.cleanEnv_sound e) oa ob ((canMeet_iff h.shaped.2 _ _ _).mp c))
-
 /-- §2.7.3.1: no two constraints of a type parameter exclude each other. The error stands at the
 later one. -/
 def constraints_2_7_3_1 (d : DeclId) (Δ : Env) (h : Head) : J σ Unit :=
@@ -213,12 +193,6 @@ def constraints_2_7_3_1 (d : DeclId) (Δ : Env) (h : Head) : J σ Unit :=
         let at_ : Place := ⟨.decl d, .node n⟩
         found := found ++ before.map fun (m, s) =>
           .refuted (fun v => if apart Δ s t v then some (.boundsExclude s t, [.code ⟨.decl d, .node m⟩]) else none)
-            (fun h x k => by
-              split at k
-              · rename_i a
-                cases k
-                exact ⟨_, by rw [ite_eq_left (apart_no h a)], rfl⟩
-              · cases k)
             at_
         before := before ++ [(n, t)]
     .each found

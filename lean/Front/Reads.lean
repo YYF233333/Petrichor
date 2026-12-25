@@ -18,7 +18,7 @@ Behind the parameters of a function the two sides change places.
 not know where that stops. Two things follow:
 
 - **No circle comes of it.** Such a header is of stratum 2 and waits only for
-  others of that kind (`lows_stratum`), while who uses a relation works for an
+  others of that kind (`orderReads_stratum`), while who uses a relation works for an
   item above that. It cannot be otherwise: the header calls are in
   `Front.Resolve`, which this module imports.
 - **An error can be held back.** Where a `Result[int, Broken]` is given for a
@@ -30,6 +30,8 @@ not know where that stops. Two things follow:
 
 namespace Front
 open Types
+
+abbrev DeclView.own (v : DeclView) (d : DeclId) : Bool := (v.decl? d).isSome
 
 /-- What `s ≤ t`, `s ⊑ t` and `s ⇒ t` rest on, in the scope `Δ`. `==` rests on
 nothing (`Front/Proof/Relations.lean`). -/
@@ -126,8 +128,7 @@ excludes it, which goes away with the first.
 
 Two interfaces there can exclude each other by their members, and `x is C` still
 gets that second error. A member with an error can hide that they do. The answer
-could then change with its repair, which `Judge.demand` does not allow. To be
-taken up again if a test case or a project shows such an error. -/
+can then change with its repair. -/
 def scopeMeets (Δ : Env) (v : DeclView) : Bool :=
   Δ.all fun p => p.bound.uppers.all fun u => p.bound.uppers.all fun u' => basesMeet v.hier Δ u.ty u'.ty
 

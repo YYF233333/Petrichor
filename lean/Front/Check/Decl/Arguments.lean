@@ -12,7 +12,7 @@ open Front (DeclView Decl ConstVal Item Part Written)
 open Syntax (Expr)
 
 section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
 /-! ## What each takes -/
 
@@ -141,7 +141,7 @@ def nodeOf_2_5 (d : DeclId) (i : Nat) (p : Part) (s : String) (arg : Expr) : J �
     let t := t.ty
     match t with
     | .cls .. => if !(← below Δ t node) then .refuse (.notTestable node t) at_
-    | .iface .. => .demand (Front.mayMeet Δ node t) (fun h => Front.mayMeet_no h) (.notTestable node t) at_
+    | .iface .. => .demand (Front.mayMeet Δ node t) (.notTestable node t) at_
     | _ => .refuse (.notTestable node t) at_
     match ← above with
     | some (u, there) => if !(← below Δ t u) then .refuse (.notBelow t u) at_ [.code there]

@@ -14,14 +14,10 @@ namespace Check
 /-- What `j` finds, where somebody else reports why it finds nothing. -/
 def _root_.Out.Judge.silent {α : Type} (j : Out.Judge St α) : Out.Judge St α where
   run v s := ((j.run v s).1, [])
-  known h l e := j.known h l e
-  quiet _ _ := .refl _
 
 /-- What `j` finds behind `m`, of which nothing stays, no error either. -/
 def _root_.Out.Judge.after {α : Type} (m : Step) (j : Out.Judge St α) : Out.Judge St α where
   run v s := ((j.run v (m.run v s)).1, [])
-  known h l e := j.known h (m.keeps h l) e
-  quiet _ _ := .refl _
 
 /-! ## Errors at another place -/
 
@@ -36,24 +32,9 @@ def placedWhy : Out.Reason → Out.Reason
 
 def placedDiag (d : Out.Diag) : Out.Diag := { d with at_ := match d.at_ with | .code x => .code (placed p q x) | x => x }
 
-theorem placedDiag_key {d e : Out.Diag} (h : d.key = e.key) : (placedDiag p q d).key = (placedDiag p q e).key := by
-  simp only [Out.Diag.key, Prod.mk.injEq] at h
-  simp only [Out.Diag.key, placedDiag, h.1, h.2]
-
 /-- `j`, whose errors at the place `p` stand at `q`. -/
 def _root_.Out.Judge.moved {α : Type} (j : Out.Judge St α) : Out.Judge St α where
   run v s := let r := j.run v s; (r.1.mapError (placedWhy p q), r.2.map (placedDiag p q))
-  known {v w s t a} h l e := by
-    dsimp only at e ⊢
-    cases k : (j.run v s).1 with
-    | error r => simp [k, Except.mapError] at e
-    | ok b => rw [k] at e; rw [j.known h l k]; exact e
-  quiet {v w s t} h l := by
-    show Out.fewer (List.map _ _) (List.map _ _)
-    intro d m
-    obtain ⟨e, i, rfl⟩ := List.mem_map.mp m
-    obtain ⟨f, n, k⟩ := j.quiet h l e i
-    exact ⟨_, List.mem_map.mpr ⟨f, n, rfl⟩, placedDiag_key p q k⟩
 
 end
 
@@ -242,15 +223,6 @@ def store (c : Cx) (n value : UInt32) (gs : List Seg) (root : Option Path) : Ste
   run v s :=
     let ds := ((chain c n gs.reverse).run v s).2
     (s.mapFlow (behind root (Step.heldOf s value))).say ds
-  keeps {_ _ s t} h l := by
-    refine St.Le.say (l.mapFlow fun k => ?_) ((chain c n gs.reverse).quiet h l)
-    unfold behind
-    split
-    · exact k
-    · split
-      · exact (k.forget _).give _ (a := { empty := .ok false, held := Step.heldOf s value }) (b := { empty := .ok false, held := Step.heldOf t value })
-          (fun _ e => e) (Step.heldOf_mono l value)
-      · exact k.forget _
 
 end Place
 

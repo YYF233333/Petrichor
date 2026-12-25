@@ -56,11 +56,11 @@ theorem accessorPass_fits {v : DeclView} {Δ : Env} {set : Bool} {t : Ty} {s : F
     simp [accessorPass, setterFits, getterFits, someOf_fits _ e wt, someOf_fits _ e wr]
 
 section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
 /-- Whether an `s` becomes a `t` in an assignment. -/
 def becomes (Δ : Env) (s t : Ty) : J σ Bool :=
-  .rests (Choice.fitsReads Δ (someOf s) t) (Choice.fitsIn Δ (someOf s) t) (Choice.fits_reads Δ (someOf s) t)
+  .rests (Choice.fitsReads Δ (someOf s) t) (Choice.fitsIn Δ (someOf s) t)
 
 /-! ## The rule -/
 

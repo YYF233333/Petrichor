@@ -25,46 +25,11 @@ def fitsReads (Δ : Env) (s : Shape) (t : Ty) (v : DeclView) : List Front.Item :
   let own d := (v.decl? d).isSome
   Front.srcsReads own Δ s.srcs ++ Front.fitReads own Δ t
 
-theorem free_src {v : DeclView} {own : DeclId → Bool} {Δ : Env} : ∀ {gs : List Src}, Front.Free v (Front.srcsReads own Δ gs) →
-    ∀ g ∈ gs, Front.Free v (Front.srcReads own Δ g)
-  | [], _, _, m => nomatch m
-  | g :: gs, o, x, m => by
-    simp only [Front.srcsReads] at o
-    have o := Front.Free.append.mp o
-    cases m with
-    | head => exact o.1
-    | tail _ m => exact free_src o.2 x m
-
-theorem fits_reads (Δ : Env) (s : Shape) (t : Ty) : ReadsOnly (fitsReads Δ s t) (fitsIn Δ s t) where
-  firm v i m := by
-    rcases List.mem_append.mp m with m | m
-    · rcases srcsReads_header _ i m with ⟨d, rfl⟩ | ⟨d, rfl⟩ <;> rfl
-    · rcases fitReads_header _ i m with ⟨d, rfl⟩ | ⟨d, rfl⟩ <;> rfl
-  same {v w} h o := by
-    have own : (fun d => (v.decl? d).isSome) = fun d => (w.decl? d).isSome := funext fun d => by simp only [Front.decl_same h.facts]
-    refine ⟨by simp only [fitsReads, own], ?_⟩
-    have o := Front.Free.append.mp o
-    unfold fitsIn
-    rw [shapedEnv_same h.facts, show s.srcs.all (shapedSrc v.hier Δ) = s.srcs.all (shapedSrc w.hier Δ) from
-      congrArg s.srcs.all (funext (shapedSrc_same h.facts Δ))]
-    split
-    · rename_i c
-      simp only [Bool.and_eq_true, List.all_eq_true] at c
-      have we := (shapedEnv_iff ..).mp c.1
-      have ve := (shapedEnv_iff ..).mp ((shapedEnv_same h.facts Δ).trans c.1)
-      rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
-      refine forall_congr' fun g => forall_congr' fun m => ?_
-      have ws := shapedSrc_sound (c.2 g m)
-      have vs := shapedSrc_sound ((shapedSrc_same h.facts Δ g).trans (c.2 g m))
-      rw [fits_iff h.shaped.1 Δ g t ve vs, fits_iff h.shaped.2 Δ g t we ws]
-      exact Front.fits_same h (free_src o.1 g m) o.2
-    · rfl
-
 /-- Whether `s` becomes a `t`. -/
 def fits (Δ : Env) (s : Shape) (t : Ty) : Judge St Bool :=
   match s with
-  | .val _ u _ => if u.ty = t then pure true else .rests (fitsReads Δ s t) (fitsIn Δ s t) (fits_reads Δ s t)
-  | _ => .rests (fitsReads Δ s t) (fitsIn Δ s t) (fits_reads Δ s t)
+  | .val _ u _ => if u.ty = t then pure true else .rests (fitsReads Δ s t) (fitsIn Δ s t)
+  | _ => .rests (fitsReads Δ s t) (fitsIn Δ s t)
 
 /-! ## Which is better -/
 

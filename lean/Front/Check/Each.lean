@@ -19,7 +19,6 @@ local infixr:60 " ≫ " => Step.seq
 /-- Whether a loop can take an item or go past it. `count` reports separately. -/
 def Step.asked (yes no : Way) (a b : Judge St Bool) : Step where
   run v s := s.forks yes no (a.run v s).1 (b.run v s).1 id id
-  keeps h l := l.forks yes no (fun _ e => a.known h l e) (fun _ e => b.known h l e) id id
 
 namespace Each
 
@@ -63,31 +62,15 @@ def item (c : Cx) (e : UInt32) (t : View) : Judge St View := do
 def wrong (S T : Ty) (d : Diag) : Diag := if ["not_testable", "bad_target"].contains d.issue.code then { d with issue := .mismatch S T } else d
 
 /-- `j`, whose reports `f` tells in other words. -/
-def _root_.Out.Judge.told {α : Type} (f : Diag → Diag) (same : ∀ {d e : Diag}, d.key = e.key → (f d).key = (f e).key) (j : Judge St α) : Judge St α where
+def _root_.Out.Judge.told {α : Type} (f : Diag → Diag) (j : Judge St α) : Judge St α where
   run v s := let r := j.run v s; (r.1, r.2.map f)
-  known h l e := j.known h l e
-  quiet {v w s t} h l := by
-    show fewer (List.map _ _) (List.map _ _)
-    intro d m
-    obtain ⟨e, i, rfl⟩ := List.mem_map.mp m
-    obtain ⟨g, n, k⟩ := j.quiet h l e i
-    exact ⟨_, List.mem_map.mpr ⟨g, n, rfl⟩, same k⟩
-
-theorem wrong_key {S T : Ty} {d e : Diag} (h : d.key = e.key) : (wrong S T d).key = (wrong S T e).key := by
-  have k : d.issue.code = e.issue.code := congrArg Prod.fst h
-  unfold wrong
-  rw [k]
-  split
-  · exact congrArg (_, ·) (congrArg Prod.snd h)
-  · exact h
-
 /-- `at_` is the type that is written. -/
 def enter (c : Cx) (at_ : UInt32) (S T : View) : Judge St Unit := do
   if (← convert { at_ := c.at_ at_, Δ := c.Δ, is := S.ty, wants := T.ty } S.ty T.ty).isSome then return
   if S.ty = .variant && (T matches .builtin _ | .enum_ ..) then return
   if T matches .option _ then Check.unwritten "flow" (c.at_ at_)
   let (_, u) := S.under
-  let some _ ← ((do Test.target c at_ T.ty; Test.probe c at_ u.ty T.ty : Judge St (Option Test.Probe))).told (wrong S.ty T.ty) wrong_key
+  let some _ ← ((do Test.target c at_ T.ty; Test.probe c at_ u.ty T.ty : Judge St (Option Test.Probe))).told (wrong S.ty T.ty)
     | .stop (.here (c.at_ at_))
 
 /-- With an annotation each element of a literal is checked separately (§3.7.3).

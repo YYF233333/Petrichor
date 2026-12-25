@@ -1,9 +1,8 @@
-import Front.Solve
-import Front.Issue
+import Front.Judge
 
 /-
-What an error does to later judgements: it can only keep a report back, never
-bring one about.
+The non-cascading property for judgements over a fixed set of declarations.
+A missing input can withhold a report without creating a new one.
 
 A judgement asks for answers: of items, and of the parts of the code that it is
 about. Some of them are not there, because an error stands in their way.
@@ -22,11 +21,7 @@ Then whatever it reports, it reports too once the error is repaired, however tha
 is done (`given_mono`): it never read anything that the repair changes. And its
 reason is always that of an answer it asked for (`given_error`).
 
-Every call of the front end has to be `Out.Quiet` in what it reports. For one
-made of judgements that is `reports_quiet`. A checker that keeps a state, as that
-of a body does, is written in the form of `Front.Judge`, where the same follows
-from how it is put together (`Out.Move.is_quiet`), and the few places where a
-step has to be shown to keep it are arguments that are proofs.
+`reports_quiet` proves this for independent queries of firm items. Stateful body checks do not require this proof.
 
 What follows for the cases that are not a missing answer:
 
@@ -150,23 +145,26 @@ theorem DeclView.solveIface_upwards (v : DeclView) (i : Types.DeclId) (xs : List
   simp only [Bool.or_eq_false_iff, Bool.not_eq_false', List.isEmpty_iff] at f
   exact f.2
 
-/-- The items as a judgement asks for them. -/
-def DeclView.answers (v : DeclView) (i : Item) : Except Out.Reason i.Ans :=
-  if i.failed (v.item i) then .error (.item i) else .ok (v.item i)
-
 end Front
 
 namespace Out
 open Front (DeclView Item Run)
 
-/-- What a call must meet: a report that it makes with an error elsewhere it
-makes without it too, whatever repairs that. Types and names in the report may
+/-- The non-cascading property. A report made with an error elsewhere is also
+made without it, for repairs that satisfy `DeclView.Mends`. Types and names in the report may
 differ. -/
 def Quiet (call : DeclView → List Diag) : Prop :=
   ∀ v w, v.Mends w → ∀ d ∈ call v, ∃ e ∈ call w, e.key = d.key
 
-/-- The items whose answers can change without having failed. -/
+/-- The items whose successful answers a repair preserves. -/
 def firm (i : Item) : Bool := !(i matches .body _ | .required _ | .legal _)
+
+/-- What `f` gives rests on the items `reads` alone: if none of them has failed,
+no repair elsewhere changes it. They may follow from their own answers, as on the
+way through the fields of a struct. -/
+structure ReadsOnly {α : Type} (reads : DeclView → List Item) (f : DeclView → α) : Prop where
+  firm : ∀ v, ∀ i ∈ reads v, firm i = true
+  same : ∀ {v w}, v.Mends w → (∀ i ∈ reads v, i.failed (v.item i) = false) → reads v = reads w ∧ f v = f w
 
 /-- What a list of judgements reports. One without a result reports nothing. -/
 def reports (js : List (Run Item Item.Ans (List Diag))) (v : DeclView) : List Diag :=

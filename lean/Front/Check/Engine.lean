@@ -22,7 +22,7 @@ open Front (HostFunc HostMember Nodes NodeClass Resource Part)
 open Builtin (nodeTy resourceTy)
 
 section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
 /-- The class of a script that a receiver of the type `t` has. -/
 def scriptOf : View → Option (DeclId × List View)
@@ -77,7 +77,7 @@ def nearest (Δ : Env) (cs : List NodeClass) : J σ Ty := do
   | t :: rest =>
     if rest.all (· == t) then return t
     let gs := ts.map fun t => .val {} t
-    return (← .rests (Front.commonReads Δ gs) (commonIn Δ gs) (common_reads Δ gs)).getD nodeTy
+    return (← .rests (Front.commonReads Δ gs) (commonIn Δ gs)).getD nodeTy
 
 /-- What an autoload is. -/
 def classOfFile : Resource → Ty

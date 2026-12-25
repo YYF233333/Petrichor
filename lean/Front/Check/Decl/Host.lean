@@ -7,7 +7,7 @@ that cross to it, methods that end at once, and variables that a scene can store
 
 namespace Check
 open Out Types
-open Front (DeclView Decl Head Part Doubt)
+open Front (DeclView Decl Head Part)
 
 /-! ## What a scene can store -/
 
@@ -43,71 +43,10 @@ def canExport (v : DeclView) (Δ : Env) (node : Bool) : Nat → Ty → Bool
     | .dict k t => Front.mayHave Δ .native (.dict k t) v && canExport v Δ node n k && canExport v Δ node n t
     | _ => false
 
-section
-variable {v w : DeclView} (h : v.Mends w)
-include h
-
-theorem mayBeA_back {Δ : Env} {n : NameId} {t : Ty} (k : mayBeA w Δ n t = true) : mayBeA v Δ n t = true := by
-  unfold mayBeA at k ⊢
-  by_cases c : (Front.lows v.own Δ true t).all (fun i => !i.failed (v.item i)) = true
-  · have f : Front.Free v (Front.lows v.own Δ true t) := fun i m => by simpa using List.all_eq_true.mp c i m
-    have own : w.own = v.own := funext fun d => by simp only [DeclView.own, Front.decl_same h.facts]
-    have c' : (Front.lows w.own Δ true t).all (fun i => !i.failed (w.item i)) = true := by
-      rw [own]
-      refine List.all_eq_true.mpr fun i m => ?_
-      have firm : Out.firm i = true := by rcases Front.lows_header _ _ _ _ i m with ⟨d, rfl⟩ | ⟨d, rfl⟩ <;> rfl
-      rw [← Front.item_same h (f i m) firm, f i m]; rfl
-    simp only [c', Bool.not_true, Bool.false_or, sub_iff h.shaped.2] at k
-    simp only [c, Bool.not_true, Bool.false_or, sub_iff h.shaped.1]
-    exact (Front.sub_rel h _ f).mpr k
-  · simp only [c]; rfl
-
-theorem canExport_back {Δ : Env} {node : Bool} : ∀ (n : Nat) {s t : Ty}, Doubt s t → canExport w Δ node n t = true →
-    canExport v Δ node n s = true
-  | 0, _, _, _, k => by simp [canExport] at k
-  | n + 1, s, t, d, k => by
-    rcases d with rfl | rfl
-    case inr => simp [canExport, isStored]
-    have native {t : Ty} (k : Front.mayHave Δ .native t w = true) : Front.mayHave Δ .native t v = true := by
-      by_cases c : Front.mayHave Δ .native t v = true
-      · exact c
-      · rw [Front.mayHave_no h (by simpa using c)] at k; cases k
-    unfold canExport at k ⊢
-    split at k
-    · rfl
-    · rfl
-    · rfl
-    · exact k
-    · simp only [Bool.or_eq_true, Bool.and_eq_true] at k ⊢
-      exact k.imp (mayBeA_back h) fun ⟨a, b⟩ => ⟨a, mayBeA_back h b⟩
-    · simp only [Bool.or_eq_true, Bool.and_eq_true] at k ⊢
-      exact k.imp (mayBeA_back h) fun ⟨a, b⟩ => ⟨a, mayBeA_back h b⟩
-    · rw [Front.decl_same h.facts]; exact k
-    · rename_i d args
-      rw [List.all_eq_true] at k ⊢
-      intro f m
-      have m' : f ∈ w.membersOf d .field := Front.membersOf_same h d .field ▸ m
-      have ids : v.scopeIds d = w.scopeIds d := by simp only [DeclView.scopeIds, Front.around_same h.facts, Front.arity_same h.facts]
-      rw [ids]
-      exact canExport_back n ((Front.partTy_doubt h f.2 .value).subst _) (k f m')
-    · simp only [Bool.and_eq_true] at k ⊢
-      exact ⟨k.1, canExport_back n (.inl rfl) k.2⟩
-    · simp only [Bool.and_eq_true] at k ⊢
-      exact ⟨native k.1, canExport_back n (.inl rfl) k.2⟩
-    · simp only [Bool.and_eq_true] at k ⊢
-      exact ⟨⟨native k.1.1, canExport_back n (.inl rfl) k.1.2⟩, canExport_back n (.inl rfl) k.2⟩
-    · cases k
-
-theorem canExport_no {Δ : Env} {node : Bool} {n : Nat} {t : Ty} (k : canExport v Δ node n t = false) :
-    canExport w Δ node n t = false :=
-  Bool.eq_false_iff.mpr fun c => Bool.eq_false_iff.mp k (canExport_back h n (.inl rfl) c)
-
-end
-
 /-! ## Rules -/
 
 section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
 /-- Where the type of the part stands, or the name that has it. -/
 def partAt (d : DeclId) (s : Head) (p : Part) : J σ Place := do
@@ -135,7 +74,7 @@ def native_6_3_1 (d : DeclId) (e : Decl) (s : Head) : J σ Unit := do
     | none => .stop (.item (.type d p))
     | some t =>
       if t.ty != .void && t.ty.subst own == t.ty then
-        .demand (Front.mayHave Δ .native t.ty) Front.mayHave_no (.lacks t.ty .native) (← partAt d s p)
+        .demand (Front.mayHave Δ .native t.ty) (.lacks t.ty .native) (← partAt d s p)
 
 /-- §6.2.1, §6.3.1.1: a method that the host finds by its name ends at once, and has no type
 parameters: the values that arrive do not tell what they stand for. -/
@@ -155,7 +94,7 @@ def stored_6_5_1 (d : DeclId) (e : Decl) (s : Head) : J σ Unit := do
   | none => .stop (.item (.type d .value))
   | some t =>
     let fuel := (← .fact .counts).datas + 2
-    .demand (fun v => canExport v Δ node fuel t.ty) (fun h => canExport_no h) (.lacks t.ty .exported) (← partAt d s .value)
+    .demand (fun v => canExport v Δ node fuel t.ty) (.lacks t.ty .exported) (← partAt d s .value)
 
 def fieldsOf (d : DeclId) : J σ (List (NameId × DeclId)) :=
   ofFacts (·.membersOf d .field) fun _ _ f => by simp only [DeclView.membersOf, Front.decl_same f, f]

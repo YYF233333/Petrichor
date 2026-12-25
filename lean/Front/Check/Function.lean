@@ -43,32 +43,11 @@ def Step.inputs (xs : List Input) : Step where
     | none => s.say ds
     | some n => (s.declare (inputLocal n x.node t)
         { empty := .ok false, held := .ok {} }).say ds
-  keeps {v w s t} h l := by
-    induction xs generalizing s t with
-    | nil => exact l
-    | cons x xs ih =>
-      simp only [List.foldl_cons]
-      refine ih ?_
-      cases x.name with
-      | none => exact l.say (x.type.quiet h l)
-      | some n =>
-        have k : Local.Le (inputLocal n x.node (x.type.run v s).1) (inputLocal n x.node (x.type.run w t).1) :=
-          ⟨rfl, fun _ e => x.type.known h l e, fun _ e => e, fun _ e => e⟩
-        exact St.Le.say (St.Le.declare l k (fun _ e => e) (fun _ e => e)) (x.type.quiet h l)
 
 /-! ## The state inside -/
 
 /-- What tests have shown of a whole local, is its type inside. -/
 def Flow.inside (f : Flow) : Flow := { f.forget (·.fields.isEmpty) with live := .ok true }
-
-theorem Flow.Le.inside {f g : Flow} (h : Flow.Le f g) : Flow.Le f.inside g.inside := fun k i m => by
-  have h := h.forget (·.fields.isEmpty)
-  cases k with
-  | live => exact m
-  | empty x => exact h (.empty x) i m
-  | held x => exact h (.held x) i m
-  | shown p => exact h (.shown p) i m
-  | rest => exact h .rest i m
 
 /-- The local `x` as the lambda has it. -/
 def captured (f : Flow) (x : LocalId) (l : Local) : Local :=
@@ -78,19 +57,6 @@ def captured (f : Flow) (x : LocalId) (l : Local) : Local :=
       | .ok (some s) => .ok s.view
       | .ok none => l.type
       | .error r => .error r }
-
-theorem captured_le {f g : Flow} (h : Flow.Le f g) (x : LocalId) {a b : Local} (l : Local.Le a b) :
-    Local.Le (captured f x a) (captured g x b) where
-  decl := by simp only [captured, l.decl]
-  type i e := by
-    simp only [captured] at e ⊢
-    cases k : f.at_ (.shown ⟨x, []⟩) with
-    | error r => simp [k] at e
-    | ok s => rw [h _ _ k]; rw [k] at e; cases s with
-      | none => exact l.type i e
-      | some s => exact e
-  constant := l.constant
-  alias := l.alias
 
 /-- A lambda sees the captured locals as narrowed at its definition. -/
 def St.inside (s : St) : St :=
@@ -103,72 +69,10 @@ theorem St.inside_local (s : St) (y : LocalId) :
   · simp [Array.getD, h]
   · simp [Array.getD, h]
 
-theorem St.Le.local_ {s t : St} (l : St.Le s t) (y : LocalId) (h : y < s.locals.size) : Local.Le (s.local y) (t.local y) where
-  decl := by
-    have e := Except.ok.inj (l.at_ .locals _ rfl)
-    have k : y < t.locals.size := l.count ▸ h
-    have := congrArg (fun a : Array LocalDecl => a[y]?) e
-    simp only [Array.getElem?_map, Array.getElem?_eq_getElem h, Array.getElem?_eq_getElem k, Option.map_some, Option.some.injEq] at this
-    simpa [St.local, Array.getD, h, k] using this.symm
-  type := l.at_ (.declared y)
-  constant := l.at_ (.constant y)
-  alias := l.at_ (.alias y)
-
-theorem St.Le.inside {s t : St} (l : St.Le s t) : St.Le s.inside t.inside where
-  at_ q x e := by
-    have at_ (y : LocalId) : Local.Le (s.inside.local y) (t.inside.local y) := by
-      rw [St.inside_local, St.inside_local, ← l.count]
-      by_cases h : y < s.locals.size
-      · simp only [h, ite_true]; exact captured_le l.now y (l.local_ y h)
-      · have n : ∀ {u : St}, u.locals.size = s.locals.size → u.local y = ⟨default, unset, unset, unset⟩ := fun e => by
-          simp [St.local, Array.getD, e, h]
-        simp only [h, ite_false, n rfl, n l.count.symm]
-        exact ⟨rfl, fun _ e => e, fun _ e => e, fun _ e => e⟩
-    cases q with
-    | now k => exact l.now.inside k x e
-    | declared y => exact (at_ y).type x e
-    | constant y => exact (at_ y).constant x e
-    | alias y => exact (at_ y).alias x e
-    | locals =>
-      have old := Except.ok.inj (l.at_ .locals _ rfl)
-      have map (u : St) : u.inside.locals.map (·.decl) =
-          (u.locals.map (·.decl)).map fun d => { d with kind := if d.kind matches .const then .const else .captured } := by
-        simp only [St.inside, Array.map_map]
-        apply Array.ext <;> simp [captured]
-      simp only [St.at_, Except.ok.injEq] at e ⊢
-      rw [map] at e ⊢
-      rw [old]; exact e
-    | _ => exact l.at_ _ x e
-  reports := l.reports
-
 /-- Behind the lambda: what was checked in it stays, and the locals and all that is known of them are
 those of before. -/
 def St.back (s : St) (locals : Array Local) (names : Std.HashMap NameId (List LocalId)) (flow : Flow) : St :=
   { s with locals, names, flow }
-
-theorem St.Le.back {s t s' t' : St} (k : St.Le s' t') (l : St.Le s t) :
-    St.Le (s'.back s.locals s.names s.flow) (t'.back t.locals t.names t.flow) where
-  at_ q x e := by
-    cases q with
-    | declared y => exact l.at_ (.declared y) x e
-    | constant y => exact l.at_ (.constant y) x e
-    | alias y => exact l.at_ (.alias y) x e
-    | locals => exact l.at_ .locals x e
-    | named n => exact l.at_ (.named n) x e
-    | now key => exact l.now key x e
-    | type n => exact k.at_ (.type n) x e
-    | got n => exact k.at_ (.got n) x e
-    | worth n => exact k.at_ (.worth n) x e
-    | trace n => exact k.at_ (.trace n) x e
-    | path n => exact k.at_ (.path n) x e
-    | goal n => exact k.at_ (.goal n) x e
-    | thing n => exact k.at_ (.thing n) x e
-    | callee n => exact k.at_ (.callee n) x e
-    | read n => exact k.at_ (.read n) x e
-    | outcome n => exact k.at_ (.outcome n) x e
-    | way w i key => exact k.at_ (.way w i key) x e
-    | ways w => exact k.at_ (.ways w) x e
-  reports := k.reports
 
 /-- The first pass infers a lambda's result without reporting errors twice.
 Both passes keep the information on the inner nodes. -/
@@ -176,13 +80,6 @@ def Step.inLambda (fn : UInt32) (m : Step) (inferResult : Bool := false) : Step 
   run v s :=
     let t := ((m.run v s.inside).without ⟨fn, .out⟩).back s.locals s.names s.flow
     if inferResult then { t with reports := s.reports } else t
-  keeps h l := by
-    have k := ((m.keeps h l.inside).without ⟨fn, .out⟩).back l
-    by_cases e : inferResult
-    · simp only [e, ↓reduceIte]
-      exact ⟨fun q x g => k.at_ q x g, l.reports⟩
-    · simp only [e, Bool.false_eq_true, ↓reduceIte]
-      exact k
 
 /-! ## Its signature (§3.2.2) -/
 

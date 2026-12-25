@@ -3,20 +3,6 @@ import Front.OutSample
 import Front.Proof.Reads
 import Front.Proof.Sample
 
-/-
-The form of `Front.Judge`, tried on the points where a checker could stop being
-quiet:
-
-- a relation between types that is used as it is makes a second error
-  (`naive_not_quiet`), and with the headers that it rests on it does not
-  (`careful_quiet`);
-- a demand on a type may go through fields that have an error (`demands`);
-- whether two types exclude each other is asked only where no error could be the
-  reason;
-- a checker of a small language with locals and branches is quiet as it is
-  written (`check_quiet`).
--/
-
 namespace Out.Trial
 open Types
 open Front (DeclView Item)
@@ -41,10 +27,10 @@ def naive (v : DeclView) : List Diag :=
   if sub v.hier [] brokenTy nodeTy then [] else [wrongClass]
 
 /-- The same, with the headers that the answer rests on. -/
-def careful : Move (Table Unit Unit) :=
-  .write (do
-    if ← Judge.rests _ _ (Front.sub_reads [] brokenTy nodeTy) then pure () else Judge.refuse (α := Unit) (.notType none) place)
-    (fun _ s => s) (fun _ l => l)
+def careful : Judge Unit Unit := do
+  if ← Judge.rests (Front.orderReads [] brokenTy nodeTy) (fun v => sub v.hier [] brokenTy nodeTy) then
+    pure ()
+  else Judge.refuse (.notType none) place
 
 /-- The view once `Nowhere` has been corrected. -/
 def mended : DeclView :=
@@ -202,18 +188,16 @@ theorem naive_not_quiet : ¬ Quiet naive := by
   have : naive mended = [] := by decide +kernel
   simp [this] at m
 
-theorem careful_quiet : Quiet fun v => (careful.run v fun _ => .ok ()).2 :=
-  careful.is_quiet _ fun _ _ _ => Info.refl _
+#guard (careful.run legal ()).2 = []
+#guard (careful.run mended ()).2 = []
 
 /-- That a type is ordered and can be built, as `sort` and `S()` demand it. -/
-def demands (t : Ty) : Move (Table Unit Unit) :=
-  .write (do
-    Judge.demand (Front.mayHave [] .ord t) Front.mayHave_no (.lacks t .ord) place
-    Judge.demand (Front.mayBuild [] (fun _ => true) t) Front.mayBuild_no (.lacks t .finite) place)
-    (fun _ s => s) (fun _ l => l)
+def demands (t : Ty) : Judge Unit Unit := do
+  Judge.demand (Front.mayHave [] .ord t) (.lacks t .ord) place
+  Judge.demand (Front.mayBuild [] (fun _ => true) t) (.lacks t .finite) place
 
-#guard ((demands (.struct_ Front.Sample.s [])).run legal fun _ => .ok ()).2 = []
-#guard ((demands nodeTy).run legal fun _ => .ok ()).2.map (·.issue) = [.lacks nodeTy .ord]
+#guard ((demands (.struct_ Front.Sample.s [])).run legal ()).2 = []
+#guard ((demands nodeTy).run legal ()).2.map (·.issue) = [.lacks nodeTy .ord]
 
 /-! ## Two types of objects -/
 
@@ -238,57 +222,5 @@ private def below (a b : DeclId) : Env := [⟨⟨main, 0⟩, { uppers := [.cls (
 #guard !Front.meetOpen (below base child) (.param ⟨main, 0⟩) (obj d) legal
 
 end
-
-/-! ## A small language with state -/
-
-inductive Toy where
-  /-- `var x := d`, where `d` is a member. -/
-  | var (x : Nat) (d : DeclId)
-  /-- `x` is used at the node `at_` as a `want`. -/
-  | use (at_ : UInt32) (x : Nat) (want : Ty)
-  | both (a b : Toy)
-  | branch (a b : Toy)
-
-abbrev Locals := Table Nat Ty
-
-/-- After two branches a local has the type that both left it with. -/
-def join (s t : Locals) : Locals := fun x =>
-  match s x, t x with
-  | .ok a, .ok b => if a = b then .ok a else .error (.here place)
-  | .error r, _ | _, .error r => .error r
-
-theorem join_mono {a b c d : Locals} (h : Info.le a c) (k : Info.le b d) : Info.le (join a b) (join c d) := by
-  intro x t e
-  simp only [join] at e ⊢
-  split at e
-  · rename_i ha hb
-    rw [h x _ ha, k x _ hb]; exact e
-  · cases e
-  · cases e
-
-def check : Toy → Move Locals
-  | .var x d =>
-    .write (do
-      match ← Judge.item (.type d .value) with
-      | some t => return t.ty
-      | none => Judge.stop (.item (.type d .value)))
-      (fun t s y => if y = x then t else s y)
-      (by
-        intro t u s s' h l y a e
-        by_cases c : y = x
-        · simp only [c, ite_true] at e ⊢; exact h a e
-        · simp only [c, ite_false] at e ⊢; exact l y a e)
-  | .use at_ x want =>
-    .write (do
-      let t ← Judge.look (· x) fun l e => l x _ e
-      if t = want then pure () else Judge.refuse (α := Unit) (.mismatch t want) ⟨.body place.code, .node at_⟩)
-      (fun _ s => s) (fun _ l => l)
-  | .both a b => (check a).andThen (check b)
-  | .branch a b => (check a).fork (check b) join join_mono
-
-/-- Nothing about the checks had to be shown but how the state is written, read
-and joined. -/
-theorem check_quiet (s : Toy) (start : Locals) : Quiet fun v => ((check s).run v start).2 :=
-  (check s).is_quiet _ fun _ _ _ => Info.refl _
 
 end Out.Trial

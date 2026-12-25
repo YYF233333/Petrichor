@@ -15,7 +15,7 @@ open Out Types
 open Front (DeclView Decl HostFunc ParamDecl Part)
 
 section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
 /-! ## Where a type can come from -/
 

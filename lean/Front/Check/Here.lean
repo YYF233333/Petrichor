@@ -50,7 +50,7 @@ def here (v : DeclView) (p : Site) : Here where
   isCase := (v.decl? p.decl).any (·.kind == .case)
 
 section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
 /-- `inherited`, for a class that is known to be one of a script. -/
 def inheritedIn (h : Here) (a : Around) (n : NameId) : J σ (Option Member) :=

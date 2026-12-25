@@ -17,7 +17,7 @@ def backingClass : Thing → Option DeclId
   | _ => none
 
 section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
 /-- The function `f` is one that the variable `x` names behind `get =` or `set =`. -/
 def namesAccessor (x f : Decl) : Bool :=

@@ -11,7 +11,7 @@ open Out Types
 open Front (DeclView Decl DeclKind HostMember)
 
 section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
 /-- A method that a class below can override. -/
 def isInstance (e : Decl) : Bool := e.kind == .func && !e.static
@@ -49,10 +49,6 @@ def hooks : List (String × FuncSig) :=
 /-- A signature that the language or the engine fixes, of value types alone. -/
 def Said.fixed (s : FuncSig) : Said where
   kind v := v.known [] (.method ⟨[], s⟩ false)
-  same h := by
-    rcases Front.known_same h [] (.method ⟨[], s⟩ false) with u | ⟨a, b, c⟩
-    · exact .inl u
-    · exact .inr ⟨a.trans b.symm, by rw [a]; exact c⟩
 
 /-! ## The rules -/
 

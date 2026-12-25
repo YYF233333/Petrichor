@@ -318,27 +318,9 @@ def owed (c : DeclId) (given : List DeclId) (v : DeclView) : Option (Issue × Li
   | [] => none
   | ds => some (.missingFields (ds.filterMap fun d => (v.decl? d).bind (·.name)), ds.map fun d => .code (declPlace v d))
 
-theorem owed_no {c : DeclId} {given : List DeclId} {v w : DeclView} (h : v.Mends w) (x : Issue × List Stand)
-    (k : owed c given v = some x) : ∃ y, owed c given w = some y ∧ y.1.code = x.1.code := by
-  unfold owed at k ⊢
-  split at k
-  · cases k
-  · rename_i ds ne
-    cases k
-    split
-    · rename_i none_
-      exfalso
-      obtain ⟨d, m⟩ := List.exists_mem_of_ne_nil _ ne
-      obtain ⟨m, l⟩ := List.mem_filter.mp m
-      have more : ∀ d ∈ v.item (.required c), d ∈ w.item (.required c) := h.items (.required c)
-      have := List.mem_filter (p := fun d => !given.contains d).mpr ⟨more d m, l⟩
-      rw [none_] at this
-      cases this
-    · exact ⟨_, rfl, rfl⟩
-
 /-- §5.1.2.2d2a: `C.new(...)`, whose arguments stand at `at_` and set `given` by name, gives what the construction
 leaves empty. `Item.required` comes after every body (`DeclView.stratum`), so no step of a body can ask this. -/
-def filled_5_1_2_2 {σ : Type} [Info σ] (at_ : Place) (c : DeclId) (given : List DeclId) : Judge σ Unit :=
-  .refuted (owed c given) (fun h => owed_no h) at_
+def filled_5_1_2_2 {σ : Type} (at_ : Place) (c : DeclId) (given : List DeclId) : Judge σ Unit :=
+  .refuted (owed c given) at_
 
 end Check

@@ -30,7 +30,7 @@ def Cx.settle (c : Cx) (n : UInt32) : Step := .typed n do
 /-- The statement at `n` belongs to a part that is not written yet. What it would do to the flow is not
 known, and no other error follows from that. -/
 def Cx.unwrittenHere (c : Cx) (part : String) (n : UInt32) : Step :=
-  c.unwritten part n ≫ { run := fun _ s => s.mapFlow (·.lost (.here (c.at_ n))), keeps := fun _ l => l.mapFlow fun _ => .lost _ _ _ }
+  c.unwritten part n ≫ { run := fun _ s => s.mapFlow (·.lost (.here (c.at_ n))) }
 
 /-- `m` works the node `n` out as a statement. -/
 def Cx.runs (c : Cx) (n : UInt32) (m : Step) : Step := m ≫ c.settle n
@@ -109,13 +109,6 @@ def Step.declareOpen (d : LocalDecl) (j : Judge St (View × Bool)) : Step where
   run v s :=
     let (x, ds) := j.run v s
     (s.declare (openLocal d x) (openNow x)).say ds
-  keeps {v w s t} h l := by
-    have m {β : Type} (f : View × Bool → β) (b : β) (e : (j.run v s).1.map f = .ok b) : (j.run w t).1.map f = .ok b := by
-      cases k : (j.run v s).1 with
-      | error r => simp [k, Except.map] at e
-      | ok a => rw [j.known h l k]; rw [k] at e; exact e
-    exact St.Le.say (St.Le.declare l (a := openLocal d (j.run v s).1) (b := openLocal d (j.run w t).1) (m := openNow (j.run v s).1)
-      (n := openNow (j.run w t).1) ⟨rfl, m _, fun _ e => e, fun _ e => e⟩ (m _) (fun _ e => e)) (j.quiet h l)
 
 /-- `var x: t` at `n`. -/
 def Cx.declaresOpen (c : Cx) (n : UInt32) (x : NameId) (type : Option (Judge St View)) : Step :=
@@ -170,7 +163,6 @@ def Cx.branches (c : Cx) (n : UInt32) (bs : List (UInt32 × (Exits → Step) × 
 /-- `m`, of which nothing is known behind it. -/
 def Step.aside (m : Step) : Step where
   run v s := let f := s.flow; (m.run v s).withFlow f
-  keeps h l := (m.keeps h l).flow l
 
 /-- `assert(k, e)` at `n`. A build for release leaves it out, so nothing behind it knows that `k`
 holds. `m` works `e` out, where `k` does not hold. -/

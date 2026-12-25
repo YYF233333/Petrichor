@@ -1,8 +1,6 @@
 import Front.Check.Conv
 import Front.Check.Shape
-import Front.Proof.Common
 import Types.Dec.Common
-import Types.Proof.Dec.Common
 import Types.Proof.Dec.Shape
 
 /-
@@ -59,29 +57,10 @@ end
 /-! ## Finding it -/
 
 /-- Both, each with its own errors. -/
-@[inline] def _root_.Out.Judge.both {σ α β : Type} [Info σ] (j : Judge σ α) (k : Judge σ β) : Judge σ (α × β) where
+@[inline] def _root_.Out.Judge.both {σ α β : Type} (j : Judge σ α) (k : Judge σ β) : Judge σ (α × β) where
   run v s := match j.run v s, k.run v s with
     | (.ok a, ds), (.ok b, es) => (.ok (a, b), ds ++ es)
     | (.error r, ds), (_, es) | (.ok _, ds), (.error r, es) => (.error r, ds ++ es)
-  known {v w s t c} m l h := by
-    have hj := @j.known v w s t
-    have hk := @k.known v w s t
-    rcases e : j.run v s with ⟨a | a, ds⟩ <;> rcases f : k.run v s with ⟨b | b, es⟩ <;> simp only [e, f] at h hj hk
-    · cases h
-    · cases h
-    · cases h
-    · rcases e' : j.run w t with ⟨a' | a', ds'⟩ <;> rcases f' : k.run w t with ⟨b' | b', es'⟩ <;> simp only [e', f'] at hj hk ⊢
-      · simpa using hj m l rfl
-      · simpa using hj m l rfl
-      · simpa using hk m l rfl
-      · have := hj m l rfl
-        have := hk m l rfl
-        simp_all
-  quiet {v w s t} m l := by
-    have q := (j.quiet m l).append (k.quiet m l)
-    rcases e : j.run v s with ⟨a | a, ds⟩ <;> rcases f : k.run v s with ⟨b | b, es⟩ <;>
-      rcases e' : j.run w t with ⟨a' | a', ds'⟩ <;> rcases f' : k.run w t with ⟨b' | b', es'⟩ <;>
-      simpa only [e, f, e', f'] using q
 
 /-- Where the code is, for the places of errors. -/
 structure Where where
@@ -114,83 +93,12 @@ come from no checked code. -/
 def commonIn (Δ : Env) (gs : List Src) (v : DeclView) : Option Ty :=
   if shapedEnv v.hier Δ && gs.all (shapedSrc v.hier Δ) then common v.hier Δ gs else none
 
-theorem fitReads_header {own : DeclId → Bool} {Δ : Env} : ∀ t : Ty, ∀ i ∈ Front.fitReads own Δ t, Front.IsHeader i
-  | .option t, i, m | .array t, i, m | .task t, i, m | .settled t, i, m => fitReads_header t i (by simpa only [Front.fitReads] using m)
-  | .dict a b, i, m | .result a b, i, m => by
-    simp only [Front.fitReads, List.mem_append] at m
-    exact m.elim (fitReads_header a i) (fitReads_header b i)
-  | .void, i, m | .variant, i, m | .builtin _, i, m | .cls .., i, m | .iface .., i, m | .struct_ .., i, m | .enum_ .., i, m
-  | .packedScene _, i, m | .func .., i, m | .signal .., i, m | .record .., i, m | .param _, i, m => by
-    simp only [Front.fitReads, List.mem_append] at m
-    exact m.elim (Front.lows_header _ _ _ _ i) (Front.lows_header _ _ _ _ i)
-
-mutual
-
-theorem srcReads_header {own : DeclId → Bool} {Δ : Env} : ∀ g : Src, ∀ i ∈ Front.srcReads own Δ g, Front.IsHeader i
-  | .val _ t, i, m => fitReads_header t i (by simpa only [Front.srcReads] using m)
-  | .none, _, m => by simp [Front.srcReads] at m
-  | .some g, i, m | .ok g, i, m | .err g, i, m => srcReads_header g i (by simpa only [Front.srcReads] using m)
-  | .array es, i, m => srcsReads_header es i (by simpa only [Front.srcReads] using m)
-  | .dict ks vs, i, m => by
-    simp only [Front.srcReads, List.mem_append] at m
-    exact m.elim (srcsReads_header ks i) (srcsReads_header vs i)
-
-theorem srcsReads_header {own : DeclId → Bool} {Δ : Env} : ∀ gs : List Src, ∀ i ∈ Front.srcsReads own Δ gs, Front.IsHeader i
-  | [], _, m => by simp [Front.srcsReads] at m
-  | g :: gs, i, m => by
-    simp only [Front.srcsReads, List.mem_append] at m
-    exact m.elim (srcReads_header g i) (srcsReads_header gs i)
-
-end
-
-/-- The form of a type rests on facts alone. -/
-theorem shapedTy_same {v w : DeclView} (f : v.fact = w.fact) (Δ : Env) (t : Ty) : shapedTy v.hier Δ t = shapedTy w.hier Δ t :=
-  Bool.eq_iff_iff.mpr <| by
-    rw [shapedTy_iff, shapedTy_iff]
-    exact ⟨Front.shape_same f, Front.shape_same f.symm⟩
-
-theorem shapedSrc_same {v w : DeclView} (f : v.fact = w.fact) (Δ : Env) : ∀ g : Src, shapedSrc v.hier Δ g = shapedSrc w.hier Δ g
-  | .val _ t => by simp only [shapedSrc, shapedTy_same f]
-  | .none => by simp only [shapedSrc]
-  | .some g | .ok g | .err g => by simp only [shapedSrc]; exact shapedSrc_same f Δ g
-  | .array es => by
-    simp only [shapedSrc]
-    congr 1
-    funext ⟨e, m⟩
-    exact shapedSrc_same f Δ e
-  | .dict ks vs => by
-    simp only [shapedSrc]
-    congr 2 <;> (funext ⟨e, m⟩; exact shapedSrc_same f Δ e)
-
-theorem shapedEnv_same {v w : DeclView} (f : v.fact = w.fact) (Δ : Env) : shapedEnv v.hier Δ = shapedEnv w.hier Δ := by
-  simp only [shapedEnv, shapedTy_same f]
-
-theorem common_reads (Δ : Env) (gs : List Src) : ReadsOnly (Front.commonReads Δ gs) (commonIn Δ gs) where
-  firm v i m := by rcases srcsReads_header gs i m with ⟨d, rfl⟩ | ⟨d, rfl⟩ <;> rfl
-  same {v w} h o := by
-    have own : (fun d => (v.decl? d).isSome) = fun d => (w.decl? d).isSome := funext fun d => by simp only [Front.decl_same h.facts]
-    refine ⟨by simp only [Front.commonReads, own], ?_⟩
-    unfold commonIn
-    rw [shapedEnv_same h.facts, show gs.all (shapedSrc v.hier Δ) = gs.all (shapedSrc w.hier Δ) from
-      congrArg gs.all (funext (shapedSrc_same h.facts Δ))]
-    split
-    · rename_i c
-      simp only [Bool.and_eq_true, List.all_eq_true] at c
-      have we := (shapedEnv_iff ..).mp c.1
-      have ws := fun g m => shapedSrc_sound (c.2 g m)
-      have ve := (shapedEnv_iff ..).mp ((shapedEnv_same h.facts Δ).trans c.1)
-      have vs := fun g m => shapedSrc_sound ((shapedSrc_same h.facts Δ g).trans (c.2 g m))
-      ext t
-      rw [common_iff h.shaped.1 Δ gs t ve vs, common_iff h.shaped.2 Δ gs t we ws]
-      exact Front.common_same h o
-    · rfl
-
 /-- The type that all sources have in common (§3.2.3); `none` if there is none. It rests on
 the headers of the classes in them. Most groups are of one type, and need no question. -/
 def commonOf (Δ : Env) (ss : List Shape) : Judge St (Option Ty) :=
   match oneType (Shape.allSrcs ss) with
   | some t => pure (some t)
-  | none => .rests (Front.commonReads Δ (Shape.allSrcs ss)) (commonIn Δ (Shape.allSrcs ss)) (common_reads Δ _)
+  | none => .rests (Front.commonReads Δ (Shape.allSrcs ss)) (commonIn Δ (Shape.allSrcs ss))
 where
   oneType : List Src → Option Ty
     | .val _ t :: gs => if gs.all fun g => match g with | .val _ u => u == t | _ => false then some t else none

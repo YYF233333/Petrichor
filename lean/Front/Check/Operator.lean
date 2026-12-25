@@ -33,7 +33,7 @@ variable (c : Cx) (at_ : Place)
 def side (Δ : Env) (t : Ty) : Judge St Side := do
   match t with
   | .enum_ e _ =>
-    let plain ← (.walk (fun v => .ok (v.hier.isPlainEnum e)) fun m h => by rw [Front.plainEnum_same m e]; exact h : Judge St Bool)
+    let plain ← (.walk (fun v => .ok (v.hier.isPlainEnum e)) : Judge St Bool)
     return { type := t, plain }
   | .cls .. | .iface .. | .packedScene _ => return { type := t, object := true }
   | .param p => return { type := t, object := (Δ.bound? p).any fun b => !b.uppers.isEmpty }
@@ -75,7 +75,7 @@ def under {u v : Ty} (f : Form [u, v] bool) : (n : Nat) → Form [layers n u, la
 parameter it is said what its constraints lack. -/
 def has (why : Issue) (t : Ty) (cap : Cap) : Judge St Unit :=
   if t matches .param _ then cap_2_7_2_1 c.Δ at_ t cap
-  else .demand (Front.mayHave c.Δ cap.facet t) Front.mayHave_no why at_
+  else .demand (Front.mayHave c.Δ cap.facet t) why at_
 
 /-- `l op r` on values of just these types, where neither gets layers of `Option` to be like the
 other; `none` if there is no such operator. `op` is not one that is the opposite of another. -/

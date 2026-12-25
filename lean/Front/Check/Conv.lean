@@ -1,7 +1,6 @@
 import Front.Check.State
 import Front.Reads
 import Library
-import Front.Proof.Reads
 
 /-
 How a value of one type becomes one of another (§3.1.1).
@@ -65,8 +64,7 @@ def widen : (s t : Ty) → Judge St (Option (How s t))
 where
   /-- Without fields, so that it is a number. -/
   plain (e : EnumRef) : Judge St Bool :=
-    .walk (fun v => .ok (v.hier.isPlainEnum e)) fun m h => by
-      rw [Front.plainEnum_same m e]; exact h
+    .walk (fun v => .ok (v.hier.isPlainEnum e))
 
 /-- What is known of the source, and the place where an error stands. -/
 structure From where
@@ -84,20 +82,15 @@ structure From where
 
 /-- `s ⊑ t` (§2.6.2), which rests on the headers of the classes from `s` upwards. -/
 def isAbove (Δ : Env) (s t : Ty) : Judge St (Option (PLift (Above s t))) :=
-  .rests (Front.orderReads Δ s t) (fun v => if h : keeps v.hier Δ s t = true then some ⟨v, Δ, h⟩ else none) <| by
-    have r := Front.keeps_reads Δ s t
-    refine ⟨r.firm, fun m o => ?_⟩
-    obtain ⟨a, b⟩ := r.same m o
-    refine ⟨a, ?_⟩
-    split <;> split <;> simp_all
+  .rests (Front.orderReads Δ s t) (fun v => if h : keeps v.hier Δ s t = true then some ⟨v, Δ, h⟩ else none)
 
 /-- `t` has a representation for the engine. -/
 def crosses (f : From) : List Ty → Judge St Unit
   | [] => pure ()
   | t :: ts => do
     -- What a type parameter stands for may have no form for the engine, and a constraint would say so.
-    if t matches .param _ then .demand (Front.mayHave f.Δ .native t) (Front.mayHave_no · ·) (.lacks t .native) f.at_
-    else .demand (Front.mayHave f.Δ .native t) (Front.mayHave_no · ·) (.mismatch f.is f.wants) f.at_
+    if t matches .param _ then .demand (Front.mayHave f.Δ .native t) (.lacks t .native) f.at_
+    else .demand (Front.mayHave f.Δ .native t) (.mismatch f.is f.wants) f.at_
     crosses f ts
 
 /-- The signal is known to be open to the host (§6.1.1). -/
@@ -128,7 +121,7 @@ def deliver (f : From) : (s t : Ty) → Option (Judge St (How s t))
     return .row (Library.variant_of _)
   | s, .variant => some do
     crosses f [s]
-    if f.tight then .demand (Front.mayHave f.Δ .notNil s) (Front.mayHave_no · ·) (.mismatch f.is f.wants) f.at_
+    if f.tight then .demand (Front.mayHave f.Δ .notNil s) (.mismatch f.is f.wants) f.at_
     return .row (Library.variant_of _)
   | .signal _ ps, .builtin .bareSignal => some do
     isOpen f

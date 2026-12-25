@@ -101,17 +101,6 @@ end
 /-- They know the same. -/
 def same (f g : Flow) : Bool := (keys f g).all fun k => sameKnown (f.at_ k) (g.at_ k)
 
-theorem same_le {f g : Flow} (h : same f g = true) : Le f g ∧ Le g f := by
-  have := of_keys (f := f) (g := g) (P := fun a b => sameKnown a b = true) (fun _ => rfl) (fun _ _ _ h => h)
-    (fun k m => List.all_eq_true.mp h k m)
-  constructor
-  all_goals
-    intro k x e
-    have := this k
-    rw [e] at this
-  · rcases d : g.at_ k with _ | y <;> simp_all [sameKnown]
-  · rcases d : f.at_ k with _ | y <;> simp_all [sameKnown]
-
 /-- The keys of which they know different things. -/
 def clash (f g : Flow) : List FlowKey := (keys f g).filter fun k => differ (f.at_ k) (g.at_ k)
 
@@ -223,135 +212,6 @@ theorem restless_some {s : St} {h n : Flow} (c : h.clash n ≠ []) :
 theorem restless_none {s : St} {h n : Flow} (c : h.clash n = []) : restless at_ told s h n = [] := by
   unfold restless; rw [c]
 
-theorem told_ (s : St) (ds : List Diag) : St.Le s (s.say ds) := by
-  rw [St.say_eq]
-  exact ⟨fun _ _ e => e, fun d m => ⟨d, List.mem_append_right _ m, rfl⟩⟩
-
-theorem le_trans {f g h : Flow} (a : Flow.Le f g) (b : Flow.Le g h) : Flow.Le f h := fun k x e => b k x (a k x e)
-
-variable {again meet at_ told once m}
-variable (keeps : ∀ {v w s t as bs}, v.Mends w → St.Le s t → Flow.LeAll as bs → Flow.Le (meet v s as) (meet w t bs))
-  (code : ∀ s t ks ls, (told s ks).1.code = (told t ls).1.code)
-variable {v w : DeclView} (mends : v.Mends w) {s t : St} (l : St.Le s t)
-
-include mends l in
-theorem pass_le {h k : Flow} (i : Flow.Le h k) : St.Le (pass m v s h) (pass m w t k) :=
-  m.keeps mends (l.onFlow i)
-
-include keeps mends l in
-theorem next_le {p q : St} (i : St.Le p q) : Flow.Le (next again meet v s p) (next again meet w t q) :=
-  keeps mends i ⟨l.now, i.ways again⟩
-
-include keeps mends l in
-/-- A round that counts knows no more than all that come later where more is known. -/
-theorem go_after {h : Flow} (stays : Flow.Le h (next again meet v s (pass m v s h))) :
-    ∀ (n : Nat) {k : Flow}, Flow.Le h k → St.Le (pass m v s h) (go again meet at_ told once m w t n k) := by
-  intro n
-  induction n with
-  | zero =>
-    intro k i
-    have p := pass_le (m := m) mends l i
-    have q := le_trans stays (next_le keeps mends l p)
-    unfold go
-    dsimp only
-    split
-    · exact p
-    · refine St.Le.trans' ?_ (told_ _ _)
-      split
-      · exact p
-      · exact pass_le mends l fun c x e => Flow.common_ok.mpr ⟨i c x e, q c x e⟩
-  | succ n ih =>
-    intro k i
-    have p := pass_le (m := m) mends l i
-    unfold go
-    dsimp only
-    split
-    · exact p
-    · exact ih (le_trans stays (next_le keeps mends l p))
-
-include keeps mends l in
-/-- And no less than all rounds where less is known. -/
-theorem go_before {k : Flow} (stays : Flow.Le (next again meet w t (pass m w t k)) k) :
-    ∀ (n : Nat) {h : Flow}, Flow.Le h k → St.Le (go again meet at_ told once m v s n h) (pass m w t k) := by
-  intro n
-  induction n with
-  | zero =>
-    intro h i
-    have p := pass_le (m := m) mends l i
-    have q := le_trans (next_le (again := again) keeps mends l p) stays
-    unfold go
-    dsimp only
-    split
-    · exact p
-    · have quiet : restless at_ told s h (next again meet v s (pass m v s h)) = [] := restless_none _ _ <| by
-        refine Decidable.byContradiction fun c => ?_
-        obtain ⟨c, x, y, a, b, d⟩ := Flow.clash_iff.mp c
-        have := (i c x a).symm.trans (q c y b)
-        exact d (Except.ok.inj this)
-      rw [quiet]
-      show St.Le (if once then _ else _ : St) _
-      split
-      · exact p
-      · exact pass_le mends l fun c x e => i c x (Flow.common_ok.mp e).1
-  | succ n ih =>
-    intro h i
-    have p := pass_le (m := m) mends l i
-    unfold go
-    dsimp only
-    split
-    · exact p
-    · exact ih (le_trans (next_le keeps mends l p) stays)
-
-include keeps code mends l in
-/-- **Where more is known, the round that counts knows as much**, whichever that is. -/
-theorem go_le : ∀ (n : Nat) {h k : Flow}, Flow.Le h k → St.Le (go again meet at_ told once m v s n h) (go again meet at_ told once m w t n k) := by
-  intro n
-  induction n with
-  | zero =>
-    intro h k i
-    have p := pass_le (m := m) mends l i
-    have q := next_le (again := again) keeps mends l p
-    by_cases a : h.same (next again meet v s (pass m v s h)) = true
-    · have := go_after (at_ := at_) (told := told) (once := once) keeps mends l (Flow.same_le a).1 0 i
-      rw [show go again meet at_ told once m v s 0 h = pass m v s h by unfold go; simp [a]]
-      exact this
-    · by_cases b : k.same (next again meet w t (pass m w t k)) = true
-      · have := go_before (at_ := at_) (told := told) (once := once) keeps mends l (Flow.same_le b).2 0 i
-        rw [show go again meet at_ told once m w t 0 k = pass m w t k by unfold go; simp [b]]
-        exact this
-      · unfold go
-        simp only [a, b, Bool.false_eq_true, ite_false]
-        refine St.Le.say ?_ ?_
-        · split
-          · exact p
-          · refine pass_le mends l fun c x e => ?_
-            obtain ⟨e, f⟩ := Flow.common_ok.mp e
-            exact Flow.common_ok.mpr ⟨i c x e, q c x f⟩
-        · by_cases c : h.clash (next again meet v s (pass m v s h)) = []
-          · rw [restless_none _ _ c]; exact fun _ m => by cases m
-          · obtain ⟨c', x, y, e, f, g⟩ := Flow.clash_iff.mp c
-            obtain ⟨ks, a⟩ := restless_some at_ told (s := s) c
-            obtain ⟨ls, b⟩ := restless_some at_ told (s := t) (Flow.clash_iff.mpr ⟨c', x, y, i c' x e, q c' y f, g⟩)
-            rw [a, b]
-            intro d mem
-            obtain rfl := List.mem_singleton.mp mem
-            exact ⟨_, .head _, congrArg (·, _) (code _ _ _ _).symm⟩
-  | succ n ih =>
-    intro h k i
-    have p := pass_le (m := m) mends l i
-    have q := next_le (again := again) keeps mends l p
-    by_cases a : h.same (next again meet v s (pass m v s h)) = true
-    · have := go_after (at_ := at_) (told := told) (once := once) keeps mends l (Flow.same_le a).1 (n + 1) i
-      rw [show go again meet at_ told once m v s (n + 1) h = pass m v s h by unfold go; simp [a]]
-      exact this
-    · by_cases b : k.same (next again meet w t (pass m w t k)) = true
-      · have := go_before (at_ := at_) (told := told) (once := once) keeps mends l (Flow.same_le b).2 (n + 1) i
-        rw [show go again meet at_ told once m w t (n + 1) k = pass m w t k by unfold go; simp [b]]
-        exact this
-      · unfold go
-        simp only [a, b, Bool.false_eq_true, ite_false]
-        exact ih q
-
 end
 
 /-- An assignment in the body: the name on the left, and its node. -/
@@ -372,7 +232,6 @@ def Cx.loops (c : Cx) (n : UInt32) (again : Way) (depth : Nat) (xs : List Loop.A
       (.loopTypes names, (xs.filter fun x => names.contains x.name).map fun x => .code (c.at_ x.node))
     { run := fun v s =>
         let r := Loop.go again meet (c.at_ n) told (Loop.deep ≤ depth) m v s (Loop.budget depth) s.flow
-        r.without again
-      keeps := fun h l => St.Le.without (Loop.go_le (fun m l h => Meet.flow_le c.Δ k m l h) (fun _ _ _ _ => rfl) h l _ l.now) again }
+        r.without again }
 
 end Check

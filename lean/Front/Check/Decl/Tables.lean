@@ -11,7 +11,7 @@ open Out Types
 open Front (DeclView Decl Head Item HostMember)
 
 section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
 /-! ## Names -/
 

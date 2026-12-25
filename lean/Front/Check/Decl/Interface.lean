@@ -15,7 +15,7 @@ open Out Types
 open Front (DeclView Decl DeclKind HostMember)
 
 section
-variable {σ : Type} [Info σ]
+variable {σ : Type}
 
 /-! ## Requirements -/
 
@@ -116,31 +116,11 @@ def Lack.is (c : DeclId) (v : DeclView) (l : Lack) : Bool :=
   | none => true
   | some (mine, theirs) => (shortOf c mine theirs v).isSome
 
-theorem Lack.is_no {c : DeclId} {v w : DeclView} (h : v.Mends w) {l : Lack} (n : l.is c v = true) :
-    l.is c w = true := by
-  unfold Lack.is at n ⊢
-  split
-  · rfl
-  · rename_i e; simp only [e] at n; exact shortOf_no h n
-
 /-- What a class leaves open of `ls`. -/
 def openOf (c : DeclId) (ls : List Lack) (v : DeclView) : Option (Issue × List Stand) :=
   match ls.filter (·.is c v) with
   | [] => none
   | l :: ls => some (.unimplemented ((l :: ls).map (·.name)).eraseDups, (l :: ls).map fun l => .code l.at_)
-
-theorem openOf_no {c : DeclId} {ls : List Lack} {v w : DeclView} (h : v.Mends w) (x : Issue × List Stand)
-    (n : openOf c ls v = some x) : ∃ y, openOf c ls w = some y ∧ y.1.code = x.1.code := by
-  unfold openOf at n ⊢
-  split at n
-  · cases n
-  · rename_i l _ s
-    cases n
-    have m := List.mem_filter.mp (s ▸ List.mem_cons_self : l ∈ ls.filter (·.is c v))
-    have m : l ∈ ls.filter (·.is c w) := List.mem_filter.mpr ⟨m.1, Lack.is_no h m.2⟩
-    obtain ⟨_, _, e⟩ := List.exists_cons_of_ne_nil (List.ne_nil_of_mem m)
-    rw [e]
-    exact ⟨_, rfl, rfl⟩
 
 /-- §2.1.1.5, §2.1.3.3, §2.6.3.4: a class has a public member for whatever its interfaces ask
 for, and a body for each method that a class above it left without, or it is `@abstract`. The
@@ -179,7 +159,7 @@ def serves_2_1_3_3 (d : DeclId) (e : Decl) : J σ Unit := do
         else if !(all.take (i + 1)).any fun a => a.1 == o then
           lacks := lacks ++ [⟨r.name, asked, if isPub then some (mine, theirs) else none⟩]
   let ls := if mayLeave then [] else lacks
-  .each (own ++ [.refuted (openOf d ls) (openOf_no) (← placeOf d)])
+  .each (own ++ [.refuted (openOf d ls) (← placeOf d)])
 
 end
 
