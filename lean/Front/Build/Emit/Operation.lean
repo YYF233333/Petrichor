@@ -1,5 +1,4 @@
 import Front.Build.Emit.Rows
-import Front.Check.Scenes
 
 /-
 What the operations that the checker has chosen are in Core-E, and the rows that they need.
@@ -206,28 +205,19 @@ def fits (i : Nat) (range : IntRange) : M CoreK.Pre := do
   let (least, most) := bounds range
   return { check := "fitsInt", args := [.val (.arg i), .val (.lit (.int least)), .val (.lit (.int most))], fault := "NarrowInt" }
 
-/-- The method `m` of the class `c` of the engine. -/
-def methodOf (c m : NameId) : M HostFunc := do
-  let v := (← read).view
-  let some (_, .method f) := v.fact (.hostMember (.cls (.engine c)) m)
-    | stop s!"{v.text c} has no method {v.text m} that the compiler can call"
-  return f
-
 def fault : M CoreK.TyId := type (.named "Fault" #[])
 
 /-- The request for a method of the engine on operands of the types `ps`, the receiver first unless it is static, which
 gives a `t`. An object must be there before the call, as the engine does not look, and one that is not `T?` must come out.
 `tried`: it gives a `Result`, with what the class says of the error. -/
 def callsMethod (c m : NameId) (ps : List Ty) (t : Ty) (tried : Bool := false) : M UInt32 := do
-  let v := (← read).view
-  let f ← methodOf c m
-  let self := if f.static then 0 else 1
-  unless ps.length == self + f.params.length + (if f.rest.isSome then 1 else 0) do
-    stop s!"{v.text c}.{v.text m} is called with other operands than it has"
+  let v := (← read).externals
+  let some ranges := v.ranges c m | stop s!"{v.text c} has no method {v.text m} that the compiler can call"
+  unless ps.length == ranges.length do stop s!"{v.text c}.{v.text m} is called with other operands than it has"
   let params ← ps.mapM coreType
-  let pres ← ps.zipIdx.filterMapM fun (p, i) => do
+  let pres ← (ps.zip ranges).zipIdx.filterMapM fun ((p, range), i) => do
     if isObject p then return some (← alive i)
-    match if i < self then none else (f.params[i - self]?).bind (·.range) with
+    match range with
     | some range => return some (← fits i range)
     | none => return none
   let payload := (← coreResult t).toArray
@@ -247,19 +237,19 @@ def gets (name tag failure : String) (yields : Bool) (t : Ty) : M UInt32 := do
 
 /-- `C.new()` of a class of the engine. -/
 def newEngine (c : NameId) : M UInt32 := do
-  gets s!"engine.new.{(← read).view.text c}" "made" "failed" true (.cls (.engine c) [])
+  gets s!"engine.new.{(← read).externals.text c}" "made" "failed" true (.cls (.engine c) [])
 
 /-- The object that the engine has by the name of its class, as `Input`. -/
 def singleton (c : NameId) : M UInt32 := do
-  gets s!"engine.singleton.{(← read).view.text c}" "ok" "null" false (.cls (.engine c) [])
+  gets s!"engine.singleton.{(← read).externals.text c}" "ok" "null" false (.cls (.engine c) [])
 
 /-- The object that the autoload `x` is now, as a `t` (§6.6.2). -/
-def autoload (x : NameId) (t : Ty) : M UInt32 := do gets s!"autoload.{(← read).view.text x}" "ok" "failed" false t
+def autoload (x : NameId) (t : Ty) : M UInt32 := do gets s!"autoload.{(← read).externals.text x}" "ok" "failed" false t
 
 /-- Reads the property from its object, or writes it: a call of its method. One that the engine reaches by a number gets that
 behind the object. -/
 def property (p : HostProp) (write : Bool) : M Operation := do
-  let v := (← read).view
+  let v := (← read).externals
   let without {α : Type} : M α := stop s!"the property {v.text p.name}, whose accessor the engine does not offer, is not supported yet"
   let some m := if write then p.set else p.get | without
   if (v.text m).startsWith "_" then without

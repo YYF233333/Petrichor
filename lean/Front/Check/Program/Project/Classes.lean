@@ -135,7 +135,14 @@ def isMarked (v : DeclView) (e : Decl) (note : String) : Bool := (e.annotations.
 /-- `asked` are the variables that its class asks a value for. -/
 def memberOf (v : DeclView) (asked : List DeclId) (d : DeclId) (e : Decl) (n : NameId) : Except Reason Member := do
   let some t := v.item (.type d .value) | .error (.item (.type d .value))
-  let first ← Check.firstValue v d
+  let first : Initial ← match ← Check.firstValue v d with
+    | .written => pure .written
+    | .ready => pure .ready
+    | .late | .missing => pure .empty
+    | .default => do
+      let at_ : Place := ⟨.decl d, .name 0⟩
+      let some e := defaultOf at_ t.ty | .error (.internal at_)
+      pure (.value e)
   let through (a : Option Accessor) : Option Through := a.map fun | .inline => .code | .named n => .func (v.text n)
   return {
     decl := d, name := v.text n, type := t.ty, getter := through e.getter, setter := through e.setter, first
@@ -178,14 +185,21 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
   let (funcs, whyFuncs) := parted ((named.filter (·.2.1.kind == .func)).map fun (k, e, n) => funcOf v d isIface above k e n)
   let name ← v.typeName? d
   let (properties, unshown) := exportsOf v name d made headings
+  let parent := if isIface then none else some (v.item (.cls d)).says.base.cls
+  let bases := if isIface then [] else engineAbove v bound (.script d)
+  let counts := bases.head? == some "Object" || bases.contains "RefCounted"
+  let (initializer, whyInit) := if isIface then (none, []) else
+    match ((Check.nearestInit (σ := Unit) v.walkBound (.script d) []).run v ()).1 with
+    | .ok answer => (answer.map (·.1), [])
+    | .error r => (none, [r])
+  let startup := (funcs.find? (·.kind == .staticInit)).map (·.decl)
   return ({
-    decl := d, name, path, outer := homeOf v d
-    isIface, isAbstract := isMarked v m.decl "abstract"
-    base := above.head?, bases := if isIface then [] else engineAbove v bound (.script d)
+    decl := d, name, path, outer := homeOf v d, display := v.shownDecl none d []
+    parent, counts, initializer, startup, isAbstract := isMarked v m.decl "abstract"
     implements := if isIface then (v.item (.iface d)).says.parents.map (·.iface) else (v.item (.cls d)).says.implements.map (·.iface)
     members, statics, needs, funcs, asks, fills := [], properties
     surface := surfaceOf v made m (needs.map Sym.text ++ (members.filter (·.required)).map (·.name)) }, unshown,
-    whyMembers ++ whyStatics ++ whyAsked ++ whyItself ++ whyAsks ++ whyFuncs)
+    whyMembers ++ whyStatics ++ whyAsked ++ whyItself ++ whyAsks ++ whyFuncs ++ whyInit)
 
 /-! ## What it has in the slots above it -/
 
@@ -225,8 +239,11 @@ structure Described where
 
 def Classes.of (cs : List Class) : Classes where
   all := cs.foldl (init := {}) fun all c => all.insert c.decl c
-  owners := cs.foldl (init := {}) fun owners c =>
-    ((c.members ++ c.statics).map (·.decl) ++ c.asks.map (·.decl) ++ c.funcs.map (·.decl)).foldl (init := owners) fun owners d => owners.insert d c.decl
+  items := cs.foldl (init := {}) fun items c =>
+    let items := c.members.foldl (fun a m => a.insert m.decl (c.decl, .field m false)) items
+    let items := c.statics.foldl (fun a m => a.insert m.decl (c.decl, .field m true)) items
+    let items := c.asks.foldl (fun a p => a.insert p.decl (c.decl, .property p)) items
+    c.funcs.foldl (fun a f => a.insert f.decl (c.decl, .func f)) items
 
 /-- The classes of every file with a tree. -/
 def Scripts.described (s : Scripts) (known : Known) : Described :=

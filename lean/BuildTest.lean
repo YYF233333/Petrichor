@@ -1,5 +1,6 @@
 import CoreK.Text
 import Front.Build
+import Front.Check.Program
 
 /-!
 Compiles scripts as `PETRICHOR_FRONT_BUILD` does, without an engine.
@@ -89,7 +90,8 @@ def main (args : List String) : IO UInt32 := do
     (List.range 16).map (s!"_{·}") ++ ["message", "REQUESTED", "OWNER_FREED", "AWAITED_FREED"])
   let folder := System.FilePath.mk out
   IO.FS.createDirAll folder
-  for (b, i) in (Build.build (host ns) { debug := true, scripts }).zipIdx do
+  let checked := Check.Program.check (host ns) { debug := true, scripts }
+  for (b, i) in (Build.assemble checked).zipIdx do
     let status ← match b.status with
       | .done => do
         IO.FS.writeBinFile (folder / s!"{i}.petk") b.program.artifact

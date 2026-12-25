@@ -122,7 +122,7 @@ def exp (env : Locals) : Exp → M Val
     let args ← exps env args
     let (values, more) ← settings env sets
     standing at_ do
-      let (args, steps) ← match ← initOf deep c with
+      let (args, steps) ← match (← classFor c).initializer with
         | some d => given d args
         | none => do
           unless args.isEmpty do stop "a class without \"_init\" is made with arguments"

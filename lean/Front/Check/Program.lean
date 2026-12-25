@@ -43,13 +43,22 @@ def Project.checked (p : Project) (debug : Bool) (selected : FileBodies) (early 
       line := fun at_ => (p.position at_).map (·.line) }
   (checked, heard p.view p.position p.span f.ignored (f.said ++ said) problems)
 
-/-- Each script keeps its own outcome, including when a different file has an error. -/
-structure Analysis where
-  view : DeclView
-  debug : Bool
-  position : Out.Place → Option Position
-  files : List (String × Except (List Problem) Checked × List Notice)
-  scenes : Option (List SceneBuilt)
+private def externals (v : DeclView) : Externals where
+  text := v.text
+  engineBase n := do
+    let h ← v.fact (.hostClass (.engine n))
+    match h.base with
+    | none => some none
+    | some (.engine b) => some (some b)
+    | some (.script _) => none
+  ranges c m := do
+    let some (_, .method f) := v.fact (.hostMember (.cls (.engine c)) m) | none
+    let receiver := if f.static then [] else [none]
+    return receiver ++ f.params.map (·.range) ++ f.rest.toList.map fun _ => none
+  libraryType d := do
+    if d.file != 0 then none else
+    let .library n ← v.typeSym? d | none
+    return n
 
 /-- Check the scripts and their scenes against the same snapshot. -/
 def check (host : DeclView) (s : Snapshot) : Analysis :=
@@ -61,6 +70,6 @@ def check (host : DeclView) (s : Snapshot) : Analysis :=
     | .ok x => p.checked s.debug x (early x.file)
     -- Of a file without a tree nothing else is known.
     | .error problems => (.error problems, []))
-  { view := p.view, debug := s.debug, position := p.position, files, scenes := p.scenes }
+  { externals := externals p.view, debug := s.debug, position := p.position, files, scenes := p.scenes }
 
 end Front.Check.Program

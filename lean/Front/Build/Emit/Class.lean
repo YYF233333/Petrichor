@@ -25,7 +25,7 @@ def bodyOf (d : DeclId) (role : CoreK.Role) : M (Option Body) :=
 the function works out what is missing: in the order of the parameters, each in the sight of those before it, in the very
 layer of calls that the body has (§4.1.1 point 1, §4.1.3 point 2). -/
 def parameters (d : DeclId) (vars : List Var) (env : Locals) (rest : Locals → M CoreE.Expr) : M CoreE.Expr := do
-  let (types, least, _) ← signature d
+  let { params := types, least, .. } ← signature d
   if (← argsOf d).isNone then return ← rest env
   let all ← env.atom 0
   let names := (vars.take types.length).map (·.name)
@@ -54,17 +54,16 @@ def function (cls : DeclId) (f : Func) : M CoreE.EEntry := standing ⟨.decl f.d
 `set = s` only calls the function, and no source has that step. So it has no place, and an error of it is at the read or write
 that came here. -/
 def accessors (cls : DeclId) (m : Check.Program.Member) : M (List CoreE.EEntry) := do
-  let e ← declaration m.decl
-  let one (a : Option Front.Accessor) (role : CoreK.Role) (c : Callee) (params : Nat) : M (List CoreE.EEntry) := do
+  let one (a : Option Through) (role : CoreK.Role) (c : Callee) (params : Nat) : M (List CoreE.EEntry) := do
     let some a := a | return []
     let make : M CoreE.EEntry := standing ⟨.decl m.decl, .name 0⟩ do
       let some { vars, code := .block _ body, .. } ← bodyOf m.decl role | stop s!"an accessor of {m.name} has no code"
       entry cls c ((vars.take params).map (·.name)) fun env => do (← stms vars body env).ending fun _ => return .values []
-    if a matches .inline then return [← make]
+    if a matches .code then return [← make]
     let placeless (cx : Cx) : Cx := { cx with checked := { cx.checked with loc := fun _ => .none, line := fun _ => none } }
     try return [← withReader placeless make]
     catch why => throw { why with at_ := some ⟨.decl m.decl, .name 0⟩ }
-  return (← one e.getter .getter (.getter m.decl) 0) ++ (← one e.setter .setter (.setter m.decl) 1)
+  return (← one m.getter .getter (.getter m.decl) 0) ++ (← one m.setter .setter (.setter m.decl) 1)
 
 /-! ## Functions with another signature than their slot -/
 
@@ -82,9 +81,9 @@ defaults.
 A static function always has such an entry, as it takes no object: that has done its part once the function is chosen. The
 class that declares the function is set up before (§5.2.1). -/
 def adapter (cls : DeclId) (asked runs : DeclId) (adapt : Option Adapt) : M CoreE.EEntry := do
-  let (types, least, _) ← signature asked
+  let { params := types, least, .. } ← signature asked
   let params := (adapt.map (·.params)).getD []
-  let (wants, _, _) ← signature runs
+  let wants := (← signature runs).params
   let to (j : Nat) (xs : List CoreE.EVar) : M (List CoreE.Expr) :=
     ((params.take j).zip xs).mapM fun (o, x) => adapted o { code := .atom (.var x) }
   let more ← argsOf runs
@@ -107,7 +106,7 @@ def adapter (cls : DeclId) (asked runs : DeclId) (adapt : Option Adapt) : M Core
     let (args, k) ← named (args.map ({ code := · }))
     let owner ← ownerOf runs
     let args := args.map CoreE.Expr.atom
-    let run ← if (← declaration runs).static then
+    let run ← if (← itemFor runs).static then
         pure (CoreE.Expr.seq (← ready env.toScope owner) (← enter env.toScope (.func runs) args))
       else do
         let (on, view) ← received env.toScope owner (← env.toScope.object)
@@ -138,13 +137,11 @@ def fields (c : Class) (atReady : Bool) : M CoreE.EEntry := do
       let first (code : CoreE.Expr) : M CoreE.Expr := store env.toScope self (.backing c.decl m.decl) m.type { code }
       match m.first, atReady with
       | .written, false | .ready, true => first (← enter env.toScope (.init m.decl) [self.code])
-      | .default, false => do
-        let some e := defaultOf at_ m.type | stop "the default value of this type is not supported yet"
-        first (← owned m.type (← exp env e))
+      | .value e, false => first (← owned m.type (← exp env e))
       | _, _ => return .values []
     return codes.foldr .seq (.values [])
 
-def hasReady (c : Class) : Bool := c.members.any (·.first == .ready)
+def hasReady (c : Class) : Bool := c.members.any (·.first matches .ready)
 
 /-- Enters `part` of the class `c` and of those above it on the object `on`, which is one of `c`. The class that stands
 highest comes first (§5.1.1). A class for which there is none has nothing to do. -/
@@ -169,7 +166,7 @@ def readied (c : Class) : M CoreE.EEntry := standing ⟨.decl c.decl, .name 0⟩
 /-- Runs the nearest `_init` on the object `on`, a new one of the class `c`, if there is one. `args` are the values that its
 entry takes. -/
 def initialized (at_ : Scope) (c : Class) (on : Val) (args : List CoreE.Expr) : M CoreE.Expr := do
-  let some d ← initOf deep c.decl | return .values []
+  let some d := c.initializer | return .values []
   let (on, view) ← received at_ (← ownerOf d) on
   return view (← enter at_ (.func d) (on :: args))
 
@@ -207,7 +204,7 @@ def filledStatic (c : Class) (m : Check.Program.Member) : M CoreE.Expr := do
   let v ← fresh "v"
   let loc ← here
   let old := CoreE.Expr.op (.swapOut (← storageOf m.decl)) [] loc
-  let text := s!"{(← read).view.shownDecl none c.decl []} has no value for {m.name}"
+  let text := s!"{c.display} has no value for {m.name}"
   let lacks := CoreE.Expr.op (.ask (← raises "RequiredMissing" (told := true))) [.atom (.lit (.loc loc)), .atom (.lit (.str text))] loc
   return .scope "s" (.case old [("Empty", [], lacks), ("Full", [v], ← fillStatic m.decl (.atom (.var v)))])
 
@@ -218,19 +215,16 @@ value keeps what code that ran meanwhile has given it, and has to have one in th
 These steps are part of the use that sets the class up, and an error of theirs is there. So they have no place of their own.
 None for a class with nothing to do. -/
 def started (c : Class) : M (Option CoreE.EEntry) := do
-  let own := c.funcs.find? (·.kind == .staticInit)
+  let own := c.startup
   if c.statics.isEmpty && own.isNone then return none
   some <$> entry c.decl (.start c.decl) [] fun env => do
     let firsts ← c.statics.mapM fun m => do
       match m.first with
       | .written => fillStatic m.decl (← enter env.toScope (.init m.decl) [])
-      | .default => do
-        let at_ : Out.Place := ⟨.decl m.decl, .name 0⟩
-        let some e := defaultOf at_ m.type | standing at_ (stop "the default value of this type is not supported yet")
-        fillStatic m.decl (← owned m.type (← exp env e))
-      | .missing | .late | .ready => return .values []
+      | .value e => standing ⟨.decl m.decl, .name 0⟩ do fillStatic m.decl (← owned m.type (← exp env e))
+      | .empty | .ready => return .values []
     let run ← match own with
-      | some f => enter env.toScope (.func f.decl) []
+      | some d => enter env.toScope (.func d) []
       | none => pure (.values [])
     let checks ← (c.statics.filter (·.required)).mapM (filledStatic c)
     return (firsts ++ run :: checks).foldr .seq (.values [])
@@ -268,8 +262,8 @@ def described (c : Class) : M Unit := do
   -- What an interface asks for has no storage: only the class that serves says where it is.
   if c.isIface then c.asks.forM slotsAsked
   else
-    slotsOf c.decl
-    slotsOf c.decl (static := true)
+    slotsOf c
+    slotsOf c (static := true)
   -- In the order that the host shows them in, where a group can have the name of another one.
   modify fun s => { s with sigma := { s.sigma with properties := s.sigma.properties ++ c.properties.toArray } }
   for f in c.funcs do
@@ -279,13 +273,13 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
   described c
   if c.isIface then return []
   let functions ← (c.funcs.filter (·.body)).mapM (function c.decl)
-  let initials ← ((c.members ++ c.statics).filter fun m => m.first == .written || m.first == .ready).mapM (initial c.decl)
+  let initials ← ((c.members ++ c.statics).filter fun m => m.first matches .written | .ready).mapM (initial c.decl)
   let ofVariables ← (c.members ++ c.statics).mapM (accessors c.decl)
   let start := (← started c).toList
   let adapters ← c.fills.filterMapM fun f => do
     -- The row rests on the slot, whether any code here calls it or not.
     let key := (← contractOf (.slot f.asked .call)).2.name
-    if f.adapt.isNone && !(← declaration f.runs).static then
+    if f.adapt.isNone && !(← itemFor f.runs).static then
       implement c.decl key (.func f.runs)
       return none
     implement c.decl key (.impl c.decl f.asked .call)

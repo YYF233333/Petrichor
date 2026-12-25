@@ -83,7 +83,7 @@ def fetch (at_ : Scope) (on : Val) (x : Slot) (t : Ty) (is : Option Ty := none) 
     return { steps, code := ← owned t { code := .op (.load (← storageOf d)) [on] (← here), lent := true } }
   match x with
   | .member owner d =>
-    if (← declaration d).getter.isNone then return ← stored owner d
+    if (← fieldFor d).getter.isNone then return ← stored owner d
     let (on, steps) ← received at_ owner on
     return { steps, code := ← boundOn owner on (← enter at_ (.getter d) [on]) }
   | .backing owner d => stored owner d
@@ -99,7 +99,7 @@ def store (at_ : Scope) (on : Val) (x : Slot) (t : Ty) (v : Val) (is : Option Ty
     return .scope "s" (view (.seq (.op (.swapIn (← storageOf d)) [on, ← owned t v] (← here)) (.values [])))
   match x with
   | .member owner d =>
-    if (← declaration d).setter.isNone then return ← stored owner d
+    if (← fieldFor d).setter.isNone then return ← stored owner d
     let (on, view) ← received at_ owner on
     return .scope "s" (view (← boundOn owner on (← enter at_ (.setter d) [on, ← owned t v])))
   | .backing owner d => stored owner d
@@ -121,7 +121,7 @@ def together (d : DeclId) (xs : List CoreE.Expr) : M (List CoreE.Expr) := do
 /-- The arguments `args` of a call that sees the signature of `d`, for its entry, and what comes before the call. The
 parameters go as the call ends, and `args` with the statement (§4.3.1). -/
 def given (d : DeclId) (args : List Val) : M (List CoreE.Expr × Steps) := do
-  let (params, least, _) ← signature d
+  let { params, least, .. } ← signature d
   unless least ≤ args.length && args.length ≤ params.length do stop s!"{← nameOf d} is called with another number of arguments"
   let (args, steps) ← toldAll params args
   return (← together d (← (params.zip args).mapM fun (t, v) => owned t v), steps)
@@ -136,7 +136,7 @@ def bound (at_ : Scope) (code : CoreE.Expr) : M CoreE.Expr := do boundOn at_.cls
 /-- The value of the static variable `d` of the class `owner`, a `t`, or with `direct` what is in its storage. To read it uses the
 class (§5.2.1 point 2). -/
 def fetchStatic (at_ : Scope) (owner d : DeclId) (direct : Bool) (t : Ty) : M Val := do
-  let value ← if direct || (← declaration d).getter.isNone then owned t { code := .op (.load (← storageOf d)) [] (← here), lent := true }
+  let value ← if direct || (← fieldFor d).getter.isNone then owned t { code := .op (.load (← storageOf d)) [] (← here), lent := true }
     else enter at_ (.getter d) []
   return { code := .seq (← ready at_ owner) value }
 
@@ -146,7 +146,7 @@ def fillStatic (d : DeclId) (code : CoreE.Expr) : M CoreE.Expr :=
 
 /-- The static variable `d` gets the value `v`, a `t`, or with `direct` its storage does. -/
 def storeStatic (at_ : Scope) (owner d : DeclId) (direct : Bool) (t : Ty) (v : Val) : M CoreE.Expr := do
-  let write ← if direct || (← declaration d).setter.isNone then fillStatic d (← owned t v)
+  let write ← if direct || (← fieldFor d).setter.isNone then fillStatic d (← owned t v)
     else pure (.scope "s" (← enter at_ (.setter d) [← owned t v]))
   return .seq (← ready at_ owner) write
 

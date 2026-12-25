@@ -1,5 +1,6 @@
 import Front.Ask
 import Front.Build
+import Front.Check.Program
 import Front.Check.Scene
 import Front.InputDecode
 import Front.OutWire

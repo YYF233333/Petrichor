@@ -24,7 +24,7 @@ def orAt {α : Type} (p : Out.Place) (m : M α) : M α := do
 
 /-- What the class `c` has in the slots of the property that `s` serves. -/
 def serving (c : Class) (s : Serve) : M (List CoreE.EEntry) := orAt ⟨.decl c.decl, .name 0⟩ do
-  let some (_, a) := (← read).checked.classes.asked? s.asked | stop "a class serves for a property that no interface asks for"
+  let some a := (← read).checked.classes.asked? s.asked | stop "a class serves for a property that no interface asks for"
   -- Whoever changes it in place through the interface takes it for the very one (`Selected.provides`), and this can be a copy.
   if s.by_ matches .prop _ && a.type matches .array _ | .dict .. | .builtin .bareArray | .builtin .bareDict then
     stop "an interface with an array or a dictionary that a property of the engine gives is not supported yet"

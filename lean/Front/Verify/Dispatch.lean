@@ -16,7 +16,7 @@ or the engine's property which serves. The types do not say which: two variables
 the same one. So the entry is held to the very storage, or to the engine's method.
 -/
 
-namespace Front.Build
+namespace Front.Verify
 open Front.Check.Program
 open Types
 
@@ -152,4 +152,4 @@ def Classes.answers (cs : Classes) (c : Class) (p : CoreK.Program) : Except Stri
     Classes.serves cs c i a false p
     if a.writes then Classes.serves cs c i a true p
 
-end Front.Build
+end Front.Verify

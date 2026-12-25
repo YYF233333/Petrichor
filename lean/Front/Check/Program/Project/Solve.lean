@@ -5,10 +5,9 @@ import Front.Work
 Works out the items of a project (`Front.Item`): what the names in the heads mean, what stands above
 each class, and the types and values that nothing writes.
 
-An item asks for others. One that is not worked out yet answers as one that failed does, so a call
-that rests on it fails, and an answer that has not failed is final: it stays the same whatever else gets
-an answer (`Out.Judge.known`). So the items of a stratum (`DeclView.stratum`) are worked out again as long
-as one more of them succeeds. What is left then has an error, rests on one, or waits for itself.
+A missing input initially has the same representation as a failed one. In each stratum
+the solver retries failed items while they make progress. It uses the first successful
+answer for the rest of that stratum. Diagnostics are collected against the final view.
 
 Of a class or interface with a fault the answer counts too (`Front.Header`). It has how far up the walk goes, which
 grows without an end on a circle. So the circles of these are found by what each names, and have the

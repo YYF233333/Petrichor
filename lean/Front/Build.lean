@@ -1,5 +1,4 @@
-import Front.Build.Answers
-import Front.Check.Program
+import Front.Verify.Dispatch
 import Front.Build.Emit
 import Front.Build.Link
 import Front.Build.Wire
@@ -22,9 +21,9 @@ def maker (p : Analysis) (library : CoreK.Program) (c : Check.Program.Checked) :
       -- By these rows it is known to be out of date once one of the classes has changed.
       for d in c.uses do discard <| Emit.scriptClass Emit.deep d
       return entries
-    let (entries, s) ← (file.run { checked := c, library, view := p.view }).run { sigma }
+    let (entries, s) ← (file.run { checked := c, library, externals := p.externals }).run { sigma }
     return { sigma := s.sigma, entries, owners := s.owners, lines := s.lines }
-  fits whole := (c.cls :: c.inner).forM fun k => Classes.answers c.classes k whole
+  fits whole := (c.cls :: c.inner).forM fun k => Verify.Classes.answers c.classes k whole
 
 /-- The programs of the files that are ready for one. -/
 def programs (p : Analysis) (ready : List Check.Program.Checked) : List (Except Link.Why Emitted) :=
@@ -71,9 +70,5 @@ def assemble (p : Analysis) : List Built :=
         .error [dependencyProblem other (unsupported other)]
       | .ok _, none => .error [{ unsupported := true, at_ := none, text := "The compiler has made no program of this script, and gives no reason." }]
     Build.built path (program, notices)
-
-/-- `host` answers for the engine. -/
-def build (host : DeclView) (s : Snapshot) : List Built :=
-  assemble (Check.Program.check host s)
 
 end Front.Build

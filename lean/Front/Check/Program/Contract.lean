@@ -1,15 +1,10 @@
 import Front.Check.Form
-import Front.Check.Required
-import Front.Input
 import Front.Issue
 import Front.Naming
 import Front.Scene.Model
 
-/-
-The whole-project checker takes a snapshot and gives each script a checked body or
-diagnostics. Its bodies settle overloads, conversions, and evaluation order. The
-emitter consumes these decisions without consulting the source tree.
--/
+/- The input and output of whole-project checking. Emission consumes the checked
+classes, bodies and external bindings without a source tree or declaration view. -/
 
 namespace Front.Check.Program
 open Types
@@ -143,19 +138,6 @@ def Exp.type : Exp → Ty
   | .op _ o _ => o.gives
   | .after _ e => e.type
 
-/-- The value that a variable of the type `t` has without one that is written, a local as well as one of a class
-(§2.2.3). None where the compiler has no code for it yet. The code stands at `at_`. -/
-def defaultOf (at_ : Out.Place) (t : Ty) : Option Exp :=
-  match t with
-  | .builtin .bool => some (.const t (.bool false))
-  | .builtin .int => some (.const t (.int 0))
-  | .builtin .float => some (.const t (.float 0))
-  | .builtin .string => some (.const t (.string ""))
-  | .builtin .stringName => some (.const t (.stringName ""))
-  | .builtin .nodePath => some (.const t (.nodePath ""))
-  | .option u => some (.op at_ { form := (.row Check.makeNone .nil : Check.Form [] (.option u)) } [])
-  | _ => none
-
 /-- A list of statements has only what can be reached (§3.7.1 point 5): nothing stands behind one that leaves
 (`Stm.leaves`), and what a condition rules out is empty. -/
 inductive Stm where
@@ -234,6 +216,13 @@ inductive Through where
   | func (name : String)
   deriving DecidableEq
 
+/-- How a field receives its initial value. A delayed initializer runs at ready. -/
+inductive Initial where
+  | empty
+  | written
+  | ready
+  | value (e : Exp)
+
 structure Member where
   decl  : DeclId
   name  : String
@@ -241,7 +230,7 @@ structure Member where
   getter : Option Through := none
   setter : Option Through := none
   /-- Where its first value comes from. One that is written is the body `Role.init`. -/
-  first : Check.FirstValue
+  first : Initial
   /-- The class that declares it asks for a value (`Check.asks`): its slot has to be full when an object is handed over (§5.1.2
   point 2). A class below can ask for one too (`Class.needs`). -/
   required : Bool
@@ -333,12 +322,17 @@ structure Class where
   path : String
   /-- The class that it stands in. -/
   outer : Option DeclId
-  isIface    : Bool
   isAbstract : Bool
-  /-- The class that it extends, if that is one of a script. -/
-  base : Option DeclId
-  /-- The engine classes above it, the nearest first, up to `Object`. An interface has none. -/
-  bases : List String
+  /-- The immediate base, absent for an interface. -/
+  parent : Option ClassRef
+  /-- The source name in run-time diagnostics. -/
+  display : String
+  /-- Whether the script can be attached to a reference-counted object. -/
+  counts : Bool
+  /-- The initializer used by both new and host attachment, including an inherited one. -/
+  initializer : Option DeclId
+  /-- The function that runs after this class initializes its static storage. -/
+  startup : Option DeclId
   /-- The interfaces that it names itself. -/
   implements : List DeclId
   /-- Its own, in the order of the source. `members` are the variables of its objects, and `statics` those of the class
@@ -364,36 +358,48 @@ structure Class where
   of the bodies only which variables the construction leaves without a value. -/
   surface : String
 
+def Class.isIface (c : Class) : Bool := c.parent.isNone
+
+def Class.base (c : Class) : Option DeclId :=
+  match c.parent with
+  | some (.script d) => some d
+  | _ => none
+
 /-- The storage that has to be full when an object of it, or of a class below, is handed over, beside what the classes above it
 ask for. -/
 def Class.required (c : Class) : List String :=
   (c.needs ++ (c.members.filter (·.required)).map fun m => Sym.of c.name (.member m.name)).map Sym.text
 
+/-- The checked declaration behind a reference from another body. -/
+inductive ClassItem where
+  | field (m : Member) (static : Bool)
+  | func (f : Func)
+  | property (p : Asked)
+
+def ClassItem.name : ClassItem → String
+  | .field m _ => m.name
+  | .func f => f.name
+  | .property p => p.name
+
+def ClassItem.static : ClassItem → Bool
+  | .field _ s => s
+  | .func f => f.kind == .static || f.kind == .staticInit
+  | .property _ => false
+
 /-- The classes and interfaces of all scripts whose text could be read. -/
 structure Classes where
-  all    : Std.HashMap DeclId Class := {}
-  /-- Of each variable and function in them, the class that declares it. -/
-  owners : Std.HashMap DeclId DeclId := {}
+  all   : Std.HashMap DeclId Class := {}
+  /-- Exact references to checked declarations, indexed together with their owners. -/
+  items : Std.HashMap DeclId (DeclId × ClassItem) := {}
 
 namespace Classes
 variable (cs : Classes)
 
 def find? (d : DeclId) : Option Class := cs.all.get? d
 
-/-- The variable `d` of the objects of a class, and that class. -/
-def member? (d : DeclId) : Option (Class × Member) := do
-  let c ← (cs.owners.get? d).bind cs.find?
-  return (c, ← c.members.find? (·.decl == d))
-
-/-- The static variable `d`, and its class. -/
-def static? (d : DeclId) : Option (Class × Member) := do
-  let c ← (cs.owners.get? d).bind cs.find?
-  return (c, ← c.statics.find? (·.decl == d))
-
-/-- The function `d`, and the class or interface that declares it. -/
-def func? (d : DeclId) : Option (Class × Func) := do
-  let c ← (cs.owners.get? d).bind cs.find?
-  return (c, ← c.funcs.find? (·.decl == d))
+def field? (d : DeclId) : Option Member := do
+  let (_, .field m _) ← cs.items.get? d | none
+  return m
 
 /-- `c` and the scripts' classes above it, the nearest first. There are no more than there are classes. -/
 def line (c : Class) : List Class := go cs.all.size c
@@ -423,9 +429,9 @@ def asked (c : Class) : List (Class × Func) :=
   (cs.line c ++ cs.ifaces c).flatMap fun k => (k.funcs.filter (·.slotted)).map (k, ·)
 
 /-- The property `d` that an interface asks for, and that interface. -/
-def asked? (d : DeclId) : Option (Class × Asked) := do
-  let c ← (cs.owners.get? d).bind cs.find?
-  return (c, ← c.asks.find? (·.decl == d))
+def asked? (d : DeclId) : Option Asked := do
+  let (_, .property a) ← cs.items.get? d | none
+  return a
 
 /-- The variable `name` of the objects of `c`. No other class above it has one of that name (§2.2 point 2). -/
 def variable? (c : Class) (name : String) : Option (Class × Member) :=
@@ -433,10 +439,6 @@ def variable? (c : Class) (name : String) : Option (Class × Member) :=
 
 /-- The properties whose slots the objects of `c` answer for. -/
 def demands (c : Class) : List (Class × Asked) := (cs.ifaces c).flatMap fun k => k.asks.map (k, ·)
-
-/-- The `_init` that `c.new(...)` runs. Without one it takes nothing (§5.1.2 point 2). -/
-def init? (c : Class) : Option (Class × Func) :=
-  (cs.line c).findSome? fun k => (k.funcs.find? (·.kind == .init)).map (k, ·)
 
 end Classes
 
@@ -448,16 +450,19 @@ structure Position where
   column : UInt32
   deriving DecidableEq
 
+/-- A place as every text of the compiler has it. -/
+def placeText (path : String) : Option Position → String
+  | some at_ => s!"{path}:{at_.line}:{at_.column}"
+  | none => path
+
+/-- As every text of the compiler begins. -/
+def placed (path : String) (at_ : Option Position) (text : String) : String := s!"{placeText path at_}: {text}"
+
 /-- Words of a file: from the one with the number `first` on, up to and without `stop`. -/
 structure Span where
   first : UInt32
   stop  : UInt32
   deriving DecidableEq
-
-/-- A place as the program names it. -/
-def locOf (v : DeclView) (p : Out.Place) : CoreK.Loc :=
-  let (decl, role) := v.pieceText p.piece
-  .code decl role p.spot
 
 /-! ## What the parts give -/
 
@@ -478,51 +483,6 @@ structure Notice where
   at_  : Option Position
   text : String
 
-/-- A name of a warning in `@warning_ignore` or `@warning_ignore_start` (§2.5). -/
-structure Ignored where
-  code : String
-  /-- The word that says it, and where that stands. -/
-  word : UInt32
-  at_  : Option Position
-  /-- Where the warning is ignored. -/
-  over : Span
-
-structure File where
-  id     : UInt32
-  cls    : Class
-  /-- The classes and interfaces in it, each before those in it, in the order of the source. -/
-  inner  : List Class
-  /-- Of all its declarations. -/
-  heads  : List (DeclId × Head)
-  /-- The types in `@parent(T)` and `@owner(T)`, which no head has. They stand in the scope of the class of the file. -/
-  related : List Syntax.TypeExpr
-  /-- The annotations that `Class.properties` is written from, those of variables and the groups. -/
-  exports : List ((b : BodyId) × b.role.Tree)
-  /-- But for the annotations, which are checked with the declarations. -/
-  bodies : List ((b : BodyId) × b.role.Tree)
-  /-- The errors in the declarations and annotations, and what in them is not supported yet. The bodies are checked all
-  the same, but the file gets no program. -/
-  problems : List Problem
-  /-- The warnings and hints of the declarations. -/
-  said    : List Out.Diag
-  ignored : List Ignored
-
-/-- A file whose text has an error has that in place of the rest. -/
-structure Project where
-  view  : DeclView
-  /-- One for each script of the snapshot, in its order. -/
-  files : List (Except (List Problem) File)
-  /-- Those of files with problems too: other files are checked by their declarations, and their programs rest on them. -/
-  classes : Classes
-  /-- Of a place in the code, by the file that it is in. -/
-  position : Out.Place → Option Position
-  /-- The words of a place in the code, in the file that it is in. -/
-  span : Out.Place → Option Span
-  /-- Of a file without an error of its own: where the reason leads. -/
-  rests : (file : UInt32) → Out.Reason → Problem
-  /-- What becomes of a report in the code. -/
-  problem : Out.Diag → Problem
-
 /-- What the program of a file is written from. `bodies` has each body of `cls` and `inner` once. -/
 structure Checked where
   debug  : Bool
@@ -536,13 +496,6 @@ structure Checked where
   uses   : List DeclId := []
   loc    : Out.Place → CoreK.Loc
   line   : Out.Place → Option UInt32
-
-/-- Why there is no code of a body. -/
-structure Refused where
-  /-- With the warnings and hints of the check. -/
-  diags   : List Out.Diag
-  /-- Where nothing in `diags` is an error: what the body rests on has one, in another place. -/
-  because : Option Out.Reason := none
 
 /-- A warning or a hint as it goes out. -/
 structure Told where
@@ -572,5 +525,22 @@ structure SceneBuilt where
   notices : List Told
   /-- Empty only if all of it was checked. -/
   gaps    : List Gap
+
+/-- Linkage information for names selected by the checker. The host supplies
+its ABI on demand. A method has one range per operand, including the receiver
+and rest array when present. -/
+structure Externals where
+  text : NameId → String
+  engineBase : NameId → Option (Option NameId)
+  ranges : NameId → NameId → Option (List (Option IntRange))
+  libraryType : DeclId → Option String
+
+/-- Each file has its own result. Emission cannot query a script for an alternative. -/
+structure Analysis where
+  externals : Externals
+  debug : Bool
+  position : Out.Place → Option Position
+  files : List (String × Except (List Problem) Checked × List Notice)
+  scenes : Option (List SceneBuilt)
 
 end Front.Check.Program

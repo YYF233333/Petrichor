@@ -1,4 +1,4 @@
-import Front.Check.Program.Contract
+import Front.Check.Program.Context
 import Front.Check.Program.Project.Outline
 import Front.Check.Engine
 import Front.Scene
@@ -73,14 +73,6 @@ def prelude_ : String :=
 
 /-- The settings of the project, which have the autoloads. -/
 def settings : String := "res://project.godot"
-
-/-- A place as every text of the compiler has it. -/
-def placeText (path : String) : Option Position → String
-  | some at_ => s!"{path}:{at_.line}:{at_.column}"
-  | none => path
-
-/-- As every text of the compiler begins. -/
-def placed (path : String) (at_ : Option Position) (text : String) : String := s!"{placeText path at_}: {text}"
 
 /-! ## All of them -/
 

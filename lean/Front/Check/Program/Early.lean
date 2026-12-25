@@ -1,4 +1,4 @@
-import Front.Check.Program.Contract
+import Front.Check.Program.Context
 import Front.Check.Fold
 
 /-

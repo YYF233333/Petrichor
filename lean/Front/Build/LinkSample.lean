@@ -1,4 +1,4 @@
-import Front.Build.Answers
+import Front.Verify.Dispatch
 import Front.Build.Link
 
 /-
@@ -231,8 +231,9 @@ def fn (file path : UInt32) (name : String) (body : Bool := true) : Func :=
 
 def cls (file : UInt32) (name : String) (base : Option UInt32) (funcs : List Func) (implements : List UInt32 := [])
     (isIface := false) : Class :=
-  { decl := ⟨file, 0⟩, name := { file := .cls name }, path := "", outer := none, isIface, isAbstract := false
-    base := base.map (⟨·, 0⟩), bases := [], implements := implements.map (⟨·, 0⟩), members := [], funcs, fills := []
+  { decl := ⟨file, 0⟩, name := { file := .cls name }, path := "", outer := none, isAbstract := false
+    parent := if isIface then none else some (base.elim (.engine Word.Object) fun n => .script ⟨n, 0⟩)
+    display := name, counts := !isIface, initializer := none, startup := none, implements := implements.map (⟨·, 0⟩), members := [], funcs, fills := []
     statics := [], properties := [], surface := "" }
 
 def family : List Class :=
@@ -285,7 +286,7 @@ def judged (all : List Class) (text : String) (rows : Rows) : String :=
     let k ← CoreE.lowerChecked { p with sigma := { p.sigma with impls := p.sigma.impls ++ impls.toArray } }
     (check k).mapError (s!"not admitted: {·.show}")
     let classes : Classes := { all := .ofList (all.map fun c => (c.decl, c)) }
-    all.forM fun c => (Classes.answers classes c k).mapError ("declared: " ++ ·)
+    all.forM fun c => (Verify.Classes.answers classes c k).mapError ("declared: " ++ ·)
   match said with
   | .ok () => ""
   | .error e => e

@@ -13,9 +13,8 @@ What the library has stands in `src/ops/library.e` alone, from which the run tim
 rows too (`src/library/gen_rows.py`). A row of a program is a line of that file with the types
 of the program for its letters, and brings with it the rows that its preconditions name.
 
-What a script declares gives rows by its declaration alone, which `DeclView` has for the whole
-project. So a class says the same of itself in its own file and in every other one, and nothing
-here asks which of the two is written.
+Each script uses the checked declarations of the whole project. A class has the
+same signature in its file and in every file that refers to it.
 
 A row is only ever added, and one that is there already has to be the same. So a file can go on
 from the tables of others, and brings each row that it uses itself, with the unit whose it is.
@@ -45,8 +44,7 @@ end
 structure Cx where
   checked : Check.Program.Checked
   library : CoreK.Program
-  /-- The declarations of the whole project. -/
-  view    : DeclView
+  externals : Externals
   /-- Where the step stands that is written. -/
   at_     : Option Out.Place := none
 
@@ -270,51 +268,42 @@ def callKey : M Unit := do
 
 /-! ## Declarations -/
 
-def declaration (d : DeclId) : M Decl := do
-  let some e := (← read).view.decl? d | stop "a declaration is used that no script has"
-  return e
+def classFor (d : DeclId) : M Class := do
+  let some c := (← read).checked.classes.find? d | stop "a script class is missing from the checked project"
+  return c
 
-def nameOf (d : DeclId) : M String := do
-  let some n := (← declaration d).name | stop "a declaration is used that has no name"
-  return (← read).view.text n
+def itemFor (d : DeclId) : M ClassItem := do
+  let some (_, item) := (← read).checked.classes.items.get? d | stop "a member is missing from the checked project"
+  return item
 
-/-- The class or interface that declares `d`. -/
+def fieldFor (d : DeclId) : M Check.Program.Member := do
+  let .field m _ ← itemFor d | stop "a storage reference does not name a field"
+  return m
+
+def fieldType (d : DeclId) : M Ty := do
+  match ← itemFor d with
+  | .field m _ => return m.type
+  | .property p => return p.type
+  | .func _ => stop "a property reference names a function"
+
+def nameOf (d : DeclId) : M String := return (← itemFor d).name
+
 def ownerOf (d : DeclId) : M DeclId := do
-  let some p := (← declaration d).parent | stop "a member is used that no class declares"
-  return p
+  let some (owner, _) := (← read).checked.classes.items.get? d | stop "a member has no checked owner"
+  return owner
 
-/-- The unit that a declaration belongs to: its file. -/
-def unitOf (d : DeclId) : M String := return (← read).view.fact (.path d.file)
+def unitOf (d : DeclId) : M String := do
+  let cs := (← read).checked.classes
+  return (← classFor ((cs.items.get? d).map (·.1) |>.getD d)).path
 
-def typeName (d : DeclId) : M TypeName := do
-  let some n := (← read).view.typeName? d | stop "a type is used that has no name"
-  return n
+def typeName (d : DeclId) : M TypeName := return (← classFor d).name
 
-/-- The name of what belongs to the class or interface `c`. -/
 def symbolOf (c : DeclId) (what : Of) : M String := return (Sym.of (← typeName c) what).text
-
-/-- The type of a part of `d`. -/
-def typeOfPart (d : DeclId) (p : Part) : M Ty := do
-  let some t := (← read).view.item (.type d p) | stop "a declaration is used whose type is not known"
-  return t.ty
 
 /-! ## Classes -/
 
 /-- More than any class or type here has above it or in it. -/
 def deep : Nat := 1024
-
-/-- `n` is `RefCounted` or a class of the engine below it. -/
-def isCounted (v : DeclView) : (fuel : Nat) → NameId → Bool
-  | 0, _ => false
-  | fuel + 1, n => n == Word.RefCounted || (match (v.fact (.hostClass (.engine n))).bind (·.base) with
-    | some (.engine b) => isCounted v fuel b
-    | _ => false)
-
-/-- An object of the class can be one that counts references to it. A script that extends `Object` itself can stand on
-such a one, and its class cannot tell. -/
-def mayCount (v : DeclView) (c : ClassRef) : Bool :=
-  let native := nativeBase v.hier c
-  native == Word.Object || isCounted v deep native
 
 /-- The request that lets a value of the type go, which carries a holding. -/
 def letsGo (t : CoreK.TyId) : M Unit := discard <| request { types := [("T", t)] } "value.drop"
@@ -324,23 +313,20 @@ def engineClass : (fuel : Nat) → NameId → M String
   | 0, _ => stop "a class of the engine stands above itself"
   | fuel + 1, n => do
     let cx ← read
-    let name := (Sym.engine (cx.view.text n)).text
+    let name := (Sym.engine (cx.externals.text n)).text
     if (← get).known.contains name then return name
     -- `PackedScene` has a type parameter there.
     if cx.library.typeDecls.any (·.name == name) then
       declare name
       return name
-    let some h := cx.view.fact (.hostClass (.engine n)) | stop s!"{name} is no class of the engine"
-    let base ← h.base.mapM fun
-      | .engine b => engineClass fuel b
-      | .script _ => stop s!"{name} stands below a script"
+    let some parent := cx.externals.engineBase n | stop s!"{name} is no class of the engine"
+    let base ← parent.mapM (engineClass fuel)
     discard <| claim name "engine"
     addDecl (.cls name base #[] false #[] #[])
     return name
 
-/-- What the declaration `d` of the type `name` says beside what stands above it. -/
-def addInfo (d : DeclId) (name : String) : M Unit := do
-  let some c := (← read).checked.classes.find? d | stop s!"{name} is used, whose declaration nobody has read"
+/-- The checked class information included in the artifact. -/
+def addInfo (c : Class) (name : String) : M Unit := do
   let row : CoreK.DeclInfo := {
     name, form := if c.isIface then .interface else if c.isAbstract then .abstract else .concrete
     outer := ← c.outer.mapM (symbolOf · .self), required := c.required.toArray, print := digest c.surface }
@@ -351,28 +337,22 @@ references brings the request that lets one go, as this says that its values car
 def scriptClass : (fuel : Nat) → DeclId → M String
   | 0, _ => stop "a class stands above itself"
   | fuel + 1, d => do
-    let v := (← read).view
-    let e ← declaration d
-    if (v.around d).any (v.arity · != 0) then stop "a class with type parameters is not supported yet"
-    let name ← symbolOf d .self
-    if ← claim name (← unitOf d) then
-      addInfo d name
-      let interfaces (is : List IfaceApp) : M (Array CoreK.TyId) :=
-        is.toArray.mapM fun i => do type (.named (← scriptClass fuel i.iface) #[])
-      match e.kind with
-      | .cls => do
-        let up := (v.item (.cls d)).says
-        let base ← match up.base.cls with
+    let c ← classFor d
+    let name := (Sym.of c.name .self).text
+    if ← claim name c.path then
+      addInfo c name
+      let interfaces : M (Array CoreK.TyId) :=
+        c.implements.toArray.mapM fun i => do type (.named (← scriptClass fuel i) #[])
+      match c.parent with
+      | some parent =>
+        let base ← match parent with
           | .engine n => engineClass deep n
-          | .script b => do
-            if (v.decl? b).isNone then stop "a script that extends one of another language is not supported yet"
-            scriptClass fuel b
-        addDecl (.cls name (some base) #[] true #[] (← interfaces up.implements))
-        if mayCount v (.script d) then letsGo (← type (.named name #[]))
-      | .iface => do
+          | .script b => scriptClass fuel b
+        addDecl (.cls name (some base) #[] true #[] (← interfaces))
+        if c.counts then letsGo (← type (.named name #[]))
+      | none =>
         declare "Object"
-        addDecl (.iface name #[] (← interfaces (v.item (.iface d)).says.parents))
-      | _ => stop s!"{name} is no class and no interface"
+        addDecl (.iface name #[] (← interfaces))
     return name
 
 /-! ## Types -/
@@ -397,7 +377,6 @@ def isKey : Ty → Bool
 def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
   | 0, _ => stop "a type is made of too many others"
   | fuel + 1, t => do
-    let v := (← read).view
     let leaf (name : String) : M (CoreK.TyId × List CoreK.TyId) := do
       let t ← type (.named name #[])
       return (t, [t])
@@ -411,14 +390,11 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
     | .variant => leaf "Variant"
     | .builtin b => leaf (DeclView.builtinText b)
     | .cls (.engine n) _ => leaf (← engineClass deep n)
-    | .cls (.script d) [] => do
-      if (v.decl? d).isNone then stop "a class of another language is not supported yet"
-      leaf (← scriptClass deep d)
-    | .iface d [] => leaf (← scriptClass deep d)
+    | .cls (.script d) [] | .iface d [] => leaf (← scriptClass deep d)
     -- It is its number (`Check.Form.number`).
     | .enum_ (.engine ..) _ => leaf "int"
-    | .enum_ (.script d) [] | .struct_ d [] => match v.typeSym? d with
-      | some (.library n) => do
+    | .enum_ (.script d) [] | .struct_ d [] => match (← read).externals.libraryType d with
+      | some n => do
         declare n
         leaf n
       | _ => stop "values of a struct or an enum of a script are not supported yet"
@@ -459,7 +435,7 @@ def owns (t : Ty) : M Bool := do
 
 /-- A reference to an object of the class or interface `c`. -/
 def referTo (c : DeclId) : M CoreK.TyId := do
-  coreType (if (← declaration c).kind == .iface then .iface c [] else .cls (.script c) [])
+  coreType (if (← classFor c).isIface then .iface c [] else .cls (.script c) [])
 
 /-- The receiver of a method of `c`, and what finds the slots of its objects: it keeps no object alive that counts
 references to it (§8.2.2). -/
@@ -480,25 +456,22 @@ def liveOf (c : DeclId) : M UInt32 := do storage (← namesOf c) "rt.binding_liv
 
 /-- The storage of the variable `d`, which the class `c` declares. An object finds that of its own, and nothing that of a
 static one. -/
-def slotOf (c d : DeclId) : M UInt32 := do
+def slotOf (c : DeclId) (m : Check.Program.Member) (static : Bool) : M UInt32 := do
   let ν ← namesOf c
-  let x ← nameOf d
-  let (row, what) := if (← declaration d).static then ("static.script.C.s", Of.static x) else ("member.script.C.s", Of.member x)
-  let content ← coreType (← typeOfPart d .value)
+  let (row, what) := if static then ("static.script.C.s", Of.static m.name) else ("member.script.C.s", Of.member m.name)
+  let content ← coreType m.type
   storage { ν with types := ("T", content) :: ν.types, rows := (row, ← symbolOf c what) :: ν.rows } row
 
-/-- That of the variables that the class `c` itself declares, those of its objects or the static ones, in the order of the
-source. The run time lays the ones out in it, and lets go of the others from its end. -/
-def slotsOf (c : DeclId) (static : Bool := false) : M Unit := do
-  let v := (← read).view
-  for d in v.fact (.members c) do
-    if (v.decl? d).any fun e => e.kind == .var && e.static == static && e.name.isSome then discard <| slotOf c d
+/-- The checked order determines layout and destruction order. -/
+def slotsOf (c : Class) (static : Bool := false) : M Unit := do
+  for m in (if static then c.statics else c.members) do discard <| slotOf c.decl m static
 
-/-- That of the variable `d`. It comes with all others of its kind in the class, whose order says where each is. -/
+/-- Storage is laid out together with the other fields of the same class. -/
 def storageOf (d : DeclId) : M UInt32 := do
   let c ← ownerOf d
-  slotsOf c (← declaration d).static
-  slotOf c d
+  let .field m static ← itemFor d | stop "a storage reference does not name a field"
+  slotsOf (← classFor c) static
+  slotOf c m static
 
 /-! ## Entries and slots -/
 
@@ -546,21 +519,19 @@ def Callee.home : Callee → DeclId
 
 /-- It takes an object of the class behind the context. A slot does so for a static function too, which it chooses by it. -/
 def Callee.onObject : Callee → M Bool
-  | .func d | .init d | .getter d | .setter d => return !(← declaration d).static
+  | .func d | .init d | .getter d | .setter d => return !(← itemFor d).static
   | .new _ | .start _ => return false
   | _ => return true
 
 /-- The parameters of the function `d`, how many of them a call has to give, and its result. -/
-def signature (d : DeclId) : M (List Ty × Nat × Ty) := do
-  let some s := ((← read).view.sigView? d).map (·.sig) | stop "a function is used whose signature is not known"
-  if s.async then stop "calling an async function is not supported yet"
-  if s.rest.isSome then stop "a function with any number of parameters is not supported yet"
-  return (s.req ++ s.opt, s.req.length, s.ret)
+def signature (d : DeclId) : M Sig := do
+  let .func f ← itemFor d | stop "a call does not name a checked function"
+  return f.toSig
 
 /-- `Args[G]` of the function `d` (§8.2.1 point 3): the tag `Aj` has the first `j` arguments. None where a call has to
 give all of them, which then stand one by one. -/
 def argsOf (d : DeclId) : M (Option CoreK.TyId) := do
-  let (params, least, _) ← signature d
+  let { params, least, .. } ← signature d
   if least == params.length then return none
   let ts ← params.mapM coreType
   let arms := ((List.range (params.length + 1)).drop least).map fun j => (s!"A{j}", ((ts.take j).map ("", ·)).toArray)
@@ -571,23 +542,13 @@ def argsOf (d : DeclId) : M (Option CoreK.TyId) := do
 /-- What a call of `d` takes behind the receiver, and what it gives. -/
 def passes (d : DeclId) : Via → M (List CoreK.TyId × List CoreK.TyId)
   | .call => do
-    let (params, _, result) ← signature d
+    let { params, result, .. } ← signature d
     let given ← match ← argsOf d with
       | some t => pure [t]
       | none => params.mapM coreType
     return (given, ← coreResult result)
-  | .get => return ([], [← coreType (← typeOfPart d .value)])
-  | .set => return ([← coreType (← typeOfPart d .value)], [])
-
-/-- The nearest `_init` from the class `c` up. -/
-def initOf : (fuel : Nat) → DeclId → M (Option DeclId)
-  | 0, _ => return none
-  | fuel + 1, c => do
-    let v := (← read).view
-    if let some d := v.firstOf .func (v.fact (.named c Word._init)) then return some d
-    match (v.item (.cls c)).says.base.cls with
-    | .script b => if (v.decl? b).isSome then initOf fuel b else return none
-    | .engine _ => return none
+  | .get => return ([], [← coreType (← fieldType d)])
+  | .set => return ([← coreType (← fieldType d)], [])
 
 /-- An entry of the class or interface `c`. Nothing runs in a task yet. So each takes the context `sync` alone, has no
 `stop` exit and needs no check for a planned one (§8.2.3 point 5). `delta`: whether it counts as a layer of calls (§4.1.3
@@ -602,7 +563,7 @@ def entryOf (c : DeclId) (what : Of) (self : Bool) (delta : Option Bool) (params
 
 /-- Both ways of building an object pass the same arguments to its constructor. -/
 private def constructorParams (c : DeclId) : M (List CoreK.TyId) := do
-  let some d ← initOf deep c | return []
+  let some d := (← classFor c).initializer | return []
   return (← passes d .call).1
 
 def Callee.contract : Callee → M CoreK.Contract
@@ -610,13 +571,13 @@ def Callee.contract : Callee → M CoreK.Contract
     let (params, outputs) ← passes d .call
     entryOf (← ownerOf d) (.code (.func (← nameOf d))) (← (Callee.func d).onObject) (some true) params outputs
   | .init d => do
-    entryOf (← ownerOf d) (.code (.init (← nameOf d))) (← (Callee.init d).onObject) (some true) [] [← coreType (← typeOfPart d .value)]
+    entryOf (← ownerOf d) (.code (.init (← nameOf d))) (← (Callee.init d).onObject) (some true) [] [← coreType (← fieldType d)]
   | c@(.getter d) => do
     let (params, outputs) ← passes d .get
-    entryOf (← ownerOf d) (.code (.get (← nameOf d))) (← c.onObject) (some ((← declaration d).getter == some .inline)) params outputs
+    entryOf (← ownerOf d) (.code (.get (← nameOf d))) (← c.onObject) (some ((← fieldFor d).getter == some .code)) params outputs
   | c@(.setter d) => do
     let (params, outputs) ← passes d .set
-    entryOf (← ownerOf d) (.code (.set (← nameOf d))) (← c.onObject) (some ((← declaration d).setter == some .inline)) params outputs
+    entryOf (← ownerOf d) (.code (.set (← nameOf d))) (← c.onObject) (some ((← fieldFor d).setter == some .code)) params outputs
   | .fields c => entryOf c .fields true (some false) [] []
   | .readyFields c => entryOf c .readyFields true (some false) [] []
   | .attach c => do entryOf c .attach true none (← constructorParams c) []
@@ -636,7 +597,7 @@ where
   nothing to do with it (§2.6.3): the entry in the slot sets its class up and calls it. That call counts the layer, as it
   comes behind the class. To read or write a property is no call by itself (§4.1.3 point 2). -/
   slotContract (d : DeclId) (via : Via) : M CoreK.Contract := do
-    let layer := via matches .call && !(← declaration d).static
+    let layer := via matches .call && !(← itemFor d).static
     let some line := (← read).library.contracts.find? (·.name == "script.C.self.m") | stop "the library has no slot"
     let c ← ownerOf d
     let (params, outputs) ← passes d via

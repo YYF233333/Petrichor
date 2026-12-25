@@ -80,5 +80,6 @@ import Front.Check.Scene
 import Front.Check.Decl.Tables
 import Front.Check.Decl.Items
 import Front.Work
+import Front.Check.Program
 import Front.Build
 import Front.Build.LinkSample
