@@ -10,7 +10,9 @@
 #include <godot_cpp/classes/resource_format_saver.hpp>
 #include <godot_cpp/classes/script_extension.hpp>
 #include <godot_cpp/classes/script_language.hpp>
+#include <godot_cpp/core/property_info.hpp>
 #include <godot_cpp/templates/hash_map.hpp>
+#include <godot_cpp/templates/hash_set.hpp>
 
 #include <memory>
 #include <string>
@@ -32,11 +34,21 @@ namespace petrichor {
 
 struct PetInstance;
 
-// What the engine reads and writes by a name: C.extends.p.get(Ctx, C) -> (T) and
-// C.extends.p.set(Ctx, C, T) -> ().
+// What the engine finds by a name (spec §6.3.1), as the program publishes it. All that it
+// calls, reads, writes, asks for and lists comes from the tables of these two.
+
+// C.extends.m(Ctx, C, ...).
+struct Method {
+	uint32_t entry = 0;
+	godot::PropertyInfo result; // Without a type and NIL_IS_VARIANT where it gives nothing.
+	std::vector<godot::PropertyInfo> params; // Without names: an entry has none of the source's.
+};
+
+// C.extends.p.get(Ctx, C) -> (T) and C.extends.p.set(Ctx, C, T) -> ().
 struct Property {
-	uint32_t get;
-	uint32_t set;
+	uint32_t get = 0;
+	uint32_t set = 0;
+	godot::PropertyInfo info;
 };
 
 class PetScript : public godot::ScriptExtension {
@@ -45,6 +57,12 @@ class PetScript : public godot::ScriptExtension {
 	// The members that the engine finds by their names without an entry: those of a test's
 	// fixture, which of_artifact fills in as it makes the script. No other script has any.
 	godot::HashMap<godot::StringName, const Member *> fixture_members;
+	// The engine's classes that fits() has found to fit.
+	mutable godot::HashSet<godot::StringName> fitting;
+
+	// Whether an object of the engine's class leaves the script the names that it publishes
+	// (spec §6.3.1). It reports each that the class has a member of its own by.
+	bool fits(const godot::StringName &p_class) const;
 
 protected:
 	static void _bind_methods();
@@ -54,7 +72,7 @@ public:
 	const ScriptClass *cls = nullptr; // Of the image.
 	godot::Ref<PetScript> parent; // That of the script's class that it extends.
 	godot::StringName base; // The engine's class.
-	godot::HashMap<godot::StringName, uint32_t> methods; // m: the entry C.extends.m, or a base's.
+	godot::HashMap<godot::StringName, Method> methods; // With those of the bases.
 	std::vector<uint32_t> notifications; // C.extends._notification of each class that has one, the base's first.
 	// What the host runs on an object that the script is attached to (spec
 	// §5.1.2): C.class.attach(Ctx, C).
@@ -78,13 +96,12 @@ public:
 	// Of a class whose code the image has: the script that there is, or a new
 	// one. Null with an error pushed where it cannot be one.
 	static godot::Ref<PetScript> of_class(const exec::Image &p_image, const ScriptClass &p_class);
-	// Of the class of that name in the program that was loaded last with its
-	// code, or null where none is there.
+	// Of a class by its name in the program that names it (Within). Null where that program
+	// has no code of it: a class of another file, which has no program here yet, even while
+	// a script of that name is loaded.
 	static godot::Ref<PetScript> named(const std::string &p_class);
-	// Notes where the classes of a program are, before it is bound.
-	static void remember(const exec::Image &p_image, const ProgramClasses &p_classes);
 	static bool is_known(const std::string &p_class);
-	int32_t find(const godot::StringName &p_method) const;
+	const Method *method(const godot::StringName &p_name) const;
 	const Property *property(const godot::StringName &p_name) const;
 	// Null but for a test's fixture.
 	const Member *member(const godot::StringName &p_name) const;
@@ -115,7 +132,7 @@ public:
 	godot::StringName _get_doc_class_name() const override { return godot::StringName(); }
 	godot::TypedArray<godot::Dictionary> _get_documentation() const override { return {}; }
 	godot::String _get_class_icon_path() const override;
-	bool _has_method(const godot::StringName &p_method) const override { return find(p_method) >= 0; }
+	bool _has_method(const godot::StringName &p_method) const override { return method(p_method) != nullptr; }
 	bool _has_static_method(const godot::StringName &p_method) const override { return false; }
 	godot::Variant _get_script_method_argument_count(const godot::StringName &p_method) const override;
 	godot::Dictionary _get_method_info(const godot::StringName &p_method) const override;
@@ -129,7 +146,7 @@ public:
 	godot::Variant _get_property_default_value(const godot::StringName &p_property) const override { return godot::Variant(); }
 	void _update_exports() override {}
 	godot::TypedArray<godot::Dictionary> _get_script_method_list() const override;
-	godot::TypedArray<godot::Dictionary> _get_script_property_list() const override { return {}; }
+	godot::TypedArray<godot::Dictionary> _get_script_property_list() const override;
 	int32_t _get_member_line(const godot::StringName &p_member) const override { return -1; }
 	godot::Dictionary _get_constants() const override { return godot::Dictionary(); }
 	godot::TypedArray<godot::StringName> _get_members() const override { return {}; }

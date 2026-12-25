@@ -65,6 +65,23 @@ struct TaskRecord {
 	std::string entry;
 };
 
+// The program that names a class on this thread, for as long as this is there: the
+// one whose rows are bound, that runs, or whose value crosses. All programs share the
+// description of a type (exec::TypeRecord), so the name of a class alone does not tell
+// which of two programs with a class of that name is meant (PetScript::named).
+class Within {
+	const exec::Image *outer;
+
+public:
+	explicit Within(const exec::Image &p_image);
+	~Within();
+	Within(const Within &) = delete;
+	Within &operator=(const Within &) = delete;
+
+	// The innermost, or null.
+	static const exec::Image *image();
+};
+
 class Runtime final : public exec::Host {
 public:
 	static Runtime &get();
@@ -102,11 +119,14 @@ public:
 	static bool to_variant(const exec::Image &p_image, k::TyId p_type, const exec::Slot *p_slots, godot::Variant &r_value);
 	static const char *gone(const exec::Image &p_image, k::TyId p_type);
 	static bool to_slots(const exec::Image &p_image, k::TyId p_type, const godot::Variant &p_value, std::vector<exec::Slot> &r_out);
-	// A Fault of the run time's, of a kind of src/ops/ops.txt, without a site.
-	static exec::Slot fault(const char *p_kind);
+	// A Fault of the run time's, of a kind of src/ops/ops.txt.
+	static exec::Slot fault(const char *p_kind, uint32_t p_site = exec::NO_SITE);
 	// The text of a ProgramError of a run of the image.
 	static std::string fault_text(const exec::Image &p_image, exec::Slot p_fault);
 	void report(const exec::Image &p_image, exec::Slot p_fault, const std::string &p_entry);
+	// Reports a ProgramError that no run raised: the host turned away what it was asked
+	// for. `p_what` tells what that was.
+	void refuse(const exec::Image &p_image, const char *p_kind, uint32_t p_site, const std::string &p_what);
 	void report_stuck(const std::string &p_entry);
 	std::string last_report;
 	// For tests: each task's end as "entry exit(values)", while on.
@@ -161,6 +181,7 @@ private:
 	uint64_t open_wait(TaskRecord *p_task, uint64_t p_source, const godot::StringName &p_signal);
 	void close_wait(uint64_t p_ticket);
 	std::shared_ptr<TaskRecord> find(TaskRecord *p_task);
+	void say(const exec::Image &p_image, exec::Slot p_fault, const std::string &p_entry, const std::string &p_what);
 
 	static uint32_t fail(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t fail_with(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
