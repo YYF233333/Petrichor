@@ -57,13 +57,15 @@ def play(args, timeout):
     return code or int(bool(found))
 
 
-def new_project(project):
+def new_project(project, *, prelist=True):
     """A project with the libraries alone, in the place of what an earlier run left there."""
     if os.path.exists(project):
         shutil.rmtree(project)
     source = os.path.join(ROOT, "tests", "exec", "project")
     shutil.copytree(os.path.join(source, "bin"), os.path.join(project, "bin"))
     shutil.copy(os.path.join(source, "petrichor.gdextension"), project)
+    if not prelist:
+        return
     # The engine loads at startup the extensions that this file lists
     # (core/register_core_types.cpp:404, core/extension/gdextension_manager.cpp:329-341;
     # 6b1d992), as the editor writes it when it finds them. The project has

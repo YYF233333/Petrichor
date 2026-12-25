@@ -1,0 +1,41 @@
+"""Build a fresh PET project, then open it again with the cache Godot made.
+
+    python tests/exec/cold.py GODOT
+
+The first scan discovers extensions (editor/file_system/editor_file_system.cpp:331-348,
+core/extension/gdextension_manager.cpp:393-415, Godot 6b1d992). Prelisting the extension
+as in the other execution tests skips this path. A build can write its program and still
+fail as the editor exits.
+"""
+
+import pathlib
+import shutil
+import sys
+import tempfile
+
+from rebuild import built
+from run import GODOT, ROOT, new_project, run
+
+
+def check(godot):
+    with tempfile.TemporaryDirectory(dir=pathlib.Path(ROOT) / "build") as folder:
+        project = pathlib.Path(folder) / "game"
+        new_project(project, prelist=False)
+        source = pathlib.Path(__file__).parent
+        shutil.copy(source / "project/project.godot", project)
+        shutil.copy(source / "pet/count.pet", project)
+        if (project / ".godot").exists():
+            raise RuntimeError("The first build needs a project without .godot")
+        passed = True
+        for step in ("first scan", "reopen"):
+            (project / ".godot/petrichor/count.petk").unlink(missing_ok=True)
+            code = run([godot, "--headless", "--path", str(project), "--build-solutions", "--quit"], 180)
+            made = bool(built(project, "count.petk"))
+            print(f"{step}: editor exit {code}, wrote count.petk: {made}", flush=True)
+            if code or not made:
+                passed = False
+        return passed
+
+
+if __name__ == "__main__":
+    sys.exit(0 if check(sys.argv[1] if len(sys.argv) > 1 else GODOT) else 1)

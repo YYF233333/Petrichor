@@ -50,7 +50,7 @@ STAGES = [
      [["texts", [*PY, "tests/front/texts.py"]], ["index", [*PY, "tests/cases/index.py"]], ["cases", [*PY, "tests/cases/run.py"]],
       ["mutants", [*PY, "tests/cases/run.py", "--mutants", "5"]], ["pairs", [*PY, "tests/cases/run.py", "--pairs", "40"]], ["godot", [*PY, "tests/exec/run.py", "GODOT"]]],
      [["editor", [*PY, "tests/editor/run.py", "GODOT"]], ["editor-real", [*PY, "tests/editor/run.py", "GODOT", "--reports"]]],
-     ["library", [*PY, "tests/library/run.py", "GODOT"]], ["source", [*PY, "tests/exec/source.py", "GODOT"]],
+     ["library", [*PY, "tests/library/run.py", "GODOT"]], [["cold", [*PY, "tests/exec/cold.py", "GODOT"]], ["source", [*PY, "tests/exec/source.py", "GODOT"]]],
      # What the compiler makes of scripts, first without the engine and then in the editor.
      [["compile", [*PY, "tests/compile/run.py"]], ["project-lean", [*PY, "tests/exec/project_build.py", "lean"]],
       ["project-godot", [*PY, "tests/exec/project_build.py", "godot", "--exe", "GODOT"]],
