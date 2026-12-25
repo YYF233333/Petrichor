@@ -93,7 +93,6 @@ language/language_check.pet:304: undeclared at `Registered`: "Registered" is not
 language/rest_check.pet:33: not_by_name at `"joined"`: The engine finds "joined" by its name only if it is marked @reflect.
 language/rest_check.pet:42: mismatch at `hear`: Expected "func(int, String) -> void", found "func(int, ...Array[Variant]) -> void".
 language/rest_check.pet:44: mismatch at `hear`: Expected "func(int, String) -> void", found "func(int, ...Array[Variant]) -> void".
-language/static_child.pet:11: inherited at `label`: "StaticCheck", which this class extends, already has "label". Choose another name.
 language/struct_check.pet:212: mismatch at `saved`: Expected "Variant", found "Saved".
 language/values_check.pet:296: no_file at `"icons/annotation.svg"`: There is no file "icons/annotation.svg".
 language/values_check.pet:365: not_iterable at `[0]`: "Variant" has no elements for "[...]".

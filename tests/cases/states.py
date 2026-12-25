@@ -27,11 +27,12 @@ def short(state):
     return "right" if state in RIGHT else "wrong" if state in WRONG else "not run"
 
 
-def show(title, lines):
+def show(title, lines, *, full=False):
     if lines:
-        print(f"\n{title}:", *(f"  {line}" for line in lines[:SHOWN]), sep="\n")
-        if len(lines) > SHOWN:
-            print(f"  and {len(lines) - SHOWN} more")
+        shown = lines if full else lines[:SHOWN]
+        print(f"\n{title}:", *(f"  {line}" for line in shown), sep="\n")
+        if len(lines) > len(shown):
+            print(f"  and {len(lines) - len(shown)} more")
 
 
 def against(path, now):

@@ -16,6 +16,7 @@
   compiler may report that a constant always fails, and nothing else.
 - --only takes the programs with TEXT in their names, and shows all that is reported
   for them.
+- --full keeps every unmatched diagnostic in the log, including those beyond the preview.
 - --warnings lists the warnings and hints without a mark, which are no failure.
 - --write lists the marks with how each has come out, and --against compares them with
   such a list of another revision, one by one (states.py).
@@ -250,8 +251,8 @@ def names_of(project, places):
     for path, line, what in places:
         file = files.get(path)
         above = file.bytes.decode(errors="replace").splitlines()[:line] if file else []
-        # A program with planted mistakes has the name of its case and a number.
-        source = re.sub(r"(\.pet)?(\+\d+)?$", "", file.source) if file else path
+        # The same line in different mutations can fail independently.
+        source = file.source.removesuffix(".pet") if file else path
         title = next((m[1] for l in reversed(above) if (m := re.fullmatch(rf"#> (?:(?:{index.ADDRESS} ?)+|{index.GODOT}): (.+)", l))), "")
         name = f"{source}{': ' + title if title else ''} | {what} | {above[-1].strip() if above else ''}"
         times[name] += 1
@@ -268,7 +269,6 @@ def compare(project, reports, parts, r_count, r_wrong, r_states):
 
     def add(kind, at, mark, near, name):
         r_wrong[kind].append((at, mark, near, name))
-        # Several mutants of a program have marks of the same name.
         if kind != "waiting" or r_states.get(name, "found") == "found":
             r_states[name] = kind
 
@@ -316,6 +316,7 @@ def main():
     options.add_argument("--pairs", type=int)
     options.add_argument("--only")
     options.add_argument("--warnings", action="store_true")
+    options.add_argument("--full", action="store_true")
     options.add_argument("--write", type=pathlib.Path)
     options.add_argument("--against", type=pathlib.Path)
     given = options.parse_args()
@@ -346,7 +347,8 @@ def main():
                        ("missed", "no report"), ("too much", "an error without a mark"), ("without a mark", "warnings and hints")):
         if kind == "without a mark" and not given.warnings:
             continue
-        states.show(f"{kind}: {what}", [f"{at}" + (f" {mark}" if mark else "") + "".join(f"{', but' if mark else ''} {r.code or 'no code'} at column {r.column + 1}: {r.text}" for r in near) for at, mark, near, _ in wrong[kind]])
+        lines = [f"{at}" + (f" {mark}" if mark else "") + "".join(f"{', but' if mark else ''} {r.code or 'no code'} at column {r.column + 1}: {r.text}" for r in near) for at, mark, near, _ in wrong[kind]]
+        states.show(f"{kind}: {what}", lines, full=given.full)
     for project, why in ended:
         print(f"\nthe program ended in {project.name}: {why}")
 

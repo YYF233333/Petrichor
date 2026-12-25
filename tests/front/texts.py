@@ -107,6 +107,8 @@ def main():
     faults = [r for r in reports if r[0] == "internal"]
     if faults:
         print(f"{len(faults)} internal errors in the programs for the diagnostic texts")
+        for _, line, begin, _, text in faults:
+            print(f"  {line.strip()} at column {begin + 1}: {text}")
     rows = [r for r in reports if r[0] != "internal"]
     order = {code: n for n, code in enumerate(codes)}
     made = page(sorted(rows, key=lambda row: order.get(row[0], len(codes))))

@@ -1,12 +1,16 @@
 """Runs all checks on one state of the sources, and says later whether a commit has passed them.
 
-    python tools/check_all.py --godot EXE [--only STEP,...]
+    python tools/check_all.py --godot EXE [--only STEP,...] [--against PREVIOUS_RUN]
     python tools/check_all.py --verify [COMMIT]
 
 A run writes to a folder of its own, build/check/<time>-<tree>: the log of each step, and at
 the end result.json with the exit code of each. It counts only for the sources that it began
 with: the tracked files are read into a git tree before and after, and a run during which they
 changed is worth nothing, whatever its steps say.
+
+--against names a previous run folder. It lists changes even within steps that failed
+both times. The complete difference goes to changes.txt. Added diagnostics may reflect
+changes to the inputs too. No comparison can turn a failing step into a pass.
 
 --verify looks for a run on exactly the tree of COMMIT (HEAD without one) in which every step
 below ended with 0. A step that is missing, that failed or that came later into this list is
@@ -17,6 +21,7 @@ build, or of what a step itself skips. Each step prints that in its log.
 """
 
 import argparse
+import collections
 import concurrent.futures
 import json
 import os
@@ -67,6 +72,7 @@ def steps_of(stages):
 
 
 STEPS = [name for name, _ in steps_of(STAGES)]
+CASES = ("cases", "mutants", "pairs")
 
 
 def git(*args, **env):
@@ -113,6 +119,8 @@ def run(step, folder, godot):
         env.update(PETRICHOR_SYNTAX_BYTES="build/syntax-bytes", PETRICHOR_LEAN_LIBRARY=str(library[0]) if library else "missing", PETRICHOR_FRONT_SAMPLES="build/front-samples",
                    PETRICHOR_FRONT_FACTS="build/front-facts", PETRICHOR_FRONT_PROJECTS=PROJECTS)
         command = [str(ROOT / "tests/compiler/bin" / ("compiler_tests" + EXE))]
+    elif name in CASES:
+        command += ["--full", "--write", str(folder / f"{name}.states")]
     started = time.time()
     with open(folder / f"{name}.log", "wb") as log:
         try:
@@ -128,7 +136,57 @@ def chain(item, folder, godot):
     return [run(item, folder, godot)] if isinstance(item[0], str) else [run(step, folder, godot) for step in item]
 
 
-def check(godot, only):
+def observations(folder, name):
+    """Keep multiplicities. A second report at the same place can itself be the regression."""
+    path = folder / (name + (".states" if name in CASES else ".log"))
+    if not path.is_file():
+        return None
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    if name in CASES:
+        return collections.Counter(line for line in lines if not line.startswith(("found | ", "#")))
+    if name == "editor-real":
+        lines = [line for line in lines if ": only in the " in line or ": exit " in line]
+    elif name == "compiler-tests":
+        # Keep a failure with its project and captured item, even if another one fails the same assertion.
+        failures = []
+        for line in lines:
+            if ": ERROR:" in line or ": FATAL ERROR:" in line:
+                failures.append(line)
+            elif failures and line.startswith(("  values:", "  logged:", "          of :=")):
+                failures[-1] += " " + line.strip()
+        lines = failures
+    return collections.Counter(lines)
+
+
+def changes(previous, folder, result):
+    before = json.loads((previous / "result.json").read_text(encoding="utf-8"))
+    if any(r["tree"] != r["tree at the end"] or r.get("not in git") for r in (before, result)):
+        print("Cannot compare runs with changing or untracked sources.")
+        return
+    with (folder / "changes.txt").open("w", encoding="utf-8") as out:
+        def note(line):
+            print(line)
+            print(line, file=out)
+
+        note(f"Comparing {previous} ({before['tree']}) to {folder} ({result['tree']})")
+        for name in STEPS:
+            old_code, code = before["steps"].get(name), result["steps"].get(name)
+            if old_code != code:
+                note(f"{name}: {before['steps'].get(name, 'not run')} -> {result['steps'].get(name, 'not run')}")
+            if name not in (*CASES, "texts", "editor-real", "compiler-tests") or old_code is None or code is None:
+                continue
+            old, new = observations(previous, name), observations(folder, name)
+            if old is None or new is None:
+                note(f"{name}: no comparison, missing results")
+                continue
+            added, gone = new - old, old - new
+            note(f"{name}: {sum(added.values())} added, {sum(gone.values())} removed")
+            for sign, items in (("+", added), ("-", gone)):
+                for line in sorted(items.elements()):
+                    print(sign, line, file=out)
+
+
+def check(godot, only, previous=None):
     before, head = tree(), git("rev-parse", "HEAD")
     folder = RUNS / f"{time.strftime('%m%d-%H%M%S')}-{before[:10]}"
     folder.mkdir(parents=True)
@@ -154,6 +212,8 @@ def check(godot, only):
     print("not run:", ", ".join(result["not run"]) or "none")
     if after != before:
         print("worth nothing: these changed while it ran:", git("diff", "--name-only", before, after).replace("\n", ", "))
+    if previous:
+        changes(previous, folder, result)
     return problems(result, before)
 
 
@@ -184,6 +244,7 @@ def verify(commit):
 def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument("--godot")
+    options.add_argument("--against", type=pathlib.Path, help="compare diagnostics with a previous run folder")
     options.add_argument("--only", help="names of steps with commas; such a run never counts as a pass")
     options.add_argument("--verify", nargs="?", const="HEAD", metavar="COMMIT")
     given = options.parse_args()
@@ -191,10 +252,12 @@ def main():
         return verify(given.verify)
     if not given.godot:
         options.error("--godot EXE, the engine that the tests run in")
+    if given.against and not (given.against / "result.json").is_file():
+        options.error("--against needs a run folder with result.json")
     only = set(given.only.split(",")) if given.only else set()
     if unknown := only - set(STEPS):
         options.error(f"no such step: {', '.join(sorted(unknown))}; there are {', '.join(STEPS)}")
-    return 1 if check(given.godot, only) else 0
+    return 1 if check(given.godot, only, given.against) else 0
 
 
 if __name__ == "__main__":
