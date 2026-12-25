@@ -150,7 +150,7 @@ def receiver (c : Cx) (on : Option UInt32) : Judge St View :=
 def means (c : Cx) (x : NameId) : Judge St Bool := do
   if !(← look (.named x)).isEmpty then return false
   for a in c.here.levels do
-    if (← levelIn c.here x true a).1.isSome then return false
+    if (← levelOf c.here x true a).1.isSome then return false
   return (← .fact (.global x)).any Front.Global.isAutoload
 
 /-- The type of the node at `path`, seen from a receiver of the type `of`. `from_`: the path to

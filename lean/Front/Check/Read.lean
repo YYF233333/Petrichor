@@ -250,7 +250,7 @@ def name (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Step :=
     | some y => match ← look (.alias y) with
       | some t => return .type t
       | none => return .local y
-    | none => bareIn c.here n x
+    | none => bare c.here n x
 
 /-- What the member `x` of `base` stands for. `thing`: `base` is a name or a member itself, and
 can stand for a type. Else it is a value, and the state says so. -/

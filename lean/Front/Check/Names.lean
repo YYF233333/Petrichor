@@ -10,7 +10,8 @@ What a name in an expression stands for (§2.3), and who may use it (§2.4).
 which one, seen from the place that asks: a member of a generic class comes with the
 type arguments that the receiver or the class around the place gives it.
 
-Nothing here reads the state but `bare`, which starts with the locals. The answers
+Here are the rule and what a lookup is made of. A name alone is looked up by `bare`
+(`Front.Check.Here`), a member by `member` and `static`. Nothing reads the state. The answers
 rest on facts and on `alias`, `base` and `cls`, so code can ask at any time.
 -/
 
@@ -320,24 +321,6 @@ def Member.use (p : Site) (at_ : UInt32) (n : NameId) : Member → J σ Thing
     mayName_2_4_1 p at_ n d e
     thingOf d e args
 
-/-- What a declaration around the place has under `n`: its own type parameters, and a
-class or struct its members. `inner`: it is the one that the code belongs to; of the
-others only what is static counts (§2.3 point 3). The second answer: there is one that
-belongs to instances. -/
-def levelOf (n : NameId) (inner : Bool) (d : DeclId) (e : Decl) : J σ (Option (Member ⊕ TypeParamId) × Bool) := do
-  let m ← (match e.kind with
-    | .cls => do inherited n (← walkBound) (.script d) (← argsAt d)
-    | .struct_ => do
-      let args ← argsAt d
-      return (← ownMember d n).map fun (m, x) => .script m x args
-    | _ => pure none : J σ (Option Member))
-  match m with
-  | some m => if inner || m.static then return (some (.inl m), false) else return (param e, true)
-  | none => return (param e, false)
-where
-  argsAt (d : DeclId) : J σ (List View) := do return (← paramsAt d).map .param
-  param (e : Decl) : Option (Member ⊕ TypeParamId) := (e.typeParams.idxOf? n).map fun i => .inr ⟨d, i⟩
-
 /-- Why a name that was found nowhere can be there all the same: the parser has skipped
 something in a class around the place or above it, or could not read a `class_name`
 (`DeclView.nowhere`). -/
@@ -394,37 +377,6 @@ def calledByName (n : NameId) : J σ (Option Thing) := do
   return (← .fact (.global n)).findSome? fun
     | .utility f => some (.global n (.utility f))
     | _ => none
-
-/-- A name alone, once it is known to be no local and, before `(...)`, no function that
-`calledByName` finds. It fails with `undeclared`, `laterCase`, `notPub`, `noSelf` or the
-reason of an item. -/
-def bare (p : Site) (at_ : UInt32) (n : NameId) : J σ Thing := do
-  match ← caseBefore p.decl n with
-  | some (.ok m) => return .decl m ((← paramsAt m).map .param)
-  | some (.error m) => .refuse (.laterCase n) ⟨p.piece, .name at_⟩ [.code ⟨.decl m, .name 0⟩]
-  | none => pure ()
-  go true false (← around p.decl)
-where
-  go (inner instance_ : Bool) : List DeclId → J σ Thing
-    | d :: ds => do
-      match ← decl? d with
-      | none => go inner instance_ ds
-      | some e =>
-        let (m, other) ← levelOf n inner d e
-        match m with
-        | some (.inr x) => return .type (.type (.param x))
-        | some (.inl m) =>
-          -- The innermost class: its instance members need `self`.
-          if !m.static && !p.self then .refuse .noSelf ⟨p.piece, .node at_⟩
-          else m.use p at_ n
-        | none => go (inner && !(e.kind matches .cls | .struct_)) (instance_ || other) ds
-    | [] => do
-      match ← global ⟨p.piece, .node at_⟩ n with
-      | some t => return t
-      | none =>
-        if let some r ← hidden (← around p.decl) then .stop r
-        else if instance_ then .refuse .noSelf ⟨p.piece, .node at_⟩
-        else .refuse (.undeclared n) ⟨p.piece, .name at_⟩
 
 /-! ### Members -/
 

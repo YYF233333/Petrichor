@@ -1,8 +1,8 @@
-import Front.Check.Names
+import Front.Check.Here
 import Front.Proof.Hier
 
 /-
-The lookups of `Front.Check.Names` find what its relations say.
+The lookups of `Front.Check.Names` and `Front.Check.Here` find what the relations of the first say.
 -/
 
 namespace Check
@@ -515,12 +515,20 @@ def Level (v : DeclView) (n : NameId) (inner : Bool) (d : DeclId) (e : Front.Dec
     | some (.inr a) => Has v n l (.param a)
     | none => (∀ f, ¬ Has v n l f) ∧ (other = true ↔ ∃ m, MemberOf v n d e m)
 
-private theorem level_param {inner other : Bool} (hd : v.decl? d = some e)
+/-! What `here` has worked out. -/
+
+private theorem here_site (v : DeclView) (p : Site) : (here v p).site = p := rfl
+private theorem here_levels (v : DeclView) (p : Site) : (here v p).levels = levelsOf v (v.around p.decl) := rfl
+private theorem here_around (v : DeclView) (p : Site) : (here v p).around = v.around p.decl := rfl
+private theorem here_bound (v : DeclView) (p : Site) : (here v p).bound = v.walkBound := rfl
+
+private theorem level_param {inner other : Bool} {args : List View} (hd : v.decl? d = some e)
     (blocked : ∀ m, MemberOf v n d e m → (inner || m.static) = false)
     (present : other = true ↔ ∃ m, MemberOf v n d e m) :
-    Level v n inner d e (.ok (levelOf.param n d e, other), []) := by
+    Level v n inner d e (.ok (levelOf.param n ⟨d, e, args⟩, other), []) := by
   refine ⟨_, _, rfl, ?_⟩
   unfold levelOf.param
+  dsimp only
   cases param : e.typeParams.idxOf? n with
   | some i =>
     cases inner with
@@ -530,19 +538,19 @@ private theorem level_param {inner other : Bool} (hd : v.decl? d = some e)
     refine ⟨?_, present⟩
     cases inner <;> intro f h <;> cases h <;> grind
 
-theorem levelOf_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) (n : NameId) (inner : Bool)
+theorem levelOf_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Site) (n : NameId) (inner : Bool)
     (hd : v.decl? d = some e) (good : Based v (.script d)) :
-    Level v n inner d e ((levelOf n inner d e).run v s) := by
+    Level v n inner d e ((levelOf (here v p) n inner ⟨d, e, (v.scopeIds d).map .param⟩).run v s) := by
   unfold levelOf
+  dsimp only
+  rw [here_bound]
   apply bind_member (MemberOf v n d e)
-  · have args : (levelOf.argsAt d).run v s = (.ok ((v.scopeIds d).map .param), []) := rfl
-    split
+  · split
     · next kind =>
-      rw [run_bind _ _ v s _ (run_bound v s), run_bind _ _ v s _ args]
       simpa only [MemberOf, kind] using inherited_iff facts items s n
         (c := .script d) ((v.scopeIds d).map .param) (by simp [DeclView.declared, DeclView.cls?, hd, kind]) good
     · next kind =>
-      rw [run_bind _ _ v s _ args, run_bind _ _ v s _ (ownMember_eq v s d n)]
+      rw [run_bind _ _ v s _ (ownMember_eq v s d n)]
       cases named : (v.fact (.named d n)).head? with
       | none => exact ⟨none, rfl, by simp [MemberOf, kind, named]⟩
       | some x =>
@@ -788,8 +796,8 @@ private theorem outside (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Si
     (good : ∀ d ∈ v.around p.decl, Based v (.script d))
     (whole : ∀ d ∈ v.around p.decl, Unskipped v d)
     (inner seen : Bool) :
-    Outside v s p at_ n (seen = true) ((bare.go p at_ n inner seen []).run v s) := by
-  rw [bare.go]
+    Outside v s p at_ n (seen = true) ((bare.go (here v p) at_ n inner seen []).run v s) := by
+  rw [bare.go, here_site, here_around]
   refine ⟨?_, ?_, ?_⟩
   · intro t ht
     rw [run_bind _ _ v s _ ht]
@@ -801,7 +809,7 @@ private theorem outside (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Si
     have clean := hidden_eq facts items s _ good whole
     rw [clear] at clean
     rw [run_bind _ _ v s _ none]
-    simp only [run_bind _ _ v s _ (run_around v s p.decl), run_bind _ _ v s _ clean, Option.map_none]
+    simp only [run_bind _ _ v s _ clean, Option.map_none]
     constructor
     · intro h; rw [ite_eq_left h]; exact ⟨_, rfl⟩
     · intro h; rw [ite_eq_right h]; exact ⟨_, rfl⟩
@@ -834,21 +842,23 @@ private theorem bare_go (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Si
     (whole : ∀ d ∈ v.around p.decl, Unskipped v d)
     (ds : List DeclId) (sub : ds ⊆ v.around p.decl) (inner seen : Bool) :
     Search v s p at_ n (scopesIn v inner ds) (seen = true ∨ HasMember v n ds)
-      ((bare.go p at_ n inner seen ds).run v s) := by
+      ((bare.go (here v p) at_ n inner seen (levelsOf v ds)).run v s) := by
   induction ds generalizing inner seen with
   | nil =>
     refine ⟨by simp [scopesIn, First], fun _ => ?_⟩
-    simpa [HasMember] using outside facts items s p at_ n good whole inner seen
+    simpa [HasMember, levelsOf] using outside facts items s p at_ n good whole inner seen
   | cons d ds ih =>
     have tail := ih (fun _ m => sub (.tail _ m))
-    rw [scopesIn, bare.go, run_bind _ _ v s _ (run_decl s d)]
+    rw [scopesIn, levelsOf]
     cases hd : v.decl? d with
     | none =>
       apply Search.skip
       · cases inner <;> intro f h <;> cases h <;> grind
       · simpa [HasMember, hd] using tail inner seen
     | some e =>
-      obtain ⟨x, other, run, spec⟩ := levelOf_iff facts items s n inner hd (good d (sub (.head _)))
+      obtain ⟨x, other, run, spec⟩ := levelOf_iff facts items s p n inner hd (good d (sub (.head _)))
+      dsimp only
+      rw [bare.go, here_site]
       simp only [run_bind _ _ v s _ run]
       cases x with
       | some f =>
@@ -911,20 +921,23 @@ private theorem case_answer (facts : FactsOk v) (s : St) (p : Site) (at_ : UInt3
   simp [BareAnswer, Member.static, km, access, thingOf]
   rfl
 
-/-- The case check precedes the search through the enclosing declarations. -/
+/-- **What the check of a body finds for a name alone**, with the place worked out once. The case check precedes the search
+through the enclosing declarations. -/
 theorem bare_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Site) (at_ : UInt32)
     (n : NameId) (good : ∀ d ∈ v.around p.decl, Based v (.script d))
     (whole : ∀ d ∈ v.around p.decl, Unskipped v d)
     (hp : (v.decl? p.decl).isSome = true) :
-    (LaterCase v p.decl n → Reports ((bare p at_ n).run v s) (.laterCase n) ⟨p.piece, .name at_⟩) ∧
+    (LaterCase v p.decl n → Reports ((bare (here v p) at_ n).run v s) (.laterCase n) ⟨p.piece, .name at_⟩) ∧
     (¬ LaterCase v p.decl n → Search v s p at_ n (scopes v p) (HasMember v n (v.around p.decl))
-      ((bare p at_ n).run v s)) := by
+      ((bare (here v p) at_ n).run v s)) := by
   have rest := bare_go facts items s p at_ n good whole (v.around p.decl) (List.Subset.refl _) true false
   simp only [Bool.false_eq_true, false_or] at rest
   obtain ⟨e, hd⟩ := Option.isSome_iff_exists.mp hp
   unfold bare
+  rw [here_site, here_levels]
   by_cases kind : e.kind = .case
-  · obtain ⟨t, ht⟩ : ∃ t, e.parent = some t := by
+  · rw [ite_eq_left (show (here v p).isCase = true by simp [here, hd, kind])]
+    obtain ⟨t, ht⟩ : ∃ t, e.parent = some t := by
       cases h : e.parent with
       | none => have := facts.top _ _ hd h; grind
       | some t => exact ⟨t, rfl⟩
@@ -952,10 +965,7 @@ theorem bare_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Site) (at
         intro f h
         cases h with
         | case eq => rw [earlier] at eq; cases eq
-  · have run : (caseBefore p.decl n).run v s = (.ok none, []) := by
-      simp only [caseBefore, ofFacts, hd]
-      split <;> grind
-    rw [run_bind _ _ v s _ run]
+  · rw [ite_eq_right (show ¬ (here v p).isCase = true by simp [here, hd, kind]), run_bind _ _ v s none rfl]
     simp [LaterCase, scopes, hd, kind]
     exact rest
 
