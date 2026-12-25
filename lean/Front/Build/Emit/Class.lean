@@ -138,7 +138,7 @@ def fields (c : Class) (atReady : Bool) : M CoreE.EEntry := do
   entry c.decl (if atReady then .readyFields c.decl else .fields c.decl) [] fun env => do
     let self ← env.toScope.object
     let codes ← c.members.mapM fun m => let at_ : Out.Place := ⟨.decl m.decl, .name 0⟩; standing at_ do
-      let first (code : CoreE.Expr) : M CoreE.Expr := store env.toScope self (.backing c.decl m.decl) m.type { code }
+      let first (code : CoreE.Expr) : M CoreE.Expr := store env.toScope self (.member { owner := c.decl, decl := m.decl }) m.type { code }
       match m.first, atReady with
       | .written, false | .ready, true => first (← enter env.toScope (.init m.decl) [self.code])
       | .default, false => first (← valued env (← initialValue m))
@@ -251,10 +251,10 @@ def hostedFunction (cls : DeclId) (f : Func) : M CoreE.EEntry := standing ⟨.de
 /-- The host reads and writes the variable, by its accessors where it has them. -/
 def hostedMember (cls : DeclId) (m : Check.Program.Member) : M (List CoreE.EEntry) := standing ⟨.decl m.decl, .name 0⟩ do
   let get ← hosted cls m.decl .get [] fun env => do
-    return enclosed (← owned m.type (← fetch env.toScope (← env.toScope.object) (.member cls m.decl) m.type))
+    return enclosed (← owned m.type (← fetch env.toScope (← env.toScope.object) (m.slot cls) m.type))
   let set ← hosted cls m.decl .set ["to"] fun env => do
     let [to] ← env.exprs [0] | stop "a value to write is missing"
-    store env.toScope (← env.toScope.object) (.member cls m.decl) m.type { code := to }
+    store env.toScope (← env.toScope.object) (m.slot cls) m.type { code := to }
   return [get, set]
 
 /-! ## A file -/

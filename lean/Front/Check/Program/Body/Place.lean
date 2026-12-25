@@ -150,8 +150,8 @@ def placeOf (b : Before) (a : Option Exp) (last : Bool) : Judge St Left := do
     return .holder (if c.late.contains x then .inside (.var x (.option t)) (c.at_ n) t else .var x t)
   let some f ← look (.found n) | read
   let .variable_ ref := f.source | read
-  if let .host k x _ := ref then
-    if !last && k = Front.Word.Node && (← .fact (.text x)) == "owner" then return ← read
+  if let .of (.prop p) := ref then
+    if !last && p.owner = Front.Word.Node && (← .fact (.text p.name)) == "owner" then return ← read
   let x ← cellOf c b a ref
   let h : Holder := .cell (c.at_ n) x f.type.ty
   return .holder <| match x, a with

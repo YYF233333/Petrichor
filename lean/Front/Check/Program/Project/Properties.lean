@@ -24,7 +24,7 @@ def askedOf (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Except Reason 
 /-- The property `n` that the engine has on the objects of the class `c`. -/
 def engineProperty? (v : DeclView) (c : DeclId) (n : NameId) : Option HostProp :=
   match v.fact (.hostMember (.cls (.engine (nativeBase v.hier (.script c)))) n) with
-  | some (some (.engine owner), m) => hostProperty v owner n m
+  | some (some (.engine owner), .prop t w get set i _) => some (.of v.text owner n t w get set i)
   | _ => none
 
 /-- What the objects of `c` have for `a`. None if there is nothing: then `c` is `@abstract`. -/
@@ -39,7 +39,7 @@ def serveOf (v : DeclView) (cs : Classes) (c : Class) (a : Asked) : Option (Exce
   match cs.variable? c a.name with
   | some (k, m) =>
     let row := (Sym.of k.name (.member m.name)).text
-    some (serve (.member k.decl m.decl) m.type (some m.type) (row, row))
+    some (serve (m.slot k.decl) m.type (some m.type) (row, row))
   | none => (engineProperty? v c.decl (v.name a.name)).map fun p =>
     let row (m : Option NameId) : String := m.elim "" fun m => s!"engine.call.{v.text p.owner}.{v.text m}"
     serve (.prop p) p.read p.write (row p.get, row p.set)

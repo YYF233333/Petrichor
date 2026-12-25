@@ -1,4 +1,4 @@
-import Front.Check.Form
+import Front.Check.Program.Slot
 import Front.Place
 import Front.Naming
 import Front.Scene.Model
@@ -43,52 +43,6 @@ structure Op where
   /-- A method can run other script code even if its result is a primitive value. -/
   method : Bool := false
 
-/-- A property of the engine as its class declares it, with the methods by which the engine reaches it. -/
-structure HostProp where
-  /-- The class of the engine that declares it. -/
-  owner : NameId
-  name  : NameId
-  read  : Ty
-  /-- The type of what is written. None if nothing can be. -/
-  write : Option Ty
-  get   : Option NameId
-  set   : Option NameId
-  index : Option Int32
-  deriving DecidableEq
-
-namespace HostProp
-
-/-- A property with an index passes that index immediately after the receiver.
-All reads, including those used to write a copy back, use the same operation. -/
-def getter {Γ : List Ty} (p : HostProp) (on : Check.Form Γ (.cls (.engine p.owner) [])) :
-    Option (Check.Form Γ p.read) := do
-  let call := Check.Builtin.Host.call p.owner (← p.get)
-  return match p.index with
-    | none => .row ⟨call⟩ (.cons on .nil)
-    | some i => .row ⟨call⟩ (.cons on (.cons (.int i.toInt64) .nil))
-
-def setter {Γ : List Ty} {t : Ty} (p : HostProp) (on : Check.Form Γ (.cls (.engine p.owner) [])) (v : Check.Form Γ t) :
-    Option (Check.Form Γ .void) := do
-  if p.write != some t then none else
-  let call := Check.Builtin.Host.call p.owner (← p.set)
-  return match p.index with
-    | none => .row ⟨call⟩ (.cons on (.cons v .nil))
-    | some i => .row ⟨call⟩ (.cons on (.cons (.int i.toInt64) (.cons v .nil)))
-
-end HostProp
-
-/-- What an object has under a name, where a value is read and written. -/
-inductive Slot where
-  /-- The variable `d`, which the class `owner` declares, as others see it: its accessor, or its storage where it has none
-  for that direction (§2.2 point 4). -/
-  | member (owner d : DeclId)
-  /-- The storage of that variable itself, for its first value and for its own accessors. -/
-  | backing (owner d : DeclId)
-  /-- The property `d` that the interface `owner` asks for. What does it, the class of the object says. -/
-  | asked (owner d : DeclId)
-  | prop (p : HostProp)
-  deriving DecidableEq
-
 mutual
 
 /-- The object that a step is about. -/
@@ -116,9 +70,8 @@ inductive Target where
 /-- What holds a value. -/
 inductive Cell where
   | of (on : Recv) (x : Slot)
-  /-- The static variable `d` of the class `owner`, once that has been set up: as `Slot.member`, or its storage itself. -/
-  | static (owner d : DeclId)
-  | backing (owner d : DeclId)
+  /-- A static field, once its declaring class has been set up. -/
+  | static (field : ScriptField)
   /-- The object that the autoload of this name is now (§6.6.2), and the one that the engine has by the name of its class.
   Nothing writes these. -/
   | autoload (name : NameId)
@@ -269,6 +222,10 @@ structure Member where
   required : Bool
   /-- The host can read and write it by its name (§6.3.1): it is marked `@reflect`, or exported. -/
   reflect : Bool
+
+/-- A script or the host accesses this field from outside its own accessors. -/
+def Member.slot (m : Member) (owner : DeclId) : Slot :=
+  .member (.outside owner m.decl m.getter m.setter)
 
 /-- What a call passes, and what it gets. -/
 structure Sig where
@@ -429,10 +386,6 @@ namespace Classes
 variable (cs : Classes)
 
 def find? (d : DeclId) : Option Class := cs.all.get? d
-
-def field? (d : DeclId) : Option Member := do
-  let (_, .field m _) ← cs.items.get? d | none
-  return m
 
 /-- `c` and the scripts' classes above it, the nearest first. There are no more than there are classes. -/
 def line (c : Class) : List Class := go cs.all.size c

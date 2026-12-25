@@ -109,7 +109,7 @@ def Target.holds : Target → Bool
 
 def Cell.holds : Cell → Bool
   | .of on _ => Recv.holds on
-  | .static .. | .backing .. | .autoload _ | .singleton _ => true
+  | .static .. | .autoload _ | .singleton _ => true
 
 def Given.holds : Given → Bool
   | .mk _ _ e => Exp.holds e

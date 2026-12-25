@@ -168,20 +168,10 @@ def receiver (b : Before) (a : Option Exp) : Judge St Recv :=
 /-- `self` as an operand, at the place of the node `n`. -/
 def ownObject (n : UInt32) : Worked := ⟨.val n c.view {}, .val (.self (c.at_ n) c.view.ty)⟩
 
-/-- Materialize the selected slot, including indexed properties of the engine. -/
-def slotOf (n : UInt32) : FieldRef → Judge St Slot
-  | .member k d _ => pure (.member k d)
-  | .backing k d _ _ => pure (.backing k d)
-  | .asked k d => pure (.asked k d)
-  | .host k x m => do
-    let some p ← ofFacts (hostProperty · k x m) (fun _ _ f => by
-        cases m <;> simp only [hostProperty, DeclView.text, f]) | lost c n
-    return .prop p
-
+/-- Supply the receiver of the field selected during lookup. -/
 def cellOf (b : Before) (a : Option Exp) : FieldRef → Judge St Cell
-  | .member k d true => pure (.static k d)
-  | .backing k d true _ => pure (.backing k d)
-  | slot => do return .of (← receiver c b a) (← slotOf c b.node slot)
+  | .static field => pure (.static field)
+  | .of slot => do return .of (← receiver c b a) slot
 
 /-- `x`, whose type is that of the declaration, as what tests have shown of the name or member `n` (§3.7.1). What its place
 makes of that comes later. -/
@@ -298,7 +288,7 @@ structure Passed where
 /-- `x = e` writes to the same member that supplied the target type of `e`. -/
 def given (k : Callee) (x : NameId) (n : UInt32) (e : Exp) : Judge St Given := do
   let some target := k.sets.lookup x | lost c n
-  return .mk ⟨c.site.piece, .name n⟩ (← slotOf c n target.member) e
+  return .mk ⟨c.site.piece, .name n⟩ target.member e
 
 /-- `C.new(args)` at `n`, which goes to `k`. -/
 def created (n : UInt32) (k : Callee) (d : DeclId) (args : List Passed) : Judge St Worked := do
@@ -310,7 +300,7 @@ def created (n : UInt32) (k : Callee) (d : DeclId) (args : List Passed) : Judge 
     | none => es := es ++ [e]
     | some (y, m) => sets := sets ++ [← given c k y m e]
   -- An error in the source, which no step of the check can see (`Check.filled_5_1_2_2`).
-  filled_5_1_2_2 (c.at_ n) d (sets.filterMap fun | .mk _ (.member _ d) _ => some d | _ => none)
+  filled_5_1_2_2 (c.at_ n) d (sets.filterMap fun | .mk _ (.member field) _ => some field.decl | _ => none)
   value n k.result (.new (c.at_ n) d es sets k.result.ty)
 
 /-- `w`, the call at `n` of a method that changes its first operand in place. If a property gives a copy for that, the property

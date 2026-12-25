@@ -20,10 +20,11 @@ def named (c : Cx) (n : UInt32) (t : View) (x : NameId) : Judge St Setting := do
         return (← decl? d).bind fun e => if e.kind == .var && !e.static then e.name else none
       .refuse (.namedArg x (some own)) at_
     if e.kind != .var then .refuse (.notWritable .const) at_
-    let slot := if (← decl? k).any (·.kind == .iface) then FieldRef.asked k d else .member k d false
+    let slot := objectSlot (.outside k d e.getter e.setter) ((← decl? k).any (·.kind == .iface))
     return ⟨slot, ← Read.typeAt d .value args⟩
   | .host (.cls _) _ (.prop _ none ..) => .refuse (.notWritable .readonly) at_
-  | .host (.cls (.engine k)) name m@(.prop _ (some u) ..) => return ⟨.host k name m, u⟩
+  | .host (.cls (.engine k)) name (.prop t (some u) get set i _) =>
+    return ⟨← Engine.propertySlot k name t (some u) get set i, u⟩
   -- Of a script in another language (§7.3.1).
   | .host (.cls _) _ (.prop ..) => Check.unwritten "engine" (c.at_ n)
   | _ => .refuse (.notWritable .const) at_

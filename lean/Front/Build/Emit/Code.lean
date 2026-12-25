@@ -86,8 +86,7 @@ def exp (env : Locals) : Exp → M Val
   | .read at_ (.of on x) t => do
     let found ← object env on
     standing at_ (fetch env.toScope found x t (typeOf on))
-  | .read at_ (.static owner d) t => standing at_ (fetchStatic env.toScope owner d false t)
-  | .read at_ (.backing owner d) t => standing at_ (fetchStatic env.toScope owner d true t)
+  | .read at_ (.static f) t => standing at_ (fetchStatic env.toScope f t)
   | .read at_ (.autoload x) t => standing at_ do return { code := .op (.ask (← autoload x t)) [] (← here) }
   | .read at_ (.singleton c) _ => standing at_ do return { code := .op (.ask (← singleton c)) [] (← here) }
   | .op at_ o args => do
@@ -287,8 +286,7 @@ def write (env : Locals) (to : Cell) (t : Ty) (v : Val) : M Steps := do
     let found ← object env on
     let set ← store env.toScope { found with steps := {} } x t value (typeOf on)
     return v.steps ++ found.steps ++ { codes := [([], set)] }
-  | .static owner d => return v.steps ++ { codes := [([], ← storeStatic env.toScope owner d false t value)] }
-  | .backing owner d => return v.steps ++ { codes := [([], ← storeStatic env.toScope owner d true t value)] }
+  | .static f => return v.steps ++ { codes := [([], ← storeStatic env.toScope f t value)] }
   | .autoload _ | .singleton _ => stop "nothing can be written there"
 
 def leave (env : Locals) (to : Loop → Label) : M CoreE.Expr := do

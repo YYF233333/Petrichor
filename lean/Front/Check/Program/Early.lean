@@ -94,7 +94,6 @@ structure Cx where
   own  : List DeclId
   /-- To use a static variable of this class sets up no class that could fill one of them. -/
   calm : DeclId → Bool
-  classes : Classes
 
 structure Now where
   state : State
@@ -139,10 +138,6 @@ def look (at_ : Place) (d : DeclId) : M Unit := do
   let early : Diag := ⟨.emptySlot x, .code { at_ with spot }, [.code (declPlace c.v d)]⟩
   if !n.found.contains early then set { n with found := early :: n.found }
 
-def accessor (which : Member → Option Through) (d : DeclId) : M Bool := do
-  let some m := (← read).classes.field? d | return true
-  return (which m).isSome
-
 /-- The class `k` is used, which sets it up the first time (§5.2.1). -/
 def touch (k : DeclId) : M Unit := do if !(← read).calm k then ran
 
@@ -152,24 +147,20 @@ def isSelf : Recv → Bool
 
 /-- The value in `x` is read, whose object is there. -/
 def loads (at_ : Place) : Cell → M Unit
-  | .of on (.member _ d) => do if ← accessor (·.getter) d then ran else if isSelf on then look at_ d
-  | .of on (.backing _ d) => if isSelf on then look at_ d else pure ()
+  | .of on (.member f) => do if f.callsGet then ran else if isSelf on then look at_ f.decl
   | .of _ (.asked ..) => ran
   | .of _ (.prop _) | .autoload _ | .singleton _ => pure ()
-  | .static k d => do
-    touch k
-    if ← accessor (·.getter) d then ran else look at_ d
-  | .backing k d => do touch k; look at_ d
+  | .static f => do
+    touch f.owner
+    if f.callsGet then ran else look at_ f.decl
 
 def stores : Cell → M Unit
-  | .of _ (.member _ d) => do if ← accessor (·.setter) d then ran else filled d
-  | .of _ (.backing _ d) => filled d
+  | .of _ (.member f) => if f.callsSet then ran else filled f.decl
   | .of _ (.asked ..) | .of _ (.prop _) => ran
   | .autoload _ | .singleton _ => pure ()
-  | .static k d => do
-    touch k
-    if ← accessor (·.setter) d then ran else filled d
-  | .backing k d => do touch k; filled d
+  | .static f => do
+    touch f.owner
+    if f.callsSet then ran else filled f.decl
 
 mutual
 
@@ -194,7 +185,7 @@ def target : Target → M Unit
 /-- What stands before the value that `x` holds. -/
 def cell : Cell → M Unit
   | .of on _ => recv on
-  | .static .. | .backing .. | .autoload _ | .singleton _ => pure ()
+  | .static .. | .autoload _ | .singleton _ => pure ()
 
 def given : Given → M Unit
   | .mk _ _ e => exp e
@@ -308,7 +299,7 @@ def ofClass (p : Project) (c : Class) : List Diag :=
   if c.isIface then [] else
   let line := p.classes.line c
   let run (own : List DeclId) (calm : DeclId → Bool) (s : State) (m : M Unit) : Now :=
-    ((m.run { v := p.view, own, calm, classes := p.classes }).run { state := s }).2
+    ((m.run { v := p.view, own, calm }).run { state := s }).2
   let object := run (line.flatMap fun k => k.members.map (·.decl)) fun _ => true
   let above := object {} ((line.drop 1).reverse.forM fun k => firsts bodies k.members)
   let own := object above.state do

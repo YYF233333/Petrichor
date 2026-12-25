@@ -46,7 +46,7 @@ def roots(lean):
 
 def boundary_errors(imports):
     """Show a shortest import path for each violation of the compiler stage boundary."""
-    contract = {"Front.Check.Program.Contract", "Front.Check.Form", "Front.Check.Row"}
+    contract = {"Front.Check.Program.Contract", "Front.Check.Program.Slot", "Front.Check.Form", "Front.Check.Row"}
 
     def checks(m):
         return m == "Front.Judge" or (m.startswith("Front.Check.") and m not in contract)

@@ -66,8 +66,11 @@ def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (on : Option UI
     if e.kind == .const then
       let .value v ← .item (.const d) | .stop (.item (.const d))
       return some { type := t, source := .constant v, trace }
-    let slot ← if o.kind == .iface then pure (.asked p d) else fieldRef c p d e on reads
-    return some { type := t, source := .variable_ slot, trace }
+    let direct ← usesBacking c p d e on
+    let field : Front.Check.Program.ScriptField :=
+      if direct then { owner := p, decl := d } else .outside p d e.getter e.setter
+    let ref : FieldRef := if e.static then .static field else .of (objectSlot field (o.kind == .iface))
+    return some { type := t, source := .variable_ ref, trace, backingRead := if reads && direct then some d else none }
   | .field =>
     if o.kind != .struct_ then return none
     let some x := e.name | return none
@@ -108,9 +111,9 @@ def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (reads : Bool
   | .decl d args => ofDecl c n d args on reads
   | .host (.cls (.engine _)) _ (.signal t) =>
     return some { type := t, trace := host { signal := .host } }
-  | .host (.cls (.engine k)) x m@(.prop t ..) =>
+  | .host (.cls (.engine k)) x (.prop t w get set i _) =>
     let type ← Engine.property k x t (← Engine.receiver c on)
-    return some { type, source := .variable_ (.host k x m) }
+    return some { type, source := .variable_ (.of (← Engine.propertySlot k x t w get set i)) }
   | .host (.builtin b) x (.prop t ..) =>
     return some { type := t, source := .of (Builtin.Host.member b (← .fact (.text x)) t.ty) }
   -- A value of the engine's type, as `Vector2.ZERO`. An `int` of one is known below.

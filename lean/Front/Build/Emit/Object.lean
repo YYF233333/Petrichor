@@ -86,11 +86,11 @@ def fetch (at_ : Scope) (on : Val) (x : Slot) (t : Ty) (is : Option Ty := none) 
     let (on, steps) ← received at_ owner on
     return { steps, code := ← owned t { code := .op (.load (← storageOf d)) [on] (← here), lent := true } }
   match x with
-  | .member owner d =>
-    if (← fieldFor d).getter.isNone then return ← stored owner d
+  | .member f =>
+    let (owner, d) := (f.owner, f.decl)
+    if !f.callsGet then return ← stored owner d
     let (on, steps) ← received at_ owner on
     return { steps, code := ← boundOn owner on (← enter at_ (.getter d) [on]) }
-  | .backing owner d => stored owner d
   | .asked owner d =>
     let (on, steps) ← received at_ owner on
     return { steps, code := ← enter at_ (.slot d .get) [on] }
@@ -102,11 +102,11 @@ def store (at_ : Scope) (on : Val) (x : Slot) (t : Ty) (v : Val) (is : Option Ty
     let (on, view) ← received at_ owner on
     return .scope "s" (view (.seq (.op (.swapIn (← storageOf d)) [on, ← owned t v] (← here)) (.values [])))
   match x with
-  | .member owner d =>
-    if (← fieldFor d).setter.isNone then return ← stored owner d
+  | .member f =>
+    let (owner, d) := (f.owner, f.decl)
+    if !f.callsSet then return ← stored owner d
     let (on, view) ← received at_ owner on
     return .scope "s" (view (← boundOn owner on (← enter at_ (.setter d) [on, ← owned t v])))
-  | .backing owner d => stored owner d
   | .asked owner d =>
     let (on, view) ← received at_ owner on
     return .scope "s" (view (← enter at_ (.slot d .set) [on, ← owned t v]))
@@ -137,21 +137,20 @@ def ready (at_ : Scope) (c : DeclId) : M CoreE.Expr :=
 /-- `code`, if the binding of `self` still holds. -/
 def bound (at_ : Scope) (code : CoreE.Expr) : M CoreE.Expr := do boundOn at_.cls (← at_.object).code code
 
-/-- The value of the static variable `d` of the class `owner`, a `t`, or with `direct` what is in its storage. To read it uses the
-class (§5.2.1 point 2). -/
-def fetchStatic (at_ : Scope) (owner d : DeclId) (direct : Bool) (t : Ty) : M Val := do
-  let value ← if direct || (← fieldFor d).getter.isNone then owned t { code := .op (.load (← storageOf d)) [] (← here), lent := true }
-    else enter at_ (.getter d) []
-  return { code := .seq (← ready at_ owner) value }
+/-- Reading a static field uses the declaring class (§5.2.1 point 2). -/
+def fetchStatic (at_ : Scope) (f : ScriptField) (t : Ty) : M Val := do
+  let value ← if f.callsGet then enter at_ (.getter f.decl) []
+    else owned t { code := .op (.load (← storageOf f.decl)) [] (← here), lent := true }
+  return { code := .seq (← ready at_ f.owner) value }
 
 /-- The storage of the static variable `d` gets the value of `code`, which is its own. The old one goes then. -/
 def fillStatic (d : DeclId) (code : CoreE.Expr) : M CoreE.Expr :=
   return .scope "s" (.seq (.op (.swapIn (← storageOf d)) [code] (← here)) (.values []))
 
-/-- The static variable `d` gets the value `v`, a `t`, or with `direct` its storage does. -/
-def storeStatic (at_ : Scope) (owner d : DeclId) (direct : Bool) (t : Ty) (v : Val) : M CoreE.Expr := do
-  let write ← if direct || (← fieldFor d).setter.isNone then fillStatic d (← owned t v)
-    else pure (.scope "s" (← enter at_ (.setter d) [← owned t v]))
-  return .seq (← ready at_ owner) write
+/-- Write through the setter or to storage, as selected at the use. -/
+def storeStatic (at_ : Scope) (f : ScriptField) (t : Ty) (v : Val) : M CoreE.Expr := do
+  let write ← if f.callsSet then pure (.scope "s" (← enter at_ (.setter f.decl) [← owned t v]))
+    else fillStatic f.decl (← owned t v)
+  return .seq (← ready at_ f.owner) write
 
 end Front.Build.Emit

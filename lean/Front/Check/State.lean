@@ -1,5 +1,6 @@
 import Front.Out
 import Front.Check.Chosen
+import Front.Check.Program.Slot
 
 namespace Check
 open Out Types
@@ -112,17 +113,14 @@ inductive Meant where
   | object (name : Front.NameArg) (at_ : UInt32) (text : String)
   deriving DecidableEq, Inhabited
 
-/-- The selected storage or accessor. An access from within an accessor can
-read its own backing slot. A plain assignment there only writes the slot. -/
+/-- A selected field. An instance field still needs its receiver. -/
 inductive FieldRef where
-  | member (owner d : DeclId) (static : Bool)
-  | backing (owner d : DeclId) (static reads : Bool)
-  | asked (owner d : DeclId)
-  | host (owner name : NameId) (property : HostMember)
+  | of (slot : Front.Check.Program.Slot)
+  | static (field : Front.Check.Program.ScriptField)
 
 /-- The member selected for a named assignment and the type it accepts. -/
 structure Setting where
-  member : FieldRef
+  member : Front.Check.Program.Slot
   type   : View
 
 /-- What a call at some place goes to, and what it takes and gives there. Its arguments
@@ -198,6 +196,8 @@ structure Found where
   type  : View
   source : Source type := .runtime
   trace : Trace := {}
+  /-- The accessor reads this backing slot here. A simple assignment does not read it. -/
+  backingRead : Option DeclId := none
 
 end Read
 

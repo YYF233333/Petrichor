@@ -29,6 +29,12 @@ def scriptOf : View → Option (DeclId × List View)
   | .cls (.script d) args => some (d, args)
   | _ => none
 
+/-- The same selected host slot is used by reads, writes and named assignments. -/
+def propertySlot (owner name : NameId) (r : View) (w : Option View) (get set : Option NameId) (index : Option Int32) :
+    J σ Front.Check.Program.Slot :=
+  ofFacts (fun v => .prop (.of (fun n => v.fact (.text n)) owner name r w get set index)) fun _ _ h => by
+    simp only [h]
+
 /-! ## The parent and the owner (§6.6.2 point 3) -/
 
 /-- What `@parent` or `@owner` says for a receiver of the type `of`, on its class or on one
