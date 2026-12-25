@@ -17,8 +17,8 @@ open Front (HostFunc HostBuiltin HostParam ConstVal)
 def row {ps : List Ty} {r : Ty} (name : Lean.Name) : Row ps r := ⟨name⟩
 /-- `T.word.A.B`. -/
 def named (t : Builtin) (word : String) (types : List Ty := []) : Lean.Name :=
-  types.foldl (fun n t => .str n (match t with | .builtin b => Front.DeclView.builtinText b | .variant => "Variant" | _ => "Object"))
-    (.str (.mkSimple (Front.DeclView.builtinText t)) word)
+  types.foldl (fun n t => .str n (match t with | .builtin b => Front.builtinText b | .variant => "Variant" | _ => "Object"))
+    (.str (.mkSimple (Front.builtinText t)) word)
 
 /-- Each operand of the row at its place. -/
 def operands : (done ts : List Ty) → Forms (done ++ ts) ts

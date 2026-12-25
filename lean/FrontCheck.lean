@@ -1,6 +1,6 @@
 import CoreK.Text
 import Front.InputDecode
-import Front.Naming
+import Front.DeclNames
 import Front.Transcript
 
 /-

@@ -1,10 +1,10 @@
 import Front.Verify.Dispatch
 import Front.Build.Emit
 import Front.Build.Link
-import Front.Build.Wire
+import Front.Build.Output
 
 /-
-The compiler: from the source files of a project to an artifact for each, or to why there is
+From the checked files of a project to an artifact for each, or to why there is
 none. A file with an error takes along those that need its program, and leaves the others theirs.
 -/
 

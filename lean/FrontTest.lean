@@ -1,4 +1,4 @@
-import Front.Build.Wire
+import Front.ProgramWire
 import Front.SceneSample
 import Front.Text
 import Front.Transcript
@@ -547,8 +547,8 @@ private def buildSample (folder : System.FilePath) : IO Unit := do
                 ⟨"res://d.png", "", .other⟩]
       skipped := ["res://skip/"], uids := [("uid://a", path)], main := some "res://c.scn"
       autoloads := [⟨"Game", path, true⟩] }
-  let input := Front.Build.Wire.snapshot.encode ⟨true, [⟨path, "extends Node\n".toUTF8⟩], some world⟩
-  let output := Front.Build.Wire.answer
+  let input := Front.ProgramWire.snapshot.encode ⟨true, [⟨path, "extends Node\n".toUTF8⟩], some world⟩
+  let output := Front.ProgramWire.answer
     [⟨path, .unsupported, ⟨.empty, .empty⟩, ["missing"], [⟨true, "unused", "家"⟩]⟩]
     (some [⟨"res://a.tres", [⟨"broken", "line 3"⟩], [], [⟨false, "file"⟩]⟩])
   IO.FS.writeBinFile (folder / "build.input") input

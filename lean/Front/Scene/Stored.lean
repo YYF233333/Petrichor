@@ -95,7 +95,7 @@ def numberOf (f : Found) : Counting Nat := do
 def builtinNamed : String → Option Builtin
   | "Array" => some .bareArray
   | "Dictionary" => some .bareDict
-  | s => languageType.builtins.lookup s
+  | s => builtinNames.lookup s
 
 def inline (cls : String) (props : List (String × Value)) : Sub where
   id := ""

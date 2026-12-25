@@ -8,7 +8,7 @@ import Front.Ok
 import Front.Facts
 import Front.Written
 import Front.Input
-import Front.Naming
+import Front.DeclNames
 import Front.Sample
 import Front.Proof.Order
 import Front.Proof.Facts

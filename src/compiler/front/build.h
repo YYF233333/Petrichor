@@ -1,7 +1,7 @@
 #pragma once
 
 // A build of every script of a project (PETRICHOR_FRONT_BUILD of admit/front.h): the bytes
-// of its input and answer, as lean/Front/Build/Wire.lean has them, and what it may ask.
+// of its input and answer, as lean/Front/ProgramWire.lean has them, and what it may ask.
 //
 // Lean reads the scripts itself, and numbers their files by their places in the input. So it
 // gets no answer that rests on a script as C++ reads it, or that has the number of a file.

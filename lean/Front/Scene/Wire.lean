@@ -3,7 +3,7 @@ import Front.Wire
 
 /-
 The bytes of a `World`, as `Front.Wire` has everything, but for texts: these are the count of their bytes
-and then the bytes, as in `Front.Build.Wire`.
+and then the bytes, as in `Front.ProgramWire`.
 -/
 
 namespace Front.Scene.Wire

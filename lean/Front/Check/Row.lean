@@ -1,4 +1,4 @@
-import Front.Decls
+import Front.BuiltinNames
 import CoreK.Prims
 
 /- An operation available to constant evaluation. The type indices constrain its uses

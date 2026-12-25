@@ -54,27 +54,6 @@ open Front (DeclView BodyId)
 
 /-! ## Places -/
 
-inductive Piece where
-  /-- Also of a directive among its members (`Front.Directive`). -/
-  | decl (d : DeclId)
-  | body (b : BodyId)
-  deriving DecidableEq, Repr, Inhabited
-
-def Piece.file : Piece → UInt32
-  | .decl d => d.file
-  | .body b => b.owner.file
-
-/- A node in a piece, or a name or an operator that it writes. Ids are
-`Syntax.Loc.id`. The name of a node is an `Ident`, that of a `TypeSegment`, all
-of an `Expr.name`, or a file's `class_name`. A `binary` writes one or more
-operators, a `unary`, an `assign` and a `typeTest` one. -/
-export CoreK (Spot)
-
-structure Place where
-  piece : Piece
-  spot  : Spot
-  deriving DecidableEq, Repr, Inhabited
-
 /-- What stands in a scene or resource file, by its number in `Fact.saved`. -/
 inductive SavedSpot where
   /-- A node, or a resource inside the file. -/

@@ -324,7 +324,7 @@ def slicePacked (b : Builtin) : List Entry :=
       (.if_ (of2 (core .ltInt) (.arg 3) (.arg 4)) (.arg 3) (.arg 4))) <|
     .keep (.if_ (of2 (core .ltInt) (.arg 5) (.arg 6)) (.arg 6)
       (.if_ (of2 (core .ltInt) (.arg 3) (.arg 5)) (.arg 3) (.arg 5))) <|
-    of3 ⟨.str (.mkSimple (Front.DeclView.builtinText b)) "slice"⟩ (.arg 0) (.arg 6) (.arg 7)
+    of3 ⟨.str (.mkSimple (Front.builtinText b)) "slice"⟩ (.arg 0) (.arg 6) (.arg 7)
   [onSelf P [int, int] P two,
    onSelf P [int] P (.on (.cons (.arg 0) (.cons (.arg 1) (.cons (of1 (Library.packed_size P) (.arg 0)) .nil))) two)]
 

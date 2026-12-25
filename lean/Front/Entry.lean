@@ -1,5 +1,6 @@
 import Front.Ask
 import Front.Build
+import Front.ProgramWire
 import Front.Check.Program
 import Front.Check.Scene
 import Front.InputDecode
@@ -50,9 +51,9 @@ def call (job : UInt8) (input : ByteArray) : Option (ByteArray × ByteArray) :=
     (Wire.savedInput.decode input).map fun file => (.empty, Wire.savedSaid.encode ((Check.savedOut v file).said v))
   | 5 =>
     (Wire.texts.decode input).map fun (at_, ts) => ((Codec.list (Codec.option Codec.string)).encode (v.texts at_ ts), .empty)
-  | 6 => (Build.Wire.snapshot.decode input).map fun s =>
+  | 6 => (ProgramWire.snapshot.decode input).map fun s =>
     let p := Check.Program.check v s
-    (Build.Wire.answer (Build.assemble p) p.scenes, .empty)
+    (ProgramWire.answer (Build.assemble p) p.scenes, .empty)
   | _ => none
 
 end DeclView

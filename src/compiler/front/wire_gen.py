@@ -35,7 +35,7 @@ REPO = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "src/exec"))
 import format_gen
 
-SOURCES = [REPO / "lean" / f for f in ("Types/Ty.lean", "CoreK/Loc.lean", "Front/Decls.lean", "Front/Issue.lean", "Front/Place.lean", "Front/Symbol.lean", "Front/Side.lean", "Front/OutWire.lean")]
+SOURCES = [REPO / "lean" / f for f in ("Types/Ty.lean", "CoreK/Loc.lean", "Front/Values.lean", "Front/Decls.lean", "Front/Issue.lean", "Front/SourcePlace.lean", "Front/Place.lean", "Front/Symbol.lean", "Front/Side.lean", "Front/OutWire.lean")]
 CODECS = [REPO / "lean/Front" / f for f in ("Wire.lean", "OutWire.lean", "Transcript.lean")]
 DEFAULTS = (REPO / "build/gen/compiler/front/wire.gen.h", REPO / "build/gen/compiler/front/wire.gen.cpp")
 
@@ -282,11 +282,11 @@ def struct_(name, fields, indent, enums, first=""):
 # The build sends the scene model directly from its existing C++ storage.
 # Only its discriminants need C++ declarations. Sum and enum order is checked
 # by check_codecs. The recursive value codec and build statuses use explicit tags.
-BUILD_FILES = [REPO / "lean/Front" / f for f in ("Scene/Model.lean", "Scene/Wire.lean", "Build/Wire.lean")]
+BUILD_FILES = [REPO / "lean/Front" / f for f in ("Scene/Model.lean", "Scene/Wire.lean", "Build/Output.lean", "ProgramWire.lean")]
 
 
 def build_tags():
-    model, scene, build = BUILD_FILES
+    model, scene, output, build = BUILD_FILES
     declared = declarations(model)
     check_codecs(declared, [scene])
     writer = scene.read_text(encoding="utf-8").split("def putVal :", 1)[1].split("def putVals :", 1)[0]
@@ -296,7 +296,7 @@ def build_tags():
         fail("missing build protocol revision")
     out = ["namespace build {\n", f"constexpr uint32_t REVISION = {revision[1]};\n"]
     for name in ("Elem", "Value", "Script_", "Base", "Unread", "Held", "Status"):
-        src = declarations(build) if name == "Status" else declared
+        src = declarations(output) if name == "Status" else declared
         keys = [k for k, _ in src[name][2]]
         if name == "Value":
             numbers = re.findall(r"^  \| \.(\w+).*?putWord (\d+) b", writer, re.M)

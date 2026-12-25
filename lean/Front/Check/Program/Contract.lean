@@ -1,28 +1,13 @@
 import Front.Check.Program.Slot
-import Front.Place
+import Front.SourcePlace
+import Front.Values
 import Front.Naming
-import Front.Scene.Model
 
-/- The input and output of whole-project checking. Emission consumes the checked
+/- The result of whole-project checking. Emission consumes the checked
 classes, bodies and external bindings without a source tree or declaration view. -/
 
 namespace Front.Check.Program
 open Types
-
-/-! ## The input -/
-
-structure Source where
-  /-- The full `res://` path. -/
-  path  : String
-  bytes : ByteArray
-
-/-- The project as it was at one moment. The `i`-th script is the file `i + 1`, as file 0 is the prelude. -/
-structure Snapshot where
-  debug   : Bool
-  scripts : List Source
-  /-- The project beside its scripts, whose files have the numbers behind those of the scripts. None where nobody has
-  supplied it, which says nothing of what is there. -/
-  world   : Option Scene.World := none
 
 /-! ## What a body does -/
 

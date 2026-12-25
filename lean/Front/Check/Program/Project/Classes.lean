@@ -30,7 +30,7 @@ def constText : ConstVal → String
   | .string s => s.quote
   | .stringName s => s!"&{s.quote}"
   | .nodePath s => s!"^{s.quote}"
-  | .value t => s!"{DeclView.builtinText t}()"
+  | .value t => s!"{builtinText t}()"
   | .enum_ e n => s!"{v.shown none (.enum_ e [])}({n})"
   | .ok x => s!"Ok({constText x})"
   | .err x => s!"Err({constText x})"
@@ -39,7 +39,7 @@ def constText : ConstVal → String
   | .object i => s!"object({i})"
   | .array of xs => s!"{(of.map (v.shown none)).getD ""}[{commas (constTexts xs)}]"
   | .dict of kvs => s!"{(of.map fun (k, t) => v.shown none k ++ ": " ++ v.shown none t).getD ""}\{{commas (pairTexts kvs)}}"
-  | .parts t xs => s!"{DeclView.builtinText t}({commas (constTexts xs)})"
+  | .parts t xs => s!"{builtinText t}({commas (constTexts xs)})"
 
 def constTexts : List ConstVal → List String
   | [] => []

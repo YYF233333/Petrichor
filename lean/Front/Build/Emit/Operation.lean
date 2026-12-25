@@ -161,8 +161,8 @@ def valuePres (t : Builtin) (word : List String) : M (List CoreK.Pre) := do
 /-- `T.word...` of the value type `T` of the engine, and its functions `util.f`. -/
 def ofValue (name : String) (given result : List CoreK.TyId) : M (Option Operation) := do
   let first :: word := name.splitOn "." | return none
-  -- A container without type arguments is none of `languageType.builtins`.
-  let owner := (("Array", .bareArray) :: ("Dictionary", .bareDict) :: languageType.builtins).lookup first
+  -- A container without type arguments is none of `builtinNames`.
+  let owner := (("Array", .bareArray) :: ("Dictionary", .bareDict) :: builtinNames).lookup first
   if owner.isNone && first != "util" then return none
   -- Of a container the API knows no item types.
   let types := (← get).sigma.types

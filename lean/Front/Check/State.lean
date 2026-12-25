@@ -265,10 +265,8 @@ inductive WayKind where
   | out
   deriving DecidableEq, Repr, Inhabited
 
-/-- A point where ways of the program meet, by the form that it belongs to. **How many ways lead
-there follows from the syntax alone**, also of code that nothing reaches: what depends on
-anything else, a type or a constant, is whether one is `live`. So two states of the same code
-have the same ways, and what is known of each can be compared one by one. -/
+/-- A point where paths meet. The syntax determines the incoming paths,
+including unreachable ones. Flow facts determine which are live. -/
 structure Way where
   node : UInt32
   kind : WayKind

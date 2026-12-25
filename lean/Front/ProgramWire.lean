@@ -1,4 +1,5 @@
 import Front.Build.Output
+import Front.Check.Program.Input
 import Front.Scene.Wire
 
 /-
@@ -6,28 +7,8 @@ The bytes of `PETRICHOR_FRONT_BUILD` (src/admit/front.h), in 32-bit words, littl
 and texts stand behind the count of their bytes, a list behind the count of its items.
 -/
 
-namespace Front.Build
-open Front.Check.Program
-
-/-- What became of a script. The numbers are those of the answer. -/
-inductive Status where
-  | done
-  /-- There is an error in the source. -/
-  | invalid
-  /-- The compiler does not support something in it yet. -/
-  | unsupported
-
-structure Built where
-  path   : String
-  status : Status
-  /-- Empty unless `done`. -/
-  program : Emitted
-  /-- Empty if `done`, and only then. -/
-  errors : List String
-  /-- These say nothing of the status, and any can have them. -/
-  notices : List Told
-
-namespace Wire
+namespace Front.ProgramWire
+open Front.Check.Program Front.Build
 
 /-- Shared with the C++ driver by wire_gen.py. Change when either message layout changes. -/
 def revision : UInt32 := 0x50455401
@@ -78,6 +59,4 @@ def answer (bs : List Built) (scenes : Option (List SceneBuilt) := none) : ByteA
   | none => Codec.putWord 0 out
   | some ss => putList putScene ss (Codec.putWord 1 out)
 
-end Wire
-
-end Front.Build
+end Front.ProgramWire

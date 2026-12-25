@@ -78,11 +78,11 @@ typedef enum PetrichorFrontJob {
 	PETRICHOR_FRONT_TEXTS = 5,
 	// Input: whether it is a debug build, every script of the project with its path and the
 	// bytes of its text, and the rest of the project or none where nobody has read it
-	// (Front.Build.Wire.snapshot): its other files, with what each scene and resource file says
+	// (Front.ProgramWire.snapshot): its other files, with what each scene and resource file says
 	// by itself, and the settings that lead to files (Front.Scene.World).
 	// Answer: for each script, in the same order, its artifact and lines, or why it has none.
 	// Then what the scenes, the resource files and the settings have wrong and what was not
-	// checked in them, or none where they were not checked at all (Front.Build.Wire.answer).
+	// checked in them, or none where they were not checked at all (Front.ProgramWire.answer).
 	// No script lacks its artifact for that. Nothing beside it.
 	// Lean reads the scripts itself, and the prelude, and puts the scenes together. It asks for
 	// no item, and of the facts for the texts of names, what the engine has, and which names

@@ -1,5 +1,6 @@
 import Front.Verify.Dispatch
 import Front.Build.Link
+import Language.Words
 
 /-
 Files that use each other, linked, and what has to be refused.

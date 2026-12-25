@@ -1,3 +1,4 @@
+import Front.BuiltinNames
 import Front.Place
 import Front.Symbol
 
@@ -80,22 +81,7 @@ def languageType : String → Option Named
   | "Native" => some (.cap .native)
   | "ToVariant" => some (.cap .toVariant)
   | "NativeKey" => some (.cap .nativeKey)
-  | s => (builtins.lookup s).map (.type <| .builtin ·)
-where
-  builtins : List (String × Builtin) :=
-    [("bool", .bool), ("int", .int), ("float", .float), ("String", .string),
-     ("StringName", .stringName), ("NodePath", .nodePath), ("RID", .rid),
-     ("Vector2", .vector2), ("Vector2i", .vector2i), ("Vector3", .vector3),
-     ("Vector3i", .vector3i), ("Vector4", .vector4), ("Vector4i", .vector4i),
-     ("Rect2", .rect2), ("Rect2i", .rect2i), ("Transform2D", .transform2D),
-     ("Transform3D", .transform3D), ("Plane", .plane), ("Quaternion", .quaternion),
-     ("AABB", .aabb), ("Basis", .basis), ("Projection", .projection), ("Color", .color),
-     ("Callable", .bareCallable), ("Signal", .bareSignal),
-     ("PackedByteArray", .packedByteArray), ("PackedInt32Array", .packedInt32Array),
-     ("PackedInt64Array", .packedInt64Array), ("PackedFloat32Array", .packedFloat32Array),
-     ("PackedFloat64Array", .packedFloat64Array), ("PackedStringArray", .packedStringArray),
-     ("PackedVector2Array", .packedVector2Array), ("PackedVector3Array", .packedVector3Array),
-     ("PackedVector4Array", .packedVector4Array), ("PackedColorArray", .packedColorArray)]
+  | s => (builtinNames.lookup s).map (.type <| .builtin ·)
 
 def languageTypes : Array (Option Named) := words.map languageType
 
@@ -103,10 +89,10 @@ def languageTypes : Array (Option Named) := words.map languageType
 def languageTypeOf (n : NameId) : Option Named := languageTypes[n.toNat]?.getD none
 
 def builtinWords : List (Builtin × NameId) :=
-  languageType.builtins.map fun (s, b) => (b, .ofNat (words.idxOf s))
+  builtinNames.map fun (s, b) => (b, .ofNat (words.idxOf s))
 
 /-- The name of a value type, which owns enums such as `Vector3.Axis`. A container without type
-arguments is none of `languageType.builtins`, as its name takes some. -/
+arguments is none of `builtinNames`, as its name takes some. -/
 def builtinName (b : Builtin) : NameId := match b with
   | .bareArray => .ofNat (words.idxOf "Array")
   | .bareDict => .ofNat (words.idxOf "Dictionary")

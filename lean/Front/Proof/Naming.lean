@@ -1,4 +1,4 @@
-import Front.Naming
+import Front.DeclNames
 import Front.Proof.Hier
 
 /-

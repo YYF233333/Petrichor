@@ -3,7 +3,7 @@ import CoreK.Text
 import CoreK.Check
 import Front.Build.Output
 import Front.Build.Digest
-import Front.Text
+import Front.BuiltinNames
 
 /-
 The types and the rows of Σ that the program of a file is written with.
@@ -387,7 +387,7 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
     match t with
     | .void => stop "nothing has the type void"
     | .variant => leaf "Variant"
-    | .builtin b => leaf (DeclView.builtinText b)
+    | .builtin b => leaf (builtinText b)
     | .cls (.engine n) _ => leaf (← engineClass deep n)
     | .cls (.script d) [] | .iface d [] => leaf (← scriptClass deep d)
     -- It is its number (`Check.Form.number`).

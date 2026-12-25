@@ -1,4 +1,4 @@
-import Front.Naming
+import Front.DeclNames
 import Front.Written
 
 /-
@@ -63,11 +63,6 @@ def shownDecl (near : Option UInt32) (d : DeclId) (as : List String) : String :=
   let ds := (v.around d).reverse
   if v.isNear near d as then (ds.tail.foldl level ("", as.drop (ds.head?.elim 0 v.arity))).1
   else (ds.foldl level ("", as)).1
-
-def builtinText : Builtin → String
-  | .bareArray => "Array"
-  | .bareDict => "Dictionary"
-  | b => ((languageType.builtins.find? (·.2 == b)).map (·.1)).getD ""
 
 mutual
 
