@@ -1,4 +1,4 @@
-"""Checks that the default build of lean/ reaches every module on disk.
+"""Check Lean module coverage and dependencies between checking and emission.
 
 `lake build` makes the default targets of lean/lakefile.toml and what they
 import, and says nothing of a file that none of them reaches: its proofs are
@@ -7,6 +7,7 @@ other file, unless EXCEPT gives a reason for it.
 
 Usage: python tools/check_lean_modules.py [repository]
 """
+from collections import deque
 import pathlib
 import re
 import sys
@@ -43,15 +44,43 @@ def roots(lean):
     return found
 
 
+def boundary_errors(imports):
+    """Show a shortest import path for each violation of the compiler stage boundary."""
+    contract = {"Front.Check.Program.Contract", "Front.Check.Form", "Front.Check.Row"}
+
+    def checks(m):
+        return m == "Front.Judge" or (m.startswith("Front.Check.") and m not in contract)
+
+    def emits(m):
+        return m == "Front.Build" or m.startswith("Front.Build.")
+
+    for start, forbidden in (("Front.Build", checks), ("Front.Check.Program", emits)):
+        paths = deque([[start]])
+        seen = {start}
+        while paths:
+            path = paths.popleft()
+            if forbidden(path[-1]):
+                yield "Check and Build must communicate through the checked program. Found " + " -> ".join(path)
+                break
+            for m in imports.get(path[-1], ()):
+                if m not in seen:
+                    seen.add(m)
+                    paths.append([*path, m])
+
+
 def main(repository):
     lean = pathlib.Path(repository) / "lean"
-    disk, seen, todo = modules(lean, lean), set(), roots(lean)
+    disk, imports, todo = modules(lean, lean), {}, roots(lean)
     while todo:
         m = todo.pop()
-        if m in disk and m not in seen:
-            seen.add(m)
+        if m in disk and m not in imports:
             text = (lean / (m.replace(".", "/") + ".lean")).read_text(encoding="utf-8")
-            todo += re.findall(r"^(?:public )?(?:meta )?import (?:all )?([\w.]+)", text, re.M)
+            imports[m] = re.findall(r"^(?:public )?(?:meta )?import (?:all )?([\w.]+)", text, re.M)
+            todo.extend(imports[m])
+    seen = imports.keys()
+    errors = list(boundary_errors(imports))
+    for error in errors:
+        print(error)
     lost = sorted(disk - seen - EXCEPT.keys())
     stale = sorted(m for m in EXCEPT if m in seen or m not in disk)
     for m in lost:
@@ -59,7 +88,7 @@ def main(repository):
     for m in stale:
         print(f"tools/check_lean_modules.py: {m} needs no exception any more")
     print(f"{len(seen)} of {len(disk)} Lean modules are in the default build")
-    return 1 if lost or stale else 0
+    return 1 if lost or stale or errors else 0
 
 
 if __name__ == "__main__":
