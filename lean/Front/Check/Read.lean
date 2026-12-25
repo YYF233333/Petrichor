@@ -23,28 +23,16 @@ def Step.maybe (n : UInt32) (j : Judge St (Option (View × Trace))) : Step :=
     | .ok none => s
     | .ok (some (t, trace)) => s.put n { s.slot n with got := .val t, read := .ok t, trace := .ok trace }
     | .error r => s.put n { s.slot n with got := .no r, read := .error r, trace := .error r })
+
+/-- What the read of the name `n` finds, which is its value so far. -/
+def Step.finds (n : UInt32) (j : Judge St (Option Read.Found)) : Step :=
+  (put j fun x s => s.put n { s.slot n with found := x }).seq <|
+    Step.maybe n do return (← look (.found n)).map fun f => (f.type, f.trace)
 end
 
 namespace Read
 open Types CoreK Out Syntax
 open Front (HostMember ConstVal)
-
-/-- What constant evaluation knows about a read. A property may return a copy
-of a packed array, which matters when checking an assignment through it. -/
-inductive Source : View → Type where
-  | runtime {t : View} : Source t
-  | property {t : View} : Source t
-  | local_ {t : View} (x : LocalId) : Source t
-  | field {t : View} (s : DeclId) (x : NameId) : Source t
-  | case {t : View} : Source t
-  | constant {t : View} (v : ConstVal) : Source t
-  | free {t : View} (f : Form [] t.ty) : Source t
-  | of {t : View} {R : Ty} (f : Form [R] t.ty) : Source t
-
-structure Found where
-  type  : View
-  source : Source type := .runtime
-  trace : Trace := {}
 
 /-! ## What stands under a name -/
 
@@ -245,12 +233,12 @@ def noValue (c : Cx) (n : UInt32) (t : Thing) : Judge St Empty := do
 
 /-- A name or link must denote a value at the end of the chain. -/
 def step (c : Cx) (n : UInt32) (on : Option UInt32) (next : List Link) : Step :=
-  Step.maybe n do
+  Step.finds n do
     let t ← look (.thing n)
     match ← valueOf c n t on with
-    | some f => return some (f.type, f.trace)
+    | some f => return some f
     | none => match ← asValue c n t next with
-      | some f => return some (f.type, f.trace)
+      | some f => return some { f with source := .itself }
       | none => if next.isEmpty then nomatch ← noValue c n t else return none
 
 /-- What the name `x` alone stands for (§2.3). `called`: arguments stand behind it. -/

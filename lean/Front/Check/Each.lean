@@ -70,7 +70,7 @@ def enter (c : Cx) (at_ : UInt32) (S T : View) : Judge St Unit := do
   if S.ty = .variant && (T matches .builtin _ | .enum_ ..) then return
   if T matches .option _ then Check.unwritten "flow" (c.at_ at_)
   let (_, u) := S.under
-  let some _ ← ((do Test.target c at_ T.ty; Test.probe c at_ u.ty T.ty : Judge St (Option Test.Probe))).told (wrong S.ty T.ty)
+  let some _ ← ((do Test.target c at_ T.ty; Test.probe c at_ u.ty T.ty : Judge St (Option Probe))).told (wrong S.ty T.ty)
     | .stop (.here (c.at_ at_))
 
 /-- With an annotation each element of a literal is checked separately (§3.7.3).

@@ -168,11 +168,6 @@ def all : List Ans → Except Worth ((ss : List Shape) × LeavesAll ss)
     | .error (.not n), _ | _, .error (.not n) => .error (.not n)
     | .error w, _ | _, .error w => .error w
 
-/-- What stands before a link: its node, and the node before its own dot. -/
-structure Before where
-  node : UInt32
-  on   : Option UInt32
-
 /-- The names of the arguments of a call. -/
 def namesOf (as : List Arg) : List (Option NameId) :=
   as.map fun
@@ -250,9 +245,8 @@ where
     | k + 1, .some v => off k v
     | _ + 1, _ => none
 
-/-- The value that stands under the name or link `n`. `on` is the node before the dot, and
-`base` what that is worth, if it has a value. -/
-def named (n : UInt32) (on : Option UInt32) (base : Option Ans) : Judge St Ans := do
+/-- The value that stands under the name or link `n`. `base` is what stands before the dot is worth, if it has a value. -/
+def named (n : UInt32) (base : Option Ans) : Judge St Ans := do
   -- Behind a value that is no constant nothing is one, not even a constant (§3.6.3 point 1).
   if let some (.error (.not m)) := base then return .error (.not m)
   let t ← look (.thing n)
@@ -260,7 +254,7 @@ def named (n : UInt32) (on : Option UInt32) (base : Option Ans) : Judge St Ans :
     if !((← look .locals)[x]?.any (·.kind == .const)) then return .error (.not n)
   -- The script of a class, and the table of an enum.
   if let .type _ := t then return .error (.is .later)
-  let some f ← Read.valueOf c n t on | return .error (.not n)
+  let some f ← look (.found n) | return .error (.not n)
   let found : Ans ← match f.source with
     | .local_ x => do
       match ← look (.constant x) with
@@ -297,11 +291,11 @@ where
 
 /-- What the name or link `n` is worth in front of the links `next`. None if it stands for a type there or for an enum of the
 engine: what is behind the dot is read from no value then. The name of an enum can be a value too, its table (`Read.step`). -/
-def inFront (n : UInt32) (on : Option UInt32) (base : Option Ans) (next : List Link) : Judge St (Option Ans) := do
+def inFront (n : UInt32) (base : Option Ans) (next : List Link) : Judge St (Option Ans) := do
   let t ← look (.thing n)
   let named_ := t matches .type _ | .host _ _ (.enum_ _) | .host _ _ (.cls _) | .global _ (.enum_ _)
   if named_ && !next.isEmpty then if (← Read.table t next).isNone then return none
-  some <$> named c n on base
+  some <$> named n base
 
 /-- What the inner node is worth, as the node `n` around it, which the checked expression stands for (`Step.same`). So an error about it
 has the place where the check has said it. -/
@@ -324,7 +318,7 @@ def expr : Expr → Judge St Ans
     | .none | .null => return .ok ⟨.none l.id, .none⟩
     | .twoTo63 => .stop (.syntax l.id)
   | .paren l e => handedOn l.id <$> expr e
-  | .name l _ => named c l.id none none
+  | .name l _ => named l.id none
   | .array l es => do return (all (← exprs es)).map fun ⟨ss, ls⟩ => ⟨.array l.id ss, .array ls⟩
   | .dict l es => do
     let (ks, vs) ← entries es
@@ -350,11 +344,11 @@ def expr : Expr → Judge St Ans
     match base, ls with
     | .name _ Front.Word.preload, .call k [.value (.literal _ (.string path))] :: next =>
       if !next.isEmpty && (← .fact (.resource (some c.site.decl.file) path)) matches .script _ then
-        return ← links ⟨k.id, none⟩ none next
+        return ← links k.id none next
     | _, _ => pure ()
     let start : Option Ans ← match base with
       | .name b _ => match ls with
-        | .member .. :: _ | .subscript .. :: _ => inFront c b.id none none ls
+        | .member .. :: _ | .subscript .. :: _ => inFront b.id none ls
         | _ => pure none
       | .super _ | .self _ => return .error (.not l.id)
       | base => some <$> expr base
@@ -363,14 +357,14 @@ def expr : Expr → Judge St Ans
     let other := do
       -- What a name stands for, has a type of its own.
       let start ← if base matches .name .. then pure start else start.mapM (settled c base.id)
-      links ⟨base.id, none⟩ start ls
+      links base.id start ls
     match ls with
     | .member _ (some x) :: .call k [.value e] :: ls =>
-      if (Operator.search? x.name false base).isSome then do links ⟨k.id, none⟩ (some (← looked k.id (← expr e) [])) ls
+      if (Operator.search? x.name false base).isSome then do links k.id (some (← looked k.id (← expr e) [])) ls
       else other
     | .member _ (some x) :: .call k [.value e, .value i] :: ls =>
       if (Operator.search? x.name true base).isSome then do
-        links ⟨k.id, none⟩ (some (← looked k.id (← expr e) [← settled c i.id (← expr i)])) ls
+        links k.id (some (← looked k.id (← expr e) [← settled c i.id (← expr i)])) ls
       else other
     | _ => other
   | e => return .error (.not e.id)
@@ -443,15 +437,11 @@ def arms (n : UInt32) (last : Ans) : List (Expr × Expr) → Judge St Ans
       let arm : Ans → (s : Shape) × Leaves s := fun | .ok x => x | .error _ => ⟨.none n, .unknown⟩
       return .ok ⟨.cond n (arm v).1 (arm rest).1, .cond yes (arm v).2 (arm rest).2⟩
 
-/-- The links behind `b`, which is worth `a`, or is no value. -/
-def links (b : Before) (a : Option Ans) : List Link → Judge St Ans
-  | [] => return a.getD (.error (.not b.node))
+/-- The links behind the node `b`, which is worth `a`, or is no value. Before a call `a` is that of what the method is asked. -/
+def links (b : UInt32) (a : Option Ans) : List Link → Judge St Ans
+  | [] => return a.getD (.error (.not b))
   | .member l _ :: ls => do
-    let on := if a.isSome then some b.node else none
-    let mine ← match ls with
-      | .call .. :: _ => pure none
-      | _ => inFront c l.id on a ls
-    links ⟨l.id, on⟩ (match ls with | .call .. :: _ => a | _ => mine) ls
+    links l.id (← match ls with | .call .. :: _ => pure a | _ => inFront l.id a ls) ls
   | .call l as :: ls => do
     let k ← look (.callee l.id)
     let args ← arguments k.open_ as
@@ -464,23 +454,23 @@ def links (b : Before) (a : Option Ans) : List Link → Judge St Ans
           | .err => .ok ⟨.err l.id s, .err a⟩
         | [.error w] => .error w
         | _ => .error (.not l.id)
-      | .oneOf es => do
-        if (← isPreload b.node) then pure (.error (.is .later)) else
-        match Call.onValue es, a with
-        -- `get_child_count()` is one of `self`.
-        | true, none => pure (.error (.not l.id))
-        | true, some a => operation c l.id 0 (.node l.id) (a :: args)
+      | .oneOf _ receiver => do
+        if (← isPreload b) then pure (.error (.is .later)) else
+        match receiver, a with
         -- A static function of the engine, behind a value.
-        | false, some (.error w) => pure (.error w)
-        | false, _ => operation c l.id 0 (.node l.id) args
+        | .unused, some (.error w) => pure (.error w)
+        | .unused, _ => operation c l.id 0 (.node l.id) args
+        | _, some a => operation c l.id 0 (.node l.id) (a :: args)
+        -- `get_child_count()` is one of `self`.
+        | _, none => pure (.error (.not l.id))
       | _ => pure (.error (.not l.id))
-    links ⟨l.id, none⟩ (some (← if ls.isEmpty then pure x else settled c l.id x)) ls
+    links l.id (some (← if ls.isEmpty then pure x else settled c l.id x)) ls
   | .subscript l e :: ls => do
     -- Type arguments, and no subscript.
-    if !((← look (.thing l.id)) matches .value) then return ← links ⟨l.id, b.on⟩ none ls
-    let x ← operation c l.id 0 (.node l.id) [a.getD (.error (.not b.node)), ← expr e]
-    links ⟨l.id, none⟩ (some x) ls
-  | .typeArgs l _ :: ls => links ⟨l.id, b.on⟩ none ls
+    if !((← look (.thing l.id)) matches .value) then return ← links l.id none ls
+    let x ← operation c l.id 0 (.node l.id) [a.getD (.error (.not b)), ← expr e]
+    links l.id (some x) ls
+  | .typeArgs l _ :: ls => links l.id none ls
   | .try_ l :: _ => return .error (.not l.id)
 where
   /-- `preload`: a constant, whose value only loading gives. -/

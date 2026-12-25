@@ -50,7 +50,7 @@ def asked (e : Expr) (t : Syntax.TypeExpr) : Judge St (Option (LocalId × Ty)) :
   let .local x ← look (.thing n) | return none
   let at_ := (Front.Written.ofType t).at_
   let t := (← look (.type at_)).ty
-  let (sure, _) ← tested c at_ (← look (.type e.id)).ty t
+  let (sure, _) ← tested c at_ (← look (.type e.id)).ty
   return if sure then none else some (x, t)
 
 mutual
@@ -107,7 +107,7 @@ def decided (r : VarId) (c : At) : Expr → Making Ways
       | none => none
     let some f := kept | plain (.typeTest l negated e t)
     let x ← taken c e.id (← expr c e)
-    let (sure, ours) ← tested c (Front.Written.ofType t).at_ x.type f.type
+    let (sure, ours) ← tested c (Front.Written.ofType t).at_ x.type
     let some v := castOf (c.at_ l.id) sure ours f.type x | lost c l.id
     let told (holds : Bool) : List Found := c.found.map fun g => if g.kept == f.kept then { g with holds } else g
     return { code := [.set f.kept v, .set r (isThere (c.at_ l.id) f.type (!negated) (.var f.kept (.option f.type)))]
@@ -163,7 +163,7 @@ def declared (n : UInt32) (v : Exp) : Judge St (List Stm) := do
 /-- The local that the node `n` declares without a value, if its type has none for it: an assignment gives it the first one. -/
 def laterAt (n : UInt32) : Judge St (Option LocalId) := do
   let x ← localAt c n
-  return if ← hasDefault c.Δ (← look (.declared x)) then none else some x
+  return if ← look (.late x) then some x else none
 
 /-- What each condition of an `if` asks. All of it is declared before the first one, as what one of them finds can hold behind
 the whole: `if not (x is T): return`. -/

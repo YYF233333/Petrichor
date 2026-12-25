@@ -146,7 +146,7 @@ def placeOf (b : Before) (a : Option Exp) (last : Bool) : Judge St Left := do
   let n := b.node
   let t ← look (.thing n)
   let cell : Judge St Left := do
-    let some f ← Read.valueOf c n t b.on | lost c n
+    let some f ← look (.found n) | lost c n
     let x ← cellOf c b a t
     let h : Holder := .cell (c.at_ n) x f.type.ty
     return .holder <| match x, a with

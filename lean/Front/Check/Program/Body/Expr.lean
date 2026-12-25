@@ -44,12 +44,6 @@ structure Before where
   node  : UInt32
   from_ : From := .bare
 
-/-- The value before its own dot. -/
-def Before.on (b : Before) : Option UInt32 :=
-  match b.from_ with
-  | .value n => some n
-  | _ => none
-
 def isCalled : List Link → Bool
   | .call .. :: _ => true
   | _ => false
@@ -244,9 +238,10 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
   let n := b.node
   let at_ := c.at_ n
   let t ← look (.thing n)
-  let some f ← Read.valueOf c n t b.on | return none
+  let some f ← look (.found n) | return none
   let type := f.type.ty
   let e : Exp ← match f.source with
+    | .itself => return none
     | .local_ x => pure (localValue c x type)
     | .constant v => if isPlain type v then pure (behind a (.const type v)) else noCode "a constant of this type" at_
     | .free g => pure (behind a (.op at_ { form := g } []))
@@ -321,11 +316,11 @@ def node (n : UInt32) (path : Option String) : Judge St Worked := do
     let get : Form [Builtin.nodeTy, .builtin .nodePath] t.ty := Builtin.of2 (Library.node_get t.ty) (.arg 0) (.arg 1)
     value n t (.op at_ { form := get } [self, .const (.builtin .nodePath) (.nodePath path)])
 
-/-- Whether each value of the type `is` is a `t`, and whether a reference inside of it has a binding (`cast`). `at_` is where
-`t` is written. -/
-def tested (at_ : UInt32) (is t : Ty) : Judge St (Bool × Bool) := do
+/-- Whether each value of the type `is` is of the type that is written at `at_`, and whether a reference inside of it has a
+binding (`cast`). -/
+def tested (at_ : UInt32) (is : Ty) : Judge St (Bool × Bool) := do
   let (_, u) := Operator.peel is
-  let some p ← Test.probe c at_ u t | lost c at_
+  let some p ← look (.probe at_) | lost c at_
   let ours ← match u with
     | .cls (.script d) _ => (·.isSome) <$> decl? d
     | .iface .. => pure true
@@ -358,12 +353,6 @@ def created (n : UInt32) (k : Callee) (x : Created) (args : List Passed) : Judge
   filled_5_1_2_2 (c.at_ n) d (sets.filterMap fun | .mk _ (.member _ d) _ => some d | _ => none)
   value n k.result (.new (c.at_ n) d es sets k.result.ty)
 
-/-- The method that `b` names changes what it is called on, the value of the node `m`. -/
-def changesIn (b : Before) (m : UInt32) : Judge St Bool := do
-  match ← look (.thing b.node) with
-  | .host _ x _ | .language x => Place.changes (← look (.type m)) x
-  | _ => return false
-
 /-- `w`, the call at `n` of a method that changes its first operand in place. If a property gives a copy for that, the property
 gets it back (§4.3.2 point 3). -/
 def writtenBack (n : UInt32) (w : Worked) : Judge St Worked := do
@@ -375,22 +364,20 @@ def writtenBack (n : UInt32) (w : Worked) : Judge St Worked := do
     let some whole := throughCopy p change | noCode "a change of an array behind this property" (c.at_ n)
     return ⟨.val m t o, .val (.op at_ whole (ownerOf c.view.ty place on p :: args))⟩
 
-/-- The call `n` of an operation of the language or the engine, one of `es`. -/
-def operated (n : UInt32) (b : Before) (a : Option Worked) (es : List Builtin.Entry) (args : List Worked) : Judge St Worked := do
-  let apply := fun xs => operation c n 0 (c.at_ n) xs (method := !(b.from_ matches .bare))
-  if Call.onValue es then
-    match b.from_, a with
-    | .value m, some x => do
-      let w ← apply (x :: args)
-      if ← changesIn b m then writtenBack c n w else return w
-    | .bare, _ | .super, _ => apply (ownObject c n :: args)
-    | _, _ => noCode "a method of the name of an enum" (c.at_ n)
-  else
+/-- The call `n` of an operation of the language or the engine, which does this with the value before the dot. -/
+def operated (n : UInt32) (b : Before) (a : Option Worked) (receiver : Check.Receiver) (args : List Worked) : Judge St Worked := do
+  let apply := fun xs => operation c n 0 (c.at_ n) xs (method := receiver != .unused || !(b.from_ matches .bare))
+  match receiver, b.from_, a with
+  | .unused, _, a =>
     let x ← apply args
     -- A static function of the engine, behind a value.
     match a.bind Worked.exp?, x with
     | some a, ⟨.val m t o, .val e⟩ => return ⟨.val m t o, .val (behind a e)⟩
     | _, x => return x
+  | .changed, .value _, some x => writtenBack c n (← apply (x :: args))
+  | .read, .value _, some x => apply (x :: args)
+  | _, .bare, _ | _, .super, _ => apply (ownObject c n :: args)
+  | _, _, _ => noCode "a method of the name of an enum" (c.at_ n)
 
 /-- The call `n` of what `b` stands for, with the value `a` before the dot. -/
 def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : Judge St Worked := do
@@ -410,7 +397,7 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
       | .ok => ⟨.ok n s, .ok p⟩
       | .err => ⟨.err n s, .err p⟩
     | _ => lost c n
-  | .oneOf es => operated c n b a es args
+  | .oneOf _ receiver => operated c n b a receiver args
   | .method d _ C => do
     let (_, k) ← memberOf c n d (match C with | .cls _ as | .iface _ as => as | _ => [])
     calls (.dispatch (← receiver c b on) k d)
@@ -501,19 +488,20 @@ def expr : Expr → Judge St Worked
   | .getNode l path => node c l.id path
   | .cast l e t => do
     let x ← taken c e.id (← expr e)
-    -- Behind `as` stands no `T?`, so the result tells whether each value is one.
+    let at_ := (Front.Written.ofType t).at_
+    let t := (← look (.type at_)).ty
     let r ← look (.read l.id)
-    let (sure, ours) ← tested c (Front.Written.ofType t).at_ x.type (match r.ty with | .option t => t | t => t)
-    match r.ty with
-    | .option t => do
+    -- Behind `as` stands no `T?`, so the result tells whether each value is one.
+    if r.ty = t then value l.id r (seenAs (c.at_ l.id) t x)
+    else
+      let (sure, ours) ← tested c at_ x.type
       let some e := castOf (c.at_ l.id) sure ours t x | lost c l.id
       value l.id r e
-    | t => value l.id r (seenAs (c.at_ l.id) t x)
   | .typeTest l negated e t => do
     let x ← taken c e.id (← expr e)
     let at_ := (Front.Written.ofType t).at_
     let t := (← look (.type at_)).ty
-    let (sure, ours) ← tested c at_ x.type t
+    let (sure, ours) ← tested c at_ x.type
     if sure && x.type.peel.1 = 0 then value l.id (.builtin .bool) (behind (some x) (bool !negated))
     else
       let some e := castOf (c.at_ l.id) sure ours t x | lost c l.id

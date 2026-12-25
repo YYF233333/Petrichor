@@ -65,11 +65,6 @@ def _root_.Check.Cx.see (c : Cx) (n : UInt32) (on : Option UInt32 := none) : Ste
 
 /-! ## Whether a value can be a `t` -/
 
-/-- Whether the source type already proves the test. -/
-inductive Probe where
-  | sure
-  | possible
-
 /-- How an `u` is tested for being a `t`. None if it can never be one, which is an error. The type is
 written at `at_`. -/
 def probe (c : Cx) (at_ : UInt32) (u t : Ty) : Judge St (Option Probe) := do
@@ -195,13 +190,21 @@ def news (e : UInt32) (layers : Nat) (t : View) : Judge St (Option Shown) := do
   | some old => return some { old with view := t, layers := old.layers + layers }
   | none => return some { view := t, layers, base := ← look (.type e) }
 
-/-- `e is t`, where the type is written at `at_`. -/
-def isAsked (c : Cx) (e at_ : UInt32) (t : Judge St View) : Judge St Asked := do
-  let (k, u) := (← look (.type e)).under
-  let t ← t
+/-- How the value of `e` is tested for being a `t`, which is written at `at_`. -/
+def tested (c : Cx) (e at_ : UInt32) (t : View) : Judge St (Option Probe) := do
+  let (_, u) := (← look (.type e)).under
   target c at_ t.ty
-  let some p ← probe c at_ u.ty t.ty
-    | return { shown := none, lost := some (.here (c.at_ at_)), canYes := false }
+  probe c at_ u.ty t.ty
+
+/-- The type `t` that is written at `at_` behind `is` or `as`, and how the value of `e` is tested for it. Both stay at its
+node: whoever goes through the tree again cannot ask what a name in it means here. -/
+def _root_.Check.Cx.tests (c : Cx) (e at_ : UInt32) (t : Judge St View) : Step :=
+  (Step.typed at_ (do let _ ← look (.type e); t)).seq (.probes at_ do tested c e at_ (← look (.type at_)))
+
+/-- `e is t`, where the type is written at `at_` and `p` says how that is tested. -/
+def isAsked (c : Cx) (e at_ : UInt32) (t : View) (p : Option Probe) : Judge St Asked := do
+  let (k, u) := (← look (.type e)).under
+  let some p := p | return { shown := none, lost := some (.here (c.at_ at_)), canYes := false }
   let sure := p matches .sure
   let shown ← if sure && k = 0 then pure none else news e k (if sure then u else t)
   return { shown, canNo := !(sure && k = 0) }
@@ -224,11 +227,10 @@ def someAsked (c : Cx) (e at_ : UInt32) (op : SyntaxKinds.BinaryOp) : Judge St A
 
 /-- `e as t` at `n`, where the type is written at `at_`. -/
 def _root_.Check.Cx.cast (c : Cx) (n e at_ : UInt32) (t : Judge St View) : Step :=
-  Step.maybe n do
-    let (k, u) := (← look (.type e)).under
-    let t ← t
-    target c at_ t.ty
-    let some p ← probe c at_ u.ty t.ty | .stop (.here (c.at_ at_))
+  (c.tests e at_ t).seq <| Step.maybe n do
+    let (k, _) := (← look (.type e)).under
+    let t ← look (.type at_)
+    let some p ← look (.probe at_) | .stop (.here (c.at_ at_))
     return some (if k = 0 && p matches .sure then t else .option t, {})
 
 /-! ## Constants
@@ -325,9 +327,8 @@ def _root_.Check.Cx.asValue (c : Cx) (e : Syntax.Expr) (m : Exits → Step) : St
 /-- `e is t`, where `m` works out `e`. -/
 def _root_.Check.Cx.testType (c : Cx) (e : Syntax.Expr) (t : Syntax.TypeExpr) (m : Step) (to : Exits) : Step :=
   let at_ := (Front.Written.ofType t).at_
-  -- The type stays at its node: whoever goes through the tree again cannot ask what a name in it means here.
-  (c.valueFor e.id (pure none) m).seq <| (Step.typed at_ (do let _ ← look (.type e.id); c.written t)).seq <|
-    asks e to.1 to.2 (isAsked c e.id at_ (look (.type at_)))
+  (c.valueFor e.id (pure none) m).seq <| (c.tests e.id at_ (c.written t)).seq <|
+    asks e to.1 to.2 do isAsked c e.id at_ (← look (.type at_)) (← look (.probe at_))
 
 /-- `c` for `t`, which can be a type or a value. -/
 def _root_.Check.Cx.orType (c : Cx) (t : Syntax.Expr) : Cx :=
@@ -340,7 +341,7 @@ def _root_.Check.Cx.testInstance (c : Cx) (e : Syntax.Expr) (k : UInt32) (t : Sy
   (c.valueFor e.id (do return if ← c.isTypeArg t then none else some .variant) m).seq <| call.seq <|
     asks e to.1 to.2 do
       match ← c.typeArg t with
-      | some u => isAsked c e.id t.id (pure u)
+      | some u => isAsked c e.id t.id u (← tested c e.id t.id u)
       | none =>
         let _ ← look (.type k)
         return { shown := none }

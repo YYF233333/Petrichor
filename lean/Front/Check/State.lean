@@ -72,6 +72,16 @@ inductive Wrap where
   | some | ok | err
   deriving DecidableEq, Repr, Inhabited
 
+/-- What an operation does with the value before the dot, or with `self` where nothing stands there. -/
+inductive Receiver where
+  /-- Nothing: it is a function or a static method. -/
+  | unused
+  /-- It is the first operand. -/
+  | read
+  /-- It is the first operand, a container that the operation changes in place (§4.3.2 point 3). -/
+  | changed
+  deriving DecidableEq, Repr
+
 /-- What a call goes to. -/
 inductive Target where
   | static (d : DeclId)
@@ -86,7 +96,7 @@ inductive Target where
   | build (fields : List DeclId) (tag : Option NameId)
   /-- An operation of the language or of the engine's value types: one of these. The first
   has the parameters that the call shows its arguments. -/
-  | oneOf (es : List Builtin.Entry)
+  | oneOf (es : List Builtin.Entry) (on : Receiver)
   /-- `Some(x)`, `Ok(x)`, `Err(x)`: it waits for its type as a literal does (§3.2.1). -/
   | wrap (w : Wrap)
   /-- `f.bind(...)`, where `f` stands before the dot (§3.3 point 4). -/
@@ -157,6 +167,35 @@ structure Trace where
   /-- It is the node at this path from `self` (§6.6.2 point 2). -/
   node   : Option String := none
   deriving DecidableEq, Inhabited
+
+namespace Read
+
+/-- Where the value of a name comes from. A property may return a copy of a packed array, which matters when checking an
+assignment through it. -/
+inductive Source : View → Type where
+  | runtime {t : View} : Source t
+  | property {t : View} : Source t
+  | local_ {t : View} (x : LocalId) : Source t
+  | field {t : View} (s : DeclId) (x : NameId) : Source t
+  | case {t : View} : Source t
+  | constant {t : View} (v : ConstVal) : Source t
+  | free {t : View} (f : Form [] t.ty) : Source t
+  | of {t : View} {R : Ty} (f : Form [R] t.ty) : Source t
+  /-- The name stands for a function or a type, and that is taken for a value (`Read.asValue`). -/
+  | itself {t : View} : Source t
+
+/-- What the read of a name finds, before tests have shown more of it. -/
+structure Found where
+  type  : View
+  source : Source type := .runtime
+  trace : Trace := {}
+
+end Read
+
+/-- Whether the type of a value already proves what `is` or `as` asks of it. -/
+inductive Probe where
+  | sure
+  | possible
 
 /-- What tests have shown of a path: the type it is read as, how many layers of `Option` of
 the declared type that leaves out, and the declared type (§3.7.1). -/
@@ -273,6 +312,10 @@ inductive Key where
   /-- Of a name or a member that is a value: the type that it is read as, by what tests have shown of it. It stays
   when the place of the node wants another one (`type`). -/
   | read (n : UInt32)
+  /-- Of a name or a member: what its read has found. None if it stands for no value there. -/
+  | found (n : UInt32)
+  /-- Of a type behind `is` or `as`: how the value before it is tested. None if it can never be one, which is an error. -/
+  | probe (n : UInt32)
   /-- Of a condition: whether it can hold where it stands, and whether it can fail (§3.7.1 point 5). -/
   | outcome (n : UInt32)
   /-- The declared type of a local, the value of a local constant, and the type that
@@ -280,6 +323,8 @@ inductive Key where
   | declared (x : LocalId)
   | constant (x : LocalId)
   | alias (x : LocalId)
+  /-- The local is declared without a value, and its type has none for it: an assignment gives it the first one. -/
+  | late (x : LocalId)
   /-- Of the current flow. -/
   | now (k : FlowKey)
   /-- What the source alone decides, so it is always known. -/
@@ -305,8 +350,11 @@ abbrev Key.Val : Key → Type
   | .thing _ => Thing
   | .callee _ => Callee
   | .chosen .. => Chosen
+  | .found _ => Option Read.Found
+  | .probe _ => Option Probe
   | .constant _ => Worth
   | .alias _ => Option Front.Named
+  | .late _ => Bool
   | .now k => k.Val
   | .locals => Array LocalDecl
   | .named _ => List LocalId
@@ -323,19 +371,22 @@ structure Slot where
   callee : Known Callee
   read   : Known View
   outcome : Known (Bool × Bool)
-  chosen : Array (Known Chosen) := #[]
+  chosen : Array (Known Chosen)
+  found  : Known (Option Read.Found)
+  probe  : Known (Option Probe)
 
 /-- Until a node has been checked it has no value. The file number stands for no file. -/
 def unset {α : Type} : Known α := .error (.syntax 0xFFFFFFFF)
 
 /-- A place wants nothing until it says so, and a value has no trace. -/
-instance : Inhabited Slot := ⟨⟨.no (.syntax 0xFFFFFFFF), unset, .ok {}, .ok none, .ok none, unset, unset, unset, unset, #[]⟩⟩
+instance : Inhabited Slot := ⟨⟨.no (.syntax 0xFFFFFFFF), unset, .ok {}, .ok none, .ok none, unset, unset, unset, unset, #[], unset, unset⟩⟩
 
 structure Local where
   decl     : LocalDecl
   type     : Known View
   constant : Known Worth
   alias    : Known (Option Front.Named)
+  late     : Known Bool := .ok false
   deriving Inhabited
 
 /-- A local as the flow has it. -/
@@ -389,7 +440,7 @@ structure St where
 namespace St
 
 @[inline] def slot (s : St) (n : UInt32) : Slot := s.slots.getD n.toNat default
-@[inline] def «local» (s : St) (x : LocalId) : Local := s.locals.getD x ⟨default, unset, unset, unset⟩
+@[inline] def «local» (s : St) (x : LocalId) : Local := s.locals.getD x ⟨default, unset, unset, unset, unset⟩
 
 /-- The ways that lead to `w`. -/
 def to (s : St) (w : Way) : List Flow := (s.exits.filter (·.1 == w)).map (·.2)
@@ -405,11 +456,14 @@ def at_ (s : St) : (k : Key) → Known k.Val
   | .thing n => (s.slot n).thing
   | .callee n => (s.slot n).callee
   | .chosen n i => (s.slot n).chosen.getD i unset
+  | .found n => (s.slot n).found
+  | .probe n => (s.slot n).probe
   | .read n => (s.slot n).read
   | .outcome n => (s.slot n).outcome
   | .declared x => (s.local x).type
   | .constant x => (s.local x).constant
   | .alias x => (s.local x).alias
+  | .late x => (s.local x).late
   | .now k => s.flow.at_ k
   | .locals => .ok (s.locals.map (·.decl))
   | .named n => .ok (s.names.getD n [])
@@ -596,6 +650,10 @@ def typed (n : UInt32) (j : Judge St View) : Step := record n (.val <$> j)
 /-- The call `n` goes to this. -/
 @[inline] def calls (n : UInt32) (k : Judge St Callee) : Step :=
   put k (fun x s => s.put n { s.slot n with callee := x })
+
+/-- The value before the type that is written at `n` is tested for it so. -/
+@[inline] def probes (n : UInt32) (k : Judge St (Option Probe)) : Step :=
+  put k (fun x s => s.put n { s.slot n with probe := x })
 
 /-- A value with the type `a` is what its place wants. One of `void` is none. -/
 def fits (a : View) : Option View → Bool

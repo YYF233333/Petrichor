@@ -121,14 +121,13 @@ def found (c : Cx) (g : Seg) : Judge St (Option Read.Found) := do
 /-- The name or member `g`, whose meaning is known. With `last`, it is what is assigned to. Its value
 is read here only if something is written in it. -/
 def step (c : Cx) (g : Seg) (last : Bool) : Step :=
-  Step.maybe g.node do
-    let f ← if last then found c g else Read.valueOf c g.node (← look (.thing g.node)) g.on
-    return f.map fun f => (f.type, f.trace)
+  Step.finds g.node do
+    if last then found c g else Read.valueOf c g.node (← look (.thing g.node)) g.on
 
 /-- An update to a copy must propagate back to the property that supplied it. -/
 def needsWriteBack (c : Cx) (g : Seg) : Judge St Bool := do
   if (← elementOf c g).isSome then return isWhole false (← look (.type g.node))
-  let some f ← Read.valueOf c g.node (← look (.thing g.node)) g.on | return false
+  let some f ← look (.found g.node) | return false
   return isWhole (isCopy f.source) f.type
 
 /-- The type that the index of `g` wants. -/
@@ -249,31 +248,21 @@ def calls : List Syntax.Link → Option NameId
   | .member _ (some x) :: .call .. :: _ => some x.name
   | _ => none
 
-/-- The method `x` changes the container `t` that it is called on, as the engine describes it. The language
-gives them no method of its own that does. -/
-def changes (t : View) (x : NameId) : Judge St Bool := do
-  let kind : Option Builtin := match t with
-    | .array _ | .builtin .bareArray => some .bareArray
-    | .dict .. | .builtin .bareDict => some .bareDict
-    | .builtin b => if b.elem?.isSome then some b else none
-    | _ => none
-  let some b := kind | return false
-  match ← .fact (.hostMember (.builtin b) x) with
-  | some (_, .method f) => return f.changes
-  | _ => return false
+/-- The call `n` changes what it is called on. -/
+def changes (n : UInt32) : Judge St Bool := return (← look (.callee n)).target matches .oneOf _ .changed
 
-/-- The method `x` changes a copy that `g` gives. -/
-def changesCopy (c : Cx) (g : Seg) (x : NameId) : Judge St Bool := do
-  let some f ← Read.valueOf c g.node (← look (.thing g.node)) g.on | return false
-  if isCopy f.source && Builtin.isPacked f.type.ty then changes f.type x else return false
+/-- `g` gives a copy, which only its own property can get back. -/
+def givesCopy (g : Seg) : Judge St Bool := do
+  let some f ← look (.found g.node) | return false
+  return isCopy f.source && Builtin.isPacked f.type.ty
 
-/-- Behind the call of the method `x` on `on`: nobody changes a constant (§3.5.5 point 1). -/
-def unchanged (c : Cx) (on : UInt32) (x : NameId) : Step := .report do
-  if ← isConst on then if ← changes (← look (.type on)) x then refuse c on .const
+/-- Behind the call `n` of a method on `on`: nobody changes a constant (§3.5.5 point 1). -/
+def unchanged (c : Cx) (n on : UInt32) : Step := .report do
+  if ← isConst on then if ← changes n then refuse c on .const
 
-/-- A mutating method on a copy needs a writable receiver. -/
-def back (c : Cx) (g : Seg) (x : NameId) : Step := .report do
-  if ← changesCopy c g x then chain c g.node [g]
+/-- Behind the call `n` of a method on `g`: a change of a copy needs a place to go back to. -/
+def back (c : Cx) (n : UInt32) (g : Seg) : Step := .report do
+  if ← givesCopy g then if ← changes n then chain c g.node [g]
 
 end Place
 

@@ -91,10 +91,24 @@ def asks (spot : CoreK.Spot) (ts : List Ty) : List Builtin.Ask → Judge St Unit
     if x ≠ .variant then if !(← Choice.fits c.Δ (.val n x.unnamed {}) y) then .refuse (.mismatch x y) (c.at_ n)
     asks spot ts more
 
+/-- The method `x` changes the container `t` that it is called on, as the engine describes it. The language
+gives them no method of its own that does. -/
+def changes (t : View) (x : NameId) : Judge St Bool := do
+  let kind : Option Builtin := match t with
+    | .array _ | .builtin .bareArray => some .bareArray
+    | .dict .. | .builtin .bareDict => some .bareDict
+    | .builtin b => if b.elem?.isSome then some b else none
+    | _ => none
+  let some b := kind | return false
+  match ← .fact (.hostMember (.builtin b) x) with
+  | some (_, .method f) => return f.changes
+  | _ => return false
+
 /-- An operation of the language or the engine, if there is one that takes so many arguments. `all`:
 where there are several, the error is that none takes these arguments, also if only one takes so
-many. -/
-def ofEntries (spot : CoreK.Spot) (es : List Builtin.Entry) (on : Option Ty) (given : Nat) (alone : Bool := false) (all : Bool := false) : Judge St Callee := do
+many. `changes`: it is a method that changes the container on which it is called. -/
+def ofEntries (spot : CoreK.Spot) (es : List Builtin.Entry) (on : Option Ty) (given : Nat) (alone : Bool := false) (all : Bool := false)
+    (changes : Bool := false) : Judge St Callee := do
   let many (e : Builtin.Entry) : Nat := (e.params (List.replicate e.vars .void)).length
   let fits := es.filter fun e => e.least ≤ given && (e.rest || given ≤ many e)
   -- The types that the receiver does not tell are open.
@@ -110,7 +124,7 @@ def ofEntries (spot : CoreK.Spot) (es : List Builtin.Entry) (on : Option Ty) (gi
     let waits := !Infer.allSettled ts
     if !waits then asks c n spot ts e.asks
     let ps := (e.params ts).map Ty.unnamed
-    return { target := .oneOf [e], types := ts, spot, least := e.least, result := (e.result ts).unnamed, waits
+    return { target := target [e], types := ts, spot, least := e.least, result := (e.result ts).unnamed, waits
              params := if e.rest then ps.dropLast else ps, rest := if e.rest then ps.getLast? else none }
   | [], [e] => .refuse (.argCount e.least (if e.rest then none else some (many e)) given) (c.at_ n)
   | [], _ :: _ =>
@@ -126,7 +140,10 @@ def ofEntries (spot : CoreK.Spot) (es : List Builtin.Entry) (on : Option Ty) (gi
 where
   /-- The arguments decide which of them it is. -/
   open_ (es : List Builtin.Entry) : Callee :=
-    { target := .oneOf es, spot, params := List.replicate given .void, least := given, result := .void, waits := true }
+    { target := target es, spot, params := List.replicate given .void, least := given, result := .void, waits := true }
+  target (es : List Builtin.Entry) : Target :=
+    let onValue := es.any fun e => !(e.receiver (List.replicate e.vars .void)).isEmpty
+    .oneOf es (if !onValue then .unused else if changes then .changed else .read)
 
 /-- What the thing `t` is called for with these arguments, the last `named` of which have names. `on` is
 the node before the dot. -/
@@ -192,7 +209,7 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
         | .func .. => Builtin.onFunction of.ty name f
         | .signal () ps => Builtin.Host.onSeen _ _ (toRaw ps) (Builtin.Host.method b name f)
         | t => Builtin.Host.onContainer t b name f
-    ofEntries c n spot e.toList (some of.ty) given
+    ofEntries c n spot e.toList (some of.ty) given (changes := ← changes of x)
   | .global x (.utility f) => ofEntries c n spot (Builtin.Host.utility (← .fact (.text x)) f given).toList none given
   | .language x => match on with
     | some on => do
@@ -203,7 +220,7 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
           return { target := .bind, params := List.replicate given .void, least := given, result := .void, waits := true }
         if let .packedScene u := t then if x == Front.Word.instantiate then
           return { ← ofEntries c n spot [Builtin.instantiated u.ty] (some t.ty) (given - named) with setsMembers := true }
-        ofEntries c n spot (Builtin.methods t.ty x) (some t.ty) given
+        ofEntries c n spot (Builtin.methods t.ty x) (some t.ty) given (changes := ← changes t x)
     | none =>
       if let some w := wrapOf x then
         if given != 1 then .refuse (.argCount 1 (some 1) given) (c.at_ n)
@@ -364,9 +381,6 @@ def exactly (es : List Builtin.Entry) (ss : List Shape) : List Builtin.Entry :=
   | some e => [e]
   | none => if ss matches [.none _] then es else es.filter (!·.exact)
 
-/-- One of these is asked of the value before the dot, or of `self`, which is its first operand then. -/
-def onValue (es : List Builtin.Entry) : Bool := es.any fun e => !(e.receiver (List.replicate e.vars .void)).isEmpty
-
 /-- The one of these signatures that takes the operands `ss` of the call `n` best, at the types that
 they tell. `of` is the type of the first operand, if that is what it is called on. An error about its types stands at `spot`. -/
 def choice (c : Cx) (n : UInt32) (spot : CoreK.Spot) (es : List Builtin.Entry) (of : Option Ty) (ss : List Shape) :
@@ -391,10 +405,11 @@ def among (c : Cx) (n : UInt32) (args : List UInt32) (es : List Builtin.Entry) :
 /-- The operation that the call `n` is, on the value of the node `on` before the dot, or on `self`, and on the arguments. -/
 def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Judge St Chosen := do
   let k ← look (.callee n)
-  let .oneOf es := k.target | .stop (.syntax n)
-  let first : Option Shape ← if !onValue es then pure none else some <$> match on with
-    | some m => Step.shape m
-    | none => pure (.val n c.view {})
+  let .oneOf es receiver := k.target | .stop (.syntax n)
+  let first : Option Shape ← match receiver, on with
+    | .unused, _ => pure none
+    | _, some m => some <$> Step.shape m
+    | _, none => pure (some (.val n c.view {}))
   let args := args.filter (·.name.isNone)
   let ss := first.toList ++ (← args.mapM fun g => Step.shape g.node)
   let ⟨t, use⟩ ← match k.waits, es with
@@ -423,7 +438,7 @@ def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step
     | .bind =>
       let ss ← (on.getD n :: args.map (·.node)).mapM Step.shape
       return .val (← Bind.left c n (← look (.goal n)) ss)
-    | .oneOf _ => if k.waits then return .val (← look (.chosen n 0)).type else return .val k.result
+    | .oneOf .. => if k.waits then return .val (← look (.chosen n 0)).type else return .val k.result
     | _ => return .val k.result
 
 end Check.Call

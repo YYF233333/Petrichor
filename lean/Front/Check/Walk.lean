@@ -69,8 +69,8 @@ def call (c : Cx) (l : Loc) (b : Base) (as : List Arg) (args : Step) (x : Option
     | .named l x e => { node := e.id, literal := literal? e, partly := isPartly e, name := some (x.name, l.id) }
   if b.thing then
     Call.callee c l.id b.node b.on b.super l.damaged given ≫ args
-      ≫ Call.finish c l.id b.on given ≫ (match b.on, x with | some on, some x => Place.unchanged c on x | _, _ => .stay)
-      ≫ (match on, x with | some g, some x => Place.back c g x | _, _ => .stay)
+      ≫ Call.finish c l.id b.on given ≫ (match b.on, x with | some on, some _ => Place.unchanged c l.id on | _, _ => .stay)
+      ≫ (match on, x with | some g, some _ => Place.back c l.id g | _, _ => .stay)
   else args ≫ .refused l.id (do .refuse (.notCallable (← look (.type b.node)).ty) (c.at_ b.node))
 
 /-- The result of the call `n`, on which the links `ls` stand. They have no wish for a type, so a new `Some(x)` gets its own
