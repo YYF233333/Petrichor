@@ -104,6 +104,9 @@ struct ScriptClassInfo {
 	base::NameId global_name; // invalid without a class_name
 	base::FileId base_script; // invalid when the base is an engine class
 	std::string native_base; // the engine class its objects have
+	// The engine has not read the file yet, so its class_name may be another than
+	// `global_name`, or be there although that is invalid.
+	bool unread = false;
 };
 
 // Project settings the compiler reads. Each field names the spec rule that

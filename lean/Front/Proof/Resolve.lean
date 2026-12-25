@@ -371,6 +371,8 @@ theorem globalMeaning_ok (ok : FactsOk v) {Δ : Env} {f : Find} {n : NameId} :
     cases hx.1; exact enumNamed_ok this
   · split at hx <;> simp at hx
   · split at hx <;> simp at hx
+  · split at hx <;> simp at hx
+  · simp at hx
 
 theorem meaning_ok (ok : FactsOk v) (nm : NamesOk v) (sc : Scope)
     (hl : ∀ n y, (n, y) ∈ sc.locals → NamedOk v (v.env sc.decl) y) (f : Find) (n : NameId) :
@@ -482,9 +484,7 @@ theorem memberOf_ok (ok : FactsOk v) (nm : NamesOk v) {sc : Scope} {f : Find} {�
   have st := ((whole_ok ok hx ht).resolve_right (by simp)).2
   split at h
   · rename_i hy; cases h; exact typeMeaning_ok ok nm st _ _ hy
-  · cases h
-  · cases h
-  · cases h
+  all_goals cases h
 
 mutual
 

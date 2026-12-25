@@ -1,7 +1,5 @@
 #include "compiler/front/solver.h"
 
-#include "compiler/front/build.h"
-
 #include <iterator>
 #include <set>
 #include <tuple>
@@ -119,8 +117,6 @@ class Solver::Run final : public Items {
 	Bytes fact_answer_;
 	std::optional<Result> received_;
 	Bytes *output_ = nullptr;
-	// What a build asked for and does not get. As with `missing_`, nothing after it counts.
-	std::string refused_;
 
 	bool stopped() const { return stop_ != Stop::No || !error_.empty(); }
 
@@ -142,27 +138,11 @@ class Solver::Run final : public Items {
 		return missing_ ? nullptr : &fact_answer_;
 	}
 
-	const Bytes *answer_build(const Question &p_question) {
-		std::optional<std::string> refused = refused_in_build(p_question);
-		const Bytes *bytes = refused ? nullptr : answer(p_question);
-		if (bytes) {
-			refused = settle_for_build(std::get<Fact>(p_question), fact_answer_);
-		} else if (!refused) {
-			missing_.reset();
-			refused = "a scene that only the engine reads";
-		}
-		if (refused) {
-			refused_ = std::move(*refused);
-			return nullptr;
-		}
-		return bytes;
-	}
-
 	static void ask(void *p_context, const uint8_t *p_question, size_t p_size, PetrichorBytes *r_answer) noexcept {
 		Run &run = *static_cast<Run *>(p_context);
 		*r_answer = {};
 		run.solver_.counts_.questions++;
-		if (run.missing_ || !run.refused_.empty() || run.stopped()) {
+		if (run.missing_ || run.stopped()) {
 			return;
 		}
 		wire::Reader from(p_question, p_size);
@@ -171,15 +151,11 @@ class Solver::Run final : public Items {
 			run.error_ = "Unreadable front end question at byte " + std::to_string(from.at);
 			return;
 		}
-		const bool build = run.stack_.back().job == PETRICHOR_FRONT_BUILD;
-		const Bytes *bytes = build ? run.answer_build(question) : run.answer(question);
+		const Bytes *bytes = run.answer(question);
 		if (!bytes || run.stopped()) {
 			return;
 		}
 		*r_answer = { bytes->data(), bytes->size() };
-		if (build) {
-			return; // Its result is not kept.
-		}
 		const Fact *fact = std::get_if<Fact>(&question);
 		if (!fact || (fact->kind() != Fact::Kind::Name && fact->kind() != Fact::Kind::Text)) {
 			run.stack_.back().asked.push_back({ Bytes(p_question, p_question + p_size), fingerprint(*bytes) });
@@ -188,7 +164,7 @@ class Solver::Run final : public Items {
 
 	static void receive(void *p_context, const PetrichorBytes *p_answer, const PetrichorBytes *p_said) noexcept {
 		Run &run = *static_cast<Run *>(p_context);
-		if (run.missing_ || !run.refused_.empty() || run.stopped()) {
+		if (run.missing_ || run.stopped()) {
 			return;
 		}
 		Result &result = run.received_.emplace();
@@ -409,9 +385,10 @@ class Solver::Run final : public Items {
 				break;
 			case PETRICHOR_FRONT_PROBE:
 			case PETRICHOR_FRONT_TEXTS:
-			case PETRICHOR_FRONT_BUILD:
 				*output_ = std::move(p_result.answer);
 				break;
+			case PETRICHOR_FRONT_BUILD:
+				break; // Not made here (build.h).
 		}
 		pop();
 	}
@@ -460,10 +437,6 @@ class Solver::Run final : public Items {
 		}
 		if (status != PETRICHOR_FRONT_DONE) {
 			error_ = "Front end job " + std::to_string(r_frame.job) + " returned status " + std::to_string(status);
-			return;
-		}
-		if (!refused_.empty()) {
-			pop();
 			return;
 		}
 		if (missing_) {
@@ -546,7 +519,6 @@ public:
 	}
 
 	bool running() const { return !stopped(); }
-	std::string &refused() { return refused_; }
 
 	Ended end() {
 		switch (stop_.load()) {
@@ -613,13 +585,6 @@ Ended Solver::probe(const wire::Bytes &p_input, const StopFlag &p_stop, wire::By
 
 Ended Solver::texts(const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer) {
 	return Run(*this, p_stop).once(PETRICHOR_FRONT_TEXTS, p_input, r_answer);
-}
-
-Ended Solver::build(const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer, std::string &r_refused) {
-	Run run(*this, p_stop);
-	Ended ended = run.once(PETRICHOR_FRONT_BUILD, p_input, r_answer);
-	r_refused = std::move(run.refused());
-	return ended;
 }
 
 } // namespace petrichor::compiler::front

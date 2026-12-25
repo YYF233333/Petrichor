@@ -53,6 +53,23 @@ bool is_script(FileKind p_kind) {
 	return p_kind == FileKind::Script || p_kind == FileKind::GDScript || p_kind == FileKind::CSharp || p_kind == FileKind::OtherScript;
 }
 
+std::vector<OutsideName> outside_names(const snapshot::Snapshot &p_snapshot) {
+	std::vector<OutsideName> names;
+	const std::vector<snapshot::Autoload> &autoloads = p_snapshot.settings().autoloads;
+	for (uint32_t i = 0; i < autoloads.size(); i++) {
+		if (autoloads[i].singleton) {
+			names.push_back({ autoloads[i].name.index(), i, autoloads[i].path.index() });
+		}
+	}
+	for (const base::FileId path : p_snapshot.files()) {
+		const snapshot::ScriptClassInfo *info = p_snapshot.script_class(path);
+		if (info && info->global_name.is_valid() && engine::is_foreign_script(p_snapshot.file(path)->kind)) {
+			names.push_back({ info->global_name.index(), std::nullopt, path.index() });
+		}
+	}
+	return names;
+}
+
 std::optional<uint32_t> find_file(const base::ProjectTables &p_tables, const snapshot::Snapshot &p_snapshot, std::optional<uint32_t> p_within, std::string_view p_path) {
 	if (p_path.substr(0, 6) == "uid://") {
 		const base::FileId file = p_snapshot.uid_path(p_path);
@@ -163,7 +180,7 @@ NameFacts::NameFacts(base::ProjectTables &p_tables, std::shared_ptr<const snapsh
 	data->revision = p_revision;
 	const Data *before = p_before ? p_before->data_.get() : nullptr;
 
-	// The order of the kinds, and in one kind that of the paths.
+	// The scripts' own names first, in the order of their paths.
 	const auto by_path = [&](uint32_t p_a, uint32_t p_b) { return p_tables.paths.text(p_tables.paths.at(p_a)) < p_tables.paths.text(p_tables.paths.at(p_b)); };
 	std::vector<std::pair<uint32_t, NameId>> own;
 	for (const outline::Script &script : p_decls.scripts()) {
@@ -183,24 +200,16 @@ NameFacts::NameFacts(base::ProjectTables &p_tables, std::shared_ptr<const snapsh
 	for (const auto &[file, name] : own) {
 		data->names[name].meanings.push_back({ wire::Global{ wire::Global::Decl{ { file, 0 } } } });
 	}
-	const std::vector<snapshot::Autoload> &autoloads = data->snapshot->settings().autoloads;
-	for (uint32_t i = 0; i < autoloads.size(); i++) {
-		if (autoloads[i].singleton) {
-			data->names[autoloads[i].name.index()].meanings.push_back({ std::nullopt, i });
+	for (const OutsideName &outside : outside_names(*data->snapshot)) {
+		std::vector<Data::Meaning> &meanings = data->names[outside.name].meanings;
+		if (outside.autoload) {
+			meanings.push_back({ std::nullopt, *outside.autoload });
+		} else {
+			meanings.push_back({ wire::Global{ wire::Global::Host{ script_class(outside.file) } } });
 		}
-	}
-	std::vector<std::pair<uint32_t, NameId>> foreign;
-	for (const snapshot::GlobalClass &cls : data->snapshot->global_classes()) {
-		const snapshot::FileEntry *file = data->snapshot->file(cls.path);
-		if (file && file->kind != FileKind::Script && is_script(file->kind)) {
-			foreign.emplace_back(cls.path.index(), cls.name.index());
-		}
-	}
-	std::sort(foreign.begin(), foreign.end(), [&](const auto &p_a, const auto &p_b) { return by_path(p_a.first, p_b.first); });
-	for (const auto &[file, name] : foreign) {
-		data->names[name].meanings.push_back({ wire::Global{ wire::Global::Host{ script_class(file) } } });
 	}
 
+	const std::vector<snapshot::Autoload> &autoloads = data->snapshot->settings().autoloads;
 	const std::vector<snapshot::Autoload> *old = before ? &before->snapshot->settings().autoloads : nullptr;
 	const bool same_autoloads = old && std::equal(old->begin(), old->end(), autoloads.begin(), autoloads.end(), [](const snapshot::Autoload &p_a, const snapshot::Autoload &p_b) { return p_a.name == p_b.name && p_a.path == p_b.path && p_a.singleton == p_b.singleton; });
 	data->since_autoloads = same_autoloads ? before->since_autoloads : p_revision;

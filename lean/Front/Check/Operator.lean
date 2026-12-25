@@ -279,7 +279,6 @@ def Search.begins (s : Search) : Bool := s matches .find | .rfind
 So the array gets no type. `begins`: it is told where to begin. -/
 def search? (x : NameId) (begins : Bool) : Syntax.Expr → Option Search
   | .array .. => (Search.ofWord x).filter fun s => !begins || s.begins
-  | .paren _ e => search? x begins e
   | _ => none
 
 def Search.gives : Search → Ty

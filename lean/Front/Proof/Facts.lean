@@ -199,6 +199,7 @@ theorem facts_check : FactsCheckGoal := by
         exact openEnum_of (by simpa [globalOk] using this)
       | const t _ => exact (shapedTy_iff ..).mp this
       | utility f => exact fun t m => (shapedTy_iff ..).mp (List.all_eq_true.mp this t m)
+      | unsupplied _ => trivial
     hostMember := by
       intro h n o m e
       obtain ⟨k, listed, cov, same⟩ := c.members h n (by rw [e]; simp)

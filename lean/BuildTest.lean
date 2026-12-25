@@ -9,7 +9,9 @@ Compiles scripts as `PETRICHOR_FRONT_BUILD` does, without an engine.
 
 ROOT is the folder of the project, and a FILE is named by its path in there. A line for each file
 says what became of it: `done`, `invalid` or `unsupported`, a tab and its path. Its errors stand
-behind it, each on a line with a tab before it. The exit code tells only whether the program ran.
+behind it, each on a line with a tab before it, and then its warnings and hints: a tab, `warning` or
+`hint`, a tab, the name that `@warning_ignore` takes, a tab, and the text. The exit code tells only
+whether the program ran.
 
 The host here is a stand-in: it knows only the classes in `classes`, with a few of their methods, and
 no operators of the engine. That a program uses the engine rightly, only a run in Godot can show.
@@ -100,4 +102,5 @@ def main (args : List String) : IO UInt32 := do
       | .unsupported => pure "unsupported"
     IO.println s!"{status}\t{b.path}"
     for e in b.errors do IO.println s!"\t{e}"
+    for n in b.notices do IO.println s!"\t{if n.hint then "hint" else "warning"}\t{n.code}\t{n.text}"
   return 0

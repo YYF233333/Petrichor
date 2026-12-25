@@ -184,7 +184,7 @@ def utility (name : String) (f : HostFunc) (given : Nat) : Option Entry :=
   let ps := f.params.map (·.type.ty)
   let r := f.result.ty
   let at_ := Lean.Name.str `util name
-  if f.rest.isSome then some (onAny given r fun ts => (joined ts).map (of1 (row at_)))
+  if f.rest.isSome then some (onAny 0 given r fun ts => of1 (row at_) (joined ts))
   else some (one ps r at_)
 
 def word : BinaryOp → Option String

@@ -1,4 +1,5 @@
 import Front.Check.Walk
+import Front.Check.Group
 import Front.Check.Decl.Items
 
 /-
@@ -76,6 +77,7 @@ def inside {α : Type} (v : DeclView) (b : BodyId) (m : Cx → Step) (k : Cx →
 /-- The type of the value `e`, which nothing around it says. `first` is what the code has before it. -/
 def valueType (v : DeclView) (b : BodyId) (e : Expr) (first : Step := .stay) :
     Except Reason View × List Diag :=
+  let e := e.grouped
   inside v b (fun c => first.seq (c.valueFor e.id (pure none) (Walk.expr c e))) fun _ => look (.type e.id)
 
 /-- The value of the constant `d`, or the number of the case `d`. -/
@@ -90,6 +92,7 @@ def constantValue (v : DeclView) (d : DeclId) (e : Expr) : Except Reason ConstAn
   match goal.run v {} with
   | (.error r, ds) => (.error r, ds)
   | (.ok t, _) =>
+    let e := e.grouped
     inside v ⟨d, .init⟩
       (fun c => (c.valueFor e.id (pure (some t)) (Walk.expr c e)).seq (.worth e.id (Constant.worth c e (some t)))) fun c => do
         -- Until each row is computed (`Front.Check.FoldRow`), nobody knows whether it is one.

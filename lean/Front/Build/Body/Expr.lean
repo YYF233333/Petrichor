@@ -9,6 +9,9 @@ the step of the checker asked, as `Front.Check.Constant` does for the value of a
 another rule, and what a round of a loop has only tried is not there. The operators of one node share its slot, so
 the type of the left operand comes from here and not from the state.
 
+The state is the one behind the whole body. What was known only at a point of it, the step there has left at the node:
+the type that a name is read as (`Key.read`), and what can come of a condition (`Key.outcome`).
+
 What this has no code for is refused as `Issue.internal`, which says nothing against the source.
 -/
 
@@ -69,6 +72,12 @@ def settled (n : UInt32) (x : Worked) : Judge St Worked := do
 
 def condition (x : Worked) : Judge St Exp := do return built c.at_ (← fit c.where_ x.1 (.builtin .bool)) x.2
 
+/-- How the condition at `n` comes out, if the check has found that it does so only (§3.7.1 point 5). Where nothing
+reaches it, it does not come out at all. -/
+def known (n : UInt32) : Judge St (Option Bool) := do
+  let (yes, no) ← look (.outcome n)
+  return if yes == no then none else some yes
+
 /-- A member that this very class declares for its objects. `n` names it. -/
 def own (n : UInt32) (d : DeclId) : Judge St Front.Decl := do
   let some e ← decl? d | lost c n
@@ -89,12 +98,6 @@ def named (n : UInt32) (on : Option UInt32) (base : Option Exp) : Judge St (Opti
   let t ← look (.thing n)
   let some f ← Read.valueOf c n t on | return none
   let type := f.type.ty
-  -- What the check has read, unless that has become what the place wants. It is an operand as it is while an operation
-  -- or a conditional waits for all of its parts (`Step.mark`).
-  let read : Option View := match ← look (.got n), ← look (.goal n) with
-    | .waits (.val _ t _), _ | .val t, none => some t
-    | _, _ => none
-  if read.any (·.ty ≠ type) then noCode "a value of which a test has shown more" (c.at_ n)
   let e : Exp ← match f.source with
     | .local_ x => pure (.var x type)
     | .constant v => if isPlain type v then pure (.const type v) else noCode "a constant of this type" (c.at_ n)
@@ -111,7 +114,9 @@ def named (n : UInt32) (on : Option UInt32) (base : Option Exp) : Judge St (Opti
     | .property => noCode "a property of the engine or of an interface" (c.at_ n)
     | .field .. => noCode "a field of a struct" (c.at_ n)
     | .case => noCode "a case of an enum" (c.at_ n)
-  some <$> value n f.type e
+  -- It has the type that is declared, and is read as what tests have shown. What its place makes of that comes later.
+  let read ← look (.read n)
+  some <$> value n read (if read.ty = type then e else .shown read.ty e)
 
 /-- An operation that has been chosen, on these operands. -/
 def applied (n : UInt32) (at_ : Out.Place) {ss : List Check.Shape} {t : View} (r : Operator.Ready ss t) (ps : PartsAll ss) :

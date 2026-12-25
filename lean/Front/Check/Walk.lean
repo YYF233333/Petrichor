@@ -11,6 +11,8 @@ import Front.Check.Each
 The way through a body: one line for each form of the syntax, which gives the parts of the
 checker the steps of what is inside. A form whose part is not there yet says so with
 `Cx.unwritten`, after what is inside it.
+
+The tree is one that `Front.Check.Group` gives: the base of a chain stands in no parentheses.
 -/
 
 namespace Check.Walk
@@ -84,12 +86,6 @@ def nullIn (first : Expr) : List (SyntaxKinds.BinaryOp × Expr) → Option (Synt
     | true, false => some (op, .left)
     | false, true => some (op, .right)
     | _, _ => none
-  | _ => none
-
-/-- The name that is all there is in these parentheses. -/
-def nameIn : Expr → Option (UInt32 × Types.NameId)
-  | .paren _ e => nameIn e
-  | .name l x => some (l.id, x)
   | _ => none
 
 mutual
@@ -265,12 +261,6 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
       | base =>
         let array := expr c base
         let other := array ≫ c.value base.id ≫ links c ⟨base.id, false, none, false⟩ ls
-        -- What stands in parentheses is called like the name in it (§1.4.2).
-        let called := match nameIn base with
-          | some (n, x) =>
-            let g : Place.Seg := { node := n }
-            Read.name c n x true ≫ read c g ls ≫ c.see n ≫ links c ⟨n, true, none, false⟩ ls none (some g)
-          | none => (if base matches .paren .. then c.unwritten "calls" base.id else .stay) ≫ other
         match ls with
         | .member _ (some x) :: .call k [.value e] :: ls => match Operator.search? x.name false base with
           | some s => array ≫ expr c e ≫ Operator.searches c k.id base.id e.id [] s ≫ links c ⟨k.id, false, none, false⟩ ls
@@ -279,7 +269,6 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
           | some s => array ≫ expr c e ≫ c.valueFor i.id (pure (some (.builtin .int))) (expr c i)
               ≫ Operator.searches c k.id base.id e.id [i.id] s ≫ links c ⟨k.id, false, none, false⟩ ls
           | none => other
-        | .call .. :: _ => called
         | _ => other)
     ≫ .same l.id ((ls.getLast?.map Link.id).getD base.id)
   | .binary l first rest => match rest with
@@ -475,8 +464,9 @@ def stmt (c : Cx) : Stmt → Step
   | .if_ l bs last => c.branches l.id (ifs c bs) (match last with | some (.mk _ b) => block c b | none => .stay)
   | .while_ l e b =>
     let yes : Way := ⟨e.id, .yes⟩
+    let out : Way := ⟨l.id, .out⟩
     c.loops l.id ⟨l.id, .again⟩ c.inside.depth (assignedBlock b)
-      (c.region yes (expr c e (some (yes, ⟨l.id, .out⟩))) ≫ block (c.inLoop l.id) b ≫ .leave ⟨l.id, .again⟩)
+      (c.region yes (expr c e (some (yes, out)) ≫ .outcome e.id yes out) ≫ block (c.inLoop l.id) b ≫ .leave ⟨l.id, .again⟩)
   | .for_ l x t e b =>
     let x := x.map fun x => (x.name, root b)
     let t := t.map fun t => ((Front.Written.ofType t).at_, c.written t)

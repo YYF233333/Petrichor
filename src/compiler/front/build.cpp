@@ -1,7 +1,9 @@
 #include "compiler/front/build.h"
 
-#include <algorithm>
+#include "compiler/names/name_facts.h"
+
 #include <string_view>
+#include <utility>
 #include <variant>
 
 namespace petrichor::compiler::front {
@@ -22,24 +24,83 @@ bool read_text(wire::Reader &r_from, std::string &r_text) {
 	return true;
 }
 
-bool read_script(wire::Reader &r_from, Compiled &r_script) {
-	uint32_t status;
-	uint32_t errors;
-	if (!read_text(r_from, r_script.path) || !r_from.tag(status, 3) || !r_from.sized(r_script.artifact) || !r_from.sized(r_script.lines) || !r_from.count(errors)) {
+bool read_notice(wire::Reader &r_from, Notice &r_notice) {
+	return wire::read(r_from, r_notice.hint) && read_text(r_from, r_notice.code) && read_text(r_from, r_notice.text);
+}
+
+template <typename T, typename Read>
+bool read_list(wire::Reader &r_from, std::vector<T> &r_items, Read p_read) {
+	uint32_t count;
+	if (!r_from.count(count)) {
 		return false;
 	}
-	r_script.status = Compiled::Status(status);
-	for (; errors > 0; errors--) {
-		if (!read_text(r_from, r_script.errors.emplace_back())) {
+	for (; count > 0; count--) {
+		if (!p_read(r_from, r_items.emplace_back())) {
 			return false;
 		}
 	}
 	return true;
 }
 
-bool is_script(const wire::ClassRef &p_class) {
-	return p_class.if_is<wire::ClassRef::Script>() != nullptr;
+bool read_script(wire::Reader &r_from, Compiled &r_script) {
+	uint32_t status;
+	if (!read_text(r_from, r_script.path) || !r_from.tag(status, 3) || !r_from.sized(r_script.artifact) || !r_from.sized(r_script.lines)) {
+		return false;
+	}
+	r_script.status = Compiled::Status(status);
+	return read_list(r_from, r_script.errors, read_text) && read_list(r_from, r_script.notices, read_notice);
 }
+
+// The type of the answer is that of the question.
+template <typename Question>
+bool put(wire::Bytes &r_bytes, const typename Question::Answer &p_answer) {
+	wire::write(r_bytes, p_answer);
+	return true;
+}
+
+bool of_engine(const wire::ClassRef &p_class) {
+	return p_class.if_is<wire::ClassRef::Engine>() != nullptr;
+}
+
+// The call in progress.
+struct Call {
+	const BuildFacts &facts;
+	const StopFlag &stop;
+	wire::Bytes &result;
+	wire::Bytes answer; // It has to stay until the next question.
+	std::string error;
+
+	// Then the result counts for nothing, and every answer is empty.
+	bool over() const { return stop != Stop::No || !error.empty(); }
+
+	static void ask(void *p_context, const uint8_t *p_question, size_t p_size, PetrichorBytes *r_answer) noexcept {
+		Call &call = *static_cast<Call *>(p_context);
+		*r_answer = {};
+		if (call.over()) {
+			return;
+		}
+		wire::Reader from(p_question, p_size);
+		wire::Question question;
+		if (!wire::read(from, question) || !from.done()) {
+			call.error = "Unreadable question of a build at byte " + std::to_string(from.at);
+			return;
+		}
+		call.answer.clear();
+		if (!call.facts.answer(question, call.answer)) {
+			const wire::Fact *fact = std::get_if<wire::Fact>(&question);
+			call.error = "A build asks for " + (fact ? "the fact " + std::to_string(fact->v.index()) : std::string("an item")) + ", which it has to work out itself";
+			return;
+		}
+		*r_answer = { call.answer.data(), call.answer.size() };
+	}
+
+	static void receive(void *p_context, const PetrichorBytes *p_answer, const PetrichorBytes *) noexcept {
+		Call &call = *static_cast<Call *>(p_context);
+		if (!call.over() && p_answer->size) {
+			call.result.assign(p_answer->data, p_answer->data + p_answer->size);
+		}
+	}
+};
 
 } // namespace
 
@@ -81,70 +142,97 @@ std::string read_build(const wire::Bytes &p_answer, const std::vector<Source> &p
 	return "";
 }
 
-std::optional<std::string> refused_in_build(const wire::Question &p_question) {
+BuildFacts::BuildFacts(base::ProjectTables &p_tables, const snapshot::Snapshot &p_snapshot, std::shared_ptr<const engine::HostFacts> p_host) :
+		tables_(p_tables), host_(std::move(p_host)) {
+	for (const names::OutsideName &name : names::outside_names(p_snapshot)) {
+		const wire::Unsupplied what = name.autoload ? wire::Unsupplied::Autoload : wire::Unsupplied::Script;
+		outside_[name.name].push_back(wire::Global{ wire::Global::Unsupplied{ what } });
+	}
+}
+
+// The project's before the engine's. Lean puts those of its scripts in front.
+std::vector<wire::Global> BuildFacts::global(wire::NameId p_name) const {
+	const auto found = outside_.find(p_name);
+	std::vector<wire::Global> meanings = found == outside_.end() ? std::vector<wire::Global>() : found->second;
+	if (const std::optional<wire::Global> engine = host_->global(p_name)) {
+		meanings.push_back(*engine);
+	}
+	return meanings;
+}
+
+bool BuildFacts::answer(const wire::Question &p_question, wire::Bytes &r_bytes) const {
 	const wire::Fact *fact = std::get_if<wire::Fact>(&p_question);
 	if (!fact) {
-		return "a result of the editor's checks";
+		return false;
 	}
 	using F = wire::Fact;
-	const auto of_engine = [](const wire::ClassRef &p_class) { return is_script(p_class) ? std::optional<std::string>("the members of a script of another language") : std::nullopt; };
 	switch (fact->kind()) {
-		case F::Kind::Text:
+		case F::Kind::Text: {
+			const base::NameId name = tables_.names.at(fact->if_is<F::Text>()->n);
+			return put<F::Text>(r_bytes, name.is_valid() ? std::string(tables_.names.text(name)) : std::string());
+		}
 		case F::Kind::Name:
+			return put<F::Name>(r_bytes, tables_.names.intern(fact->if_is<F::Name>()->s).index());
 		case F::Kind::Global:
-		case F::Kind::HostEnum:
-		case F::Kind::Builtin:
-		case F::Kind::Operators:
-			return std::nullopt;
-		case F::Kind::HostClass:
-			return of_engine(fact->if_is<F::HostClass>()->c);
-		case F::Kind::HostNames:
-			return of_engine(fact->if_is<F::HostNames>()->c);
+			return put<F::Global>(r_bytes, global(fact->if_is<F::Global>()->n));
+		case F::Kind::HostClass: {
+			const wire::ClassRef &cls = fact->if_is<F::HostClass>()->c;
+			return of_engine(cls) && put<F::HostClass>(r_bytes, host_->host_class(cls));
+		}
+		// Only the members of a script can be missing, so the answers below are there.
+		case F::Kind::HostNames: {
+			const wire::ClassRef &cls = fact->if_is<F::HostNames>()->c;
+			return of_engine(cls) && put<F::HostNames>(r_bytes, std::get<0>(host_->names(cls)));
+		}
 		case F::Kind::HostMember: {
-			const wire::HostRef::Cls *cls = fact->if_is<F::HostMember>()->h.if_is<wire::HostRef::Cls>();
-			return cls ? of_engine(cls->c) : std::nullopt;
+			const F::HostMember &member = *fact->if_is<F::HostMember>();
+			const wire::HostRef::Cls *cls = member.h.if_is<wire::HostRef::Cls>();
+			return (!cls || of_engine(cls->c)) && put<F::HostMember>(r_bytes, std::get<0>(host_->member(member.h, member.n)));
+		}
+		case F::Kind::HostEnum: {
+			const F::HostEnum &host_enum = *fact->if_is<F::HostEnum>();
+			return put<F::HostEnum>(r_bytes, host_->host_enum(host_enum.owner, host_enum.n));
+		}
+		case F::Kind::Builtin:
+			return put<F::Builtin>(r_bytes, host_->builtin(fact->if_is<F::Builtin>()->b));
+		case F::Kind::Operators: {
+			const F::Operators &op = *fact->if_is<F::Operators>();
+			return put<F::Operators>(r_bytes, host_->operators(op.unary, op.op, op.left));
 		}
 		case F::Kind::Path:
 		case F::Kind::Counts:
 		case F::Kind::Decl:
 		case F::Kind::Members:
 		case F::Kind::Named:
-		case F::Kind::Headless:
-			return "a declaration as the editor reads it";
 		case F::Kind::Resource:
-			return "a resource of the project";
 		case F::Kind::Nodes:
-			return "the nodes of the project's scenes";
 		case F::Kind::Sharers:
-			return "the scenes that share a node";
 		case F::Kind::Saved:
-			return "what a scene or resource saves";
 		case F::Kind::Autoloads:
-			return "the project's autoloads";
+		case F::Kind::Headless:
+			return false;
 	}
-	return "an unknown fact";
+	return false;
 }
 
-std::optional<std::string> settle_for_build(const wire::Fact &p_fact, wire::Bytes &r_answer) {
-	if (p_fact.kind() != wire::Fact::Kind::Global) {
-		return std::nullopt;
+Ended run_build(PetrichorFront p_front, const BuildFacts &p_facts, const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer) {
+	Call call{ p_facts, p_stop, r_answer, {}, {} };
+	const PetrichorFrontStatus status = p_front(PETRICHOR_FRONT_BUILD, p_input.data(), p_input.size(), Call::ask, &call, Call::receive, &call);
+	switch (p_stop.load()) {
+		case Stop::GiveWay:
+			return GaveWay{};
+		case Stop::Drop:
+			return Dropped{};
+		case Stop::No:
+			break;
 	}
-	std::vector<wire::Global> meanings;
-	if (!wire::decode(r_answer, meanings)) {
-		return "a readable meaning of a name";
+	if (!call.error.empty()) {
+		return Failed{ std::move(call.error) };
 	}
-	using G = wire::Global;
-	for (const G &meaning : meanings) {
-		if (meaning.if_is<G::Autoload>()) {
-			return "the project's autoloads";
-		}
-		if (const G::Host *host = meaning.if_is<G::Host>(); host && is_script(host->c)) {
-			return "a class of another language";
-		}
+	if (status != PETRICHOR_FRONT_DONE) {
+		return Failed{ "The build returned status " + std::to_string(status) };
 	}
-	meanings.erase(std::remove_if(meanings.begin(), meanings.end(), [](const G &p_meaning) { return p_meaning.if_is<G::Decl>() != nullptr; }), meanings.end());
-	r_answer = wire::encode(meanings);
-	return std::nullopt;
+	return Done{};
 }
 
 } // namespace petrichor::compiler::front

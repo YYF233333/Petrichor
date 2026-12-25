@@ -295,6 +295,11 @@ inductive Key where
   | thing (n : UInt32)
   /-- Of a call. -/
   | callee (n : UInt32)
+  /-- Of a name or a member that is a value: the type that it is read as, by what tests have shown of it. It stays
+  when the place of the node wants another one (`type`). -/
+  | read (n : UInt32)
+  /-- Of a condition: whether it can hold where it stands, and whether it can fail (§3.7.1 point 5). -/
+  | outcome (n : UInt32)
   /-- The declared type of a local, the value of a local constant, and the type that
   it names, if it is an alias (§2.3). -/
   | declared (x : LocalId)
@@ -317,7 +322,8 @@ abbrev held (x : LocalId) : Key := .now (.held x)
 end Key
 
 abbrev Key.Val : Key → Type
-  | .type _ | .declared _ => View
+  | .type _ | .read _ | .declared _ => View
+  | .outcome _ => Bool × Bool
   | .got _ => Got
   | .worth _ => Worth
   | .trace _ => Trace
@@ -342,12 +348,14 @@ structure Slot where
   goal   : Known (Option View)
   thing  : Known Thing
   callee : Known Callee
+  read   : Known View
+  outcome : Known (Bool × Bool)
 
 /-- Until a node has been checked it has no value. The file number stands for no file. -/
 def unset {α : Type} : Known α := .error (.syntax 0xFFFFFFFF)
 
 /-- A place wants nothing until it says so, and a value has no trace. -/
-instance : Inhabited Slot := ⟨⟨.no (.syntax 0xFFFFFFFF), unset, .ok {}, .ok none, .ok none, unset, unset⟩⟩
+instance : Inhabited Slot := ⟨⟨.no (.syntax 0xFFFFFFFF), unset, .ok {}, .ok none, .ok none, unset, unset, unset, unset⟩⟩
 
 structure Local where
   decl     : LocalDecl
@@ -427,6 +435,8 @@ def at_ (s : St) : (k : Key) → Known k.Val
   | .goal n => (s.slot n).goal
   | .thing n => (s.slot n).thing
   | .callee n => (s.slot n).callee
+  | .read n => (s.slot n).read
+  | .outcome n => (s.slot n).outcome
   | .declared x => (s.local x).type
   | .constant x => (s.local x).constant
   | .alias x => (s.local x).alias
@@ -732,14 +742,17 @@ structure Slot.Le (x y : Slot) : Prop where
   goal   : ∀ a, x.goal = .ok a → y.goal = .ok a
   thing  : ∀ a, x.thing = .ok a → y.thing = .ok a
   callee : ∀ a, x.callee = .ok a → y.callee = .ok a
+  read   : ∀ a, x.read = .ok a → y.read = .ok a
+  outcome : ∀ a, x.outcome = .ok a → y.outcome = .ok a
 
 theorem St.Le.slot {s t : St} (l : St.Le s t) (n : UInt32) : Slot.Le (s.slot n) (t.slot n) :=
-  ⟨.of (l.at_ (.got n)), l.at_ (.worth n), l.at_ (.trace n), l.at_ (.path n), l.at_ (.goal n), l.at_ (.thing n), l.at_ (.callee n)⟩
+  ⟨.of (l.at_ (.got n)), l.at_ (.worth n), l.at_ (.trace n), l.at_ (.path n), l.at_ (.goal n), l.at_ (.thing n), l.at_ (.callee n),
+    l.at_ (.read n), l.at_ (.outcome n)⟩
 
 /-- Another type leaves the rest of a slot as it is. -/
 theorem Slot.Le.typed {x y : Slot} (k : Slot.Le x y) {a b : Got} (h : Got.Le a b) :
     Slot.Le { x with got := a } { y with got := b } :=
-  ⟨h, k.worth, k.trace, k.path, k.goal, k.thing, k.callee⟩
+  ⟨h, k.worth, k.trace, k.path, k.goal, k.thing, k.callee, k.read, k.outcome⟩
 
 /-- Whether it matters where a value of the type comes from (§6.1.1): that of a signal. -/
 def asksOrigin : View → Bool
@@ -796,12 +809,14 @@ theorem St.Le.put {s t : St} (l : St.Le s t) (n : UInt32) {x y : Slot} (k : Slot
       split <;> rename_i c <;> simp only [c, ite_true, ite_false] at e
       · exact k.got.got a e
       · exact (l.slot m).got.got a e
-    | worth m | trace m | path m | goal m | thing m | callee m =>
+    | worth m | trace m | path m | goal m | thing m | callee m | read m | outcome m =>
       simp only [St.at_, St.slot_put] at e ⊢
       split <;> rename_i c <;> simp only [c, ite_true, ite_false] at e
       · first | exact k.worth a e | exact k.trace a e | exact k.path a e | exact k.goal a e | exact k.thing a e | exact k.callee a e
+              | exact k.read a e | exact k.outcome a e
       · first | exact (l.slot m).worth a e | exact (l.slot m).trace a e | exact (l.slot m).path a e
               | exact (l.slot m).goal a e | exact (l.slot m).thing a e | exact (l.slot m).callee a e
+              | exact (l.slot m).read a e | exact (l.slot m).outcome a e
     | _ => exact l.at_ _ a e
   reports := l.reports
 
@@ -822,32 +837,32 @@ def typed (n : UInt32) (j : Judge St View) : Step := record n (.val <$> j)
 /-- The place of the node `n` wants a value of this type, or has no wish. -/
 @[inline] def want (n : UInt32) (k : Judge St (Option View)) : Step :=
   put k (fun x s => s.put n { s.slot n with goal := x }) fun h l =>
-    l.put n ⟨(l.slot n).got, (l.slot n).worth, (l.slot n).trace, (l.slot n).path, h, (l.slot n).thing, (l.slot n).callee⟩
+    l.put n { l.slot n with goal := h }
 
 /-- What `n` is worth as a constant (§3.6.3). -/
 @[inline] def worth (n : UInt32) (k : Judge St Worth) : Step :=
   put k (fun x s => s.put n { s.slot n with worth := x }) fun h l =>
-    l.put n ⟨(l.slot n).got, h, (l.slot n).trace, (l.slot n).path, (l.slot n).goal, (l.slot n).thing, (l.slot n).callee⟩
+    l.put n { l.slot n with worth := h }
 
 /-- What is known of the value of `n` beside its type. -/
 @[inline] def trace (n : UInt32) (k : Judge St Trace) : Step :=
   put k (fun x s => s.put n { s.slot n with trace := x }) fun h l =>
-    l.put n ⟨(l.slot n).got, (l.slot n).worth, h, (l.slot n).path, (l.slot n).goal, (l.slot n).thing, (l.slot n).callee⟩
+    l.put n { l.slot n with trace := h }
 
 /-- Where the value of `n` stands. -/
 @[inline] def path (n : UInt32) (k : Judge St (Option Path)) : Step :=
   put k (fun x s => s.put n { s.slot n with path := x }) fun h l =>
-    l.put n ⟨(l.slot n).got, (l.slot n).worth, (l.slot n).trace, h, (l.slot n).goal, (l.slot n).thing, (l.slot n).callee⟩
+    l.put n { l.slot n with path := h }
 
 /-- The name or link `n` stands for this. Its value, if it has one, is under `Key.got`. -/
 @[inline] def means (n : UInt32) (k : Judge St Thing) : Step :=
   put k (fun x s => s.put n { s.slot n with thing := x }) fun h l =>
-    l.put n ⟨(l.slot n).got, (l.slot n).worth, (l.slot n).trace, (l.slot n).path, (l.slot n).goal, h, (l.slot n).callee⟩
+    l.put n { l.slot n with thing := h }
 
 /-- The call `n` goes to this. -/
 @[inline] def calls (n : UInt32) (k : Judge St Callee) : Step :=
   put k (fun x s => s.put n { s.slot n with callee := x }) fun h l =>
-    l.put n ⟨(l.slot n).got, (l.slot n).worth, (l.slot n).trace, (l.slot n).path, (l.slot n).goal, (l.slot n).thing, h⟩
+    l.put n { l.slot n with callee := h }
 
 /-- A value with the type `a` is what its place wants. One of `void` is none. -/
 def fits (a : View) : Option View → Bool

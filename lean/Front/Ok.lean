@@ -114,7 +114,7 @@ structure FactsOk (v : DeclView) : Prop where
     | .enum_ bitfield => bitfield = false → v.openEnum none n
     | .const t _ => ShapedTy v.hier [] t.ty
     | .utility f => ∀ t ∈ f.tys, ShapedTy v.hier [] t
-    | .autoload none => True
+    | .autoload none | .unsupplied _ => True
   hostMember : ∀ h n o m, v.fact (.hostMember h n) = some (o, m) →
     (∀ t ∈ m.tys, ShapedTy v.hier [] t) ∧
     match m, h, o with

@@ -314,6 +314,15 @@ inductive HostRef where
 
 /-! ## Facts about names, files and scenes -/
 
+/-- What has a name outside every class, where nobody has supplied more than that
+(`Global.unsupplied`). -/
+inductive Unsupplied where
+  /-- An autoload with a global name. -/
+  | autoload
+  /-- A script in another language, by its `class_name`. -/
+  | script
+  deriving DecidableEq, Repr, Inhabited
+
 /-- One meaning of a name outside every class (§2.3). The names that the
 language itself gives a meaning (`int`, `Result`, `Some`, `len`, `Ord`) are not
 among them: Lean has their list. -/
@@ -330,7 +339,27 @@ inductive Global where
   | enum_ (bitfield : Bool)
   | const (type : View) (value : Option Int64)
   | utility (f : HostFunc)
+  /-- The name is taken. Of which class the autoload is, or which class the script
+  declares, nobody has supplied to a compiler that has only the scripts
+  (`Front.Build`). So the name hides what is behind it and clashes as any other, and only
+  code that needs to know more is not supported. -/
+  | unsupplied (what : Unsupplied)
   deriving DecidableEq, Inhabited
+
+/-- What the compiler lacks, for `Issue.internal`. -/
+def Unsupplied.text : Unsupplied → String
+  | .autoload => "autoloads"
+  | .script => "classes of other languages"
+
+/-- No `class_name` can be the same (§2.1.1 point 2): the point lists classes and autoloads,
+and no enum, constant or function of the engine. -/
+def Global.isTaken : Global → Bool
+  | .decl _ | .autoload _ | .host _ | .unsupplied _ => true
+  | .enum_ _ | .const .. | .utility _ => false
+
+def Global.isAutoload : Global → Bool
+  | .autoload _ | .unsupplied .autoload => true
+  | _ => false
 
 /-- What a path to a file leads to (§6.6.3). -/
 inductive Resource where

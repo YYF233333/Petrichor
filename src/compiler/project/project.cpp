@@ -7,7 +7,7 @@ namespace petrichor::compiler::project {
 using front::Ended;
 
 Project::Project(PetrichorFront p_front) :
-		worker_(p_front) {}
+		front_(p_front), worker_(p_front) {}
 
 const std::shared_ptr<const State> &Project::go_to(front::Bench &r_bench, const std::shared_ptr<const snapshot::Snapshot> &p_snapshot) {
 	const uint64_t inputs = inputs_.count();
@@ -91,18 +91,14 @@ Project::Build Project::build(std::shared_ptr<const snapshot::Snapshot> p_snapsh
 		if (sources.empty()) {
 			return front::Done{};
 		}
-		go_to(r_bench, snapshot);
+		// Not from a State, for which C++ would parse every script too: Lean reads them itself.
+		// So the state that the checks go on from stays. Nothing here asks since when an answer
+		// is the same, which the last argument is for.
+		const engine::HostFacts *before = state_ ? state_->facts().parts().host.get() : build_host_.get();
+		build_host_ = std::make_shared<const engine::HostFacts>(tables_, snapshot, inputs_, engine::ForeignScripts::Named(), before, 1);
 		front::wire::Bytes answer;
-		std::string refused;
-		Ended ended = r_bench.solver.build(front::build_input(p_debug, sources), r_bench.stop, answer, refused);
+		Ended ended = front::run_build(front_, front::BuildFacts(tables_, *snapshot, build_host_), front::build_input(p_debug, sources), r_bench.stop, answer);
 		if (!std::holds_alternative<front::Done>(ended)) {
-			return ended;
-		}
-		if (!refused.empty()) {
-			// Nothing tells which script asked.
-			for (const front::Source &source : sources) {
-				found->push_back({ source.path, front::Compiled::Status::Unsupported, {}, {}, { source.path + ": Petrichor cannot compile this project yet: a script needs " + refused + "." } });
-			}
 			return ended;
 		}
 		if (std::string why = front::read_build(answer, sources, *found); !why.empty()) {

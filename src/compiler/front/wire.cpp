@@ -2,6 +2,14 @@
 
 namespace petrichor::compiler::front::wire {
 
+namespace {
+
+// Lean writes a count from this one on in more than one word (Front.Codec.putNat). Nothing
+// here is that long.
+constexpr uint32_t LONG_COUNT = 0xFFFFFFFFu;
+
+} // namespace
+
 void write_word(Bytes &r_bytes, uint32_t p_value) {
 	const size_t at = r_bytes.size();
 	r_bytes.resize(at + 4);
@@ -35,7 +43,7 @@ bool Reader::tag(uint32_t &r_value, uint32_t p_count) {
 
 bool Reader::count(uint32_t &r_value) {
 	const size_t start = at;
-	if (word(r_value) && r_value <= (size - at) / 4) {
+	if (word(r_value) && r_value != LONG_COUNT && r_value <= (size - at) / 4) {
 		return true;
 	}
 	at = start;
@@ -45,7 +53,7 @@ bool Reader::count(uint32_t &r_value) {
 bool Reader::sized(Bytes &r_bytes) {
 	const size_t start = at;
 	uint32_t count;
-	if (!word(count) || count > size - at) {
+	if (!word(count) || count == LONG_COUNT || count > size - at) {
 		at = start;
 		return false;
 	}

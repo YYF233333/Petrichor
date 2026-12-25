@@ -71,17 +71,12 @@ def taken_2_1_1_2 (d : DeclId) (e : Decl) : J σ Unit := do
   let at_ ← placeOf d
   let s ← text n
   if (Front.languageType s).isSome || sums.contains s || ofPrelude s then .refuse (.taken n) at_
-  let others := (← .fact (.global n)).filter fun
-    | .decl o => o != d
-    | .autoload _ | .host _ => true
-    | .enum_ _ | .const .. | .utility _ => false
+  let others := (← .fact (.global n)).filter fun g => g.isTaken && g != .decl d
   if others.isEmpty then return
   let mut also := []
   for o in others do
-    match o with
-    | .decl o => also := also ++ [.code (← placeOf o)]
-    | .autoload _ => also := also ++ [.autoload n]
-    | _ => pure ()
+    if let .decl o := o then also := also ++ [.code (← placeOf o)]
+    if o.isAutoload then also := also ++ [.autoload n]
   .refuse (.taken n) at_ also
 where
   /-- The two types that the language declares itself (§2.6.1). No file of the project shows

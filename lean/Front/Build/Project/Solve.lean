@@ -77,12 +77,19 @@ def twins (v : DeclView) (d : DeclId) : List Diag :=
     | none => []
   | none => []
 
+/-- What is wrong with the item `i` of a file without trees. Its `class_name` can be known all the same
+(`Text.odd`), and that something else has it is the error of `legal` (`Front.disputed`). -/
+def ofName (v : DeclView) (i : Item) : List Diag :=
+  match i with
+  | .legal d => (v.decl? d).elim [] fun e => ((Check.taken_2_1_1_2 d e : Judge Unit Unit).run v ()).2
+  | _ => []
+
 /-- One call for an item. -/
 def work (known : Known) (i : Item) : Answer i :=
   let failed : i.Ans := (inferInstance : Inhabited i.Ans).default
   let v := s.view known
   match s.source i with
-  | none => { ans := failed, because := [.syntax i.owner.file] }
+  | none => { ans := failed, diags := ofName v i, because := [.syntax i.owner.file] }
   | some source => match (if i matches .type .. | .const _ | .alias .. then s.twins v i.owner else []) with
     | [] => v.workItem i source
     | diags => { ans := failed, diags }

@@ -35,6 +35,12 @@ void PetExportPlugin::_export_file(const String &p_path, const String &, const P
 		return;
 	}
 	const Built &script = found->second;
+	for (const std::string &warning : script.warnings) {
+		get_export_platform()->add_message(EditorExportPlatform::EXPORT_MESSAGE_WARNING, "Petrichor", godot_string(warning));
+	}
+	for (const std::string &hint : script.hints) {
+		get_export_platform()->add_message(EditorExportPlatform::EXPORT_MESSAGE_INFO, "Petrichor", godot_string(hint));
+	}
 	const std::vector<uint8_t> made = for_game(script);
 	// As GDScript puts its .gdc there: whoever loads the script gets this file.
 	add_file(p_path + String("k"), packed(made), true);

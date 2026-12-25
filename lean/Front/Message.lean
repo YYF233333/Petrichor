@@ -372,8 +372,9 @@ def takenText (v : About) (d : DeclId) (n : NameId) : String :=
       if o == d then none
       else if v.fact (.path o.file) == "" then some s!"The language already has a type {nameOf v n}."
       else some s!"{quoted (((v.fact (.path o.file)).splitOn "/").getLastD "")} already has the class_name {nameOf v n}."
-    | .autoload _ => some s!"An autoload already has the name {nameOf v n}."
-    | .host _ => some s!"Godot already has a class {nameOf v n}."
+    | .autoload _ | .unsupplied .autoload => some s!"An autoload already has the name {nameOf v n}."
+    | .host (.script _) | .unsupplied .script => some s!"A script in another language already has the class_name {nameOf v n}."
+    | .host (.engine _) => some s!"Godot already has a class {nameOf v n}."
     | _ => none
   let ofLanguage := s!"{nameOf v n} already means something in the language."
   s!"{if (Front.languageTypeOf n).isSome then ofLanguage else who.getD ofLanguage} Choose another class_name."

@@ -773,11 +773,14 @@ theorem hidden_eq (facts : FactsOk v) (items : ItemsOk v) (s : St) (ds : List De
     simp only [Judge.bind, bind, run_bound, up]
     exact tail
 
-/-- A global wins even when an enclosing class has an instance member of the same name. -/
+/-- A global wins even when an enclosing class has an instance member of the same name. One of which
+the project says no more than that it has the name, or whose name is disputed, ends the search
+too: `global` says why, and nothing is said of the name being undeclared. -/
 def Outside (v : DeclView) (s : St) (p : Site) (at_ : UInt32) (n : NameId)
     (instances : Prop) (r : Except Reason Thing × List Diag) : Prop :=
-  (∀ t, (global n).run v s = (.ok (some t), []) → r = (.ok t, [])) ∧
-  ((global n).run v s = (.ok none, []) → v.fact .headless = none →
+  (∀ t, (global ⟨p.piece, .node at_⟩ n).run v s = (.ok (some t), []) → r = (.ok t, [])) ∧
+  (∀ why ds, (global ⟨p.piece, .node at_⟩ n).run v s = (.error why, ds) → r = (.error why, ds)) ∧
+  ((global ⟨p.piece, .node at_⟩ n).run v s = (.ok none, []) → v.fact .headless = none →
     (instances → Reports r .noSelf ⟨p.piece, .node at_⟩) ∧
     (¬ instances → Reports r (.undeclared n) ⟨p.piece, .name at_⟩))
 
@@ -787,10 +790,13 @@ private theorem outside (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Si
     (inner seen : Bool) :
     Outside v s p at_ n (seen = true) ((bare.go p at_ n inner seen []).run v s) := by
   rw [bare.go]
-  constructor
+  refine ⟨?_, ?_, ?_⟩
   · intro t ht
     rw [run_bind _ _ v s _ ht]
     rfl
+  · intro why ds stop
+    show (Judge.bind _ _).run v s = _
+    simp only [Judge.bind, stop]
   · intro none clear
     have clean := hidden_eq facts items s _ good whole
     rw [clear] at clean

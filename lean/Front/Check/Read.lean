@@ -16,10 +16,10 @@ section
 open Types Out
 
 /-- Another value with another trace leaves the rest of a slot as it is. -/
-theorem _root_.Check.Slot.Le.value {x y : Slot} (k : Slot.Le x y) {a b : Got} {i j : Known Trace}
-    (h : Got.Le a b) (g : ∀ t, i = .ok t → j = .ok t) :
-    Slot.Le { x with got := a, trace := i } { y with got := b, trace := j } :=
-  ⟨h, k.worth, g, k.path, k.goal, k.thing, k.callee⟩
+theorem _root_.Check.Slot.Le.value {x y : Slot} (k : Slot.Le x y) {a b : Got} {p q : Known View} {i j : Known Trace}
+    (h : Got.Le a b) (r : ∀ t, p = .ok t → q = .ok t) (g : ∀ t, i = .ok t → j = .ok t) :
+    Slot.Le { x with got := a, read := p, trace := i } { y with got := b, read := q, trace := j } :=
+  { k with got := h, read := r, trace := g }
 
 /-- With less known of one node, a state knows less. -/
 theorem _root_.Check.St.Le.less {s t : St} (l : St.Le s t) (n : UInt32) {x : Slot} (h : Slot.Le x (t.slot n)) :
@@ -27,7 +27,7 @@ theorem _root_.Check.St.Le.less {s t : St} (l : St.Le s t) (n : UInt32) {x : Slo
   (l.put n h).trans' {
     at_ := fun k a e => by
       cases k with
-      | type m | got m | worth m | trace m | path m | goal m | thing m | callee m =>
+      | type m | got m | worth m | trace m | path m | goal m | thing m | callee m | read m | outcome m =>
         simp only [St.at_, St.slot_put] at e ⊢
         split at e
         · rename_i c; subst c; exact e
@@ -36,25 +36,26 @@ theorem _root_.Check.St.Le.less {s t : St} (l : St.Le s t) (n : UInt32) {x : Slo
     reports := .refl _ }
 
 /-- If the name stands for a value, record its type and trace together. A name
-that stands only for a type or a callable keeps its `Thing`. -/
+that stands only for a type or a callable keeps its `Thing`. The type also stays as `Key.read`:
+whoever goes through the tree again needs what was read, and not only what its place made of it. -/
 def Step.maybe (n : UInt32) (j : Judge St (Option (View × Trace))) : Step :=
   put j (fun x s => match x with
     | .ok none => s
-    | .ok (some (t, trace)) => s.put n { s.slot n with got := .val t, trace := .ok trace }
-    | .error r => s.put n { s.slot n with got := .no r, trace := .error r }) fun {x y s t} h l => by
+    | .ok (some (t, trace)) => s.put n { s.slot n with got := .val t, read := .ok t, trace := .ok trace }
+    | .error r => s.put n { s.slot n with got := .no r, read := .error r, trace := .error r }) fun {x y s t} h l => by
       have k := l.slot n
       cases x with
       | error r =>
         cases y with
-        | error => exact l.put n (k.value .none (by simp))
+        | error => exact l.put n (k.value .none (by simp) (by simp))
         | ok b => cases b with
-          | none => exact l.less n (k.value (b := (t.slot n).got) (j := (t.slot n).trace) .none (by simp))
-          | some => exact l.put n (k.value .none (by simp))
+          | none => exact l.less n (k.value (b := (t.slot n).got) (q := (t.slot n).read) (j := (t.slot n).trace) .none (by simp) (by simp))
+          | some => exact l.put n (k.value .none (by simp) (by simp))
       | ok a =>
         rw [h a rfl]
         cases a with
         | none => exact l
-        | some => exact l.put n (k.value (.refl _) fun _ h => h)
+        | some => exact l.put n (k.value (.refl _) (fun _ h => h) fun _ h => h)
 
 end
 

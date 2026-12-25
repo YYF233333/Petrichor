@@ -32,7 +32,9 @@ def annotation (deeper : Deeper) : Read (String × Annotation) := do
   let parens ← isNext (.sign "(")
   if !parens && (warns || exportGroups.contains text) then refuse "1.4.1" "the brackets are missing"
   let args ← if parens then listed "(" ")" (!warns) fun _ => annotationArg deeper text else pure ([], false)
-  return (text, .mk (← since first) (some name) parens args.1)
+  let note := .mk (← since first) (some name) parens args.1
+  modify fun left => { left with notes := note :: left.notes }
+  return (text, note)
 
 /-! ## Simple statements -/
 
@@ -122,7 +124,7 @@ def onlyNotes (names : List String) : Read Unit := do
       refuse "1.4.2" "not an annotation of a statement or a branch"
 
 /-- [1.4.2] `{ annotation } match_branch`. The tree has no place for the annotations: only that of the
-branch covers them. -/
+branch covers them. `Source.notes` has them. -/
 def matchBranch (deeper : Deeper) : Read MatchBranch := placed do
   let _ ← many do
     if !(← isNext (.sign "@")) then return none

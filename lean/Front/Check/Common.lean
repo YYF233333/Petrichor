@@ -25,31 +25,34 @@ def negated {Γ : List Ty} (x : Form Γ bool) : Form Γ bool := of1 (core .notBo
 /-! ## Texts of any values
 
 `str(a, b, ...)`, `print(a, b, ...)`: each argument is a value of any type but `void`, by
-itself, so the entry is made for the number that is given. -/
+itself, so the entry is made for the number that is given. How many there have to be, each
+function says. -/
 
 /-- The text of operand `i`. -/
-def textOf (Γ : List Ty) (i : Nat) : Option (Form Γ string) :=
-  match h : Γ[i]? with
-  | some t => some (of1 (Library.value_text t) (.arg i h))
-  | none => none
+def textOf {Γ : List Ty} (i : Fin Γ.length) : Form Γ string :=
+  of1 (Library.value_text Γ[i.val]) (.arg i.val (List.getElem?_eq_getElem i.isLt))
 
-/-- `direct value.text` of each, joined by `ask text.concat`, with `between` between two. -/
-def joined (Γ : List Ty) (between : String := "") : Option (Form Γ string) :=
+/-- `direct value.text` of each, joined by `ask text.concat`, with `between` between two. Of no
+values it is the empty text. -/
+def joined (Γ : List Ty) (between : String := "") : Form Γ string :=
   let and_ (a b : Form Γ string) := of2 Library.text_concat a b
-  match (List.range Γ.length).filterMap (textOf Γ) with
-  | [] => none
-  | x :: xs => some (xs.foldl (fun a b => and_ (if between.isEmpty then a else and_ a (.text between)) b) x)
+  match (List.finRange Γ.length).map textOf with
+  | [] => .text ""
+  | x :: xs => xs.foldl (fun a b => and_ (if between.isEmpty then a else and_ a (.text between)) b) x
 
-/-- An operation on `n` values, each of any type. -/
-def onAny (n : Nat) (result : Ty) (form : (ts : List Ty) → Option (Form ts result)) : Entry where
+example : joined [] = .text "" := rfl
+
+/-- An operation on any number of values from `least` on, each of any type, where a call gives `n`. -/
+def onAny (least n : Nat) (result : Ty) (form : (ts : List Ty) → Form ts result) : Entry where
   vars := n
   params := id
-  least := n
+  rest := true
+  least := least
   result := fun _ => result
   form := fun ts given =>
-    if h : given = ts.length then
-      have same : [] ++ spread false (id ts) given = ts := by simp [spread, h]
-      (form ts).map (same.symm ▸ ·)
+    if h : given = ts.length ∧ least ≤ given then
+      have same : [] ++ spread true (id ts) given = ts := by simp [spread, h.1]
+      some (same.symm ▸ form ts)
     else none
 
 /-! ## Any number of values for the engine

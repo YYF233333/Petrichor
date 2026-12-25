@@ -637,17 +637,20 @@ def decl : Codec Decl :=
       x.params, x.getter, x.setter, x.annotations))
     (fun _ => rfl)
 
+def unsupplied : Codec Unsupplied := enum [.autoload, .script] (by intro b; cases b <;> decide) (by decide)
+
 def global : Codec Global :=
   sum
     [⟨declId, .decl⟩, ⟨option classRef, .autoload⟩, ⟨classRef, .host⟩, ⟨bool, .enum_⟩,
-     ⟨view.pair (option int64), fun (a, b) => .const a b⟩, ⟨hostFunc, .utility⟩]
+     ⟨view.pair (option int64), fun (a, b) => .const a b⟩, ⟨hostFunc, .utility⟩, ⟨unsupplied, .unsupplied⟩]
     (fun
       | .decl d => ⟨0, d⟩
       | .autoload c => ⟨1, c⟩
       | .host c => ⟨2, c⟩
       | .enum_ b => ⟨3, b⟩
       | .const t n => ⟨4, (t, n)⟩
-      | .utility f => ⟨5, f⟩)
+      | .utility f => ⟨5, f⟩
+      | .unsupplied u => ⟨6, u⟩)
     (by intro a; cases a <;> rfl) (by decide)
 
 def resource : Codec Resource :=

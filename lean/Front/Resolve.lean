@@ -60,6 +60,8 @@ inductive Meaning where
   | value
   /-- A constant or a base class with an error stands in the way. -/
   | failed (why : Out.Reason)
+  /-- A type of which nobody has supplied more than that the name is taken (`Global.unsupplied`). -/
+  | unsupplied (what : Unsupplied)
   deriving DecidableEq, Inhabited
 
 /-- The types and constraints that the language names itself (§2.1.1,
@@ -127,13 +129,13 @@ inductive Find where
   deriving DecidableEq, Repr, Inhabited
 
 /-- The script's class that a name outside every class means, if it is also that of another one, of
-a class of the engine or of an autoload. That is an error at the `class_name` (§2.1.1 point 2), and no
+a class of the engine or of another language, or of an autoload. That is an error at the `class_name` (§2.1.1 point 2), and no
 use tells which one it means. `legal` of the class fails for it and reports it (`Check.solveLegal`).
 A lookup names that item as its reason and does not ask for it, as it can still be to be worked
 out. The names of the prelude are the language's, whoever takes them. -/
 def disputed : List Global → Option DeclId
   | .decl d :: others =>
-    if d.file != 0 && others.any (· matches .decl _ | .autoload _ | .host _) then some d else none
+    if d.file != 0 && others.any Global.isTaken then some d else none
   | _ => none
 
 /-- Type arguments put in. -/
@@ -264,6 +266,9 @@ def globalMeaning (find : Find) (n : NameId) : Option Meaning :=
     | .host c => some (.named (v.classNamed c) (some (.hostClass c)))
     | .enum_ bitfield => some (.named (enumNamed none n bitfield) (some (.global n)))
     | .const .. | .utility _ => if find == .types then none else some .value
+    -- As in the cases above, an autoload is a value too, and a class only a type.
+    | .unsupplied .autoload => if find == .types then some (.unsupplied .autoload) else some .value
+    | .unsupplied .script => some (.unsupplied .script)
 
 /-- What a name means at a place: where a type is expected (§2.3), or with
 `.all` as in an expression, in which a value hides a type behind it. The root of
@@ -321,8 +326,9 @@ inductive Why where
   /-- The type after `...` is an array (§3.2.2). -/
   | notArray (is : Ty)
   | noFile (path : String)
-  /-- Nobody has supplied what is in the file (`Resource.unsupplied`): that is no error of the source. -/
-  | unsupplied
+  /-- It rests on something that nobody has supplied, as what is in a file (`Resource.unsupplied`) or
+  which class an autoload is (`Global.unsupplied`): that is no error of the source. -/
+  | unsupplied (what : String)
   deriving DecidableEq, Inhabited
 
 inductive Fail where
@@ -413,6 +419,7 @@ def memberOf (sc : Scope) (find : Find) (at_ : UInt32) (x : Named) (n : NameId) 
   | some (.named x _) => .ok x
   | some .value => .error (if find == .types then .error at_ (.valueOf n t) else .value at_)
   | some (.failed why) => .error (.quiet why)
+  | some (.unsupplied what) => .error (.error at_ (.unsupplied what.text))
   | none =>
     let within := match t with | .cls (.script d) _ => [d] | _ => []
     .error (notFound find at_ (v.hidden sc.under within) (.noMember n t))
@@ -434,9 +441,10 @@ def resolve (sc : Scope) (find : Find) : Written → Res Named
     | some (.named x _) => .ok x
     | some .value => .error (.value at_)
     | some (.failed why) => .error (.quiet why)
+    | some (.unsupplied what) => .error (.error at_ (.unsupplied what.text))
     | none => .error (notFound find at_ (v.nowhere sc) (.undeclared n))
   | .preload at_ path =>
-    if v.fact (.resource (some sc.decl.file) path) = .unsupplied then .error (.error at_ .unsupplied) else
+    if v.fact (.resource (some sc.decl.file) path) = .unsupplied then .error (.error at_ (.unsupplied "files that are no scripts")) else
     match v.fact (.resource (some sc.decl.file) path) with
     | .script c => .ok (v.classNamed c)
     -- An error in a value too, so whoever uses the constant that has it knows why.

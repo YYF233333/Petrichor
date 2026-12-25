@@ -61,6 +61,12 @@ bool write_artifacts() {
 		for (const std::string &error : script.errors) {
 			UtilityFunctions::push_error(godot_string(error));
 		}
+		// Hints too, for which the engine has no other place.
+		for (const std::vector<std::string> *notices : { &script.warnings, &script.hints }) {
+			for (const std::string &notice : *notices) {
+				UtilityFunctions::push_warning(godot_string(notice));
+			}
+		}
 		ok = ok && script.errors.empty();
 		const String path = artifact_path(script.path);
 		DirAccess::make_dir_recursive_absolute(path.get_base_dir());

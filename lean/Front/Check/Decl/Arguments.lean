@@ -63,8 +63,8 @@ def isFlag (i : Nat) (s : String) : Bool :=
   | [] => false
 
 /-- The value fits. One that only loading the script gives is no value that the engine could have
-been told before, and has the error of `constant`. -/
-def ArgKind.fits (k : ArgKind) (i : Nat) : ConstVal → J σ Bool
+been told before, and has the error of `constant`. `at_`: where the argument stands. -/
+def ArgKind.fits (k : ArgKind) (at_ : Place) (i : Nat) : ConstVal → J σ Bool
   | .later => pure true
   | .string s => match k with
     | .text => pure true
@@ -83,6 +83,8 @@ where
       | .decl d => if (← decl? d).any (·.kind == .cls) then
           return ← below (← scopeEnv d) (.cls (.script d) ((← paramsAt d).map .param)) node
       | .host c => return ← below [] (.cls c []) node
+      -- It can be one below `Node`.
+      | .unsupplied .script => .refuse (.internal Front.Unsupplied.script.text) at_
       | _ => pure ()
     return false
 
@@ -111,7 +113,7 @@ def args_2_5 (at_ : Place) (n : NameId) (args : List Expr) (value : Expr → J �
   if args.length < t.least || t.rest.isNone && args.length > t.kinds.length then wrong
   for (x, i) in args.zipIdx do
     let some k := t.kinds[i]? <|> t.rest | wrong
-    if !(← k.fits i (← value x)) then wrong
+    if !(← k.fits ⟨at_.piece, .node x.raw.loc.id⟩ i (← value x)) then wrong
 where
   /-- Of each at most one, in any order, before the number of the channel. -/
   groups : List (List String) :=

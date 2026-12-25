@@ -151,7 +151,7 @@ def means (c : Cx) (x : NameId) : Judge St Bool := do
   if !(← look (.named x)).isEmpty then return false
   for a in c.here.levels do
     if (← levelIn c.here x true a).1.isSome then return false
-  return (← .fact (.global x)).any (· matches .autoload _)
+  return (← .fact (.global x)).any Front.Global.isAutoload
 
 /-- The type of the node at `path`, seen from a receiver of the type `of`. `from_`: the path to
 that from the node that runs the code, if it is known. A call puts the `?` of `get_node_or_null`
@@ -232,13 +232,17 @@ def aroundCalled (c : Cx) (x : NameId) (args : List Arg) : Judge St Builtin.Arou
   let some path := a.text | return {}
   return { wanted := held (← fileAt (c.at_ a.node) none path) }
 
-/-- The class with this global name, if a `t` can be one. -/
-def classNamed (name : String) (t : Ty) : Judge St (Option Ty) := do
-  let class_ : Front.Global → Option Ty
-    | .decl d => some (.cls (.script d) [])
-    | .host c => some (.cls c [])
+/-- The class with this global name, which stands at `at_`, if a `t` can be one. -/
+def classNamed (at_ : Place) (name : String) (t : Ty) : Judge St (Option Ty) := do
+  let class_ : Front.Global → Option (Except Front.Unsupplied Ty)
+    | .decl d => some (.ok (.cls (.script d) []))
+    | .host c => some (.ok (.cls c []))
+    | .unsupplied .script => some (.error .script)
     | _ => none
-  let some found := (← .fact (.global (← .fact (.name name)))).findSome? class_ | return none
+  let found ← match (← .fact (.global (← .fact (.name name)))).findSome? class_ with
+    | none => return none
+    | some (.error what) => unsupplied what.text at_
+    | some (.ok found) => pure found
   return if ← below [] found t then some found else none
 
 /-- What the project says of the call of `m`, which the class `k` of the engine declares, on a
@@ -271,8 +275,10 @@ def around (c : Cx) (n : UInt32) (k m : NameId) (f : HostFunc) (of : View) (on :
   if k = Front.Word.Resource && (m = Front.Word.duplicate || m = Front.Word.duplicate_deep) then
     return { wanted := if of matches .cls .. then some of.ty else none }
   -- `find_children("*", "Sprite2D")`
-  match f.filter.bind (args[·]?.bind Arg.text), f.result with
-  | some name, .array t => return { wanted := ← classNamed name t.ty }
+  match f.filter.bind (args[·]?), f.result with
+  | some a, .array t =>
+    let some name := a.text | return {}
+    return { wanted := ← classNamed (c.at_ a.node) name t.ty }
   | _, _ => return {}
 
 /-- `C.try_open(...)`, where `x` is not the name of the method `f` itself (`Names.static`). -/

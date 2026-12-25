@@ -75,6 +75,7 @@ def Exp.holds : Exp → Bool
   | .op _ o es => es.map Exp.type == o.wants && holdsAll es
   | .call _ _ es _ => holdsAll es
   | .pick c a b t => c.type == .builtin .bool && a.type == t && b.type == t && Exp.holds c && Exp.holds a && Exp.holds b
+  | .shown t e => t.peel.1 ≤ e.type.peel.1 && Exp.holds e
 
 def holdsAll : List Exp → Bool
   | [] => true

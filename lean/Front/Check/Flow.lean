@@ -164,7 +164,7 @@ def Cx.branches (c : Cx) (n : UInt32) (bs : List (UInt32 × (Exits → Step) × 
   let after : Way := ⟨n, .after⟩
   c.region after (.each (bs.map fun (k, test, body) =>
       let to := exits k
-      c.region to.2 (c.region to.1 (test to) ≫ body ≫ .leave after))
+      c.region to.2 (c.region to.1 (test to ≫ .outcome k to.1 to.2) ≫ body ≫ .leave after))
     ≫ last ≫ .leave after)
 
 /-- `m`, of which nothing is known behind it. -/

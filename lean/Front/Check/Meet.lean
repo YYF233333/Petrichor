@@ -409,6 +409,27 @@ def Step.counted (m : Nat → Step) : Step where
 def Cx.region (c : Cx) (w : Way) (m : Step) : Step :=
   .counted fun n => .region w (Meet.flow c.Δ n) (fun m l h => Meet.flow_le c.Δ n m l h) m
 
+/-- Whether one of the first ways is taken, and whether one of the others is. -/
+def Meet.outcome (as bs : List Flow) : Known (Bool × Bool) :=
+  match anyLive as, anyLive bs with
+  | .ok a, .ok b => .ok (a, b)
+  | .error r, _ | _, .error r => .error r
+
+theorem Meet.outcome_mono {as bs cs ds : List Flow} (h : Flow.LeAll as cs) (k : Flow.LeAll bs ds) (x : Bool × Bool)
+    (e : outcome as bs = .ok x) : outcome cs ds = .ok x := by
+  unfold outcome at e ⊢
+  cases a : anyLive as with
+  | error r => simp [a] at e
+  | ok i => cases b : anyLive bs with
+    | error r => simp [a, b] at e
+    | ok j => rw [anyLive_mono h a, anyLive_mono k b]; simpa [a, b] using e
+
+/-- The condition at `n` has just been tested, and its ways to `yes` and `no` have not met others yet: what can come
+of it. A test puts its two ways together from those of its parts, so nothing else tells that. -/
+def Step.outcome (n : UInt32) (yes no : Way) : Step where
+  run _ s := s.put n { s.slot n with outcome := Meet.outcome (s.to yes) (s.to no) }
+  keeps _ l := l.put n { l.slot n with outcome := Meet.outcome_mono (l.ways yes) (l.ways no) }
+
 /-- The value of the node `n`, a `bool`, where `m` leaves to `yes` or to `no`. Both ways go on
 together. -/
 def Cx.truth (c : Cx) (n : UInt32) (yes no : Way) (m : Step) : Step :=

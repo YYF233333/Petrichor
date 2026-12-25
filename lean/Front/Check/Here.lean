@@ -89,7 +89,7 @@ where
         else m.use h.site at_ n
       | none => go (inner && !(a.entry.kind matches .cls | .struct_)) (instance_ || other) as
     | [] => do
-      match ← global n with
+      match ← global ⟨h.site.piece, .node at_⟩ n with
       | some t => return t
       | none =>
         if let some r ← hidden h.around then .stop r

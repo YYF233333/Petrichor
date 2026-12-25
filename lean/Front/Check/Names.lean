@@ -350,8 +350,8 @@ where
   up (k : Nat) (d : DeclId) : J σ (Option Reason) :=
     ascend look (fun _ _ _ => pure ()) (fun _ _ => pure none) k () (.script d) []
 
-/-- Outside every class (§2.3 point 3). -/
-def global (n : NameId) : J σ (Option Thing) := do
+/-- Outside every class (§2.3 point 3). `at_`: where the name stands. -/
+def global (at_ : Place) (n : NameId) : J σ (Option Thing) := do
   let meanings ← .fact (.global n)
   if let some d := Front.disputed meanings then .stop (.item (.legal d))
   match meanings with
@@ -367,6 +367,8 @@ def global (n : NameId) : J σ (Option Thing) := do
     | some { singleton := true, .. } => return some (.singleton c)
     | _ => return some (.type (← ofFacts (·.classNamed c) fun _ _ f => Front.classNamed_same f c))
   | .enum_ bitfield :: _ => return some (.type (DeclView.enumNamed none n bitfield))
+  -- It hides what is behind it, and what it is itself nobody has said.
+  | .unsupplied what :: _ => .refuse (.internal what.text) at_
   | g :: _ => return some (.global n g)
 
 /-- The case `n` of the enum that the case `d` belongs to, for the number of `d`: `ok`
@@ -416,7 +418,7 @@ where
           else m.use p at_ n
         | none => go (inner && !(e.kind matches .cls | .struct_)) (instance_ || other) ds
     | [] => do
-      match ← global n with
+      match ← global ⟨p.piece, .node at_⟩ n with
       | some t => return t
       | none =>
         if let some r ← hidden (← around p.decl) then .stop r

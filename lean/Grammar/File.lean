@@ -48,7 +48,7 @@ def beforeHead (deeper : Deeper) (ignores : Bool) : Read (Option (String × Item
       -- The declaration reads its own annotations. A text can stand before it here only.
       set (if behind.here.token matches .literal (.string _) then behind else left)
       return if behind.here.token matches .literal (.string _) then some (name, .annotation note) else none
-    set behind
+    set { behind with ofHead := left.index :: behind.ofHead }
     return some (name, .annotation note)
   | .literal (.string _), _ =>
     let text ← placed do take; return .comment
@@ -102,6 +102,10 @@ structure Source where
   /-- The first word of each node and the one behind its last, by the node's number. -/
   firsts : Array UInt32
   stops : Array UInt32
+  /-- Every annotation, in the order of the file, also one that the tree has no place for. -/
+  notes : List Annotation
+  /-- The first word of each that is about the class of the file. Others in front of it are about what follows. -/
+  ofHead : List UInt32
 
 /-- What the words `found` are, with the numbers that `numbers` has for their names. -/
 def sourceOf (found : Words) (names : Array String) (numbers : Std.HashMap String NameId) : Except Refusal Source := do
@@ -117,7 +121,8 @@ def sourceOf (found : Words) (names : Array String) (numbers : Std.HashMap Strin
   | .ok (items, left), none =>
     return { root := .file ⟨0, 0, size.toUInt32, false⟩ items, words := (words ++ [last]).toArray, names, firsts := left.firsts.reverse.toArray
              -- Every number is one of the nodes, so none is out of bounds.
-             stops := left.stops.foldl (fun all (id, stop) => all.setIfInBounds id.toNat stop) (.replicate left.firsts.length size.toUInt32) }
+             stops := left.stops.foldl (fun all (id, stop) => all.setIfInBounds id.toNat stop) (.replicate left.firsts.length size.toUInt32)
+             notes := left.notes.reverse, ofHead := left.ofHead }
 
 /-- The syntax of the language. A source that is none is refused at the first word up to which no
 source can begin. In the tree a name has the number of its place in `Source.names`. -/

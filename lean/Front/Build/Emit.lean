@@ -41,18 +41,8 @@ def function (f : Func) : M CoreE.EEntry := standing ⟨.decl f.decl, .name 0⟩
   let some { vars, code := .block result body, .. } ← bodyOf f.decl .func | stop s!"{f.name} has no body"
   unless result == f.result && f.params.length ≤ vars.length do stop s!"the body of {f.name} is for another function"
   let params ← ((vars.map (·.name)).zip f.params).mapM fun (x, t) => return (x, ← coreType t)
-  entry (.code (.func f.name)) false params (← coreResult f.result) fun env =>
-    stms vars body env fun _ => return .values []
-
-/-- What a variable without an initial value starts with (§2.2 point 3). -/
-def default : Ty → M CoreK.Lit
-  | .builtin .bool => return .bool false
-  | .builtin .int => return .int 0
-  | .builtin .float => return .float 0
-  | .builtin .string => return .str ""
-  | .builtin .stringName => return .name ""
-  | .builtin .nodePath => return .path ""
-  | _ => stop "a variable of this type without an initial value is not supported yet"
+  entry (.code (.func f.name)) false params (← coreResult f.result) fun env => do
+    (← stms vars body env).ending fun _ => return .values []
 
 /-- The initial value of a variable by itself, which counts as a layer of calls (§4.1.3 point 2).
 None where the source writes none. -/
@@ -71,15 +61,17 @@ number that stands with it. No expression of the source stands for these steps, 
 declaration (§4.1.3 point 1). -/
 def attach (members : List (Member × Option Nat)) : M CoreE.EEntry :=
   entry .attach true [] [] fun env => do
-    let codes ← members.mapM fun (m, i) => standing ⟨.decl m.decl, .name 0⟩ do
+    let codes ← members.mapM fun (m, i) => let at_ : Out.Place := ⟨.decl m.decl, .name 0⟩; standing at_ do
       let code ← match i with
         | some i => enter env i []
-        | none => do owned m.type (.lit (← default m.type))
+        | none => do
+          let some e := defaultOf at_ m.type | stop "a variable of this type without an initial value is not supported yet"
+          owned m.type (← exp env e)
       assign env (← memberStorage m) code
     return codes.foldr .seq (.values [])
 
 /-- The host calls the `i`-th function. -/
-def hostedFunction (f : Func) (i : Nat) : M CoreE.EEntry := do
+def hostedFunction (f : Func) (i : Nat) : M CoreE.EEntry := standing ⟨.decl f.decl, .name 0⟩ do
   let params ← f.params.zipIdx.mapM fun (t, j) => return (s!"a{j}", ← coreType t)
   entry (.host (.call f.name)) true params (← coreResult f.result) fun env => do
     enter env i (← env.exprs (List.range f.params.length))

@@ -776,14 +776,14 @@ def Raw.isWhole (r : Raw) : Bool :=
       | .classDecl => filled (r.part Slot.Class.typeParams)
       | .structDecl => filled (r.part Slot.Struct.typeParams)
       | .interfaceDecl => filled (r.part Slot.Interface.typeParams)
-      | .enumDecl => filled (r.part Slot.Enum.typeParams) && filled (r.part Slot.Enum.values)
+      -- It can have no case (02 §2.1.4).
+      | .enumDecl => filled (r.part Slot.Enum.typeParams)
       | .enumValue => filled (r.part Slot.EnumValue.payload)
       | .funcDecl => filled (r.part Slot.Func.typeParams)
           && paramsSuit (r.part Slot.Func.body).isSome (r.part Slot.Func.params)
       | .lambda => paramsSuit true (r.part Slot.Func.params)
       | .funcType => (r.part Slot.FuncType.params).all fun list => inOrder list.items
       | .setterDecl => filled (r.part Slot.Setter.params)
-      | .matchStmt => filled (r.part Slot.Match.branches)
       | .callLink => argsInOrder r.items
       -- All entries are `key: value`, or all `name = value`.
       | .dictLiteral => r.items.all (·.kind == .dictEntry) || r.items.all (·.kind == .namedEntry)

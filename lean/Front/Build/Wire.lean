@@ -17,13 +17,23 @@ inductive Status where
   /-- The compiler does not support something in it yet. -/
   | unsupported
 
+/-- A warning or a hint as it goes out. -/
+structure Told where
+  hint : Bool
+  /-- What `@warning_ignore` takes. -/
+  code : String
+  /-- With its place, as an error has it. -/
+  text : String
+
 structure Built where
   path   : String
   status : Status
   /-- Empty unless `done`. -/
   program : Emitted
-  /-- Empty if `done`. -/
+  /-- Empty if `done`, and only then. -/
   errors : List String
+  /-- These say nothing of the status, and any can have them. -/
+  notices : List Told
 
 namespace Wire
 
@@ -53,9 +63,14 @@ def Status.number : Status → UInt32
 def putList {α : Type} (put : α → ByteArray → ByteArray) (as : List α) (out : ByteArray) : ByteArray :=
   Codec.putMany put as (Codec.putNat as.length out)
 
+/-- 0 for a warning and 1 for a hint, its name, and its text. -/
+def putTold (t : Told) (out : ByteArray) : ByteArray :=
+  putText t.text (putText t.code (Codec.putWord (if t.hint then 1 else 0) out))
+
 def putBuilt (b : Built) (out : ByteArray) : ByteArray :=
   let out := Codec.putWord (Status.number b.status) (putText b.path out)
-  putList putText b.errors (putBytes b.program.lines (putBytes b.program.artifact out))
+  let out := putList putText b.errors (putBytes b.program.lines (putBytes b.program.artifact out))
+  putList putTold b.notices out
 
 def answer (bs : List Built) : ByteArray := putList putBuilt bs .empty
 

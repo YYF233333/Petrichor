@@ -115,13 +115,15 @@ def constant (n : NameId) : Option (Form [] float) :=
 def called (n : NameId) (given : Nat) (around : Around := {}) : List Entry :=
   if !isFunction n then [] else
   match n with
-  | Front.Word.str => [onAny given string joined]
-  | Front.Word.print => [onAny given .void fun ts => (joined ts).map (of1 Library.rt_print)]
-  | Front.Word.printt => [onAny given .void fun ts => (joined ts "\t").map (of1 Library.rt_print)]
-  | Front.Word.prints => [onAny given .void fun ts => (joined ts " ").map (of1 Library.rt_print)]
+  -- `str` needs a value, and those that print show an empty text without one (engine 6b1d992,
+  -- core/variant/variant_utility.cpp:936-946, 961-964, 987-1011).
+  | Front.Word.str => [onAny 1 given string (joined ·)]
+  | Front.Word.print => [onAny 0 given .void fun ts => of1 Library.rt_print (joined ts)]
+  | Front.Word.printt => [onAny 0 given .void fun ts => of1 Library.rt_print (joined ts "\t")]
+  | Front.Word.prints => [onAny 0 given .void fun ts => of1 Library.rt_print (joined ts " ")]
   | Front.Word.is_instance_valid => [isValid]
   | Front.Word.is_instance_of => isInstance
-  | Front.Word.print_debug => [onAny given .void fun ts => (joined ts).map (of1 Library.rt_print_debug)]
+  | Front.Word.print_debug => [onAny 0 given .void fun ts => of1 Library.rt_print_debug (joined ts)]
   | Front.Word.print_stack => [.plain [] _ (.row Library.rt_print_stack .nil)]
   | Front.Word.get_stack => [.plain [] _ (.row Library.rt_stack .nil)]
   | Front.Word.min => [extreme int (core .ltInt) false, extreme float Library.ltFloat false]
@@ -377,8 +379,11 @@ private def binaryOf (op : BinaryOp) (l r : Ty) : List Entry := binary op { type
 #guard (binaryOf .add bool int).isEmpty && (binaryOf .equal bool int).isEmpty
 #guard ((binaryOf .notIn int (.array int)).map (·.asks)) == [[.equals 0 1]]
 #guard (binary .add { type := .enum_ (.engine none 0) [], plain := true } { type := float }).map (·.result []) == [float]
-#guard (called Word.print 0).all fun e => (e.form [] 0).isNone
-#guard (called Word.print 3).any fun e => (e.form [int, string, .variant] 3).isSome
+/-- Whether a call with `n` values passes the count, and whether there is code for it. -/
+private def onValues (es : List Entry) (n : Nat) : Bool × Bool :=
+  (es.any (·.least ≤ n), es.any fun e => (e.form ([int, string, .variant].take n) n).isSome)
+#guard [Word.print, Word.printt, Word.prints, Word.print_debug].all fun w => (List.range 4).all fun n => onValues (called w n) n == (true, true)
+#guard (List.range 4).all fun n => onValues (called Word.str n) n == (n != 0, n != 0)
 #guard (called Word.min 3).all fun e => (e.form [] 3).isSome && (e.form [] 1).isNone
 #guard (methods (.array (.builtin .int)) 0xFFFFFFFF).isEmpty
 end

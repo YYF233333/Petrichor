@@ -64,11 +64,29 @@ inductive Exp where
   | call (at_ : Out.Place) (d : DeclId) (args : List Exp) (type : Ty)
   /-- `yes if cond else no`. `a and b` is `b if a else false`. -/
   | pick (cond yes no : Exp) (type : Ty)
+  /-- `e` as a `type`, which tests have shown it to be (§3.7.1): the layers of `Option` are off that `type` does not
+  have, and what is inside is one. This is no conversion and cannot fail. -/
+  | shown (type : Ty) (e : Exp)
 
 def Exp.type : Exp → Ty
-  | .const t _ | .var _ t | .member _ _ t | .call _ _ _ t | .pick _ _ _ t => t
+  | .const t _ | .var _ t | .member _ _ t | .call _ _ _ t | .pick _ _ _ t | .shown t _ => t
   | .op _ o _ => o.gives
 
+/-- The value that a variable of the type `t` has without one that is written, a local as well as one of a class
+(§2.2.3). None where the compiler has no code for it yet. The code stands at `at_`. -/
+def defaultOf (at_ : Out.Place) (t : Ty) : Option Exp :=
+  match t with
+  | .builtin .bool => some (.const t (.bool false))
+  | .builtin .int => some (.const t (.int 0))
+  | .builtin .float => some (.const t (.float 0))
+  | .builtin .string => some (.const t (.string ""))
+  | .builtin .stringName => some (.const t (.stringName ""))
+  | .builtin .nodePath => some (.const t (.nodePath ""))
+  | .option u => some (.op at_ { form := (.row Check.makeNone .nil : Check.Form [] (.option u)) } [])
+  | _ => none
+
+/-- A list of statements has only what can be reached (§3.7.1 point 5): nothing stands behind one that leaves
+(`Stm.leaves`), and what a condition rules out is empty. -/
 inductive Stm where
   /-- Evaluates it and drops its value, if it has one. -/
   | run (e : Exp)
@@ -77,24 +95,60 @@ inductive Stm where
   | set (x : VarId) (e : Exp)
   /-- Writes the variable `d` of `self`. -/
   | store (at_ : Out.Place) (d : DeclId) (e : Exp)
-  | if_ (cond : Exp) (yes no : List Stm)
-  | while_ (cond : Exp) (body : List Stm)
+  /-- What they bind ends with them: the parts of one statement. -/
+  | block (body : List Stm)
+  /-- `known`: the check has found that the condition comes out only so. It is evaluated all the same. -/
+  | if_ (cond : Exp) (known : Option Bool) (yes no : List Stm)
+  | while_ (cond : Exp) (known : Option Bool) (body : List Stm)
   | break_
   | continue_
   /-- None where the function gives nothing. -/
   | return_ (e : Option Exp)
 
+mutual
+
+/-- It can end the loop around it. -/
+def Stm.breaks : Stm → Bool
+  | .break_ => true
+  | .block ss => breaksIn ss
+  | .if_ _ _ yes no => breaksIn yes || breaksIn no
+  | _ => false
+
+def breaksIn : List Stm → Bool
+  | [] => false
+  | s :: ss => s.breaks || breaksIn ss
+
+end
+
+mutual
+
+/-- Nothing gets behind it. -/
+def Stm.leaves : Stm → Bool
+  | .break_ | .continue_ | .return_ _ => true
+  | .block ss => leavesIn ss
+  | .if_ _ known yes no => (known == some false || leavesIn yes) && (known == some true || leavesIn no)
+  | .while_ _ known body => known == some true && !breaksIn body
+  | _ => false
+
+def leavesIn : List Stm → Bool
+  | [] => false
+  | s :: ss => s.leaves || leavesIn ss
+
+end
+
 inductive Code where
   /-- An initial value, at the type of what it is for. -/
   | value (e : Exp)
-  /-- A function. Its parameters are the first of `Body.vars`. The end of `body` is reached only if `result` is
-  `void`. -/
+  /-- A function. Its parameters are the first of `Body.vars`. If `result` is not `void`, nothing gets to the end of
+  `body` (`leavesIn`). -/
   | block (result : Ty) (body : List Stm)
 
 structure Body where
   id   : BodyId
   vars : List Var
   code : Code
+  /-- The warnings and hints of its check. -/
+  said : List Out.Diag := []
 
 /-! ## What a class is made of -/
 
@@ -129,6 +183,13 @@ structure Class where
 structure Position where
   line   : UInt32
   column : UInt32
+  deriving DecidableEq
+
+/-- Words of a file: from the one with the number `first` on, up to and without `stop`. -/
+structure Span where
+  first : UInt32
+  stop  : UInt32
+  deriving DecidableEq
 
 /-- A place as the program names it. -/
 def locOf (v : DeclView) (p : Out.Place) : CoreK.Loc :=
@@ -143,14 +204,37 @@ structure Problem where
   unsupported : Bool
   at_  : Option Position
   text : String
+  /-- What it is about, where that is known and in the file itself. -/
+  span : Option Span := none
+
+/-- A warning or a hint, as the user reads it. It takes no program away (§7.1.2), so it is no `Problem`. -/
+structure Notice where
+  hint : Bool
+  /-- By which `@warning_ignore` knows it. -/
+  code : String
+  at_  : Option Position
+  text : String
+
+/-- A name of a warning in `@warning_ignore` or `@warning_ignore_start` (§2.5). -/
+structure Ignored where
+  code : String
+  /-- The word that says it, and where that stands. -/
+  word : UInt32
+  at_  : Option Position
+  /-- Where the warning is ignored. -/
+  over : Span
 
 structure File where
   id     : UInt32
   cls    : Class
+  /-- But for the annotations, which are checked with the declarations. -/
   bodies : List ((b : BodyId) × b.role.Tree)
-  /-- The errors in the declarations, and what in them is not supported yet. The bodies are checked all the same, but
-  the file gets no program. -/
+  /-- The errors in the declarations and annotations, and what in them is not supported yet. The bodies are checked all
+  the same, but the file gets no program. -/
   problems : List Problem
+  /-- The warnings and hints of the declarations. -/
+  said    : List Out.Diag
+  ignored : List Ignored
 
 /-- A file whose text has an error has that in place of the rest. -/
 structure Project where
@@ -159,6 +243,8 @@ structure Project where
   files : List (Except (List Problem) File)
   /-- Of a place in the code, by the file that it is in. -/
   position : Out.Place → Option Position
+  /-- The words of a place in the code, in the file that it is in. -/
+  span : Out.Place → Option Span
   /-- Of a file without an error of its own: where the reason leads. -/
   rests : (file : UInt32) → Out.Reason → Problem
 
@@ -177,6 +263,7 @@ structure Emitted where
 
 /-- Why there is no code of a body. -/
 structure Refused where
+  /-- With the warnings and hints of the check. -/
   diags   : List Out.Diag
   /-- Where nothing in `diags` is an error: what the body rests on has one, in another place. -/
   because : Option Out.Reason := none

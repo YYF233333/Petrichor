@@ -1,5 +1,4 @@
-import Front.Build.Project.Solve
-import Front.Message
+import Front.Build.Notes
 
 /-
 From the sources of a project to what its bodies are checked by, and its programs written from: a
@@ -8,15 +7,6 @@ view of all declarations, and of each file its class and the code in it, or why 
 
 namespace Front.Build
 open Types Out Syntax SyntaxKinds
-
-def problemOf (v : DeclView) (position : Place → Option Position) (d : Diag) : Problem where
-  unsupported := d.issue matches .internal _
-  at_ := match d.at_ with
-    | .code at_ => position at_
-    | _ => none
-  text := match d.issue with
-    | .internal what => s!"The compiler does not support this yet ({what})."
-    | _ => d.text v
 
 namespace Scripts
 variable (s : Scripts)
@@ -50,20 +40,13 @@ def rests (known : Known) (file : UInt32) (why : Reason) : Problem :=
     (match why with
       | .item i => (known.find? i).bind (·.diags.find? Diag.isError)
       | _ => none) <|> (s.files.get? file).bind fun script => (s.reports known script).1.find? Diag.isError
-  if let some d := own then problemOf (s.view known) s.position d else
+  if let some d := own then problemOf (s.view known) s.position s.span d else
   let path := (s.files.get? from_).elim "" (·.path)
   { unsupported, at_ := none
     text := if from_ == file then "A declaration of this script has no answer."
       else s!"This script uses \"{path}\", which {if unsupported then "the compiler does not support yet" else "has an error"}." }
 
 /-! ## What is not supported -/
-
-def notYet (at_ : Option Position) (what : String) : Problem :=
-  { unsupported := true, at_, text := s!"The compiler does not support {what} yet." }
-
-/-- Those of the language (§2.5) but for exports, of which `Check.fits_2_5` knows the names. -/
-def annotations : List String :=
-  ["abstract", "icon", "owner", "parent", "static_unload", "tool", "late", "onready", "reflect", "rpc", "readonly", "warning_ignore"]
 
 /-- What of the class of a file cannot stand in a program yet. The checks know it. -/
 def limits (v : DeclView) (script : Script) : List Problem :=
@@ -74,16 +57,17 @@ def limits (v : DeclView) (script : Script) : List Problem :=
   let groups := nodes.toList.filterMap fun r => do
     let n := v.text (← if r.kind == .annotation then nameOf r else none)
     if !Grammar.exportGroups.contains n then none
-    return notYet (positionIn script (.node 0) r.loc.id) s!"@{n}"
+    return notYet (positionIn script (.name 0) r.loc.id) s!"@{n}"
   groups ++ script.made.flatMap fun (m : Made) =>
     let e := m.decl
     let says (what : String) : List Problem := [notYet (s.position (declPlace v m.id)) what]
     let only (cases : List (Bool × String)) : List Problem := cases.flatMap fun (is, what) => if is then says what else []
+    let around := (e.parent.bind v.decl?).map (·.kind)
+    -- One that is wrong there has an error (`Scripts.annotated`).
     let notes (known : List String) : List Problem := e.annotations.zipIdx.flatMap fun (n, i) =>
       let name := v.text n
-      if known.contains name then []
-      else if name.startsWith "export" || annotations.contains name then says s!"@{name}"
-      else [problemOf v s.position ⟨.undeclared n, .code (Check.noteAt m.id i), []⟩]
+      if name == "warning_ignore" || known.contains name || stands name e around != some true then []
+      else [notYet (s.position (Check.noteAt m.id i)) s!"@{name}"]
     if m.id.path == 0 then
       only [(!e.typeParams.isEmpty, "type parameters"),
         ((v.item (.cls m.id)).says.base.cls matches .script _, "a script that extends another script"),
@@ -134,24 +118,29 @@ def classOf (v : DeclView) (script : Script) (m : Made) : Class :=
         | _ => false
       return { decl := d, name := v.text n, params, result := (← v.item (.type d .result)).ty, hosted := overrides || reflect e } }
 
-/-- The code to check. An annotation without arguments has none. -/
+/-- The code to check. `Scripts.notes` checks the annotations. -/
 def bodiesOf (script : Script) : List ((b : BodyId) × b.role.Tree) :=
-  script.made.flatMap fun m => m.bodies.filterMap fun
-    | { role := .annotation _, tree := .mk _ _ _ [], .. } => none
-    | c => some ⟨⟨m.id, c.role⟩, c.tree⟩
+  script.made.flatMap fun m => m.bodies.filterMap fun c =>
+    if c.role matches .annotation _ then none else some ⟨⟨m.id, c.role⟩, c.tree⟩
 
 def file (known : Known) (script : Script) : Except (List Problem) File :=
   match script.text, script.made with
   | .refused why, _ =>
     .error [{ unsupported := false, at_ := some (positionOf script why.place), text := s!"Syntax error: {why.what} (§{why.clause})." }]
-  | .odd, _ | _, [] => .error [notYet none "the syntax of this script"]
+  -- What is known of it can be wrong all the same: the name of its class.
+  | .odd, _ | _, [] =>
+    .error (notYet none "the syntax of this script" ::
+      ((s.reports known script).1.filter (·.isError)).map (problemOf (s.view known) s.position s.span))
   | .read .., m :: _ =>
     let v := s.view known
     let (diags, why) := s.reports known script
-    let errors := (diags.filter (·.isError)).map (problemOf v s.position)
+    let notes := s.notes v script
+    let diags := diags.filter fun d => !notes.misplaced.contains d.at_
+    let errors := (diags.filter (·.isError)).map (problemOf v s.position s.span) ++ notes.problems
     let rests := if errors.isEmpty then (why.take 1).map (s.rests known script.id) else []
     -- What else is wrong in the bodies is still to be found.
-    .ok { id := script.id, cls := classOf v script m, bodies := bodiesOf script, problems := errors ++ rests ++ s.limits v script }
+    .ok { id := script.id, cls := classOf v script m, bodies := bodiesOf script, problems := errors ++ rests ++ s.limits v script
+          said := diags.filter (!·.isError), ignored := notes.ignored }
 
 end Scripts
 
@@ -159,6 +148,6 @@ end Scripts
 def project (host : DeclView) (snapshot : Snapshot) : Project :=
   let s := scriptsOf host snapshot
   let known := s.solve
-  { view := s.view known, files := (s.all.drop 1).map (s.file known), position := s.position, rests := s.rests known }
+  { view := s.view known, files := (s.all.drop 1).map (s.file known), position := s.position, span := s.span, rests := s.rests known }
 
 end Front.Build

@@ -164,6 +164,8 @@ theorem St.Le.back {s t s' t' : St} (k : St.Le s' t') (l : St.Le s t) :
     | goal n => exact k.at_ (.goal n) x e
     | thing n => exact k.at_ (.thing n) x e
     | callee n => exact k.at_ (.callee n) x e
+    | read n => exact k.at_ (.read n) x e
+    | outcome n => exact k.at_ (.outcome n) x e
     | way w i key => exact k.at_ (.way w i key) x e
     | ways w => exact k.at_ (.ways w) x e
   reports := k.reports

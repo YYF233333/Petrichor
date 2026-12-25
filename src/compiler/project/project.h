@@ -66,8 +66,9 @@ public:
 		// To be read once the ticket has ended as Done: of each source, in their order.
 		std::shared_ptr<const std::vector<front::Compiled>> found;
 	};
-	// Compiles all scripts of the project. The snapshot answers for the engine alone. Somebody
-	// waits for it.
+	// Compiles all scripts of the project. The snapshot answers for the engine, and for the names
+	// of autoloads and of classes of other languages; the scripts in it are not looked at.
+	// Somebody waits for it.
 	Build build(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::vector<front::Source> p_sources, bool p_debug);
 
 	// Runs something else on the thread, after the checks that were posted as Awaited before.
@@ -79,11 +80,14 @@ public:
 private:
 	const std::shared_ptr<const State> &go_to(front::Bench &r_bench, const std::shared_ptr<const snapshot::Snapshot> &p_snapshot);
 
+	PetrichorFront front_;
 	base::ProjectTables tables_;
 	snapshot::InputStore inputs_;
 	// Of the worker's thread alone: the solver's state.
 	std::shared_ptr<const State> state_;
 	uint64_t state_inputs_ = 0; // What was there when it was made (`InputStore::count`).
+	// Of the last build, which has the engine's tables for the next one.
+	std::shared_ptr<const engine::HostFacts> build_host_;
 	// Last, so that the thread has ended when the others go.
 	front::Worker worker_;
 };

@@ -172,6 +172,22 @@ def fieldAt (s : DeclId) (x : NameId) : List DeclId → Nat → Judge St (Option
     else if e.name == some x then return some i
     else fieldAt s x ds (i + 1)
 
+/-- What the name `n` is worth where tests have shown it to be a `t` (§3.7.1): the layers of `Option` are off that `t`
+does not have. Where the value has none to take off, nothing reaches the code. -/
+def narrowed (n : UInt32) (t : View) (a : Ans) : Ans :=
+  match a with
+  | .ok ⟨.val _ u _, .val v⟩ =>
+    let k := u.ty.peel.1 - t.ty.peel.1
+    match if layers k t.ty = u.ty then off k v else none with
+    | some v => ans n t v
+    | none => .error (.is .later)
+  | a => a
+where
+  off : Nat → ConstVal → Option ConstVal
+    | 0, v => some v
+    | k + 1, .some v => off k v
+    | _ + 1, _ => none
+
 /-- The value that stands under the name or link `n`. `on` is the node before the dot, and
 `base` what that is worth, if it has a value. -/
 def named (n : UInt32) (on : Option UInt32) (base : Option Ans) : Judge St Ans := do
@@ -183,26 +199,29 @@ def named (n : UInt32) (on : Option UInt32) (base : Option Ans) : Judge St Ans :
   -- The script of a class, and the table of an enum.
   if let .type _ := t then return .error (.is .later)
   let some f ← Read.valueOf c n t on | return .error (.not n)
-  match f.source with
-  | .local_ x => match ← look (.constant x) with
-    | .is v => return ans n f.type v
-    | w => return .error w
-  | .constant v => return ans n f.type v
-  | .case => return ans n f.type (← caseOf t)
-  | .free form => return ofFolded n (.name n) f.type (form.fold [])
-  | .field s x => match base with
-    | some (.ok ⟨.val .., .val v⟩) => match v with
-      | .fields _ vs => match ← fieldAt s x (← .fact (.members s)) 0 with
-        | some i => return ans n f.type (vs.getD i .later)
-        | none => return .error (.not n)
-      | _ => return .error (.is .later)
-    | some (.error w) => return .error w
-    | _ => return .error (.not n)
-  | .of form => match base with
-    | some (.ok ⟨.val .., .val v⟩) => return ofFolded n (.name n) f.type (form.fold [v])
-    | some (.error w) => return .error w
-    | _ => return .error (.not n)
-  | _ => return .error (.not n)
+  let found : Ans ← match f.source with
+    | .local_ x => do
+      match ← look (.constant x) with
+      | .is v => pure (ans n f.type v)
+      | w => pure (.error w)
+    | .constant v => pure (ans n f.type v)
+    | .case => do pure (ans n f.type (← caseOf t))
+    | .free form => pure (ofFolded n (.name n) f.type (form.fold []))
+    | .field s x => match base with
+      | some (.ok ⟨.val .., .val v⟩) => match v with
+        | .fields _ vs => do
+          match ← fieldAt s x (← .fact (.members s)) 0 with
+          | some i => pure (ans n f.type (vs.getD i .later))
+          | none => pure (.error (.not n))
+        | _ => pure (.error (.is .later))
+      | some (.error w) => pure (.error w)
+      | _ => pure (.error (.not n))
+    | .of form => match base with
+      | some (.ok ⟨.val .., .val v⟩) => pure (ofFolded n (.name n) f.type (form.fold [v]))
+      | some (.error w) => pure (.error w)
+      | _ => pure (.error (.not n))
+    | _ => pure (.error (.not n))
+  return narrowed n (← look (.read n)) found
 where
   /-- A case without fields: the number that a plain enum has, or the case itself. -/
   caseOf (t : Thing) : Judge St ConstVal := do

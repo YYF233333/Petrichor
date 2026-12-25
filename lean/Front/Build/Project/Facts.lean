@@ -18,8 +18,10 @@ open Types Syntax SyntaxKinds
 /-- What could be read of a source. -/
 inductive Text where
   | read (words : Array Grammar.Word) (nodes : Array Raw)
+  /-- It is no source of the language. Nobody knows what it was meant to declare, its `class_name` included. -/
   | refused (why : Grammar.Refusal)
-  /-- A mistake of the compiler: its tree is none that the checks take. -/
+  /-- A mistake of the compiler: the source is one of the language, and its tree is none that the checks take. So its
+  `class_name` is known, and only what stands in its class is not. -/
   | odd
 
 structure Script where
@@ -31,12 +33,16 @@ structure Script where
   text  : Text
   /-- Its class first. -/
   made  : List Made
+  /-- Every annotation, in the order of the file, as the grammar has read it. -/
+  notes : List Annotation := []
+  /-- What each of those that the tree has is about (`aboutIn`). -/
+  about : List (Raw × Raw) := []
 
-/-- The class of a file that could not be read. What the project has under a name or as a member can be in there
-(`Decl.skipped`). -/
-def unread (id : UInt32) : Made where
+/-- The class of a file without trees for the checks, of which `decl` is known. A member that it seems to lack can be in
+there (`Decl.skipped`). -/
+def unread (id : UInt32) (decl : Decl := { kind := .cls, parent := none, name := none }) : Made where
   id := ⟨id, 0⟩
-  decl := { kind := .cls, parent := none, name := none, skipped := true }
+  decl := { decl with skipped := true }
   head := {}
   node := 0
   bodies := []
@@ -50,10 +56,13 @@ def scriptOf (number : String → NameId) (id : UInt32) (source : Source) : Scri
   | .error why => of (.refused why) [unread id]
   | .ok found =>
     let root := found.root.raw.alone
-    let alone := ("warning_ignore" :: Grammar.regions ++ Grammar.exportGroups).map number
-    match root.check false 0, (foundIn id root).mapM (madeOf alone) with
-    | some _, some made => of (.read found.words root.nodes.toArray) made
-    | _, _ => of .odd [unread id]
+    let nodes := root.nodes.toArray
+    let about := aboutIn found.ofHead nodes
+    let all := annotationsBy (("warning_ignore" :: Grammar.regions ++ Grammar.exportGroups).map number) about
+    let notes (node : UInt32) : List Raw := all.getD node []
+    match root.check false 0, (foundIn id root).mapM (madeOf notes) with
+    | some _, some made => { of (.read found.words nodes) made with notes := found.notes, about }
+    | _, _ => of .odd [unread id (declOf notes { id := ⟨id, 0⟩, owner := none, node := root })]
 
 /-- The declarations of the language itself (§2.6.1), as src/compiler/outline/decl_facts.cpp has them. -/
 def prelude_ : String :=
@@ -115,7 +124,7 @@ def scriptsOf (host : DeclView) (snapshot : Snapshot) : Scripts :=
       | none => named
     globals := globals.foldr (init := {}) fun (n, d) globals => under globals n d
     counts := { classes := count (· == .cls), datas := count fun k => k == .struct_ || k == .enum_ }
-    headless := (byPath.find? fun s => !(s.text matches .read ..)).map (·.id) }
+    headless := (byPath.find? (·.text matches .refused _)).map (·.id) }
 
 namespace Scripts
 variable (s : Scripts)

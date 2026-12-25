@@ -91,7 +91,7 @@ def globalOk (n : NameId) : Global → Bool
   | .enum_ bitfield => bitfield || v.isOpenEnum none n
   | .const t _ => shapedTy v.hier [] t.ty
   | .utility f => f.tys.all (shapedTy v.hier [])
-  | .autoload none => true
+  | .autoload none | .unsupplied _ => true
 
 def hostMemberOk (h : HostRef) (n : NameId) : Option (Option ClassRef × HostMember) → Bool
   | none => true

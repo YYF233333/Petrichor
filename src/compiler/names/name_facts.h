@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -25,6 +26,16 @@ bool is_script(snapshot::FileKind p_kind);
 // leads out of the project or where no table has heard of such a path. Whether it is there
 // is for the snapshot to say.
 std::optional<uint32_t> find_file(const base::ProjectTables &p_tables, const snapshot::Snapshot &p_snapshot, std::optional<uint32_t> p_within, std::string_view p_path);
+
+// A name that the project has outside every class without a script of this language.
+struct OutsideName {
+	front::wire::NameId name;
+	std::optional<uint32_t> autoload; // Its place in the settings. None for a class of another language.
+	uint32_t file;
+};
+// The autoloads with a global name in the order of project.godot, then the classes of other
+// languages by their paths: every file that declares the name, also where several do.
+std::vector<OutsideName> outside_names(const snapshot::Snapshot &p_snapshot);
 
 // The class of the root of a scene, or of the resource in a resource file, which
 // scene/scene_facts.h tells: its script's, or that of the engine. None where it cannot be

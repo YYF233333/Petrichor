@@ -88,9 +88,6 @@ public:
 	// The answer is not kept.
 	Ended probe(const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer);
 	Ended texts(const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer);
-	// The project's scripts (build.h). If the build asks for something that it gets no answer
-	// to, `r_refused` says what, and there is no answer.
-	Ended build(const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer, std::string &r_refused);
 
 	// For tests and measurements.
 	struct Counts {

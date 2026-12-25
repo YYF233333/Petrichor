@@ -11,10 +11,12 @@
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
 #include <godot_cpp/classes/code_edit.hpp>
+#include <godot_cpp/classes/display_server.hpp>
 #include <godot_cpp/classes/editor_file_system.hpp>
 #include <godot_cpp/classes/editor_file_system_directory.hpp>
 #include <godot_cpp/classes/editor_interface.hpp>
 #include <godot_cpp/classes/file_access.hpp>
+#include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/classes/packed_scene.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
@@ -60,8 +62,12 @@ FileKind kind_of(const std::string &p_path) {
 	return found == KINDS.end() ? FileKind::Other : found->second;
 }
 
+// Null where the file cannot be read, or is too long.
 std::shared_ptr<const base::SourceText> read_text(const std::string &p_path) {
 	const PackedByteArray bytes = FileAccess::get_file_as_bytes(godot_string(p_path));
+	if (FileAccess::get_open_error() != OK) {
+		return nullptr;
+	}
 	return base::SourceText::make(std::string(reinterpret_cast<const char *>(bytes.ptr()), size_t(bytes.size())));
 }
 
@@ -82,7 +88,7 @@ snapshot::ProjectSettings read_settings(base::ProjectTables &r_tables) {
 			settings.input_actions.push_back(utf8_of(name.trim_prefix("input/")));
 		} else if (name.begins_with("autoload/")) {
 			const String value = from.get_setting(name);
-			// Loading resolves the uid (main/main.cpp:4524; ed1daf0).
+			// The scene of an autoload gets the path of its UID (main/main.cpp:4566-4572, 6b1d992).
 			const std::string path = settled(value.trim_prefix("*"));
 			const FileKind kind = kind_of(path);
 			settings.autoloads.push_back({ r_tables.names.intern(utf8_of(name.trim_prefix("autoload/"))), r_tables.paths.intern(path), value.begins_with("*"), kind == FileKind::TextScene || kind == FileKind::BinaryScene });
@@ -123,15 +129,96 @@ std::vector<std::string> uids_in(std::string_view p_text) {
 	return uids;
 }
 
+// The editor identifies its headless mode this way (editor/editor_node.cpp:8568-8569,
+// 6b1d992).
+bool is_headless() {
+	return DisplayServer::get_singleton()->get_name() == "headless";
+}
+
+// The tree of the editor's file system is empty until its first scan has ended
+// (editor/file_system/editor_file_system.cpp:3791, 1800-1806; 6b1d992).
+bool has_scanned(EditorFileSystem &r_system) {
+	const EditorFileSystemDirectory *root = r_system.get_filesystem();
+	return !root || root->get_file_count() > 0 || root->get_subdir_count() > 0;
+}
+
+// Of a script of another language that the file system does not have: whether the list of
+// global classes can be wrong about it.
+struct Doubt {
+	bool listed = false; // It is in the list.
+	bool unlisted = false;
+};
+
+Doubt doubt_of(EditorFileSystem &r_system, const Array &p_global_classes) {
+	if (has_scanned(r_system)) {
+		return {}; // The file is so new that the engine does not have its class either.
+	}
+	// The progress dialog can run the main loop before the scan thread starts. The list
+	// can still be from the last session (editor/gui/progress_dialog.cpp:159-165,
+	// editor/file_system/editor_file_system.cpp:332-341, 1138-1145, 6b1d992).
+	if (!is_headless() && r_system.get_filesystem_path("res://")) {
+		return { true, true };
+	}
+	// The list got the name of every script before the thread started, but it has one file for
+	// each (editor/file_system/editor_file_system.cpp:332-341, core/object/script_language.cpp:408-432;
+	// 6b1d992). So a script that is not in it has no name, or lost it to one that is. Then the
+	// name is known to be taken, unless it is a script of this language that has it.
+	for (const Variant &each : p_global_classes) {
+		if (kind_of(utf8_of(Dictionary(each).get("path", String()))) == FileKind::Script) {
+			return { false, true };
+		}
+	}
+	return {};
+}
+
+// Ends the first scan, so that the file system has what each script declares. A build from the
+// command line begins while the scan's thread runs (main/main.cpp:5231-5239; 6b1d992), and what
+// comes after the thread is done by the node of the file system in its next frame
+// (editor/file_system/editor_file_system.cpp:1764-1817), which would be too late. False if
+// that cannot be done here.
+//
+// Not in a window: somebody may wait for it, and there may be no thread that ends (`doubt_of`).
+// Nor before an export, which begins as soon as the scan has ended, and builds too
+// (editor/editor_node.cpp:1403-1475; 6b1d992).
+bool end_first_scan(EditorFileSystem &r_system) {
+	if (has_scanned(r_system) || !is_headless()) {
+		return false;
+	}
+	for (const String &arg : OS::get_singleton()->get_cmdline_args()) {
+		if (arg.begins_with("--export-")) {
+			return false;
+		}
+	}
+	// The thread waits for nothing here: the editor waits for it in the same way when it quits
+	// (editor/file_system/editor_file_system.cpp:1747-1753).
+	while (!r_system.get_filesystem_path("res://")) {
+		OS::get_singleton()->delay_msec(1);
+	}
+	r_system.notification(Node::NOTIFICATION_PROCESS);
+	return true;
+}
+
 // What the class of a script of another language stands on. The editor's file system reads
 // it from the file without compiling it: the name of a class, the project's or the engine's
 // (editor/file_system/editor_file_system.cpp:2095-2105; 6b1d992).
-snapshot::ScriptClassInfo class_info(base::ProjectTables &r_tables, EditorFileSystem &r_system, const String &p_path, const Array &p_global_classes) {
+snapshot::ScriptClassInfo class_info(base::ProjectTables &r_tables, EditorFileSystem &r_system, const String &p_path, const Array &p_global_classes, Doubt p_doubt) {
 	snapshot::ScriptClassInfo info;
 	info.path = r_tables.paths.intern(utf8_of(p_path));
-	EditorFileSystemDirectory *folder = r_system.get_filesystem_path(p_path.get_base_dir());
+	// From the last scan that has ended, also while another one runs.
+	EditorFileSystemDirectory *folder = r_system.get_filesystem();
+	for (const String &name : p_path.trim_prefix("res://").get_base_dir().split("/", false)) {
+		const int32_t place = folder ? folder->find_dir_index(name) : -1;
+		folder = place < 0 ? nullptr : folder->get_subdir(place);
+	}
 	const int32_t index = folder ? folder->find_file_index(p_path.get_file()) : -1;
 	if (index < 0) {
+		for (const Variant &each : p_global_classes) {
+			const Dictionary entry = each;
+			if (entry.get("path", String()) == Variant(p_path)) {
+				info.global_name = r_tables.names.intern(utf8_of(entry.get("class", String())));
+			}
+		}
+		info.unread = info.global_name.is_valid() ? p_doubt.listed : p_doubt.unlisted;
 		return info;
 	}
 	if (const String name = folder->get_file_script_class_name(index); !name.is_empty()) {
@@ -223,6 +310,7 @@ void EditorProject::read_disk() {
 	snapshot::SnapshotBuilder builder(tables.paths, ++revision_, snapshot::Snapshot::View::Disk, engine_classes());
 	EditorFileSystem *system = EditorInterface::get_singleton()->get_resource_filesystem();
 	const Array global_classes = ProjectSettings::get_singleton()->get_global_class_list();
+	const Doubt doubt = system ? doubt_of(*system, global_classes) : Doubt();
 	std::map<std::string, Known> files;
 	std::set<std::string> uids;
 	for (const auto &[path, stat] : walk_project(project_directory())) {
@@ -242,10 +330,10 @@ void EditorProject::read_disk() {
 				now.uids = now.text ? uids_in(now.text->text()) : std::vector<std::string>();
 			}
 			entry.text = now.text;
-			entry.state = now.text ? snapshot::FileState::Present : snapshot::FileState::Unreadable; // It is too long.
+			entry.state = now.text ? snapshot::FileState::Present : snapshot::FileState::Unreadable;
 			uids.insert(now.uids.begin(), now.uids.end());
 			if (system && (entry.kind == FileKind::GDScript || entry.kind == FileKind::CSharp)) {
-				builder.set_script_class(class_info(tables, *system, godot_string(path), global_classes));
+				builder.set_script_class(class_info(tables, *system, godot_string(path), global_classes, doubt));
 			}
 		} else {
 			base::FingerprintBuilder content;
@@ -510,7 +598,7 @@ PackedStringArray EditorProject::functions_of(const syntax::ParsedFile &p_file, 
 std::vector<Built> EditorProject::build_all(bool p_debug) {
 	std::vector<Built> scripts;
 	const auto fails = [&](const std::string &p_path, const std::string &p_why) {
-		scripts.push_back({ godot_string(p_path), {}, {}, { p_path + ": " + p_why } });
+		scripts.push_back({ godot_string(p_path), {}, {}, { p_path + ": " + p_why }, {}, {} });
 	};
 	EditorProject *project = get();
 	if (!project) {
@@ -522,8 +610,22 @@ std::vector<Built> EditorProject::build_all(bool p_debug) {
 		return scripts;
 	}
 	project->read_disk(); // The editor may not have noticed yet what another program wrote.
+	const auto untold = [&]() -> std::string {
+		for (const base::FileId file : project->disk_->files()) {
+			if (const snapshot::ScriptClassInfo *info = project->disk_->script_class(file); info && info->unread) {
+				return std::string(project->project_.tables().paths.text(file));
+			}
+		}
+		return std::string();
+	};
+	if (!untold().empty() && end_first_scan(*EditorInterface::get_singleton()->get_resource_filesystem())) {
+		project->read_disk();
+	}
 	std::vector<front::Source> sources;
-	std::string unread; // One of those that are not among the sources.
+	std::string unread; // Why the scripts that can be read are not compiled either.
+	if (const std::string path = untold(); !path.empty()) {
+		unread = "Godot has not ended its first scan of the project, and cannot tell yet which class_name " + path + " has. Build again after the scan. On the command line, use --headless, and do not export with the same command";
+	}
 	for (const base::FileId file : project->disk_->files()) {
 		if (project->disk_->file(file)->kind != FileKind::Script) {
 			continue;
@@ -537,12 +639,12 @@ std::vector<Built> EditorProject::build_all(bool p_debug) {
 			continue;
 		}
 		fails(path, read ? "The script is too long." : "The script cannot be read.");
-		unread = std::move(path);
+		unread = "it cannot read " + path + ", another script of the project";
 	}
 	if (!unread.empty()) {
-		// Whatever uses it would look wrong without its declarations.
+		// Whatever uses that file would look wrong without its declarations.
 		for (const front::Source &source : sources) {
-			fails(source.path, "Petrichor did not compile it, because it cannot read " + unread + ", another script of the project.");
+			fails(source.path, "This is no error in the script. Petrichor did not compile it, because " + unread + ".");
 		}
 		return scripts;
 	}
@@ -554,7 +656,11 @@ std::vector<Built> EditorProject::build_all(bool p_debug) {
 		return scripts;
 	}
 	for (const front::Compiled &script : *build.found) {
-		scripts.push_back({ godot_string(script.path), script.artifact, script.lines, script.errors });
+		Built built{ godot_string(script.path), script.artifact, script.lines, script.errors, {}, {} };
+		for (const front::Notice &notice : script.notices) {
+			(notice.hint ? built.hints : built.warnings).push_back(notice.text + " (" + notice.code + ")");
+		}
+		scripts.push_back(std::move(built));
 	}
 	return scripts;
 }

@@ -58,14 +58,18 @@ def bodyStep (c : Cx) (d : DeclId) (e : Decl) (at_ : Place) : (r : CoreK.Role) �
   | .annotation _, .mk l _ _ as =>
     if as.isEmpty then .stay else c.unwritten "constants" l.id
 
+/-- The facts and diagnostics from checking the body `b` of the declaration `e` in `c`, and the tree whose nodes they
+speak of, which is `t` as `Front.Check.Group` puts it. Who goes through the body again to use them takes that one. -/
+def runIn (c : Cx) (v : DeclView) (b : BodyId) (e : Decl) (t : b.role.Tree) : b.role.Tree × St :=
+  let t := b.role.grouped t
+  -- Another name for a type has no value (§2.3.7).
+  if e.kind == .const && !e.typed && !(v.item (.alias b.owner none) matches .value) then (t, {})
+  else (t, (bodyStep c b.owner e (declPlace v b.owner) b.role t).run v {})
+
 /-- The facts and diagnostics from checking a single body. -/
 def runBody (v : DeclView) (b : BodyId) (t : b.role.Tree) : St :=
   match v.decl? b.owner, (scopeEnv (σ := Unit) b.owner).run v () with
-  | some e, (.ok Δ, _) =>
-    let c := Cx.ofBody v b Δ
-    -- Another name for a type has no value (§2.3.7).
-    if e.kind == .const && !e.typed && !(v.item (.alias b.owner none) matches .value) then {}
-    else (bodyStep c b.owner e (declPlace v b.owner) b.role t).run v {}
+  | some e, (.ok Δ, _) => (runIn (Cx.ofBody v b Δ) v b e t).2
   | _, _ => {}
 
 /-- Keep the first missing check in a body and all source diagnostics. -/

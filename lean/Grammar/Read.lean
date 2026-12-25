@@ -62,6 +62,10 @@ structure Left where
   nodes : UInt32 := 1
   /-- The number of each node that is read, with the word behind its last one. -/
   stops : List (UInt32 × UInt32) := []
+  /-- The annotations so far, the last one first. -/
+  notes : List Annotation := []
+  /-- The first word of each that is about the class of the file ([1.4.1.1b] to [1.4.1.1d]). -/
+  ofHead : List UInt32 := []
 
 abbrev Read := ReaderT Around (StateT Left (Except Refusal))
 
