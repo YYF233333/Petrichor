@@ -286,7 +286,7 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
     | (.and, _) :: _ => test fun to => connect c true to first.id (oneWay first true) (fun to => expr c first (some to)) rest
     | (.or, _) :: _ => test fun to => connect c false to first.id (oneWay first false) (fun to => expr c first (some to)) rest
     | _ => match nullIn first rest with
-      | some (_, .both) => value (.typed l.id (pure (.builtin .bool)))
+      | some (op, .both) => value (Step.absence l.id (pure (.known (op matches .equal))) ≫ .typed l.id (pure (.builtin .bool)))
       | some (op, .left) => test fun to => compared c l.id (op matches .equal) op to rest
       | some (op, .right) => test fun to => c.testSome l.id op first (expr c first) (if op matches .equal then to.swap else to)
       | none => value (expr c first ≫ chain c l.id first.id 0 rest)

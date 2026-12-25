@@ -284,6 +284,14 @@ def inFront (n : UInt32) (base : Option Ans) (next : List Link) : Judge St (Opti
   if named_ && !next.isEmpty then if (← look (.found n)).isNone then return none
   some <$> named n base
 
+/-- An inline search consumes the items of the array directly. -/
+def byItems (n : UInt32) : Judge St Bool := .look fun (s : St) =>
+  let op : Option (Known Chosen) := (s.slot n).chosen[0]?
+  match op with
+  | some (.ok ⟨_, _, .items _⟩) => .ok true
+  | some (.error r) => .error r
+  | _ => .ok false
+
 /-- What the inner node is worth, as the node `n` around it, which the checked expression stands for (`Step.same`). So an error about it
 has the place where the check has said it. -/
 def handedOn (n : UInt32) : Ans → Ans
@@ -321,6 +329,13 @@ def expr : Expr → Judge St Ans
     | .not => return truth a fun b => ans l.id (.builtin .bool) (.bool !b)
     | _ => operation c l.id 0 (.node l.id) [a]
   | .binary l first rest => do
+    match ← look (.absence l.id) with
+    | some (.known b) => return ans l.id (.builtin .bool) (.bool b)
+    | some (.test operand f) =>
+      match ← look (.worth operand) with
+      | .is v => return ofFolded l.id (.operator l.id 0) (.builtin .bool) (f.fold [v])
+      | w => return .error w
+    | none => pure ()
     let a ← expr first
     match rest with
     | (.and, _) :: _ => return both l.id true (a :: (← operands rest))
@@ -329,9 +344,8 @@ def expr : Expr → Judge St Ans
   | .postfix l base ls => handedOn l.id <$> do
     -- With something behind it, `preload` of a script is the name of its class (§2.3 point 5), as `Check.Walk` has it.
     match base, ls with
-    | .name _ Front.Word.preload, .call k [.value (.literal _ (.string path))] :: next =>
-      if !next.isEmpty && (← .fact (.resource (some c.site.decl.file) path)) matches .script _ then
-        return ← links k.id none next
+    | .name _ Front.Word.preload, .call k _ :: next =>
+      if ← preloadedType k.id then return ← links k.id none next
     | _, _ => pure ()
     let start : Option Ans ← match base with
       | .name b _ => match ls with
@@ -346,11 +360,11 @@ def expr : Expr → Judge St Ans
       let start ← if base matches .name .. then pure start else start.mapM (settled c base.id)
       links base.id start ls
     match ls with
-    | .member _ (some x) :: .call k [.value e] :: ls =>
-      if (Operator.search? x.name false base).isSome then do links k.id (some (← looked k.id (← expr e) [])) ls
+    | .member .. :: .call k [.value e] :: ls =>
+      if ← byItems k.id then do links k.id (some (← looked k.id (← expr e) [])) ls
       else other
-    | .member _ (some x) :: .call k [.value e, .value i] :: ls =>
-      if (Operator.search? x.name true base).isSome then do
+    | .member .. :: .call k [.value e, .value i] :: ls =>
+      if ← byItems k.id then do
         links k.id (some (← looked k.id (← expr e) [← settled c i.id (← expr i)])) ls
       else other
     | _ => other
@@ -395,16 +409,8 @@ def operands : List (SyntaxKinds.BinaryOp × Expr) → Judge St (List Ans)
 /-- The operators of one node, from the left. `a` is the operand on the left. -/
 def chain (n : UInt32) (i : Nat) (a : Ans) : List (SyntaxKinds.BinaryOp × Expr) → Judge St Ans
   | [] => return a
-  | (op, e) :: es => do
-    let b ← expr e
-    -- A comparison with `None` is a test, and no operation (`Walk.nullIn`).
-    let isNone (v : ConstVal) : Ans := match v with
-      | .later => .error (.is .later)
-      | v => ans n (.builtin .bool) (.bool ((v matches .none) == (op matches .equal)))
-    let x ← match op matches .equal | .notEqual, a, b with
-      | true, .ok ⟨.none _, _⟩, .ok ⟨.none _, _⟩ => pure (isNone .none)
-      | true, .ok ⟨.none _, _⟩, .ok ⟨.val .., .val v⟩ | true, .ok ⟨.val .., .val v⟩, .ok ⟨.none _, _⟩ => pure (isNone v)
-      | _, a, b => operation c n i (.operator n (.ofNat i)) [a, b]
+  | (_, e) :: es => do
+    let x ← operation c n i (.operator n (.ofNat i)) [a, ← expr e]
     chain n (i + 1) x es
 
 /-- `v0 if c0 else ... else last`. -/

@@ -348,6 +348,12 @@ def _root_.Check.Cx.testInstance (c : Cx) (e : Syntax.Expr) (k : UInt32) (t : Sy
 
 /-- `e != None` at `n`, where `m` works out `e`. -/
 def _root_.Check.Cx.testSome (c : Cx) (n : UInt32) (op : SyntaxKinds.BinaryOp) (e : Syntax.Expr) (m : Step) (to : Exits) : Step :=
-  (c.valueFor e.id (pure none) m).seq ((Step.worth e.id (worthOf c e)).seq (asks e to.1 to.2 (someAsked c e.id n op)))
+  let compare : Judge St Absence := do
+    let t ← look (.type e.id)
+    -- `someAsked` reports a type that cannot be tested here.
+    let some f := Operator.isNone t.ty | .stop (.here ⟨c.site.piece, .operator n 0⟩)
+    return .test e.id (if op matches .equal then f else Builtin.negated f)
+  (c.valueFor e.id (pure none) m).seq <| (Step.worth e.id (worthOf c e)).seq <|
+    (Step.absence n compare).seq (asks e to.1 to.2 (someAsked c e.id n op))
 
 end Check.Test

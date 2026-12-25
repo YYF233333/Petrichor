@@ -123,6 +123,11 @@ structure Chosen where
   type     : View
   use      : Operator.Use operands type
 
+/-- A comparison with a literal `None` or `null` tests just one operand, or none if both are absent. -/
+inductive Absence where
+  | known (result : Bool)
+  | test (operand : UInt32) {t : Ty} (form : Form [t] (.builtin .bool))
+
 /-- Writing a subscript either changes the container in place or produces a replacement value. -/
 inductive Update (container key value : Ty) where
   | inside (put : Form [container, key, value] .void)

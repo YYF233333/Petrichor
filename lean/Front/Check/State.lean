@@ -311,6 +311,7 @@ inductive Key where
   | chosen (n : UInt32) (i : Nat)
   /-- Read and write operations for an indexed assignment. -/
   | element (n : UInt32)
+  | absence (n : UInt32)
   /-- Of a name or a member that is a value: the type that it is read as, by what tests have shown of it. It stays
   when the place of the node wants another one (`type`). -/
   | read (n : UInt32)
@@ -353,6 +354,7 @@ abbrev Key.Val : Key → Type
   | .callee _ => Callee
   | .chosen .. => Chosen
   | .element _ => Option Element
+  | .absence _ => Option Absence
   | .found _ => Option Read.Found
   | .probe _ => Option Probe
   | .constant _ => Worth
@@ -381,6 +383,7 @@ structure Slot where
   found  : Known (Option Read.Found) := unset
   probe  : Known (Option Probe) := unset
   element : Known (Option Element) := .ok none
+  absence : Known (Option Absence) := .ok none
 
 instance : Inhabited Slot := ⟨{}⟩
 
@@ -460,6 +463,7 @@ def at_ (s : St) : (k : Key) → Known k.Val
   | .callee n => (s.slot n).callee
   | .chosen n i => (s.slot n).chosen.getD i unset
   | .element n => (s.slot n).element
+  | .absence n => (s.slot n).absence
   | .found n => (s.slot n).found
   | .probe n => (s.slot n).probe
   | .read n => (s.slot n).read
@@ -486,6 +490,10 @@ theorem St.say_eq (s : St) (ds : List Diag) : s.say ds = { s with reports := ds 
 
 /-- What the state knows under a key. -/
 @[inline] def look (k : Key) : Judge St k.Val := .look (·.at_ k)
+
+/-- `Walk.ofScript` resolved the preload at `n` to a script type. -/
+def preloadedType (n : UInt32) : Judge St Bool :=
+  .look fun s => .ok ((s.slot n).thing matches .ok (.type _))
 
 /-- What no part does yet, by the name of the part in tests/front/parts.txt. A missing check is a compiler error,
 so an incomplete result cannot pass as a successful check. -/
@@ -699,6 +707,9 @@ def array (n : UInt32) (es : List UInt32) : Step :=
 
 def dict (n : UInt32) (ks vs : List UInt32) : Step :=
   record n do return .waits (.dict n (← ks.mapM shape) (← vs.mapM shape))
+
+def absence (n : UInt32) (j : Judge St Absence) : Step :=
+  put j fun x s => s.put n { s.slot n with absence := x.map some }
 
 /-- The `i`-th operation of the node `n` is this. -/
 def chooses (n : UInt32) (i : Nat) (j : Judge St Chosen) : Step :=

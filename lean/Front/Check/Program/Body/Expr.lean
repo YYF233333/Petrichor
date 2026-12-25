@@ -300,11 +300,6 @@ def literal (n : UInt32) (v : Syntax.Literal) : Judge St Worked := do
   | .none | .null => return ⟨.none n, .none⟩
   | .twoTo63 => lost c n
 
-/-- `x == None` at `n`, or with `equal` not set `x != None`. -/
-def isNone (n : UInt32) (equal : Bool) (x : Exp) : Judge St Worked := do
-  let some f := Operator.isNone x.type | lost c n
-  value n (.builtin .bool) (.op ⟨c.site.piece, .operator n 0⟩ { form := if equal then f else Builtin.negated f } [x])
-
 /-- `$Path` and `%Unique` at `n`, which are `self.get_node(path)`. -/
 def node (n : UInt32) (path : Option String) : Judge St Worked := do
   let some path := path | lost c n
@@ -445,12 +440,13 @@ def expr : Expr → Judge St Worked
     match rest with
     | (.and, _) :: _ => joined true
     | (.or, _) :: _ => joined false
-    | _ => match Walk.nullIn first rest with
-      | some (op, .both) => value l.id (.builtin .bool) (bool (op matches .equal))
-      | some (op, .right) => isNone c l.id (op matches .equal) (← taken c first.id x)
-      | some (op, .left) =>
-        let ([(_, e)], [y]) := (rest, ← others) | lost c l.id
-        isNone c l.id (op matches .equal) (← taken c e.id y)
+    | _ => match ← look (.absence l.id) with
+      | some (.known b) => value l.id (.builtin .bool) (bool b)
+      | some (.test n f) => do
+        let operand ← if n == first.id then pure x else do
+          let [y] ← others | lost c l.id
+          pure y
+        value l.id (.builtin .bool) (.op ⟨c.site.piece, .operator l.id 0⟩ { form := f } [← taken c n operand])
       | none => along
   | .postfix l base ls => do
     let ordinary (b : UInt32) (ls : List Link) (go : Option Worked → Judge St Worked) : Judge St Worked := do
@@ -459,11 +455,7 @@ def expr : Expr → Judge St Worked
       -- The check looks at what stands in the brackets, and leaves nothing at the name.
       | .name b Front.Word.is_instance_of, _ => noCode "`is_instance_of`" (c.at_ b.id)
       | .name b Front.Word.preload, .call k as :: ls => do
-        -- With something behind it the script is the name of its class (`Walk.ofScript`).
-        let isClass ← match as, ls with
-          | [.value (.literal _ (.string path))], _ :: _ => (· matches .script _) <$> (.fact (.resource (some c.site.decl.file) path) : Judge St _)
-          | _, _ => pure false
-        if isClass then links { node := k.id } none ls
+        if ← preloadedType k.id then links { node := k.id } none ls
         else do
           let args ← arguments false as
           links { node := k.id } (some (← called c k.id { node := b.id } none args)) ls
