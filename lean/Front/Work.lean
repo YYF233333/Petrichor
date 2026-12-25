@@ -4,7 +4,7 @@ import Front.Check.Required
 
 /-
 What one call of the front end works out: an item, or the declarations of a file. The calls of
-src/admit/front.h (`Front.Entry`) and the compiler (`Front.Build`) both go through here.
+src/admit/front.h (`Front.Entry`) and the project checker (`Front.Check.Program`) both go through here.
 
 Missing checks are reported separately from errors in source programs.
 -/
@@ -42,7 +42,7 @@ def part : Item → String
 an `_init` does for the fields, and which slots an accessor reads. The parts that ask for the rest say so. -/
 def bodyItem : (i : Item) → i.Source → Option (Answer i)
   | .body b, t => some (Check.bodyAnswer v b t)
-  -- Why the summary of a body is not certain, the view does not tell. `Front.Build` has the whole answer.
+  -- Why the summary of a body is not certain, the view does not tell. `Front.Check.Program` has the whole answer.
   | .required c, _ => some (Check.requiredItem v (fun b => some { ans := v.item (.body b) }) c)
   | _, _ => none
 

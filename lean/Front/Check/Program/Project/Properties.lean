@@ -13,7 +13,7 @@ open Types Out
 def turned (v : DeclView) (at_ : Place) (s t : Ty) : Except Reason (Option Op) :=
   if s = t then .ok none else
   match ((Check.convert { at_, is := s, wants := t } s t).run v {}).1 with
-  | .ok (some h) => .ok (some { form := (h.form (.arg 0) : Check.Form [s] t) })
+  | .ok (some h) => .ok (some { form := h.unary })
   | _ => .error (.internal at_)
 
 /-- The variable `d` of an interface. -/

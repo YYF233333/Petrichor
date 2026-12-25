@@ -64,7 +64,7 @@ def on1 (n : UInt32) {s t : Ty} (f : Form [s] t) (e : Exp) : Exp := .op (at_ n) 
 
 def converted (n : UInt32) {s t : Ty} : How s t → Exp → Exp
   | .same, e => e
-  | h, e => on1 at_ n (h.form (.arg 0)) e
+  | h, e => on1 at_ n h.unary e
 
 def built : {s : Check.Shape} → {t : Ty} → Check.Build s t → Parts s → Exp
   | .val n .., _, .val h, .val e => converted at_ n h e

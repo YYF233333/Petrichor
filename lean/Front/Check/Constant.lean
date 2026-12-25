@@ -73,26 +73,13 @@ def Leaves.condition : {s : Shape} → Leaves s → Option Bool
   | _, .cond c a b => if c then a.condition else b.condition
   | _, _ => Option.none
 
-/-- What only loading gives, nobody knows whether making it fails. -/
-def sure (v : ConstVal) : Except Stop ConstVal := if v matches .later then .error .later else .ok v
-
 /-- A row on these operands, and what its first operand is then. -/
 def row {ps : List Ty} {r : Ty} (f : Row ps r) (vs : List ConstVal) : Except Stop (ConstVal × ConstVal) :=
   Row.fold f.name ps r vs
 
-def _root_.Check.How.fold : {s t : Ty} → How s t → ConstVal → Except Stop ConstVal
-  | _, _, .same, v | _, _, .up _, v => sure v
-  | _, _, .row r, v => (·.1) <$> row r [v]
-  | _, _, .seq h k, v => do k.fold (← h.fold v)
-  | _, _, .wrap h, v => .some <$> h.fold v
-  | _, _, .under h, v => match v with
-    | .none => .ok .none
-    | .some v => .some <$> h.fold v
-    | _ => .error .later
-  | _, _, .result h k, v => match v with
-    | .ok v => .ok <$> h.fold v
-    | .err v => .err <$> k.fold v
-    | _ => .error .later
+/-- Run the checked conversion on the constant, including nested options and results. -/
+def _root_.Check.How.fold {s t : Ty} (h : How s t) (v : ConstVal) : Except Stop ConstVal :=
+  (h.unary.eval [{ value := v }]).map (·.1)
 
 /-- A new container, and what is put into it, one after the other. -/
 def filled (new : Except Stop (ConstVal × ConstVal)) (push : ConstVal → List ConstVal → Except Stop (ConstVal × ConstVal))

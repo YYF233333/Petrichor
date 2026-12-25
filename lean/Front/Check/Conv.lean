@@ -5,10 +5,8 @@ import Library
 /-
 How a value of one type becomes one of another (§3.1.1).
 
-`How s t` (`Front.Check.Chosen`) describes a conversion, for the code and for constant evaluation. `convert`
-finds it. It branches on nothing but the forms of the two types and on `⊑`, whose answer no
-repair changes. That a type has a representation for the engine is demanded, since a yes
-there may be no more than doubt (`Judge.demand`).
+`convert` selects the conversion. `How.form` gives both the code generator and
+constant evaluation the same operation on an operand.
 -/
 
 namespace Check
@@ -27,6 +25,8 @@ def How.form : {Γ : List Ty} → {s t : Ty} → How s t → Form Γ s → Form 
   | Γ, _, _, .result h k, x => .case x .result
       (.cons (.row makeOk (.cons (h.form (.arg Γ.length (by simp))) .nil))
         (.cons (.row makeErr (.cons (k.form (.arg Γ.length (by simp))) .nil)) .nil))
+
+def How.unary {s t : Ty} (how : How s t) : Form [s] t := how.form (.arg 0)
 
 /-- Numbers, vectors, enums and texts (§3.1.1 point 2). -/
 def widen : (s t : Ty) → Judge St (Option (How s t))

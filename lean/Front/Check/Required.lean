@@ -252,7 +252,7 @@ def gapsIn (ds : List Diag) : List Reason := ds.filterMap fun d => match d.issue
 
 /-- The answer for the body `b`: what one run of its check says, and what others need to know of it. If the check does not come
 to an end without an error, the summary has all that an `_init` can have done, and of the slots only those that are read for
-certain (`Front.Summary.le`). -/
+certain. -/
 def bodyAnswer (v : DeclView) (b : BodyId) (t : b.role.Tree) : Answer (.body b) :=
   let init : Bool := b.role == .func && (v.decl? b.owner).any (·.isInit)
   -- Whatever a class asks for, an `_init` can have filled it. Whether one does is not known yet, nor needed.

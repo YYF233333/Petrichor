@@ -74,7 +74,6 @@ import Front.Check.Brackets
 import Front.Check.Entry
 import Front.Check.Lookup
 import Front.Check.Host
-import Front.Check.Proof.FoldRow
 import Front.Check.Proof.Names
 import Front.Check.Scene
 import Front.Check.Decl.Tables
